@@ -1,8 +1,7 @@
 #include "engine/render/TerrainControlAtlasPool.h"
 #include "engine/render/TerrainControlMaterial.h"
-#include "engine/render/TerrainControlSamplingShaders.h"
 #include "engine/render/TerrainControlPbrBinding.h"
-#include "engine/render/GeometryClipmapFarControlShaders.h"
+#include "engine/render/LandProgram.h"
 #include <iostream>
 #include <map>
 #include <set>
@@ -286,17 +285,6 @@ void testPhaseTable(){
     const auto desc=terrainControlPhaseTextureDesc();
     require(desc.format==PixelFormat::RGBA32F&&desc.filter==Filter::Nearest&&desc.mipLevels==1&&
             validateTextureDesc(desc)==TextureDescError::None,"phase texture descriptor");
-    auto regular=shaders::geometryClipmapPbrShaderSource(false);
-    auto seam=shaders::geometryClipmapPbrShaderSource(true);
-    require(regular.vertex.find("sampler2DArray tex1")!=std::string::npos&&
-            regular.vertex.find("tex0")==std::string::npos&&
-            regular.metal.find("[[texture(1)]]")!=std::string::npos&&
-            regular.fragment==seam.fragment,"shared PBR fragment and separate shadow/height slots");
-    require(regular.fragment.find("terrainDielectricPbr")!=std::string::npos&&
-            regular.fragment.find("shadowAt(v_position,g)")!=std::string::npos&&
-            regular.metal.find("shadowAt(f,in.world,g")!=std::string::npos&&
-            seam.metal.find("int2 world=int2(in.worldParts.xy)")!=std::string::npos,
-            "canonical terrain GGX/shadow and seam source composition");
 }
 void testVirtualContracts(){
     require(terrainControlVirtualLayoutValid(4,4,3,16,128,2,0),"canonical indexed VT layout");
@@ -314,26 +302,15 @@ void testVirtualContracts(){
     }
     require(schedule.size()==48,"all domain/material/anchor/mip combinations");
     for(bool seam:{false,true}){
-        const auto color=shaders::geometryClipmapVirtualShaderSource(seam,false);
-        const auto feedback=shaders::geometryClipmapVirtualShaderSource(seam,true);
-        require(color.vertex==feedback.vertex,"same displacement and seam geometry in feedback");
-        require(color.fragment.find("nemiSampleVirtualTrilinear")!=std::string::npos&&
-                color.metal.find("nemi_sample_virtual_trilinear")!=std::string::npos,
-                "canonical VT sampling reused");
+        const auto color=landTexts({.seam=seam,.pages=true}),asks=landTexts({.shows=LandVariant::Shows::Pages,.seam=seam,.pages=true});
         for(int slot=7;slot<=12;++slot)
             require(color.fragment.find("sampler2DArray tex"+std::to_string(slot)+";")!=std::string::npos&&
                     color.metal.find("[[texture("+std::to_string(slot)+")]]")!=std::string::npos,
                     "six canonical VT texture slots");
-        require(feedback.fragment.find("o_feedback=nemiMaterialFeedback")!=std::string::npos&&
-                feedback.metal.find("return nemi_material_feedback(t.uv")!=std::string::npos&&
-                feedback.fragment.find("rtsEncodeScene")==std::string::npos&&
-                feedback.metal.find("rtsEncodeScene")==std::string::npos,
-                "lossless feedback output without HDR/display transform");
-        require(feedback.fragment.find("terrainVirtualTap")!=std::string::npos&&
-                color.fragment.find("terrainVirtualTap")!=std::string::npos&&
-                feedback.metal.find("terrainVirtualTap")!=std::string::npos&&
-                color.metal.find("terrainVirtualTap")!=std::string::npos,
-                "color and feedback share detile taps");
+        require(asks.fragment.find(" encode(")==std::string::npos&&asks.metal.find(" encode(")==std::string::npos&&
+                color.fragment.find(" encode(")!=std::string::npos,"lossless feedback output without HDR/display transform");
+        for(const auto* text:{&color.fragment,&color.metal,&asks.fragment,&asks.metal})
+            require(text->find("tap(")!=std::string::npos&&text->find("loose_tap(")!=std::string::npos,"color and feedback share detile taps");
     }
 }
 struct FarMirror {
@@ -457,19 +434,14 @@ void testFarPool(){
             "far pool budget released");
 }
 void testFarShaders(){
+    using Shows=LandVariant::Shows;
     for(bool seam:{false,true})for(int kind=0;kind<3;++kind){
-        const bool vt=kind==1,feedback=kind==2;
-        const auto s=shaders::geometryClipmapFarControlShaderSource(seam,vt,feedback);
-        const auto slot=std::to_string(vt?13:7);
-        require(s.fragment.find("sampler2D tex"+slot+";")!=std::string::npos&&
-                s.metal.find("[[texture("+slot+")]]")!=std::string::npos&&
-                s.fragment.find("uniform U4")!=std::string::npos&&
-                s.metal.find("farControl [[buffer(5)]]")!=std::string::npos,
+        const auto s=landTexts({.shows=kind==2?Shows::Pages:Shows::Light,.seam=seam,.pages=kind>0,.farMaps=true});
+        const auto slot=std::to_string(kind==1?13:7);
+        require(s.fragment.find("sampler2D tex"+slot+";")!=std::string::npos&&s.metal.find("[[texture("+slot+")]]")!=std::string::npos&&
+                s.fragment.find("uniform U4")!=std::string::npos&&s.metal.find("[[buffer(5)]]")!=std::string::npos,
                 "same far control slot and U4 in each variant");
-        require(s.fragment.find("terrainControlReadFar(tex2,tex"+slot)!=std::string::npos&&
-                s.metal.find("terrainControlReadFar(tex2,tex"+slot)!=std::string::npos&&
-                s.fragment.find("texelFetch(farMap,texel,0)")!=std::string::npos&&
-                s.metal.find("farMap.read(uint2(texel),0)")!=std::string::npos,
+        require(s.fragment.find("far_word(")!=std::string::npos&&s.metal.find("far_word(")!=std::string::npos,
                 "categorical exact fetch in color and feedback");
     }
 }

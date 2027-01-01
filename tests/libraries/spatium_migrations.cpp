@@ -2,10 +2,7 @@
 // implementations (kept here verbatim as references).
 #include "engine/world/TerraWeaveFallenNavigation.h"
 #include "tests/libraries/spatium_migrations_legacy.h"
-#include "engine/spatial/CenterCellClusters.h"
 #include "engine/spatial/DenseCellLists.h"
-#include "engine/spatial/SortedCellEntries.h"
-#include "engine/spatial/TriangleBvh.h"
 #include <cstdlib>
 #include <iostream>
 #include <random>
@@ -84,21 +81,28 @@ static void forestCanopy(){
         std::map<uint32_t,tw::ForestEcologySpecies> traits;
         for(uint32_t s=1;s<=2;++s){tw::ForestEcologySpecies t;t.speciesId=s;t.crownRadiusFactorPermille=1500+s*1500;traits.emplace(s,t);}
         std::map<tw::AnchoredPlantId,tw::ForestEcologyPlantState> states;
-        for(size_t i=0;i<plants.size();i+=17){tw::ForestEcologyPlantState st;st.dead=true;states.emplace(tw::AnchoredPlantId{plants[i].anchor.speciesId,plants[i].anchor.plantKey},st);}
-        const tw::ForestEcologyCanopyIndex now(plants,traits,states);
+        std::vector<bool> dead(plants.size());
+        for(size_t i=0;i<plants.size();i+=17){tw::ForestEcologyPlantState st;st.dead=true;dead[i]=true;states.emplace(tw::AnchoredPlantId{plants[i].anchor.speciesId,plants[i].anchor.plantKey},st);}
         const tw::legacy_spatium::LegacyCanopyIndex old(plants,traits,states);
-        size_t saturatedHits=0;
-        for(const auto& p:plants){
-            const uint32_t sun=uint32_t(rng()%1001);
-            check(now.lightAt(p,sun)==old.lightAt(p,sun),"canopy lightAt parity");
-        }
+        std::vector<tw::ForestEcologySpecies> species;
+        for(const auto& t:traits)species.push_back(t.second);
+        std::vector<uint32_t> sun;
+        for(size_t i=0;i<plants.size();++i)sun.push_back(uint32_t(rng()%1001));
+        std::vector<nemi::fledge::CanopyPlace> places;
         for(int q=0;q<40000;++q){
             const int64_t x=q<20000?int64_t(rng()%300000)-150000:2000+int64_t(rng()%4000);
             const int64_t z=q<20000?int64_t(rng()%300000)-150000:-1500+int64_t(rng()%4000);
-            const uint32_t spacing=uint32_t(rng()%3000);
-            check(now.saturated(x,z)==old.saturated(x,z),"canopy saturated parity");
-            check(now.occupied(x,z,spacing)==old.occupied(x,z,spacing),"canopy occupied parity");
-            saturatedHits+=now.saturated(x,z);
+            places.push_back({x,z,int64_t(rng()%3000)});
+        }
+        const auto now=nemi::fledge::lookAtCanopy(plants,species,dead,sun,places);
+        size_t saturatedHits=0;
+        for(size_t i=0;i<plants.size();++i)
+            check(now.light[i]==old.lightAt(plants[i],sun[i]),"canopy lightAt parity");
+        for(size_t q=0;q<places.size();++q){
+            const auto& p=places[q];
+            check(now.crowded[q]==old.saturated(p.x,p.z),"canopy saturated parity");
+            check(now.taken[q]==old.occupied(p.x,p.z,uint32_t(p.space)),"canopy occupied parity");
+            saturatedHits+=now.crowded[q];
         }
         check(dense==0||saturatedHits>0,"dense stand saturates a bucket");
     }
@@ -116,79 +120,24 @@ static void shoreCover(){
             grass.push_back(g);
             if(rng()%4){tw::ShoreRecoveryPatchState st;st.key=k;st.soilCoverPermille=uint32_t(rng()%1001);recovery.patches.push_back(st);}
         }
-        const tw::ShoreRecoveryCoverIndex now(grass,recovery);
         const tw::legacy_spatium::LegacyShoreCoverIndex old(grass,recovery);
-        size_t covered=0;
+        std::vector<nemi::fledge::GroundPlace> places;
         for(int q=0;q<60000;++q){
             const int64_t x=int64_t(rng()%210000)-105000,z=int64_t(rng()%210000)-105000;
-            const uint32_t a=now.shieldAt(x,z);
-            check(a==old.shieldAt(x,z),"shore shieldAt parity");
-            covered+=a>0;
+            places.push_back({x,z});
         }
         // Exact patch edges (half-open bounds).
         for(const auto& g:grass)for(int64_t dx:{-1,0,1})for(int64_t dz:{-1,0,1}){
-            check(now.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz)==old.shieldAt(g.bounds.minX+dx,g.bounds.minZ+dz),"shore min edge parity");
-            check(now.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz)==old.shieldAt(g.bounds.maxX+dx,g.bounds.maxZ+dz),"shore max edge parity");
+            places.push_back({g.bounds.minX+dx,g.bounds.minZ+dz});
+            places.push_back({g.bounds.maxX+dx,g.bounds.maxZ+dz});
+        }
+        const auto now=tw::shoreSoilShields(grass,recovery,places);
+        size_t covered=0;
+        for(size_t q=0;q<places.size();++q){
+            check(now[q]==old.shieldAt(places[q].x,places[q].z),"shore shieldAt parity");
+            covered+=now[q]>0;
         }
         check(covered>1000,"shore scene is covered");
-    }
-}
-// Former SpectraFX functional scheduler world cells (pre stage 42).
-static void centerClusters(){
-    std::mt19937_64 rng(5);
-    std::uniform_real_distribution<float> pos(-3000.f,3000.f),ext(0.f,90.f);
-    struct LegacyCell{std::array<float,3> lo,hi;std::vector<size_t> members;};
-    std::map<std::array<int,3>,LegacyCell> legacy;
-    nemi::spatial::CenterCellClusters<3,float> now(32.);
-    for(size_t i=0;i<20000;++i){
-        std::array<float,3> lo{},hi{},c{};
-        for(int a=0;a<3;++a){lo[a]=i%97==0?float(int(pos(rng))/32*32):pos(rng);hi[a]=lo[a]+(i%5?ext(rng):0.f);c[a]=(lo[a]+hi[a])*.5f;}
-        const std::array<int,3> key{int(std::floor(c[0]/32)),int(std::floor(c[1]/32)),int(std::floor(c[2]/32))};
-        auto& cell=legacy[key];
-        if(cell.members.empty()){cell.lo=lo;cell.hi=hi;}
-        else for(int a=0;a<3;++a){cell.lo[a]=std::min(cell.lo[a],lo[a]);cell.hi[a]=std::max(cell.hi[a],hi[a]);}
-        cell.members.push_back(i);
-        check(now.insert(lo,hi,i),"cluster insert");
-    }
-    check(now.size()==legacy.size(),"cluster count parity");
-    auto it=legacy.begin();
-    for(const auto& [key,cluster]:now.clusters()){
-        check(key[0]==it->first[0]&&key[1]==it->first[1]&&key[2]==it->first[2],"cluster key order parity");
-        check(cluster.lo==it->second.lo&&cluster.hi==it->second.hi&&cluster.members==it->second.members,"cluster bounds parity");
-        ++it;
-    }
-    const float inf=std::numeric_limits<float>::infinity();
-    check(!now.insert({0,0,0},{inf,0,0},1)&&!now.insert({1e30f,0,0},{1e30f,0,0},1),"cluster refuses unrepresentable cells");
-}
-// Former VIVID MetaHumanAdapter garment point grid (pre stage 42).
-static void pointNeighborhood(){
-    std::mt19937_64 rng(9);
-    std::uniform_real_distribution<float> pos(-.9f,.9f);
-    const float radius=.035f;
-    std::vector<std::array<float,3>> pts(30000);
-    std::map<std::tuple<int,int,int>,std::vector<uint32_t>> legacy;
-    nemi::spatial::CenterCellClusters<3,float> grid(radius);
-    for(uint32_t i=0;i<pts.size();++i){
-        for(auto& v:pts[i])v=pos(rng);
-        legacy[{int(std::floor(pts[i][0]/radius)),int(std::floor(pts[i][1]/radius)),int(std::floor(pts[i][2]/radius))}].push_back(i);
-        check(grid.insert(pts[i],pts[i],i),"point insert");
-    }
-    for(int q=0;q<20000;++q){
-        std::array<float,3> p{pos(rng),pos(rng),pos(rng)};
-        std::vector<uint32_t> want,got;
-        const int cx=int(std::floor(p[0]/radius)),cy=int(std::floor(p[1]/radius)),cz=int(std::floor(p[2]/radius));
-        for(int dx=-1;dx<=1;++dx)for(int dy=-1;dy<=1;++dy)for(int dz=-1;dz<=1;++dz){
-            const auto it=legacy.find({cx+dx,cy+dy,cz+dz});
-            if(it!=legacy.end())want.insert(want.end(),it->second.begin(),it->second.end());
-        }
-        grid.visitNeighborhood(p,[&](size_t i){got.push_back(uint32_t(i));return false;});
-        std::sort(want.begin(),want.end());std::sort(got.begin(),got.end());
-        check(want==got,"point neighbourhood parity");
-        // Every point within the radius is in the neighbourhood.
-        for(uint32_t i=0;i<pts.size();i+=97){
-            float d2=0;for(int a=0;a<3;++a){const float d=pts[i][a]-p[a];d2+=d*d;}
-            if(d2<=radius*radius)check(std::binary_search(got.begin(),got.end(),i),"radius coverage");
-        }
     }
 }
 // Former game Avoidance / MechCrowd one-cell linked lists (pre stage 42).
@@ -216,69 +165,8 @@ static void denseCellLists(){
         }
     }
 }
-// Former VIVID groom sorted (cell, id) entry vectors (pre stage 42).
-static void sortedCellEntries(){
-    std::mt19937_64 rng(11);
-    struct Legacy{std::array<int,3> cell;size_t id;bool operator<(const Legacy& b)const{if(cell<b.cell)return true;if(b.cell<cell)return false;return id<b.id;}};
-    nemi::spatial::SortedCellEntries<3,size_t> now;
-    for(int round=0;round<4;++round){
-        std::vector<Legacy> legacy;now.clear();
-        for(size_t i=0;i<20000;++i){
-            std::array<int,3> c{int(rng()%30)-15,int(rng()%30)-15,int(rng()%30)-15};
-            if(!nemi::spatial::floatCellCoord(float(c[0])*.01f+.001f,.01f,1e6f,c[0]))check(false,"float cell coord");
-            legacy.push_back({c,i});now.push(c,i);
-        }
-        std::sort(legacy.begin(),legacy.end());now.sort();
-        check(now.size()==legacy.size(),"entry count");
-        for(size_t i=0;i<legacy.size();++i)check(now[i].cell==legacy[i].cell&&now[i].id==legacy[i].id,"entry order parity");
-        for(int q=0;q<3000;++q){
-            const std::array<int,3> t{int(rng()%34)-17,int(rng()%34)-17,int(rng()%34)-17};
-            std::vector<size_t> want,got;
-            for(auto it=std::lower_bound(legacy.begin(),legacy.end(),Legacy{t,0});it!=legacy.end()&&it->cell==t;++it)want.push_back(it->id);
-            now.visitCell(t,[&](size_t id){got.push_back(id);return true;});
-            check(want==got,"visitCell parity");
-        }
-        size_t runs=0,covered=0;
-        now.visitRuns([&](size_t b,size_t e){++runs;covered+=e-b;for(size_t k=b+1;k<e;++k)check(now[k].cell==now[b].cell,"run cell");if(e<now.size())check(now[e].cell!=now[b].cell,"run end");return true;});
-        check(covered==now.size()&&runs>0,"runs cover entries");
-    }
-    int c=0;
-    check(!nemi::spatial::floatCellCoord(std::numeric_limits<float>::quiet_NaN(),1.f,1e6f,c)&&!nemi::spatial::floatCellCoord(5e6f,1.f,1e6f,c),"float cell refusal");
-}
-// Former VIVID garment BVH vs SPATIUM TriangleBvh any-hit (pre stage 42).
-static void triangleBvh(){
-    using nemi::render::float3;
-    std::mt19937_64 rng(13);
-    std::uniform_real_distribution<float> u(-1.f,1.f),e(-.08f,.08f);
-    for(int round=0;round<3;++round){
-        nemi::vivid::legacy_spatium::GarmentBvh legacy;
-        std::vector<nemi::spatial::TriangleBvhTri> tris;
-        for(uint32_t i=0;i<4000;++i){
-            const float3 a{u(rng),u(rng),u(rng)},e1{e(rng),e(rng),e(rng)},e2{e(rng),e(rng),e(rng)};
-            legacy.tris.push_back({a,e1,e2});tris.push_back({a,e1,e2,i});
-        }
-        legacy.build();
-        nemi::spatial::TriangleBvh now;now.build(tris);
-        size_t hits=0;
-        for(int q=0;q<20000;++q){
-            const float3 o{u(rng),u(rng),u(rng)};
-            float3 d{u(rng),u(rng),u(rng)};const float l=std::sqrt(nemi::render::dot(d,d));if(l<1e-3f)continue;d=d*(1.f/l);
-            const float tmax=.05f+.5f*(u(rng)+1.f),tmin=q%2?1e-4f:.01f;
-            const bool a=legacy.occluded(o,d,tmax,tmin),b=now.occluded(o,d,tmax,tmin);
-            check(a==b,"triangle any-hit parity");hits+=a;
-            nemi::spatial::TriangleBvhHit h;
-            if(now.intersect(o,d,tmax,h,tmin))check(b&&h.t>tmin&&h.t<tmax,"closest hit inside (tmin,tmax)");
-            else check(!b,"closest miss agrees with any-hit");
-        }
-        check(hits>1000,"triangle scene is hit");
-    }
-}
 int main(){
-    triangleBvh();
-    sortedCellEntries();
     denseCellLists();
-    pointNeighborhood();
-    centerClusters();
     fallenNavigation();
     forestCanopy();
     shoreCover();

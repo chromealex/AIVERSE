@@ -1,0 +1,112 @@
+// Rays through a tree of voxels, eight children to a node (made by `spatial/voxels`).
+
+const FAR = 3.4e38
+const STEPS = 4096
+
+struct Ray {
+	origin: vec4 // w: where it starts
+	way: vec4 // w: where it ends
+}
+
+struct Params {
+	info: uvec4 // rays, levels
+}
+
+value struct Cell {
+	level: u32 // of the empty node, or `levels` for a voxel
+	value: u32
+	full: bool
+}
+
+// Which node holds v: an empty one or a voxel. A node is the number of its first child and a mask of those that are there.
+fn find(nodes, values: [u32], levels: u32, v: ivec3) -> Cell {
+	var node = u32(0)
+	for l in 0..int(levels) {
+		let shift = levels-1-u32(l)
+		let c = (u32(v.x)>>shift&1)|(u32(v.y)>>shift&1)<<1|(u32(v.z)>>shift&1)<<2
+		let bit = u32(1)<<c
+		let word = nodes[node]
+		if (word&bit)==0 { return Cell { level: u32(l)+1, value: u32(0), full: false } }
+		let child = (word>>8)+count_ones(word&255&(bit-1))
+		if u32(l)+1==levels { return Cell { level: levels, value: values[child], full: true } }
+		node = child
+	}
+	return Cell { level: u32(0), value: u32(0), full: false }
+}
+
+// The first voxel on each ray: {x, y, z in 10 bits each or 0xffffffff, its value, bits of the distance, steps}.
+@compute(64)
+fn rays(@builtin(global_invocation_id) id: uvec3, nodes, values: [u32], ways: [Ray], hits: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let o = ways[i].origin.xyz
+	let d = ways[i].way.xyz
+	let end = ways[i].way.w
+	let side = 1<<int(params.info.y)
+	var near = ways[i].origin.w
+	var far = end
+	var axis = -1
+	var ok = true
+	for a in 0..3 {
+		if d[a]==0.0 {
+			if o[a]<0.0||o[a]>=float(side) { ok = false }
+			continue
+		}
+		let t1 = (0.0-o[a])/d[a]
+		let t2 = (float(side)-o[a])/d[a]
+		let enter = min(t1, t2)
+		if enter>near {
+			near = enter
+			axis = a
+		}
+		far = min(far, max(t1, t2))
+	}
+	hits[i] = uvec4(u32(4294967295), u32(0), u32(0), u32(0))
+	if !ok||!(near<=far)||near>=end { return }
+	var t = near
+	var v = ivec3(0)
+	for a in 0..3 {
+		let x = o[a]+d[a]*t
+		var c = int(floor(x))
+		if a==axis {
+			c = select(side-1, 0, d[a]>0.0)
+		} else if d[a]<0.0&&x==floor(x) {
+			c -= 1
+		}
+		v[a] = clamp(c, 0, side-1)
+	}
+	for step in 0..STEPS {
+		if min(v.x, min(v.y, v.z))<0||max(v.x, max(v.y, v.z))>=side||t>end {
+			hits[i] = uvec4(u32(4294967295), u32(0), u32(0), u32(step))
+			return
+		}
+		let cell = find(nodes, values, params.info.y, v)
+		if cell.full {
+			hits[i] = uvec4(u32(v.x)|u32(v.y)<<10|u32(v.z)<<20, cell.value, bitcast_u32(t), u32(step))
+			return
+		}
+		// Through the empty node to the side where the ray leaves it.
+		let size = 1<<int(params.info.y-cell.level)
+		let low = ivec3(v.x-v.x%size, v.y-v.y%size, v.z-v.z%size)
+		var best = FAR
+		var out = 0
+		for a in 0..3 {
+			if d[a]==0.0 { continue }
+			let bound = select(low[a], low[a]+size, d[a]>0.0)
+			let ta = (float(bound)-o[a])/d[a]
+			if ta<best {
+				best = ta
+				out = a
+			}
+		}
+		t = max(t, best)
+		for a in 0..3 {
+			if a==out {
+				v[a] = select(low[a]-1, low[a]+size, d[a]>0.0)
+			} else {
+				v[a] = clamp(int(floor(o[a]+d[a]*t)), low[a], low[a]+size-1)
+			}
+		}
+	}
+	hits[i] = uvec4(u32(4294967295), u32(0), u32(0), u32(STEPS-1))
+}

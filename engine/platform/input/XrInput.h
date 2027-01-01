@@ -9,6 +9,8 @@
 // serves both. Presentation-only: authoritative ECS receives validated Commands built from Actions, never raw
 // poses. Standard library only; all poses use Nemi's right-handed +Y-up, -Z-forward space in metres.
 //
+// The gestures and what a hand presses are Fledge (engine/fledge/xr_hands.fdg).
+//
 // GPU-TWIN: exempt — per-frame control code over 2 hands × 26 joints and ≤ 2 controllers; nothing to batch.
 #pragma once
 
@@ -119,41 +121,8 @@ struct XrGestureState {
     bool pinch = false, grab = false, point = false;
 };
 
-namespace detail {
-inline float xrClamp01(float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; }
-inline bool xrLatch(bool was, float strength, const XrGestureConfig& c) {
-    return was ? strength >= c.offThreshold : strength >= c.onThreshold;
-}
-} // namespace detail
-
 // Pure function of one skeleton and the previous state (hysteresis). Untracked hands return a released state.
-inline XrGestureState evaluateHandGestures(const XrHandSkeleton& hand, const XrGestureConfig& c,
-                                           const XrGestureState& previous = {}) {
-    XrGestureState s;
-    if (!hand.tracked) return s;
-    using J = XrHandJoint;
-    for (J j : {J::Palm, J::Wrist, J::ThumbTip, J::IndexTip, J::MiddleTip, J::RingTip, J::LittleTip,
-                J::MiddleMetacarpal, J::IndexProximal})
-        if (!hand[j].pose.valid) return s;
-    const XrVec3 palm = hand[J::Palm].pose.position;
-    // Palm size: wrist → middle metacarpal is stable across poses (does not bend with fingers).
-    const float scale = std::max(0.02f, 2.0f * xrDistance(hand[J::Wrist].pose.position, palm));
-    auto curl = [&](J tip) {
-        const float d = xrDistance(hand[tip].pose.position, palm) / scale;
-        return detail::xrClamp01((c.curlOpen - d) / std::max(1e-4f, c.curlOpen - c.curlClosed));
-    };
-    s.curl = {curl(J::ThumbTip), curl(J::IndexTip), curl(J::MiddleTip), curl(J::RingTip), curl(J::LittleTip)};
-    const float pinchDistance = xrDistance(hand[J::ThumbTip].pose.position, hand[J::IndexTip].pose.position);
-    s.pinchStrength = detail::xrClamp01((c.pinchOpen - pinchDistance) / std::max(1e-4f, c.pinchOpen - c.pinchClosed));
-    s.grabStrength = (s.curl[2] + s.curl[3] + s.curl[4]) / 3.0f;
-    const float pointStrength = std::min(1.0f - s.curl[1], s.grabStrength);
-    // A closed fist brings the thumb onto the index too: grab wins over pinch.
-    s.pinch = detail::xrLatch(previous.pinch, s.pinchStrength, c) && s.grabStrength < c.onThreshold;
-    // An extended index with the other fingers curled is pointing, not grabbing.
-    s.grab = detail::xrLatch(previous.grab, s.grabStrength, c) && s.curl[1] >= 0.5f;
-    s.point = !s.pinch && detail::xrLatch(previous.point, pointStrength, c);
-    return s;
-}
+XrGestureState evaluateHandGestures(const XrHandSkeleton& hand, const XrGestureConfig& rules, const XrGestureState& previous = {});
 
 // ---- Host bridge --------------------------------------------------------------------------------------
 struct XrInputOptions {
@@ -169,41 +138,7 @@ public:
 
     // Call once per frame before InputFlow::update(). Writes every XR control of both hands, so a released
     // or disconnected device reads 0 and emits Completed through the normal trigger path.
-    void submit(const XrFrame& frame) {
-        frame_ = frame;
-        for (int h = 0; h < 2; ++h) {
-            auto& pad = frame_.controllers[std::size_t(h)];
-            if (!pad.active) { pad.buttons.fill(0); pad.axes.fill(0); }
-            gestures_[std::size_t(h)] = evaluateHandGestures(frame_.hands[std::size_t(h)], options_.gestures,
-                                                             gestures_[std::size_t(h)]);
-            std::array<float, std::size_t(XrButton::Count)> b = pad.buttons;
-            std::array<float, std::size_t(XrAxis::Count)> a = pad.axes;
-            const auto& g = gestures_[std::size_t(h)];
-            if (pad.active) {
-                // Controllers report Pinch/Grab as their trigger and grip, so hand bindings work with pads.
-                b[std::size_t(XrButton::Pinch)] = std::max(b[std::size_t(XrButton::Pinch)], b[std::size_t(XrButton::Trigger)]);
-                b[std::size_t(XrButton::Grab)] = std::max(b[std::size_t(XrButton::Grab)], b[std::size_t(XrButton::Grip)]);
-                a[std::size_t(XrAxis::PinchStrength)] = std::max(a[std::size_t(XrAxis::PinchStrength)], a[std::size_t(XrAxis::Trigger)]);
-                a[std::size_t(XrAxis::GrabStrength)] = std::max(a[std::size_t(XrAxis::GrabStrength)], a[std::size_t(XrAxis::Grip)]);
-            } else if (frame_.hands[std::size_t(h)].tracked) {
-                b[std::size_t(XrButton::Pinch)] = g.pinch ? 1.0f : 0.0f;
-                b[std::size_t(XrButton::Grab)] = g.grab ? 1.0f : 0.0f;
-                b[std::size_t(XrButton::Point)] = g.point ? 1.0f : 0.0f;
-                a[std::size_t(XrAxis::PinchStrength)] = g.pinchStrength;
-                a[std::size_t(XrAxis::GrabStrength)] = g.grabStrength;
-                if (options_.handsDriveControllerControls) {
-                    b[std::size_t(XrButton::Trigger)] = b[std::size_t(XrButton::Pinch)];
-                    b[std::size_t(XrButton::Grip)] = b[std::size_t(XrButton::Grab)];
-                    a[std::size_t(XrAxis::Trigger)] = g.pinchStrength;
-                    a[std::size_t(XrAxis::Grip)] = g.grabStrength;
-                }
-            }
-            for (std::size_t i = 0; i < b.size(); ++i)
-                input_.setControl({Device::XrButton, int(i), h}, b[i] >= 0.5f ? 1.0f : 0.0f);
-            for (std::size_t i = 0; i < a.size(); ++i)
-                input_.setControl({Device::XrAxis, int(i), h}, a[i]);
-        }
-    }
+    void submit(const XrFrame& frame);
 
     // Headset removed, app lost XR focus or session stopping: release every XR control (Canceled phases).
     void focusLost() {

@@ -205,7 +205,10 @@ inline void runDestructionDebris(gfx::Device& d, destruction::GpuDestructionDebr
         auto b0 = bodies;
         auto r0 = spins;
         for (std::size_t i = 0; i < n; ++i) debrisIntegrate(b0[i], r0[i], p);
-        for (std::uint32_t i = 0; i < n; ++i) touched += (debrisContact(i, b0, r0, statics, p).push[3] & 1) != 0;
+        auto b1 = bodies;
+        auto r1 = spins;
+        debrisTickReference(b1, r1, statics, p);
+        for (std::size_t i = 0; i < n; ++i) touched += std::memcmp(&b0[i], &b1[i], sizeof(DebrisState)) != 0;
     }
     destructionRequire(n < 64 || touched > 0, "debris run covers contacts", d);
     for (std::uint32_t t = 0; t < ticks; ++t) debrisTickReference(expected, expectedSpins, statics, p);

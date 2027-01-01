@@ -23,7 +23,7 @@ Each ray walks the same bounded BVH segment and evaluates existing conservative 
 
 ## Changed files
 
-- engine/render/LumaWeaveHybridAoAlphaAbi.h, LumaWeaveHybridAoAlphaTrace.h
+- engine/render/LumaWeaveHybridAoAlphaAbi.h, engine/compute/shaders/ao_trace.fdg
 - engine/render/LumaWeaveHybridAoSoftwareTrace.h, LumaWeaveHybridAoSoftwareOwner.h, LumaWeaveHybridAoSoftwarePublication.h
 - engine/render/LumaWeaveHybridAoWeighted.h, LumaWeaveHybridAoOwner.h, LumaWeaveHybridAoTemporal.h
 - engine/render/LumaWeaveHybridAoRegionalOwner.h, LumaWeaveHybridAoGpuGeometryOwner.h, LumaWeaveHybridAoGeometryRing.h

@@ -1,0 +1,472 @@
+// The kernels of engine/compute/shaders/shadow_casters.fdg, occluders.fdg, depth_pyramid.fdg and portals.fdg against
+// engine/fledge/sun_parts.fdg, occlusion.fdg and geometry/rooms, all on the CPU.
+use bounds
+use depth_pyramid
+use geometry/rooms
+use geometry/space
+use math
+use occluders
+use occlusion
+use portals
+use record
+use room_rows
+use shadow_casters
+use sun_parts
+use words
+
+fn _part(d: words.Dice, low, high: f64) -> f64 { return low+(high-low)*f64(words.roll(d, 65536))/65536.0 }
+fn _any(d: words.Dice, low, high: space.Vec) -> space.Vec {
+	let x = _part(d, low.x, high.x)
+	let y = _part(d, low.y, high.y)
+	return space.vec(x, y, _part(d, low.z, high.z))
+}
+
+// ---- The parts of the sun's shadow ----
+
+fn _view(d: words.Dice) -> sun_parts.View {
+	let way = space.vec(_part(d, -1.0, 1.0), _part(d, -0.5, 0.2), _part(d, -1.0, 1.0)+0.01)
+	return sun_parts.View { eye: _any(d, space.vec(-20.0, 0.0, -20.0), space.vec(20.0, 30.0, 20.0)), way: way, up: space.vec(0.0, 1.0, 0.0), angle: _part(d, 0.5, 1.5), wide: 16.0/9.0, near: 0.5, far: 300.0 }
+}
+
+// How far along a line one goes into the view between two distances, by the sides of the view.
+fn _enters(v: sun_parts.View, near, far: f64, from, way: space.Vec) -> bool {
+	let c = sun_parts.corners(v, near, far)
+	var middle = space.vec(0.0, 0.0, 0.0)
+	for p in c { middle = middle+p*0.125 }
+	var start = 0.0
+	var end = 1e9
+	for f in [[0, 1, 2], [4, 6, 5], [0, 4, 1], [2, 3, 6], [0, 2, 4], [1, 5, 3]] {
+		var n = space.cross(c[f[1]]-c[f[0]], c[f[2]]-c[f[0]])
+		if space.dot(n, middle-c[f[0]])<0.0 { n = n*-1.0 }
+		let rises = space.dot(n, way)
+		let at = space.dot(n, from-c[f[0]])
+		if rises==0.0 {
+			if at<0.0 { return false }
+			continue
+		}
+		let t = -at/rises
+		if rises>0.0 { start = max(start, t) } else { end = min(end, t) }
+	}
+	return start<=end
+}
+
+fn _place(v: space.Vec) -> vec4 { return vec4(float(v.x), float(v.y), float(v.z), 0.0) }
+fn _four(v: [f32], i: int) -> vec4 { return _of(v[i], v[i+1], v[i+2], v[i+3]) }
+fn _of(x, y, z, w: f32) -> vec4 { return vec4(x, y, z, w) }
+
+test "which boxes throw a shadow into which part" {
+	let d = words.Dice { x: 9 }
+	var same = 0
+	var asked = 0
+	var needed = 0
+	for round in 0..5 {
+		let v = _view(d)
+		let light = space.vec(_part(d, -1.0, 1.0), _part(d, -1.0, -0.2), _part(d, -1.0, 1.0))
+		let all = sun_parts.parts(v, light, 4, 0.75, 2048)??[]
+		assert(len(all)==4)
+		let rows: [uvec4] = []
+		let cascades: [shadow_casters.Cascade] = []
+		for p in all {
+			let r = sun_parts.row(p, 8.0)
+			push(cascades, shadow_casters.Cascade { light: _four(r, 0), u: _four(r, 4), v: _four(r, 8), hull: [_four(r, 12), _four(r, 16), _four(r, 20), _four(r, 24)] })
+			for i in 0..7 { push(rows, record.bits(_four(r, 4*i))) }
+		}
+		let boxes: [space.Box] = []
+		for i in 0..400 {
+			let middle = _any(d, space.vec(-300.0, -60.0, -300.0), space.vec(300.0, 200.0, 300.0))
+			let half = _any(d, space.vec(0.1, 0.1, 0.1), space.vec(6.0, 6.0, 6.0))
+			push(boxes, space.Box { low: middle-half, high: middle+half })
+		}
+		let flat = map(boxes, b => shadow_casters.Box { low: _place(b.low), high: _place(b.high) })
+		let box_rows: [uvec4] = []
+		for b in flat {
+			push(box_rows, record.bits(b.low))
+			push(box_rows, record.bits(b.high))
+		}
+		let n = len(boxes)
+		let masks: [u32] = array(n, u32(0))
+		let q = shadow_casters.Params { info: uvec4(u32(n), 4, 0, 0) }
+		for i in 0..n { shadow_casters.casters(uvec3(u32(i), 0, 0), flat, cascades, masks, q) }
+		if round==0 {
+			record.buffer("casters", box_rows)
+			record.buffer("cascades", rows)
+			record.numbers("masks", array(n, u32(0)))
+			record.run("shadow_casters casters", n, [q.info], "casters cascades masks")
+			record.check_numbers("masks", masks)
+		}
+		for i in 0..n {
+			let right = sun_parts.casters(all, boxes[i])
+			let found = int(masks[i])
+			assert((found&right)==right)
+			asked++
+			if found==right { same++ }
+			if right!=0 { needed++ }
+			for k in 0..4 {
+				if (right>>k&1)!=0 { continue }
+				for s in 0..12 {
+					let from = s<8 ? _corner(boxes[i], s) : _any(d, boxes[i].low, boxes[i].high)
+					assert(!_enters(v, all[k].near, all[k].far, from, light))
+				}
+			}
+		}
+	}
+	assert(same*1000>=asked*990&&needed>asked/10&&needed<asked*9/10)
+}
+
+fn _corner(b: space.Box, k: int) -> space.Vec { return space.vec(k%2==0 ? b.low.x : b.high.x, k/2%2==0 ? b.low.y : b.high.y, k<4 ? b.low.z : b.high.z) }
+
+test "the parts of a view" {
+	let at = sun_parts.cuts(0.5, 500.0, 4, 0.8)??[]
+	assert(len(at)==5&&at[0]==0.5&&at[4]==500.0)
+	for i in 1..5 { assert(at[i]>at[i-1]) }
+	assert(sun_parts.cuts(0.0, 5.0, 4, 0.8)==none&&sun_parts.cuts(1.0, 5.0, 9, 0.8)==none)
+	let v = sun_parts.View { eye: space.vec(0.0, 20.0, 0.0), way: space.vec(1.0, -0.3, 0.2), up: space.vec(0.0, 1.0, 0.0), angle: 1.0, wide: 1.0, near: 0.5, far: 500.0 }
+	let light = space.vec(0.3, -1.0, 0.1)
+	let all = sun_parts.parts(v, light, 4, 0.7, 2048)??[]
+	let d = words.Dice { x: 3 }
+	for i in 0..2000 {
+		// something in a part throws its shadow there
+		let k = i%4
+		let c = sun_parts.corners(v, _part(d, all[k].near, all[k].far), all[k].far)
+		let x = _part(d, 0.0, 1.0)
+		let y = _part(d, 0.0, 1.0)
+		let p = (c[0]*(1.0-x)+c[1]*x)*(1.0-y)+(c[2]*(1.0-x)+c[3]*x)*y
+		let half = space.vec(0.1, 0.1, 0.1)
+		assert((sun_parts.casters(all, space.Box { low: p-half, high: p+half })>>k&1)==1)
+		// and it is on the shadow map
+		assert(abs(space.dot(p, all[k].u)-all[k].middle.x)<=all[k].half*1.001&&abs(space.dot(p, all[k].v)-all[k].middle.y)<=all[k].half*1.001)
+	}
+	// a view that moves by less than a texel keeps its shadow maps
+	v.eye = v.eye+space.vec(0.0001, 0.0, 0.0)
+	let moved = sun_parts.parts(v, light, 4, 0.7, 2048)??[]
+	var still = 0
+	for k in 0..4 {
+		if all[k].middle.x==moved[k].middle.x { still++ }
+	}
+	assert(still>=3&&sun_parts.parts(v, space.vec(0.0, 0.0, 0.0), 4, 0.7, 2048)==none)
+}
+
+// ---- What hides what ----
+
+// x and y from 0 to `side` are the picture, z from 0 to `side` the depth.
+fn _flat(side: float, from_zero: bool) -> [f32] {
+	let k = f32(2.0/f64(side))
+	let z = f32(from_zero ? 1.0/f64(side) : 2.0/f64(side))
+	return [k, 0.0, 0.0, 0.0, 0.0, k, 0.0, 0.0, 0.0, 0.0, z, 0.0, -1.0, -1.0, from_zero ? 0.0 : -1.0, 1.0]
+}
+
+// Looks down -z, from 1 to 1000.
+fn _deep() -> [f32] {
+	return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, f32(-1001.0/999.0), -1.0, 0.0, 0.0, f32(-2000.0/999.0), 0.0]
+}
+
+fn _matrix(m: [f32]) -> mat4 { return mat4(_four(m, 0), _four(m, 4), _four(m, 8), _four(m, 12)) }
+
+fn _wall(points: [f32], triangles: [int], x0, y0, x1, y1, z: f64) {
+	let b = len(points)/3
+	for v in [x0, y0, z, x1, y0, z, x1, y1, z, x0, y1, z] { push(points, f32(v)) }
+	for i in [0, 1, 2, 0, 2, 3] { push(triangles, b+i) }
+}
+
+fn _behind(p: occlusion.Pyramid, clip: [f32], box: [f64]) -> bool { return occlusion.hidden(p, clip, map(box, v => f32(v))) }
+fn _box_behind(p: occlusion.Pyramid, clip: [f32], low, high: vec4) -> bool { return occlusion.hidden(p, clip, [low.x, low.y, low.z, high.x, high.y, high.z]) }
+fn _levels(r: occlusion.Depth, kind: occlusion.Kind) -> occlusion.Pyramid {
+	return occlusion.pyramid(r.values, r.width, r.height, kind, occlusion.MOST_LEVELS)??occlusion.Pyramid { kind: kind, size: [], first: [], width: [], height: [], values: [] }
+}
+
+test "a wall hides only what is behind it" {
+	let r = occlusion.depth(128, 128)
+	let points: [f32] = []
+	let triangles: [int] = []
+	_wall(points, triangles, 20.0, 20.0, 100.0, 90.0, 32.0)
+	assert(occlusion.draw(r, points, triangles, _flat(128.0, false))==2)
+	let p = _levels(r, occlusion.halves())
+	let m = _flat(128.0, false)
+	assert(_behind(p, m, [40.0, 40.0, 64.0, 60.0, 60.0, 80.0]))
+	assert(!_behind(p, m, [40.0, 40.0, 10.0, 60.0, 60.0, 20.0]))
+	assert(!_behind(p, m, [95.0, 40.0, 64.0, 110.0, 60.0, 80.0]))
+	let d = words.Dice { x: 3 }
+	var hidden = 0
+	for i in 0..10000 {
+		let x = float(words.roll(d, 120))
+		let y = float(words.roll(d, 120))
+		let z = float(1+words.roll(d, 122))
+		let to = vec3(x+float(1+words.roll(d, 20)), y+float(1+words.roll(d, 20)), z+4.0)
+		if _behind(p, m, [f64(x), f64(y), f64(z), f64(to.x), f64(to.y), f64(to.z)]) {
+			hidden++
+			assert(x>=20.0&&y>=20.0&&to.x<=100.0&&to.y<=90.0&&z>32.0)
+		}
+	}
+	assert(hidden>500)
+}
+
+test "only pixels that are covered whole count" {
+	let r = occlusion.depth(128, 128)
+	let points: [f32] = []
+	let triangles: [int] = []
+	_wall(points, triangles, 20.5, 20.5, 40.5, 40.5, 32.0)
+	occlusion.draw(r, points, triangles, _flat(128.0, false))
+	for y in 0..128 {
+		for x in 0..128 { assert((r.values[y*128+x]<1.0)==(x>=21&&x<40&&y>=21&&y<40)) }
+	}
+	assert(all(r.corners, c => c==-1.0))
+}
+
+test "walls in a deep view" {
+	let r = occlusion.depth(256, 256)
+	let points: [f32] = []
+	let triangles: [int] = []
+	_wall(points, triangles, -50.0, -50.0, 50.0, 50.0, -10.0)
+	// behind the eye
+	_wall(points, triangles, -50.0, -50.0, 50.0, 50.0, 5.0)
+	assert(occlusion.draw(r, points, triangles, _deep())==2)
+	let p = _levels(r, occlusion.halves())
+	let m = _deep()
+	assert(_behind(p, m, [-2.0, -2.0, -60.0, 2.0, 2.0, -50.0]))
+	assert(!_behind(p, m, [-2.0, -2.0, -8.0, 2.0, 2.0, -5.0]))
+	assert(!_behind(p, m, [-2.0, -2.0, -60.0, 2.0, 2.0, 3.0]))
+}
+
+fn _drawn(name: str, width, height, count, seed: int) {
+	let d = words.Dice { x: seed }
+	let r = occlusion.depth(width, height)
+	let points: [vec4] = []
+	let triangles: [uvec4] = []
+	let list: [occluders.Occluder] = []
+	let m = _deep()
+	for o in 0..count {
+		let middle = _any(d, space.vec(-15.0, -10.0, -40.0), space.vec(15.0, 10.0, -6.0))
+		let half = _any(d, space.vec(0.5, 0.5, 0.3), space.vec(4.5, 4.5, 2.3))
+		let own: [f32] = []
+		let base = len(points)
+		for k in 0..8 {
+			let c = _corner(space.Box { low: middle-half, high: middle+half }, k)
+			for v in [c.x, c.y, c.z] { push(own, f32(v)) }
+			push(points, _of(own[3*k], own[3*k+1], own[3*k+2], 0.0))
+		}
+		let index: [int] = []
+		for f in [[0, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]] {
+			for i in [0, 1, 2, 0, 2, 3] { push(index, f[i]) }
+		}
+		push(list, occluders.Occluder { c0: _four(m, 0), c1: _four(m, 4), c2: _four(m, 8), c3: _four(m, 12), info: uvec4(u32(len(triangles)), 12, 0, 0) })
+		for t in 0..12 { push(triangles, _ints(base+index[3*t], base+index[3*t+1], base+index[3*t+2], o)) }
+		occlusion.draw(r, own, index, m)
+	}
+	let p = occluders.Params { info: _ints(width, height, count, len(triangles)), extra: _ints(len(points), 0, 0, 0) }
+	let projected = array(3*len(triangles), vec4(0.0))
+	let corners = (width+1)*(height+1)*count
+	let depths = array(corners, float(0.0))
+	let pixels = array(width*height, float(0.0))
+	let list_rows: [uvec4] = []
+	for o in list {
+		for c in [o.c0, o.c1, o.c2, o.c3] { push(list_rows, record.bits(c)) }
+		push(list_rows, o.info)
+	}
+	record.buffer($"points{name}", map(points, v => record.bits(v)))
+	record.buffer($"triangles{name}", triangles)
+	record.buffer($"occluders{name}", list_rows)
+	record.buffer($"projected{name}", array(len(projected), uvec4(0)))
+	record.numbers($"depths{name}", array(corners, u32(0)))
+	record.numbers($"pixels{name}", array(width*height, u32(0)))
+	for i in 0..len(triangles) { occluders.project(uvec3(u32(i), 0, 0), points, triangles, list, projected, p) }
+	for i in 0..corners { occluders.corners(uvec3(u32(i), 0, 0), projected, list, depths, p) }
+	for i in 0..width*height { occluders.resolve(uvec3(u32(i), 0, 0), depths, pixels, p) }
+	record.run("occluders project", len(triangles), [p.info, p.extra], $"points{name} triangles{name} occluders{name} projected{name}")
+	record.run("occluders corners", corners, [p.info, p.extra], $"projected{name} occluders{name} depths{name}")
+	record.run("occluders resolve", width*height, [p.info, p.extra], $"depths{name} pixels{name}")
+	var same = 0
+	var covered = 0
+	for i in 0..width*height {
+		let a = f64(pixels[i])
+		let b = f64(r.values[i])
+		assert(a>=b)
+		if b<1.0 { covered++ }
+		if a==b||a<1.0&&a-b<=1e-5 { same++ }
+	}
+	assert(same*100>=width*height*97&&covered>width*height/10)
+	// a device may round a corner to the other side of an edge, but the picture stays
+	record.near($"pixels{name}", 0.00001, map(range(0, width*height), i => _word(pixels[i])))
+}
+
+fn _word(x: float) -> u32 { return bitcast_u32(x) }
+fn _ints(a, b, c, d: int) -> uvec4 { return uvec4(u32(a), u32(b), u32(c), u32(d)) }
+
+test "large things as the GPU draws them" {
+	_drawn("Small", 48, 36, 6, 100)
+	_drawn("Wide", 64, 24, 14, 101)
+}
+
+fn _hidden(name: str, kind: occlusion.Kind) {
+	let side = 64
+	let depth: [f32] = array(side*side, f32(1.0))
+	for y in 8..56 {
+		for x in 8..56 { depth[y*side+x] = f32(0.25) }
+	}
+	// a hole, for both ways that y can go
+	depth[25*side+45] = f32(-7.0)
+	depth[38*side+45] = f32(2.0)
+	let r = occlusion.pyramid(depth, side, side, kind, 8)??occlusion.Pyramid { kind: kind, size: [], first: [], width: [], height: [], values: [] }
+	assert(len(r.first)>=3&&occlusion.pyramid(depth, side, 5, kind, 8)==none&&occlusion.plan(0, 5, kind, 8)==none)
+	let flat = _flat(64.0, kind.from_zero)
+	let m = _matrix(flat)
+	let first = array(16, 0)
+	let width = array(16, 0)
+	let height = array(16, 0)
+	for l in 0..len(r.first) {
+		first[l] = r.first[l]
+		width[l] = r.width[l]
+		height[l] = r.height[l]
+	}
+	let d = words.Dice { x: 17 }
+	let boxes: [bounds.Bounds] = []
+	for i in 0..300 {
+		let low = vec3(float(words.roll(d, 50)), float(words.roll(d, 50)), float(1+words.roll(d, 50)))
+		let size = i%4==0 ? 30 : 8
+		push(boxes, bounds.Bounds { low: vec4(low, 0.0), high: vec4(low+vec3(float(1+words.roll(d, size)), float(1+words.roll(d, size)), float(1+words.roll(d, 8))), 0.0) })
+	}
+	boxes[0] = bounds.Bounds { low: vec4(30.0, 20.0, 30.0, 0.0), high: vec4(20.0, 30.0, 40.0, 0.0) }
+	boxes[1] = bounds.Bounds { low: vec4(20.0, 20.0, 16.0, 0.0), high: vec4(30.0, 30.0, 40.0, 0.0) }
+	boxes[2] = bounds.Bounds { low: vec4(20.0, 20.0, -4.0, 0.0), high: vec4(30.0, 30.0, 40.0, 0.0) }
+	boxes[3] = bounds.Bounds { low: vec4(20.0, 20.0, 30.0, 0.0), high: vec4(30.0, 30.0, 40.0, 0.0) }
+	boxes[4] = bounds.Bounds { low: vec4(40.0, 20.0, 30.0, 0.0), high: vec4(50.0, 30.0, 40.0, 0.0) }
+	let n = len(boxes)
+	var p = depth_pyramid.Params {
+		view_projection: m
+		info: _ints(n, len(r.first), side, side)
+		level: _ints(0, kind.first, kind.next, 0)
+		first: _lanes(first)
+		width: _lanes(width)
+		height: _lanes(height)
+		spans: _ints(kind.fine, kind.most, kind.from_zero ? 1 : 0, 0)
+	}
+	let values = array(len(r.values), float(0.0))
+	let pixels = map(depth, z => _float(z))
+	let hidden: [u32] = array(n, u32(9))
+	record.numbers($"depth{name}", map(pixels, z => _word(z)))
+	record.numbers($"pyramid{name}", array(len(values), u32(0)))
+	for l in 0..len(r.first) {
+		p.level.x = u32(l)
+		for y in 0..height[l] {
+			for x in 0..width[l] { depth_pyramid.build(uvec3(u32(x), u32(y), 0), pixels, values, p) }
+		}
+		record.run_flat("depth_pyramid build", width[l], height[l], _rows(p, flat), $"depth{name} pyramid{name}")
+	}
+	for i in 0..len(values) { assert(r.values[i]==values[i]) }
+	record.check_numbers($"pyramid{name}", map(values, z => _word(z)))
+	let rows: [uvec4] = []
+	for b in boxes {
+		push(rows, record.bits(b.low))
+		push(rows, record.bits(b.high))
+	}
+	record.buffer($"seen{name}", rows)
+	record.numbers($"hidden{name}", hidden)
+	var many = 0
+	for i in 0..n {
+		depth_pyramid.query(uvec3(u32(i), 0, 0), boxes, values, hidden, p)
+		let own = _box_behind(r, flat, boxes[i].low, boxes[i].high)
+		assert((hidden[i]==1)==own)
+		if own {
+			many++
+			assert(boxes[i].low.z>16.0&&boxes[i].low.x>=8.0&&boxes[i].high.x<=56.0)
+		}
+	}
+	record.run("depth_pyramid query", n, _rows(p, flat), $"seen{name} pyramid{name} hidden{name}")
+	record.check_numbers($"hidden{name}", hidden)
+	assert(many>20&&hidden[0]==0&&hidden[1]==0&&hidden[2]==0&&hidden[3]==1&&hidden[4]==0)
+}
+
+fn _float(z: f32) -> float { return z }
+fn _lanes(v: [int]) -> [uvec4] { return map(range(0, 4), i => _ints(v[4*i], v[4*i+1], v[4*i+2], v[4*i+3])) }
+
+fn _rows(p: depth_pyramid.Params, m: [f32]) -> [uvec4] {
+	let out = map(range(0, 4), i => record.bits(_four(m, 4*i)))
+	push(out, p.info)
+	push(out, p.level)
+	for list in [p.first, p.width, p.height] {
+		for v in list { push(out, v) }
+	}
+	push(out, p.spans)
+	return out
+}
+
+test "boxes behind a pyramid of depths" {
+	_hidden("Halves", occlusion.halves())
+	_hidden("Fours", occlusion.blocks_of_four())
+}
+
+// ---- Rooms ----
+
+test "what eyes see from room to room" {
+	let d = words.Dice { x: 7 }
+	let side = 9 // rooms of 10 by 10 with a door to most neighbours
+	let gates: [rooms.Gate] = []
+	for y in 0..side {
+		for x in 0..side {
+			for way in 0..2 {
+				if (way==0 ? x : y)+1>=side||words.roll(d, 4)==0 { continue }
+				let wall = f64(10*((way==0 ? x : y)+1))
+				let low = f64(10*(way==0 ? y : x)+1)+_part(d, 0.0, 4.0)
+				let high = low+1.0+_part(d, 0.0, 4.0)
+				let corners = map([[low, 0.0], [low, 3.0], [high, 3.0], [high, 0.0]], c => way==0 ? space.vec(wall, c[1], c[0]) : space.vec(c[0], c[1], wall))
+				push(gates, rooms.Gate { a: y*side+x, b: way==0 ? y*side+x+1 : (y+1)*side+x, corners: corners })
+			}
+		}
+	}
+	let house = rooms.rooms(side*side, gates)??rooms.Rooms { gates: [], of_room: [] }
+	let rows = room_rows.rows(house)??room_rows.Rows { ranges: [], links: [], corners: [] }
+	let ranges = map(range(0, side*side), i => _two(rows.ranges[2*i], rows.ranges[2*i+1]))
+	let links = map(range(0, len(rows.links)/4), i => _ints(rows.links[4*i], rows.links[4*i+1], rows.links[4*i+2], rows.links[4*i+3]))
+	let corners = map(range(0, len(rows.corners)/3), i => _of(rows.corners[3*i], rows.corners[3*i+1], rows.corners[3*i+2], 0.0))
+	let asked = 120
+	let eyes: [portals.Eye] = []
+	let eye_rows: [uvec4] = []
+	let right: [[int]] = []
+	for i in 0..asked {
+		let x = words.roll(d, side)
+		let y = words.roll(d, side)
+		let at = _any(d, space.vec(f64(10*x+1), 1.5, f64(10*y+1)), space.vec(f64(10*x+9), 1.5, f64(10*y+9)))
+		let view: [rooms.Side] = []
+		if i%2==1 {
+			let turn = _part(d, 0.0, 2.0*math.PI)
+			let c = math.cos(turn)
+			let s = math.sin(turn)
+			for n in [space.vec(c-s, 0.0, c+s), space.vec(c+s, 0.0, s-c)] { push(view, rooms.Side { normal: n, offset: -space.dot(n, at) }) }
+		}
+		let planes = map(range(0, 6), k => k<len(view) ? _side(view[k]) : vec4(0.0))
+		push(eyes, portals.Eye { eye: _place(at), info: _ints(y*side+x, len(view), 0, 0), planes: planes })
+		push(eye_rows, record.bits(_place(at)))
+		push(eye_rows, _ints(y*side+x, len(view), 0, 0))
+		for p in planes { push(eye_rows, record.bits(p)) }
+		if let found = rooms.seen(house, y*side+x, at, view, 100000) { push(right, found.rooms) }
+	}
+	assert(len(right)==asked)
+	let words_of = room_rows.words(side*side)
+	let out: [u32] = array(asked*words_of, u32(0))
+	let p = portals.Params { info: _ints(asked, side*side, 100000, words_of), tolerance: vec4(0.001, 0.0, 0.0, 0.0) }
+	record.buffer("eyes", eye_rows)
+	record.numbers("ranges", map(rows.ranges, i => _count(i)))
+	record.buffer("links", links)
+	record.buffer("holes", map(corners, c => record.bits(c)))
+	record.numbers("found", out)
+	for i in 0..asked { portals.seen(uvec3(u32(i), 0, 0), eyes, ranges, links, corners, out, p) }
+	record.run("portals seen", asked, [p.info, record.bits(p.tolerance)], "eyes ranges links holes found")
+	record.check_numbers("found", out)
+	var same = 0
+	var full = 0
+	var rooms_seen = 0
+	for i in 0..asked {
+		if out[i*words_of]==1 {
+			full++
+			continue
+		}
+		let own = filter(range(0, side*side), c => (long(out[i*words_of+1+c/32])>>(c%32)&1)==1)
+		assert(all(right[i], c => contains(own, c)))
+		if len(own)==len(right[i]) { same++ }
+		rooms_seen += len(own)
+	}
+	assert(same*100>=(asked-full)*90&&full*20<asked&&rooms_seen>3*asked)
+}
+
+fn _two(a, b: int) -> uvec2 { return uvec2(u32(a), u32(b)) }
+fn _count(i: int) -> u32 { return u32(i) }
+fn _side(s: rooms.Side) -> vec4 { return vec4(float(s.normal.x), float(s.normal.y), float(s.normal.z), float(s.offset)) }

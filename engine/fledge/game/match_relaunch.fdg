@@ -1,0 +1,147 @@
+// The match side of livepatch/Relaunch.cpp. The host owns the paused
+// boundary and the opaque save. relaunch owns the wire format and report.
+use game/match_run as run
+use game/pairs
+use game_data as data
+use relaunch as wire
+
+struct Sample { there: bool, value: long }
+struct Probe { name: str, read: (fn(run.Run) -> Sample!)? }
+struct Saved { bundle: wire.Bundle, save: [u8] }
+struct Report { json, error: str }
+
+fn absent() -> Sample = Sample { there: false, value: 0 }
+fn found(value: long) -> Sample = Sample { there: true, value }
+
+fn _fields(r: run.Run, id: str, fields: {str:long}) -> {str:long} {
+	let m = r.g.core.native
+	if has(m.encoded,id) {
+		let project = m.encoded[id].project
+		return project().fields
+	}
+	return fields
+}
+
+// Capture names only. A different build may have moved the module or
+// omitted a field. Each read must resolve against the match it receives.
+fn _native(r: run.Run, id, key: str) -> Sample! {
+	for e in r.g.core.native.entries {
+		if e.id==id {
+			let fields = _fields(r,id,e.fields)
+			return has(fields,key) ? found(fields[key]) : absent()
+		}
+	}
+	return absent()
+}
+
+fn _probe(name, id, key: str) -> Probe = Probe { name, read: r => _native(r,id,key) }
+
+fn native_probes(r: run.Run, module_id: str) -> [Probe] {
+	let out: [Probe] = []
+	for e in r.g.core.native.entries {
+		if module_id!=""&&module_id!=e.id { continue }
+		for key in pairs.in_order_of_keys(_fields(r,e.id,e.fields)) {
+			if len(out)>=wire.MOST_PROBES { return out }
+			let name = "native:"+e.id+"/"+key
+			if wire.is_probe(name) { push(out,_probe(name,e.id,key)) }
+		}
+	}
+	return out
+}
+
+fn _apply(r: run.Run, target: str, bytes: [u8]) -> bool! {
+	let result = run.apply_data(r,target,bytes)
+	if result==run.EditResult.Refused&&r.why!="" { fail(r.why) }
+	return result==run.EditResult.Ok
+}
+
+fn preview_reload(target, payload: str) -> fn(run.Run) -> bool! {
+	let bytes = data.bytes_of(payload)
+	return r => _apply(r,target,bytes)
+}
+
+fn _empty(tick: long) -> wire.Trace = wire.Trace { tick, target: "", digest: "", state: [], probes: [], values: [], there: [] }
+
+fn _record(r: run.Run, ticks: int, read: [fn(run.Run) -> Sample!], prepare: (fn(run.Run) -> bool!)?, t: wire.Trace) -> ! {
+	if let apply = prepare { if !apply(r)? { fail("preview refused") } }
+	for _ in 0..ticks {
+		// Native Simulation::step discards the admission result too.
+		run.step(r)
+		push(t.state,run.state_checksum(r))
+		for sample in read {
+			let x = sample(r)?
+			push(t.there,x.there)
+			push(t.values,x.there ? x.value : 0)
+		}
+	}
+	return
+}
+
+fn record(r: run.Run, ticks: int, probes: [Probe], prepare: (fn(run.Run) -> bool!)?) -> wire.Trace! {
+	let t = _empty(r.g.tick)
+	t.probes = map(probes,p => p.name)
+	let wrong = wire.wrong(ticks,t.probes)
+	if wrong!="" { fail(wrong) }
+	let readers: [fn(run.Run) -> Sample!] = []
+	for p in probes {
+		if let read = p.read { push(readers,read) } else { fail("invalid parity probe") }
+	}
+	let before = run.moment(r)
+	let original = run.checksum(r)
+	let why = match _record(r,ticks,readers,prepare,t) {
+		ok => ""
+		err(e) => e=="" ? "preview refused" : e
+	}
+	run.go_back(r,before)
+	if run.checksum(r)!=original { fail("parity trace did not restore the snapshot") }
+	if why!="" { fail(why) }
+	return t
+}
+
+fn portable(r: run.Run) -> str {
+	for o in r.owners {
+		if starts_with(o.target,"code:")&&run.is_reloaded(r,o.target) {
+			return "snapshot holds a hot-swapped "+o.target+"; swap it back to static first"
+		}
+	}
+	return ""
+}
+
+fn encode(b: wire.Bundle, save: [u8]) -> [u8]! {
+	let out = wire.head(b,save)?
+	for byte in save { push(out,byte) }
+	return out
+}
+
+fn decode(bytes: [u8]) -> Saved! {
+	let opened = wire.open(bytes)?
+	return Saved { bundle: opened.bundle, save: bytes[opened.save..] }
+}
+
+fn restored(r: run.Run, b: wire.Bundle) -> str {
+	if r.g.tick!=b.tick { return "restored tick differs" }
+	if run.state_checksum(r)!=b.state { return "restored state hash differs" }
+	return ""
+}
+
+fn _missing(r: run.Run) -> Sample! = absent()
+
+fn parity(r: run.Run, b: wire.Bundle, probes: [Probe]) -> Report {
+	let trouble = restored(r,b)
+	let empty = _empty(b.tick)
+	if trouble!=""||b.preview==none {
+		let why = trouble!="" ? trouble : "no preview trace"
+		return Report { json: wire.report(b.patch,b.build,b.tick,trouble=="",why,empty,empty), error: trouble }
+	}
+	let old = pairs.the(b.preview)
+	let ordered: [Probe] = []
+	for name in old.probes {
+		let probe = Probe { name, read: _missing }
+		for p in probes { if p.name==name { probe.read = p.read } }
+		push(ordered,probe)
+	}
+	return match record(r,len(old.state),ordered,none) {
+		ok(trace) => Report { json: wire.report(b.patch,b.build,b.tick,true,"",old,trace), error: "" }
+		err(why) => Report { json: wire.report(b.patch,b.build,b.tick,true,why,empty,empty), error: why }
+	}
+}

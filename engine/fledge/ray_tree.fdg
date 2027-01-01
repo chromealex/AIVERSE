@@ -1,0 +1,364 @@
+// Triangles in space for rays: a tree of boxes that is built once (engine/spatial/TriangleBvh.h). A ray meets what is
+// between two distances from its start, on both sides of a triangle.
+use simd
+use vectors
+
+const _BINS = 12
+const _FEW = 24 // a node with less triangles is cut at its middle
+const _ASKED = 128 // of a node with more, only some decide where it is cut
+const _LEAF = 4
+const FAR: f32 = 1e30
+const DEEP = 64 // room that a search needs for its stack
+
+value struct RayTri {
+	v0, e1, e2: vectors.Vec // a corner and the ways from it to the others
+	id: int
+}
+
+// With count 0 the children are `first` and `first`+1, else these are triangles.
+value struct RayNode {
+	low, high: vectors.Vec
+	first: int
+	count: int
+}
+
+value struct RayHit {
+	t, u, v: f32
+	id: int // -1: nothing
+	back: bool
+}
+
+// What is not all there, such as leaves with a picture that has holes.
+interface Cover {
+	fn there(c: Self, id: int, u, v: f32) -> bool
+}
+
+struct Solid {
+	unused: bool
+}
+
+impl Cover for Solid {
+	fn there(c: Solid, id: int, u, v: f32) -> bool = true
+}
+
+value struct _Box {
+	low, high: simd.f32x4
+}
+
+value struct _Ref {
+	low, high: simd.f32x4
+	tri, unused: int
+}
+
+fn _box(r: _Ref) -> _Box = _Box { low: r.low, high: r.high }
+
+value struct _Task {
+	box, middles: _Box
+	node, first, end, unused: int
+}
+
+// Room for one node: the boxes and the numbers of what falls into each part of each axis.
+struct _Bins {
+	boxes: [_Box]
+	counts: [int]
+	areas: [f32]
+	rest: [int]
+}
+
+fn _nothing() -> _Box = _Box { low: simd.f32x4_splat(FAR), high: simd.f32x4_splat(-FAR) }
+
+fn high(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x>b.x ? a.x : b.x, a.y>b.y ? a.y : b.y, a.z>b.z ? a.z : b.z)
+
+fn _low(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_lt(a, b), a, b)
+fn _high(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_gt(a, b), a, b)
+
+fn _both(a, b: _Box) -> _Box = _Box { low: _low(a.low, b.low), high: _high(a.high, b.high) }
+
+fn _wide(v: vectors.Vec) -> simd.f32x4 = simd.f32x4(v.x, v.y, v.z, 0.0)
+fn _vec(v: simd.f32x4) -> vectors.Vec = vectors.vec(v.a, v.b, v.c)
+
+fn _area(b: _Box) -> f32 {
+	let d = b.high-b.low
+	if d.a<0.0 { return 0.0 }
+	return (d.a*d.b+d.b*d.c+d.c*d.a)*2.0
+}
+
+fn _middle(b: _Box) -> simd.f32x4 = (b.low+b.high)*0.5
+
+// The nodes, the root first. Puts `tris` in the order of the leaves.
+fn build(tris: [RayTri]) -> [RayNode] {
+	if len(tris)==0 { return [] }
+	let refs = array(len(tris), _Ref { low: simd.f32x4_splat(0.0), high: simd.f32x4_splat(0.0), tri: 0, unused: 0 })
+	var all = _nothing()
+	var middles = _nothing()
+	for i in 0..len(tris) {
+		let t = tris[i]
+		let a = _wide(t.v0)
+		let b = _wide(t.v0+t.e1)
+		let c = _wide(t.v0+t.e2)
+		let r = _Ref { low: _low(_low(a, b), c), high: _high(_high(a, b), c), tri: i, unused: 0 }
+		refs[i] = r
+		all = _both(all, _box(r))
+		middles = _with(middles, _middle(_box(r)))
+	}
+	let nodes = array(2*len(tris), RayNode { low: vectors.up(0.0), high: vectors.up(0.0), first: 0, count: 0 })
+	var made = 1
+	let bins = _Bins { boxes: array(3*_BINS, _nothing()), counts: array(3*_BINS, 0), areas: array(_BINS, 0.0), rest: array(_BINS, 0) }
+	let stack = [_Task { box: all, middles: middles, node: 0, first: 0, end: len(refs), unused: 0 }]
+	while len(stack)>0 {
+		let task = pop(stack)
+		let n = task.end-task.first
+		if n>_LEAF {
+			let c = _cut(task, refs, bins)
+			if c.at>task.first&&c.at<task.end {
+				nodes[task.node] = RayNode { low: _vec(task.box.low), high: _vec(task.box.high), first: made, count: 0 }
+				push(stack, _Task { box: c.right, middles: c.right_middles, node: made+1, first: c.at, end: task.end, unused: 0 })
+				push(stack, _Task { box: c.left, middles: c.left_middles, node: made, first: task.first, end: c.at, unused: 0 })
+				made += 2
+				continue
+			}
+		}
+		nodes[task.node] = RayNode { low: _vec(task.box.low), high: _vec(task.box.high), first: task.first, count: n }
+	}
+	// each goes to its place, from one to the next until it comes back to the first
+	for i in 0..len(refs) {
+		if refs[i].tri==i { continue }
+		let kept = tris[i]
+		var to = i
+		while refs[to].tri!=i {
+			let next = refs[to].tri
+			tris[to] = tris[next]
+			refs[to].tri = to
+			to = next
+		}
+		tris[to] = kept
+		refs[to].tri = to
+	}
+	return nodes[..made]
+}
+
+fn _with(b: _Box, p: simd.f32x4) -> _Box = _Box { low: _low(b.low, p), high: _high(b.high, p) }
+
+value struct _Cut {
+	left, left_middles, right, right_middles: _Box
+	at, unused: int
+}
+
+fn _part(x: f32, parts: int) -> int = min(parts-1, int(x))
+
+// Puts the triangles of a node on two sides so that rays meet few boxes (surface area). It stays whole if `at` is its first.
+fn _cut(task: _Task, refs: [_Ref], room: _Bins) -> _Cut {
+	let n = task.end-task.first
+	if n<_FEW { return _middle_cut(task, refs) }
+	let parts = _BINS
+	let bins = room.boxes
+	let counts = room.counts
+	let areas = room.areas
+	let rest = room.rest
+	let from = task.middles.low
+	let size = task.middles.high-from
+	// an axis along which all lie at one place is left out
+	let used = simd.f32x4_ge(size, simd.f32x4_splat(f32(1e-9)))
+	let k = simd.f32x4_mask_select(used, simd.f32x4_splat(f32(parts))/size, simd.f32x4_splat(0.0))
+	for b in 0..3*parts {
+		bins[b] = _nothing()
+		counts[b] = 0
+	}
+	let step = 1+n/_ASKED
+	for j in 0..n/step {
+		let r = _box(refs[task.first+j*step])
+		let at = (_middle(r)-from)*k
+		let x = _part(at.a, parts)
+		let y = parts+_part(at.b, parts)
+		let z = 2*parts+_part(at.c, parts)
+		bins[x] = _both(bins[x], r)
+		bins[y] = _both(bins[y], r)
+		bins[z] = _both(bins[z], r)
+		counts[x]++
+		counts[y]++
+		counts[z]++
+	}
+	var axis = -1
+	var split_at = 0
+	var best = f32(n/step)
+	let share: f32 = f32(1.0)/max(_area(task.box), f32(1e-20))
+	for a in 0..3 {
+		if !(a==0 ? used.a : a==1 ? used.b : used.c) { continue }
+		let base = a*parts
+		var all = _nothing()
+		var c = 0
+		var area: f32 = 0.0
+		for s in 1..parts {
+			let b = parts-s
+			if counts[base+b]>0 {
+				all = _both(all, bins[base+b])
+				c += counts[base+b]
+				area = _area(all)
+			}
+			areas[b] = area
+			rest[b] = c
+		}
+		var left = _nothing()
+		var lefts = 0
+		for b in 0..parts-1 {
+			if counts[base+b]==0 { continue } // as good as the cut before
+			left = _both(left, bins[base+b])
+			lefts += counts[base+b]
+			if rest[b+1]==0 { break }
+			let cost: f32 = f32(0.5)+(_area(left)*f32(lefts)+areas[b+1]*f32(rest[b+1]))*share
+			if cost<best {
+				best = cost
+				axis = a
+				split_at = b
+			}
+		}
+	}
+	if axis<0 { return _halves(task, refs, n>64 ? task.first+n/2 : task.first) } // too many at one place for a leaf
+	return axis==0 ? _split(task, refs, from.a, k.a, split_at, 0, parts) : axis==1 ? _split(task, refs, from.b, k.b, split_at, 1, parts) : _split(task, refs, from.c, k.c, split_at, 2, parts)
+}
+
+// At the middle of the longest side: as good for few triangles and much quicker.
+fn _middle_cut(task: _Task, refs: [_Ref]) -> _Cut {
+	let from = task.middles.low
+	let size = task.middles.high-from
+	let axis = size.a>=size.b ? (size.a>=size.c ? 0 : 2) : size.b>=size.c ? 1 : 2
+	let long = axis==0 ? size.a : axis==1 ? size.b : size.c
+	if !(long>=f32(1e-9)) { return _halves(task, refs, task.first) }
+	return _split(task, refs, axis==0 ? from.a : axis==1 ? from.b : from.c, f32(2.0)/long, 0, axis, 2)
+}
+
+fn _halves(task: _Task, refs: [_Ref], at: int) -> _Cut {
+	var c = _Cut { left: _nothing(), left_middles: _nothing(), right: _nothing(), right_middles: _nothing(), at: at, unused: 0 }
+	for i in task.first..task.end {
+		let r = _box(refs[i])
+		if i<at {
+			c.left = _both(c.left, r)
+			c.left_middles = _with(c.left_middles, _middle(r))
+		} else {
+			c.right = _both(c.right, r)
+			c.right_middles = _with(c.right_middles, _middle(r))
+		}
+	}
+	return c
+}
+
+fn _split(task: _Task, refs: [_Ref], from, by: f32, split_at, axis, parts: int) -> _Cut {
+	var left = _nothing()
+	var left_middles = _nothing()
+	var right = _nothing()
+	var right_middles = _nothing()
+	var i = task.first
+	var j = task.end
+	while i<j {
+		let r = refs[i]
+		let b = _box(r)
+		let m = _middle(b)
+		if _part(((axis==0 ? m.a : axis==1 ? m.b : m.c)-from)*by, parts)<=split_at {
+			left = _both(left, b)
+			left_middles = _with(left_middles, m)
+			i++
+		} else {
+			right = _both(right, b)
+			right_middles = _with(right_middles, m)
+			j--
+			refs[i] = refs[j]
+			refs[j] = r
+		}
+	}
+	return _Cut { left: left, left_middles: left_middles, right: right, right_middles: right_middles, at: i, unused: 0 }
+}
+
+fn _inverse(d: f32) -> f32 = f32(1.0)/(abs(d)>f32(1e-12) ? d : f32(1e-12))
+
+fn _more(a, b: f32) -> f32 = a>b ? a : b
+fn _less(a, b: f32) -> f32 = a<b ? a : b
+
+// Where the ray comes into the box, or -1.
+fn _enter(nodes: [RayNode], i: int, x, y, z, ix, iy, iz: f32, most: f32) -> f32 {
+	let x1 = (nodes[i].low.x-x)*ix
+	let x2 = (nodes[i].high.x-x)*ix
+	let y1 = (nodes[i].low.y-y)*iy
+	let y2 = (nodes[i].high.y-y)*iy
+	let z1 = (nodes[i].low.z-z)*iz
+	let z2 = (nodes[i].high.z-z)*iz
+	let near = _more(_more(_less(x1, x2), 0.0), _more(_less(y1, y2), _less(z1, z2)))
+	let out = _less(_less(_more(x1, x2)*1.0000004, most), _less(_more(y1, y2), _more(z1, z2))*1.0000004)
+	return near<=out ? near : -1.0
+}
+
+// The first thing that the ray meets, or with `any` one of them. `stack` has room for DEEP numbers.
+fn trace[C: Cover](nodes: [RayNode], tris: [RayTri], cover: C, from, way: vectors.Vec, least, most: f32, any: bool, stack: [int]) -> RayHit {
+	var best = most
+	var best_u: f32 = 0.0
+	var best_v: f32 = 0.0
+	var best_id = -1
+	var best_back = false
+	if len(nodes)==0 { return RayHit { t: most, u: 0.0, v: 0.0, id: -1, back: false } }
+	let ix = _inverse(way.x)
+	let iy = _inverse(way.y)
+	let iz = _inverse(way.z)
+	let x = from.x
+	let y = from.y
+	let z = from.z
+	var top = 0
+	var at = 0
+	while true {
+		let first = nodes[at].first
+		let count = nodes[at].count
+		for i in first..first+count {
+			let e1x = tris[i].e1.x
+			let e1y = tris[i].e1.y
+			let e1z = tris[i].e1.z
+			let e2x = tris[i].e2.x
+			let e2y = tris[i].e2.y
+			let e2z = tris[i].e2.z
+			let px = way.y*e2z-way.z*e2y
+			let py = way.z*e2x-way.x*e2z
+			let pz = way.x*e2y-way.y*e2x
+			let det = e1x*px+e1y*py+e1z*pz
+			if abs(det)<f32(1e-12) { continue }
+			let k = f32(1.0)/det
+			let sx = from.x-tris[i].v0.x
+			let sy = from.y-tris[i].v0.y
+			let sz = from.z-tris[i].v0.z
+			let u = (sx*px+sy*py+sz*pz)*k
+			if u<0.0||u>1.0 { continue }
+			let qx = sy*e1z-sz*e1y
+			let qy = sz*e1x-sx*e1z
+			let qz = sx*e1y-sy*e1x
+			let v = (way.x*qx+way.y*qy+way.z*qz)*k
+			if v<0.0||u+v>1.0 { continue }
+			let t = (e2x*qx+e2y*qy+e2z*qz)*k
+			if t<=least||t>=best||!there(cover, tris[i].id, u, v) { continue }
+			best = t
+			best_u = u
+			best_v = v
+			best_id = tris[i].id
+			best_back = det<0.0
+			if any { return RayHit { t: best, u: best_u, v: best_v, id: best_id, back: best_back } }
+		}
+		if count==0 {
+			let a = _enter(nodes, first, x, y, z, ix, iy, iz, best)
+			let b = _enter(nodes, first+1, x, y, z, ix, iy, iz, best)
+			if b<0.0 {
+				if a>=0.0 {
+					at = first
+					continue
+				}
+			} else if a<0.0 {
+				at = first+1
+				continue
+			} else if top<DEEP {
+				let second = a<b ? 0 : 1
+				stack[top] = first+1-second
+				top++
+				at = first+second
+				continue
+			}
+		}
+		if top==0 { break }
+		top--
+		at = stack[top]
+	}
+	return RayHit { t: best, u: best_u, v: best_v, id: best_id, back: best_back }
+}

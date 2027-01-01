@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/fx/SpectraFxSimulationBridge.h"
+#include "engine/fx/SpectraFxCue.h"
+#include "engine/sim/Simulation.h"
 #include "engine/game/Components.h"
 #include <deque>
 #include <memory>
@@ -51,7 +52,7 @@ inline void collectGpuFxEvents(Simulation& sim,std::weak_ptr<GpuEventInbox> weak
             fx::SpectraFxCue cue;
             cue.id=event.type;
             cue.action=fx::SpectraFxCue::Action::Play;
-            cue.position=fx::spectraFxPosition(event.pos);
+            cue.position={float(event.pos.x.toDouble()),float(event.pos.y.toDouble()),float(event.pos.z.toDouble())};
             inbox->pending.push_back(cue);
         }
     });

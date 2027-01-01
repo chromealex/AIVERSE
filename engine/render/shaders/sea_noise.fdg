@@ -1,0 +1,30 @@
+// Random numbers and noise of the NEREID sea, on whole numbers: the same on every GPU, and even a thousand kilometres from the middle.
+
+fn hashed(p: ivec3, seed: u32) -> u32 {
+	var h = seed*u32(0x9E3779B1)
+	h = (h^u32(p.x))*u32(0x85EBCA77)
+	h ^= h>>15
+	h = (h^u32(p.y))*u32(0xC2B2AE3D)
+	h ^= h>>13
+	h = (h^u32(p.z))*u32(0x27D4EB2F)
+	h ^= h>>16
+	return (h*u32(0x165667B1))^(h>>11)
+}
+
+fn three(h: u32) -> vec3 { return vec3(float(h&1023), float((h>>10)&1023), float((h>>20)&1023))/1023.0 }
+
+// Gradient noise; cell: of the lattice, f: position from it.
+fn noise(cell: ivec3, f: vec3, seed: u32) -> float {
+	let whole = floor(f)
+	let from = cell+ivec3(whole)
+	let w = f-whole
+	let u = w*w*w*(w*(w*6.0-15.0)+10.0)
+	var v = float(0.0)
+	for k in 0..8 {
+		let c = ivec3(k&1, (k>>1)&1, k>>2)
+		let at = vec3(c)
+		let m = mix(1.0-u, u, at)
+		v += m.x*m.y*m.z*dot(three(hashed(from+c, seed))*2.0-1.0, w-at)
+	}
+	return v*1.5
+}

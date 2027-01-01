@@ -1,0 +1,687 @@
+// What a material says about its finest details (MACRO): grains, fibres, pores, snow, colour bands, a coat of dust or water. Only numbers of the
+// surface, in metres; what draws them is elsewhere. docs/macro-microgeometry.md
+use json
+use json_values as js
+
+// Off: ordinary material. Normal: relief from its map of normals. Height: from a map of heights. Granular: single grains.
+enum MacroMode { Off, Normal, Height, Granular }
+
+value struct MacroMaterial {
+	mode: MacroMode
+	detail: int // the finest level, 1 to 3
+	tile_u, tile_v: f32 // the size of one repeat of the pictures
+	relief: f32 // the most that the surface goes up or down
+	height: int // the picture of heights, or -1
+	density: f32 // the part of the grains that is there
+	// Grains
+	seed: u64
+	cell: f32 // each has one
+	small, large, tall: f32 // from which size to which, and the greatest height
+	aspect: f32 // width/length of the narrowest
+	layout: int // 1 to 10: LAYOUTS in MacroMaterialBlock.h
+	shade: f32 // how dark their shadows on each other are
+	// Colour
+	contrast, chroma: f32 // chroma: 0 = grey, 1 = each colour on its own
+	first, least: f32 // the coarsest band and the finest one that makes sense
+	persist: f32 // the strength of a band to that of the one before
+	octaves: int
+	grain_mix, grain_tint: f32 // from the colour of the place to that of the grain; from bands to one colour for all of it
+	pattern: int // in `patterns`
+	roughness: f32 // how much it changes
+	stretch: f32 // of the highlight, along the pattern
+	bends: f32 // index of refraction, 0 = the usual one
+	couple: f32 // how much of what is reflected is missing below
+	// Finer relief between the numbers of the map of heights
+	fine_u, fine_v: int // 1, 2, 4 or 8 parts
+	fine_tall: f32
+	fine_both: bool // on both sides
+	// Light through a thin plate
+	through, through_bends, through_thick: f32
+	absorb_red, absorb_green, absorb_blue: f32 // for each metre
+	// A coat
+	coat: int // in `coats`
+	coat_cover, coat_thick, coat_scale: f32
+}
+
+fn patterns() -> [str] { return ["isotropic", "fibresU", "fibresV", "brushedU", "brushedV", "sedimentLight", "sedimentDark"] }
+
+fn coats() -> [str] { return ["none", "wet", "dust", "rust", "snow"] }
+
+fn presets() -> [str] {
+	return ["sand", "stone", "wood", "brushedMetal", "polishedMetal", "glass", "concrete", "fabric", "rust", "porousStone", "porousConcrete", "leather", "snow",
+		"packedSnow", "frost", "ice", "iceCrystals", "snowflakes", "frostedGlass", "clearGlassSlab", "clearIceSlab", "fineSand", "soil"]
+}
+
+fn plain() -> MacroMaterial {
+	return MacroMaterial { mode: MacroMode.Off, detail: 3, tile_u: 1.0, tile_v: 1.0, relief: 0.002, height: -1, density: 1.0, seed: 0, cell: 0.0005, small: 0.00015,
+		large: 0.00045, tall: 0.0002, aspect: 0.65, layout: 1, shade: 0.0, contrast: 0.0, chroma: 0.25, first: 0.002, least: 0.0000001, persist: 0.75, octaves: 16,
+		grain_mix: 0.65, grain_tint: 0.5, pattern: 0, roughness: 0.0, stretch: 0.0, bends: 0.0, couple: 0.0, fine_u: 1, fine_v: 1, fine_tall: 0.0, fine_both: false,
+		through: 0.0, through_bends: 1.5, through_thick: 0.005, absorb_red: 0.0, absorb_green: 0.0, absorb_blue: 0.0, coat: 0, coat_cover: 0.0, coat_thick: 0.001,
+		coat_scale: 0.01 }
+}
+
+// Good numbers to start from, not measured ones. They change nothing but the way to MACRO and its details: metal, glass and ice that are smooth
+// get no relief, their other numbers make the picture.
+fn preset(name: str) -> MacroMaterial {
+	var p = plain()
+	match name {
+		"sand" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.00025
+			p.cell = 0.00045
+			p.small = 0.00014
+			p.large = 0.00042
+			p.tall = 0.00018
+			p.aspect = 0.5
+			p.layout = 4
+			p.shade = 0.45
+			p.density = 0.96
+			p.contrast = 0.65
+			p.chroma = 0.22
+			p.first = 0.0015
+			p.grain_mix = 0.8
+		}
+		"fineSand" => {
+			// Dense overlapping grains of .15 to .3 mm (dune sand): one body with grains at uneven heights, where
+			// `sand` lays separate rounded caps of a coarse river sand on a plane.
+			p.mode = MacroMode.Granular
+			p.relief = 0.0025
+			p.density = 1.0
+			p.cell = 0.00018
+			p.small = 0.00015
+			p.large = 0.0003
+			p.tall = 0.00017
+			p.aspect = 0.78
+			p.layout = 10
+			p.shade = 0.86
+			p.pattern = 5
+			p.contrast = 0.42
+			p.chroma = 0.06
+			p.first = 0.037
+			p.persist = 0.72
+			p.grain_mix = 0.93
+			p.grain_tint = 0.84
+			p.roughness = 0.18
+		}
+		"soil" => {
+			// Loam between stones: crumbs near the limit of the eye, .08 to .2 mm, darker and less even than sand.
+			p.mode = MacroMode.Granular
+			p.relief = 0.0025
+			p.density = 1.0
+			p.cell = 0.00012
+			p.small = 0.00008
+			p.large = 0.0002
+			p.tall = 0.00012
+			p.aspect = 0.55
+			p.layout = 10
+			p.shade = 0.86
+			p.pattern = 6
+			p.contrast = 0.5
+			p.chroma = 0.1
+			p.first = 0.037
+			p.persist = 0.72
+			p.grain_mix = 0.93
+			p.grain_tint = 0.84
+			p.roughness = 0.18
+		}
+		"stone" => {
+			p.mode = MacroMode.Normal
+			p.detail = 2
+			p.relief = 0.0015
+			p.contrast = 0.48
+			p.chroma = 0.18
+			p.first = 0.004
+		}
+		"wood" => {
+			p.mode = MacroMode.Granular
+			p.detail = 3
+			p.relief = 0.00035
+			p.cell = 0.0012
+			p.small = 0.0008
+			p.large = 0.00114
+			p.tall = 0.00009
+			p.aspect = 0.10
+			p.layout = 5
+			p.shade = 0.25
+			p.density = 0.96
+			p.pattern = 1
+			p.contrast = 0.48
+			p.chroma = 0.12
+			p.first = 0.0007
+			p.roughness = 0.22
+			p.stretch = 0.3
+		}
+		"brushedMetal" => {
+			p.mode = MacroMode.Normal
+			p.detail = 1
+			p.relief = 0.00001
+			p.pattern = 3
+			p.contrast = 0.06
+			p.chroma = 0.0
+			p.first = 0.00008
+			p.roughness = 0.45
+			p.stretch = 0.8
+		}
+		"polishedMetal"|"glass"|"ice" => {
+			// No invented relief on a smooth or transmitting surface.
+			// Base PBR owns roughness/metalness/refraction/transmission.
+		}
+		"concrete" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0008
+			p.cell = 0.0012
+			p.small = 0.0003
+			p.large = 0.00105
+			p.tall = 0.00042
+			p.aspect = 0.48
+			p.layout = 4
+			p.density = 0.72
+			p.contrast = 0.5
+			p.chroma = 0.12
+			p.first = 0.003
+		}
+		"fabric" => {
+			// Appearance-only direction, not actual woven yarn geometry.
+			p.mode = MacroMode.Normal
+			p.detail = 1
+			p.relief = 0.0002
+			p.pattern = 2
+			p.contrast = 0.36
+			p.chroma = 0.12
+			p.first = 0.0003
+			p.roughness = 0.15
+			p.stretch = 0.2
+		}
+		"rust" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0005
+			p.cell = 0.00064
+			p.small = 0.00018
+			p.large = 0.00059
+			p.tall = 0.00027
+			p.aspect = 0.42
+			p.layout = 3
+			p.density = 0.67
+			p.contrast = 0.72
+			p.chroma = 0.42
+			p.first = 0.002
+		}
+		"porousStone" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0012
+			p.cell = 0.002
+			p.small = 0.001
+			p.large = 0.0019
+			p.tall = 0.00065
+			p.aspect = 0.65
+			p.layout = 7
+			p.shade = 0.5
+			p.density = 0.88
+			p.contrast = 0.4
+			p.chroma = 0.13
+			p.first = 0.003
+			p.grain_mix = 0.25
+		}
+		"porousConcrete" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0008
+			p.cell = 0.0012
+			p.small = 0.00065
+			p.large = 0.00115
+			p.tall = 0.00033
+			p.aspect = 0.75
+			p.layout = 7
+			p.shade = 0.5
+			p.density = 0.75
+			p.contrast = 0.3
+			p.chroma = 0.08
+			p.first = 0.0016
+			p.grain_mix = 0.25
+		}
+		"leather" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0002
+			p.cell = 0.00038
+			p.small = 0.0002
+			p.large = 0.00036
+			p.tall = 0.00009
+			p.aspect = 0.7
+			p.layout = 7
+			p.shade = 0.25
+			p.density = 0.82
+			p.contrast = 0.23
+			p.chroma = 0.08
+			p.first = 0.0007
+			p.grain_mix = 0.2
+		}
+		"snow" => {
+			// Loose ice-grain aggregate proxy, not resolved dendrites
+			// or multiple scattering. PBR still owns base optical values.
+			p.mode = MacroMode.Granular
+			p.relief = 0.0008
+			p.cell = 0.00065
+			p.small = 0.00018
+			p.large = 0.00061
+			p.tall = 0.00025
+			p.aspect = 0.45
+			p.layout = 4
+			p.shade = 0.18
+			p.density = 0.82
+			p.contrast = 0.17
+			p.chroma = 0.0
+			p.first = 0.0012
+			p.grain_tint = 0.3
+			p.bends = 1.31
+			p.couple = 0.35
+			p.roughness = 0.18
+		}
+		"packedSnow" => {
+			p.mode = MacroMode.Normal
+			p.detail = 2
+			p.relief = 0.0003
+			p.contrast = 0.10
+			p.chroma = 0.0
+			p.first = 0.0006
+			p.bends = 1.31
+			p.couple = 0.45
+		}
+		"frost" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.00018
+			p.cell = 0.00024
+			p.small = 0.00008
+			p.large = 0.00022
+			p.tall = 0.000075
+			p.aspect = 1.0
+			p.layout = 8
+			p.shade = 0.12
+			p.density = 0.65
+			p.contrast = 0.10
+			p.chroma = 0.0
+			p.first = 0.00035
+			p.bends = 1.31
+			p.couple = 0.45
+		}
+		"iceCrystals" => {
+			p.mode = MacroMode.Granular
+			p.relief = 0.0006
+			p.cell = 0.0012
+			p.small = 0.0006
+			p.large = 0.0011
+			p.tall = 0.00042
+			p.aspect = 1.0
+			p.layout = 8
+			p.shade = 0.15
+			p.density = 0.78
+			p.contrast = 0.09
+			p.chroma = 0.0
+			p.first = 0.0012
+			p.bends = 1.31
+			p.couple = 0.65
+		}
+		"snowflakes" => {
+			// Individual settled flakes; snow aggregate remains a different preset.
+			p.mode = MacroMode.Granular
+			p.relief = 0.0002
+			p.cell = 0.0024
+			p.small = 0.0014
+			p.large = 0.00225
+			p.tall = 0.000075
+			p.aspect = 1.0
+			p.layout = 9
+			p.shade = 0.12
+			p.density = 0.75
+			p.contrast = 0.10
+			p.chroma = 0.0
+			p.first = 0.0018
+			p.grain_mix = 0.25
+			p.bends = 1.31
+			p.couple = 0.55
+		}
+		"frostedGlass" => {
+			// Explicit opaque frosted-surface approximation, NOT transmission.
+			p.mode = MacroMode.Normal
+			p.detail = 1
+			p.relief = 0.00001
+			p.chroma = 0.0
+			p.first = 0.00012
+			p.roughness = 0.28
+			p.bends = 1.50
+			p.couple = 0.6
+		}
+		"clearGlassSlab"|"clearIceSlab" => {
+			// Explicit alpha-blended, thin-slab presentation. The host
+			// material must separately opt into Blend and no depth write.
+			p.mode = MacroMode.Normal
+			p.detail = 1
+			p.relief = 0.00001
+			p.through = 1.0
+			p.through_bends = name=="clearIceSlab" ? 1.31 : 1.5
+			p.through_thick = name=="clearIceSlab" ? 0.02 : 0.005
+		}
+		_ => {}
+	}
+	return p
+}
+
+// ---- Which numbers are possible ----
+
+fn _unit(x: f32) -> bool { return x>=0.0&&x<=1.0 }
+
+fn _in(x, low, high: f32) -> bool { return x>=low&&x<=high }
+
+fn _fibres(layout: int) -> bool { return layout==5||layout==6 }
+
+// Layouts from 4 keep a grain inside of its cell, but for 10, where they lie on each other.
+fn good_layout(p: MacroMaterial) -> bool {
+	if p.layout<1||p.layout>10 { return false }
+	if p.layout>=4&&p.layout!=10&&!(p.large<=p.cell) { return false }
+	if _fibres(p.layout)&&!_in(p.aspect, 0.02, 0.25) { return false }
+	return p.layout!=8&&p.layout!=9||p.aspect==1.0
+}
+
+fn good_grains(p: MacroMaterial) -> bool {
+	let two: f32 = 2.0
+	return _in(p.cell, 0.000001, 1000.0)&&p.small>0.0&&p.small<=p.large&&p.large<=two*p.cell&&_in(p.tall, 0.0, two*p.cell)&&p.aspect>0.0&&p.aspect<=1.0&&
+		good_layout(p)&&_unit(p.shade)
+}
+
+fn good_colours(p: MacroMaterial) -> bool {
+	return p.pattern>=0&&p.pattern<=6&&_unit(p.contrast)&&_unit(p.chroma)&&_unit(p.persist)&&_unit(p.grain_mix)&&_unit(p.grain_tint)&&_unit(p.roughness)&&
+		_unit(p.stretch)&&_unit(p.couple)&&(p.bends==0.0||_in(p.bends, 1.0, 2.5))&&p.least>=0.000000000001&&p.first>=p.least&&p.first<=1000.0&&p.octaves>=1&&
+		p.octaves<=24
+}
+
+fn good_plate(p: MacroMaterial) -> bool {
+	return _unit(p.through)&&_in(p.through_bends, 1.0, 2.5)&&_unit(p.through_thick)&&_in(p.absorb_red, 0.0, 10000.0)&&_in(p.absorb_green, 0.0, 10000.0)&&
+		_in(p.absorb_blue, 0.0, 10000.0)
+}
+
+fn good_coat(p: MacroMaterial) -> bool {
+	return p.coat>=0&&p.coat<=4&&_unit(p.coat_cover)&&_in(p.coat_thick, 0.0, 0.05)&&_in(p.coat_scale, 1.0/65536.0, 1.0)
+}
+
+fn coated(p: MacroMaterial) -> bool { return p.coat!=0&&p.coat_cover>0.0&&p.coat_thick>0.0 }
+
+fn _parts(n: int) -> bool { return n==1||n==2||n==4||n==8 }
+
+fn _good_fine(p: MacroMaterial) -> bool {
+	if !_parts(p.fine_u)||!_parts(p.fine_v)||!_in(p.fine_tall, 0.0, p.relief*0.5) { return false }
+	let one = p.fine_u==1&&p.fine_v==1
+	if p.fine_tall>0.0&&one { return false }
+	return p.mode==MacroMode.Height||one&&p.fine_tall==0.0&&!p.fine_both
+}
+
+fn _good_height(p: MacroMaterial) -> bool {
+	return match p.mode {
+		Height => p.height>=0
+		Granular => p.height>=-1
+		_ => p.height==-1
+	}
+}
+
+fn good(p: MacroMaterial) -> bool {
+	if p.mode==MacroMode.Off { return true }
+	if !_good_fine(p)||p.detail<1||p.detail>3||!_in(p.tile_u, 0.00001, 10000.0)||!_in(p.tile_v, 0.00001, 10000.0)||!(p.relief>0.0)||!(p.relief<=10.0) { return false }
+	if !_good_height(p)||!good_grains(p)||!good_colours(p)||!good_plate(p)||!good_coat(p)||!_unit(p.density) { return false }
+	return p.through==0.0||!coated(p)&&p.mode==MacroMode.Normal&&p.detail==1
+}
+
+// ---- Reading ----
+
+fn _number(j: json.Value, key: str, other: f32, wrong: str) -> f32! {
+	if !js.has_key(j, key) { return other }
+	return _finite(j[key], wrong)?
+}
+
+fn _finite(v: json.Value, wrong: str) -> f32! {
+	let x = js.number(v, 1.0/0.0)
+	if !(abs(x)<=3.4028234663852886e38) { fail(wrong) }
+	return f32(x)
+}
+
+fn _named(j: json.Value, key: str, names: [str], other: int, wrong: str) -> int! {
+	if !js.has_key(j, key) { return other }
+	let i = find(names, js.text(j[key], ""))
+	if i<0 { fail(wrong) }
+	return i
+}
+
+fn _one_of(j: json.Value, key: str, other, low, high: int, wrong: str) -> int! {
+	if !js.has_key(j, key) { return other }
+	let x = js.number(j[key], -1.0)
+	if !(x>=f64(low)&&x<=f64(high))||x!=floor(x) { fail(wrong) }
+	return int(x)
+}
+
+// Only digits; a number of JSON has 53 bits, so a longer one stands in quotes.
+fn _seed(v: json.Value) -> u64! {
+	let wrong = "MACRO seed must be an unsigned 64-bit integer"
+	match v {
+		Num(x) => {
+			if !(x>=0.0&&x<18446744073709551616.0)||x!=floor(x) { fail(wrong) }
+			return u64(x)
+		}
+		Str(s) => {
+			var n: u64 = 0
+			if s=="" { fail(wrong) }
+			for i in 0..len(s) {
+				let d = s[i]-'0'
+				if d<0||d>9||n>1844674407370955161||n==1844674407370955161&&d>5 { fail(wrong) }
+				n = n*10+u64(d)
+			}
+			return n
+		}
+		_ => fail("invalid MACRO grain seed")
+	}
+}
+
+fn _grains(from: MacroMaterial, j: json.Value, own: bool) -> MacroMaterial! {
+	var p = from
+	if !js.is_object(j) { fail("MACRO grain must be an object") }
+	if js.has_key(j, "seed") { p.seed = _seed(j["seed"])? }
+	p.layout = _one_of(j, "layoutVersion", p.layout, 1, 10, "MACRO grain layoutVersion must be 1..10")?
+	let wrong = "invalid MACRO grain parameters"
+	p.cell = _number(j, "cellMetres", p.cell, wrong)?
+	p.small = _number(j, "minDiameter", p.small, wrong)?
+	p.large = _number(j, "maxDiameter", p.large, wrong)?
+	p.tall = _number(j, "maxHeight", p.tall, wrong)?
+	p.aspect = _number(j, "minAspect", p.aspect, wrong)?
+	p.shade = _number(j, "microShadowStrength", p.shade, wrong)?
+	// Older files have 5 for what is 10 now; wide grains that lie on each other cannot be fibres.
+	if js.has_key(j, "layoutVersion")&&own&&p.layout==5&&p.large>p.cell&&p.aspect>0.25 { p.layout = 10 }
+	return p
+}
+
+fn _colours(from: MacroMaterial, j: json.Value) -> MacroMaterial! {
+	var p = from
+	if !js.is_object(j) { fail("MACRO appearance must be an object") }
+	p.pattern = _named(j, "pattern", patterns(), p.pattern, "unknown MACRO appearance pattern")?
+	let wrong = "invalid MACRO appearance parameters"
+	p.contrast = _number(j, "strength", p.contrast, wrong)?
+	p.chroma = _number(j, "chroma", p.chroma, wrong)?
+	p.first = _number(j, "firstScaleMetres", p.first, wrong)?
+	p.least = _number(j, "minScaleMetres", p.least, wrong)?
+	p.persist = _number(j, "persistence", p.persist, wrong)?
+	p.grain_mix = _number(j, "grainMix", p.grain_mix, wrong)?
+	p.grain_tint = _number(j, "grainTint", p.grain_tint, wrong)?
+	p.roughness = _number(j, "roughnessVariation", p.roughness, wrong)?
+	p.stretch = _number(j, "anisotropy", p.stretch, wrong)?
+	p.bends = _number(j, "dielectricIor", p.bends, wrong)?
+	p.couple = _number(j, "diffuseCoupling", p.couple, wrong)?
+	p.octaves = _one_of(j, "maxOctaves", p.octaves, 1, 24, "MACRO maxOctaves must be an integer from 1 to 24")?
+	return p
+}
+
+fn _fine(from: MacroMaterial, j: json.Value) -> MacroMaterial! {
+	var p = from
+	if !js.is_object(j)||p.mode!=MacroMode.Height { fail("fineRelief requires normalHeight") }
+	let wrong = "invalid MACRO fineRelief"
+	p.fine_u = _one_of(j, "subdivisionsU", p.fine_u, 1, 8, wrong)?
+	p.fine_v = _one_of(j, "subdivisionsV", p.fine_v, 1, 8, wrong)?
+	if !_parts(p.fine_u)||!_parts(p.fine_v) { fail(wrong) }
+	p.fine_tall = _number(j, "amplitudeMetres", p.fine_tall, wrong)?
+	if js.has_key(j, "twoSided") {
+		match j["twoSided"] {
+			Bool(b) => { p.fine_both = b }
+			_ => fail(wrong)
+		}
+	}
+	return p
+}
+
+fn _known(j: json.Value, allowed: [str], wrong: str) -> ! {
+	match j {
+		Obj(m) => {
+			for key in keys(m) { if find(allowed, key)<0 { fail(wrong) } }
+		}
+		_ => {}
+	}
+}
+
+fn _plate(from: MacroMaterial, j: json.Value) -> MacroMaterial! {
+	var p = from
+	if !js.is_object(j) { fail("MACRO transmission must be an object") }
+	_known(j, ["strength", "ior", "thicknessMetres", "absorptionR", "absorptionG", "absorptionB"], "unknown MACRO transmission parameter")?
+	let wrong = "invalid MACRO transmission parameters"
+	p.through = _number(j, "strength", p.through, wrong)?
+	p.through_bends = _number(j, "ior", p.through_bends, wrong)?
+	p.through_thick = _number(j, "thicknessMetres", p.through_thick, wrong)?
+	p.absorb_red = _number(j, "absorptionR", p.absorb_red, wrong)?
+	p.absorb_green = _number(j, "absorptionG", p.absorb_green, wrong)?
+	p.absorb_blue = _number(j, "absorptionB", p.absorb_blue, wrong)?
+	return p
+}
+
+fn _coat(from: MacroMaterial, j: json.Value) -> MacroMaterial! {
+	var p = from
+	if !js.is_object(j) { fail("MACRO coating must be an object") }
+	_known(j, ["kind", "coverage", "thicknessMetres", "scaleMetres"], "unknown MACRO coating parameter")?
+	p.coat = _named(j, "kind", coats(), p.coat, "unknown MACRO coating kind")?
+	let wrong = "invalid MACRO coating parameters"
+	p.coat_cover = _number(j, "coverage", p.coat_cover, wrong)?
+	p.coat_thick = _number(j, "thicknessMetres", p.coat_thick, wrong)?
+	p.coat_scale = _number(j, "scaleMetres", p.coat_scale, wrong)?
+	return p
+}
+
+// `aiverseMacro` of a glTF, or `macro` of a material of the engine. `height` is the picture of heights that the caller found, or -1.
+fn read(j: json.Value, height: int) -> MacroMaterial! {
+	if !js.is_object(j) { fail("aiverseMacro must be an object") }
+	if js.number(j["version"], 0.0)!=1.0 { fail("aiverseMacro version must be 1") }
+	var p = plain()
+	p.mode = MacroMode.Normal
+	let own = !js.has_key(j, "preset")
+	if !own {
+		let name = js.text(j["preset"], "")
+		if find(presets(), name)<0 { fail("unknown MACRO microstructure preset") }
+		p = preset(name)
+	}
+	if js.has_key(j, "mode") {
+		p.mode = match j["mode"] {
+			Str(s) => _mode(s)?
+			_ => fail("MACRO mode must be a string")
+		}
+	}
+	if p.mode==MacroMode.Off { return plain() }
+	let tile = j["tileMetres"]
+	if !js.is_array(tile)||js.count(tile)!=2 { fail("MACRO requires metric tileMetres [u,v]") }
+	p.tile_u = _finite(json.at(tile, 0), "MACRO requires metric tileMetres [u,v]")?
+	p.tile_v = _finite(json.at(tile, 1), "MACRO requires metric tileMetres [u,v]")?
+	p.relief = _number(j, "maxDisplacementMetres", p.relief, "invalid MACRO displacement")?
+	p.detail = _one_of(j, "maxDetail", p.detail, 1, 3, "MACRO maxDetail must be 1, 2 or 3")?
+	p.density = _number(j, "density", p.density, "invalid MACRO density")?
+	if js.has_key(j, "grain") { p = _grains(p, j["grain"], own)? }
+	if js.has_key(j, "appearance") { p = _colours(p, j["appearance"])? }
+	if js.has_key(j, "fineRelief") { p = _fine(p, j["fineRelief"])? }
+	if js.has_key(j, "transmission") { p = _plate(p, j["transmission"])? }
+	if js.has_key(j, "coating") { p = _coat(p, j["coating"])? }
+	if p.mode==MacroMode.Height {
+		p.height = height
+	} else if js.has_key(j, "heightTexture") {
+		if p.mode!=MacroMode.Granular||height<0 { fail("invalid MACRO substrate height texture") }
+		p.height = height
+	}
+	if !good(p) { fail("MACRO profile outside physical bounds or missing height texture") }
+	return p
+}
+
+fn _mode(name: str) -> MacroMode! {
+	return match name {
+		"off" => MacroMode.Off
+		"normal" => MacroMode.Normal
+		"normalHeight" => MacroMode.Height
+		"granular" => MacroMode.Granular
+		_ => fail("unknown MACRO material mode")
+	}
+}
+
+// ---- Materials of a project ----
+
+// A path inside of the project, with / between its parts.
+fn good_path(path: str) -> bool {
+	if path==""||len(path)>1024||path[0]=='#' { return false }
+	for i in 0..len(path) {
+		let c = path[i]
+		if c<32||c==127||c=='\\'||c==':' { return false }
+	}
+	for part in split(path, "/") { if part==""||part=="."||part==".." { return false } }
+	return true
+}
+
+fn _only(j: json.Value, allowed: [str]) -> ! {
+	match j {
+		Obj(m) => {
+			for key in keys(m) { if find(allowed, key)<0 { fail($"unknown MACRO field: {key}") } }
+		}
+		_ => fail("MACRO parameter block must be an object")
+	}
+}
+
+// The same block in the library of a project, where unknown keys are faults and `heightTexture` is a path. The numbers are checked also when it
+// is off, so that switching it on brings no surprise. `height` stays -1: the caller loads the picture.
+fn library(j: json.Value) -> MacroMaterial! {
+	_only(j, ["version", "mode", "tileMetres", "maxDisplacementMetres", "maxDetail", "density", "grain", "appearance", "heightTexture", "preset",
+		"transmission", "coating"])?
+	if js.has_key(j, "grain") { _only(j["grain"], ["seed", "cellMetres", "minDiameter", "maxDiameter", "maxHeight", "minAspect", "layoutVersion", "microShadowStrength"])? }
+	if js.has_key(j, "appearance") {
+		_only(j["appearance"], ["strength", "chroma", "firstScaleMetres", "minScaleMetres", "persistence", "maxOctaves", "grainMix", "grainTint", "pattern",
+			"roughnessVariation", "anisotropy", "dielectricIor", "diffuseCoupling"])?
+	}
+	if js.has_key(j, "transmission") { _only(j["transmission"], ["strength", "ior", "thicknessMetres", "absorptionR", "absorptionG", "absorptionB"])? }
+	if js.has_key(j, "coating") { _only(j["coating"], ["kind", "coverage", "thicknessMetres", "scaleMetres"])? }
+	let has_height = js.has_key(j, "heightTexture")
+	if has_height&&!good_path(js.text(j["heightTexture"], "")) { fail("MACRO heightTexture requires a project-relative image path") }
+	let off = js.text(j["mode"], "")=="off"
+	let all: {str: json.Value} = {}
+	match j {
+		Obj(m) => {
+			for key in keys(m) { all[key] = m[key] }
+		}
+		_ => {}
+	}
+	if off {
+		all["mode"] = json.Value.Str(has_height ? "normalHeight" : "normal")
+		if !js.has_key(j, "tileMetres") { all["tileMetres"] = json.Value.Arr([json.Value.Num(1.0), json.Value.Num(1.0)]) }
+	}
+	let probe = json.Value.Obj(all)
+	if js.text(probe["mode"], "normal")=="normalHeight"&&!has_height { fail("MACRO normalHeight requires heightTexture") }
+	var p = read(probe, has_height ? 0 : -1)?
+	if off { return plain() }
+	p.height = -1
+	return p
+}
+
+test "presets are possible" {
+	for name in presets() {
+		let p = preset(name)
+		assert good(p)
+	}
+	assert preset("soil").layout==10&&preset("glass").mode==MacroMode.Off
+}
+
+test "a seed of 64 bits" {
+	let j = json.parse("{\"version\":1,\"mode\":\"granular\",\"tileMetres\":[1,2],\"grain\":{\"seed\":\"18446744073709551615\"}}")?
+	assert read(j, -1)?.seed==18446744073709551615
+	assert library(j)?.tile_v==2.0
+}

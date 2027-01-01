@@ -1,0 +1,418 @@
+// The objects of a scene as an editor shows them: where one stands, its components, and what a change makes of it. An object is a kind and its
+// document: "light", "collider" ({"min", "max"} or {"center", "half", "yaw"} in turns) and "spawn" ([x, y, z]) as the map has them, "entity" as
+// {"type", "owner", "x", "z", "height", "at", "facing", "components"}, where "height" is there for a good Transform of an authored one.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _FAR = 1000000.0 // from the middle of a map, along x and z
+
+fn _number(v: f64, places: int) -> data.Node = sound.digits(amounts.short(v, places))
+
+// Documents may have numbers that are too large: those are infinite, which no place is.
+fn value(text: str) -> f64 = is_f64(text) ? f64(text) : 1.0e308*10.0
+
+fn _of(at: data.Node, otherwise: f64) -> f64 = at.kind==data.NUMBER ? value(at.text) : otherwise
+
+fn _good(v: f64) -> bool = v-v==0.0
+
+fn _list(values: [f64], places: int) -> data.Node {
+	let out = data.new_list()
+	for v in values { push(out.items, _number(v, places)) }
+	return out
+}
+
+fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+// The first three numbers of a list, none if it does not have them.
+fn _three(at: data.Node) -> [f64] {
+	let out: [f64] = []
+	if at.kind!=data.LIST||len(at.items)<3 { return out }
+	for x in at.items[..3] {
+		if x.kind!=data.NUMBER||!_good(value(x.text)) { return [] }
+		push(out, value(x.text))
+	}
+	return out
+}
+
+fn _exactly_three(at: data.Node) -> [f64] = len(at.items)==3 ? _three(at) : []
+
+fn _turned(of: data.Node) -> bool = data.member(of, "yaw").kind==data.NUMBER
+
+fn authored(of: data.Node) -> bool = data.member(data.member(of, "components"), "Transform").kind==data.OBJECT
+
+// ---- where it stands
+
+fn _collider_spot(of: data.Node) -> [f64] {
+	if _turned(of) {
+		let half = _exactly_three(data.member(of, "half"))
+		if len(half)==0||!_good(_of(data.member(of, "yaw"), 0.0))||any(half, h => h<=0.0) { return [] }
+		return _exactly_three(data.member(of, "center"))
+	}
+	let low = _three(data.member(of, "min"))
+	let high = _three(data.member(of, "max"))
+	if len(low)==0||len(high)==0 { return [] }
+	let out: [f64] = []
+	for i in 0..3 {
+		if low[i]>=high[i] { return [] }
+		push(out, low[i]*0.5+high[i]*0.5) // the sum of both could be too large
+	}
+	return out
+}
+
+// [x, y, z], none for a document without a place.
+fn spot(kind: str, of: data.Node) -> [f64] {
+	if kind=="collider" { return _collider_spot(of) }
+	if kind=="spawn" { return _three(of) }
+	if kind=="light" {
+		if of.kind!=data.OBJECT { return [] }
+		let old = data.member(of, "pos") // [x, z] of old maps goes before x and z, as in the game
+		let has_old = old.kind==data.LIST&&len(old.items)>=2&&old.items[0].kind==data.NUMBER&&old.items[1].kind==data.NUMBER
+		let x = _of(has_old ? old.items[0] : data.member(of, "x"), 0.0)
+		let z = _of(has_old ? old.items[1] : data.member(of, "z"), 0.0)
+		let out = [x, _of(data.member(of, "height"), 1.0), z]
+		return all(out, v => _good(v)) ? out : []
+	}
+	let height = data.member(of, "height")
+	if authored(of)&&height.kind!=data.NUMBER { return [] }
+	let out = [_of(data.member(of, "x"), 0.0), authored(of) ? value(height.text) : 0.0, _of(data.member(of, "z"), 0.0)]
+	return all(out, v => _good(v)) ? out : []
+}
+
+// ---- moving it
+
+fn _shifted(at: data.Node, by: [f64]) -> data.Node {
+	let from = _three(at)
+	if len(from)==0 { return data.nothing() }
+	let to = [from[0]+by[0], from[1]+by[1], from[2]+by[2]]
+	return all(to, v => _good(v)) ? _list(to, 3) : data.nothing()
+}
+
+fn _copy(of: data.Node) -> data.Node = ops.with_all(data.new_object(), of)
+
+// The document after a move, nothing for one that cannot be. Of an entity there is only what changes.
+fn moved(kind: str, of: data.Node, by: [f64]) -> data.Node! {
+	let from = spot(kind, of)
+	if len(from)==0||!all(by, v => _good(v))||all(by, v => v==0.0) { return data.nothing() }
+	let to = [from[0]+by[0], from[1]+by[1], from[2]+by[2]]
+	if !all(to, v => _good(v)) { return data.nothing() }
+	match kind {
+		"entity" => { return _entity_moved(of, to, by[1])? }
+		"spawn" => { return _shifted(of, by) }
+		"light" => {
+			if abs(to[0])>_FAR||abs(to[2])>_FAR||to[1]<-1000.0||to[1]>10000.0 { return data.nothing() }
+			let out = data.without(_copy(of), "pos")
+			data.put(out, "x", _number(to[0], 3))
+			data.put(out, "z", _number(to[2], 3))
+			data.put(out, "height", _number(to[1], 3))
+			return out
+		}
+		_ => {}
+	}
+	let out = _copy(of)
+	for name in _turned(of) ? ["center"] : ["min", "max"] {
+		let part = _shifted(data.member(of, name), by)
+		if part.kind==data.NOTHING { return part }
+		data.put(out, name, part)
+	}
+	return out
+}
+
+fn _entity_moved(of: data.Node, to: [f64], up: f64) -> data.Node! {
+	if up!=0.0&&!authored(of) { return data.nothing() } // such a map is flat: nothing may be lost without a word
+	let x = f32(to[0])
+	let z = f32(to[2])
+	if !_good(f64(x))||!_good(f64(z)) { return data.nothing() }
+	let out = data.new_object()
+	if up!=0.0 {
+		let parts = placed(data.member(of, "components"), "y", _number(to[1], 4))
+		match parts {
+			ok(all) => data.put(out, "components", all)
+			err(_) => { return data.nothing() }
+		}
+	}
+	data.put(out, "x", sound.digits(str(f64(x))))
+	data.put(out, "z", sound.digits(str(f64(z))))
+	let old = data.member(of, "at")
+	if old.kind==data.OBJECT {
+		let at = _copy(old)
+		data.put(at, "x", _number(f64(x), 3))
+		data.put(at, "y", _number(f64(z), 3))
+		data.put(out, "at", at)
+	}
+	return out
+}
+
+// ---- Transform of an authored entity
+
+// Degrees around x, y and z; "yaw" of old documents is around y.
+fn turns(components: data.Node) -> [f64] {
+	let t = data.member(components, "Transform")
+	let all = data.member(t, "rotation")
+	if all.kind==data.LIST&&len(all.items)==3 { return map(all.items, x => _of(x, 0.0)) }
+	return [0.0, _of(data.member(t, "yaw"), 0.0), 0.0]
+}
+
+fn sizes(components: data.Node) -> [f64] {
+	let s = data.member(data.member(components, "Transform"), "scale")
+	if s.kind==data.LIST&&len(s.items)==3 { return map(s.items, x => _of(x, 1.0)) }
+	let one = _of(s, 1.0)
+	return [one, one, one]
+}
+
+fn placed_key(key: str) -> bool = contains(split("y yaw scale rotationX rotationY rotationZ scaleX scaleY scaleZ", " "), key)
+
+// The components with another value in Transform. Whether the result is within the limits says the host.
+fn placed(components: data.Node, key: str, value: data.Node) -> data.Node! {
+	let old = data.member(components, "Transform")
+	if old.kind!=data.OBJECT||value.kind!=data.NUMBER||!placed_key(key) { fail("invalid authored Transform property") }
+	var t = _copy(old)
+	if key=="y" {
+		data.put(t, "y", value)
+	} else if key=="yaw"||starts_with(key, "rotation") {
+		let r = turns(components)
+		r[key=="rotationX" ? 0 : key=="rotationZ" ? 2 : 1] = value(value.text)
+		let flat = r[0]==0.0&&r[2]==0.0
+		t = data.without(t, flat ? "rotation" : "yaw")
+		data.put(t, flat ? "yaw" : "rotation", flat ? _number(r[1], 3) : _list(r, 3))
+	} else {
+		var s = sizes(components)
+		let v = value(value.text)
+		if key=="scale" { s = [v, v, v] } else { s[key=="scaleX" ? 0 : key=="scaleY" ? 1 : 2] = v }
+		data.put(t, "scale", s[0]==s[1]&&s[1]==s[2] ? _number(s[0], 4) : _list(s, 4))
+	}
+	let out = _copy(components)
+	data.put(out, "Transform", t)
+	if data.has_name(out, "NereidWater")&&(any(turns(out), v => v!=0.0)||any(sizes(out), v => v!=1.0)) {
+		fail("NEREID entity supports translation only")
+	}
+	return out
+}
+
+// ---- components
+
+// [id, title, whether it can be changed] of each.
+fn components(kind: str, of: data.Node) -> [[str]] {
+	if len(spot(kind, of))==0 { return [] }
+	let first = ["Transform", "Transform", "true"]
+	return match kind {
+		"light" => [first, ["Light", "Light", "true"]]
+		"entity" => [first, ["Renderable", "Renderable", "false"]]
+		"spawn" => [first, ["SpawnPoint", "Spawn Point", "true"]]
+		_ => [first, _turned(of) ? ["OrientedBoxCollider", "Oriented Box Collider", "true"] : ["BoxCollider", "Box Collider", "true"]]
+	}
+}
+
+fn _transform(kind: str, of: data.Node, at: [f64]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "position", _list(at, 3))
+	if kind=="entity"&&authored(of) {
+		let t = data.member(data.member(of, "components"), "Transform")
+		data.put(out, "rotationY", data.has_name(t, "yaw") ? data.member(t, "yaw") : _number(0.0, 6))
+		data.put(out, "uniformScale", data.has_name(t, "scale") ? data.member(t, "scale") : _number(1.0, 6))
+	} else if kind=="entity" {
+		let facing = data.member(of, "facing")
+		if facing.kind==data.NUMBER&&_good(value(facing.text)) { data.put(out, "rotationY", _number(value(facing.text), 3)) }
+	} else if kind=="collider"&&_turned(of) {
+		data.put(out, "rotationY", _number(value(data.member(of, "yaw").text)*360.0, 3))
+		data.put(out, "scale", _list(map(_three(data.member(of, "half")), h => h*2.0), 3))
+	}
+	return out
+}
+
+// What a component holds, nothing for one that the object does not have.
+fn component(kind: str, of: data.Node, id: str) -> data.Node {
+	let at = spot(kind, of)
+	if len(at)==0 { return data.nothing() }
+	if id=="Transform" { return _transform(kind, of, at) }
+	let out = data.new_object()
+	if kind=="entity"&&(id=="Renderable"||id=="Gameplay") {
+		data.put(out, "type", data.member(of, "type"))
+		if id=="Gameplay" {
+			data.put(out, "owner", data.member(of, "owner"))
+		} else if authored(of) {
+			data.put(out, "asset", data.text_of(data.text_in(data.member(data.member(of, "components"), "StaticModel"), "asset", "")))
+		}
+		return out
+	}
+	if kind=="light"&&id=="Light" {
+		for i in 0..len(of.names) {
+			if !contains(split("entityId name x z height pos", " "), of.names[i]) { data.put(out, of.names[i], of.items[i]) }
+		}
+		return out
+	}
+	if kind=="collider"&&ends_with(id, "BoxCollider") {
+		for name in _turned(of) ? ["center", "half", "yaw"] : ["min", "max"] { data.put(out, name, data.member(of, name)) }
+		if !_turned(of)&&data.has_name(of, "ledge") { data.put(out, "ledge", data.member(of, "ledge")) }
+		return out
+	}
+	if kind=="spawn"&&id=="SpawnPoint" {
+		data.put(out, "position", of)
+		return out
+	}
+	return data.nothing()
+}
+
+// ---- changing one
+
+// `value` with other members, nothing for one that is not allowed or changes nothing.
+fn changed(kind: str, of: data.Node, id: str, value: data.Node) -> data.Node! {
+	if value.kind!=data.OBJECT { return data.nothing() }
+	if kind=="light"&&id=="Light" { return _light_changed(of, value) }
+	if id=="Transform" {
+		if kind=="entity"&&authored(of) { return _authored_changed(of, value)? }
+		if kind=="entity"&&data.has_name(value, "rotationY") { return _facing_changed(of, value)? }
+		if kind=="collider"&&_turned(of) { return _box_changed(of, value) }
+	} else if kind=="collider"&&ends_with(id, "BoxCollider") {
+		return _bounds_changed(of, value)
+	} else if kind!="spawn"||id!="SpawnPoint" {
+		return data.nothing()
+	}
+	return _put_at(kind, of, _exactly_three(data.member(value, "position")))?
+}
+
+fn _put_at(kind: str, of: data.Node, to: [f64]) -> data.Node! {
+	let from = spot(kind, of)
+	if len(from)==0||len(to)==0 { return data.nothing() }
+	return moved(kind, of, [to[0]-from[0], to[1]-from[1], to[2]-from[2]])?
+}
+
+fn _light_changed(of, value: data.Node) -> data.Node {
+	let out = _copy(of)
+	for i in 0..len(value.names) {
+		let x = value.items[i]
+		let v = _of(x, 0.0)
+		let good = match value.names[i] {
+			"type" => x.kind==data.TEXT&&(x.text=="point"||x.text=="spot")
+			"bake" => x.kind==data.TEXT&&(x.text=="realtime"||x.text=="mixed"||x.text=="baked")
+			"electric"|"nightOnly" => x.kind==data.TRUTH
+			"color" => len(_exactly_three(x))==3&&all(_three(x), c => c>=0.0&&c<=1.0)
+			"radius" => x.kind==data.NUMBER&&v>0.0&&v<=100000.0
+			"intensity" => x.kind==data.NUMBER&&v>=0.0&&v<=10000.0
+			_ => false
+		}
+		if !good { return data.nothing() }
+		data.put(out, value.names[i], x)
+	}
+	return _same(out, of) ? data.nothing() : out
+}
+
+fn _authored_changed(of, value: data.Node) -> data.Node! {
+	var parts = data.member(of, "components")
+	var x = data.member(of, "x")
+	var z = data.member(of, "z")
+	if data.has_name(value, "position") {
+		let to = _exactly_three(data.member(value, "position"))
+		if len(to)==0||abs(to[0])>_FAR||abs(to[2])>_FAR { return data.nothing() }
+		x = sound.digits(str(f64(f32(to[0]))))
+		z = sound.digits(str(f64(f32(to[2]))))
+		parts = placed(parts, "y", _number(to[1], 4))?
+	}
+	if data.has_name(value, "rotationY") { parts = placed(parts, "yaw", data.member(value, "rotationY"))? }
+	if data.has_name(value, "uniformScale") { parts = placed(parts, "scale", data.member(value, "uniformScale"))? }
+	let still = value(x.text)==_of(data.member(of, "x"), 0.0)&&value(z.text)==_of(data.member(of, "z"), 0.0)
+	if still&&_same(parts, data.member(of, "components")) { return data.nothing() }
+	let out = data.new_object()
+	data.put(out, "x", x)
+	data.put(out, "z", z)
+	data.put(out, "components", parts)
+	return out
+}
+
+// An entity without a direction of its own does not get one; its place changes all the same.
+fn _facing_changed(of, value: data.Node) -> data.Node! {
+	let degrees = data.member(value, "rotationY")
+	if degrees.kind!=data.NUMBER||!_good(value(degrees.text)) { return data.nothing() }
+	var out = data.nothing()
+	if data.has_name(value, "position") {
+		let to = _exactly_three(data.member(value, "position"))
+		if len(to)==0||to[1]!=0.0 { return data.nothing() }
+		out = _put_at("entity", of, to)?
+	}
+	let next = _number(value(degrees.text), 3)
+	let old = data.member(of, "facing")
+	if old.kind!=data.NUMBER||_same(old, next) { return out }
+	if out.kind==data.NOTHING { out = data.new_object() }
+	data.put(out, "facing", next)
+	return out
+}
+
+fn _bounds_changed(of, value: data.Node) -> data.Node {
+	let low = _exactly_three(data.member(value, "min"))
+	let high = _exactly_three(data.member(value, "max"))
+	if len(low)==0||len(high)==0 { return data.nothing() }
+	for i in 0..3 {
+		if low[i]>=high[i] { return data.nothing() }
+	}
+	let old = [data.member(of, "min"), data.member(of, "max")]
+	if any(old, x => x.kind!=data.LIST||len(x.items)<3) { return data.nothing() }
+	let out = _copy(of)
+	data.put(out, "min", _list(low, 3))
+	data.put(out, "max", _list(high, 3))
+	return _same(out, of) ? data.nothing() : out
+}
+
+fn _box_changed(of, value: data.Node) -> data.Node {
+	var at = _collider_spot(of)
+	var half = _exactly_three(data.member(of, "half"))
+	var yaw = _of(data.member(of, "yaw"), 0.0)
+	if data.has_name(value, "position") { at = _exactly_three(data.member(value, "position")) }
+	if data.has_name(value, "rotationY") {
+		let degrees = data.member(value, "rotationY")
+		if degrees.kind!=data.NUMBER { return data.nothing() }
+		yaw = value(degrees.text)/360.0
+	}
+	if data.has_name(value, "scale") { half = map(_exactly_three(data.member(value, "scale")), s => s*0.5) }
+	if len(at)==0||len(half)==0||len(_collider_spot(of))==0||!_good(yaw) { return data.nothing() }
+	for i in 0..3 {
+		if half[i]<=0.0||i!=1&&half[i]>2048.0 { return data.nothing() }
+	}
+	let part = (abs(yaw)-floor(abs(yaw)))*(yaw<0.0 ? -1.0 : 1.0)
+	let out = _copy(of)
+	data.put(out, "center", _list(at, 3))
+	data.put(out, "half", _list(half, 3))
+	data.put(out, "yaw", _number(part<0.0 ? part+1.0 : part, 6))
+	return _same(out, of) ? data.nothing() : out
+}
+
+// ---- for the C++ of the editor (apps/editor/EditorEntityAdapter.h)
+
+fn _kind(a: ops.Ask) -> str = ops.text_param(a, "kind", "")
+
+fn _object(a: ops.Ask) -> data.Node = data.member(a.params, "of")
+
+fn _exact(values: [f64]) -> data.Node {
+	let out = data.new_list()
+	for v in values { push(out.items, sound.digits(str(v))) }
+	return out
+}
+
+fn _components(a: ops.Ask) -> data.Node {
+	let out = data.new_list()
+	for one in components(_kind(a), _object(a)) { push(out.items, ops.words(one)) }
+	return out
+}
+
+fn _moved(a: ops.Ask) -> data.Node! = moved(_kind(a), _object(a), _exactly_three(data.member(a.params, "by")))?
+
+fn _changed(a: ops.Ask) -> data.Node! = changed(_kind(a), _object(a), ops.text_param(a, "id", ""), data.member(a.params, "value"))?
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [
+		_op("spot", a => _exact(spot(_kind(a), _object(a)))), _op("moved", _moved), _op("components", a => _components(a)),
+		_op("component", a => component(_kind(a), _object(a), ops.text_param(a, "id", ""))), _op("changed", _changed),
+		_op("turns", a => _exact(turns(a.params))), _op("sizes", a => _exact(sizes(a.params))),
+		_op("placed_key", a => ops.truth(placed_key(data.text_in(a.params, "key", "")))),
+		_op("placed", a => placed(_object(a), ops.text_param(a, "key", ""), data.member(a.params, "value"))),
+	]
+}
+
+test "a box that stands on two corners" {
+	let box = data.parse("{\"min\":[0,0,0],\"max\":[2,4,6]}")?
+	assert data.write(_list(spot("collider", box), 1))=="[1,2,3]"
+	assert data.write(moved("collider", box, [1.0, 0.0, 0.5])?)=="{\"min\":[1,0,0.5],\"max\":[3,4,6.5]}"
+	assert moved("collider", box, [0.0, 0.0, 0.0])?.kind==data.NOTHING
+}

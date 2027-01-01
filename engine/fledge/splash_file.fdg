@@ -1,0 +1,412 @@
+// The loading screen of a project: the block "splash" of game.json (docs/game-format.md, "Icons and splash"; engine/splash/SplashData.h).
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use math
+
+const CONTAIN = 0
+const COVER = 1
+const CENTER = 2
+const STRETCH = 3
+
+const LINEAR = 0
+const IN = 1
+const OUT = 2
+const IN_OUT = 3
+
+// What a key can set, and the bits of `has`.
+const OPACITY = 0
+const SCALE = 1
+const X = 2
+const Y = 3
+const TURN = 4
+const PROPERTIES = 5
+
+value struct SplashKey { t, opacity, scale, x, y, turn: f32, has, ease: int }
+
+// A picture, a list of pictures or a sheet of them. `images` and `keys` count what the layer has; `is_engine`: it is the mark of the engine, that
+// has its own play. Seconds and parts of the screen; `duration` 0 is until the end.
+value struct SplashLayer {
+	images, keys, frame_wide, frame_high, count, fit: int
+	is_sheet, loops, is_engine: int
+	fps, scale, anchor_x, anchor_y, start, duration: f32
+	fade_in, fade_out, pulse, period, spin, from_x, from_y, slide, zoom, zoom_time: f32
+}
+
+// Truths are 0 or 1. `least` below 0 is until every layer has played, `most` 0 is no limit.
+value struct SplashScreen {
+	back_r, back_g, back_b, back_a: f32
+	r, g, b, a: f32 // of the bar
+	track_r, track_g, track_b, track_a: f32
+	least, most, fade, wide, high, edge: f32
+	loops, may_skip, waits, has_bar: int
+}
+
+const ENGINE = "engine/branding/splash_engine.png"
+
+// The usual screen. The mark of the engine stands still after 2.59 s.
+const USUAL = "{\"background\":\"#141210\",\"logos\":[{\"image\":\"engine/branding/splash_engine.png\",\"scale\":1}],\"minSeconds\":3.75,\"skippable\":true,\"fadeOut\":0.4,\"progress\":{\"show\":true,\"color\":\"#e9c3a4\",\"track\":\"#ffffff1f\",\"position\":\"bottom\",\"width\":0.28,\"height\":4,\"offset\":0.1}}"
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	if c>='A'&&c<='F' { return c-'A'+10 }
+	return -1
+}
+
+// A colour like #rgb, #rgba, #rrggbb or #rrggbbaa.
+fn colour(s: [u8], to: [f32]) -> bool {
+	let n = len(s)-1
+	if n<3||n==5||n==7||n>8||s[0]!='#' { return false }
+	let step = n<=4 ? 1 : 2
+	for i in 1..n+1 { if _digit(s[i])<0 { return false } }
+	to[3] = 1.0
+	for i in 0..n/step { to[i] = f32(_digit(s[1+i*step])*16+_digit(s[i*step+step]))/255.0 }
+	return true
+}
+
+fn _byte(x: f32) -> int = int(math.round(min(max(x, 0.0), 1.0)*255.0))
+
+// The bytes of a colour, red in the lowest one.
+fn packed(r, g, b, a: f32) -> int = _byte(r)|_byte(g)<<8|_byte(b)<<16|unchecked(_byte(a)<<24)
+
+// The colour as #rrggbb, or #rrggbbaa.
+fn hex(r, g, b, a: f32, has_alpha: bool) -> str {
+	let digits = "0123456789abcdef"
+	var out = "#"
+	for x in has_alpha ? [r, g, b, a] : [r, g, b] {
+		let n = _byte(x)
+		out += digits[n>>4..(n>>4)+1]+digits[n&15..(n&15)+1]
+	}
+	return out
+}
+
+struct _Reading {
+	d: doc.Doc
+	layers: [SplashLayer]
+	keys: [SplashKey]
+	texts: [str] // the pictures, layer after layer
+	notes: [str]
+	count, key: int
+}
+
+fn _number(d: doc.Doc, at: doc.At, other: f32) -> f32 = doc.kind_of(d, at)==data.NUMBER ? f32(doc.number(d, at)) : other
+
+fn _field(o: doc.Object, name: str, other: f32) -> f32 = _number(o.doc, doc.get(o, name), other)
+
+fn _text(o: doc.Object, name, other: str) -> str {
+	let at = doc.get(o, name)
+	return doc.kind_of(o.doc, at)==data.TEXT ? doc.text_of(o.doc, at.row) : other
+}
+
+fn _truth(d: doc.Doc, at: doc.At, other: bool) -> int = (doc.kind_of(d, at)==data.TRUTH ? doc.says(d, at.row, "true") : other) ? 1 : 0
+
+fn _flag(o: doc.Object, name: str, other: bool) -> int = _truth(o.doc, doc.get(o, name), other)
+
+fn _whole(d: doc.Doc, at: doc.At) -> int = doc.kind_of(d, at)==data.NUMBER ? int(min(max(floor(doc.number(d, at)), -2147483648.0), 2147483647.0)) : 0
+
+// A colour as text, or as a list of three or four numbers from 0 to 1.
+fn colour_of(d: doc.Doc, at: doc.At, to: [f32]) -> bool {
+	if doc.kind_of(d, at)==data.TEXT { return colour(data.bytes_of(doc.text_of(d, at.row)), to) }
+	let parts = doc.list_of(d, at)
+	if len(parts)!=3&&len(parts)!=4 { return false }
+	to[3] = 1.0
+	for i in 0..len(parts) { to[i] = _number(d, parts[i], i==3 ? 1.0 : 0.0) }
+	return true
+}
+
+// Changes the four numbers if there is a colour; false if it is none.
+fn _colour(o: doc.Object, name: str, to: [f32]) -> bool {
+	let at = doc.get(o, name)
+	return at.row<0||colour_of(o.doc, at, to)
+}
+
+fn _ease(name: str) -> int {
+	return match name {
+		""|"linear" => LINEAR
+		"in" => IN
+		"out" => OUT
+		"inOut"|"in-out"|"inout" => IN_OUT
+		_ => -1
+	}
+}
+
+fn _keys(r: _Reading, list: doc.At, where: str) -> int! {
+	let first = r.key
+	let all = doc.list_of(r.d, list)
+	for i in 0..len(all) {
+		let w = $"splash{where}.animation[{i}]: "
+		if doc.kind_of(r.d, all[i])!=data.OBJECT { fail(w+"keyframe must be an object {\"t\": seconds, \"opacity\": ...}") }
+		let o = doc.object_of(r.d, all[i])
+		let t = _field(o, "t", -1.0)
+		if t<0.0 { fail(w+"\"t\" (seconds from the layer start, >= 0) is required") }
+		var has = 0
+		let names = ["opacity", "scale", "x", "y", "rotate"]
+		for p in 0..PROPERTIES { if doc.kind_of(r.d, doc.get(o, names[p]))==data.NUMBER { has = has|1<<p } }
+		let ease = _ease(_text(o, "ease", ""))
+		if ease<0 { fail(w+"unknown ease '"+_text(o, "ease", "")+"' (linear, in, out, inOut)") }
+		let key = SplashKey { t, opacity: _field(o, "opacity", 1.0), scale: _field(o, "scale", 1.0), x: _field(o, "x", 0.0), y: _field(o, "y", 0.0), turn: _field(o, "rotate", 0.0), has, ease }
+		var at = r.key
+		while at>first&&r.keys[at-1].t>t {
+			r.keys[at] = r.keys[at-1]
+			at--
+		}
+		r.keys[at] = key
+		r.key++
+	}
+	return r.key-first
+}
+
+fn _animation(r: _Reading, at: doc.At, start: SplashLayer, where: str) -> SplashLayer! {
+	let d = r.d
+	var l = start
+	let kind = doc.kind_of(d, at)
+	if kind==data.NOTHING { return l }
+	if kind==data.LIST {
+		l.keys = _keys(r, at, where)?
+		return l
+	}
+	if kind!=data.OBJECT { fail($"splash{where}.animation: expected an array of keyframes or an object of effects") }
+	let o = doc.object_of(d, at)
+	let fade = _field(o, "fade", 0.0)
+	l.fade_in = _field(o, "fadeIn", fade)
+	l.fade_out = _field(o, "fadeOut", fade)
+	let pulse = doc.get(o, "pulse")
+	if doc.kind_of(d, pulse)==data.OBJECT {
+		let p = doc.object_of(d, pulse)
+		l.pulse = _field(p, "amount", 0.05)
+		l.period = max(0.05, _field(p, "period", 1.0))
+	} else { l.pulse = _number(d, pulse, 0.0) }
+	l.spin = _field(o, "rotate", 0.0)
+	let slide = doc.get(o, "slide")
+	if doc.kind_of(d, slide)!=data.NOTHING {
+		let p = doc.object_of(d, slide)
+		let side = doc.kind_of(d, slide)==data.TEXT ? doc.text_of(d, slide.row) : _text(p, "from", "bottom")
+		let far = _field(p, "distance", 0.1)
+		l.slide = _field(p, "duration", 0.6)
+		match side {
+			"left" => l.from_x = -far
+			"right" => l.from_x = far
+			"top" => l.from_y = -far
+			"bottom" => l.from_y = far
+			_ => fail($"splash{where}.animation.slide: unknown side '{side}' (left, right, top, bottom)")
+		}
+	}
+	let zoom = doc.get(o, "zoom")
+	if doc.kind_of(d, zoom)==data.NUMBER {
+		l.zoom = _number(d, zoom, 1.0)
+		l.zoom_time = 0.6
+	} else if doc.kind_of(d, zoom)==data.OBJECT {
+		let p = doc.object_of(d, zoom)
+		l.zoom = _field(p, "from", 0.8)
+		l.zoom_time = _field(p, "duration", 0.6)
+	}
+	if doc.get(o, "keyframes").row>=0 { l.keys = _keys(r, doc.get(o, "keyframes"), where)? }
+	return l
+}
+
+fn _image(r: _Reading, name: str) -> int {
+	if name=="" { return 0 }
+	push(r.texts, name)
+	return 1
+}
+
+fn _layer(r: _Reading, at: doc.At, fit: int, scale: f32, where: str) -> ! {
+	let d = r.d
+	var l = SplashLayer {
+		images: 0, keys: 0, frame_wide: 0, frame_high: 0, count: 0, fit, is_sheet: 0, loops: 1, is_engine: 0,
+		fps: 12.0, scale, anchor_x: 0.5, anchor_y: 0.5, start: 0.0, duration: 0.0,
+		fade_in: 0.0, fade_out: 0.0, pulse: 0.0, period: 1.0, spin: 0.0, from_x: 0.0, from_y: 0.0, slide: 0.0, zoom: 1.0, zoom_time: 0.0
+	}
+	let first = len(r.texts)
+	if doc.kind_of(d, at)==data.TEXT {
+		push(r.texts, doc.text_of(d, at.row))
+		l.images = 1
+	} else {
+		if doc.kind_of(d, at)!=data.OBJECT { fail($"splash{where}: expected an image path or an object") }
+		let o = doc.object_of(d, at)
+		l.images = _image(r, _text(o, "image", ""))
+		for f in doc.list_of(d, doc.get(o, "frames")) { if doc.kind_of(d, f)==data.TEXT { l.images += _image(r, doc.text_of(d, f.row)) } }
+		let sheet = _text(o, "sheet", "")
+		if sheet!="" {
+			let frame = doc.get(o, "frame")
+			let parts = doc.list_of(d, frame)
+			l.frame_wide = _whole(d, len(parts)==2 ? parts[0] : frame)
+			l.frame_high = _whole(d, len(parts)==2 ? parts[1] : frame)
+			if l.frame_wide<=0||l.frame_high<=0 { fail($"splash{where}: \"sheet\" needs \"frame\": [width, height] in pixels") }
+			l.count = _whole(d, doc.get(o, "count"))
+			if l.images>0 { fail($"splash{where}: use either \"sheet\" or \"image\"/\"frames\", not both") }
+			l.is_sheet = _image(r, sheet)
+		}
+		l.fps = max(0.1, _field(o, "fps", 12.0))
+		l.loops = _flag(o, "loopFrames", true)
+		let name = _text(o, "fit", "")
+		if name!="" {
+			l.fit = find(["contain", "cover", "center", "stretch"], name)
+			if l.fit<0 { fail($"splash{where}: unknown fit '{name}' (contain, cover, center, stretch)") }
+		}
+		l.scale = _field(o, "scale", scale)
+		if l.scale<=0.0 { fail($"splash{where}: \"scale\" must be > 0") }
+		let anchor = doc.list_of(d, doc.get(o, "anchor"))
+		if len(anchor)==2 {
+			l.anchor_x = _number(d, anchor[0], 0.5)
+			l.anchor_y = _number(d, anchor[1], 0.5)
+		}
+		l.start = max(0.0, _field(o, "start", 0.0))
+		l.duration = max(0.0, _field(o, "duration", 0.0))
+		l = _animation(r, doc.get(o, "animation"), l, where)?
+		if l.fade_out>0.0&&l.duration<=0.0 { push(r.notes, $"splash{where}: fadeOut needs \"duration\" (endless layers fade with the whole splash)") }
+	}
+	l.is_engine = l.images==1&&r.texts[first]==ENGINE ? 1 : 0
+	r.layers[r.count] = l
+	r.count++
+}
+
+fn _logos(r: _Reading, at: doc.At, key: str) -> ! {
+	if doc.kind_of(r.d, at)==data.LIST {
+		let all = doc.list_of(r.d, at)
+		for i in 0..len(all) { _layer(r, all[i], CONTAIN, 0.5, $".{key}[{i}]")? }
+	} else if doc.kind_of(r.d, at)!=data.NOTHING { _layer(r, at, CONTAIN, 0.5, "."+key)? }
+}
+
+// `screen[0]` has the usual values and gets those of the file; `layers` and `keys` have room for as many as the document has rows. `counts` gets
+// how many layers, keys and notes there are. Gives "" or what is wrong, the place of the bar, the notes, and the pictures of each layer.
+fn read(d: doc.Doc, screen: [SplashScreen], layers: [SplashLayer], keys: [SplashKey], counts: [int]) -> [str] {
+	let r = _Reading { d, layers, keys, texts: [], notes: [], count: 0, key: 0 }
+	let place = ["bottom"]
+	let done = _read(r, screen, place)
+	match done {
+		err(e) => return [str(e)]
+		_ => {}
+	}
+	counts[0] = r.count
+	counts[1] = r.key
+	counts[2] = len(r.notes)
+	let out = ["", place[0]]
+	for n in r.notes { push(out, n) }
+	for t in r.texts { push(out, t) }
+	return out
+}
+
+fn _read(r: _Reading, screen: [SplashScreen], place: [str]) -> int! {
+	let d = r.d
+	let root = doc.At { row: 0 }
+	if doc.kind_of(d, root)!=data.OBJECT { fail("splash: expected an object") }
+	let o = doc.object_of(d, root)
+	var s = screen[0]
+	let c = [s.back_r, s.back_g, s.back_b, s.back_a]
+	if !_colour(o, "background", c) { fail("splash.background: expected a colour like \"#101418\"") }
+	s.back_r = c[0]
+	s.back_g = c[1]
+	s.back_b = c[2]
+	s.back_a = c[3]
+	// The lowest layer has its fields in the block itself.
+	if doc.any_of(o, "image")||doc.any_of(o, "frames")||doc.any_of(o, "sheet") { _layer(r, root, COVER, 1.0, "")? }
+	_logos(r, doc.get(o, "logo"), "logo")?
+	_logos(r, doc.get(o, "logos"), "logos")?
+	for i in 0..r.count { if r.layers[i].images==0&&r.layers[i].is_sheet==0 { fail($"splash layer {i}: has no \"image\", \"frames\" or \"sheet\"") } }
+	s.least = _field(o, "minSeconds", -1.0)
+	s.most = max(0.0, _field(o, "maxSeconds", 0.0))
+	if s.most>0.0&&s.least>s.most { fail("splash.minSeconds: is larger than maxSeconds") }
+	s.loops = _flag(o, "loop", false)
+	s.may_skip = _flag(o, "skippable", true)
+	s.waits = _flag(o, "waitForContent", false)
+	s.fade = max(0.0, _field(o, "fadeOut", 0.4))
+	let bar = doc.get(o, "progress")
+	let kind = doc.kind_of(d, bar)
+	if kind==data.TRUTH {
+		s.has_bar = _truth(d, bar, true)
+	} else if kind==data.OBJECT {
+		s = _bar(doc.object_of(d, bar), s, place)?
+	} else if kind!=data.NOTHING { fail("splash.progress: expected true/false or an object") }
+	screen[0] = s
+	if r.count==0 { push(r.notes, "splash: no image or logos — only the background colour and the progress bar are shown") }
+	return 0
+}
+
+fn _bar(o: doc.Object, from: SplashScreen, place: [str]) -> SplashScreen! {
+	var s = from
+	s.has_bar = _flag(o, "show", true)
+	let c = [s.r, s.g, s.b, s.a]
+	if !_colour(o, "color", c) { fail("splash.progress.color: expected a colour") }
+	s.r = c[0]
+	s.g = c[1]
+	s.b = c[2]
+	s.a = c[3]
+	let t = [s.track_r, s.track_g, s.track_b, s.track_a]
+	if !_colour(o, "track", t) { fail("splash.progress.track: expected a colour") }
+	s.track_r = t[0]
+	s.track_g = t[1]
+	s.track_b = t[2]
+	s.track_a = t[3]
+	place[0] = _text(o, "position", "bottom")
+	if find(["bottom", "top", "center"], place[0])<0 { fail($"splash.progress.position: unknown '{place[0]}' (bottom, top, center)") }
+	s.wide = min(max(_field(o, "width", 0.4), 0.02), 1.0)
+	s.high = min(max(_field(o, "height", 6.0), 1.0), 64.0)
+	s.edge = min(max(_field(o, "offset", 0.08), 0.0), 0.9)
+	return s
+}
+
+const OFF = 0
+const USUAL_ONE = 1
+const OWN = 2
+const CHANGED = 3 // the usual one with the fields of the project
+const _UNKNOWN = 4
+const _NO_BLOCK = 5
+const _NO_BASE = 6
+
+// Which screen the value "splash" of a project asks for. `kind` is that of game_data.fdg, `word` the text, or the "base" of an object. Above
+// CHANGED it is wrong.
+fn choice(kind: int, word: [u8], is_on: bool) -> int {
+	return match kind {
+		data.NOTHING => USUAL_ONE
+		data.TRUTH => is_on ? USUAL_ONE : OFF
+		data.TEXT => _is(word, "default")||_is(word, "engine") ? USUAL_ONE : _is(word, "none")||_is(word, "off") ? OFF : _UNKNOWN
+		data.OBJECT => !is_on ? OFF : len(word)==0 ? OWN : _is(word, "engine")||_is(word, "default") ? CHANGED : _NO_BASE
+		_ => _NO_BLOCK
+	}
+}
+
+fn _is(word: [u8], what: str) -> bool {
+	if len(word)!=len(what) { return false }
+	for i in 0..len(word) { if word[i]!=what[i] { return false } }
+	return true
+}
+
+fn choice_fault(choice: int, word: str) -> str {
+	return match choice {
+		_UNKNOWN => $"splash: unknown value '{word}' (default, none or an object)"
+		_NO_BASE => $"splash.base: unknown '{word}' (engine)"
+		_ => "splash: expected true/false, \"default\", \"none\" or an object"
+	}
+}
+
+// The usual screen with the fields of another block.
+fn changed(own: str) -> str! = jt.write(jt.merged(jt.read(USUAL)?, jt.read(own)?))
+
+test "the block of a project" {
+	let s = [SplashScreen {
+		back_r: 0.0, back_g: 0.0, back_b: 0.0, back_a: 1.0, r: 0.0, g: 0.0, b: 0.0, a: 0.0, track_r: 0.0, track_g: 0.0, track_b: 0.0, track_a: 0.0,
+		least: 0.0, most: 0.0, fade: 0.0, wide: 0.0, high: 0.0, edge: 0.0, loops: 0, may_skip: 0, waits: 0, has_bar: 0
+	}]
+	let layers: [SplashLayer] = []
+	let keys: [SplashKey] = []
+	let counts = [0, 0, 0]
+	if let d = doc.open(data.bytes_of("{\"background\":\"#f00\",\"minSeconds\":2}")) {
+		assert len(read(d, s, layers, keys, counts))==3&&s[0].back_r==1.0&&s[0].least==2.0&&counts[2]==1
+	} else { assert false }
+	if let d = doc.open(data.bytes_of("{\"logos\":[{\"image\":\"a\",\"fit\":\"squash\"}]}")) {
+		assert read(d, s, layers, keys, counts)[0]=="splash.logos[0]: unknown fit 'squash' (contain, cover, center, stretch)"
+	} else { assert false }
+}
+
+test "colours" {
+	let c: [f32] = [0.0, 0.0, 0.0, 0.0]
+	assert colour(data.bytes_of("#fff8"), c)&&hex(c[0], c[1], c[2], c[3], true)=="#ffffff88"&&!colour(data.bytes_of("red"), c)&&packed(1.0, 0.0, 0.0, 1.0)==-16776961
+}
+
+test "which block" {
+	assert choice(data.NOTHING, [], false)==USUAL_ONE&&choice(data.TEXT, data.bytes_of("none"), false)==OFF&&choice(data.OBJECT, [], true)==OWN
+	assert choice(data.OBJECT, data.bytes_of("engine"), true)==CHANGED&&choice_fault(choice(data.OBJECT, data.bytes_of("x"), true), "x")=="splash.base: unknown 'x' (engine)"
+	assert contains(changed("{\"progress\":{\"height\":9}}")??"", "\"width\":0.28,\"height\":9,")
+}

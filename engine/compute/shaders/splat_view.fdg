@@ -1,0 +1,152 @@
+// Splats as a camera sees them (engine/render/splat/SplatProject.h is the same on the CPU).
+
+struct Splat {
+	place: vec4 // w: opacity
+	scale: vec4
+	rotation: vec4 // a quaternion
+	color: vec4 // the part of the light that is the same from all sides
+}
+
+// {place in pixels, two of the three numbers of its ellipse}, {the third, depth, radius, color in 4 bytes}
+struct Seen {
+	a: vec4
+	b: vec4
+}
+
+struct Params {
+	right: vec4 // columns of the view matrix
+	up: vec4
+	back: vec4
+	origin: vec4
+	eye: vec4
+	focal: vec4 // xy: focal length in pixels, zw: size of the target
+	depth: vec4 // nearest, the nearest and 1/length of what is sorted, how many splats of a chunk for a pixel, 0 for all
+	info: uvec4 // splats, degree of the light, numbers of it for a splat, 1 antialiased, 2 chunks of 256 follow the splats: {center, radius}, count in scale.x
+}
+
+fn in_view(params: Params, p: vec3) -> vec3 { return params.right.xyz*p.x+params.up.xyz*p.y+params.back.xyz*p.z+params.origin.xyz }
+
+// Whether splat i can be seen as far as its chunk tells: the chunk is in the picture and i is one of the first, that are enough for its
+// size there.
+fn chunk_shows(chunk: Splat, params: Params, i: u32) -> bool {
+	let count = chunk.scale.x
+	let c = in_view(params, chunk.rotation.xyz)
+	let d = -c.z
+	let r = chunk.rotation.w*max(length(params.right.xyz), max(length(params.up.xyz), length(params.back.xyz)))
+	if d+r<=params.depth.x { return false }
+	let t = vec2(0.5*params.focal.z/params.focal.x, 0.5*params.focal.w/params.focal.y)
+	if abs(c.x)-t.x*d>r*sqrt(1.0+t.x*t.x)||abs(c.y)-t.y*d>r*sqrt(1.0+t.y*t.y) { return false }
+	var wanted = count
+	if params.depth.w>0.0 {
+		let pixels = r*params.focal.y/max(d-r, params.depth.x)
+		wanted = min(max(ceil(params.depth.w*pixels*pixels), 16.0), count)
+	}
+	return float(i&255)<wanted
+}
+
+fn to_byte(v: float) -> u32 { return u32(floor(clamp(v, 0.0, 1.0)*255.0+0.5)) }
+
+// keys: {65534 for the nearest down to 0, or 65535 for one that is not seen, number of the splat}
+@compute(64)
+fn project_splats(@builtin(global_invocation_id) id: uvec3, splats: [Splat], light: [float], seen: [Seen], keys: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	keys[i] = uvec2(65535, i)
+	seen[i] = Seen { a: vec4(0.0), b: vec4(0.0) }
+	if (params.info.w&2)!=0 {
+		if !chunk_shows(splats[params.info.x+(i>>8)], params, i) { return }
+	}
+	let splat = splats[i]
+	let at = in_view(params, splat.place.xyz)
+	let d = -at.z
+	if !(d>params.depth.x) { return }
+	// The covariance: the matrix of the rotation with scaled columns, times itself.
+	let q = splat.rotation
+	let s = splat.scale
+	let m0 = vec3(1.0-2.0*(q.y*q.y+q.z*q.z), 2.0*(q.x*q.y-q.w*q.z), 2.0*(q.x*q.z+q.w*q.y))*s.xyz
+	let m1 = vec3(2.0*(q.x*q.y+q.w*q.z), 1.0-2.0*(q.x*q.x+q.z*q.z), 2.0*(q.y*q.z-q.w*q.x))*s.xyz
+	let m2 = vec3(2.0*(q.x*q.z-q.w*q.y), 2.0*(q.y*q.z+q.w*q.x), 1.0-2.0*(q.x*q.x+q.y*q.y))*s.xyz
+	let s0 = vec3(dot(m0, m0), dot(m0, m1), dot(m0, m2))
+	let s1 = vec3(s0.y, dot(m1, m1), dot(m1, m2))
+	let s2 = vec3(s0.z, s1.z, dot(m2, m2))
+	// How a pixel moves with the place, not farther out than a bit past the edge.
+	let focal = params.focal.xy
+	let size = params.focal.zw
+	let limit = size*(1.3*0.5)/focal
+	let c = clamp(at.xy/d, -limit, limit)*d
+	let j = focal/d
+	let k = focal*c/(d*d)
+	let t0 = vec3(params.right.x, params.up.x, params.back.x)*j.x+vec3(params.right.z, params.up.z, params.back.z)*k.x
+	let t1 = vec3(params.right.y, params.up.y, params.back.y)*j.y+vec3(params.right.z, params.up.z, params.back.z)*k.y
+	let u0 = vec3(dot(t0, s0), dot(t0, s1), dot(t0, s2))
+	let u1 = vec3(dot(t1, s0), dot(t1, s1), dot(t1, s2))
+	var ca = dot(u0, t0)
+	let cb = dot(u0, t1)
+	var cc = dot(u1, t1)
+	let own = ca*cc-cb*cb
+	ca += 0.3 // a pixel's own blur
+	cc += 0.3
+	let det = ca*cc-cb*cb
+	if !(det>0.0) { return }
+	let inverse = 1.0/det
+	let middle = 0.5*(ca+cc)
+	let radius = ceil(3.0*sqrt(middle+sqrt(max(0.1, middle*middle-det))))
+	let center = focal*at.xy/d+size*0.5
+	if center.x+radius<0.0||center.x-radius>size.x||center.y+radius<0.0||center.y-radius>size.y { return }
+	var alpha = splat.place.w
+	if (params.info.w&1)!=0 { alpha *= sqrt(max(own*inverse, 0.0)) }
+	if alpha<1.0/255.0 { return }
+	// Spherical harmonics of the direction to the splat.
+	var v = splat.place.xyz-params.eye.xyz
+	let far = length(v)
+	var scale = 0.0
+	if far>0.0 { scale = 1.0/far }
+	v = v*scale
+	var parts = array(15, 0.0)
+	let degree = params.info.y
+	if degree>=1 {
+		parts[0] = -0.4886025119029199*v.y
+		parts[1] = 0.4886025119029199*v.z
+		parts[2] = -0.4886025119029199*v.x
+	}
+	let xx = v.x*v.x
+	let yy = v.y*v.y
+	let zz = v.z*v.z
+	if degree>=2 {
+		parts[3] = 1.0925484305920792*v.x*v.y
+		parts[4] = -1.0925484305920792*v.y*v.z
+		parts[5] = 0.31539156525252005*(2.0*zz-xx-yy)
+		parts[6] = -1.0925484305920792*v.x*v.z
+		parts[7] = 0.5462742152960396*(xx-yy)
+	}
+	if degree>=3 {
+		parts[8] = -0.5900435899266435*v.y*(3.0*xx-yy)
+		parts[9] = 2.890611442640554*v.x*v.y*v.z
+		parts[10] = -0.4570457994644658*v.y*(4.0*zz-xx-yy)
+		parts[11] = 0.3731763325901154*v.z*(2.0*zz-3.0*xx-3.0*yy)
+		parts[12] = -0.4570457994644658*v.x*(4.0*zz-xx-yy)
+		parts[13] = 1.445305721320277*v.z*(xx-yy)
+		parts[14] = -0.5900435899266435*v.x*(xx-3.0*yy)
+	}
+	var rgb = splat.color.xyz*0.28209479177387814
+	let first = i*params.info.z
+	for n in 0..int((degree+1)*(degree+1))-1 {
+		let at_n = first+u32(n)*3
+		rgb += vec3(light[at_n], light[at_n+1], light[at_n+2])*parts[n]
+	}
+	rgb = max(rgb+vec3(0.5), vec3(0.0))
+	let near = 65534-u32(floor(clamp((d-params.depth.y)*params.depth.z, 0.0, 1.0)*65534.0+0.5))
+	let bytes = to_byte(rgb.x)|(to_byte(rgb.y)<<8)|(to_byte(rgb.z)<<16)|(to_byte(alpha)<<24)
+	keys[i] = uvec2(near, i)
+	seen[i] = Seen { a: vec4(center, cc*inverse, -cb*inverse), b: vec4(ca*inverse, d, radius, bitcast_float(bytes)) }
+}
+
+struct Order {
+	info: uvec4 // splats
+}
+
+// The splats in the order of the sorted keys.
+@compute(64)
+fn put_in_order(@builtin(global_invocation_id) id: uvec3, seen: [Seen], keys: [uvec2], ordered: [Seen], params: Order) {
+	if id.x<params.info.x { ordered[id.x] = seen[keys[id.x].y] }
+}

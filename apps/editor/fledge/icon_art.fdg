@@ -1,0 +1,176 @@
+// The icon of the engine and the page that stands for the file of a project, without its emblem and letters. Pictures of
+// size x size pixels, RGBA.
+
+use math
+
+const _GRAIN = 4 // samples of a pixel on one axis
+
+// The mark in a frame of 1000 x 1000; tools/branding/logo/make_logo.py has the same.
+fn _top() -> [f32] {
+	return [500.0, 94.0, 373.0, 179.0, 373.0, 476.0, 500.0, 397.0, 627.0, 476.0, 627.0, 179.0]
+}
+
+fn _right() -> [f32] {
+	return [567.0, 741.0, 853.0, 907.0, 977.0, 833.0, 977.0, 719.0, 693.0, 561.0, 693.0, 663.0]
+}
+
+fn _left() -> [f32] {
+	let right = _right()
+	return map(range(0, len(right)), i => i%2==0 ? 1000.0-right[i] : right[i])
+}
+
+fn _diamond() -> [f32] {
+	return [500.0, 438.0, 350.0, 588.0, 500.0, 738.0, 650.0, 588.0]
+}
+
+// Writes `what` to the samples of a row that lie in a polygon. `at` has their places, rising; `v` is that of the row.
+fn _fill(line: [u8], at: [f32], v: f32, p: [f32], what: int) {
+	let cuts: [f32] = []
+	var j = len(p)-2
+	for i in range(0, len(p)/2) {
+		let ax = p[i*2]
+		let ay = p[i*2+1]
+		if (ay>v)!=(p[j+1]>v) { push(cuts, (p[j]-ax)*(v-ay)/(p[j+1]-ay)+ax) }
+		j = i*2
+	}
+	sort(cuts)
+	for i in 0..len(cuts)/2 {
+		for s in _first(at, cuts[2*i]).._first(at, cuts[2*i+1]) { line[s] = what }
+	}
+}
+
+// The first of the rising numbers that is not less than x.
+fn _first(list: [f32], x: f32) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let mid = (low+high)/2
+		if list[mid]<x { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+const _INK = 1
+const _ORANGE = 2
+
+// The dark mark with the orange diamond on white.
+fn mark(size: int) -> [u8] {
+	let shapes = [_top(), _right(), _left(), _diamond()]
+	let px: [u8] = array(size*size*4, 255)
+	let inset: f32 = 0.1
+	let k = (1.0-2.0*inset)*f32(size)/1000.0
+	let o = inset*f32(size)
+	let at: [f32] = map(range(0, size*_GRAIN), s => (f32(s/_GRAIN)+(f32(s%_GRAIN)+0.5)/f32(_GRAIN)-o)/k)
+	let ink = array(size, 0)
+	let orange = array(size, 0)
+	for y in 0..size {
+		for x in 0..size {
+			ink[x] = 0
+			orange[x] = 0
+		}
+		for row in y*_GRAIN..(y+1)*_GRAIN {
+			let line: [u8] = array(len(at), 0)
+			for i in 0..len(shapes) { _fill(line, at, at[row], shapes[i], i==3 ? _ORANGE : _INK) }
+			for x in 0..size {
+				for s in 4*x..4*x+4 { // _GRAIN of them
+					ink[x] += line[s]&1
+					orange[x] += line[s]>>1
+				}
+			}
+		}
+		for x in 0..size {
+			if ink[x]+orange[x]==0 { continue }
+			let wi = f32(ink[x])/16.0
+			let wo = f32(orange[x])/16.0
+			let ww = 1.0-wi-wo
+			let i = (y*size+x)*4
+			px[i] = int(ww*255.0+wi*21.0+wo*254.0+0.5)
+			px[i+1] = int(ww*255.0+wi*21.0+wo*111.0+0.5)
+			px[i+2] = int(ww*255.0+wi*21.0+wo*3.0+0.5)
+		}
+	}
+	return px
+}
+
+const _LEFT: f32 = 0.16
+const _TOP: f32 = 0.05
+const _RIGHT: f32 = 0.84
+const _BOTTOM: f32 = 0.95
+const _ROUND: f32 = 0.045
+const _FOLD: f32 = 0.22
+const _LINE: f32 = 0.014
+
+// Is a place in the page, a rounded rectangle without its folded corner? `wide` moves its edges out.
+fn _in_page(u, v, wide, fold: f32) -> bool {
+	let x0 = _LEFT-wide
+	let y0 = _TOP-wide
+	let x1 = _RIGHT+wide
+	let y1 = _BOTTOM+wide
+	let r = _ROUND+wide
+	if u<x0||u>x1||v<y0||v>y1 { return false }
+	let cx = u-math.clamp(u, x0+r, x1-r)
+	let cy = v-math.clamp(v, y0+r, y1-r)
+	if cx*cx+cy*cy>r*r { return false }
+	let fx = u-(x1-fold)
+	let fy = v-y0
+	return !(fx>0.0&&fy<fold&&fx>fy)
+}
+
+fn _paint(px: [u8], at, r, g, b, a: int) {
+	px[at] = r
+	px[at+1] = g
+	px[at+2] = b
+	px[at+3] = a
+}
+
+// A sheet of paper with an edge, a folded corner and an orange band near the bottom.
+fn page(size: int) -> [u8] {
+	let px: [u8] = array(size*size*4, 0)
+	for y in 0..size {
+		for x in 0..size {
+			let u = (f32(x)+0.5)/f32(size)
+			let v = (f32(y)+0.5)/f32(size)
+			if !_in_page(u, v, _LINE, _FOLD+_LINE*0.6) { continue }
+			let at = (y*size+x)*4
+			let fx = u-(_RIGHT-_FOLD)
+			let fy = v-_TOP
+			if !_in_page(u, v, 0.0, _FOLD) {
+				_paint(px, at, 158, 168, 184, 255)
+			} else if v>0.73&&v<0.87 {
+				_paint(px, at, 255, 115, 0, 255)
+			} else if fx>0.0&&fy<_FOLD&&fx<=fy {
+				if fy-fx<_LINE { _paint(px, at, 158, 168, 184, 255) } else { _paint(px, at, 204, 212, 224, 255) }
+			} else {
+				_paint(px, at, 244, 246, 249, 255)
+			}
+		}
+	}
+	return px
+}
+
+// A soft grey edge around a picture, `step` pixels wide, for a white one on paper.
+fn halo(art: [u8], size, step: int) -> [u8] {
+	let px: [u8] = array(size*size*4, 0)
+	for y in 0..size {
+		for x in 0..size {
+			var a = 0
+			for i in 0..9 {
+				let sx = math.clamp(x+(i%3-1)*step, 0, size-1)
+				let sy = math.clamp(y+(i/3-1)*step, 0, size-1)
+				a = math.max(a, int(art[(sy*size+sx)*4+3]))
+			}
+			if a>0 { _paint(px, (y*size+x)*4, 158, 168, 184, int(math.round(f32(a)/255.0*0.6*255.0))) }
+		}
+	}
+	return px
+}
+
+test "the mark is dark at the top, orange in the middle and white around" {
+	let px = mark(20)
+	assert(int(px[0])==255&&int(px[(20*4+10)*4])==21&&int(px[(11*20+10)*4+2])==3)
+}
+
+test "the page has a folded corner and a band" {
+	let px = page(100)
+	assert(int(px[3])==0&&int(px[(6*100+82)*4+3])==0&&int(px[(80*100+50)*4+1])==115)
+}

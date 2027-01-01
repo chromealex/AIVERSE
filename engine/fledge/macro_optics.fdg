@@ -1,0 +1,440 @@
+// How a surface with fine details reflects light (MACRO): rougher and smoother places, highlights along scratches, glass and water, a coat of water, dust,
+// rust or snow; and the numbers of a material as the shaders take them, packed. The shaders do the same: engine/render/shaders/macro_look.fdg.
+use macro_look as look
+use macro_profile as profile
+use math
+use noise/lattice
+
+const LEAST_ROUGH: f32 = 0.045
+const _PI: f32 = 3.1415927
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _yes(x: bool) -> f32 { return x ? 1.0 : 0.0 }
+
+fn _finite3(v: vec3) -> bool { return _finite(v.x)&&_finite(v.y)&&_finite(v.z) }
+
+fn _unit(x: f32) -> f32 { return clamp(x, 0.0, 1.0) }
+
+// Exact at both ends and never past them.
+fn _mix(a, b, t: f32) -> f32 {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(1.0-t)*a }
+	if t==1.0 { return b }
+	let x = a+t*(b-a)
+	if (t>1.0)==(b>a) { return b<x ? x : b }
+	return b>x ? x : b
+}
+
+// ---- Numbers for the shaders ----
+
+// From 0 to 1 in 8 bits.
+fn byte(x: f32) -> int { return _finite(x) ? int(_unit(x)*255.0+0.5) : 0 }
+
+// An index of refraction from 1 to 2.5; 0 is the usual one.
+fn _bend_byte(x: f32) -> int { return x>=1.0&&x<=2.5 ? 1+int((x-1.0)*(254.0/1.5)+0.5) : 0 }
+
+// Four bytes, the lowest first.
+fn _word(a, b, c, d: int) -> long { return long(a)+long(b)*256+long(c)*65536+long(d)*16777216 }
+
+fn _thick_byte(metres: f32) -> int { return _finite(metres) ? byte(sqrt(_unit(metres/0.05))) : 0 }
+
+fn _scale_byte(metres: f32) -> int {
+	if !_finite(metres)||metres<=0.0 { return 0 }
+	return byte((math.log2(clamp(metres, 1.0/65536.0, 1.0))+16.0)/16.0)
+}
+
+// 0 a share, 1 an index of refraction, 2 the metres of a coat, 3 the size of its patches.
+fn byte_of(what: int, x: f32) -> int { return what==0 ? byte(x) : what==1 ? _bend_byte(x) : what==2 ? _thick_byte(x) : _scale_byte(x) }
+
+fn _on(p: profile.MacroMaterial) -> bool { return p.mode!=profile.MacroMode.Off&&profile.good(p) }
+
+fn _shines(p: profile.MacroMaterial) -> bool { return byte(p.roughness)!=0||byte(p.stretch)!=0 }
+
+fn _bends(p: profile.MacroMaterial) -> bool { return _bend_byte(p.bends)!=0||byte(p.couple)!=0 }
+
+fn _coated(p: profile.MacroMaterial) -> bool { return profile.coated(p)&&byte(p.coat_cover)!=0&&_thick_byte(p.coat_thick)!=0 }
+
+fn _looks(p: profile.MacroMaterial) -> bool { return p.contrast>0.0||_shines(p)||_bends(p)||_coated(p) }
+
+// What the shaders do with a material, as bits.
+const LOOKS = 1 // it changes the colour or the light in any way
+const SHINES = 2
+const BENDS = 4
+const COATED = 8
+const GRAINS = 16 // single grains
+const RELIEF = 32 // heights
+
+fn features(p: profile.MacroMaterial) -> int {
+	if !_on(p) { return 0 }
+	let some = (_shines(p) ? SHINES : 0)|(_bends(p) ? BENDS : 0)|(_coated(p) ? COATED : 0)
+	return some|(p.contrast>0.0||some!=0 ? LOOKS : 0)|(look.grains_wanted(p) ? GRAINS : 0)|(p.detail>=2 ? RELIEF : 0)
+}
+
+// The order of the fields of AppearanceGpuParams and AnalyticGpuParams.
+value struct MacroPack {
+	metric, detail: vec4
+	grain, shape, view, pigment: vec4
+	seed, bands, tier, layer: long
+	good: bool
+}
+
+fn _pack(seed: long, u, v: f32) -> MacroPack {
+	let zero = vec4(0.0, 0.0, 0.0, 0.0)
+	return MacroPack { metric: vec4(u, v, 0.0, 0.0), detail: zero, grain: zero, shape: zero, view: zero, pigment: zero, seed: long(seed), bands: 0, tier: 0, layer: 0,
+		good: false }
+}
+
+fn empty_pack() -> MacroPack = _pack(0, 0.0, 0.0)
+
+// Colour, light and coat. `domain` is the number of the surface.
+fn pack_look(p: profile.MacroMaterial, domain: u64) -> MacroPack {
+	var out = _pack(0, 0.0, 0.0)
+	if !_on(p)||!_looks(p) { return out }
+	var scale = f64(p.first)
+	var strength = 1.0
+	var sum = 0.0
+	var bands = 0
+	while bands<p.octaves&&scale>=f64(p.least) {
+		sum += strength
+		strength *= f64(p.persist)
+		scale *= 0.5
+		bands += 1
+	}
+	out = _pack(lattice.seed(p.seed, domain), 0.0, 0.0)
+	out.metric = vec4(p.tile_u, p.tile_v, p.first, p.least)
+	out.detail = vec4(p.contrast, p.chroma, p.persist, f32(sum))
+	out.bands = _word(bands, p.pattern, byte(p.roughness), byte(p.stretch))
+	let coated = _coated(p)
+	out.tier = _word(p.detail, _bend_byte(p.bends), byte(p.couple), coated ? p.coat : 0)
+	if coated { out.layer = _word(0, byte(p.coat_cover), _thick_byte(p.coat_thick), _scale_byte(p.coat_scale)) }
+	out.good = true
+	return out
+}
+
+// The same with the numbers of the grains for a view: the way to the eye, or that all rays go that way.
+fn pack_grains(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
+	if !look.grains_shown(p)||!_finite3(to_eye)||abs(dot(to_eye, to_eye)-1.0)>0.001 { return _pack(0, 0.0, 0.0) }
+	var out = pack_look(p, 0)
+	if !out.good {
+		out = _pack(lattice.seed(p.seed, 0), p.tile_u, p.tile_v)
+		out.tier = long(p.detail)
+	}
+	out.layer = (long(out.layer)>>8)*256+long(p.layout>=2 ? p.layout : 0)
+	out.grain = vec4(p.cell, p.small, p.large, min(p.tall, p.relief))
+	out.shape = vec4(p.aspect, p.density, _yes(zero_to_one), 0.0)
+	out.view = vec4(to_eye.x, to_eye.y, to_eye.z, _yes(flat))
+	out.pigment = vec4(p.grain_mix, p.grain_tint, p.shade, 0.0)
+	out.good = true
+	return out
+}
+
+// The same for a surface with heights alone.
+fn pack_heights(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
+	if !_on(p)||p.detail<2||!_finite3(to_eye)||abs(dot(to_eye, to_eye)-1.0)>0.001 { return _pack(0, 0.0, 0.0) }
+	var out = pack_look(p, 0)
+	if !out.good {
+		out = _pack(p.fine_tall>0.0 ? lattice.seed(p.seed, 0) : 0, p.tile_u, p.tile_v)
+		out.tier = long(p.detail)
+	}
+	let own = p.mode==profile.MacroMode.Height // it may have fine heights of its own
+	let fine = own&&(p.fine_u!=1||p.fine_v!=1||p.fine_tall!=0.0||p.fine_both)
+	let far: f32 = p.mode==profile.MacroMode.Granular&&p.layout==10&&p.height>=0 ? p.cell : 0.0
+	let across: f32 = fine ? f32(p.fine_u) : 0.0
+	let along: f32 = fine ? f32(p.fine_v) : 0.0
+	let tall: f32 = fine ? p.fine_tall : 0.0
+	out.grain = vec4(_yes(p.height<0), across, tall, p.relief)
+	out.shape = vec4(along, _yes(fine&&p.fine_both), _yes(zero_to_one), far)
+	out.view = vec4(to_eye.x, to_eye.y, to_eye.z, _yes(flat))
+	out.good = true
+	return out
+}
+
+// And for grains on heights.
+fn pack_both(p: profile.MacroMaterial, to_eye: vec3, flat, zero_to_one: bool) -> MacroPack {
+	var out = pack_grains(p, to_eye, flat, zero_to_one)
+	if out.good {
+		let far: f32 = p.height>=0 ? -p.relief : p.relief
+		out.shape = vec4(out.shape.x, out.shape.y, out.shape.z, far)
+	}
+	return out
+}
+
+// Whether two materials look the same to one of the four parts of the shader.
+fn same_look(a, b: profile.MacroMaterial) -> bool {
+	let x = features(a)
+	let y = features(b)
+	if (x&LOOKS)!=(y&LOOKS)||(x&COATED)!=(y&COATED) { return false }
+	if (x&COATED)!=0&&!(a.coat==b.coat&&a.coat_cover==b.coat_cover&&a.coat_thick==b.coat_thick&&a.coat_scale==b.coat_scale) { return false }
+	if (x&LOOKS)==0 { return true }
+	let bands = a.contrast==b.contrast&&a.chroma==b.chroma&&a.first==b.first&&a.least==b.least&&a.persist==b.persist&&a.octaves==b.octaves
+	let light = a.roughness==b.roughness&&a.stretch==b.stretch&&a.bends==b.bends&&a.couple==b.couple
+	return bands&&light&&a.grain_mix==b.grain_mix&&a.grain_tint==b.grain_tint&&a.pattern==b.pattern&&a.seed==b.seed&&_same_tile(a, b)&&a.detail==b.detail
+}
+
+fn _same_tile(a, b: profile.MacroMaterial) -> bool { return a.tile_u==b.tile_u&&a.tile_v==b.tile_v }
+
+fn same_plate(a, b: profile.MacroMaterial) -> bool {
+	let x = plate_shown(a)
+	if x!=plate_shown(b) { return false }
+	return !x||a.through==b.through&&a.through_bends==b.through_bends&&a.through_thick==b.through_thick&&a.absorb_red==b.absorb_red&&
+		a.absorb_green==b.absorb_green&&a.absorb_blue==b.absorb_blue
+}
+
+fn same_grains(a, b: profile.MacroMaterial) -> bool {
+	let x = look.grains_shown(a)
+	if x!=look.grains_shown(b) { return false }
+	return !x||a.seed==b.seed&&a.cell==b.cell&&a.small==b.small&&a.large==b.large&&a.tall==b.tall&&a.aspect==b.aspect&&a.layout==b.layout&&a.shade==b.shade&&
+		a.density==b.density&&_same_tile(a, b)&&a.relief==b.relief
+}
+
+fn same_relief(a, b: profile.MacroMaterial) -> bool {
+	let x = _on(a)&&a.detail>=2
+	if x!=(_on(b)&&b.detail>=2) { return false }
+	return !x||a.mode==b.mode&&(a.height>=0)==(b.height>=0)&&_same_tile(a, b)&&a.relief==b.relief&&a.detail==b.detail&&a.fine_u==b.fine_u&&
+		a.fine_v==b.fine_v&&a.fine_tall==b.fine_tall&&a.fine_both==b.fine_both&&(a.fine_tall==0.0||a.seed==b.seed)
+}
+
+fn plate_shown(p: profile.MacroMaterial) -> bool { return p.mode==profile.MacroMode.Normal&&p.detail==1&&p.through>0.0&&profile.good(p) }
+
+// ---- Rougher and smoother places ----
+
+value struct ShineField {
+	rougher: f32 // -1 to 1
+	stretch: f32
+}
+
+// 1 where a pixel is much smaller than a cell, 0 where it is half of one.
+fn _fade(ratio: f32) -> f32 {
+	let t = _unit((ratio-0.125)/0.375)
+	return 1.0-t*t*(3.0-2.0*t)
+}
+
+fn _byte_of(word: long, bit: int) -> int { return int((word>>bit)&255) }
+
+fn _foot(x, y, foot: f32) -> f32 { return max(foot, max(abs(x), abs(y))*0.00000023841858) }
+
+// Smooth noise of a place, from -1 to 1. None too far from the start for the digits of an f32.
+fn _noise(seed: long, x, y: f32) -> f32? {
+	if !(max(abs(x), abs(y))<1048576.0)||!_finite(x)||!_finite(y) { return none }
+	let u = floor(x)
+	let v = floor(y)
+	var tx = x-u
+	var ty = y-v
+	tx = tx*tx*(3.0-2.0*tx)
+	ty = ty*ty*(3.0-2.0*ty)
+	let a = long(u)
+	let b = long(v)
+	return _mix(_mix(_number(seed, a, b), _number(seed, a+1, b), tx), _mix(_number(seed, a, b+1), _number(seed, a+1, b+1), tx), ty)
+}
+
+fn _number(seed, u, v: long) -> f32 { return f32(lattice.hash(seed, u, v, 0)>>8)*(2.0/16777215.0)-1.0 }
+
+fn _axis(pattern: int, along_u: bool) -> f32 {
+	if pattern==(along_u ? 1 : 2) { return 0.125 }
+	return pattern==(along_u ? 3 : 4) ? 0.03125 : 1.0
+}
+
+// How a place of a packed material shines; x and y are metres on the surface.
+fn shine(seed, bands, tier: long, first, x, y, foot: f32) -> ShineField {
+	var out = ShineField { rougher: 0.0, stretch: 0.0 }
+	let strength = _byte_of(bands, 16)
+	let stretch = _byte_of(bands, 24)
+	if strength==0&&stretch==0||_byte_of(tier, 0)==0||!_finite(x)||!_finite(y)||!(foot>=0.0)||!_finite(foot)||!(first>0.0)||!_finite(first) { return out }
+	let ratio = _foot(x, y, foot)/first
+	if !_finite(ratio)||ratio>=0.5 { return out }
+	let pattern = _byte_of(bands, 8)
+	let u = x*_axis(pattern, true)/first
+	let v = y*_axis(pattern, false)/first
+	if let n = _noise(lattice.mix(seed^0x6d666163), u, v) {
+		let fade = _fade(ratio)
+		out.stretch = f32(stretch)*(1.0/255.0)*fade
+		if strength!=0 { out.rougher = f32(strength)*(1.0/255.0)*fade*n }
+	}
+	return out
+}
+
+fn rougher(rough, by: f32) -> f32 {
+	let r = clamp(rough, LEAST_ROUGH, 1.0)
+	if !_finite(by)||by==0.0 { return r }
+	return clamp(r+min(r-LEAST_ROUGH, 1.0-r)*clamp(by, -1.0, 1.0), LEAST_ROUGH, 1.0)
+}
+
+// How wide a highlight is along the scratches and across them.
+fn highlight_size(rough, stretch: f32) -> vec2 {
+	let a = rough*rough
+	let aspect = sqrt(max(0.1, 1.0-0.9*stretch))
+	return vec2(max(LEAST_ROUGH*LEAST_ROUGH, a*aspect), min(1.0, a/aspect))
+}
+
+// The highlight of the sun on scratches: h is halfway from the light l to the eye v, x goes along the scratches and z up. `usual` and `usual_seen` are
+// what the material has without them.
+fn highlight(usual, usual_seen, rough, stretch: f32, h, l, v: vec3) -> f32 {
+	let plain = usual*usual_seen
+	if !(stretch>0.0)||!_finite(stretch)||!_finite(rough)||!_finite3(h)||!_finite3(l)||!_finite3(v)||!(l.z>0.0&&v.z>0.0&&h.z>0.0) { return plain }
+	let s = _unit(stretch)
+	let size = highlight_size(clamp(rough, LEAST_ROUGH, 1.0), s)
+	let hx = h.x/size.x
+	let hy = h.y/size.y
+	let below = hx*hx+hy*hy+h.z*h.z
+	let d = 1.0/(_PI*size.x*size.y*below*below)
+	let to_v = vec3(v.x*size.x, v.y*size.y, v.z)
+	let to_l = vec3(l.x*size.x, l.y*size.y, l.z)
+	let seen = 0.5/max(l.z*sqrt(dot(to_v, to_v))+v.z*sqrt(dot(to_l, to_l)), 0.0000001)
+	let out = d*_mix(usual_seen, seen, s)
+	return _finite(out)&&out>=0.0 ? out : plain
+}
+
+// ---- Glass and water ----
+
+// What a face between two materials does with light.
+value struct FaceLight {
+	back: f32 // the part that is reflected
+	cosine: f32 // of the way behind it
+	good, whole: bool // whole: all of it is reflected, though the material behind is clear
+}
+
+fn face(from, to, cosine: f32) -> FaceLight {
+	if !(from>=1.0&&from<=2.5&&to>=1.0&&to<=2.5)||!_finite(cosine) { return FaceLight { back: 0.0, cosine: 0.0, good: false, whole: false } }
+	let ci = _unit(cosine)
+	if from==to { return FaceLight { back: 0.0, cosine: ci, good: true, whole: false } }
+	let eta = from/to
+	let sin2 = eta*eta*(1.0-ci*ci)
+	if sin2>=1.0 { return FaceLight { back: 1.0, cosine: 0.0, good: true, whole: true } }
+	let ct = sqrt(max(0.0, 1.0-sin2))
+	if ci==0.0 { return FaceLight { back: 1.0, cosine: ct, good: true, whole: false } }
+	let rs = (from*ci-to*ct)/(from*ci+to*ct)
+	let rp = (to*ci-from*ct)/(to*ci+from*ct)
+	return FaceLight { back: _unit(0.5*(rs*rs+rp*rp)), cosine: ct, good: true, whole: false }
+}
+
+fn straight_back(bends: f32) -> f32 {
+	let r = (bends-1.0)/(bends+1.0)
+	return r*r
+}
+
+value struct BendField {
+	bends, weight: f32
+	couple: f32
+}
+
+fn bend_field(tier: long, first, x, y, foot: f32) -> BendField {
+	var out = BendField { bends: 1.5, weight: 0.0, couple: 0.0 }
+	let code = _byte_of(tier, 8)
+	let couple = _byte_of(tier, 16)
+	if code==0&&couple==0||_byte_of(tier, 0)==0||!_finite(x)||!_finite(y)||!(foot>=0.0)||!_finite(foot)||!(first>0.0)||!_finite(first) { return out }
+	let ratio = _foot(x, y, foot)/first
+	if !_finite(ratio)||ratio>=0.5 { return out }
+	let fade = _fade(ratio)
+	if code!=0 {
+		out.bends = 1.0+f32(code-1)*(1.5/254.0)
+		out.weight = fade
+	}
+	out.couple = f32(couple)*(1.0/255.0)*fade
+	return out
+}
+
+fn back_of(f: BendField) -> f32 { return f.weight>0.0 ? _mix(0.04, straight_back(f.bends), f.weight) : 0.04 }
+
+// The reflected part `usual`, made exact for what is no metal.
+fn exact_back(usual: f32, f: BendField, cosine, metal: f32) -> f32 {
+	let weight = f.weight*(1.0-_unit(metal))
+	if !(weight>0.0) { return usual }
+	let c = _unit(cosine)
+	let straight = straight_back(f.bends)
+	let near = straight+(1.0-straight)*math.pow(1.0-c, 5.0)
+	let s = face(1.0, f.bends, c)
+	return s.good ? _unit(usual+weight*(s.back-near)) : usual
+}
+
+// What is left of the light that goes into the material and out again.
+fn inner_light(f: BendField, light, eye: f32) -> f32 {
+	if !(f.couple>0.0) { return 1.0 }
+	let bends = _mix(1.5, f.bends, f.weight)
+	let a = face(1.0, bends, light)
+	let b = face(1.0, bends, eye)
+	return a.good&&b.good ? _mix(1.0, (1.0-a.back)*(1.0-b.back), f.couple) : 1.0
+}
+
+// Light through a plate with parallel faces, without what goes back and forth in it.
+value struct PlateLight {
+	offset: vec3 // where it comes out, from where it would be without the plate
+	out: vec3 // and from where it went in
+	left: vec3 // of the three colours
+	back, path: f32
+	good: bool
+}
+
+fn absorbed(each, metres: f32) -> f32 { return each>=0.0&&metres>=0.0&&_finite(each)&&_finite(metres) ? math.exp(-each*metres) : 1.0 }
+
+fn plate(p: profile.MacroMaterial, way, normal: vec3) -> PlateLight {
+	let zero = vec3(0.0, 0.0, 0.0)
+	let away = PlateLight { offset: zero, out: zero, left: zero, back: 0.0, path: 0.0, good: false }
+	if !profile.good_plate(p)||!(abs(dot(way, way)-1.0)<=0.001)||!(abs(dot(normal, normal)-1.0)<=0.001) { return away }
+	let ci = -dot(way, normal)
+	if !(ci>=0.05&&ci<=1.001) { return away }
+	let f = face(1.0, p.through_bends, ci)
+	if !f.good||f.whole||f.cosine<=0.0 { return away }
+	let eta = 1.0/p.through_bends
+	let path = p.through_thick/f.cosine
+	let out = (way*eta+normal*(eta*ci-f.cosine))*path
+	let two = (1.0-f.back)*(1.0-f.back)
+	return PlateLight {
+		offset: out-way*(p.through_thick/ci), out: out,
+		left: vec3(two*absorbed(p.absorb_red, path), two*absorbed(p.absorb_green, path), two*absorbed(p.absorb_blue, path)), back: f.back, path: path, good: true
+	}
+}
+
+// ---- A coat ----
+
+value struct CoatField {
+	kind: int
+	cover, weight: f32
+}
+
+fn coat_field(seed, tier, layer: long, x, y, foot: f32) -> CoatField {
+	let kind = _byte_of(tier, 24)
+	let cover = _byte_of(layer, 8)
+	let thick = _byte_of(layer, 16)
+	if _byte_of(tier, 0)==0||kind==0||kind>4||cover==0||thick==0 { return CoatField { kind: 0, cover: 0.0, weight: 0.0 } }
+	let mean = f32(cover)/255.0
+	let t = f32(thick)/255.0
+	let cell = math.pow(2.0, -16.0+16.0*f32(_byte_of(layer, 24))/255.0)
+	var there = mean
+	// At a place that is no number, or too far away, the coat covers as much as on average.
+	if _finite(x)&&_finite(y)&&foot>=0.0&&_finite(foot)&&mean<1.0 {
+		let fade = _fade(_foot(x, y, foot)/cell)
+		if fade>0.0 {
+			if let n = _noise(lattice.mix(seed^0x636f6174), x/cell, y/cell) { there = _unit(mean+min(mean, 1.0-mean)*n*fade) }
+		}
+	}
+	let hides: f32 = kind==1 ? 20000.0 : kind==2 ? 3000.0 : kind==3 ? 1800.0 : 900.0
+	return CoatField { kind: kind, cover: there, weight: there*(1.0-math.exp(-0.05*t*t*hides)) }
+}
+
+value struct CoatSurface {
+	colour: vec3
+	rough, metal: f32
+}
+
+fn _tint(kind: int) -> vec3 {
+	if kind==2 { return vec3(0.48, 0.40, 0.30) }
+	return kind==3 ? vec3(0.32, 0.11, 0.045) : vec3(0.86, 0.90, 0.94)
+}
+
+fn coat(s: CoatSurface, f: CoatField) -> CoatSurface {
+	if !(f.weight>0.0)||!_finite(f.weight)||f.kind<1||f.kind>4 { return s }
+	let w = _unit(f.weight)
+	if f.kind==1 { return CoatSurface { colour: s.colour*(1.0-0.35*w*(1.0-_unit(s.metal))), rough: _mix(s.rough, 0.12, w), metal: s.metal } }
+	let tint = _tint(f.kind)
+	let rough: f32 = f.kind==2 ? 0.88 : f.kind==3 ? 0.83 : 0.75
+	return CoatSurface { colour: s.colour+(tint-s.colour)*w, rough: _mix(s.rough, rough, w), metal: _mix(s.metal, 0.0, w) }
+}
+
+test "glass reflects 4 percent, a coat of dust hides the colour" {
+	assert(abs(face(1.0, 1.5, 1.0).back-0.04)<0.0001)
+	assert(face(1.5, 1.0, 0.1).whole)
+	let dusty = coat(CoatSurface { colour: vec3(0.0, 0.0, 0.0), rough: 0.1, metal: 1.0 }, CoatField { kind: 2, cover: 1.0, weight: 1.0 })
+	assert(abs(dusty.colour.x-0.48)<0.0001&&dusty.metal==0.0)
+	let p = profile.preset("sand")
+	assert((features(p)&GRAINS)!=0&&pack_grains(p, vec3(0.0, 0.0, 1.0), false, true).good&&same_look(p, p))
+}

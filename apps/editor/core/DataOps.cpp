@@ -1,16 +1,16 @@
-// Agent operations for game data that has no dedicated op: any text data file of the game folder
-// (lang/*.json, audio.json, tilesets, fx, ui/*.rml, ...) and the map's per-cell territory layer.
+// What the operations of apps/editor/fledge/project_ops.fdg ask of the host: files of the open game, the size of a build, a mission.
 // Engine code is out of reach on purpose: paths are confined to the open game's folder.
 #include "DataOps.h"
 #include "ShellCommand.h"
+#include "SimTools.h"
 #include <algorithm>
-#include <cmath>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
-#include <iterator>
 #include <fstream>
-#include <sstream>
 #include <stdexcept>
+#include "engine/game/Campaign.h"
+#include "engine/game/ComputerPlayer.h"
 #include "engine/game/Script.h"
 
 namespace fs = std::filesystem;
@@ -18,16 +18,11 @@ namespace fs = std::filesystem;
 namespace nemi::editor {
 
 namespace {
+using namespace nemi::game;
 Json str(const std::string& s) { return Json::string(s); }
-Json okWith(const std::string& summary) { Json r = Json::object(); r.set("ok", Json::fromBool(true)); r.set("summary", str(summary)); return r; }
-
-const char* kTextExt[] = {".json", ".rml", ".rcss", ".txt", ".md", ".csv", ".po", ".lua", ".js"};
-constexpr size_t kMaxText = 2u << 20;
 
 // "lang/ru.json" -> absolute path inside the game folder; throws for anything outside it.
 fs::path gamePath(const Workspace& ws, const std::string& rel) {
-    if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
-    if (rel.empty()) throw std::runtime_error("'path' is required (relative to the game folder)");
     fs::path p = fs::path(rel).lexically_normal();
     if (p.is_absolute() || p.empty() || *p.begin() == "..") throw std::runtime_error("path must stay inside the game folder: " + rel);
     fs::path checked=ws.project.dir;
@@ -39,226 +34,212 @@ fs::path gamePath(const Workspace& ws, const std::string& rel) {
     return checked;
 }
 
-bool textFile(const fs::path& p) {
-    std::string ext = p.extension().string();
-    std::transform(ext.begin(), ext.end(), ext.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-    return std::any_of(std::begin(kTextExt), std::end(kTextExt), [&](const char* e) { return ext == e; });
+std::string textOf(const fs::path& file, const std::string& rel) {
+    std::ifstream f(file, std::ios::binary);
+    if (!f) throw std::runtime_error("cannot open " + rel);
+    std::string text(size_t(fs::file_size(file)), '\0');
+    f.read(text.data(), std::streamsize(text.size()));
+    text.resize(size_t(f.gcount()));
+    return text;
 }
 
-std::string readAll(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) throw std::runtime_error("cannot open " + p.string());
-    std::stringstream ss; ss << f.rdbuf();
-    return ss.str();
+// The same for files that may be links, as long as they lead to a place in the folder of the game.
+fs::path pathInside(const Workspace& ws, const std::string& rel) {
+    const fs::path given(rel);
+    if (rel.empty() || given.is_absolute() || given.has_root_name() || given.has_root_directory() || rel[0] == '/' || rel[0] == '\\')
+        throw std::runtime_error("expected a project-relative path");
+    const auto root = fs::weakly_canonical(ws.project.dir), target = fs::weakly_canonical(root / given);
+    const auto inside = target.lexically_relative(root);
+    if (inside.empty() || *inside.begin() == "..") throw std::runtime_error("path escapes the project");
+    return target;
 }
 
-int shapeInt(const Json& p, const char* k, int def = 0) { return p.has(k) ? int(std::lround(p[k].toDouble(def))) : def; }
+Json documentInside(const Workspace& ws, const std::string& rel) {
+    const auto file = pathInside(ws, rel);
+    const bool exists = fs::is_regular_file(file);
+    Json out = Json::object();
+    out.set("exists", Json::fromBool(exists));
+    if (!exists) return out;
+    const auto text = textOf(file, rel);
+    out.set("size", Json::number(int64_t(text.size())));
+    out.set("now", Json::number(int64_t(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count())));
+    out.set("json", Json::parse(text));
+    return out;
+}
+
+void writeAll(const fs::path& file, const std::string& text) {
+    std::ofstream o(file, std::ios::binary | std::ios::trunc);
+    if (!o) throw std::runtime_error("cannot write " + file.filename().string());
+    o << text;
+    o.close();
+    if (!o) throw std::runtime_error("cannot finish writing " + file.filename().string());
+}
+
+// Texts of files, null for one that is not there; "engine:" in front of a path is a file of the engine.
+Json textsOf(const Workspace& ws, const Json& paths) {
+    constexpr std::string_view kEngine = "engine:";
+    Json out = Json::array();
+    for (const auto& path : paths.items()) {
+        const std::string rel = path.str();
+        const bool own = rel.starts_with(kEngine);
+        const fs::path file = own ? fs::path(ws.engineDir) / rel.substr(kEngine.size()) : fs::path(ws.project.dir) / rel;
+        out.push(fs::is_regular_file(file) ? str(textOf(file, rel)) : Json());
+    }
+    return out;
+}
+
+std::string ownerOf(const Workspace& ws, const fs::path& file, const fs::path& norm) {
+    if (norm == "rules.json" || norm == "game.json" || norm == fs::path(ws.project.rulesPath()).lexically_relative(ws.project.dir)) return "rules";
+    for (const auto& rules : ws.project.rulesFiles()) if (norm == fs::path(rules).lexically_normal()) return "included";
+    if (!ws.map.path.empty() && fs::path(ws.map.path).lexically_normal() == file.lexically_normal()) return "map";
+    return "";
+}
+
+Json look(const Workspace& ws, const Json& asked) {
+    const std::string rel = asked.getStr("path");
+    const fs::path file = gamePath(ws, rel), norm = fs::path(rel).lexically_normal();
+    const bool exists = fs::exists(file);
+    Json out = Json::object();
+    out.set("path", str(norm.generic_string()));
+    out.set("owner", str(ownerOf(ws, file, norm)));
+    out.set("exists", Json::fromBool(exists));
+    if (!exists || !fs::is_regular_file(file)) return out;
+    const auto size = fs::file_size(file);
+    out.set("size", Json::number(int64_t(size)));
+    if (asked["text"].isString()) out.set("same", Json::fromBool(size == asked["text"].str().size() && textOf(file, rel) == asked["text"].str()));
+    return out;
+}
+
+Json estimate(const Workspace& ws, const std::string& target) {
+    const fs::path out = fs::path(ws.project.dir) / "Builds" / ".temp" / "estimate";   // hidden: not a finished build
+    std::string cmd = "\"" + ws.buildTool + "\" --project \"" + ws.project.dir + "\" --engine \"" + ws.engineDir + "\" --target " + target +
+                      " --estimate --out \"" + out.string() + "\" 2>&1";
+#if defined(_WIN32)
+    cmd = "\"" + cmd + "\"";   // cmd.exe strips the outer quotes of a command that starts with one
+    FILE* pipe = shellOpen(cmd);
+#else
+    FILE* pipe = popen(cmd.c_str(), "r");
+#endif
+    if (!pipe) throw std::runtime_error("cannot start nemibuild");
+    std::string log; char buf[512];
+    while (std::fgets(buf, sizeof buf, pipe)) log += buf;
+#if defined(_WIN32)
+    int rc = shellClose(pipe);
+#else
+    int rc = pclose(pipe);
+#endif
+    if (rc != 0) throw std::runtime_error("nemibuild --estimate failed:\n" + log.substr(log.size() > 3000 ? log.size() - 3000 : 0));
+    return Json::parseFile((out / target / "size-report.json").string());
+}
+
+Json mission(const Workspace& ws, const Json& asked) {
+    const Json &mission = asked["mission"], &carry = asked["carry"];
+    Json map = mapForSim(Json::parseFile(ws.project.dir + "/" + mission.getStr("map")), ws.project.dir);
+    applyCarry(map, carry, 1);
+    SimConfig cfg;
+    cfg.seed = uint64_t(asked.getInt("seed"));
+    Simulation sim(cfg, std::make_unique<GameCore>());
+    sim.setup(ws.project.rulesJson, map);
+    restoreCarry(sim, carry, 1);
+    std::vector<ComputerPlayer> bots;
+    for (auto& pl : sim.players()) bots.emplace_back(pl.slot, cfg.seed);
+    MissionOutcome out;
+    const uint32_t limit = uint32_t(asked["seconds"].toDouble() * sim.tickRate());
+    while (sim.tick() < limit) {
+        for (auto& b : bots) b.update(sim);
+        sim.step();
+        out = missionOutcome(sim, mission, 1);
+        if (out.finished) break;
+    }
+    auto* mod = sim.module().getIf<GameCore>();
+    Json mj = Json::object();
+    mj.set("finished", Json::fromBool(out.finished));
+    mj.set("won", Json::fromBool(out.won));
+    mj.set("seconds", Json::number(int64_t(sim.tick() / sim.tickRate())));
+    Json objs = Json::array();
+    for (auto& o : mod->state(sim).mech.objectives) {
+        Json oj = Json::object();
+        oj.set("id", str(o.id)); oj.set("state", str(o.state == 1 ? "done" : o.state == 2 ? "failed" : "active"));
+        objs.push(oj);
+    }
+    mj.set("objectives", objs);
+    mj.set("dialogs", Json::number(int64_t(mod->state(sim).mech.dialogs.size())));
+    if (out.won && !out.next.empty()) { mj.set("carry", collectCarry(sim, mission["carry"], 1)); }
+    mj.set("next", str(out.next));
+    return mj;
+}
+
+Json filesUnder(const Workspace& ws, const std::string& folder) {
+    Json files = Json::array();
+    if (!folder.empty() && !ws.project.dir.empty()) pathInside(ws, folder);
+    const fs::path root = fs::path(ws.project.dir) / folder;
+    if (ws.project.dir.empty() || !fs::is_directory(root)) return files;
+    for (const auto& e : fs::recursive_directory_iterator(root))
+        if (e.is_regular_file()) files.push(str(e.path().lexically_relative(ws.project.dir).generic_string()));
+    return files;
+}
 } // namespace
 
-void registerDataOps(Workspace& ws) {
-    ws.registerOp({"game_file_read",
-        "Read a text data file of the open game (path relative to the game folder): lang/ru.json, audio.json, "
-        "tilesets/desert.json, ui/hud.rml, fx/*.json, ... Use rules_get / map_get for rules.json and maps.",
-        Json::parse(R"({"properties": {"path": {"type": "string"}}, "required": ["path"]})"),
-        [&ws](const Json& p) {
-            fs::path f = gamePath(ws, p.getStr("path"));
-            if (!textFile(f)) throw std::runtime_error("not a text data file (json, rml, rcss, txt, md, csv): " + p.getStr("path"));
-            if (!fs::exists(f)) throw std::runtime_error("no such file: " + p.getStr("path") + " (asset_list shows the files)");
-            if (fs::file_size(f) > kMaxText) throw std::runtime_error("file is larger than 2 MB");
-            Json r = Json::object();
-            r.set("path", str(p.getStr("path")));
-            r.set("text", str(readAll(f)));
-            return r;
-        }});
-    ws.registerOp({"game_file_write",
-        "Create or replace a text data file of the open game (lang/*.json, audio.json, tilesets/*.json, fx/*.json, "
-        "ui/*.rml|rcss, campaign texts). JSON files are checked before saving. rules.json, game.json and maps have "
-        "their own ops (rules_set, set_manifest, map_*), which validate against the engine.",
-        Json::parse(R"({"properties": {"path": {"type": "string"}, "text": {"type": "string"}, "expectedText": {"type": "string"}, "json": {}},
-            "required": ["path"]})"),
-        [&ws](const Json& p) {
-            const std::string rel = p.getStr("path");
-            fs::path f = gamePath(ws, rel);
-            if (!textFile(f)) throw std::runtime_error("only text data files can be written (json, rml, rcss, txt, md, csv)");
-            fs::path norm = fs::path(rel).lexically_normal();
-            if (norm == "rules.json" || norm == "game.json" || norm == fs::path(ws.project.rulesPath()).lexically_relative(ws.project.dir))
-                throw std::runtime_error("use rules_set / rules_merge / set_manifest for " + rel);
-            for (auto& rf : ws.project.rulesFiles())   // files rules.json includes: one document, edited through the rules ops
-                if (norm == fs::path(rf).lexically_normal())
-                    throw std::runtime_error(rel + " is part of the rules (rules.json include): use rules_set / rules_merge, they save it back here");
-            if (!ws.map.path.empty() && fs::path(ws.map.path).lexically_normal() == f.lexically_normal())
-                throw std::runtime_error("this is the open map: edit it with the map ops and map_save");
-            std::string text;
-            if (p.has("json")) text = p["json"].dump(2) + "\n";
-            else if (p.has("text")) text = p.getStr("text");
-            else throw std::runtime_error("give 'text' or 'json'");
-            if (text.size() > kMaxText) throw std::runtime_error("text is larger than 2 MB");
-            if (f.extension() == ".lua") {   // same check as script_write (simulation rules unless a view script)
-                const std::string n = fs::path(rel).lexically_normal().generic_string();
-                std::string err = game::checkScriptSyntax(n, text, n.rfind("scripts/view/", 0) != 0);
-                if (!err.empty()) throw std::runtime_error("not saved: " + err);
-            }
-            if (f.extension() == ".json") {
-                try { (void)Json::parse(text); }
-                catch (const std::exception& e) { throw std::runtime_error(std::string("invalid JSON, not saved: ") + e.what()); }
-            }
-            if(p.has("expectedText")) {
-                if(!p["expectedText"].isString() || !fs::is_regular_file(f) || fs::file_size(f)>kMaxText ||
-                   readAll(f)!=p.getStr("expectedText"))
-                    throw std::runtime_error("file changed since loading; reload before saving");
-            }
-            std::error_code ec;
-            fs::create_directories(f.parent_path(), ec);
-            bool existed = fs::exists(f);
-            {
-                std::ofstream o(f, std::ios::binary);
-                if (!o) throw std::runtime_error("cannot write " + rel);
-                o << text;
-            }
-            ws.note({Change::Project, 0, 0, -1, -1, -1, (existed ? "Изменён файл " : "Создан файл ") + rel});
-            Json r = okWith((existed ? "Изменён " : "Создан ") + rel);
-            r.set("bytes", Json::number(int64_t(text.size())));
-            return r;
-        }});
-    ws.registerOp({"territory_paint",
-        "Paint the map's starting territory layer (dungeon / territory-war games): cells owned by player 1..9, "
-        "0 clears. Shape: rect [x0,y0,x1,y1] or circle [cx,cy,r]. Only ground cells count in the game.",
-        Json::parse(R"({"properties": {"player": {"type": "integer"},
-            "rect": {"type": "array", "items": {"type": "integer"}}, "circle": {"type": "array", "items": {"type": "integer"}}},
-            "required": ["player"]})"),
-        [&ws](const Json& p) {
-            MapData& d = ws.map.data;
-            int pl = shapeInt(p, "player");
-            if (pl < 0 || pl > 9) throw std::runtime_error("player must be 0..9");
-            bool rect = p.has("rect");
-            const Json& sh = rect ? p["rect"] : p["circle"];
-            if (!rect && !p.has("circle")) throw std::runtime_error("give 'rect' or 'circle'");
-            if (sh.size() < (rect ? 4u : 3u)) throw std::runtime_error(rect ? "rect is [x0,y0,x1,y1]" : "circle is [cx,cy,r]");
-            auto v = [&](size_t i) { return int(std::lround(sh[i].toDouble())); };
-            ws.map.beginEdit();
-            if (!d.extra["territory"].isObject()) d.extra.set("territory", Json::object());
-            Json* t = d.extra.find("territory");
-            std::vector<std::string> rows(size_t(d.h), std::string(size_t(d.w), '.'));
-            const Json& old = (*t)["rows"];
-            for (size_t y = 0; y < rows.size() && y < old.size(); ++y) {
-                std::string r = old[y].str();
-                for (size_t x = 0; x < rows[y].size() && x < r.size(); ++x) rows[y][x] = r[x];
-            }
-            char c = pl == 0 ? '.' : char('0' + pl);
-            int n = 0, x0, y0, x1, y1;
-            if (rect) { x0 = std::min(v(0), v(2)); y0 = std::min(v(1), v(3)); x1 = std::max(v(0), v(2)); y1 = std::max(v(1), v(3)); }
-            else { x0 = v(0) - v(2); y0 = v(1) - v(2); x1 = v(0) + v(2); y1 = v(1) + v(2); }
-            for (int y = std::max(0, y0); y <= std::min(d.h - 1, y1); ++y)
-                for (int x = std::max(0, x0); x <= std::min(d.w - 1, x1); ++x) {
-                    if (!rect && (x - v(0)) * (x - v(0)) + (y - v(1)) * (y - v(1)) > v(2) * v(2) + v(2)) continue;
-                    rows[size_t(y)][size_t(x)] = c; ++n;
-                }
-            Json arr = Json::array();
-            for (auto& r : rows) arr.push(str(r));
-            t->set("rows", arr);
-            ws.map.touched();
-            ws.note({Change::Cells, x0, y0, x1, y1, -1, pl ? "Территория игрока " + std::to_string(pl) : "Территория снята"});
-            Json r = okWith("Территория: " + std::to_string(n) + " клеток → " + (pl ? "игрок " + std::to_string(pl) : "ничья"));
-            return r;
-        }});
-    ws.registerOp({"build_estimate",
-        "Estimated build size for a platform before building: runs nemibuild --estimate (the real content pack with the "
-        "game's settings: atlases, sound profile, packaging.files rules, split), returns pack size, atlas stats and the "
-        "heaviest files. Per-file settings live in game.json packaging.files [{match, exclude, level (0 = store), maxSize, "
-        "scale}] (packaging.targets.<t>.files for one platform), set with set_manifest.",
-        Json::parse(R"({"properties": {"target": {"type": "string", "enum": ["macos", "ios", "android", "web", "windows", "linux"]},
-            "top": {"type": "integer"}}, "required": ["target"]})"),
-        [&ws](const Json& p) {
-            if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
-            const std::string target = p.getStr("target");
-            // the target goes unquoted into a shell command line: accept only the platforms in the schema
-            static const char* const kTargets[] = {"macos", "ios", "android", "web", "windows", "linux"};
-            if (std::find(std::begin(kTargets), std::end(kTargets), target) == std::end(kTargets))
-                throw std::runtime_error("'target' must be one of macos, ios, android, web, windows, linux (got '" + target + "')");
-            const fs::path out = fs::path(ws.project.dir) / "Builds" / ".temp" / "estimate";   // hidden: not a finished build
-            std::string cmd = "\"" + ws.buildTool + "\" --project \"" + ws.project.dir + "\" --engine \"" + ws.engineDir + "\" --target " + target +
-                              " --estimate --out \"" + out.string() + "\" 2>&1";
-#if defined(_WIN32)
-            cmd = "\"" + cmd + "\"";   // cmd.exe strips the outer quotes of a command that starts with one
-            FILE* pipe = shellOpen(cmd);
-#else
-            FILE* pipe = popen(cmd.c_str(), "r");
-#endif
-            if (!pipe) throw std::runtime_error("cannot start nemibuild");
-            std::string log; char buf[512];
-            while (std::fgets(buf, sizeof buf, pipe)) log += buf;
-#if defined(_WIN32)
-            int rc = shellClose(pipe);
-#else
-            int rc = pclose(pipe);
-#endif
-            if (rc != 0) throw std::runtime_error("nemibuild --estimate failed:\n" + log.substr(log.size() > 3000 ? log.size() - 3000 : 0));
-            Json rep = Json::parseFile((out / target / "size-report.json").string());
-            Json r = Json::object();
-            r.set("target", Json::string(target));
-            r.set("pack", rep["pack"]);
-            r.set("atlas", rep["atlas"]);
-            if (rep.has("split")) r.set("split", rep["split"]);
-            r.set("fileRules", rep["fileRules"]);
-            Json files = Json::array();
-            std::vector<const Json*> all;
-            for (auto& f : rep["files"].items()) all.push_back(&f);
-            std::stable_sort(all.begin(), all.end(), [](const Json* a, const Json* b) { return (*a)["storedBytes"].integer() > (*b)["storedBytes"].integer(); });
-            const size_t top = size_t(std::clamp<int64_t>(p["top"].integer(20), 1, 500));
-            for (size_t i = 0; i < all.size() && i < top; ++i) files.push(*all[i]);
-            r.set("heaviest", files);
-            r.set("summary", str("Оценка " + target + ": пак " + std::to_string(rep["pack"]["packBytes"].integer() / 1024) + " КБ"));
-            return r;
-        }});
-    // The contract between the game client and its RmlUi documents: an agent that rewrites the UI
-    // (game_file_write ui/hud.rml ...) needs the names the client binds. Kept next to
-    // apps/client/ClientUi.cpp — update both together.
-    ws.registerOp({"ui_contract",
-        "How to replace or restyle the game UI: documents the client loads (the game's ui/<name> overrides "
-        "engine/ui/<name>, also for linked .rcss / images / fonts), the data model \"game\" (variables, item fields), "
-        "event callbacks and required element ids. Write files with game_file_write, images with asset_import.",
-        Json::parse(R"({"properties": {}})"),
-        [&ws](const Json&) {
-            Json r = Json::parse(R"J({
-  "documents": {"menu.rml": "main menu, settings, map list", "lobby.rml": "network lobby", "hud.rml": "in-game HUD, pause, game over",
-                "keyboard.rml": "on-screen keyboard (phones)", "theme.rcss": "shared engine styles", "skin.rcss": "per-game skin (colours, fonts, frames): the usual file to override"},
-  "override": "<game>/ui/<file> replaces engine/ui/<file>; a document may link its own .rcss. Fonts: fonts/*.ttf of the game, @font-face via font-family in rcss.",
-  "dataModel": "game",
-  "variables": {
-    "screen": "menu | lobby | playing | paused | over", "gameName": "string", "error": "string", "platformInfo": "string",
-    "maps": "[string] map names (index = argument of start)", "languages": "[string]", "lang": "string",
-    "top": "[item] resource bar", "topActions": "[action]", "clock": "string", "notices": "[item]",
-    "hasSelection": "bool", "ownSelection": "bool", "selTitle": "string", "emptyHint": "string", "selInfo": "[string]",
-    "card": "[action] command card (sections: header + kind list|row|grid|queue)", "showCard": "bool",
-    "overTitle": "string", "overTime": "string", "modeHint": "string", "hintStyle": "css", "boxStyle": "css", "minimapStyle": "css",
-    "lines": "[string]", "touch": "bool",
-    "difficulty": "int 0..2 (two-way)", "spectator": "bool (two-way)", "shadows": "int 0..3", "materials": "int 0..2", "particles": "int 0..3",
-    "volume": "int 0..100", "music": "int 0..100",
-    "lobby": "lobby state", "netStatus": "string", "netError": "string", "roomTitle": "string", "roomInfo": "string", "spectators": "[string]",
-    "waitHint": "string", "queues": "[action]", "rooms": "[action]", "createMaps": "[action]", "slots": "[action]", "chat": "[string]",
-    "isHost": "bool", "myReady": "bool", "canStart": "bool", "netMatch": "bool", "searching": "bool",
-    "netAddress": "string (two-way)", "netName": "string (two-way)", "chatInput": "string (two-way)", "roomName": "string (two-way)"},
-  "item": {"text": "string", "sub": "string", "style": "inline css (player colour)", "warn": "bool"},
-  "action": {"id": "int: argument of act", "label": "", "cost": "", "hotkey": "", "tip": "", "enabled": "bool", "active": "bool",
-             "progress": "float, < 0 = none", "kind": "list | row | grid | queue", "header": "bool: section title", "alt": "int: second button id (-1 none)", "altLabel": ""},
-  "events": {"start(i)": "start map i", "act(id)": "press a command-card / top action", "pause()": "", "resume()": "", "restart()": "", "tomenu()": "",
-             "net(name, arg?)": "lobby: connect, disconnect, open, back, leave, ready, start, spectate, refresh, unqueue, chatkey, id"},
-  "transforms": {"tr": "{{ 'key' | tr }} — localized text from lang/*.json"},
-  "elements": {"minimap-img": "img element the client draws the minimap into (keep it in hud.rml)"},
-  "example": "<button data-for=\"a : card\" data-if=\"!a.header\" data-event-click=\"act(a.id)\" data-class-off=\"!a.enabled\">{{a.label}}</button>"
-})J");
-            r.set("gameUiFiles", Json::array());
-            if (!ws.project.dir.empty()) {
-                fs::path ui = fs::path(ws.project.dir) / "ui";
-                Json files = Json::array();
-                if (fs::is_directory(ui))
-                    for (auto& e : fs::recursive_directory_iterator(ui))
-                        if (e.is_regular_file()) files.push(str(e.path().lexically_relative(ws.project.dir).generic_string()));
-                r.set("gameUiFiles", files);
-            }
-            r.set("summary", str("UI: menu/lobby/hud.rml + skin.rcss; переопределяются файлами ui/ игры"));
-            return r;
-        }});
+std::optional<Json> projectAnswer(Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "look") return look(ws, with);
+    if (what == "script") return str(checkScriptSyntax(with.getStr("name"), with.getStr("text"), with.getBool("rules")));
+    if (what == "estimate") return estimate(ws, with.str());
+    if (what == "tools") return ws.toolchainCheck(with.str());
+    if (what == "install") { ws.startTool("--install-toolchain " + with.str(), "toolchain-" + with.str(), false); return Json(); }
+    if (what == "document") {
+        const auto file = ws.project.dir + "/" + with.str();
+        return fs::exists(file) ? Json::parseFile(file) : Json();
+    }
+    if (what == "texts") return textsOf(ws, with);
+    if (what == "json") return documentInside(ws, with.str());
+    if (what == "exist") {
+        Json out = Json::array();
+        for (const auto& rel : with.items()) out.push(Json::fromBool(fs::exists(fs::path(ws.project.dir) / rel.str())));
+        return out;
+    }
+    if (what == "files") return filesUnder(ws, with.str());
+    if (what == "mission") return mission(ws, with);
+    return {};
+}
+
+std::string readProjectText(const Workspace& ws, const std::string& rel) { return textOf(gamePath(ws, rel), rel); }
+
+void writeProjectText(const Workspace& ws, const std::string& rel, const std::string& text) {
+    const fs::path file = gamePath(ws, rel);
+    std::error_code ec;
+    fs::create_directories(file.parent_path(), ec);
+    std::ofstream o(file, std::ios::binary);
+    if (!o) throw std::runtime_error("cannot write " + rel);
+    o << text;
+}
+
+fs::path newProjectFile(const Workspace& ws, const std::string& rel) {
+    const fs::path file = gamePath(ws, rel);
+    fs::create_directories(file.parent_path());
+    return file;
+}
+
+void removeProjectFile(const Workspace& ws, const std::string& rel) {
+    std::error_code ec;
+    pathInside(ws, rel);   // only checks: of a link, the link itself goes
+    fs::remove(fs::path(ws.project.dir) / rel, ec);
+    if (ec) throw std::runtime_error("cannot delete " + rel + ": " + ec.message());
+}
+
+void publishProjectTexts(const Workspace& ws, const Json& files, const std::string& lock, const Json& still) {
+    std::vector<fs::path> paths;
+    for (const auto& file : files.items()) paths.push_back(pathInside(ws, file[size_t(0)].str()));
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const fs::path folder = paths[i].parent_path(), staging = folder / lock;
+        fs::create_directories(folder);
+        if (lock.empty()) { writeAll(paths[i], files[i][size_t(1)].str()); continue; }
+        if (!fs::create_directory(staging)) throw std::runtime_error(files[i][size_t(0)].str() + " is being saved already");
+        struct Cleanup { fs::path dir; ~Cleanup() { std::error_code ec; fs::remove_all(dir, ec); } } cleanup{staging};
+        if (i == 0 && !still.isNull() && still.integer() != (fs::exists(paths[i]) ? Json::parseFile(paths[i].string()).getInt("revision") : 0))
+            throw std::runtime_error(files[i][size_t(0)].str() + " has been changed meanwhile; get it and try again");
+        writeAll(staging / paths[i].filename(), files[i][size_t(1)].str());
+        fs::rename(staging / paths[i].filename(), paths[i]);
+    }
 }
 
 } // namespace nemi::editor

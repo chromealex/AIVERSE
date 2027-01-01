@@ -15,71 +15,17 @@
 namespace nemi::vivid {
 
 struct VividPresentationSettings {
-    static constexpr std::int64_t kVersion = 1;
     HumanMaterialQuality materialQuality = HumanMaterialQuality::High;
     GroomQuality groomQuality = GroomQuality::High;
 
-    static const char* name(HumanMaterialQuality quality) noexcept {
-        switch(quality) {
-            case HumanMaterialQuality::Low: return "low";
-            case HumanMaterialQuality::Medium: return "medium";
-            case HumanMaterialQuality::High: return "high";
-        }
-        return "invalid";
-    }
-    static const char* name(GroomQuality quality) noexcept {
-        switch(quality) {
-            case GroomQuality::Low: return "low";
-            case GroomQuality::Medium: return "medium";
-            case GroomQuality::High: return "high";
-        }
-        return "invalid";
-    }
-    static bool parseMaterialQuality(const std::string& value,
-                                     HumanMaterialQuality& output) noexcept {
-        if(value=="low") output=HumanMaterialQuality::Low;
-        else if(value=="medium") output=HumanMaterialQuality::Medium;
-        else if(value=="high") output=HumanMaterialQuality::High;
-        else return false;
-        return true;
-    }
-    static bool parseGroomQuality(const std::string& value,
-                                  GroomQuality& output) noexcept {
-        if(value=="low") output=GroomQuality::Low;
-        else if(value=="medium") output=GroomQuality::Medium;
-        else if(value=="high") output=GroomQuality::High;
-        else return false;
-        return true;
-    }
+    // Reading and writing is Fledge: engine/fledge/people_show.fdg.
+    static bool parseMaterialQuality(const std::string& value,HumanMaterialQuality& output) noexcept;
+    static bool parseGroomQuality(const std::string& value,GroomQuality& output) noexcept;
     bool valid() const noexcept {
-        return name(materialQuality)[0]!='i' && name(groomQuality)[0]!='i';
+        return int(materialQuality)<=int(HumanMaterialQuality::High) && int(groomQuality)<=int(GroomQuality::High);
     }
-    Json toJson() const {
-        if(!valid()) throw std::invalid_argument("VIVID invalid presentation quality");
-        auto data=Json::object();
-        data.set("version",Json::number(kVersion));
-        data.set("materialQuality",Json::string(name(materialQuality)));
-        data.set("groomQuality",Json::string(name(groomQuality)));
-        return data;
-    }
-    static VividPresentationSettings fromJson(const Json& data) {
-        if(!data.isObject() || data.size()!=3 ||
-           !data["version"].isNumber() ||
-           data["version"].integer(-1)!=kVersion ||
-           !data["materialQuality"].isString() ||
-           !data["groomQuality"].isString())
-            throw std::invalid_argument("VIVID invalid presentation settings schema");
-        for(const auto& [key,value]:data.members()) {
-            (void)value;
-            if(key!="version" && key!="materialQuality" && key!="groomQuality")
-                throw std::invalid_argument("VIVID unknown presentation setting");
-        }
-        VividPresentationSettings result;
-        if(!parseMaterialQuality(data["materialQuality"].str(),result.materialQuality) ||
-           !parseGroomQuality(data["groomQuality"].str(),result.groomQuality))
-            throw std::invalid_argument("VIVID unknown presentation quality");
-        return result;
-    }
+    Json toJson() const;
+    static VividPresentationSettings fromJson(const Json& data);
     static VividPresentationSettings loadFile(const std::string& path) {
         if(path.empty()) throw std::invalid_argument("VIVID empty presentation path");
         std::error_code ec;

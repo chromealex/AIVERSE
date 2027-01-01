@@ -1,0 +1,1276 @@
+use boss_brain as engine_boss
+use collections
+use combat as engine_combat
+use crowd_rules as engine_crowd
+use cube_sphere as engine_sphere
+use fog_sight as engine_fog
+use game/ability_data
+use game/ai_controllers
+use game/archive
+use game/call
+use game/chance
+use game/command
+use game/computer_player
+use game/computer_player_terrain
+use game/crowd
+use game/cube_sphere
+use game/digest
+use game/encounters
+use game/fog_sight
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/graphs
+use game/grid_field_data
+use game/harm
+use game/heat_field
+use game/in_place
+use game/json_values
+use game/map_cells
+use game/map_fields
+use game/map_grid
+use game/map_ways
+use game/match_rules
+use game/native
+use game/nav_mesh
+use game/nereid_sphere_interactions
+use game/num
+use game/objectives
+use game/packet
+use game/pairs
+use game/perks
+use game/persistence
+use game/physis_environment
+use game/planet_sight
+use game/pools
+use game/race_driver
+use game/road_net
+use game/road_rows
+use game/routes_data
+use game/rule_scripts
+use game/script
+use game/senses
+use game/sides
+use game/simulation
+use game/std_rules
+use game/surface
+use game/system_registration
+use game/telegraph
+use game/telegraphs
+use game/traffic
+use game/traffic_ways
+use game/triggers
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_seats
+use game/vehicles
+use game/worker_pool
+use graphs as engine_graphs
+use json_tree
+use map_cells as engine_cells
+use map_fields as engine_fields
+use map_flow
+use map_steps
+use map_ways as engine_ways
+use match_rules as engine_match
+use objectives as engine_objectives
+use perks as engine_perks
+use planet_sight as engine_planet_sight
+use real
+use rival_ground as engine_rival
+use road_grip as engine_roads
+use routes_data as engine_routes_data
+use rules_data as engine_rules
+use space as engine_space
+use summons as engine_summons
+use telegraph as engine_telegraph
+use traffic as engine_traffic
+use traffic_map as streets
+use traffic_routes as engine_routes
+use traffic_stops as engine_stops
+use traffic_turns as engine_turns
+use traffic_walks as engine_walks
+use vehicle as engine_vehicle
+
+fn system_registration_characters(g: game.Game, me: system_registration.SystemRegistration) -> [system_registration.HostCharacter] {
+	let invoke = me.characters
+	return invoke()
+}
+
+fn system_registration_hurt_character(g: game.Game, me: system_registration.SystemRegistration, slot: int, amount: int) {
+	let invoke = me.hurt_character
+	invoke(slot, amount)
+}
+
+fn heat_field_version(me: heat_field.HeatField) -> long {
+	pairs.stop("heat_field_version")
+	return 0
+}
+
+fn heat_field_config(me: heat_field.HeatField) -> heat_field.HeatConfig {
+	pairs.stop("heat_field_config")
+	return heat_field.new_heat_config()
+}
+
+fn physis_environment_environment_at(g: game.Game, x: int, z: int, response: physis_environment.EnvironmentalResponse) -> bool {
+	pairs.stop("physis_environment_environment_at")
+	return false
+}
+
+
+
+fn in_place_in_place2(first: [vec.V2]) -> [num.Num] {
+	pairs.stop("in_place_in_place2")
+	return []
+}
+
+fn in_place_in_place3(first: vec.V2) -> [num.Num] {
+	pairs.stop("in_place_in_place3")
+	return []
+}
+
+fn in_place_room_data(me: in_place.Room2) -> [num.Num] {
+	pairs.stop("in_place_room_data")
+	return []
+}
+
+fn in_place_op_at(me: in_place.Room2, i: int) -> num.Num {
+	pairs.stop("in_place_op_at")
+	return num.zero()
+}
+
+fn encounters_boss_won(w: encounters.BossWindows, requests: encounters.EncounterMemory, entity: long, tick: long) -> bool {
+	pairs.stop("encounters_boss_won")
+	return false
+}
+
+fn encounters_boss_came(requests: encounters.EncounterMemory, window: long, player: long, entity: long, tick: long) -> bool {
+	pairs.stop("encounters_boss_came")
+	return false
+}
+
+fn encounters_step_schedule(p: encounters.BossPlan, state: [long], chosen: [long], requests: encounters.EncounterMemory, tick: long, players: [long], chance_: [long], out: [long]) {
+	pairs.stop("encounters_step_schedule")
+}
+
+fn call_items(list: [i8]) -> call.Items {
+	pairs.stop("call_items")
+	return call.new_items()
+}
+
+fn call_items2(list: [int]) -> call.Items {
+	pairs.stop("call_items2")
+	return call.new_items()
+}
+
+
+
+fn road_rows_count_(me: road_rows.Reader) -> int {
+	pairs.stop("road_rows_count_")
+	return 0
+}
+
+fn road_rows_real(me: road_rows.Reader) -> num.Num {
+	pairs.stop("road_rows_real")
+	return num.zero()
+}
+
+fn road_rows_place(me: road_rows.Reader) -> vec.V2 {
+	pairs.stop("road_rows_place")
+	return vec.new_v2()
+}
+
+fn road_rows_yes(me: road_rows.Reader) -> bool {
+	pairs.stop("road_rows_yes")
+	return false
+}
+
+fn heat_field_heat_field_at(me: heat_field.HeatField, x: int, y: int, z: int) -> int {
+	pairs.stop("heat_field_heat_field_at")
+	return 0
+}
+
+fn heat_field_solid(me: heat_field.HeatField, x: int, y: int, z: int) -> bool {
+	pairs.stop("heat_field_solid")
+	return false
+}
+
+fn packet_op_call(me: packet.Unpacked, all_: [str], all__: [str], all___: [vec.V2]) {
+	pairs.stop("packet_op_call")
+}
+
+fn packet_get_(me: packet.Unpacked) -> long {
+	pairs.stop("packet_get_")
+	return 0
+}
+
+fn packet_op_call2(me: packet.Unpacked, all_: [num.Num]) {
+	pairs.stop("packet_op_call2")
+}
+
+fn packet_op_call3(me: packet.Unpacked, all_: [u32], all__: [num.Num], all___: [[vec.V2]], all____: [str], all_____: [pairs.Pair[str, [num.Num]]], all______: [bool]) {
+	pairs.stop("packet_op_call3")
+}
+
+fn system_registration_line_clear(me: system_registration.SystemRegistration, from: vec.V3, to: vec.V3) -> bool {
+	let invoke = me.line_clear
+	return invoke(from, to)
+}
+
+fn in_place_in_place5(first: [int]) -> [long] {
+	pairs.stop("in_place_in_place5")
+	return []
+}
+
+fn perks_step_orbs(numbers: [num.Num], rules: [long], rows: perks.PickupRows, next: long, tick: long) -> [long] {
+	pairs.stop("perks_step_orbs")
+	return []
+}
+
+fn in_place_in_place6(first: num.Num) -> [num.Num] {
+	pairs.stop("in_place_in_place6")
+	return []
+}
+
+fn senses_sense_step(words: [long], ask: senses.SenseQuestions, out: [long]) {
+	pairs.stop("senses_sense_step")
+}
+
+fn harm_step_wounds(r: harm.WoundRules, bodies: [long], tick: long, fresh: encounters.EncounterMemory, helps: [long], touches: encounters.EncounterMemory, out: [long]) {
+	pairs.stop("harm_step_wounds")
+}
+
+fn system_registration_result(g: game.Game, me: system_registration.SystemRegistration) -> int {
+	let invoke = me.result
+	return invoke()
+}
+
+fn json_get_fx(me: json_values.Json, key: str, def: num.Num) -> num.Num {
+	pairs.stop("json_get_fx")
+	return num.zero()
+}
+
+fn save_uses_gameplay_data(g: game.Game) -> bool {
+	pairs.stop("save_uses_gameplay_data")
+	return false
+}
+
+fn objectives_sound_race(rows: objectives.RaceRows, tick: long) -> bool {
+	pairs.stop("objectives_sound_race")
+	return false
+}
+
+fn objectives_step_race_rows(rules: [long], speeds: [num.Num], places: objectives.RacePlaces, rows: objectives.RaceRows, samples: int, many: int, asks: [long], tick: long) -> [long] {
+	pairs.stop("objectives_step_race_rows")
+	return []
+}
+
+fn objectives_unsound(told: [long]) -> bool {
+	pairs.stop("objectives_unsound")
+	return false
+}
+
+fn objectives_race_order(places: objectives.RacePlaces, rows: objectives.RaceRows, far: [num.Num]) -> [int] {
+	pairs.stop("objectives_race_order")
+	return []
+}
+
+fn race_driver_sound_race_driver(r: race_driver.RaceDriverRules) -> bool {
+	pairs.stop("race_driver_sound_race_driver")
+	return false
+}
+
+fn objectives_sound_race_rules(rules: [long], speeds: [num.Num]) -> bool {
+	pairs.stop("objectives_sound_race_rules")
+	return false
+}
+
+fn in_place_room_data2(me: in_place.Room3) -> [num.Num] {
+	pairs.stop("in_place_room_data2")
+	return []
+}
+
+fn race_driver_drive_race(r: race_driver.RaceDriverRules, t: race_driver.RaceTrack, state: [long], lane: [num.Num], car: race_driver.RaceDriverCar, out: [num.Num]) -> int {
+	pairs.stop("race_driver_drive_race")
+	return 0
+}
+
+fn in_place_room_op_at(me: in_place.Room3, i: int) -> num.Num {
+	pairs.stop("in_place_room_op_at")
+	return num.zero()
+}
+
+fn objectives_sound_course(places: objectives.RacePlaces, laps: long) -> bool {
+	pairs.stop("objectives_sound_course")
+	return false
+}
+
+fn vehicle_sound_pedals(pedals: [num.Num]) -> bool = engine_vehicle.sound_pedals(pedals)
+
+fn encounters_usual_waves(w: encounters.BossWindows, requests: encounters.EncounterMemory, tick: long, player: long) -> bool {
+	pairs.stop("encounters_usual_waves")
+	return false
+}
+
+fn call_items3(list: [long]) -> call.Items {
+	pairs.stop("call_items3")
+	return call.new_items()
+}
+
+fn in_place_in_place10(first: telegraphs.AreaDef) -> [num.Num] {
+	pairs.stop("in_place_in_place10")
+	return []
+}
+
+fn packet_op_call4(me: packet.Packed, all_: str, all__: str, all___: [vec.V2], all____: long) {
+	pairs.stop("packet_op_call4")
+}
+
+fn packet_op_call5(me: packet.Packed, all_: [num.Num]) {
+	pairs.stop("packet_op_call5")
+}
+
+fn packet_op_call6(me: packet.Packed, all_: [u32], all__: [num.Num], all___: [[vec.V2]], all____: [str], all_____: [pairs.Pair[str, [num.Num]]], all______: bool) {
+	pairs.stop("packet_op_call6")
+}
+
+fn system_registration_minimum_save_version(g: game.Game, me: system_registration.SystemRegistration) -> long {
+	let invoke = me.minimum_save_version
+	return invoke()
+}
+
+fn system_registration_owns_command(me: system_registration.SystemRegistration, c: command.Command) -> bool {
+	if let invoke = me.owns_command { return invoke(c) }
+	return false
+}
+
+fn system_registration_apply_command(g: game.Game, me: system_registration.SystemRegistration, c: command.Command) {
+	let invoke = me.apply_command
+	invoke(c)
+}
+
+// engine/fledge/match_rules.fdg
+fn _match_rules(r: match_rules.MatchRules) -> engine_match.MatchRules = engine_match.MatchRules { limit: r.limit, mode: r.mode, key_loses: r.key_loses, any_key: r.any_key, has_territory: r.has_territory, by_team: r.by_team, wave_team: r.wave_team }
+fn _match_side(s: match_rules.MatchSide) -> engine_match.MatchSide = engine_match.MatchSide { land: s.land, slot: s.slot, team: s.team, alive: s.alive, waves: s.waves, has_tickets: s.has_tickets, owns: s.owns }
+fn match_rules_lost_sides(rules: match_rules.MatchRules, sides_: [match_rules.MatchSide], tickets: [num.Num]) -> [int] = engine_match.lost(_match_rules(rules), map(sides_, s => _match_side(s)), tickets)
+fn match_rules_won_by(rules: match_rules.MatchRules, sides_: [match_rules.MatchSide], points: [num.Num], tick: long, share: num.Num, total: long) -> int = engine_match.won(_match_rules(rules), map(sides_, s => _match_side(s)), points, tick, share, total)
+fn match_rules_due_waves(waves: [match_rules.MatchWave], growth: [num.Num], groups: [match_rules.WaveGroup], tick: long) -> [match_rules.WaveStep] {
+	let list = map(waves, w => engine_match.MatchWave { tick: w.tick, every: w.every, repeats: w.repeats, done: w.done, first: w.first, last: w.last })
+	let steps = engine_match.waves(list, growth, map(groups, x => engine_match.WaveGroup { kind: x.kind, count: x.count_ }), tick, num.one())
+	return map(steps, x => match_rules.WaveStep { count_: x.count, wave: x.wave, kind: x.kind })
+}
+fn match_rules_wave_offset(chance_, spread: num.Num) -> num.Num = engine_match.offset(chance_, spread)
+fn match_rules_grown_cost(cost, growth: num.Num, built: long) -> num.Num = engine_match.grown(cost, growth, built)
+fn match_rules_sell_share(refund, health, full: num.Num) -> num.Num = engine_match.returned(refund, health, full)
+
+// engine/fledge/map_fields.fdg
+fn _field(b: map_fields.FieldBoard) -> engine_fields.MapField = engine_fields.MapField { w: b.w, h: b.h, layers: b.layers, across: b.across, down: b.down, usual: b.usual, least: b.least, most: b.most, stops: b.stops }
+fn _board(b: map_fields.FieldBoard, name: int, log: [int]) -> engine_fields.Board = engine_fields.board(_field(b), name, b.values, b.live, b.dirty, b.stopped, b.hooks, log)
+fn _field_changes(log: [int]) -> map_fields.FieldChanges {
+	let events: [map_fields.FieldEvent] = []
+	for i in 0..(len(log)-3)/4 { push(events, map_fields.FieldEvent { name: log[4*i+3], a: log[4*i+4], b: log[4*i+5], c: log[4*i+6] }) }
+	return map_fields.FieldChanges { changed: log[0], other_changed: log[1], looked: log[2], events: events }
+}
+fn map_fields_field_step(field: map_fields.FieldBoard, other: map_fields.FieldBoard?, r: map_fields.FieldRule, ground: [long], fuel: [u8], random: [long], change: [long]) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	let food = other==none ? engine_fields.board(engine_fields.MapField { w: 0, h: 0, layers: 1, across: 0, down: 0, usual: 0, least: 0, most: 0, stops: 0 }, -2, [], [], [], [], [], log) : _board(pairs.the(other), -2, log)
+	let rule = engine_fields.FieldRule { scale: r.scale, kind: map_fields.ordinal_field_step(r.kind), eight: r.eight, needs_fuel: r.needs_fuel, amount: r.amount, percent: r.percent, rate: r.rate, above: r.above, below: r.below, set: r.set, chance: r.chance, fuel_chance: r.fuel_chance, fuel_least: r.fuel_least, shallow: r.shallow, out: r.out }
+	engine_fields.step(_board(field, -1, log), food, rule, ground, fuel, random, change)
+	return _field_changes(log)
+}
+fn map_fields_field_write(field: map_fields.FieldBoard, index, v, mode: int) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	if len(field.stopped)==0&&len(field.hooks)==0 {
+		log[0] = engine_fields.write_plain(_field(field), field.values, field.live, field.dirty, index, v, mode) ? 1 : 0
+	} else {
+		engine_fields.write(_board(field, -1, log), index, v, mode)
+	}
+	return _field_changes(log)
+}
+fn map_fields_field_box(field: map_fields.FieldBoard, x0, y0, x1, y1, layer, v, mode: int) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	engine_fields.fill_box(_board(field, -1, log), x0, y0, x1, y1, layer, v, mode)
+	return _field_changes(log)
+}
+fn map_fields_field_circle(field: map_fields.FieldBoard, x, z, radius: num.Num, cell_size, layer, v, mode: int) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	engine_fields.fill_circle(_board(field, -1, log), x, z, radius, cell_size, layer, v, mode)
+	return _field_changes(log)
+}
+fn map_fields_field_take(field: map_fields.FieldBoard, values: [int]) -> map_fields.FieldChanges {
+	let log = engine_fields.start()
+	engine_fields.take(_board(field, -1, log), values)
+	return _field_changes(log)
+}
+fn map_fields_field_cells(field: map_fields.FieldBoard, least: int, each: bool) -> [int] = engine_fields.cells_from(_field(field), field.values, field.live, least, each)
+fn map_fields_field_sum(values: [int], least: int, scaled: bool) -> long = engine_fields.sum_from(values, 0, len(values), least, scaled)
+fn map_fields_field_text(values: [int]) -> str = engine_fields.text_of(values)
+fn map_fields_field_from_text(text: str, cells: [int]) -> bool = engine_fields.from_text(text, cells)
+
+// engine/fledge/map_cells.fdg
+fn _cells(m: map_cells.MapCells) -> engine_cells.MapCells = engine_cells.MapCells { w: m.w, flags: m.flags, blocked: m.blocked, slope: m.slope }
+fn map_cells_map_look(m: map_cells.MapCells, who: map_cells.MapWalker, p, cells: [int], open, ramp: [u8]) {
+	engine_cells.look(_cells(m), who.body, who.steep, who.rock, p[0], p[1], p[2], p[3], cells, open, ramp)
+}
+fn map_cells_map_room(m: map_cells.MapCells, steep: int, beside: [int], room: [u8]) { engine_cells.room_round(_cells(m), steep, beside, room) }
+fn map_cells_map_room2(m: map_cells.MapCells, steep: int, p: [int], room: [u8]) { engine_cells.room_in(_cells(m), steep, p[0], p[1], p[2], p[3], room) }
+fn map_cells_map_heights(w, h: int, corner: [i16], step: num.Num, slope: [u16], level: [i8]) { engine_cells.heights(w, h, corner, step, slope, level) }
+
+// engine/fledge/map_steps.fdg, map_ways.fdg, map_flow.fdg
+fn _ground(g: map_ways.MapGround) -> map_steps.Ground = map_steps.Ground { width: g.width, height: g.height, beside: g.beside, open: g.open, level: g.level, ramp: g.ramp, by_level: g.by_level }
+fn map_ways_map_steps(g: map_ways.MapGround, area: [int], steps: [u8]) { map_steps.find_steps(_ground(g), steps, area[0], area[1], area[2], area[3]) }
+fn map_ways_map_round_steps(g: map_ways.MapGround, changed: [int], steps: [u8]) { map_steps.find_round_steps(_ground(g), steps, changed) }
+fn _land(l: map_ways.MapLand) -> map_steps.Land = map_steps.land(l.width, l.steps, l.beside)
+fn _walker(b: map_ways.MapBody) -> map_steps.Body = map_steps.Body { size: b.size, room: b.room, taken: b.taken, start: b.start, goal: b.goal }
+fn _ball(l: map_ways.MapLand, b: map_ways.MapBody) -> map_steps.Ball[num.Num] = map_steps.Ball { land: _land(l), body: _walker(b), open: l.open, row: l.row, size: l.face, edges: l.edges, middles: l.middles }
+fn _plane(l: map_ways.MapLand, b: map_ways.MapBody) -> map_steps.Plane = map_steps.Plane { land: map_steps.land(l.width, l.steps, []), body: _walker(b), open: l.open }
+fn map_ways_map_sees(l: map_ways.MapLand, b: map_ways.MapBody, from, to: int) -> bool = len(l.beside)==0 ? map_steps.sees(_plane(l, b), from, to) : map_steps.sees(_ball(l, b), from, to)
+fn map_ways_map_pull(l: map_ways.MapLand, b: map_ways.MapBody, cells: [int], window: int) -> [int] = len(l.beside)==0 ? map_steps.pull(_plane(l, b), cells, window) : map_steps.pull(_ball(l, b), cells, window)
+fn _tiles(l: map_ways.MapLand, t: map_ways.MapTiles) -> engine_ways.Tiles = engine_ways.Tiles { land: _land(l), height: l.height, of: t.of, parts: t.parts }
+fn _doors(d: map_ways.MapDoors) -> engine_ways.Doors = engine_ways.Doors { at: d.at, data: d.data }
+fn _straight(l: map_ways.MapLand, a: map_ways.MapAim) -> engine_ways.Straight = engine_ways.Straight { width: l.width, x: a.x, y: a.y }
+fn _through(l: map_ways.MapLand, a: map_ways.MapAim) -> engine_ways.Through[num.Num] = engine_ways.Through { middles: l.middles, goal: map_steps.middle(a.through, 0), scale: a.through[3] }
+
+fn _searched[G: engine_ways.Guess](me: map_ways.MapSearch, l: map_ways.MapLand, b: map_ways.MapBody, guess: G, work: int) -> [long] {
+	let r = pairs.the(me.rows)
+	let state = me.state
+	let s = me.live??(len(state)==4 ? engine_ways.search(r.cost, r.round, r.before, state[0], int(state[1]), int(state[2]), int(state[3]), guess) : engine_ways.resume(r.cost, r.round, r.before, state))
+	let used = engine_ways.go_on(s, _land(l), _walker(b), guess, work)
+	if s.state==engine_ways.GOING {
+		me.live = s
+		return [long(0),long(used)]
+	}
+	me.live = none
+	return engine_ways.pause(s, used)
+}
+
+fn map_ways_map_search_step(me: map_ways.MapSearch, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, work: int) -> bool {
+	if len(me.state)>4&&me.state[0]!=0 { return true }
+	me.state = len(l.beside)==0 ? _searched(me, l, b, _straight(l, a), work) : _searched(me, l, b, _through(l, a), work)
+	me.looked += int(me.state[1])
+	return me.state[0]!=0
+}
+
+fn _begin_rows(rows: map_ways.MapRows, cells: int) {
+	if len(rows.cost)!=cells {
+		rows.cost = array(cells, 0)
+		rows.round = array(cells, 0)
+		rows.before = array(cells, -1)
+	}
+	rows.now += 1
+}
+
+fn map_ways_map_search_begin(me: map_ways.MapSearch, rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int) {
+	_begin_rows(rows, len(l.steps))
+	me.rows = rows
+	me.live = none
+	me.state = [rows.now, long(start), long(goal), long(most)]
+	me.looked = 0
+	map_ways_map_search_step(me, l, b, a, 0)
+}
+
+fn map_ways_cells(me: map_ways.MapSearch) -> [int] = map(me.state[8..], x => int(x))
+
+// A synchronous request cannot be resumed. Skip the pause record and its
+// integer conversions, keeping the same heap, tie breaking and partial path.
+fn _solve_way[G: engine_ways.Guess](r: map_ways.MapRows, l: map_steps.Land, b: map_steps.Body, guess: G, start, goal, most: int) -> engine_ways.Search {
+	_begin_rows(r, len(l.steps))
+	let s = engine_ways.search(r.cost, r.round, r.before, r.now, start, goal, most, guess)
+	engine_ways.go_on(s, l, b, guess, 2147483647)
+	return s
+}
+
+fn flat_search(r: map_ways.MapRows, plane: map_steps.Plane, straight: engine_ways.Straight, start,goal,most:int) -> engine_ways.Search {
+	_begin_rows(r,len(plane.land.steps))
+	return engine_ways.search(r.cost,r.round,r.before,r.now,start,goal,most,straight)
+}
+
+fn flat_way(r: map_ways.MapRows, plane: map_steps.Plane, x,y,start,goal,most:int) -> engine_ways.Search {
+	let straight = engine_ways.Straight {width:plane.land.width,x,y}
+	let s = flat_search(r,plane,straight,start,goal,most)
+	engine_ways.finish_flat(s,plane.land,plane.body,straight)
+	return s
+}
+
+fn map_ways_map_way(rows: map_ways.MapRows, l: map_ways.MapLand, b: map_ways.MapBody, a: map_ways.MapAim, start, goal, most: int, cells: [int]) -> bool {
+	let s = len(l.beside)==0 ? flat_way(rows,_plane(l,b),a.x,a.y,start,goal,most) : _solve_way(rows,_land(l),_walker(b),_through(l,a),start,goal,most)
+	for c in engine_ways.cells(s) { push(cells, c) }
+	return s.state==engine_ways.FOUND
+}
+
+fn _across(n: int) -> int = (n+15)/16
+fn map_ways_flat(width, height: int) -> map_ways.MapTiles = map_ways.MapTiles { of: [], parts: [], first: [0, _across(width)*_across(height)] }
+fn map_ways_part(t: map_ways.MapTiles, width, height, tile: int) -> [int] {
+	if len(t.of)>0 { return t.parts[4*tile..4*tile+4] }
+	let x = tile%_across(width)*16
+	let y = tile/_across(width)*16
+	return [x, y, min(16, width-x), min(16, height-y)]
+}
+
+fn _door_count(d: map_ways.MapDoors, tile: int) -> int = d.data[d.at[tile]]
+
+fn map_ways_refresh(d: map_ways.MapDoors, l: map_ways.MapLand, t: map_ways.MapTiles, active: [u8]) -> [int] {
+	let looked: [int] = []
+	if !d.any_dirty { return looked }
+	d.any_dirty = false
+	let now = d.dirty[..]
+	for i in 0..len(active) {
+		if d.dirty[i]!=0&&active[i]==0 {
+			now[i] = 0
+			d.any_dirty = true
+		}
+	}
+	let row = engine_ways.rebuild(_tiles(l, t), now)
+	var i = 0
+	while i<len(row) {
+		let tile = row[i]
+		let count = row[i+1]
+		let old = _door_count(d, tile)
+		if d.at[tile]!=0 { d.live -= 1+5*old+old*old }
+		d.at[tile] = len(d.data)
+		for k in i+2..i+2+count { push(d.data, row[k]) }
+		d.live += count
+		push(looked, tile)
+		i += 2+count
+	}
+	for k in 0..len(d.dirty) { if now[k]!=0 { d.dirty[k] = 0 } }
+	if len(d.data)>2*d.live+4096 { // more old than new
+		let kept = [0]
+		for tile in 0..len(d.at) {
+			if d.at[tile]==0 { continue }
+			let n = _door_count(d, tile)
+			let start = d.at[tile]
+			d.at[tile] = len(kept)
+			for k in start..start+1+5*n+n*n { push(kept, d.data[k]) }
+		}
+		d.data = kept
+	}
+	return looked
+}
+
+fn map_ways_digest(d: map_ways.MapDoors) -> u64 {
+	var h: u64 = 1469598103934665603
+	for tile in 0..len(d.at) {
+		let n = _door_count(d, tile)
+		let at = d.at[tile]+1
+		h = unchecked((h^u64(n))*1099511628211)
+		for i in 0..n {
+			h = unchecked((h^u64(d.data[at+i]))*1099511628211)
+			for k in 0..4 {
+				let beyond = d.data[at+n+4*i+k]
+				if beyond<0 { break }
+				h = unchecked((h^(u64(beyond)+7))*1099511628211)
+			}
+		}
+		for i in 0..n*n { h = unchecked((h^u64(long(d.data[at+5*n+i])&4294967295))*1099511628211) }
+	}
+	return h
+}
+
+fn map_ways_map_route(l: map_ways.MapLand, t: map_ways.MapTiles, d: map_ways.MapDoors, a: map_ways.MapAim, body, start, goal: int) -> [int] =
+	len(l.middles)==0 ? engine_ways.over_tiles(_tiles(l, t), _doors(d), t.first[body], t.first[body+1], start, goal, _straight(l, a)) : engine_ways.over_tiles(_tiles(l, t), _doors(d), t.first[body], t.first[body+1], start, goal, _through(l, a))
+fn map_ways_map_costs(l: map_ways.MapLand, t: map_ways.MapTiles, tile: int, seeds: [long], size: int, room: [u8]) -> [u32] = map_flow.costs(_tiles(l, t), tile, seeds, size, room)
+fn _flow(me: map_ways.MapField, l: map_ways.MapLand, t: map_ways.MapTiles, d: map_ways.MapDoors) -> map_flow.Field = map_flow.Field { tiles: _tiles(l, t), doors: _doors(d), base: me.base, goals: me.goals, cost: me.cost, done: me.done, open: collections.heap_of(me.open) }
+fn map_ways_start(me: map_ways.MapField, l: map_ways.MapLand, t: map_ways.MapTiles, d: map_ways.MapDoors, goals: [int]) {
+	me.goals = goals
+	me.base = engine_ways.numbers(_doors(d), 0, len(d.at))
+	me.cost = array(me.base[len(me.base)-1], 4294967295)
+	me.done = array(len(me.cost), 0)
+	me.open = []
+	let f = _flow(me, l, t, d)
+	map_flow.start(f)
+	me.open = f.open.a
+}
+fn map_ways_seeds(me: map_ways.MapField, l: map_ways.MapLand, t: map_ways.MapTiles, d: map_ways.MapDoors, tile: int) -> [long] {
+	let f = _flow(me, l, t, d)
+	let seeds = map_flow.seeds(f, tile)
+	me.open = f.open.a
+	return seeds
+}
+fn map_ways_map_down2(l: map_ways.MapLand, cell: int, cost: long, around: [u32], size: int, room: [u8]) -> int = map_flow.down(_land(l), cell, cost, around, size, room)
+
+// engine/fledge/telegraph.fdg
+fn attack_of(a: telegraph.AttackRows) -> engine_telegraph.Attack[num.Num] = engine_telegraph.Attack { kind: a.kind, numbers: a.numbers, words: a.words, statuses: a.statuses }
+fn telegraph_sound_attack(attack: telegraph.AttackRows) -> bool = engine_telegraph.sound_attack(attack_of(attack))
+fn telegraph_begin_attack(attack: telegraph.AttackRows, tick: long, who, aim, place: [num.Num]) -> bool = engine_telegraph.begin(attack_of(attack), tick, who, aim, place)
+fn telegraph_telegraph_shown(windup, active, recovery, age: long, out: [long]) -> int = engine_telegraph.shown(windup, active, recovery, age, out, 0)
+fn telegraph_area_touches(kind: int, area, place: [num.Num], x, z, radius, reach: num.Num) -> bool = engine_telegraph.touches(kind, area, place, x, z, radius, reach)
+
+// engine/fledge/combat.fdg
+fn combat_rising_slot(list: [long], id: long) -> int = engine_combat.slot(list, id)
+
+// The simulation around the game.
+fn simulation_player_entity(g: game.Game, slot: int) -> pools.Entity {
+	if let r = g.player_roster { return slot>=1&&slot<=len(r.by_slot) ? r.by_slot[slot-1] : pools.nobody() }
+	return pools.nobody()
+}
+fn simulation_player(g: game.Game, slot: int) -> simulation.PlayerInfo? {
+	let e = simulation_player_entity(g, slot)
+	return e.index!=4294967295&&pools.has(g.player_info, e) ? pools.get(g.player_info, e) : none
+}
+fn simulation_events(g: game.Game) -> [simulation.SimEvent] = g.events
+fn simulation_workers(g: game.Game) -> worker_pool.WorkerPool? = none
+fn worker_pool_for_ranges(pool: worker_pool.WorkerPool?, count_, grain: int, fn_: fn(int, int)) { if count_>0 { fn_(0, count_) } }
+fn worker_pool_for_ranges2(pool: worker_pool.WorkerPool?, count_, grain: int, fn_: fn(int, int)) { if count_>0 { fn_(0, count_) } }
+fn worker_pool_for_ranges3(pool: worker_pool.WorkerPool?, count_, grain: int, fn_: fn(int, int)) { if count_>0 { fn_(0, count_) } }
+fn worker_pool_for_ranges4(g: game.Game, pool: worker_pool.WorkerPool?, count_, grain: int, fn_: fn(int, int)) { if count_>0 { fn_(0, count_) } }
+fn worker_pool_for_ranges5(g: game.Game, pool: worker_pool.WorkerPool?, count_, grain: int, fn_: fn(int, int)) { if count_>0 { fn_(0, count_) } }
+fn worker_pool_parallel_for_ranges(me: worker_pool.WorkerPool, count_, grain: int, action: fn(int, int)) { if count_>0 { action(0, count_) } }
+fn worker_pool_parallel_for(me: worker_pool.WorkerPool, tasks: int, action: fn(int)) { for i in 0..tasks { action(i) } }
+fn worker_pool_worker_pool_lanes(me: worker_pool.WorkerPool) -> int = 1
+fn fixed_math_fx_cross(a, b: vec.V3) -> vec.V3 = vec.V3 { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+fn fixed_math_fx_normalize(v: vec.V3) -> vec.V3 {
+	let l = vec.length(v)
+	return l==num.zero() ? vec.new_v3() : v/l
+}
+fn simulation_allied(g: game.Game, a, b: int) -> bool {
+	if a==b { return true }
+	if let p = simulation_player(g, a) {
+		if let q = simulation_player(g, b) { return p.team==q.team }
+	}
+	return false
+}
+fn simulation_tick_rate(g: game.Game) -> long = g.tick_rate
+fn simulation_state_restore_serial(g: game.Game) -> u64 = unchecked(u64(g.restored))
+fn simulation_result(g: game.Game) -> int = game_core.result(g)
+fn simulation_motion_finished(subject: pools.Entity, endpoint: vec.V3, owner: int) -> simulation.SimEvent {
+	let e = simulation.new_sim_event()
+	e.presentation = simulation.Presentation.MotionFinished
+	e.a = subject
+	e.pos = endpoint
+	e.player = owner
+	return e
+}
+
+// Sight: engine/fledge/fog_sight.fdg and planet_sight.fdg
+fn fog_sight_sight_build(m: fog_sight.SightMap, heights: fog_sight.SightHeights) {
+	engine_fog.build(m.w, m.h, m.corner, m.level, m.step, m.dig, m.rock, m.stands, heights.ground, heights.tops)
+}
+fn fog_sight_sight_renew(m: fog_sight.SightMap, sees: bool, before: fog_sight.SightBefore, heights: fog_sight.SightHeights, marks: [u8]) -> [int] =
+	engine_fog.renew(m.w, m.h, sees, m.corner, before.corner, m.level, before.level, m.step, m.dig, before.dig, m.rock, m.stands, before.stands, heights.ground, heights.tops, marks)
+fn fog_sight_sight_seen(tops, ground: [long], w, h: int, eye: fog_sight.SightEye, flat: int, up: long) -> [int] = engine_fog.seen(tops, ground, w, h, eye.x, eye.y, eye.r, flat, eye.height, up)
+fn fog_sight_sight_below(level: [i8], w, h: int, eye: fog_sight.SightEye, flat: int) -> [int] = engine_fog.seen_below(level, w, h, eye.x, eye.y, eye.r, flat, int(eye.height))
+fn planet_sight_planet_sight_renew(w: int, dig, was_dig: [u8], rock: num.Num, now, before: planet_sight.SightWalls, walls, squares: [num.Num], marks: [u8]) -> [int] =
+	engine_planet_sight.renew(w, dig, was_dig, rock, now.cells, now.highs, before.cells, before.highs, walls, squares, marks)
+fn planet_sight_planet_seen(s: planet_sight.SightGlobe, at, eye: vec.V3, sight, up: num.Num, hides: bool, lit: [u8], tiles_: bool) -> [int] {
+	let ball = engine_sphere.CubeSphere { side: s.side, edges: s.edges }
+	let p = engine_planet_sight.SightPlanet { w: s.w, base: s.base, ball: ball, corner: s.corner, middle: s.middle, radius: s.radius, size: s.size, ways: s.ways, places: s.places, walls: s.walls, squares: s.squares }
+	return engine_planet_sight.seen(p, [at.x, at.y, at.z], [eye.x, eye.y, eye.z], sight, up, hides, lit, tiles_)
+}
+// The ways to the cells as numbers in a row. Slow: made anew for every look.
+fn flat_of(t: surface.SphereTables) -> [num.Num] {
+	if len(t.flat)!=len(t.dir)*3 { t.flat = ways_of(t.dir) }
+	return t.flat
+}
+fn ways_of(ways: [vec.V3]) -> [num.Num] {
+	let out: [num.Num] = []
+	for w in ways {
+		push(out, w.x)
+		push(out, w.y)
+		push(out, w.z)
+	}
+	return out
+}
+
+// engine/fledge/crowd_rules.fdg
+fn crowd_keep_clear(body: crowd.CrowdBody, others: [crowd.CrowdOther], ahead, step: num.Num) -> vec.V2 {
+	let me = [body.place.x, body.place.y, body.velocity.x, body.velocity.y, body.wish.x, body.wish.y, body.radius, body.speed, num.zero(), num.zero()]
+	let rows = array(6*len(others), num.zero())
+	for i in 0..len(others) {
+		let o = others[i]
+		let j = 6*i
+		rows[j] = o.place.x
+		rows[j+1] = o.place.y
+		rows[j+2] = o.velocity.x
+		rows[j+3] = o.velocity.y
+		rows[j+4] = o.radius
+		rows[j+5] = o.share
+	}
+	engine_crowd.avoid(me, rows, ahead, step)
+	return vec.V2 { x: me[8], y: me[9] }
+}
+fn _places(rows: [num.Num]) -> [vec.V3] = map(range(0, len(rows)/3), i => vec.V3 { x: rows[i*3], y: rows[i*3+1], z: rows[i*3+2] })
+fn crowd_formation(shape: crowd.Formation, members: int, gap: num.Num) -> [vec.V3] = _places(engine_crowd.formation(crowd.ordinal_formation(shape), members, gap))
+fn crowd_formation_slots(to, way: vec.V3, offsets: [vec.V3]) -> [vec.V3] = _places(engine_crowd.slots([to.x, to.y, to.z], [way.x, way.y, way.z], ways_of(offsets)))
+
+// The scripts of a game.
+fn script_player_info_at(g: game.Game, slot: long) -> simulation.PlayerInfo? = slot<0||slot>255 ? none : simulation_player(g, int(slot))
+fn script_hooks(me: script.ScriptEngine) -> int = me.hooks
+fn script_has_user_scripts(me: script.ScriptEngine) -> bool = me.user
+fn _of_text(name: str) -> [long] {
+	let o: [long] = []
+	script.text(o, name)
+	return o
+}
+fn script_engine_has_function(me: script.ScriptEngine, name: str) -> bool {
+	if let s = me.rules { return rule_scripts.has_function(s, name) }
+	return script.ask(me, script.HAS, _of_text(name))!=0
+}
+fn native_hooks(me: native.NativeModules) -> long = me.hooks
+fn script_engine_call_std(g: game.Game, me: script.ScriptEngine, fn_: script.StdFn, args_: [long]) {
+	let i = script.ordinal_std_fn(fn_)
+	if let s = me.rules {
+		if has(s.own, i) {
+			let r = s.own[i]
+			let f = r.does
+			if r.period>0&&g.tick%r.period==0 { f(g, args_) }
+			return
+		}
+	}
+	if me.standard&1<<i==0 {
+		let o: [long] = [i]
+		for a in args_ { push(o, a) }
+		script.ask(me, script.STANDARD, o)
+	} else if fn_==script.StdFn.Victory { if g.tick%VICTORY_PERIOD==0 { std_rules.sys_victory_rules(g) } }
+	else if fn_==script.StdFn.Waves { std_rules.sys_wave_rules(g) }
+	else if fn_==script.StdFn.AutoBuild { std_rules.auto_build(g, int(args_[0]), args_[1]) }
+	else if fn_==script.StdFn.Sell { std_rules.sell_structure(g, int(args_[0]), pools.unpacked(unchecked(u64(args_[1])))) }
+	else { triggers.sys_triggers(g) }
+}
+fn script_engine_before_damage(g: game.Game, me: script.ScriptEngine, target_, source: pools.Entity, source_owner: int, amount: num.Num, dmg_type: int) -> num.Num {
+	if let s = me.rules { return rule_scripts.damage(g, s, rule_scripts.Blow { unit: target_, source, player: source_owner, amount, type_: dmg_type }) }
+	let o: [long] = []
+	script.entity(o, target_)
+	script.entity(o, source)
+	for v in [long(source_owner), unchecked(long(num.bits(amount))), long(dmg_type)] { push(o, v) }
+	return num.of_bits(unchecked(u64(script.ask(me, script.DAMAGE, o))))
+}
+fn script_engine_allow_cast(g: game.Game, me: script.ScriptEngine, caster: pools.Entity, index: int, target_: pools.Entity, at: vec.V3) -> bool {
+	if let s = me.rules { return rule_scripts.may_cast(g, s, caster, index, target_, at) }
+	let o: [long] = [index]
+	script.entity(o, caster)
+	script.entity(o, target_)
+	script.point(o, at)
+	return script.ask(me, script.CAST, o)!=0
+}
+fn script_engine_allow_command(g: game.Game, me: script.ScriptEngine, c: command.Command) -> bool {
+	if let s = me.rules { return rule_scripts.may_command(g, s, c) }
+	return script.ask(me, script.ORDER, script.order(c))!=0
+}
+fn script_engine_run_command(g: game.Game, me: script.ScriptEngine, in_: command.Command) {
+	if let s = me.rules { rule_scripts.give(g, s, in_) } else { script.ask(me, script.RUN, script.order(in_)) }
+}
+fn script_engine_allow_build(g: game.Game, me: script.ScriptEngine, player: int, type_: int, at: vec.V3, builder: pools.Entity) -> bool {
+	if let s = me.rules { return rule_scripts.may_build(g, s, player, type_, at, builder) }
+	let o: [long] = [player, type_]
+	script.point(o, at)
+	script.entity(o, builder)
+	return script.ask(me, script.BUILD, o)!=0
+}
+fn script_engine_allow_train(g: game.Game, me: script.ScriptEngine, player: int, type_: int, producer: pools.Entity) -> bool {
+	if let s = me.rules { return rule_scripts.may_train(g, s, player, type_, producer) }
+	let o: [long] = [player, type_]
+	script.entity(o, producer)
+	return script.ask(me, script.TRAIN, o)!=0
+}
+fn _of_call(fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3, trigger: str) -> [long] {
+	let o: [long] = [args_.at, player]
+	script.entity(o, unit)
+	script.point(o, at)
+	script.text(o, fn_)
+	script.text(o, trigger)
+	script.text(o, args_.at!=0 ? "" : json_dump(args_, -1))
+	return o
+}
+fn script_engine_call_action(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3, trigger: str) {
+	if let s = me.rules {
+		rule_scripts.run(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, trigger))
+		return
+	}
+	script.ask(me, script.ACTION, _of_call(fn_, args_, player, unit, at, trigger))
+}
+fn script_engine_call_condition(g: game.Game, me: script.ScriptEngine, fn_: str, args_: json_values.Json, player: int, unit: pools.Entity, at: vec.V3) -> bool {
+	if let s = me.rules { return rule_scripts.holds(g, s, fn_, rule_scripts.call_with(g, args_.tree, player, unit, at, "")) }
+	return script.ask(me, script.CONDITION, _of_call(fn_, args_, player, unit, at, ""))!=0
+}
+fn script_engine_allow_named(g: game.Game, me: script.ScriptEngine, fn_: str, player: int, arg: str) -> bool {
+	if let s = me.rules { return rule_scripts.may(g, s, fn_, player, arg) }
+	if !script_engine_has_function(me, fn_) { return true }
+	let o: [long] = [player]
+	script.text(o, fn_)
+	script.text(o, arg)
+	return script.ask(me, script.NAMED, o)!=0
+}
+fn script_engine_queue_effect(g: game.Game, me: script.ScriptEngine, e: ability_data.EffectDef, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
+	if let s = me.rules {
+		rule_scripts.queue_effect(g, s, e.script_fn, e.script_args.tree, ctx, targets)
+		return
+	}
+	let o: [long] = [e.script_args.at]
+	script.text(o, e.script_fn)
+	for n in [ctx.caster, ctx.target_, ctx.budget_ent] { script.entity(o, n) }
+	for v in [long(ctx.owner), ctx.source_type, ctx.depth, ctx.group, ctx.budget_def, unchecked(long(num.bits(ctx.scale))), unchecked(long(num.bits(ctx.area_radius)))] { push(o, v) }
+	script.point(o, ctx.point)
+	script.point(o, ctx.origin)
+	for t in targets { script.entity(o, t) }
+	script.ask(me, script.EFFECT, o)
+}
+// The module may change the command: the numbers come back in place.
+fn native_filter_command(g: game.Game, me: native.NativeModules, cmd: command.Command) -> bool {
+	if len(me.entries)>0 { return native.filter_command(me,cmd) }
+	if g.core.script==none { return true }
+	let o = script.order(cmd)
+	if script.ask(pairs.the(g.core.script), script.FILTER, o)==0 { return false }
+	cmd.flags = int(o[2])
+	cmd.type_ = int(o[3])
+	cmd.target_ = pools.unpacked(unchecked(u64(o[5])))
+	cmd.point = vec.V3 { x: num.of_bits(unchecked(u64(o[6]))), y: num.of_bits(unchecked(u64(o[7]))), z: num.of_bits(unchecked(u64(o[8]))) }
+	cmd.param = o[9]
+	cmd.units = []
+	for i in 0..int(o[10]) { push(cmd.units, pools.unpacked(unchecked(u64(o[11+i])))) }
+	return true
+}
+fn native_native_modules_command(g: game.Game, me: native.NativeModules, cmd: command.Command) {
+	if len(me.entries)>0 { native.command(me,cmd); return }
+	if g.core.script!=none { script.ask(pairs.the(g.core.script), script.MODULE, script.order(cmd)) }
+}
+
+// Values of Json that are made here.
+fn json_object() -> json_values.Json = json_values.of_tree(json_tree.object([], []))
+fn json_number(v: long) -> json_values.Json = json_values.of_tree(json_tree.literal(str(v)))
+fn json_json_number(v: num.Num) -> json_values.Json = json_values.of_tree(json_tree.decimals(num.float(v), 5))
+fn json_string(s: str) -> json_values.Json = json_values.of_tree(json_tree.text(s))
+fn json_from_bool(b: bool) -> json_values.Json = json_values.of_tree(json_tree.flag(b))
+fn json_json_set(me: json_values.Json, key: str, v: json_values.Json) -> json_values.Json {
+	push(me.tree.names, key)
+	push(me.tree.items, v.tree)
+	return me
+}
+fn json_dump(me: json_values.Json, indent: int) -> str = json_tree.write(me.tree)
+
+const VICTORY_PERIOD: long = 10
+
+// engine/fledge/perks.fdg and summons.fdg
+fn _perk_steps(s: perks.PerkSteps) -> engine_perks.Steps = engine_perks.Steps { to_next: s.to_next, curve: s.curve, most: s.most, growth: s.growth }
+fn _perk_hand(h: perks.PerkHand) -> engine_perks.Hand = engine_perks.Hand { p: h.player, slots: h.slots, many: h.deck, gains: h.gains, units: h.units, offer: h.offer }
+fn _perk_weight(w: perks.Weigher?, kind, perk, slot, weight: long) -> long {
+	if let o = w {
+		if let f = o.hooks.weight { return f(o.player, perks.OfferItem { type_: perks.offer_variant_of(int(kind)), perk: perk, slot: int(slot) }, weight) }
+	}
+	return weight
+}
+fn _perk_chance(c: perks.PerkChance) -> engine_perks.Chance = engine_perks.Chance { state: c.state, weigh: (kind, perk, slot, weight) => _perk_weight(c.owner, kind, perk, slot, weight) }
+fn perks_perk_levels_ready(s: perks.PerkSteps, points, level: long) -> long = engine_perks.levels_ready(_perk_steps(s), points, level)
+fn perks_open_perk_offer(book: [long], s: perks.PerkSteps, h: perks.PerkHand, c: perks.PerkChance) -> [long] = engine_perks.open(book, _perk_steps(s), _perk_hand(h), _perk_chance(c))
+fn perks_reroll_perk_offer(book: [long], h: perks.PerkHand, c: perks.PerkChance, revision: long) -> [long] = engine_perks.reroll(book, _perk_hand(h), _perk_chance(c), revision)
+fn perks_select_perk_item(book: [long], s: perks.PerkSteps, h: perks.PerkHand, c: perks.PerkChance, revision, index, tick: long) -> [long] =
+	engine_perks.select(book, _perk_steps(s), _perk_hand(h), _perk_chance(c), revision, index, tick)
+fn perks_grant_perk_to(book: [long], h: perks.PerkHand, perk, slot: long) -> [long] = engine_perks.grant(book, _perk_hand(h), perk, slot)
+fn perks_get_perk_points(s: perks.PerkSteps, player: [long], amount, factor: long) -> [long] = engine_perks.get_points(_perk_steps(s), player, amount, factor)
+fn perks_bot_perk_choice(book: [long], h: perks.PerkHand, hurt: bool) -> int = engine_perks.bot_choice(book, _perk_hand(h), hurt)
+fn perks_can_recruit_unit(book: [long], h: perks.PerkHand, slot: long) -> bool = engine_perks.can_recruit(book, _perk_hand(h), slot)
+fn perks_register_called(state, ally: [long]) -> [long] = engine_summons.register(state, ally)
+fn perks_confirm_call(rules, point, state, call_, ally: [long]) -> [long] = engine_summons.confirm(rules, point, state, call_, ally)
+fn perks_cancel_call(rules, state: [long], point, player: long) -> [long] = engine_summons.cancel(rules, state, point, player)
+fn perks_step_calls(rules: [long], s: perks.SummonSpots, state, died, removed: [long], tick: long) -> [long] = engine_summons.step(rules, s.points, s.places, state, s.players, s.spots, died, removed, tick)
+
+// Traffic: engine/fledge/traffic.fdg and its neighbours
+fn _flat(v: vec.V2) -> real.Flat[num.Num] = real.Flat { x: v.x, y: v.y }
+fn _of_flat(v: real.Flat[num.Num]) -> vec.V2 = vec.V2 { x: v.x, y: v.y }
+fn _numbers(list: [vec.V2]) -> [num.Num] {
+	let out: [num.Num] = []
+	for p in list {
+		push(out, p.x)
+		push(out, p.y)
+	}
+	return out
+}
+fn _pairs(list: [num.Num]) -> [vec.V2] = map(range(0, len(list)/2), i => vec.V2 { x: list[i*2], y: list[i*2+1] })
+fn traffic_road_heading(r: traffic.RoadLine, along: num.Num) -> vec.V2 = _of_flat(engine_traffic.heading(_numbers(r.line), r.at, along))
+fn traffic_road_middle(r: traffic.RoadLine, along: num.Num) -> vec.V2 = _of_flat(engine_traffic.middle(_numbers(r.line), r.at, r.size, along))
+fn traffic_road_place(r: traffic.RoadLine, along, across: num.Num) -> vec.V2 = _of_flat(engine_traffic.place(_numbers(r.line), r.at, r.size, along, across))
+fn traffic_nearest_on_road(r: traffic.RoadLine, p: vec.V2) -> vec.V2 = _of_flat(engine_traffic.nearest(_numbers(r.line), r.at, _flat(p)))
+fn traffic_lane_line(r: traffic.RoadLine, across, from, to: num.Num, way: int) -> [vec.V2] = _pairs(engine_traffic.lane_line(_numbers(r.line), r.at, r.size, across, from, to, way))
+fn traffic_drive_to(out: traffic.DriverDoes, how: traffic.DriverHow, yaw, speed: num.Num, from, to: vec.V2, wanted: num.Num) -> bool {
+	let does = [out.steer, out.throttle, out.brake]
+	let result = engine_traffic.drive(does, engine_traffic.Driver { steer: how.steer, throttle: how.throttle, brake: how.brake, near: how.dead }, yaw, speed, _flat(from), _flat(to), wanted)
+	out.steer = does[0]
+	out.throttle = does[1]
+	out.brake = does[2]
+	return result
+}
+fn traffic_pursue(p: vec.V2, points: [vec.V2], ahead: num.Num) -> vec.V2 = _of_flat(engine_traffic.pursue(_flat(p), _numbers(points), ahead))
+fn traffic_walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) { engine_traffic.walk_field(wide, high, walk, start, steps, before, most) }
+fn traffic_walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int] =
+	engine_traffic.walk_way(wide, high, walk, start, goal, seen, stamp, steps, before, most)??[]
+fn traffic_streets(t: traffic.TrafficData) -> streets.Streets[num.Num] {
+	let n = t.net
+	let r = t.rows
+	return streets.Streets {
+		wide: n.w, high: n.h, lane: n.cfg.lane_width, left: n.cfg.left_hand, roads: r.roads, junctions: r.junctions, points: r.points, at: r.at, shape: r.shape, ends: r.ends,
+		road_at: n.piece_at, junction_at: n.junction_at, links: r.links
+	}
+}
+fn _axles(a: traffic_ways.CarAxles) -> engine_turns.Axles[num.Num] = engine_turns.Axles { rear: a.rear, base: a.base, lock: a.lock_, eases: a.eases }
+fn traffic_ways_car_axles(along: [num.Num], cell, lock_, eases: num.Num) -> traffic_ways.CarAxles {
+	let a = engine_turns.axles(along, cell, lock_, eases)
+	return traffic_ways.CarAxles { rear: a.rear, base: a.base, lock_: a.lock, eases: a.eases }
+}
+fn traffic_ways_turn_radius(a: traffic_ways.CarAxles, speed: num.Num) -> num.Num = engine_turns.radius(_axles(a), speed)
+fn traffic_ways_steer_to(a: traffic_ways.CarAxles, yaw, speed: num.Num, to: vec.V2, otherwise: num.Num) -> num.Num = engine_turns.steer_to(_axles(a), yaw, speed, _flat(to))??otherwise
+fn _add_steps(route: [traffic.TrafficWaypoint], p: engine_routes.Points[num.Num]) {
+	for i in 0..p.many/5 {
+		let k = i*5
+		push(route, traffic.TrafficWaypoint { p: vec.V2 { x: p.items[k], y: p.items[k+1] }, junction: _to_int(p.items[k+2]), axis: _to_int(p.items[k+3]), turn: _to_int(p.items[k+4]) })
+	}
+}
+fn _some_flat(v: vec.V2) -> real.Flat[num.Num]? = _flat(v)
+fn traffic_ways_extend_route(t: traffic.TrafficData, route: [traffic.TrafficWaypoint], next: int, tail: traffic_ways.RouteTail, wish: traffic_ways.RouteWish, chances: chance.Random) {
+	let have = len(route)-min(next, len(route))
+	if have>=6 { return }
+	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
+	let w = engine_routes.Wish { to: wish.to, wide: wish.by_wide, loop: wish.loop, next: tail.next, straight: t.rules.straight, turn: t.rules.turn, dead: t.dead_end, stream: chances.state, radius: wish.radius }
+	let from: real.Flat[num.Num]? = len(route)>0 ? _some_flat(route[len(route)-1].p) : none
+	_add_steps(route, engine_routes.extend(traffic_streets(t), t.rows.rings, w, end, have, from))
+	tail.road = end.road
+	tail.way = end.way
+	tail.lane = end.lane
+	tail.next = w.next
+}
+fn traffic_ways_rejoin_route(t: traffic.TrafficData, route: [traffic.TrafficWaypoint], tail: traffic_ways.RouteTail, p, ahead: vec.V2) -> bool {
+	let end = engine_routes.Tail { road: tail.road, way: tail.way, lane: tail.lane }
+	pairs.clear(route)
+	_add_steps(route, engine_routes.rejoin(traffic_streets(t), _flat(p), _flat(ahead), end))
+	tail.road = end.road
+	tail.way = end.way
+	tail.lane = end.lane
+	return len(route)>0
+}
+fn traffic_ways_road_door(t: traffic.TrafficData, p: vec.V2, most: int) -> traffic_ways.RoadDoor {
+	let d = engine_stops.door(traffic_streets(t), _flat(p), most)
+	return traffic_ways.RoadDoor { along: d.along, road: d.road, way: d.way }
+}
+fn traffic_ways_pavement_near(t: traffic.TrafficData, p: vec.V2, most: int, largest: bool) -> int =
+	engine_walks.near(t.net.w, t.net.h, t.side, t.island, largest ? t.main_island : -1, int(num.floored(p.x)), int(num.floored(p.y)), most)
+fn traffic_ways_traffic_stops(t: traffic.TrafficData, signs: [vec.V2]) {
+	pairs.clear(t.stops)
+	for h in engine_stops.stops(traffic_streets(t), _numbers(signs), t.rules.auto_stops) { push(t.stops, traffic.TrafficBusStop { piece: h.road, dir: h.way, along: h.along, kerb: vec.V2 { x: h.x, y: h.y } }) }
+}
+
+fn _to_int(a: num.Num) -> int = int(num.cut(a))
+fn graphs_bfs(graph: [[int]], start: int) -> graphs.BfsResult? {
+	if let p = engine_graphs.bfs(graph, start) { return graphs.BfsResult { distance: map(p.distance, x => int(min(x, 2147483647))), parent: p.parent } }
+	return none
+}
+fn telegraph_step_attack(attack: telegraph.AttackRows, run: telegraph.AttackRun, tick: long, given: telegraph.AttackGiven, out: [long], view: [long]) -> int {
+	pairs.stop("an attack without its targets")
+	return 0
+}
+fn vehicle_vehicle_sag(mass, gravity, stiffness: num.Num, wheels: int) -> num.Num = engine_vehicle.sag(mass, gravity, stiffness, wheels)
+
+// engine/fledge/boss_brain.fdg
+fn encounters_step_boss(b: encounters.BossBook, state: [long], now: encounters.BossMoment, far: num.Num, chance_, out: [long]) {
+	let boss = engine_boss.Boss { id: b.id, phases: b.phases, attacks: b.attacks, ranges: b.ranges, waves: b.waves, rings: b.rings, rage: b.rage }
+	let told = engine_boss.step(boss, state, now.tick, now.health, now.most, far, now.there, now.busy, now.rest, chance_)
+	pairs.clear(out)
+	for v in told { push(out, v) }
+}
+
+// engine/fledge/cube_sphere.fdg
+fn _cube(s: cube_sphere.CubeSphere) -> engine_sphere.CubeSphere[num.Num] = engine_sphere.CubeSphere { side: s.n, edges: s.warp }
+fn cube_sphere_edges(n: int) -> [num.Num] = engine_sphere.sphere(n, num.zero()).edges
+fn _three(v: vec.V3) -> engine_space.Three[num.Num] = engine_space.Three { x: v.x, y: v.y, z: v.z }
+fn _of_three(v: engine_space.Three[num.Num]) -> vec.V3 = vec.V3 { x: v.x, y: v.y, z: v.z }
+fn cube_sphere_dir_from_face(s: cube_sphere.CubeSphere, face: int, a, b: num.Num) -> vec.V3 = _of_three(engine_sphere.towards(_cube(s), face, a, b))
+fn cube_sphere_cell_center_dir(s: cube_sphere.CubeSphere, id: int) -> vec.V3 = _of_three(engine_sphere.cell_way(_cube(s), id))
+fn cube_sphere_cell_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3) -> int = engine_sphere.cell_at(_cube(s), _three(dir))
+fn cube_sphere_face_from_dir(s: cube_sphere.CubeSphere, dir: vec.V3, face: [int], a, b: [num.Num]) {
+	let at = engine_sphere.spot_at(_cube(s), _three(dir))
+	face[0] = at.face
+	a[0] = at.x
+	b[0] = at.y
+}
+fn cube_sphere_offset(s: cube_sphere.CubeSphere, id, dx, dy: int) -> int = engine_sphere.beside(_cube(s), id, dx, dy)
+fn cube_sphere_neighbor(s: cube_sphere.CubeSphere, id, dx, dy: int) -> int = engine_sphere.next_to(_cube(s), id, dx, dy)
+fn cube_sphere_corner_duplicates(s: cube_sphere.CubeSphere, face, i, j: int, out: [int]) -> int {
+	let same = engine_sphere.same_corners(_cube(s), face, i, j)
+	for k in 0..len(same) { out[k] = same[k] }
+	return len(same)
+}
+fn cube_sphere_face_tangents(face: int, dir: vec.V3, east, south: [vec.V3]) {
+	let d = _three(dir)
+	east[0] = _of_three(engine_sphere.along(face,1,d))
+	south[0] = _of_three(engine_sphere.along(face,2,d))
+}
+fn cube_sphere_cube_sphere_cells_around(s: cube_sphere.CubeSphere, c, k, base: int, out: [int]) {
+	engine_sphere.cells_around(_cube(s),c,k,base,out)
+}
+
+fn grid_field_data_any_(f: grid_field_data.FieldFuelDef) -> bool = f.field>=0||len(f.materials)>0||len(f.terrain)>0||f.tags!=0
+fn grid_field_data_raw(f: grid_field_data.GridFieldDef, v: num.Num) -> int = int(min(max(f.fixed ? num.steps(v) : num.floored(v), -2147483648), 2147483647))
+fn grid_field_data_to_fixed(f: grid_field_data.GridFieldDef, v: int) -> num.Num = f.fixed ? num.from_steps(v) : num.of(v)
+
+// engine/fledge/road_grip.fdg
+fn vehicle_care_usual_roads(grip_and_rolling: [num.Num]) { engine_roads.usual(grip_and_rolling) }
+fn vehicle_care_road_names() -> str = engine_roads.NAMES
+
+fn objectives_sound_route(state, racers: [long]) -> bool = engine_objectives.sound_route(state, racers)
+
+// Commands wait outside of the match until their step.
+fn simulation_submit(g: game.Game, cmd: command.Command) -> long {
+	push(g.sent, cmd)
+	return 0
+}
+
+// engine/fledge/rival_ground.fdg
+fn _rival_field(g_: map_grid.MapGrid, wide, cells: int) -> engine_rival.Field {
+	let near: [int] = []
+	if let s = g_.surf { return engine_rival.Field { wide: wide, high: cells/wide, near: pairs.the(s.tab).nb } }
+	return engine_rival.Field { wide: wide, high: cells/wide, near: near }
+}
+fn _rival_walk(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid) -> engine_rival.Walk {
+	let none_level: [i8] = []
+	return engine_rival.Walk { field: _rival_field(g_, me.w, me.cells), pass: me.pass, levels: g_.hf||g_.surf!=none ? none_level : g_.level, flags: g_.flags }
+}
+fn computer_player_terrain_distances(me:computer_player_terrain.AITerrain,g_:map_grid.MapGrid,from:[int],limit:int) -> [int] {
+	if me.cells==0 { return [] }
+	let out = array(me.cells,0)
+	let starts = map(from,c=>computer_player_terrain.nearest_walkable(me,g_,c,8))
+	engine_rival.distances(_rival_walk(me,g_),starts,limit,out)
+	return out
+}
+fn computer_player_terrain_route(me: computer_player_terrain.AITerrain, g_: map_grid.MapGrid, from: int, to: int, climb_w: int, exposure_w: int, avoid: [u16]?, out: [int], max_visit: int) -> bool {
+	pairs.clear(out)
+	let a = computer_player_terrain.nearest_walkable(me, g_, from, 8)
+	let b = computer_player_terrain.nearest_walkable(me, g_, to, 8)
+	if a<0||b<0 { return false }
+	let nothing: [u16] = []
+	let walk = _rival_walk(me,g_)
+	for c in engine_rival.way(walk, engine_rival.Prices { height: me.elev, over: me.over, avoid: avoid??nothing, climb: climb_w, seen: exposure_w }, a, b, max_visit) { push(out, c) }
+	return len(out)>0
+}
+fn computer_player_terrain_ai_terrain_build(g: game.Game, me: computer_player_terrain.AITerrain, saved_pass: [u8]?) {
+	let m = game_core.state(g).grid
+	let rules = game_core.rules(g)
+	me.cells = len(m.flags)
+	me.w = m.w
+	me.sphere = m.surf!=none
+	me.elev = array(me.cells, 0)
+	me.pass = array(me.cells, 0)
+	me.clear = array(me.cells, 15)
+	me.over = array(me.cells, 0)
+	me.crest = array(me.cells, 0)
+	if me.cells==0 { return }
+	let empty: [u8] = []
+	let flat: [u16] = []
+	let kept = len(saved_pass??empty)==me.cells ? saved_pass??empty : empty
+	let built: [int] = []
+	if len(kept)==0 {
+		for i in 0..len(g.footprint.owner) {
+			let o = pools.row_at(g.owner, g.footprint.owner[i].index)
+			if o<0||g.owner.data[o].player==0||g.owner.data[o].player==game_data.HOSTILE_NEUTRAL { continue }
+			let f = g.footprint.data[i]
+			push(built, f.x)
+			push(built, f.y)
+			push(built, f.w)
+			push(built, f.h)
+		}
+	}
+	let hills: [num.Num] = []
+	if me.sphere||m.hf {
+		for c in 0..me.cells { push(hills, me.sphere ? surface.cell_height(pairs.the(m.surf), c) : map_grid.cell_height(m, c%m.w, c/m.w)) }
+	}
+	let field = _rival_field(m, me.w, me.cells)
+	me.relief = engine_rival.survey(field, m.flags, m.hf ? m.slope : flat, m.blocked, map_grid.slope_limit_for(m, game_data.LAYER_GROUND), built, kept, me.pass, m.level, hills,
+		rules.level_height>num.zero() ? rules.level_height : num.of(1), me.elev)
+	engine_rival.width(field, me.pass, me.clear)
+	if me.relief { engine_rival.overlook(field, me.elev, me.over, me.crest) }
+}
+
+// engine/nav/NavMesh.h over the grid of a map: each walkable cell is one span of height 0.
+fn _grid(src: map_grid.GridNavSource) -> nav_mesh.Source {
+	return nav_mesh.Source { spans: (x, z, out) => map_grid.spans(src, x, z, out), link: (ax, az, i, bx, bz, j) => map_grid.link_(src, ax, az, i, bx, bz, j) }
+}
+fn nav_mesh_build(me: nav_mesh.Mesh, src: map_grid.GridNavSource, cfg: nav_mesh.Config, err_: [str]) -> bool = nav_mesh.build(me, _grid(src), cfg, err_)
+fn nav_mesh_refresh(me: nav_mesh.Mesh, src: map_grid.GridNavSource, err_: [str]) -> bool = nav_mesh.refresh(me, _grid(src), err_)
+
+// engine/fledge/routes_data.fdg
+fn _flats(points: [vec.V2]) -> [real.Flat[num.Num]] = map(points, p => real.Flat { x: p.x, y: p.y })
+fn _dots(points: [real.Flat[num.Num]]) -> [vec.V2] = map(points, p => vec.V2 { x: p.x, y: p.y })
+fn _route(r: routes_data.RouteDef) -> engine_routes_data.Route[num.Num] {
+	let offsets: [num.Num] = []
+	for o in r.offsets {
+		for k in 0..8 { push(offsets, k<len(o) ? o[k] : num.zero()) }
+	}
+	return engine_routes_data.Route { from: r.from, to: r.to, points: _flats(r.points), offsets: offsets, zones: map(r.zones, z => long(z)), slow: r.slowdown, lines: map(r.lines, l => _flats(l)), blockers: [], covered: [], flying: r.flying }
+}
+fn routes_data_flying_route(from, to: vec.V2, rr: routes_data.RouteRules) -> routes_data.RouteDef {
+	let r = routes_data.new_route_def()
+	r.flying = true
+	r.points = _dots(engine_routes_data.flight(real.Flat { x: from.x, y: from.y }, real.Flat { x: to.x, y: to.y }, rr.in_out))
+	for _ in r.points {
+		push(r.offsets, array(8, num.zero()))
+		push(r.zones, u32(0))
+		push(r.slowdown, num.zero())
+	}
+	return r
+}
+fn routes_data_build_route_lines(r: routes_data.RouteDef, rr: routes_data.RouteRules) -> [[vec.V2]] {
+	let nothing = num.zero()
+	let rules = engine_rules.RouteRules { lines: rr.lines, column_padding: rr.column_padding, fly_column_padding: rr.fly_column_padding, trim: rr.trim_, smooth: rr.smooth, in_out: rr.in_out, jitter: nothing, fade: nothing, coverage_step: nothing, groups: false, row_spacing: nothing, fly_row_spacing: nothing, fly_all: false, fly_single: false }
+	return map(engine_routes_data.walk_lines(_route(r), rules), l => _dots(l))
+}
+fn routes_data_polyline_length(pts: [vec.V2]) -> num.Num = engine_routes_data.length(_flats(pts), num.one())
+fn routes_data_route_ai_length(r: routes_data.RouteDef) -> num.Num = engine_routes_data.felt_length(_route(r), num.one())
+
+// Water of a planet touches a ship: C++ has these components and gives them when it takes the match back (MatchSession.cpp).
+
+// Can a shot from `from` reach the character of a slot? The systems of the host in C++ know where it stands and what is in between.
+fn character_seen(me: script.ScriptEngine, slot: int, from: vec.V3) -> bool {
+	let o: [long] = [slot]
+	script.point(o, from)
+	return script.ask(me, script.SIGHT, o)!=0
+}
+
+// Parts of a save that C++ writes and reads.
+const SCRIPTS = 0
+
+const NATIVE = 1
+const HOST = 2
+const SCRIPT_DATA = 3
+
+fn archive_part(g: game.Game, a: archive.Archive, which: int) {
+	let me = pairs.the(g.core.script)
+	if let s = me.rules {
+		if which==SCRIPTS { rule_scripts.io(a, s, sides.slots(g)-1, me.user) }
+		if which==SCRIPT_DATA { rule_scripts.io_data(g, a, s) }
+		if which!=NATIVE { return }
+	}
+	let o: [long] = [which, a.writing ? 1 : 0, a.format_version, a.native_timers, archive.left(a)]
+	if a.writing {
+		let n = script.ask(me, script.PART, o)
+		if n<0 {
+			a.ok = false
+			return
+		}
+		let words = array(int(n+7)/8, long(0))
+		script.ask(me, script.BYTES, words)
+		for i in 0..int(n) { push(a.data, int(words[i/8]>>(8*(i%8))&255)) }
+		return
+	}
+	for i in 0..(archive.left(a)+7)/8 {
+		var v: u64 = 0
+		for k in 0..min(8, archive.left(a)-8*i) { v = v|u64(a.data[a.at+8*i+k])<<8*k }
+		push(o, unchecked(long(v)))
+	}
+	let used = script.ask(me, script.PART, o)
+	if used<0 {
+		a.ok = false
+		return
+	}
+	a.at += int(used&0xFFFFFFFF)
+	a.native_timers = int(used>>32)
+}
+
+fn map_fields_field_runs(values: [int]) -> [int] = engine_fields.runs(values)
+
+fn map_fields_field_count(b: map_fields.FieldBoard) { engine_fields.count(_field(b), b.values, b.live) }
+
+
+fn system_registration_touch_save_pools(g: game.Game, me: system_registration.SystemRegistration) -> int {
+	let touch = me.touch_save_pools
+	return touch()
+}
+
+fn system_registration_serialize_state(g: game.Game, me: system_registration.SystemRegistration, a: archive.Archive) -> bool {
+	if let through = me.serialize_state { return through(a)&&a.ok }
+	if g.core.script==none||pairs.the(g.core.script).rules!=none { return false }
+	archive_part(g, a, HOST)
+	return a.ok
+}
+
+fn native_serialize(g: game.Game, me: native.NativeModules, a: archive.Archive) -> bool {
+	if len(me.entries)>0 { return native.transfer(me, a) }
+	archive_part(g, a, NATIVE)
+	return a.ok
+}
+
+// A match without scripts and modules has nothing to say here, and rules in Fledge have no host whose parts count.
+fn _hash_part(g: game.Game, h: digest.Hasher, which: int) {
+	if let me = g.core.script { if me.rules==none { h.at = script.ask(me, script.HASH, [which, h.at]) } }
+}
+
+fn native_native_modules_hash(g: game.Game, me: native.NativeModules, h: digest.Hasher) {
+	if len(me.entries)>0 { native.hash_state(me, h) } else { _hash_part(g, h, NATIVE) }
+}
+
+fn system_registration_hash_state(g: game.Game, me: system_registration.SystemRegistration, h: digest.Hasher) {
+	if let feed = me.hash_state { feed(h) } else { _hash_part(g, h, HOST) }
+}
+
+fn script_engine_script_store_hash(g: game.Game, h: digest.Hasher) {
+	if g.core.script==none { return }
+	if let s = pairs.the(g.core.script).rules {
+		rule_scripts.hash(h, s, pairs.the(g.core.script).user)
+		rule_scripts.hash_data(h, s)
+	} else { _hash_part(g, h, SCRIPTS) }
+}
+
+fn perks_sound_perk_player(h: perks.PerkHand) -> bool = engine_perks.sound_player(_perk_hand(h))
+
+fn perks_sound_summons(state: [long]) -> bool = engine_summons.sound(state)
+
+fn _sound_seats(s: vehicle_seats.VehicleSeatState) -> bool {
+	if len(s.occupants)>MOST_SEATS||s.team<0||s.last_request<0 { return false }
+	let who: [long] = []
+	for k in keys(s.occupants) {
+		if k<=0||s.occupants[k]<=0 { return false }
+		push(who, s.occupants[k])
+	}
+	sort(who)
+	for i in 1..len(who) { if who[i]==who[i-1] { return false } }
+	return true
+}
+
+const MOST_SEATS = 32
+
+fn vehicles_valid(d: vehicles.VehicleDrive) -> bool {
+	return vehicle_controllers.sound_state(d.controller)&&_sound_seats(d.seats)&&vehicle_controllers.valid(d.pilot)&&d.deck>=-1
+}
+
+fn _bits(flags: [bool]) -> int {
+	var v = 0
+	for i in 0..len(flags) { if flags[i] { v = v|1<<i } }
+	return v
+}
+
+fn vehicles_hash_vehicles(g: game.Game, h: digest.Hasher, decks: bool) {
+	let list = vehicles.borrowed_entities(g)
+	digest.narrow(h, len(list))
+	for e in list {
+		let c = pools.get(g.vehicle_drive, e)
+		let s = c.controller
+		digest.entity(h, e)
+		digest.entity(h, c.driver)
+		digest.narrow(h, c.player)
+		digest.narrow(h, c.door_until)
+		if decks { digest.signed_narrow(h, c.deck) }
+		digest.point(h, s.position)
+		digest.point(h, s.velocity)
+		for v in [s.yaw, s.yaw_rate, s.pitch, s.roll, s.steer, s.rpm, s.airspeed, s.sink, s.long_accel, s.track_left, s.track_right] { digest.number(h, v) }
+		digest.signed_narrow(h, s.gear)
+		digest.narrow(h, s.shift_until)
+		digest.narrow(h, s.slip_mask)
+		digest.narrow(h, s.last_tick)
+		digest.narrow(h, _bits([s.grounded, s.drifting, s.stalled, s.initialized, c.autopilot, c.locked]))
+		for v in [c.pilot.throttle, c.pilot.brake, c.pilot.steer] { digest.number(h, v) }
+		digest.narrow(h, _bits([c.pilot.handbrake, c.pilot.shift_up, c.pilot.shift_down]))
+		if c.seats.initialized||len(c.seats.occupants)>0 {
+			let a = archive.writer()
+			persistence.io_seats(a, c.seats)
+			digest.written(h, a.data)
+		}
+	}
+}
+
+fn archive_of_text(s: str) -> archive.Archive {
+	let data: [u8] = []
+	for b in s { push(data, b) }
+	return archive.reader(data)
+}
+
+fn script_engine_tick(g: game.Game, me: script.ScriptEngine) {
+	if let s = me.rules { rule_scripts.tick(g, s) } else { script.ask(me, script.TICK, []) }
+}
+fn script_engine_flush(g: game.Game, me: script.ScriptEngine) { if me.rules==none { script.ask(me, script.FLUSH, []) } }

@@ -1,0 +1,515 @@
+// Groups of characters (nemilib/BehaviorBlackboardEcs.h, BehaviorGroupEcs.h, BehaviorOrganizationEcs.h): what they know together, who leads and who does which task,
+// and who may do what. A group is an entity with a board; its members point to it. All of it is advice: whoever owns tasks and rights checks again.
+// The rules are in whereabouts.fdg, teams.fdg and offices.fdg.
+//
+// GPU-TWIN: exempt. A few characters in a group and a search that depends on each step before.
+use archive
+use ecs
+use ecs_world
+use mind_turns as turns
+use offices
+use teams
+use whereabouts
+use world_saves
+
+const INVALID = 0
+const TOO_MUCH = 1
+const IMPOSSIBLE = 2
+const COMPLETE = 3
+
+// ---- What a group knows ----
+
+value struct MindFact {
+	value: long
+	until: u64 // 0: for ever
+	key: u32
+}
+
+// Never changed in place, like all components here.
+struct MindBoard {
+	revision: u64
+	facts: [MindFact] // by rising keys
+}
+
+struct Groups {
+	turns: turns.Turns
+	boards: ecs_world.Pool[MindBoard]
+	links: ecs_world.Pool[ecs.Entity] // the group of a character
+	teams: ecs_world.Pool[MindTeam]
+	houses: ecs_world.Pool[MindHouse]
+}
+
+fn new_groups(t: turns.Turns) -> Groups {
+	return Groups { turns: t, boards: ecs_world.member(t.world), links: ecs_world.member(t.world), teams: ecs_world.member(t.world), houses: ecs_world.member(t.world) }
+}
+
+fn no_board() -> MindBoard = MindBoard { revision: 0, facts: [] }
+
+fn _first(b: MindBoard) -> long = len(b.facts)>0 ? long(b.facts[0].key) : 1
+
+fn sound_board(b: MindBoard) -> bool = whereabouts.sound_board(long(len(b.facts)), b.revision, _first(b))
+
+fn _place(b: MindBoard, key: long) -> int {
+	var i = 0
+	while i<len(b.facts)&&b.facts[i].key<key { i += 1 }
+	return i
+}
+
+fn _at(b: MindBoard, key: long) -> int {
+	let i = _place(b, key)
+	return i<len(b.facts)&&b.facts[i].key==key ? i : -1
+}
+
+// What is known under a key now.
+fn known(b: MindBoard, key: long, now: u64) -> long? {
+	let i = _at(b, key)
+	if key==0||i<0||b.facts[i].until!=0&&now>=b.facts[i].until { return none }
+	return b.facts[i].value
+}
+
+// The board after a change, or nothing if it may not be.
+fn written(b: MindBoard, expected: u64, fact: MindFact, now: u64) -> MindBoard? {
+	let key = long(fact.key)
+	let there = _at(b, key)>=0
+	if !whereabouts.may_write(long(len(b.facts)), b.revision, _first(b), expected, key, there, fact.until, now) { return none }
+	let next = MindBoard { revision: b.revision+1, facts: copy(b.facts) }
+	let i = _place(b, key)
+	if there { next.facts[i] = fact } else { insert(next.facts, i, fact) }
+	return next
+}
+
+fn erased(b: MindBoard, expected: u64, key: long) -> MindBoard? {
+	let i = _at(b, key)
+	if !whereabouts.may_erase(long(len(b.facts)), b.revision, _first(b), expected, key, i>=0) { return none }
+	let next = MindBoard { revision: b.revision+1, facts: copy(b.facts) }
+	remove(next.facts, i)
+	return next
+}
+
+// The group of a character as its entity, or nobody.
+fn group_of(g: Groups, member: ecs.Entity) -> ecs.Entity {
+	let r = ecs_world.row(g.links, member)
+	return r<0 ? ecs.nobody() : g.links.data[r]
+}
+
+// The board of its group: its row or -1.
+fn board_of(g: Groups, member: ecs.Entity) -> int = ecs_world.row(g.boards, group_of(g, member))
+
+// A member writes on the board of its group. `may` asks who owns the commands: member, group, key.
+fn write(g: Groups, member: ecs.Entity, expected: u64, fact: MindFact, now: u64, may: fn(ecs.Entity, ecs.Entity, long) -> bool) -> bool {
+	let r = board_of(g, member)
+	if r<0||!may(member, group_of(g, member), long(fact.key)) { return false }
+	if let next = written(g.boards.data[r], expected, fact, now) {
+		ecs_world.changes(g.boards, r)
+		g.boards.data[r] = next
+		return true
+	}
+	return false
+}
+
+// Each tick, before anybody reads: what is old goes.
+fn forget(g: Groups, now: u64) {
+	for r in 0..len(g.boards.data) {
+		let b = g.boards.data[r]
+		if !sound_board(b)||b.revision==turns.LAST||!any(b.facts, f => f.until!=0&&now>=f.until) { continue }
+		ecs_world.changes(g.boards, r)
+		g.boards.data[r] = MindBoard { revision: b.revision+1, facts: filter(b.facts, f => f.until==0||now<f.until) }
+	}
+}
+
+fn is_member(g: Groups, group, member: ecs.Entity) -> bool {
+	let all = g.turns.world.entities
+	return ecs_world.alive(all, group)&&ecs_world.alive(all, member)&&ecs_world.has(g.boards, group)&&ecs_world.has(g.links, member)&&ecs.same(group_of(g, member), group)
+}
+
+fn _is(g: Groups, group: ecs.Entity, member: u64) -> bool = is_member(g, group, turns.unpacked(member))
+
+// ---- Who leads and who does what ----
+
+struct MindTeam {
+	plan: [u64] // revision, since, until, goal, leader
+	active: bool
+	duties: [teams.MindDuty]
+}
+
+fn no_team() -> MindTeam = MindTeam { plan: [0, 0, 0, 0, 0], active: false, duties: [] }
+
+// Those who could do something, by rising ids, as numbers that teams.assign takes, and the tasks.
+struct Hands {
+	ids: [u64]
+	fits: [i16]
+	can: [u32]
+}
+struct Jobs {
+	ids: [u64]
+	ranks: [i16]
+}
+
+fn hands() -> Hands = Hands { ids: [], fits: [], can: [] }
+fn jobs() -> Jobs = Jobs { ids: [], ranks: [] }
+
+// `suits`: how well for each task, `tasks`: a bit for each one that it can do.
+fn add_hand(h: Hands, id: u64, leads: int, may_lead: bool, tasks: long, suits: [int]) {
+	for i in 0..6 { push(h.ids, i==0 ? id : 0) }
+	for i in 0..24 { push(h.fits, i==4 ? leads : i==5 ? (may_lead ? 1 : 0) : i>=8&&i-8<len(suits) ? suits[i-8] : 0) }
+	for i in 0..12 { push(h.can, i==3 ? tasks : 0) }
+}
+
+fn add_job(j: Jobs, task: u64, priority: int) {
+	push(j.ids, task)
+	push(j.ids, 0)
+	for i in 0..8 { push(j.ranks, i==4 ? priority : 0) }
+}
+
+// A new plan for a group, for `lasts` ticks. The leader stays unless another is better by more than `margin`. `may` checks the snapshot of the game. Gives one of
+// the four words above.
+fn plan(g: Groups, group: ecs.Entity, now: long, expected, goal, lasts: u64, h: Hands, j: Jobs, margin: int, budget: long, may: fn() -> bool) -> int {
+	let r = ecs_world.row(g.teams, group)
+	if r<0||!ecs_world.has(g.boards, group)||g.teams.data[r].plan[0]!=expected||goal==0||lasts==0||len(h.ids)/6>teams.MEMBERS||len(j.ids)/2>teams.TASKS { return INVALID }
+	for i in 0..len(h.ids)/6 { if !_is(g, group, h.ids[6*i]) { return INVALID } }
+	if !may() { return INVALID }
+	if !turns.use_turn(g.turns, group, now, turns.GROUP, budget) { return TOO_MUCH }
+	let old = g.teams.data[r]
+	let duties = array(len(j.ids)/2, teams.MindDuty { task: 0, member: 0 })
+	let told: [long] = [0, 0]
+	let status = teams.assign(h.ids, h.fits, h.can, j.ids, j.ranks, teams.current(old.plan, old.duties, old.active, u64(now)), old.plan[4], margin, budget, duties, told)
+	if status!=COMPLETE { return status }
+	let next = copy(old.plan)
+	if !teams.publish(next, old.duties, old.active, expected, goal, u64(now), lasts, true, h.ids[6*int(told[0])], duties) { return INVALID }
+	ecs_world.changes(g.teams, r)
+	g.teams.data[r] = MindTeam { plan: next, active: true, duties }
+	return COMPLETE
+}
+
+// The plan of the group of a member while it lasts and while all who are in it belong to the group: the row of the group, or -1.
+fn plan_of(g: Groups, member: ecs.Entity, now: long) -> int {
+	let group = group_of(g, member)
+	let r = ecs_world.row(g.teams, group)
+	if !is_member(g, group, member)||r<0 { return -1 }
+	let t = g.teams.data[r]
+	if !teams.current(t.plan, t.duties, t.active, u64(now))||!_is(g, group, t.plan[4]) { return -1 }
+	return all(t.duties, d => _is(g, group, d.member)) ? r : -1
+}
+
+fn end_plan(g: Groups, group: ecs.Entity, now: long, expected: u64, may: fn() -> bool) -> bool {
+	let r = ecs_world.row(g.teams, group)
+	if r<0||!may() { return false }
+	let old = g.teams.data[r]
+	let next = copy(old.plan)
+	if !teams.clear(next, old.duties, old.active, expected, u64(now)) { return false }
+	ecs_world.changes(g.teams, r)
+	g.teams.data[r] = MindTeam { plan: next, active: false, duties: [] }
+	return true
+}
+
+// ---- Offices ----
+
+// Who should get an office. Only an idea, of the tick `at`.
+value struct MindNominee {
+	member, looked, revision: u64 // revisions of the group and of its offices
+	office, at: long
+	status: int
+	there: bool // whether anybody thought about it yet
+}
+
+fn no_nominee() -> MindNominee = MindNominee { member: 0, looked: 0, revision: 0, office: 0, at: 0, status: INVALID, there: false }
+
+struct MindHouse {
+	own: [u64] // revision, last tick
+	ids: [u32] // 10 for an office: id, the one above or 0
+	big: [u64] // 5 for an office: 1 rights, 2 those it may lend, 3 who is in it, 4 whether somebody is
+	loans: [offices.MindLoan]
+	nominee: MindNominee
+}
+
+fn new_house() -> MindHouse = MindHouse { own: [0, 0], ids: [], big: [], loans: [], nominee: no_nominee() }
+
+// By rising ids.
+fn add_office(h: MindHouse, id, above: long, rights, may_lend, who: u64, filled: bool) {
+	for i in 0..10 { push(h.ids, i==0 ? id : i==1 ? above : 0) }
+	for v in [u64(0), rights, may_lend, who, filled ? 1 : 0] { push(h.big, v) }
+}
+
+fn sound_house(h: MindHouse) -> bool {
+	let n = h.nominee
+	if !offices.sound(h.own, h.ids, h.big, h.loans, len(h.loans))||n.revision>h.own[0]||n.status>COMPLETE { return false }
+	if !n.there&&(n.looked!=0||n.revision!=0||n.at!=0||n.status!=INVALID) { return false }
+	return n.status==COMPLETE ? offices._find(h.ids, n.office)>=0 : n.office==0&&n.member==0
+}
+
+// Whether somebody of the group is in this office and in all above it.
+fn reaches(g: Groups, group: ecs.Entity, h: MindHouse, office: int) -> bool {
+	var i = office
+	for _ in 0..offices.OFFICES {
+		if i<0||!offices._filled(h.big, i)||!_is(g, group, h.big[5*i+3]) { return false }
+		if h.ids[10*i+1]==0 { return true }
+		i = offices._find(h.ids, long(h.ids[10*i+1]))
+	}
+	return false
+}
+
+// Whether a member has all these rights by its office now.
+fn has_right(g: Groups, group, member: ecs.Entity, right: u64, now: long) -> bool {
+	let r = ecs_world.row(g.houses, group)
+	if right==0||r<0||!sound_house(g.houses.data[r])||!is_member(g, group, member) { return false }
+	let h = g.houses.data[r]
+	for i in 0..len(h.ids)/10 {
+		if offices._filled(h.big, i)&&h.big[5*i+3]==turns.packed(member) {
+			return reaches(g, group, h, i)&&offices.rights(h.own, h.ids, h.big, h.loans, long(h.ids[10*i]), u64(now))&right==right
+		}
+	}
+	return false
+}
+
+fn _put(g: Groups, r: int, h: MindHouse) {
+	ecs_world.changes(g.houses, r)
+	g.houses.data[r] = h
+}
+
+// With somebody else in an office, or with nobody; all loans end.
+fn _appointed(h: MindHouse, expected: u64, office: long, somebody: bool, who: u64, now: long) -> MindHouse? {
+	let next = MindHouse { own: copy(h.own), ids: h.ids, big: copy(h.big), loans: [], nominee: h.nominee }
+	return offices.appoint(next.own, next.ids, next.big, h.loans, expected, office, somebody, who, u64(now)) ? next : none
+}
+
+// Whoever governs puts a member into an office, or takes out who is there (`somebody` false).
+fn appoint(g: Groups, group: ecs.Entity, now: long, expected: u64, office: long, somebody: bool, member: ecs.Entity, may: fn() -> bool) -> bool {
+	let r = ecs_world.row(g.houses, group)
+	if r<0||!ecs_world.has(g.boards, group)||somebody&&!is_member(g, group, member)||!may() { return false }
+	if let next = _appointed(g.houses.data[r], expected, office, somebody, turns.packed(member), now) {
+		_put(g, r, next)
+		return true
+	}
+	return false
+}
+
+// Who is in an office lends rights to the one right below.
+fn lend(g: Groups, group, giver: ecs.Entity, now: long, expected: u64, from, to: long, rights, lasts: u64, may: fn() -> bool) -> bool {
+	let r = ecs_world.row(g.houses, group)
+	if r<0||!sound_house(g.houses.data[r]) { return false }
+	let h = g.houses.data[r]
+	let a = offices._find(h.ids, from)
+	let b = offices._find(h.ids, to)
+	if a<0||b<0||!offices._filled(h.big, a)||h.big[5*a+3]!=turns.packed(giver)||!reaches(g, group, h, b)||!may() { return false }
+	let own = copy(h.own)
+	let loans = copy(h.loans)
+	push(loans, offices.MindLoan { to_from: 0, rights: 0, until: 0 })
+	let many = offices.lend(own, h.ids, h.big, loans, len(h.loans), expected, from, to, rights, u64(now), lasts)
+	if many<0 { return false }
+	_put(g, r, MindHouse { own, ids: h.ids, big: h.big, loans: loans[..many], nominee: h.nominee })
+	return true
+}
+
+fn take_back(g: Groups, group: ecs.Entity, now: long, expected: u64, from, to: long, may: fn() -> bool) -> bool {
+	let r = ecs_world.row(g.houses, group)
+	if r<0||!may() { return false }
+	let h = g.houses.data[r]
+	let own = copy(h.own)
+	let i = offices.revoke(own, h.ids, h.big, h.loans, expected, from, to, u64(now))
+	if i<0 { return false }
+	let loans = copy(h.loans)
+	remove(loans, i)
+	_put(g, r, MindHouse { own, ids: h.ids, big: h.big, loans, nominee: h.nominee })
+	return true
+}
+
+// Thinks about who should have an office. `who`, `suits` and `eligible` (a byte each) are those who may, by rising ids.
+fn nominate(g: Groups, group: ecs.Entity, now: long, looked: u64, office: long, who: [u64], suits: [i16], margin: int, budget: long, may: fn() -> bool) -> int {
+	let r = ecs_world.row(g.houses, group)
+	let p = turns.seen_now(g.turns, group, now)
+	if r<0||!sound_house(g.houses.data[r])||p<0||g.turns.thinkers.data[p].revision!=looked||len(who)/2>teams.MEMBERS||budget<=0||budget>131072 { return INVALID }
+	if !g.turns.shared||!turns.use_turn(g.turns, group, now, turns.ORGANIZATION, budget) { return TOO_MUCH }
+	for i in 0..len(who)/2 { if !_is(g, group, who[2*i]) { return INVALID } }
+	let h = g.houses.data[r]
+	var n = no_nominee()
+	if may() {
+		let at: [long] = [0]
+		n.status = offices.propose(h.own, h.ids, h.big, h.loans, office, who, suits, margin, budget, at)
+		if n.status==COMPLETE {
+			n.office = office
+			n.member = who[2*int(at[0])]
+		}
+	}
+	n.looked = looked
+	n.revision = h.own[0]
+	n.at = now
+	n.there = true
+	_put(g, r, MindHouse { own: h.own, ids: h.ids, big: h.big, loans: h.loans, nominee: n })
+	return n.status
+}
+
+// Two numbers of `who` and eight of `suits` for each: its id, how well it suits, whether it may.
+fn add_candidate(who: [u64], suits: [i16], id: u64, suit: int, may: bool) {
+	push(who, id)
+	push(who, 0)
+	for i in 0..8 { push(suits, i==4 ? suit : i==5 ? (may ? 1 : 0) : 0) }
+}
+
+// Gives the office to the one that was thought of in this tick. `may` looks once more and changes nothing.
+fn install(g: Groups, gates: ecs_world.Pool[turns.MindStamp], group: ecs.Entity, now: long, may: fn(MindNominee) -> bool) -> int {
+	let r = ecs_world.row(g.houses, group)
+	let p = ecs_world.row(g.turns.thinkers, group)
+	if r<0||p<0||!sound_house(g.houses.data[r]) { return turns.STALE }
+	let h = g.houses.data[r]
+	let n = h.nominee
+	let revision = g.turns.thinkers.data[p].revision
+	if !n.there||n.at!=now||n.looked!=revision||n.revision!=h.own[0]||n.status!=COMPLETE||!turns.thought(g.turns, group, now, turns.ORGANIZATION)||!_is(g, group, n.member) { return turns.STALE }
+	let gate = ecs_world.row(gates, group)
+	if let next = _appointed(h, n.revision, n.office, true, n.member, now) {
+		if gate<0 { return turns.STALE }
+		return turns.attempt(gates, gate, turns.ORGANIZATION, u64(n.office), now, revision, () => _install(g, r, next, may(n)))
+	}
+	return turns.STALE
+}
+
+fn _install(g: Groups, r: int, next: MindHouse, may: bool) -> bool {
+	if may { _put(g, r, next) }
+	return may
+}
+
+// Whether somebody with this right may tell a member to do a task that the plan gives it.
+fn may_order(g: Groups, group, giver, worker: ecs.Entity, now: long, task, right: u64) -> bool {
+	if task==0||!has_right(g, group, giver, right, now)||!is_member(g, group, worker) { return false }
+	let r = plan_of(g, worker, now)
+	return r>=0&&any(g.teams.data[r].duties, d => d.member==turns.packed(worker)&&d.task==task)
+}
+
+// ---- Saves ----
+
+fn board_part(a: archive.Archive, b: MindBoard) -> MindBoard {
+	if a.writing&&!sound_board(b) {
+		a.ok = false
+		return b
+	}
+	let revision = archive.unsigned(a, b.revision)
+	let many = archive.wide(a, len(b.facts), 4)
+	if !a.ok||many>128 {
+		a.ok = false
+		return b
+	}
+	let facts: [MindFact] = []
+	for i in 0..int(many) {
+		let f = a.writing ? b.facts[i] : MindFact { value: 0, until: 0, key: 0 }
+		let key = archive.wide(a, long(f.key), 4)
+		let value = archive.wide(a, f.value, 8)
+		let until = archive.unsigned(a, f.until)
+		if !a.ok||key<=(i>0 ? long(facts[i-1].key) : 0) {
+			a.ok = false
+			return b
+		}
+		push(facts, MindFact { value, until, key })
+	}
+	let next = MindBoard { revision, facts }
+	if !sound_board(next) { a.ok = false }
+	return next
+}
+
+fn team_part(a: archive.Archive, t: MindTeam) -> MindTeam {
+	if a.writing&&!teams.sound(t.plan, t.duties, t.active) {
+		a.ok = false
+		return t
+	}
+	let plan = map(t.plan, v => archive.unsigned(a, v))
+	let active = archive.flag(a, t.active)
+	let many = archive.wide(a, len(t.duties), 4)
+	if !a.ok||many>teams.TASKS {
+		a.ok = false
+		return t
+	}
+	let duties: [teams.MindDuty] = []
+	for i in 0..int(many) {
+		let task = archive.unsigned(a, a.writing ? t.duties[i].task : 0)
+		push(duties, teams.MindDuty { task, member: archive.unsigned(a, a.writing ? t.duties[i].member : 0) })
+	}
+	if !a.ok||!teams.sound(plan, duties, active) { a.ok = false }
+	return MindTeam { plan, active, duties }
+}
+
+fn house_part(a: archive.Archive, h: MindHouse) -> MindHouse {
+	if a.writing&&!sound_house(h) {
+		a.ok = false
+		return h
+	}
+	let next = new_house()
+	for i in 0..2 { next.own[i] = archive.unsigned(a, h.own[i]) }
+	let many = archive.wide(a, len(h.ids)/10, 4)
+	if !a.ok||many==0||many>offices.OFFICES {
+		a.ok = false
+		return h
+	}
+	for i in 0..int(many) {
+		let id = archive.wide(a, a.writing ? long(h.ids[10*i]) : 0, 4)
+		let above = archive.wide(a, a.writing ? long(h.ids[10*i+1]) : 0, 4)
+		let rights = archive.unsigned(a, a.writing ? h.big[5*i+1] : 0)
+		let lends = archive.unsigned(a, a.writing ? h.big[5*i+2] : 0)
+		let who = archive.unsigned(a, a.writing ? h.big[5*i+3] : 0)
+		add_office(next, id, above, rights, lends, who, archive.flag(a, a.writing&&h.big[5*i+4]!=0))
+	}
+	let lent = archive.wide(a, len(h.loans), 4)
+	if !a.ok||lent>offices.LOANS {
+		a.ok = false
+		return h
+	}
+	for i in 0..int(lent) {
+		let to_from = archive.unsigned(a, a.writing ? h.loans[i].to_from : 0) // the two offices one after the other
+		let rights = archive.unsigned(a, a.writing ? h.loans[i].rights : 0)
+		push(next.loans, offices.MindLoan { to_from, rights, until: archive.unsigned(a, a.writing ? h.loans[i].until : 0) })
+	}
+	let n = h.nominee
+	next.nominee.status = int(archive.wide(a, n.status, 1))
+	next.nominee.office = archive.wide(a, n.office, 4)
+	next.nominee.member = archive.unsigned(a, n.member)
+	next.nominee.looked = archive.unsigned(a, n.looked)
+	next.nominee.revision = archive.unsigned(a, n.revision)
+	next.nominee.at = archive.wide(a, n.at, 4)
+	next.nominee.there = archive.flag(a, n.there)
+	if !a.ok||!sound_house(next) { a.ok = false }
+	return next
+}
+
+fn saved(g: Groups) -> [world_saves.Part] {
+	let w = g.turns.world
+	return [
+		world_saves.Part { name: "ai.blackboard", version: 1, go: a => world_saves.pool(a, w, g.boards, no_board(), (e, b) => board_part(a, b)) },
+		world_saves.Part { name: "ai.blackboard.ref", version: 1, go: a => world_saves.pool(a, w, g.links, ecs.nobody(), (e, to) => archive.entity(a, to)) },
+		world_saves.Part { name: "ai.group.plan", version: 1, go: a => world_saves.pool(a, w, g.teams, no_team(), (e, t) => team_part(a, t)) },
+		world_saves.Part { name: "ai.organization.governance", version: 1, go: a => world_saves.pool(a, w, g.houses, new_house(), (e, h) => house_part(a, h)) }
+	]
+}
+
+test "a group knows, plans and governs" {
+	let w = ecs_world.world()
+	let t = turns.new_turns(w)
+	let g = new_groups(t)
+	let group = ecs_world.create(w.entities)
+	let ann = ecs_world.create(w.entities)
+	let bob = ecs_world.create(w.entities)
+	ecs_world.put(g.boards, group, no_board())
+	ecs_world.put(g.links, ann, group)
+	ecs_world.put(g.links, bob, group)
+	assert write(g, ann, 0, MindFact { value: -5, until: 9, key: 3 }, 4, (m, to, key) => ecs.same(to, group)&&key==3)&&!write(g, bob, 0, MindFact { value: 1, until: 0, key: 4 }, 4, (m, to, key) => true)
+	assert (known(g.boards.data[0], 3, 8)??0)==-5&&(known(g.boards.data[0], 3, 9)??0)==0
+	forget(g, 9)
+	assert len(g.boards.data[0].facts)==0&&g.boards.data[0].revision==2
+	ecs_world.put(g.teams, group, no_team())
+	let h = hands()
+	add_hand(h, turns.packed(ann), 5, true, 1, [3])
+	add_hand(h, turns.packed(bob), 7, true, 1, [9])
+	let j = jobs()
+	add_job(j, 40, 0)
+	assert plan(g, group, 10, 0, 6, 5, h, j, 0, 99, () => true)==COMPLETE&&plan_of(g, ann, 14)==0&&plan_of(g, ann, 15)==-1
+	assert g.teams.data[0].plan[4]==turns.packed(bob)&&g.teams.data[0].duties[0].member==turns.packed(bob)
+	let house = new_house()
+	add_office(house, 1, 0, 7, 2, turns.packed(ann), true)
+	add_office(house, 2, 1, 1, 0, turns.packed(bob), true)
+	ecs_world.put(g.houses, group, house)
+	assert has_right(g, group, ann, 6, 10)&&!has_right(g, group, bob, 3, 10)
+	assert lend(g, group, ann, 10, 0, 1, 2, 2, 5, () => true)&&has_right(g, group, bob, 3, 14)&&!has_right(g, group, bob, 3, 15)
+	assert may_order(g, group, ann, bob, 14, 40, 4)&&!may_order(g, group, bob, ann, 14, 40, 1)
+	let a = archive.writer()
+	for p in saved(g) { p.go(a) }
+	assert appoint(g, group, 11, 1, 1, false, ecs.nobody(), () => true)&&!has_right(g, group, bob, 1, 12)
+	let b = archive.reader(a.data)
+	for p in saved(g) { p.go(b) }
+	assert b.ok&&archive.left(b)==0&&has_right(g, group, bob, 3, 14)
+}

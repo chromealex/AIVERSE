@@ -1,5 +1,6 @@
 #include "engine/buildings/BridgeWorldIntegration.h"
 #include "engine/roads/RoadBridgeAdapter.h"
+#include "engine/roads/RoadModel.h"
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -84,31 +85,18 @@ int main() {
             ]
         })");
         const RoadNetwork net = parseRoadNetwork(netJson, types);
-        const auto geom = buildRoadGeometry(net, types);
-        CHECK(!geom.edges[0].spans.empty(), "elevated curved edge must produce a bridge span");
-        const auto& sp = geom.edges[0].spans[0];
+        const RoadModel model = buildRoadModel(net, types, {});
+        CHECK(!model.geometry.edges[0].spans.empty(), "elevated curved edge must produce a bridge span");
+        CHECK(!roadBridgeRow(net.edges[0], 72.0f, 11.0f, 9.0f).empty(), "RoadBridgeAdapter must generate a valid cable-stayed bridge");
         size_t triCount = 0;
         float maxY = -1e9f, minY = 1e9f;
-        const float cm = 4.0f;
-        const auto br = emitRoadBridgeSpanGeometry(
-            net.edges[0], float(sp.s0.toDouble()), float(sp.s1.toDouble()), cm,
-            1.5f, 1.5f, 11.0f, 9.0f,
-            [&](float s) {
-                const RoadSample r = roadSampleAt(geom.edges[0], fromQ16(int64_t(std::llround(double(s) * 65536.0))));
-                render::float3 t = render::normalize(render::float3{float(r.t.x.toDouble()), 0.f, float(r.t.y.toDouble())});
-                render::float3 n{-t.z, 0.f, t.x};
-                const float yW = float(r.y.toDouble()) / cm;
-                return RoadBridgeSamplePt{{float(r.p.x.toDouble()), yW, float(r.p.y.toDouble())}, t, n, yW};
-            },
-            [&](int /*mat*/, render::float3 pa, render::float3 pb, render::float3 pc,
-                render::float2, render::float2, render::float2, render::float3) {
-                ++triCount;
-                for (const auto& p : {pa, pb, pc}) {
-                    maxY = std::max(maxY, p.y);
-                    minY = std::min(minY, p.y);
-                }
-            });
-        CHECK(bool(br), "RoadBridgeAdapter must generate a valid cable-stayed bridge");
+        for (const auto& piece : model.parts.pieces) {
+            triCount += piece.corners.size() / 24;
+            for (size_t k = 1; k < piece.corners.size(); k += 8) {
+                maxY = std::max(maxY, piece.corners[k]);
+                minY = std::min(minY, piece.corners[k]);
+            }
+        }
         CHECK(triCount > 1500, "cable-stayed bridge on spline road must emit rich ARCHON geometry");
         // Deck is at y = 9/4 = 2.25 world units; cable-stayed pylons must tower well above deck!
         CHECK(maxY > 4.5f, "cable-stayed pylons must rise high above the road deck");

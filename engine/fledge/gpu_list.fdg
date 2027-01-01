@@ -1,0 +1,113 @@
+// The commands of a pass, written straight into the list of a backend (engine/gfx/fledge/Commands.h) without a call of C++ for each. Every
+// function says false if it left the command to the caller: the list is full, or the device has none or takes this one in another way.
+extern fn _of(door: ptr) -> ptr = "nemi_gpu_list"
+extern fn _get(list: ptr, i: int) -> long = "nemi_gpu_get"
+extern fn _set(list: ptr, i: int, v: long) = "nemi_gpu_set"
+extern fn _fill_floats(to: long, data: [f32], bytes: long) = "nemi_gpu_fill"
+extern fn _fill_words(to: long, data: [u32], bytes: long) = "nemi_gpu_fill"
+
+// The commands that all backends know by the same numbers.
+const PIPELINE = 0
+const TEXTURE = 1
+const UNIFORMS = 2
+const VERTICES = 3
+const INDICES = 4
+const DRAW = 5
+const DRAW_INDEXED = 6
+const VIEWPORT = 8
+const SCISSOR = 9
+
+// Places in the list, as Commands.h has them.
+const COUNT = 0
+const USED = 1 // bytes of uniforms
+const BASE = 2 // commands sent before
+const SINCE = 3 // and before the last draw
+const BYTES = 5 // where uniforms go
+const ROOM = 6
+const TAKES = 7 // a bit for each command that may be written here
+const CELLS = 8
+const MOST = 256
+const PLACES = 776 // 8+3*MOST: the command that set a slot last, from 1
+const SLOTS = 64
+
+fn _open(l: ptr, n: long, what: int) -> bool { return n<MOST&&_get(l, TAKES)>>what&1!=0 }
+
+fn _write(l: ptr, n: long, what: int, x, a, b: long) {
+	let at = CELLS+3*int(n)
+	_set(l, at, long(what)|x<<32)
+	_set(l, at+1, a)
+	_set(l, at+2, b)
+	_set(l, COUNT, n+1)
+}
+
+fn set(door: ptr, what: int, x, a, b: long) -> bool {
+	let l = _of(door)
+	let n = _get(l, COUNT)
+	if !_open(l, n, what) { return false }
+	_write(l, n, what, x, a, b)
+	return true
+}
+
+// After it nothing before is replaced.
+fn act(door: ptr, what: int, x, a, b: long) -> bool {
+	let l = _of(door)
+	let n = _get(l, COUNT)
+	if !_open(l, n, what) { return false }
+	_write(l, n, what, x, a, b)
+	_set(l, SINCE, _get(l, BASE)+n+1)
+	return true
+}
+
+// Takes the place of the one before if there was no draw since.
+fn texture(door: ptr, slot, id: int) -> bool {
+	if slot<0||slot>=SLOTS { return false }
+	let l = _of(door)
+	let place = _get(l, PLACES+slot)
+	if place>_get(l, SINCE) {
+		_set(l, CELLS+3*int(place-1-_get(l, BASE))+1, long(id)&0xFFFFFFFF)
+		return true
+	}
+	let n = _get(l, COUNT)
+	if !_open(l, n, TEXTURE) { return false }
+	_write(l, n, TEXTURE, slot, long(id)&0xFFFFFFFF, 0)
+	_set(l, PLACES+slot, _get(l, BASE)+n+1)
+	return true
+}
+
+fn floats(door: ptr, slot: int, data: [f32]) -> bool {
+	let bytes = 4*long(len(data))
+	let to = _uniforms(_of(door), slot, bytes)
+	if to==0 { return false }
+	_fill_floats(to, data, bytes)
+	return true
+}
+
+fn words(door: ptr, slot: int, data: [u32]) -> bool {
+	let bytes = 4*long(len(data))
+	let to = _uniforms(_of(door), slot, bytes)
+	if to==0 { return false }
+	_fill_words(to, data, bytes)
+	return true
+}
+
+// Where the bytes go, 0 if not here. Those set before for the slot are written over if there was no draw since.
+fn _uniforms(l: ptr, slot: int, bytes: long) -> long {
+	if bytes==0||bytes>4096||slot<0||slot>=SLOTS { return 0 }
+	let room = bytes+7&-8
+	let place = _get(l, PLACES+SLOTS+slot)
+	if place>_get(l, SINCE) {
+		let at = CELLS+3*int(place-1-_get(l, BASE))
+		if _get(l, at+2)+7&-8==room {
+			_set(l, at+2, bytes)
+			return _get(l, at+1)
+		}
+	}
+	let n = _get(l, COUNT)
+	let used = _get(l, USED)
+	if !_open(l, n, UNIFORMS)||used+room>_get(l, ROOM) { return 0 }
+	let to = _get(l, BYTES)+used
+	_write(l, n, UNIFORMS, slot, to, bytes)
+	_set(l, USED, used+room)
+	_set(l, PLACES+SLOTS+slot, _get(l, BASE)+n+1)
+	return to
+}

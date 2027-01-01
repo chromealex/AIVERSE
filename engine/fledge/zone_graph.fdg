@@ -1,0 +1,242 @@
+// A world of zones behind doors that open to those who have found something: moving, coming back to a checkpoint, and the proof that nobody can
+// get stuck. A door leads one way. An ability is a bit and stays for good.
+// GPU-TWIN: exempt, one graph at a time. SIMD: exempt, the same
+use graphs
+
+const _MOST_ZONES = 4096
+const _MOST_DOORS = 16384
+const _MOST_STATES = 100000
+
+value struct ZoneRoom {
+	grants: int // abilities, as bits
+	checkpoint, final: bool
+}
+
+value struct ZoneDoor {
+	from, to, needs: int
+}
+
+// A state is one row: the zone, the checkpoint, the abilities, then the zones that were visited, in order.
+const ZONE = 0
+const CHECKPOINT = 1
+const ABILITIES = 2
+const VISITED = 3
+
+fn fits(zones: [ZoneRoom], doors: [ZoneDoor]) -> bool {
+	if len(zones)==0||len(zones)>_MOST_ZONES||len(doors)>_MOST_DOORS { return false }
+	let pairs: [int] = []
+	for d in doors {
+		if d.from<0||d.from>=len(zones)||d.to<0||d.to>=len(zones)||d.from==d.to { return false }
+		push(pairs, d.from*_MOST_ZONES+d.to)
+	}
+	sort(pairs)
+	for i in 1..len(pairs) {
+		if pairs[i]==pairs[i-1] { return false }
+	}
+	return true
+}
+
+fn state_fits(s: [int]) -> bool {
+	if len(s)<=VISITED||len(s)>VISITED+_MOST_ZONES { return false }
+	var zone = false
+	var checkpoint = false
+	for i in VISITED..len(s) {
+		if s[i]<0||s[i]>=_MOST_ZONES||i>VISITED&&s[i]<=s[i-1] { return false }
+		if s[i]==s[ZONE] { zone = true }
+		if s[i]==s[CHECKPOINT] { checkpoint = true }
+	}
+	return zone&&checkpoint
+}
+
+fn belongs(zones: [ZoneRoom], doors: [ZoneDoor], s: [int]) -> bool {
+	if !fits(zones, doors)||!state_fits(s)||s[len(s)-1]>=len(zones)||!zones[s[CHECKPOINT]].checkpoint { return false }
+	var grants = 0
+	for i in VISITED..len(s) { grants |= zones[s[i]].grants }
+	return (s[ABILITIES]&grants)==grants
+}
+
+fn _entered(zones: [ZoneRoom], s: [int], zone: int) -> [int] {
+	let z = zones[zone]
+	let out = [zone, z.checkpoint ? zone : s[CHECKPOINT], s[ABILITIES]|z.grants]
+	var put = false
+	for i in VISITED..len(s) {
+		if !put&&s[i]>=zone {
+			put = true
+			if s[i]>zone { push(out, zone) }
+		}
+		push(out, s[i])
+	}
+	if !put { push(out, zone) }
+	return out
+}
+
+// These three give the new state, or nothing if it may not be.
+fn begin(zones: [ZoneRoom], doors: [ZoneDoor], start, abilities: int) -> [int] {
+	if !fits(zones, doors)||start<0||start>=len(zones)||!zones[start].checkpoint { return [] }
+	return _entered(zones, [start, start, abilities], start)
+}
+
+fn move(zones: [ZoneRoom], doors: [ZoneDoor], s: [int], to: int) -> [int] {
+	if !belongs(zones, doors, s)||to<0||to>=len(zones)||zones[s[ZONE]].final { return [] }
+	for d in doors {
+		if d.from==s[ZONE]&&d.to==to&&(s[ABILITIES]&d.needs)==d.needs { return _entered(zones, s, to) }
+	}
+	return []
+}
+
+fn respawn(zones: [ZoneRoom], doors: [ZoneDoor], s: [int]) -> [int] {
+	if !belongs(zones, doors, s)||zones[s[ZONE]].final { return [] }
+	let out = copy(s)
+	out[ZONE] = s[CHECKPOINT]
+	return out
+}
+
+// The sequence is not part of the proof key. Keep it alongside the
+// existing packed row so the archive and exported row format stay stable.
+struct ZoneState {
+	row: [int]
+	last_command: u64
+}
+
+fn begin_zones(zones: [ZoneRoom], doors: [ZoneDoor], start, abilities: int) -> ZoneState? {
+	let row = begin(zones, doors, start, abilities)
+	if len(row)==0 { return none }
+	return ZoneState {row, last_command: 0}
+}
+
+fn _commit(s: ZoneState, row: [int], sequence: u64) -> bool {
+	if len(row)==0 { return false }
+	s.row = row
+	s.last_command = sequence
+	return true
+}
+
+fn move_zone(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, to: int, sequence: u64) -> bool {
+	if sequence<=s.last_command { return false }
+	return _commit(s, move(zones, doors, s.row, to), sequence)
+}
+
+fn respawn_zone(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, sequence: u64) -> bool {
+	if sequence<=s.last_command { return false }
+	return _commit(s, respawn(zones, doors, s.row), sequence)
+}
+
+const SAFE = 0
+const STUCK = 1
+const NO_FINAL = 2
+const INVALID = 3
+const TOO_MANY = 4
+
+value struct _Spot {
+	zone, abilities, checkpoint: int
+}
+
+fn _key(s: _Spot) -> long = (long(s.abilities)&4294967295)*16777216+long(s.zone*_MOST_ZONES+s.checkpoint)
+
+// Tries every zone with every set of abilities and every checkpoint that can be reached. The answer: what was found, how many states there are, and if one
+// can get stuck, the way there: zone, abilities, checkpoint of each step. `respawns`: the player can always go back to the checkpoint.
+fn prove(zones: [ZoneRoom], doors: [ZoneDoor], start: [int], respawns: bool, budget: long) -> [int] {
+	if !belongs(zones, doors, start)||budget<1||budget>_MOST_STATES { return [INVALID, 0] }
+	let first = _Spot { zone: start[ZONE], abilities: start[ABILITIES], checkpoint: start[CHECKPOINT] }
+	let states = [first]
+	let parent = [0]
+	let ids: {long: int} = {}
+	ids[_key(first)] = 0
+	let back: [[int]] = [[]]
+	let ways: [[int]] = []
+	for _ in zones { push(ways, []) }
+	for i in 0..len(doors) { push(ways[doors[i].from], i) }
+	var at = 0
+	while at<len(states) {
+		let now = states[at]
+		if !zones[now.zone].final {
+			let to: [int] = []
+			for i in ways[now.zone] {
+				if (now.abilities&doors[i].needs)==doors[i].needs { push(to, doors[i].to) }
+			}
+			if respawns&&now.zone!=now.checkpoint { push(to, now.checkpoint) }
+			sort(to)
+			for i in 0..len(to) {
+				if i>0&&to[i]==to[i-1] { continue }
+				let z = zones[to[i]]
+				let next = _Spot { zone: to[i], abilities: now.abilities|z.grants, checkpoint: z.checkpoint ? to[i] : now.checkpoint }
+				var id = get(ids, _key(next), -1)
+				if id<0 {
+					if long(len(states))==budget { return [TOO_MANY, len(states)] }
+					id = len(states)
+					ids[_key(next)] = id
+					push(states, next)
+					push(parent, at)
+					push(back, [])
+				}
+				push(back[id], at)
+			}
+		}
+		at++
+	}
+	// Backwards from all final states at once: from one more state that each of them leads to.
+	let ends: [int] = []
+	for i in 0..len(states) {
+		if zones[states[i].zone].final { push(ends, i) }
+	}
+	if len(ends)==0 { return [NO_FINAL, len(states)] }
+	push(back, ends)
+	var far: [long] = []
+	if let f = graphs.bfs(back, len(states)) { far = f.distance }
+	else { return [INVALID, 0] }
+	for i in 0..len(far)-1 {
+		if far[i]!=graphs.INFINITE { continue }
+		let way: [int] = []
+		var step = i
+		while true {
+			push(way, step)
+			if step==0 { break }
+			step = parent[step]
+		}
+		let out = [STUCK, len(states)]
+		for k in 0..len(way) {
+			let s = states[way[len(way)-1-k]]
+			push(out, s.zone)
+			push(out, s.abilities)
+			push(out, s.checkpoint)
+		}
+		return out
+	}
+	return [SAFE, len(states)]
+}
+
+value struct ZoneWitness {
+	zone, abilities, checkpoint: int
+}
+
+struct ZoneProof {
+	status, explored: int
+	path: [ZoneWitness]
+}
+
+// The row API returns triples in order from the start to the first
+// reachable state that cannot reach a final zone.
+fn prove_zones(zones: [ZoneRoom], doors: [ZoneDoor], s: ZoneState, respawns: bool, budget: long) -> ZoneProof {
+	let result = prove(zones, doors, s.row, respawns, budget)
+	let path: [ZoneWitness] = []
+	var i = 2
+	while i<len(result) {
+		push(path, ZoneWitness {zone: result[i], abilities: result[i+1], checkpoint: result[i+2]})
+		i += 3
+	}
+	return ZoneProof {status: result[0], explored: result[1], path}
+}
+
+fn _said(s: [int]) -> str = join(map(s, x => str(x)), " ")
+
+test "zones" {
+	let zones = [ZoneRoom { grants: 0, checkpoint: true, final: false }, ZoneRoom { grants: 1, checkpoint: false, final: false }, ZoneRoom { grants: 0, checkpoint: false, final: true }]
+	let doors = [ZoneDoor { from: 0, to: 1, needs: 0 }, ZoneDoor { from: 0, to: 2, needs: 1 }]
+	let s = begin(zones, doors, 0, 0)
+	assert _said(s)=="0 0 0 0"&&len(move(zones, doors, s, 2))==0
+	let far = move(zones, doors, s, 1)
+	assert _said(far)=="1 0 1 0 1"&&_said(respawn(zones, doors, far))=="0 0 1 0 1"
+	assert _said(prove(zones, doors, s, false, 1000))=="2 2"
+	assert _said(prove(zones, doors, s, true, 1000))=="0 4"
+	assert _said(prove(zones, doors, s, true, 2))=="4 2"
+}

@@ -1,0 +1,88 @@
+// Samplers. There is one object for equal descriptions: a bind group is known by the objects in it.
+use js
+use web/state as s
+use webgpu as gpu
+
+// Bits of a sampler that a texture asks for by itself
+const LINEAR = 1
+const REPEAT = 2
+const MIPS = 4
+const COMPARE = 8
+const PLAIN = 16 // its texels cannot be filtered
+
+fn _make(d: s.Device, text: str, compare: bool) -> int {
+	let have = get(d.described, text, -1)
+	if have>=0 { return have }
+	let how = s.made(text)
+	push(d.made, s.SamplerObject { gpu: gpu.device_create_sampler_all(d.gpu, how), serial: s.serial(d), compare })
+	js.release(how)
+	d.described[text] = len(d.made)-1
+	return len(d.made)-1
+}
+
+fn _filter(linear: bool) -> str { return linear ? "linear" : "nearest" }
+
+fn _modes(u, v, w: str) -> str { return $"'addressModeU':'{u}','addressModeV':'{v}','addressModeW':'{w}'" }
+
+// Place in d.made.
+fn common(d: s.Device, bits: int) -> int {
+	if d.common[bits]>=0 { return d.common[bits] }
+	let mode = (bits&REPEAT)!=0 ? "repeat" : "clamp-to-edge"
+	let compare = (bits&COMPARE)!=0
+	let linear = (bits&PLAIN)==0&&(bits&(LINEAR|COMPARE))!=0
+	let mips = (bits&MIPS)!=0
+	let filter = _filter(linear)
+	let most = mips ? "" : ",'lodMaxClamp':0"
+	let against = compare ? ",'compare':'less-equal'" : ""
+	let text = $"{{{_modes(mode, mode, mode)},'magFilter':'{filter}','minFilter':'{filter}','mipmapFilter':'{_filter(linear&&mips)}'{most}{against}}}"
+	d.common[bits] = _make(d, text, compare)
+	return d.common[bits]
+}
+
+fn of_texture(t: s.Texture, compare, plain: bool) -> int {
+	return (t.linear ? LINEAR : 0)|(t.repeat ? REPEAT : 0)|(t.mips>1 ? MIPS : 0)|(compare ? COMPARE : 0)|(plain&&!compare ? PLAIN : 0)
+}
+
+fn _mode(m: int) -> str { return m==1 ? "repeat" : m==2 ? "mirror-repeat" : "clamp-to-edge" }
+
+fn _compare(f: int) -> str {
+	return match f {
+		0 => "never"
+		1 => "less"
+		2 => "less-equal"
+		3 => "equal"
+		4 => "greater"
+		5 => "greater-equal"
+		6 => "not-equal"
+		_ => "always"
+	}
+}
+
+// Row: linear when smaller, larger, SamplerMipFilter, the three address modes, least and most level, anisotropy, compares, how.
+fn create(d: s.Device, row: ptr) -> int {
+	let small = s.flag_at(row, 0)
+	let large = s.flag_at(row, 1)
+	let mips = s.int_at(row, 2)
+	let least = s.float_at(row, 6)
+	let most = mips==0 ? least : s.float_at(row, 7)
+	let compare = s.flag_at(row, 9)
+	// Anisotropy needs every filter to be linear.
+	let steps = small&&large&&mips==2 ? int(min(16.0, max(1.0, s.float_at(row, 8)))) : 1
+	let modes = _modes(_mode(s.int_at(row, 3)), _mode(s.int_at(row, 4)), _mode(s.int_at(row, 5)))
+	let against = compare ? ",'compare':'"+_compare(s.int_at(row, 10))+"'" : ""
+	let text = $"{{{modes},'minFilter':'{_filter(small)}','magFilter':'{_filter(large)}','mipmapFilter':'{_filter(mips==2)}','lodMinClamp':{s.number(least)},'lodMaxClamp':{s.number(most)},'maxAnisotropy':{steps}{against}}}"
+	let i = s.take(d.sampler_ids)
+	if i==len(d.samplers) { push(d.samplers, 0) }
+	d.samplers[i] = _make(d, text, compare)
+	return d.sampler_ids.ids[i]
+}
+
+fn destroy(d: s.Device, id: int) {
+	let i = s.find(d.sampler_ids, id)
+	if i<0 { return }
+	s.free(d.sampler_ids, i)
+	for k in 0..s.TEXTURE_SLOTS {
+		if d.bound_samplers[k]==id { d.bound_samplers[k] = 0 }
+	}
+	d.known.groups = false
+}

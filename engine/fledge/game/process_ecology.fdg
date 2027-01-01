@@ -1,0 +1,339 @@
+// TerraWeaveForestEcology.h and EvolvePlanetForestEcology.h.
+// GPU-TWIN and SIMD exempt for serial archives and order-dependent births.
+use forest
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/num
+use game/pairs
+use game/process_deadwood as deadwood
+use game/process_forest_authority as authority
+use game/process_forest_config as policy
+use game/process_frame as frames
+use game/process_roots as roots
+use game/process_water as water
+use game/surface
+use game/vec
+use nature_falls as terra
+use planet_sites
+use processes
+use game/persistent_ecs as kept
+use plant_soil as soil
+
+const ID = "terraweave.forest_ecology"
+
+struct State {
+	version: int
+	initial,last,cursor,revision: u64
+	initialized: bool
+	plants: [forest.ForestLife]
+}
+
+struct Runtime { state: State? }
+
+fn fresh() -> State = State {version:1,initial:0,last:0,cursor:0,revision:0,initialized:false,plants:[]}
+
+fn clone(x: State) -> State = State {
+	version:x.version,initial:x.initial,last:x.last,cursor:x.cursor,revision:x.revision,
+	initialized:x.initialized,plants:copy(x.plants)
+}
+
+fn valid(x: State) -> bool =
+	(x.version==1||x.version==2)&&len(x.plants)<=262144&&(!x.initialized||x.last>=x.initial)&&
+	forest.good_lives(x.plants,x.version==2,x.initialized,x.last)
+
+fn _life(a: ar.Archive,l: forest.ForestLife,lineage: bool) -> forest.ForestLife {
+	let species = ar.half(a,l.id.species)
+	let key = ar.unsigned(a,l.id.key)
+	var out = forest._new_life(soil.PlantId {species,key},ar.unsigned(a,l.seen))
+	out.shade = ar.unsigned(a,l.shade)
+	out.flood = ar.unsigned(a,l.flood)
+	out.drought = ar.unsigned(a,l.drought)
+	out.sown = ar.unsigned(a,l.sown)
+	out.dead = ar.flag(a,l.dead)
+	out.sapling = ar.flag(a,l.sapling)
+	if lineage {
+		out.parent = ar.unsigned(a,l.parent)
+		out.generation = u32(ar.half(a,l.generation))
+		out.ripens = u32(ar.half(a,l.ripens))
+		out.drinks = u32(ar.half(a,l.drinks))
+		out.settled = ar.flag(a,l.settled)
+	}
+	return out
+}
+
+fn io(a: ar.Archive,x: State) -> State {
+	let out = fresh()
+	let version = ar.half(a,x.version)
+	out.initial = ar.unsigned(a,x.initial)
+	out.last = ar.unsigned(a,x.last)
+	out.cursor = ar.unsigned(a,x.cursor)
+	out.revision = ar.unsigned(a,x.revision)
+	out.initialized = ar.flag(a,x.initialized)
+	if version!=1&&version!=2 {
+		ar.fail(a)
+		return out
+	}
+	out.version = int(version)
+	let n = ar.count(a,len(x.plants),out.version==2 ? 75 : 54)
+	if !a.ok||n>262144 {
+		ar.fail(a)
+		return out
+	}
+	let blank = forest._new_life(soil.PlantId {species:0,key:0},0)
+	for i in 0..n {
+		if !a.ok { break }
+		push(out.plants,_life(a,a.writing ? x.plants[i] : blank,out.version==2))
+	}
+	if !a.writing&&a.ok&&!valid(out) { ar.fail(a) }
+	return out
+}
+
+fn _set(r: Runtime,x: State?) { r.state = x }
+
+fn install(r: run.Run) -> Runtime! {
+	if kept._find(r.parts,ID)>=0 { fail("planet forest ecology already installed") }
+	let p = Runtime {state:fresh()}
+	kept.resource(r.parts,ID,1,()=>p.state,x=>_set(p,x),fresh,io)
+	return p
+}
+
+struct Outcome {
+	state: State
+	land: terra.Land
+	delivery: roots.Delivery
+	wood: deadwood.Resource?
+	born: [roots.Binding]
+	died,changed: [soil.PlantId]
+	evaluated: int
+}
+
+struct _Geometry {
+	g: game.Game
+	s: surface.Surface
+	ground,born: [roots.Binding]
+	crowns: [forest._Crown]
+	plants: [terra.Rooted]
+	retired: [roots.Record]
+	harvested: fn(soil.PlantId)->bool
+	comparisons: int
+}
+
+const LIMIT = 4194304
+
+fn _light(x: _Geometry,i,sun: int) -> int {
+	let origin = x.ground[i]
+	let p = x.plants[i]
+	let top = long(p.planted)+long(p.roots.radius)*(p.roots.kind==soil.TREE ? 6 : 2)
+	var blocked: long = 0
+	for c in x.crowns {
+		let other = x.ground[c.plant]
+		if c.plant==i||origin.body_id!=other.body_id { continue }
+		x.comparisons += 1
+		if x.comparisons>LIMIT { return -1 }
+		let d = surface.ground_dist(x.s,origin.planted,other.planted)
+		blocked = min(900,blocked+planet_sites.shade(c.radius,d,c.tree,c.top>=top))
+	}
+	return int(long(sun)*(1000-blocked)/1000)
+}
+
+fn _recruit(x: _Geometry,i: int,key: u64,dx,dz: long) -> roots.Binding? {
+	let p = x.ground[i]
+	let id = soil.PlantId {species:p.id.species,key}
+	if any(x.retired,r=>roots._same(r.fall.id,id))||x.harvested(id) { return none }
+	let f = frames.frame(x.s,p.planted)?
+	let radius = x.s.bodies[f.body].radius
+	let axes = [f.up.x,f.up.y,f.up.z,f.east.x,f.east.y,f.east.z,f.south.x,f.south.y,f.south.z]
+	let dir = array(3,num.zero())
+	if !planet_sites.lands(axes,radius,dx,dz,dir) { return none }
+	let v = vec.V3 {x:dir[0],y:dir[1],z:dir[2]}
+	let point = surface.project(x.s,surface.anchor(f.body)+v*radius,num.zero())
+	let resolved = frames.frame(x.s,point)?
+	if resolved.body!=f.body { return none }
+	let spacing = num.ratio(120,100)
+	for other in x.ground {
+		if other.body_id!=p.body_id { continue }
+		x.comparisons += 1
+		if x.comparisons>LIMIT||surface.ground_dist(x.s,point,other.planted)<spacing { return none }
+	}
+	for other in x.born {
+		if other.body_id==p.body_id&&surface.ground_dist(x.s,point,other.planted)<spacing { return none }
+	}
+	let shore = water.shore(x.g,x.s,point,num.zero(),0,0,0)?
+	if shore.water.submerged { return none }
+	return roots.Binding {id,body_id:p.body_id,planted:point}
+}
+
+fn _spot(x: _Geometry,i: int,key: u64,dx,dz: long) -> forest.ForestSpot {
+	if let b = _recruit(x,i,key,dx,dz) {
+		push(x.born,b)
+		return forest.ForestSpot {x:0,z:0,ground:roots._cm(surface.altitude(x.s,b.planted)),good:true}
+	}
+	return forest.ForestSpot {x:0,z:0,ground:0,good:false}
+}
+
+fn _as_plant(p: terra.Rooted,i: int) -> forest.ForestPlant = forest.ForestPlant {
+	care:p.care,id:p.id,x:p.x,z:p.z,ground:p.planted,roots:p.roots.radius,kind:p.roots.kind,from:i,fallen:p.fallen,born:false
+}
+
+fn _rooted(p: forest.ForestPlant,source: terra.Rooted) -> terra.Rooted {
+	var out = source
+	if p.born {
+		out = authority.fresh()
+		out.id = p.id
+		out.roots = source.roots
+		out.planted = p.ground
+		out.x = p.x
+		out.z = p.z
+	}
+	out.care = p.care
+	return out
+}
+
+fn _known_dead(state: State,id: soil.PlantId) -> bool {
+	let i = pairs.lower_by(state.plants,id,(a,b)=>forest.plant_before(a.id,b))
+	return i<len(state.plants)&&roots._same(state.plants[i].id,id)&&state.plants[i].dead
+}
+
+fn _step(x: _Geometry,out: Outcome,cfg: policy.Config,now: u64,weather: [forest.ForestWeather]) -> bool {
+	let n = len(x.plants)
+	let state = out.state
+	let rules = forest.ForestRules {every:cfg.growth,slice:256,most:cfg.maximum,births:8,water:250,food:250,mapped:true}
+	let plants = array(n+rules.births,_as_plant(authority.fresh(),0))
+	for i in 0..n {
+		let p = x.plants[i]
+		if p.roots.kind==soil.GRASS&&(p.fallen||p.roots.radius!=0||p.roots.depth!=0||p.roots.shows!=0||p.roots.falls!=0||p.roots.parts!=0) { return false }
+		plants[i] = _as_plant(p,i)
+		if p.fallen||p.roots.kind==soil.GRASS||_known_dead(state,p.id) { continue }
+		for kind in cfg.species {
+			if kind.species==p.id.species { push(x.crowns,forest._crown_of(plants[i],i,kind.crown)) }
+		}
+	}
+	let after = array(len(plants),forest._new_life(soil.PlantId {species:0,key:0},0))
+	let report = array(forest.REPORT,long(0))
+	let marks = array(rules.slice,-1)
+	let places = forest.Places {
+		weather:i=>weather[i],ground:(a,b)=>soil.NOWHERE,light:(i,sun)=>_light(x,i,sun),
+		spot:(i,key,dx,dz)=>_spot(x,i,key,dx,dz)
+	}
+	let since = state.revision==0 ? state.initial : now
+	forest.step(plants,n,state.plants,after,cfg.species,rules,now,since,state.cursor,places,marks,report)
+	if report[forest.FAULT]!=forest.FINE||report[forest.BIRTHS]!=len(out.born)||x.comparisons>LIMIT { return false }
+	out.evaluated = int(report[forest.LOOKED])
+	for mark in marks {
+		if mark<0 { continue }
+		let id = x.plants[mark/4].id
+		if mark&forest.DIED!=0 { push(out.died,id) }
+		if mark&forest.CHANGED!=0 { push(out.changed,id) }
+	}
+	let count = int(report[forest.PLANTS])
+	state.plants = after[..count]
+	state.cursor = u64(report[forest.NEXT])
+	state.last = now
+	if n>0 {
+		if report[forest.INHERITED]!=0 { state.version = 2 }
+		state.revision += 1
+	}
+	let rows: [terra.Rooted] = []
+	for i in 0..count { push(rows,_rooted(plants[i],x.plants[plants[i].from])) }
+	out.land.plants = rows
+	return true
+}
+
+fn _position(rows: [roots.Binding],id: soil.PlantId) -> int =
+	pairs.lower_by(rows,id,(a,b)=>forest.plant_before(a.id,b))
+
+fn _deaths(out: Outcome,s: surface.Surface,tick: long) -> bool {
+	let plants = out.land.plants
+	let bindings = out.delivery.bindings
+	let state = out.state
+	let expired: [soil.PlantId] = []
+	for id in out.died {
+		let i = pairs.lower_by(plants,id,(a,b)=>forest.plant_before(a.id,b))
+		if i>=len(plants)||!roots._same(plants[i].id,id) { return false }
+		let p = plants[i]
+		if p.roots.kind==soil.GRASS {
+			push(expired,id)
+		} else if let w = out.wood {
+			let j = _position(bindings,id)
+			if j>=len(bindings)||!deadwood.seed(w,s,p,bindings[j],tick) { return false }
+		}
+	}
+	if len(expired)==0 { return true }
+	let next = state.plants[int(state.cursor)].id
+	let keep: fn(soil.PlantId)->bool = id=>!any(expired,e=>roots._same(id,e))
+	out.land.plants = filter(plants,p=>keep(p.id))
+	out.delivery.bindings = filter(bindings,b=>keep(b.id))
+	state.plants = filter(state.plants,p=>keep(p.id))
+	let index = pairs.lower_by(state.plants,next,(a,b)=>forest.plant_before(a.id,b))
+	state.cursor = index==len(state.plants) ? u64(0) : u64(index)
+	return true
+}
+
+// Return a staged result so rejection in any following phase can discard it.
+// The caller resolves the climate in one pass over projected root positions.
+fn advance(g: game.Game,s: surface.Surface,state: State,land: terra.Land,delivery: roots.Delivery,
+	wood: deadwood.Resource?,cfg: policy.Config,tick: long,
+	climate: fn([roots.Binding],[forest.ForestWeather])->[forest.ForestWeather]?,harvested: fn(soil.PlantId)->bool) -> Outcome? {
+	let n = len(land.plants)
+	if tick<0||tick>=processes.NEVER||s.tab==none||n!=len(delivery.bindings)||n>roots.MAX_BINDINGS||
+		cfg.growth<1||cfg.growth>100000||cfg.maximum<1||cfg.maximum>roots.MAX_BINDINGS { return none }
+	let now = u64(tick)
+	if state.initialized&&now<state.last { return none }
+	let out = Outcome {
+		state:clone(state),land:terra.Land {revision:land.revision,ground:land.ground,plants:copy(land.plants)},
+		delivery:roots.Delivery {bindings:roots._sorted(delivery.bindings),events:map(delivery.events,
+			r=>roots.Record {fall:roots._clone(r.fall),acknowledged:r.acknowledged})},
+		wood:none,born:[],died:[],changed:[],evaluated:0
+	}
+	if let w = wood {
+		if !deadwood.valid(w,s) { return none }
+		out.wood = deadwood.clone(w)
+	}
+	if state.initialized&&now-state.last<u64(cfg.growth) { return out }
+	if !valid(state)||n>cfg.maximum||len(state.plants)>cfg.maximum||len(cfg.species)==0||len(cfg.species)>64 { return none }
+	for i in 0..len(cfg.species) {
+		let t = cfg.species[i]
+		if !forest.good_species(t)||any(cfg.species[..i],v=>v.species==t.species) { return none }
+	}
+	let rows = out.delivery.bindings
+	let ground: [roots.Binding] = []
+	let base: [forest.ForestWeather] = []
+	let seen = array(n,false)
+	for p in land.plants {
+		let j = _position(rows,p.id)
+		if j>=n||seen[j]||!roots._same(rows[j].id,p.id)||harvested(p.id) { return none }
+		seen[j] = true
+		let b = rows[j]
+		if roots._frame(s,b)==none { return none }
+		push(ground,roots.Binding {id:p.id,body_id:b.body_id,planted:surface.project(s,b.planted,num.zero())})
+		var food = int(p.care.food)
+		if let w = wood { food = w.baseline }
+		push(base,forest.ForestWeather {sun:1000,flood:0,water:int(p.care.water),food})
+	}
+	let weather = climate(ground,base)?
+	if len(weather)!=n { return none }
+	if let w = wood {
+		for i in 0..n {
+			var c = weather[i]
+			c.food = deadwood.fertility(w,s,rows[_position(rows,ground[i].id)],c.food)
+			weather[i] = c
+		}
+	}
+	if !state.initialized {
+		out.state.initialized = true
+		out.state.initial = now
+		out.state.last = now
+		return out
+	}
+	if state.revision==18446744073709551615 { return none }
+	let geo = _Geometry {g,s,ground,born:out.born,crowns:[],plants:land.plants,retired:delivery.events,harvested,comparisons:0}
+	if !_step(geo,out,cfg,now,weather)||!_deaths(out,s,tick) { return none }
+	if len(out.changed)+len(out.born)+len(out.died)>0 {
+		if land.revision==18446744073709551615 { return none }
+		out.land.revision += 1
+	} else { out.land.plants = copy(land.plants) }
+	for b in out.born { push(out.delivery.bindings,b) }
+	sort_by(out.delivery.bindings,(a,b)=>forest.plant_before(a.id,b.id))
+	return out
+}

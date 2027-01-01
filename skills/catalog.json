@@ -14,7 +14,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "rewarded",
         "ads",
@@ -35,7 +35,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "album",
         "collection",
@@ -59,7 +59,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "raid",
         "revenge",
@@ -213,7 +213,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "event",
         "событ",
@@ -271,7 +271,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "queue",
         "crafting",
@@ -293,7 +293,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "chest",
         "loot",
@@ -315,7 +315,7 @@
         "meta-ratings"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "matchmaking",
         "матчмейкинг",
@@ -336,7 +336,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "notification",
         "badge",
@@ -357,7 +357,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "chain",
         "цепочк"
@@ -377,7 +377,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "offline",
         "income",
@@ -426,7 +426,7 @@
         "meta-progression"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "quest",
         "квест",
@@ -447,7 +447,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "elo",
         "glicko",
@@ -469,7 +469,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "referral",
         "promo",
@@ -491,7 +491,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_rewards.fdg",
       "keywords": [
         "research",
         "prestige",
@@ -534,7 +534,7 @@
         "meta-economy"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/Social.h",
+      "source": "engine/meta/Service.h",
       "keywords": [
         "leaderboard",
         "ranking",
@@ -604,7 +604,7 @@
         "meta-clans"
       ],
       "backendDependencies": [],
-      "source": "engine/meta/LiveOps.h",
+      "source": "engine/fledge/meta_contests.fdg",
       "keywords": [
         "clanwar",
         "войн"
@@ -978,7 +978,7 @@
       "package": null,
       "path": "skills/visuals/nemi-autolod/SKILL.md",
       "domain": "workflow",
-      "summary": "Static model LOD generation with meshoptimizer and LOD transitions in the renderer",
+      "summary": "Static model LOD generation with the Fledge simplifier and LOD transitions in the renderer",
       "side": "tools",
       "runtime": "none",
       "target": null,
@@ -1188,7 +1188,9 @@
       "runtime": "header",
       "target": "NEMI::lib_big_numbers",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/strategy/BigNumber.h",
       "keywords": [],
@@ -1359,7 +1361,7 @@
       "target": null,
       "dependencies": [],
       "backendDependencies": [],
-      "source": "engine/game/MechAI.cpp",
+      "source": "engine/fledge/game/computer_player.fdg",
       "keywords": [
         "bot",
         "bots",
@@ -2028,7 +2030,9 @@
       "runtime": "header",
       "target": "NEMI::lib_camera",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Camera.h",
       "keywords": [
@@ -2838,7 +2842,9 @@
       "runtime": "header",
       "target": "NEMI::lib_configuration",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Configuration.h",
       "keywords": [],
@@ -2856,7 +2862,9 @@
       "dependencies": [
         "nemi-diagnostics"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/gameplay/Construction.h",
       "keywords": [],
@@ -3162,7 +3170,9 @@
       "runtime": "header",
       "target": "NEMI::lib_diagnostics",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Diagnostics.h",
       "keywords": [],
@@ -4173,17 +4183,16 @@
     },
     {
       "id": "nemi-geometry-algorithms",
-      "package": "geometry-algorithms",
+      "package": null,
       "path": "skills/core/nemi-geometry-algorithms/SKILL.md",
-      "domain": "gameplay",
-      "summary": "Planar geometry, triangulation, Voronoi, 3D ray and primitive distance/overlap queries",
-      "side": "simulation",
-      "runtime": "header",
-      "target": "NEMI::lib_geometry_algorithms",
+      "domain": "workflow",
+      "summary": "Hulls, triangulation, clipping, Voronoi, rays, distances, overlaps, contacts and sweeps, with the package geometry of Fledge",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
       "dependencies": [],
       "backendDependencies": [],
-      "requiresOwner": null,
-      "source": "libraries/include/nemilib/algorithms/Geometry2D.h",
+      "source": "skills/core/nemi-geometry-algorithms/SKILL.md",
       "keywords": [
         "polygon",
         "hull",
@@ -4278,12 +4287,14 @@
       "package": "graphs",
       "path": "skills/core/nemi-graphs/SKILL.md",
       "domain": "gameplay",
-      "summary": "Graph traversal, weighted paths, connectivity, spanning forests and integral flows",
+      "summary": "Breadth-first ways, topological order, cheapest ways from many sources and connected parts",
       "side": "simulation",
       "runtime": "header",
       "target": "NEMI::lib_graphs",
       "dependencies": [],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/core/Graphs.h",
       "keywords": [],
@@ -4294,14 +4305,14 @@
       "package": "grid",
       "path": "skills/core/nemi-grid/SKILL.md",
       "domain": "gameplay",
-      "summary": "2D/3D grid traversal, components, morphology, distance fields and seeded watershed",
+      "summary": "Distance fields, parts and spreading values on 2D and 3D grids, on the CPU and the GPU",
       "side": "simulation",
       "runtime": "header",
       "target": "NEMI::lib_grid",
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/nemilib/Grid.h",
+      "source": "libraries/include/nemilib/algorithms/GpuGridFields.h",
       "keywords": [],
       "contentPackages": []
     },
@@ -4601,7 +4612,9 @@
       "dependencies": [
         "nemi-diagnostics"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/gameplay/Inventory.h",
       "keywords": [],
@@ -5401,16 +5414,16 @@
       "package": "mesh-fracture",
       "path": "skills/core/nemi-mesh-fracture/SKILL.md",
       "domain": "gameplay",
-      "summary": "Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM",
+      "summary": "Meshes that break or are cut: closed pieces around a blow or of a pane of glass, both sides of a plane, new sides with their texture, joints, mass and neighbours",
       "side": "presentation",
       "runtime": "header",
       "target": "NEMI::lib_mesh_fracture",
-      "dependencies": [
-        "nemi-spatial-queries"
+      "dependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
       ],
-      "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/geometry/fracture/MeshFracture.h",
+      "source": "engine/fledge/Breaking.h",
       "keywords": [
         "mesh",
         "fracture",
@@ -6105,16 +6118,14 @@
       "package": "noise",
       "path": "skills/core/nemi-noise/SKILL.md",
       "domain": "gameplay",
-      "summary": "Deterministic scalar, simplex, cellular, fractal, vector, warp, curl and SIMD batch noise",
+      "summary": "Deterministic value, gradient, simplex, cellular, fractal, vector, warp and curl noise, on the CPU and the GPU",
       "side": "simulation",
       "runtime": "header",
       "target": "NEMI::lib_noise",
-      "dependencies": [
-        "nemi-random"
-      ],
+      "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "libraries/include/nemilib/algorithms/Noise.h",
+      "source": "libraries/include/nemilib/algorithms/GpuNoise.h",
       "keywords": [
         "noise",
         "worley",
@@ -6438,7 +6449,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/world/PersistentWorldSession.h",
+      "source": "engine/fledge/world_session.fdg",
       "keywords": [
         "persistence",
         "wal",
@@ -6944,7 +6955,9 @@
       "dependencies": [
         "nemi-random"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_engine"
+      ],
       "requiresOwner": null,
       "source": "libraries/include/nemilib/process/ProcessSimulation.h",
       "keywords": [],
@@ -7361,7 +7374,7 @@
       "package": "random",
       "path": "skills/core/nemi-random/SKILL.md",
       "domain": "gameplay",
-      "summary": "Portable RNG, weighted sampling, distributions, low discrepancy and spatial sampling",
+      "summary": "Portable RNG, shuffles and weighted choice",
       "side": "simulation",
       "runtime": "header",
       "target": "NEMI::lib_random",
@@ -8324,7 +8337,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "keywords": [
         "spatial",
         "grid",
@@ -8353,7 +8366,7 @@
       "dependencies": [],
       "backendDependencies": [],
       "requiresOwner": null,
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "keywords": [],
       "contentPackages": []
     },
@@ -9415,19 +9428,16 @@
     },
     {
       "id": "nemi-turn-search",
-      "package": "turn-search",
+      "package": null,
       "path": "skills/ai/nemi-turn-search/SKILL.md",
-      "domain": "gameplay",
-      "summary": "Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move",
-      "side": "simulation",
-      "runtime": "header",
-      "target": "NEMI::lib_turn_search",
+      "domain": "workflow",
+      "summary": "Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games",
+      "side": "tools",
+      "runtime": "none",
+      "target": null,
       "dependencies": [],
-      "backendDependencies": [
-        "nemi_engine"
-      ],
-      "requiresOwner": null,
-      "source": "libraries/include/nemilib/bots/TurnSearch.h",
+      "backendDependencies": [],
+      "source": "skills/ai/nemi-turn-search/SKILL.md",
       "keywords": [
         "minimax",
         "alpha",
@@ -10601,7 +10611,9 @@
       "dependencies": [
         "nemi-graphs"
       ],
-      "backendDependencies": [],
+      "backendDependencies": [
+        "nemi_fledge"
+      ],
       "requiresOwner": null,
       "source": "engine/strategy/ZoneGraph.h",
       "keywords": [],

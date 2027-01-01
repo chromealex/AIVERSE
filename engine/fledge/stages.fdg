@@ -1,0 +1,101 @@
+// Things done one after another (libraries/include/nemilib/systems/Sequence.h), what may be done with something (Interactions.h), and why a decision was made
+// (Decisions.h).
+//
+// GPU-TWIN: exempt. One player at a time asks.
+
+value struct PlanStage {
+	action: long
+	least, most: u64 // ticks; most 0: it may take as long as it likes
+}
+
+value struct PlanState {
+	stage, since, tick: u64
+	phase: int
+	begun: bool // there was a tick
+}
+
+const READY = 0
+const RUNNING = 1
+const DONE = 2
+const CANCELLED = 3
+const FAILED = 4
+
+const PENDING = 0
+const COMPLETE = 1
+
+value struct PlanTurn {
+	now: PlanState
+	taken: bool // false: the plan or the tick makes no sense, nothing changed
+}
+
+// At most one step of the plan. `begin`, `look` and `end` answer for the action of a stage.
+fn turned(plan: [PlanStage], from: PlanState, tick: u64, begin: fn(long) -> bool, look: fn(long) -> int, end: fn(long, bool)) -> PlanTurn {
+	var s = from
+	let no = PlanTurn { now: from, taken: false }
+	for p in plan { if p.action<=0||p.most!=0&&p.most<p.least { return no } }
+	let count = u64(len(plan))
+	if s.phase!=READY&&s.phase!=RUNNING||s.stage>count||s.begun&&tick<=s.tick||s.phase==RUNNING&&(s.stage==count||tick<s.since) { return no }
+	s.tick = tick
+	s.begun = true
+	if s.stage==count {
+		s.phase = DONE
+		return PlanTurn { now: s, taken: true }
+	}
+	let p = plan[int(s.stage)]
+	if s.phase==READY {
+		if begin(p.action) {
+			s.since = tick
+			s.phase = RUNNING
+		} else {
+			s.phase = FAILED
+		}
+		return PlanTurn { now: s, taken: true }
+	}
+	let took = tick-s.since
+	let how = look(p.action)
+	if how!=PENDING&&how!=COMPLETE||p.most!=0&&took>=p.most&&how!=COMPLETE {
+		end(p.action, false)
+		s.phase = FAILED
+	} else if how==COMPLETE&&took>=p.least {
+		end(p.action, true)
+		s.stage += 1
+		s.phase = s.stage==count ? DONE : READY
+	}
+	return PlanTurn { now: s, taken: true }
+}
+
+value struct TagOffer {
+	id, weight: long
+	all, some, none: u64 // tags that the target must have, must have one of, must not have
+}
+
+fn fits(tags, all, some, none: u64) -> bool = tags&all==all&&(some==0||tags&some!=0)&&tags&none==0
+
+// The places of what fits, the heaviest first; nothing if an id is wrong or there twice.
+fn offered(list: [TagOffer], tags: u64) -> [int] {
+	let out = range(0, len(list))
+	sort_by(out, (a, b) => list[a].id<list[b].id)
+	for i in 0..len(out) { if list[out[i]].id<=0||i>0&&list[out[i-1]].id==list[out[i]].id { return [] } }
+	sort_by(out, (a, b) => list[a].weight!=list[b].weight ? list[a].weight>list[b].weight : list[a].id<list[b].id)
+	return filter(out, i => fits(tags, list[i].all, list[i].some, list[i].none))
+}
+
+test "stages follow each other" {
+	let plan = [PlanStage { action: 5, least: 2, most: 0 }, PlanStage { action: 6, least: 0, most: 3 }]
+	var s = PlanState { stage: 0, since: 0, tick: 0, phase: READY, begun: false }
+	let ends: [long] = []
+	for tick in 1..5 {
+		let t = turned(plan, s, u64(tick), _ => true, action => action==5 ? COMPLETE : PENDING, (action, good) => push(ends, good ? action : -action))
+		assert t.taken
+		s = t.now
+	}
+	assert s.stage==1&&s.phase==RUNNING&&len(ends)==1
+	for tick in 5..8 { s = turned(plan, s, u64(tick), _ => true, _ => PENDING, (action, good) => push(ends, good ? action : -action)).now }
+	assert s.phase==FAILED&&ends[1]==-6
+}
+
+test "what fits is offered" {
+	let list = [TagOffer { id: 3, weight: 1, all: 1, some: 0, none: 0 }, TagOffer { id: 1, weight: 9, all: 0, some: 6, none: 0 }, TagOffer { id: 2, weight: 1, all: 0, some: 0, none: 8 }]
+	let out = offered(list, 3)
+	assert len(out)==3&&out[0]==1&&out[1]==2&&out[2]==0
+}

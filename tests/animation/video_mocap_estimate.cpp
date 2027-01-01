@@ -29,9 +29,9 @@ static void check(bool ok, const char* what) {
 // Three keypoints (pelvis, neck, head) as a test landmark set.
 static LandmarkSet test3() {
     LandmarkSet s{"test3", "test (3)", 3, {}};
-    landmark_detail::put(s, J::Pelvis, {0});
-    landmark_detail::put(s, J::Neck, {1});
-    landmark_detail::put(s, J::Head, {2});
+    s.map[size_t(J::Pelvis)] = {{0}, 1};
+    s.map[size_t(J::Neck)] = {{1}, 1};
+    s.map[size_t(J::Head)] = {{2}, 1};
     return s;
 }
 
@@ -187,9 +187,7 @@ int main(int argc, char** argv) {
         ImageView rot{stored.data(), H, W, 90, 0};   // stored 480 x 640, displayed 640 x 480
         for (int yd = 0; yd < H; ++yd)
             for (int xd = 0; xd < W; ++xd) {
-                float xs, ys;
-                displayToStored(rot, float(xd), float(yd), xs, ys);
-                stored[size_t(ys) * size_t(H) + size_t(xs)] = pic[size_t(yd) * size_t(W) + size_t(xd)];
+                stored[size_t(W - 1 - xd) * size_t(H) + size_t(yd)] = pic[size_t(yd) * size_t(W) + size_t(xd)];
             }
         est.next = {};
         check(rot.displayWidth() == W && rot.displayHeight() == H, "rotated display size");

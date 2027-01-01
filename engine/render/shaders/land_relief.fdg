@@ -1,0 +1,717 @@
+// Grains and heights of MACRO on the ground of a large world (engine/render/TerrainControlMacroGrains.h, TerrainControlMacroRelief.h): the ray
+// of a pixel goes on until it meets them, so what one sees stands out of the mesh. The same in C++: MacroAnalytic.h, MacroReliefRay.h,
+// MacroBoundedReliefSearch.h and TerrainControlMacroRayVisibility.h.
+//
+// A place on the map of cells tells which materials lie there. A ray may not leave its cell, for behind the edge there is other ground; near the
+// edge the mesh stays as it is. Four ways, the first that fits:
+// - `trace_grains`: grains of one material, on the mesh or on its heights
+// - `trace_heights`: the heights of one material that repeats as it is
+// - `prepared` with `trace_layers`: two materials, or one whose tiles are turned: the heights as one sees them mixed
+// - `prepared_rest` with `trace_layers`: the mesh has the heights already, and only what its points left out is added
+
+use land_cells
+use land_layers
+use macro_grains
+use macro_height
+use macro_hit
+use macro_look
+
+const ROUNDING = 0.0000002384185791015625 // how far a float may be from the number that was meant, for each unit of it
+const NONE = -1000000.0
+
+struct Grain {
+	metric: vec4 // metres of a picture; or of the lattice of the grains
+	detail: vec4
+	keys: uvec4 // seed, what it has, how fine, 1 + layer of its heights
+	grain: vec4 // heights: 1, their steepest slope along both sides, metres up and down
+	shape: vec4 // heights: texels, 1 where depth goes from 0 to 1, slope of the height that mixes materials
+	view: vec4 // where to look from: a direction if w is 1
+	pigment: vec4 // z 1: grains on heights, 2: the mesh has the heights already; w: how much of them
+}
+
+// The lattice of the grains goes on far from the eye: its whole cells there, and the rest.
+struct Lattice {
+	cell: uvec2
+	phase: vec2
+}
+
+fn is_mixed(c: land_cells.Cell) -> bool { return c.share>0.0&&c.share<1.0&&c.base!=c.top }
+fn is_simple(c: land_cells.Cell) -> bool { return c.plain&&c.scale==3&&!is_mixed(c) }
+
+// Do all places so many metres around p lie on the same cell?
+fn inside_cell(control, origin: ivec4, p: vec2, metres: float) -> bool {
+	let at = (p*100.0+vec2(origin.zw))/float(control.w)
+	let rim = metres/(float(control.w)*0.01)
+	if !macro_look.finite2(at)||!(rim<0.5) { return false }
+	let f = fract(at)
+	return f.x>rim&&f.y>rim&&f.x<1.0-rim&&f.y<1.0-rim
+}
+
+fn on_near_map(control: ivec4, at: ivec2) -> bool { return control.w>0&&land_cells.is_near(at, control.xy, control.z) }
+fn largest(v: vec2) -> float { return max(abs(v.x), abs(v.y)) }
+
+fn has_both(g: Grain) -> bool { return g.keys.w!=0&&g.pigment.z==1.0 }
+
+// The heights below the grains.
+fn below_grains(g: Grain) -> Grain {
+	if !has_both(g) { return g }
+	var h = g
+	h.grain = vec4(1.0, g.detail.zw, g.shape.w)
+	h.shape = vec4(g.detail.xy, g.shape.z, g.pigment.w)
+	h.pigment.z = 0.0
+	return h
+}
+
+fn grains_fit(c: land_cells.Cell, at: ivec2, control, origin: ivec4, p, dx, dy: vec2, n: vec3, g: Grain) -> bool {
+	if !is_simple(c)||c.turn!=0||n.y<=0.99999||g.grain.x<=0.0||g.keys.z!=3||!on_near_map(control, at) { return false }
+	if !macro_look.finite2(p)||!macro_look.finite2(dx)||!macro_look.finite2(dy) { return false }
+	let error = largest(p)*ROUNDING
+	return error<g.grain.x*0.125&&inside_cell(control, origin, p, 2.0*g.grain.x+max(length(dx), length(dy))+error)
+}
+
+fn both_fit(c: land_cells.Cell, at: ivec2, control, origin: ivec4, p, dx, dy: vec2, n: vec3, g: Grain) -> bool {
+	return has_both(g)&&grains_fit(c, at, control, origin, p, dx, dy, n, g) &&
+		inside_cell(control, origin, p, g.shape.w/0.6+2.0*g.grain.x+max(length(dx), length(dy))+largest(p)*ROUNDING)
+}
+
+// uv, ux, uy: where the heights are read, and how fast that changes.
+fn heights_fit(c: land_cells.Cell, at: ivec2, control, origin: ivec4, p, dx, dy: vec2, n: vec3, h: Grain, uv, ux, uy: vec2) -> bool {
+	if !is_simple(c)||n.y<=0.99||h.keys.w==0||h.keys.z<2||h.grain.w<=0.0||!on_near_map(control, at) { return false }
+	if !macro_look.finite2(uv)||!macro_look.finite2(ux)||!macro_look.finite2(uy)||!macro_look.finite2(dx)||!macro_look.finite2(dy) { return false }
+	let error = largest(p)*ROUNDING
+	let texel = min(h.metric.x/h.shape.x, h.metric.y/h.shape.y)
+	let way = h.grain.w/(0.6*min(h.metric.x, h.metric.y))
+	return texel>0.0&&error<texel*0.125&&largest(uv)+way<1024.0&&max(length(ux), length(uy))<=1.0 &&
+		inside_cell(control, origin, p, h.grain.w/0.6+max(length(dx), length(dy))+error)
+}
+
+// The depth of a place in front of the mesh, or NONE.
+fn depth_at(view_projection: mat4, place, from: vec3, mesh_depth, from_zero: float) -> float {
+	if !macro_look.finite3(place)||dot(place-from, place-from)<=0.0 { return NONE }
+	let clip = view_projection*vec4(place, 1.0)
+	if !macro_look.finite3(clip.xyz)||!macro_look.finite(clip.w)||!(clip.w>0.0) { return NONE }
+	var depth = clip.z/clip.w
+	if from_zero<0.5 { depth = depth*0.5+0.5 }
+	if !(depth>=0.0&&depth<=mesh_depth) { return NONE }
+	return depth
+}
+
+// A height of 16 bits, from -bound to bound. Rays go at most 64 texels out of the picture.
+fn texel(atlas: texture2d_array, layer: int, cell, wide: ivec2, bound: float) -> float {
+	let bytes = floor(load(atlas, (cell+wide*64)%wide, layer).xy*255.0+0.5)
+	return clamp(bytes.x*256.0+bytes.y-32768.0, -32767.0, 32767.0)*(bound/32767.0)
+}
+
+fn between(atlas: texture2d_array, layer: int, uv: vec2, wide: ivec2, bound: float) -> float {
+	let at = fract(uv)*vec2(wide)-0.5
+	let cell = ivec2(floor(at))
+	let f = fract(at)
+	return mix(mix(texel(atlas, layer, cell, wide, bound), texel(atlas, layer, cell+ivec2(1, 0), wide, bound), f.x),
+		mix(texel(atlas, layer, cell+ivec2(0, 1), wide, bound), texel(atlas, layer, cell+ivec2(1, 1), wide, bound), f.x), f.y)
+}
+
+fn has_layer(atlas: texture2d_array, layer: int, wide: ivec2) -> bool {
+	let all = size(atlas)
+	return layer>=0&&layer<layers(atlas)&&wide.x<=all.x&&wide.y<=all.y&&min(wide.x, wide.y)>=2&&max(wide.x, wide.y)<=512
+}
+
+// The heights that grains stand on.
+struct Below {
+	layer: int
+	wide: ivec2
+	uv: vec2
+	ux: vec2
+	uy: vec2
+	metric: vec2
+	rows: vec4 // from metres on the ground to the picture
+}
+
+// The grain that the ray meets last before it leaves them all, in front of what it met already (`met`). Round ones, each in a cell of a lattice.
+// Without `on_heights` nothing is read from `atlas`.
+fn trace_grains(met: macro_hit.Hit, place, n, px, py: vec3, uv, ux, uy: vec2, eye: vec3, mesh_depth: float, view_projection: mat4, metric: vec2, g: Grain, lattice: Lattice, atlas: texture2d_array, below: Below, on_heights: bool) -> macro_hit.Hit {
+	if !met.trace_complete { return met }
+	let grain = g.grain
+	let chart = macro_height.chart(place, n, uv, px, py, ux, uy, eye, true, vec4(metric, 0.0, 0.0), vec4(1.0), g.shape, g.view, false)
+	if !chart.good { return met }
+	let dir = chart.dir
+	let max_ray = chart.max_ray/grain.x
+	let at = uv*metric/grain.x+lattice.phase
+	if !macro_look.finite2(at)||largest(at)>=1048576.0 { return met }
+	let pixel = max(max(max(length(chart.mx), length(chart.my))/grain.x, largest(at)*ROUNDING), 0.00000001)
+	let high = grain.w/grain.x*macro_grains.grain_visibility(0.5*grain.z/grain.x, pixel, dir.z, 0, false)
+	if high<=0.000001 { return met }
+	let first = ivec2(floor(at))
+	let f = fract(at)
+	var top = high
+	var highest = float(0.0) // of the heights, in cells
+	var seen = float(0.0) // how much of them this pixel still shows
+	if on_heights {
+		highest = abs(g.shape.w)/grain.x
+		if !has_layer(atlas, below.layer, below.wide) { return met }
+		if !macro_look.finite2(below.uv)||largest(below.uv*vec2(below.wide))>=1048576.0 { return met }
+		let texels = vec2(below.wide)/below.metric
+		let wide_pixel = max(max(length(below.ux*below.metric), length(below.uy*below.metric)), largest(below.uv*below.metric)*ROUNDING)
+		seen = macro_hit.bounded_height_fade(1.0-smoothstep(0.25, 1.0, wide_pixel*max(texels.x, texels.y)), dir, abs(g.shape.w), texels, grain.x, false)
+		top = min(highest, highest*seen+high)
+	}
+	let way = dir.xy*min(max_ray, top/dir.z)
+	var lo = ivec2(-1)
+	var hi = ivec2(1)
+	if on_heights||dir.z<0.6 {
+		if !macro_look.finite2(way)||largest(way)>64.0 { return met }
+		lo = ivec2(floor(min(f, f+way)-0.5))
+		hi = ivec2(floor(max(f, f+way)+0.5))
+		let span = hi-lo+ivec2(1)
+		if span.x*span.y>64 { return met }
+	}
+	let per_way = 1.0/max(dot(way, way), 0.00000000000000000001)
+	var best = met.ray_metres/grain.x
+	var found = false
+	var best_n = vec3(0.0, 0.0, 1.0)
+	var hit = met
+	for y in lo.y..hi.y+1 {
+		for x in lo.x..hi.x+1 {
+			let c = macro_look.shifted(uvec4(lattice.cell, uvec2(0)), first+ivec2(x, y))
+			if g.shape.y<1.0&&macro_hit.random(g.keys.x, c, 0)>=g.shape.y { continue }
+			let radii = macro_grains.grain_radii(g.keys.x, c, 0, grain, g.shape)
+			if radii.x<=0.000001||radii.y<=0.000001 { continue }
+			let visible = macro_grains.grain_visibility(radii.y, pixel, dir.z, 0, false)
+			if visible<=0.0 { continue }
+			let centre = vec2(float(x), float(y))+vec2(0.35)+0.3*vec2(macro_hit.random(g.keys.x, c, 1), macro_hit.random(g.keys.x, c, 2))-f
+			var foot = float(0.0)
+			var h = grain.w/grain.x*visible
+			if on_heights {
+				let aside = centre-way*clamp(dot(centre, way)*per_way, 0.0, 1.0)
+				if dot(aside, aside)>radii.x*radii.x*1.00001 { continue }
+				if seen>0.0 {
+					let metres = (chart.u*centre.x+chart.v*centre.y).xz*grain.x
+					let there = below.uv+vec2(dot(below.rows.xy, metres), dot(below.rows.zw, metres))
+					if !macro_look.finite2(there)||largest(there*vec2(below.wide))>=1048576.0 { return met }
+					let bound = abs(g.shape.w)
+					foot = clamp(clamp(between(atlas, below.layer, there, below.wide, bound), -bound, bound)*seen/grain.x, -highest, highest)
+				}
+				h = min(h, highest-foot)
+			}
+			if h<=0.000001||foot+h<=0.0 { continue }
+			let start = foot/dir.z
+			if start>=max_ray { continue }
+			// As a ball of radius 1.
+			let size = vec3(radii, h)
+			let q = vec3(dir.xy*start-centre, 0.0)/size
+			let d = dir/size
+			let a = dot(d, d)
+			let b = dot(q, d)
+			let inside = b*b-a*(dot(q, q)-1.0)
+			if inside<0.0||a<=0.0 { continue }
+			let root = sqrt(inside)
+			let out = (-b+root)/a
+			let chord = max(0.0, out-max(0.0, (-b-root)/a))*sqrt(a)
+			let t = start+out
+			if !(t>best&&t<max_ray) { continue }
+			if on_heights&&t*dir.z>highest*1.000001 { continue }
+			let l = q+d*out
+			if l.z<0.0 { continue }
+			let up = normalize(l/size)
+			if !macro_look.finite3(up)||up.z<0.0 { continue }
+			let part = visible*macro_grains.grain_edge_weight(chord, radii.y, pixel)
+			if part<=0.0 { continue }
+			found = true
+			best = t
+			best_n = normalize(mix(vec3(0.0, 0.0, 1.0), up, part))
+			hit.visibility = part
+			hit.grain_cell = c
+			hit.local_metric = l.xy*radii*grain.x
+			hit.local_footprint = pixel*grain.x/max(0.05, dot(up, dir))
+		}
+	}
+	if !found { return met }
+	let there = place+chart.toward*(best*grain.x)
+	let depth = depth_at(view_projection, there, place, mesh_depth, g.shape.z)
+	if depth==NONE { return met }
+	hit.position = there
+	hit.normal = normalize(chart.u*best_n.x+chart.v*best_n.y+chart.up*best_n.z)
+	hit.depth = depth
+	hit.hit = true
+	hit.grain_hit = true
+	hit.ray_metres = best*grain.x
+	return hit
+}
+
+// The heights of one material: the ray goes from cell to cell of the texels and meets the smooth patch in each.
+fn trace_heights(place, n, px, py: vec3, uv, ux, uy: vec2, eye: vec3, mesh_depth: float, view_projection: mat4, h: Grain, atlas: texture2d_array) -> macro_hit.Hit {
+	var hit = macro_hit.missed(place, n, uv, mesh_depth)
+	let chart = macro_height.chart(place, n, uv, px, py, ux, uy, eye, true, h.metric, vec4(1.0), h.shape, h.view, false)
+	let layer = int(h.keys.w)-1
+	let wide = ivec2(h.shape.xy)
+	let texels = vec2(wide)
+	if !chart.good||!has_layer(atlas, layer, wide)||!macro_look.finite2(uv*texels)||largest(uv*texels)>=1048576.0 { return hit }
+	let dir = chart.dir
+	let bound = h.grain.w
+	let per_metre = texels/h.metric.xy
+	let pixel = max(max(length(chart.mx), length(chart.my)), largest(uv*h.metric.xy)*ROUNDING)
+	let seen = macro_hit.bounded_height_fade(1.0-smoothstep(0.25, 1.0, pixel*max(per_metre.x, per_metre.y)), dir, bound, per_metre, 0.0, false)
+	if !(seen>0.0&&bound>0.0) { return hit }
+	let from = fract(uv)*texels-0.5
+	let step = per_metre*dir.xy
+	let limit = min(bound*seen/dir.z, chart.max_ray)
+	if !(limit>0.0) { return hit }
+	var cell = ivec2(floor(from))
+	if step.x<0.0&&from.x==float(cell.x) { cell.x -= 1 }
+	if step.y<0.0&&from.y==float(cell.y) { cell.y -= 1 }
+	var start = float(0.0)
+	var best = float(0.0)
+	var best_n = vec3(0.0, 0.0, 1.0)
+	var complete = false
+	for i in 0..64 {
+		let tx = select((float(cell.x+select(0, 1, step.x>0.0))-from.x)/step.x, limit, step.x==0.0)
+		let ty = select((float(cell.y+select(0, 1, step.y>0.0))-from.y)/step.y, limit, step.y==0.0)
+		let end = min(limit, min(tx, ty))
+		if end<start { break }
+		let corner = texel(atlas, layer, cell, wide, bound)
+		let right = texel(atlas, layer, cell+ivec2(1, 0), wide, bound)
+		let down = texel(atlas, layer, cell+ivec2(0, 1), wide, bound)
+		let a = right-corner
+		let b = down-corner
+		let c = texel(atlas, layer, cell+ivec2(1, 1), wide, bound)-right-down+corner
+		let dt = end-start
+		let f = from+step*start-vec2(cell)
+		let e = step*dt
+		if dt>0.0 {
+			let r = macro_height.height_last_root(seen*c*e.x*e.y, seen*(a*e.x+b*e.y+c*(f.x*e.y+f.y*e.x))-dir.z*dt, seen*(corner+a*f.x+b*f.y+c*f.x*f.y)-dir.z*start, start, dt, chart.max_ray)
+			let t = start+r*dt
+			if r>=0.0&&t>best&&t<chart.max_ray {
+				let at = clamp(f+e*r, vec2(0.0), vec2(1.0))
+				best = t
+				best_n = normalize(vec3(-seen*(a+c*at.y)*per_metre.x, -seen*(b+c*at.x)*per_metre.y, 1.0))
+			}
+		}
+		if end>=limit {
+			complete = true
+			break
+		}
+		if tx<=end { cell.x += select(-1, 1, step.x>0.0) }
+		if ty<=end { cell.y += select(-1, 1, step.y>0.0) }
+		start = end
+	}
+	if !complete { // nothing rather than what may not be the nearest
+		hit.trace_complete = false
+		return hit
+	}
+	if !(best>0.0)||!macro_look.finite3(best_n) { return hit }
+	let there = place+chart.toward*best
+	let depth = depth_at(view_projection, there, place, mesh_depth, h.shape.z)
+	if depth==NONE { return hit }
+	hit.position = there
+	hit.normal = normalize(chart.u*best_n.x+chart.v*best_n.y+chart.up*best_n.z)
+	hit.depth = depth
+	hit.hit = true
+	hit.ray_metres = best
+	hit.local_footprint = pixel/max(0.05, dot(best_n, dir))
+	hit.visibility = seen
+	return hit
+}
+
+// One material whose heights are mixed.
+struct Layer {
+	good: bool
+	rows: vec4
+	phase: vec2
+	gx: vec2 // of its picture between pixels
+	gy: vec2
+	anchor: ivec2 // the tile of 4x4 pictures at 0
+	wide: ivec2
+	layer: int
+	picture: int // its layer among the heights that mix materials
+	number: u32
+	raw_bound: float // metres up and down in the picture
+	amplitude: float // how much of that one sees
+	bound: float
+	slope: float
+	mix_slope: float // of the height that mixes; below 0: not known
+	often: float // pictures on a metre
+}
+
+struct Ray {
+	good: bool
+	a: Layer
+	b: Layer
+	toward: vec3
+	normal: vec3
+	search: vec4 // how far to look, how fast the height above the ray can change, error, how exact
+	rise: float
+	limit: float
+	bound: float
+	share: float
+	strength: float
+	is_mixed: bool
+	plain: bool
+	steady: bool // the ray comes out of the heights only once
+	scale: float // of the heights, and what the mesh has of them; only for the rest
+	applied: float
+}
+
+fn layer_uv(l: Layer, p: vec2) -> vec2 { return l.phase+vec2(dot(l.rows.xy, p), dot(l.rows.zw, p)) }
+
+fn no_layer() -> Layer {
+	return Layer {
+		good: false, rows: vec4(0.0), phase: vec2(0.0), gx: vec2(0.0), gy: vec2(0.0), anchor: ivec2(0), wide: ivec2(0), layer: 0, picture: 0, number: 0
+		raw_bound: 0.0, amplitude: 0.0, bound: 0.0, slope: 0.0, mix_slope: 0.0, often: 0.0
+	}
+}
+
+fn no_ray() -> Ray {
+	return Ray {
+		good: false, a: no_layer(), b: no_layer(), toward: vec3(0.0), normal: vec3(0.0), search: vec4(0.0), rise: 0.0, limit: 0.0, bound: 0.0, share: 0.0, strength: 0.0
+		is_mixed: false, plain: false, steady: false, scale: 0.0, applied: 0.0
+	}
+}
+
+// What both kinds need: where the picture lies.
+fn placed(charts: texture2d, number: u32, c: land_cells.Cell, p, dx, dy: vec2, g: Grain) -> Layer {
+	var l = no_layer()
+	if g.keys.w==0||g.keys.z<2||!(g.grain.w>0.0)||!(g.grain.y>0.0&&g.grain.z>0.0) { return l }
+	l.number = number
+	l.wide = ivec2(g.shape.xy)
+	l.layer = int(g.keys.w)-1
+	l.raw_bound = g.grain.w
+	if min(l.wide.x, l.wide.y)<2||max(l.wide.x, l.wide.y)>=513 { return l }
+	let x = int(c.turn*8+c.scale)*3
+	l.rows = load(charts, ivec2(x, int(number)))
+	l.phase = load(charts, ivec2(x+1, int(number))).xy
+	let tiles = load(charts, ivec2(x+2, int(number)))
+	l.anchor = ivec2(tiles.xy)*65536+ivec2(tiles.zw)
+	if !macro_look.finite2(l.rows.xy)||!macro_look.finite2(l.rows.zw)||!macro_look.finite2(l.phase) { return l }
+	l.often = max(length(l.rows.xy), length(l.rows.zw))
+	if !(l.often>0.0)||!macro_look.finite(l.often) { return l }
+	l.gx = vec2(dot(l.rows.xy, dx), dot(l.rows.zw, dx))
+	l.gy = vec2(dot(l.rows.xy, dy), dot(l.rows.zw, dy))
+	let uv = layer_uv(l, p)
+	if !macro_look.finite2(uv)||!macro_look.finite2(l.gx)||!macro_look.finite2(l.gy)||largest(uv)>=1024.0||max(length(l.gx), length(l.gy))>1.0 { return l }
+	l.good = largest(uv)*ROUNDING*float(max(l.wide.x, l.wide.y))<0.125
+	return l
+}
+
+fn mixed_layer(charts: texture2d, picture: int, number: u32, c: land_cells.Cell, p, dx, dy: vec2, pixel, error: float, g: Grain) -> Layer {
+	var l = placed(charts, number, c, p, dx, dy, g)
+	if !l.good { return l }
+	l.good = false
+	l.picture = picture
+	let scale = exp2((3.0-float(c.scale))*0.5)
+	let step = min(g.metric.x/float(l.wide.x), g.metric.y/float(l.wide.y))*scale
+	if !(step>0.0)||error>=step*0.125 { return l }
+	l.amplitude = scale*(1.0-smoothstep(0.25, 1.0, max(pixel, error)/step))
+	l.bound = l.raw_bound*min(1.0, l.amplitude)
+	// The sum of both slopes holds for each direction. Going from tile to tile adds at most 0.375 of twice the bound along each side.
+	l.slope = ((g.grain.y+g.grain.z)*l.amplitude+select(1.5*l.bound, 0.0, c.plain))*l.often*1.0001
+	l.mix_slope = select(-1.0, (2.0*g.shape.w+select(0.75, 0.0, c.plain))*l.often*1.0001, g.shape.w>0.0)
+	l.good = macro_look.finite(l.bound)&&macro_look.finite(l.slope)&&macro_look.finite(l.mix_slope)
+	return l
+}
+
+// How far a search has to go for heights that come out of the ray and go back into it. x below 0: too far.
+fn search_plan(bound, slope, rise, speed, max_ray, error: float) -> vec4 {
+	let none = vec4(-1.0, 0.0, 0.0, 0.0)
+	if !macro_look.finite(bound)||!macro_look.finite(slope)||!macro_look.finite(rise)||!macro_look.finite(speed)||!macro_look.finite(max_ray)||!macro_look.finite(error) { return none }
+	if !(bound>0.0&&rise>0.0&&max_ray>0.0)||slope<0.0||speed<0.0||error<0.0 { return none }
+	let limit = (bound+4.0*error)*1.0001/rise
+	let fast = (slope*speed+rise)*1.0001
+	let exact = max(limit*0.0001, 8.0*error/rise)
+	if !(limit>0.0&&limit<max_ray*0.99999&&fast>0.0&&exact>0.0&&exact<=limit*0.01)||!macro_look.finite(limit)||!macro_look.finite(fast)||!macro_look.finite(exact) { return none }
+	return vec4(limit, fast, error, exact)
+}
+
+struct Toward {
+	way: vec3
+	far: float // below 0: there is no way
+}
+
+fn toward_eye(place, eye: vec3, view: vec4) -> Toward {
+	if view.w>0.5 { return Toward { way: view.xyz, far: select(-1.0, 1000000.0, macro_look.finite3(view.xyz)&&abs(dot(view.xyz, view.xyz)-1.0)<=0.001) } }
+	let to = eye-place
+	let far = length(to)
+	if !(far>0.0&&far<100000000000000000000.0) { return Toward { way: vec3(0.0), far: -1.0 } }
+	let way = to/far
+	return Toward { way: way, far: select(-1.0, far, macro_look.finite3(way)&&abs(dot(way, way)-1.0)<=0.001) }
+}
+
+// Two materials, or tiles that are turned. pictures: the layers of the heights that mix them; sure: these are in memory as a whole.
+fn prepared(charts: texture2d, pictures: ivec2, c: land_cells.Cell, at: ivec2, control, origin: ivec4, strength: float, place, n, px, py, eye: vec3, sure: bool, ga, gb: Grain) -> Ray {
+	var r = no_ray()
+	if n.y<=0.99||!on_near_map(control, at)||!macro_look.finite3(place)||!macro_look.finite3(n)||!macro_look.finite3(px)||!macro_look.finite3(py) { return r }
+	let p = place.xz
+	let pixel = max(length(px), length(py))
+	let error = largest(p)*ROUNDING
+	r.is_mixed = is_mixed(c)
+	r.plain = c.plain
+	r.share = select(0.0, c.share, r.is_mixed)
+	r.strength = select(0.0, strength, r.is_mixed)
+	r.scale = 1.0
+	if !(r.strength>=0.0&&r.strength<=8.0) { return r }
+	r.a = mixed_layer(charts, pictures.x, select(c.base, c.top, c.share>=1.0), c, p, px.xz, py.xz, pixel, error, ga)
+	r.b = r.a
+	if r.is_mixed { r.b = mixed_layer(charts, pictures.y, c.top, c, p, px.xz, py.xz, pixel, error, gb) }
+	if !r.a.good||!r.b.good { return r }
+	if r.strength>0.0&&(!sure||r.a.mix_slope<0.0||r.b.mix_slope<0.0) { return r }
+	var slope = max(r.a.slope, r.b.slope)
+	if r.strength>0.0 { slope += (r.a.bound+r.b.bound)*0.174*r.strength*(r.a.mix_slope+r.b.mix_slope) }
+	r.bound = max(r.a.bound, r.b.bound)
+	if !(r.bound>0.0)||!macro_look.finite(slope) { return r }
+	let toward = toward_eye(place, eye, ga.view)
+	if toward.far<0.0 { return r }
+	r.toward = toward.way
+	let front = dot(r.toward, n)
+	if !(front>=0.6) { return r }
+	r.normal = n
+	r.rise = front/n.y // over the plane of the mesh
+	let speed = length(r.toward.xz)
+	r.steady = r.rise>1.1*slope*speed
+	if r.steady {
+		r.limit = min(r.bound*1.0001/r.rise, toward.far*0.99999)
+	} else {
+		let place_error = 4.0*error+0.000002/min(r.a.often, r.b.often)
+		r.search = search_plan(r.bound, slope, r.rise, speed, toward.far, r.bound*0.000002+place_error*slope+4.0*error*r.rise)
+		r.limit = r.search.x
+	}
+	if !(r.limit>0.0)||!macro_look.finite(r.limit) { return r }
+	let way = speed*r.limit
+	r.good = inside_cell(control, origin, p, way+pixel+error)&&largest(layer_uv(r.a, p))+way*r.a.often<1024.0&&largest(layer_uv(r.b, p))+way*r.b.often<1024.0
+	return r
+}
+
+// The rest of heights that the mesh has: `level`, `atlas`, `mask`, `eye_height` are those of the grid, `old` the point in the grid and the height
+// without them, old_x and old_y how that height changes to the next pixels.
+fn prepared_rest(charts, near_map: texture2d, outside: u32, c: land_cells.Cell, at: ivec2, control, origin: ivec4, strength: float, level: ivec4, atlas: vec4, mask: ivec4, eye_height: float, place, n, px, py, old: vec3, old_x, old_y: float, eye: vec3, ga, gb: Grain) -> Ray {
+	var r = no_ray()
+	// Only the finest grid has its heights without them in a layer.
+	if level.w!=0||mask.w<=0||atlas.w!=0.0||mask.x<=0||level.z<=0||ga.pigment.z!=2.0||!(ga.pigment.w>0.0&&ga.pigment.w<=1.0)||n.y<=0.6||!on_near_map(control, at) { return r }
+	if !macro_look.finite3(place)||!macro_look.finite3(old)||!macro_look.finite3(n)||!macro_look.finite3(px)||!macro_look.finite3(py)||!macro_look.finite(old_x)||!macro_look.finite(old_y) { return r }
+	let p = place.xz
+	r.is_mixed = is_mixed(c)
+	r.plain = c.plain
+	r.share = select(0.0, c.share, r.is_mixed)
+	r.strength = select(0.0, strength, r.is_mixed)
+	if !(r.strength>=0.0&&r.strength<=8.0) { return r }
+	r.a = placed(charts, select(c.base, c.top, c.share>=1.0), c, p, px.xz, py.xz, ga)
+	r.b = r.a
+	if r.is_mixed {
+		if gb.pigment.z!=2.0||gb.pigment.w!=ga.pigment.w||gb.shape.w!=ga.shape.w { return r }
+		r.b = placed(charts, c.top, c, p, px.xz, py.xz, gb)
+	}
+	if !r.a.good||!r.b.good { return r }
+	r.a.slope = (ga.grain.y+ga.grain.z+select(1.5*r.a.raw_bound, 0.0, c.plain))*r.a.often*1.0001
+	r.b.slope = r.a.slope
+	if r.is_mixed { r.b.slope = (gb.grain.y+gb.grain.z+select(1.5*r.b.raw_bound, 0.0, c.plain))*r.b.often*1.0001 }
+	if !macro_look.finite(r.a.slope)||!macro_look.finite(r.b.slope) { return r }
+
+	// Not at seams, where the mesh keeps its height, nor at the edge of the map.
+	let rim = int(ga.shape.w)
+	let side = int(atlas.z)
+	if rim<1||rim>8||side<17 { return r }
+	let point = ivec2(floor(old.xy))
+	if min(point.x, point.y)<rim||max(point.x, point.y)>=side-1-rim { return r }
+	let kept = rim*level.z
+	let phase = (mask.yz+point*level.z)%mask.x
+	if min(phase.x, phase.y)<kept||max(phase.x, phase.y)+level.z>=mask.x-kept+1 { return r }
+	let word = land_cells.near_word(near_map, at, control.z)
+	for k in 0..4 {
+		let cm = level.xy+(point+ivec2(k&1, k>>1))*level.z+origin.zw
+		let there = origin.xy+land_cells.part_of(cm, control.w)
+		if !land_cells.is_near(there, control.xy, control.z) { return r }
+		if land_cells.near_word(near_map, there, control.z)!=word { return r }
+		let from = vec2(there-control.xy)*float(control.w)+vec2(land_cells.rest_of(cm, control.w))
+		let rest = min(from, vec2(float(control.z)*float(control.w))-from)
+		if min(rest.x, rest.y)<float(kept) { return r }
+	}
+	let step = min(1.0/(r.a.often*float(max(r.a.wide.x, r.a.wide.y))), 1.0/(r.b.often*float(max(r.b.wide.x, r.b.wide.y))))
+	let error = max(largest(p), max(max(abs(place.y), abs(old.z)), abs(eye_height)))*ROUNDING
+	let high = max(r.a.raw_bound, r.b.raw_bound)*ga.pigment.w
+	if !(step>0.0&&high>0.0)||error>=min(step, high)*0.0625 { return r }
+	let pixel = max(length(px), length(py))
+
+	// The ray stays on this triangle of the mesh and on this cell.
+	let on_grid = fract(old.xy)
+	let to_edge = min(min(min(on_grid.x, on_grid.y), min(1.0-on_grid.x, 1.0-on_grid.y)), abs(on_grid.x-on_grid.y)*0.7071067811865475)
+	let on_cell = fract((p*100.0+vec2(origin.zw))/float(control.w))
+	let to_other = min(min(on_cell.x, on_cell.y), min(1.0-on_cell.x, 1.0-on_cell.y))*float(control.w)*0.01
+	let clear = min(to_edge*float(level.z)*0.01, to_other)-pixel-error
+	if !(clear>0.0) { return r }
+	let seen = (1.0-smoothstep(0.25, 1.0, max(pixel, error)/step))*smoothstep(0.0, max(2.0*step, pixel+error), clear)
+	if !(seen>0.0) { return r }
+
+	// What the mesh has of the heights is flat on a triangle.
+	let area = px.x*py.z-px.z*py.x
+	if abs(area)<max(length(px.xz)*length(py.xz), 0.000000000000000000000000000001)*0.0001 { return r }
+	let more_x = px.y-old_x
+	let more_y = py.y-old_y
+	let flat_slope = vec2(more_x*py.z-more_y*px.z, px.x*more_y-py.x*more_x)/area
+	if !macro_look.finite2(flat_slope) { return r }
+	let has = place.y-old.z
+	if abs(has)>high+4.0*error { return r }
+	r.applied = seen*has
+	r.scale = seen*ga.pigment.w
+	let toward = toward_eye(place, eye, ga.view)
+	if toward.far<0.0 { return r }
+	r.toward = toward.way
+	let front = dot(r.toward, n)
+	if front<0.6 { return r }
+	let speed = length(r.toward.xz)
+	r.rise = front/n.y+seen*dot(flat_slope, r.toward.xz)
+	var own_slope = max(r.a.slope, r.b.slope)
+	if r.strength>0.0 { own_slope += (r.a.raw_bound+r.b.raw_bound)*0.174*r.strength*(r.a.slope/(2.0*r.a.raw_bound)+r.b.slope/(2.0*r.b.raw_bound)) }
+	let slope = own_slope*r.scale*1.0001
+	if !(r.rise>0.0)||!macro_look.finite(slope) { return r }
+	r.bound = (high+abs(has)+4.0*error)*seen
+	r.steady = r.rise>1.1*slope*speed
+	if r.steady {
+		r.limit = min(r.bound*1.0001/r.rise, toward.far*0.99999)
+		if speed>0.0 { r.limit = min(r.limit, clear*0.999/speed) }
+	} else {
+		var far = toward.far
+		if speed>0.0 { far = min(far, clear*0.999/speed) }
+		let place_error = 4.0*error+0.000002/min(r.a.often, r.b.often)
+		r.search = search_plan(r.bound, slope, r.rise, speed, far, r.bound*0.000002+place_error*slope+4.0*error*(r.rise+seen))
+		r.limit = r.search.x
+	}
+	if !(r.limit>0.0)||!macro_look.finite(r.limit) { return r }
+	if largest(layer_uv(r.a, p))+r.a.often*speed*r.limit>=1024.0||largest(layer_uv(r.b, p))+r.b.often*speed*r.limit>=1024.0 { return r }
+	var old_n = normalize(cross(vec3(px.x, old_x, px.z), vec3(py.x, old_y, py.z)))
+	if old_n.y<0.0 { old_n = -old_n }
+	if !macro_look.finite3(old_n)||old_n.y<=0.6 { return r }
+	r.normal = normalize(mix(n, old_n, seen))
+	r.good = macro_look.finite3(r.normal)
+	return r
+}
+
+// The height of a material and the height that mixes it with another.
+fn layer_height(atlas, heights: texture2d_array, linear_repeat: sampler, l: Layer, plain, mixes: bool, p: vec2) -> vec2 {
+	let uv = layer_uv(l, p)
+	var h = float(0.0)
+	var other = float(0.0)
+	for i in 0..4 {
+		let t = land_layers.tap(l.anchor, uv, l.gx, l.gy, l.number, plain, i)
+		if t.weight<=0.0 { continue }
+		h += t.weight*clamp(between(atlas, l.layer, t.uv, l.wide, l.raw_bound)*l.amplitude, -l.bound, l.bound)
+		if mixes { other += t.weight*sample_grad(heights, linear_repeat, t.uv, l.picture, t.dx, t.dy).r }
+	}
+	return vec2(clamp(h, -l.bound, l.bound), clamp(other, 0.0, 1.0))
+}
+
+// The byte that the height had before it got 16 bits: with it the points of the mesh were made.
+fn old_byte(atlas: texture2d_array, layer: int, cell, wide: ivec2) -> float { return floor(clamp(texel(atlas, layer, cell, wide, 1.0)*0.5+0.5, 0.0, 1.0)*255.0+0.5)/255.0 }
+
+fn layer_bytes(atlas: texture2d_array, l: Layer, plain: bool, p: vec2) -> float {
+	let uv = layer_uv(l, p)
+	var h = float(0.0)
+	for i in 0..4 {
+		let t = land_layers.tap(l.anchor, uv, vec2(0.0), vec2(0.0), l.number, plain, i)
+		if t.weight<=0.0 { continue }
+		let at = fract(t.uv)*vec2(l.wide)-0.5
+		let cell = ivec2(floor(at))
+		let f = fract(at)
+		h += t.weight*mix(mix(old_byte(atlas, l.layer, cell, l.wide), old_byte(atlas, l.layer, cell+ivec2(1, 0), l.wide), f.x),
+			mix(old_byte(atlas, l.layer, cell+ivec2(0, 1), l.wide), old_byte(atlas, l.layer, cell+ivec2(1, 1), l.wide), f.x), f.y)
+	}
+	return clamp(h, 0.0, 1.0)
+}
+
+// How far the ground stands above the ray after t metres.
+fn above(atlas, heights: texture2d_array, linear_repeat: sampler, r: Ray, place: vec3, t: float, rest: bool) -> float {
+	let p = (place+r.toward*t).xz
+	if rest {
+		let a = layer_bytes(atlas, r.a, r.plain, p)
+		var h = (2.0*a-1.0)*r.a.raw_bound
+		if r.is_mixed {
+			let b = layer_bytes(atlas, r.b, r.plain, p)
+			h = mix(h, (2.0*b-1.0)*r.b.raw_bound, land_layers.share_by_height(r.share, a, b, r.strength))
+		}
+		return r.scale*h-r.applied-r.rise*t
+	}
+	let a = layer_height(atlas, heights, linear_repeat, r.a, r.plain, r.strength>0.0, p)
+	var h = a.x
+	if r.is_mixed {
+		let b = layer_height(atlas, heights, linear_repeat, r.b, r.plain, r.strength>0.0, p)
+		h = clamp(mix(a.x, b.x, land_layers.share_by_height(r.share, a.y, b.y, r.strength)), -r.bound, r.bound)
+	}
+	return h-r.rise*t
+}
+
+// Where the ray leaves the heights. If it can go in again, spans of it wait on a stack, and the search ends only when no farther place is left.
+fn trace_layers(atlas, heights: texture2d_array, linear_repeat: sampler, r: Ray, place, n: vec3, mesh_depth: float, view_projection: mat4, from_zero: float, rest: bool) -> macro_hit.Hit {
+	var hit = macro_hit.missed(place, n, place.xz, mesh_depth)
+	hit.trace_complete = false
+	let first = above(atlas, heights, linear_repeat, r, place, 0.0, rest)
+	if !macro_look.finite(first) { return hit }
+	if r.steady&&first<=0.0 {
+		hit.trace_complete = true
+		return hit
+	}
+	let last = above(atlas, heights, linear_repeat, r, place, r.limit, rest)
+	if !macro_look.finite(last)||last>0.0 { return hit }
+	var lo = float(0.0)
+	if r.steady {
+		var hi = r.limit
+		for i in 0..18 {
+			let mid = (lo+hi)*0.5
+			if mid<=lo||mid>=hi { break }
+			let v = above(atlas, heights, linear_repeat, r, place, mid, rest)
+			if !macro_look.finite(v) { return hit }
+			if v>0.0 { lo = mid } else { hi = mid }
+		}
+		if hi-lo>r.limit*0.00001 { return hit }
+	} else {
+		let fast = r.search.y
+		let error = r.search.z
+		let exact = r.search.w
+		if last>=-error { return hit }
+		var waiting = array(24, vec4(0.0))
+		var count = 0
+		var span = vec4(0.0, r.search.x, first, last) // from, to, how high at both
+		var farthest = float(-1.0)
+		var complete = false
+		for i in 0..128 {
+			if farthest>=0.0&&farthest-span.y>exact { break }
+			let most = max(max(span.z, span.w), 0.5*(span.z+span.w+fast*(span.y-span.x)))+error
+			if !macro_look.finite(most) { break }
+			if most>=0.0 {
+				let mid = span.x+(span.y-span.x)*0.5
+				if span.y-span.x<=exact*0.25||mid<=span.x||mid>=span.y {
+					if farthest<0.0 { farthest = span.y }
+					let sure = select(select(-1.0, span.x, span.z>error), span.y, span.w>error)
+					if sure>0.0&&farthest>sure&&farthest-sure<=exact {
+						lo = sure
+						complete = true
+						break
+					}
+				} else {
+					if count>=24 { break }
+					let v = above(atlas, heights, linear_repeat, r, place, mid, rest)
+					if !macro_look.finite(v) { break }
+					waiting[count] = vec4(span.x, mid, span.z, v)
+					count += 1
+					span = vec4(mid, span.y, v, span.w)
+					continue
+				}
+			}
+			if count==0 {
+				hit.trace_complete = farthest<0.0
+				return hit
+			}
+			count -= 1
+			span = waiting[count]
+		}
+		if !complete { return hit }
+	}
+	hit.trace_complete = true
+	if !(lo>0.0) { return hit }
+	let there = place+r.toward*lo
+	let depth = depth_at(view_projection, there, place, mesh_depth, from_zero)
+	if depth==NONE { return hit }
+	hit.position = there
+	hit.normal = r.normal
+	hit.uv = there.xz
+	hit.depth = depth
+	hit.hit = true
+	hit.ray_metres = lo
+	hit.visibility = 1.0
+	return hit
+}

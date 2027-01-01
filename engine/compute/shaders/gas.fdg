@@ -1,0 +1,238 @@
+// Smoke and fire in a box of n*n*n cells (engine/fx/SpectraGpuVolumeGrid.h), and the particles that move with it.
+use bounds
+
+struct Cell {
+	velocity: vec4
+	fields: vec4 // smoke, heat, fuel
+}
+
+struct Source {
+	place: vec4 // w: radius
+	rates: vec4 // smoke, heat, fuel, and a push away from the center
+	push: vec4 // w: seconds
+}
+
+struct Params {
+	info: uvec4 // mode, n, sources, 1 for pressure
+	box: vec4 // low corner, size of a cell
+	stays: vec4 // how much of velocity, smoke, heat and fuel is left after a tick
+	fire: vec4 // heat that lights the fuel, how fast it burns, heat and smoke of it
+	lift: vec4 // by heat, against smoke, largest speed
+	wind: vec4
+	up: vec4
+	sources: [Source; 17]
+}
+
+fn cell_index(p: ivec3, n: int) -> int { return (p.z*n+p.y)*n+p.x }
+
+fn is_free(solid: [u32], p: ivec3, n: int) -> bool {
+	if p.x<0||p.y<0||p.z<0||p.x>=n||p.y>=n||p.z>=n { return false }
+	return solid[cell_index(p, n)]==0
+}
+
+value struct Gas {
+	velocity: vec4
+	fields: vec4
+}
+
+fn nothing() -> Gas { return Gas { velocity: vec4(0.0), fields: vec4(0.0) } }
+
+fn gas_at(cells: [Cell], solid: [u32], p: ivec3, n: int) -> Gas {
+	if !is_free(solid, p, n) { return nothing() }
+	let c = cells[cell_index(p, n)]
+	return Gas { velocity: c.velocity, fields: c.fields }
+}
+
+fn between(cells: [Cell], solid: [u32], place: vec3, n: int) -> Gas {
+	let q = clamp(place, vec3(0.0), vec3(float(n-1)))
+	let b = min(ivec3(q), ivec3(n-2))
+	let f = q-vec3(b)
+	var gas = nothing()
+	for k in 0..2 {
+		// Four neighbours of a layer, mixed along x and then along y.
+		let a00 = gas_at(cells, solid, b+ivec3(0, 0, k), n)
+		let a10 = gas_at(cells, solid, b+ivec3(1, 0, k), n)
+		let a01 = gas_at(cells, solid, b+ivec3(0, 1, k), n)
+		let a11 = gas_at(cells, solid, b+ivec3(1, 1, k), n)
+		let v = mix(mix(a00.velocity, a10.velocity, f.x), mix(a01.velocity, a11.velocity, f.x), f.y)
+		let w = mix(mix(a00.fields, a10.fields, f.x), mix(a01.fields, a11.fields, f.x), f.y)
+		if k==0 { gas = Gas { velocity: v, fields: w } } else { gas = Gas { velocity: mix(gas.velocity, v, f.z), fields: mix(gas.fields, w, f.z) } }
+	}
+	return gas
+}
+
+fn slower(v: vec3, most: float) -> vec3 {
+	let speed = length(v)
+	if speed>most { return v*(most/speed) }
+	return v
+}
+
+// Nothing flows into a wall.
+fn along_walls(solid: [u32], from: vec3, p: ivec3, n: int) -> vec3 {
+	var v = from
+	if v.x!=0.0 {
+		if !is_free(solid, p+ivec3(int(sign(v.x)), 0, 0), n) { v.x = 0.0 }
+	}
+	if v.y!=0.0 {
+		if !is_free(solid, p+ivec3(0, int(sign(v.y)), 0), n) { v.y = 0.0 }
+	}
+	if v.z!=0.0 {
+		if !is_free(solid, p+ivec3(0, 0, int(sign(v.z))), n) { v.z = 0.0 }
+	}
+	return v
+}
+
+fn pressure_at(pressure: [float], solid: [u32], p: ivec3, n: int, middle: float) -> float {
+	if is_free(solid, p, n) { return pressure[cell_index(p, n)] }
+	return middle
+}
+
+const CLEAR = 0
+const FLOW = 1
+const DIVERGE = 2
+const RELAX = 3
+const PROJECT = 4
+
+@compute(64)
+fn flow(@builtin(global_invocation_id) id: uvec3, cells, moved: [Cell], solid: [u32], pressure, next_pressure, divergence: [float], params: Params) {
+	let i = id.x
+	let n = int(params.info.y)
+	if i>=u32(n*n*n) { return }
+	let mode = params.info.x
+	let p = ivec3(int(i)%n, (int(i)/n)%n, int(i)/(n*n))
+	let blocked = solid[i]!=0
+	let size = params.box.w
+	if mode==CLEAR||(blocked&&(mode==FLOW||mode==PROJECT)) {
+		moved[i] = Cell { velocity: vec4(0.0), fields: vec4(0.0) }
+		return
+	}
+	if mode==FLOW {
+		let tick = 1.0/60.0
+		let old = between(cells, solid, vec3(p)-cells[i].velocity.xyz*(tick/size), n)
+		var f = old.fields
+		var burnt = 0.0
+		if f.y>=params.fire.x { burnt = min(f.z, f.z*params.fire.y*tick) }
+		f.z = clamp((f.z-burnt)*params.stays.w, 0.0, 16.0)
+		f.y = clamp((f.y+burnt*params.fire.z)*params.stays.z, 0.0, 16.0)
+		f.x = clamp((f.x+burnt*params.fire.w)*params.stays.y, 0.0, 16.0)
+		let most = params.lift.z
+		let rise = params.up.xyz*(params.lift.x*f.y-params.lift.y*f.x)
+		var v = slower((old.velocity.xyz+(params.wind.xyz+rise)*tick)*params.stays.x, most)
+		let place = params.box.xyz+(vec3(p)+vec3(0.5))*size
+		for k in 0..int(params.info.z) {
+			let source = params.sources[k]
+			let d = place-source.place.xyz
+			let q = dot(d, d)/(source.place.w*source.place.w)
+			if q>=1.0 { continue }
+			let weight = (1.0-q)*source.push.w
+			f = vec4(min(vec3(16.0), f.xyz+source.rates.xyz*weight), f.w)
+			let far = length(d)
+			var away = vec3(0.0)
+			if far>1e-6 { away = d*(source.rates.w/far) }
+			v = slower(v+(source.push.xyz+away)*weight, most)
+		}
+		moved[i] = Cell { velocity: vec4(along_walls(solid, v, p, n), old.velocity.w), fields: f }
+		return
+	}
+	if mode==DIVERGE {
+		next_pressure[i] = 0.0
+		var sum = 0.0
+		if !blocked {
+			sum = (gas_at(cells, solid, p+ivec3(1, 0, 0), n).velocity.x-gas_at(cells, solid, p-ivec3(1, 0, 0), n).velocity.x+
+				gas_at(cells, solid, p+ivec3(0, 1, 0), n).velocity.y-gas_at(cells, solid, p-ivec3(0, 1, 0), n).velocity.y+
+				gas_at(cells, solid, p+ivec3(0, 0, 1), n).velocity.z-gas_at(cells, solid, p-ivec3(0, 0, 1), n).velocity.z)/(2.0*size)
+		}
+		divergence[i] = sum
+		return
+	}
+	if mode==RELAX {
+		var sum = 0.0
+		var count = 0
+		if !blocked {
+			for side in 0..6 {
+				var q = p
+				q[side/2] += 2*(side%2)-1
+				if is_free(solid, q, n) {
+					sum += pressure[cell_index(q, n)]
+					count += 1
+				}
+			}
+		}
+		var next = 0.0
+		if count>0 { next = (sum-divergence[i]*size*size)/float(count) }
+		next_pressure[i] = next
+		return
+	}
+	if mode==PROJECT {
+		let c = cells[i]
+		var v = c.velocity.xyz
+		if params.info.w!=0 {
+			let middle = pressure[i]
+			let slope = vec3(pressure_at(pressure, solid, p+ivec3(1, 0, 0), n, middle)-pressure_at(pressure, solid, p-ivec3(1, 0, 0), n, middle),
+				pressure_at(pressure, solid, p+ivec3(0, 1, 0), n, middle)-pressure_at(pressure, solid, p-ivec3(0, 1, 0), n, middle),
+				pressure_at(pressure, solid, p+ivec3(0, 0, 1), n, middle)-pressure_at(pressure, solid, p-ivec3(0, 0, 1), n, middle))
+			v = slower(v-slope*(0.5/size), params.lift.z)
+		}
+		moved[i] = Cell { velocity: vec4(along_walls(solid, v, p, n), c.velocity.w), fields: c.fields }
+	}
+}
+
+struct Particle {
+	place: vec4 // w: age
+	velocity: vec4 // w: how long it lives
+	tint: vec4
+	size: vec4
+}
+
+struct Couple {
+	box: vec4
+	amount: vec4 // smoke, heat and fuel of a particle; or x: how much it takes over of the velocity of the gas
+	info: uvec4 // mode, n, particles
+}
+
+// The cell of a particle that lives, or -1.
+fn cell_of(particle: Particle, box: vec4, n: int) -> int {
+	if particle.place.w<0.0||particle.velocity.w<=0.0 { return -1 }
+	let q = (particle.place.xyz-box.xyz)/box.w
+	if !bounds.finite(q)||q.x<0.0||q.y<0.0||q.z<0.0||q.x>=float(n)||q.y>=float(n)||q.z>=float(n) { return -1 }
+	return cell_index(ivec3(q), n)
+}
+
+// Counts the particles of each cell, then adds what they give to the gas: 0 no counts, 1 count, 2 add.
+@compute(64)
+fn from_particles(@builtin(global_invocation_id) id: uvec3, particles: [Particle], cells, moved: [Cell], solid, counts: [u32], couple: Couple) {
+	let i = id.x
+	let n = int(couple.info.y)
+	if couple.info.x==1 {
+		if i>=couple.info.z { return }
+		let particle = particles[i]
+		if particle.place.w>=particle.velocity.w { return }
+		let at = cell_of(particle, couple.box, n)
+		if at<0 { return }
+		if solid[at]==0 { atomic_add(counts[at], 1) }
+		return
+	}
+	if i>=u32(n*n*n) { return }
+	if couple.info.x==0 {
+		atomic_set(counts[i], 0)
+		return
+	}
+	let c = cells[i]
+	var f = c.fields
+	if solid[i]==0 { f = vec4(min(vec3(16.0), f.xyz+couple.amount.xyz*float(atomic_get(counts[i]))), f.w) }
+	moved[i] = Cell { velocity: c.velocity, fields: f }
+}
+
+// The gas takes the particles along.
+@compute(64)
+fn to_particles(@builtin(global_invocation_id) id: uvec3, particles: [Particle], cells: [Cell], solid: [u32], couple: Couple) {
+	let i = id.x
+	if i>=couple.info.z { return }
+	let particle = particles[i]
+	let at = cell_of(particle, couple.box, int(couple.info.y))
+	if at<0 { return }
+	if solid[at]!=0 { return }
+	let v = cells[at].velocity.xyz
+	if !bounds.finite(v) { return }
+	particles[i].velocity = vec4(mix(particle.velocity.xyz, v, couple.amount.x), particle.velocity.w)
+}

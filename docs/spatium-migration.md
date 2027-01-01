@@ -4,7 +4,7 @@ Issue #341. Stage 11. The goal is to migrate first-party spatial-query implement
 
 ## Canonical API
 
-`engine/spatial/{Spatial,Bvh,SpatialTree,AdaptiveSpatial,HierarchicalSpatial}.h` own integer spatial primitives. The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
+`engine/fledge/box_search.fdg` and the package `spatial` of Fledge own the search for boxes of whole numbers (`engine/spatial/BoxIndex.h` for C++ that has not moved). The former library include paths are removed; the CMake target `NEMI::lib_spatial` and namespace `nemi::lib::algorithms` are unchanged. Engine code must not include the libraries layer. Integer simulation stays deterministic with an explicit CPU backend; presentation may use measured CPU/GPU routing once parity and device gates pass.
 
 ## First consumers
 
@@ -95,13 +95,13 @@ The scene acceptance left pending by stages 11-18 now runs natively in CTest:
 |---|---|---|
 | GameCore dense grid (source migrated, native acceptance pending) | `engine/nav/MapGrid.h`, `MapGrid.cpp`, `MechCrowd.cpp`, `GameState.h` | Candidate broad phase, row-major bucket order then insertion order, sparse bucket order, fixed-point radius expansion. Preserve callback ordering and duplicates where legacy requires them. |
 | Spherical world (shared traversal migrated, topology retained) | Surface bucket traversal / bucketsAround | Preserve spherical topology, seams and conservative candidate coverage; do not treat as a planar grid. |
-| World collision (shared broad phase migrated) | `engine/world/SpatialWorld.cpp`, `TriangleCollision.cpp` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
+| World collision (shared broad phase migrated) | `engine/fledge/world_solids.fdg` | Separate broad phase from narrow phase, preserve contact and ray hit order, tie breaks and deterministic replay. |
 | Box3D dynamics | `engine/physics/Scene.h`, `World.h`, vendor Box3D | Review query adapters and native broad-phase ownership; keep the physics solver's internal acceleration as a backend rather than introduce duplicate rigid-body authority. |
 | PHYSIS (field index source migrated) | `engine/physis/PhysisSpatialIndex.h` | Signed coordinates, generation and ownership rules, deterministic fixed-point semantics. |
 | Terrain / caverns / specialized water (finite NEREID BVH migrated) | `engine/world/TerraWeaveCavernsSdfSpatialIndex.h`, `TerraWeaveCavernsRaycast.h`; TerraWeave/NEREID consumers | Preserve streaming and revision invalidation, SDF/terrain narrow phase, water contact semantics. |
 | Rendering | `engine/render/Geometry.cpp` (geometryBoxVisible), StrataView and shader callers | Six homogeneous clip planes are not the View four-side-plane predicate; preserve transform, depth convention and renderer ownership. |
-| GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h`, `engine/bake/Bvh.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
-| VFX | `engine/fx/SpectraFunctionalSpatialIndex.h` | Preserve packed 4x4x4 candidate masks and shader ABI. |
+| GI / lighting | `engine/render/GiGpuBvh.h`, `LumaWeaveDdgiSpatialIndex.h`, `LumaWeaveDdgiSpatialLookup.h`, `LumaWeaveDdgiSpatialGpu.h`, `LumaWeaveHybridAoGpuMorton.h` | Preserve triangle traversal, ray hit semantics, packed layouts, GPU lifetime and owner-specific acceleration structures. |
+| VFX | `engine/fledge/flame_batch.fdg` (`cells`) | Preserve packed 4x4x4 candidate masks and shader ABI. |
 | AI, navigation, network interest, streaming, picking | Full source inventory pending | Classify query semantics, deterministic authority, output order and caller lifetime. |
 
 Candidate paths are starting points from connector search and inspection, not confirmed exhaustive migration targets. Hardware RT BLAS/TLAS, physics narrow-phase solvers and navigation graph/pathfinding algorithms are not interchangeable with spatial broad-phase queries. Keep specialized implementations behind shared contracts when appropriate; record and review any exclusion.
@@ -173,11 +173,11 @@ Metal frame-cost keys now include process-local device, scene/fixture scope, sou
 
 ## Stage 33A — LumaWeave DDGI cell addressing migration
 
-`DdgiSpatialIndex::build` now uses `engine/spatial/FloatCellRange.h` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.
+`DdgiSpatialIndex::build` now uses `float_cells` of `engine/fledge/grid_walks.fdg` for bounded closed support AABB cell addressing. Keep the existing DDGI hash, linear probing, z/y/x traversal, source order, per-cell candidate cap, packed 32-byte cell ABI and GPU lookup shader unchanged. Failed conversion/build never publishes a partial index. CPU comparison against the frozen former builder requires identical packed bytes and success/refusal decisions across generated and boundary workloads. Other GI acceleration structures, GPU lookup/lighting and native acceptance remain with LumaWeave.
 
 ## Stage 33B — SpectraFX normalized packed grid
 
-SpectraFX functional spatial AABB insertion uses the shared `clampedNormalizedFloatCellRange` in `FloatCellRange.h`. The separate normalized finite-grid contract retains double arithmetic, floor then clamp, the existing 0.0001 cell-unit edge pad, 4x4x4 layout, 64-bit masks, 66 packed rows, float point addressing and shader ABI. Part boxes, transport, scoring and owner-side admission stay with SpectraFX. On invalid helper input the shared outputs are transactional and the owner clears its index for full-scan fallback. The existing functional volume test now includes a frozen pre-migration builder comparing every mask and packed row, plus helper refusal and boundary coverage. Authored, not compiled/run; native shader and catalog gates remain pending.
+SpectraFX functional spatial AABB insertion uses the shared `cells_within` of `engine/fledge/grid_walks.fdg`. The separate normalized finite-grid contract retains double arithmetic, floor then clamp, the existing 0.0001 cell-unit edge pad, 4x4x4 layout, 64-bit masks, 66 packed rows, float point addressing and shader ABI. Part boxes, transport, scoring and owner-side admission stay with SpectraFX. On invalid helper input the shared outputs are transactional and the owner clears its index for full-scan fallback. The existing functional volume test now includes a frozen pre-migration builder comparing every mask and packed row, plus helper refusal and boundary coverage. Authored, not compiled/run; native shader and catalog gates remain pending.
 
 ## Stage 33C — GI and bake ray/AABB predicates
 
@@ -185,7 +185,7 @@ The shared `SpatialPredicates.h` now supplies two explicit slab contracts: direc
 
 ## Stage 33D — shared GPU Morton key/merge shader
 
-`MortonKeyMergeShader.h` shares 10-bit axis interleave, lexicographic `(key, ordinal)` comparison and binary-search merge-rank dispatch across SPATIUM BVH8 and Hybrid AO. The shader macro explicitly accepts input/output element bases: SPATIUM uses zero, AO uses existing region offsets. Invalid sentinel ordering, unique ordinal, partial tail runs and 4,000,000 count limit remain owner contracts. Centroids, validity checks, quantization, scatter, tree shapes, packet ABI, buffer bindings, admission and fences remain separate. Existing CPU merge reference extended with guard-padded subspans; AO fixture checks emitted Metal/GLSL shared fragment and offsets. Source authored, not compiled/run; actual shader compilation and GPU parity pending.
+`engine/compute/shaders/morton.fdg` shares 10-bit axis interleave, lexicographic `(key, ordinal)` comparison and binary-search merge-rank dispatch across SPATIUM BVH8 and Hybrid AO. `merged_place_from` takes the first pair of the input: SPATIUM uses zero, AO uses existing region offsets. Invalid sentinel ordering, unique ordinal, partial tail runs and 4,000,000 count limit remain owner contracts. Centroids, validity checks, quantization, scatter, tree shapes, packet ABI, buffer bindings, admission and fences remain separate. Existing CPU merge reference extended with guard-padded subspans; AO fixture checks emitted Metal/GLSL shared fragment and offsets. Source authored, not compiled/run; actual shader compilation and GPU parity pending.
 
 ## Stage 34A — AI sight and navigation tile addressing
 

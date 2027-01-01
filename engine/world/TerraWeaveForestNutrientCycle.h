@@ -1,6 +1,6 @@
 // TerraWeave Stage68: deterministic bounded nutrient uptake, rain leaching
 // and water-current-driven dissolved transport. This is a pure gameplay policy:
-// PHYSIS supplies weather samples; NEREID supplies water ownership and flow.
+// (Fledge: engine/fledge/dead_wood.fdg.) PHYSIS supplies weather samples; NEREID supplies water ownership and flow.
 // TerraWeave does NOT solve water, change Earthworks ground or allocate
 // per-blade/per-foliage ECS entities.
 #pragma once
@@ -9,8 +9,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
-#include <map>
 #include <span>
 #include <stdexcept>
 #include <utility>
@@ -114,195 +112,7 @@ inline ForestNutrientCycleOutcome advanceForestNutrientCycle(
        completedTick-resource.lastNutrientTick<settings.intervalTicks)
         return {};
 
-    ForestDeadwoodResource next=resource;
-    next.nutrientInitialized=true;
-    next.lastNutrientTick=completedTick;
-    ForestNutrientCycleOutcome result;
-
-    using Cell=std::pair<int64_t,int64_t>;
-    std::map<Cell,uint64_t> water;
-    for(const auto& old:next.water)
-        water.emplace(Cell{old.x,old.z},old.dissolvedUnits);
-    // Snapshot BEFORE leaching: runoff released this tick cannot traverse
-    // multiple grid cells in the same tick or depend on iteration order.
-    const auto previousWater=next.water;
-    if(junctions.size()>256)
-        throw std::length_error("TerraWeave nutrient junction plan budget");
-    uint64_t lastLink=0;
-    for(const auto& link:junctions) {
-        const int64_t limit=kWorldLimitCm/
-            ForestDeadwoodResource::kNutrientCellCm;
-        if(!link.linkKey || link.linkKey<=lastLink ||
-           !link.sourceBodyKey || !link.targetBodyKey ||
-           link.sourceBodyKey==link.targetBodyKey ||
-           (link.sourceX==link.targetX && link.sourceZ==link.targetZ) ||
-           link.maxTransferUnits>100000 ||
-           link.sourceX<=-limit || link.sourceX>=limit ||
-           link.sourceZ<=-limit || link.sourceZ>=limit ||
-           link.targetX<=-limit || link.targetX>=limit ||
-           link.targetZ<=-limit || link.targetZ>=limit)
-            throw std::invalid_argument("TerraWeave invalid junction plan");
-        lastLink=link.linkKey;
-    }
-
-    const size_t soilCount=next.soil.size();
-    const size_t soilStart=soilCount?size_t(next.soilCursor%soilCount):0;
-    result.soilCellsProcessed=
-        std::min<size_t>(soilCount,settings.maxSoilCellsPerStep);
-    const auto checkedAdd=[](uint64_t& target,uint64_t added) {
-        if(target>UINT64_MAX-added)
-            throw std::overflow_error("TerraWeave nutrient ledger overflow");
-        target+=added;
-    };
-
-    for(size_t i=0;i<result.soilCellsProcessed;++i) {
-        auto& cell=next.soil[(soilStart+i)%soilCount];
-        const ForestNutrientCellClimate c=climate(cell.x,cell.z);
-        validateForestNutrientCellClimate(c);
-        // Only plants actually represented in the opted-in rooted/grass
-        // subset can claim the bounded uptake; neither GI nor canopy
-        // presentation creates extra organic matter.
-        const uint64_t uptake=std::min({
-            cell.availableUnits,
-            uint64_t(settings.maxUptakeUnitsPerCell),
-            uint64_t(c.demandUnits)});
-        checkedAdd(next.totalAbsorbedUnits,uptake);
-        checkedAdd(result.absorbedUnits,uptake);
-        cell.availableUnits-=uptake;
-
-        // Rainfall and actual wetness make mineral nutrients mobile.
-        // Drought suppresses runoff; submerged soil is maximally wet.
-        // No second wave/current generation is performed here.
-        const uint32_t moisture=std::max(
-            c.soilMoisturePermille,c.submergedPermille);
-        const uint32_t exposure=uint32_t(
-            (uint64_t(c.rainfallPermille)*moisture+999)/1000);
-        const uint64_t leach=std::min(
-            cell.availableUnits,
-            uint64_t(settings.maxLeachUnitsPerCell)*exposure/1000);
-        if(!leach)continue;
-        auto& dissolved=water[{cell.x,cell.z}];
-        checkedAdd(dissolved,leach);
-        checkedAdd(next.totalLeachedUnits,leach); // transfer diagnostic
-        checkedAdd(result.leachedUnits,leach);
-        cell.availableUnits-=leach;
-    }
-    next.soilCursor=soilCount?
-        (soilStart+result.soilCellsProcessed)%soilCount:0;
-    // Once depleted, keep no empty permanent soil cell. Released organic
-    // matter can re-create the same stable grid cell later.
-    next.soil.erase(std::remove_if(next.soil.begin(),next.soil.end(),
-        [](const ForestDeadwoodSoilCell& cell){
-            return cell.availableUnits==0;
-        }),next.soil.end());
-    next.soilCursor=next.soil.empty()?0:
-        next.soilCursor%next.soil.size();
-
-    std::map<Cell,uint64_t> originalByCell;
-    for(const auto& cell:previousWater)
-        originalByCell.emplace(Cell{cell.x,cell.z},cell.dissolvedUnits);
-    std::map<Cell,uint64_t> debitedFromOriginal;
-    const size_t waterCount=previousWater.size();
-    const size_t waterStart=waterCount?size_t(next.waterCursor%waterCount):0;
-    result.waterCellsProcessed=
-        std::min<size_t>(waterCount,settings.maxWaterCellsPerStep);
-    for(size_t i=0;i<result.waterCellsProcessed;++i){
-        const auto& source=previousWater[(waterStart+i)%waterCount];
-        const auto sampled=climate(source.x,source.z);
-        validateForestNutrientCellClimate(sampled);
-        if(!sampled.waterBodyKey || !sampled.submergedPermille ||
-           !source.dissolvedUnits)
-            continue;
-        const int64_t fx=sampled.currentXcmPerSec;
-        const int64_t fz=sampled.currentZcmPerSec;
-        const int64_t ax=fx<0?-fx:fx;
-        const int64_t az=fz<0?-fz:fz;
-        const bool xPrimary=ax>=az;
-        const int64_t sx=xPrimary?(fx>0?1:-1):0;
-        const int64_t sz=xPrimary?0:(fz>0?1:-1);
-        auto route=routing?routing(source.x,source.z,sampled):
-            std::optional<ForestNutrientDownstream>{{source.x+sx,source.z+sz,uint32_t(std::max(ax,az))}};
-        if(!route)continue;
-        const auto speed=route->speedCmPerSec;
-        if(speed>10000)throw std::invalid_argument("TerraWeave nutrient routing speed");
-        if(speed<settings.minFlowCmPerSec||!speed)continue;
-        const Cell dest{route->x,route->z};
-        if(dest==Cell{source.x,source.z})continue;
-        const int64_t limit=kWorldLimitCm/
-            ForestDeadwoodResource::kNutrientCellCm;
-        if(dest.first<=-limit || dest.first>=limit ||
-           dest.second<=-limit || dest.second>=limit)
-            continue; // hold until an explicit game-authored outlet
-        const auto target=climate(dest.first,dest.second);
-        validateForestNutrientCellClimate(target);
-        // Never spontaneously move dissolved nutrients across distinct
-        // NEREID water bodies or through an absent/dry destination.
-        if(!target.submergedPermille ||
-           target.waterBodyKey!=sampled.waterBodyKey)continue;
-        // Scale only the capped per-step transfer, not potentially huge
-        // historical reservoir totals (avoid uint64 overflow).
-        const uint64_t capped=std::min<uint64_t>(
-            source.dissolvedUnits,settings.maxAdvectionUnitsPerCell);
-        const uint64_t move=capped*
-            std::min<uint64_t>(uint64_t(speed),100)/100;
-        if(!move)continue;
-        auto& src=water[{source.x,source.z}];
-        if(src<move)
-            throw std::logic_error("TerraWeave nutrient snapshot mismatch");
-        auto& dst=water[dest];
-        checkedAdd(dst,move);
-        src-=move;
-        checkedAdd(debitedFromOriginal[{source.x,source.z}],move);
-        checkedAdd(result.advectedUnits,move);
-    }
-    next.waterCursor=waterCount?
-        (waterStart+result.waterCellsProcessed)%waterCount:0;
-
-    // NEREID explicitly directed confluences/cascades: use ONLY original
-    // prior-tick dissolved mass not already spent by cardinal advection.
-    // All links read from this immutable snapshot and debit from the
-    // same per-cell budget; an upstream->junction->downstream chain cannot
-    // forward the same units twice during one simulation tick.
-    const size_t linksToRun=std::min<size_t>(
-        junctions.size(),settings.maxJunctionTransfersPerStep);
-    for(size_t i=0;i<linksToRun;++i) {
-        const auto& link=junctions[i];
-        ++result.junctionLinksProcessed;
-        const Cell source{link.sourceX,link.sourceZ};
-        const Cell target{link.targetX,link.targetZ};
-        const auto available=originalByCell.find(source);
-        if(available==originalByCell.end())continue;
-        const uint64_t spent=debitedFromOriginal[source];
-        if(spent>available->second)
-            throw std::logic_error("TerraWeave original nutrient overspent");
-        const uint64_t originalRemaining=available->second-spent;
-        const uint64_t moved=std::min({
-            originalRemaining,water[source],
-            uint64_t(link.maxTransferUnits)});
-        if(!moved)continue;
-        checkedAdd(water[target],moved);
-        water[source]-=moved;
-        checkedAdd(debitedFromOriginal[source],moved);
-        checkedAdd(result.junctionTransferredUnits,moved);
-        checkedAdd(result.advectedUnits,moved);
-    }
-
-    next.water.clear();
-    next.water.reserve(water.size());
-    for(const auto& [key,amount]:water){
-        if(amount)
-            next.water.push_back({key.first,key.second,amount});
-    }
-    if(result.absorbedUnits || result.leachedUnits ||
-       result.advectedUnits){
-        if(next.revision==UINT64_MAX)
-            throw std::overflow_error("TerraWeave nutrient revision overflow");
-        ++next.revision;
-    }
-    validateForestDeadwoodResource(next); // including exact full ledger
-    result.revision=next.revision;
-    resource=std::move(next); // all-or-none
-    return result;
+    return fledge::feedForest(resource,completedTick,settings,junctions,climate,routing);
 }
 
 // A game-authored outflow (river exits simulation region) can export

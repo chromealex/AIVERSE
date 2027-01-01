@@ -1,0 +1,71 @@
+// The nearest seed of each cell of a grid by jump flooding (engine/spatial/JumpFlood.h, GpuJumpFlood.h).
+
+struct Params {
+	size: uvec4 // cells along x, y, z and all
+	info: uvec4 // seeds, how far this step jumps
+}
+
+fn none() -> u32 { return u32(4294967295) }
+fn cell(i: u32, size: uvec4) -> ivec3 { return ivec3(int(i%size.x), int(i/size.x%size.y), int(i/(size.x*size.y))) }
+
+fn far(c: ivec3, seed: uvec4) -> u32 {
+	let d = c-ivec3(seed.xyz)
+	return u32(d.x*d.x)+u32(d.y*d.y)+u32(d.z*d.z)
+}
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, nearest: [u32], params: Params) {
+	if id.x<params.size.w { nearest[id.x] = none() }
+}
+
+// Seeds outside of the grid do not count.
+@compute(64)
+fn plant(@builtin(global_invocation_id) id: uvec3, seeds: [uvec4], nearest: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let c = seeds[i]
+	let size = params.size
+	if c.x<size.x&&c.y<size.y&&c.z<size.z { atomic_min(nearest[c.x+size.x*(c.y+size.y*c.z)], i) }
+}
+
+@compute(64)
+fn jump(@builtin(global_invocation_id) id: uvec3, seeds: [uvec4], from, to: [u32], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let size = ivec3(params.size.xyz)
+	let c = cell(i, params.size)
+	let k = int(params.info.y)
+	var best = none()
+	var best_far = none()
+	for z in 0..3 {
+		let qz = c.z+(z-1)*k
+		if qz<0||qz>=size.z { continue }
+		for y in 0..3 {
+			let qy = c.y+(y-1)*k
+			if qy<0||qy>=size.y { continue }
+			for x in 0..3 {
+				let qx = c.x+(x-1)*k
+				if qx<0||qx>=size.x { continue }
+				let s = from[qx+size.x*(qy+size.y*qz)]
+				if s==none() { continue }
+				let d = far(c, seeds[s])
+				if d<best_far||d==best_far&&s<best {
+					best = s
+					best_far = d
+				}
+			}
+		}
+	}
+	to[i] = best
+}
+
+// The square of the distance to the nearest seed.
+@compute(64)
+fn distances(@builtin(global_invocation_id) id: uvec3, seeds: [uvec4], nearest, squares: [u32], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let s = nearest[i]
+	var d = none()
+	if s!=none() { d = far(cell(i, params.size), seeds[s]) }
+	squares[i] = d
+}

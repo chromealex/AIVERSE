@@ -72,13 +72,13 @@ bool CollabJournal::open(const std::string& projectDir, const std::string& mapPa
 }
 
 void CollabJournal::append(uint64_t seq, const collab::Change& change, const std::string& authorName, int64_t nowMs,
-                           const Json& current) {
+                           const collab::Host& host) {
     history_.push_back(entryFor(seq, change, authorName, nowMs));
     while (history_.size() > maxHistory) history_.pop_front();
     if (!out_.is_open()) return;
-    if (++sinceCompact_ >= compactEvery) {   // `current` already contains this change
+    if (++sinceCompact_ >= compactEvery) {   // its document has this change already
         out_.close();
-        try { writeHeader(path_, current, nowMs); } catch (const std::exception&) {}
+        try { writeHeader(path_, host.document(), nowMs); } catch (const std::exception&) {}
         out_.open(path_, std::ios::binary | std::ios::app);
         sinceCompact_ = 0;
         return;
@@ -87,7 +87,7 @@ void CollabJournal::append(uint64_t seq, const collab::Change& change, const std
     line.set("seq", Json::number(int64_t(seq)));
     line.set("t", Json::number(nowMs));
     line.set("name", Json::string(authorName));
-    line.set("change", collab::encodeChange(change));
+    line.set("change", change.json);
     out_ << line.dump(-1) << '\n';
     out_.flush();
 }
@@ -105,6 +105,7 @@ bool CollabJournal::read(const std::string& projectDir, Recovered& out, std::str
     if (!in) return fail("cannot read the session journal");
     std::string text((std::istreambuf_iterator<char>(in)), {});
     Recovered r;
+    Json ops = Json::array();   // of all changes, done at the end
     size_t start = 0, lineNo = 0;
     const collab::Limits limits;
     while (start < text.size()) {
@@ -131,8 +132,7 @@ bool CollabJournal::read(const std::string& projectDir, Recovered& out, std::str
         collab::Change c;
         std::string why;
         if (!decodeChange(j["change"], c, limits, &why)) return fail("session journal change: " + why);
-        c.actor = collab::ActorId(j["change"].getInt("actor"));
-        for (const auto& op : c.ops) collab::apply(r.document, op);
+        for (const Json& op : c.json["ops"].items()) ops.push(op);
         r.lastSeq = uint64_t(j.getInt("seq"));
         r.lastMs = j.getInt("t");
         ++r.changes;
@@ -140,6 +140,7 @@ bool CollabJournal::read(const std::string& projectDir, Recovered& out, std::str
         while (r.history.size() > 1000) r.history.pop_front();
     }
     if (lineNo == 0) return fail("empty session journal");
+    collab::apply(r.document, ops);
     out = std::move(r);
     return true;
 }

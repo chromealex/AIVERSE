@@ -1,0 +1,78 @@
+// The farthest depth of each block of a depth buffer, level by level, and which boxes are hidden behind it
+// (engine/fledge/occlusion.fdg).
+use bounds
+use hidden_box as box
+
+struct Params {
+	view_projection: mat4
+	info: uvec4 // boxes, levels, the width and height of the depth buffer
+	level: uvec4 // the level to build; y: blocks of 1<<y for the first level, z: of 1<<z for the others
+	first: [uvec4; 4] // of each level: its first word, its width, its height
+	width: [uvec4; 4]
+	height: [uvec4; 4]
+	spans: uvec4 // go up while a box is wider than x texels, give up over y; z: 1 if depth goes from 0 in clip space
+}
+
+// Not v[i]: Adreno reads garbage for a lane by number of a uvec4 in a uniform block.
+fn lane(v: uvec4, i: u32) -> u32 {
+	if i==0 { return v.x }
+	if i==1 { return v.y }
+	if i==2 { return v.z }
+	return v.w
+}
+
+@compute(64)
+fn build(@builtin(global_invocation_id) id: uvec3, depth, pyramid: [float], params: Params) {
+	let l = params.level.x
+	let width = lane(params.width[l/4], l%4)
+	if id.x>=width||id.y>=lane(params.height[l/4], l%4) { return }
+	var from_width = params.info.z
+	var from_height = params.info.w
+	var from = u32(0)
+	var block = 1<<params.level.y
+	if l>0 {
+		let below = l-1
+		from_width = lane(params.width[below/4], below%4)
+		from_height = lane(params.height[below/4], below%4)
+		from = lane(params.first[below/4], below%4)
+		block = 1<<params.level.z
+	}
+	var farthest = 0.0
+	for j in 0..int(block) {
+		for k in 0..int(block) {
+			let x = id.x*u32(block)+u32(k)
+			let y = id.y*u32(block)+u32(j)
+			if x>=from_width||y>=from_height { continue }
+			var z = 0.0
+			if l==0 {
+				z = depth[y*from_width+x]
+				if !(z>=0.0&&z<=1.0) { z = 1.0 }
+			} else {
+				z = pyramid[from+y*from_width+x]
+			}
+			farthest = max(farthest, z)
+		}
+	}
+	pyramid[lane(params.first[l/4], l%4)+id.y*width+id.x] = farthest
+}
+
+// 1 for a box that is hidden.
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], pyramid: [float], hidden: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	hidden[i] = u32(0)
+	let low = boxes[i].low.xyz
+	let high = boxes[i].high.xyz
+	let steps = box.Steps { first: params.level.y, next: params.level.z, fine: params.spans.x, most: params.spans.y }
+	let c = box.cover(params.view_projection, low, high, params.info.zw, params.info.y, steps, params.spans.z!=0)
+	if !c.good { return }
+	let first = lane(params.first[c.level/4], c.level%4)
+	let width = lane(params.width[c.level/4], c.level%4)
+	for y in int(c.from.y)..int(c.to.y)+1 {
+		for x in int(c.from.x)..int(c.to.x)+1 {
+			if !(c.nearest>pyramid[first+u32(y)*width+u32(x)]+0.0001) { return }
+		}
+	}
+	hidden[i] = u32(1)
+}

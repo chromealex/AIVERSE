@@ -1,0 +1,717 @@
+// A step of particles: forces, limits, noise, what they hit, their trails and their end.
+//
+// GPU-TWIN: engine/compute/shaders/particles.fdg for the emitters that a graphics card can run whole. SIMD: exempt: particles that follow each
+// other belong to different emitters, with different parts to calculate.
+use distance_lattice as lattices
+use fx_spawn
+use fx_table as tb
+use fx_world as fw
+use math
+use vectors
+
+// Bits of S_CURVED: what the engine can answer.
+const _HAS_UP = 1
+const _HAS_ALTITUDE = 2
+const _HAS_GROUND = 4
+const _HAS_SCENE = 8
+
+fn up(w: fw.World, place: vectors.Vec) -> vectors.Vec {
+	fw.put(w.asked, 0, place)
+	let _answered = fw.ask(w, fw.ASK_UP)
+	return fw.vec(w.asked, 0)
+}
+
+// `v` with y as up, turned the shortest way so that y becomes `up`: the ground of a planet.
+fn upright(up, v: vectors.Vec) -> vectors.Vec {
+	let c = up.y
+	if c>0.99999 { return v }
+	if c<-0.99999 { return vectors.vec(v.x, -v.y, -v.z) }
+	let axis = vectors.unit(vectors.vec(up.z, 0.0, -up.x))
+	let s = math.sqrt(max(0.0, 1.0-c*c))
+	return v*c+vectors.cross(axis, v)*s+axis*(vectors.dot(axis, v)*(1.0-c))
+}
+
+// Turned around an axis.
+fn _around(v, axis: vectors.Vec, a: f32) -> vectors.Vec {
+	let c = math.cos(a)
+	return v*c+vectors.cross(axis, v)*math.sin(a)+axis*(vectors.dot(axis, v)*(1.0-c))
+}
+
+// ---- noise. The numbers of a corner are those of the shader (engine/compute/shaders/particles.fdg).
+
+const _MASK: long = 0xffffffff
+
+const _TWO_PARTS: f32 = 2.0/65535.0
+
+// A number from 0 to 65535. They are brought to the range from -1 to 1 once for all corners.
+fn _corner(sum: long) -> f32 {
+	let h = ((sum&_MASK)^(sum&_MASK)>>13)*1274126177&_MASK
+	return f32(int((h^h>>16)&0xffff))
+}
+
+const _BY_X: long = 374761393
+const _BY_Y: long = 668265263
+const _BY_Z: long = 2246822519
+
+fn _layer(at: long, u, v: f32) -> f32 {
+	let a = _corner(at)
+	let b = _corner(at+_BY_X)
+	let c = _corner(at+_BY_Y)
+	let d = _corner(at+_BY_X+_BY_Y)
+	let ab = a+(b-a)*u
+	let cd = c+(d-c)*u
+	return ab+(cd-ab)*v
+}
+
+fn _smooth(t: f32) -> f32 = t*t*(3.0-2.0*t)
+
+// A number as the whole one below it and the rest.
+value struct _Split {
+	whole: int
+	rest: f32
+}
+
+fn _split(x: f32) -> _Split {
+	let i = int(x)
+	let a = f32(i)
+	return a>x ? _Split { whole: unchecked(i-1), rest: x-(a-1.0) } : _Split { whole: i, rest: x-a }
+}
+
+fn _noise(x, y, z: f32) -> f32 {
+	let a = _split(x)
+	let b = _split(y)
+	let c = _split(z)
+	let u = _smooth(a.rest)
+	let v = _smooth(b.rest)
+	let at = long(a.whole)*_BY_X+long(b.whole)*_BY_Y+long(c.whole)*_BY_Z
+	let low = _layer(at, u, v)
+	let high = _layer(at+_BY_Z, u, v)
+	return (low+(high-low)*_smooth(c.rest))*_TWO_PARTS-1.0
+}
+
+fn _noise_of(p: vectors.Vec) -> vectors.Vec {
+	return vectors.vec(_noise(p.x, p.y, p.z), _noise(p.x+31.4, p.y+17.2, p.z+5.9), _noise(p.x+11.7, p.y+43.1, p.z+23.3))
+}
+
+// ---- the parts of a step
+
+// In these i is a particle, e its emitter, slot its play or -1; share is how far its life is and scale the scale of its play.
+
+fn _own(w: fw.World, i, e: int, share: f32, r: tb.Range, use_of: int) -> f32 = tb.constant(r) ? r.low : fw.own_value(w, e, r, share, w.q[i].uid, use_of)
+
+fn _three(w: fw.World, i, e: int, share: f32, x, y, z: tb.Range, use_of: int) -> vectors.Vec {
+	return vectors.vec(_own(w, i, e, share, x, use_of), _own(w, i, e, share, y, use_of+1), _own(w, i, e, share, z, use_of+2))
+}
+
+fn _force(w: fw.World, i, e, slot: int, share, scale, dt: f32, speed: vectors.Vec) -> vectors.Vec {
+	var f = _any_force(w, i, e, slot, share, scale, dt)
+	if !w.emitters[e].force_world&&slot>=0 { f = fw.outward(w, slot, f) }
+	return speed+f*(scale*dt)
+}
+
+fn _any_force(w: fw.World, i, e, slot: int, share, scale, dt: f32) -> vectors.Vec {
+	if !w.emitters[e].force_random { return _three(w, i, e, share, w.emitters[e].force_x, w.emitters[e].force_y, w.emitters[e].force_z, 11) }
+	let x = fw.unit(w)
+	let y = fw.unit(w)
+	let z = fw.unit(w)
+	return vectors.vec(fw.at(w, e, w.emitters[e].force_x, share, x), fw.at(w, e, w.emitters[e].force_y, share, y), fw.at(w, e, w.emitters[e].force_z, share, z))
+}
+
+// The force fields of the effect.
+fn _fields(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec) -> vectors.Vec {
+	let t = w.table
+	let start = fw.effect_of(w, w.q[i].effect)
+	let here = w.plays[slot].place
+	let axis = w.plays[slot].direction
+	let play_scale = w.plays[slot].scale
+	let k = w.emitters[e].external
+	let dt = dt
+	var speed = from
+	for j in 0..int(t[start+tb.FIELDS]) {
+		let f = start+tb.HEAD+tb.FIELD*j
+		let radius = t[f+4]
+		let middle = here+fw.outward(w, slot, tb.vec(t, f))*play_scale
+		let place = w.p[i].place
+		var r = place-middle
+		if t[f+3]!=0.0 { // a cylinder
+			let along = vectors.dot(r, axis)
+			if t[f+6]>0.0&&abs(along)>t[f+6]*0.5*play_scale { continue }
+			r = r-axis*along
+		}
+		let far = fw.long_of(r)
+		if far>radius*play_scale||far<t[f+5]*play_scale { continue }
+		if t[f+7]!=0.0||t[f+8]!=0.0||t[f+9]!=0.0 { speed = speed+fw.outward(w, slot, tb.vec(t, f+7))*(k*play_scale*dt) }
+		if t[f+10]!=0.0&&far>0.0001 { // towards the sphere in which the pull ends
+			let side: f32 = far>t[f+11]*radius*play_scale ? -1.0 : 1.0
+			speed = speed+r*(side*t[f+10]*k*play_scale*dt/far)
+		}
+		if t[f+12]!=0.0&&far>0.0001 { // carried around, and drawn into that way
+			w.p[i].place = middle+_around(place-middle, axis, t[f+12]*fw.DEGREE*k*dt)
+			if t[f+13]>0.0 {
+				let out = r*(1.0/far)
+				speed = speed-out*(vectors.dot(speed, out)*min(1.0, t[f+13]*k*dt*10.0))
+			}
+		}
+		if t[f+14]>0.0 { speed = speed*(1.0/(1.0+t[f+14]*k*dt)) }
+	}
+	return speed
+}
+
+fn _held(c, limit, dampen: f32) -> f32 {
+	let a = abs(c)
+	return a>limit ? (c>0.0 ? f32(1.0) : f32(-1.0))*(a-(a-limit)*dampen) : c
+}
+
+fn _limited(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec) -> vectors.Vec {
+	let some = tb.some(w.emitters[e].limit)
+	let axes = w.emitters[e].limits
+	let part = w.emitters[e].limit_dampen
+	let dampen: f32 = part>=1.0 ? 1.0 : 1.0-math.pow(1.0-part, dt*30.0)
+	var v = from
+	if some {
+		let speed = fw.long_of(v)
+		let limit = fw.own_value(w, e, w.emitters[e].limit, share, w.q[i].uid, 5)*scale
+		if speed>limit&&speed>0.0 { v = v*((speed-(speed-limit)*dampen)/speed) }
+	}
+	if !axes { return v }
+	let local = !w.emitters[e].limits_world&&slot>=0
+	if local {
+		v = vectors.vec(vectors.dot(v, w.plays[slot].side), vectors.dot(v, w.plays[slot].direction), vectors.dot(v, w.plays[slot].front))
+	}
+	let most = _three(w, i, e, share, w.emitters[e].limit_x, w.emitters[e].limit_y, w.emitters[e].limit_z, 6)
+	v = vectors.vec(_held(v.x, most.x*scale, dampen), _held(v.y, most.y*scale, dampen), _held(v.z, most.z*scale, dampen))
+	return local ? fw.outward(w, slot, v) : v
+}
+
+// The velocity of this step alone: it moves the particle and does not stay.
+fn _swayed(w: fw.World, i, e, slot: int, share, scale, dt: f32, speed: vectors.Vec) -> vectors.Vec {
+	var more = w.p[i].own_speed
+	var times: f32 = 1.0
+	if w.emitters[e].over_life {
+		if w.emitters[e].drifts {
+			let v = _three(w, i, e, share, w.emitters[e].over_x, w.emitters[e].over_y, w.emitters[e].over_z, 21)
+			more = more+(!w.emitters[e].over_world&&slot>=0 ? fw.outward(w, slot, v) : v)*scale
+		}
+		if slot>=0&&w.emitters[e].orbits {
+			var middle = w.plays[slot].place
+			if w.emitters[e].orbit_moved { middle = middle+fw.outward(w, slot, w.emitters[e].orbit_offset)*w.plays[slot].scale }
+			let r = w.p[i].place-middle
+			let turn = _three(w, i, e, share, w.emitters[e].orbit_x, w.emitters[e].orbit_y, w.emitters[e].orbit_z, 24)
+			more = more+vectors.cross(fw.outward(w, slot, turn)*fw.DEGREE, r)
+			let away = _own(w, i, e, share, w.emitters[e].over_radial, 27)
+			if away!=0.0&&fw.long_of(r)>0.00001 { more = more+vectors.unit(r)*(away*scale) }
+		}
+		times = _own(w, i, e, share, w.emitters[e].over_speed, 28)
+	}
+	if w.emitters[e].inherit&&w.emitters[e].inherit_current&&slot>=0 { more = more+w.plays[slot].speed*_own(w, i, e, share, w.emitters[e].inherited, 29) }
+	return (speed+more)*times
+}
+
+fn _stir(w: fw.World, i, e, slot: int, share, scale, dt: f32) {
+	let t = w.table
+	let quality = w.s[fw.S_QUALITY]
+	let octaves = min(w.emitters[e].noise_octaves, quality<=1 ? 1 : quality==2 ? 2 : 4)
+	var strength = fw.own_value(w, e, w.emitters[e].noise_strength, share, w.q[i].uid, 41)*scale
+	let often = w.emitters[e].noise_frequency
+	if w.emitters[e].noise_damping { strength *= often }
+	let place = w.p[i].place
+	let at = place*(often/scale)+vectors.vec(0.0, w.r[fw.R_CLOCK]*w.emitters[e].noise_scroll, 0.0)
+	var v = vectors.vec(0.0, 0.0, 0.0)
+	if octaves<=1 {
+		v = _noise_of(at)
+	} else {
+		var part: f32 = 1.0
+		var all_parts: f32 = 0.0
+		var f: f32 = 1.0
+		for _ in 0..octaves {
+			v = v+_noise_of(at*f)*part
+			all_parts += part
+			part *= w.emitters[e].noise_multiplier
+			f *= w.emitters[e].noise_scale
+		}
+		v = v*(1.0/max(0.0001, all_parts))
+	}
+	if w.emitters[e].noise_remap {
+		let m = w.emitters[e].base+tb.REMAPPED
+		v = vectors.vec(t[m+tb.sample((v.x+1.0)*0.5)], t[m+tb.sample((v.y+1.0)*0.5)], t[m+tb.sample((v.z+1.0)*0.5)])
+	}
+	v = vectors.vec(v.x*w.emitters[e].noise_axes.x, v.y*w.emitters[e].noise_axes.y, v.z*w.emitters[e].noise_axes.z)
+	w.p[i].place = place+v*(strength*w.emitters[e].noise_position*dt)
+	if w.emitters[e].noise_rotation!=0.0 { w.p[i].rotation += v.z*w.emitters[e].noise_rotation*fw.DEGREE*dt }
+	if w.emitters[e].noise_size!=0.0 { w.p[i].noise_size = max(0.0, 1.0+v.y*w.emitters[e].noise_size) }
+}
+
+// ---- what particles hit
+
+// Thrown back from a surface with the normal `n`.
+fn _thrown(w: fw.World, i, e, slot: int, share, scale, dt: f32, speed, normal: vectors.Vec) -> vectors.Vec {
+	let into = vectors.dot(speed, normal)
+	return (speed-normal*into)*(1.0-w.emitters[e].dampen)-normal*(into*w.emitters[e].bounce)
+}
+
+fn _hit_at(w: fw.World, i, e, slot: int, share, scale, dt: f32, place, normal: vectors.Vec) -> bool {
+	let speed = w.p[i].speed
+	w.p[i].place = place
+	let left = vectors.dot(speed, normal)<0.0 ? _thrown(w, i, e, slot, share, scale, dt, speed, normal) : speed
+	w.p[i].speed = left
+	w.p[i].shown_speed = left
+	return true
+}
+
+// A sphere that stands still, on the way from `from`.
+fn _sphere(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec, body: f32) -> bool {
+	let radius = w.emitters[e].sphere_radius+body
+	if radius<=0.0 { return false }
+	let middle = w.emitters[e].sphere_centre
+	let way = w.p[i].place-from
+	let m = from-middle
+	let far = fw.long_of(way)
+	let near = fw.long_of(m)
+	var normal = vectors.up(1.0)
+	if near<radius {
+		normal = near>0.000001 ? m*(1.0/near) : far>0.000001 ? way*(-1.0/far) : normal
+	} else {
+		if far<=0.000001 { return false }
+		let d = way*(1.0/far)
+		let b = vectors.dot(m, d)
+		if b>=0.0 { return false }
+		let c = vectors.dot(m, m)-radius*radius
+		let root = b*b-c
+		if root<0.0 { return false }
+		let along = c/(-b+math.sqrt(root)) // this form takes no large numbers from each other
+		if along<0.0||along>far { return false }
+		let at = m+d*along
+		let size = fw.long_of(at)
+		if size<=0.000001 { return false }
+		normal = at*(1.0/size)
+	}
+	return _hit_at(w, i, e, slot, share, scale, dt, middle+normal*(radius+0.001), normal)
+}
+
+fn _near(t: [f32], v: int, p: vectors.Vec) -> lattices.Near = lattices.near(t, v+5, int(t[v]), 1.0/t[v+1], tb.vec(t, v+2), p)
+
+// A volume of distances. The way is looked at in pieces of half a sample, 64 at most, so a thin wall can be missed on a long way.
+fn _distances(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec, radius: f32) -> bool {
+	let t = w.table
+	let v = w.emitters[e].base+w.emitters[e].distances
+	let way = w.p[i].place-from
+	let far = fw.long_of(way)
+	if far-far!=0.0 { return false }
+	let steps = int(min(max(math.ceil(far/(t[v+1]*0.5)), 1.0), 64.0))
+	var near = _near(t, v, from)
+	if !near.inside { return false }
+	var deep: f32 = 0.0
+	var along: f32 = 0.0
+	if near.far<radius {
+		deep = radius-near.far
+	} else {
+		var before: f32 = 0.0
+		var found = false
+		for i in 1..steps+1 {
+			let next = f32(i)/f32(steps)
+			near = _near(t, v, from+way*next)
+			if !near.inside { return false }
+			if near.far<=radius {
+				var low = before
+				var high = next
+				for _ in 0..8 {
+					let mid = (low+high)*0.5
+					near = _near(t, v, from+way*mid)
+					if !near.inside { return false }
+					if near.far>radius { low = mid } else { high = mid }
+				}
+				along = low
+				near = _near(t, v, from+way*high)
+				if !near.inside { return false }
+				found = true
+				break
+			}
+			before = next
+		}
+		if !found { return false }
+	}
+	let size = fw.long_of(near.out)
+	if !(size-size==0.0)||size<=0.00001 { return false }
+	let normal = near.out*(1.0/size)
+	if deep==0.0&&vectors.dot(way, normal)>=0.0 { return false }
+	return _hit_at(w, i, e, slot, share, scale, dt, from+way*along+normal*(deep+0.001), normal)
+}
+
+// The bodies of the game, if it gives them.
+fn _scene(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec, body: f32) -> bool {
+	let to = w.p[i].place
+	fw.put(w.asked, 0, from)
+	fw.put(w.asked, 3, to)
+	w.asked[6] = body
+	if !fw.ask(w, fw.ASK_SCENE) { return false }
+	let normal = fw.vec(w.asked, 0)
+	let deep = w.asked[4]
+	let way = to-from
+	if deep<=0.0&&vectors.dot(way, normal)>=0.0&&vectors.dot(w.p[i].speed, normal)>=0.0 { return false }
+	w.s[fw.S_HITS] += 1
+	return _hit_at(w, i, e, slot, share, scale, dt, from+way*w.asked[3]+normal*(deep+0.001), normal)
+}
+
+fn _ground(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bool {
+	let place = w.p[i].place
+	let speed = w.p[i].speed
+	let height = w.emitters[e].height*scale
+	if w.s[fw.S_CURVED]&3==3 {
+		let above = up(w, place)
+		fw.put(w.asked, 0, place)
+		let _answered = fw.ask(w, fw.ASK_ALTITUDE)
+		let below = height+body-w.asked[0]
+		if !(below>0.0&&vectors.dot(speed, above)<0.0) { return false }
+		w.p[i].place = place+above*below
+		w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, above)
+		return true
+	}
+	w.asked[0] = place.x
+	w.asked[1] = place.z
+	let level = (w.s[fw.S_CURVED]&_HAS_GROUND!=0&&fw.ask(w, fw.ASK_GROUND) ? w.asked[0] : 0.0)+height
+	if !(place.y-body<level&&speed.y<0.0) { return false }
+	w.p[i].place.y = level+body
+	let left = 1.0-w.emitters[e].dampen
+	w.p[i].speed = vectors.vec(speed.x*left, -speed.y*w.emitters[e].bounce, speed.z*left)
+	return true
+}
+
+fn _planes(w: fw.World, i, e, slot: int, share, scale, dt: f32, body: f32) -> bool {
+	let t = w.table
+	var hit = false
+	for k in 0..w.emitters[e].planes {
+		let at = w.emitters[e].base+w.emitters[e].plane_list+6*k
+		var point = tb.vec(t, at)
+		var normal = tb.vec(t, at+3)
+		if slot>=0 {
+			point = w.plays[slot].place+fw.outward(w, slot, point)*w.plays[slot].scale
+			normal = vectors.unit(fw.outward(w, slot, normal))
+		}
+		let place = w.p[i].place
+		let speed = w.p[i].speed
+		let far = vectors.dot(place-point, normal)-body
+		if far<0.0&&vectors.dot(speed, normal)<0.0 {
+			w.p[i].place = place-normal*far
+			w.p[i].speed = _thrown(w, i, e, slot, share, scale, dt, speed, normal)
+			hit = true
+		}
+	}
+	return hit
+}
+
+// True if the particle ended.
+fn _collide(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec) -> bool {
+	let body: f32 = w.emitters[e].body_radius>0.0 ? w.emitters[e].body_radius*0.5*w.p[i].size : 0.0
+	let before = fw.long_of(w.p[i].speed)
+	var hit = false
+	if dt>0.0 {
+		if w.emitters[e].sphere_radius>0.0&&_sphere(w, i, e, slot, share, scale, dt, from, body) { hit = true }
+		if w.emitters[e].distances!=0&&_distances(w, i, e, slot, share, scale, dt, from, body) { hit = true }
+		if w.emitters[e].scene&&w.s[fw.S_CURVED]&_HAS_SCENE!=0&&_scene(w, i, e, slot, share, scale, dt, from, body) { hit = true }
+	}
+	if w.emitters[e].ground&&_ground(w, i, e, slot, share, scale, dt, body) { hit = true }
+	if _planes(w, i, e, slot, share, scale, dt, body) { hit = true }
+	if !hit { return false }
+	w.p[i].age += w.emitters[e].life_loss/w.p[i].per_life
+	fw.run(w, i, e, fw.AT_HIT, dt)
+	fw.note(w, i, e, fw.COLLIDED, w.p[i].place)
+	let speed = fw.long_of(w.p[i].speed)
+	let most = w.emitters[e].max_kill_speed
+	return speed<w.emitters[e].min_kill_speed*scale||most>0.0&&before>most*scale||w.p[i].age*w.p[i].per_life>=1.0
+}
+
+const _KILL = 1
+const _CALL = 2
+
+fn _inside(w: fw.World, i, e, slot: int, share, scale, dt: f32) -> bool {
+	let t = w.table
+	let place = w.p[i].place
+	let play_scale = w.plays[slot].scale
+	let body = w.emitters[e].trigger_radius*0.5*w.p[i].size
+	for k in 0..w.emitters[e].volumes {
+		let v = w.emitters[e].base+w.emitters[e].volume_list+4*k
+		let middle = w.plays[slot].place+fw.outward(w, slot, tb.vec(t, v))*play_scale
+		if fw.long_of(place-middle)<=t[v+3]*play_scale+body { return true }
+	}
+	return false
+}
+
+// True if the particle ended.
+fn _trigger(w: fw.World, i, e, slot: int, share, scale, dt: f32) -> bool {
+	let inside = _inside(w, i, e, slot, share, scale, dt)
+	let flags = w.q[i].flags
+	let known = flags&fw.KNOWN!=0
+	let crossed = known&&inside!=(flags&fw.INSIDE!=0)
+	w.q[i].flags = flags&~(fw.INSIDE|fw.KNOWN)|fw.KNOWN|(inside ? fw.INSIDE : 0)
+	var action = int(inside ? w.emitters[e].inside : w.emitters[e].outside)
+	if crossed||!known&&action==_CALL { fw.run(w, i, e, fw.AT_TRIGGER, dt) }
+	if crossed {
+		let edge = int(inside ? w.emitters[e].enter : w.emitters[e].leave)
+		if edge==_KILL {
+			action = edge
+		} else if edge==_CALL {
+			fw.note(w, i, e, fw.TRIGGERED, w.p[i].place)
+		}
+	}
+	if action==_CALL&&(!known||crossed) { fw.note(w, i, e, fw.TRIGGERED, w.p[i].place) }
+	return action==_KILL
+}
+
+fn _draw_trail(w: fw.World, i, e, slot: int, share, scale, dt: f32) {
+	let a = w.q[i].trail*fw.TRAIL
+	let place = w.p[i].place
+	let least = w.emitters[e].trail_distance
+	if w.r[fw.R_CLOCK]-fw.point_time(w, a, 0)>=w.trails[a+fw.T_STAY]/f32(fw.POINTS-1)&&(least<=0.0||fw.long_of(place-fw.newest(w, a))>=least*scale) {
+		let k = (int(w.trails[a+fw.T_NEWEST])+1)%fw.POINTS
+		w.trails[a+fw.T_NEWEST] = f32(k)
+		fw.put(w.trails, a+3*k, place)
+		w.trails[a+fw.T_TIMES+k] = w.r[fw.R_CLOCK]
+		w.trails[a+fw.T_COUNT] = min(w.trails[a+fw.T_COUNT]+1.0, f32(fw.POINTS))
+	}
+	fw.shorten(w, a, 1)
+}
+
+// Forces, limits and noise of an emitter that has them. Gives the velocity with which the particle moves in this step.
+fn _modules(w: fw.World, i, e, slot: int, share, scale, dt: f32, from: vectors.Vec) -> vectors.Vec {
+	var speed = from
+	if w.emitters[e].force { speed = _force(w, i, e, slot, share, scale, dt, speed) }
+	if w.emitters[e].external>0.0 {
+		let wind = fw.vec(w.r, fw.R_WIND)
+		let here = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, w.p[i].place), wind) : wind
+		speed = speed+here*(w.emitters[e].external*dt)
+		if slot>=0 { speed = _fields(w, i, e, slot, share, scale, dt, speed) }
+	}
+	if w.emitters[e].limited { speed = _limited(w, i, e, slot, share, scale, dt, speed) }
+	w.p[i].speed = speed
+	if w.emitters[e].local&&slot>=0 { w.p[i].place = w.p[i].place+w.plays[slot].moved }
+	let shown = _swayed(w, i, e, slot, share, scale, dt, speed)
+	if w.emitters[e].noise { _stir(w, i, e, slot, share, scale, dt) }
+	return shown
+}
+
+// How far a particle turns in a step by the curve of its emitter.
+fn _turn(w: fw.World, i: int, r: tb.Range, e: int, share, dt: f32) -> f32 {
+	let side: f32 = w.q[i].flags&fw.TURNS_BACK!=0 ? -1.0 : 1.0
+	return fw.own_value(w, e, r, share, w.q[i].uid, 31)*fw.DEGREE*dt*side
+}
+
+fn _spin(w: fw.World, i, e, slot: int, share, scale, dt: f32, shown: vectors.Vec) {
+	w.p[i].rotation += tb.curved(w.emitters[e].spin) ? _turn(w, i, w.emitters[e].spin, e, share, dt) : w.p[i].spin*dt
+	if w.emitters[e].spin_by_speed {
+		let speed = fw.long_of(shown)/scale
+		w.p[i].rotation += w.table[w.emitters[e].base+tb.SPEED_SPINS+tb.speed_sample(w.emitters[e].spin_speed, speed)]*fw.DEGREE*dt
+	}
+	if w.emitters[e].spin_3d {
+		w.p[i].rotation_x += _own(w, i, e, share, w.emitters[e].spin_x, 32)*fw.DEGREE*dt
+		w.p[i].rotation_y += _own(w, i, e, share, w.emitters[e].spin_y, 33)*fw.DEGREE*dt
+	}
+}
+
+// What pulls at a place.
+fn _pull(w: fw.World, place, gravity: vectors.Vec) -> vectors.Vec = w.s[fw.S_CURVED]&_HAS_UP!=0 ? upright(up(w, place), gravity) : gravity
+
+// By which part the drag of an emitter slows a particle down.
+fn _dragged(w: fw.World, i, e: int, r: tb.Range, speed: vectors.Vec, share, dt: f32) -> f32 {
+	let scale = w.p[i].scale
+	var k = fw.own_value(w, e, r, share, w.q[i].uid, 3)
+	if w.emitters[e].drag_by_size {
+		let s = w.p[i].size/scale
+		k *= s*s
+	}
+	if w.emitters[e].drag_by_speed { k *= fw.long_of(speed)/scale }
+	return 1.0/(1.0+k*dt)
+}
+
+// A step of the particles from `first` on that come from the emitter `e`, which has no modules, up to the first one of another emitter or,
+// unless `owner` is 0, of another play. Gives the place of that one. Most particles are such, so what their emitter has is read once.
+fn _plain(w: fw.World, first, owner: int, dt: f32) -> int {
+	let p = w.p
+	let q = w.q
+	let emitters = w.emitters
+	let keys = w.keys
+	var count = w.s[fw.S_PARTICLES]
+	var i = first
+	while i<count {
+		let effect = q[i].effect
+		let emitter = q[i].emitter
+		let e = fw.emitter_of(w, effect, emitter)
+		if emitters[e].modules { return i }
+		let gravity = emitters[e].gravity
+		let slowed = emitters[e].slowed
+		let evenly = emitters[e].slowed_evenly
+		if evenly&&emitters[e].left_of!=dt {
+			emitters[e].left = 1.0/(1.0+emitters[e].drag.low*dt)
+			emitters[e].left_of = dt
+		}
+		let left = emitters[e].left
+		let spins = emitters[e].spins
+		while i<count&&q[i].effect==effect&&q[i].emitter==emitter {
+			if owner!=0&&q[i].owner!=owner { return i }
+			let per_life = p[i].per_life
+			var age = p[i].age+dt
+			if age*per_life>=1.0 {
+				if !emitters[e].ring_buffer {
+					p[i].age = age
+					fw.die(w, i, true)
+					count = w.s[fw.S_PARTICLES]
+					continue
+				}
+				age = 0.999/per_life // it stays in its last moment until a new one takes its place
+			}
+			let place = p[i].place
+			var speed = p[i].speed+gravity*(dt*p[i].scale*p[i].gravity)
+			if evenly {
+				speed = speed*left
+			} else if slowed {
+				let drag = emitters[e].drag
+				var k = drag.low
+				if drag.keys!=0 {
+					k = fw.own_curve(keys, emitters[e].base/2, drag.curve, drag.keys, drag.lower, drag.lower_keys, min(age*per_life, 1.0), q[i].uid, 3)
+				} else if drag.low!=drag.high {
+					k += (drag.high-drag.low)*fw.own(q[i].uid, 3)
+				}
+				if emitters[e].drag_by_size {
+					let part = p[i].size/p[i].scale
+					k *= part*part
+				}
+				if emitters[e].drag_by_speed { k *= fw.long_of(speed)/p[i].scale }
+				speed = speed*(1.0/(1.0+k*dt))
+			}
+			var turn = p[i].spin*dt
+			if spins {
+				let side: f32 = q[i].flags&fw.TURNS_BACK!=0 ? -1.0 : 1.0
+				let spin = emitters[e].spin
+				turn = fw.own_curve(keys, emitters[e].base/2, spin.curve, spin.keys, spin.lower, spin.lower_keys, min(age*per_life, 1.0), q[i].uid, 31)*fw.DEGREE*dt*side
+			}
+			p[i].age = age
+			p[i].speed = speed
+			p[i].place = place+speed*dt
+			p[i].shown_speed = speed
+			p[i].rotation += turn
+			i += 1
+		}
+	}
+	return i
+}
+
+// A step of particle i of an emitter with modules. False if it ended: another one can have its place then.
+fn _full(w: fw.World, i, e: int, dt: f32) -> bool {
+	let p = w.p
+	let place = p[i].place
+	p[i].age += dt
+	if p[i].age*p[i].per_life>=1.0 {
+		if !w.emitters[e].ring_buffer {
+			fw.die(w, i, true)
+			return false
+		}
+		p[i].age = 0.999/p[i].per_life
+	}
+	let slot = fw.play_of(w, w.q[i].owner)
+	let share = fw.life_share(w, i)
+	let scale = p[i].scale
+	var speed = p[i].speed+_pull(w, place, w.emitters[e].gravity)*(dt*scale*p[i].gravity)
+	if tb.some(w.emitters[e].drag) { speed = speed*_dragged(w, i, e, w.emitters[e].drag, speed, share, dt) }
+	p[i].speed = speed
+	let shown = _modules(w, i, e, slot, share, scale, dt, speed)
+	p[i].place = p[i].place+shown*dt
+	p[i].shown_speed = shown
+	if fw.has_stage(w, e, fw.IN_STEP) {
+		fw.run(w, i, e, fw.IN_STEP, dt)
+		p[i].shown_speed = p[i].speed
+	}
+	_spin(w, i, e, slot, share, scale, dt, shown)
+	let ended = w.emitters[e].collision&&_collide(w, i, e, slot, share, scale, dt, place)||w.emitters[e].trigger&&slot>=0&&_trigger(w, i, e, slot, share, scale, dt)
+	if ended {
+		fw.die(w, i, true)
+		return false
+	}
+	if w.q[i].trail>=0 { _draw_trail(w, i, e, slot, share, scale, dt) }
+	return true
+}
+
+// Steps particle i, or more. Gives the place of the next one, which is i again if it ended.
+fn _step(w: fw.World, i, owner: int, dt: f32) -> int {
+	let e = fw.emitter_of(w, w.q[i].effect, w.q[i].emitter)
+	if !w.emitters[e].modules&&w.s[fw.S_CURVED]&_HAS_UP==0 { return _plain(w, i, owner, dt) }
+	return _full(w, i, e, dt) ? i+1 : i
+}
+
+// Trails whose particles are gone.
+fn fade(w: fw.World) {
+	var k = 0
+	while k<w.s[fw.S_ORPHANS] {
+		let trail = w.orphan_words[k*fw.ORPHAN_WORDS]*fw.TRAIL
+		fw.shorten(w, trail, 0)
+		if w.trails[trail+fw.T_COUNT]<2.0 { fw.free_trail(w, k) } else { k += 1 }
+	}
+}
+
+// ---- what the engine asks for
+
+// A step of everything. `share`: which part of the particles the quality leaves.
+fn update(w: fw.World, dt, share: f32) {
+	fx_spawn.step(w, 0, w.s[fw.S_SLOTS], dt, share)
+	w.r[fw.R_CLOCK] += dt
+	var i = 0
+	while i<w.s[fw.S_PARTICLES] { i = _step(w, i, 0, dt) }
+	fade(w)
+}
+
+// Lets a play run for `seconds` at once, so that it is there from the start.
+fn warm(w: fw.World, slot: int, seconds, dt, share: f32) {
+	let handle = fw.handle_of(w, slot)
+	var time: f32 = 0.0
+	while time<seconds {
+		fx_spawn.step(w, slot, slot+1, dt, share)
+		var i = 0
+		while i<w.s[fw.S_PARTICLES] {
+			i = w.q[i].owner==handle ? _step(w, i, handle, dt) : i+1
+		}
+		time += dt
+	}
+	for k in 0..16 { w.counts[slot*fw.COUNTS+fw.DELAY+k] = 0.0 }
+}
+
+// Starts the effects that wait for a call by hand.
+fn call(w: fw.World, handle: int) {
+	for i in 0..w.s[fw.S_PARTICLES] {
+		if w.q[i].owner==handle { fw.note(w, i, fw.emitter_of(w, w.q[i].effect, w.q[i].emitter), fw.MANUAL, w.p[i].place) }
+	}
+}
+
+const _NOBODY = -2147483648
+
+// `owner` or `effect`: whose particles go, the other is _NOBODY. No function decides it, because calls of one free nothing.
+fn _drop(w: fw.World, owner, effect: int) {
+	var i = w.s[fw.S_PARTICLES]
+	while i>0 {
+		i -= 1
+		if w.q[i].owner==owner||w.q[i].effect==effect { fw.die(w, i, false) }
+	}
+}
+
+// Ends a play with its particles.
+fn drop_play(w: fw.World, handle: int) {
+	let slot = fw.play_of(w, handle)
+	if slot<0 { return }
+	w.states[slot].emitting = false
+	_drop(w, handle, _NOBODY)
+	if fw.play_of(w, handle)>=0 { fw.free_play(w, slot) }
+}
+
+// Ends everything of an effect.
+fn drop_effect(w: fw.World, effect: int) {
+	_drop(w, _NOBODY, effect)
+	var k = 0
+	while k<w.s[fw.S_ORPHANS] {
+		if w.orphan_words[k*fw.ORPHAN_WORDS+1]==effect { fw.free_trail(w, k) } else { k += 1 }
+	}
+	for slot in 0..w.s[fw.S_SLOTS] {
+		if w.states[slot].effect==effect { fw.free_play(w, slot) }
+	}
+}
+
+// Ends the newest particles until `most` are left.
+fn drop_to(w: fw.World, most: int) {
+	while w.s[fw.S_PARTICLES]>most { fw.die(w, w.s[fw.S_PARTICLES]-1, false) }
+}

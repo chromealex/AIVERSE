@@ -1,0 +1,363 @@
+use game/ability_data
+use game/clones
+use game/command
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_battle
+use game/mech_logistics
+use game/mech_society
+use game/mech_space
+use game/mech_tactics
+use game/mech_turns
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/units
+use game/vec
+
+fn mech_wave_route(g: game.Game, e: pools.Entity, route: [vec.V3]) {
+	let ord = pools.find(g.orders, e)
+	if ord==none {
+		return
+	}
+	let after = clones.clone_list_order(pairs.the(ord).queue)
+	// the wave's attack on the objective comes last
+	pairs.clear(pairs.the(ord).queue)
+	units.stop_moving(g, e)
+	for p in route {
+		let o = components.new_order()
+		o.type_ = components.OrderType.AttackMove
+		o.point = helpers.flat(p)
+		o.param = 4
+		push(pairs.the(ord).queue, components.clone_order(o))
+	}
+	for o in after {
+		push(pairs.the(ord).queue, components.clone_order(o))
+	}
+}
+
+fn mech_veteran_kill(g: game.Game, victim: pools.Entity) {
+	if pairs.the(g.core.rules).mech.infection||pairs.the(g.core.rules).mech.ruins_any {
+		mech_tactics.mech_tactics_death(g, victim)
+	}
+	if !pairs.the(g.core.rules).mech.veterancy {
+		return
+	}
+	let vv = pools.row(g.veteran, victim)
+	let killer = vv>=0 ? g.veteran.data[vv].last_hit : pools.nobody()
+	if !pools.alive(g.living, killer)||!pools.has(g.veteran, killer)||!pools.has(g.unit, killer)||g.unit.data[pools.row(g.unit, killer)].hp<=num.zero() {
+		return
+	}
+	if g.owner.data[pools.row(g.owner, killer)].player==g.owner.data[pools.row(g.owner, victim)].player {
+		return
+	}
+	let vt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, victim)].type_]
+	let xp = vt.mech.kill_xp
+	let kt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, killer)].type_]
+	let mt = kt.mech
+	if mt.veterancy==0||kt.structure||kt.hero||mt.veterancy!=1&&!pairs.the(g.core.rules).mech.vet.set {
+		return
+	}
+	// can't rank up
+	let k = pools.row(g.veteran, killer)
+	g.veteran.data[k].xp += xp
+	let tab = mt.veterancy==1 ? mt.vet_table : pairs.the(g.core.rules).mech.vet
+	while g.veteran.data[k].level-1<len(tab.xp)&&g.veteran.data[k].xp>=tab.xp[g.veteran.data[k].level-1] {
+		g.veteran.data[k].level += 1
+		if pairs.the(g.core.rules).mech.vet_heal {
+			g.unit.data[pools.row(g.unit, killer)].hp = game_core.stat(g, killer, game_data.Stat.MaxHp)
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_LEVEL_UP, g.owner.data[pools.row(g.owner, killer)].player, killer, pools.nobody(), g.veteran.data[k].level, g.transform.data[pools.row(g.transform, killer)].pos))
+	}
+}
+
+fn mech_tick(g: game.Game) {
+	mech_tactics.mech_tick_tactics(g)
+	mech_society.mech_tick_society(g)
+	mech_battle.mech_tick_battle(g)
+	if pairs.the(g.core.rules).mech.conveyors {
+		mech_logistics.mech_tick_logistics(g)
+	}
+	if pairs.the(g.core.rules).mech.turns {
+		mech_turns.mech_tick_turns(g)
+	}
+	if pairs.the(g.core.rules).mech.altitude {
+		mech_space.mech_tick_altitude(g)
+	}
+	let dt = g.dt
+	let add_vet: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		if g.unit.data[i].hp<=num.zero() {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if (pairs.the(g.core.rules).mech.veterancy||pairs.the(g.core.rules).mech.infection)&&!pools.has(g.veteran, e) {
+			push(add_vet, e)
+		}
+		// every object records its last hitter
+		if len(t.mech.toggles)>0 {
+			let st = pools.find(g.statuses, e)
+			if st==none {
+				continue
+			}
+			for tg in t.mech.toggles {
+				if tg.drain<=num.zero() {
+					continue
+				}
+				for in_ in pairs.the(st).list {
+					if in_.def!=tg.status||in_.until<=g.tick {
+						continue
+					}
+					g.unit.data[i].energy -= tg.drain*dt
+					if g.unit.data[i].energy<=num.zero() {
+						g.unit.data[i].energy = num.zero()
+						in_.until = g.tick
+					}
+				}
+			}
+		}
+	}
+	for e in add_vet {
+		pools.put(g.veteran, e, mech.new_veteran())
+	}
+}
+
+fn _own(g: game.Game, cmd: command.Command, e: pools.Entity) -> bool {
+	return pools.alive(g.living, e)&&pools.has(g.unit, e)&&g.owner.data[pools.row(g.owner, e)].player==cmd.player
+}
+
+fn apply_mech_command2(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_==components.CMD_GUARD||cmd.type_==components.CMD_FOLLOW {
+		if !pools.alive(g.living, cmd.target_)||!pools.has(g.unit, cmd.target_) {
+			return true
+		}
+		game_core.state(g).mech_active = true
+		for e in cmd.units {
+			if !_own(g, cmd, e)||e==cmd.target_||!pools.has(g.mobile, e)||(g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			let o = components.new_order()
+			o.type_ = components.OrderType.Follow
+			o.target_ = cmd.target_
+			o.param = cmd.type_==components.CMD_GUARD ? 1 : 0
+			game_core.issue(g, e, o, (cmd.flags&command.CMD_QUEUE)!=0)
+		}
+		return true
+	} else if cmd.type_==components.CMD_RALLY {
+		// Shift + rally adds a waypoint after the rally point; a plain rally clears them (and is handled as usual)
+		let queue = (cmd.flags&command.CMD_QUEUE)!=0
+		let add: [pools.Entity] = []
+		for e in cmd.units {
+			if _own(g, cmd, e)&&pools.has(g.production, e)&&queue&&!pools.has(g.rally_path, e) {
+				push(add, e)
+			}
+		}
+		for e in add {
+			pools.place(g.rally_path, e, mech.RallyPath { points: [] })
+		}
+		for e in cmd.units {
+			if !_own(g, cmd, e)||!pools.has(g.production, e) {
+				continue
+			}
+			if !queue {
+				if pools.has(g.rally_path, e) {
+					pools.drop(g.rally_path, e)
+				}
+				continue
+			}
+			let pp = pools.get(g.production, e)
+			if !pp.has_rally {
+				pp.rally = helpers.flat(cmd.point)
+				pp.has_rally = true
+				pp.rally_target = pools.nobody()
+				continue
+			}
+			let rp = pools.get(g.rally_path, e)
+			if len(rp.points)<16 {
+				push(rp.points, helpers.flat(cmd.point))
+			}
+		}
+		if queue {
+			game_core.state(g).mech_active = true
+		}
+		return queue
+	} else {
+		return false
+	}
+}
+
+fn _step(g: game.Game, owner: int, tp: vec.V3, c: components.Combat?, bd: [num.Num], x: pools.Entity) {
+	if !pools.has(g.unit, x)||g.unit.data[pools.row(g.unit, x)].hp<=num.zero()||!game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, x)].player) {
+		return
+	}
+	if pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, x)].type_].invulnerable||!can_see(g, x, owner) {
+		return
+	}
+	let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, x)].pos, tp)
+	if !(pairs.the(c).target_.index!=4294967295)||d<bd[0]||d==bd[0]&&x.index<pairs.the(c).target_.index {
+		pairs.the(c).target_ = x
+		bd[0] = d
+	}
+}
+
+fn run_follow(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	if !pools.alive(g.living, o.target_)||!pools.has(g.unit, o.target_)||g.unit.data[pools.row(g.unit, o.target_)].hp<=num.zero() {
+		return true
+	}
+	let m = pools.find(g.mobile, e)
+	if m==none {
+		return true
+	}
+	let me = g.transform.data[pools.row(g.transform, e)].pos
+	let tp = g.transform.data[pools.row(g.transform, o.target_)].pos
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	if o.param==1 {
+		// guard: fight enemies close to the guarded unit
+		let c = pools.find(g.combat, e)
+		if c!=none {
+			if !pools.alive(g.living, pairs.the(c).target_)||!pools.has(g.unit, pairs.the(c).target_)||helpers.dist2_d(g.transform.data[pools.row(g.transform, pairs.the(c).target_)].pos, tp)>num.of(8) {
+				pairs.the(c).target_ = pools.nobody()
+				let bd: [num.Num] = [num.zero()]
+				map_grid.query(g, game_core.state(g).hash_, tp, num.of(6), p1 => _step(g, owner, tp, c, bd, p1))
+				pairs.the(c).auto_target = false
+			}
+			if pools.alive(g.living, pairs.the(c).target_) {
+				let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+				let range_ = helpers.max_weapon_range(t)+game_core.stat(g, e, game_data.Stat.Range)
+				if game_core.contact_distance(g, e, pairs.the(c).target_)>range_ {
+					let ep = g.transform.data[pools.row(g.transform, pairs.the(c).target_)].pos
+					if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, ep)>num.one()||(g.tick+e.index)%20==0 {
+						units.move_to(g, e, ep, range_)
+					}
+				} else if pairs.the(m).moving {
+					units.stop_moving(g, e)
+				}
+				return false
+			}
+		}
+	}
+	let d = helpers.dist2_d(me, tp)
+	if d>num.of(3) {
+		if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, tp)>num.one()||(g.tick+e.index)%20==0 {
+			units.move_to(g, e, tp, num.of(2))
+		}
+	} else if pairs.the(m).moving&&d<num.of(2) {
+		units.stop_moving(g, e)
+	}
+	return false
+	// until another order
+}
+
+fn mech_on_spawn(g: game.Game, e: pools.Entity, producer: pools.Entity) {
+	let rp = pools.find(g.rally_path, producer)
+	if rp==none||!pools.has(g.orders, e) {
+		return
+	}
+	for p in pairs.the(rp).points {
+		let o = components.new_order()
+		o.type_ = components.OrderType.Move
+		o.point = p
+		o.param = 1
+		game_core.issue(g, e, o, true)
+	}
+}
+
+fn mech_on_hit(g: game.Game, target_: pools.Entity, source: pools.Entity, dmg: num.Num) {
+	let v = pools.row(g.veteran, target_)
+	if v>=0 {
+		g.veteran.data[v].last_hit = source
+	}
+	if pairs.the(g.core.rules).mech.morale {
+		mech_battle.mech_morale_hit(g, target_, source, dmg)
+	}
+}
+
+fn mech_toggle(g: game.Game, caster: pools.Entity, ability: int) -> bool {
+	let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, caster)].type_].mech
+	for tg in mt.toggles {
+		if tg.ability!=ability {
+			continue
+		}
+		let st = pools.find(g.statuses, caster)
+		if st!=none {
+			for in_ in pairs.the(st).list {
+				if in_.def==tg.status&&in_.until>g.tick {
+					in_.until = g.tick
+					return true
+				}
+			}
+		}
+		// off (expires this tick)
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = caster
+		ctx.owner = g.owner.data[pools.row(g.owner, caster)].player
+		ctx.source_type = g.unit.data[pools.row(g.unit, caster)].type_
+		ctx.target_ = caster
+		ctx.origin = g.transform.data[pools.row(g.transform, caster)].pos
+		ctx.point = ctx.origin
+		effects.add_status(g, caster, tg.status, num.of(1000000), ctx)
+		// on until toggled off
+		units.stop_moving(g, caster)
+		return true
+	}
+	return false
+}
+
+fn can_see(g: game.Game, e: pools.Entity, viewer: int) -> bool {
+	if !pools.alive(g.living, e)||!pools.has(g.unit, e) {
+		return false
+	}
+	if (g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_IN_CARGO)!=0 {
+		return false
+	}
+	let o = g.owner.data[pools.row(g.owner, e)].player
+	if o==viewer||o!=0&&o!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, o, viewer) {
+		return true
+	}
+	if !pairs.the(g.core.rules).advanced_effects {
+		return true
+	}
+	let fl = effects.status_flags(g, e)
+	return (fl&ability_data.ST_INVISIBLE)==0||(fl&ability_data.ST_REVEALED)!=0||detected(g, e, viewer)
+}
+
+fn _step_detected(g: game.Game, found: [bool], viewer: int, p: vec.V3, d: pools.Entity) {
+	if found[0]||!pools.has(g.unit, d) {
+		return
+	}
+	let du = pools.row(g.unit, d)
+	let r = pairs.the(g.core.rules).types[g.unit.data[du].type_].mech.detects
+	if r<=num.zero()||g.unit.data[du].hp<=num.zero()||(g.unit.data[du].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_OFF_MAP|components.UNIT_DISABLED))!=0 {
+		return
+	}
+	let o = g.owner.data[pools.row(g.owner, d)].player
+	if o!=viewer&&!(o!=0&&o!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, o, viewer)) {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, d)].pos, p)<=r {
+		found[0] = true
+	}
+}
+
+fn detected(g: game.Game, e: pools.Entity, viewer: int) -> bool {
+	if !pairs.the(g.core.rules).mech.detection||viewer==0 {
+		return false
+	}
+	let gs = pairs.the(g.state)
+	let p = g.transform.data[pools.row(g.transform, e)].pos
+	let found: [bool] = [false]
+	map_grid.query(g, gs.hash_, p, pairs.the(g.core.rules).mech.max_detect, p1 => _step_detected(g, found, viewer, p, p1))
+	return found[0]
+}

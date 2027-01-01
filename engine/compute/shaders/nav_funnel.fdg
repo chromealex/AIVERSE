@@ -1,0 +1,68 @@
+// shaders.py: exact
+// The corners of a path through gates, pulled tight like a string (funnelCorners in engine/nav/NavMesh.h).
+use number
+use plane
+
+struct Params {
+	info: uvec4 // x: paths
+}
+
+// A path is its first gate, how many, its first place in `corners` and how many places it has. A corner is the number of its
+// gate, with the top bit for the right end. The result: how many corners, and 1 if there were more than places.
+@compute(64)
+fn corners(@builtin(global_invocation_id) id: uvec3, gates, paths: [uvec4], out: [u32], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let path = paths[i]
+	if path.y==0 {
+		results[i] = uvec4(0)
+		return
+	}
+	let zero = number.whole(0)
+	var apex = plane.from(gates[2*path.x])
+	var left = apex
+	var right = apex
+	var left_gate = u32(0)
+	var right_gate = u32(0)
+	var count = u32(0)
+	var over = u32(0)
+	var k = u32(1)
+	while k<path.y {
+		let l = plane.from(gates[2*(path.x+k)])
+		let r = plane.from(gates[2*(path.x+k)+1])
+		var corner = false
+		var side = u32(0)
+		var gate = left_gate
+		if !(plane.cross(right-apex, r-apex)<zero) {
+			if plane.same(apex.x, right.x)&&plane.same(apex.y, right.y)||!(zero<plane.cross(left-apex, r-apex)) {
+				right = r
+				right_gate = k
+			} else {
+				corner = true
+			}
+		}
+		if !corner&&!(zero<plane.cross(left-apex, l-apex)) {
+			if plane.same(apex.x, left.x)&&plane.same(apex.y, left.y)||!(plane.cross(right-apex, l-apex)<zero) {
+				left = l
+				left_gate = k
+			} else {
+				corner = true
+				side = u32(2147483648)
+				gate = right_gate
+			}
+		}
+		if corner {
+			// The string bends here: go on from this corner.
+			if count<path.w { out[path.z+count] = gate|side } else { over = 1 }
+			count += 1
+			if side==0 { apex = left } else { apex = right }
+			left = apex
+			right = apex
+			left_gate = gate
+			right_gate = gate
+			k = gate
+		}
+		k += 1
+	}
+	results[i] = uvec4(count, over, u32(0), u32(0))
+}

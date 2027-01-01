@@ -1,0 +1,407 @@
+// The movements of Collada files. A sampler gives numbers over time, a channel puts them into a step of a node (all of them, or one as in
+// "translate.X" or "matrix(0)(3)"). For every moved node its steps are calculated at all times of its keys, and between them where a turn
+// is large or a line is a curve; that gives places, turns and sizes. Clips of the file are clips of the model, without them all is
+// "Default". Hermite, cardinal and B splines become straight lines.
+use dae_data as dae
+use dae_nodes
+use math
+use model_draft
+use xml
+
+enum _Join { Lines, Steps, Curve }
+
+struct _Sampler {
+	times, values: [f32]
+	joins: [_Join] // after each key
+	before, after: [f32] // the points of curves: `bends` numbers of each key
+	stride, bends: int
+	steps, curved: bool // all keys; any key
+}
+
+struct _Track {
+	node, step: int
+	first, count: int // of the numbers of the step
+	sampler: _Sampler
+}
+
+struct _Motion {
+	n: dae_nodes.Nodes
+	f: dae.File
+	tracks: [_Track]
+	samplers: {str: _Sampler}
+	of: {int: [int]} // the tracks of an <animation>, by the number of the element
+}
+
+struct _Sources {
+	times, values, joins, before, after: dae.Source?
+}
+
+fn _sources(f: dae.File, e: xml.Element) -> _Sources! {
+	let s = _Sources { times: none, values: none, joins: none, before: none, after: none }
+	for i in xml.all(e, "input") {
+		let kind = xml.value(i, "semantic", "")
+		let url = xml.value(i, "source", "")
+		if kind=="INPUT" { s.times = dae.source(f, url)? }
+		if kind=="OUTPUT" { s.values = dae.source(f, url)? }
+		if kind=="INTERPOLATION" { s.joins = dae.source(f, url)? }
+		if kind=="IN_TANGENT" { s.before = dae.source(f, url)? }
+		if kind=="OUT_TANGENT" { s.after = dae.source(f, url)? }
+	}
+	return s
+}
+
+fn _none() -> _Sampler {
+	return _Sampler { times: [], values: [], joins: [], before: [], after: [], stride: 0, bends: 0, steps: false, curved: false }
+}
+
+// A sampler without times if it cannot be used.
+fn _sampler(m: _Motion, url: str) -> _Sampler! {
+	let id = dae.id_of(url)
+	if has(m.samplers, id) { return m.samplers[id] }
+	let s = _none()
+	m.samplers[id] = s
+	if let e = dae.named(dae.find_id(m.f, id), "sampler") {
+		let from = _sources(m.f, e)?
+		if let times = from.times {
+			if let values = from.values {
+				if times.count>0&&values.count>=times.count&&len(times.values)>0&&len(values.values)>0 {
+					_fill(m.f, id, s, from, times, values)
+					return s
+				}
+			}
+		}
+		dae.warn(m.f, $"animation sampler '{id}': INPUT / OUTPUT missing or too short")
+	} else {
+		dae.warn(m.f, $"animation sampler '{id}' not found")
+	}
+	return s
+}
+
+fn _fill(f: dae.File, id: str, s: _Sampler, from: _Sources, times, values: dae.Source) {
+	let count = times.count
+	for i in 1..count {
+		if times.values[i]<times.values[i-1] {
+			dae.warn(f, $"animation sampler '{id}': key times not sorted")
+			return
+		}
+	}
+	s.times = times.values[..count]
+	s.stride = values.stride
+	s.values = values.values[..count*s.stride]
+	s.joins = array(count, _Join.Lines)
+	if let a = from.before {
+		if let b = from.after {
+			// Pairs of time and value, or values only at thirds of the time.
+			if a.count>=count&&b.count>=count&&a.stride==b.stride&&(a.stride==s.stride*2||a.stride==s.stride)&&len(a.values)>0&&len(b.values)>0 {
+				s.bends = a.stride
+				s.before = a.values[..count*s.bends]
+				s.after = b.values[..count*s.bends]
+			}
+		}
+	}
+	if let kinds = from.joins {
+		if len(kinds.names)==0 { return }
+		s.steps = true
+		for k in 0..count {
+			let name = kinds.names[min(k, len(kinds.names)-1)]
+			if name=="STEP" {
+				s.joins[k] = _Join.Steps
+			} else {
+				s.steps = false
+				if name=="BEZIER"&&s.bends>0 {
+					s.joins[k] = _Join.Curve
+					s.curved = true
+				} else if name!="LINEAR" {
+					dae.warn(f, $"animation: {name} interpolation (without usable tangents) is treated as linear")
+				}
+			}
+		}
+	}
+}
+
+// Which number of a step ".X" or "(1)(2)" is, or -1.
+fn _member(s: str) -> int {
+	if s[0]=='.' {
+		return match s[1..] {
+			"X" => 0
+			"Y" => 1
+			"Z" => 2
+			"ANGLE" => 3
+			"W" => 3
+			_ => -1
+		}
+	}
+	let ids: [long] = []
+	var i = 0
+	while i<len(s)&&s[i]=='(' {
+		let end = find(s[i..], ")")
+		if end<0 { break }
+		push(ids, dae.whole(s[i+1..i+end]))
+		i += end+1
+	}
+	let k = len(ids)==2 ? ids[0]*4+ids[1] : len(ids)==1 ? ids[0] : -1
+	return k<0||k>15 ? -1 : int(k)
+}
+
+// The number of the new track, or -1.
+fn _channel(m: _Motion, e: xml.Element) -> int! {
+	let f = m.f
+	var target = xml.value(e, "target", "")
+	if starts_with(target, "./") { target = target[2..] }
+	let slash = find(target, "/")
+	if slash<0 {
+		dae.warn(f, $"animation target '{target}' is not a node transform; ignored")
+		return -1
+	}
+	if !has(m.n.by_id, target[..slash]) {
+		dae.warn(f, $"animation target '{target}': node not in the scene; ignored")
+		return -1
+	}
+	let node = m.n.by_id[target[..slash]]
+	let rest = target[slash+1..]
+	var cut = 0
+	while cut<len(rest)&&rest[cut]!='.'&&rest[cut]!='(' { cut++ }
+	let steps = m.n.infos[node].steps
+	var step = 0
+	while step<len(steps)&&steps[step].name!=rest[..cut] { step++ }
+	if step==len(steps) {
+		dae.warn(f, $"animation target '{target}' is not a node transform; ignored")
+		return -1
+	}
+	var first = 0
+	var count = len(steps[step].numbers)
+	if cut<len(rest) {
+		first = _member(rest[cut..])
+		if first<0||first>=count {
+			dae.warn(f, $"animation target '{target}': {rest[cut]=='.' ? "unknown member" : "bad index"}; ignored")
+			return -1
+		}
+		count = 1
+	}
+	let sampler = _sampler(m, xml.value(e, "source", ""))?
+	if len(sampler.times)==0 { return -1 }
+	if sampler.stride<count {
+		dae.warn(f, $"animation target '{target}': output has {sampler.stride} values per key, {count} needed; ignored")
+		return -1
+	}
+	push(m.tracks, _Track { node: node, step: step, first: first, count: count, sampler: sampler })
+	return len(m.tracks)-1
+}
+
+fn _animation(m: _Motion, e: xml.Element, depth: int) -> [int]! {
+	let out: [int] = []
+	if depth>32 { return out }
+	for c in xml.all(e, "channel") {
+		let t = _channel(m, c)?
+		if t>=0 { push(out, t) }
+	}
+	for a in xml.all(e, "animation") { for t in _animation(m, a, depth+1)? { push(out, t) } }
+	m.of[e.number] = out
+	return out
+}
+
+// Values over time
+
+fn _curve(a, b, c, d, t: f32) -> f32 {
+	let r = 1.0-t
+	return r*r*r*a+3.0*r*r*t*b+3.0*r*t*t*c+t*t*t*d
+}
+
+// The number of the first key later than `t`.
+fn _later(s: _Sampler, t: f32) -> int {
+	var from = 0
+	var end = len(s.times)
+	while from<end {
+		let i = (from+end)/2
+		if s.times[i]>t { end = i } else { from = i+1 }
+	}
+	return from
+}
+
+// Calculates `count` values at the time `t` and puts them to `to` from `first` on.
+fn _values(s: _Sampler, t: f32, count: int, to: [f32], first: int) {
+	let last = len(s.times)-1
+	var i = 0
+	var part = f32(0.0)
+	if t>=s.times[last]&&t>s.times[0] {
+		i = last
+	} else if t>s.times[0] {
+		i = _later(s, t)-1
+		let d = s.times[i+1]-s.times[i]
+		part = s.joins[i]==_Join.Steps||d<=0.0 ? 0.0 : (t-s.times[i])/d
+	}
+	for c in 0..count {
+		let a = s.values[i*s.stride+c]
+		let b = i<last ? s.values[(i+1)*s.stride+c] : a
+		to[first+c] = part>0.0&&s.joins[i]==_Join.Curve ? _bent(s, i, c, t, part, a, b) : a+(b-a)*part
+	}
+}
+
+fn _bent(s: _Sampler, i, c: int, t, part, a, b: f32) -> f32 {
+	let pairs = s.bends==s.stride*2
+	let t0 = s.times[i]
+	let t1 = s.times[i+1]
+	let k = i*s.bends+(pairs ? c*2 : c)
+	let l = k+s.bends
+	let after_t = pairs ? s.after[k] : t0+(t1-t0)/3.0
+	let before_t = pairs ? s.before[l] : t1-(t1-t0)/3.0
+	var low = f32(0.0)
+	var high = f32(1.0)
+	var u = part
+	for step in 0..24 {
+		u = (low+high)*0.5
+		if _curve(t0, after_t, before_t, t1, u)<t { low = u } else { high = u }
+	}
+	return _curve(a, pairs ? s.after[k+1] : s.after[k], pairs ? s.before[l+1] : s.before[l], b, u)
+}
+
+// Clips
+
+// How far a turn goes between two times, in degrees.
+fn _angle(m: _Motion, tracks: [int], from, to: f32) -> f32 {
+	var most = f32(0.0)
+	for i in tracks {
+		let t = m.tracks[i]
+		if m.n.infos[t.node].steps[t.step].kind!=dae_nodes.Kind.Turn||t.first+t.count<=3 { continue }
+		let a: [f32] = array(4, 0.0)
+		let b: [f32] = array(4, 0.0)
+		_values(t.sampler, from, t.count, a, 0)
+		_values(t.sampler, to, t.count, b, 0)
+		most = max(most, abs(b[3-t.first]-a[3-t.first]))
+	}
+	return most
+}
+
+fn _parts(m: _Motion, tracks: [int], from, to: f32) -> int {
+	let parts = int(math.ceil(min(_angle(m, tracks, from, to)/30.0, 256.0)))
+	for i in tracks {
+		let s = m.tracks[i].sampler
+		if !s.curved { continue }
+		let k = _later(s, (from+to)*0.5)
+		if k>0&&k<len(s.times)&&s.joins[k-1]==_Join.Curve { return max(parts, 4) }
+	}
+	return parts
+}
+
+fn _times(m: _Motion, tracks: [int], start, end: f32) -> [f32] {
+	let keys: [f32] = end>=0.0 ? [start, end] : []
+	for i in tracks { for t in m.tracks[i].sampler.times { if t>=start-0.00001&&(end<0.0||t<=end+0.00001) { push(keys, t) } } }
+	sort(keys)
+	let out: [f32] = []
+	var last = f32(0.0)
+	for t in keys {
+		if len(out)>0 {
+			if abs(last-t)<0.00001 { continue }
+			let parts = _parts(m, tracks, last, t)
+			for k in 1..max(parts, 1) { push(out, last+(t-last)*f32(k)/f32(parts)) }
+		}
+		push(out, t)
+		last = t
+	}
+	return out
+}
+
+fn _far(a, b: vec3, most: f32) -> bool {
+	return length(a-b)>most
+}
+
+fn _moved(m: _Motion, clip: model_draft.Clip, node: int, tracks: [int], start, end: f32) -> f32 {
+	let times = _times(m, tracks, start, end)
+	let rest = m.f.d.nodes[node]
+	let join = all(tracks, i => m.tracks[i].sampler.steps) ? model_draft.Join.Steps : model_draft.Join.Lines
+	let channels = map([model_draft.Path.Place, model_draft.Path.Turn, model_draft.Path.Size],
+		p => model_draft.Channel { node: node, path: p, join: join, times: [], values: [] })
+	let moves = [false, false, false]
+	var right = true
+	var last = rest.turn
+	var longest = f32(0.0)
+	let steps = map(m.n.infos[node].steps, s => dae_nodes.Step { kind: s.kind, name: s.name, numbers: copy(s.numbers) })
+	let n = model_draft.node("", -1, -1)
+	for t in times {
+		for i in tracks { _values(m.tracks[i].sampler, t, m.tracks[i].count, steps[m.tracks[i].step].numbers, m.tracks[i].first) }
+		if !dae_nodes.put(n, dae_nodes.matrix(steps)) { right = false }
+		if dot(last, n.turn)<0.0 { n.turn = -n.turn }
+		last = n.turn
+		let at = max(0.0, t-start)
+		for c in channels { push(c.times, at) }
+		for v in [n.at.x, n.at.y, n.at.z] { push(channels[0].values, v) }
+		for v in [n.turn.x, n.turn.y, n.turn.z, n.turn.w] { push(channels[1].values, v) }
+		for v in [n.size.x, n.size.y, n.size.z] { push(channels[2].values, v) }
+		if _far(n.at, rest.at, 0.00001*max(1.0, length(rest.at))) { moves[0] = true }
+		if abs(dot(n.turn, rest.turn))<1.0-0.000001 { moves[1] = true }
+		if _far(n.size, rest.size, 0.00001) { moves[2] = true }
+		longest = max(longest, at)
+	}
+	if !right { dae.warn(m.f, $"node '{rest.name}': sheared animated transform approximated") }
+	for i in 0..3 { if moves[i] { push(clip.channels, channels[i]) } }
+	return longest
+}
+
+fn _clip(m: _Motion, name: str, tracks: [int], start, end: f32) {
+	let of: {int: [int]} = {}
+	for t in tracks {
+		let node = m.tracks[t].node
+		if !has(of, node) { of[node] = [] }
+		push(of[node], t)
+	}
+	let nodes = keys(of)
+	sort(nodes)
+	let clip = model_draft.clip(name, 0.0)
+	for n in nodes { clip.length = max(clip.length, _moved(m, clip, n, of[n], start, end)) }
+	if end>=0.0 { clip.length = max(0.0, end-start) }
+	if len(clip.channels)==0 {
+		dae.warn(m.f, $"animation clip '{name}' does not move anything; skipped")
+	} else {
+		push(m.f.d.clips, clip)
+	}
+}
+
+fn _of_clip(m: _Motion, e: xml.Element, name: str) -> [int] {
+	let out: [int] = []
+	for i in xml.all(e, "instance_animation") {
+		let url = xml.value(i, "url", "")
+		var known = false
+		if let a = dae.find_id(m.f, url) {
+			if has(m.of, a.number) {
+				known = true
+				for t in m.of[a.number] { push(out, t) }
+			}
+		}
+		if !known { dae.warn(m.f, $"animation clip '{name}': animation '{url}' not found") }
+	}
+	return out
+}
+
+fn read(n: dae_nodes.Nodes) -> ! {
+	let m = _Motion { n: n, f: n.f, tracks: [], samplers: {}, of: {} }
+	if let library = xml.child(n.f.root, "library_animations") {
+		for a in xml.all(library, "animation") { _animation(m, a, 0)? }
+	}
+	if len(m.tracks)==0 { return }
+	var clips: [xml.Element] = []
+	if let library = xml.child(n.f.root, "library_animation_clips") { clips = xml.all(library, "animation_clip") }
+	for c in clips {
+		let id = xml.value(c, "id", "")
+		let tracks = _of_clip(m, c, xml.value(c, "name", id))
+		_clip(m, xml.value(c, "name", xml.value(c, "id", "clip")), tracks, dae.number(xml.value(c, "start", "0"), 0.0),
+			dae.number(xml.value(c, "end", "-1"), -1.0))
+	}
+	if len(clips)==0 { _clip(m, "Default", range(0, len(m.tracks)), 0.0, -1.0) }
+}
+
+test "curves and members" {
+	assert _member(".Y")==1&&_member("(1)(2)")==6&&_member("(3)")==3&&_member("(-1)")==-1&&_member("(1")==-1
+	let s = _none()
+	s.times = [0.0, 1.0, 2.0]
+	s.values = [0.0, 1.0, 5.0]
+	s.joins = [_Join.Lines, _Join.Steps, _Join.Lines]
+	s.stride = 1
+	let v: [f32] = [0.0]
+	_values(s, 0.5, 1, v, 0)
+	assert v[0]==0.5
+	_values(s, 1.5, 1, v, 0)
+	assert v[0]==1.0
+	_values(s, 9.0, 1, v, 0)
+	assert v[0]==5.0
+	assert _curve(0.0, 0.0, 1.0, 1.0, 0.5)==0.5
+}

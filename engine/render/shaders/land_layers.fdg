@@ -1,0 +1,198 @@
+// A material of the ground of a large world: its three pictures (colour and hollows, slope and roughness, height) are layers of arrays. Tiles of
+// 4x4 pictures get a turn and a place of their own and go over into each other, or a finer grid does that (loose_tiles.fdg), so one does not see
+// that the pictures repeat. The height stays with the tiles of 4x4: rays, light and the engine itself read the same height.
+//
+// `paged` takes the pictures from virtual textures and what is not there yet from the arrays.
+
+use loose_tiles
+use virtual_pages
+
+struct Surface {
+	base: vec3
+	n: vec3
+	open: float // hollows get less light
+	rough: float
+	height: float
+}
+
+struct Tap {
+	uv: vec2
+	dx: vec2
+	dy: vec2
+	weight: float
+	turn: int
+}
+
+// The virtual textures of a material: the layer of each (below 0: there is none), 1: the height is only taken from pages of the right level;
+// of each kind the size of the whole texture, the rim of a page and what is added to the level; how many levels.
+struct Paged {
+	layers: ivec4
+	colour: vec4
+	relief: vec4
+	height: vec4
+	levels: ivec3
+	last_level: float // of the array with heights
+}
+
+fn way_or_up(v: vec3) -> vec3 {
+	if dot(v, v)>0.0000000001 { return normalize(v) }
+	return vec3(0.0, 0.0, 1.0)
+}
+
+fn nothing() -> Surface { return Surface { base: vec3(0.0), n: vec3(0.0), open: 0.0, rough: 0.0, height: 0.0 } }
+
+// Tap i of 4. anchor: the tile of 4x4 at uv 0, for places far from there.
+fn tap(anchor: ivec2, uv, dx, dy: vec2, slot: u32, plain: bool, i: int) -> Tap {
+	let ahead = ivec2(floor(uv/4.0))
+	let at = uv-vec2(ahead)*4.0
+	if plain { return Tap { uv: at, dx: dx, dy: dy, weight: select(0.0, 1.0, i==0), turn: 0 } }
+	let corner = ivec2(i&1, i>>1)
+	let f = smoothstep(vec2(0.0), vec2(4.0), at)
+	let h = loose_tiles.hash(anchor+ahead+corner, slot)
+	let turn = int(h&3)
+	let off = vec2(float((h>>8)&255), float((h>>16)&255))/256.0
+	return Tap {
+		uv: loose_tiles.turned(at-vec2(corner)*4.0, turn)+off
+		dx: loose_tiles.turned(dx, turn)
+		dy: loose_tiles.turned(dy, turn)
+		weight: select(f.x, 1.0-f.x, corner.x==0)*select(f.y, 1.0-f.y, corner.y==0)
+		turn: turn
+	}
+}
+
+// The finer grid.
+fn loose(anchor: ivec2, uv, dx, dy: vec2, slot: u32) -> loose_tiles.Tiles {
+	return loose_tiles.tiles(ivec2(7*anchor.x-4*anchor.y, 8*anchor.y), uv, max(length(dx), length(dy)), slot^0x5bd1e995)
+}
+
+fn loose_tap(t: loose_tiles.Tiles, dx, dy: vec2, i: int) -> Tap {
+	let turn = select(select(t.turn.z, t.turn.y, i==1), t.turn.x, i==0)
+	return Tap {
+		uv: select(select(t.uv2, t.uv1, i==1), t.uv0, i==0)
+		dx: loose_tiles.turned(dx, turn)
+		dy: loose_tiles.turned(dy, turn)
+		weight: select(select(t.weight.z, t.weight.y, i==1), t.weight.x, i==0)
+		turn: turn
+	}
+}
+
+// A relief as a way that is turned back, and its roughness.
+fn turned_back(relief: vec4, turn: int) -> vec4 {
+	let way = relief.xyz*2.0-1.0
+	return vec4(loose_tiles.turned(way.xy, (4-turn)&3), way.z, relief.w)
+}
+
+fn added(s: Surface, colour, relief: vec4, height, weight: float) -> Surface {
+	return Surface { base: s.base+colour.rgb*weight, n: s.n+relief.xyz*weight, open: s.open+colour.a*weight, rough: s.rough+relief.w*weight, height: s.height+height*weight }
+}
+
+// The mix of the finer grid gets the contrast of one picture: it is spread around the mean colours.
+fn spread(t: loose_tiles.Tiles, colour, relief, mean_colour, mean_relief: vec4, height: float) -> Surface {
+	let c = clamp(loose_tiles.spread(t, colour, mean_colour), 0.0, 1.0)
+	return Surface { base: c.rgb, n: vec3(relief.xy*t.gain, relief.z), open: c.a, rough: clamp(mean_relief.a+(relief.w-mean_relief.a)*t.gain, 0.0, 1.0), height: height }
+}
+
+fn finished(s: Surface) -> Surface { return Surface { base: s.base, n: way_or_up(s.n), open: s.open, rough: s.rough, height: s.height } }
+
+fn direct(colours, reliefs, heights: texture2d_array, linear_repeat: sampler, layers: ivec3, anchor: ivec2, uv, dx, dy: vec2, slot: u32, plain, is_loose: bool) -> Surface {
+	var s = nothing()
+	let fine = is_loose&&!plain
+	for i in 0..4 {
+		let t = tap(anchor, uv, dx, dy, slot, plain, i)
+		let height = sample_grad(heights, linear_repeat, t.uv, layers.z, t.dx, t.dy).r
+		if fine {
+			s.height = s.height+height*t.weight
+		} else {
+			s = added(s, sample_grad(colours, linear_repeat, t.uv, layers.x, t.dx, t.dy), turned_back(sample_grad(reliefs, linear_repeat, t.uv, layers.y, t.dx, t.dy), t.turn), height, t.weight)
+		}
+		if plain { break }
+	}
+	if fine {
+		let grid = loose(anchor, uv, dx, dy, slot)
+		var colour = vec4(0.0)
+		var relief = vec4(0.0)
+		for i in 0..3 {
+			let t = loose_tap(grid, dx, dy, i)
+			colour += sample_grad(colours, linear_repeat, t.uv, layers.x, t.dx, t.dy)*t.weight
+			relief += turned_back(sample_grad(reliefs, linear_repeat, t.uv, layers.y, t.dx, t.dy), t.turn)*t.weight
+		}
+		s = spread(grid, colour, relief, sample_level(colours, linear_repeat, vec2(0.5), layers.x, 32.0), sample_level(reliefs, linear_repeat, vec2(0.5), layers.y, 32.0), s.height)
+	}
+	return finished(s)
+}
+
+fn level_of(t: Tap, texels: vec2, bias: float) -> float {
+	if !virtual_pages.are_small(t.dx)||!virtual_pages.are_small(t.dy)||!virtual_pages.are_small(texels)||!virtual_pages.is_small(bias) { return 0.0 }
+	let all = max(texels, vec2(1.0))
+	return max(0.0, log2(max(max(length(t.dx*all), length(t.dy*all)), 1.0))+bias)
+}
+
+fn from_pages(atlas, table: texture2d_array, linear_clamp: sampler, t: Tap, layer: int, how: vec4, levels: int, other: vec4) -> vec4 {
+	if layer<0 { return other }
+	return virtual_pages.between_levels(atlas, linear_clamp, table, t.uv, layer, how.z, other, t.dx, t.dy, level_of(t, how.xy, how.w), levels, ivec2(1))
+}
+
+// One level of the height: from its page only if that has just this level, for rays go over from page to page.
+fn sure_level(atlas, table, heights: texture2d_array, linear_clamp, linear_repeat: sampler, t: Tap, how: Paged, level, layer: int) -> float {
+	if level<how.levels.z {
+		let page = virtual_pages.page_of(atlas, table, t.uv, how.layers.z*how.levels.z+level, how.height.z, ivec2(1))
+		if page.layer>=0&&page.level==level { return sample_level(atlas, linear_clamp, page.uv, page.layer, 0.0).r }
+	}
+	return sample_level(heights, linear_repeat, t.uv, layer, float(level)).r
+}
+
+fn sure_height(atlas, table, heights: texture2d_array, linear_clamp, linear_repeat: sampler, t: Tap, how: Paged, layer: int) -> float {
+	let level = clamp(level_of(t, how.height.xy, 0.0), 0.0, how.last_level)
+	let fine = int(floor(level))
+	let part = fract(level)
+	let a = sure_level(atlas, table, heights, linear_clamp, linear_repeat, t, how, fine, layer)
+	if part==0.0 { return a }
+	return mix(a, sure_level(atlas, table, heights, linear_clamp, linear_repeat, t, how, fine+1, layer), part)
+}
+
+fn paged(colours, reliefs, heights: texture2d_array, linear_repeat: sampler, colour_pages, colour_table, relief_pages, relief_table, height_pages, height_table: texture2d_array, linear_clamp: sampler, how: Paged, layers: ivec3, anchor: ivec2, uv, dx, dy: vec2, slot: u32, plain, is_loose: bool) -> Surface {
+	var s = nothing()
+	let fine = is_loose&&!plain
+	for i in 0..4 {
+		let t = tap(anchor, uv, dx, dy, slot, plain, i)
+		if t.weight<=0.0 { continue }
+		var height = float(0.0)
+		if how.layers.w==1 {
+			height = sure_height(height_pages, height_table, heights, linear_clamp, linear_repeat, t, how, layers.z)
+		} else {
+			height = from_pages(height_pages, height_table, linear_clamp, t, how.layers.z, how.height, how.levels.z, sample_grad(heights, linear_repeat, t.uv, layers.z, t.dx, t.dy)).r
+		}
+		if fine {
+			s.height = s.height+height*t.weight
+			continue
+		}
+		let colour = from_pages(colour_pages, colour_table, linear_clamp, t, how.layers.x, how.colour, how.levels.x, sample_grad(colours, linear_repeat, t.uv, layers.x, t.dx, t.dy))
+		let relief = from_pages(relief_pages, relief_table, linear_clamp, t, how.layers.y, how.relief, how.levels.y, sample_grad(reliefs, linear_repeat, t.uv, layers.y, t.dx, t.dy))
+		s = added(s, colour, turned_back(relief, t.turn), height, t.weight)
+	}
+	if fine {
+		let grid = loose(anchor, uv, dx, dy, slot)
+		var colour = vec4(0.0)
+		var relief = vec4(0.0)
+		for i in 0..3 {
+			let t = loose_tap(grid, dx, dy, i)
+			colour += from_pages(colour_pages, colour_table, linear_clamp, t, how.layers.x, how.colour, how.levels.x, sample_grad(colours, linear_repeat, t.uv, layers.x, t.dx, t.dy))*t.weight
+			relief += turned_back(from_pages(relief_pages, relief_table, linear_clamp, t, how.layers.y, how.relief, how.levels.y, sample_grad(reliefs, linear_repeat, t.uv, layers.y, t.dx, t.dy)), t.turn)*t.weight
+		}
+		s = spread(grid, colour, relief, sample_level(colours, linear_repeat, vec2(0.5), layers.x, 32.0), sample_level(reliefs, linear_repeat, vec2(0.5), layers.y, 32.0), s.height)
+	}
+	return finished(s)
+}
+
+// How much of the second material one sees: the higher one stays on top.
+fn share_by_height(share_in, a, b, strength: float) -> float {
+	let share = clamp(share_in, 0.0, 1.0)
+	if share==0.0||share==1.0||strength==0.0 { return share }
+	let one = (1.0-share)*exp2(strength*clamp(a, 0.0, 1.0))
+	let two = share*exp2(strength*clamp(b, 0.0, 1.0))
+	return two/(one+two)
+}
+
+fn mixed(a, b: Surface, share: float) -> Surface {
+	return Surface { base: mix(a.base, b.base, share), n: way_or_up(mix(a.n, b.n, share)), open: mix(a.open, b.open, share), rough: mix(a.rough, b.rough, share), height: mix(a.height, b.height, share) }
+}

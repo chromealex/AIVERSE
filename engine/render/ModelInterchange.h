@@ -1,4 +1,4 @@
-// Internal helpers shared by the interchange loaders (ModelPly.cpp, Model3ds.cpp, ModelDae.cpp):
+// Internal helpers shared by the interchange loaders (ModelFiles.cpp):
 // texture lookup next to the model, Phong -> PBR conversion, normals, colour packing, bounds-checked
 // binary reading. Not a public API.
 #pragma once

@@ -1,0 +1,410 @@
+// The side of an edited document that puts every change in order (docs/collab.md). Changes count in the order in which they arrive, the later
+// one wins; nothing that comes from outside is trusted, above all not who somebody claims to be: that is the connection.
+use collab_change as change
+use collab_document as doc
+use collab_line as wire
+use game_data as data
+
+// What C is told to do: `who` is a connection, in ACCEPTED the number of the participant, else 0.
+enum HostSay {
+	SEND
+	CLOSE
+	ACCEPTED // {"seq", "name", "change"}
+	TEXT // an answer
+	RELAY_SEND
+	RELAY_CLOSE
+}
+
+enum HostDo {
+	CONNECT // a connection is there: it gets a challenge
+	HEAR // a message from it, or a line if there is no key
+	GONE
+	DOCUMENT
+	STATE // {"seq", "online", "refused", "links", "people", "relay"}
+	SAVE // all of it, for host_again
+	IS_LARGE // whether it is time for that
+	RELAY_WANTED // whether to dial the relay now; `n` is the time in ms
+	RELAY_OPEN // the relay is there; the text is the room
+	RELAY_HEAR
+	RELAY_GONE // `n`: the time in ms; the text: why
+}
+
+struct Member {
+	person: wire.Person
+	token: str // with it somebody comes back as the same participant
+	number: long // of the last change
+}
+
+struct Link {
+	who: int // below 0: channel -who of the relay
+	actor: int // 0: did not say hello yet
+	challenge: str
+	reader: wire.Reader
+}
+
+struct Relay { on, ready: bool, retry, wait: long, lost: int, error: str }
+
+struct Host {
+	doc: doc.Doc
+	limits: wire.Limits
+	key: str // "": lines go as they are
+	seq: long
+	members: [Member] // participant n is the item n-1
+	links: [Link]
+	refused: int
+	relay: Relay
+	kept, spent: long // about how many bytes the document and all that came since take
+	say: fn(HostSay, int, str)
+	chance: fn(ptr, int)
+}
+
+fn new_host(text, key: str, limits: wire.Limits, say: fn(HostSay, int, str), chance: fn(ptr, int)) -> Host {
+	return Host {
+		doc: doc.Doc { root: data.parse(text)??data.nothing() }
+		limits
+		key: doc.own(key)
+		seq: 0
+		members: []
+		links: []
+		refused: 0
+		relay: Relay { on: false, ready: false, retry: 0, wait: 250, lost: 0, error: "" }
+		kept: len(text)
+		spent: 0
+		say
+		chance
+	}
+}
+
+fn _place(h: Host, who: int) -> int {
+	for i in 0..len(h.links) {
+		if h.links[i].who==who { return i }
+	}
+	return -1
+}
+
+fn _to(h: Host, who: int, message: str) {
+	if who<0 { h.say(HostSay.RELAY_SEND, 0, wire.relay_message("D", -who, message)) } else { h.say(HostSay.SEND, who, message) }
+}
+
+fn _tell(h: Host, l: Link, line: str) {
+	h.spent += len(line)*2
+	if h.key=="" { _to(h, l.who, line) } else { wire.seal_line(h.key, wire.down(l.challenge), line, h.chance, m => _to(h, l.who, m)) }
+}
+
+fn _tell_others(h: Host, who: int, line: str) {
+	for l in h.links {
+		if l.who!=who&&l.actor>0 { _tell(h, l, line) }
+	}
+}
+
+fn _close(h: Host, who: int) {
+	if who<0 { h.say(HostSay.RELAY_SEND, 0, wire.relay_message("C", -who, "")) } else { h.say(HostSay.CLOSE, who, "") }
+}
+
+fn gone(h: Host, who: int) {
+	let i = _place(h, who)
+	if i<0 { return }
+	let l = remove(h.links, i)
+	if l.actor==0 { return }
+	h.members[l.actor-1].person.online = false
+	let m = wire.message("leave")
+	data.put(m, "actor", data.number_of(l.actor))
+	_tell_others(h, who, data.write(m))
+}
+
+fn _refuse(h: Host, l: Link, why: str) {
+	_tell(h, l, wire.trouble(why))
+	h.refused++
+	_close(h, l.who)
+	gone(h, l.who)
+}
+
+fn connect(h: Host, who: int) {
+	let l = Link { who, actor: 0, challenge: h.key=="" ? "" : wire.token(h.chance), reader: wire.new_reader() }
+	push(h.links, l)
+	if h.key=="" { return }
+	let m = wire.message("challenge")
+	data.put(m, "c", wire.text_node(l.challenge))
+	wire.seal_line(h.key, wire.CHALLENGE, data.write(m), h.chance, x => _to(h, who, x))
+}
+
+// Who comes back with a token that nobody uses now, or 0.
+fn _returning(h: Host, token: str) -> int {
+	if token=="" { return 0 }
+	for i in 0..len(h.members) {
+		if h.members[i].token==token { return any(h.links, l => l.actor==i+1) ? 0 : i+1 }
+	}
+	return 0
+}
+
+fn _hello(h: Host, l: Link, m: data.Node) {
+	if wire.count_in(m, "protocol", 0)!=wire.PROTOCOL {
+		_refuse(h, l, "protocol mismatch")
+		return
+	}
+	var actor = _returning(h, data.text_in(m, "resume", ""))
+	if actor==0 {
+		if count(h.links, x => x.actor>0)>=h.limits.people {
+			_refuse(h, l, "session is full")
+			return
+		}
+		actor = len(h.members)+1
+		push(h.members, Member { person: wire.person_of(data.new_object(), h.limits), token: wire.token(h.chance), number: 0 })
+	}
+	l.actor = actor
+	let member = h.members[actor-1]
+	let name = wire.first_of(data.text_in(m, "name", ""), h.limits.name)
+	let color = wire.known_color(data.text_in(m, "color", ""))
+	member.person = wire.Person {
+		actor
+		name: name=="" ? "Participant "+str(actor) : name
+		color: color=="" ? wire.default_color(actor) : color
+		kind: wire.known_kind(data.text_in(m, "kind", ""))
+		state: member.person.state
+		online: true
+	}
+	let me = wire.person_node(member.person)
+	let peers = data.new_list()
+	for other in h.members {
+		if other.person.actor!=actor&&other.person.online { push(peers.items, wire.person_node(other.person)) }
+	}
+	let w = wire.message("welcome")
+	data.put(w, "protocol", data.number_of(wire.PROTOCOL))
+	data.put(w, "actor", data.number_of(actor))
+	data.put(w, "resume", wire.text_node(member.token))
+	data.put(w, "seq", wire.count_node(h.seq))
+	data.put(w, "acked", wire.count_node(member.number))
+	data.put(w, "doc", h.doc.root)
+	data.put(w, "peers", peers)
+	data.put(w, "self", me)
+	_tell(h, l, data.write(w))
+	_tell_others(h, l.who, _presence(me))
+}
+
+fn _presence(person: data.Node) -> str {
+	let j = wire.message("presence")
+	data.put(j, "p", person)
+	return data.write(j)
+}
+
+fn _reject(h: Host, l: Link, sent: data.Node, why: str) {
+	let j = wire.message("reject")
+	data.put(j, "cs", wire.count_node(max(wire.count_in(sent, "cs", 0), 0)))
+	data.put(j, "error", wire.text_node(why))
+	_tell(h, l, data.write(j))
+}
+
+fn _change(h: Host, l: Link, sent: data.Node) {
+	match change.change_of(sent, h.limits, h.limits.ops) {
+		ok(c) => {
+			let member = h.members[l.actor-1]
+			// one that was sent again after a new connection
+			if c.number<=member.number { return }
+			member.number = c.number
+			c.actor = l.actor
+			for op in c.ops { doc.apply(h.doc, op) }
+			h.seq++
+			let told = change.change_node(c)
+			let note = data.new_object()
+			data.put(note, "seq", wire.count_node(h.seq))
+			data.put(note, "name", wire.text_node(member.person.name))
+			data.put(note, "change", told)
+			h.say(HostSay.ACCEPTED, l.actor, data.write(note))
+			let j = wire.message("op")
+			data.put(j, "seq", wire.count_node(h.seq))
+			data.put(j, "change", told)
+			_tell_others(h, 0, data.write(j))
+		}
+		err(why) => _reject(h, l, sent, why)
+	}
+}
+
+fn _line(h: Host, l: Link, line: str) {
+	let m = data.parse(line)??data.nothing()
+	let kind = data.text_in(m, "t", "")
+	if l.actor==0 {
+		if kind=="hello" { _hello(h, l, m) } else { _refuse(h, l, "") }
+		return
+	}
+	if kind=="change" {
+		_change(h, l, data.member(m, "change"))
+	} else if kind=="presence" {
+		let person = h.members[l.actor-1].person
+		let state = wire.known_state(data.member(m, "state"), h.limits)
+		if doc.same(state, person.state) { return }
+		person.state = state
+		_tell_others(h, l.who, _presence(wire.person_node(person)))
+	} else if kind!="hello" {
+		_refuse(h, l, "")
+	}
+}
+
+fn hear(h: Host, who: int, message: str) {
+	h.spent += long(len(message))*12+8192
+	var i = _place(h, who)
+	if h.key=="" {
+		if i<0 {
+			connect(h, who)
+			i = len(h.links)-1
+		}
+		_line(h, h.links[i], message)
+		return
+	}
+	if i<0 { return }
+	let l = h.links[i]
+	match wire.read_frame(l.reader, h.key, wire.up(l.challenge), message) {
+		ok(line) => {
+			if line!="" { _line(h, l, line) }
+		}
+		err(_) => {
+			h.refused++
+			_close(h, who)
+			gone(h, who)
+		}
+	}
+}
+
+// ---- through a relay: it hands on the messages of those who come to the room, each as a channel
+
+fn relay_wanted(h: Host, now: long) -> bool = !h.relay.on&&now>=h.relay.retry
+
+fn relay_open(h: Host, room: str) {
+	h.relay.on = true
+	h.say(HostSay.RELAY_SEND, 0, wire.relay_hello("host", room))
+}
+
+fn relay_gone(h: Host, now: long, why: str) {
+	let r = h.relay
+	if why!="" { r.error = doc.own(why) }
+	r.on = false
+	r.ready = false
+	r.retry = now+r.wait
+	r.wait = min(r.wait*2, 5000)
+	r.lost++
+	for l in copy(h.links) {
+		if l.who<0 { gone(h, l.who) }
+	}
+}
+
+fn _relay_lost(h: Host, now: long, why: str) {
+	h.say(HostSay.RELAY_CLOSE, 0, "")
+	relay_gone(h, now, why)
+}
+
+fn relay_hear(h: Host, now: long, m: str) {
+	if m=="" { return }
+	let kind = m[0]
+	if kind=='R' {
+		h.relay.ready = true
+		h.relay.wait = 250
+		h.relay.error = ""
+		return
+	}
+	if kind=='E' {
+		_relay_lost(h, now, "relay refused: "+m[1..])
+		return
+	}
+	let channel = wire.channel_of(m)
+	if channel==0 {
+		_relay_lost(h, now, "bad relay message")
+	} else if kind=='O' {
+		if _place(h, -channel)<0 { connect(h, -channel) }
+	} else if kind=='D' {
+		hear(h, -channel, m[5..])
+	} else if kind=='C' {
+		gone(h, -channel)
+	}
+}
+
+fn state(h: Host) -> str {
+	let j = data.new_object()
+	data.put(j, "seq", wire.count_node(h.seq))
+	data.put(j, "online", data.number_of(count(h.links, l => l.actor>0)))
+	data.put(j, "refused", data.number_of(h.refused))
+	data.put(j, "links", data.number_of(len(h.links)))
+	let people = data.new_list()
+	for m in h.members { push(people.items, wire.person_node(m.person)) }
+	data.put(j, "people", people)
+	data.put(j, "registered", wire.flag_node(h.relay.ready))
+	data.put(j, "relayError", wire.text_node(h.relay.error))
+	data.put(j, "relayLost", data.number_of(h.relay.lost))
+	return data.write(j)
+}
+
+// ---- The memory of a host only grows. When much came since, C has it write down all of it and makes a new one of that.
+
+fn is_large(h: Host) -> bool = h.spent>16777216+h.kept*8
+
+fn saved(h: Host) -> str {
+	let j = data.new_object()
+	data.put(j, "doc", h.doc.root)
+	data.put(j, "key", wire.text_node(h.key))
+	data.put(j, "seq", wire.count_node(h.seq))
+	let members = data.new_list()
+	for m in h.members {
+		let x = wire.person_node(m.person)
+		data.put(x, "token", wire.text_node(m.token))
+		data.put(x, "number", wire.count_node(m.number))
+		push(members.items, x)
+	}
+	data.put(j, "members", members)
+	let links = data.new_list()
+	for l in h.links {
+		let x = data.new_object()
+		data.put(x, "who", data.number_of(l.who))
+		data.put(x, "actor", data.number_of(l.actor))
+		data.put(x, "challenge", wire.text_node(l.challenge))
+		data.put(x, "part", wire.text_node(join(l.reader.parts, "")))
+		push(links.items, x)
+	}
+	data.put(j, "links", links)
+	data.put(j, "refused", data.number_of(h.refused))
+	let r = h.relay
+	data.put(j, "on", wire.flag_node(r.on))
+	data.put(j, "ready", wire.flag_node(r.ready))
+	data.put(j, "retry", wire.count_node(r.retry))
+	data.put(j, "wait", wire.count_node(r.wait))
+	data.put(j, "lost", data.number_of(r.lost))
+	data.put(j, "error", wire.text_node(r.error))
+	return data.write(j)
+}
+
+fn host_again(text: str, limits: wire.Limits, say: fn(HostSay, int, str), chance: fn(ptr, int)) -> Host {
+	let j = data.parse(text)??data.nothing() // it is always good: C hands back what `saved` wrote
+	let h = new_host("null", data.text_in(j, "key", ""), limits, say, chance)
+	h.doc.root = data.member(j, "doc")
+	h.kept = len(text)
+	h.seq = wire.count_in(j, "seq", 0)
+	for x in data.member(j, "members").items { push(h.members, Member { person: wire.person_of(x, limits), token: data.text_in(x, "token", ""), number: wire.count_in(x, "number", 0) }) }
+	for x in data.member(j, "links").items {
+		let part = data.text_in(x, "part", "")
+		push(h.links, Link { who: int(data.member(x, "who").text), actor: int(wire.count_in(x, "actor", 0)), challenge: data.text_in(x, "challenge", ""), reader: wire.Reader { parts: [part], size: len(part) } })
+	}
+	h.refused = int(wire.count_in(j, "refused", 0))
+	h.relay = Relay {
+		on: wire.is_true(j, "on", false)
+		ready: wire.is_true(j, "ready", false)
+		retry: wire.count_in(j, "retry", 0)
+		wait: wire.count_in(j, "wait", 0)
+		lost: int(wire.count_in(j, "lost", 0))
+		error: data.text_in(j, "error", "")
+	}
+	return h
+}
+
+fn operate(h: Host, what: HostDo, who: int, n: long, text: str) -> bool {
+	match what {
+		CONNECT => connect(h, who)
+		HEAR => hear(h, who, text)
+		GONE => gone(h, who)
+		DOCUMENT => h.say(HostSay.TEXT, 0, data.write(h.doc.root))
+		STATE => h.say(HostSay.TEXT, 0, state(h))
+		SAVE => h.say(HostSay.TEXT, 0, saved(h))
+		IS_LARGE => return is_large(h)
+		RELAY_WANTED => return relay_wanted(h, n)
+		RELAY_OPEN => relay_open(h, text)
+		RELAY_HEAR => relay_hear(h, n, text)
+		RELAY_GONE => relay_gone(h, n, text)
+	}
+	return true
+}

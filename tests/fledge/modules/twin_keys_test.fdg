@@ -1,0 +1,81 @@
+use game/command
+use game/game
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin keys read and write module state by command definition" {
+	let h = _hook(@"function script_command(state,what,c)
+		local key=what
+		state.v[key]=(state.v[key] or 0)+1
+		local a=state.a[key] or {}
+		a[#a+1]=c.param
+		state.a[key]=a
+		state.v.last=state.a[key][#state.a[key]]
+		state.v[state.id]=state.v[key]
+		return true
+	end")?
+	h.module_id="pulse"
+	let g = game.new_game()
+	let c = command.new_command()
+	for i in 1..4 {
+		c.param=long(i)*11
+		assert twin.invoke(h,g,"script_command",i==2 ? "two" : "one",c)
+	}
+	assert h.fields["one"]==2&&h.fields["two"]==1&&h.fields["pulse"]==2
+	assert h.fields["last"]==33&&h.arrays["one"][0]==11&&h.arrays["two"][0]==22
+}
+
+test "twin keys erase only the selected entry and preserve snapshots" {
+	let h = _hook(@"function tick(s)
+		local k='left'
+		s.v[k]=4 s.a[k]={9,8}
+		s.a[s.v[k]==4 and 'right' or 'bad']=s.a[k]
+		s.a[k]=nil s.v[k]=nil
+		if s.v[k]==nil and s.a[k]==nil then s.v.ok=1 end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["ok"]==1
+	assert !has(h.arrays,"left")&&!has(h.fields,"left")&&h.arrays["right"][1]==8
+}
+
+test "twin keys reject non strings and check byte length on invocation" {
+	let h = _hook("function script_command(s,k,c) s.v[k]=9 return true end")?
+	let g = game.new_game()
+	let c = command.new_command()
+	let key = join(array(64,"я"),"")
+	assert twin.invoke(h,g,"script_command",key,c)
+	assert h.fields[key]==9
+	for bad in ["",key+"x"] {
+		assert !twin.invoke(h,g,"script_command",bad,c)
+		assert h.last=="script_command: s.v: key must have 1..128 characters"
+	}
+	assert h.errors==2&&len(h.fields)==1
+	for body in ["s.a[false]={}","local v=s.a[1]","local n=#s.a[nil]","local v=s.a[{}][1]"] {
+		let a = _hook("function tick(s) "+body+" end")?
+		twin.tick(a,g)
+		assert a.last=="tick: s.a: key must be a string"&&len(a.arrays)==0
+	}
+}
+
+test "twin keys preserve Lua index and RHS evaluation order" {
+	let g = game.new_game()
+	let k = _hook("function tick(s) s.v[error('index')]=error('rhs') end")?
+	twin.tick(k,g)
+	assert k.last=="tick: index"
+	let rhs = _hook("function tick(s) s.v[false]=error('rhs') end")?
+	twin.tick(rhs,g)
+	assert rhs.last=="tick: rhs"
+	let v = _hook("function tick(s) local k='account' s.v[k]=fx.raw(9) end")?
+	twin.tick(v,g)
+	assert v.last=="tick: s.v.account: integer expected (store fx values raw: fx.rawof(x))"
+	assert !has(v.fields,"account")
+}
+
+test "twin keys keep lexical and depth limits for computed indexes" {
+	for body in ["s.a[unknown]={}","s.v[unknown]=1","s.v[]=1","s.a[","s.v['unterminated'", "s.v.x="+join(array(50,"s.v["),"")+"1"+join(array(50,"]"),"")] {
+		if let _ = _hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+	if let _ = syntax.parse("function tick(s) local k='k' s.v[k]=1 end") { assert false } else _ {}
+}

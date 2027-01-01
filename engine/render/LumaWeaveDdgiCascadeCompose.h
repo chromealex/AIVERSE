@@ -1,5 +1,6 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiSampleDispatch.h"
 namespace nemi::render::hybrid {
 struct alignas(16) DdgiComposeUniforms {
@@ -7,50 +8,9 @@ struct alignas(16) DdgiComposeUniforms {
  uint32_t dims[4]{},identity[4]{};
 };
 static_assert(sizeof(DdgiComposeUniforms)==64);
-inline std::string ddgiComposeSource(bool metal){
- return std::string(metal?NEMI_MSL_SOURCE(R"S(
-#include <metal_stdlib>
-using namespace metal;
-#define V3 float3
-#define V4 float4
-#define U3 uint3
-#define MATCH(a,b) all((a)==(b))
-struct Query {float4 position,normal,outgoing;uint4 metadata;};
-struct U {float4 originSpacing,params;uint4 dims,identity;};
-kernel void ddgiCompose(device const Query* queries [[buffer(0)]],device const float4* fine [[buffer(1)]],
- device const float4* coarse [[buffer(2)]],device float4* dst [[buffer(3)]],constant U& u [[buffer(8)]],uint i [[thread_position_in_grid]]){
-)S"):R"S(#version 450
-#define V3 vec3
-#define V4 vec4
-#define U3 uvec3
-#define MATCH(a,b) all(equal(a,b))
-struct Query {vec4 position,normal,outgoing;uvec4 metadata;};
-layout(local_size_x=64) in;
-layout(std430,binding=12) readonly buffer Queries {Query queries[];};
-layout(std430,binding=13) readonly buffer Fine {vec4 fine[];};
-layout(std430,binding=14) readonly buffer Coarse {vec4 coarse[];};
-layout(std430,binding=15) writeonly buffer Dst {vec4 dst[];};
-layout(std140,binding=16) uniform U {vec4 originSpacing,params;uvec4 dims,identity;} u;
-void main(){uint i=gl_GlobalInvocationID.x;
-)S")+R"S(
- if(i>=u.dims.w)return;
- Query q=queries[i];dst[i]=V4(0.0);
- if(q.position.w<=0.0||!MATCH(q.metadata.yzw,u.identity.xyz))return;
- V3 c=(q.position.xyz-u.originSpacing.xyz)/u.originSpacing.w;
- V3 e=min(c,V3(u.dims.xyz-U3(1u))-c);
- float edge=clamp(min(e.x,min(e.y,e.z))/u.params.x,0.0,1.0);
- edge=edge*edge*(3.0-2.0*edge);
- V4 f=fine[i],g=coarse[i];
- float a=edge*clamp(f.w,0.0,1.0),b=(1.0-a)*clamp(g.w,0.0,1.0);
- if(a+b>1e-6)dst[i]=V4((f.xyz*a+g.xyz*b)/(a+b),clamp(a+b,0.0,1.0));
-}
-)S";
-}
 inline gfx::ComputeHandle createDdgiComposePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiComposeSource(true),g=ddgiComposeSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();desc.label="DDGI cascade compose";
- desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::twoGrids(),"DDGI cascade compose");
 }
 // Compose from coarsest to finest, with distinct output and initialized inputs.
 inline bool dispatchDdgiCompose(gfx::Device& d,gfx::ComputeHandle pipeline,gfx::BufferHandle queries,

@@ -1,9 +1,7 @@
 // Actual Vulkan VIVID morph -> packed storage VB -> Renderer3D and mixed BVH.
 // Native acceptance must run on a driver; compile-only is not raster evidence.
 #include "engine/character/vivid/GpuActorStream.h"
-#include "engine/character/vivid/VividComputePipeline.h"
-#include "engine/character/vivid/VividComputeShaders.h"
-#include "engine/character/vivid/GpuMorphMeshShaders.h"
+#include "engine/compute/shaders/generated/vivid.h"
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/GeometryClipmapLumaPublication.h"
@@ -46,16 +44,15 @@ int nemiMain(int argc,char** argv){
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     if(argc>2||(argc==2&&!compileOnly&&!requireDevice))return 2;
     std::vector<uint32_t> spirv;std::string error;
-    for(auto src:{kVividMorphGLSL,kVividMeshStreamGLSL}){
-        const auto vk=vividVulkanPushSource(src);
-        NEMI_TEST_CHECK(!vk.empty()&&gfx::vk::compileComputeProgram(vk,spirv,&error));
+    for(const auto& kernel:{compute::vivid::morph(),compute::vivid::packVertices(),compute::vivid::sculptCorners(),compute::vivid::sculptMaskedCorners()}){
+        NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(kernel.glsl,spirv,&error));
         NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
     }
     std::cout<<"[vivid-vulkan-override] shader compile PASS\n";
     if(compileOnly)return 0;
     auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
     if(!device||!device->supportsComputeGeometryRead()||
-       !device->supportsBufferPushConstantCompute(6)||!device->supportsStorageBufferCopy()){
+       !device->supportsStorageUniformCompute(9)||!device->supportsStorageBufferCopy()){
         std::cout<<"[vivid-vulkan-override] "<<(requireDevice?"FAIL":"SKIP")<<" caps/device: "<<error<<"\n";
         return requireDevice?1:77;
     }
@@ -77,8 +74,8 @@ int nemiMain(int argc,char** argv){
     Model rigid,skin;GpuActorStream a,b;
     RtDeform owner(RtDeformPurpose::CheckedVisibility);
     const auto allocate=[&](size_t bytes){gfx::BufferDesc d{};d.type=gfx::BufferType::Storage;d.size=bytes;return dev.createBuffer(d);};
-    const auto expand=dev.createCompute({nullptr,kGiGpuCasterExpandGlsl,"vivid indexed expansion",gfx::VulkanComputeLayout::BufferPushConstants});
-    const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"vivid refit",gfx::VulkanComputeLayout::BufferPushConstants});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"vivid indexed expansion");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"vivid refit");
     NEMI_TEST_CHECK(expand.valid()&&refit.valid());
     dev.beginFrame(128,128);
     makeModel(rigid,dev,original,false);makeModel(skin,dev,original,true);

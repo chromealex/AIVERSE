@@ -3,6 +3,7 @@
 // gameplay properties (cell kind, cliff level, resource field) into the map's ordinary layers, so
 // the saved map is valid for the simulation even without the tileset.
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 #include "Workspace.h"
@@ -10,7 +11,8 @@
 
 namespace nemi::editor {
 
-void registerTileOps(Workspace& ws);
+// The answer to a question "tiles..." of the operations in apps/editor/fledge/tile_ops.fdg; nothing for other questions.
+std::optional<Json> tileAnswer(Workspace& ws, const std::string& what, const Json& with);
 
 std::vector<std::string> listTilesets(const Workspace& ws);          // project-relative paths
 const game::Tileset* tileset(const Workspace& ws, const std::string& path, std::string* err = nullptr); // cached by mtime

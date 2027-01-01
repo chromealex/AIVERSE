@@ -1,0 +1,239 @@
+// What comes back from the GPU. A read copies into a buffer behind a fence and waits for nothing; a later frame gives the bytes to C++.
+// Rows of a target of a pass lie bottom up in OpenGL and come out from the top.
+use gl
+use opengl/compute
+use opengl/state as s
+use opengl/textures
+
+const TEXTURES = 32 // reads on their way
+const PIXELS = 32
+const BUFFERS = 3
+const BUFFER_BYTES: long = 65536
+const TEXTURE_BYTES: long = 268435456
+
+fn _arrived(status: int) -> bool { return status==gl.ALREADY_SIGNALED||status==gl.CONDITION_SATISFIED }
+
+fn _rows(to, from: ptr, w, h: int, flip: bool) {
+	let row = long(w)*4
+	if !flip {
+		gl.copy_mem(to, from, row*h)
+		return
+	}
+	for y in 0..h { gl.copy_mem(gl.offset(to, y*row), gl.offset(from, (h-1-y)*row), row) }
+}
+
+fn _drop(r: s.Read) {
+	gl.delete_sync(r.fence)
+	gl.delete_buffer(r.buffer)
+}
+
+// ---- into a buffer of our own
+
+// The state that a read changes. In the browser each question would wait for the GPU process, so there the defaults come back.
+struct Before {
+	framebuffer: int
+	buffer: int
+	alignment: int
+}
+
+fn _before(d: s.Device) -> Before {
+	if !d.ask { return Before { framebuffer: 0, buffer: 0, alignment: 4 } }
+	return Before {
+		framebuffer: s.query(d, gl.READ_FRAMEBUFFER_BINDING), buffer: s.query(d, gl.PIXEL_PACK_BUFFER_BINDING),
+		alignment: s.query(d, gl.PACK_ALIGNMENT)
+	}
+}
+
+fn _back(b: Before) {
+	gl.bind_buffer(gl.PIXEL_PACK_BUFFER, b.buffer)
+	gl.pixel_storei(gl.PACK_ALIGNMENT, b.alignment)
+	gl.bind_framebuffer(gl.READ_FRAMEBUFFER, b.framebuffer)
+}
+
+fn _part(t: s.Texture, level, layer: int) {
+	if t.dimension==s.D2_ARRAY||t.dimension==s.D3 {
+		gl.framebuffer_texture_layer(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, t.id, level, layer)
+	} else {
+		let target = t.dimension==s.CUBE ? gl.TEXTURE_CUBE_MAP_POSITIVE_X+layer : gl.TEXTURE_2D
+		gl.framebuffer_texture_2d(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, target, t.id, level)
+	}
+}
+
+// Begins to read a rectangle of the framebuffer that is bound for reading.
+fn _transfer(d: s.Device, list: [s.Read], x, y, w, h: int, ticket: long, flip: bool) -> bool {
+	let buffer = gl.create_buffer()
+	if buffer==0 { return false }
+	let bytes = long(w)*h*4
+	gl.bind_buffer(gl.PIXEL_PACK_BUFFER, buffer)
+	gl.buffer_data(gl.PIXEL_PACK_BUFFER, bytes, gl.null(), gl.STREAM_READ)
+	gl.pixel_storei(gl.PACK_ALIGNMENT, 1)
+	gl.read_pixels(x, y, w, h, gl.RGBA, gl.UNSIGNED_BYTE, gl.null())
+	let fence = s.error(d, false)==gl.NO_ERROR ? gl.fence_sync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : gl.null()
+	if gl.is_null(fence) {
+		gl.delete_buffer(buffer)
+		return false
+	}
+	gl.flush() // sends it, without waiting
+	push(list, s.Read { buffer, fence, w, h, bytes, ticket, flip })
+	return true
+}
+
+fn texture(d: s.Device, id, level, layer: int, ticket: long) -> bool {
+	if d.pass.open||!d.healthy||!s.texture(d, id)||len(d.reads)>=TEXTURES { return false }
+	let t = d.textures[id-1]
+	if t.compressed||t.renderbuffer||t.samples!=1||t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB||level<0||level>=t.levels { return false }
+	let layers = t.dimension==s.CUBE ? 6 : t.dimension==s.D3 ? max(1, t.depth>>level) : t.layers
+	let w = max(1, t.w>>level)
+	let h = max(1, t.h>>level)
+	if layer<0||layer>=layers||long(w)*h*4>TEXTURE_BYTES { return false }
+	s.drain_frame(d, false)
+	let before = _before(d)
+	let id_of_frame = gl.create_framebuffer()
+	gl.bind_framebuffer(gl.READ_FRAMEBUFFER, id_of_frame)
+	_part(t, level, layer)
+	gl.read_buffer(gl.COLOR_ATTACHMENT0)
+	let complete = !d.ask||gl.check_framebuffer_status(gl.READ_FRAMEBUFFER)==gl.FRAMEBUFFER_COMPLETE
+	let ok = complete&&_transfer(d, d.reads, 0, 0, w, h, ticket, t.attachable)
+	_back(before)
+	gl.delete_framebuffer(id_of_frame)
+	return ok||s.refuse(d, "GL: texture readback attachment, transfer or sync failed")
+}
+
+// One pixel, counted from the top left corner.
+fn pixel(d: s.Device, id, x, y: int, ticket: long) -> bool {
+	if !d.in_frame||d.pass.open||!s.texture(d, id)||len(d.pixels)>=PIXELS { return false }
+	let t = d.textures[id-1]
+	if t.format!=s.RGBA8||t.renderbuffer||x<0||y<0||x>=t.w||y>=t.h { return false }
+	let before = _before(d)
+	let draw = d.ask ? s.query(d, gl.DRAW_FRAMEBUFFER_BINDING) : 0
+	let f = textures.framebuffer(d, id, 0)
+	gl.bind_framebuffer(gl.READ_FRAMEBUFFER, f.id)
+	let ok = f.complete&&_transfer(d, d.pixels, x, t.h-1-y, 1, 1, ticket, false)
+	_back(before)
+	gl.bind_framebuffer(gl.DRAW_FRAMEBUFFER, draw)
+	return ok
+}
+
+fn storage(d: s.Device, c: compute.Compute, id: int, bytes, ticket: long) -> bool {
+	if !d.in_frame||d.pass.open||c.active!=0||!compute.supports(d, c)||!s.buffer(d, id)||bytes<=0||bytes>BUFFER_BYTES { return false }
+	if bytes>d.buffers[id-1].size||len(d.storage_reads)>=BUFFERS { return false }
+	s.drain(d)
+	let to = gl.create_buffer()
+	if to==0 { return false }
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, to)
+	gl.buffer_data(gl.COPY_WRITE_BUFFER, bytes, gl.null(), gl.STREAM_READ)
+	gl.bind_buffer(gl.COPY_READ_BUFFER, d.buffers[id-1].id)
+	compute.barrier(c)
+	gl.copy_buffer_sub_data(gl.COPY_READ_BUFFER, gl.COPY_WRITE_BUFFER, 0, 0, bytes)
+	gl.bind_buffer(gl.COPY_READ_BUFFER, 0)
+	gl.bind_buffer(gl.COPY_WRITE_BUFFER, 0)
+	let fence = gl.get_error()==gl.NO_ERROR ? gl.fence_sync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : gl.null()
+	if gl.is_null(fence) {
+		gl.delete_buffer(to)
+		return false
+	}
+	gl.flush()
+	push(d.storage_reads, s.Read { buffer: to, fence, w: 0, h: 0, bytes, ticket, flip: false })
+	return true
+}
+
+// ---- to C++
+
+fn _map(d: s.Device, r: s.Read, target: int) {
+	if d.system==s.WEB {
+		_fetch(d, r, target)
+		return
+	}
+	let from = gl.map_buffer_range(target, 0, r.bytes, gl.MAP_READ_BIT)
+	let to = gl.is_null(from) ? from : d.host.room(r.ticket, r.w, r.h, r.bytes)
+	if !gl.is_null(to)&&r.w>0 {
+		_rows(to, from, r.w, r.h, r.flip)
+	} else if !gl.is_null(to) {
+		gl.copy_mem(to, from, r.bytes)
+	}
+	if gl.is_null(from)||!gl.unmap_buffer(target) { d.host.room(r.ticket, 0, 0, 0) } // also takes back what has been given
+}
+
+// WebGL 2 cannot map a buffer. After the fence this copy does not wait.
+fn _fetch(d: s.Device, r: s.Read, target: int) {
+	let to = d.host.room(r.ticket, r.w, r.h, r.bytes)
+	if gl.is_null(to) { return }
+	let all = gl.alloc(r.bytes)
+	gl.get_buffer_sub_data(target, 0, r.bytes, all)
+	_rows(to, all, r.w, r.h, r.flip)
+	gl.free_mem(all)
+}
+
+fn _deliver(d: s.Device, list: [s.Read], target: int, keep_failed: bool) {
+	var i = 0
+	while i<len(list) {
+		let r = list[i]
+		let status = gl.client_wait_sync(r.fence, 0, 0)
+		if status==gl.TIMEOUT_EXPIRED {
+			i += 1
+			continue
+		}
+		if _arrived(status) {
+			gl.bind_buffer(target, r.buffer)
+			_map(d, r, target)
+			gl.bind_buffer(target, 0)
+		} else if keep_failed { // no proof that the GPU is done with the buffer
+			s.fail_device(d)
+			i += 1
+			continue
+		} else {
+			d.host.room(r.ticket, 0, 0, 0)
+		}
+		_drop(r)
+		remove(list, i)
+	}
+}
+
+fn deliver(d: s.Device) {
+	if len(d.storage_reads)>0 { _deliver(d, d.storage_reads, gl.COPY_READ_BUFFER, true) }
+	if len(d.reads)>0 { _deliver(d, d.reads, gl.PIXEL_PACK_BUFFER, false) }
+	if len(d.pixels)>0 { _deliver(d, d.pixels, gl.PIXEL_PACK_BUFFER, false) }
+}
+
+fn close(d: s.Device) {
+	for list in [d.storage_reads, d.reads, d.pixels] {
+		for r in list { _drop(r) }
+	}
+}
+
+// ---- at once, for checks and pictures: this waits for the GPU
+
+fn _now(d: s.Device, framebuffer, w, h: int, ticket: long) -> bool {
+	s.drain(d)
+	let before = s.query(d, gl.FRAMEBUFFER_BINDING)
+	let alignment = s.query(d, gl.PACK_ALIGNMENT)
+	gl.bind_framebuffer(gl.FRAMEBUFFER, framebuffer)
+	gl.pixel_storei(gl.PACK_ALIGNMENT, 1)
+	let bytes = long(w)*h*4
+	let all = gl.alloc(bytes)
+	gl.read_pixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, all)
+	let ok = gl.get_error()==gl.NO_ERROR
+	gl.pixel_storei(gl.PACK_ALIGNMENT, alignment)
+	gl.bind_framebuffer(gl.FRAMEBUFFER, before)
+	if ok {
+		let to = d.host.room(ticket, w, h, bytes)
+		if !gl.is_null(to) { _rows(to, all, w, h, true) }
+	}
+	gl.free_mem(all)
+	return ok
+}
+
+// What the window shows. The ticket is answered in any case.
+fn window(d: s.Device, ticket: long) {
+	if d.w<=0||d.h<=0||!_now(d, 0, d.w, d.h, ticket) { d.host.room(ticket, 0, 0, 0) }
+}
+
+fn capture(d: s.Device, id: int, ticket: long) -> bool {
+	if !s.texture(d, id) { return false }
+	let t = d.textures[id-1]
+	if t.format!=s.RGBA8&&t.format!=s.RGBA8_SRGB||t.renderbuffer||t.w<=0||t.h<=0 { return false }
+	let before = s.query(d, gl.FRAMEBUFFER_BINDING)
+	let f = textures.framebuffer(d, id, 0)
+	gl.bind_framebuffer(gl.FRAMEBUFFER, before)
+	return f.complete&&_now(d, f.id, t.w, t.h, ticket)
+}

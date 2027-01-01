@@ -1,0 +1,1134 @@
+// How a map becomes the model that the check for dead ends searches (engine/game/SoftlockMap.h, docs/softlock-check.md): who explores it, what its
+// triggers and its block "softlock" open, close, give and take, and the gates between places. The host answers about the grid.
+use game_rows as doc
+use packet
+use real
+use rules_doc as rules
+
+// What the host is asked: a cell is -1 where there is none, numbers of the simulation go with all their bits.
+const _ALLIED = 0
+const _HOSTILE = 1
+const _NEIGHBOUR = 2 // of a cell, so many columns and rows away
+const _CAN_STEP = 3
+const _UNBLOCK = 4
+const _STANDS = 5
+const _CELL_AT = 6
+const _CENTRE = 7 // of a cell along an axis
+const _STOCK = 8 // of a resource and a player
+const _FOOT_X = 9 // where a structure of a kind lies whose middle is there
+const _FOOT_Y = 10
+
+// Comparisons.
+const _GE = 0
+const _GT = 1
+const _LE = 2
+const _LT = 3
+const _EQ = 4
+const _NE = 5
+
+// When an action happens.
+const _ENTER = 1
+const _RISE = 2
+const _START = 3
+
+// Events of triggers, in the order of TrigEvent.
+let _EVENTS = ["start", "time", "every", "enterArea", "leaveArea", "unitDied", "built", "trained", "researched", "captured", "resource", "variable", "wave", "regionClaimed", "playerDefeated", "ability", "levelUp"]
+const _AT_START = 0
+const _AT_TIME = 1
+const _AT_EVERY = 2
+const _AT_ENTER = 3
+const _AT_LEAVE = 4
+const _AT_DEATH = 5
+const _AT_RESOURCE = 10
+const _AT_VARIABLE = 11
+
+struct Spot[T] {
+	x: T
+	y: T
+	z: T
+}
+
+struct Kind {
+	id: str
+	name: str
+	structure: bool
+	moves: bool
+	hero: bool
+	layer: int
+	armed: bool
+	wide: int
+	high: int
+	gate: int
+	invulnerable: bool
+	tags: u64
+}
+
+struct Unit[T] {
+	kind: int
+	owner: int // -1: nobody's
+	placed: bool
+	at: Spot[T]
+}
+
+struct Solid[T] {
+	x: int
+	y: int
+	wide: int
+	high: int
+	kind: int
+	owner: int
+	at: Spot[T]
+	opens: [int] // actions that take it away, in order
+	closes: [int]
+	later: bool // a trigger builds it
+}
+
+struct Area[T] {
+	name: str
+	x: T
+	z: T
+	w: T
+	h: T
+}
+
+struct Who {
+	slot: int
+	rel: int
+}
+
+struct Filter {
+	kind: int
+	tags: u64
+	structures: bool
+	units: bool
+}
+
+// Kinds of conditions and actions are words here.
+struct Condition[T] {
+	kind: str
+	who: Who
+	filter: Filter
+	index: int
+	name: str
+	cmp: int
+	value: T
+	negate: bool
+}
+
+struct Deed[T] {
+	kind: str
+	who: Who
+	filter: Filter
+	area: int
+	triggering: bool
+	builds: int // a kind, or -1
+	index: int
+	amount: T
+	name: str
+	op: str
+	has_at: bool
+	at: Spot[T]
+	built: int // the structure that it builds, or -1
+}
+
+struct Trigger[T] {
+	id: str
+	once: bool
+	enabled: bool
+	each: bool
+	event: int
+	area: int
+	filter: Filter
+	who: Who
+	index: int
+	name: str
+	cmp: int
+	value: T
+	conditions: [Condition[T]]
+	deeds: [Deed[T]]
+}
+
+struct Scene[T] {
+	player: int
+	unit: str
+	walls_break: bool
+	neutral: int
+	nothing: int // the kind that means none
+	wide: int
+	high: int
+	round: bool
+	players: [int]
+	kinds: [Kind]
+	resources: [str]
+	units: [Unit[T]]
+	solids: [Solid[T]]
+	areas: [Area[T]]
+	triggers: [Trigger[T]]
+	names: [str] // variables that triggers have already
+	values: [T]
+}
+
+// ---- the model ----
+
+struct Need {
+	variable: int
+	cmp: int
+	value: long
+}
+
+struct Effect {
+	variable: int
+	add: bool
+	value: long
+}
+
+struct Action {
+	name: str
+	when: int
+	cells: [int]
+	needs: [Need]
+	rise: Need
+	effects: [Effect]
+	opens: [int]
+	closes: [int]
+	once: bool
+	goal: bool
+	lose: bool
+	possible: bool
+}
+
+struct Variable {
+	name: str
+	initial: long
+	stock: bool
+}
+
+struct Gate {
+	name: str
+	cells: [int]
+	open: bool
+}
+
+struct Link {
+	name: str
+	from: [int]
+	to: int
+	needs: [Need]
+}
+
+struct Draft {
+	name: str
+	from: [int]
+	to: [int]
+	needs: [Need]
+	both: bool
+	at: str
+}
+
+struct Maker[T] {
+	b: rules.Book[T]
+	s: Scene[T]
+	ask: fn(int, long, long, long, long) -> long
+	puzzle: fn(str) -> str
+	slot: int
+	kind: int
+	layer: int
+	armed: bool
+	start: Spot[T]
+	own: [int] // the kinds of what the player moves
+	block_start: [int]
+	gate_ids: {str: int}
+	known: {str: int}
+	vars: [Variable]
+	gates: [Gate]
+	actions: [Action]
+	links: [Link]
+	drafts: [Draft]
+	walkable: [bool]
+	starts: [int]
+	missing: [str]
+	assumed: [str]
+	unreachable: int
+}
+
+fn _say(all: [str], what: str) { if !contains(all, what) { push(all, what) } }
+
+fn _miss[T: real.Real](m: Maker[T], what: str) { _say(m.missing, what) }
+
+fn _assume[T: real.Real](m: Maker[T], what: str) { _say(m.assumed, what) }
+
+fn _cell_at[T: real.Real+packet.Sent](m: Maker[T], p: Spot[T]) -> int = int(m.ask(_CELL_AT, packet.bits(p.x), packet.bits(p.y), packet.bits(p.z), 0))
+
+fn _near[T: real.Real](m: Maker[T], cell, dx, dy: int) -> int = int(m.ask(_NEIGHBOUR, cell, dx, dy, 0))
+
+fn _hostile[T: real.Real](m: Maker[T], a, b: int) -> bool = m.ask(_HOSTILE, a, b, 0, 0)!=0
+
+fn _allied[T: real.Real](m: Maker[T], a, b: int) -> bool = m.ask(_ALLIED, a, b, 0, 0)!=0
+
+fn _is_whole[T: real.Real](v: T) -> bool = real.whole(v, real.floored(v))==v
+
+fn _opposite(cmp: int) -> int {
+	return match cmp {
+		_GE => _LT
+		_GT => _LE
+		_LE => _GT
+		_LT => _GE
+		_EQ => _NE
+		_ => _EQ
+	}
+}
+
+fn _new_action(name: str) -> Action = Action { name, when: 0, cells: [], needs: [], rise: Need { variable: 0, cmp: 0, value: 1 }, effects: [], opens: [], closes: [], once: false, goal: false, lose: false, possible: true }
+
+// ---- who explores ----
+
+fn _choose[T: real.Real](m: Maker[T]) -> ! {
+	let s = m.s
+	if s.player<0||s.player>0&&!contains(s.players, s.player) { fail("player: no such slot") }
+	var wanted = -1
+	if len(s.unit)>0 {
+		for i in 0..len(s.kinds) { if wanted<0&&s.kinds[i].id==s.unit { wanted = i } }
+		if wanted<0 { fail("unit: unknown type '"+s.unit+"'") }
+	}
+	let first: {int: Unit[T]} = {}
+	for u in s.units {
+		let k = s.kinds[u.kind]
+		if u.owner<=0||!u.placed||u.owner==s.neutral||k.structure||!k.moves { continue }
+		if wanted>=0&&u.kind!=wanted { continue }
+		if !has(first, u.owner)||k.hero&&!s.kinds[first[u.owner].kind].hero { first[u.owner] = u }
+	}
+	m.slot = s.player
+	for p in s.players { if m.slot==0&&has(first, p) { m.slot = p } }
+	if m.slot==0&&len(s.players)>0 { m.slot = s.players[0] }
+	if m.slot==0 { fail("the map has no players") }
+	m.own = map(filter(s.units, u => u.owner==m.slot&&u.placed&&m.slot!=s.neutral&&!s.kinds[u.kind].structure&&s.kinds[u.kind].moves), u => u.kind)
+	var placed = false
+	if has(first, m.slot) {
+		let u = first[m.slot]
+		m.kind = u.kind
+		m.start = u.at
+		m.layer = s.kinds[u.kind].layer
+		m.armed = s.kinds[u.kind].armed
+		placed = true
+	} else if wanted>=0 { fail($"unit: player {m.slot} has no '{s.unit}' on the map") }
+	for u in s.units {
+		if placed||u.owner!=m.slot||!u.placed { continue }
+		m.start = u.at
+		placed = true
+	}
+	if !placed {
+		let at = rules.at(m.b, rules.item(m.b, _players_of(m), m.slot-1), "start")
+		if rules.is_list(m.b, at)&&rules.size(m.b, at)>=2 {
+			m.start = Spot { x: _real(m, rules.item(m.b, at, 0))?, y: _zero(m), z: _real(m, rules.item(m.b, at, 1))? }
+			placed = true
+		}
+	}
+	if !placed { fail($"player {m.slot} has no object and no start point on the map") }
+	if m.kind<0 {
+		_assume(m, $"Player {m.slot} starts without a movable object: ground movement from its start point is checked.")
+	} else if len(m.own)>1 { _assume(m, "The player's objects move together, as one '"+s.kinds[m.kind].id+"'.") }
+}
+
+fn _zero[T: real.Real](m: Maker[T]) -> T = real.whole(m.b.one, 0)
+
+fn _real[T: real.Real](m: Maker[T], j: doc.At) -> T! = rules.as_real(m.b, j, _zero(m))?
+
+// The block "softlock" of the map, and behind it its players.
+fn _block() -> doc.At = doc.At { row: 0 }
+
+fn _players_of[T: real.Real](m: Maker[T]) -> doc.At = doc.At { row: doc.after(m.b.doc, 0) }
+
+// ---- what triggers speak about ----
+
+fn _matches[T: real.Real](m: Maker[T], p: Who, slot, triggering: int) -> bool {
+	return match p.rel {
+		0 => triggering==0||slot==triggering
+		1 => slot!=0
+		2 => triggering!=0&&_hostile(m, triggering, slot)
+		3 => slot==triggering||slot!=0&&slot!=m.s.neutral&&triggering!=0&&triggering!=m.s.neutral&&_allied(m, slot, triggering)
+		4 => slot==p.slot
+		5 => slot==m.s.neutral
+		_ => false
+	}
+}
+
+fn _who[T: real.Real](m: Maker[T], p: Who, triggering: int) -> [int] {
+	if p.rel==4 { return [p.slot] }
+	if p.rel==5 { return [m.s.neutral] }
+	if p.rel==0 { return triggering!=0 ? [triggering] : [] }
+	return filter(m.s.players, slot => _matches(m, p, slot, triggering))
+}
+
+fn _only_me[T: real.Real](m: Maker[T], who: [int]) -> bool = len(who)==1&&who[0]==m.slot
+
+fn _fits[T: real.Real](m: Maker[T], f: Filter, kind: int) -> bool {
+	let k = m.s.kinds[kind]
+	if f.kind!=m.s.nothing&&f.kind!=kind { return false }
+	if f.tags!=0&&(k.tags&f.tags)==0 { return false }
+	return (!f.structures||k.structure)&&(!f.units||!k.structure)
+}
+
+fn _inside[T: real.Real](a: Area[T], x, z: T) -> bool = !(x<a.x)&&!(z<a.z)&&x<a.x+a.w&&z<a.z+a.h
+
+fn _cells_of[T: real.Real+packet.Sent](m: Maker[T], a: Area[T]) -> [int] {
+	let s = m.s
+	let out: [int] = []
+	var x0: long = 0
+	var y0: long = 0
+	var x1: long = s.wide-1
+	var y1: long = s.high-1
+	if !s.round {
+		x0 = max(x0, real.floored(a.x))
+		y0 = max(y0, real.floored(a.z))
+		x1 = min(x1, real.floored(a.x+a.w))
+		y1 = min(y1, real.floored(a.z+a.h))
+	}
+	var y = y0
+	while y<=y1 {
+		var x = x0
+		while x<=x1 {
+			let c = y*s.wide+x
+			if _inside(a, packet.of_bits(a.x, m.ask(_CENTRE, c, 0, 0, 0)), packet.of_bits(a.x, m.ask(_CENTRE, c, 2, 0, 0))) { push(out, int(c)) }
+			x += 1
+		}
+		y += 1
+	}
+	if len(out)==0&&!s.round {
+		let c = _cell_at(m, Spot { x: a.x+real.part(a.w, 2), y: _zero(m), z: a.z+real.part(a.h, 2) })
+		if c>=0 { push(out, c) }
+	}
+	return out
+}
+
+fn _var[T: real.Real](m: Maker[T], name: str, initial: long, stock: bool) -> int {
+	if !has(m.known, name) {
+		m.known[name] = len(m.vars)
+		push(m.vars, Variable { name, initial, stock })
+	}
+	return m.known[name]
+}
+
+fn _variable[T: real.Real](m: Maker[T], name: str) -> int {
+	for i in 0..len(m.s.names) { if m.s.names[i]==name { return _var(m, name, real.floored(m.s.values[i]), false) } }
+	return _var(m, name, 0, false)
+}
+
+fn _stock[T: real.Real+packet.Sent](m: Maker[T], resource: int) -> int {
+	let id = m.s.resources[resource]
+	_assume(m, "Only what triggers give or take changes the stock of "+id+"; gathering and trading are not counted.")
+	return _var(m, "resource "+id, real.floored(packet.of_bits(m.b.one, m.ask(_STOCK, resource, m.slot, 0, 0))), true)
+}
+
+fn _switch[T: real.Real](m: Maker[T], t: Trigger[T]) -> int = _var(m, "trigger "+t.id, t.enabled ? 1 : 0, false)
+
+// ---- triggers ----
+
+// What is known about a trigger while it is turned into actions.
+struct Draw {
+	a: Action
+	problem: str
+	chance: bool
+	never: bool
+	matters: bool
+	opened: [int]
+	closed: [int]
+}
+
+// A condition as a need. False: the check cannot decide it.
+fn _convert[T: real.Real+packet.Sent](m: Maker[T], c: Condition[T], triggering: int, d: Draw) -> bool {
+	if c.kind=="variable"||c.kind=="resource" {
+		if !_is_whole(c.value) { return false }
+		var v = 0
+		if c.kind=="variable" { v = _variable(m, c.name) } else {
+			if !_only_me(m, _who(m, c.who, triggering)) { return false }
+			v = _stock(m, c.index)
+		}
+		push(d.a.needs, Need { variable: v, cmp: c.negate ? _opposite(c.cmp) : c.cmp, value: real.floored(c.value) })
+		return true
+	}
+	if c.kind=="random" {
+		d.chance = true
+		return true
+	}
+	if c.kind=="time" {
+		_assume(m, "Conditions on match time are taken as met: the player can wait.")
+		return true
+	}
+	if c.kind=="alive" {
+		if !_only_me(m, _who(m, c.who, triggering)) { return false }
+		if c.negate { d.never = true }
+		return true
+	}
+	if c.kind!="count"||c.negate||!_matches(m, c.who, m.slot, triggering)||c.filter.structures { return false }
+	// The player's own party, which the check moves as a whole.
+	let n = real.whole(c.value, len(filter(m.own, k => _fits(m, c.filter, k))))
+	return c.cmp==_GE&&!(n<c.value)||c.cmp==_GT&&c.value<n
+}
+
+fn _change[T: real.Real](d: Draw, v: int, add: bool, value: T) {
+	push(d.a.effects, Effect { variable: v, add, value: real.floored(value) })
+	if !_is_whole(value) { d.problem = "uses fractional amounts" }
+	d.matters = true
+}
+
+// Structures that a deed hits now, or that another trigger may put there later.
+fn _targets[T: real.Real](m: Maker[T], x: Deed[T], who: [int]) -> [int] {
+	return filter(range(0, len(m.s.solids)), i => _hit(m, x, who, m.s.solids[i]))
+}
+
+fn _hit[T: real.Real](m: Maker[T], x: Deed[T], who: [int], s: Solid[T]) -> bool = _fits(m, x.filter, s.kind)&&contains(who, s.owner)&&(x.area<0||_inside(m.s.areas[x.area], s.at.x, s.at.z))
+
+fn _add(all: [int], x: int) { if !contains(all, x) { push(all, x) } }
+
+fn _effect[T: real.Real+packet.Sent](m: Maker[T], x: Deed[T], triggering: int, d: Draw) {
+	let who = _who(m, x.who, triggering)
+	let me = contains(who, m.slot)
+	match x.kind {
+		"setVariable" => _change(d, _variable(m, x.name), false, x.amount)
+		"addVariable" => _change(d, _variable(m, x.name), true, x.amount)
+		"give" => { if me { _change(d, _stock(m, x.index), true, x.amount) } }
+		"take" => { if me { _change(d, _stock(m, x.index), true, real.minus(x.amount)) } }
+		"setResource" => { if me { _change(d, _stock(m, x.index), false, x.amount) } }
+		"enable"|"disable" => {
+			for t in m.s.triggers {
+				if t.id!=x.name { continue }
+				_change(d, _switch(m, t), false, real.whole(x.amount, x.kind=="enable" ? 1 : 0))
+				break
+			}
+		}
+		"kill" => {
+			if x.triggering {
+				if triggering==m.slot {
+					d.a.lose = true
+					d.matters = true
+				}
+				return
+			}
+			for i in _targets(m, x, who) {
+				_add(d.opened, i)
+				d.matters = true
+			}
+			if me&&m.kind>=0&&x.area<0&&_fits(m, x.filter, m.kind) {
+				d.a.lose = true
+				d.matters = true
+			}
+		}
+		"spawn" => {
+			if x.builds<0||!m.s.kinds[x.builds].structure||m.s.kinds[x.builds].wide<=0 { return }
+			if x.built>=0 {
+				_add(d.closed, x.built)
+				d.matters = true
+			} else { d.problem = "puts a structure where the player stands" }
+		}
+		"victory" => {
+			if len(who)==0 { return }
+			if who[0]==m.slot||_allied(m, who[0], m.slot) { d.a.goal = true } else { d.a.lose = true }
+			d.matters = true
+		}
+		"defeat" => {
+			if me {
+				d.a.lose = true
+				d.matters = true
+			}
+		}
+		"endMission" => {
+			if x.op=="victory" { d.a.goal = true } else { d.a.lose = true }
+			d.matters = true
+		}
+		"script" => {
+			d.problem = "calls the script function '"+x.name+"'"
+			d.matters = true
+		}
+		"setOwner" => {
+			for s in m.s.solids {
+				if m.s.kinds[s.kind].gate==0||!_fits(m, x.filter, s.kind)||x.area>=0&&!_inside(m.s.areas[x.area], s.at.x, s.at.z) { continue }
+				d.problem = "changes the owner of a gate"
+				d.matters = true
+			}
+		}
+		"damage" => {
+			if len(_targets(m, x, who))>0 {
+				d.problem = "damages structures that block the way"
+				d.matters = true
+			}
+		}
+		_ => { return } // messages, camera, buffs, orders: no effect on where the player can go
+	}
+}
+
+// Structures that triggers build are gates that start open.
+fn _add_built[T: real.Real+packet.Sent](m: Maker[T]) {
+	for t in m.s.triggers {
+		for x in t.deeds {
+			if x.kind!="spawn"||x.builds<0||!x.has_at&&x.area<0||m.s.round { continue }
+			let k = m.s.kinds[x.builds]
+			if !k.structure||k.wide<=0 { continue }
+			var at = x.at
+			if !x.has_at {
+				let a = m.s.areas[x.area]
+				at = Spot { x: a.x+real.part(a.w, 2), y: _zero(m), z: a.z+real.part(a.h, 2) }
+			}
+			let who = _who(m, x.who, m.slot)
+			x.built = len(m.s.solids)
+			let left = int(m.ask(_FOOT_X, x.builds, packet.bits(at.x), packet.bits(at.y), packet.bits(at.z)))
+			let top = int(m.ask(_FOOT_Y, x.builds, packet.bits(at.x), packet.bits(at.y), packet.bits(at.z)))
+			push(m.s.solids, Solid { x: left, y: top, wide: k.wide, high: k.high, kind: x.builds, owner: len(who)==0 ? 0 : who[0], at, opens: [], closes: [], later: true })
+		}
+	}
+}
+
+fn _around[T: real.Real](m: Maker[T], cell: int) -> [int] {
+	let near: [int] = []
+	for dy in -2..3 {
+		for dx in -2..3 {
+			let n = _near(m, cell, dx, dy)
+			if n>=0 { _add(near, n) }
+		}
+	}
+	sort(near)
+	return near
+}
+
+fn _victims[T: real.Real+packet.Sent](m: Maker[T], t: Trigger[T]) -> [[int]] {
+	let places: [[int]] = []
+	for u in m.s.units {
+		if u.owner<0||!u.placed||m.s.kinds[u.kind].invulnerable||!_fits(m, t.filter, u.kind)||!_matches(m, t.who, u.owner, u.owner) { continue }
+		if !_hostile(m, m.slot, u.owner) { continue }
+		if t.area>=0&&!_inside(m.s.areas[t.area], u.at.x, u.at.z) { continue }
+		push(places, _around(m, _cell_at(m, u.at)))
+	}
+	return places
+}
+
+fn _first(d: Draw, problem: str) { if len(d.problem)==0 { d.problem = problem } }
+
+fn _put[T: real.Real](m: Maker[T], a: Action, d: Draw) {
+	let id = len(m.actions)
+	push(m.actions, a)
+	for i in d.opened { push(m.s.solids[i].opens, id) }
+	for i in d.closed { push(m.s.solids[i].closes, id) }
+}
+
+fn _trigger[T: real.Real+packet.Sent](m: Maker[T], t: Trigger[T], switched: bool) {
+	let global = t.event==_AT_START||t.event==_AT_TIME||t.event==_AT_EVERY||t.event==_AT_VARIABLE
+	let triggering = global&&!t.each ? 0 : m.slot
+	let d = Draw { a: _new_action(t.id), problem: "", chance: false, never: false, matters: false, opened: [], closed: [] }
+	let a = d.a
+	a.once = t.once
+	for x in t.deeds { _effect(m, x, triggering, d) }
+	if !d.matters { return }
+	for c in t.conditions { if !_convert(m, c, triggering, d) { _first(d, "has a condition the check cannot decide") } }
+	if switched { push(a.needs, Need { variable: _switch(m, t), cmp: _GE, value: 1 }) }
+	var mine = true
+	var places: [[int]] = [] // one action for each of them
+	if t.event==_AT_START {
+		a.when = _START
+	} else if t.event==_AT_TIME {
+		a.once = true // can happen at any moment
+	} else if t.event==_AT_ENTER||t.event==_AT_LEAVE {
+		mine = _matches(m, t.who, m.slot, m.slot)
+		if mine&&m.kind>=0 { mine = any(m.own, k => _fits(m, t.filter, k)) }
+		a.cells = _cells_of(m, m.s.areas[t.area])
+		if t.event==_AT_ENTER&&!d.chance { a.when = _ENTER }
+	} else if t.event==_AT_VARIABLE {
+		a.when = _RISE
+		a.rise = Need { variable: _variable(m, t.name), cmp: t.cmp, value: real.floored(t.value) }
+		if !_is_whole(t.value) { _first(d, "compares with a fraction") }
+	} else if t.event==_AT_RESOURCE {
+		mine = _matches(m, t.who, m.slot, m.slot)
+		if mine {
+			a.when = _RISE
+			a.rise = Need { variable: _stock(m, t.index), cmp: t.cmp, value: real.floored(t.value) }
+		}
+	} else if t.event==_AT_DEATH {
+		places = _victims(m, t)
+		if len(places)==0||!m.armed {
+			_first(d, m.armed ? "waits for the death of an object that is not on the map yet" : "waits for a kill, and the player has no weapon")
+		} else { _assume(m, "The player wins every fight that a trigger waits for.") }
+	} else if t.event!=_AT_EVERY { _first(d, "waits for the event '"+_EVENTS[t.event]+"'") }
+	if !mine||d.never { return }
+	if len(d.problem)>0 {
+		_miss(m, "Trigger '"+t.id+"' "+d.problem+".")
+		return
+	}
+	if len(places)==0 {
+		_put(m, a, d)
+		return
+	}
+	let fired = t.once&&len(places)>1 ? _var(m, "fired "+t.id, 0, false) : -1
+	for i in 0..len(places) {
+		let one = _new_action(len(places)>1 ? a.name+$" #{i+1}" : a.name)
+		one.when = a.when
+		one.rise = a.rise
+		one.cells = places[i]
+		one.needs = copy(a.needs)
+		one.effects = copy(a.effects)
+		one.once = true
+		one.goal = a.goal
+		one.lose = a.lose
+		if fired>=0 {
+			push(one.needs, Need { variable: fired, cmp: _LT, value: 1 })
+			push(one.effects, Effect { variable: fired, add: false, value: 1 })
+		}
+		_put(m, one, d)
+	}
+}
+
+fn _triggers[T: real.Real+packet.Sent](m: Maker[T]) {
+	let switched: {str: bool} = {}
+	for t in m.s.triggers { for x in t.deeds { if x.kind=="enable"||x.kind=="disable" { switched[x.name] = true } } }
+	_add_built(m)
+	for t in m.s.triggers { if t.enabled||has(switched, t.id) { _trigger(m, t, has(switched, t.id)) } }
+}
+
+// ---- the block "softlock" ----
+
+fn _wrong(path, what: str) -> str = "softlock"+path+": "+what
+
+fn _keys[T: real.Real](m: Maker[T], j: doc.At, path: str, allowed: [str]) -> ! {
+	if !rules.is_object(m.b, j) { fail(_wrong(path, "expected an object")) }
+	for x in rules.members(m.b, j) { if !contains(allowed, x.name) { fail(_wrong(path, "unknown key '"+x.name+"'")) } }
+}
+
+// "area name", [x, z] or [x, z, w, h]
+fn _place[T: real.Real+packet.Sent](m: Maker[T], j: doc.At, path: str) -> [int]! {
+	if rules.is_text(m.b, j) {
+		let name = rules.as_text(m.b, j, "")
+		for a in m.s.areas { if a.name==name { return _cells_of(m, a) } }
+		fail(_wrong(path, "unknown area '"+name+"'"))
+	}
+	let all = rules.items(m.b, j)
+	if !rules.is_list(m.b, j)||len(all)!=2&&len(all)!=4 { fail(_wrong(path, "expected an area name, [x, z] or [x, z, width, height]")) }
+	for n in all { if !rules.is_number(m.b, n) { fail(_wrong(path, "expected numbers")) } }
+	let x = _real(m, all[0])?
+	let z = _real(m, all[1])?
+	if len(all)==4 { return _cells_of(m, Area { name: "", x, z, w: _real(m, all[2])?, h: _real(m, all[3])? }) }
+	let c = _cell_at(m, Spot { x, y: _zero(m), z })
+	if c<0 { fail(_wrong(path, "outside the map")) }
+	return [c]
+}
+
+struct Amount {
+	variable: int
+	n: long
+}
+
+fn _amounts[T: real.Real](m: Maker[T], j: doc.At, path: str) -> [Amount]! {
+	let out: [Amount] = []
+	if rules.is_null(m.b, j)||j.row<0 { return out }
+	if !rules.is_object(m.b, j) { fail("softlock"+path+": expected "+"{"+"\"name\": count}") }
+	for x in rules.members(m.b, j) {
+		let n = rules.is_number(m.b, x.value) ? doc.number(m.b.doc, x.value) : -1.0
+		if n!=floor(n)||n<0.0||n>1000.0 { fail(_wrong(path+"."+x.name, "expected a whole number 0..1000")) }
+		push(out, Amount { variable: _variable(m, x.name), n: rules.as_whole(m.b, x.value, 0)? })
+	}
+	return out
+}
+
+fn _needs(all: [Amount]) -> [Need] = map(all, x => Need { variable: x.variable, cmp: _GE, value: x.n })
+
+fn _gate_list[T: real.Real](m: Maker[T], j: doc.At, path: str) -> [int]! {
+	let out: [int] = []
+	if j.row<0||rules.is_null(m.b, j) { return out }
+	for n in rules.is_list(m.b, j) ? rules.items(m.b, j) : [j] {
+		let id = rules.as_text(m.b, n, "")
+		if !has(m.gate_ids, id) { fail(_wrong(path, "unknown gate '"+id+"'")) }
+		push(out, m.gate_ids[id])
+	}
+	return out
+}
+
+fn _goal[T: real.Real+packet.Sent](m: Maker[T], g: doc.At, i: int) -> ! {
+	let at = $".goals[{i}]"
+	let a = _new_action($"goal {i+1}")
+	a.goal = true
+	if rules.is_object(m.b, g) {
+		_keys(m, g, at, ["id", "area", "needs"])?
+		a.name = rules.text(m.b, g, "id", a.name)
+		a.cells = _place(m, rules.at(m.b, g, "area"), at+".area")?
+		a.needs = _needs(_amounts(m, rules.at(m.b, g, "needs"), at+".needs")?)
+	} else {
+		a.name = rules.as_text(m.b, g, a.name)
+		a.cells = _place(m, g, at)?
+	}
+	push(m.actions, a)
+}
+
+fn _action[T: real.Real+packet.Sent](m: Maker[T], x: doc.At, i: int) -> ! {
+	let b = m.b
+	let at = $".actions[{i}]"
+	_keys(m, x, at, ["id", "area", "needs", "gives", "takes", "sets", "opens", "closes", "once", "onEnter", "goal", "lose", "puzzle"])?
+	let a = _new_action(rules.text(b, x, "id", $"action {i+1}"))
+	if rules.has(b, x, "area") { a.cells = _place(m, rules.at(b, x, "area"), at+".area")? }
+	a.needs = _needs(_amounts(m, rules.at(b, x, "needs"), at+".needs")?)
+	for t in _amounts(m, rules.at(b, x, "takes"), at+".takes")? {
+		push(a.needs, Need { variable: t.variable, cmp: _GE, value: t.n })
+		push(a.effects, Effect { variable: t.variable, add: true, value: -t.n })
+	}
+	for t in _amounts(m, rules.at(b, x, "gives"), at+".gives")? { push(a.effects, Effect { variable: t.variable, add: true, value: t.n }) }
+	for t in _amounts(m, rules.at(b, x, "sets"), at+".sets")? { push(a.effects, Effect { variable: t.variable, add: false, value: t.n }) }
+	a.opens = _gate_list(m, rules.at(b, x, "opens"), at+".opens")?
+	a.closes = _gate_list(m, rules.at(b, x, "closes"), at+".closes")?
+	a.once = rules.flag(b, x, "once", true)
+	a.goal = rules.flag(b, x, "goal", false)
+	a.lose = rules.flag(b, x, "lose", false)
+	if rules.flag(b, x, "onEnter", false) {
+		if len(a.cells)==0 { fail(_wrong(at+".onEnter", "needs an area")) }
+		a.when = _ENTER
+	}
+	if rules.has(b, x, "puzzle") {
+		// "0" or "1", or why nobody knows
+		let answer = m.puzzle(str(rules.at(b, x, "puzzle").row))
+		a.possible = answer!="0"
+		if answer!="0"&&answer!="1" { _miss(m, "Puzzle '"+a.name+"' "+(len(answer)==0 ? "was not checked here" : answer)+"; it is taken as solvable.") }
+	}
+	push(m.actions, a)
+}
+
+fn _read_block[T: real.Real+packet.Sent](m: Maker[T]) -> ! {
+	let b = m.b
+	let j = _block()
+	if rules.is_null(b, j) { return }
+	_keys(m, j, "", ["start", "goals", "gates", "links", "actions", "comment"])?
+	for key in ["goals", "gates", "links", "actions"] {
+		let v = rules.at(b, j, key)
+		if v.row>=0&&!rules.is_null(b, v)&&!rules.is_list(b, v) { fail(_wrong("."+key, "expected an array")) }
+	}
+	if rules.has(b, j, "start") { m.block_start = _place(m, rules.at(b, j, "start"), ".start")? }
+	let gates = rules.items(b, rules.at(b, j, "gates"))
+	for i in 0..len(gates) {
+		let at = $".gates[{i}]"
+		_keys(m, gates[i], at, ["id", "area", "open"])?
+		let id = rules.text(b, gates[i], "id", "")
+		if len(id)==0||has(m.gate_ids, id) { fail(_wrong(at+".id", "expected a new name")) }
+		m.gate_ids[id] = len(m.gates)
+		push(m.gates, Gate { name: id, cells: _place(m, rules.at(b, gates[i], "area"), at+".area")?, open: rules.flag(b, gates[i], "open", false) })
+	}
+	let goals = rules.items(b, rules.at(b, j, "goals"))
+	for i in 0..len(goals) { _goal(m, goals[i], i)? }
+	let links = rules.items(b, rules.at(b, j, "links"))
+	for i in 0..len(links) {
+		let l = links[i]
+		let at = $".links[{i}]"
+		_keys(m, l, at, ["id", "from", "to", "needs", "twoWay"])?
+		let name = rules.text(b, l, "id", $"link {i+1}")
+		let from = _place(m, rules.at(b, l, "from"), at+".from")?
+		let to = _place(m, rules.at(b, l, "to"), at+".to")?
+		let needs = _needs(_amounts(m, rules.at(b, l, "needs"), at+".needs")?)
+		push(m.drafts, Draft { name, from, to, needs, both: rules.flag(b, l, "twoWay", false), at })
+	}
+	let actions = rules.items(b, rules.at(b, j, "actions"))
+	for i in 0..len(actions) { _action(m, actions[i], i)? }
+}
+
+// ---- the grid with every gate open ----
+
+fn _friendly[T: real.Real](m: Maker[T], s: Solid[T]) -> bool {
+	let g = m.s.kinds[s.kind].gate
+	return g!=0&&(s.owner==m.slot||(g&2)!=0&&s.owner!=0&&s.owner!=m.s.neutral&&_allied(m, s.owner, m.slot))
+}
+
+fn _under[T: real.Real](m: Maker[T], s: Solid[T]) -> [int] {
+	let out: [int] = []
+	for y in max(0, s.y)..min(m.s.high, s.y+s.high) { for x in max(0, s.x)..min(m.s.wide, s.x+s.wide) { push(out, y*m.s.wide+x) } }
+	return out
+}
+
+// Structures that the same triggers open and close are one gate.
+fn _open_gates[T: real.Real](m: Maker[T]) {
+	let groups: {str: int} = {}
+	for s in m.s.solids {
+		let k = m.s.kinds[s.kind]
+		let cells = _under(m, s)
+		if s.later {
+			if len(s.closes)==0 { continue }
+		} else {
+			let breaks = m.s.walls_break&&m.armed&&!k.invulnerable&&_hostile(m, m.slot, s.owner)
+			let gone = _friendly(m, s)||breaks&&len(s.opens)==0
+			if gone&&breaks { _assume(m, "Destructible enemy structures do not block an armed player.") }
+			if !gone&&len(s.opens)==0 { continue } // a wall for good
+			for c in cells { m.ask(_UNBLOCK, c, 0, 0, 0) } // an open gate blocks nothing
+			if gone { continue }
+		}
+		let key = join(map(s.opens, x => str(x)), ",")+"|"+join(map(s.closes, x => str(x)), ",")+(s.later ? "|" : "")
+		if !has(groups, key) {
+			let gate = len(m.gates)
+			groups[key] = gate
+			push(m.gates, Gate { name: len(k.name)==0 ? k.id : k.name, cells: [], open: s.later })
+			for a in s.opens { push(m.actions[a].opens, gate) }
+			for a in s.closes { push(m.actions[a].closes, gate) }
+		}
+		let all = m.gates[groups[key]].cells
+		for c in cells { push(all, c) }
+	}
+}
+
+fn _stands[T: real.Real](m: Maker[T], c: int) -> bool = c>=0&&m.walkable[c]
+
+// Where the object stands, or the nearest free cell.
+fn _start_cell[T: real.Real+packet.Sent](m: Maker[T]) -> int! {
+	let from = len(m.block_start)>0 ? m.block_start : [_cell_at(m, m.start)]
+	for c in from { if _stands(m, c) { return c } }
+	if from[0]>=0 {
+		for r in 1..13 {
+			for dy in -r..r+1 {
+				for dx in -r..r+1 {
+					if max(abs(dx), abs(dy))!=r { continue }
+					let n = _near(m, from[0], dx, dy)
+					if _stands(m, n) { return n }
+				}
+			}
+		}
+	}
+	fail($"no walkable ground at the start of player {m.slot}")
+}
+
+fn _land[T: real.Real](m: Maker[T], l: Draft, cells: [int]) -> int! {
+	for c in cells { if m.walkable[c] { return c } }
+	fail(_wrong(l.at, "no walkable cell at its end"))
+}
+
+fn _finish[T: real.Real+packet.Sent](m: Maker[T]) -> ! {
+	_open_gates(m)
+	m.walkable = map(range(0, m.s.wide*m.s.high), c => m.ask(_STANDS, c, m.layer, 0, 0)!=0)
+	m.starts = [_start_cell(m)?]
+	for l in m.drafts {
+		push(m.links, Link { name: l.name, from: l.from, to: _land(m, l, l.to)?, needs: l.needs })
+		if l.both { push(m.links, Link { name: l.name+" (back)", from: l.to, to: _land(m, l, l.from)?, needs: l.needs }) }
+	}
+	for a in m.actions { if len(a.cells)>0&&!any(a.cells, c => m.walkable[c]) { _miss(m, "'"+a.name+"' lies on ground the player can never stand on.") } }
+}
+
+// How many cells no way leads to, even with every gate open.
+fn _coverage[T: real.Real](m: Maker[T]) {
+	if !any(m.actions, a => a.goal)&&rules.is_null(m.b, _block()) { _assume(m, "The map names no goal the check can see: it proves that the player can always get back to the start.") }
+	let seen = array(len(m.walkable), false)
+	let stack = copy(m.starts)
+	let jumps: {int: [int]} = {}
+	for l in m.links {
+		for c in l.from {
+			if !has(jumps, c) { jumps[c] = [] }
+			push(jumps[c], l.to)
+		}
+	}
+	for c in stack { seen[c] = true }
+	while len(stack)>0 {
+		let c = pop(stack)
+		for i in 0..9 {
+			if i==4 { continue }
+			let n = _near(m, c, i%3-1, i/3-1)
+			if n<0||seen[n]||m.ask(_CAN_STEP, c, n, m.layer, 0)==0 { continue }
+			seen[n] = true
+			push(stack, n)
+		}
+		if !has(jumps, c) { continue }
+		for n in jumps[c] {
+			if seen[n] { continue }
+			seen[n] = true
+			push(stack, n)
+		}
+	}
+	for c in 0..len(seen) { if m.walkable[c]&&!seen[c] { m.unreachable += 1 } }
+}
+
+// ---- the way in and out ----
+
+fn _take_spot[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Spot[T] = Spot { x: packet.real_in(p, one), y: packet.real_in(p, one), z: packet.real_in(p, one) }
+
+fn _take_who(p: packet.Packet) -> Who = Who { slot: packet.number(p), rel: packet.number(p) }
+
+fn _take_filter(p: packet.Packet) -> Filter = Filter { kind: packet.number(p), tags: packet.mask(p), structures: packet.truth(p), units: packet.truth(p) }
+
+fn _take_kind(p: packet.Packet) -> Kind {
+	return Kind {
+		id: packet.word(p)
+		name: packet.word(p)
+		structure: packet.truth(p)
+		moves: packet.truth(p)
+		hero: packet.truth(p)
+		layer: packet.number(p)
+		armed: packet.truth(p)
+		wide: packet.number(p)
+		high: packet.number(p)
+		gate: packet.number(p)
+		invulnerable: packet.truth(p)
+		tags: packet.mask(p)
+	}
+}
+
+fn _take_solid[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Solid[T] {
+	return Solid {
+		x: packet.number(p)
+		y: packet.number(p)
+		wide: packet.number(p)
+		high: packet.number(p)
+		kind: packet.number(p)
+		owner: packet.number(p)
+		at: _take_spot(p, one)
+		opens: []
+		closes: []
+		later: false
+	}
+}
+
+fn _take_condition[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Condition[T] {
+	return Condition {
+		kind: packet.word(p)
+		who: _take_who(p)
+		filter: _take_filter(p)
+		index: packet.number(p)
+		name: packet.word(p)
+		cmp: packet.number(p)
+		value: packet.real_in(p, one)
+		negate: packet.truth(p)
+	}
+}
+
+fn _take_deed[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Deed[T] {
+	return Deed {
+		kind: packet.word(p)
+		who: _take_who(p)
+		filter: _take_filter(p)
+		area: packet.number(p)
+		triggering: packet.truth(p)
+		builds: packet.number(p)
+		index: packet.number(p)
+		amount: packet.real_in(p, one)
+		name: packet.word(p)
+		op: packet.word(p)
+		has_at: packet.truth(p)
+		at: _take_spot(p, one)
+		built: -1
+	}
+}
+
+fn _take_trigger[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Trigger[T] {
+	return Trigger {
+		id: packet.word(p)
+		once: packet.truth(p)
+		enabled: packet.truth(p)
+		each: packet.truth(p)
+		event: packet.number(p)
+		area: packet.number(p)
+		filter: _take_filter(p)
+		who: _take_who(p)
+		index: packet.number(p)
+		name: packet.word(p)
+		cmp: packet.number(p)
+		value: packet.real_in(p, one)
+		conditions: map(range(0, packet.number(p)), _ => _take_condition(p, one))
+		deeds: map(range(0, packet.number(p)), _ => _take_deed(p, one))
+	}
+}
+
+fn _take_scene[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> Scene[T] {
+	return Scene {
+		player: packet.number(p)
+		unit: packet.word(p)
+		walls_break: packet.truth(p)
+		neutral: packet.number(p)
+		nothing: packet.number(p)
+		wide: packet.number(p)
+		high: packet.number(p)
+		round: packet.truth(p)
+		players: map(range(0, packet.number(p)), _ => packet.number(p))
+		kinds: map(range(0, packet.number(p)), _ => _take_kind(p))
+		resources: map(range(0, packet.number(p)), _ => packet.word(p))
+		units: map(range(0, packet.number(p)), _ => Unit { kind: packet.number(p), owner: packet.number(p), placed: packet.truth(p), at: _take_spot(p, one) })
+		solids: map(range(0, packet.number(p)), _ => _take_solid(p, one))
+		areas: map(range(0, packet.number(p)), _ => Area { name: packet.word(p), x: packet.real_in(p, one), z: packet.real_in(p, one), w: packet.real_in(p, one), h: packet.real_in(p, one) })
+		triggers: map(range(0, packet.number(p)), _ => _take_trigger(p, one))
+		names: map(range(0, packet.number(p)), _ => packet.word(p))
+		values: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+	}
+}
+
+fn _put_list(p: packet.Packet, all: [int]) {
+	packet.put(p, len(all))
+	for x in all { packet.put(p, x) }
+}
+
+fn _put_texts(p: packet.Packet, all: [str]) {
+	packet.put(p, len(all))
+	for x in all { packet.text(p, x) }
+}
+
+fn _put_need(p: packet.Packet, n: Need) {
+	packet.put(p, n.variable)
+	packet.put(p, n.cmp)
+	packet.put(p, n.value)
+}
+
+fn _put_needs(p: packet.Packet, all: [Need]) {
+	packet.put(p, len(all))
+	for n in all { _put_need(p, n) }
+}
+
+fn _put_action(p: packet.Packet, a: Action) {
+	packet.text(p, a.name)
+	packet.put(p, a.when)
+	_put_list(p, a.cells)
+	_put_needs(p, a.needs)
+	_put_need(p, a.rise)
+	packet.put(p, len(a.effects))
+	for e in a.effects {
+		packet.put(p, e.variable)
+		packet.flag(p, e.add)
+		packet.put(p, e.value)
+	}
+	_put_list(p, a.opens)
+	_put_list(p, a.closes)
+	packet.flag(p, a.once)
+	packet.flag(p, a.goal)
+	packet.flag(p, a.lose)
+	packet.flag(p, a.possible)
+}
+
+// Both hosts use the same scene reduction, trigger rules and coverage checks.
+fn prepare[T: real.Real+packet.Sent](b: rules.Book[T], scene: Scene[T], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str) -> Maker[T]! {
+	let zero = real.whole(b.one, 0)
+	let m = Maker { b, s: scene, ask, puzzle, slot: 0, kind: -1, layer: 0, armed: false, start: Spot { x: zero, y: zero, z: zero }, own: [], block_start: [], gate_ids: {}, known: {}, vars: [], gates: [], actions: [], links: [], drafts: [], walkable: [], starts: [], missing: [], assumed: [], unreachable: 0 }
+	_choose(m)?
+	_triggers(m)
+	_read_block(m)?
+	_finish(m)?
+	_coverage(m)
+	return m
+}
+
+// `n` is the match as SoftlockMap.cpp packs it; the model comes back in the order of `take` there.
+fn model[T: real.Real+packet.Sent](b: rules.Book[T], n: [long], ask: fn(int, long, long, long, long) -> long, puzzle: fn(str) -> str) -> [long]! {
+	let m = prepare(b, _take_scene(packet.opened(n), b.one), ask, puzzle)?
+	let p = packet.new_packet()
+	packet.put(p, m.slot)
+	packet.text(p, m.kind<0 ? "" : m.s.kinds[m.kind].id)
+	packet.put(p, m.layer)
+	packet.put(p, m.unreachable)
+	_put_texts(p, m.missing)
+	_put_texts(p, m.assumed)
+	packet.put(p, len(m.walkable))
+	for x in m.walkable { packet.flag(p, x) }
+	_put_list(p, m.starts)
+	packet.put(p, len(m.vars))
+	for v in m.vars {
+		packet.text(p, v.name)
+		packet.put(p, v.initial)
+		packet.flag(p, v.stock)
+	}
+	packet.put(p, len(m.gates))
+	for g in m.gates {
+		packet.text(p, g.name)
+		_put_list(p, g.cells)
+		packet.flag(p, g.open)
+	}
+	packet.put(p, len(m.actions))
+	for a in m.actions { _put_action(p, a) }
+	packet.put(p, len(m.links))
+	for l in m.links {
+		packet.text(p, l.name)
+		_put_list(p, l.from)
+		packet.put(p, l.to)
+		_put_needs(p, l.needs)
+	}
+	return p.n
+}

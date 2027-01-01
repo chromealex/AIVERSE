@@ -2,7 +2,7 @@
 #include "engine/mechanics/MechanicDocument.h"
 #include "apps/studio-native/StudioSession.h"
 #include "apps/studio-native/StudioPulseMap.h"
-#include "apps/studio-native/StudioWorldProcessesEditing.h"
+#include "apps/studio-native/StudioSceneMarks.h"
 #include "apps/editor/AuthoringComponents.h"
 #include "StudioXrContract.h"
 #include "apps/editor/core/ProjectFileEdits.h"
@@ -1144,16 +1144,16 @@ void planetWorldProcessAuthoringWorkflow(){
         auto move=Json::parse(R"({"species":1,"key":7,"at":{"body":"moon","face":1,"x":2,"y":1}})");
         move.set("mapPath",Json::string(copy.path));move.set("expectedRevision",Json::string(std::to_string(copy.revision)));
         const auto startDepth=copy.undoDepth();
-        NEMI_TEST_CHECK(studio::moveStudioPlanetForest(copy,rules,move));
+        NEMI_TEST_CHECK(studio::changePlanetForest(copy,rules,"move",move));
         NEMI_TEST_CHECK(copy.undoDepth()==startDepth+1);
         const auto changed=studio::studioPlanetForestDocument(copy,rules);
         NEMI_TEST_CHECK(changed["forest"]["plants"].items()[0]["at"].getStr("body")=="moon");
-        bool rejected=false;try{studio::moveStudioPlanetForest(copy,rules,move);}catch(const std::exception&){rejected=true;}
+        bool rejected=false;try{studio::changePlanetForest(copy,rules,"move",move);}catch(const std::exception&){rejected=true;}
         NEMI_TEST_CHECK(rejected&&copy.undoDepth()==startDepth+1);
         move.set("expectedRevision",Json::string(std::to_string(copy.revision)));
-        NEMI_TEST_CHECK(!studio::moveStudioPlanetForest(copy,rules,move)&&copy.undoDepth()==startDepth+1);
+        NEMI_TEST_CHECK(!studio::changePlanetForest(copy,rules,"move",move)&&copy.undoDepth()==startDepth+1);
         move.set("key",Json::number(int64_t(8)));rejected=false;
-        try{studio::moveStudioPlanetForest(copy,rules,move);}catch(const std::exception&){rejected=true;}
+        try{studio::changePlanetForest(copy,rules,"move",move);}catch(const std::exception&){rejected=true;}
         NEMI_TEST_CHECK(rejected&&copy.undoDepth()==startDepth+1);
         copy.undo();NEMI_TEST_CHECK(!copy.data.worldExtra.has("planetForest"));
         copy.redo();NEMI_TEST_CHECK(copy.data.worldExtra["planetForest"]==changed["forest"]);
@@ -2152,39 +2152,42 @@ void authoredEntityWorkflow() {
    }
    // Exercise each flat-map Scene edge through the same MapDoc RPC used on release.
    {
-       namespace editing = studio::worldprocess_edit;
-       using Mode = editing::Handle::Mode;
+       namespace marks = studio::marks;
+       enum Mode { AreaWidth = 4, AreaDepth, AreaWidthNegative, AreaDepthNegative }; // area_edit.fdg
        auto& doc = session.workspace().map;
        const auto area = [&]() { return doc.data.entities.at(doc.findEntity("second")).extra["components"]["EvolveArea"]; };
        NEMI_TEST_CHECK(!call("studio.componentAdd",R"({"entityId":"entity:@second","componentId":"EvolveArea"})").has("error"));
-       for (const auto mode : {Mode::AreaWidth, Mode::AreaWidthNegative, Mode::AreaDepth, Mode::AreaDepthNegative}) {
+       for (const auto mode : {AreaWidth, AreaWidthNegative, AreaDepth, AreaDepthNegative}) {
            const auto initial = area();
-           const auto handles = editing::handles(doc,"entity:@second");
-           const auto edge = std::find_if(handles.begin(),handles.end(),[&](const auto& h){return h.mode==mode;});
-           NEMI_TEST_CHECK(edge!=handles.end());
-           const bool x = mode==Mode::AreaWidth || mode==Mode::AreaWidthNegative;
-           const bool negative = mode==Mode::AreaWidthNegative || mode==Mode::AreaDepthNegative;
-           const auto& owner = doc.data.entities.at(doc.findEntity("second"));
+           const auto facts = [&](const Json& drag){return marks::dragFacts(doc,"entity:@second",{"entity:@second"},{},drag);};
+           const Json handles = marks::dragStep("handles",facts({}));
+           const auto edge = std::find_if(handles.items().begin(),handles.items().end(),[&](const auto& h){return h.getInt("mode")==mode;});
+           NEMI_TEST_CHECK(edge!=handles.items().end());
+           const bool x = mode==AreaWidth || mode==AreaWidthNegative;
+           const bool negative = mode==AreaWidthNegative || mode==AreaDepthNegative;
+           const auto key = edge->getStr("key");
            const auto centerKey = x?"offsetXcm":"offsetZcm";
-           const auto half = initial.getInt(edge->key,0);
+           const auto half = initial.getInt(key,0);
            const auto center = initial.getInt(centerKey,0);
-           auto mouse = edge->position;
+           auto mouse = marks::place((*edge)["at"]);
            (x?mouse.x:mouse.z) += negative?-2.f:2.f;
-           float coordinate=0;
-           NEMI_TEST_CHECK(editing::extent(owner,*edge,mouse,coordinate));
+           Json move = facts(*edge);
+           move.set("ground",marks::point(mouse));
+           Json drag = marks::dragStep("move",move);
+           NEMI_TEST_CHECK(drag.getBool("valid"));
+           const auto coordinate = drag["value"].toDouble();
            NEMI_TEST_CHECK(coordinate==center+(negative?-1:1)*(half+200));
-           editing::AreaPreview symmetric;
-           NEMI_TEST_CHECK(editing::previewArea(owner,mode,coordinate,true,symmetric));
-           const auto symmetricHalf=std::llround((x?symmetric.halfWidth:symmetric.halfDepth)*100.);
+           drag.set("both",Json::fromBool(true));
+           const auto symmetricHalf=marks::dragStep("release",facts(drag))["params"].getInt("value");
            NEMI_TEST_CHECK(symmetricHalf==half+200);
            const auto depth=doc.undoDepth();
            Json params=Json::object();
            params.set("entityId",Json::string("entity:@second"));
            params.set("componentId",Json::string("EvolveArea"));
-           params.set("key",Json::string(edge->key));
+           params.set("key",Json::string(key));
            params.set("value",Json::number(int64_t(symmetricHalf)));
            NEMI_TEST_CHECK(!call("studio.worldProcessAreaSet",params.dump().c_str()).has("error"));
-           NEMI_TEST_CHECK(area().getInt(centerKey)==center && area().getInt(edge->key)==symmetricHalf);
+           NEMI_TEST_CHECK(area().getInt(centerKey)==center && area().getInt(key)==symmetricHalf);
            NEMI_TEST_CHECK(doc.undoDepth()==depth+1);
            NEMI_TEST_CHECK(!call("studio.undo").has("error") && area()==initial);
            params.set("edgeSide",Json::string(negative?"negative":"positive"));
@@ -2192,7 +2195,7 @@ void authoredEntityWorkflow() {
            params.set("value",Json::number(int64_t(coordinate)));
            NEMI_TEST_CHECK(!call("studio.worldProcessAreaSet",params.dump().c_str()).has("error"));
            const auto edited=area();
-           NEMI_TEST_CHECK(doc.undoDepth()==depth+1 && edited.getInt(edge->key)==half+100);
+           NEMI_TEST_CHECK(doc.undoDepth()==depth+1 && edited.getInt(key)==half+100);
            NEMI_TEST_CHECK(edited.getInt(centerKey)==center+(negative?-100:100));
            NEMI_TEST_CHECK(!call("studio.undo").has("error") && area()==initial);
            NEMI_TEST_CHECK(!call("studio.redo").has("error") && area()==edited);

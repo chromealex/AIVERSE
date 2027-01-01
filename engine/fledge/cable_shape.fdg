@@ -1,0 +1,170 @@
+// Cables that hang between places, as a mesh: each span sags as a parabola (docs/modeling.md, "cable").
+// GPU-TWIN: exempt: built once for an edit.
+use answer
+use curves
+use game_data as data
+use math
+use mesh_change
+use mesh_edit
+use solids
+
+const _PI: f32 = 3.1415927
+
+value struct CableForm {
+	sag: f32 // of the middle of a span, from the straight line
+	radius: f32
+	repeat: f32 // metres for one picture along it
+	spacing: f32 // between the wires of a bundle
+	down, across: solids.Vec3 // `across`: how the wires of a bundle lie
+	segments, sides, strands, caps: int
+}
+
+fn usual() -> CableForm {
+	return CableForm { sag: 0.6, radius: 0.025, repeat: 1.0, spacing: 0.15, down: solids.Vec3 { x: 0.0, y: -1.0, z: 0.0 }, across: solids.Vec3 { x: 0.0, y: 0.0, z: 1.0 }, segments: 32, sides: 8, strands: 1, caps: 1 }
+}
+
+struct Cable {
+	body: mesh_change.Body
+	length: f32
+}
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+fn _good(v: solids.Vec3) -> bool = abs(v.x)<=100000.0&&abs(v.y)<=100000.0&&abs(v.z)<=100000.0
+
+fn _check(f: CableForm, places: [solids.Vec3]) -> ! {
+	if len(places)<2||len(places)>128 { fail("cable: anchors must contain 2..128 points") }
+	if f.segments<2||f.segments>256 { fail("cable: segments must be 2..256") }
+	if f.sides<3||f.sides>32 { fail("cable: sides must be 3..32") }
+	if f.strands<1||f.strands>8 { fail("cable: strands must be 1..8") }
+	if !_in(f.radius, 0.0001, 10.0) { fail("cable: invalid radius") }
+	if !_in(f.sag, 0.0, 10000.0) { fail("cable: invalid sag") }
+	if !_in(f.repeat, 0.001, 10000.0) { fail("cable: invalid UV repeat") }
+	if !_in(f.spacing, 0.0, 100.0) { fail("cable: invalid spacing") }
+	if f.strands!=1&&!(f.spacing>=2.0*f.radius) { fail("cable: bundle spacing must exceed wire diameter") }
+	if !(_good(f.down)&&solids.length(f.down)>1e-6) { fail("cable: invalid down direction") }
+	if !(_good(f.across)&&solids.length(f.across)>1e-6) { fail("cable: invalid bundle axis") }
+	for p in places { if !_good(p) { fail("cable: invalid anchor") } }
+	let down = solids.unit(f.down)
+	for i in 1..len(places) {
+		let d = solids.less(places[i], places[i-1])
+		if !(solids.length(d)>=0.001) { fail("cable: duplicate or too close anchors") }
+		if f.sag!=0.0&&!(solids.length(solids.cross(solids.unit(d), down))>0.001) { fail("cable: vertical spans require zero sag (avoid a folded cable)") }
+	}
+	let spans = long(len(places)-1)*f.strands
+	let points = spans*((f.segments+1)*(f.sides+1)+(f.caps!=0 ? 2*(f.sides+2) : 0))
+	let corners = spans*(f.segments*f.sides*6+(f.caps!=0 ? f.sides*6 : 0))
+	if points>500000||corners>1500000 { fail("cable: mesh budget exceeded") }
+}
+
+fn _side(t: solids.Vec3) -> solids.Vec3 {
+	return solids.unit(solids.cross(abs(t.y)<0.9 ? solids.Vec3 { x: 0.0, y: 1.0, z: 0.0 } : solids.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, t))
+}
+
+fn _plus(a, b: solids.Vec3) -> solids.Vec3 = solids.Vec3 { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+
+fn made(f: CableForm, places: [solids.Vec3], stopped: fn() -> bool) -> Cable! {
+	_check(f, places)?
+	let down = solids.unit(f.down)
+	let across = solids.unit(f.across)
+	let c = Cable { body: mesh_change.Body { points: [], corners: [] }, length: 0.0 }
+	for strand in 0..f.strands {
+		var way: f32 = 0.0
+		let aside: f32 = (f32(strand)-f32(f.strands-1)*0.5)*f.spacing
+		let by = solids.times(across, aside)
+		for span in 1..len(places) {
+			if stopped() { fail("cable: build cancelled") }
+			way = _span(c, f, _plus(places[span-1], by), _plus(places[span], by), down, way)
+		}
+	}
+	return c
+}
+
+// The way of the wire at a part of a span.
+fn _along(f: CableForm, d, down: solids.Vec3, t: f32) -> solids.Vec3 {
+	let k: f32 = f32(4.0)*f.sag*(f32(1.0)-f32(2.0)*t)
+	return solids.unit(_plus(d, solids.times(down, k)))
+}
+
+fn _span(c: Cable, f: CableForm, a, b, down: solids.Vec3, before: f32) -> f32 {
+	let points = c.body.points
+	let corners = c.body.corners
+	let d = solids.less(b, a)
+	let first = len(points)
+	var way = before
+	var u = _side(_along(f, d, down, 0.0))
+	var last = a
+	for j in 0..f.segments+1 {
+		let t: f32 = f32(j)/f32(f.segments)
+		let low: f32 = f32(4.0)*f.sag*t*(f32(1.0)-t)
+		let middle = _plus(_plus(a, solids.times(d, t)), solids.times(down, low))
+		let dir = _along(f, d, down, t)
+		let flat = solids.less(u, solids.times(dir, solids.dot(u, dir)))
+		u = solids.length(flat)>0.0001 ? solids.unit(flat) : _side(dir)
+		let v = solids.cross(dir, u)
+		if j>0 {
+			let step = solids.length(solids.less(middle, last))
+			way += step
+			c.length += step
+		}
+		last = middle
+		for k in 0..f.sides+1 {
+			let angle: f32 = f32(2.0)*_PI*f32(k)/f32(f.sides)
+			let normal = _plus(solids.times(u, math.cosf(angle)), solids.times(v, math.sinf(angle)))
+			push(points, mesh_change.vertex(_plus(middle, solids.times(normal, f.radius)), normal, way/f.repeat, f32(k)/f32(f.sides)))
+		}
+	}
+	for j in 0..f.segments {
+		for k in 0..f.sides {
+			let x = first+j*(f.sides+1)+k
+			let y = x+f.sides+1
+			for i in [x, x+1, y+1, x, y+1, y] { push(corners, i) }
+		}
+	}
+	if f.caps==0 { return way }
+	for end in 0..2 {
+		let dir = solids.times(_along(f, d, down, f32(end)), end==1 ? 1.0 : -1.0)
+		let middle = len(points)
+		let ring = first+(end==1 ? f.segments*(f.sides+1) : 0)
+		push(points, mesh_change.vertex(end==1 ? b : a, dir, 0.5, 0.5))
+		for k in 0..f.sides+1 {
+			let angle: f32 = f32(2.0)*_PI*f32(k)/f32(f.sides)
+			push(points, mesh_change.vertex(points[ring+k].at, dir, 0.5+0.5*math.cosf(angle), 0.5+0.5*math.sinf(angle)))
+		}
+		for k in 0..f.sides {
+			push(corners, middle)
+			push(corners, middle+1+k+(end==1 ? 0 : 1))
+			push(corners, middle+1+k+(end==1 ? 1 : 0))
+		}
+	}
+	return way
+}
+
+// ---- From a document ----
+
+fn _count(s: data.Node, name: str, other: int) -> int! = answer.exact(s, name, other, 0, 256, "cable "+name+": expected bounded integer")
+
+fn _spot(v: vec3) -> solids.Vec3 = solids.Vec3 { x: v.x, y: v.y, z: v.z }
+
+fn asked(s: data.Node, stopped: fn() -> bool) -> mesh_change.Body! {
+	let list = data.member(s, "anchors")
+	if list.kind!=data.LIST { fail("cable anchors must be an array") }
+	let places: [solids.Vec3] = []
+	for a in list.items {
+		if a.kind!=data.LIST||len(a.items)!=3 { fail("cable anchor needs three coordinates") }
+		push(places, _spot(answer.vector_of(a, vec3(0.0, 0.0, 0.0), "cable anchor")?))
+	}
+	let o = usual()
+	let sag = answer.small_as(s, "sag", o.sag, "cable sag")?
+	let radius = answer.small_as(s, "radius", o.radius, "cable radius")?
+	let repeat = answer.small_as(s, "uvRepeat", o.repeat, "cable uvRepeat")?
+	let spacing = answer.small_as(s, "spacing", o.spacing, "cable spacing")?
+	let down = answer.vector_as(s, "down", vec3(0.0, -1.0, 0.0), "cable down")?
+	let across = answer.vector_as(s, "bundleAxis", vec3(0.0, 0.0, 1.0), "cable bundleAxis")?
+	let segments = _count(s, "segments", o.segments)?
+	let sides = _count(s, "sides", o.sides)?
+	let strands = _count(s, "strands", o.strands)?
+	let caps = data.member(s, "caps").kind
+	if caps!=data.NOTHING&&caps!=data.TRUTH { fail("cable caps must be boolean") }
+	let f = CableForm { sag, radius, repeat, spacing, down: _spot(down), across: _spot(across), segments, sides, strands, caps: answer.truth(s, "caps", true) ? 1 : 0 }
+	return made(f, places, stopped)?.body
+}

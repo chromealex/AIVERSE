@@ -1,0 +1,82 @@
+use game/archive as ar
+use game/vec
+use game/world_shard as w
+use game/shard_trial as trial
+use game/pairs
+use game/num
+
+test "Shard cluster agrees with C++ after losses, duplicate packets and journal stops" {
+	let o=trial.defaults()
+	o.servers=3
+	o.ticks=70
+	o.crowd.people=60
+	o.crowd.reach=1
+	o.crowd.cell_size=12
+	o.crowd.seed=9
+	o.network=trial.Network {loss:20,repeat:20,delay:100}
+	let r=trial.trial(o)
+	if !r.same { pairs.stop(r.why) }
+	assert r.ticks==70&&r.entities==60&&r.stops==3
+	assert r.checksum==(num.FLOAT ? u64(5712416437208883230) : u64(7868861323155331125))
+	assert r.moved==(num.FLOAT ? 20 : 19)
+	assert r.copies==(num.FLOAT ? 1237 : 1238)
+	assert r.resent==98&&r.regions_moved==0
+	assert r.bytes==(num.FLOAT ? 229018 : 229130)
+}
+
+test "Shard cluster rejects down, unsynchronized and duplicate owners before recovery" {
+	let o=trial.crowd()
+	o.people=8
+	let c=trial.cluster(trial.rules(o),2,trial.split(2,o.reach),trial.clear(),1,64)
+	assert trial.run(c,2,100)
+	let s=pairs.the(c.nodes[0].shard)
+	let peer=pairs.the(c.nodes[1].shard)
+	assert len(s.ids)>0
+	peer.tick++
+	if let _=trial.whole(c) { assert false } else why { assert why=="the servers are at different ticks" }
+	peer.tick--
+	c.nodes[1].shard=s
+	if let _=trial.whole(c) { assert false } else why { assert why=="an entity has two owners" }
+	c.nodes[1].shard=peer
+	trial.kill(c,1)
+	trial.kill(c,1)
+	assert c.stops==1&&!trial.run(c,3,2)
+	if let _=trial.whole(c) { assert false } else why { assert why=="a server is down" }
+	assert trial.revive(c,1)&&trial.run(c,3,100)
+	assert trial.coins(c)==80
+}
+
+test "Shard cluster explicit round bound prevents waiting forever on packet loss" {
+	let o=trial.crowd()
+	o.people=2
+	let c=trial.cluster(trial.rules(o),2,trial.split(2,o.reach),trial.Network {loss:100,repeat:100,delay:40},1,64)
+	assert !trial.run(c,1,5)
+	assert c.now==100&&len(c.air)==0
+	c.network=trial.clear()
+	assert trial.run(c,1,100)
+	assert trial.coins(c)==20
+}
+
+test "Shard cluster applies one call across fragmented peers after stopping every server" {
+	let o=trial.crowd()
+	o.people=24
+	let r=trial.rules(o)
+	let one=trial.cluster(r,1,trial.split(1,o.reach),trial.clear(),1,524288)
+	let many=trial.cluster(r,4,trial.split(4,o.reach),trial.Network {loss:10,repeat:10,delay:60},3,64)
+	assert trial.run(one,5,1000)&&trial.run(many,5,1000)
+	let order=ar.writer()
+	ar.point(order,vec.new_v3())
+	let effect=w.Effect {target:5,source:900,order:0,kind:trial.CALL,value:order.data}
+	assert w.order(pairs.the(one.nodes[0].shard),effect)
+	assert w.order(pairs.the(many.nodes[1].shard),effect)
+	for i in 0..4 {
+		trial.kill(many,i)
+		assert trial.revive(many,i)
+	}
+	assert trial.run(one,12,1000)&&trial.run(many,12,1000)
+	if let a=trial.whole(one) {
+		if let b=trial.whole(many) { assert trial._same(a,b) }
+		else why { pairs.stop(why) }
+	} else why { pairs.stop(why) }
+	assert trial.coins(many)==240
+}

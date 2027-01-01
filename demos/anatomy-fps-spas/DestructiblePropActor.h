@@ -84,7 +84,7 @@ public:
     int fractureEvents() const noexcept { return fractureEvents_; }
     bool hasCapTriangles() const noexcept {
         for (const auto& p : sync_.pieces()) {
-            for (uint8_t c : p.shard.mesh.triIsCap) if (c != 0u) return true;
+            for (const auto& t : p.shard.mesh.triangles) if (t.inside != 0) return true;
         }
         return false;
     }
@@ -106,7 +106,7 @@ public:
     render::float3 animatedZoneCenterWorld(int64_t) const override {
         for (const auto& p : sync_.pieces()) {
             if (p.anchored) {
-                const auto& c = p.shard.props.centroid;
+                const auto& c = p.shard.middle;
                 return bodyFrameMatrix().transformPoint({c[0], c[1], c[2]});
             }
         }
@@ -119,17 +119,9 @@ public:
         sync_.pieces().clear();
         sync_.resetShatterDestructible();
 
-        geometry::fracture::ShardOutput root{};
-        root.shardId = 1u;
-        root.anchored = true;
-        root.mesh = (kind_ == RangeTargetKind::GlassPaneProp)
-            ? ArchetypeRigBuilders::buildTemperedGlassPaneSplitMesh()
-            : ArchetypeRigBuilders::buildDestructibleWallSplitMesh();
-        geometry::fracture::populateShardProperties(root, density_, true, true);
-
-        PropPiece piece;
-        piece.shard = std::move(root);
-        piece.depth = 0u;
+        PropPiece piece = makePiece(fledge::wholePiece((kind_ == RangeTargetKind::GlassPaneProp)
+            ? drawn::breakable("pane")
+            : drawn::breakable("wall")), 0u);
         sync_.addAnchoredPiece(std::move(piece), bodyFrameMatrix());
         if (device && bank_) sync_.rebuildPackedModel(*device, nullptr, inverseBodyFrameMatrix());
     }
@@ -141,7 +133,6 @@ public:
     PropImpactResult applyBallisticImpact(const PropRayHit& hit, render::float3 shotDirWorld,
                                           float impulseSpeed, gfx::Device& device,
                                           render::Renderer3D* renderer, Random& rng) {
-        using namespace geometry::fracture;
         PropImpactResult out;
         auto& pieces = sync_.pieces();
         if (!hit.hit || hit.pieceIndex >= pieces.size() || !bank_) return out;
@@ -155,17 +146,17 @@ public:
 
         const render::float3 hitLocal = bodyLocalPointFromWorld(hit.pointWorld);
         const render::float3 dirN = render::normalize(shotDirWorld);
-        const VoronoiFractureParams vp = makeVoronoiParams(hitLocal, target.depth, rng);
-        const VoronoiFractureResult vr = fractureMeshVoronoi(target.shard.mesh, vp);
+        const fledge::Blow blow = makeBlow(hitLocal, target.depth, rng);
+        std::vector<fledge::BreakPiece> broken = fledge::breakMesh(target.shard.mesh, blow);
         const render::mat4 bodyW = bodyFrameMatrix();
 
-        if (!vr.succeeded || vr.shards.empty()) {
+        if (broken.empty()) {
             sync_.promotePieceToDynamic(std::move(target), bodyW, yawRad_, dirN * impulseSpeed, rng);
             out.fractured = true;
             out.newDynamicShards = 1;
         } else {
             out.fractured = true;
-            out.newDynamicShards = distributeVoronoiShards(vr.shards, hitLocal, dirN, impulseSpeed, target.depth, bodyW, rng);
+            out.newDynamicShards = distributePieces(std::move(broken), hitLocal, dirN, impulseSpeed, target.depth, bodyW, rng);
         }
 
         sync_.rebuildPackedModel(device, renderer, inverseBodyFrameMatrix());
@@ -181,7 +172,6 @@ public:
 
     RangePlaneSliceResult applyPlaneSliceWithRenderer(const SlicerPlaneQuery& query, gfx::Device& device,
                                                       render::Renderer3D* renderer, Random& rng) {
-        using namespace geometry::fracture;
         RangePlaneSliceResult out;
         auto& pieces = sync_.pieces();
         if (!bank_) return out;
@@ -198,27 +188,20 @@ public:
         const render::mat4 bodyW = bodyFrameMatrix(), invBody = inverseBodyFrameMatrix();
         const render::float3 ptL = invBody.transformPoint(hit.pointWorld);
         const render::float3 nrmL = render::normalize(invBody.transformDir(query.planeNormal));
-        CutPlane plane{{ptL.x, ptL.y, ptL.z}, {nrmL.x, nrmL.y, nrmL.z}};
-        CapPolicy cap;
-        cap.generateCaps = true; cap.capMaterialSlot = 1u; cap.uvScale = 1.6f; cap.splitDisconnectedIslands = true;
-
-        PlaneSplitResult split = sliceMeshByPlane(target.shard.mesh, plane, cap);
-        if (!split.didSplit) {
+        std::vector<fledge::BreakPiece> halves = fledge::cutMesh(
+            target.shard.mesh, {ptL.x, ptL.y, ptL.z}, {nrmL.x, nrmL.y, nrmL.z}, 1.6f);
+        if (halves.empty()) {
             sync_.addAnchoredPiece(std::move(target), bodyW);
             return out;
         }
         ++fractureEvents_;
-        std::vector<ShardOutput> allHalves;
-        for (auto& s : split.positiveShards) allHalves.push_back(std::move(s));
-        for (auto& s : split.negativeShards) allHalves.push_back(std::move(s));
-
-        const int dynCreated = promoteSliceHalves(allHalves, target.depth, query, bodyW, rng);
+        const int dynCreated = promoteSliceHalves(halves, target.depth, query, bodyW, rng);
         sync_.rebuildPackedModel(device, renderer, invBody);
         out.sliced = true;
-        out.shardsCreated = static_cast<int>(allHalves.size());
+        out.shardsCreated = static_cast<int>(halves.size());
         out.summary = std::string("Schism Slicer Plane-Cut (") +
                       (kind_ == RangeTargetKind::GlassPaneProp ? "Glass" : "Concrete Wall") +
-                      ") | pieces=" + std::to_string(allHalves.size()) + " | dynamic=" + std::to_string(dynCreated);
+                      ") | pieces=" + std::to_string(halves.size()) + " | dynamic=" + std::to_string(dynCreated);
         return out;
     }
 
@@ -234,7 +217,7 @@ public:
         auto& pieces = sync_.pieces();
         if (idx >= pieces.size() || !bank_ || pieces[idx].depth >= kMaxVoronoiDepth) return 0;
 
-        const auto& c = pieces[idx].shard.props.centroid;
+        const auto& c = pieces[idx].shard.middle;
         const render::float3 pW = bodyFrameMatrix().transformPoint({c[0], c[1], c[2]});
         const render::float3 d = pW - blastCenterWorld;
         const float dist = render::length(d);
@@ -244,15 +227,15 @@ public:
         pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(idx));
 
         const render::float3 hitLocal = bodyLocalPointFromWorld(pW);
-        const auto vp = makeVoronoiParams(hitLocal, target.depth, rng);
-        const auto vr = geometry::fracture::fractureMeshVoronoi(target.shard.mesh, vp);
+        const fledge::Blow blow = makeBlow(hitLocal, target.depth, rng);
+        std::vector<fledge::BreakPiece> shards = fledge::breakMesh(target.shard.mesh, blow);
         const render::mat4 bodyW = bodyFrameMatrix();
         int dynAdded = 0;
-        if (!vr.succeeded || vr.shards.empty()) {
+        if (shards.empty()) {
             sync_.promotePieceToDynamic(std::move(target), bodyW, yawRad_, dirN * 5.2f, rng);
             dynAdded = 1;
         } else {
-            dynAdded = distributeVoronoiShards(vr.shards, hitLocal, dirN, 5.2f, target.depth, bodyW, rng);
+            dynAdded = distributePieces(std::move(shards), hitLocal, dirN, 5.2f, target.depth, bodyW, rng);
         }
         sync_.rebuildPackedModel(device, renderer, inverseBodyFrameMatrix());
         return dynAdded;
@@ -279,78 +262,61 @@ public:
     }
 
 private:
-    geometry::fracture::VoronoiFractureParams makeVoronoiParams(
-        const render::float3& hitLocal, uint8_t depth, Random& rng) {
-        using namespace geometry::fracture;
-        VoronoiFractureParams vp;
-        vp.seed = seed_ + static_cast<uint64_t>(++fractureEvents_) * 131u + rng.below(10000);
-        vp.hasImpactFocus = true;
-        vp.impactPoint = {hitLocal.x, hitLocal.y, hitLocal.z};
-        vp.density = density_;
-        vp.computeConvexHulls = true;
-        vp.keepBorderAnchored = true;
-        vp.capPolicy.generateCaps = true;
-        vp.capPolicy.uvScale = 1.4f;
-        if (kind_ == RangeTargetKind::GlassPaneProp) {
-            vp.style = FractureStyle::RadialGlass;
-            vp.radialRings = 3u; vp.radialSpokes = 8u; vp.radialJitter = 0.22f;
-            vp.paneThinAxis = 2; vp.anchorBorderMargin = 0.06f;
-        } else {
-            vp.style = FractureStyle::Voronoi3D;
-            vp.cellCount = (depth == 0u) ? 12u : 6u;
-            vp.impactConcentration = 0.72f; vp.impactRadius = 0.48f; vp.anchorBorderMargin = 0.12f;
-        }
-        return vp;
+    PropPiece makePiece(fledge::BreakPiece shard, uint8_t depth) const {
+        PropPiece piece;
+        piece.massKg = std::abs(shard.volume) * density_;
+        piece.shard = std::move(shard);
+        piece.depth = depth;
+        return piece;
     }
 
-    int distributeVoronoiShards(const std::vector<geometry::fracture::ShardOutput>& shards,
+    fledge::Blow makeBlow(const render::float3& hitLocal, uint8_t depth, Random& rng) {
+        fledge::Blow blow;
+        blow.seed = seed_ + static_cast<uint64_t>(++fractureEvents_) * 131u + rng.below(10000);
+        blow.at[0] = hitLocal.x; blow.at[1] = hitLocal.y; blow.at[2] = hitLocal.z;
+        blow.uv = 1.4f;
+        const AnatomyBreak how = nemi_anatomy_breaks(kind_ == RangeTargetKind::GlassPaneProp, depth);
+        blow.count = how.count; blow.rings = how.rings; blow.spokes = how.spokes; blow.jitter = how.jitter;
+        blow.rim = how.rim;
+        if (how.count > 0) { blow.share = how.share; blow.reach = how.reach; }
+        return blow;
+    }
+
+    int distributePieces(std::vector<fledge::BreakPiece> shards,
                                 const render::float3& hitLocal, const render::float3& dirN,
                                 float impulseSpeed, uint8_t parentDepth,
                                 const render::mat4& bodyW, Random& rng) {
-        const float blowR = (kind_ == RangeTargetKind::GlassPaneProp) ? 0.85f : 0.72f;
         int dynAdded = 0;
-        for (const auto& sh : shards) {
-            const render::float3 c{sh.props.centroid[0], sh.props.centroid[1], sh.props.centroid[2]};
-            const float d = render::length(c - hitLocal);
-            const bool keepStatic = sh.anchored && (d > blowR * 0.52f) &&
-                (kind_ == RangeTargetKind::ConcreteWallProp ? (sh.props.aabbMin[1] < -0.65f || d > blowR) : (d > blowR * 0.65f));
-            PropPiece np;
-            np.shard = sh;
-            np.depth = static_cast<uint8_t>(parentDepth + 1u);
-            if (keepStatic) {
+        for (auto& sh : shards) {
+            const fl_arr_f32 vel = nemi_anatomy_shard(
+                called::Dice(rng), kind_ == RangeTargetKind::GlassPaneProp, sh.middle[0], sh.middle[1], sh.middle[2], sh.low[1], sh.border,
+                hitLocal.x, hitLocal.y, hitLocal.z, dirN.x, dirN.y, dirN.z, impulseSpeed);
+            PropPiece np = makePiece(std::move(sh), static_cast<uint8_t>(parentDepth + 1u));
+            if (vel.len == 0) {
                 sync_.addAnchoredPiece(std::move(np), bodyW);
             } else {
-                const float falloff = std::clamp(1.25f - d / (blowR * 1.6f), 0.35f, 1.35f);
-                const render::float3 vel = dirN * (impulseSpeed * falloff) + render::float3{
-                    (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0018f,
-                    0.45f + static_cast<float>(rng.below(900)) * 0.0012f,
-                    (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0018f
-                };
-                sync_.promotePieceToDynamic(std::move(np), bodyW, yawRad_, vel, rng);
+                sync_.promotePieceToDynamic(std::move(np), bodyW, yawRad_, called::vec(vel.ptr), rng);
                 ++dynAdded;
             }
         }
         return dynAdded;
     }
 
-    int promoteSliceHalves(std::vector<geometry::fracture::ShardOutput>& halves, uint8_t parentDepth,
+    int promoteSliceHalves(std::vector<fledge::BreakPiece>& halves, uint8_t parentDepth,
                            const SlicerPlaneQuery& query, const render::mat4& bodyW, Random& rng) {
         float minBottomY = std::numeric_limits<float>::max();
         std::size_t lowestIdx = 0u;
         for (std::size_t i = 0; i < halves.size(); ++i) {
-            geometry::fracture::populateShardProperties(halves[i], density_, true, true);
-            if (halves[i].props.aabbMin[1] < minBottomY) { minBottomY = halves[i].props.aabbMin[1]; lowestIdx = i; }
+            if (halves[i].low[1] < minBottomY) { minBottomY = halves[i].low[1]; lowestIdx = i; }
         }
         int dynCreated = 0;
         for (std::size_t i = 0; i < halves.size(); ++i) {
-            PropPiece np;
-            np.shard = std::move(halves[i]);
-            np.depth = static_cast<uint8_t>(parentDepth + 1u);
+            PropPiece np = makePiece(std::move(halves[i]), static_cast<uint8_t>(parentDepth + 1u));
             const bool keepAnchored = (i == lowestIdx && halves.size() > 1u && kind_ == RangeTargetKind::ConcreteWallProp);
             if (keepAnchored) {
                 sync_.addAnchoredPiece(std::move(np), bodyW);
             } else {
-                const float sign = np.shard.positiveSide ? 1.0f : -1.0f;
+                const float sign = np.shard.site == 0 ? 1.0f : -1.0f;
                 const render::float3 kick = query.planeNormal * (sign * query.impulseScale * 0.55f) +
                                             query.aimDir * (query.impulseScale * 0.75f) + render::float3{0.0f, 0.45f, 0.0f};
                 sync_.promotePieceToDynamic(std::move(np), bodyW, yawRad_, kick, rng);

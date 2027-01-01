@@ -1,0 +1,125 @@
+// Which pages of a large texture the rays of a picture need: a list without doubles, the most wanted first.
+
+value struct Page { level, x, y, layer: int }
+
+value struct Wish {
+	page: Page
+	weight: f64
+}
+
+value struct Texture {
+	wide, high: int // pages of level 0
+	levels, layers: int
+}
+
+const _MOST = 1e20
+
+fn valid(t: Texture) -> bool = t.wide>=1&&t.wide<=1<<20&&t.high>=1&&t.high<=1<<20&&t.levels>=1&&t.levels<=30&&t.layers>=1&&t.layers<=1<<16
+
+fn _pages(count, level: int) -> int = int((long(count)+(1<<level)-1)>>level)
+
+fn has_page(t: Texture, p: Page) -> bool = p.level>=0&&p.level<t.levels&&p.layer>=0&&p.layer<t.layers&&p.x>=0&&p.x<_pages(t.wide, p.level)&&p.y>=0&&p.y<_pages(t.high, p.level)
+
+fn _key(p: Page) -> long = ((long(p.level)<<20|p.x)<<20|p.y)<<17|p.layer // also their order
+
+// Joins doubles, which keep the largest weight, and gives the `most` that weigh the most. Of the same weight the finer page is first.
+fn sorted(wishes: [Wish], most: int) -> [Wish] {
+	let weights: {long: f64} = {}
+	let out: [Wish] = []
+	for w in wishes {
+		let k = _key(w.page)
+		if !has(weights, k) {
+			weights[k] = w.weight
+			push(out, w)
+		} else if w.weight>weights[k] { weights[k] = w.weight }
+	}
+	for i in 0..len(out) { out[i] = Wish { page: out[i].page, weight: weights[_key(out[i].page)] } }
+	sort_by(out, (a, b) => a.weight!=b.weight ? a.weight>b.weight : _key(a.page)<_key(b.page))
+	return len(out)>most ? out[0..most] : out
+}
+
+value struct Ray {
+	u, v: f64 // 0..1
+	level: f64 // between two levels both are needed
+	weight: f64 // how much of the picture it makes
+	layer: int
+}
+
+fn _good(weight: f64) -> bool = weight>0.0&&weight<=_MOST
+
+fn from_rays(t: Texture, rays: [Ray], most: int) -> [Wish] {
+	let all: [Wish] = []
+	if !valid(t) { return all }
+	for r in rays {
+		if !(abs(r.u)<=_MOST&&abs(r.v)<=_MOST&&abs(r.level)<=_MOST)||!_good(r.weight)||r.layer<0||r.layer>=t.layers { continue }
+		let x = min(t.wide-1, int(floor(min(max(r.u, 0.0), 1.0)*f64(t.wide))))
+		let y = min(t.high-1, int(floor(min(max(r.v, 0.0), 1.0)*f64(t.high))))
+		let level = min(max(r.level, 0.0), f64(t.levels-1))
+		let fine = int(floor(level))
+		push(all, Wish { page: Page { level: fine, x: x>>fine, y: y>>fine, layer: r.layer }, weight: r.weight })
+		if f64(fine)<level { push(all, Wish { page: Page { level: fine+1, x: x>>fine+1, y: y>>fine+1, layer: r.layer }, weight: r.weight }) }
+	}
+	return sorted(all, most)
+}
+
+// What the graphics card asked for, eight words each: {level, x, y, layer} and {weight}; see engine/compute/shaders/mixed_surface.fdg.
+fn from_card(t: Texture, words: [f32], keys: [u32], most: int, needed: fn(Page) -> bool) -> [Wish] {
+	let all: [Wish] = []
+	if !valid(t)||len(keys)!=len(words)*4 { return all }
+	for i in 0..len(words) {
+		if max(long(keys[i*4]), max(long(keys[i*4+1]), max(long(keys[i*4+2]), long(keys[i*4+3]))))>=1<<21 { continue }
+		let p = Page { level: int(keys[i*4]), x: int(keys[i*4+1]), y: int(keys[i*4+2]), layer: int(keys[i*4+3]) }
+		if _good(f64(words[i]))&&has_page(t, p)&&needed(p) { push(all, Wish { page: p, weight: f64(words[i]) }) }
+	}
+	return sorted(all, most)
+}
+
+enum Load { Ready, Waits, Loaded, Failed }
+
+struct Loaded {
+	ready, loaded, later: int
+}
+
+// Loads the pages that fit into this frame, the most wanted first. `ask(page, load)` tells how a page is, and loads it if `load` is true.
+fn load(t: Texture, wishes: [Wish], most: int, ask: fn(Page, bool) -> Load) -> Loaded {
+	let out = Loaded { ready: 0, loaded: 0, later: 0 }
+	for w in sorted(filter(wishes, w => has_page(t, w.page)&&_good(w.weight)), len(wishes)) {
+		match ask(w.page, out.loaded<most) {
+			Load.Ready => out.ready++
+			Load.Loaded => out.loaded++
+			_ => out.later++
+		}
+	}
+	return out
+}
+
+fn _large() -> Texture = Texture { wide: 10, high: 7, levels: 4, layers: 2 }
+
+test "pages of rays" {
+	let r = from_rays(_large(), [Ray { u: 0.95, v: 1.5, level: 1.5, weight: 0.25, layer: 1 }, Ray { u: 0.99, v: 1.0, level: 2.0, weight: 0.5, layer: 1 }, Ray { u: 0.0, v: 0.0, level: 0.0, weight: 0.5, layer: 2 }, Ray { u: 0.0, v: 0.0, level: -3.0, weight: 0.1, layer: 0 }], 10)
+	assert len(r)==3
+	assert r[0].page.level==2&&r[0].page.x==2&&r[0].page.y==1&&r[0].weight==0.5
+	assert r[1].page.level==1&&r[1].page.x==4&&r[1].page.y==3
+	assert r[2].page.level==0&&r[2].weight==0.1
+	assert len(from_rays(_large(), [Ray { u: 0.95, v: 1.0, level: 1.5, weight: 0.25, layer: 1 }], 1))==1
+}
+
+test "pages that the card asked for" {
+	let keys: [u32] = [1, 4, 3, 1, 1, 5, 3, 1, 0, 9, 6, 0, 0, 0, 0, 0, 4, 0, 0, 0, 4000000000, 0, 0, 0]
+	let r = from_card(_large(), [0.5, 0.5, 0.75, 0.0, 1.0, 1.0], keys, 10, p => true)
+	assert len(r)==2&&r[0].page.x==9&&r[1].page.x==4
+	assert len(from_card(_large(), [0.5, 0.5, 0.75, 0.0, 1.0, 1.0], keys, 10, p => p.level==1))==1
+}
+
+test "loading" {
+	let wishes = [Wish { page: Page { level: 0, x: 1, y: 0, layer: 0 }, weight: 0.1 }, Wish { page: Page { level: 0, x: 2, y: 0, layer: 0 }, weight: 0.9 }, Wish { page: Page { level: 0, x: 3, y: 0, layer: 0 }, weight: 0.5 }, Wish { page: Page { level: 0, x: 4, y: 0, layer: 0 }, weight: 0.4 }, Wish { page: Page { level: 9, x: 4, y: 0, layer: 0 }, weight: 1.0 }]
+	let order: [int] = []
+	let r = load(_large(), wishes, 1, (p, now) => _ask(order, p, now))
+	assert r.ready==1&&r.loaded==1&&r.later==2
+	assert order[0]==2&&order[1]==3&&order[2]==4&&order[3]==1
+}
+
+fn _ask(order: [int], p: Page, now: bool) -> Load {
+	push(order, p.x)
+	return p.x==2 ? Load.Ready : now ? Load.Loaded : Load.Waits
+}

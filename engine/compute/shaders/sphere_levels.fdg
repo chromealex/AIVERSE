@@ -1,0 +1,61 @@
+// Coarser levels of the cells of a planet for finding ways (package `navigation/sphere`). A list
+// for each cell is one buffer of words: where the list of each cell starts, then the lists.
+
+struct Params {
+	info: uvec4 // x: cells
+}
+
+// What a coarse cell costs, from the fine cells in it. 0 is closed.
+@compute(64)
+fn aggregate(@builtin(global_invocation_id) id: uvec3, members, fine, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let first = members[i]
+	let count = members[i+1]-first
+	var open = u32(0)
+	var sum = u32(0)
+	for k in 0..int(count) {
+		let cost = fine[members[first+u32(k)]]
+		if cost!=0 {
+			open += 1
+			sum += cost
+		}
+	}
+	var cost = u32(0)
+	if open>0 { cost = min(u32(255), ((sum+open-1)/open*count+open-1)/open) }
+	out[i] = cost
+}
+
+// The marked cells and those next to them.
+@compute(64)
+fn dilate(@builtin(global_invocation_id) id: uvec3, neighbours, marked, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	var m = marked[i]
+	var k = neighbours[i]
+	while m==0&&k<neighbours[i+1] {
+		if marked[neighbours[k]]!=0 { m = 1 }
+		k += 1
+	}
+	out[i] = m
+}
+
+// The steps between fine cells; one that leaves the marked coarse cells goes nowhere.
+@compute(64)
+fn mask(@builtin(global_invocation_id) id: uvec3, steps, coarse, marked, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	out[i] = steps[i]
+	if i+1==params.info.x { out[i+1] = steps[i+1] }
+	let inside = marked[coarse[i]]!=0
+	var w = steps[i]
+	while w<steps[i+1] {
+		var to = i
+		if inside {
+			if marked[coarse[steps[w]]]!=0 { to = steps[w] }
+		}
+		out[w] = to
+		out[w+1] = steps[w+1]
+		w += 2
+	}
+}

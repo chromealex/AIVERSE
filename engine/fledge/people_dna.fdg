@@ -1,0 +1,406 @@
+// What a digital person is made of (engine/character/vivid/HumanDNA.h): proportions, skin, eyes, hair, names of bones and how the face rests. Read
+// from JSON, checked and written.
+use json
+use json_part
+use json_values as js
+
+struct _Field {
+	key: str
+	low, high: f32
+}
+
+struct _Part {
+	name: str
+	fields: [_Field]
+	colour: str // the key of its colour, or empty
+}
+
+// The numbers of all parts in a row: of each part its fields and then its colour; at the end how the face rests.
+struct Dna {
+	numbers: [f32]
+	whole: [long] // see VERSION
+	texts: [str] // id, name, the bones of _BONES, then other bones
+}
+
+const NUMBERS = 103
+const REST = 51
+const _CHANNELS = 52
+const VERSION = 0
+const SEED = 1
+const GUIDES = 2
+const SEGMENTS = 3
+const REVISION = 4
+const _MOST: long = 4294967295
+
+let _BONES = ["rootBone", "headBone", "jawBone", "leftEyeBone", "rightEyeBone"]
+
+fn _field(key: str, low, high: f32) -> _Field = _Field { key, low, high }
+
+fn _share(key: str) -> _Field = _field(key, 0.0, 1.0)
+
+fn _scale(key: str) -> _Field = _field(key, 0.5, 1.8)
+
+fn _parts() -> [_Part] {
+	let anatomy = [
+		_field("heightMeters", 0.8, 2.6),
+		_scale("headScale"),
+		_scale("headWidth"),
+		_scale("jawWidth"),
+		_scale("jawLength"),
+		_share("cheekFullness"),
+		_share("noseLength"),
+		_share("noseWidth"),
+		_share("eyeSpacing"),
+		_scale("eyeScale"),
+		_share("browHeight"),
+		_share("mouthWidth"),
+		_share("lipFullness"),
+		_scale("earScale"),
+		_share("neckLength"),
+		_share("shoulderWidth"),
+		_share("bodyBuild")
+	]
+	let skin = [
+		_share("melanin"),
+		_share("hemoglobin"),
+		_field("scatteringMm", 0.01, 6.0),
+		_field("roughness", 0.02, 1.0),
+		_share("oiliness"),
+		_field("poreScale", 0.0, 2.0),
+		_share("wrinkleStrength"),
+		_share("wetness")
+	]
+	let eyes = [
+		_field("irisRadius", 0.15, 0.75),
+		_field("pupil", 0.05, 0.95),
+		_field("corneaIor", 1.25, 1.45),
+		_share("limbus"),
+		_share("scleraRedness"),
+		_share("tearFilm"),
+		_field("gazeLimitDegrees", 0.0, 60.0)
+	]
+	let groom = [
+		_field("lengthMeters", 0.0, 2.0),
+		_share("density"),
+		_share("curl"),
+		_share("clump"),
+		_share("melanin"),
+		_field("roughness", 0.05, 1.0),
+		_share("stiffness"),
+		_share("damping"),
+		_field("gravity", 0.0, 3.0),
+		_field("wind", 0.0, 3.0)
+	]
+	return [
+		_Part { name: "anatomy", fields: anatomy, colour: "" },
+		_Part { name: "skin", fields: skin, colour: "melaninColor" },
+		_Part { name: "eyes", fields: eyes, colour: "irisColor" },
+		_Part { name: "groom", fields: groom, colour: "color" }
+	]
+}
+
+value struct _Limit {
+	low, high: f32
+	at: int // the place of its number
+}
+
+// The limits of all numbers in the order in which they are checked: fields, how the face rests, colours.
+fn _all_limits() -> [_Limit] {
+	let out: [_Limit] = []
+	let last: [_Limit] = []
+	var at = 0
+	for p in _parts() {
+		for f in p.fields {
+			push(out, _Limit { low: f.low, high: f.high, at: at })
+			at += 1
+		}
+		if p.colour!="" {
+			for i in 0..3 { push(last, _Limit { low: 0.0, high: 1.0, at: at+i }) }
+			at += 3
+		}
+	}
+	for i in 0.._CHANNELS { push(out, _Limit { low: 0.0, high: 1.0, at: REST+i }) }
+	for l in last { push(out, l) }
+	return out
+}
+
+let _LIMITS = _all_limits()
+
+// The name of the number at a place.
+fn _name(place: int) -> str {
+	var at = 0
+	for p in _parts() {
+		if place-at<len(p.fields) { return p.name+"."+p.fields[place-at].key }
+		at += len(p.fields)
+		if p.colour!="" {
+			if place-at<3 { return p.name+"."+p.colour }
+			at += 3
+		}
+	}
+	return "expressionRest"
+}
+
+// ---- is it right ----
+
+fn _word(id, what: str) -> ! {
+	if len(id)==0||len(id)>96 { fail("VIVID DNA empty/long "+what) }
+	for i in 0..len(id) {
+		let c = int(id[i])
+		if !(c>=48&&c<=57||c>=65&&c<=90||c>=97&&c<=122||c==95||c==45||c==46) { fail("VIVID DNA unsafe "+what) }
+	}
+}
+
+fn check(d: Dna) -> ! {
+	if d.whole[VERSION]!=1 { fail("VIVID DNA version unsupported") }
+	_word(d.texts[0], "id")?
+	if len(d.texts[1])==0||len(d.texts[1])>128 { fail("VIVID DNA displayName invalid") }
+	for i in 0..len(_LIMITS) {
+		let l = _LIMITS[i]
+		let x = d.numbers[l.at]
+		if !(x>=l.low&&x<=l.high) { fail("VIVID DNA invalid "+_name(l.at)) }
+	}
+	let guides = d.whole[GUIDES]
+	let segments = d.whole[SEGMENTS]
+	if guides<4||guides>8192||segments<2||segments>32||guides*segments>262144 { fail("VIVID DNA groom guide/segment budget exceeded") }
+	if d.whole[REVISION]!=1 { fail("VIVID DNA rig revision unsupported") }
+	for i in 2..7 {
+		_word(d.texts[i], "bone")?
+		if _again(d.texts, i) { fail("VIVID DNA duplicate rig bone") }
+	}
+	if len(d.texts)>7+128 { fail("VIVID DNA too many optional bones") }
+	for i in 7..len(d.texts) {
+		_word(d.texts[i], "optional bone")?
+		if _again(d.texts, i) { fail("VIVID DNA duplicate optional bone") }
+	}
+}
+
+// Whether the bone at `i` was there before.
+fn _again(texts: [str], i: int) -> bool {
+	for k in 2..i { if texts[k]==texts[i] { return true } }
+	return false
+}
+
+// ---- from JSON ----
+
+fn _number(v: json.Value, what: str) -> f32! {
+	if !js.is_number(v) { fail("VIVID DNA expected number: "+what) }
+	let x = js.number(v, 0.0)
+	if !(abs(x)<=100000.0) { fail("VIVID DNA invalid number: "+what) }
+	return f32(x)
+}
+
+fn _count(v: json.Value, what: str) -> long! {
+	if !js.is_number(v) { fail("VIVID DNA expected integer: "+what) }
+	let x = js.number(v, 0.0)
+	if !(x>=0.0&&x<=f64(_MOST)&&floor(x)==x) { fail("VIVID DNA integer range: "+what) }
+	return long(x)
+}
+
+fn _text(v: json.Value, what: str) -> str! {
+	return match v {
+		Str(s) => s
+		_ => fail("VIVID DNA "+what)
+	}
+}
+
+fn _only(v: json.Value, part: str, known: [str]) -> ! {
+	match v {
+		Obj(m) => {
+			for k in keys(m) { if find(known, k)<0 { fail("VIVID DNA unknown "+part+"."+k) } }
+		}
+		_ => fail("VIVID DNA object: "+part)
+	}
+}
+
+// Changes `d`, which holds what is used for all that the text does not say.
+fn read(text: str, d: Dna) -> ! {
+	let j = json.parse(text)?
+	_only(j, "root", ["version", "id", "displayName", "seed", "anatomy", "skin", "eyes", "groom", "rig", "expressionRest"])?
+	if js.has_key(j, "version") { d.whole[VERSION] = _count(j["version"], "version")? }
+	if js.has_key(j, "id") { d.texts[0] = _text(j["id"], "id string")? }
+	if js.has_key(j, "displayName") { d.texts[1] = _text(j["displayName"], "displayName string")? }
+	if js.has_key(j, "seed") { d.whole[SEED] = _count(j["seed"], "seed")? }
+	for name in ["anatomy", "skin", "eyes", "groom", "rig"] {
+		if js.has_key(j, name)&&!js.is_object(j[name]) { fail("VIVID DNA invalid object: "+name) }
+	}
+	var at = 0
+	for p in _parts() {
+		if js.has_key(j, p.name) { _read_part(j[p.name], p, d.numbers, at)? }
+		at += len(p.fields)+(p.colour!="" ? 3 : 0)
+	}
+	at = 0
+	for p in _parts() {
+		at += len(p.fields)
+		if p.colour!="" {
+			if js.has_key(j, p.name) { _read_colour(j[p.name], p, d.numbers, at)? }
+			at += 3
+		}
+	}
+	if js.has_key(j, "groom") {
+		if js.has_key(j["groom"], "guideCount") { d.whole[GUIDES] = _count(j["groom"]["guideCount"], "groom.guideCount")? }
+		if js.has_key(j["groom"], "segments") { d.whole[SEGMENTS] = _count(j["groom"]["segments"], "groom.segments")? }
+	}
+	if js.has_key(j, "rig") { _read_rig(j["rig"], d)? }
+	if js.has_key(j, "expressionRest") {
+		let rest = j["expressionRest"]
+		if !js.is_array(rest)||js.count(rest)!=_CHANNELS { fail("VIVID DNA expressionRest requires 52 channels") }
+		for i in 0.._CHANNELS { d.numbers[REST+i] = _number(json.at(rest, i), "expressionRest")? }
+	}
+	check(d)?
+}
+
+fn _read_part(j: json.Value, p: _Part, out: [f32], at: int) -> ! {
+	for i in 0..len(p.fields) {
+		if js.has_key(j, p.fields[i].key) { out[at+i] = _number(j[p.fields[i].key], p.name+"."+p.fields[i].key)? }
+	}
+	let known = map(p.fields, f => f.key)
+	if p.colour!="" { push(known, p.colour) }
+	if p.name=="groom" {
+		push(known, "guideCount")
+		push(known, "segments")
+	}
+	_only(j, p.name, known)?
+}
+
+fn _read_colour(j: json.Value, p: _Part, out: [f32], at: int) -> ! {
+	if !js.has_key(j, p.colour) { return }
+	let rgb = j[p.colour]
+	let what = p.name+"."+p.colour
+	if !js.is_array(rgb)||js.count(rgb)!=3 { fail("VIVID DNA expected RGB: "+what) }
+	for i in 0..3 {
+		let x: f32 = _number(json.at(rgb, i), what)?
+		if !(x>=0.0&&x<=1.0) { fail("VIVID DNA invalid "+what) }
+		out[at+i] = x
+	}
+}
+
+fn _read_rig(j: json.Value, d: Dna) -> ! {
+	if js.has_key(j, "revision") { d.whole[REVISION] = _count(j["revision"], "rig.revision")? }
+	_only(j, "rig", ["rootBone", "headBone", "jawBone", "leftEyeBone", "rightEyeBone", "revision", "optionalBones"])?
+	for i in 0..len(_BONES) {
+		if js.has_key(j, _BONES[i]) { d.texts[2+i] = _text(j[_BONES[i]], "bone field type")? }
+	}
+	if !js.has_key(j, "optionalBones") { return }
+	while len(d.texts)>7 { pop(d.texts) }
+	match j["optionalBones"] {
+		Arr(all) => {
+			for bone in all { push(d.texts, _text(bone, "optionalBones item")?) }
+		}
+		_ => fail("VIVID DNA optionalBones array")
+	}
+}
+
+// ---- ready people ----
+
+fn _set(d: Dna, part, key: str, values: [f32]) {
+	var at = 0
+	for p in _parts() {
+		var i = p.colour==key ? len(p.fields) : -1
+		for k in 0..len(p.fields) { if p.fields[k].key==key { i = k } }
+		if p.name==part&&i>=0 {
+			for k in 0..len(values) { d.numbers[at+i+k] = values[k] }
+			return
+		}
+		at += len(p.fields)+(p.colour!="" ? 3 : 0)
+	}
+}
+
+fn _named(d: Dna, id, name: str) {
+	d.texts[0] = id
+	d.texts[1] = name
+}
+
+// Changes `d`, the usual person.
+fn preset(name: str, d: Dna) -> ! {
+	match name {
+		"neutral" => {}
+		"warm" => {
+			_named(d, "vivid_warm", "Warm Skin")
+			_set(d, "skin", "melaninColor", [0.65, 0.38, 0.24])
+			_set(d, "skin", "hemoglobin", [0.58])
+			_set(d, "eyes", "irisColor", [0.36, 0.24, 0.13])
+		}
+		"cool" => {
+			_named(d, "vivid_cool", "Cool Skin")
+			_set(d, "skin", "melaninColor", [0.62, 0.53, 0.46])
+			_set(d, "skin", "hemoglobin", [0.35])
+			_set(d, "eyes", "irisColor", [0.22, 0.33, 0.55])
+		}
+		"stylized" => {
+			_named(d, "vivid_stylized", "Stylized Human")
+			_set(d, "anatomy", "eyeScale", [1.35])
+			_set(d, "anatomy", "headScale", [1.2])
+			_set(d, "anatomy", "noseLength", [0.35])
+			_set(d, "skin", "poreScale", [0.05])
+		}
+		_ => fail("VIVID unknown DNA preset")
+	}
+	check(d)?
+}
+
+// ---- to JSON ----
+
+fn _short(x: f32) -> str = json_part.short(x, 6)
+
+fn _row(all: [f32], first, count: int) -> str = "["+join(map(all[first..first+count], x => _short(x)), ",")+"]"
+
+fn write(d: Dna) -> str! {
+	check(d)?
+	let out = [$"{{\"version\":{d.whole[VERSION]},\"id\":{json.quote(d.texts[0])},\"displayName\":{json.quote(d.texts[1])},\"seed\":{d.whole[SEED]}"]
+	var at = 0
+	for p in _parts() {
+		push(out, ",\""+p.name+"\":{")
+		for i in 0..len(p.fields) { push(out, (i>0 ? ",\"" : "\"")+p.fields[i].key+"\":"+_short(d.numbers[at+i])) }
+		at += len(p.fields)
+		if p.colour!="" {
+			push(out, ",\""+p.colour+"\":"+_row(d.numbers, at, 3))
+			at += 3
+		}
+		if p.name=="groom" { push(out, $",\"guideCount\":{d.whole[GUIDES]},\"segments\":{d.whole[SEGMENTS]}") }
+		push(out, "}")
+	}
+	push(out, ",\"rig\":{")
+	for i in 0..len(_BONES) { push(out, "\""+_BONES[i]+"\":"+json.quote(d.texts[2+i])+",") }
+	let more = map(d.texts[7..], x => json.quote(x))
+	push(out, $"\"revision\":{d.whole[REVISION]},\"optionalBones\":["+join(more, ",")+"]},\"expressionRest\":"+_row(d.numbers, REST, _CHANNELS)+"}")
+	return join(out, "")
+}
+
+fn _some_one() -> Dna {
+	let d = Dna { numbers: array(NUMBERS, f32(0.0)), whole: [1, 5, 512, 8, 1], texts: ["a", "A", "root", "head", "jaw", "eye.L", "eye.R"] }
+	var at = 0
+	for p in _parts() {
+		for i in 0..len(p.fields) { d.numbers[at+i] = p.fields[i].high }
+		at += len(p.fields)+(p.colour!="" ? 3 : 0)
+	}
+	assert at==REST
+	return d
+}
+
+test "a person is written and read again" {
+	let d = _some_one()
+	d.numbers[60] = 0.25
+	push(d.texts, "tail")
+	let text = write(d)??"wrong"
+	let e = _some_one()
+	assert _fault_of(text, e)==""
+	assert e.numbers[60]==f32(0.25)&&join(e.texts, "|")==join(d.texts, "|")&&(write(e)??"")==text
+}
+
+fn _fault_of(text: str, d: Dna) -> str {
+	return match read(text, d) {
+		ok => ""
+		err(e) => e
+	}
+}
+
+fn _fault(text: str) -> str = _fault_of(text, _some_one())
+
+test "what is wrong is said" {
+	assert _fault("{}")==""&&_fault("{\"skin\":{\"melanin\":0.5}}")==""
+	assert _fault("{\"skin\":{\"melanin\":2}}")=="VIVID DNA invalid skin.melanin"
+	assert _fault("{\"skin\":{\"other\":2}}")=="VIVID DNA unknown skin.other"
+	assert _fault("{\"groom\":{\"segments\":2.5}}")=="VIVID DNA integer range: groom.segments"
+	assert _fault("{\"rig\":{\"jawBone\":\"head\"}}")=="VIVID DNA duplicate rig bone"
+	assert _fault("{\"expressionRest\":[1]}")=="VIVID DNA expressionRest requires 52 channels"
+}

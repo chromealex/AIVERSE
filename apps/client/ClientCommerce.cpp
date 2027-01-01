@@ -1,8 +1,9 @@
 // The city economy in the client (rules "commerce", engine/game/Commerce.h): at a door the top bar names the
 // place, E opens the list of deals, the number keys make them (kCmdCommerce). Walking away closes the list.
 #include "GameClient.h"
+#include "engine/fledge/CityDeals.h"
 #include <algorithm>
-#include <cctype>
+#include <bit>
 #include <cstdio>
 
 namespace nemi::client {
@@ -16,6 +17,9 @@ std::string fmt(const char* f, auto... args) {
     return buf;
 }
 long long whole(Real v) { return (long long)v.toInt(); }
+// A distance, not below 0, as a number of the same order.
+[[maybe_unused]] int64_t ordered(Fixed v) { return int64_t(v.bits()); }
+[[maybe_unused]] int64_t ordered(FloatReal v) { return std::bit_cast<int64_t>(v.v); }
 bool has(const std::vector<std::string>& v, const std::string& s) { return v.empty() || std::find(v.begin(), v.end(), s) != v.end(); }
 }
 
@@ -27,16 +31,13 @@ int GameClient::commerceDoor() {
     if (!hero.valid() || !sim_->world().alive(hero)) return -1;
     const Vec3 hp = sim_->world().get<Transform>(hero).pos;
     const Real range = c->range > Real{} ? c->range : Real::fromInt(3);
-    const auto& ps = game::commerceStore(*sim_)->premises;
-    int best = -1;
-    Real bestD = range;
-    for (size_t i = 0; i < ps.size(); ++i) {
-        Vec3 d = hp - ps[i].at;
+    std::vector<int64_t> far;
+    for (const auto& p : game::commerceStore(*sim_)->premises) {
+        Vec3 d = hp - p.at;
         d.y = Real{};
-        const Real dist = d.length();
-        if (dist <= bestD) { bestD = dist; best = int(i); }
+        far.push_back(ordered(d.length()));
     }
-    return best;
+    return fledge::city::nearestDoor(far, ordered(range));
 }
 
 std::vector<GameClient::CommerceChoice> GameClient::commerceChoices(int premise, std::string& title) {
@@ -48,67 +49,36 @@ std::vector<GameClient::CommerceChoice> GameClient::commerceChoices(int premise,
     const game::CommerceAccount* mineAcc = game::commerceAccount(*sim_, human_);
     if (!mineAcc) return out;
     const game::CommerceAccount& acc = *mineAcc;
-    const bool mine = p.runBy() != 0 && game::commerceSlotOf(*sim_, p.runBy()) == human_;
-    title = p.kind;
-    if (!title.empty()) title[0] = char(std::toupper(static_cast<unsigned char>(title[0])));
+    const game::BusinessType* b = p.business >= 0 ? &R.businesses[size_t(p.business)] : nullptr;
+    fledge::city::Door d;
+    d.price = whole(p.price); d.rent = whole(p.rentWeek); d.sells = whole(p.price * R.sellShare);
+    d.debt = whole(acc.debt); d.credit = p.isPublic && p.kind == "bank" ? whole(game::commerceCreditLimit(*sim_, human_)) : 0;
+    d.stash = whole(p.stashCash); d.net = whole(p.lastNet);
+    d.wage = b ? whole(b->wageWeek) : 0; d.managerWage = whole(R.managerWageWeek);
+    d.staff = p.staff; d.needed = b ? b->staff : 0;
+    d.atWork = b && b->staff > 0 && p.attendance < Real::fromInt(1) ? int((p.attendance * 100).toInt()) : -1;
+    d.owes = acc.debt > Real{}; d.saved = p.stashCash > Real{};
+    d.city = p.isPublic; d.free = p.owner == 0 && p.tenant == 0;
+    d.mine = p.runBy() != 0 && game::commerceSlotOf(*sim_, p.runBy()) == human_;
+    d.rented = p.tenant != 0 && game::commerceSlotOf(*sim_, p.tenant) == human_;
+    d.home = std::find(R.storage.begin(), R.storage.end(), p.kind) != R.storage.end();
+    d.armed = game::arsenalRules(sim_->world()) != nullptr;
+    d.works = b != nullptr; d.managed = p.manager;
+    std::vector<fledge::city::Ware> wares;
+    using fledge::city::Ware;
     if (const game::CareerRules* cr = game::careerRules(sim_->world()))   // the place where one signs up for a service
         for (size_t k = 0; k < cr->careers.size(); ++k) {
             const game::CareerType& ct = cr->careers[k];
             if (!ct.open || ct.office.empty() || ct.office != p.kind) continue;
             const int r = game::careerRank(sim_->world(), human_, int(k));
-            title = ct.name + (r >= 0 ? ": " + ct.ranks[size_t(r)].name : std::string());
-            out.push_back({r >= 0 ? "Quit the service" : "Join: " + ct.name, CommerceOp::None, premise, r >= 0 ? 2 : 1, int(k)});
+            wares.push_back({Ware::Service, int(k), r, ct.name, r >= 0 ? ct.ranks[size_t(r)].name : std::string()});
         }
-    if (p.isPublic) {
-        if (p.kind == "bank") {
-            title = fmt("Bank: debt %lld of %lld", whole(acc.debt), whole(game::commerceCreditLimit(*sim_, human_)));
-            out.push_back({"Borrow 500", CommerceOp::Borrow, premise, 500});
-            out.push_back({"Borrow 2000", CommerceOp::Borrow, premise, 2000});
-            if (acc.debt > Real{}) {
-                out.push_back({"Repay 500", CommerceOp::Repay, premise, 500});
-                out.push_back({fmt("Repay all (%lld)", whole(acc.debt) + 1), CommerceOp::Repay, premise, whole(acc.debt) + 1});
-            }
-        }
-        for (size_t i = 0; i < R.offers.size(); ++i)
-            if (has(R.offers[i].kinds, p.kind) && !R.offers[i].kinds.empty())
-                out.push_back({fmt("%s: %lld", R.offers[i].name.c_str(), whole(R.offers[i].price)), CommerceOp::Purchase, premise, int64_t(i)});
-        return out;
-    }
-    if (!mine) {
-        if (p.owner == 0 && p.tenant == 0) {
-            title += fmt(": rent %lld a week, price %lld", whole(p.rentWeek), whole(p.price));
-            out.push_back({fmt("Rent (%lld a week)", whole(p.rentWeek)), CommerceOp::Rent, premise, 0});
-            out.push_back({fmt("Buy (%lld)", whole(p.price)), CommerceOp::Buy, premise, 0});
-        } else title += ": taken";
-        return out;
-    }
-    const bool home = std::find(R.storage.begin(), R.storage.end(), p.kind) != R.storage.end();
-    if (home) {
-        title = fmt("Home: %lld in the stash", whole(p.stashCash));
-        out.push_back({"Put 500 in the stash", CommerceOp::Stash, premise, 500});
-        if (p.stashCash > Real{}) out.push_back({"Take 500 from the stash", CommerceOp::Unstash, premise, 500});
-        if (game::arsenalRules(sim_->world())) {
-            out.push_back({"Put weapons away", CommerceOp::StashWeapons, premise, 0});
-            out.push_back({"Take weapons", CommerceOp::TakeWeapons, premise, 0});
-        }
-    } else if (p.business < 0) {
-        title += ": yours, empty";
-        for (size_t i = 0; i < R.businesses.size(); ++i)
-            if (has(R.businesses[i].kinds, p.kind))
-                out.push_back({fmt("Open %s (%lld)", R.businesses[i].name.c_str(), whole(R.businesses[i].setup)), CommerceOp::Open, premise, int64_t(i)});
-    } else {
-        const game::BusinessType& b = R.businesses[size_t(p.business)];
-        title = fmt("%s: %+lld yesterday, staff %d of %d%s", b.name.c_str(), whole(p.lastNet), int(p.staff), b.staff, p.manager ? ", manager" : "");
-        if (b.staff > 0 && p.attendance < Real::fromInt(1)) title += fmt(", at work %d%%", int((p.attendance * 100).toInt()));
-        if (p.staff < b.staff) out.push_back({fmt("Hire (%lld a week)", whole(b.wageWeek)), CommerceOp::Hire, premise, 0});
-        if (p.staff > 0) out.push_back({"Fire one", CommerceOp::Fire, premise, 0});
-        out.push_back({p.manager ? std::string("Dismiss the manager") : fmt("Hire a manager (%lld a week)", whole(R.managerWageWeek)), CommerceOp::Manager, premise, 0});
-        out.push_back({"Close the business", CommerceOp::Close, premise, 0});
-    }
-    if (p.tenant != 0 && game::commerceSlotOf(*sim_, p.tenant) == human_) {
-        out.push_back({fmt("Buy the place (%lld)", whole(p.price)), CommerceOp::Buy, premise, 0});
-        out.push_back({"End the lease", CommerceOp::Leave, premise, 0});
-    } else out.push_back({fmt("Sell (%lld)", whole(p.price * R.sellShare)), CommerceOp::Sell, premise, 0});
+    for (size_t i = 0; i < R.offers.size(); ++i)
+        if (has(R.offers[i].kinds, p.kind) && !R.offers[i].kinds.empty()) wares.push_back({Ware::Thing, int(i), whole(R.offers[i].price), R.offers[i].name, {}});
+    for (size_t i = 0; i < R.businesses.size(); ++i)
+        if (has(R.businesses[i].kinds, p.kind)) wares.push_back({Ware::Business, int(i), whole(R.businesses[i].setup), R.businesses[i].name, {}});
+    for (auto& deal : fledge::city::deals(p.kind, b ? b->name : std::string(), d, wares, title))
+        out.push_back({std::move(deal.label), CommerceOp(deal.what), premise, deal.worth, deal.career});
     return out;
 }
 

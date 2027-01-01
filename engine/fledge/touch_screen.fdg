@@ -1,0 +1,280 @@
+// Sticks, buttons and gestures on a touch screen (engine/gameplay/TouchAccessibility.h). Once a frame `update` takes the fingers and
+// gives what they do. A finger belongs to what it first touched until it is lifted.
+// GPU-TWIN: exempt, ten fingers. SIMD: exempt, the same
+use math
+
+value struct ScreenFinger {
+	id: long
+	x, y: f32 // pixels, y down
+	down: bool // false in the frame in which it is lifted
+}
+
+value struct TouchStick {
+	x, y: f32 // the middle
+	radius: f32
+	dead: f32 // 0 to 1: the inner part that counts as still
+	left, top, right, bottom: f32 // the area
+	floating: bool // the middle goes to where the finger comes down, anywhere in the area
+}
+
+value struct TouchButton {
+	x, y, radius: f32
+	toggle: bool // each press switches it
+}
+
+struct TouchLayout {
+	sticks: [TouchStick]
+	buttons: [TouchButton] // they come before sticks, and the first before the others
+	double_tap: f32 // seconds between the two
+	long_press: f32 // seconds
+	swipe: f32 // pixels at least
+	slop: f32 // pixels that a still finger may move
+}
+
+value struct TouchWay {
+	x, y: f32 // -1 to 1, y up
+	middle_x, middle_y: f32 // where it stands now
+	active: bool
+}
+
+value struct TouchPress {
+	held, pressed, released: bool
+}
+
+enum TouchKind { Tap, DoubleTap, LongPress, Swipe, Pan, Pinch, Turn }
+
+value struct TouchGesture {
+	kind: TouchKind
+	x, y: f32 // where; between the fingers for Pinch
+	dx, dy: f32 // the way of Swipe and Pan since the finger came down
+	amount: f32 // Pinch: times as far apart as at the start; Turn: radians since the start, -PI to PI
+}
+
+struct TouchDone {
+	sticks: [TouchWay]
+	buttons: [TouchPress]
+	gestures: [TouchGesture] // of fingers that are on no stick or button
+}
+
+value struct TouchTrack {
+	id: long
+	from_x, from_y, x, y: f32
+	since: f32
+	button, stick: int // -1: none
+	long_done: bool
+}
+
+struct TouchMemory {
+	_fingers: [TouchTrack] // in the order of their ids
+	_on, _held: [bool] // buttons
+	_time: f32
+	_tap_time, _tap_x, _tap_y: f32
+	_apart, _angle: f32 // at the start of Pinch and Turn
+}
+
+fn plain() -> TouchLayout {
+	return TouchLayout { sticks: [], buttons: [], double_tap: 0.3, long_press: 0.5, swipe: 80.0, slop: 12.0 }
+}
+
+fn begin(l: TouchLayout) -> TouchMemory {
+	let n = len(l.buttons)
+	return TouchMemory { _fingers: [], _on: array(n, false), _held: array(n, false), _time: 0.0, _tap_time: -10.0, _tap_x: 0.0, _tap_y: 0.0, _apart: 0.0, _angle: 0.0 }
+}
+
+fn _near(x, y, to_x, to_y, radius: f32) -> bool {
+	return (x-to_x)*(x-to_x)+(y-to_y)*(y-to_y)<=radius*radius
+}
+
+fn _gesture(kind: TouchKind, x, y: f32) -> TouchGesture {
+	return TouchGesture { kind: kind, x: x, y: y, dx: 0.0, dy: 0.0, amount: 0.0 }
+}
+
+// `seconds` since the last frame. The layout must be the one of `begin`.
+fn update(l: TouchLayout, s: TouchMemory, fingers: [ScreenFinger], seconds: f32) -> TouchDone {
+	let f = TouchDone { sticks: [], buttons: [], gestures: [] }
+	s._time += max(0.0, seconds)
+	let held = array(len(l.buttons), false)
+	for a in fingers {
+		var at = 0
+		while at<len(s._fingers)&&s._fingers[at].id<a.id { at++ }
+		if at==len(s._fingers)||s._fingers[at].id!=a.id {
+			if !a.down { continue }
+			insert(s._fingers, at, _start(l, s, a))
+		}
+		var t = s._fingers[at]
+		t.x = a.x
+		t.y = a.y
+		s._fingers[at] = t
+		let free = t.button<0&&t.stick<0
+		if !a.down {
+			if free { _lift(l, s, t, f.gestures) }
+			remove(s._fingers, at)
+			continue
+		}
+		if free&&!t.long_done&&s._time-t.since>=l.long_press&&_near(t.x, t.y, t.from_x, t.from_y, l.slop) {
+			t.long_done = true
+			s._fingers[at] = t
+			push(f.gestures, _gesture(TouchKind.LongPress, t.x, t.y))
+		}
+		if t.button>=0 { held[t.button] = true }
+	}
+	for i in 0..len(l.sticks) { push(f.sticks, _stick(l.sticks[i], s, i)) }
+	for i in 0..len(held) {
+		let down = held[i]&&!s._held[i]
+		let up = !held[i]&&s._held[i]
+		s._held[i] = held[i]
+		if l.buttons[i].toggle {
+			if down { s._on[i] = !s._on[i] }
+			push(f.buttons, TouchPress { held: s._on[i], pressed: down&&s._on[i], released: down&&!s._on[i] })
+		} else { push(f.buttons, TouchPress { held: held[i], pressed: down, released: up }) }
+	}
+	_move(l, s, f.gestures)
+	return f
+}
+
+fn _start(l: TouchLayout, s: TouchMemory, a: ScreenFinger) -> TouchTrack {
+	var t = TouchTrack { id: a.id, from_x: a.x, from_y: a.y, x: a.x, y: a.y, since: s._time, button: -1, stick: -1, long_done: false }
+	for i in 0..len(l.buttons) {
+		if _near(a.x, a.y, l.buttons[i].x, l.buttons[i].y, l.buttons[i].radius) {
+			t.button = i
+			return t
+		}
+	}
+	for i in 0..len(l.sticks) {
+		let k = l.sticks[i]
+		let hit = k.floating ? a.x>=k.left&&a.x<=k.right&&a.y>=k.top&&a.y<=k.bottom : _near(a.x, a.y, k.x, k.y, k.radius)
+		if !hit||any(s._fingers, o => o.stick==i) { continue }
+		t.stick = i
+		return t
+	}
+	return t
+}
+
+fn _lift(l: TouchLayout, s: TouchMemory, t: TouchTrack, out: [TouchGesture]) {
+	let dx = t.x-t.from_x
+	let dy = t.y-t.from_y
+	let far = sqrt(dx*dx+dy*dy)
+	if far>=l.swipe {
+		push(out, TouchGesture { kind: TouchKind.Swipe, x: t.x, y: t.y, dx: dx, dy: dy, amount: 0.0 })
+	} else if far<=l.slop&&s._time-t.since<l.long_press {
+		let second = s._time-s._tap_time<=l.double_tap&&_near(t.x, t.y, s._tap_x, s._tap_y, l.slop*3.0)
+		push(out, _gesture(second ? TouchKind.DoubleTap : TouchKind.Tap, t.x, t.y))
+		s._tap_time = second ? -10.0 : s._time
+		s._tap_x = t.x
+		s._tap_y = t.y
+	}
+}
+
+fn _stick(k: TouchStick, s: TouchMemory, i: int) -> TouchWay {
+	for t in s._fingers {
+		if t.stick!=i { continue }
+		let mx = k.floating ? t.from_x : k.x
+		let my = k.floating ? t.from_y : k.y
+		var x = (t.x-mx)/k.radius
+		var y = (t.y-my)/k.radius
+		var size = sqrt(x*x+y*y)
+		if size>1.0 {
+			x /= size
+			y /= size
+			size = 1.0
+		}
+		let part: f32 = size<k.dead||size==0.0 ? 0.0 : (size-k.dead)/(1.0-k.dead)/size
+		return TouchWay { x: x*part, y: -y*part, middle_x: mx, middle_y: my, active: true }
+	}
+	return TouchWay { x: 0.0, y: 0.0, middle_x: k.x, middle_y: k.y, active: false }
+}
+
+// Pinch and Turn of two free fingers, Pan of one.
+fn _move(l: TouchLayout, s: TouchMemory, out: [TouchGesture]) {
+	let free = filter(s._fingers, t => t.button<0&&t.stick<0)
+	if len(free)!=2 {
+		s._apart = 0.0
+		if len(free)==1&&!_near(free[0].x, free[0].y, free[0].from_x, free[0].from_y, l.slop) {
+			push(out, TouchGesture { kind: TouchKind.Pan, x: free[0].x, y: free[0].y, dx: free[0].x-free[0].from_x, dy: free[0].y-free[0].from_y, amount: 0.0 })
+		}
+		return
+	}
+	let a = free[0]
+	let b = free[1]
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let apart = sqrt(dx*dx+dy*dy)
+	let angle = math.atan2(dy, dx)
+	if s._apart<=0.0 {
+		s._apart = apart
+		s._angle = angle
+		return
+	}
+	push(out, TouchGesture { kind: TouchKind.Pinch, x: (a.x+b.x)/2.0, y: (a.y+b.y)/2.0, dx: 0.0, dy: 0.0, amount: apart/s._apart })
+	let full: f32 = 6.2831855
+	var turn = angle-s._angle
+	if turn>full/2.0 { turn -= full } else if turn<-full/2.0 { turn += full }
+	push(out, TouchGesture { kind: TouchKind.Turn, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0, amount: turn })
+}
+
+// For a host that keeps the memory: `tracks` has room for one more of each finger, of which counts[0] are in use; `marks` are two for each button,
+// `now` the other numbers. Gives how many gestures there are in `made`, which has room for two of each finger and two more.
+fn frame(l: TouchLayout, tracks: [TouchTrack], counts: [int], marks: [u8], now: [f32], fingers: [ScreenFinger], seconds: f32, ways: [TouchWay], presses: [TouchPress], made: [TouchGesture]) -> int {
+	let n = len(l.buttons)
+	let s = begin(l)
+	for i in 0..counts[0] { push(s._fingers, tracks[i]) }
+	for i in 0..n {
+		s._on[i] = marks[i*2]!=0
+		s._held[i] = marks[i*2+1]!=0
+	}
+	s._time = now[0]
+	s._tap_time = now[1]
+	s._tap_x = now[2]
+	s._tap_y = now[3]
+	s._apart = now[4]
+	s._angle = now[5]
+	let f = update(l, s, fingers, seconds)
+	counts[0] = len(s._fingers)
+	for i in 0..len(s._fingers) { tracks[i] = s._fingers[i] }
+	for i in 0..n {
+		marks[i*2] = s._on[i] ? 1 : 0
+		marks[i*2+1] = s._held[i] ? 1 : 0
+		presses[i] = f.buttons[i]
+	}
+	now[0] = s._time
+	now[1] = s._tap_time
+	now[2] = s._tap_x
+	now[3] = s._tap_y
+	now[4] = s._apart
+	now[5] = s._angle
+	for i in 0..len(f.sticks) { ways[i] = f.sticks[i] }
+	for i in 0..len(f.gestures) { made[i] = f.gestures[i] }
+	return len(f.gestures)
+}
+
+fn _at(id: long, x, y: f32, down: bool) -> ScreenFinger {
+	return ScreenFinger { id: id, x: x, y: y, down: down }
+}
+
+test "a stick and a button" {
+	let l = plain()
+	l.sticks = [TouchStick { x: 100.0, y: 300.0, radius: 50.0, dead: 0.2, floating: true, left: 0.0, top: 100.0, right: 200.0, bottom: 400.0 }]
+	l.buttons = [TouchButton { x: 500.0, y: 300.0, radius: 40.0, toggle: false }, TouchButton { x: 600.0, y: 300.0, radius: 40.0, toggle: true }]
+	let s = begin(l)
+	let a = update(l, s, [_at(1, 60.0, 200.0, true), _at(2, 510.0, 300.0, true), _at(3, 600.0, 300.0, true)], 0.1)
+	assert a.sticks[0].active&&a.sticks[0].x==0.0&&a.buttons[0].pressed&&a.buttons[1].held&&len(a.gestures)==0
+	let b = update(l, s, [_at(1, 60.0, 100.0, true), _at(3, 600.0, 300.0, false)], 0.1)
+	assert b.sticks[0].y==1.0&&b.buttons[0].released&&!b.buttons[0].held&&b.buttons[1].held
+	let c = update(l, s, [_at(1, 60.0, 195.0, true)], 0.1)
+	assert c.sticks[0].active&&c.sticks[0].y==0.0
+	assert !update(l, s, [_at(1, 60.0, 195.0, false)], 0.1).sticks[0].active
+}
+
+test "gestures" {
+	let l = plain()
+	let s = begin(l)
+	let kinds: [TouchKind] = []
+	let see = [[_at(1, 10.0, 10.0, true)], [_at(1, 11.0, 10.0, false)], [_at(2, 12.0, 10.0, true)], [_at(2, 12.0, 10.0, false)], [_at(3, 0.0, 0.0, true)], [_at(3, 100.0, 0.0, false)]]
+	for fingers in see {
+		for g in update(l, s, fingers, 0.05).gestures { push(kinds, g.kind) }
+	}
+	assert len(kinds)==3&&kinds[0]==TouchKind.Tap&&kinds[1]==TouchKind.DoubleTap&&kinds[2]==TouchKind.Swipe
+	update(l, s, [_at(4, 0.0, 0.0, true), _at(5, 100.0, 0.0, true)], 0.05)
+	let g = update(l, s, [_at(4, 0.0, 0.0, true), _at(5, 0.0, 200.0, true)], 0.05).gestures
+	assert g[0].kind==TouchKind.Pinch&&g[0].amount==2.0&&g[1].kind==TouchKind.Turn&&abs(g[1].amount-1.5708)<0.001
+}

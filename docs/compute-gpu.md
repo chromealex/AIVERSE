@@ -11,9 +11,9 @@ Rules:
   (every `int64` is a `uvec2`), so no driver precision or fast-math setting can change a result.
 - **Moved, not rewritten.** The CPU function stays the reference and keeps its results. The twin follows its
   operation order line by line.
-- **One kernel source.** Kernels use the shared GLSL/MSL subset of `engine/spatial/GpuComputeKernel.h`
-  (`gpuKernelSource`, `GpuKernelSet`) and the 64-bit helpers of `engine/spatial/GpuFixedPoint.h` and `engine/core/GpuInt64.h` (`int64` multiply,
-  arithmetic shift and C++ truncating division on `uvec2`).
+- **One kernel source.** Kernels are written in Fledge in `engine/compute/shaders/*.fdg`; `tools/fledge/shaders.py`
+  makes the GLSL and MSL headers in `generated/` from them. 64-bit integers are in `wide.fdg`, the numbers of both
+  numeric modes in `number.fdg`. `spatial::GpuKernelSet` (`engine/spatial/GpuComputeKernel.h`) runs the kernels.
 - **Exceptions are named.** Baked presentation output that is not simulation state may be verified within a
   tolerance instead. Such a twin is marked `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`
   in its header and listed below with the reason.
@@ -233,16 +233,8 @@ same RPC. Modes and captures need a controllable local match. Skill: `skills/cor
 
 ## Integer noise
 
-`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `Noise.h` (package `noise`).
-
-| Kind (`GpuNoiseKind`) | CPU reference |
-|---|---|
-| `Value`, `Gradient` | `periodicValueNoiseSample`, `periodicGradientNoiseSample` |
-| `Simplex`, `SimplexSkew` | `simplexNoiseSample`, `simplexSkewNoiseSample` |
-| `Fractal` | `fractalNoiseSample` (all bases and modes) |
-| `DomainWarp` | `domainWarpNoiseSample` |
-| `Cellular` | `cellularNoise` (F1, F2 squared) |
-| `Curl`, `Vector` | `curlNoise`, `vectorNoise` |
+`libraries/include/nemilib/algorithms/GpuNoise.h`, twin of `engine/fledge/Noise.h` (Fledge package `noise`), with all of its
+kinds: `Value`, `Gradient`, `Simplex`, `SimplexSkew`, `Fractal` (all bases and modes), `DomainWarp`, `Cellular`, `Curl`, `Vector`.
 
 ```cpp
 #include <nemilib/algorithms/GpuNoise.h>
@@ -258,17 +250,17 @@ noise.dispatch(device, 2, pointsBuffer, outBuffer, *params);   // inside a GPU f
 auto results = gpuNoiseDecode(readBack);            // GpuNoiseResult: ok, value, v[3]
 ```
 
-`gpuNoiseReference<N>(req, point)` is the CPU result in the same layout. One thread per point; up to
+`gpuNoiseReference<N>(req, points)` gives the CPU results in the same layout. One thread per point; up to
 `spatial::kMaxGpuQueryEntries` points per dispatch.
 
 The map generator noise (`engine/game/gen/GenNoise`) and the voxel generator noise (`engine/toolkit/voxelgen`) are
-separate algorithms with different hashes. They are not merged into `Noise.h`, because that would change generated
+separate algorithms with different hashes. They are not merged with it, because that would change generated
 maps and worlds; each gets its own twin.
 
 ## Grid fields
 
-`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `GridFields.h`, `GridVolume.h` and
-`gridComponents` in `Grid.h` (package `grid`).
+`libraries/include/nemilib/algorithms/GpuGridFields.h`, twin of `engine/fledge/Grid.h` (Fledge package
+`grid`).
 
 | GPU call | CPU reference | How it stays bit-identical |
 |---|---|---|
@@ -278,10 +270,6 @@ maps and worlds; each gets its own twin.
 
 Each `volumeStep(pass)` reads buffer `pass % 2`, writes the other and sets `flags[pass]` when a cell changed; the
 caller stops after a pass that changed nothing.
-
-`gridWatershed` has no GPU twin (`GPU-TWIN: exempt`): its key (bottleneck, hops, label) is not monotone under
-extension, because a path with a lower bottleneck can carry more hops. Only the priority order of the CPU flood
-defines the result, and an exact parallel version needs one round per distinct key.
 
 ## BC texture encoding
 
@@ -307,7 +295,7 @@ Pixels are packed RGBA8, one `uint` per pixel (`gpuBcPackPixels`).
 
 Limits, checked by `gpuGenNoiseParams` and `gpuGenNoiseFits`: octaves 0..30, gain at most 65536 (1.0) and every
 coordinate inside +-2^32 (Q16, 65536 lattice cells). The generator stays far inside them. `distanceToSources` was
-moved out of `GenTerrain.cpp` unchanged so the reference and the twin share one header.
+moved out of the terrain stage unchanged so the reference and the twin share one header.
 
 The domain-warp offsets use their own function (`genFbmWarp`: 3 octaves, exact halving, no ridge) instead of the
 shared octave loop with constant arguments. On Metal the shared form gave warped results as if the warp calls had
@@ -319,14 +307,14 @@ same values.
 
 ## Offline mesh SDF bake
 
-`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshDistanceGrid` (`engine/bake/MeshDistanceGrid.h`, used by
+`engine/bake/GpuMeshDistanceGrid.h`, GPU path of `bakeMeshField` (`engine/bake/fledge/MeshField.h`, used by
 the SpectraFX static SDF baker and the `bakeSdf` graph action).
 
 - `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The CPU bake measures distance in double and
-  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path reuses SPATIUM's float
-  mesh SDF kernel (`engine/spatial/GpuMeshSdf.h`: closest triangle over a `FloatBoxHierarchy`, sign from the closest
-  feature's angle-weighted pseudonormal) instead of adding a second distance kernel.
-- Validation and lattice are shared: `prepareMeshDistanceGrid` (weld, closed and consistently wound edges,
+  signs it with the solid-angle winding number. GPUs have no portable double, so the GPU path uses the float
+  kernel `mesh_distance.fdg` (closest triangle in a tree over boxes, sign from the closest feature's angle-weighted
+  pseudonormal) with rows of `engine/fledge/mesh_field.fdg`.
+- Validation and lattice are shared: `mesh_field.mesh` (weld, closed and consistently wound edges,
   degenerate faces, dimension and bounds) is the code the CPU bake runs, so both paths accept the same meshes, report
   the same errors and use the same origin and spacing. The CPU bake's results are unchanged by the split (checked
   sample for sample, including errors and work statistics).
@@ -340,14 +328,6 @@ the SpectraFX static SDF baker and the `bakeSdf` graph action).
   watchdog on Adreno 610 (Galaxy A05s: KGSL timestamp timeout, device lost); with passes the bake passes there.
   `GpuSdfParams::range` holds the pass window (0 = whole lattice, the previous behaviour). Values per node are the
   same either way.
-
-## Planar Voronoi and Delaunay
-
-`libraries/include/nemilib/algorithms/Voronoi.h` (`voronoiCells`, `delaunay`) stays CPU only:
-`GPU-TWIN: exempt`. It is a double-precision API with no engine callers, and GPUs have no portable double.
-For GPU work use SPATIUM's exact integer `Delaunay2` (`engine/spatial/Delaunay2.h`, GPU twin `GpuDelaunay2.h`) or
-`JumpFlood.h` for float sites on a grid. Moving `Voronoi.h` onto `Delaunay2` would quantize the sites and change its
-results, so it was not done.
 
 ## Flat vision
 
@@ -398,7 +378,7 @@ bit on other drivers. Whole GPU volume vs CPU mesh: area within 1e-3, triangle c
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance `1e-5 + 1e-5 |p|`): one Jacobi step of Taubin smoothing per
 dispatch on the welded CSR topology (neighbours summed in the CPU order), and displacement along welded normals (noise
 octaves through GpuNoise's `latticeSample`, or a constant offset for solidify). Measured on lavapipe and llvmpipe: 0.
-Decimation (`modeling.mesh_decimate`) is exempt: meshoptimizer's simplifier, shared with AutoLOD and STRATA.
+Decimation (`modeling.mesh_decimate`) is exempt: the Fledge simplifier (`engine/fledge`), shared with AutoLOD and STRATA.
 
 `libraries/include/nemilib/modeling/GpuSculpt.h` (`GpuSculpt`), twin of the sculpt dab in `Sculpt.h` (catalog
 `modeling.sculpt`, Tolerance `1e-5 + 1e-5 |p|`, mask `1e-5`): one dispatch per dab over the welded vertices (float4
@@ -416,7 +396,7 @@ Joint parsing, clip expansion and the physics export (`modeling.joints`) are exe
 
 `libraries/include/nemilib/modeling/GpuTextureBake.h` (`GpuTextureBake`), twins of the texture bake kernels in
 `TextureBake.h` (catalog `modeling.texture_bake_trace`, `modeling.texture_bake_wear`, Tolerance: baked texture data).
-Trace: one thread per texel walks the uploaded `FloatBoxHierarchy` with the CPU's stack order, slab test and
+Trace: one thread per texel walks the uploaded tree over boxes with the CPU's stack order, slab test and
 Möller–Trumbore, front-facing cage ray, then occlusion rays from the same cosine direction table rotated by the same
 integer hash (no trigonometry on the GPU). Wear: edge wear, dirt and chips through GpuNoise's `latticeSample`. Bounds
 (fixture `tests/render/compute_gpu_modeling_bake_fixture.h`, bumpy displaced sphere, 24,000 texels): normals within
@@ -468,7 +448,7 @@ fixture checks the encoded maps, cache separation, monotonicity and neutral defa
 Generator element meshing (`modeling.generator_mesh`, Tolerance): `GpuGenerators.h` meshes `boxes`, `skeleton` and
 `foliage` element lists one thread per vertex with the formulas of `genBoxVertex` / `genTubeVertex` / `genCardVertex`
 (`Generators.h`); positions within 1e-4 + 1e-4 |p| m, normals and UVs within 1e-3. The generator layout
-(`modeling.generator_layout`, `libraries/modeling/Generators.cpp`) is exempt: branching control over a few hundred elements.
+(`modeling.generator_layout`, `engine/fledge/document_parts.fdg`) is exempt: branching control over a few hundred elements.
 
 ## Terrain brushes
 
@@ -530,7 +510,7 @@ outside the rule. Details: `docs/neural.md`.
 a fixed-point rewrite was declined (2026-12-12). Only the per-texel integration (hemisphere paths, bounces, sun and
 light shadow rays, sun mask, AO, directional moments) runs on the GPU; `bakeLightingWith` keeps the rest on the CPU.
 Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an object-median
-`spatial::FloatBoxHierarchy`, so a grazing ray can hit another triangle and that path diverges.
+tree (`float_tree.fdg`), so a grazing ray can hit another triangle and that path diverges.
 
 - Check: decoded RGBM PSNR >= 40 dB, mean abs <= 0.5 % of peak, sun mask mean abs <= 1/255, over three cases
   (shadowmask; subtractive + directional + denoise; AO with 3 bounces) on a scene with an alpha-tested card,
@@ -542,7 +522,7 @@ Same PCG32 streams keyed per texel and the same R2 pattern; traversal uses an ob
 ## SpectraFX particle evolution
 
 `engine/fx/SpectraFxGpuEvolution.h` (catalog id `fx.particle_evolution`, Tolerance) runs one kernel body
-(`NEMI_SPFX_EVOLUTION_BODY` in `engine/fx/SpectraFxComputeShaders.h`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
+(`moved` in `engine/compute/shaders/particles.fdg`) on Metal, Vulkan and OpenGL ES 3.1; the CPU
 reference is `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`), the same function the CPU twin mode
 runs. Metal writes the RGBA32F position texture directly, Vulkan through its rgba32f storage image, GLES into a storage
 buffer that is copied into the same texture (`copyStorageBufferToTexture2D`; portable GLES compute has no RGBA32F image
@@ -554,7 +534,7 @@ GLES stay opt-in in `chooseSpectraFxBackend` (explicit GPU preference); Auto kee
 
 ## Cloth
 
-`engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/cloth/ClothComputeShaders.h`) on Metal, Vulkan
+`engine/cloth/ClothGpu.h` (`GpuSolver`) runs one kernel body (`engine/compute/shaders/cloth.fdg`) on Metal, Vulkan
 and GLES 3.1: 7 storage buffers + uniform slot 8; render positions are copied from a buffer into the RGBA32F texture
 (`copyStorageBufferToTexture2D`, added to the GLES backend). Tests `cloth_gpu_parity_vulkan`, `cloth_gpu_parity_gles`,
 `cloth_gpu_parity_metal` compare it with the CPU solver run in the same colour order (tolerance: max 5 mm, RMS 0.5 mm
@@ -595,8 +575,8 @@ phone times. Fixture: `tests/render/compute_gpu_speech_fixture.h`.
 `engine/audio/gen/GpuNoteRender.h` (`audio.note_render`, `Tolerance`) renders a generated score on the GPU from one
 kernel body: every output frame is a closed-form sum of the notes whose span covers it (analytic phase, ADSR,
 pitch drop, vibrato, partials, integer-hash noise), with notes bucketed per 256 frames (CSR), so frames are
-independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`; both share
-`NoteRenderMath.h`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
+independent. The CPU reference is `renderScore` in `engine/audio/gen/NoteRender.h`, Fledge code in
+`engine/fledge/sound.fdg`. Bound: max error 2e-3, PSNR 70 dB per stem (presentation output). Measured on lavapipe: worst
 4.48e-4, 105.3 dB (`runAudioNotes` in the compute GPU fixture). Exempt, with the reason at the CPU entry point:
 `audio.effect_describe` (word matching, a few hundred bytes of control data), `audio.effect_synth`
 (`engine/audio/Synth.h`: short sequential IIR/delay layers rendered once at load) and `audio.spatial_mix`
@@ -621,9 +601,9 @@ The comparison rejects non-finite samples before computing error or PSNR.
 ## Volumetric liquids (LIQUA)
 
 `engine/fluid/GpuLiqua.h` (`GpuLiquaSolver`) is the twin of one substep of the Position Based Fluids solver in
-`engine/fluid/Liqua.h` (catalog id `fluid.liqua_substep`). Kernels are written once over the mode-generic scalar of
-`engine/compute/GpuReal.h` (`RT`, `rAdd`, `rMul`, `rDiv`, `rSqrt`, `R3`), which is a Fixed `uvec2` in the
-deterministic mode and `float` in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
+`engine/fluid/Liqua.h` (catalog id `fluid.liqua_substep`). Its kernels are in Fledge (`engine/compute/shaders/liqua.fdg`,
+docs/fledge-in-engine.md), written once for both numeric modes over `number.fdg`: Fixed as two words in the deterministic mode,
+a float in the float mode. Neighbour lists come from SPATIUM's `GpuNeighborGrid` on the same
 quantised points as the CPU's `gpuNeighborReference`.
 
 - Deterministic mode: positions, velocities and body impulses bit for bit after every substep (fixture: 504

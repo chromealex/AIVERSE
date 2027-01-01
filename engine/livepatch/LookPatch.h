@@ -10,56 +10,20 @@
 // Payload: UTF-8 JSON object, at most 64 KiB: {"set": {KEY: VALUE, ...}, "remove": [KEY, ...]} (at least one).
 #include "LivePatchSession.h"
 #include "engine/data/Json.h"
+#include "engine/fledge/PatchPayloads.h"
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 namespace nemi::livepatch {
-inline constexpr std::size_t kLookPatchMaxBytes = 64u * 1024u;
 
-inline std::optional<std::string> parseLookAddress(std::string_view s) {
-    if (!s.starts_with("look:")) return {};
-    s.remove_prefix(5);
-    if (s.empty() || s.size() > 64) return {};
-    for (char c : s)
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
-            return {};
-    return std::string(s);
-}
-
-// Authoring keys a live look edit may change. Model files keep their own owner (Kind Model).
-inline bool lookKeyEditable(const std::string& k) {
-    static const char* const keys[] = {"materials", "assign", "variant", "team", "shape", "scale", "color", "offset", "yaw", "height",
-                                       "forward", "fit", "center", nullptr};
-    for (const char* const* p = keys; *p; ++p) if (k == *p) return true;
-    return false;
-}
+inline std::optional<std::string> parseLookAddress(std::string_view s) { return fledge::patchLookType(s); }
 
 // Applies the edit to a copy of `view`; nullopt when the payload is malformed or touches a key it may not.
 inline std::optional<Json> applyLookEdit(const Json& view, std::span<const std::uint8_t> bytes) {
-    if (bytes.empty() || bytes.size() > kLookPatchMaxBytes) return {};
-    try {
-        const auto j = Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-        if (!j.isObject()) return {};
-        for (const auto& [k, v] : j.members()) { (void)v; if (k != "set" && k != "remove") return {}; }
-        const Json& set = j["set"];
-        const Json& remove = j["remove"];
-        if ((!set.isNull() && !set.isObject()) || (!remove.isNull() && !remove.isArray())) return {};
-        if ((set.isNull() || set.size() == 0) && (remove.isNull() || remove.size() == 0)) return {};
-        Json next = view.isObject() ? view : Json::object();
-        if (set.isObject())
-            for (const auto& [k, v] : set.members()) {
-                if (!lookKeyEditable(k)) return {};
-                next.set(k, v);
-            }
-        if (remove.isArray())
-            for (const auto& k : remove.items()) {
-                if (!k.isString() || !lookKeyEditable(k.str())) return {};
-                next.erase(k.str());
-            }
-        return next;
-    } catch (...) { return {}; }
+    const auto next = fledge::patchLook(view.dump(-1), bytes);
+    return next ? std::optional(Json::parse(*next)) : std::nullopt;
 }
 
 struct LookPatchHost {
@@ -143,21 +107,9 @@ struct EntityLookValue {
     }
 };
 inline std::optional<std::pair<std::uint32_t, std::uint32_t>> parseEntityLookAddress(std::string_view s) {
-    if (!s.starts_with("entity-look:")) return {};
-    s.remove_prefix(12);
-    const auto colon = s.find(':');
-    if (colon == std::string_view::npos) return {};
-    auto num = [](std::string_view p, std::uint32_t& out) {
-        if (p.empty() || p.size() > 10 || (p.size() > 1 && p.front() == '0')) return false;
-        std::uint64_t v = 0;
-        for (char c : p) { if (c < '0' || c > '9') return false; v = v * 10 + std::uint64_t(c - '0'); }
-        if (v > 0xFFFFFFFFull) return false;
-        out = std::uint32_t(v);
-        return true;
-    };
-    std::uint32_t index = 0, generation = 0;
-    if (!num(s.substr(0, colon), index) || !num(s.substr(colon + 1), generation)) return {};
-    return std::pair{index, generation};
+    const auto n = fledge::patchNumbers(s, "entity-look:", 2, UINT32_MAX);
+    if (n.empty()) return {};
+    return std::pair{std::uint32_t(n[0]), std::uint32_t(n[1])};
 }
 struct EntityLookHost {
     using Address = std::pair<std::uint32_t, std::uint32_t>;
@@ -169,46 +121,21 @@ struct EntityLookHost {
 };
 inline std::optional<EntityLookValue> applyEntityLookEdit(const std::optional<EntityLookValue>& current,
         std::span<const std::uint8_t> bytes, const std::function<int(const std::string&)>& findType) {
-    if (bytes.empty() || bytes.size() > 4096) return {};
-    try {
-        const auto j = Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()));
-        if (!j.isObject() || j.size() == 0) return {};
-        EntityLookValue v = current.value_or(EntityLookValue{});
-        for (const auto& [k, value] : j.members()) {
-            if (k == "type") {
-                if (value.isNull()) v.type = -1;
-                else if (!value.isString() || (v.type = findType(value.str())) < 0) return {};
-            } else if (k == "variant") {
-                if (value.isNull()) v.variant = -1;
-                else {
-                    if (!value.isNumber()) return {};
-                    const double n = value.toDouble(-1);
-                    if (n < 0 || n > 255 || n != double(int(n))) return {};
-                    v.variant = int(n);
-                }
-            } else if (k == "scale") {
-                if (value.isNull()) { v.scale[0] = v.scale[1] = v.scale[2] = 1; continue; }
-                if (!value.isArray() || value.size() != 3) return {};
-                for (std::size_t i = 0; i < 3; ++i) {
-                    if (!value[i].isNumber()) return {};
-                    const double n = value[i].toDouble(-1);
-                    if (!(n >= 0.05 && n <= 20)) return {};
-                    v.scale[i] = float(n);
-                }
-            } else if (k == "materials") {
-                // {SLOT|"*": NAME|null}; null on the whole key clears every per-object material.
-                if (value.isNull()) { v.materials.clear(); continue; }
-                if (!value.isObject() || value.size() == 0 || value.size() > 32) return {};
-                for (const auto& [slot, name] : value.members()) {
-                    if (slot.empty() || slot.size() > 128) return {};
-                    if (name.isNull()) { v.materials.erase(slot); continue; }
-                    if (!name.isString() || name.str().empty() || name.str().size() > 128) return {};
-                    v.materials[slot] = name.str();
-                }
-            } else return {};
-        }
-        return v;
-    } catch (...) { return {}; }
+    using Edit = fledge::PatchEntityLook;
+    const auto e = fledge::patchEntityLook(bytes);
+    if (!e) return {};
+    EntityLookValue v = current.value_or(EntityLookValue{});
+    if (e->type == Edit::Clear) v.type = -1;
+    else if (e->type == Edit::Set && (v.type = findType(e->typeName)) < 0) return {};
+    if (e->variant != Edit::Keep) v.variant = e->variant == Edit::Set ? e->variantIndex : -1;
+    if (e->scale != Edit::Keep)
+        for (std::size_t i = 0; i < 3; ++i) v.scale[i] = e->scale == Edit::Set ? float(e->size[i]) : 1.f;
+    if (e->materials == Edit::Clear) v.materials.clear();
+    for (const auto& [slot, name] : e->slots) {
+        if (name.empty()) v.materials.erase(slot);
+        else v.materials[slot] = name;
+    }
+    return v;
 }
 class EntityLookAdapter final : public Adapter {
 public:

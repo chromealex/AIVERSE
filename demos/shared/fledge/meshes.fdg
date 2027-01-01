@@ -1,0 +1,162 @@
+// Shapes that the renderer has no maker for: a box with round edges, a ring, a plate with three corners; and the paved place under a scene
+use noise
+use solids
+
+// `corners`: place and normal of each, six numbers
+struct Mesh {
+	corners: [f32]
+	indices: [int]
+}
+
+fn _corner(m: Mesh, p, n: vec3) -> int {
+	for v in [p, n] {
+		push(m.corners, v.x)
+		push(m.corners, v.y)
+		push(m.corners, v.z)
+	}
+	return len(m.corners)/6-1
+}
+
+fn _triangle(m: Mesh, a, b, c: int) {
+	push(m.indices, a)
+	push(m.indices, b)
+	push(m.indices, c)
+}
+
+// Triangles between `n`+1 rows of `k`+1 corners
+fn _weave(m: Mesh, n, k: int, other_way: bool) {
+	for i in 0..n {
+		for j in 0..k {
+			let a = i*(k+1)+j
+			let c = a+k+1
+			if other_way {
+				_triangle(m, a, c, a+1)
+				_triangle(m, a+1, c, c+1)
+			} else {
+				_triangle(m, a, a+1, c)
+				_triangle(m, a+1, c+1, c)
+			}
+		}
+	}
+}
+
+// A ring of the radius 1 around y
+fn ring(tube: f32) -> Mesh {
+	let m = Mesh { corners: [], indices: [] }
+	for i in 0..57 {
+		for j in 0..13 {
+			let a: f32 = f32(i)/56.0*2.0*solids.PI
+			let t: f32 = f32(j)/12.0*2.0*solids.PI
+			let normal = vec3(solids.cos(a)*solids.cos(t), solids.sin(t), solids.sin(a)*solids.cos(t))
+			let _at = _corner(m, vec3(solids.cos(a), 0.0, solids.sin(a))+normal*tube, normal)
+		}
+	}
+	_weave(m, 56, 12, false)
+	return m
+}
+
+// A flat ring of the radius 1 on the ground, seen from both sides
+fn hoop() -> Mesh {
+	let m = Mesh { corners: [], indices: [] }
+	for i in 0..49 {
+		let a: f32 = f32(i)/48.0*2.0*solids.PI
+		for r in solids.each([0.86, 1.0]) { let _at = _corner(m, vec3(solids.cos(a)*r, 0.0, solids.sin(a)*r), vec3(0.0, 1.0, 0.0)) }
+	}
+	for i in 0..48 {
+		let at = i*2
+		_triangle(m, at, at+1, at+2)
+		_triangle(m, at+1, at+3, at+2)
+		_triangle(m, at, at+2, at+1)
+		_triangle(m, at+1, at+2, at+3)
+	}
+	return m
+}
+
+const _STEPS = 3 // of a round edge
+
+// Corners of a ball moved to the eight corners of the box: flat sides, round edges of the radius `r`
+fn rounded(size: vec3, r: f32) -> Mesh {
+	let m = Mesh { corners: [], indices: [] }
+	let columns = 4*(_STEPS+1)
+	let rows = 2*(_STEPS+1)
+	let inner = size*0.5-vec3(r, r, r)
+	for i in 0..columns+1 {
+		for j in 0..rows {
+			let quarter = i/(_STEPS+1)%4
+			let a: f32 = (f32(quarter)+f32(i%(_STEPS+1))/f32(_STEPS))*solids.PI/2.0
+			let t: f32 = f32(j<=_STEPS ? j : j-1)*solids.PI/f32(2*_STEPS)
+			let normal = vec3(solids.cos(a)*solids.sin(t), solids.cos(t), solids.sin(a)*solids.sin(t))
+			let x: f32 = quarter==0||quarter==3 ? inner.x : -inner.x
+			let y: f32 = j<=_STEPS ? inner.y : -inner.y
+			let z: f32 = quarter<2 ? inner.z : -inner.z
+			let _at = _corner(m, vec3(x, y, z)+normal*r, normal)
+		}
+	}
+	_weave(m, columns, rows-1, true)
+	for i in 0..2 {
+		let up: f32 = i==0 ? 1.0 : -1.0
+		let n = vec3(0.0, up, 0.0)
+		let y: f32 = up*size.y/2.0
+		let a = _corner(m, vec3(inner.x, y, inner.z), n)
+		let b = _corner(m, vec3(-inner.x, y, inner.z), n)
+		let c = _corner(m, vec3(-inner.x, y, -inner.z), n)
+		let d = _corner(m, vec3(inner.x, y, -inner.z), n)
+		if i==0 {
+			_triangle(m, a, c, b)
+			_triangle(m, a, d, c)
+		} else {
+			_triangle(m, a, b, c)
+			_triangle(m, a, c, d)
+		}
+	}
+	return m
+}
+
+// Both sides: the plate may be mirrored
+fn _face(m: Mesh, p, q, r: vec3) {
+	let normal = solids.unit(solids.cross(q-p, r-p))
+	for i in 0..2 {
+		let n = i==0 ? normal : -normal
+		let a = _corner(m, p, n)
+		let b = _corner(m, q, n)
+		let c = _corner(m, r, n)
+		if i==0 { _triangle(m, a, b, c) } else { _triangle(m, a, c, b) }
+	}
+}
+
+// Three corners at 0, x and z, one metre thick downwards
+fn plate() -> Mesh {
+	let m = Mesh { corners: [], indices: [] }
+	let corner = [vec3(0.0, 0.0, 0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0)]
+	let down = vec3(0.0, -1.0, 0.0)
+	_face(m, corner[0], corner[2], corner[1])
+	_face(m, corner[0]+down, corner[1]+down, corner[2]+down)
+	for i in 0..3 {
+		let p = corner[i]
+		let q = corner[(i+1)%3]
+		_face(m, p, q, q+down)
+		_face(m, p, q+down, p+down)
+	}
+	return m
+}
+
+fn _chance(i, j: int) -> f32 { return f32(noise._mix(u64(i+500)*1009+u64(j+500))%1000)*0.001 }
+
+// Slabs of one metre inside a circle of `radius`: x and z of the middle, height and three colours of each
+fn slabs(radius: f32) -> [f32] {
+	let out: [f32] = []
+	let n = int(radius)+1
+	for z in -n..n {
+		for x in -n..n {
+			let cx: f32 = f32(x)+0.5
+			let cz: f32 = f32(z)+0.5
+			let far_x: f32 = abs(cx)+0.5
+			let far_z: f32 = abs(cz)+0.5
+			if sqrt(far_x*far_x+far_z*far_z)>radius { continue }
+			let v: f32 = 0.34+0.08*_chance(x, z)
+			let warm: f32 = 0.015*_chance(z, x)
+			for number in [cx, cz, 0.08+0.012*_chance(x+7, z), v+warm, v, v-0.02] { push(out, number) }
+		}
+	}
+	return out
+}

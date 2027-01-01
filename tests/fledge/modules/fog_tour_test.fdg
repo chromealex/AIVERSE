@@ -1,0 +1,115 @@
+use fs
+use game/combat
+use game/components as unit
+use game/fog_tour as tour
+use game/game_state
+use game/gameplay_actions as actions
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts
+use game/vision
+use game_data as data
+use process
+
+fn _file(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/demos/fog-memory/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+fn _tick(r: run.Run) {
+	for sys in r.systems {
+		if sys.name=="native.fogtour" {
+			sys.run(r.g)
+			return
+		}
+	}
+	assert false
+}
+
+test "fog tour dispatches remembered attacks after the unseen tower falls" {
+	let p = setup.begin(setup.Wish {
+		rules:_file("rules.json")?,map_:_file("maps/valley.json")?,seed:7,rate:20,ways:-1,
+		host:none,script:rule_scripts.scripts(),delay:0,record:true,role:run.Role.Offline
+	})?
+	let g = p.g
+	let f = g.core.native.entries[0].fields
+	let defaults = tour.setup(g,data.new_object())?
+	assert len(f)==9&&tour.valid(defaults,f)&&f["towerIndex"]==-1
+	let scout = actions.units_of(g,1,int(f["scout"]))[0]
+	let tower = actions.units_of(g,2,int(f["tower"]))[0]
+	let barracks = actions.units_of(g,2,int(f["barracks"]))[0]
+	let grunts = actions.units_of(g,1,int(f["grunt"]))
+
+	// Advance vision at the ordered destinations without simulating the journey.
+	_tick(p.run)
+	let visit = pools.get(g.orders,scout).queue[0]
+	assert visit.point.x==num.of(33)&&visit.point.z==num.of(9)
+	g.transform.data[pools.row(g.transform,scout)].pos = visit.point
+	vision.sys_vision(g)
+	g.tick = 139
+	_tick(p.run)
+	assert f["step"]==1
+	g.tick = 140
+	_tick(p.run)
+	let home = pools.get(g.orders,scout).queue[0]
+	assert home.point.x==num.of(9)&&home.point.z==num.of(21)
+	g.transform.data[pools.row(g.transform,scout)].pos = home.point
+	vision.sys_vision(g)
+	g.tick = 259
+	_tick(p.run)
+	assert f["step"]==2
+	g.tick = 260
+	_tick(p.run)
+	assert f["towerIndex"]==tower.index&&f["towerGen"]==tower.gen
+	combat.sys_death(g)
+	assert !pools.has(g.unit,tower)
+	g.tick = 339
+	_tick(p.run)
+	assert f["step"]==3
+	g.tick = 340
+	let last = pools.row(g.unit,grunts[3])
+	let hp = g.unit.data[last].hp
+	g.unit.data[last].hp = num.zero()
+	_tick(p.run)
+	assert f["step"]==3&&len(game_state.trigger_state(g).messages)==2
+	g.unit.data[last].hp = hp
+	g.tick = 341
+	_tick(p.run)
+	assert f["step"]==4&&g.core.native.entries[0].valid(defaults,f)
+	for i in 0..4 {
+		let o = pools.get(g.orders,grunts[i]).queue[0]
+		assert o.type_==unit.OrderType.Attack&&o.remembered
+		assert o.target_==(i<2 ? barracks : tower)
+		assert o.point.x==num.of(i<2 ? 34 : 36)&&o.point.z==num.of(i<2 ? 6 : 12)
+	}
+	let messages = game_state.trigger_state(g).messages
+	assert len(messages)==3&&messages[1]=="Out of sight, the fort's tower fell. You still see its ghost."
+	let saved = tour.setup(g,data.new_object())?
+	saved["towerGen"] = 4294967295
+	saved["towerIndex"] = 4294967295
+	assert tour.valid(defaults,saved)
+	saved["towerGen"] += 1
+	assert !tour.valid(defaults,saved)
+	saved["towerGen"] = 0
+	saved["towerIndex"] = -2
+	assert !tour.valid(defaults,saved)
+	saved["towerIndex"] = -1
+	saved["step"] = 5
+	assert !tour.valid(defaults,saved)
+	saved["step"] = 0
+	saved["player"] = 2
+	assert !tour.valid(defaults,saved)
+}
+
+test "fog tour rejects a missing type during setup" {
+	let p = setup.begin(setup.Wish {
+		rules:"{\"types\":{\"scout\":{\"hp\":20},\"grunt\":{\"hp\":40},\"barracks\":{\"hp\":100}}}",
+		map_:"{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}]}",
+		seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:false,role:run.Role.Offline
+	})?
+	if let _ = tour.setup(p.g,data.new_object()) { assert false } else why {
+		assert why=="native module 'fogtour': unknown type tower"
+	}
+}

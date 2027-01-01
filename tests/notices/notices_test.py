@@ -53,9 +53,9 @@ class Notices(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(content).hexdigest(), e['sha256'])
                 content = content[e['offset']:e['offset'] + e['length']]
             self.assertIn(content.decode().strip(), result)
-        for author in ['Alex Silaev', 'Loup Vaillant', 'Bruno Levy', 'Nicolas De Carli',
+        for author in ['Alex Silaev', 'Bruno Levy', 'Nicolas De Carli',
                        'Alexey Tourbin', 'Jackson L. Allan', 'Jutta Degener',
-                       'Tristan Grimmer', 'David Reid', 'Yuta Mori', 'Tino Reichardt']:
+                       'Tristan Grimmer', 'David Reid']:
             self.assertIn(author, result)
         before = out.stat().st_mtime_ns
         self.generate()
@@ -82,9 +82,12 @@ class Notices(unittest.TestCase):
 
     def test_native_plugin_and_asset_collection(self):
         exe = self.work / 'notices-test'
+        parts = [self.work / 'nemi_editor_fdg.o', self.work / 'nemi_build_fdg.o']
+        for part, name in zip(parts, ['editor', 'build']):
+            run('bash', str(ROOT / 'tools/fledge/object.sh'), str(part), name)
         run(os.environ.get('CXX', 'c++'), '-std=c++20', '-Wall', '-Wextra', '-I', str(ROOT),
-            str(ROOT / 'tests/notices/plugin_test.cpp'), str(ROOT / 'tools/nemibuild/Plugins.cpp'),
-            str(ROOT / 'engine/platform/PluginJson.cpp'), str(ROOT / 'engine/platform/Plugins.cpp'), '-o', str(exe))
+            str(ROOT / 'tests/notices/plugin_test.cpp'), str(ROOT / 'tools/nemibuild/fledge/PluginFiles.cpp'),
+            str(ROOT / 'apps/editor/fledge/BuildFiles.cpp'), *map(str, parts), '-o', str(exe))
         run(str(exe), str(ROOT), str(self.work / 'project'))
 
     def test_desktop_and_apple_bundle_rebuild(self):

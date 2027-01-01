@@ -1,0 +1,74 @@
+// The height of a surface that a person drew as a graph, near the eye where a picture of heights is too coarse.
+
+use macro_height
+use macro_hit
+use macro_look
+use macro_trace
+
+fn trace_graph(position: vec3, normal: vec3, uv: vec2, dx: vec3, dy: vec3, ux: vec2, uy: vec2, eye: vec3, front: bool, base_depth: float, view_proj: mat4, metric: vec4, relief: vec4, shape: vec4, view: vec4, dense_authored: bool) -> macro_hit.Hit {
+	var result = macro_hit.missed(position, normal, uv, base_depth)
+	let on = macro_height.chart(position, normal, uv, dx, dy, ux, uy, eye, front, metric, relief, shape, view, dense_authored)
+	if !on.good { return result }
+	let known = vec3(macro_trace.relief_size(0).xy, macro_trace.relief_limits(0).x)
+	if on.dir.z<0.6||metric.x!=known.x||metric.y!=known.y||relief.w!=known.z { return result }
+	let far = min(known.z/on.dir.z, on.max_ray)
+	let fp = max(max(length(on.mx), length(on.my)), max(abs(uv.x)*metric.x+abs(on.dir.x)*far, abs(uv.y)*metric.y+abs(on.dir.y)*far)*0.0000002384185791015625)
+	let weight = macro_trace.shows(fp, on.dir.z, 0)
+	if !(weight>0.0) { return result }
+	let ray = macro_trace.trace(vec4(uv, fp, on.max_ray), vec4(on.dir, 0.0), 0)
+	if ray.hit.y==1.0 {
+		result.graph_weight = weight
+		return result
+	}
+	if ray.hit.y==2.0 {
+		let offset = on.toward*ray.hit.x
+		let clip = view_proj*vec4(position+offset, 1.0)
+		if macro_look.finite3(clip.xyz)&&macro_look.finite(clip.w)&&clip.w>0.0 {
+			var depth = clip.z/clip.w
+			if shape.z<0.5 { depth = depth*0.5+0.5 }
+			let n = normalize(on.u*ray.normal.x+on.v*ray.normal.y+on.up*ray.normal.z)
+			if depth>=0.0&&depth<=base_depth&&macro_look.finite3(n) {
+				result.position = position+offset
+				result.normal = n
+				result.uv = uv+vec2(dot(offset, on.u), dot(offset, on.v))/metric.xy
+				result.depth = depth
+				result.hit = true
+				result.by_graph = true
+				result.ray_metres = ray.hit.x
+				result.graph_weight = weight
+				result.local_footprint = fp/max(0.05, dot(ray.normal.xyz, on.dir))
+				result.visibility = 1.0
+			}
+		}
+	}
+	// Where the ray is not sure of itself the picture of heights has the pixel.
+	return result
+}
+
+// The graph near the eye, the picture of heights farther away, and between them a place on the ray between those of both.
+fn trace_both(position: vec3, normal: vec3, uv: vec2, dx: vec3, dy: vec3, ux: vec2, uy: vec2, eye: vec3, front: bool, base_depth: float, view_proj: mat4, metric: vec4, relief: vec4, shape: vec4, view: vec4, grain_cell: float, dense_authored: bool, fine_seed: u32, height_tex: texture2d) -> macro_hit.Hit {
+	let graph = trace_graph(position, normal, uv, dx, dy, ux, uy, eye, front, base_depth, view_proj, metric, relief, shape, view, dense_authored)
+	let weight = graph.graph_weight
+	if weight>=1.0 { return graph }
+	let picture = macro_height.trace_height(position, normal, uv, dx, dy, ux, uy, eye, front, base_depth, view_proj, metric, relief, shape, view, grain_cell, dense_authored, fine_seed, height_tex)
+	if !(weight>0.0)||!picture.trace_complete||!picture.hit&&!graph.hit { return picture }
+	let place = mix(picture.position, graph.position, weight)
+	let clip = view_proj*vec4(place, 1.0)
+	if !macro_look.finite3(clip.xyz)||!macro_look.finite(clip.w)||clip.w<=0.0 { return picture }
+	var depth = clip.z/clip.w
+	if shape.z<0.5 { depth = depth*0.5+0.5 }
+	if !(depth>=0.0&&depth<=base_depth) { return picture }
+	var result = picture
+	result.ray_metres = clamp(picture.ray_metres+(graph.ray_metres-picture.ray_metres)*weight, min(picture.ray_metres, graph.ray_metres), max(picture.ray_metres, graph.ray_metres))
+	result.position = place
+	result.uv = mix(picture.uv, graph.uv, weight)
+	result.depth = depth
+	result.hit = result.ray_metres>0.0
+	result.normal = graph.normal
+	result.by_graph = graph.by_graph
+	result.graph_weight = weight
+	let fp = max(length(ux*metric.xy), length(uy*metric.xy))
+	result.local_footprint = mix(select(fp, picture.local_footprint, picture.hit), select(fp, graph.local_footprint, graph.hit), weight)
+	result.visibility = mix(picture.visibility, graph.visibility, weight)
+	return result
+}

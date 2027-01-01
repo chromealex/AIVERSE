@@ -1,0 +1,85 @@
+// The square of a town, the four servers that share it, and its people
+use solids
+
+const SERVERS = 4
+const REACH = 3 // regions from the middle to the edge
+const REGION: f32 = 8.0 // metres
+const _OFF = 0x6b7076
+const _PERSON = 6 // numbers of one person: x, z, yaw, phase of the step, server, size
+
+fn _colour(server: int) -> int { return server==0 ? 0x3d8fe0 : server==1 ? 0xe8862e : server==2 ? 0x35b36b : 0xc45ad0 }
+
+fn _paint(up: [int], server: int, glow: f32) -> solids.Paint {
+	return up[server]!=0 ? solids.paint(_colour(server), glow, 1.0, 0.35) : solids.paint(_OFF, 0.0, 1.0, 0.35)
+}
+
+fn _mix(c, shift: int) -> int { return int(f32(c>>shift&255)*0.42+87.0)<<shift }
+
+fn _owner(owners: [int], x, z: int) -> int { return owners[(x+REACH)*REACH*2+z+REACH] }
+
+// `owners`: the server of each region, `up`: 1 for each server that runs, `people`: rows of numbers
+fn picture(s: solids.Solids, owners, up: [int], tick: int, people: [f32]) {
+	_square(s, owners, up)
+	_servers(s, up, tick)
+	_people(s, up, people)
+}
+
+fn _square(s: solids.Solids, owners, up: [int]) {
+	let half: f32 = f32(REACH)*REGION
+	solids.box(s, vec3(0.0, -0.12, 0.0), vec3(half*2.0+1.2, 0.2, half*2.0+1.2), solids.paint(0x55534e, 0.0, 1.0, 0.15))
+	for x in -REACH..REACH {
+		for z in -REACH..REACH {
+			let o = _owner(owners, x, z)
+			let cx: f32 = (f32(x)+0.5)*REGION
+			let cz: f32 = (f32(z)+0.5)*REGION
+			let c = up[o]!=0 ? _colour(o) : _OFF
+			solids.box(s, vec3(cx, 0.0, cz), vec3(REGION-0.12, 0.1, REGION-0.12), solids.paint(_mix(c, 16)|_mix(c, 8)|_mix(c, 0), 0.0, 1.0, 0.2))
+			// A light strip where one server ends and the next begins.
+			for i in 0..2 {
+				let dx = 1-i
+				let dz = i
+				if x+dx>=REACH||z+dz>=REACH||_owner(owners, x+dx, z+dz)==o {
+					continue
+				}
+				let w = REGION/2.0
+				let wide: f32 = dx!=0 ? 0.22 : REGION
+				let deep: f32 = dz!=0 ? 0.22 : REGION
+				solids.box(s, vec3(cx+f32(dx)*w, 0.06, cz+f32(dz)*w), vec3(wide, 0.08, deep), solids.lit(0xfff1c8, 0.8))
+			}
+		}
+	}
+}
+
+// A server stands at each corner; its lamps go out with it
+fn _servers(s: solids.Solids, up: [int], tick: int) {
+	for i in 0..SERVERS {
+		let side: f32 = f32(REACH)*REGION+2.2
+		let x: f32 = i%2!=0 ? side : -side
+		let z: f32 = i/2!=0 ? side : -side
+		solids.block(s, vec3(x, 2.6, z), vec3(2.4, 5.2, 2.4), solids.paint(0x2b3038, 0.0, 1.0, 0.5), 0.0, 0.15)
+		for k in 0..6 {
+			let lit = up[i]!=0&&(tick/3+k*5+i)%7!=0
+			for each_d in solids.SIDES {
+				let d: f32 = each_d
+				solids.box(s, vec3(x, 0.8+f32(k)*0.75, z+d*1.21), vec3(1.8, 0.34, 0.06), solids.paint(lit ? _colour(i) : 0x3a3f46, lit ? 0.9 : 0.0, 1.0, 0.4))
+				solids.box(s, vec3(x+d*1.21, 0.8+f32(k)*0.75, z), vec3(0.06, 0.34, 1.8), solids.paint(lit ? _colour(i) : 0x3a3f46, lit ? 0.9 : 0.0, 1.0, 0.4))
+			}
+		}
+		solids.block(s, vec3(x, 5.35, z), vec3(2.6, 0.3, 2.6), _paint(up, i, 0.25), 0.0, 0.1)
+	}
+}
+fn _people(s: solids.Solids, up: [int], people: [f32]) {
+	for i in 0..len(people)/_PERSON {
+		let p = i*_PERSON
+		let before = solids.enter(s, solids.sized(vec3(people[p], 0.05, people[p+1]), people[p+2], people[p+5]))
+		let coat = _paint(up, int(people[p+4]), 0.0)
+		let dark = solids.paint(0x2c2f36, 0.0, 1.0, 0.3)
+		let skin = solids.paint(0xe9bd97, 0.0, 1.0, 0.3)
+		let swing: f32 = solids.sin(people[p+3])*0.16
+		solids.rod(s, vec3(-0.12, 0.62, 0.0), vec3(-0.12, 0.04, swing), 0.085, dark)
+		solids.rod(s, vec3(0.12, 0.62, 0.0), vec3(0.12, 0.04, -swing), 0.085, dark)
+		solids.cone(s, vec3(0.0, 0.52, 0.0), vec3(0.0, 1.62, 0.0), 0.36, coat)
+		solids.ball(s, vec3(0.0, 1.5, 0.02), 0.2, skin)
+		s.here = before
+	}
+}

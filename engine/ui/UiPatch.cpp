@@ -1,4 +1,6 @@
 #include "UiPatch.h"
+#include <cmath>
+#include <memory>
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/Decorator.h>
 #include <RmlUi/Core/ComputedValues.h>
@@ -26,29 +28,21 @@ struct Patch final : Rml::Decorator {
         auto color=computed.image_color().ToPremultiplied(computed.opacity());
         const float density=scale*Rml::ElementUtilities::GetDensityIndependentPixelRatio(element);
         Rml::Mesh mesh;
-        layout.visit(int(size.x),int(size.y),density,[&](int i,int j,Rect s,Rect d,float unit) {
-            if (!s.w || !s.h || !d.w || !d.h) return;
-            bool face=i==2 && j==2;
-            if (face && center==Mode::Hidden) return;
-            Axis x(face ? center : i%2 ? horizontal : Mode::Stretch,d.w,s.w,unit);
-            Axis y(face ? center : j%2 ? vertical : Mode::Stretch,d.h,s.h,unit);
-            for (int row=0;row<y.count;++row) for (int col=0;col<x.count;++col) {
-                auto u=x.span(col),v=y.span(row);
-                const int index=int(mesh.vertices.size());
-                auto vertex=[&](float px,float py,float a,float b) {
-                    Rml::Vertex vert;
-                    vert.colour=color;
-                    vert.position=offset+Rml::Vector2f(d.x+px,d.y+py);
-                    vert.tex_coord={(s.x+a*s.w)/texture.x,(s.y+b*s.h)/texture.y};
-                    mesh.vertices.push_back(vert);
-                };
-                vertex(u.start,v.start,u.uv0,v.uv0);
-                vertex(u.end,v.start,u.uv1,v.uv0);
-                vertex(u.start,v.end,u.uv0,v.uv1);
-                vertex(u.end,v.end,u.uv1,v.uv1);
-                for (int k : {0,2,1,1,2,3}) mesh.indices.push_back(index+k);
-            }
-        });
+        for (const Quad& q : layout.quads({horizontal,vertical,center},texture.x,texture.y,int(size.x),int(size.y),density)) {
+            const int index=int(mesh.vertices.size());
+            auto vertex=[&](float x,float y,float u,float v) {
+                Rml::Vertex vert;
+                vert.colour=color;
+                vert.position=offset+Rml::Vector2f(x,y);
+                vert.tex_coord={u,v};
+                mesh.vertices.push_back(vert);
+            };
+            vertex(q.left,q.top,q.u0,q.v0);
+            vertex(q.right,q.top,q.u1,q.v0);
+            vertex(q.left,q.bottom,q.u0,q.v1);
+            vertex(q.right,q.bottom,q.u1,q.v1);
+            for (int k : {0,2,1,1,2,3}) mesh.indices.push_back(index+k);
+        }
         if (mesh.indices.empty()) return 0;
         auto* geometry=new Rml::Geometry(element->GetRenderManager()->MakeGeometry(std::move(mesh)));
         return reinterpret_cast<Rml::DecoratorDataHandle>(geometry);

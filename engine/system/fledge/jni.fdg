@@ -1,0 +1,249 @@
+// Java from Fledge: the table of functions that the virtual machine of Android gives to native code. Classes, objects and methods are addresses.
+// Arguments of a method go in a list of numbers, a cell for each. GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// Places in the table of JavaVM and of JNIEnv (jni.h)
+const ATTACH = 4
+const DETACH = 5
+const GET_ENV = 6
+const FIND_CLASS = 6
+const EXCEPTION = 15
+const CLEAR = 17
+const PUSH_FRAME = 19
+const POP_FRAME = 20
+const NEW_GLOBAL = 21
+const DELETE_GLOBAL = 22
+const DELETE_LOCAL = 23
+const NEW_OBJECT = 30
+const IS_A = 32
+const OBJECT_CLASS = 31
+const GET_METHOD = 33
+const OBJECT_METHOD = 36
+const BOOL_METHOD = 39
+const INT_METHOD = 51
+const VOID_METHOD = 63
+const GET_STATIC_METHOD = 113
+const STATIC_OBJECT_METHOD = 116
+const STATIC_BOOL_METHOD = 119
+const NEW_WIDE = 163
+const WIDE_LENGTH = 164
+const NEW_TEXT = 167
+const GET_TEXT = 169
+const RELEASE_TEXT = 170
+const LENGTH = 171
+const NEW_ARRAY = 172
+const GET_ITEM = 173
+const SET_ITEM = 174
+const NEW_BYTES = 176
+const NEW_INTS = 179
+const NEW_LONGS = 180
+const GET_BYTES = 200
+const SET_BYTES = 208
+const SET_INTS = 211
+const SET_LONGS = 212
+const GET_WIDE = 220
+const HAS_EXCEPTION = 228
+
+const JNI_1_6 = 0x10006
+
+fn _table(of: long, i: int, a, b, c, d: long) -> long { return native.table(of, i, a, b, c, d) }
+
+// The virtual machine of this program, 0 for none (Android 12 and later tell it)
+fn machine() -> long {
+	let ask = native.symbol(native.library(["libnativehelper.so", "libart.so"]), "JNI_GetCreatedJavaVMs")
+	let out: [long] = [0]
+	let n: [int] = [0]
+	if ask==0||native.small(native.call(ask, native.at_longs(out), 1, native.at_ints(n), 0, 0))!=0||n[0]<=0 { return 0 }
+	return out[0]
+}
+
+// What a thread needs for all calls below, 0 when there is no Java. A thread that Java does not know is made known to it.
+fn env(vm: long) -> long {
+	if vm==0 { return 0 }
+	let out: [long] = [0]
+	if native.small(_table(vm, GET_ENV, native.at_longs(out), JNI_1_6, 0, 0))==0 { return out[0] }
+	return native.small(_table(vm, ATTACH, native.at_longs(out), 0, 0, 0))==0 ? out[0] : 0
+}
+
+// A thread that ends must say so.
+fn leave(vm: long) { if vm!=0 { _table(vm, DETACH, 0, 0, 0, 0) } }
+
+fn class_of(e, o: long) -> long { return _table(e, OBJECT_CLASS, o, 0, 0, 0) }
+
+fn class(e: long, name: str) -> long {
+	let s = native.text(name)
+	return _table(e, FIND_CLASS, native.at_bytes(s), 0, 0, 0)
+}
+
+fn _find(e: long, what: int, of: long, name, kind: str) -> long {
+	let s = native.text(name)
+	let k = native.text(kind)
+	return _table(e, what, of, native.at_bytes(s), native.at_bytes(k), 0)
+}
+
+fn method(e, of: long, name, kind: str) -> long { return _find(e, GET_METHOD, of, name, kind) }
+
+fn static_method(e, of: long, name, kind: str) -> long { return _find(e, GET_STATIC_METHOD, of, name, kind) }
+
+// Calls of a method that gives an object, a number or nothing
+fn object(e, o, m: long, arguments: [long]) -> long { return m==0 ? 0 : _table(e, OBJECT_METHOD, o, m, native.at_longs(arguments), 0) }
+
+fn number(e, o, m: long, arguments: [long]) -> int { return native.small(_table(e, INT_METHOD, o, m, native.at_longs(arguments), 0)) }
+
+fn yes(e, o, m: long, arguments: [long]) -> bool { return _table(e, BOOL_METHOD, o, m, native.at_longs(arguments), 0)&0xff!=0 }
+
+fn static_yes(e, of, m: long, arguments: [long]) -> bool { return _table(e, STATIC_BOOL_METHOD, of, m, native.at_longs(arguments), 0)&0xff!=0 }
+
+fn run(e, o, m: long, arguments: [long]) { _table(e, VOID_METHOD, o, m, native.at_longs(arguments), 0) }
+
+fn static_object(e, of, m: long, arguments: [long]) -> long { return m==0 ? 0 : _table(e, STATIC_OBJECT_METHOD, of, m, native.at_longs(arguments), 0) }
+
+// The same with the name of the method, for what is asked once
+fn ask(e, o, of: long, name, kind: str, arguments: [long]) -> long { return object(e, o, method(e, of, name, kind), arguments) }
+
+fn ask_static(e, of: long, name, kind: str, arguments: [long]) -> long { return static_object(e, of, static_method(e, of, name, kind), arguments) }
+
+fn make(e, of: long, kind: str, arguments: [long]) -> long { return _table(e, NEW_OBJECT, of, method(e, of, "<init>", kind), native.at_longs(arguments), 0) }
+
+// The same with a constructor that is known
+fn make_with(e, of, m: long, arguments: [long]) -> long { return m==0 ? 0 : _table(e, NEW_OBJECT, of, m, native.at_longs(arguments), 0) }
+
+fn text(e: long, s: str) -> long {
+	let bytes = native.text(s)
+	return _table(e, NEW_TEXT, native.at_bytes(bytes), 0, 0, 0)
+}
+
+// The text of a java.lang.String, `other` for none
+fn from_text(e, s: long, other: str) -> str {
+	if s==0 { return other }
+	let at = _table(e, GET_TEXT, s, 0, 0, 0)
+	if at==0 { return other }
+	let out = native.from_text(at, 4096)
+	_table(e, RELEASE_TEXT, s, at, 0, 0)
+	return out
+}
+
+// A java.lang.String of any text. `text` above is only for text without signs beyond 0xffff.
+fn wide(e: long, s: str) -> long {
+	let units: [u16] = array(len(s)+1, 0)
+	var n = 0
+	var i = 0
+	while i<len(s) {
+		let first = int(s[i])
+		let more = first>=0xf0 ? 3 : first>=0xe0 ? 2 : first>=0xc0 ? 1 : 0
+		var c = more>0 ? first&(0x3f>>more) : first
+		i += 1
+		let end = min(i+more, len(s))
+		while i<end {
+			c = c<<6|int(s[i])&0x3f
+			i += 1
+		}
+		if c>=0x10000 {
+			units[n] = 0xd800+((c-0x10000)>>10&0x3ff)
+			units[n+1] = 0xdc00+(c&0x3ff)
+			n += 2
+		} else {
+			units[n] = c
+			n += 1
+		}
+	}
+	return _table(e, NEW_WIDE, native.at_shorts(units), n, 0, 0)
+}
+
+// The text of a java.lang.String with all its signs, `other` for none
+fn from_wide(e, s: long, other: str) -> str {
+	if s==0 { return other }
+	let n = native.small(_table(e, WIDE_LENGTH, s, 0, 0, 0))
+	let units: [u16] = array(max(n, 1), 0)
+	_table(e, GET_WIDE, s, 0, n, native.at_shorts(units))
+	let out: [u8] = array(3*n, 0)
+	var at = 0
+	var i = 0
+	while i<n {
+		var c = int(units[i])
+		i += 1
+		if c>>10==0x36&&i<n&&units[i]>>10==0x37 {
+			c = 0x10000+((c&0x3ff)<<10)+(int(units[i])&0x3ff)
+			i += 1
+		}
+		let more = c==0 ? 1 : c<0x80 ? 0 : c<0x800 ? 1 : c<0x10000 ? 2 : 3 // Java writes a zero as two bytes, and so do we
+		out[at] = more==0 ? c : (0xf00>>more+1)&0xff|c>>(6*more)
+		for k in 1..more+1 { out[at+k] = 0x80|c>>(6*(more-k))&0x3f }
+		at += more+1
+	}
+	return str(out[..at])
+}
+
+fn ints(e: long, from: [int]) -> long {
+	let out = _table(e, NEW_INTS, len(from), 0, 0, 0)
+	if out!=0 { _table(e, SET_INTS, out, 0, len(from), native.at_ints(from)) }
+	return out
+}
+
+fn longs(e: long, from: [long]) -> long {
+	let out = _table(e, NEW_LONGS, len(from), 0, 0, 0)
+	if out!=0 { _table(e, SET_LONGS, out, 0, len(from), native.at_longs(from)) }
+	return out
+}
+
+fn length(e, array: long) -> int { return array==0 ? 0 : native.small(_table(e, LENGTH, array, 0, 0, 0)) }
+
+fn item(e, array: long, i: int) -> long { return _table(e, GET_ITEM, array, i, 0, 0) }
+
+fn texts(e: long, list: [str]) -> long {
+	let out = _table(e, NEW_ARRAY, len(list), class(e, "java/lang/String"), 0, 0)
+	for i in 0..len(list) { _table(e, SET_ITEM, out, i, text(e, list[i]), 0) }
+	return out
+}
+
+// An array of bytes in Java with those at `from`
+fn bytes(e, from: long, size: int) -> long {
+	let out = _table(e, NEW_BYTES, size, 0, 0, 0)
+	if out!=0&&from!=0 { _table(e, SET_BYTES, out, 0, size, from) }
+	return out
+}
+
+fn take_bytes(e, array, to: long, size: int) { _table(e, GET_BYTES, array, 0, size, to) }
+
+// Objects live until the frame ends, or until `drop`; a kept one until `forget`.
+fn begin(e: long) { _table(e, PUSH_FRAME, 64, 0, 0, 0) }
+
+fn end(e: long) { _table(e, POP_FRAME, 0, 0, 0, 0) }
+
+fn drop(e, o: long) { if o!=0 { _table(e, DELETE_LOCAL, o, 0, 0, 0) } }
+
+fn keep(e, o: long) -> long { return o==0 ? 0 : _table(e, NEW_GLOBAL, o, 0, 0, 0) }
+
+fn forget(e, o: long) { if o!=0 { _table(e, DELETE_GLOBAL, o, 0, 0, 0) } }
+
+fn clear(e: long) { _table(e, CLEAR, 0, 0, 0, 0) }
+
+fn pending(e: long) -> bool { return _table(e, HAS_EXCEPTION, 0, 0, 0, 0)&0xff!=0 }
+
+// Whether something went wrong in Java since the last look: 0 no, 1 yes, 2 yes and it is an error of that class
+fn threw(e: long, name: str) -> int {
+	if !pending(e) { return 0 }
+	let t = _table(e, EXCEPTION, 0, 0, 0, 0)
+	clear(e)
+	let of = class(e, name)
+	let same = of!=0&&_table(e, IS_A, t, of, 0, 0)&0xff!=0
+	clear(e)
+	drop(e, of)
+	drop(e, t)
+	return same ? 2 : 1
+}
+
+// What went wrong in Java since the last look, "" for nothing
+fn trouble(e: long) -> str {
+	if !pending(e) { return "" }
+	let t = _table(e, EXCEPTION, 0, 0, 0, 0)
+	clear(e)
+	let of = class(e, "java/lang/Object")
+	let s = ask(e, t, of, "toString", "()Ljava/lang/String;", [])
+	clear(e)
+	let out = from_text(e, s, "java exception")
+	drop(e, s)
+	drop(e, t)
+	drop(e, of)
+	return out
+}

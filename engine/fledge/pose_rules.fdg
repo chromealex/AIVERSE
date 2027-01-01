@@ -1,0 +1,183 @@
+// Small motions by rule, on any model and without clips: waves, blows that die away, a body that leans or falls, a tower that aims, wheels
+// that steer. A rule moves a node of the pose or the whole object.
+use model_draft
+use pose
+use vector
+
+const EVENTS = 4 // render::kProcEvCount
+const _PI: f32 = 3.1415927
+
+// The numbers of these are those of render::ProcAnim.
+enum RuleMove { Place, Turn, Size }
+enum RuleWave { Sine, Bounce, Saw, Triangle, Square, Steady }
+enum RuleKind { Wave, Lean, Aim, AimUp, Fall, Ground, Steer, Wheel }
+
+value struct PoseRule {
+	node: int // -1: the whole object
+	event: int // the size follows the time since this event; -1: always the same
+	when: int // bits of the states in which it works; 0: always
+	wheel: int
+	kind: RuleKind
+	move: RuleMove
+	wave: RuleWave
+	axis_x, axis_y, axis_z: f32
+	size, often, shift, spin: f32
+	rise, decay, fade: f32
+	limit, turn_speed: f32
+	usual_speed: f32 // the size grows with the speed; 0.0: it does not
+	by_way: bool // over the way instead of the time
+	own_shift: bool // each object at another time
+}
+
+// What an object does now.
+value struct PoseNow {
+	time, seconds: f32
+	speed, way, turning, steering: f32
+	aim, aim_up: f32
+	ground_x, ground_y, ground_z: f32
+	shift: f32
+	state: int
+	aims: bool
+}
+
+// What a rule keeps of an object: render::ProcRuntime.
+value struct PoseRuleState {
+	weight, aim, aim_up: f32
+	x, y, z, w: f32
+}
+
+// Into the half circle to both sides.
+fn _angle(a: f32) -> f32 {
+	var out = a
+	while out>_PI { out -= 2.0*_PI }
+	while out<-_PI { out += 2.0*_PI }
+	return out
+}
+
+fn _between(x, low, high: f32) -> f32 {
+	return min(max(x, low), high)
+}
+
+fn _towards(x, target, step: f32) -> f32 {
+	return abs(target-x)<=step ? target : x+(target>x ? step : -step)
+}
+
+// How strong a blow still is.
+fn _strength(r: PoseRule, ages: [f32]) -> f32 {
+	if r.event<0||r.event>=EVENTS { return 1.0 }
+	let age = ages[r.event]
+	if age>=100000000.0 { return 0.0 }
+	if r.kind==RuleKind.Fall { return _between(age/max(r.decay, 0.01), 0.0, 1.0) }
+	return age<r.rise ? age/max(r.rise, 0.0001) : exp(-(age-r.rise)*r.decay)
+}
+
+fn _wave(kind: RuleWave, x: f32) -> f32 {
+	let part = x-floor(x)
+	return match kind {
+		Sine => sin(2.0*_PI*x)
+		Bounce => abs(sin(_PI*x))
+		Saw => part*2.0-1.0
+		Triangle => 1.0-4.0*abs(part-0.5)
+		Square => part<0.5 ? 1.0 : -1.0
+		Steady => 1.0
+	}
+}
+
+// How far a rule moves, and by what angle.
+value struct _Far {
+	by, angle: f32
+}
+
+fn _far(r: PoseRule, now: PoseNow, lifts: [f32], strength, weight, aim: f32) -> _Far {
+	match r.kind {
+		Aim => return _Far { by: aim, angle: aim }
+		AimUp => return _Far { by: aim, angle: aim }
+		Lean => {
+			let v: f32 = _between(now.turning*r.size, -r.limit, r.limit)*weight
+			return _Far { by: v, angle: v }
+		}
+		Steer => {
+			let v = _between(now.steering*r.size, -r.limit, r.limit)
+			return _Far { by: v, angle: v }
+		}
+		Wheel => return _Far { by: r.wheel>=0&&r.wheel<len(lifts) ? lifts[r.wheel]*r.size : 0.0, angle: 0.0 }
+		Fall => {
+			let v: f32 = r.size*strength*strength*weight
+			return _Far { by: v, angle: v }
+		}
+		_ => {
+			let x = r.by_way ? now.way : now.time
+			let own: f32 = r.own_shift ? now.shift : 0.0
+			var size: f32 = r.size*strength*weight
+			if r.usual_speed>0.0 { size *= min(now.speed/max(r.usual_speed, 0.001), 2.0) }
+			let v: f32 = size*_wave(r.wave, x*r.often+r.shift+own)
+			return _Far { by: v, angle: v+r.spin*x }
+		}
+	}
+}
+
+fn _turned(own: mat4, turn: vec4) -> mat4 {
+	return own*vector.rotation(turn)
+}
+
+// Lays an object on the slope below it, not at once.
+fn _on_ground(r: PoseRule, now: PoseNow, s: PoseRuleState, weight: f32) -> vec4 {
+	let slope = pose.direction(vec3(now.ground_x, now.ground_y, now.ground_z))
+	let axis = cross(vec3(0.0, 1.0, 0.0), slope)
+	let long = sqrt(dot(axis, axis))
+	let size: f32 = r.size>0.0 ? r.size : 1.0
+	let target: vec4 = long>0.00001 ? pose.around(axis*(1.0/long), atan2(long, slope.y)*size*weight) : vec4(0.0, 0.0, 0.0, 1.0)
+	return pose.between(vec4(s.x, s.y, s.z, s.w), target, min(1.0, now.seconds*(r.turn_speed>0.0 ? r.turn_speed : 8.0)))
+}
+
+// Does the rules one after the other. `object` is the matrix of the whole object, `ages` has the seconds since each event, `lifts` how far
+// each wheel is up.
+fn apply(rules: [PoseRule], now: PoseNow, ages, lifts: [f32], states: [PoseRuleState], rows: [pose.Row], object: mat4) -> mat4 {
+	let nodes = len(rows)
+	var all = object
+	for i in 0..len(rules) {
+		let r = rules[i]
+		var s = states[i]
+		let on = r.when==0||(now.state&r.when)!=0
+		s.weight = _towards(s.weight, on ? 1.0 : 0.0, r.fade>0.0 ? now.seconds/r.fade : 1.0)
+		if r.kind==RuleKind.Aim||r.kind==RuleKind.AimUp {
+			let wanted: f32 = now.aims ? _between(_angle(r.kind==RuleKind.Aim ? now.aim : now.aim_up), -r.limit, r.limit) : 0.0
+			let left = _angle(wanted-s.aim)
+			let step = r.turn_speed*now.seconds
+			s.aim = abs(left)<=step ? wanted : s.aim+(left>0.0 ? step : -step)
+		}
+		let at = r.node
+		if r.kind==RuleKind.Ground {
+			let turn = _on_ground(r, now, s, s.weight)
+			s.x = turn.x
+			s.y = turn.y
+			s.z = turn.z
+			s.w = turn.w
+			states[i] = s
+			if at>=0&&at<nodes {
+				rows[at].turn = model_draft.unit_turn(vector.quat_mul(turn, rows[at].turn))
+			} else if at<0 {
+				all = _turned(all, turn)
+			}
+			continue
+		}
+		states[i] = s
+		if r.kind==RuleKind.Wave&&s.weight<=0.0&&r.spin==0.0||at>=nodes { continue }
+		let far = _far(r, now, lifts, _strength(r, ages), s.weight, s.aim)
+		let axis = vec3(r.axis_x, r.axis_y, r.axis_z)
+		if at<0 {
+			all = match r.move {
+				Place => all*vector.translation(axis*far.by)
+				Turn => _turned(all, pose.around(axis, far.angle))
+				Size => all*vector.scaling(vec3(1.0)+axis*far.by)
+			}
+			continue
+		}
+		match r.move {
+			Place => rows[at].place = rows[at].place+axis*far.by
+			Turn => rows[at].turn = model_draft.unit_turn(vector.quat_mul(rows[at].turn, pose.around(axis, far.angle)))
+			Size => rows[at].size = rows[at].size*(vec3(1.0)+axis*far.by)
+		}
+	}
+	return all
+}

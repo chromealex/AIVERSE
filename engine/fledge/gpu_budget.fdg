@@ -1,0 +1,173 @@
+// How much of a device the users of it may take together: bytes of memory, work in the background, work for the picture. The rows belong to
+// the caller, start with zeros, and are used on the thread of the device only. None of it measures the GPU.
+
+const NEVER: long = 9223372036854775807 // a fence that does not come: what waits for it is held as long as the ledger lives
+
+// ---- memory
+// Bytes are reserved before they are allocated and retired when their owner lets go; those that the GPU may still read are held until it has
+// passed the fence. `held` has pairs of a fence and bytes, with the oldest first.
+
+const LIMIT = 0 // 0: none
+const ACTIVE = 1
+const RETIRING = 2
+const PEAK = 3
+const DENIED = 4
+const HELD = 5 // pairs in `held`
+const MEMORY_ROW = 6
+
+fn reserve(s: [long], bytes, most: long) -> bool {
+	let total = s[ACTIVE]+s[RETIRING]
+	let limit = s[LIMIT]!=0 ? min(s[LIMIT], most) : most
+	if bytes<=0||total>limit||bytes>limit-total {
+		s[DENIED] += 1
+		return false
+	}
+	s[ACTIVE] += bytes
+	s[PEAK] = max(s[PEAK], total+bytes)
+	return true
+}
+
+// `fence` 0: the GPU has never seen them. False: `held` needs room for one more pair, and nothing has happened.
+fn retire(s, held: [long], bytes, fence: long) -> bool {
+	if bytes<=0||bytes>s[ACTIVE] { return true }
+	if fence!=0 {
+		var at = int(s[HELD])
+		while at>0&&held[2*at-2]>fence { at -= 1 }
+		if at>0&&held[2*at-2]==fence {
+			held[2*at-1] += bytes
+		} else {
+			if 2*int(s[HELD])+2>len(held) { return false }
+			for i in 0..int(s[HELD])-at {
+				let to = 2*(int(s[HELD])-i)
+				held[to] = held[to-2]
+				held[to+1] = held[to-1]
+			}
+			held[2*at] = fence
+			held[2*at+1] = bytes
+			s[HELD] += 1
+		}
+		s[RETIRING] += bytes
+	}
+	s[ACTIVE] -= bytes
+	return true
+}
+
+// The GPU has passed the fence `done`.
+fn collect(s, held: [long], done: long) {
+	let n = int(s[HELD])
+	var gone = 0
+	while gone<n&&held[2*gone]!=NEVER&&held[2*gone]<=done {
+		s[RETIRING] -= held[2*gone+1]
+		gone += 1
+	}
+	if gone==0 { return }
+	for i in 2*gone..2*n { held[i-2*gone] = held[i] }
+	s[HELD] = n-gone
+}
+
+// ---- work in the background
+// One piece at a time for the whole device, not in every frame, and only so many in a window of frames. It counts even if it is not sent then.
+
+const ACCEPTED = 0 // the first eight are counts of the answers and the last piece that was accepted
+const INVALID = 1
+const BUSY = 2
+const TOO_SOON = 3
+const EXHAUSTED = 4
+const LAST_FRAME = 5
+const LAST_FENCE = 6
+const WINDOW = 7 // its first frame
+const TRIED = 8 // in this window
+const BACKGROUND_ROW = 9
+
+const GAP = 8 // frames from one piece to the next
+const WINDOW_FRAMES = 128
+const WINDOW_PIECES = 16
+const MOST_WORK = 65536
+const MOST_READ = 524288 // bytes
+
+// The answer is the place of its count: ACCEPTED ... EXHAUSTED.
+fn background(s: [long], frame, fence, done, work, bytes: long) -> int {
+	let answer = _background(s, frame, fence, done, work, bytes)
+	s[answer] += 1
+	return answer
+}
+
+fn _background(s: [long], frame, fence, done, work, bytes: long) -> int {
+	if frame<=0||fence<=0||fence<=done||work<=0||work>MOST_WORK||bytes<=0||bytes>MOST_READ { return INVALID }
+	if frame<s[LAST_FRAME]||fence<s[LAST_FENCE] { return INVALID }
+	if s[LAST_FENCE]!=0&&done<s[LAST_FENCE] { return BUSY }
+	if s[LAST_FRAME]!=0&&frame-s[LAST_FRAME]<GAP { return TOO_SOON }
+	if s[WINDOW]==0||frame-s[WINDOW]>=WINDOW_FRAMES {
+		s[WINDOW] = frame
+		s[TRIED] = 0
+	}
+	if s[TRIED]>=WINDOW_PIECES { return EXHAUSTED }
+	s[TRIED] += 1
+	s[LAST_FRAME] = frame
+	s[LAST_FENCE] = fence
+	return ACCEPTED
+}
+
+// ---- work for the picture
+// What the views of one frame may ask of the guards that compare ranges of a scene one after another. A view that fails gives nothing back.
+
+const FRAME = 0
+const FENCE = 1
+const USED = 2 // then four: items, slots of commands, nodes, pairs of ranges
+const PICTURE_ROW = 6
+
+const MOST_ITEMS = 16
+const MOST_SLOTS = 1024
+const MOST_NODES = 262144
+const MOST_PAIRS = 131072
+
+const TAKEN = 0
+const REFUSED = 1 // it makes no sense
+const FULL = 2 // for this frame
+
+fn picture(s: [long], frame, fence, done, items, slots, nodes, pairs: long) -> int {
+	if frame<=0||fence<=0||fence<=done||items<=0||slots<=0||nodes<=0||frame<s[FRAME]||fence<s[FENCE] { return REFUSED }
+	if frame==s[FRAME] ? fence!=s[FENCE] : fence<=s[FENCE] { return REFUSED }
+	if frame!=s[FRAME] {
+		s[FRAME] = frame
+		s[FENCE] = fence
+		for i in 0..4 { s[USED+i] = 0 }
+	}
+	if items>MOST_ITEMS-s[USED]||slots>MOST_SLOTS-s[USED+1]||nodes>MOST_NODES-s[USED+2]||pairs>MOST_PAIRS-s[USED+3] { return FULL }
+	s[USED] += items
+	s[USED+1] += slots
+	s[USED+2] += nodes
+	s[USED+3] += pairs
+	return TAKEN
+}
+
+test "bytes are held until their fence has passed" {
+	let s: [long] = array(MEMORY_ROW, 0)
+	let held: [long] = array(4, 0)
+	s[LIMIT] = 100
+	assert reserve(s, 60, NEVER)&&reserve(s, 40, NEVER)&&!reserve(s, 1, NEVER)
+	assert retire(s, held, 30, 9)&&retire(s, held, 10, 5)&&retire(s, held, 5, 9)
+	assert !retire(s, held, 5, 7)&&s[ACTIVE]==55
+	collect(s, held, 8)
+	assert s[RETIRING]==35&&s[HELD]==1&&held[0]==9
+	assert retire(s, held, 5, NEVER)
+	collect(s, held, NEVER)
+	assert s[RETIRING]==5&&s[PEAK]==100&&s[DENIED]==1
+}
+
+test "one piece of work in the background at a time" {
+	let s: [long] = array(BACKGROUND_ROW, 0)
+	assert background(s, 1, 1, 0, 10, 10)==ACCEPTED
+	assert background(s, 9, 9, 0, 10, 10)==BUSY
+	assert background(s, 5, 5, 1, 10, 10)==TOO_SOON
+	assert background(s, 9, 9, 1, 10, 0)==INVALID
+	assert background(s, 9, 9, 1, 10, 10)==ACCEPTED&&s[ACCEPTED]==2
+}
+
+test "a frame has so much work for its picture" {
+	let s: [long] = array(PICTURE_ROW, 0)
+	assert picture(s, 1, 1, 0, 16, 32, 100, 0)==TAKEN
+	assert picture(s, 1, 1, 0, 1, 1, 1, 0)==FULL
+	assert picture(s, 1, 2, 0, 1, 1, 1, 0)==REFUSED
+	assert picture(s, 2, 2, 1, 1, 1, 1, 0)==TAKEN&&s[USED]==1
+}

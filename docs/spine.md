@@ -11,7 +11,7 @@ triangle up to the end slot is cut against them, uvs from barycentric coordinate
 mix), deform (meshes, clipping and path vertices), draw order and events with stepped / linear / bezier curves,
 and an `AnimationState` with crossfades (`defaultMix`, per pair), queues and events. Not drawn (a warning on
 load): sequences, dark colors. Rendering goes through the RHI with premultiplied alpha (GLSL + MSL in
-`SpineShaders.h`): normal, additive (alpha written 0), multiply (`dst * (src + 1 - a)`) and screen
+`engine/compute/shaders/flat_quads.fdg`): normal, additive (alpha written 0), multiply (`dst * (src + 1 - a)`) and screen
 (`gfx::BlendMode::Screen`: ONE, 1 - srcColor, as the Spine runtimes; GL and Metal).
 
 Binary skeletons (`.skel` / `.skel.bytes`, Spine 4.0) are converted to JSON first — exactly, the whole file is

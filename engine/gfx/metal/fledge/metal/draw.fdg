@@ -1,0 +1,574 @@
+// Passes and draws. What a pass sets comes from C++ as a list, see `play`.
+use metal/api as m
+use metal/assets
+use metal/buffers
+use metal/frame
+use metal/shaders
+use metal/state as s
+use metal/textures
+use metal/timing
+use objc
+
+fn _fault(d: s.Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+// ---- passes
+
+const TARGET = 11 // values of a target: texture, level, layer, clear, 4 floats, texture to resolve into, its level, its layer
+const FIRST_TARGET = 2
+
+fn _target_ok(t: s.Texture, level, layer: int, depth: bool) -> bool {
+	if level<0||layer<0||level>=t.levels||layer>=t.layers||t.usage&m.USE_TARGET==0||(t.format==s.DEPTH)!=depth { return false }
+	if t.dimension==s.D1||t.dimension==s.D3 { return false }
+	return depth||t.format==s.RGBA8||t.format==s.RGBA8_SRGB||t.format==s.RGBA16F||t.format==s.RGBA32F&&t.samples==1
+}
+
+fn _resolve_ok(from, to: s.Texture, level, layer, w, h: int) -> bool {
+	if from.samples<=1||to.samples!=1||to.native!=from.native||to.usage&m.USE_TARGET==0||to.dimension==s.D1||to.dimension==s.D3 { return false }
+	return level>=0&&level<to.levels&&layer>=0&&layer<to.layers&&max(1, to.w>>level)==w&&max(1, to.h>>level)==h
+}
+
+struct Seen {
+	wrong: str
+	w: int
+	h: int
+	samples: int
+	format: int
+}
+
+fn _look(d: s.Device, row: ptr, colors: int) -> Seen {
+	let all = Seen { wrong: "", w: 0, h: 0, samples: 0, format: s.RGBA8 }
+	for i in 0..colors+1 {
+		let depth = i==colors
+		let at = FIRST_TARGET+(depth ? s.COLORS : i)*TARGET
+		let id = s.int_at(row, at)
+		if depth&&id==0 { break }
+		let size = depth ? "Metal: depth attachment size/format mismatch" : "Metal: incompatible color attachment size/format/subresource"
+		all.wrong = size
+		if !textures.has(d, id) { return all }
+		let t = d.textures[id-1]
+		let level = s.int_at(row, at+1)
+		if !_target_ok(t, level, s.int_at(row, at+2), depth) { return all }
+		let w = max(1, t.w>>level)
+		let h = max(1, t.h>>level)
+		if all.w!=0&&(all.w!=w||all.h!=h) { return all }
+		all.wrong = "Metal: mixed color formats are not supported by MRT shader policy"
+		if !depth&&i>0&&t.format!=all.format { return all }
+		all.wrong = depth ? "Metal: depth sample count differs from color" : "Metal: color attachment sample counts differ"
+		if all.samples!=0&&all.samples!=t.samples { return all }
+		all.w = w
+		all.h = h
+		all.samples = t.samples
+		if !depth { all.format = t.format }
+	}
+	for i in 0..colors {
+		let at = FIRST_TARGET+i*TARGET
+		let into = s.int_at(row, at+8)
+		if into==0 { continue }
+		all.wrong = "Metal: incompatible color resolve target"
+		if !textures.has(d, into) { return all }
+		if !_resolve_ok(d.textures[s.int_at(row, at)-1], d.textures[into-1], s.int_at(row, at+9), s.int_at(row, at+10), all.w, all.h) { return all }
+	}
+	all.wrong = all.w<1 ? "Metal: render-target pass without targets" : ""
+	return all
+}
+
+fn _open(d: s.Device, about: objc.id) -> bool {
+	timing.attach_pass(d, about)
+	let encoder = m.render_encoder(d.cmd, about)
+	d.pipeline = 0
+	d.mesh_bound = false
+	s.clear_bindings(d)
+	s.enter(d, encoder)
+	if objc.is_nil(encoder) { return false }
+	timing.label(d, encoder)
+	m.set_winding(encoder, m.WINDING_COUNTER_CLOCKWISE)
+	return true
+}
+
+fn _new_pass() -> objc.id { return m.pass_descriptor(objc.cls("MTLRenderPassDescriptor")) }
+
+fn _clear_to(a: objc.id, row: ptr, at: int) {
+	m.set_clear_color(a, f64(s.float_at(row, at)), f64(s.float_at(row, at+1)), f64(s.float_at(row, at+2)), f64(s.float_at(row, at+3)))
+}
+
+// Row: number of colours, depth value, then TARGET values for each of 4 colours and the depth. C++ has checked the numbers.
+fn begin_targets(d: s.Device, row: ptr) -> bool {
+	if !s.between(d) { return _fault(d, "Metal: invalid render target pass or an encoder is already active") }
+	let colors = s.int_at(row, 0)
+	let all = _look(d, row, colors)
+	if all.wrong!="" { return _fault(d, all.wrong) }
+	let about = _new_pass()
+	for i in 0..colors {
+		let at = FIRST_TARGET+i*TARGET
+		let a = m.at_index(m.colors(about), i)
+		let into = s.int_at(row, at+8)
+		m.set_texture(a, d.textures[s.int_at(row, at)-1].tex)
+		m.set_level(a, s.at(row, at+1))
+		m.set_slice(a, s.at(row, at+2))
+		m.set_load(a, s.flag_at(row, at+3) ? m.LOAD_CLEAR : m.LOAD_KEEP)
+		m.set_store(a, into!=0 ? m.STORE_RESOLVE : m.STORE_KEEP)
+		if into!=0 {
+			m.set_resolve_texture(a, d.textures[into-1].tex)
+			m.set_resolve_level(a, s.at(row, at+9))
+			m.set_resolve_slice(a, s.at(row, at+10))
+		}
+		_clear_to(a, row, at+4)
+	}
+	let at = FIRST_TARGET+s.COLORS*TARGET
+	if s.at(row, at)!=0 {
+		let a = m.depth_attachment(about)
+		m.set_texture(a, d.textures[s.int_at(row, at)-1].tex)
+		m.set_level(a, s.at(row, at+1))
+		m.set_slice(a, s.at(row, at+2))
+		m.set_load(a, s.flag_at(row, at+3) ? m.LOAD_CLEAR : m.LOAD_KEEP)
+		m.set_store(a, m.STORE_KEEP)
+		m.set_clear_depth(a, f64(s.float_at(row, 1)))
+	}
+	if !_open(d, about) { return _fault(d, "Metal: MRT render encoder creation failed") }
+	d.pass_w = all.w
+	d.pass_h = all.h
+	d.pass_samples = all.samples
+	d.pass_colors = colors
+	d.pass_format = all.format
+	d.hdr = colors>0&&all.format==s.RGBA16F
+	return true
+}
+
+// Row: colour, depth, clear colour, clear depth, 4 floats, depth value. No targets: the screen.
+fn begin_pass(d: s.Device, row: ptr) {
+	if d.in_icb { frame.end_icb(d) }
+	d.hdr = false
+	if !d.recording||d.in_pass||d.in_compute { return }
+	let color = s.int_at(row, 0)
+	let depth = s.int_at(row, 1)
+	let screen = color==0&&depth==0
+	var target = objc.nil()
+	var deep = d.depth
+	d.pass_w = d.fb_w
+	d.pass_h = d.fb_h
+	if screen {
+		target = frame.screen(d)
+		if objc.is_nil(target) { return }
+	} else {
+		deep = objc.nil()
+		let has_color = textures.has(d, color)
+		if textures.has(d, depth) {
+			let t = d.textures[depth-1]
+			deep = t.tex
+			d.pass_w = t.w
+			d.pass_h = t.h
+		}
+		if has_color {
+			let t = d.textures[color-1]
+			target = t.tex
+			d.pass_w = t.w
+			d.pass_h = t.h
+			d.hdr = t.format==s.RGBA16F
+		}
+	}
+	let about = _new_pass()
+	timing.sample_pass(d, about)
+	if !objc.is_nil(target) {
+		let a = m.at_index(m.colors(about), 0)
+		m.set_texture(a, target)
+		m.set_load(a, s.flag_at(row, 2) ? m.LOAD_CLEAR : screen&&d.first_pass ? m.LOAD_DONT_CARE : m.LOAD_KEEP)
+		m.set_store(a, m.STORE_KEEP)
+		_clear_to(a, row, 4)
+	}
+	let a = m.depth_attachment(about)
+	m.set_texture(a, deep)
+	m.set_load(a, s.flag_at(row, 3) ? m.LOAD_CLEAR : m.LOAD_KEEP)
+	m.set_store(a, m.STORE_KEEP)
+	m.set_clear_depth(a, f64(s.float_at(row, 8)))
+	d.pass_samples = 0
+	d.pass_colors = -1
+	_open(d, about)
+	if screen { d.first_pass = false }
+}
+
+fn end_pass(d: s.Device) {
+	if d.in_pass { m.end_encoding(d.enc) }
+	s.enter(d, objc.nil())
+	d.pass_samples = 0
+	d.pass_colors = -1
+}
+
+fn viewport(d: s.Device, x, y, w, h: int) {
+	if d.in_pass { m.set_viewport(d.enc, f64(x), f64(y), f64(w), f64(h), 0.0, 1.0) }
+}
+
+// Without a size: all of the pass. Metal takes no empty rectangles, so one outside becomes a pixel.
+fn scissor(d: s.Device, x, y, w, h: int) {
+	if !d.in_pass { return }
+	if w<=0||h<=0 {
+		m.set_scissor(d.enc, 0, 0, d.pass_w, d.pass_h)
+		return
+	}
+	let x0 = max(0, x)
+	let y0 = max(0, y)
+	let x1 = min(d.pass_w, x+w)
+	let y1 = min(d.pass_h, y+h)
+	if x1<=x0||y1<=y0 { m.set_scissor(d.enc, 0, 0, 1, 1) } else { m.set_scissor(d.enc, x0, y0, x1-x0, y1-y0) }
+}
+
+// ---- what a draw uses
+
+fn set_pipeline(d: s.Device, given: int) -> bool {
+	if !d.in_pass||!shaders.has_pipeline(d, given) { return false }
+	d.pipeline = 0
+	var id = given
+	if d.hdr&&!d.pipelines[id-1].depth_only&&d.pipelines[id-1].format!=s.RGBA16F {
+		id = shaders.for_hdr(d, id)
+		if id==0 { return false }
+	}
+	let p = d.pipelines[id-1]
+	if d.pass_samples!=0&&p.samples!=d.pass_samples {
+		return _fault(d, "Metal: pipeline sample count does not match active render target pass")
+	}
+	if d.pass_colors>=0&&(p.depth_only ? 0 : p.colors)!=d.pass_colors {
+		return _fault(d, "Metal: pipeline color output count does not match MRT pass")
+	}
+	if d.pass_colors>0&&p.format!=d.pass_format { return _fault(d, "Metal: pipeline color format does not match MRT pass") }
+	if d.pass_colors>1&&!p.same_formats { return _fault(d, "Metal: additional pipeline formats differ from MRT attachments") }
+	d.pipeline = id
+	d.mesh_bound = false
+	m.set_render_state(d.enc, p.state)
+	m.set_depth_state(d.enc, p.depth)
+	m.set_cull(d.enc, p.cull)
+	m.set_bias(d.enc, p.bias, p.slope, 0.0)
+	return true
+}
+
+fn use_vertices(d: s.Device, id: int, at: long) {
+	d.vertices = id
+	d.vertices_at = at
+	if !d.in_pass||!buffers.has(d, id) { return }
+	let b = buffers.current(d, d.buffers[id-1])
+	if d.cached&&d.vertices_bound==objc.key(b)&&d.vertices_bound_at==at { return }
+	m.set_vertex_buffer(d.enc, b, at, 0)
+	d.vertices_bound = objc.key(b)
+	d.vertices_bound_at = at
+}
+
+// Data of bones and shapes is read as textures by the vertex shader, so both stages get them. Sampler slots end at 16.
+fn _bind(d: s.Device, slot: int, texture, sampler: objc.id) {
+	if slot>=0&&slot<s.UNITS {
+		d.textures_set[slot] = texture
+		d.samplers_set[slot] = sampler
+		let same = d.textures_bound[slot]==objc.key(texture)&&(slot>=s.SAMPLERS||d.samplers_bound[slot]==objc.key(sampler))
+		if d.cached&&same { return }
+		d.textures_bound[slot] = objc.key(texture)
+		d.samplers_bound[slot] = objc.key(sampler)
+	}
+	m.set_fragment_texture(d.enc, texture, slot)
+	m.set_vertex_texture(d.enc, texture, slot)
+	if slot<s.SAMPLERS {
+		m.set_fragment_sampler(d.enc, sampler, slot)
+		m.set_vertex_sampler(d.enc, sampler, slot)
+	}
+}
+
+fn set_texture(d: s.Device, slot, id: int) {
+	if !d.in_pass||!textures.has(d, id) { return }
+	let t = d.textures[id-1]
+	_bind(d, slot, t.tex, t.sampler)
+}
+
+fn bind_view(d: s.Device, slot, view, sampler: int) -> bool {
+	if !d.in_pass||slot<0||slot>=s.SAMPLERS||view<1||view>len(d.views)||!d.views[view-1].live { return false }
+	let v = d.views[view-1]
+	if !textures.has(d, v.parent)||sampler>len(d.samplers) { return false }
+	let state = sampler>0 ? d.samplers[sampler-1].state : d.textures[v.parent-1].sampler
+	if objc.is_nil(state) { return false }
+	_bind(d, slot, v.tex, state)
+	return true
+}
+
+const UNIFORM_PAGE: long = 1048576
+
+fn _uniform_page(d: s.Device, size: long) -> s.Page {
+	let pages = d.uniforms[s.slot(d)]
+	if d.uniform_page<len(pages)&&pages[d.uniform_page].used+size>UNIFORM_PAGE { d.uniform_page++ }
+	if d.uniform_page>=len(pages) {
+		let buffer = s.new_shared(d, UNIFORM_PAGE)
+		push(pages, s.Page { buffer, mapped: objc.is_nil(buffer) ? m.pointer(0) : m.contents(buffer), used: 0, fence: d.frame })
+	}
+	let page = pages[d.uniform_page]
+	if page.fence!=d.frame { // the GPU is done with it: a slot comes back only then
+		page.fence = d.frame
+		page.used = 0
+	}
+	return page
+}
+
+fn set_uniforms(d: s.Device, slot: int, data: ptr, size: long) {
+	if !d.in_pass||size<1 { return }
+	// indirect commands do not see the bytes of an encoder, so their values are kept
+	if d.keeps_uniforms&&slot>=0&&slot<s.UNIFORM_SLOTS&&size<=s.UNIFORM_MOST {
+		m.copy(d.uniform_bytes[slot], data, size)
+		d.uniform_sizes[slot] = size
+	}
+	if slot==0 {
+		d.rows_buffer = objc.nil()
+		d.rows_bytes = size
+	}
+	if size<=4096&&!d.uniform_buffers {
+		m.set_vertex_bytes(d.enc, data, size, 1+slot)
+		m.set_fragment_bytes(d.enc, data, size, 1+slot)
+		return
+	}
+	if size>s.UNIFORM_MOST {
+		_fault(d, "uniform block exceeds device limit")
+		return
+	}
+	let page = _uniform_page(d, size)
+	if objc.is_nil(page.buffer) {
+		s.fail_device(d)
+		_fault(d, "uniform allocation failed")
+		return
+	}
+	let at = page.used
+	m.copy(m.offset(page.mapped, at), data, size)
+	m.set_vertex_buffer(d.enc, page.buffer, at, 1+slot)
+	m.set_fragment_buffer(d.enc, page.buffer, at, 1+slot)
+	if slot==0 {
+		d.rows_buffer = page.buffer
+		d.rows_at = at
+	}
+	page.used = (at+size+255)&-256
+}
+
+// ---- draws
+
+// Meshes may have used the encoder: the state of ordinary draws comes back.
+fn restore(d: s.Device, p: s.Pipeline) {
+	if d.mesh_bound {
+		m.set_render_state(d.enc, p.state)
+		d.mesh_bound = false
+	}
+}
+
+fn shape(d: s.Device, p: s.Pipeline) -> long {
+	restore(d, p)
+	return p.lines ? m.LINES : m.TRIANGLES
+}
+
+fn index_type(p: s.Pipeline) -> long { return p.index==4 ? m.INDEX_INT : m.INDEX_SHORT }
+
+fn draw(d: s.Device, count, first: long) {
+	if d.in_pass&&d.pipeline!=0 { m.draw(d.enc, shape(d, d.pipelines[d.pipeline-1]), first, count) }
+}
+
+fn draw_indexed(d: s.Device, count, first, base, instances: long) {
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.indices) { return }
+	let p = d.pipelines[d.pipeline-1]
+	let b = buffers.current(d, d.buffers[d.indices-1])
+	let bytes = p.index==4 ? 4 : 2
+	m.draw_indexed(d.enc, shape(d, p), count, index_type(p), b, d.indices_at+first*bytes, max(instances, 1), base, 0)
+}
+
+fn draw_checked(d: s.Device, count, first, base, instances: long) -> bool {
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.indices)||count<1||instances<1||!d.healthy { return false }
+	let p = d.pipelines[d.pipeline-1]
+	if s.at(p.row, s.P_ATTRIBUTES)>0&&!buffers.has(d, d.vertices) { return false }
+	let room = m.length(buffers.current(d, d.buffers[d.indices-1]))-d.indices_at
+	if p.index==0||room<0||(first+count)*p.index>room { return false }
+	draw_indexed(d, count, first, base, instances)
+	return d.healthy
+}
+
+const INDIRECT: long = 20 // bytes of DrawIndexedIndirectCommand
+
+fn draw_gpu(d: s.Device, commands: int, at: long) -> bool {
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.indices)||!buffers.has(d, commands) { return false }
+	let a = d.buffers[commands-1]
+	let i = d.buffers[d.indices-1]
+	if a.kind!=s.STORAGE||at&3!=0||at<0||at>a.size-INDIRECT||d.indices_at>i.size { return false }
+	let p = d.pipelines[d.pipeline-1]
+	m.draw_indirect(d.enc, shape(d, p), index_type(p), buffers.current(d, i), d.indices_at, buffers.current(d, a), at)
+	return true
+}
+
+fn draw_instances(d: s.Device, commands: int, at, instances, bytes: long) -> bool {
+	if !d.in_pass||!buffers.has(d, commands) { return false }
+	let b = d.buffers[commands-1]
+	if b.kind!=s.STORAGE||instances&15!=0||bytes<1||instances<0||instances>b.size||bytes>b.size-instances { return false }
+	m.set_vertex_buffer(d.enc, buffers.current(d, b), instances, 1)
+	return draw_gpu(d, commands, at)
+}
+
+// `slots`: the numbers of the commands, uint32.
+fn draw_slots(d: s.Device, commands: int, slots: ptr, count: long) -> bool {
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.indices)||!buffers.has(d, commands)||count<1 { return false }
+	let a = d.buffers[commands-1]
+	let i = d.buffers[d.indices-1]
+	if a.kind!=s.STORAGE||d.indices_at>i.size { return false }
+	let room = a.size/INDIRECT
+	for n in 0..count {
+		if long(m.get_int(slots, n))&0xFFFFFFFF>=room { return false }
+	}
+	let p = d.pipelines[d.pipeline-1]
+	let kind = shape(d, p)
+	let from = buffers.current(d, a)
+	let indices = buffers.current(d, i)
+	for n in 0..count { m.draw_indirect(d.enc, kind, index_type(p), indices, d.indices_at, from, long(m.get_int(slots, n))*INDIRECT) }
+	return true
+}
+
+// ---- mesh shaders
+
+const MESH_ROW: long = 144 // bytes of an instance
+const MESH_STRIDE = 60
+const MESH_CONSTANTS: long = 368
+const RAW_INDICES: long = 63 // of a packet without a table: its 64 vertices are enough for 21 triangles
+const MESH_THREADS: long = 32
+
+// The form of the pipeline with a mesh shader, made at its first use.
+fn _mesh_state(d: s.Device, p: s.Pipeline, rows: int) {
+	p.mesh_tried = true
+	if !d.meshes||!shaders.has_shader(d, p.shader) { return }
+	let h = d.shaders[p.shader-1]
+	if objc.is_nil(h.fragment)||h.rows!=rows { return }
+	p.mesh_rows = rows
+	let text = shaders.full(d, "#define NEMI_MESH_STAGE 1\n"+h.source, h.linear)
+	let e = s.no_error(d)
+	var library = assets.library(d, text)
+	if objc.is_nil(library)&&!d.set.strict {
+		let options = objc.new("MTLCompileOptions")
+		m.set_language(options, m.LANGUAGE_3)
+		library = m.new_library(d.device, objc.nsstr(text), options, e)
+	}
+	let mesh = m.new_function(library, objc.nsstr("mesh_main"))
+	let fragment = m.new_function(library, objc.nsstr("fs_main"))
+	if !objc.is_nil(mesh)&&!objc.is_nil(fragment) {
+		let about = objc.new("MTLMeshRenderPipelineDescriptor")
+		m.set_mesh_function(about, mesh)
+		m.set_fragment_function(about, fragment)
+		m.set_raster_samples(about, p.samples)
+		m.set_pixel_format(m.at_index(m.colors(about), 0), shaders.native_color(p.format))
+		m.set_depth_format(about, m.PF_DEPTH32_FLOAT)
+		m.set_mesh_threads(about, MESH_THREADS)
+		p.mesh_state = m.new_mesh_state(d.device, about, assets.options(d), m.pointer(0), e)
+	}
+	if objc.is_nil(p.mesh_state) {
+		let why = s.error_text(e, "")
+		if why!="" { d.host.say("[Metal mesh] "+why) }
+	}
+}
+
+fn _mesh_ok(d: s.Device, p: s.Pipeline, count, base, bytes: long) -> bool {
+	if count<1||count%3!=0||base<0||bytes!=MESH_CONSTANTS||s.at(p.row, s.P_STRIDE)!=MESH_STRIDE||p.index!=4 { return false }
+	return !p.depth_only&&p.colors==1&&s.at(p.row, s.P_BLEND)==0&&s.flag_at(p.row, s.P_COLOR_WRITE)&&!p.lines
+}
+
+// Row: indices, the first, base vertex, the constants, their bytes, table of meshlets, its first, how many, instances (0: none, as many as
+// 1), bytes of the instances, where they are. C++ has seen that the uniforms of slot 0 are these instances.
+fn draw_mesh(d: s.Device, row: ptr) -> bool {
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.vertices)||!buffers.has(d, d.indices) { return false }
+	let p = d.pipelines[d.pipeline-1]
+	let count = s.at(row, 0)
+	let first = s.at(row, 1)
+	let base = s.at(row, 2)
+	if !_mesh_ok(d, p, count, base, s.at(row, 4)) { return false }
+	let instances = s.at(row, 8)
+	let size = instances>0 ? s.at(row, 9) : MESH_ROW
+	let rows = int(size/MESH_ROW)
+	if !p.mesh_tried { _mesh_state(d, p, rows) }
+	if objc.is_nil(p.mesh_state)||p.mesh_rows!=rows { return false }
+	let vertices = buffers.current(d, d.buffers[d.vertices-1])
+	var indices = buffers.current(d, d.buffers[d.indices-1])
+	let room = m.length(indices)-d.indices_at
+	if d.vertices_at>=m.length(vertices)||room<0||first+count>room/4 { return false }
+	let table = s.int_at(row, 5)
+	let start = s.at(row, 6)
+	var groups = s.at(row, 7)
+	if !buffers.has(d, table)||start+groups>d.buffers[table-1].size/16||start+groups>1073741824 { groups = 0 }
+	// Without an object shader: X counts the meshlets, Y the instances.
+	if instances>0&&(groups==0||groups*instances>0xFFFFFFFF||size>4096&&objc.is_nil(d.rows_buffer)) { return false }
+	if groups>0 { indices = buffers.current(d, d.buffers[table-1]) }
+	let at = groups>0 ? 0 : d.indices_at+first*4
+	let again = d.mesh_bound&&d.cached
+	if !again { m.set_render_state(d.enc, p.mesh_state) }
+	if !again||d.mesh_vertices!=objc.key(vertices)||d.mesh_vertices_at!=d.vertices_at {
+		m.set_mesh_buffer(d.enc, vertices, d.vertices_at, 0)
+		d.mesh_vertices = objc.key(vertices)
+		d.mesh_vertices_at = d.vertices_at
+	}
+	if !again||d.mesh_indices!=objc.key(indices)||d.mesh_indices_at!=at {
+		m.set_mesh_buffer(d.enc, indices, at, 1)
+		d.mesh_indices = objc.key(indices)
+		d.mesh_indices_at = at
+	}
+	m.set_mesh_bytes(d.enc, m.pointer(s.at(row, 3)), s.at(row, 4), 2)
+	if instances>0 {
+		if objc.is_nil(d.rows_buffer) { m.set_mesh_bytes(d.enc, m.pointer(s.at(row, 10)), size, 4) } else {
+			m.set_mesh_buffer(d.enc, d.rows_buffer, d.rows_at, 4)
+		}
+	}
+	let range = d.mesh_range
+	let begin = groups>0 ? int(start) : 0
+	if !again||range[0]!=int(count)||range[1]!=int(base)||range[2]!=begin||range[3]!=int(groups) {
+		range[0] = int(count)
+		range[1] = int(base)
+		range[2] = begin
+		range[3] = int(groups)
+		for i in 0..4 { m.put_int(d.cell, i, range[i]) }
+		m.set_mesh_bytes(d.enc, d.cell, 16, 3)
+	}
+	d.mesh_bound = true
+	let packets = groups>0 ? groups : (count+RAW_INDICES-1)/RAW_INDICES
+	m.draw_mesh(d.enc, packets, max(instances, 1), 1, 1, 1, 1, MESH_THREADS, 1, 1)
+	d.mesh_draws++
+	if groups>0 { d.mesh_tables++ }
+	return true
+}
+
+// ---- lists of what C++ wants to set and draw
+
+// The first value of a command is its kind | x<<32, two more follow. A call from C++ costs about as much as a small operation, so many
+// commands come with one: before any other operation, and when the list is full.
+const PIPELINE = 0 // x: pipeline
+const TEXTURE = 1 // slot, texture
+const UNIFORMS = 2 // slot, data, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
+const LABEL = 7 // 0, the name of the encoders that follow
+const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+const UPDATE = 10 // buffer, where, bytes | writes joined to it<<20 | start<<32
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn play(d: s.Device, list: ptr, count: int) {
+	for i in 0..count {
+		let head = s.at(list, 3*i)
+		let x = _high(head)
+		let a = s.at(list, 3*i+1)
+		let b = s.at(list, 3*i+2)
+		match int(head&15) {
+			PIPELINE => set_pipeline(d, x)
+			TEXTURE => set_texture(d, x, int(a))
+			UNIFORMS => set_uniforms(d, x, m.pointer(a), b)
+			VERTICES => use_vertices(d, x, a)
+			INDICES => _use_indices(d, x, a)
+			DRAW => draw(d, head>>32&0xFFFFFFFF, a)
+			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, b, a>>32&0xFFFFFFFF)
+			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
+			SCISSOR => scissor(d, _low(a), _high(a), _low(b), _high(b))
+			LABEL => d.times.label = a
+			_ => buffers.update_joined(d, x, m.pointer(a), b)
+		}
+	}
+}
+
+fn _use_indices(d: s.Device, id: int, at: long) {
+	d.indices = id
+	d.indices_at = at
+}

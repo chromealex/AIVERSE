@@ -1,0 +1,162 @@
+// Platforms that go from place to place and carry those who stand on them (nemilib/mechanics/Platforms.h). They stop for a while where they arrive and
+// never for what is in their way.
+use handling as hands
+use real
+use space
+
+const LEFT = 25
+const ARRIVED = 26
+const ABOARD = 27
+const OFF = 28
+
+const LOOP = 0
+const BACK_AND_FORTH = 1
+const ONCE = 2
+
+// A platform: id, kind of its way, first and end of its places, of its waits, 1 if it calls itself otherwise; half, speed.
+const PLATFORM = 7
+const PLATFORM_NUMBERS = 4
+
+// How it goes: id, next place, until when it waits, 1 or -1 for the direction, 1 for active, 1 for waiting, 1 for done, first and end of its riders;
+// where it is, how fast, how far it came in the last tick.
+const GOES = 9
+const GOES_NUMBERS = 9
+
+struct Platforms[T] {
+	words: [long]
+	numbers, places: [T]
+	waits: [long]
+}
+
+struct Going[T] {
+	words: [long]
+	numbers: [T]
+	riders: [long]
+}
+
+fn sound_platform[T: real.Real](d: Platforms[T], i: int) -> bool {
+	let a = PLATFORM*i
+	let w = d.words
+	let n = PLATFORM_NUMBERS*i
+	let from = int(w[a+2])
+	let to = int(w[a+3])
+	let speed = d.numbers[n+3]
+	if w[a]<=0||w[a+6]!=0||!hands.sound_half(d.numbers, n)||to-from<2||to-from>256||w[a+1]<0||w[a+1]>ONCE||!(real.whole(speed, 0)<speed)||real.whole(speed, 100)<speed { return false }
+	if w[a+5]-w[a+4]!=1&&w[a+5]-w[a+4]!=long(to-from) { return false }
+	for j in int(w[a+4])..int(w[a+5]) { if d.waits[j]>hands.LONGEST { return false } }
+	for j in from..to { if !hands.limited(d.places, 3*j, hands.FAR)||j>from&&_same(d.places, j, j-1) { return false } }
+	return w[a+1]!=LOOP||!_same(d.places, from, to-1)
+}
+
+fn _same[T: real.Real](p: [T], i, j: int) -> bool = p[3*i]==p[3*j]&&p[3*i+1]==p[3*j+1]&&p[3*i+2]==p[3*j+2]
+
+fn sound_platforms[T: real.Real](d: Platforms[T]) -> bool {
+	if len(d.words)>PLATFORM*hands.MANY { return false }
+	for i in 0..len(d.words)/PLATFORM { if !sound_platform(d, i) { return false } }
+	return true
+}
+
+fn sound[T: real.Real](g: Going[T], platforms: [long]) -> bool {
+	if len(g.words)>GOES*hands.MANY { return false }
+	for i in 0..len(g.words)/GOES {
+		let a = GOES*i
+		let n = GOES_NUMBERS*i
+		let w = g.words
+		let k = hands.find(platforms, PLATFORM, w[a])
+		if k<0||w[a+1]>=platforms[PLATFORM*k+3]-platforms[PLATFORM*k+2]||w[a+3]!=1&&w[a+3]!=-1 { return false }
+		if !hands.limited(g.numbers, n, hands.FAR)||!hands.limited(g.numbers, n+3, hands.FASTEST)||!hands.limited(g.numbers, n+6, hands.FASTEST)||w[a+8]-w[a+7]>hands.MANY { return false }
+		for j in int(w[a+7])..int(w[a+8]) { if g.riders[j]<=0||j>int(w[a+7])&&g.riders[j]<=g.riders[j-1] { return false } }
+	}
+	return true
+}
+
+// One tick, in place. `orders` are platform and 1 to go; `stands` are those who stand somewhere, rising by id, and on which platform, 0 for none.
+// `aboard` gets the riders of all platforms, whose words then say which are theirs. Gives false, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](n: [T], c: [long], d: Platforms[T], g: Going[T], tick: long, dt: T, orders, stands, aboard: [long], told: hands.Told[T]) -> bool {
+	if !hands.sound(n, c)||!hands.sound_time(dt)||!sound_platforms(d)||!sound(g, d.words)||len(orders)>2*hands.MANY||len(stands)>2*hands.MANY { return false }
+	for i in 0..len(orders)/2 { if hands.find(g.words, GOES, orders[2*i])<0 { return false } }
+	let many = len(g.words)/GOES
+	let on = array(len(stands)/2, -1)
+	let starts = array(many+1, 0)
+	for i in 0..len(on) {
+		if stands[2*i]<=0||i>0&&stands[2*i-2]==stands[2*i] { return false }
+		if stands[2*i+1]==0 { continue }
+		let k = hands.find(g.words, GOES, stands[2*i+1])
+		if k<0 { return false }
+		on[i] = k
+		starts[k+1] = starts[k+1]+1
+	}
+	for i in 0..len(orders)/2 { g.words[GOES*hands.find(g.words, GOES, orders[2*i])+4] = orders[2*i+1] }
+	for i in 0..many { _go(d, hands.find(d.words, PLATFORM, g.words[GOES*i]), g, i, tick, dt, told) }
+	for i in 0..many { starts[i+1] = starts[i+1]+starts[i] }
+	for i in 0..len(on) {
+		if on[i]<0 { continue }
+		aboard[starts[on[i]]] = stands[2*i]
+		starts[on[i]] = starts[on[i]]+1
+	}
+	var from = 0
+	for i in 0..many {
+		let a = GOES*i
+		let place = hands.at(g.numbers, GOES_NUMBERS*i)
+		let to = starts[i]
+		let was = int(g.words[a+7])
+		let end = int(g.words[a+8])
+		_only(aboard, from, to, g.riders, was, end, ABOARD, g.words[a], place, told)
+		_only(g.riders, was, end, aboard, from, to, OFF, g.words[a], place, told)
+		g.words[a+8] = to
+		g.words[a+7] = from
+		from = to
+	}
+	return true
+}
+
+// Tells of those in the first list that are not in the second; both rise.
+fn _only[T: real.Real](a: [long], from, to: int, b: [long], first, end: int, kind, id: long, place: space.Three[T], told: hands.Told[T]) {
+	var j = first
+	for i in from..to {
+		while j<end&&b[j]<a[i] { j += 1 }
+		if j>=end||b[j]!=a[i] { hands.tell(told, kind, id, a[i], 0, 0, place) }
+	}
+}
+
+fn _go[T: real.Real](d: Platforms[T], k: int, g: Going[T], i: int, tick: long, dt: T, told: hands.Told[T]) {
+	let a = GOES*i
+	let p = GOES_NUMBERS*i
+	let w = g.words
+	let from = int(d.words[PLATFORM*k+2])
+	let last = d.words[PLATFORM*k+3]-from-1
+	let was = hands.at(g.numbers, p)
+	var now = was
+	if w[a+4]!=0&&w[a+6]==0&&w[a+5]!=0&&tick>=w[a+2] {
+		w[a+5] = 0
+		hands.tell(told, LEFT, w[a], 0, w[a+1], 0, was)
+	}
+	if w[a+4]!=0&&w[a+6]==0&&w[a+5]==0 {
+		let to = hands.at(d.places, 3*(from+int(w[a+1])))
+		let way = space.gap(to, was)
+		let far = hands.length(way)
+		let most = d.numbers[PLATFORM_NUMBERS*k+3]*dt
+		if !(most<far)||far==real.whole(far, 0) {
+			now = to
+			let there = w[a+1]
+			hands.tell(told, ARRIVED, w[a], 0, there, 0, to)
+			let kind = d.words[PLATFORM*k+1]
+			if kind==LOOP { w[a+1] = there==last ? 0 : there+1 } else if kind==BACK_AND_FORTH {
+				if w[a+3]>0&&there==last||w[a+3]<0&&there==0 { w[a+3] = -w[a+3] }
+				w[a+1] = there+w[a+3]
+			} else if there==last { w[a+6] = 1 } else { w[a+1] = there+1 }
+			if w[a+6]==0 {
+				let first = d.words[PLATFORM*k+4]
+				let wait = d.waits[int(d.words[PLATFORM*k+5]-first==1 ? first : first+there)]
+				if wait!=0 {
+					w[a+5] = 1
+					w[a+2] = tick+wait+1&0xFFFFFFFF
+				}
+			}
+		} else { now = space.plus(was, space.scaled(way, most/far)) }
+	}
+	let came = space.gap(now, was)
+	hands.put(g.numbers, p+6, came)
+	hands.put(g.numbers, p+3, space.over(came, dt))
+	hands.put(g.numbers, p, now)
+}

@@ -1,0 +1,35 @@
+// A picture that a game draws into (engine/render/RenderTexture.h): a stroke of a brush, a copy of another picture.
+// shaders.py: program brush = canvas_vertex brush_fragment
+// shaders.py: program copy = canvas_vertex copy_fragment
+
+struct Stroke {
+	ends: vec4 // of the stroke, or place and size of the picture
+	tint: vec4
+	options: vec4 // radius, soft edge, 1 or -1 where y goes down, width/height
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn canvas_vertex(@location(0) at: vec2, stroke: Stroke) -> Corner {
+	return Corner { position: vec4(at.x*2.0-1.0, (at.y*2.0-1.0)*stroke.options.z, 0.0, 1.0), uv: at }
+}
+
+@fragment
+fn brush_fragment(corner: Corner, stroke: Stroke) -> vec4 {
+	let shape = vec2(stroke.options.w, 1.0)
+	let a = stroke.ends.xy*shape
+	let d = stroke.ends.zw*shape-a
+	let p = corner.uv*shape-a
+	let t = clamp(dot(p, d)/max(dot(d, d), 0.0000001), 0.0, 1.0)
+	let cover = 1.0-smoothstep(stroke.options.x-stroke.options.y, stroke.options.x, length(p-d*t))
+	return vec4(stroke.tint.rgb, stroke.tint.a*cover)
+}
+
+@fragment
+fn copy_fragment(corner: Corner, stroke: Stroke, picture: texture2d, pixels: sampler) -> vec4 {
+	return sample(picture, pixels, (corner.uv-stroke.ends.xy)/stroke.ends.zw)
+}

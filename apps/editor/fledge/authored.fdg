@@ -1,0 +1,71 @@
+// A document that is written step by step and keeps its past: {"revision", "document", "undo", "redo"}. A change names the revision that it
+// was made for; the numbers of revisions only grow, also with a step back.
+use game_data as data
+use ops
+
+const _STEPS = 32 // that can be undone
+
+fn _revision(state: data.Node) -> long = ops.whole_of(data.member(state, "revision"), 0)
+
+fn new_state(document: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "revision", data.number_of(1))
+	data.put(out, "document", document)
+	data.put(out, "undo", data.new_list())
+	data.put(out, "redo", data.new_list())
+	return out
+}
+
+fn check_revision(state, asked: data.Node, what: str) -> ! {
+	if asked.kind!=data.NUMBER||ops.whole_of(asked, -1)!=_revision(state) {
+		fail("revision conflict: get the "+what+" and retry with expectedRevision")
+	}
+}
+
+fn _next(state, document, undo, redo: data.Node) -> data.Node {
+	let revision = ops.whole_node(_revision(state)+1)
+	data.put(state, "undo", undo)
+	data.put(state, "redo", redo)
+	data.put(state, "document", document)
+	data.put(state, "revision", revision)
+	return state
+}
+
+// The last `count` steps.
+fn _last(list: data.Node, count: int) -> data.Node {
+	let out = data.new_list()
+	for i in max(len(list.items)-count, 0)..len(list.items) { push(out.items, list.items[i]) }
+	return out
+}
+
+fn _with(list, x: data.Node) -> data.Node {
+	let out = data.new_list()
+	for y in list.items { push(out.items, y) }
+	push(out.items, x)
+	return out
+}
+
+fn changed(state, document: data.Node) -> data.Node {
+	let past = _last(_with(data.member(state, "undo"), data.member(state, "document")), _STEPS)
+	return _next(state, document, past, data.new_list())
+}
+
+// One step back, or forward again.
+fn stepped(state: data.Node, forward: bool) -> data.Node! {
+	let from = data.member(state, forward ? "redo" : "undo")
+	let to = _with(data.member(state, forward ? "undo" : "redo"), data.member(state, "document"))
+	let count = len(from.items)
+	if count==0 { fail("history is empty") }
+	let left = data.new_list()
+	for i in 0..count-1 { push(left.items, from.items[i]) }
+	return forward ? _next(state, from.items[count-1], to, left) : _next(state, from.items[count-1], left, to)
+}
+
+test "back and forward" {
+	let first = new_state(data.number_of(7))
+	let second = changed(first, data.number_of(8))
+	assert data.write(second)==@"{""revision"":2,""document"":8,""undo"":[7],""redo"":[]}"
+	assert data.write(stepped(second, false)?)==@"{""revision"":3,""document"":7,""undo"":[],""redo"":[8]}"
+	assert data.write(stepped(second, true)?)==@"{""revision"":4,""document"":8,""undo"":[7],""redo"":[]}"
+	if let _ = stepped(second, true) { assert false } else e { assert e=="history is empty" }
+}

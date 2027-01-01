@@ -1,189 +1,148 @@
-// Spine runtime: a posed skeleton instance, the animation state (tracks, crossfades, queues, events)
-// and the draw list a renderer uploads. No GPU and no simulation: presentation only.
+// Spine 2D skeletons: the setup from the editor's JSON (4.0, 4.1; .skel through tools/importers/spine/skel2json.py) and a texture atlas, a
+// pose of it, animations in tracks and the triangles to draw. No GPU and no simulation: presentation only.
 //
-//   auto data = spine::parseSkeleton(json, atlas);
+//   auto data = spine::readSkeleton(json, atlasText);
 //   spine::Skeleton sk(data);  spine::AnimationState st(data);
 //   st.setAnimation(0, "idle", true);
-//   every frame: st.update(dt); st.apply(sk); sk.updateWorldTransform(); sk.buildDrawList(list);
+//   every frame: st.play(sk, list, dt);
 //
-// Components keep the copyable data (SkeletonPose, AnimationTracks, DrawList) and presentation systems call the
-// free step functions at the end of this file; no object lives per skeleton.
+// The code is Fledge: engine/fledge/spine_rig.fdg (what is read and what is not), spine_pose.fdg, spine_play.fdg. The rows here are those of the
+// Fledge structs, which read and write them in place, so poses and tracks are plain data that components keep and copy.
 #pragma once
-#include <deque>
+#include <array>
+#include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
-#include <optional>
 #include <string>
 #include <vector>
-#include "SpineData.h"
 
 namespace nemi::spine {
 
+enum class BlendMode : int32_t { Normal, Additive, Multiply, Screen };
+
 struct Bone {
-    float x = 0, y = 0, rotation = 0, scaleX = 1, scaleY = 1, shearX = 0, shearY = 0;   // local pose
-    float ax = 0, ay = 0, arotation = 0, ascaleX = 1, ascaleY = 1, ashearX = 0, ashearY = 0;   // applied
-    float a = 1, b = 0, c = 0, d = 1, worldX = 0, worldY = 0;   // world transform
-    bool active = true;
+    float x, y, rotation, scaleX, scaleY, shearX, shearY;           // its own
+    float ax, ay, arotation, ascaleX, ascaleY, ashearX, ashearY;    // with the constraints
+    float a, b, c, d, worldX, worldY;                               // axes and place in the world
+    int32_t active;
+    int32_t kept;                                                   // for spine_pose.fdg, with the next four
+    float ownA, ownB, ownC, ownD;
 };
 
 struct Slot {
-    Color color;
-    const Attachment* attachment = nullptr;
-    std::vector<float> deform;   // empty = setup vertices of the mesh
+    float r, g, b, a;
+    int32_t part;    // -1: shows nothing
+    int32_t moved;   // of its points in Skeleton::moved, 0: they are where they were at first
 };
 
-struct DrawVertex { float x, y, u, v; uint32_t color; };   // color: RGBA8 (r in the low byte), straight alpha
-struct DrawBatch { int page = 0; BlendMode blend = BlendMode::Normal; uint32_t firstIndex = 0, indexCount = 0; };
+struct DrawVertex { float x, y, u, v; uint32_t color; };   // RGBA8 (r in the low byte), straight alpha
+struct DrawBatch { int32_t page; BlendMode blend; uint32_t firstIndex, indexCount, baseVertex; };
 struct DrawList {
     std::vector<DrawVertex> vertices;
-    std::vector<uint16_t> indices;    // per batch, relative to batch.baseVertex
+    std::vector<uint16_t> indices;   // relative to baseVertex of the batch
     std::vector<DrawBatch> batches;
-    std::vector<uint32_t> baseVertex; // per batch
-    void clear() { vertices.clear(); indices.clear(); batches.clear(); baseVertex.clear(); }
 };
 
-// Copyable presentation data. The runtime can temporarily take its buffers without copying them.
-struct SkeletonPose {
-    const SkeletonData& data() const { return *data_; }
-    std::shared_ptr<const SkeletonData> dataPtr() const { return data_; }
+struct AtlasPage {
+    std::string name;   // image file, relative to the atlas file
+    int32_t width = 0, height = 0;
+    bool pma = false, linear = true;
+};
 
-    // Root placement (skeleton space: x right, y up) and tint.
-    float x = 0, y = 0, scaleX = 1, scaleY = 1;
-    Color color;
+struct Mark {   // an event at a time of an animation
+    std::string name, string;
+    int32_t intValue = 0;
+    float floatValue = 0;
+};
 
+struct Rows;   // the setup as rows (SpineSkeleton.cpp)
+struct SkeletonData {
+    std::shared_ptr<const Rows> rows;
+    std::string name;
+    std::vector<std::string> bones, slots, skins, animations, warnings;
+    std::vector<AtlasPage> pages;
+    std::vector<Mark> marks;
+    float frame[4] = {};   // left, bottom, right, top as the editor saw it, often stale
+};
+
+// Throws std::runtime_error with a readable message. `scale`: times every length.
+std::shared_ptr<SkeletonData> readSkeleton(const std::string& json, const std::string& atlas, float scale = 1);
+
+struct Skeleton {
+    Skeleton() = default;
+    explicit Skeleton(std::shared_ptr<const SkeletonData> data);   // the setup pose with the first skin
+
+    std::shared_ptr<const SkeletonData> data;
     std::vector<Bone> bones;
     std::vector<Slot> slots;
-    std::vector<int> drawOrder;       // slot indices, back to front
-    std::vector<float> ikMix, ikSoftness;
-    std::vector<int> ikBend;
-    std::vector<uint8_t> ikCompress, ikStretch;
-    std::vector<float> tcMix;         // 6 per transform constraint
-    std::vector<float> pathPosition, pathSpacing, pathMix;   // per path constraint (mix: rotate, x, y)
-
-private:
-    friend class Skeleton;
-    std::shared_ptr<const SkeletonData> data_;
-    int skin_ = 0;
-    std::vector<std::pair<int, int>> constraints_;   // (kind 0 ik / 1 transform / 2 path, index) in update order
-    std::vector<std::vector<int>> children_;
-};
-
-class Skeleton : public SkeletonPose {
-public:
-    explicit Skeleton(std::shared_ptr<const SkeletonData> data);
-    explicit Skeleton(SkeletonPose&& pose) noexcept : SkeletonPose(std::move(pose)) {}
+    std::vector<int32_t> drawOrder;   // slots, back to front
+    std::vector<float> limbs;         // what tracks change of constraints: 5 numbers for each IK, 6 for a transform, 5 for a path
+    std::vector<float> moved;         // points that tracks moved
+    struct Root { float x = 0, y = 0, scaleX = 1, scaleY = 1, r = 1, g = 1, b = 1, a = 1; } root;   // skeleton space: x right, y up
+    int32_t skin = 0;
 
     bool setSkin(const std::string& name);   // false: no such skin (keeps the current one)
-    const std::string& skinName() const;
-    const Attachment* attachment(int slot, const std::string& name) const;   // current skin, then default
-    void setToSetupPose();
     void setBonesToSetupPose();
     void setSlotsToSetupPose();
     void updateWorldTransform();
-
-    // World positions of a slot's attachment (x, y pairs); false when nothing is drawn.
-    bool worldVertices(int slot, std::vector<float>& out) const;
-    // World positions of any vertex attachment (mesh, clipping, path) on a slot, drawable or not.
-    bool vertexWorld(int slot, const Attachment& a, std::vector<float>& out) const;
-    void bounds(float& minX, float& minY, float& maxX, float& maxY) const;
-    // Every visible attachment in draw order, merged into batches by page + blend; clipping attachments
-    // cut the following slots (up to their end slot) to their polygon.
-    void buildDrawList(DrawList& out) const;
-
-    int findBone(const std::string& n) const { return data_->findBone(n); }
-    int findSlot(const std::string& n) const { return data_->findSlot(n); }
-
-private:
-    void boneWorld(int i, float x, float y, float rot, float sx, float sy, float shx, float shy);
-    void updateApplied(int i);
-    void updateChildren(int i);
-    void applyIk(int c);
-    void applyTransform(int c);
-    void applyPath(int c);
-    void pathPositions(int c, const Attachment& path, int spacesCount, bool tangents, std::vector<float>& spaces,
-                       std::vector<float>& out) const;
-    void ik1(int bone, float tx, float ty, bool compress, bool stretch, bool uniform, float alpha);
-    void ik2(int parent, int child, float tx, float ty, int bend, bool stretch, bool uniform, float softness, float alpha);
-    void updateActive();
+    std::vector<float> worldVertices(int slot) const;   // x and y of what the slot draws, empty for nothing
+    std::array<float, 4> bounds() const;                // left, bottom, right, top of all that is drawn
+    void buildDrawList(DrawList& out) const;            // one batch for neighbours with the same page and blending
+    int findBone(const std::string& name) const;
+    int findSlot(const std::string& name) const;
 };
 
 struct TrackEvent {
     enum Type { Start, Complete, End, Event } type = Event;
     int track = 0;
-    std::string animation;
-    const EventData* data = nullptr;   // Event
-    const EventKey* key = nullptr;     // Event
+    const std::string& animation;
+    const Mark* mark = nullptr;   // Event
 };
+using TrackListener = std::function<void(const TrackEvent&)>;
 
-// Track data survives frame boundaries. Listeners belong to the runtime only.
-struct AnimationTracks {
-    float defaultMix = 0.2f;
-    float timeScale = 1;
-
-private:
-    friend class AnimationState;
-    struct Entry { int anim = -1; bool loop = false; float time = 0, last = -1, delay = 0; bool started = false, completed = false; };
+// Up to 16 tracks, a later one over the ones before.
+struct AnimationState {
     struct Track {
-        std::optional<Entry> cur, from;
-        float mixTime = 0, mixDuration = 0;
-        std::deque<Entry> queue;
-        bool fadingOut = false;
+        int32_t motion = -2, loops = 0, started = 0, completed = 0, from = -1, fromLoops = 0, fading = 0;
+        float time = 0, last = -1, fromTime = 0, mixed = 0, mixLong = 0;
     };
-    std::shared_ptr<const SkeletonData> data_;
-    std::vector<Track> tracks_;
-    std::map<std::pair<int, int>, float> mixes_;
-};
+    struct Next { int32_t track, motion, loops; float delay; };
+    struct Mix { int32_t from, to; float seconds; };
 
-class AnimationState : public AnimationTracks {
-public:
-    explicit AnimationState(std::shared_ptr<const SkeletonData> data);
-    explicit AnimationState(AnimationTracks&& tracks) noexcept : AnimationTracks(std::move(tracks)) {}
+    AnimationState() = default;
+    explicit AnimationState(std::shared_ptr<const SkeletonData> of) : data(std::move(of)) {}
+
+    std::shared_ptr<const SkeletonData> data;
+    float defaultMix = 0.2f, timeScale = 1;
+    std::vector<Track> tracks;   // up to the last one that was used
+    std::vector<Next> queue;
+    std::vector<Mix> mixes;
+
     void setMix(const std::string& from, const std::string& to, float seconds);
-
-    // false: unknown animation (nothing changes)
-    bool setAnimation(int track, const std::string& name, bool loop);
+    // What a call ends is told to its listener. false: unknown animation (nothing changes)
+    bool setAnimation(int track, const std::string& name, bool loop, const TrackListener& listener = {});
     // Plays after the current one: delay <= 0 = when the current one ends (minus the mix), > 0 = seconds after it started.
     bool addAnimation(int track, const std::string& name, bool loop, float delay = 0);
-    void setEmptyAnimation(int track, float mix);   // fades the track out
+    void setEmptyAnimation(int track, float mix, const TrackListener& listener = {});   // fades the track out
     void clearTrack(int track);
     void clearTracks();
-    std::string current(int track) const;          // "" = none
+    std::string current(int track) const;   // "" = none
     float trackTime(int track) const;
-    bool finished(int track) const;                // non-looping animation reached its end (or empty)
-
-    void update(float dt);
-    // Resets the skeleton to the setup pose and applies every track (crossfades included).
-    void apply(Skeleton& sk);
-
-    std::function<void(const TrackEvent&)> listener;
+    bool finished(int track) const;         // an animation that does not loop reached its end, or there is none
+    void update(float dt, const TrackListener& listener = {});
+    void apply(Skeleton& sk) const;         // the setup pose and every track over it
+    // A frame in one call: update, apply, updateWorldTransform, buildDrawList. The listener hears at the end what happened, so it may change
+    // the tracks for the next frame.
+    void play(Skeleton& sk, DrawList& out, float dt, const TrackListener& listener = {});
 
 private:
-    float mixFor(int from, int to) const;
-    void start(int ti, Track& t, Entry e);
-    void applyAnim(Skeleton& sk, const Animation& a, float time, float alpha, bool attachments) const;
-    void fireEvents(int ti, const Entry& e, float from, float to);
+    bool has(int track) const { return track >= 0 && size_t(track) < tracks.size(); }
+    void run(int task, int track, int motion, bool loop, float seconds, const TrackListener& listener);
+    void go(Skeleton& sk, DrawList* out, float dt, int parts, const TrackListener& listener);
 };
 
-// Time inside an animation (looping wraps, otherwise clamps).
-float animationTime(const Animation& a, float t, bool loop);
-
-// ---- Free step functions over component data (ECS presentation; engine/spine/SpineRender.h SpinePlayback).
-// The runtime classes borrow the buffers for the call and always return them, also when the call throws; the
-// data keep their addresses, so pools of components are never reallocated by a step.
-using TrackListener = std::function<void(const TrackEvent&)>;
-// A fresh pose (setup pose, default skin) and empty tracks of `data`.
-SkeletonPose makePose(std::shared_ptr<const SkeletonData> data);
-AnimationTracks makeTracks(std::shared_ptr<const SkeletonData> data);
-// One frame: advance the tracks by dt, apply them to the pose, world transforms, rebuild the draw list.
-// listener: the track events of this step only (none is kept in the data).
-void stepSkeleton(SkeletonPose& pose, AnimationTracks& tracks, DrawList& list, float dt,
-                  const TrackListener& listener = {});
-// setAnimation (add = false) or addAnimation (add = true, after `delay`); false: unknown animation, no change.
-bool playAnimation(AnimationTracks& tracks, int track, const std::string& name, bool loop, bool add = false,
-                   float delay = 0);
-bool setPoseSkin(SkeletonPose& pose, const std::string& skin);   // false: no such skin (keeps the current one)
-// Bounds to fit: the posed attachments now (exported header bounds are often stale); minX, minY, maxX, maxY.
-void poseBounds(SkeletonPose& pose, float out[4]);
+// Column-major orthographic mvp that puts `bounds` (with `pad` pixels) into a width x height viewport, keeping the aspect (UI portraits,
+// previews). flipY: draw upside down (GL render targets shown by the UI).
+void fitMatrix(const float bounds[4], int width, int height, float pad, bool flipY, float out[16]);
 
 } // namespace nemi::spine

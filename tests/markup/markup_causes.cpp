@@ -1,4 +1,6 @@
 #include "apps/client/MarkupCausesView.h"
+#include "engine/platform/Platform.h"
+#include "tests/fledge/trace_device.h"
 #include "tests/AlwaysCheck.h"
 #include <chrono>
 #include <cstdio>
@@ -101,60 +103,57 @@ using Stop=ExecutionTrace::Stop;
 void checkUi(const markup::CauseReport& r) {
     i18n::Localization loc;
     for(const std::string lang:{"en","ru"})loc.addTable(lang,Json::parseFile("engine/assets/lang/"+lang+".json"));
-    ImGui::CreateContext();
-    auto& io=ImGui::GetIO();
-    io.IniFilename=nullptr;io.LogFilename=nullptr;
-    unsigned char* pixels=nullptr;int w=0,h=0;
-    io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
-    NEMI_TEST_CHECK(pixels&&w&&h);
+    TraceDevice device;
+    render::FlatWindow ui;
+    NEMI_TEST_CHECK(ui.init(device,"engine/assets/fonts/ui.ttf"));
+    const auto window=[&](float width) {
+        ui.newFrame(width,640,1);
+        ui.nextPlace(0,0);ui.nextSize(width,640);
+        ui.begin("MARKUP",ui.Plain|ui.Still);
+    };
     for(const int width:{320,720}) {
-        io.DisplaySize={float(width),640};
-        ImGui::NewFrame();
-        ImGui::SetNextWindowSize(io.DisplaySize);
-        ImGui::SetNextWindowPos({0,0});
-        ImGui::Begin("MARKUP");
+        window(float(width));
         loc.setLanguage(width==320?"ru":"en",{});
         NEMI_TEST_CHECK(loc.has("markup.trace.title"));
-        client::MarkupCausesView::drawHistory(r,loc);
-        ImGui::End();ImGui::Render();
-        const auto* draw=ImGui::GetDrawData();
-        NEMI_TEST_CHECK(draw&&draw->Valid&&draw->TotalVtxCount>150);
+        client::MarkupCausesView::drawHistory(ui,r,loc);
+        NEMI_TEST_CHECK(ui.room().high<560);   // it has written several lines
+        ui.end();ui.render();
     }
-    // Exercise the real popup controls through ImGui's widget test input only.
-    // Probe the visible child rectangle so this test tolerates style/font changes.
+    // Press the real controls: open the header, then try the lines below it, wherever they are.
     Match m;
     const auto capture=markup::reproPoint(m.sim);
     client::MarkupCausesView view;
-    ImVec2 begin{},end{};
     bool marked=false;
     const auto frame=[&]{
-        ImGui::NewFrame();
-        ImGui::SetNextWindowSize(io.DisplaySize);
-        ImGui::SetNextWindowPos({0,0});
-        ImGui::Begin("MARKUP");
-        ImGui::SetNextItemOpen(true);
-        view.draw(m.sim,capture,loc,[&]()->std::optional<markup::ReproSelection>{
+        window(720);
+        view.draw(ui,m.sim,capture,loc,[&]()->std::optional<markup::ReproSelection>{
             if(!marked)return {};
             return markup::ReproSelection{m.entity.packed(),true};
         });
-        begin=ImGui::GetItemRectMin();end=ImGui::GetItemRectMax();
-        ImGui::End();ImGui::Render();
+        ui.end();ui.render();
     };
     frame();frame();
-    const auto click=[&](float y) {
-        io.AddMousePosEvent(begin.x+20,y);frame();
-        io.AddMouseButtonEvent(0,true);frame();
-        io.AddMouseButtonEvent(0,false);frame();
+    const auto send=[&](platform::EventType type,float y) {
+        platform::Event e;
+        e.type=type;e.x=20;e.y=y;
+        ui.handleEvent(e);frame();
     };
-    for(float y=begin.y+2;y<end.y&&view.message.empty();y+=5)click(y);
+    const auto click=[&](float y) {
+        send(platform::EventType::MouseMove,y);
+        send(platform::EventType::MouseDown,y);
+        send(platform::EventType::MouseUp,y);
+    };
+    click(ui.lineHigh()*.5f+8);
+    const float top=ui.lineHigh()+14;
+    for(float y=top;y<640&&view.message.empty();y+=5)click(y);
     NEMI_TEST_CHECK(!view.target&&view.message==loc.tr("markup.trace.missingPick")&&!m.sim.executionTrace());
     marked=true;
-    for(float y=begin.y+2;y<end.y&&!m.sim.executionTrace();y+=5)click(y);
+    for(float y=top;y<640&&!m.sim.executionTrace();y+=5)click(y);
     NEMI_TEST_CHECK(view.target&&view.target->projected&&m.sim.executionTrace());
     NEMI_TEST_CHECK(m.sim.executionTrace()->entity()==m.entity&&m.sim.executionTrace()->field()=="value");
     m.start();m.sim.step();m.sim.step();
     NEMI_TEST_CHECK(markup::reproPoint(m.sim).causes->nodes.back().kind==Kind::Change);
-    ImGui::DestroyContext();
+    ui.shutdown();
 }
 void chain() {
     Match traced,plain;
@@ -330,7 +329,8 @@ void budget() {
     }
 }
 } // namespace
-int main() {
+int nemiMain(int, char**) { // the platform layer of nemi_runtime has main()
     chain();commandAudit();limits();liveEdits();budget();
     std::puts("markup_causes: all checks passed");
+    return 0;
 }

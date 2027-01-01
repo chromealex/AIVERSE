@@ -1,0 +1,313 @@
+// The pictures and materials of glTF. The finest details (MacroMaterial.h) are still in C++: `Host.dress` reads them from the text of the
+// file.
+use gltf_data as gltf
+use json
+use json_values as js
+use model_draft
+use subsurface
+
+fn _name(uri: str, i: int) -> str {
+	if uri!="" { return uri }
+	return $"#{i}"
+}
+
+fn _picture(f: gltf.File, i: int, near, repeats, last: bool) -> int! {
+	let t = json.at(f.doc["textures"], i)
+	let source = js.whole(t["source"], -1)
+	let image = json.at(f.doc["images"], source)
+	let uri = js.text(image["uri"], "")
+	let name = _name(uri, source)
+	var path = ""
+	let inside = js.has_key(image, "bufferView")||starts_with(uri, "data:")
+	if !js.has_key(image, "bufferView") {
+		if starts_with(uri, "data:") {
+			if gltf.from_uri(uri)==none {
+				gltf.warn(f, $"image {source}: bad data URI")
+				return -1
+			}
+		} else {
+			path = f.folder+model_draft.decoded(uri)
+		}
+	} else {
+		gltf.view(f, js.whole(image["bufferView"], -1))?
+	}
+	let n = f.host.texture(model_draft.Texture { source: source, inside: inside, path: path, name: name, suffix: $"#t{i}", near: near, repeats: repeats, last: last })
+	if n>=0 { return n }
+	if inside { gltf.warn(f, $"image {name}: unsupported format (PNG, JPEG, TGA only)") } else { gltf.warn(f, $"image file '{path}' missing or unsupported") }
+	return -1
+}
+
+// The files of pictures inside of the model, each once: the engine unpacks them side by side.
+fn _inside(f: gltf.File) -> ! {
+	let known: {int: bool} = {}
+	for t in json.items(f.doc["textures"]) {
+		let source = js.whole(t["source"], -1)
+		if source<0||has(known, source) { continue }
+		known[source] = true
+		let image = json.at(f.doc["images"], source)
+		let uri = js.text(image["uri"], "")
+		let name = _name(uri, source)
+		if js.has_key(image, "bufferView") {
+			f.host.embedded(source, name, gltf.bytes_of(gltf.view(f, js.whole(image["bufferView"], -1))?))
+		} else if starts_with(uri, "data:") {
+			if let bytes = gltf.from_uri(uri) { f.host.embedded(source, name, bytes) }
+		}
+	}
+}
+
+// Every texture is a picture of its own, as their samplers differ.
+fn pictures(f: gltf.File) -> ! {
+	_inside(f)?
+	let all = json.items(f.doc["textures"])
+	let last: {int: int} = {}
+	for i in 0..len(all) { last[js.whole(all[i]["source"], -1)] = i }
+	for i in 0..len(all) {
+		let source = js.whole(all[i]["source"], -1)
+		if source<0 {
+			gltf.warn(f, $"texture {i} uses an unsupported image format (KTX2/WebP); ignored")
+			push(f.pictures, -1)
+			continue
+		}
+		let s = js.has_key(all[i], "sampler") ? json.at(f.doc["samplers"], max(0, js.whole(all[i]["sampler"], -1))) : json.Value.Null
+		let near = js.whole(s["magFilter"], 9729)==9728
+		let repeats = js.whole(s["wrapS"], 10497)!=33071||js.whole(s["wrapT"], 10497)!=33071
+		let n = _picture(f, i, near, repeats, last[source]==i)?
+		push(f.pictures, n)
+		if n<0 { continue }
+		let image = json.at(f.doc["images"], source)
+		for name in [js.text(all[i]["name"], ""), js.text(image["name"], "")] { if name!="" { f.host.alias(name, n) } }
+		let uri = js.text(image["uri"], "")
+		if uri!=""&&!starts_with(uri, "data:") { f.host.alias(uri, n) }
+	}
+}
+
+fn _used(f: gltf.File, m: model_draft.Material, info: json.Value) -> int {
+	let t = js.whole(info["index"], -1)
+	if t<0||t>=len(f.pictures) { return -1 }
+	if js.whole(info["texCoord"], 0)!=0 { gltf.warn(f, $"material '{m.name}': TEXCOORD_1 is not supported, using TEXCOORD_0") }
+	return f.pictures[t]
+}
+
+fn plain(f: gltf.File) -> int {
+	if f.plain<0 {
+		f.plain = len(f.d.materials)
+		push(f.d.materials, model_draft.material("default"))
+	}
+	return f.plain
+}
+
+fn _blend(j: json.Value) -> model_draft.Alpha! {
+	let extra = j["extras"]
+	if js.has_key(extra, "aiverseBlend") {
+		return match js.text(extra["aiverseBlend"], "") {
+			"opaque" => model_draft.Alpha.Opaque
+			"mask" => model_draft.Alpha.Mask
+			"blend" => model_draft.Alpha.Blend
+			"alpha" => model_draft.Alpha.Blend
+			"additive" => model_draft.Alpha.Add
+			"additive-unweighted" => model_draft.Alpha.AddPlain
+			_ => fail("aiverseBlend must be opaque, mask, alpha, additive or additive-unweighted")
+		}
+	}
+	return match js.text(j["alphaMode"], "OPAQUE") {
+		"MASK" => model_draft.Alpha.Mask
+		"BLEND" => model_draft.Alpha.Blend
+		_ => model_draft.Alpha.Opaque
+	}
+}
+
+fn _eye(f: gltf.File, m: model_draft.Material, eye: json.Value) {
+	if !js.is_object(eye) { return }
+	let optics = eye["optics"]
+	let c = js.vec4_of(optics, -1.0)
+	let bends = js.small(eye["ior"], 1.376)
+	let tears = js.small(eye["tearFilm"], 0.7)
+	if js.whole(eye["version"], 0)==1&&js.count(optics)==4&&c.x>=0.0&&c.x<=1.0&&c.y>=0.0&&c.y<=1.0&&c.z>0.01&&c.z<=0.5&&c.w>=0.0&&c.w<=0.05&&
+		bends>=1.0&&bends<=2.0&&tears>=0.0&&tears<=1.0 {
+		m.eye = model_draft.Eye { cornea: c, bends_light: bends, tears: tears }
+	} else {
+		gltf.warn(f, $"material '{m.name}': invalid aiverseEye extras, retaining PBR fallback")
+	}
+}
+
+fn _factors(f: gltf.File, m: model_draft.Material, j: json.Value) -> ! {
+	let pbr = j["pbrMetallicRoughness"]
+	let base = pbr["baseColorTexture"]
+	if js.count(pbr["baseColorFactor"])==4 { m.colour = js.vec4_of(pbr["baseColorFactor"], 1.0) }
+	m.picture = _used(f, m, base)
+	let moved = base["extensions"]["KHR_texture_transform"]
+	if js.is_object(moved) {
+		if js.count(moved["offset"])==2 { m.uv_at = js.vec3_of(moved["offset"], 0.0).xy }
+		if js.count(moved["scale"])==2 { m.uv_size = js.vec3_of(moved["scale"], 1.0).xy }
+		m.uv_turn = js.small(moved["rotation"], 0.0)
+	}
+	m.metal = js.small(pbr["metallicFactor"], 1.0)
+	m.rough = js.small(pbr["roughnessFactor"], 1.0)
+	m.metal_picture = _used(f, m, pbr["metallicRoughnessTexture"])
+	m.normals = _used(f, m, j["normalTexture"])
+	m.bumps = js.small(j["normalTexture"]["scale"], 1.0)
+	m.occlusion_picture = _used(f, m, j["occlusionTexture"])
+	m.occlusion = js.small(j["occlusionTexture"]["strength"], 1.0)
+	m.glow_picture = _used(f, m, j["emissiveTexture"])
+	if js.count(j["emissiveFactor"])==3 { m.glow = js.vec3_of(j["emissiveFactor"], 0.0) }
+	m.alpha = _blend(j)?
+	m.cutoff = js.small(j["alphaCutoff"], 0.5)
+	m.both_sides = js.truth(j["doubleSided"])
+	let extra = j["extras"]
+	if js.has_key(extra, "aiverseShadowDiffusion") {
+		let radius = js.number(extra["aiverseShadowDiffusion"], -1.0)
+		if !(radius>=0.0&&radius<=1.0) { fail("aiverseShadowDiffusion must be a number in 0..1") }
+		m.shadow_spread = f32(radius)
+	}
+	m.through = js.small(extra["aiverseThinTransmission"], 0.0)
+	if !(m.through>=0.0&&m.through<=1.0) { fail("aiverseThinTransmission must be 0..1") }
+}
+
+// The older way: a colour, a highlight and how smooth it is.
+fn _glossy(f: gltf.File, m: model_draft.Material, sg: json.Value) {
+	if js.count(sg["diffuseFactor"])==4 { m.colour = js.vec4_of(sg["diffuseFactor"], 1.0) }
+	m.picture = _used(f, m, sg["diffuseTexture"])
+	m.metal = 0.0
+	m.rough = 1.0-js.small(sg["glossinessFactor"], 1.0)
+	if js.has_key(sg, "specularGlossinessTexture") { gltf.warn(f, $"material '{m.name}': specular-glossiness texture approximated by factors") }
+}
+
+// How far light goes before it hits something, when after `distance` this part of it is left.
+fn _free(left, distance: f32) -> f32 {
+	if !(distance>0.0)||distance-distance!=0.0 { return 10.0 }
+	let part = min(max(left, 0.0001), 1.0)
+	return part>=0.9999 ? 10.0 : min(max(distance/-log(part), 0.0001), 10.0)
+}
+
+fn _colour(j: json.Value) -> vec3 {
+	return js.count(j)==3 ? js.vec3_of(j, 1.0) : vec3(1.0)
+}
+
+fn _positive(x: f32) -> f32 {
+	return x-x==0.0 ? min(max(x, 0.0), 1.0) : 0.0
+}
+
+// Light inside of things: KHR_materials_diffuse_transmission, _volume and the part of _transmission that a rough surface scatters.
+fn _scatter(f: gltf.File, m: model_draft.Material, j: json.Value) {
+	let ext = j["extensions"]
+	let diffuse = ext["KHR_materials_diffuse_transmission"]
+	let volume = ext["KHR_materials_volume"]
+	let clear = ext["KHR_materials_transmission"]
+	let more = j["extras"]["aiverseSubsurface"]
+	if !js.is_object(diffuse)&&!js.is_object(volume)&&!js.is_object(clear)&&js.is_null(more) { return }
+	let b = subsurface.plain()
+	var through: f32 = 0.0
+	var tint = vec3(1.0)
+	if js.is_object(diffuse) {
+		through = js.small(diffuse["diffuseTransmissionFactor"], 0.0)
+		tint = _colour(diffuse["diffuseTransmissionColorFactor"])
+		if js.has_key(diffuse, "diffuseTransmissionTexture")||js.has_key(diffuse, "diffuseTransmissionColorTexture") {
+			gltf.warn(f, $"material '{m.name}': diffuse transmission textures use their factors only")
+		}
+	}
+	if js.is_object(clear) {
+		let factor = js.small(clear["transmissionFactor"], 0.0)
+		let part = factor*min(max(m.rough, 0.0), 1.0)
+		if through<part { through = part }
+		if factor>0.0 {
+			gltf.warn(f, $"material '{m.name}': KHR_materials_transmission imported as diffuse transmission {subsurface.six(part)} (no refraction)")
+		}
+		if js.has_key(clear, "transmissionTexture") { gltf.warn(f, $"material '{m.name}': transmissionTexture uses its factor only") }
+	}
+	through = _positive(through)
+	if through>0.0&&js.is_object(volume)&&js.number(volume["thicknessFactor"], 0.0)>0.0 {
+		b.mode = subsurface.Mode.Volume
+		b.strength = through
+		b.backlight = 1.0
+		b.wrap = 0.3
+		b.thickness = min(js.small(volume["thicknessFactor"], 0.0), 100.0)
+		let distance = js.small(volume["attenuationDistance"], 0.0)
+		let c = _colour(volume["attenuationColor"])
+		b.free = vec3(_free(c.x, distance), _free(c.y, distance), _free(c.z, distance))
+		b.colour = c
+		b.tint = tint
+		if js.is_object(volume["thicknessTexture"]) {
+			b.picture = _used(f, m, volume["thicknessTexture"])
+			b.channel = 1
+		}
+	} else if through>0.0 {
+		b.mode = subsurface.Mode.Thin
+		b.thin = through
+		b.tint = tint
+	}
+	if !js.is_null(more) { _more(f, m, b, more) }
+	if b.picture>=0&&b.picture!=m.occlusion_picture&&b.picture!=m.metal_picture&&m.occlusion_picture>=0 {
+		gltf.warn(f, $"material '{m.name}': thickness texture differs from the occlusion and metallic-roughness images "+
+			"while an occlusion texture is set; thickness uses its factor only")
+		b.picture = -1
+	}
+	m.scatter = b
+}
+
+// The numbers of the engine in `extras`; they change those of the extensions.
+fn _more(f: gltf.File, m: model_draft.Material, b: subsurface.Block, more: json.Value) {
+	var fields = more
+	if js.has_key(more, "thicknessTexture") {
+		let n = _used(f, m, more["thicknessTexture"])
+		if n>=0 { b.picture = n }
+		match more {
+			Obj(all) => {
+				let rest: {str: json.Value} = {}
+				for key in keys(all) { if key!="thicknessTexture" { rest[key] = all[key] } }
+				fields = json.Value.Obj(rest)
+			}
+			_ => {}
+		}
+	}
+	let before = b.picture
+	let r = subsurface.apply(b, fields)
+	for w in r.warnings { gltf.warn(f, $"material '{m.name}': subsurface: {w}") }
+	if r.picture!=none { gltf.warn(f, $"material '{m.name}': subsurface: thicknessMap needs a texture loader here") }
+	if b.picture<0 { b.picture = before }
+}
+
+fn _material(f: gltf.File, i: int, j: json.Value) -> model_draft.Material! {
+	let m = model_draft.material(js.text(j["name"], $"material{i}"))
+	_factors(f, m, j)?
+	let ext = j["extensions"]
+	m.unlit = js.has_key(ext, "KHR_materials_unlit")
+	_scatter(f, m, j)
+	m.glow_strength = js.small(ext["KHR_materials_emissive_strength"]["emissiveStrength"], 1.0)
+	_eye(f, m, j["extras"]["aiverseEye"])
+	let sg = ext["KHR_materials_pbrSpecularGlossiness"]
+	if js.is_object(sg)&&!js.has_key(j, "pbrMetallicRoughness") { _glossy(f, m, sg) }
+	if !js.is_null(j["extras"]["aiverseMacro"]) { m.normals = f.host.dress(i, m, f.text, f.pictures) }
+	return m
+}
+
+fn _solid(m: model_draft.Material) -> bool {
+	return !m.unlit&&m.eye==none&&m.alpha==model_draft.Alpha.Opaque
+}
+
+fn _given(j: json.Value, key: str, other: f64) -> f64 {
+	return js.has_key(j, key) ? js.number(j[key], -1.0) : other
+}
+
+fn _mix(f: gltf.File, all: [json.Value], i: int) {
+	let j = all[i]["extras"]["aiverseMacroParticleMix"]
+	if js.is_null(j) { return }
+	let ms = f.d.materials
+	let other = _given(j, "material", -1.0)
+	let seed = _given(j, "seed", 0.0)
+	let part = _given(j, "fraction", 1.0)
+	let cell = _given(j, "cellMetres", 0.00055)
+	let source = js.has_key(j, "weightSource") ? js.text(j["weightSource"], "") : "constant"
+	if js.is_object(j)&&_given(j, "version", -1.0)==1.0&&other>=0.0&&other<f64(len(all))&&other==floor(other)&&int(other)!=i&&_solid(ms[i])&&_solid(ms[int(other)])&&
+		!js.has_key(all[int(other)]["extras"], "aiverseMacroParticleMix")&&seed>=0.0&&seed<=4294967295.0&&seed==floor(seed)&&part>=0.0&&part<=1.0&&
+		cell>=0.000001&&cell<=100.0&&(source=="constant"||source=="COLOR_0.a") {
+		ms[i].mix = model_draft.Mix { material: int(other), seed: long(seed), part: f32(part), cell: f32(cell), by_alpha: source!="constant" }
+	} else {
+		gltf.warn(f, $"material '{ms[i].name}': invalid MACRO particle mix; using primary material")
+	}
+}
+
+fn materials(f: gltf.File) -> ! {
+	let all = json.items(f.doc["materials"])
+	for i in 0..len(all) { push(f.d.materials, _material(f, i, all[i])?) }
+	for i in 0..len(all) { _mix(f, all, i) }
+}

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 #include "../../data/Json.h"
+#include "engine/view/fledge/ViewShores.h"
 
 namespace nemi::game::water {
 
@@ -96,7 +97,7 @@ Network parseNetwork(const Json& j, const ShoreTypes& types);
 Json networkToJson(const Network& n);
 
 // Banks: the water's edge as a polyline, landward normals, metres along.
-struct BankPoint { float x = 0, z = 0, nx = 0, nz = 0, s = 0; bool open = false; };   // open: water on the land side too (a mouth), no shore
+using BankPoint = fledge::BankPoint;   // open: water on the land side too (a mouth), no shore
 struct Bank {
     int body = 0;              // index into Network::bodies
     int side = 1;
@@ -136,7 +137,6 @@ float cliffHeight(const ShoreType& t, int body, int side, float s, float from, f
 float beachWidth(const ShoreType& t, int body, int side, float s);
 // cells of land a shore needs behind the water's edge
 float footprintCells(const ShoreType& t, float cellMeters);
-float hash01(int a, int b, int c);   // deterministic noise 0..1
-float noise1(float s, int seed);     // smooth value noise along a bank, 0..1
+fledge::BankLook shoreLook(const ShoreType& t);   // its numbers; the things along it are left out
 
 } // namespace nemi::game::water

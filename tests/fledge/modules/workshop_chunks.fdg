@@ -1,0 +1,94 @@
+// Access the final 32-schema section of the original Workshop AVS5 saves.
+// No copied payloads. Validate header, order and all record boundaries
+// before feeding the selected v1 records to the production ECS reader.
+use encoding
+use fs
+use game/archive as ar
+use game/game
+use game/match_run as run
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/workshop_fields as fields
+use game_data as data
+use process
+
+fn _path() -> str = process.env("CPATH")??"../.."
+
+fn read(tick: int) -> [kept.Chunk]! {
+	let mode = num.FLOAT ? "float" : "fixed"
+	let file = _path()+"/tests/libraries/fixtures/mechanics520/"+mode+"-"+str(tick)+".sav"
+	let raw = fs.read(file,0,fs.info(file)?.size)?
+	let a = ar.reader(encoding.bytes(raw))
+	assert ar.half(a,0)==0x35535641&&ar.half(a,0)==(num.FLOAT ? 15 : 10)
+	assert ar.unsigned(a,0)==41&&ar.half(a,0)==20
+	if num.FLOAT { assert ar.small(a,0,1)==1 }
+	assert ar.half(a,0)==tick
+	let pieces = split(raw,"chronos.admission")
+	assert len(pieces)==2&&len(pieces[0])>=8
+	a.at = len(pieces[0])-8
+	assert ar.half(a,0)==32
+	let rows: [kept.Chunk] = []
+	for i in 0..32 {
+		let id = ar.text(a,"")
+		let kind = ar.small(a,0,1)
+		let version = ar.half(a,0)
+		let n = ar.half(a,0)
+		assert a.ok&&n<=ar.left(a)&&version==1&&(kind==kept.COMPONENT||kind==kept.RESOURCE)
+		assert i==0 ? id=="chronos.admission" : rows[i-1].id<id
+		let bytes = a.data[a.at..a.at+int(n)]
+		a.at += int(n)
+		push(rows,kept.Chunk { id,kind,version,bytes })
+	}
+	assert ar.left(a)==8
+	return rows
+}
+
+fn select(rows: [kept.Chunk], ids: [str]) -> [u8]! {
+	let a = ar.writer()
+	ar.half(a,len(ids))
+	var count = 0
+	for row in rows {
+		if !contains(ids,row.id) { continue }
+		ar.text(a,row.id)
+		ar.small(a,row.kind,1)
+		ar.half(a,row.version)
+		ar.half(a,len(row.bytes))
+		for b in row.bytes { push(a.data,b) }
+		count++
+	}
+	if !a.ok||count!=len(ids) { fail("Missing or repeated workshop schema") }
+	return a.data
+}
+
+fn roundtrip(parts: kept.Registry, tick: int) -> ! {
+	assert len(parts.all)>0
+	let expected = select(read(tick)?,map(parts.all,s=>s.id))?
+	let a = ar.reader(expected)
+	let why = kept.through(parts,a,none)
+	if why!="" { fail(why) }
+	assert a.ok&&ar.left(a)==0
+	let b = ar.writer()
+	assert kept.through(parts,b,none)==""&&b.ok
+	assert len(b.data)==len(expected)
+	for i in 0..len(expected) { assert b.data[i]==expected[i] }
+}
+
+// Two seats, six placements and a CHRONOS double at tick 31. Fixture
+// registries use a live slot for each identity, all at generation zero.
+fn world() -> run.Run {
+	let m = run.new_run(41,20,0,true,run.Role.Offline)
+	for i in 0..9 {
+		let e = game.create(m.g)
+		assert e.index==i&&e.gen==0
+	}
+	return m
+}
+
+fn placed() -> [pools.Entity] = map(range(2,8),i=>pools.Entity { index:i,gen:0 })
+
+fn bindings(m: run.Run) -> [fields.Binding]! {
+	let file = _path()+"/examples/native/mechanics520/maps/workshop.json"
+	let doc = data.parse(fs.read(file,0,fs.info(file)?.size)?)?
+	return fields.read(doc,placed(),e=>pools.alive(m.g.living,e))?
+}

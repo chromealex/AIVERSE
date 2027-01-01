@@ -1285,8 +1285,8 @@ TEST(traffic_drives_spline_roads) {
     for (auto& l : tstore(*sim).lights) {   // signal poles stand at the kerb, not in the lanes of any road
         const Vec3 p = w.get<Transform>(l.e).pos;
         for (auto& pc : net.pieces) {
-            Real along, across;
-            tl::trafficDetail::curveProject(pc, {p.x, p.z}, along, across);
+            if (!pc.curved()) continue;
+            const Real along = tl::trafficAlongOf(pc, {p.x, p.z}), across = tl::trafficAcrossOf(pc, {p.x, p.z});
             if (along <= Real{} || along >= pc.len) continue;   // past its ends: the junction box
             const int side = across >= Real{} ? 1 : -1;
             CHECK(fxAbs(across) > fxAbs(tl::trafficKerbAcross(net, pc, side)) - Real::fromRatio(1, 2));

@@ -1,0 +1,273 @@
+// Westwood .vxl with the movement in the .hva next to it: sections of cells, each with its own matrix.
+//
+// A section is a node with its name and a mesh. Its matrix is that of the .hva, or without one that of the .vxl; the places of an .hva
+// are in cells, so they are multiplied by the scale of the section and the size of a cell, as the games and OpenRA do. More than one
+// frame becomes the movement "Idle" of 15 frames a second. A barrel follows the turret. Colours come from the palette in the file, or
+// from "<name>.pal", unittem.pal or unit.pal next to it or one folder higher. Those of the team (the range in the head of the file,
+// usually 16 to 31) get alpha 0. The tables of normals are not used. Z goes up and the front is +X: (x, y, z) becomes (y, z, x).
+use model_draft
+use voxel_shape
+
+const _HEAD = 802
+const _SECTION = 28 // bytes of a section in front of the cells
+const _TAIL = 92 // and behind them
+const _RATE = 15.0
+
+struct _Part {
+	name: str
+	scale: f32
+	matrix: [f32] // three rows of four
+	low: vec3
+	cell: vec3
+	size: ivec3
+	in_movement: int // the section of the .hva, or -1
+}
+
+struct _Reader {
+	d: model_draft.Draft
+	host: model_draft.Host
+	data: str
+	palette: [int]
+	team_from: int
+	team_to: int
+	team: bool
+	short: bool
+	body: int
+	end: int // of the cells
+	parts: [_Part]
+	movement: str
+	frames: int // of the .hva, 0 without one
+	sections: int
+}
+
+fn _u32(s: str, at: int) -> long {
+	return long(s[at]|s[at+1]<<8|s[at+2]<<16)|long(s[at+3])<<24
+}
+
+fn _f32(s: str, at: int) -> f32 {
+	let v = model_draft.f32_from(_u32(s, at))
+	return model_draft.finite(v) ? v : 0.0
+}
+
+// A name of 16 bytes without what follows a zero byte and without spaces at the end.
+fn _name(s: str, at: int) -> str {
+	var n = 0
+	while n<16&&s[at+n]!=0 { n++ }
+	while n>0&&s[at+n-1]<=' ' { n-- }
+	return s[at..at+n]
+}
+
+// False if there is none. Palettes of 6 bits get 8.
+fn _palette(r: _Reader, s: str, at: int) -> bool {
+	if len(s)<at+768 { return false }
+	var most = 0
+	for i in at..at+768 { most = max(most, s[i]) }
+	if most==0 { return false }
+	for i in 0..768 { r.palette[i] = most<=63 ? (s[at+i]*255+31)/63 : s[at+i] }
+	return true
+}
+
+fn _find_palette(r: _Reader) {
+	if _palette(r, r.data, 34) { return }
+	let path = r.host.path
+	let dir = model_draft.folder(path)
+	var higher = len(dir)>1 ? model_draft.folder(dir[..len(dir)-1]) : ""
+	if higher==dir { higher = "" }
+	for name in [dir+model_draft.stem(path)+".pal", dir+"unittem.pal", dir+"unit.pal", higher+"unittem.pal", higher+"unit.pal"] {
+		if r.host.has(name)&&_palette(r, r.host.text(), 0) { return }
+	}
+	r.host.warn("no palette (the file's palette is empty and no .pal / unittem.pal next to it): grey ramp used")
+	for i in 0..768 { r.palette[i] = i/3 }
+}
+
+fn _read_part(r: _Reader, i: int) {
+	let s = r.data
+	let tail = r.end+_TAIL*i
+	let name = _name(s, _HEAD+_SECTION*i)
+	let p = _Part { name: name!="" ? name : "Section"+str(i), scale: _f32(s, tail+12), matrix: [], low: vec3(0.0), cell: vec3(1.0), size: ivec3(0),
+		in_movement: -1 }
+	if !(p.scale>0.000001) { p.scale = 1.0 }
+	for k in 0..12 { push(p.matrix, _f32(s, tail+16+k*4)) }
+	for k in 0..3 {
+		p.low[k] = _f32(s, tail+64+k*4)
+		p.size[k] = s[tail+88+k]
+		if p.size[k]==0 { continue }
+		let cell = (_f32(s, tail+76+k*4)-p.low[k])/f32(p.size[k])
+		if abs(cell)>0.000001&&!(abs(cell)>10000.0) { p.cell[k] = cell }
+	}
+	push(r.parts, p)
+}
+
+fn _find_movement(r: _Reader) {
+	let stem = model_draft.folder(r.host.path)+model_draft.stem(r.host.path)
+	var name = stem+".hva"
+	var found = r.host.has(name)
+	if !found&&r.host.has(stem+".HVA") {
+		name = stem+".HVA"
+		found = true
+	}
+	let count = len(r.parts)
+	if !found {
+		if count>1 { r.host.warn($"no '{name}': sections use the transforms stored in the .vxl") }
+		return
+	}
+	let s = r.host.text()
+	let frames = len(s)>=24 ? _u32(s, 16) : 0
+	let sections = len(s)>=24 ? _u32(s, 20) : 0
+	if frames==0||sections==0||frames>100000||sections>256||len(s)<24+sections*16+frames*sections*48 {
+		r.host.warn($"'{name}' is broken: sections use their default transforms")
+		return
+	}
+	r.movement = s
+	r.frames = int(frames)
+	r.sections = int(sections)
+	for i in 0..count {
+		let p = r.parts[i]
+		for k in 0..r.sections {
+			if p.in_movement<0&&lower(_name(s, 24+k*16))==lower(p.name) { p.in_movement = k }
+		}
+		if p.in_movement<0&&i<r.sections { p.in_movement = i }
+	}
+	if r.sections!=count { r.host.warn($"'{name}' has {sections} sections, the .vxl {count}") }
+}
+
+fn _down(m: [f32], i: int) -> vec3 {
+	let x: f32 = m[i]
+	let y: f32 = m[i+4]
+	let z: f32 = m[i+8]
+	return vec3(x, y, z)
+}
+
+// Where a section is in the model at a frame.
+fn _where(r: _Reader, frame, part: int) -> mat4 {
+	let p = r.parts[part]
+	let from = 24+r.sections*16+(frame*r.sections+p.in_movement)*48
+	let v = r.frames>0&&p.in_movement>=0 ? map(range(0, 12), k => _f32(r.movement, from+k*4)) : p.matrix
+	let s = p.scale
+	let at = _down(v, 3)*(s*s)*p.cell
+	let axes = mat4(vec4(0.0, 0.0, 1.0, 0.0), vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+	return axes*mat4(vec4(_down(v, 0)*s, 0.0), vec4(_down(v, 1)*s, 0.0), vec4(_down(v, 2)*s, 0.0), vec4(at, 1.0))*model_draft.inverse(axes)
+}
+
+fn _look(r: _Reader, k: int) -> voxel_shape.Look {
+	let c = k-1
+	let team = c>=r.team_from&&c<=r.team_to
+	return voxel_shape.Look { colour: model_draft.colour(_light(r, c*3), _light(r, c*3+1), _light(r, c*3+2), team ? 0.0 : 1.0), material: 0 }
+}
+
+fn _light(r: _Reader, i: int) -> f32 {
+	return model_draft.light(f32(r.palette[i])/255.0)
+}
+
+fn _corner(p: _Part, at: vec3) -> vec3 {
+	return vec3(p.low.y+at.y*p.cell.y, p.low.z+at.z*p.cell.z, p.low.x+at.x*p.cell.x)
+}
+
+// The mesh of a section, or -1.
+fn _mesh(r: _Reader, i: int) -> int {
+	let p = r.parts[i]
+	let s = r.data
+	let columns = p.size.x*p.size.y
+	if columns==0||p.size.z==0 { return -1 }
+	let starts = r.body+_u32(s, r.end+_TAIL*i)
+	let data = r.body+_u32(s, r.end+_TAIL*i+8)
+	if starts>r.end||columns*4>r.end-starts||data>r.end {
+		r.short = true
+		return -1
+	}
+	let c = voxel_shape.cells(p.size)
+	for n in 0..columns {
+		let start = _u32(s, int(starts)+n*4)
+		if start==long(0xffffffff) { continue }
+		if start>=r.end-data {
+			r.short = true
+			continue
+		}
+		_column(r, c, int(data+start), n%p.size.x, n/p.size.x)
+	}
+	return voxel_shape.add(r.d, p.name, c, k => _look(r, k), at => _corner(p, at))
+}
+
+// Runs of cells from below: how many are empty, how many follow, their colours and normals, and once more how many.
+fn _column(r: _Reader, c: voxel_shape.Cells, from, x, y: int) {
+	let s = r.data
+	var at = from
+	var z = 0
+	while z<c.size.z {
+		if r.end-at<2 {
+			r.short = true
+			return
+		}
+		let skip = s[at]
+		let run = s[at+1]
+		at += 2
+		if skip==0&&run==0 { return }
+		z += skip
+		if run*2+1>r.end-at {
+			r.short = true
+			return
+		}
+		for k in 0..run {
+			let colour = s[at+k*2]
+			if z<c.size.z { voxel_shape.set(c, x, y, z, colour+1) }
+			r.team = r.team||colour>=r.team_from&&colour<=r.team_to
+			z++
+		}
+		at += run*2+1
+	}
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	if len(file)<_HEAD||!starts_with(file, "Voxel Animation") { fail("not a Westwood voxel file (no 'Voxel Animation' header)") }
+	let count = _u32(file, 20)
+	let tails = _u32(file, 24)
+	let size = _u32(file, 28)
+	if count==0||count>256 { fail($"bad section count {count}") }
+	if tails!=count { fail($"{count} sections but {tails} section tailers") }
+	let body = _HEAD+_SECTION*int(count)
+	if body+size+_TAIL*count>len(file) { fail("truncated (section data past the end of the file)") }
+	let r = _Reader { d: model_draft.draft(), host: host, data: file, palette: array(768, 0), team_from: file[32], team_to: file[33], team: false,
+		short: false, body: body, end: body+int(size), parts: [], movement: "", frames: 0, sections: 0 }
+	if r.team_from==0||r.team_to<r.team_from {
+		r.team_from = 16
+		r.team_to = 31
+	}
+	_find_palette(r)
+	for i in 0..int(count) { _read_part(r, i) }
+	_find_movement(r)
+	let d = r.d
+	push(d.materials, model_draft.material("voxel"))
+	push(d.nodes, model_draft.node("root", -1, -1))
+	for i in 0..int(count) { push(d.nodes, model_draft.node(r.parts[i].name, 0, _mesh(r, i))) }
+	if r.short { host.warn("span data truncated or out of range (some voxels skipped)") }
+	if r.team { d.materials[0].team = model_draft.Team.VertexAlpha }
+	if len(d.meshes)==0 { fail("no voxels") }
+	var turret = -1
+	var barrel = -1
+	for i in 0..int(count) {
+		let name = lower(r.parts[i].name)
+		if turret<0&&contains(name, "turret") {
+			turret = i
+		} else if barrel<0&&(contains(name, "barrel")||contains(name, "barl")) {
+			barrel = i
+		}
+	}
+	if turret>=0&&barrel>=0 { d.nodes[barrel+1].parent = turret+1 }
+	for i in 0..int(count) { model_draft.put(d.nodes[i+1], _local(r, 0, i, turret, barrel)) }
+	if r.frames>1 {
+		let clip = model_draft.clip("Idle", f32(r.frames)/_RATE)
+		let times = map(range(0, r.frames), f => f32(f)/_RATE)
+		for i in 0..int(count) { model_draft.follow(clip, i+1, times, map(range(0, r.frames), f => _local(r, f, i, turret, barrel))) }
+		push(d.clips, clip)
+	}
+	return d
+}
+
+fn _local(r: _Reader, frame, part, turret, barrel: int) -> mat4 {
+	let m = _where(r, frame, part)
+	return turret>=0&&part==barrel ? model_draft.inverse(_where(r, frame, turret))*m : m
+}
+
+test "what is no such file" {
+	if let _ = read("Voxel", model_draft.no_host("a.vxl")) { assert false } else e { assert starts_with(e, "not a Westwood") }
+}

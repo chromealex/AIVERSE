@@ -1,0 +1,338 @@
+// What trees for shadows in corners need while they are built and to know how good they still are (engine/render/LumaWeaveHybridAo{MortonScratch,
+// Quality}.h): room to sort triangles in, used again by later pictures, and what the card found out about trees, which comes back frames later.
+// CPU-ONLY: a few choices for each picture, and calls of the card
+use ao_build as build
+use gpu
+
+// HybridAoPublicationStatus
+const IDLE = 0
+const READY = 1
+const INVALID = 2
+const TOO_MUCH = 3
+const IN_FLIGHT = 4
+const FAILED = 5
+const BROKEN = 6 // nobody knows what the card does with the buffers: nothing is given back before it stands still
+
+// Room for the triangles as they came and two lists of keys.
+@c value struct AoRoom {
+	raw, keys, more: build.AoBuffer
+	bytes, fence: long
+	triangles: u32
+	sorts, ready: bool
+}
+
+value struct AoRoomState { status, broken: int }
+
+fn _none() -> AoRoom = AoRoom { raw: build.no_buffer(), keys: build.no_buffer(), more: build.no_buffer(), bytes: 0, fence: 0, triangles: 0, sorts: false, ready: false }
+
+fn no_rooms() -> [AoRoom] = array(3, _none())
+
+fn drop_buffer(g: gpu.Gpu, b: build.AoBuffer) {
+	if b.handle!=0 { gpu.destroy_buffer(g, int(b.handle)) }
+}
+
+fn drop_room(g: gpu.Gpu, rooms: [AoRoom], i: int) {
+	drop_buffer(g, rooms[i].raw)
+	drop_buffer(g, rooms[i].keys)
+	drop_buffer(g, rooms[i].more)
+	rooms[i] = _none()
+}
+
+fn room_bytes(rooms: [AoRoom]) -> long {
+	var n: long = 0
+	for r in rooms { n += r.bytes }
+	return n
+}
+
+fn is_room(rooms: [AoRoom], buffer: u32) -> bool {
+	if buffer==0 { return false }
+	for r in rooms {
+		if r.raw.handle==buffer||r.keys.handle==buffer||r.more.handle==buffer { return true }
+	}
+	return false
+}
+
+fn _in_use(rooms: [AoRoom], done: long, but: int) -> long {
+	var n: long = 0
+	for i in 0..len(rooms) {
+		if i!=but&&rooms[i].fence>done { n += rooms[i].bytes }
+	}
+	return n
+}
+
+// Gives back what the card is done with until `most` bytes are left.
+fn trim_rooms(g: gpu.Gpu, rooms: [AoRoom], s: [AoRoomState], most, done: long) {
+	if s[0].broken!=0 { return }
+	for i in 0..len(rooms) {
+		if room_bytes(rooms)>most&&rooms[i].bytes!=0&&rooms[i].fence<=done { drop_room(g, rooms, i) }
+	}
+}
+
+fn rooms_done(rooms: [AoRoom], s: [AoRoomState], done: long) -> bool = s[0].broken==0&&_in_use(rooms, done, -1)==0
+
+fn need(n: long, sorts: bool) -> long = n*(sorts ? 64 : 48)
+
+fn _fits(r: AoRoom, n: long, sorts: bool, fence, done: long) -> bool = r.ready&&long(r.triangles)>=n&&!(sorts&&!r.sorts)&&!(r.fence>done&&r.fence!=fence)
+
+fn _usable(g: gpu.Gpu, fence, done, n: long) -> bool = fence!=0&&fence>done&&gpu.healthy(g)&&gpu.can(g, gpu.COMPUTE)&&n<=build.MOST
+
+// Whether `make_room` would work, without doing anything. `other`: the rooms are of another card.
+fn can_make_room(g: gpu.Gpu, rooms: [AoRoom], s: [AoRoomState], n: long, sorts: bool, most: long, other: bool) -> bool {
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if s[0].broken!=0||other||!_usable(g, fence, done, n) { return false }
+	let live = _in_use(rooms, done, -1)
+	if n==0 { return live<=most }
+	let bytes = need(n, sorts)
+	if bytes>most { return false }
+	for i in 0..len(rooms) {
+		if !_fits(rooms[i], n, sorts, fence, done) { continue }
+		let rest = _in_use(rooms, done, i)
+		if rest<=most&&rooms[i].bytes<=most-rest { return true }
+	}
+	if live>most||bytes>most-live { return false }
+	for r in rooms {
+		if r.bytes==0||r.fence<=done { return true }
+	}
+	return false
+}
+
+fn _storage(g: gpu.Gpu, bytes: long, label: str) -> build.AoBuffer {
+	let b = gpu.create_buffer(g, gpu.STORAGE, bytes, 0, label)
+	return build.AoBuffer { handle: b, none: 0, bytes }
+}
+
+fn _fill_room(g: gpu.Gpu, rooms: [AoRoom], i: int, n: long, sorts: bool, fence: long) -> bool {
+	rooms[i].triangles = n
+	rooms[i].sorts = sorts
+	rooms[i].bytes = need(n, sorts)
+	rooms[i].fence = fence
+	rooms[i].raw = _storage(g, n*48, "Hybrid AO pooled Morton raw")
+	if rooms[i].raw.handle==0 { return false }
+	if sorts {
+		rooms[i].keys = _storage(g, n*8, "Hybrid AO pooled Morton keys A")
+		if rooms[i].keys.handle==0 { return false }
+		rooms[i].more = _storage(g, n*8, "Hybrid AO pooled Morton keys B")
+		let r = rooms[i]
+		if r.more.handle==0||r.raw.handle==r.keys.handle||r.raw.handle==r.more.handle||r.keys.handle==r.more.handle { return false }
+	}
+	rooms[i].ready = true
+	return true
+}
+
+// Which room to use, -1 for none: with READY that is because there is nothing to build.
+fn make_room(g: gpu.Gpu, rooms: [AoRoom], s: [AoRoomState], n: long, sorts: bool, most: long, other: bool) -> int {
+	s[0].status = INVALID
+	if s[0].broken!=0 {
+		s[0].status = BROKEN
+		return -1
+	}
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if other||!_usable(g, fence, done, n) { return -1 }
+	if n==0 {
+		trim_rooms(g, rooms, s, most, done)
+		s[0].status = room_bytes(rooms)<=most ? READY : TOO_MUCH
+		return -1
+	}
+	let bytes = need(n, sorts)
+	s[0].status = TOO_MUCH
+	if bytes>most { return -1 }
+	var best = -1
+	for i in 0..len(rooms) {
+		if !_fits(rooms[i], n, sorts, fence, done) { continue }
+		let rest = _in_use(rooms, done, i)
+		if rest>most||rooms[i].bytes>most-rest { continue }
+		if best<0||rooms[i].bytes<rooms[best].bytes { best = i }
+	}
+	if best>=0 {
+		for i in 0..len(rooms) {
+			if i!=best&&room_bytes(rooms)>most&&rooms[i].bytes!=0&&rooms[i].fence<=done { drop_room(g, rooms, i) }
+		}
+		if room_bytes(rooms)>most { return -1 }
+		rooms[best].fence = fence
+		s[0].status = READY
+		return best
+	}
+	let live = _in_use(rooms, done, -1)
+	if live>most||bytes>most-live { return -1 }
+	// The new one is as small as it can be: what does not fit and is done goes first.
+	for i in 0..len(rooms) {
+		if rooms[i].bytes!=0&&rooms[i].fence<=done { drop_room(g, rooms, i) }
+	}
+	for i in 0..len(rooms) {
+		if rooms[i].bytes==0 {
+			best = i
+			break
+		}
+	}
+	if best<0 {
+		s[0].status = IN_FLIGHT
+		return -1
+	}
+	let made = _fill_room(g, rooms, best, n, sorts, fence)
+	if !gpu.healthy(g)||gpu.fence(g)!=fence {
+		s[0].broken = 1
+		s[0].status = BROKEN
+		return -1
+	}
+	s[0].status = made ? READY : FAILED
+	return made ? best : -1
+}
+
+fn drop_rooms(g: gpu.Gpu, rooms: [AoRoom], s: [AoRoomState]) {
+	for i in 0..len(rooms) { drop_room(g, rooms, i) }
+	s[0] = AoRoomState { status: IDLE, broken: 0 }
+}
+
+// How good trees are
+
+// A tree that the card was asked about.
+@c value struct AoProbe {
+	root, inner, nodes, none: u32
+	sorted, revision: long
+	slot: u32
+	first: bool // right after it was sorted
+}
+
+// One call, whose answers come later. `count` 0: nothing is awaited.
+@c value struct AoProbes {
+	out: build.AoBuffer
+	fence, ticket: long
+	count, kernel: int // the kernel is kept with the first
+}
+
+const _BYTES: long = 512 // of the answers of a call
+
+fn _no_probes() -> AoProbes = AoProbes { out: build.no_buffer(), fence: 0, ticket: 0, count: 0, kernel: 0 }
+
+fn no_probes() -> [AoProbes] = array(3, _no_probes())
+
+fn probe_bytes(p: [AoProbes]) -> long {
+	var n: long = 0
+	for b in p { n += b.out.bytes }
+	return n
+}
+
+fn probe_bytes_in_use(p: [AoProbes], done: long) -> long {
+	var n: long = 0
+	for b in p {
+		if b.fence>done { n += b.out.bytes }
+	}
+	return n
+}
+
+fn is_probe(p: [AoProbes], buffer: u32) -> bool {
+	for b in p {
+		if buffer!=0&&b.out.handle==buffer { return true }
+	}
+	return false
+}
+
+fn probes_done(p: [AoProbes], done: long) -> bool {
+	for b in p {
+		if b.fence>done { return false }
+	}
+	return true
+}
+
+fn _forget(g: gpu.Gpu, p: [AoProbes], i: int) {
+	if p[i].ticket!=0 { gpu.drop(g, p[i].ticket) }
+	p[i].ticket = 0
+	p[i].count = 0
+}
+
+fn _drop_probe(g: gpu.Gpu, p: [AoProbes], i: int) {
+	drop_buffer(g, p[i].out)
+	_forget(g, p, i)
+	let kernel = p[i].kernel
+	p[i] = _no_probes()
+	p[i].kernel = kernel
+}
+
+fn trim_probes(g: gpu.Gpu, p: [AoProbes], most, done: long) {
+	for i in 0..len(p) {
+		if probe_bytes(p)>most&&p[i].out.bytes!=0&&p[i].fence<=done { _drop_probe(g, p, i) }
+	}
+}
+
+fn drop_probes(g: gpu.Gpu, p: [AoProbes]) {
+	for i in 0..len(p) { _drop_probe(g, p, i) }
+	if p[0].kernel!=0 { gpu.destroy_compute(g, p[0].kernel) }
+	p[0].kernel = 0
+}
+
+// The answers of the calls that are done: `told` gets which of `asked` and what the card says, not valid if that did not arrive whole.
+fn collect(g: gpu.Gpu, p: [AoProbes], asked: [AoProbe], done: long, told: fn(int, build.AoWorth)) {
+	for i in 0..len(p) {
+		let n = p[i].count
+		if n==0||p[i].fence>done||p[i].ticket==0 { continue }
+		let bytes = gpu.ready(g, p[i].ticket)
+		if bytes<0 { continue }
+		let got: [f32] = bytes==long(n)*16 ? gpu.take_floats(g, p[i].ticket) : array(n*4, 0.0)
+		if bytes==long(n)*16 { p[i].ticket = 0 }
+		for k in 0..n { told(i*build.PROBES+k, build.AoWorth { cost: got[k*4], overlap: got[k*4+1], samples: got[k*4+2], valid: got[k*4+3] }) }
+		_forget(g, p, i)
+	}
+}
+
+const ASKED = 1
+const LOST = 2 // the card broke
+
+// Asks about `count` trees, `wish` tells which. 0 if it does not do so now, ASKED, or LOST.
+fn ask(g: gpu.Gpu, kernel: fn(int) -> int, p: [AoProbes], asked: [AoProbe], wish: [AoProbe], count: int, nodes: build.AoBuffer, room, most: long) -> int {
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if fence==0||fence<=done||!gpu.healthy(g)||nodes.handle==0||nodes.bytes<room*48||room==0||room>build.MOST||count==0||count>build.PROBES { return 0 }
+	let w: [u32] = array(132, 0)
+	w[0] = count
+	w[1] = room
+	for i in 0..count {
+		let t = wish[i]
+		if t.sorted==0||t.revision==0||t.inner==0||long(t.nodes)!=2*long(t.inner)+1||long(t.root)+long(t.nodes)>room { return 0 }
+		w[4+i*4] = t.root
+		w[5+i*4] = t.inner
+		w[6+i*4] = t.nodes
+	}
+	if let i = gpu.buffer_info(g, int(nodes.handle)) {
+		if i.bytes<room*48 { return 0 }
+	} else {
+		return 0
+	}
+	var at = -1
+	for i in 0..len(p) {
+		if p[i].count==0&&p[i].fence<=done&&p[i].out.handle!=0 {
+			at = i
+			break
+		}
+	}
+	let have = probe_bytes(p)
+	if at<0 {
+		for i in 0..len(p) {
+			if p[i].out.bytes==0 {
+				at = i
+				break
+			}
+		}
+		if at<0||have>most||_BYTES>most-have { return 0 }
+	} else if have>most { return 0 }
+	if p[0].kernel==0 { p[0].kernel = kernel(build.QUALITY) }
+	if p[0].kernel==0 { return 0 }
+	p[at].fence = fence
+	if p[at].out.handle==0 { p[at].out = _storage(g, _BYTES, "Hybrid AO quality results") }
+	if p[at].out.handle==0||p[at].out.handle==nodes.handle||!gpu.begin_compute(g, p[0].kernel) { return 0 }
+	gpu.compute_buffer(g, 0, int(nodes.handle))
+	gpu.compute_buffer(g, 1, int(p[at].out.handle))
+	gpu.compute_words(g, w)
+	let sent = gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	if !gpu.healthy(g)||gpu.fence(g)!=fence { return LOST }
+	if !sent { return 0 }
+	let ticket = gpu.read_buffer(g, int(p[at].out.handle), 0, long(count)*16)
+	let lost = !gpu.healthy(g)||gpu.fence(g)!=fence
+	if ticket==0 { return lost ? LOST : 0 }
+	p[at].ticket = ticket
+	p[at].count = count
+	for i in 0..count { asked[at*build.PROBES+i] = wish[i] }
+	return lost ? LOST : ASKED
+}

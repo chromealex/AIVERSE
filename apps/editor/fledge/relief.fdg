@@ -1,0 +1,432 @@
+// Brushes for the heights of a map or a planet, and heights as the 16-bit pixels of a picture.
+use math
+
+enum Brush { Raise, Lower, Smooth, Flatten, Noise, Level, Other }
+
+fn brush(op: int) -> Brush {
+	let all = [Raise, Lower, Smooth, Flatten, Noise, Level]
+	return op>=0&&op<len(all) ? all[op] : Other
+}
+
+fn _stored(v: f32) -> int = int(min(max(math.roundf(v), -32768.0), 32767.0))
+fn _soft(t: f32) -> f32 = t*t*(3.0-2.0*t)
+
+const _LOW: long = 4294967295
+
+fn _signed(bits: long) -> f32 = f32(int(bits&65535))/65535.0*2.0-1.0
+
+fn _mixed(x, y: int, seed: long) -> long {
+	var h = (long(x)*374761393&_LOW)+(long(y)*668265263&_LOW)+(seed*2246822519&_LOW)&_LOW
+	h = (h^h>>13)*1274126177&_LOW
+	return h^h>>16
+}
+
+// From -1 to 1.
+fn _hills(x, y: f32, seed: long) -> f32 {
+	let xi = int(floor(x))
+	let yi = int(floor(y))
+	let u = _soft(x-f32(xi))
+	let v = _soft(y-f32(yi))
+	let a = _signed(_mixed(xi, yi, seed))
+	let b = _signed(_mixed(xi, yi+1, seed))
+	let near = a+(_signed(_mixed(xi+1, yi, seed))-a)*u
+	let far = b+(_signed(_mixed(xi+1, yi+1, seed))-b)*u
+	return near+(far-near)*v
+}
+
+// ---- a map
+
+// Heights at the corners of w by h cells, in 1/16 metre.
+struct Corners {
+	w, h: int
+	at: [i16]
+}
+
+value struct Dab {
+	x, z, radius: f32 // in cells
+	strength: f32 // metres, or from 0 to 1 for smooth and flatten
+	seed: int // 32 bits
+}
+
+value struct Touched {
+	x0, y0, x1, y1: int // up to and with x1, y1
+}
+
+fn _index(c: Corners, x, y: int) -> int = min(max(y, 0), c.h)*(c.w+1)+min(max(x, 0), c.w)
+
+fn sculpt(c: Corners, op: Brush, d: Dab) -> Touched {
+	let radius = max(d.radius, 0.5)
+	let r = Touched {
+		x0: max(0, int(floor(d.x-radius))), y0: max(0, int(floor(d.z-radius))),
+		x1: min(c.w, int(math.ceil(d.x+radius))), y1: min(c.h, int(math.ceil(d.z+radius))),
+	}
+	if r.x0>r.x1||r.y0>r.y1 { return r }
+	let seed = long(d.seed)&_LOW
+	let part = min(max(d.strength, 0.0), 1.0)
+	var target: f32 = 0.0
+	if op==Flatten {
+		var sum: f32 = 0.0
+		for y in r.y0..r.y1+1 {
+			for x in r.x0..r.x1+1 {
+				let away = math.hypotf(f32(x)-d.x, f32(y)-d.z)
+				if away>radius { continue }
+				let w = 1.0-away/radius
+				target += f32(c.at[_index(c, x, y)])*w
+				sum += w
+			}
+		}
+		target = sum>0.0 ? target/sum : 0.0
+	}
+	let out = radius*radius*1.001 // surely beside the brush, without a root
+	let wide = r.x1-r.x0+3
+	let before: [i16] = []
+	if op==Smooth { for y in r.y0-1..r.y1+2 { for x in r.x0-1..r.x1+2 { push(before, c.at[_index(c, x, y)]) } } }
+	for y in r.y0..r.y1+1 {
+		for x in r.x0..r.x1+1 {
+			let dx = f32(x)-d.x
+			let dz = f32(y)-d.z
+			if dx*dx+dz*dz>out { continue }
+			let away = math.hypotf(dx, dz)
+			if away>radius { continue }
+			let k = _soft(1.0-away/radius)
+			let i = _index(c, x, y)
+			var h = f32(c.at[i])
+			match op {
+				Raise => h += d.strength*16.0*k
+				Lower => h -= d.strength*16.0*k
+				Noise => {
+					let n = _hills(f32(x)*0.35, f32(y)*0.35, seed)*0.65+_hills(f32(x)*0.9, f32(y)*0.9, seed+7&_LOW)*0.35
+					h += d.strength*16.0*k*n
+				}
+				Level => h += (d.strength*16.0-h)*k
+				Flatten => h += (target-h)*k*part
+				Smooth => {
+					var sum: f32 = 0.0
+					for dy in 0..3 { for dx in 0..3 { sum += f32(before[(y-r.y0+dy)*wide+x-r.x0+dx]) } }
+					h += (sum/9.0-h)*k*part
+				}
+				Other => {}
+			}
+			c.at[i] = _stored(h)
+		}
+	}
+	return r
+}
+
+// ---- pictures
+
+// Rows of a PNG with 16 bits a pixel: a zero, then two bytes for each height, the high one first. 0 is `low` metres, 65535 is
+// `scale` metres more.
+fn rows(at: [i16], w, h: int, scale, low: f32) -> [u8] {
+	let out: [u8] = array(h*(2*w+1), 0)
+	for y in 0..h {
+		for x in 0..w {
+			let v = (f32(at[y*w+x])/16.0-low)/scale*65535.0
+			let bits = int(min(max(math.roundf(v), 0.0), 65535.0))
+			out[y*(2*w+1)+1+2*x] = bits>>8
+			out[y*(2*w+1)+2+2*x] = bits&255
+		}
+	}
+	return out
+}
+
+// The other way, from a picture of any size to a grid of w by h heights.
+fn heights(px: [u16], from_w, from_h, w, h: int, scale, low: f32) -> [i16] {
+	let out: [i16] = array(w*h, 0)
+	for y in 0..h {
+		for x in 0..w {
+			let sx = f32(x)*f32(from_w-1)/f32(max(1, w-1))
+			let sy = f32(y)*f32(from_h-1)/f32(max(1, h-1))
+			let x0 = int(sx)
+			let y0 = int(sy)
+			let x1 = min(x0+1, from_w-1)
+			let y1 = min(y0+1, from_h-1)
+			let u = sx-f32(x0)
+			let v = sy-f32(y0)
+			let near = f32(px[y0*from_w+x0])*(1.0-u)+f32(px[y0*from_w+x1])*u
+			let far = f32(px[y1*from_w+x0])*(1.0-u)+f32(px[y1*from_w+x1])*u
+			let value = near*(1.0-v)+far*v
+			out[y*w+x] = _stored((low+value/65535.0*scale)*16.0)
+		}
+	}
+	return out
+}
+
+// ---- a planet
+
+// Six faces of `cells` by `cells` cells. `fine`: heights in 1/256 metre, `scale` steps to a cell; a point on the edge of two faces is
+// in both. `corners`: in 1/16 metre, for the simulation.
+struct Globe {
+	cells, scale: int
+	fine, corners: [i16]
+}
+
+fn _corner(g: Globe, face, x, y: int) -> int = (face*(g.cells+1)+y)*(g.cells+1)+x
+fn _fine(g: Globe, face, x, y: int) -> int = (face*(g.cells*g.scale+1)+y)*(g.cells*g.scale+1)+x
+
+// Moves the fine heights as far as their corners moved from `before`.
+fn follow(g: Globe, before: [i16]) {
+	let n = g.cells
+	let k = g.scale
+	let d = array(4, f32(0.0))
+	for face in 0..6 {
+		for y in 0..n {
+			for x in 0..n {
+				var moved = false
+				for q in 0..4 {
+					let c = _corner(g, face, x+(q&1), y+(q>>1))
+					d[q] = (f32(g.corners[c])-f32(before[c]))*16.0
+					if d[q]!=0.0 { moved = true }
+				}
+				if !moved { continue }
+				// the right and lower edge belong to the next cell, or to this one at the edge of the face
+				for j in 0..(y==n-1 ? k+1 : k) {
+					for i in 0..(x==n-1 ? k+1 : k) {
+						let u = f32(i)/f32(k)
+						let v = f32(j)/f32(k)
+						let by = (d[0]*(1.0-u)+d[1]*u)*(1.0-v)+(d[2]*(1.0-u)+d[3]*u)*v
+						let at = _fine(g, face, x*k+i, y*k+j)
+						g.fine[at] = _stored(f32(g.fine[at])+by)
+					}
+				}
+			}
+		}
+	}
+}
+
+// Where the fine heights are: three numbers of the direction for each, and the one that stands for all copies of its point.
+struct Points {
+	way: [f32]
+	first: [int]
+}
+
+value struct Daub {
+	x, y, z: f32 // direction, length 1
+	radius: f32 // in cells
+	strength: f32 // as in Dab
+	hardness: f32
+	seed: int
+}
+
+const _KEPT = 65536 // not a height
+
+struct _Hits {
+	at: [int]
+	part: [f32]
+}
+
+// How many heights changed; -1: none is under the brush. The corners follow.
+fn globe_sculpt(g: Globe, points: Points, op: Brush, s: Daub) -> int {
+	let side = g.cells*g.scale
+	let wide = 2.0*0.7853982/f32(g.cells)*max(s.radius, 0.5/f32(g.scale))
+	let least = math.cosf(wide)
+	let soft = max(0.001, 1.0-min(max(s.hardness, 0.0), 0.95))
+	let hits = _Hits { at: [], part: [] }
+	var target: f32 = 0.0
+	var sum: f32 = 0.0
+	for i in 0..len(points.first) {
+		if points.first[i]!=i { continue }
+		let c = points.way[3*i]*s.x+points.way[3*i+1]*s.y+points.way[3*i+2]*s.z
+		if c<least { continue }
+		let t = _soft(min(max((1.0-math.acosf(min(max(c, -1.0), 1.0))/wide)/soft, 0.0), 1.0))
+		push(hits.at, i)
+		push(hits.part, t)
+		target += f32(g.fine[i])*t
+		sum += t
+	}
+	if len(hits.at)==0 { return -1 }
+	target = sum>0.0 ? target/sum : 0.0
+	let seed = (long(s.seed)&_LOW)*2246822519&_LOW
+	let part = min(max(s.strength, 0.0), 1.0)
+	let grain = 977.0*f32(g.scale)
+	let made: [int] = [] // apart, because smooth reads the neighbours as they were
+	for n in 0..len(hits.at) {
+		let i = hits.at[n]
+		let w = hits.part[n]
+		var h = f32(g.fine[i])
+		match op {
+			Raise => h += s.strength*256.0*w
+			Lower => h -= s.strength*256.0*w
+			Noise => {
+				let a = long(int(points.way[3*i]*grain))*73856093
+				let b = long(int(points.way[3*i+1]*grain))*19349663
+				let c = long(int(points.way[3*i+2]*grain))*83492791
+				let bits = (a^b^c)&_LOW^seed
+				h += s.strength*256.0*w*_signed(bits^bits>>13)
+			}
+			Level => h += (s.strength*256.0-h)*w
+			Flatten => h += (target-h)*w*part
+			Smooth => {
+				let face = i/((side+1)*(side+1))
+				let y = i%((side+1)*(side+1))/(side+1)
+				let x = i%(side+1)
+				var near: f32 = 0.0
+				for dy in -1..2 {
+					for dx in -1..2 { near += f32(g.fine[_fine(g, face, min(max(x+dx, 0), side), min(max(y+dy, 0), side))]) }
+				}
+				h += (near/9.0-h)*w*part
+			}
+			Other => {}
+		}
+		push(made, _stored(h))
+	}
+	let fresh = array(len(g.fine), _KEPT)
+	for n in 0..len(made) { fresh[hits.at[n]] = made[n] }
+	var changed = 0
+	for i in 0..len(g.fine) {
+		let h = fresh[points.first[i]]
+		if h==_KEPT||h==int(g.fine[i]) { continue }
+		g.fine[i] = h
+		changed++
+	}
+	for face in 0..6 {
+		for y in 0..g.cells+1 {
+			for x in 0..g.cells+1 {
+				g.corners[_corner(g, face, x, y)] = _stored(f32(g.fine[_fine(g, face, x*g.scale, y*g.scale)])*16.0/256.0)
+			}
+		}
+	}
+	return changed
+}
+
+// The same brush on a planet without fine heights: `at` in 1/16 metre, `points` as in globe_sculpt.
+fn coarse_sculpt(at: [i16], cells: int, points: Points, op: Brush, s: Daub) -> int {
+	let cell = 2.0*0.7853982/f32(cells)
+	let wide = max(s.radius, 0.5)*cell
+	let hits = _Hits { at: [], part: [] }
+	var target: f32 = 0.0
+	var sum: f32 = 0.0
+	let way = points.way
+	let sure = _surely_out(wide)
+	for i in 0..len(points.first) {
+		let c = way[3*i]*s.x+way[3*i+1]*s.y+way[3*i+2]*s.z
+		if c<sure||points.first[i]!=i { continue }
+		let far = math.acosf(min(max(c, -1.0), 1.0))
+		if far>wide { continue }
+		let t = 1.0-far/wide
+		push(hits.at, i)
+		push(hits.part, _soft(t))
+		target += f32(at[i])*t
+		sum += t
+	}
+	if len(hits.at)==0 { return -1 }
+	target = sum>0.0 ? target/sum : 0.0
+	let seed = (long(s.seed)&_LOW)*2246822519&_LOW
+	let part = min(max(s.strength, 0.0), 1.0)
+	let made: [int] = [] // apart, because smooth reads the neighbours as they were
+	for n in 0..len(hits.at) {
+		let i = hits.at[n]
+		let w = hits.part[n]
+		var h = f32(at[i])
+		match op {
+			Raise => h += s.strength*16.0*w
+			Lower => h -= s.strength*16.0*w
+			Noise => {
+				let a = long(int(points.way[3*i]*977.0))*73856093
+				let b = long(int(points.way[3*i+1]*977.0))*19349663
+				let c = long(int(points.way[3*i+2]*977.0))*83492791
+				let bits = (a^b^c)&_LOW^seed
+				h += s.strength*16.0*w*_signed(bits^bits>>13)
+			}
+			Level => h += (s.strength*16.0-h)*w
+			Flatten => h += (target-h)*w*part
+			Smooth => h += (_near(at, points, i, cell*1.5)-h)*w*part
+			Other => {}
+		}
+		push(made, _stored(h))
+	}
+	let fresh = array(len(at), _KEPT)
+	for n in 0..len(made) { fresh[hits.at[n]] = made[n] }
+	var changed = 0
+	for i in 0..len(at) {
+		let h = fresh[points.first[i]]
+		if h==_KEPT||h==int(at[i]) { continue }
+		at[i] = h
+		changed++
+	}
+	return changed
+}
+
+// A cosine below that is an angle of more than `wide`, so most points need no acosf.
+fn _surely_out(wide: f32) -> f32 = wide<3.0 ? math.cosf(wide)-0.001 : -2.0
+
+// The mean of the heights no farther than an angle, over the edges of the faces too.
+fn _near(at: [i16], points: Points, of: int, wide: f32) -> f32 {
+	var sum: f32 = 0.0
+	var count: f32 = 0.0
+	let way = points.way
+	let first = points.first
+	let x = way[3*of]
+	let y = way[3*of+1]
+	let z = way[3*of+2]
+	let sure = _surely_out(wide)
+	for i in 0..len(first) {
+		let c = way[3*i]*x+way[3*i+1]*y+way[3*i+2]*z
+		if c<sure||first[i]!=i||math.acosf(min(max(c, -1.0), 1.0))>wide { continue }
+		sum += f32(at[i])
+		count += 1.0
+	}
+	return count>0.0 ? sum/count : f32(at[of])
+}
+
+// The direction of a place on a face, in cells from its corner. The faces look along +x, -x, +y, -y, +z and -z.
+fn face_way(face: int, a, b: f32, cells: int) -> vec3 {
+	return _face_way(face, _bent(a, cells), _bent(b, cells))
+}
+
+fn _bent(a: f32, cells: int) -> f32 = math.tanf((2.0*a/f32(cells)-1.0)*0.7853982)
+
+fn _face_way(face: int, s, t: f32) -> vec3 {
+	let v: vec3 = match face {
+		0 => vec3(1.0, -t, -s)
+		1 => vec3(-1.0, -t, s)
+		2 => vec3(s, 1.0, t)
+		3 => vec3(s, -1.0, -t)
+		4 => vec3(s, -t, 1.0)
+		_ => vec3(-s, -t, -1.0)
+	}
+	let by: f32 = 1.0/length(v)
+	return v*by
+}
+
+// The cells of a planet with their middle under the brush, face after face and row after row.
+fn covered(cells: int, x, y, z, radius: f32) -> [int] {
+	let wide = max(radius, 0.5)*2.0*0.7853982/f32(cells)
+	let bent = map(range(0, cells), i => _bent(f32(i)+0.5, cells))
+	let to = vec3(x, y, z)
+	let out: [int] = []
+	for face in 0..6 {
+		for j in 0..cells {
+			for i in 0..cells {
+				let c: f32 = dot(_face_way(face, bent[i], bent[j]), to)
+				if math.acosf(min(max(c, -1.0), 1.0))<=wide { push(out, (face*cells+j)*cells+i) }
+			}
+		}
+	}
+	return out
+}
+
+test "a brush covers cells over the edge of a face" {
+	let edge = face_way(2, 4.0, 2.0, 4)
+	let under = covered(4, edge.x, edge.y, edge.z, 1.0)
+	assert len(filter(under, c => c/16==0))==len(filter(under, c => c/16==2))
+	assert len(under)>0
+}
+
+test "a brush leaves what is outside of it" {
+	let c = Corners { w: 8, h: 8, at: array(81, 0) }
+	let r = sculpt(c, Raise, Dab { x: 4.0, z: 4.0, radius: 2.0, strength: 1.0, seed: 1 })
+	assert c.at[40]==16&&c.at[0]==0&&c.at[42]==0
+	assert r.x0==2&&r.x1==6
+	sculpt(c, Level, Dab { x: 4.0, z: 4.0, radius: 2.0, strength: 0.0, seed: 1 })
+	assert c.at[40]==0
+}
+
+test "heights come back from their picture" {
+	let at: [i16] = [0, 16, 160, 32]
+	let px: [u16] = []
+	let made = rows(at, 2, 2, 10.0, 0.0)
+	for y in 0..2 { for x in 0..2 { push(px, int(made[y*5+1+2*x])*256+int(made[y*5+2+2*x])) } }
+	let back = heights(px, 2, 2, 2, 2, 10.0, 0.0)
+	for i in 0..4 { assert back[i]==at[i] }
+}

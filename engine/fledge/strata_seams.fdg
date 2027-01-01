@@ -1,0 +1,358 @@
+// Where the parts of a model meet: the borders of its materials and meshes, which may have the same places under other
+// numbers. STRATA draws neighbours at different levels, so a border must lie on the other one point by point; a point in
+// the middle of a neighbour's edge, or a bit beside it, would open a gap.
+use spatial/curve
+
+value struct Part {
+	first: int // in the indices
+	count: int
+	move: int // the first of its places in the world
+	moves: int
+}
+
+struct Audit {
+	partitions: int // pieces of triangles that hang together by edges
+	segments: long // edges on a border
+	matched: long // borders of exactly two pieces
+	near: long // segments that end on or close to another one, not at its end
+	tangled: long // edges of more than two triangles, taken as inside
+	crowded: long // borders of three pieces or more
+}
+
+const _MOST = 4000000 // segments of a tolerant audit
+const _MOST_STRICT = 250000
+
+let _LEAF = 8
+
+struct _Work {
+	points: [f32] // three for each
+	indices: [int]
+	moves: [f32] // matrices of 16, by columns
+	tolerant: bool
+	audit: Audit
+	ends: [f32] // two places for each segment
+	of: [int] // the piece of each segment
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+// The edges of a part, as the smaller point, the larger one and the direction; of triangle i/3 each.
+struct _Edges {
+	keys: [long]
+	triangle: [int]
+}
+
+// What is wrong with the first bad triangle, or 0.
+const _OUTSIDE = 1
+const _FLAT = 2
+
+fn _edges(w: _Work, p: Part, to: _Edges) -> int {
+	let points = len(w.points)/3
+	for t in 0..p.count/3 {
+		let a = w.indices[p.first+t*3]
+		let b = w.indices[p.first+t*3+1]
+		let c = w.indices[p.first+t*3+2]
+		if a<0||b<0||c<0||a>=points||b>=points||c>=points { return _OUTSIDE }
+		if a==b||b==c||c==a {
+			if !w.tolerant { return _FLAT }
+			continue
+		}
+		_edge(to, t, a, b)
+		_edge(to, t, b, c)
+		_edge(to, t, c, a)
+	}
+	return 0
+}
+
+fn _edge(to: _Edges, t, a, b: int) {
+	push(to.keys, a<b ? long(a)<<32|long(b)<<1 : long(b)<<32|long(a)<<1|1)
+	push(to.triangle, t)
+}
+
+fn _root(up: [int], from: int) -> int {
+	var i = from
+	while up[i]!=i {
+		up[i] = up[up[i]]
+		i = up[i]
+	}
+	return i
+}
+
+// One place of a part in the world: adds the border edges that `at` names.
+fn _place(w: _Work, keys: [long], at, piece: [int], pieces, move: int) -> ! {
+	let base = w.audit.partitions
+	w.audit.partitions += pieces
+	for k in 0..len(at) {
+		let key = keys[at[k]]
+		let to = len(w.of)
+		_point(w, int(key>>32), move)
+		_point(w, int(key>>1&0x7fffffff), move)
+		var same = true
+		for i in 0..3 {
+			let a = w.ends[to*6+i]
+			let b = w.ends[to*6+3+i]
+			if !_finite(a)||!_finite(b) { fail("source seam audit encountered invalid transformed edge") }
+			if a!=b { same = false }
+		}
+		if same { // no gap can open there
+			if !w.tolerant { fail("source seam audit encountered invalid transformed edge") }
+			for _ in 0..6 { let _ = pop(w.ends) }
+			continue
+		}
+		if to>=(w.tolerant ? _MOST : _MOST_STRICT) { fail("source seam audit exceeds bounded boundary budget") }
+		push(w.of, base+piece[k])
+	}
+}
+
+fn _point(w: _Work, i, move: int) {
+	let x = w.points[i*3]
+	let y = w.points[i*3+1]
+	let z = w.points[i*3+2]
+	for r in 0..3 {
+		let m = move*16+r
+		push(w.ends, w.moves[m]*x+w.moves[m+4]*y+w.moves[m+8]*z+w.moves[m+12]+0.0) // +0.0 makes 0 of -0
+	}
+}
+
+// The pieces of a part are its triangles that share edges, and not all with one material: two of them may touch along a
+// seam of texture coordinates.
+fn _part(w: _Work, p: Part) -> ! {
+	let e = _Edges { keys: [], triangle: [] }
+	let bad = _edges(w, p, e)
+	let order = range(0, len(e.keys))
+	sort_by(order, i => e.keys[i]>>1)
+	let up = range(0, p.count/3)
+	let at: [int] = []
+	var i = 0
+	while i<len(order) {
+		let first = order[i]
+		var end = i+1
+		while end<len(order)&&e.keys[order[end]]>>1==e.keys[first]>>1 {
+			up[_root(up, e.triangle[order[end]])] = _root(up, e.triangle[first])
+			end += 1
+		}
+		let count = end-i
+		if count==1 {
+			push(at, first)
+		} else if count>2||e.keys[order[i+1]]==e.keys[first] {
+			if !w.tolerant { fail("source seam audit has nonmanifold material border") }
+			w.audit.tangled += long(e.keys[order[i+1]]==e.keys[first] ? count-1 : count-2)
+		}
+		i = end
+	}
+	if bad==_OUTSIDE { fail("source seam audit vertex out of bounds") }
+	if bad==_FLAT { fail("source seam audit degenerate triangle") }
+	let number: [int] = array(p.count/3, -1)
+	let piece: [int] = []
+	var pieces = 0
+	for k in at {
+		let r = _root(up, e.triangle[k])
+		if number[r]<0 {
+			number[r] = pieces
+			pieces += 1
+		}
+		push(piece, number[r])
+	}
+	for m in 0..p.moves { _place(w, e.keys, at, piece, pieces, p.move+m)? }
+}
+
+// The same number for the same place.
+fn _names(ends: [f32]) -> [int] {
+	let n = len(ends)/3
+	let order = range(0, n)
+	sort_by(order, i => ends[i*3+2])
+	sort_by(order, i => ends[i*3+1])
+	sort_by(order, i => ends[i*3])
+	let names: [int] = array(n, 0)
+	var name = 0
+	for k in 1..n {
+		let a = order[k-1]*3
+		let b = order[k]*3
+		if ends[a]!=ends[b]||ends[a+1]!=ends[b+1]||ends[a+2]!=ends[b+2] { name += 1 }
+		names[order[k]] = name
+	}
+	return names
+}
+
+fn _pairs(w: _Work) -> ! {
+	let n = len(w.of)
+	let names = _names(w.ends)
+	let keys: [long] = array(n, 0)
+	for s in 0..n {
+		let a = long(names[s*2])
+		let b = long(names[s*2+1])
+		keys[s] = min(a, b)<<32|max(a, b)
+	}
+	let order = range(0, n)
+	sort_by(order, s => w.of[s]) // so that the pieces of one place come in ascending order
+	sort_by(order, s => keys[s])
+	var i = 0
+	while i<n {
+		var pieces = 1
+		var k = i+1
+		while k<n&&keys[order[k]]==keys[order[i]] {
+			if w.of[order[k]]!=w.of[order[k-1]] { pieces += 1 }
+			k += 1
+		}
+		if pieces>2 {
+			if !w.tolerant { fail("more than two material borders share one spatial edge") }
+			w.audit.crowded += 1
+		} else if pieces==2 {
+			w.audit.matched += 1
+		}
+		i = k
+	}
+}
+
+// A tree over the segments in the order of a curve through space: node i has the children 2i and 2i+1, the leaves are the
+// last `leaves` nodes and have _LEAF segments each.
+struct _Tree {
+	order: [int]
+	low, high: [f32] // three for each node
+	leaves: int
+}
+
+// Where the middle of a segment is between the ends along an axis, in 21 bits.
+fn _step(w: _Work, low, high: [f32], s, i: int) -> int {
+	let size = high[i]-low[i]
+	let middle = (w.ends[s*6+i]-low[i])*0.5+(w.ends[s*6+3+i]-low[i])*0.5
+	return size>0.0 ? int(min(max(middle/size, 0.0), 1.0)*2097151.0) : 0
+}
+
+fn _tree(w: _Work, low, high: [f32]) -> _Tree {
+	let n = len(w.of)
+	let keys: [long] = array(n, 0)
+	for s in 0..n {
+		keys[s] = curve.morton3(_step(w, low, high, s, 0), _step(w, low, high, s, 1), _step(w, low, high, s, 2))
+	}
+	let order = range(0, n)
+	sort_by(order, s => keys[s])
+	var leaves = 1
+	while leaves*_LEAF<n { leaves *= 2 }
+	let far: f32 = 1.0/0.0
+	let t = _Tree { order: order, low: array(leaves*6, far), high: array(leaves*6, -far), leaves: leaves }
+	for k in 0..n {
+		let node = leaves+k/_LEAF
+		for i in 0..3 {
+			let a = w.ends[order[k]*6+i]
+			let b = w.ends[order[k]*6+3+i]
+			t.low[node*3+i] = min(t.low[node*3+i], min(a, b))
+			t.high[node*3+i] = max(t.high[node*3+i], max(a, b))
+		}
+	}
+	for node in 1..leaves {
+		let me = (leaves-node)*3
+		let kid = (leaves-node)*6
+		for i in 0..3 {
+			t.low[me+i] = min(t.low[kid+i], t.low[kid+3+i])
+			t.high[me+i] = max(t.high[kid+i], t.high[kid+3+i])
+		}
+	}
+	return t
+}
+
+// Whether a place is on a segment or that close to it, but not at one of its ends.
+fn _touches(ends: [f32], p, s: int, near: f64) -> bool {
+	var along = 0.0
+	var square = 0.0
+	var at_a = true
+	var at_b = true
+	for k in 0..3 {
+		let a = f64(ends[s*6+k])
+		let b = f64(ends[s*6+3+k])
+		let x = f64(ends[p*3+k])
+		if x!=a { at_a = false }
+		if x!=b { at_b = false }
+		let d = b-a
+		along += (x-a)*d
+		square += d*d
+	}
+	if at_a||at_b||square==0.0 { return false }
+	let t = along/square
+	let margin = min(0.49, near/sqrt(square))
+	if t<-margin||t>1.0+margin { return false }
+	let part = min(max(t, 0.0), 1.0)
+	var away = 0.0
+	for k in 0..3 {
+		let a = f64(ends[s*6+k])
+		let closest = a+part*(f64(ends[s*6+3+k])-a)
+		away += (f64(ends[p*3+k])-closest)*(f64(ends[p*3+k])-closest)
+	}
+	return away<=near*near
+}
+
+// Whether place p, of a segment of this piece, touches one of another piece.
+fn _meets(w: _Work, t: _Tree, waiting: [int], p, piece: int, near: f64) -> bool {
+	let x = f64(w.ends[p*3])
+	let y = f64(w.ends[p*3+1])
+	let z = f64(w.ends[p*3+2])
+	var top = 1
+	waiting[0] = 1
+	while top>0 {
+		top -= 1
+		let node = waiting[top]
+		let k = node*3
+		if x<f64(t.low[k])-near||x>f64(t.high[k])+near { continue }
+		if y<f64(t.low[k+1])-near||y>f64(t.high[k+1])+near { continue }
+		if z<f64(t.low[k+2])-near||z>f64(t.high[k+2])+near { continue }
+		if node<t.leaves {
+			waiting[top] = node*2
+			waiting[top+1] = node*2+1
+			top += 2
+			continue
+		}
+		let first = (node-t.leaves)*_LEAF
+		for i in first..min(first+_LEAF, len(t.order)) {
+			let s = t.order[i]
+			if w.of[s]!=piece&&_touches(w.ends, p, s, near) { return true }
+		}
+	}
+	return false
+}
+
+// `points` has three numbers for each point, `moves` a matrix of 16 by columns for each place of a part. A tolerant audit
+// counts what is wrong with the model itself and goes on.
+fn audit(points: [f32], indices: [int], parts: [Part], moves: [f32], tolerant: bool) -> Audit! {
+	let a = Audit { partitions: 0, segments: 0, matched: 0, near: 0, tangled: 0, crowded: 0 }
+	let w = _Work { points: points, indices: indices, moves: moves, tolerant: tolerant, audit: a, ends: [], of: [] }
+	for p in parts { _part(w, p)? }
+	a.segments = long(len(w.of))
+	if len(w.of)==0 { return a }
+	_pairs(w)?
+	let far: f32 = 1.0/0.0
+	let low: [f32] = array(3, far)
+	let high: [f32] = array(3, -far)
+	for k in 0..len(w.ends)/3 {
+		for i in 0..3 {
+			low[i] = min(low[i], w.ends[k*3+i])
+			high[i] = max(high[i], w.ends[k*3+i])
+		}
+	}
+	var square = 0.0
+	for i in 0..3 {
+		let d = f64(high[i])-f64(low[i])
+		square += d*d
+	}
+	let near = min(max(sqrt(square)*0.00001, 0.000001), 0.001)
+	let t = _tree(w, low, high)
+	let waiting: [int] = array(64, 0)
+	for s in 0..len(w.of) {
+		if _meets(w, t, waiting, s*2, w.of[s], near)||_meets(w, t, waiting, s*2+1, w.of[s], near) {
+			if !tolerant { fail("cross-material seam has a split, near-offset or T-junction border") }
+			a.near += 1
+		}
+	}
+	return a
+}
+
+test "two squares side by side" {
+	let points: [f32] = [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0, 1.0, 0.0, 1.0, 0.0, 0.0, 2.0, 0.0, 0.0, 1.0, 1.0, 0.0, 2.0, 1.0, 0.0]
+	let indices = [0, 1, 2, 1, 3, 2, 4, 5, 6, 5, 7, 6]
+	let still: [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+	let parts = [Part { first: 0, count: 6, move: 0, moves: 1 }, Part { first: 6, count: 6, move: 0, moves: 1 }]
+	let a = audit(points, indices, parts, still, false)?
+	assert a.partitions==2&&a.segments==8&&a.matched==1&&a.near==0
+	points[13] = 0.5 // the lower corner of the second one goes up along the edge
+	assert audit(points, indices, parts, still, true)?.near==2
+	if let _ = audit(points, indices, parts, still, false) { assert false }
+}

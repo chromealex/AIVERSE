@@ -5,9 +5,9 @@
 // world, WorldScene, render buffers or gameplay from a worker thread.
 #pragma once
 #include "NereidWater.h"
-#include <algorithm>
+#include "engine/fledge/Water.h"
+#include <array>
 #include <cstdint>
-#include <limits>
 #include <stdexcept>
 
 namespace nemi::lib::nereid {
@@ -57,52 +57,23 @@ struct ShoreErosionResult {
     bool changed=false;
 };
 
-// Tunable material classes; sand/silt erode first, gravel/clay resist,
-// rock is an explicit non-erodible boundary. Rates are intentionally bounded.
-inline uint32_t shoreCriticalSpeedCmPerSec(ShoreSoil soil) {
-    switch(soil) {
-        case ShoreSoil::Sand:return 35;
-        case ShoreSoil::Silt:return 45;
-        case ShoreSoil::Loam:return 85;
-        case ShoreSoil::Clay:return 130;
-        case ShoreSoil::Gravel:return 165;
-        case ShoreSoil::Rock:return UINT32_MAX;
-    }
-    throw std::invalid_argument("NEREID unknown shore soil");
+inline fledge::ShoreNumbers shoreNumbers(const ShoreErosionForcing& f,const ShoreErosionSettings& s,uint32_t dtMs) {
+    return {int32_t(f.waveEnergyPermille),int32_t(f.wetContactPermille),int32_t(f.bankSlopePermille),int32_t(f.surfaceShieldPermille),
+            int32_t(s.maxCutCmPerStep),int32_t(s.maxDepositCmPerStep),int32_t(s.ratePermille),int32_t(dtMs)};
 }
-
+inline std::array<int32_t,7> shorePlace(const ShoreErosionCell& c) {
+    return {int32_t(c.soil),c.groundCm,c.bedrockCm,int32_t(c.suspendedCm),int32_t(c.erosionCarryMilliCm),
+            int32_t(c.depositionCarryMilliCm),int32_t(c.rootBindingPermille)};
+}
 inline void validateShoreErosion(const ShoreErosionCell& cell,
                                 const ShoreErosionForcing& forcing,
                                 const ShoreErosionSettings& settings) {
-    (void)shoreCriticalSpeedCmPerSec(cell.soil);
-    if(cell.bedrockCm>cell.groundCm || cell.suspendedCm>1000000u ||
-       cell.erosionCarryMilliCm>=1000u ||
-       cell.depositionCarryMilliCm>=1000u ||
-       cell.rootBindingPermille>1000u ||
-       forcing.waveEnergyPermille>1000u ||
-       forcing.wetContactPermille>1000u ||
-       forcing.bankSlopePermille>8000u ||
-       forcing.surfaceShieldPermille>1000u ||
-       settings.maxCutCmPerStep>100u ||
-       settings.maxDepositCmPerStep>100u ||
-       settings.ratePermille>10000u)
+    if(!fledge::goodShore(shorePlace(cell),shoreNumbers(forcing,settings,1)))
         throw std::invalid_argument("NEREID invalid shore erosion parameters");
 }
 
-// Quantize fixed m/s to centimetres/s using int64 arithmetic only.
-// The 1.5x L-infinity norm is a conservative, cheap flow-magnitude proxy;
-// avoid sqrt/float in any authoritative simulation or saved result.
-inline uint32_t shoreFlowSpeedCmPerSec(Vec3 flow) {
-    const auto cmPerSec=[](Real f)->uint64_t{
-        const uint64_t raw=f < Real{} ? 0ull-uint64_t(q16(f)):uint64_t(q16(f));
-        // Saturate instead of overflowing raw*100 for hostile/supersonic input.
-        if(raw>uint64_t(50000)*kQ16One/100)return 50000u;
-        return (raw*100u+kQ16One/2u)/kQ16One;
-    };
-    const uint64_t a=cmPerSec(flow.x),b=cmPerSec(flow.z);
-    return uint32_t(std::min<uint64_t>(50000,
-        std::max(a,b)+std::min(a,b)/2));
-}
+// Fixed m/s as a cheap measure of the current in cm/s, at most 50000.
+inline uint32_t shoreFlowSpeedCmPerSec(Vec3 flow) { return fledge::shoreSpeed(q16(flow.x),q16(flow.z)); }
 
 // One bounded deterministic simulation tick, dtMs 1..1000. A suspended
 // sediment unit is exactly one ground centimetre of equal sample area.
@@ -117,68 +88,10 @@ inline ShoreErosionResult erodeShore(const ShoreErosionCell& source,
     validateShoreErosion(source,forcing,settings);
     if(dtMs==0 || dtMs>1000)
         throw std::invalid_argument("NEREID shore erosion timestep");
-    ShoreErosionResult out;
-    out.cell=source;
-    if(forcing.wetContactPermille==0)return out;
-    // Rock is the documented non-erodible boundary: it neither loses material
-    // to wave/slope shock nor accepts deposition (its critical speed is a
-    // sentinel, not a real threshold). Carries are left untouched.
-    if(source.soil==ShoreSoil::Rock)return out;
-
-    const uint32_t speed=shoreFlowSpeedCmPerSec(forcing.flow);
-    const uint32_t critical=shoreCriticalSpeedCmPerSec(source.soil);
-    const uint32_t excess=speed>critical?speed-critical:0u;
-    // Rock is the explicit non-erodible boundary: wave splash and bank slope
-    // must not cut it either (they used to, a few cm per minute).
-    if(source.soil==ShoreSoil::Rock){
-        out.cell.erosionCarryMilliCm=0;
-        return out;
-    }
-    // Roots protect the bank without changing water velocity. A steep bank
-    // erodes more rapidly; wave splash can erode low-flow sand shores.
-    const uint32_t shock=excess+
-        forcing.waveEnergyPermille/5u+
-        forcing.bankSlopePermille/80u;
-    const uint64_t exposure=uint64_t(forcing.wetContactPermille)*
-                            (1000u-source.rootBindingPermille);
-    const uint64_t rate=uint64_t(shock)*settings.ratePermille*exposure*
-                        (1000u-forcing.surfaceShieldPermille)/
-                        10000000000ull; // milli-cm/second, pure integer
-    const uint64_t requested=rate*dtMs/1000u+
-                             source.erosionCarryMilliCm;
-    const uint32_t potential=uint32_t(std::min<uint64_t>(
-        requested/1000u,1000000u));
-    const int64_t soilDepth=int64_t(source.groundCm)-source.bedrockCm;
-    const uint32_t safeCut=uint32_t(std::min<int64_t>(
-        std::max<int64_t>(0,soilDepth),
-        std::min<uint32_t>(potential,settings.maxCutCmPerStep)));
-    const uint32_t sedimentRoom=1000000u-source.suspendedCm;
-    out.removedCm=std::min(safeCut,sedimentRoom);
-    out.cell.groundCm-=int32_t(out.removedCm);
-    out.cell.suspendedCm+=out.removedCm;
-    // A budget cap intentionally drops excess fractional progress rather than
-    // accumulating an unbounded "erosion debt" after a huge flood.
-    out.cell.erosionCarryMilliCm=uint32_t(requested%1000u);
-
-    // Quiet water deposits carried sediment back onto the exposed shore.
-    // Keep this mutually exclusive with active erosion in the same tick.
-    if(out.removedCm==0 && source.suspendedCm>0 && speed<critical) {
-        const uint64_t depositionRate=uint64_t(critical-speed)*
-            forcing.wetContactPermille*settings.ratePermille/100000u;
-        const uint64_t request=depositionRate*dtMs/1000u+
-            source.depositionCarryMilliCm;
-        const uint32_t n=uint32_t(std::min<uint64_t>(
-            request/1000u,settings.maxDepositCmPerStep));
-        const int64_t space=int64_t(std::numeric_limits<int32_t>::max())-
-                            out.cell.groundCm;
-        out.depositedCm=uint32_t(std::min<uint64_t>({
-            n,source.suspendedCm,uint64_t(std::max<int64_t>(0,space))}));
-        out.cell.groundCm+=int32_t(out.depositedCm);
-        out.cell.suspendedCm-=out.depositedCm;
-        out.cell.depositionCarryMilliCm=uint32_t(request%1000u);
-    }
-    out.changed=out.removedCm>0 || out.depositedCm>0;
-    return out;
+    auto place=shorePlace(source);
+    const int32_t cut=fledge::erodeShore(place,shoreNumbers(forcing,settings,dtMs),q16(forcing.flow.x),q16(forcing.flow.z));
+    return {{source.soil,place[1],place[2],uint32_t(place[3]),uint32_t(place[4]),uint32_t(place[5]),uint32_t(place[6])},
+            uint32_t(cut>0?cut:0),uint32_t(cut<0?-cut:0),cut!=0};
 }
 
 } // namespace nemi::lib::nereid

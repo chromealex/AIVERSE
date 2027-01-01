@@ -1,0 +1,197 @@
+// The commands that a game adds by its rules ("commands"): their buttons, prices, whom they are for, their arguments. What is wrong in a command is
+// told, the command is left out or goes on without the wrong part.
+use game/game_data
+use game/num
+use game/pairs
+use game/rule_book as book
+use game/vec
+use game_rows as doc
+use rules_doc
+
+enum ArgKind { Int, Enum, Bool, Point, Unit, Entity }
+
+struct ScriptArgDef {
+	name: str
+	kind: ArgKind
+	min_: long
+	max_: long
+	other: long // of an enum the index, of a bool 0 or 1
+	values: [str]
+	own: bool // a unit of the player who gives the command
+}
+
+struct ScriptCommandDef {
+	id: str
+	label: str
+	icon: str
+	hotkey: str
+	tip: str
+	args_: [ScriptArgDef]
+	cost: [pairs.Pair[int, num.Num]] // resource, amount
+	cooldown: num.Num // seconds of a player
+	types: [u16] // of the units that take it
+	tags: u64
+	need_units: bool
+	fn_: str
+	native: str
+	pick: int // the first point, unit or entity, which a click fills in; -1
+	map_click: bool
+	card: bool
+	card_slot: str // as JSON
+}
+
+// Typed module callbacks receive the equivalent of a const definition.
+// Clone nested records too, including the prices used after acceptance.
+fn detached(d:ScriptCommandDef) -> ScriptCommandDef = ScriptCommandDef {
+	id:d.id,label:d.label,icon:d.icon,hotkey:d.hotkey,tip:d.tip,
+	args_:map(d.args_,x=>ScriptArgDef {name:x.name,kind:x.kind,min_:x.min_,max_:x.max_,other:x.other,values:x.values[..],own:x.own}),
+	cost:map(d.cost,p=>pairs.Pair {a:p.a,b:p.b}),cooldown:d.cooldown,types:d.types[..],tags:d.tags,
+	need_units:d.need_units,fn_:d.fn_,native:d.native,pick:d.pick,map_click:d.map_click,card:d.card,card_slot:d.card_slot
+}
+
+fn slots(a: ScriptArgDef) -> int = a.kind==ArgKind.Point ? 2 : 1
+
+fn all_slots(d: ScriptCommandDef) -> int {
+	var n = 0
+	for a in d.args_ { n += slots(a) }
+	return n
+}
+
+// The first slot of an argument in the numbers of a command; -1.
+fn arg_index(d: ScriptCommandDef, name: str) -> int {
+	var k = 0
+	for a in d.args_ {
+		if a.name==name { return k }
+		k += slots(a)
+	}
+	return -1
+}
+
+fn map_click_command(list: [ScriptCommandDef]) -> int {
+	for i in 0..len(list) { if list[i].map_click { return i } }
+	return -1
+}
+
+fn index_of(list: [ScriptCommandDef], id: str) -> int {
+	for i in 0..len(list) { if list[i].id==id { return i } }
+	return -1
+}
+
+fn point(x, z: long) -> vec.V3 = vec.V3 { x: num.from_steps(x), y: num.zero(), z: num.from_steps(z) }
+
+fn add_point(numbers: [long], x, z: num.Num) {
+	push(numbers, num.steps(x))
+	push(numbers, num.steps(z))
+}
+
+// `wrong` gets a line for each mistake.
+fn read(r: book.Reader, j: doc.At, resources: [str], wrong: [str]) -> [ScriptCommandDef]! {
+	let out: [ScriptCommandDef] = []
+	for m in rules_doc.members(r.b, j) {
+		if book.is_object(r, m.value) {
+			book.place(out, _command(r, m, resources, wrong)?, (a, b) => a.id<b.id)
+		} else {
+			push(wrong, "commands."+m.name+": object expected")
+		}
+	}
+	return out
+}
+
+fn _command(r: book.Reader, m: rules_doc.Member, resources, wrong: [str]) -> ScriptCommandDef! {
+	let j = m.value
+	let w = "commands."+m.name
+	let d = ScriptCommandDef {
+		id: m.name, label: book.word(r, j, "label", m.name), icon: book.word(r, j, "icon", ""), hotkey: book.word(r, j, "hotkey", ""),
+		tip: book.word(r, j, "tip", ""), args_: [], cost: [], cooldown: book.number(r, j, "cooldown", num.zero())?, types: [], tags: 0,
+		need_units: false, fn_: book.word(r, j, "fn", "on_command"), native: book.word(r, j, "native", ""), pick: -1, map_click: false,
+		card: book.flag(r, j, "card", true), card_slot: book.has_key(r, j, "cardSlot") ? rules_doc.json(r.b, book.at(r, j, "cardSlot")) : "null"
+	}
+	for c in book.members(r, j, "cost") {
+		let i = book.index_of(resources, c.name)
+		if i<0 { push(wrong, w+".cost: unknown resource '"+c.name+"'") } else { push(d.cost, pairs.Pair { a: i, b: book.value(r, c.value)? }) }
+	}
+	let targets = book.at(r, j, "targets")
+	if book.is_text(r, targets) { _target(r, d, book.text(r, targets), w+".targets", wrong) }
+	for t in rules_doc.items(r.b, targets) { _target(r, d, book.text(r, t), w+".targets", wrong) }
+	// [{name, type, ...}] or {name: {type, ...}}
+	for a in book.items(r, j, "args") { _arg(r, d, book.word(r, a, "name", ""), a, w, wrong)? }
+	for a in book.members(r, j, "args") { _arg(r, d, a.name, a.value, w, wrong)? }
+	d.map_click = book.flag(r, j, "mapClick", false)
+	if d.map_click&&(d.pick<0||d.args_[d.pick].kind!=ArgKind.Point||d.need_units) {
+		push(wrong, w+".mapClick: needs a point argument and no \"targets\"")
+		d.map_click = false
+	}
+	return d
+}
+
+fn _target(r: book.Reader, d: ScriptCommandDef, name, where: str, wrong: [str]) {
+	if name=="any" {
+		d.need_units = true
+	} else if starts_with(name, "tag:") {
+		let tag = name[4..]
+		let i = book.index_of(r.names.tags, tag)
+		if i<0 { push(wrong, where+": unknown tag '"+tag+"'") } else { d.tags |= u64(1)<<i }
+		d.need_units = true
+	} else {
+		let t = book.index_of(r.names.types, name)
+		if t<0 {
+			push(wrong, where+": unknown type '"+name+"'")
+		} else {
+			push(d.types, t)
+			d.need_units = true
+		}
+	}
+}
+
+
+fn _kind(name: str) -> ArgKind? {
+	let i = book.index_of(["int", "enum", "bool", "point", "unit", "entity"], name)
+	return i<0 ? none : [ArgKind.Int, ArgKind.Enum, ArgKind.Bool, ArgKind.Point, ArgKind.Unit, ArgKind.Entity][i]
+}
+
+fn _arg(r: book.Reader, d: ScriptCommandDef, name: str, j: doc.At, w: str, wrong: [str]) -> ! {
+	if name==""||name=="units" {
+		push(wrong, w+": argument without a name (or named 'units')")
+		return
+	}
+	if let kind = _kind(book.word(r, j, "type", "int")) {
+		let low = book.whole(r, j, "min", -2147483648)?
+		let high = book.whole(r, j, "max", 2147483647)?
+		let values = book.texts(r, j, "values")
+		if kind==ArgKind.Enum&&len(values)==0 {
+			push(wrong, w+"."+name+": enum without values")
+			return
+		}
+		let usual = book.at(r, j, "default")
+		var other: long = 0
+		if kind==ArgKind.Enum&&book.is_text(r, usual) {
+			other = max(0, book.index_of(values, book.text(r, usual)))
+		} else if kind==ArgKind.Bool {
+			other = rules_doc.as_flag(r.b, usual, false) ? 1 : 0
+		} else {
+			other = _between(rules_doc.as_whole(r.b, usual, 0)?, low, high)
+		}
+		if d.pick<0&&(kind==ArgKind.Point||kind==ArgKind.Unit||kind==ArgKind.Entity) { d.pick = len(d.args_) }
+		push(d.args_, ScriptArgDef { name, kind, min_: low, max_: high, other, values, own: book.flag(r, j, "own", false) })
+	} else {
+		push(wrong, w+"."+name+": type int|enum|bool|point|unit|entity")
+	}
+}
+
+fn _between(n, low, high: long) -> long = min(max(n, low), high)
+
+fn _read(text: str, wrong: [str]) -> [ScriptCommandDef]! = read(book.over(text, ["tank", "miner"])?, doc.At { row: 0 }, ["gold"], wrong)?
+
+test "a command with a point and a price" {
+	let wrong: [str] = []
+	let c = _read("{\"strike\": {\"cost\": {\"gold\": 5, \"wood\": 1}, \"args\": {\"power\": {\"max\": 3, \"default\": 9}, \"at\": {\"type\": \"point\"}}, \"mapClick\": true}, \"bad\": 1}", wrong)?
+	assert len(c)==1&&c[0].map_click&&c[0].pick==1&&all_slots(c[0])==3&&arg_index(c[0], "at")==1&&c[0].args_[0].other==3&&len(c[0].cost)==1
+	assert join(wrong, "|")=="commands.strike.cost: unknown resource 'wood'|commands.bad: object expected"
+	assert map_click_command(c)==0&&index_of(c, "strike")==0&&index_of(c, "zz")<0
+}
+
+test "whom a command is for" {
+	let wrong: [str] = []
+	let c = _read("{\"dig\": {\"targets\": [\"miner\", \"tag:small\", \"zz\"]}}", wrong)?
+	assert c[0].need_units&&len(c[0].types)==1&&c[0].types[0]==1&&c[0].tags==1&&join(wrong, "|")=="commands.dig.targets: unknown type 'zz'"
+}

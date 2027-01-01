@@ -1,0 +1,393 @@
+// Allies that a player calls (engine/mechanics/Summons.h): circles to stand in, what a call costs and when it comes back, who of the
+// allies lives, dies and can be called again.
+//
+// Rules, points and the state are rows of whole numbers. A state is how many points, allies and players it has, then POINT, ALLY and
+// PLAYER words for each, all in rising order of their number. Each function gives a new state; nothing if it can't be done.
+use real
+
+// Rules.
+const TICKS = 0
+const PAUSE = 1
+const MOST_ALLIES = 2
+const CHARGES = 3 // 0: calls are free
+const RECHARGE = 4
+const RESETS = 5
+
+// Definitions of points: these words, and place and radius as numbers.
+const DEF = 6
+const D_TEAM = 1
+const D_TICKS = 2 // 0: as in the rules
+const D_PAUSE = 3
+const D_ONCE = 4
+const D_ACTION = 5 // 0 brings a dead ally back, 1 calls a new one, 2 the first that can be
+
+const HEAD = 3
+const POINT = 6
+const S_WHO = 1
+const S_PROGRESS = 2
+const S_READY = 3
+const S_USED = 4
+const S_WAITS = 5
+
+const ALLY = 9 // key, number, owner, unit, slot, two ticks, alive, can be called again
+const A_ID = 1
+const A_OWNER = 2
+const A_UNIT = 3
+const A_SLOT = 4
+const A_FROM = 5
+const A_UNTIL = 6 // 0: for ever
+const A_LIVES = 7
+const A_KEPT = 8
+
+const PLAYER = 3 // charges, tick of the next
+
+const MOST_TICKS = 10000000
+const MOST_POINTS = 4096
+const ALLIES = 65536
+const PLAYERS = 64
+
+const ASK = 6 // point, player, ally that comes back or 0, its unit, its slot, 1 for a new one
+
+const EVENT = 5 // kind, point, player, ally, value
+const ENTERED = 0
+const LEFT = 1
+const STARTED_AGAIN = 2
+const ASKED = 3
+const READY = 7
+const DIED = 8
+const EXPIRED = 9
+const REMOVED = 10
+const CHARGED = 11
+const PAID = 12
+
+struct World {
+	points, allies, players: [long]
+}
+
+fn _world(s: [long]) -> World {
+	let a = HEAD+POINT*int(s[0])
+	let p = a+ALLY*int(s[1])
+	return World { points: s[HEAD..a], allies: s[a..p], players: s[p..p+PLAYER*int(s[2])] }
+}
+
+fn _words(w: World) -> [long] {
+	let out = array(_size(w), long(0))
+	_write(out, 0, w)
+	return out
+}
+
+fn _size(w: World) -> int = HEAD+len(w.points)+len(w.allies)+len(w.players)
+
+// Writes a state from out[from] on, and gives where it ends.
+fn _write(out: [long], from: int, w: World) -> int {
+	out[from] = len(w.points)/POINT
+	out[from+1] = len(w.allies)/ALLY
+	out[from+2] = len(w.players)/PLAYER
+	return _row(out, _row(out, _row(out, from+HEAD, w.points), w.allies), w.players)
+}
+
+fn _row(out: [long], from: int, list: [long]) -> int {
+	for i in 0..len(list) { out[from+i] = list[i] }
+	return from+len(list)
+}
+
+fn _is(v: long) -> bool = v!=0
+
+// Where an entry of `size` words is, or -1 less the place where it would be.
+fn _find(list: [long], size: int, key: long) -> int {
+	var low = 0
+	var high = len(list)/size
+	while low<high {
+		let middle = (low+high)/2
+		if list[size*middle]<key { low = middle+1 } else { high = middle }
+	}
+	return size*low<len(list)&&list[size*low]==key ? size*low : -1-size*low
+}
+
+fn _drop(list: [long], at, size: int) { for i in 0..size { remove(list, at) } }
+
+fn _put(list: [long], at: int, entry: [long]) { for i in 0..len(entry) { insert(list, at+i, entry[i]) } }
+
+fn rules_wrong(c: [long]) -> str {
+	if c[TICKS]<1||c[TICKS]>MOST_TICKS||c[PAUSE]>MOST_TICKS||c[RECHARGE]>MOST_TICKS { return "summons: ticks must be within 1..10000000" }
+	if c[MOST_ALLIES]>ALLIES||c[CHARGES]>1000 { return "summons.maxAllies: must be 0..65536 (charges 0..1000)" }
+	return ""
+}
+
+// The point at `d` of the definitions, with its four numbers at `n`.
+fn point_wrong[T: real.Real](defs: [long], d: int, places: [T], n: int) -> str {
+	if defs[d]<=0||defs[d+D_TEAM]<0 { return "summon point: id must be positive, team >= 0" }
+	let far = real.whole(places[n], 100000)
+	let low = real.minus(far)
+	for i in n..n+3 { if places[i]<low||far<places[i] { return "summon point "+str(defs[d])+": position/radius out of range" } }
+	if !(real.whole(far, 0)<places[n+3])||real.whole(far, 1000)<places[n+3] { return "summon point "+str(defs[d])+": position/radius out of range" }
+	return defs[d+D_TICKS]>MOST_TICKS||defs[d+D_PAUSE]>MOST_TICKS||defs[d+D_ACTION]>2 ? "summon point "+str(defs[d])+": ticks/action out of range" : ""
+}
+
+fn sound(s: [long]) -> bool = _sound(_world(s))
+
+fn _sound(w: World) -> bool {
+	if len(w.points)/POINT>MOST_POINTS||len(w.allies)/ALLY>ALLIES||len(w.players)/PLAYER>PLAYERS { return false }
+	for i in 0..len(w.points)/POINT {
+		let p = POINT*i
+		if w.points[p]<=0||w.points[p+S_WHO]<0||w.points[p+S_PROGRESS]>MOST_TICKS||_is(w.points[p+S_USED])&&_is(w.points[p+S_WAITS]) { return false }
+	}
+	for i in 0..len(w.allies)/ALLY {
+		let a = ALLY*i
+		if w.allies[a]<=0||w.allies[a+A_ID]!=w.allies[a]||w.allies[a+A_OWNER]<=0||w.allies[a+A_SLOT]< -1||_is(w.allies[a+A_UNTIL])&&w.allies[a+A_UNTIL]<w.allies[a+A_FROM] { return false }
+	}
+	for i in 0..len(w.players)/PLAYER { if w.players[PLAYER*i]<=0||w.players[PLAYER*i+1]>1000 { return false } }
+	return true
+}
+
+fn _living(allies: [long], player: long) -> long {
+	var n: long = 0
+	for i in 0..len(allies)/ALLY { if allies[ALLY*i+A_OWNER]==player&&_is(allies[ALLY*i+A_LIVES]) { n += 1 } }
+	return n
+}
+
+// The dead ally that comes back first: of the lowest slot, then the lowest number.
+fn _comes_back(allies: [long], player: long) -> int {
+	var best = -1
+	for i in 0..len(allies)/ALLY {
+		let a = ALLY*i
+		if allies[a+A_OWNER]==player&&allies[a+A_LIVES]==0&&_is(allies[a+A_KEPT])&&(best<0||allies[a+A_SLOT]<allies[best+A_SLOT]) { best = a }
+	}
+	return best
+}
+
+// Can a point do something for a player?
+fn _can(c: [long], action, player: long, allies: [long]) -> bool =
+	!(_is(c[MOST_ALLIES])&&_living(allies, player)>=c[MOST_ALLIES])&&(action!=0||_comes_back(allies, player)>=0)
+
+// What a point can do for a player: ASK words, or nothing.
+fn _ask(c: [long], point, action, player: long, allies: [long]) -> [long] {
+	if _is(c[MOST_ALLIES])&&_living(allies, player)>=c[MOST_ALLIES] { return [] }
+	if action!=1 {
+		let a = _comes_back(allies, player)
+		if a>=0 { return [point, player, allies[a+A_ID], allies[a+A_UNIT], allies[a+A_SLOT], 0] }
+	}
+	return action!=0 ? [point, player, 0, 0, -1, 1] : []
+}
+
+fn ask(c: [long], point, action, player: long, s: [long]) -> [long] = _ask(c, point, action, player, _world(s).allies)
+
+const SEES_READY = 0
+const SEES_PROGRESS = 1
+const SEES_USED = 2
+const SEES_PAUSE = 3
+const SEES_FULL = 4
+const SEES_BLOCKED = 5
+const SEES_WAITS = 6
+
+// What a player sees of a point, and 16 times how far it is in thousandths.
+fn view(c, def, s: [long], player, tick: long) -> long {
+	let w = _world(s)
+	let p = _find(w.points, POINT, def[0])
+	let at = p<0 ? array(POINT, long(0)) : w.points[p..p+POINT]
+	let ticks = _is(def[D_TICKS]) ? def[D_TICKS] : c[TICKS]
+	return _sees(c, def, w, at, player, tick)+16*(at[S_WHO]==player ? at[S_PROGRESS]*1000/ticks : 0)
+}
+
+fn _sees(c, def: [long], w: World, at: [long], player, tick: long) -> long {
+	if _is(at[S_USED]) { return SEES_USED }
+	if _is(at[S_WAITS]) { return SEES_WAITS }
+	if tick<at[S_READY] { return SEES_PAUSE }
+	if _is(c[MOST_ALLIES])&&_living(w.allies, player)>=c[MOST_ALLIES] { return SEES_FULL }
+	if !_can(c, def[D_ACTION], player, w.allies)||_is(c[CHARGES])&&_charges(w, player)==0 { return SEES_BLOCKED }
+	return at[S_WHO]==player&&_is(at[S_PROGRESS]) ? SEES_PROGRESS : SEES_READY
+}
+
+fn _charges(w: World, player: long) -> long {
+	let p = _find(w.players, PLAYER, player)
+	return p<0 ? 0 : w.players[p+1]
+}
+
+fn _tell(out: [long], kind: int, point, player, ally, value: long) {
+	push(out, kind)
+	push(out, point)
+	push(out, player)
+	push(out, ally)
+	push(out, value)
+}
+
+// One tick. `defs` and `places`: the points; `players`: number, team and 1 if it can call, and `spots` where they are; `died` and
+// `removed`: allies. Gives how many calls there are and how many allies leave, the calls, those allies, the state, and the events.
+fn step[T: real.Real](c, defs: [long], places: [T], s, players: [long], spots: [T], died, removed: [long], tick: long) -> [long] {
+	let many = len(defs)/DEF
+	let there = len(players)/3
+	if rules_wrong(c)!=""||many>MOST_POINTS||there>PLAYERS { return [] }
+	for i in 0..many { if point_wrong(defs, DEF*i, places, 4*i)!=""||i>0&&defs[DEF*i]<=defs[DEF*i-DEF] { return [] } }
+	let order = array(there, 0)
+	for i in 0..there { order[i] = i }
+	sort_by(order, i => players[3*i])
+	for i in 0..there { if players[3*order[i]]<=0||i>0&&players[3*order[i]]==players[3*order[i-1]] { return [] } }
+	let w = _world(s)
+	let out: [long] = []
+	let asks: [long] = []
+	let leave: [long] = []
+	_lives(w, died, removed, tick, out, leave)
+	for i in 0..len(w.players)/PLAYER {
+		let p = PLAYER*i
+		if c[RECHARGE]==0||w.players[p+1]>=c[CHARGES]||w.players[p+2]==0||tick<w.players[p+2] { continue }
+		w.players[p+1] += 1
+		w.players[p+2] = w.players[p+1]<c[CHARGES] ? tick+c[RECHARGE]&0xffffffff : 0
+		_tell(out, CHARGED, 0, w.players[p], 0, w.players[p+1])
+	}
+	for i in 0..many {
+		let d = DEF*i
+		let id = defs[d]
+		var p = _find(w.points, POINT, id)
+		if p<0 {
+			p = -1-p
+			_put(w.points, p, [id, 0, 0, 0, 0, 0])
+		}
+		if _is(w.points[p+S_READY])&&tick==w.points[p+S_READY] { _tell(out, READY, id, 0, 0, 0) }
+		// the player with the lowest number who is in it and can call there
+		var who: long = 0
+		if w.points[p+S_USED]==0&&w.points[p+S_WAITS]==0&&tick>=w.points[p+S_READY] {
+			for k in order {
+				if _is(defs[d+D_TEAM])&&players[3*k+1]!=defs[d+D_TEAM]||players[3*k+2]==0 { continue }
+				let x = spots[3*k]-places[4*i]
+				let z = spots[3*k+2]-places[4*i+2]
+				if places[4*i+3]*places[4*i+3]<x*x+z*z||_is(c[CHARGES])&&_charges(w, players[3*k])==0 { continue }
+				if !_can(c, defs[d+D_ACTION], players[3*k], w.allies) { continue }
+				who = players[3*k]
+				break
+			}
+		}
+		let before = w.points[p+S_WHO]
+		if who!=before {
+			if _is(before) {
+				_tell(out, LEFT, id, before, 0, 0)
+				if _is(w.points[p+S_PROGRESS])&&_is(c[RESETS]) {
+					_tell(out, STARTED_AGAIN, id, before, 0, w.points[p+S_PROGRESS])
+					w.points[p+S_PROGRESS] = 0
+				}
+			}
+			if _is(who) { _tell(out, ENTERED, id, who, 0, 0) }
+			w.points[p+S_WHO] = who
+		}
+		if who==0 { continue }
+		w.points[p+S_PROGRESS] += 1
+		if w.points[p+S_PROGRESS]<(_is(defs[d+D_TICKS]) ? defs[d+D_TICKS] : c[TICKS]) { continue }
+		let call = _ask(c, id, defs[d+D_ACTION], who, w.allies)
+		w.points[p+S_PROGRESS] = 0
+		w.points[p+S_WAITS] = 1
+		if _is(c[CHARGES]) {
+			let o = _find(w.players, PLAYER, who)
+			w.players[o+1] -= 1
+			_tell(out, PAID, id, who, 0, w.players[o+1])
+			if _is(c[RECHARGE])&&w.players[o+2]==0 { w.players[o+2] = tick+c[RECHARGE]&0xffffffff }
+		}
+		_tell(out, ASKED, id, who, call[2], 0)
+		for v in call { push(asks, v) }
+	}
+	if !_sound(w) { return [] }
+	let told = array(2+len(asks)+len(leave)+_size(w)+len(out), long(0))
+	told[0] = len(asks)/ASK
+	told[1] = len(leave)
+	_row(told, _write(told, _row(told, _row(told, 2, asks), leave), w), out)
+	return told
+}
+
+fn _lives(w: World, died, removed: [long], tick: long, out, leave: [long]) {
+	let dead = died[0..len(died)]
+	sort(dead)
+	for id in dead {
+		let a = _find(w.allies, ALLY, id)
+		if a<0||w.allies[a+A_LIVES]==0 { continue }
+		w.allies[a+A_LIVES] = 0
+		_tell(out, DIED, 0, w.allies[a+A_OWNER], id, 0)
+		if w.allies[a+A_KEPT]==0 { _drop(w.allies, a, ALLY) }
+	}
+	let gone = removed[0..len(removed)]
+	sort(gone)
+	for id in gone {
+		let a = _find(w.allies, ALLY, id)
+		if a<0 { continue }
+		_tell(out, REMOVED, 0, w.allies[a+A_OWNER], id, 0)
+		_drop(w.allies, a, ALLY)
+	}
+	var a = 0
+	while a<len(w.allies) {
+		if _is(w.allies[a+A_LIVES])&&_is(w.allies[a+A_UNTIL])&&tick>=w.allies[a+A_UNTIL] {
+			_tell(out, EXPIRED, 0, w.allies[a+A_OWNER], w.allies[a], 0)
+			push(leave, w.allies[a])
+			_drop(w.allies, a, ALLY)
+		} else { a += ALLY }
+	}
+}
+
+// The unit of a call is there, as `ally`: number, unit, slot, tick, how long it lives or 0, 1 if it can be called again. `defs`: the
+// definition of the point of the call or nothing.
+fn confirm(c, defs, s, call, ally: [long]) -> [long] {
+	let w = _world(s)
+	let entity = ally[0]
+	if entity<=0||_find(w.allies, ALLY, entity)>=0||len(w.allies)/ALLY>=ALLIES||call[1]<=0||ally[2]< -1 { return [] }
+	let p = _is(call[0]) ? _find(w.points, POINT, call[0]) : -1
+	if _is(call[0])&&(len(defs)==0||p<0||w.points[p+S_WAITS]==0) { return [] }
+	if _is(call[2]) {
+		let a = _find(w.allies, ALLY, call[2])
+		if a<0||_is(w.allies[a+A_LIVES])||w.allies[a+A_OWNER]!=call[1] { return [] }
+		_drop(w.allies, a, ALLY)
+	}
+	let tick = ally[3]
+	_put(w.allies, -1-_find(w.allies, ALLY, entity), [entity, entity, call[1], ally[1], ally[2], tick, _is(ally[4]) ? tick+ally[4]&0xffffffff : 0, 1, ally[5]])
+	if _is(call[0]) {
+		w.points[p+S_WAITS] = 0
+		w.points[p+S_PROGRESS] = 0
+		if _is(defs[D_ONCE]) {
+			w.points[p+S_USED] = 1
+		} else {
+			let pause = _is(defs[D_PAUSE]) ? defs[D_PAUSE] : c[PAUSE]
+			w.points[p+S_READY] = _is(pause) ? tick+pause&0xffffffff : 0
+		}
+	}
+	return _words(w)
+}
+
+// There was no room for the unit: the point is free again, and the charge comes back.
+fn cancel(c, s: [long], point, player: long) -> [long] {
+	let w = _world(s)
+	let p = _find(w.points, POINT, point)
+	if p<0||w.points[p+S_WAITS]==0 { return [] }
+	w.points[p+S_WAITS] = 0
+	let o = _find(w.players, PLAYER, player)
+	if _is(c[CHARGES])&&o>=0&&w.players[o+1]<c[CHARGES] { w.players[o+1] += 1 }
+	return _words(w)
+}
+
+// An ally that came another way: ALLY words.
+fn register(s, ally: [long]) -> [long] {
+	let w = _world(s)
+	let at = _find(w.allies, ALLY, ally[0])
+	if ally[0]<=0||ally[A_OWNER]<=0||at>=0||len(w.allies)/ALLY>=ALLIES||_is(ally[A_UNTIL])&&ally[A_UNTIL]<ally[A_FROM] { return [] }
+	_put(w.allies, -1-at, ally)
+	w.allies[-1-at+A_LIVES] = 1
+	return _words(w)
+}
+
+// A player leaves: how many of its allies live, those, and the state without it.
+fn forget(s: [long], player: long) -> [long] {
+	let w = _world(s)
+	let out: [long] = [0]
+	var a = 0
+	while a<len(w.allies) {
+		if w.allies[a+A_OWNER]==player {
+			if _is(w.allies[a+A_LIVES]) { push(out, w.allies[a]) }
+			_drop(w.allies, a, ALLY)
+		} else { a += ALLY }
+	}
+	out[0] = len(out)-1
+	let o = _find(w.players, PLAYER, player)
+	if o>=0 { _drop(w.players, o, PLAYER) }
+	for i in 0..len(w.points)/POINT {
+		if w.points[POINT*i+S_WHO]!=player { continue }
+		w.points[POINT*i+S_WHO] = 0
+		w.points[POINT*i+S_PROGRESS] = 0
+	}
+	let all = array(len(out)+_size(w), long(0))
+	_write(all, _row(all, 0, out), w)
+	return all
+}

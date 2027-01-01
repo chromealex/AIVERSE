@@ -1,0 +1,148 @@
+// Ways and lines over a grid that rules keep themselves: cells in rows, `open` says which may be walked. Nothing is remembered.
+use best_first as search
+use game/num
+
+value struct _Node { cell, cost, left: int }
+
+fn _earlier(a, b: _Node) -> bool {
+	if a.cost+a.left!=b.cost+b.left { return a.cost+a.left<b.cost+b.left }
+	return a.left!=b.left ? a.left<b.left : a.cell<b.cell
+}
+
+const _MOST = 262144 // cells
+
+fn _sound(w, h: int) -> bool = w>=1&&h>=1&&w<=4096&&h<=4096&&w*h<=_MOST
+
+// The cells from the one after `start` to `goal` by steps to the four neighbours, the shortest way; none if there is none. `start` itself may be closed, so
+// that who stands where a wall was built gets out.
+fn path(w, h, start, goal: int, open: fn(int) -> bool) -> [int]? {
+	if !_sound(w, h)||start<0||goal<0||start>=w*h||goal>=w*h { return none }
+	let way: [int] = []
+	if start==goal { return way }
+	if !open(goal) { return none }
+	// A clear row or column has a unique shortest path. Avoid building
+	// the frontier for that common case. A wall can still allow a detour.
+	if start/w==goal/w||start%w==goal%w {
+		let step=(start<goal ? 1 : -1)*(start/w==goal/w ? 1 : w)
+		var next=start+step
+		while next!=goal&&open(next) {
+			push(way,next)
+			next+=step
+		}
+		if next==goal { push(way,goal); return way }
+		if w==1||h==1 { return none }
+		while len(way)>0 { pop(way) }
+	}
+	let left: fn(int) -> int = c => abs(c%w-goal%w)+abs(c/w-goal/w)
+	let costs = array(w*h, 2147483647)
+	let from = array(w*h, -1)
+	let f = search.frontier(_earlier)
+	costs[start] = 0
+	search.add(f, _Node { cell: start, cost: 0, left: left(start) })
+	while len(f.heap)>0 {
+		let n = search.take(f)
+		if n.cost!=costs[n.cell] { continue }
+		if n.cell==goal { break }
+		let x = n.cell%w
+		for c in [x>0 ? n.cell-1 : -1, x+1<w ? n.cell+1 : -1, n.cell>=w ? n.cell-w : -1, n.cell+w<w*h ? n.cell+w : -1] {
+			if c<0||n.cost+1>=costs[c]||!open(c) { continue }
+			costs[c] = n.cost+1
+			from[c] = n.cell
+			search.add(f, _Node { cell: c, cost: n.cost+1, left: left(c) })
+		}
+	}
+	if from[goal]<0 { return none }
+	var c = goal
+	while c!=start {
+		push(way, c)
+		c = from[c]
+	}
+	reverse(way)
+	return way
+}
+
+// Whether a line keeps to open cells, looked at `density` times in a cell (1 to 16), with four more looks at `margin` around. No swept circle.
+fn line_open(w, h: int, x, z, to_x, to_z, margin: num.Num, density: int, open: fn(int) -> bool) -> bool {
+	return checked_line(w,h,x,z,to_x,to_z,margin,density,open)??false
+}
+
+// ScriptGrid reports an excessive sample count separately from a blocked line.
+fn checked_line(w,h:int,x,z,to_x,to_z,margin:num.Num,density:int,open:fn(int)->bool) -> bool? {
+	if !_sound(w, h)||density<1||density>16||margin<num.zero()||margin>num.of(4096) { return false }
+	let own: fn(num.Num, num.Num) -> bool = (px, pz) => _inside(w, h, px, pz)&&open(int(num.floored(pz))*w+int(num.floored(px)))
+	if !_inside(w, h, x, z)||!_inside(w, h, to_x, to_z) { return false }
+	let dx = to_x-x
+	let dz = to_z-z
+	let steps = num.floored(num.times(num.root(dx*dx+dz*dz), density))+1
+	if steps>65536 { return none }
+	// Between integer endpoints on one axis, an unpadded line with at
+	// least two samples per cell cannot skip a cell. Q16 truncation adds
+	// at most 4096/65536 cells to a half-cell step. The first probe is
+	// after the origin, which matters when travelling left or upwards.
+	if margin==num.zero()&&density>=2&&(dx==num.zero()||dz==num.zero())&&
+		num.is_whole(x)&&num.is_whole(z)&&num.is_whole(to_x)&&num.is_whole(to_z) {
+		let first=num.one()/num.of(steps)
+		let start=int(num.floored(z+dz*first))*w+int(num.floored(x+dx*first))
+		let end=int(num.floored(to_z))*w+int(num.floored(to_x))
+		let stride=(start<end ? 1 : -1)*(dx==num.zero() ? w : 1)
+		var c=start
+		while c!=end {
+			if !open(c) { return false }
+			c+=stride
+		}
+		return open(end)
+	}
+	var last = -1
+	for i in 1..int(steps)+1 {
+		let part = num.of(i)/num.of(steps)
+		let px = x+dx*part
+		let pz = z+dz*part
+		if !_inside(w,h,px,pz) { return false }
+		let cell=int(num.floored(pz))*w+int(num.floored(px))
+		// The mask is immutable for a single call. Only the centre can
+		// reuse a previous result. Offset samples may cross an edge.
+		if cell!=last&&!open(cell) { return false }
+		last=cell
+		if margin>num.zero()&&(!own(px-margin, pz)||!own(px+margin, pz)||!own(px, pz-margin)||!own(px, pz+margin)) { return false }
+	}
+	return true
+}
+fn _inside(w, h: int, x, z: num.Num) -> bool = x>=num.zero()&&z>=num.zero()&&x<num.of(w)&&z<num.of(h)
+
+test "ways and lines over cells" {
+	let map = "....#....#......"
+	let open: fn(int) -> bool = c => map[c]==46
+	if let way = path(4, 4, 0, 15, open) {
+		assert len(way)==6&&way[len(way)-1]==15
+		for c in way { assert open(c) }
+	} else { assert false }
+	assert path(4, 4, 0, 4, open)==none&&path(4, 4, 0, 16, open)==none
+	let half = num.ratio(1, 2)
+	assert line_open(4, 4, half, half, num.of(3)+half, half, num.zero(), 8, open)
+	assert !line_open(4, 4, half, half, half, num.of(3)+half, num.zero(), 8, open)
+	assert !line_open(4, 4, half, half, num.of(3)+half, half, num.ratio(3, 4), 8, open)
+}
+
+test "straight paths in reverse, wall detours and probes near margins" {
+	let row=path(4,2,3,0,c=>true)??[]
+	let column=path(2,4,7,1,c=>true)??[]
+	assert len(row)==3&&row[0]==2&&row[2]==0
+	assert len(column)==3&&column[0]==5&&column[2]==1
+	let detour=path(4,2,0,3,c=>c!=2)??[]
+	assert len(detour)==5&&detour[0]==1&&detour[4]==3
+	let half=num.ratio(1,2)
+	assert !line_open(3,1,half,half,num.ratio(7,8),half,num.ratio(1,4),16,c=>c==0)
+}
+
+test "whole-cell segment probes exclude a reverse start and include the goal" {
+	let a=num.zero()
+	let b=num.of(3)
+	for rate in [2,8,16] {
+		assert line_open(4,4,b,a,a,a,a,rate,c=>c!=3)
+		assert line_open(4,4,a,b,a,a,a,rate,c=>c!=12)
+		assert !line_open(4,4,a,a,a,b,a,rate,c=>c!=4)
+		assert !line_open(4,4,a,a,b,a,a,rate,c=>c!=0)
+		assert !line_open(4,4,b,a,a,a,a,rate,c=>c!=0)
+		assert !line_open(4,4,b,b,b,b,a,rate,c=>c!=15)
+	}
+}

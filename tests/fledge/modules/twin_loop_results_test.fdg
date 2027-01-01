@@ -1,0 +1,65 @@
+use twin_loop_fixture as fixture
+use game/twin_tick as twin
+use game/game
+
+const GOOD=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p,extra in ipairs(game.players()) do
+  game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount))
+  print(p,extra)
+ end
+ local function step(state,k)
+  print('step',state,k)
+  if k==nil then return false,31,nil,33,34,35 end
+  if k==false then return 7,41 end
+  return nil,99,98,97
+ end
+ local z=42
+ for i,v,x,y,z in step,z,nil,false do
+  print(i,v,x,y,z)
+  i=100 z=0
+ end
+ print('after',z)
+ for i,v,missing in pairs({a=12}) do print(i,v,missing) end
+ local function wrap()
+  return step,9,nil
+ end
+ for i,v,v,last in wrap() do print('shadow',i,v,last) break end
+end"
+
+const BAD=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ for i,v,x in sorted_pairs(false) do print(i,v,x) end
+end"
+
+test "twin loop results match NativeLua adjustment, control and shadowing" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=["1\tnil","2\tnil","step\t42\tnil","false\t31\tnil\t33\t34","step\t42\tfalse",
+		"7\t41\tnil\tnil\tnil","step\t42\t7","after\t42","a\t12\tnil","step\t9\tnil","shadow\tfalse\tnil\t33"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+	let errors=fixture.run(BAD,1)?
+	assert len(errors)==1&&errors[0]=="[lua:income] tick: income.twin.lua:4: pairs: table expected, got boolean\n"
+}
+
+test "twin loop results capture later bindings separately and respect scope" {
+	let h=fixture.hook(@"function tick(s)
+		local function step(t,k)
+			if k==0 then return 1,2,3 end
+			if k==1 then return 2,3,4 end
+		end
+		local prior
+		for i,_,x in step,nil,0 do
+			local function get() return x end
+			if i==1 then prior=get else s.v.n=prior()*10+get() end
+		end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["n"]==34&&len(h.locals)==0
+	for body in ["for i,v,z in ipairs(z) do end","for i,v,z in pairs({}) do end s.v.n=z"] {
+		if let _ = fixture.hook("function tick(s) "+body+" end") { assert false } else _ {}
+	}
+}

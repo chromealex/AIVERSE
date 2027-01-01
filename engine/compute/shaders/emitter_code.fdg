@@ -1,0 +1,208 @@
+// The program of an emitter (engine/fx/SpectraGpuProgram.h) for one particle: statements that set, add to or multiply its numbers.
+// A statement that goes wrong is skipped and counted, as on the CPU (engine/fx/SpectraParticleProgram.h).
+
+struct Spark {
+	place: vec4 // w: age, below 0 for a free one
+	velocity: vec4 // w: how long it lives
+	tint: vec4
+	size: vec4 // size, seed as two halves, how many particles were born before it
+}
+
+// Eight numbers of the source or of the program.
+struct Eight {
+	a: vec4
+	b: vec4
+}
+
+value struct Live {
+	place: vec4
+	velocity: vec4
+	tint: vec4
+	size: vec4
+	own_a: vec4 // numbers that the program keeps for the particle
+	own_b: vec4
+	wrong: u32 // how many statements went wrong
+}
+
+fn live(spark: Spark, own: Eight) -> Live {
+	return Live { place: spark.place, velocity: spark.velocity, tint: spark.tint, size: spark.size, own_a: own.a, own_b: own.b, wrong: 0 }
+}
+
+// The same number from 0 to 1 for the same seed, particle and stream.
+fn chance(size: vec4, stream: u32) -> float {
+	let seed = u32(size.y)|(u32(size.z)<<16)
+	var x = seed^(u32(size.w)*2654435769)^(stream*2246822507)
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return float((x^(x>>16))>>8)*(1.0/16777216.0)
+}
+
+// How much of its life is over.
+fn part_of_life(age, life: float) -> float { return clamp(age/max(life, 0.01), 0.0, 1.0) }
+
+fn read(field: int, spark: Live, given: Eight, seconds: float) -> float {
+	if field==0 { return spark.place.w }
+	if field==1 { return part_of_life(spark.place.w, spark.velocity.w) }
+	if field==2 { return seconds }
+	if field==32 { return chance(spark.size, 1) }
+	if field>=4&&field<7 { return spark.place[field-4] }
+	if field>=7&&field<10 { return spark.velocity[field-7] }
+	if field==10 { return spark.size.x }
+	if field>=12&&field<16 { return spark.tint[field-12] }
+	if field>=16&&field<20 { return spark.own_a[field-16] }
+	if field>=20&&field<24 { return spark.own_b[field-20] }
+	if field>=24&&field<28 { return given.a[field-24] }
+	if field>=28&&field<32 { return given.b[field-28] }
+	return 0.0
+}
+
+fn written(field: int, spark: Live, v: float) -> Live {
+	var next = spark
+	if field>=4&&field<7 { next.place[field-4] = v }
+	if field>=7&&field<10 { next.velocity[field-7] = v }
+	if field==10 { next.size.x = max(0.0, v) }
+	if field>=12&&field<16 { next.tint[field-12] = clamp(v, 0.0, 1.0) }
+	if field>=16&&field<20 { next.own_a[field-16] = v }
+	if field>=20&&field<24 { next.own_b[field-20] = v }
+	return next
+}
+
+fn sane(v: float) -> bool { return (bitcast_u32(v)&2147483647)<=2139095039&&abs(v)<=1e7 }
+
+value struct Result {
+	v: float
+	good: bool
+}
+
+// code: {version, statements, instructions}, 64 statements of two and then the instructions {what, field, number}.
+fn result(code: [uvec4], first, count: u32, spark: Live, given: Eight, seconds: float) -> Result {
+	let bad = Result { v: 0.0, good: false }
+	if count==0||count>48||first+count>code[0].z { return bad }
+	var stack = array(48, 0.0)
+	var top = 0
+	for i in 0..int(count) {
+		let step = code[129+int(first)+i]
+		let what = step.x
+		var v = 0.0
+		if what<=1 {
+			v = bitcast_float(step.z)
+			if what==1 { v = read(int(step.y), spark, given, seconds) }
+		} else if what==23 {
+			// Between two keys of a curve: value, time, time of both keys, value of the second.
+			if top<5 { return bad }
+			top -= 5
+			v = stack[top]
+			let t = stack[top+1]
+			let from = stack[top+2]
+			let to = stack[top+3]
+			if to<=from { return bad }
+			if t>=to {
+				v = stack[top+4]
+			} else if t>from {
+				let part = (t-from)/(to-from)
+				v = v*(1.0-part)+stack[top+4]*part
+			}
+		} else {
+			var needs = 2
+			if what==11||what==12||what==16 { needs = 1 }
+			if what==17||what==18 { needs = 3 }
+			if top<needs { return bad }
+			top -= needs
+			let a = stack[top]
+			var b = 0.0
+			var c = 0.0
+			if needs>1 { b = stack[top+1] }
+			if needs>2 { c = stack[top+2] }
+			if what==2 {
+				v = a+b
+			} else if what==3 {
+				v = a-b
+			} else if what==4 {
+				v = a*b
+			} else if what==6 {
+				v = min(a, b)
+			} else if what==7 {
+				v = max(a, b)
+			} else if what==11 {
+				v = abs(a)
+			} else if what==12 {
+				v = -a
+			} else if what==16 {
+				v = clamp(a, 0.0, 1.0)
+			} else if what==17 {
+				if b>c { return bad }
+				v = clamp(a, b, c)
+			} else if what==18 {
+				v = a+(b-a)*clamp(c, 0.0, 1.0)
+			} else {
+				return bad
+			}
+		}
+		if !sane(v) { return bad }
+		stack[top] = v
+		top += 1
+	}
+	return Result { v: stack[0], good: top==1 }
+}
+
+const BIRTH = 0
+const LIFE = 1
+
+fn run(code: [uvec4], stage: u32, from: Live, given: Eight, seconds: float) -> Live {
+	var spark = from
+	let head = code[0]
+	if head.x!=1||head.y>64||head.z>512 {
+		spark.wrong += 1
+		return spark
+	}
+	for i in 0..int(head.y) {
+		let s = code[1+2*i] // stage, what to do, field, first instruction
+		if s.x!=stage { continue }
+		let found = result(code, s.w, code[2+2*i].x, spark, given, seconds)
+		let field = int(s.z)
+		let before = read(field, spark, given, seconds)
+		var v = found.v
+		if s.y==1 { v = before+v }
+		if s.y==2 { v = before+v*seconds }
+		if s.y==3 { v = before*v }
+		if found.good&&s.y<=3&&sane(v) {
+			spark = written(field, spark, v)
+		} else {
+			spark.wrong += 1
+		}
+	}
+	return spark
+}
+
+struct Alone {
+	info: uvec4 // particles, stage, 1 if each has its own numbers
+	time: vec4 // seconds
+	given: Eight
+}
+
+// The numbers of the source at the birth of a particle.
+struct Given {
+	numbers: Eight
+	info: uvec4 // source, its generation, 1 if in use, 1 for one just born
+}
+
+// Only the program, for particles of others. One of them with a statement that went wrong stays as it was.
+@compute(64)
+fn run_alone(@builtin(global_invocation_id) id: uvec3, sparks: [Spark], code: [uvec4], errors: [u32], each: [Given], alone: Alone) {
+	let i = id.x
+	if i>=alone.info.x { return }
+	let spark = sparks[i]
+	if spark.place.w<0.0 { return }
+	var given = alone.given
+	if alone.info.z!=0 {
+		let own = each[i]
+		if own.info.y==0||own.info.z==0||(alone.info.y==BIRTH&&own.info.w!=1) { return }
+		given = own.numbers
+	}
+	let next = run(code, alone.info.y, live(spark, Eight { a: vec4(0.0), b: vec4(0.0) }), given, alone.time.x)
+	if next.wrong!=0 {
+		atomic_add(errors[0], 1)
+		return
+	}
+	sparks[i] = Spark { place: next.place, velocity: next.velocity, tint: next.tint, size: next.size }
+}

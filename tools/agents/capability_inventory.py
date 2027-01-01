@@ -13,9 +13,11 @@ def source_operations(root):
     # Conservative source scan: literal registrations only, not built registry.
     pattern = re.compile(r'\b(?:add\s*\(\s*|registerOp\s*\(\s*\{\s*)"([a-z][a-z0-9_]+)"')
     result = {}
-    for path in sorted((root / "apps/editor/core").glob("*.cpp")):
-        for match in pattern.finditer(path.read_text(encoding="utf-8")):
-            result.setdefault(match.group(1), []).append(path.relative_to(root).as_posix())
+    in_fledge = re.compile(r'^\s*name: "([a-z][a-z0-9_]+)",$', re.M)
+    for folder, files, names in (("apps/editor/core", "*.cpp", pattern), ("apps/editor/fledge", "*_ops.fdg", in_fledge)):
+        for path in sorted((root / folder).glob(files)):
+            for match in names.finditer(path.read_text(encoding="utf-8")):
+                result.setdefault(match.group(1), []).append(path.relative_to(root).as_posix())
     return result
 
 def capability_id(system, item):

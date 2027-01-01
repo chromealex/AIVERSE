@@ -1,0 +1,569 @@
+// Poses of models: clips at a time, blended or added, the joints as matrices, legs and arms that reach a place, and small motions by rule.
+// Only for what is seen: nothing of the simulation depends on it.
+use model_draft
+use vector
+
+// What is relative to the parent for one node: render::NodePose. `bends` tells how far each shape of its mesh is used: they are numbers
+// one after the other in the memory of 4 matrices, because a value has no lists.
+value struct Row {
+	place: vec3
+	turn: vec4
+	size: vec3
+	bends, bends2, bends3, bends4: mat4
+}
+
+const ROW = 74 // numbers of a Row
+const BENDS = 64 // render::kMaxMorphTargets
+const _BENT = 10
+const _PI: f32 = 3.1415927
+
+// A pose: the same memory of the engine as rows and as numbers.
+struct Pose {
+	rows: [Row]
+	numbers: [f32]
+}
+
+// Between two turns along the shorter way: not at even speed, but quick.
+fn between(a, b: vec4, t: f32) -> vec4 {
+	let to: vec4 = dot(a, b)<0.0 ? -b : b
+	return model_draft.unit_turn(a+(to-a)*t)
+}
+
+fn _back(q: vec4) -> vec4 {
+	return vec4(-q.x, -q.y, -q.z, q.w)
+}
+
+fn direction(v: vec3) -> vec3 {
+	return model_draft.unit(v)
+}
+
+fn around(axis: vec3, angle: f32) -> vec4 {
+	return vec4(direction(axis)*sin(angle*0.5), cos(angle*0.5))
+}
+
+// One channel of a clip: where its `keys` times and their values begin. The values of turns are counted in fours, those of places and
+// sizes in threes.
+value struct ClipTrack {
+	node: int
+	path: model_draft.Path
+	join: model_draft.Join
+	width: int // values of a key, without its tangents
+	keys: int
+	times: int
+	values: int
+}
+
+// The numbers of a clip: when the keys are, and what they are as numbers, threes and fours. All of it may be the same memory.
+struct ClipNumbers {
+	times, values: [f32]
+	threes: [vec3]
+	fours: [vec4]
+}
+
+// Clips
+
+// The last key that is not after t, between the first and the one before the last. Most clips have their keys at even steps: then the
+// first guess is right.
+fn _key(times: [f32], c: ClipTrack, t: f32) -> int {
+	let first = times[c.times]
+	let last = c.keys-1
+	let guess = min(int((t-first)/(times[c.times+last]-first)*f32(last)), last-1)
+	var low = 0
+	var high = last
+	if times[c.times+guess]<=t {
+		if t<times[c.times+guess+1] { return guess }
+		low = guess+1
+	} else {
+		high = guess
+	}
+	while high-low>1 {
+		let middle = (low+high)/2
+		if times[c.times+middle]<=t { low = middle } else { high = middle }
+	}
+	return low
+}
+
+// The keys of a channel that its value at a time needs.
+value struct KeyPart {
+	first, count: int
+}
+
+// These few keys alone give the same value as all of them: one before the time, the last that is not after it, and the next.
+fn needed(times: [f32], t: f32) -> KeyPart {
+	let last = len(times)-1
+	if last<=0||t<=times[0] { return KeyPart { first: 0, count: min(last+1, 1) } }
+	var first = last
+	var end = last
+	if !(t>=times[last]) {
+		first = _key(times, ClipTrack { node: 0, path: model_draft.Path.Turn, join: model_draft.Join.Lines, width: 0, keys: last+1, times: 0, values: 0 }, t)
+		end = first+1
+	}
+	while first>0&&times[first]>=t { first -= 1 }
+	return KeyPart { first: first, count: end-first+1 }
+}
+
+// Where a time is between the keys of a channel: at one key, or this far from it to the next.
+value struct _Moment {
+	times, keys: int // of the channel it was found for
+	key: int
+	part: f32
+	span: f32 // seconds between the two; 0.0: at the key
+	on: bool // between two keys, also if they are at the same time
+}
+
+fn _moment(times: [f32], c: ClipTrack, t: f32) -> _Moment {
+	let last = c.keys-1
+	let at_end = t>=times[c.times+last]
+	if t<=times[c.times]||last==0 { return _Moment { times: c.times, keys: c.keys, key: 0, part: 0.0, span: 0.0, on: false } }
+	if at_end { return _Moment { times: c.times, keys: c.keys, key: last, part: 0.0, span: 0.0, on: false } }
+	let k = _key(times, c, t)
+	let from = times[c.times+k]
+	let span = times[c.times+k+1]-from
+	return _Moment { times: c.times, keys: c.keys, key: k, part: span>0.0 ? (t-from)/span : 0.0, span: span, on: true }
+}
+
+// Channels of a clip mostly have the same times: then the moment of the channel before is right again.
+fn _again(m: _Moment, times: [f32], c: ClipTrack, t: f32) -> _Moment {
+	return m.times==c.times&&m.keys==c.keys ? m : _moment(times, c, t)
+}
+
+fn _never() -> _Moment {
+	return _Moment { times: -1, keys: 0, key: 0, part: 0.0, span: 0.0, on: false }
+}
+
+// Where the values of a channel are: those of one key, or of two and how far it is between them.
+value struct _Spot {
+	at, next: int
+	part, span: f32
+}
+
+fn _spot(m: _Moment, c: ClipTrack) -> _Spot {
+	let cubic = c.join==model_draft.Join.Curves
+	let width = c.path==model_draft.Path.Bend ? c.width : 1
+	let stride = cubic ? width*3 : width
+	let at = c.values+m.key*stride+(cubic ? width : 0) // after the tangent before it
+	return _Spot { at: at, next: m.on&&c.join!=model_draft.Join.Steps ? at+stride : at, part: m.part, span: m.span }
+}
+
+// How much of the first value, its tangent, the second value and its tangent there is in the middle of a curve. The tangents are by
+// second.
+fn _parts(s: _Spot) -> vec4 {
+	let u = s.part
+	let u2 = u*u
+	let u3 = u2*u
+	return vec4(2.0*u3-3.0*u2+1.0, u3-2.0*u2+u, -2.0*u3+3.0*u2, u3-u2)
+}
+
+fn _number(numbers: [f32], c: ClipTrack, s: _Spot, i: int) -> f32 {
+	let a = numbers[s.at+i]
+	if s.at==s.next { return a }
+	let b = numbers[s.next+i]
+	if c.join!=model_draft.Join.Curves { return a+(b-a)*s.part }
+	let k = _parts(s)
+	return k.x*a+k.y*(numbers[s.at+c.width+i]*s.span)+k.z*b+k.w*(numbers[s.next-c.width+i]*s.span)
+}
+
+fn _three(n: ClipNumbers, c: ClipTrack, m: _Moment) -> vec3 {
+	let s = _spot(m, c)
+	let a = n.threes[s.at]
+	if s.at==s.next { return a }
+	let b = n.threes[s.next]
+	if c.join!=model_draft.Join.Curves { return a+(b-a)*s.part }
+	let k = _parts(s)
+	return a*k.x+n.threes[s.at+1]*s.span*k.y+b*k.z+n.threes[s.next-1]*s.span*k.w
+}
+
+fn _turn(n: ClipNumbers, c: ClipTrack, m: _Moment) -> vec4 {
+	let s = _spot(m, c)
+	let a = n.fours[s.at]
+	if s.at==s.next { return a }
+	let b = n.fours[s.next]
+	if c.join!=model_draft.Join.Curves { return between(a, b, s.part) }
+	let k = _parts(s)
+	return model_draft.unit_turn(a*k.x+n.fours[s.at+1]*s.span*k.y+b*k.z+n.fours[s.next-1]*s.span*k.w)
+}
+
+fn _known(c: ClipTrack, nodes: int) -> bool {
+	return c.node>=0&&c.node<nodes&&c.keys>0
+}
+
+fn _bend(numbers: [f32], n: ClipNumbers, c: ClipTrack, m: _Moment, weight: f32) {
+	let s = _spot(m, c)
+	let part = min(weight, 1.0)
+	let at = c.node*ROW+_BENT
+	for k in 0..min(c.width, BENDS) { numbers[at+k] += (_number(n.values, c, s, k)-numbers[at+k])*part }
+}
+
+// Blends a clip into a pose: with a weight of 1 it takes its place. An empty mask takes all nodes. Without numbers in the pose the
+// shapes stay as they are.
+fn sample(p: Pose, clip: [ClipTrack], n: ClipNumbers, t, weight: f32, mask: [u8]) {
+	if !(weight>0.0) { return }
+	let rows = p.rows
+	let nodes = len(rows)
+	var m = _never()
+	for c in clip {
+		if !_known(c, nodes)||len(mask)>0&&(c.node>=len(mask)||mask[c.node]==0) { continue }
+		m = _again(m, n.times, c, t)
+		match c.path {
+			Turn => {
+				let v = _turn(n, c, m)
+				rows[c.node].turn = weight>=1.0 ? v : between(rows[c.node].turn, v, weight)
+			}
+			Place => {
+				let v = _three(n, c, m)
+				let old = rows[c.node].place
+				rows[c.node].place = weight>=1.0 ? v : old+(v-old)*weight
+			}
+			Size => {
+				let v = _three(n, c, m)
+				let old = rows[c.node].size
+				rows[c.node].size = weight>=1.0 ? v : old+(v-old)*weight
+			}
+			Bend => if len(p.numbers)>0 { _bend(p.numbers, n, c, m, weight) }
+		}
+	}
+}
+
+fn _times(value, first, weight: f32) -> f32 {
+	return 1.0+(value/(first!=0.0 ? first : 1.0)-1.0)*weight
+}
+
+// Adds what a clip moves since its start: breath or recoil on top of anything else.
+fn add(p: Pose, clip: [ClipTrack], n: ClipNumbers, t, weight: f32) {
+	if !(weight>0.0) { return }
+	let rows = p.rows
+	let nodes = len(rows)
+	var m = _never()
+	var first = _never()
+	for c in clip {
+		if !_known(c, nodes) { continue }
+		m = _again(m, n.times, c, t)
+		first = _again(first, n.times, c, n.times[c.times])
+		match c.path {
+			Turn => {
+				let turn = between(vec4(0.0, 0.0, 0.0, 1.0), vector.quat_mul(_back(_turn(n, c, first)), _turn(n, c, m)), weight)
+				rows[c.node].turn = model_draft.unit_turn(vector.quat_mul(rows[c.node].turn, turn))
+			}
+			Place => rows[c.node].place = rows[c.node].place+(_three(n, c, m)-_three(n, c, first))*weight
+			Size => {
+				let v = _three(n, c, m)
+				let r = _three(n, c, first)
+				rows[c.node].size = rows[c.node].size*vec3(_times(v.x, r.x, weight), _times(v.y, r.y, weight), _times(v.z, r.z, weight))
+			}
+			Bend => {
+				let s = _spot(m, c)
+				let begin = _spot(first, c)
+				let at = c.node*ROW+_BENT
+				for k in 0..min(c.width, BENDS) { p.numbers[at+k] += (_number(n.values, c, s, k)-_number(n.values, c, begin, k))*weight }
+			}
+		}
+	}
+}
+
+// Every node of a towards b.
+fn mix_all(a, b: [Row], t: f32) {
+	for n in 0..min(len(a), len(b)) {
+		let to = b[n]
+		let place = a[n].place
+		let size = a[n].size
+		a[n].place = place+(to.place-place)*t
+		a[n].size = size+(to.size-size)*t
+		a[n].turn = between(a[n].turn, to.turn, t)
+	}
+}
+
+fn _node_towards(rows: [Row], numbers: [f32], other: [Row], other_numbers: [f32], n: int, t: f32) {
+	let place = rows[n].place
+	let size = rows[n].size
+	rows[n].place = place+(other[n].place-place)*t
+	rows[n].size = size+(other[n].size-size)*t
+	rows[n].turn = between(rows[n].turn, other[n].turn, t)
+	if len(numbers)==0||len(other_numbers)==0 { return }
+	for k in n*ROW+_BENT..(n+1)*ROW { numbers[k] += (other_numbers[k]-numbers[k])*t }
+}
+
+// A pose towards another one, with the use of shapes if both have numbers.
+fn towards(p, other: Pose, t: f32) {
+	for n in 0..min(len(p.rows), len(other.rows)) { _node_towards(p.rows, p.numbers, other.rows, other.numbers, n, t) }
+}
+
+fn _node_added(p, layer, still: Pose, n: int, t: f32) {
+	let moved = vector.quat_mul(_back(still.rows[n].turn), layer.rows[n].turn)
+	let turn = between(vec4(0.0, 0.0, 0.0, 1.0), moved, t)
+	p.rows[n].place += (layer.rows[n].place-still.rows[n].place)*t
+	p.rows[n].turn = model_draft.unit_turn(vector.quat_mul(p.rows[n].turn, turn))
+	p.rows[n].size += (layer.rows[n].size-still.rows[n].size)*t
+	if len(p.numbers)==0 { return }
+	for k in n*ROW+_BENT..(n+1)*ROW { p.numbers[k] += (layer.numbers[k]-still.numbers[k])*t }
+}
+
+// A layer onto a pose, by the part of each node if there are such; with `still`, only what the layer moves since that.
+fn lay(p, layer, still: Pose, parts: [f32], part: f32) {
+	for n in 0..len(p.rows) {
+		let t = len(parts)>0 ? part*parts[n] : part
+		if t<=0.0 { continue }
+		if len(still.rows)>0 { _node_added(p, layer, still, n, t) } else { _node_towards(p.rows, p.numbers, layer.rows, layer.numbers, n, t) }
+	}
+}
+
+// The nodes that a mask has, or all, towards another pose, or with `still` on by what that pose moves since it.
+fn blend(p, other, still: Pose, t: f32, mask: [u8]) {
+	let all = len(mask)==0
+	if len(still.rows)>0 {
+		for n in 0..len(p.rows) {
+			if all||mask[n]!=0 { _node_added(p, other, still, n, t) }
+		}
+		return
+	}
+	let rows = p.rows
+	let numbers = p.numbers
+	let to = other.rows
+	let to_numbers = other.numbers
+	for n in 0..len(rows) {
+		if all||mask[n]!=0 { _node_towards(rows, numbers, to, to_numbers, n, t) }
+	}
+}
+
+// Whether all numbers of a pose are finite.
+fn finite(numbers: [f32]) -> bool {
+	var sum: f32 = 0.0
+	for x in numbers { sum += x-x }
+	return sum==0.0
+}
+
+// A pose on the way from another one to itself: with a part of 0 it is the other. The shapes count only if both have numbers.
+fn come_from(p, other: Pose, part: f32) {
+	for n in 0..min(len(p.rows), len(other.rows)) {
+		let place = other.rows[n].place
+		let size = other.rows[n].size
+		p.rows[n].place = place+(p.rows[n].place-place)*part
+		p.rows[n].size = size+(p.rows[n].size-size)*part
+		p.rows[n].turn = between(other.rows[n].turn, p.rows[n].turn, part)
+	}
+	for n in 0..min(len(p.numbers), len(other.numbers))/ROW {
+		for k in n*ROW+_BENT..(n+1)*ROW { p.numbers[k] = other.numbers[k]+(p.numbers[k]-other.numbers[k])*part }
+	}
+}
+
+// The rows as in another pose, without the use of shapes.
+fn rest(rows, from: [Row]) {
+	for k in 0..len(rows) {
+		rows[k].place = from[k].place
+		rows[k].turn = from[k].turn
+		rows[k].size = from[k].size
+	}
+}
+
+// Joints
+
+// A node relative to its parent: its size, then its turn, then its place.
+fn local(place: vec3, turn: vec4, size: vec3) -> mat4 {
+	let r = vector.rotation(turn)
+	return mat4(r[0]*size.x, r[1]*size.y, r[2]*size.z, vec4(place, 1.0))
+}
+
+fn _place_node(rows: [Row], parents: [int], node: int, world: [mat4]) {
+	let own = local(rows[node].place, rows[node].turn, rows[node].size)
+	let up = parents[node]
+	if up>=0 { world[node] = world[up]*own } else { world[node] = own }
+}
+
+fn point(m: mat4, p: vec3) -> vec3 {
+	return (m*vec4(p, 1.0)).xyz
+}
+
+// A direction with a length, by a matrix: its place does not matter.
+fn way(m: mat4, v: vec3) -> vec3 {
+	return (m*vec4(v, 0.0)).xyz
+}
+
+// All nodes in the space of the model. `order` has each parent before its children.
+fn place(rows: [Row], parents, order: [int], world: [mat4]) {
+	for n in order { _place_node(rows, parents, n, world) }
+}
+
+// The turn in a matrix, without its sizes.
+fn turn_of(m: mat4) -> vec4 {
+	return turn_of_axes(direction(vec3(m[0].x, m[0].y, m[0].z)), direction(vec3(m[1].x, m[1].y, m[1].z)), direction(vec3(m[2].x, m[2].y, m[2].z)))
+}
+
+// The turn that makes these three of the axes.
+fn turn_of_axes(a, b, c: vec3) -> vec4 {
+	let sum = a.x+b.y+c.z
+	if sum>0.0 {
+		let k = sqrt(sum+1.0)*2.0
+		return model_draft.unit_turn(vec4((b.z-c.y)/k, (c.x-a.z)/k, (a.y-b.x)/k, k/4.0))
+	}
+	if a.x>b.y&&a.x>c.z {
+		let k = sqrt(1.0+a.x-b.y-c.z)*2.0
+		return model_draft.unit_turn(vec4(k/4.0, (b.x+a.y)/k, (c.x+a.z)/k, (b.z-c.y)/k))
+	}
+	if b.y>c.z {
+		let k = sqrt(1.0+b.y-a.x-c.z)*2.0
+		return model_draft.unit_turn(vec4((b.x+a.y)/k, k/4.0, (c.y+b.z)/k, (c.x-a.z)/k))
+	}
+	let k = sqrt(1.0+c.z-a.x-b.y)*2.0
+	return model_draft.unit_turn(vec4((c.x+a.z)/k, (c.y+b.z)/k, k/4.0, (a.y-b.x)/k))
+}
+
+// A leg or an arm that reaches a place
+
+fn _size_of(v: vec3) -> f32 {
+	return sqrt(dot(v, v))
+}
+
+fn _finite(v: vec3) -> bool {
+	return v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+}
+
+// A direction across another one.
+fn _across(v: vec3) -> vec3 {
+	return abs(v.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+}
+
+// The turn from one direction to another.
+fn turn_between(a, b: vec3) -> vec4 {
+	let from = direction(a)
+	let to = direction(b)
+	let along = min(max(dot(from, to), -1.0), 1.0)
+	if along<-0.99999 { return around(direction(cross(from, _across(from))), _PI) }
+	let axis = cross(from, to)
+	return model_draft.unit_turn(vec4(axis, 1.0+along))
+}
+
+// The matrices of a node and all below it.
+fn refresh(l: Limb, root: int) {
+	let below = array(len(l.parents), false)
+	below[root] = true
+	_place_node(l.rows, l.parents, root, l.world)
+	for n in l.order {
+		let up = l.parents[n]
+		if up<0||!below[up]||n==root { continue }
+		below[n] = true
+		_place_node(l.rows, l.parents, n, l.world)
+	}
+}
+
+struct Limb {
+	rows: [Row]
+	world: [mat4]
+	parents, order: [int]
+}
+
+fn _point(l: Limb, node: int) -> vec3 {
+	return l.world[node][3].xyz
+}
+
+fn _rotate(l: Limb, node: int, turn: vec4) {
+	let all = turn_of(l.world[node])
+	let own = vector.quat_mul(vector.quat_mul(vector.quat_mul(l.rows[node].turn, _back(all)), turn), all)
+	l.rows[node].turn = model_draft.unit_turn(own)
+}
+
+// Turns a and its child b so that c, the child of b, comes to `target`; b goes towards `pole`. `world` belongs to the pose before and after.
+fn reach(l: Limb, a, b, c: int, target, pole: vec3, weight: f32) {
+	let n = len(l.rows)
+	if min(a, min(b, c))<0||max(a, max(b, c))>=n||a==b||b==c||a==c||len(l.parents)!=n||len(l.world)!=n { return }
+	if l.parents[b]!=a||l.parents[c]!=b||!_finite(target)||!_finite(pole)||!(weight>0.0)||weight-weight!=0.0 { return }
+	let from = _point(l, a)
+	let middle = _point(l, b)
+	let end = _point(l, c)
+	let upper = _size_of(middle-from)
+	let lower = _size_of(end-middle)
+	if upper<0.00001||lower<0.00001 { return }
+	var way = target-from
+	if _size_of(way)<0.000001 { way = end-from }
+	if _size_of(way)<0.000001 { way = middle-from }
+	way = direction(way)
+	let far = min(max(_size_of(target-from), abs(upper-lower)+0.000001), upper+lower-0.000001)
+	var bend = pole-from-way*dot(pole-from, way)
+	if _size_of(bend)<0.000001 { bend = middle-from-way*dot(middle-from, way) }
+	if _size_of(bend)<0.000001 {
+		let axis = _across(way)
+		bend = axis-way*dot(axis, way)
+	}
+	bend = direction(bend)
+	let along = (upper*upper-lower*lower+far*far)/(2.0*far)
+	let height = sqrt(max(0.0, upper*upper-along*along))
+	let knee = from+way*along+bend*height
+	let foot = from+way*far
+	let first = l.rows[a].turn
+	let second = l.rows[b].turn
+	_rotate(l, a, turn_between(middle-from, knee-from))
+	for n in [a, b, c] { _place_node(l.rows, l.parents, n, l.world) } // the rest comes at the end
+	_rotate(l, b, turn_between(_point(l, c)-_point(l, b), foot-_point(l, b)))
+	let part = min(weight, 1.0)
+	l.rows[a].turn = between(first, l.rows[a].turn, part)
+	l.rows[b].turn = between(second, l.rows[b].turn, part)
+	refresh(l, a)
+}
+
+// Rows of a table for the graphics card: at each moment of a clip three lines of the matrix of each joint of a skin.
+
+struct Rig {
+	bind: [Row] // the pose without any clip
+	parents, order: [int]
+	joints: [int] // nodes
+	back: [mat4] // for each joint the matrix from the model to its space
+}
+
+fn _write_joints(r: Rig, world: [mat4], to: [vec4], at: int) {
+	for j in 0..len(r.joints) {
+		let n = r.joints[j]
+		let own = r.back[j]
+		let m: mat4 = n>=0&&n<len(world) ? world[n]*own : own
+		to[at+j*3] = vec4(m[0].x, m[1].x, m[2].x, m[3].x)
+		to[at+j*3+1] = vec4(m[0].y, m[1].y, m[2].y, m[3].y)
+		to[at+j*3+2] = vec4(m[0].z, m[1].z, m[2].z, m[3].z)
+	}
+}
+
+// The first row: the model without any clip.
+fn bake_still(r: Rig, world: [mat4], to: [vec4]) {
+	_write_joints(r, world, to, 0)
+}
+
+fn bake(r: Rig, clip: [ClipTrack], n: ClipNumbers, rate, length: f32, frames: int, to: [vec4]) {
+	let p = Pose { rows: copy(r.bind), numbers: [] }
+	let world = array(len(r.parents), mat4(1.0))
+	for i in 0..frames {
+		rest(p.rows, r.bind)
+		sample(p, clip, n, min(f32(i)/rate, length), 1.0, [])
+		place(p.rows, r.parents, r.order, world)
+		_write_joints(r, world, to, i*len(r.joints)*3)
+	}
+}
+
+fn still() -> Row {
+	let none = mat4(0.0)
+	return Row { place: vec3(0.0), turn: vec4(0.0, 0.0, 0.0, 1.0), size: vec3(1.0), bends: none, bends2: none, bends3: none, bends4: none }
+}
+
+test "a clip that moves and turns" {
+	let clip = [ClipTrack { node: 0, path: model_draft.Path.Place, join: model_draft.Join.Lines, width: 3, keys: 2, times: 0, values: 0 },
+		ClipTrack { node: 0, path: model_draft.Path.Turn, join: model_draft.Join.Steps, width: 4, keys: 2, times: 0, values: 0 },
+		ClipTrack { node: 0, path: model_draft.Path.Bend, join: model_draft.Join.Lines, width: 1, keys: 2, times: 0, values: 0 }]
+	let n = ClipNumbers { times: [0.0, 2.0], values: [0.0, 1.0], threes: [vec3(0.0), vec3(4.0, 0.0, 0.0)], fours: [vec4(0.0, 0.0, 0.0, 1.0),
+		vec4(0.0, 1.0, 0.0, 0.0)] }
+	let p = Pose { rows: [still()], numbers: array(ROW, f32(0.0)) }
+	sample(p, clip, n, 1.0, 1.0, [])
+	assert p.rows[0].place.x==2.0&&p.rows[0].turn.w==1.0&&p.numbers[_BENT]==0.5
+	sample(p, clip, n, 5.0, 0.5, [])
+	assert p.rows[0].place.x==3.0&&p.rows[0].turn.y>0.7&&p.rows[0].turn.y<0.71
+	sample(p, clip, n, 0.0, 1.0, [0])
+	assert p.rows[0].place.x==3.0
+	add(p, clip, n, 1.0, 0.5)
+	assert p.rows[0].place.x==4.0
+}
+
+test "a leg that reaches a place" {
+	let rows = [still(), still(), still()]
+	rows[1].place.y = -1.0
+	rows[2].place.y = -1.0
+	let l = Limb { rows: rows, world: array(3, mat4(1.0)), parents: [-1, 0, 1], order: [0, 1, 2] }
+	place(rows, l.parents, l.order, l.world)
+	reach(l, 0, 1, 2, vec3(1.0, -1.0, 0.0), vec3(0.0, 0.0, 1.0), 1.0)
+	let foot = _point(l, 2)
+	assert abs(foot.x-1.0)<0.0001&&abs(foot.y+1.0)<0.0001&&abs(foot.z)<0.0001
+	assert _size_of(_point(l, 1))>0.999
+}

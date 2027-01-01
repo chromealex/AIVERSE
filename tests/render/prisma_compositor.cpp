@@ -15,8 +15,8 @@ int main() {
     const auto settings = parsePrisma(game, {}, &issues);
     if (!issues.empty() || !settings.anyActive(PrismaQuality::Low) || !settings.compositor) return 1;
     const auto& c = *settings.compositor;
-    if (c.plan().order != std::vector<PrismaGraphId>{1,2,0} || c.divisor(1) != 2 ||
-        c.plan().resources[1].slot == c.plan().resources[2].slot || c.output() != 3) return 2;
+    if (c.order() != std::vector<int>{1,2,0} || c.pictures()[1].divisor != 2 ||
+        c.pictures()[1].slot == c.pictures()[2].slot || c.output() != 3) return 2;
     if (prismaCostReport(settings)["total"]["desktop"].getInt("passes") != 4) return 3;
     for (auto text : {R"({"compositor":null})", R"({"replace":true})"})
         if (parsePrisma(game, Json::parse(text)).compositor) return 4;

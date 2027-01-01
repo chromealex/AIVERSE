@@ -1,0 +1,204 @@
+// The tree of clusters of a STRATA model (strata.fdg) as the renderer keeps it: 7 words for a cluster, which are the first child (-1 for
+// none), the number of children, the first index, the number of indices, the material, the error as a float, and whether it is in memory (the
+// lowest byte). Whether a tree can be used, and which of its clusters are fine enough for a picture.
+// GPU-TWIN: engine/compute/shaders/strata_select.fdg
+
+use screen_box
+
+const WIDTH = 7
+const BOX = 6 // numbers of a box: the low corner, the high one
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+// Whether every cluster comes from the roots exactly once, after its parent, and has triangles. `numbers` is the same memory as `nodes`.
+fn valid(nodes: [int], numbers: [f32], roots: [int]) -> bool {
+	let count = len(nodes)/WIDTH
+	if count==0||len(roots)==0 { return false }
+	for root in roots {
+		if root<0||root>=count { return false }
+	}
+	let seen: [bool] = array(count, false)
+	for root in roots {
+		if seen[root] { return false }
+		seen[root] = true
+	}
+	for id in 0..count { // a parent comes before its children, so what is seen once is reached from a root
+		let at = id*WIDTH
+		let error = numbers[at+5]
+		let indices = nodes[at+3]
+		if !seen[id]||!_finite(error)||error<0.0||indices<=0||indices%3!=0 { return false }
+		let child = nodes[at]
+		let children = nodes[at+1]
+		if children==0 {
+			if child!=-1 { return false }
+			continue
+		}
+		if child<=id||child>=count||children<0||children>count-child { return false }
+		for k in child..child+children {
+			if seen[k] { return false }
+			seen[k] = true
+		}
+	}
+	return true
+}
+
+// The same, and all of it is in memory: its indices are there and the boxes are right.
+fn complete(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices: int) -> bool {
+	if indices==0||len(boxes)/BOX!=len(nodes)/WIDTH||!valid(nodes, numbers, roots) { return false }
+	for i in 0..len(nodes)/WIDTH {
+		let at = i*WIDTH
+		let first = nodes[at+2]
+		if nodes[at+6]&255==0||first<0||first>indices-nodes[at+3] { return false }
+		for k in i*BOX..i*BOX+3 {
+			if !_finite(boxes[k])||!_finite(boxes[k+3])||boxes[k]>boxes[k+3] { return false }
+		}
+	}
+	return true
+}
+
+// What to show and how.
+value struct StrataAsk {
+	pixels: f32 // the most that the picture may be wrong
+	calm: f32 // 0 to 0.45: how much more or less it takes to change a cluster that was, or was not, replaced by its children before
+	most: long // clusters
+	known: bool // valid() was true for this tree
+}
+
+value struct StrataCut {
+	good: bool
+	past: bool // there would be more than `most`
+	count: int // clusters to show
+	missing: int // how often a child was not in memory
+}
+
+// The picture that a model is seen in.
+value struct StrataSight {
+	clip: mat4 // from the space of the model to that of the picture
+	width, height: f32
+	zero: bool // depth goes from 0 to 1
+	cull: bool // leave out what is outside of the picture
+	calm: bool // what is outside is never replaced by its children
+}
+
+value struct StrataPlan {
+	cut: StrataCut // its count is that of the clusters to draw
+	culled: int
+	triangles: long
+}
+
+fn _asked(count: int, ask: StrataAsk, before: [u8]) -> bool {
+	return _finite(ask.pixels)&&ask.pixels>0.0&&ask.most>0&&ask.calm>=0.0&&ask.calm<=0.45&&(len(before)==0||len(before)==count)
+}
+
+// The clusters to show, from the roots down: `errors` has how many pixels each is wrong by, `before` which were replaced by their children the
+// last time. `shown` gets the clusters, `replaced` (without `calm` it may be empty) what `before` is for the next time.
+fn cut(nodes: [int], numbers: [f32], roots: [int], errors: [f32], ask: StrataAsk, before: [u8], shown: [int], replaced: [u8]) -> StrataCut {
+	let none = StrataSight { clip: mat4(0.0), width: 0.0, height: 0.0, zero: false, cull: false, calm: false }
+	let count = len(nodes)/WIDTH
+	if !ask.known&&!valid(nodes, numbers, roots)||len(errors)!=count||!_asked(count, ask, before) { return _nothing() }
+	return _cut(nodes, numbers, roots, errors, [], none, [], ask, before, shown, replaced)
+}
+
+// The clusters to draw in a picture. `boxes` has the box of each; `here` (empty: all) which are in memory now, beside what the tree says.
+fn plan(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], sight: StrataSight, here: [u8], ask: StrataAsk, before: [u8], shown: [int], replaced: [u8]) -> StrataPlan {
+	var out = StrataPlan { cut: _nothing(), culled: 0, triangles: 0 }
+	let count = len(nodes)/WIDTH
+	if len(boxes)!=count*BOX||len(here)!=0&&len(here)!=count||!_asked(count, ask, before) { return out }
+	out.cut = _cut(nodes, numbers, roots, [], boxes, sight, here, ask, before, shown, replaced)
+	if !out.cut.good { return out }
+	var kept = 0
+	for i in 0..out.cut.count {
+		let id = shown[i]
+		let at = id*BOX
+		if sight.cull&&screen_box.outside(sight.clip, vec3(boxes[at], boxes[at+1], boxes[at+2]), vec3(boxes[at+3], boxes[at+4], boxes[at+5]), false) {
+			out.culled += 1
+			continue
+		}
+		shown[kept] = id
+		kept += 1
+		out.triangles += long(nodes[id*WIDTH+3]/3)
+	}
+	out.cut.count = kept
+	return out
+}
+
+fn _nothing() -> StrataCut { return StrataCut { good: false, past: false, count: 0, missing: 0 } }
+
+fn _here(nodes: [int], here: [u8], id: int) -> bool { return nodes[id*WIDTH+6]&255!=0&&(len(here)==0||here[id]!=0) }
+
+fn _error(error: f32, boxes: [f32], sight: StrataSight, id: int) -> f32 {
+	let at = id*BOX
+	let low = vec3(boxes[at], boxes[at+1], boxes[at+2])
+	let high = vec3(boxes[at+3], boxes[at+4], boxes[at+5])
+	if sight.calm&&screen_box.outside(sight.clip, low, high, sight.zero) { return 0.0 }
+	return screen_box.pixels(sight.clip, low, high, error, sight.width, sight.height, sight.zero)
+}
+
+fn _cut(nodes: [int], numbers: [f32], roots: [int], errors, boxes: [f32], sight: StrataSight, here: [u8], ask: StrataAsk, before: [u8], shown: [int], replaced: [u8]) -> StrataCut {
+	let count = len(nodes)/WIDTH
+	var out = _nothing()
+	for root in roots {
+		if !_here(nodes, here, root) { return out }
+	}
+	let calm = ask.calm>0.0
+	if calm {
+		for i in 0..count { replaced[i] = 0 }
+	}
+	let next: [int] = []
+	for k in 0..len(roots) { push(next, roots[len(roots)-1-k]) }
+	while len(next)>0 {
+		let id = pop(next)
+		let at = id*WIDTH
+		let error: f32 = len(errors)>0 ? errors[id] : _error(numbers[at+5], boxes, sight, id)
+		if !_finite(error)||error<0.0 { return out }
+		var pixels = ask.pixels
+		if calm&&len(before)>0 { pixels = pixels*(before[id]!=0 ? 1.0-ask.calm : 1.0+ask.calm) }
+		let child = nodes[at]
+		let children = nodes[at+1]
+		var finer = children!=0&&error>pixels
+		if finer {
+			for k in child..child+children {
+				if !_here(nodes, here, k) {
+					out.missing += 1
+					finer = false
+					break
+				}
+			}
+		}
+		if finer&&long(out.count)+len(next)+children>ask.most {
+			out.past = true
+			finer = false
+		}
+		if finer {
+			if calm { replaced[id] = 1 }
+			for k in 0..children { push(next, child+children-1-k) }
+			continue
+		}
+		if out.count>=ask.most {
+			out.past = true
+			return out
+		}
+		shown[out.count] = id
+		out.count += 1
+	}
+	out.good = true
+	return out
+}
+
+test "a parent stays until all of its children are in memory" {
+	let nodes = [1, 2, 0, 3, 0, 0, 1, -1, 0, 3, 3, 0, 0, 1, -1, 0, 6, 3, 0, 0, 0]
+	let numbers: [f32] = array(len(nodes), 0.0)
+	let shown = [0, 0, 0]
+	let ask = StrataAsk { pixels: 1.0, calm: 0.0, most: 100, known: false }
+	assert valid(nodes, numbers, [0])
+	assert !valid(nodes, numbers, [0, 1])
+	let first = cut(nodes, numbers, [0], [2.0, 0.0, 0.0], ask, [], shown, [])
+	assert first.good&&first.count==1&&first.missing==1
+	nodes[20] = 1
+	let second = cut(nodes, numbers, [0], [2.0, 0.0, 0.0], ask, [], shown, [])
+	assert second.count==2&&shown[0]==1&&shown[1]==2
+	let sight = StrataSight { clip: mat4(1.0), width: 100.0, height: 100.0, zero: true, cull: true, calm: false }
+	numbers[5] = 0.5
+	let drawn = plan(nodes, numbers, [0], [-0.5, 0.0, 0.0, 2.5, 0.5, 0.5, -0.5, 0.0, 0.0, 0.5, 0.5, 0.5, 1.5, 0.0, 0.0, 2.5, 0.5, 0.5], sight, [], ask, [], shown, [])
+	assert drawn.cut.good&&drawn.cut.count==1&&drawn.culled==1&&shown[0]==1
+}

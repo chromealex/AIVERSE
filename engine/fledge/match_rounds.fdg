@@ -1,0 +1,193 @@
+// Rounds of a match (engine/mechanics/Match.h): warmup, play, overtime, breaks, points and wins of the teams, and a zone that one team takes.
+
+const WARMUP = 0
+const LIVE = 1
+const OVERTIME = 2
+const BREAK = 3
+const FINISHED = 4
+
+// Rules, in ticks and rounds.
+const WARMUP_TICKS = 0
+const ROUND_TICKS = 1
+const OVERTIME_TICKS = 2
+const BREAK_TICKS = 3
+const ROUNDS_TO_WIN = 4
+const MOST_ROUNDS = 5
+const SCORE_TO_WIN = 6
+
+// The state.
+const PHASE = 0
+const PHASE_START = 1
+const LAST_TICK = 2
+const ROUND = 3
+const WINNER = 4
+const BEGUN = 5
+
+// Teams in rising order of their number, TEAM words each.
+const TEAM = 4
+const SCORE = 1
+const WINS = 2
+const LAST_EVENT = 3 // without a sign
+
+const LARGEST: long = 9223372036854775807
+
+fn _ticks(v: long) -> bool = v<=10000000
+
+fn sound_rules(c: [long]) -> bool =
+	_ticks(c[WARMUP_TICKS])&&c[ROUND_TICKS]>0&&_ticks(c[ROUND_TICKS])&&_ticks(c[OVERTIME_TICKS])&&_ticks(c[BREAK_TICKS])&&
+		c[ROUNDS_TO_WIN]>0&&c[ROUNDS_TO_WIN]<=100&&c[MOST_ROUNDS]>=c[ROUNDS_TO_WIN]&&c[MOST_ROUNDS]<=1000&&c[SCORE_TO_WIN]>0
+
+// Where a team stands, or -1.
+fn _team(teams: [long], id: long) -> int {
+	for i in 0..len(teams)/TEAM { if teams[TEAM*i]==id { return TEAM*i } }
+	return -1
+}
+
+// Each event gives points once: its number has to be above the one before.
+fn award(phase: long, teams: [long], id: long, event: u64, points: long) -> bool {
+	let t = _team(teams, id)
+	if phase!=LIVE&&phase!=OVERTIME||t<0||event==0||event<=unchecked(u64(teams[t+LAST_EVENT]))||points<0||teams[t+SCORE]>LARGEST-points { return false }
+	teams[t+LAST_EVENT] = unchecked(long(event))
+	teams[t+SCORE] += points
+	return true
+}
+
+// The points of one kind of event stand in `scoring`: kind, points. Events have four numbers: kind, team and two more. Gives how many were
+// awarded, or -1, and then the teams are spoiled: the caller keeps its own.
+fn award_all(phase: long, teams, scoring, events: [long], last: u64) -> int {
+	var event = last
+	var many = 0
+	for e in 0..len(events)/4 {
+		if events[4*e+1]<=0 { continue }
+		for s in 0..len(scoring)/2 {
+			if scoring[2*s]!=events[4*e] { continue }
+			if event==18446744073709551615 { return -1 }
+			event += 1
+			if !award(phase, teams, events[4*e+1], event, scoring[2*s+1]) { return -1 }
+			many += 1
+		}
+	}
+	return many
+}
+
+// The points that make a team the only first with enough to win, or -1.
+fn points_to_win(c, teams: [long], id: long) -> long {
+	let t = _team(teams, id)
+	if !sound_rules(c)||t<0 { return -1 }
+	var want = c[SCORE_TO_WIN]
+	for i in 0..len(teams)/TEAM {
+		if TEAM*i==t { continue }
+		if teams[TEAM*i+SCORE]==LARGEST { return -1 }
+		want = max(want, teams[TEAM*i+SCORE]+1)
+	}
+	return max(0, want-teams[t+SCORE])
+}
+
+// Where the only team with the most points (SCORE) or WINS stands, -1 if there is none.
+fn first(teams: [long], by: int) -> int {
+	var found = -1
+	var most: long = -1
+	for i in 0..len(teams)/TEAM {
+		let v = teams[TEAM*i+by]
+		if v>most {
+			most = v
+			found = TEAM*i
+		} else if v==most { found = -1 }
+	}
+	return found
+}
+
+// The number of that team or -1, and in `most` how much it has.
+fn lead(teams: [long], by: int, most: [long]) -> long {
+	most[0] = -1
+	for i in 0..len(teams)/TEAM { most[0] = max(most[0], teams[TEAM*i+by]) }
+	let at = first(teams, by)
+	return at<0 ? -1 : teams[at]
+}
+
+// One tick. False if something is not sound, and then nothing changed.
+fn step(c, s, teams: [long], tick: long) -> bool {
+	if s[PHASE_START]>tick||!sound_rules(c)||len(teams)<2*TEAM||s[PHASE]>FINISHED||s[BEGUN]!=0&&tick<=s[LAST_TICK] { return false }
+	if s[BEGUN]==0 {
+		s[BEGUN] = 1
+		s[PHASE_START] = tick
+	}
+	s[LAST_TICK] = tick
+	let age = tick-s[PHASE_START]
+	if s[PHASE]==FINISHED { return true }
+	if s[PHASE]==WARMUP {
+		if age>=c[WARMUP_TICKS] { _enter(s, LIVE, tick) }
+		return true
+	}
+	if s[PHASE]==BREAK {
+		if age>=c[BREAK_TICKS] {
+			s[ROUND] += 1
+			for i in 0..len(teams)/TEAM { teams[TEAM*i+SCORE] = 0 }
+			_enter(s, LIVE, tick)
+		}
+		return true
+	}
+	let leads = first(teams, SCORE)
+	var ends = leads>=0&&teams[leads+SCORE]>=c[SCORE_TO_WIN]
+	if s[PHASE]==LIVE&&age>=c[ROUND_TICKS] {
+		if leads<0&&c[OVERTIME_TICKS]!=0 {
+			_enter(s, OVERTIME, tick)
+			return true
+		}
+		ends = true
+	}
+	if s[PHASE]==OVERTIME&&(leads>=0||age>=c[OVERTIME_TICKS]) { ends = true }
+	if !ends { return true }
+	if leads>=0 { teams[leads+WINS] += 1 }
+	if leads>=0&&teams[leads+WINS]>=c[ROUNDS_TO_WIN]||s[ROUND]>=c[MOST_ROUNDS] {
+		s[PHASE] = FINISHED
+		let wins = first(teams, WINS)
+		s[WINNER] = wins>=0 ? teams[wins] : -1
+	} else {
+		_enter(s, BREAK, tick)
+	}
+	return true
+}
+
+fn _enter(s: [long], phase: int, tick: long) {
+	s[PHASE] = phase
+	s[PHASE_START] = tick
+}
+
+// A zone that a team takes when it is alone in it for long enough: `s` owner, who takes it, progress, last tick, begun; `there` a team and
+// how many of it, for each. 1 if it was taken, 0, or -1 if something is not sound.
+fn capture(s, there: [long], needs, tick: long) -> int {
+	if s[0]<0||s[1]<0||!_ticks(s[2])||needs==0||!_ticks(needs)||s[4]!=0&&tick<=s[3] { return -1 }
+	var who: long = 0
+	for i in 0..len(there)/2 {
+		if there[2*i]<=0 { return -1 }
+		if there[2*i+1]==0 { continue }
+		if who!=0 {
+			who = -1
+			break
+		}
+		who = there[2*i]
+	}
+	s[4] = 1
+	s[3] = tick
+	if who<0 { return 0 }
+	if who==0 {
+		if s[2]>0 { s[2] -= 1 }
+		return 0
+	}
+	if who==s[0] {
+		s[1] = 0
+		s[2] = 0
+		return 0
+	}
+	if who!=s[1] {
+		s[1] = who
+		s[2] = 0
+	}
+	s[2] += 1
+	if s[2]<needs { return 0 }
+	s[0] = who
+	s[1] = 0
+	s[2] = 0
+	return 1
+}

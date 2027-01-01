@@ -1,0 +1,560 @@
+// Particle effects of the open game: fx/NAME.json, and fx/fx.json, which binds them to events of the game. The host loads what is to be
+// written with the engine's own reader first, so nothing gets into the game that it would refuse.
+use amounts
+use fx_templates
+use game_data as data
+use ops
+
+const _BINDINGS = "fx/fx.json"
+
+fn is_name(s: str) -> bool {
+	if len(s)<1||len(s)>48 { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='_') { return false } }
+	return true
+}
+
+fn _name(a: ops.Ask, key: str) -> str! {
+	let name = ops.text_param(a, key, "")
+	if !is_name(name) { fail("'"+key+"' must be an effect name: a-z, 0-9, _ (got '"+name+"')") }
+	return name
+}
+
+fn _open(a: ops.Ask) -> str! = ops.project(a, "no game is open (open_game)")
+
+fn _file(name: str) -> str = "fx/"+name+".json"
+
+fn _none() -> data.Node = data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+
+fn _is(at: data.Node, key: str) -> bool = data.member(at, key).text=="true"
+
+fn _texts(of: data.Node) -> [str] = map(of.items, x => x.text)
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+// Every step here shows the effects anew in the open windows.
+fn _shown(step: data.Node, note: str) -> data.Node {
+	data.put(step, "kind", data.text_of("fx"))
+	return ops.noted(step, note)
+}
+
+fn _answer(check: data.Node, summary: str) -> data.Node {
+	let errors = data.member(check, "errors")
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(len(errors.items)==0))
+	if len(errors.items)>0 { data.put(out, "errors", errors) }
+	data.put(out, "warnings", data.member(check, "warnings"))
+	if summary!="" { data.put(out, "summary", data.text_of(summary)) }
+	return out
+}
+
+fn _check(name, text: str) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "name", data.text_of(name))
+	data.put(with, "text", data.text_of(text))
+	return _ask("fx.check", with)
+}
+
+// ---- fx.json
+
+// The bindings; `text` is nothing without a file.
+fn _bindings(text: data.Node) -> data.Node! {
+	if text.kind!=data.TEXT { return data.new_object() }
+	let all = data.parse(text.text)?
+	return all.kind==data.OBJECT ? all : data.new_object()
+}
+
+// The new file keeps the comments above the first bracket, which explain it to people.
+fn _with_head(bindings: data.Node, before: data.Node) -> str {
+	let end = before.kind==data.TEXT ? find(before.text, "{") : -1
+	let head = end>0 ? before.text[..end] : ""
+	return (contains(head, "//") ? head : "")+data.indented(bindings, 2)+"\n"
+}
+
+struct _Use { place, effect: str }
+
+fn _effect_of(at: data.Node) -> str = at.kind==data.TEXT ? at.text : at.kind==data.OBJECT ? data.text_in(at, "effect", "") : ""
+
+fn _use(to: [_Use], place: str, at: data.Node) {
+	let effect = _effect_of(at)
+	if effect!="" { push(to, _Use { place: place, effect: effect }) }
+}
+
+fn _uses_under(to: [_Use], place: str, at: data.Node) {
+	if at.kind!=data.OBJECT { return }
+	for i in 0..len(at.names) { _use(to, place+at.names[i], at.items[i]) }
+}
+
+fn _uses_of_weapons(to: [_Use], place: str, at: data.Node) {
+	if at.kind!=data.OBJECT { return }
+	for i in 0..len(at.names) { _uses_under(to, place+at.names[i]+".", at.items[i]) }
+}
+
+// Every place with an effect: "events.died.unit", "types.tank.weapons.cannon.hit" and so on.
+fn _uses(all: data.Node) -> [_Use] {
+	let out: [_Use] = []
+	_uses_under(out, "events.", data.member(all, "events"))
+	let types = data.member(all, "types")
+	for i in 0..(types.kind==data.OBJECT ? len(types.names) : 0) {
+		let place = "types."+types.names[i]+"."
+		let of = types.items[i]
+		for k in 0..(of.kind==data.OBJECT ? len(of.names) : 0) {
+			if of.names[k]=="weapons" { _uses_of_weapons(out, place+"weapons.", of.items[k]) }
+			else if of.names[k]=="abilities" { _uses_under(out, place+"abilities.", of.items[k]) }
+			else { _use(out, place+of.names[k], of.items[k]) }
+		}
+	}
+	_uses_of_weapons(out, "weapons.", data.member(all, "weapons"))
+	_uses_under(out, "abilities.", data.member(all, "abilities"))
+	return out
+}
+
+fn _places(uses: [_Use], effect: str) -> [str] {
+	let out: [str] = []
+	for u in uses { if u.effect==effect { push(out, u.place) } }
+	return out
+}
+
+// Takes out every binding of `effect` and gives their number.
+fn _unbind(at: data.Node, effect: str) -> int {
+	var n = 0
+	let names: [str] = []
+	let items: [data.Node] = []
+	for i in 0..len(at.names) {
+		let x = at.items[i]
+		if _effect_of(x)==effect {
+			n++
+			continue
+		}
+		if x.kind==data.OBJECT&&!data.has_name(x, "effect") { n += _unbind(x, effect) }
+		push(names, at.names[i])
+		push(items, x)
+	}
+	at.names = names
+	at.items = items
+	return n
+}
+
+// ---- files
+
+fn _list(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("fx.effects", _none()) }
+	var all = data.new_object()
+	let warnings = data.new_list()
+	let text = data.member(got[0], "bindings")
+	let wrong = text.kind==data.TEXT ? data.fault(data.bytes_of(text.text)) : ""
+	if wrong=="" { all = _bindings(text)? } else { push(warnings.items, data.text_of(_BINDINGS+": "+wrong)) }
+	if len(got)==1 { return _ask("fx.warnings", all) }
+	for w in got[1].items { push(warnings.items, w) }
+	let uses = _uses(all)
+	let effects = data.member(got[0], "effects")
+	for e in effects.items { data.put(e, "boundAt", ops.words(_places(uses, data.text_in(e, "name", "")))) }
+	let out = data.new_object()
+	data.put(out, "effects", effects)
+	data.put(out, "warnings", warnings)
+	data.put(out, "summary", data.text_of($"Эффектов: {len(effects.items)}"))
+	return ops.result(out)
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "name")?
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("fx.file", data.text_of(name)) }
+	let out = data.new_object()
+	if got[0].kind!=data.TEXT {
+		if name!="fx"||!ops.flag_param(a, "allowMissing") {
+			fail(_file(name)+" not found (fx_list shows the effects, fx_templates gives starting points)")
+		}
+		data.put(out, "missing", ops.truth(true))
+		return ops.result(out)
+	}
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "text", got[0])
+	let wrong = data.fault(data.bytes_of(got[0].text))
+	if wrong=="" { data.put(out, "json", data.parse(got[0].text)?) } else { data.put(out, "parseError", data.text_of(wrong)) }
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "name")?
+	let made = ops.has_param(a, "json")
+	if !made&&!ops.has_param(a, "text") { fail("give 'json' (an object) or 'text'") }
+	let text = made ? data.indented(data.member(a.params, "json"), 2)+"\n" : ops.text_param(a, "text", "")
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let wrong = made ? "" : data.fault(data.bytes_of(text))
+		if wrong!="" { fail("invalid JSON, not saved: "+wrong) }
+		return _check(name, text)
+	}
+	let errors = len(data.member(got[0], "errors").items)
+	if errors>0 { return ops.result(_answer(got[0], $"Не сохранено: {errors} ошибок")) }
+	if len(got)==1 { return _ask("fx.file", data.text_of(name)) }
+	let existed = got[1].kind==data.TEXT
+	if ops.has_param(a, "expectedSource") {
+		let expected = data.member(a.params, "expectedSource")
+		let same = expected.kind==data.NOTHING ? !existed : expected.kind==data.TEXT&&existed&&expected.text==got[1].text
+		if !same { fail("File changed on disk. Reload it before saving.") }
+	}
+	let answer = _answer(got[0], (existed ? "Эффект изменён: " : "Эффект создан: ")+_file(name))
+	return _shown(ops.publish([_file(name)], [text], "", answer), (existed ? "Изменён эффект " : "Создан эффект ")+name)
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let name = _name(a, "name")?
+	if name=="fx" { fail("fx.json holds the bindings: edit it with fx_bind / fx_set instead") }
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("fx.mentions", data.text_of(name)) }
+	if !_is(got[0], "exists") { fail(_file(name)+" not found") }
+	let before = data.member(got[0], "bindings")
+	let all = _bindings(before)?
+	let places = _places(_uses(all), name)
+	if len(places)>0&&!ops.flag_param(a, "unbind") {
+		fail("'"+name+"' is bound at "+join(places, ", ")+": pass unbind: true to remove those bindings too")
+	}
+	let removed = len(places)>0 ? _unbind(all, name) : 0
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "unbound", data.number_of(removed))
+	let others = _texts(data.member(got[0], "others"))
+	if len(others)>0 { data.put(out, "warnings", ops.words(["still referenced as a sub-emitter by: "+join(others, ", ")])) }
+	data.put(out, "summary", data.text_of("Эффект удалён: "+name))
+	let bound = len(places)>0
+	let step = ops.publish(bound ? [_BINDINGS] : [], bound ? [_with_head(all, before)] : [], "", out)
+	data.put(step, "remove", data.text_of(_file(name)))
+	return _shown(step, "Удалён эффект "+name)
+}
+
+// ---- templates
+
+fn _template(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	if !ops.has_param(a, "template") {
+		let list = data.new_list()
+		for t in fx_templates.all() {
+			let row = data.new_object()
+			data.put(row, "template", data.text_of(t.id))
+			data.put(row, "description", data.text_of(t.about))
+			push(list.items, row)
+		}
+		data.put(out, "templates", list)
+		return ops.result(out)
+	}
+	_open(a)?
+	let id = ops.text_param(a, "template", "")
+	let found = filter(fx_templates.all(), t => t.id==id)
+	if len(found)==0 { fail("unknown template '"+id+"' (fx_templates without arguments lists them)") }
+	let from = found[0]
+	let name = ops.text_param(a, "name", ops.has_param(a, "name") ? "" : id)
+	if name!=id { _name(a, "name")? }
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("fx.file", data.text_of(name)) }
+	if got[0].kind==data.TEXT&&!ops.flag_param(a, "overwrite") { fail(_file(name)+" exists: pass overwrite: true or another name") }
+	let size = data.member(a.params, "scale")
+	let scale = size.kind==data.NUMBER ? f32(f64(size.text)) : f32(1.0)
+	if !(scale>f32(0.01)&&scale<f32(100.0)) { fail("scale must be in 0.01..100") }
+	let changed = ops.has_param(a, "color")||scale!=f32(1.0)
+	if changed&&len(got)==1 {
+		let with = data.new_object()
+		data.put(with, "text", data.text_of(from.text))
+		if ops.has_param(a, "color") { data.put(with, "color", data.member(a.params, "color")) }
+		if size.kind==data.NUMBER { data.put(with, "scale", size) }
+		return _ask("fx.tinted", with)
+	}
+	let about = "From template '"+id+"': "+from.about
+	if changed { data.put(got[1], "comment", data.text_of(about)) }
+	let text = changed ? data.indented(got[1], 2)+"\n" : "// "+about+"\n"+from.text+"\n"
+	let last = changed ? 2 : 1
+	if len(got)==last { return _check(name, text) }
+	let check = got[last]
+	if len(data.member(check, "errors").items)>0 { return ops.result(_answer(check, "")) }
+	let answer = _answer(check, "Эффект "+name+" создан из шаблона "+id)
+	data.put(answer, "name", data.text_of(name))
+	data.put(answer, "emitters", data.member(check, "emitters"))
+	return _shown(ops.publish([_file(name)], [text], "", answer), "Эффект из шаблона "+id+": "+name)
+}
+
+// ---- effects of Unity
+
+fn _import(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let source = ops.text_param(a, "source", "")
+	if source=="" { fail("'source' is required: path to a .prefab, a folder or a .unitypackage") }
+	let dry = ops.flag_param(a, "dryRun")
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let args = ops.words([source])
+		if ops.has_param(a, "name") { ops.add_words(args, ["--name", _name(a, "name")?]) }
+		if ops.has_param(a, "prefab") { ops.add_words(args, ["--prefab", ops.text_param(a, "prefab", "")]) }
+		if ops.has_param(a, "scale") {
+			let size = data.member(a.params, "scale")
+			let scale = size.kind==data.NUMBER ? f64(size.text) : 1.0
+			if !(scale>0.0) { fail("scale must be > 0") }
+			ops.add_words(args, ["--scale", size.kind==data.NUMBER ? size.text : "1"])
+		}
+		if ops.flag_param(a, "ignoreRootRotation") { ops.add_words(args, ["--ignore-root-rotation"]) }
+		if dry { ops.add_words(args, ["--dry-run"]) }
+		return _ask("fx.import", args)
+	}
+	let report = got[0]
+	let effects = data.member(report, "effects")
+	let made = effects.kind==data.LIST ? len(effects.items) : 0
+	if !dry&&len(got)==1 { return _ask("fx.checks", ops.words(made==0 ? [] : map(effects.items, e => data.text_in(e, "name", "")))) }
+	// the engine's view of what was written
+	let checks = dry ? data.new_list() : got[1]
+	let bad = len(filter(checks.items, c => data.has_name(c, "errors")))
+	data.put(report, "engineCheck", checks)
+	let faults = bad==0 ? "" : " (с ошибками: "+str(bad)+")"
+	data.put(report, "summary", data.text_of(made==0 ? "Ничего не импортировано" : $"Импортировано эффектов: {made}"+faults))
+	let warnings = data.member(report, "warnings")
+	if made==0&&len(warnings.items)>0 { fail(warnings.items[0].text) }
+	return made>0&&!dry ? _shown(ops.result(report), $"Импорт из Unity: {made} эффект(ов)") : ops.result(report)
+}
+
+// ---- bindings
+
+fn _cue(a: ops.Ask, known: [str]) -> str! {
+	if !ops.has_param(a, "cue") { return ops.text_param(a, "ability", "")=="" ? "" : "ability" }
+	let given = ops.text_param(a, "cue", "")
+	let cue = match given {
+		"spawn" => "spawned"
+		"death"|"die" => "died"
+		"level_up"|"levelup" => "levelUp"
+		"build_done" => "buildDone"
+		"build_placed" => "buildPlaced"
+		"region_claimed" => "regionClaimed"
+		_ => given
+	}
+	if !contains(known, cue) { fail("unknown cue '"+cue+"' ("+join(known, ", ")+")") }
+	return cue
+}
+
+fn _any(a: ops.Ask, keys: [str]) -> bool {
+	for key in keys { if ops.has_param(a, key) { return true } }
+	return false
+}
+
+// Refuses a cue that does not go with where the effect is to be bound.
+fn _check_place(a: ops.Ask, found: data.Node, cue: str) -> bool! {
+	let kind = ops.text_param(a, "type", "")
+	let weapon = ops.text_param(a, "weapon", "")
+	let ability = ops.text_param(a, "ability", "")
+	let category = ops.text_param(a, "category", "")
+	if cue=="" { fail("'cue' is required (died, hit, attack, ability, spawned, ...)") }
+	if weapon!=""&&cue!="attack"&&cue!="hit"&&cue!="trail" { fail("weapon bindings take cue attack, hit or trail") }
+	if cue=="chainJump"&&(kind!=""||category!=""||weapon!="") { fail("chainJump accepts a chainKey, ability, or global fallback") }
+	if cue!="chainJump"&&_any(a, ["chainKey", "mode", "lifetime", "color"]) { fail("chain options require cue chainJump") }
+	let mode = ops.text_param(a, "mode", "")
+	if ops.has_param(a, "mode")&&mode!="beam"&&mode!="projectile" { fail("chain mode must be beam or projectile") }
+	if ops.has_param(a, "lifetime") {
+		let time = ops.number_param(a, "lifetime", 0.0)
+		if !(time>0.0&&time<=60.0) { fail("chain lifetime must be positive and at most 60 seconds") }
+	}
+	if ability!=""&&cue!="ability"&&cue!="chainJump" { fail("ability bindings take cue 'ability'") }
+	if kind!=""&&!_is(found, "type") { fail("unknown type '"+kind+"' (rules_list)") }
+	if weapon!=""&&!_is(found, "weapon") { fail(kind=="" ? "no type has a weapon '"+weapon+"'" : "no weapon '"+weapon+"' on type '"+kind+"'") }
+	if ability!=""&&!_is(found, "ability") {
+		fail(kind=="" ? "no type has an ability '"+ability+"'" : "no ability '"+ability+"' on type '"+kind+"'")
+	}
+	if category!=""&&(kind!=""||weapon!=""||ability!="") { fail("'category' only applies to events for all types") }
+	return true
+}
+
+fn _number(a: ops.Ask, key: str, otherwise: f64) -> data.Node {
+	let x = data.member(a.params, key)
+	return data.Node { kind: data.NUMBER, text: amounts.short(x.kind==data.NUMBER ? f64(x.text) : otherwise, 3), names: [], items: [] }
+}
+
+// What is written for the effect: its name, or an object if there is more to say.
+fn _binding(a: ops.Ask, effect, cue: str) -> data.Node! {
+	if !_any(a, ["height", "scale", "teamColor", "below", "upright", "clear", "node", "offset", "inheritRotation", "inheritScale", "anchor", "mode",
+		"lifetime", "color"]) {
+		return data.text_of(effect)
+	}
+	let out = data.new_object()
+	if effect!="" { data.put(out, "effect", data.text_of(effect)) }
+	for key in ["mode", "lifetime", "color"] { if ops.has_param(a, key) { data.put(out, key, data.member(a.params, key)) } }
+	if ops.has_param(a, "height") { data.put(out, "height", _number(a, "height", 0.0)) }
+	if ops.has_param(a, "scale") { data.put(out, "scale", _number(a, "scale", 1.0)) }
+	if ops.has_param(a, "teamColor") { data.put(out, "teamColor", ops.truth(ops.flag_param(a, "teamColor"))) }
+	if ops.has_param(a, "below") { data.put(out, "below", _number(a, "below", 0.5)) }
+	if ops.flag_param(a, "upright") { data.put(out, "upright", ops.truth(true)) }
+	if ops.has_param(a, "node") {
+		if ops.text_param(a, "node", "")=="" { fail("node must be a nonempty name") }
+		data.put(out, "node", data.member(a.params, "node"))
+	}
+	if ops.has_param(a, "offset") {
+		let offset = data.member(a.params, "offset")
+		if offset.kind!=data.LIST||len(offset.items)!=3||!all(offset.items, x => x.kind==data.NUMBER) { fail("offset must have three numbers") }
+		data.put(out, "offset", offset)
+	}
+	for key in ["inheritRotation", "inheritScale"] {
+		if !ops.has_param(a, key) { continue }
+		if data.member(a.params, key).kind!=data.TRUTH { fail(key+" must be boolean") }
+		data.put(out, key, data.member(a.params, key))
+	}
+	if ops.has_param(a, "anchor") {
+		if !contains(["subject", "target"], ops.text_param(a, "anchor", "")) { fail("anchor must be subject or target") }
+		data.put(out, "anchor", data.member(a.params, "anchor"))
+	}
+	if ops.flag_param(a, "clear") {
+		if cue!="trail" { fail("'clear' applies to trail bindings") }
+		data.put(out, "clear", ops.truth(true))
+	}
+	return out
+}
+
+// Where in fx.json the binding stands.
+fn _path(a: ops.Ask, cue: str) -> [str] {
+	let kind = ops.text_param(a, "type", "")
+	let weapon = ops.text_param(a, "weapon", "")
+	let ability = ops.text_param(a, "ability", "")
+	let category = ops.text_param(a, "category", "")
+	let chain = ops.text_param(a, "chainKey", ability)
+	if cue=="chainJump"&&chain!="" { return ["chainJumps", chain] }
+	let out: [str] = kind=="" ? [] : ["types", kind]
+	let rest = weapon!="" ? ["weapons", weapon, cue] : ability!="" ? ["abilities", ability] : [cue]
+	if len(out)==0&&len(rest)==1 { return ["events", category=="" ? cue : cue+"."+category] }
+	for x in rest { push(out, x) }
+	return out
+}
+
+fn _bind(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let remove = ops.flag_param(a, "remove")
+	let beam = !ops.has_param(a, "effect")&&ops.text_param(a, "mode", "")=="beam"
+	let nothing = !remove&&!beam&&data.member(a.params, "effect").kind==data.NOTHING
+	let effect = remove||beam||nothing ? "" : _name(a, "effect")?
+	let got = ops.answers(a)
+	if len(got)==0 {
+		let with = data.new_object()
+		data.put(with, "effect", data.text_of(effect))
+		for key in ["type", "weapon", "ability"] { data.put(with, key, data.text_of(ops.text_param(a, key, ""))) }
+		return _ask("fx.place", with)
+	}
+	if effect!=""&&!_is(got[0], "exists") { fail(_file(effect)+" does not exist (fx_set / fx_templates / fx_import_unity first)") }
+	let cue = _cue(a, _texts(data.member(got[0], "cues")))?
+	_check_place(a, got[0], cue)?
+	let value = remove||nothing ? _none() : _binding(a, effect, cue)?
+	let before = data.member(got[0], "bindings")
+	let all = _bindings(before)?
+	let path = _path(a, cue)
+	let place = join(path, ".")
+	let last = path[len(path)-1]
+	var at = all
+	var parent = all
+	for i in 0..len(path)-1 {
+		if data.member(at, path[i]).kind!=data.OBJECT { data.put(at, path[i], data.new_object()) }
+		parent = at
+		at = data.member(at, path[i])
+	}
+	if remove {
+		if !data.has_name(at, last) { fail(place+" is not bound") }
+		data.put(parent, path[len(path)-2], data.without(at, last))
+	} else {
+		data.put(at, last, value)
+	}
+	if len(got)==1 { return _ask("fx.warnings", all) }
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "binding", data.text_of(place))
+	data.put(out, "warnings", got[1])
+	data.put(out, "summary", data.text_of(remove ? "Привязка снята: "+place : place+" → "+(nothing ? "нет эффекта" : effect)))
+	let note = remove ? "Привязка снята: "+place : nothing ? "Без эффекта: "+place : "Привязка: "+place+" → "+effect
+	return _shown(ops.publish([_BINDINGS], [_with_head(all, before)], "", out), note)
+}
+
+// ---- the table
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "fx_list",
+			about: "Particle effects of the open game (fx/*.json): emitters, looping, lifetime, textures, load errors; where each is "+
+				"bound in fx/fx.json, and the bindings' warnings.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "fx_get",
+			about: "Read an effect (name without .json; 'fx' = the event bindings): raw text and the parsed JSON. Format: "+
+				"engine/fx/FxEffect.h (top comment lists every key incl. trails, sub-emitters, noise, lights), bindings: "+
+				"engine/fx/GameFx.h.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""allowMissing"":{""type"":""boolean""}},"+
+				@"""required"":[""name""]}",
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "fx_set",
+			about: "Create or replace an effect (name without .json; 'fx' = the event bindings) from 'json' (object) or 'text'. "+
+				"Validated with the engine's loader first: unknown keys, out-of-range values and missing particle sources are "+
+				"errors with the exact path (emitters[1].trail.time: must be in 0.01..10); missing textures / sub-effects are "+
+				"warnings. Then fx_preview to look at it in the linked Studio.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""json"":{""type"":""object""},""text"":{""type"":""string""},"+
+				@"""expectedSource"":{""type"":[""string"",""null""]}},""required"":[""name""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "fx_delete",
+			about: "Delete an effect file. Refuses while fx.json or another effect's subEmitters use it, unless 'unbind': true "+
+				"(removes those bindings; sub-emitter references are only reported).",
+			schema: @"{""properties"":{""name"":{""type"":""string""},""unbind"":{""type"":""boolean""}},""required"":[""name""]}",
+			needs: "",
+			run: _delete,
+		},
+		ops.Op {
+			name: "fx_templates",
+			about: "Ready effect recipes (built-in textures only, quality tiers set): explosion, fire, smoke, muzzle_flash, "+
+				"magic_aura, heal, frost, lightning, blood, dust_trail, rain, snow, portal, level_up. Without 'template': the list "+
+				"with descriptions. With 'template' and 'name': writes fx/<name>.json; optional 'color' (\"#rrggbb\", multiplies "+
+				"the colours), 'scale' (sizes, speeds, distances), 'overwrite'. Then tune with fx_set and look with fx_preview in "+
+				"the linked Studio.",
+			schema: @"{""properties"":{""template"":{""type"":""string""},""name"":{""type"":""string""},"+
+				@"""color"":{""type"":""string""},""scale"":{""type"":""number""},""overwrite"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _template,
+		},
+		ops.Op {
+			name: "fx_import_unity",
+			about: "Make the same effect as a Unity one: 'source' = a .prefab, a folder (Unity package folder / Assets subfolder with "+
+				"prefabs, .mat, textures and .meta files) or a .unitypackage. Converts every ParticleSystem (child systems = "+
+				"layers, sub-emitters = extra effects) into fx/<name>.json and copies textures to fx/textures. Returns the "+
+				"importer's report: per system what was mapped, approximated or dropped (VFX Graph, custom shaders, meshes, "+
+				"scripts). Optional: 'prefab' (filter), 'scale' (Unity metres -> game units), 'ignoreRootRotation', 'dryRun'. Then "+
+				"fx_bind; look with fx_preview in the linked Studio.",
+			schema: @"{""properties"":{""source"":{""type"":""string""},""name"":{""type"":""string""},"+
+				@"""prefab"":{""type"":""string""},""scale"":{""type"":""number""},""ignoreRootRotation"":{""type"":""boolean""},"+
+				@"""dryRun"":{""type"":""boolean""}},""required"":[""source""]}",
+			needs: "",
+			run: _import,
+		},
+		ops.Op {
+			name: "fx_bind",
+			about: "Attach an effect to game events in fx/fx.json (or detach with effect: null; remove: true deletes the entry so "+
+				"fallbacks apply). cue: attack, hit, miss, died, spawned, ready, buildPlaced, buildDone, gathered, captured, "+
+				"levelUp, ability, upgraded, sold, regionClaimed, wave, chainJump (beam or projectile; chainKey selects the "+
+				"authored jump), trail (projectile), damaged (loop while hp < below). Scope (most specific wins in the game): type "+
+				"+ weapon / ability, type, weapon (any type), ability (any type), category (structure | air | unit), or all. "+
+				"Options: height, scale, teamColor, below, upright (play along +Y: explosions), clear (trail vanishes with its "+
+				"projectile). Returns the binding warnings of the whole file.",
+			schema: @"{""properties"":{""effect"":{""type"":[""string"",""null""]},""cue"":{""type"":""string""},"+
+				@"""type"":{""type"":""string""},""chainKey"":{""type"":""string""},""mode"":{""enum"":[""beam"",""projectile""]},"+
+				@"""lifetime"":{""type"":""number"",""exclusiveMinimum"":0},""color"":{""type"":""integer""},"+
+				@"""weapon"":{""type"":""string""},""ability"":{""type"":""string""},""category"":{""type"":""string"","+
+				@"""enum"":[""structure"",""air"",""unit""]},""height"":{""type"":""number""},""scale"":{""type"":""number""},"+
+				@"""teamColor"":{""type"":""boolean""},""below"":{""type"":""number""},""upright"":{""type"":""boolean""},"+
+				@"""clear"":{""type"":""boolean""},""node"":{""type"":""string""},""offset"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""minItems"":3,""maxItems"":3},""inheritRotation"":{""type"":""boolean""},"+
+				@"""inheritScale"":{""type"":""boolean""},""anchor"":{""type"":""string"",""enum"":[""subject"",""target""]},"+
+				@"""remove"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _bind,
+		},
+	]
+}

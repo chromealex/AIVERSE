@@ -1,0 +1,62 @@
+// Fonts for the engine: the package glyphs for C. A font is its bytes, which stay where the host has them, and the
+// numbers that `open` gives: no state is kept here, so any thread may ask any font at any time.
+use glyphs
+use glyphs/outline
+
+value struct Space {
+	advance: int // how far the next glyph is away
+	bearing: int // how far the outline starts from the point where the glyph starts
+}
+
+fn _font(data: [u8], tables: glyphs.Tables) -> glyphs.Font {
+	return glyphs.Font { data: data, tables: tables }
+}
+
+@export(nemi_fdg_font_open) fn open(data: [u8], index: int) -> glyphs.Tables! {
+	return glyphs.open_in(data, index)?.tables
+}
+
+// The glyph of a character, 0 if the font has none.
+@export(nemi_fdg_font_glyph) fn glyph(data: [u8], tables: glyphs.Tables, code: int) -> int {
+	return glyphs.find(_font(data, tables), code)
+}
+
+@export(nemi_fdg_font_space) fn space(data: [u8], tables: glyphs.Tables, glyph: int) -> Space {
+	let f = _font(data, tables)
+	return Space { advance: glyphs.advance(f, glyph), bearing: glyphs.bearing(f, glyph) }
+}
+
+@export(nemi_fdg_font_kern) fn kern(data: [u8], tables: glyphs.Tables, a, b: int) -> int {
+	return glyphs.kern(_font(data, tables), a, b)
+}
+
+@export(nemi_fdg_font_em) fn em(data: [u8], tables: glyphs.Tables) -> int {
+	return glyphs.em(_font(data, tables))
+}
+
+@export(nemi_fdg_font_lines) fn lines(data: [u8], tables: glyphs.Tables, old: bool) -> glyphs.Lines {
+	return glyphs.lines(_font(data, tables), old)
+}
+
+@export(nemi_fdg_font_name) fn name(data: [u8], tables: glyphs.Tables, which: int) -> str {
+	return glyphs.name(_font(data, tables), which)
+}
+
+// None if the glyph is empty.
+@export(nemi_fdg_font_box) fn box(data: [u8], tables: glyphs.Tables, glyph: int) -> outline.Box? {
+	return glyphs.box(_font(data, tables), glyph)
+}
+
+@export(nemi_fdg_font_outline) fn outline_of(data: [u8], tables: glyphs.Tables, glyph: int) -> [outline.Step] {
+	return glyphs.outline_of(_font(data, tables), glyph)
+}
+
+// One byte a pixel, row after row. `place` gets the left upper corner, the width and the height.
+@export(nemi_fdg_font_draw) fn draw(data: [u8], tables: glyphs.Tables, glyph: int, scale: f32, place: [int]) -> [u8] {
+	let p = glyphs.draw(_font(data, tables), glyph, scale)
+	place[0] = p.left
+	place[1] = p.top
+	place[2] = p.width
+	place[3] = p.height
+	return p.pixels
+}

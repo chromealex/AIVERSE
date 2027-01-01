@@ -1,0 +1,257 @@
+// Neural networks of a game for agents and Studio: the files, what a model is and needs, one run, its time, and what is in a file of
+// examples. Nothing in the project changes. The host reads the files and runs, see apps/editor/core/NeuralModelOps.cpp.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _MOST = 4096 // values of an output in an answer
+
+fn _whole(at: data.Node, key: str) -> long = ops.whole_of(data.member(at, key), 0)
+
+fn _count(n: long) -> data.Node = ops.whole_node(n)
+
+fn _number(v: f64, places: int) -> data.Node = sound.digits(amounts.short(v, places))
+
+fn _list(a: ops.Ask) -> data.Node! {
+	ops.project(a, "no game is open: call open_game first")?
+	if let files = ops.answer(a) {
+		let models = data.new_list()
+		let sets = data.new_list()
+		for x in files.items { push(ends_with(data.text_in(x, "path", ""), ".onnx") ? models.items : sets.items, x) }
+		let out = data.new_object()
+		data.put(out, "models", models)
+		data.put(out, "datasets", sets)
+		data.put(out, "summary", data.text_of($"{len(models.items)} model(s), {len(sets.items)} dataset(s)"))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "neural.files", data.nothing())
+}
+
+// A file of the game that a parameter names.
+fn _file(a: ops.Ask, key: str) -> str! {
+	ops.project(a, "no game is open: call open_game first")?
+	let path = ops.text_param(a, key, "")
+	if path=="" { fail(key+": path is missing") }
+	if path[0]=='/'||contains(path, "..") { fail(key+": use a path relative to the game folder") }
+	return path
+}
+
+fn _model(a: ops.Ask) -> data.Node! {
+	let with = data.new_object()
+	data.put(with, "model", data.text_of(_file(a, "model")?))
+	data.put(with, "batch", _count(ops.has_param(a, "batch") ? max(1, ops.whole_param(a, "batch", 0)) : 1))
+	let shapes = data.member(a.params, "shapes")
+	if shapes.kind==data.OBJECT { data.put(with, "shapes", shapes) }
+	return with
+}
+
+// Sizes, with the name of one that is open.
+fn _shape(x: data.Node) -> data.Node {
+	let sizes = data.member(x, "shape").items
+	let names = data.member(x, "names").items
+	let out = data.new_list()
+	for i in 0..len(sizes) { push(out.items, sizes[i].text[0]=='-'&&i<len(names)&&names[i].text!="" ? names[i] : sizes[i]) }
+	return out
+}
+
+fn _sockets(all: data.Node, typed: bool) -> data.Node {
+	let out = data.new_list()
+	for x in all.items {
+		let one = data.new_object()
+		data.put(one, "name", data.member(x, "name"))
+		data.put(one, "shape", _shape(x))
+		if typed { data.put(one, "type", data.member(x, "type")) }
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _info(a: ops.Ask) -> data.Node! {
+	let with = _model(a)?
+	if let m = ops.answer(a) {
+		let plan = data.member(m, "plan")
+		let ready = plan.kind==data.OBJECT
+		let strict = data.text_in(m, "strict", "")
+		let error = data.text_in(m, "error", "")
+		let out = data.new_object()
+		data.put(out, "model", data.member(with, "model"))
+		data.put(out, "producer", data.member(m, "producer"))
+		data.put(out, "opset", data.member(m, "opset"))
+		data.put(out, "inputs", _sockets(data.member(m, "inputs"), true))
+		data.put(out, "outputs", _sockets(data.member(m, "outputs"), false))
+		data.put(out, "operators", data.member(m, "operators"))
+		data.put(out, "parameters", data.member(m, "parameters"))
+		data.put(out, "supported", ops.truth(ready))
+		if ready {
+			data.put(plan, "outputs", _sockets(data.member(plan, "outputs"), false))
+			data.put(out, "plan", plan)
+		} else {
+			data.put(out, "error", data.text_of(error))
+		}
+		data.put(out, "deterministic", ops.truth(strict==""))
+		if strict!=""&&ready { data.put(out, "deterministicError", data.text_of(strict)) }
+		let beside = data.member(m, "sidecar")
+		if beside.kind!=data.NOTHING { data.put(out, "sidecar", beside) }
+		let size = $"{_whole(plan, "steps")} steps, {_whole(m, "parameters")} parameters"
+		let how = ready ? size+(strict=="" ? ", deterministic-ready" : "") : "not supported: "+error
+		data.put(out, "summary", data.text_of(how))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "neural.model", with)
+}
+
+fn _run(a: ops.Ask) -> data.Node! {
+	let with = _model(a)?
+	if let ran = ops.answer(a) {
+		let outputs = data.new_object()
+		for x in data.member(ran, "outputs").items {
+			let values = data.new_list()
+			for v in data.member(x, "values").items { push(values.items, sound.short(v, 6)) }
+			let one = data.new_object()
+			data.put(one, "shape", data.member(x, "shape"))
+			data.put(one, "values", values)
+			data.put(one, "truncated", ops.truth(_whole(x, "count")>_MOST))
+			data.put(outputs, data.text_in(x, "name", ""), one)
+		}
+		let ms = sound.number(data.member(ran, "ms"))
+		let out = data.new_object()
+		data.put(out, "outputs", outputs)
+		data.put(out, "ms", _number(ms, 3))
+		data.put(out, "summary", data.text_of($"{len(data.member(ran, "outputs").items)} output(s) in {amounts.decimal(ms, 6)} ms"))
+		return ops.result(out)
+	}
+	let inputs = data.member(a.params, "inputs")
+	if inputs.kind==data.OBJECT { data.put(with, "inputs", inputs) }
+	data.put(with, "most", data.number_of(_MOST))
+	return ops.hand_over("ask", "neural.run", with)
+}
+
+fn _time(a: ops.Ask) -> data.Node! {
+	let with = _model(a)?
+	let runs = ops.has_param(a, "runs") ? ops.whole_param(a, "runs", 0) : 20
+	if let ran = ops.answer(a) {
+		let ms = sound.number(data.member(ran, "ms"))
+		let work = sound.number(data.member(ran, "multiplyAdds"))
+		let frames = sound.number(data.member(ran, "frames"))
+		let parts = data.member(ran, "parts").items
+		var whole = 0.0
+		for x in parts { whole += sound.number(data.member(x, "ns")) }
+		let rows = data.new_list()
+		for x in parts {
+			let ns = sound.number(data.member(x, "ns"))
+			let one = data.new_object()
+			data.put(one, "row", data.member(x, "row"))
+			data.put(one, "callsPerRun", _number(sound.number(data.member(x, "calls"))/frames, 2))
+			data.put(one, "cpuMs", _number(ns/1.0e6/frames, 4))
+			data.put(one, "share", _number(whole>0.0 ? ns/whole : 0.0, 3))
+			push(rows.items, one)
+		}
+		let out = data.new_object()
+		data.put(out, "runs", _count(runs))
+		data.put(out, "cpuMs", _number(ms, 4))
+		data.put(out, "multiplyAdds", data.member(ran, "multiplyAdds"))
+		data.put(out, "cpuGmacs", _number(ms>0.0 ? work/(ms*1.0e6) : 0.0, 3))
+		data.put(out, "gpu", data.text_of("unavailable in a headless host"))
+		data.put(out, "profile", rows)
+		data.put(out, "summary", data.text_of(amounts.decimal(ms, 6)+" ms per CPU run"))
+		return ops.result(out)
+	}
+	data.put(with, "runs", _count(runs))
+	return ops.hand_over("ask", "neural.time", with)
+}
+
+fn _columns(all: data.Node, rows: long) -> data.Node {
+	let out = data.new_list()
+	for x in all.items {
+		let one = data.new_object()
+		for i in 0..3 {
+			let v = rows>0 ? sound.number(x.items[i]) : 0.0
+			data.put(one, i==0 ? "min" : i==1 ? "max" : "mean", _number(i==2&&rows>0 ? v/f64(rows) : v, 5))
+		}
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _rows(a: ops.Ask) -> data.Node! {
+	let path = _file(a, "path")?
+	if let set = ops.answer(a) {
+		let rows = _whole(set, "rows")
+		let out = data.new_object()
+		for key in ["rows", "observation", "action", "ticks"] { data.put(out, key, data.member(set, key)) }
+		data.put(out, "observationColumns", _columns(data.member(set, "observationColumns"), rows))
+		data.put(out, "actionColumns", _columns(data.member(set, "actionColumns"), rows))
+		let how = $"{rows} rows, observation {_whole(set, "observation")}, action {_whole(set, "action")}"
+		data.put(out, "summary", data.text_of(how))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "neural.rows", data.text_of(path))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "neural_model_list",
+			about: "List the neural network models (.onnx) and training datasets (.synds) in the open game, project-relative, with "+
+				"file sizes; hidden folders and build outputs are skipped. Read-only.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "neural_model_info",
+			about: "Describe an ONNX model with the engine's SYNAPSE runtime: inputs / outputs with shapes (symbolic names kept), "+
+				"operator types, parameter count, the execution plan (steps, arena floats, folded nodes, fused activations, "+
+				"multiply-adds per run) or the list of unsupported operators, and whether the deterministic numeric mode accepts "+
+				"it (only quantized integer models). Read-only.",
+			schema: @"{""properties"":{""model"":{""type"":""string"",""description"":""project-relative .onnx""},"+
+				@"""batch"":{""type"":""integer"",""minimum"":1,""description"":""value for unknown dimensions, default 1""},"+
+				@"""shapes"":{""type"":""object"",""description"":""input name -> concrete shape, e.g. {\""image\"":[1,3,64,"+
+				@"64]}""}},""required"":[""model""],""additionalProperties"":false}",
+			needs: "",
+			run: _info,
+		},
+		ops.Op {
+			name: "neural_run",
+			about: "Run an ONNX model once on the CPU reference of the SYNAPSE runtime (the GPU twins compute the same within the "+
+				"stated tolerance, bit for bit for integer models). Inputs are flat number arrays; outputs come back with shapes,"+
+				" the first 4096 values each, and the run time. Read-only.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""inputs"":{""type"":""object"",""description"":""input name "+
+				@"-> flat array of numbers (row-major); missing inputs are zeros""},""batch"":{""type"":""integer"",""minimum"":1,"+
+				@"""description"":""value for unknown dimensions, default 1""},""shapes"":{""type"":""object"","+
+				@"""description"":""input name -> concrete shape, e.g. {\""image\"":[1,3,64,64]}""}},""required"":[""model""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _run,
+		},
+		ops.Op {
+			name: "neural_benchmark",
+			about: "Average CPU run time of a model over 'runs' runs (default 20) after one warm-up, with its multiply-add count "+
+				"and the resulting throughput, and 'profile': the time per Compute Profiler row (neural.gemm, neural.conv, ...). "+
+				"GPU timing needs a host with a compute device (Studio, profiler); this headless operation reports it as "+
+				"unavailable. Read-only.",
+			schema: @"{""properties"":{""model"":{""type"":""string""},""runs"":{""type"":""integer"",""minimum"":1,"+
+				@"""maximum"":10000},""batch"":{""type"":""integer"",""minimum"":1,""description"":""value for unknown dimensions,"+
+				@" default 1""},""shapes"":{""type"":""object"",""description"":""input name -> concrete shape, e.g. "+
+				@"{\""image\"":[1,3,64,64]}""}},""required"":[""model""],""additionalProperties"":false}",
+			needs: "",
+			run: _time,
+		},
+		ops.Op {
+			name: "neural_dataset_info",
+			about: "Summarize a SYNDS1 training dataset (written by the NeuralPolicy recorder or locomotionDataset): rows, "+
+				"observation and action sizes, tick range and per-column min / max / mean for the first 64 observation and "+
+				"action columns. Read-only.",
+			schema: @"{""properties"":{""path"":{""type"":""string"",""description"":""project-relative .synds""}},"+
+				@"""required"":[""path""],""additionalProperties"":false}",
+			needs: "",
+			run: _rows,
+		},
+	]
+}
+
+test "sizes of a socket" {
+	assert data.write(_shape(data.parse("{\"shape\":[-1,2,-1],\"names\":[\"batch\"]}")?))=="[\"batch\",2,-1]"
+	assert data.write(_columns(data.parse("[[-1.25,3,5]]")?, 4))==@"[{""min"":-1.25,""max"":3,""mean"":1.25}]"
+}

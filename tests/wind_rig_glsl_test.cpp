@@ -16,9 +16,11 @@ int main() {
     glslang::InitializeProcess();
     const auto& g = nemi::render::wind::windRigGraph();
     // Same host context the renderer injects (Renderer3DModels.cpp SG_VERTEX).
-    const std::string body = std::string(R"(
+    const std::string body = std::string(g->glslFunctions) + std::string(R"(
 uniform sampler2D tex13;
 uniform sampler2D tex14;
+#define SG_PICTURE0 tex13
+#define SG_PICTURE1 tex14
 layout(location = 0) in vec3 a_pos;
 layout(location = 1) in vec3 a_nrm;
 layout(location = 4) in vec4 a_col;
@@ -29,15 +31,13 @@ out vec3 v_out;
 void main() {
   vec4 p = vec4(a_pos, 1.0); vec3 n = a_nrm;
   {
-  vec2 sg_uv = vec2(0.0);
+  vec2 sg_uv = vec2(0.0), sg_uv0 = vec2(0.0); vec4 sg_anim = I.anim;
   vec3 sg_object=p.xyz, sg_world=(I.model*p).xyz;
   vec3 sg_c0=I.model[0].xyz,sg_c1=I.model[1].xyz,sg_c2=I.model[2].xyz;
   vec3 sg_normal=mat3(cross(sg_c1,sg_c2),cross(sg_c2,sg_c0),cross(sg_c0,sg_c1))*n;
   vec3 sg_view=-sg_world; vec4 sg_color=a_col; float sg_time=0.0;
 #define SG_TEXTURE_LOD0(uv,lod) textureLod(tex13,uv,lod)
-#define SG_TEXEL0(x,y) texelFetch(tex13,ivec2(x,y),0)
 #define SG_TEXTURE_LOD1(uv,lod) textureLod(tex14,uv,lod)
-#define SG_TEXEL1(x,y) texelFetch(tex14,ivec2(x,y),0)
 )") + g->vertexGlsl + R"(
   p.xyz += wr_offset.xyz;
   }
@@ -50,16 +50,16 @@ void main() {
     using nemi::render::wind::WindDebugView;
     for (auto v : {WindDebugView::Parts, WindDebugView::Depth, WindDebugView::Weight}) {
         const auto d = nemi::render::wind::windRigDebugGraph(v);
-        const std::string frag = std::string(R"(
+        const std::string frag = std::string(d->glslFunctions) + std::string(R"(
 uniform sampler2D tex13;
 uniform sampler2D tex14;
+#define SG_PICTURE0 tex13
+#define SG_PICTURE1 tex14
 in vec3 v_opos; in vec4 v_col; in vec3 v_wpos; in vec3 v_nrm; in vec2 v_uv;
 out vec4 o_color;
 void main() {
   vec4 base = vec4(1.0); vec3 emis = vec3(0.0);
   {
-#define SG_TEXEL0(x,y) texelFetch(tex13,ivec2(x,y),0)
-#define SG_TEXEL1(x,y) texelFetch(tex14,ivec2(x,y),0)
   vec2 sg_uv=v_uv; vec4 sg_input=base;
   vec3 sg_world=v_wpos, sg_object=v_opos, sg_normal=v_nrm, sg_view=-v_wpos;
   vec4 sg_color=v_col; float sg_time=0.0;

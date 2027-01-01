@@ -1,0 +1,174 @@
+use game/archive
+use game/live_patch as patch
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/persistent_ecs as ecs
+use game/pools
+use game_data as data
+use json_tree as json
+use live_session as live
+
+fn wish() -> setup.Wish = setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""}],""entities"":[{""type"":""scout"",""pos"":[3,3],""owner"":1}]}")
+
+fn proposal(kind: int, target, payload: str) -> live.Proposal =
+	pairs.the(live.propose(n => array(n,1),live._scope(),0,0,kind,target,data.bytes_of(payload),""))
+
+fn prepare(a: patch.Adapter, target, payload: str) -> live.Change? {
+	let p = proposal(a.kind,target,payload)
+	return patch.prepare(a,p.offer,p.payload)
+}
+
+fn set_hp(value: str) -> str = @"{""ops"":[{""op"":""set"",""component"":""Unit"",""field"":""hp"",""value"":" + value + "}]}"
+fn tune(value: str) -> str = @"{""set"":[{""type"":""scout"",""field"":""move.speed"",""value"":" + value + "}]}"
+
+fn note(changes: [long], sum: long) -> ! { push(changes,sum); return }
+
+test "session publishes paused object edits with exact epoch, generation and rollback guards" {
+	let m = setup.begin(wish())?
+	let r = m.run
+	let e = m.placed[0]
+	let target = patch.address(e)
+	assert patch.entity("entity:4294967295:0")==none&&patch.entity("entity:0:4294967296")==none
+	let free = [true]
+	let changes: [long] = []
+	let a = patch.adapter(r,live.OBJECT,() => free[0])
+	a.changed = (tick,sum,id) => note(changes,sum)
+	let h = run.checksum(r)
+	// tests/fledge/compare/old_sums/live_patch.cpp (original deterministic GameCore).
+	if !num.FLOAT { assert target=="entity:1:0"&&unchecked(u64(h))==11268572417832817976 }
+	assert prepare(a,$"entity:{e.index}:{e.gen+1}",set_hp("12"))==none&&a.error=="stale entity"
+	let s = live.session()
+	let b = live.Barrier { scope: live._scope(), tick: 0, own: true, paused: true, free: true }
+	let p = proposal(live.OBJECT,target,set_hp("12.5"))
+	assert live.open(s,b)==live.OK
+	assert live.stage(s,b,p.offer,p.payload,(o,d) => live.is_own(p,o,d),patch.owner(a))==live.OK
+	let txn = pairs.the(a.last)
+	assert patch.expected(txn)==none&&h==run.checksum(r)
+	assert live.preview(s,b,p.offer.id)==live.OK
+	if !num.FLOAT { assert unchecked(u64(run.checksum(r)))==13720163088939612668 }
+	assert json.part(json.part(patch.field_values(r,e),"Unit"),"hp").text=="12.5"
+	assert pairs.the(patch.expected(txn))==run.checksum(r)&&len(r.executed)==1
+	free[0] = false
+	assert patch.rollback(txn)?==live.UNCHANGED
+	free[0] = true
+	assert live.rollback(s,b,p.offer.id)==live.OK
+	assert h==run.checksum(r)&&len(r.executed)==0&&len(changes)==2&&changes[1]==h
+	patch.forget(a)
+	assert a.last==none
+}
+
+test "partial refusal restores command history and a later same-tick edit prevents stale undo" {
+	let m = setup.begin(wish())?
+	let r = m.run
+	let a = patch.adapter(r,live.OBJECT,() => true)
+	let before = run.checksum(r)
+	let add = @"{""op"":""spawn"",""type"":""scout"",""owner"":1,""point"":[4,0,2]}"
+	let bad = @"{""op"":""spawn"",""type"":""missing"",""owner"":1,""point"":[4,0,2]}"
+	assert prepare(a,"world","{\"ops\":["+add+","+bad+"]}")!=none
+	let txn = pairs.the(a.last)
+	assert patch.publish(txn)?==live.UNCHANGED&&txn.refusal==run.EditResult.Refused
+	assert run.checksum(r)==before&&len(r.executed)==0&&len(txn.spawned)==1
+	assert prepare(a,"world","{\"ops\":["+add+"]}")!=none
+	let fresh = pairs.the(a.last)
+	assert patch.publish(fresh)?==live.DONE&&pools.alive(r.g.living,fresh.spawned[0])
+	assert prepare(a,patch.address(m.placed[0]),set_hp("25"))!=none
+	assert patch.publish(pairs.the(a.last))?==live.DONE&&patch.rollback(fresh)?==live.UNCHANGED
+}
+
+test "logic adapter tunes the actual rules and restores them across rollback and reload" {
+	let m = setup.begin(wish())?
+	let r = m.run
+	let a = patch.adapter(r,live.LOGIC,() => true)
+	let before = run.checksum(r)
+	assert json.write(patch.targets(r))==@"{""targets"":[{""target"":""rules"",""title"":""Rules tuning"",""maxBytes"":65536,""changed"":false}]}"
+	assert prepare(a,"rules",tune("0"))==none&&a.error=="scout move.speed: value out of range"
+	assert prepare(a,"rules",tune("5"))!=none&&run.checksum(r)==before
+	let txn = pairs.the(a.last)
+	assert patch.publish(txn)?==live.DONE
+	assert run.data_state(r,"rules")==@"{""scout"":{""move.speed"":5}}"&&run.is_reloaded(r,"rules")
+	if !num.FLOAT { assert unchecked(u64(run.checksum(r)))==15645880411796212097 }
+	let saved = run.write(r)
+	let other = setup.begin(wish())?.run
+	assert len(saved)>0&&run.read(other,saved)==""&&run.checksum(other)==txn.after_sum
+	assert patch.rollback(txn)?==live.DONE&&!run.is_reloaded(r,"rules")
+	assert run.checksum(r)==before&&run.data_state(r,"rules")=="{}"
+}
+
+struct Badge { seen: bool, rank: int, points: long, tag: str }
+fn fresh() -> Badge = Badge { seen: false, rank: 0, points: 0, tag: "" }
+fn io(a: archive.Archive, x: Badge) -> Badge {
+	x.seen = archive.flag(a,x.seen)
+	x.rank = archive.small(a,x.rank,2)
+	x.points = archive.wide(a,x.points,8)
+	x.tag = archive.text(a,x.tag)
+	return x
+}
+
+fn register(r: run.Run, badges: pools.Pool[Badge]) -> ! {
+	ecs.component(r.parts,r.g.living,badges,"badge",1,io)
+	return
+}
+
+test "persistent component defaults, primitive widths and sparse edits on a real match" {
+	let badges = pools.pool(fresh)
+	let m = setup.begin_with(wish(),(r,s,d,w,placed) => register(r,badges))?
+	let r = m.run
+	let e = m.placed[0]
+	let target = patch.address(e)
+	let a = patch.adapter(r,live.OBJECT,() => true)
+	assert contains(json.write(patch.schema(r)),"\"badge\"")
+	let before = run.checksum(r)
+	assert prepare(a,target,@"{""ops"":[{""op"":""add-component"",""component"":""badge"",""value"":[1,65535,-3,0]}]}")!=none
+	let txn = pairs.the(a.last)
+	assert patch.publish(txn)?==live.DONE
+	assert json.write(json.part(patch.component_values(r,e),"badge"))==@"{""slots"":[1,65535,-3,0],""widths"":[1,2,8,4]}"
+	assert prepare(a,target,@"{""ops"":[{""op"":""set-component"",""component"":""badge"",""slots"":{""2"":5}}]}")!=none
+	let next = pairs.the(a.last)
+	assert patch.publish(next)?==live.DONE
+	assert patch.rollback(next)?==live.DONE&&patch.rollback(txn)?==live.DONE
+	assert !pools.has(badges,e)&&run.checksum(r)==before
+}
+
+fn fold(state, payload: str) -> str! = payload
+fn code(r: run.Run) -> ! {
+	if !run.own(r,run.Owner { target: "code:demo", most: 16, save: () => "static", fold, install: (s,live_) => true }) { fail("code") }
+	return
+}
+
+test "an agreed session still refuses local code before any host callback" {
+	let m = setup.begin_with(wish(),(r,s,d,w,placed) => code(r))?
+	let r = m.run
+	let a = patch.adapter(r,live.LOGIC,() => true)
+	let called: [long] = []
+	a.before_prepare = id => note(called,1)
+	r.role = run.Role.LockstepPeer
+	r.session = true
+	r.edits_held = true
+	r.session_edits = true
+	assert prepare(a,"code:demo","v2")==none&&starts_with(a.error,"a code: module")&&len(called)==0
+	assert prepare(a,"rules",tune("5"))!=none&&len(called)==1
+	r.edits_held = false
+	assert patch.publish(pairs.the(a.last))?==live.UNCHANGED
+	assert prepare(a,"rules",tune("5"))==none&&len(called)==1
+}
+
+fn block(a: archive.Archive, x: Badge) -> Badge {
+	if a.writing { push(a.data,x.rank) } else { x.rank = archive.small(a,0,1) }
+	return x
+}
+
+test "component inspection distinguishes a raw block from a traced string" {
+	let b = pools.pool(fresh)
+	let m = setup.begin(wish())?
+	let e = m.placed[0]
+	let registry = ecs.registry()
+	ecs.component(registry,m.g.living,b,"opaque",1,block)
+	ecs.component(registry,m.g.living,b,"text",1,io)
+	pools.put(b,e,Badge { seen: true, rank: 254, points: 15, tag: "ab" })
+	let opaque = ecs.component_value(registry,"opaque",e)
+	assert opaque.found==ecs.Found.Present&&!opaque.traced&&len(opaque.widths)==0&&opaque.bytes[0]==254
+	let text = ecs.component_value(registry,"text",e)
+	assert text.traced&&len(text.widths)==6&&text.widths[4]==1&&text.widths[5]==1
+}

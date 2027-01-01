@@ -1,6 +1,8 @@
 #include "engine/world/TerraWeaveSnowRefinement.h"
 #include "AlwaysCheck.h"
+#include <algorithm>
 #include <cstdio>
+#include <map>
 #include <set>
 #include <limits>
 using namespace nemi::terraweave;
@@ -49,7 +51,7 @@ int main(){
     NEMI_TEST_CHECK(p.tile(0,1).resolution==9);
     NEMI_TEST_CHECK(markSnowRefinementRect(p,-1,-1,1,1)&&p.valid());
     NEMI_TEST_CHECK(p.tile(-1,-1).fineEdges==(snowEdgeEast|snowEdgeNorth));
-    auto invalid=p;invalid.marked.erase({1,0});NEMI_TEST_CHECK(!invalid.valid());
+    auto invalid=p;std::erase_if(invalid.marked,[](const SnowMarkedTile& t){return t.x==1&&t.z==0;});NEMI_TEST_CHECK(!invalid.valid());
     uint64_t rng=0x5ca7a9ce17ull,plans=0;
     for(int k=0;k<2000;++k){
         SnowRefinementPlan plan;NEMI_TEST_CHECK(initSnowRefinementPlan(9,16,cfg,plan));

@@ -29,7 +29,7 @@
     "engine/game/Vision.cpp",
     "engine/view/game/GameLights.cpp",
     "engine/view/game/GameLights.h",
-    "engine/view/game/GameLightsData.cpp",
+    "engine/view/fledge/SceneLights.cpp",
     "engine/view/game/GameView.cpp",
     "libraries/include/nemilib/world/CrowdGameCoreSurface.h",
     "libraries/include/nemilib/world/GranularGameCorePlanetSoil.h",

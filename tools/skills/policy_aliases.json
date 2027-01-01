@@ -17,8 +17,7 @@
   "nemi-tactics-levels": "xcom multi level floors stairs ladder rooftop height advantage tactics plan undo многоэтажн этажи лестница высота тактика отмена хода",
   "nemi-touch-accessibility": "touch mobile virtual joystick stick buttons gestures swipe pinch accessibility colorblind subtitles remap reduced motion тач мобильн джойстик жесты доступность дальтонизм субтитры переназначение",
   "nemi-transit-schedules": "public transport bus tram metro timetable schedule headway transfer passengers freight cargo congestion общественный транспорт автобус расписание пересадка пассажиры груз",
-  "nemi-turn-search": "minimax alpha beta mcts monte carlo tree search game tree bot ai board game chess move explanation минимакс поиск дерево бот настольн объяснение хода",
-  "nemi-utility-networks": "pipes pressure pump valve water supply fluid network heat temperature rooms heating cooling thermostat трубы давление насос клапан водопровод тепло отопление термостат",
+   "nemi-utility-networks": "pipes pressure pump valve water supply fluid network heat temperature rooms heating cooling thermostat трубы давление насос клапан водопровод тепло отопление термостат",
   "nemi-volume-nav": "3d navigation flying pathfinding volumetric navigation space ship drone swarm flock boids 3d formation полет 3d навигация корабли дроны стая формация",
   "nemi-watercraft": "boat ship ferry hull buoyancy rudder sail capsize sink aircraft plane lift drag stall aerodynamics лодка корабль корпус плавучесть руль самолет подъемная сила сваливание аэродинамика",
   "nemi-wounds-disease": "wounds injury bleeding infection disease illness contagion epidemic medicine bandage splint immunity раны кровотечение инфекция болезни зараза эпидемия лечение иммунитет"

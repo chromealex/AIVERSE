@@ -16,6 +16,7 @@
 #include <memory>
 #include <string>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 #include "../core/ECS.h"
 #include "../core/Fixed.h"
@@ -31,6 +32,7 @@
 #include "SystemAccess.h"
 #include "SystemRegistration.h"
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi {
 
 namespace net { class RollbackSession; }
@@ -378,6 +380,8 @@ public:
         systems_.insert(systems_.begin() + std::ptrdiff_t(std::min(at, systems_.size())),
                         System{std::move(name), std::move(fn), std::move(access), true});
     }
+    // A system of the game layer in Fledge.
+    void addFledgeSystem(SystemAccess access, SystemFn fn) { addSystem(std::move(access), std::move(fn)); systems_.back().fledge = true; }
     bool systemDeclared(size_t i) const { return i < systems_.size() && systems_[i].declared; }
     // Empty access for an undeclared system.
     const SystemAccess& systemAccess(size_t i) const { static const SystemAccess none; return i < systems_.size() ? systems_[i].access : none; }
@@ -443,7 +447,7 @@ public:
     size_t systemCount() const { return systems_.size(); }
     const std::string& systemName(size_t i) const { return systems_[i].name; }
     int64_t systemTime(size_t i) const { return i < profNs_.size() ? profNs_[i] : 0; }
-    void emit(const SimEvent& e) { events_.push_back(e); }
+    void emit(const SimEvent& e) { settle(); events_.push_back(e); }
     // A simulation that only shows another one (a network mirror, net::city::Mirror) is never stepped: this hands
     // one batch of events to the systems that only read them — those whose name ends in ".collect" (sound, effects,
     // view scripts) — as a step would. Nothing else runs.
@@ -455,10 +459,21 @@ public:
     void setWorkers(std::shared_ptr<WorkerPool> workers) { workers_ = std::move(workers); }
     WorkerPool* workers() const { return workers_.get(); }
 
-    World& world() { return world_; }
-    const World& world() const { return world_; }
-    Random& rng() { return rng_; }
-    const Random& rng() const { return rng_; }
+    World& world() { settle(); return world_; }
+    const World& world() const { settle(); return world_; }
+    Random& rng() { settle(); return rng_; }
+    const Random& rng() const { settle(); return rng_; }
+    // The game layer in Fledge (engine/game/fledge/MatchSession.h) borrows the state for a run of its systems: until `back` is called, the World,
+    // the random numbers and the events here are those of before. Whoever asks for them through this class gets the state back first; a
+    // reference that was taken before a call of such a system holds after it only what the World has then.
+    void lend(std::shared_ptr<void> who, void (*back)(Simulation&, void*)) { lentTo_ = std::move(who); takeBack_ = back; }
+    void* lentTo() const { return lentTo_.get(); }
+    // For who has the state while it asks C++ for something: C++ works on the World in the meantime.
+    std::shared_ptr<void> pauseLoan() { return std::move(lentTo_); }
+    void settle() const { if (lentTo_) [[unlikely]] const_cast<Simulation*>(this)->takeStateBack(); }
+    // In a run of such systems: the state may stay away when one of them ends.
+    bool mayStayLent() const { return mayStayLent_; }
+    bool setMayStayLent(bool yes) { return std::exchange(mayStayLent_, yes); }
     // Read-only restart metadata at a quiescent authoritative boundary.
     // Durable adapters must translate Entity handles in pending commands.
     const std::map<uint32_t,std::vector<Command>>& pendingCommands()const{return pending_;}
@@ -474,12 +489,12 @@ public:
     // Component pools the Simulation owns and saves itself (PlayerInfo); module savers count them as known.
     static constexpr size_t kCorePools = 1;
     // Player seats are entities (PlayerInfo component, PlayerRoster resource); this is a view over them.
-    const PlayerList& players() { players_.bind(&world_); return players_; }
-    const ConstPlayerList& players() const { constPlayers_.bind(&world_); return constPlayers_; }
+    const PlayerList& players() { settle(); players_.bind(&world_); return players_; }
+    const ConstPlayerList& players() const { settle(); constPlayers_.bind(&world_); return constPlayers_; }
     Entity playerEntity(uint8_t slot) const;
     PlayerInfo* player(uint8_t slot);
     bool allied(uint8_t a, uint8_t b);
-    const std::vector<SimEvent>& events() const { return events_; }       // events of the last tick
+    const std::vector<SimEvent>& events() const { settle(); return events_; }       // events of the last tick
     const std::vector<Command>& executedCommands() const { return executed_; } // all commands so far
     int result() { return module_.result(*this); }
 
@@ -487,8 +502,13 @@ private:
     bool deserializeArchive(Archive& archive, uint32_t version, std::string* err);
     Hasher checksumHeader(bool liveDataMarks = true) const;
     void hashHeader(Hasher& h, bool liveDataMarks) const;
-    struct System { std::string name; SystemFn fn; SystemAccess access; bool declared = false; };
+    struct System { std::string name; SystemFn fn; SystemAccess access; bool declared = false; bool fledge = false; };
     void runSystem(System& s);
+    void takeStateBack();
+    bool loansAllowed() const { return !accessAuditOn_ && !accessDiscovery_.on && !executionTrace_; }   // these look at the World of each system
+    std::shared_ptr<void> lentTo_;
+    void (*takeBack_)(Simulation&, void*) = nullptr;
+    bool mayStayLent_ = false;
     void beginDelivery(std::size_t index);
     void endDelivery();
     std::shared_ptr<ExecutionTrace> executionTrace_;
@@ -567,6 +587,7 @@ private:
     bool restorePlayerSeatsAfterLoad(const std::vector<PlayerInfo>& seats);
     std::map<uint8_t, uint32_t> seqByPlayer_;
     friend class net::RollbackSession;
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     friend class net::authority::Commander;
     bool injectSessionFrame(Command cmd);
     CommandSink sink_;

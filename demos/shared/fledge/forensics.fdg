@@ -1,0 +1,56 @@
+// A balance of testimony against alibis, the witnesses and the clue under glass
+use palette
+use solids
+use math
+
+// Of each side, 0 testimony and 1 alibis: how many count (`known`), how many were asked. `speaker`: the side that speaks now, -1 none.
+// `weight` 0..1: strength of the case
+fn picture(s: solids.Solids, time, weight: f32, testimony, alibis, asked_testimony, asked_alibis, speaker: int) {
+	let lean: f32 = testimony+alibis!=0 ? math.clamp((weight-0.5)*0.7, -0.3, 0.3) : 0.0
+	let top: f32 = 3.9
+	let arm: f32 = 2.3
+	solids.rod(s, vec3(0.0, 0.0, -0.6), vec3(0.0, 0.25, -0.6), 1.1, solids.plain(palette.SLATE))
+	solids.rod(s, vec3(0.0, 0.25, -0.6), vec3(0.0, top, -0.6), 0.12, solids.paint(palette.GOLD, 0.0, 1.0, 0.8))
+	solids.ball(s, vec3(0.0, top+0.12, -0.6), 0.22, solids.paint(palette.GOLD, 0.1, 1.0, 0.8))
+	let across = vec3(solids.cos(lean), solids.sin(lean), 0.0)
+	let hinge = vec3(0.0, top, -0.6)
+	solids.rod(s, hinge-across*arm, hinge+across*arm, 0.08, solids.paint(palette.GOLD, 0.0, 1.0, 0.8))
+	for side in 0..2 {
+		let dir: f32 = side!=0 ? 1.0 : -1.0
+		let end = hinge+across*(dir*arm)
+		let pan = vec3(end.x, end.y-2.1, end.z)
+		let color = side!=0 ? palette.MINT : palette.CORAL
+		for i in 0..3 {
+			let a: f32 = f32(i)*2.094+0.5
+			solids.rod(s, end, vec3(pan.x+0.82*solids.cos(a), pan.y, pan.z+0.82*solids.sin(a)), 0.018, solids.plain(palette.GOLD))
+		}
+		solids.rod(s, vec3(pan.x, pan.y-0.08, pan.z), vec3(pan.x, pan.y, pan.z), 0.9, solids.paint(palette.GOLD, 0.0, 1.0, 0.8))
+		let known = side!=0 ? alibis : testimony
+		for i in 0..known {
+			let a: f32 = f32(i)*2.094+1.57
+			let at = vec3(pan.x+0.4*solids.cos(a), pan.y, pan.z+0.4*solids.sin(a))
+			solids.rod(s, at, vec3(at.x, at.y+0.42, at.z), 0.24, solids.paint(color, 0.2, 1.0, 0.7))
+			solids.ball(s, vec3(at.x, at.y+0.5, at.z), 0.1, solids.paint(color, 0.2, 1.0, 0.7))
+		}
+		// Three witnesses stand on each side. The one who speaks steps forward and lights up.
+		let asked_here = side!=0 ? asked_alibis : asked_testimony
+		let last = asked_here!=0 ? (asked_here-1)%3 : -1
+		for i in 0..3 {
+			let speaks = speaker==side&&i==last
+			let asked = i<asked_here
+			let x: f32 = dir*(3.9+1.15*f32(i))
+			let z: f32 = 0.6+0.35*f32(i)+(speaks ? 0.9 : 0.0)
+			solids.robot(s, vec3(x, 0.0, z), -dir*0.5, solids.lit(asked ? color : palette.STEEL, speaks ? 0.3 : 0.0), speaks ? time*8.0 : 0.0, 0.95)
+			if speaks {
+				solids.crystal(s, vec3(x, 2.15, z), vec3(x, 2.65, z), 0.16, solids.lit(color, 1.0))
+			}
+		}
+	}
+	// The planted clue lies in front under glass.
+	solids.box(s, vec3(0.0, 0.4, 1.9), vec3(1.3, 0.8, 1.0), solids.plain(palette.WOOD))
+	solids.crystal(s, vec3(0.0, 0.85, 1.9), vec3(0.0, 1.35, 1.9), 0.2, solids.paint(palette.VIOLET, 0.5, 1.0, 0.9))
+	solids.box(s, vec3(0.0, 1.14, 1.9), vec3(0.95, 0.65, 0.75), solids.paint(palette.WHITE, 0.05, 0.18, 0.9))
+	// Case strength from 0 to 100%.
+	solids.box(s, vec3(0.0, 0.12, 3.1), vec3(5.0, 0.2, 0.4), solids.plain(palette.INK))
+	solids.bar(s, vec3(-2.4+2.4*weight, 0.24, 3.1), vec3(4.8*weight, 0.1, 0.26), solids.lit(palette.AMBER, 0.6))
+}

@@ -1,0 +1,358 @@
+// Sounds made from numbers: short effects of a few layers, and notes played by instruments. engine/audio/Synth.h and
+// engine/audio/gen/NoteRender.h say what the numbers mean.
+use encoding
+use math
+
+const TURN: f32 = 6.2831855
+// 1.5*2^23: a number of 32 bits added to it loses the part after the point, half to even.
+const HALVES: f32 = 12582912.0
+const MOST_PARTS = 16 // partials of an instrument
+const PACKED = 28     // numbers of a packed instrument: 12 of its own, then the strength of each partial
+const BLOCK = 256     // frames that share a list of notes
+
+enum Wave { Sine, Square, Saw, Triangle, Noise }
+
+value struct Layer {
+	from: f32
+	to: f32
+	duration: f32
+	attack: f32
+	release: f32
+	volume: f32
+	duty: f32
+	shake_rate: f32
+	shake_depth: f32
+	lowpass: f32
+	crush: int
+	delay: f32
+	wave: Wave
+}
+
+value struct Instrument {
+	parts: u32
+	odd_only: u32
+	rolloff: f32
+	noise: f32
+	attack: f32
+	decay: f32
+	sustain: f32
+	release: f32
+	drop: f32
+	drop_time: f32
+	shake_rate: f32
+	shake_depth: f32
+	volume: f32
+}
+
+value struct Note {
+	start: u32
+	gate: u32
+	instrument: u32
+	seed: u32
+	freq: f32
+	velocity: f32
+	pan: f32
+}
+
+// The nearest whole number, halves to the even one. As text of 16 bits needs it: x is from -32767 to 32767.
+fn _even(x: f32) -> int {
+	return int((x+HALVES)-HALVES)
+}
+
+fn _sample(x: f32) -> int {
+	return _even(math.clamp(x, -1.0, 1.0)*32767.0)
+}
+
+// x without its whole turns, for x that is not below 0. Beyond 2^23 a number of 32 bits has no part after the point.
+fn _part(x: f32) -> f32 {
+	return x<8388608.0 ? x-f32(int(x)) : x-floor(x)
+}
+
+// The next number of an xorshift of 32 bits.
+fn next(state: long) -> long {
+	var x = state
+	x ^= (x<<13)&0xFFFFFFFF
+	x ^= x>>17
+	return x^((x<<5)&0xFFFFFFFF)
+}
+
+// All layers of an effect as one channel. `seed` makes its noise the same each time.
+fn effect(layers: [Layer], rate: int, seed: long) -> [i16] {
+	var total: f32 = 0.0
+	for l in layers { total = max(total, l.delay+l.duration) }
+	let hz = f32(rate)
+	let n = int(math.ceil(total*hz))
+	let mixed = array(n, f32(0.0))
+	var dice: long = seed!=0 ? seed : 0x9E3779B9
+	for l in layers {
+		let start = int(l.delay*hz)
+		let count = min(n-min(n, start), int(l.duration*hz))
+		let ratio = l.to/l.from
+		let follow: f32 = l.lowpass>0.0 ? 1.0-math.exp(-TURN*l.lowpass/hz) : 1.0
+		var phase: f32 = 0.0
+		var kept: f32 = 0.0
+		var held: f32 = 0.0
+		var grain: f32 = 1.0
+		for i in 0..count {
+			let t = f32(i)/hz
+			let along: f32 = count>1 ? f32(i)/f32(count-1) : 0.0
+			var freq = ratio==1.0 ? l.from : l.from*math.pow(ratio, along)
+			if l.shake_rate>0.0 { freq *= 1.0+l.shake_depth*math.sin(TURN*l.shake_rate*t) }
+			phase += freq/hz
+			phase -= floor(phase)
+			var s: f32 = 0.0
+			match l.wave {
+				Sine => s = math.sin(TURN*phase)
+				Square => s = phase<l.duty ? 1.0 : -1.0
+				Saw => s = 2.0*phase-1.0
+				Triangle => s = 4.0*abs(phase-0.5)-1.0
+				Noise => {
+					// a value stays for one turn of `freq`, so a sweep works on noise too
+					grain += freq/hz
+					if grain>=1.0 {
+						grain -= floor(grain)
+						dice = next(dice)
+						held = f32(dice>>8)/8388608.0-1.0
+					}
+					s = held
+				}
+			}
+			kept += follow*(s-kept)
+			var loud: f32 = 1.0
+			if l.attack>0.0&&t<l.attack { loud = t/l.attack }
+			let tail = l.duration-t
+			if l.release>0.0&&tail<l.release { loud *= math.pow(max(f32(0.0), tail/l.release), 1.6) }
+			mixed[start+i] += kept*loud*l.volume
+		}
+	}
+	// Fewer bits for the whole mix, the least that a layer asks for.
+	var bits = 16
+	for l in layers {
+		if l.crush>0 { bits = min(bits, l.crush) }
+	}
+	let step = 1<<(16-bits)
+	let out: [i16] = array(n, 0)
+	if step==1 {
+		for i in 0..n { out[i] = _sample(mixed[i]) }
+	} else {
+		for i in 0..n { out[i] = (_sample(mixed[i])+32768)/step*step-32768 }
+	}
+	return out
+}
+
+// Why the notes cannot be played, or "".
+fn refused(tools: [Instrument], notes: [Note], frames: long, rate: int) -> str {
+	if rate<8000||rate>96000 { return "sample rate must be 8000..96000" }
+	if frames==0||frames>1<<23 { return "score length must be 1..8388608 frames" }
+	if len(tools)==0||len(tools)>32 { return "1..32 instruments" }
+	for t in tools {
+		if t.parts<1||t.parts>MOST_PARTS { return "instrument harmonics must be 1..16" }
+	}
+	for n in notes {
+		if n.instrument>=len(tools) { return "note refers to a missing instrument" }
+	}
+	return ""
+}
+
+// Frames for which each note sounds, with its release.
+fn spans(tools: [Instrument], notes: [Note], frames: long, rate: int) -> [int] {
+	return map(notes, n => _span(tools, n, frames, rate))
+}
+
+fn _span(tools: [Instrument], n: Note, frames: long, rate: int) -> int {
+	if n.start>=frames||n.instrument>=len(tools) { return 0 }
+	let release = f64(max(f32(0.0), tools[int(n.instrument)].release))*f64(rate)
+	return int(min(n.gate+long(math.ceil(release)), frames-n.start))
+}
+
+// The numbers of the notes that sound in each block of frames: first where the list of each block starts, and where the
+// last one ends, then the lists.
+fn blocks(tools: [Instrument], notes: [Note], frames: long, rate: int) -> [int] {
+	let count = int((frames+BLOCK-1)/BLOCK)
+	let long_for = spans(tools, notes, frames, rate)
+	let out = array(count+1, 0)
+	for i in 0..len(notes) {
+		if long_for[i]==0 { continue }
+		for b in int(notes[i].start/BLOCK)..int((notes[i].start+long_for[i]-1)/BLOCK)+1 { out[b+1] += 1 }
+	}
+	for b in 0..count { out[b+1] += out[b] }
+	let next = out[0..count]
+	let lists = array(out[count], 0)
+	for i in 0..len(notes) {
+		if long_for[i]==0 { continue }
+		for b in int(notes[i].start/BLOCK)..int((notes[i].start+long_for[i]-1)/BLOCK)+1 {
+			lists[next[b]] = i
+			next[b] += 1
+		}
+	}
+	for i in lists { push(out, i) }
+	return out
+}
+
+// Writes each instrument as the kernel note_voices reads it: attack, decay, sustain, release; pitch drop and its time,
+// vibrato and its depth; noise, volume, step between partials, their count; the strength of the partials, 1 together.
+fn pack(tools: [Instrument], out: [f32]) {
+	for i in 0..len(tools) {
+		let t = tools[i]
+		let at = i*PACKED
+		out[at] = max(f32(0.0), t.attack)
+		out[at+1] = max(f32(0.0), t.decay)
+		out[at+2] = math.clamp(t.sustain, 0.0, 1.0)
+		out[at+3] = max(f32(0.0), t.release)
+		out[at+4] = max(f32(0.0), t.drop)
+		out[at+5] = max(f32(0.0001), t.drop_time)
+		out[at+6] = max(f32(0.0), t.shake_rate)
+		out[at+7] = max(f32(0.0), t.shake_depth)
+		let parts = int(math.clamp(t.parts, 1, MOST_PARTS))
+		let step = t.odd_only!=0 ? 2 : 1
+		out[at+8] = math.clamp(t.noise, 0.0, 1.0)
+		out[at+9] = max(f32(0.0), t.volume)
+		out[at+10] = f32(step)
+		out[at+11] = f32(parts)
+		var whole: f32 = 0.0
+		for k in 0..MOST_PARTS {
+			out[at+12+k] = k<parts ? f32(math.pow(f64(1+k*step), -f64(t.rolloff))) : 0.0
+			whole += out[at+12+k]
+		}
+		for k in 0..parts { out[at+12+k] /= whole }
+	}
+}
+
+// How far a note turns in a frame, where 2^32 is one turn: sums of it wrap and lose nothing, however late the frame is.
+fn turns(freq: f32, rate: int) -> long {
+	if freq-freq!=0.0||rate<=0 { return 0 }
+	let t = f64(freq)/f64(rate)
+	return long((t-floor(t))*4294967296.0+0.5)&0xFFFFFFFF
+}
+
+fn _hiss(seed, frame: long) -> f32 {
+	var h = seed^(frame*0x9E3779B9&0xFFFFFFFF)
+	h ^= h>>16
+	h = h*0x7FEB352D&0xFFFFFFFF
+	h ^= h>>15
+	h = h*0x846CA68B&0xFFFFFFFF
+	h ^= h>>16
+	return f32(h>>8)*(1.0/8388608.0)-1.0
+}
+
+fn _loudness(p: [f32], at: int, t: f32) -> f32 {
+	let attack = p[at]
+	let decay = p[at+1]
+	let sustain = p[at+2]
+	if t<attack { return t/attack }
+	if t<attack+decay { return 1.0-(1.0-sustain)*((t-attack)/decay) }
+	return sustain
+}
+
+// One note at a frame after its start. The kernel note_voices does the same steps in the same order.
+fn _voice(p: [f32], at: int, n: Note, frame: long, hz: f32, turn: long) -> f32 {
+	let t = f32(frame)/hz
+	let gate = f32(n.gate)/hz
+	var loud: f32 = 0.0
+	if t<gate {
+		loud = _loudness(p, at, t)
+	} else {
+		let gone: f32 = p[at+3]>0.0 ? (t-gate)/p[at+3] : 1.0
+		let k = max(f32(0.0), 1.0-gone)
+		loud = _loudness(p, at, gate)*k*k
+	}
+	var cycles = f32(frame*turn&0xFFFFFFFF)*(1.0/4294967296.0)
+	if p[at+4]>0.0 { cycles += n.freq*p[at+4]*p[at+5]*(1.0-math.exp(-t/p[at+5])) }
+	if p[at+6]>0.0 {
+		let w = TURN*p[at+6]
+		cycles += n.freq*p[at+7]*(1.0-math.cos(w*t))/w
+	}
+	let phase = cycles-floor(cycles)
+	var tone: f32 = 0.0
+	let step = p[at+10]
+	let highest: f32 = 0.45*hz
+	for i in 0..int(p[at+11]) {
+		let k = 1.0+f32(i)*step
+		if k*n.freq>=highest { break }
+		tone += p[at+12+i]*math.sin(TURN*_part(k*phase))
+	}
+	let noise = p[at+8]
+	let raw = noise>0.0 ? (1.0-noise)*tone+noise*_hiss(n.seed, frame) : tone
+	return raw*loud*n.velocity*p[at+9]
+}
+
+// Writes left and right of the frames from `first` on, as many as `out` has places for. `index` is what `blocks` gives.
+fn play(tools: [Instrument], notes: [Note], frames: long, rate: int, index: [int], first: int, out: [f32]) {
+	let packed = array(len(tools)*PACKED, f32(0.0))
+	pack(tools, packed)
+	let long_for = spans(tools, notes, frames, rate)
+	let turn = map(notes, n => turns(n.freq, rate))
+	let hz = f32(rate)
+	let lists = int((frames+BLOCK-1)/BLOCK)+1
+	for i in 0..len(out)/2 {
+		let frame = first+i
+		var left: f32 = 0.0
+		var right: f32 = 0.0
+		for k in index[frame/BLOCK]..index[frame/BLOCK+1] {
+			let j = index[lists+k]
+			let n = notes[j]
+			let local = frame-n.start
+			if local<0||local>=long_for[j] { continue }
+			let v = _voice(packed, int(n.instrument)*PACKED, n, local, hz, turn[j])
+			left += v*min(f32(1.0), 1.0-n.pan)
+			right += v*min(f32(1.0), 1.0+n.pan)
+		}
+		out[i*2] = left
+		out[i*2+1] = right
+	}
+}
+
+// Writes the samples as whole numbers of 16 bits. The loudest one becomes `peak`; 0 leaves them as they are.
+fn whole(samples: [f32], peak: f32, out: [i16]) {
+	var most: f32 = 0.0
+	for x in samples { most = max(most, abs(x)) }
+	let gain: f32 = peak>0.0&&most>1e-9 ? peak/most : 1.0
+	for i in 0..len(samples) { out[i] = _sample(samples[i]*gain) }
+}
+
+// Adds what comes after the end of a loop to its start. `out` has the left and right samples of the loop.
+fn fold(samples, out: [f32]) {
+	let size = len(out)
+	if size==0 { return }
+	for i in 0..size { out[i] = 0.0 }
+	var to = 0
+	for i in 0..len(samples)/2*2 {
+		out[to] += samples[i]
+		to = to+1==size ? 0 : to+1
+	}
+}
+
+// Writes a WAV file: 44 bytes of its head, then the samples.
+fn wav(samples: [i16], channels, rate: int, out: [u8]) {
+	let head = "RIFF    WAVEfmt                     data    "
+	for i in 0..len(head) { out[i] = int(head[i]) }
+	let bytes = long(len(samples))*2
+	encoding.put_le(out, 4, u64(36+bytes), 4)
+	encoding.put_le(out, 16, u64(16), 4)
+	encoding.put_le(out, 20, u64(1), 2)
+	encoding.put_le(out, 22, u64(channels), 2)
+	encoding.put_le(out, 24, u64(rate), 4)
+	encoding.put_le(out, 28, u64(long(rate)*channels*2), 4)
+	encoding.put_le(out, 32, u64(channels*2), 2)
+	encoding.put_le(out, 34, u64(16), 2)
+	encoding.put_le(out, 40, u64(bytes), 4)
+	for i in 0..len(samples) {
+		let x = int(samples[i])
+		out[44+i*2] = x&255
+		out[45+i*2] = x>>8&255
+	}
+}
+
+test "halves go to the even number" {
+	assert _even(0.5)==0&&_even(1.5)==2&&_even(-0.5)==0&&_even(-1.5)==-2&&_even(2.6)==3
+}
+
+test "the tail of a loop comes back at its start" {
+	let out = array(4, f32(0.0))
+	fold([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], out)
+	assert out[0]==6.0&&out[1]==8.0&&out[2]==3.0&&out[3]==4.0
+}
+
+test "whole turns are none" {
+	assert turns(0.0, 48000)==0&&turns(48000.0, 48000)==0&&turns(24000.0, 48000)==1<<31
+}

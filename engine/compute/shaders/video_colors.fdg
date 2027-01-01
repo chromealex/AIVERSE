@@ -1,0 +1,98 @@
+// Pictures of a video between brightness with two colours and RGBA, and pictures of half the size, in whole numbers
+// (engine/video/VideoColor.h). The buffers have 4 bytes in a word, the first in the low bits.
+
+struct Params {
+	size: ivec4 // width, height, bytes in a row of the brightness and of the colours
+	a: ivec4 // to_rgba: 1 if the second colour is a picture of its own and its first byte, black, brightness; else: brightness of r, g, b, black
+	b: ivec4 // to_rgba: red by v, green by u and v, blue by u; else: u by r, g, b
+	c: ivec4 // to_rgba and halve: the first pixel; else: v by r, g, b, the first word
+}
+
+fn bytes(words: [u32], k: int) -> int { return int((words[k>>2]>>(u32(k&3)*8))&255) }
+
+fn rgb(word: u32) -> ivec3 { return ivec3(int(word&255), int((word>>8)&255), int((word>>16)&255)) }
+fn by(a: ivec3, b: ivec4) -> int { return a.x*b.x+a.y*b.y+a.z*b.z }
+
+@compute(64)
+fn to_rgba(@builtin(global_invocation_id) id: uvec3, brightness, colours, out: [u32], params: Params) {
+	let i = int(id.x)+params.c.x
+	let width = params.size.x
+	if i>=width*params.size.y { return }
+	let x = i%width
+	let y = i/width
+	let row = (y/2)*params.size.w
+	var at_u = row+(x/2)*2
+	var at_v = at_u+1
+	if params.a.x!=0 {
+		at_u = row+x/2
+		at_v = at_u+params.a.y
+	}
+	let u = bytes(colours, at_u)-128
+	let v = bytes(colours, at_v)-128
+	let l = (bytes(brightness, y*params.size.z+x)-params.a.z)*params.a.w+8192
+	let r = clamp((l+params.b.x*v)>>14, 0, 255)
+	let g = clamp((l-params.b.y*u-params.b.z*v)>>14, 0, 255)
+	let b = clamp((l+params.b.w*u)>>14, 0, 255)
+	out[i] = u32(r)|(u32(g)<<8)|(u32(b)<<16)|4278190080
+}
+
+// One word: the brightness of 4 pixels.
+@compute(64)
+fn to_brightness(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	let i = int(id.x)+params.c.w
+	let row = params.size.z/4
+	if i>=row*params.size.y { return }
+	let y = min(i/row, params.size.y-1)
+	var word = u32(0)
+	for k in 0..4 {
+		let x = min((i%row)*4+k, params.size.x-1)
+		let l = ((by(rgb(pixels[y*params.size.x+x]), params.a)+8192)>>14)+params.a.w
+		word = word|(u32(clamp(l, 0, 255))<<u32(8*k))
+	}
+	out[i] = word
+}
+
+// One word: both colours of two blocks of 2x2 pixels.
+@compute(64)
+fn to_colours(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	let i = int(id.x)+params.c.w
+	let row = params.size.w/4
+	if i>=row*((params.size.y+1)/2) { return }
+	let y = i/row
+	var word = u32(0)
+	for block in 0..2 {
+		var u = 32768
+		var v = 32768
+		for k in 0..4 {
+			let x = min(((i%row)*2+block)*2+(k&1), params.size.x-1)
+			let pixel = rgb(pixels[min(y*2+(k>>1), params.size.y-1)*params.size.x+x])
+			u += by(pixel, params.b)
+			v += by(pixel, params.c)
+		}
+		let pair = u32(clamp((u>>16)+128, 0, 255))|(u32(clamp((v>>16)+128, 0, 255))<<8)
+		word = word|(pair<<u32(16*block))
+	}
+	out[i] = word
+}
+
+@compute(64)
+fn halve(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	let i = int(id.x)+params.c.x
+	let width = (params.size.x+1)/2
+	if i>=width*((params.size.y+1)/2) { return }
+	let x = (i%width)*2
+	let y = (i/width)*2
+	let right = min(x+1, params.size.x-1)
+	let below = min(y+1, params.size.y-1)
+	let a = pixels[y*params.size.x+x]
+	let b = pixels[y*params.size.x+right]
+	let c = pixels[below*params.size.x+x]
+	let d = pixels[below*params.size.x+right]
+	var word = u32(0)
+	for k in 0..4 {
+		let s = u32(8*k)
+		let sum = ((a>>s)&255)+((b>>s)&255)+((c>>s)&255)+((d>>s)&255)
+		word = word|(((sum+2)>>2)<<s)
+	}
+	out[i] = word
+}

@@ -199,25 +199,16 @@ inline void bindSupportZonesToSpiderLegs(const render::Model& model,
         const mat4& m = bindW[static_cast<std::size_t>(nodeIdx)];
         return {m.m[12], m.m[13], m.m[14]};
     };
-    for (int64_t zid : supportZones) {
-        const Vec3 zc = lib::mechanics::AnatomyWoundHelper::localShapeCenter(profile.zones.at(zid));
-        const float3 zonePos{
-            static_cast<float>(zc.x.toDouble()),
-            static_cast<float>(zc.y.toDouble()),
-            static_cast<float>(zc.z.toDouble())
-        };
-        int bestLeg = -1;
-        float bestDistSq = std::numeric_limits<float>::max();
-        for (std::size_t li = 0; li < legs.size(); ++li) {
-            const float3 mid = (bindPos(legs[li].hipNode) + bindPos(legs[li].kneeNode) +
-                                bindPos(legs[li].footNode)) * (1.0f / 3.0f);
-            const float dSq = dot(mid - zonePos, mid - zonePos);
-            if (dSq < bestDistSq) {
-                bestDistSq = dSq;
-                bestLeg = static_cast<int>(li);
-            }
-        }
-        if (bestLeg >= 0) legs[static_cast<std::size_t>(bestLeg)].zoneIds.push_back(zid);
+    std::vector<float3> middles, places;
+    for (const SpiderLegBinding& leg : legs) {
+        middles.push_back((bindPos(leg.hipNode) + bindPos(leg.kneeNode) + bindPos(leg.footNode)) * (1.0f / 3.0f));
+    }
+    for (const int64_t zone : supportZones) {
+        places.push_back(called::floats(lib::mechanics::AnatomyWoundHelper::localShapeCenter(profile.zones.at(zone))));
+    }
+    const fl_arr_int nearest = nemi_anatomy_nearest(called::rows(places), called::rows(middles));
+    for (std::size_t i = 0; i < supportZones.size(); ++i) {
+        if (nearest.ptr[i] >= 0) legs[static_cast<std::size_t>(nearest.ptr[i])].zoneIds.push_back(supportZones[i]);
     }
 }
 

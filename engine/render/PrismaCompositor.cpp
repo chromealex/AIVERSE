@@ -1,94 +1,48 @@
 #include "PrismaCompositor.h"
+#include "engine/fledge/Call.h"
 #include "graph/ShaderGraph.h"
 
 namespace nemi::render {
-namespace {
-[[noreturn]] void invalid(const std::string& message) {
-    throw std::invalid_argument("postfx.compositor: " + message);
-}
-}
+using namespace fledge::detail;
 
 std::shared_ptr<const PrismaCompositor> PrismaCompositor::compile(const Json& doc) {
-    const auto& targets = doc["targets"];
-    const auto& passes = doc["passes"];
-    if (!targets.isArray() || targets.size() == 0 || targets.size() > maxPasses ||
-        !passes.isArray() || passes.size() != targets.size())
-        invalid("expected 1–12 targets and one producer per target");
-
     auto result = std::shared_ptr<PrismaCompositor>(new PrismaCompositor);
-    auto& graph = result->graph_;
-    std::unordered_map<std::string, PrismaGraphId> resources;
-    auto declare = [&](const std::string& id, unsigned divisor, bool external) {
-        if (id.empty() || id.size() > 96 || resources.count(id)) invalid("invalid or duplicate target " + id);
-        // Normalized dimensions preserve size-class equivalence across window resizes.
-        resources.emplace(id, graph.addResource({id, PrismaGraphFormat::RGBA16F, 8 / divisor, 8 / divisor, external}));
-        result->divisors_.push_back(divisor);
-        result->cameraInputs_.push_back(-1);
-    };
-    declare("scene", 1, true);
-    const auto& sources = doc["sources"];
-    if (doc.has("sources") && (!sources.isArray() || sources.size() > maxCameraInputs))
-        invalid("expected at most eight camera sources");
-    for (const auto& source : sources.items()) {
-        const double index = source["cameraInput"].toDouble(-1);
-        if (!std::isfinite(index) || index < 0 || index >= maxCameraInputs || index != std::floor(index))
-            invalid("cameraInput must index the camera dependency list (0 through 7)");
-        declare(source.getStr("id"), 1, true);
-        result->cameraInputs_.back() = int(index);
-    }
-    for (const auto& target : targets.items()) {
-        const double div = target.has("divisor") ? target["divisor"].toDouble(0) : 1;
-        if (div != 1 && div != 2 && div != 4 && div != 8) invalid("invalid target divisor");
-        declare(target.getStr("id"), unsigned(div), false);
-    }
-    auto lookup = [&](const std::string& id) {
-        const auto it = resources.find(id);
-        if (it == resources.end()) invalid("unknown target " + id);
-        return it->second;
-    };
-    result->output_ = lookup(doc.getStr("output"));
-    if (graph.resources()[result->output_].external || result->divisor(result->output_) != 1) invalid("output must be a full-resolution target");
-    std::vector<bool> consumed(resources.size());
-    for (const auto& pass : passes.items()) {
-        const std::string op = pass.getStr("op");
-        PrismaCompositorOp kind;
-        if (op == "bright") kind = PrismaCompositorOp::Bright;
-        else if (op == "blurX") kind = PrismaCompositorOp::BlurX;
-        else if (op == "blurY") kind = PrismaCompositorOp::BlurY;
-        else if (op == "downsample") kind = PrismaCompositorOp::Downsample;
-        else if (op == "add") kind = PrismaCompositorOp::Add;
-        else if (op == "shaderGraph") kind = PrismaCompositorOp::ShaderGraph;
-        else invalid("unknown operation " + op);
-        const double amount = pass.has("amount") ? pass["amount"].toDouble(-1) : 1;
-        if (!std::isfinite(amount) || amount < 0 || amount > 16) invalid("amount must be between 0 and 16");
-        const auto& inputs = pass["inputs"];
-        if (!inputs.isArray() || inputs.size() != (kind == PrismaCompositorOp::Add ? 2u : 1u))
-            invalid("unexpected input count for " + op);
-        PrismaGraphPass node;
-        node.name = pass.getStr("id");
-        if (node.name.empty() || node.name.size() > 96) invalid("invalid pass id");
-        for (const auto& input : inputs.items()) {
-            const auto id = lookup(input.str());
-            node.reads.push_back(id);
-            consumed[id] = true;
+    const Json& passes = doc["passes"];
+    struct Shaders {
+        const Json& passes;
+        std::vector<std::vector<std::string>> textures;
+        std::string wrong;
+    } shaders{passes, std::vector<std::vector<std::string>>(maxPasses), {}};
+    const auto look = [](void* context, int32_t pass) {
+        auto& s = *static_cast<Shaders*>(context);
+        try { s.textures[size_t(pass)] = graph::compile(s.passes.items()[size_t(pass)]["graph"], "postfx").textures; }
+        catch (const std::exception& e) {
+            s.wrong = e.what();
+            return false;
         }
-        const auto dest = lookup(pass.getStr("target"));
-        if (graph.resources()[dest].external) invalid("external inputs are read-only");
-        node.writes.push_back(dest);
-        graph.addPass(std::move(node));
-        PrismaCompositorCommand command{kind,float(amount),{},{},{}};
-        if (kind == PrismaCompositorOp::ShaderGraph) {
-            command.shader = pass["graph"];
-            try { command.textures = graph::compile(command.shader, "postfx").textures; }
-            catch (const std::exception& e) { invalid(e.what()); }
-            command.shaderKey = command.shader.dump(-1);
-        }
-        result->commands_.push_back(std::move(command));
+        return true;
+    };
+    const std::string text = doc.dump(-1);
+    const ThreadMemory memory;
+    fl_arr_int numbers{};
+    if (nemi_fdg_compositor_read(given(text), {result->amounts_.data(), maxPasses}, {look, &shaders}, &numbers))
+        throw std::invalid_argument(shaders.wrong.empty() ? nemi_fdg_error() : "postfx.compositor: " + shaders.wrong);
+    auto& form = result->form_;
+    form.assign(numbers.ptr, numbers.ptr + numbers.len);
+    const int* next = form.data() + 3;
+    for (int i = 0, cameras = 0; i < form[0]; ++i, next += 3) {
+        std::string name = "scene";
+        if (next[1] >= 0) name = doc["sources"].items()[size_t(cameras++)].getStr("id");
+        else if (i > 0) name = doc["targets"].items()[size_t(i - 1 - cameras)].getStr("id");
+        result->pictures_.push_back({name, next[0], next[1], next[2]});
     }
-    result->plan_ = graph.compile();
-    if (!result->plan_.valid) invalid(result->plan_.error);
-    for (PrismaGraphId id = 1; id < consumed.size(); ++id)
-        if (consumed[id] != (id != result->output_)) invalid("expected a single output and no disconnected branches");
+    for (int i = 0; i < form[1]; ++i, next += 4) {
+        PrismaCompositorCommand c{PrismaCompositorOp(next[0]), result->amounts_[size_t(i)], next[3], {}, {}, {}};
+        if (c.op == PrismaCompositorOp::ShaderGraph) c.shader = passes.items()[size_t(i)]["graph"], c.shaderKey = c.shader.dump(-1), c.textures = shaders.textures[size_t(i)];
+        result->commands_.push_back(std::move(c));
+    }
+    result->order_.assign(next, next + form[1]);
     return result;
 }
+
 } // namespace nemi::render

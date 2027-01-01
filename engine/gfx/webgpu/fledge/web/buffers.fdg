@@ -1,0 +1,145 @@
+// Buffers. Writes of the queue run before all commands of the open frame, while OpenGL and Vulkan apply them in the order of the
+// calls: `update` keeps that order.
+use c
+use js
+use web/state as s
+use webgpu as gpu
+
+const RENAME: long = 262144 // a larger buffer is not copied to change a part of it
+
+fn _usage(kind: int) -> int {
+	let both = s.BUFFER_COPY_DST|s.BUFFER_COPY_SRC|s.BUFFER_STORAGE
+	return match kind {
+		s.VERTEX => both|s.BUFFER_VERTEX
+		s.INDEX => both|s.BUFFER_INDEX
+		s.STORAGE => both|s.BUFFER_VERTEX|s.BUFFER_INDIRECT
+		_ => both|s.BUFFER_INDIRECT
+	}
+}
+
+fn _round(size: long) -> long { return (size+3)&-4 }
+
+// The queue takes multiples of 4 bytes: the ones beside the data become 0.
+fn _write(d: s.Device, buffer: ptr, start: long, data: ptr, size: long) {
+	let from = start&-4
+	let bytes = _round(start+size)-from
+	if from==start&&bytes==size {
+		s.write(d, buffer, start, data, size)
+		return
+	}
+	let whole = c.alloc(bytes)
+	c.copy_mem(c.offset(whole, start-from), data, size)
+	s.write(d, buffer, from, whole, bytes)
+	c.free(whole)
+}
+
+// Row: type, size, dynamic, data, name.
+fn create(d: s.Device, row: ptr) -> int {
+	let size = max(4, _round(s.at(row, 1)))
+	let kind = s.int_at(row, 0)
+	let i = s.take(d.buffer_ids)
+	if i==len(d.buffers) {
+		push(d.buffers, s.Buffer { gpu: c.null(), serial: 0, kind: 0, dynamic: false, size: 0, drawn: 0, grouped: false, written: 0, from: 0, to: 0 })
+	}
+	let b = d.buffers[i]
+	b.gpu = s.make_buffer(d, size, _usage(kind), s.ptr_at(row, 4))
+	b.serial = s.serial(d)
+	b.kind = kind
+	b.dynamic = s.flag_at(row, 2)
+	b.size = size
+	b.drawn = 0
+	b.grouped = false
+	b.written = 0
+	let data = s.ptr_at(row, 3)
+	if !c.is_null(data)&&s.at(row, 1)>0 { _write(d, b.gpu, 0, data, s.at(row, 1)) }
+	return d.buffer_ids.ids[i]
+}
+
+fn _ungroup(d: s.Device, b: s.Buffer) {
+	if b.grouped { s.forget_groups(d) }
+	b.grouped = false
+}
+
+// Another object of `size` bytes, with what the old one holds if `copied`. The commands so far keep the old one.
+fn _renew(d: s.Device, b: s.Buffer, size: long, copied: bool) {
+	let next = s.make_buffer(d, size, _usage(b.kind), c.null())
+	if copied {
+		let e = gpu.device_create_command_encoder(d.gpu)
+		gpu.command_encoder_copy_buffer_to_buffer_source_offset_all(e, b.gpu, 0, next, 0, b.size)
+		s.submit(d, e)
+	}
+	_ungroup(d, b)
+	js.release(b.gpu)
+	b.gpu = next
+	b.serial = s.serial(d)
+	b.size = size
+	b.drawn = 0
+}
+
+fn update(d: s.Device, id: int, data: ptr, size, start: long) {
+	let i = s.find(d.buffer_ids, id)
+	if i<0||c.is_null(data)||size<=0||start<0 { return }
+	let b = d.buffers[i]
+	let end = start+size
+	if end>b.size {
+		if !b.dynamic { return }
+		_renew(d, b, max(_round(end), b.size*2), true)
+	}
+	// A buffer that the commands of the frame read is not overwritten in place: they keep the old one, the rest of the frame gets
+	// another. To append behind what this frame wrote, as a ring of small batches does, touches nothing that is drawn.
+	let again = b.written==d.frame
+	if !c.is_null(d.encoder)&&b.drawn==d.stretch&&(!again||start<b.to&&end>b.from) {
+		let part = start>0||size<b.size
+		if part&&!d.pass.open&&(b.size>RENAME||b.kind>=s.STORAGE) {
+			s.submit_so_far(d)
+		} else if b.kind<s.STORAGE {
+			_renew(d, b, b.size, part)
+		}
+	}
+	b.from = again ? min(b.from, start) : start
+	b.to = again ? max(b.to, end) : end
+	b.written = d.frame
+	_write(d, b.gpu, start, data, size)
+}
+
+fn update_checked(d: s.Device, id: int, data: ptr, size, start: long) -> bool {
+	let i = s.find(d.buffer_ids, id)
+	if i<0||c.is_null(data)||size<=0||start<0||start+size>d.buffers[i].size { return false }
+	_write(d, d.buffers[i].gpu, start, data, size)
+	return true
+}
+
+fn destroy(d: s.Device, id: int) {
+	let i = s.find(d.buffer_ids, id)
+	if i<0 { return }
+	_ungroup(d, d.buffers[i])
+	js.release(d.buffers[i].gpu)
+	s.free(d.buffer_ids, i)
+	if d.vertices==id { d.vertices = 0 }
+	if d.indices==id { d.indices = 0 }
+}
+
+fn size(d: s.Device, id: int) -> long {
+	let i = s.find(d.buffer_ids, id)
+	return i<0 ? 0 : d.buffers[i].size
+}
+
+fn kind(d: s.Device, id: int) -> int {
+	let i = s.find(d.buffer_ids, id)
+	return i<0 ? -1 : d.buffers[i].kind
+}
+
+// Row: from, to, bytes, start of each.
+fn copy(d: s.Device, row: ptr) -> bool {
+	let a = s.find(d.buffer_ids, s.int_at(row, 0))
+	let b = s.find(d.buffer_ids, s.int_at(row, 1))
+	let bytes = s.at(row, 2)
+	let from = s.at(row, 3)
+	let to = s.at(row, 4)
+	if a<0||b<0||bytes<=0||((bytes|from|to)&3)!=0||d.pass.open { return false }
+	if from<0||to<0||from+bytes>d.buffers[a].size||to+bytes>d.buffers[b].size { return false }
+	let e = s.commands(d)
+	gpu.command_encoder_copy_buffer_to_buffer_source_offset_all(e, d.buffers[a].gpu, from, d.buffers[b].gpu, to, bytes)
+	s.sent(d, e)
+	return true
+}

@@ -85,19 +85,20 @@ inline std::optional<render::MeshBuilder> buildStudioLivePlanetTerrain(const Jso
        !grid["corners"].isArray()||grid["corners"].size()!=size_t(6)*side*side)return {};
     const auto& values=grid["corners"].items();
     for(const auto& v:values)if(!v.isNumber()||v.integer()<-32768||v.integer()>32767||v.fx()!=Real::fromInt(v.integer())||radius+double(v.integer())/16.<=.01)return {};
-    spatial::CubeSphere cube(n);render::MeshBuilder mesh;
-    const auto point=[&](int f,int x,int y){
-        const float height=float(values[(size_t(f)*side+y)*side+x].integer())/16.f;
-        const auto dir=StudioPlanetPreview::f3(cube.dirFromFace(f,Real::fromInt(std::min<int64_t>(n,x*step)),Real::fromInt(std::min<int64_t>(n,y*step))));
-        return dir*(float(radius)+height);
-    };
-    using PatchKey=std::tuple<int,int,int>;
-    std::map<PatchKey,const Json*> patches;
+    if(onlyFace<-1||onlyFace>=6)return {};
+    const spatial::CubeSphere cube(n);
+    fledge::LiveGlobe globe{.cells=n,.step=int(step),.side=int(side),.radius=float(radius),.cellLetters=body.cells,.only=onlyFace};
+    globe.heights.reserve(values.size());
+    for(const auto& v:values)globe.heights.push_back(int16_t(v.integer()));
+    globe.ways.reserve(values.size()*3);
+    const auto corner=[&](int k){return Real::fromInt(std::min<int64_t>(n,k*step));};
+    for(int f=0;f<6;++f)for(int y=0;y<side;++y)for(int x=0;x<side;++x)StudioPlanetPreview::addWay(globe.ways,cube,f,corner(x),corner(y));
+    std::set<std::tuple<int64_t,int64_t,int64_t>> known;
     if(grid.has("patches")){
         if(!grid["patches"].isArray()||grid["patches"].size()>64)return {};
         for(const auto& patch:grid["patches"].items()){
             const auto f=patch.getInt("face",-1),x=patch.getInt("x",-1),y=patch.getInt("y",-1);
-            if(f<0||f>=6||x<0||x>=side-1||y<0||y>=side-1||step<=1)return {};
+            if(f<0||f>=6||x<0||x>=side-1||y<0||y>=side-1||step<=1||!known.emplace(f,x,y).second)return {};
             const int w=int(std::min<int64_t>(step,n-x*step)),h=int(std::min<int64_t>(step,n-y*step));
             const auto& fine=patch["corners"];
             if(!fine.isArray()||fine.size()!=size_t(w+1)*(h+1))return {};
@@ -107,45 +108,14 @@ inline std::optional<render::MeshBuilder> buildStudioLivePlanetTerrain(const Jso
             const auto coarse=[&](int xx,int yy){return values[(size_t(f)*side+yy)*side+xx].integer();};
             if(a[0].integer()!=coarse(int(x),int(y))||a[size_t(w)].integer()!=coarse(int(x+1),int(y))||
                 a[size_t(h)*(w+1)].integer()!=coarse(int(x),int(y+1))||a.back().integer()!=coarse(int(x+1),int(y+1)))return {};
-            if(!patches.emplace(PatchKey{int(f),int(x),int(y)},&fine).second)return {};
+            globe.patches.insert(globe.patches.end(),{int32_t(f),int32_t(x),int32_t(y)});
+            for(const auto& v:a)globe.fine.push_back(int16_t(v.integer()));
+            for(int j=0;j<=h;++j)for(int i=0;i<=w;++i)
+                StudioPlanetPreview::addWay(globe.fineWays,cube,int(f),Real::fromInt(x*step+i),Real::fromInt(y*step+j));
         }
     }
-    const auto emit=[&](std::array<render::float3,4> p,int f,int x,int y){
-        if(render::dot(render::cross(p[1]-p[0],p[2]-p[0]),p[0])<0)std::swap(p[1],p[3]);
-        const auto base=uint32_t(mesh.vertexCount());
-        const auto ci=body.cellIndex(f,x,y);
-        const auto color=terrainPreviewColor(ci<body.cells.size()?body.cells[ci]:'.');
-        for(const auto& v:p){
-            const float length=std::sqrt(render::dot(v,v));
-            if(!std::isfinite(length)||length<.01f)return false;
-            mesh.addVertex(v,v*(1.f/length),color);
-        }
-        mesh.addTriangle(base,base+1,base+2);mesh.addTriangle(base,base+2,base+3);return true;
-    };
-    if(onlyFace<-1||onlyFace>=6)return {};
-    for(int f=0;f<6;++f)if(onlyFace<0||onlyFace==f)for(int y=0;y<side-1;++y)for(int x=0;x<side-1;++x){
-        const auto it=patches.find({f,x,y});
-        if(it==patches.end()){
-            if(!emit({point(f,x,y),point(f,x+1,y),point(f,x+1,y+1),point(f,x,y+1)},f,int(x*step),int(y*step)))return {};
-            continue;
-        }
-        const int x0=int(x*step),y0=int(y*step),w=std::min(n-x0,int(step)),h=std::min(n-y0,int(step));
-        const auto& fine=it->second->items();
-        const auto lerp=[](render::float3 a,render::float3 b,float t){return a+(b-a)*t;};
-        const auto refined=[&](int xx,int yy){return patches.count({f,xx,yy})!=0;};
-        const auto local=[&](int i,int j){
-            // Snap fine/coarse boundaries to the exact coarse chord, including
-            // face seams. Adjacent fine tiles on one face share exact samples.
-            if(j==0&&!refined(x,y-1))return lerp(point(f,x,y),point(f,x+1,y),float(i)/w);
-            if(j==h&&!refined(x,y+1))return lerp(point(f,x,y+1),point(f,x+1,y+1),float(i)/w);
-            if(i==0&&!refined(x-1,y))return lerp(point(f,x,y),point(f,x,y+1),float(j)/h);
-            if(i==w&&!refined(x+1,y))return lerp(point(f,x+1,y),point(f,x+1,y+1),float(j)/h);
-            const auto dir=StudioPlanetPreview::f3(cube.dirFromFace(f,Real::fromInt(x0+i),Real::fromInt(y0+j)));
-            return dir*(float(radius)+float(fine[size_t(j)*(w+1)+i].integer())/16.f);
-        };
-        for(int j=0;j<h;++j)for(int i=0;i<w;++i)
-            if(!emit({local(i,j),local(i+1,j),local(i+1,j+1),local(i,j+1)},f,x0+i,y0+j))return {};
-    }
+    render::MeshBuilder mesh;
+    if(!fledge::addLiveGlobe(mesh,globe))return {};
     return mesh;
 }
 // Exact per-face input signature. Other faces may change without invalidating

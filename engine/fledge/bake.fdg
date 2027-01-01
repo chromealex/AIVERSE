@@ -1,0 +1,697 @@
+// A whole bake of light (docs/baked-light.md): the scene that it is made of, what tells two scenes apart, the pages, the probes. The parts are in light_bake.fdg,
+// bake_ground.fdg and bake_files.fdg. The result is the same with any number of threads.
+//
+// Units are those of the shaders of lit surfaces: what leaves a surface is albedo*light, where a lamp along a direction gives colour*max(n.l, 0) and an even sky
+// of brightness s gives s, without 1/pi.
+//
+// On the GPU only the texels are lit; all else is done here, so that both give the same pages but for rounding and for rays that graze an edge: they hit another
+// triangle there, as the GPU has another tree. The check of the two is one of tolerance.
+use bake_files as files
+use bake_ground
+use encoding
+use game_data as data
+use json_out
+use light_bake as light
+use math
+use ray_tree as rays
+use vectors
+
+// Four numbers of 8 bits for each point, the first row on top.
+struct BakePicture {
+	width, height: int
+	pixels: [u8]
+}
+
+struct BakeMaterial {
+	albedo: vectors.Vec // linear, times the picture
+	emissive: vectors.Vec
+	picture: BakePicture?
+	cutoff: f32 // from 0 on: the picture says where the surface is
+	two_sided: bool
+	vertex_colours: bool
+}
+
+struct BakeMesh {
+	points, normals: [vectors.Vec]
+	uvs: [vectors.Uv]
+	light_uvs: [vectors.Uv] // 0 to 1; without them the mesh only throws shadows
+	index: [int]
+	materials: [u16] // of each triangle
+	colours: [u32] // of each point, or none
+}
+
+struct BakeInstance {
+	name: str // for messages
+	mesh: int
+	world: [f32]
+	key: u64 // files.region_key
+	receives: bool
+	casts: bool
+	scale: f32 // more or less texels
+	materials: [u16] // the materials of the scene for those of the mesh; none: they are the same
+}
+
+struct BakeSun {
+	on: bool
+	way: vectors.Vec // towards it
+	colour: vectors.Vec
+	angle: f32 // how large it looks, in degrees
+}
+
+struct BakeSky {
+	sky, ground: vectors.Vec
+	strength: f32
+}
+
+// The light uvs of this instance are its places over the rectangle.
+struct BakeTerrain {
+	instance: int
+	x, z, width, depth: f32
+}
+
+struct BakeScene {
+	materials: [BakeMaterial]
+	meshes: [BakeMesh]
+	instances: [BakeInstance]
+	sun: BakeSun
+	sky: BakeSky
+	lamps: [light.BakeLamp]
+	terrain: BakeTerrain
+	sources: [str] // files that it came from
+	source_hash: u64 // of their bytes
+}
+
+struct BakePage {
+	width, height: int
+	light: [u8] // RGBM
+	mask: [u8] // the sun in red, the way of the light in the others; may be empty
+}
+
+struct Baked {
+	head: files.BakeHead
+	pages: [BakePage]
+	spots: [files.BakeSpot] // the first of a key counts
+	probes: [f32] // 12 for each
+	settings: str
+	stats: BakeStats
+}
+
+struct BakeStats {
+	instances, regions, pages, texels, probes, triangles: int
+}
+
+fn new_scene() -> BakeScene {
+	return BakeScene {
+		materials: [], meshes: [], instances: [],
+		sun: BakeSun { on: true, way: vectors.vec(0.55, 1.0, 0.35), colour: vectors.vec(1.0, 0.86, 0.64), angle: 1.5 },
+		sky: BakeSky { sky: vectors.vec(0.25, 0.34, 0.49), ground: vectors.vec(0.11, 0.08, 0.05), strength: 1.0 }, lamps: [],
+		terrain: BakeTerrain { instance: -1, x: 0.0, z: 0.0, width: 1.0, depth: 1.0 }, sources: [], source_hash: 0
+	}
+}
+
+// The settings of bake_files.fdg, as they are without a document.
+fn new_settings() -> [f64] = [1.0, 4.0, 1024.0, 4.0, 512.0, 2.0, 64.0, 2.0, 0.0, 1.0, 1.0, 1.0, 16.0, 2.0, 4.0, 256.0, 65536.0, 0.0, 1.0, 8.0, 0.0, 0.0]
+
+fn settings_text(s: [f64]) -> str = data.write(json_out.tree(files.settings_out(s)))
+
+fn inverse(a: [f32]) -> [f32] {
+	let v: [f32] = [
+		a[5]*a[10]*a[15]-a[5]*a[11]*a[14]-a[9]*a[6]*a[15]+a[9]*a[7]*a[14]+a[13]*a[6]*a[11]-a[13]*a[7]*a[10],
+		-a[1]*a[10]*a[15]+a[1]*a[11]*a[14]+a[9]*a[2]*a[15]-a[9]*a[3]*a[14]-a[13]*a[2]*a[11]+a[13]*a[3]*a[10],
+		a[1]*a[6]*a[15]-a[1]*a[7]*a[14]-a[5]*a[2]*a[15]+a[5]*a[3]*a[14]+a[13]*a[2]*a[7]-a[13]*a[3]*a[6],
+		-a[1]*a[6]*a[11]+a[1]*a[7]*a[10]+a[5]*a[2]*a[11]-a[5]*a[3]*a[10]-a[9]*a[2]*a[7]+a[9]*a[3]*a[6],
+		-a[4]*a[10]*a[15]+a[4]*a[11]*a[14]+a[8]*a[6]*a[15]-a[8]*a[7]*a[14]-a[12]*a[6]*a[11]+a[12]*a[7]*a[10],
+		a[0]*a[10]*a[15]-a[0]*a[11]*a[14]-a[8]*a[2]*a[15]+a[8]*a[3]*a[14]+a[12]*a[2]*a[11]-a[12]*a[3]*a[10],
+		-a[0]*a[6]*a[15]+a[0]*a[7]*a[14]+a[4]*a[2]*a[15]-a[4]*a[3]*a[14]-a[12]*a[2]*a[7]+a[12]*a[3]*a[6],
+		a[0]*a[6]*a[11]-a[0]*a[7]*a[10]-a[4]*a[2]*a[11]+a[4]*a[3]*a[10]+a[8]*a[2]*a[7]-a[8]*a[3]*a[6],
+		a[4]*a[9]*a[15]-a[4]*a[11]*a[13]-a[8]*a[5]*a[15]+a[8]*a[7]*a[13]+a[12]*a[5]*a[11]-a[12]*a[7]*a[9],
+		-a[0]*a[9]*a[15]+a[0]*a[11]*a[13]+a[8]*a[1]*a[15]-a[8]*a[3]*a[13]-a[12]*a[1]*a[11]+a[12]*a[3]*a[9],
+		a[0]*a[5]*a[15]-a[0]*a[7]*a[13]-a[4]*a[1]*a[15]+a[4]*a[3]*a[13]+a[12]*a[1]*a[7]-a[12]*a[3]*a[5],
+		-a[0]*a[5]*a[11]+a[0]*a[7]*a[9]+a[4]*a[1]*a[11]-a[4]*a[3]*a[9]-a[8]*a[1]*a[7]+a[8]*a[3]*a[5],
+		-a[4]*a[9]*a[14]+a[4]*a[10]*a[13]+a[8]*a[5]*a[14]-a[8]*a[6]*a[13]-a[12]*a[5]*a[10]+a[12]*a[6]*a[9],
+		a[0]*a[9]*a[14]-a[0]*a[10]*a[13]-a[8]*a[1]*a[14]+a[8]*a[2]*a[13]+a[12]*a[1]*a[10]-a[12]*a[2]*a[9],
+		-a[0]*a[5]*a[14]+a[0]*a[6]*a[13]+a[4]*a[1]*a[14]-a[4]*a[2]*a[13]-a[12]*a[1]*a[6]+a[12]*a[2]*a[5],
+		a[0]*a[5]*a[10]-a[0]*a[6]*a[9]-a[4]*a[1]*a[10]+a[4]*a[2]*a[9]+a[8]*a[1]*a[6]-a[8]*a[2]*a[5]
+	]
+	let size = a[0]*v[0]+a[1]*v[4]+a[2]*v[8]+a[3]*v[12]
+	if abs(size)<f32(1e-12) { return [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0] }
+	let k = f32(1.0)/size
+	return map(v, x => x*k)
+}
+
+// ---- what tells two bakes apart
+
+struct _Hash {
+	h: u64
+}
+
+fn _byte(o: _Hash, b: int) { o.h = unchecked((o.h^u64(b))*1099511628211) }
+
+fn _u64(o: _Hash, v: u64) {
+	for i in 0..8 { _byte(o, int(v>>8*i&255)) }
+}
+
+fn _four(o: _Hash, v: long) {
+	for i in 0..4 { _byte(o, int(v>>8*i&255)) }
+}
+
+fn _float(o: _Hash, v: f32) { _four(o, long(encoding.f32_bits(f64(v)))) }
+
+fn _vec(o: _Hash, v: vectors.Vec) {
+	_float(o, v.x)
+	_float(o, v.y)
+	_float(o, v.z)
+}
+
+fn _uvs(o: _Hash, list: [vectors.Uv]) {
+	for v in list {
+		_float(o, v.u)
+		_float(o, v.v)
+	}
+}
+
+fn _short(o: _Hash, v: int) {
+	_byte(o, v&255)
+	_byte(o, v>>8)
+}
+
+fn _text(o: _Hash, s: str) {
+	_u64(o, u64(len(s)))
+	for b in s { _byte(o, b) }
+}
+
+fn _flag(o: _Hash, v: bool) { _byte(o, v ? 1 : 0) }
+
+// Of what is in a material; its picture counts by its name.
+fn material_hash(name: str, m: BakeMaterial) -> u64 {
+	let o = _Hash { h: 1469598103934665603 }
+	for b in name { _byte(o, b) }
+	_vec(o, m.albedo)
+	_vec(o, m.emissive)
+	_float(o, m.cutoff)
+	_flag(o, m.two_sided)
+	_flag(o, m.vertex_colours)
+	return o.h
+}
+
+// The same hash: the same bake.
+fn input_hash(s: BakeScene, settings: [f64]) -> u64 {
+	let o = _Hash { h: 1469598103934665603 }
+	_text(o, "aiverse-lightbake-1")
+	_text(o, settings_text(settings))
+	_u64(o, s.source_hash)
+	for m in s.materials {
+		_vec(o, m.albedo)
+		_vec(o, m.emissive)
+		_float(o, m.cutoff)
+		_flag(o, m.two_sided)
+		_flag(o, m.vertex_colours)
+		if let p = m.picture {
+			_four(o, p.width)
+			_four(o, p.height)
+			for b in p.pixels { _byte(o, b) }
+		}
+	}
+	for m in s.meshes {
+		for v in m.points { _vec(o, v) }
+		for v in m.normals { _vec(o, v) }
+		_uvs(o, m.uvs)
+		_uvs(o, m.light_uvs)
+		_u64(o, u64(len(m.colours)))
+		for c in m.colours { _four(o, c) }
+		for i in m.index { _four(o, i) }
+		for i in m.materials { _short(o, i) }
+	}
+	for i in s.instances {
+		_four(o, i.mesh)
+		for x in i.world { _float(o, x) }
+		_u64(o, i.key)
+		_flag(o, i.receives)
+		_flag(o, i.casts)
+		_float(o, i.scale)
+		for m in i.materials { _short(o, m) }
+	}
+	_flag(o, s.sun.on)
+	_vec(o, s.sun.way)
+	_vec(o, s.sun.colour)
+	_float(o, s.sun.angle)
+	_vec(o, s.sky.sky)
+	_vec(o, s.sky.ground)
+	_float(o, s.sky.strength)
+	for l in s.lamps {
+		_vec(o, l.pos)
+		_vec(o, l.color)
+		_float(o, l.radius)
+		_vec(o, l.dir)
+		_float(o, l.outer)
+		_float(o, l.inner)
+		_flag(o, l.baked_only!=0)
+	}
+	_four(o, s.terrain.instance)
+	for x in [s.terrain.x, s.terrain.z, s.terrain.width, s.terrain.depth] { _float(o, x) }
+	return o.h
+}
+
+// ---- the scene as rays see it
+
+struct Lit {
+	tris: [light.BakeTri]
+	corners: [rays.RayTri]
+	nodes: [rays.RayNode]
+	matters: [light.BakeMatter]
+	texels: [u32]
+	lamps: [light.BakeLamp]
+	work: light.BakeWork
+}
+
+fn _matters(s: BakeScene, texels: [u32]) -> [light.BakeMatter] {
+	let out: [light.BakeMatter] = []
+	for m in s.materials {
+		var o = light.BakeMatter {
+			albedo: m.albedo, emissive: m.emissive, cutoff: m.cutoff, texels: 0, width: 0, height: 0,
+			flags: (m.vertex_colours ? light.VERTEX_COLORS : 0)|(m.two_sided ? light.TWO_SIDES : 0)
+		}
+		if let p = m.picture {
+			let size = p.width>0&&p.height>0 ? p.width*p.height : 0
+			if size>0&&len(p.pixels)>=4*size {
+				o.flags = o.flags|light.PICTURE|(m.cutoff>=0.0 ? light.HOLES : 0)
+				o.texels = len(texels)
+				o.width = p.width
+				o.height = p.height
+				for i in 0..size { push(texels, long(p.pixels[4*i])|long(p.pixels[4*i+1])<<8|long(p.pixels[4*i+2])<<16|long(p.pixels[4*i+3])<<24) }
+			}
+		}
+		push(out, o)
+	}
+	return out
+}
+
+fn _within(x: f64, low, high: int) -> int = int(min(max(x, f64(low)), f64(high)))
+
+fn lit(s: BakeScene, st: [f64]) -> Lit! {
+	let tris: [light.BakeTri] = []
+	for i in 0..len(s.instances) {
+		let it = s.instances[i]
+		if !it.casts { continue }
+		let what = "instance '"+it.name+"': "
+		if it.mesh<0||it.mesh>=len(s.meshes) { fail(what+"bad mesh") }
+		let m = s.meshes[it.mesh]
+		if len(m.colours)>0&&len(m.colours)!=len(m.points) { fail(what+"vertex color count mismatch") }
+		let wrong = [0]
+		let made = light.triangles(m.points, m.normals, m.uvs, m.colours, m.index, m.materials, it.materials, len(s.materials), i, it.world, inverse(it.world), wrong)
+		if wrong[0]!=0 { fail(what+(wrong[0]==1 ? "index out of range" : "bad material")) }
+		for t in made { push(tris, t) }
+	}
+	if len(tris)==0 { fail("nothing to bake: the scene has no static geometry") }
+	let corners: [rays.RayTri] = []
+	for i in 0..len(tris) { push(corners, rays.RayTri { v0: tris[i].v0, e1: tris[i].e1, e2: tris[i].e2, id: i }) }
+	let nodes = rays.build(corners)
+	let texels: [u32] = []
+	let matters = _matters(s, texels)
+	let size = nodes[0].high-nodes[0].low
+	let texel = f32(1.0)/max(f32(st[files.DENSITY]), f32(0.01))
+	return Lit {
+		tris, corners, nodes, matters, texels, lamps: s.lamps,
+		work: light.BakeWork {
+			sun: vectors.unit(s.sun.way), sun_color: s.sun.colour, sky: s.sky.sky, ground: s.sky.ground,
+			sun_cos: math.cosf(min(max(s.sun.angle, f32(0.0)), f32(20.0))*f32(0.5)*f32(0.017453292)), sky_strength: s.sky.strength,
+			small: max(f32(1e-4), max(size.x, max(size.y, size.z))*f32(2e-5)+f32(0.01)*texel), texel, strength: f32(st[files.INDIRECT]),
+			ao_distance: f32(st[files.AO_DISTANCE]), ao_strength: f32(st[files.AO_STRENGTH]), samples: int(st[files.SAMPLES]), bounces: int(st[files.BOUNCES]),
+			sun_rays: int(st[files.MASK_SAMPLES]),
+			flags: (s.sun.on ? light.SUN : 0)|(st[files.DIRECTIONAL]!=0.0 ? light.WAYS : 0)|(st[files.MODE]==2.0 ? light.SUN_IN_PICTURE : 0),
+			seed: long(st[files.SEED])
+		}
+	}
+}
+
+fn _scene(l: Lit) -> light.Scene = light.scene(l.work, l.nodes, l.corners, l.tris, l.matters, l.texels, l.lamps)
+
+fn _nothing() -> light.BakeLit = light.BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 1.0, valid: 0 }
+
+fn _row(l: Lit, page: int, texels: [light.BakeTexel], from, n: int) -> [light.BakeLit] = light.light_part(_scene(l), page, texels, from, from+n)
+
+// How much is done at once between two looks at `progress`.
+const _ROWS = 32
+
+fn _light_page(l: Lit, page: int, texels: [light.BakeTexel], width: int, stage: str, progress: fn(str, f32) -> bool) -> [light.BakeLit]? {
+	let out: [light.BakeLit] = []
+	let height = len(texels)/width
+	var y = 0
+	while y<height {
+		let n = min(_ROWS, height-y)
+		let first = y
+		let rows: [[light.BakeLit]] = array(n, [])
+		parallel for i in 0..n { rows[i] = _row(l, page, texels, (first+i)*width, width) }
+		for r in rows { for x in r { push(out, x) } }
+		y += n
+		if !progress(stage, f32(y)/f32(height)) { return none }
+	}
+	return out
+}
+
+struct _Probes {
+	numbers: [f32]
+	valid: [u8]
+}
+
+fn _some_probes(l: Lit, g: light.BakeGrid, samples, from, n: int) -> _Probes {
+	let o = _Probes { numbers: array(12*n, 0.0), valid: array(n, 0) }
+	light.probe_part(_scene(l), g, samples, o.numbers, o.valid, from, from+n)
+	return o
+}
+
+fn _light_probes(l: Lit, g: light.BakeGrid, samples: int, progress: fn(str, f32) -> bool) -> [f32]? {
+	let count = g.nx*g.ny*g.nz
+	let numbers: [f32] = []
+	let valid: [u8] = []
+	var at = 0
+	while at<count {
+		let first = at
+		let parts = min(_ROWS, (count-at+15)/16)
+		let rows: [_Probes] = array(parts, _Probes { numbers: [], valid: [] })
+		parallel for i in 0..parts { rows[i] = _some_probes(l, g, samples, first+16*i, min(16, count-first-16*i)) }
+		for r in rows {
+			for x in r.numbers { push(numbers, x) }
+			for x in r.valid { push(valid, x) }
+		}
+		at = min(count, at+16*parts)
+		if !progress("probes", f32(at)/f32(count)) { return none }
+	}
+	light.fill(g, numbers, valid)
+	return numbers
+}
+
+fn _regions(s: BakeScene, st: [f64]) -> [light.BakeRegion] {
+	let regions: [light.BakeRegion] = []
+	let least = int(st[files.SMALLEST])
+	let room = int(st[files.PAGE])-2*int(st[files.PADDING])
+	for i in 0..len(s.instances) {
+		let it = s.instances[i]
+		if !it.receives||it.mesh<0||it.mesh>=len(s.meshes) { continue }
+		let m = s.meshes[it.mesh]
+		if len(m.light_uvs)!=len(m.points) { continue }
+		let density = f32(st[files.DENSITY])*max(it.scale, f32(0.01))
+		var w = 0
+		var h = 0
+		if i==s.terrain.instance {
+			w = bake_ground.texels(f64(s.terrain.width*density), least, room)
+			h = bake_ground.texels(f64(s.terrain.depth*density), least, room)
+		} else {
+			let side = light.side(m.points, m.light_uvs, m.index, it.world)
+			if side<=0.0 { continue }
+			w = bake_ground.texels(f64(density)*side, least, min(int(st[files.LARGEST]), room))
+			h = w
+		}
+		push(regions, light.BakeRegion { item: i, w, h, page: -1, x: 0, y: 0 })
+	}
+	return regions
+}
+
+// Bakes on the threads of the machine, or with `integrate` in place of them for the texels of each page (the GPU). `progress` gets the stage and the part of it
+// that is done, and gives false to stop.
+fn bake(s: BakeScene, given: [f64], progress: fn(str, f32) -> bool, integrate: (fn(Lit, int, int, [light.BakeTexel]) -> [light.BakeLit]!)?) -> Baked! {
+	let st = given[..]
+	st[files.SAMPLES] = f64(_within(st[files.SAMPLES], 1, 16384))
+	st[files.BOUNCES] = f64(_within(st[files.BOUNCES], 0, 8))
+	st[files.PAGE] = f64(_within(st[files.PAGE], 64, 8192))
+	st[files.PADDING] = f64(_within(st[files.PADDING], 1, 16))
+	st[files.MASK_SAMPLES] = f64(_within(st[files.MASK_SAMPLES], 1, 1024))
+	let pad = int(st[files.PADDING])
+	let l = lit(s, st)?
+	if !progress("scene", 1.0) { fail("cancelled") }
+	let regions = _regions(s, st)
+	let sides = light.pack(regions, int(st[files.PAGE]), pad)
+	if len(sides)==0&&len(regions)>0 { fail("a lightmap region does not fit a page (raise pageSize)") }
+	let pages = len(sides)/2
+	let texels: [[light.BakeTexel]] = []
+	for p in 0..pages {
+		push(texels, array(sides[2*p]*sides[2*p+1], light.BakeTexel { pos: vectors.up(0.0), normal: vectors.up(0.0), face: vectors.up(0.0), region: -1 }))
+	}
+	for i in 0..len(regions) {
+		let r = regions[i]
+		let it = s.instances[r.item]
+		let m = s.meshes[it.mesh]
+		light.draw(texels[r.page], sides[2*r.page], i, r, pad, m.points, m.normals, m.light_uvs, m.index, it.world, inverse(it.world))
+	}
+	let ways = st[files.DIRECTIONAL]!=0.0
+	let mode = int(st[files.MODE])
+	let most = f32(st[files.RANGE])
+	let done: [BakePage] = []
+	var count = 0
+	for p in 0..pages {
+		let w = sides[2*p]
+		for t in texels[p] {
+			if t.region>=0 { count++ }
+		}
+		let stage = $"lightmap {p+1}/{pages}"
+		var one: [light.BakeLit] = []
+		if let f = integrate {
+			one = f(l, p, w, texels[p])?
+			if !progress(stage, 1.0) { fail("cancelled") }
+		} else if let x = _light_page(l, p, texels[p], w, stage, progress) { one = x } else { fail("cancelled") }
+		if st[files.DENOISE]!=0.0&&l.work.texel>0.0 { light.smooth(one, texels[p], w, l.work.texel) }
+		light.spread(one, w, p, pad, regions)
+		let both = light.pictures(one, most, ways)
+		let half = len(both)/2
+		push(done, BakePage { width: w, height: sides[2*p+1], light: both[0..half], mask: ways||mode==1 ? both[half..] : [] })
+	}
+	var h = files.new_head()
+	h.mode = mode
+	h.directional = ways ? 1 : 0
+	h.range = most
+	if st[files.DAYLIGHT]!=0.0&&mode!=2 {
+		h.daylight = bake_ground.daylight(s.sky.sky*s.sky.strength, s.sky.ground*s.sky.strength, s.sun.on ? s.sun.colour : vectors.up(0.0), l.work.sun.y)
+	}
+	let spots: [files.BakeSpot] = []
+	let known: {u64: bool} = {}
+	let places = bake_ground.spots(regions, sides, pad)
+	for i in 0..len(regions) {
+		let r = regions[i]
+		var spot = places[i]
+		if r.item==s.terrain.instance {
+			h.page = r.page
+			h.scale = spot.scale
+			h.scale_y = spot.scale_y
+			h.shift = spot.shift
+			h.shift_y = spot.shift_y
+			h.x = s.terrain.x
+			h.z = s.terrain.z
+			h.width = s.terrain.width
+			h.depth = s.terrain.depth
+			continue
+		}
+		spot.key = s.instances[r.item].key
+		if has(known, spot.key) { continue }
+		known[spot.key] = true
+		push(spots, spot)
+	}
+	var probes: [f32] = []
+	if st[files.PROBE_SPACING]>0.0 {
+		let g = light.grid(l.nodes[0].low, l.nodes[0].high, f32(st[files.PROBE_SPACING]), f32(st[files.PROBE_HEIGHT]), int(st[files.MOST_PROBES]))
+		if let x = _light_probes(l, g, _within(st[files.PROBE_SAMPLES], 16, 16384), progress) { probes = x } else { fail("cancelled") }
+		h.probe_x = g.origin.x
+		h.probe_y = g.origin.y
+		h.probe_z = g.origin.z
+		h.cell_x = g.cell.x
+		h.cell_y = g.cell.y
+		h.cell_z = g.cell.z
+		h.nx = g.nx
+		h.ny = g.ny
+		h.nz = g.nz
+	}
+	h.hash = input_hash(s, given)
+	return Baked {
+		head: h, pages: done, spots, probes, settings: settings_text(given),
+		stats: BakeStats { instances: len(s.instances), regions: len(regions), pages, texels: count, probes: len(probes)/12, triangles: len(l.tris) }
+	}
+}
+
+fn stats_text(s: BakeStats) -> str {
+	return $"{{\"instances\": {s.instances}, \"regions\": {s.regions}, \"pages\": {s.pages}, \"texels\": {s.texels}, \"probes\": {s.probes}, \"triangles\": {s.triangles}}}"
+}
+
+// ---- tests
+
+struct _Dice {
+	s: u64
+}
+
+fn _below(d: _Dice, n: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int((d.s>>33)%u64(n))
+}
+
+// From `low` on in steps of 1/64.
+fn _some(d: _Dice, low, n: int) -> f32 = f32(low+_below(d, n))*f32(0.015625)
+
+fn _some_vec(d: _Dice, low, n: int) -> vectors.Vec {
+	let x = _some(d, low, n)
+	let y = _some(d, low, n)
+	let z = _some(d, low, n)
+	return vectors.vec(x, y, z)
+}
+
+fn _quad(m: BakeMesh, a, u, v, normal: vectors.Vec, matter, cell, cells: int) {
+	let first = len(m.points)
+	for i in 0..4 {
+		let s = f32(i%2)
+		let t = f32(i/2)
+		push(m.points, a+u*s+v*t)
+		push(m.normals, normal)
+		push(m.uvs, vectors.Uv { u: s*2.0, v: t*2.0 })
+		push(m.light_uvs, vectors.Uv { u: (f32(cell)+f32(0.0625)+f32(0.875)*s)/f32(cells), v: f32(0.0625)+f32(0.875)*t })
+	}
+	for i in [0, 1, 3, 0, 3, 2] { push(m.index, first+i) }
+	push(m.materials, matter)
+	push(m.materials, matter)
+}
+
+fn _empty_mesh() -> BakeMesh = BakeMesh { points: [], normals: [], uvs: [], light_uvs: [], index: [], materials: [], colours: [] }
+
+fn _box(matter: int) -> BakeMesh {
+	let m = _empty_mesh()
+	let x = vectors.vec(1.0, 0.0, 0.0)
+	let y = vectors.vec(0.0, 1.0, 0.0)
+	let z = vectors.vec(0.0, 0.0, 1.0)
+	let o = vectors.vec(-0.5, 0.0, -0.5)
+	_quad(m, o, y, x, vectors.vec(0.0, 0.0, -1.0), matter, 0, 6)
+	_quad(m, o+z, x, y, z, matter, 1, 6)
+	_quad(m, o, z, y, vectors.vec(-1.0, 0.0, 0.0), matter, 2, 6)
+	_quad(m, o+x, y, z, x, matter, 3, 6)
+	_quad(m, o, x, z, vectors.vec(0.0, -1.0, 0.0), matter, 4, 6)
+	_quad(m, o+y, z, x, y, matter, 5, 6)
+	return m
+}
+
+fn _some_scene(d: _Dice) -> BakeScene {
+	let s = new_scene()
+	for i in 0..4 {
+		let albedo = _some_vec(d, 0, 65)
+		let emissive = i==2 ? _some_vec(d, 0, 200) : vectors.up(0.0)
+		var picture: BakePicture? = none
+		if i%2==1 {
+			let p = BakePicture { width: 1+_below(d, 5), height: 1+_below(d, 5), pixels: [] }
+			for _ in 0..4*p.width*p.height { push(p.pixels, _below(d, 256)) }
+			picture = p
+		}
+		push(s.materials, BakeMaterial { albedo, emissive, picture, cutoff: i==3 ? 0.5 : -1.0, two_sided: i>1, vertex_colours: i==0 })
+	}
+	let ground = _empty_mesh()
+	_quad(ground, vectors.vec(-4.0, 0.0, -4.0), vectors.vec(0.0, 0.0, 8.0), vectors.vec(8.0, 0.0, 0.0), vectors.vec(0.0, 1.0, 0.0), 1, 0, 1)
+	push(s.meshes, ground)
+	for i in 0..3 { push(s.meshes, _box(i+1)) }
+	let painted = _box(0)
+	for _ in painted.points { push(painted.colours, u32(_below(d, 1<<24))|u32(255)<<24) }
+	push(s.meshes, painted)
+	let count = 3+_below(d, 5)
+	for i in 0..count {
+		var world: [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+		if i>0 {
+			for k in 0..3 {
+				world[5*k] = _some(d, 32, 128)
+				world[12+k] = _some(d, k==1 ? 0 : -192, k==1 ? 64 : 384)
+			}
+			world[1] = _some(d, -16, 32)
+			world[8] = _some(d, -16, 32)
+		}
+		let materials: [u16] = i==2 ? [3, 2, 1, 0] : []
+		let mesh = i==0 ? 0 : 1+_below(d, 4)
+		let receives = i==0||_below(d, 5)>0
+		let casts = i==0||_below(d, 5)>0
+		let scale = _some(d, 32, 64)
+		push(s.instances, BakeInstance { name: $"n{i}", mesh, world, key: files.region_key("a.glb", i/2, i%4==3 ? s.instances[i-1].world : world), receives, casts, scale, materials })
+	}
+	if _below(d, 2)==0 {
+		s.terrain = BakeTerrain { instance: 0, x: -4.0, z: -4.0, width: 8.0, depth: 8.0 }
+	}
+	s.sun.on = _below(d, 4)>0
+	s.sun.angle = _some(d, 0, 256)
+	for i in 0.._below(d, 3) {
+		let pos = _some_vec(d, 64, 64)
+		let color = _some_vec(d, 0, 256)
+		let far = _some(d, 128, 256)
+		push(s.lamps, light.BakeLamp { pos, color, dir: vectors.vec(0.0, -1.0, 0.0), radius: far, outer: i==0 ? -2.0 : 0.5, inner: i==0 ? -2.0 : 0.75, baked_only: i })
+	}
+	s.source_hash = u64(_below(d, 1000000))
+	return s
+}
+
+fn _small_settings(d: _Dice) -> [f64] {
+	let st = new_settings()
+	st[files.MODE] = f64(_below(d, 3))
+	st[files.DIRECTIONAL] = f64(_below(d, 2))
+	st[files.DAYLIGHT] = f64(_below(d, 2))
+	st[files.DENOISE] = f64(_below(d, 2))
+	st[files.SAMPLES] = f64(1+_below(d, 6))
+	st[files.BOUNCES] = f64(_below(d, 3))
+	st[files.MASK_SAMPLES] = f64(1+_below(d, 4))
+	st[files.PAGE] = f64(64+32*_below(d, 3))
+	st[files.DENSITY] = 0.5+0.5*f64(_below(d, 6))
+	st[files.PROBE_SPACING] = f64(3*_below(d, 2))
+	st[files.PROBE_SAMPLES] = 16.0
+	st[files.AO_DISTANCE] = 0.5*f64(_below(d, 2))
+	st[files.SEED] = f64(_below(d, 1000))
+	return st
+}
+
+fn _sum(o: _Hash, b: Baked) {
+	let h = b.head
+	_u64(o, h.hash)
+	for x in [h.daylight, h.range, h.x, h.z, h.width, h.depth, h.probe_x, h.probe_y, h.probe_z, h.cell_x, h.cell_y, h.cell_z] { _float(o, x) }
+	for x in [h.mode, h.directional, h.page, h.nx, h.ny, h.nz] { _four(o, x) }
+	if h.page>=0 { for x in [h.scale, h.scale_y, h.shift, h.shift_y] { _float(o, x) } }
+	for p in b.pages {
+		_four(o, p.width)
+		_four(o, p.height)
+		for x in p.light { _byte(o, x) }
+		for x in p.mask { _byte(o, x) }
+	}
+	var all: u64 = 0 // C++ has a map: the order is not the same
+	for s in b.spots {
+		let one = _Hash { h: 1469598103934665603 }
+		_u64(one, s.key)
+		_four(one, s.page)
+		for x in [s.scale, s.scale_y, s.shift, s.shift_y] { _float(one, x) }
+		all = unchecked(all+one.h)
+	}
+	_u64(o, all)
+	for x in b.probes { _float(o, x) }
+	_text(o, b.settings)
+	_text(o, stats_text(b.stats))
+}
+
+// Baker.cpp before 895efa9cf4 already uses light_bake for integration.
+// Native references and kernel differences: docs/agent-handoffs/fledge-core-presentation-sums-mac.md.
+if target.os=="macos"&&target.arch=="arm64" {
+	const _SCENE_SUM: u64 = 9817177140396811421
+} else {
+	const _SCENE_SUM: u64 = 5108410135199155285
+}
+
+test "random scenes" {
+	let d = _Dice { s: 5 }
+	let o = _Hash { h: 1469598103934665603 }
+	for i in 0..12 {
+		let s = _some_scene(d)
+		_sum(o, bake(s, _small_settings(d), (stage, part) => true, none)?)
+	}
+	assert(o.h==_SCENE_SUM) // the baker in C++ made the same
+}
+
+fn _why(s: BakeScene, st: [f64], goes: fn(str, f32) -> bool) -> str {
+	if let b = bake(s, st, goes, none) { return $"{len(b.pages)} pages" } else e { return e }
+}
+
+test "what a bake refuses" {
+	let d = _Dice { s: 5 }
+	let s = _some_scene(d)
+	let st = _small_settings(d)
+	assert(_why(s, st, (stage, part) => stage!="scene")=="cancelled")
+	assert(_why(s, st, (stage, part) => stage!="lightmap 1/1"||part<0.5)=="cancelled")
+	assert(_why(new_scene(), st, (stage, part) => true)=="nothing to bake: the scene has no static geometry")
+	s.instances[0].mesh = 77
+	assert(_why(s, st, (stage, part) => true)=="instance 'n0': bad mesh")
+	s.instances[0].mesh = 0
+	s.meshes[0].index[0] = 4
+	assert(_why(s, st, (stage, part) => true)=="instance 'n0': index out of range")
+}

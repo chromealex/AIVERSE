@@ -1,0 +1,441 @@
+// Water from lines on a map (docs/water.md): the banks of straits, rivers and the open sea, the cells under water and under cliffs, how high a cliff and
+// how wide a beach is, and which kind of shore stands where nobody has drawn one. What a shore looks like: view_shore_mesh.fdg.
+//
+// GPU-TWIN: exempt, made when a map is loaded or edited.
+use math
+use tile_noise
+
+// A place on a bank: the way to the land, metres from the start. `open`: there is water on the land side too, so no shore.
+value struct ShorePoint {
+	x, z, nx, nz, s: f32
+	open: bool
+}
+
+enum Shore { Embankment, Cliff, Beach, Natural }
+
+// Metres and degrees; the surfaces are numbers of materials.
+value struct ShoreLook {
+	wall_high, parapet_high, posts, promenade, stairs: f32
+	high_min, high_max, slope_min, slope_max, top: f32
+	wide_min, wide_max: f32
+	kind: Shore
+	parapet: int // 0 none, 1 railing, 2 stone
+	wall, paving, rock, grass, sand: int
+	things_from, things: int
+	rubble, foam, surf: bool
+}
+
+// Which edge of the map the water of a sea reaches.
+enum Sea { No, South, North, East, West }
+
+fn far(x, y: f32) -> f32 = f32(math.sqrt(f64(x)*f64(x)+f64(y)*f64(y)))
+fn limit(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+fn whole(x: f32) -> int {
+	let n = int(x)
+	return f32(n)>x ? n-1 : n
+}
+fn _up(x: f32) -> int {
+	let n = int(x)
+	return f32(n)<x ? n+1 : n
+}
+
+// Between two numbers that belong to the metres before and after s.
+fn wave(s: f32, seed: int) -> f32 {
+	let i = whole(s)
+	let f = s-f32(i)
+	let u = f*f*(3.0-2.0*f)
+	let a = tile_noise.chance(i, seed, 7)
+	return a+(tile_noise.chance(i+1, seed, 7)-a)*u
+}
+
+// Metres. Lower where the cliff ends at another kind of shore: there is a stony slope.
+fn cliff_height(t: ShoreLook, body, side: int, s, from, to: f32, falls_first, falls_last: bool) -> f32 {
+	let n = wave(s/23.0, body*31+side+5)*0.7+wave(s/7.0, body*31+side+11)*0.3
+	let high = t.high_min+(t.high_max-t.high_min)*n
+	var k: f32 = 1.0
+	if falls_first { k = min(k, limit((s-from)/14.0, 0.0, 1.0)) }
+	if falls_last { k = min(k, limit((to-s)/14.0, 0.0, 1.0)) }
+	k = k*k*(3.0-2.0*k)
+	return max(0.8, high*(0.12+0.88*k))
+}
+
+fn beach_width(t: ShoreLook, body, side: int, s: f32) -> f32 = t.wide_min+(t.wide_max-t.wide_min)*wave(s/31.0, body*17+side+3)
+
+// Cells of land that a shore needs.
+fn footprint(t: ShoreLook, cell: f32) -> f32 {
+	return match t.kind {
+		Shore.Embankment => t.promenade/cell
+		Shore.Cliff => (t.high_max/_tan(t.slope_min*3.1415927/180.0)+t.top+t.high_max*1.4)/cell
+		_ => t.wide_max/cell
+	}
+}
+
+fn _tan(x: f32) -> f32 {
+	let t: f32 = math.tan(x)
+	return t
+}
+
+// --- Banks -----------------------------------------------------------------------------------------------------------------------------------------
+
+fn _bend(a, b, c, d, t: f32) -> f32 {
+	let t2 = t*t
+	let t3 = t2*t
+	return 0.5*(b*2.0+(c-a)*t+(a*2.0-b*5.0+c*4.0-d)*t2+(b*3.0-a-c*3.0+d)*t3)
+}
+
+// A smooth line through the points (x, z, how wide), with a step of about a quarter of a cell.
+fn _line(p: [vec3]) -> [vec3] {
+	let n = len(p)
+	if n<2 { return p }
+	let out: [vec3] = []
+	for i in 0..n-1 {
+		let a = p[i>0 ? i-1 : 0]
+		let b = p[i]
+		let c = p[i+1]
+		let d = p[min(i+2, n-1)]
+		let steps = max(1, _up(far(c.x-b.x, c.y-b.y)/0.25))
+		for k in 0..steps {
+			let t = f32(k)/f32(steps)
+			push(out, vec3(_bend(a.x, b.x, c.x, d.x, t), _bend(a.y, b.y, c.y, d.y, t), _bend(a.z, b.z, c.z, d.z, t)))
+		}
+	}
+	push(out, p[n-1])
+	return out
+}
+
+struct ShoreMap {
+	w, h: int
+	cell: f32 // metres
+}
+
+// What the bank of one side has: how many points, and whether it begins and ends at the edge of the map.
+struct _Bank {
+	points: [ShorePoint]
+	first, last, any: bool
+}
+
+fn _bank(line: [vec3], sea: Sea, side: int, m: ShoreMap, out: [ShorePoint], told: [long], at: int) {
+	let n = len(line)
+	let wide = f32(m.w)
+	let high = f32(m.h)
+	let turn = f32(side)
+	let from = len(out)
+	var any = false
+	var first = false
+	var last = false
+	var s: f32 = 0.0
+	for i in 0..n {
+		let a = line[i>0 ? i-1 : 0]
+		let b = line[min(i+1, n-1)]
+		let dx = b.x-a.x
+		let dz = b.y-a.y
+		let long_ = far(dx, dz)
+		if long_<=0.0 { continue }
+		let tx = dx/long_
+		let tz = dz/long_
+		var x = line[i].x
+		var z = line[i].y
+		var nx: f32 = 0.0-tz
+		var nz = tx
+		if sea==Sea.No {
+			let half = line[i].z*0.5/m.cell
+			x += nx*half*turn
+			z += nz*half*turn
+			nx *= turn
+			nz *= turn
+		} else if (sea==Sea.South ? nz : sea==Sea.North ? 0.0-nz : sea==Sea.East ? nx : 0.0-nx)>0.0 { // the land is away from the water
+			nx = 0.0-nx
+			nz = 0.0-nz
+		}
+		last = x<1.0||z<1.0||x>wide-1.0||z>high-1.0
+		if !any { first = last }
+		any = true
+		if !(x>=-0.5&&z>=-0.5&&x<=wide+0.5&&z<=high+0.5) { continue }
+		if len(out)>from {
+			let p = out[len(out)-1]
+			s += far(x-p.x, z-p.z)*m.cell
+		}
+		push(out, ShorePoint { x, z, nx, nz, s, open: false })
+	}
+	told[at] = len(out)-from
+	told[at+1] = (first ? 1 : 0)|(last ? 2 : 0)
+}
+
+// The banks of one water: one of a sea, else the left and the right one. `told`: for each how many points and its ends at the edge of the map, 1 the
+// first, 2 the last; -1 if the water is too short.
+fn banks(points: [vec3], sea: Sea, m: ShoreMap, told: [long]) -> [ShorePoint] {
+	let line = _line(points)
+	let out: [ShorePoint] = []
+	if len(line)<2 {
+		told[0] = -1
+		return out
+	}
+	if sea==Sea.No {
+		_bank(line, sea, -1, m, out, told, 0)
+		_bank(line, sea, 1, m, out, told, 2)
+	} else { _bank(line, sea, 1, m, out, told, 0) }
+	return out
+}
+
+fn _wet_sea(line: [vec3], sea: Sea, m: ShoreMap, out: [u8]) {
+	let across = sea==Sea.South||sea==Sea.North // the shore goes along x
+	let after = sea==Sea.South||sea==Sea.East // the water has the greater numbers
+	let n = len(line)
+	let along = array(n, f32(0.0))
+	let shore = array(n, f32(0.0))
+	for i in 0..n {
+		along[i] = across ? line[i].x : line[i].y
+		shore[i] = across ? line[i].y : line[i].x
+	}
+	let rows = across ? m.w : m.h
+	let deep = across ? m.h : m.w
+	for a in 0..rows {
+		let u = f32(a)+0.5
+		// Of all parts over this place the one nearest to the land's far side.
+		var found = false
+		var v: f32 = 0.0
+		for i in 0..n-1 {
+			let u0 = along[i]
+			let u1 = along[i+1]
+			if u<min(u0, u1)||u>max(u0, u1)||u0==u1 { continue }
+			let here = shore[i]+(shore[i+1]-shore[i])*((u-u0)/(u1-u0))
+			if !found||(after ? here>v : here<v) { v = here }
+			found = true
+		}
+		if !found { v = abs(along[0]-u)<abs(along[n-1]-u) ? shore[0] : shore[n-1] } // the ends go on
+		for b in 0..deep {
+			let place = f32(b)+0.5
+			if after ? place+0.75>v : place-0.75<v { out[across ? b*m.w+a : a*m.w+b] = 1 }
+		}
+	}
+}
+
+// Marks the cells under this water, also those that it only nearly reaches.
+fn wet(points: [vec3], sea: Sea, m: ShoreMap, out: [u8]) {
+	let line = _line(points)
+	if len(line)<2 { return }
+	if sea!=Sea.No {
+		_wet_sea(line, sea, m, out)
+		return
+	}
+	for i in 0..len(line)-1 {
+		let a = line[i]
+		let b = line[i+1]
+		let half = max(a.z, b.z)*0.5/m.cell
+		let x0 = max(0, whole(min(a.x, b.x)-half-1.0))
+		let x1 = min(m.w-1, _up(max(a.x, b.x)+half+1.0))
+		let z0 = max(0, whole(min(a.y, b.y)-half-1.0))
+		let z1 = min(m.h-1, _up(max(a.y, b.y)+half+1.0))
+		let dx = b.x-a.x
+		let dz = b.y-a.y
+		let size = dx*dx+dz*dz
+		for z in z0..z1+1 {
+			let pz = f32(z)+0.5
+			for x in x0..x1+1 {
+				let px = f32(x)+0.5
+				let t: f32 = size>0.0 ? limit(((px-a.x)*dx+(pz-a.y)*dz)/size, 0.0, 1.0) : 0.0
+				let ox = px-(a.x+dx*t)
+				let oz = pz-(a.y+dz*t)
+				let reach = (a.z+(b.z-a.z)*t)*0.5/m.cell+0.75
+				if ox*ox+oz*oz<=reach*reach { out[z*m.w+x] = 1 }
+			}
+		}
+	}
+}
+
+// Finds the points that have water on their land side: a mouth.
+fn open(points: [ShorePoint], wet: [u8], w, h: int) {
+	for i in 0..len(points) {
+		let p = points[i]
+		points[i].open = _under(p, 1.8, wet, w, h)&&_under(p, 2.6, wet, w, h)
+	}
+}
+
+fn _under(p: ShorePoint, d: f32, wet: [u8], w, h: int) -> bool {
+	let x = whole(p.x+p.nx*d)
+	let z = whole(p.z+p.nz*d)
+	return x>=0&&z>=0&&x<w&&z<h&&wet[z*w+x]!=0
+}
+
+// The land under a cliff between two metres of a bank.
+fn under_cliff(points: [ShorePoint], t: ShoreLook, body, side: int, from, to: f32, m: ShoreMap, out: [u8]) {
+	let slope = _tan(t.slope_max*3.1415927/180.0)
+	for p in points {
+		if p.s<from||p.s>to||p.open { continue }
+		let high = cliff_height(t, body, side, p.s, from, to, true, true)
+		let reach = (high/slope+t.top+high*1.4)/m.cell
+		var d: f32 = 0.25
+		while d<=reach {
+			let x = whole(p.x+p.nx*d)
+			let z = whole(p.z+p.nz*d)
+			if x>=0&&z>=0&&x<m.w&&z<m.h { out[z*m.w+x] = 1 }
+			d += 0.25
+		}
+	}
+}
+
+// --- Shores that nobody has drawn --------------------------------------------------------------------------------------------------------------------
+
+value struct ShoreSpan {
+	from, to: f32
+	kind: int // number of the shore type
+}
+
+// The bank of one side. The types stand for the usual ones of each kind, -1: there is none.
+struct ShoreTown {
+	points: [ShorePoint]
+	built: fn(int, int) -> bool
+	m: ShoreMap
+	river, sea: bool // neither: a strait
+	first, last: bool // it ends at the edge of the map
+	body, side: int
+	embankment, cliff, beach, natural: int
+}
+
+// The part of the bank that s is in: its first point, or the last point of all.
+fn part(points: [ShorePoint], s: f32) -> int {
+	var low = 0
+	var high = len(points)-1
+	while low<high {
+		let mid = (low+high)/2
+		if points[mid+1].s<s { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+const _OPEN = 0
+const _TOWN = 1
+const _HEAD = 2 // land that reaches into the water, or the end of the map
+
+fn _town(b: ShoreTown, p: ShorePoint) -> bool {
+	let reach: f32 = (b.river ? 40.0 : 60.0)/b.m.cell
+	let built = b.built
+	var d: f32 = 0.5
+	while d<=reach {
+		var beside: f32 = -1.5
+		while beside<=1.5 {
+			let x = whole(p.x+p.nx*d-p.nz*beside)
+			let z = whole(p.z+p.nz*d+p.nx*beside)
+			if x>=0&&z>=0&&x<b.m.w&&z<b.m.h&&built(x, z) { return true }
+			beside += 1.5
+		}
+		d += 0.5
+	}
+	return false
+}
+
+fn _place(b: ShoreTown, s, long_: f32) -> int {
+	let p = b.points[part(b.points, s)]
+	if _town(b, p) { return _TOWN }
+	if !b.sea { return _OPEN }
+	if b.first&&s<50.0||b.last&&s>long_-50.0 { return _HEAD }
+	let q = b.points[part(b.points, limit(s-60.0, 0.0, long_))]
+	let r = b.points[part(b.points, limit(s+60.0, 0.0, long_))]
+	let out = 0.0-((p.x-(q.x+r.x)*0.5)*p.nx+(p.z-(q.z+r.z)*0.5)*p.nz)*b.m.cell
+	return out>6.0 ? _HEAD : _OPEN
+}
+
+fn _add(all: [ShoreSpan], kind: int, from, to: f32) {
+	if kind<0 { return }
+	let n = len(all)
+	if n>0&&all[n-1].kind==kind&&abs(all[n-1].to-from)<0.01 { all[n-1].to = to } else { push(all, ShoreSpan { from, to, kind }) }
+}
+
+fn _without(all: [ShoreSpan], i: int) {
+	for k in i..len(all)-1 { all[k] = all[k+1] }
+	pop(all)
+}
+
+// None is shorter than 30 metres: it goes to the longer one beside it.
+fn _merge(all: [ShoreSpan]) {
+	var i = 0
+	while i<len(all)&&len(all)>1 {
+		if all[i].to-all[i].from>=30.0 {
+			i += 1
+			continue
+		}
+		let last = i+1==len(all)
+		let j = i==0 ? 1 : last ? i-1 : all[i-1].to-all[i-1].from>=all[i+1].to-all[i+1].from ? i-1 : i+1
+		all[j].from = min(all[j].from, all[i].from)
+		all[j].to = max(all[j].to, all[i].to)
+		_without(all, i)
+		var k = 1
+		while k<len(all) {
+			if all[k].kind==all[k-1].kind {
+				all[k-1].to = all[k].to
+				_without(all, k)
+			} else { k += 1 }
+		}
+		i = 0
+	}
+}
+
+// The shores of a bank. `drawn` are those that someone has drawn there, they stay.
+fn shores(b: ShoreTown, drawn: [ShoreSpan]) -> [ShoreSpan] {
+	let long_ = b.points[len(b.points)-1].s
+	let n = max(1, _up(long_/10.0))
+	let all: [ShoreSpan] = []
+	var part = 0
+	let strait = !b.river&&!b.sea
+	let places = map(range(0, n), k => strait ? _OPEN : _place(b, (f32(k)+0.5)*long_/f32(n), long_))
+	var k = 0
+	while k<n {
+		let place = places[k]
+		var next = k+1
+		while next<n&&places[next]==place { next += 1 }
+		let from = f32(k)*long_/f32(n)
+		let to = f32(next)*long_/f32(n)
+		k = next
+		if b.river {
+			_add(all, place==_TOWN||b.natural<0 ? b.embankment : b.natural, from, to)
+		} else if strait||place==_TOWN {
+			_add(all, b.embankment, from, to)
+		} else if place==_HEAD {
+			_add(all, b.cliff, from, to)
+		} else { // beaches with cliffs between them
+			let parts = max(1, int(math.round(f64((to-from)/110.0))))
+			let sandy = tile_noise.chance(b.body, b.side, int(from))>0.35
+			var a = from
+			for i in 0..parts {
+				let shift: f32 = i+1<parts ? (tile_noise.chance(b.body, b.side, part+101)-0.5)*0.5 : 0.0
+				let end = i+1==parts ? to : a+(to-from)/f32(parts)*(1.0+shift)
+				_add(all, (i%2==0)==sandy ? b.beach : b.cliff, a, end)
+				a = end
+				part += 1
+			}
+		}
+	}
+	_merge(all)
+	let out: [ShoreSpan] = []
+	for s in all {
+		var pieces = [s]
+		for d in drawn {
+			let rest: [ShoreSpan] = []
+			for p in pieces {
+				if d.to<=p.from||d.from>=p.to {
+					push(rest, p)
+					continue
+				}
+				if d.from>p.from { push(rest, ShoreSpan { from: p.from, to: d.from, kind: p.kind }) }
+				if d.to<p.to { push(rest, ShoreSpan { from: d.to, to: p.to, kind: p.kind }) }
+			}
+			pieces = rest
+		}
+		for p in pieces { if p.to-p.from>0.5 { push(out, p) } }
+	}
+	return out
+}
+
+test "banks of a river have the land beside them" {
+	let told = [0, 0, 0, 0]
+	let all: [long] = map(told, x => long(x))
+	let m = ShoreMap { w: 40, h: 40, cell: 4.0 }
+	let made = banks([vec3(5.0, 20.0, 24.0), vec3(35.0, 20.0, 24.0)], Sea.No, m, all)
+	assert all[0]==all[2]
+	assert made[0].z==17.0
+	assert made[0].nz==-1.0
+	let cells: [u8] = array(1600, 0)
+	wet([vec3(5.0, 20.0, 24.0), vec3(35.0, 20.0, 24.0)], Sea.No, m, cells)
+	assert cells[20*40+20]==1
+	assert cells[10*40+20]==0
+}

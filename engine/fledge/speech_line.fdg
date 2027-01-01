@@ -1,0 +1,320 @@
+// Lines of speech that a game plays (engine/audio/SpeechPlayer.h): the part "speech" of audio.json, the name of the file of a recorded
+// line, and the plan of a line brought to the times of its recording.
+// GPU-TWIN: exempt — once for each recorded line.
+// SIMD: exempt — once for each recorded line.
+use encoding
+use json
+use json_values as js
+use math
+use speech
+use speech_plan
+use speech_voice
+
+struct SpokenVoice {
+	name: str
+	voice: speech_voice.SpeechVoice
+	language: int // Lang: 0 by the text, 1 Russian, 2 English
+	vary: bool
+	sound: str
+	baked: str
+	neural: str
+	speaker: int
+	style: str
+}
+
+struct SpokenBank {
+	fault: str
+	notes: [str]
+	sound: str
+	cache: int
+	voices: [SpokenVoice]
+}
+
+// ---- lines of neural voices
+
+struct LineOrder {
+	model: str // path of the .onnx
+	text: str
+	voice: speech_voice.SpeechVoice
+	language: int
+	speaker: int
+	style: str // path of the style pack of a Kokoro voice, or ""
+}
+
+struct LineMade {
+	done: bool // false: not yet
+	line: speech.Spoken?
+	fault: str
+}
+
+// Who renders lines: `open` of neural_voices.fdg, or a test.
+struct LineMaker {
+	submit: fn(LineOrder) -> long // a ticket, 0: refused
+	take: fn(long) -> LineMade    // once done, the ticket is forgotten
+	render: fn(LineOrder) -> LineMade // waits
+	close: fn()
+}
+
+const _KEYS = " preset pitch pitchRange formantScale rate breathiness roughness tilt volume whisper robot seed vary sound lang baked neural speaker style "
+
+fn read(v: json.Value) -> SpokenBank {
+	let b = SpokenBank { fault: "", notes: [], sound: "speech", cache: 64, voices: [] }
+	match v {
+		Null => return b
+		Obj(m) => { for k in keys(m) { if k!="sound"&&k!="cache"&&k!="voices" { push(b.notes, "speech: unknown key '"+k+"' (sound, cache, voices)") } } }
+		_ => {
+			b.fault = "must be an object"
+			return b
+		}
+	}
+	b.sound = js.text(v["sound"], b.sound)
+	b.cache = math.clamp(js.whole(v["cache"], b.cache), 0, 4096)
+	match v["voices"] {
+		Null => {}
+		Obj(m) => {
+			for name in keys(m) {
+				let s = new_voice(name)
+				let wrong = _voice(m[name], s)
+				if wrong!="" {
+					b.fault = "voice '"+name+"': "+wrong
+					break
+				}
+				push(b.voices, s)
+			}
+		}
+		_ => { b.fault = "\"voices\" must be an object" }
+	}
+	return b
+}
+
+// The usual voice of a man.
+fn new_voice(name: str) -> SpokenVoice {
+	let plain = speech_voice.SpeechVoice { pitch: 0.0, range: 0.0, formant: 0.0, rate: 0.0, breath: 0.0, rough: 0.0, tilt: 0.0, volume: 0.0, seed: 1, whisper: false, robot: false }
+	return SpokenVoice { name, voice: speech_voice.preset("male", plain), language: 0, vary: false, sound: "", baked: "", neural: "", speaker: 0, style: "" }
+}
+
+fn _flag(v: json.Value, other: bool) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+// Fills `s`; gives what is wrong, or "".
+fn _voice(v: json.Value, s: SpokenVoice) -> str {
+	match v {
+		Obj(m) => { for k in keys(m) { if contains(k, " ")||!contains(_KEYS, " "+k+" ") { return "unknown key '"+k+"'" } } }
+		_ => return "must be an object"
+	}
+	if js.has_key(v, "preset") {
+		let name = js.text(v["preset"], "")
+		if !contains(speech_voice.preset_names(), name) { return "unknown preset '"+name+"'" }
+		s.voice = speech_voice.preset(name, s.voice)
+	}
+	var a = s.voice
+	a.pitch = js.small(v["pitch"], a.pitch)
+	a.range = js.small(v["pitchRange"], a.range)
+	a.formant = js.small(v["formantScale"], a.formant)
+	a.rate = js.small(v["rate"], a.rate)
+	a.breath = js.small(v["breathiness"], a.breath)
+	a.rough = js.small(v["roughness"], a.rough)
+	a.tilt = js.small(v["tilt"], a.tilt)
+	a.volume = js.small(v["volume"], a.volume)
+	a.whisper = _flag(v["whisper"], a.whisper)
+	a.robot = _flag(v["robot"], a.robot)
+	if js.is_number(v["seed"]) {
+		let seed: f64 = max(-9.0e18, min(9.0e18, js.number(v["seed"], 0.0)))
+		a.seed = long(seed)&0xFFFFFFFF
+	}
+	s.voice = a
+	s.vary = _flag(v["vary"], false)
+	s.sound = js.text(v["sound"], "")
+	s.baked = js.text(v["baked"], "")
+	while ends_with(s.baked, "/") { s.baked = s.baked[0..len(s.baked)-1] }
+	s.neural = js.text(v["neural"], "")
+	if s.neural!=""&&len(s.neural)<5 { return "\"neural\" must name a .onnx model" }
+	s.speaker = math.clamp(js.whole(v["speaker"], 0), 0, 1048576)
+	s.style = js.text(v["style"], "")
+	let language = js.text(v["lang"], "auto")
+	match language {
+		"auto" => {}
+		"ru" => { s.language = 1 }
+		"en" => { s.language = 2 }
+		_ => return "unknown lang '"+language+"' (ru, en, auto)"
+	}
+	let wrong = speech_voice.wrong(s.voice)
+	return wrong=="" ? "" : "'"+wrong+"' out of range"
+}
+
+// One voice of the part "speech": for tools that change it.
+fn voice_of(v: json.Value, name: str) -> SpokenVoice! {
+	let s = new_voice(name)
+	let wrong = _voice(v, s)
+	if wrong!="" { fail(wrong) }
+	return s
+}
+
+// The name of the file of a recorded line: 16 digits of FNV-1a over the text, in which one space stands for any number of blanks.
+fn key(text: str) -> str {
+	var h: u64 = 1469598103934665603
+	var space = false
+	var begun = false
+	for c in text {
+		if c==32||c==9||c==10||c==13 {
+			space = begun
+			continue
+		}
+		if space { h = (h^32)*1099511628211 }
+		h = (h^u64(c))*1099511628211
+		space = false
+		begun = true
+	}
+	let digits = "0123456789abcdef"
+	var out = ""
+	for i in 0..16 {
+		let at = int(h>>(60-4*i)&15)
+		out += digits[at..at+1]
+	}
+	return out
+}
+
+// Time of the plan and that of the recording.
+value struct Pair {
+	plan: f32
+	real: f32
+}
+
+value struct Span {
+	from: int
+	to: int
+}
+
+const _LEAST: f32 = 0.04 // seconds of a pause in the plan
+const _QUIET = 8 // windows of a pause in the recording
+
+// Which windows of 10 ms are above 3 % of the loudest sample?
+fn _loud(samples: [i16], frames, channels, window: int) -> [bool] {
+	var peak = 1
+	for x in samples { peak = max(peak, abs(int(x))) }
+	let least = 0.03*f64(peak)
+	let out = array((frames+window-1)/window, false)
+	for w in 0..len(out) {
+		var most = 0
+		for i in w*window*channels..min(frames, (w+1)*window)*channels { most = max(most, abs(int(samples[i]))) }
+		out[w] = f64(most)>least
+	}
+	return out
+}
+
+// The `count` longest quiet runs in from..to, in their order; none if there are fewer.
+fn _pauses(loud: [bool], from, to, count: int) -> [Span] {
+	let all: [Span] = []
+	var w = from
+	while w<to {
+		var e = w
+		while e<to&&!loud[e] { e += 1 }
+		if e-w>=_QUIET { push(all, Span { from: w, to: e }) }
+		w = max(e, w+1)
+	}
+	let out: [Span] = []
+	if len(all)<count { return out }
+	// of equally long ones the first
+	let taken = array(len(all), false)
+	for i in 0..count {
+		var best = -1
+		for k in 0..len(all) { if !taken[k]&&(best<0||all[k].to-all[k].from>all[best].to-all[best].from) { best = k } }
+		taken[best] = true
+	}
+	for k in 0..len(all) { if taken[k] { push(out, all[k]) } }
+	return out
+}
+
+fn _anchors(samples: [i16], channels, rate: int, phones: [speech_plan.SpeechPhone], seconds, total: f32) -> [Pair] {
+	let frames = len(samples)/channels
+	let window = max(1, rate/100)
+	let loud = _loud(samples, frames, channels, window)
+	var from = 0
+	var to = len(loud)
+	while from<to&&!loud[from] { from += 1 }
+	while to>from&&!loud[to-1] { to -= 1 }
+	let step = f32(window)/f32(rate)
+	let v0 = f32(from)*step
+	let v1 = min(total, f32(to)*step)
+	var p0: f32 = -1.0
+	var p1: f32 = 0.0
+	for p in phones {
+		if p.sound==0 { continue }
+		if p0<0.0 { p0 = p.start }
+		p1 = p.start+p.seconds
+	}
+	if p0<0.0||p1<=p0||v1<=v0 { return [Pair { plan: 0.0, real: 0.0 }, Pair { plan: max(seconds, f32(0.001)), real: total }] }
+	let gaps: [Pair] = [] // begin and end in the plan
+	for p in phones { if p.sound==0&&p.start>p0&&p.start+p.seconds<p1&&p.seconds>=_LEAST { push(gaps, Pair { plan: p.start, real: p.start+p.seconds }) } }
+	let out: [Pair] = []
+	if p0>0.0 { push(out, Pair { plan: 0.0, real: 0.0 }) }
+	push(out, Pair { plan: p0, real: v0 })
+	let found = _pauses(loud, from, to, len(gaps))
+	for i in 0..len(found) {
+		push(out, Pair { plan: gaps[i].plan, real: f32(found[i].from)*step })
+		push(out, Pair { plan: gaps[i].real, real: f32(found[i].to)*step })
+	}
+	push(out, Pair { plan: p1, real: v1 })
+	if seconds>p1 { push(out, Pair { plan: seconds, real: total }) }
+	return out
+}
+
+fn _moved(list: [Pair], t, total: f32) -> f32 {
+	if t<=list[0].plan { return math.clamp(list[0].real, 0.0, total) }
+	for i in 1..len(list) {
+		let a = list[i-1]
+		let b = list[i]
+		if t<=b.plan { return math.clamp(b.plan>a.plan ? a.real+(t-a.plan)*(b.real-a.real)/(b.plan-a.plan) : b.real, 0.0, total) }
+	}
+	return math.clamp(list[len(list)-1].real, 0.0, total)
+}
+
+// Brings `times` of the plan to those of the recording: the span of the voice onto that of the plan, and its pauses onto the longest quiet
+// runs. `seconds` is the length of the plan. Phones that are a pause have the sound 0.
+fn align(samples: [i16], channels, rate: int, phones: [speech_plan.SpeechPhone], seconds: f32, times: [f32]) {
+	let total = f32(len(samples)/channels)/f32(rate)
+	let list = _anchors(samples, channels, rate, phones, seconds, total)
+	for i in 0..len(times) { times[i] = _moved(list, times[i], total) }
+}
+
+value struct SpokenKey {
+	key: long // of the line in the list of rendered ones
+	voice: speech_voice.SpeechVoice // of the character
+}
+
+fn _step(h, x: u64) -> u64 = (h^x)*1099511628211
+
+fn _real(h: u64, x: f32) -> u64 = _step(h, encoding.f32_bits(f64(x)))
+
+fn _bits(h: u64, s: str) -> u64 {
+	var out = h
+	for c in s { out = (out^u64(c))*1099511628211 }
+	return (out^u64(len(s)))*1099511628211
+}
+
+// The voice in which a character says a line (`character` 0: nobody in particular), and the key of the line.
+fn spoken(v: speech_voice.SpeechVoice, language: int, vary: bool, character: long, neural: str, speaker: int, style, text: str) -> SpokenKey {
+	var a = v
+	if character!=0 {
+		if vary { a = speech_voice.varied(v, character) } else { a.seed ^= long(u64(character)*2654435761)&0xFFFFFFFF }
+	}
+	var h: u64 = 1469598103934665603
+	h = _real(h, a.pitch)
+	h = _real(h, a.range)
+	h = _real(h, a.formant)
+	h = _real(h, a.rate)
+	h = _real(h, a.breath)
+	h = _real(h, a.rough)
+	h = _real(h, a.tilt)
+	h = _real(h, a.volume)
+	h = _step(h, u64(a.seed))
+	h = _step(h, u64(language*4+(a.whisper ? 2 : 0)+(a.robot ? 1 : 0)))
+	if neural!="" { h = _bits(_step(_bits(h, neural), u64(speaker)), style) }
+	h = _bits(h, text)
+	h ^= h>>29
+	return SpokenKey { key: long(h&0x7FFFFFFFFFFFFFFF), voice: a }
+}

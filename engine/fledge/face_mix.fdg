@@ -1,0 +1,276 @@
+// The face of a person as 52 channels between 0 and 1: what tracking, a mood and speech want, one over the other, smoothed over time
+// (engine/character/vivid/Face.h). A mixer is two lists of LAYERS*CHANNELS, the wishes and whether there is one, and the weights of the layers.
+use math
+
+extern fn expm1f(x: f32) -> f32
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const CHANNELS = 52
+const TRACKING = 0
+const MOOD = 1
+const SPEECH = 2
+const LAYERS = 3
+
+// The order is that of the names of ARKit.
+let _names = [
+	"browDownLeft", "browDownRight", "browInnerUp", "browOuterUpLeft", "browOuterUpRight", "cheekPuff", "cheekSquintLeft", "cheekSquintRight",
+	"eyeBlinkLeft", "eyeBlinkRight", "eyeLookDownLeft", "eyeLookDownRight", "eyeLookInLeft", "eyeLookInRight", "eyeLookOutLeft", "eyeLookOutRight",
+	"eyeLookUpLeft", "eyeLookUpRight", "eyeSquintLeft", "eyeSquintRight", "eyeWideLeft", "eyeWideRight", "jawForward", "jawLeft", "jawOpen", "jawRight",
+	"mouthClose", "mouthDimpleLeft", "mouthDimpleRight", "mouthFrownLeft", "mouthFrownRight", "mouthFunnel", "mouthLeft", "mouthLowerDownLeft",
+	"mouthLowerDownRight", "mouthPressLeft", "mouthPressRight", "mouthPucker", "mouthRight", "mouthRollLower", "mouthRollUpper", "mouthShrugLower",
+	"mouthShrugUpper", "mouthSmileLeft", "mouthSmileRight", "mouthStretchLeft", "mouthStretchRight", "mouthUpperUpLeft", "mouthUpperUpRight",
+	"noseSneerLeft", "noseSneerRight", "tongueOut"
+]
+
+const BROW_DOWN = 0 // the left one of two, the right one follows
+const BROW_INNER = 2
+const BROW_OUTER = 3
+const CHEEK = 6
+const BLINK = 8
+const LOOK_DOWN = 10
+const LOOK_IN = 12
+const LOOK_OUT = 14
+const LOOK_UP = 16
+const SQUINT = 18
+const WIDE = 20
+const JAW_FORWARD = 22
+const JAW = 24
+const CLOSE = 26
+const FROWN = 29
+const FUNNEL = 31
+const LOWER = 33
+const PRESS = 35
+const PUCKER = 37
+const SHRUG = 41
+const SMILE = 43
+const STRETCH = 45
+const UPPER = 47
+const SNEER = 49
+
+// What one shape of a face does with a channel, `both`: with the right one after it too.
+value struct FacePart {
+	shape, channel, both: int
+	amount: f32
+}
+
+const HAPPY = 1
+const SAD = 2
+const ANGRY = 3
+const SURPRISE = 4
+const DISGUST = 5
+const FEAR = 6
+
+// In the order of the shapes.
+let _moods = [
+	FacePart { shape: HAPPY, channel: SMILE, both: 1, amount: 0.9 }, FacePart { shape: HAPPY, channel: CHEEK, both: 1, amount: 0.4 },
+	FacePart { shape: SAD, channel: BROW_INNER, both: 0, amount: 0.75 }, FacePart { shape: SAD, channel: FROWN, both: 1, amount: 0.8 },
+	FacePart { shape: ANGRY, channel: BROW_DOWN, both: 1, amount: 0.85 }, FacePart { shape: ANGRY, channel: SQUINT, both: 1, amount: 0.4 },
+	FacePart { shape: ANGRY, channel: PRESS, both: 1, amount: 0.35 }, FacePart { shape: SURPRISE, channel: BROW_INNER, both: 0, amount: 0.9 },
+	FacePart { shape: SURPRISE, channel: BROW_OUTER, both: 1, amount: 0.75 }, FacePart { shape: SURPRISE, channel: WIDE, both: 1, amount: 0.8 },
+	FacePart { shape: SURPRISE, channel: JAW, both: 0, amount: 0.45 }, FacePart { shape: DISGUST, channel: SNEER, both: 1, amount: 0.8 },
+	FacePart { shape: DISGUST, channel: UPPER, both: 1, amount: 0.45 }, FacePart { shape: FEAR, channel: WIDE, both: 1, amount: 0.85 },
+	FacePart { shape: FEAR, channel: BROW_INNER, both: 0, amount: 0.7 }, FacePart { shape: FEAR, channel: STRETCH, both: 1, amount: 0.6 }
+]
+
+// Shapes of the mouth in speech; 0 is silence.
+const AA = 1
+const EE = 2
+const OH = 3
+const FV = 4
+const MBP = 5
+const MOUTHS = 6
+
+let _mouths = [
+	FacePart { shape: AA, channel: JAW, both: 0, amount: 0.95 }, FacePart { shape: AA, channel: FUNNEL, both: 0, amount: 0.15 },
+	FacePart { shape: EE, channel: STRETCH, both: 1, amount: 0.7 }, FacePart { shape: EE, channel: JAW, both: 0, amount: 0.25 },
+	FacePart { shape: OH, channel: FUNNEL, both: 0, amount: 0.85 }, FacePart { shape: OH, channel: PUCKER, both: 0, amount: 0.65 },
+	FacePart { shape: OH, channel: JAW, both: 0, amount: 0.45 }, FacePart { shape: FV, channel: LOWER, both: 1, amount: 0.65 },
+	FacePart { shape: FV, channel: PRESS, both: 1, amount: 0.4 }, FacePart { shape: MBP, channel: CLOSE, both: 0, amount: 1.0 },
+	FacePart { shape: MBP, channel: PRESS, both: 1, amount: 0.6 }
+]
+
+// Faces to try a character with. The last one, talk, moves the mouth.
+let _tries = ["idle", "smile", "laugh", "surprise", "anger", "sad", "disgust", "talk"]
+const TALK = 7
+
+let _faces = [
+	FacePart { shape: 1, channel: SMILE, both: 1, amount: 0.75 }, FacePart { shape: 1, channel: CHEEK, both: 1, amount: 0.4 },
+	FacePart { shape: 1, channel: SQUINT, both: 1, amount: 0.2 }, FacePart { shape: 2, channel: SMILE, both: 1, amount: 1.0 },
+	FacePart { shape: 2, channel: JAW, both: 0, amount: 0.45 }, FacePart { shape: 2, channel: CHEEK, both: 1, amount: 0.7 },
+	FacePart { shape: 2, channel: SQUINT, both: 1, amount: 0.55 }, FacePart { shape: 2, channel: UPPER, both: 1, amount: 0.3 },
+	FacePart { shape: 3, channel: BROW_INNER, both: 0, amount: 0.9 }, FacePart { shape: 3, channel: BROW_OUTER, both: 1, amount: 0.8 },
+	FacePart { shape: 3, channel: WIDE, both: 1, amount: 0.8 }, FacePart { shape: 3, channel: JAW, both: 0, amount: 0.35 },
+	FacePart { shape: 3, channel: FUNNEL, both: 0, amount: 0.25 }, FacePart { shape: 4, channel: BROW_DOWN, both: 1, amount: 0.9 },
+	FacePart { shape: 4, channel: SQUINT, both: 1, amount: 0.45 }, FacePart { shape: 4, channel: SNEER, both: 1, amount: 0.5 },
+	FacePart { shape: 4, channel: PRESS, both: 1, amount: 0.5 }, FacePart { shape: 4, channel: JAW_FORWARD, both: 0, amount: 0.2 },
+	FacePart { shape: 5, channel: BROW_INNER, both: 0, amount: 0.75 }, FacePart { shape: 5, channel: FROWN, both: 1, amount: 0.7 },
+	FacePart { shape: 5, channel: LOWER, both: 1, amount: 0.2 }, FacePart { shape: 5, channel: LOOK_DOWN, both: 1, amount: 0.3 },
+	FacePart { shape: 5, channel: SHRUG, both: 0, amount: 0.3 }, FacePart { shape: 6, channel: SNEER, both: 1, amount: 0.85 },
+	FacePart { shape: 6, channel: UPPER, both: 1, amount: 0.6 }, FacePart { shape: 6, channel: BROW_DOWN, both: 1, amount: 0.5 },
+	FacePart { shape: 6, channel: CHEEK, both: 1, amount: 0.4 }
+]
+
+let _phrase = [AA, OH, EE, FV, MBP]
+
+fn names() -> [str] {
+	let out: [str] = []
+	for n in _names { push(out, n) }
+	return out
+}
+
+fn name(channel: int) -> str = _names[channel]
+
+// The number of the channel with this name, or -1.
+fn channel(s: [u8], from, to: int) -> int {
+	for i in 0..CHANNELS {
+		let n = _names[i]
+		if len(n)!=to-from||n[0]!=s[from] { continue }
+		var k = 1
+		while k<len(n)&&n[k]==s[from+k] { k += 1 }
+		if k==len(n) { return i }
+	}
+	return -1
+}
+
+fn finite(x: f32) -> bool = x-x==f32(0.0)
+
+fn unit(x: f32) -> f32 = min(max(x, f32(0.0)), f32(1.0))
+
+// 0 to 1 without a jerk at the ends.
+fn ease(x: f32) -> f32 = x*x*(f32(3.0)-f32(2.0)*x)
+
+fn clear(wishes: [f32], there: [u8], layer: int) {
+	for i in CHANNELS*layer..CHANNELS*(layer+1) { wishes[i] = 0.0 }
+	for i in CHANNELS*layer..CHANNELS*(layer+1) { there[i] = 0 }
+}
+
+fn wish(wishes: [f32], there: [u8], layer, channel: int, x: f32) {
+	if !finite(x) { return }
+	wishes[CHANNELS*layer+channel] = unit(x)
+	there[CHANNELS*layer+channel] = 1
+}
+
+// A mood or a shape of the mouth as the only wish of its layer.
+fn show(wishes: [f32], there: [u8], layer, shape: int, amount: f32) {
+	clear(wishes, there, layer)
+	let w = unit(amount)
+	for i in 0..(layer==MOOD ? len(_moods) : len(_mouths)) {
+		let p = layer==MOOD ? _moods[i] : _mouths[i]
+		if p.shape>shape { break }
+		if p.shape<shape { continue }
+		let at = CHANNELS*layer+p.channel
+		wishes[at] = p.amount*w
+		there[at] = 1
+		if p.both!=0 {
+			wishes[at+1] = p.amount*w
+			there[at+1] = 1
+		}
+	}
+}
+
+// Several shapes of the mouth at once.
+fn speak(wishes: [f32], there: [u8], mouths: [f32], amount: f32) {
+	let k = unit(amount)
+	clear(wishes, there, SPEECH)
+	let at = CHANNELS*SPEECH
+	for p in _mouths {
+		let w = unit(mouths[p.shape])*k
+		if w<=f32(0.0) { continue }
+		let c = at+p.channel
+		wishes[c] += p.amount*w
+		there[c] = 1
+		if p.both!=0 {
+			wishes[c+1] += p.amount*w
+			there[c+1] = 1
+		}
+	}
+	for c in at..at+CHANNELS { wishes[c] = min(wishes[c], f32(1.0)) }
+}
+
+// Brings the face nearer to what the layers want, or at once with `seconds` below 0.
+fn mix(wishes: [f32], there: [u8], weights: [f32], seconds, response: f32, face: [f32]) {
+	let part = seconds<f32(0.0)||response==f32(0.0) ? f32(1.0) : -expm1f(-seconds/response)
+	let whole = seconds<f32(0.0)
+	for i in 0..CHANNELS {
+		var x: f32 = 0.0
+		for layer in 0..LAYERS {
+			let at = CHANNELS*layer+i
+			if there[at]!=0&&weights[layer]>f32(0.0) { x += (wishes[at]-x)*weights[layer] }
+		}
+		face[i] = whole ? x : face[i]+(x-face[i])*part
+	}
+}
+
+// The way from a to b as std::lerp goes it: exact at both ends.
+fn _between(a, b, t: f32) -> f32 {
+	if (a<=f32(0.0)&&b>=f32(0.0))||(a>=f32(0.0)&&b<=f32(0.0)) { return t*b+(f32(1.0)-t)*a }
+	if t==f32(1.0) { return b }
+	let x = a+t*(b-a)
+	return (t>f32(1.0))==(b>a) ? (b<x ? x : b) : (x<b ? x : b)
+}
+
+// How far a shape of the mouth moves a channel when a face says it.
+fn _said(mouth, channel: int) -> f32 {
+	for p in _mouths {
+		if p.shape==mouth&&p.channel==channel { return p.amount*f32(0.55) }
+	}
+	return 0.0
+}
+
+fn can_try(name: str) -> bool {
+	for n in _tries { if n==name { return true } }
+	return false
+}
+
+// One of the faces to try. False for one that is not known.
+fn try_face(name: str, time: f32, out: [f32]) -> bool {
+	for i in 0..CHANNELS { out[i] = 0.0 }
+	var which = name=="" ? 0 : -1
+	for i in 0..len(_tries) {
+		if _tries[i]==name { which = i }
+	}
+	if which<0 { return false }
+	if which<TALK {
+		for p in _faces {
+			if p.shape!=which { continue }
+			for c in p.channel..p.channel+p.both+1 { out[c] = p.amount }
+		}
+		return true
+	}
+	// the mouth goes from shape to shape, so the jaw does not jump between syllables
+	if !finite(time)||time<f32(0.0) { return true }
+	let phase = fmodf(time, 1.25)*f32(4.0)
+	let from = _phrase[int(phase)%len(_phrase)]
+	let to = _phrase[(int(phase)+1)%len(_phrase)]
+	let way = ease(phase-floor(phase))
+	for p in _mouths {
+		if p.shape!=from&&p.shape!=to { continue }
+		let x = _between(_said(from, p.channel), _said(to, p.channel), way)
+		out[p.channel] = x
+		if p.both!=0 { out[p.channel+1] = x }
+	}
+	out[BROW_INNER] = 0.08
+	return true
+}
+
+// The change from one face to another: the cheeks and the lids are a little late.
+fn cross(from, to: [f32], since: f32, out: [f32]) {
+	for i in 0..CHANNELS {
+		let late: f32 = i==CHEEK||i==CHEEK+1 ? 0.035 : i==SQUINT||i==SQUINT+1 ? 0.055 : 0.0
+		out[i] = _between(from[i], to[i], ease(unit((since-late)/f32(0.36))))
+	}
+}
+
+test "speech is over a mood" {
+	let wishes = array(CHANNELS*LAYERS, f32(0.0))
+	let there: [u8] = array(CHANNELS*LAYERS, 0)
+	let face = array(CHANNELS, f32(0.0))
+	assert _names[SMILE]=="mouthSmileLeft"&&_names[SNEER+1]=="noseSneerRight"&&_names[JAW]=="jawOpen"&&_names[PRESS]=="mouthPressLeft"
+	assert _names[UPPER]=="mouthUpperUpLeft"&&_names[STRETCH]=="mouthStretchLeft"&&_names[FROWN]=="mouthFrownLeft"&&_names[LOWER]=="mouthLowerDownLeft"
+	assert _names[SHRUG]=="mouthShrugLower"&&_names[PUCKER]=="mouthPucker"&&_names[FUNNEL]=="mouthFunnel"&&_names[CLOSE]=="mouthClose"&&_names[WIDE]=="eyeWideLeft"
+	show(wishes, there, MOOD, SURPRISE, 1.0)
+	show(wishes, there, SPEECH, AA, 1.0)
+	mix(wishes, there, [f32(1.0), 1.0, 1.0], -1.0, 0.075, face)
+	assert face[JAW]==f32(0.95)&&face[WIDE+1]==f32(0.8)&&face[SMILE]==f32(0.0)
+	assert try_face("talk", 0.3, face)&&face[BROW_INNER]==f32(0.08)&&!try_face("cry", 0.0, face)
+}

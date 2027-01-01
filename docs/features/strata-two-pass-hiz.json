@@ -95,7 +95,7 @@
     "engine/gfx/vulkan/VkCompute.cpp",
     "engine/gfx/vulkan/VkDevice.h",
     "engine/gfx/vulkan/VkResources.cpp",
-    "engine/render/GpuOcclusionVulkan.h",
+    "engine/compute/shaders/scene_occlusion.fdg",
     "engine/render/GpuOwnedMemory.h",
     "engine/render/GpuSceneDrawCommands.h",
     "engine/render/GpuTwoPassOcclusion.h",

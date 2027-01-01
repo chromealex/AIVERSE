@@ -128,9 +128,9 @@ void scripts() {
         std::ifstream file("engine/assets/ui/lib/meta.lua");
         CHECK(file);
         std::string meta{std::istreambuf_iterator<char>(file), {}};
-        const auto end = meta.find("local function deepcopy");
+        const auto end = meta.find("-- ------------------------------------------------------------------ profile");
         CHECK(end != std::string::npos);
-        execute(state, "rmlui={contexts={}}; game={}; print=function() end", "=env");
+        execute(state, "_menus={}; game={}; print=function() end", "=env");
         lua_pushcfunction(state, uiEventCall);
         lua_setglobal(state, "_nemiPulseEvent");
         execute(state, meta.substr(0, end), "@engine/ui/lib/meta.lua");

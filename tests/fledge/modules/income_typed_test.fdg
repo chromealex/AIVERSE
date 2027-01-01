@@ -1,0 +1,39 @@
+use game/income_typed as income
+use game/match_run as run
+use game/match_setup as setup
+use game/native_registry as reg
+use game/native
+use game/num
+use game/project_modules as mods
+use game/sides
+
+fn _install(x:reg.Context) -> native.Entry! =
+	income.install(x.r,x.s,x.id,x.config,x.map_,x.placed,x.command)?
+
+fn _play(typed:bool) -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""nativeModules"":[{""id"":""income"",""config"":{""amount"":2.5}}]}"
+	if !typed { return setup.begin(wish)?.run }
+	let defs = [reg.Definition {id:"income",version:1,create:_install}]
+	return setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,defs))?.run
+}
+
+test "typed income grants on tick zero and reads the v1 archive without a live owner" {
+	let old = _play(false)?
+	let typed = _play(true)?
+	let g = typed.g
+	assert has(g.core.native.encoded,"income")&&!has(g.core.native.legacy_ticks,"income")
+	assert run.apply_data(typed,"lua:income",[])!=run.EditResult.Ok
+	for i in 0..21 { assert run.step(old)&&run.step(typed) }
+	assert sides.of(g,g.player_economy,1).stock[0]==num.of(22)
+	let saved = run.write(old)
+	assert str(saved)==str(run.write(typed))&&run.checksum(old)==run.checksum(typed)
+	assert run.step(typed)&&run.read(typed,saved)==""
+	let fields = old.g.core.native.entries[0].fields
+	for key in ["amount","resource"] {
+		fields[key]++
+		assert run.read(typed,run.write(old))!=""
+		assert str(run.write(typed))==str(saved)
+		fields[key]--
+	}
+}

@@ -82,7 +82,7 @@ Branch `agent-mechanics-audit` added 23 packages for the gaps the code audit con
 CTest `library_policy_mechanics`; registration script `tools/skills/policy_packages.py`): traversal-moves,
 follow-camera, nav-links, volume-nav, structure-destruction, portals-rewind, item-affixes, quest-journal,
 wounds-disease, herds-taming, colonist-relations, utility-networks, railways, city-policy, transit-schedules,
-tactics-levels, diplomacy, turn-search, hero-match, watercraft, secret-state, lip-sync, touch-accessibility.
+tactics-levels, diplomacy, hero-match, watercraft, secret-state, lip-sync, touch-accessibility.
 Search them with `python3 tools/skills/catalog.py search <words>`.
 
 Still open after them (re-check before reuse): mission/tutorial campaigns as data (R3, the only `planned` area);

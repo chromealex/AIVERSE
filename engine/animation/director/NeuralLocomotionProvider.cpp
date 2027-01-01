@@ -1,40 +1,39 @@
 // SYNAPSE N5: neural locomotion provider. The network runs in NeuralSession (CPU reference / GPU twin of
-// NeuralOps.h); this file is sampling, phase integration and clip assembly (per frame control code, presentation data),
-// outside the GPU twin rule.
+// NeuralOps.h); what goes in and comes out for a pose is engine/fledge/neural_walk.fdg. This file reads the clips and files and
+// runs the frames (per frame control code, presentation data), outside the GPU twin rule.
 #include "engine/animation/director/NeuralLocomotionProvider.h"
 
 #include "ClipBake.h"
-#include "engine/data/Json.h"
+#include "engine/data/fledge/FileBytes.h"
 #include "engine/neural/OnnxReader.h"
+#include "engine/render/PoseCalls.h"
 
-#include <cmath>
 #include <fstream>
 #include <sstream>
 
 namespace nemi::neural {
 namespace ad = animation::director;
 
-static constexpr float kTwoPi = 6.28318530717958647692f;
+using namespace fledge::detail;
 
 std::string LocomotionSpec::toJson() const {
-    Json j = Json::object();
-    Json a = Json::array(), t = Json::array();
-    for (const auto& n : joints) a.push(Json::string(n));
-    for (const auto& n : translationJoints) t.push(Json::string(n));
-    j.set("joints", a);
-    j.set("translationJoints", t);
-    j.set("speedScale", Json::number(double(speedScale), 6));
-    return j.dump();
+    const ThreadMemory memory;
+    return Json::parse(text(nemi_fdg_neural_walk_write(GivenTexts(joints), GivenTexts(translationJoints), speedScale))).dump();
 }
 
 bool LocomotionSpec::fromJson(const std::string& text, LocomotionSpec& out, std::string& error) {
     try {
-        const Json j = Json::parse(text);
+        const Paper paper(Json::parse(text));
+        const ThreadMemory memory;
         out = {};
-        for (const Json& n : j["joints"].items()) out.joints.push_back(n.str());
-        for (const Json& n : j["translationJoints"].items()) out.translationJoints.push_back(n.str());
-        out.speedScale = float(j["speedScale"].toDouble(4.0));
-        if (out.joints.empty() || out.speedScale <= 0) { error = "sidecar needs joints and a positive speedScale"; return false; }
+        fl_arr_u8 bytes{};
+        if (!worked(bytes, error, [&](auto* to) { return nemi_fdg_neural_walk_read(PAPER(paper), to); })) return false;
+        Reading r(bytes);
+        for (auto* list : {&out.joints, &out.translationJoints}) {
+            list->resize(r.count());
+            for (std::string& name : *list) name = r.word();
+        }
+        r.number(out.speedScale);
         return true;
     } catch (const std::exception& e) {
         error = std::string("sidecar: ") + e.what();
@@ -48,25 +47,21 @@ static int findNode(const render::Model& m, const std::string& name) {
     return -1;
 }
 
-static bool resolveSpec(const render::Model& m, const LocomotionSpec& spec, std::vector<int>& rot, std::vector<int>& tr,
-                        std::string& error) {
-    rot.clear();
-    tr.clear();
-    for (const auto& n : spec.joints) {
-        rot.push_back(findNode(m, n));
-        if (rot.back() < 0) { error = "joint '" + n + "' not found in the skeleton"; return false; }
-    }
-    for (const auto& n : spec.translationJoints) {
-        tr.push_back(findNode(m, n));
-        if (tr.back() < 0) { error = "translation joint '" + n + "' not found in the skeleton"; return false; }
-    }
+// The nodes of the joints: first those that turn, then those that move.
+static bool resolveSpec(const render::Model& m, const LocomotionSpec& spec, std::vector<int>& joints, std::string& error) {
+    GivenTexts nodes;
+    for (const auto& n : m.nodes) nodes.list.push_back(given(n.name));
+    const ThreadMemory memory;
+    fl_arr_int list{};
+    if (!worked(list, error, [&](auto* to) { return nemi_fdg_neural_walk_joints(GivenTexts(spec.joints), GivenTexts(spec.translationJoints), nodes, to); })) return false;
+    joints.assign(list.ptr, list.ptr + list.len);
     return true;
 }
 
 bool locomotionDataset(const render::Model& m, const std::vector<LocomotionClip>& clips, const LocomotionSpec& spec,
                        uint32_t samples, NeuralDataset& out, std::string& error) {
-    std::vector<int> rot, tr;
-    if (!resolveSpec(m, spec, rot, tr, error)) return false;
+    std::vector<int> joints;
+    if (!resolveSpec(m, spec, joints, error)) return false;
     render::Pose bind, pose;
     render::bindPose(m, bind);
     std::vector<float> obs(3), act(spec.outputs());
@@ -77,17 +72,9 @@ bool locomotionDataset(const render::Model& m, const std::vector<LocomotionClip>
             const float phase = float(k) / float(samples);
             pose = bind;
             render::sampleClip(*c.clip, phase * c.clip->duration, pose, 1.f);
-            obs = {c.speed / spec.speedScale, std::sin(kTwoPi * phase), std::cos(kTwoPi * phase)};
-            size_t o = 0;
-            for (int n : rot) {
-                render::quat q = render::qnormalize(pose[size_t(n)].r);
-                if (render::dot(q, bind[size_t(n)].r) < 0) q = {-q.x, -q.y, -q.z, -q.w};   // one hemisphere
-                act[o++] = q.x; act[o++] = q.y; act[o++] = q.z; act[o++] = q.w;
-            }
-            for (int n : tr) {
-                act[o++] = pose[size_t(n)].t.x; act[o++] = pose[size_t(n)].t.y; act[o++] = pose[size_t(n)].t.z;
-            }
-            act[o] = 1.f / c.clip->duration;   // cycles per second
+            const SmallMemory memory;
+            nemi_fdg_neural_walk_ask(c.speed, spec.speedScale, phase, items(std::span(obs)));
+            nemi_fdg_neural_walk_example(render::rows(pose), render::rows(bind), items(std::span(joints)), int(spec.joints.size()), c.clip->duration, items(std::span(act)));
             if (!out.add(k, uint32_t(episode), episode, 0.f, obs, act)) { error = "dataset row size mismatch"; return false; }
         }
         ++episode;
@@ -132,8 +119,8 @@ static ad::MotionResult generateLocomotion(const std::function<std::string(const
         r.error = "providerParams.model: " + (error.empty() ? std::string("sidecar .onnx.json not found") : error);
         return r;
     }
-    std::vector<int> rot, tr;
-    if (!resolveSpec(m, spec, rot, tr, error)) { r.error = error; return r; }
+    std::vector<int> joints;
+    if (!resolveSpec(m, spec, joints, error)) { r.error = error; return r; }
     NeuralModel graph;
     if (!loadOnnxFile(file, graph, error)) { r.error = "providerParams.model: " + error; return r; }
     if (graph.inputs.size() != 1 || graph.outputs.empty()) { r.error = "locomotion model needs one input and one output"; return r; }
@@ -171,26 +158,21 @@ static ad::MotionResult generateLocomotion(const std::function<std::string(const
             const float a = std::max(0.f, t - dt * .5f), b = std::min(s.duration, t + dt * .5f);
             speed = b > a ? (ad::rootDistanceAt(s.root, s.duration, b) - ad::rootDistanceAt(s.root, s.duration, a)) / (b - a) : 0.f;
         }
-        in[0] = speed / spec.speedScale;
-        in[1] = std::sin(kTwoPi * phase);
-        in[2] = std::cos(kTwoPi * phase);
+        {
+            const SmallMemory memory;
+            nemi_fdg_neural_walk_ask(speed, spec.speedScale, phase, items(in));
+        }
         if (!session.run()) { r.error = "locomotion model: " + session.lastError(); return r; }
         std::span<const float> y = session.output(graph.outputs[0].name);
         pose = bind;
-        size_t o = 0;
-        for (int n : rot) { pose[size_t(n)].r = render::qnormalize({y[o], y[o + 1], y[o + 2], y[o + 3]}); o += 4; }
-        for (int n : tr) { pose[size_t(n)].t = {y[o], y[o + 1], y[o + 2]}; o += 3; }
-        const float rate = std::max(0.f, y[o]);
+        const SmallMemory memory;
+        const float rate = nemi_fdg_neural_walk_take(items(y), items(std::span(joints)), int(spec.joints.size()), render::rows(pose));
         if (s.root.enabled && rootBone >= 0) {
             const ad::RootSample root = ad::sampleRoot(s, t);
-            auto& rp = pose[size_t(rootBone)];
-            const auto& rb = bind[size_t(rootBone)];
-            rp.t = {rb.t.x + root.position.x, rp.t.y + root.position.y, rb.t.z + root.position.z};
-            rp.r = render::qnormalize(render::quat::axisAngle({0, 1, 0}, root.yaw) * rp.r);
+            nemi_fdg_neural_walk_lead(render::rows(pose), render::rows(bind), rootBone, render::given(root.position), root.yaw);
         }
         out[f] = pose;
-        phase += rate * dt;
-        phase -= std::floor(phase);
+        phase = nemi_fdg_neural_walk_on(phase, rate, dt);
         if (progress) progress->set(float(f + 1) / float(frames));
     }
     r.clip = ad::posesToClip(s.name, s.duration, s.fps, m, bind, out);

@@ -1,11 +1,10 @@
 #pragma once
-#include "GridFields.h"
-#include "GridVolume.h"
+#include "engine/compute/shaders/generated/cell_fields.h"
+#include "engine/fledge/Grid.h"
 #include "engine/spatial/GpuComputeKernel.h"
-#include "engine/spatial/GpuFixedPoint.h"
-#include <optional>
 
 namespace nemi::lib {
+using fledge::GridConnectivity, fledge::GridVolume, fledge::VolumeConnectivity, fledge::validGrid;
 
 // GPU twins of the exact grid fields (Vulkan, GLES 3.1, Metal), bit-identical to
 // the CPU references:
@@ -20,133 +19,6 @@ namespace nemi::lib {
 //    volume of depth 1): BFS hop distance and component labels are unique
 //    (shortest hop count; the CPU labels a component with its smallest cell
 //    index), so min-relaxation passes until nothing changes reproduce them.
-// GPU-TWIN: exempt — gridWatershed: its key (bottleneck, hops, label) is not
-// monotone under extension (a smaller bottleneck can carry more hops), so only
-// the priority order of the CPU flood defines the result; an exact parallel
-// version needs one round per distinct key. It stays on the CPU.
-
-namespace gpu_grid_detail {
-inline constexpr char kEdtRows[]=R"S(
-    uint w=p.info.x,h=p.info.y,invert=p.info.z;
-    if(i>=h)return;
-    uint row=i*w;
-    int count=0;
-    for(uint q=0u;q<w;++q){
-        bool seed=(seeds[row+q]!=0u)!=(invert!=0u);
-        if(!seed)continue;                       // f[q] infinite
-        int boundary=0;
-        while(count>0){
-            int pp=sites[row+uint(count-1)];
-            int x=int(q),y=pp;
-            int num=x*x-y*y,den=2*(x-y);         // f[q] = f[p] = 0 on the first pass
-            boundary=num>=0?(num+den-1)/den:-((-num)/den);
-            if(boundary>starts[row+uint(count-1)])break;
-            --count;
-        }
-        if(count==0)boundary=0;
-        if(boundary>=int(w))continue;
-        sites[row+uint(count)]=int(q);starts[row+uint(count)]=boundary;++count;
-    }
-    int k=0;
-    for(uint x=0u;x<w;++x){
-        if(count==0){mid[row+x]=-1;continue;}
-        while(k+1<count&&starts[row+uint(k+1)]<=int(x))++k;
-        int delta=int(x)-sites[row+uint(k)];
-        mid[row+x]=delta*delta;
-    }
-)S";
-// Column pass: f = row result (-1 infinite), output int64 (infinite = INT64_MAX).
-inline constexpr char kEdtCols[]=R"S(
-    uint w=p.info.x,h=p.info.y;
-    if(i>=w)return;
-    uint col=i*h;                                // scratch line of this column
-    int count=0;
-    for(uint q=0u;q<h;++q){
-        int fq=mid[q*w+i];
-        if(fq<0)continue;
-        int boundary=0;
-        while(count>0){
-            int pp=sites[col+uint(count-1)];
-            int x=int(q),y=pp;
-            int num=fq+x*x-mid[uint(pp)*w+i]-y*y,den=2*(x-y);
-            boundary=num>=0?(num+den-1)/den:-((-num)/den);
-            if(boundary>starts[col+uint(count-1)])break;
-            --count;
-        }
-        if(count==0)boundary=0;
-        if(boundary>=int(h))continue;
-        sites[col+uint(count)]=int(q);starts[col+uint(count)]=boundary;++count;
-    }
-    int k=0;
-    for(uint y=0u;y<h;++y){
-        if(count==0){res[y*w+i]=uvec2(0xffffffffu,0x7fffffffu);continue;}
-        while(k+1<count&&starts[col+uint(k+1)]<=int(y))++k;
-        int delta=int(y)-sites[col+uint(k)];
-        res[y*w+i]=uvec2(uint(mid[uint(sites[col+uint(k)])*w+i]+delta*delta),0u);
-    }
-)S";
-// Signed field: inside cells take the negated distance to the outside.
-inline constexpr char kSigned[]=R"S(
-    if(i>=p.info.x)return;
-    if(seeds[i]!=0u)outside[i]=xNeg(inside[i]);
-)S";
-inline constexpr char kPropagateInit[]=R"S(
-    if(i>=p.info.x*p.info.y)return;
-    a[i]=passable[i]!=0u?source[i]:0u;
-)S";
-inline constexpr char kPropagate[]=R"S(
-    uint w=p.info.x,h=p.info.y,loss=p.info.z,eight=p.info.w;
-    if(i>=w*h)return;
-    uint v=a[i];
-    if(passable[i]!=0u){
-        int x=int(i%w),y=int(i/w);
-        for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-            if((dx==0&&dy==0)||(eight==0u&&dx!=0&&dy!=0))continue;
-            int nx=x+dx,ny=y+dy;
-            if(nx<0||ny<0||nx>=int(w)||ny>=int(h))continue;
-            uint s=a[uint(ny)*w+uint(nx)];
-            v=max(v,s>loss?s-loss:0u);
-        }
-    }
-    b[i]=v;
-)S";
-// Volume relaxation. mode: 0 distance (min of d+1), 1 labels (min label).
-inline constexpr char kVolume[]=R"S(
-    uint w=p.info.x,h=p.info.y,dd=p.info.z,n=w*h*dd;
-    uint conn=p.extra.x,mode=p.extra.y,pass=p.extra.z;
-    if(i>=n)return;
-    int cur=a[i];
-    if(mask[i]!=0u){
-        int x=int(i%w),y=int((i/w)%h),z=int(i/(w*h));
-        for(int dz=-1;dz<=1;++dz)for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx){
-            int axes=(dx!=0?1:0)+(dy!=0?1:0)+(dz!=0?1:0);
-            if(axes==0||(conn==0u&&axes>1)||(conn==1u&&axes>2))continue;
-            int ax=x+dx,by=y+dy,cz=z+dz;
-            if(ax<0||by<0||cz<0||ax>=int(w)||by>=int(h)||cz>=int(dd))continue;
-            int s=a[(uint(cz)*h+uint(by))*w+uint(ax)];
-            if(s<0)continue;
-            int c=mode==0u?s+1:s;
-            if(cur<0||c<cur)cur=c;
-        }
-    }
-    b[i]=cur;
-    if(cur!=a[i])ATOMIC_MAX(flags,pass,1u);
-)S";
-inline constexpr char kVolumeInit[]=R"S(
-    uint n=p.info.x*p.info.y*p.info.z;
-    if(i>=n)return;
-    a[i]=p.extra.y==1u&&mask[i]!=0u?int(i):-1;
-)S";
-inline constexpr char kVolumeSeeds[]=R"S(
-    if(i>=p.extra.w)return;
-    uint s=seeds[i];
-    if(mask[s]!=0u)a[s]=0;
-)S";
-inline constexpr char kParams[]="uvec4 info; uvec4 extra;";
-inline std::string src(bool metal,std::initializer_list<spatial::GpuKernelBinding> b,const char* body,bool fixed=false){
-    return spatial::gpuKernelSource(metal,b,kParams,fixed?spatial::kGpuFixedFunctions:"",body);
-}
-} // namespace gpu_grid_detail
 
 struct alignas(16) GpuGridParams {
     std::array<uint32_t,4> info{};   // width, height, depth / invert / loss, connectivity
@@ -162,20 +34,9 @@ public:
     static bool supported(const gfx::Device& d){return spatial::gpuKernelSupported(d,4);}
     bool initialize(gfx::Device& d){
         if(!supported(d))return false;
-        using namespace gpu_grid_detail;
-        auto pair=[](std::initializer_list<spatial::GpuKernelBinding> b,const char* body,uint32_t n,bool fixed=false){
-            return spatial::GpuKernelSet::Source{src(true,b,body,fixed),src(false,b,body,fixed),n};
-        };
-        return set_.initialize(d,{
-            pair({{"uint","seeds"},{"int","sites",false},{"int","starts",false},{"int","mid",false}},kEdtRows,4),
-            pair({{"int","mid"},{"int","sites",false},{"int","starts",false},{"uvec2","res",false}},kEdtCols,4),
-            pair({{"uint","seeds"},{"uvec2","inside"},{"uvec2","outside",false}},kSigned,3,true),
-            pair({{"uint","passable"},{"uint","source"},{"uint","a",false}},kPropagateInit,3),
-            pair({{"uint","passable"},{"uint","a"},{"uint","b",false}},kPropagate,3),
-            pair({{"uint","mask"},{"int","a",false}},kVolumeInit,2),
-            pair({{"uint","mask"},{"uint","seeds"},{"int","a",false}},kVolumeSeeds,3),
-            pair({{"uint","mask"},{"int","a"},{"int","b",false},{"uint","flags",false,true}},kVolume,4),
-        },"GPU grid fields");
+        return set_.initialize(d, {compute::cell_fields::rowDistances(), compute::cell_fields::columnDistances(), compute::cell_fields::joinSides(),
+             compute::cell_fields::spreadBegin(), compute::cell_fields::spread(), compute::cell_fields::volumeBegin(),
+             compute::cell_fields::volumePlant(), compute::cell_fields::volumeStep()}, "GPU grid fields");
     }
     bool ready(const gfx::Device& d)const{return set_.ready(d);}
     // Squared distance to the nearest seed (invert: to the nearest non-seed).

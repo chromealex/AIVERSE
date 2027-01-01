@@ -1,0 +1,472 @@
+// Guided motion (engine/animation/director): what the constraints of a sequence say for each frame, the pose of a frame, how far a clip is from what was
+// asked, and poses as the keys of a clip. The kernel for the GPU is compute/shaders/motion.fdg.
+use math
+use model_draft
+use motion_path as path
+use pose
+use vector
+
+extern fn fmodf(x: f32, y: f32) -> f32
+extern fn roundf(x: f32) -> f32
+
+const ALONG = 0 // looks where the way goes
+const FIXED = 1
+const LOOKS = 2 // looks at a point
+
+value struct RootRules {
+	seconds: f32 // of the whole sequence
+	more, fixed: f32 // added to the direction; the direction for FIXED. Radians, 0 looks along z and more turns to x
+	look: vec3
+	facing: int
+	on: bool
+}
+
+value struct RootSpot {
+	place: vec3
+	yaw, far: f32
+	way: vec3
+}
+
+struct Root {
+	r: RootRules
+	way: path.Way
+	timing: [f32] // pairs of a time and a distance; empty for an even speed
+}
+
+fn _part(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+fn far_at(a: Root, t: f32) -> f32 {
+	let most = path.long(a.way)
+	let k = a.timing
+	if len(k)==0 { return a.r.seconds>0.0 ? most*_part(t/a.r.seconds) : 0.0 }
+	let n = len(k)/2
+	if t<=k[0] { return min(max(k[1], 0.0), most) }
+	if t>=k[2*n-2] { return min(max(k[2*n-1], 0.0), most) }
+	var i = 1
+	while i<n&&k[2*i]<t { i += 1 }
+	let span = k[2*i]-k[2*i-2]
+	let part: f32 = span>0.0 ? (t-k[2*i-2])/span : 1.0
+	return min(max(k[2*i-1]+(k[2*i+1]-k[2*i-1])*part, 0.0), most)
+}
+
+fn _yaw(d: vec3) -> f32 = atan2(d.x, d.z)
+
+fn root_at(a: Root, t: f32) -> RootSpot {
+	if !a.r.on||len(a.way.far)==0 { return RootSpot { place: vec3(0.0), yaw: 0.0, far: 0.0, way: vec3(0.0, 0.0, 1.0) } }
+	let far = far_at(a, t)
+	let spot = path.spot(a.way, far)
+	let place: vec3 = spot.place
+	let way: vec3 = spot.direction
+	var yaw = a.r.fixed
+	if a.r.facing!=FIXED {
+		let d = a.r.look-place
+		yaw = a.r.facing==LOOKS&&d.x*d.x+d.z*d.z>0.0000000001 ? _yaw(d) : _yaw(way)
+	}
+	return RootSpot { place, yaw: yaw+a.r.more, far, way }
+}
+
+// Targets for a hand, a foot, the pelvis or any other bone.
+value struct GoalTrack {
+	first, count: int // its keys
+	fade: f32 // seconds before the first key and after the last
+	by_root: int // 1: places are relative to the root
+}
+
+value struct GoalKey {
+	time, weight: f32
+	place: vec3
+	turn: vec4
+	turned: int // 1: it has a turn
+	planted: int // 1: it stays there until the next key
+}
+
+fn _given(k: GoalKey, part: f32, active: bool) -> GoalKey {
+	var out = k
+	out.weight = k.weight*part
+	out.time = active ? 1.0 : 0.0
+	return out
+}
+
+fn _faded(k: GoalKey, away, fade: f32) -> GoalKey {
+	let part: f32 = fade>0.0 ? _part(1.0-away/fade) : (away==0.0 ? 1.0 : 0.0)
+	return _given(k, part, part>0.0)
+}
+
+// A target at a time. In the answer `time` is 1 if there is one, else 0.
+fn goal_at(track: GoalTrack, keys: [GoalKey], t: f32) -> GoalKey {
+	let none = GoalKey { time: 0.0, weight: 0.0, place: vec3(0.0), turn: model_draft.no_turn(), turned: 0, planted: 0 }
+	if track.count==0 { return none }
+	let first = keys[track.first]
+	let last = keys[track.first+track.count-1]
+	if t<=first.time { return _faded(first, first.time-t, track.fade) }
+	if t>=last.time { return _faded(last, t-last.time, track.fade) }
+	var i = track.first+1
+	while i<track.first+track.count&&keys[i].time<t { i += 1 }
+	let a = keys[i-1]
+	let b = keys[i]
+	if a.planted!=0 { return _given(a, 1.0, true) }
+	let span = b.time-a.time
+	let u: f32 = span>0.0 ? (t-a.time)/span : 1.0
+	var out: GoalKey = u<0.5 ? a : b
+	if a.turned!=0&&b.turned!=0 { out.turn = vector.slerp(a.turn, b.turn, u) }
+	out.place = a.place+(b.place-a.place)*u
+	out.weight = a.weight+(b.weight-a.weight)*u
+	out.planted = 0
+	out.time = 1.0
+	return out
+}
+
+// Two poses that belong to a time and how far it is from the first to the second; -1 if there are none.
+value struct PoseMix {
+	a, b: int
+	part: f32
+}
+
+// `times`: pairs of a time and for how long the pose is held.
+fn poses_at(times: [f32], t: f32) -> PoseMix {
+	let n = len(times)/2
+	if n==0 { return PoseMix { a: -1, b: -1, part: 0.0 } }
+	if t<=times[0] { return PoseMix { a: 0, b: 0, part: 0.0 } }
+	var i = 0
+	while i+1<n&&times[2*i+2]<=t { i += 1 }
+	let start = times[2*i]+times[2*i+1]
+	if i+1==n||t<=start { return PoseMix { a: i, b: i, part: 0.0 } }
+	let span = times[2*i+2]-start
+	let x: f32 = span>0.0 ? _part((t-start)/span) : 1.0
+	return PoseMix { a: i, b: i+1, part: x*x*(3.0-2.0*x) }
+}
+
+// A clip that plays under all.
+value struct UnderClip {
+	start, offset, speed, weight: f32
+	lasts: f32 // its seconds
+	known: f32 // metres in a second that its feet make, 0 if nobody knows
+	loop: int
+}
+
+value struct GoalNow {
+	place: vec3
+	weight: f32
+	turn: vec4
+	turned: int
+}
+
+value struct FrameNow {
+	mix: PoseMix
+	root: RootSpot
+}
+
+fn _round(x, length: f32) -> f32 = fmodf(fmodf(x, length)+length, length)
+
+fn frame_time(f: int, seconds, fps: f32) -> f32 = min(seconds, f32(f64(f)/f64(fps)))
+
+// All that has to go one frame after the other. `plays`: a time and a weight for each clip of each frame; `goals`: one for each track of each frame, in the
+// space of the model.
+fn plan(root: Root, fps: f32, clips: [UnderClip], times: [f32], tracks: [GoalTrack], keys: [GoalKey], frames: [FrameNow], plays: [f32], goals: [GoalNow]) {
+	let phase = array(len(clips), f32(0))
+	let step = 1.0/fps
+	var before: f32 = root.r.on ? far_at(root, 0.0) : 0.0
+	for f in 0..len(frames) {
+		let t = frame_time(f, root.r.seconds, fps)
+		let far: f32 = root.r.on ? far_at(root, t) : 0.0
+		let speed: f32 = f>0 ? (far-before)/step : 0.0
+		before = far
+		for c in 0..len(clips) {
+			let clip = clips[c]
+			let at = 2*(f*len(clips)+c)
+			plays[at] = 0.0
+			plays[at+1] = 0.0
+			if t+0.000001<clip.start { continue }
+			let rate: f32 = root.r.on&&clip.known>0.0 ? clip.speed*(speed/clip.known) : clip.speed
+			if f>0&&t-step+0.000001>=clip.start { phase[c] += step*rate }
+			let now = clip.offset+phase[c]
+			plays[at] = clip.lasts>0.0 ? (clip.loop!=0 ? _round(now, clip.lasts) : min(max(now, 0.0), clip.lasts)) : now
+			plays[at+1] = max(clip.weight, 0.0)
+		}
+		let spot = root_at(root, t)
+		frames[f] = FrameNow { mix: poses_at(times, t), root: spot }
+		let yaw = pose.around(vec3(0.0, 1.0, 0.0), spot.yaw)
+		for e in 0..len(tracks) {
+			let g = goal_at(tracks[e], keys, t)
+			var now = GoalNow { place: vec3(0.0), weight: 0.0, turn: model_draft.no_turn(), turned: 0 }
+			if g.time>0.0&&g.weight>0.0 {
+				let by_root = tracks[e].by_root!=0
+				now.weight = g.weight
+				now.place = by_root ? spot.place+vector.rotate(yaw, g.place) : g.place
+				if g.turned!=0 {
+					now.turned = 1
+					now.turn = by_root ? vector.quat_mul(yaw, g.turn) : g.turn
+				}
+			}
+			goals[f*len(tracks)+e] = now
+		}
+	}
+}
+
+// A frame
+
+const MOVES = 0 // the bone itself goes to the target
+const REACHES = 1 // it and the two bones above bend
+const TURNS = 2
+
+value struct GoalBone {
+	bone, middle, top, how: int
+}
+
+// What a key pose says of a node.
+value struct PoseNode {
+	node, which: int // 1: the place, 2: the turn, 4: the size
+	row: pose.Row
+}
+
+fn _put(l: pose.Limb, list: [PoseNode]) {
+	for o in list {
+		if o.which&1!=0 { l.rows[o.node].place = o.row.place }
+		if o.which&2!=0 { l.rows[o.node].turn = o.row.turn }
+		if o.which&4!=0 { l.rows[o.node].size = o.row.size }
+	}
+}
+
+value struct _Spot {
+	place: vec3
+	turn: vec4
+	size: vec3
+}
+
+fn _over(at: [_Spot], list: [PoseNode]) {
+	for o in list {
+		if o.which&1!=0 { at[o.node].place = o.row.place }
+		if o.which&2!=0 { at[o.node].turn = o.row.turn }
+		if o.which&4!=0 { at[o.node].size = o.row.size }
+	}
+}
+
+fn _mix(l: pose.Limb, a, b: [PoseNode], part: f32) {
+	let n = len(l.rows)
+	let from = array(n, _Spot { place: vec3(0.0), turn: model_draft.no_turn(), size: vec3(1.0) })
+	for i in 0..n { from[i] = _Spot { place: l.rows[i].place, turn: l.rows[i].turn, size: l.rows[i].size } }
+	let to = copy(from)
+	_over(from, a)
+	_over(to, b)
+	for i in 0..n {
+		let p = from[i]
+		let q = to[i]
+		let from_place: vec3 = p.place
+		let to_place: vec3 = q.place
+		let from_size: vec3 = p.size
+		let to_size: vec3 = q.size
+		let place = from_place+(to_place-from_place)*part
+		let size = from_size+(to_size-from_size)*part
+		l.rows[i].place = place
+		l.rows[i].turn = vector.slerp(p.turn, q.turn, part)
+		l.rows[i].size = size
+	}
+}
+
+fn _place_of(m: mat4) -> vec3 = m[3].xyz
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+// The turn of the parent of a node.
+fn _above(l: pose.Limb, node: int) -> vec4 {
+	let up = l.parents[node]
+	return up>=0 ? pose.turn_of(l.world[up]) : model_draft.no_turn()
+}
+
+// The pose of a frame, over the clips that play under it. `root`: its bone or -1, `still`: where that is at rest.
+fn frame(l: pose.Limb, now: FrameNow, a, b: [PoseNode], root: int, still: vec3, bones: [GoalBone], goals: [GoalNow]) {
+	if now.mix.a>=0 { if now.mix.a==now.mix.b||now.mix.part<=0.0 { _put(l, a) } else { _mix(l, a, b, now.mix.part) } }
+	if root>=0 {
+		let up = l.rows[root].place.y
+		l.rows[root].place = vec3(still.x+now.root.place.x, up+now.root.place.y, still.z+now.root.place.z)
+		l.rows[root].turn = model_draft.unit_turn(vector.quat_mul(pose.around(vec3(0.0, 1.0, 0.0), now.root.yaw), l.rows[root].turn))
+	}
+	pose.place(l.rows, l.parents, l.order, l.world)
+	for i in 0..len(bones) {
+		let e = bones[i]
+		let goal = goals[i]
+		if goal.weight<=0.0 { continue }
+		if e.how==MOVES {
+			let far = (goal.place-_place_of(l.world[e.bone]))*goal.weight
+			l.rows[e.bone].place = l.rows[e.bone].place+vector.rotate(_back(_above(l, e.bone)), far)
+			pose.refresh(l, e.bone)
+		} else if e.how==REACHES {
+			let from = _place_of(l.world[e.top])
+			let middle = _place_of(l.world[e.middle])
+			let end = _place_of(l.world[e.bone])
+			// it bends as it did
+			pose.reach(l, e.top, e.middle, e.bone, goal.place, middle+(middle-(from+end)*0.5), goal.weight)
+		}
+		if goal.turned!=0 {
+			let to = model_draft.unit_turn(vector.quat_mul(_back(_above(l, e.bone)), goal.turn))
+			l.rows[e.bone].turn = vector.slerp(l.rows[e.bone].turn, to, goal.weight)
+			pose.refresh(l, e.bone)
+		}
+	}
+}
+
+// How far a frame is from what was asked
+
+const OF_TRACK = 0
+const OF_POSE = 1
+const OF_ROOT = 2
+
+value struct Miss {
+	kind, which: int
+	time, far: f32 // metres, or radians for a pose
+	met: int
+}
+
+// The turns that a key pose wants, at a time.
+value struct PoseWish {
+	first, count: int
+	time: f32
+}
+
+value struct BoneTurn {
+	node: int
+	turn: vec4
+}
+
+struct Asked {
+	tracks: [GoalTrack]
+	keys: [GoalKey]
+	bones: [GoalBone] // one for each track
+	poses: [PoseWish]
+	turns: [BoneTurn]
+	root: int
+	still: vec3
+	root_free: bool // the root has a way and no parent
+}
+
+fn _at_key(time, t, fps: f32, f: int) -> bool = abs(time-t)<=0.5/fps&&int(math.round(f64(time)*f64(fps)))==f
+
+fn _angle(a, b: vec4) -> f32 = 2.0*acos(min(abs(dot(model_draft.unit_turn(a), model_draft.unit_turn(b))), 1.0))
+
+// Gives how many of `to` are filled.
+fn misses(a: Asked, rows: [pose.Row], world: [mat4], root: RootSpot, f: int, t, fps: f32, to: [Miss]) -> int {
+	var many = 0
+	for e in 0..len(a.tracks) {
+		let track = a.tracks[e]
+		for i in track.first..track.first+track.count {
+			if !_at_key(a.keys[i].time, t, fps, f)||a.keys[i].weight<0.999 { continue }
+			var goal = a.keys[i].place
+			if track.by_root!=0 { goal = root.place+vector.rotate(pose.around(vec3(0.0, 1.0, 0.0), root.yaw), goal) }
+			let way = _place_of(world[a.bones[e].bone])-goal
+			let far = sqrt(dot(way, way))
+			to[many] = Miss { kind: OF_TRACK, which: e, time: a.keys[i].time, far, met: far<=0.01 ? 1 : 0 }
+			many += 1
+		}
+	}
+	for k in 0..len(a.poses) {
+		let p = a.poses[k]
+		if p.count==0||!_at_key(p.time, t, fps, f) { continue }
+		var far: f32 = 0.0
+		for i in p.first..p.first+p.count { if a.turns[i].node!=a.root { far = max(far, _angle(rows[a.turns[i].node].turn, a.turns[i].turn)) } }
+		to[many] = Miss { kind: OF_POSE, which: k, time: p.time, far, met: far<=0.02 ? 1 : 0 }
+		many += 1
+	}
+	if a.root_free {
+		let p = _place_of(world[a.root])
+		let x = p.x-(a.still.x+root.place.x)
+		let z = p.z-(a.still.z+root.place.z)
+		to[many] = Miss { kind: OF_ROOT, which: 0, time: t, far: sqrt(x*x+z*z), met: 1 }
+		many += 1
+	}
+	return many
+}
+
+// Poses as the keys of a clip
+
+const BONE = 10 // numbers of a node in `poses`: place, turn, size
+
+fn _away(poses: [f32], at, count: int, x, y, z: f32) -> bool {
+	for f in 0..count {
+		let a = poses[at+BONE*f]-x
+		let b = poses[at+BONE*f+1]-y
+		let c = poses[at+BONE*f+2]-z
+		if sqrt(a*a+b*b+c*c)>0.000001 { return true }
+	}
+	return false
+}
+
+fn _turns(poses: [f32], at, count: int, still: vec4) -> bool {
+	for f in 0..count {
+		let i = at+BONE*f
+		let d = poses[i]*still.x+poses[i+1]*still.y+poses[i+2]*still.z+poses[i+3]*still.w
+		if abs(abs(d)-1.0)>0.000001 { return true }
+	}
+	return false
+}
+
+// `poses`: all frames of the first node, then those of the next. `which` gets for each node what moves: 1 the place, 2 the turn, 4 the size. The answer
+// has their keys in this order, one frame after the other. Turns keep to one side, so that lines between them go the short way.
+fn bake(still: [pose.Row], poses: [f32], frames: int, which: [u8]) -> [f32] {
+	var many = 0
+	for n in 0..len(which) {
+		let at = BONE*frames*n
+		var w = 0
+		if _away(poses, at, frames, still[n].place.x, still[n].place.y, still[n].place.z) {
+			w = 1
+			many += 3
+		}
+		if _turns(poses, at+3, frames, still[n].turn) {
+			w |= 2
+			many += 4
+		}
+		if _away(poses, at+7, frames, still[n].size.x, still[n].size.y, still[n].size.z) {
+			w |= 4
+			many += 3
+		}
+		which[n] = w
+	}
+	let out: [f32] = array(many*frames, 0.0)
+	var to = 0
+	for n in 0..len(which) {
+		let at = BONE*frames*n
+		let w = int(which[n])
+		if w&1!=0 { to = _three(poses, at, frames, out, to) }
+		if w&2!=0 {
+			var last = still[n].turn
+			for f in 0..frames {
+				let i = at+BONE*f+3
+				var q = vec4(poses[i], poses[i+1], poses[i+2], poses[i+3])
+				if dot(q, last)<0.0 { q = -q }
+				last = q
+				out[to] = q.x
+				out[to+1] = q.y
+				out[to+2] = q.z
+				out[to+3] = q.w
+				to += 4
+			}
+		}
+		if w&4!=0 { to = _three(poses, at+7, frames, out, to) }
+	}
+	return out
+}
+
+// The same as a clip. The frames are 1/`rate` seconds apart, none is behind the end.
+fn clip_of(name: str, length, rate: f32, still: [pose.Row], poses: [f32], frames: int) -> model_draft.Clip {
+	let clip = model_draft.clip(name=="" ? "motion" : name, length)
+	clip.rate = rate
+	if frames==0 { return clip }
+	let which: [u8] = array(len(still), 0)
+	let keys = bake(still, poses, frames, which)
+	let times = map(range(0, frames), f => min(length, f32(f64(f)/f64(rate))))
+	var at = 0
+	for n in 0..len(which) {
+		for k in 0..3 {
+			if which[n]>>k&1==0 { continue }
+			let what = [model_draft.Path.Place, model_draft.Path.Turn, model_draft.Path.Size][k]
+			let end = at+(k==1 ? 4 : 3)*frames
+			push(clip.channels, model_draft.Channel { node: n, path: what, join: model_draft.Join.Lines, times, values: keys[at..end] })
+			at = end
+		}
+	}
+	return clip
+}
+
+fn _three(poses: [f32], at, frames: int, out: [f32], first: int) -> int {
+	for f in 0..frames { for k in 0..3 { out[first+3*f+k] = poses[at+BONE*f+k] } }
+	return first+3*frames
+}

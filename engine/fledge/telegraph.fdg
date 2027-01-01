@@ -1,0 +1,351 @@
+// Blows on an area that are shown before they land (engine/mechanics/Telegraphs.h): areas on the ground, their warning, the ticks on which
+// they strike and whom. Health and movement stay with their owners.
+//
+// Yaw is in turns: 0 looks along +z, +x is to the right. A run of a game is played again from its inputs, so every operation keeps its order.
+use combat
+use real
+
+const CIRCLE = 0
+const CONE = 1
+const LINE = 2
+const RING = 3
+
+// An area: numbers after one that is left alone. Of a cone half its angle, of a line its length and half its width.
+const RADIUS = 1
+const INNER = 2
+const HALF_ANGLE = 3
+const LENGTH = 4
+const HALF_WIDTH = 5
+
+fn _size[T: real.Real](v: T) -> bool = real.whole(v, 0)<v&&real.at_most(v, real.whole(v, combat.LARGEST))
+
+fn sound_area[T: real.Real](kind: int, a: [T]) -> bool {
+	let zero = real.whole(a[RADIUS], 0)
+	return match kind {
+		CIRCLE => _size(a[RADIUS])
+		RING => _size(a[RADIUS])&&!(a[INNER]<zero)&&a[INNER]<a[RADIUS]
+		CONE => _size(a[RADIUS])&&zero<a[HALF_ANGLE]&&!(real.ratio(zero, 1, 2)<a[HALF_ANGLE])
+		LINE => _size(a[LENGTH])&&_size(a[HALF_WIDTH])
+		_ => false
+	}
+}
+
+fn _near[T: real.Real](x, z: T) -> bool = combat.between(x, -combat.FAR, combat.FAR)&&combat.between(z, -combat.FAR, combat.FAR)
+
+// x, z and yaw.
+fn sound_place[T: real.Real](p: [T]) -> bool = _near(p[0], p[1])&&real.in_range(p[2], real.whole(p[2], -1), real.whole(p[2], 1))
+
+// The square of the way from a point to a line from (0, 0) to (x, z).
+fn _to_side[T: real.Real](px, pz, ax, az, bx, bz: T) -> T {
+	let dx = bx-ax
+	let dz = bz-az
+	let square = dx*dx+dz*dz
+	let zero = real.whole(px, 0)
+	let gx = px-ax
+	let gz = pz-az
+	if !(zero<square) { return gx*gx+gz*gz }
+	let t = real.within((gx*dx+gz*dz)/square, zero, real.whole(px, 1))
+	let qx = px-(ax+dx*t)
+	let qz = pz-(az+dz*t)
+	return qx*qx+qz*qz
+}
+
+// An area at its place, with what does not change from target to target.
+struct Area[T] {
+	kind: int
+	x, z, yaw, radius, inner, angle: T
+	length, width: T // of a line, as far as it goes now
+	sine, cosine: T // of the yaw
+	lx, lz, rx, rz: T // the ends of the sides of a cone
+}
+
+fn _area[T: real.Real](kind: int, a, p: [T], reach: T) -> Area[T] {
+	let zero = real.whole(reach, 0)
+	let r = Area {
+		kind, x: p[0], z: p[1], yaw: p[2], radius: a[RADIUS], inner: a[INNER], angle: a[HALF_ANGLE], length: zero, width: a[HALF_WIDTH],
+		sine: zero, cosine: zero, lx: zero, lz: zero, rx: zero, rz: zero
+	}
+	if kind==CONE {
+		let left = p[2]-a[HALF_ANGLE]
+		let right = p[2]+a[HALF_ANGLE]
+		r.lx = p[0]+real.sine(left)*r.radius
+		r.lz = p[1]+real.cosine(left)*r.radius
+		r.rx = p[0]+real.sine(right)*r.radius
+		r.rz = p[1]+real.cosine(right)*r.radius
+	}
+	if kind==LINE {
+		r.length = a[LENGTH]*real.within(reach, zero, real.whole(reach, 1))
+		r.sine = real.sine(p[2])
+		r.cosine = real.cosine(p[2])
+	}
+	return r
+}
+
+// Does a circle touch the area? Touching counts.
+fn _hits[T: real.Real](a: Area[T], x, z, r: T) -> bool {
+	let zero = real.whole(r, 0)
+	if !_near(x, z)||r<zero||real.whole(r, combat.LARGEST)<r { return false }
+	let dx = x-a.x
+	let dz = z-a.z
+	let square = dx*dx+dz*dz
+	if a.kind==LINE {
+		let along = dx*a.sine+dz*a.cosine
+		let aside = dx*a.cosine+dz*real.minus(a.sine)
+		let ex = along-real.within(along, zero, a.length)
+		let ez = aside-real.within(aside, real.minus(a.width), a.width)
+		return !(r*r<ex*ex+ez*ez)
+	}
+	if a.kind==CONE&&!(r*r<square) { return true }
+	let out = a.radius+r
+	if out*out<square { return false }
+	if a.kind==RING {
+		let hole = a.inner-r
+		return !(zero<hole)||!(square<hole*hole)
+	}
+	if a.kind==CONE {
+		let to = dx==zero&&dz==zero ? a.yaw : real.bearing(dx, dz)
+		return !(a.angle<real.size(combat.wrap(to-a.yaw)))||!(r*r<_to_side(x, z, a.x, a.z, a.lx, a.lz))||!(r*r<_to_side(x, z, a.x, a.z, a.rx, a.rz))
+	}
+	return true
+}
+
+// `reach`: how much of a line there is, 0 to 1.
+fn touches[T: real.Real](kind: int, a, place: [T], x, z, r, reach: T) -> bool =
+	sound_area(kind, a)&&sound_place(place)&&_hits(_area(kind, a, place, reach), x, z, r)
+
+// How far a point lies from the middle, the tip or the start: 0 up to 1000 at the edge. In a ring always 0.
+fn edge[T: real.Real](kind: int, a, place: [T], x, z: T) -> long {
+	if !sound_area(kind, a) { return 0 }
+	let dx = x-place[0]
+	let dz = z-place[1]
+	let zero = real.whole(x, 0)
+	let t = match kind {
+		RING => zero
+		LINE => (dx*real.sine(place[2])+dz*real.cosine(place[2]))/a[LENGTH]
+		_ => real.root(dx*dx+dz*dz)/a[RADIUS]
+	}
+	return real.floored(real.within(t, zero, real.whole(x, 1))*real.whole(x, 1000))
+}
+
+// ---- An attack: numbers, the six of its area first, and words.
+const OFFSET = 6 // to the right, ahead
+const LEAST = 8
+const MOST = 9
+
+const ID = 0
+const HARM = 1
+const HARM_EDGE = 2
+
+const WINDUP = 3 // ticks
+const ACTIVE = 4
+const RECOVERY = 5
+const INTERVAL = 6 // 0: one strike
+const COOLDOWN = 7
+
+const AIMED = 8 // 1 or 0 from here: the area lies at the aim, else at who strikes
+const FALLOFF = 9
+const ONCE = 10 // each target is hit once
+const TRACKS = 11 // follows the aim during the warning
+const SWEEPS = 12 // the line grows while it strikes
+const DIES = 13 // ends with who strikes
+const FRIENDS = 14 // hits those of the own team
+
+const MOST_TICKS = 36000
+const MOST_TARGETS = 4096
+
+struct Attack[T] {
+	kind: int
+	numbers: [T]
+	words: [long]
+	statuses: [long]
+}
+
+fn _all[T](d: Attack[T]) -> long = d.words[WINDUP]+d.words[ACTIVE]+d.words[RECOVERY]
+
+fn sound_attack[T: real.Real](d: Attack[T]) -> bool {
+	let n = d.numbers
+	let t = d.words
+	let zero = real.whole(n[0], 0)
+	if d.words[ID]<=0||!sound_area(d.kind, d.numbers)||!_near(n[OFFSET], n[OFFSET+1])||t[ACTIVE]==0||t[WINDUP]>MOST_TICKS||t[ACTIVE]>MOST_TICKS { return false }
+	if t[RECOVERY]>MOST_TICKS||t[INTERVAL]>t[ACTIVE]||t[COOLDOWN]>MOST_TICKS { return false }
+	if d.words[HARM]<0||d.words[HARM]>1000000000||d.words[HARM_EDGE]<0||d.words[HARM_EDGE]>d.words[HARM] { return false }
+	if n[LEAST]<zero||n[MOST]<zero||real.whole(zero, combat.FAR)<n[LEAST]||real.whole(zero, combat.FAR)<n[MOST]||zero<n[MOST]&&n[MOST]<n[LEAST] { return false }
+	if len(d.statuses)>16||d.words[SWEEPS]!=0&&d.kind!=LINE { return false }
+	for s in d.statuses { if s<=0 { return false } }
+	return true
+}
+
+// Where the area lies for who stands at (x, z) and aims at (ax, az).
+fn _aim[T: real.Real](d: Attack[T], x, z, yaw, ax, az: T, out: [T]) {
+	let n = d.numbers
+	let zero = real.whole(x, 0)
+	let dx = ax-x
+	let dz = az-z
+	let to = dx==zero&&dz==zero ? yaw : real.bearing(dx, dz)
+	let sine = real.sine(to)
+	let cosine = real.cosine(to)
+	out[2] = to
+	if d.words[AIMED]==0 {
+		out[0] = x+cosine*n[OFFSET]+sine*n[OFFSET+1]
+		out[1] = z+real.minus(sine)*n[OFFSET]+cosine*n[OFFSET+1]
+		return
+	}
+	let away = real.root(dx*dx+dz*dz)
+	let far = zero<n[MOST] ? real.within(away, n[LEAST], n[MOST]) : real.most(away, n[LEAST])
+	out[0] = x+sine*far
+	out[1] = z+cosine*far
+}
+
+// Who strikes: x, z, yaw; the aim: x, z. Gives false if something is not sound.
+fn begin[T: real.Real](d: Attack[T], tick: long, who, aim, place: [T]) -> bool {
+	if !sound_attack(d)||!sound_place(who)||!_near(aim[0], aim[1])||tick+_all(d)>combat.LATEST { return false }
+	_aim(d, who[0], who[1], who[2], aim[0], aim[1], place)
+	return sound_place(place)
+}
+
+// Its phase, and in thousandths how much of the warning and of the strike is over.
+fn shown(wind, acts, recovers, age: long, out: [long], at: int) -> int {
+	let end = wind+acts
+	let now = age<wind ? combat.WINDUP : age<end ? combat.ACTIVE : age<end+recovers ? combat.RECOVERY : combat.IDLE
+	out[at] = now==combat.WINDUP ? age*1000/wind : 1000
+	out[at+1] = now==combat.WINDUP ? 0 : now==combat.ACTIVE ? (age-wind+1)*1000/acts : 1000
+	return now
+}
+
+// How much of a line there is at this age.
+fn reach[T: real.Real](like: T, wind, acts, age: long) -> T = real.ratio(like, min(age-wind+1, acts), acts)
+
+// The state of an attack that runs: when it started, its last tick, its age at the last strike; marks; the place of the area, then who
+// strikes.
+const STARTED = 0
+const LAST = 1
+const STRUCK_AT = 2
+
+const LIVES = 3
+const STEPPED = 4
+const RELEASED = 5
+const STRUCK = 6
+
+struct Run[T] {
+	place: [T]
+	state: [long]
+	source, team: long
+}
+
+// Targets: number, team, x, z, radius and 1 if they can be hit, TARGET words of 8 bytes each: the same memory in three ways.
+const TARGET = 6
+
+struct Targets[T] {
+	ids: [long]
+	numbers: [T]
+	marks: [u8]
+	many: int
+}
+
+fn sound_targets[T: real.Real](t: Targets[T]) -> bool {
+	if t.many>MOST_TARGETS { return false }
+	var rising = true
+	for i in 0..t.many {
+		let at = TARGET*i
+		let r = t.numbers[at+4]
+		if t.ids[at]<=0||t.ids[at+1]<0||!_near(t.numbers[at+2], t.numbers[at+3])||r<real.whole(r, 0)||real.whole(r, combat.LARGEST)<r { return false }
+		if i>0&&t.ids[at]<=t.ids[at-TARGET] { rising = false }
+	}
+	return rising||combat.distinct(t.ids, TARGET, t.many)
+}
+
+// What happened, in the order in which it does.
+const BEGAN = 1
+const LET_GO = 2
+const STRUCK_NOW = 4
+const ENDED = 8
+const CANCELLED = 16
+
+const UNSOUND = -1 // and the state is spoiled: the caller keeps its own
+
+// One tick. `who` strikes from x, z, yaw; The aim comes after them if `aims`; `hit` were hit before, in rising order. Gives what happened,
+// and in `out` for each target that is hit, in rising order, its place, the harm, how far from the middle (edge), 1 if for the first time.
+// `view` gets how many are hit, then the phase and what `shown` tells.
+fn step[T: real.Real](d: Attack[T], run: Run[T], tick: long, who: [T], alive, aims: bool, targets: Targets[T], hit: [long], out: [long], view: [long]) -> int {
+	let m = run.state
+	view[0] = 0
+	if !sound_attack(d)||m[LIVES]==0||tick<m[STARTED]||m[STEPPED]!=0&&tick<=m[LAST]||!_near(who[0], who[1]) { return UNSOUND }
+	if aims&&!_near(who[3], who[4])||!sound_targets(targets) { return UNSOUND }
+	var told = m[STEPPED]==0 ? BEGAN : 0
+	m[STEPPED] = 1
+	m[LAST] = tick
+	let age = tick-m[STARTED]
+	let wind = d.words[WINDUP]
+	let acts = d.words[ACTIVE]
+	let sweeps = d.words[SWEEPS]!=0
+	if !alive&&d.words[DIES]!=0&&(m[RELEASED]==0||sweeps)&&age<wind+acts {
+		m[LIVES] = 0
+		view[1] = shown(wind, acts, d.words[RECOVERY], age, view, 2)
+		return told|CANCELLED
+	}
+	if age<wind&&d.words[TRACKS]!=0&&alive&&(aims||d.words[AIMED]==0) {
+		// without a new aim the area keeps its yaw
+		let p = run.place
+		let ax = aims ? who[3] : who[0]+real.sine(p[2])
+		let az = aims ? who[4] : who[1]+real.cosine(p[2])
+		_aim(d, who[0], who[1], who[2], ax, az, p)
+		p[3] = who[0]
+		p[4] = who[1]
+		if !sound_place(p) { return UNSOUND }
+	}
+	if age>=wind&&m[RELEASED]==0 {
+		m[RELEASED] = 1
+		told |= LET_GO
+	}
+	// a step that jumped over all of the strike still strikes once
+	let again = age<wind+acts&&(sweeps||d.words[INTERVAL]>0&&(age-m[STRUCK_AT]&combat.LATEST)>=d.words[INTERVAL])
+	if m[RELEASED]!=0&&(m[STRUCK]==0||again) {
+		told |= STRUCK_NOW
+		m[STRUCK] = 1
+		m[STRUCK_AT] = age
+		view[0] = _strike(d, run, sweeps ? reach(who[0], wind, acts, age) : real.whole(who[0], 1), targets, hit, out)
+	}
+	if age>=_all(d) {
+		m[LIVES] = 0
+		told |= ENDED
+	}
+	view[1] = shown(wind, acts, d.words[RECOVERY], age, view, 2)
+	return told
+}
+
+fn _strike[T: real.Real](d: Attack[T], run: Run[T], reach_now: T, targets: Targets[T], hit, out: [long]) -> int {
+	let n = targets.numbers
+	let ids = targets.ids
+	if !sound_place(run.place) { return 0 }
+	let area = _area(d.kind, d.numbers, run.place, reach_now)
+	let struck: [int] = []
+	var rising = true
+	for i in 0..targets.many {
+		let at = TARGET*i
+		if targets.marks[8*(at+5)]==0||ids[at]==run.source||d.words[FRIENDS]==0&&run.team!=0&&ids[at+1]==run.team { continue }
+		if !_hits(area, n[at+2], n[at+3], n[at+4]) { continue }
+		if len(struck)>0&&ids[at]<ids[TARGET*struck[len(struck)-1]] { rising = false }
+		push(struck, i)
+	}
+	if !rising { sort_by(struck, i => ids[TARGET*i]) }
+	var many = 0
+	var known = len(hit)
+	for i in struck {
+		let at = TARGET*i
+		let first = combat.slot(hit, ids[at])>=0
+		if first&&known>=MOST_TARGETS||!first&&d.words[ONCE]!=0 { continue }
+		if first { known += 1 }
+		var harm = d.words[HARM]
+		var far: long = 0
+		if d.words[FALLOFF]!=0 {
+			far = edge(d.kind, d.numbers, run.place, n[at+2], n[at+3])
+			harm -= (harm-d.words[HARM_EDGE])*far/1000
+		}
+		out[4*many] = i
+		out[4*many+1] = harm
+		out[4*many+2] = far
+		out[4*many+3] = first ? 1 : 0
+		many += 1
+	}
+	return many
+}

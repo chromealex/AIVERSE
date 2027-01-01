@@ -1,0 +1,264 @@
+// The light in a world of blocks: from the sky and from blocks that shine, 0 to 15 each. Light of the sky falls straight down without loss and loses one, or as
+// much as a block swallows, on any other way; light of blocks loses the same. A change takes away the light that hung on it and fills up from what is left.
+// Everything goes from place to place in a fixed order.
+use c
+
+const SIDE = 16
+const SIZE = 4096
+const FULL = 15
+const _LIGHT = 12288 // where a piece of the C++ (VoxelChunk) keeps it, behind its blocks and what they carry
+const _SKY = 4 // bits below it
+const _BLOCK = 0
+const _DOWN = 2
+const _UP = 3
+
+// 16 blocks each way. A place in the world is the number of its piece<<12|y<<8|z<<4|x.
+struct Piece {
+	x, y, z: int
+	blocks: [u16]
+	light: [u8] // sky<<4|block
+	packed: [u8] // only for native chunks, two bytes per block
+	store: (fn([u8]))?
+	near: [int] // the pieces at its sides, in the order of _next; -2 not asked yet, -1 there is none
+	marks: int // a bit for each piece around it whose picture changes, 13 for itself
+}
+
+struct World {
+	opacity, emission: [u8] // of each kind of block
+	highest: int // piece
+	find: fn(int, int, int) -> Piece?
+	pieces: [Piece]
+	seen: long // places looked at
+}
+
+// Use a fresh view for each arrival or edit. Only the six links and marks live here.
+fn piece(x, y, z: int, blocks: [u16], light: [u8]) -> Piece = Piece { x, y, z, blocks, light, packed: [], store: none, near: [-2, -2, -2, -2, -2, -2], marks: 0 }
+
+fn resident(opacity, emission: [u8], highest: int, find: fn(int, int, int) -> Piece?) -> World = World { opacity, emission, highest, find, pieces: [], seen: 0 }
+
+// The native host gives us a borrowed chunk for the duration of one call.
+fn _native(home: ptr, x, y, z: int) -> Piece? {
+	if c.is_null(home) { return none }
+	let p = piece(x, y, z, [], c.bytes(c.offset(home, _LIGHT), SIZE))
+	p.packed = c.bytes(home, 2*SIZE)
+	let store: fn([u8]) = light => c.write(c.offset(home, _LIGHT), light)
+	p.store = store
+	return p
+}
+
+fn world(opacity, emission: [u8], highest: int, find: fn(int, int, int) -> ptr) -> World = resident(opacity, emission, highest, (x, y, z) => _native(find(x, y, z), x, y, z))
+
+// The number of a piece, -1 if there is none.
+fn _piece(w: World, x, y, z: int) -> int {
+	for i in 0..len(w.pieces) {
+		let p = w.pieces[i]
+		if p.x==x&&p.y==y&&p.z==z { return i }
+	}
+	if let p = w.find(x, y, z) {
+		if len(p.light)!=SIZE||(len(p.blocks)!=SIZE&&len(p.packed)!=2*SIZE) { return -1 }
+		push(w.pieces, p)
+		return len(w.pieces)-1
+	}
+	return -1
+}
+
+fn _beside(w: World, i, side: int) -> int {
+	let p = w.pieces[i]
+	if p.near[side]==-2 {
+		let step = side%2==0 ? -1 : 1
+		let axis = side/2
+		p.near[side] = _piece(w, p.x+(axis==0 ? step : 0), p.y+(axis==1 ? step : 0), p.z+(axis==2 ? step : 0))
+	}
+	return p.near[side]
+}
+
+// The place at a side: -x, +x, -y, +y, -z, +z; -1 outside of what is there.
+fn _next(w: World, at, side: int) -> int {
+	let axis = side/2
+	let one = axis==0 ? 1 : axis==1 ? 256 : 16
+	let edge = one*15
+	let here = at&edge
+	if side%2==0 {
+		if here!=0 { return at-one }
+		let i = _beside(w, at>>12, side)
+		return i<0 ? -1 : i<<12|at&4095|edge
+	}
+	if here!=edge { return at+one }
+	let i = _beside(w, at>>12, side)
+	return i<0 ? -1 : i<<12|at&4095&~edge
+}
+
+fn _get(w: World, at, kind: int) -> int = int(w.pieces[at>>12].light[at&4095])>>kind&15
+
+fn _of(w: World, at: int, table: [u8]) -> int {
+	let p = w.pieces[at>>12]
+	let i = at&4095
+	let block = len(p.blocks)==SIZE ? int(p.blocks[i]) : (int(p.packed[2*i])|int(p.packed[2*i+1])<<8)
+	return int(table[block<len(table) ? block : 0])
+}
+
+fn _put(w: World, at, kind, level: int) {
+	let p = w.pieces[at>>12]
+	let i = at&4095
+	let old = int(p.light[i])
+	let new = old&(kind==_SKY ? 15 : 0xf0)|level<<kind
+	if new==old { return }
+	p.light[i] = new
+	p.marks |= 1<<13
+	let x = i&15
+	let y = i>>8
+	let z = i>>4&15
+	if x>0&&x<15&&y>0&&y<15&&z>0&&z<15 { return }
+	// Pieces that touch this place see its light.
+	for dx in (x==0 ? -1 : 0)..(x==15 ? 2 : 1) { for dy in (y==0 ? -1 : 0)..(y==15 ? 2 : 1) { for dz in (z==0 ? -1 : 0)..(z==15 ? 2 : 1) { p.marks |= 1<<((dy+1)*9+(dz+1)*3+dx+1) } } }
+}
+
+// Light spreads from the places of a list.
+fn _fill(w: World, list: [int], kind: int) {
+	var at = 0
+	while at<len(list) {
+		let p = list[at]
+		at++
+		w.seen += 1
+		let level = _get(w, p, kind)
+		if level<=1 { continue }
+		for side in 0..6 {
+			let n = _next(w, p, side)
+			if n<0 { continue }
+			let swallows = _of(w, n, w.opacity)
+			let next = kind==_SKY&&side==_DOWN&&level==FULL&&swallows==0 ? FULL : level-max(swallows, 1)
+			if next>_get(w, n, kind) {
+				_put(w, n, kind, next)
+				push(list, n)
+			}
+		}
+	}
+}
+
+// Takes away the light that came from a place, and fills up again.
+fn _remove(w: World, start, old, kind: int) {
+	let gone = [start]
+	let levels = [old]
+	let fill: [int] = []
+	_put(w, start, kind, 0)
+	var at = 0
+	while at<len(gone) {
+		let p = gone[at]
+		let level = levels[at]
+		at++
+		w.seen += 1
+		for side in 0..6 {
+			let n = _next(w, p, side)
+			if n<0 { continue }
+			let there = _get(w, n, kind)
+			if there==0 { continue }
+			if there<level||kind==_SKY&&side==_DOWN&&level==FULL&&there==FULL {
+				_put(w, n, kind, 0)
+				push(gone, n)
+				push(levels, there)
+				if kind==_BLOCK {
+					let own = _of(w, n, w.emission)
+					if own!=0 {
+						_put(w, n, kind, own)
+						push(fill, n)
+					}
+				}
+			} else { push(fill, n) }
+		}
+	}
+	_fill(w, fill, kind)
+}
+
+// Above the world, and above what is there, the sky is open.
+fn _from_above(w: World, at: int) -> int {
+	if at>>8&15==15&&w.pieces[at>>12].y>=w.highest { return FULL }
+	let n = _next(w, at, _UP)
+	return n<0 ? FULL : _get(w, n, _SKY)
+}
+
+// The light goes home, and `tell` hears of each piece whose picture changes.
+fn done(w: World, tell: fn(int, int, int) -> bool) -> long {
+	for p in w.pieces {
+		if p.marks==0 { continue }
+		if let store = p.store { store(p.light) }
+		for k in 0..27 { if p.marks>>k&1==1 { tell(p.x+k%3-1, p.y+k/9-1, p.z+k/3%3-1) } }
+	}
+	return w.seen
+}
+
+// The light of a piece that has just come, and what it does to those around it.
+fn arrive(w: World, x, y, z: int) {
+	let here = _piece(w, x, y, z)
+	if here<0 { return }
+	let p = w.pieces[here]
+	for i in 0..SIZE { p.light[i] = 0 }
+	p.marks = 1<<13|1<<12|1<<14|1<<4|1<<22|1<<10|1<<16 // itself and its six sides
+	// First the straight columns. Of their places only the lowest ones and those beside a column that ends higher can lighten anything.
+	let lowest = array(256, 16)
+	for i in 0..256 {
+		if _from_above(w, here<<12|15<<8|i)!=FULL { continue }
+		var low = 16
+		while low>0&&_of(w, here<<12|(low-1)<<8|i, w.opacity)==0 {
+			low--
+			p.light[low<<8|i] = 0xf0
+		}
+		lowest[i] = low
+	}
+	let sky: [int] = []
+	for x in 0..16 { for z in 0..16 { for y in lowest[z*16+x]..16 {
+		let edge = y==lowest[z*16+x]||x==0||x==15||z==0||z==15
+		if edge||lowest[z*16+x-1]>y||lowest[z*16+x+1]>y||lowest[z*16+x-16]>y||lowest[z*16+x+16]>y { push(sky, here<<12|y<<8|z<<4|x) }
+		} } }
+	let blocks: [int] = []
+	for i in 0..SIZE {
+		let own = _of(w, here<<12|i, w.emission)
+		if own!=0 {
+			_put(w, here<<12|i, _BLOCK, own)
+			push(blocks, here<<12|i)
+		}
+	}
+	for side in 0..6 { // light of those around it comes in
+		if _beside(w, here, side)<0 { continue }
+		for a in 0..16 { for b in 0..16 {
+			let edge = side%2==0 ? 0 : 15
+			let at = side<2 ? a<<8|b<<4|edge : side<4 ? edge<<8|b<<4|a : b<<8|edge<<4|a
+			let n = _next(w, here<<12|at, side)
+			if _get(w, n, _SKY)>1 { push(sky, n) }
+			if _get(w, n, _BLOCK)>1 { push(blocks, n) }
+			} }
+	}
+	_fill(w, sky, _SKY)
+	_fill(w, blocks, _BLOCK)
+	if _beside(w, here, _DOWN)>=0 { // the piece below may have taken the sky for open
+		for x in 0..16 { for z in 0..16 {
+			let n = _next(w, here<<12|z<<4|x, _DOWN)
+			if _get(w, n, _SKY)==FULL&&_get(w, here<<12|z<<4|x, _SKY)<FULL { _remove(w, n, FULL, _SKY) }
+			} }
+	}
+}
+
+// The light after the block at x, y, z of the world is another one.
+fn change(w: World, x, y, z: int) {
+	let here = _piece(w, x>>4, y>>4, z>>4)
+	if here<0 { return }
+	let at = here<<12|(y&15)<<8|(z&15)<<4|x&15
+	for kind in [_SKY, _BLOCK] {
+		let now = _get(w, at, kind)
+		if now>0 { _remove(w, at, now, kind) }
+		let list: [int] = []
+		let own = _of(w, at, w.emission)
+		if kind==_BLOCK&&own!=0 {
+			_put(w, at, kind, own)
+			push(list, at)
+		}
+		for side in 0..6 {
+			let n = _next(w, at, side)
+			if n>=0&&_get(w, n, kind)!=0 { push(list, n) }
+		}
+		if kind==_SKY&&_of(w, at, w.opacity)==0&&_from_above(w, at)==FULL {
+			_put(w, at, kind, FULL)
+			push(list, at)
+		}
+		_fill(w, list, kind)
+	}
+}

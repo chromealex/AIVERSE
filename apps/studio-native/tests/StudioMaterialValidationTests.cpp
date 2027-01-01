@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioMaterialValidation.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "tests/AlwaysCheck.h"
 #include <iostream>
 #include <limits>
@@ -42,12 +43,16 @@ int main(){
   NEMI_TEST_CHECK(validStudioMaterialText("team","tint"));
   NEMI_TEST_CHECK(!validStudioMaterialText("base","../x"));
   // Universal subsurface block: flat "subsurface.<field>" keys, never a texture path.
-  NEMI_TEST_CHECK(studioSubsurfaceKey("subsurface.thinTransmission"));
-  NEMI_TEST_CHECK(studioSubsurfaceKey("subsurface.preset"));
-  NEMI_TEST_CHECK(!studioSubsurfaceKey("subsurface.thicknessMap"));
-  NEMI_TEST_CHECK(!studioSubsurfaceKey("sssStrength"));
-  NEMI_TEST_CHECK(parseStudioRgb("1,0.5,2.5",4).has_value());
-  NEMI_TEST_CHECK(!parseStudioRgb("1,0.5,5",4).has_value());
-  NEMI_TEST_CHECK(!parseStudioRgb("1,0.5",4).has_value());
+  const auto accepts=[](const char* patch){
+    Json sent=Json::object();sent.set("patch",Json::parse(patch));
+    try{return fledge::editorStep("studio_forms","material",sent)["result"]["fields"].isObject();}catch(const std::runtime_error&){return false;}
+  };
+  NEMI_TEST_CHECK(accepts(R"({"subsurface.thinTransmission":0.5})"));
+  NEMI_TEST_CHECK(accepts(R"({"subsurface.preset":"skin"})"));
+  NEMI_TEST_CHECK(!accepts(R"({"subsurface.thicknessMap":"x"})"));
+  NEMI_TEST_CHECK(accepts(R"({"subsurface.color":"1,0.5,2.5"})"));
+  NEMI_TEST_CHECK(!accepts(R"({"subsurface.color":"1,0.5,5"})"));
+  NEMI_TEST_CHECK(accepts(R"({"subsurface.mfp":"1,0.5,5"})"));
+  NEMI_TEST_CHECK(!accepts(R"({"subsurface.color":"1,0.5"})"));
   std::cout<<"Studio material validation PASS\n";
 }

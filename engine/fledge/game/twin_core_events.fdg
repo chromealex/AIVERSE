@@ -1,0 +1,102 @@
+// ScriptStd.cpp trigger calls. Only project scripts see this API. Table
+// projection is serial VM work, exempt from SIMD and GPU-TWIN.
+use game/game
+use game/game_core
+use game/game_state
+use game/pools
+use game/script_triggers as script
+use game/twin_actions as entities
+use game/twin_core as core
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _events(h:vm.Hook,g:game.Game,mask:u64) -> vm.Value! {
+	let rows=script.events(g,mask)
+	vm._slots(h,8*len(rows))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(rows) {
+		let e=rows[i]
+		let fields={"type":vm._number(e.kind),"player":vm._number(e.player),"value":vm._number(e.value),
+			"x":vm._fx(e.at.x),"y":vm._fx(e.at.y),"z":vm._fx(e.at.z)}
+		if let unit=e.unit { fields["a"]=units._handle(unit) }
+		values[long(i)+1]=vm._record(h,fields)
+	}
+	return out
+}
+
+fn _area(h:vm.Hook,g:game.Game,def:long) -> vm.Value! {
+	let defs=game_core.trigger_set(g).defs
+	let handlers=game_state.trigger_state(g).handlers
+	if def<=0||def>len(defs)||def>len(handlers)||defs[int(def-1)].area<0 { return vm._record(h,{}) }
+	let handler=handlers[int(def-1)]
+	let previous=handler.inside
+	let changes=script.area_update(g,def)
+	// Lua swaps the previous membership only after constructing the result.
+	if h.budget<3*len(changes) { handler.inside=previous }
+	vm._slots(h,3*len(changes))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(changes) {
+		let row=vm._record(h,{})
+		let tuple=h.records[int(row.n)].sequence
+		tuple[1]=units._handle(changes[i].unit)
+		if let owner=changes[i].owner { tuple[2]=vm._number(owner) }
+		values[long(i)+1]=row
+	}
+	return out
+}
+
+fn _handles(h:vm.Hook,targets:[pools.Entity]) -> vm.Value! {
+	vm._slots(h,len(targets))?
+	let out=vm._record(h,{})
+	let values=h.records[int(out.n)].sequence
+	for i in 0..len(targets) { values[long(i)+1]=units._handle(targets[i]) }
+	return out
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> [vm.Value]! {
+	let first=vm._at(args,0)
+	if name=="core.alive_entity" { return [vm._bool(script.alive_entity(g,entities._entity(first)))] }
+	let a=core._int(first)
+	if name=="core.trig_events" { return [_events(h,g,unchecked(u64(a)))?] }
+	if name=="core.trig_area_update" { return [_area(h,g,a)?] }
+
+	// The native bindings index definitions and their children directly.
+	// Reject unsafe indices before narrowing them to array offsets.
+	let defs=game_core.trigger_set(g).defs
+	if a<=0||a>len(defs) { fail("invalid trigger definition") }
+	let def=int(a)
+	let d=defs[def-1]
+	let second=vm._at(args,1)
+	let b=core._int(second)
+	let c=core._int(vm._at(args,2))
+	let by=int(c&255)
+	if name=="core.trig_player_matches" { return [vm._bool(script.matches(g,def,int(b&255),by))] }
+	if name=="core.trig_players" {
+		let kind=second.text
+		let condition=starts_with(kind,"c")
+		let action=starts_with(kind,"a")
+		if (condition||action)&&(c<=0||c>(condition ? len(d.conditions) : len(d.actions))) { fail("invalid trigger player index") }
+		let players=script.resolve(g,def,kind,condition||action ? int(c) : 0,int(core._int(vm._at(args,3))&255))
+		vm._slots(h,len(players))?
+		let out=vm._record(h,{})
+		let values=h.records[int(out.n)].sequence
+		for i in 0..len(players) { values[long(i)+1]=vm._number(players[i]) }
+		return [out]
+	}
+	if name=="core.trig_count" {
+		if b<=0||b>len(d.conditions) { fail("invalid trigger condition") }
+		return [vm._number(script.count(g,def,int(b),by))]
+	}
+	if b<=0||b>len(d.actions) { fail("invalid trigger action") }
+	let index=int(b)
+	if name=="core.trig_owner_targets" { return [_handles(h,script.owner_targets(g,def,index))?] }
+	let unit=entities._entity(vm._at(args,3))
+	if name=="core.trig_targets" { return [_handles(h,script.targets(g,def,index,by,unit))?] }
+	if name=="core.trig_campaign" {
+		script.campaign_action(g,def,index,by,unit,core._point(args,4))
+		return []
+	}
+	fail("unknown trigger primitive")
+}

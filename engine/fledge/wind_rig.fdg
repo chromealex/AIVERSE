@@ -1,0 +1,430 @@
+// How strongly each part of a model sways in the wind (engine/render/WindRig.h, WindRigModel.h): curves along a part, parts that hang on parts, and
+// both as the pictures that the graphics card reads. Only for what is seen.
+// GPU-TWIN: engine/render/WindRigShader.h (offset); the rest runs once when a model is loaded
+use math
+use model_draft
+
+const SAMPLES = 32 // of a curve, a byte each
+const DEPTH = 4 // parts of a chain that count
+const NO_PART = 65535
+const LEVEL_MASK = -1
+const WIDTH = 64
+const _ROUND: f32 = 6.2831855
+
+value struct SwayPart {
+	pivot, axis: vec3
+	length, stiffness, flex, phase: f32
+	parent: u16
+	mask, depth: u8
+}
+
+// A part before the levels of its profile fill what it leaves open.
+value struct SwayWish {
+	pivot, tip: vec3
+	parent, mask: int // mask LEVEL_MASK: that of the level; below it: there is none of its name
+	stiffness, flex: f32
+	own_stiffness, own_flex: bool
+}
+
+value struct SwayLevel {
+	mask: int // -1: there is none of its name
+	stiffness, flex: f32
+}
+
+// The wind for a model: x and z in metres where a part gives way fully, the phase and the gusts.
+value struct SwayWind {
+	x, z, phase, gust: f32
+}
+
+fn _limited(v, low, high: f32) -> f32 {
+	return min(max(v, low), high)
+}
+
+// The nearest whole number; `v` is not below 0. In f64 the sum is exact.
+fn _whole(v: f32) -> int {
+	return int(f64(v)+0.5)
+}
+
+fn _size_of(v: vec3) -> f32 {
+	return sqrt(dot(v, v))
+}
+
+// Curves
+
+// The curve through points of a place and a value, both from 0 to 1. False if they are not.
+fn bake(points: [vec2], out: [u8]) -> bool {
+	if len(points)==0 { return false }
+	let list: [vec2] = []
+	for p in points {
+		if !(p.x>=0.0&&p.x<=1.0&&p.y>=0.0&&p.y<=1.0) { return false }
+		push(list, p)
+		var i = len(list)-1
+		while i>0&&list[i-1].x>p.x {
+			list[i] = list[i-1]
+			i--
+		}
+		list[i] = p
+	}
+	let last = list[len(list)-1]
+	for i in 0..SAMPLES {
+		let t = f32(i)/f32(SAMPLES-1)
+		var v = list[0].y
+		if t>=last.x {
+			v = last.y
+		} else {
+			var k = 1
+			while k<len(list)&&t>list[k].x { k++ }
+			if k<len(list) {
+				let a = list[k-1]
+				let b = list[k]
+				let span = b.x-a.x
+				v = span>0.000001 ? a.y+(b.y-a.y)*(t-a.x)/span : b.y
+			}
+		}
+		out[i] = _whole(_limited(v, 0.0, 1.0)*255.0)
+	}
+	return true
+}
+
+fn _part_of(list: [u8], i: int) -> f32 {
+	return i>=0&&i<len(list) ? f32(int(list[i]))/255.0 : 0.0
+}
+
+// The curve that begins at `at`, from 0 to 1.
+fn along(masks: [u8], at: int, t: f32) -> f32 {
+	let f = _limited(t, 0.0, 1.0)*f32(SAMPLES-1)
+	let i = int(f)
+	let a = _part_of(masks, at+i)
+	return a+(_part_of(masks, at+min(i+1, SAMPLES-1))-a)*(f-f32(i))
+}
+
+// Parts
+
+fn _mixed(v: u64) -> u64 {
+	var x: u64 = v+u64(0x9e3779b97f4a7c15)
+	x = (x^(x>>30))*u64(0xbf58476d1ce4e5b9)
+	x = (x^(x>>27))*u64(0x94d049bb133111eb)
+	return x^(x>>31)
+}
+
+// Metres of one step of a place.
+fn _step(exponent: int) -> f32 {
+	return exponent<=62 ? f32(long(1)<<max(exponent, 0))/1048576.0 : f32(math.pow(2.0, f64(exponent-20)))
+}
+
+// Gives the exponent of the step in which all places fit. The error for a curve that is not there is only the part or the level that asks for it.
+fn build(wishes: [SwayWish], levels: [SwayLevel], seed: u64, out: [SwayPart]) -> int! {
+	if len(wishes)==0 { fail("wind rig needs nodes") }
+	if len(wishes)>=NO_PART { fail("wind rig node limit 65534") }
+	if len(levels)==0 { fail("wind profile has no levels") }
+	var extent: f32 = 0.0
+	for i in 0..len(wishes) {
+		let w = wishes[i]
+		if w.parent>=i { fail("wind rig: parents must come first") }
+		let sum = w.pivot-w.pivot+(w.tip-w.tip)
+		if !(sum.x==0.0&&sum.y==0.0&&sum.z==0.0) { fail("wind rig: non-finite node") }
+		let depth: int = w.parent<0 ? 0 : min(int(out[w.parent].depth)+1, 255)
+		let level = levels[min(depth, len(levels)-1)]
+		let mask: int = w.mask==LEVEL_MASK ? level.mask : w.mask
+		if w.mask<LEVEL_MASK { fail($"part {i}") }
+		if mask<0 { fail($"level {min(depth, len(levels)-1)}") }
+		let way = w.tip-w.pivot
+		let size = _size_of(way)
+		let stiffness: f32 = w.own_stiffness ? w.stiffness : level.stiffness
+		let flex: f32 = w.own_flex ? w.flex : level.flex
+		out[i] = SwayPart { pivot: w.pivot, axis: size>0.00001 ? way*(1.0/size) : vec3(0.0, 1.0, 0.0), length: max(size, 0.01),
+			stiffness: _limited(stiffness, 0.0, 1.0), flex: _limited(flex, 0.0, 2.0),
+			phase: f32(int(_mixed(seed^(u64(i)*u64(0x9e3779b97f4a7c15)))%u64(1000)))/1000.0,
+			parent: w.parent<0 ? NO_PART : w.parent, mask: mask, depth: depth }
+		extent = max(extent, max(max(abs(w.pivot.x), abs(w.pivot.y)), max(abs(w.pivot.z), out[i].length)))
+	}
+	for e in 0..41 {
+		if !(extent/_step(e)>32000.0) { return e }
+	}
+	fail("wind rig extent")
+}
+
+// Pictures
+
+fn _sign(v: f32) -> f32 {
+	return v>=0.0 ? 1.0 : -1.0
+}
+
+// A direction as two bytes: the ball is laid out as a square.
+fn _packed_way(n: vec3) -> int {
+	let s = abs(n.x)+abs(n.y)+abs(n.z)
+	var u = n.x/s
+	var v = n.z/s
+	if n.y<0.0 {
+		let a = (1.0-abs(v))*_sign(u)
+		v = (1.0-abs(u))*_sign(v)
+		u = a
+	}
+	return _whole((_limited(u, -1.0, 1.0)*0.5+0.5)*255.0)|_whole((_limited(v, -1.0, 1.0)*0.5+0.5)*255.0)<<8
+}
+
+fn _way(a, b: f32) -> vec3 {
+	let u = a*2.0-1.0
+	let v = b*2.0-1.0
+	var n = vec3(u, 1.0-abs(u)-abs(v), v)
+	if n.y<0.0 {
+		n = vec3((1.0-abs(v))*_sign(u), n.y, (1.0-abs(u))*_sign(v))
+	}
+	return n*(1.0/max(_size_of(n), 0.000001))
+}
+
+fn _steps(metres, scale: f32) -> int {
+	let v = metres*scale
+	return v<0.0 ? -_whole(min(-v, 32767.0)) : _whole(min(v, 32767.0))
+}
+
+// Rows of the picture for so many parts.
+fn rows(parts: int) -> int {
+	return (1+parts*4+WIDTH-1)/WIDTH
+}
+
+fn _word(low, high: int) -> long {
+	return long(high)<<16|long(low)
+}
+
+// Four pixels for each part after a first one: RGBA in a word, 64 to a row.
+fn pack(parts: [SwayPart], exponent: int, out: [u32]) {
+	let scale = 1.0/_step(exponent)
+	out[0] = len(parts)|exponent<<16|1<<24
+	for i in 0..len(parts) {
+		let p = parts[i]
+		let size = min(max(_whole(min(p.length*scale, 65535.0)), 1), 65535)
+		let at = 1+i*4
+		out[at+3] = _word(int(p.mask)|_whole(p.stiffness*255.0)<<8, _whole(p.phase*255.0)|_whole(_limited(p.flex*0.5, 0.0, 1.0)*255.0)<<8)
+		out[at] = _word(_steps(p.pivot.x, scale)&65535, _steps(p.pivot.y, scale)&65535)
+		out[at+1] = _word(_steps(p.pivot.z, scale)&65535, size)
+		out[at+2] = _word(_packed_way(p.axis), int(p.parent))
+	}
+}
+
+fn _signed(v: int) -> f32 {
+	return f32(v>=32768 ? v-65536 : v)
+}
+
+fn _part(v: long) -> f32 {
+	return f32(int(v&255))/255.0
+}
+
+// How many parts a picture has; 0: it is none.
+fn count(picture: [u32]) -> int {
+	if len(picture)==0||int(picture[0]>>24)!=1 { return 0 }
+	let n = int(picture[0]&65535)
+	return 1+n*4<=len(picture) ? n : 0
+}
+
+// Metres of one step of the places in a picture.
+fn step_of(picture: [u32]) -> f32 = _step(int(picture[0]>>16&255))
+
+fn _part_at(picture: [u32], i: int, step: f32) -> SwayPart {
+	let at = 1+i*4
+	let last = long(picture[at+3])
+	let a = long(picture[at])
+	let b = long(picture[at+1])
+	let c = long(picture[at+2])
+	return SwayPart { pivot: vec3(_signed(int(a&65535)), _signed(int(a>>16)), _signed(int(b&65535)))*step, axis: _way(_part(c), _part(c>>8)),
+		length: max(f32(int(b>>16))*step, 0.01), stiffness: _part(last>>8), flex: _part(last>>24)*2.0, phase: _part(last>>16),
+		parent: int(c>>16), mask: int(last&255), depth: 0 }
+}
+
+fn unpack(picture: [u32], out: [SwayPart]) {
+	let step = _step(int(picture[0]>>16&255))
+	for i in 0..len(out) {
+		let at = 1+i*4
+		let last = long(picture[at+3])
+		let a = long(picture[at])
+		let b = long(picture[at+1])
+		let c = long(picture[at+2])
+		let above = int(c>>16)
+		let depth: int = above<i ? min(int(out[above].depth)+1, 255) : 0
+		out[i].pivot = vec3(_signed(int(a&65535))*step, _signed(int(a>>16))*step, _signed(int(b&65535))*step)
+		out[i].axis = _way(_part(c), _part(c>>8))
+		out[i].length = max(f32(int(b>>16))*step, 0.01)
+		out[i].stiffness = _part(last>>8)
+		out[i].flex = _part(last>>24)*2.0
+		out[i].phase = _part(last>>16)
+		out[i].parent = above
+		out[i].mask = int(last&255)
+		out[i].depth = depth
+	}
+}
+
+// Where the wind moves a point, as the shader does it. The colour of the point tells its part and how much it flutters.
+fn offset(picture: [u32], masks: [u8], p, normal: vec3, colour: int, w: SwayWind) -> vec3 {
+	let wind = vec3(w.x, 0.0, w.z)
+	let strength = _size_of(wind)
+	var node = int(colour&65535)
+	var q = p
+	var off = vec3(0.0)
+	let parts: int = len(picture)>0 ? int(picture[0]&65535) : 0
+	let step: f32 = parts>0 ? _step(int(picture[0]>>16&255)) : 0.0
+	for level in 0..DEPTH {
+		if node>=parts||1+(node+1)*4>len(picture) { break }
+		let n = _part_at(picture, node, step)
+		let t = _limited(dot(q-n.pivot, n.axis)/n.length, 0.0, 1.0)
+		let m = along(masks, int(n.mask)*SAMPLES, t)
+		let across = wind-n.axis*dot(wind, n.axis)
+		let ph = w.phase*(0.6+1.4*n.stiffness)+n.phase*_ROUND
+		let wave = 0.62+0.38*sin(ph)+w.gust*0.25*sin(ph*2.13+1.7)
+		var d = across*(m*n.flex*wave)
+		d.y += strength*m*n.flex*0.25*(1.0-abs(n.axis.y))*sin(ph*1.31+0.9)
+		d = d-n.axis*(dot(d, d)*0.5/n.length) // a part keeps its length
+		off = off+d
+		q = n.pivot
+		node = int(n.parent)
+	}
+	let flutter = f32(int(colour>>16&255))/255.0
+	return off+normal*(flutter*strength*0.08*sin(w.phase*6.7+dot(p, vec3(3.1, 1.7, 2.3))))
+}
+
+// The same for equal pictures.
+fn key(picture: [u8]) -> u64 {
+	var h = u64(0x57494e4452494721)
+	var i = 0
+	while i<len(picture) {
+		var chunk = u64(0)
+		for k in 0..min(8, len(picture)-i) { chunk = chunk|u64(int(picture[i+k]))<<(8*k) }
+		h = _mixed(h^chunk)
+		i += 8
+	}
+	return h
+}
+
+// Models
+
+// The nearest part of each vertex: the deeper one if two are almost as near. Where `which` is 0 a vertex gets none.
+fn nearest(vertices: [model_draft.DraftVertex], which: [u8], parts: [SwayPart], out: [u16]) {
+	let closer: [f32] = array(9, 0.0)
+	for d in 0..9 { closer[d] = 1.0-0.02*f32(d) }
+	for i in 0..len(vertices) {
+		out[i] = NO_PART
+		if len(which)>0&&which[i]==0 { continue }
+		let v = vertices[i]
+		let p = vec3(v.x, v.y, v.z)
+		var best: f32 = 1e30
+		var node = NO_PART
+		for k in 0..len(parts) {
+			let n = parts[k]
+			let d = p-(n.pivot+n.axis*_limited(dot(p-n.pivot, n.axis), 0.0, n.length))
+			let far: f32 = dot(d, d)*closer[min(int(n.depth), 8)]
+			if far<best {
+				best = far
+				node = k
+			}
+		}
+		out[i] = node
+	}
+}
+
+// How much a point sways, for shaders without parts. Without masks each part counts evenly.
+fn _sway(parts: [SwayPart], masks: [u8], from: int, p: vec3) -> f32 {
+	var sum: f32 = 0.0
+	var node = from
+	var q = p
+	for level in 0..DEPTH {
+		if node==NO_PART||node>=len(parts) { break }
+		let pivot = parts[node].pivot
+		let t = _limited(dot(q-pivot, parts[node].axis)/parts[node].length, 0.0, 1.0)
+		let m: f32 = len(masks)>0 ? along(masks, int(parts[node].mask)*SAMPLES, t) : t
+		sum += m*parts[node].flex*0.5
+		q = pivot
+		node = int(parts[node].parent)
+	}
+	return _limited(sum, 0.0, 1.0)
+}
+
+fn colour(node: int, flutter, sway: f32) -> int {
+	return node|_whole(_limited(flutter, 0.0, 1.0)*255.0)<<16|_whole(_limited(sway, 0.0, 1.0)*255.0)<<24
+}
+
+// Writes the part of each vertex, its flutter and its sway into its colour. Gives how many have a part.
+fn bind(vertices: [model_draft.DraftVertex], nodes: [u16], flutter: [f32], parts: [SwayPart], masks: [u8]) -> int {
+	var bound = 0
+	for i in 0..len(vertices) {
+		let v = vertices[i]
+		let node: int = int(nodes[i])<len(parts) ? int(nodes[i]) : NO_PART
+		vertices[i].colour = colour(node, len(flutter)>0 ? flutter[i] : 0.0, _sway(parts, masks, node, vec3(v.x, v.y, v.z)))
+		if node!=NO_PART { bound++ }
+	}
+	return bound
+}
+
+// The vertices of a node of the model become its part `part`: they are moved to where the node has them, if `done` is still 0. `ranges` has the first
+// vertex and the end of each piece. Gives the vertex farthest from the origin of the node.
+fn take(vertices: [model_draft.DraftVertex], ranges: [int], world: mat4, done: [u8], part: int, nodes: [u16]) -> vec3 {
+	let turn = model_draft.for_normals(world)
+	let x = world[0].xyz
+	let y = world[1].xyz
+	let z = world[2].xyz
+	let nx = turn[0].xyz
+	let ny = turn[1].xyz
+	let nz = turn[2].xyz
+	let pivot = world[3].xyz
+	var tip = pivot+vec3(0.0, 1.0, 0.0)
+	var far: f32 = 0.0001
+	var most: f32 = 0.0 // the square of `far`, once there is a vertex
+	for r in 0..len(ranges)/2 {
+		for i in ranges[r*2]..min(ranges[r*2+1], len(vertices)) {
+			let v = vertices[i]
+			var p = vec3(v.x, v.y, v.z)
+			if done[i]==0 {
+				p = x*p.x+y*p.y+z*p.z+pivot
+				let n = model_draft.unit(nx*v.nx+ny*v.ny+nz*v.nz)
+				let t = model_draft.unit(x*v.tx+y*v.ty+z*v.tz)
+				vertices[i].x = p.x
+				vertices[i].y = p.y
+				vertices[i].z = p.z
+				vertices[i].nx = n.x
+				vertices[i].ny = n.y
+				vertices[i].nz = n.z
+				vertices[i].tx = t.x
+				vertices[i].ty = t.y
+				vertices[i].tz = t.z
+				done[i] = 1
+			}
+			nodes[i] = part
+			let square: f32 = dot(p-pivot, p-pivot)
+			if square>most&&sqrt(square)>far {
+				far = sqrt(square)
+				most = square
+				tip = p
+			}
+		}
+	}
+	return tip
+}
+
+// Lines that show the parts
+
+value struct SwayLine {
+	a, b: vec3
+	colour: int
+}
+
+// The colours of the depths.
+let _RED: [f32] = [160.0, 242.0, 51.0, 51.0, 230.0]
+let _GREEN: [f32] = [96.0, 199.0, 217.0, 191.0, 80.0]
+let _BLUE: [f32] = [46.0, 38.0, 89.0, 255.0, 230.0]
+
+// `pieces` lines for each of the first parts, as they are bent by the wind: bright where the curve is high.
+fn lines(picture: [u32], masks: [u8], parts: [SwayPart], world: mat4, wind: SwayWind, pieces: int, out: [SwayLine]) {
+	for i in 0..len(out)/pieces {
+		let n = parts[i]
+		let c = min(int(n.depth), 4)
+		var before = vec3(0.0)
+		for k in 0..pieces+1 {
+			let t = f32(k)/f32(pieces)
+			let p = n.pivot+n.axis*(n.length*t)
+			let now = model_draft.point(world, p+offset(picture, masks, p, vec3(0.0, 1.0, 0.0), colour(i, 0.0, 0.0), wind))
+			if k>0 {
+				let light = 0.35+0.65*along(masks, int(n.mask)*SAMPLES, t-0.5/f32(pieces))
+				out[i*pieces+k-1] = SwayLine { a: before, b: now, colour: int(_RED[c]*light)|int(_GREEN[c]*light)<<8|int(_BLUE[c]*light)<<16|255<<24 }
+			}
+			before = now
+		}
+	}
+}

@@ -1,0 +1,303 @@
+// The screen of MACRO (engine/render/MacroGpuScreen.h): points of fine relief at the samples of a view, their colors over each
+// pixel, a tile of a raster picture as samples, and the tile put into the picture of the scene.
+// Whatever does not hold together gives a point, a pixel or a sample of zeros, or leaves the picture as it is.
+
+// position and depth; normal and height; tangent and side of the bitangent; mapped normal and finest detail; the place by x and u; by y and v
+struct Surface {
+	position: vec4
+	normal: vec4
+	tangent: vec4
+	mapped: vec4
+	by_x: vec4
+	by_y: vec4
+}
+
+struct Point {
+	position: vec4 // and depth, 0..1
+	normal: vec4 // and detail
+	half_x: vec4
+	half_y: vec4
+	uv: vec4 // and depth of the surface below
+}
+
+struct View {
+	to_clip: mat4
+	size: uvec4 // width, height, columns, pixels a sample stands for
+	samples: uvec4 // along a side of a pixel, detail, first, count
+	more: uvec4 // 1 where the nearest depth is 0 and not -1, rows
+}
+
+struct Sample {
+	base: vec4
+	candidate: vec4
+	depths: vec4 // of the base, of the candidate; 1 where there is one
+	owners: uvec4 // of the base, of the candidate: two numbers each
+	sites: uvec4 // place of the base, of the candidate; 1 where relief may be, 2 where the sample is complete
+}
+
+struct Pixel {
+	color: vec4
+	range: vec4 // nearest, farthest; part of the pixel that is covered, that the candidate takes
+	masks: uvec4 // samples of the candidate, covered samples; 1 complete, 2 one depth, 4 one owner; samples
+}
+
+struct Resolve {
+	pixels: uvec4 // count, samples of each, first, width of the picture
+	rows: uvec4 // pixels in a row of a tile or 0, height of the picture; the rest is 0
+}
+
+struct Tile {
+	view: uvec4 // width, height, x, y of the tile
+	tile: uvec4 // width, height, samples along a side of a pixel; bits, see each shader
+}
+
+fn finite(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
+fn finite4(v: vec4) -> bool { return finite(v.x)&&finite(v.y)&&finite(v.z)&&finite(v.w) }
+
+fn is_color(c: vec4) -> bool {
+	return finite4(c)&&min(c.x, min(c.y, c.z))>=0.0&&max(c.x, max(c.y, c.z))<=65504.0&&c.w>=0.0&&c.w<=1.0
+}
+
+fn is_depth(d: float) -> bool { return finite(d)&&d>=0.0&&d<=1.0 }
+
+fn half_word(x: float) -> bool { return finite(x)&&x>=0.0&&x<=65535.0&&floor(x)==x }
+// Two whole numbers that a picture of floats can hold are one of 32 bits.
+fn has_owner(meta: vec4) -> bool { return half_word(meta.y)&&half_word(meta.z) }
+fn owner(meta: vec4) -> u32 { return u32(meta.y)|(u32(meta.z)<<16) }
+
+fn no_point() -> Point { return Point { position: vec4(0.0), normal: vec4(0.0), half_x: vec4(0.0), half_y: vec4(0.0), uv: vec4(0.0) } }
+fn unit(n: vec3) -> bool { return abs(dot(n, n)-1.0)<0.001 }
+
+fn place(s: Surface, v: View, id: u32) -> Point {
+	if !finite4(s.position)||!finite4(s.normal)||!finite4(s.tangent)||!finite4(s.mapped)||!finite4(s.by_x)||!finite4(s.by_y) { return no_point() }
+	let finest = s.mapped.w
+	if (finest!=1.0&&finest!=2.0&&finest!=3.0)||s.position.w<0.0||s.position.w>1.0||abs(s.normal.w)>10.0||abs(s.tangent.w)!=1.0 {
+		return no_point()
+	}
+	let n = s.normal.xyz
+	let t = s.tangent.xyz
+	let m = s.mapped.xyz
+	if !unit(n)||!unit(t)||!unit(m)||m.z<0.0||abs(dot(n, t))>0.001 { return no_point() }
+	let b = cross(n, t)*s.tangent.w
+	if !unit(b)||abs(dot(n, b))>0.001||abs(dot(t, b))>0.001 { return no_point() }
+	let at = s.position.xyz+n*s.normal.w
+	let clip = v.to_clip*vec4(at, 1.0)
+	if !finite4(clip)||clip.w<=0.0||abs(clip.x)>clip.w||abs(clip.y)>clip.w { return no_point() }
+	var depth = clip.z/clip.w
+	if depth>1.0||depth<select(-1.0, 0.0, v.more.x!=0) { return no_point() }
+	if v.more.x==0 { depth = depth*0.5+0.5 }
+	let sample = v.samples.z+id
+	let x = sample%v.size.z
+	let y = sample/v.size.z
+	var half_size = vec2(0.5/float(v.samples.x))
+	let stride = v.size.w
+	if stride>1 { half_size = vec2(float(min(stride, v.size.x-x*stride)), float(min(stride, v.size.y-y*stride)))*0.5 }
+	let point = Point {
+		position: vec4(at, depth)
+		normal: vec4(normalize(t*m.x+b*m.y+n*m.z), min(float(v.samples.y), finest))
+		half_x: vec4(s.by_x.xyz*half_size.x, 0.0)
+		half_y: vec4(s.by_y.xyz*half_size.y, 0.0)
+		uv: vec4(s.by_x.w, s.by_y.w, s.position.w, 0.0)
+	}
+	if !finite4(point.position)||!finite4(point.normal)||!finite4(point.half_x)||!finite4(point.half_y) { return no_point() }
+	return point
+}
+
+@compute(64)
+fn evaluate(@builtin(global_invocation_id) id: uvec3, surfaces: [Surface], points: [Point], view: View) {
+	if id.x>=view.samples.w { return }
+	points[id.x] = place(surfaces[id.x], view, id.x)
+}
+
+fn no_pixel() -> Pixel { return Pixel { color: vec4(0.0), range: vec4(0.0), masks: uvec4(0) } }
+
+// The number of the pixel in the picture, the largest number if the parameters are wrong.
+fn pixel_at(p: Resolve, i: u32) -> u32 {
+	let none = u32(4294967295)
+	let count = p.pixels.x
+	let lanes = p.pixels.y
+	let first = p.pixels.z
+	let width = p.pixels.w
+	let height = p.rows.y
+	if (lanes!=1&&lanes!=4&&lanes!=16)||width==0||width>16384||height==0||height>16384 { return none }
+	if p.rows.z!=0||p.rows.w!=0||count==0||count>65536/lanes { return none }
+	let extent = width*height
+	if first>=extent { return none }
+	let row = p.rows.x
+	if row==0 {
+		if count>extent-first { return none }
+		return first+i
+	}
+	if row>32||count%row!=0||first%width+row>width||first/width+count/row>height { return none }
+	return first+(i/row)*width+i%row
+}
+
+@compute(64)
+fn resolve(@builtin(global_invocation_id) id: uvec3, samples: [Sample], pixels: [Pixel], params: Resolve) {
+	let i = id.x
+	if i>=params.pixels.x { return }
+	let at = pixel_at(params, i)
+	if at==4294967295 {
+		pixels[i] = no_pixel()
+		return
+	}
+	let count = params.pixels.y
+	let rate = select(select(u32(1), u32(2), count==4), u32(4), count==16)
+	let width = params.pixels.w
+	let weight = 1.0/float(count)
+	let first_owner = samples[i*count].owners
+	var color = vec4(0.0)
+	var nearest = 1.0
+	var farthest = 0.0
+	var covered_part = 0.0
+	var chosen_part = 0.0
+	var chosen_mask = u32(0)
+	var covered_mask = u32(0)
+	var flags = u32(5)
+	for lane in u32(0)..count {
+		let s = samples[i*count+lane]
+		let site = ((at/width)*rate+lane/rate)*(width*rate)+(at%width)*rate+lane%rate
+		let covered = s.owners.x!=0||s.owners.y!=0
+		let whole = (s.sites.z&2)!=0&&(s.sites.z&4294967292)==0&&s.sites.w==0&&s.sites.x==site&&(covered||(s.sites.z&1)==0)
+		if !whole||s.depths.z!=1.0||!is_color(s.base)||!is_depth(s.depths.x)||(!covered&&s.depths.x!=1.0) {
+			pixels[i] = no_pixel()
+			return
+		}
+		let chosen = covered&&(s.sites.z&1)!=0&&s.sites.y==site&&s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&s.depths.w==1.0&&
+			is_color(s.candidate)&&is_depth(s.depths.y)&&s.depths.y<=s.depths.x
+		if chosen {
+			chosen_mask = chosen_mask|(u32(1)<<lane)
+			chosen_part += weight
+		}
+		if covered {
+			covered_mask = covered_mask|(u32(1)<<lane)
+			covered_part += weight
+		}
+		if s.owners.x!=first_owner.x||s.owners.y!=first_owner.y { flags = flags&3 }
+		color += select(s.base, s.candidate, chosen)*weight
+		let depth = select(s.depths.x, s.depths.y, chosen)
+		nearest = min(nearest, depth)
+		farthest = max(farthest, depth)
+	}
+	if nearest==farthest { flags = flags|2 }
+	pixels[i] = Pixel {
+		color: color
+		range: vec4(nearest, farthest, covered_part, chosen_part)
+		masks: uvec4(chosen_mask, covered_mask, flags, count)
+	}
+}
+
+// Two pictures of the same tile become samples: with relief (candidate) and without. Bit 1: the first row is the top one.
+@compute(64)
+fn capture(@builtin(global_invocation_id) id: uvec3, base_color, base_meta, candidate_color, candidate_meta: texture2d, samples: [Sample], params: Tile) {
+	let i = id.x
+	let p = params.tile
+	let rate = p.z
+	let lanes = rate*rate
+	if i>=p.x*p.y*lanes { return }
+	let pixel = i/lanes
+	let lane = i%lanes
+	let x = (pixel%p.x)*rate+lane%rate
+	let y = (pixel/p.x)*rate+lane/rate
+	let at = ivec2(int(x), int(select(p.y*rate-1-y, y, p.w!=0)))
+	let site = (params.view.w*rate+y)*(params.view.x*rate)+params.view.z*rate+x
+	var out = Sample { base: vec4(0.0), candidate: vec4(0.0), depths: vec4(0.0), owners: uvec4(0), sites: uvec4(0) }
+	let color = load(base_color, at)
+	let meta = load(base_meta, at)
+	var whole = (meta.w==1.0||meta.w==2.0)&&has_owner(meta)&&is_depth(meta.x)&&is_color(color)
+	var number = u32(0)
+	if whole {
+		number = owner(meta)
+		whole = number!=0||(meta.w==1.0&&meta.x==1.0)
+	}
+	if whole {
+		out.base = color
+		out.depths = vec4(meta.x, 0.0, 1.0, 0.0)
+		out.owners = uvec4(number, u32(0), u32(0), u32(0))
+		out.sites = uvec4(site, u32(0), select(u32(2), u32(3), meta.w==2.0), u32(0))
+		let color2 = load(candidate_color, at)
+		let meta2 = load(candidate_meta, at)
+		if meta2.w==1.0&&has_owner(meta2)&&is_depth(meta2.x)&&is_color(color2) {
+			let number2 = owner(meta2)
+			if number2!=0 {
+				out.candidate = color2
+				out.depths = vec4(meta.x, meta2.x, 1.0, 1.0)
+				out.owners = uvec4(number, u32(0), number2, u32(0))
+				out.sites = uvec4(site, site, out.sites.z, u32(0))
+			}
+		}
+	}
+	samples[i] = out
+}
+
+fn same_size(a: ivec2, x, y: u32) -> bool { return a.x==int(x)&&a.y==int(y) }
+
+// Depths that differ by at most 4 steps of a float; nothing matches the far end.
+fn same_depth(a, b: float) -> bool {
+	if !is_depth(a)||!is_depth(b)||a>=1.0||b>=1.0 { return false }
+	let x = select(bitcast_u32(a), u32(0), a==0.0)
+	let y = select(bitcast_u32(b), u32(0), b==0.0)
+	return max(x, y)-min(x, y)<=4
+}
+
+fn may_replace(r: Pixel, s: Sample, meta: vec4, depth: float, lanes, site: u32) -> bool {
+	let full = (u32(1)<<lanes)-1
+	if r.masks.w!=lanes||r.masks.y!=full||r.masks.x==0||r.masks.x>full||(r.masks.z&5)!=5||r.masks.z>7||!is_color(r.color) { return false }
+	if s.depths.z!=1.0||!is_color(s.base)||!is_depth(s.depths.x)||(s.sites.z&2)==0||s.sites.z>3||s.sites.w!=0 { return false }
+	if s.sites.x!=site||s.owners.x==0||s.owners.y!=0 { return false }
+	return meta.w==2.0&&same_depth(meta.x, depth)&&has_owner(meta)&&owner(meta)==s.owners.x
+}
+
+// Replaces only pixels of the scene that still show the surface the tile was made of. Bits: 1 the first row of the scene is the top one,
+// 2 the numbers of the scene cover the tile only, 4 their first row is the top one. The same rule: MacroTileComposition.h.
+@compute(64)
+fn compose(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) scene: image2d, scene_meta, scene_depth: texture2d, samples: [Sample], pixels: [Pixel], params: Tile) {
+	let i = id.x
+	let v = params.view
+	let p = params.tile
+	let rate = p.z
+	if v.x==0||v.y==0||v.x>16384||v.y>16384||(rate!=2&&rate!=4)||p.x==0||p.x>32||p.y==0||p.y>32 { return }
+	if v.z>=v.x||v.w>=v.y||p.x>v.x-v.z||p.y>v.y-v.w||p.w>7||i>=p.x*p.y { return }
+	let local = (p.w&2)!=0
+	if !same_size(size(scene_depth), v.x, v.y)||!same_size(size(scene_meta), select(v.x, p.x, local), select(v.y, p.y, local)) { return }
+	let in_tile = uvec2(i%p.x, i/p.x)
+	let x = v.z+in_tile.x
+	let y = v.w+in_tile.y
+	let at = ivec2(int(x), int(select(v.y-1-y, y, (p.w&1)!=0)))
+	var meta_at = at
+	if local { meta_at = ivec2(int(in_tile.x), int(select(p.y-1-in_tile.y, in_tile.y, (p.w&4)!=0))) }
+	let lanes = rate*rate
+	let site = (y*rate)*(v.x*rate)+x*rate
+	let pixel = pixels[i]
+	if may_replace(pixel, samples[i*lanes], load(scene_meta, meta_at), load(scene_depth, at).x, lanes, site) { store(scene, at, pixel.color) }
+}
+
+// The colors of a tile go over to those of the scene near the sides that are not sides of the picture. Bits: 1 as above, from 256 the pixels it takes.
+@compute(64)
+fn feather(@builtin(global_invocation_id) id: uvec3, scene: texture2d, pixels, out: [Pixel], params: Tile) {
+	let i = id.x
+	let v = params.view
+	let p = params.tile
+	let radius = p.w>>8
+	if v.x==0||v.y==0||p.x==0||p.y==0||p.x>32||p.y>32||v.z>=v.x||v.w>=v.y { return }
+	if p.x>v.x-v.z||p.y>v.y-v.w||i>=p.x*p.y||radius==0||radius>8||!same_size(size(scene), v.x, v.y) { return }
+	let x = i%p.x
+	let y = i/p.x
+	var d = radius
+	if v.z!=0 { d = min(d, x) }
+	if v.w!=0 { d = min(d, y) }
+	if p.x<v.x-v.z { d = min(d, p.x-1-x) }
+	if p.y<v.y-v.w { d = min(d, p.y-1-y) }
+	var pixel = pixels[i]
+	if d<radius {
+		let row = v.w+y
+		let below = load(scene, ivec2(int(v.z+x), int(select(v.y-1-row, row, (p.w&1)!=0))))
+		if d==0||!is_color(pixel.color)||!is_color(below) {
+			pixel.masks = uvec4(pixel.masks.x, pixel.masks.y, u32(0), pixel.masks.w)
+		} else {
+			let t = float(d)/float(radius)
+			pixel.color = mix(below, pixel.color, t*t*(3.0-2.0*t))
+		}
+	}
+	out[i] = pixel
+}

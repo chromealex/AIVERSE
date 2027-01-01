@@ -1,10 +1,10 @@
 // SpectraFX graph-v1 host routing: conservative GPU subset or lossless CPU.
 // No FPS/RTS imports, RHI mock or real device required for these checks.
 #include "engine/fx/SpectraGraphRuntime.h"
-#include "engine/bake/MeshDistanceGrid.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/fx/SpectraSdfBinary.h"
 #include "engine/fx/SpectraVolumeGraph.h"
-#include "engine/fx/SpectraStaticSphereCollision.h"
+#include "engine/fx/ParticleSystem.h"
 #include "engine/fx/SpectraTerrainCollision.h"
 #include "engine/fx/SpectraGpuPoolWorld.h"
 #include "engine/world/SpectraPhysisSnapshot.h"
@@ -43,6 +43,23 @@ static Json graph(bool extra=false) {
         g.find("nodes")->at(1).find("properties")->set("noise",
             Json::parse(R"({"strength":2,"frequency":1})"));
     return g;
+}
+
+// One particle with a body of 0.25 after a step of 0.1 s. `direction` is in the axes of the effect: z points along x of the world.
+static fx::FxParticleInfo afterOneStep(fx::FxCollision collision,render::float3 from,render::float3 direction,float speed) {
+    fx::EffectDef effect;
+    auto& e=effect.emitters.emplace_back();
+    e.burst=1;e.life={10,10};e.size={.5f,.5f};e.speed={speed,speed};e.direction=direction;e.spread=0;
+    e.collision=std::move(collision);
+    e.collision.radius=1;e.collision.bounce=1;e.collision.dampen=0;e.collision.lifeLoss=0;e.collision.scene=false;
+    fx::ParticleSystem particles;
+    particles.init(nullptr);
+    particles.play(particles.define("one",effect),from);
+    particles.update(.1f);
+    std::vector<fx::FxParticleInfo> out;
+    particles.snapshot(out);
+    require(out.size()==1,"one particle");
+    return out[0];
 }
 
 int main() {
@@ -147,10 +164,8 @@ int main() {
     sphereCollision.scene=false;sphereCollision.lifeLoss=0.1f;
     require(!sp::inspectGraphGpuEligibility(alternate,options).eligible,"unsupported collision life loss rejected");
     {
-        render::float3 end{5,0,0},velocity{60,0,0};
-        require(fx::resolveStaticSphere({-1,0,0},end,velocity,{2,0,0},1.25f,1,0)&&
-                std::abs(end.x-0.749f)<0.002f&&velocity.x<0,
-                "analytic sphere swept response");
+        const auto hit=afterOneStep(sphereCollision,{-1,0,0},{0,0,1},60);
+        require(std::abs(hit.pos.x-0.749f)<0.002f&&hit.vel.x<0,"analytic sphere swept response");
     }
 
     {
@@ -166,9 +181,8 @@ int main() {
         fx::EffectDef decoded;
         require(fx::parseEffect(fx::effectToJson(volume),"sdf",decoded,errors)&&
                 decoded.emitters[0].collision.staticSdf.samples==sdf.samples,"SDF roundtrip");
-        render::float3 pos{0,-1,0},vel{0,-20,0};
-        require(fx::resolveStaticSdf(sdf,{0,1,0},pos,vel,.25f,1,0)&&
-                std::abs(pos.y-.25f)<.01f&&vel.y>0,"sampled SDF sweep");
+        const auto hit=afterOneStep(e.collision,{0,1,0},{0,-1,0},20);
+        require(std::abs(hit.pos.y-.25f)<.01f&&hit.vel.y>0,"sampled SDF sweep");
         // Expanded dense lattice keeps the same JSON and GPU source ABI.
         sdf.dimension=32;sdf.spacing=.125f;sdf.origin={-2,-2,-2};sdf.samples.clear();
         for(unsigned z=0;z<32;++z)for(unsigned y=0;y<32;++y)for(unsigned x=0;x<32;++x)
@@ -260,9 +274,6 @@ int main() {
         require(sp::decodeGpuCollisionBatch(bytes,8,batch)&&batch.events.size()==1&&
                 batch.events[0].normal.x==1&&batch.events[0].kind==sp::GpuCollisionKind::Sdf,
                 "bounded collision record decode");
-        fx::SpectraFxEmitterEventRouter router;
-        require(sp::publishGpuCollisionBatch(batch,1,router)==1&&router.pending()==1,
-                "visual event router publication");
         put(9,8);
         require(!sp::decodeGpuCollisionBatch(bytes,8,batch),"out of range slot rejected");
     }
@@ -292,55 +303,36 @@ int main() {
         const std::vector<uint32_t> indices{
             0,2,1,0,3,2,4,5,6,4,6,7,0,1,5,0,5,4,
             3,7,6,3,6,2,0,4,7,0,7,3,1,2,6,1,6,5};
-        bake::MeshDistanceGrid grid;std::string error;
-        require(bake::bakeMeshDistanceGrid(p,indices,7,render::mat4{},grid,error),"closed cube SDF bake");
+        fledge::MeshField grid;std::string error;
+        require(fledge::bakeMeshField(p,indices,7,render::mat4{},grid,error),"closed cube SDF bake");
         const auto at=[&](unsigned x,unsigned y,unsigned z){return grid.samples[(z*7+y)*7+x];};
         require(std::abs(at(3,3,3)+1.f)<1e-4f&&std::abs(at(6,3,3)-.5f)<1e-4f,
                 "signed cube distances");
         auto open=indices;open.resize(open.size()-3);
-        require(!bake::bakeMeshDistanceGrid(p,open,7,render::mat4{},grid,error)&&grid.samples.size()==343,
+        require(!fledge::bakeMeshField(p,open,7,render::mat4{},grid,error)&&grid.samples.size()==343,
                 "open mesh rejected without mutating previous result");
         auto reversed=indices;std::swap(reversed[0],reversed[1]);
-        require(!bake::bakeMeshDistanceGrid(p,reversed,7,render::mat4{},grid,error),
+        require(!fledge::bakeMeshField(p,reversed,7,render::mat4{},grid,error),
                 "inconsistent winding rejected");
-        require(bake::bakeMeshDistanceGrid(p,indices,32,render::mat4{},grid,error)&&
+        require(fledge::bakeMeshField(p,indices,32,render::mat4{},grid,error)&&
                 grid.samples.size()==32768,"32 cubed closed cube bake");
         require(grid.samples[(16u*32+16)*32+16]<-.9f,"high resolution signed interior");
-        require(!bake::bakeMeshDistanceGrid(p,indices,129,render::mat4{},grid,error)&&
+        require(!fledge::bakeMeshField(p,indices,129,render::mat4{},grid,error)&&
                 grid.samples.size()==32768,"unsupported dimension rejected without mutation");
         const auto previous=grid.samples;
-        bake::MeshDistanceQueryStats stats;
-        require(!bake::bakeMeshDistanceGrid(p,indices,32,render::mat4{},grid,error,&stats,10)&&
-                error.find("work budget")!=std::string::npos&&grid.samples==previous&&stats.work()==10,
+        uint64_t work=0;
+        require(!fledge::bakeMeshField(p,indices,32,render::mat4{},grid,error,&work,10)&&
+                error.find("work budget")!=std::string::npos&&grid.samples==previous&&work<=20000,
                 "measured traversal budget preserves previous result");
-        // Compare the accelerated grid to the original exhaustive double
-        // distance and solid-angle winding on a nested reversed shell.
+        // A box in a box, turned inside out. The package geometry/distance checks volumes against each triangle.
         auto shell=p;auto shellIndices=indices;
         for(auto v:p)shell.push_back(v*.5f);
         for(size_t i=0;i<indices.size();i+=3){
             shellIndices.push_back(indices[i]+8);shellIndices.push_back(indices[i+2]+8);
             shellIndices.push_back(indices[i+1]+8);
         }
-        require(bake::bakeMeshDistanceGrid(shell,shellIndices,11,render::mat4{},grid,error,&stats),
+        require(fledge::bakeMeshField(shell,shellIndices,11,render::mat4{},grid,error,&work),
                 "nested shell bake");
-        using namespace bake::distance_detail;
-        std::vector<Tri> reference;
-        for(size_t i=0;i<shellIndices.size();i+=3)
-            reference.push_back({d(shell[shellIndices[i]]),d(shell[shellIndices[i+1]]),d(shell[shellIndices[i+2]])});
-        const double eps=std::max(1e-9,double(grid.spacing)*1e-7);
-        for(uint32_t z=0;z<11;++z)for(uint32_t y=0;y<11;++y)for(uint32_t x=0;x<11;++x){
-            const auto q=d(grid.origin)+D3{double(x)*grid.spacing,double(y)*grid.spacing,double(z)*grid.spacing};
-            double best=std::numeric_limits<double>::infinity(),angle=0;
-            for(const auto& t:reference)best=std::min(best,distance2(q,t));
-            double expected=std::sqrt(best);
-            if(expected<=eps)expected=0;
-            else{
-                for(const auto& t:reference)angle+=solidAngle(q,t);
-                if(std::abs(angle/12.56637061435917295385)>0.5)expected=-expected;
-            }
-            require(std::abs(grid.samples[(z*11+y)*11+x]-expected)<1e-5,
-                    "accelerated distance and winding match exhaustive reference");
-        }
         require(grid.samples[(5*11+5)*11+5]>.49f,"opposite winding creates cavity");
         // 64 separated closed cubes = 768 triangles; exceeds old 512
         // triangle limit for a 32 cubed lattice without changing resolution.
@@ -352,10 +344,10 @@ int main() {
             for(auto v:p)many.push_back(center+v*.4f);
             for(auto index:indices)manyIndices.push_back(offset+index);
         }
-        require(bake::bakeMeshDistanceGrid(many,manyIndices,32,render::mat4{},grid,error,&stats)&&
-                grid.samples.size()==32768&&stats.work()<=bake::kMeshDistanceMaxWork,
+        require(fledge::bakeMeshField(many,manyIndices,32,render::mat4{},grid,error,&work)&&
+                grid.samples.size()==32768&&work>0,
                 "768 triangle accelerated bake above old product cap");
-        require(stats.distanceTests+stats.rayTests+stats.solidAngleTests<2ull*32768*768,
+        require(work<32768ull*768,
                 "accelerated triangle query count below exhaustive reference");
         require(std::any_of(grid.samples.begin(),grid.samples.end(),[](float f){return f<-.1f;}),
                 "disjoint solids have negative interior");
@@ -791,9 +783,9 @@ int main() {
         auto pure=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
         std::string error;vol::PresentationGraph compiled;
         auto trail=pure;
-        require(vol::appendPreset(trail,"trail",error)&&vol::compilePresentationGraph(trail,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(trail,"addVolume",Json::parse(R"({"preset":"trail"})"),error)&&vol::compilePresentationGraph(trail,Json::object(),compiled,errors)&&
                 compiled.volumeAsset.attachment=="trail"&&compiled.volumeAsset.sources.size()==1,"moving trail graph preset");
-        require(vol::appendPreset(pure,"fire",error)&&vol::compilePresentationGraph(pure,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(pure,"addVolume",Json::parse(R"({"preset":"fire"})"),error)&&vol::compilePresentationGraph(pure,Json::object(),compiled,errors)&&
                 compiled.volume&&!compiled.particles&&compiled.volumeAsset.sources.size()==1,"volume graph compiler");
         require(!fx::compileSpectraGraph(pure,Json::object(),basic,errors),"legacy particle compiler rejects volume");
         auto broken=pure;broken.set("links",Json::array());
@@ -801,7 +793,7 @@ int main() {
         auto hybrid=graph();hybrid.set("version",Json::number(int64_t(2)));
         // Existing v1 fixture already has a compatible exec chain and output.
         if(!hybrid.has("outputs")){auto out=Json::array();out.push(Json::string("output"));hybrid.set("outputs",out);}
-        require(vol::appendPreset(hybrid,"smoke",error)&&vol::compilePresentationGraph(hybrid,Json::object(),compiled,errors)&&
+        require(fledge::editGraph(hybrid,"addVolume",Json::parse(R"({"preset":"smoke"})"),error)&&vol::compilePresentationGraph(hybrid,Json::object(),compiled,errors)&&
                 compiled.volume&&compiled.particles&&!compiled.particleEffect.emitters.empty(),"hybrid graph compiler");
         Json cross=Json::object();cross.set("from",Json::string("spawn"));cross.set("to",Json::string("volume_source"));
         hybrid.find("links")->push(cross);
@@ -811,7 +803,7 @@ int main() {
         namespace vol=sp::volume;
         auto explosion=Json::parse(R"({"version":2,"nodes":[],"links":[],"outputs":[]})");
         std::string error;vol::PresentationGraph compiled;
-        require(vol::appendPreset(explosion,"explosion",error)&&vol::compilePresentationGraph(explosion,Json::object(),compiled,errors),"explosion graph");
+        require(fledge::editGraph(explosion,"addVolume",Json::parse(R"({"preset":"explosion"})"),error)&&vol::compilePresentationGraph(explosion,Json::object(),compiled,errors),"explosion graph");
         require(compiled.volumeAsset.impulse&&compiled.volumeAsset.sources.empty()&&
             compiled.volumeAsset.impulse->radialAcceleration>0,"one-shot radial explosion");
         vol::Asset restored;

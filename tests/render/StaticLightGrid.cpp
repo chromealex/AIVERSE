@@ -4,6 +4,7 @@
 #include "engine/render/ProbeEnvironment.h"
 #include "engine/render/LightGridCache.h"
 #include "engine/render/MeshOcclusionCache.h"
+#include "engine/core/Hash.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>

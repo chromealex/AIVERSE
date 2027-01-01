@@ -1,0 +1,103 @@
+// FracturePlanetFoundation.h. Contacts come from a recorded terrain command.
+// The structural host owns poses. The existing FRACTURE graph owns collapse.
+use ecs
+use ecs_world as world
+use fracture
+use game/clones
+use game/num
+use game/pools
+use game/process_frame as frames
+use game/surface
+use game/vec
+use planet_steps as steps
+use processes
+use shatter
+
+const MOST_SAMPLES = 65536
+const MOST_FEET = 64
+
+struct Foundation {
+	member: ecs.Entity
+	body_id: str
+	feet: [vec.V3]
+	minimum_contacts: int
+	maximum_gap: num.Num
+}
+
+fn foundation(member: ecs.Entity,body_id: str,feet: [vec.V3]) -> Foundation =
+	Foundation {member,body_id,feet,minimum_contacts:1,maximum_gap:num.ratio(1,8)}
+
+struct Change {
+	lost_anchors,newly_detached: [ecs.Entity]
+	preserve_pose: [u64]
+}
+
+fn _key(e: ecs.Entity) -> u64 = pools.packed(pools.of_world(e))
+
+fn _contacts(previous,next: surface.Surface,f: Foundation) -> [num.Num]? {
+	let body = surface.find_body(previous,f.body_id)
+	if body<0||!surface.has_surface(previous.bodies[body]) {return none}
+	let gaps: [num.Num] = []
+	for foot in f.feet {
+		let frame = frames.frame(previous,foot)?
+		if frame.body!=body {return none}
+		let altitude = surface.altitude(previous,foot)
+		push(gaps,altitude-surface.height_at(previous,foot))
+		push(gaps,altitude-surface.height_at(next,foot))
+	}
+	return gaps
+}
+
+fn reconcile(s: fracture.Structure,previous,next: surface.Surface,foundations: [Foundation],completed_tick: long) -> Change? {
+	if previous.tab==none||!clones.one_sphere_tables(next.tab,previous.tab)||completed_tick<0||completed_tick>=processes.NEVER {return none}
+	let p = s.members
+	if len(foundations)>fracture.MOST_MEMBERS||len(p.owner)>fracture.MOST_MEMBERS||len(s.bonds.owner)>shatter.MOST_BONDS {return none}
+	let preserve: {u64:bool} = {}
+	let lost: [ecs.Entity] = []
+	var total = 0
+	for f in foundations {
+		let id = _key(f.member)
+		let i = world.row(p,f.member)
+		if i<0||!world.alive(s.w.entities,f.member)||has(preserve,id)||f.body_id=="" {return none}
+		let n = len(f.feet)
+		if n==0||n>MOST_FEET||n>MOST_SAMPLES-total||f.minimum_contacts<1||f.minimum_contacts>n||!steps.sound_gap(f.maximum_gap) {return none}
+		total += n
+		preserve[id] = true
+		let gaps = _contacts(previous,next,f)?
+		let member = p.data[i]
+		if !member.anchored||member.broken||member.detached {continue}
+		let support = steps.footing(gaps,f.maximum_gap,long(f.minimum_contacts))
+		if support==steps.NEVER_STOOD {return none}
+		if support==steps.LOSES {push(lost,f.member)}
+	}
+	let before = array(len(p.owner),false)
+	for i in 0..len(p.owner) {
+		let e = p.owner[i]
+		before[i] = p.data[i].detached
+		if world.alive(s.w.entities,e)&&(before[i]||p.data[i].broken) {preserve[_key(e)]=true}
+	}
+	let loose: [ecs.Entity] = []
+	if len(lost)>0 {
+		sort_by(lost,(a,b)=>_key(a)<_key(b))
+		// All contact and graph limits passed. advance checks bounds before
+		// writing anything, so the only edits to undo on refusal are the roots.
+		for e in lost {
+			let i = world.row(p,e)
+			world.changes(p,i)
+			p.data[i].anchored = false
+		}
+		if !fracture.advance(s,completed_tick) {
+			for e in lost {p.data[world.row(p,e)].anchored=true}
+			return none
+		}
+		for i in 0..len(p.owner) {
+			if before[i]||!p.data[i].detached {continue}
+			push(loose,p.owner[i])
+			preserve[_key(p.owner[i])] = true
+		}
+		sort_by(loose,(a,b)=>_key(a)<_key(b))
+	}
+	let ids = keys(preserve)
+	sort(ids)
+	return Change {lost_anchors:lost,newly_detached:loose,preserve_pose:ids}
+}

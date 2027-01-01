@@ -11,6 +11,8 @@ and regrow. Not a weather simulator, health/damage owner, inventory, navigation 
 supplies weather state, shelter, clothing and food actually eaten; fire/heat fields stay in `docs/fields.md` (G5).
 Colony jobs, power graphs and the planner bot are `settlement-production`.
 
+Rules in Fledge: `engine/fledge/life_body.fdg`, `ecology.fdg`, `animals.fdg`; the headers are their C++ side.
+
 1. Read `docs/mechanics-packages.md` (survival-ecology section). Headers: `genre/Survival.h` (`stepSurvival`,
    `survivalWeatherEffects`, `survivalMood`), `genre/Ecology.h` (`stepEcology`), `genre/EcologyAnimals.h`
    (`stepEcologyAnimals`), `genre/EcologyResources.h` (`stepEcologyResources`), `genre/EcologyData.h`,

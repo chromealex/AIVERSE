@@ -1,181 +1,98 @@
+// The C++ side of engine/fledge/splash_file.fdg and splash_play.fdg.
 #include "engine/splash/SplashData.h"
-#include "engine/splash/EngineIntro.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
+#include <cstddef>
 #include <stdexcept>
 
 namespace nemi::splash {
+using namespace fledge::detail;
 
 namespace {
 
-constexpr float kPi = 3.14159265358979f;
+template <class T> Items all(const T& list) { return items(std::span(list)); }
+Items letters(const auto& text) { return items(std::span(reinterpret_cast<const uint8_t*>(text.data()), text.size())); }
 
-float num(const Json& j, float def) { return j.isNumber() ? float(j.toDouble(def)) : def; }
-[[noreturn]] void fail(const std::string& where, const std::string& what) { throw std::runtime_error("splash" + where + ": " + what); }
-
-int hexDigit(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    return -1;
+SplashLayer row(const Layer& l) {
+    const Effects& e = l.fx;
+    return {int32_t(l.images.size()), int32_t(l.keys.size()), l.frameW, l.frameH, l.frameCount, int32_t(l.fit), !l.sheet.empty(), l.loopFrames,
+            l.isEngineMark(), l.fps, l.scale, l.anchorX, l.anchorY, l.start, l.duration,
+            e.fadeIn, e.fadeOut, e.pulseAmount, e.pulsePeriod, e.rotateSpeed, e.slideFromX, e.slideFromY, e.slideTime, e.zoomFrom, e.zoomTime};
 }
 
-float ease(Ease e, float k) {
-    k = std::clamp(k, 0.0f, 1.0f);
-    switch (e) {
-    case Ease::In: return k * k;
-    case Ease::Out: return 1 - (1 - k) * (1 - k);
-    case Ease::InOut: return k < 0.5f ? 2 * k * k : 1 - 2 * (1 - k) * (1 - k);
-    default: return k;
+SplashKey row(const Keyframe& k) {
+    int32_t has = 0;
+    for (int p = 0; p < kPropCount; ++p) has |= int32_t(k.has[p]) << p;
+    return {k.t, k.value[0], k.value[1], k.value[2], k.value[3], k.value[4], has, int32_t(k.ease)};
+}
+
+// Stays on the thread, so that a frame needs no new memory.
+struct Rows {
+    std::vector<SplashLayer> layers;
+    std::vector<SplashKey> keys;
+};
+const Rows& rowsOf(const Spec& s) {
+    static thread_local Rows rows;
+    rows.layers.clear();
+    rows.keys.clear();
+    for (const Layer& l : s.layers) {
+        rows.layers.push_back(row(l));
+        for (const Keyframe& k : l.keys) rows.keys.push_back(row(k));
     }
+    return rows;
 }
 
-Ease parseEase(const std::string& s, const std::string& where) {
-    if (s.empty() || s == "linear") return Ease::Linear;
-    if (s == "in") return Ease::In;
-    if (s == "out") return Ease::Out;
-    if (s == "inOut" || s == "in-out" || s == "inout") return Ease::InOut;
-    fail(where, "unknown ease '" + s + "' (linear, in, out, inOut)");
+float least(const Spec& s, float seconds, float most) {
+    static thread_local std::vector<float> spans;
+    spans.clear();
+    for (const Layer& l : s.layers) spans.insert(spans.end(), {l.start, l.duration});
+    const SmallMemory memory;
+    return nemi_fdg_splash_least(all(spans), seconds, most);
 }
 
-Fit parseFit(const std::string& s, Fit def, const std::string& where) {
-    if (s.empty()) return def;
-    if (s == "contain") return Fit::Contain;
-    if (s == "cover") return Fit::Cover;
-    if (s == "center") return Fit::Center;
-    if (s == "stretch") return Fit::Stretch;
-    fail(where, "unknown fit '" + s + "' (contain, cover, center, stretch)");
-}
-
-void parseKeys(const Json& arr, Layer& l, const std::string& where) {
-    static const char* names[kPropCount] = {"opacity", "scale", "x", "y", "rotate"};
-    for (size_t i = 0; i < arr.size(); ++i) {
-        const Json& k = arr[i];
-        std::string w = where + ".animation[" + std::to_string(i) + "]";
-        if (!k.isObject()) fail(w, "keyframe must be an object {\"t\": seconds, \"opacity\": ...}");
-        Keyframe kf;
-        kf.t = num(k["t"], -1);
-        if (kf.t < 0) fail(w, "\"t\" (seconds from the layer start, >= 0) is required");
-        for (int p = 0; p < kPropCount; ++p)
-            if (k[names[p]].isNumber()) { kf.value[p] = num(k[names[p]], 0); kf.has[p] = true; }
-        kf.ease = parseEase(k.getStr("ease"), w);
-        l.keys.push_back(kf);
+int32_t kindOf(const Json& j) { // of game_data.fdg
+    switch (j.type()) {
+    case Json::Type::Null: return 0;
+    case Json::Type::Bool: return 1;
+    case Json::Type::Number: return 2;
+    case Json::Type::String: return 3;
+    case Json::Type::Array: return 4;
+    default: return 5;
     }
-    std::stable_sort(l.keys.begin(), l.keys.end(), [](const Keyframe& a, const Keyframe& b) { return a.t < b.t; });
-}
-
-void parseAnimation(const Json& a, Layer& l, const std::string& where) {
-    if (a.isNull()) return;
-    if (a.isArray()) { parseKeys(a, l, where); return; }
-    if (!a.isObject()) fail(where + ".animation", "expected an array of keyframes or an object of effects");
-    Effects& e = l.fx;
-    if (a.has("fade")) e.fadeIn = e.fadeOut = num(a["fade"], 0);
-    e.fadeIn = num(a["fadeIn"], e.fadeIn);
-    e.fadeOut = num(a["fadeOut"], e.fadeOut);
-    if (const Json& p = a["pulse"]; p.isNumber()) e.pulseAmount = num(p, 0);
-    else if (p.isObject()) { e.pulseAmount = num(p["amount"], 0.05f); e.pulsePeriod = std::max(0.05f, num(p["period"], 1.0f)); }
-    e.rotateSpeed = num(a["rotate"], 0);
-    if (const Json& s = a["slide"]; !s.isNull()) {
-        std::string from = s.isString() ? s.str() : s.getStr("from", "bottom");
-        float dist = s.isObject() ? num(s["distance"], 0.1f) : 0.1f;
-        e.slideTime = s.isObject() ? num(s["duration"], 0.6f) : 0.6f;
-        if (from == "left") e.slideFromX = -dist;
-        else if (from == "right") e.slideFromX = dist;
-        else if (from == "top") e.slideFromY = -dist;
-        else if (from == "bottom") e.slideFromY = dist;
-        else fail(where + ".animation.slide", "unknown side '" + from + "' (left, right, top, bottom)");
-    }
-    if (const Json& z = a["zoom"]; z.isNumber()) { e.zoomFrom = num(z, 1); e.zoomTime = 0.6f; }
-    else if (z.isObject()) { e.zoomFrom = num(z["from"], 0.8f); e.zoomTime = num(z["duration"], 0.6f); }
-    if (a.has("keyframes")) parseKeys(a["keyframes"], l, where);
-}
-
-Layer parseLayer(const Json& j, Fit defFit, float defScale, const std::string& where, std::vector<std::string>* warnings) {
-    Layer l;
-    if (j.isString()) { l.images.push_back(j.str()); l.fit = defFit; l.scale = defScale; return l; }
-    if (!j.isObject()) fail(where, "expected an image path or an object");
-    if (std::string im = j.getStr("image"); !im.empty()) l.images.push_back(im);
-    for (auto& f : j["frames"].items()) if (!f.str().empty()) l.images.push_back(f.str());
-    l.sheet = j.getStr("sheet");
-    if (!l.sheet.empty()) {
-        const Json& fr = j["frame"];
-        if (fr.isArray() && fr.size() == 2) { l.frameW = int(fr[size_t(0)].integer(0)); l.frameH = int(fr[size_t(1)].integer(0)); }
-        else if (fr.isNumber()) l.frameW = l.frameH = int(fr.integer(0));
-        if (l.frameW <= 0 || l.frameH <= 0) fail(where, "\"sheet\" needs \"frame\": [width, height] in pixels");
-        l.frameCount = int(j.getInt("count", 0));
-    }
-    if (!l.sheet.empty() && !l.images.empty()) fail(where, "use either \"sheet\" or \"image\"/\"frames\", not both");
-    l.fps = std::max(0.1f, num(j["fps"], 12));
-    l.loopFrames = j["loopFrames"].boolean(true);
-    l.fit = parseFit(j.getStr("fit"), defFit, where);
-    l.scale = num(j["scale"], defScale);
-    if (l.scale <= 0) fail(where, "\"scale\" must be > 0");
-    if (const Json& a = j["anchor"]; a.isArray() && a.size() == 2) { l.anchorX = num(a[size_t(0)], 0.5f); l.anchorY = num(a[size_t(1)], 0.5f); }
-    l.start = std::max(0.0f, num(j["start"], 0));
-    l.duration = std::max(0.0f, num(j["duration"], 0));
-    parseAnimation(j["animation"], l, where);
-    if (l.fx.fadeOut > 0 && l.duration <= 0 && warnings)
-        warnings->push_back("splash" + where + ": fadeOut needs \"duration\" (endless layers fade with the whole splash)");
-    return l;
 }
 
 } // namespace
 
-uint32_t Color::rgba8() const {
-    auto b = [](float v) { return uint32_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
-    return b(r) | (b(g) << 8) | (b(this->b) << 16) | (b(a) << 24);
-}
+uint32_t Color::rgba8() const { return uint32_t(nemi_fdg_splash_packed(r, g, b, a)); }
 
 bool parseColor(const std::string& s, Color& out) {
-    if (s.size() < 4 || s[0] != '#') return false;
-    std::string h = s.substr(1);
-    if (h.size() == 3 || h.size() == 4) { std::string x; for (char c : h) { x += c; x += c; } h = x; }
-    if (h.size() != 6 && h.size() != 8) return false;
-    float v[4] = {0, 0, 0, 1};
-    for (size_t i = 0; i < h.size() / 2; ++i) {
-        int hi = hexDigit(h[i * 2]), lo = hexDigit(h[i * 2 + 1]);
-        if (hi < 0 || lo < 0) return false;
-        v[i] = float(hi * 16 + lo) / 255.0f;
-    }
+    float v[4];
+    const SmallMemory memory;
+    if (!nemi_fdg_splash_colour(letters(s), items(std::span(v)))) return false;
     out = {v[0], v[1], v[2], v[3]};
     return true;
 }
 
 bool parseColor(const Json& j, Color& out) {
-    if (j.isString()) return parseColor(j.str(), out);
-    if (j.isArray() && (j.size() == 3 || j.size() == 4)) {
-        out = {num(j[size_t(0)], 0), num(j[size_t(1)], 0), num(j[size_t(2)], 0), j.size() == 4 ? num(j[size_t(3)], 1) : 1.0f};
-        return true;
-    }
-    return false;
+    JsonRows doc;
+    doc.add(j);
+    float v[4];
+    const ThreadMemory memory;
+    if (!nemi_fdg_splash_colour_of(letters(doc.texts), all(doc.rows), items(std::span(v)))) return false;
+    out = {v[0], v[1], v[2], v[3]};
+    return true;
 }
 
 std::string colorHex(const Color& c, bool withAlpha) {
-    auto b = [](float v) { return int(std::lround(std::clamp(v, 0.0f, 1.0f) * 255)); };
-    char buf[16];
-    if (withAlpha) std::snprintf(buf, sizeof buf, "#%02x%02x%02x%02x", b(c.r), b(c.g), b(c.b), b(c.a));
-    else std::snprintf(buf, sizeof buf, "#%02x%02x%02x", b(c.r), b(c.g), b(c.b));
-    return buf;
+    const SmallMemory memory;
+    return text(nemi_fdg_splash_hex(c.r, c.g, c.b, c.a, withAlpha));
 }
 
-int Layer::frames() const {
-    if (!sheet.empty()) return std::max(1, frameCount);
-    return std::max<int>(1, int(images.size()));
-}
+int Layer::frames() const { return std::max(1, sheet.empty() ? int(images.size()) : frameCount); }
 
-float Spec::sequenceLength() const {
-    float end = 0;
-    for (auto& l : layers) if (l.duration > 0) end = std::max(end, l.start + l.duration);
-    return end;
-}
-
-float Spec::minimumTime() const {
-    float m = minSeconds >= 0 ? minSeconds : sequenceLength();
-    if (maxSeconds > 0) m = std::min(m, maxSeconds);
-    return m;
-}
+float Spec::sequenceLength() const { return least(*this, -1, 0); }
+float Spec::minimumTime() const { return least(*this, minSeconds, maxSeconds); }
 
 std::vector<std::string> Spec::images() const {
     std::vector<std::string> v;
@@ -191,199 +108,117 @@ std::vector<std::string> Spec::images() const {
 Spec parseSpec(const Json& j, std::vector<std::string>* warnings) {
     Spec s;
     if (j.isNull()) return s;
-    if (!j.isObject()) fail("", "expected an object");
-    s.enabled = true;
-    if (j.has("background") && !parseColor(j["background"], s.background)) fail(".background", "expected a colour like \"#101418\"");
-    if (!j["image"].isNull() || !j["frames"].isNull() || !j["sheet"].isNull()) {
-        Json base = j;   // the base layer reads image/frames/sheet/fit/scale/animation from the top level
-        base.erase("logos"); base.erase("logo");
-        s.layers.push_back(parseLayer(base, Fit::Cover, 1.0f, "", warnings));
-    }
-    auto addLogos = [&](const Json& list, const std::string& key) {
-        if (list.isNull()) return;
-        if (list.isArray()) {
-            for (size_t i = 0; i < list.size(); ++i) s.layers.push_back(parseLayer(list[i], Fit::Contain, 0.5f, "." + key + "[" + std::to_string(i) + "]", warnings));
-        } else {
-            s.layers.push_back(parseLayer(list, Fit::Contain, 0.5f, "." + key, warnings));
+    JsonRows doc;
+    doc.add(j);
+    std::vector<SplashLayer> layers(doc.rows.size());
+    std::vector<SplashKey> keys(doc.rows.size());
+    int32_t counts[3]{};
+    auto& [enabled, back, layers_, least, most, loop, skip, waits, fade, bar] = s;
+    SplashScreen n{back.r, back.g, back.b, back.a, bar.color.r, bar.color.g, bar.color.b, bar.color.a, bar.track.r, bar.track.g, bar.track.b, bar.track.a,
+                   least, most, fade, bar.width, bar.height, bar.offset, loop, skip, waits, bar.show};
+    const ThreadMemory memory;
+    const fl_arr_str texts = nemi_fdg_splash_read(letters(doc.texts), all(doc.rows), items(std::span(&n, 1)), all(layers), all(keys), items(std::span(counts)));
+    if (!texts.len) throw std::runtime_error("splash: out of memory");
+    if (const std::string wrong = text(texts.ptr[0]); !wrong.empty()) throw std::runtime_error(wrong);
+    enabled = true;
+    back = {n.back_r, n.back_g, n.back_b, n.back_a};
+    least = n.least, most = n.most, fade = n.fade;
+    loop = n.loops != 0, skip = n.may_skip != 0, waits = n.waits != 0;
+    bar = {n.has_bar != 0, {n.r, n.g, n.b, n.a}, {n.track_r, n.track_g, n.track_b, n.track_a}, text(texts.ptr[1]), n.wide, n.high, n.edge};
+    const fl_str* next = texts.ptr + 2;
+    for (int i = 0; i < counts[2]; ++i, ++next)
+        if (warnings) warnings->push_back(text(*next));
+    const SplashKey* key = keys.data();
+    for (int i = 0; i < counts[0]; ++i) {
+        const SplashLayer& from = layers[size_t(i)];
+        Layer& l = layers_.emplace_back();
+        for (int k = 0; k < from.images; ++k) l.images.push_back(text(*next++));
+        if (from.is_sheet) l.sheet = text(*next++);
+        l.frameW = from.frame_wide, l.frameH = from.frame_high, l.frameCount = from.count;
+        l.fps = from.fps, l.loopFrames = from.loops != 0, l.fit = Fit(from.fit), l.scale = from.scale;
+        l.anchorX = from.anchor_x, l.anchorY = from.anchor_y, l.start = from.start, l.duration = from.duration;
+        l.fx = {from.fade_in, from.fade_out, from.pulse, from.period, from.spin, from.from_x, from.from_y, from.slide, from.zoom, from.zoom_time};
+        for (int k = 0; k < from.keys; ++k, ++key) {
+            Keyframe& to = l.keys.emplace_back(Keyframe{key->t, {key->opacity, key->scale, key->x, key->y, key->turn}, {}, Ease(key->ease)});
+            for (int p = 0; p < kPropCount; ++p) to.has[p] = (key->has >> p & 1) != 0;
         }
-    };
-    addLogos(j["logo"], "logo");
-    addLogos(j["logos"], "logos");
-    for (size_t i = 0; i < s.layers.size(); ++i)
-        if (!s.layers[i].hasImage()) fail(" layer " + std::to_string(i), "has no \"image\", \"frames\" or \"sheet\"");
-    s.minSeconds = num(j["minSeconds"], -1);
-    s.maxSeconds = std::max(0.0f, num(j["maxSeconds"], 0));
-    if (s.maxSeconds > 0 && s.minSeconds > s.maxSeconds) fail(".minSeconds", "is larger than maxSeconds");
-    s.loop = j.getBool("loop", false);
-    s.skippable = j.getBool("skippable", true);
-    s.waitForContent = j.getBool("waitForContent", false);
-    s.fadeOut = std::max(0.0f, num(j["fadeOut"], 0.4f));
-    const Json& p = j["progress"];
-    if (p.type() == Json::Type::Bool) s.progress.show = p.boolean(true);
-    else if (p.isObject()) {
-        s.progress.show = p.getBool("show", true);
-        if (p.has("color") && !parseColor(p["color"], s.progress.color)) fail(".progress.color", "expected a colour");
-        if (p.has("track") && !parseColor(p["track"], s.progress.track)) fail(".progress.track", "expected a colour");
-        s.progress.position = p.getStr("position", "bottom");
-        if (s.progress.position != "bottom" && s.progress.position != "top" && s.progress.position != "center")
-            fail(".progress.position", "unknown '" + s.progress.position + "' (bottom, top, center)");
-        s.progress.width = std::clamp(num(p["width"], 0.4f), 0.02f, 1.0f);
-        s.progress.height = std::clamp(num(p["height"], 6), 1.0f, 64.0f);
-        s.progress.offset = std::clamp(num(p["offset"], 0.08f), 0.0f, 0.9f);
-    } else if (!p.isNull()) fail(".progress", "expected true/false or an object");
-    if (warnings && s.layers.empty()) warnings->push_back("splash: no image or logos — only the background colour and the progress bar are shown");
+    }
     return s;
 }
 
 void layerState(const Layer& l, float local, float out[kPropCount]) {
-    static const float defaults[kPropCount] = {1, 1, 0, 0, 0};
-    for (int p = 0; p < kPropCount; ++p) {
-        const Keyframe* before = nullptr;
-        const Keyframe* after = nullptr;
-        for (auto& k : l.keys) {
-            if (!k.has[p]) continue;
-            if (k.t <= local) before = &k;
-            else { after = &k; break; }
-        }
-        if (!before && !after) out[p] = defaults[p];
-        else if (!after) out[p] = before->value[p];
-        else if (!before) out[p] = after->value[p];
-        else {
-            float span = after->t - before->t;
-            float k = span > 0 ? ease(after->ease, (local - before->t) / span) : 1.0f;
-            out[p] = before->value[p] + (after->value[p] - before->value[p]) * k;
-        }
-    }
-    const Effects& e = l.fx;
-    if (e.fadeIn > 0) out[kOpacity] *= std::clamp(local / e.fadeIn, 0.0f, 1.0f);
-    if (e.fadeOut > 0 && l.duration > 0) out[kOpacity] *= std::clamp((l.duration - local) / e.fadeOut, 0.0f, 1.0f);
-    if (e.pulseAmount != 0) out[kScale] *= 1 + e.pulseAmount * std::sin(2 * kPi * local / e.pulsePeriod);
-    out[kRotate] += e.rotateSpeed * local;
-    if (e.slideTime > 0) {
-        float k = 1 - ease(Ease::Out, local / e.slideTime);
-        out[kX] += e.slideFromX * k;
-        out[kY] += e.slideFromY * k;
-    }
-    if (e.zoomTime > 0) out[kScale] *= e.zoomFrom + (1 - e.zoomFrom) * ease(Ease::Out, local / e.zoomTime);
+    static_assert(sizeof(SplashState) == kPropCount * sizeof(float));
+    const SplashLayer layer = row(l);
+    std::vector<SplashKey> keys;
+    for (const Keyframe& k : l.keys) keys.push_back(row(k));
+    const SmallMemory memory;
+    nemi_fdg_splash_state(items(std::span(&layer, 1)), all(keys), local, fl_arr_SplashState{reinterpret_cast<SplashState*>(out), 1});
 }
 
 std::vector<DrawItem> evaluate(const Spec& s, const std::vector<ImageSize>& sizes, float t, float W, float H, float pixelScale) {
-    std::vector<DrawItem> out;
-    for (size_t i = 0; i < s.layers.size(); ++i) {
-        const Layer& l = s.layers[i];
-        float local = t - l.start;
-        if (local < 0 || (l.duration > 0 && local >= l.duration)) continue;
-        if (i >= sizes.size() || sizes[i].w <= 0 || sizes[i].h <= 0) continue;
-        if (intro::usesAtlas(l)) {
-            out.reserve(out.size() + intro::kMaxQuads);
-            intro::append(out, int(i), local, W, H);
-            continue;
-        }
-        float st[kPropCount];
-        layerState(l, local, st);
-        float op = std::clamp(st[kOpacity], 0.0f, 1.0f);
-        if (op <= 0.001f || st[kScale] <= 0) continue;
-        float iw = float(sizes[i].w), ih = float(sizes[i].h), w = iw, h = ih;
-        switch (l.fit) {
-        case Fit::Contain: { float k = std::min(W / iw, H / ih); w = iw * k; h = ih * k; break; }
-        case Fit::Cover: { float k = std::max(W / iw, H / ih); w = iw * k; h = ih * k; break; }
-        case Fit::Stretch: w = W; h = H; break;
-        case Fit::Center: w = iw * pixelScale; h = ih * pixelScale; break;
-        }
-        DrawItem d;
-        d.layer = int(i);
-        d.w = w * l.scale * st[kScale];
-        d.h = h * l.scale * st[kScale];
-        d.cx = (l.anchorX + st[kX]) * W;
-        d.cy = (l.anchorY + st[kY]) * H;
-        d.rotation = st[kRotate] * kPi / 180.0f;
-        d.opacity = op;
-        int n = l.frames();
-        if (n > 1) {
-            int f = int(std::floor(local * l.fps));
-            d.frame = l.loopFrames ? f % n : std::min(f, n - 1);
-        }
-        out.push_back(d);
-    }
+    static_assert(sizeof(DrawItem) == sizeof(SplashItem) && offsetof(DrawItem, uv) == offsetof(SplashItem, u0) && sizeof(ImageSize) == 2 * sizeof(int32_t));
+    const Rows& rows = rowsOf(s);
+    size_t room = 0;
+    for (const SplashLayer& l : rows.layers) room += l.is_engine ? size_t(kEngineItems) : 1;
+    std::vector<DrawItem> out(room);
+    const SmallMemory memory;
+    out.resize(size_t(nemi_fdg_splash_items(all(rows.layers), all(rows.keys), items(std::span(reinterpret_cast<const int32_t*>(sizes.data()), sizes.size() * 2)),
+                                            t, W, H, pixelScale, items(std::span(out)))));
     return out;
 }
 
 float advanceTimeline(const Spec& s, float timeline, float dt, bool stillLoading) {
-    timeline += dt;
-    float len = s.sequenceLength();
-    if (s.loop && stillLoading && len > 0 && timeline >= len) timeline = std::fmod(timeline, len);
-    return timeline;
+    const bool repeats = s.loop && stillLoading;
+    return nemi_fdg_splash_later(timeline, dt, repeats ? s.sequenceLength() : 0, repeats);
 }
 
 bool progressRect(const Spec& s, float W, float H, float pixelScale, float& x, float& y, float& w, float& h) {
-    if (!s.progress.show) return false;
-    w = std::round(W * s.progress.width);
-    h = std::max(1.0f, std::round(s.progress.height * pixelScale));
-    x = std::round((W - w) * 0.5f);
-    if (s.progress.position == "top") y = std::round(H * s.progress.offset);
-    else if (s.progress.position == "center") y = std::round(H * 0.5f - h * 0.5f);
-    else y = std::round(H * (1 - s.progress.offset) - h);
+    const ProgressStyle& p = s.progress;
+    if (!p.show) return false;
+    float to[4];
+    const SmallMemory memory;
+    nemi_fdg_splash_bar(W, H, pixelScale, p.width, p.height, p.offset, p.position == "top" ? 1 : p.position == "center" ? 2 : 0, items(std::span(to)));
+    x = to[0], y = to[1], w = to[2], h = to[3];
     return true;
 }
 
-bool readyToLeave(const Spec& s, float elapsed, bool loaded, bool skipped) {
-    return loaded && (skipped || elapsed >= s.minimumTime());
-}
+bool readyToLeave(const Spec& s, float elapsed, bool loaded, bool skipped) { return loaded && (skipped || elapsed >= s.minimumTime()); }
 
-// The full intro settles at 2.59 s. LoadingOnly and explicit project overrides keep their own timing.
 Json defaultBlock() {
-    static const char* kText = R"({
-      "background": "#141210",
-      "logos": [{"image": "engine/branding/splash_engine.png", "scale": 1}],
-      "minSeconds": 3.75, "skippable": true, "fadeOut": 0.4,
-      "progress": {"show": true, "color": "#e9c3a4", "track": "#ffffff1f", "position": "bottom", "width": 0.28, "height": 4, "offset": 0.1}
-    })";
-    static const Json j = Json::parse(kText);
-    return j;
-}
-
-namespace {
-void mergeInto(Json& base, const Json& over) {
-    for (const auto& [key, value] : over.members()) {
-        if (value.isObject() && base[key].isObject()) { Json merged = base[key]; mergeInto(merged, value); base.set(key, merged); }
-        else base.set(key, value);
-    }
-}
+    static const Json block = [] {
+        const ThreadMemory memory;
+        return Json::parse(text(nemi_fdg_splash_usual()));
+    }();
+    return block;
 }
 
 Choice resolveBlock(const Json& splash) {
+    const bool object = splash.isObject();
+    const std::string word = object ? splash.getStr("base") : splash.str();
+    const bool on = object ? splash.getBool("enabled", true) : splash.boolean();
+    const ThreadMemory memory;
+    const int which = nemi_fdg_splash_choice(kindOf(splash), letters(word), on);
     Choice c;
-    if (splash.isNull()) { c.block = defaultBlock(); return c; }
-    if (splash.type() == Json::Type::Bool) { if (splash.boolean(true)) c.block = defaultBlock(); else c.off = true; return c; }
-    if (splash.isString()) {
-        const std::string s = splash.str();
-        if (s == "default" || s == "engine") c.block = defaultBlock();
-        else if (s == "none" || s == "off") c.off = true;
-        else throw std::runtime_error("splash: unknown value '" + s + "' (default, none or an object)");
-        return c;
+    if (which == 0) c.off = true;
+    else if (which == 1) c.block = defaultBlock();
+    else if (which > 3) throw std::runtime_error(text(nemi_fdg_splash_choice_fault(which, given(word))));
+    else {
+        c.block = splash;
+        for (const char* key : {"enabled", "mapLoading", "base"}) c.block.erase(key);
+        if (which == 3) c.block = Json::parse(text(nemi_fdg_splash_changed(given(c.block.dump(-1)))));
     }
-    if (!splash.isObject()) throw std::runtime_error("splash: expected true/false, \"default\", \"none\" or an object");
-    if (!splash.getBool("enabled", true)) { c.off = true; return c; }
-    Json own = splash;own.erase("enabled");own.erase("mapLoading");
-    const std::string base = splash.getStr("base", "");
-    own.erase("base");
-    if (base == "engine" || base == "default") { c.block = defaultBlock(); mergeInto(c.block, own); }
-    else if (base.empty()) c.block = own;
-    else throw std::runtime_error("splash.base: unknown '" + base + "' (engine)");
     return c;
+}
+
+Choice resolveMapBlock(const Json& splash) {
+    const Json* value = &splash;
+    if (splash.isObject() && splash.has("mapLoading") && splash["mapLoading"].str() != "same") value = &splash["mapLoading"];
+    return resolveBlock(*value);
 }
 
 Spec projectSpec(const Json& splash, std::vector<std::string>* warnings) {
     const Choice c = resolveBlock(splash);
     return c.off ? Spec{} : parseSpec(c.block, warnings);
-}
-
-Choice resolveMapBlock(const Json& splash) {
-    if (splash.isObject() && splash.has("mapLoading")) {
-        const Json& m = splash["mapLoading"];
-        if (!(m.isString() && m.str() == "same")) return resolveBlock(m);
-    }
-    return resolveBlock(splash);
 }
 
 } // namespace nemi::splash

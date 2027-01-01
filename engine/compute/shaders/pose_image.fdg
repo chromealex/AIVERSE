@@ -1,0 +1,103 @@
+// A person cut out of a picture for a network, and the points of the body in what it gives (engine/animation/capture/PoseImage.h).
+
+struct Params {
+	size: uvec4 // crop: width and height of the cut, then of the picture; peaks: points, height, width; lines: points, width, height
+	info: uvec4 // turn of the picture in degrees, 1 for blue before green and red, first item, items
+	box: vec4 // crop: centre and size; else the size of the cut, lines: how fine they are
+	mean: vec4
+	deviation: vec4
+}
+
+fn channel(picture: [u32], size: uvec4, x, y, c: int) -> float {
+	if x<0||y<0||x>=int(size.z)||y>=int(size.w) { return 0.0 }
+	return float((picture[u32(y)*size.z+u32(x)]>>(8*u32(c)))&255)
+}
+
+@compute(64)
+fn crop(@builtin(global_invocation_id) id: uvec3, picture: [u32], out: [float], params: Params) {
+	if id.x>=params.info.w { return }
+	let t = params.info.z+id.x
+	let size = params.size
+	if t>=size.x*size.y { return }
+	let box = params.box
+	let x = box.x-0.5*box.z+(float(t%size.x)+0.5)*box.z/float(size.x)
+	let y = box.y-0.5*box.w+(float(t/size.x)+0.5)*box.w/float(size.y)
+	var u = x
+	var v = y
+	if params.info.x==90 {
+		u = y
+		v = float(int(size.w)-1)-x
+	} else if params.info.x==180 {
+		u = float(int(size.z)-1)-x
+		v = float(int(size.w)-1)-y
+	} else if params.info.x==270 {
+		u = float(int(size.z)-1)-y
+		v = x
+	}
+	let x0 = int(floor(u))
+	let y0 = int(floor(v))
+	let ax = u-floor(u)
+	let ay = v-floor(v)
+	for c in 0..3 {
+		let from = select(c, 2-c, params.info.y!=0)
+		let a = channel(picture, size, x0, y0, from)
+		let b = channel(picture, size, x0, y0+1, from)
+		let high = a+(channel(picture, size, x0+1, y0, from)-a)*ax
+		let low = b+(channel(picture, size, x0+1, y0+1, from)-b)*ax
+		var mean = params.mean.z
+		var deviation = params.deviation.z
+		if from==0 {
+			mean = params.mean.x
+			deviation = params.deviation.x
+		} else if from==1 {
+			mean = params.mean.y
+			deviation = params.deviation.y
+		}
+		out[u32(c)*size.x*size.y+t] = (high+(low-high)*ay-mean)/deviation
+	}
+}
+
+fn nudge(d: float) -> float { return 0.25*sign(d) }
+
+// The network gives a map for each point: its highest place, moved to the higher neighbour. A result is {x, y, height, 0}.
+@compute(64)
+fn peaks(@builtin(global_invocation_id) id: uvec3, maps: [float], out: [vec4], params: Params) {
+	if id.x>=params.info.w { return }
+	let k = params.info.z+id.x
+	if k>=params.size.x { return }
+	let height = params.size.y
+	let width = params.size.z
+	let base = k*width*height
+	var best = u32(0)
+	for j in 1..int(width*height) {
+		if maps[base+u32(j)]>maps[base+best] { best = u32(j) }
+	}
+	let x = best%width
+	let y = best/width
+	let top = maps[base+best]
+	var fx = float(x)
+	var fy = float(y)
+	if x>0&&x+1<width { fx += nudge(maps[base+best+1]-maps[base+best-1]) }
+	if y>0&&y+1<height { fy += nudge(maps[base+best+width]-maps[base+best-width]) }
+	out[k] = vec4((fx+0.5)*params.box.x/float(width)-0.5, (fy+0.5)*params.box.y/float(height)-0.5, top, 0.0)
+}
+
+fn highest(lines: [float], base, count: u32) -> u32 {
+	var best = u32(0)
+	for j in 1..int(count) {
+		if lines[base+u32(j)]>lines[base+best] { best = u32(j) }
+	}
+	return best
+}
+
+// The network gives a line along x and one along y for each point.
+@compute(64)
+fn lines(@builtin(global_invocation_id) id: uvec3, across, down: [float], out: [vec4], params: Params) {
+	if id.x>=params.info.w { return }
+	let k = params.info.z+id.x
+	if k>=params.size.x { return }
+	let x = highest(across, k*params.size.y, params.size.y)
+	let y = highest(down, k*params.size.z, params.size.z)
+	let height = min(across[k*params.size.y+x], down[k*params.size.z+y])
+	out[k] = vec4(float(x)/params.box.z, float(y)/params.box.z, height, 0.0)
+}

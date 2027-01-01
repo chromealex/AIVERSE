@@ -1,0 +1,489 @@
+// The report of a playtest by agents: many runs become a summary with numbers of balance, a Markdown page and a web page
+// (engine/playtest/Playtest.h, docs/playtest.md).
+use game_data as data
+use game_rows as rows
+use amounts
+use game_access as access
+use data_fields as fields
+
+// ---- values of a document
+
+fn _text(d: rows.Doc, o: rows.At, name, otherwise: str) -> str {
+	let at = rows.value_of(d, o, name)
+	return rows.kind_of(d, at)==data.TEXT ? rows.text_of(d, at.row) : otherwise
+}
+
+fn _truth(d: rows.Doc, o: rows.At, name: str) -> bool {
+	let at = rows.value_of(d, o, name)
+	return rows.kind_of(d, at)==data.TRUTH&&rows.says(d, at.row, "true")
+}
+
+fn _number(d: rows.Doc, o: rows.At, name: str) -> f64 = rows.number(d, rows.value_of(d, o, name))
+
+// A whole number; another one loses what is after the point.
+fn _whole(d: rows.Doc, o: rows.At, name: str) -> long! {
+	let at = rows.value_of(d, o, name)
+	if rows.kind_of(d, at)!=data.NUMBER { return 0 }
+	let x = d.rows[at.row]
+	let from = x.from+(d.text[x.from]=='-' ? 1 : 0)
+	var digits = x.to-from<=18
+	var size: long = 0
+	if digits {
+		for i in from..x.to {
+			let c = int(d.text[i])
+			digits = digits&&c>='0'&&c<='9'
+			size = size*10+(c-'0')
+		}
+	}
+	return digits ? (from>x.from ? -size : size) : _long_whole(rows.text_of(d, at.row))?
+}
+
+fn _long_whole(text: str) -> long! {
+	if is_long(text) { return long(text) }
+	var digits = true
+	for i in 0..len(text) { digits = digits&&(text[i]>='0'&&text[i]<='9'||i==0&&text[i]=='-') }
+	if digits { fail("integer '"+text+"' is out of range") }
+	for c in text { if c=='e'||c=='E' { fail("number '"+text+"' is not a plain decimal (exponents are not allowed in game data)") } }
+	return long(f64(text))
+}
+
+fn _has(d: rows.Doc, o: rows.At, name: str) -> bool = rows.value_of(d, o, name).row>=0
+
+fn _list(d: rows.Doc, o: rows.At, name: str) -> [rows.At] = rows.list_of(d, rows.value_of(d, o, name))
+
+// ---- runs
+
+// `kinds`: the kinds of its incidents.
+fn class_of(kinds: [str], result: long) -> str {
+	if any(kinds, k => k=="crash") { return "crash" }
+	if any(kinds, k => k=="script-error") { return "error" }
+	if any(kinds, k => k=="nondeterministic") { return "nondeterministic" }
+	return result>0 ? "win" : result<0 ? "draw" : "timeout"
+}
+
+// Json::getInt on the standalone caller follows the numeric build mode.
+// The existing row format still uses the report reader's own conversion.
+fn classify(run:data.Node) -> str! {
+	let incidents = data.member(run,"incidents")
+	let kinds:[str] = []
+	if incidents.kind==data.LIST {
+		for item in incidents.items { push(kinds,data.text_in(item,"kind","")) }
+	}
+	return class_of(kinds,fields.whole_in(run,"result",0)?)
+}
+
+// One row store per report. Appending a summary later leaves run offsets
+// unchanged, including strings with escapes and non-ASCII names.
+struct Batch { source:access.Source }
+
+fn batch(runs:[data.Node]) -> Batch {
+	let source = access.source(none)
+	access.list(source,len(runs))
+	for run in runs { access.add(source,run) }
+	return Batch {source}
+}
+
+struct _Run {
+	at: rows.At
+	incidents: [rows.At]
+	kinds: [str]
+	class: str
+	name: str
+}
+
+fn _runs(d: rows.Doc, all: rows.At, named: bool) -> [_Run]! {
+	let out: [_Run] = []
+	for at in rows.list_of(d, all) {
+		let incidents = _list(d, at, "incidents")
+		let kinds = map(incidents, i => _text(d, i, "kind", ""))
+		push(out, _Run {
+			at: at
+			incidents: incidents
+			kinds: kinds
+			class: class_of(kinds, _whole(d, at, "result")?)
+			name: named ? _text(d, at, "map", "map")+" seed "+str(_whole(d, at, "seed")?) : ""
+		})
+	}
+	return out
+}
+
+fn _failed(class: str) -> bool = class=="crash"||class=="error"||class=="nondeterministic"
+
+// ---- summary
+
+struct _Slot { slot: long, name: str, games, decided, wins: int, expected, commands, peak: f64, counters: {str: f64} }
+
+struct _Times { from, to: f64 }
+
+// The 95 % interval of Wilson for k successes in n trials.
+fn _wilson(k, n: f64) -> _Times {
+	if n<=0.0 { return _Times { from: 0.0, to: 1.0 } }
+	let z = 1.959963984540054
+	let p = k/n
+	let d = 1.0+z*z/n
+	let c = (p+z*z/(2.0*n))/d
+	let m = z*sqrt(p*(1.0-p)/n+z*z/(4.0*n*n))/d
+	return _Times { from: max(0.0, c-m), to: min(1.0, c+m) }
+}
+
+fn _stats(all: [f64]) -> data.Node {
+	let out = data.new_object()
+	if len(all)==0 { return out }
+	let v = copy(all)
+	sort(v)
+	data.put(out, "avg", _number_node(sum(v)/f64(len(v)), 1))
+	data.put(out, "median", _number_node(v[len(v)/2], 1))
+	data.put(out, "min", _number_node(v[0], 1))
+	data.put(out, "max", _number_node(v[len(v)-1], 1))
+	return out
+}
+
+fn _number_node(v: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, places), names: [], items: [] }
+
+fn _truth_node(v: bool) -> data.Node = data.Node { kind: data.TRUTH, text: v ? "true" : "false", names: [], items: [] }
+
+fn _count(counts: {str: int}, name: str) {
+	counts[name] = (has(counts, name) ? counts[name] : 0)+1
+}
+
+fn _sorted(counts: {str: int}) -> [str] {
+	let names = keys(counts)
+	sort(names)
+	return names
+}
+
+fn _counts_node(counts: {str: int}) -> data.Node {
+	let out = data.new_object()
+	for name in _sorted(counts) { data.put(out, name, data.number_of(counts[name])) }
+	return out
+}
+
+fn _percent(v: f64) -> str = amounts.decimal(100.0*v, 0)+"%"
+
+fn _one(v: f64) -> str = amounts.decimal(v, 1)
+
+// Adds the players of a run that played out.
+fn _add_players(d: rows.Doc, slots: [_Slot], r: _Run) -> ! {
+	let players = filter(_list(d, r.at, "players"), p => !_truth(d, p, "passive"))
+	let teams: [long] = []
+	for p in players {
+		let team = _whole(d, p, "team")?
+		if !any(teams, t => t==team) { push(teams, team) }
+	}
+	let won = _whole(d, r.at, "result")?>0 // rates count only matches that someone won
+	for p in players {
+		let slot = _whole(d, p, "slot")?
+		var at = 0
+		while at<len(slots)&&slots[at].slot<slot { at++ }
+		if at==len(slots)||slots[at].slot!=slot {
+			insert(slots, at, _Slot { slot: slot, name: "", games: 0, decided: 0, wins: 0, expected: 0.0, commands: 0.0, peak: 0.0, counters: {} })
+		}
+		let s = slots[at]
+		s.name = _text(d, p, "name", "")
+		s.games++
+		if won {
+			s.decided++
+			if _truth(d, p, "won") { s.wins++ }
+			s.expected += 1.0/f64(len(teams))
+		}
+		s.commands += _number(d, p, "commands")
+		s.peak += _number(d, p, "objectsPeak")
+		let counters = rows.object_of(d, rows.value_of(d, p, "counters"))
+		for i in 0..len(counters.names) {
+			let name = rows.text_of(d, counters.names[i])
+			s.counters[name] = (has(s.counters, name) ? s.counters[name] : 0.0)+rows.number(d, counters.values[i])
+		}
+	}
+}
+
+// `flags` gets what is not balanced.
+fn _slot_node(s: _Slot, flags: [str]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "slot", data.Node { kind: data.NUMBER, text: str(s.slot), names: [], items: [] })
+	data.put(out, "name", data.text_of(s.name))
+	data.put(out, "games", data.number_of(s.games))
+	data.put(out, "decided", data.number_of(s.decided))
+	data.put(out, "wins", data.number_of(s.wins))
+	let decided = f64(s.decided)
+	let rate = s.decided>0 ? f64(s.wins)/decided : 0.0
+	let expected = s.decided>0 ? s.expected/decided : 0.0
+	let sure = _wilson(f64(s.wins), decided)
+	data.put(out, "winRate", _number_node(rate, 3))
+	let ends = data.new_list()
+	push(ends.items, _number_node(sure.from, 3))
+	push(ends.items, _number_node(sure.to, 3))
+	data.put(out, "winRate95", ends)
+	data.put(out, "expected", _number_node(expected, 3))
+	let skewed = s.decided>=6&&(expected<sure.from||expected>sure.to)
+	data.put(out, "imbalanced", _truth_node(skewed))
+	if skewed { push(flags, $"{s.name} (slot {s.slot}) wins {_percent(rate)}, expected {_percent(expected)}") }
+	let games = f64(s.games)
+	data.put(out, "commandsPerGame", _number_node(s.commands/games, 1))
+	data.put(out, "objectsPeakPerGame", _number_node(s.peak/games, 1))
+	let names = keys(s.counters)
+	if len(names)>0 {
+		sort(names)
+		let each = data.new_object()
+		for name in names { data.put(each, name, _number_node(s.counters[name]/games, 1)) }
+		data.put(out, "countersPerGame", each)
+	}
+	return out
+}
+
+// `d`: a list of runs; gives an object as JSON.
+fn summary(d:rows.Doc) -> str! = data.write(_summarize(d)?)
+
+fn summarize(b:Batch) -> data.Node! = _summarize(b.source.doc)
+
+fn _summarize(d:rows.Doc) -> data.Node! {
+	let runs = _runs(d, rows.At { row: 0 }, false)?
+	let classes: {str: int} = {}
+	let incidents: {str: int} = {}
+	let with_kind: {str: int} = {}
+	let maps: {str: {str: int}} = {}
+	let slots: [_Slot] = []
+	let all: [f64] = []
+	let decided: [f64] = []
+	for r in runs {
+		_count(classes, r.class)
+		let place = _text(d, r.at, "map", "map")
+		if !has(maps, place) { maps[place] = {} }
+		_count(maps[place], r.class)
+		for i in 0..len(r.kinds) {
+			_count(incidents, r.kinds[i])
+			if find(r.kinds, r.kinds[i])==i { _count(with_kind, r.kinds[i]) }
+		}
+		let seconds = _number(d, r.at, "seconds")
+		push(all, seconds)
+		if r.class=="win"||r.class=="draw" { push(decided, seconds) }
+		if r.class!="crash"&&r.class!="error" { _add_players(d, slots, r)? }
+	}
+	let out = data.new_object()
+	data.put(out, "schema", data.text_of("aiverse.playtest.summary/1"))
+	data.put(out, "runs", data.number_of(len(runs)))
+	data.put(out, "failed", _truth_node(any(runs, r => _failed(r.class))))
+	data.put(out, "classes", _counts_node(classes))
+	let kinds = data.new_object()
+	for name in _sorted(incidents) {
+		let each = data.new_object()
+		data.put(each, "incidents", data.number_of(incidents[name]))
+		data.put(each, "runs", data.number_of(with_kind[name]))
+		data.put(kinds, name, each)
+	}
+	data.put(out, "incidents", kinds)
+	let flags: [str] = []
+	data.put(out, "slots", data.Node { kind: data.LIST, text: "", names: [], items: map(slots, s => _slot_node(s, flags)) })
+	data.put(out, "imbalance", data.Node { kind: data.LIST, text: "", names: [], items: map(flags, f => data.text_of(f)) })
+	let times = data.new_object()
+	data.put(times, "all", _stats(all))
+	data.put(times, "decided", _stats(decided))
+	data.put(out, "seconds", times)
+	let places = data.new_object()
+	let names = keys(maps)
+	sort(names)
+	for name in names { data.put(places, name, _counts_node(maps[name])) }
+	data.put(out, "maps", places)
+	// one line for agents and chats
+	var line = $"{len(runs)} runs:"
+	for name in _sorted(classes) { line += $" {name}={classes[name]}" }
+	if len(incidents)>0 { line += "; findings:" }
+	for name in _sorted(incidents) { line += $" {name}={incidents[name]}" }
+	if len(flags)>0 { line += "; imbalance: "+flags[0]+(len(flags)>1 ? " (+"+str(len(flags)-1)+")" : "") }
+	data.put(out, "headline", data.text_of(line))
+	return out
+}
+
+// ---- pages
+
+// "take the lever, enter the pit"
+fn _stuck_steps(d: rows.Doc, finding: rows.At) -> str {
+	var out = ""
+	for s in _list(d, finding, "steps") { out += (out=="" ? "" : ", ")+_text(d, s, _has(d, s, "what") ? "what" : "do", "") }
+	return out
+}
+
+// Of the summary; its values are false, zero or empty where it has none.
+struct Page { doc:rows.Doc, summary:rows.At, runs:[_Run], lock:rows.At, stuck:bool }
+
+fn _parts(d:rows.Doc,info,runs:rows.At) -> Page! {
+	let lock = rows.value_of(d,info,"softlock")
+	return Page {doc:d,summary:info,runs:_runs(d,runs,true)?,lock,stuck:rows.kind_of(d,lock)==data.OBJECT}
+}
+
+// Native inputs have the summary and the runs in a two-element list.
+fn _page(d:rows.Doc) -> Page! {
+	let parts = rows.list_of(d,rows.At {row:0})
+	return _parts(d,parts[0],parts[1])
+}
+
+// Standalone callers can add softlock findings to the summary first.
+fn pages(b:Batch,info:data.Node) -> Page! {
+	let at = access.add(b.source,info)
+	return _parts(b.source.doc,rows.At {row:at},rows.At {row:0})
+}
+
+fn _not_modelled(d: rows.Doc, p: Page) -> [str] {
+	return map(_list(d, p.lock, "notModelled"), at => rows.kind_of(d, at)==data.TEXT ? rows.text_of(d, at.row) : "")
+}
+
+// The ends of the interval of a rate, "31%–72%".
+fn _interval(d: rows.Doc, slot: rows.At) -> str {
+	let ends = _list(d, slot, "winRate95")
+	return (len(ends)>0 ? _percent(rows.number(d, ends[0])) : "0%")+"–"+(len(ends)>1 ? _percent(rows.number(d, ends[1])) : "0%")
+}
+
+fn _size(d: rows.Doc, o: rows.At, name: str) -> int {
+	let at = rows.value_of(d, o, name)
+	return rows.kind_of(d, at)>=data.LIST ? d.rows[at.row].count : 0
+}
+
+// Inside of a cell of a table.
+fn _cell(s: str) -> str {
+	if !any_letter(s, "|\n") { return s }
+	return replace(replace(s, "|", "\\|"), "\n", " ")
+}
+
+fn any_letter(s, letters: str) -> bool {
+	for c in s { for l in letters { if c==l { return true } } }
+	return false
+}
+
+fn markdown(d:rows.Doc) -> str! = markdown_page(_page(d)?)
+
+fn markdown_page(p:Page) -> str! {
+	let d = p.doc
+	let s = p.summary
+	let out:[str] = []
+	push(out, "# Playtest report\n\n"+_text(d, s, "headline", "")+"\n\n")
+	push(out, _truth(d, s, "failed") ? "**Result: FAILED** (crash, script error or nondeterminism in at least one run)\n\n" : "**Result: no failures** (findings below are for review)\n\n")
+	push(out, "## Runs\n\n| Run | Class | Winner | Game s | Findings | Replay | Repro |\n|---|---|---|---|---|---|---|\n")
+	for r in p.runs {
+		push(out, $"| {_cell(r.name)} | {r.class} | {_cell(_text(d, r.at, "winner", "-"))} | {_one(_number(d, r.at, "seconds"))} | {_size(d, r.at, "incidents")} | ")
+		let replay = _text(d, r.at, "replay", "")
+		push(out, _has(d, r.at, "replay") ? "["+_cell(replay)+"]("+replay+")" : "-")
+		push(out, " | "+(_has(d, r.at, "repro") ? "`"+_cell(_text(d, r.at, "repro", ""))+"`" : "-")+" |\n")
+	}
+	push(out, "\n## Balance (bot vs bot)\n\n| Slot | Name | Games | Decided | Wins | Win rate | 95% interval | Expected | Flag | Commands/game | Peak objects/game |\n|---|---|---|---|---|---|---|---|---|---|---|\n")
+	for x in _list(d, s, "slots") {
+		push(out, $"| {_whole(d, x, "slot")?} | {_cell(_text(d, x, "name", ""))} | {_whole(d, x, "games")?} | {_whole(d, x, "decided")?} | {_whole(d, x, "wins")?} | ")
+		push(out, $"{_percent(_number(d, x, "winRate"))} | {_interval(d, x)} | {_percent(_number(d, x, "expected"))} | ")
+		push(out, $"{_truth(d, x, "imbalanced") ? "**imbalanced**" : ""} | {_one(_number(d, x, "commandsPerGame"))} | {_one(_number(d, x, "objectsPeakPerGame"))} |\n")
+	}
+	let times = rows.value_of(d, rows.value_of(d, s, "seconds"), "decided")
+	if rows.kind_of(d, times)==data.OBJECT&&d.rows[times.row].count>0 {
+		push(out, $"\nDecided match length: avg {_one(_number(d, times, "avg"))} s, median {_one(_number(d, times, "median"))} s, ")
+		push(out, $"range {_one(_number(d, times, "min"))}–{_one(_number(d, times, "max"))} s.\n")
+	}
+	push(out, "\nWin rates count decided matches only (a match at the time limit is nobody's win). Bot-vs-bot numbers measure the built-in bots on these seeds only; they are not proof of balance against people.\n")
+	push(out, "\n## Findings\n\n")
+	for r in p.runs {
+		for n in 0..len(r.incidents) {
+			let i = r.incidents[n]
+			push(out, $"- **{r.kinds[n]}** · {_cell(r.name)} · {_one(_number(d, i, "second"))} s")
+			if _has(d, i, "player") { push(out, $" · player {_whole(d, i, "player")?}") }
+			push(out, " — "+_cell(_text(d, i, "detail", ""))+"\n")
+			if _has(d, i, "frame") { push(out, "\n  !["+r.kinds[n]+"]("+_text(d, i, "frame", "")+")\n\n") }
+		}
+	}
+	if all(p.runs, r => len(r.incidents)==0) { push(out, "None.\n") }
+	if p.stuck { // docs/softlock-check.md
+		push(out, "\n## Can a player get stuck?\n\n**"+_cell(_text(d, p.lock, "status", ""))+"** · "+_cell(_text(d, p.lock, "summary", ""))+"\n")
+		for f in _list(d, p.lock, "findings") {
+			push(out, "\n- "+_stuck_steps(d, f)+"\n")
+			if _has(d, f, "frame") { push(out, "\n  ![dead end]("+_text(d, f, "frame", "")+")\n") }
+		}
+		for x in _not_modelled(d, p) { push(out, "- not checked: "+_cell(x)+"\n") }
+	}
+	return join(out, "")
+}
+
+// The page up to its first heading.
+fn _head() -> [str] = [
+	"<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n",
+	"<title>Playtest report</title><style>\n",
+	":root{color-scheme:dark;--bg:#111418;--card:#1a1f26;--line:#2b323c;--text:#e6e9ee;--muted:#9aa4b2;--bad:#ff6b6b;--ok:#5fd38d;--warn:#f2c94c}\n",
+	"body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}\n",
+	"main{max-width:1100px;margin:0 auto;padding:24px 16px 64px}h1{font-size:24px;margin:0 0 4px}h2{font-size:17px;margin:32px 0 10px}\n",
+	".muted{color:var(--muted)}.pill{display:inline-block;padding:2px 10px;border-radius:999px;font-weight:600;font-size:12px}\n",
+	".bad{background:#3a1d22;color:var(--bad)}.ok{background:#173326;color:var(--ok)}.warn{background:#3a3218;color:var(--warn)}\n",
+	".tbl{overflow-x:auto}table{border-collapse:collapse;width:100%;background:var(--card);border-radius:8px}\n",
+	"th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}th{color:var(--muted);font-weight:600}\n",
+	"code{font:12px ui-monospace,Menlo,monospace;color:#c9d1d9;white-space:normal}details summary{cursor:pointer;color:var(--muted)}details code{display:block;max-width:420px;margin-top:4px}a{color:#7cb7ff}\n",
+	".grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px}\n",
+	"figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:10px;overflow:hidden}\n",
+	"figure img{display:block;width:100%;image-rendering:pixelated;background:#16191f}figcaption{padding:8px 10px;font-size:13px}\n",
+	"</style></head><body><main>\n"
+]
+
+// Inside of a web page.
+fn _safe(s: str) -> str {
+	if !any_letter(s, "<>&\"") { return s }
+	return replace(replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;"), "\"", "&quot;")
+}
+
+fn _picture(d: rows.Doc, o: rows.At, name, about: str) -> str = "<img loading=\"lazy\" src=\""+_safe(_text(d, o, name, ""))+"\" alt=\""+about+"\">"
+
+fn _figures(out: [str], figures: str, otherwise: str) {
+	push(out, figures=="" ? otherwise : "<div class=\"grid\">"+figures+"</div>")
+}
+
+fn _pill(look, text: str) -> str = "<span class=\"pill "+look+"\">"+text+"</span>"
+
+fn html(d:rows.Doc) -> str! = html_page(_page(d)?)
+
+fn html_page(p:Page) -> str! {
+	let d = p.doc
+	let s = p.summary
+	let out:[str] = []
+	for line in _head() { push(out, line) }
+	push(out, "<h1>Playtest report</h1><p class=\"muted\">"+_safe(_text(d, s, "headline", ""))+"</p>")
+	push(out, _truth(d, s, "failed") ? "<p>"+_pill("bad", "FAILED")+" crash, script error or nondeterminism in at least one run</p>" : "<p>"+_pill("ok", "No failures")+" findings below are for review</p>")
+	push(out, "<h2>Runs</h2><div class=\"tbl\"><table><tr><th>Run</th><th>Class</th><th>Winner</th><th>Game s</th><th>Findings</th><th>Replay</th><th>Repro</th></tr>")
+	for r in p.runs {
+		let look = _failed(r.class) ? "bad" : r.class=="timeout" ? "warn" : "ok"
+		push(out, $"<tr><td>{_safe(r.name)}</td><td>{_pill(look, r.class)}</td><td>{_safe(_text(d, r.at, "winner", "-"))}</td><td>{_one(_number(d, r.at, "seconds"))}</td><td>{_size(d, r.at, "incidents")}</td><td>")
+		let replay = _safe(_text(d, r.at, "replay", ""))
+		push(out, _has(d, r.at, "replay") ? "<a href=\""+replay+"\">"+replay+"</a>" : "-")
+		push(out, "</td><td>"+(_has(d, r.at, "repro") ? "<details><summary>command</summary><code>"+_safe(_text(d, r.at, "repro", ""))+"</code></details>" : "-")+"</td></tr>")
+	}
+	push(out, "</table></div><h2>Balance (bot vs bot)</h2><div class=\"tbl\"><table><tr><th>Slot</th><th>Name</th><th>Games</th><th>Decided</th><th>Wins</th><th>Win rate</th><th>95% interval</th><th>Expected</th><th></th><th>Commands/game</th><th>Peak objects/game</th></tr>")
+	for x in _list(d, s, "slots") {
+		push(out, $"<tr><td>{_whole(d, x, "slot")?}</td><td>{_safe(_text(d, x, "name", ""))}</td><td>{_whole(d, x, "games")?}</td><td>{_whole(d, x, "decided")?}</td><td>{_whole(d, x, "wins")?}</td>")
+		push(out, $"<td>{_percent(_number(d, x, "winRate"))}</td><td>{_interval(d, x)}</td><td>{_percent(_number(d, x, "expected"))}</td>")
+		push(out, $"<td>{_truth(d, x, "imbalanced") ? _pill("warn", "imbalanced") : ""}</td><td>{_one(_number(d, x, "commandsPerGame"))}</td><td>{_one(_number(d, x, "objectsPeakPerGame"))}</td></tr>")
+	}
+	push(out, "</table></div><p class=\"muted\">Win rates count decided matches only (a match at the time limit is nobody's win). Bot-vs-bot numbers measure the built-in bots on these seeds only; they are not proof of balance against people.</p>")
+	push(out, "<h2>Findings</h2>")
+	let found: [str] = []
+	for r in p.runs {
+		for n in 0..len(r.incidents) {
+			let i = r.incidents[n]
+			let kind = _safe(r.kinds[n])
+			push(found, "<figure>"+(_has(d, i, "frame") ? _picture(d, i, "frame", kind+" frame") : ""))
+			push(found, $"<figcaption>{_pill(_truth(d, i, "failure") ? "bad" : "warn", kind)} {_safe(r.name)} · {_one(_number(d, i, "second"))} s")
+			if _has(d, i, "player") { push(found, $" · player {_whole(d, i, "player")?}") }
+			push(found, "<br>"+_safe(_text(d, i, "detail", ""))+"</figcaption></figure>")
+		}
+	}
+	_figures(out, join(found, ""), "<p class=\"muted\">None.</p>")
+	if p.stuck {
+		let status = _text(d, p.lock, "status", "")
+		let look = _truth(d, p.lock, "ok") ? "ok" : status=="stuck"||status=="no-goal" ? "bad" : "warn"
+		push(out, "<h2>Can a player get stuck?</h2><p>"+_pill(look, _safe(status))+" "+_safe(_text(d, p.lock, "summary", ""))+"</p>")
+		let ends = map(_list(d, p.lock, "findings"), f => "<figure>"+(_has(d, f, "frame") ? _picture(d, f, "frame", "dead end") : "")+"<figcaption>"+_safe(_stuck_steps(d, f))+"</figcaption></figure>")
+		_figures(out, join(ends, ""), "")
+		for x in _not_modelled(d, p) { push(out, "<p class=\"muted\">not checked: "+_safe(x)+"</p>") }
+	}
+	push(out, "<h2>Timeline frames</h2>")
+	let line: [str] = []
+	for r in p.runs {
+		for f in _list(d, r.at, "frames") {
+			let label = _text(d, f, "label", "")
+			if starts_with(label, "incident-") { continue }
+			push(line, "<figure>"+_picture(d, f, "path", _safe(label))+"<figcaption>"+_safe(r.name)+" · "+_safe(label)+"</figcaption></figure>")
+		}
+	}
+	_figures(out, join(line, ""), "<p class=\"muted\">None.</p>")
+	push(out, "</main></body></html>\n")
+	return join(out, "")
+}

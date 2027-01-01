@@ -8,12 +8,10 @@
 #include "engine/data/Json.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
 #include "engine/render/PrismaData.h"
-#include "engine/render/PrismaShadersExtra.h"
-#include "engine/render/RtReflectionComposite.h"
 #include "engine/render/RtDenoise.h"
-#include "engine/render/RtDenoiseShaders.h"
+#include "engine/compute/shaders/generated/rt_denoise.h"
 #include "engine/render/RtReflections.h"
-#include "engine/render/SurfaceGBuffer.h"
+#include "engine/render/shaders/generated/prisma_rays.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -106,22 +104,9 @@ int nemiMain(int, char**) {
         std::printf("kernel capacity %u: %zu SPIR-V words, RayQueryKHR %d, PhysicalStorageBuffer %d\n",
                     capacity, spirv.size(), int(rayQuery), int(psb));
     }
-    // ---- derived SSR hit body
-    const std::string gb = gbuffer::prismaSsrBody(prisma::kSsr);
-    const std::string hit = rtrefl::ssrHitBody(gb);
-    CHECK(!gb.empty() && !hit.empty() && !has(hit, "RETURN(color)") && has(hit, "RETURN(vec4(reflected, clamp(fade, 0.0, 1.0)));"));
-    CHECK(rtrefl::ssrHitBody("RETURN(color);").empty());   // anchors missing -> hybrid disabled
-    // ---- specular G-buffer injection (GLSL; MSL structure)
-    {
-        std::string fs = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n"
-                         "    vec3 col = diff * (amb * ao + direct) + sun * spec * sh + ambSpec * ao;\n}\n";
-        CHECK(gbuffer::injectModelGlsl(fs) && gbuffer::injectSpecularGlsl(fs));
-        CHECK(has(fs, "layout(location = 3) out vec4 o_rtEnvSpecular;") && has(fs, "o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);"));
-        CHECK(fs.find("o_rtEnvSpecular = vec4(ambSpec * ao, 1.0);") < fs.find("vec3 col = diff"));   // captured before use
-        std::string noAnchor = "out vec4 o_color;\nvoid main() {\n#if defined(LUMAWEAVE_SURFACE)\n#endif\n}\n";
-        CHECK(gbuffer::injectModelGlsl(noAnchor) && !gbuffer::injectSpecularGlsl(noAnchor));   // missing anchor reported
-    }
-    // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V, MSL structure (one body each)
+    // ---- SSR hit of hybrid mode: "nothing found" and a hit without the mix with the picture
+    CHECK(has(prisma_rays::reflection_hits::kMetal, "float4(0.0f)") && has(prisma_rays::reflection_hits::kMetal, "clamp(fade, 0.0f, 1.0f)"));
+    // ---- denoiser: catalog defaults, JSON, three compute kernels -> SPIR-V
     CHECK(d.get("denoise") == 1.0f && d.get("denoiseIterations") == 3.0f && d.get("historyFrames") == 32.0f &&
           d.get("fireflyClamp") == 4.0f && d.get("bounces") == 1.0f && d.get("bounceMaxRoughness") == 0.0f);
     {
@@ -135,7 +120,8 @@ int nemiMain(int, char**) {
         CHECK(clampd.get("denoiseIterations") == 5.0f && clampd.get("historyFrames") == 1.0f);
     }
     const std::pair<const char*, std::string> dnKernels[] = {
-        {"temporal", rtDenoiseTemporalGlsl()}, {"a-trous", rtDenoiseAtrousGlsl()}, {"upsample", rtDenoiseUpsampleGlsl()}};
+        {"temporal", compute::rt_denoise::overFrames().glsl}, {"a-trous", compute::rt_denoise::overNeighbours().glsl},
+        {"upsample", compute::rt_denoise::enlarge().glsl}};
     for (const auto& [name, src] : dnKernels) {
         std::vector<uint32_t> spirv;
         std::string error;
@@ -144,16 +130,8 @@ int nemiMain(int, char**) {
         CHECK(ok && spirv.size() > 100);
         std::printf("denoiser %s kernel: %zu SPIR-V words\n", name, spirv.size());
     }
-    for (const std::string& m : {rtDenoiseTemporalMsl(), rtDenoiseAtrousMsl(), rtDenoiseUpsampleMsl()}) {
-        CHECK(has(m, "kernel void cs_main(") && has(m, "constant DnU& cb [[buffer(8)]]") && has(m, "[[texture(4)]]") &&
-              has(m, "#define vec4 float4") && has(m, "#define DN_FN static") && !has(m, "texelFetch") && !has(m, "imageStore"));
-    }
-    CHECK(has(rtDenoiseUpsampleMsl(), "depth2d<float> in2 [[texture(6)]]"));            // depth input = Metal depth texture
-    CHECK(has(rtDenoiseTemporalMsl(), "texture2d<float, access::write> out3 [[texture(3)]]"));
-    CHECK(!has(rtDenoiseTemporalMsl(), "[[texture(4)]],\n    texture2d<float> in0 [[texture(4)]]"));
-    CHECK(sizeof(rtdn::Uniforms) == 304);
     // Composite: the denoised branch (p1.z) exists, the stage-4 upsample is kept for denoise off.
-    CHECK(has(rtrefl::kRtComposite, "if (p1.z > 0.5)") && has(rtrefl::kRtComposite, "exp(-abs(a.z - vd)"));
+    CHECK(has(prisma_rays::traced_apply::kMetal, "if (u.p1.z > 0.5f)") && has(prisma_rays::traced_apply::kMetal, "exp((-abs(a.z - vd))"));
     // ---- MSL kernel (structure only; compiled on the Mac by Device::createCompute)
     const std::string msl = rtReflectionKernelMsl(4096);
     CHECK(has(msl, "#include <metal_raytracing>") && has(msl, "kernel void cs_main(") &&

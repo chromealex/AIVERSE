@@ -1,0 +1,4 @@
+{
+  "types": {"scout": {"health": {"max": 10}}},
+  "viewScripts": ["scripts/view/queries.fdg"]
+}

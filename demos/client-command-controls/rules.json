@@ -70,6 +70,6 @@
     }
   },
   "viewScripts": [
-    "scripts/view/controls.lua"
+    "scripts/view/controls.fdg"
   ]
 }

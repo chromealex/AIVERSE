@@ -1,0 +1,30 @@
+use game/direct_control_input as control
+use game/num
+use game/digest
+
+// Native DirectControlInput.cpp, CityNet continuous-input trace (tick 43).
+test "city stick remains on the same binary turn through the signed boundary" {
+	let angle = 43*1711
+	let exact = control.direct_control_direction(8037)
+	for wrapped in [angle,angle-131072,8037] {
+		let d = control.direct_control_direction(wrapped)
+		assert d.x==exact.x&&d.y==num.zero()&&d.z==exact.z
+	}
+	if num.FLOAT&&target.os=="macos"&&target.arch=="arm64" {
+		assert num.bits(exact.x)==4604448924563846684&&num.bits(exact.z)==4604638211403121582
+	}
+}
+
+// Feed x and z bits from the native game::directControlDirection to Hasher::u64.
+// Native floating-point trigonometry is specific to the platform's libm.
+test "direct-control vector digest over all 65536 stick positions" {
+	let h = digest.new_hasher()
+	for angle in 0..65536 {
+		let d = control.direct_control_direction(angle)
+		assert d.y==num.zero()
+		digest.wide(h,unchecked(long(num.bits(d.x))))
+		digest.wide(h,unchecked(long(num.bits(d.z))))
+	}
+	if !num.FLOAT { assert digest.value_of(h)==-826035785319246087 }
+	else if target.os=="macos"&&target.arch=="arm64" { assert digest.value_of(h)==-3029489575619376748 }
+}

@@ -1,113 +1,26 @@
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
-// Experimental GPU frustum visibility stage for persistent scene records.
-// This dispatch is diagnostic; results are NOT used to decide draw visibility
-// until shaders/indirect commands can consume the GPU visibility buffer.
+// Which things of a kept scene the camera sees, as a word for each that a kernel writes (`see` of engine/fledge/draw_commands.fdg).
+// The results are NOT used to decide what is drawn until shaders or indirect commands can read that buffer.
 #include "engine/gfx/Gfx.h"
 #include "GpuOwnedMemory.h"
 #include "Math3D.h"
-#include "engine/spatial/HomogeneousClipShader.h"
 #include <array>
 #include <cstdint>
-#include <cstring>
-#include <string>
 
 namespace nemi::render {
 class GpuSceneCulling {
 public:
     GpuSceneCulling() = default;
-    ~GpuSceneCulling() = default;
     GpuSceneCulling(const GpuSceneCulling&) = delete;
     GpuSceneCulling& operator=(const GpuSceneCulling&) = delete;
 
-    bool dispatch(gfx::Device& device, gfx::BufferHandle scene,
-                  uint32_t objectSlots, uint64_t frameIndex, const mat4& viewProj) {
-        if (device.info().backend != gfx::Backend::Metal || !device.supportsCompute() ||
-            !scene.valid() || !objectSlots || !frameIndex) return false;
-        if (!pipeline_.valid()) {
-            pipeline_ = device.createCompute({metalShader().c_str(), nullptr, "persistent scene frustum culling"});
-            if (!pipeline_.valid()) return false;
-        }
-        Slot& slot = slots_[frameIndex % slots_.size()];
-        const size_t required = size_t(objectSlots) * sizeof(uint32_t);
-        if (!slot.visible.valid() || slot.bytes < required) {
-            if (slot.visible.valid()) device.destroyBuffer(slot.visible);
-            gfx::BufferDesc desc{};
-            desc.type = gfx::BufferType::Storage;
-            desc.size = required;
-            desc.label = "persistent scene visible flags";
-            slot.visible = device.createBuffer(desc);
-            slot.bytes = slot.visible.valid() ? required : 0;
-            if (!slot.visible.valid()) return false;
-        }
-        if (!device.beginCompute(pipeline_)) return false;
-        device.setComputeBuffer(0, scene);
-        device.setComputeBuffer(1, slot.visible);
-        struct alignas(16) Uniforms {
-            float viewProj[16];
-            uint32_t count;
-            uint32_t pad[3] = {};
-        } uniforms{};
-        std::memcpy(uniforms.viewProj, viewProj.m, sizeof(uniforms.viewProj));
-        uniforms.count = objectSlots;
-        device.setComputeUniforms(&uniforms, sizeof(uniforms));
-        device.dispatch(objectSlots);
-        device.endCompute();
-        return true;
-    }
-    gfx::BufferHandle visibility(uint64_t frameIndex) const {
-        return slots_[frameIndex % slots_.size()].visible;
-    }
-    // One visibility allocation per GPU frame slot, never sampled/read back.
-    GpuOwnedMemoryStats ownedGpuMemoryStats(const gfx::Device& dev) const {
-        GpuOwnedMemoryCounter counter(dev);
-        for (const auto& slot : slots_) counter.buffer(slot.visible);
-        return counter.stats();
-    }
-    void release(gfx::Device& device) {
-        for (auto& slot : slots_) {
-            if (slot.visible.valid()) device.destroyBuffer(slot.visible);
-            slot = {};
-        }
-        if (pipeline_.valid()) device.destroyCompute(pipeline_);
-        pipeline_ = {};
-    }
+    bool dispatch(gfx::Device& device, gfx::BufferHandle scene, uint32_t objectSlots, uint64_t frameIndex, const mat4& viewProj);
+    gfx::BufferHandle visibility(uint64_t frameIndex) const;
+    // One buffer for each frame in flight, never sampled or read back.
+    GpuOwnedMemoryStats ownedGpuMemoryStats(const gfx::Device& dev) const;
+    void release(gfx::Device& device);
+
 private:
-    struct Slot { gfx::BufferHandle visible{}; size_t bytes = 0; };
-    std::array<Slot, 3> slots_{};
-    gfx::ComputeHandle pipeline_{};
-    // SPATIUM homogeneous clip test (engine/spatial/HomogeneousClipShader.h), Metal 0..1 depth.
-    static const std::string& metalShader() {
-        static const std::string source = std::string(NEMI_MSL_SOURCE(R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct SceneRecord {
-    float4 c0, c1, c2, c3;
-    float4 lo, hi;
-    uint4 meta;
-};
-struct Uniforms {
-    float4x4 viewProj;
-    uint count;
-    uint pad0, pad1, pad2;
-};
-)MSL")) + spatial::homogeneousClipShader(true) + NEMI_MSL_SOURCE(R"MSL(
-kernel void cs_main(device const SceneRecord* objects [[buffer(0)]],
-                    device uint* visible [[buffer(1)]],
-                    constant Uniforms& uniforms [[buffer(8)]],
-                    uint index [[thread_position_in_grid]]) {
-    if (index >= uniforms.count) return;
-    const SceneRecord object = objects[index];
-    if (object.meta.x == 0) {
-        visible[index] = 0;
-        return;
-    }
-    const float4x4 world(object.c0, object.c1, object.c2, object.c3);
-    const float4x4 clipMatrix = uniforms.viewProj * world;
-    visible[index] = spatiumClipOutside(clipMatrix, object.lo.xyz, object.hi.xyz, true) ? 0 : 1;
-}
-)MSL");
-        return source;
-    }
+    std::array<int64_t, 7> row_{};
 };
 } // namespace nemi::render

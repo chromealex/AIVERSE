@@ -1,0 +1,281 @@
+// Initial game state for the authoring check in engine/game/SoftlockMap.cpp.
+// GPU-TWIN and SIMD exempt for one map inspection outside the simulation loop.
+use game/actor_rules
+use game/game
+use game/game_core as core
+use game/game_data as kinds
+use game/game_state
+use game/map_grid as grid
+use game/map_grid_sphere as sphere
+use game/match_run as sim
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/triggers as trig
+use game/vec
+use game_data as data
+use game_rows as rows
+use headless_options as cli
+use json
+use puzzle_levels
+use rules_doc as doc
+use softlock as search
+use softlock_map as model
+use softlock_report as report
+
+struct Outcome { report: data.Node, frames: [[u8]] }
+
+fn _spot(p: vec.V3) -> model.Spot[num.Num] = model.Spot { x: p.x, y: p.y, z: p.z }
+fn _who(p: trig.TrigPlayer) -> model.Who = model.Who { slot: p.slot, rel: p.rel }
+fn _filter(f: trig.TrigFilter) -> model.Filter = model.Filter { kind: f.type_, tags: f.tags, structures: f.structures, units: f.units }
+
+fn _condition(c: trig.TrigCondition) -> model.Condition[num.Num] {
+	let names = ["count", "resource", "variable", "", "random", "time", "alive"]
+	return model.Condition {
+		kind: c.kind>=0&&c.kind<len(names) ? names[c.kind] : "", who: _who(c.player), filter: _filter(c.filter_),
+		index: c.index, name: c.name, cmp: trig.ordinal_trig_cmp(c.cmp), value: c.value_, negate: c.negate
+	}
+}
+
+fn _deed(a: trig.TrigAction) -> model.Deed[num.Num] {
+	let names = {trig.SPAWN: "spawn", trig.GIVE: "give", trig.TAKE: "take", trig.SET_OWNER: "setOwner", trig.KILL: "kill",
+		trig.REMOVE: "kill", trig.DAMAGE: "damage", trig.SET_VARIABLE: "setVariable", trig.ADD_VARIABLE: "addVariable",
+		trig.VICTORY: "victory", trig.DEFEAT: "defeat", trig.ENABLE_TRIGGER: "enable", trig.DISABLE_TRIGGER: "disable",
+		trig.END_MISSION: "endMission", 29: "script", trig.SET_RESOURCE: "setResource"}
+	return model.Deed {
+		kind: get(names, a.kind, ""), who: _who(a.player), filter: _filter(a.filter_), area: a.area, triggering: a.triggering_unit,
+		builds: a.type_==kinds.NO_TYPE ? -1 : a.type_, index: a.index, amount: a.amount, name: a.name, op: a.op,
+		has_at: a.has_at, at: _spot(a.at), built: -1
+	}
+}
+
+fn _trigger(d: trig.TriggerDef) -> model.Trigger[num.Num] = model.Trigger {
+	id: d.id, once: d.once, enabled: d.enabled, each: d.for_each_player, event: trig.ordinal_trig_event(d.event),
+	area: d.area, filter: _filter(d.filter_), who: _who(d.player), index: d.index, name: d.name, cmp: trig.ordinal_trig_cmp(d.cmp),
+	value: d.value_, conditions: map(d.conditions, _condition), deeds: map(d.actions, _deed)
+}
+
+fn _kind(t: kinds.UnitType) -> model.Kind = model.Kind {
+	id: t.id, name: t.name, structure: t.structure, moves: t.speed>num.zero(), hero: t.hero, layer: t.path_layer,
+	armed: len(t.weapons)>0, wide: t.footprint_w, high: t.footprint_h, gate: t.mech.gate, invulnerable: t.invulnerable, tags: t.tags
+}
+
+fn _scene(g: game.Game, m: grid.MapGrid) -> model.Scene[num.Num] {
+	let rules = core.rules(g)
+	let set = core.trigger_set(g)
+	let vars = game_state.trigger_state(g).vars
+	let names = pairs.in_order_of_keys(vars)
+	let s = model.Scene[num.Num] {
+		player: 0, unit: "", walls_break: true, neutral: kinds.HOSTILE_NEUTRAL, nothing: kinds.NO_TYPE,
+		wide: m.w, high: m.h, round: grid.sphere(m), players: map(sim.seats_of(g), p => p.slot), kinds: map(rules.types, _kind),
+		resources: map(rules.resources, x => x.id), units: [], solids: [], areas: [], triggers: map(set.defs, _trigger),
+		names, values: map(names, n => vars[n])
+	}
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let o = pools.row(g.owner, e)
+		let p = pools.row(g.transform, e)
+		push(s.units, model.Unit { kind: g.unit.data[i].type_, owner: o<0 ? -1 : g.owner.data[o].player, placed: p>=0, at: _spot(p<0 ? vec.new_v3() : g.transform.data[p].pos) })
+	}
+	for i in 0..len(g.footprint.owner) {
+		let e = g.footprint.owner[i]
+		let f = g.footprint.data[i]
+		let u = pools.row(g.unit, e)
+		let p = pools.row(g.transform, e)
+		if u<0||p<0 { continue }
+		let o = pools.row(g.owner, e)
+		push(s.solids, model.Solid {
+			x: f.x, y: f.y, wide: f.w, high: f.h, kind: g.unit.data[u].type_, owner: o<0 ? 0 : g.owner.data[o].player,
+			at: _spot(g.transform.data[p].pos), opens: [], closes: [], later: false
+		})
+	}
+	for i in 0..len(set.areas) {
+		let a = set.areas[i]
+		push(s.areas, model.Area { name: set.area_names[i], x: a.x, z: a.z, w: a.w, h: a.h })
+	}
+	return s
+}
+
+fn _pos(x, y, z: long) -> vec.V3 = vec.V3 { x: num.of_bits(unchecked(u64(x))), y: num.of_bits(unchecked(u64(y))), z: num.of_bits(unchecked(u64(z))) }
+
+fn _ask(g: game.Game, m: grid.MapGrid, what: int, a, b, c, d: long) -> long {
+	if what==0 { return outside.simulation_allied(g, int(a), int(b)) ? 1 : 0 }
+	if what==1 { return core.hostile(g, int(a), int(b)) ? 1 : 0 }
+	if what==2 { return grid.offset_cell(m, int(a), int(b), int(c)) }
+	if what==3 { return sphere.can_move_cells(m, int(a), int(b), int(c)) ? 1 : 0 }
+	if what==4 {
+		if m.blocked[int(a)]>0 { m.blocked[int(a)] -= 1 }
+		return 0
+	}
+	if what==5 { return grid.passable(m, int(a)%m.w, int(a)/m.w, int(b)) ? 1 : 0 }
+	if what==6 { return grid.cell_of(m, _pos(a, b, c)) }
+	if what==7 {
+		let p = grid.center_of(m, int(a))
+		return unchecked(long(num.bits(b==0 ? p.x : p.z)))
+	}
+	if what==8 {
+		let stock = sides.of(g, g.player_economy, int(b)).stock
+		return a>=0&&a<len(stock) ? unchecked(long(num.bits(stock[int(a)]))) : 0
+	}
+	let x = [0]
+	let y = [0]
+	core.footprint_at(g, core.rules(g).types[int(a)], _pos(b, c, d), x, y, none)
+	return what==9 ? x[0] : y[0]
+}
+
+fn solve(text:str) -> str {
+	if let item = json.parse(text) {
+		if let verdict = puzzle_levels.verdict(item, 400000) {
+			return verdict<0 ? "is too large to solve within the budget" : str(verdict)
+		} else why { return why }
+	} else why { return why }
+}
+
+fn _steps(m: grid.MapGrid, layer: int, step: [int], cell: int) -> [int] {
+	while len(step)>0 { pop(step) }
+	for dy in -1..2 {
+		for dx in -1..2 {
+			if dx==0&&dy==0 { continue }
+			let to = grid.offset_cell(m, cell, dx, dy)
+			if to<0||!sphere.can_move_cells(m, cell, to, layer) { continue }
+			let diagonal = dx!=0&&dy!=0
+			search.append_step(step,search.Step {
+				cell: to, corner_a: diagonal ? grid.offset_cell(m, cell, dx, 0) : -1,
+				corner_b: diagonal ? grid.offset_cell(m, cell, 0, dy) : -1
+			})
+		}
+	}
+	return step
+}
+
+fn _need(n: model.Need) -> search.Need = search.Need { item: n.variable, how: n.cmp, value: n.value }
+
+fn _action(a: model.Action) -> search.Action = search.Action {
+	name: a.name, kind: a.when, cells: a.cells, needs: map(a.needs, _need), rise: _need(a.rise),
+	effects: map(a.effects, e => search.Effect { item: e.variable, add: e.add, value: e.value }),
+	opens: a.opens, closes: a.closes, once: a.once, goal: a.goal, lose: a.lose, possible: a.possible
+}
+
+fn _map(m: grid.MapGrid, s: model.Maker[num.Num]) -> search.Map {
+	let step: [int] = []
+	let walkable: [u8] = []
+	for x in s.walkable { push(walkable, x ? 1 : 0) }
+	let stock: [u8] = []
+	for v in s.vars { push(stock, v.stock ? 1 : 0) }
+	return search.Map {
+		walkable, starts: s.starts, first: map(s.vars, x => x.initial),
+		stock, gates: map(s.gates, x => search.Gate { name: x.name, cells: x.cells, open: x.open }),
+		actions: map(s.actions, _action), links: map(s.links, x => search.Link { name: x.name, from: x.from, to: x.to, needs: map(x.needs, _need) }),
+		steps: cell => _steps(m, s.layer, step, cell)
+	}
+}
+
+fn _move(x: search.Move) -> report._Move = report._Move { kind: x.kind, index: x.index, cell: x.cell, arrive: x.arrive }
+
+fn _look(s: model.Maker[num.Num], r: search.Result) -> report.Look = report.Look {
+	verdict: r.status, home: r.comes_back, whole: len(s.missing)==0, states: r.situations, regions: r.places, player: s.slot, sealed: s.unreachable,
+	width: s.s.round ? 0 : s.s.wide, height: s.s.round ? 0 : s.s.high, cells: len(s.walkable), fault: r.error, unit: s.kind<0 ? "" : s.s.kinds[s.kind].id,
+	vars: map(s.vars, v => v.name), gates: map(s.gates, g => report._Gate { name: g.name, open: g.open, cells: g.cells }),
+	links: map(s.links, k => k.name), acts: map(s.actions, a => report._Act { name: a.name, goal: a.goal, cells: a.cells,
+		needs: map(a.needs, n => report._Need { about: n.variable, sign: n.cmp, value: n.value }) }),
+	findings: map(r.findings, f => report._Finding { way: map(f.way, _move), area: f.area, vars: f.vars, shut: f.closed, missed: f.missed }),
+	solution: map(r.solution, _move), unused: r.unused, impossible: r.impossible, left_out: s.missing, assumed: s.assumed
+}
+
+fn _place(m: grid.MapGrid, cell, axis: int) -> f64 {
+	let p = grid.center_of(m, cell)
+	return num.float(axis==0 ? p.x : axis==1 ? p.y : p.z)
+}
+
+// The authoring API accepts an existing match. The model may remove
+// obstacles while finding gates. Isolate that write from the simulation.
+struct Options {
+	player:int
+	unit:str
+	destroy_walls:bool
+	puzzle:(fn(str)->str)?
+	budget:long
+	max_findings:int
+	reduce:bool
+}
+struct Model { grid:grid.MapGrid, scene:model.Maker[num.Num], map_:search.Map }
+
+fn usual() -> Options {
+	let o = search.options()
+	return Options {player:0,unit:"",destroy_walls:true,puzzle:none,budget:long(o.budget),max_findings:int(o.max_findings),reduce:o.reduce}
+}
+
+fn _grid(x:grid.MapGrid) -> grid.MapGrid {
+	let m = grid.new_map_grid()
+	m.w = x.w
+	m.h = x.h
+	m.surf = x.surf
+	m.air_solid = x.air_solid
+	m.hf = x.hf
+	m.sand_limit = x.sand_limit
+	m.blocked = x.blocked[..]
+	m.flags = x.flags[..]
+	m.level = x.level[..]
+	m.slope = x.slope[..]
+	m.slope_limit = x.slope_limit[..]
+	return m
+}
+
+fn _solve(o:Options,b:doc.Book[num.Num],row:str) -> str {
+	if let f = o.puzzle { return f(doc.json(b,rows.At {row:int(row)})) }
+	return ""
+}
+
+fn prepare(g:game.Game,text:str,o:Options) -> Model! {
+	if !core.has_grid(g) { fail("the check needs a grid map") }
+	let m = _grid(core.state(g).grid)
+	if m.w<=0 { fail("the map has no grid") }
+	let root = actor_rules.book(text)?
+	let j = rows.At { row: 0 }
+	let inputs = actor_rules.books(root, [doc.at(root, j, "softlock"), doc.at(root, j, "players")])?
+	let scene = _scene(g,m)
+	scene.player = o.player
+	scene.unit = o.unit
+	scene.walls_break = o.destroy_walls
+	let s = model.prepare(inputs,scene,(what,x,y,z,w)=>_ask(g,m,what,x,y,z,w),row=>_solve(o,inputs,row))?
+	return Model {grid:m,scene:s,map_:_map(m,s)}
+}
+
+fn verdict(m:Model,result:search.Result) -> data.Node {
+	let status = search.status_name(result.status)
+	return report.report(_look(m.scene,result),status,(cell,axis)=>_place(m.grid,cell,axis))
+}
+
+fn frame(m:Model,result:search.Result,finding,size:int,encode:fn(int,int,[u8])->[u8]!) -> [u8]! {
+	if grid.sphere(m.grid)||finding<0||finding>=len(result.findings) { return [] }
+	let pic = report.picture(_look(m.scene,result),m.map_.walkable,finding,size)
+	if pic.wide==0 { return [] }
+	return encode(pic.wide,pic.high,pic.px)?
+}
+
+fn inspect(g:game.Game,text:str,o:Options,frames:bool,encode:fn(int,int,[u8])->[u8]!) -> Outcome! {
+	let m = prepare(g,text,o)?
+	let result = search.evaluate(m.map_,len(m.scene.walkable),true,search.Options {
+		budget:u64(max(o.budget,0)),max_findings:u64(max(o.max_findings,0)),reduce:o.reduce
+	})
+	if result.status==search.INVALID { fail(result.error) }
+	let pictures:[[u8]] = []
+	if frames {
+		for i in 0..len(result.findings) { push(pictures,frame(m,result,i,512,encode)?) }
+	}
+	return Outcome {report:verdict(m,result),frames:pictures}
+}
+
+fn check_started(a:cli.Args,r:sim.Run,text:str,encode:fn(int,int,[u8])->[u8]!)->Outcome! {
+	return check_match(r.g,text,a.playtest_frames,encode)?
+}
+
+// Native project snapshots and standalone games use the same live roster,
+// trigger state and occupancy. Never set up the project again for this query.
+fn check_match(g:game.Game,text:str,frames:bool,encode:fn(int,int,[u8])->[u8]!)->Outcome! {
+	let o = usual()
+	o.puzzle = solve
+	return inspect(g,text,o,frames,encode)?
+}

@@ -1,0 +1,55 @@
+// What passes over a finished picture know of it: the camera, the light and the shape of the device's pictures (engine/render/PostProcess.h
+// PostFrame), with the arithmetic of ways in f32 that they share. Only for what is seen.
+
+value struct SeenFrame {
+	view, shadow: mat4 // places in the world to the picture and to the map of shadows
+	eye, sun, sun_colour, sky: vec3
+	sun_power: f32
+	wide, tall: int
+	has_shadow, flipped, from_zero: bool // is there a map of shadows; is the picture upside down; does depth go from 0 to 1
+}
+
+fn dotted(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn crossed(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn long(v: vec3) -> f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+
+fn unit(v: vec3) -> vec3 {
+	let l = long(v)
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn finite(v: f32) -> bool = abs(v)<1.0/0.0
+
+fn finite3(v: vec3) -> bool = finite(v.x)&&finite(v.y)&&finite(v.z)
+
+// `other` for what is no number.
+fn held(v, other, low, high: f32) -> f32 = !finite(v) ? other : v<low ? low : high<v ? high : v
+
+fn held3(v: vec3, low, high: f32) -> vec3 = vec3(held(v.x, 0.0, low, high), held(v.y, 0.0, low, high), held(v.z, 0.0, low, high))
+
+fn within(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+// From 0 to 1 between `a` and `b`, soft at both ends.
+fn soft(a, b, x: f32) -> f32 {
+	let t = within((x-a)/(b-a), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn row(v: vec3, w: f32) -> vec4 = vec4(v.x, v.y, v.z, w)
+
+fn power(f: SeenFrame) -> f32 = max(f.sun_power, 0.0)
+
+fn sun_light(f: SeenFrame) -> vec3 = f.sun_colour*power(f)
+
+// The first row of every such pass.
+fn shape(f: SeenFrame) -> vec4 {
+	let up: f32 = f.flipped ? 1.0 : 0.0
+	let deep: f32 = f.from_zero ? 1.0 : 2.0
+	return vec4(1.0/f32(max(f.wide, 1)), 1.0/f32(max(f.tall, 1)), up, deep)
+}
+
+test "soft" {
+	assert soft(0.0, 2.0, 1.0)==0.5&&soft(0.0, 1.0, 5.0)==1.0&&held(0.0/0.0, 3.0, 0.0, 1.0)==3.0
+}

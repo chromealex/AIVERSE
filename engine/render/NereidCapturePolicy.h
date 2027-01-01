@@ -5,14 +5,8 @@
 #include <cstdint>
 
 namespace nemi::render {
-inline constexpr std::array<NereidWaveLodApproval,0> kNereidCaptureApprovals{};
-inline NereidWaveLodDecision chooseNereidCaptureForDevice(NereidWaveLodMode mode,
-        bool gles,bool diagnostic,const std::string& device) {
-    bool accepted=false;
-    for(const auto& item:kNereidCaptureApprovals)
-        if(!item.device.empty()&&!item.evidence.empty()&&item.device==device)accepted=true;
-    return chooseNereidWaveLod(mode,gles,diagnostic,gfx::isWeakMobileGpu(device),accepted);
-}
+NereidWaveLodDecision chooseNereidCaptureForDevice(NereidWaveLodMode mode,
+        bool gles,bool diagnostic,const std::string& device);
 // A demand rejection must be based on the same per-view conservative
 // visibility as the color pass. Unknown bounds always keep the capture.
 inline bool nereidCaptureRangeDemand(bool cullingEnabled,bool captureOnly,

@@ -1,0 +1,181 @@
+// What a group does because it is used to it, and how that spreads (engine/fledge/Minds.h): invented customs of a game, each with a strength from 0 to 1000. The
+// memory of C++ in place. A group: `small`, 16 bit: 0 how fast it learns, 1 takes from others, 2 teaches (thousandths), 3 from which strength a custom is
+// lived, 4 at which it ends; `mid`, 32 bit: 8 the last tick, 9 generation; `big`, 64 bit: 2 revision, 3 the last receipt. Somebody who learns: `mid` 4
+// generation, 5 the last tick; `big` 0 revision, 1 the last receipt.
+
+value struct MindNorm {
+	id: u32
+	strength: u16
+	adopted: bool
+}
+
+const MOST = 64
+const LAST: u64 = 18446744073709551615
+
+fn sound_config(small: [u16]) -> bool = small[0]<=1000&&small[1]<=1000&&small[2]<=1000&&small[3]<=1000&&small[4]<small[3]
+
+fn sound_norm(n: MindNorm, small: [u16]) -> bool = n.id!=0&&n.strength<=1000&&(n.adopted ? n.strength>small[4] : n.strength<small[3])
+
+fn sound(small: [u16], mid: [u32], big: [u64], norms: [MindNorm]) -> bool {
+	if !sound_config(small)||len(norms)>MOST||big[2]==0&&(big[3]!=0||mid[8]!=0||mid[9]!=0) { return false }
+	var last: long = 0
+	for n in norms {
+		if !sound_norm(n, small)||n.id<=last { return false }
+		last = n.id
+	}
+	return true
+}
+
+fn sound_learner(mid: [u32], big: [u64], norms: [MindNorm], many: int) -> bool {
+	if many>MOST||big[0]==0&&(big[1]!=0||mid[4]!=0||mid[5]!=0||many>0) { return false }
+	var last: long = 0
+	for i in 0..many {
+		if norms[i].id<=last||norms[i].strength>1000 { return false }
+		last = norms[i].id
+	}
+	return true
+}
+
+fn _at(norms: [MindNorm], many: int, id: long) -> int {
+	var low = 0
+	var high = many
+	while low<high {
+		let mid = (low+high)/2
+		if norms[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+// The place of a custom or -1.
+fn find_norm(norms: [MindNorm], many: int, id: long) -> int {
+	let i = _at(norms, many, id)
+	return i<many&&norms[i].id==id ? i : -1
+}
+
+// Goes a part of the way to `target`. It is lived from one strength on, and until a lower one.
+fn moved(n: MindNorm, small: [u16], target, rate: int) -> MindNorm {
+	let strength = n.strength+(target-n.strength)*rate/1000
+	return MindNorm { id: n.id, strength, adopted: n.adopted ? strength>small[4] : strength>=small[3] }
+}
+
+fn _may(small: [u16], mid: [u32], big: [u64], norms: [MindNorm], expected, receipt: u64, now: long) -> bool =
+	expected==big[2]&&big[2]!=LAST&&receipt>big[3]&&now>=mid[8]&&sound(small, mid, big, norms)
+
+fn _note(mid: [u32], big: [u64], receipt: u64, now: long) {
+	big[3] = receipt
+	mid[8] = now
+	big[2] += 1
+}
+
+// What came of customs. A result, 16 bytes: its receipt, as 32 bit number 2 the custom, as 16 bit ones 6 the reward and 7 how sure it is.
+fn learn(small: [u16], mid: [u32], big: [u64], norms: [MindNorm], receipts: [u64], ids: [u32], rewards: [i16], expected: u64, now: long) -> bool {
+	let many = len(receipts)/2
+	if many==0||many>MOST||!_may(small, mid, big, norms, expected, receipts[0], now) { return false }
+	var last = big[3]
+	for i in 0..many {
+		let sure = rewards[8*i+7]
+		if receipts[2*i]<=last||rewards[8*i+6]<-1000||rewards[8*i+6]>1000||sure<=0||sure>1000||find_norm(norms, len(norms), long(ids[4*i+2]))<0 { return false }
+		last = receipts[2*i]
+	}
+	for i in 0..many {
+		let k = find_norm(norms, len(norms), long(ids[4*i+2]))
+		norms[k] = moved(norms[k], small, (rewards[8*i+6]+1000)/2, small[0]*rewards[8*i+7]/1000)
+	}
+	_note(mid, big, last, now)
+	return true
+}
+
+// Takes some customs over from another group, as far as it is trusted.
+fn exchange(small: [u16], mid: [u32], big: [u64], norms: [MindNorm], small2: [u16], mid2: [u32], big2: [u64], norms2: [MindNorm], expected, receipt: u64, which: [u32], trust: int, now: long) -> bool {
+	if trust==0||trust>1000||len(which)==0||len(which)>MOST||!_may(small, mid, big, norms, expected, receipt, now)||!sound(small2, mid2, big2, norms2)||now<mid2[8] { return false }
+	var last: long = 0
+	for id in which {
+		if id<=last||find_norm(norms, len(norms), long(id))<0||find_norm(norms2, len(norms2), long(id))<0 { return false }
+		last = id
+	}
+	let rate = small[1]*trust/1000
+	for id in which {
+		let k = find_norm(norms, len(norms), long(id))
+		norms[k] = moved(norms[k], small, norms2[find_norm(norms2, len(norms2), long(id))].strength, rate)
+	}
+	_note(mid, big, receipt, now)
+	return true
+}
+
+fn next_generation(small: [u16], mid: [u32], big: [u64], norms: [MindNorm], expected, receipt: u64, now: long) -> bool {
+	if mid[9]==4294967295||!_may(small, mid, big, norms, expected, receipt, now) { return false }
+	mid[9] += 1
+	_note(mid, big, receipt, now)
+	return true
+}
+
+// Somebody learns customs of a group. `norms` are the learner's own, of which there are `many`, with room for all of `which`. Gives how many there are then, -1
+// if something is not sound; what is behind `many` may have changed then.
+fn teach(mid: [u32], big: [u64], norms: [MindNorm], many: int, small2: [u16], mid2: [u32], big2: [u64], norms2: [MindNorm], expected, receipt: u64, generation: long, which: [u32], now: long) -> int {
+	if !sound_learner(mid, big, norms, many)||expected!=big[0]||big[0]==LAST||receipt<=big[1]||now<mid[5]||!sound(small2, mid2, big2, norms2)||now<mid2[8] { return -1 }
+	if generation==0||generation<mid[4]||len(which)==0||len(which)>MOST { return -1 }
+	var last: long = 0
+	var more = 0
+	var own = 0
+	var theirs = 0
+	// All three lists are sorted, so one walk finds everything.
+	for id in which {
+		while theirs<len(norms2)&&norms2[theirs].id<id { theirs += 1 }
+		while own<many&&norms[own].id<id { own += 1 }
+		if id<=last||theirs==len(norms2)||norms2[theirs].id!=id { return -1 }
+		if own==many||norms[own].id!=id { more += 1 }
+		last = id
+	}
+	if many+more>MOST { return -1 }
+	// From behind, so that each custom moves only once.
+	var from = many-1
+	var to = many+more-1
+	theirs = len(norms2)-1
+	for i in 0..len(which) {
+		let id = which[len(which)-1-i]
+		while norms2[theirs].id>id { theirs -= 1 }
+		while from>=0&&norms[from].id>id {
+			norms[to] = norms[from]
+			from -= 1
+			to -= 1
+		}
+		var strength: int = 500
+		var adopted = false
+		if from>=0&&norms[from].id==id {
+			strength = norms[from].strength
+			adopted = norms[from].adopted
+			from -= 1
+		}
+		// The teachers may have other limits than the ones before.
+		adopted = strength>=small2[3]||adopted&&strength>small2[4]
+		strength += (norms2[theirs].strength-strength)*small2[2]/1000
+		norms[to] = MindNorm { id, strength, adopted: adopted ? strength>small2[4] : strength>=small2[3] }
+		to -= 1
+	}
+	big[0] += 1
+	big[1] = receipt
+	mid[4] = generation
+	mid[5] = now
+	return many+more
+}
+
+// What a custom adds to a goal for somebody who learned it.
+fn worth(mid: [u32], big: [u64], norms: [MindNorm], id: long, weight: int) -> int {
+	if !sound_learner(mid, big, norms, len(norms))||weight<-1000||weight>1000 { return 0 }
+	let k = find_norm(norms, len(norms), id)
+	return k<0 ? 0 : (norms[k].strength-500)*weight/500
+}
+
+test "customs" {
+	let small: [u16] = [100, 50, 500, 700, 300, 0, 0, 0]
+	let mid: [u32] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	let big: [u64] = [0, 0, 0, 0, 0]
+	let norms = [MindNorm { id: 3, strength: 650, adopted: false }]
+	assert learn(small, mid, big, norms, [5, 0], [0, 0, 3, 0], [0, 0, 0, 0, 0, 0, 1000, 1000], 0, 9)
+	assert norms[0].strength==685&&big[3]==5&&mid[8]==9
+	let own = array(2, MindNorm { id: 0, strength: 0, adopted: false })
+	let mid2: [u32] = [0, 0, 0, 0, 0, 0]
+	let big2: [u64] = [0, 0]
+	assert teach(mid2, big2, own, 0, small, mid, big, norms, 0, 8, 1, [3], 10)==1
+	assert own[0].strength==592&&worth(mid2, big2, own[..1], 3, 1000)==184
+}

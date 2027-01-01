@@ -1,11 +1,11 @@
 // Every terrain shader variant body the GameTerrainRender owner can request
 // (TerrainRenderer::pipeline and the staged pipeline in GameTerrainRender.cpp):
-// host prelude (GameClient.cpp), variant #defines, kTerrainVS / kTerrainFS.
-// The backend adds its own head: GfxGL.cpp compileStart (#version + precision
+// host prelude (GameClient.cpp) and the texts of terrainProgram (GameTerrainProgram.h).
+// The backend adds its own head: opengl/shaders.fdg (#version + precision
 // + colorShaderPrefix) or vk::translateGlsl (Vulkan). Used by
 // terrain_webgl_glsl (GL / GLES / WebGL2) and terrain_vulkan_glsl (SPIR-V).
 #pragma once
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include <string>
 #include <utility>
 #include <vector>
@@ -21,7 +21,6 @@ struct TerrainGlslBody {
 
 inline std::vector<TerrainGlslBody> terrainGlslBodies(TerrainGlslTarget target) {
     std::vector<TerrainGlslBody> out;
-    namespace gs = nemi::game::shaders;
     const bool gles = target == TerrainGlslTarget::GLES3;
     // Host preludes (GameClient.cpp): none (desktop), mobile GLSL (GLES and mobile Vulkan),
     // mobile + hardware shadow compare (touch GLES).
@@ -42,16 +41,15 @@ inline std::vector<TerrainGlslBody> terrainGlslBodies(TerrainGlslTarget target) 
         if (gi == 2 && (!gles || tier != 0 || detail)) continue;
         if (single && (tier != 0 || detail || gi)) continue;
         if (atlas && target != TerrainGlslTarget::GL33) continue;
-        const std::string def = "#define TERRAIN_TIER " + std::to_string(tier) +
-            "\n#define TERRAIN_DETAIL " + std::to_string(detail) + "\n" +
-            (single ? "#define NEMI_MOBILE_SINGLE_COMPARE 1\n" : "") +
-            (gi ? "#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TERRAIN 1\n" : "") +
-            (gi == 2 ? "#define DYNAMIC_GI_TERRAIN_COMPACT 1\n" : "") +
-            "#define TERRAIN_GL_NORMAL_ATLAS " + std::to_string(atlas) + "\n";
+        // OpenGL has 16 units: the detail shares them, without relief; the light of probes is there only as the compact one.
+        const bool vulkan = target == TerrainGlslTarget::Vulkan;
+        if (!vulkan && (gi == 1 || (detail && tier == 2))) continue;
+        const nemi::render::Program text = nemi::game::terrainProgram({.tier = tier, .detail = detail != 0, .sharedUnits = detail && !vulkan,
+            .normalAtlas = atlas != 0, .bounce = gi != 0, .compact = gi == 2, .singleCompare = single != 0});
         const std::string name = "terrain-t" + std::to_string(tier) + (detail ? "-detail" : "") +
             (gi == 1 ? "-gi" : gi == 2 ? "-compactgi" : "") + (single ? "-single" : "") +
             (atlas ? "-atlas" : "") + (linear ? "-hdr" : "") + (preName.empty() ? "" : "-" + preName);
-        out.push_back({name, linear != 0, prelude + def + gs::kTerrainVS, prelude + def + gs::kTerrainFS});
+        out.push_back({name, linear != 0, prelude + text.vertex, prelude + text.fragment});
     }
     return out;
 }

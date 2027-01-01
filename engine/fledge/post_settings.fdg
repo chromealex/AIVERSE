@@ -1,0 +1,370 @@
+// The settings of the picture's effects as people write them: the block "postfx" of a game and that of a map on top, one effect as JSON and
+// back, and the ready qualities of traced reflections (engine/render/PrismaData.h).
+use json_tree as jt
+use places
+use post_effects as fx
+
+// What is wrong with an effect begins with WRONG, what was only changed to fit with CHANGED.
+const WRONG = "!"
+const CHANGED = "."
+
+// The effects of a game and of a map, each as one object, in the order in which the picture goes through them.
+struct Merged {
+	effects: [jt.Tree]
+	issues: [str] // before the effects are looked at
+	strangers: [str] // after it: effects that nobody knows
+	on: bool
+	hdr: int // 0: as the device can, 1: off, 2: on
+	compositor: int // whose passes: 0 the game's, 1 the map's
+}
+
+fn _flag(t: jt.Tree, name: str, other: bool) -> bool {
+	let v = jt.part(t, name)
+	return v.kind==jt.FLAG ? v.text!="" : other
+}
+
+struct _Merge {
+	names: [str]
+	effects: [jt.Tree]
+	issues: [str]
+}
+
+fn _add(m: _Merge, block: jt.Tree, over: bool) {
+	let list = block.kind==jt.LIST ? block : jt.part(block, "effects")
+	if list.kind!=jt.LIST { return }
+	for e in list.items {
+		if e.kind!=jt.OBJECT {
+			push(m.issues, "postfx: an effect must be an object")
+			continue
+		}
+		let name = jt.text_of(e, "type", "")
+		let at = find(m.names, name)
+		if at<0 {
+			push(m.names, name)
+			push(m.effects, e)
+			continue
+		}
+		var one = e
+		if over {
+			one = m.effects[at]
+			for i in 0..len(e.names) { one = jt.with(one, e.names[i], e.items[i]) }
+		}
+		m.effects[at] = one
+	}
+}
+
+fn merge(game, map: jt.Tree) -> Merged {
+	var m = _Merge { names: [], effects: [], issues: [] }
+	var on = true
+	if game.kind==jt.OBJECT { on = _flag(game, "enabled", true) }
+	_add(m, game, false)
+	if map.kind==jt.OBJECT {
+		if jt.has_name(map, "enabled") { on = _flag(map, "enabled", true) }
+		if _flag(map, "replace", false) { m = _Merge { names: [], effects: [], issues: m.issues } }
+	}
+	_add(m, map, true)
+	var hdr = 0
+	for block in [game, map] {
+		if !jt.has_name(block, "hdr") { continue }
+		let how = find(["auto", "off", "on"], jt.text_of(block, "hdr", ""))
+		if how>=0 { hdr = how } else { push(m.issues, "postfx.hdr: expected auto, off or on") }
+	}
+	let whose = jt.has_name(map, "compositor")||_flag(map, "replace", false) ? 1 : 0
+	let out = Merged { effects: [], issues: m.issues, strangers: [], on, hdr, compositor: whose }
+	for kind in fx.order() {
+		let at = find(m.names, fx.name_of(kind))
+		if at>=0 { push(out.effects, m.effects[at]) }
+	}
+	for name in m.names {
+		if fx.named(name)<0 { push(out.strangers, $"postfx: unknown effect type '{name}'") }
+	}
+	return out
+}
+
+// ---- one effect
+
+struct Settings {
+	values: [f32]
+	issues: [str]
+	text: str
+	kind, least: int
+	on: bool
+}
+
+struct _Quality {
+	name, mode: str
+	scale, roughest, samples, bounces, rounds: f32
+	shadows, glass: f32
+	layers: f32
+	corners, corner_rays: f32
+}
+
+// The ready qualities of traced reflections, from 1.
+fn _qualities() -> [_Quality] {
+	return [
+		_Quality { name: "low", mode: "hybrid", scale: 0.25, roughest: 0.3, samples: 1.0, bounces: 1.0, rounds: 1.0, shadows: 0.0, glass: 0.0, layers: 1.0, corners: 0.0, corner_rays: 1.0 },
+		_Quality { name: "medium", mode: "hybrid", scale: 0.5, roughest: 0.4, samples: 1.0, bounces: 1.0, rounds: 2.0, shadows: 0.0, glass: 1.0, layers: 2.0, corners: 0.0, corner_rays: 1.0 },
+		_Quality { name: "high", mode: "hybrid", scale: 0.5, roughest: 0.5, samples: 1.0, bounces: 2.0, rounds: 3.0, shadows: 1.0, glass: 1.0, layers: 4.0, corners: 1.0, corner_rays: 1.0 },
+		_Quality { name: "ultra", mode: "full", scale: 1.0, roughest: 0.6, samples: 2.0, bounces: 3.0, rounds: 4.0, shadows: 1.0, glass: 1.0, layers: 4.0, corners: 1.0, corner_rays: 2.0 },
+	]
+}
+
+fn quality_name(level: int) -> str = level>=1&&level<=4 ? _qualities()[level-1].name : ""
+
+// The quality with a name, 0 for one's own numbers, or -1.
+fn quality(name: str) -> int {
+	if name==""||name=="custom" { return 0 }
+	for i in 1..5 {
+		if quality_name(i)==name { return i }
+	}
+	return -1
+}
+
+fn _set(e: fx.Effect, values: [f32], key: str, v: f32) {
+	let at = fx.place(e, key)
+	if at>=0&&at<len(values) { values[at] = v }
+}
+
+// Sets everything that a quality of traced reflections says and gives the mode, "" if the level leaves it as it is.
+fn choose_quality(values: [f32], level: int) -> str {
+	let e = fx.effect(fx.RAY_TRACED_REFLECTIONS)
+	_set(e, values, "quality", f32(level<0 ? 0 : level>4 ? 4 : level))
+	if level<1||level>4 { return "" }
+	let q = _qualities()[level-1]
+	_set(e, values, "resolutionScale", q.scale)
+	_set(e, values, "maxRoughness", q.roughest)
+	_set(e, values, "samplesPerPixel", q.samples)
+	_set(e, values, "bounces", q.bounces)
+	_set(e, values, "denoiseIterations", q.rounds)
+	_set(e, values, "denoise", 1.0)
+	_set(e, values, "shadowRays", q.shadows)
+	_set(e, values, "glass", q.glass)
+	_set(e, values, "glassLayers", q.layers)
+	_set(e, values, "hitAo", q.corners)
+	_set(e, values, "hitAoRays", q.corner_rays)
+	return q.mode
+}
+
+fn usual(kind: int) -> Settings {
+	let e = fx.effect(kind)
+	return Settings { values: fx.usual(e), issues: [], text: kind==fx.RAY_TRACED_REFLECTIONS ? "hybrid" : "", kind, least: e.least, on: true }
+}
+
+fn _short(v: f32) -> str = places.fixed(f64(v), v<10.0 ? 1 : 0)
+
+// A number in the range of its field, or none.
+fn _in_range(s: Settings, f: fx.Field, about: str, t: jt.Tree) -> f32? {
+	if t.kind!=jt.NUMBER {
+		push(s.issues, WRONG+about+" must contain finite numeric values")
+		return none
+	}
+	let x = jt.number_of(t)
+	if x-x!=0.0 {
+		push(s.issues, WRONG+about+" must be finite")
+		return none
+	}
+	let low = f64(f.low)
+	let high = f64(f.high)
+	let fit = x<low ? low : x>high ? high : x
+	let v = f32(fit)
+	if fit!=x { push(s.issues, $"{CHANGED}{about} clamped to {_short(v)} (range {_short(f.low)}..{_short(f.high)})") }
+	return v
+}
+
+fn _read_field(s: Settings, f: fx.Field, at: int, about: str, t: jt.Tree) {
+	if f.kind==fx.TEXT {
+		if t.kind==jt.TEXT { s.text = t.text } else { push(s.issues, WRONG+about+" must be a string") }
+	} else if f.kind==fx.FLAG {
+		if t.kind==jt.FLAG { s.values[at] = t.text!="" ? 1.0 : 0.0 } else { push(s.issues, WRONG+about+" must be true or false") }
+	} else if f.kind==fx.NUMBER||t.kind==jt.NUMBER {
+		if let v = _in_range(s, f, about, t) {
+			for i in 0..fx.width(f) { s.values[at+i] = v }
+		}
+	} else if t.kind!=jt.LIST||len(t.items)<3 {
+		push(s.issues, WRONG+about+" must be [r, g, b]")
+	} else {
+		// all three or none, never a mixture with the usual colour
+		let good: [f32] = []
+		for i in 0..3 {
+			if let v = _in_range(s, f, about, t.items[i]) { push(good, v) }
+		}
+		if len(good)==3 {
+			for i in 0..3 { s.values[at+i] = good[i] }
+		}
+	}
+}
+
+fn _keys(e: fx.Effect) -> str {
+	let out: [str] = []
+	for f in e.fields { push(out, f.key) }
+	return join(out, ", ")
+}
+
+fn _read_quality(s: Settings, t: jt.Tree) {
+	var level = -1
+	if t.kind==jt.TEXT { level = quality(t.text) }
+	if t.kind==jt.NUMBER {
+		let x = jt.number_of(t)
+		if x>=0.0&&x<=4.0 { level = int(floor(x+0.5)) }
+	}
+	if level<0 {
+		push(s.issues, WRONG+"postfx 'rayTracedReflections': quality must be \"low\", \"medium\", \"high\" or \"ultra\"")
+		return
+	}
+	let mode = choose_quality(s.values, level)
+	if mode!="" { s.text = mode }
+}
+
+// `trouble`: what is wrong with the shader graph of the effect, "" if nothing. Fails for an effect that nobody knows.
+fn read(t: jt.Tree, trouble: str) -> Settings! {
+	let id = jt.text_of(t, "type", "")
+	let kind = fx.named(id)
+	if kind<0 {
+		let known: [str] = []
+		for k in fx.order() { push(known, fx.name_of(k)) }
+		fail($"postfx: unknown effect type '{id}' (known: {join(known, ", ")})")
+	}
+	let e = fx.effect(kind)
+	let s = usual(kind)
+	let rays = kind==fx.RAY_TRACED_REFLECTIONS
+	if trouble!="" {
+		s.on = false
+		push(s.issues, WRONG+trouble)
+	}
+	if rays&&jt.has_name(t, "quality") { _read_quality(s, jt.part(t, "quality")) } // the other fields change what it says
+	for i in 0..len(t.names) {
+		let key = t.names[i]
+		let v = t.items[i]
+		if key=="type"||key=="graph"&&kind==fx.SHADER_GRAPH||key=="quality"&&rays { continue }
+		if key=="enabled" {
+			s.on = v.kind!=jt.FLAG||v.text!=""
+			continue
+		}
+		let about = $"postfx '{id}': "
+		if key=="minQuality" {
+			let level = v.kind==jt.TEXT ? fx.level(v.text) : -1
+			if level>fx.OFF { s.least = level } else { push(s.issues, WRONG+about+"minQuality must be low, medium or high") }
+			continue
+		}
+		var at = 0
+		var found = false
+		for f in e.fields {
+			if f.key==key {
+				_read_field(s, f, at, about+key, v)
+				found = true
+				break
+			}
+			at += fx.width(f)
+		}
+		if !found { push(s.issues, $"{WRONG}{about}unknown parameter '{key}' (parameters: {_keys(e)}, enabled, minQuality)") }
+	}
+	if kind==fx.LUT&&s.text=="" { push(s.issues, WRONG+"postfx 'lut': needs \"texture\" (an image in the game folder)") }
+	if trouble!="" { s.on = false }
+	if rays {
+		if s.text=="" { s.text = "hybrid" }
+		if s.text!="hybrid"&&s.text!="full" {
+			push(s.issues, WRONG+"postfx 'rayTracedReflections': mode must be \"hybrid\" or \"full\"")
+			s.text = "hybrid"
+		}
+	}
+	return s
+}
+
+fn _nearest(v: f32) -> int = int(v<0.0 ? -floor(0.5-f64(v)) : floor(f64(v)+0.5))
+
+// What a value is.
+const TEXT = 0
+const NUMBER = 1
+const TRUE = 2
+const FALSE = 3
+const COLOUR = 4 // the three numbers of a colour stand in place of one value
+
+// What differs from the usual effect: names and values by turns, and what each value is.
+fn write(s: Settings, kinds: [int]) -> [str] {
+	let e = fx.effect(s.kind)
+	let out = ["type", e.key]
+	var n = 0
+	kinds[n] = TEXT
+	n++
+	if !s.on {
+		push(out, "enabled")
+		push(out, "")
+		kinds[n] = FALSE
+		n++
+	}
+	if s.least!=e.least {
+		push(out, "minQuality")
+		push(out, fx.level_name(s.least))
+		kinds[n] = TEXT
+		n++
+	}
+	let v = s.values
+	var at = 0
+	for f in e.fields {
+		let count = fx.width(f)
+		if f.kind==fx.TEXT {
+			if s.text!="" {
+				push(out, f.key)
+				push(out, s.text)
+				kinds[n] = TEXT
+				n++
+			}
+		} else if abs(v[at]-f.usual.x)>1e-4||count==3&&(abs(v[at+1]-f.usual.y)>1e-4||abs(v[at+2]-f.usual.z)>1e-4) {
+			push(out, f.key)
+			if f.kind==fx.FLAG {
+				push(out, "")
+				kinds[n] = v[at]>0.5 ? TRUE : FALSE
+				n++
+			} else if s.kind==fx.RAY_TRACED_REFLECTIONS&&f.key=="quality" {
+				push(out, quality_name(_nearest(v[at])))
+				kinds[n] = TEXT
+				n++
+			} else {
+				for i in at..at+count { push(out, jt.places(f64(v[i]), 3)) }
+				kinds[n] = count==3 ? COLOUR : NUMBER
+				n++
+			}
+		}
+		at += count
+	}
+	return out
+}
+
+test "a map changes single fields of the game's effects" {
+	let game = "{\"effects\":[{\"type\":\"vignette\",\"intensity\":0.5},{\"type\":\"bloom\",\"radius\":0.1},{\"type\":\"nothing\"}],\"hdr\":\"on\"}"
+	let map = "[{\"type\":\"bloom\",\"intensity\":2}, 7]"
+	let m = merge(jt.read(game)?, jt.read(map)?)
+	assert m.on
+	assert m.hdr==2
+	assert len(m.effects)==2
+	assert jt.write(m.effects[0])=="{\"type\":\"bloom\",\"radius\":0.1,\"intensity\":2}"
+	assert m.issues[0]=="postfx: an effect must be an object"
+	assert m.strangers[0]=="postfx: unknown effect type 'nothing'"
+}
+
+test "one effect there and back" {
+	let text = "{\"type\":\"bloom\",\"minQuality\":\"high\",\"intensity\":2,\"tint\":[1,0.5,0.25]}"
+	let s = read(jt.read(text)?, "")?
+	assert len(s.issues)==0
+	let kinds = array(fx.MOST, -1)
+	assert join(write(s, kinds), " ")=="type bloom minQuality high intensity 2 tint 1 0.5 0.25"
+	assert kinds[2]==NUMBER&&kinds[3]==COLOUR
+}
+
+test "what does not fit is said" {
+	let s = read(jt.read("{\"type\":\"bloom\",\"intensity\":99,\"radius\":\"a\",\"tint\":[1,2],\"other\":1,\"enabled\":false}")?, "")?
+	assert s.issues[0]==".postfx 'bloom': intensity clamped to 4.0 (range 0.0..4.0)"
+	assert s.issues[1]=="!postfx 'bloom': radius must contain finite numeric values"
+	assert s.issues[2]=="!postfx 'bloom': tint must be [r, g, b]"
+	assert s.issues[3]=="!postfx 'bloom': unknown parameter 'other' (parameters: threshold, knee, intensity, radius, tint, enabled, minQuality)"
+	assert !s.on
+	assert s.values[2]==4.0
+}
+
+test "a quality of traced reflections, and a field on top of it" {
+	let s = read(jt.read("{\"type\":\"rayTracedReflections\",\"maxRoughness\":0.7,\"quality\":\"ultra\"}")?, "")?
+	let e = fx.effect(s.kind)
+	assert s.text=="full"
+	assert s.values[fx.place(e, "bounces")]==3.0
+	assert s.values[fx.place(e, "maxRoughness")]==0.7
+}

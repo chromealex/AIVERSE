@@ -7,13 +7,13 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <optional>
 #include "engine/render/Model.h"
 #include "engine/render/graph/TextureGraph.h"
 #include <span>
 
 namespace nemi::editor {
 
-void registerMaterialOps(Workspace& ws);
 render::texture_graph::ImageResolver textureGraphImageResolver(const Workspace& ws);
 // Native owner only: publish completed validated pixels as a new texture asset.
 Json publishTextureGraphImage(Workspace& ws,const std::string& name,const std::string& output,const render::Image& image);
@@ -33,11 +33,13 @@ Json resolveMaterialLibraryIndex(const std::filesystem::path& root,const Json& i
 Json loadMaterialLibrary(const Workspace& ws);
 void saveMaterialLibrary(Workspace& ws, const Json& lib, const std::string& what,
                          const std::map<std::string,std::string>& relocated = {});   // throws on failure
-// Keys a material understands (override keys + "base" / "use" / "replace" / "description").
-const std::vector<std::string>& materialKeys();
 // Problems of one material definition ("unknown key 'colour'", "metallic must be 0..1").
 std::vector<std::string> checkMaterial(const Json& m);
 // Subsurface parameter catalog and presets (engine/render/Subsurface.h) for MCP and Studio panels.
 Json subsurfaceCatalogJson();
+// What material_ops.fdg asks: "material.<what>"; nullopt when it is not one of these.
+std::optional<Json> materialAnswer(Workspace& ws, const std::string& what, const Json& with);
+// The same for texture_graph_ops.fdg: "texture.<what>".
+std::optional<Json> textureAnswer(Workspace& ws, const std::string& what, const Json& with);
 
 } // namespace nemi::editor

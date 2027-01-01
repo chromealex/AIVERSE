@@ -1,0 +1,1534 @@
+// Descriptions of the elements that help a player on the screen and in the world: rings, grids, lines, bars, labels (blocks "overlays",
+// docs/game-format.md; engine/view/game/GameOverlayData.h). A description that is wrong says where: the first fault counts.
+use game_data as rows
+use game_rows as doc
+use view_fields as look
+
+// ---- What an element is; the numbers stand in the memory of the caller, and what a description does not name stays as it was.
+
+value struct OverlayTint { r, g, b, a: f32 }
+
+value struct OverlayStyle {
+	colour: OverlayTint
+	good, bad, own, ally, enemy, neutral, fill_colour, line_colour, background: OverlayTint
+	has_colour: int // a bit for each colour from `good` to `neutral`
+	player_colour, has_fill, has_line, has_background, background_player: int
+	background_shade, background_alpha, alpha, thickness, dash_on, dash_off, scroll, pulse, pulse_min, rotate, fade_in, fade_out: f32
+	lift, rounding, pad_x, pad_y, border, offset_x, offset_y, outer_alpha: f32
+	segments, fill, outline, on_top, additive, shadow, falloff, space, ground: int
+}
+
+value struct OverlayEvent {
+	lifetime, rise, grow, spread: f32
+	by, on, most: int
+	critical: int // -1 any hit
+	bounty: int // -1 any resource
+}
+
+value struct OverlayRow {
+	enabled, builtin, order, anchor: int
+	area_x, area_z, area_w, area_h, x, z: f32
+	snap, shape, pred, radius_from: int
+	radius, radius_add, radius_scale: f32
+	index: int
+	size_x, size_z, margin: f32
+	square, highlight, value: int
+	bar, bar_structure, bar_height: f32
+	to: int
+	to_x, to_z, head: f32
+	has_event: int
+}
+
+// Anchors, shapes, places and ends of lines, in the order of the lists of words below.
+const CURSOR = 0
+const SELECTED = 1
+const HOVERED = 2
+const ENTITIES = 3
+const GHOST = 4
+const AREA = 5
+const POINT = 6
+const SCREEN_POINT = 7
+const ORDERS = 8
+const ROUTE = 9
+const RALLY = 10
+const MAP = 12
+const EVENT = 13
+
+const GRID = 0
+const CIRCLE = 1
+const RING = 2
+const RECT = 3
+const FOOTPRINT = 4
+const LINE = 5
+const ARROW = 6
+const PATH = 7
+const CELLS = 8
+const TEXT = 9
+const ICON = 10
+const BAR = 11
+
+const SCREEN = 2
+const MINIMAP = 3
+const TO_NOTHING = 0
+const TO_POINT = 4
+const ON_EDGE = 14 // of a territory
+
+// Kinds of conditions.
+const ALL = 0
+const ANY = 1
+const NOT = 2
+const ALWAYS = 3
+const NEVER = 4
+const PLACING = 5
+const IS_SELECTED = 6
+const IS_HOVERED = 7
+const ENTITY = 8
+const KEY = 9
+const STATE = 10
+const VARIABLE = 11
+const ZOOM = 12
+const HAS_CURSOR = 13
+const MODE = 14
+
+// What `ask` knows of the rules of a game: the bits of a tag (0: none), and the numbers of the others (-1: none).
+const TAG = 0
+const TYPE = 1
+const STATUS = 2
+const RESOURCE = 3
+
+// What `tell` hears: names of variables and modes come in the order of the conditions.
+const ID = 0
+const AREA_NAME = 1
+const WORDS = 2
+const IMAGE = 3
+const NAME = 4
+
+struct Reader {
+	d: doc.Doc
+	start: str // where the way below begins
+	way: [int] // down to the value that is read: the rows of names, and -1-i for the item i of a list
+	fault: str
+	ask: fn(int, str) -> long
+	tell: fn(int, str)
+	out: [f64] // the lists of an element, see `read`
+	has_image: bool
+}
+
+fn _none() -> doc.At = doc.At { row: -1 }
+
+fn _reader(d: doc.Doc, start: str, ask: fn(int, str) -> long, tell: fn(int, str)) -> Reader = Reader { d, start, way: [], fault: "", ask, tell, out: [], has_image: false }
+
+fn _enter(r: Reader, step: int) { push(r.way, step) }
+
+fn _leave(r: Reader) { pop(r.way) }
+
+fn _wrong(r: Reader, what: str) { _wrong_above(r, 0, what) }
+
+// The fault belongs to a value some steps above this one.
+fn _wrong_above(r: Reader, steps: int, what: str) {
+	if r.fault!="" { return }
+	let where = [r.start]
+	for i in 0..len(r.way)-steps {
+		let step = r.way[i]
+		let item = -1-step
+		if step<0 { push(where, $"[{item}]") } else { push(where, "."+doc.text_of(r.d, step)) }
+	}
+	push(where, ": ")
+	push(where, what)
+	r.fault = join(where, "")
+}
+
+// ---- Words
+
+fn _small(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+
+// Which of the words between spaces a text is, -1: none; with `free` great letters count as small ones.
+fn _which(d: doc.Doc, at: doc.At, words: str, free: bool) -> int {
+	if at.row<0 { return -1 }
+	let x = d.rows[at.row]
+	let size = x.to-x.from
+	if size==0 { return -1 }
+	let from = x.count>0 ? d.plain : d.text
+	let head = free ? _small(int(from[x.from])) : int(from[x.from])
+	let all = len(words)
+	var i = 0
+	var word = 0
+	while i+size<=all {
+		if int(words[i])==head&&(i+size==all||words[i+size]==' ') {
+			var same = true
+			for k in 0..size {
+				let c = int(from[x.from+k])
+				if int(words[i+k])!=(free ? _small(c) : c) {
+					same = false
+					break
+				}
+			}
+			if same { return word }
+		}
+		while i<all&&words[i]!=' ' { i++ }
+		i++
+		word++
+	}
+	return -1
+}
+
+fn _said(r: Reader, at: doc.At) -> str = doc.word(r.d, at, "")
+
+fn _next(d: doc.Doc, row: int) -> int = d.rows[row].kind<rows.LIST ? row+1 : doc.after(d, row)
+
+// ---- Values
+
+fn _f32(r: Reader, v: doc.At) -> f32 {
+	if doc.kind_of(r.d, v)==rows.NUMBER { return f32(doc.number(r.d, v)) }
+	_wrong(r, "expected a number")
+	return 0.0
+}
+
+fn _whole(x: f32) -> int = x>-2000000000.0&&x<2000000000.0 ? int(x) : x>0.0 ? 2000000000 : -2000000000
+
+fn _truth(r: Reader, v: doc.At) -> int {
+	if doc.kind_of(r.d, v)==rows.TRUTH { return doc.flag(r.d, v, false) ? 1 : 0 }
+	_wrong(r, "expected true or false")
+	return 0
+}
+
+value struct Pair { a, b: f32 }
+
+fn _pair(r: Reader, v: doc.At) -> Pair {
+	if doc.kind_of(r.d, v)==rows.NUMBER {
+		let x = _f32(r, v)
+		return Pair { a: x, b: x }
+	}
+	if doc.kind_of(r.d, v)!=rows.LIST||doc.size_of(r.d, v)!=2 {
+		_wrong(r, "expected [a, b]")
+		return Pair { a: 0.0, b: 0.0 }
+	}
+	let first = v.row+1
+	return Pair { a: _f32(r, doc.At { row: first }), b: _f32(r, doc.At { row: _next(r.d, first) }) }
+}
+
+// A text or a list of them: the first row and how many there are.
+value struct Texts { row, count: int }
+
+fn _texts(r: Reader, v: doc.At) -> Texts {
+	let kind = doc.kind_of(r.d, v)
+	if kind==rows.TEXT { return Texts { row: v.row, count: 1 } }
+	if kind!=rows.LIST {
+		_wrong(r, "expected a string or a list of strings")
+		return Texts { row: 0, count: 0 }
+	}
+	let count = doc.size_of(r.d, v)
+	for i in 0..count {
+		if r.d.rows[v.row+1+i].kind!=rows.TEXT {
+			_wrong(r, "expected strings")
+			return Texts { row: 0, count: 0 }
+		}
+	}
+	return Texts { row: v.row+1, count }
+}
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	let s = _small(c)
+	return s>='a'&&s<='f' ? s-'a'+10 : -1
+}
+
+fn _hex(r: Reader, v: doc.At) -> OverlayTint {
+	let s = _said(r, v)
+	let size = len(s)-1
+	let short = size==3||size==4
+	let parts = [f32(1.0), 1.0, 1.0, 1.0]
+	if !short&&size!=6&&size!=8 {
+		_wrong(r, $"bad hex colour '{s}'")
+		return OverlayTint { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+	}
+	for i in 0..(short ? size : size/2) {
+		let a = _digit(int(s[short ? i+1 : i*2+1]))
+		let b = short ? a : _digit(int(s[i*2+2]))
+		if a<0||b<0 {
+			_wrong(r, $"bad hex colour '{s}'")
+			break
+		}
+		parts[i] = f32(a*16+b)/255.0
+	}
+	return OverlayTint { r: parts[0], g: parts[1], b: parts[2], a: parts[3] }
+}
+
+fn _tint(r, g, b: f32) -> OverlayTint = OverlayTint { r, g, b, a: 1.0 }
+
+const PLAYERS_OWN = 2.0 // the first part of the colour "player"
+
+// [r, g, b, a], "#rrggbb", a name, or "player": the colour of the owner, for which the first part is PLAYERS_OWN.
+fn _any_colour(r: Reader, v: doc.At) -> OverlayTint {
+	let white = _tint(1.0, 1.0, 1.0)
+	let kind = doc.kind_of(r.d, v)
+	if kind==rows.LIST {
+		let count = doc.size_of(r.d, v)
+		if count!=3&&count!=4 {
+			_wrong(r, "expected [r, g, b] or [r, g, b, a]")
+			return white
+		}
+		let parts = [f32(1.0), 1.0, 1.0, 1.0]
+		var row = v.row+1
+		var bytes = false
+		for i in 0..count {
+			parts[i] = _f32(r, doc.At { row })
+			bytes = bytes||parts[i]>1.0
+			row = _next(r.d, row)
+		}
+		if bytes { for i in 0..count { parts[i] = parts[i]/255.0 } }
+		return OverlayTint { r: parts[0], g: parts[1], b: parts[2], a: parts[3] }
+	}
+	if kind!=rows.TEXT {
+		_wrong(r, "expected a colour: [r, g, b, a] (0..1), \"#rrggbb\", \"#rrggbbaa\", a name or \"player\"")
+		return white
+	}
+	let x = r.d.rows[v.row]
+	if x.to>x.from&&(x.count>0 ? r.d.plain : r.d.text)[x.from]=='#' { return _hex(r, v) }
+	let name = _which(r.d, v, "player owner white black red green blue yellow cyan magenta orange gray grey gold", true)
+	if name==0||name==1 { return _tint(PLAYERS_OWN, 1.0, 1.0) }
+	if name==3 { return _tint(0.0, 0.0, 0.0) }
+	if name==4 { return _tint(0.95, 0.25, 0.2) }
+	if name==5 { return _tint(0.3, 0.9, 0.35) }
+	if name==6 { return _tint(0.25, 0.5, 1.0) }
+	if name==7 { return _tint(1.0, 0.9, 0.25) }
+	if name==8 { return _tint(0.3, 0.9, 1.0) }
+	if name==9 { return _tint(0.9, 0.3, 0.9) }
+	if name==10 { return _tint(1.0, 0.6, 0.15) }
+	if name==11||name==12 { return _tint(0.6, 0.6, 0.6) }
+	if name==13 { return _tint(1.0, 0.8, 0.2) }
+	if name<0 { _wrong(r, $"unknown colour '{_said(r, v)}'") }
+	return white
+}
+
+fn _is_player(c: OverlayTint) -> bool = c.r==PLAYERS_OWN
+
+fn _colour(r: Reader, v: doc.At) -> OverlayTint {
+	let c = _any_colour(r, v)
+	if _is_player(c) { _wrong(r, "\"player\" colour is not allowed here") }
+	return c
+}
+
+fn _or_white(c: OverlayTint) -> OverlayTint = _is_player(c) ? _tint(1.0, 1.0, 1.0) : c
+
+// ---- Which entities
+
+struct Filter {
+	types, statuses: [int] // empty: any
+	tags: long
+	relations, flags_on, flags_off: int
+	low, high: f32 // of the health
+}
+
+fn _filter() -> Filter = Filter { types: [], statuses: [], tags: 0, relations: 0, flags_on: 0, flags_off: 0, low: -1.0, high: 2.0 }
+
+fn _put(r: Reader, x: int) { push(r.out, f64(x)) }
+
+fn _put_all(r: Reader, list: [int]) {
+	_put(r, len(list))
+	for x in list { _put(r, x) }
+}
+
+// Nothing but 0 for a filter that lets everything through.
+fn _put_filter(r: Reader, f: Filter) {
+	let empty = _says_nothing(f)&&f.low==-1.0&&f.high==2.0
+	_put(r, empty ? 0 : 1)
+	if empty { return }
+	push(r.out, f64(f.tags>>32&4294967295))
+	push(r.out, f64(f.tags&4294967295))
+	_put(r, f.relations)
+	_put(r, f.flags_on)
+	_put(r, f.flags_off)
+	push(r.out, f64(f.low))
+	push(r.out, f64(f.high))
+	_put_all(r, f.types)
+	_put_all(r, f.statuses)
+}
+
+fn _tag(r: Reader, f: Filter, name: str) {
+	let ask = r.ask
+	let bits = ask(TAG, name)
+	if bits==0 { _wrong(r, $"unknown tag '{name}'") }
+	f.tags |= bits
+}
+
+// "barracks", "tag:defense" or a list of them.
+fn _types(r: Reader, v: doc.At, f: Filter) {
+	let ask = r.ask
+	let all = _texts(r, v)
+	for i in 0..all.count {
+		let name = doc.text_of(r.d, all.row+i)
+		if starts_with(name, "tag:") {
+			_tag(r, f, slice(name, 4, len(name)))
+			continue
+		}
+		let type = int(ask(TYPE, name))
+		if type<0 { _wrong(r, $"unknown type '{name}'") }
+		push(f.types, type)
+	}
+}
+
+const _OWN = 1
+const _ALLY = 2
+const _ENEMY = 4
+const _NEUTRAL = 8
+
+fn _relations(r: Reader, v: doc.At) -> int {
+	var out = 0
+	let all = _texts(r, v)
+	for i in 0..all.count {
+		let at = doc.At { row: all.row+i }
+		let n = _which(r.d, at, "own mine self ally allied allies friendly enemy enemies hostile neutral any all", true)
+		if n<0 { _wrong(r, $"unknown owner '{_said(r, at)}' (own, ally, friendly, enemy, neutral, any)") }
+		out |= n<3 ? _OWN : n<6 ? _ALLY : n==6 ? _OWN|_ALLY : n<10 ? _ENEMY : n==10 ? _NEUTRAL : 15
+	}
+	return out
+}
+
+const _FLAGS = "structure unit constructing damaged garrison moving producing idle hero worker invulnerable air carrying attacking resource energy ranged aura"
+
+fn _listed(words: str) -> str = join(split(words, " "), ", ")
+
+fn _flags(r: Reader, v: doc.At, f: Filter) {
+	let all = _texts(r, v)
+	for i in 0..all.count {
+		let name = doc.text_of(r.d, all.row+i)
+		let not = starts_with(name, "!")
+		let n = _index(_FLAGS, not ? slice(name, 1, len(name)) : name)
+		if n<0 {
+			_wrong(r, $"unknown flag '{name}' ({_listed(_FLAGS)}; '!' negates)")
+			return
+		}
+		if not { f.flags_off |= 1<<n } else { f.flags_on |= 1<<n }
+	}
+}
+
+// The same as _which for a text of its own.
+fn _index(words, name: str) -> int {
+	let text = rows.bytes_of(name)
+	return _which(doc.Doc { text, plain: text, rows: [rows.TextSpot { kind: rows.TEXT, from: 0, to: len(text), count: 0 }] }, doc.At { row: 0 }, words, true)
+}
+
+// A name of a filter with its value, which `r` has entered; false: no such name.
+fn _filter_part(r: Reader, name: int, f: Filter) -> bool {
+	let v = doc.At { row: name+1 }
+	let n = _which(r.d, doc.At { row: name }, "types type tags owner flags status hp", false)
+	if n<0 { return false }
+	if n<2 {
+		_types(r, v, f)
+	} else if n==2 {
+		let all = _texts(r, v)
+		for i in 0..all.count { _tag(r, f, doc.text_of(r.d, all.row+i)) }
+	} else if n==3 {
+		f.relations |= _relations(r, v)
+	} else if n==4 {
+		_flags(r, v, f)
+	} else if n==5 {
+		let ask = r.ask
+		let all = _texts(r, v)
+		for i in 0..all.count {
+			let status = int(ask(STATUS, doc.text_of(r.d, all.row+i)))
+			if status<0 { _wrong(r, $"unknown status '{doc.text_of(r.d, all.row+i)}'") }
+			push(f.statuses, status)
+		}
+	} else {
+		let hp = _pair(r, v)
+		f.low = hp.a
+		f.high = hp.b
+	}
+	return true
+}
+
+fn _read_filter(r: Reader, v: doc.At) -> Filter {
+	let f = _filter()
+	let kind = doc.kind_of(r.d, v)
+	if kind==rows.TEXT||kind==rows.LIST {
+		_types(r, v, f)
+	} else if kind!=rows.OBJECT {
+		_wrong(r, "expected an entity filter {types, tags, owner, flags, status, hp}")
+	} else {
+		var row = v.row+1
+		for _ in 0..doc.size_of(r.d, v) {
+			_enter(r, row)
+			if !_filter_part(r, row, f) { _wrong_above(r, 1, $"unknown key '{doc.text_of(r.d, row)}' (types, tags, owner, flags, status, hp)") }
+			_leave(r)
+			row = _next(r.d, row+1)
+		}
+	}
+	return f
+}
+
+fn _says_nothing(f: Filter) -> bool = len(f.types)==0&&f.tags==0&&f.relations==0&&f.flags_on==0&&f.flags_off==0&&len(f.statuses)==0
+
+// ---- Conditions
+
+const _SHIFT = 1000 // either of two keys: shift, control, alt, super
+const _LETTER_A = 1
+const _DIGIT_0 = 27
+const _F1 = 60
+let _KEY_CODES: [int] = [1000, 1001, 1001, 1002, 1002, 1003, 1003, 43, 39, 38, 37, 40, 44, 45, 46, 47, 52, 53, 54, 55, 56, 57, 82, 82]
+
+fn _key(r: Reader, at: doc.At) -> int {
+	let s = lower(_said(r, at))
+	if len(s)==1&&s[0]>='a'&&s[0]<='z' { return _LETTER_A+(s[0]-'a') }
+	if len(s)==1&&s[0]>='0'&&s[0]<='9' { return _DIGIT_0+(s[0]-'0') }
+	if len(s)>=2&&s[0]=='f'&&s[1]>='0'&&s[1]<='9' {
+		let n = _leading(s, 1)
+		if n>=1&&n<=12 { return _F1+n-1 }
+	}
+	let n = _which(r.d, at, "shift ctrl control alt option super cmd space tab enter escape backspace left right up down leftshift rightshift leftctrl rightctrl leftalt rightalt grave `", true)
+	if n>=0 { return _KEY_CODES[n] }
+	_wrong(r, $"unknown key '{_said(r, at)}' (A-Z, 0-9, F1-F12, Shift, Ctrl, Alt, Super, Space, Tab, ...)")
+	return 0
+}
+
+// The whole number that a text begins with, 0 if there is none.
+fn _leading(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
+	let less = i<len(s)&&s[i]=='-'
+	if i<len(s)&&(s[i]=='-'||s[i]=='+') { i++ }
+	var n = 0
+	while i<len(s)&&s[i]>='0'&&s[i]<='9'&&n<100000000 {
+		n = n*10+(s[i]-'0')
+		i++
+	}
+	return less ? -n : n
+}
+
+// A condition in `out`: kind, wanted, states, comparison, value, low, high, its filter, keys, count of names, count of the conditions below it,
+// which follow. Gives where the last count stands.
+struct Condition {
+	kind: int
+	wanted: int
+	states, compare: int
+	value, low, high: f32
+	filter: Filter
+	keys: [int]
+	names: int
+	below: int
+}
+
+fn _condition(kind: int) -> Condition {
+	return Condition { kind, wanted: 1, states: 0, compare: 0, value: 0.0, low: 0.0, high: 1000000000.0, filter: _filter(), keys: [], names: 0, below: 0 }
+}
+
+fn _put_condition(r: Reader, c: Condition) -> int {
+	_put(r, c.kind)
+	_put(r, c.wanted)
+	_put(r, c.states)
+	_put(r, c.compare)
+	push(r.out, f64(c.value))
+	push(r.out, f64(c.low))
+	push(r.out, f64(c.high))
+	_put_filter(r, c.filter)
+	_put_all(r, c.keys)
+	_put(r, c.names)
+	_put(r, c.below)
+	return len(r.out)-1
+}
+
+fn _put_plain(r: Reader, kind: int) -> int = _put_condition(r, _condition(kind))
+
+fn _states(r: Reader, at: doc.At) -> int {
+	let n = _which(r.d, at, "playing paused over always never placing selected hovered cursor", true)
+	if n<0 {
+		_wrong(r, $"unknown condition '{_said(r, at)}' (always, never, placing, selected, hovered, cursor, playing, paused, over or an object)")
+		return 0
+	}
+	return n<3 ? 1<<n : -(n-3)
+}
+
+let _PLAIN: [int] = [ALWAYS, NEVER, PLACING, IS_SELECTED, IS_HOVERED, HAS_CURSOR]
+
+fn _conditions(r: Reader, v: doc.At) {
+	let d = r.d
+	let kind = doc.kind_of(d, v)
+	if kind==rows.NOTHING {
+		_put_plain(r, ALWAYS)
+	} else if kind==rows.TRUTH {
+		_put_plain(r, doc.flag(d, v, false) ? ALWAYS : NEVER)
+	} else if kind==rows.TEXT {
+		let n = _states(r, v)
+		let c = _condition(n>0 ? STATE : _PLAIN[-n])
+		c.states = max(n, 0)
+		_put_condition(r, c)
+	} else if kind==rows.LIST {
+		_conditions_of(r, v, ALL)
+	} else if kind==rows.OBJECT {
+		_named_conditions(r, v)
+	} else {
+		_wrong(r, "expected a condition (string, list or object)")
+	}
+}
+
+fn _conditions_of(r: Reader, v: doc.At, kind: int) {
+	let c = _condition(kind)
+	c.below = doc.size_of(r.d, v)
+	_put_condition(r, c)
+	var row = v.row+1
+	for i in 0..c.below {
+		_enter(r, -1-i)
+		_conditions(r, doc.At { row })
+		_leave(r)
+		row = _next(r.d, row)
+	}
+}
+
+const _NAMES = "always placing selected hovered entity key keys state var flag zoom cursor mode any all not"
+const _WHOLE = ", placing, selected, hovered, entity, types, tags, owner, flags, status, hp, key, state, var, flag, zoom, cursor, mode, any, all, not)"
+
+fn _named_conditions(r: Reader, v: doc.At) {
+	let d = r.d
+	let entity = _condition(ENTITY)
+	let from = len(r.out)
+	let count_at = _put_plain(r, ALL)
+	let first = len(r.out)
+	var below = 0
+	var has_entity = false
+	var row = v.row+1
+	for _ in 0..doc.size_of(d, v) {
+		_enter(r, row)
+		if _filter_part(r, row, entity.filter) {
+			has_entity = true
+		} else {
+			_named(r, row)
+			below++
+		}
+		_leave(r)
+		row = _next(d, row+1)
+	}
+	if has_entity {
+		_put_condition(r, entity)
+		below++
+	}
+	r.out[count_at] = f64(below)
+	if below>1 { return }
+	// One condition needs no list around it, and none always holds.
+	if below==0 { r.out[from] = f64(ALWAYS) } else {
+		let size = len(r.out)-first
+		for i in 0..size { r.out[from+i] = r.out[first+i] }
+		for _ in 0..first-from { pop(r.out) }
+	}
+}
+
+fn _named(r: Reader, name: int) {
+	let d = r.d
+	let v = doc.At { row: name+1 }
+	let kind = doc.kind_of(d, v)
+	let n = _which(d, doc.At { row: name }, _NAMES, false)
+	if n==0 {
+		_put_plain(r, _truth(r, v)!=0 ? ALWAYS : NEVER)
+	} else if n==1 {
+		let c = _condition(PLACING)
+		if kind==rows.TRUTH {
+			if !doc.flag(d, v, false) {
+				let not = _condition(NOT)
+				not.below = 1
+				_put_condition(r, not)
+			}
+		} else { _types(r, v, c.filter) }
+		_put_condition(r, c)
+	} else if n==2||n==3 {
+		let c = _condition(n==2 ? IS_SELECTED : IS_HOVERED)
+		if kind==rows.TRUTH { c.wanted = doc.flag(d, v, false) ? 1 : 0 } else { c.filter = _read_filter(r, v) }
+		_put_condition(r, c)
+	} else if n==4 {
+		let c = _condition(ENTITY)
+		c.filter = _read_filter(r, v)
+		_put_condition(r, c)
+	} else if n==5||n==6 {
+		let c = _condition(KEY)
+		let all = _texts(r, v)
+		for i in 0..all.count { push(c.keys, _key(r, doc.At { row: all.row+i })) }
+		_put_condition(r, c)
+	} else if n==7 {
+		let c = _condition(STATE)
+		let all = _texts(r, v)
+		for i in 0..all.count { c.states |= max(_states(r, doc.At { row: all.row+i }), 0) }
+		if c.states==0 { _wrong(r, "expected playing, paused or over") }
+		_put_condition(r, c)
+	} else if n==8||n==9 {
+		_variable(r, v)
+	} else if n==10 {
+		let c = _condition(ZOOM)
+		let zoom = _pair(r, v)
+		c.low = zoom.a
+		c.high = zoom.b
+		_put_condition(r, c)
+	} else if n==11 {
+		let c = _condition(HAS_CURSOR)
+		c.wanted = _truth(r, v)
+		_put_condition(r, c)
+	} else if n==12 {
+		let c = _condition(MODE)
+		let tell = r.tell
+		let all = _texts(r, v)
+		c.names = all.count
+		for i in 0..all.count {
+			let at = doc.At { row: all.row+i }
+			if _which(d, at, "normal attack patrol place rally ability claim", true)<0 {
+				_wrong(r, $"unknown mode '{_said(r, at)}' (normal, attack, patrol, place, rally, ability, claim)")
+			}
+			tell(NAME, lower(_said(r, at)))
+		}
+		_put_condition(r, c)
+	} else if n==13||n==14 {
+		if kind!=rows.LIST {
+			_wrong(r, "expected a list of conditions")
+			return
+		}
+		_conditions_of(r, v, n==13 ? ANY : ALL)
+	} else if n==15 {
+		let c = _condition(NOT)
+		c.below = 1
+		_put_condition(r, c)
+		_conditions(r, v)
+	} else {
+		_wrong_above(r, 1, $"unknown key '{doc.text_of(d, name)}' (always{_WHOLE}")
+	}
+}
+
+fn _variable(r: Reader, v: doc.At) {
+	let d = r.d
+	let tell = r.tell
+	let c = _condition(VARIABLE)
+	let kind = doc.kind_of(d, v)
+	if kind==rows.TEXT {
+		tell(NAME, _said(r, v))
+		c.names = 1
+	} else if kind==rows.OBJECT {
+		var row = v.row+1
+		for _ in 0..doc.size_of(d, v) {
+			let value = doc.At { row: row+1 }
+			let n = _which(d, doc.At { row }, "name == != < <= > >=", false)
+			if n==0 {
+				if doc.kind_of(d, value)!=rows.TEXT { _wrong(r, "name: expected a string") }
+				tell(NAME, _said(r, value))
+				c.names++
+			} else if n>0 {
+				_enter(r, row)
+				c.compare = n
+				c.value = _f32(r, value)
+				_leave(r)
+			} else { _wrong(r, $"unknown key '{doc.text_of(d, row)}' (name, ==, !=, <, <=, >, >=)") }
+			row = _next(d, row+1)
+		}
+		if c.names==0 { _wrong(r, "needs \"name\"") }
+	} else { _wrong(r, "expected a variable name or {\"name\": ..., \">=\": 1}") }
+	_put_condition(r, c)
+}
+
+// ---- Where, what shape, which style
+
+fn _anchor(r: Reader, v: doc.At, to: [OverlayRow]) -> Filter {
+	let d = r.d
+	let f = _filter()
+	let kind = doc.kind_of(d, v)
+	let named = kind==rows.TEXT ? v : doc.value_of(d, v, "type")
+	let type = _said(r, named)
+	if type=="" {
+		_wrong(r, "expected a name or {\"type\": ...}")
+		return f
+	}
+	let n = _which(d, named, "cursor selected hovered entities ghost area point screen orders route rally markers map rect path", true)
+	if n<0 {
+		_wrong(r, $"unknown anchor '{type}' (cursor, selected, hovered, entities, ghost, area, rect, point, screen, orders, route, rally, markers, map)")
+		return f
+	}
+	let anchor = n==13 ? AREA : n==14 ? ROUTE : n
+	to[0].anchor = anchor
+	if kind!=rows.OBJECT {
+		if anchor==AREA||anchor==POINT||anchor==SCREEN_POINT { _wrong(r, $"'{type}' needs coordinates: {{\"type\": \"{type}\", ...}}") }
+		return f
+	}
+	var area = ""
+	var row = v.row+1
+	for _ in 0..doc.size_of(d, v) {
+		let at = doc.At { row: row+1 }
+		_enter(r, row)
+		let n = _which(d, doc.At { row }, "type snap area name rect at point x z y", false)
+		if n>0||!(n==0||_filter_part(r, row, f)) {
+			if n==1 {
+				to[0].snap = _truth(r, at)
+			} else if n==2||n==3 {
+				if doc.kind_of(d, at)!=rows.TEXT { _wrong(r, "expected an area name") }
+				area = _said(r, at)
+			} else if n==4 {
+				if doc.kind_of(d, at)!=rows.LIST||doc.size_of(d, at)!=4 {
+					_wrong(r, "expected [x, z, w, h]")
+				} else {
+					let parts = doc.list_of(d, at)
+					to[0].area_x = _f32(r, parts[0])
+					to[0].area_z = _f32(r, parts[1])
+					to[0].area_w = _f32(r, parts[2])
+					to[0].area_h = _f32(r, parts[3])
+				}
+			} else if n==5||n==6 {
+				let p = _pair(r, at)
+				to[0].x = p.a
+				to[0].z = p.b
+			} else if n==7 {
+				to[0].x = _f32(r, at)
+			} else if n>=8 {
+				to[0].z = _f32(r, at)
+			} else { _wrong_above(r, 1, $"unknown key '{doc.text_of(d, row)}' (type, types, tags, owner, flags, status, hp, snap, area, rect, at, x, z / y)") }
+		}
+		_leave(r)
+		row = _next(d, row+1)
+	}
+	let tell = r.tell
+	tell(AREA_NAME, area)
+	if anchor==AREA&&area==""&&to[0].area_w<=0.0 { _wrong(r, "area needs \"area\": name or \"rect\": [x, z, w, h]") }
+	if !_of_entities(anchor)&&!_says_nothing(f) { _wrong(r, "entity filters only apply to the entities / selected / hovered anchors") }
+	return f
+}
+
+fn _of_entities(anchor: int) -> bool = anchor==SELECTED||anchor==HOVERED||anchor==ENTITIES
+
+fn _shape_of(r: Reader, at: doc.At, to: [OverlayRow], style: [OverlayStyle]) {
+	let n = _which(r.d, at, "grid circle ring rect footprint line arrow path cells text icon bar disc label image decal bars", true)
+	if n<0 {
+		_wrong(r, $"unknown shape '{_said(r, at)}' (grid, circle, ring, rect, footprint, line, arrow, path, cells, text, icon, bar)")
+		return
+	}
+	let shape = n<12 ? n : n==12 ? CIRCLE : n==13 ? TEXT : n==16 ? BAR : ICON
+	to[0].shape = shape
+	if shape==CIRCLE||shape==GRID||shape==CELLS||shape==ICON {
+		style[0].fill = 1
+		style[0].outline = 0
+	} else if shape==TEXT||shape==BAR { style[0].space = SCREEN }
+}
+
+const _SHAPE_KEYS = "type radius radiusAdd radiusScale size margin square predicate text image value width widthStructure height to head highlightFootprint index"
+
+fn _only(r: Reader, v: doc.At, keys: str) {
+	var row = v.row+1
+	for _ in 0..doc.size_of(r.d, v) {
+		if _which(r.d, doc.At { row }, keys, false)<0 { _wrong(r, $"unknown key '{doc.text_of(r.d, row)}' ({_listed(keys)})") }
+		row = _next(r.d, row+1)
+	}
+}
+
+fn _radius(r: Reader, v: doc.At, to: [OverlayRow]) {
+	let kind = doc.kind_of(r.d, v)
+	if kind==rows.NUMBER {
+		to[0].radius_from = 0
+		to[0].radius = _f32(r, v)
+		return
+	}
+	if kind!=rows.TEXT {
+		_wrong(r, "expected a number or a stat name")
+		return
+	}
+	let said = _said(r, v)
+	var end = 0
+	while end<len(said)&&said[end]!=':' { end++ }
+	if end<len(said) { to[0].index = _leading(said, end+1) }
+	let n = find(["range", "minRange", "sight", "aura", "buildRadius", "selection", "capture", "claim", "footprint", "ability", "leash"], slice(said, 0, end))
+	if n<0 { _wrong(r, $"unknown radius '{said}' (a number, range[:weapon], minRange, sight, aura, buildRadius, selection, capture, claim, footprint, ability:N, leash)") }
+	to[0].radius_from = n+1
+}
+
+fn _word_told(r: Reader, v: doc.At, what: int, wanted: str) {
+	if doc.kind_of(r.d, v)!=rows.TEXT { _wrong(r, wanted) }
+	let tell = r.tell
+	if what==IMAGE { r.has_image = _said(r, v)!="" }
+	tell(what, _said(r, v))
+}
+
+const _PREDICATES = "ok buildable blocked buildradius walkable water resource creep road region territory enemyterritory anyterritory territoryedge visible explored fogged unexplored placeable"
+
+fn _shape(r: Reader, v: doc.At, to: [OverlayRow], style: [OverlayStyle]) {
+	let d = r.d
+	if doc.kind_of(d, v)==rows.TEXT {
+		_shape_of(r, v, to, style)
+		return
+	}
+	let type = doc.value_of(d, v, "type")
+	if doc.kind_of(d, type)!=rows.TEXT {
+		_wrong(r, "expected a shape name or {\"type\": ...}")
+		return
+	}
+	_enter(r, type.row-1)
+	_shape_of(r, type, to, style)
+	_leave(r)
+	_only(r, v, _SHAPE_KEYS)
+	var row = v.row+1
+	for _ in 0..doc.size_of(d, v) {
+		let at = doc.At { row: row+1 }
+		_enter(r, row)
+		let n = _which(d, doc.At { row }, _SHAPE_KEYS, false)
+		if n==1 {
+			_radius(r, at, to)
+		} else if n==2 {
+			to[0].radius_add = _f32(r, at)
+		} else if n==3 {
+			to[0].radius_scale = _f32(r, at)
+		} else if n==4 {
+			let p = _pair(r, at)
+			to[0].size_x = p.a
+			to[0].size_z = p.b
+		} else if n==5 {
+			to[0].margin = _f32(r, at)
+		} else if n==6 {
+			to[0].square = _truth(r, at)
+		} else if n==7 {
+			if doc.kind_of(d, at)!=rows.TEXT {
+				_wrong(r, "expected a predicate name")
+			} else {
+				let p = _which(d, at, _PREDICATES, true)
+				if p<0 {
+					_wrong(r, $"unknown predicate '{_said(r, at)}' (ok, buildable, blocked, buildRadius, walkable, water, resource, creep, road, region, territory, enemyTerritory, anyTerritory, territoryEdge, visible, explored, fogged, unexplored)")
+				}
+				to[0].pred = p==18 ? 1 : p+1
+			}
+		} else if n==8 {
+			_word_told(r, at, WORDS, "expected a string")
+		} else if n==9 {
+			_word_told(r, at, IMAGE, "expected a texture path")
+		} else if n==10 {
+			let value = _which(d, at, "hp energy build garrison production carry capture", false)
+			if value<0||doc.kind_of(d, at)!=rows.TEXT { _wrong(r, $"unknown value '{_said(r, at)}' (hp, energy, build, garrison, production, carry, capture)") }
+			to[0].value = value
+		} else if n==11 {
+			to[0].bar = _f32(r, at)
+			to[0].bar_structure = to[0].bar
+		} else if n==12 {
+			to[0].bar_structure = _f32(r, at)
+		} else if n==13 {
+			to[0].bar_height = _f32(r, at)
+		} else if n==14 {
+			if doc.kind_of(d, at)==rows.LIST {
+				let p = _pair(r, at)
+				to[0].to_x = p.a
+				to[0].to_z = p.b
+				to[0].to = TO_POINT
+			} else {
+				let end = doc.kind_of(d, at)==rows.TEXT ? _which(d, at, "target rally cursor - order", false) : -1
+				if end<0||end==3 { _wrong(r, "expected target, rally, cursor, order or [x, z]") }
+				to[0].to = end+1
+			}
+		} else if n==15 {
+			to[0].head = _f32(r, at)
+		} else if n==16 {
+			to[0].highlight = _truth(r, at)
+		} else if n==17 { to[0].index = _whole(_f32(r, at)) }
+		_leave(r)
+		row = _next(d, row+1)
+	}
+}
+
+// Colours of "colors" by what a predicate says or whose the entity is, in the order of OverlayStyle.
+fn _put_colour(style: [OverlayStyle], key: int, c: OverlayTint) {
+	if key==0 { style[0].good = c }
+	if key==1 { style[0].bad = c }
+	if key==2 { style[0].own = c }
+	if key==3 { style[0].ally = c }
+	if key==4 { style[0].enemy = c }
+	if key==5 { style[0].neutral = c }
+	style[0].has_colour |= 1<<key
+}
+
+let _COLOUR_KEYS: [int] = [0, 1, 2, 3, 4, 5, 0, 0, 1, 1]
+
+fn _colours(r: Reader, v: doc.At, style: [OverlayStyle]) {
+	if doc.kind_of(r.d, v)!=rows.OBJECT {
+		_wrong(r, "expected {\"true\": colour, \"false\": colour, \"own\": ..., \"enemy\": ...}")
+		return
+	}
+	var row = v.row+1
+	for _ in 0..doc.size_of(r.d, v) {
+		let n = _which(r.d, doc.At { row }, "true false own ally enemy neutral ok yes bad no", false)
+		if n<0 {
+			_wrong(r, $"unknown key '{doc.text_of(r.d, row)}' (true, false, own, ally, enemy, neutral)")
+		} else {
+			_enter(r, row)
+			_put_colour(style, _COLOUR_KEYS[n], _colour(r, doc.At { row: row+1 }))
+			_leave(r)
+		}
+		row = _next(r.d, row+1)
+	}
+}
+
+value struct Stop {
+	from: f32
+	colour: OverlayTint
+}
+
+fn _stops(r: Reader, v: doc.At, stops: [Stop]) {
+	if doc.kind_of(r.d, v)!=rows.LIST {
+		_wrong(r, "expected [[value, colour], ...] (first stop >= value wins)")
+		return
+	}
+	var row = v.row+1
+	for _ in 0..doc.size_of(r.d, v) {
+		if r.d.rows[row].kind!=rows.LIST||r.d.rows[row].count!=2 {
+			_wrong(r, "expected [value, colour]")
+			return
+		}
+		let from = _f32(r, doc.At { row: row+1 })
+		push(stops, Stop { from, colour: _colour(r, doc.At { row: _next(r.d, row+1) }) })
+		row = _next(r.d, row)
+	}
+	for i in 1..len(stops) {
+		let x = stops[i]
+		var k = i
+		while k>0&&x.from<stops[k-1].from {
+			stops[k] = stops[k-1]
+			k--
+		}
+		stops[k] = x
+	}
+}
+
+const _STYLE_KEYS = "color colors stops fillColor lineColor background backgroundShade backgroundAlpha alpha thickness dash scroll pulse pulseMin rotate fadeIn fadeOut fade lift rounding padding border offset segments fill outline onTop additive blend shadow falloff outerAlpha space ground width depthTest"
+
+fn _style(r: Reader, v: doc.At, s: [OverlayStyle], stops: [Stop]) {
+	let d = r.d
+	if doc.kind_of(d, v)!=rows.OBJECT {
+		_wrong(r, "expected an object")
+		return
+	}
+	var row = v.row+1
+	for _ in 0..doc.size_of(d, v) {
+		let at = doc.At { row: row+1 }
+		let truth = doc.kind_of(d, at)==rows.TRUTH
+		_enter(r, row)
+		let n = _which(d, doc.At { row }, _STYLE_KEYS, false)
+		if n<0 {
+			_wrong_above(r, 1, $"unknown key '{doc.text_of(d, row)}' (color, colors, stops, fillColor, lineColor, background, backgroundShade, backgroundAlpha, alpha, thickness, dash, scroll, pulse, pulseMin, rotate, fadeIn, fadeOut, fade, lift, rounding, padding, border, offset, segments, fill, outline, onTop, additive, blend, shadow, falloff, outerAlpha, space, ground)")
+		} else if n==0 {
+			let c = _any_colour(r, at)
+			s[0].player_colour = _is_player(c) ? 1 : 0
+			s[0].colour = _or_white(c)
+		} else if n==1 {
+			_colours(r, at, s)
+		} else if n==2 {
+			_stops(r, at, stops)
+		} else if n==3 {
+			s[0].fill_colour = _colour(r, at)
+			s[0].has_fill = 1
+		} else if n==4 {
+			s[0].line_colour = _colour(r, at)
+			s[0].has_line = 1
+		} else if n==5 {
+			if truth&&!doc.flag(d, at, false) { s[0].has_background = 0 } else {
+				let c = _any_colour(r, at)
+				s[0].background_player = _is_player(c) ? 1 : 0
+				s[0].background = _or_white(c)
+				s[0].has_background = 1
+			}
+		} else if n==10 {
+			if truth {
+				s[0].dash_on = doc.flag(d, at, false) ? 0.5 : 0.0
+				s[0].dash_off = s[0].dash_on*0.6
+			} else {
+				let p = _pair(r, at)
+				s[0].dash_on = p.a
+				s[0].dash_off = p.b
+			}
+		} else if n==20 {
+			let p = _pair(r, at)
+			s[0].pad_x = p.a
+			s[0].pad_y = p.b
+		} else if n==22 {
+			let p = _pair(r, at)
+			s[0].offset_x = p.a
+			s[0].offset_y = p.b
+		} else if n>=24&&n<=27||n==29||n==30||n==35 {
+			let on = _truth(r, at)
+			if n==24 { s[0].fill = on }
+			if n==25 { s[0].outline = on }
+			if n==26 { s[0].on_top = on }
+			if n==27 { s[0].additive = on }
+			if n==29 { s[0].shadow = on }
+			if n==30 { s[0].falloff = on }
+			if n==35 { s[0].on_top = 1-on }
+		} else if n==28 {
+			let how = doc.kind_of(d, at)==rows.TEXT ? _which(d, at, "alpha add additive", false) : -1
+			if how<0 { _wrong(r, "expected alpha or add") }
+			s[0].additive = how>0 ? 1 : 0
+		} else if n==32 {
+			let space = doc.kind_of(d, at)==rows.TEXT ? _which(d, at, "ground billboard screen minimap", false) : -1
+			if space<0 { _wrong(r, "expected ground, billboard, screen or minimap") }
+			s[0].space = space
+		} else if n==33 {
+			let ground = doc.kind_of(d, at)==rows.TEXT ? _which(d, at, "follow flat zero", false) : -1
+			if ground<0 { _wrong(r, "expected follow (drape over the terrain), flat (height under the anchor) or zero") }
+			s[0].ground = ground
+		} else if n==12&&truth {
+			s[0].pulse = doc.flag(d, at, false) ? 1.0 : 0.0
+		} else { _style_number(n, _f32(r, at), s) }
+		_leave(r)
+		row = _next(d, row+1)
+	}
+}
+
+fn _style_number(n: int, x: f32, s: [OverlayStyle]) {
+	if n==6 { s[0].background_shade = x }
+	if n==7 { s[0].background_alpha = x }
+	if n==8 { s[0].alpha = x }
+	if n==9||n==34 { s[0].thickness = x }
+	if n==11 { s[0].scroll = x }
+	if n==12 { s[0].pulse = x }
+	if n==13 { s[0].pulse_min = x }
+	if n==14 { s[0].rotate = x }
+	if n==15||n==17 { s[0].fade_in = x }
+	if n==16||n==17 { s[0].fade_out = x }
+	if n==18 { s[0].lift = x }
+	if n==19 { s[0].rounding = x }
+	if n==21 { s[0].border = x }
+	if n==23 { s[0].segments = min(max(_whole(x), 3), 128) }
+	if n==31 { s[0].outer_alpha = x }
+}
+
+// ---- What happens in a game and shows an element for a while
+
+const _EVENTS = "hit died bounty spawned attack attack_release gathered delivered produced ability cast impact miss built placed trained researched levelup captured sold upgraded alert status area claimed wave message ping order"
+// GameEvent of engine/game/Components.h, kOvEventPing and kViewEventOrder.
+let _EVENT_CODES: [int] = [4, 2, 110, 1, 3, 115, 9, 36, 35, 15, 47, 45, 16, 8, 7, 6, 13, 14, 10, 18, 22, 50, 39, 41, 19, 20, 23, 1000, 1001]
+
+const _HIT = 4
+const _DIED = 2
+const _BOUNTY = 110
+
+// The number of an event, 0 for a name that is none.
+fn event_kind(name: str) -> int {
+	let n = find(split(_EVENTS, " "), name)
+	return n<0 ? 0 : _EVENT_CODES[n]
+}
+
+fn event_name(kind: int) -> str {
+	for i in 0..len(_EVENT_CODES) { if _EVENT_CODES[i]==kind { return split(_EVENTS, " ")[i] } }
+	return ""
+}
+
+fn _event_of(r: Reader, at: doc.At) -> int {
+	let n = _which(r.d, at, _EVENTS, false)
+	return n<0 ? 0 : _EVENT_CODES[n]
+}
+
+struct Kinds {
+	list: [int]
+	types: Filter
+}
+
+fn _event(r: Reader, v: doc.At, e: [OverlayEvent], k: Kinds) {
+	let d = r.d
+	let kind = doc.kind_of(d, v)
+	if kind==rows.TEXT {
+		let n = _event_of(r, v)
+		if n==0 { _wrong(r, $"unknown event '{_said(r, v)}'") }
+		push(k.list, n)
+		return
+	}
+	if kind!=rows.OBJECT {
+		_wrong(r, "expected an event name or {\"on\": ...}")
+		return
+	}
+	let keys = "on lifetime rise grow spread by owner types max critical bountyResource"
+	_only(r, v, keys)
+	let on = doc.value_of(d, v, "on")
+	if on.row<0 {
+		_wrong(r, "needs \"on\": event name(s)")
+		return
+	}
+	_enter(r, on.row-1)
+	let all = _texts(r, on)
+	for i in 0..all.count {
+		let n = _event_of(r, doc.At { row: all.row+i })
+		if n==0 {
+			_wrong(r, $"unknown event '{doc.text_of(d, all.row+i)}' (hit, died, bounty, spawned, attack, gathered, delivered, produced, ability, cast, impact, miss, built, placed, trained, researched, levelup, captured, sold, upgraded, alert, status, area, claimed, wave, message, ping, order)")
+		}
+		push(k.list, n)
+	}
+	_leave(r)
+	var row = v.row+1
+	for _ in 0..doc.size_of(d, v) {
+		let at = doc.At { row: row+1 }
+		_enter(r, row)
+		let n = _which(d, doc.At { row }, keys, false)
+		if n==1 { e[0].lifetime = max(0.05, _f32(r, at)) }
+		if n==2 { e[0].rise = _f32(r, at) }
+		if n==3 { e[0].grow = _f32(r, at) }
+		if n==4 { e[0].spread = _f32(r, at) }
+		if n==5 { e[0].by = _relations(r, at) }
+		if n==6 { e[0].on = _relations(r, at) }
+		if n==7 { _types(r, at, k.types) }
+		if n==8 { e[0].most = min(max(_whole(_f32(r, at)), 1), 512) }
+		if n==9 {
+			if doc.kind_of(d, at)!=rows.TRUTH { _wrong(r, "expected boolean") }
+			e[0].critical = doc.flag(d, at, false) ? 1 : 0
+		}
+		if n==10 {
+			if doc.kind_of(d, at)!=rows.TEXT { _wrong(r, "expected resource ID") }
+			let ask = r.ask
+			e[0].bounty = int(ask(RESOURCE, _said(r, at)))
+			if e[0].bounty<0 { _wrong(r, $"unknown resource '{_said(r, at)}'") }
+		}
+		_leave(r)
+		row = _next(d, row+1)
+	}
+	if e[0].critical>=0&&(len(k.list)!=1||k.list[0]!=_HIT) { _wrong(r, "critical requires event on: hit") }
+	if e[0].bounty>=0 { for n in k.list { if n!=_DIED&&n!=_BOUNTY { _wrong(r, "bountyResource requires died or bounty events") } } }
+}
+
+// ---- A whole description
+
+const _KEYS = "id enabled order when anchor shape style event replace name description builtin"
+
+fn _order(r: Reader, v: doc.At) -> int {
+	if doc.kind_of(r.d, v)!=rows.NUMBER { return 0 }
+	let said = doc.text_of(r.d, v.row)
+	if contains(said, "e")||contains(said, "E") { _wrong(r, $"order: number '{said}' is not a plain decimal (exponents are not allowed in game data)") }
+	return int(min(max(doc.number(r.d, v), -2000000000.0), 2000000000.0))
+}
+
+fn _part(d: doc.Doc, at: doc.At, name: str) -> doc.At = doc.value_of(d, at, name)
+
+// Reads the description at `row` into the first items of the three lists. Gives, one after another: the filter of the anchor, the events with
+// the filter of their types, the stops (count, then five numbers each), the conditions (_put_condition).
+fn read(
+	d: doc.Doc, row: int, to: [OverlayRow], style: [OverlayStyle], event: [OverlayEvent], ask: fn(int, str) -> long, tell: fn(int, str)
+) -> [f64]! {
+	let top = doc.At { row }
+	if doc.kind_of(d, top)!=rows.OBJECT { fail("overlay: expected an object with \"id\"") }
+	let id = doc.word(d, doc.value_of(d, top, "id"), "")
+	if id=="" { fail("overlay: missing \"id\"") }
+	let r = _reader(d, $"overlay '{id}'", ask, tell)
+	tell(ID, id)
+	_only(r, top, _KEYS)
+	to[0].enabled = doc.flag(d, _part(d, top, "enabled"), true) ? 1 : 0
+	to[0].builtin = doc.flag(d, _part(d, top, "builtin"), false) ? 1 : 0
+	to[0].order = _order(r, _part(d, top, "order"))
+	let shape = _part(d, top, "shape")
+	if shape.row<0 { _wrong(r, "missing \"shape\"") } else {
+		_enter(r, shape.row-1)
+		_shape(r, shape, to, style)
+		_leave(r)
+	}
+	let kinds = Kinds { list: [], types: _filter() }
+	let happens = _part(d, top, "event")
+	if happens.row>=0 {
+		_enter(r, happens.row-1)
+		_event(r, happens, event, kinds)
+		_leave(r)
+		to[0].has_event = 1
+	}
+	let anchor = _part(d, top, "anchor")
+	var filter = _filter()
+	if happens.row>=0 {
+		if anchor.row>=0&&_said(r, anchor)!="event" { _wrong(r, "event overlays are placed at the event: omit \"anchor\"") }
+		to[0].anchor = EVENT
+	} else if anchor.row>=0 {
+		_enter(r, anchor.row-1)
+		filter = _anchor(r, anchor, to)
+		_leave(r)
+	} else if to[0].shape==CELLS { to[0].anchor = MAP }
+	let stops: [Stop] = []
+	let looks = _part(d, top, "style")
+	if looks.row>=0 {
+		_enter(r, looks.row-1)
+		_style(r, looks, style, stops)
+		_leave(r)
+	}
+	_put_filter(r, filter)
+	_put_all(r, kinds.list)
+	_put_filter(r, kinds.types)
+	_put(r, len(stops))
+	for s in stops {
+		push(r.out, f64(s.from))
+		push(r.out, f64(s.colour.r))
+		push(r.out, f64(s.colour.g))
+		push(r.out, f64(s.colour.b))
+		push(r.out, f64(s.colour.a))
+	}
+	let when = _part(d, top, "when")
+	if when.row>=0 { _enter(r, when.row-1) }
+	_conditions(r, when)
+	if when.row>=0 { _leave(r) }
+	_check(r, to, style)
+	if r.fault!="" { fail(r.fault) }
+	return r.out
+}
+
+// Shapes, anchors and spaces that cannot be drawn together.
+fn _check(r: Reader, to: [OverlayRow], style: [OverlayStyle]) {
+	let o = to[0]
+	let shape = o.shape
+	let anchor = o.anchor
+	let entity = _of_entities(anchor)
+	let way = anchor==ORDERS||anchor==ROUTE||anchor==RALLY
+	let line = shape==LINE||shape==ARROW
+	if shape==BAR&&!entity { _wrong(r, "a bar needs an entity anchor (selected, hovered, entities)") }
+	if (shape==TEXT||shape==BAR)&&style[0].space!=SCREEN { _wrong(r, "text and bars are drawn in screen space (style.space \"screen\")") }
+	if shape==FOOTPRINT&&!entity&&anchor!=GHOST { _wrong(r, "a footprint needs the ghost or an entity anchor") }
+	if shape==PATH&&!way { _wrong(r, "a path needs the orders, route or rally anchor") }
+	if way&&shape!=PATH&&!line { _wrong(r, "the orders / route / rally anchors draw a path, line or arrow") }
+	if line&&o.to==TO_NOTHING&&!way { _wrong(r, "a line / arrow needs \"to\": target, rally, cursor, order or [x, z]") }
+	if o.pred==ON_EDGE&&shape!=CELLS { _wrong(r, "the territoryEdge predicate is for the cells shape") }
+	if anchor==SCREEN_POINT { style[0].space = SCREEN }
+	let round = shape==CIRCLE||shape==RING||shape==RECT
+	if style[0].space==MINIMAP&&!round { _wrong(r, "the minimap shows circles, rings and rects") }
+	let world = line||shape==GRID||shape==CELLS||shape==FOOTPRINT||shape==PATH
+	if style[0].space==SCREEN&&world { _wrong(r, "grids, cells, footprints, lines and paths are drawn in the world (space ground)") }
+	if shape==ICON&&!r.has_image { _wrong(r, "an icon needs \"image\" (texture path)") }
+	if o.has_event!=0&&world { _wrong(r, "event popups are text, icons, circles, rings or rects") }
+	if (o.radius_from==1||o.radius_from==2)&&(o.index<0||o.index>7) { _wrong(r, "range weapon index 0..7") }
+}
+
+fn _hears_nothing(what: int, text: str) {}
+
+// ---- Lists of descriptions
+
+// A description out of several values that lie on each other: of objects the names of the later one win, name by name.
+struct _Entry {
+	id: str
+	list, item: int // where its first layer comes from
+	layers: [int] // rows
+	replaced: bool // the first layer has a name "replace" that does not count
+	builtin: bool // it stays so, whatever a layer says
+}
+
+fn _entries(d: doc.Doc, lists: [doc.At]) -> [_Entry] {
+	let all: [_Entry] = []
+	for k in 0..len(lists) {
+		if doc.kind_of(d, lists[k])!=rows.LIST { continue }
+		var row = lists[k].row+1
+		for item in 0..doc.size_of(d, lists[k]) {
+			let at = doc.At { row }
+			let id = doc.word(d, doc.value_of(d, at, "id"), "")
+			var old = -1
+			if k>0&&id!="" { for i in 0..len(all) { if all[i].id==id { old = i; break } } }
+			let builtin = doc.flag(d, doc.value_of(d, at, "builtin"), false)
+			if old<0 {
+				push(all, _Entry { id, list: k, item, layers: [row], replaced: false, builtin })
+			} else if doc.flag(d, doc.value_of(d, at, "replace"), false) {
+				all[old] = _Entry { id, list: k, item, layers: [row], replaced: true, builtin }
+			} else {
+				push(all[old].layers, row)
+				all[old].builtin = all[old].builtin||builtin
+			}
+			row = _next(d, row)
+		}
+	}
+	return all
+}
+
+fn _copy_value(d: doc.Doc, row: int, out: [rows.TextSpot]) {
+	let from = len(out)
+	for i in row..doc.after(d, row) {
+		var x = d.rows[i]
+		if (x.kind==rows.LIST||x.kind==rows.OBJECT)&&x.to>0 { x.to += from-row }
+		push(out, x)
+	}
+}
+
+fn _same_name(d: doc.Doc, a, b: int) -> bool {
+	let x = d.rows[a]
+	let y = d.rows[b]
+	if x.to-x.from!=y.to-y.from { return false }
+	let one = x.count>0 ? d.plain : d.text
+	let two = y.count>0 ? d.plain : d.text
+	for i in 0..x.to-x.from { if one[x.from+i]!=two[y.from+i] { return false } }
+	return true
+}
+
+// `skip`: the row of a name that does not count, or -1; `keep`: the row of a value that wins over all others under its name, or -1.
+fn _lay(d: doc.Doc, layers: [int], skip, keep: int, out: [rows.TextSpot]) {
+	// Only what is above the last value that is no object counts.
+	var first = len(layers)-1
+	while first>0&&d.rows[layers[first]].kind==rows.OBJECT&&d.rows[layers[first-1]].kind==rows.OBJECT { first-- }
+	if first==len(layers)-1&&skip<0 {
+		_copy_value(d, layers[first], out)
+		return
+	}
+	let names: [int] = [] // the first row of each name; `more`: its values, one of each layer that has it
+	let more: [[int]] = []
+	for k in first..len(layers) {
+		var row = layers[k]+1
+		for _ in 0..d.rows[layers[k]].count {
+			if row!=skip {
+				var i = k==first ? len(names) : 0
+				while i<len(names)&&!_same_name(d, names[i], row) { i++ }
+				if i<len(names) { push(more[i], row+1) } else {
+					push(names, row)
+					push(more, [row+1])
+				}
+			}
+			row = _next(d, row+1)
+		}
+	}
+	let at = len(out)
+	push(out, rows.TextSpot { kind: rows.OBJECT, from: 0, to: 0, count: len(names) })
+	for i in 0..len(names) {
+		push(out, d.rows[names[i]])
+		_lay(d, keep>0&&_same_name(d, names[i], keep-1) ? [keep] : more[i], -1, -1, out)
+	}
+	out[at] = rows.TextSpot { kind: rows.OBJECT, from: 0, to: len(out), count: len(names) }
+}
+
+fn _put_entry(d: doc.Doc, e: _Entry, out: [rows.TextSpot]) {
+	var keep = -1
+	if e.builtin&&len(e.layers)>1 {
+		for row in e.layers {
+			let said = doc.value_of(d, doc.At { row }, "builtin")
+			if doc.flag(d, said, false) { keep = said.row }
+		}
+	}
+	_lay(d, e.layers, e.replaced ? doc.value_of(d, doc.At { row: e.layers[0] }, "replace").row-1 : -1, keep, out)
+}
+
+// The lists of a document as one: a description of a later list changes the one with the same id, or replaces it if it says "replace".
+fn merged(d: doc.Doc, lists: [doc.At]) -> [rows.TextSpot] {
+	let all = _entries(d, lists)
+	let out = [rows.TextSpot { kind: rows.LIST, from: 0, to: 0, count: len(all) }]
+	for e in all { _put_entry(d, e, out) }
+	out[0].to = len(out)
+	return out
+}
+
+// The same for a caller that has the lists: for a description that stays as it is its list and its place there, for another one -1 and what
+// way_back gives.
+fn changes(d: doc.Doc, lists: [doc.At]) -> [int] {
+	let out: [int] = []
+	for e in _entries(d, lists) {
+		if len(e.layers)==1&&!e.replaced {
+			push(out, e.list)
+			push(out, e.item)
+			continue
+		}
+		let laid: [rows.TextSpot] = []
+		_put_entry(d, e, laid)
+		push(out, -1)
+		_put_back(laid, 0, out)
+	}
+	return out
+}
+
+// What JsonRows::read of engine/data/Json.h takes: kind and count of each value, from and to of each text.
+fn way_back(list: [rows.TextSpot], row: int) -> [int] {
+	let out: [int] = []
+	_put_back(list, row, out)
+	return out
+}
+
+fn _put_back(list: [rows.TextSpot], row: int, out: [int]) {
+	let d = doc.Doc { text: [], plain: [], rows: list }
+	for i in row..doc.after(d, row) {
+		let x = list[i]
+		if x.kind!=rows.NAME {
+			push(out, x.kind)
+			push(out, x.count)
+		}
+		if x.kind!=rows.NOTHING&&x.kind<rows.LIST||x.kind==rows.NAME {
+			push(out, x.from)
+			push(out, x.to)
+		}
+	}
+}
+
+// What is wrong with a list of descriptions, "": nothing. `usual`: those that every game has; a list may say only what is different in them.
+fn fault(d: doc.Doc, usual, list: doc.At, ask: fn(int, str) -> long) -> str {
+	if doc.kind_of(d, list)!=rows.LIST { return "overlays: expected a list" }
+	let known: [str] = []
+	for at in doc.list_of(d, usual) { push(known, doc.word(d, doc.value_of(d, at, "id"), "")) }
+	let ids: [str] = []
+	for at in doc.list_of(d, list) {
+		let id = doc.word(d, doc.value_of(d, at, "id"), "")
+		if id=="" { return "overlay: missing \"id\"" }
+		if find(ids, id)>=0 { return $"overlay '{id}': duplicate id" }
+		push(ids, id)
+		if find(known, id)<0||doc.flag(d, doc.value_of(d, at, "replace"), false) {
+			let wrong = _wrong_of(d, at.row, ask)
+			if wrong!="" { return wrong }
+		}
+	}
+	let all = doc.Doc { text: d.text, plain: d.plain, rows: merged(d, [usual, list]) }
+	for at in doc.list_of(all, doc.At { row: 0 }) {
+		let wrong = _wrong_of(all, at.row, ask)
+		if wrong!="" { return wrong }
+	}
+	return ""
+}
+
+fn _wrong_of(d: doc.Doc, row: int, ask: fn(int, str) -> long) -> str {
+	if let _ = read(d, row, [plain_row()], [plain_style()], [plain_event()], ask, _hears_nothing) { return "" } else e { return e }
+}
+
+fn plain_row() -> OverlayRow = OverlayRow {
+	enabled: 1, builtin: 0, order: 0, anchor: SELECTED, area_x: 0.0, area_z: 0.0, area_w: 0.0, area_h: 0.0, x: 0.0, z: 0.0, snap: 0, shape: RING, pred: 0
+	radius_from: 0, radius: 1.0, radius_add: 0.0, radius_scale: 1.0, index: 0, size_x: 1.0, size_z: 1.0, margin: 0.0, square: 0, highlight: 1, value: 0
+	bar: 26.0, bar_structure: 26.0, bar_height: 4.0, to: TO_NOTHING, to_x: 0.0, to_z: 0.0, head: 0.6, has_event: 0
+}
+
+fn plain_event() -> OverlayEvent = OverlayEvent { lifetime: 1.2, rise: 0.0, grow: 0.0, spread: 0.0, by: 0, on: 0, most: 32, critical: -1, bounty: -1 }
+
+fn plain_style() -> OverlayStyle {
+	let none = OverlayTint { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	return OverlayStyle {
+		colour: _tint(1.0, 1.0, 1.0), good: none, bad: none, own: none, ally: none, enemy: none, neutral: none, fill_colour: none, line_colour: none
+		background: none, has_colour: 0, player_colour: 0, has_fill: 0, has_line: 0, has_background: 0, background_player: 0, background_shade: 1.0
+		background_alpha: 1.0, alpha: 1.0, thickness: 0.0, dash_on: 0.0, dash_off: 0.0, scroll: 0.0, pulse: 0.0, pulse_min: 0.35, rotate: 0.0
+		fade_in: 0.0, fade_out: 0.0, lift: 0.05, rounding: 0.0, pad_x: 0.0, pad_y: 0.0, border: 1.0, offset_x: 0.0, offset_y: 0.0, outer_alpha: 1.0
+		segments: 40, fill: 0, outline: 1, on_top: 0, additive: 0, shadow: 1, falloff: 1, space: 0, ground: 0
+	}
+}
+
+// ---- Colours of the players
+
+const PLAYERS = 9 // the first one is nobody
+
+fn usual_players() -> [OverlayTint] = [
+	_tint(0.70, 0.70, 0.68), _tint(0.20, 0.45, 0.95), _tint(0.92, 0.22, 0.20), _tint(0.25, 0.80, 0.30), _tint(0.97, 0.80, 0.15), _tint(0.68, 0.35, 0.90),
+	_tint(0.15, 0.82, 0.85), _tint(0.98, 0.55, 0.15), _tint(0.95, 0.45, 0.72)
+]
+
+// The colours of a game (block "playerColors"); one that is wrong stays as usual. Gives the first fault or "".
+fn players(d: doc.Doc, to: [OverlayTint]) -> str {
+	let usual = usual_players()
+	for i in 0..PLAYERS { to[i] = usual[i] }
+	let top = doc.At { row: 0 }
+	if doc.kind_of(d, top)==rows.NOTHING { return "" }
+	if doc.kind_of(d, top)!=rows.LIST { return "game.json \"playerColors\": expected an array of colours (index 0 = neutral)" }
+	let list = doc.list_of(d, top)
+	var fault = ""
+	for i in 0..min(len(list), PLAYERS) {
+		if doc.kind_of(d, list[i])==rows.NOTHING { continue }
+		let r = _reader(d, "playerColors", (what, name) => long(0), _hears_nothing)
+		_enter(r, -1-i)
+		let c = _colour(r, list[i])
+		if r.fault=="" { to[i] = _tint(c.r, c.g, c.b) } else if fault=="" { fault = r.fault }
+	}
+	return len(list)>PLAYERS&&fault=="" ? "playerColors: only slots 0..8 are used" : fault
+}
+
+fn _knows_nothing(what: int, name: str) -> long = what==TAG ? 0 : -1
+
+fn _said_wrong(text: str) -> str {
+	if let d = doc.open(rows.bytes_of(text)) { return _wrong_of(d, 0, _knows_nothing) }
+	return "?"
+}
+
+test "ring and conditions" {
+	let text = @"[[{""id"":""a"",""builtin"":true,""shape"":""Ring"",""style"":{""color"":""#ff0000"",""lift"":1}}],[{""id"":""a"",""builtin"":false,""style"":{""lift"":2,""color"":""player""},
+""when"":{""any"":[{""key"":[""Alt"",""f4""]},{""flags"":""!unit""}]}},{""id"":""b"",""shape"":{""type"":""disc"",""radius"":""range:9""}}]]"
+	if let d = doc.open(rows.bytes_of(text)) {
+		let all = doc.Doc { text: d.text, plain: d.plain, rows: merged(d, doc.list_of(d, doc.At { row: 0 })) }
+		let list = doc.list_of(all, doc.At { row: 0 })
+		assert len(list)==2
+		let to = [plain_row()]
+		let style = [plain_style()]
+		let out = read(all, list[0].row, to, style, [plain_event()], _knows_nothing, _hears_nothing)?
+		assert to[0].builtin==1&&to[0].shape==RING&&style[0].lift==2.0&&style[0].player_colour==1
+		assert out[0]==0.0&&out[4]==f64(ANY)&&out[len(out)-1]==0.0
+		assert _wrong_of(all, list[1].row, _knows_nothing)=="overlay 'b': range weapon index 0..7"
+	} else { assert false }
+}
+
+test "faults say where" {
+	assert _said_wrong(@"{""id"":""a"",""shape"":""ring"",""when"":{""all"":[true,{""not"":{""types"":[""x""]}}]}}")=="overlay 'a'.when.all[1].not.types: unknown type 'x'"
+	assert _said_wrong(@"{""id"":""a"",""shape"":{""type"":""grid"",""colour"":1}}")=="overlay 'a'.shape: unknown key 'colour' (type, radius, radiusAdd, radiusScale, size, margin, square, predicate, text, image, value, width, widthStructure, height, to, head, highlightFootprint, index)"
+	assert _said_wrong(@"{""id"":""a"",""shape"":""ring"",""style"":{""colors"":{""own"":""player""}}}")=="overlay 'a'.style.colors.own: \"player\" colour is not allowed here"
+}

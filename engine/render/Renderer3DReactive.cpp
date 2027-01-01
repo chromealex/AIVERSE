@@ -1,6 +1,5 @@
 #include "Renderer3D.h"
-#include "Renderer3DMotionShaders.h"
-#include "Renderer3DReactiveShaders.h"
+#include "shaders/generated/object_cover.h"
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 #include "engine/markup/MarkupReactiveReadback.h"
 #endif
@@ -61,7 +60,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
         // Current-pose reactive silhouettes also protect animated LOD
         // fades and dissolving characters. LOD dither is reproduced in
         // the reactive shader; dissolve is conservative for animated
-        // vertex deformation (the exact noise lives in ModelShaders).
+        // vertex deformation (the exact noise lives in model_draw.fdg).
         const bool fade = (it.lodThreshold < 1.0f || it.lodInvert) &&
             it.mat->alpha == AlphaMode::Opaque;
         const bool dissolve = it.dissolve > 0.0f && it.dissolve < 1.0f;
@@ -133,9 +132,9 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
     }
     if ((rigidReactiveNeeded || meshReactiveNeeded) && !objectMotionReactiveShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = reactive_shaders::kVS;
-        shader.glslFragment = reactive_shaders::kFS;
-        shader.msl = reactive_shaders::kMSL;
+        shader.glslVertex = object_cover::plain::kVertex;
+        shader.glslFragment = object_cover::plain::kFragment;
+        shader.msl = object_cover::plain::kMetal;
         shader.textureSlots = 1;
         shader.uniformSlots = 1;
         shader.label = "prisma motion reactive coverage";
@@ -156,13 +155,13 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
         }
     }
     // Dedicated rigid pass recreates the SAME material alpha cutout and
-    // object-space dissolve discard as normal ModelShaders. The simpler
+    // object-space dissolve discard as normal model_draw.fdg. The simpler
     // untextured shader remains for water and ordinary blended materials.
     if (cutoutReactiveNeeded && !objectMotionReactiveCutoutShader_.valid()) {
         gfx::ShaderDesc shader{};
-        shader.glslVertex = reactive_shaders::kCutoutVS;
-        shader.glslFragment = reactive_shaders::kCutoutFS;
-        shader.msl = reactive_shaders::kCutoutMSL;
+        shader.glslVertex = object_cover::cutout::kVertex;
+        shader.glslFragment = object_cover::cutout::kFragment;
+        shader.msl = object_cover::cutout::kMetal;
         shader.textureSlots = 2; // TEX0 scene depth, TEX1 model base alpha
         shader.uniformSlots = 1;
         shader.label = "prisma rigid alpha/dissolve reactive coverage";
@@ -204,24 +203,17 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
     }
     // Deformable translucent models use the same GPU current-pose
     // vertex deformation as their motion shaders, but a coverage-only
-    // fragment. The Metal fragment is swapped at shader creation time.
+    // fragment.
     auto prepareAnimatedReactive = [&](bool baked) {
         auto& shaderHandle = baked ? objectMotionReactiveBakedShader_
                                    : objectMotionReactiveSkinShader_;
         auto& pipelineHandle = baked ? objectMotionReactiveBakedPipeline_
                                      : objectMotionReactiveSkinPipeline_;
         if (shaderHandle.valid()) return;
-        const char* vertex = baked ? motion_shaders::kBakedVS :
-                                       motion_shaders::kDeformedVS;
-        const char* vertexMsl = baked ? motion_shaders::kBakedMSL :
-                                          motion_shaders::kDeformedMSL;
-        const std::string glsl = reactive_shaders::animatedVertexGlsl(vertex,baked);
-        const std::string msl = reactive_shaders::animatedMsl(vertexMsl,baked);
-        if (glsl.empty() || (r.dev_->info().backend==gfx::Backend::Metal && msl.empty())) return; // validate active backend
         gfx::ShaderDesc shader;
-        shader.glslVertex = glsl.c_str();
-        shader.glslFragment = reactive_shaders::kAnimatedFS;
-        shader.msl = msl.c_str();
+        shader.glslVertex = baked ? object_cover::clip::kVertex : object_cover::posed::kVertex;
+        shader.glslFragment = baked ? object_cover::clip::kFragment : object_cover::posed::kFragment;
+        shader.msl = baked ? object_cover::clip::kMetal : object_cover::posed::kMetal;
         shader.textureSlots = 9; // scene depth 0 + morph atlas 8 / baked 7
         shader.uniformSlots = 6;
         shader.label = baked ? "prisma animated baked reactive" :
@@ -339,7 +331,7 @@ void ObjectMotionPass::renderReactiveMask(Renderer3D& r,
                 u.uv1[0] = it.mat->uvRotation;
                 u.maskInfo[0] = it.mat->baseColor.w;
                 // TeamMode::BaseAlpha / VertexAlpha override base.a in
-                // ModelShaders; a vertex color alpha must NOT be multiplied
+                // model_draw.fdg; a vertex color alpha must NOT be multiplied
                 // a second time for their ALPHAMASK discard decision.
                 const bool overrideAlpha = it.mat->team == TeamMode::BaseAlpha ||
                                            it.mat->team == TeamMode::VertexAlpha;

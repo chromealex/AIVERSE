@@ -1,0 +1,53 @@
+// The voice of Windows (SAPI 5: Settings, Time & language, Speech), which speaks while the program goes on, and whether Narrator is on.
+// `voice`: two numbers of the host, zeros at first: the object, and 1 when it was looked for. COM stays open on the thread of that look.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+
+const SPEAK = 20 // the place of ISpVoice::Speak among its methods
+
+let _clsid: [long] = [0x11d2339196749377, -0x698c86b03fff1c62] // SpVoice
+let _iid: [long] = [0x499272b96c44df74, -0x2bddfb916610135f] // ISpVoice
+
+fn _find(voice: [long]) -> long {
+	if voice[1]!=0 { return voice[0] }
+	voice[1] = 1
+	let ole = native.library(["ole32.dll"])
+	let opened = native.small(native.call(native.symbol(ole, "CoInitializeEx"), 0, 2, 0, 0, 0)) // COINIT_APARTMENTTHREADED
+	if opened<0&&opened!=-2147417850 { return 0 } // RPC_E_CHANGED_MODE: the thread has COM already
+	let kind = array(2, long(0))
+	let own = array(2, long(0))
+	for i in 0..2 {
+		kind[i] = _clsid[i]
+		own[i] = _iid[i]
+	}
+	let out: [long] = [0]
+	let made = native.call(native.symbol(ole, "CoCreateInstance"), native.at_longs(kind), 0, 0x17, native.at_longs(own), native.at_longs(out)) // CLSCTX_ALL
+	voice[0] = native.small(made)<0 ? 0 : out[0]
+	return voice[0]
+}
+
+fn there(voice: [long]) -> bool { return _find(voice)!=0 }
+
+fn _speak(object, text: long, how: int) -> bool {
+	let methods = native.peek(object, 8)
+	return native.small(native.call(native.peek(methods+SPEAK*8, 8), object, text, how, 0, 0))>=0
+}
+
+// 1: do not wait, 2: stop what is said now, 16: the text is not XML
+fn say(voice: [long], text: str, interrupt: bool) -> bool {
+	let object = _find(voice)
+	if object==0||text=="" { return false }
+	let words = native.wide(text)
+	return _speak(object, native.at_shorts(words), interrupt ? 19 : 17)
+}
+
+fn stop(voice: [long]) {
+	let object = _find(voice)
+	if object!=0 { _speak(object, 0, 3) }
+}
+
+fn reader() -> bool {
+	let on: [int] = [0]
+	let ask = native.symbol(native.library(["user32.dll"]), "SystemParametersInfoW")
+	return native.small(native.call(ask, 0x46, 0, native.at_ints(on), 0, 0))!=0&&on[0]!=0 // SPI_GETSCREENREADER
+}

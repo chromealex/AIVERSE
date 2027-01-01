@@ -3,11 +3,11 @@
 #pragma once
 #include <functional>
 #include <memory>
-#include <random>
 #include <string>
 #include <vector>
 #include "apps/place/PlaceClient.h"
 #include "apps/place/PlaceServer.h"
+#include "engine/spatial/fledge/PlaceRules.h"
 #include "engine/net/Crypto.h"
 #include "engine/net/SecureUdp.h"
 #include "engine/net/SimNet.h"
@@ -24,13 +24,10 @@ public:
     bool pushEnabled = true;
     bool jumpEnabled = true;
 private:
-    std::mt19937 rng_;
+    fledge::place::Bot bot_;
     std::vector<b3Vec3> waypoints_;
     size_t next_ = 0;
     replica::ObjectId target_ = 0;
-    uint64_t ticks_ = 0, retargetAt_ = 0, spawnAt_ = 0;
-    float yaw_ = 0, wander_ = 0;
-    bool run_ = false;
 };
 
 struct SimEntry {

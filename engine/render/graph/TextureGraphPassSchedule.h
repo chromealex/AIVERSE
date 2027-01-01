@@ -16,30 +16,7 @@ struct PassSchedule {
 };
 // Preflight the complete sequence before issuing any commands. Slot writes
 // replace their previous value; no in-place read/write or implicit input.
-inline bool validPassSchedule(const PassSchedule& schedule,size_t budget){
-    const auto count=schedule.slotBytes.size();
-    if(!count||count>64||schedule.passes.empty()||schedule.passes.size()>64||
-       schedule.resultSlot>=count||schedule.externalReady.size()>count)return false;
-    size_t bytes=0;
-    for(auto size:schedule.slotBytes){
-        if(!size||size>budget-bytes)return false;
-        bytes+=size;
-    }
-    std::vector<bool> initialized(count);
-    for(auto slot:schedule.externalReady){
-        if(slot>=count||initialized[slot])return false;
-        initialized[slot]=true;
-    }
-    bool resultWritten=false;
-    for(const auto& pass:schedule.passes){
-        if(pass.pipeline>=64||pass.output>=count||pass.inputs.size()>31)return false;
-        for(auto input:pass.inputs)
-            if(input>=count||input==pass.output||!initialized[input])return false;
-        initialized[pass.output]=true;
-        if(pass.output==schedule.resultSlot)resultWritten=true;
-    }
-    return resultWritten;
-}
+bool validPassSchedule(const PassSchedule& schedule,size_t budget); // engine/fledge/graph_plan.fdg
 struct PassEncodeResult {bool complete=false;size_t encoded=0;};
 // The owner callback must encode in order and establish the backend's
 // actual visibility barriers. Completion here is CPU encoding only.

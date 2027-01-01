@@ -1,0 +1,267 @@
+// Seats of a vehicle (engine/mechanics/VehicleSeats.h): who may get in, get out, change the seat, lock the doors. The owner says whether a place
+// beside the vehicle is free.
+use real
+use vehicle_harm
+
+// A seat: id, role, the point at which one gets in, how near one must be; and its ways out, `first` to `first+many` in `outs`.
+const S_ROLE = 8 // a byte
+const S_ENTRY = 2
+const S_NEAR = 5
+
+struct Seats[T] {
+	words: [long]
+	n: [T]
+	marks: [u8]
+	step: int
+	many: [int] // ways out of each seat
+	outs: [T]
+}
+
+const MAX_SEATS = 32
+const MAX_REQUESTS = 256
+const LARGEST = 1000
+const FAR = 100000
+const FASTEST = 1000
+
+// The vehicle and what it allows: place, yaw, speed, the speeds at which one may get in and out.
+const V_YAW = 3
+const V_SPEED = 4
+const V_IN = 5
+const V_OUT = 6
+
+// State: team, the last request, 1 for locked.
+const T_TEAM = 0
+const T_LAST = 1
+const T_LOCKED = 2
+
+// A request: id, who, what, seat or 0 for any, which role first, where who is, team.
+const R_WHO = 1
+const R_WHAT = 16 // a byte
+const R_SEAT = 3
+const R_ROLE = 32 // a byte
+const R_PLACE = 5
+const R_TEAM = 8
+const REQUEST = 9
+
+const ENTER = 0
+const LEAVE = 1
+const SWITCH = 2
+const EJECT = 3
+const LOCK = 4
+
+const ENTERED = 15
+const LEFT = 16
+const SWITCHED = 17
+const NOT_IN = 18
+const NOT_OUT = 19
+const NOT_SWITCHED = 20
+const EJECTED = 21
+const LOCKED = 22
+const UNLOCKED = 23
+
+const TOO_FAST = 1
+const TOO_FAR = 2
+const TAKEN = 3
+const NO_SEAT = 4
+const SEATED = 5
+const NOT_SEATED = 6
+const SHUT = 7
+const NO_WAY = 8
+const OTHER_TEAM = 9
+
+fn _within[T: real.Real](n: [T], at: int, most: long) -> bool {
+	let high = real.whole(n[at], most)
+	let low = real.whole(n[at], -most)
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
+	return true
+}
+
+fn _speed[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, FASTEST))
+
+// The typed host can validate an idle vehicle in place. Keep the limits,
+// seat ordering and occupancy rules shared with the flat request protocol.
+fn sound_limits[T: real.Real](count:int, quick_in,quick_out:T) -> bool =
+	count<=MAX_SEATS&&_speed(quick_in)&&_speed(quick_out)
+
+fn sound_point[T: real.Real](x,y,z:T) -> bool {
+	let high = real.whole(x,LARGEST)
+	let low = real.whole(x,-LARGEST)
+	return real.in_range(x,low,high)&&real.in_range(y,low,high)&&real.in_range(z,low,high)
+}
+
+fn sound_seat[T: real.Real](previous,id:long,role:int,x,y,z,near:T,ways:int) -> bool =
+	id>previous&&role<=2&&ways<=16&&sound_point(x,y,z)&&real.whole(near,0)<near&&!(real.whole(near,LARGEST)<near)
+
+fn sound[T: real.Real](s: Seats[T], quick_in, quick_out: T) -> bool {
+	if !sound_limits(len(s.many),quick_in,quick_out) { return false }
+	var previous:long = 0
+	for i in 0..len(s.many) {
+		let a = s.step*i
+		let at = a+S_ENTRY
+		if !sound_seat(previous,s.words[a],s.marks[8*a+S_ROLE],s.n[at],s.n[at+1],s.n[at+2],s.n[a+S_NEAR],s.many[i]) { return false }
+		previous = s.words[a]
+	}
+	for i in 0..len(s.outs)/3 { if !sound_point(s.outs[3*i],s.outs[3*i+1],s.outs[3*i+2]) { return false } }
+	return true
+}
+
+fn sound_identity(team,last:long) -> bool = team>=0&&last>=0
+
+fn sound_occupants(who:[long]) -> bool {
+	for i in 0..len(who) {
+		if who[i]<0 { return false }
+		if who[i]==0 { continue }
+		for k in 0..i { if who[k]==who[i] { return false } }
+	}
+	return true
+}
+
+fn _of(who: [long], actor: long) -> int {
+	for i in 0..len(who) { if who[i]==actor { return i } }
+	return -1
+}
+
+// What came of the requests: events of four numbers (kind, seat, who, number), those who got out and the seats that they had.
+struct Told {
+	events, left: [long]
+}
+
+fn _tell(t: Told, kind: int, seat, who, what: long) {
+	push(t.events, long(kind))
+	push(t.events, seat)
+	push(t.events, who)
+	push(t.events, what)
+}
+
+// The way out of one seat that is free; writes the place to `point`.
+fn _way[T: real.Real](s: Seats[T], seat: int, v, point: [T], free: fn(long) -> bool, actor: long) -> bool {
+	var at = 0
+	for i in 0..seat { at += s.many[i] }
+	for i in at..at+s.many[seat] {
+		vehicle_harm.world(v[0], v[1], v[2], v[V_YAW], s.outs, 3*i, point, 0)
+		if free(actor) { return true }
+	}
+	return false
+}
+
+// Requests in the order of their ids; `who` is who sits in each seat, 0 for a free one. Writes `who`, `state` and the places of those who got out
+// to `places`. Gives how many events there are, the events, then who got out and of which seat; nothing if something is not sound.
+fn step[T: real.Real](s: Seats[T], v: [T], who, state: [long], asks: [long], n: [T], marks: [u8], point: [T], free: fn(long) -> bool, places: [T]) -> [long] {
+	if !sound(s,v[V_IN],v[V_OUT])||!sound_identity(state[T_TEAM],state[T_LAST])||!sound_occupants(who)||len(asks)/REQUEST>MAX_REQUESTS { return [] }
+	if len(asks)==0 { return [long(0)] }
+	let many = len(asks)/REQUEST
+	let order = array(many, 0)
+	for i in 0..many {
+		let a = REQUEST*i
+		if asks[a]<=0||asks[a+R_WHO]<=0||asks[a+R_SEAT]<0||asks[a+R_TEAM]<0||marks[8*a+R_WHAT]>5||marks[8*a+R_ROLE]>2||!_within(n, a+R_PLACE, FAR) { return [] }
+		var k = i
+		while k>0&&asks[REQUEST*order[k-1]]>asks[a] {
+			order[k] = order[k-1]
+			k -= 1
+		}
+		if k>0&&asks[REQUEST*order[k-1]]==asks[a] { return [] }
+		order[k] = i
+	}
+	let t = Told { events: [], left: [] }
+	for i in order {
+		let a = REQUEST*i
+		if asks[a]<=state[T_LAST] { continue }
+		state[T_LAST] = asks[a]
+		let actor = asks[a+R_WHO]
+		let now = _of(who, actor)
+		let seat = asks[a+R_SEAT]
+		let what = int(marks[8*a+R_WHAT])
+		if what==ENTER { _enter(s, v, who, state, asks, n, a, int(marks[8*a+R_ROLE]), now, t) } else if what==LEAVE||what==EJECT {
+			if now<0 {
+				_tell(t, NOT_OUT, 0, actor, NOT_SEATED)
+				continue
+			}
+			let had = s.words[s.step*now]
+			if what==LEAVE&&v[V_OUT]<v[V_SPEED] {
+				_tell(t, NOT_OUT, had, actor, TOO_FAST)
+				continue
+			}
+			var found = _way(s, now, v, point, free, actor)
+			for k in 0..len(who) { if !found&&k!=now { found = _way(s, k, v, point, free, actor) } }
+			if !found {
+				_tell(t, NOT_OUT, had, actor, NO_WAY)
+				continue
+			}
+			who[now] = 0
+			if state[T_LOCKED]==0&&_empty(who) { state[T_TEAM] = 0 }
+			for k in 0..3 { places[3*(len(t.left)/2)+k] = point[k] }
+			push(t.left, actor)
+			push(t.left, had)
+			_tell(t, what==EJECT ? EJECTED : LEFT, had, actor, 0)
+		} else if what==SWITCH {
+			let to = _place(s, seat)
+			let why = now<0 ? NOT_SEATED : to<0 ? NO_SEAT : who[to]!=0 ? TAKEN : 0
+			if why>0 {
+				_tell(t, NOT_SWITCHED, seat, actor, why)
+				continue
+			}
+			who[now] = 0
+			who[to] = actor
+			_tell(t, SWITCHED, seat, actor, s.words[s.step*now])
+		} else if now<0 { _tell(t, NOT_IN, 0, actor, NOT_SEATED) } else {
+			state[T_LOCKED] = what==LOCK ? 1 : 0
+			_tell(t, what==LOCK ? LOCKED : UNLOCKED, s.words[s.step*now], actor, 0)
+		}
+	}
+	let out = array(1+len(t.events)+len(t.left), long(0))
+	out[0] = len(t.events)/4
+	for i in 0..len(t.events) { out[1+i] = t.events[i] }
+	for i in 0..len(t.left) { out[1+len(t.events)+i] = t.left[i] }
+	return out
+}
+
+fn _place[T: real.Real](s: Seats[T], id: long) -> int {
+	for i in 0..len(s.many) { if s.words[s.step*i]==id { return i } }
+	return -1
+}
+
+fn _empty(who: [long]) -> bool {
+	for x in who { if x!=0 { return false } }
+	return true
+}
+
+fn _enter[T: real.Real](s: Seats[T], v: [T], who, state, asks: [long], n: [T], a, role, now: int, t: Told) {
+	let actor = asks[a+R_WHO]
+	let seat = asks[a+R_SEAT]
+	let team = asks[a+R_TEAM]
+	let other = state[T_TEAM]!=0&&team!=state[T_TEAM]
+	if now>=0 {
+		_tell(t, NOT_IN, s.words[s.step*now], actor, SEATED)
+		return
+	}
+	let empty = _empty(who)
+	if v[V_IN]<v[V_SPEED]||other&&(state[T_LOCKED]!=0||!empty) {
+		_tell(t, NOT_IN, seat, actor, v[V_IN]<v[V_SPEED] ? TOO_FAST : state[T_LOCKED]!=0 ? SHUT : OTHER_TEAM)
+		return
+	}
+	var to = seat!=0 ? _place(s, seat) : -1
+	if seat==0 {
+		var k = len(who)-1
+		while k>=0 {
+			if who[k]==0&&(int(s.marks[8*s.step*k+S_ROLE])==role||to<0||int(s.marks[8*s.step*to+S_ROLE])!=role) { to = k }
+			k -= 1
+		}
+	}
+	if to<0||who[to]!=0 {
+		_tell(t, NOT_IN, seat, actor, to<0 ? NO_SEAT : TAKEN)
+		return
+	}
+	let b = s.step*to
+	let entry = array(3, v[0])
+	vehicle_harm.world(v[0], v[1], v[2], v[V_YAW], s.n, b+S_ENTRY, entry, 0)
+	let dx = entry[0]-n[a+R_PLACE]
+	let dy = entry[1]-n[a+R_PLACE+1]
+	let dz = entry[2]-n[a+R_PLACE+2]
+	if s.n[b+S_NEAR]*s.n[b+S_NEAR]<dx*dx+dy*dy+dz*dz {
+		_tell(t, NOT_IN, s.words[b], actor, TOO_FAR)
+		return
+	}
+	if empty&&state[T_TEAM]==0 { state[T_TEAM] = team }
+	who[to] = actor
+	_tell(t, ENTERED, s.words[b], actor, long(s.marks[8*b+S_ROLE]))
+}

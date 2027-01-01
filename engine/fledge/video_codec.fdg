@@ -1,0 +1,541 @@
+// What a decoder has to know of a video or sound before its first picture: the records avcC, hvcC and AudioSpecificConfig of MP4, and the
+// units of H.264 and HEVC in them and in the pictures. engine/video/CodecConfig.h says more.
+// No function trusts its bytes: what does not fit gives an error, `false` or nothing.
+
+struct Bits {
+	data: [u8]
+	at: long // bit
+	ok: bool
+}
+
+fn _bits(data: [u8]) -> Bits {
+	return Bits { data: data, at: 0, ok: true }
+}
+
+// The next n bits, at most 32.
+fn _u(b: Bits, n: int) -> long {
+	var v: long = 0
+	for i in 0..n {
+		if b.at>=long(len(b.data))*8 {
+			b.ok = false
+			return 0
+		}
+		v = v<<1|long((b.data[int(b.at>>3)]>>(7-int(b.at&7)))&1)
+		b.at++
+	}
+	return v
+}
+
+fn _flag(b: Bits) -> bool {
+	return _u(b, 1)!=0
+}
+
+fn _skip(b: Bits, n: int) {
+	b.at += n
+	if b.at>long(len(b.data))*8 { b.ok = false }
+}
+
+// A number of the code of Exp-Golomb.
+fn _ue(b: Bits) -> long {
+	var zeros = 0
+	while _u(b, 1)==0 {
+		zeros++
+		if !b.ok||zeros>31 {
+			b.ok = false
+			return 0
+		}
+	}
+	return (long(1)<<zeros)-1+_u(b, zeros)
+}
+
+fn _se(b: Bits) -> long {
+	let k = _ue(b)
+	return k%2==1 ? (k+1)/2 : -(k/2)
+}
+
+// Without the bytes that keep start codes out of a unit: 0 0 3 becomes 0 0.
+fn plain(unit: [u8]) -> [u8] {
+	let out: [u8] = []
+	var zeros = 0
+	for x in unit {
+		if zeros>=2&&x==3 {
+			zeros = 0
+			continue
+		}
+		push(out, x)
+		zeros = x==0 ? zeros+1 : 0
+	}
+	return out
+}
+
+fn _be(d: [u8], at, size: int) -> long {
+	var v: long = 0
+	for i in 0..size { v = v<<8|long(d[at+i]) }
+	return v
+}
+
+fn avc_kind(first: int) -> int {
+	return first&31
+}
+
+fn hevc_kind(first: int) -> int {
+	return first>>1&63
+}
+
+// The parameter sets of avcC or hvcC: how many bytes the length of a unit has, then kind, start and size of each set.
+// A single negative number says what is wrong: see `refusal`.
+fn sets(c: [u8], hevc: bool) -> [int] {
+	if hevc { return _hevc_sets(c) }
+	if len(c)<7||c[0]!=1 { return [-1] }
+	let out = [(c[4]&3)+1]
+	if out[0]==3 { return [-2] }
+	var p = 5
+	let found = [0, 0]
+	for kind in 0..2 {
+		if p>=len(c) { return [-3] }
+		let n = kind==0 ? c[p]&31 : int(c[p])
+		p = _some(c, p+1, n, 7+kind, out)
+		if p<0 { return [p] }
+		found[kind] = n
+	}
+	return found[0]==0||found[1]==0 ? [-5] : out
+}
+
+fn _hevc_sets(c: [u8]) -> [int] {
+	if len(c)<23||c[0]!=1 { return [-1] }
+	let out = [(c[21]&3)+1]
+	if out[0]==3 { return [-2] }
+	var p = 23
+	for a in 0..int(c[22]) {
+		if p+3>len(c) { return [-3] }
+		p = _some(c, p+3, int(_be(c, p+1, 2)), c[p]&63, out)
+		if p<0 { return [p] }
+	}
+	let has = [false, false, false]
+	for i in 0..len(out)/3 {
+		let kind = out[i*3+1]
+		if kind>=32&&kind<=34 { has[kind-32] = true }
+	}
+	return has[0]&&has[1]&&has[2] ? out : [-5]
+}
+
+// Notes n sets from p on. The place after them, or what is wrong.
+fn _some(c: [u8], start, n, kind: int, out: [int]) -> int {
+	var p = start
+	for i in 0..n {
+		if p+2>len(c) { return -3 }
+		let size = int(_be(c, p, 2))
+		p += 2
+		if size==0||p+size>len(c) { return -4 }
+		push(out, kind)
+		push(out, p)
+		push(out, size)
+		p += size
+	}
+	return p
+}
+
+fn refusal(code: int, hevc: bool) -> str {
+	let name = hevc ? "hvcC" : "avcC"
+	return match code {
+		-1 => $"{name}: bad header"
+		-2 => $"{name}: 3-byte NAL lengths are invalid"
+		-3 => $"{name}: truncated"
+		-4 => $"{name}: parameter set runs past the end"
+		_ => hevc ? "hvcC: no VPS/SPS/PPS" : "avcC: no SPS/PPS"
+	}
+}
+
+// Start and size of each unit of a picture in MP4, where the length of a unit stands before it in `size` bytes. After a first
+// number: 1, or 0 if the picture is damaged.
+fn units(d: [u8], size: int) -> [int] {
+	if size!=1&&size!=2&&size!=4 { return [0] }
+	let out = [1]
+	var p = 0
+	while p<len(d) {
+		if size>len(d)-p {
+			out[0] = 0
+			return out
+		}
+		let n = _be(d, p, size)
+		p += size
+		if n>len(d)-p {
+			out[0] = 0
+			return out
+		}
+		if n>0 {
+			push(out, p)
+			push(out, int(n))
+		}
+		p += int(n)
+	}
+	return out
+}
+
+// Start and size of each unit of a stream with start codes (Annex B).
+fn stream_units(d: [u8]) -> [int] {
+	let out: [int] = []
+	var start = -1
+	var i = 0
+	while i+3<=len(d) {
+		// what is above 1 is in no start code
+		while i+12<=len(d)&&d[i+2]>1&&d[i+5]>1&&d[i+8]>1&&d[i+11]>1 { i += 12 }
+		if i+3>len(d) { break }
+		let last = d[i+2]
+		if last>1 {
+			i += 3
+		} else if last==1&&d[i]==0&&d[i+1]==0 {
+			_close(d, start, i, out)
+			i += 3
+			start = i
+		} else {
+			i++
+		}
+	}
+	_close(d, start, len(d), out)
+	return out
+}
+
+// Zeros at the end belong to the next start code.
+fn _close(d: [u8], start, stop: int, out: [int]) {
+	if start<0 { return }
+	var end = stop
+	while end>start&&d[end-1]==0 { end-- }
+	if end>start {
+		push(out, start)
+		push(out, end-start)
+	}
+}
+
+fn _copy(from: [u8], start, size: int, out: [u8]) {
+	for i in 0..size { push(out, from[start+i]) }
+}
+
+// The same into `out` from `to` on. Gives the place after it.
+fn _put(from: [u8], start, size: int, out: [u8], to: int) -> int {
+	for i in 0..size { out[to+i] = from[start+i] }
+	return to+size
+}
+
+// A picture of MP4 as a stream with start codes.
+fn to_stream(d: [u8], parts: [int]) -> [u8] {
+	var size = 0
+	for i in 0..len(parts)/2 { size += 4+parts[i*2+1] }
+	let out: [u8] = array(size, 0)
+	var to = 0
+	for i in 0..len(parts)/2 {
+		out[to+3] = 1
+		to = _put(d, parts[i*2], parts[i*2+1], out, to+4)
+	}
+	return out
+}
+
+// A stream of H.264 as a picture of MP4. The marks between pictures go; parameter sets too, if `bare`. `out` has a third
+// more bytes than the stream, and 4. Gives the size.
+fn to_picture(d: [u8], bare: bool, out: [u8]) -> int {
+	let all = stream_units(d)
+	var to = 0
+	for i in 0..len(all)/2 {
+		let size = all[i*2+1]
+		if !_in_picture(d[all[i*2]], bare) { continue }
+		for k in 0..4 { out[to+k] = (size>>(24-8*k))&255 }
+		to = _put(d, all[i*2], size, out, to+4)
+	}
+	return to
+}
+
+fn _in_picture(first: int, bare: bool) -> bool {
+	let kind = avc_kind(first)
+	return kind!=9&&!(bare&&(kind==7||kind==8))
+}
+
+fn key_picture(d: [u8], size: int, hevc: bool) -> bool {
+	let all = units(d, size)
+	if all[0]==0 { return false }
+	for i in 0..len(all)/2 {
+		let first = int(d[all[i*2+1]])
+		if hevc ? hevc_kind(first)>=16&&hevc_kind(first)<=23 : avc_kind(first)==5 { return true }
+	}
+	return false
+}
+
+// avcC of parameter sets that follow each other in `d`; `sizes` has those of `first` sets of the kind SPS, then those of PPS.
+fn avc_record(d: [u8], sizes: [int], first: int) -> [u8] {
+	let out: [u8] = []
+	if first==0||first>=len(sizes)||sizes[0]<4 { return out }
+	for x in [1, int(d[1]), int(d[2]), int(d[3]), 0xFF, 0xE0|first&31] { push(out, x) }
+	var at = 0
+	for i in 0..len(sizes) {
+		if i==first { push(out, len(sizes)-first&255) }
+		push(out, sizes[i]>>8&255)
+		push(out, sizes[i]&255)
+		_copy(d, at, sizes[i], out)
+		at += sizes[i]
+	}
+	let profile = int(d[1])
+	if profile==100||profile==110||profile==122||profile==144 {
+		for x in [0xFD, 0xF8, 0xF8, 0] { push(out, x) } // 4:2:0, 8 bits for light and colour
+	}
+	return out
+}
+
+value struct CodedPicture {
+	width: int // what is shown
+	height: int
+	coded_width: int
+	coded_height: int
+	profile: int
+	level: int
+	chroma: int // 0 none, 1 4:2:0, 2 4:2:2, 3 4:4:4
+	depth: int
+	primaries: int // codes of ITU-T H.273, 2: not said
+	transfer: int
+	matrix: int
+	coloured: bool
+	full: bool // range
+}
+
+fn _picture() -> CodedPicture {
+	return CodedPicture { width: 0, height: 0, coded_width: 0, coded_height: 0, profile: 0, level: 0, chroma: 1, depth: 8, primaries: 2, transfer: 2, matrix: 2, coloured: false, full: false }
+}
+
+fn _skip_scaling(b: Bits, size: int) {
+	var last: long = 8
+	var next: long = 8
+	for i in 0..size {
+		if !b.ok { return }
+		if next!=0 { next = (last+_se(b)+256)%256 }
+		if next!=0 { last = next }
+	}
+}
+
+// What is left of a side after the window cuts parts of `unit` off; 0 if nothing is.
+fn _cut(side: int, one, two: long, unit: int) -> int {
+	return int(max(long(side)-(one+two)*unit, 0))
+}
+
+fn avc_picture(unit: [u8]) -> CodedPicture? {
+	if len(unit)<4||avc_kind(unit[0])!=7 { return none }
+	let b = _bits(plain(unit[1..]))
+	var p = _picture()
+	p.profile = int(_u(b, 8))
+	_skip(b, 8)
+	p.level = int(_u(b, 8))
+	_ue(b)
+	var apart = false
+	if contains([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135], p.profile) {
+		let chroma = _ue(b)
+		if chroma>3 { return none }
+		p.chroma = int(chroma)
+		if chroma==3 { apart = _flag(b) }
+		let depth = _ue(b)+8
+		if depth>16 { return none }
+		p.depth = int(depth)
+		_ue(b)
+		_u(b, 1)
+		if _flag(b) {
+			for i in 0..(p.chroma!=3 ? 8 : 12) {
+				if b.ok&&_flag(b) { _skip_scaling(b, i<6 ? 16 : 64) }
+			}
+		}
+	}
+	_ue(b)
+	let order = _ue(b)
+	if order==0 {
+		_ue(b)
+	} else if order==1 {
+		_u(b, 1)
+		_se(b)
+		_se(b)
+		let n = _ue(b)
+		if n>255 { return none }
+		for i in 0..int(n) {
+			if b.ok { _se(b) }
+		}
+	} else if order!=2 {
+		return none
+	}
+	_ue(b)
+	_u(b, 1)
+	let wide = _ue(b)+1
+	let high = _ue(b)+1
+	let whole = _flag(b) // no half pictures
+	if !whole { _u(b, 1) }
+	_u(b, 1)
+	let cut = _window(b)
+	if !b.ok||wide>2048||high>2048 { return none }
+	let fields = whole ? 1 : 2
+	p.coded_width = int(wide)*16
+	p.coded_height = int(high)*16*fields
+	let chroma = apart ? 0 : p.chroma
+	p.width = _cut(p.coded_width, cut[0], cut[1], chroma==1||chroma==2 ? 2 : 1)
+	p.height = _cut(p.coded_height, cut[2], cut[3], (chroma==1 ? 2 : 1)*fields)
+	if p.width==0||p.height==0 { return none }
+	if _flag(b) {
+		if _flag(b)&&_u(b, 8)==255 { _u(b, 32) }
+		if _flag(b) { _u(b, 1) }
+		if _flag(b) {
+			_u(b, 3)
+			p.full = _flag(b)
+			if _flag(b) {
+				p.coloured = true
+				p.primaries = int(_u(b, 8))
+				p.transfer = int(_u(b, 8))
+				p.matrix = int(_u(b, 8))
+			}
+		}
+	}
+	return b.ok ? p : none
+}
+
+// Left, right, top and bottom of what is not shown.
+fn _window(b: Bits) -> [long] {
+	let out: [long] = [0, 0, 0, 0]
+	if _flag(b) {
+		for i in 0..4 { out[i] = _ue(b) }
+	}
+	return out
+}
+
+fn hevc_picture(unit: [u8]) -> CodedPicture? {
+	if len(unit)<6||hevc_kind(unit[0])!=33 { return none }
+	let b = _bits(plain(unit[2..]))
+	var p = _picture()
+	_u(b, 4)
+	let layers = int(_u(b, 3))
+	_u(b, 4)
+	p.profile = int(_u(b, 5))
+	_skip(b, 80)
+	p.level = int(_u(b, 8))
+	var more = 0 // bits of the layers
+	for i in 0..layers {
+		if _flag(b) { more += 88 }
+		if _flag(b) { more += 8 }
+	}
+	if layers>0 { _u(b, 2*(8-layers)) }
+	_skip(b, more)
+	_ue(b)
+	let chroma = _ue(b)
+	if chroma>3 { return none }
+	p.chroma = int(chroma)
+	let apart = chroma==3&&_flag(b)
+	let wide = _ue(b)
+	let high = _ue(b)
+	let cut = _window(b)
+	let depth = _ue(b)+8
+	if !b.ok||wide==0||high==0||wide>16888||high>16888||depth>16 { return none }
+	p.depth = int(depth)
+	p.coded_width = int(wide)
+	p.coded_height = int(high)
+	let shown = apart ? 0 : p.chroma
+	p.width = _cut(p.coded_width, cut[0], cut[1], shown==1||shown==2 ? 2 : 1)
+	p.height = _cut(p.coded_height, cut[2], cut[3], shown==1 ? 2 : 1)
+	return p.width>0&&p.height>0 ? p : none
+}
+
+// Whether the colours are those of BT.709, not BT.601. What the video does not say follows from its size, as in players.
+fn is_709(matrix, height: int) -> bool {
+	return matrix==1||matrix!=5&&matrix!=6&&height>576
+}
+
+let RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350]
+
+value struct AacSound {
+	kind: int // 2 AAC-LC, 5 SBR, 29 PS
+	rate: int
+	channels: int
+}
+
+fn _aac_kind(b: Bits) -> int {
+	let kind = int(_u(b, 5))
+	return kind==31 ? 32+int(_u(b, 6)) : kind
+}
+
+fn _aac_rate(b: Bits) -> int {
+	let i = int(_u(b, 4))
+	return i==15 ? int(_u(b, 24)) : i<13 ? RATES[i] : 0
+}
+
+fn aac(c: [u8]) -> AacSound? {
+	let b = _bits(c)
+	var a = AacSound { kind: _aac_kind(b), rate: 0, channels: 0 }
+	a.rate = _aac_rate(b)
+	a.channels = int(_u(b, 4))
+	if a.channels==7 { a.channels = 8 }
+	if a.kind==5||a.kind==29 {
+		// the rate that comes out follows
+		let rate = _aac_rate(b)
+		if rate!=0 { a.rate = rate }
+		if a.kind==29 { a.channels = 2 }
+		a.kind = _aac_kind(b)
+	}
+	return b.ok&&a.kind>0&&a.rate>0&&a.channels>0 ? a : none
+}
+
+// Nothing for a rate that has no number of its own.
+fn aac_record(kind, rate, channels: int) -> [u8] {
+	let i = find(RATES, rate)
+	if i<0 { return [] }
+	let v = (kind&31)<<11|i<<7|(channels&15)<<3
+	return [v>>8, v&255]
+}
+
+// The descriptor of an esds box around an AudioSpecificConfig.
+fn esds(c: [u8]) -> [u8] {
+	let out: [u8] = []
+	_tag(out, 3, 26+len(c))
+	for i in 0..3 { push(out, 0) }
+	_tag(out, 4, 18+len(c))
+	push(out, 0x40) // sound of MPEG-4
+	push(out, 0x15) // a stream of sound
+	for i in 0..11 { push(out, 0) } // size of the buffer and bits a second are not known
+	_tag(out, 5, len(c))
+	_copy(c, 0, len(c), out)
+	return out
+}
+
+fn _tag(out: [u8], tag, size: int) {
+	push(out, tag)
+	for i in [3, 2, 1] { push(out, size>>(7*i)&127|128) }
+	push(out, size&127)
+}
+
+// The name of the format of RFC 6381, such as avc1.64001f and hvc1.1.6.L93.B0.
+fn name(c: [u8], hevc: bool) -> str {
+	if !hevc { return len(c)<4 ? "" : "avc1."+_hex2(c[1])+_hex2(c[2])+_hex2(c[3]) }
+	if len(c)<13 { return "" }
+	let space = c[1]>>6
+	let fits = _be(c, 2, 4)
+	var turned: long = 0
+	for i in 0..32 { turned = turned<<1|(fits>>i&1) }
+	var out = "hvc1."+(space>0 ? ["A", "B", "C"][space-1] : "")
+	out += $"{c[1]&31}.{hex(turned)}.{c[1]>>5&1==1 ? "H" : "L"}{c[12]}"
+	var last = 11
+	while last>=6&&c[last]==0 { last-- }
+	for i in 6..last+1 { out += "."+hex(long(c[i])) }
+	return out
+}
+
+fn _hex2(x: int) -> str {
+	return (x<16 ? "0" : "")+hex(long(x))
+}
+
+fn hex(x: long) -> str {
+	let digits = "0123456789abcdef"
+	return x<16 ? digits[int(x)..int(x)+1] : hex(x/16)+digits[int(x%16)..int(x%16)+1]
+}
+
+test "units" {
+	let d: [u8] = [0, 0, 0, 2, 0x65, 9, 0, 0, 0, 1, 0x41]
+	assert join(map(units(d, 4), x => str(x)), " ")=="1 4 2 10 1"&&key_picture(d, 4, false)
+	let s = to_stream(d, units(d, 4)[1..])
+	assert join(map(stream_units(s), x => str(x)), " ")=="4 2 10 1"
+	assert to_picture(s, false, array(len(s)*2, 0))==len(d)&&units(d[1..], 4)[0]==0
+}
+
+test "sound" {
+	let c = aac_record(2, 48000, 2)
+	let a = aac(c)??AacSound { kind: 0, rate: 0, channels: 0 }
+	assert a.kind==2&&a.rate==48000&&a.channels==2&&len(aac_record(2, 12345, 2))==0&&len(esds(c))==33
+	assert name([1, 0x64, 0, 0x1F], false)=="avc1.64001f"&&hex(255)=="ff"
+}

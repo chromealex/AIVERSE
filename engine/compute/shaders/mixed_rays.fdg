@@ -1,0 +1,273 @@
+// The lighting that mixes rays on the screen, through distances and of the hardware (what to trace with: engine/fledge/probes.fdg): which rays to ask
+// for and what the answers mean. No textures.
+// shaders.py: fuse = fuse
+// shaders.py: one_distance = one_distance
+// shaders.py: hardware_answers = hardware_answers
+// shaders.py: light_of = light_of
+// shaders.py: contacts = contacts
+// shaders.py: soft_contacts = contacts: soft
+// shaders.py: sent_on = sent_on
+
+struct Counts { counts: uvec4 }
+
+struct Params {
+	counts: uvec4
+	settings: vec4
+}
+
+// What one kind of ray knows. range: nearest and farthest place of the hit. flags: known, blocked, the range is right, wrong.
+struct Answer {
+	range: vec4
+	flags: uvec4
+}
+
+struct Ray {
+	from_far: vec4
+	way_near: vec4
+}
+
+// A hit of the hardware: distance; 1 hit or 2 free.
+struct Hit {
+	place: vec4
+	status: uvec4
+}
+
+const SOFT = feature("soft") // many rays to one light
+
+fn huge() -> float { return 340282300000000000000000000000000000000.0 }
+
+fn light_right(c: vec4) -> bool {
+	return c.x>=0.0&&c.y>=0.0&&c.z>=0.0&&c.x<huge()&&c.y<huge()&&c.z<huge()&&c.w>0.0&&c.w<=1.0
+}
+
+// One answer of four kinds of rays; if they do not agree it is wrong.
+@compute(64)
+fn fuse(@builtin(global_invocation_id) id: uvec3, answers, out: [Answer], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	var blocked = false
+	var clear = false
+	var nearest = false
+	var wrong = false
+	var low = float(0.0)
+	var high = float(0.0)
+	for j in u32(0)..4 {
+		let a = answers[i*4+j]
+		if a.flags.w!=0 {
+			wrong = true
+			continue
+		}
+		if a.flags.x!=1||a.flags.y>1 { continue }
+		if a.flags.y==0 {
+			clear = true
+			continue
+		}
+		blocked = true
+		if a.flags.z==1&&a.range.x>=0.0&&a.range.y>=a.range.x&&a.range.y<=100000000000000000000.0 {
+			if nearest {
+				low = max(low, a.range.x)
+				high = min(high, a.range.y)
+				if low>high { wrong = true }
+			} else {
+				low = a.range.x
+				high = a.range.y
+				nearest = true
+			}
+		}
+	}
+	var range = vec4(0.0)
+	var flags = uvec4(0)
+	if wrong||blocked&&clear {
+		flags.w = 1
+	} else if blocked {
+		flags = uvec4(1, 1, select(u32(0), u32(1), nearest), 0)
+		if nearest { range = vec4(low, high, 0.0, 0.0) }
+	} else if clear {
+		flags.x = 1
+	}
+	out[i].range = range
+	out[i].flags = flags
+}
+
+// One distance instead of a range that is not longer than settings.x.
+@compute(64)
+fn one_distance(@builtin(global_invocation_id) id: uvec3, answers, out: [Answer], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let a = answers[i]
+	var range = vec4(0.0)
+	var flags = uvec4(0)
+	if a.flags.w!=0 {
+		flags.w = 1
+	} else if a.flags.x==1&&a.flags.y<=1 {
+		flags = uvec4(1, a.flags.y, 0, 0)
+		if a.flags.y==1&&a.flags.z==1&&a.range.x>=0.0&&a.range.y>=a.range.x&&a.range.y<=100000000000000000000.0&&a.range.y-a.range.x<=params.settings.x {
+			range.x = a.range.x+(a.range.y-a.range.x)*0.5
+			flags.z = 1
+		}
+	}
+	out[i].range = range
+	out[i].flags = flags
+}
+
+// The answers of the hardware for `fuse`. counts: rays, 1 if they are right, 1 if a hit is the nearest; settings.x: error.
+@compute(64)
+fn hardware_answers(@builtin(global_invocation_id) id: uvec3, hits: [Hit], rays: [Ray], out: [Answer], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	for j in u32(0)..4 {
+		if j!=1 {
+			out[i*4+j].range = vec4(0.0)
+			out[i*4+j].flags = uvec4(0)
+		}
+	}
+	var range = vec4(0.0)
+	var flags = uvec4(0)
+	if params.counts.y==1 {
+		let t = hits[i].place.x
+		let state = hits[i].status.x
+		let far = rays[i].from_far.w
+		if state==1&&t>=rays[i].way_near.w&&t<=far&&far>0.0&&far<=1000000.0 {
+			flags = uvec4(1, 1, params.counts.z, 0)
+			if params.counts.z==1 { range = vec4(max(0.0, t-params.settings.x), min(far, t+params.settings.x), 0.0, 0.0) }
+		} else if state==2&&params.counts.z==1 {
+			flags.x = 1
+		}
+	}
+	out[i*4+1].range = range
+	out[i*4+1].flags = flags
+}
+
+struct Lit {
+	screen, cache, sky: vec4
+	known: uvec4 // by the ray on the screen: known, blocked, its colour is right
+}
+
+struct LitOut {
+	light: vec4
+	state: uvec4 // known, blocked, source (1 screen, 2 cache, 3 sky), they do not agree
+}
+
+@compute(64)
+fn light_of(@builtin(global_invocation_id) id: uvec3, inputs: [Lit], distances: [Answer], out: [LitOut], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let a = inputs[i]
+	let b = distances[i].flags
+	let near = a.known.x==1
+	let far = b.x==1
+	let near_blocked = a.known.y==1
+	let wrong = near&&far&&near_blocked!=(b.y==1)
+	let known = (near||far)&&!wrong
+	let blocked = known&&(near&&near_blocked||!near&&b.y==1)
+	var light = vec4(0.0)
+	var source = u32(0)
+	if !wrong&&near&&near_blocked&&a.known.z==1&&light_right(a.screen) {
+		light = a.screen
+		source = 1
+	} else if light_right(a.cache) {
+		light = a.cache
+		source = 2
+	} else if known&&!blocked&&light_right(a.sky) {
+		light = a.sky
+		source = 3
+	}
+	out[i].light = light
+	out[i].state = uvec4(select(u32(0), u32(1), known), select(u32(0), u32(1), blocked), source, select(u32(0), u32(1), wrong))
+}
+
+struct Receiver {
+	place: vec4 // w: how far a shadow may come from
+	normal: vec4 // w: how far from the surface the ray begins
+	light: vec4 // a way (mode 0) or a place (mode 1); w: its radius
+	settings: vec4 // x: how near the ray ends
+	mode: uvec4
+}
+
+fn receiver_right(s: Receiver, long: float) -> bool {
+	let edge = float(1000000.0)
+	return s.mode.x<=1&&long>0.0&&long<huge()&&s.place.w>0.0&&s.place.w<=edge&&s.normal.w>=0.0&&s.normal.w<s.place.w&&
+		s.settings.x>0.0&&s.settings.x<s.place.w&&abs(s.place.x)<=edge&&abs(s.place.y)<=edge&&abs(s.place.z)<=edge&&
+		abs(s.light.x)<=edge&&abs(s.light.y)<=edge&&abs(s.light.z)<=edge
+}
+
+// Rays to the light for shadows of things that touch; `soft`: counts.y rays to places on it, counts.z is the frame.
+@compute(64)
+fn contacts(@builtin(global_invocation_id) id: uvec3, receivers: [Receiver], rays: [Ray], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	var own = i
+	if SOFT { own = i/params.counts.y }
+	let s = receivers[own]
+	var from_far = vec4(0.0)
+	var way_near = vec4(0.0)
+	let long = length(s.normal.xyz)
+	if receiver_right(s, long) {
+		let n = s.normal.xyz/long
+		let o = s.place.xyz+n*s.normal.w
+		let lamp = s.mode.x!=0
+		var d = select(s.light.xyz, s.light.xyz-o, lamp)
+		let far = length(d)
+		if far>0.0&&far<huge() {
+			d = d/far
+			var limit = select(s.place.w, min(s.place.w, far-s.settings.x), lamp)
+			var right = true
+			if SOFT {
+				let radius = s.light.w
+				right = radius>=0.0&&radius<=100000.0&&(lamp||radius<=1.0)
+				if right {
+					let axis = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), abs(d.z)<0.999)
+					let t = normalize(cross(axis, d))
+					let b = cross(d, t)
+					let j = i%params.counts.y
+					var seed = own^(params.counts.z*2654435769)
+					seed = (seed^(seed>>16))*2146121005
+					seed = seed^(seed>>15)
+					let phi = 6.28318530718*(float(seed>>8)/16777216.0+float(j)*0.61803398875)
+					let rho = sqrt((float(j)+0.5)/float(params.counts.y))*radius
+					let aside = (t*cos(phi)+b*sin(phi))*rho
+					if lamp {
+						let target = s.light.xyz+aside-o
+						let l = length(target)
+						d = target/max(l, 0.00000000000000000001)
+						limit = min(s.place.w, l-s.settings.x)
+					} else {
+						d = normalize(d+aside)
+					}
+				}
+			}
+			if right&&dot(n, d)>0.0&&limit>s.settings.x {
+				from_far = vec4(o, limit)
+				way_near = vec4(d, s.settings.x)
+			}
+		}
+	}
+	rays[i].from_far = from_far
+	rays[i].way_near = way_near
+}
+
+fn shares_right(c: vec4) -> bool { return c.x>=0.0&&c.x<=1.0&&c.y>=0.0&&c.y<=1.0&&c.z>=0.0&&c.z<=1.0&&c.w>=0.0&&c.w<=1.0 }
+
+struct Surface {
+	base: vec4 // w: metal
+	glow: vec4
+	direct, before: vec4 // light that falls on it, w: how sure
+	right: uvec4 // the surface, `direct`, `before`
+}
+
+// The light that a surface sends on evenly. settings: share of the bounced light of the frame before, greatest value.
+@compute(64)
+fn sent_on(@builtin(global_invocation_id) id: uvec3, surfaces: [Surface], out: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = surfaces[i]
+	let cap = params.settings.y
+	var light = vec4(0.0)
+	if s.right.x==1&&s.right.y==1&&light_right(s.direct)&&shares_right(s.base)&&
+		s.glow.x>=0.0&&s.glow.y>=0.0&&s.glow.z>=0.0&&s.glow.x<=cap&&s.glow.y<=cap&&s.glow.z<=cap {
+		var falls = min(s.direct.xyz, vec3(cap))
+		if s.right.z==1&&light_right(s.before) { falls += min(s.before.xyz, vec3(cap))*params.settings.x }
+		light = vec4(min(s.glow.xyz+s.base.xyz*(1.0-s.base.w)*(falls*0.31830988618), vec3(cap)), s.direct.w)
+	}
+	out[i] = light
+}

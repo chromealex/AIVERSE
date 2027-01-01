@@ -4,7 +4,7 @@
 // directed graph, on the shared BestFirstSearch.h loop.
 // Graphs own walkability/edges, solvers own searches.
 // Fixed integer costs; deterministic tie breaks by node ID.
-// GPU twin of the distances and flow: GpuGraphSearch.h.
+// GPU twin of the distances and flow: engine/compute/shaders/graph_field.fdg.
 #include "BestFirstSearch.h"
 #include <algorithm>
 #include <cstddef>

@@ -1,0 +1,134 @@
+// When do moving boxes touch each other and boxes that stand still (spatial/contacts of the Fledge package on the CPU)? Times
+// are exact fractions of the step.
+use wide
+
+const DEPTH = 160 // of the stack
+
+struct Node {
+	low: ivec4
+	high: ivec4
+	info: uvec4 // first thing, how many, first child, how many
+}
+
+struct Thing {
+	low: ivec4
+	high: ivec4
+	info: uvec4 // x: its number
+}
+
+struct Mover {
+	low: ivec4
+	high: ivec4
+	way: ivec4
+}
+
+struct Params {
+	info: uvec4 // movers, contacts at most for each, the root of the movers and that of the others or 0xffffffff
+}
+
+value struct Ratio {
+	negative: bool
+	top: u32
+	bottom: u32
+}
+
+value struct Touch {
+	hit: bool
+	time: Ratio
+}
+
+fn before(a, b: Ratio) -> bool {
+	if a.negative!=b.negative { return a.negative }
+	let l = wide.product_u32(a.top, b.bottom)
+	let r = wide.product_u32(b.top, a.bottom)
+	if a.negative { return wide.below(r, l) }
+	return wide.below(l, r)
+}
+
+// (x-y)/way
+fn ratio(x, y, way: int) -> Ratio { return Ratio { negative: x!=y&&(x<y)!=(way<0), top: u32(abs(x-y)), bottom: u32(abs(way)) } }
+
+fn meet(a_low, a_high, b_low, b_high: ivec4) -> bool {
+	return a_low.x<=b_high.x&&b_low.x<=a_high.x&&a_low.y<=b_high.y&&b_low.y<=a_high.y&&a_low.z<=b_high.z&&b_low.z<=a_high.z
+}
+
+fn touch(low, high, way, to_low, to_high: ivec4) -> Touch {
+	var enter = Ratio { negative: false, top: u32(0), bottom: u32(1) }
+	var leave = Ratio { negative: false, top: u32(1), bottom: u32(1) }
+	for a in 0..3 {
+		let w = way[a]
+		if w==0 {
+			if low[a]>to_high[a]||high[a]<to_low[a] { return Touch { hit: false, time: enter } }
+			continue
+		}
+		let first = ratio(to_low[a], high[a], w)
+		let last = ratio(to_high[a], low[a], w)
+		if w<0 {
+			if before(enter, last) { enter = last }
+			if before(first, leave) { leave = first }
+		} else {
+			if before(enter, first) { enter = first }
+			if before(last, leave) { leave = last }
+		}
+		if before(leave, enter) { return Touch { hit: false, time: enter } }
+	}
+	return Touch { hit: true, time: enter }
+}
+
+// A row for each mover: how many contacts, then {the other, 1 if it stands still and 2 for a time below 0, time as a fraction}.
+@compute(64)
+fn contacts(@builtin(global_invocation_id) id: uvec3, nodes: [Node], children: [u32], things: [Thing], movers: [Mover], rows: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = movers[i].low
+	let high = movers[i].high
+	let way = movers[i].way
+	let swept_low = min(low, low+way)
+	let swept_high = max(high, high+way)
+	let most = params.info.y
+	let row = i*(1+most*4)
+	var count = u32(0)
+	for still in 0..2 {
+		let root = select(params.info.z, params.info.w, still==1)
+		if root==4294967295 { continue }
+		var stack = array(160, u32(0))
+		stack[0] = root
+		var top = 1
+		while top>0 {
+			top -= 1
+			let node = stack[top]
+			if !meet(nodes[node].low, nodes[node].high, swept_low, swept_high) { continue }
+			let info = nodes[node].info
+			for j in int(info.x)..int(info.x+info.y) {
+				if !meet(things[j].low, things[j].high, swept_low, swept_high) { continue }
+				let other = things[j].info.x
+				var to_low = things[j].low
+				var to_high = things[j].high
+				var by = way
+				if still==0 {
+					if other<=i { continue }
+					to_low = movers[other].low
+					to_high = movers[other].high
+					by = way-movers[other].way
+				}
+				let t = touch(low, high, by, to_low, to_high)
+				if !t.hit { continue }
+				if count<most {
+					let at = row+1+count*4
+					rows[at] = other
+					rows[at+1] = u32(still)|select(u32(0), u32(2), t.time.negative)
+					rows[at+2] = t.time.top
+					rows[at+3] = t.time.bottom
+				}
+				count += 1
+			}
+			for c in 0..int(info.w) {
+				if top<DEPTH {
+					stack[top] = children[info.z+info.w-1-u32(c)]
+					top += 1
+				}
+			}
+		}
+	}
+	rows[row] = count
+}

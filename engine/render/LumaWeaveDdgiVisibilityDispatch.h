@@ -1,14 +1,13 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiVisibility.h"
 #include "LumaWeaveDdgiIrradianceDispatch.h"
 #include <cmath>
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiVisibilityPipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiVisibilitySource(true),g=ddgiVisibilitySource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();
- desc.label="DDGI visibility";desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;
- return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::intoDistances(),"DDGI visibility");
 }
 inline gfx::TextureHandle allocateDdgiVisibility(gfx::Device& d,const DdgiAtlasLayout& a,uint64_t budget){
  if(!validDdgiAtlas(a)||a.bytes>budget||!d.gpuHealthy())return {};

@@ -1,0 +1,192 @@
+// Ray tracing on a graphics device (gpu.fdg), tables of textures without bindings, draws that a kernel writes down.
+use gpu
+use gpu_draw
+
+extern fn _words(door: ptr, op: int, a, b: long, data: [u32], bytes: long) -> long = "nemi_gpu_data"
+extern fn _icb(door: ptr, op: int, row: [long], words: [u32], data: [f32], bytes: long) -> long = "nemi_gpu_two"
+
+// They go on after those of gpu_draw.fdg.
+const CREATE_BOTTOM = 128
+const CREATE_TOP = 129
+const BUILD_TOP = 130
+const REFIT_BOTTOM = 131
+const COMPACT_BOTTOM = 132
+const DESTROY_ACCEL = 133
+const ACCEL_INFO = 134
+const RAY_STATS = 135
+const BIND_ACCEL = 136
+const CREATE_TABLE = 137
+const WRITE_TABLE = 138
+const DESTROY_TABLE = 139
+const BIND_TABLE = 140
+
+// How a structure is built, added up.
+const FAST_TRACE = 1
+const FAST_BUILD = 2
+const UPDATES = 4 // can be fitted again in its place
+const COMPACTS = 8
+
+// Triangles from buffers on the GPU: positions of three floats, indices from the first vertex of the range.
+struct Geometry {
+	vertices: int
+	vertices_at: long
+	stride: int
+	vertex_count: long
+	indices: int
+	indices_at: long
+	index_type: int
+	index_count: long
+	opaque: bool // false: a shader looks at each hit
+}
+
+fn _geometries(list: [Geometry], flags: int, limit: long) -> [long] {
+	let cells: [long] = [len(list), flags, limit]
+	for t in list {
+		push(cells, gpu.pair(t.vertices, t.indices))
+		push(cells, t.vertices_at)
+		push(cells, t.vertex_count)
+		push(cells, t.indices_at)
+		push(cells, t.index_count)
+		push(cells, gpu.pair(t.stride, t.index_type))
+		push(cells, gpu.yes(t.opaque))
+	}
+	return cells
+}
+
+// Written down in this frame. `limit`: bytes that the one build may take, 0 for any.
+fn create_bottom(g: gpu.Gpu, list: [Geometry], flags: int, limit: long, label: str) -> int {
+	return int(gpu.make(g.door, CREATE_BOTTOM, 0, _geometries(list, flags, limit), gpu.nothing(), 0, label))
+}
+
+// After the positions changed; the list must have the same shape.
+fn refit_bottom(g: gpu.Gpu, accel: int, list: [Geometry], flags: int) -> bool {
+	return gpu.row(g.door, REFIT_BOTTOM, accel, 0, _geometries(list, flags, 0))!=0
+}
+
+// False while the build is not done, or when there is nothing to do.
+fn compact_bottom(g: gpu.Gpu, accel: int) -> bool {
+	return gpu.ask(g.door, COMPACT_BOTTOM, accel, 0)!=0
+}
+
+fn create_top(g: gpu.Gpu, instances: long, flags: int, limit: long, label: str) -> int {
+	return int(gpu.make(g.door, CREATE_TOP, 0, [instances, flags, limit], gpu.nothing(), 0, label))
+}
+
+// An instance as AccelInstance has it: three rows of four floats, then what it is.
+const INSTANCE_WORDS = 15
+
+fn put_instance(to: [u32], i: int, rows: [f32], user, mask, flags, bottom: int) {
+	let at = INSTANCE_WORDS*i
+	for k in 0..12 { to[at+k] = gpu.bits(rows[k]) }
+	to[at+12] = user
+	to[at+13] = mask|flags<<8
+	to[at+14] = bottom
+}
+
+// `instances` has INSTANCE_WORDS for each. `refit`: as many as before, of the same structures.
+fn build_top(g: gpu.Gpu, accel: int, instances: [u32], count: int, refit: bool) -> bool {
+	assert INSTANCE_WORDS*count<=len(instances)
+	return _words(g.door, BUILD_TOP, accel, gpu.pair(count, gpu.yes(refit)), instances, 4*long(INSTANCE_WORDS*count))!=0
+}
+
+fn destroy_accel(g: gpu.Gpu, accel: int) {
+	gpu.ask(g.door, DESTROY_ACCEL, accel, 0)
+}
+
+const EMPTY = 0 // AccelState
+const ENCODED = 1
+const BUILT = 2
+const COMPACTED = 3
+const FAILED = 4
+
+struct AccelInfo {
+	top: bool
+	state: int
+	bytes: long
+	scratch: long
+	uncompacted: long
+	primitives: long
+	fence: long // of the last build
+	initial: long
+}
+
+fn accel_info(g: gpu.Gpu, accel: int) -> AccelInfo? {
+	let to: [long] = array(8, 0)
+	if gpu.answer(g.door, ACCEL_INFO, accel, 0, to, 64)==0 { return none }
+	return AccelInfo { top: to[0]!=0, state: int(to[1]), bytes: to[2], scratch: to[3], uncompacted: to[4], primitives: to[5], fence: to[6], initial: to[7] }
+}
+
+// Structures of triangles and of instances; builds, compactions, builds and refits of instances, refits of triangles, refused; bytes of
+// structures, scratch and instances.
+fn ray_stats(g: gpu.Gpu) -> [long] {
+	let to: [long] = array(11, 0)
+	gpu.answer(g.door, RAY_STATS, 0, 0, to, 88)
+	return to
+}
+
+// For the kernel that runs; slot 0 is the scene.
+fn bind_accel(g: gpu.Gpu, slot, accel: int) -> bool {
+	return gpu.ask(g.door, BIND_ACCEL, slot, accel)!=0
+}
+
+// ---- tables of textures
+
+fn create_table(g: gpu.Gpu, textures: int, label: str) -> int {
+	return int(gpu.make(g.door, CREATE_TABLE, textures, [], gpu.nothing(), 0, label))
+}
+
+// From entry `first` on; 0 takes a texture out. Only entries that no work on the GPU reads.
+fn write_table(g: gpu.Gpu, table, first: int, textures: [u32]) -> bool {
+	return _words(g.door, WRITE_TABLE, table, first, textures, 4*long(len(textures)))!=0
+}
+
+fn destroy_table(g: gpu.Gpu, table: int) {
+	gpu.ask(g.door, DESTROY_TABLE, table, 0)
+}
+
+fn bind_table(g: gpu.Gpu, table: int) -> bool {
+	return gpu.ask(g.door, BIND_TABLE, table, 0)!=0
+}
+
+// ---- draws written down by a kernel (Metal)
+
+const SAME = 0 // all draws have the material of the pass
+const VIRTUAL = 1 // GpuIcbVirtualMaterial for each
+const PBR = 2 // GpuIcbPbrMaterial
+
+// Words of a material: atlas, table of pages, coverage; four floats of it; whether it has these, whether it has the rest; six textures;
+// 36 floats; how many textures of a graph, and four of them. PBR takes the same words and leaves the first nine alone.
+const MATERIAL_WORDS = 56
+
+struct Icb {
+	arguments: int // buffer of the numbers of the draws
+	vertices: int
+	indices: int
+	slots: [u32] // which of the arguments each draw takes
+	rows: [f32] // of the instances, 36 for each draw
+	kind: int
+	materials: [u32]
+}
+
+// Before a pass. A token for this frame, 0 when it cannot.
+fn prepare_icb(g: gpu.Gpu, d: Icb) -> long {
+	let words = d.slots[..]
+	if d.kind!=SAME {
+		assert len(d.materials)==MATERIAL_WORDS*len(d.slots)
+		for w in d.materials { push(words, w) }
+	}
+	return _icb(g.door, gpu_draw.ICB_PREPARE, [d.arguments, d.vertices, d.indices, len(d.slots), d.kind], words, d.rows, 4*long(len(d.rows)))
+}
+
+fn finish_icb(g: gpu.Gpu) {
+	gpu.ask(g.door, gpu_draw.ICB_FINISH, 0, 0)
+}
+
+fn run_icb(g: gpu.Gpu, token: long) -> bool {
+	return gpu.ask(g.door, gpu_draw.ICB_RUN, token, 0)!=0
+}
+
+// Bytes of instances that were copied for it in this frame.
+fn icb_bytes(g: gpu.Gpu) -> long {
+	return gpu.ask(g.door, gpu_draw.ICB_BYTES, 0, 0)
+}

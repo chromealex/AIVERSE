@@ -1,0 +1,133 @@
+// The window, input, clipboard, permissions, speech, gamepads and haptics of macOS and iOS. A library of its own, since no other system can link it.
+// Who calls it: engine/platform/{macos,ios,apple}/*.cpp (docs/fledge/media.md).
+use apple/ar as ar
+use apple/haptics as haptics
+use apple/http as http
+use apple/mac as mac
+use apple/phone as phone
+use apple/plugins as plugins
+use apple/small as small
+
+// Opens the window and does not come back: the program ends inside. The callbacks are those of mac.Host; `wish` gives mac.WIDTH and so on.
+@export(nemi_apple_fdg_mac_run) fn mac_run(
+	presence: int,
+	configure: fn(),
+	wish: fn(int) -> f64,
+	opened: fn(ptr, ptr),
+	sized: fn(f64, f64, f64),
+	happened: fn(int, f32, f32, f32, f32, long, int),
+	file: fn(str),
+	edges: fn(f64, f64, f64, f64),
+	filled: fn(bool),
+	ended: fn() -> bool,
+	turn, stop, left, closed: fn()
+) { mac.run(presence, mac.Host { configure, wish, opened, sized, happened, file, edges, filled, ended, turn, stop, left, closed }) }
+
+@export(nemi_apple_fdg_mac_title) fn mac_title(window: ptr, text: str) { mac.title(window, text) }
+
+@export(nemi_apple_fdg_mac_fill) fn mac_fill(window: ptr, on: bool) { mac.fill(window, on) }
+
+@export(nemi_apple_fdg_mac_cursor) fn mac_cursor(window: ptr, pixels: [u8], width, height, x, y: int) -> bool { return mac.cursor(window, pixels, width, height, x, y) }
+
+@export(nemi_apple_fdg_mac_lock) fn mac_lock(on: bool) -> bool { return mac.lock(on) }
+
+// The callbacks are those of phone.Host.
+@export(nemi_apple_fdg_phone_run) fn phone_run(
+	argc: int,
+	argv: ptr,
+	factor: f64,
+	laid: fn(f64, f64, f64),
+	edges: fn(f64, f64, f64, f64),
+	happened: fn(int, f32, f32, f32, f32, long, int),
+	typed: fn(str),
+	erased: fn(),
+	typing: fn() -> bool,
+	hidden: fn(),
+	keyboard: fn(f64),
+	made: fn(ptr, ptr),
+	turn, back, closed: fn()
+) -> int { return phone.run(argc, argv, factor, phone.Host { laid, edges, happened, typed, erased, typing, hidden, keyboard, made, turn, back, closed }) }
+
+@export(nemi_apple_fdg_phone_keyboard) fn phone_keyboard(view: ptr, show: bool) { phone.keyboard(view, show) }
+
+@export(nemi_apple_fdg_clipboard) fn clipboard() -> str { return small.clipboard() }
+
+@export(nemi_apple_fdg_copy_text) fn copy_text(text: str) { small.copy_text(text) }
+
+@export(nemi_apple_fdg_copy_png) fn copy_png(bytes: ptr, size: long) -> bool { return small.copy_png(bytes, size) }
+
+@export(nemi_apple_fdg_open_link) fn open_link(address: str) -> bool { return small.open_link(address) }
+
+@export(nemi_apple_fdg_content) fn content() -> str { return small.content() }
+
+@export(nemi_apple_fdg_folder) fn folder(kind: long) -> str { return small.folder(kind) }
+
+@export(nemi_apple_fdg_allowed) fn allowed(sound: bool) -> int { return small.allowed(sound) }
+
+@export(nemi_apple_fdg_ask) fn ask(sound: bool) { small.ask(sound) }
+
+@export(nemi_apple_fdg_new_speaker) fn new_speaker() -> ptr { return small.new_speaker() }
+
+@export(nemi_apple_fdg_say) fn say(speaker: ptr, text, language: str, interrupt: bool) -> bool { return small.say(speaker, text, language, interrupt) }
+
+@export(nemi_apple_fdg_hush) fn hush(speaker: ptr) { small.hush(speaker) }
+
+@export(nemi_apple_fdg_reads_screen) fn reads_screen() -> bool { return small.reads_screen() }
+
+@export(nemi_apple_fdg_read_pads) fn read_pads(buttons: [int], axes: [f32]) { small.read_pads(buttons, axes) }
+
+@export(nemi_apple_fdg_vendor) fn vendor(slot: int) -> str { return small.vendor(slot) }
+
+@export(nemi_apple_fdg_haptics) fn open_haptics() -> fn(int, int, f32, f32, f32) -> int { return haptics.open() }
+
+@export(nemi_apple_fdg_http_start) fn http_start(host: ptr) -> ptr { return http.start(host) }
+
+@export(nemi_apple_fdg_http_common) fn http_common(listener: ptr) -> ptr { return http.common(listener) }
+
+@export(nemi_apple_fdg_http_send) fn http_send(listener, common: ptr, call: long, address, method: str, headers: [str], body: ptr, size: long, seconds: f64, alone: bool) -> ptr {
+	return http.send(listener, common, call, address, method, headers, body, size, seconds, alone)
+}
+
+@export(nemi_apple_fdg_http_cancel) fn http_cancel(task: ptr) { http.cancel(task) }
+
+@export(nemi_apple_fdg_http_release) fn http_release(task: ptr) { http.release(task) }
+
+@export(nemi_apple_fdg_plugin_start) fn plugin_start(host: ptr) -> ptr { return plugins.start(host) }
+
+@export(nemi_apple_fdg_plugin_available) fn plugin_available(name: str) -> bool { return plugins.available(name) }
+
+@export(nemi_apple_fdg_plugin_call) fn plugin_call(calls: ptr, name, method: str, args: ptr, size, number: long) { plugins.call(calls, name, method, args, size, number) }
+
+@export(nemi_apple_fdg_plugin_event) fn plugin_event(plugin, event, data: ptr, tell: fn(str, str, str)) { plugins.event(plugin, event, data, tell) }
+
+@export(nemi_apple_fdg_plugin_presenter) fn plugin_presenter() -> ptr { return plugins.presenter() }
+
+@export(nemi_apple_fdg_ar_supported) fn ar_supported() -> bool { return ar.supported() }
+
+@export(nemi_apple_fdg_ar_start) fn ar_start(horizontal, vertical, light, depth: bool) -> ptr { return ar.start(horizontal, vertical, light, depth) }
+
+@export(nemi_apple_fdg_ar_stop) fn ar_stop(session: ptr) { ar.stop(session) }
+
+@export(nemi_apple_fdg_ar_poll) fn ar_poll(
+	session: ptr,
+	next: [long],
+	last: f64,
+	width, height: int,
+	row: [f32],
+	head: fn(int, int),
+	light: fn(f32, f32),
+	plane: fn(long, int, int),
+	anchor: fn(long, bool)
+) -> f64 { return ar.poll(session, next, last, width, height, row, head, ar.Tell { light, plane, anchor }) }
+
+@export(nemi_apple_fdg_ar_add) fn ar_add(session: ptr, next: [long], place: [f32]) -> long { return ar.add(session, next, place) }
+
+@export(nemi_apple_fdg_ar_remove) fn ar_remove(session: ptr, number: long) { ar.remove(session, number) }
+
+@export(nemi_apple_fdg_ar_picture) fn ar_picture(session: ptr, width, height: int, six: [f32], take: fn(ptr, ptr, int, int, int, int)) {
+	ar.picture(session, width, height, six, take)
+}
+
+@export(nemi_apple_fdg_ar_depth) fn ar_depth(session: ptr, width, height: int, six: [f32], far, sure: fn(ptr, int, int, int)) {
+	ar.depth(session, width, height, six, far, sure)
+}

@@ -1,20 +1,20 @@
+// Files, keys and what is open; the contents of a pack are read by engine/fledge/pack_file.fdg.
 #include "Pack.h"
 #include "engine/core/HashPrimitives.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 
-#include "third_party/monocypher/monocypher.h"
+#include "engine/fledge/Secrets.h"
 #include "engine/core/Obfuscate.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 
 namespace nemi::pack {
 
 namespace {
-
-uint32_t rd32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
-uint64_t rd64(const uint8_t* p) { return uint64_t(rd32(p)) | uint64_t(rd32(p + 4)) << 32; }
+using namespace fledge::detail;
 
 // 64-bit file offsets: long is 32-bit on Windows (MSVC and MinGW), so plain fseek/ftell stop at 2 GiB.
 // Other 32-bit hosts (long 32-bit) remain limited to 2 GiB packs.
@@ -63,9 +63,9 @@ private:
 
 bool fail(std::string* err, const std::string& msg) { if (err) *err = msg; return false; }
 
-// A zstd block decodes to at most ZSTD_BLOCKSIZE_MAX bytes and takes at least 3 bytes, so `stored`
-// zstd bytes can never decode to more than this. Checked before allocating a size read from the pack.
-bool zstdCanHold(uint64_t raw, uint64_t stored) { return raw / ZSTD_BLOCKSIZE_MAX <= stored / 3; }
+fl_arr_u8 bytes(const void* data, size_t size) {
+    return {static_cast<uint8_t*>(const_cast<void*>(data)), int64_t(size)};
+}
 
 } // namespace
 
@@ -78,20 +78,8 @@ std::unique_ptr<Source> openFileSource(const std::string& path) {
 std::unique_ptr<Source> memorySource(std::string bytes) { return std::make_unique<MemorySource>(std::move(bytes)); }
 
 std::string normalizePath(std::string_view p) {
-    std::string o;
-    o.reserve(p.size());
-    size_t i = 0;
-    while (i <= p.size()) {
-        size_t j = i;
-        while (j < p.size() && p[j] != '/' && p[j] != '\\') ++j;
-        std::string_view seg = p.substr(i, j - i);
-        if (!seg.empty() && seg != ".") {
-            if (!o.empty()) o += '/';
-            o += seg;
-        }
-        i = j + 1;
-    }
-    return o;
+    const ThreadMemory memory;
+    return text(nemi_fdg_pack_plain_path(given(p)));
 }
 
 uint64_t hashBytes(const void* data, size_t n) {
@@ -117,111 +105,70 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, std::string* error
 
 std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, std::string* error) {
     if (!src) { fail(error, "no source"); return nullptr; }
-    uint8_t h[kHeaderSize];
-    if (src->size() < kHeaderSize || !src->read(0, h, kHeaderSize)) { fail(error, "file too small for a pack header"); return nullptr; }
-    if (std::memcmp(h, "RPAK", 4) != 0) { fail(error, "not a .rpak file (bad magic)"); return nullptr; }
-    uint32_t version = rd32(h + 4), flags = rd32(h + 8), count = rd32(h + 12);
-    if (version != kPackVersion && version != kPackVersionSplit) { fail(error, "unsupported pack version " + std::to_string(version)); return nullptr; }
-    uint64_t tocOff = rd64(h + 16), tocStored = rd64(h + 24), tocRaw = rd64(h + 32), tocHash = rd64(h + 40);
+    uint8_t h[kHeaderSize]{};
     const uint64_t total = src->size();
-    if (tocOff > total || tocStored > total - tocOff) { fail(error, "truncated pack (TOC out of range)"); return nullptr; }
-    const bool tocSealed = (flags & kFlagTocEncrypted) != 0;
-    if (tocSealed && (!(flags & kFlagEncrypted) || tocStored < kPackMacSize)) { fail(error, "corrupt TOC (sealed TOC flags)"); return nullptr; }
-    const uint64_t tocInner = tocSealed ? tocStored - kPackMacSize : tocStored;
-    if (tocRaw < uint64_t(count) * kEntrySize || tocRaw > (uint64_t(1) << 31) || ((flags & kFlagTocZstd) && !zstdCanHold(tocRaw, tocInner))) {
-        fail(error, "corrupt TOC size"); return nullptr;
+    if (total >= kHeaderSize && !src->read(0, h, kHeaderSize)) { fail(error, "file too small for a pack header"); return nullptr; }
+    ::PackHead head{};
+    std::string reason;
+    {
+        const ThreadMemory memory;
+        reason = text(nemi_fdg_pack_read_head(bytes(h, sizeof h), int64_t(total), {&head, 1}));
     }
+    if (!reason.empty()) { fail(error, reason); return nullptr; }
+    const auto flags = uint32_t(head.flags);
+    const auto tocOff = uint64_t(head.toc_at), tocRaw = uint64_t(head.toc_raw);
+    const bool tocSealed = (flags & kFlagTocEncrypted) != 0;
 
     std::unique_ptr<Pack> p(new Pack());
-    std::string stored(size_t(tocStored), '\0');
+    std::string stored(size_t(head.toc_stored), '\0');
     if (!src->read(tocOff, stored.data(), stored.size())) { fail(error, "cannot read TOC"); return nullptr; }
     if (tocSealed) {
         // Protected build with a sealed TOC: without the key even the file list stays closed.
         if (!key) { fail(error, "protected pack: the table of contents needs the build's key"); return nullptr; }
         std::string plain;
-        if (!openBytes(*key, tocNonce(rd64(h + 48)), stored, plain)) {
+        if (!openBytes(*key, tocNonce(uint64_t(head.content)), stored, plain)) {
             fail(error, "protected pack: wrong key or tampered table of contents");
             return nullptr;
         }
         wipeString(stored);
         stored = std::move(plain);
-        tocStored = tocInner;
     }
     if (flags & kFlagTocZstd) {
         p->toc_.resize(size_t(tocRaw));
-        size_t r = ZSTD_decompress(p->toc_.data(), p->toc_.size(), stored.data(), stored.size());
-        if (ZSTD_isError(r) || r != tocRaw) { fail(error, "corrupt TOC (decompression failed)"); return nullptr; }
+        if (!fledge::unzstd(stored.data(), stored.size(), p->toc_.data(), p->toc_.size())) { fail(error, "corrupt TOC (decompression failed)"); return nullptr; }
     } else {
-        if (tocStored != tocRaw) { fail(error, "corrupt TOC size"); return nullptr; }
         p->toc_ = std::move(stored);
     }
-    if (hashBytes(p->toc_.data(), p->toc_.size()) != tocHash) { fail(error, "corrupt TOC (hash mismatch)"); return nullptr; }
+    if (hashBytes(p->toc_.data(), p->toc_.size()) != uint64_t(head.toc_hash)) { fail(error, "corrupt TOC (hash mismatch)"); return nullptr; }
 
-    const auto* t = reinterpret_cast<const uint8_t*>(p->toc_.data());
-    const size_t strBase = size_t(count) * kEntrySize, strSize = p->toc_.size() - strBase;
-    p->entries_.reserve(count);
-    for (uint32_t i = 0; i < count; ++i) {
-        const uint8_t* r = t + size_t(i) * kEntrySize;
-        Entry e;
-        e.offset = rd64(r); e.storedSize = rd64(r + 8); e.rawSize = rd64(r + 16); e.hash = rd64(r + 24);
-        uint32_t po = rd32(r + 32);
-        uint16_t pl = uint16_t(r[36] | r[37] << 8);
-        e.codec = Codec(r[38]);
-        e.chunk = version >= kPackVersionSplit ? r[39] : 0;
-        if (po > strSize || pl > strSize - po) { fail(error, "corrupt TOC (path out of range)"); return nullptr; }
-        if (e.chunk == 0 && (e.offset > total || e.storedSize > total - e.offset)) { fail(error, "truncated pack (entry data out of range)"); return nullptr; }
-        if (e.codec != Codec::Stored && e.codec != Codec::Zstd) { fail(error, "unknown codec " + std::to_string(int(e.codec))); return nullptr; }
-        if (flags & kFlagEncrypted) {
-            // Sealed payload: on-disk storedSize = inner stored size + MAC. Validate the inner size.
-            if (e.storedSize < kPackMacSize) { fail(error, "corrupt entry size"); return nullptr; }
-            uint64_t inner = e.storedSize - kPackMacSize;
-            if (e.codec == Codec::Stored ? inner != e.rawSize : !zstdCanHold(e.rawSize, inner)) { fail(error, "corrupt entry size"); return nullptr; }
-        } else if (e.codec == Codec::Stored ? e.storedSize != e.rawSize : !zstdCanHold(e.rawSize, e.storedSize)) {
-            fail(error, "corrupt entry size"); return nullptr;
-        }
-        e.path = std::string_view(p->toc_.data() + strBase + po, pl);
-        if (!p->entries_.empty() && !(p->entries_.back().path < e.path)) { fail(error, "corrupt TOC (paths not sorted)"); return nullptr; }
-        p->entries_.push_back(e);
+    std::vector<::PackEntry> rows(size_t(head.count));
+    std::vector<::PackChunk> chunks;
+    {
+        const auto toc = bytes(p->toc_.data(), p->toc_.size());
+        const ThreadMemory memory;
+        reason = text(nemi_fdg_pack_read_entries(toc, {&head, 1}, int64_t(total), {rows.data(), int64_t(rows.size())}));
+        if (reason.empty()) chunks = copiedAs<::PackChunk>(nemi_fdg_pack_read_chunks(toc, head.chunk_table));
     }
-    // v2: chunk table at the end of the raw TOC.
-    if (uint64_t ct = version >= kPackVersionSplit ? rd64(h + 56) : 0; ct) {
-        const size_t n = p->toc_.size();
-        if (ct > n || n - ct < 4) { fail(error, "corrupt chunk table"); return nullptr; }   // ct + 4 could wrap
-        uint32_t cn = rd32(t + ct);
-        size_t q = size_t(ct) + 4;
-        for (uint32_t i = 0; i < cn; ++i) {
-            if (q + 8 + 32 + 2 > n) { fail(error, "corrupt chunk table"); return nullptr; }
-            ChunkInfo c;
-            c.size = rd64(t + q);
-            std::memcpy(c.sha256.data(), t + q + 8, 32);
-            uint16_t nl = uint16_t(t[q + 40] | t[q + 41] << 8);
-            q += 42;
-            if (q + nl > n || nl == 0) { fail(error, "corrupt chunk table"); return nullptr; }
-            c.file.assign(p->toc_.data() + q, nl);
-            q += nl;
-            if (c.file.find_first_of("/\\:") != std::string::npos || c.file.find("..") != std::string::npos) {
-                fail(error, "corrupt chunk table (bad chunk name)"); return nullptr;
-            }
-            p->chunks_.push_back(std::move(c));
-        }
-        p->chunkSrc_.resize(cn);
+    if (!reason.empty()) { fail(error, reason); return nullptr; }
+    p->entries_.reserve(rows.size());
+    for (const auto& r : rows) {
+        p->entries_.push_back({std::string_view(p->toc_).substr(size_t(r.path_at), size_t(r.path_size)), uint64_t(r.offset),
+                               uint64_t(r.stored), uint64_t(r.size), uint64_t(r.content), Codec(r.codec), uint8_t(r.chunk)});
     }
-    for (auto& e : p->entries_) {
-        if (e.chunk == 0) continue;
-        if (e.chunk > p->chunks_.size()) { fail(error, "corrupt TOC (entry in unknown chunk)"); return nullptr; }
-        const ChunkInfo& c = p->chunks_[e.chunk - 1u];
-        if (e.offset < kChunkHeaderSize || e.offset > c.size || e.storedSize > c.size - e.offset) { fail(error, "corrupt TOC (entry outside its chunk)"); return nullptr; }
+    for (const auto& r : chunks) {
+        ChunkInfo& c = p->chunks_.emplace_back();
+        c.file = p->toc_.substr(size_t(r.name_at), size_t(r.name_size));
+        c.size = uint64_t(r.size);
+        std::memcpy(c.sha256.data(), p->toc_.data() + r.digest_at, c.sha256.size());
     }
-    p->contentHash_ = rd64(h + 48);
+    p->chunkSrc_.resize(chunks.size());
+    p->contentHash_ = uint64_t(head.content);
     p->flags_ = flags;
     if (flags & kFlagEncrypted) {
-        crypto_blake2b_ctx ctx;
-        crypto_blake2b_init(&ctx, 32);
-        const std::string domain = NEMI_OBF("aiverse-protect-toc-v1");
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(domain.data()), domain.size());
-        crypto_blake2b_update(&ctx, h, kHeaderSize);
-        crypto_blake2b_update(&ctx, reinterpret_cast<const uint8_t*>(p->toc_.data()), p->toc_.size());
-        crypto_blake2b_final(&ctx, p->tocDigest_.data());
+        std::string all = NEMI_OBF("aiverse-protect-toc-v1");
+        all.append(reinterpret_cast<const char*>(h), kHeaderSize).append(p->toc_);
+        fledge::blake2b(p->tocDigest_, fledge::bytesOf(all));
+        wipeString(all);
     }
     if (key) {
         p->keyMask_ = randomKey();
@@ -232,15 +179,13 @@ std::unique_ptr<Pack> Pack::open(std::unique_ptr<Source> src, const Key* key, st
     return p;
 }
 
-Pack::~Pack() { if (dctx_) ZSTD_freeDCtx(static_cast<ZSTD_DCtx*>(dctx_)); }
-
 bool checkChunkHeader(Source& src, const ChunkInfo& info, size_t index, uint64_t contentHash, std::string* error) {
-    uint8_t h[kChunkHeaderSize];
-    if (src.size() != info.size) return fail(error, info.file + ": wrong size " + std::to_string(src.size()) + " (expected " + std::to_string(info.size) + ")");
-    if (!src.read(0, h, sizeof h) || std::memcmp(h, "RPKC", 4) != 0) return fail(error, info.file + ": not a pack chunk");
-    if (rd32(h + 4) != 1 || rd32(h + 8) != index) return fail(error, info.file + ": wrong chunk index or version");
-    if (rd64(h + 16) != contentHash) return fail(error, info.file + ": belongs to another build (content hash differs)");
-    return true;
+    uint8_t h[kChunkHeaderSize]{};
+    if (src.size() == info.size && !src.read(0, h, sizeof h)) h[0] = 0;
+    const ThreadMemory memory;
+    const auto reason = text(nemi_fdg_pack_check_chunk(bytes(h, sizeof h), int64_t(src.size()), int64_t(info.size), int32_t(index),
+                                                       int64_t(contentHash), given(info.file)));
+    return reason.empty() || fail(error, reason);
 }
 
 bool Pack::chunkAttached(size_t index) const { return index >= 1 && index <= chunkSrc_.size() && chunkSrc_[index - 1] != nullptr; }
@@ -315,10 +260,9 @@ bool Pack::read(const Entry& e, std::string& out, bool verify) {
             in = staging_.data();
             inLen = staging_.size();
         }
-        if (!dctx_) dctx_ = ZSTD_createDCtx();
-        size_t r = ZSTD_decompressDCtx(static_cast<ZSTD_DCtx*>(dctx_), data.data(), data.size(), in, inLen);
+        const bool decoded = fledge::unzstd(in, inLen, data.data(), data.size());
         if (staging_.capacity() > (size_t(4) << 20)) std::string().swap(staging_); // don't pin big buffers
-        if (ZSTD_isError(r) || r != e.rawSize) return failRead("corrupt data (decompression failed)");
+        if (!decoded) return failRead("corrupt data (decompression failed)");
     }
     if ((verify || verifyAll_) && hashBytes(data.data(), data.size()) != e.hash) return failRead("corrupt data (hash mismatch)");
     out = std::move(data);

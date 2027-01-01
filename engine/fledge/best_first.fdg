@@ -1,0 +1,152 @@
+// The search behind ways, areas and plans: the entry that comes first is settled and gives new ones, until nothing is left. Costs and marks belong to the
+// caller. Entries of which neither comes first leave in the order of a binary heap; an order without such ties does not depend on how they came.
+struct Frontier[T] {
+	heap: [T]
+	before: fn(T, T) -> bool // whether the first one is taken earlier
+}
+
+fn frontier[T](before: fn(T, T) -> bool) -> Frontier[T] = Frontier { heap: [], before }
+
+fn _rise[T](f: Frontier[T], from: int, x: T) {
+	let heap = f.heap
+	let before = f.before
+	var i = from
+	while i>0&&before(x, heap[(i-1)/2]) {
+		heap[i] = heap[(i-1)/2]
+		i = (i-1)/2
+	}
+	heap[i] = x
+}
+
+fn add[T](f: Frontier[T], x: T) {
+	push(f.heap, x)
+	_rise(f, len(f.heap)-1, x)
+}
+
+// Of a frontier that is not empty. The gap goes down to the end and the last entry rises from there, as in std::pop_heap: ties depend on it.
+fn take[T](f: Frontier[T]) -> T {
+	let heap = f.heap
+	let before = f.before
+	let first = heap[0]
+	let last = pop(heap)
+	let n = len(heap)
+	if n==0 { return first }
+	var i = 0
+	while 2*i+2<n {
+		let to = before(heap[2*i+1], heap[2*i+2]) ? 2*i+1 : 2*i+2
+		heap[i] = heap[to]
+		i = to
+	}
+	if 2*i+1<n {
+		heap[i] = heap[2*i+1]
+		i = 2*i+1
+	}
+	_rise(f, i, last)
+	return first
+}
+
+enum Step { Skip, Expand, Stop } // an old entry; settle it and go on from it; settle it and end
+
+struct Stats {
+	popped, settled: int
+	stopped: bool // by Step.Stop
+	exhausted: bool // nothing is left
+}
+
+const ALL = 2147483647
+
+// `goes` is asked before each entry.
+fn search[T](f: Frontier[T], most: int, goes: fn() -> bool, visit: fn(T) -> Step, expand: fn(T, Frontier[T])) -> Stats {
+	let s = Stats { popped: 0, settled: 0, stopped: false, exhausted: false }
+	while len(f.heap)>0&&s.settled<most&&goes() {
+		let x = take(f)
+		s.popped++
+		let step = visit(x)
+		if step==Step.Skip { continue }
+		s.settled++
+		if step==Step.Stop {
+			s.stopped = true
+			return s
+		}
+		expand(x, f)
+	}
+	s.exhausted = len(f.heap)==0
+	return s
+}
+
+// Multi-source integer Dijkstra, distinct from reverse flow: the caller
+// owns the initial bounds, supplies forward edges and can emit zero cost.
+value struct Seed {
+	cell: long
+	cost: u32
+}
+
+fn _improve(values: [u32], open: Frontier[Seed], cell, candidate, ceiling: long) {
+	if cell<0||cell>=len(values)||candidate>=long(values[cell]) { return }
+	// Compare before clamping. Seeds do not use the edge ceiling.
+	let cost = min(candidate, ceiling)
+	values[cell] = cost
+	add(open, Seed {cell, cost})
+}
+
+fn _expand(values: [u32], open: Frontier[Seed], e: Seed, ceiling: long, relax: fn(long, fn(long, long))) {
+	relax(e.cell, (to, price) => _improve(values, open, to, long(e.cost)+(price&0xffffffff), ceiling))
+}
+
+fn integer_dijkstra(values: [u32], seeds: [Seed], relax: fn(long, fn(long, long)), infinity: long) {
+	let f = frontier[Seed]((a, b) => a.cost<b.cost||a.cost==b.cost&&a.cell<b.cell)
+	for e in seeds { _improve(values, f, e.cell, long(e.cost), 0xffffffff) }
+	// The native unsigned subtraction wraps at zero.
+	let ceiling = ((infinity&0xffffffff)-1)&0xffffffff
+	search(f, ALL, () => true, e => e.cost==values[e.cell] ? Step.Expand : Step.Skip,
+		(e, more) => _expand(values, more, e, ceiling, relax))
+}
+
+value struct _Entry { cost, id: int }
+
+struct _Dice {
+	s: u64
+	sum: u64
+}
+
+fn _below(d: _Dice, n: int) -> int {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return int((d.s>>33)%u64(n))
+}
+
+fn _mix(d: _Dice, x: int) { d.sum = unchecked((d.sum^u64(x))*1099511628211) }
+
+fn _step(d: _Dice, x: _Entry) -> Step {
+	_mix(d, x.cost)
+	_mix(d, x.id)
+	let r = _below(d, 90)
+	return r==0 ? Step.Stop : r<=20 ? Step.Skip : Step.Expand
+}
+
+fn _spread(d: _Dice, x: _Entry, f: Frontier[_Entry]) {
+	for _ in 0.._below(d, 4) {
+		let more = _below(d, 6)
+		add(f, _Entry { cost: x.cost+more, id: _below(d, 1000) })
+	}
+}
+
+test "ties leave as they did in C++" {
+	let d = _Dice { s: 3, sum: 14695981039346656037 }
+	for i in 0..3000 {
+		let f = frontier[_Entry]((a, b) => a.cost<b.cost)
+		for _ in 0..1+_below(d, 5) {
+			let cost = _below(d, 4)
+			add(f, _Entry { cost, id: _below(d, 1000) })
+		}
+		let most = _below(d, 3)==0 ? ALL : _below(d, 60)
+		let calls = [_below(d, 200)]
+		let s = search(f, i%2==0 ? min(most, 5000) : 5000, () => i%2==0||_count(calls), x => _step(d, x), (x, g) => _spread(d, x, g))
+		for x in [s.popped, s.settled, s.stopped ? 1 : 0, s.exhausted ? 1 : 0, len(f.heap)] { _mix(d, x) }
+	}
+	assert(d.sum==10751572819651384404)
+}
+
+fn _count(calls: [int]) -> bool {
+	calls[0] = calls[0]-1
+	return calls[0]>=0
+}

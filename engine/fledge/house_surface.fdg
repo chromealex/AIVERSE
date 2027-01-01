@@ -1,0 +1,300 @@
+// Pictures of building surfaces for the style of a building: colour, roughness, normals and shade of stone, brick, wood and so on, which repeat
+// without a seam. A picture is made from the heights of 128 by 128 points; greater ones have the same pattern and finer grain.
+
+use house_kit
+use math
+
+const SIDE = 128
+
+// The names, in this order in C++ too.
+const STONE = 0
+const BRICK = 1
+const WOOD = 2
+const METAL = 3
+const CONCRETE = 4
+const CERAMIC = 5
+const FABRIC = 6
+const ORGANIC = 7
+const RUST = 8
+const CORAL = 9
+const GLASS = 10
+const SOIL = 11
+const PAINT = 12
+const CIRCUIT = 13
+const ICE = 14
+const BASALT = 15
+const SHINGLES = 16
+const PLASTER = 17
+const CORRUGATED = 18
+
+fn _drawn(seed: long, x, y, n: int) -> int = int(house_kit.mixed_pixel(seed, x, y)%long(n))
+
+// Smooth noise of 0 to 1 that repeats after SIDE; `cell` divides it.
+fn _noise(seed: long, cell: int) -> [f32] {
+	let n = SIDE/cell
+	let corners: [f32] = map(range(0, n*n), i => f32(house_kit.mixed_pixel(seed, i%n, i/n)&1023)/1023.0)
+	let part: [f32] = map(range(0, cell), i => _eased(f32(i)/f32(cell)))
+	let out: [f32] = array(SIDE*SIDE, 0.0)
+	for y in 0..SIDE {
+		let fy = part[y%cell]
+		let row = y/cell*n
+		let next = (y/cell+1)%n*n
+		for x in 0..SIDE {
+			let fx = part[x%cell]
+			let a = x/cell
+			let b = (a+1)%n
+			let top = corners[row+a]*(1.0-fx)+corners[row+b]*fx
+			let bottom = corners[next+a]*(1.0-fx)+corners[next+b]*fx
+			out[y*SIDE+x] = top*(1.0-fy)+bottom*fy
+		}
+	}
+	return out
+}
+
+fn _eased(f: f32) -> f32 = f*f*(3.0-2.0*f)
+
+fn _near(v: f32) -> int = int(math.round(v))
+
+fn _held(v, low, high: int) -> int = min(max(v, low), high)
+
+// Courses of blocks of different heights, with a wavering joint, a tone for each stone and a chiselled edge.
+fn _stone(seed: long, out: [int], grain: [int]) {
+	let n16 = _noise(seed^0x51a0, 16)
+	let n8 = _noise(seed^0x2b71, 8)
+	let starts = [0, 22, 42, 64, 84, 106, 128]
+	let shifts = map(range(0, 6), c => int(house_kit.mixed_pixel(seed^0x913, c, 7)&63))
+	for y in 0..SIDE {
+		for x in 0..SIDE {
+			let at = y*SIDE+x
+			let wide = n16[at]
+			let fine = n8[at]
+			let wy = (y+_near((fine-0.5)*2.4)+SIDE)%SIDE
+			var course = 0
+			while wy>=starts[course+1] { course++ }
+			let wx = (x+shifts[course]+_near((fine-0.5)*2.0)+SIDE)%SIDE
+			let odd = course&1==1 // four stones in an odd course, five in an even one
+			let stone = odd ? wx/32 : wx*5/SIDE
+			let from = odd ? stone*32 : stone*SIDE/5
+			let to = odd ? (stone+1)*32 : (stone+1)*SIDE/5
+			let edge = min(min(wy-starts[course], starts[course+1]-1-wy), min(wx-from, to-1-wx))
+			if edge<=0 { out[at] = 34+grain[at]/4 }
+			else if edge==1 { out[at] = 88+int((wide-0.5)*24.0)+grain[at]/3 }
+			else {
+				let tone = _drawn(seed^0x4c19, stone, course, 44)-22
+				out[at] = _held(162+tone+(edge==2 ? -18 : 0)+int((wide-0.5)*36.0)+int((fine-0.5)*22.0)+grain[at]/2, 40, 248)
+			}
+		}
+	}
+}
+
+// Planks with wavy fibres and one joint each.
+fn _wood(seed: long, out: [int], grain: [int]) {
+	let n16 = _noise(seed^0x3c9a, 16)
+	let n8 = _noise(seed^0x91d3, 8)
+	for y in 0..SIDE {
+		let plank = y/32
+		let line = y%32
+		let joint = int(house_kit.mixed_pixel(seed^0x7711, plank, 3)&127)
+		let tone = _drawn(seed^0x1f43, plank, 11, 34)-17
+		for x in 0..SIDE {
+			let at = y*SIDE+x
+			if line==0||line==31 { out[at] = 42+grain[at]/4 }
+			else if x==joint { out[at] = 64+grain[at]/3 }
+			else {
+				let warp = n16[at]*2.6+n8[at]*1.1
+				let ring = math.sinf(f32(y)*0.5890486+warp*4.2+f32(plank)*1.7)
+				let fine = math.sinf(f32(y)*1.5707963+warp*7.5)*0.35
+				out[at] = _held(154+tone+(line==1||line==30 ? -20 : 0)+int((ring+fine)*24.0)+grain[at]/3, 36, 245)
+			}
+		}
+	}
+}
+
+// Rows of tiles that lie over each other: a slope, a deep shadow under the lip, a tone for each tile.
+fn _shingles(seed: long, out: [int], grain: [int]) {
+	let n8 = _noise(seed^0x2e85, 8)
+	for y in 0..SIDE {
+		let row = y/16
+		let line = y%16
+		for x in 0..SIDE {
+			let at = y*SIDE+x
+			let along = (x+(row&1==1 ? 8 : 0))%SIDE
+			let side = along%16
+			if line>=14 { out[at] = 26+grain[at]/4 }
+			else if side==0 { out[at] = 54+grain[at]/3 }
+			else if line>=12&&(side==1||side==15) { out[at] = 68+grain[at]/3 }
+			else { out[at] = _held(112+line*92/13+_drawn(seed^0x6d3a, along/16, row, 42)-21+int((n8[at]-0.5)*20.0)+grain[at]/3, 24, 250) }
+		}
+	}
+}
+
+// Lime plaster: noise of three sizes and the sweeps of a trowel.
+fn _plaster(seed: long, out: [int], grain: [int]) {
+	let n32 = _noise(seed^0x12b4, 32)
+	let n16 = _noise(seed^0x58e2, 16)
+	let n8 = _noise(seed^0x9a17, 8)
+	for y in 0..SIDE {
+		for x in 0..SIDE {
+			let at = y*SIDE+x
+			let sweep = math.sinf(f32(x)*0.09817477+n32[at]*4.5)*math.cosf(f32(y)*0.09817477+n16[at]*3.2)
+			out[at] = _held(_near(172.0+(n32[at]-0.5)*38.0+(n16[at]-0.5)*26.0+(n8[at]-0.5)*16.0+sweep*12.0+f32(grain[at])*0.35), 80, 248)
+		}
+	}
+}
+
+// Sheet metal with eight ribs and a lap across.
+fn _corrugated(seed: long, out: [int], grain: [int]) {
+	let n16 = _noise(seed^0x7a3d, 16)
+	for y in 0..SIDE {
+		for x in 0..SIDE {
+			let at = y*SIDE+x
+			let rib = x%16
+			let height = rib>=3&&rib<=10 ? 212 : rib==2||rib==11 ? 132 : 52
+			out[at] = _held(height+(y%64<2 ? -42 : 0)+int((n16[at]-0.5)*34.0)+grain[at]/3, 22, 250)
+		}
+	}
+}
+
+fn _plain(kind: int, seed: long, x, y, grain: int) -> int {
+	let coarse = int(house_kit.mixed_pixel(seed, x/8, y/8)&31)
+	if kind==BRICK { return y%16<2||(x+(y/16&1==1 ? 8 : 0))%16<2 ? 24 : 151+coarse+grain/2 }
+	if kind==METAL { return 188+grain/4-(x%32==2||y%32==2 ? 21 : 0)+((x%32-16)*(x%32-16)+(y%32-16)*(y%32-16)<5 ? 23 : 0) }
+	if kind==CONCRETE { return 151+coarse+grain }
+	if kind==CERAMIC { return x%24==0||y%24==0 ? 35 : 210+grain/5 }
+	if kind==FABRIC { return 139+(x%4<2 ? 17 : -4)+(y%4<2 ? 14 : -2)+grain/4 }
+	if kind==ORGANIC { return 153+_drawn(seed, x/12, y/12, 58)+grain/3 }
+	if kind==RUST { return 120+_drawn(seed, x/6, y/6, 78)+grain }
+	if kind==CORAL { return _drawn(seed, x/6, y/6, 7)==0 ? 55 : 170+coarse+grain/2 }
+	if kind==GLASS { return 239+grain/8-(x%32==0||y%32==0 ? 12 : 0) }
+	if kind==SOIL { return 115+coarse+grain+(x%29==y%29 ? -35 : 0) }
+	if kind==PAINT { return 209+grain/3-((x+y*3)%67<2 ? 38 : 0) }
+	if kind==CIRCUIT { return (x%16==3||y%24==7)&&_drawn(seed, x/16, y/24, 3)!=0 ? 221 : 120+coarse+grain/4 }
+	if kind==ICE { return 186+coarse+grain/2+((x+y)%41==0 ? 28 : 0) }
+	return x%24<2||y%24<2 ? 65 : 138+coarse+grain/2 // basalt
+}
+
+// The heights of a pattern, row after row.
+fn _heights(kind: int, seed: long) -> [int] {
+	let grain = map(range(0, SIDE*SIDE), i => int(house_kit.mixed_pixel(seed, i%SIDE, i/SIDE)&31)-15)
+	let out = array(SIDE*SIDE, 0)
+	if kind==STONE { _stone(seed, out, grain) }
+	else if kind==WOOD { _wood(seed, out, grain) }
+	else if kind==SHINGLES { _shingles(seed, out, grain) }
+	else if kind==PLASTER { _plaster(seed, out, grain) }
+	else if kind==CORRUGATED { _corrugated(seed, out, grain) }
+	else { for i in 0..SIDE*SIDE { out[i] = _plain(kind, seed, i%SIDE, i/SIDE, grain[i]) } }
+	return out
+}
+
+// The same for a picture of `size` points, with grain of its own when that is more than SIDE.
+fn _sampled(kind: int, seed: long, size: int) -> [f32] {
+	let base = _heights(kind, seed)
+	if size==SIDE { return map(base, h => f32(h)) }
+	let times = size/SIDE
+	let out: [f32] = array(size*size, 0.0)
+	for y in 0..size {
+		let row = y/times*SIDE
+		let next = (y/times+1)%SIDE*SIDE
+		let fy = f32(y%times)/f32(times)
+		for x in 0..size {
+			let a = x/times
+			let b = (a+1)%SIDE
+			let fx = f32(x%times)/f32(times)
+			let top = f32(base[row+a])*(1.0-fx)+f32(base[row+b])*fx
+			let bottom = f32(base[next+a])*(1.0-fx)+f32(base[next+b])*fx
+			let grain = f32(int(house_kit.mixed_pixel(seed^0xa53c9e1, x, y)&15)-7)
+			out[y*size+x] = top*(1.0-fy)+bottom*fy+grain*0.35
+		}
+	}
+	return out
+}
+
+// Hollows get less light: what stands higher two and four points away on each side.
+fn _shade(h: [f32], size, x, y: int) -> int {
+	let centre = h[y*size+x]
+	let last = size-1
+	var hollow: f32 = 0.0
+	for far in [2*size/SIDE, 4*size/SIDE] {
+		hollow += max(h[y*size+(x+far&last)]-centre, 0.0)
+		hollow += max(h[y*size+(x-far&last)]-centre, 0.0)
+		hollow += max(h[(y+far&last)*size+x]-centre, 0.0)
+		hollow += max(h[(y-far&last)*size+x]-centre, 0.0)
+	}
+	return _held(_near(255.0-hollow*0.22), 64, 255)
+}
+
+fn _put(out: [u8], at, r, g, b: int) {
+	out[at*4+3] = 255
+	out[at*4] = r
+	out[at*4+1] = g
+	out[at*4+2] = b
+}
+
+fn named(name: str, seed: long) -> long {
+	var h = 2166136261^seed&0xFFFFFFFF
+	for i in 0..len(name) { h = (h^long(name[i]))*16777619&0xFFFFFFFF }
+	return house_kit.mixed(h)
+}
+
+// Channels: 0 colour (a grey that the colour of the style is multiplied with), 1 roughness and metal, 2 normals, 3 shade. `size` is 128, 256 or 512,
+// `out` has size*size*4 bytes.
+fn paint(kind: int, material: str, from: long, channel, size: int, out: [u8]) {
+	let seed = named(material, from)
+	let h = _sampled(kind, seed, size)
+	let last = size-1
+	let scale: f32 = f32(size)/f32(SIDE)
+	for y in 0..size {
+		for x in 0..size {
+			let at = y*size+x
+			if channel==0 {
+				let v = _held(172+_near(h[at])/3, 0, 255)
+				_put(out, at, v, v, v)
+			} else if channel==1 { _put(out, at, 255, _held(192+(_near(h[at])-128)/4, 0, 255), 255) }
+			else if channel==3 {
+				let v = _shade(h, size, x, y)
+				_put(out, at, v, v, v)
+			} else {
+				let dx = _near((h[y*size+(x+1&last)]-h[y*size+(x-1&last)])*scale)
+				let dy = _near((h[(y+1&last)*size+x]-h[(y-1&last)*size+x])*scale)
+				if size==SIDE { _put(out, at, _held(128-dx/3, 0, 255), _held(128-dy/3, 0, 255), 255) }
+				else {
+					let nx = -f32(dx)/384.0
+					let ny = -f32(dy)/384.0
+					let part = 1.0/sqrt(nx*nx+ny*ny+1.0)
+					_put(out, at, _held(_near((nx*part*0.5+0.5)*255.0), 0, 255), _held(_near((ny*part*0.5+0.5)*255.0), 0, 255), _held(_near((part*0.5+0.5)*255.0), 0, 255))
+				}
+			}
+		}
+	}
+}
+
+test "surfaces" {
+	for kind in 0..19 {
+		let out: [u8] = array(128*128*4, 0)
+		var seen = 0
+		paint(kind, "hull", 421, 0, 128, out)
+		for i in 1..128*128 {
+			assert out[i*4+3]==255
+			if out[i*4]!=out[0] { seen++ }
+		}
+		assert seen>1000
+	}
+}
+
+test "no seam" { // the last points lead over to the first ones as smoothly as two neighbours in the middle
+	for size in [128, 256] {
+		let h = _sampled(PLASTER, 421, size)
+		var inside: f32 = 0.0
+		var seam: f32 = 0.0
+		for i in 0..size {
+			for k in 1..size {
+				inside = max(inside, max(abs(h[i*size+k]-h[i*size+k-1]), abs(h[k*size+i]-h[k*size-size+i])))
+			}
+			seam = max(seam, max(abs(h[i*size]-h[i*size+size-1]), abs(h[i]-h[(size-1)*size+i])))
+		}
+		assert seam<=inside
+	}
+}
+
+// The number of a pattern, or -1.
+fn kind_of(name: str) -> int = find(["stone", "brick", "wood", "metal", "concrete", "ceramic", "fabric", "organic", "rust", "coral", "glass", "soil", "paint", "circuit", "ice", "basalt", "shingles", "plaster", "corrugated"], name)

@@ -1,0 +1,202 @@
+// What a build of a game says about its pack: a text for people and a document for the window of the editor.
+use amounts
+use game_data as data
+
+value struct PackedFile { raw, stored: long, packed, copy: bool }
+
+value struct ChangedFile { before, after: long } // by a rule of the game
+
+value struct SplitPart { size, files: long }
+
+value struct AtlasGroupRow { used, area: long, textures, unique, pages: int }
+
+// The places in `numbers` of an atlas.
+const LARGEST_PAGE = 0
+const CANDIDATES = 1
+const TEXTURES = 2
+const SHEETS = 3
+const COPIES = 4
+const PAGES = 5
+const SOURCE = 6 // bytes of the files that are in it
+const MADE = 7 // of its own files
+const STORED = 8 // of those in the pack; 0: not known
+const GPU_BEFORE = 9
+const GPU_AFTER = 10
+const USED = 11 // pixels
+const AREA = 12
+
+// `left_out`: path and reason of each picture that is in none; `largest`: the size that would let it in, -1: no such size.
+struct AtlasReport {
+	enabled: bool
+	profile: str
+	numbers: [long]
+	names: [str]
+	groups: [AtlasGroupRow]
+	left_out: [str]
+	largest: [int]
+}
+
+struct PackReport {
+	names: [str]
+	files: [PackedFile]
+	raw, packed, copies: long
+	changed: [str] // path and what was done, for each of `changes`
+	changes: [ChangedFile]
+	target: str
+	level: int
+}
+
+// `parts` has the file and the hash of each of `sizes`.
+struct SplitReport { base, total, limit: long, parts: [str], sizes: [SplitPart], sources: [str] }
+
+fn _amount(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+fn _truth(yes: bool) -> data.Node = data.Node { kind: data.TRUTH, text: yes ? "true" : "false", names: [], items: [] }
+
+fn _object(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+fn _part(of, all: f64) -> f64 = all==0.0 ? 0.0 : of/all*100.0
+
+fn _filled(g: AtlasGroupRow) -> f64 = g.area==0 ? 0.0 : 100.0*f64(g.used)/f64(g.area)
+
+fn _percent(v: f64) -> data.Node {
+	let s = amounts.decimal(v, 1)
+	return data.Node { kind: data.NUMBER, text: ends_with(s, ".0") ? s[..len(s)-2] : s, names: [], items: [] }
+}
+
+fn _in_pack(a: AtlasReport) -> long = a.numbers[STORED]!=0 ? a.numbers[STORED] : a.numbers[MADE]
+
+fn atlas_document(a: AtlasReport) -> data.Node {
+	let n = a.numbers
+	let groups: [data.Node] = []
+	for i in 0..len(a.groups) {
+		let g = a.groups[i]
+		push(groups, _object(["group", "textures", "unique", "pages", "occupancyPercent"], [
+			data.text_of(a.names[i]), _amount(g.textures), _amount(g.unique), _amount(g.pages), _percent(_filled(g))
+		]))
+	}
+	let out: [data.Node] = []
+	for i in 0..len(a.largest) {
+		let x = _object(["path", "reason"], [data.text_of(a.left_out[2*i]), data.text_of(a.left_out[2*i+1])])
+		if a.largest[i]>=0 { data.put(x, "fixMaxSize", _amount(a.largest[i])) }
+		push(out, x)
+	}
+	// Everything of a group is drawn with one change of texture for each picture before, for each page after.
+	return _object([
+		"enabled", "profile", "maxPage", "candidates", "atlased", "framedSheets", "duplicates", "pages", "occupancyPercent", "sourceBytes", "atlasBytes",
+		"storedBytes", "bytesSaved", "gpuBytesBefore", "gpuBytesAfter", "textureBindsBefore", "textureBindsAfter", "groups", "excluded"
+		], [
+			_truth(a.enabled), data.text_of(a.profile), _amount(n[LARGEST_PAGE]), _amount(n[CANDIDATES]), _amount(n[TEXTURES]), _amount(n[SHEETS]),
+			_amount(n[COPIES]), _amount(n[PAGES]), _percent(_part(f64(n[USED]), f64(n[AREA]))), _amount(n[SOURCE]), _amount(n[MADE]), _amount(n[STORED]),
+			_amount(n[SOURCE]-_in_pack(a)), _amount(n[GPU_BEFORE]), _amount(n[GPU_AFTER]), _amount(n[TEXTURES]), _amount(n[PAGES]), _list(groups), _list(out)
+	])
+}
+
+fn _wide(s: str, width: int, left: bool) -> str {
+	let gap = join(array(max(width-len(s), 0), " "), "")
+	return left ? s+gap : gap+s
+}
+
+fn atlas_text(a: AtlasReport) -> str {
+	let n = a.numbers
+	if !a.enabled { return "атласы текстур: выключены (game.json atlas.enable = false)\n" }
+	if n[TEXTURES]==0&&len(a.largest)==0 { return "атласы текстур: нет подходящих 2D-изображений\n" }
+	let full = amounts.decimal(_part(f64(n[USED]), f64(n[AREA])), 1)
+	let made = _in_pack(a)
+	let gain = n[SOURCE]-made
+	let lines = [
+		$"атласы текстур (профиль {a.profile}, страница до {n[LARGEST_PAGE]}):",
+		$"  {n[TEXTURES]} текстур -> {n[PAGES]} стр., заполнение {full}%, дубликатов {n[COPIES]}",
+		$"  в паке: было {amounts.bytes_text(n[SOURCE])} -> стало {amounts.bytes_text(made)} ({gain>=0 ? "экономия" : "больше на"} {amounts.bytes_text(abs(gain))})",
+		$"  видеопамять: было {amounts.bytes_text(n[GPU_BEFORE])} -> стало {amounts.bytes_text(n[GPU_AFTER])}"
+	]
+	for i in 0..len(a.groups) {
+		let g = a.groups[i]
+		push(lines, $"  группа {_wide(a.names[i], 16, true)} {_wide(str(g.textures), 4, false)} текстур ({g.unique} уник.) -> {g.pages} стр., {amounts.decimal(_filled(g), 1)}%")
+	}
+	for i in 0..len(a.largest) {
+		if i==10 {
+			push(lines, $"  ... ещё {len(a.largest)-10} не в атласе")
+			break
+		}
+		push(lines, $"  не в атласе: {a.left_out[2*i]} — {a.left_out[2*i+1]}")
+	}
+	return join(lines, "\n")+"\n"
+}
+
+fn split_text(s: SplitReport, content: str) -> str {
+	let lines = [
+		$"разбиение: в сборке {amounts.bytes_text(s.base)}, докачка {len(s.sizes)} част. (до {amounts.bytes_text(s.limit)}), всего {amounts.bytes_text(s.total)}"
+	]
+	for i in 0..len(s.sizes) { push(lines, $"  {s.parts[2*i]}  {amounts.bytes_text(s.sizes[i].size)}, файлов {s.sizes[i].files}") }
+	if len(s.sizes)==0 {
+		push(lines, "  всё поместилось в сборку — докачивать нечего")
+	} else if len(s.sources)==0 {
+		push(lines, "ВНИМАНИЕ: в game.json нет packaging.sources — игре неоткуда скачивать части (если игра не задаёт источник сама)")
+	} else {
+		push(lines, $"выложите папку chunks/ по адресу: {join(s.sources, " ")}  ({{hash}} = {content})")
+	}
+	return join(lines, "\n")+"\n"
+}
+
+fn _files(p: PackReport) -> data.Node {
+	let one = ["path", "rawBytes", "storedBytes", "codec"] // the files share their names
+	let twin = ["path", "rawBytes", "storedBytes", "codec", "duplicate"]
+	let zstd = data.text_of("zstd")
+	let store = data.text_of("store")
+	let out: [data.Node] = []
+	for i in 0..len(p.files) {
+		let f = p.files[i]
+		let items = [data.text_of(p.names[i]), _amount(f.raw), _amount(f.stored), f.packed ? zstd : store]
+		if f.copy { push(items, _truth(true)) }
+		push(out, _object(f.copy ? twin : one, items))
+	}
+	return _list(out)
+}
+
+fn _largest(p: PackReport) -> data.Node {
+	let order = range(0, len(p.files))
+	sort_by(order, i => -p.files[i].stored)
+	return _list(map(order[..min(len(order), 15)], i => _object(["path", "rawBytes", "storedBytes"], [
+		data.text_of(p.names[i]), _amount(p.files[i].raw), _amount(p.files[i].stored)
+	])))
+}
+
+fn _split_document(s: SplitReport) -> data.Node {
+	let parts = map(range(0, len(s.sizes)), i => _object(["file", "bytes", "files", "sha256"], [
+		data.text_of(s.parts[2*i]), _amount(s.sizes[i].size), _amount(s.sizes[i].files), data.text_of(s.parts[2*i+1])
+	]))
+	return _object(["baseBytes", "totalBytes", "chunkSize", "chunks", "sources"], [
+		_amount(s.base), _amount(s.total), _amount(s.limit), _list(parts), _list(map(s.sources, x => data.text_of(x)))
+	])
+}
+
+// The whole document of a build; `split`: none, or one.
+fn document(p: PackReport, atlas: data.Node, split: [SplitReport]) -> data.Node {
+	let changed: [data.Node] = []
+	for i in 0..len(p.changes) {
+		push(changed, _object(["path", "what", "before", "after"], [
+			data.text_of(p.changed[2*i]), data.text_of(p.changed[2*i+1]), _amount(p.changes[i].before), _amount(p.changes[i].after)
+		]))
+	}
+	let pack = _object(["rawBytes", "packBytes", "entries", "duplicates", "top"], [
+		_amount(p.raw), _amount(p.packed), _amount(len(p.files)), _amount(p.copies), _largest(p)
+	])
+	let out = _object(["pack", "atlas", "files", "fileRules", "target", "level"], [
+		pack, atlas, _files(p), _list(changed), data.text_of(p.target), _amount(p.level)
+	])
+	for s in split { data.put(out, "split", _split_document(s)) }
+	return out
+}
+
+test "a report" {
+	let none_of = AtlasReport { enabled: false, profile: "", numbers: array(13, 0), names: [], groups: [], left_out: [], largest: [] }
+	let files = [PackedFile { raw: 9, stored: 4, packed: true, copy: false }, PackedFile { raw: 9, stored: 8, packed: false, copy: true }]
+	let p = PackReport { names: ["a", "b"], files: files, raw: 18, packed: 12, copies: 1, changed: [], changes: [], target: "web", level: 3 }
+	let s = data.write(document(p, atlas_document(none_of), []))
+	assert contains(s, "\"top\":[{\"path\":\"b\"")&&contains(s, "\"codec\":\"store\",\"duplicate\":true}],\"fileRules\":[],\"target\":\"web\",\"level\":3}")
+	assert _percent(85.04).text=="85"&&_percent(12.5).text=="12.5"
+	assert _wide("ab", 4, true)=="ab  "&&_wide("ab", 4, false)=="  ab"&&_wide("abcde", 4, true)=="abcde"
+}

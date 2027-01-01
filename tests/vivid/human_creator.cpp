@@ -1,3 +1,4 @@
+#include "engine/compute/shaders/generated/vivid.h"
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/MorphAuthoring.h"
 #include "engine/character/vivid/ViewportSculptPick.h"
@@ -13,7 +14,7 @@
 #include "engine/character/vivid/SculptGpuRendererMaskSources.h"
 #include "engine/character/vivid/SculptGpuColorPixelOracle.h"
 #include "engine/character/vivid/SculptGpuVertexSource.h"
-#include "engine/render/ModelShaders.h"
+#include "tests/render/ModelVariants.h"
 #include <string_view>
 #include <limits>
 #include "engine/character/vivid/MorphLodTransfer.h"
@@ -326,17 +327,17 @@ void test() {
             return std::string_view(src).find(term)!=std::string_view::npos;
         };
         req(sizeof(SculptGpuIdVertex)==16u &&
-            has(kSculptGpuIdVS,"flat out vec4 v_id") &&
-            has(kSculptGpuIdFS,"outColor=v_id") &&
-            has(kSculptGpuIdMSL,"identifier [[flat]]") &&
-            has(kSculptGpuIdMSL,"return input.identifier"),
+            has(nemi::render::sculpt_id::kVertex,"flat out uvec4") &&
+            has(nemi::render::sculpt_id::kFragment,"flat in uvec4") &&
+            has(nemi::render::sculpt_id::kMetal,"uint4 number") &&
+            has(nemi::render::sculpt_id::kMetal,"[[flat]]"),
             "GPU ID GLSL/MSL shader ABI/source parity contract missing");
         const auto shader=sculptGpuIdShaderDesc();
         const auto pipe=sculptGpuIdPipelineDesc(
             nemi::gfx::ShaderHandle{7u});
-        req(shader.glslVertex==kSculptGpuIdVS &&
-            shader.glslFragment==kSculptGpuIdFS &&
-            shader.msl==kSculptGpuIdMSL &&
+        req(shader.glslVertex==nemi::render::sculpt_id::kVertex &&
+            shader.glslFragment==nemi::render::sculpt_id::kFragment &&
+            shader.msl==nemi::render::sculpt_id::kMetal &&
             shader.uniformSlots==1 && shader.textureSlots==0 &&
             pipe.attrCount==2 && pipe.stride==16u &&
             pipe.attrs[0].location==0 &&
@@ -490,9 +491,9 @@ void test() {
             pipeline.depthTest && pipeline.depthWrite &&
             pipeline.blend==nemi::gfx::BlendMode::Opaque,
             "alpha-tested GPU pass lost uniform/vertex/depth contract");
-        req(std::string_view(kSculptGpuMaskFS).find(
-                "texture(tex0,v_uv).a")!=std::string_view::npos &&
-            std::string_view(kSculptGpuMaskMSL).find(
+        req(std::string_view(nemi::render::sculpt_mask::kFragment).find(
+                "discard;")!=std::string_view::npos &&
+            std::string_view(nemi::render::sculpt_mask::kMetal).find(
                 "discard_fragment()")!=std::string_view::npos,
             "GLSL/Metal alpha-tested fragment source missing");
         model.images[0].tex={};
@@ -564,10 +565,10 @@ void test() {
             built.indices[0].triangleId==0 &&
             built.indices[1].triangleId==0,
             "non-authorable seam/LOD triangle incorrectly got a selectable ID");
-        const auto shader=std::string_view(kSculptGpuSourceExpandMSL);
-        req(shader.find("source[offset]")!=std::string_view::npos &&
-            shader.find("influences[request.vertexIndex]")!=std::string_view::npos &&
-            shader.find("output[threadIndex].world")!=std::string_view::npos,
+        const auto shader=nemi::compute::vivid::sculptCorners().metal;
+        req(shader.find("source[at]")!=std::string::npos &&
+            shader.find("skins[vertex_]")!=std::string::npos &&
+            shader.find("out[")!=std::string::npos,
             "GPU actor stream gather MSL did not reference actual 60B positions");
     }
     {
@@ -629,17 +630,16 @@ void test() {
         req(packed.size()==2 && sizeof(SculptGpuSkinRows)==48 &&
             std::fabs(worldZ-(3.f+(2.f*128.f+4.f*64.f)/192.f))<1.e-5f,
             "VIVID skinned GPU position differs from renderer 3x4 row reference");
-        const auto msl=std::string_view(kSculptGpuSourceExpandMSL);
-        const auto maskedMsl=std::string_view(kSculptGpuSourceMaskExpandMSL);
-        const auto renderMsl=std::string_view(shaders::kModelMSL);
-        req(msl.find("dot(r0,bind)")!=std::string_view::npos &&
-            msl.find("params.rigidWorld*skinned")!=std::string_view::npos &&
-            maskedMsl.find("dot(r0,bind)")!=std::string_view::npos &&
-            maskedMsl.find("params.rigidWorld*skinned")!=
-                std::string_view::npos &&
-            renderMsl.find("r0 += sk.v[slot * 3] * wv[k]")!=
-                std::string_view::npos &&
-            renderMsl.find("dot(r0, d.p)")!=std::string_view::npos,
+        const auto msl=nemi::compute::vivid::sculptCorners().metal;
+        const auto maskedMsl=nemi::compute::vivid::sculptMaskedCorners().metal;
+        nemi::render::ModelVariant posed;
+        posed.skinned=true;
+        const auto renderMsl=nemi::test::terms(nemi::test::chosen(posed).metal);
+        req(msl.find("dot(x, bind)")!=std::string::npos &&
+            maskedMsl.find("dot(x, bind)")!=std::string::npos &&
+            nemi::test::has(renderMsl,"at=intpartjoints,k+0.5*3;") &&
+            nemi::test::has(renderMsl,"b.x=b.x+rows[at]*w;b.y=b.y+rows[at+1]*w;b.z=b.z+rows[at+2]*w;") &&
+            nemi::test::has(renderMsl,"dotbones.x,float4p,1.0"),
             "Metal sculpt compute no longer mirrors Renderer3D skin row order");
         const auto good=source.indices;
         model.meshes[0].primitives[0].jointPalette={999};
@@ -828,13 +828,11 @@ void test() {
                 model,0,pose,mat4::identity(),{71},3,{},3,source) &&
             source.maskedSelection && source.indices.size()==savedCount,
             "mixed selected opaque/masked GPU draw was accepted");
-        const auto shader=std::string_view(kSculptGpuSourceMaskExpandMSL);
+        const auto shader=nemi::compute::vivid::sculptMaskedCorners().metal;
         req(sizeof(SculptGpuSourceMaskInput)==16 &&
             sizeof(SculptGpuMaskVertex)==32 &&
-            shader.find("source[offset]")!=std::string_view::npos &&
-            shader.find("masks[request.vertexIndex].uvAlpha")!=
-                std::string_view::npos &&
-            shader.find("packed_float3 world")!=std::string_view::npos,
+            shader.find("source[at]")!=std::string::npos &&
+            shader.find("masks[")!=std::string::npos,
             "GPU Mask vertex shader lost shared source/32B UV layout");
     }
     // 7AS: confirm that an *actual Renderer3D-selected* ModelItem view

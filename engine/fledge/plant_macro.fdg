@@ -1,0 +1,389 @@
+// What a plant shows from a few metres down to two centimetres: real leaves with their outline, stems, spines and hairs; the skins of a
+// species, four leaves in a square, a tenth of a millimetre a pixel; skins of 8 mm that repeat, with cells, pores and feet of hairs; and
+// bark that repeats, with plates, cracks, moss and lichen, or the scars of a palm. The sprig here and the one on a card are the same, and
+// both read the same skins, so a close-up only adds to a card. For drawing only.
+//
+// GPU-TWIN: exempt. Painted once for each species.
+use lattice
+use leaf
+use math
+use sprig
+use sprig_picture
+use tree_curves
+use tree_foliage
+use trees
+use vectors
+
+// Material 0 is twigs and spines, 1 leaves. A leaf has its skin of the sheet as its picture, a twig metres over 0.2.
+fn mesh(s: sprig.Sprig) -> tree_foliage.Mesh {
+	let f = s.leaf.form
+	let needle = f.kind==leaf.NEEDLE
+	let sides = needle ? 6 : 8
+	let m = sprig.Mesh { points: [], corners: [] }
+	for stem in s.stems { sprig.tube(m, stem.path, stem.foot, stem.end, sides, stem.thorn ? sprig.THORN : sprig.WOOD, stem.thorn ? 0.9 : 0.0) }
+	for stem in s.stems { // a bud closes the shoot
+		if stem.thorn { continue }
+		let last = len(stem.path)-1
+		let tip = stem.path[last]
+		let way = tree_curves.unit(tip-stem.path[last-1])
+		let r = stem.end
+		sprig.tube(m, [tip-way*r, tip+way*(r*1.2), tip+way*(r*3.0), tip+way*(r*5.0)], r*1.05, r*1.7, sides, sprig.WOOD, 1.0)
+	}
+	let rows = needle ? 2 : f.kind==leaf.FEATHERED ? sprig.PINNA_CARDS : f.lobes>0||f.hand>0 ? 64 : f.tooth_count>0 ? 40 : 20
+	for i in 0..len(s.blades) { sprig.add_blade(m, s.leaf, s.blades[i], i, rows, 1) }
+	let out = tree_foliage.Mesh { points: [], corners: m.corners }
+	for p in m.points {
+		let free = long(int((0.55+0.45*leaf.whole(p.at.y/s.size))*255.0))
+		let wood = p.kind!=sprig.LEAF
+		let skin = wood ? 0 : s.blades[p.blade].skin
+		let u: f32 = wood ? p.x*0.25 : (f32(skin&1)+0.5+p.x*0.96)*0.5
+		let v: f32 = wood ? p.at.y*0.05 : (f32(skin>>1)+1.0-0.02-p.t*0.96)*0.5
+		push(out.points, tree_foliage.Skin { at: p.at, normal: p.normal, u, v, material: wood ? 0 : 1, owner: -1, colour: 0xffffff|free<<24 })
+	}
+	if f.hair>=0.25&&f.kind==leaf.BROAD { for b in s.blades { _hairs(out, s.leaf, b) } }
+	return out
+}
+
+// On the edge of felted leaves.
+fn _hairs(out: tree_foliage.Mesh, l: leaf.Leaf, b: sprig.Blade) {
+	let d = sprig.Dice { state: b.seed^0x4a1 }
+	let r = sprig.frame(b, l.form.stalk)
+	let pose = leaf.pose(l, b.seed)
+	let u = (f32(b.skin&1)+0.5)*0.5
+	let v = (f32(b.skin>>1)+0.5)*0.5
+	for _ in 0..int(140.0*l.form.hair) {
+		let t = sprig.unit(d)
+		let hand: f32 = sprig.unit(d)<0.5 ? -1.0 : 1.0
+		let p = sprig.put(r, leaf.place(l.form, pose, t, hand, leaf.half_width(l, t)))
+		let ahead = r.x*hand+r.y*sprig.range(d, 0.1, 0.9)
+		let way = tree_curves.unit(ahead+r.z*sprig.range(d, -0.4, 0.4))*sprig.range(d, 0.05, 0.11)
+		for at in [p-r.y*0.0016, p+r.y*0.0016, p+way] {
+			push(out.corners, len(out.points))
+			push(out.points, tree_foliage.Skin { at, normal: r.z, u, v, material: 1, owner: -1, colour: 0xffffffff })
+		}
+	}
+}
+
+// Where a pixel of a sheet of four skins is on its own skin.
+value struct _Spot {
+	skin: int
+	x, y: f32 // 0 to 1
+}
+
+fn _spot(n, x, y: int) -> _Spot {
+	let u = (f32(x)+0.5)/f32(n)*2.0
+	let v = (f32(y)+0.5)/f32(n)*2.0
+	return _Spot { skin: int(u)+2*int(v), x: u-floor(u), y: v-floor(v) }
+}
+
+// Four skins, two by two, with the parts of a sprig_picture.Atlas; alpha is the outline, and the last part of the surface is 1 where it is not
+// dry. Rows from `first` up to `last`, so that several threads can share a sheet.
+fn paint_sheet(a: sprig_picture.Atlas, s: sprig.Sprig, first, last: int) {
+	if s.leaf.form.kind==leaf.FEATHERED {
+		_paint_pinnae(a, s, first, last)
+		return
+	}
+	let l = sprig.skin(s.leaf.form)
+	let n = a.size
+	let mm = l.form.length*20.0/f32(n)
+	let dt = mm/(l.form.length*10.0)
+	let dx = mm/(l.form.width*10.0)
+	for y in first..min(n, last) {
+		for x in 0..n {
+			let at = _spot(n, x, y)
+			let side = (at.x-0.5)/0.96
+			let t = leaf.whole((1.0-at.y-0.02)/0.96)
+			let seed = sprig.skin_seed(s, at.skin)
+			let p = leaf.look(l, t, side, seed)
+			let along = (leaf.look(l, min(1.0, t+dt), side, seed).height-p.height)/mm
+			let across = (leaf.look(l, t, side+dx, seed).height-p.height)/mm
+			let pixel = y*n+x
+			sprig_picture.put(a.colour, pixel, p.shade, p.shade, p.shade, abs(side)<=leaf.half_width(l, t) ? 1.0 : 0.0)
+			sprig_picture.put_normal(a.normal, pixel, tree_curves.unit(vectors.vec(-across, -along, 1.0)))
+			sprig_picture.put(a.surface, pixel, p.through, p.rough, 0.0, 1.0-p.dry)
+		}
+	}
+}
+
+// A feathered leaf: four pinnae with their leaflets.
+fn _paint_pinnae(a: sprig_picture.Atlas, s: sprig.Sprig, first, last: int) {
+	let l = sprig.skin(s.leaf.form)
+	let f = l.form
+	let n = a.size
+	let pairs = max(1, s.leaf.form.leaflets)
+	let gap = 1.0/f32(pairs)
+	let px = 2.0*sprig.PINNA_LENGTH/(0.96*f32(n))
+	let wide = gap*0.84
+	let da: f32 = 0.02
+	for y in first..min(n, last) {
+		for x in 0..n {
+			let spot = _spot(n, x, y)
+			let side = (spot.x-0.5)/0.96*2.0*sprig.PINNA_HALF
+			let at = (1.0-spot.y-0.02)/0.96*sprig.PINNA_LENGTH
+			let hand: f32 = side<0.0 ? -1.0 : 1.0
+			let seed = sprig.skin_seed(s, spot.skin)
+			var cover: f32 = 0.0
+			var best = leaf.LeafPoint { shade: 0.60, height: 0.0, through: 0.55, rough: 0.5, dry: 0.0 }
+			var q = vectors.vec(0.0, 0.0, 1.0)
+			for j in 0..pairs { // the later leaflet lies over the one before
+				let own = trees.mix(seed*31+u64(j)*2+u64(hand>0.0 ? 1 : 0))
+				let from = (f32(j)+0.8)*gap
+				let length = gap*2.1*(0.7+0.5*math.sin(3.14*from))*(0.92+0.16*leaf.hash(1, 2, own))
+				let turn = 0.35+0.25*(leaf.hash(3, 4, own)-0.5)
+				let k = 1.0/sqrt(1.0+turn*turn)
+				let along = (abs(side)*k+(at-from)*turn*k)/length
+				let across = ((at-from)*k-abs(side)*turn*k)/wide
+				if along<=0.0||along>=1.0 { continue }
+				let part = leaf.whole((leaf.half_width(l, along)-abs(across))*wide/px+0.5)
+				if part<=0.0||part<0.5&&cover>part { continue }
+				let p = leaf.look(l, along, across, own)
+				let ha = (leaf.look(l, min(1.0, along+da), across, own).height-p.height)/(da*f.length*10.0)
+				let hb = (leaf.look(l, along, across+da*3.0, own).height-p.height)/(da*3.0*f.width*10.0)
+				best = p
+				let step = px/wide*0.4
+				best.shade = (p.shade+leaf.look(l, along, across-step, own).shade+leaf.look(l, along, across+step, own).shade)/3.0
+				cover = max(cover, part)
+				let slope = vectors.vec(-ha*hand*k+hb*hand*turn*k, -ha*turn*k-hb*k, 1.0)
+				q = tree_curves.unit(slope+vectors.up(0.35*tree_curves.within(across*2.0, -1.0, 1.0)))
+				best.shade *= 0.97+0.06*leaf.hash(5, 6, own)
+			}
+			if at<1.0&&leaf.whole((0.008*(1.3-at)-abs(side))/px+0.5)>0.5 { // the stalk
+				best = leaf.LeafPoint { shade: 0.70, height: 0.0, through: 0.1, rough: 0.5, dry: 0.0 }
+				q = tree_curves.unit(vectors.vec(side*60.0, 0.0, 1.0))
+				cover = 1.0
+			}
+			let pixel = y*n+x
+			sprig_picture.put(a.colour, pixel, best.shade, best.shade, best.shade, cover)
+			sprig_picture.put_normal(a.normal, pixel, q)
+			sprig_picture.put(a.surface, pixel, best.through, best.rough, 0.0, 1.0-best.dry)
+		}
+	}
+}
+
+// Noise and cells that repeat after `wide` and `high` steps.
+fn _wrap(x: long, period: int) -> long {
+	let r = x%period
+	return r<0 ? r+period : r
+}
+
+fn _hash(x, y: long, period: int, seed: u64) -> f32 = leaf.hash(_wrap(x, period), _wrap(y, period), seed)
+fn _share(h: u64) -> f32 = leaf.share(trees.mix(h))
+
+fn _noise(x, y: f32, wide, high: int, seed: u64) -> f32 {
+	let fx = floor(x)
+	let fy = floor(y)
+	let u = x-fx
+	let v = y-fy
+	let a = u*u*(3.0-2.0*u)
+	let b = v*v*(3.0-2.0*v)
+	let west = seed^lattice.line(_wrap(long(fx), wide))
+	let east = seed^lattice.line(_wrap(long(fx)+1, wide))
+	let low = lattice.row(_wrap(long(fy), high))
+	let up = lattice.row(_wrap(long(fy)+1, high))
+	return (_share(west^low)*(1.0-a)+_share(east^low)*a)*(1.0-b)+(_share(west^up)*(1.0-a)+_share(east^up)*a)*b
+}
+fn _even(x, y: f32, period: int, seed: u64) -> f32 = _noise(x, y, period, period, seed)
+
+value struct _Cell {
+	wall, centre: f32 // from the wall between two cells, and from the middle of this one
+	id: f32
+}
+
+fn _cell(x, y: f32, wide, high: int, seed: u64) -> _Cell {
+	let fx = floor(x)
+	let fy = floor(y)
+	let dx = x-fx
+	let dy = y-fy
+	var near: f32 = 81.0
+	var next: f32 = 81.0
+	var best = seed
+	for j in -1..2 {
+		let row = lattice.row(_wrap(long(fy)+j, high))
+		for i in -1..2 {
+			let spot = lattice.line(_wrap(long(fx)+i, wide))^row
+			let px = f32(i)+0.12+0.76*_share(seed^spot)-dx
+			let py = f32(j)+0.12+0.76*_share(seed^77^spot)-dy
+			let d = px*px+py*py
+			if d<near {
+				next = near
+				near = d
+				best = spot
+			} else if d<next {
+				next = d
+			}
+		}
+	}
+	let middle = sqrt(near)
+	return _Cell { wall: sqrt(next)-middle, centre: middle, id: _share(seed^991^best) }
+}
+
+// The normals of heights in mm over a square that repeats.
+fn _relief(to: [u8], h: [f32], n: int, mm, strength: f32) {
+	let step = 2.0*mm/f32(n)
+	for y in 0..n {
+		for x in 0..n {
+			let across = -(h[y*n+(x+1)%n]-h[y*n+(x+n-1)%n])/step*strength
+			let along = (h[(y+1)%n*n+x]-h[(y+n-1)%n*n+x])/step*strength
+			sprig_picture.put_normal(to, y*n+x, tree_curves.unit(vectors.vec(across, along, 1.0))) // rows run down, y is up
+		}
+	}
+}
+
+// What a skin or bark is at a pixel: brightness around 0.5, two more parts, and mm.
+value struct _Micro {
+	shade, second, third, height: f32
+}
+
+fn _paint_micro(a: sprig_picture.Atlas, mm, strength: f32, at: fn(f32, f32) -> _Micro) {
+	let n = a.size
+	let h: [f32] = array(n*n, 0.0)
+	for y in 0..n {
+		for x in 0..n {
+			let p = at((f32(x)+0.5)/f32(n), (f32(y)+0.5)/f32(n))
+			h[y*n+x] = p.height
+			sprig_picture.put(a.colour, y*n+x, p.shade, p.second, p.third, 1.0)
+		}
+	}
+	_relief(a.normal, h, n, mm, strength)
+}
+
+// 8 mm of a leaf or of a blade of grass, which repeat. Green is the opening of a pore, blue a hair.
+fn paint_leaf(a: sprig_picture.Atlas, blade: bool) {
+	if blade { _paint_micro(a, 8.0, 1.0, (u, v) => _blade_skin(u, v)) } else { _paint_micro(a, 8.0, 1.0, (u, v) => _leaf_skin(u, v)) }
+}
+
+// Long cells in rows, with pores in some of the rows.
+fn _blade_skin(u, v: f32) -> _Micro {
+	let row = u*64.0
+	let r = floor(row)
+	let along = v*24.0+_hash(long(r), 3, 64, 5)*7.0
+	let part = along-floor(along)
+	let w = leaf.smooth(0.0, 0.30, min(min(row-r, 1.0-(row-r)), min(part, 1.0-part)*2.6))
+	let rib = math.cos(u*6.2831855*8.0)
+	var pore: f32 = 0.0
+	if int(r)%8==2||int(r)%8==6 {
+		let x = (part-0.5)*3.4
+		let y = (row-r-0.5)*1.5
+		pore = 1.0-leaf.smooth(0.10, 0.22, sqrt(x*x*0.3+y*y))
+	}
+	let shade = 0.5+0.05*(w-0.7)+0.035*rib-0.10*pore+0.05*(_noise(u*48.0, v*12.0, 48, 12, 9)-0.5)
+	return _Micro { shade, second: pore, third: 0.0, height: 0.010*w+0.020*rib-0.012*pore }
+}
+
+// Cells like a jigsaw, pores between them, and the net of veins behind.
+fn _leaf_skin(u, v: f32) -> _Micro {
+	let bx = _even(u*160.0, v*160.0, 160, 1)*0.55
+	let by = _even(u*160.0, v*160.0, 160, 2)*0.55
+	let w = leaf.smooth(0.0, 0.28, _cell(u*96.0+bx, v*96.0+by, 96, 96, 3).wall)
+	let p = _cell(u*28.0, v*28.0, 28, 28, 4)
+	let open = p.id>0.35
+	let ring: f32 = open ? math.exp(-leaf.square((p.centre-0.16)*22.0)) : 0.0
+	let pore: f32 = open ? 1.0-leaf.smooth(0.05, 0.11, p.centre) : 0.0
+	let vein = 1.0-leaf.smooth(0.0, 0.12, _cell(u*14.0+bx*0.4, v*14.0+by*0.4, 14, 14, 6).wall)
+	let foot = _cell(u*7.0, v*7.0, 7, 7, 8)
+	let hair: f32 = foot.id>0.6 ? 1.0-leaf.smooth(0.02, 0.06, foot.centre) : 0.0
+	let shade = 0.5+0.045*(w-0.7)-0.10*pore+0.07*vein+0.10*hair+0.06*(_even(u*20.0, v*20.0, 20, 9)-0.5)
+	return _Micro { shade, second: pore, third: hair, height: 0.008*w+0.006*ring-0.008*pore-0.010*vein+0.02*hair }
+}
+
+// 20 cm of bark, which repeat; green is moss, blue lichen. `rough` 0 is a smooth bark with pores, like birch and young wood, 1 deep plates,
+// like an old oak.
+fn paint_bark(a: sprig_picture.Atlas, rough: f32, seed: u64) { _paint_micro(a, 200.0, 0.8, (u, v) => _bark(u, v, rough, seed)) }
+
+// Round lichen with a pale rim.
+fn _lichen(c: _Cell, disc, soft: f32) -> f32 = 1.0-leaf.smooth(disc-soft, disc, c.centre)
+
+fn _bark(u, v, rough: f32, seed: u64) -> _Micro {
+	let wx = _even(u*8.0, v*8.0, 8, seed^1)-0.5
+	let wy = _even(u*8.0, v*8.0, 8, seed^2)-0.5
+	// Plates are longer than wide: the cells are finer around the trunk.
+	let plate = _cell(u*9.0+wx*0.8, v*3.0+wy*0.5+0.35*math.sin(u*6.2831855*3.0), 9, 3, seed^3)
+	let ragged = 0.10*(_noise(u*60.0, v*30.0, 60, 30, seed^21)-0.5)
+	let crack = 1.0-leaf.smooth(0.03, 0.30, plate.wall+ragged)
+	let flake = _cell(u*34.0+wy*2.0, v*14.0+wx*1.5, 34, 14, seed^4)
+	let split = 1.0-leaf.smooth(0.0, 0.16, flake.wall)
+	let fibre = _noise(u*200.0+wx*10.0, v*24.0, 200, 24, seed^5)-0.5
+	let grain = _even(u*220.0, v*220.0, 220, seed^6)-0.5
+	let cloud = _even(u*5.0, v*5.0, 5, seed^7)
+	let pore = _cell(u*9.0, v*26.0, 9, 26, seed^8)
+	let lenticel: f32 = pore.id>0.6 ? 1.0-leaf.smooth(0.10, 0.22, pore.centre) : 0.0
+	// Moss sits in the cracks of the damp side, lichen on the plates.
+	let damp = leaf.smooth(0.50, 0.78, cloud*0.62+_even(u*24.0, v*24.0, 24, seed^9)*0.34+crack*rough*0.07)
+	let tuft = 0.6*_even(u*90.0, v*90.0, 90, seed^10)+0.4*_even(u*240.0, v*240.0, 240, seed^20)
+	let moss = damp*leaf.smooth(0.25, 0.55, tuft+damp*0.4)
+	let rosette = _cell(u*6.0, v*6.0, 6, 6, seed^11)
+	let disc = 0.30*rosette.id+0.16*(_even(u*60.0, v*60.0, 60, seed^12)-0.5)
+	let pale = 0.55+0.45*leaf.smooth(disc*0.4, disc, rosette.centre)
+	let lichen: f32 = rosette.id>0.55 ? _lichen(rosette, disc, 0.05)*pale*(1.0-moss)*(1.0-crack*rough) : 0.0
+	let plates = rough*(-6.0*crack*crack-0.55*split*flake.id*(1.0-crack))
+	let height = plates+(0.35*rough+0.10)*fibre*(1.0-crack)+0.10*grain-(1.0-rough)*0.35*lenticel+moss*(1.6+1.8*tuft)+0.18*lichen
+	let dark = 0.54+rough*(-0.34*crack-0.10*split*flake.id)
+	let shade = dark+0.24*fibre*(1.0-crack*rough)+0.10*grain-(1.0-rough)*0.22*lenticel+0.10*(plate.id-0.5)+0.10*lichen
+	return _Micro { shade, second: moss, third: lichen, height }
+}
+
+// The stem of a palm with `rings` scars of leaves in a square of `size` centimetres, which repeats. Its parts are those of paint_bark.
+fn paint_palm(a: sprig_picture.Atlas, size: f32, rings: int, seed: u64) {
+	let k = max(1, int(math.round(size/20.0)))
+	_paint_micro(a, size*10.0, 1.0, (u, v) => _palm(u, v, k, rings, seed))
+}
+
+fn _palm(u, v: f32, k, rings: int, seed: u64) -> _Micro {
+	let n = f32(k)
+	let r = f32(rings)
+	// Scars are uneven: the way between them follows good and bad years.
+	let slow = 0.55*(_noise(u*3.0, v*r/2.0, 3, max(1, rings/2), seed^1)-0.5)
+	let bend = slow+0.16*(_noise(u*24.0*n, v*r*4.0, 24*k, rings*4, seed^2)-0.5)
+	let at = v*r+bend+0.30*math.sin(6.2831855*v*2.0)
+	let ring = at-floor(at)
+	let id = _hash(long(floor(at)), 5, rings, seed^3)
+	let lip = math.exp(-leaf.square((ring-0.16)/0.075))
+	let groove = math.exp(-leaf.square((ring-0.035)/0.035))+math.exp(-leaf.square((ring-1.035)/0.035))
+	let fibre = _noise(u*90.0*n, v*10.0*n, 90*k, 10*k, seed^4)-0.5
+	let grain = _even(u*220.0*n, v*220.0*n, 220*k, seed^5)-0.5
+	let cell = _cell(u*7.0*n+0.8*(_even(u*20.0*n, v*20.0*n, 20*k, seed^6)-0.5), v*n, 7*k, k, seed^7)
+	let some = leaf.smooth(0.35, 0.65, _noise(u*5.0*n, v*3.0*n, 5*k, 3*k, seed^8))
+	let crack = (1.0-leaf.smooth(0.0, 0.075, cell.wall))*some*(1.0-lip*0.6)
+	let cloud = _noise(u*4.0, v*6.0, 4, 6, seed^9)
+	let stain = _noise(u*11.0*n, v*4.0*n, 11*k, 4*k, seed^10)
+	let rosette = _cell(u*5.0*n, v*5.0*n, 5*k, 5*k, seed^11)
+	let disc = 0.34*rosette.id+0.2*(_even(u*50.0*n, v*50.0*n, 50*k, seed^12)-0.5)
+	let lichen: f32 = rosette.id>0.5 ? _lichen(rosette, disc, 0.07)*0.8*(1.0-crack)*leaf.smooth(0.35, 0.6, cloud) : 0.0
+	let height = 2.4*lip-2.2*groove-3.0*crack+0.7*fibre+0.25*grain+0.12*lichen
+	let shade = 0.53+0.07*lip-0.20*groove-0.30*crack+0.20*fibre+0.10*grain+0.16*(cloud-0.5)+0.12*(stain-0.5)+0.08*(id-0.5)
+	return _Micro { shade, second: 0.0, third: lichen, height }
+}
+
+// The colour of bark from its picture and the linear colour of bare wood. `surface` gets shade in cracks, then roughness.
+fn colour_bark(tile: [u8], wood: vectors.Vec, colour, surface: [u8]) {
+	let moss = vectors.vec(0.060, 0.085, 0.022)
+	let lichen = vectors.vec(0.19, 0.21, 0.16)
+	for i in 0..len(tile)/4 {
+		let shade = f32(tile[4*i])/255.0/0.54
+		let m = 0.7*f32(tile[4*i+1])/255.0
+		let l = 0.8*f32(tile[4*i+2])/255.0
+		let c = (wood*(1.0-m)+moss*m)*(1.0-l)+lichen*l
+		colour[4*i] = _shown(c.x*shade*shade)
+		colour[4*i+1] = _shown(c.y*shade*shade)
+		colour[4*i+2] = _shown(c.z*shade*shade)
+		colour[4*i+3] = 255
+		surface[4*i] = int(leaf.whole(0.35+0.65*shade)*255.0)
+		surface[4*i+1] = 235
+		surface[4*i+2] = 0
+		surface[4*i+3] = 255
+	}
+}
+fn _shown(c: f32) -> int {
+	let gamma: f32 = 2.2
+	return int(leaf.whole(math.pow(c, 1.0/gamma))*255.0+0.5)
+}
+
+test "bark and skins repeat without a seam" {
+	for period in [7, 28] {
+		let p = f32(period)
+		assert abs(_even(0.25, 0.5, period, 4)-_even(p+0.25, p+0.5, period, 4))<0.0001
+		assert abs(_cell(0.25, 0.5, period, period, 4).wall-_cell(p+0.25, p+0.5, period, period, 4).wall)<0.0001
+	}
+	let m = mesh(sprig.sprig("daisy", 1))
+	assert len(m.corners)%3==0&&len(m.points)>100
+}

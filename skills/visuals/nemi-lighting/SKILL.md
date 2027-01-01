@@ -351,7 +351,7 @@ At the committed terrain owner barrier, provide the complete sorted authored fin
 
 For ground, forests or crowds drawn past Renderer3D (WebGL2 included) use `render::SunVirtualShadows`
 (`engine/render/SunVirtualShadows.h`): `begin`, `changed`, `render(drawStill, movers, drawMoving)` before the main pass, `bind` and
-`sunVirtualShadow(p, n, -1.0)` in it, `request` with its depth after it. Report every change of still casters, put
+`sun_own.light(own, p, n, -1.0, picture, table)` in its Fledge shader, `request` with its depth after it. Report every change of still casters, put
 whatever moves into `movers`, keep the choice of casters independent of the view direction, freeze wind in the page draws. Read
 [docs/virtual-sun-shadows.md](../../../docs/virtual-sun-shadows.md) first. Do not add nested shadow maps of your own
 where this one works, and do not bake.
@@ -362,6 +362,6 @@ See `docs/virtual-shadow-maps-lumaweave-plan.md` and Stage 44 handoff. Author `r
 
 ## Gradient sky dome (cheap sky on every tier)
 
-`lighting.skyDome` (game.json / map, `lighting_set {"skyDome": ...}`) draws a gradient sky behind all geometry instead of the flat clear colour: fog colour at the horizon, `zenith` above `height`, sun `glow` lobes and a disc; it follows day, dusk, night and storms (GameLights). Renderer: `Renderer3D::drawSkyDome` (engine/render/Renderer3DSkyDome.cpp, SkyDomeShaders.h), GLSL and MSL, every quality tier. Use it where the PRISMA physical sky is too heavy (web, phones, Low post quality); the physical sky still paints over it where it runs. docs/game-format.md (lighting block).
+`lighting.skyDome` (game.json / map, `lighting_set {"skyDome": ...}`) draws a gradient sky behind all geometry instead of the flat clear colour: fog colour at the horizon, `zenith` above `height`, sun `glow` lobes and a disc; it follows day, dusk, night and storms (GameLights). Renderer: `Renderer3D::drawSkyDome` (engine/render/Renderer3DSkyDome.cpp, shaders/sky_dome.fdg in Fledge, made into GLSL and MSL by tools/fledge/shaders.py), every quality tier. Use it where the PRISMA physical sky is too heavy (web, phones, Low post quality); the physical sky still paints over it where it runs. docs/game-format.md (lighting block).
 
 For web inspection cameras see [shadow coverage and temporal stability](../../../docs/web-shadow-fit.md).

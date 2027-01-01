@@ -1,0 +1,1326 @@
+// The colour of models: materials with metal and roughness, people (eyes, hair, skin, cloth), snow, and what the renderer needs beside the
+// colour for reflections and light from everywhere.
+//
+// The engine makes many variants of it: what `open` names is chosen there, with defines before the text (Renderer3DPipelines.cpp).
+//
+// material.uv1.y tells what is drawn: 0 a material as Filament has it, 1 only its colour, 2 skin, 3 an eye, 4 hair, 5 cloth.
+
+use colour
+use height_shadow
+use lamp_light
+use macro_grains
+use macro_hit
+use macro_look
+use macro_mix
+use macro_sediment
+use macro_slab
+use model_cover
+use model_graph
+use model_inner
+use model_macro
+use model_people
+use model_pose
+use model_shape
+use page_lamps
+use probe_boxes
+use probe_grid
+use room_probes
+use scene
+use screen_rays
+use sky_picture
+use sun_pages
+use sun_shadow
+use virtual_pages
+
+// shaders.py: goes on
+// shaders.py: medium 1 2 3 4 5 6 15
+// shaders.py: program whole = model_vertex model_fragment: split_pages
+// shaders.py: program macro = model_vertex model_fragment: split_pages macro
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+// shaders.py: size U0 = NEMI_INST
+// shaders.py: size U3 = NEMI_BONES
+// shaders.py: size U4 = 34 if defined(MORPH) else 4
+// shaders.py: stored U0 = defined(GPU_INSTANCE_BUFFER)
+// shaders.py: bytes extra
+// shaders.py: inline vertex_graph
+// shaders.py: inline fragment_graph
+// shaders.py: hole relief: relief_morph
+// shaders.py: hole relief_limits
+// shaders.py: hole relief_size
+// shaders.py: table 8 = NEMI_ICB_PBR: 0 1 2 3 4 5 6 9 10 11 12 | 43 41 42 15 45 | 24
+// shaders.py: only model_vertex.extra = defined(SKINNED) || defined(BAKED) || defined(LIGHTMAP)
+// shaders.py: only model_vertex.weights = defined(SKINNED) || defined(BAKED) || defined(MATERIAL_PALETTE)
+// shaders.py: only Corner.tint = !(defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) && !defined(NEMI_MESH_STAGE)
+// shaders.py: only Corner.team = !(defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) && !defined(NEMI_MESH_STAGE)
+// shaders.py: only Corner.draw = !(defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) && !defined(NEMI_MESH_STAGE)
+// shaders.py: only Corner.lod = !(defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) && !defined(NEMI_MESH_STAGE)
+// shaders.py: only Corner.number = defined(NEMI_MESH_STAGE) && NEMI_INST > 1
+// shaders.py: only Corner.row = defined(MATERIAL_PALETTE)
+// shaders.py: only Corner.light_uv = defined(LIGHTMAP)
+// shaders.py: only Corner.around_all = defined(PROBES)
+// shaders.py: only Corner.around_x = defined(PROBES)
+// shaders.py: only Corner.around_y = defined(PROBES)
+// shaders.py: only Corner.around_z = defined(PROBES)
+// shaders.py: only Corner.old_place = defined(NEMI_OLD_POSE)
+// shaders.py: only Corner.old_n = defined(NEMI_OLD_POSE)
+// shaders.py: only Corner.old_known = defined(NEMI_OLD_POSE)
+// shaders.py: only Corner.raw_uv = defined(NEMI_MACRO_SIDE) && NEMI_MACRO_SIDE >= 1
+// shaders.py: flat Corner.tint
+// shaders.py: flat Corner.team
+// shaders.py: flat Corner.draw
+// shaders.py: flat Corner.lod
+// shaders.py: flat Corner.old_known
+// shaders.py: only View.rooms = defined(NEMI_REFLECTION_PROBES) || defined(NEMI_SUN_PAGES)
+// shaders.py: only View.pages = defined(NEMI_SUN_PAGES)
+// shaders.py: only Drawn.shown = !(defined(NEMI_TILE_PASS) && NEMI_TILE_PASS == 1)
+// shaders.py: only Drawn.surface = NEMI_SURFACES >= 1 || (defined(NEMI_TILE_PASS) && NEMI_TILE_PASS >= 1)
+// shaders.py: only Drawn.third = NEMI_SURFACES >= 2
+// shaders.py: only Drawn.fourth = NEMI_SURFACES == 2 || NEMI_SURFACES >= 4
+// shaders.py: only Drawn.depth = defined(NEMI_MACRO) && NEMI_MACRO >= 2
+// shaders.py: place 29 = 25 if !defined(NEMI_SUN_PAGES)
+// shaders.py: place 30 = 26 if !defined(NEMI_SUN_PAGES)
+// shaders.py: place 31 = 27 if !defined(NEMI_SUN_PAGES)
+
+// shaders.py: open is_fine = NEMI_Q >= 1
+fn is_fine() -> bool { return true }
+
+// shaders.py: open is_finest = NEMI_Q >= 2
+fn is_finest() -> bool { return true }
+
+// shaders.py: open is_plain = defined(NEMI_OPAQUE_UNLIT)
+fn is_plain() -> bool { return true }
+
+// The fragment shader reads the values of the instance itself: one draw of one thing on phones, and mesh shaders.
+// shaders.py: open reads_instance = (defined(GL_ES) && defined(NEMI_OPAQUE_UNLIT) && NEMI_INST == 1) || defined(NEMI_MESH_STAGE)
+fn reads_instance() -> bool { return true }
+
+// shaders.py: open has_rows = defined(MATERIAL_PALETTE)
+fn has_rows() -> bool { return true }
+
+// shaders.py: open has_row_of_instance = defined(MATERIAL_INSTANCE_PALETTE)
+fn has_row_of_instance() -> bool { return true }
+
+// shaders.py: open grows = defined(OUTLINE) && !defined(SELECTION_MASK)
+fn grows() -> bool { return true }
+
+// shaders.py: open is_outline = defined(OUTLINE)
+fn is_outline() -> bool { return true }
+
+// shaders.py: open fades = defined(LODFADE)
+fn fades() -> bool { return true }
+
+// The number of an instance says how far a model fades: draws that the GPU makes itself.
+// shaders.py: open has_tag = defined(LODFADE) && (defined(NEMI_VULKAN) || (defined(__METAL_VERSION__) && !defined(GPU_INSTANCE_BUFFER)))
+fn has_tag() -> bool { return true }
+
+// shaders.py: open is_cut = defined(ALPHAMASK)
+fn is_cut() -> bool { return true }
+
+// shaders.py: open has_alpha_map = defined(VIRTUAL_ALPHA_MASK)
+fn has_alpha_map() -> bool { return true }
+
+// shaders.py: open has_normals = defined(NORMALMAP) && NEMI_Q >= 1
+fn has_normals() -> bool { return true }
+
+// shaders.py: open has_light_map = defined(LIGHTMAP)
+fn has_light_map() -> bool { return true }
+
+// shaders.py: open has_probes = defined(PROBES)
+fn has_probes() -> bool { return true }
+
+// shaders.py: open has_sky = defined(NEMI_MODEL_ENVIRONMENT)
+fn has_sky() -> bool { return true }
+
+// shaders.py: open has_rooms = defined(NEMI_REFLECTION_PROBES)
+fn has_rooms() -> bool { return true }
+
+// shaders.py: open has_boxes = defined(DYNAMIC_GI)
+fn has_boxes() -> bool { return true }
+
+// shaders.py: open has_inner = defined(NEMI_SUBSURFACE)
+fn has_inner() -> bool { return true }
+
+// shaders.py: open has_pages = defined(NEMI_MODEL_VT)
+fn has_pages() -> bool { return true }
+
+// shaders.py: open has_page_levels = defined(NEMI_MODEL_VT_LEVELS)
+fn has_page_levels() -> bool { return true }
+
+// shaders.py: open has_sun_pages = defined(NEMI_SUN_PAGES)
+fn has_sun_pages() -> bool { return true }
+
+// shaders.py: open has_split_pages = defined(NEMI_SUN_PAGES) && defined(NEMI_SUN_PAGES_SPLIT)
+fn has_split_pages() -> bool { return true }
+
+// shaders.py: open has_page_lamps = defined(NEMI_PAGE_LAMPS)
+fn has_page_lamps() -> bool { return true }
+
+// shaders.py: open has_old_pose = defined(NEMI_OLD_POSE)
+fn has_old_pose() -> bool { return true }
+
+// The colour of each draw, for the editor.
+// shaders.py: open shows_draws = defined(DRAW_CALL_VIEW)
+fn shows_draws() -> bool { return true }
+
+// shaders.py: open shows_n = STUDIO_DEBUG_VIEW == 2
+fn shows_n() -> bool { return true }
+
+// shaders.py: open shows_uv = STUDIO_DEBUG_VIEW == 3
+fn shows_uv() -> bool { return true }
+
+// shaders.py: open shows_distance = STUDIO_DEBUG_VIEW == 4
+fn shows_distance() -> bool { return true }
+
+// shaders.py: open shows_base = STUDIO_DEBUG_VIEW == 5
+fn shows_base() -> bool { return true }
+
+// shaders.py: open shows_rough = STUDIO_DEBUG_VIEW == 6
+fn shows_rough() -> bool { return true }
+
+// shaders.py: open shows_metallic = STUDIO_DEBUG_VIEW == 7
+fn shows_metallic() -> bool { return true }
+
+// shaders.py: open shows_emission = STUDIO_DEBUG_VIEW == 8
+fn shows_emission() -> bool { return true }
+
+// shaders.py: open shows_place = STUDIO_DEBUG_VIEW == 9
+fn shows_place() -> bool { return true }
+
+// shaders.py: open shows_levels = STUDIO_DEBUG_VIEW == 10
+fn shows_levels() -> bool { return true }
+
+// What light that is made from the screen asks for: the normal and roughness, or the colour and metal.
+// shaders.py: open gives_surface = defined(LUMAWEAVE_SURFACE)
+fn gives_surface() -> bool { return true }
+
+// A tile of MACRO that only finds out where it is has no colour.
+// shaders.py: open gives_colour = !(defined(NEMI_TILE_PASS) && NEMI_TILE_PASS == 1)
+fn gives_colour() -> bool { return true }
+
+// shaders.py: open gives_material = defined(LUMAWEAVE_MATERIAL)
+fn gives_material() -> bool { return true }
+
+// More pictures than the colour (SurfaceGBuffer.h). 1: normal, roughness, metal. 2: and what the reflections weigh and are. 3: and the light
+// from everywhere. 4: and which thing it is; 5: the same as whole numbers, or where the point was a frame before.
+// shaders.py: open has_surface = NEMI_SURFACES >= 1
+fn has_surface() -> bool { return true }
+
+// shaders.py: open has_reflections = NEMI_SURFACES == 2
+fn has_reflections() -> bool { return true }
+
+// shaders.py: open has_soft_light = NEMI_SURFACES >= 3
+fn has_soft_light() -> bool { return true }
+
+// shaders.py: open knows_soft_light = NEMI_SURFACES >= 3 && NEMI_HDR && defined(NEMI_ORDINARY) && !defined(LIGHTMAP) && !defined(PROBES)
+fn knows_soft_light() -> bool { return true }
+
+// shaders.py: open has_name = NEMI_SURFACES == 4 && !defined(MATERIAL_INSTANCE_PALETTE)
+fn has_name() -> bool { return true }
+
+// shaders.py: open has_row_name = NEMI_SURFACES == 5 && !defined(MATERIAL_INSTANCE_PALETTE)
+fn has_row_name() -> bool { return true }
+
+const PI = 3.1415927
+
+// Materials that show grains and heights from near: model_macro.fdg.
+const MACRO = feature("macro")
+
+// The target keeps light as it is. A switch here, so that the texts for both need the long function below once.
+// shaders.py: open is_hdr = NEMI_HDR
+fn is_hdr() -> bool { return true }
+
+struct View {
+	frame: scene.Frame
+	rooms: room_probes.Rooms
+	pages: sun_pages.Pages
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) place: vec3
+	@location(1) own: vec3
+	@location(2) n: vec3
+	@location(3) uv: vec2
+	@location(4) paint: vec4
+	@location(5) tangent: vec4
+	@location(6) tint: vec4
+	@location(7) team: vec4
+	@location(8) draw: vec4
+	@location(9) lod: vec4
+	@location(10) number: int
+	@location(11) row: int
+	@location(12) light_uv: vec2
+	@location(13) around_all: vec3
+	@location(14) around_x: vec3
+	@location(15) around_y: vec3
+	@location(16) around_z: vec3
+	@location(17) old_place: vec3
+	@location(18) old_n: vec3
+	@location(19) old_known: float
+	@location(20) raw_uv: vec2
+}
+
+struct Drawn {
+	@location(0) shown: vec4
+	@location(1) surface: vec4
+	@location(2) third: vec4
+	@location(3) fourth: vec4
+	@builtin(frag_depth) depth: float
+}
+
+@vertex
+fn model_vertex(
+	@location(0) at: vec3,
+	@location(1) n: vec3,
+	@location(2) uv: vec2,
+	@location(3) tangent: vec4,
+	@location(4) paint: vec4,
+	@location(5) extra: vec4, // its bones, or its place in the light map
+	@location(6) weights: vec4,
+	@builtin(instance_index) index: int,
+	@builtin(vertex_index) vertex: int,
+	@slot(0) @uniform(1) all: [model_shape.Instance],
+	@slot(1) view: View,
+	@slot(2) material: model_shape.Material,
+	@slot(3) @uniform(240) bones: [vec4],
+	@slot(4) @uniform(34) morphs: [vec4],
+	@slot(6) @uniform(246) old_bones: [vec4], // model, clip, 1: it is known, bones
+	@slot(7) @uniform(34) old_morphs: [vec4],
+	@slot(49) tile: model_macro.Tile,
+	@slot(7) clips: texture2d,
+	@slot(8) targets: texture2d // or the probes of the light around
+) -> Corner {
+	let thing = all[model_shape.instance_of(index)]
+	let model = thing.model
+	let eye = view.frame.eye
+	let whole = model_shape.Shape { at: vec4(at, 1.0), n: n, t: tangent.xyz }
+	var shape = whole
+	if model_shape.has_targets() { shape = model_shape.mixed(shape, vertex, morphs, targets) }
+	if model_shape.has_joints() { shape = model_shape.moved(shape, model_pose.bones_of(extra, weights, bones)) }
+	if model_shape.has_clip() { shape = model_shape.moved(shape, model_pose.bones_of_clip(extra, weights, bones, clips, thing.clip)) }
+	if model_graph.has_vertex_graph() {
+		let there = model*shape.at
+		let bent = model_graph.vertex_graph(
+			model_cover.turned(uv, material.uv0, material.uv1), uv,
+			shape.at.xyz, there.xyz, model[0].xyz, model[1].xyz, model[2].xyz, model_shape.outward(model, shape.n), eye.xyz-there.xyz,
+			paint,
+			eye.w,
+			thing.clip, shape.at,
+			shape.n
+		)
+		shape.at = bent.at
+		shape.n = bent.n
+	}
+	var place = model*shape.at
+	let out = model_shape.outward(model, shape.n)
+	if grows() { place += vec4(normalize(out)*thing.draw.z, 0.0) }
+	var row = 0
+	if has_rows() {
+		if has_row_of_instance() { row = int(thing.lod.z+0.5) } else { row = int(weights.x*255.0+0.5) }
+	}
+	var lod = thing.lod
+	if has_tag() {
+		var tag = 0
+		if model_shape.several() { tag = select(0, index&63, index>=256) } else { tag = select(index, index&63, index>=256) }
+		if tag>=1&&tag<=34 { lod = vec4(float(tag-select(18, 1, tag<18))/16.0, select(0.0, 1.0, tag<18), lod.zw) }
+	}
+	var light_uv = vec2(0.0)
+	if has_light_map() { light_uv = (extra.xz+extra.yw*256.0)*(1.0/65535.0)*thing.clip.xy+thing.clip.zw }
+	var around = probe_grid.Around { all: vec3(0.0), by_x: vec3(0.0), by_y: vec3(0.0), by_z: vec3(0.0) }
+	if has_probes() { around = probe_grid.around(morphs, targets, place.xyz) }
+	var old_place = vec3(0.0)
+	var old_n = vec3(0.0)
+	var old_known = float(0.0)
+	if has_old_pose() {
+		old_known = old_bones[5].x
+		if old_known==1.0 {
+			var old = whole
+			if model_shape.has_targets() { old = model_shape.mixed(old, vertex, old_morphs, targets) }
+			if model_shape.has_joints() { old = model_shape.moved(old, model_pose.bones_of(extra+2.0, weights, old_bones)) }
+			if model_shape.has_clip() { old = model_shape.moved(old, model_pose.bones_of_clip(extra, weights, bones, clips, old_bones[4])) }
+			let old_model = mat4(old_bones[0], old_bones[1], old_bones[2], old_bones[3])
+			old_place = (old_model*old.at).xyz
+			old_n = model_shape.outward(old_model, old.n)
+		}
+	}
+	var position = view.frame.view_projection*place
+	if MACRO {
+		if model_macro.is_tile() { position = vec4(position.xy*tile.crop.xy+position.w*tile.crop.zw, position.zw) }
+	}
+	return Corner {
+		position: position,
+		place: place.xyz,
+		own: shape.at.xyz,
+		n: out,
+		uv: model_cover.turned(uv, material.uv0, material.uv1),
+		paint: paint,
+		tangent: vec4((model*vec4(shape.t, 0.0)).xyz, tangent.w),
+		tint: thing.tint,
+		team: thing.team,
+		draw: thing.draw,
+		lod: lod,
+		number: index,
+		row: row,
+		light_uv: light_uv,
+		around_all: around.all,
+		around_x: around.by_x,
+		around_y: around.by_y,
+		around_z: around.by_z,
+		old_place: old_place,
+		old_n: old_n,
+		old_known: old_known,
+		raw_uv: uv
+	}
+}
+
+fn brightness(c: vec3) -> float { return dot(c, vec3(0.2126, 0.7152, 0.0722)) }
+
+// The colour of a texture as light.
+fn light_of(c: vec3) -> vec3 {
+	if colour.HDR { return colour.from_srgb(c) }
+	return c*(c*(c*0.30530602+0.6821711)+0.012522878)
+}
+
+fn to_srgb(c: vec3) -> vec3 { return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4))-0.055, step(vec3(0.0031308), c)) }
+
+// A way as two numbers from -1 to 1.
+fn on_eight(v: vec3) -> vec2 {
+	let n = v/max(abs(v.x)+abs(v.y)+abs(v.z), 0.00000001)
+	if n.z>=0.0 { return n.xy }
+	return (1.0-abs(n.yx))*vec2(select(-1.0, 1.0, n.x>=0.0), select(-1.0, 1.0, n.y>=0.0))
+}
+
+// Flags of the material: 1 the colours of the corners count, 2 their alpha is the shade in corners, 4 their red is that on the back,
+// 8 what glows is not in sRGB, 16 the colour is light already, 32 normals have two numbers.
+fn flag(material: model_shape.Material, bit: int) -> bool { return int(material.misc.w)/bit%2==1 }
+
+struct Ground {
+	colour: vec3
+	team: float // how much of the colour of the team shows
+	alpha: float
+}
+
+// mask: of the texture of the team colour.
+fn in_team(base: vec4, picture_alpha: float, own_alpha, row_alpha, mask: float, team: vec3, mode: int, strength: float) -> Ground {
+	if mode==1 { return Ground { colour: mix(base.rgb, base.rgb*team, strength), team: strength, alpha: base.a } }
+	if mode<1 { return Ground { colour: base.rgb, team: 0.0, alpha: base.a } }
+	let shade = min(0.5+brightness(base.rgb)*1.5, 1.0)
+	var much = mask
+	var k = shade
+	var alpha = base.a
+	if mode==3 {
+		much = 1.0-picture_alpha
+		k = 1.0
+		alpha = row_alpha
+	}
+	if mode>3 { // the colour of the corners shades that of the team
+		much = 1.0-own_alpha
+		alpha = row_alpha*picture_alpha
+	}
+	let w = clamp(much*strength, 0.0, 1.0)
+	return Ground { colour: mix(base.rgb, team*k, w), team: w, alpha: alpha }
+}
+
+// Snow on what looks up and on green leaves, in drifts and crystals that stay in the world. leaves: on any side of them.
+fn snowed(base, n, place: vec3, snow: vec4, leaves: bool) -> vec3 {
+	let green = sqrt(max(base.g, 0.0))
+	var mask = smoothstep(0.04, 0.69, n.y+green*0.62-0.23)
+	if leaves { mask = max(mask, 0.68*smoothstep(0.045, 0.27, green)) }
+	let wind = 0.5+0.24*sin(0.91*place.x+0.54*place.z)+0.16*sin(place.z*2.31-place.x*1.6)
+	let crystals = model_cover.noise(place*1.73)
+	let deposit = snow.x+0.29*(wind-0.5)+0.42*(crystals-0.5)
+	let coat = smoothstep(0.02, 0.81, deposit)*smoothstep(0.0, 0.16, snow.x)
+	let powder = light_of(clamp(vec3(0.754, 0.848, 0.926)*(0.88+0.21*crystals+0.13*green), vec3(0.0), vec3(1.0)))
+	return mix(base, powder, clamp(mask*coat*snow.y, 0.0, 1.0))
+}
+
+// How much of a surface's own colour (x) and of white (y) it throws back of light from everywhere.
+fn thrown_back(facing, rough: float) -> vec2 {
+	let r = rough*vec4(-1.0, -0.0275, -0.572, 0.022)+vec4(1.0, 0.0425, 1.04, -0.04)
+	let a = min(r.x*r.x, exp2(-9.28*facing))*r.x+r.y
+	return vec2(-1.04, 1.04)*a+r.zw
+}
+
+// How far the light of the sun goes through a thing, from the map of its shadow; below 0: not known, or more than `most`.
+fn way_through(frame: scene.Frame, sun_map: texture2d, place: vec3, most: float) -> float {
+	let p = sun_shadow.map_place(frame.sun_projection, frame.shadow, place)
+	if sun_shadow.is_outside(p)||p.z<=0.0 { return -1.0 }
+	let entry = sun_shadow.sun_depth(sun_map, p.xy)
+	let path = (p.z-entry)/max(sun_shadow.depth_in_metre(frame), 0.000001)
+	return select(-1.0, path, entry<0.9999&&path>0.0001&&path<most)
+}
+
+@fragment
+fn model_fragment(
+	corner: Corner,
+	@builtin(front_facing) in_front: bool,
+	@slot(0) @uniform(1) all: [model_shape.Instance],
+	@slot(1) view: View,
+	@slot(2) material: model_shape.Material,
+	@slot(3) @uniform(240) rows: [vec4], // colour, metallic and roughness of each material
+	@slot(4) @uniform(4) baked: [vec4],
+	@slot(5) @uniform(83) lamps: [vec4],
+	@slot(6) sky_how: vec4,
+	@slot(7) @uniform(246) near_lamps: [vec4],
+	@slot(41) @uniform(3) pages_how: [vec4], // layer, rim, modes of the edges; size, levels, bias; places in a pixel
+	@slot(43) @uniform(9) boxes: [vec4],
+	@slot(45) relief: macro_look.Surface,
+	@slot(46) slab: macro_slab.Slab,
+	@slot(47) owner: macro_mix.Owner,
+	@slot(49) tile: model_macro.Tile,
+	@slot(0) sun_map: texture2d,
+	@slot(0) sun_sampler: sampler,
+	@slot(1) base_map: texture2d,
+	@slot(1) base_sampler: sampler,
+	@slot(2) rough_map: texture2d,
+	@slot(2) rough_sampler: sampler,
+	@slot(3) normals: texture2d,
+	@slot(3) normals_sampler: sampler,
+	@slot(4) corners: texture2d,
+	@slot(4) corners_sampler: sampler,
+	@slot(5) glow: texture2d,
+	@slot(5) glow_sampler: sampler,
+	@slot(6) team_map: texture2d,
+	@slot(6) team_sampler: sampler,
+	@slot(7) baked_light: texture2d,
+	@slot(7) baked_sampler: sampler,
+	@slot(8) baked_ways: texture2d,
+	@slot(8) ways_sampler: sampler,
+	@slot(9) light_map: texture2d,
+	@slot(9) light_sampler: sampler,
+	@slot(10) heights: texture2d,
+	@slot(10) height_sampler: sampler,
+	@slot(11) colours: texture2d,
+	@slot(11) colours_sampler: sampler,
+	@slot(12) depths: texture2d,
+	@slot(12) depths_sampler: sampler,
+	@slot(13) sky_map: texture2d,
+	@slot(13) sky_sampler: sampler,
+	@slot(15) alphas: texture2d,
+	@slot(15) alphas_sampler: sampler,
+	@slot(24) far_sun_map: texture2d,
+	@slot(25) sun_pages_map: texture2d,
+	@slot(26) page_table: texture2d_array,
+	@slot(27) moving_map: texture2d,
+	@slot(28) moving_table: texture2d_array,
+	@slot(29) lamp_atlas: texture2d,
+	@slot(30) lamp_table: texture2d_array,
+	@slot(31) sun_map_spot: texture2d,
+	@slot(31) spot_sampler: sampler,
+	@slot(41) atlas: texture2d_array,
+	@slot(42) atlas_table: texture2d_array,
+	@slot(43) box_probes: texture2d,
+	@slot(44) rooms_map: texture2d,
+	@slot(44) linear_clamp: sampler,
+	@slot(45) relief_map: texture2d,
+	@slot(45) linear_repeat: sampler,
+	@slot(47) owner_normals: texture2d,
+	@slot(47) owner_sampler: sampler,
+	@slot(48) owner_heights: texture2d
+) -> Drawn {
+	let frame = view.frame
+	var place = corner.place
+	var uv = corner.uv
+	let kind = material.uv1.y
+	let is_flat = kind>0.5&&kind<1.5
+	let is_skin = kind>1.5&&kind<2.5
+	let is_eye = kind>2.5&&kind<3.5
+	let is_hair = kind>3.5&&kind<4.5
+	let is_cloth = kind>4.5&&kind<5.5
+	let optics = material.eye
+	var drawn = Drawn { shown: vec4(0.0), surface: vec4(0.0), third: vec4(0.0), fourth: vec4(0.0), depth: corner.position.z }
+	if has_soft_light() { drawn.third = vec4(0.0, 0.0, 0.0, -1.0) }
+	var tint = vec4(0.0)
+	var team = vec4(0.0)
+	var draw = vec4(0.0)
+	var lod = vec4(0.0)
+	if reads_instance() {
+		var number = 0
+		if model_shape.several() { number = corner.number }
+		tint = all[number].tint
+		team = all[number].team
+		draw = all[number].draw
+		lod = all[number].lod
+	} else {
+		tint = corner.tint
+		team = corner.team
+		draw = corner.draw
+		lod = corner.lod
+	}
+	var pixel = corner.position.xy
+	if MACRO {
+		if model_macro.is_tile() {
+			pixel = tile.screen.xy+corner.position.xy*tile.screen.z
+			drawn.surface = vec4(corner.position.z, tile.owner.xy, 1.0+tile.owner.z)
+			if model_macro.is_tile_try() { drawn.surface = vec4(corner.position.z, tile.owner.xy, 0.0) }
+		}
+		if model_macro.is_receiver() {
+			var route = float(1.0)
+			if model_macro.is_traced() { route = 2.0 }
+			drawn.surface = model_macro.receiver(corner.position.z, lod.z, route)
+		}
+	}
+	var row_colour = material.base
+	var metallic = material.pbr.x
+	var rough = material.pbr.y
+	if has_rows() {
+		row_colour = rows[corner.row*2]
+		metallic = rows[corner.row*2+1].x
+		rough = rows[corner.row*2+1].y
+	}
+
+	if shows_n() { drawn.shown = vec4(normalize(corner.n)*0.5+0.5, 1.0); return drawn }
+	if shows_uv() { drawn.shown = vec4(fract(uv), 0.0, 1.0); return drawn }
+	if shows_distance() { drawn.shown = vec4(vec3(clamp(length(frame.eye.xyz-place)/100.0, 0.0, 1.0)), 1.0); return drawn }
+	if shows_base() { drawn.shown = vec4(row_colour.rgb*sample(base_map, base_sampler, uv).rgb, 1.0); return drawn }
+	if shows_rough() { drawn.shown = vec4(vec3(rough), 1.0); return drawn }
+	if shows_metallic() { drawn.shown = vec4(vec3(metallic), 1.0); return drawn }
+	if shows_emission() { drawn.shown = vec4(material.emissive.rgb, 1.0); return drawn }
+	if shows_place() { drawn.shown = vec4(fract(abs(place)*0.05), 1.0); return drawn }
+	if shows_draws() { drawn.shown = vec4(colour.encode(tint.rgb), 1.0); return drawn }
+	if fades() {
+		let share = model_cover.pattern(pixel)
+		if select(share>=lod.x, share<lod.x, lod.y>0.5) { discard() }
+	}
+	if shows_levels() {
+		drawn.shown = vec4(colour.encode(tint.rgb*(0.3+0.7*abs(dot(normalize(corner.n), normalize(frame.eye.xyz-place))))), 1.0)
+		return drawn
+	}
+	if is_outline() {
+		if is_cut() { // the mask of what is selected does not have the holes in leaves
+			var alpha = float(0.0)
+			if has_alpha_map() { alpha = sample(alphas, alphas_sampler, uv).x } else { alpha = sample(base_map, base_sampler, uv).a }
+			if alpha*row_colour.a<material.misc.x { discard() }
+		}
+		drawn.shown = vec4(colour.encode(team.rgb), tint.a)
+		return drawn
+	}
+
+	var glowing_edge = float(0.0)
+	if !is_plain() {
+		if model_cover.aperture(pixel, place, material.reveal, material.axis) { discard() }
+		if draw.y>0.0 {
+			let order = model_cover.dust(corner.own)
+			if order<draw.y { discard() }
+			glowing_edge = 1.0-smoothstep(0.0, 0.06, order-draw.y)
+		}
+	}
+	// What MACRO finds in the pixel. x and y: from one pixel to the next, before the ray goes on below the triangle.
+	var hit = macro_hit.missed(place, vec3(0.0), uv, corner.position.z)
+	var ux = vec2(0.0)
+	var uy = vec2(0.0)
+	var px = vec3(0.0)
+	var py = vec3(0.0)
+	var map_x = vec2(0.0)
+	var map_y = vec2(0.0)
+	var colour_x = vec2(0.0)
+	var colour_y = vec2(0.0)
+	var loose = float(1.0) // how much of the loose material over another is here
+	var sand = macro_sediment.Chart { first: vec4(0.0), second: vec4(0.0), third: vec4(0.0), weight: vec3(0.0), amount: 0.0 }
+	if MACRO {
+		ux = dpdx(corner.uv)
+		uy = dpdy(corner.uv)
+		px = dpdx(place)
+		py = dpdy(place)
+		map_x = ux
+		map_y = uy
+		let sun_line = frame.sun.xyz
+		if model_macro.is_above() {
+			let share = macro_mix.share(corner.raw_uv, optics, corner.paint.a)
+			var anchor = float(0.0)
+			var grain = ivec2(0)
+			var clumps = vec2(1.0)
+			if model_macro.has_owner() {
+				let scaled = corner.raw_uv*owner.scale_offset.xy
+				let owner_uv = vec2(dot(scaled, owner.rotation.xy), dot(scaled, vec2(-owner.rotation.y, owner.rotation.x)))+owner.scale_offset.zw
+				let owner_x = dpdx(owner_uv)
+				let owner_y = dpdy(owner_uv)
+				let near = macro_mix.anchor(owner_x, owner_y, owner.metric.xy, owner.grain.z)
+				clumps = optics.xy*owner.grain.x/owner.metric.xy
+				if near>0.0&&share.fraction>0.0&&share.fraction<1.0&&share.footprint<1.25 {
+					let at = model_macro.Pixel { place: place, n: normalize(corner.n), uv: owner_uv, px: px, py: py, ux: owner_x, uy: owner_y, in_front: in_front, depth: corner.position.z }
+					let found = model_macro.traced_owner(at, frame.eye.xyz, frame.view_projection, sun_line, owner, owner_normals, owner_sampler, owner_heights, linear_repeat)
+					if found.grain_hit { anchor = near }
+					grain = found.grain_cell
+				}
+			}
+			loose = macro_mix.coverage(corner.raw_uv, optics, share, anchor, grain, clumps)
+			if loose<=0.0 { discard() }
+		}
+		var anchor = float(0.0)
+		if model_macro.is_below() {
+			let share = macro_mix.share(corner.raw_uv, optics, corner.paint.a)
+			if model_macro.has_owner() {
+				if share.fraction>=1.0 { discard() }
+				anchor = macro_mix.anchor(ux, uy, relief.metric.xy, relief.grain.z)
+			}
+			loose = 0.0
+			if anchor<=0.0 { loose = macro_mix.coverage(corner.raw_uv, optics, share, 0.0, ivec2(0), vec2(1.0)) }
+			if loose>=1.0 { discard() }
+		}
+		if model_macro.is_traced() {
+			let at = model_macro.Pixel { place: place, n: normalize(corner.n), uv: corner.uv, px: px, py: py, ux: ux, uy: uy, in_front: in_front, depth: corner.position.z }
+			let normals_how = vec2(material.pbr.z, select(0.0, 1.0, flag(material, 32)))
+			if model_macro.has_heights() {
+				hit = model_macro.traced_heights(at, frame.eye.xyz, frame.view_projection, sun_line, relief.metric, relief.keys, relief.grain, relief.shape, relief.view, relief.pigment, normals, normals_sampler, normals_how, relief_map, linear_repeat)
+			} else {
+				hit = model_macro.traced_grains(at, frame.eye.xyz, frame.view_projection, sun_line, relief.metric, relief.keys, relief.grain, relief.shape, relief.view, relief.pigment, normals, normals_sampler, normals_how)
+			}
+			drawn.depth = hit.depth
+			if model_macro.is_tile() {
+				drawn.surface.x = hit.depth
+				let whole = hit.hit&&hit.trace_complete
+				if model_macro.is_tile_try() { drawn.surface.w = select(0.0, 1.0, whole&&tile.owner.z==1.0) }
+				if model_macro.has_surface_graph() {
+					if model_macro.is_tile_centre() {
+						if whole&&hit.by_graph&&hit.graph_weight>=1.0 {
+							if tile.owner.w==1.0 { drawn.surface.w = 3.0 }
+							if tile.owner.w==2.0 { drawn.surface.w = 4.0 }
+						}
+					}
+				}
+			}
+			if model_macro.is_receiver() { drawn.surface = model_macro.receiver(hit.depth, lod.z, 2.0) }
+			if model_macro.is_below() {
+				if model_macro.has_owner() {
+					let share = macro_mix.share(corner.raw_uv, optics, corner.paint.a)
+					if anchor>0.0 { loose = macro_mix.coverage(corner.raw_uv, optics, share, select(0.0, anchor, hit.grain_hit), hit.grain_cell, optics.xy*relief.grain.x/relief.metric.xy) }
+					if loose>=1.0 { discard() }
+				}
+				if loose>0.0&&loose<1.0 { drawn.depth = corner.position.z }
+			}
+			if model_macro.is_above() {
+				if loose>0.0&&loose<1.0 { drawn.depth = corner.position.z }
+			}
+			// What the ray meets at an angle covers more of the pictures than the triangle does.
+			let wide = max(length(ux*relief.metric.xy), length(uy*relief.metric.xy))
+			let stretch = select(1.0, max(1.0, hit.local_footprint/max(wide, 0.00000000000000000001)), hit.hit)
+			// The picture of colours has small grains of its own. A whole grain takes what they are on average, not a few of them enlarged.
+			var colour_stretch = stretch
+			if (relief.keys.w&255)==10&&hit.grain_hit { colour_stretch = max(stretch, mix(1.0, min(16384.0, 1.5*relief.grain.z/max(wide, 0.000000000001)), hit.visibility)) }
+			map_x = ux*stretch
+			map_y = uy*stretch
+			colour_x = ux*colour_stretch
+			colour_y = uy*colour_stretch
+			place = hit.position
+			uv = hit.uv
+		}
+		if model_macro.has_sediment() { sand = macro_sediment.chart(corner.uv, ux, uy, relief.keys.x) }
+	}
+	let eye = normalize(frame.eye.xyz-place)
+	var base_uv = uv
+	if is_fine() {
+		if !is_plain() {
+			if is_eye&&optics.z>0.0 { base_uv = model_people.behind_cornea(uv, optics, material.uv1.z, normalize(corner.n), corner.tangent, eye) }
+		}
+	}
+	var picture = read(base_map, base_sampler, base_uv, colour_x, colour_y)
+	if MACRO {
+		if model_macro.has_sediment() {
+			if sand.amount>0.0 { picture = mix(picture, macro_sediment.read(base_map, base_sampler, sand, ux, uy, false), sand.amount) }
+		}
+	}
+	if has_pages() {
+		let modes = ivec2(pages_how[0].zw)
+		if has_page_levels() {
+			picture = virtual_pages.along_pixel(atlas, base_sampler, atlas_table, base_uv, int(pages_how[0].x), pages_how[0].y, picture, dpdx(base_uv), dpdy(base_uv), pages_how[1].xy, pages_how[1].w, int(pages_how[1].z), int(pages_how[2].x), modes)
+		} else {
+			picture = virtual_pages.colour_at(atlas, base_sampler, atlas_table, base_uv, int(pages_how[0].x), pages_how[0].y, picture, modes)
+		}
+	}
+	if has_alpha_map() { picture.a = sample(alphas, alphas_sampler, uv).x }
+	var base = row_colour*vec4(select(light_of(picture.rgb), clamp(picture.rgb, vec3(0.0), vec3(1.0)), flag(material, 16)), picture.a)
+	let shades = flag(material, 2)||flag(material, 4)
+	if flag(material, 1) { base = base*vec4(corner.paint.rgb, select(corner.paint.a, 1.0, shades)) }
+	let mode = int(material.misc.y+0.5)
+	var team_mask = float(0.0)
+	if mode==2 { team_mask = read(team_map, team_sampler, uv, map_x, map_y).x }
+	let ground = in_team(base, picture.a, corner.paint.a, row_colour.a, team_mask, team.rgb, mode, material.misc.z)
+	base = vec4(ground.colour, ground.alpha)
+
+	var painted = model_graph.Painted { base: base, surface: vec4(0.0), given: vec4(0.0), emission: vec4(0.0), n: vec4(0.0), under: vec4(0.0), depth: vec4(0.0) }
+	if model_graph.has_graph() {
+		let clip = frame.view_projection*vec4(place, 1.0)
+		painted = model_graph.fragment_graph(
+			uv,
+			place, corner.own, corner.n, frame.eye.xyz-place,
+			corner.paint,
+			frame.eye.w,
+			clip.xy/max(abs(clip.w), 0.00001)*0.5+0.5,
+			base, base, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0)
+		)
+		base = painted.base
+	}
+	if MACRO {
+		if model_macro.has_look() {
+			if model_macro.is_only_look() { base = vec4(macro_look.refine_albedo(base.rgb, uv, map_x, map_y, relief.metric, relief.detail, relief.keys), base.a) }
+			if model_macro.is_heights() { base = vec4(macro_look.refine_albedo(base.rgb, uv, map_x, map_y, relief.metric, relief.detail, relief.keys), base.a) }
+			if model_macro.is_grains() { base = vec4(macro_grains.grain_albedo(base.rgb, hit, map_x, map_y, relief.metric, relief.detail, relief.keys, relief.pigment), base.a) }
+			if model_macro.is_both() { base = vec4(macro_grains.grain_albedo(base.rgb, hit, map_x, map_y, relief.metric, relief.detail, relief.keys, relief.pigment), base.a) }
+		}
+	}
+	base = vec4(base.rgb*tint.rgb, base.a)
+
+	var iris = float(-1.0) // how far from the middle of the iris, in its radii
+	let from_iris = (uv-optics.xy)/max(optics.z, 0.000001)
+	if !is_plain() {
+		if is_fine() {
+			if is_eye&&optics.z>0.0 {
+				iris = length(from_iris)
+				base = vec4(model_people.white_of_eye(base.rgb, from_iris, material.uv1.w), base.a)
+			}
+		}
+		if is_hair&&material.uv1.z>1.5 { base.a = base.a*model_people.hair_cover(material.uv1.z, uv, corner.own, corner.n, corner.tangent.xyz) }
+		if is_cut() {
+			if base.a<material.misc.x { discard() }
+			base.a = 1.0
+		} else {
+			// The soft edge of hair is a second draw: only what the first one left out, so strands do not end in steps.
+			if material.misc.x<0.0 {
+				let cut = -material.misc.x
+				if base.a>=cut { discard() }
+				base.a = smoothstep(0.0, 1.0, base.a/cut)
+			}
+		}
+	}
+	let outward = normalize(corner.n)
+	let smooth_n = select(-outward, outward, in_front)
+	var n = smooth_n
+	if has_normals() {
+		let t = normalize(corner.tangent.xyz-n*dot(n, corner.tangent.xyz))
+		let b = cross(n, t)*corner.tangent.w
+		// Normals finer than a pixel need a wider filter, for light does not mix as they do.
+		var x_step = dpdx(uv)
+		var y_step = dpdy(uv)
+		if MACRO {
+			if model_macro.is_traced() {
+				x_step = map_x
+				y_step = map_y
+			}
+		}
+		let texels = vec2(size(normals))
+		let wide = max(dot(x_step*texels, x_step*texels), dot(y_step*texels, y_step*texels))
+		let filter = 1.0+3.0*clamp((wide-1.0)/3.0, 0.0, 1.0)
+		var found = sample_grad(normals, normals_sampler, uv, x_step*filter, y_step*filter).xyz*2.0-1.0
+		if MACRO {
+			if model_macro.has_sediment() {
+				if sand.amount>0.0 { found = mix(found, 2.0*macro_sediment.read(normals, normals_sampler, sand, x_step*filter, y_step*filter, true).xyz-1.0, sand.amount) }
+			}
+		}
+		let up = select(found.z, sqrt(max(0.0, 1.0-dot(found.xy, found.xy))), flag(material, 32))
+		n = normalize(t*(found.x*material.pbr.z)+b*(found.y*material.pbr.z)+n*up)
+	}
+	if !is_plain() {
+		if optics.z==-2.0&&optics.w==-2.0&&optics.x>0.0 {
+			var leaves = false
+			if is_cut() { leaves = true }
+			base = vec4(snowed(base.rgb, n, place, optics, leaves), base.a)
+		}
+	}
+	if MACRO {
+		if model_macro.is_traced() {
+			if model_macro.is_heights() {
+				if relief.grain.y>=1.0&&hit.hit { n = normalize(mix(n, hit.normal, hit.visibility)) }
+				if model_macro.has_surface_graph() {
+					if hit.by_graph {
+						if hit.graph_weight>=1.0 { n = hit.normal } else {
+							let between = mix(n, hit.normal, hit.graph_weight)
+							if macro_look.finite3(between)&&dot(between, between)>0.00000001 { n = normalize(between) }
+						}
+					}
+				}
+			} else {
+				var turns = hit.grain_hit
+				if model_macro.is_grains() { turns = hit.hit }
+				if turns { n = macro_grains.rotate_normal(n, macro_grains.site_shading_normal(smooth_n, corner.tangent, hit.support_tangent), hit.normal) }
+				if (relief.keys.w&255)==10&&hit.grain_hit { n = normalize(mix(n, hit.normal, hit.visibility)) }
+			}
+			if model_macro.is_both() {
+				if (relief.keys.w&255)==10&&((relief.keys.y>>8)&255)==6&&relief.detail.x>0.0 {
+					let earth = model_macro.earth(n, base.rgb, smooth_n, corner.tangent, uv, ux, uy, relief.detail.x, base_map, base_sampler, normals, normals_sampler)
+					n = earth.n
+					base = vec4(earth.base, base.a)
+				}
+			}
+		}
+	}
+	var open = float(1.0) // less in corners
+	var emission = material.emissive.rgb
+	if is_fine() {
+		var found = read(rough_map, rough_sampler, uv, map_x, map_y)
+		if MACRO {
+			if model_macro.has_sediment() {
+				if sand.amount>0.0 { found = mix(found, macro_sediment.read(rough_map, rough_sampler, sand, ux, uy, false), sand.amount) }
+			}
+		}
+		rough = rough*found.g
+		metallic = metallic*found.b
+		let shines = read(glow, glow_sampler, uv, map_x, map_y).rgb
+		emission = emission*select(light_of(shines), max(shines, vec3(0.0)), flag(material, 8))
+	}
+	if is_finest() {
+		open = mix(1.0, read(corners, corners_sampler, uv, map_x, map_y).x, material.pbr.w)
+		if MACRO {
+			if model_macro.has_sediment() {
+				if sand.amount>0.0 { open = mix(open, mix(1.0, macro_sediment.read(corners, corners_sampler, sand, ux, uy, false).x, material.pbr.w), sand.amount) }
+			}
+		}
+	}
+	var sheet = clamp(floor(material.light.w)/255.0, 0.0, 1.0) // share of the light that goes through, for thin sheets
+	var thick = fract(material.light.w)
+	var inner = model_inner.Inner { colour: vec4(0.0), tint: vec4(0.0), depth: vec4(0.0), thin: vec4(0.0), map: vec4(0.0) }
+	var inner_colour = vec3(0.0)
+	var inner_thick = float(1.0)
+	if has_inner() {
+		inner = model_inner.Inner { colour: material.inner, tint: material.inner_tint, depth: material.inner_depth, thin: material.inner_thin, map: material.inner_map }
+		inner_colour = inner.colour.rgb
+		sheet = clamp(inner.thin.x/255.0, 0.0, 1.0)
+		if is_fine() {
+			if inner.map.y>0.5 {
+				let found = select(sample(corners, corners_sampler, uv), sample(rough_map, rough_sampler, uv), inner.map.y>1.5)
+				inner_thick = model_pose.part(found, int(inner.map.z+0.5))
+			}
+		}
+	}
+	if model_graph.has_graph() {
+		if painted.given.x>0.5 { rough = painted.surface.x }
+		if painted.given.y>0.5 { metallic = painted.surface.y }
+		if painted.given.z>0.5 { open = clamp(painted.surface.z, 0.0, 1.0) }
+		if painted.emission.w>0.5 { emission = painted.emission.rgb }
+		if painted.n.w>0.5 { n = painted.n.xyz/max(length(painted.n.xyz), 0.00001) }
+		if has_inner() {
+			if painted.under.w>0.5 { inner_colour = max(painted.under.rgb, vec3(0.0)) }
+			if painted.depth.y>0.5 { inner_thick = clamp(painted.depth.x, 0.0, 1.0) }
+			if painted.depth.w>0.5 { sheet = clamp(painted.depth.z, 0.0, 1.0) }
+		}
+	}
+	if has_inner() { thick = inner.depth.w*clamp(inner_thick, 0.0, 1.0) }
+	if has_surface() {
+		if !is_flat { drawn.surface = vec4(on_eight(normalize(n)), clamp(select(rough, 1.0, kind>1.5), 0.045, 1.0), clamp(metallic, 0.0, 1.0)) }
+	}
+	if gives_surface() {
+		if is_flat { discard() }
+		drawn.shown = vec4(normalize(n), clamp(rough, 0.045, 1.0))
+		return drawn
+	}
+	if gives_material() {
+		if is_flat { discard() }
+		drawn.shown = vec4(clamp(base.rgb, vec3(0.0), vec3(1.0)), clamp(metallic, 0.0, 1.0))
+		return drawn
+	}
+
+	var c = base.rgb
+	var slab_shine = vec3(-1.0) // below 0: not lit
+	var soft = vec4(0.0, 0.0, 0.0, -1.0) // light from everywhere, how much of it goes through
+	if !is_plain() {
+		if is_flat {
+			if material.light.w>0.5 { c = base.rgb*(material.uv1.z+material.uv1.w*clamp(dot(normalize(corner.n), material.light.xyz), 0.0, 1.0)) }
+		} else {
+			if shades { open = open*select(corner.paint.a, corner.paint.r, flag(material, 4)&&!in_front) }
+			if iris>0.0 { open = open*mix(1.0, 0.6, smoothstep(1.4, 2.4, iris)) } // near the lids
+			rough = clamp(rough, 0.045, 1.0)
+			var facets = vec2(0.0) // how small facets change the roughness, and how much light they gather in one direction
+			var film = vec3(1.0, 0.0, 0.0) // index of refraction, how much of it counts, how much the light within
+			if MACRO {
+				if model_macro.has_look() {
+					n = macro_look.sediment_normal(n, corner.uv, ux, uy, px, py, relief.metric, relief.detail, relief.keys)
+					facets = macro_look.microfacet_field(uv, map_x, map_y, relief.metric, relief.keys)
+					rough = macro_look.refine_roughness(rough, facets.x)
+					film = macro_look.optics_field(uv, map_x, map_y, relief.metric, relief.keys)
+					let layer = macro_look.coating_weight(corner.uv, ux, uy, relief.metric, relief.keys)
+					if layer>0.0 {
+						let coated = macro_look.coated(base.rgb, rough, metallic, relief.keys.z>>24, layer)
+						base = vec4(coated.base, base.a)
+						rough = coated.rough
+						metallic = coated.metallic
+						facets = vec2(facets.x, facets.y*(1.0-layer))
+						film = vec3(film.x, film.yz*(1.0-layer))
+					}
+				}
+			}
+			// Normals that turn within a pixel make the surface rougher, or seams and weaves would sparkle (Kaplanyan and Hoffman).
+			let x_turn = dpdx(n)
+			let y_turn = dpdy(n)
+			rough = sqrt(sqrt(clamp(rough*rough*rough*rough+min(0.5*(dot(x_turn, x_turn)+dot(y_turn, y_turn)), 0.18), 0.0, 1.0)))
+			metallic = clamp(metallic, 0.0, 1.0)
+			if MACRO {
+				if model_macro.is_checked_surface() {
+					drawn.shown = vec4(normalize(n), clamp(rough, 0.045, 1.0))
+					return drawn
+				}
+				if model_macro.is_checked_material() {
+					drawn.shown = vec4(clamp(base.rgb, vec3(0.0), vec3(1.0)), clamp(metallic, 0.0, 1.0))
+					return drawn
+				}
+			}
+
+			let sun_way = normalize(frame.sun.xyz)
+			let facing = max(dot(n, sun_way), 0.0)
+			let behind = max(-dot(n, sun_way), 0.0)
+			let to_eye = max(dot(n, eye), 0.0001)
+			sheet = sheet*(1.0-metallic)
+			if has_inner() { thick = thick+0.0 } else { if kind>0.5 { sheet = 0.0 } }
+			let shadow_n = select(smooth_n, -smooth_n, sheet>0.0&&dot(smooth_n, sun_way)<0.0)
+			// Light goes around the edge of people, so they need the shadow there too, or the sun would shine on them through walls.
+			let around = kind>1.5&&kind<4.5
+			var is_thin = sheet>0.0 // or a grain or height, whose triangle is not where it is
+			if MACRO {
+				if model_macro.is_traced() { is_thin = true }
+			}
+			let at = sun_shadow.sun_place(frame, place, shadow_n, is_thin)
+			var lit = float(1.0)
+			if (facing>0.0||sheet*behind>0.0||around)&&draw.x>0.5 {
+				let shade = material.emissive.w
+				if sun_shadow.has_far_map() {
+					lit = sun_shadow.whole_sun_light(frame, sun_map, sun_sampler, far_sun_map, at, place, shadow_n, pixel, shade, is_thin)
+				} else {
+					lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, at, pixel, shade, is_thin)
+				}
+				if has_sun_pages() {
+					if !is_thin&&shade<=0.0 {
+						if has_split_pages() {
+							lit = sun_pages.page_light(view.pages, frame, place, shadow_n, lit, sun_pages_map, page_table, true, moving_map, moving_table)
+						} else {
+							lit = sun_pages.page_light(view.pages, frame, place, shadow_n, lit, sun_pages_map, page_table, false, sun_pages_map, page_table)
+						}
+					}
+				}
+				lit = min(lit, height_shadow.hill_shadow(frame, heights, height_sampler, place))
+			}
+			lit = lit*lamp_light.cloud_shade(lamps, place)
+			let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+			var near = lamp_light.Lit { diffuse: vec3(0.0), shine: vec3(0.0), open: 1.0 }
+			if has_page_lamps() {
+				let found = page_lamps.material_light(near_lamps, place, n, eye, rough, lamp_atlas, lamp_table, sun_map_spot, spot_sampler)
+				near = lamp_light.Lit { diffuse: found.diffuse, shine: found.shine, open: lamp_light.room_open(lamps, place, n) }
+			} else {
+				near = lamp_light.material_light(lamps, light_map, light_sampler, place, n, eye, rough, open)
+			}
+			let above = colour.decode(frame.sky.rgb)*near.open
+			let below = colour.decode(frame.ground.rgb)*near.open
+			var all_around = mix(below, above, n.y*0.5+0.5)
+			if has_sky() { all_around = sky_picture.band(sky_map, sky_sampler, sky_how, n, 4.0)*near.open }
+			var bounced = vec3(0.0)
+			if has_boxes() { bounced = probe_boxes.boxes_light(boxes, box_probes, place, n) }
+			var shine_open = float(1.0) // of what shines, where the baked light is dark
+			var bake_mode = 0
+			if has_probes() {
+				if baked[0].w>0.5 {
+					let found = baked[1].w*max(corner.around_all+corner.around_x*n.x+corner.around_y*n.y+corner.around_z*n.z, vec3(0.0))
+					shine_open = clamp(brightness(found)/max(brightness(all_around), 0.0001), 0.0, 1.0)
+					all_around = found
+				}
+			}
+			var bake_way = vec3(0.0)
+			var bake_weight = float(0.0)
+			var bake = vec3(0.0)
+			if has_light_map() {
+				let found = sample(baked_light, baked_sampler, corner.light_uv)
+				bake = found.rgb*found.a*baked[1].w
+				bake_mode = int(baked[2].w+0.5)
+				if bake_mode==2||baked[0].w>0.5 {
+					let more = sample(baked_ways, ways_sampler, corner.light_uv)
+					if bake_mode==2 { lit = min(lit, more.r) }
+					if baked[0].w>0.5 {
+						let moment = (more.gba*255.0-128.0)/127.0
+						bake_weight = min(length(moment), 1.0)
+						bake_way = moment/max(length(moment), 0.0001)
+						bake = bake*mix(1.0, clamp((1.0+dot(n, bake_way))/max(1.0+dot(shadow_n, bake_way), 0.25), 0.0, 2.0), bake_weight)
+					}
+				}
+				shine_open = clamp(brightness(bake)/max(brightness(all_around), 0.0001), 0.0, 1.0)
+				all_around = bake
+			}
+
+			if MACRO {
+				if model_macro.is_traced() {
+					if bake_mode!=3&&hit.sun_visibility<1.0 { lit = lit*hit.sun_visibility }
+				}
+			}
+			let body = base.rgb*(1.0-metallic)
+			// Hair and cloth have lobes of their own further down, and skin a second one.
+			let own_shine = select(select(select(1.0, 0.25, is_hair), 0.45, is_cloth), 0.35, is_skin)
+			var clear = float(0.04)
+			if MACRO {
+				if model_macro.has_look() { clear = macro_look.optics_f0(film) }
+			}
+			let straight = select(mix(vec3(clear), base.rgb, metallic)*own_shine, vec3(0.028), is_skin)
+			let half = normalize(sun_way+eye)
+			let to_half = max(dot(n, half), 0.0)
+			var shine = vec3(0.0) // of the sun
+			var mirrored = vec3(0.0) // of all that is around
+			var env = all_around
+			var weight = straight*(1.0-rough)*0.5
+			var masks = float(0.0)
+			var grazing = vec3(0.0)
+			var room_share = float(0.0)
+			if !is_fine() {
+				let e = clamp(2.0/(rough*rough*rough*rough)-2.0, 1.0, 512.0)
+				shine = straight*pow(to_half, e)*(e+8.0)*0.125*facing
+				mirrored = straight*all_around*(1.0-rough)*0.5
+			}
+			if is_fine() {
+				let a2 = rough*rough*rough*rough
+				let d = to_half*to_half*(a2-1.0)+1.0
+				let k = (rough+1.0)*(rough+1.0)*0.125
+				masks = 0.25/((facing*(1.0-k)+k)*(to_eye*(1.0-k)+k))
+				grazing = straight+(1.0-straight)*pow(1.0-max(dot(sun_way, half), 0.0), 5.0)
+				if MACRO {
+					if model_macro.has_look() { grazing = macro_look.optics_fresnel(grazing, film, max(dot(sun_way, half), 0.0), metallic) }
+				}
+				shine = a2/(PI*d*d)*masks*grazing*facing*PI // lamps here have no 1/pi
+				if MACRO {
+					if model_macro.has_look() {
+						if facets.y>0.0 { shine = macro_look.microfacet_direct(a2/(PI*d*d), masks, rough, facets.y, n, half, sun_way, eye, px, py, ux, uy, relief.keys)*grazing*facing*PI }
+					}
+				}
+				// Pores and oil spread what is around: a face never is a mirror.
+				let env_rough = select(rough, max(rough, 0.65), is_skin)
+				var parts = thrown_back(to_eye, env_rough)
+				let r = reflect(-eye, n)
+				env = mix(mix(below, above, clamp(r.y*0.5+0.5, 0.0, 1.0)), all_around, env_rough)
+				if has_sky() {
+					let band = clamp(env_rough, 0.0, 1.0)*3.0
+					let low = floor(band)
+					env = mix(sky_picture.band(sky_map, sky_sampler, sky_how, r, low), sky_picture.band(sky_map, sky_sampler, sky_how, r, min(low+1.0, 3.0)), fract(band))*near.open
+					parts = sky_picture.thrown_back(sky_map, sky_sampler, to_eye, env_rough, parts)
+				}
+				if has_rooms() {
+					let room = room_probes.seen(view.rooms, rooms_map, linear_clamp, place, r, env_rough)
+					room_share = room.share
+					if room_share>0.0 {
+						// The picture has the room as it was with all its lamps. Where less light arrives now, it shows less.
+						let then = room_probes.seen(view.rooms, rooms_map, linear_clamp, place, n, 1.0)
+						let now = all_around+near.diffuse+sun*facing*lit+bounced
+						env = mix(env, room.light*clamp(brightness(now)/max(brightness(then.light), 0.0001), 0.0, 1.0), room_share)
+					}
+				}
+				weight = straight*parts.x+parts.y
+				mirrored = env*weight
+				if MACRO {
+					if model_macro.has_slab() {
+						// A clear sheet reflects as much as its index of refraction says.
+						let head_on = macro_look.dielectric_fresnel(slab.layer.x, 1.0)
+						let there = select(0.0, macro_look.dielectric_fresnel(slab.layer.x, max(dot(sun_way, half), 0.0)), facing>0.0)
+						slab_shine = sun*(a2/(PI*d*d)*masks*there*facing*PI)*lit+env*max(head_on*parts.x+parts.y*clamp(head_on/0.04, 0.0, 1.0), 0.0)*open*shine_open+near.shine*head_on
+					}
+				}
+			}
+			if has_light_map() {
+				if bake_weight>0.01 {
+					let between = bake_way+eye
+					let gloss = 1.0-rough
+					let turn = max(dot(n, between)/max(length(between), 0.0001), 0.0)
+					mirrored += straight*bake*(bake_weight*gloss*max(dot(n, bake_way), 0.0)*pow(min(turn, 1.0), 2.0+126.0*gloss*gloss))
+				}
+			}
+			var direct = sun*facing*lit
+			if MACRO {
+				if model_macro.has_look() {
+					if sheet==0.0&&material.uv1.z<=0.0&&film.z>0.0 { direct = direct*macro_look.optics_diffuse(film, facing, to_eye) }
+				}
+			}
+			var passed = vec3(1.0)
+			if has_inner() {
+				passed = model_inner.through(inner, sun_way, eye, to_eye)
+				if inner.map.y>0.5&&inner.depth.w==0.0 { passed = passed*exp(-inner.depth.rgb*clamp(inner_thick, 0.0, 1.0)) }
+			}
+			if sheet>0.0 { direct = sun*((1.0-sheet)*facing+sheet*behind*passed)*lit }
+			if has_light_map() {
+				if bake_mode==3 { // the light map has the sun, and the shadow takes it away
+					all_around = max(bake-sun*facing*(1.0-lit), min(bake, baked[3].rgb))
+					direct = vec3(0.0)
+				}
+			}
+			mirrored = mirrored*mix(shine_open, 1.0, room_share) // the picture of a room knows what is in the way
+			if has_reflections() {
+				let seen = clamp(brightness(mirrored)/max(brightness(env*weight), 0.000001), 0.0, 1.0)
+				drawn.third = vec4(weight*seen*open, 1.0)
+				drawn.fourth = vec4(mirrored*open, 1.0)
+			}
+			c = body*(all_around*open+direct)+sun*shine*lit+mirrored*open
+			if has_boxes() { c += body*bounced*open }
+			if has_inner() {
+				if inner.colour.w>0.0 {
+					let back = model_inner.from_behind(inner, n, sun_way)
+					var passes = vec3(1.0)
+					if thick>0.0 {
+						passes = vec3(0.0)
+						if back>0.0&&draw.x>0.5&&frame.quality.y>0.5 {
+							let path = way_through(frame, sun_map, place, thick)
+							if path>0.0 { passes = exp(-inner.depth.rgb*path/inner.depth.w) }
+						}
+					}
+					c += body*inner_colour*sun*model_inner.from_sun(inner, n, sun_way, facing, lit, back, passes, passed)*select(1.0, open, model_inner.flag(inner, 4))
+				}
+				if model_inner.flag(inner, 1) { c += body*model_inner.from_lamps(inner, lamps, light_map, place, n, eye, sheet, thick*0.5, inner_colour) }
+				if sheet>0.0&&model_inner.flag(inner, 2) { // light from everywhere on the other side of a sheet
+					var other = mix(below, above, -n.y*0.5+0.5)
+					if has_sky() { other = sky_picture.band(sky_map, sky_sampler, sky_how, -n, 4.0)*near.open }
+					if has_probes() { other = all_around }
+					if has_light_map() { other = all_around }
+					other = other*passed-all_around
+					if has_boxes() { other += probe_boxes.boxes_light(boxes, box_probes, place, -n)*passed-bounced }
+					c += body*sheet*other*open
+				}
+			}
+			if !has_inner() {
+				if material.uv1.z>0.0&&kind<0.5 {
+					let wide = clamp(material.uv1.w, 0.0, 1.0)
+					let back = pow(max(dot(-n, sun_way), 0.0), mix(8.0, 2.0, wide))
+					var passes = float(1.0)
+					if thick>0.0 {
+						passes = 0.0
+						if back>0.0&&draw.x>0.5&&frame.quality.y>0.5 {
+							let path = way_through(frame, sun_map, place, thick)
+							if path>0.0 { passes = exp(-3.0*path/thick) }
+						}
+					}
+					let more = max((dot(n, sun_way)+wide)/(1.0+wide), 0.0)-facing
+					c += body*material.light.rgb*sun*((max(more, 0.0)*lit+back*wide*0.5*passes)*material.uv1.z)*open
+				}
+			}
+			if is_fine() {
+				if is_hdr() {
+					if frame.view.w>1.5&&kind<0.5&&rough<0.8 {
+						// Normals as fine as a pixel would send rays that stand next to each other far apart: a softer one, and a wider cone.
+						let even = normalize(mix(select(shadow_n, -shadow_n, dot(shadow_n, n)<0.0), n, 0.35))
+						let wide = max(rough, min(2.0*length(n-even), 0.6))
+						let hit = screen_rays.reflected(frame, colours, colours_sampler, depths, depths_sampler, place+n*0.02, even, eye, wide, false)
+						c += (hit.colour*weight-mirrored)*open*(hit.sure*(1.0-smoothstep(0.45, 0.8, rough)))
+					}
+				}
+			}
+			// A light edge, so that things stand out from above. Not on people, whose folds turn away from the eye.
+			if kind<1.5 { c += all_around*open*base.rgb*pow(1.0-to_eye, 3.0)*0.25 }
+			c += body*near.diffuse+(straight+0.15*own_shine*(1.0-rough)*(1.0-metallic))*near.shine*select(1.0, 0.35, is_hair)
+
+			if is_skin {
+				if !has_inner() {
+					let much = clamp(material.uv1.z, 0.0, 1.0)
+					let more = clamp((dot(n, sun_way)+0.45*much)/(1.0+0.45*much), 0.0, 1.0)-facing
+					let back = pow(max(dot(-n, sun_way), 0.0), 3.0)
+					c += sun*lit*(base.rgb*max(more, 0.0)*much*0.65+base.rgb*vec3(0.65, 0.19, 0.12)*back*much*0.12)
+				}
+				if is_fine() { // a second, sharper lobe of oil, more of it when wet
+					let r = max(rough*0.55, 0.03)
+					let a2 = r*r*r*r
+					let d = to_half*to_half*(a2-1.0)+1.0
+					c += sun*lit*(a2/(PI*d*d))*masks*grazing*facing*PI*(0.15+0.35*clamp(material.uv1.w, 0.0, 1.0))
+				} else {
+					c += sun*shine*lit*clamp(material.uv1.w, 0.0, 1.0)*0.12
+				}
+			}
+			if is_eye {
+				let wet = clamp(material.uv1.w, 0.0, 1.0)
+				let index = clamp(material.uv1.z, 1.0, 2.0)
+				let head_on = (index-1.0)/(index+1.0)
+				let film = head_on*head_on+(1.0-head_on*head_on)*pow(1.0-clamp(to_eye, 0.0, 1.0), 5.0)
+				if optics.z>0.0 {
+					// A smooth wet film over an iris without shine. On the white it is uneven and spreads what it reflects.
+					let white = smoothstep(0.68, 1.10, iris)
+					let wide = max(length(x_turn), length(y_turn))
+					let power = 1.0/(1.0/(mix(105.0, 820.0, wet)*mix(1.0, 0.18, rough)*mix(1.0+0.9*wet, 0.12, white))+wide*wide*0.25)
+					var points = sun*lit*(pow(to_half, power)*(power+8.0)*0.125*facing)
+					var room = mix(below, above, clamp(reflect(-eye, n).y*0.5+0.5, 0.0, 1.0))
+					var focus = vec3(0.0)
+					if is_fine() {
+						points += model_people.lamps_in_eye(lamps, place, n, eye, power)
+						room = mix(env, room, 0.25)
+						let out = normalize(corner.n)
+						focus = model_people.gathered(sun*lit, sun_way, lamp_light.key_light(lamps, light_map, place, out), from_iris, out, corner.tangent)
+					}
+					c = base.rgb*(all_around*open+direct+near.diffuse+focus)*(1.0-film)+points*film*(1.0-0.74*white)+room*film*open
+				} else {
+					c += sun*lit*vec3(pow(to_half, 96.0)*(1.0-rough))*(0.15+0.68*wet)*(0.25+4.0*film)
+				}
+			}
+			if is_hair {
+				let strand = normalize(corner.tangent.xyz)
+				let wide = clamp(material.uv1.w, 0.0, 1.0)
+				var strength = clamp(material.uv1.z-2.0*floor(material.uv1.z*0.5), 0.0, 1.0)
+				if material.uv1.z>5.5 { strength = strength*(0.42+0.58*smoothstep(0.12, 0.62, picture.r)) } // strands differ in the shine too
+				let key = lamp_light.key_light(lamps, light_map, place, n)
+				c += body*(sun*lit*(model_people.hair_light(strand, n, sun_way)-facing)+key.light*(model_people.hair_light(strand, n, key.way)-max(dot(n, key.way), 0.0)))
+				c += (sun*lit*model_people.hair_shine(strand, n, sun_way, eye, base.rgb, wide)+key.light*model_people.hair_shine(strand, n, key.way, eye, base.rgb, wide))*strength
+				c = max(c, vec3(0.0))
+			}
+			if is_cloth { // fibres that stand up (Charlie), masked as Ashikhmin has it
+				let fuzz = clamp(material.uv1.w, 0.07, 1.0)
+				let sharp = 1.0/(fuzz*fuzz)
+				let lobe = (2.0+sharp)*pow(max(1.0-to_half*to_half, 0.0078125), sharp*0.5)/(2.0*PI)
+				let seen = 1.0/(4.0*(facing+to_eye-facing*to_eye)+0.0001)
+				let sheen = mix(base.rgb, vec3(1.0), 0.35)*clamp(material.uv1.z, 0.0, 1.0)
+				c += sun*lit*sheen*(lobe*seen*facing*PI)
+				c += all_around*open*sheen*pow(1.0-clamp(abs(dot(normalize(corner.n), eye)), 0.0, 1.0), 4.0)*0.25
+			}
+			soft = vec4(body*all_around, sheet)
+		}
+	}
+
+	let struck = u32(max(lod.w-1.0, 0.0))
+	let flash = select(vec3(1.0, 0.85, 0.7), vec3(float((struck>>u32(16))&u32(255)), float((struck>>u32(8))&u32(255)), float(struck&u32(255)))/255.0, lod.w>0.0)
+	c += emission*(1.0+lamp_light.night_glow(lamps))+team.a*flash+glowing_edge*vec3(1.0, 0.45, 0.12)*3.0+team.rgb*(draw.w*ground.team)
+	let distance = length(frame.eye.xyz-place)
+	c = scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, distance)
+	if MACRO {
+		if model_macro.has_slab() {
+			if is_fine() {
+				if is_hdr() {
+					if slab_shine.x>=0.0&&in_front&&slab.layer.z>0.0&&metallic<1.0 {
+						let onward = select(-eye, normalize(frame.view.xyz), slab.layer.w>0.5)
+						let behind = macro_slab.transmission(colours, depths, frame.view_projection, frame.shadow.xyz, corner.place, n, onward, slab.layer, slab.absorption.rgb)
+						if behind.w>0.0 {
+							let shines = max(slab_shine, vec3(0.0))*exp(-distance*frame.fog.w)
+							if macro_look.finite3(shines) { c = mix(c, behind.rgb+shines, slab.layer.z*(1.0-metallic)) }
+						}
+					}
+				}
+			}
+		}
+	}
+	if knows_soft_light() {
+		if kind>=0.0&&kind<0.5&&material.uv1.z<=0.0&&soft.w==0.0&&open>=0.0&&open<=1.0&&base.a*tint.a>=0.99&&frame.fog.w>=0.0&&is_light(c) {
+			let arrives = soft.xyz*exp(-distance*frame.fog.w)
+			if is_light(arrives) { drawn.third = vec4(arrives, open) }
+		}
+		let known = drawn.third.a>=0.0&&lod.z>=1.0&&lod.z<=1048575.0
+		if has_name() {
+			if known { drawn.fourth = vec4(lod.z-1024.0*floor(lod.z/1024.0), floor(lod.z/1024.0), 1.0, 0.0) }
+		}
+		if has_row_name() {
+			if known {
+				drawn.fourth = vec4(0.0, 0.0, 0.0, -lod.z)
+				if has_old_pose() {
+					let long = length(corner.old_n)
+					let far = abs(corner.old_place)
+					if corner.old_known==1.0&&in_front&&long>0.00000001&&long<10000000000.0&&max(max(far.x, far.y), far.z)<=1000000.0 {
+						let q = floor(clamp(on_eight(corner.old_n/long)*0.5+0.5, vec2(0.0), vec2(1.0))*63.0+0.5)
+						drawn.fourth = vec4(corner.old_place, lod.z+4096.0*(q.x+64.0*q.y))
+					}
+				}
+			}
+		}
+	}
+	let toned = colour.tone(c, frame.sky.w>0.5)
+	var shown = toned
+	if !is_hdr() { shown = select(sqrt(toned), to_srgb(toned), frame.ground.w>1.5) }
+	if gives_colour() { drawn.shown = vec4(shown, base.a*tint.a) }
+	if MACRO {
+		if model_macro.is_below() { drawn.shown = vec4(shown, 1.0) }
+		if model_macro.is_above() { drawn.shown = vec4(shown, loose) }
+	}
+	return drawn
+}
+
+// A picture of the material. Where a ray went on to a grain or a height, x and y say how large the pixel is there.
+fn read(map: texture2d, smooth_map: sampler, uv, x, y: vec2) -> vec4 {
+	if MACRO {
+		if model_macro.is_traced() { return sample_grad(map, smooth_map, uv, x, y) }
+	}
+	return sample(map, smooth_map, uv)
+}
+
+// Numbers that a picture with 16 bits for each can have.
+fn is_light(v: vec3) -> bool { return v.x>=0.0&&v.y>=0.0&&v.z>=0.0&&v.x<=65504.0&&v.y<=65504.0&&v.z<=65504.0 }

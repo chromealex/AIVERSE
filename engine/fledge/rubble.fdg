@@ -1,0 +1,413 @@
+// Rubble (engine/destruction/Debris.h): boxes that broke off fall, turn, push each other out and come to rest. Whole numbers of 32 bits
+// only, the same on every machine and on the GPU (engine/compute/shaders/debris.fdg). No solver of rigid bodies: contacts give
+// no turn, and what lies still is not woken here.
+//
+// A tick has three parts, and in each the order of the bodies does not matter: `_fall` moves a body and stops it on the ground,
+// `_meet` looks at all others as `_fall` left them, `_settle` adds what `_meet` found.
+//
+// Lists of 4 numbers for each thing. A body: place (1/256 m) and marks, the rest of the place (1/65536 m) and age, speed (1/65536 m
+// in a tick) and 0, half the size (1/256 m) and 0. A turn: quaternion, spin and 0, half the size of the box around the turned
+// box and 0. Q14 for both, spin in radians in a tick. A fixed box: its middle and 0, half its size and 0.
+
+const BODY = 16
+const TURN = 12
+const BOX = 8
+const TOUCH = 12
+
+// Places in a body and in a turn.
+const MARKS = 3
+const REST = 4
+const AGE = 7
+const SPEED = 8
+const HALF = 12
+const SPIN = 4
+const AROUND = 8
+
+// Marks. A ghost was born in another box; nothing but the ground stops it until it is free.
+const RESTING = 1
+const EXPIRED = 2
+const GHOST = 4
+
+const MOST_SPEED = 1<<22
+const MOST_GROUND = 1<<29
+const MOST_HALF = 1<<24
+const MOST_BODIES = 16384
+const MOST_SPIN = 2048
+const MOST_BOXES = 1<<16
+const FAR = 1<<30
+const SLIDE = 4 // ticks of gravity: how fast a body leaves an edge
+const TIP = 512 // spin of a body that tips over an edge
+const FLAT = 16220 // about 8 degrees off the vertical
+const ONE = 16384
+
+struct FallRules {
+	gravity, ground, bounce, friction: int
+	still, lifetime, bodies, boxes: int // slower than `still` is at rest
+	topple, zero_a, zero_b, zero_c: int
+}
+
+// What `_meet` found.
+const TOUCHED = 1
+const CARRIED = 2
+const INSIDE = 4
+
+fn _size(v: int) -> int = v<0 ? -v : v
+fn _within(v, a, b: int) -> bool = v>=a&&v<=b
+
+fn sound_rules(r: FallRules) -> bool {
+	return _within(r.gravity, 0, MOST_SPEED)&&_within(r.ground, -MOST_GROUND, MOST_GROUND)&&_within(r.bounce, 0, 255)&&_within(r.friction, 0, 256)&&_within(r.still, 0, MOST_SPEED)&&r.lifetime>=1&&_within(r.bodies, 0, MOST_BODIES)&&_within(r.boxes, 0, MOST_BOXES)&&_within(r.topple, 0, MOST_SPIN)&&r.zero_a==0&&r.zero_b==0&&r.zero_c==0
+}
+
+fn sound_body(b: [int]) -> bool {
+	for a in 0..3 {
+		if !_within(b[a], -FAR, FAR)||!_within(b[REST+a], 0, 255)||!_within(b[SPEED+a], -MOST_SPEED, MOST_SPEED)||!_within(b[HALF+a], 0, MOST_HALF) { return false }
+	}
+	return _within(b[MARKS], 0, 7)&&b[AGE]>=0&&b[SPEED+3]==0&&b[HALF+3]==0
+}
+
+// The length of the quaternion may be off by 1/128.
+fn sound_turn(t: [int]) -> bool {
+	var square: long = 0
+	for a in 0..4 {
+		if !_within(t[a], -ONE, ONE) { return false }
+		square += long(t[a])*long(t[a])
+	}
+	for a in 0..3 {
+		if !_within(t[SPIN+a], -MOST_SPIN, MOST_SPIN) { return false }
+	}
+	let whole = long(ONE)*long(ONE)
+	return t[SPIN+3]==0&&square>whole*63/64&&square<whole*65/64
+}
+
+fn sound_box(b: [int]) -> bool {
+	for a in 0..3 {
+		if !_within(b[a], -FAR, FAR)||!_within(b[4+a], 0, MOST_HALF) { return false }
+	}
+	return b[3]==0&&b[7]==0
+}
+
+// The whole part of the square root, digit by digit.
+fn root(of: long) -> int {
+	var n = of
+	var r: long = 0
+	var b: long = 1<<30
+	while b>n { b = b>>2 }
+	while b!=0 {
+		if n>=r+b {
+			n -= r+b
+			r = (r>>1)+b
+		} else {
+			r = r>>1
+		}
+		b = b>>2
+	}
+	return int(r)
+}
+
+struct RubbleAxes {
+	xx, xy, xz, yx, yy, yz, zx, zy, zz: int // rows
+}
+
+fn matrix(x, y, z, w: int) -> RubbleAxes {
+	let xx = (x*x)>>14
+	let yy = (y*y)>>14
+	let zz = (z*z)>>14
+	let xy = (x*y)>>14
+	let xz = (x*z)>>14
+	let yz = (y*z)>>14
+	let xw = (x*w)>>14
+	let yw = (y*w)>>14
+	let zw = (z*w)>>14
+	return RubbleAxes {
+		xx: ONE-2*(yy+zz), xy: 2*(xy-zw), xz: 2*(xz+yw),
+		yx: 2*(xy+zw), yy: ONE-2*(xx+zz), yz: 2*(yz-xw),
+		zx: 2*(xz-yw), zy: 2*(yz+xw), zz: ONE-2*(xx+yy)
+	}
+}
+
+// A part of a half size as a cosine takes it, in 14 bits at a time.
+fn _share(cosine, half: int) -> int {
+	let c = _size(cosine)
+	return c*(half>>14)+((c*(half&16383))>>14)
+}
+
+// Half the size of the box around a turned box, into the turn at `t`.
+fn around(turns: [int], t: int, x, y, z: int) {
+	let m = matrix(turns[t], turns[t+1], turns[t+2], turns[t+3])
+	turns[t+AROUND] = _share(m.xx, x)+_share(m.xy, y)+_share(m.xz, z)
+	turns[t+AROUND+1] = _share(m.yx, x)+_share(m.yy, y)+_share(m.yz, z)
+	turns[t+AROUND+2] = _share(m.zx, x)+_share(m.zy, y)+_share(m.zz, z)
+	turns[t+AROUND+3] = 0
+}
+
+// Turns the quaternion by the spin of one tick.
+fn rotate(turns: [int], t: int, sx, sy, sz: int) {
+	let x = turns[t]
+	let y = turns[t+1]
+	let z = turns[t+2]
+	let w = turns[t+3]
+	let a = x+((sx*w+sy*z-sz*y)>>15)
+	let k = y+((-sx*z+sy*w+sz*x)>>15)
+	let c = z+((sx*y-sy*x+sz*w)>>15)
+	let d = w+((-sx*x-sy*y-sz*z)>>15)
+	let length = root(long(a)*long(a)+long(k)*long(k)+long(c)*long(c)+long(d)*long(d))
+	turns[t] = length==0 ? 0 : a*ONE/length
+	turns[t+1] = length==0 ? 0 : k*ONE/length
+	turns[t+2] = length==0 ? 0 : c*ONE/length
+	turns[t+3] = length==0 ? ONE : d*ONE/length
+}
+
+// The spin of a body that stands on something: until its shortest side is upright it turns about a level axis, so that slabs end up
+// lying down. True if it lies flat already.
+fn _topple(turns: [int], t: int, hx, hy, hz, rate: int) -> bool {
+	if rate<=0 { return true }
+	let m = matrix(turns[t], turns[t+1], turns[t+2], turns[t+3])
+	var ux = m.xx
+	var uy = m.yx
+	var uz = m.zx
+	if hz<min(hx, hy) {
+		ux = m.xz
+		uy = m.yz
+		uz = m.zz
+	} else if hy<hx {
+		ux = m.xy
+		uy = m.yy
+		uz = m.zy
+	}
+	if _size(uy)>=FLAT { return true }
+	let s = uy>=0 ? 1 : -1
+	turns[t+SPIN] = (-s*uz*rate)/ONE
+	turns[t+SPIN+1] = 0
+	turns[t+SPIN+2] = (s*ux*rate)/ONE
+	turns[t+SPIN+3] = 0
+	return false
+}
+
+fn _stop(bodies: [int], b: int, turns: [int], t: int) {
+	for a in 0..3 {
+		bodies[b+SPEED+a] = 0
+		bodies[b+REST+a] = 0
+		turns[t+SPIN+a] = 0
+	}
+	bodies[b+SPEED+3] = 0
+	turns[t+SPIN+3] = 0
+	bodies[b+MARKS] = bodies[b+MARKS]|RESTING
+}
+
+fn _slow(bodies: [int], b: int, still: int) -> bool {
+	return _size(bodies[b+SPEED])+_size(bodies[b+SPEED+1])+_size(bodies[b+SPEED+2])<still
+}
+
+fn fall(bodies: [int], b: int, turns: [int], t: int, r: FallRules) {
+	let marks = bodies[b+MARKS]
+	if marks&EXPIRED!=0 { return }
+	if bodies[b+AGE]>=r.lifetime {
+		bodies[b+MARKS] = marks|EXPIRED
+		return
+	}
+	bodies[b+AGE] = bodies[b+AGE]+1
+	let hx = bodies[b+HALF]
+	let hy = bodies[b+HALF+1]
+	let hz = bodies[b+HALF+2]
+	if marks&RESTING!=0 {
+		around(turns, t, hx, hy, hz)
+		return
+	}
+	bodies[b+SPEED+1] = bodies[b+SPEED+1]-r.gravity
+	for a in 0..3 {
+		let v = min(max(bodies[b+SPEED+a], -MOST_SPEED), MOST_SPEED)
+		bodies[b+SPEED+a] = v
+		let moved = bodies[b+REST+a]+v
+		bodies[b+a] = bodies[b+a]+(moved>>8)
+		bodies[b+REST+a] = moved&255
+	}
+	if turns[t+SPIN]|turns[t+SPIN+1]|turns[t+SPIN+2]!=0 { rotate(turns, t, turns[t+SPIN], turns[t+SPIN+1], turns[t+SPIN+2]) }
+	around(turns, t, hx, hy, hz)
+	if bodies[b+1]-turns[t+AROUND+1]<r.ground {
+		bodies[b+1] = r.ground+turns[t+AROUND+1]
+		bodies[b+REST+1] = 0
+		bodies[b+SPEED+1] = (-bodies[b+SPEED+1]*r.bounce)/256
+		bodies[b+SPEED] = (bodies[b+SPEED]*r.friction)/256
+		bodies[b+SPEED+2] = (bodies[b+SPEED+2]*r.friction)/256
+		for a in 0..3 { turns[t+SPIN+a] = (turns[t+SPIN+a]*r.friction)/512 }
+		turns[t+SPIN+3] = 0
+		if _topple(turns, t, hx, hy, hz, r.topple)&&_slow(bodies, b, r.still) { _stop(bodies, b, turns, t) }
+	}
+	for a in 0..3 {
+		if bodies[b+a]<-FAR+turns[t+AROUND+a]||bodies[b+a]>FAR-turns[t+AROUND+a] { bodies[b+MARKS] = bodies[b+MARKS]|EXPIRED }
+	}
+}
+
+// What the bodies and the fixed boxes look like after `fall`, one list for each number, bodies first. `solid` is 0 for those that touch
+// nothing, 1 for moving ones and 2 for those that stand still.
+struct Others {
+	x, y, z, hx, hy, hz: [int]
+	solid: [u8]
+}
+
+fn _others(bodies, turns, boxes: [int], r: FallRules) -> Others {
+	let n = r.bodies+r.boxes
+	let o = Others { x: array(n, 0), y: array(n, 0), z: array(n, 0), hx: array(n, 0), hy: array(n, 0), hz: array(n, 0), solid: map(range(0, n), i => 0) }
+	for i in 0..r.bodies {
+		let marks = bodies[BODY*i+MARKS]
+		_put(o, i, bodies, BODY*i, turns, TURN*i+AROUND, marks&(EXPIRED|GHOST)!=0 ? 0 : marks&RESTING!=0 ? 2 : 1)
+	}
+	for i in 0..r.boxes { _put(o, r.bodies+i, boxes, BOX*i, boxes, BOX*i+4, 2) }
+	return o
+}
+
+fn _put(o: Others, i: int, place: [int], p: int, half: [int], h: int, solid: int) {
+	o.x[i] = place[p]
+	o.y[i] = place[p+1]
+	o.z[i] = place[p+2]
+	o.hx[i] = half[h]
+	o.hy[i] = half[h+1]
+	o.hz[i] = half[h+2]
+	o.solid[i] = solid
+}
+
+const BLOCK = 256
+
+// Which of the others from `from` on touch the box on all three axes: `near` gets how deep, below 0 for none. True if any does.
+fn _search(o: Others, from, many, x, y, z, hx, hy, hz: int, near: [int]) -> bool {
+	let ox = o.x
+	let oy = o.y
+	let oz = o.z
+	let ohx = o.hx
+	let ohy = o.hy
+	let ohz = o.hz
+	var found = -1
+	for k in 0..many {
+		let bx = ox[from+k]
+		let by = oy[from+k]
+		let bz = oz[from+k]
+		let ax = ohx[from+k]
+		let ay = ohy[from+k]
+		let az = ohz[from+k]
+		// of the two sides of an axis the one with less room; places far apart leave 32 bits and come out below 0
+		let deep = unchecked(min(min(hx+ax-max(x-bx, bx-x), hy+ay-max(y-by, by-y)), hz+az-max(z-bz, bz-z)))
+		near[k] = deep
+		found = max(found, deep)
+	}
+	return found>=0
+}
+
+// Body `i` against all others. Its 12 numbers in `touches` are the push and marks, the speed and the spin after it, each with a fourth number.
+fn _meet(i: int, bodies, turns: [int], o: Others, r: FallRules, near, up, down, touches: [int]) {
+	let b = BODY*i
+	let t = TURN*i
+	let c = TOUCH*i
+	for a in 0..4 {
+		touches[c+a] = 0
+		touches[c+4+a] = bodies[b+SPEED+a]
+		touches[c+8+a] = turns[t+SPIN+a]
+	}
+	if bodies[b+MARKS]&(RESTING|EXPIRED)!=0 { return }
+	let ghost = bodies[b+MARKS]&GHOST!=0
+	let all = r.bodies+r.boxes
+	let hx = turns[t+AROUND]
+	let hy = turns[t+AROUND+1]
+	let hz = turns[t+AROUND+2]
+	for a in 0..3 {
+		up[a] = 0
+		down[a] = 0
+	}
+	for block in 0..(all+BLOCK-1)/BLOCK {
+		let from = BLOCK*block
+		let many = min(BLOCK, all-from)
+		if !_search(o, from, many, bodies[b], bodies[b+1], bodies[b+2], hx, hy, hz, near) { continue }
+		for k in 0..many {
+			let j = from+k
+			if near[k]<0||j==i||o.solid[j]==0 { continue }
+			if ghost {
+				if near[k]>0 { touches[c+3] = touches[c+3]|INSIDE }
+				continue
+			}
+			_push(i, j, bodies, o, r, near[k], hx, hy, touches, up, down)
+		}
+	}
+	for a in 0..3 { touches[c+a] = up[a]-down[a] }
+}
+
+// One contact, along the axis that is least deep, the first of equal ones.
+fn _push(i, j: int, bodies: [int], o: Others, r: FallRules, depth, hx, hy: int, touches, up, down: [int]) {
+	let b = BODY*i
+	let c = TOUCH*i
+	let dx = bodies[b]-o.x[j]
+	let dy = bodies[b+1]-o.y[j]
+	let dz = bodies[b+2]-o.z[j]
+	let axis = hx+o.hx[j]-_size(dx)==depth ? 0 : hy+o.hy[j]-_size(dy)==depth ? 1 : 2
+	let d = axis==0 ? dx : axis==1 ? dy : dz
+	let moving = o.solid[j]==1
+	// two bodies in the same place: the first goes down, else both would rise for ever
+	let sign = d>0 ? 1 : d<0 ? -1 : j<r.bodies&&i<j ? -1 : 1
+	let push = moving ? (depth+1)/2 : depth
+	if sign>0 { up[axis] = max(up[axis], push) } else { down[axis] = max(down[axis], push) }
+	let on = !moving&&axis==1&&sign>0
+	// its middle is beyond the box below: it does not rest there, it slides off and tips
+	let edge = on&&(_size(dx)>o.hx[j]||_size(dz)>o.hz[j])
+	touches[c+3] = touches[c+3]|(on&&!edge ? TOUCHED|CARRIED : TOUCHED)
+	let theirs = moving ? bodies[BODY*j+SPEED+axis] : 0
+	let ours = touches[c+4+axis]
+	if (ours-theirs)*sign<0 {
+		if moving {
+			touches[c+4+axis] = (ours+theirs)/2
+		} else {
+			for a in 0..3 { touches[c+4+a] = (touches[c+4+a]*r.friction)/256 }
+			touches[c+4+axis] = (-ours*r.bounce)/256
+		}
+	}
+	for a in 0..3 { touches[c+8+a] = (touches[c+8+a]*r.friction)/512 }
+	if !edge { return }
+	let slide = r.gravity*SLIDE
+	if _size(dx)>o.hx[j] {
+		touches[c+4] = dx>0 ? max(touches[c+4], slide) : min(touches[c+4], -slide)
+		touches[c+10] = dx>0 ? -TIP : TIP
+	}
+	if _size(dz)>o.hz[j] {
+		touches[c+6] = dz>0 ? max(touches[c+6], slide) : min(touches[c+6], -slide)
+		touches[c+8] = dz>0 ? TIP : -TIP
+	}
+}
+
+fn _settle(i: int, bodies, turns, touches: [int], r: FallRules) {
+	let b = BODY*i
+	let t = TURN*i
+	let c = TOUCH*i
+	let marks = bodies[b+MARKS]
+	if marks&EXPIRED!=0 { return }
+	if marks&GHOST!=0 {
+		if touches[c+3]&INSIDE==0||marks&RESTING!=0 { bodies[b+MARKS] = marks&~GHOST }
+		return
+	}
+	if touches[c+3]&TOUCHED==0||marks&RESTING!=0 { return }
+	for a in 0..3 { bodies[b+a] = bodies[b+a]+touches[c+a] }
+	for a in 0..4 {
+		bodies[b+SPEED+a] = touches[c+4+a]
+		turns[t+SPIN+a] = touches[c+8+a]
+	}
+	if touches[c+3]&CARRIED==0 { return }
+	turns[t+SPIN+3] = 0
+	if _topple(turns, t, bodies[b+HALF], bodies[b+HALF+1], bodies[b+HALF+2], r.topple)&&_slow(bodies, b, r.still) { _stop(bodies, b, turns, t) }
+}
+
+// One tick of all bodies.
+fn tick(bodies, turns, boxes: [int], r: FallRules) {
+	for i in 0..r.bodies { fall(bodies, BODY*i, turns, TURN*i, r) }
+	let o = _others(bodies, turns, boxes, r)
+	let near: [int] = array(BLOCK, 0)
+	let up = [0, 0, 0]
+	let down = [0, 0, 0]
+	let touches: [int] = array(TOUCH*r.bodies, 0)
+	for i in 0..r.bodies { _meet(i, bodies, turns, o, r, near, up, down, touches) }
+	for i in 0..r.bodies { _settle(i, bodies, turns, touches, r) }
+}
+
+test "a box falls and rests" {
+	let r = FallRules { gravity: 178, ground: 0, bounce: 64, friction: 128, still: 400, lifetime: 100000, bodies: 1, boxes: 0, topple: 0, zero_a: 0, zero_b: 0, zero_c: 0 }
+	let body: [int] = [0, 2560, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 128, 128, 0]
+	let turn: [int] = [0, 0, 0, ONE, 0, 0, 0, 0, 0, 0, 0, 0]
+	assert sound_rules(r)&&sound_body(body)&&sound_turn(turn)
+	for t in 0..600 { tick(body, turn, [], r) }
+	assert body[1]==128&&body[MARKS]==RESTING&&body[AGE]==600
+}

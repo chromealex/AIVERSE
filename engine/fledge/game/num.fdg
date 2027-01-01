@@ -1,0 +1,150 @@
+// The number of the simulation: fixed point (engine/core/Fixed.h), or a double in a build with the feature `float`. Angles are parts of a turn.
+use map_steps
+use map_ways as engine_ways
+use encoding
+use math
+use planet_sight as engine_planet_sight
+use real
+use match_rules as engine_match
+
+if feature("float") {
+	const FLOAT = true
+	@c value struct Num { v: f64 }
+	fn zero() -> Num = Num { v: 0.0 }
+	fn one() -> Num = Num { v: 1.0 }
+	fn _in(a: Num) -> real.Float = real.Float { v: a.v }
+	fn _out(a: real.Float) -> Num = Num { v: a.v }
+	fn +(a: Num, b: Num) -> Num = Num { v: a.v+b.v }
+	fn -(a: Num, b: Num) -> Num = Num { v: a.v-b.v }
+	fn -(a: Num) -> Num = Num { v: -a.v }
+	fn ==(a: Num, b: Num) -> bool = a.v==b.v
+	fn <(a: Num, b: Num) -> bool = a.v<b.v
+	fn of(n: long) -> Num = Num { v: f64(n) }
+	fn from_steps(n: long) -> Num = Num { v: f64(n)/65536.0 }
+	fn is_whole(a: Num) -> bool = floor(a.v)==a.v
+	fn bits(a: Num) -> u64 = a.v==0.0 ? 0 : encoding.f64_bits(a.v)
+	fn of_bits(n: u64) -> Num = Num { v: encoding.f64_from_bits(n) }
+	fn from_float(d: f64) -> Num = Num { v: d }
+	fn *(a: Num, b: Num) -> Num = _out(_in(a)*_in(b))
+	fn /(a: Num, b: Num) -> Num = _out(_in(a)/_in(b))
+	impl real.Real for Num {
+		fn times(a: Num, n: long) -> Num = Num { v: a.v*f64(n) }
+		fn part(a: Num, n: long) -> Num = a/of(n)
+		fn whole(a: Num, n: long) -> Num = of(n)
+		fn steps(a: Num) -> long = real.steps(_in(a))
+		fn minus(a: Num) -> Num = -a
+		fn from_steps(a: Num, n: long) -> Num = _out(real.from_steps(_in(a), n))
+		fn ratio(a: Num, n, d: long) -> Num = _out(real.ratio(_in(a), n, d))
+		fn read(a: Num, s: [u8], from, end: int) -> Num? = _out(real.read(_in(a), s, from, end)?)
+		fn rest(a: Num) -> Num = _out(real.rest(_in(a)))
+		fn spike(a: Num, scale: Num) -> Num = _out(real.spike(_in(a), _in(scale)))
+		fn root(a: Num) -> Num = _out(real.root(_in(a)))
+		fn sine(a: Num) -> Num = _out(real.sine(_in(a)))
+		fn cosine(a: Num) -> Num = _out(real.cosine(_in(a)))
+		fn tangent(a: Num) -> Num = _out(real.tangent(_in(a)))
+		fn arc_sine(a: Num) -> Num = _out(real.arc_sine(_in(a)))
+		fn arc_cosine(a: Num) -> Num = _out(real.arc_cosine(_in(a)))
+		fn bearing(y: Num, x: Num) -> Num = _out(real.bearing(_in(y), _in(x)))
+		fn floored(a: Num) -> long = real.floored(_in(a))
+		fn cut(a: Num) -> long = real.cut(_in(a))
+		fn float(a: Num) -> f64 = real.float(_in(a))
+		fn held(a: Num, bits: long) -> Num = of_bits(unchecked(u64(bits)))
+		fn bits(a: Num) -> long = unchecked(long(encoding.f64_bits(a.v)))
+	}
+} else {
+	const FLOAT = false
+	@c value struct Num { raw: long }
+	fn zero() -> Num = Num { raw: 0 }
+	fn one() -> Num = Num { raw: 65536 }
+	fn _in(a: Num) -> real.Fix = real.Fix { raw: a.raw }
+	fn _out(a: real.Fix) -> Num = Num { raw: a.raw }
+	fn +(a: Num, b: Num) -> Num = Num { raw: a.raw+b.raw }
+	fn -(a: Num, b: Num) -> Num = Num { raw: a.raw-b.raw }
+	fn -(a: Num) -> Num = Num { raw: -a.raw }
+	fn ==(a: Num, b: Num) -> bool = a.raw==b.raw
+	fn <(a: Num, b: Num) -> bool = a.raw<b.raw
+	fn of(n: long) -> Num = Num { raw: n*65536 }
+	fn from_steps(n: long) -> Num = Num { raw: n }
+	fn is_whole(a: Num) -> bool = a.raw&65535==0
+	fn bits(a: Num) -> u64 = unchecked(u64(a.raw))
+	fn of_bits(n: u64) -> Num = Num { raw: unchecked(long(n)) }
+	fn from_float(d: f64) -> Num = Num { raw: long(math.round(d*65536.0)) }
+	fn *(a: Num, b: Num) -> Num = _out(_in(a)*_in(b))
+	fn /(a: Num, b: Num) -> Num = _out(_in(a)/_in(b))
+	impl real.Real for Num {
+		fn times(a: Num, n: long) -> Num = Num { raw: a.raw*n }
+		fn part(a: Num, n: long) -> Num = Num { raw: a.raw/n }
+		fn whole(a: Num, n: long) -> Num = of(n)
+		fn steps(a: Num) -> long = real.steps(_in(a))
+		fn minus(a: Num) -> Num = -a
+		fn from_steps(a: Num, n: long) -> Num = _out(real.from_steps(_in(a), n))
+		fn ratio(a: Num, n, d: long) -> Num = _out(real.ratio(_in(a), n, d))
+		fn read(a: Num, s: [u8], from, end: int) -> Num? = _out(real.read(_in(a), s, from, end)?)
+		fn rest(a: Num) -> Num = _out(real.rest(_in(a)))
+		fn spike(a: Num, scale: Num) -> Num = _out(real.spike(_in(a), _in(scale)))
+		fn root(a: Num) -> Num = _out(real.root(_in(a)))
+		fn sine(a: Num) -> Num = _out(real.sine(_in(a)))
+		fn cosine(a: Num) -> Num = _out(real.cosine(_in(a)))
+		fn tangent(a: Num) -> Num = _out(real.tangent(_in(a)))
+		fn arc_sine(a: Num) -> Num = _out(real.arc_sine(_in(a)))
+		fn arc_cosine(a: Num) -> Num = _out(real.arc_cosine(_in(a)))
+		fn bearing(y: Num, x: Num) -> Num = _out(real.bearing(_in(y), _in(x)))
+		fn floored(a: Num) -> long = real.floored(_in(a))
+		fn cut(a: Num) -> long = real.cut(_in(a))
+		fn float(a: Num) -> f64 = real.float(_in(a))
+		fn held(a: Num, bits: long) -> Num = Num { raw: bits }
+		fn bits(a: Num) -> long = a.raw
+	}
+}
+
+impl engine_match.Count for Num {
+	fn cut(a: Num) -> long = real.cut(a)
+}
+
+fn root(a: Num) -> Num = real.root(a)
+fn sine(a: Num) -> Num = real.sine(a)
+fn cosine(a: Num) -> Num = real.cosine(a)
+fn tangent(a: Num) -> Num = real.tangent(a)
+fn arc_sine(a: Num) -> Num = real.arc_sine(a)
+fn arc_cosine(a: Num) -> Num = real.arc_cosine(a)
+fn floored(a: Num) -> long = real.floored(a)
+fn cut(a: Num) -> long = real.cut(a)
+fn float(a: Num) -> f64 = real.float(a)
+fn steps(a: Num) -> long = real.steps(a)
+fn times(a: Num, n: long) -> Num = real.times(a, n)
+fn part(a: Num, n: long) -> Num = real.part(a, n)
+fn bearing(y: Num, x: Num) -> Num = real.bearing(y, x)
+fn ratio(n, d: long) -> Num = _out(real.ratio(_in(one()), n, d))
+fn least(a, b: Num) -> Num = a<b ? a : b
+fn most(a, b: Num) -> Num = a<b ? b : a
+fn within(a, low, high: Num) -> Num = least(most(a, low), high)
+fn size(a: Num) -> Num = a<zero() ? -a : a
+// The least whole number that is not below a.
+fn ceiled(a: Num) -> long = -floored(-a)
+
+test "numbers" {
+	assert ratio(1, 2)+ratio(1, 2)==one()
+	assert size(of(-3))==of(3)
+	assert within(of(9), of(1), of(4))==of(4)
+	assert ceiled(ratio(5, 2))==3
+	assert cut(ratio(-5, 2))==-2
+}
+
+impl map_steps.Sight for map_steps.Ball[Num] {
+	fn sees(s: map_steps.Ball[Num], from, to: int) -> bool = map_steps.ball_sees(s, from, to)
+}
+
+impl engine_ways.Guess for engine_ways.Through[Num] {
+	fn from(g: engine_ways.Through[Num], cell: int) -> long = engine_ways.through(g, cell)
+}
+
+impl engine_planet_sight.Sight for Num {
+	fn farther(square: Num, far: Num) -> bool = engine_planet_sight.farther(_in(square), _in(far))
+	fn reaches(edge: Num, off, out: Num) -> bool = engine_planet_sight.reaches(_in(edge), _in(off), _in(out))
+}
+
+// The low 32 bits with their sign, as C++ makes an int of a long.
+fn low(n: long) -> int {
+	let x = n&4294967295
+	return int(x>=2147483648 ? x-4294967296 : x)
+}

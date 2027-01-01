@@ -1,0 +1,114 @@
+// Plugins of macOS and iOS: classes with the protocol NemiPlugin (engine/platform/apple/NemiPlugin.h) that Info.plist names under NemiPlugins, made at
+// the first call and called on the main thread, with JSON in and out. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use objc
+
+const ANY_VALUE = 4 // NSJSONWritingFragmentsAllowed
+
+fn json(data: objc.id) -> str {
+	if objc.is_nil(data)||objc.is_a(data, "NSNull") { return "null" }
+	let bytes = a.json(data, ANY_VALUE, a.no_planes())
+	return objc.is_nil(bytes) ? "null" : a.utf8_text(bytes)
+}
+
+// The name of the class of a plugin, nil without one
+fn _class_name(name: objc.id) -> objc.id {
+	let map = a.info(objc.send(objc.cls("NSBundle"), "mainBundle"), objc.nsstr("NemiPlugins"))
+	if !objc.is_a(map, "NSDictionary") { return objc.nil() }
+	let class = a.value_of(map, name)
+	return objc.is_a(class, "NSString") ? class : objc.nil()
+}
+
+fn _class(name: objc.id) -> objc.id { return objc.cls(objc.text(_class_name(name))) }
+
+fn available(name: str) -> bool { return !objc.is_nil(_class(objc.nsstr(name))) }
+
+// ---- the answer: NemiPluginReply, from any thread, and only the first one counts
+
+fn _number() -> ptr { return objc.sel("nemiCall") }
+
+fn _answer(reply: objc.id, ok: bool, text: str) {
+	let call = a.claim(reply, _number())
+	if !objc.is_nil(call) { a.plugin_answered(a.as_number(call), ok, text, len(text)) }
+}
+
+fn _ok(reply, data: objc.id) { _answer(reply, true, json(data)) }
+
+fn _fail(reply, error: objc.id) { _answer(reply, false, a.length(error)>0 ? objc.text(error) : "error") }
+
+// ---- calls
+
+fn _instance(self, name: objc.id) -> objc.id {
+	let made = a.attached(self, objc.sel("nemiMade"))
+	let old = a.value_of(made, name)
+	if !objc.is_nil(old) { return old }
+	let class = _class(name)
+	if objc.is_nil(class)||!a.conforms(class, objc.protocol("NemiPlugin")) { return objc.nil() }
+	let p = a.new_object(class)
+	a.put(made, p, name)
+	return p
+}
+
+fn _run(self, call: objc.id) { // name, method, arguments, number
+	let reply = objc.new("NemiPluginReply")
+	a.attach(reply, _number(), a.at(call, 3))
+	let name = a.at(call, 0)
+	let p = _instance(self, name)
+	if objc.is_nil(p) {
+		_answer(reply, false, $"plugin '{objc.text(name)}' is not in this build")
+		return
+	}
+	let given = a.of_json(a.at(call, 2), 0, a.no_planes())
+	let args = objc.is_a(given, "NSDictionary") ? given : objc.send(objc.cls("NSDictionary"), "dictionary")
+	let method = a.at(call, 1)
+	let failed = a.plugin_call(p, method, args, reply)
+	if !objc.is_nil(failed) { _answer(reply, false, $"{objc.text(name)}.{objc.text(method)}: {objc.text(failed)}") }
+}
+
+// Once: the classes, and the object that calls plugins, for the whole run. `host` is a NemiApplePlugins of api.c.
+fn start(host: ptr) -> ptr {
+	a.set_plugins(host)
+	let r = objc.subclass("NSObject", "NemiPluginReply", [])??objc.nil()
+	objc.method(r, "ok:", "v@:@", objc.block2(_ok))
+	objc.method(r, "fail:", "v@:@", objc.block2(_fail))
+	objc.register(r)
+	let c = objc.subclass("NSObject", "NemiPluginCalls", [])??objc.nil()
+	objc.method(c, "run:", "v@:@", objc.block2(_run))
+	objc.register(c)
+	let calls = objc.new("NemiPluginCalls")
+	a.attach(calls, objc.sel("nemiMade"), objc.send(objc.cls("NSMutableDictionary"), "dictionary"))
+	return objc.lend(calls)
+}
+
+// Later on the main thread, so that a plugin never comes back into the game during its call
+fn call(calls: ptr, name, method: str, args: ptr, size, number: long) {
+	let list = a.list()
+	a.add(list, objc.nsstr(name))
+	a.add(list, objc.nsstr(method))
+	a.add(list, a.data(args, size))
+	a.add(list, a.long_of(number))
+	a.later(objc.borrow(calls), objc.sel("run:"), list, false)
+}
+
+fn event(plugin, event, data: ptr, tell: fn(str, str, str)) { tell(objc.text(objc.borrow(plugin)), objc.text(objc.borrow(event)), json(objc.borrow(data))) }
+
+// The view controller that pages of plugins open from; nil on a Mac
+fn presenter() -> ptr {
+	if a.is_desktop() { return a.no_planes() }
+	let app = objc.send(objc.cls("UIApplication"), "sharedApplication")
+	var c = objc.nil()
+	let scenes = objc.send(objc.send(app, "connectedScenes"), "allObjects")
+	for i in 0..int(a.count(scenes)) {
+		let s = a.at(scenes, i)
+		if !objc.is_a(s, "UIWindowScene") { continue }
+		let windows = objc.send(s, "windows")
+		for j in 0..int(a.count(windows)) { if a.is_key(a.at(windows, j)) { c = objc.send(a.at(windows, j), "rootViewController") } }
+	}
+	if objc.is_nil(c) { c = objc.send(objc.send(objc.send(app, "delegate"), "window"), "rootViewController") }
+	while true {
+		let over = objc.send(c, "presentedViewController")
+		if objc.is_nil(over) { break }
+		c = over
+	}
+	return objc.raw(c) // the system holds what it shows
+}

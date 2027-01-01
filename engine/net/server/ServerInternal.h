@@ -67,15 +67,8 @@ struct Match {
     std::string pausedName;
     std::vector<Command> livePatch;   // Stage 50: live commands accepted at pauseAt, the first input of that tick
     size_t livePatchArgs = 0;
-    uint32_t nominal(uint64_t now, uint32_t tickRate) const {
-        if (frozen) return clockTick;
-        return now > clockMs ? clockTick + uint32_t((now - clockMs) * tickRate * clockRate / 65536000ull) : clockTick;
-    }
-    uint64_t deadlineMs(uint32_t tick, uint32_t tickRate) const {   // real time at which `tick` is over
-        if (frozen) return tick < clockTick ? clockMs : UINT64_MAX;   // ticks before the stop were over when it froze
-        const uint64_t ahead = tick + 1 > clockTick ? tick + 1 - clockTick : 0;
-        return clockMs + ahead * 65536000ull / (uint64_t(tickRate) * clockRate);
-    }
+    // engine/fledge/match_queue.fdg counts the time.
+    uint32_t nominal(uint64_t now, uint32_t tickRate) const;
     std::vector<MatchPlayer> players;
     std::map<uint8_t, uint64_t> keyBySlot; // rating identity, fixed at start: leaving must not dodge the loss
     std::vector<Member> members;
@@ -241,7 +234,6 @@ struct Server::Impl {
     void hostedUpdate();
     void hostedReport(Room& r, int32_t result, const NetText& reason, uint32_t endTick, uint64_t endHash, bool verified, bool aborted);
     void sendPayload(Room& r, Client& c);
-    bool filterHostedCommand(Room& r, Member& m, const Command& c, size_t acceptedThisTick);
 
     // matchmaking (Matchmaker.cpp)
     const QueueConfig* queue(const std::string& id) const;

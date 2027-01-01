@@ -1,0 +1,314 @@
+// A picture of nature around the camera, read from the world of a finished tick (engine/world/PhysisNaturePresentation.h): fields of cells, flames, groups of
+// flames, tornadoes with what they throw and the ground they scoured. For pictures and sound only: it never writes to the world.
+//
+// GPU-TWIN: exempt. It gathers what the world holds; the sums are in nature_view.fdg.
+use ecs
+use ecs_world
+use forest_wind
+use math
+use nature_air as skies
+use nature_cues as cues
+use nature_parts as parts
+use nature_places as places
+use nature_view as view
+use real
+use seen_frame as seen
+use tornado
+
+const MOST_THROWN = 256
+const _TORNADO = 1 // of the kinds of a storm
+const WORLD_CM: long = 1000000000 // from the middle of the world to its edge
+
+struct Look {
+	x, z, radius: f32 // metres
+	most: int // cells along a side
+	spacing: f32 // metres between flames; 0: from the size of the cells
+	flame, smoke: f32
+	flames, places, tiles, groups: int
+	on_ground: bool // `ground` gives heights; else the cells do
+	ground: fn(f32, f32) -> f32
+}
+
+fn look(x, z: f32) -> Look = Look {
+	x, z, radius: 160.0, most: 96, spacing: 0.0, flame: 0.06, smoke: 0.02, flames: 192, places: 24576, tiles: 2, groups: 32, on_ground: false, ground: (a, b) => 0.0
+}
+
+struct Frame {
+	there: bool
+	tick, seed: u64
+	grid: view.FieldGrid // no cells unless it is there
+	cells: [view.FieldCell]
+	flames: [view.FlamePoint] // by key
+	groups: [view.FlameGroup] // the strongest first
+	mean: places.WindTold
+	burning, spacing: f32
+	wild: bool // the world has fires
+	whirls: [cues.Whirl] // by key
+	debris, embers: [cues.Thrown]
+	scours: [view.ScourBlock] // by key
+	scour_changes: long
+}
+
+fn empty() -> Frame = Frame {
+	there: false, tick: 0, seed: 0, grid: view.FieldGrid { size: 1.0, x0: 0, z0: 0, wide: 0, long_: 0 }, cells: [], flames: [], groups: []
+	mean: places.WindTold { x: 0.0, z: 0.0, most: 0.0 }, burning: 0.0, spacing: 0.0, wild: false, whirls: [], debris: [], embers: [], scours: [], scour_changes: 0
+}
+
+fn at(f: Frame, x, z: f32) -> view.FieldLook = view.look(f.grid, f.cells, x, z)
+
+fn packed(e: ecs.Entity) -> u64 = (u64(long(e.gen)&0xffffffff)<<32)|u64(long(e.index)&0xffffffff)
+
+fn small[T: real.Real](v: T) -> f32 = f32(real.float(v))
+fn _f[T: real.Real](n: parts.Nature[T], bits: long) -> f32 = small(real.held(n.zero, bits))
+fn _part(v: f32) -> f32 = seen.finite(v) ? min(max(v, 0.0), 1.0) : 0.0
+
+fn build[T: real.Real](n: parts.Nature[T], l: Look) -> Frame! {
+	let f = empty()
+	if !n.begun||n.grid.side<=0 { return f }
+	if !seen.finite(l.x)||!seen.finite(l.z)||!seen.finite(l.radius)||l.radius<=f32(0.0)||l.most<2||l.most>512 { fail("PHYSIS presentation region") }
+	f.tick = n.tick
+	f.seed = n.seed
+	f.wild = n.wild
+	f.grid = places.region(view.FieldGrid { size: f32(n.grid.side), x0: n.grid.x0, z0: n.grid.z0, wide: n.grid.wide, long_: n.grid.deep }, l.x, l.z, l.radius, l.most)
+	if f.grid.wide<=0||f.grid.long_<=0 { return f }
+	_cells(n, f)
+	f.mean = places.winds(f.cells)
+	f.there = true
+	_whirls(n, f, l)
+	_thrown(n, f)
+	_scours(n, f)
+	if f.wild { _flames(f, l) }
+	return f
+}
+
+// Its first and last metres.
+fn _x0(f: Frame) -> f32 = f32(f.grid.x0)*f.grid.size
+fn _z0(f: Frame) -> f32 = f32(f.grid.z0)*f.grid.size
+fn _x1(f: Frame) -> f32 = _x0(f)+f32(f.grid.wide)*f.grid.size
+fn _z1(f: Frame) -> f32 = _z0(f)+f32(f.grid.long_)*f.grid.size
+
+fn _cells[T: real.Real](n: parts.Nature[T], f: Frame) {
+	let g = f.grid
+	f.cells = array(g.wide*g.long_, view.FieldCell { fire: 0.0, charred: 0.0, wetness: 0.0, snow: 0.0, wind_x: 0.0, wind_z: 0.0, high: 0.0, there: 0 })
+	let rows: [int] = []
+	let spots: [T] = []
+	let side = long(n.grid.side)
+	let half = real.ratio(n.zero, side, 2)
+	for i in 0..len(f.cells) {
+		let x = g.x0+i%g.wide
+		let z = g.z0+i/g.wide
+		let e = skies.cell_at(n, x, z)
+		let c = ecs_world.row(n.cell, e)
+		if c<0 { continue }
+		let high = real.held(n.zero, n.cell.data[c].height)
+		var cell = f.cells[i]
+		cell.there = 1
+		cell.high = small(high)
+		let s = ecs_world.row(n.ground, e)
+		if s>=0 {
+			cell.wetness = _part(_f(n, n.ground.data[s].wet))
+			cell.snow = _part(_f(n, n.ground.data[s].snow)*f32(4.0))
+		}
+		let h = ecs_world.row(n.hazard, e)
+		if h>=0 {
+			cell.fire = _part(_f(n, n.hazard.data[h].fire))
+			cell.charred = _part(f32(1.0)-_f(n, n.hazard.data[h].fuel))
+		}
+		f.cells[i] = cell
+		// the wind in the middle of the cell where grass is
+		push(rows, i)
+		push(spots, real.whole(n.zero, x*side)+half)
+		push(spots, high+real.whole(n.zero, 2))
+		push(spots, real.whole(n.zero, z*side)+half)
+	}
+	if len(rows)==0 { return }
+	let winds = skies.winds_at(n, skies.fields(n), spots)
+	for i in 0..len(rows) {
+		f.cells[rows[i]].wind_x = small(winds[3*i])
+		f.cells[rows[i]].wind_z = small(winds[3*i+2])
+	}
+}
+
+// Tornadoes whose outer ring or the camera's radius reaches the region.
+fn _whirls[T: real.Real](n: parts.Nature[T], f: Frame, l: Look) {
+	for r in 0..len(n.track.data) {
+		let e = n.track.owner[r]
+		let t = n.track.data[r]
+		let s = ecs_world.row(n.storm, e)
+		if s<0||!(n.zero<real.held(n.zero, t.strong)) { continue }
+		let st = n.storm.data[s]
+		if int(st.kind)!=_TORNADO { continue }
+		var w = cues.Whirl {
+			key: packed(e), x: _f(n, st.x), y: _f(n, st.y), z: _f(n, st.z), core: _f(n, st.eye), outer: _f(n, st.rim), high: _f(n, st.height)
+			strength: _part(_f(n, t.strong)), wind: _f(n, st.around), updraft: _f(n, st.upwards), move_x: _f(n, t.moved_x), move_z: _f(n, t.moved_z)
+			fire: 0.0, spray: 0.0, soil: 0.0, backward: st.clockwise ? 1 : 0, waterspout: 0, over_water: 0
+		}
+		let v = ecs_world.row(n.vortex, e)
+		if v>=0 {
+			let k = n.vortex.data[v]
+			w.fire = _part(_f(n, k.fiery))
+			w.spray = _part(_f(n, k.spray))
+			w.soil = max(f32(0.0), _f(n, k.soil))
+			w.waterspout = k.is_spout ? 1 : 0
+			w.over_water = k.on_water ? 1 : 0
+		}
+		let reach = w.outer+l.radius
+		if w.x<_x0(f)-reach||w.x>_x1(f)+reach||w.z<_z0(f)-reach||w.z>_z1(f)+reach||!seen.finite(w.x)||!seen.finite(w.z) { continue }
+		if l.on_ground {
+			let y = l.ground(w.x, w.z)
+			if seen.finite(y) { w.y = y }
+		}
+		push(f.whirls, w)
+	}
+	sort_by(f.whirls, (a, b) => a.key<b.key)
+}
+
+fn _outside(f: Frame, x, z: f32) -> bool = x<_x0(f)||x>_x1(f)||z<_z0(f)||z>_z1(f)
+
+fn _thrown[T: real.Real](n: parts.Nature[T], f: Frame) {
+	let p = n.pieces.list
+	for i in 0..len(p)/tornado.PIECE {
+		let a = tornado.PIECE*i
+		let w = tornado.PIECE_WORDS*i
+		if _outside(f, small(p[a]), small(p[a+2])) { continue }
+		let size = min(max(sqrt(max(f32(0.0), small(p[a+7])))*f32(1.4), f32(0.08)), f32(2.0))
+		push(f.debris, _flying(p, a, u64(n.pieces.words[w+tornado.NAME]), size, n.pieces.words[w+tornado.FLIES]!=0 ? 1 : 0))
+		if len(f.debris)>=MOST_THROWN { break }
+	}
+	let q = n.embers.list
+	for i in 0..len(q)/tornado.EMBER {
+		let a = tornado.EMBER*i
+		if _outside(f, small(q[a]), small(q[a+2])) { continue }
+		push(f.embers, _flying(q, a, u64(n.embers.words[tornado.EMBER_WORDS*i+tornado.EMBER_NAME]), 1.0, 1))
+		if len(f.embers)>=MOST_THROWN { break }
+	}
+}
+
+fn _flying[T: real.Real](p: [T], a: int, key: u64, size: f32, flying: int) -> cues.Thrown = cues.Thrown {
+	key, x: small(p[a]), y: small(p[a+1]), z: small(p[a+2]), vx: small(p[a+3]), vy: small(p[a+4]), vz: small(p[a+5]), size, flying
+}
+
+fn _scours[T: real.Real](n: parts.Nature[T], f: Frame) {
+	let s = n.scars
+	if s.side<=0||len(s.at)==0 { return }
+	f.scour_changes = s.changes
+	let cells = map(range(0, len(s.at)/4), i => view.ScourCell { x: s.at[4*i], z: s.at[4*i+1], raised: small(s.deep[2*i+1]) })
+	f.scours = view.scoured(cells, s.side, _x0(f), _z0(f), _x1(f), _z1(f))
+}
+
+fn _flames(f: Frame, l: Look) {
+	let r = view.FlameRules { seed: f.seed, step: l.spacing, flame: l.flame, smoke: l.smoke, most: l.flames, places: l.places, tiles: l.tiles, groups: l.groups }
+	let step: [f32] = [0.0, 0.0]
+	f.flames = view.flames(f.grid, f.cells, r, step, !l.on_ground, l.ground)
+	f.spacing = step[0]
+	f.burning = step[1]
+	f.groups = view.groups(f.grid.size, r, f.spacing, f.flames)
+}
+
+// Between two pictures, t from 0 to 1.
+fn blend(a, b: view.FieldLook, t: f32) -> view.FieldLook {
+	if a.there==0 { return b }
+	if b.there==0 { return a }
+	let k = min(max(t, f32(0.0)), f32(1.0))
+	return view.FieldLook {
+		fire: _to(a.fire, b.fire, k), charred: _to(a.charred, b.charred, k), wetness: _to(a.wetness, b.wetness, k), snow: _to(a.snow, b.snow, k)
+		wind_x: _to(a.wind_x, b.wind_x, k), wind_z: _to(a.wind_z, b.wind_z, k), there: 1
+	}
+}
+fn _to(a, b, k: f32) -> f32 = a+(b-a)*k
+
+// ---- the wind for plants ----
+
+// The mean wind of the region; how trees sway stays as in `base`.
+fn plant_wind(f: Frame, base: forest_wind.ForestWind) -> forest_wind.ForestWind! {
+	if !f.there { return base }
+	let mean = view.wind(f.mean.x, f.mean.z)
+	var out = base
+	out.x = mean.x
+	out.z = mean.z
+	out.gust = mean.gust
+	if !forest_wind.good(out) { fail("TerraWeave wind presentation") }
+	return out
+}
+
+// 0 columns: there is none, and the mean wind counts everywhere.
+struct WindField {
+	grid: forest_wind.WindGrid
+	points: [int] // x, z and gust each
+}
+
+fn no_field() -> WindField = WindField { grid: forest_wind.WindGrid { x: 0, z: 0, wide: 0, columns: 0, rows: 0 }, points: [] }
+
+fn wind_field(f: Frame, nodes: int) -> WindField! {
+	let l = places.lattice(f.grid, nodes, WORLD_CM)
+	if l.columns==0 { return no_field() }
+	let out = array(l.columns*l.rows, view.WindPlace { x: 0, z: 0, gust: 0 })
+	view.winds(f.grid, f.cells, f.mean.x, f.mean.z, l.metres, l.columns, l.rows, out)
+	let points: [int] = []
+	for p in out { for v in [p.x, p.z, p.gust] { push(points, v) } }
+	let grid = forest_wind.WindGrid { x: l.x, z: l.z, wide: int(l.step), columns: l.columns, rows: l.rows }
+	let fault = forest_wind.good_grid(grid, points)
+	if fault==forest_wind.BAD_GRID { fail("TerraWeave wind field lattice") }
+	if fault!=forest_wind.FINE { fail("TerraWeave wind presentation") }
+	return WindField { grid, points }
+}
+
+fn same_field(a, b: WindField) -> bool {
+	let p = a.grid
+	let q = b.grid
+	if p.x!=q.x||p.z!=q.z||p.wide!=q.wide||p.columns!=q.columns||p.rows!=q.rows||len(a.points)!=len(b.points) { return false }
+	for i in 0..len(a.points) { if a.points[i]!=b.points[i] { return false } }
+	return true
+}
+
+// ---- grass (engine/world/PhysisNatureGrass.h) ----
+
+// Where the picture has the centimetres of the land.
+value struct GrassPlace {
+	x, z: long // cm of the land that lie on (to_x, to_z) metres of the picture
+	to_x, to_z: f32
+}
+
+fn metres_x(p: GrassPlace, x: long) -> f32 = f32(x-p.x)*f32(0.01)+p.to_x
+fn metres_z(p: GrassPlace, z: long) -> f32 = f32(z-p.z)*f32(0.01)+p.to_z
+
+value struct BurntGrass {
+	charred, fire: int // of 1000
+}
+
+fn burnt(f: Frame, x, z: f32) -> BurntGrass {
+	let s = at(f, x, z)
+	if s.there==0 { return BurntGrass { charred: 0, fire: 0 } }
+	return BurntGrass { charred: _thousandths(s.charred), fire: _thousandths(s.fire) }
+}
+fn _thousandths(v: f32) -> int = int(math.round(f64(min(max(v, f32(0.0)), f32(1.0))*f32(1000.0))))
+
+// A change of this number means that grass there looks another way.
+fn grass_look(f: Frame, p: GrassPlace, x0, z0, x1, z1: long) -> u64 = view.signature(f.grid, f.cells, metres_x(p, x0), metres_z(p, z0), metres_x(p, x1), metres_z(p, z1))
+
+value struct GrassSway {
+	x, z, phase, gust: f32
+}
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+fn sway(f: Frame, x, z: f32, seconds: f64) -> GrassSway {
+	let s = at(f, x, z)
+	let wx = s.there!=0 ? s.wind_x : f.mean.x
+	let wz = s.there!=0 ? s.wind_z : f.mean.z
+	let speed = sqrt(wx*wx+wz*wz)
+	return GrassSway { x: wx, z: wz, phase: f32(fmod(seconds*(1.4+0.12*f64(speed)), 6.283185307179586)), gust: min(max(speed/f32(25.0), f32(0.0)), f32(1.0)) }
+}
+
+test "no world, no picture" {
+	let n = parts.nature(ecs_world.world(), real.Fix { raw: 0 })
+	assert !build(n, look(0.0, 0.0))?.there
+}
+
+test "between two pictures" {
+	let a = view.FieldLook { fire: 0.0, charred: 1.0, wetness: 0.0, snow: 0.0, wind_x: 2.0, wind_z: 0.0, there: 1 }
+	let b = view.FieldLook { fire: 1.0, charred: 1.0, wetness: 0.0, snow: 0.0, wind_x: 4.0, wind_z: 0.0, there: 1 }
+	assert blend(a, b, 0.5).fire==f32(0.5)
+	assert blend(a, b, 7.0).wind_x==f32(4.0)
+	assert blend(at(empty(), 0.0, 0.0), b, 0.0).fire==f32(1.0)
+}

@@ -3,6 +3,7 @@
 // not duplicate position, velocity, collider or integrator ownership.
 #pragma once
 #include "NereidWaterSystems.h"
+#include <array>
 #include <string>
 #include <utility>
 
@@ -31,19 +32,23 @@ inline bool validBuoyancy(const WaterBuoyancyComponent& b) {
            b.linearDrag>=Real{} && b.linearDrag<=1000_fx;
 }
 
+// Adds nothing to a body outside of the water; the caller has checked that.
+inline void pushByWater(WaterForceComponent& out,Real depth,const Vec3& up,const Vec3& velocity,const Vec3& flow,
+                        const WaterBuoyancyComponent& params) {
+    std::array<Real,4> force;
+    WaterMath::push(depth,params.immersionHeight,params.buoyancyAcceleration,params.linearDrag,up,velocity,flow,force);
+    out.acceleration={force[0],force[1],force[2]};
+    out.immersedFraction=force[3];
+}
+
 // Pure, deterministic: no fluid GPU readback, games or backend physics.
 // Forces are 0 if the probe is outside or above the water surface.
 inline WaterForceComponent computeWaterForces(const WaterSample& sample,
                                               const WaterBuoyancyComponent& params,
                                               Vec3 velocity) {
     WaterForceComponent out;
-    if(!sample.found || !sample.submerged || !validBuoyancy(params))return out;
-    out.immersedFraction=fxClamp(sample.depth/params.immersionHeight,
-                                Real{},1_fx);
-    const Vec3 relative=velocity-sample.flow;
-    out.acceleration=Vec3{Real{},params.buoyancyAcceleration*out.immersedFraction,
-                          Real{}} +
-                     relative*(-params.linearDrag*out.immersedFraction);
+    if(sample.found && sample.submerged && validBuoyancy(params))
+        pushByWater(out,sample.depth,{Real{},1_fx,Real{}},velocity,sample.flow,params);
     return out;
 }
 

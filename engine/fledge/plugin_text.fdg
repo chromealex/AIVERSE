@@ -1,0 +1,398 @@
+// The JSON of game.json "plugins" and of what plugins and the game tell each other. Numbers keep the digits they have in the text, so
+// prices and ids pass unchanged, and so does the order of the fields. The host keeps the document as a row of parts (PluginJson.h).
+// GPU-TWIN: exempt — short texts of a few calls.
+// SIMD: exempt — as above.
+
+// A value of a document: its fields or items follow it. A name of a field stands before its value.
+value struct PlugPart {
+	kind: int
+	at: int // the text in the document, without the quotes: of a name, a text or a number; of a list or fields the part behind the last item
+	size: int
+	count: int // of fields or items; for a name or a text 1 if it has characters behind \
+}
+
+const NOTHING = 0
+
+const TRUTH = 1 // size 1: true
+
+const NUMBER = 2
+
+const WORDS = 3
+
+const LIST = 4
+
+const FIELDS = 5
+
+const NAME = 6
+
+const _FAULT = -1 // count: which one, at: where
+
+const _MOST_DEPTH = 64
+
+let _faults = ["unexpected end", "nesting too deep", "expected key", "expected ':'", "expected ',' or '}'", "expected ',' or ']'", "unterminated string", "bad escape", "truncated \\u escape", "bad \\u escape", "unexpected character", "trailing characters"]
+
+struct _Text {
+	s: str
+	at: int
+	parts: [PlugPart]
+	broken: bool
+}
+
+fn _wrong(t: _Text, what: int) -> bool {
+	if !t.broken { push(t.parts, PlugPart { kind: _FAULT, at: t.at, size: 0, count: what }) }
+	t.broken = true
+	return false
+}
+
+fn _blank(t: _Text) {
+	let s = t.s
+	var i = t.at
+	while i<len(s)&&(s[i]==' '||s[i]=='\t'||s[i]=='\n'||s[i]=='\r') { i += 1 }
+	t.at = i
+}
+
+fn _digit(c: int) -> int {
+	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+// Four digits behind \u, or -1.
+fn _four(s: str, at: int) -> int {
+	if at+4>len(s) { return -1 }
+	var n = 0
+	for i in at..at+4 {
+		let d = _digit(s[i])
+		if d<0 { return -1 }
+		n = n*16+d
+	}
+	return n
+}
+
+fn _four_fault(t: _Text, at: int) -> bool {
+	if at+4>len(t.s) {
+		t.at = at
+		return _wrong(t, 8)
+	}
+	var i = at
+	while _digit(t.s[i])>=0 { i += 1 }
+	t.at = i+1
+	return _wrong(t, 9)
+}
+
+// From the opening quote to behind the closing one.
+fn _words(t: _Text, kind: int) -> bool {
+	let s = t.s
+	let from = t.at+1
+	var i = from
+	var signs = 0
+	while i<len(s) {
+		let c = s[i]
+		i += 1
+		if c=='"' {
+			push(t.parts, PlugPart { kind, at: from, size: i-1-from, count: signs })
+			t.at = i
+			return true
+		}
+		if c!='\\' { continue }
+		signs = 1
+		if i>=len(s) { break }
+		let e = s[i]
+		i += 1
+		if e=='u' {
+			let first = _four(s, i)
+			if first<0 { return _four_fault(t, i) }
+			i += 4
+			if first>=0xd800&&first<0xdc00&&i+1<len(s)&&s[i]=='\\'&&s[i+1]=='u' {
+				if _four(s, i+2)<0 { return _four_fault(t, i+2) }
+				i += 6
+			}
+		} else if !(e=='"'||e=='\\'||e=='/'||e=='b'||e=='f'||e=='n'||e=='r'||e=='t') {
+			t.at = i
+			return _wrong(t, 7)
+		}
+	}
+	t.at = i
+	return _wrong(t, 6)
+}
+
+fn _is(t: _Text, word: str) -> bool {
+	if len(t.s)-t.at<len(word) { return false }
+	for i in 0..len(word) { if t.s[t.at+i]!=word[i] { return false } }
+	return true
+}
+
+fn _several(t: _Text, kind, depth: int) -> bool {
+	let s = t.s
+	let own = len(t.parts)
+	push(t.parts, PlugPart { kind, at: t.at, size: 0, count: 0 })
+	let end = kind==FIELDS ? '}' : ']'
+	t.at += 1
+	_blank(t)
+	if t.at<len(s)&&s[t.at]==end {
+		t.at += 1
+		t.parts[own].at = own+1
+		return true
+	}
+	var count = 0
+	while true {
+		if kind==FIELDS {
+			_blank(t)
+			if t.at>=len(s)||s[t.at]!='"' { return _wrong(t, 2) }
+			if !_words(t, NAME) { return false }
+			_blank(t)
+			if t.at>=len(s)||s[t.at]!=':' { return _wrong(t, 3) }
+			t.at += 1
+		}
+		if !_value(t, depth+1) { return false }
+		count += 1
+		_blank(t)
+		let c = t.at<len(s) ? s[t.at] : 0
+		if c==',' {
+			t.at += 1
+			continue
+		}
+		if c!=end { return _wrong(t, kind==FIELDS ? 4 : 5) }
+		t.at += 1
+		t.parts[own].count = count
+		t.parts[own].at = len(t.parts)
+		return true
+	}
+	return false
+}
+
+fn _value(t: _Text, depth: int) -> bool {
+	if depth>_MOST_DEPTH { return _wrong(t, 1) }
+	_blank(t)
+	let s = t.s
+	let from = t.at
+	if from>=len(s) { return _wrong(t, 0) }
+	let c = s[from]
+	if c=='{' { return _several(t, FIELDS, depth) }
+	if c=='[' { return _several(t, LIST, depth) }
+	if c=='"' { return _words(t, WORDS) }
+	if c=='-'||c>='0'&&c<='9' {
+		var i = from+1
+		while i<len(s)&&(s[i]>='0'&&s[i]<='9'||s[i]=='.'||s[i]=='e'||s[i]=='E'||s[i]=='+'||s[i]=='-') { i += 1 }
+		push(t.parts, PlugPart { kind: NUMBER, at: from, size: i-from, count: 0 })
+		t.at = i
+		return true
+	}
+	if _is(t, "true") {
+		push(t.parts, PlugPart { kind: TRUTH, at: from, size: 1, count: 0 })
+		t.at += 4
+		return true
+	}
+	if _is(t, "false") {
+		push(t.parts, PlugPart { kind: TRUTH, at: from, size: 0, count: 0 })
+		t.at += 5
+		return true
+	}
+	if _is(t, "null") {
+		push(t.parts, PlugPart { kind: NOTHING, at: from, size: 0, count: 0 })
+		t.at += 4
+		return true
+	}
+	return _wrong(t, 10)
+}
+
+// The parts of a document. The last one has the kind -1 if something is wrong: `fault` says what.
+fn read(s: str) -> [PlugPart] {
+	let t = _Text { s, at: 0, parts: [], broken: false }
+	if _value(t, 0) {
+		_blank(t)
+		if t.at!=len(s) { _wrong(t, 11) }
+	}
+	return t.parts
+}
+
+fn fault(p: PlugPart) -> str = _faults[p.count]+" at offset "+str(p.at)
+
+fn _sign(out: [u8], c: int) {
+	if c<0x80 {
+		push(out, c)
+	} else if c<0x800 {
+		push(out, 0xc0|c>>6)
+		push(out, 0x80|c&63)
+	} else if c<0x10000 {
+		push(out, 0xe0|c>>12)
+		push(out, 0x80|c>>6&63)
+		push(out, 0x80|c&63)
+	} else {
+		push(out, 0xf0|c>>18&15)
+		push(out, 0x80|c>>12&63)
+		push(out, 0x80|c>>6&63)
+		push(out, 0x80|c&63)
+	}
+}
+
+// What a text with characters behind \ means. `read` has seen it.
+fn plain(s: str) -> str {
+	let out: [u8] = []
+	var i = 0
+	while i<len(s) {
+		let c = s[i]
+		i += 1
+		if c!='\\' {
+			push(out, c)
+			continue
+		}
+		let e = s[i]
+		i += 1
+		if e=='u' {
+			var n = _four(s, i)
+			i += 4
+			if n>=0xd800&&n<0xdc00&&i+1<len(s)&&s[i]=='\\'&&s[i+1]=='u' {
+				n = 0x10000+((n-0xd800)<<10)+(_four(s, i+2)-0xdc00)
+				i += 6
+			}
+			_sign(out, n)
+		} else {
+			push(out, e=='b' ? 8 : e=='f' ? 12 : e=='n' ? 10 : e=='r' ? 13 : e=='t' ? 9 : e)
+		}
+	}
+	return str(out)
+}
+
+// Behind each other: the words of `given` from `at` on.
+fn _put(out: [u8], given: str, at, size: int) {
+	for i in at..at+size { push(out, given[i]) }
+}
+
+fn _quoted(out: [u8], given: str, at, size: int) {
+	push(out, 34)
+	for i in at..at+size {
+		let c = given[i]
+		if c>=32&&c!='"'&&c!='\\' {
+			push(out, c)
+			continue
+		}
+		push(out, 92)
+		let e = c=='\n' ? 'n' : c=='\r' ? 'r' : c=='\t' ? 't' : c
+		if e>=32 {
+			push(out, e)
+			continue
+		}
+		_put(out, "u00", 0, 3)
+		push(out, "0123456789abcdef"[c>>4])
+		push(out, "0123456789abcdef"[c&15])
+	}
+	push(out, 34)
+}
+
+fn quote(s: str) -> str {
+	let out: [u8] = []
+	_quoted(out, s, 0, len(s))
+	return str(out)
+}
+
+// The first part behind that value.
+fn _behind(p: PlugPart, i: int) -> int = p.kind==LIST||p.kind==FIELDS ? p.at : i+1
+
+fn _same(words: str, p: PlugPart, name: str) -> bool {
+	if p.size!=len(name) { return false }
+	for i in 0..p.size { if words[p.at+i]!=name[i] { return false } }
+	return true
+}
+
+let _platforms = ["android", "ios", "web", "macos", "windows", "linux", "desktop", "default"]
+
+fn _is_platform(words: str, p: PlugPart) -> bool {
+	for i in 0..8 { if _same(words, p, _platforms[i]) { return true } }
+	return false
+}
+
+fn _field(parts: [PlugPart], words: str, own: int, name: str) -> int {
+	var k = own+1
+	for n in 0..parts[own].count {
+		if _same(words, parts[k], name) { return k+1 }
+		k = _behind(parts[k+1], k+1)
+	}
+	return -1
+}
+
+// {"android": a, "ios": b, "default": c} means the value for the platform; "desktop" is for windows, macos and linux. -1: there is none.
+fn _meant(parts: [PlugPart], words: str, at: int, platform: str) -> int {
+	var i = at
+	while parts[i].kind==FIELDS&&parts[i].count>0 {
+		var k = i+1
+		for n in 0..parts[i].count {
+			if !_is_platform(words, parts[k]) { return i }
+			k = _behind(parts[k+1], k+1)
+		}
+		var found = _field(parts, words, i, platform)
+		if found<0&&(platform=="windows"||platform=="macos"||platform=="linux") { found = _field(parts, words, i, "desktop") }
+		if found<0 { found = _field(parts, words, i, "default") }
+		if found<0 { return -1 }
+		i = found
+	}
+	return i
+}
+
+fn _write(out: [u8], parts: [PlugPart], words: str, at: int, platform: str) {
+	let i = platform=="" ? at : _meant(parts, words, at, platform)
+	if i<0 {
+		_put(out, "null", 0, 4)
+		return
+	}
+	let p = parts[i]
+	if p.kind==NOTHING {
+		_put(out, "null", 0, 4)
+	} else if p.kind==TRUTH {
+		_put(out, p.size>0 ? "true" : "false", 0, p.size>0 ? 4 : 5)
+	} else if p.kind==NUMBER {
+		if p.size==0 { push(out, 48) }
+		_put(out, words, p.at, p.size)
+	} else if p.kind==WORDS {
+		_quoted(out, words, p.at, p.size)
+	} else {
+		push(out, p.kind==FIELDS ? 123 : 91)
+		var k = i+1
+		for n in 0..p.count {
+			if n>0 { push(out, 44) }
+			if p.kind==FIELDS {
+				_quoted(out, words, parts[k].at, parts[k].size)
+				push(out, 58)
+				k += 1
+			}
+			_write(out, parts, words, k, platform)
+			k = _behind(parts[k], k)
+		}
+		push(out, p.kind==FIELDS ? 125 : 93)
+	}
+}
+
+// The document of the parts, whose texts are in `words` as they are meant. With a platform the values for the others are left out.
+fn text(parts: [PlugPart], words, platform: str) -> str {
+	let out: [u8] = []
+	_write(out, parts, words, 0, platform)
+	return str(out)
+}
+
+// Without what stands behind // and between /* and */, outside of texts.
+fn bare(s: str) -> str {
+	let out: [u8] = []
+	var i = 0
+	var inside = false
+	while i<len(s) {
+		let c = s[i]
+		let next = i+1<len(s) ? s[i+1] : 0
+		if inside {
+			push(out, c)
+			if c=='\\'&&i+1<len(s) {
+				i += 1
+				push(out, next)
+			} else if c=='"' { inside = false }
+		} else if c=='/'&&next=='/' {
+			while i<len(s)&&s[i]!='\n' { i += 1 }
+			push(out, 10)
+		} else if c=='/'&&next=='*' {
+			i += 2
+			while i+1<len(s)&&!(s[i]=='*'&&s[i+1]=='/') { i += 1 }
+			i = i+1<len(s) ? i+1 : len(s)
+		} else {
+			if c=='"' { inside = true }
+			push(out, c)
+		}
+		i += 1
+	}
+	return str(out)
+}

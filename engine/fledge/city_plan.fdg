@@ -1,0 +1,669 @@
+// The streets of a city made from a seed (docs/city-planner.md): a river, wide roads and streets on a grid, and around
+// them roads that wander: avenues, rings and streets of suburbs. city_fill.fdg puts houses and all else between them. Whole numbers only: places on
+// wandering roads are in 256ths of a cell, headings in 65536ths of a turn from +z to +x.
+//
+// GPU-TWIN: exempt. Made once when a match starts; each road looks at those before it.
+use map_noise
+use map_shape
+use real
+
+// What a cell is.
+const LOT = 0
+const ROAD = 1 // of a wide road
+const STREET = 2
+const PAVE = 3
+const WATER = 4
+const PARK = 5
+const PARKING = 6
+const ISLAND = 7 // in the middle of a roundabout
+const BUILT = 8
+const YARD = 9
+const DRIVE = 10
+
+const WIDE = 4 // cells of a wide road
+const NARROW = 2
+
+// Chances and parts are of 1000.
+value struct CityPlan {
+	seed: u64
+	noise: u64
+	wide, high: int
+	spacing: int // between wide roads
+	river, river_wide: int
+	block_wide, block_high: int
+	downtown, suburbs, radials, roundabouts: int
+	parks, parking, trees, props, people, cars: int
+	tree_budget, relief: int
+	hero, crowd: int // kind of the hero or -1; whose the people are
+	grown: bool // roads wander outside of the middle
+	tiled: bool
+	exact: bool // whole numbers for angles too, else as floating point gives them
+}
+
+value struct CityRoad {
+	at, from, to, wide: int // cells across, and along
+	down: bool // along z
+	small: bool
+}
+
+value struct CityBlock {
+	x, z, w, h: int
+}
+
+value struct Spot {
+	x, z: int
+}
+
+const AVENUE = 0
+const RING = 1
+const SUBURB = 2
+
+struct CityWay {
+	points: [Spot]
+	heading: [int]
+	wide, sort: int
+}
+
+// Where wandering roads meet.
+const SIDE = 0
+const CROSS = 1
+const JOIN = 2
+const END = 3
+
+value struct CityNode {
+	at: Spot
+	a, b: int // roads: first those of the grid, then the ways; b may be -1
+	sort: int
+}
+
+struct City {
+	p: CityPlan
+	random: u64
+	left, top, across, down: int // the middle with the grid
+	kind: [u8]
+	bridge: [bool]
+	ns, ew: [int] // road of the grid on a cell, or -1
+	by, step: [int] // the road that was first on a cell, and at which of its steps
+	roads: [CityRoad]
+	xs, zs: [int] // wide roads
+	blocks: [CityBlock]
+	rounds: [Spot] // of xs and zs
+	ways: [CityWay]
+	nodes: [CityNode]
+	wet: bool
+	low, high: int // of the river
+}
+
+// --- Numbers by chance -------------------------------------------------------------------------------------------------------------------------
+
+fn roll(g: City) -> long {
+	let v = map_shape.next(g.random)
+	g.random += 0x9e3779b97f4a7c15
+	return long(v>>16&0xffffffff)
+}
+fn between(g: City, a, b: int) -> int {
+	if b<=a { return a }
+	return a+int(roll(g)%long(b-a+1))
+}
+fn chance(g: City, part: int) -> bool = roll(g)%1000<part
+fn pick(g: City, a: [int]) -> int = a[between(g, 0, len(a)-1)]
+
+// --- Cells -------------------------------------------------------------------------------------------------------------------------------------
+
+fn inside(g: City, x, z: int) -> bool = x>=0&&z>=0&&x<g.p.wide&&z<g.p.high
+fn kind_at(g: City, x, z: int) -> int = inside(g, x, z) ? int(g.kind[z*g.p.wide+x]) : BUILT
+fn is_road(g: City, x, z: int) -> bool {
+	let k = kind_at(g, x, z)
+	return k==ROAD||k==STREET
+}
+fn in_middle(g: City, x, z, more: int) -> bool = x>=g.left-more&&z>=g.top-more&&x<g.left+g.across+more&&z<g.top+g.down+more
+
+fn on_map(g: City, s: Spot, edge: int) -> bool = s.x>=edge&&s.z>=edge&&s.x<g.p.wide*256-edge&&s.z<g.p.high*256-edge
+fn cell_of(g: City, s: Spot) -> int = (s.z>>8)*g.p.wide+(s.x>>8)
+
+fn middle(g: City) -> Spot = Spot { x: (g.left*2+g.across)*128, z: (g.top*2+g.down)*128 }
+fn reach(g: City) -> long = long(min(g.p.wide, g.p.high)*128*g.p.suburbs/1000)
+fn far_out(g: City, s: Spot) -> bool {
+	let m = middle(g)
+	let dx = long(s.x-m.x)
+	let dz = long(s.z-m.z)
+	return dx*dx+dz*dz>reach(g)*reach(g)
+}
+
+fn _sine(g: City, turn: int) -> long {
+	if g.p.exact { return real.sine(real.Fix { raw: long(turn&65535) }).raw }
+	let zero = real.Float { v: 0.0 }
+	return real.steps(real.sine(real.from_steps(zero, long(turn&65535))))
+}
+fn _cosine(g: City, turn: int) -> long {
+	if g.p.exact { return real.cosine(real.Fix { raw: long(turn&65535) }).raw }
+	let zero = real.Float { v: 0.0 }
+	return real.steps(real.cosine(real.from_steps(zero, long(turn&65535))))
+}
+fn ahead(g: City, s: Spot, turn, far: int) -> Spot = Spot { x: s.x+int(_sine(g, turn)*far>>16), z: s.z+int(_cosine(g, turn)*far>>16) }
+
+// Cells with their middle in a circle are in `from` to `to`, and there _off is not above r*r.
+value struct _Around {
+	x0, x1, z0, z1: int
+	far: long
+}
+fn _around(g: City, c: Spot, r: int) -> _Around {
+	return _Around {
+		x0: max(0, c.x-r>>8), x1: min(g.p.wide-1, c.x+r>>8)+1, z0: max(0, c.z-r>>8), z1: min(g.p.high-1, c.z+r>>8)+1, far: long(r)*r
+	}
+}
+fn _off(c: Spot, x, z: int) -> long {
+	let dx = long(x*256+128-c.x)
+	let dz = long(z*256+128-c.z)
+	return dx*dx+dz*dz
+}
+
+// --- All of it ---------------------------------------------------------------------------------------------------------------------------------
+
+fn plan(p: CityPlan) -> City {
+	let n = p.wide*p.high
+	var across = p.wide
+	var down = p.high
+	if p.grown {
+		let small = min(p.wide, p.high)
+		across = min(max(small*p.downtown/1000, 40), small-48)
+		down = across
+	}
+	let kind: [u8] = array(n, LOT)
+	let g = City {
+		p, random: p.seed, left: (p.wide-across)/2, top: (p.high-down)/2, across, down, kind, bridge: array(n, false), ns: array(n, -1),
+		ew: array(n, -1), by: array(n, -1), step: array(n, 0), roads: [], xs: [], zs: [], blocks: [], rounds: [], ways: [], nodes: [], wet: false, low: 0, high: 0
+	}
+	let spacing = min(max(p.spacing, 14), 80)
+	g.xs = map(_spread(g, across, spacing), x => x+g.left)
+	g.zs = map(_spread(g, down, spacing), z => z+g.top)
+	for x in g.xs { push(g.roads, CityRoad { at: x, from: g.top, to: g.top+down, wide: WIDE, down: true, small: false }) }
+	for z in g.zs { push(g.roads, CityRoad { at: z, from: g.left, to: g.left+across, wide: WIDE, down: false, small: false }) }
+	if p.grown { _long_river(g) } else { _river(g) }
+	for j in 0..len(g.zs)-1 {
+		for i in 0..len(g.xs)-1 {
+			_split(g, CityBlock { x: g.xs[i]+WIDE, z: g.zs[j]+WIDE, w: g.xs[i+1]-g.xs[i]-WIDE, h: g.zs[j+1]-g.zs[j]-WIDE })
+		}
+	}
+	_paint_grid(g)
+	if p.grown { _grow(g) }
+	_roundabouts(g)
+	_pavements(g)
+	return g
+}
+
+// Wide roads spread over n cells: one along each edge, those between moved a little.
+fn _spread(g: City, n, spacing: int) -> [int] {
+	let count = max(2, (n-WIDE+spacing/2)/spacing+1)
+	let gap = WIDE+6
+	let last = count-1
+	let at: [int] = []
+	for i in 0..count { push(at, i*(n-WIDE)/last+(i>0&&i<last ? between(g, -(spacing/6), spacing/6) : 0)) }
+	for i in 1..last {
+		let low = at[i-1]+gap
+		at[i] = min(max(at[i], low), max(low, at[last]-(last-i)*gap))
+	}
+	return at
+}
+
+// Past the middle, from edge to edge.
+fn _long_river(g: City) {
+	if !chance(g, g.p.river) { return }
+	let wide = min(max(g.p.river_wide, 4), 16)
+	let side = chance(g, 500) ? 1 : -1
+	let keep = (g.across/2+wide/2+8)*256
+	let m = middle(g)
+	var x = m.x+side*(keep+between(g, 4, 24)*256)
+	var off = 0
+	var bend = 0
+	g.wet = true
+	g.low = g.p.wide
+	g.high = 0
+	for i in -2..g.p.high+2 {
+		bend = min(max(bend+between(g, -30, 30)-off/64, -90), 90)
+		off = min(max(off+bend, -1500), 1500)
+		x += off/8
+		if (x-m.x)*side<keep { x = m.x+side*keep }
+		x = min(max(x, wide*256), (g.p.wide-wide)*256)
+		let c = Spot { x, z: i*256 }
+		let a = _around(g, c, wide*128)
+		for cz in a.z0..a.z1 {
+			for cx in a.x0..a.x1 { if _off(c, cx, cz)<=a.far { g.kind[cz*g.p.wide+cx] = WATER } }
+		}
+		g.low = min(g.low, (x>>8)-wide/2)
+		g.high = max(g.high, (x>>8)+wide/2+1)
+	}
+}
+
+// Between two wide roads, so only roads from west to east go over it.
+fn _river(g: City) {
+	if g.p.river<=0||len(g.xs)<3||!chance(g, g.p.river) { return }
+	let part = min(max((len(g.xs)-1)/2+between(g, -1, 0), 0), len(g.xs)-2)
+	let x0 = g.xs[part]+WIDE
+	let room = g.xs[part+1]-x0
+	let wide = min(max(g.p.river_wide, 3), 12)
+	if room-wide<6 { return }
+	g.wet = true
+	var off = (room-wide)/2
+	g.low = g.p.wide
+	g.high = 0
+	for z in 0..g.p.high {
+		if z%2==0 { off = min(max(off+between(g, -1, 1), 2), room-wide-2) }
+		for x in x0+off..x0+off+wide { g.kind[z*g.p.wide+x] = WATER }
+		g.low = min(g.low, x0+off)
+		g.high = max(g.high, x0+off+wide)
+	}
+}
+
+// Streets split what is between wide roads until each block is small.
+fn _split(g: City, r: CityBlock) {
+	let most_wide = min(max(g.p.block_wide, 8), 40)
+	let most_high = min(max(g.p.block_high, 8), 40)
+	let least = 6
+	let wide = r.w>most_wide
+	let high = r.h>most_high
+	if !wide&&!high {
+		push(g.blocks, r)
+		return
+	}
+	var down = wide&&(!high||long(r.w)*most_high>=long(r.h)*most_wide)
+	for _ in 0..2 {
+		let size = down ? r.w : r.h
+		let first = (down ? r.x : r.z)+least
+		let last = first+size-2*least-NARROW
+		var at = -1
+		if first<=last {
+			at = between(g, first+(last-first)/4, last-(last-first)/4)
+			// Never along the bed of the river.
+			if down&&g.wet&&r.x<g.high+2&&r.x+r.w>g.low-2&&at+NARROW>g.low-2&&at<g.high+2 {
+				at = g.low-2-NARROW>=first ? g.low-2-NARROW : (g.high+2<=last ? g.high+2 : -1)
+			}
+		}
+		if at>=0 {
+			if down {
+				push(g.roads, CityRoad { at, from: r.z, to: r.z+r.h, wide: NARROW, down: true, small: true })
+				_split(g, CityBlock { x: r.x, z: r.z, w: at-r.x, h: r.h })
+				_split(g, CityBlock { x: at+NARROW, z: r.z, w: r.x+r.w-at-NARROW, h: r.h })
+			} else {
+				push(g.roads, CityRoad { at, from: r.x, to: r.x+r.w, wide: NARROW, down: false, small: true })
+				_split(g, CityBlock { x: r.x, z: r.z, w: r.w, h: at-r.z })
+				_split(g, CityBlock { x: r.x, z: at+NARROW, w: r.w, h: r.z+r.h-at-NARROW })
+			}
+			return
+		}
+		down = !down
+	}
+	push(g.blocks, r)
+}
+
+// Wide roads go over streets; a road over water is a bridge.
+fn _paint_grid(g: City) {
+	for wide in 0..2 {
+		for r in 0..len(g.roads) {
+			let road = g.roads[r]
+			if road.small!=(wide==0) { continue }
+			for along in road.from..road.to {
+				for k in road.at..road.at+road.wide {
+					let x = road.down ? k : along
+					let z = road.down ? along : k
+					if !inside(g, x, z) { continue }
+					let i = z*g.p.wide+x
+					if g.kind[i]==WATER { g.bridge[i] = true }
+					g.kind[i] = road.small ? STREET : ROAD
+					if road.down { g.ns[i] = r } else { g.ew[i] = r }
+					if g.by[i]<0 { g.by[i] = r }
+				}
+			}
+		}
+	}
+}
+
+// --- Roads that wander -------------------------------------------------------------------------------------------------------------------------
+
+fn _paint(g: City, c: Spot, wide: int, small: bool, road, step: int) {
+	let a = _around(g, c, wide*128+40)
+	for z in a.z0..a.z1 {
+		for x in a.x0..a.x1 {
+			if _off(c, x, z)>a.far { continue }
+			let i = z*g.p.wide+x
+			let k = g.kind[i]
+			if k==ISLAND||k==BUILT { continue }
+			if k==WATER { g.bridge[i] = true }
+			if !small||k!=ROAD { g.kind[i] = small ? STREET : ROAD }
+			if g.by[i]<0 {
+				g.by[i] = road
+				g.step[i] = step
+			}
+		}
+	}
+}
+
+fn _paint_line(g: City, a, b: Spot, wide: int, small: bool, road, step: int) {
+	let dx = b.x-a.x
+	let dz = b.z-a.z
+	let n = max(1, (abs(dx)+abs(dz))/128)
+	for k in 0..n+1 { _paint(g, Spot { x: a.x+dx*k/n, z: a.z+dz*k/n }, wide, small, road, step) }
+}
+
+const _NOBODY = -2
+
+// The nearest cell of a road within r, or -1. Cells of `own` after `before` and those of `skip` do not count.
+fn _near_road(g: City, c: Spot, r, own, before, skip: int, only_wide: bool) -> int {
+	let a = _around(g, c, r)
+	var best = a.far+1
+	var at = -1
+	for z in a.z0..a.z1 {
+		for x in a.x0..a.x1 {
+			let i = z*g.p.wide+x
+			let k = g.kind[i]
+			if k!=ROAD&&(only_wide||k!=STREET) { continue }
+			let d = _off(c, x, z)
+			if d>=best||g.by[i]==skip||g.by[i]==own&&g.step[i]>before { continue }
+			best = d
+			at = i
+		}
+	}
+	return at
+}
+fn _middle_of(g: City, cell: int) -> Spot = Spot { x: cell%g.p.wide*256+128, z: cell/g.p.wide*256+128 }
+
+// From the middle to the edge of the map, about one way; it ends early where it meets another wide road.
+fn _avenue(g: City, start: Spot, base: int) {
+	let own = len(g.roads)+len(g.ways)
+	let way = CityWay { points: [start], heading: [base], wide: WIDE, sort: AVENUE }
+	var at = start
+	var off = 0
+	var bend = 0
+	if on_map(g, start, 0) {
+		let back = ahead(g, start, base+32768, 256)
+		push(g.nodes, CityNode { at: start, a: on_map(g, back, 0) ? g.by[cell_of(g, back)] : -1, b: own, sort: JOIN })
+	}
+	for step in 0..4000 {
+		bend = min(max(bend+between(g, -260, 260)-off/48, -1100), 1100)
+		off = min(max(off+bend, -9000), 9000)
+		var next = ahead(g, at, base+off, 512)
+		let hit = step>4 ? _near_road(g, next, 4*256, own, step-6, _NOBODY, true) : -1
+		if hit>=0 {
+			next = _middle_of(g, hit)
+			push(g.nodes, CityNode { at: next, a: g.by[hit], b: own, sort: SIDE })
+		}
+		_paint_line(g, at, next, WIDE, false, own, step)
+		push(way.points, next)
+		push(way.heading, base+off)
+		at = next
+		if hit>=0||!on_map(g, next, 0) { break }
+	}
+	push(g.ways, way)
+}
+
+fn _ring(g: City, r: int) {
+	let own = len(g.roads)+len(g.ways)
+	let n = max(24, r*6/(3*256))
+	let one = between(g, 0, 65535)
+	let two = between(g, 0, 65535)
+	let way = CityWay { points: [], heading: [], wide: WIDE, sort: RING }
+	for i in 0..n+1 {
+		let turn = i%n*65536/n
+		let far = 65536+int(_sine(g, turn*2+one)*4600+_sine(g, turn*3+two)*3300>>16)
+		let at = ahead(g, middle(g), turn, int(long(r)*far>>16))
+		if i>0 { _paint_line(g, way.points[i-1], at, WIDE, false, own, i) }
+		push(way.points, at)
+		push(way.heading, turn+16384)
+	}
+	push(g.ways, way)
+}
+
+value struct _Seed {
+	at: Spot
+	heading, depth, parent: int
+}
+
+// Each street bends a little, joins the first road it comes near or ends with a circle to turn, and starts others on its way.
+fn _suburbs(g: City, seeds: [_Seed]) {
+	var next_seed = 0
+	while next_seed<len(seeds)&&len(g.ways)<6000 {
+		let s = seeds[next_seed]
+		next_seed += 1
+		let own = len(g.roads)+len(g.ways)
+		let way = CityWay { points: [s.at], heading: [s.heading], wide: NARROW, sort: SUBURB }
+		var at = s.at
+		var heading = s.heading
+		var bend = 0
+		var since = 0
+		var step = 0
+		var hit = -1
+		let steps = between(g, 10, 30)
+		while step<steps {
+			bend = min(max(bend+between(g, -420, 420), -1500), 1500)
+			heading += bend
+			var next = ahead(g, at, heading, 384)
+			if !on_map(g, next, 3*256)||far_out(g, next)||g.kind[cell_of(g, next)]==WATER { break }
+			hit = _near_road(g, next, 5*256, own, step-8, step<6 ? s.parent : _NOBODY, false)
+			if hit>=0&&step<2 { // no room between two roads
+				hit = -1
+				break
+			}
+			if hit>=0 { next = _middle_of(g, hit) }
+			let to = hit>=0 ? g.by[hit] : -1
+			_paint_line(g, at, next, NARROW, true, own, step)
+			push(way.points, next)
+			push(way.heading, heading)
+			if hit>=0 {
+				hit = to
+				at = next
+				step = -1
+				break
+			}
+			at = next
+			since += 1
+			if since>=6&&s.depth<3&&chance(g, 620) {
+				since = 0
+				let side = chance(g, 500) ? 16384 : -16384
+				push(seeds, _Seed { at, heading: heading+side+between(g, -2200, 2200), depth: s.depth+1, parent: own })
+			}
+			step += 1
+		}
+		if len(way.points)<3 { continue } // its few cells stay
+		let joined = step<0
+		if !joined { _paint(g, at, 3, true, own, step) }
+		push(g.nodes, CityNode { at: s.at, a: s.parent, b: own, sort: SIDE })
+		push(g.nodes, CityNode { at, a: joined ? hit : own, b: joined ? own : -1, sort: joined ? SIDE : END })
+		push(g.ways, way)
+	}
+}
+
+fn _grow(g: City) {
+	let end_x = g.left+g.across
+	let end_z = g.top+g.down
+	for x in g.xs {
+		if chance(g, g.p.radials) { _avenue(g, Spot { x: (x+2)*256, z: g.top*256 }, 32768) }
+		if chance(g, g.p.radials) { _avenue(g, Spot { x: (x+2)*256, z: end_z*256 }, 0) }
+	}
+	for z in g.zs {
+		if chance(g, g.p.radials) { _avenue(g, Spot { x: g.left*256, z: (z+2)*256 }, 49152) }
+		if chance(g, g.p.radials) { _avenue(g, Spot { x: end_x*256, z: (z+2)*256 }, 16384) }
+	}
+	for part in [172, 275] {
+		let r = g.across*128*part/100
+		if long(r)*109/100+4*256<min(g.p.wide, g.p.high)*128 { _ring(g, r) }
+	}
+	for r in 0..len(g.ways) {
+		if g.ways[r].sort!=RING { continue }
+		for a in 0..len(g.ways) { if g.ways[a].sort==AVENUE { _crossings(g, r, a) } }
+	}
+	let seeds: [_Seed] = []
+	for k in 0..len(g.ways) {
+		let way = g.ways[k]
+		var i = 3
+		while i+2<len(way.points) {
+			let q = way.points[i]
+			if on_map(g, q, 4*256)&&!in_middle(g, q.x>>8, q.z>>8, 3)&&!far_out(g, q)&&!g.bridge[cell_of(g, q)] {
+				for side in [-1, 1] {
+					if chance(g, 800) {
+						push(seeds, _Seed { at: q, heading: way.heading[i]+side*16384+between(g, -2000, 2000), depth: 1, parent: len(g.roads)+k })
+					}
+				}
+			}
+			i += between(g, 5, 8)
+		}
+	}
+	_suburbs(g, seeds)
+}
+
+// Whether t/n is from 0 to below 1.
+fn _part_of(t, n: long) -> bool = n>0 ? t>=0&&t<n : t<=0&&t>n
+
+fn _crossings(g: City, ring, avenue: int) {
+	let r = g.ways[ring].points
+	let a = g.ways[avenue].points
+	for i in 0..len(r)-1 {
+		let rx = long(r[i+1].x-r[i].x)
+		let rz = long(r[i+1].z-r[i].z)
+		for j in 0..len(a)-1 {
+			let ax = long(a[j+1].x-a[j].x)
+			let az = long(a[j+1].z-a[j].z)
+			let n = rx*az-rz*ax
+			if n==0 { continue }
+			let qx = long(a[j].x-r[i].x)
+			let qz = long(a[j].z-r[i].z)
+			let t = qx*az-qz*ax
+			if !_part_of(t, n)||!_part_of(qx*rz-qz*rx, n) { continue }
+			push(g.nodes, CityNode {
+				at: Spot { x: r[i].x+int(rx*t/n), z: r[i].z+int(rz*t/n) }, a: len(g.roads)+avenue, b: len(g.roads)+ring, sort: CROSS
+			})
+		}
+	}
+}
+
+// --- Roundabouts and pavements -----------------------------------------------------------------------------------------------------------------
+
+fn _roundabouts(g: City) {
+	for j in 1..len(g.zs)-1 {
+		for i in 1..len(g.xs)-1 {
+			if !chance(g, g.p.roundabouts) { continue }
+			var wet = false
+			for z in g.zs[j]-2..g.zs[j]+WIDE+2 {
+				for x in g.xs[i]-2..g.xs[i]+WIDE+2 { if inside(g, x, z)&&(g.bridge[z*g.p.wide+x]||g.kind[z*g.p.wide+x]==WATER) { wet = true } }
+			}
+			if wet { continue }
+			for z in g.zs[j]+1..g.zs[j]+3 { for x in g.xs[i]+1..g.xs[i]+3 { g.kind[z*g.p.wide+x] = ISLAND } }
+			push(g.rounds, Spot { x: i, z: j })
+		}
+	}
+}
+
+// Beside roads and along the water; outside of the middle roads have grass.
+fn _pavements(g: City) {
+	let paves: [int] = []
+	for z in max(0, g.top-1)..min(g.p.high, g.top+g.down+1) {
+		for x in max(0, g.left-1)..min(g.p.wide, g.left+g.across+1) {
+			if g.kind[z*g.p.wide+x]==LOT&&_by_road(g, x, z) { push(paves, z*g.p.wide+x) }
+		}
+	}
+	for i in paves { g.kind[i] = PAVE }
+}
+fn _by_road(g: City, x, z: int) -> bool {
+	for dz in -1..2 { for dx in -1..2 { if is_road(g, x+dx, z+dz) { return true } } }
+	return kind_at(g, x-1, z)==WATER||kind_at(g, x+1, z)==WATER||kind_at(g, x, z-1)==WATER||kind_at(g, x, z+1)==WATER
+}
+
+// --- What cars go by ---------------------------------------------------------------------------------------------------------------------------
+
+// Where roads of the grid meet.
+const ROUND = 0
+const FOUR = 1
+const THREE = 2
+const CORNER = 3
+
+// x, z, width, height, the road along z, the road along x and how they meet.
+fn junctions(g: City) -> [int] {
+	let out: [int] = []
+	let flat = filter(range(0, len(g.roads)), r => !g.roads[r].down)
+	for a in 0..len(g.roads) {
+		let v = g.roads[a]
+		if !v.down { continue }
+		for b in flat {
+			let h = g.roads[b]
+			let over_v = v.from<h.at+h.wide&&v.to>h.at
+			let over_h = h.from<v.at+v.wide&&h.to>v.at
+			var sort = THREE
+			if over_v&&over_h {
+				let arms = _one(h.at>g.top)+_one(h.at+h.wide<g.top+g.down)+_one(v.at>g.left)+_one(v.at+v.wide<g.left+g.across)
+				sort = arms==4 ? FOUR : (arms==3 ? THREE : CORNER)
+				for r in g.rounds { if g.xs[r.x]==v.at&&g.zs[r.z]==h.at { sort = ROUND } }
+			} else if !(over_h&&(v.from==h.at+h.wide||v.to==h.at))&&!(over_v&&(h.from==v.at+v.wide||h.to==v.at)) { continue }
+			for n in [v.at, h.at, v.wide, h.wide, a, b, sort] { push(out, n) }
+		}
+	}
+	return out
+}
+fn _one(yes: bool) -> int = yes ? 1 : 0
+
+// Road of the grid, its first cell over water and the one after the last.
+fn bridges(g: City) -> [int] {
+	let out: [int] = []
+	for r in 0..len(g.roads) {
+		let road = g.roads[r]
+		var start = -1
+		for t in road.from..road.to+1 {
+			let on = t<road.to&&g.bridge[road.down ? t*g.p.wide+road.at : road.at*g.p.wide+t]
+			if on&&start<0 { start = t }
+			if on||start<0 { continue }
+			for n in [r, start, t] { push(out, n) }
+			start = -1
+		}
+	}
+	return out
+}
+
+// Way, its first and last point over water.
+fn way_bridges(g: City) -> [int] {
+	let out: [int] = []
+	for w in 0..len(g.ways) {
+		let points = g.ways[w].points
+		var start = -1
+		for i in 0..len(points)+1 {
+			let on = i<len(points)&&on_map(g, points[i], 0)&&g.bridge[cell_of(g, points[i])]
+			if on&&start<0 { start = i }
+			if on||start<0 { continue }
+			for n in [w, start, i-1] { push(out, n) }
+			start = -1
+		}
+	}
+	return out
+}
+
+fn small_plan(seed: u64, grown: bool) -> CityPlan {
+	return CityPlan {
+		seed, noise: 5, wide: grown ? 160 : 96, high: grown ? 144 : 72, spacing: 26, river: 1000, river_wide: 6, block_wide: 14, block_high: 12, downtown: 380,
+		suburbs: 880, radials: 800, roundabouts: 400, parks: 150, parking: 150, trees: 180, props: 60, people: 40, cars: 220, tree_budget: 300, relief: 8,
+		hero: -1, crowd: 0, grown, tiled: false, exact: true
+	}
+}
+
+test "all streets hang together" {
+	for seed in 1..6 {
+		for grown in [false, true] {
+			let g = plan(small_plan(u64(seed), grown))
+			let first = g.zs[0]*g.p.wide+g.xs[0]
+			let seen = array(len(g.kind), false)
+			seen[first] = true
+			let next = [first]
+			while len(next)>0 {
+				let c = pop(next)
+				for d in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+					let x = c%g.p.wide+d[0]
+					let z = c/g.p.wide+d[1]
+					if !is_road(g, x, z)||seen[z*g.p.wide+x] { continue }
+					seen[z*g.p.wide+x] = true
+					push(next, z*g.p.wide+x)
+				}
+			}
+			var lost = 0
+			for i in 0..len(seen) { if (g.kind[i]==ROAD||g.kind[i]==STREET)&&!seen[i] { lost += 1 } }
+			assert lost==0
+			assert g.wet&&len(bridges(g))+len(way_bridges(g))>0&&len(junctions(g))>0
+			assert grown==(len(g.ways)>0)
+		}
+	}
+}

@@ -1,0 +1,245 @@
+// Who changes one value of one entity (engine/sim/ExecutionTrace.h): the systems, commands, events and what listens to events, each with what caused it.
+// For the inspector; it reads the match and never changes it.
+// GPU-TWIN: exempt — notes about the order of one thread.
+use game/command
+use game/live_edits
+use game/pools
+use game/simulation
+
+const MOST_NODES = 512
+const MOST_EVENTS = 256
+const MOST_WAITING = 128
+const MOST_TICKS = 600
+const DEEPEST = 8
+
+enum Kind { System, Command, Event, Delivery, Change }
+enum Stop { Recording, User, TickLimit, Unavailable, ReaderFailed, DepthLimit }
+
+struct Node {
+	id: long
+	parent: long // 0: not known
+	context: long
+	previous: long // of a change: the one before it
+	tick: long
+	seq: long
+	index: int // of the event in its step
+	kind: Kind
+	type_: int
+	player: int
+	system: str
+	a: pools.Entity
+	b: pools.Entity
+	before: [long]
+	after: [long]
+}
+
+struct _Waiting { tick: long, seq: long, player: int, parent: long }
+
+struct Trace {
+	entity: pools.Entity
+	field: live_edits.Field
+	read: fn() -> [long]? // the value now
+	start: long
+	last: long // step
+	gaps: long // changes and causes whose origin is not known
+	status: Stop
+	next: long
+	last_write: long
+	nodes: [Node]
+	value: [long]
+	waiting: [_Waiting]
+	producers: [long] // of the events of the step
+	stack: [Node]
+}
+
+fn new_trace(e: pools.Entity, f: live_edits.Field, read: fn() -> [long]?, tick: long, events: int) -> Trace {
+	let t = Trace { entity: e, field: f, read: read, start: tick, last: tick, gaps: 0, status: Stop.Recording, next: 1, last_write: 0, nodes: [], value: [], waiting: [], producers: array(min(events, MOST_EVENTS), long(0)), stack: [] }
+	if let v = _value(t) { t.value = v }
+	return t
+}
+
+fn is_recording(t: Trace) -> bool = t.status==Stop.Recording
+fn stop(t: Trace) {
+	if is_recording(t) { t.status = Stop.User }
+}
+fn evicted(t: Trace) -> long = t.next-1-len(t.nodes)
+
+fn node(t: Trace, id: long) -> Node? = len(t.nodes)==0||id<t.nodes[0].id||id>=t.next ? none : t.nodes[int(id-t.nodes[0].id)]
+
+fn _node(kind: Kind) -> Node = Node { id: 0, parent: 0, context: 0, previous: 0, tick: 0, seq: 0, index: 0, kind: kind, type_: 0, player: 0, system: "", a: pools.nobody(), b: pools.nobody(), before: [], after: [] }
+
+fn _value(t: Trace) -> [long]? {
+	let read = t.read
+	let v = read()
+	if v==none { t.status = Stop.Unavailable }
+	return v
+}
+
+fn _same(a, b: [long]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _add(t: Trace, n: Node) -> long {
+	n.id = t.next
+	t.next += 1
+	n.tick = t.last
+	if len(t.nodes)==MOST_NODES { remove(t.nodes, 0) }
+	push(t.nodes, n)
+	return n.id
+}
+
+// What runs now is only noted when something came of it.
+fn _scope(t: Trace) -> long {
+	if len(t.stack)==0 { return 0 }
+	let now = t.stack[len(t.stack)-1]
+	if now.id==0 { _add(t, now) }
+	return now.id
+}
+
+fn _sample(t: Trace) {
+	if !is_recording(t) { return }
+	if let v = _value(t) {
+		if _same(v, t.value) { return }
+		let n = _node(Kind.Change)
+		n.parent = _scope(t)
+		n.previous = t.last_write
+		n.before = t.value
+		n.after = v
+		if n.parent==0 { t.gaps += 1 }
+		t.last_write = _add(t, n)
+		t.value = v
+	}
+}
+
+fn _collect(t: Trace, events: [simulation.SimEvent]) {
+	if !is_recording(t) { return }
+	while len(t.producers)<min(len(events), MOST_EVENTS) {
+		let e = events[len(t.producers)]
+		let n = _node(Kind.Event)
+		n.parent = _scope(t)
+		n.index = len(t.producers)
+		n.type_ = e.type_
+		n.a = e.a
+		n.b = e.b
+		push(t.producers, _add(t, n))
+	}
+}
+
+fn begin_tick(t: Trace, tick: long) {
+	if !is_recording(t) { return }
+	if tick-t.start>=MOST_TICKS {
+		t.status = Stop.TickLimit
+		return
+	}
+	t.last = tick
+	t.producers = []
+	t.waiting = filter(t.waiting, w => w.tick>=tick) // nobody saw who gave commands before the trace
+}
+
+// Who gave a command is known only when no other in its step has the same player and number.
+fn submitted(t: Trace, c: command.Command, others: [command.Command]) {
+	if !is_recording(t) { return }
+	for w in t.waiting {
+		if w.tick==c.tick&&w.player==c.player&&w.seq==c.seq {
+			w.parent = 0
+			t.gaps += 1
+			return
+		}
+	}
+	if len(t.stack)==0 { return }
+	if len(t.waiting)==MOST_WAITING||len(others)>MOST_WAITING||any(others, o => o.player==c.player&&o.seq==c.seq) {
+		t.gaps += 1
+		return
+	}
+	push(t.waiting, _Waiting { tick: c.tick, seq: c.seq, player: c.player, parent: _scope(t) })
+}
+
+fn _may_begin(t: Trace, tick: long) -> bool {
+	if !is_recording(t) { return false }
+	if len(t.stack)>0 {
+		t.status = Stop.DepthLimit
+		return false
+	}
+	t.last = tick
+	_sample(t) // what changed outside of all that is watched has no writer
+	return is_recording(t)
+}
+
+fn begin_system(t: Trace, tick: long, name: str) {
+	if !_may_begin(t, tick) { return }
+	let n = _node(Kind.System)
+	n.system = name
+	push(t.stack, n)
+}
+
+fn begin_command(t: Trace, tick: long, c: command.Command) {
+	if !_may_begin(t, tick) { return }
+	let n = _node(Kind.Command)
+	n.type_ = c.type_
+	n.player = c.player
+	n.seq = c.seq
+	for w in t.waiting {
+		if w.tick==c.tick&&w.player==c.player&&w.seq==c.seq {
+			n.parent = w.parent
+			break
+		}
+	}
+	push(t.stack, n)
+}
+
+// Something listens to event `i`.
+fn begin_delivery(t: Trace, events: [simulation.SimEvent], i: int) {
+	if !is_recording(t) { return }
+	if len(t.stack)==0||len(t.stack)==DEEPEST {
+		t.status = Stop.DepthLimit
+		return
+	}
+	_sample(t)
+	_collect(t, events)
+	if !is_recording(t) { return }
+	let n = _node(Kind.Delivery)
+	n.context = _scope(t)
+	n.index = i
+	n.parent = i<len(t.producers) ? t.producers[i] : 0
+	if n.parent==0 { t.gaps += 1 }
+	push(t.stack, n)
+}
+
+fn end(t: Trace, events: [simulation.SimEvent]) {
+	if !is_recording(t) { return }
+	_sample(t)
+	_collect(t, events)
+	if len(t.stack)>0 { pop(t.stack) }
+}
+
+struct _Box { v: long }
+
+test "a change and what caused it" {
+	let box = _Box { v: 1 }
+	let e = pools.Entity { index: 1, gen: 0 }
+	let t = new_trace(e, live_edits.fields()[2], () => [box.v][..], 0, 0)
+	begin_tick(t, 1)
+	begin_system(t, 1, "orders")
+	let c = command.new_command()
+	c.tick = 3
+	c.seq = 4
+	c.player = 1
+	submitted(t, c, [])
+	end(t, [])
+	begin_tick(t, 3)
+	begin_command(t, 3, c)
+	box.v = 2
+	let told = simulation.sim_event_with4(9, 1)
+	end(t, [told])
+	assert len(t.nodes)==4&&t.gaps==0
+	assert t.nodes[2].kind==Kind.Change&&t.nodes[2].before[0]==1&&t.nodes[2].after[0]==2
+	assert t.nodes[1].kind==Kind.Command&&t.nodes[1].parent==t.nodes[0].id&&t.nodes[0].system=="orders"
+	assert t.nodes[3].kind==Kind.Event&&t.nodes[3].parent==t.nodes[1].id
+	box.v = 3
+	begin_system(t, 3, "death")
+	assert t.gaps==1
+}

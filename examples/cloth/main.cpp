@@ -2,10 +2,9 @@
 #include "engine/cloth/ClothRender.h"
 #include "engine/cloth/ClothGpu.h"
 #include "engine/platform/Platform.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/i18n/Localization.h"
 #include "engine/data/Json.h"
-#include "imgui.h"
 #include "engine/render/AnimationLod.h"
 #include "engine/render/QualityGovernor.h"
 #include <fstream>
@@ -30,7 +29,7 @@ struct Demo {
     std::unique_ptr<clothdemo::Workload> reference;
     std::vector<double> gpuTimes;
     std::array<cloth::Capsule,2> verificationCaps{{{{1,-2,.2f},{1,-2,.2f},.5f},{{0,0,0},{0,0,0},-1}}};
-    render::ImGuiLayer gui;
+    render::FlatWindow gui;
     render::Camera camera;
     i18n::Localization loc;
     std::vector<double> simTimes,uploadTimes,callbackTimes,intervalTimes;
@@ -117,32 +116,33 @@ struct Demo {
         auto uploadEnd=clothdemo::Clock::now();
         gfx::PassDesc pass;pass.clearColor[0]=.035f;pass.clearColor[1]=.05f;pass.clearColor[2]=.08f;d.beginPass(pass);
         renderer.draw(camera.proj(float(d.framebufferWidth())/d.framebufferHeight(),d.info().clipDepthZeroToOne)*camera.view());
-        gui.newFrame(dt);ImGui::SetNextWindowPos({16,16},ImGuiCond_Once);
-        ImGui::Begin(loc.tr("clothDemo.title").c_str(),nullptr,ImGuiWindowFlags_AlwaysAutoResize);
-        ImGui::TextUnformatted(loc.tr("clothDemo.count",i18n::Args().num("count",count).num("triangles",2*renderCells*renderCells)).c_str());
-        ImGui::TextUnformatted(loc.tr("clothDemo.grid",i18n::Args().num("particles",(cells+1)*(cells+1)).num("workers",workload->batch.workers())).c_str());
-        ImGui::TextUnformatted(loc.tr("clothDemo.groups",i18n::Args().num("solves",workload->batch.stats().simulatedObjects).num("copies",workload->batch.stats().copiedObjects)).c_str());
+        gui.newFrame();gui.nextPlace(16,16,true);
+        if(gui.begin(loc.tr("clothDemo.title"),gui.Fits)){
+        gui.label(loc.tr("clothDemo.count",i18n::Args().num("count",count).num("triangles",2*renderCells*renderCells)));
+        gui.label(loc.tr("clothDemo.grid",i18n::Args().num("particles",(cells+1)*(cells+1)).num("workers",workload->batch.workers())));
+        gui.label(loc.tr("clothDemo.groups",i18n::Args().num("solves",workload->batch.stats().simulatedObjects).num("copies",workload->batch.stats().copiedObjects)));
         size_t sleeping=0;for(auto& c:workload->cloths)sleeping+=c.sleeping();
-        ImGui::TextUnformatted(loc.tr("clothDemo.sleeping",i18n::Args().num("count",sleeping)).c_str());
+        gui.label(loc.tr("clothDemo.sleeping",i18n::Args().num("count",sleeping)));
         auto levels=workload->lod.counts();
-        ImGui::TextUnformatted(loc.tr("clothDemo.lodCounts",i18n::Args().num("a",levels[0]).num("b",levels[1]).num("c",levels[2]).num("d",levels[3])).c_str());
-        ImGui::TextUnformatted(loc.tr(gpuActive?"clothDemo.gpu":"clothDemo.cpu").c_str());
-        ImGui::Text("%s: %.2f ms | %s: %.2f ms",loc.tr(gpuActive?"clothDemo.gpuCpu":"clothDemo.cpu").c_str(),clothdemo::ms(simulationBegin,simEnd),loc.tr("clothDemo.frame").c_str(),interval);
-        if(gpuActive)ImGui::Text("%s: %.2f ms",loc.tr("clothDemo.gpuFrame").c_str(),d.gpuFrameMs());
+        gui.label(loc.tr("clothDemo.lodCounts",i18n::Args().num("a",levels[0]).num("b",levels[1]).num("c",levels[2]).num("d",levels[3])));
+        gui.label(loc.tr(gpuActive?"clothDemo.gpu":"clothDemo.cpu"));
+        gui.format("%s: %.2f ms | %s: %.2f ms",loc.tr(gpuActive?"clothDemo.gpuCpu":"clothDemo.cpu").c_str(),clothdemo::ms(simulationBegin,simEnd),loc.tr("clothDemo.frame").c_str(),interval);
+        if(gpuActive)gui.format("%s: %.2f ms",loc.tr("clothDemo.gpuFrame").c_str(),d.gpuFrameMs());
         if(!frames){
-            if(ImGui::Checkbox(loc.tr("clothDemo.calm").c_str(),&workload->calm))workload->env.wind={};
-            if(ImGui::Checkbox(loc.tr("clothDemo.sleep").c_str(),&sleepEnabled))for(auto& c:workload->cloths){auto s=c.sleepSettings();s.enabled=sleepEnabled;c.setSleepSettings(s);}
-            if(ImGui::Button(loc.tr("clothDemo.touch").c_str())){workload->cloths[0].movePins({.12f,0,0});}
-            ImGui::Checkbox(loc.tr("clothDemo.autoLod").c_str(),&autoLod);
-            ImGui::Checkbox(loc.tr("clothDemo.lod").c_str(),&distanceLod);
-            if(ImGui::Checkbox(loc.tr("clothDemo.sharing").c_str(),&sharing))workload->batch.setSharing(sharing);
-            if(ImGui::Button(loc.tr(paused?"clothDemo.resume":"clothDemo.pause").c_str()))paused=!paused;
-            ImGui::SameLine();if(ImGui::Button(loc.tr("clothDemo.reset").c_str())){for(auto& c:workload->cloths)c.reset();if(gustUntil>=0)workload->cloths[0].windScale=originalWind;gustUntil=-1;tick=0;workload->lod.reset();}
-            if(ImGui::Button(loc.tr("clothDemo.gust").c_str())){if(gustUntil<0)originalWind=workload->cloths[0].windScale;workload->cloths[0].windScale=originalWind+3;gustUntil=tick+60;workload->lod.requestUpdate(0);}
-            ImGui::SliderFloat(loc.tr("clothDemo.orbit").c_str(),&camera.yaw,-3.14f,3.14f);
-            ImGui::SliderFloat(loc.tr("clothDemo.distance").c_str(),&camera.distance,5,300);
+            if(gui.check(loc.tr("clothDemo.calm"),&workload->calm))workload->env.wind={};
+            if(gui.check(loc.tr("clothDemo.sleep"),&sleepEnabled))for(auto& c:workload->cloths){auto s=c.sleepSettings();s.enabled=sleepEnabled;c.setSleepSettings(s);}
+            if(gui.button(loc.tr("clothDemo.touch"))){workload->cloths[0].movePins({.12f,0,0});}
+            gui.check(loc.tr("clothDemo.autoLod"),&autoLod);
+            gui.check(loc.tr("clothDemo.lod"),&distanceLod);
+            if(gui.check(loc.tr("clothDemo.sharing"),&sharing))workload->batch.setSharing(sharing);
+            if(gui.button(loc.tr(paused?"clothDemo.resume":"clothDemo.pause")))paused=!paused;
+            gui.sameLine();if(gui.button(loc.tr("clothDemo.reset"))){for(auto& c:workload->cloths)c.reset();if(gustUntil>=0)workload->cloths[0].windScale=originalWind;gustUntil=-1;tick=0;workload->lod.reset();}
+            if(gui.button(loc.tr("clothDemo.gust"))){if(gustUntil<0)originalWind=workload->cloths[0].windScale;workload->cloths[0].windScale=originalWind+3;gustUntil=tick+60;workload->lod.requestUpdate(0);}
+            gui.slider(loc.tr("clothDemo.orbit"),&camera.yaw,-3.14f,3.14f);
+            gui.slider(loc.tr("clothDemo.distance"),&camera.distance,5,300);
         }
-        ImGui::End();gui.render();d.endPass();d.endFrame();auto end=clothdemo::Clock::now();
+        }
+        gui.end();gui.render();d.endPass();d.endFrame();auto end=clothdemo::Clock::now();
         if(frames&&tick>=warmup){simTimes.push_back(clothdemo::ms(simulationBegin,simEnd));gpuTimes.push_back(d.gpuFrameMs());uploadTimes.push_back(clothdemo::ms(uploadBegin,uploadEnd));callbackTimes.push_back(clothdemo::ms(begin,end));intervalTimes.push_back(interval);}
         ++tick;if(frames&&tick>=warmup+frames)platform::requestQuit();
     }

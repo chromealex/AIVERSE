@@ -4,9 +4,8 @@
 #pragma once
 #include "engine/world/TerraWeaveFallenPhysics.h"
 #include "engine/world/TerraWeaveNavMeshBridge.h"
-#include "engine/spatial/SortedCellGrid.h"
+#include "engine/spatial/BoxIndex.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -47,26 +46,20 @@ public:
             if((x1-x0+1)*(z1-z0+1)>1024)
                 throw std::length_error("TerraWeave fallen nav per-object bins");
         }
-        // SPATIUM sorted-cell snapshot over half-open footprints (stored as
-        // inclusive [min, max-1]); ids are ordinals of the ordered map.
-        std::vector<lib::algorithms::BvhEntry<2,uint32_t>> rows;
+        // Half-open footprints become boxes that include both corners; ids are places in the ordered map.
+        std::vector<spatial::BoxIndex::Item> rows;
         rows.reserve(ordered.size());
-        uint32_t ordinal=0;
         for(const auto& [id,r]:ordered)
-            rows.push_back({ordinal++,{{r.minX,r.minZ},{r.maxX-1,r.maxZ-1}}});
-        lib::algorithms::SortedCellGrid<2,uint32_t> grid;
-        grid.build(rows,kBucketCm,1024);
-        if(grid.stats().maxOccupancy>128u)
+            rows.push_back({rows.size(),{{r.minX,r.minZ,0},{r.maxX-1,r.maxZ-1,0}}});
+        if(spatial::mostInOneCell(rows,kBucketCm)>128u)
             throw std::length_error("TerraWeave fallen nav local density");
+        index_=spatial::BoxIndex(rows);
         bounds_.swap(ordered);
-        grid_=std::move(grid);
     }
 
     size_t size()const{return bounds_.size();}
     bool blockedAtCm(int64_t x,int64_t z)const {
-        bool hit=false;
-        grid_.visitPoint({x,z},[&](uint32_t){hit=true;});
-        return hit;
+        return index_.any({{x,z,0},{x,z,0}});
     }
     std::vector<RectCm> changedFrom(const FallenNavigationSnapshot& old)const {
         std::vector<RectCm> changed;
@@ -88,7 +81,7 @@ private:
                a.maxX==b.maxX && a.maxZ==b.maxZ;
     }
     std::map<AnchoredPlantId,RectCm> bounds_;
-    lib::algorithms::SortedCellGrid<2,uint32_t> grid_;
+    spatial::BoxIndex index_;
 };
 
 // Quantize authoritative Box3D body poses into centimetres only after the
@@ -108,30 +101,9 @@ captureFallenNavigation(const FallenPlantPhysics& falling,
         if(!scene.valid(item.body))continue;
         const b3Vec3 p=scene.position(item.body);
         const b3Quat q=scene.rotation(item.body);
-        const double x=double(p.x)*100.0,z=double(p.z)*100.0;
-        const double halfLength=double(item.heightCm)*
-                                item.modelScalePermille/2000.0;
-        const double ax=2.0*(double(q.v.x)*q.v.y-double(q.s)*q.v.z);
-        const double az=2.0*(double(q.v.y)*q.v.z+double(q.s)*q.v.x);
-        if(!std::isfinite(x) || !std::isfinite(z) ||
-           !std::isfinite(ax) || !std::isfinite(az) ||
-           !std::isfinite(halfLength) || halfLength>50000)
-            throw std::invalid_argument("TerraWeave invalid fallen body pose");
-        const int64_t extentX=int64_t(
-            std::ceil(std::min(1.0,std::abs(ax))*halfLength))+
-            clearanceCm;
-        const int64_t extentZ=int64_t(
-            std::ceil(std::min(1.0,std::abs(az))*halfLength))+
-            clearanceCm;
-        const int64_t cx=int64_t(std::llround(x));
-        const int64_t cz=int64_t(std::llround(z));
-        if(cx<=-kWorldLimitCm+extentX ||
-           cx>= kWorldLimitCm-extentX ||
-           cz<=-kWorldLimitCm+extentZ ||
-           cz>= kWorldLimitCm-extentZ)
-            throw std::out_of_range("TerraWeave fallen body navigation extent");
-        obstacles.push_back({item.id,{
-            cx-extentX,cz-extentZ,cx+extentX+1,cz+extentZ+1}});
+        const auto [x0,z0,x1,z1]=fledge::fallenGround({p.x,p.y,p.z},{q.v.x,q.v.y,q.v.z,q.s},
+            item.heightCm,item.modelScalePermille,clearanceCm);
+        obstacles.push_back({item.id,{x0,z0,x1,z1}});
     }
     auto snapshot=std::make_shared<FallenNavigationSnapshot>();
     snapshot->build(std::move(obstacles));

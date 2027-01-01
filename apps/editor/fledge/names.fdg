@@ -1,0 +1,252 @@
+// Names and versions in what people and plugins write: which are allowed, which was meant, which are missing. Names.h says more.
+
+use game_data
+
+const MOST_PART = 4294967295 // of a version
+
+const PLUGIN = 0
+const WINDOW = 1
+const OPERATION = 2
+const PAGE = 3 // a file of a plugin's window
+const SCREEN = 4
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+fn _small(c: int) -> bool = c>='a'&&c<='z'
+
+fn _letter(c: int) -> bool = _small(c)||c>='A'&&c<='Z'
+
+// A letter of a word of a program.
+fn _in_word(c: int) -> bool = _letter(c)||_digit(c)||c=='_'
+
+fn _fits(kind, c: int) -> bool {
+	return match kind {
+		PLUGIN => _small(c)||_digit(c)||c=='-'
+		WINDOW => _small(c)||_digit(c)||c=='-'||c=='_'
+		OPERATION => _small(c)||_digit(c)||c=='_'
+		PAGE => _in_word(c)||c=='-'||c=='.'
+		_ => _in_word(c)||c=='-'
+	}
+}
+
+fn is_name(kind: int, s: [u8]) -> bool {
+	let least = kind==PLUGIN ? 2 : kind==PAGE ? 6 : 1
+	let most = kind==PLUGIN ? 63 : kind==WINDOW ? 32 : kind==SCREEN ? 48 : 64
+	if len(s)<least||len(s)>most { return false }
+	if (kind==PLUGIN||kind==WINDOW)&&(s[0]=='-'||s[0]=='_') { return false }
+	if kind==PAGE {
+		for i in 0..5 { if s[len(s)-5+i]!=".html"[i] { return false } }
+		for i in 1..len(s) { if s[i]=='.'&&s[i-1]=='.' { return false } }
+	}
+	for c in s {
+		if !_fits(kind, int(c)) { return false }
+	}
+	return true
+}
+
+// ---- versions
+
+// Three numbers with points between them in s[from..to] as one number, a newer version is a larger one. Below zero: it is none.
+fn _version(s: str, from, to: int) -> i128 {
+	var all: i128 = 0
+	var part: long = -1
+	var points = 0
+	for i in from..to {
+		let c = int(s[i])
+		if c=='.'&&part>=0&&points<2 {
+			all = (all<<32)+part
+			part = -1
+			points++
+		} else if _digit(c) {
+			part = max(part, 0)*10+c-'0'
+			if part>MOST_PART { return -1 }
+		} else {
+			return -1
+		}
+	}
+	return points==2&&part>=0 ? (all<<32)+part : -1
+}
+
+// Is the version in the range? ">=1.5.3", ">=1.0.0 <2.0.0", "1.5.3" (this one or a newer one), nothing (any).
+fn version_fits(version, range: str) -> bool! {
+	let have = _version(version, 0, len(version))
+	if have<0 { fail("Invalid version") }
+	var i = 0
+	while i<len(range) {
+		if range[i]==' ' {
+			i++
+			continue
+		}
+		let sign = int(range[i])
+		let marked = sign=='<'||sign=='>'||sign=='='
+		if marked { i++ }
+		let same = !marked||sign=='='||i<len(range)&&range[i]=='='
+		if marked&&sign!='='&&same { i++ }
+		var end = i
+		while end<len(range)&&range[end]!=' ' { end++ }
+		let want = _version(range, i, end)
+		if want<0 { fail("Invalid version") }
+		i = end
+		if have==want ? !same : sign=='='||(sign=='<')!=(have<want) { return false }
+	}
+	return true
+}
+
+fn _vowel(c: int) -> bool = c=='a'||c=='e'||c=='i'||c=='o'||c=='u'||c=='y'
+
+// "hospital-sdk" gives "Hospital SDK": a short word without vowels is an abbreviation. Writes it to out, which is as long as id, and
+// gives its length.
+fn title_of(id, out: [u8]) -> int {
+	var n = 0
+	var from = 0
+	while from<len(id) {
+		var to = from
+		var short = true
+		while to<len(id)&&id[to]!='-' {
+			short = short&&!_vowel(int(id[to]))
+			to++
+		}
+		short = short&&to-from<=3
+		if n>0&&to>from {
+			out[n] = ' '
+			n++
+		}
+		for i in from..to {
+			let c = int(id[i])
+			out[n] = (short||i==from)&&_small(c) ? c-32 : c
+			n++
+		}
+		from = to+1
+	}
+	return n
+}
+
+// ---- words
+
+fn _low(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+
+// How many letters to change, add or take out to make a of b. Small and large letters are the same. row: room for len(b)+1.
+fn _distance(a, b: str, row: [int]) -> int {
+	for j in 0..len(b)+1 { row[j] = j }
+	for i in 0..len(a) {
+		let c = _low(int(a[i]))
+		var before = row[0]
+		row[0] = i+1
+		var left = i+1
+		for j in 0..len(b) {
+			let above = row[j+1]
+			left = min(min(above, left)+1, before+(c==_low(int(b[j])) ? 0 : 1))
+			row[j+1] = left
+			before = above
+		}
+	}
+	return row[len(b)]
+}
+
+// The name that was probably meant by `key`: one letter off, or two for a long key. The first of equals, "" if there is none.
+fn meant(names: [str], key: str) -> str {
+	let most = len(key)<8 ? 1 : 2
+	let row = array(len(key)+1, 0)
+	var best = ""
+	var off = most+1
+	for name in names {
+		if abs(len(name)-len(key))>=off||name==key { continue }
+		let d = _distance(name, key, row)
+		if d<off {
+			off = d
+			best = name
+		}
+	}
+	return best
+}
+
+fn _at(s: [u8], i: int, word: str) -> bool {
+	if i+len(word)>len(s) { return false }
+	for k in 0..len(word) {
+		if s[i+k]!=word[k] { return false }
+	}
+	return true
+}
+
+// Is `word` in the text and not a part of a longer word?
+fn _stands_in(s: [u8], word: str) -> bool {
+	for i in 0..len(s) {
+		if _at(s, i, word)&&(i==0||!_in_word(int(s[i-1])))&&(i+len(word)>=len(s)||!_in_word(int(s[i+len(word)]))) { return true }
+	}
+	return false
+}
+
+// The places of those of `words` that the text does not have.
+fn missing(s: [u8], words: [str]) -> [int] {
+	let place: {str: int} = {}
+	let out: [int] = []
+	for i in 0..len(words) { place[words[i]] = i }
+	let seen = array(len(words), false)
+	var i = 0
+	while i<len(s) {
+		if !_in_word(int(s[i])) {
+			i++
+			continue
+		}
+		let from = i
+		while i<len(s)&&_in_word(int(s[i])) { i++ }
+		let word = str(s[from..i])
+		if has(place, word) { seen[place[word]] = true }
+	}
+	for k in 0..len(words) {
+		var plain = words[k]!=""
+		for c in words[k] { plain = plain&&_in_word(int(c)) }
+		if !(plain ? seen[place[words[k]]] : _stands_in(s, words[k])) { push(out, k) }
+	}
+	return out
+}
+
+// The file of a material of this name: what is no letter, digit, "-" or "_" becomes "%" and two hex digits. Writes it to out, which has
+// room for three times the name and 32 bytes more, and gives its length.
+fn material_file(name, out: [u8]) -> int {
+	let start = "content/materials/"
+	let end = ".material.json"
+	for i in 0..len(start) { out[i] = start[i] }
+	var n = len(start)
+	for v in name {
+		let c = int(v)
+		if _in_word(c)||c=='-' {
+			out[n] = c
+			n++
+			continue
+		}
+		let low = c&15
+		out[n] = '%'
+		out[n+1] = (c>>4)+(c>=160 ? 87 : 48)
+		out[n+2] = low+(low>9 ? 87 : 48)
+		n += 3
+	}
+	for i in 0..len(end) { out[n+i] = end[i] }
+	return n+len(end)
+}
+
+fn said(s: str, write: fn([u8], [u8]) -> int) -> str {
+	let out: [u8] = array(3*len(s)+32, 0)
+	return str(out[..write(game_data.bytes_of(s), out)])
+}
+
+fn _name(kind: int, s: str) -> bool = is_name(kind, game_data.bytes_of(s))
+
+test "names" {
+	assert _name(PLUGIN, "hospital-sdk")&&!_name(PLUGIN, "-a")&&!_name(PLUGIN, "Ab")&&!_name(PLUGIN, "a")
+	assert _name(PAGE, "a.html")&&!_name(PAGE, "a..html")&&!_name(PAGE, ".html")&&!_name(WINDOW, "_a")&&_name(SCREEN, "Main_1")
+	assert said("hospital-sdk", title_of)=="Hospital SDK"&&said("a--kit", title_of)=="A Kit"
+	assert said("Red é", material_file)=="content/materials/Red%20%c3%a9.material.json"
+}
+
+test "versions" {
+	assert (version_fits("1.5.3", ">=1.0.0 <2.0.0")??false)&&(version_fits("1.5.3", "")??false)&&(version_fits("1.5.3", "=1.5.3")??false)
+	assert !(version_fits("1.5.3", ">1.5.3")??true)&&!(version_fits("1.5.3", "1.10.0")??true)
+	assert (version_fits("1.5", "")??false)==false
+}
+
+test "words" {
+	assert meant(["health", "speed"], "helth")=="health"&&meant(["health"], "mana")==""
+	let gone = missing([97, 32, 98, 99], ["a", "b", "bc"])
+	assert len(gone)==1&&gone[0]==1
+}

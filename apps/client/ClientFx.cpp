@@ -387,7 +387,7 @@ void ClientFx::clearGraphSources() {
 
 std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
     if(const auto it=graphSourceAssets_.find(name);it!=graphSourceAssets_.end())return it->second;
-    if(!fx::vfxgraph_detail::nameOk(name)||graphSourceAssets_.size()>=256)return {};
+    if(!fledge::graphName(name,true)||graphSourceAssets_.size()>=256)return {};
     // Cache failures for this match. Graph names use a separate namespace
     // from legacy fx/<name>.json definitions.
     auto [entry,inserted]=graphSourceAssets_.emplace(name,std::string{});
@@ -418,7 +418,7 @@ std::string ClientFx::graphSourceAsset(const std::string& name,bool allowGpu) {
         if(compiled.particleMaterial.enabled){
             registerBranch();
             if(compiled.volume){
-                graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
+                graphHybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware!=0};
                 graphVolumeAssets_[name]=std::move(compiled.volumeAsset);
                 return {};
             }

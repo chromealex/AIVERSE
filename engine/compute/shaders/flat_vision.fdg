@@ -1,0 +1,59 @@
+// Which cells around a viewer it sees over a flat map with heights (engine/game/GpuVision.h).
+use wide
+
+struct Params {
+	info: uvec4 // cells of all viewers, viewers, width and height of the map
+	settings: ivec4 // what the depth of the box counts (1 for a circle), a height of 64 bits that a target has over the ground
+}
+
+// a/b with b > 0, towards zero.
+fn over(a, b: int) -> int {
+	let q = abs(a)/b
+	return select(q, -q, a<0)
+}
+
+// cells: 5 words each: the ground that covers and the ground to see, 64 bits each, a level. A viewer has 8 numbers: x, y, radius, its
+// first cell, the height of the eye in 64 bits, 1 to compare levels only.
+@compute(64)
+fn see(@builtin(global_invocation_id) id: uvec3, cells: [u32], viewers: [int], out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	var low = 0
+	var high = int(params.info.y)-1
+	while low<high {
+		let m = (low+high+1)/2
+		if u32(viewers[m*8+3])<=i { low = m } else { high = m-1 }
+	}
+	let v = low*8
+	let radius = viewers[v+2]
+	let local = int(i)-viewers[v+3]
+	let eye = wide.Wide { low: u32(viewers[v+4]), high: u32(viewers[v+5]) }
+	let side = 2*radius+1
+	let dx = local%side-radius
+	let dy = local/side-radius
+	let from = ivec2(viewers[v], viewers[v+1])
+	let to = from+ivec2(dx, dy)
+	let width = int(params.info.z)
+	var seen = u32(0)
+	if to.x>=0&&to.y>=0&&to.x<width&&to.y<int(params.info.w)&&dx*dx+dy*dy*params.settings.x<=radius*radius {
+		let cell = (to.y*width+to.x)*5
+		if viewers[v+6]==1 {
+			seen = select(u32(1), u32(0), eye<wide.wide(int(cells[cell+4])))
+		} else {
+			let target = wide.Wide { low: cells[cell+2], high: cells[cell+3] }+wide.Wide { low: u32(params.settings.y), high: u32(params.settings.z) }
+			let steps = max(abs(dx), abs(dy))
+			seen = u32(1)
+			for step in 1..steps {
+				let x = from.x+over(dx*step*2+select(-steps, steps, dx>=0), 2*steps)
+				let y = from.y+over(dy*step*2+select(-steps, steps, dy>=0), 2*steps)
+				let between = (y*width+x)*5
+				let ground = wide.Wide { low: cells[between], high: cells[between+1] }*wide.wide(steps)
+				if eye*wide.wide(steps-step)+target*wide.wide(step)<ground {
+					seen = u32(0)
+					break
+				}
+			}
+		}
+	}
+	out[i] = seen
+}

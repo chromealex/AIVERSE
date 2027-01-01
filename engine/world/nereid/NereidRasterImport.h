@@ -3,11 +3,12 @@
 // Its input is a row-major binary raster, independent of games and renderer.
 #pragma once
 #include "NereidWater.h"
+#include "engine/world/fledge/WaterSheet.h"
+#include <algorithm>
+#include <cstring>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace nemi::lib::nereid {
@@ -26,7 +27,7 @@ struct WaterRasterRectangle {
 
 // Exact set cover of wet cells by disjoint, axis-aligned rectangles. Each row
 // is run-length compressed; identical X intervals on consecutive rows merge.
-// Deterministic row-major order and std::map, never unordered iteration.
+// Row-major order (engine/fledge/water_cells.fdg).
 inline std::vector<WaterRasterRectangle> rectangleWaterCells(
         const std::vector<uint8_t>& cells,int width,int height,
         size_t maxRectangles=262144) {
@@ -34,29 +35,10 @@ inline std::vector<WaterRasterRectangle> rectangleWaterCells(
        uint64_t(width)*uint64_t(height)!=uint64_t(cells.size()) ||
        uint64_t(cells.size())>4194304u || maxRectangles==0)
         throw std::invalid_argument("NEREID raster dimensions or limits invalid");
-    std::vector<WaterRasterRectangle> rectangles;
-    std::map<std::pair<int,int>,size_t> previous;
-    for(int z=0;z<height;++z) {
-        std::map<std::pair<int,int>,size_t> current;
-        for(int x=0;x<width;) {
-            if(!cells[size_t(z)*size_t(width)+size_t(x)]){++x;continue;}
-            const int start=x;
-            do{++x;}while(x<width && cells[size_t(z)*size_t(width)+size_t(x)]);
-            const std::pair<int,int> span{start,x};
-            const auto prior=previous.find(span);
-            if(prior!=previous.end()) {
-                rectangles[prior->second].z1=z+1;
-                current.emplace(span,prior->second);
-            }else{
-                if(rectangles.size()>=maxRectangles)
-                    throw std::length_error("NEREID raster exceeds maxRectangles");
-                const size_t id=rectangles.size();
-                rectangles.push_back({start,z,x,z+1});
-                current.emplace(span,id);
-            }
-        }
-        previous=std::move(current);
-    }
+    const auto boxes=fledge::waterBoxes(cells,width,height,int32_t(std::min(maxRectangles,cells.size()+1)));
+    if(boxes.size()==1)throw std::length_error("NEREID raster exceeds maxRectangles");
+    std::vector<WaterRasterRectangle> rectangles(boxes.size()/4);
+    if(!boxes.empty())std::memcpy(static_cast<void*>(rectangles.data()),boxes.data(),boxes.size()*sizeof(int32_t));
     return rectangles;
 }
 

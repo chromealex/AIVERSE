@@ -1,0 +1,235 @@
+// The shapes of Collada files: a <geometry> becomes vertices and triangles for each material name. Kinds: <triangles>, <polylist>,
+// <polygons> without their holes, <trifans>, <tristrips>. Lines and all but the lowest set of texture coordinates are left out.
+use dae_data as dae
+use model_draft
+use xml
+
+struct Part {
+	material: str // the name that an instance binds to a material
+	vertices: [model_draft.DraftVertex]
+	places: [int] // of each vertex, for its weights
+	indices: [int]
+}
+
+struct Shape {
+	name: str
+	parts: [Part]
+	places: int
+}
+
+struct _Input {
+	source: dae.Source?
+	offset: int
+}
+
+struct _Inputs {
+	place, normal, uv, colour: _Input
+	uv_set: long // or -1
+	stride: int
+}
+
+fn _input() -> _Input {
+	return _Input { source: none, offset: 0 }
+}
+
+fn read(f: dae.File, url: str) -> Shape! {
+	let id = dae.id_of(url)
+	let shape = Shape { name: id, parts: [], places: 0 }
+	if let e = dae.named(dae.find_id(f, id), "geometry") {
+		shape.name = xml.value(e, "name", id)
+		if let mesh = xml.child(e, "mesh") {
+			for c in mesh.children { if c.name=="lines"||c.name=="linestrips" { dae.warn(f, $"geometry '{shape.name}': lines are ignored") } }
+			let vertices = xml.child(mesh, "vertices")
+			for c in mesh.children {
+				if c.name=="triangles"||c.name=="polylist"||c.name=="polygons"||c.name=="trifans"||c.name=="tristrips" { _part(f, shape, c, vertices)? }
+			}
+		} else {
+			dae.warn(f, $"geometry '{shape.name}': only <mesh> is supported")
+		}
+	} else {
+		dae.warn(f, $"geometry '{id}' not found")
+	}
+	return shape
+}
+
+fn _assign(f: dae.File, to: _Inputs, name, kind, url: str, offset: int, set: long) -> ! {
+	if kind=="POSITION" {
+		to.place = _Input { source: dae.source(f, url)?, offset: offset }
+	} else if kind=="NORMAL"&&to.normal.source==none {
+		to.normal = _Input { source: dae.source(f, url)?, offset: offset }
+	} else if kind=="COLOR"&&to.colour.source==none {
+		to.colour = _Input { source: dae.source(f, url)?, offset: offset }
+	} else if kind=="TEXCOORD" {
+		let first = to.uv.source==none
+		if first||set<to.uv_set {
+			to.uv = _Input { source: dae.source(f, url)?, offset: offset }
+			to.uv_set = set
+		}
+		if !first { dae.warn(f, $"geometry '{name}': only the first UV set is used") }
+	}
+}
+
+fn _inputs(f: dae.File, name: str, e: xml.Element, vertices: xml.Element?) -> _Inputs! {
+	let to = _Inputs { place: _input(), normal: _input(), uv: _input(), colour: _input(), uv_set: 0, stride: 1 }
+	for i in xml.all(e, "input") {
+		let kind = xml.value(i, "semantic", "")
+		let offset = dae.whole(xml.value(i, "offset", "0"))
+		let url = xml.value(i, "source", "")
+		if offset<0||offset>64 { fail($"geometry '{name}': bad input offset") }
+		to.stride = max(to.stride, int(offset)+1)
+		if kind!="VERTEX" {
+			_assign(f, to, name, kind, url, int(offset), dae.whole(xml.value(i, "set", "0")))?
+			continue
+		}
+		var id = ""
+		if let v = vertices { id = xml.value(v, "id", "") }
+		if dae.id_of(url)!=id { dae.warn(f, $"geometry '{name}': VERTEX input does not reference <vertices>") }
+		if let v = vertices {
+			for own in xml.all(v, "input") { _assign(f, to, name, xml.value(own, "semantic", ""), xml.value(own, "source", ""), int(offset), 0)? }
+		}
+	}
+	if let p = to.place.source {
+		if p.stride<3 { fail($"geometry '{name}': positions with fewer than 3 components") }
+	} else {
+		fail($"geometry '{name}': no POSITION input")
+	}
+	return to
+}
+
+// Corners of triangles, each as the place of its first number in `numbers`.
+fn _corners(f: dae.File, name: str, e: xml.Element, stride: int, numbers: [int]) -> [int]! {
+	let out: [int] = []
+	if e.name=="triangles"||e.name=="polylist" {
+		if let p = xml.child(e, "p") { dae.wholes(p.text, numbers) }
+		let corners = len(numbers)/stride
+		var sizes: [int] = []
+		if e.name=="triangles" { sizes = array(corners/3, 3) } else if let v = xml.child(e, "vcount") { dae.wholes(v.text, sizes) }
+		var at = 0
+		for n in sizes {
+			if n<0||n>corners-at { fail($"geometry '{name}': <{e.name}> has fewer indices than its counts need") }
+			_fan(out, at*stride, n, stride)
+			at += n
+		}
+		return out
+	}
+	var holes = false
+	for c in e.children {
+		var p = c.name=="p" ? c.text : ""
+		if c.name=="ph" {
+			holes = true
+			if let inner = xml.child(c, "p") { p = inner.text }
+		}
+		let from = len(numbers)
+		dae.wholes(p, numbers)
+		let count = (len(numbers)-from)/stride
+		if e.name!="tristrips" {
+			_fan(out, from, count, stride)
+			continue
+		}
+		for k in 2..max(count, 2) {
+			let odd = k%2
+			push(out, from+(k-2+odd)*stride)
+			push(out, from+(k-1-odd)*stride)
+			push(out, from+k*stride)
+		}
+	}
+	if holes { dae.warn(f, $"geometry '{name}': polygon holes are ignored") }
+	return out
+}
+
+fn _fan(to: [int], from, count, stride: int) {
+	for k in 2..max(count, 2) {
+		push(to, from)
+		push(to, from+(k-1)*stride)
+		push(to, from+k*stride)
+	}
+}
+
+fn _index(name: str, i: _Input, numbers: [int], corner: int) -> int! {
+	if let s = i.source {
+		let v = numbers[corner+i.offset]
+		if v<0||v>=s.count { fail($"geometry '{name}': index {v} out of range") }
+		return v
+	}
+	return -1
+}
+
+fn _vertex(to: _Inputs, key: ivec4) -> model_draft.DraftVertex {
+	var place = vec3(0.0)
+	var normal = vec3(0.0)
+	if let s = to.place.source { place = _vec3(s, key.x) }
+	if let s = to.normal.source { normal = model_draft.unit(_vec3(s, key.y)) }
+	var v = model_draft.vertex(place, normal)
+	if let s = to.uv.source {
+		v.u = dae.at(s, key.z, 0)
+		v.v = 1.0-dae.at(s, key.z, 1)
+	}
+	if let s = to.colour.source {
+		v.colour = model_draft.colour(dae.at(s, key.w, 0), dae.at(s, key.w, 1), dae.at(s, key.w, 2), s.stride>=4 ? dae.at(s, key.w, 3) : 1.0)
+	}
+	return v
+}
+
+fn _vec3(s: dae.Source, i: int) -> vec3 {
+	let x: f32 = dae.at(s, i, 0)
+	let y: f32 = dae.at(s, i, 1)
+	let z: f32 = dae.at(s, i, 2)
+	return vec3(x, y, z)
+}
+
+fn _count(i: _Input) -> int {
+	if let s = i.source { return s.count }
+	return 0
+}
+
+fn _part(f: dae.File, shape: Shape, e: xml.Element, vertices: xml.Element?) -> ! {
+	let to = _inputs(f, shape.name, e, vertices)?
+	let places = _count(to.place)
+	shape.places = max(shape.places, places)
+	let numbers: [int] = []
+	let corners = _corners(f, shape.name, e, to.stride, numbers)?
+	if len(corners)==0 { return }
+	let part = Part { material: xml.value(e, "material", ""), vertices: [], places: [], indices: [] }
+	// Corners with the same numbers are one vertex: those of a place are a list.
+	let newest: [int] = array(places, -1)
+	let older: [int] = []
+	let known: [ivec4] = []
+	for c in corners {
+		let place: int = _index(shape.name, to.place, numbers, c)?
+		let normal: int = _index(shape.name, to.normal, numbers, c)?
+		let uv: int = _index(shape.name, to.uv, numbers, c)?
+		let colour: int = _index(shape.name, to.colour, numbers, c)?
+		let key = ivec4(place, normal, uv, colour)
+		var i = newest[place]
+		while i>=0&&(known[i].y!=normal||known[i].z!=uv||known[i].w!=colour) { i = older[i] }
+		if i<0 {
+			i = len(known)
+			push(known, key)
+			push(older, newest[place])
+			newest[place] = i
+			push(part.vertices, _vertex(to, key))
+			push(part.places, place)
+		}
+		push(part.indices, i)
+	}
+	if to.normal.source==none { _smooth(part, places) }
+	push(shape.parts, part)
+}
+
+// Corners at the same place share a normal, larger triangles count more.
+fn _smooth(p: Part, places: int) {
+	let sums: [vec3] = array(places, vec3(0.0))
+	var i = 0
+	while i<len(p.indices) {
+		let a = p.indices[i]
+		let b = p.indices[i+1]
+		let c = p.indices[i+2]
+		let at = model_draft.place(p.vertices[a])
+		let n = cross(model_draft.place(p.vertices[b])-at, model_draft.place(p.vertices[c])-at)
+		sums[p.places[a]] += n
+		sums[p.places[b]] += n
+		sums[p.places[c]] += n
+		i += 3
+	}
+	for v in 0..len(p.vertices) { model_draft.set_normal(p.vertices, v, model_draft.unit(sums[p.places[v]])) }
+}

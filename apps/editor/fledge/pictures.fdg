@@ -1,0 +1,597 @@
+// Pictures for icons, launch screens and labels: sizes, masks, one over another, and the files .ico and .icns. A picture is width,
+// height and four bytes for each pixel, rows from top to bottom, colours not multiplied by alpha.
+use math
+
+struct Picture {
+	w, h: int
+	px: [u8]
+}
+
+value struct Color {
+	r, g, b, a: f32
+}
+
+fn byte(v: f32) -> int = nearest(min(max(v, 0.0), 1.0)*255.0)
+
+// To the nearest whole number, for values from 0. A half goes up.
+fn nearest(v: f32) -> int {
+	let whole = int(v)
+	return whole+(v-f32(whole)>=0.5 ? 1 : 0)
+}
+
+fn _below(v: f32) -> int {
+	let whole = int(v)
+	return whole-(f32(whole)>v ? 1 : 0)
+}
+
+// Four channels from 0 to 1, the colours multiplied by alpha.
+fn _light(px: [u8], at: int) -> vec4 {
+	let v = vec4(f32(int(px[at])), f32(int(px[at+1])), f32(int(px[at+2])), f32(int(px[at+3])))/255.0
+	return v*vec4(v.w, v.w, v.w, 1.0)
+}
+
+fn _part(v: int) -> f32 = f32(v)/255.0
+
+// ---- pictures of ground
+
+// Another size: the mean of the pixels under each new one, or only the first of them.
+fn averaged(from: Picture, w, h: int, mean: bool) -> [u8] {
+	let out: [u8] = array(w*h*4, 0)
+	for y in 0..h {
+		let y0 = int(long(y)*from.h/h)
+		let y1 = mean ? max(y0+1, int(long(y+1)*from.h/h)) : y0+1
+		for x in 0..w {
+			let x0 = int(long(x)*from.w/w)
+			let x1 = mean ? max(x0+1, int(long(x+1)*from.w/w)) : x0+1
+			let count = long((y1-y0)*(x1-x0))
+			var r: long = count/2
+			var g = r
+			var b = r
+			var a = r
+			for j in y0..y1 {
+				for i in j*from.w+x0..j*from.w+x1 {
+					r += int(from.px[i*4])
+					g += int(from.px[i*4+1])
+					b += int(from.px[i*4+2])
+					a += int(from.px[i*4+3])
+				}
+			}
+			let at = (y*w+x)*4
+			out[at] = int(r/count)
+			out[at+1] = int(g/count)
+			out[at+2] = int(b/count)
+			out[at+3] = int(a/count)
+		}
+	}
+	return out
+}
+
+// To the nearest whole number, a half goes up. Exact: both are far below what f64 holds.
+fn _mean_of(sum, count: long) -> int = int(f64(sum*2+count)/f64(count*2))
+
+const MOST_LINE = 16384 // so many pixels times alpha fit an int
+
+value struct _Sum {
+	red, green, blue, seen: int
+}
+
+fn _line(px: [u8], from, to: int) -> _Sum {
+	var red = 0
+	var green = 0
+	var blue = 0
+	var seen = 0
+	for i in from..to {
+		let a = int(px[unchecked(i*4+3)])
+		red = unchecked(red+int(px[i*4])*a)
+		green = unchecked(green+int(px[i*4+1])*a)
+		blue = unchecked(blue+int(px[i*4+2])*a)
+		seen = unchecked(seen+a)
+	}
+	return _Sum { red, green, blue, seen }
+}
+
+// A smaller size: the mean of the pixels under each new one, colours by how much is seen of them, so that the clear pixels around a
+// shape do not make its edge dark.
+fn shrunk(from: Picture, w, h: int) -> [u8] {
+	let out: [u8] = array(w*h*4, 0)
+	let px = from.px
+	for y in 0..h {
+		let y0 = int(long(y)*from.h/h)
+		let y1 = max(y0+1, int(long(y+1)*from.h/h))
+		var next = 0
+		for x in 0..w {
+			let x0 = next
+			next = int(long(x+1)*from.w/w)
+			let x1 = max(x0+1, next)
+			var red: long = 0
+			var green: long = 0
+			var blue: long = 0
+			var seen: long = 0
+			for j in y0..y1 {
+				var at = j*from.w+x0
+				let end = j*from.w+x1
+				while at<end {
+					let part = _line(px, at, min(end, at+MOST_LINE))
+					red += part.red
+					green += part.green
+					blue += part.blue
+					seen += part.seen
+					at += MOST_LINE
+				}
+			}
+			if seen==0 { continue }
+			let to = (y*w+x)*4
+			out[to] = _mean_of(red, seen)
+			out[to+1] = _mean_of(green, seen)
+			out[to+2] = _mean_of(blue, seen)
+			out[to+3] = _mean_of(seen, long((y1-y0)*(x1-x0)))
+		}
+	}
+	return out
+}
+
+fn _slope(p: Picture, x, y, channel: int) -> f64 {
+	let at = ((y+p.h)%p.h*p.w+(x+p.w)%p.w)*4
+	return (f64(int(p.px[at+channel]))-127.5)/max(f64(int(p.px[at+2]))-127.5, 6.0)
+}
+
+// Normal maps come with green up or down the rows. Only one of the two is the slope of a surface, the one with the smaller curl:
+// that one is left in the picture.
+fn green_down(p: Picture) {
+	var same: f64 = 0.0
+	var turned: f64 = 0.0
+	for y in 0..p.h {
+		for x in 0..p.w {
+			let a = (_slope(p, x, y+1, 0)-_slope(p, x, y-1, 0))*f64(p.h)
+			let b = (_slope(p, x+1, y, 1)-_slope(p, x-1, y, 1))*f64(p.w)
+			same += (a-b)*(a-b)
+			turned += (a+b)*(a+b)
+		}
+	}
+	if turned>=same { return }
+	for i in 0..p.w*p.h { p.px[i*4+1] = 255-int(p.px[i*4+1]) }
+}
+
+// ---- size
+
+value struct _Weight {
+	at: int
+	k: f32
+}
+
+// The pixels of a line of `from` that make pixel i of one of `to`, and how much of each: the covered area when it gets smaller,
+// else the two next to it.
+fn _weights(i, from, to: int) -> [_Weight] {
+	let scale = f64(from)/f64(to)
+	let out: [_Weight] = []
+	if scale>1.0 {
+		let a = f64(i)*scale
+		let b = f64(i+1)*scale
+		var s = int(floor(a))
+		while f64(s)<b&&s<from {
+			let covered = min(b, f64(s+1))-max(a, f64(s))
+			if covered>0.0 { push(out, _Weight { at: s, k: f32(covered/scale) }) }
+			s++
+		}
+		return out
+	}
+	let c = (f64(i)+0.5)*scale-0.5
+	let s = int(floor(c))
+	let f = f32(c-f64(s))
+	push(out, _Weight { at: min(max(s, 0), from-1), k: 1.0-f })
+	push(out, _Weight { at: min(max(s+1, 0), from-1), k: f })
+	return out
+}
+
+fn resized(p: Picture, w, h: int) -> [u8] {
+	let light = map(range(0, p.w*p.h), i => _light(p.px, 4*i)) // no dark edges
+	let wide: [[_Weight]] = map(range(0, w), x => _weights(x, p.w, w))
+	let rows = array(w*p.h, vec4(0.0))
+	for y in 0..p.h {
+		for x in 0..w {
+			var sum = vec4(0.0)
+			for s in wide[x] {
+				let k: f32 = s.k
+				sum += light[y*p.w+s.at]*k
+			}
+			rows[y*w+x] = sum
+		}
+	}
+	let line = array(w, vec4(0.0))
+	let out: [u8] = array(w*h*4, 0)
+	for y in 0..h {
+		for x in 0..w { line[x] = vec4(0.0) }
+		for s in _weights(y, p.h, h) {
+			let k: f32 = s.k
+			for x in 0..w { line[x] += rows[s.at*w+x]*k }
+		}
+		for x in 0..w {
+			let v = line[x]
+			let at = (y*w+x)*4
+			let seen = v.w>0.000001
+			out[at] = seen ? byte(v.x/v.w) : 0
+			out[at+1] = seen ? byte(v.y/v.w) : 0
+			out[at+2] = seen ? byte(v.z/v.w) : 0
+			out[at+3] = byte(v.w)
+		}
+	}
+	return out
+}
+
+// ---- alpha
+
+// The mean of the opaque pixels of the border, from 0 to 1; white without any.
+fn edge(p: Picture) -> Color {
+	var sum = [0, 0, 0]
+	var n = 0
+	for side in 0..2 {
+		for x in 0..p.w { n += _seen(p, x, side*(p.h-1), sum) }
+	}
+	for side in 0..2 {
+		for y in 0..p.h { n += _seen(p, side*(p.w-1), y, sum) }
+	}
+	if n==0 { return Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }
+	return Color { r: _mean(sum[0], n), g: _mean(sum[1], n), b: _mean(sum[2], n), a: 1.0 }
+}
+
+fn _mean(sum, n: int) -> f32 = f32(f64(sum)/f64(n)/255.0)
+
+fn _seen(p: Picture, x, y: int, sum: [int]) -> int {
+	let at = (y*p.w+x)*4
+	if p.px[at+3]<250 { return 0 }
+	for c in 0..3 { sum[c] += p.px[at+c] }
+	return 1
+}
+
+// On a colour, without alpha.
+fn flatten(px: [u8], on: Color) {
+	for i in 0..len(px)/4 {
+		let a = _part(px[4*i+3])
+		px[4*i] = byte(_part(px[4*i])*a+on.r*(1.0-a))
+		px[4*i+1] = byte(_part(px[4*i+1])*a+on.g*(1.0-a))
+		px[4*i+2] = byte(_part(px[4*i+2])*a+on.b*(1.0-a))
+		px[4*i+3] = 255
+	}
+}
+
+// A colour with alpha a, over the pixel at `at`.
+fn _over(px: [u8], at: int, r, g, b, a: f32) {
+	let under = _light(px, at)
+	let v = vec4(r, g, b, 1.0)*vec4(a)+under*vec4(1.0-a)
+	let seen = v.w>0.0
+	px[at] = seen ? byte(v.x/v.w) : 0
+	px[at+1] = seen ? byte(v.y/v.w) : 0
+	px[at+2] = seen ? byte(v.z/v.w) : 0
+	px[at+3] = byte(v.w)
+}
+
+fn blit(to, from: Picture, x0, y0: int, opacity: f32) {
+	for y in max(0, -y0)..min(from.h, to.h-y0) {
+		for x in max(0, -x0)..min(from.w, to.w-x0) {
+			let s = (y*from.w+x)*4
+			let at = ((y0+y)*to.w+x0+x)*4
+			let a = from.px[s+3]
+			if opacity==1.0&&(a==255||to.px[at+3]==0) { // as it is; without colour where nothing is seen
+				for c in 0..4 { to.px[at+c] = a==0 ? 0 : from.px[s+c] }
+				continue
+			}
+			_over(to.px, at, _part(from.px[s]), _part(from.px[s+1]), _part(from.px[s+2]), _part(from.px[s+3])*opacity)
+		}
+	}
+}
+
+// Every pixel.
+fn paint(to: Picture, c: Color) {
+	let px = [byte(c.r), byte(c.g), byte(c.b), byte(c.a)]
+	for i in 0..len(to.px) { to.px[i] = px[i%4] }
+}
+
+fn fill(to: Picture, x0, y0, w, h: int, c: Color) {
+	let r = _part(byte(c.r))
+	let g = _part(byte(c.g))
+	let b = _part(byte(c.b))
+	let a = _part(byte(c.a))
+	for y in max(0, y0)..min(to.h, y0+h) {
+		for x in max(0, x0)..min(to.w, x0+w) { _over(to.px, (y*to.w+x)*4, r, g, b, a) }
+	}
+}
+
+const ROUNDED = 0
+const CIRCLE = 1
+const SQUIRCLE = 2
+
+// Alpha times a shape as large as the picture, with a soft edge one pixel wide. radius: of the corners of ROUNDED.
+fn mask(p: Picture, shape: int, radius: f32) {
+	let cx = f32(p.w)*0.5
+	let cy = f32(p.h)*0.5
+	let r = min(max(radius, 0.0), min(cx, cy))
+	if shape==ROUNDED&&r<=0.0 { return }
+	for y in 0..p.h {
+		for x in 0..p.w {
+			let at = (y*p.w+x)*4+3
+			if p.px[at]==0 { continue }
+			let dx = f32(x)+0.5-cx
+			let dy = f32(y)+0.5-cy
+			let outside = match shape {
+				ROUNDED => _corner(dx, dy, cx-r, cy-r)-r
+				CIRCLE => math.hypotf(dx, dy)-min(cx, cy)
+				_ => (math.powf(math.powf(abs(dx)/cx, 4.0)+math.powf(abs(dy)/cy, 4.0), 0.25)-1.0)*min(cx, cy)
+			}
+			p.px[at] = nearest(f32(p.px[at])*min(max(0.5-outside, 0.0), 1.0))
+		}
+	}
+}
+
+fn _corner(dx, dy, w, h: f32) -> f32 {
+	let x = max(abs(dx)-w, 0.0)
+	let y = max(abs(dy)-h, 0.0)
+	return sqrt(x*x+y*y)
+}
+
+// ---- a turned picture
+
+value struct Quad {
+	cx, cy, w, h: f32
+	turn: f32 // radians
+	opacity: f32
+	u0, v0, u1, v1: f32 // the part of the picture, from 0 to 1
+}
+
+fn quad(to, from: Picture, q: Quad) {
+	if from.w<=0||from.h<=0||q.w<=0.0||q.h<=0.0||q.opacity<=0.0 { return }
+	// Close to its size first, so that no pixels are passed over.
+	let tw = abs(q.u1-q.u0)*f32(from.w)
+	let th = abs(q.v1-q.v0)*f32(from.h)
+	var s = from
+	if tw>q.w*1.5||th>q.h*1.5 {
+		let k = max(q.w/tw, q.h/th)
+		let w = max(1, int(f32(from.w)*k))
+		let h = max(1, int(f32(from.h)*k))
+		if w!=from.w||h!=from.h { s = Picture { w: w, h: h, px: resized(from, w, h) } }
+	}
+	let c = math.cosf(q.turn)
+	let n = math.sinf(q.turn)
+	let ex = 0.5*(abs(q.w*c)+abs(q.h*n))
+	let ey = 0.5*(abs(q.w*n)+abs(q.h*c))
+	for y in max(0, int(q.cy-ey)-1)..min(to.h-1, int(q.cy+ey)+1)+1 {
+		for x in max(0, int(q.cx-ex)-1)..min(to.w-1, int(q.cx+ex)+1)+1 {
+			let dx = f32(x)+0.5-q.cx
+			let dy = f32(y)+0.5-q.cy
+			let fu = (dx*c+dy*n)/q.w+0.5
+			let fv = (-dx*n+dy*c)/q.h+0.5
+			if fu<0.0||fu>1.0||fv<0.0||fv>1.0 { continue }
+			let su = (q.u0+(q.u1-q.u0)*fu)*f32(s.w)-0.5
+			let sv = (q.v0+(q.v1-q.v0)*fv)*f32(s.h)-0.5
+			let ix = _below(su)
+			let iy = _below(sv)
+			let fx = su-f32(ix)
+			let fy = sv-f32(iy)
+			let left = min(max(ix, 0), s.w-1)
+			let right = min(max(ix+1, 0), s.w-1)
+			let upper = min(max(iy, 0), s.h-1)*s.w
+			let lower = min(max(iy+1, 0), s.h-1)*s.w
+			var v = _light(s.px, (upper+left)*4)*vec4((1.0-fx)*(1.0-fy))+_light(s.px, (upper+right)*4)*vec4(fx*(1.0-fy))
+			v = v+_light(s.px, (lower+left)*4)*vec4((1.0-fx)*fy)+_light(s.px, (lower+right)*4)*vec4(fx*fy)
+			let at = (y*to.w+x)*4
+			if v.w>0.000001 {
+				_over(to.px, at, v.x/v.w, v.y/v.w, v.z/v.w, v.w*q.opacity)
+			} else {
+				_over(to.px, at, 0.0, 0.0, 0.0, v.w*q.opacity)
+			}
+		}
+	}
+}
+
+// ---- letters
+
+const LETTERS = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZx@.-:/()% ="
+
+// Five by seven points of each of LETTERS, row by row.
+fn _ink() -> [str] = [
+	".###.#...##..###.#.###..##...#.###.", // 0
+	"..#...##....#....#....#....#...###.", // 1
+	".###.#...#....#...#...#...#...#####", // 2
+	"#####...#...#.....#.....##...#.###.", // 3
+	"...#...##..#.#.#..#.#####...#....#.", // 4
+	"######....####.....#....##...#.###.", // 5
+	"..##..#...#....####.#...##...#.###.", // 6
+	"#####....#...#...#...#....#....#...", // 7
+	".###.#...##...#.###.#...##...#.###.", // 8
+	".###.#...##...#.####....#...#..##..", // 9
+	".###.#...##...#######...##...##...#", // A
+	"####.#...##...#####.#...##...#####.", // B
+	".###.#...##....#....#....#...#.###.", // C
+	"###..#..#.#...##...##...##..#.###..", // D
+	"######....#....####.#....#....#####", // E
+	"######....#....####.#....#....#....", // F
+	".###.#...##....#.####...##...#.####", // G
+	"#...##...##...#######...##...##...#", // H
+	".###...#....#....#....#....#...###.", // I
+	"..###...#....#....#....#.#..#..##..", // J
+	"#...##..#.#.#..##...#.#..#..#.#...#", // K
+	"#....#....#....#....#....#....#####", // L
+	"#...###.###.#.##.#.##...##...##...#", // M
+	"#...##...###..##.#.##..###...##...#", // N
+	".###.#...##...##...##...##...#.###.", // O
+	"####.#...##...#####.#....#....#....", // P
+	".###.#...##...##...##.#.##..#..##.#", // Q
+	"####.#...##...#####.#.#..#..#.#...#", // R
+	".#####....#.....###.....#....#####.", // S
+	"#####..#....#....#....#....#....#..", // T
+	"#...##...##...##...##...##...#.###.", // U
+	"#...##...##...##...##...#.#.#...#..", // V
+	"#...##...##...##.#.##.#.##.#.#.#.#.", // W
+	"#...##...#.#.#...#...#.#.#...##...#", // X
+	"#...##...#.#.#...#....#....#....#..", // Y
+	"#####....#...#...#...#...#....#####", // Z
+	"..........#...#.#.#...#...#.#.#...#", // x
+	".###.#...##.###.#.##.###.#.....###.", // @
+	".........................##...##...", // .
+	"...............#####...............", // -
+	".....##...##.........##...##.......", // :
+	"....#...#....#...#...#....#...#....", // /
+	"...#...#...#....#....#.....#.....#.", // (
+	".#.....#.....#....#....#...#...#...", // )
+	"##..###.#....#...#...#....#.###..##", // %
+	"...................................", // space
+	"..........#####.....#####..........", // =
+]
+
+// Text in capital letters. Every x stays small if one of them is not between two digits, as it is in "16x16".
+fn letters(to: Picture, x, y: int, text: str, c: Color, scale: int) {
+	var small = false
+	for i in 0..len(text) {
+		if text[i]=='x'&&!(i>0&&i+1<len(text)&&_digit(text[i-1])&&_digit(text[i+1])) { small = true }
+	}
+	let ink = _ink()
+	for i in 0..len(text) {
+		var letter = int(text[i])
+		if letter>='a'&&letter<='z'&&(letter!='x'||!small) { letter -= 32 }
+		for k in 0..len(LETTERS) {
+			if LETTERS[k]!=letter { continue }
+			for at in 0..35 {
+				if ink[k][at]=='#' { fill(to, x+(i*6+at%5)*scale, y+at/5*scale, max(1, scale), max(1, scale), c) }
+			}
+		}
+	}
+}
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+// ---- files of icons
+
+fn _low(out: [u8], v, bytes: int) {
+	for i in 0..bytes { push(out, v>>(8*i)&255) }
+}
+
+fn _high(out: [u8], v: int) {
+	for i in 0..4 { push(out, v>>(24-8*i)&255) }
+}
+
+fn _add(out, more: [u8]) {
+	for b in more { push(out, b) }
+}
+
+// A picture of an .ico file as a bitmap of 32 bits, rows from the bottom, then one bit for each pixel that is not there.
+fn bitmap(p: Picture) -> [u8] {
+	let row = (p.w+31)/32*4
+	let out: [u8] = []
+	_low(out, 40, 4)
+	_low(out, p.w, 4)
+	_low(out, p.h*2, 4)
+	_low(out, 1, 2)
+	_low(out, 32, 2)
+	_low(out, 0, 4)
+	_low(out, p.w*p.h*4+row*p.h, 4)
+	for _ in 0..4 { _low(out, 0, 4) }
+	for line in 0..p.h {
+		for x in 0..p.w {
+			let at = ((p.h-1-line)*p.w+x)*4
+			push(out, p.px[at+2])
+			push(out, p.px[at+1])
+			push(out, p.px[at])
+			push(out, p.px[at+3])
+		}
+	}
+	for line in 0..p.h {
+		let gone: [u8] = array(row, 0)
+		for x in 0..p.w {
+			if p.px[((p.h-1-line)*p.w+x)*4+3]==0 { gone[x/8] |= 128>>(x%8) }
+		}
+		_add(out, gone)
+	}
+	return out
+}
+
+// An .ico file: sizes has the width and height of each of the files (a PNG or a bitmap), whose bytes follow one another.
+fn ico(sizes, lengths: [int], bytes: [u8]) -> [u8] {
+	let out: [u8] = []
+	_low(out, 0, 2)
+	_low(out, 1, 2)
+	_low(out, len(lengths), 2)
+	var at = 6+16*len(lengths)
+	for i in 0..len(lengths) {
+		push(out, sizes[2*i]>=256 ? 0 : sizes[2*i])
+		push(out, sizes[2*i+1]>=256 ? 0 : sizes[2*i+1])
+		_low(out, 0, 2)
+		_low(out, 1, 2)
+		_low(out, 32, 2)
+		_low(out, lengths[i], 4)
+		_low(out, at, 4)
+		at += lengths[i]
+	}
+	_add(out, bytes)
+	return out
+}
+
+// The colours of the oldest pictures of .icns files: red, green and blue one after another, each with runs of equal bytes (from
+// three on) made short.
+fn runs(px: [u8]) -> [u8] {
+	let n = len(px)/4
+	let out: [u8] = []
+	for c in 0..3 {
+		var i = 0
+		while i<n {
+			var same = 1
+			while i+same<n&&same<130&&px[4*(i+same)+c]==px[4*i+c] { same++ }
+			if same>=3 {
+				push(out, 128+same-3)
+				push(out, px[4*i+c])
+				i += same
+				continue
+			}
+			var other = 0
+			while i+other<n&&other<128&&!_run(px, i+other, c, n) { other++ }
+			push(out, other-1)
+			for k in 0..other { push(out, px[4*(i+k)+c]) }
+			i += other
+		}
+	}
+	return out
+}
+
+fn _run(px: [u8], i, c, n: int) -> bool = i+2<n&&px[4*i+c]==px[4*(i+1)+c]&&px[4*i+c]==px[4*(i+2)+c]
+
+// An .icns file of parts with names of four letters, whose bytes follow one another.
+fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
+	let out: [u8] = []
+	for b in "icns" { push(out, b) }
+	_high(out, 8+8*len(lengths)+len(bytes))
+	var from = 0
+	for i in 0..len(lengths) {
+		for k in 0..4 { push(out, names[4*i+k]) }
+		_high(out, lengths[i]+8)
+		for k in 0..lengths[i] { push(out, bytes[from+k]) }
+		from += lengths[i]
+	}
+	return out
+}
+
+fn _same(a, b: [u8]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+test "small and large x" {
+	let c = Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+	let size = Picture { w: 18, h: 7, px: array(18*7*4, 0) }
+	letters(size, 0, 0, "1x1", c, 1)
+	assert size.px[6*4+3]==255
+	let word = Picture { w: 18, h: 7, px: array(18*7*4, 0) }
+	letters(word, 0, 0, "axe", c, 1)
+	assert word.px[6*4+3]==0
+	assert word.px[(2*18+6)*4+3]==255
+}
+
+test "runs of equal bytes" {
+	let out: [u8] = [129, 7, 128, 1, 0, 5, 3, 2, 3, 4, 5]
+	assert _same(runs([7, 1, 2, 0, 7, 1, 3, 0, 7, 1, 4, 0, 7, 5, 5, 0]), out)
+}
+
+test "a smaller picture has the mean colour" {
+	let out: [u8] = [128, 0, 0, 255]
+	assert _same(resized(Picture { w: 2, h: 1, px: [255, 0, 0, 255, 0, 0, 0, 255] }, 1, 1), out)
+}

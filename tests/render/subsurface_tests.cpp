@@ -6,18 +6,13 @@
 //   * batching keys see the block;
 //   * glTF KHR_materials_diffuse_transmission / volume / transmission and extras.aiverseSubsurface;
 //   * Shader Graph accepts subsurfaceColor / thickness / transmission;
-//   * SUBSURFACE injection: unique anchors in GLSL and MSL, base sources untouched, every permutation compiles as
-//     GLSL ES 3.00, GLSL 3.30 core and Vulkan SPIR-V (the MSL twin is checked as text only: needs the Metal compiler).
-#include "glslang/Public/ShaderLang.h"
-#include "glslang/Public/ResourceLimits.h"
-#include "engine/gfx/ColorSpace.h"
-#include "engine/gfx/vulkan/VkShaderCompiler.h"
+//   * what is under the surface is in the model shader only for materials that have it, the same in GLSL and MSL, and every variant with it
+//     compiles as GLSL ES 3.00, GLSL 3.30 core and Vulkan SPIR-V (the MSL twin is checked as text only: needs the Metal compiler).
 #include "engine/render/GpuMaterialState.h"
 #include "engine/render/MaterialSubsurface.h"
-#include "engine/render/ModelShaders.h"
 #include "engine/render/Subsurface.h"
-#include "engine/render/SubsurfaceShaders.h"
 #include "engine/render/graph/ShaderGraph.h"
+#include "ModelVariants.h"
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -64,15 +59,6 @@ std::unique_ptr<Model> gltfWithMaterial(const std::string& materialJson, std::ve
         return true;
     }, &warnings);
 }
-
-bool compileGlsl(const char* label, const std::string& src, int version, EProfile profile) {
-    glslang::TShader sh(EShLangFragment);
-    const char* s = src.c_str();
-    sh.setStrings(&s, 1);
-    const bool ok = sh.parse(GetDefaultResources(), version, profile, false, true, EShMsgDefault);
-    if (!ok) std::fprintf(stderr, "%s: FAILED\n%s\n", label, sh.getInfoLog());
-    return ok;
-}
 } // namespace
 
 int nemiMain(int argc, char** argv) {
@@ -94,14 +80,14 @@ int nemiMain(int argc, char** argv) {
             const Subsurface p = subsurfacePreset(name);
             check(p.mode != SubsurfaceMode::None && subsurfaceActive(p) && p.preset == name, "preset '" + name + "' is active");
         }
-        // The embedded header must equal the JSON file (tools/render/gen_subsurface_presets.py).
+        // The embedded text must equal the JSON file (tools/render/gen_subsurface_presets.py).
         if (argc > 1) {
             std::ifstream in(std::string(argv[1]) + "/engine/assets/materials/subsurface-presets.json", std::ios::binary);
             std::stringstream text; text << in.rdbuf();
             check(in.good() || !text.str().empty(), "preset JSON readable");
             std::string json = text.str();
-            std::erase(json, '\r'); // a Windows checkout with core.autocrlf=true has CRLF; the header is LF
-            check(json == kSubsurfacePresetsJson, "SubsurfacePresetsData.h matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
+            std::erase(json, '\r'); // a Windows checkout with core.autocrlf=true has CRLF; the embedded text is LF
+            check(json == subsurfacePresetText(), "subsurface_presets.fdg matches subsurface-presets.json (run tools/render/gen_subsurface_presets.py)");
         }
         // Skin preset reproduces the former VIVID skin constants at full scattering.
         const Subsurface skin = subsurfacePreset("skin");
@@ -235,48 +221,41 @@ int nemiMain(int argc, char** argv) {
     }
     // ---------------------------------------------------------------- shader injection and compilation
     {
-        const std::string fs = shaders::kModelFS, msl = shaders::kModelMSL;
-        check(fs.find("m_sss") == std::string::npos && msl.find("sss0") == std::string::npos,
-              "ordinary model sources carry no subsurface rows (non-subsurface programs unchanged)");
-        std::string g = fs, m = msl;
-        check(subsurface::injectGlsl(g), "GLSL injection anchors");
-        check(subsurface::injectMsl(m), "MSL injection anchors");
-        check(g.find("human skin") != std::string::npos && g.find("transmitted * scatter * 0.12") == std::string::npos,
-              "GLSL: skin branch kept, its scattering moved to the block");
-        check(m.find("transmitted * scatter * 0.12") == std::string::npos && m.find("nemiSssLocal(sss, lu, tex9") != std::string::npos,
-              "MSL: same structure (text check, Metal compiler not available here)");
-        for (const char* name : {"nemiSssThrough", "nemiSssLobe", "nemiSssLocal", "nemiSssSunScatter", "NemiSss", "sss_color", "sss_thickness", "sss_transmission"})
-            check(g.find(name) != std::string::npos && m.find(name) != std::string::npos, std::string("GLSL/MSL twins define ") + name);
-        std::string again = g;
-        check(!subsurface::injectGlsl(again), "injection is not applied twice");
+        ModelVariant ordinary;
+        const auto without = test::chosen(ordinary);
+        ordinary.subsurface = true;
+        const auto with = test::chosen(ordinary);
+        for (const auto& text : {without.vertex, without.fragment, without.metal})
+            check(!test::has(text, "inner_depth"), "ordinary model programs carry no subsurface rows");
+        check(test::has(with.vertex, "inner_depth") && test::has(with.fragment, "inner_depth") && test::has(with.metal, "inner_depth"), "the block has its rows");
+        for (const auto& [text, plain] : {std::pair{test::terms(test::body(with.fragment)), test::terms(test::body(without.fragment))},
+                                          std::pair{test::terms(test::body(with.metal)), test::terms(test::body(without.metal))}}) {
+            check(test::has(text, "boolis_skin") && test::has(plain, "0.65,0.19,0.12") && !test::has(text, "0.65,0.19,0.12"),
+                  "skin branch kept, its scattering moved to the block");
+            for (const char* name : {"=through", "inner.colour", "inner.depth", "from_lamps"})
+                check(test::has(text, name) && !test::has(plain, name), std::string("GLSL/MSL twins have ") + name);
+        }
 
         glslang::InitializeProcess();
-        const std::vector<std::string> permutations = {
-            "", "#define NORMALMAP 1\n", "#define ALPHAMASK 1\n", "#define MATERIAL_PALETTE 1\n",
-            "#define PROBES 1\n#define NEMI_GIQ 2\n", "#define LIGHTMAP 1\n#define NEMI_GIQ 1\n",
-            "#define NEMI_MODEL_ENVIRONMENT 1\n", "#define SKINNED 1\n", "#define MORPH 1\n",
-            "#define DYNAMIC_GI 1\n#define DYNAMIC_GI_TEXTURE tex13\n#define DYNAMIC_GI_SLOT 13\n#define DYNAMIC_GI_BUFFER 7\n#define DYNAMIC_GI_UNIFORM U6\n",
-            "#define NORMALMAP 1\n#define ALPHAMASK 1\n#define LODFADE 1\n"};
+        using Change = void (*)(ModelVariant&);
+        const std::pair<const char*, Change> permutations[] = {
+            {"", [](ModelVariant&) {}}, {"normal map", [](ModelVariant& v) { v.normalMap = true; }}, {"alpha mask", [](ModelVariant& v) { v.mask = true; }},
+            {"palette", [](ModelVariant& v) { v.materialPalette = true; }}, {"probes", [](ModelVariant& v) { v.probes = true; }},
+            {"light map", [](ModelVariant& v) { v.lightmap = v.bakedLow = true; }}, {"environment", [](ModelVariant& v) { v.environment = true; }},
+            {"skinned", [](ModelVariant& v) { v.skinned = true; }}, {"morph", [](ModelVariant& v) { v.morph = true; }},
+            {"light from everywhere", [](ModelVariant& v) { v.boxes = true; v.boxesSlot = 13; }},
+            {"normal map, alpha mask, two levels", [](ModelVariant& v) { v.normalMap = v.mask = v.lodFade = true; }}};
         int compiled = 0;
         for (int q = 0; q <= 2; ++q)
-            for (const auto& extra : permutations) {
-                const std::string defs = "#define NEMI_INST 1\n#define NEMI_Q " + std::to_string(q) + "\n" + extra;
-                std::string body = defs + shaders::kModelFS;
-                const bool injected = subsurface::injectGlsl(body);
-                check(injected, "inject Q" + std::to_string(q) + " " + extra);
-                const std::string label = "Q" + std::to_string(q) + " [" + extra + "]";
-                const bool es = compileGlsl(("ES 300 " + label).c_str(), "#version 300 es\nprecision highp float;\nprecision highp int;\n" +
-                                            gfx::colorShaderPrefix(false, false) + body, 300, EEsProfile);
-                const bool core = compileGlsl(("330 " + label).c_str(), "#version 330 core\n" + gfx::colorShaderPrefix(false, false) + body, 330, ECoreProfile);
-                std::string vertex = defs + shaders::kModelVS;
-                check(subsurface::injectGlslVertex(vertex), "vertex U2 rows " + label);
-                gfx::vk::SpirvProgram program;
-                const bool spirv = gfx::vk::compileProgram(vertex, body, false, program);
-                if (!spirv) std::fprintf(stderr, "SPIR-V %s: %s\n", label.c_str(), program.error.c_str());
-                gfx::vk::SpirvProgram hdr;
-                const bool spirvHdr = gfx::vk::compileProgram(vertex, body, true, hdr);
-                check(es && core && spirv && spirvHdr, "SUBSURFACE permutation compiles (ES 3.00, 3.30, SPIR-V, SPIR-V HDR): " + label);
-                compiled += es && core && spirv && spirvHdr;
+            for (const auto& [name, change] : permutations) {
+                ModelVariant v;
+                v.quality = q;
+                v.subsurface = true;
+                change(v);
+                const std::string label = "Q" + std::to_string(q) + " [" + name + "]";
+                const bool ok = test::compiles(v, false, label.c_str()) && test::compiles(v, true, label.c_str());
+                check(ok, "SUBSURFACE permutation compiles (ES 3.00, 3.30, SPIR-V, SPIR-V HDR): " + label);
+                compiled += ok;
             }
         glslang::FinalizeProcess();
         std::printf("subsurface: %d SUBSURFACE permutations compiled as GLSL ES 3.00, GLSL 3.30 and SPIR-V\n", compiled);

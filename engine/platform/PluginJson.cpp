@@ -1,145 +1,72 @@
+// The host side of engine/fledge/plugin_text.fdg: the tree of values that the callers keep.
 #include "PluginJson.h"
+
+#include "engine/fledge/Call.h"
 
 #include <cstdlib>
 
 namespace nemi::plugins::json {
 namespace {
 
-struct Parser {
-    const std::string& t;
-    size_t i = 0;
-    std::string err;
+using namespace fledge::detail;
 
-    void ws() { while (i < t.size() && (t[i] == ' ' || t[i] == '\t' || t[i] == '\n' || t[i] == '\r')) ++i; }
-    bool fail(const char* what) { if (err.empty()) err = std::string(what) + " at offset " + std::to_string(i); return false; }
+static_assert(sizeof(PlugPart) == 16);
 
-    static void utf8(std::string& o, uint32_t c) {
-        if (c < 0x80) o += char(c);
-        else if (c < 0x800) { o += char(0xC0 | (c >> 6)); o += char(0x80 | (c & 63)); }
-        else if (c < 0x10000) { o += char(0xE0 | (c >> 12)); o += char(0x80 | ((c >> 6) & 63)); o += char(0x80 | (c & 63)); }
-        else { o += char(0xF0 | (c >> 18)); o += char(0x80 | ((c >> 12) & 63)); o += char(0x80 | ((c >> 6) & 63)); o += char(0x80 | (c & 63)); }
-    }
-    bool hex4(uint32_t& v) {
-        if (i + 4 > t.size()) return fail("truncated \\u escape");
-        v = 0;
-        for (int k = 0; k < 4; ++k) {
-            char c = t[i++];
-            v <<= 4;
-            if (c >= '0' && c <= '9') v |= uint32_t(c - '0');
-            else if (c >= 'a' && c <= 'f') v |= uint32_t(c - 'a' + 10);
-            else if (c >= 'A' && c <= 'F') v |= uint32_t(c - 'A' + 10);
-            else return fail("bad \\u escape");
-        }
-        return true;
-    }
-    bool string(std::string& o) {
-        ++i; // opening quote
-        while (i < t.size()) {
-            char c = t[i++];
-            if (c == '"') return true;
-            if (c != '\\') { o += c; continue; }
-            if (i >= t.size()) break;
-            char e = t[i++];
-            switch (e) {
-            case '"': o += '"'; break;
-            case '\\': o += '\\'; break;
-            case '/': o += '/'; break;
-            case 'b': o += '\b'; break;
-            case 'f': o += '\f'; break;
-            case 'n': o += '\n'; break;
-            case 'r': o += '\r'; break;
-            case 't': o += '\t'; break;
-            case 'u': {
-                uint32_t c1 = 0;
-                if (!hex4(c1)) return false;
-                if (c1 >= 0xD800 && c1 < 0xDC00 && i + 1 < t.size() && t[i] == '\\' && t[i + 1] == 'u') {
-                    i += 2;
-                    uint32_t c2 = 0;
-                    if (!hex4(c2)) return false;
-                    c1 = 0x10000 + ((c1 - 0xD800) << 10) + (c2 - 0xDC00);
-                }
-                utf8(o, c1);
-                break;
-            }
-            default: return fail("bad escape");
-            }
-        }
-        return fail("unterminated string");
-    }
-    bool value(Value& v, int depth) {
-        if (depth > 64) return fail("nesting too deep");
-        ws();
-        if (i >= t.size()) return fail("unexpected end");
-        char c = t[i];
-        if (c == '{') {
-            v = Value::object(); ++i; ws();
-            if (i < t.size() && t[i] == '}') { ++i; return true; }
-            for (;;) {
-                ws();
-                if (i >= t.size() || t[i] != '"') return fail("expected key");
-                std::string k;
-                if (!string(k)) return false;
-                ws();
-                if (i >= t.size() || t[i] != ':') return fail("expected ':'");
-                ++i;
-                Value item;
-                if (!value(item, depth + 1)) return false;
-                v.obj.emplace_back(std::move(k), std::move(item));
-                ws();
-                if (i < t.size() && t[i] == ',') { ++i; continue; }
-                if (i < t.size() && t[i] == '}') { ++i; return true; }
-                return fail("expected ',' or '}'");
-            }
-        }
-        if (c == '[') {
-            v = Value::array(); ++i; ws();
-            if (i < t.size() && t[i] == ']') { ++i; return true; }
-            for (;;) {
-                Value item;
-                if (!value(item, depth + 1)) return false;
-                v.arr.push_back(std::move(item));
-                ws();
-                if (i < t.size() && t[i] == ',') { ++i; continue; }
-                if (i < t.size() && t[i] == ']') { ++i; return true; }
-                return fail("expected ',' or ']'");
-            }
-        }
-        if (c == '"') { v.type = Value::Type::String; return string(v.s); }
-        if (t.compare(i, 4, "true") == 0) { v = Value::boolean_(true); i += 4; return true; }
-        if (t.compare(i, 5, "false") == 0) { v = Value::boolean_(false); i += 5; return true; }
-        if (t.compare(i, 4, "null") == 0) { v = Value(); i += 4; return true; }
-        if (c == '-' || (c >= '0' && c <= '9')) {
-            size_t s = i;
-            if (t[i] == '-') ++i;
-            while (i < t.size() && ((t[i] >= '0' && t[i] <= '9') || t[i] == '.' || t[i] == 'e' || t[i] == 'E' || t[i] == '+' || t[i] == '-')) ++i;
-            v = Value::number(t.substr(s, i - s));
-            return true;
-        }
-        return fail("unexpected character");
-    }
-};
+// The kinds of engine/fledge/plugin_text.fdg: those of Value::Type, then the names of fields.
+constexpr int32_t kName = 6;
 
-void dumpTo(const Value& v, std::string& o) {
+std::string words(const PlugPart& p, const std::string& from) {
+    const std::string_view raw(from.data() + p.at, size_t(p.size));
+    return p.count ? text(nemi_fdg_plugin_plain(given(raw))) : std::string(raw);
+}
+
+// The value at `i` of a document; `i` goes on behind it.
+Value made(const std::vector<PlugPart>& parts, size_t& i, const std::string& from) {
+    const PlugPart p = parts[i++];
+    Value v;
+    v.type = Value::Type(p.kind);
     switch (v.type) {
-    case Value::Type::Null: o += "null"; break;
-    case Value::Type::Bool: o += v.b ? "true" : "false"; break;
-    case Value::Type::Number: o += v.s.empty() ? "0" : v.s; break;
-    case Value::Type::String: o += quote(v.s); break;
+    case Value::Type::Null: break;
+    case Value::Type::Bool: v.b = p.size > 0; break;
+    case Value::Type::Number: case Value::Type::String: v.s = words(p, from); break;
     case Value::Type::Array:
-        o += '[';
-        for (size_t k = 0; k < v.arr.size(); ++k) { if (k) o += ','; dumpTo(v.arr[k], o); }
-        o += ']';
+        v.arr.reserve(size_t(p.count));
+        for (int32_t n = 0; n < p.count; ++n) v.arr.push_back(made(parts, i, from));
         break;
     case Value::Type::Object:
-        o += '{';
-        for (size_t k = 0; k < v.obj.size(); ++k) {
-            if (k) o += ',';
-            o += quote(v.obj[k].first); o += ':'; dumpTo(v.obj[k].second, o);
+        v.obj.reserve(size_t(p.count));
+        for (int32_t n = 0; n < p.count; ++n) {
+            std::string name = words(parts[i++], from);
+            v.obj.emplace_back(std::move(name), made(parts, i, from));
         }
-        o += '}';
         break;
     }
+    return v;
 }
+
+// A document as a row of parts with its texts behind each other.
+struct Row {
+    std::vector<PlugPart> parts;
+    std::string words;
+
+    void add(int32_t kind, const std::string& s) {
+        parts.push_back({kind, int32_t(words.size()), int32_t(s.size()), 0});
+        words += s;
+    }
+    void add(const Value& v) {
+        if (v.type == Value::Type::Number || v.type == Value::Type::String) return add(int32_t(v.type), v.s);
+        const size_t own = parts.size();
+        parts.push_back({int32_t(v.type), 0, v.b, 0});
+        if (v.type == Value::Type::Array) {
+            for (const Value& item : v.arr) add(item);
+            parts[own].count = int32_t(v.arr.size());
+        } else if (v.type == Value::Type::Object) {
+            for (const Member& m : v.obj) { add(kName, m.first); add(m.second); }
+            parts[own].count = int32_t(v.obj.size());
+        }
+        parts[own].at = int32_t(parts.size());
+    }
+};
 
 const Value& nullValue() { static const Value n; return n; }
 } // namespace
@@ -175,61 +102,35 @@ Value& Value::set(const std::string& key, Value v) {
     return *this;
 }
 
-bool parse(const std::string& text, Value& out, std::string* error) {
-    Parser p{text, 0, {}};
-    Value v;
-    bool ok = p.value(v, 0);
-    if (ok) { p.ws(); if (p.i != text.size()) ok = p.fail("trailing characters"); }
-    if (!ok) { if (error) *error = p.err; out = Value(); return false; }
-    out = std::move(v);
+bool parse(const std::string& document, Value& out, std::string* error) {
+    const SmallMemory memory;
+    const std::vector<PlugPart> parts = copiedAs<PlugPart>(nemi_fdg_plugin_read(given(document)));   // later calls take it back
+    if (parts.back().kind < 0) {
+        if (error) *error = text(nemi_fdg_plugin_fault(parts.back()));
+        out = Value();
+        return false;
+    }
+    size_t i = 0;
+    out = made(parts, i, document);
     return true;
 }
-Value parseOr(const std::string& text, Value fallback) {
+Value parseOr(const std::string& document, Value fallback) {
     Value v;
-    return parse(text, v) ? v : fallback;
+    return parse(document, v) ? v : fallback;
 }
-std::string dump(const Value& v) { std::string o; dumpTo(v, o); return o; }
-
-std::string stripComments(const std::string& t) {
-    std::string o;
-    o.reserve(t.size());
-    bool inStr = false;
-    for (size_t i = 0; i < t.size(); ++i) {
-        char c = t[i];
-        if (inStr) {
-            o += c;
-            if (c == '\\' && i + 1 < t.size()) o += t[++i];
-            else if (c == '"') inStr = false;
-        } else if (c == '"') {
-            inStr = true; o += c;
-        } else if (c == '/' && i + 1 < t.size() && t[i + 1] == '/') {
-            while (i < t.size() && t[i] != '\n') ++i;
-            o += '\n';
-        } else if (c == '/' && i + 1 < t.size() && t[i + 1] == '*') {
-            size_t e = t.find("*/", i + 2);
-            i = e == std::string::npos ? t.size() : e + 1;
-        } else {
-            o += c;
-        }
-    }
-    return o;
+std::string dump(const Value& v, const std::string& platform) {
+    Row row;
+    row.add(v);
+    const SmallMemory memory;
+    return text(nemi_fdg_plugin_write(items(std::span(row.parts)), given(row.words), given(platform)));
 }
-
+std::string stripComments(const std::string& document) {
+    const SmallMemory memory;
+    return text(nemi_fdg_plugin_bare(given(document)));
+}
 std::string quote(const std::string& s) {
-    std::string o = "\"";
-    for (unsigned char c : s) {
-        switch (c) {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\r': o += "\\r"; break;
-        case '\t': o += "\\t"; break;
-        default:
-            if (c < 0x20) { static const char* h = "0123456789abcdef"; o += "\\u00"; o += h[c >> 4]; o += h[c & 15]; }
-            else o += char(c);
-        }
-    }
-    return o + "\"";
+    const SmallMemory memory;
+    return text(nemi_fdg_plugin_quote(given(s)));
 }
 
 } // namespace nemi::plugins::json

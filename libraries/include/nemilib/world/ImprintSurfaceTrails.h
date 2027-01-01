@@ -5,8 +5,9 @@
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/sim/CommonComponents.h"
 #include "engine/game/Components.h"
-#include <map>
+#include <algorithm>
 #include <optional>
+#include <vector>
 
 namespace nemi::imprint {
 // Only the new position history is persistent. Legacy Tracker X/Z history
@@ -23,34 +24,6 @@ inline void io(Archive& a,SurfaceTrailHistory& h){
     if(!a.writing()&&(h.body< -1||h.body>=game::Surface::kMaxBodies||
         (h.initialized&&(!h.source.valid()||h.body<0))))a.fail();
 }
-// Derived, sparse index over existing enabled trace entities. Canonical
-// Surface cell includes body and face: no XZ projection, seam wrapping
-// assumptions or aliasing identical coordinates on different planets.
-class SurfaceTraceIndex {
-    std::map<int,Entity> cells_;
-public:
-    bool build(const World& world,const game::Surface& surface){
-        if(world.countExisting<Cell>()>kMaxCells)return false;
-        std::map<int,Entity> next;
-        bool ok=true;
-        world.eachExistingConst<Cell>([&](Entity e,const Cell& c){
-            if(!world.alive(e)||!c.enabled)return;
-            if(!valid(c)){ok=false;return;}
-            const auto* tr=world.tryGetConst<Transform>(e);
-            if(!tr)return;
-            const auto f=lib::worldprocess::surfaceFrame(&surface,tr->pos);
-            if(!f)return;
-            auto [it,inserted]=next.try_emplace(f->cell,e);
-            if(!inserted&&e.packed()<it->second.packed())it->second=e;
-        });
-        if(!ok)return false;
-        cells_=std::move(next);return true;
-    }
-    Entity find(int cell)const{
-        const auto it=cells_.find(cell);
-        return it==cells_.end()?kNullEntity:it->second;
-    }
-};
 // A tracker follows actual GameCore Transform, after movement and before
 // IMPRINT diffusion. Missing position/transit/uncovered cells reset the
 // trail: never stamp a phantom path across space or unrepresented ground.
@@ -69,76 +42,58 @@ inline bool stampSurfaceMotion(World& world,const game::Surface& surface,uint32_
     std::sort(tracks.begin(),tracks.end(),[](const auto& a,const auto& b){
         return a.first.packed()<b.first.packed();
     });
-    SurfaceTraceIndex index;
-    if(!index.build(read,surface))return false;
-    std::vector<std::pair<Entity,SurfaceTrailHistory>> histories;
-    std::map<uint64_t,Cell> deposits;
+    std::vector<Tracker> rows;
+    std::vector<SurfaceTrailHistory> histories;
+    std::vector<std::optional<wp::SurfaceFrame>> frames;
+    std::vector<int64_t> seen;
+    std::vector<int32_t> spot,lies;
+    const auto under=[&](Entity e){ // the cell of the ground where an entity lies
+        const auto* tr=read.tryGetConst<Transform>(e);
+        const auto f=tr?wp::surfaceFrame(&surface,tr->pos):std::nullopt;
+        return f?f->cell:-1;
+    };
+    const auto* cells=read.readPool<Cell>();
+    if(cells&&cells->size()>kMaxCells)return false;
+    for(size_t r=0;cells&&r<cells->size();++r)lies.push_back(cells->dataAt(r).enabled?under(cells->entityAt(r)):-1);
     for(const auto& [e,t]:tracks){
-        if(!valid(t))return false;
-        SurfaceTrailHistory h;
-        if(const auto* old=read.tryGetConst<SurfaceTrailHistory>(e))h=*old;
-        if(h.processedTick==tick)continue;
-        if(h.processedTick!=UINT32_MAX&&h.processedTick>tick)return false;
-        const auto oldSource=h.source;
-        h.source=t.source;h.processedTick=tick;
+        rows.push_back(t);
+        const auto* old=read.tryGetConst<SurfaceTrailHistory>(e);
+        histories.push_back(old?*old:SurfaceTrailHistory{});
+        seen.push_back(histories.back().processedTick);
         const auto* tr=read.tryGetConst<Transform>(t.source);
         const auto* unit=read.tryGetConst<game::Unit>(t.source);
-        const auto frame=t.enabled&&read.alive(t.source)&&tr&&
+        frames.push_back(t.enabled&&read.alive(t.source)&&tr&&
             !read.has<game::Transit>(t.source)&&
             !(unit&&(unit->flags&(game::kUnitOffMap|game::kUnitInTransit)))
-            ?wp::surfaceFrame(&surface,tr->pos):std::nullopt;
-        Entity target=kNullEntity;
-        if(frame){
-            target=index.find(frame->cell);
-            if(read.alive(t.cell)){
-                const auto* c=read.tryGetConst<Cell>(t.cell);
-                const auto* ct=read.tryGetConst<Transform>(t.cell);
-                if(c&&c->enabled&&valid(*c)&&ct){
-                    const auto cf=wp::surfaceFrame(&surface,ct->pos);
-                    if(cf&&cf->cell==frame->cell)target=t.cell;
-                }
-            }
-        }
-        if(!frame||!target.valid()){
-            h.initialized=false;h.body=-1;h.last={};
-        }else{
-            const auto previous=h.initialized&&oldSource==t.source&&h.body==frame->body
-                ?wp::surfaceFrame(&surface,h.last):std::nullopt;
-            const auto distance=previous?wp::surfaceGroundDistance(&surface,*previous,*frame):std::nullopt;
-            if(!distance){
-                h.initialized=true;h.body=frame->body;h.last=frame->origin;
-            }else if(*distance>=Real::fromRatio(t.minimumDistance,100)){
-                const auto* c=read.tryGetConst<Cell>(target);
-                if(!c||!c->enabled||!valid(*c)||!read.alive(target))return false;
-                auto& out=deposits.try_emplace(target.packed(),*c).first->second;
-                out.footprint=std::min(kMaxLevel,out.footprint+t.footprint);
-                out.scent=std::min(kMaxLevel,out.scent+t.scent);
-                out.residue=std::min(kMaxLevel,out.residue+t.residue);
-                h.last=frame->origin;
-            }
-        }
-        histories.push_back({e,h});
+            ?wp::surfaceFrame(&surface,tr->pos):std::nullopt);
+        spot.push_back(frames.back()?frames.back()->cell:-1);
     }
-    if(histories.empty())return true;
-    // Structural additions use a staged World; ordinary ticks preflight
-    // both existing write pools and publish only trivial value assignments.
-    // Avoid copying the entire world on every movement sample.
-    const bool structural=std::any_of(histories.begin(),histories.end(),
-        [&](const auto& item){return !read.has<SurfaceTrailHistory>(item.first);});
-    if(structural){
-        World staged=world;
-        for(const auto& [e,h]:histories){
-            if(staged.has<SurfaceTrailHistory>(e))staged.get<SurfaceTrailHistory>(e)=h;
-            else staged.add<SurfaceTrailHistory>(e,h);
-        }
-        for(const auto& [key,c]:deposits)staged.get<Cell>(Entity::fromPacked(key))=c;
-        world=std::move(staged);
-    }else{
-        if(!world.prepareExistingWrite<SurfaceTrailHistory>())return false;
-        if(!deposits.empty()&&!world.prepareExistingWrite<Cell>())return false;
-        for(const auto& [e,h]:histories)world.get<SurfaceTrailHistory>(e)=h;
-        for(const auto& [key,c]:deposits)world.get<Cell>(Entity::fromPacked(key))=c;
+    const auto follows=followOnGround(read,rows,seen,spot,lies,tick);
+    if(!follows.good)return false;
+    std::vector<int32_t> who,at;
+    for(size_t i=0;i<rows.size();++i){
+        const auto does=Follow(follows.does[i]);
+        if(does==Follow::Skip)continue;
+        auto& h=histories[i];
+        const auto& t=rows[i];
+        const auto oldSource=h.source;
+        h.source=t.source;h.processedTick=tick;
+        if(does==Follow::Lost){h.initialized=false;h.body=-1;h.last={};continue;}
+        const auto& frame=*frames[i];
+        const auto previous=h.initialized&&oldSource==t.source&&h.body==frame.body
+            ?wp::surfaceFrame(&surface,h.last):std::nullopt;
+        const auto distance=previous?wp::surfaceGroundDistance(&surface,*previous,frame):std::nullopt;
+        if(distance&&*distance<Real::fromRatio(t.minimumDistance,100))continue;
+        if(distance){who.push_back(int32_t(i));at.push_back(follows.takes[i]);}
+        h.initialized=true;h.body=frame.body;h.last=frame.origin;
     }
+    for(size_t i=0;i<rows.size();++i){
+        if(Follow(follows.does[i])==Follow::Skip)continue;
+        const Entity e=tracks[i].first;
+        if(read.has<SurfaceTrailHistory>(e))world.get<SurfaceTrailHistory>(e)=histories[i];
+        else world.add<SurfaceTrailHistory>(e,histories[i]);
+    }
+    leaveTraces(world,rows,who,at);
     return true;
 }
 } // namespace nemi::imprint

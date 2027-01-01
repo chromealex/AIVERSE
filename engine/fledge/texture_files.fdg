@@ -1,0 +1,466 @@
+// Files of textures: KTX 2.0 and DirectDraw Surface (.dds). `open_*` reads and checks the head of a file, `level_*` gives the
+// bytes of one mip level with all its layers, faces and slices. Nothing outside the file is read.
+
+use texture_blocks as blocks
+use zstd
+
+const LARGEST = 16384
+const MOST_BYTES: long = 536870912 // of one level
+
+struct Texture {
+	format: blocks.Format // of the levels; Plain has RGBA of 8 bits
+	stored: blocks.Format // of the file, where a DDS file has another one
+	vulkan: int // VkFormat
+	width: int
+	height: int
+	depth: int
+	layers: int
+	faces: int
+	levels: int
+	srgb: bool
+	line: bool // one dimension
+	volume: bool
+	packed: bool // KTX2 with zstd
+	masked: bool // DDS with pixels that masks describe
+	start: int // DDS: where the pixels begin
+	bytes: int // of a pixel, with masks
+	red: long
+	green: long
+	blue: long
+	alpha: long
+	grey: bool // red is the brightness
+}
+
+fn _none() -> Texture {
+	return Texture {
+		format: blocks.Plain, stored: blocks.Plain, vulkan: 0, width: 0, height: 0, depth: 1, layers: 1, faces: 1, levels: 1,
+		srgb: false, line: false, volume: false, packed: false, masked: false, start: 0, bytes: 0, red: 0, green: 0, blue: 0,
+		alpha: 0, grey: false
+	}
+}
+
+// How many levels lead from a size down to 1.
+fn chain(size: int) -> int {
+	var n = 1
+	while size>>n>0 { n++ }
+	return n
+}
+
+fn _part(size, level: int) -> int {
+	return max(1, size>>level)
+}
+
+fn _pictures(t: Texture, level: int) -> int {
+	return t.layers*t.faces*_part(t.depth, level)
+}
+
+// Bytes of a level with all its pictures.
+fn level_size(t: Texture, level: int) -> long {
+	return blocks.size(t.format, _part(t.width, level), _part(t.height, level))*long(_pictures(t, level))
+}
+
+// --- KTX 2.0
+
+let KTX2: [int] = [0xAB, 'K', 'T', 'X', ' ', '2', '0', 0xBB, '\r', '\n', 0x1A, '\n']
+
+fn is_ktx2(b: [u8]) -> bool {
+	if len(b)<12 { return false }
+	for i in 0..12 {
+		if b[i]!=KTX2[i] { return false }
+	}
+	return true
+}
+
+fn _vulkan(n: long) -> blocks.Format? {
+	return match n {
+		37|43 => blocks.Plain
+		131|132|133|134 => blocks.Bc1
+		137|138 => blocks.Bc3
+		139 => blocks.Bc4
+		141 => blocks.Bc5
+		143 => blocks.Bc6Unsigned
+		144 => blocks.Bc6Signed
+		145|146 => blocks.Bc7
+		147|148 => blocks.Etc2Rgb
+		151|152 => blocks.Etc2Rgba
+		153 => blocks.EacR11
+		157|158 => blocks.Astc4
+		165|166 => blocks.Astc6
+		_ => none
+	}
+}
+
+fn _is_srgb(n: long) -> bool {
+	return match n {
+		43|132|134|138|146|148|152|158|166 => true
+		_ => false
+	}
+}
+
+// Three numbers of 64 bits for each level: where its bytes begin, how many there are, and how many they are unpacked.
+fn index(b: [u8], level, which: int) -> u64 {
+	let at = 80+level*24+which*8
+	return u64(blocks.low_first(b, at))|u64(blocks.low_first(b, at+4))<<32
+}
+
+fn open_ktx2(b: [u8]) -> Texture! {
+	if !is_ktx2(b) { fail("not a KTX 2.0 file") }
+	if len(b)<80 { fail("KTX2: truncated header") }
+	let kind = blocks.low_first(b, 12)
+	let width = blocks.low_first(b, 20)
+	let height = blocks.low_first(b, 24)
+	let depth = blocks.low_first(b, 28)
+	let layers = blocks.low_first(b, 32)
+	let faces = blocks.low_first(b, 36)
+	let levels = max(blocks.low_first(b, 40), long(1))
+	let packing = blocks.low_first(b, 44)
+	if packing==1||kind==0 { fail("KTX2 BasisLZ/UASTC needs a transcoder; encode as ETC2/BC7/ASTC") }
+	if packing!=0&&packing!=2 { fail("KTX2: unsupported supercompression scheme "+str(packing)) }
+	let format = _vulkan(kind)
+	if format==none { fail("KTX2: unsupported vkFormat "+str(kind)) }
+	let line = height==0
+	let volume = depth!=0 // also with a depth of 1
+	if width<1||width>LARGEST||height>LARGEST||depth>LARGEST||faces!=1&&faces!=6||layers>2048 {
+		fail("KTX2: invalid dimensions, faceCount or layerCount")
+	}
+	if line&&(volume||faces!=1||layers>1)||volume&&(faces!=1||layers>1)||faces==6&&(width!=height||line) {
+		fail("KTX2: unsupported dimensional combination")
+	}
+	if levels>chain(int(max(width, max(height, depth)))) { fail("KTX2: levelCount exceeds mip chain") }
+	if 80+levels*24>len(b) { fail("KTX2: truncated level index") }
+	let t = _none()
+	t.format = format??blocks.Plain
+	t.stored = t.format
+	t.vulkan = int(kind)
+	t.width = int(width)
+	t.height = int(max(height, long(1)))
+	t.depth = int(max(depth, long(1)))
+	t.layers = int(max(layers, long(1)))
+	t.faces = int(faces)
+	t.levels = int(levels)
+	t.srgb = _is_srgb(kind)
+	t.line = line
+	t.volume = volume
+	t.packed = packing==2
+	for level in 0..t.levels {
+		let place = $"KTX2 level {level}: "
+		let size = level_size(t, level)
+		if size>MOST_BYTES { fail(place+"payload too large") }
+		let from = index(b, level, 0)
+		let count = index(b, level, 1)
+		if from>u64(len(b))||count>u64(len(b))-from { fail(place+"data out of file bounds") }
+		if !t.packed&&count<u64(size) { fail(place+"data too short") }
+		if t.packed&&index(b, level, 2)!=u64(size) { fail(place+"unexpected uncompressed size") }
+	}
+	return t
+}
+
+// `out` has the bytes of the level: `level_size`.
+fn level_ktx2(b: [u8], t: Texture, level: int, out: [u8]) -> ! {
+	let from = int(index(b, level, 0))
+	if !t.packed {
+		for i in 0..len(out) { out[i] = b[from+i] }
+		return
+	}
+	let data = zstd.bytes(str(b[from..from+int(index(b, level, 1))]), long(len(out)))??[]
+	if len(data)!=len(out) { fail($"KTX2 level {level}: zstd: damaged data or size mismatch") }
+	for i in 0..len(out) { out[i] = data[i] }
+}
+
+// --- DDS
+
+const DXT1 = 0x31545844
+const DXT2 = 0x32545844
+const DXT3 = 0x33545844
+const DXT4 = 0x34545844
+const DXT5 = 0x35545844
+const ATI1 = 0x31495441
+const ATI2 = 0x32495441
+const BC4U = 0x55344342
+const BC5U = 0x55354342
+const DX10 = 0x30315844
+
+fn _masks(t: Texture, bits, red, green, blue, alpha: long) {
+	t.masked = true
+	t.stored = blocks.Plain
+	t.bytes = bits>=8&&bits<=32&&bits%8==0 ? int(bits/8) : 0
+	t.red = red
+	t.green = green
+	t.blue = blue
+	t.alpha = alpha
+}
+
+fn _grey(t: Texture, bits, alpha: long) {
+	_masks(t, bits, 0xff, 0, 0, alpha)
+	t.grey = true
+}
+
+fn _blocks(t: Texture, f: blocks.Format) {
+	t.stored = f
+}
+
+// The layouts of DXGI. False for floats, signed, packed and rare ones.
+fn _dxgi(t: Texture, n: long) -> bool {
+	match n {
+		70|71|72 => _blocks(t, blocks.Bc1)
+		73|74|75 => _blocks(t, blocks.Bc2)
+		76|77|78 => _blocks(t, blocks.Bc3)
+		79|80 => _blocks(t, blocks.Bc4)
+		82|83 => _blocks(t, blocks.Bc5)
+		95 => _blocks(t, blocks.Bc6Unsigned)
+		96 => _blocks(t, blocks.Bc6Signed)
+		97|98|99 => _blocks(t, blocks.Bc7)
+		27|28|29 => _masks(t, 32, 0xff, 0xff00, 0xff0000, 0xff000000)
+		87|90|91 => _masks(t, 32, 0xff0000, 0xff00, 0xff, 0xff000000)
+		88|92|93 => _masks(t, 32, 0xff0000, 0xff00, 0xff, 0)
+		85 => _masks(t, 16, 0xf800, 0x7e0, 0x1f, 0)
+		86 => _masks(t, 16, 0x7c00, 0x3e0, 0x1f, 0x8000)
+		115 => _masks(t, 16, 0xf00, 0xf0, 0xf, 0xf000)
+		61|62 => _grey(t, 8, 0)
+		65 => _masks(t, 8, 0, 0, 0, 0xff)
+		_ => return false
+	}
+	t.srgb = match n {
+		29|72|75|78|91|93|99 => true
+		_ => false
+	}
+	return true
+}
+
+// The four letters of older files, where some programs write a number of D3DFMT.
+fn _letters(t: Texture, n: long) -> bool {
+	match n {
+		DXT1 => _blocks(t, blocks.Bc1)
+		DXT2|DXT3 => _blocks(t, blocks.Bc2)
+		DXT4|DXT5 => _blocks(t, blocks.Bc3)
+		ATI1|BC4U => _blocks(t, blocks.Bc4)
+		ATI2|BC5U => _blocks(t, blocks.Bc5)
+		20 => _masks(t, 24, 0xff0000, 0xff00, 0xff, 0) // R8G8B8
+		21 => _masks(t, 32, 0xff0000, 0xff00, 0xff, 0xff000000) // A8R8G8B8
+		22 => _masks(t, 32, 0xff0000, 0xff00, 0xff, 0) // X8R8G8B8
+		23 => _masks(t, 16, 0xf800, 0x7e0, 0x1f, 0) // R5G6B5
+		24 => _masks(t, 16, 0x7c00, 0x3e0, 0x1f, 0) // X1R5G5B5
+		25 => _masks(t, 16, 0x7c00, 0x3e0, 0x1f, 0x8000) // A1R5G5B5
+		26 => _masks(t, 16, 0xf00, 0xf0, 0xf, 0xf000) // A4R4G4B4
+		28 => _masks(t, 8, 0, 0, 0, 0xff) // A8
+		32 => _masks(t, 32, 0xff, 0xff00, 0xff0000, 0xff000000) // A8B8G8R8
+		50 => _grey(t, 8, 0) // L8
+		51 => _grey(t, 16, 0xff00) // A8L8
+		_ => return false
+	}
+	return true
+}
+
+fn _is_dds(b: [u8]) -> bool {
+	return len(b)>=128&&blocks.low_first(b, 0)==0x20534444&&blocks.low_first(b, 4)==124
+}
+
+// Reads how the pixels are stored, and where. The text says what is wrong.
+fn _layout(b: [u8], t: Texture) -> ! {
+	let flags = blocks.low_first(b, 80)
+	let letters = blocks.low_first(b, 84)
+	t.start = 128
+	if (flags&4)!=0 {
+		if letters==DX10 {
+			if len(b)<148 { fail("DDS: truncated DX10 header") }
+			t.start = 148
+			if !_dxgi(t, blocks.low_first(b, 128)) { fail("DDS: unsupported DXGI format for layered container") }
+		} else if !_letters(t, letters) { fail("DDS: unsupported legacy FourCC") }
+	} else if (flags&0x20042)!=0 { // colours, brightness, alpha alone
+		_masks(t, blocks.low_first(b, 88), blocks.low_first(b, 92), blocks.low_first(b, 96), blocks.low_first(b, 100),
+			(flags&3)!=0 ? blocks.low_first(b, 104) : 0)
+		t.grey = (flags&0x20000)!=0
+	} else { fail("DDS: unsupported pixel format flags") }
+}
+
+fn _bytes_stored(t: Texture, width, height: int) -> long {
+	return t.masked ? long(width)*long(height)*t.bytes : blocks.size(t.stored, width, height)
+}
+
+// The whole file, with every layer, face and slice.
+fn open_dds(b: [u8]) -> Texture! {
+	if !_is_dds(b)||blocks.low_first(b, 76)!=32 { fail("DDS: invalid or truncated header") }
+	let flags = blocks.low_first(b, 8)
+	let height = blocks.low_first(b, 12)
+	let width = blocks.low_first(b, 16)
+	let deep = blocks.low_first(b, 24)
+	let levels = (flags&0x20000)!=0 ? blocks.low_first(b, 28) : 1
+	let caps = blocks.low_first(b, 112)
+	if width==0||height==0||width>LARGEST||height>LARGEST||levels==0||levels>32 { fail("DDS: invalid size or mip count") }
+	let dx10 = (blocks.low_first(b, 80)&4)!=0&&blocks.low_first(b, 84)==DX10
+	if dx10&&len(b)<148 { fail("DDS: truncated DX10 header") }
+	let dimension = dx10 ? blocks.low_first(b, 132) : 3
+	let layers = dx10 ? blocks.low_first(b, 140) : 1
+	let cube = dx10 ? (blocks.low_first(b, 136)&4)!=0 : (caps&0x200)!=0
+	let volume = dx10 ? dimension==4 : (caps&0x200000)!=0||(flags&0x800000)!=0&&deep>1
+	let line = dimension==2
+	if dimension<2||dimension>4||line&&(height!=1||cube||volume)||volume&&(cube||layers!=1||deep==0)||
+		cube&&(dimension!=3||width!=height)||layers==0||layers>2048||cube&&!dx10&&(caps&0xFC00)!=0xFC00 {
+		fail("DDS: unsupported dimensional combination or partial cubemap")
+	}
+	let depth = volume ? deep : 1
+	if depth>LARGEST { fail("DDS: unsupported volume depth") }
+	if levels>chain(int(max(width, max(height, depth)))) { fail("DDS: mip count exceeds dimension chain") }
+	let t = _none()
+	_layout(b, t)?
+	if t.masked&&t.bytes==0 { fail("DDS: unsupported channel bit layout") }
+	t.width = int(width)
+	t.height = int(height)
+	t.depth = int(depth)
+	t.layers = int(layers)
+	t.faces = cube ? 6 : 1
+	t.levels = int(levels)
+	t.line = line
+	t.volume = volume
+	let solid = !dx10&&(blocks.low_first(b, 80)&1)==0
+	let linear = match t.stored {
+		blocks.Bc1 => solid ? 131 : 133
+		blocks.Bc3 => 137
+		blocks.Bc4 => 139
+		blocks.Bc5 => 141
+		blocks.Bc6Unsigned => 143
+		blocks.Bc6Signed => 144
+		blocks.Bc7 => 145
+		_ => 37
+	}
+	t.format = t.stored==blocks.Bc2 ? blocks.Plain : t.stored
+	t.vulkan = !t.srgb ? linear : linear==37 ? 43 : linear+1
+	var need = long(t.start)
+	for level in 0..t.levels {
+		let size = level_size(t, level)
+		if size>MOST_BYTES { fail("DDS: mip payload exceeds safety limit") }
+		need += _bytes_stored(t, _part(t.width, level), _part(t.height, level))*long(_pictures(t, level))
+	}
+	if need>len(b) { fail("DDS: truncated array/face/volume mip payload") }
+	return t
+}
+
+// A channel in 8 bits. A mask has at least one bit.
+fn _channel(pixel, mask: long) -> int {
+	var shift = 0
+	while (mask>>shift&1)==0 { shift++ }
+	let most = mask>>shift
+	return int(((pixel>>shift&most)*255+most/2)/most)
+}
+
+fn _unmask(b: [u8], from, count: int, t: Texture, out: [u8], to: int) {
+	let alone = t.red==0&&t.green==0&&t.blue==0&&!t.grey // only alpha: white
+	let each = t.bytes
+	// Whole bytes, as in nearly all files, need no division.
+	let r = _whole(t.red)
+	let g = _whole(t.green)
+	let bl = _whole(t.blue)
+	let a = _whole(t.alpha)
+	let whole = !alone&&!t.grey&&r>=0&&r<each&&g>=0&&g<each&&bl>=0&&bl<each&&(t.alpha==0||a>=0&&a<each)
+	for i in 0..count {
+		let at = from+i*each
+		let o = to+i*4
+		if whole {
+			out[o] = b[at+r]
+			out[o+1] = b[at+g]
+			out[o+2] = b[at+bl]
+			out[o+3] = t.alpha==0 ? 255 : b[at+a]
+			continue
+		}
+		var pixel = long(0)
+		for k in 0..each { pixel = pixel|long(b[at+k])<<(8*k) }
+		let red = alone ? 255 : t.red==0 ? 0 : _channel(pixel, t.red)
+		out[o] = red
+		out[o+1] = alone||t.grey ? red : t.green==0 ? 0 : _channel(pixel, t.green)
+		out[o+2] = alone||t.grey ? red : t.blue==0 ? 0 : _channel(pixel, t.blue)
+		out[o+3] = t.alpha==0 ? 255 : _channel(pixel, t.alpha)
+	}
+}
+
+// Which byte a mask names, or -1.
+fn _whole(mask: long) -> int {
+	return match mask {
+		0xff => 0
+		0xff00 => 1
+		0xff0000 => 2
+		0xff000000 => 3
+		_ => -1
+	}
+}
+
+// A DDS file has the levels of each layer together, a texture the layers of each level.
+fn level_dds(b: [u8], t: Texture, level: int, out: [u8]) {
+	var before = 0 // bytes of the levels before this one, in one layer
+	var layer = 0 // of all levels
+	for i in 0..t.levels {
+		let size = int(_bytes_stored(t, _part(t.width, i), _part(t.height, i))*long(_part(t.depth, i)))
+		if i<level { before += size }
+		layer += size
+	}
+	let width = _part(t.width, level)
+	let height = _part(t.height, level)
+	let slices = _part(t.depth, level)
+	let stored = int(_bytes_stored(t, width, height))
+	let made = int(blocks.size(t.format, width, height))
+	for i in 0..t.layers*t.faces {
+		for z in 0..slices {
+			let from = t.start+i*layer+before+z*stored
+			let to = (i*slices+z)*made
+			if t.masked {
+				_unmask(b, from, width*height, t, out, to)
+			} else if t.stored==t.format {
+				for k in 0..stored { out[to+k] = b[from+k] }
+			} else { blocks.picture(t.stored, b, from, width, height, false, out, to) }
+		}
+	}
+}
+
+// The first picture of a DDS file for a material. `levels` counts the levels whose blocks are whole in the file, 0 if a graphics
+// card cannot take the blocks as they are.
+fn open_dds_picture(b: [u8]) -> Texture! {
+	if !_is_dds(b) { fail("DDS: invalid or truncated header") }
+	let flags = blocks.low_first(b, 8)
+	let height = blocks.low_first(b, 12)
+	let width = blocks.low_first(b, 16)
+	if width<1||height<1||width>LARGEST||height>LARGEST { fail("DDS: invalid size or mip count") }
+	if (blocks.low_first(b, 112)&0x200000)!=0||(flags&0x800000)!=0&&blocks.low_first(b, 24)>1 { fail("DDS: a volume") }
+	let t = _none()
+	_layout(b, t)?
+	if t.start==148&&blocks.low_first(b, 132)==4 { fail("DDS: a volume") }
+	if !blocks.readable(t.stored)||t.masked&&t.bytes==0 { fail("DDS: unsupported pixels") }
+	t.width = int(width)
+	t.height = int(height)
+	let have = long(len(b)-t.start)
+	if have<_bytes_stored(t, t.width, t.height) { fail("DDS: truncated pixels") }
+	t.levels = 0
+	t.vulkan = match t.stored {
+		blocks.Bc1 => 133
+		blocks.Bc3 => 138
+		blocks.Bc7 => 146
+		_ => 0
+	}
+	if t.vulkan>0 {
+		t.format = t.stored
+		let named = (flags&0x20000)!=0 ? min(max(blocks.low_first(b, 28), long(1)), long(16)) : 1
+		var used = long(0)
+		for level in 0..int(min(named, long(chain(max(t.width, t.height))))) {
+			used += blocks.size(t.format, _part(t.width, level), _part(t.height, level))
+			if used>have { break }
+			t.levels += 1
+		}
+	}
+	return t
+}
+
+// Unpacks it. False if only this copy is right: the file says that it has no alpha, but the graphics card would show the
+// fourth colour of BC1 as transparent.
+fn picture_dds(b: [u8], t: Texture, out: [u8]) -> bool {
+	if t.masked {
+		_unmask(b, t.start, t.width*t.height, t, out, 0)
+		return true
+	}
+	let solid = t.stored==blocks.Bc1&&t.start==128&&(blocks.low_first(b, 80)&1)==0
+	return !(blocks.picture(t.stored, b, t.start, t.width, t.height, solid, out, 0)&&solid)
+}
+
+test "what is no texture" {
+	assert !is_ktx2([1, 2])
+	if let _ = open_dds(array(200, 0)) { assert false } else e { assert e=="DDS: invalid or truncated header" }
+	assert chain(1)==1&&chain(8)==4&&chain(9)==4
+	assert _channel(0x7e0, 0x7e0)==255&&_channel(0, 0xff000000)==0
+}

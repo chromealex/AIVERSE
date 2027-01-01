@@ -1,0 +1,285 @@
+// What became of each effect of PRISMA in a frame, and why it was not drawn. Editors and tools show it. It tells what was sent to the
+// graphics card, not that the card is done with it.
+// GPU-TWIN: exempt, SIMD: exempt: words about a few effects.
+use post_chain as chain
+use post_effects as fx
+use post_finish as finish
+use post_frame as frame
+use post_scene as scene
+
+const TOGETHER = 13 // programs, as Prisma::Prog counts them
+const TRACED = 28
+
+// Switches of the process that hold an effect back.
+const EXPOSURE_SWITCH = "NEMI_PRISMA_AUTO_EXPOSURE"
+const SHUTTER_SWITCH = "NEMI_PRISMA_MOTION_BLUR"
+const TOGETHER_SWITCH = "NEMI_PRISMA_TEMPORAL"
+
+value struct PostRan {
+	does: int // what the last pass does, see post_frame.DOES_PIXELS
+	level: int
+	alive, shown, hdr: bool // nothing is off; the last pass was drawn
+	exposure_on, focus_on, shutter_on, together_on: bool // the switches
+	larger: bool // the picture that is shown has more points
+	corners, mirror, focus, shutter, together, fxaa, smaa, fsr, foreign: bool // were drawn
+	metres_asked, metres: bool // the focus is told in metres, and was
+	before: bool // there was a frame before
+	refused: bool // no pictures of the frame before for this view
+	wants_together: bool
+	manual, manual_shown: bool // a fixed exposure
+	exposure: bool // the last pass takes the measured one
+	exposure_place: bool // and there was a place for its picture
+	histogram_asked, histogram, frozen: bool
+	graph, graph_pictures: bool // the graph of the author is part of the last pass; all its pictures are there
+	shafts, flare, streaks, halo: bool // pictures of light
+	smaa_ready, smaa_failed: bool
+	traced, traced_ready, hybrid, mirror_behind: bool // reflections with rays; `mirror_behind`: those of the screen where every ray missed
+	has_foreign: bool // a program of somebody else that makes pictures larger
+}
+
+struct Told {
+	asked, ready, drawn, worse: bool // `ready`: its programs are there; `worse`: a simpler way was taken
+	why: str
+}
+
+struct _Of {
+	r: PostRan
+	pipelines: [int]
+	t: Told
+}
+
+fn _has(o: _Of, program: int) -> bool = o.pipelines[program]!=0
+
+fn _in_last(o: _Of, does: int) {
+	o.t.ready = o.r.shown
+	o.t.drawn = o.r.shown&&(o.r.does&does)!=0
+	if !o.t.drawn { o.t.why = "effect omitted from final composite or fallback variant" }
+}
+
+fn _not_asked(o: _Of, why: str) {
+	o.t.asked = false
+	o.t.why = why
+}
+
+fn _drawn(o: _Of, ready, drawn: bool, no_program, otherwise: str) {
+	o.t.ready = ready
+	o.t.drawn = drawn
+	if !drawn { o.t.why = ready ? otherwise : no_program }
+}
+
+fn _needs_hdr(o: _Of, on: bool, name: str) -> bool {
+	if !o.r.hdr {
+		_not_asked(o, "requires linear HDR output")
+	} else if !on { _not_asked(o, $"opt-in disabled: {name}") }
+	return o.t.asked
+}
+
+// The effect `kind` of the author with the numbers `v`. `traced`, `foreign`: what those two said themselves.
+fn told(r: PostRan, pipelines: [int], kind: int, v: [f32], on: bool, least: int, has_text: bool, traced, foreign: str) -> Told {
+	let o = _Of { r, pipelines, t: Told { asked: false, ready: false, drawn: false, worse: false, why: "" } }
+	if !r.alive {
+		o.t.why = "Prisma or GPU disabled"
+	} else if !on {
+		o.t.why = "effect disabled in camera profile"
+	} else if r.level<least {
+		o.t.why = "below effect minimum quality tier"
+	} else {
+		o.t.asked = true
+		_tell(o, kind, v, has_text, traced, foreign)
+	}
+	return o.t
+}
+
+fn _tell(o: _Of, kind: int, v: [f32], has_text: bool, traced, foreign: str) {
+	let r = o.r
+	match kind {
+		fx.FXAA => {
+			_drawn(o, _has(o, finish.FXAA), r.fxaa, "FXAA pipeline unavailable", "FXAA render target or composite unavailable")
+			if r.hdr&&r.together { o.t.why = "suppressed by canonical Temporal Resolve" }
+		}
+		fx.BLOOM => _light(o, frame.DOES_BLOOM, _has(o, chain.PREFILTER)&&_has(o, chain.DOWN)&&_has(o, chain.UP), "Bloom GPU pipelines unavailable", "Bloom target/chain not composited")
+		fx.TILT_SHIFT => _light(o, frame.DOES_TILT, _has(o, chain.DOWN)&&_has(o, chain.BLUR), "tilt/blur GPU pipelines unavailable", "tilt target not composited")
+		fx.SUN_SHAFTS => {
+			let why = r.shafts ? "shaft composite failed" : "sun unavailable or shaft target not produced"
+			_light(o, frame.DOES_SHAFTS, _has(o, chain.SHAFTS_FIRST)&&_has(o, chain.SHAFTS), why, why)
+		}
+		fx.LUT => {
+			_in_last(o, frame.DOES_TABLE)
+			if !o.t.drawn { o.t.why = "LUT missing/invalid or composite unavailable" }
+		}
+		fx.AUTO_EXPOSURE => _exposure(o)
+		fx.DEPTH_OF_FIELD => _focus(o, v)
+		fx.MOTION_BLUR => _shutter(o, v)
+		fx.TEMPORAL_RESOLVE => _together(o, v)
+		fx.SHADER_GRAPH => {
+			o.t.ready = r.graph
+			o.t.drawn = r.graph&&r.shown
+			if !o.t.drawn { o.t.why = r.graph_pictures ? "Shader Graph compile/composite failed; fixed effects fallback attempted" : "Shader Graph source texture missing or failed to upload; fixed effects used" }
+		}
+		fx.AMBIENT_OCCLUSION => {
+			_drawn(o, _has(o, scene.CORNERS)&&_has(o, scene.CORNERS_USED), r.corners, "AO pipelines unavailable", "AO depth/target unavailable")
+			if !o.t.drawn&&v[0]<=0.0 { o.t.why = "zero intensity" }
+		}
+		fx.SCREEN_SPACE_REFLECTIONS => {
+			_drawn(o, _has(o, scene.MIRROR), r.mirror, "SSR pipeline unavailable", "SSR depth/target unavailable")
+			if o.t.drawn { return }
+			if v[0]<=0.0 {
+				o.t.why = "zero intensity"
+			} else if r.traced { o.t.why = r.hybrid ? "rayTracedReflections hybrid: SSR feeds the ray-traced composite" : r.mirror_behind ? "rayTracedReflections full: SSR only where every ray missed" : "rayTracedReflections full mode owns the reflections" }
+		}
+		fx.RAY_TRACED_REFLECTIONS => {
+			o.t.ready = r.traced_ready&&_has(o, TRACED)
+			o.t.drawn = r.traced
+			if r.traced {
+				o.t.worse = traced!=""
+				o.t.why = traced
+			} else { o.t.why = v[0]<=0.0 ? "zero intensity" : traced=="" ? "ray-traced reflections did not run" : traced }
+		}
+		fx.LENS_FLARE => {
+			_in_last(o, frame.DOES_FLARE)
+			o.t.ready = _has(o, chain.GHOST)&&_has(o, chain.PREFILTER)
+			if !o.t.drawn {
+				o.t.why = v[0]<=0.0 ? "zero intensity" : r.flare ? "flare composite failed" : "flare targets/pipelines unavailable"
+			} else if has_text&&(r.does&frame.DOES_DIRT)==0 {
+				o.t.worse = true
+				o.t.why = "dirt texture missing; procedural dirt used"
+			}
+		}
+		fx.SMAA => {
+			_drawn(o, r.smaa_ready, r.smaa, "SMAA pipelines unavailable", "SMAA targets or composite unavailable")
+			if !o.t.drawn&&r.smaa_failed { o.t.why = "SMAA lookup textures unavailable" }
+		}
+		fx.LENS_DISTORTION => {
+			_in_last(o, frame.DOES_DISTORT)
+			let least: f32 = 0.0001
+			if !o.t.drawn&&abs(v[0])<=least&&v[1]<=least&&abs(v[2]-1.0)<=least&&v[3]<=least { _not_asked(o, "all parameters neutral") }
+		}
+		fx.ANAMORPHIC_STREAKS => {
+			_in_last(o, frame.DOES_STREAKS)
+			if !o.t.drawn&&!r.streaks { o.t.why = "streak targets/pipelines unavailable or zero intensity" }
+		}
+		fx.HALATION => {
+			_in_last(o, frame.DOES_HALATION)
+			if !o.t.drawn&&!r.halo { o.t.why = "halation targets/pipelines unavailable or zero intensity" }
+		}
+		fx.HEAT_HAZE => {
+			_in_last(o, frame.DOES_HAZE|frame.DOES_SHOCK)
+			if !o.t.drawn { o.t.why = "zero amplitude and no shockwaves this frame" }
+		}
+		fx.FSR => _larger(o, v)
+		fx.DLSS => {
+			o.t.ready = r.has_foreign
+			o.t.drawn = r.foreign
+			if o.t.drawn { return }
+			o.t.why = r.wants_together ? "canonical Temporal Resolve owns the output" : foreign=="" ? "external upscaler did not run" : foreign
+			if !r.has_foreign { o.t.asked = false }
+		}
+		fx.PIXELATE => _in_last(o, frame.DOES_PIXELS)
+		fx.CHROMATIC_ABERRATION => _in_last(o, frame.DOES_FRINGES)
+		fx.SHARPEN => _in_last(o, frame.DOES_SHARPEN)
+		fx.COLOR_GRADE => _in_last(o, frame.DOES_GRADE)
+		fx.POSTERIZE => _in_last(o, frame.DOES_LEVELS)
+		fx.VIGNETTE => _in_last(o, frame.DOES_VIGNETTE)
+		fx.GRAIN => _in_last(o, frame.DOES_GRAIN)
+		fx.LENS_WATER => _in_last(o, frame.DOES_LENS_WATER)
+		fx.FADE => _in_last(o, frame.DOES_FADE)
+		fx.LETTERBOX => _in_last(o, frame.DOES_BARS)
+		_ => _not_asked(o, "effect has no runtime execution mapping")
+	}
+}
+
+// Light with passes of its own, which the last pass adds.
+fn _light(o: _Of, does: int, ready: bool, no_program, otherwise: str) {
+	_in_last(o, does)
+	_drawn(o, ready, o.t.drawn, no_program, otherwise)
+}
+
+fn _exposure(o: _Of) {
+	let r = o.r
+	if r.manual { // a number for the last pass: it needs no measuring
+		_drawn(o, r.shown, r.manual_shown, "manual EV final HDR composite unavailable", "manual EV final HDR composite unavailable")
+		return
+	}
+	if !_needs_hdr(o, r.exposure_on, EXPOSURE_SWITCH) { return }
+	_drawn(o, _has(o, chain.EXPOSURE_LOG)&&_has(o, chain.EXPOSURE_REDUCE)&&_has(o, 10), r.shown&&r.exposure, "exposure pipelines unavailable", "exposure history/target or composite fallback unavailable")
+	if o.t.drawn&&r.histogram_asked&&!r.histogram&&!r.frozen {
+		o.t.worse = true
+		o.t.why = "histogram metering unavailable; log-average meter used"
+	}
+	if !o.t.drawn&&!r.exposure_place { o.t.why = "shader graph exceeds four texture bindings" }
+}
+
+// Also without HDR, if the author lets it.
+fn _focus(o: _Of, v: [f32]) {
+	if !o.r.focus_on {
+		_not_asked(o, "disabled by NEMI_PRISMA_DOF=0")
+	} else if v[3]<=0.0||v[2]<=0.0 {
+		_not_asked(o, "zero defocus intensity/maxBlur")
+	} else {
+		_drawn(o, _has(o, scene.FOCUS), o.r.focus, "DoF pipeline unavailable", "DoF depth/target unavailable")
+		if o.t.drawn&&o.r.metres_asked&&!o.r.metres {
+			o.t.worse = true
+			o.t.why = "metric focus rejected: invalid camera near/far; legacy depth used"
+		}
+	}
+}
+
+fn _shutter(o: _Of, v: [f32]) {
+	if !_needs_hdr(o, o.r.shutter_on, SHUTTER_SWITCH) { return }
+	if v[0]<=0.0||v[1]<=0.0 {
+		_not_asked(o, "zero shutter intensity/maxPixels")
+		return
+	}
+	_drawn(o, _has(o, scene.MOVEMENT)&&_has(o, scene.SHUTTER), o.r.shutter, "motion pipelines unavailable", "velocity/depth/target unavailable")
+	if !o.t.drawn&&!o.r.before { o.t.why = "no previous valid camera frame (cut/resize/first frame)" }
+}
+
+fn _together(o: _Of, v: [f32]) {
+	if !_needs_hdr(o, o.r.together_on, TOGETHER_SWITCH) { return }
+	if o.r.level!=fx.HIGH {
+		_not_asked(o, "requires High tier")
+	} else if v[0]<=0.0 {
+		_not_asked(o, "zero temporal history weight")
+	} else {
+		_drawn(o, _has(o, TOGETHER), o.r.together, "temporal pipeline unavailable", "temporal history/scene/depth/target unavailable")
+		if !o.t.drawn&&o.r.refused { o.t.why = "camera temporal history denied or preflight rejected" }
+	}
+}
+
+fn _larger(o: _Of, v: [f32]) {
+	let r = o.r
+	_drawn(o, _has(o, finish.FSR_LARGER)&&_has(o, finish.FSR_CRISP), r.fsr, "FSR pipelines unavailable", "FSR targets unavailable")
+	if o.t.drawn { return }
+	if r.together||r.foreign {
+		o.t.why = "temporal / external upscaler owns the output"
+	} else if v[0]>=0.999 {
+		_not_asked(o, "renderScale 1: nothing to upscale")
+	} else if !r.larger { o.t.why = "host renders at output size (call renderSizeForOutput before beginScene)" }
+}
+
+fn _ran() -> PostRan = PostRan {
+	does: 0, level: fx.HIGH, alive: true, shown: true, hdr: true, exposure_on: true, focus_on: true, shutter_on: true, together_on: true, larger: false,
+	corners: false, mirror: false, focus: false, shutter: false, together: false, fxaa: false, smaa: false, fsr: false, foreign: false, metres_asked: false,
+	metres: false, before: true, refused: false, wants_together: false, manual: false, manual_shown: false, exposure: false, exposure_place: true,
+	histogram_asked: false, histogram: false, frozen: false, graph: false, graph_pictures: true, shafts: false, flare: false, streaks: false, halo: false,
+	smaa_ready: false, smaa_failed: false, traced: false, traced_ready: false, hybrid: false, mirror_behind: false, has_foreign: false
+}
+
+test "every effect says why it was not drawn" {
+	let some = array(64, f32(0.5))
+	for kind in fx.order() {
+		let t = told(_ran(), array(40, 0), kind, some, true, 0, false, "", "")
+		assert(!t.drawn&&t.why!="")
+	}
+}
+
+test "an effect that is off is not asked for" {
+	var r = _ran()
+	r.does = frame.DOES_FADE
+	let v = array(64, f32(1.0))
+	assert(told(r, [], fx.FADE, v, true, 0, false, "", "").drawn)
+	assert(!told(r, [], fx.FADE, v, false, 0, false, "", "").asked)
+	assert(told(r, [], fx.FADE, v, true, 4, false, "", "").why=="below effect minimum quality tier")
+	r.hdr = false
+	assert(!told(r, array(40, 1), fx.MOTION_BLUR, v, true, 0, false, "", "").asked)
+}

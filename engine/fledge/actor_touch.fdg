@@ -1,0 +1,100 @@
+// The buttons on a touch screen of a character game (apps/actor/client.cpp): the rules and what the character can do now decide.
+use math
+
+value struct TouchSpot {
+	name: int // of names()
+	anchor_x: f32
+	anchor_y: f32
+	x: f32
+	y: f32
+	radius: f32
+	throttle: f32
+	toggle: bool
+	look: bool // a held button also turns the view
+}
+
+value struct TouchPlayer {
+	weapons: int
+	minimap: f32 // how wide it is in points of the layout, 0: none
+	drives: bool
+	race: bool
+	systems: bool
+	bombs: bool
+	melee: bool
+	moves: bool
+}
+
+const _FIRST_WEAPON = 10
+const _EXTRA = 14
+
+// The action of a button and what is written on it: the last part of the key `touch.*`, or a digit.
+fn names() -> [str] {
+	return [" throttle", " brake", "Jump handbrake", "Interact interact", "Fire fire", "Jump jump", "Crouch crouch", "Aim aim", "Reload reload",
+		"Sprint sprint", "Weapon1 1", "Weapon2 2", "Weapon3 3", "Weapon4 4", "Interact interact", "Heal heal", "Frag frag", "Smoke smoke",
+		"Flash flash", "Vault vault", "Buy buy", "Plant plant", "Melee melee", "Block block", "LockOn lockOn", "Dash dash", "Grapple grapple"]
+}
+
+fn _spot(name: int, x, y, radius: f32) -> TouchSpot {
+	return TouchSpot { name: name, anchor_x: 1.0, anchor_y: 1.0, x: x, y: y, radius: radius, throttle: 0.0, toggle: false, look: false }
+}
+
+fn spots(out: [TouchSpot], p: TouchPlayer) -> int {
+	if p.drives {
+		out[0] = _spot(0, -62.0, -150.0, 42.0)
+		out[0].throttle = 1.0
+		out[1] = _spot(1, -150.0, -72.0, 38.0)
+		out[1].throttle = -1.0
+		out[2] = _spot(2, -238.0, -52.0, 30.0)
+		if p.race { return 3 }
+		out[3] = _spot(3, -160.0, -190.0, 26.0)
+		return 4
+	}
+	if p.race { return 0 }
+	out[0] = _spot(4, -150.0, -95.0, 42.0)
+	out[0].look = true
+	out[1] = _spot(5, -52.0, -58.0, 30.0)
+	out[2] = _spot(6, -50.0, -126.0, 26.0)
+	out[2].toggle = true
+	out[3] = _spot(7, -112.0, -178.0, 28.0)
+	out[3].toggle = true
+	out[4] = _spot(8, -226.0, -46.0, 26.0)
+	out[5] = _spot(9, 52.0, -214.0, 26.0)
+	out[5].anchor_x = 0.0
+	out[5].toggle = true
+	var n = 6
+	let weapons = min(p.weapons, 4)
+	if weapons>1 {
+		for i in 0..weapons {
+			out[n] = _spot(_FIRST_WEAPON+i, (f32(i)-f32(weapons-1)/2.0)*52.0, 34.0, 22.0)
+			out[n].anchor_x = 0.5
+			out[n].anchor_y = 0.0
+			n += 1
+		}
+	}
+	// the rest in two rows at the top right, beside the small map
+	var cell = 0
+	for i in 0..13 {
+		let shown = i<6 ? p.systems : i<8 ? p.systems&&p.bombs : i<11 ? p.melee : p.moves
+		if shown {
+			out[n] = _spot(_EXTRA+i, -p.minimap-34.0-52.0*f32(cell/2), cell%2==0 ? 34.0 : 86.0, 23.0)
+			out[n].anchor_y = 0.0
+			n += 1
+			cell += 1
+		}
+	}
+	return n
+}
+
+test "a driver has pedals, a walker all that the rules allow" {
+	let p = TouchPlayer { weapons: 2, minimap: 0.0, drives: true, race: true, systems: true, bombs: false, melee: true, moves: false }
+	let out: [TouchSpot] = []
+	for i in 0..32 { push(out, _spot(0, 0.0, 0.0, 0.0)) }
+	assert spots(out, p)==3
+	var q = p
+	q.drives = false
+	assert spots(out, q)==0
+	q.race = false
+	assert spots(out, q)==6+2+6+3
+	assert out[8].name==_EXTRA&&out[8].y==34.0&&out[9].y==86.0&&out[10].x<out[8].x
+	assert len(names())==_EXTRA+13
+}

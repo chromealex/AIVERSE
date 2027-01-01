@@ -1,0 +1,203 @@
+// Makes the documents of models from a few numbers: which kinds there are, what may be set for each and how the seed
+// chooses the rest. The same kind, settings and seed always give the same document.
+
+use buildings
+use curves
+use math
+use model_text
+use plants
+
+// What can be set for a kind. A seed chooses from `low_vary` to `high_vary` what is not given, unless there is nothing
+// between them.
+struct Setting {
+	name, note: str
+	usual, low, high, low_vary, high_vary: f32
+	whole: bool
+}
+
+struct Kind {
+	name, note: str
+	styles: str // with commas between them, in the order of the setting `style`
+	settings: [Setting]
+}
+
+fn _varied(name: str, usual: f32, limits, vary: [f32], whole: bool, note: str) -> Setting {
+	return Setting { name: name, note: note, usual: usual, low: limits[0], high: limits[1], low_vary: vary[0], high_vary: vary[1], whole: whole }
+}
+
+fn _fixed(name: str, usual, low, high: f32, whole: bool, note: str) -> Setting {
+	return Setting { name: name, note: note, usual: usual, low: low, high: high, low_vary: 0.0, high_vary: -1.0, whole: whole }
+}
+
+fn _building() -> [Setting] {
+	return [
+		_varied("width", 9.0, [3.0, 40.0], [6.0, 14.0], false, "footprint along X, m"),
+		_varied("depth", 7.0, [3.0, 40.0], [5.0, 10.0], false, "footprint along Z, m"),
+		_varied("floors", 2.0, [1.0, 12.0], [1.0, 4.0], true, "storeys"),
+		_varied("floorHeight", 3.0, [2.4, 6.0], [2.8, 3.4], false, "storey height, m"),
+		_varied("style", 1.0, [0.0, 3.0], [0.0, 3.0], true, "roof: 0 flat, 1 gable, 2 hip, 3 shed"),
+		_varied("roofPitch", 0.6, [0.1, 1.5], [0.35, 0.9], false, "roof rise per metre of half depth"),
+		_varied("overhang", 0.35, [0.0, 1.5], [0.15, 0.6], false, "roof overhang, m"),
+		_varied("windowSpacing", 2.4, [1.2, 6.0], [1.9, 3.2], false, "distance between window centres, m"),
+		_varied("windowWidth", 1.1, [0.4, 3.0], [0.8, 1.4], false, "m"),
+		_varied("windowHeight", 1.4, [0.4, 3.0], [1.1, 1.7], false, "m"),
+		_fixed("wallThickness", 0.3, 0.1, 1.0, false, "m"),
+		_varied("plinth", 0.45, [0.0, 2.0], [0.2, 0.8], false, "base height, m"),
+		_fixed("chimney", 0.5, 0.0, 1.0, false, "probability of a chimney on pitched roofs")
+	]
+}
+
+fn _room() -> [Setting] {
+	return [
+		_varied("width", 4.0, [1.5, 30.0], [3.0, 6.0], false, "inner size along X, m"),
+		_varied("depth", 5.0, [1.5, 30.0], [3.0, 7.0], false, "inner size along Z, m"),
+		_varied("height", 2.7, [2.0, 8.0], [2.5, 3.2], false, "m"),
+		_fixed("wallThickness", 0.15, 0.05, 1.0, false, "m"),
+		_fixed("doors", 1.0, 0.0, 4.0, true, "door openings"),
+		_varied("windows", 2.0, [0.0, 12.0], [0.0, 4.0], true, "window openings"),
+		_fixed("ceiling", 1.0, 0.0, 1.0, true, "1 adds a ceiling slab"),
+		_fixed("skirting", 1.0, 0.0, 1.0, true, "1 adds skirting boards")
+	]
+}
+
+fn _stairs() -> [Setting] {
+	return [
+		_varied("height", 3.0, [0.3, 20.0], [2.6, 3.6], false, "total rise, m"),
+		_varied("width", 1.1, [0.5, 5.0], [0.9, 1.5], false, "m"),
+		_varied("rise", 0.18, [0.1, 0.3], [0.16, 0.2], false, "target step rise, m"),
+		_varied("run", 0.28, [0.15, 0.6], [0.25, 0.32], false, "step depth, m"),
+		_varied("style", 0.0, [0.0, 3.0], [0.0, 3.0], true, "0 straight, 1 L, 2 U, 3 spiral"),
+		_varied("solid", 0.0, [0.0, 1.0], [0.0, 1.0], true, "1 solid blocks, 0 treads on stringers"),
+		_varied("railing", 1.0, [0.0, 2.0], [0.0, 2.0], true, "railings on 0, 1 or 2 sides")
+	]
+}
+
+fn _fence() -> [Setting] {
+	return [
+		_varied("length", 8.0, [0.5, 200.0], [5.0, 12.0], false, "straight length when there is no path, m"),
+		_varied("height", 1.1, [0.3, 4.0], [0.8, 1.6], false, "m"),
+		_varied("postSpacing", 2.0, [0.5, 6.0], [1.6, 2.6], false, "m"),
+		_varied("style", 0.0, [0.0, 3.0], [0.0, 3.0], true, "0 picket, 1 rail, 2 panel, 3 stone wall"),
+		_varied("wear", 0.1, [0.0, 0.6], [0.0, 0.25], false, "missing boards and lean, 0..1")
+	]
+}
+
+fn _tree() -> [Setting] {
+	return [
+		_varied("height", 7.0, [1.0, 40.0], [4.5, 11.0], false, "m"),
+		_varied("style", 0.0, [0.0, 3.0], [0.0, 2.0], true, "0 broadleaf, 1 conifer, 2 low-poly, 3 bare"),
+		_varied("trunkRadius", 0.25, [0.03, 2.0], [0.16, 0.34], false, "m"),
+		_varied("levels", 3.0, [1.0, 4.0], [2.0, 3.0], true, "branching levels"),
+		_varied("branches", 5.0, [2.0, 8.0], [3.0, 6.0], true, "children per branch"),
+		_varied("spread", 0.75, [0.2, 1.4], [0.5, 1.0], false, "branch angle, radians"),
+		_varied("gnarl", 0.25, [0.0, 1.0], [0.1, 0.45], false, "random bending"),
+		_varied("leafSize", 0.7, [0.1, 3.0], [0.5, 1.0], false, "leaf card size, m"),
+		_varied("leafDensity", 1.0, [0.0, 3.0], [0.7, 1.4], false, "leaf clusters multiplier")
+	]
+}
+
+fn _bush() -> [Setting] {
+	return [
+		_varied("radius", 0.8, [0.1, 5.0], [0.5, 1.2], false, "m"),
+		_varied("height", 1.0, [0.1, 5.0], [0.6, 1.4], false, "m"),
+		_varied("style", 0.0, [0.0, 1.0], [0.0, 1.0], true, "0 leafy, 1 low-poly"),
+		_varied("leafSize", 0.35, [0.05, 2.0], [0.25, 0.5], false, "m"),
+		_varied("density", 1.0, [0.2, 3.0], [0.7, 1.4], false, "clusters multiplier")
+	]
+}
+
+fn _rock() -> [Setting] {
+	return [
+		_varied("size", 1.0, [0.05, 30.0], [0.6, 1.8], false, "approximate width, m"),
+		_varied("style", 0.0, [0.0, 3.0], [0.0, 3.0], true, "0 boulder, 1 slab, 2 spire, 3 cluster"),
+		_varied("roughness", 0.06, [0.0, 0.3], [0.03, 0.1], false, "noise amplitude relative to size"),
+		_varied("facets", 4.0, [0.0, 8.0], [2.0, 6.0], true, "planar cuts"),
+		_varied("lumps", 2.0, [0.0, 6.0], [1.0, 4.0], true, "extra smooth lumps"),
+		_fixed("resolution", 28.0, 8.0, 64.0, true, "volume cells per axis")
+	]
+}
+
+fn kinds() -> [Kind] {
+	return [
+		Kind { name: "building", note: "multi-storey house shell: walls with window and door openings, floor bands, roof", styles: "flat,gable,hip,shed", settings: _building() },
+		Kind { name: "room", note: "interior room: floor, walls with a door and windows, optional ceiling and skirting", styles: "", settings: _room() },
+		Kind { name: "stairs", note: "staircase: straight, L, U or spiral, with optional stringers and railings; starts at the origin", styles: "straight,L,U,spiral", settings: _stairs() },
+		Kind { name: "fence", note: "fence along a path (generator key path [[x,z],...] or a straight length along X)", styles: "picket,rail,panel,wall", settings: _fence() },
+		Kind { name: "tree", note: "tree: tapered branch skeleton and leaf clusters, conifer tiers or a low-poly canopy", styles: "broadleaf,conifer,lowpoly,bare", settings: _tree() },
+		Kind { name: "bush", note: "bush: stems and a dome of leaf clusters or low-poly blobs", styles: "leafy,lowpoly", settings: _bush() },
+		Kind { name: "rock", note: "rock from a signed distance volume: lumps, planar facets and noise; flat bottom on y = 0", styles: "boulder,slab,spire,cluster", settings: _rock() }
+	]
+}
+
+fn _setting(s: Setting) -> str {
+	let pairs = ["name", model_text.text(s.name), "default", model_text.number(s.usual), "min", model_text.number(s.low), "max", model_text.number(s.high)]
+	if s.low_vary<=s.high_vary {
+		push(pairs, "vary")
+		push(pairs, model_text.numbers([s.low_vary, s.high_vary]))
+	}
+	if s.whole {
+		push(pairs, "integer")
+		push(pairs, "true")
+	}
+	push(pairs, "description")
+	push(pairs, model_text.text(s.note))
+	return model_text.object(pairs)
+}
+
+fn _kind(k: Kind) -> str {
+	let styles = map(filter(split(k.styles, ","), s => s!=""), s => model_text.text(s))
+	return model_text.object(["id", model_text.text(k.name), "description", model_text.text(k.note), "styles", model_text.list(styles), "parameters", model_text.list(map(k.settings, s => _setting(s)))])
+}
+
+fn catalog() -> str {
+	return model_text.object([
+		"kinds", model_text.list(map(kinds(), k => _kind(k))),
+		"elementGeometry", model_text.list([model_text.text("boxes"), model_text.text("skeleton"), model_text.text("foliage")]),
+		"seed", model_text.text("integer 0..2147483647; same kind + parameters + seed = same document")
+	])
+}
+
+// The seed of another one of the same kind; the first, 0, has the seed itself.
+fn variant(seed: u64, number: int) -> u64 {
+	return number==0 ? seed : model_text.mixed(seed, u64(number+0x1000))&u64(0x7fffffff)
+}
+
+// All settings of a kind. `given` has one for each, not a number where the seed chooses, or the usual value if not `vary`.
+fn settings(kind: int, seed: u64, vary: bool, given: [f32]) -> [f32]! {
+	let k = kinds()[kind]
+	let d = model_text.dice(model_text.mixed(seed, u64(0x9a)))
+	let out: [f32] = []
+	for i in 0..len(k.settings) {
+		let s = k.settings[i]
+		// Also for what is given: so it does not change what the others get.
+		let draw = model_text.part(d)
+		var v = given[i]
+		if v!=v {
+			v = s.usual
+			if vary&&s.low_vary<=s.high_vary { v = s.whole ? floor(s.low_vary+(s.high_vary-s.low_vary+1.0)*draw) : s.low_vary+(s.high_vary-s.low_vary)*draw }
+		}
+		if s.whole { v = math.round(v) }
+		if !(v>=s.low&&v<=s.high) { fail(k.name+" "+s.name+" outside ["+model_text.exact(s.low)+", "+model_text.exact(s.high)+"]") }
+		push(out, v)
+	}
+	return out
+}
+
+// {"materials":[...],"nodes":[...]}. `way` is for a fence: the points of its path in x and z, or none for a straight one.
+fn document(kind: int, seed: u64, values: [f32], way: [curves.Flat]) -> str {
+	let k = kinds()[kind]
+	let v: {str: f32} = {}
+	for i in 0..len(k.settings) { v[k.settings[i].name] = values[i] }
+	let m = model_text.draft()
+	let d = model_text.dice(model_text.mixed(seed, u64(0x51)))
+	match k.name {
+		"building" => buildings.building(m, v, d)
+		"room" => buildings.room(m, v, d)
+		"stairs" => buildings.stairs(m, v, d)
+		"fence" => buildings.fence(m, v, d, way)
+		"tree" => plants.tree(m, v, d)
+		"bush" => plants.bush(m, v, d)
+		_ => plants.rock(m, v, d)
+	}
+	return model_text.finished(m)
+}

@@ -1,0 +1,396 @@
+// Particles of SpectraFX that live on the GPU (engine/fx/SpectraGpuParticles.cpp). The CPU keeps the places of one kind of emitter and
+// sends which are born, live and die. For the other kind the GPU keeps them itself: a list of the living, a stack of free places and
+// these counts.
+use emitter_code as code
+use emitter_hits as hits
+
+const LIVING = 0
+const FREE = 1
+const FIRST = 2 // of the free places that the new particles take
+const BORN = 3
+const WORK = 4 // the living and the born
+const LEFT = 5 // of these after the step
+const SEEN = 6
+const SKIPPED = 7 // far and small, left out of the picture
+
+// Admits as many new particles as there are free places: 0 before a step, 1 after it. groups: how many groups of 64 the next calls need.
+@compute(1)
+fn admit(@builtin(global_invocation_id) id: uvec3, counts, groups: [u32], params: hits.Params) {
+	if id.x!=0 { return }
+	let places = params.info.y
+	var work = u32(0)
+	if params.info.x==0 {
+		let living = min(atomic_get(counts[LIVING]), places)
+		let free = min(atomic_get(counts[FREE]), places)
+		let born = min(min(free, params.info.z), places-living)
+		work = living+born
+		atomic_set(counts[FREE], free-born)
+		atomic_set(counts[FIRST], free-born)
+		atomic_set(counts[BORN], born)
+		atomic_set(counts[WORK], work)
+		atomic_set(counts[LEFT], 0)
+	} else {
+		work = min(atomic_get(counts[LEFT]), places)
+		atomic_set(counts[LIVING], work)
+		atomic_set(counts[SEEN], select(work, u32(0), params.cull.x>0.5))
+		atomic_set(counts[SKIPPED], 0)
+	}
+	groups[0] = max(u32(1), (work+63)/64)
+	groups[1] = 1
+	groups[2] = 1
+}
+
+// Gives each new particle a free place. births: {source} of each, then the first number becomes its place.
+@compute(64)
+fn give_places(@builtin(global_invocation_id) id: uvec3, counts, free, births, owners, living: [u32], params: hits.Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let places = params.info.y
+	let first = atomic_get(counts[FIRST])+i
+	let next = atomic_get(counts[LIVING])+i
+	var slot = u32(4294967295) // none
+	if i<atomic_get(counts[BORN])&&first<places&&next<places { slot = free[first] }
+	if slot<places {
+		owners[2*slot] = births[2*i]
+		owners[2*slot+1] = births[2*i+1]
+		living[next] = slot
+	}
+	births[2*i] = slot
+}
+
+// births: the place of each new particle, one or two numbers for each.
+@compute(64)
+fn birth(@builtin(global_invocation_id) id: uvec3, sparks, born: [code.Spark], births: [u32], given_born, given, own: [code.Eight], program: [uvec4], errors: [u32], params: hits.Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let slot = births[i*params.info.x]
+	if slot>=params.info.y { return }
+	let numbers = given_born[i]
+	let zero = code.Eight { a: vec4(0.0), b: vec4(0.0) }
+	let spark = code.run(program, code.BIRTH, code.live(born[i], zero), numbers, 0.0)
+	if spark.wrong!=0 { atomic_add(errors[0], spark.wrong) }
+	sparks[slot] = code.Spark { place: spark.place, velocity: spark.velocity, tint: spark.tint, size: spark.size }
+	given[slot] = numbers
+	own[slot] = code.Eight { a: spark.own_a, b: spark.own_b }
+}
+
+// How much of the speed is left after a step, by a curve over life: {keys, then time and drag of each}. It takes the new age.
+fn slowed(sources: [u32], time, seconds: float) -> float {
+	let keys = int(min(sources[164], 64))
+	var from = bitcast_float(sources[165])
+	var drag = bitcast_float(sources[166])
+	for k in 1..keys {
+		if time<=from { break }
+		let to = bitcast_float(sources[165+2*k])
+		let next = bitcast_float(sources[166+2*k])
+		if time<=to {
+			drag += (next-drag)*((time-from)/max(0.000001, to-from))
+			break
+		}
+		from = to
+		drag = next
+	}
+	return 1.0/(1.0+drag*seconds)
+}
+
+// One step. The CPU's particles: all places. The GPU's: the list of the living; a dead one gets the age -1 and gather_living takes it out.
+@compute(64)
+fn step_sparks(@builtin(global_invocation_id) id: uvec3, sparks: [code.Spark], given, own: [code.Eight], program: [uvec4], errors, sources, living, counts: [u32], params: hits.Params) {
+	let places = params.info.y
+	var slot = id.x
+	if params.info.x!=0 {
+		if id.x>=min(atomic_get(counts[WORK]), places)||params.up.w<=0.5 { return }
+		slot = living[id.x]
+	}
+	if slot>=places { return }
+	let old = sparks[slot]
+	if old.place.w<0.0 { return }
+	let seconds = params.step.y
+	let age = old.place.w+seconds
+	let life = old.velocity.w
+	var v = old.velocity.xyz
+	v.y += params.step.x*seconds
+	if (params.flags.x&4)!=0 {
+		v = v*slowed(sources, code.part_of_life(age, life), seconds)
+	} else {
+		v = v*max(0.0, 1.0-params.step.z*seconds)
+	}
+	let place = old.place.xyz+v*seconds
+	if age>=life {
+		sparks[slot] = code.Spark { place: vec4(place, -1.0), velocity: vec4(v, life), tint: old.tint, size: old.size }
+		return
+	}
+	let moved = code.Spark { place: vec4(place, age), velocity: vec4(v, life), tint: old.tint, size: old.size }
+	let spark = code.run(program, code.LIFE, code.live(moved, own[slot]), given[slot], seconds)
+	if spark.wrong!=0 { atomic_add(errors[0], spark.wrong) }
+	let hit = hits.hit(spark, old.place.xyz, sources, params)
+	if hit.kind!=0&&params.eye.w>=0.5 {
+		let at = atomic_add(errors[1], 1)-1
+		if at<64 {
+			let e = 2+8*at
+			atomic_set(errors[e], bitcast_u32(hit.spark.place.x))
+			atomic_set(errors[e+1], bitcast_u32(hit.spark.place.y))
+			atomic_set(errors[e+2], bitcast_u32(hit.spark.place.z))
+			atomic_set(errors[e+3], bitcast_u32(hit.normal.x))
+			atomic_set(errors[e+4], bitcast_u32(hit.normal.y))
+			atomic_set(errors[e+5], bitcast_u32(hit.normal.z))
+			atomic_set(errors[e+6], hit.kind)
+			atomic_set(errors[e+7], slot)
+		}
+	}
+	sparks[slot] = code.Spark { place: hit.spark.place, velocity: hit.spark.velocity, tint: spark.tint, size: spark.size }
+	own[slot] = code.Eight { a: spark.own_a, b: spark.own_b }
+}
+
+// The living go to the next list, the places of the dead to the free ones. A place never is free while the list still has it.
+@compute(64)
+fn gather_living(@builtin(global_invocation_id) id: uvec3, sparks: [code.Spark], counts, living, next, free, owners, errors: [u32], params: hits.Params) {
+	let places = params.info.y
+	if id.x>=min(atomic_get(counts[WORK]), places) { return }
+	let slot = living[id.x]
+	if slot>=places {
+		atomic_add(errors[0], 1)
+		return
+	}
+	if sparks[slot].place.w<0.0 {
+		sparks[slot].place.w = -1.0
+		owners[2*slot] = 0
+		owners[2*slot+1] = 0
+		let at = atomic_add(counts[FREE], 1)-1
+		if at<places { free[at] = slot } else { atomic_add(errors[0], 1) }
+	} else {
+		let at = atomic_add(counts[LEFT], 1)-1
+		if at<places { next[at] = slot } else { atomic_add(errors[0], 1) }
+	}
+}
+
+// Ends the particles of a list of places.
+@compute(64)
+fn kill(@builtin(global_invocation_id) id: uvec3, sparks: [code.Spark], killed: [u32], params: hits.Params) {
+	if id.x>=params.info.z { return }
+	let slot = killed[id.x]
+	if slot<params.info.y { sparks[slot].place.w = -1.0 }
+}
+
+// Marks all particles of a source. The next step takes them out of the list.
+@compute(64)
+fn kill_source(@builtin(global_invocation_id) id: uvec3, sparks: [code.Spark], living, counts, owners: [u32], params: hits.Params) {
+	let places = params.info.y
+	if id.x>=min(atomic_get(counts[LIVING]), places) { return }
+	let slot = living[id.x]
+	if slot>=places { return }
+	if sparks[slot].place.w<0.0||owners[2*slot]!=params.info.z||owners[2*slot+1]!=params.info.w { return }
+	sparks[slot].place.w = -2.0
+}
+
+// More room: writes the new places on top of the free ones (0), then counts them (1). info.z: how many places there were.
+@compute(64)
+fn grow(@builtin(global_invocation_id) id: uvec3, counts, free: [u32], params: hits.Params) {
+	let places = params.info.y
+	let old = params.info.z
+	if old>=places { return }
+	let had = min(atomic_get(counts[FREE]), old)
+	if params.info.x==0 {
+		if id.x<places-old { free[had+id.x] = places-1-id.x }
+	} else if id.x==0 {
+		atomic_set(counts[FREE], had+places-old)
+	}
+}
+
+// The command to draw: 0 forgets the last count, 1 and 2 write it, 2 with the count of those that are seen.
+@compute(1)
+fn command(@builtin(global_invocation_id) id: uvec3, counts: [u32], commands: [draw_indexed_args], params: hits.Params) {
+	if id.x!=0 { return }
+	if params.info.x==0 {
+		atomic_set(counts[LIVING], 0)
+		return
+	}
+	var n = min(atomic_get(counts[LIVING]), params.info.y)
+	if params.info.x==2 { n = min(atomic_get(counts[SEEN]), n) }
+	if params.step.w>0.5 {
+		commands[0] = draw_indexed_args { index_count: 6, instance_count: n, first_index: 0, base_vertex: 0, first_instance: 0 }
+	} else {
+		commands[0] = draw_indexed_args { index_count: 6*n, instance_count: 1, first_index: 0, base_vertex: 0, first_instance: 0 }
+	}
+}
+
+fn finite(v: float) -> bool { return (bitcast_u32(v)&2147483647)<=2139095039 }
+fn all_finite(v: vec4) -> bool { return finite(v.x)&&finite(v.y)&&finite(v.z)&&finite(v.w) }
+fn largest(v: vec4) -> float { return max(max(abs(v.x), abs(v.y)), max(abs(v.z), abs(v.w))) }
+
+const HIDDEN = 1
+const FAR = 2
+
+// Whether to draw the particle in place `slot`. A square is hidden if all its corners are behind the same side of the view; a volume is
+// taken as a ball. Of particles that are far and also small, some are left out, always the same ones.
+fn out_of_view(center, right, up: vec3, half: float, slot: u32, params: hits.Params) -> int {
+	let c = params.view*vec4(center, 1.0)
+	let r = params.view*vec4(right, 0.0)
+	let v = params.view*vec4(up, 0.0)
+	if !all_finite(c)||!all_finite(r)||!all_finite(v) { return 0 }
+	var high = vec3(c.w)-c.xyz+abs(vec3(r.w)-r.xyz)+abs(vec3(v.w)-v.xyz)
+	var low = vec3(c.w)+c.xyz+abs(vec3(r.w)+r.xyz)+abs(vec3(v.w)+v.xyz)
+	let volume = params.cull.x>1.5
+	if volume {
+		let w = vec3(params.view[0].w, params.view[1].w, params.view[2].w)
+		let radius = half*params.near.w
+		let x = vec3(params.view[0].x, params.view[1].x, params.view[2].x)
+		let y = vec3(params.view[0].y, params.view[1].y, params.view[2].y)
+		let z = vec3(params.view[0].z, params.view[1].z, params.view[2].z)
+		high = vec3(c.w)-c.xyz+radius*vec3(length(w-x), length(w-y), length(w-z))
+		low = vec3(c.w)+c.xyz+radius*vec3(length(w+x), length(w+y), length(w+z))
+	}
+	let room = 0.00001*(1.0+largest(c)+largest(r)+largest(v))
+	let least = min(min(min(high.x, high.y), high.z), min(min(low.x, low.y), low.z))
+	if all_finite(vec4(high, room))&&all_finite(vec4(low, 0.0))&&least<-room { return HIDDEN }
+	if volume||params.cull.w<=params.near.w||c.w<=0.0 { return 0 }
+	let nearest = c.w-abs(r.w)-abs(v.w)
+	if nearest<=max(0.000001, c.w*0.00001) { return 0 }
+	let ndc = c.xy/c.w
+	let size = (abs(r.xy-ndc*r.w)+abs(v.xy-ndc*v.w))*params.cull.yz/nearest
+	let pixels = max(size.x, size.y)
+	let distance = length(center-params.near.xyz)
+	if !finite(pixels)||!finite(distance) { return 0 }
+	let keep = 1.0-0.75*smoothstep(params.near.w, params.cull.w, distance)*(1.0-smoothstep(2.0, 8.0, pixels))
+	var x = slot^2654435769
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	if float((x^(x>>16))>>8)*(1.0/16777216.0)>=keep { return FAR }
+	return 0
+}
+
+// A number that the material of the particle reads.
+fn lane(kind: u32, spark: code.Spark, given, own: code.Eight) -> float {
+	let k = int(kind)
+	if k==0 { return spark.place.w }
+	if k==1 { return spark.velocity.w }
+	if k==2 { return code.chance(spark.size, 71) }
+	if k>=4&&k<8 { return own.a[k-4] }
+	if k>=8&&k<12 { return own.b[k-8] }
+	if k>=12&&k<16 { return given.a[k-12] }
+	if k>=16&&k<20 { return given.b[k-16] }
+	return 0.0
+}
+
+const LISTED = 0 // the list of the CPU
+const ALL = 1 // all places, those that live are counted
+const LEFT_OF_VIEW = 2 // the list of the GPU, those that are seen are counted
+
+fn packed_color(c: vec4) -> u32 {
+	let v = uvec4(clamp(c, vec4(0.0), vec4(1.0))*255.0+vec4(0.5))
+	return v.x|(v.y<<8)|(v.z<<16)|(v.w<<24)
+}
+
+fn put(vertices: [u32], at: u32, v: vec4) {
+	vertices[at] = bitcast_u32(v.x)
+	vertices[at+1] = bitcast_u32(v.y)
+	vertices[at+2] = bitcast_u32(v.z)
+	vertices[at+3] = bitcast_u32(v.w)
+}
+
+// Vertices of {place, uv, color, 4 numbers for the material, 4 of the source or none}: four of them for a particle, or one record
+// {place, half its size, part of its life that is over, color, source}.
+@compute(64)
+fn draw(@builtin(global_invocation_id) id: uvec3, sparks: [code.Spark], given, own: [code.Eight], sources, living, owners, counts, vertices: [u32], params: hits.Params) {
+	let places = params.info.y
+	let mode = params.info.x
+	var slot = id.x
+	if mode==LISTED&&id.x>=params.info.w { return }
+	if mode==LEFT_OF_VIEW&&id.x>=min(atomic_get(counts[LIVING]), places) { return }
+	if id.x>=places { return }
+	if mode!=ALL { slot = living[id.x] }
+	if slot>=places { return }
+	let spark = sparks[slot]
+	let lives = spark.place.w>=0.0&&spark.velocity.w>0.0
+	let over = code.part_of_life(spark.place.w, spark.velocity.w)
+	var half = 0.0
+	if lives { half = max(0.0, spark.size.x)*0.5 }
+	let curves = params.flags.x
+	let key = 4+5*int(over*31.0+0.5) // {size, color} for each of 32 parts of life
+	if (curves&1)!=0 { half *= bitcast_float(sources[key]) }
+	let right = params.right.xyz*half
+	let up = params.up.xyz*half
+	var n = id.x
+	if mode==ALL {
+		if !lives { return }
+		n = atomic_add(counts[LIVING], 1)-1
+	}
+	if mode==LEFT_OF_VIEW&&params.cull.x>0.5 {
+		if !lives { return }
+		let out = out_of_view(spark.place.xyz, right, up, half, slot, params)
+		if out==FAR { atomic_add(counts[SKIPPED], 1) }
+		if out!=0 { return }
+		n = atomic_add(counts[SEEN], 1)-1
+	}
+	if n>=places { return }
+	var color = spark.tint
+	if (curves&2)!=0 {
+		color = color*vec4(bitcast_float(sources[key+1]), bitcast_float(sources[key+2]), bitcast_float(sources[key+3]), bitcast_float(sources[key+4]))
+	} else {
+		color.w = color.w*clamp(1.0-spark.place.w/spark.velocity.w, 0.0, 1.0)
+	}
+	if !lives { color.w = 0.0 }
+	let packed = packed_color(color)
+	var source = vec4(0.0) // two numbers of 32 bits as four that a float holds
+	if params.flags.y!=0 {
+		let at = params.flags.z+2*slot
+		source = vec4(float(owners[at]&65535), float(owners[at]>>16), float(owners[at+1]&65535), float(owners[at+1]>>16))
+	}
+	var center = vec3(0.0)
+	if lives { center = spark.place.xyz }
+	let stride = params.flags.w
+	if params.step.w>0.5 {
+		put(vertices, n*stride, vec4(center, half))
+		vertices[n*stride+4] = bitcast_u32(select(0.0, over, lives))
+		vertices[n*stride+5] = packed
+		put(vertices, n*stride+6, source)
+		return
+	}
+	let start = max(int(params.answer.w)-1, 0)
+	let mine = own[slot]
+	let from_source = given[slot]
+	let material = vec4(lane(sources[start], spark, from_source, mine), lane(sources[start+1], spark, from_source, mine),
+		lane(sources[start+2], spark, from_source, mine), lane(sources[start+3], spark, from_source, mine))
+	for corner in 0..4 {
+		let side = vec2(select(0.0, 1.0, corner==1||corner==2), select(0.0, 1.0, corner<2)) // uv
+		let at = (4*n+u32(corner))*stride
+		let place = center+right*(2.0*side.x-1.0)+up*(1.0-2.0*side.y)
+		put(vertices, at, vec4(place, side.x))
+		vertices[at+4] = bitcast_u32(side.y)
+		vertices[at+5] = packed
+		put(vertices, at+6, material)
+		if stride>10 { put(vertices, at+10, source) }
+	}
+}
+
+struct Pack {
+	info: uvec4 // places before, places after, words of a particle
+}
+
+// Less room: the living go to the first places of new buffers, in the order of their list.
+@compute(64)
+fn pack_rows(@builtin(global_invocation_id) id: uvec3, from, to, living, counts: [u32], pack: Pack) {
+	let n = counts[LIVING]
+	if n>pack.info.x||n>pack.info.y||id.x>=n { return }
+	let slot = living[id.x]
+	if slot>=pack.info.x { return }
+	for k in 0..pack.info.z { to[id.x*pack.info.z+k] = from[slot*pack.info.z+k] }
+}
+
+@compute(64)
+fn pack_lists(@builtin(global_invocation_id) id: uvec3, counts, living, free, next: [u32], pack: Pack) {
+	let n = counts[LIVING]
+	let places = pack.info.y
+	if n>pack.info.x||n>places||id.x>=places { return }
+	if id.x<n { living[id.x] = id.x } else { free[id.x-n] = places-1-(id.x-n) }
+	if id.x==0 {
+		next[LIVING] = n
+		next[FREE] = places-n
+		next[FIRST] = 0
+		next[BORN] = 0
+		next[WORK] = n
+		next[LEFT] = n
+		next[SEEN] = counts[SEEN]
+		next[SKIPPED] = counts[SKIPPED]
+	}
+}

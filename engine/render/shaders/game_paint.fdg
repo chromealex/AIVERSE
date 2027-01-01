@@ -1,0 +1,272 @@
+// Paint over the ground of a game (engine/view/game/GamePaintLayers.h): a brush of one colour, and a map of cells that each have an
+// id with its own colour, with smooth borders between them, grass on the land and a coast at the sea.
+// shaders.py: program brush = brush_vertex brush_fragment
+// shaders.py: program cells = cells_vertex cells_fragment
+
+use colour
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+struct Brush {
+	view_projection: mat4
+	bounds: vec4 // corner, size
+	colour: vec4
+	style: vec4 // how opaque, half the width of the edge
+}
+
+@vertex
+fn brush_vertex(@location(0) at: vec3, @slot(0) brush: Brush) -> Corner {
+	return Corner { position: brush.view_projection*vec4(at, 1.0), uv: (at.xz-brush.bounds.xy)/brush.bounds.zw }
+}
+
+fn outside(uv: vec2) -> bool { return min(uv.x, uv.y)<0.0||max(uv.x, uv.y)>1.0 }
+
+@fragment
+fn brush_fragment(corner: Corner, @slot(0) brush: Brush, @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler) -> vec4 {
+	let v = sample(picture, picture_sampler, corner.uv).a
+	let soft = max(abs(dpdx(v))+abs(dpdy(v)), 0.015)
+	if outside(corner.uv) { discard() }
+	let edge = 1.0-smoothstep(brush.style.y, brush.style.y+soft, abs(v-0.5))
+	return colour.shown(vec4(mix(brush.colour.rgb, vec3(1.0), edge*0.55), smoothstep(0.5-soft, 0.5+soft, v)*brush.style.x))
+}
+
+struct Cells {
+	view_projection: mat4
+	bounds: vec4 // corner, size
+	size: vec4 // in cells, how far borders are smooth, half the width of a line
+	line: vec4 // colour of the borders
+	style: vec4 // how opaque, 1: a wide filter, 1: mixes light and not display values, the id that is not drawn or -1
+	around: vec4 // colour and id outside the map
+	grass: vec4 // size, strength, 1: there is grass, where the other way of z starts or 0
+	teams: vec4 // ids of teams, from and to; ids of land around, from and to
+	coast: vec4 // id of the sea, 1: there is a coast, seconds, the way down on the screen
+	beach: vec4
+	shallow: vec4
+	earth_near: vec4
+	earth_far: vec4
+	foam: vec4 // w: 0 meadow, 1 ice, 2 desert
+}
+
+@vertex
+fn cells_vertex(@location(0) at: vec3, @slot(0) cells: Cells) -> Corner {
+	return Corner { position: cells.view_projection*vec4(at, 1.0), uv: (at.xz-cells.bounds.xy)/cells.bounds.zw }
+}
+
+// A cell: its colour and its id.
+fn cell_at(cells: Cells, ids: texture2d, at: vec2) -> vec4 {
+	if min(at.x, at.y)<0.0||at.x>=cells.size.x||at.y>=cells.size.y { return cells.around }
+	return load(ids, ivec2(at))
+}
+
+fn id_of(cell: vec4) -> float { return floor(cell.a*255.0+0.5) }
+
+fn same(a: vec4, b: vec4) -> float { return select(0.0, 1.0, abs(id_of(a)-id_of(b))<0.5) }
+
+// The slope of smoothstep(-h, h, x).
+fn slope(x: float, h: float) -> float {
+	let t = clamp((x+h)/(2.0*h), 0.0, 1.0)
+	return 6.0*t*(1.0-t)/(2.0*h)
+}
+
+fn random(cells: Cells, p: vec2) -> float {
+	if cells.style.y<0.5 {
+		var q = fract(vec3(p.x, p.y, p.x)*0.1031)
+		q += dot(q, q.yzx+33.33)
+		return fract((q.x+q.y)*q.z)
+	}
+	return fract(sin(dot(p, vec2(127.1, 311.7)))*43758.5453)
+}
+
+fn noise(cells: Cells, p: vec2) -> float {
+	let c = floor(p)
+	let d = p-c
+	let f = d*d*(3.0-2.0*d)
+	return mix(mix(random(cells, c), random(cells, c+vec2(1.0, 0.0)), f.x), mix(random(cells, c+vec2(0.0, 1.0)), random(cells, c+1.0), f.x), f.y)
+}
+
+// The noise of grass at a place, found for each pixel because its width needs the pixels next to it.
+struct Grass {
+	at: vec2
+	broad: float
+	small: float
+	spots: vec2 // where the noise of the spots is
+	spot: float
+	soft: float
+}
+
+fn grass_at(cells: Cells, world: vec2) -> Grass {
+	let p = world/max(cells.grass.x, 0.1)
+	let broad = noise(cells, p+17.2)
+	let small = noise(cells, p*2.3+vec2(7.1, 31.6))
+	let spots = p*3.6+vec2(small, broad)*0.65
+	let spot = noise(cells, spots+vec2(43.7, 9.2))
+	return Grass { at: p, broad: broad, small: small, spots: spots, spot: spot, soft: max(0.025, abs(dpdx(spot))+abs(dpdy(spot))) }
+}
+
+fn meadow(cells: Cells, c: vec3, world: vec2, id: float, grass: Grass) -> vec3 {
+	if id>=cells.teams.z-0.5&&id<=cells.teams.w+0.5 { return c*(0.96+0.08*noise(cells, world/max(cells.grass.x*1.6, 0.1))) }
+	let p = grass.at
+	if cells.foam.w>0.5 {
+		let ripple = sin(p.x*select(12.0, 8.0, cells.foam.w<1.5)+p.y*3.0+grass.broad*6.0)*0.5+0.5
+		return clamp(c*(0.94+grass.broad*0.09+grass.small*0.035+(ripple-0.5)*0.035), 0.0, 1.0)
+	}
+	let patches = smoothstep(0.35, 0.66, grass.broad*0.72+grass.small*0.28)
+	let spot = smoothstep(0.54-grass.soft, 0.59+grass.soft, grass.spot)
+	let pale = smoothstep(0.69-grass.soft, 0.74+grass.soft, noise(cells, grass.spots*0.83+63.4))
+	var green = mix(c, vec3(0.46, 0.61, 0.19), patches*0.62)
+	green = mix(green, vec3(0.68, 0.65, 0.33), spot*0.22)
+	green = mix(green, vec3(0.94, 0.87, 0.55), pale*0.26)
+	let dyed = mix(c*(1.08-patches*0.22-spot*0.15+pale*0.12), vec3(0.72, 0.88, 1.0), pale*0.06)
+	let nobody = id<cells.teams.x-0.5||id>cells.teams.y+0.5
+	return clamp(select(dyed, green, nobody)*(1.0+(grass.small-0.5)*cells.grass.y*0.2), 0.0, 1.0)
+}
+
+fn to_light(c: vec3) -> vec3 { return mix(c/12.92, pow((c+0.055)/1.055, vec3(2.4)), step(vec3(0.04045), c)) }
+
+fn to_display(light: vec3) -> vec3 {
+	let c = max(light, vec3(0.0))
+	return mix(c*12.92, 1.055*pow(c, vec3(1.0/2.4))-0.055, step(vec3(0.0031308), c))
+}
+
+// How far the coast is, in cells, less than 0 on the land.
+fn to_coast(coast: texture2d, coast_sampler: sampler, uv: vec2) -> float { return (sample_level(coast, coast_sampler, uv, 0.0).x-0.5)*64.0 }
+
+// The ground of a cell with a coast. `pixel` is the width of a pixel in cells.
+fn ground(cells: Cells, coast: texture2d, coast_sampler: sampler, uv: vec2, world: vec2, paint: vec3, id: float, pixel: float, grass: Grass) -> vec3 {
+	let land = abs(id-cells.coast.x)>0.5
+	var c = paint
+	if land&&cells.grass.z>0.5 { c = meadow(cells, c, world, id, grass) }
+	if cells.coast.y<0.5 { return c }
+	let here = to_coast(coast, coast_sampler, uv)
+	let far = abs(here)
+	let unit = max(1.0, pixel*1.3)
+	let soft = max(0.3, pixel*0.65)
+	if land { return mix(c, cells.beach.rgb, (1.0-smoothstep(unit, unit+soft, far))*0.8) }
+	// The land stands higher than the water, so its side is seen below the coast.
+	let lower = to_coast(coast, coast_sampler, uv+vec2(0.0, cells.coast.w*3.8*unit)/cells.size.xy)
+	let foot = min(here, lower)
+	c = mix(c, cells.shallow.rgb, (1.0-smoothstep(unit, 8.0*unit, foot))*0.65)
+	c = c*(1.0-(1.0-smoothstep(0.0, 2.2*unit+soft, foot))*0.23)
+	let side = mix(cells.earth_near.rgb, cells.earth_far.rgb, clamp(far/max(far-lower, 0.1), 0.0, 1.0))
+	c = mix(c, side, 1.0-smoothstep(-soft, soft, lower))
+	let wave = (2.7+sin(world.x*0.17+world.y*0.11+cells.coast.z*0.65)*0.35)*unit
+	let foam = 1.0-smoothstep(0.12*unit, 0.27*unit+soft*0.65, abs(foot-wave))
+	let broken = 0.6+0.4*noise(cells, world/max(cells.grass.x*0.16, 0.1)+cells.coast.z*0.025)
+	return mix(c, cells.foam.rgb, foam*broken*0.94)
+}
+
+// The cell that covers most of a pixel, and the line between cells.
+struct Found {
+	cell: vec4
+	line: float
+}
+
+// From the 4 cells around, for phones.
+fn found_near(cells: Cells, ids: texture2d, at: vec2, pixel: float) -> Found {
+	let corner = floor(at-0.5)
+	let f = at-0.5-corner
+	var near = array(4, vec4(0.0))
+	near[0] = cell_at(cells, ids, corner)
+	near[1] = cell_at(cells, ids, corner+vec2(1.0, 0.0))
+	near[2] = cell_at(cells, ids, corner+vec2(0.0, 1.0))
+	near[3] = cell_at(cells, ids, corner+vec2(1.0, 1.0))
+	let weights = vec4((1.0-f.x)*(1.0-f.y), f.x*(1.0-f.y), (1.0-f.x)*f.y, f.x*f.y)
+	let along_x = vec4(f.y-1.0, 1.0-f.y, -f.y, f.y)
+	let along_y = vec4(f.x-1.0, -f.x, 1.0-f.x, f.x)
+	var best = Found { cell: near[0], line: 0.0 }
+	var most = -1.0
+	for i in 0..4 {
+		let cell = near[i]
+		let own = vec4(same(near[0], cell), same(near[1], cell), same(near[2], cell), same(near[3], cell))
+		let share = dot(weights, own)
+		let steep = length(vec2(dot(along_x, own), dot(along_y, own)))
+		if share>most {
+			most = share
+			best.cell = cell
+		}
+		var far = 4.0
+		if steep>0.0001 { far = abs(share-0.5)/steep }
+		best.line = max(best.line, 1.0-smoothstep(cells.size.w-pixel, cells.size.w+pixel, far))
+	}
+	return best
+}
+
+// From 5x5 cells, each as a square with soft sides.
+fn found_wide(cells: Cells, ids: texture2d, at: vec2, pixel: float) -> Found {
+	let middle = floor(at)
+	let h = cells.size.z
+	var part_x = array(5, 0.0)
+	var part_y = array(5, 0.0)
+	var slope_x = array(5, 0.0)
+	var slope_y = array(5, 0.0)
+	for i in 0..5 {
+		let from = middle+float(i-2)-at
+		part_x[i] = smoothstep(-h, h, from.x+1.0)-smoothstep(-h, h, from.x)
+		part_y[i] = smoothstep(-h, h, from.y+1.0)-smoothstep(-h, h, from.y)
+		slope_x[i] = slope(from.x, h)-slope(from.x+1.0, h)
+		slope_y[i] = slope(from.y, h)-slope(from.y+1.0, h)
+	}
+	var near = array(25, vec4(0.0))
+	var parts = array(25, vec3(0.0)) // how much of the pixel, and how that changes with x and y
+	var all = vec3(0.0)
+	for y in 0..5 {
+		for x in 0..5 {
+			let i = y*5+x
+			near[i] = cell_at(cells, ids, middle+vec2(float(x-2), float(y-2)))
+			parts[i] = vec3(part_x[x]*part_y[y], slope_x[x]*part_y[y], part_x[x]*slope_y[y])
+			all += parts[i]
+		}
+	}
+	let inverse = 1.0/max(all.x, 0.00001)
+	let corner = ivec2(floor(at-0.5)-middle)
+	let first = (corner.y+2)*5+corner.x+2
+	var best = Found { cell: near[12], line: 0.0 }
+	var most = -1.0
+	for i in 0..4 {
+		let cell = near[first+i%2+i/2*5]
+		var seen = false
+		for before in 0..i {
+			if same(near[first+before%2+before/2*5], cell)>0.5 { seen = true }
+		}
+		if !seen {
+			var own = vec3(0.0)
+			for n in 0..25 { own += parts[n]*same(near[n], cell) }
+			let share = own.x*inverse
+			let steep = length((own.yz-share*all.yz)*inverse)
+			var far = select(0.0, 4.0, share>0.5)
+			if steep>0.0001 { far = abs(share-0.5)/steep }
+			if share>most {
+				most = share
+				best.cell = cell
+			}
+			best.line = max(best.line, 1.0-smoothstep(cells.size.w-pixel, cells.size.w+pixel, far))
+		}
+	}
+	return best
+}
+
+@fragment
+fn cells_fragment(corner: Corner, @slot(0) cells: Cells, @slot(0) ids: texture2d, @slot(1) coast: texture2d, @slot(1) coast_sampler: sampler) -> vec4 {
+	let at = corner.uv*cells.size.xy
+	let dx = dpdx(at)
+	let dy = dpdy(at)
+	let pixel = max(max(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y))), 0.0001)
+	var world = cells.bounds.xy+corner.uv*cells.bounds.zw
+	if cells.grass.w>0.0 { world.y = cells.grass.w-world.y }
+	var grass = Grass { at: vec2(0.0), broad: 0.0, small: 0.0, spots: vec2(0.0), spot: 0.0, soft: 1.0 }
+	if cells.grass.z>0.5 { grass = grass_at(cells, world) }
+	var found = Found { cell: vec4(0.0), line: 0.0 }
+	if cells.style.y<0.5 { found = found_near(cells, ids, at, pixel) } else { found = found_wide(cells, ids, at, pixel) }
+	let id = id_of(found.cell)
+	var c = found.cell.rgb
+	if cells.grass.z>0.5||cells.coast.y>0.5 {
+		if cells.style.z>0.5 { c = to_light(c) }
+		c = ground(cells, coast, coast_sampler, corner.uv, world, c, id, pixel, grass)
+		if cells.style.z>0.5 { c = to_display(c) }
+	}
+	c = mix(c, cells.line.rgb, found.line*cells.line.a)
+	return colour.shown(vec4(c, select(cells.style.x, 0.0, abs(id-cells.style.w)<0.5)))
+}

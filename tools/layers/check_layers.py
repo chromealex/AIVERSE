@@ -13,7 +13,7 @@ New edges fail. Allowlisted edges that no longer exist also fail, so the list on
 
 Subsystems with inner layers (tools/layers/subsystems.json, e.g. VIVID core < asset < runtime < authoring) are checked
 too, without an allowlist: every source file of the subsystem belongs to exactly one layer, a layer includes only its own
-or a lower layer, an "engine_free" layer includes no repository file outside the subsystem, and inside the facade
+or a lower layer, an "engine_free" layer includes no repository file outside the subsystem but engine/fledge/Call.h (calls of Fledge), and inside the facade
 "scopes" (minus "exempt" test folders) only the listed facade files may include headers of the facade layer or above.
 
 Inside engine/ the top-level folders are ordered in tiers (tools/layers/engine_tiers.json, foundation < formats < device <
@@ -200,7 +200,7 @@ def subsystem_violations(top=None):
                     dst = t.relative_to(Path(sub)).as_posix()
                     if dst in rank and rank[dst] > rank[f]:
                         out.append(f"{sub}/{f} ({owner[f]}) -> {sub}/{dst} ({owner[dst]}): a lower layer includes a higher one")
-                elif owner[f] in free:
+                elif owner[f] in free and t.as_posix() != "engine/fledge/Call.h":  # how C++ calls Fledge, not a part of the engine
                     out.append(f"{sub}/{f} ({owner[f]}) -> {t.as_posix()}: layer {owner[f]} must not include anything outside {sub}")
         facade = spec.get("facade")
         if not facade:

@@ -125,7 +125,7 @@ então sem pacote (no desenvolvimento) tudo funciona como antes. `platform::moun
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -295,7 +295,7 @@ traduzido e o que não cabe aparece na hora). As formas de plural seguem o CLDR 
 ## Interface do jogo (RmlUi, HTML/CSS)
 
 O menu, o HUD, o cartão de comandos, o minimapa e a pausa do cliente são documentos RmlUi (marcação `.rml`, estilos `.rcss`),
-não código. A engine os desenha pelo seu RHI (GL/Metal); as fontes passam pelo stb_truetype (latino + cirílico).
+não código. A engine os desenha pelo seu RHI (GL/Metal); as fontes passam pelo engine/fledge/Font.h (latino + cirílico).
 
 - Documentos padrão: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Um jogo substitui qualquer arquivo colocando `ui/<mesmo nome>` na sua pasta: por exemplo, só `ui/theme.rcss` — cores próprias
@@ -310,7 +310,7 @@ não código. A engine os desenha pelo seu RHI (GL/Metal); as fontes passam pelo
   (`@media (orientation: portrait)`) está no tema da engine; no PC, confira com `--size 540x960`.
 - Os textos dos documentos são escritos como chaves `@menu.play`: a tradução vem de `engine/assets/lang` (e do `lang/` do jogo)
   ao carregar o documento; trocar o idioma no menu recarrega os documentos.
-- Teclado na tela (`engine/ui/UiKeyboard.*`): feito em RmlUi, abre quando um campo de entrada recebe foco em dispositivos de
+- Teclado na tela (`engine/fledge/ui_keyboard.fdg`): feito em RmlUi, abre quando um campo de entrada recebe foco em dispositivos de
   toque (no PC — `NEMI_OSK=1`). Os layouts (en, ru, símbolos; Shift, Caps com toque duplo, troca de idioma) ficam em
   `keyboard.json`, e a aparência em `keyboard.rml` / `keyboard.rcss`; um jogo substitui qualquer um desses arquivos no seu
   `ui/`. Se o cursor estiver na parte de baixo da tela, o teclado vai para cima.
@@ -441,7 +441,7 @@ Um tipo é desenhado pelo seu bloco `"view"`: uma forma embutida (`"shape"`) ou 
   fogo, escapamento); eventos de clipes e `GameView::events()/effects()` para som e partículas.
 - **Etapas**: andaimes e fases de construção, variante danificada pela vida, dissolver ao surgir e ao morrer, contorno de
   seleção, fantasma translúcido ao posicionar uma construção, retratos.
-- **Formatos**: também **FBX** (ufbx) e texturas comprimidas **KTX2** (ETC2/BC/ASTC, continuam comprimidas na GPU);
+- **Formatos**: também **FBX** e texturas comprimidas **KTX2** (ETC2/BC/ASTC, continuam comprimidas na GPU);
   **Collada**, **3DS**, **PLY**, **STL**; voxels **MagicaVoxel .vox** e **.vxl/.hva** (Tiberian Sun, Red Alert 2); modelos de
   RTS clássicos da cópia do usuário: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**, **C&C Generals .w3d**
   (+ DDS). Todo o resto que o assimp lê (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…) é convertido para glTF pelo utilitário

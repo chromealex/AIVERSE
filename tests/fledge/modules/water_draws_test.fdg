@@ -1,0 +1,41 @@
+// The water of the renderer on a device that draws nothing. The same scenes gave the same calls as the C++ that it was moved from, see
+// docs/agent-handoffs/fledge-core-render-water.md; here the sums are recorded.
+use gpu
+use pretended_gpu
+use process
+use water_programs
+use water_trial
+
+fn _texts(what: str) -> [str] = [what+" points\n", what+" light\n", what+" metal\n"]
+
+fn _sums(from, to: int) -> [u64]! {
+	var counts: u64 = 14695981039346656037
+	var calls: u64 = 0
+	for seed in from..to {
+		if seed%8==7 { continue } // decides by the time that it needs
+		let cells = water_trial.scene(seed)
+		let names = water_trial.mode_names()
+		for i in 0..len(names) { process.set_env(names[i], water_trial.mode_text(i, int(cells[water_trial.FIRST_MODE+i])))? }
+		let door = pretended_gpu.device()
+		let backend = [gpu.METAL, gpu.GLES, gpu.VULKAN, gpu.VULKAN][int(cells[0])]
+		pretended_gpu.set(door, pretended_gpu.BACKEND, backend)
+		pretended_gpu.set(door, pretended_gpu.CAN, int(cells[4])==0 ? 1 : 0)
+		pretended_gpu.set(door, pretended_gpu.TEXTURES, int(cells[1]))
+		pretended_gpu.set(door, pretended_gpu.ANSWERS, 1)
+		pretended_gpu.set(door, pretended_gpu.FENCE, 5)
+		pretended_gpu.set(door, pretended_gpu.DONE_FENCE, 4)
+		pretended_gpu.set(door, pretended_gpu.FAILS, cells[5]==0.0 ? 0 : 30)
+		let kernels = water_programs.Kernels { pick: pretended_gpu.kernel(1), cull: pretended_gpu.kernel(2) }
+		for x in water_trial.run(gpu.Gpu { door: door }, cells, int(cells[0])==1||int(cells[0])==2, _texts("mesh"), _texts("water"), kernels) {
+			counts = unchecked((counts^u64(x))*1099511628211)
+		}
+		calls = calls^pretended_gpu.sum(door)
+	}
+	return [counts, calls]
+}
+
+test "water of random scenes" {
+	let s = _sums(0, 400)?
+	assert s[0]==9299242353665751369
+	assert s[1]==9781777202545373688
+}

@@ -1,0 +1,15 @@
+// View script (presentation only): notices for lab messages (fire smoke: the field view, rules fields.fire.view).
+use view
+
+struct State {}
+
+fn start() -> State {
+	view.listen("message")
+	return State {}
+}
+
+fn on_event(s: State, event: str) -> bool {
+	let to = int(view.number("player"))
+	if to==0||to==view.player() { view.notice(view.text("text")) }
+	return false
+}

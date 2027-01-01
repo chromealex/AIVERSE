@@ -1,0 +1,233 @@
+// Which shafts and balls matter at a place, for caves with thousands of them, and what asks for many places one after another: rays and bodies.
+use cave_field
+
+// Each thing is in the layer whose cells are not smaller than it, so it is in 8 cells at most. Cells share buckets: a thing that is too far away changes
+// no number. The list: which layers are in use, the smallest cells as a power of 2, buckets, first of each bucket and of the one after the last, then numbers of
+// things, shafts first.
+const _HEAD = 3
+
+fn _bucket(layer: int, x, y, z: long, buckets: int) -> int {
+	return int(cave_field.mix(unchecked(u64(x*73856093^y*19349663^z*83492791^layer)))&u64(buckets-1))
+}
+
+value struct _Reach {
+	layer: int
+	x0, y0, z0, x1, y1, z1: long // cells
+}
+
+fn _reach(low, high: cave_field.CavePoint, least: int) -> _Reach {
+	let far = max(high.x-low.x, max(high.y-low.y, high.z-low.z))
+	var layer = 0
+	while long(1)<<(least+layer)<far { layer += 1 }
+	let k = least+layer
+	return _Reach { layer, x0: low.x>>k, y0: low.y>>k, z0: low.z>>k, x1: high.x>>k, y1: high.y>>k, z1: high.z>>k }
+}
+
+fn build(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], cell: int) -> [int] {
+	var least = 0
+	while 1<<least<cell { least += 1 }
+	let all: [_Reach] = []
+	for s in shafts {
+		let r = long(s.radius)
+		let far = r+cave_field.CAP
+		push(
+			all, _reach(
+				cave_field.CavePoint { x: s.x-far, y: s.floor-r, z: s.z-far }, cave_field.CavePoint { x: s.x+far, y: s.top+r, z: s.z+far }, least
+			)
+		)
+	}
+	for b in balls {
+		let r = long(b.radius)
+		push(all, _reach(cave_field.CavePoint { x: b.x-r, y: b.y-r, z: b.z-r }, cave_field.CavePoint { x: b.x+r, y: b.y+r, z: b.z+r }, least))
+	}
+	var buckets = 1
+	while buckets<len(all)*4 { buckets *= 2 }
+	let out = array(_HEAD+buckets+1, 0)
+	let places: [int] = [] // bucket, thing
+	for i in 0..len(all) {
+		let r = all[i]
+		out[0] |= 1<<r.layer
+		for z in r.z0..r.z1+1 {
+			for y in r.y0..r.y1+1 {
+				for x in r.x0..r.x1+1 {
+					push(places, _bucket(r.layer, x, y, z, buckets))
+					push(places, i)
+				}
+			}
+		}
+	}
+	out[1] = least
+	out[2] = buckets
+	let count = array(buckets+1, 0)
+	for k in 0..len(places)/2 { count[places[k*2]+1] += 1 }
+	for b in 0..buckets { count[b+1] += count[b] }
+	for b in 0..buckets+1 { out[_HEAD+b] = count[b] }
+	for _ in 0..len(places)/2 { push(out, 0) }
+	for k in 0..len(places)/2 {
+		let b = places[k*2]
+		out[_HEAD+buckets+1+count[b]] = places[k*2+1]
+		count[b] += 1
+	}
+	return out
+}
+
+// How many things are looked at for a place: shafts, or balls.
+fn count(shafts: int, index: [int], p: cave_field.CavePoint, balls: bool) -> int {
+	var n = 0
+	for layer in 0..31 {
+		if index[0]>>layer&1==0 { continue }
+		let b = _HEAD+_bucket_of(index, layer, p.x, p.y, p.z)
+		for k in index[b]..index[b+1] { if (index[_HEAD+index[2]+1+k]>=shafts)==balls { n += 1 } }
+	}
+	return n
+}
+fn _bucket_of(index: [int], layer: int, x, y, z: long) -> int {
+	let k = index[1]+layer
+	return _bucket(layer, x>>k, y>>k, z>>k, index[2])
+}
+
+// What is dug and filled at a place, on top of a number of the lattice.
+fn _changed(shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], x, y, z, plain: long) -> long {
+	var n = plain
+	var most = cave_field.CAP
+	var layers = index[0]
+	var layer = 0
+	while layers!=0 {
+		if layers&1==1 {
+			let b = _HEAD+_bucket_of(index, layer, x, y, z)
+			for k in index[b]..index[b+1] {
+				let i = index[_HEAD+index[2]+1+k]
+				if i<len(shafts) { n = max(n, cave_field.in_shaft(shafts[i], x, y, z)) } else {
+					let ball = balls[i-len(shafts)]
+					let d = cave_field.in_ball(ball, x, y, z)
+					if ball.fill { most = min(most, -d) } else { n = max(n, d) }
+				}
+			}
+		}
+		layers = layers>>1
+		layer += 1
+	}
+	return min(n, most)
+}
+
+fn single(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], p: cave_field.CavePoint) -> long {
+	return _changed(shafts, balls, index, p.x, p.y, p.z, cave_field.lattice(f, p.x, p.y, p.z))
+}
+
+// Places that are close to each other: it keeps what matters in the cell of the lattice where the last one was.
+struct Probe {
+	form: cave_field.CaveForm
+	shafts: [cave_field.CaveShaft]
+	balls: [cave_field.CaveBall]
+	index: [int]
+	x, y, z: long
+	asked: int // places in this cell
+	here: cave_field.Caves?
+}
+
+fn probe(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], index: [int], p: cave_field.CavePoint) -> Probe {
+	let size = long(f.cell)
+	return Probe {
+		form: f, shafts, balls, index, x: cave_field.floor_of(p.x, size), y: cave_field.floor_of(p.y, size), z: cave_field.floor_of(p.z, size),
+		asked: 0, here: none
+	}
+}
+
+fn at(o: Probe, x, y, z: long) -> long {
+	let size = long(o.form.cell)
+	let cx = cave_field.floor_of(x, size)
+	let cy = cave_field.floor_of(y, size)
+	let cz = cave_field.floor_of(z, size)
+	if cx!=o.x||cy!=o.y||cz!=o.z {
+		o.x = cx
+		o.y = cy
+		o.z = cz
+		o.asked = 0
+		o.here = none
+	}
+	o.asked += 1
+	if o.asked==4 { // what matters here pays for itself
+		let p = cave_field.CavePoint { x, y, z }
+		o.here = cave_field.plain(o.form, p, p)
+	}
+	if let c = o.here { return _changed(o.shafts, o.balls, o.index, x, y, z, cave_field.at(c, x, y, z)) }
+	return _changed(o.shafts, o.balls, o.index, x, y, z, cave_field.lattice(o.form, x, y, z))
+}
+
+fn _in_world(x, y, z: long) -> bool = max(abs(x), max(abs(y), abs(z)))<=cave_field.LIMIT
+
+// How far along a ray, cm, air and ground change, or -1; `way` is in 2^20ths. It looks at each `step` and then for the change between two of them.
+fn ray(o: Probe, from, way: cave_field.CavePoint, most, step: long) -> long {
+	let empty: fn(long) -> bool = t => _empty_at(o, from.x+way.x*t/1048576, from.y+way.y*t/1048576, from.z+way.z*t/1048576)
+	let first = empty(0)
+	var t = step
+	while t<=most {
+		if empty(t)!=first {
+			var low = t-step
+			var high = t
+			while high-low>1 {
+				let middle = low+(high-low)/2
+				if empty(middle)==first { low = middle } else { high = middle }
+			}
+			return high
+		}
+		t += step
+	}
+	return -1
+}
+fn _empty_at(o: Probe, x, y, z: long) -> bool = _in_world(x, y, z)&&at(o, x, y, z)>0
+
+value struct CaveBody {
+	radius, high: int
+	below: int // how far below its place ground may be
+	step: int // between places that are looked at
+}
+
+const FREE = 1
+const FLOOR = 2
+
+// Whether a body stands free in a cave, and whether there is ground below.
+fn stand(o: Probe, b: CaveBody, p: cave_field.CavePoint) -> int {
+	let r = long(b.radius)
+	let top = p.y+b.high
+	var y = p.y
+	while true {
+		for i in 0..9 {
+			let x = p.x+(i%3-1)*r
+			let z = p.z+(i/3-1)*r
+			if !_empty_at(o, x, y, z) { return 0 }
+		}
+		if y==top { break }
+		y = min(y+b.step, top)
+	}
+	return FREE|(has_floor(o, b, p) ? FLOOR : 0)
+}
+fn has_floor(o: Probe, b: CaveBody, p: cave_field.CavePoint) -> bool {
+	if !_empty_at(o, p.x, p.y, p.z) { return false }
+	for k in 1..b.below/b.step+1 {
+		let y = p.y-long(k)*b.step
+		if _in_world(p.x, y, p.z)&&at(o, p.x, y, p.z)<=0 { return true }
+	}
+	return false
+}
+
+test "an index leaves out only what is far away" {
+	let f = cave_field.CaveForm { seed: 9, bottom: -20000, top: 0, cell: 1200, tunnel: 200, chamber: 500, tunnels: 500, chambers: 200 }
+	let shafts = map(range(0, 6), i => cave_field.CaveShaft { id: u64(i), x: long(i*700-2000), z: long(i*i*150), top: 100, floor: long(-900-i*300), radius: 100+i*40 })
+	let balls = map(range(0, 200), i => cave_field.CaveBall {
+		id: u64(i), x: long(i*577%9000-4500), y: long(-(i*331%5000)), z: long(i*911%9000-4500), radius: 50+i*37%900, fill: i%3==0
+	})
+	let index = build(shafts, balls, 100)
+	let o = probe(f, shafts, balls, index, cave_field.CavePoint { x: 0, y: 0, z: 0 })
+	var free = 0
+	for i in 0..2000 {
+		let p = cave_field.CavePoint { x: long(i*379%10000-5000), y: long(-(i*83%6000)), z: long(i*613%10000-5000) }
+		let n = cave_field.single(f, shafts, balls, p)
+		assert single(f, shafts, balls, index, p)==n&&at(o, p.x, p.y, p.z)==n
+		if stand(o, CaveBody { radius: 30, high: 180, below: 400, step: 25 }, p)==FREE|FLOOR { free += 1 }
+	}
+	assert free>10
+	let from = cave_field.CavePoint { x: -5000, y: -900, z: 0 }
+	let far = ray(o, from, cave_field.CavePoint { x: 1048576, y: 0, z: 0 }, 9000, 50)
+	assert far>0&&(at(o, -5000+far, -900, 0)>0)!=(at(o, -5001+far, -900, 0)>0)
+}

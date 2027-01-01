@@ -1,0 +1,458 @@
+// Models of Generals, Zero Hour and other games with the W3D format: makes a model of what w3d_file reads.
+//
+// Z goes up in these games and units look to +X: (x, y, z) becomes (y, z, x), so a pivot without a turn stays without one and a turret
+// still turns around Y. Sizes stay. The pivots are the nodes and keep their names ("Turret", "Barrel"). A stiff mesh is on the node of
+// its bone; the vertices of one that bends are in the space of their first bone and are moved to that of the model.
+//
+// Files next to the model: "<tree>.w3d" if the model names a tree that it does not have, with the movements in it; and
+// "<model>.anims.txt" with a file of movements in each line (# starts a comment). A movement has the name behind the dot of its own.
+// Pictures are looked for with .dds or .tga instead of what the file says, next to the model, in Textures, ../Textures or Art/Textures.
+//
+// The team, as in the game: meshes "HOUSECOLOR..." have its colour, pictures "ZHCA..." have it where their alpha is 0. Pictures "ZHCD..."
+// take their colours from a palette there; here the team colours them.
+use model_draft
+use w3d_file as w3d
+
+const _MOST_JOINTS = 80 // kMaxPaletteJoints
+
+struct _Made {
+	d: model_draft.Draft
+	host: model_draft.Host
+	dir: str
+	warned: {str: bool}
+	tree: w3d.Tree?
+	places: [mat4] // of the pivots
+	materials: {str: int}
+	pictures: {str: int}
+}
+
+fn _warn(m: _Made, text: str) {
+	if !has(m.warned, text) {
+		m.warned[text] = true
+		m.host.warn(text)
+	}
+}
+
+fn _turned(v: vec3) -> vec3 {
+	return vec3(v.y, v.z, v.x)
+}
+
+fn _turned_turn(q: vec4) -> vec4 {
+	return vec4(q.y, q.z, q.x, q.w)
+}
+
+fn _behind_dot(s: str) -> str {
+	return contains(s, ".") ? s[find(s, ".")+1..] : s
+}
+
+fn _starts(s, small: str) -> bool {
+	return starts_with(lower(s), small)
+}
+
+fn _find_tree(trees: [w3d.Tree], name: str) -> w3d.Tree? {
+	for t in trees { if name==""||lower(t.name)==lower(name) { return t } }
+	return none
+}
+
+// Finds the tree of the model; `more` gets the movements that are in its file.
+fn _find(m: _Made, f: w3d.File, more: [w3d.Movement]) -> ! {
+	let name = _tree_name(f)
+	m.tree = _find_tree(f.trees, name)
+	if name==""||m.tree!=none { return }
+	for n in [name, lower(name), upper(name)] {
+		let path = m.dir+n
+		if !m.host.has(path+".w3d")&&!m.host.has(path+".W3D") { continue }
+		let beside = w3d.read(path+".w3d", m.host.text(), false, s => _warn(m, s))?
+		for a in beside.movements { push(more, a) }
+		m.tree = _find_tree(beside.trees, name)
+		if m.tree==none&&len(beside.trees)>0 { m.tree = beside.trees[0] }
+		if m.tree!=none { return }
+		break
+	}
+	_warn(m, $"hierarchy '{name}' not found (looked for {m.dir}{name}.w3d); meshes are placed at the origin")
+}
+
+fn _tree_name(f: w3d.File) -> str {
+	if let o = f.object { return o.tree }
+	return ""
+}
+
+fn _nodes(m: _Made) {
+	if let t = m.tree {
+		for p in t.pivots {
+			let n = model_draft.node(p.name, p.parent, -1)
+			n.at = _turned(p.at)
+			n.turn = _turned_turn(p.turn)
+			push(m.d.nodes, n)
+			let place = model_draft.placed(n.at, n.turn)
+			push(m.places, p.parent>=0 ? m.places[p.parent]*place : place)
+		}
+	}
+	if len(m.d.nodes)==0 { push(m.d.nodes, model_draft.node("root", -1, -1)) }
+}
+
+fn _meshes(m: _Made, f: w3d.File) -> ! {
+	if let o = f.object {
+		let by_name: {str: int} = {}
+		for i in 0..len(f.shapes) {
+			by_name[lower(f.shapes[i].full)] = i
+			let short = lower(f.shapes[i].name)
+			if !has(by_name, short) { by_name[short] = i }
+		}
+		let used: {int: bool} = {}
+		for member in o.members {
+			// What has no mesh here is an emitter, a box or in another file.
+			var i = get(by_name, lower(member.name), -1)
+			if i<0 { i = get(by_name, lower(_behind_dot(member.name)), -1) }
+			if i<0||has(used, i) { continue }
+			used[i] = true
+			var bone = member.bone
+			if bone>=len(m.places) {
+				if len(m.places)>0 { _warn(m, $"sub-object '{member.name}' bound to missing bone {bone}") }
+				bone = 0
+			}
+			_mesh(m, f.shapes[i], int(bone))?
+		}
+	} else {
+		for s in f.shapes { _mesh(m, s, 0)? }
+	}
+}
+
+fn _sorted(all: [int]) -> [int] {
+	sort(all)
+	return all
+}
+
+// Pictures and materials
+
+fn _picture(m: _Made, name: str) -> int {
+	let key = lower(name)
+	if has(m.pictures, key) { return m.pictures[key] }
+	m.pictures[key] = -1
+	let bare = model_draft.bare(name)
+	let small = lower(bare)
+	for dir in ["", "../Textures/", "../textures/", "textures/", "Textures/", "Art/Textures/"] {
+		for file in [name, bare+".dds", bare+".tga", key, small+".dds", small+".tga", bare+".DDS", bare+".TGA"] {
+			if !m.host.has(m.dir+dir+file) { continue }
+			let n = m.host.decode(name, true)
+			if n<0 { _warn(m, $"texture '{m.dir}{dir}{file}': unsupported image format") }
+			m.pictures[key] = n
+			return n
+		}
+	}
+	_warn(m, $"texture '{name}' not found (looked next to the model, in ../Textures/, textures/ and Art/Textures/)")
+	return -1
+}
+
+// Two that differ less than one can see are one.
+fn _near(v: f32) -> long {
+	return long(round(v*10000.0))
+}
+
+fn _of(list: [long], items, i: int) -> long {
+	if len(list)==1 { return list[0] }
+	return i<items&&i<len(list) ? list[i] : 0
+}
+
+fn _material(m: _Made, s: w3d.Shape, look_id, shader_id, picture_id: long) -> int {
+	let look = look_id<len(s.looks) ? s.looks[int(look_id)] : w3d.plain()
+	let shader = shader_id<len(s.shaders) ? s.shaders[int(shader_id)] : w3d.Shader { depth: 1, to: 0, gradient: 1, from: 1, textured: 1, alpha_test: 0 }
+	let picture = picture_id<len(s.pictures)&&shader.textured!=0 ? s.pictures[int(picture_id)] : ""
+	let house = _starts(s.name, "housecolor")
+	let both = s.about&w3d.BOTH_SIDES!=0
+	let c: vec3 = look.colour
+	let alpha: f32 = look.alpha
+	let g: vec3 = look.glow
+	let key = $"{picture}|{house} {both}|{_near(c.x)} {_near(c.y)} {_near(c.z)} {_near(look.alpha)}|{_near(g.x)} {_near(g.y)} {_near(g.z)}|{shader.depth} {shader.to} {shader.from} {shader.alpha_test} {shader.gradient}"
+	if has(m.materials, key) { return m.materials[key] }
+	let out = model_draft.material(picture=="" ? s.name : model_draft.bare(picture))
+	out.colour = vec4(c, alpha)
+	out.glow = g
+	out.rough = 0.7
+	out.both_sides = both
+	out.unlit = shader.gradient==0
+	if shader.alpha_test!=0 { out.alpha = model_draft.Alpha.Mask }
+	if shader.to!=0||shader.from==2||look.alpha<0.999 {
+		out.alpha = model_draft.Alpha.Blend
+		if shader.to==1||shader.to==2 { _warn(m, "additive / multiplicative shader blending approximated by alpha blending") }
+		out.shadow = shader.depth!=0
+	}
+	if picture!="" {
+		out.picture = _picture(m, picture)
+		if _starts(picture, "zhca")&&out.picture>=0 {
+			out.team = model_draft.Team.BaseAlpha
+			if out.alpha==model_draft.Alpha.Mask { out.alpha = model_draft.Alpha.Opaque }
+		} else if _starts(picture, "zhcd") {
+			out.team = model_draft.Team.Tint
+			_warn(m, $"house colour palette texture '{picture}' approximated by a team tint")
+		}
+	}
+	if house {
+		out.team = model_draft.Team.Tint
+		out.colour = vec4(1.0, 1.0, 1.0, alpha)
+	}
+	m.materials[key] = len(m.d.materials)
+	push(m.d.materials, out)
+	return len(m.d.materials)-1
+}
+
+// Meshes
+
+struct _Vertices {
+	all: [model_draft.DraftVertex]
+	bones: [ivec2] // empty if nothing bends
+	parts: [f32] // of the first bone
+}
+
+fn _normals(s: w3d.Shape) -> [vec3] {
+	if len(s.normals)>=len(s.places) { return s.normals }
+	let out: [vec3] = array(len(s.places), vec3(0.0))
+	var i = 0
+	while i<len(s.corners) {
+		let a = int(s.corners[i])
+		let b = int(s.corners[i+1])
+		let c = int(s.corners[i+2])
+		let n = cross(s.places[b]-s.places[a], s.places[c]-s.places[a])
+		out[a] += n
+		out[b] += n
+		out[c] += n
+		i += 3
+	}
+	return out
+}
+
+fn _light(c: long, shift: int) -> long {
+	return long(round(model_draft.light(f32(c>>shift&255)/255.0)*255.0))<<shift
+}
+
+fn _vertices(m: _Made, s: w3d.Shape, bends: bool) -> _Vertices {
+	let out = _Vertices { all: [], bones: [], parts: [] }
+	let normals = _normals(s)
+	let count = len(s.places)
+	let uv = len(s.stage_uv)>=count ? s.stage_uv : s.uv
+	for i in 0..count {
+		var at = _turned(s.places[i])
+		var n = model_draft.unit(_turned(normals[i]))
+		if bends {
+			let pivots = len(m.places)
+			if s.bones[i]>=pivots { _warn(m, $"mesh '{s.full}': vertex bound to missing bone {s.bones[i]}") }
+			let first: int = s.bones[i]<pivots ? s.bones[i] : 0
+			let second: int = s.others[i]<pivots ? s.others[i] : 0
+			at = model_draft.point(m.places[first], at)
+			n = model_draft.unit(model_draft.direction(m.places[first], n))
+			push(out.bones, ivec2(first, second))
+			push(out.parts, s.parts[i])
+		}
+		var v = model_draft.vertex(at, n)
+		if i<len(uv) {
+			v.u = uv[i].x
+			v.v = uv[i].y
+		}
+		if i<len(s.colours) {
+			let c = s.colours[i]
+			let light = _light(c, 0)|_light(c, 8)|_light(c, 16)|c&0xff000000
+			v.colour = unchecked(int(light))
+		}
+		push(out.all, v)
+	}
+	return out
+}
+
+fn _mesh(m: _Made, s: w3d.Shape, bone: int) -> ! {
+	if s.about&w3d.HIDDEN!=0||len(s.corners)==0 { return } // shapes for hits and helpers
+	let d = m.d
+	let count = len(s.places)
+	let skin = s.about&0xff0000==w3d.SKIN||len(s.bones)>0
+	let bends = skin&&len(m.places)>0
+	if skin&&!bends { _warn(m, $"mesh '{s.full}' is skinned but there is no hierarchy; drawn unskinned") }
+	if bends&&len(s.bones)<count { fail($"skinned mesh '{s.full}' has {len(s.bones)} vertex influences for {count} vertices") }
+	let v = _vertices(m, s, bends)
+	let triangles = len(s.corners)/3
+	let by_material: {int: [int]} = {}
+	for t in 0..triangles {
+		let first = int(s.corners[t*3])
+		let picture = len(s.pictures)==0 ? 0xffffffff : _of(s.picture_of, triangles, t)
+		let material = _material(m, s, _of(s.look_of, count, first), _of(s.shader_of, triangles, t), picture)
+		if !has(by_material, material) { by_material[material] = [] }
+		for k in 0..3 { push(by_material[material], int(s.corners[t*3+k])) }
+	}
+	let mesh = model_draft.mesh(s.name)
+	for material in _sorted(keys(by_material)) {
+		if bends { _bent(m, mesh, material, v, by_material[material]) } else { _part(m, mesh, material, v, by_material[material]) }
+	}
+	let number = len(d.meshes)
+	push(d.meshes, mesh)
+	if bends {
+		if let t = m.tree {
+			if len(d.skins)==0 { push(d.skins, model_draft.Skin { name: t.name, nodes: range(0, len(m.places)), back: map(m.places, p => model_draft.inverse(p)) }) }
+		}
+		let n = model_draft.node(s.name, -1, number)
+		n.skin = 0
+		push(d.nodes, n)
+	} else if d.nodes[bone].mesh<0 {
+		d.nodes[bone].mesh = number
+	} else {
+		push(d.nodes, model_draft.node(s.name, bone, number))
+	}
+}
+
+// Parts with as many triangles as have few enough bones together.
+fn _bent(m: _Made, mesh: model_draft.Mesh, material: int, v: _Vertices, corners: [int]) {
+	var used: {int: bool} = {}
+	var part: [int] = []
+	var i = 0
+	while i<len(corners) {
+		let bones: {int: bool} = {}
+		for c in corners[i..i+3] {
+			bones[v.bones[c].x] = true
+			if 1.0-v.parts[c]>0.0 { bones[v.bones[c].y] = true }
+		}
+		let more = count(keys(bones), b => !has(used, b))
+		if len(used)+more>_MOST_JOINTS&&len(part)>0 {
+			_part(m, mesh, material, v, part)
+			part = []
+			used = {}
+		}
+		for b in keys(bones) { used[b] = true }
+		for c in corners[i..i+3] { push(part, c) }
+		i += 3
+	}
+	_part(m, mesh, material, v, part)
+}
+
+fn _part(m: _Made, mesh: model_draft.Mesh, material: int, v: _Vertices, corners: [int]) {
+	let d = m.d
+	let first_index = len(d.indices)
+	let first_vertex = len(d.vertices)
+	let number: {int: int} = {}
+	let slots: {int: int} = {}
+	for c in corners {
+		if !has(number, c) {
+			number[c] = len(d.vertices)
+			push(d.vertices, len(v.bones)>0 ? _bent_vertex(v, c, slots) : v.all[c])
+		}
+		push(d.indices, number[c])
+	}
+	push(mesh.parts, model_draft.part_from(d, first_index, first_vertex, material))
+	let joints = keys(slots) // in the order in which they came
+	if len(v.bones)>0&&len(joints)==0 { push(joints, 0) }
+	push(mesh.joints, joints)
+}
+
+fn _slot(slots: {int: int}, bone: int) -> int {
+	if !has(slots, bone) { slots[bone] = len(slots) }
+	return slots[bone]
+}
+
+fn _bent_vertex(v: _Vertices, c: int, slots: {int: int}) -> model_draft.DraftVertex {
+	var out = v.all[c]
+	let part = v.parts[c]
+	let rest = 1.0-part
+	let first = part>0.0 ? _slot(slots, v.bones[c].x) : 0
+	let second = rest>0.0 ? _slot(slots, v.bones[c].y) : 0
+	let a = part>0.0 ? int(round(part*255.0)) : 0
+	let b = rest>0.0 ? int(round(rest*255.0)) : 0
+	out.joints = first|second<<8
+	out.weights = a|b<<8
+	return out
+}
+
+// Movements
+
+fn _beside(m: _Made, to: [w3d.Movement]) {
+	let list = model_draft.bare(m.host.path)+".anims.txt"
+	if !m.host.has(list) { return }
+	for line in split(replace(m.host.text(), "\r", "\n"), "\n") {
+		let file = _trimmed(split(line, "#")[0])
+		if file=="" { continue }
+		let path = m.dir+file
+		if !m.host.has(path) {
+			_warn(m, $"animation file '{path}' (from {list}) not found")
+			continue
+		}
+		if let f = w3d.read(path, m.host.text(), false, s => _warn(m, s)) {
+			if len(f.movements)==0 { _warn(m, $"'{path}' contains no animation") }
+			for a in f.movements { push(to, a) }
+		} else e {
+			_warn(m, $"animation file skipped: {e}")
+		}
+	}
+}
+
+fn _trimmed(s: str) -> str {
+	var from = 0
+	var end = len(s)
+	while from<end&&(s[from]==' '||s[from]=='\t') { from++ }
+	while end>from&&(s[end-1]==' '||s[end-1]=='\t') { end-- }
+	return s[from..end]
+}
+
+fn _clip(m: _Made, a: w3d.Movement, t: w3d.Tree) {
+	if a.tree!=""&&lower(a.tree)!=lower(t.name) {
+		_warn(m, $"animation '{a.name}' is for hierarchy '{a.tree}', not '{t.name}'; skipped")
+		return
+	}
+	if a.frames==0 { return }
+	let clip = model_draft.clip(_behind_dot(a.name), f32(a.frames-1)/a.rate)
+	if clip.name=="" { clip.name = $"anim{len(m.d.clips)}" }
+	if model_draft.find_clip(m.d, clip.name)>=0 { clip.name += $"_{len(m.d.clips)}" }
+	for pivot in _sorted(keys(a.tracks)) {
+		if pivot==0||pivot>=len(t.pivots) { continue } // the games do not move the first one
+		let p = t.pivots[pivot]
+		let track = a.tracks[pivot]
+		if track.moves { _moves(clip, pivot, p, track, a.rate) }
+		if track.turns { _turns(clip, pivot, p, track, a.rate) }
+	}
+	if len(clip.channels)>0 { push(m.d.clips, clip) }
+}
+
+fn _channel(clip: model_draft.Clip, node: int, path: model_draft.Path, frames: int, rate: f32) -> [f32] {
+	let c = model_draft.Channel { node: node, path: path, join: model_draft.Join.Lines, times: [], values: [] }
+	for f in 0..frames { push(c.times, f32(f)/rate) }
+	push(clip.channels, c)
+	return c.values
+}
+
+fn _moves(clip: model_draft.Clip, node: int, p: w3d.Pivot, t: w3d.Track, rate: f32) {
+	let to = _channel(clip, node, model_draft.Path.Place, len(t.at), rate)
+	for move in t.at {
+		let v = _turned(p.at+model_draft.turned(p.turn, move))
+		push(to, v.x)
+		push(to, v.y)
+		push(to, v.z)
+	}
+}
+
+fn _turns(clip: model_draft.Clip, node: int, p: w3d.Pivot, t: w3d.Track, rate: f32) {
+	let to = _channel(clip, node, model_draft.Path.Turn, len(t.turn), rate)
+	var last = model_draft.no_turn()
+	for i in 0..len(t.turn) {
+		var q = _turned_turn(model_draft.unit_turn(model_draft.turned_by(p.turn, t.turn[i])))
+		if i>0&&dot(last, q)<0.0 { q = -q }
+		last = q
+		push(to, q.x)
+		push(to, q.y)
+		push(to, q.z)
+		push(to, q.w)
+	}
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let m = _Made { d: model_draft.draft(), host: host, dir: model_draft.folder(host.path), warned: {}, tree: none, places: [], materials: {}, pictures: {} }
+	let f = w3d.read(host.path, file, true, s => _warn(m, s))?
+	if len(f.shapes)==0 { fail("no meshes (a hierarchy or animation file? load the model that uses it)") }
+	let movements = f.movements
+	_find(m, f, movements)?
+	_nodes(m)
+	_meshes(m, f)?
+	if let t = m.tree {
+		_beside(m, movements)
+		for a in movements { _clip(m, a, t) }
+	} else if len(movements)>0 {
+		_warn(m, "animations ignored: the model has no hierarchy")
+	}
+	let extra = count(f.shapes, s => s.passes>1)
+	if extra>0 { _warn(m, $"{extra} mesh(es) with more than one material pass: only the first pass is used") }
+	if len(m.d.meshes)==0 { fail("no visible meshes") }
+	return m.d
+}

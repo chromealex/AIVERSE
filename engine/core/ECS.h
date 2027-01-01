@@ -10,7 +10,9 @@
 // fine; destroying entities or removing components must go through destroyLater()/flush().
 #pragma once
 #include <atomic>
+#include <algorithm>
 #include <cstdint>
+#include <span>
 #include <vector>
 #include <memory>
 #include <cassert>
@@ -24,6 +26,7 @@
 #include <type_traits>
 #include <utility>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi {
 
 struct Entity {
@@ -56,6 +59,15 @@ public:
     virtual void prepareParallelWrite() = 0;
     virtual size_t sharedPageCount() const = 0;
     virtual size_t size() const = 0;
+    // Of paged pools: the state now, to be held by any number of worlds and written by none. Pages that did not change
+    // since the last one are the same memory.
+    virtual std::shared_ptr<IPool> kept() const = 0;
+    // Whether a world holds the state that kept() gave last.
+    virtual bool sharedWithSnapshot() const = 0;
+    // A pool that kept() gave has only pages. It is read as any other; to be written it has to be cloned.
+    bool packed() const { return packed_; }
+protected:
+    bool packed_ = false;
 };
 
 template <class T>
@@ -64,52 +76,51 @@ public:
     static constexpr uint32_t kNone=UINT32_MAX;
     static constexpr size_t kCowPageElements=256;
 
-    // Contiguous Sparse Set is unchanged in default (non-COW) mode. Opt-in COW
-    // uses shared metadata and 256-element pages for component payloads.
+    // A pool that is written is always one array of each: slots, entities, data. So systems, vector code and Fledge see the
+    // same memory with snapshots and without. Paged only adds what a snapshot needs: which pages of 256 components
+    // changed since the last one.
     void setPaged(bool enabled) override {
         if(enabled==paged_)return;
-        if(enabled) {
-            // Build the new representation first. Failed allocations or
-            // throwing component copies must leave the original pool intact.
-            auto sparse=std::make_shared<std::vector<uint32_t>>(sparse_);
-            auto dense=std::make_shared<std::vector<Entity>>(dense_);
-            std::vector<std::shared_ptr<std::vector<T>>> pages;
-            pages.reserve((data_.size()+kCowPageElements-1)/kCowPageElements);
-            for(size_t i=0;i<data_.size();++i) {
-                if(i%kCowPageElements==0) {
-                    auto page=std::make_shared<std::vector<T>>();
-                    page->reserve(kCowPageElements);
-                    pages.push_back(std::move(page));
-                }
-                pages.back()->push_back(data_[i]);
-            }
-            sparseCow_=std::move(sparse);
-            denseCow_=std::move(dense);
-            pages_=std::move(pages);
-            sparse_.clear();dense_.clear();data_.clear();
-        } else {
-            auto sparse=*sparseCow_;
-            auto dense=*denseCow_;
-            std::vector<T> data;
-            data.reserve(dense.size());
-            for(const auto& page:pages_)
-                for(const auto& value:*page)data.push_back(value);
-            sparse_=std::move(sparse);
-            dense_=std::move(dense);
-            data_=std::move(data);
-            sparseCow_.reset();
-            denseCow_.reset();
-            pages_.clear();
-        }
+        if(packed_)unpack();
+        pages_.clear();clean_.clear();
+        if(enabled)clean_.resize(pagesOf(data_.size()),0);
+        sparseCow_.reset();denseCow_.reset();kept_.reset();
         paged_=enabled;
     }
     void prepareParallelWrite() override {
-        if(paged_)for(auto& page:pages_)ensureUnique(page);
+        if(!paged_)return;
+        kept_.reset();
+        std::fill(clean_.begin(),clean_.end(),uint8_t(0));
     }
     size_t sharedPageCount() const override {
         size_t result=0;
-        if(paged_)for(const auto& page:pages_)if((page.use_count() != 1))++result;
+        for(size_t i=0;i<pages_.size();++i)
+            if((packed_||clean_[i])&&(pages_[i].use_count()>1))++result;
         return result;
+    }
+    bool sharedWithSnapshot() const override { return kept_&&kept_.use_count()>1; }
+
+    std::shared_ptr<IPool> kept() const override {
+        std::lock_guard lock(keptMutex_);
+        if(kept_)return kept_;
+        // Build first: a component whose copy throws leaves this pool as it was.
+        auto fresh=std::make_shared<Pool<T>>();
+        fresh->paged_=fresh->packed_=true;
+        auto pages=pages_;
+        pages.resize(clean_.size());
+        for(size_t i=0;i<pages.size();++i) {
+            if(clean_[i])continue;
+            const size_t begin=i*kCowPageElements,end=std::min(begin+kCowPageElements,data_.size());
+            pages[i]=std::make_shared<std::vector<T>>(data_.begin()+ptrdiff_t(begin),data_.begin()+ptrdiff_t(end));
+        }
+        auto sparse=sparseCow_?sparseCow_:std::make_shared<const std::vector<uint32_t>>(sparse_);
+        auto dense=denseCow_?denseCow_:std::make_shared<const std::vector<Entity>>(dense_);
+        fresh->pages_=pages;fresh->sparseCow_=sparse;fresh->denseCow_=dense;
+        pages_=std::move(pages);
+        std::fill(clean_.begin(),clean_.end(),uint8_t(1));
+        sparseCow_=std::move(sparse);denseCow_=std::move(dense);
+        kept_=std::move(fresh);
+        return kept_;
     }
 
     // Append-only detached frames allocate the next slot in dense order.
@@ -131,110 +142,99 @@ public:
 
     template <class... Args>
     T& emplace(Entity e,Args&&... args) {
-        if(!paged_) {
-            if(e.index>=sparse_.size())sparse_.resize(e.index+1,kNone);
-            if(sparse_[e.index]!=kNone) {
-                data_[sparse_[e.index]]=T{std::forward<Args>(args)...};
-                return data_[sparse_[e.index]];
-            }
-            // Commit sparse membership only after both dense columns append.
-            // A throwing component constructor/move must not leave a phantom
-            // Entity in the pool, even in the legacy contiguous mode.
-            const size_t pos=dense_.size();
-            data_.push_back(T{std::forward<Args>(args)...});
-            try {dense_.push_back(e);}
-            catch(...) {data_.pop_back();throw;}
-            sparse_[e.index]=static_cast<uint32_t>(pos);
-            return data_.back();
-        }
-        // Replacing an existing component only dirties its payload page.
-        // Do not clone the giant sparse index on ordinary component writes.
-        if(e.index<sparseCow_->size() && (*sparseCow_)[e.index]!=kNone) {
-            T& current=dataAt((*sparseCow_)[e.index]);
+        assert(!packed_);
+        if(e.index<sparse_.size()&&sparse_[e.index]!=kNone) {
+            T& current=dataAt(sparse_[e.index]);
             // Naming the aggregate avoids a GCC 13 gimplifier ICE for Combat.
             T replacement{std::forward<Args>(args)...};
             current=std::move(replacement);
             return current;
         }
-        ensureUnique(sparseCow_);
-        if(e.index>=sparseCow_->size())sparseCow_->resize(e.index+1,kNone);
-        ensureUnique(denseCow_);
-        const size_t pos=denseCow_->size();
-        const bool newPage=(pos%kCowPageElements)==0;
-        if(newPage) {
-            auto page=std::make_shared<std::vector<T>>();
-            page->reserve(kCowPageElements);
-            pages_.push_back(std::move(page));
-        } else ensureUnique(pages_.back());
-        try {
-            pages_.back()->push_back(T{std::forward<Args>(args)...});
-        } catch(...) {
-            if(newPage)pages_.pop_back();
-            throw;
+        changesIndex();
+        if(e.index>=sparse_.size())sparse_.resize(e.index+1,kNone);
+        // Commit sparse membership only after both dense columns append.
+        // A throwing component constructor/move must not leave a phantom
+        // Entity in the pool.
+        const size_t pos=dense_.size();
+        if(paged_) {
+            if(pos%kCowPageElements==0&&clean_.size()==pos/kCowPageElements)clean_.push_back(0);
+            changes(pos);
         }
-        try {
-            denseCow_->push_back(e);
-        } catch(...) {
-            pages_.back()->pop_back();
-            if(newPage)pages_.pop_back();
-            throw;
-        }
-        (*sparseCow_)[e.index]=static_cast<uint32_t>(pos);
-        return pages_.back()->back();
+        data_.push_back(T{std::forward<Args>(args)...});
+        try {dense_.push_back(e);}
+        catch(...) {data_.pop_back();throw;}
+        sparse_[e.index]=static_cast<uint32_t>(pos);
+        return data_.back();
     }
 
     void remove(uint32_t index) override {
         if(!has(index))return;
-        if(!paged_) {
-            uint32_t pos=sparse_[index];
-            uint32_t last=static_cast<uint32_t>(dense_.size()-1);
-            if(pos!=last) {
-                dense_[pos]=dense_[last];
-                data_[pos]=std::move(data_[last]);
-                sparse_[dense_[pos].index]=pos;
-            }
-            dense_.pop_back();data_.pop_back();
-            sparse_[index]=kNone;
-            return;
-        }
-        ensureUnique(sparseCow_);
-        ensureUnique(denseCow_);
-        const size_t pos=(*sparseCow_)[index];
-        const size_t last=denseCow_->size()-1;
+        assert(!packed_);
+        changesIndex();
+        const uint32_t pos=sparse_[index];
+        const uint32_t last=static_cast<uint32_t>(dense_.size()-1);
+        if(paged_) {changes(pos);changes(last);}
         if(pos!=last) {
-            dataAt(pos)=std::move(dataAt(last));
-            (*denseCow_)[pos]=(*denseCow_)[last];
-            (*sparseCow_)[(*denseCow_)[pos].index]=static_cast<uint32_t>(pos);
+            dense_[pos]=dense_[last];
+            data_[pos]=std::move(data_[last]);
+            sparse_[dense_[pos].index]=pos;
         }
-        ensureUnique(pages_[last/kCowPageElements]);
-        pages_[last/kCowPageElements]->pop_back();
-        if(pages_.back()->empty())pages_.pop_back();
-        denseCow_->pop_back();
-        (*sparseCow_)[index]=kNone;
+        dense_.pop_back();data_.pop_back();
+        sparse_[index]=kNone;
+        if(paged_) {
+            clean_.resize(pagesOf(data_.size()));
+            if(pages_.size()>clean_.size())pages_.resize(clean_.size());
+        }
     }
 
-    // Borrowed until structural change or a COW mode switch. A paged pool
-    // has no single backing vector, even when it currently has just one page.
-    const std::vector<T>* contiguousData() const { return paged_ ? nullptr : &data_; }
+    // Borrowed until structural change. A snapshot has pages instead of one array.
+    const std::vector<T>* contiguousData() const { return packed_ ? nullptr : &data_; }
 
     // Detached presentation pools have no World::alive guard. Check the dense generation too.
     bool hasEntity(Entity e) const { return has(e.index) && entityAt(indexOf(e.index)) == e; }
     bool has(uint32_t index) const override {
-        const auto& sparse=paged_?*sparseCow_:sparse_;
+        const auto& sparse=packed_?*sparseCow_:sparse_;
         return index<sparse.size()&&sparse[index]!=kNone;
     }
     void clear() override {
-        if(paged_) {
-            sparseCow_=std::make_shared<std::vector<uint32_t>>();
-            denseCow_=std::make_shared<std::vector<Entity>>();
-            pages_.clear();
-        } else {sparse_.clear();dense_.clear();data_.clear();}
+        packed_=false;
+        sparse_.clear();dense_.clear();data_.clear();
+        pages_.clear();clean_.clear();
+        sparseCow_.reset();denseCow_.reset();kept_.reset();
     }
+    // Of a snapshot: a pool with the same state that can be written.
     std::unique_ptr<IPool> clone() const override {
-        return std::make_unique<Pool<T>>(*this);
+        auto result=std::make_unique<Pool<T>>(*this);
+        if(packed_)result->unpack();
+        return result;
     }
     void copyFrom(const IPool& other) override {
-        *this=static_cast<const Pool<T>&>(other);
+        const auto& from=static_cast<const Pool<T>&>(other);
+        if(&from==this)return;
+        if(!from.packed_||packed_||!paged_) {
+            *this=from;
+            if(packed_)unpack();
+            return;
+        }
+        // Back to a snapshot: only the pages that differ.
+        kept_.reset();
+        const size_t n=from.denseCow_->size();
+        if(!sparseCow_||sparseCow_!=from.sparseCow_)sparse_=*from.sparseCow_;
+        if(!denseCow_||denseCow_!=from.denseCow_)dense_=*from.denseCow_;
+        sparseCow_.reset();denseCow_.reset();
+        if(data_.size()>n)data_.erase(data_.begin()+ptrdiff_t(n),data_.end());
+        pages_.resize(from.pages_.size());
+        clean_.resize(from.pages_.size(),0);
+        for(size_t p=0;p<pages_.size();++p) {
+            if(clean_[p]&&pages_[p]==from.pages_[p])continue;
+            const auto& page=*from.pages_[p];
+            const size_t begin=p*kCowPageElements,have=std::min(page.size(),data_.size()-std::min(begin,data_.size()));
+            clean_[p]=0;
+            std::copy(page.begin(),page.begin()+ptrdiff_t(have),data_.begin()+ptrdiff_t(begin));
+            data_.insert(data_.end(),page.begin()+ptrdiff_t(have),page.end());
+            pages_[p]=from.pages_[p];clean_[p]=1;
+        }
+        sparseCow_=from.sparseCow_;denseCow_=from.denseCow_;
     }
     T* tryGet(uint32_t index) {
         if(!has(index))return nullptr;
@@ -250,34 +250,65 @@ public:
     const T& get(uint32_t index) const {
         assert(has(index));return dataAt(indexOf(index));
     }
-    size_t size() const override {return paged_?denseCow_->size():dense_.size();}
+    size_t size() const override {return packed_?denseCow_->size():dense_.size();}
     Entity entityAt(size_t i) const {
-        return paged_?(*denseCow_)[i]:dense_[i];
+        return packed_?(*denseCow_)[i]:dense_[i];
     }
     T& dataAt(size_t i) {
-        if(!paged_)return data_[i];
-        auto& page=pages_[i/kCowPageElements];
-        ensureUnique(page);
-        return (*page)[i%kCowPageElements];
+        assert(!packed_);
+        if(paged_)changes(i);
+        return data_[i];
     }
     const T& dataAt(size_t i) const {
-        if(!paged_)return data_[i];
+        if(!packed_)return data_[i];
         return (*pages_[i/kCowPageElements])[i%kCowPageElements];
     }
+
+    // The arrays of a pool that can be written, for systems that take whole columns (Columns.h). Who writes `data` says which
+    // rows by touched(), or all by prepareParallelWrite().
+    std::span<const uint32_t> slots() const {assert(!packed_);return sparse_;}
+    std::span<const Entity> owners() const {assert(!packed_);return dense_;}
+    std::span<T> values() {assert(!packed_);return data_;}
+    std::span<const T> values() const {assert(!packed_);return data_;}
+    void touched(size_t row) {if(paged_)changes(row);}
 private:
-    template<class V> static void ensureUnique(std::shared_ptr<V>& value) {
-        if((value.use_count() != 1))value=std::make_shared<V>(*value);
+    using Page=std::shared_ptr<const std::vector<T>>;
+    static size_t pagesOf(size_t n) {return (n+kCowPageElements-1)/kCowPageElements;}
+    // Several lanes may write one page: after prepareParallelWrite() these only read.
+    void changes(size_t row) {
+        if(kept_)kept_.reset();
+        uint8_t& clean=clean_[row/kCowPageElements];
+        if(clean)clean=0;
+    }
+    void changesIndex() {
+        if(!paged_)return;
+        kept_.reset();sparseCow_.reset();denseCow_.reset();
+    }
+    void unpack() {
+        std::vector<T> data;
+        data.reserve(denseCow_->size());
+        for(const auto& page:pages_)data.insert(data.end(),page->begin(),page->end());
+        auto sparse=*sparseCow_;
+        auto dense=*denseCow_;
+        data_=std::move(data);sparse_=std::move(sparse);dense_=std::move(dense);
+        clean_.assign(pages_.size(),1);
+        kept_.reset();
+        packed_=false;
     }
     size_t indexOf(uint32_t index) const {
-        return paged_?(*sparseCow_)[index]:sparse_[index];
+        return packed_?(*sparseCow_)[index]:sparse_[index];
     }
+    static inline std::mutex keptMutex_;
     bool paged_=false;
     std::vector<uint32_t> sparse_;
     std::vector<Entity> dense_;
     std::vector<T> data_;
-    std::shared_ptr<std::vector<uint32_t>> sparseCow_;
-    std::shared_ptr<std::vector<Entity>> denseCow_;
-    std::vector<std::shared_ptr<std::vector<T>>> pages_;
+    // Of the last snapshot. Of a pool that is written, a page counts only where clean_ says so, an index only where it is there.
+    mutable std::shared_ptr<const std::vector<uint32_t>> sparseCow_;
+    mutable std::shared_ptr<const std::vector<Entity>> denseCow_;
+    mutable std::vector<Page> pages_;
+    mutable std::vector<uint8_t> clean_;
+    mutable std::shared_ptr<IPool> kept_; // nothing changed since
 };
 
 // World API access recorded while a Simulation audits system access (SystemAccess.h). components / resources:
@@ -306,6 +337,7 @@ struct WorldAccessAudit {
 class World {
 public:
     World() = default;
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     World(World&&) = default;
     World& operator=(World&&) = default;
     World(const World& o) { copyFrom(o); }
@@ -374,7 +406,14 @@ public:
 
     void copyFrom(const World& o) {
         if(o.cowSnapshots_) {
-            pools_=o.pools_;
+            // What is written stays with its world; copies share what kept() gives.
+            pools_.resize(o.pools_.size());
+            for(size_t i=0;i<pools_.size();++i) {
+                if(!o.pools_[i]) {pools_[i].reset();continue;}
+                auto state=o.pools_[i]->packed()?o.pools_[i]:o.pools_[i]->kept();
+                if(cowSnapshots_&&pools_[i]&&!pools_[i]->packed())pools_[i]->copyFrom(*state);
+                else pools_[i]=std::move(state);
+            }
             resources_=o.resources_;
             resourceOps_=o.resourceOps_;
         } else {
@@ -481,9 +520,7 @@ public:
                 recordComponentChange(id,e);
         }
         for (auto& p : pools_) if (p && p->has(e.index)) {
-            // Unrelated pools remain shared; only pools containing this Entity
-            // need a structural detach before swap-remove.
-            if (cowSnapshots_ && (p.use_count() != 1)) p=std::shared_ptr<IPool>(p->clone());
+            ownPool(p);
             p->remove(e.index);
         }
         alive_[e.index] = 0;
@@ -593,8 +630,7 @@ public:
         for(uint32_t id:typeIds) {
             if(id>=pools_.size() || !pools_[id])continue;
             auto& pool=pools_[id];
-            if(cowSnapshots_ && (pool.use_count() != 1))
-                pool=std::shared_ptr<IPool>(pool->clone());
+            ownPool(pool);
             pool->prepareParallelWrite();
         }
     }
@@ -614,6 +650,36 @@ public:
         return pool;
     }
 
+    // Whole columns for a system that takes them as arrays (Columns.h); nullptr if no entity ever had one. Rows that are written
+    // have to be told by columnTouched(). Neither creates a pool; both make a snapshot's pool one that has arrays.
+    template <class T> const Pool<T>* readColumn() {
+        if(accessAudit_) {
+            const uint32_t id=detail::componentTypeId<T>();
+            accessAudit_->noteRead(id);accessAudit_->noteName(id,typeid(T).name());
+        }
+        return poolIfExists<T>();
+    }
+    template <class T> Pool<T>* writeColumn() {
+        if(accessAudit_) {
+            const uint32_t id=detail::componentTypeId<T>();
+            accessAudit_->noteComponent(id);accessAudit_->noteName(id,typeid(T).name());
+        }
+        return poolIfExists<T>();
+    }
+    template <class T> void columnTouched(std::span<const int32_t> rows) {
+        const uint32_t id=detail::componentTypeId<T>();
+        const bool tracked=trackedChanges_.contains(id);
+        if(!cowSnapshots_&&!tracked)return;
+        auto* pool=poolIfExists<T>();
+        for(const int32_t row:rows) {
+            pool->touched(size_t(row));
+            if(tracked)recordComponentChange(id,pool->entityAt(size_t(row)));
+        }
+    }
+    // Which indices are in use, and by which generation.
+    std::span<const uint8_t> livingFlags() const { return alive_; }
+    std::span<const uint32_t> generations() const { return gens_; }
+
     // Read dense entity order without creating a pool or detaching a snapshot.
     template <class T> const Pool<T>* readPool() const { return poolIfExists<T>(); }
 
@@ -624,8 +690,7 @@ public:
     template <class T> [[gnu::always_inline]] inline Pool<T>& pool() {
         const uint32_t id = detail::componentTypeId<T>();
         if (id < pools_.size()) [[likely]] if (IPool* p = pools_[id].get()) [[likely]] {
-            if (cowSnapshots_ && (pools_[id].use_count() != 1))
-                pools_[id]=std::shared_ptr<IPool>(p->clone());
+            if (p->packed()) [[unlikely]] ownPool(pools_[id]);
             return *static_cast<Pool<T>*>(pools_[id].get());
         }
         return makePool<T>(id);
@@ -637,8 +702,7 @@ public:
             if(cowSnapshots_)fresh->setPaged(true);
             pools_[id]=std::move(fresh);
         }
-        else if(cowSnapshots_ && (pools_[id].use_count() != 1))
-            pools_[id]=std::shared_ptr<IPool>(pools_[id]->clone());
+        else ownPool(pools_[id]);
         return *static_cast<Pool<T>*>(pools_[id].get());
     }
 
@@ -691,7 +755,7 @@ public:
     // Diagnostic counters: pools/resources shared with snapshots rather than copied.
     size_t sharedPoolCount() const {
         size_t count=0;
-        for(const auto& p:pools_)if(p && (p.use_count() != 1))++count;
+        for(const auto& p:pools_)if(p && (p->packed()?p.use_count()!=1:p->sharedWithSnapshot()))++count;
         return count;
     }
     size_t sharedCowPageCount() const {
@@ -733,6 +797,10 @@ public:
     }
 
 private:
+    // A snapshot's pool becomes one that this world may write.
+    static void ownPool(std::shared_ptr<IPool>& pool) {
+        if(pool->packed())pool=std::shared_ptr<IPool>(pool->clone());
+    }
     template <class T> const Pool<T>* poolIfExists() const {
         uint32_t id = detail::componentTypeId<T>();
         if (accessAudit_) { accessAudit_->noteRead(id); accessAudit_->noteName(id, typeid(T).name()); }
@@ -741,8 +809,7 @@ private:
     template <class T> Pool<T>* poolIfExists() {
         uint32_t id=detail::componentTypeId<T>();
         if(id>=pools_.size() || !pools_[id])return nullptr;
-        if(cowSnapshots_ && (pools_[id].use_count() != 1))
-            pools_[id]=std::shared_ptr<IPool>(pools_[id]->clone());
+        ownPool(pools_[id]);
         return static_cast<Pool<T>*>(pools_[id].get());
     }
 

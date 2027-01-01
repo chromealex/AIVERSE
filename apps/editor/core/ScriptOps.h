@@ -1,7 +1,8 @@
-// Agent ops for the game's Lua scripts: script_list / script_read / script_write / script_check / script_api.
 #pragma once
 #include "Workspace.h"
+#include <optional>
 
 namespace nemi::editor {
-void registerScriptOps(Workspace& ws);
+// Answers "scripts.*" for apps/editor/fledge/script_ops.fdg, nothing for another question.
+std::optional<Json> scriptAnswer(const Workspace& ws, const std::string& what, const Json& with);
 }

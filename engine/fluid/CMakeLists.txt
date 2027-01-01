@@ -1,7 +1,8 @@
-# LIQUA volumetric liquids (4.2.0). Header-only solver core over engine/core and SPATIUM's neighbour grid.
+# LIQUA volumetric liquids (4.2.0): the solvers are Fledge code, the headers hold their memory and SPATIUM's neighbour grid.
 add_library(nemi_fluid INTERFACE)
 target_include_directories(nemi_fluid INTERFACE ${PROJECT_SOURCE_DIR})
 target_compile_features(nemi_fluid INTERFACE cxx_std_20)
+target_link_libraries(nemi_fluid INTERFACE nemi_fledge)
 add_library(NEMI::fluid ALIAS nemi_fluid)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_liqua_tests ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_test.cpp ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
@@ -58,18 +59,18 @@ if(NEMI_BUILD_TESTS AND NEMI_VULKAN AND NEMI_PLATFORM STREQUAL "linux" AND TARGE
     set_tests_properties(liqua_render_vulkan PROPERTIES LABELS "GPU;Vulkan;LIQUA" TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
-    add_executable(nemi_liqua_render_gles ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_gles.cpp ${PROJECT_SOURCE_DIR}/engine/gfx/gl/GfxGL.cpp ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
+    add_executable(nemi_liqua_render_gles ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_gles.cpp ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
+    target_link_libraries(nemi_liqua_render_gles PRIVATE nemi_gfx_gl)
     target_link_libraries(nemi_liqua_render_gles PRIVATE NEMI::fluid_render EGL GLESv2)
     add_test(NAME liqua_render_gles COMMAND nemi_liqua_render_gles ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(liqua_render_gles PROPERTIES LABELS "GPU;GLES;LIQUA" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 endif()
 # Metal: the option is declared later in the top-level CMakeLists, pass it on the configure command line.
 if(NEMI_BUILD_TESTS AND APPLE AND NEMI_SPATIUM_METAL_GPU_TESTS)
-    add_executable(nemi_liqua_render_metal ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
-    # Directory-scoped source property: GfxMetal.mm needs ARC here too (see engine/cloth/CMakeLists.txt).
-    set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm ${PROJECT_SOURCE_DIR}/engine/gfx/metal/GfxMetal.mm
+    add_executable(nemi_liqua_render_metal ${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm $<TARGET_OBJECTS:nemi_metal> ${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp)
+    set_source_files_properties(${PROJECT_SOURCE_DIR}/tests/fluid/liqua_render_metal.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_liqua_render_metal PRIVATE NEMI::fluid_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+    target_link_libraries(nemi_liqua_render_metal PRIVATE nemi_fledge NEMI::fluid_render "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME liqua_render_metal COMMAND nemi_liqua_render_metal ${CMAKE_CURRENT_BINARY_DIR})
     set_tests_properties(liqua_render_metal PROPERTIES LABELS "GPU;METAL;LIQUA" TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()

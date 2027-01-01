@@ -1,0 +1,340 @@
+// Old names in the files of a project: finds them in JSON, native code and CMake without changing anything around them. An edit is
+// three numbers: where, how many bytes, and which of the new names.
+
+fn _is_word(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'
+fn _is_letter(c: int) -> bool = _is_word(c)&&!(c>='0'&&c<='9')
+fn _is_space(c: int) -> bool = c==' '||c>=9&&c<=13
+
+fn _is_at(s: str, at: int, name: str) -> bool {
+	if at<0||at+len(name)>len(s) { return false }
+	for i in 0..len(name) { if s[at+i]!=name[i] { return false } }
+	return true
+}
+
+fn _add(edits: [int], at, size, name: int) {
+	push(edits, at)
+	push(edits, size)
+	push(edits, name)
+}
+
+// The text with the edits of a list that goes from start to end.
+fn edited(s: str, edits: [int], names: [str]) -> [u8] {
+	let out: [u8] = []
+	var from = 0
+	for e in 0..len(edits)/3 {
+		for i in from..edits[3*e] { push(out, int(s[i])) }
+		let name = names[edits[3*e+2]]
+		for i in 0..len(name) { push(out, int(name[i])) }
+		from = edits[3*e]+edits[3*e+1]
+	}
+	for i in from..len(s) { push(out, int(s[i])) }
+	return out
+}
+
+// ---- JSON with comments
+
+// The next place from `at` that is not a space or a comment.
+fn next(s: str, at: int) -> int {
+	var i = at
+	while i<len(s) {
+		let c = int(s[i])
+		if c==' '||c==9||c==13||c==10 {
+			i++
+		} else if _is_at(s, i, "//") {
+			while i<len(s)&&s[i]!='\n' { i++ }
+		} else if _is_at(s, i, "/*") {
+			i += 2
+			while i<len(s)&&!_is_at(s, i, "*/") { i++ }
+			i = min(i+2, len(s))
+		} else { break }
+	}
+	return i
+}
+
+// Behind the quote that ends the text at `at`.
+fn text_end(s: str, at: int) -> int {
+	var i = at+1
+	while i<len(s) {
+		if s[i]=='"' { return i+1 }
+		i += s[i]=='\\' ? 2 : 1
+	}
+	return len(s)
+}
+
+fn _is_text(s: str, at, end: int, name: str) -> bool = end-at==len(name)+2&&s[at]=='"'&&s[end-1]=='"'&&_is_at(s, at+1, name)
+
+// Where the value of a direct member starts, or -1.
+fn member(s: str, name: str) -> int {
+	var depth = 0
+	var i = next(s, 0)
+	while i<len(s) {
+		let c = int(s[i])
+		if c=='"' {
+			let end = text_end(s, i)
+			if depth==1&&_is_text(s, i, end, name) {
+				let colon = next(s, end)
+				if colon<len(s)&&s[colon]==':' { return next(s, colon+1) }
+			}
+			i = next(s, end)
+			continue
+		}
+		if c=='['||c=='{' { depth++ }
+		if c==']'||c=='}' { depth-- }
+		i = next(s, i+1)
+	}
+	return -1
+}
+
+// Behind the object that starts at `at`, or -1.
+fn object_end(s: str, at: int) -> int {
+	if at<0||at>=len(s)||s[at]!='{' { return -1 }
+	var end = at
+	var depth = 0
+	while end<len(s) {
+		if s[end]=='"' {
+			end = text_end(s, end)
+		} else {
+			if s[end]=='{' { depth++ }
+			if s[end]=='}' { depth-- }
+			end++
+		}
+		if depth==0 { return end }
+		end = next(s, end)
+	}
+	return -1
+}
+
+// The edit for a direct member `old` of the document that gets the name `now`; empty: there is none.
+fn key(s: str, old, now: str) -> [int]! {
+	var depth = 0
+	let edits: [int] = []
+	var taken = false
+	var i = next(s, 0)
+	while i<len(s) {
+		let c = int(s[i])
+		if c=='"' {
+			let end = text_end(s, i)
+			let after = depth==1 ? next(s, end) : len(s)
+			if after<len(s)&&s[after]==':' {
+				if _is_text(s, i, end, old) {
+					if len(edits)>0 { fail("duplicate legacy key "+old) }
+					_add(edits, i+1, len(old), 0)
+				}
+				if _is_text(s, i, end, now) { taken = true }
+			}
+			i = next(s, end)
+			continue
+		}
+		if c=='{'||c=='[' {
+			if depth==0&&c!='{' { return [] } // not an object
+			depth++
+		} else if c=='}'||c==']' { depth-- }
+		i = next(s, i+1)
+	}
+	if len(edits)>0&&taken { fail("\""+old+"\" and \""+now+"\" are both present: keep one of them") }
+	return edits
+}
+
+// ---- code
+
+// Where `name` stands as a whole word.
+fn words(s, name: str) -> [int] {
+	let edits: [int] = []
+	if len(name)==0 { return edits }
+	var i = 0
+	while i+len(name)<=len(s) {
+		if s[i]!=name[0]||!_is_at(s, i, name) {
+			i++
+			continue
+		}
+		let end = i+len(name)
+		if (i==0||!_is_word(int(s[i-1])))&&(end>=len(s)||!_is_word(int(s[end]))) { _add(edits, i, len(name), 0) }
+		i = end
+	}
+	return edits
+}
+
+// Does a Lua file define a global function `name`?
+fn defines(s, name: str) -> bool {
+	let whole = "function "+name
+	for i in 0..max(len(s)-len(whole), 0) {
+		if s[i]=='f'&&_is_at(s, i, whole)&&(s[i+len(whole)]=='('||s[i+len(whole)]==' ') { return true }
+	}
+	return false
+}
+
+// Names that files of projects or installed plugins hold.
+fn _kept() -> [str] = [
+	"aiverseMacro", "aiverseLods", "aiverseSubsurface", "aiverseSurfaceProxy", "aiverseRelay", "aiverseGrant", "aiverseGrantError",
+	"aiverseMacroParticleMix", "aiverseShadowDiffusion", "aiverseThinTransmission", "aiverseBlend", "aiverseEye", "aiverseStudioV1",
+	"aiverseStudioPluginV1", "aiverseMedicalV1", "aiverseBindV1", "aiverse_native_module_abi_v1",
+]
+
+fn _packages() -> [str] = [
+	"com.aiverse.platform", "com/aiverse/platform", "com.aiverse.plugins", "com/aiverse/plugins", "com_aiverse_platform",
+	"com_aiverse_plugins",
+]
+fn _engine() -> [str] = ["AIVERSE", "Aiverse", "aiverse"]
+
+fn engine_names() -> [str] = [
+	"software.nemi.platform", "software/nemi/platform", "software.nemi.plugins", "software/nemi/plugins", "software_nemi_platform",
+	"software_nemi_plugins", "NEMI", "Nemi", "nemi",
+]
+
+// Is the old name of the engine at `at` a part of a longer name in code, or a namespace?
+fn _is_code(s: str, at, size: int, kept: [str]) -> bool {
+	var begin = at
+	var end = at+size
+	while begin>0&&_is_word(int(s[begin-1])) { begin-- }
+	while end<len(s)&&_is_word(int(s[end])) { end++ }
+	if end-begin==size {
+		if _is_at(s, end, "::") { return true }
+		var before = begin
+		while before>0&&(s[before-1]==' '||s[before-1]=='\t') { before-- }
+		return before<begin&&_is_at(s, before-9, "namespace")
+	}
+	for name in kept { if len(name)==end-begin&&_is_at(s, begin, name) { return false } }
+	return true
+}
+
+// The engine's name before 6.0; the new names are engine_names().
+fn engine(s: str) -> [int] {
+	let packages = _packages()
+	let names = _engine()
+	let kept = _kept()
+	let edits: [int] = []
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		var size = 0
+		if c=='c' {
+			for n in 0..len(packages) {
+				if size==0&&_is_at(s, i, packages[n]) {
+					size = len(packages[n])
+					_add(edits, i, size, n)
+				}
+			}
+		} else if c=='a'||c=='A' {
+			for n in 0..len(names) {
+				if size==0&&_is_at(s, i, names[n])&&_is_code(s, i, len(names[n]), kept) {
+					size = len(names[n])
+					_add(edits, i, size, len(packages)+n)
+				}
+			}
+		}
+		i += max(size, 1)
+	}
+	return edits
+}
+
+// ---- CMake
+
+// Behind a bracket argument or comment like [==[ ]==], or `at` when there is none.
+fn _bracket_end(s: str, at: int) -> int {
+	if at>=len(s)||s[at]!='[' { return at }
+	var i = at+1
+	while i<len(s)&&s[i]=='=' { i++ }
+	if i==len(s)||s[i]!='[' { return at }
+	let marks = i-at-1
+	var end = i+1
+	while end<len(s) {
+		if s[end]==']'&&end+marks+1<len(s)&&s[end+marks+1]==']' {
+			var same = true
+			for k in 0..marks { if s[end+1+k]!='=' { same = false } }
+			if same { return end+marks+2 }
+		}
+		end++
+	}
+	return len(s)
+}
+
+fn _divides(c: int) -> bool = _is_space(c)||c=='('||c==')'||c=='"'||c==';'||c==','||c=='>'
+
+const _MODULE_LIBRARIES = "nemi_native_use_libraries"
+
+fn _links(command: str) -> bool {
+	for name in [
+		"target_link_libraries", "nemi_native_module", _MODULE_LIBRARIES, "link_libraries", "set", "list", "if", "elseif",
+	] { if command==name { return true } }
+	return false
+}
+
+// Targets of `old` in the commands that link them. The names of modules, without a prefix, count in one command only.
+fn targets(s: str, old: [str]) -> [int] {
+	let edits: [int] = []
+	var command = ""
+	var depth = 0
+	var quoted = false
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		if c=='\\' {
+			i += 2
+			continue
+		}
+		if c=='"' {
+			quoted = !quoted
+			i++
+			continue
+		}
+		if !quoted&&c=='#' {
+			let end = _bracket_end(s, i+1)
+			if end==i+1 { while i<len(s)&&s[i]!='\n' { i++ } } else { i = end }
+			continue
+		}
+		if !quoted&&c=='[' {
+			let end = _bracket_end(s, i)
+			if end!=i {
+				i = end
+				continue
+			}
+		}
+		if !quoted&&c=='(' {
+			depth++
+			i++
+			continue
+		}
+		if !quoted&&c==')' {
+			if depth==1 { command = "" }
+			depth = max(depth-1, 0)
+			i++
+			continue
+		}
+		if depth==0 {
+			let begin = i
+			if _is_letter(c) { while i<len(s)&&_is_word(int(s[i])) { i++ } } else { i++ }
+			if i>begin&&_is_letter(c) { command = lower(s[begin..i]) }
+			continue
+		}
+		// what a generator expression holds counts, the end of another namespace does not
+		let before = i>0 ? int(s[i-1]) : ' '
+		var size = 0
+		if _links(command)&&(_divides(before)||before==':'&&i>1&&s[i-2]!=':') {
+			for n in 0..len(old) {
+				if size>0||old[n]=="battle-royale"&&command!=_MODULE_LIBRARIES||!_is_at(s, i, old[n]) { continue }
+				let end = i+len(old[n])
+				if end<len(s)&&!_divides(int(s[end])) { continue }
+				size = len(old[n])
+				_add(edits, i, size, n)
+			}
+		}
+		i += max(size, 1)
+	}
+	return edits
+}
+
+fn _text(bytes: [u8]) -> str = str(bytes)
+
+test "a comment does not hide or make a member" {
+	let s = "// \"a\": 1\n{ \"b\": { \"a\": 2 }, /* } */ \"a\" : 3 }"
+	assert s[member(s, "a")]=='3'
+	assert member(s, "c")==-1
+	assert object_end(s, member(s, "b"))>0
+	assert _text(edited(s, key(s, "a", "c")?, ["c"]))=="// \"a\": 1\n{ \"b\": { \"a\": 2 }, /* } */ \"c\" : 3 }"
+}
+
+test "prose about the engine stays" {
+	let s = "aiverse is old; aiverse::World w; #include \"aiverse_api.h\" com.aiverse.game aiverseMacro"
+	assert _text(edited(s, engine(s), engine_names()))==
+		"aiverse is old; nemi::World w; #include \"nemi_api.h\" com.aiverse.game aiverseMacro"
+}

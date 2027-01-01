@@ -3,7 +3,6 @@
   "id": "nav-werror-vialink",
   "owner": "ecs",
   "changed_paths": [
-    "engine/nav/BidirectionalSearch.h",
     "tests/libraries/nav_search.cpp",
     "docs/agents/feature-policy.json"
   ],

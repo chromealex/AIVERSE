@@ -28,11 +28,13 @@ fi
 if [[ "$TSAN" == 1 ]]; then
     COMMON+=(-fsanitize=thread -fno-omit-frame-pointer)
 fi
+# The engine's Fledge code. rules.json is composed by it.
+bash tools/fledge/object.sh "$BUILD_DIR/nemi_fdg.o"
 compile_run() {
     local name="$1"
     shift
     echo "=== $name ==="
-    "$CXX" "${COMMON[@]}" "$@" -o "$BUILD_DIR/$name"
+    "$CXX" "${COMMON[@]}" "$@" "$BUILD_DIR/nemi_fdg.o" -ldl -lm -o "$BUILD_DIR/$name"
     "$BUILD_DIR/$name"
 }
 compile_run ecs-experiments tests/ecs_experiments_test.cpp
@@ -43,22 +45,18 @@ compile_run ecs-cross-genre -Ilibraries/include tests/ecs_cross_host_mechanics_t
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-projectile-composition -Ilibraries/include \
     tests/ecs_projectile_composition_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-cross-genre-projectile -Ilibraries/include \
     tests/ecs_cross_host_projectile_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-cross-genre-weapon-pipeline -Ilibraries/include \
     tests/ecs_cross_host_weapon_pipeline_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-kinematic-projectile -Ilibraries/include \
     tests/ecs_kinematic_projectile_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-impact-queue -Ilibraries/include \
@@ -70,12 +68,10 @@ compile_run ecs-integer-health -Ilibraries/include \
     engine/core/Fixed.cpp
 compile_run ecs-hitscan-selection -Ilibraries/include \
     tests/ecs_hitscan_selection_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-hitscan-resolution -Ilibraries/include \
     tests/ecs_hitscan_resolution_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 # CI exercises all NEREID tests, independently of genre/runtime/render targets.
@@ -91,7 +87,7 @@ done
 # the translation unit also references Sha256 from verifiedReader, so compile
 # both sources in this standalone runner (CMake tests link nemi_world).
 NEREID_WORLD_MANIFEST=(
-    engine/world/WorldAssets.cpp engine/pack/Sha256.cpp
+    engine/world/WorldAssets.cpp engine/pack/fledge/Digests.cpp
 )
 # Renderer/JSON contracts do not create a graphics Device or window.
 compile_run ecs-nereid-renderer-contract -Ilibraries/include \
@@ -112,7 +108,6 @@ compile_run ecs-native-persistence tests/ecs_native_persistence_test.cpp \
     engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-cross-genre-timed-mechanics -Ilibraries/include \
     tests/ecs_cross_host_timed_mechanics_test.cpp \
-    engine/world/SpatialWorld.cpp engine/world/TriangleCollision.cpp \
     engine/sim/Simulation.cpp engine/core/Fixed.cpp \
     engine/core/FixedMath.cpp engine/data/Json.cpp engine/data/JsonCompose.cpp
 compile_run ecs-cross-genre-locomotion -Ilibraries/include \

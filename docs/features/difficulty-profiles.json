@@ -3,9 +3,9 @@
   "id": "difficulty-profiles",
   "owner": "gameplay",
   "changed_paths": [
-    "apps/editor/core/BalanceCurveOps.h",
+    "apps/editor/fledge/curve_ops.fdg",
     "apps/editor/core/BalanceOps.cpp",
-    "apps/editor/core/BalanceProfileOps.h",
+    "apps/editor/core/FledgeOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/src/panels/DifficultyPanel.css",
     "apps/studio-web/src/panels/DifficultyPanel.tsx",
@@ -70,7 +70,7 @@
       "note": "Measured grid search, composite strength and heatmap with paired progression comparisons.",
       "evidence": [
         "apps/editor/core/BalanceOps.cpp",
-        "apps/editor/core/BalanceProfileOps.h",
+        "apps/editor/core/FledgeOps.cpp",
         "tools/balance/curve.py"
       ]
     },

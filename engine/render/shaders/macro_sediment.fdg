@@ -1,0 +1,58 @@
+// Sand and earth from afar: three neighbouring sites of an equilateral lattice choose independent places of the texture, so its repeats do not
+// show. All pictures of a material use the same sites. Squared barycentric weights go over the edges of the triangles without a step and keep
+// small stones as they are.
+
+use macro_look
+
+struct Chart {
+	first: vec4 // where the site reads, and how it is turned
+	second: vec4
+	third: vec4
+	weight: vec3
+	amount: float
+}
+
+fn turned(v: vec2, cs: vec2) -> vec2 { return vec2(cs.x*v.x-cs.y*v.y, cs.y*v.x+cs.x*v.y) }
+
+fn site(uv: vec2, cell: ivec2, seed: u32) -> vec4 {
+	let h = macro_look.mix32((seed^(u32(cell.x)*2654435769))^(u32(cell.y)*2246822507))
+	// Quarter turns allow the exact inverse for normals.
+	let turn = h>>30
+	var cs = vec2(0.0, -1.0)
+	if turn==0 { cs = vec2(1.0, 0.0) }
+	if turn==1 { cs = vec2(0.0, 1.0) }
+	if turn==2 { cs = vec2(-1.0, 0.0) }
+	return vec4(turned(uv, cs)+vec2(float(h&32767), float((h>>15)&32767))/32768.0, cs)
+}
+
+fn chart(uv: vec2, du: vec2, dv: vec2, seed: u32) -> Chart {
+	var on = Chart { first: vec4(0.0), second: vec4(0.0), third: vec4(0.0), weight: vec3(0.0), amount: 0.0 }
+	let footprint = max(length(du), length(dv))
+	// Back to the coordinates of the author before the relief shows, and when a whole repeat falls into a pixel.
+	let amount = smoothstep(0.0015, 0.008, footprint)*(1.0-smoothstep(0.45, 1.0, footprint))
+	if amount<=0.0||max(abs(uv.x), abs(uv.y))>262144.0 { return on }
+	on.amount = amount
+	let grid = vec2(uv.x-0.577350269*uv.y, 1.154700538*uv.y)*2.1
+	let cell = ivec2(floor(grid))
+	var f = fract(grid)
+	let upper = f.x+f.y>1.0
+	if upper { f = 1.0-f }
+	let corner = select(cell, cell+ivec2(1, 1), upper)
+	let step_sign = select(1, -1, upper)
+	let w = vec3(1.0-f.x-f.y, f.x, f.y)*vec3(1.0-f.x-f.y, f.x, f.y)
+	on.weight = w/dot(w, vec3(1.0))
+	on.first = site(uv, corner, seed)
+	on.second = site(uv, corner+ivec2(step_sign, 0), seed)
+	on.third = site(uv, corner+ivec2(0, step_sign), seed)
+	return on
+}
+
+fn read_site(map: texture2d, smooth_map: sampler, at: vec4, x: vec2, y: vec2, is_normal: bool) -> vec4 {
+	let found = sample_grad(map, smooth_map, at.xy, turned(x, at.zw), turned(y, at.zw))
+	if is_normal { return vec4(0.5+0.5*turned(2.0*found.xy-1.0, vec2(at.z, -at.w)), found.zw) }
+	return found
+}
+
+fn read(map: texture2d, smooth_map: sampler, on: Chart, x: vec2, y: vec2, is_normal: bool) -> vec4 {
+	return on.weight.x*read_site(map, smooth_map, on.first, x, y, is_normal)+on.weight.y*read_site(map, smooth_map, on.second, x, y, is_normal)+on.weight.z*read_site(map, smooth_map, on.third, x, y, is_normal)
+}

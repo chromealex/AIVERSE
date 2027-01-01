@@ -1,0 +1,37 @@
+use fs
+use game/community_session as session
+use game/gather_views as views
+use game/match_run as run
+use game_data as data
+use process
+
+fn _read(name:str) -> str! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/universal_ai_gather/"+name
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+test "gather views expose progress locally without disclosing it in spectator snapshots" {
+	let rules = data.parse(_read("rules.json")?)?
+	let level = _read("maps/gather.json")?
+	for enabled in [true,false] {
+		if !enabled {
+			let row = data.member(rules,"nativeModules").items[0]
+			data.put(data.member(data.member(row,"config"),"actors").items[0],"definition",data.number_of(1))
+			data.put(row,"config",data.without(data.member(row,"config"),"community"))
+		}
+		let s = session.start(data.write(rules),level,29,20,2)?
+		let r = s.played.run
+		assert run.step(r)&&run.step(r)
+		let before = run.checksum(r)
+		let a = data.new_object()
+		let b = data.new_object()
+		views.inspect_components(s,s.played.placed[2],a,b)
+		assert data.has_name(a,"GatherProgress")&&data.has_name(b,"GatherProgress")
+		assert data.has_name(a,"CommunitySociety")==enabled
+		assert views.view_snapshot(s,2).kind==data.NOTHING
+		let public_ = views.view_snapshot(s,1)
+		assert (public_.kind==data.OBJECT)==enabled
+		assert !contains(data.write(public_),"GatherProgress")&&!contains(data.write(public_),"CommunityEvidence")
+		assert run.checksum(r)==before
+	}
+}

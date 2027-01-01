@@ -1,0 +1,247 @@
+// What stands in for a cloud of soft points where something solid is needed, to walk on or to hit: the highest top in each cell of a grid seen
+// from above, and a mesh of it. And the light that a cloud gives to a place inside of it. The shaders are cells() and light() in splats.fdg.
+// GPU-TWIN: engine/compute/shaders/splats.fdg
+use splat_cloud
+
+const SOURCE = 12 // numbers of a point for the shaders: place and cover, turn, size, each 4 numbers
+const LANES = 4096 // sums of light that are kept apart, so that all processors add in the same order
+const LIGHT = 16 // numbers of a sum
+const _PI: f32 = 3.14159265358979
+
+fn sources(c: splat_cloud.Cloud, out: [f32]) {
+	let places = c.places
+	let sizes = c.sizes
+	let turns = c.turns
+	let covers = c.covers
+	let size = splat_cloud.size_at(c, 0)
+	let turn = splat_cloud.turn_at(c, 0)
+	let cover = splat_cloud.cover_at(c, 0)
+	for i in 0..c.count {
+		out[i*SOURCE] = places[i*3]
+		out[i*SOURCE+1] = places[i*3+1]
+		out[i*SOURCE+2] = places[i*3+2]
+		out[i*SOURCE+3] = covers[cover+i]
+		out[i*SOURCE+4] = turns[turn+i*4]
+		out[i*SOURCE+5] = turns[turn+i*4+1]
+		out[i*SOURCE+6] = turns[turn+i*4+2]
+		out[i*SOURCE+7] = turns[turn+i*4+3]
+		out[i*SOURCE+8] = sizes[size+i*3]
+		out[i*SOURCE+9] = sizes[size+i*3+1]
+		out[i*SOURCE+10] = sizes[size+i*3+2]
+		out[i*SOURCE+11] = 0.0
+	}
+}
+
+// The grid: where its corner is, how large a cell, the lowest height, and how many cells. None: no points, or more cells than wanted.
+value struct SplatGrid {
+	x, z, cell, low: f32
+	wide, deep: int
+}
+
+fn grid(c: splat_cloud.Cloud, cell: f32, most: long) -> SplatGrid {
+	let none_yet = SplatGrid { x: 0.0, z: 0.0, cell: cell, low: 0.0, wide: 0, deep: 0 }
+	if c.count==0||!(cell>0.0) { return none_yet }
+	let box = splat_cloud.bounds(c)
+	// On multiples of the size, so that grids of one scan fit onto each other.
+	let size = f64(cell)
+	let x = f32(floor(f64(box.low.x)/size)*size)
+	let z = f32(floor(f64(box.low.z)/size)*size)
+	let wide = floor(f64(box.high.x-x)/size)+1.0
+	let far = floor(f64(box.high.z-z)/size)+1.0
+	if !(wide*far<=f64(most)) { return none_yet }
+	return SplatGrid { x: x, z: z, cell: cell, low: box.low.y, wide: int(wide), deep: int(far) }
+}
+
+// Lets each point that covers at least `cover` raise its cell: tops in millimetres above the lowest, from 1, and how many points there are.
+fn cells(n: [f32], g: SplatGrid, by, cover, up: f32, tops, counts: [int]) {
+	let wide = f32(g.wide)
+	let far = f32(g.deep)
+	for i in 0..len(n)/SOURCE {
+		if !(n[i*SOURCE+3]>=cover) { continue }
+		let x = (n[i*SOURCE]-g.x)*by
+		let z = (n[i*SOURCE+2]-g.z)*by
+		if !(x>=0.0&&z>=0.0&&x<wide&&z<far) { continue }
+		let a = n[i*SOURCE+4]
+		let b = n[i*SOURCE+5]
+		let c = n[i*SOURCE+6]
+		let w = n[i*SOURCE+7]
+		let whole = a*a+b*b+c*c+w*w
+		if !(whole>0.0) { continue }
+		let r0 = 2.0*(a*b+w*c)/whole*n[i*SOURCE+8]
+		let r1 = (1.0-2.0*(a*a+c*c)/whole)*n[i*SOURCE+9]
+		let r2 = 2.0*(b*c-w*a)/whole*n[i*SOURCE+10]
+		let high = sqrt(r0*r0+r1*r1+r2*r2)
+		let top = (n[i*SOURCE+1]+up*high-g.low)*1000.0+0.5
+		let cell = int(z)*g.wide+int(x)
+		tops[cell] = max(tops[cell], int(min(max(top, 0.0), 2.0e9))+1)
+		counts[cell] += 1
+	}
+}
+
+// Without the cells of fewer than `least` points: these float in the air.
+fn settle(tops, counts: [int], least: long) {
+	for i in 0..len(tops) { if long(counts[i])<least { tops[i] = 0 } }
+}
+
+// Faces of four corners: a top for each cell and walls down to the next one.
+fn mesh(g: SplatGrid, tops: [int]) -> [f32] {
+	// The height of each cell, with one cell more around the grid.
+	let row = g.wide+2
+	let heights: [f32] = array(row*(g.deep+2), g.low)
+	for z in 0..g.deep {
+		for x in 0..g.wide {
+			let top = tops[z*g.wide+x]
+			let height = g.low+f32(top-1)*0.001
+			heights[(z+1)*row+1+x] = top==0 ? g.low : height
+		}
+	}
+	let m: [f32] = array(_faces(g, tops, heights)*_FACE, 0.0)
+	var to = 0
+	for z in 0..g.deep {
+		let z0 = g.z+f32(z)*g.cell
+		let z1 = z0+g.cell
+		for x in 0..g.wide {
+			if tops[z*g.wide+x]==0 { continue }
+			let x0 = g.x+f32(x)*g.cell
+			let x1 = x0+g.cell
+			let at = (z+1)*row+1+x
+			let y = heights[at]
+			to = _face(m, to, x0, y, z0, x0, z1, y, x1, z1, x1, z0)
+			to = _wall(m, to, heights[at-1], y, x0, z0, x0, z1)
+			to = _wall(m, to, heights[at+1], y, x1, z1, x1, z0)
+			to = _wall(m, to, heights[at-row], y, x1, z0, x0, z0)
+			to = _wall(m, to, heights[at+row], y, x0, z1, x1, z1)
+		}
+	}
+	return m
+}
+
+const _FACE = 12 // numbers of four corners
+
+fn _faces(g: SplatGrid, tops: [int], heights: [f32]) -> int {
+	let row = g.wide+2
+	var faces = 0
+	for z in 0..g.deep {
+		let first = (z+1)*row+1
+		let from = z*g.wide
+		for x in 0..g.wide {
+			let y = heights[first+x]
+			let walls = (heights[first+x-1]<y ? 1 : 0)+(heights[first+x+1]<y ? 1 : 0)+(heights[first+x-row]<y ? 1 : 0)+(heights[first+x+row]<y ? 1 : 0)
+			faces += tops[from+x]==0 ? 0 : 1+walls
+		}
+	}
+	return faces
+}
+
+// These two give where the next face goes.
+fn _wall(m: [f32], to: int, low, high, x0, z0, x1, z1: f32) -> int {
+	return low<high ? _face(m, to, x0, low, z0, x1, z1, high, x1, z1, x0, z0) : to
+}
+
+// Four corners: two at the height `low`, two at `high`.
+fn _face(m: [f32], to: int, x0, low, z0, x1, z1, high, x2, z2, x3, z3: f32) -> int {
+	m[to] = x0
+	m[to+1] = low
+	m[to+2] = z0
+	m[to+3] = x1
+	m[to+4] = low
+	m[to+5] = z1
+	m[to+6] = x2
+	m[to+7] = high
+	m[to+8] = z2
+	m[to+9] = x3
+	m[to+10] = high
+	m[to+11] = z3
+	return to+_FACE
+}
+
+// The two triangles of each face.
+fn corners(out: [int]) {
+	for i in 0..len(out)/6 {
+		let to = i*6
+		let first = i*4
+		out[to] = first
+		out[to+1] = first+1
+		out[to+2] = first+2
+		out[to+3] = first
+		out[to+4] = first+2
+		out[to+5] = first+3
+	}
+}
+
+// The colour of each point as light, red, green, blue and 0: the colour from all sides, squared.
+fn colours(c: splat_cloud.Cloud, out: [f32]) {
+	let from = splat_cloud.colour_at(c, 0)
+	let n = c.colours
+	for i in 0..c.count {
+		let r = _shade(n[from+i*3])
+		let g = _shade(n[from+i*3+1])
+		let b = _shade(n[from+i*3+2])
+		out[i*4] = r*r
+		out[i*4+1] = g*g
+		out[i*4+2] = b*b
+		out[i*4+3] = 0.0
+	}
+}
+
+fn _shade(n: f32) -> f32 {
+	let v = 0.5+splat_cloud.COLOUR*n
+	return v<0.0 ? 0.0 : v>1.0 ? 1.0 : v
+}
+
+// The light at a place from all sides and along x, y and z, in lanes: lane i has points i, i+lanes and so on.
+fn light(n, shades: [f32], count: int, place: vec3, lanes: int, out: [f32]) {
+	for k in 0..lanes*LIGHT { out[k] = 0.0 }
+	var first = 0
+	while first<count { // one point of each lane, so that the points are read one after another
+		let end = min(lanes, count-first)
+		for lane in 0..end {
+			let d = vec3(n[first*SOURCE+lane*SOURCE], n[first*SOURCE+lane*SOURCE+1], n[first*SOURCE+lane*SOURCE+2])-place
+			let far = dot(d, d)
+			if !(far>1e-8) { continue }
+			let r = (n[first*SOURCE+lane*SOURCE+8]+n[first*SOURCE+lane*SOURCE+9]+n[first*SOURCE+lane*SOURCE+10])*0.3333333432674408
+			let part = min(n[first*SOURCE+lane*SOURCE+3]*_PI*r*r/far, 2.0*_PI)
+			let way = d*(1.0/sqrt(far))
+			let red = shades[first*4+lane*4]*part
+			let green = shades[first*4+lane*4+1]*part
+			let blue = shades[first*4+lane*4+2]*part
+			out[lane*LIGHT] += red
+			out[lane*LIGHT+1] += green
+			out[lane*LIGHT+2] += blue
+			out[lane*LIGHT+3] += part
+			out[lane*LIGHT+4] += red*way.x
+			out[lane*LIGHT+5] += green*way.x
+			out[lane*LIGHT+6] += blue*way.x
+			out[lane*LIGHT+8] += red*way.y
+			out[lane*LIGHT+9] += green*way.y
+			out[lane*LIGHT+10] += blue*way.y
+			out[lane*LIGHT+12] += red*way.z
+			out[lane*LIGHT+13] += green*way.z
+			out[lane*LIGHT+14] += blue*way.z
+		}
+		first += lanes
+	}
+}
+
+// The 12 numbers of a place in a light map (red, green and blue from all sides, then along x, y and z) out of the lanes, into `out`. How much of
+// the ball around the place the points cover, 4 pi for all; points that hide each other are counted more than once, and then the light is less.
+fn sum(lanes: [f32], count: int, out: [f32]) -> f32 {
+	let m: [f64] = array(LIGHT, 0.0)
+	for i in 0..count { for k in 0..LIGHT { m[k] += f64(lanes[i*LIGHT+k]) } }
+	let whole = 4.0*3.14159265358979323846
+	let by = m[3]>whole ? whole/m[3] : 1.0
+	for k in 0..3 {
+		out[k] = f32(m[k]*by/4.0)
+		for side in 1..4 { out[side*3+k] = f32(m[side*4+k]*by/2.0) }
+	}
+	return f32(m[3])
+}
+
+// How much light falls on a surface that looks along `side`, out of the 12 numbers.
+fn on(n: [f32], side: vec3) -> vec3 {
+	let all = vec3(n[0], n[1], n[2])
+	let x = vec3(n[3], n[4], n[5])
+	let y = vec3(n[6], n[7], n[8])
+	let z = vec3(n[9], n[10], n[11])
+	return max(all+x*side.x+y*side.y+z*side.z, vec3(0.0))
+}

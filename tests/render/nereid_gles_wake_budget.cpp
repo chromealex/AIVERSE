@@ -1,5 +1,5 @@
-// Direct GPU execution of the same GLSL weight helper used by kLitFS.
-#include "engine/render/NereidWakeBudgetShaders.h"
+// Direct GPU execution of the same GLSL weight helper used by lit.fdg.
+#include "engine/render/shaders/generated/lit.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <array>
@@ -25,9 +25,10 @@ int main(){
     auto surface=eglCreatePbufferSurface(display,config,size);auto context=eglCreateContext(display,config,EGL_NO_CONTEXT,version);
     require(surface!=EGL_NO_SURFACE&&context!=EGL_NO_CONTEXT&&eglMakeCurrent(display,surface,surface,context),"EGL context");
     const auto vs=compile(GL_VERTEX_SHADER,"#version 300 es\nvoid main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.0-1.0,0,1);}");
-    const std::string fs=std::string("#version 300 es\nprecision highp float;precision highp int;\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_OPTICS_LOD 1\n")+
-        NEMI_GLSL_NEREID_WAKE_BUDGET+
-        "uniform float footprint;uniform int taps;out vec4 color;void main(){int i=int(gl_FragCoord.x);float w=i<taps?nereidWakeTapWeight(i,taps,nereidWakeBudgetBlend(footprint,taps)):0.0;color=vec4(w/4.0,w>0.0?1.0:0.0,0,1);}";
+    const std::string lit=nemi::render::lit::whole::kFragment; // its functions, with another main
+    const std::string fs=std::string("#version 300 es\nprecision highp float;precision highp int;\n#define NEMI_MOBILE_SINGLE_COMPARE 1\n#define NEMI_NEREID_OPTICS_LOD 1\n#define NEMI_HDR 0\n")+
+        lit.substr(0,lit.find("void main()"))+
+        "uniform float footprint;uniform int taps;void main(){int i=int(gl_FragCoord.x);float w=i<taps?place_weight(i,taps,fewer_places(footprint,taps)):0.0;_fs2p_location0=vec4(w/4.0,w>0.0?1.0:0.0,0,1);}";
     const auto frag=compile(GL_FRAGMENT_SHADER,fs);GLuint p=glCreateProgram();glAttachShader(p,vs);glAttachShader(p,frag);glLinkProgram(p);
     GLint linked=0;glGetProgramiv(p,GL_LINK_STATUS,&linked);require(linked,"link helper probe");
     glUseProgram(p);glDisable(GL_DITHER);glViewport(0,0,16,1);

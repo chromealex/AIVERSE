@@ -1,0 +1,16 @@
+// What the formulas of texture graphs call (engine/render/graph/TextureGraphCustomCompute.h; its evaluate() is the CPU side).
+// shaders.py: functions
+
+fn formula_divide(a, b: float) -> float { return a/select(max(b, 0.001), -max(-b, 0.001), b<0.0) }
+
+fn formula_mix(a, b, t: float) -> float { return a+(b-a)*t }
+
+fn formula_root(a: float) -> float { return sqrt(max(a, 0.0)) }
+
+// A coordinate of a texture that repeats or ends at its edge.
+fn formula_address(v: float, repeats: bool) -> float { return select(clamp(v, 0.0, 1.0), fract(v), repeats) }
+
+fn formula_wrapped(x, n: int, repeats: bool) -> int { return select(clamp(x, 0, n-1), ((x%n)+n)%n, repeats) }
+
+// The place of a texel in a buffer of n rows.
+fn formula_index(x, y: int, n: u32, repeats: bool) -> u32 { return u32(formula_wrapped(y, int(n), repeats))*n+u32(formula_wrapped(x, int(n), repeats)) }

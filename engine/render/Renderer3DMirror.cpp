@@ -6,7 +6,7 @@
 // Generic for any orientation (walls, ceilings, floors); water keeps its own path
 // (Renderer3DReflect.cpp). Only explicitly registered checked custom opaque mirror sources are mirrored.
 #include "Renderer3D.h"
-#include "PlanarMirrorShaders.h"
+#include "shaders/generated/planar_mirror.h"
 #include <chrono>
 #include <cstring>
 
@@ -23,9 +23,9 @@ bool PlanarMirrorPass::init(Renderer3D& r) {
     if (mirrorInitTried_ || !r.dev_) return false;
     mirrorInitTried_ = true;
     gfx::ShaderDesc sd;
-    sd.glslVertex = planar_mirror_shader::kVertex;
-    sd.glslFragment = planar_mirror_shader::kFragment;
-    sd.msl = planar_mirror_shader::kMetal;
+    sd.glslVertex = planar_mirror::kVertex;
+    sd.glslFragment = planar_mirror::kFragment;
+    sd.msl = planar_mirror::kMetal;
     sd.textureSlots = 2;
     sd.uniformSlots = 1;
     sd.label = "planar mirror surface";

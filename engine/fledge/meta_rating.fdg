@@ -1,0 +1,95 @@
+// Skill of players from the results of their games: Elo and Glicko-2 (Glickman, "Example of the Glicko-2 system").
+// For servers. The numbers are ordinary f64, so no simulation that must be equal on every machine may use them.
+
+use math
+
+struct Rating {
+	value: f64
+	deviation: f64
+	volatility: f64
+}
+
+// One game against an opponent: `score` 1 won, 0.5 drawn, 0 lost.
+struct Game {
+	opponent: f64
+	deviation: f64
+	score: f64
+}
+
+const SCALE = 173.7178
+
+fn _clamp(x, low, high: f64) -> f64 = x<low ? low : x>high ? high : x
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn elo(rating, opponent, score, k: f64) -> f64! {
+	if !_finite(rating)||!_finite(opponent)||!(score>=0.0&&score<=1.0&&k>0.0&&k<=10000.0) { fail("invalid rating input or convergence") }
+	return rating+k*(score-1.0/(1.0+math.pow(10.0, _clamp((opponent-rating)/400.0, -50.0, 50.0))))
+}
+
+fn _g(phi: f64) -> f64 = 1.0/math.sqrt(1.0+3.0*phi*phi/(math.PI*math.PI))
+
+fn _expected(mu, other, phi: f64) -> f64 = _clamp(1.0/(1.0+math.exp(_clamp(-_g(phi)*(mu-other), -50.0, 50.0))), 1e-15, 1.0-1e-15)
+
+// How good a guess of the volatility is; `s` is phi squared, `d` delta squared.
+fn _fit(x, start, s, d, variance, tau: f64) -> f64 {
+	let e = math.exp(x)
+	let den = s+variance+e
+	return e*(d-s-variance-e)/(2.0*den*den)-(x-start)/(tau*tau)
+}
+
+// The rating after all games of one period; without games only the doubt about it grows.
+fn glicko2(p: Rating, games: [Game], tau: f64) -> Rating! {
+	let wrong = "invalid rating input or convergence"
+	if !_finite(p.value)||!(p.deviation>0.0&&p.deviation<=1000000.0&&p.volatility>0.0&&p.volatility<=10.0&&tau>=0.01&&tau<=2.0)||len(games)>10000 { fail(wrong) }
+	let mu = (p.value-1500.0)/SCALE
+	let phi = p.deviation/SCALE
+	let s = phi*phi
+	if len(games)==0 { return Rating { value: p.value, deviation: SCALE*math.sqrt(s+p.volatility*p.volatility), volatility: p.volatility } }
+	var inverse = 0.0
+	var total = 0.0
+	for m in games {
+		if !_finite(m.opponent)||!(m.deviation>0.0&&m.deviation<=1000000.0&&m.score>=0.0&&m.score<=1.0) { fail(wrong) }
+		let other = m.deviation/SCALE
+		let g = _g(other)
+		let e = _expected(mu, (m.opponent-1500.0)/SCALE, other)
+		inverse += g*g*e*(1.0-e)
+		total += g*(m.score-e)
+	}
+	if !(inverse>0.0&&_finite(inverse)) { fail(wrong) }
+	let variance = 1.0/inverse
+	let d = variance*total*(variance*total)
+	let start = math.log(p.volatility*p.volatility)
+	var a = start
+	var b = 0.0
+	if d>s+variance {
+		b = math.log(d-s-variance)
+	} else {
+		var k = 1
+		while k<10000&&_fit(start-f64(k)*tau, start, s, d, variance, tau)<0.0 { k += 1 }
+		if k>=10000 { fail(wrong) }
+		b = start-f64(k)*tau
+	}
+	var at_a = _fit(a, start, s, d, variance, tau)
+	var at_b = _fit(b, start, s, d, variance, tau)
+	var rounds = 0
+	while abs(b-a)>0.000001 {
+		rounds += 1
+		if rounds>=1000||!_finite(at_a)||!_finite(at_b)||at_b==at_a { fail(wrong) }
+		let c = a+(a-b)*at_a/(at_b-at_a)
+		let at_c = _fit(c, start, s, d, variance, tau)
+		if at_c*at_b<=0.0 {
+			a = b
+			at_a = at_b
+		} else {
+			at_a /= 2.0
+		}
+		b = c
+		at_b = at_c
+	}
+	let sigma = math.exp(a/2.0)
+	let next = 1.0/math.sqrt(1.0/(s+sigma*sigma)+1.0/variance)
+	let out = Rating { value: SCALE*(mu+next*next*total)+1500.0, deviation: SCALE*next, volatility: sigma }
+	if !_finite(out.value)||!_finite(out.deviation)||!_finite(sigma) { fail(wrong) }
+	return out
+}

@@ -1,0 +1,496 @@
+// What dead trees give back to the ground, the plants and the water (engine/world/TerraWeaveForestDeadwood.h, ...NutrientCycle.h and
+// ...MicroNutrients.h). A log rots a little every tick: a part of it goes into the soil of its 32 m cell, the rest into the air. Plants take
+// food out of the soil, rain washes it into the water, and the water carries it on, over cells of 32 m or of 4 m.
+//
+// All of it is counted in whole units of matter. None is lost or made: logs, soil, water and what has gone (`book`) always add up to what the
+// logs had when they fell.
+//
+// GPU-TWIN: exempt. Some hundreds of logs and cells every few seconds, one after the other.
+use plant_soil
+use lattice
+use trees
+
+// The order of fields is that of ForestDeadwoodRecord, which is read in place.
+value struct DeadLog {
+	id: plant_soil.PlantId
+	x, z: long // cm
+	made, seen: u64 // ticks
+	left, first: u64
+	rate: u32 // units in 1000 ticks
+	food: u32 // of 1000 units; the rest goes into the air
+	rots, feeds: u16 // what is not yet a whole unit, in thousandths
+	fell: bool
+}
+
+value struct SoilFood {
+	x, z: long // cells of 32 m
+	units: u64
+}
+
+// Water is counted for each body of water by itself. In cells of 32 m the body is 0.
+value struct WaterFood {
+	body: u64
+	x, z: long
+	units: u64
+}
+
+// The weather over a cell of soil, or the water in a cell of water.
+value struct FoodPlace {
+	body: u64 // of water; 0: none
+	rain, damp: int // of 1000
+	under: int // 0: dry
+	vx, vz: int // current, cm/s
+	hunger: int // units that plants want
+}
+
+// Where a caller sends the water of a cell. `speed` below 0: nowhere.
+value struct FoodWay {
+	x, z: long
+	speed: int
+}
+
+// One water that runs into another. The order of fields is that of ForestNutrientJunctionLink.
+value struct FoodLink {
+	key: u64
+	x, z, to_x, to_z: long
+	body, to_body: u64
+	most: u32
+}
+
+value struct FoodRules {
+	soils, waters, links: int // looked at in one step
+	eaten, washed, carried: int // units of a cell in one step
+	least: int // current that carries, cm/s
+	fine: bool // water in cells of 4 m, each with the name of its body
+	routed: bool // the caller says where water goes
+}
+
+value struct WoodWeather {
+	warm: int // hundredths of a degree
+	damp: int // of 1000
+}
+
+const CELL = 3200
+const FINE_CELL = 400
+const MOST = 65536 // logs, and cells of each kind
+
+// The numbers in `book`.
+const ALL = 0 // what the logs had
+const AIR = 1
+const CUT = 2 // carried away by players
+const EATEN = 3
+const LEFT_WORLD = 4 // out of the world with the water
+const WASHED = 5 // from soil to water, only to know
+const NEXT_LOG = 6
+const NEXT_SOIL = 7
+const NEXT_WATER = 8
+const BOOK = 9
+
+// What a step gives back.
+const FINE = 0
+const BAD = 1
+const TOO_MANY = 2
+const TOO_MUCH = 3
+const TOO_LATE = 4 // more ticks since the last step than allowed
+
+fn _full() -> u64 = unchecked(u64(-1))
+
+fn _before(ax, az, bx, bz: long) -> bool = ax<bx||ax==bx&&az<bz
+
+fn _plant_before(a, b: plant_soil.PlantId) -> bool = a.species<b.species||a.species==b.species&&a.key<b.key
+
+fn _in_world(x, z: long, cell: int) -> bool {
+	let edge = plant_soil.FIELD/cell
+	return x>-edge&&x<edge&&z>-edge&&z<edge
+}
+
+fn _good_cells(cells: [SoilFood], may_be_empty: bool) -> bool {
+	let edge = plant_soil.FIELD/CELL+1
+	for i in 0..len(cells) {
+		let c = cells[i]
+		if abs(c.x)>edge||abs(c.z)>edge||!may_be_empty&&c.units==0 { return false }
+		if i>0&&!_before(cells[i-1].x, cells[i-1].z, c.x, c.z) { return false }
+	}
+	return true
+}
+
+// Whether logs and cells are in order and add up.
+fn check(logs: [DeadLog], soil, water: [SoilFood], fine: [WaterFood], book: [u64]) -> bool {
+	if max(max(len(logs), len(soil)), max(len(water), len(fine)))>MOST { return false }
+	// What is still to be found. It must never go below 0 and be 0 at the end.
+	let rest = [book[ALL]]
+	for k in AIR..WASHED { if !_take(rest, book[k]) { return false } }
+	for i in 0..len(logs) {
+		let l = logs[i]
+		if l.id.species==0||l.id.key==0||abs(l.x)>plant_soil.FIELD||abs(l.z)>plant_soil.FIELD||l.made>l.seen||l.first<l.left { return false }
+		if l.rate>1000000||l.food>1000||l.rots>999||l.feeds>999||i>0&&!_plant_before(logs[i-1].id, l.id) { return false }
+		if !_take(rest, l.left) { return false }
+	}
+	if !_good_cells(soil, true)||!_good_cells(water, false) { return false }
+	for c in soil { if !_take(rest, c.units) { return false } }
+	for c in water { if !_take(rest, c.units) { return false } }
+	for i in 0..len(fine) {
+		let c = fine[i]
+		if c.body==0||c.units==0||!_in_world(c.x, c.z, FINE_CELL)||i>0&&!_water_before(fine[i-1], c.body, c.x, c.z) { return false }
+		if !_take(rest, c.units) { return false }
+	}
+	return rest[0]==0
+}
+
+fn _take(rest: [u64], units: u64) -> bool {
+	if units>rest[0] { return false }
+	rest[0] -= units
+	return true
+}
+
+fn _water_before(a: WaterFood, body: u64, x, z: long) -> bool = a.body<body||a.body==body&&_before(a.x, a.z, x, z)
+
+// The first of n things in order that is not before the one searched for.
+fn _place(n: int, before: fn(int) -> bool) -> int {
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if before(mid) { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _soil_place(soil: [SoilFood], x, z: long) -> int = _place(len(soil), i => _before(soil[i].x, soil[i].z, x, z))
+
+fn _water_place(cells: [WaterFood], body: u64, x, z: long) -> int = _place(len(cells), i => _water_before(cells[i], body, x, z))
+
+// What the soil at x, z cm gives a plant, of 1000: `ground` of its own and at most 250 of dead wood.
+fn fertile(soil: [SoilFood], x, z: long, ground: int) -> int {
+	let cx = lattice.cell(x, CELL)
+	let cz = lattice.cell(z, CELL)
+	let i = _soil_place(soil, cx, cz)
+	if i==len(soil)||soil[i].x!=cx||soil[i].z!=cz { return ground }
+	return min(1000, ground+int(min(u64(250), soil[i].units/4)))
+}
+
+// The matter in a plant by the radius of its roots, cm.
+fn matter(radius: int, tree: bool) -> int = min(max(radius*(tree ? 24 : 5), 100), 200000)
+
+// How fast wood rots, of 1000; 1000 at 20 degrees and 700 of 1000 damp. -1: no such weather.
+fn rots(w: WoodWeather) -> int {
+	if w.warm<-8000||w.warm>7000||w.damp<0||w.damp>1000 { return -1 }
+	let warm = min(max(1000+(w.warm-2000)/25, 150), 1800)
+	let damp = min(max(1000+(w.damp-700)/2, 300), 1200)
+	return min(max((warm*damp+500)/1000, 50), 2200)
+}
+
+// What a step of rot did.
+const LOST = 0
+const FED = 1
+const GONE = 2 // logs with nothing left, their numbers are in `gone`
+const FAULT = 3 // FINE to TOO_LATE
+const ROT = 4
+
+// The logs of one step rot until `now`. Gives the soil after it.
+fn rot(logs: [DeadLog], soil: [SoilFood], book: [u64], now, latest: u64, weather: fn(int) -> WoodWeather, gone: [int], report: [u64]) -> [SoilFood] {
+	let out = copy(soil)
+	for i in 0..len(logs) {
+		let fault = _rot_one(logs, i, out, book, now, latest, weather, gone, report)
+		report[FAULT] = u64(fault)
+		if fault!=FINE { break }
+	}
+	return out
+}
+
+fn _rot_one(
+	logs: [DeadLog], i: int, soil: [SoilFood], book: [u64], now, latest: u64, weather: fn(int) -> WoodWeather, gone: [int], report: [u64]
+) -> int {
+	var l = logs[i]
+	if now<l.seen { return BAD }
+	let ticks = now-l.seen
+	if ticks>latest { return TOO_LATE }
+	l.seen = now
+	if l.left==0 {
+		logs[i] = l
+		return FINE
+	}
+	let speed = rots(weather(i))
+	if speed<0 { return BAD }
+	let parts = ticks*((u64(l.rate)*u64(speed)+500)/1000)+u64(l.rots)
+	let lost = min(l.left, parts/1000)
+	l.rots = int(parts%1000)
+	if lost==0 {
+		logs[i] = l
+		return FINE
+	}
+	l.left -= lost
+	let food = lost*u64(l.food)+u64(l.feeds)
+	l.feeds = int(food%1000)
+	if l.left==0 {
+		l.rots = 0
+		l.feeds = 0
+		gone[int(report[GONE])] = i
+		report[GONE] += 1
+	}
+	logs[i] = l
+	book[AIR] += lost-food/1000
+	report[LOST] += lost
+	report[FED] += food/1000
+	return food<1000||_feed(soil, lattice.cell(l.x, CELL), lattice.cell(l.z, CELL), food/1000) ? FINE : TOO_MANY
+}
+
+fn _feed(soil: [SoilFood], x, z: long, units: u64) -> bool {
+	let i = _soil_place(soil, x, z)
+	if i<len(soil)&&soil[i].x==x&&soil[i].z==z {
+		soil[i].units += units
+		return true
+	}
+	if len(soil)>=MOST { return false }
+	insert(soil, i, SoilFood { x, z, units })
+	return true
+}
+
+// The water of a step: how it was, what is in each cell now, what has left it, and the cells that got their first units in this step.
+struct _Water {
+	was: [WaterFood]
+	units, spent: [u64]
+	new: [WaterFood]
+}
+
+fn _is(c: WaterFood, body: u64, x, z: long) -> bool = c.body==body&&c.x==x&&c.z==z
+
+fn _pour(w: _Water, body: u64, x, z: long, units: u64) {
+	let i = _water_place(w.was, body, x, z)
+	if i<len(w.was)&&_is(w.was[i], body, x, z) {
+		w.units[i] += units
+		return
+	}
+	let k = _water_place(w.new, body, x, z)
+	if k<len(w.new)&&_is(w.new[k], body, x, z) { w.new[k].units += units } else { insert(w.new, k, WaterFood { body, x, z, units }) }
+}
+
+// Only what was there before the step can leave, so nothing goes through two cells in one step.
+fn _move(w: _Water, i: int, body: u64, x, z: long, units: u64) {
+	w.units[i] -= units
+	w.spent[i] += units
+	_pour(w, body, x, z, units)
+}
+
+// What a step of plants, rain and water did.
+const SOILS = 0
+const WATERS = 1
+const LINKS = 2
+const ATE = 3
+const WASHES = 4
+const CARRIED = 5
+const JOINED = 6 // went over links
+const SOIL_LEFT = 7 // cells
+const WRONG = 8 // FINE to TOO_MANY
+const FOOD = 9
+
+fn _good_place(p: FoodPlace, fine: bool) -> bool {
+	return p.rain>=0&&p.rain<=1000&&p.damp>=0&&p.damp<=1000&&p.under>=0&&p.under<=1000&&abs(p.vx)<=10000&&abs(p.vz)<=10000&&p.hunger>=0&&p.hunger<=1000000&&
+		!(fine&&p.under>0&&p.body==0)
+}
+
+fn _good_links(links: [FoodLink], fine: bool) -> bool {
+	let cell = fine ? FINE_CELL : CELL
+	for i in 0..len(links) {
+		let l = links[i]
+		if l.key==0||i>0&&l.key<=links[i-1].key||l.body==0||l.to_body==0||l.body==l.to_body||l.most>100000 { return false }
+		if !_in_world(l.x, l.z, cell)||!_in_world(l.to_x, l.to_z, cell)||!fine&&l.x==l.to_x&&l.z==l.to_z { return false }
+	}
+	return true
+}
+
+// One step: plants eat, rain washes food out of the soil, water carries it on and over the links. The soil is changed in place, the first
+// report[SOIL_LEFT] cells count. Gives the water after the step.
+fn feed(
+	soil: [SoilFood], water: [WaterFood], links: [FoodLink], r: FoodRules, book: [u64], now: u64, soil_at: fn(long, long) -> FoodPlace,
+	water_at: fn(long, long, u64) -> FoodPlace, way_of: fn(long, long, FoodPlace) -> FoodWay, report: [u64]
+) -> [WaterFood] {
+	report[WRONG] = u64(BAD)
+	if len(links)>(r.fine ? r.links : 256) {
+		report[WRONG] = u64(TOO_MANY)
+		return []
+	}
+	if !_good_links(links, r.fine) { return [] }
+	let n = len(water)
+	let w = _Water { was: water, units: map(water, c => c.units), spent: array(n, u64(0)), new: [] }
+	if !_eat_and_wash(w, soil, r, book, now, soil_at, water_at, report)||!_carry(w, r, book, water_at, way_of, report)||!_join(w, links, r, water_at, report) {
+		return []
+	}
+	let out = _after(w, r.fine, n>0 ? int(book[NEXT_WATER]) : -1, book)
+	report[WRONG] = u64(len(out)<=MOST ? FINE : r.fine ? TOO_MANY : BAD)
+	return out
+}
+
+fn _eat_and_wash(
+	w: _Water, soil: [SoilFood], r: FoodRules, book: [u64], now: u64, soil_at: fn(long, long) -> FoodPlace, water_at: fn(long, long, u64) -> FoodPlace,
+	report: [u64]
+) -> bool {
+	let n = len(soil)
+	if n==0 {
+		book[NEXT_SOIL] = 0
+		return true
+	}
+	let start = int(book[NEXT_SOIL]%u64(n))
+	let some = min(n, r.soils)
+	for k in 0..some {
+		let i = (start+k)%n
+		var s = soil[i]
+		let at = soil_at(s.x, s.z)
+		if !_good_place(at, false) { return false }
+		let eaten = min(s.units, u64(min(r.eaten, at.hunger)))
+		s.units -= eaten
+		book[EATEN] += eaten
+		report[ATE] += eaten
+		let wet = (at.rain*max(at.damp, at.under)+999)/1000
+		let washed = min(s.units, u64(long(r.washed)*wet/1000))
+		if washed>0 {
+			if washed>_full()-book[WASHED] { return false }
+			let to = r.fine ? _wet_cell(s, now, water_at) : WaterFood { body: 0, x: s.x, z: s.z, units: 1 }
+			if to.units>1 { return false }
+			if to.units==1 {
+				_pour(w, to.body, to.x, to.z, washed)
+				s.units -= washed
+				book[WASHED] += washed
+				report[WASHES] += washed
+			}
+		}
+		soil[i] = s
+	}
+	report[SOILS] = u64(some)
+	// Cells without food go. The next step begins with the cell after the last one of this step.
+	let next = (start+some)%n
+	var left = 0
+	var before = 0
+	for i in 0..n {
+		if soil[i].units==0 { continue }
+		if i<next { before += 1 }
+		soil[left] = soil[i]
+		left += 1
+	}
+	report[SOIL_LEFT] = u64(left)
+	book[NEXT_SOIL] = left==0 ? u64(0) : u64((r.fine ? before : next)%left)
+	return true
+}
+
+// The first of the 64 fine cells of a cell of soil that has water, beginning at one that changes from step to step. Its `units` are 1; 0: all are
+// dry, 2: the caller gave what cannot be.
+fn _wet_cell(s: SoilFood, now: u64, water_at: fn(long, long, u64) -> FoodPlace) -> WaterFood {
+	let seed = trees.mix(unchecked(u64(s.x))^unchecked(u64(s.z))*u64(0x9e3779b97f4a7c15)^now)
+	for k in 0..64 {
+		let slot = long(seed+u64(k)&63)
+		let x = s.x*8+(slot&7)
+		let z = s.z*8+(slot>>3)
+		let at = water_at(x, z, 0)
+		if !_good_place(at, true) { return WaterFood { body: 0, x, z, units: 2 } }
+		if at.under>0 { return WaterFood { body: at.body, x, z, units: _in_world(x, z, FINE_CELL) ? 1 : 2 } }
+	}
+	return WaterFood { body: 0, x: 0, z: 0, units: 0 }
+}
+
+fn _carry(w: _Water, r: FoodRules, book: [u64], water_at: fn(long, long, u64) -> FoodPlace, way_of: fn(long, long, FoodPlace) -> FoodWay, report: [u64]) -> bool {
+	let n = len(w.was)
+	if n==0 {
+		book[NEXT_WATER] = 0
+		return true
+	}
+	let start = int(book[NEXT_WATER]%u64(n))
+	let some = min(n, r.waters)
+	report[WATERS] = u64(some)
+	for k in 0..some {
+		let i = (start+k)%n
+		let c = w.was[i]
+		let at = water_at(c.x, c.z, c.body)
+		if !_good_place(at, r.fine) { return false }
+		if at.under==0||at.body==0||r.fine&&at.body!=c.body { continue }
+		let way = r.routed ? way_of(c.x, c.z, at) : _downstream(c, at)
+		if way.speed>10000 { return false }
+		if way.speed<=0||way.speed<r.least||way.x==c.x&&way.z==c.z||!_in_world(way.x, way.z, r.fine ? FINE_CELL : CELL) { continue }
+		let to = water_at(way.x, way.z, c.body)
+		if !_good_place(to, r.fine) { return false }
+		if to.under==0||to.body!=at.body { continue }
+		let units = min(c.units, u64(r.carried))*u64(min(way.speed, 100))/100
+		if units==0 { continue }
+		_move(w, i, c.body, way.x, way.z, units)
+		report[CARRIED] += units
+	}
+	book[NEXT_WATER] = u64((start+some)%n)
+	return true
+}
+
+fn _downstream(c: WaterFood, at: FoodPlace) -> FoodWay {
+	let ax = abs(at.vx)
+	let az = abs(at.vz)
+	return ax>=az ? FoodWay { x: c.x+(at.vx>0 ? 1 : -1), z: c.z, speed: ax } : FoodWay { x: c.x, z: c.z+(at.vz>0 ? 1 : -1), speed: az }
+}
+
+fn _join(w: _Water, links: [FoodLink], r: FoodRules, water_at: fn(long, long, u64) -> FoodPlace, report: [u64]) -> bool {
+	for k in 0..min(len(links), r.links) {
+		let l = links[k]
+		report[LINKS] += 1
+		if r.fine {
+			let from = water_at(l.x, l.z, l.body)
+			let to = water_at(l.to_x, l.to_z, l.to_body)
+			if !_good_place(from, true)||!_good_place(to, true) { return false }
+			if from.under==0||to.under==0||from.body!=l.body||to.body!=l.to_body { continue }
+		}
+		let body = r.fine ? l.body : u64(0)
+		let i = _water_place(w.was, body, l.x, l.z)
+		if i==len(w.was)||!_is(w.was[i], body, l.x, l.z) { continue }
+		let units = min(w.was[i].units-w.spent[i], u64(l.most))
+		if units==0 { continue }
+		_move(w, i, r.fine ? l.to_body : u64(0), l.to_x, l.to_z, units)
+		report[JOINED] += units
+	}
+	return true
+}
+
+// All cells with food in order. Where cells have names, the next step begins with the first one that is not before the old cell `next`.
+fn _after(w: _Water, fine: bool, next: int, book: [u64]) -> [WaterFood] {
+	let out: [WaterFood] = []
+	var k = 0
+	var at = 0
+	for i in 0..len(w.was)+1 {
+		while k<len(w.new)&&(i==len(w.was)||_water_before(w.new[k], w.was[i].body, w.was[i].x, w.was[i].z)) {
+			push(out, w.new[k])
+			k += 1
+		}
+		if i==next { at = len(out) }
+		if i==len(w.was)||w.units[i]==0 { continue }
+		var c = w.was[i]
+		c.units = w.units[i]
+		push(out, c)
+	}
+	if fine { book[NEXT_WATER] = at<len(out) ? u64(at) : u64(0) }
+	return out
+}
+
+test "a log rots into soil and air" {
+	let log = DeadLog { id: plant_soil.PlantId { key: 7, species: 1 }, x: -1, z: 0, made: 0, seen: 0, left: 1000, first: 1000, rate: 40, food: 300, rots: 0, feeds: 0, fell: true }
+	let logs = [log]
+	let book = array(BOOK, u64(0))
+	book[ALL] = 1000
+	assert check(logs, [], [], [], book)
+	let report = array(ROT, u64(0))
+	let mild: fn(int) -> WoodWeather = i => WoodWeather { warm: 2000, damp: 700 }
+	let soil = rot(logs, [], book, 10000, 100000, mild, [0], report)
+	assert report[LOST]==400&&report[FED]==120&&soil[0].x==-1&&soil[0].units==120&&check(logs, soil, [], [], book)
+	let more = rot(logs, soil, book, 90000, 100000, mild, [0], report)
+	assert report[GONE]==1&&more[0].units==300&&book[AIR]==700&&check(logs, more, [], [], book)
+	assert fertile(more, -5, 5, 500)==575
+}
+
+test "rain washes food into the water, and the water carries it on" {
+	let book = array(BOOK, u64(0))
+	book[ALL] = 1000
+	let soil = [SoilFood { x: 0, z: 0, units: 1000 }]
+	let rules = FoodRules { soils: 8, waters: 8, links: 4, eaten: 32, washed: 64, carried: 128, least: 4, fine: false, routed: false }
+	let at: fn(long, long) -> FoodPlace = (x, z) => FoodPlace { body: 5, rain: 1000, damp: 1000, under: 1000, vx: 50, vz: 0, hunger: 10 }
+	let there: fn(long, long, u64) -> FoodPlace = (x, z, body) => at(x, z)
+	let nowhere: fn(long, long, FoodPlace) -> FoodWay = (x, z, p) => FoodWay { x, z, speed: -1 }
+	let report = array(FOOD, u64(0))
+	let water = feed(soil, [], [], rules, book, 1, at, there, nowhere, report)
+	assert len(water)==1&&water[0].units==64&&soil[0].units==926
+	let next = feed(soil, water, [], rules, book, 2, at, there, nowhere, report)
+	assert len(next)==2&&next[1].x==1&&next[1].units==32&&next[0].units==96&&report[WRONG]==u64(FINE)
+	assert book[EATEN]==20
+}

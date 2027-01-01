@@ -3,7 +3,7 @@
   "id": "web-gpu-name",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp"
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp"
   ],
   "traits": {
     "editable": false,

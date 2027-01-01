@@ -1,0 +1,354 @@
+// The objects of the open map, the roads between them and its players. The host is apps/editor/core/MapOps.cpp.
+use amounts
+use game_data as data
+use map_ops
+use math
+use ops
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "map."+what, with)
+
+fn _member(x: data.Node, name: str) -> data.Node = data.member(x, name)
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _number(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn _exact(x: f32) -> data.Node = _number(str(f64(x)))
+
+fn _float(x: data.Node) -> f32 = x.kind==data.NUMBER ? f32(f64(x.text)) : f32(0.0)
+
+fn _short(x: data.Node) -> data.Node = _number(amounts.short(f64(x.text), 3))
+
+fn _changed(note, kind: str, value, answer: data.Node) -> data.Node {
+	let out = ops.result(answer)
+	data.put(out, kind, value)
+	data.put(out, "kind", data.text_of("map"))
+	return ops.noted(out, note)
+}
+
+// ---- objects
+
+// An object as an answer has it, from a row of the host.
+fn _shown(row: data.Node) -> data.Node {
+	let out = data.new_object()
+	for key in ["index", "id", "type", "owner", "x", "z", "garrison", "amount"] {
+		let x = _member(row, key)
+		if x.kind==data.NOTHING||(key=="id"&&x.text=="")||((key=="garrison"||key=="amount")&&f64(x.text)<0.0) { continue }
+		data.put(out, key, key=="x"||key=="z"||key=="amount" ? _short(x) : x)
+	}
+	return out
+}
+
+fn _cells(x, z: f32) -> data.Node {
+	let out = data.new_list()
+	for side in [x, z, x, z] { push(out.items, data.number_of(int(min(max(side, f32(-1.0e9)), f32(1.0e9))))) }
+	return out
+}
+
+fn _nearest(x: f32) -> f32 = f32(math.round(f64(x)))
+
+// The middle of a building with so many cells to a side.
+fn _on_grid(x: f32, cells: data.Node) -> f32 = ops.whole_of(cells, 0)%2!=0 ? floor(x)+f32(0.5) : _nearest(x)
+
+const _TURN: f32 = 2.39996
+
+fn _place(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "type", "")
+	let found = ops.answer(a)??data.nothing()
+	if len(ops.answers(a))==0 { return _ask("type", data.text_of(id)) }
+	if found.kind!=data.OBJECT { fail("unknown type '"+id+"' (see rules_list)") }
+	let count = int(min(max(ops.whole_param(a, "count", 1), long(1)), long(200)))
+	let spread = ops.has_param(a, "spread") ? _float(data.member(a.params, "spread")) : f32(1.2)
+	let left = _float(data.member(a.params, "x"))
+	let top = _float(data.member(a.params, "z"))
+	let first = int(_member(found, "objects").text)
+	let add = data.new_list()
+	let placed = data.new_list()
+	for k in 0..count {
+		let turn = f32(k)*_TURN
+		let away = count>1 ? spread*math.sqrt(f32(k)/f32(count))*f32(1.6) : f32(0.0)
+		var x = left+away*math.cos(turn)
+		var z = top+away*math.sin(turn)
+		if _member(found, "structure").text=="true" {
+			x = _on_grid(x, _member(found, "wide"))
+			z = _on_grid(z, _member(found, "high"))
+		}
+		let one = _object(["type", "owner", "x", "z"], [data.text_of(id), ops.whole_node(ops.whole_param(a, "owner", 0)), _exact(x), _exact(z)])
+		if ops.has_param(a, "id")&&count==1 { data.put(one, "id", data.text_of(ops.text_param(a, "id", ""))) }
+		if ops.has_param(a, "garrison") { data.put(one, "garrison", ops.whole_node(ops.whole_param(a, "garrison", 0))) }
+		if ops.has_param(a, "amount") { data.put(one, "amount", _exact(_float(data.member(a.params, "amount")))) }
+		push(add.items, one)
+		push(placed.items, _shown(ops.with_all(_object(["index"], [data.number_of(first+k)]), one)))
+	}
+	let name = data.text_in(found, "name", "")
+	let out = _object(["ok", "placed", "summary"], [
+		ops.truth(true),
+		placed,
+		data.text_of("Поставлен"+(count>1 ? $"о {count} ×" : "")+" "+name+$" в ({int(left)}, {int(top)})"),
+	])
+	let step = _changed("Объект "+name, "things", _object(["add"], [add]), out)
+	data.put(step, "cells", _cells(left, top))
+	return step
+}
+
+struct _Filter { kind: data.Node, owner: data.Node, rect: [f64] } // nothing for what does not matter
+
+fn _filter(a: ops.Ask) -> _Filter! {
+	let rect: [f64] = []
+	if ops.has_param(a, "rect") {
+		let s = map_ops.shape(a)?
+		for i in 0..4 { push(rect, f64(i<2 ? s.area[i] : s.area[i]+1)) }
+	}
+	let owner = ops.has_param(a, "owner") ? ops.whole_node(ops.whole_param(a, "owner", 0)) : data.nothing()
+	return _Filter { kind: ops.has_param(a, "type") ? data.text_of(ops.text_param(a, "type", "")) : data.nothing(), owner, rect }
+}
+
+fn _fits(row: data.Node, f: _Filter) -> bool {
+	if f.kind.kind!=data.NOTHING&&_member(row, "type").text!=f.kind.text { return false }
+	if f.owner.kind!=data.NOTHING&&_member(row, "owner").text!=f.owner.text { return false }
+	if len(f.rect)==0 { return true }
+	let x = f64(_member(row, "x").text)
+	let z = f64(_member(row, "z").text)
+	return x>=f.rect[0]&&x<=f.rect[2]&&z>=f.rect[1]&&z<=f.rect[3]
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	if len(ops.answers(a))==0 { return _ask("objects", data.new_object()) }
+	let f = _filter(a)?
+	let out = data.new_list()
+	for row in (ops.answer(a)??data.nothing()).items { if _fits(row, f) { push(out.items, _shown(row)) } }
+	return ops.result(_object(["entities"], [out]))
+}
+
+// The question for the one object that the parameters name.
+fn _one(a: ops.Ask) -> data.Node {
+	if ops.has_param(a, "id") { return _ask("objects", _object(["id"], [data.text_of(ops.text_param(a, "id", ""))])) }
+	return _ask("objects", _object(["index"], [ops.whole_node(ops.whole_param(a, "index", -1))]))
+}
+
+fn _found(a: ops.Ask) -> data.Node! {
+	let rows = (ops.answer(a)??data.nothing()).items
+	if len(rows)==0 { fail("entity not found (pass \"id\" or \"index\")") }
+	return rows[0]
+}
+
+fn _update(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _one(a) }
+	let row = _found(a)?
+	let given = data.member(a.params, "set")
+	if len(got)==1&&data.has_name(given, "type") { return _ask("type", data.text_of(data.text_in(given, "type", ""))) }
+	if len(got)==2&&got[1].kind!=data.OBJECT { fail("unknown type") }
+	let set = data.new_object()
+	for i in 0..len(given.names) {
+		let key = given.names[i]
+		let x = given.items[i]
+		let value = match key {
+			"type"|"id" => data.text_of(data.text_in(given, key, ""))
+			"owner"|"garrison" => ops.whole_node(ops.whole_of(x, 0))
+			"x"|"z"|"amount" => _exact(_float(x))
+			_ => x
+		}
+		data.put(set, key, value)
+	}
+	let now = _shown(ops.with_all(ops.with_all(data.new_object(), row), set))
+	let kind = data.text_in(now, "type", "")
+	let change = data.new_list()
+	push(change.items, _member(row, "index"))
+	push(change.items, set)
+	let all = data.new_list()
+	push(all.items, change)
+	let step = _changed("Изменён "+kind, "things", _object(["set"], [all]), _object(["ok", "entity", "summary"], [ops.truth(true), now, data.text_of("Изменён объект "+kind)]))
+	data.put(step, "cells", _cells(_float(_member(now, "x")), _float(_member(now, "z"))))
+	return step
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	let all = ops.flag_param(a, "all")
+	if len(ops.answers(a))==0 { return all ? _ask("objects", data.new_object()) : _one(a) }
+	let gone = data.new_list()
+	if all {
+		let f = _filter(a)?
+		let rows = (ops.answer(a)??data.nothing()).items
+		for i in 0..len(rows) {
+			let row = rows[len(rows)-1-i]
+			if _fits(row, f) { push(gone.items, _member(row, "index")) }
+		}
+	} else {
+		push(gone.items, _member(_found(a)?, "index"))
+	}
+	let text = $"Удалено объектов: {len(gone.items)}"
+	return _changed(text, "things", _object(["remove"], [gone]), _object(["ok", "removed", "summary"], [ops.truth(true), data.number_of(len(gone.items)), data.text_of(text)]))
+}
+
+fn _road(a: ops.Ask) -> data.Node! {
+	if let added = ops.answer(a) {
+		let text = added.text=="true" ? "Дорога добавлена" : "Дорога удалена"
+		let out = ops.result(_object(["ok", "added", "summary"], [ops.truth(true), added, data.text_of(text)]))
+		data.put(out, "kind", data.text_of("map"))
+		return ops.noted(out, text)
+	}
+	let ends = data.new_list()
+	for key in ["a", "b"] {
+		let x = data.member(a.params, key)
+		push(ends.items, x.kind==data.TEXT ? x : ops.whole_node(ops.whole_of(x, -1)))
+	}
+	return _ask("road", ends)
+}
+
+// ---- players
+
+const _MOST = 16
+
+fn _is_within(x: data.Node, most: f64) -> bool = x.kind==data.NUMBER&&f64(x.text)>=0.0&&f64(x.text)<=most
+
+// A start on the surface of a planet: {"body", "face", "x", "y"}.
+fn _check_start(start, sizes: data.Node) -> ! {
+	let size = _member(sizes, data.text_in(start, "body", ""))
+	if size.kind!=data.NUMBER||size.text=="0" { fail("Unknown starting surface") }
+	let face = _member(start, "face")
+	let most = f64(size.text)
+	if !_is_within(face, 5.0)||f64(face.text)!=floor(f64(face.text))||!_is_within(_member(start, "x"), most)||!_is_within(_member(start, "y"), most) {
+		fail("Invalid start on planet face")
+	}
+}
+
+fn _pair(list: [data.Node]) -> data.Node {
+	let out = data.new_list()
+	push(out.items, list[0])
+	push(out.items, list[1])
+	return out
+}
+
+fn _player_set(a: ops.Ask) -> data.Node! {
+	let n = ops.whole_param(a, "player", 0)
+	let now = _member(a.around, "map.players").items
+	if n<1||(n>len(now)&&n>_MOST) { fail("player out of range") }
+	let start = data.member(a.params, "start")
+	if start.kind==data.OBJECT { _check_start(start, _member(a.around, "map.surfaces"))? }
+	let ai = data.member(a.params, "ai")
+	if ops.has_param(a, "ai")&&len(ops.answers(a))==0 { return _ask("ai", ops.with_all(_object(["where"], [data.text_of($"players[{n-1}].ai")]), _object(["ai"], [ai]))) }
+	let list = data.new_list()
+	for x in now { push(list.items, x) }
+	while len(list.items)<n {
+		let next = len(list.items)+1
+		push(list.items, _object(["name", "team"], [data.text_of($"Player {next}"), data.number_of(next)]))
+	}
+	var player = ops.with_all(data.new_object(), list.items[int(n)-1])
+	for key in ["name", "faction"] { if ops.has_param(a, key) { data.put(player, key, data.text_of(ops.text_param(a, key, ""))) } }
+	if ops.has_param(a, "team") { data.put(player, "team", ops.whole_node(ops.whole_param(a, "team", 0))) }
+	if ops.has_param(a, "waves") { data.put(player, "waves", ops.truth(ops.flag_param(a, "waves"))) }
+	if ops.has_param(a, "start") {
+		player = data.without(player, "start")
+		if start.kind!=data.NOTHING { data.put(player, "start", start.kind==data.LIST&&len(start.items)>2 ? _pair(start.items) : start) }
+	}
+	if ops.has_param(a, "ai") {
+		player = data.without(player, "ai")
+		if ai.kind!=data.OBJECT||len(ai.names)>0 { data.put(player, "ai", ai) }
+	}
+	let given = data.member(a.params, "resources")
+	if given.kind==data.OBJECT { data.put(player, "resources", ops.with_all(ops.with_all(data.new_object(), _member(player, "resources")), given)) }
+	list.items[int(n)-1] = player
+	let name = data.text_in(player, "name", "")
+	return ops.map_part("players", list, [], "Игрок "+name, ops.done($"Игрок {n}: "+name))
+}
+
+fn _player_remove(a: ops.Ask) -> data.Node! {
+	let n = ops.whole_param(a, "player", 0)
+	let now = _member(a.around, "map.players").items
+	if n<1||n>len(now) { fail("player out of range") }
+	if len(ops.answers(a))==0 { return _ask("objects", data.new_object()) }
+	let list = data.new_list()
+	for i in 0..len(now) { if i!=n-1 { push(list.items, now[i]) } }
+	let set = data.new_list()
+	for row in (ops.answer(a)??data.nothing()).items {
+		let owner = ops.whole_of(_member(row, "owner"), 0)
+		if owner<n { continue }
+		let change = data.new_list()
+		push(change.items, _member(row, "index"))
+		push(change.items, _object(["owner"], [ops.whole_node(owner==n ? long(0) : owner-1)]))
+		push(set.items, change)
+	}
+	let out = ops.map_part("players", list, [], "Игрок удалён", ops.done($"Игрок {n} удалён"))
+	data.put(out, "things", _object(["set"], [set]))
+	return out
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "entity_place",
+			about: "Place objects of a type on the map. owner: 0 neutral, 1..N player, -1 hostile creeps. count > 1 places a "+
+				"cluster around x,z ('spread' radius).",
+			schema: @"{""properties"":{""type"":{""type"":""string""},""owner"":{""type"":""integer""},""x"":{""type"":""number""},"+
+				@"""z"":{""type"":""number""},""id"":{""type"":""string""},""garrison"":{""type"":""integer""},"+
+				@"""amount"":{""type"":""number""},""count"":{""type"":""integer""},""spread"":{""type"":""number""}},"+
+				@"""required"":[""type"",""x"",""z""]}",
+			needs: "",
+			run: _place,
+		},
+		ops.Op {
+			name: "entity_list",
+			about: "List objects on the open map (optionally filtered by type / owner / rect).",
+			schema: @"{""properties"":{""type"":{""type"":""string""},""owner"":{""type"":""integer""},""rect"":{""type"":""array"","+
+				@"""items"":{""type"":""number""}}}}",
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "entity_update",
+			about: "Change an object (by id or index): type, owner, x, z, id, garrison, amount; any other key is stored on the "+
+				"object (e.g. inventory {\"wood\": 20}, null removes).",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""index"":{""type"":""integer""},""set"":{""type"":""object""}},"+
+				@"""required"":[""set""]}",
+			needs: "",
+			run: _update,
+		},
+		ops.Op {
+			name: "entity_delete",
+			about: "Delete an object by id/index, or all objects matching type/owner/rect when 'all' is true.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""index"":{""type"":""integer""},""all"":{""type"":""boolean""},"+
+				@"""type"":{""type"":""string""},""owner"":{""type"":""integer""},""rect"":{""type"":""array"","+
+				@"""items"":{""type"":""number""}}}}",
+			needs: "",
+			run: _delete,
+		},
+		ops.Op {
+			name: "road_toggle",
+			about: "Add or remove a road between two objects (ids or indices) — Mushroom Wars style movement graph.",
+			schema: @"{""properties"":{""a"":{},""b"":{}},""required"":[""a"",""b""]}",
+			needs: "",
+			run: _road,
+		},
+		ops.Op {
+			name: "player_set",
+			about: "Change player N (1-based): name, team, faction, start [x,z] (faction start units spawn there) (on a planet: "+
+				"{body,face,x,y}) or null to clear it, waves (scripted side), resources {id: amount}, ai {preset: "+
+				"easy|normal|hard|rush|defender|economist, thinkTicks, aggression, any rules ai knob} for this slot's computer "+
+				"player ({} clears it).",
+			schema: @"{""properties"":{""player"":{""type"":""integer""},""name"":{""type"":""string""},"+
+				@"""team"":{""type"":""integer""},""faction"":{""type"":""string""},""start"":{""type"":[""array"",""object"","+
+				@"""null""],""items"":{""type"":""number""}},""waves"":{""type"":""boolean""},""resources"":{""type"":""object""},"+
+				@"""ai"":{""type"":""object""}},""required"":[""player""]}",
+			needs: "map.players map.surfaces",
+			run: _player_set,
+		},
+		ops.Op {
+			name: "player_remove",
+			about: "Remove player N (their objects become neutral).",
+			schema: @"{""properties"":{""player"":{""type"":""integer""}},""required"":[""player""]}",
+			needs: "map.players",
+			run: _player_remove,
+		},
+	]
+}
+
+test "a building stands on whole cells" {
+	assert _on_grid(f32(3.4), data.number_of(2))==f32(3.0)
+	assert _on_grid(f32(3.4), data.number_of(3))==f32(3.5)
+	assert _on_grid(f32(-2.5), data.number_of(2))==f32(-3.0)
+}

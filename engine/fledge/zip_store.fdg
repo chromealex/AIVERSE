@@ -1,0 +1,78 @@
+// Files that are packed already (pictures) in one ZIP, one after another as they are, with nothing about the computer that made it.
+use digests
+
+const _FILE = 0x04034b50
+const _ENTRY = 0x02014b50
+const _END = 0x06054b50
+const _DAY = 33 // 1980-01-01
+
+struct _Out { bytes: [u8], at: int }
+
+fn _put(o: _Out, n: long, size: int) {
+	for i in 0..size { o.bytes[o.at+i] = int((n>>(8*i))&255) }
+	o.at += size
+}
+
+fn _copy(o: _Out, from: [u8], first, size: int) {
+	let to = o.bytes
+	let at = o.at
+	for i in 0..size { to[at+i] = from[first+i] }
+	o.at += size
+}
+
+// What both records of a file have: the version, flags, no packing, the day, its sum, its size, the size of its name.
+fn _record(o: _Out, sum, size, name: long) {
+	_put(o, 20, 2)
+	_put(o, 0, 6)
+	_put(o, _DAY, 2)
+	_put(o, sum, 4)
+	_put(o, size, 4)
+	_put(o, size, 4)
+	_put(o, name, 2)
+	_put(o, 0, 2)
+}
+
+// `data` has the files one after another, each `sizes[i]` long. Nothing, if there is no room for them in such a file.
+fn pack(names: [str], data: [u8], sizes: [int]) -> [u8] {
+	let count = len(names)
+	var all: long = 22
+	for i in 0..count { all += 76+2*len(names[i])+sizes[i] }
+	if count>=65535||all>0x7fffffff { return [] }
+	let o = _Out { bytes: array(int(all), 0), at: 0 }
+	let places = array(count, 0)
+	let sums = array(count, long(0))
+	var first = 0
+	for i in 0..count {
+		places[i] = o.at
+		sums[i] = long(digests.crc32(slice(data, first, first+sizes[i])))&0xffffffff
+		_put(o, _FILE, 4)
+		_record(o, sums[i], sizes[i], len(names[i]))
+		for c in 0..len(names[i]) { _put(o, long(names[i][c]), 1) }
+		_copy(o, data, first, sizes[i])
+		first += sizes[i]
+	}
+	let directory = o.at
+	for i in 0..count {
+		_put(o, _ENTRY, 4)
+		_put(o, 20, 2)
+		_record(o, sums[i], sizes[i], len(names[i]))
+		_put(o, 0, 10) // no comment, disk or attributes
+		_put(o, places[i], 4)
+		for c in 0..len(names[i]) { _put(o, long(names[i][c]), 1) }
+	}
+	let size = o.at-directory
+	_put(o, _END, 4)
+	_put(o, 0, 4)
+	_put(o, count, 2)
+	_put(o, count, 2)
+	_put(o, size, 4)
+	_put(o, directory, 4)
+	_put(o, 0, 2)
+	return o.bytes
+}
+
+test "two files in a ZIP" {
+	let z = pack(["a.txt", "b"], [104, 105, 33], [2, 1])
+	assert len(z)==22+76*2+12+3
+	assert int(z[0])==0x50&&int(z[30])=='a'&&int(z[35])==104&&int(z[14])==0xac&&int(z[17])==0xd8
+}

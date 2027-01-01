@@ -1,0 +1,75 @@
+use game/archive
+use game/clones
+use game/digest
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/through
+
+fn vehicle_hash2(value_: race_session.RaceSessionState) -> u64 {
+	let h = digest.new_hasher()
+	hash_vehicle(h, value_)
+	return unchecked(u64(h.at))
+}
+
+fn hash_vehicle(h: digest.Hasher, value_: race_session.RaceSessionState) {
+	var copy_ = race_session.clone_race_session_state(value_)
+	let a = archive.writer()
+	through.through_race_session_state(a, copy_)
+	digest.written(h, a.data)
+}
+
+// After the bots block: the session state holds race bot states.
+fn io(a: archive.Archive, s: race_session.RaceSessionState) {
+	let phase = archive.small(a, race_session.ordinal_race_phase(s.phase), 1)
+	if phase>race_session.ordinal_race_phase(race_session.RacePhase.Finished) { archive.fail(a); return }
+	s.phase = race_session.race_phase_of(phase)
+	s.go_tick = archive.half(a, s.go_tick)
+	s.first_finish_tick = archive.half(a, s.first_finish_tick)
+	s.end_tick = archive.half(a, s.end_tick)
+	s.last_input_tick = archive.half(a, s.last_input_tick)
+	s.last_tick = archive.half(a, s.last_tick)
+	through.through_race_state(a, s.race)
+	through.through_map_long_race_bot_state(a, s.bots)
+	through.through_list_race_standing(a, s.standings)
+	s.first_finished = archive.flag(a, s.first_finished)
+	s.inputs_initialized = archive.flag(a, s.inputs_initialized)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn io3(a: archive.Archive, s: race_course.RaceStanding) {
+	s.racer = archive.wide(a, s.racer, 8)
+	s.place = archive.half(a, s.place)
+	s.lap = archive.half(a, s.lap)
+	s.next_checkpoint = archive.half(a, s.next_checkpoint)
+	s.distance_to_next = archive.number(a, s.distance_to_next)
+	s.finished = archive.flag(a, s.finished)
+	s.wrong_way = archive.flag(a, s.wrong_way)
+}
+
+fn io2(a: archive.Archive, s: race_bot.RaceBotState) {
+	s.segment = archive.half(a, s.segment)
+	s.last_tick = archive.half(a, s.last_tick)
+	s.lane = archive.number(a, s.lane)
+	s.lane_target = archive.number(a, s.lane_target)
+	s.overtaking = archive.wide(a, s.overtaking, 8)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn vehicle_hash(value_: [race_course.RaceGridSlot]) -> u64 {
+	let h = digest.new_hasher()
+	hash_vehicle2(h, value_)
+	return unchecked(u64(h.at))
+}
+
+fn hash_vehicle2(h: digest.Hasher, value_: [race_course.RaceGridSlot]) {
+	var copy_ = clones.clone_list_race_grid_slot(value_)
+	let a = archive.writer()
+	through.through_list_race_grid_slot(a, copy_)
+	digest.written(h, a.data)
+}
+
+fn io4(a: archive.Archive, g_: race_course.RaceGridSlot) {
+	g_.position = archive.point(a, g_.position)
+	g_.yaw = archive.number(a, g_.yaw)
+}

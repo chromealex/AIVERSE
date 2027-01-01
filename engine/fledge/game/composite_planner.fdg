@@ -1,0 +1,657 @@
+use game/clones
+use game/graph_search
+use game/grid_line_of_sight
+use game/grid_links
+use game/num
+use game/pairs
+use encoding
+use game/vec
+
+const COMPOSITE_NONE: long = 0xffffffff
+const LEG = 0
+const CROSS = 1
+const LINK = 2
+
+struct CompositeLegCache {
+	map_: {str: Entry}
+}
+
+struct CompositeLeg {
+	points: [vec.V2]
+	cost: long
+}
+
+struct CompositeTransition {
+	region_a: long
+	region_b: long
+	a: vec.V2
+	b: vec.V2
+	cost: long
+}
+
+struct CompositePlanner {
+	leg_searches: u64
+	borrowed: bool
+	regions: [u32]
+	solve: (fn(long, vec.V2, vec.V2, long, CompositeLeg) -> bool)?
+	region_of: (fn(vec.V2) -> long)?
+	transitions: [CompositeTransition]
+	links: [CompositeLink]
+	own: CompositeLegCache
+	external: CompositeLegCache?
+}
+
+struct CompositeQuery {
+	leg_budget: long
+	max_visits: long
+	line_of_sight: (fn(vec.V2, vec.V2) -> bool)?
+	pull_window: int
+}
+
+struct CompositePath {
+	points: [vec.V2]
+	steps: [CompositeStep]
+	cost: long
+	reached: bool
+	abstract_unreachable: bool
+}
+
+struct Graph {
+	nodes: [Node]
+	by_region: [[u32]]
+	cross: [[pairs.Pair[long, long]]]
+	planner: CompositePlanner?
+	q: CompositeQuery?
+}
+
+struct CompositeStep {
+	kind: int
+	region: long
+	link_: long
+	cost: long
+	first: long
+	last: long
+}
+
+struct Node {
+	region: long
+	p: vec.V2
+}
+
+struct Entry {
+	ok_: bool
+	leg: CompositeLeg
+}
+
+struct Search {
+	graph: Graph
+	links: grid_links.GridLinks
+	link_of_edge: [u32]
+	start: long
+	goal: long
+}
+
+struct CompositeLink {
+	from: vec.V2
+	to: vec.V2
+	region_from: long
+	region_to: long
+	cost: long
+	bidirectional: bool
+	enabled: bool
+}
+
+fn new_composite_step() -> CompositeStep {
+	return CompositeStep {
+		kind: LEG,
+		region: COMPOSITE_NONE,
+		link_: COMPOSITE_NONE,
+		cost: 0,
+		first: 0,
+		last: 0
+	}
+}
+
+fn new_composite_query() -> CompositeQuery {
+	return CompositeQuery {
+		leg_budget: 1<<16,
+		max_visits: 1<<20,
+		line_of_sight: none,
+		pull_window: 48
+	}
+}
+
+fn new_composite_leg_cache() -> CompositeLegCache {
+	return CompositeLegCache {
+		map_: {}
+	}
+}
+
+fn new_entry() -> Entry {
+	return Entry {
+		ok_: false,
+		leg: new_composite_leg()
+	}
+}
+
+fn new_search() -> Search {
+	return Search {
+		graph: new_graph(),
+		links: grid_links.new_grid_links(),
+		link_of_edge: [],
+		start: COMPOSITE_NONE,
+		goal: COMPOSITE_NONE
+	}
+}
+
+fn new_composite_path() -> CompositePath {
+	return CompositePath {
+		points: [],
+		steps: [],
+		cost: 0,
+		reached: false,
+		abstract_unreachable: false
+	}
+}
+
+fn new_composite_leg() -> CompositeLeg {
+	return CompositeLeg {
+		points: [],
+		cost: 0
+	}
+}
+
+fn new_composite_planner() -> CompositePlanner {
+	return CompositePlanner {
+		leg_searches: 0,
+		borrowed: false,
+		regions: [],
+		solve: none,
+		region_of: none,
+		transitions: [],
+		links: [],
+		own: new_composite_leg_cache(),
+		external: none
+	}
+}
+
+fn clone_composite_step(x: CompositeStep) -> CompositeStep = CompositeStep { kind: x.kind, region: x.region, link_: x.link_, cost: x.cost, first: x.first, last: x.last }
+
+fn become_composite_step(x, from: CompositeStep) {
+	x.kind = from.kind
+	x.region = from.region
+	x.link_ = from.link_
+	x.cost = from.cost
+	x.first = from.first
+	x.last = from.last
+}
+
+fn composite_path_with(points: [vec.V2], steps: [CompositeStep]) -> CompositePath {
+	let it = new_composite_path()
+	it.points = points
+	it.steps = steps
+	return it
+}
+
+fn composite_leg_with(points: [vec.V2]) -> CompositeLeg {
+	let it = new_composite_leg()
+	it.points = points
+	return it
+}
+
+fn new_graph() -> Graph {
+	return Graph {
+		nodes: [],
+		by_region: [],
+		cross: [],
+		planner: none,
+		q: none
+	}
+}
+
+fn _base(g_: Graph, a: long, b: long) -> long {
+	return base(g_, a, b)
+}
+
+fn find_path(me: CompositePlanner, start: vec.V2, goal: vec.V2, q: CompositeQuery) -> CompositePath {
+	return find_prepared(me, start, q, prepare(me, start, goal, q))
+}
+
+fn find_prepared(me: CompositePlanner, start: vec.V2, q: CompositeQuery, s: Search) -> CompositePath {
+	var out = new_composite_path()
+	if s.start==COMPOSITE_NONE||s.goal==COMPOSITE_NONE {
+		return out
+	}
+	let g_ = s.graph
+	let h = grid_links.new_link_heuristic()
+	grid_links.target_(h, s.links, s.goal, (p1, p2) => _base(g_, p1, p2))
+	let g2 = grid_links.with_links(g_, s.links)
+	let r = graph_search.find_graph_a_star(g2, s.start, s.goal, q.max_visits, (v, unused) => grid_links.op_call(h, v, (p1, p2) => _base(g_, p1, p2)))
+	if !r.reached {
+		out.abstract_unreachable = true
+		return out
+	}
+	out.reached = true
+	out.cost = r.cost
+	push(out.points, start)
+	for k in 1..len(r.nodes) {
+		let a = r.nodes[k-1]
+		let b = r.nodes[k]
+		let na = g_.nodes[a]
+		let nb = g_.nodes[b]
+		let st = new_composite_step()
+		st.first = len(out.points)-1
+		// the edge the search took: the cheapest of leg / crossing / enabled link (walk wins ties)
+		var walk: long = 0
+		var kind = LEG
+		if na.region==nb.region {
+			walk = leg_cost(me, na, nb, q)
+		}
+		for row in g_.cross[a] {
+			if row.a==b&&(walk==0||row.b<walk) {
+				walk = row.b
+				kind = CROSS
+			}
+		}
+		let e = grid_links.edge_between(s.links, a, b, x => grid_links.enabled(s.links, x))
+		if e!=grid_links.LINK_INFINITY&&(walk==0||grid_links.edge(s.links, e).cost<walk) {
+			st.kind = LINK
+			st.link_ = s.link_of_edge[grid_links.edge(s.links, e).link_]
+			st.cost = grid_links.edge(s.links, e).cost
+			push(out.points, nb.p)
+		} else if kind==CROSS {
+			st.kind = CROSS
+			st.cost = walk
+			push(out.points, nb.p)
+		} else {
+			st.kind = LEG
+			st.region = na.region
+			st.cost = walk
+			let leg = leg_path(me, na, nb, q)
+			if leg==none {
+				out = composite_path_with([], [])
+				return out
+			}
+			let pts = pairs.the(leg).points[..]
+			if leg_reversed(na, nb) {
+				reverse(pts)
+			}
+			for i in 1..len(pts) {
+				push(out.points, pts[i])
+			}
+			out.points[len(out.points)-1] = nb.p
+		}
+		st.last = len(out.points)-1
+		push(out.steps, clone_composite_step(st))
+	}
+	if q.line_of_sight!=none {
+		smooth(out, q)
+	}
+	return out
+}
+
+fn _step(p: CompositePath, i: int) -> bool {
+	for st in p.steps {
+		if st.kind==LINK&&st.first==i {
+			return true
+		}
+	}
+	return false
+}
+
+fn _step_smooth(q: CompositeQuery, p: CompositePath, i: int, x: int, y: int) -> bool {
+	let does = pairs.the(q.line_of_sight)
+	return does(p.points[i+x], p.points[i+y])
+}
+
+// String pulling over runs without links; link ends stay.
+fn smooth(p: CompositePath, q: CompositeQuery) {
+	let keep: [u8] = array(len(p.points), 0)
+	keep[len(keep)-1] = 1
+	keep[0] = keep[len(keep)-1]
+	for st in p.steps {
+		if st.kind==LINK {
+			keep[st.last] = 1
+			keep[st.first] = keep[st.last]
+		}
+	}
+	let out = [p.points[0]][..]
+	var i = 0
+	while i+1<len(p.points) {
+		var j = i+1
+		while keep[j]==0 {
+			j += 1
+		}
+		// run [i, j] free of link steps inside
+		let link_step = j==i+1&&_step(p, i)
+		if link_step {
+			push(out, p.points[j])
+			i = j
+			continue
+		}
+		let does = pairs.the(q.line_of_sight)
+		for k in grid_line_of_sight.string_pull_indices(j-i+1, q.pull_window, (p1, p2) => _step_smooth(q, p, i, p1, p2)) {
+			push(out, p.points[i+k])
+		}
+		i = j
+	}
+	p.points = out
+}
+
+fn leg_path(me: CompositePlanner, a: Node, b: Node, q: CompositeQuery) -> CompositeLeg? {
+	let rev = leg_reversed(a, b)
+	let p0 = rev ? b.p : a.p
+	let p1 = rev ? a.p : b.p
+	let key2 = key(a.region, p0, p1)
+	let saved = cache(me)
+	if let e = cache_find(saved,key2) {
+		return e.ok_ ? e.leg : none
+	}
+	let e2 = new_entry()
+	me.leg_searches += 1
+	let selector = me.regions[a.region]
+	var so = selector!=COMPOSITE_NONE&&me.solve!=none
+	if so {
+		let does = pairs.the(me.solve)
+		so = does(selector, p0, p1, q.leg_budget, e2.leg)
+	}
+	if so&&len(e2.leg.points)>=2 {
+		e2.ok_ = true
+		e2.leg.points[0] = p0
+		e2.leg.points[len(e2.leg.points)-1] = p1
+		e2.leg.cost = max(e2.leg.cost, composite_cost(composite_length(e2.leg.points)))
+	} else {
+		e2.leg = composite_leg_with([])
+	}
+	saved.map_[key2] = e2
+	return e2.ok_ ? e2.leg : none
+}
+
+// Cost of a length in 1/256 world units, rounded up (at least 1).
+fn composite_cost(len_: num.Num) -> long {
+	return max((num.steps(len_)+255)>>8, 1)&COMPOSITE_NONE
+}
+
+fn composite_length(pts: [vec.V2]) -> num.Num {
+	var s = num.zero()
+	for i in 1..len(pts) {
+		s = s+vec.length2(pts[i]-pts[i-1])
+	}
+	return s
+}
+
+fn cache(me: CompositePlanner) -> CompositeLegCache {
+	return me.external!=none ? pairs.the(me.external) : me.own
+}
+
+// These keys are private to the planner. Fixed-width fields preserve signed
+// coordinates exactly and let invalidation match the entire region number.
+fn key(region: long, a: vec.V2, b: vec.V2) -> str {
+	let bytes: [u8] = array(40,0)
+	encoding.put_le(bytes,0,unchecked(u64(region)),8)
+	encoding.put_le(bytes,8,unchecked(u64(num.steps(a.x))),8)
+	encoding.put_le(bytes,16,unchecked(u64(num.steps(a.y))),8)
+	encoding.put_le(bytes,24,unchecked(u64(num.steps(b.x))),8)
+	encoding.put_le(bytes,32,unchecked(u64(num.steps(b.y))),8)
+	return str(bytes)
+}
+
+fn leg_cost(me: CompositePlanner, a: Node, b: Node, q: CompositeQuery) -> long {
+	let l = leg_path(me, a, b, q)
+	return l!=none ? pairs.the(l).cost : long(0)
+}
+
+fn passable(me: Graph, unused: long) -> bool {
+	return true
+}
+
+fn neighbors(me: Graph, n: long, out: [graph_search.GraphEdge]) {
+	pairs.clear(out)
+	let a = me.nodes[n]
+	if a.region<len(me.by_region) {
+		for m in me.by_region[a.region] {
+			if m==n {
+				continue
+			}
+			let c = leg_cost(pairs.the(me.planner), me.nodes[n], me.nodes[m], pairs.the(me.q))
+			if c!=0 {
+				push(out, graph_search.GraphEdge { to: m, cost: c })
+			}
+		}
+	}
+	for row in me.cross[n] {
+		push(out, graph_search.GraphEdge { to: row.a, cost: row.b })
+	}
+}
+
+fn graph_size(me: Graph) -> int {
+	return len(me.nodes)
+}
+
+fn base(me: Graph, a: long, b: long) -> long {
+	return (num.steps(vec.length2(me.nodes[a].p-me.nodes[b].p))>>8)&COMPOSITE_NONE
+}
+
+fn _node(me: CompositePlanner, ids: {str: long}, g_: Graph, r: long, p: vec.V2) -> long {
+	if r<0||r>=len(me.regions) {
+		return COMPOSITE_NONE
+	}
+	let bytes: [u8] = array(24,0)
+	encoding.put_le(bytes,0,unchecked(u64(r)),8)
+	encoding.put_le(bytes,8,unchecked(u64(num.steps(p.x))),8)
+	encoding.put_le(bytes,16,unchecked(u64(num.steps(p.y))),8)
+	let it = str(bytes)
+	if has(ids, it) {
+		return ids[it]
+	}
+	let id = len(g_.nodes)
+	push(g_.nodes, Node { region: r, p: p })
+	ids[it] = id
+	return id
+}
+
+// Grid transitions are fixed until the mesh or tile doors change. Keep only
+// their static adjacency, never the solver, visibility or per-query leg data.
+struct Crossings {
+	regions: [u32]
+	nodes: [Node]
+	by_region: [[u32]]
+	cross: [[pairs.Pair[long, long]]]
+}
+
+fn crossings(regions: [u32], ts: [CompositeTransition]) -> Crossings {
+	let p = new_composite_planner()
+	p.regions = regions
+	p.transitions = ts
+	// With no locator both ends are outside the graph.
+	let origin = vec.V2 {x:num.zero(),y:num.zero()}
+	let g = prepare(p,origin,origin,new_composite_query()).graph
+	return Crossings {regions,nodes:g.nodes,by_region:g.by_region,cross:g.cross}
+}
+
+fn _endpoint(g: Graph, region: long, p: vec.V2) -> long {
+	if region<0||region>=len(g.by_region) { return COMPOSITE_NONE }
+	let ids = g.by_region[region]
+	// Exactly the same quantized identity and first-appearance order as _node.
+	for id in ids {
+		let here = g.nodes[id].p
+		if num.steps(here.x)==num.steps(p.x)&&num.steps(here.y)==num.steps(p.y) { return id }
+	}
+	let id = len(g.nodes)
+	push(g.nodes,Node {region,p})
+	push(g.cross,[])
+	g.by_region[region] = ids[..]
+	push(g.by_region[region],id)
+	return id
+}
+
+fn prepare_crossings(me: CompositePlanner, c: Crossings, start, goal: vec.V2, q: CompositeQuery) -> Search {
+	let s = new_search()
+	let g = s.graph
+	g.planner = me
+	g.q = q
+	g.nodes = c.nodes[..]
+	g.by_region = c.by_region[..]
+	g.cross = c.cross[..]
+	if let locate = me.region_of {
+		s.start = _endpoint(g,locate(start),start)
+		s.goal = _endpoint(g,locate(goal),goal)
+	}
+	s.links = grid_links.make_grid_links(len(g.nodes),[])
+	return s
+}
+
+// Abstract graph with the path ends (start / goal kCompositeNone when outside every region).
+fn prepare(me: CompositePlanner, start: vec.V2, goal: vec.V2, q: CompositeQuery) -> Search {
+	let s = new_search()
+	let g_ = s.graph
+	g_.planner = me
+	g_.q = q
+	let ids: {str: long} = {}
+	let crossings: [[u32]] = []
+	for t in me.transitions {
+		let a = _node(me, ids, g_, t.region_a, t.a)
+		let b = _node(me, ids, g_, t.region_b, t.b)
+		if a==COMPOSITE_NONE||b==COMPOSITE_NONE||a==b {
+			continue
+		}
+		push(crossings, [a, b, max(t.cost, composite_cost(vec.length2(t.b-t.a)))])
+	}
+	let gl: [grid_links.GridLink] = []
+	let link_ends: [[u32]] = []
+	for l in me.links {
+		push(link_ends, [_node(me, ids, g_, l.region_from, l.from), _node(me, ids, g_, l.region_to, l.to)])
+	}
+	var one_of: long = 0
+	if me.region_of!=none {
+		let does = pairs.the(me.region_of)
+		one_of = does(start)
+	} else {
+		one_of = COMPOSITE_NONE
+	}
+	let rs = one_of
+	var one_of2: long = 0
+	if me.region_of!=none {
+		let does2 = pairs.the(me.region_of)
+		one_of2 = does2(goal)
+	} else {
+		one_of2 = COMPOSITE_NONE
+	}
+	let rg = one_of2
+	s.start = _node(me, ids, g_, rs, start)
+	s.goal = _node(me, ids, g_, rg, goal)
+	pairs.assign_with(g_.by_region, len(me.regions), () => [])
+	var i: long = 0
+	while i<len(g_.nodes) {
+		push(g_.by_region[g_.nodes[i].region], i)
+		i += 1
+	}
+	pairs.assign_with(g_.cross, len(g_.nodes), () => [])
+	for c in crossings {
+		push(g_.cross[c[0]], pairs.Pair { a: c[1], b: c[2] })
+		push(g_.cross[c[1]], pairs.Pair { a: c[0], b: c[2] })
+	}
+	for v in g_.cross {
+		pairs.sort_with(v, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+	}
+	for i2 in 0..len(me.links) {
+		let l = me.links[i2]
+		let a = link_ends[i2][0]
+		let b = link_ends[i2][1]
+		if a==COMPOSITE_NONE||b==COMPOSITE_NONE||a==b {
+			continue
+		}
+		let x = grid_links.new_grid_link()
+		x.from = a
+		x.to = b
+		x.cost = l.cost!=0 ? l.cost : composite_cost(vec.length2(l.to-l.from))
+		x.bidirectional = l.bidirectional
+		x.enabled = l.enabled
+		push(gl, grid_links.clone_grid_link(x))
+		push(s.link_of_edge, i2)
+	}
+	s.links = grid_links.make_grid_links(len(g_.nodes), clones.clone_list_grid_link(gl))
+	return s
+}
+
+fn composite_planner_build(me: CompositePlanner, selectors: [u32], region_of: (fn(vec.V2) -> long)?, solve: (fn(long, vec.V2, vec.V2, long, CompositeLeg) -> bool)?, transitions: [CompositeTransition], links: [CompositeLink]) {
+	me.regions = selectors[..]
+	me.borrowed = false
+	me.region_of = region_of
+	me.solve = solve
+	set_transitions(me,transitions)
+	set_links(me,links)
+	// The external cache belongs to its caller, including across build().
+	composite_leg_cache_clear(me.own)
+}
+
+// MapGrid runs one immediate query on the immutable prepared topology.
+// Borrow its selectors instead of copying every region for every unit.
+fn for_crossings(graph:Crossings, legs:CompositeLegCache, locate:fn(vec.V2)->long, solve:fn(long,vec.V2,vec.V2,long,CompositeLeg)->bool) -> CompositePlanner {
+	let me = new_composite_planner()
+	me.regions = graph.regions
+	me.borrowed = true
+	me.region_of = locate
+	me.solve = solve
+	use_cache(me,legs)
+	return me
+}
+
+fn region_count(me:CompositePlanner) -> int = len(me.regions)
+fn region(me:CompositePlanner,i:long) -> long =
+	i>=0&&i<len(me.regions) ? long(me.regions[i]) : COMPOSITE_NONE
+
+fn set_region(me:CompositePlanner,i,selector:long) {
+	if i<0||i>=len(me.regions) { return }
+	if me.borrowed { me.regions = me.regions[..]; me.borrowed = false }
+	me.regions[i] = u32(selector)
+	// Setting the same selector also invalidates a changed solver's results.
+	mark_dirty(cache(me),i)
+}
+
+fn set_transitions(me:CompositePlanner,ts:[CompositeTransition]) {
+	me.transitions = map(ts,t=>CompositeTransition {region_a:t.region_a, region_b:t.region_b, a:t.a,b:t.b,cost:t.cost})
+}
+
+fn set_links(me:CompositePlanner,links:[CompositeLink]) {
+	me.links = map(links,l=>CompositeLink {from:l.from,to:l.to,region_from:l.region_from,region_to:l.region_to,
+		cost:l.cost,bidirectional:l.bidirectional,enabled:l.enabled})
+}
+
+fn set_link_enabled(me:CompositePlanner,i:long,on:bool) {
+	if i>=0&&i<len(me.links) { me.links[i].enabled = on }
+}
+
+fn cached_legs(me:CompositePlanner) -> int = len(cache(me).map_)
+
+fn cache_find(me:CompositeLegCache,k:str) -> Entry? {
+	if has(me.map_,k) { return me.map_[k] }
+	return none
+}
+
+fn cache_put(me:CompositeLegCache,k:str,e:Entry) -> Entry {
+	let owned = Entry {ok_:e.ok_,leg:CompositeLeg {points:e.leg.points[..],cost:e.leg.cost}}
+	me.map_[k] = owned
+	return owned
+}
+
+fn copy_cache(me:CompositeLegCache) -> CompositeLegCache {
+	let out = new_composite_leg_cache()
+	for k in keys(me.map_) { cache_put(out,k,me.map_[k]) }
+	return out
+}
+
+fn composite_leg_cache_clear(me: CompositeLegCache) {
+	pairs.clear_map(me.map_)
+}
+
+fn use_cache(me: CompositePlanner, external: CompositeLegCache?) {
+	me.external = external
+}
+
+// deep
+fn leg_reversed(a: Node, b: Node) -> bool = num.steps(a.p.x)!=num.steps(b.p.x) ? num.steps(a.p.x)>num.steps(b.p.x) : num.steps(a.p.y)>num.steps(b.p.y)
+fn mark_dirty(me: CompositeLegCache, region: long) {
+	let own = encoding.i64_le(region)
+	for k in keys(me.map_) { if starts_with(k, own) { remove(me.map_, k) } }
+}

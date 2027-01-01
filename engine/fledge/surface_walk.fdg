@@ -1,0 +1,507 @@
+// A body with three legs or more that walks on whatever is there: floors, walls, ceilings, things that move. The body goes by a wished speed, the
+// legs step after it: a foot stands still in the world until it is too far from where it should be. Only for what is seen.
+use model_draft
+use pose
+use reach_body as whole
+use touch
+use vector
+
+value struct WalkRules {
+	root: int
+	least: int // feet that must stand
+	swinging: int // feet in the air at once, at most
+	clearance: f32 // of the body above the ground
+	probe: f32 // how far around a place the ground is looked for
+	step, step_time, step_height: f32
+	turn_speed, speed: f32 // at most
+	radius: f32 // of the body
+	follows: bool // goes with the thing it stands on
+}
+
+// Hip, knee and foot, one the child of the other. `home` and `pole` are in the space of the body.
+value struct WalkLeg {
+	home, pole: vec3
+	hip, knee, foot: int
+	reach: f32
+	on: bool
+}
+
+value struct WalkWish {
+	velocity, tilt: vec3
+	holds: f32 // more than 0: holds on to the ground
+	again: f32 // another number than before: starts anew
+	height: f32 // times the clearance
+	seconds, weight: f32
+}
+
+// What a leg does, in the space of the world; `own_` in the space of the thing it stands on.
+value struct WalkStep {
+	surface: u64
+	anchor, normal, start, target, target_normal: vec3
+	own_anchor, own_normal, own_target, own_target_normal: vec3
+	elapsed: f32
+	planted, swing, framed, target_framed: bool
+}
+
+value struct WalkReport {
+	at, normal: vec3
+	supports, steps: int
+	foot_error, inside: f32
+	active, attached: bool
+}
+
+value struct WalkNow {
+	support: u64
+	at, normal: vec3
+	turn: vec4
+	host, support_frame: mat4
+	again: f32
+	next: int
+	started, support_framed: bool
+	report: WalkReport
+}
+
+struct Walk {
+	rules: WalkRules
+	legs: [WalkLeg]
+	touch: touch.Touch
+	parents, order: [int]
+	collides: bool
+	body: whole.Body // pushes the body out of walls
+}
+
+const _PI: f32 = 3.1415927
+
+fn step() -> WalkStep {
+	let up = vec3(0.0, 1.0, 0.0)
+	let none = vec3(0.0)
+	return WalkStep { surface: 0, anchor: none, normal: up, start: none, target: none, target_normal: up, own_anchor: none, own_normal: up,
+		own_target: none, own_target_normal: up, elapsed: 0.0, planted: false, swing: false, framed: false, target_framed: false }
+}
+
+fn start() -> WalkNow {
+	let up = vec3(0.0, 1.0, 0.0)
+	let report = WalkReport { at: vec3(0.0), normal: up, supports: 0, steps: 0, foot_error: 0.0, inside: 0.0, active: false, attached: false }
+	return WalkNow { support: 0, at: vec3(0.0), normal: up, turn: model_draft.no_turn(), host: mat4(1.0), support_frame: mat4(1.0), again: 0.0,
+		next: 0, started: false, support_framed: false, report: report }
+}
+
+struct _Walker {
+	w: Walk
+	now: WalkNow
+	steps: [WalkStep]
+	wish: WalkWish
+	limb: pose.Limb
+	host, back: mat4
+	scale: f32
+	lean: vec4
+	height: f32
+}
+
+fn _place(m: mat4) -> vec3 {
+	return pose.point(m, vec3(0.0))
+}
+
+fn _finite(x: f32) -> bool {
+	return x-x==0.0
+}
+
+fn _turn_to(a, b: vec3) -> vec4 {
+	let from = pose.direction(a)
+	let to = pose.direction(b)
+	let along = min(max(dot(from, to), -1.0), 1.0)
+	if along<-0.9999 {
+		let side: vec3 = abs(from.x)<0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0)
+		return pose.around(pose.direction(cross(from, side)), _PI)
+	}
+	return model_draft.unit_turn(vec4(cross(from, to), 1.0+along))
+}
+
+// The ground between two places of the world.
+fn _ray(k: _Walker, a, b: vec3) -> touch.TouchHit {
+	var hit = touch.ground(k.w.touch, pose.point(k.back, a), pose.point(k.back, b), true)
+	if !hit.found { return hit }
+	hit.point = pose.point(k.host, hit.point)
+	hit.normal = pose.direction(pose.way(k.host, hit.normal))
+	return hit
+}
+
+fn _latched(k: _Walker, before: WalkStep) -> WalkStep {
+	var leg = before
+	let frame = touch.surface_frame(k.w.touch, leg.surface)
+	leg.framed = frame.found
+	if frame.found {
+		let back = model_draft.inverse(frame.at)
+		leg.own_anchor = pose.point(back, leg.anchor)
+		leg.own_normal = pose.direction(pose.way(back, leg.normal))
+	}
+	return leg
+}
+
+fn _lifted(before: WalkStep) -> WalkStep {
+	var leg = before
+	leg.planted = false
+	leg.swing = false
+	leg.framed = false
+	leg.target_framed = false
+	return leg
+}
+
+fn _body(k: _Walker) -> mat4 {
+	return pose.local(k.now.at, k.now.turn, vec3(k.scale))
+}
+
+fn _leaning_body(k: _Walker) -> mat4 {
+	return pose.local(k.now.at, model_draft.unit_turn(whole.times(k.now.turn, k.lean)), vec3(k.scale))
+}
+
+fn _place_body(k: _Walker) {
+	let root = k.w.rules.root
+	let up = k.w.parents[root]
+	var m = k.back*_leaning_body(k)
+	if up>=0 { m = model_draft.inverse(k.limb.world[up])*m }
+	k.limb.rows[root].place = _place(m)
+	k.limb.rows[root].turn = pose.turn_of(m)
+	pose.refresh(k.limb, root)
+}
+
+fn _angle(x: f32) -> f32 {
+	return min(max(x, -0.6), 0.6)
+}
+
+fn _lean(v: vec3) -> vec4 {
+	let t = vec3(_angle(v.x), _angle(v.y), _angle(v.z))
+	if !(abs(t.x)>0.00001||abs(t.y)>0.00001||abs(t.z)>0.00001) { return model_draft.no_turn() }
+	return model_draft.unit_turn(whole.turn_of_angles(t))
+}
+
+// The body goes with its host, the feet stay where they are in the world.
+fn _move_with_host(k: _Walker) {
+	let change = k.host*model_draft.inverse(k.now.host)
+	k.now.at = pose.point(change, k.now.at)
+	k.now.turn = model_draft.unit_turn(whole.times(pose.turn_of(change), k.now.turn))
+	k.now.normal = pose.direction(pose.way(change, k.now.normal))
+	k.now.host = k.host
+	if k.now.support_framed&&k.w.rules.follows {
+		let frame = touch.surface_frame(k.w.touch, k.now.support)
+		if frame.found {
+			var by = frame.at*model_draft.inverse(k.now.support_frame)
+			if k.now.support&touch.OUTSIDE==0 { by = by*model_draft.inverse(change) }
+			k.now.at = pose.point(by, k.now.at)
+			k.now.turn = model_draft.unit_turn(whole.times(pose.turn_of(by), k.now.turn))
+			k.now.normal = pose.direction(pose.way(by, k.now.normal))
+			k.now.support_frame = frame.at
+		} else {
+			k.now.support_framed = false
+		}
+	}
+	for i in 0..len(k.steps) { k.steps[i] = _moved_with_ground(k, k.steps[i], k.w.legs[i].on) }
+}
+
+fn _moved_with_ground(k: _Walker, before: WalkStep, on: bool) -> WalkStep {
+	if !on { return _lifted(before) }
+	var leg = before
+	if leg.planted&&!leg.swing&&leg.framed {
+		let frame = touch.surface_frame(k.w.touch, leg.surface)
+		if frame.found {
+			leg.anchor = pose.point(frame.at, leg.own_anchor)
+			leg.normal = pose.direction(pose.way(frame.at, leg.own_normal))
+		} else {
+			leg.planted = false
+			leg.framed = false
+		}
+	}
+	if leg.swing&&leg.target_framed {
+		let frame = touch.surface_frame(k.w.touch, leg.surface)
+		if frame.found {
+			leg.target = pose.point(frame.at, leg.own_target)
+			leg.target_normal = pose.direction(pose.way(frame.at, leg.own_target_normal))
+		} else {
+			leg.planted = false
+			leg.swing = false
+			leg.target_framed = false
+		}
+	}
+	return leg
+}
+
+// What the body stands on, or the wall in front of it.
+fn _support(k: _Walker, velocity: vec3) -> touch.TouchHit {
+	let rules = k.w.rules
+	let n = k.now.normal
+	let highest = max(rules.clearance, k.height)
+	let below = _ray(k, k.now.at+n*rules.probe*k.scale*0.25, k.now.at-n*(highest+rules.probe)*k.scale)
+	if !(touch.size_of(velocity)>0.00001) { return below }
+	let way = pose.direction(velocity)
+	let front = _ray(k, k.now.at, k.now.at+way*(k.height+rules.step)*k.scale)
+	return front.found&&dot(front.normal, way)<-0.1&&(!below.found||dot(front.normal, n)<0.7) ? front : below
+}
+
+fn _turn_body(k: _Walker, first: bool) {
+	let up = model_draft.turned(k.now.turn, vec3(0.0, 1.0, 0.0))
+	let angle = acos(min(max(dot(up, k.now.normal), -1.0), 1.0))
+	var part: f32 = 1.0
+	if !first&&angle>0.00001 { part = min(1.0, k.w.rules.turn_speed*k.wish.seconds/angle) }
+	let by = pose.between(model_draft.no_turn(), _turn_to(up, k.now.normal), part)
+	k.now.turn = model_draft.unit_turn(whole.times(by, k.now.turn))
+}
+
+// One leg goes on with what it does.
+fn _go_on(k: _Walker, i: int, first: bool) -> WalkStep {
+	let rules = k.w.rules
+	var leg = k.steps[i]
+	if leg.swing {
+		leg.elapsed += k.wish.seconds
+		let part = min(1.0, leg.elapsed/rules.step_time)
+		let lift = pose.direction(leg.normal+leg.target_normal)
+		leg.anchor = leg.start+(leg.target-leg.start)*part+lift*(sin(part*_PI)*rules.step_height*k.scale)
+		if part>=1.0 {
+			let n = leg.target_normal
+			let hit = _ray(k, leg.target+n*rules.probe*k.scale*0.25, leg.target-n*rules.probe*k.scale*0.25)
+			if hit.found&&hit.surface==leg.surface {
+				leg.anchor = hit.point
+				leg.normal = hit.normal
+				leg.planted = true
+				leg = _latched(k, leg)
+			} else {
+				leg.planted = false
+			}
+			leg.swing = false
+		}
+	}
+	if leg.planted&&!leg.swing {
+		let hit = _ray(k, leg.anchor+leg.normal*0.02*k.scale, leg.anchor-leg.normal*0.04*k.scale)
+		if !hit.found||hit.surface!=leg.surface||touch.size_of(hit.point-leg.anchor)>0.05*k.scale { leg.planted = false }
+	}
+	if first&&!leg.planted&&!leg.swing {
+		let home = pose.point(_body(k), k.w.legs[i].home)
+		let hit = _ray(k, home+k.now.normal*rules.probe*k.scale, home-k.now.normal*rules.probe*k.scale)
+		if hit.found {
+			leg.anchor = hit.point
+			leg.normal = hit.normal
+			leg.surface = hit.surface
+			leg.planted = true
+			leg = _latched(k, leg)
+		}
+	}
+	return leg
+}
+
+fn _hip(k: _Walker, i: int) -> vec3 {
+	return pose.point(k.host, _place(k.limb.world[k.w.legs[i].hip]))
+}
+
+fn _foot(k: _Walker, i: int) -> vec3 {
+	return pose.point(k.host, _place(k.limb.world[k.w.legs[i].foot]))
+}
+
+fn _in_reach(k: _Walker) -> bool {
+	for i in 0..len(k.steps) {
+		let leg = k.steps[i]
+		if k.w.legs[i].on&&leg.planted&&!leg.swing&&touch.size_of(leg.anchor-_hip(k, i))>k.w.legs[i].reach*k.scale*0.98 { return false }
+	}
+	return true
+}
+
+fn _move_body(k: _Walker, support: touch.TouchHit, velocity: vec3) {
+	let seconds = k.wish.seconds
+	let n = k.now.normal
+	let to = k.now.at+model_draft.turned(k.now.turn, velocity)*(seconds*k.scale)
+	let far = dot(to-support.point, n)
+	let height = n*((k.height*k.scale-far)*min(1.0, seconds*12.0))
+	let before = k.now.at
+	k.now.at = to+height
+	_place_body(k)
+	if !_in_reach(k) { k.now.at = before+height }
+	let hit = touch.contact(k.w.touch, pose.point(k.back, k.now.at), k.w.rules.radius)
+	if hit.found { k.now.at = k.now.at+pose.way(k.host, hit.normal*hit.depth) }
+}
+
+fn _blocked(k: _Walker, hit: touch.TouchHit) -> touch.TouchHit {
+	return touch.contact(k.w.touch, pose.point(k.back, hit.point+hit.normal*0.01*k.scale), 0.005)
+}
+
+// Where a foot could stand near to its home. In a corner that may be inside of the wall: then it slides along the ground out of it.
+fn _foothold(k: _Walker, i: int, velocity: vec3) -> touch.TouchHit {
+	let rules = k.w.rules
+	let n = k.now.normal
+	let home = pose.point(_body(k), k.w.legs[i].home)+model_draft.turned(k.now.turn, velocity)*(rules.step_time*0.5*k.scale)
+	var hit = _ray(k, home+n*rules.probe*k.scale, home-n*rules.probe*k.scale)
+	if !hit.found { return hit }
+	let first = hit.point
+	for again in 0..4 {
+		let wall = _blocked(k, hit)
+		if !wall.found { break }
+		let push = pose.way(k.host, wall.normal*(wall.depth+0.002))
+		hit.point = hit.point+(push-hit.normal*dot(push, hit.normal))
+	}
+	if touch.size_of(hit.point-first)>rules.probe*k.scale||_blocked(k, hit).found { return touch.nothing() }
+	let found = _ray(k, hit.point+hit.normal*0.03*k.scale, hit.point-hit.normal*0.03*k.scale)
+	return found.found&&found.surface==hit.surface ? found : touch.nothing()
+}
+
+// The leg that is farthest from where it should be steps, if enough others stand.
+fn _step_one(k: _Walker, planted: int, velocity: vec3) {
+	let rules = k.w.rules
+	let count = len(k.steps)
+	var best = -1
+	var worst = rules.step*k.scale
+	var to = touch.nothing()
+	for n in 0..count {
+		let i = (k.now.next+n)%count
+		let leg = k.steps[i]
+		let own = k.w.legs[i]
+		if !own.on||leg.swing||leg.planted&&planted<=rules.least { continue }
+		let hit = _foothold(k, i, velocity)
+		if !hit.found { continue }
+		let hip = _hip(k, i)
+		if touch.size_of(hit.point-hip)>own.reach*k.scale*0.98 { continue }
+		var error: f32 = 0.0
+		if leg.planted {
+			error = touch.size_of(hit.point-leg.anchor)
+			if touch.size_of(velocity)>0.00001&&error>0.02*k.scale&&touch.size_of(leg.anchor-hip)>own.reach*k.scale*0.9 { error += rules.step*k.scale }
+		} else {
+			error = rules.step*k.scale+touch.size_of(hit.point-_foot(k, i))
+		}
+		if error>worst {
+			worst = error
+			best = i
+			to = hit
+		}
+	}
+	if best<0 { return }
+	var leg = k.steps[best]
+	leg.swing = true
+	leg.start = leg.planted ? leg.anchor : _foot(k, best)
+	leg.target = to.point
+	leg.target_normal = to.normal
+	leg.surface = to.surface
+	leg.elapsed = 0.0
+	leg.framed = false
+	let frame = touch.surface_frame(k.w.touch, leg.surface)
+	leg.target_framed = frame.found
+	if frame.found {
+		let back = model_draft.inverse(frame.at)
+		leg.own_target = pose.point(back, leg.target)
+		leg.own_target_normal = pose.direction(pose.way(back, leg.target_normal))
+	}
+	k.steps[best] = leg
+	k.now.next = (best+1)%count
+}
+
+fn _walk(k: _Walker, first: bool) {
+	let rules = k.w.rules
+	_move_with_host(k)
+	let holds = k.wish.holds>0.0
+	var velocity = vec3(k.wish.velocity.x, 0.0, k.wish.velocity.z)
+	let speed = touch.size_of(velocity)
+	if speed>rules.speed { velocity = velocity*(rules.speed/speed) }
+	var support = touch.nothing()
+	if holds { support = _support(k, model_draft.turned(k.now.turn, velocity)*k.scale) }
+	k.now.support_framed = false
+	if support.found {
+		let frame = touch.surface_frame(k.w.touch, support.surface)
+		k.now.support_framed = frame.found
+		if frame.found { k.now.support_frame = frame.at }
+		k.now.support = support.surface
+		k.now.normal = support.normal
+		_turn_body(k, first)
+	}
+	var planted = 0
+	var swinging = 0
+	for i in 0..len(k.steps) {
+		k.steps[i] = holds&&k.w.legs[i].on ? _go_on(k, i, first) : _lifted(k.steps[i])
+		if k.steps[i].planted&&!k.steps[i].swing { planted++ }
+		if k.steps[i].swing { swinging++ }
+	}
+	let stands = support.found&&planted>=rules.least
+	if stands { _move_body(k, support, velocity) }
+	_place_body(k)
+	if stands&&k.wish.seconds>0.0&&swinging<rules.swinging { _step_one(k, planted, velocity) }
+	k.now.report.attached = stands
+}
+
+fn _used(k: _Walker, i: int) -> bool {
+	return k.w.legs[i].on&&(k.steps[i].planted||k.steps[i].swing)
+}
+
+// The legs reach their feet, the body leaves the walls, the soles lie on the ground.
+fn _pose_legs(k: _Walker) {
+	let count = len(k.steps)
+	for i in 0..count {
+		if !_used(k, i) { continue }
+		let own = k.w.legs[i]
+		let pole = pose.point(k.back, pose.point(_leaning_body(k), own.pole))
+		pose.reach(k.limb, own.hip, own.knee, own.foot, pose.point(k.back, k.steps[i].anchor), pole, 1.0)
+		if k.steps[i].swing { k.now.report.steps++ } else { k.now.report.supports++ }
+	}
+	if k.w.collides {
+		for i in 0..count {
+			let target: vec3 = _used(k, i) ? pose.point(k.back, k.steps[i].anchor) : _place(k.limb.world[k.w.legs[i].foot])
+			k.w.body.wishes[i].target = target
+			k.w.body.wishes[i].aimed = touch.finite(target)
+		}
+		whole.solve(k.w.body, k.limb.rows, k.limb.world, [], 1.0)
+	}
+	for i in 0..count {
+		if !_used(k, i) { continue }
+		let foot = k.w.legs[i].foot
+		let now = pose.turn_of(k.limb.world[foot])
+		let above = pose.turn_of(k.limb.world[k.w.legs[i].knee])
+		let normal: vec3 = k.steps[i].swing ? k.steps[i].target_normal : k.steps[i].normal
+		let by = _turn_to(model_draft.turned(now, vec3(0.0, 1.0, 0.0)), pose.direction(pose.way(k.back, normal)))
+		k.limb.rows[foot].turn = model_draft.unit_turn(whole.times(whole.times(whole.back(above), by), now))
+	}
+}
+
+fn _all_off(now: [WalkNow], steps: [WalkStep]) {
+	now[0] = start()
+	for i in 0..len(steps) { steps[i] = step() }
+}
+
+// Moves `rows` on by the time of the wish. `now` has one item; `world` is room for the joints.
+fn solve(w: Walk, wish: WalkWish, rows: [pose.Row], world: [mat4], now: [WalkNow], steps: [WalkStep]) {
+	let host = touch.world_of(w.touch.world)
+	let scale = touch.size_of(pose.way(host, vec3(1.0, 0.0, 0.0)))
+	if !_finite(wish.seconds)||wish.seconds<0.0||!_finite(wish.weight)||wish.weight<=0.0||scale<0.00001 {
+		_all_off(now, steps)
+		return
+	}
+	if now[0].started&&wish.again!=now[0].again { _all_off(now, steps) }
+	let limb = pose.Limb { rows: rows, world: world, parents: w.parents, order: w.order }
+	pose.place(rows, w.parents, w.order, world)
+	let k = _Walker { w: w, now: now[0], steps: steps, wish: wish, limb: limb, host: host, back: w.touch.world.back, scale: scale,
+		lean: _lean(wish.tilt), height: max(w.rules.radius, w.rules.clearance*min(max(wish.height, 0.25), 1.5)) }
+	k.wish.seconds = min(wish.seconds, 0.1)
+	let first = !k.now.started
+	if first {
+		let root = host*world[w.rules.root]
+		k.now.at = _place(root)
+		k.now.turn = pose.turn_of(root)
+		k.now.normal = model_draft.turned(k.now.turn, vec3(0.0, 1.0, 0.0))
+		k.now.host = host
+		k.now.again = wish.again
+		k.now.started = true
+	}
+	let places = map(rows, r => r.place)
+	let turns = map(rows, r => r.turn)
+	if first||k.wish.seconds>0.0 { _walk(k, first) }
+	_place_body(k)
+	k.now.report = WalkReport { at: k.now.at, normal: k.now.normal, supports: 0, steps: 0, foot_error: 0.0, inside: 0.0, active: true,
+		attached: k.now.report.attached }
+	_pose_legs(k)
+	if wish.weight<1.0 {
+		for i in 0..len(rows) {
+			rows[i].place = places[i]+(rows[i].place-places[i])*wish.weight
+			rows[i].turn = pose.between(turns[i], rows[i].turn, wish.weight)
+		}
+	}
+	pose.place(rows, w.parents, w.order, world)
+	if w.collides { k.now.report.inside = touch.report(w.body.touch, rows, world, []).inside }
+	for i in 0..len(steps) {
+		if _used(k, i) { k.now.report.foot_error = max(k.now.report.foot_error, touch.size_of(_foot(k, i)-steps[i].anchor)/scale) }
+	}
+	let r = k.now.report
+	if r.supports<w.rules.least||r.foot_error>0.05||r.inside>0.01 { k.now.report.attached = false }
+	now[0] = k.now
+}

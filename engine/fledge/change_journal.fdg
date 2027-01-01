@@ -1,0 +1,119 @@
+// Which entities had a component changed since the journal was read last (the change journal of World in engine/core/ECS.h). Whoever writes a component
+// says so; a journal that would be longer than MOST forgets its entities and tells its reader to look at all of them.
+use ecs
+use ecs_world as world
+use game/pairs
+
+const MOST = 65536
+
+struct Journal {
+	on: bool // nothing is written down before the first reader asks for it
+	seen: {long: bool}
+	overflow: bool
+}
+
+fn journal() -> Journal = Journal { on: false, seen: {}, overflow: false }
+
+fn _packed(e: ecs.Entity) -> long = long(e.gen)<<32|(long(e.index)&4294967295)
+
+fn _unpacked(key: long) -> ecs.Entity = ecs.Entity { index: unchecked(int(key)), gen: int(key>>32) }
+
+fn _forget(j: Journal) {
+	j.overflow = true
+	pairs.clear_map(j.seen)
+}
+
+fn track(j: Journal) { j.on = true }
+
+// An explicit pool takes the place of the C++ component type ID. Re-attaching
+// the same journal keeps its pending set. Worker batches are merged separately.
+fn attach[T](p: world.Pool[T], j: Journal) {
+	track(j)
+	p.notify = e => note(j, e)
+}
+
+fn detach[T](p: world.Pool[T], j: Journal) {
+	p.notify = none
+	reset(j)
+}
+
+// As if nobody had asked for it.
+fn reset(j: Journal) {
+	j.on = false
+	j.overflow = false
+	pairs.clear_map(j.seen)
+}
+
+fn note(j: Journal, e: ecs.Entity) {
+	if !j.on||j.overflow||e.index== -1 { return }
+	let key = _packed(e)
+	if len(j.seen)>=MOST&&!has(j.seen, key) {
+		_forget(j)
+		return
+	}
+	j.seen[key] = true
+}
+
+// What a worker wrote down on its own, once it is done.
+fn merge(j, of_worker: Journal) {
+	if !j.on { return }
+	if of_worker.overflow {
+		_forget(j)
+		return
+	}
+	for key in keys(of_worker.seen) { note(j, _unpacked(key)) }
+}
+
+// The entities by generation, then by index. They stay in the journal, so a reader that fails can try again; `overflow` says to look at all.
+fn peek(j: Journal) -> [ecs.Entity] {
+	let all: [long] = keys(j.seen)
+	sort_by(all, (a, b) => unchecked(u64(a))<unchecked(u64(b)))
+	return map(all, key => _unpacked(key))
+}
+
+fn drained(j: Journal) {
+	j.overflow = false
+	pairs.clear_map(j.seen)
+}
+
+// Preserve overflow separately from an empty set and transfer ownership of
+// the pending keys to the reader. Tracking stays active across a drain.
+fn drain(j: Journal) -> Journal {
+	let batch = Journal { on: false, seen: j.seen, overflow: j.overflow }
+	j.seen = {}
+	j.overflow = false
+	return batch
+}
+
+// Legacy readers have no way to request a full scan. A failed take must
+// preserve the overflow bit for a later reader.
+fn take(j: Journal) -> [ecs.Entity]! {
+	if j.overflow { fail("ECS change journal requires full scan") }
+	let rows = peek(j)
+	drained(j)
+	return rows
+}
+
+test "a journal" {
+	let j = journal()
+	note(j, ecs.Entity { index: 1, gen: 0 })
+	assert len(peek(j))==0
+	track(j)
+	note(j, ecs.Entity { index: 5, gen: 1 })
+	note(j, ecs.Entity { index: 9, gen: 0 })
+	note(j, ecs.Entity { index: 5, gen: 1 })
+	note(j, ecs.nobody())
+	let all = peek(j)
+	assert len(all)==2&&all[0].index==9&&all[1].gen==1
+	drained(j)
+	assert j.on&&len(peek(j))==0
+	for i in 0..MOST { note(j, ecs.Entity { index: i, gen: 0 }) }
+	note(j, ecs.Entity { index: 3, gen: 0 })
+	assert !j.overflow&&len(j.seen)==MOST
+	note(j, ecs.Entity { index: MOST, gen: 0 })
+	assert j.overflow&&len(j.seen)==0
+	let to = journal()
+	track(to)
+	merge(to, j)
+	assert to.overflow
+}

@@ -1,5 +1,6 @@
 // CPU multi-draw batching of the forward renderer (Renderer3DCpuBatches.h).
 #include "Renderer3D.h"
+#include "FrameNumbers.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -41,9 +42,7 @@ void CpuModelBatches::recordStageSample(Renderer3D& r,
     auto& history = cpuMdiRolling_[phase];
     const auto start = cpuMdiStageValues(before);
     const auto finish = cpuMdiStageValues(r.modelStats_.mdiCpuStages[phase]);
-    auto& target = history.samples[history.next];
-    for (size_t i = 0; i < target.size(); ++i)
-        target[i] = std::max(0.0, finish[i] - start[i]);
+    keepStageTimes(history.samples, history.next, start, finish);
     history.next = (history.next + 1) % history.samples.size();
     history.count = std::min(history.count + 1, history.samples.size());
 }
@@ -55,63 +54,16 @@ Renderer3D::CpuMdiRollingSummary CpuModelBatches::rollingSummary(
     const auto& history = cpuMdiRolling_[phase];
     result.samples = history.count;
     if (!result.samples) return result;
-    // Only the read-only UI/query path sorts a fixed stack scratch array.
-    // Nothing allocates, sorts or scans the ring while rendering a pass.
-    std::array<double, kCpuMdiRollingWindow> sorted{};
-    const size_t rank = ((95 * result.samples + 99) / 100) - 1; // nearest-rank P95
-    const size_t medianRank = ((50 * result.samples + 99) / 100) - 1; // nearest-rank P50
-    for (size_t metric = 0; metric < result.meanMs.size(); ++metric) {
-        double sum = 0.0;
-        for (size_t i = 0; i < result.samples; ++i) {
-            const double value = history.samples[i][metric];
-            sum += value;
-            sorted[i] = value;
-        }
-        std::sort(sorted.begin(), sorted.begin() + result.samples);
-        result.meanMs[metric] = sum / double(result.samples);
-        result.p50Ms[metric] = sorted[medianRank];
-        result.p95Ms[metric] = sorted[rank];
+    const StageTimesSummary s = stageTimes(history.samples, history.count);
+    result.meanMs = s.mean, result.p50Ms = s.middle, result.p95Ms = s.slow;
+    for (size_t metric = 0; metric < result.spike.size(); ++metric) {
+        result.spike[metric] = s.spikes >> metric & 1;
+        result.sustained[metric] = s.steady >> metric & 1;
     }
-    // Variance diagnosis runs on the same explicit summary/UI read as
-    // Stage 31's bounded sorting, never in the renderer hot loop. A high
-    // P95 only indicates intermittent CPU latency, not a regression.
-    result.hasBaseline = result.samples >= kCpuMdiSpikeMinSamples;
-    if (result.hasBaseline) {
-        for (size_t metric = 0; metric < result.spike.size(); ++metric) {
-            const double excess = result.p95Ms[metric] - result.meanMs[metric];
-            result.spike[metric] =
-                result.p95Ms[metric] >= kCpuMdiSpikeMinP95Ms &&
-                excess >= kCpuMdiSpikeMinExcessMs &&
-                result.p95Ms[metric] >=
-                    result.meanMs[metric] * kCpuMdiSpikeP95ToMeanRatio;
-            if (metric > 0 && result.spike[metric]) {
-                ++result.highlightedStages;
-                if (excess > result.dominantExcessMs) {
-                    result.dominantStage = int(metric);
-                    result.dominantExcessMs = excess;
-                }
-            }
-            // Independently identify stages that are consistently costly:
-            // P50 protects against isolated outliers lifting the mean.
-            // Index 0 is a whole-pass total and never attributed as a
-            // specific CPU MDI stage. Stage time share is only diagnostic;
-            // individual stages can overlap and must not be summed.
-            if (metric > 0 && result.meanMs[0] > 0.0) {
-                const double share = result.meanMs[metric] / result.meanMs[0];
-                result.sustained[metric] =
-                    result.p50Ms[metric] >= kCpuMdiSustainedMinMedianMs &&
-                    share >= kCpuMdiSustainedMinMeanShare;
-                if (result.sustained[metric]) {
-                    ++result.sustainedStages;
-                    if (result.p50Ms[metric] > result.dominantSustainedP50Ms) {
-                        result.dominantSustainedStage = int(metric);
-                        result.dominantSustainedP50Ms = result.p50Ms[metric];
-                        result.dominantSustainedShare = share;
-                    }
-                }
-            }
-        }
-    }
+    result.highlightedStages = size_t(s.spiking), result.sustainedStages = size_t(s.lasting);
+    result.dominantStage = s.worstSpike, result.dominantSustainedStage = s.worstSteady;
+    result.dominantExcessMs = s.excess, result.dominantSustainedP50Ms = s.worstMiddle, result.dominantSustainedShare = s.share;
+    result.hasBaseline = s.known;
     return result;
 }
 
@@ -225,7 +177,7 @@ void CpuModelBatches::clear() {
     cpuMdiPages_.clear();
     cpuMdiPageEpoch_ = 0;
     cpuMdiPageStats_ = {};
-    staticCrossPreflight_.release();
+    drawOrder_.release();
 }
 
 void CpuModelBatches::beginScene() {

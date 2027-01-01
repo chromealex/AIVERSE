@@ -864,7 +864,7 @@ struct Fixture {
     void certifiedCombinedVividReceiver(){
         if(!modelVertexOverrideBackendSupported(gpu)||!gpu.supportsCompute()||
            (gpu.info().backend==gfx::Backend::Vulkan&&
-            (!gpu.supportsBufferPushConstantCompute(6)||!gpu.supportsStorageBufferCopy()))){
+            (!gpu.supportsStorageUniformCompute(9)||!gpu.supportsStorageBufferCopy()))){
             std::puts("SKIP combined VIVID VSM: native compute geometry unavailable");return;
         }
         MeshBuilder box;box.box({0,.5f,0},{.5f,1,.5f});
@@ -1802,7 +1802,7 @@ struct Fixture {
                 NEMI_TEST_CHECK(binding.valid()&&binding.sourceCount==1&&binding.mapCount==1);
                 NEMI_TEST_CHECK(!localShadowUpload.bindingForFrame(gpu,gpuPacket.sourceRevision,gpuPacket.clusterGeneration,82).valid());
                 expectedBytes=sidecar.serialize();
-                NEMI_TEST_CHECK(gpu.readBufferAsync(binding.sidecar,binding.bytes,[bytes](std::vector<uint8_t> value){*bytes=std::move(value);}));
+                NEMI_TEST_CHECK(gpu.readBufferRangeAsync(binding.sidecar,size_t(binding.wordBase)*16,binding.bytes,[bytes](std::vector<uint8_t> value){*bytes=std::move(value);}));
                 queued=true;
             }
             NEMI_TEST_CHECK(gpu.gpuHealthy()&&renderer.modelError().empty());
@@ -3134,7 +3134,7 @@ struct Fixture {
 };
 }
 #if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-// nemi_client_runtime brings PlatformMac.mm, whose main() calls nemiMain: the test body becomes nemiMain.
+// nemi_client_runtime brings PlatformMac.cpp, whose main() calls nemiMain: the test body becomes nemiMain.
 #define main() nemiMain(int,char**)
 #endif
 int main(){

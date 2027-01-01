@@ -1,0 +1,159 @@
+// The cheapest way over a table of steps, as the searches of engine/fledge/map_ways.fdg and map_flow.fdg find it, and the way down
+// a field of values (tables: engine/fledge/map_tables.fdg, sphere_tables.fdg). One invocation does one search.
+use heap
+
+struct Params {
+	info: uvec4 // searches or cells, words of `scratch`, places of `items` and places of `path` for each search
+	extra: uvec4 // x: where the field starts in `values`
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// A guess of the cost from v to the goal: 0, by the 8 directions on a grid `arg` wide, or from a table at `arg`.
+fn guess(data: [u32], how, arg, goal, v: u32) -> u32 {
+	if how==1 {
+		let dx = u32(abs(int(v%arg)-int(goal%arg)))
+		let dy = u32(abs(int(v/arg)-int(goal/arg)))
+		return 10*(dx+dy)-6*min(dx, dy)
+	}
+	if how==2 { return data[arg+v] }
+	return u32(0)
+}
+
+// A search is {table of steps, cells, start, goal}, {settle at most, seeds, guess, its argument}, {seeds}. data[table+v] is where
+// the steps {cell, cost} of v start. A result is {1 if found, settled, cells of the path, 2 if `items` was full and 4 if `path`
+// was}. scratch: the costs, then the cells before. Without the goal the path goes to the cell with the least guess.
+@compute(64)
+fn search(@builtin(global_invocation_id) id: uvec3, data: [u32], searches: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let a = searches[3*i]
+	let b = searches[3*i+1]
+	let table = a.x
+	let start = a.z
+	let goal = a.w
+	let how = b.z
+	let arg = b.w
+	let costs = i*params.info.y
+	let from = costs+a.y
+	let base = i*params.info.z
+	let room = params.info.z
+	var n = u32(0)
+	var state = u32(0)
+	var settled = u32(0)
+	for c in 0..int(a.y) {
+		scratch[costs+u32(c)] = none()
+		scratch[from+u32(c)] = none()
+	}
+	var best = start
+	var best_guess = u32(0)
+	if b.y==0 {
+		best_guess = guess(data, how, arg, goal, start)
+		scratch[costs+start] = u32(0)
+		if room>0 {
+			heap.push(items, base, n, uvec4(best_guess, best_guess, start, 0))
+			n = u32(1)
+		}
+	} else {
+		let seeds = searches[3*i+2].x
+		for s in 0..int(b.y) {
+			let v = data[seeds+2*u32(s)]
+			let cost = data[seeds+2*u32(s)+1]
+			if v>=a.y { continue }
+			if cost>=scratch[costs+v] { continue }
+			scratch[costs+v] = cost
+			scratch[from+v] = none()
+			let h = guess(data, how, arg, goal, v)
+			if n<room {
+				heap.push(items, base, n, uvec4(cost+h, h, v, 0))
+				n += 1
+			} else {
+				state = state|2
+			}
+		}
+	}
+	var found = false
+	while n>0&&settled<b.x {
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let cost = scratch[costs+u]
+		if top.x!=cost+top.y { continue }
+		settled += 1
+		if u==goal {
+			best = u
+			found = true
+			break
+		}
+		if top.y<best_guess {
+			best_guess = top.y
+			best = u
+		}
+		var step = data[table+u]
+		let end = data[table+u+1]
+		while step<end {
+			let v = data[step]
+			var next = cost+data[step+1]
+			step += 2
+			if next<cost||next==none() { next = u32(4294967294) }
+			if next>=scratch[costs+v] { continue }
+			scratch[costs+v] = next
+			scratch[from+v] = u
+			let h = guess(data, how, arg, goal, v)
+			if n<room {
+				heap.push(items, base, n, uvec4(next+h, h, v, 0))
+				n += 1
+			} else {
+				state = state|2
+			}
+		}
+	}
+	var count = u32(0)
+	if goal!=none()&&b.y==0 {
+		var c = best
+		while c!=none() {
+			count += 1
+			c = scratch[from+c]
+		}
+		if count>params.info.w {
+			state = state|4
+		} else {
+			var k = count
+			c = best
+			while c!=none() {
+				k -= 1
+				path[i*params.info.w+k] = c
+				c = scratch[from+c]
+			}
+		}
+	}
+	results[i] = uvec4(select(u32(0), u32(1), found), settled, count, state)
+}
+
+// Which step of each cell leads down the field the cheapest: the first of equal ones, none() at the bottom.
+@compute(64)
+fn descend(@builtin(global_invocation_id) id: uvec3, data, values, steps: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let field = params.extra.x
+	let here = values[field+i]
+	var best = none()
+	var low = none()
+	var high = none() // the carry of a cost over 32 bits
+	var step = data[i]
+	let end = data[i+1]
+	while step<end {
+		let there = values[field+data[step]]
+		if there<here {
+			let sum = there+data[step+1]
+			let carry = select(u32(0), u32(1), sum<there)
+			if carry<high||carry==high&&sum<low {
+				high = carry
+				low = sum
+				best = (step-data[0])/2
+			}
+		}
+		step += 2
+	}
+	steps[i] = best
+}

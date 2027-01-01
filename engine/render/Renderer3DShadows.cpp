@@ -1,4 +1,6 @@
 #include "Renderer3D.h"
+#include "FrameNumbers.h"
+#include "VirtualShadowSurfaceLights.h"
 #include "Renderer3DDrawUniforms.h"
 #include "Renderer3DFrameUniforms.h"
 #include "SunShadowReceiverFeedback.h"
@@ -6,12 +8,9 @@
 #include "SunShadowCasterPages.h"
 #include "VirtualShadowLocalCasterPages.h"
 #include "VirtualShadowLightRegistry.h"
-#include "VirtualShadowSurfaceShaders.h"
 #include "LumaWeaveShadowGpuPacket.h"
-#include "SunShadowTerrainShaders.h"
-#include "SunShadowSamplingShaders.h"
+#include "SunShadowSampling.h"
 #include "ModelVisibility.h"
-#include "Shaders.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -36,47 +35,15 @@ void put3(float* d, float3 v, float w) { d[0] = v.x; d[1] = v.y; d[2] = v.z; d[3
 } // namespace
 
 void SunShadowMapPass::fit(Renderer3D& r, const Camera& cam, float aspect) {
-    // Fit an orthographic light frustum around the part of the ground the camera sees.
-    float3 pts[8];
-    int n = 0;
-    const float w = 1000.0f, h = w / aspect;
-    const float sx[4] = {0, w, 0, w}, sy[4] = {0, 0, h, h};
-    for (int i = 0; i < 4; ++i) {
-        float3 g;
-        if (!cam.screenToGround(sx[i], sy[i], w, h, g) || length(g - cam.target) > cam.distance * 3.0f) {
-            float3 o, d;
-            cam.screenRay(sx[i], sy[i], w, h, o, d);
-            float3 flatD = normalize(float3{d.x, 0, d.z});
-            g = cam.target + flatD * (cam.distance * 1.6f);
-        }
-        pts[n++] = g;
-        pts[n++] = g + float3{0, 5.0f, 0}; // tall objects
-    }
-    if (hasShadowBounds_) {
-        n=0;
-        for(int z=0;z<2;++z)for(int y=0;y<2;++y)for(int x=0;x<2;++x)
-            pts[n++]={x?shadowBoundsMax_.x:shadowBoundsMin_.x,y?shadowBoundsMax_.y:shadowBoundsMin_.y,z?shadowBoundsMax_.z:shadowBoundsMin_.z};
-    }
-    const float3 center=hasShadowBounds_?(shadowBoundsMin_+shadowBoundsMax_)*.5f:cam.target;
-    float3 L = normalize(r.lighting.sunDir);
-    float3 up = std::fabs(L.y) > 0.99f ? float3{0, 0, 1} : float3{0, 1, 0};
-    mat4 view = mat4::lookAt(center + L * 60.0f, center, up);
-    float minX = 1e9f, maxX = -1e9f, minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
-    for (int i = 0; i < n; ++i) {
-        float3 p = view.transformPoint(pts[i]);
-        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
-        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
-        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
-    }
-    // texel snapping keeps shadow edges stable while the camera pans
-    float size = std::max(maxX - minX, maxY - minY) + shadowLateralPadding_;
-    float texel = size / float(std::max(shadowSize_, 16));
-    shadowTexelWorld_ = texel;
-    shadowExtent_ = size;
-    float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
-    mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
-                            -maxZ - shadowNearPadding_, -minZ + shadowFarPadding_, r.dev_->info().clipDepthZeroToOne);
-    lightViewProj_ = proj * view;
+    SunNearAsk ask;
+    ask.sun = r.lighting.sunDir;
+    ask.boxed = hasShadowBounds_, ask.low = shadowBoundsMin_, ask.high = shadowBoundsMax_;
+    ask.aside = shadowLateralPadding_, ask.towards = shadowNearPadding_, ask.away = shadowFarPadding_;
+    ask.size = shadowSize_, ask.zeroToOne = r.dev_->info().clipDepthZeroToOne;
+    const SunMapFit map = sunNearMap(cam, aspect, ask);
+    shadowTexelWorld_ = map.texel;
+    shadowExtent_ = map.size;
+    lightViewProj_ = map.matrix;
 }
 
 bool SunShadowMapPass::setCascade(Renderer3D& r, float farRadius, int size) {
@@ -111,8 +78,6 @@ bool SunShadowMapPass::setCascade(Renderer3D& r, float farRadius, int size) {
     return true;
 }
 
-// The far cascade covers a square of 2 * radius around a point half a radius ahead of the eye
-// (flattened view direction), so the map spends its texels where the camera looks.
 void SunShadowMapPass::fitFar(Renderer3D& r, const Camera& cam) {
     farShadowActive_ = farRenderThisFrame_ = false;
     if (quality_ == ShadowQuality::Off || quality_ == ShadowQuality::Low) {
@@ -122,37 +87,12 @@ void SunShadowMapPass::fitFar(Renderer3D& r, const Camera& cam) {
     }
     if (farShadowRadius_ <= 0.0f || !farShadowMap_.valid() || farShadowSize_ <= 0 || !r.dev_ ||
         cam.ortho) return;   // independent of setShadowBounds (the near map)
-    const float R = farShadowRadius_;
-    const float3 eye = cam.eye();
-    float3 fwd = cam.target - eye;
-    fwd.y = 0.0f;
-    const float fl = length(fwd);
-    fwd = fl > 1e-4f ? fwd * (1.0f / fl) : float3{0, 0, 1};
-    const float3 center = eye + fwd * (R * 0.5f);
-    const float halfH = std::max(R * 0.35f, 150.0f);
-    const float3 L = normalize(r.lighting.sunDir);
-    const float3 up = std::fabs(L.y) > 0.99f ? float3{0, 0, 1} : float3{0, 1, 0};
-    const mat4 view = mat4::lookAt(center + L * 60.0f, center, up);
-    float minX = 1e30f, maxX = -1e30f, minY = 1e30f, maxY = -1e30f, minZ = 1e30f, maxZ = -1e30f;
-    for (int i = 0; i < 8; ++i) {
-        const float3 c = center + float3{(i & 1) ? R : -R, (i & 2) ? halfH : -halfH, (i & 4) ? R : -R};
-        const float3 p = view.transformPoint(c);
-        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
-        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
-        minZ = std::min(minZ, p.z); maxZ = std::max(maxZ, p.z);
-    }
-    const float size = std::max(maxX - minX, maxY - minY) + 2.0f;
-    const float texel = size / float(farShadowSize_);
-    const float cx = std::floor((minX + maxX) * 0.5f / texel) * texel, cy = std::floor((minY + maxY) * 0.5f / texel) * texel;
-    const float zn = -maxZ - 600.0f, zf = -minZ + 10.0f;   // casters up to 600 m towards the sun
-    const mat4 proj = mat4::ortho(cx - size * 0.5f, cx + size * 0.5f, cy - size * 0.5f, cy + size * 0.5f,
-                                  zn, zf, r.dev_->info().clipDepthZeroToOne);
-    farLightViewProj_ = proj * view;
-    farShadowTexelWorld_ = texel;
-    farShadowDepthRange_ = std::max(zf - zn, 1.0f);
+    const SunMapFit map = sunFarMap(cam, r.lighting.sunDir, farShadowRadius_, farShadowSize_, r.dev_->info().clipDepthZeroToOne);
+    farLightViewProj_ = map.matrix;
+    farShadowTexelWorld_ = map.texel;
+    farShadowDepthRange_ = map.depthRange;
     farShadowActive_ = true;
-    farRenderThisFrame_ = !farSampleValid_ || dot(L, farSampleSunDir_) < 0.99999f ||
-                          ++farFramesSince_ >= farRefreshFrames_;
+    farRenderThisFrame_ = !farSampleValid_ || sunTurned(r.lighting.sunDir, farSampleSunDir_) || ++farFramesSince_ >= farRefreshFrames_;
 }
 
 const SunShadowReceiverFeedback* Renderer3D::sunVsmStreamingFeedback()const {
@@ -342,7 +282,7 @@ void Renderer3D::uploadFrameUniforms(bool forShadow,CustomSunFrame* snapshot) {
     if (!forShadow && sunShadow_.quality_ >= ShadowQuality::Medium && post_ && post_->temporalShadowResolve())
         f.quality[0] += 0.5f;
     else if (sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ >= ShadowQuality::Medium)
-        f.quality[0] = (sunShadow_.quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // Shaders.h: fixed disk
+        f.quality[0] = (sunShadow_.quality_ == ShadowQuality::High ? 12.0f : 8.0f) + 0.75f;   // fixed disk
     else if (sunShadow_.mobileShadowFilter_ && sunShadow_.quality_ == ShadowQuality::Low)
         f.quality[0] = 1.0f;   // one bilinear compare: Adreno 610 at 720p 65 -> 50 ms a frame against 4 taps
     const float tapsOverride = shadowTapOverride();

@@ -1,0 +1,338 @@
+// Models of Total Annihilation, .3do: a tree of pieces ("base", "turret", "barrel"). Each is a node with that name, so what turns and
+// moves them in a game finds them; the files have no movements.
+//
+// Y goes up and Z looks the other way: (x, y, z) becomes (x, y, -z)/65536, which also turns the faces around. Faces are flat and have
+// one side. Left out are the face for selection of the first piece, points, lines, and all but the last of faces on the same corners.
+//
+// Faces without a picture have a colour of the palette: "<name>.pal", palette.pal, or that in ../palettes. A picture is "<name>.gaf" or
+// .png, .tga, .jpg next to the model, in textures or ../textures; without one the face gets its colour. The pictures of a team are
+// those that have a frame for each player, or of other kinds those in teamtex.txt, where magenta is the team (as Spring does).
+use gaf
+use model_draft
+
+struct _Face {
+	corners: [int]
+	colour: int
+	picture: str
+}
+
+struct _Reader {
+	d: model_draft.Draft
+	host: model_draft.Host
+	data: str
+	dir: str
+	palette: [int]
+	of_team: {str: bool}
+	missing: [str]
+	materials: {str: int} // by name of the picture; -1 without one
+	plain: int // material without picture
+}
+
+value struct _Next {
+	at: long
+	parent: int
+}
+
+fn _has(s: str, at, count: long) -> bool {
+	return at<=len(s)&&count<=len(s)-at
+}
+
+fn _need(r: _Reader, at, count: long, what: str) -> ! {
+	if !_has(r.data, at, count) { fail($"{what} at offset {at} is outside the file (truncated or corrupt)") }
+}
+
+fn _u16(s: str, at: long) -> int {
+	let i = int(at)
+	return s[i]|s[i+1]<<8
+}
+
+fn _u32(s: str, at: long) -> long {
+	return long(_u16(s, at))|long(_u16(s, at+2))<<16
+}
+
+fn _i32(s: str, at: long) -> int {
+	let v = _u32(s, at)
+	return unchecked(int(v))
+}
+
+fn _text(s: str, at: long) -> str {
+	if at>=len(s) { return "" }
+	let from = int(at)
+	var end = from
+	while end<len(s)&&end-from<64&&s[end]!=0 { end++ }
+	return s[from..end]
+}
+
+fn _place(s: str, at: long) -> vec3 {
+	let x = f32(_i32(s, at))/65536.0
+	let y = f32(_i32(s, at+4))/65536.0
+	let z = -f32(_i32(s, at+8))/65536.0
+	return vec3(x, y, z)
+}
+
+fn _find_palette(r: _Reader) {
+	let own = r.dir+model_draft.stem(r.host.path)+".pal"
+	let places = map(["palette.pal", "PALETTE.PAL", "../palettes/palette.pal", "../palettes/PALETTE.PAL", "../palette.pal", "../PALETTE.PAL"], p => r.dir+p)
+	if r.host.has(own)||any(places, p => r.host.has(p)) {
+		if let p = gaf.palette(r.host.text()) {
+			r.palette = p
+			return
+		}
+	}
+	r.palette = gaf.usual_palette()
+	r.host.warn("TA palette not found (palette.pal next to the model or ../palettes/PALETTE.PAL); using a built-in approximation")
+}
+
+fn _find_teams(r: _Reader) {
+	if !any(["teamtex.txt", "textures/teamtex.txt", "../textures/teamtex.txt"], p => r.host.has(r.dir+p)) { return }
+	for line in split(replace(r.host.text(), "\r", "\n"), "\n") {
+		var from = 0
+		var end = len(line)
+		while from<end&&_blank(line[from]) { from++ }
+		while end>from&&_blank(line[end-1]) { end-- }
+		if end>from { r.of_team[lower(line[from..end])] = true }
+	}
+}
+
+fn _blank(c: int) -> bool {
+	return c==' '||c=='\t'
+}
+
+// Makes the magenta of a picture grey and gives what is of the team.
+fn _team(pixels: [u8]) -> [u8] {
+	let magenta: [bool] = []
+	for i in 0..len(pixels)/4 {
+		let is = pixels[i*4]==pixels[i*4+2]&&pixels[i*4+1]==0&&pixels[i*4]>0
+		push(magenta, is)
+		if is {
+			pixels[i*4+1] = pixels[i*4]
+			pixels[i*4+2] = pixels[i*4]
+		}
+	}
+	return gaf.team(len(magenta), i => magenta[i])
+}
+
+fn _pixels(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+struct _Found {
+	number: int // or -1
+	team: [u8]
+}
+
+// Reads the file at `path` as the picture `name`.
+fn _load(r: _Reader, path, name: str, archive: bool) -> _Found {
+	let none_here = _Found { number: -1, team: [] }
+	if !r.host.has(path) { return none_here }
+	if archive {
+		if let p = gaf.read(r.host.text(), name, r.palette) {
+			return _Found { number: r.host.draw(name, p.width, true, str(p.pixels)), team: p.team }
+		} else e {
+			r.host.warn($"texture '{path}': {e}")
+		}
+		return none_here
+	}
+	let number = r.host.decode(name, true)
+	if number<0 {
+		r.host.warn($"texture '{path}': unsupported image format")
+		return none_here
+	}
+	if !has(r.of_team, lower(name)) { return _Found { number: number, team: [] } }
+	let pixels = _pixels(r.host.pixels(number))
+	let team = _team(pixels)
+	if len(team)>0 { r.host.paint(number, str(pixels)) }
+	return _Found { number: number, team: team }
+}
+
+fn _find(r: _Reader, name: str) -> _Found {
+	let names = [name]
+	for n in [lower(name), upper(name)] {
+		if n!=names[len(names)-1] { push(names, n) }
+	}
+	for dir in ["", "textures/", "../textures/"] {
+		for n in names {
+			for end in [".gaf", ".GAF", ".png", ".tga", ".jpg", ".PNG", ".TGA", ".JPG"] {
+				let found = _load(r, r.dir+dir+n+end, name, lower(end)==".gaf")
+				if found.number>=0 { return found }
+			}
+		}
+	}
+	return _Found { number: -1, team: [] }
+}
+
+// The material with a picture, or -1 if there is no such picture.
+fn _material(r: _Reader, name: str) -> int {
+	if has(r.materials, name) { return r.materials[name] }
+	let found = _find(r, name)
+	r.materials[name] = -1
+	if found.number<0 {
+		push(r.missing, name)
+		return -1
+	}
+	let m = model_draft.material(name)
+	m.rough = 0.75
+	m.picture = found.number
+	let pixels = r.host.pixels(found.number)
+	if any(range(0, len(pixels)/4), i => pixels[i*4+3]<128) { m.alpha = model_draft.Alpha.Mask }
+	if len(found.team)>0 {
+		m.team = model_draft.Team.Mask
+		m.team_picture = r.host.draw(name+"#team", r.host.width(found.number), true, str(found.team))
+	}
+	r.materials[name] = len(r.d.materials)
+	push(r.d.materials, m)
+	return r.materials[name]
+}
+
+fn _plain(r: _Reader) -> int {
+	if r.plain<0 {
+		r.plain = len(r.d.materials)
+		let m = model_draft.material("ta_palette")
+		m.rough = 0.75
+		push(r.d.materials, m)
+	}
+	return r.plain
+}
+
+fn _light(r: _Reader, index: int) -> int {
+	let c = r.palette[index&255]
+	return model_draft.colour(_shade(c), _shade(c>>8), _shade(c>>16), 1.0)
+}
+
+fn _shade(c: int) -> f32 {
+	return model_draft.light(f32(c&255)/255.0)
+}
+
+// The faces of the piece at `at`, each on other corners.
+fn _faces(r: _Reader, at: long, first: bool, vertices: int, piece: str) -> [_Face]! {
+	let s = r.data
+	let count = _i32(s, at+8)
+	let from = _u32(s, at+40)
+	let selection = _i32(s, at+12)
+	let out: [_Face] = []
+	let known: {str: int} = {}
+	for i in 0..count {
+		if first&&i==selection { continue }
+		let p = from+long(i)*32
+		let n = _i32(s, p+4)
+		if n<3 { continue }
+		if n>1024 { fail($"{piece} primitive {i} has {n} vertices") }
+		let corners = _u32(s, p+12)
+		let picture = _u32(s, p+16)
+		_need(r, corners, n*2, "vertex index array")?
+		let f = _Face { corners: [], colour: _i32(s, p), picture: "" }
+		for k in 0..n {
+			let v = _u16(s, corners+k*2)
+			if v>=vertices { fail($"{piece} primitive {i} vertex index {v} out of range ({vertices} vertices)") }
+			push(f.corners, v)
+		}
+		if picture!=0 {
+			if !_has(s, picture, 1) { fail($"{piece} texture name offset outside the file") }
+			f.picture = _text(s, picture)
+		}
+		let sorted = copy(f.corners)
+		sort(sorted)
+		let key = join(map(sorted, v => str(v)), " ")
+		if has(known, key) {
+			out[known[key]] = f
+		} else {
+			known[key] = len(out)
+			push(out, f)
+		}
+	}
+	return out
+}
+
+fn _piece(r: _Reader, at: long, parent: int) -> int! {
+	let s = r.data
+	let d = r.d
+	let name = _u32(s, at+28)
+	let node = model_draft.node(_text(s, name), parent, -1)
+	let piece = $"piece '{node.name}'"
+	if !_has(s, name, 1) { fail(piece+" name offset outside the file") }
+	node.at = _place(s, at+16)
+	let count = _i32(s, at+4)
+	if count<0||_i32(s, at+8)<0 { fail(piece+" has negative counts") }
+	let from = _u32(s, at+36)
+	_need(r, from, long(count)*12, "vertex array")?
+	_need(r, _u32(s, at+40), long(_i32(s, at+8))*32, "primitive array")?
+	let places = map(range(0, count), i => _place(s, from+long(i)*12))
+	let by_material: {int: [model_draft.DraftVertex]} = {}
+	for f in _faces(r, at, parent<0, count, piece)? {
+		var material = f.picture=="" ? -1 : _material(r, f.picture)
+		let coloured = material<0
+		if coloured { material = _plain(r) }
+		let n = len(f.corners)
+		let start = places[f.corners[0]]
+		var normal = vec3(0.0)
+		for i in 2..n { normal += cross(places[f.corners[i]]-start, places[f.corners[i-1]]-start) }
+		if dot(normal, normal)<0.00000000000000000001 { continue }
+		normal = model_draft.unit(normal)
+		if !has(by_material, material) { by_material[material] = [] }
+		for i in 2..n {
+			for k in [0, i, i-1] {
+				var v = model_draft.vertex(places[f.corners[k]], normal)
+				if n<=4 {
+					v.u = k==1||k==2 ? 1.0 : 0.0
+					v.v = k>=2 ? 1.0 : 0.0
+				}
+				if coloured { v.colour = _light(r, f.colour) }
+				push(by_material[material], v)
+			}
+		}
+	}
+	let materials = keys(by_material)
+	sort(materials)
+	if len(materials)>0 {
+		let mesh = model_draft.mesh(node.name)
+		for m in materials {
+			let first_index = len(d.indices)
+			let first_vertex = len(d.vertices)
+			for v in by_material[m] {
+				push(d.indices, len(d.vertices))
+				push(d.vertices, v)
+			}
+			push(mesh.parts, model_draft.part_from(d, first_index, first_vertex, m))
+		}
+		node.mesh = len(d.meshes)
+		push(d.meshes, mesh)
+	}
+	push(d.nodes, node)
+	return len(d.nodes)-1
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	if len(file)<52 { fail("too small for a 3DO piece header") }
+	if _i32(file, 0)!=1 { fail($"not a Total Annihilation 3DO file (piece version {_i32(file, 0)}, expected 1)") }
+	let r = _Reader { d: model_draft.draft(), host: host, data: file, dir: model_draft.folder(host.path), palette: [], of_team: {}, missing: [],
+		materials: {}, plain: -1 }
+	_find_palette(r)
+	_find_teams(r)
+	let todo = [_Next { at: 0, parent: -1 }]
+	let seen: {long: bool} = {}
+	while len(todo)>0 {
+		let next = pop(todo)
+		if has(seen, next.at) { fail($"piece tree has a cycle (offset {next.at})") }
+		seen[next.at] = true
+		if len(seen)>4096 { fail("more than 4096 pieces") }
+		_need(r, next.at, 52, "piece header")?
+		if _i32(file, next.at)!=1 { fail($"piece at offset {next.at} has version {_i32(file, next.at)} (expected 1)") }
+		let node = _piece(r, next.at, next.parent)?
+		let sibling = _u32(file, next.at+44)
+		let child = _u32(file, next.at+48)
+		if sibling!=0 { push(todo, _Next { at: sibling, parent: next.parent }) }
+		if child!=0 { push(todo, _Next { at: child, parent: node }) }
+	}
+	if len(r.missing)>0 {
+		sort(r.missing)
+		host.warn($"textures not found, palette colours used instead: {join(r.missing, ", ")} (looked for <name>.gaf / .png / .tga in the model folder, textures/ and ../textures/)")
+	}
+	return r.d
+}
+
+test "what is no such file" {
+	let host = model_draft.no_host("a.3do")
+	if let _ = read("abc", host) { assert false } else e { assert e=="too small for a 3DO piece header" }
+}

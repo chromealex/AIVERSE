@@ -1,0 +1,78 @@
+// The decision sequence of tests/game/prompt_ecs.cpp before consumePrompt moved.
+use game/archive
+use game/command
+use game/components
+use game/digest
+use game/game
+use game/match_run
+use game/pairs
+use game/pools
+use game/prompts
+use game/sides
+
+fn _send(r: match_run.Run, player: int, option: long) {
+	let c = command.new_command()
+	c.player = player
+	c.type_ = components.CMD_PROMPT
+	c.param = option
+	match_run.submit(r, c)
+}
+
+fn _apply(g: game.Game, c: command.Command) {
+	if let call = prompts.consume_prompt(g, c) {
+		let picks = prompts.prompt_picks(g)
+		let pick = picks[len(picks)-1]
+		assert pick.player==c.player&&pick.tick==g.tick
+		assert prompts.prompt_of(g, c.player)==none
+		if pick.option==0 {
+			assert pick.id==""&&call.function=="on_interact"&&call.argument==""
+		} else {
+			assert pick.player==1&&pick.id=="first"&&pick.option==2
+			assert call.function=="on_prompt"&&call.argument=="first:2"
+			assert prompts.show_prompt(g, 1, prompts.Prompt { id: "next", title: "", lines: [], options: ["ok"] })
+		}
+	}
+}
+
+test "prompt decisions in seat order, isolation, synchronous replacement and replay" {
+	let r = match_run.new_run(7, 20, 0, true, match_run.Role.Offline)
+	let g = r.g
+	g.side_roster.by_slot = [pools.nobody(), game.create(g), game.create(g)]
+	g.prompt_store = prompts.PromptStore { picks: [] }
+	sides.assign(g, g.side_prompt, () => prompts.new_side_prompt())
+	r.shared[components.CMD_PROMPT] = c => _apply(g, c)
+	_send(r, 2, prompts.PROMPT_INTERACT)
+	_send(r, 1, prompts.PROMPT_INTERACT)
+	assert match_run.step(r)
+	let picks = pairs.the(g.prompt_store).picks
+	assert len(picks)==2&&picks[0].player==1&&picks[1].player==2
+	assert len(prompts.prompt_picks(g))==0
+	assert prompts.show_prompt(g, 1, prompts.Prompt { id: "first", title: "", lines: [], options: ["a", "b"] })
+	_send(r, 2, 0)
+	assert match_run.step(r)
+	_send(r, 1, prompts.PROMPT_INTERACT)
+	assert match_run.step(r)
+	_send(r, 1, 2)
+	assert match_run.step(r)
+	assert len(pairs.the(g.prompt_store).picks)==0
+	let saved = archive.writer()
+	prompts.io_prompts(g, saved)
+	assert saved.ok&&len(saved.data)>0
+	let tick = g.tick
+	for i in 0..2 {
+		if i>0 {
+			let a = archive.reader(saved.data)
+			prompts.io_prompts(g, a)
+			assert a.ok&&a.at==len(saved.data)
+			g.tick = tick
+		}
+		assert pairs.the(prompts.prompt_of(g, 1)).id=="first"
+		_send(r, 1, 1)
+		assert match_run.step(r)
+		assert pairs.the(prompts.prompt_of(g, 1)).id=="next"
+		let h = digest.new_hasher()
+		prompts.hash_prompts(g, h)
+		// hashPrompts after the same selection in both native snapshot modes.
+		assert unchecked(u64(h.at))==10423704044346571879
+	}
+}

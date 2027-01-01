@@ -6,7 +6,7 @@ tutorial map, soft hints in matches, generated levels, the meta game (menus, upg
 settings, result), purchases and ads when asked, languages, branding, and a check with bots. Everything it writes is
 ordinary game data that the game can edit afterwards.
 
-Code: `apps/editor/core/GameWizard*.cpp` (no UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code: `apps/editor/fledge/wizard_*.fdg` (no UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (the hub page). Runtime kit copied into every game: `tools/wizard/kit/` (Lua + RmlUi, see its README).
 
 ## Answers (`WizardSpec`, all optional)
@@ -43,7 +43,7 @@ Code: `apps/editor/core/GameWizard*.cpp` (no UI), `apps/editor/core/WizardOps.cp
   are drawn by the view script, the step's resources are topped up so it can't get stuck. Not for Knights and Merchants
   style road economies (generic shape there).
 - **Soft tutorial**: one-time hints (camera, idle workers, not enough resources, supply cap, army, garrisons, under
-  attack) from `scripts/wizard/hints_config.lua`; seen hints are remembered in the profile, the settings turn them off.
+  attack) from `scripts/wizard/hints.json`; seen hints are remembered in the profile, the settings turn them off.
 - **Levels**: `maps/wiz_level_N.json` = the base map + `generate` (the template's preset, a seed per level, the base map
   as the template); difficulty 0..2 by the curve, every N-th a boss; rewards, first-win rewards and star times in
   `ui/wizard.json`.

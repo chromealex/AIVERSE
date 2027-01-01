@@ -1,0 +1,169 @@
+// Rays through distances in bricks of 8*8*8 cells that a table finds (engine/render/LumaWeaveSdf*). A cell has 16 bits, two in a word;
+// a brick has 256 words. pages: {brick, level} and {its place from 1 on, or 0 for a free entry}.
+// shaders.py: trace = trace
+// shaders.py: trace_waiting = trace: waiting
+
+const WAITING = feature("waiting") // rays of a queue, in the space of the world
+
+struct Params {
+	levels: [vec4; 16] // where each begins, size of a cell; the finest first
+	settings: vec4 // how far, how near is a hit, the greatest distance that is stored, error
+	counts: uvec4 // rays, levels, entries-1, places
+	limits: uvec4 // most steps
+	rows: [vec4; 3] // with a queue: from the world to the space of the distances
+}
+
+struct Waiting {
+	from, way: vec4
+	source: uvec4
+}
+
+struct Found {
+	place, normal: vec4
+	source: uvec4
+}
+
+value struct Sample {
+	right: bool
+	value, least: float // between the cells; no surface is nearer
+}
+
+value struct Table {
+	mask, places: u32
+	greatest, error: float
+}
+
+fn no_sample() -> Sample { return Sample { right: false, value: 0.0, least: 0.0 } }
+
+fn place_of(pages: [uvec4], brick: ivec3, level: u32, table: Table) -> u32 {
+	let b = uvec3(brick)
+	var h = (b.x*73856093)^(b.y*19349663)^(b.z*83492791)^(level*u32(2654435761))
+	h = (h^(h>>16))*2146121005
+	h = h^(h>>15)
+	for i in 0..min(u32(31), table.mask)+1 {
+		let k = (h+i&table.mask)*2
+		let key = pages[k]
+		let place = pages[k+1].x
+		if place==0 { return 0 }
+		if key.x==b.x&&key.y==b.y&&key.z==b.z&&key.w==level { return select(u32(0), place, place<=table.places) }
+	}
+	return 0
+}
+
+fn below(p: int) -> int { return select(p/8, (p-7)/8, p<0) }
+
+// The distance of a cell, or below zero.
+fn cell(pages: [uvec4], bricks: [u32], p: ivec3, level: u32, table: Table) -> float {
+	let b = ivec3(below(p.x), below(p.y), below(p.z))
+	let place = place_of(pages, b, level, table)
+	if place==0 { return -1.0 }
+	let c = p-b*8
+	let i = u32(c.x+8*(c.y+8*c.z))
+	return float(bricks[(place-1)*256+i/2]>>((i&1)*16)&65535)*(table.greatest/65535.0)
+}
+
+// `at`: in cells of the level, which are `size_` large.
+fn sampled(pages: [uvec4], bricks: [u32], at: vec3, level: u32, size_: float, table: Table) -> Sample {
+	if abs(at.x)>1048576.0||abs(at.y)>1048576.0||abs(at.z)>1048576.0||size_<=0.0||table.greatest<=0.0||table.error<0.0 { return no_sample() }
+	let q = at-vec3(0.5)
+	let f = q-floor(q)
+	let base = ivec3(floor(q))
+	var value = float(0.0)
+	var least = float(0.0)
+	for k in 0..8 {
+		let o = ivec3(k&1, k>>1&1, k>>2)
+		let d = cell(pages, bricks, base+o, level, table)
+		if d<0.0 { return no_sample() }
+		value += d*select(1.0-f.x, f.x, o.x!=0)*select(1.0-f.y, f.y, o.y!=0)*select(1.0-f.z, f.z, o.z!=0)
+		least = max(least, d-length(vec3(o)-f)*size_-table.error)
+	}
+	return Sample { right: true, value: value, least: least }
+}
+
+// Out of the surface on the side that the ray came from; w: 1 if it is right.
+fn normal_at(pages: [uvec4], bricks: [u32], hit, way: vec3, level: u32, origin: vec4, table: Table) -> vec4 {
+	let size_ = origin.w
+	let p = (hit-origin.xyz)/size_-way*0.75
+	var rise = vec3(0.0)
+	for k in 0..3 {
+		var o = vec3(0.0)
+		o[k] = 0.5
+		let a = sampled(pages, bricks, p+o, level, size_, table)
+		let b = sampled(pages, bricks, p-o, level, size_, table)
+		if !a.right||!b.right { return vec4(0.0) }
+		rise[k] = a.value-b.value
+	}
+	let long = length(rise)
+	if !(long>max(4.0*table.error, size_*0.001)) { return vec4(0.0) }
+	let n = rise/long
+	return vec4(select(n, -n, dot(n, way)>0.0), 1.0)
+}
+
+// Each ray has {distance, 0 unknown or 1 near a surface or 2 free, level, steps} and {normal, 1 if it is right}.
+@compute(64)
+fn trace(@builtin(global_invocation_id) id: uvec3, pages: [uvec4], bricks: [u32], rays: [vec4], hits: [vec4], queue: [Waiting], count: [u32], found: [Found], params: Params) {
+	let i = id.x
+	var from = vec3(0.0)
+	var along = vec3(0.0)
+	var limit = params.settings.x
+	if WAITING {
+		if i>=min(count[0], params.counts.x) { return }
+		let p = vec4(queue[i].from.xyz, 1.0)
+		let v = vec4(queue[i].way.xyz, 0.0)
+		from = vec3(dot(params.rows[0], p), dot(params.rows[1], p), dot(params.rows[2], p))
+		along = vec3(dot(params.rows[0], v), dot(params.rows[1], v), dot(params.rows[2], v))
+		limit = min(queue[i].way.w, limit)
+	} else {
+		if i>=params.counts.x { return }
+		from = rays[i*2].xyz
+		along = rays[i*2+1].xyz
+	}
+	let long = length(along)
+	let levels = params.counts.y
+	let table = Table { mask: params.counts.z, places: params.counts.w, greatest: params.settings.z, error: params.settings.w }
+	var out = vec4(0.0)
+	var normal = vec4(0.0)
+	if long>0.0&&limit>0.0&&params.settings.y>0.0&&table.greatest>0.0&&table.error>=0.0&&levels!=0&&levels<=16&&params.limits.x!=0&&params.limits.x<=256 {
+		let way = along/long
+		var far = float(0.0)
+		out = vec4(0.0, 0.0, 0.0, float(params.limits.x))
+		for j in 0..params.limits.x {
+			var s = no_sample()
+			var level = u32(0)
+			for l in 0..levels {
+				let own = params.levels[l]
+				if !(own.w>0.0) { continue }
+				s = sampled(pages, bricks, (from+way*far-own.xyz)/own.w, l, own.w, table)
+				if s.right {
+					level = l
+					break
+				}
+			}
+			let steps = float(j+1)
+			out = vec4(far, 0.0, float(level), steps)
+			if !s.right { break }
+			if s.value+table.error<=params.settings.y {
+				out = vec4(far, 1.0, float(level), steps)
+				normal = normal_at(pages, bricks, from+way*far, way, level, params.levels[level], table)
+				break
+			}
+			// A step of zero is not leave to go on.
+			let go = s.least*0.9
+			if !(go>0.0)||far+go<=far { break }
+			if go>limit-far {
+				out = vec4(limit, 2.0, float(level), steps)
+				break
+			}
+			far += go
+			out = vec4(far, 0.0, 0.0, float(params.limits.x))
+		}
+	}
+	if WAITING {
+		found[i].place = out
+		found[i].normal = normal
+		found[i].source = queue[i].source
+	} else {
+		hits[i*2] = out
+		hits[i*2+1] = normal
+	}
+}

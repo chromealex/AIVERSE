@@ -1,0 +1,195 @@
+// The camera on rails and its shaking (engine/render/CameraRailPath.h): both depend only on the settings and the time, so a film can be
+// wound to any moment. GPU-TWIN: exempt, one camera a frame. SIMD: exempt, the same
+use math
+
+const LINES = 0
+const CURVES = 1
+const NO_EASE = 0
+const SOFT = 1
+const WAVES = 0
+const NOISE = 1
+
+const _STEPS = 16 // of a part of the way, for its length
+
+value struct RailWay {
+	seconds: f64
+	count: int
+	loop, even: bool // even: the same speed everywhere
+	shape, ease: u8
+}
+
+value struct RailSpot {
+	place, ahead: vec3 // `ahead` has length 1, or 0 where it stands
+	good: bool
+}
+
+value struct ShakeWave {
+	place, turn, rate, start, seconds, fade: f64 // metres, radians, 1/s, seconds, the power of the way to nothing
+	seed: long
+	style: u8
+}
+
+value struct ShakeAt {
+	place, turn: vec3 // turn: up, around, to the side
+	active: bool
+}
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _mix(a, b: vec3, t: f32) -> vec3 = a+(b-a)*t
+
+// How many parts the way has.
+fn parts(count: int, loop: bool) -> int = count<2 ? 0 : loop&&count>2 ? count : count-1
+
+// The points of the way, also before the first and after the last.
+fn _point(points: [vec3], w: RailWay, i: int) -> vec3 {
+	let n = w.count
+	if w.loop&&n>2 { return points[(i%n+n)%n] }
+	if i<0 { return points[0]+(points[0]-points[1]) }
+	if i>=n { return points[n-1]+(points[n-1]-points[n-2]) }
+	return points[i]
+}
+
+fn _knot(a, b: vec3) -> f32 = max(sqrt(_size(b-a)), 0.0001)
+
+// A curve through all points without loops, also where they are uneven (centripetal Catmull-Rom).
+fn _curve(p0, p1, p2, p3: vec3, u: f32) -> vec3 {
+	let t1 = _knot(p0, p1)
+	let t2: f32 = t1+_knot(p1, p2)
+	let t3: f32 = t2+_knot(p2, p3)
+	let t: f32 = t1+(t2-t1)*u
+	let a1 = p0*((t1-t)/t1)+p1*(t/t1)
+	let a2 = p1*((t2-t)/(t2-t1))+p2*((t-t1)/(t2-t1))
+	let a3 = p2*((t3-t)/(t3-t2))+p3*((t-t2)/(t3-t2))
+	let b1 = a1*((t2-t)/t2)+a2*(t/t2)
+	let b2 = a2*((t3-t)/(t3-t1))+a3*((t-t1)/(t3-t1))
+	return b1*((t2-t)/(t2-t1))+b2*((t-t1)/(t2-t1))
+}
+
+// `s` parts from the beginning.
+fn at(points: [vec3], w: RailWay, s: f64) -> vec3 {
+	let n = parts(w.count, w.loop)
+	if n<=0 { return w.count>0 ? points[0] : vec3(0.0) }
+	let x: f64 = min(max(s, 0.0), f64(n))
+	let i = min(int(x), n-1)
+	let u = f32(x-f64(i))
+	if w.shape==CURVES { return _curve(_point(points, w, i-1), _point(points, w, i), _point(points, w, i+1), _point(points, w, i+2), u) }
+	return _mix(_point(points, w, i), _point(points, w, i+1), u)
+}
+
+// 0..1 of the way.
+fn _progress(w: RailWay, seconds: f64) -> f64 {
+	let x = seconds/max(0.001, w.seconds)
+	let t: f64 = w.loop ? x-floor(x) : min(max(x, 0.0), 1.0)
+	return w.ease==SOFT ? t*t*(3.0-2.0*t) : t
+}
+
+// The part of the way after this share of its length.
+fn _even(points: [vec3], w: RailWay, progress: f64) -> f64 {
+	let n = parts(w.count, w.loop)
+	if n<=0 { return 0.0 }
+	if !w.even { return progress*f64(n) }
+	var last = at(points, w, 0.0)
+	var total: f32 = 0.0
+	var long = array(n*_STEPS+1, total) // of the way up to each step
+	for k in 1..n*_STEPS+1 {
+		let p = at(points, w, f64(k)/f64(_STEPS))
+		total += _size(p-last)
+		long[k] = total
+		last = p
+	}
+	if !(total>0.000001) { return progress*f64(n) }
+	let goal = f32(progress)*total
+	var k = 1
+	while k<n*_STEPS&&long[k]<goal { k += 1 }
+	let before = long[k-1]
+	let f: f32 = long[k]>before ? (goal-before)/(long[k]-before) : 0.0
+	return (f64(k-1)+f64(f))/f64(_STEPS)
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn spot(points: [vec3], w: RailWay, seconds: f64) -> RailSpot {
+	if w.count<=0||!_finite(seconds) { return RailSpot { place: vec3(0.0), ahead: vec3(0.0), good: false } }
+	if w.count==1 { return RailSpot { place: points[0], ahead: vec3(0.0), good: true } }
+	let s = _even(points, w, _progress(w, seconds))
+	let n = f64(parts(w.count, w.loop))
+	let d = at(points, w, min(n, s+0.015625))-at(points, w, max(0.0, s-0.015625))
+	let long = _size(d)
+	return RailSpot { place: at(points, w, s), ahead: long>0.000001 ? d*(1.0/long) : vec3(0.0), good: true }
+}
+
+// Straight from point to point, each in the same time; a closed way does not go back to its first point.
+fn plain(points: [vec3], w: RailWay, seconds: f64) -> vec3 {
+	if w.count<=0 { return vec3(0.0) }
+	if w.count==1 { return points[0] }
+	let x = seconds/max(0.001, w.seconds)
+	let t: f64 = w.loop ? x-floor(x) : min(max(x, 0.0), 1.0)
+	let along = t*f64(w.count-1)
+	let i = min(int(along), w.count-2)
+	return _mix(points[i], points[i+1], f32(along-f64(i)))
+}
+
+const _WORD: u64 = 0xffffffff
+
+fn _hash(x: u64) -> f32 {
+	var v = x
+	v = (v^v>>16)*u64(0x7feb352d)&_WORD
+	v = (v^v>>15)*u64(0x846ca68b)&_WORD
+	return f32(v^v>>16)/4294967295.0*2.0-1.0
+}
+
+// Smooth noise of -1..1, another one for each channel.
+fn noise(seed: long, channel: int, x: f64) -> f32 {
+	let whole = floor(x)
+	let i = long(whole)
+	let f = f32(x-whole)
+	let salt = (u64(seed)*u64(0x9e3779b9)^u64(channel)*u64(0x85ebca6b))&_WORD
+	let a = _hash(salt^u64(i&0xffffffff)^u64(i>>32&0xffffffff))
+	let b = _hash(salt^u64((i+1)&0xffffffff)^u64((i+1)>>32&0xffffffff))
+	let u: f32 = f*f*f*(f*(f*6.0-15.0)+10.0)
+	return a+(b-a)*u
+}
+
+fn shake(w: ShakeWave, seconds: f64) -> ShakeAt {
+	let age = seconds-w.start
+	if !_finite(age)||!(w.seconds>0.0)||age<0.0||age>=w.seconds { return ShakeAt { place: vec3(0.0), turn: vec3(0.0), active: false } }
+	let fade = f32(math.pow(1.0-age/w.seconds, max(0.0, w.fade)))
+	let move: f32 = f32(w.place)*fade
+	let turn: f32 = f32(w.turn)*fade
+	if w.style==NOISE {
+		let x = age*w.rate
+		return ShakeAt {
+			place: vec3(noise(w.seed, 0, x), noise(w.seed, 1, x), noise(w.seed, 2, x))*move,
+			turn: vec3(noise(w.seed, 3, x)*turn, noise(w.seed, 4, x)*turn, noise(w.seed, 5, x)*turn), active: true
+		}
+	}
+	let phase = f32(age*w.rate*6.28318530718)
+	return ShakeAt { place: vec3(sin(phase), sin(phase*0.83), cos(phase*1.23))*move, turn: vec3(0.0, 0.0, sin(phase*0.71)*turn), active: true }
+}
+
+test "a curve goes through its points, and an even way has one speed" {
+	let points = [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(10.0, 0.0, 0.0)]
+	var w = RailWay { seconds: 10.0, count: 3, loop: false, even: false, shape: CURVES, ease: NO_EASE }
+	assert(_size(spot(points, w, 5.0).place-points[1])<0.0001)
+	w.even = true
+	w.shape = LINES
+	assert(abs(spot(points, w, 5.0).place.x-5.0)<0.001)
+	assert(abs(spot(points, w, 10.0).place.x-10.0)<0.001)
+	assert(plain(points, w, 5.0).x==1.0)
+	assert(!spot(points, w, math.INF).good)
+}
+
+test "a closed way comes back" {
+	let points = [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(1.0, 0.0, 1.0), vec3(0.0, 0.0, 1.0)]
+	let w = RailWay { seconds: 3.0, count: 4, loop: true, even: false, shape: CURVES, ease: NO_EASE }
+	assert(parts(4, true)==4)
+	assert(_size(spot(points, w, 3.75).place-spot(points, w, 0.75).place)<0.0001)
+}
+
+test "a shake fades and is the same for the same time" {
+	let w = ShakeWave { place: 1.0, turn: 0.1, rate: 12.0, start: 1.0, seconds: 2.0, fade: 1.0, seed: 7, style: NOISE }
+	assert(!shake(w, 0.5).active&&!shake(w, 3.0).active)
+	let a = shake(w, 1.3)
+	assert(a.active&&a.place.x==shake(w, 1.3).place.x&&_size(a.place)<1.8)
+}

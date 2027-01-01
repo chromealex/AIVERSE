@@ -1,0 +1,322 @@
+// Things with rolled properties and gems, and elements that react with each other (nemilib/mechanics/ItemAffixes.h).
+use chances
+use random
+
+const AFFIX = 11 // id, group, stat, 1 for prefix, tier, weight, least level, slots, least, most, 1 if it calls itself otherwise (`add` writes there); rising by id
+const ROLLED = 2 // affix, value; rising
+const MIGRATED = 3 // affix, times, by
+
+// An item. The lists of what it has are longer than it needs, so that there is room for more.
+struct Item {
+	affixes, rolled: [long]
+	of: [int] // how many affixes it has, most prefixes, most suffixes, then where each affix it has is in the table, or -1
+	gems: [long] // for each socket used: the gem or 0, its color or -1 for one that is not known, the color of the socket, 0 for any, or -1 for one too many
+}
+
+fn _seed(seed: u64) -> [long] {
+	let g = random.pcg(seed, 0xda3e39cb94b95bdb)
+	return [unchecked(long(g.state)), unchecked(long(g.step))]
+}
+
+fn _find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+fn sound_affix(a: [long], i: int) -> bool {
+	let r = AFFIX*i
+	if a[r]<=0||a[r+1]<0||a[r+2]<=0||a[r+4]<1||a[r+4]>100||a[r+5]<=0||a[r+5]>1000000||a[r+6]<1||a[r+10]!=0 { return false }
+	return a[r+8]<=a[r+9]&&a[r+8]>-1000000000&&a[r+9]<1000000000
+}
+
+// `bases`: id, prefixes, suffixes, sockets, 1 if it calls itself otherwise; `gems`: id, stat, color, the same.
+fn sound(affixes, bases, gems: [long], version: long) -> bool {
+	for i in 0..len(affixes)/AFFIX { if !sound_affix(affixes, i) { return false } }
+	for i in 0..len(bases)/5 {
+		let b = 5*i
+		if bases[b+4]!=0||bases[b]<=0||bases[b+1]<0||bases[b+2]<0||bases[b+1]>8||bases[b+2]>8||bases[b+3]>12 { return false }
+	}
+	for i in 0..len(gems)/4 { if gems[4*i+3]!=0||gems[4*i]<=0||gems[4*i+1]<=0||gems[4*i+2]==0 { return false } }
+	return version>0
+}
+
+fn _many(t: Item, prefix: bool) -> int {
+	var out = 0
+	for i in 0..t.of[0] { if (t.affixes[AFFIX*t.of[i+3]+3]!=0)==prefix { out += 1 } }
+	return out
+}
+
+fn sound_item(t: Item) -> bool {
+	for i in 0..t.of[0] {
+		let a = AFFIX*t.of[i+3]
+		if a<0||t.rolled[ROLLED*i+1]<t.affixes[a+8]||t.rolled[ROLLED*i+1]>t.affixes[a+9] { return false }
+		if t.affixes[a+1]!=0 { for k in 0..i { if t.affixes[AFFIX*t.of[k+3]+1]==t.affixes[a+1] { return false } } }
+		if i>0&&(t.rolled[ROLLED*i]<t.rolled[ROLLED*i-2]||t.rolled[ROLLED*i]==t.rolled[ROLLED*i-2]&&t.rolled[ROLLED*i+1]<t.rolled[ROLLED*i-1]) { return false }
+	}
+	if _many(t, true)>t.of[1]||_many(t, false)>t.of[2] { return false }
+	for i in 0..len(t.gems)/3 { if t.gems[3*i+2]<0||t.gems[3*i]!=0&&(t.gems[3*i+1]<0||t.gems[3*i+2]!=0&&t.gems[3*i+1]!=t.gems[3*i+2]) { return false } }
+	return true
+}
+
+fn _value(dice, affixes: [long], a: int) -> long = affixes[a+8]+chances.below(dice, affixes[a+9]-affixes[a+8]+1&0xFFFFFFFF)
+
+// One more affix by chance; false if there is none or no room. Keeps the weights of those that fit in the last column.
+fn add(t: Item, level, slots: long, prefix: bool, seed: u64) -> bool {
+	if _many(t, prefix)>=t.of[prefix ? 1 : 2] { return false }
+	let sort = prefix ? 1 : 0
+	var weight: long = 0
+	for i in 0..len(t.affixes)/AFFIX {
+		let has = _fits(t, i, level, slots, sort) ? t.affixes[AFFIX*i+5] : 0
+		t.affixes[AFFIX*i+10] = has
+		weight += has
+	}
+	if weight==0||weight>0xFFFFFFFF { return false }
+	let dice = _seed(seed)
+	var left = chances.below(dice, weight)
+	var a = 0
+	while t.affixes[a+10]<=left {
+		left -= t.affixes[a+10]
+		a += AFFIX
+	}
+	_put(t, a/AFFIX, t.affixes[a], _value(dice, t.affixes, a))
+	_sort(t)
+	return true
+}
+
+fn _fits(t: Item, i: int, level, slots: long, sort: int) -> bool {
+	let a = AFFIX*i
+	if t.affixes[a+3]!=sort||(t.affixes[a+7]&slots)==0||t.affixes[a+6]>level { return false }
+	for k in 0..t.of[0] { if t.of[k+3]==i||t.affixes[a+1]!=0&&t.affixes[AFFIX*t.of[k+3]+1]==t.affixes[a+1] { return false } }
+	return true
+}
+
+fn _put(t: Item, of: int, id, value: long) {
+	let n = t.of[0]
+	t.of[n+3] = of
+	t.rolled[ROLLED*n+1] = value
+	t.rolled[ROLLED*n] = id
+	t.of[0] = n+1
+}
+
+// By affix, then value.
+fn _sort(t: Item) {
+	for i in 1..t.of[0] {
+		var k = i
+		while k>0&&(t.rolled[ROLLED*k]<t.rolled[ROLLED*k-2]||t.rolled[ROLLED*k]==t.rolled[ROLLED*k-2]&&t.rolled[ROLLED*k+1]<t.rolled[ROLLED*k-1]) {
+			let of = t.of[k+3]
+			let id = t.rolled[ROLLED*k]
+			let value = t.rolled[ROLLED*k+1]
+			t.of[k+3] = t.of[k+2]
+			t.rolled[ROLLED*k] = t.rolled[ROLLED*k-2]
+			t.rolled[ROLLED*k+1] = t.rolled[ROLLED*k-1]
+			t.of[k+2] = of
+			t.rolled[ROLLED*k-2] = id
+			t.rolled[ROLLED*k-1] = value
+			k -= 1
+		}
+	}
+}
+
+fn roll(t: Item, level, slots: long, prefixes, suffixes: int, seed: u64) {
+	let g = random.pcg(seed, 0x9e3779b97f4a7c15)
+	for _ in 0..prefixes { if !add(t, level, slots, true, random.draw64(g)) { break } }
+	for _ in 0..suffixes { if !add(t, level, slots, false, random.draw64(g)) { break } }
+}
+
+// New values for all it has; `t.rolled` is changed in place.
+fn reroll(t: Item, seed: u64) {
+	let dice = _seed(seed)
+	for i in 0..t.of[0] { t.rolled[ROLLED*i+1] = _value(dice, t.affixes, AFFIX*t.of[i+3]) }
+}
+
+// What it adds to each stat, rising by stat, into `sums`; gives how many stats. `given`: stat and value of what the item always has, then of its gems.
+fn stats(t: Item, given, sums: [long]) -> int {
+	var n = 0
+	for i in 0..len(given)/2 { n = _sum(sums, n, given[2*i], given[2*i+1]) }
+	for i in 0..t.of[0] { n = _sum(sums, n, t.affixes[AFFIX*t.of[i+3]+2], t.rolled[ROLLED*i+1]) }
+	return n
+}
+
+fn _sum(sums: [long], n: int, stat, value: long) -> int {
+	var i = n
+	while i>0&&sums[2*i-2]>stat { i -= 1 }
+	if i>0&&sums[2*i-2]==stat {
+		sums[2*i-1] = sums[2*i-1]+value
+		return n
+	}
+	var k = n
+	while k>i {
+		sums[2*k+1] = sums[2*k-1]
+		sums[2*k] = sums[2*k-2]
+		k -= 1
+	}
+	sums[2*i+1] = value
+	sums[2*i] = stat
+	return n+1
+}
+
+// Changes the affixes after a change of the data: renamed (from, to), gone, with other values. Those that no longer fit together go, the last first.
+fn migrate(t: Item, renamed, gone, scaled: [long]) {
+	let n = t.of[0]
+	t.of[0] = 0
+	for i in 0..n {
+		var id = t.rolled[ROLLED*i]
+		var value = t.rolled[ROLLED*i+1]
+		if _find(gone, 1, id)>=0 { continue }
+		let r = _find(renamed, 2, id)
+		if r>=0 { id = renamed[2*r+1] }
+		let s = _find(scaled, MIGRATED, id)
+		if s>=0&&scaled[MIGRATED*s+2]!=0 { value = value*scaled[MIGRATED*s+1]/scaled[MIGRATED*s+2] }
+		let a = _find(t.affixes, AFFIX, id)
+		if a>=0 { _put(t, a, id, min(max(value, t.affixes[AFFIX*a+8]), t.affixes[AFFIX*a+9])) }
+	}
+	_sort(t)
+	let all = t.of[0]
+	t.of[0] = 0
+	for i in 0..all {
+		_put(t, t.of[i+3], t.rolled[ROLLED*i], t.rolled[ROLLED*i+1])
+		if !sound_item(t) { t.of[0] = t.of[0]-1 }
+	}
+}
+
+const ELEMENT = 4 // id, ticks it stays, 1 for stays at all, 1 if it calls itself otherwise; rising by id
+const REACTION = 5 // id, what comes, what is there, thousandths, 1 for uses up what is there
+const AURA = 3 // on whom, element, until when; rising
+const REACTED = 5 // on whom, reaction, element, what was there, thousandths
+
+fn sound_elements(elements, reactions: [long]) -> bool {
+	for i in 0..len(elements)/ELEMENT { if elements[ELEMENT*i+3]!=0||elements[ELEMENT*i]<=0||elements[ELEMENT*i+1]>1000000 { return false } }
+	for i in 0..len(reactions)/REACTION {
+		let r = REACTION*i
+		if reactions[r]<=0||_find(elements, ELEMENT, reactions[r+1])<0||_find(elements, ELEMENT, reactions[r+2])<0||reactions[r+3]<0 { return false }
+	}
+	return true
+}
+
+// The hits by whom they hit, each one's in their order.
+fn _order(hits: [long]) -> [int] {
+	let n = len(hits)/2
+	var from = array(n, 0)
+	var sorted = true
+	for i in 0..n {
+		from[i] = i
+		if i>0&&hits[2*i]<hits[2*i-2] { sorted = false }
+	}
+	if sorted { return from }
+	var to = array(n, 0)
+	var wide = 1
+	while wide<n {
+		var low = 0
+		while low<n {
+			let middle = min(low+wide, n)
+			let high = min(low+2*wide, n)
+			var a = low
+			var b = middle
+			for k in low..high {
+				if a<middle&&(b>=high||hits[2*from[a]]<=hits[2*from[b]]) {
+					to[k] = from[a]
+					a += 1
+				} else {
+					to[k] = from[b]
+					b += 1
+				}
+			}
+			low = high
+		}
+		let was = from
+		from = to
+		to = was
+		wide = 2*wide
+	}
+	return from
+}
+
+// Hits in their order: whom, element. Gives the new auras, then what reacted; `sizes` has how many numbers each has and 1 for sound between them.
+fn hit(elements, reactions, auras: [long], tick: long, hits: [long], sizes: [int]) -> [long] {
+	let n = len(hits)/2
+	var out: [long] = []
+	if !sound_elements(elements, reactions)||n>4096 { return out }
+	let of = array(n, 0)
+	for i in 0..n {
+		of[i] = ELEMENT*_find(elements, ELEMENT, hits[2*i+1])
+		if hits[2*i]<=0||of[i]<0 { return out }
+	}
+	let order = _order(hits)
+	let reacted = array(n, -1)
+	out = array(len(auras)+(AURA+REACTED)*n, long(0))
+	var at = 0
+	var next = 0
+	var end = 0
+	while at<len(auras)||next<n {
+		let whom = next>=n||at<len(auras)&&auras[at]<hits[2*order[next]] ? auras[at] : hits[2*order[next]]
+		let from = end
+		while at<len(auras)&&auras[at]==whom {
+			if auras[at+2]>tick {
+				out[end+2] = auras[at+2]
+				out[end] = whom
+				out[end+1] = auras[at+1]
+				end += AURA
+			}
+			at += AURA
+		}
+		while next<n&&hits[2*order[next]]==whom {
+			let i = order[next]
+			next += 1
+			var r = 0
+			while r<len(reactions)&&reacted[i]<0 {
+				if reactions[r+1]==hits[2*i+1] {
+					let there = _aura(out, from, end, reactions[r+2])
+					if there<end&&out[there+1]==reactions[r+2] {
+						reacted[i] = r
+						if reactions[r+4]!=0 {
+							end -= AURA
+							for k in there..end { out[k] = out[k+AURA] }
+						}
+					}
+				}
+				r += REACTION
+			}
+			if reacted[i]>=0||elements[of[i]+2]==0 { continue }
+			let place = _aura(out, from, end, hits[2*i+1])
+			if place==end||out[place+1]!=hits[2*i+1] {
+				var k = end-1
+				while k>=place {
+					out[k+AURA] = out[k]
+					k -= 1
+				}
+				end += AURA
+			}
+			out[place+2] = tick+elements[of[i]+1]&0xFFFFFFFF
+			out[place] = whom
+			out[place+1] = hits[2*i+1]
+		}
+	}
+	sizes[0] = end
+	for i in 0..n {
+		let r = reacted[i]
+		if r<0 { continue }
+		out[end+4] = reactions[r+3]
+		out[end] = hits[2*i]
+		out[end+1] = reactions[r]
+		out[end+2] = hits[2*i+1]
+		out[end+3] = reactions[r+2]
+		end += REACTED
+	}
+	sizes[1] = 1
+	sizes[2] = end-sizes[0]
+	return out
+}
+
+// Where an element is among the auras of one, or where it would be.
+fn _aura(auras: [long], from, end: int, element: long) -> int {
+	var i = from
+	while i<end&&auras[i+1]<element { i += AURA }
+	return i
+}

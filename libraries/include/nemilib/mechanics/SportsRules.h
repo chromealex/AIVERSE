@@ -10,8 +10,8 @@
 // reports SportsPlayer snapshots every tick and SportsActions from players or bots (same struct).
 // Fixed math, integer ticks, RNG only through the passed engine Random (sim.rng() or a saved RNG).
 #include "engine/core/Fixed.h"
-#include "engine/core/FixedMath.h"
 #include "engine/core/Random.h"
+#include "engine/mechanics/fledge/Games.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -63,128 +63,59 @@ struct SportsState{
 };
 struct SportsReport{std::vector<SportsEvent> events;};
 
+// The rules are in engine/fledge/sports.fdg; these are the rows it reads.
 namespace sportsDetail {
-inline bool sportsBounded(Vec2 p,Real m){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m;}
-inline bool sportsPositive(Real v,Real hi){return v>Real{}&&v<=hi;}
-inline bool sportsNonneg(Real v,Real hi){return v>=Real{}&&v<=hi;}
-inline bool sportsMilli(int64_t v){return v>=0&&v<=1000;}
-inline Vec2 unit(Vec2 v){auto l=v.length();if(l<=Real{})return {};return {v.x/l,v.y/l};}
-inline Vec2 rotate(Vec2 v,Real turns){auto c=fxCosTurns(turns),s=fxSinTurns(turns);return {v.x*c-v.y*s,v.x*s+v.y*c};}
-inline Real jitter(Random& rng,Real maximum){if(maximum <= Real{})return {};return fromQ16(int64_t(rng.below(uint32_t(std::min<int64_t>(q16(maximum)*2+1,UINT32_MAX))))-q16(maximum));}
-inline bool roll(Random& rng,int64_t chance){if(chance<=0)return false;if(chance>=1000)return true;return int64_t(rng.below(1000))<chance;}
-inline int teamIndex(const SportsState& s,int64_t team){return team==s.teams[0]?0:team==s.teams[1]?1:-1;}
-inline int64_t otherTeam(const SportsState& s,int64_t team){return team==s.teams[0]?s.teams[1]:s.teams[0];}
+inline std::array<int64_t,16> whole(const SportsRulesConfig& c){return {c.periods,c.periodTicks,c.overtimeTicks,c.restartDelayTicks,c.maxStoppageTicks,int64_t(c.clock),c.swapEnds,c.goldenGoal,
+    c.tackleBaseMilli,c.interceptMilli,c.behindFoulMilli,c.failFoulMilli,c.faceoffBiasMilli,c.tackleCooldownTicks,c.possessionLockTicks,c.kickLockTicks};}
+inline std::array<Real,12> real(const SportsRulesConfig& c){return {c.pickupRadius,c.controlSpeed,c.dribbleOffset,c.friction,c.restitution,c.tackleRange,c.passSpeedMin,c.passSpeedMax,c.shotSpeedMin,c.shotSpeedMax,c.passError,c.shotError};}
+inline std::array<Real,7> real(const SportsField& f){return {f.halfLength,f.halfWidth,f.goalHalfWidth,f.penaltyDepth,f.penaltyHalfWidth,f.penaltySpot,f.goalKickDepth};}
+inline std::array<int64_t,21> whole(const SportsState& s){const auto& b=s.ball;return {s.teams[0],s.teams[1],s.score[0],s.score[1],b.owner,b.lastTouch,b.lastTeam,b.kicker,b.kickedAt,b.ownedSince,
+    int64_t(s.phase),int64_t(s.restart),s.restartTeam,s.restartAt,s.period,s.elapsed,s.stoppage,s.lastTick,s.overtime,s.initialized,s.winner};}
+inline std::array<Real,6> real(const SportsState& s){return {s.ball.position.x,s.ball.position.y,s.ball.velocity.x,s.ball.velocity.y,s.restartSpot.x,s.restartSpot.y};}
+using Places=fledge::LifePlaces<Real>;
+inline fledge::GameRules<Real> rules(Places& places,const SportsRulesConfig& c,const SportsField& f){
+    fledge::GameRules<Real> out{whole(c),real(c),real(f),int32_t(f.boundary),places.row()};for(auto p:f.faceoffSpots)fledge::rowAdd(out.spots,p.x,p.y);return out;
+}
+inline fledge::GameNow<Real> now(fledge::LifeRoom& room,Places& places,const SportsState& s,std::span<const SportsPlayer> players={}){
+    fledge::GameNow<Real> out{whole(s),real(s),room.row(),{int32_t(s.stunned.size())},room.row(),places.row()};
+    auto* w=fledge::rowEnd(out.stunned,2*(s.stunned.size()+players.size()));for(const auto& [id,until]:s.stunned)fledge::rowWrite(w,id,until);
+    w=fledge::rowEnd(out.players,6*players.size());auto* n=fledge::rowEnd(out.bodies,4*players.size());
+    for(const auto& p:players){fledge::rowWrite(w,p.id,p.team,p.tackleMilli,p.controlMilli,p.accuracyMilli,p.active);fledge::rowWrite(n,p.position.x,p.position.y,p.velocity.x,p.velocity.y);}
+    return out;
+}
+inline void keep(SportsState& s,const fledge::GameNow<Real>& now){
+    const auto& w=now.whole;const auto& n=now.real;auto& b=s.ball;s.score={w[2],w[3]};
+    b={{n[0],n[1]},{n[2],n[3]},w[4],w[5],w[6],w[7],uint32_t(w[8]),uint32_t(w[9])};
+    s.phase=SportsPhase(w[10]);s.restart=SportsRestart(w[11]);s.restartTeam=w[12];s.restartAt=uint32_t(w[13]);s.restartSpot={n[4],n[5]};
+    s.period=uint32_t(w[14]);s.elapsed=uint32_t(w[15]);s.stoppage=uint32_t(w[16]);s.lastTick=uint32_t(w[17]);s.overtime=w[18]!=0;s.initialized=w[19]!=0;s.winner=w[20];
+    auto it=s.stunned.begin();const auto* x=now.stunned.data();
+    for(int i=0;i<now.many[0];++i,x+=2){while(it!=s.stunned.end()&&it->first<x[0])it=s.stunned.erase(it);
+        if(it!=s.stunned.end()&&it->first==x[0]){it->second=uint32_t(x[1]);++it;}else s.stunned.emplace_hint(it,x[0],uint32_t(x[1]));}
+    s.stunned.erase(it,s.stunned.end());
+}
 }
 
-inline bool valid(const SportsField& f){
-    using namespace sportsDetail;
-    if(!sportsPositive(f.halfLength,kSportsCoordLimit)||!sportsPositive(f.halfWidth,kSportsCoordLimit)||!sportsPositive(f.goalHalfWidth,f.halfWidth)||!sportsNonneg(f.penaltyDepth,f.halfLength)
-        ||!sportsNonneg(f.penaltyHalfWidth,f.halfWidth)||!sportsNonneg(f.penaltySpot,f.halfLength)||!sportsNonneg(f.goalKickDepth,f.halfLength)||uint8_t(f.boundary)>uint8_t(SportsBoundary::FaceOff)||f.faceoffSpots.size()>kSportsMaxSpots)return false;
-    for(auto p:f.faceoffSpots)if(fxAbs(p.x)>f.halfLength||fxAbs(p.y)>f.halfWidth)return false;return true;
-}
-inline bool valid(const SportsRulesConfig& c){
-    using namespace sportsDetail;
-    return c.periods>=1&&c.periods<=16&&c.periodTicks>=1&&c.periodTicks<=kSportsMaxTicks&&c.overtimeTicks<=kSportsMaxTicks&&c.restartDelayTicks<=100000&&c.maxStoppageTicks<=kSportsMaxTicks
-        &&uint8_t(c.clock)<=uint8_t(SportsClockMode::Added)&&sportsPositive(c.pickupRadius,Real::fromInt(100))&&sportsNonneg(c.controlSpeed,kSportsMaxSpeed)&&sportsNonneg(c.dribbleOffset,Real::fromInt(100))
-        &&sportsNonneg(c.friction,Real::fromInt(1000))&&sportsNonneg(c.restitution,1_fx)&&sportsNonneg(c.tackleRange,Real::fromInt(100))&&sportsMilli(c.tackleBaseMilli)&&sportsMilli(c.interceptMilli)&&sportsMilli(c.behindFoulMilli)
-        &&sportsMilli(c.failFoulMilli)&&sportsMilli(c.faceoffBiasMilli)&&c.tackleCooldownTicks<=100000&&c.possessionLockTicks<=100000&&c.kickLockTicks<=100000
-        &&sportsPositive(c.passSpeedMin,kSportsMaxSpeed)&&c.passSpeedMax>=c.passSpeedMin&&c.passSpeedMax<=kSportsMaxSpeed&&sportsPositive(c.shotSpeedMin,kSportsMaxSpeed)&&c.shotSpeedMax>=c.shotSpeedMin
-        &&c.shotSpeedMax<=kSportsMaxSpeed&&sportsNonneg(c.passError,Real::fromRatio(1,4))&&sportsNonneg(c.shotError,Real::fromRatio(1,4));
-}
-inline bool valid(const SportsState& s){
-    using namespace sportsDetail;
-    if(s.teams[0]<=0||s.teams[1]<=0||s.teams[0]==s.teams[1]||s.score[0]<0||s.score[1]<0||!sportsBounded(s.ball.position,kSportsCoordLimit)||!sportsBounded(s.ball.velocity,kSportsMaxSpeed)
-        ||s.ball.owner<0||s.ball.lastTouch<0||s.ball.kicker<0||uint8_t(s.phase)>uint8_t(SportsPhase::Finished)||uint8_t(s.restart)>uint8_t(SportsRestart::FaceOff)
-        ||!sportsBounded(s.restartSpot,kSportsCoordLimit)||s.period<1||s.period>64||s.elapsed>kSportsMaxTicks||s.stoppage>kSportsMaxTicks||s.winner< -1||s.stunned.size()>kSportsMaxPlayers)return false;
-    if(s.ball.lastTeam!=0&&teamIndex(s,s.ball.lastTeam)<0)return false;
-    if(s.restartTeam!=0&&teamIndex(s,s.restartTeam)<0)return false;
-    if(s.winner>0&&teamIndex(s,s.winner)<0)return false;
-    for(auto [id,until]:s.stunned){(void)until;if(id<=0)return false;}return true;
-}
+inline bool valid(const SportsField& f){sportsDetail::Places places;auto& spots=places.row();for(auto p:f.faceoffSpots)fledge::rowAdd(spots,p.x,p.y);return fledge::soundGameField<Real>(sportsDetail::real(f),int32_t(f.boundary),spots);}
+inline bool valid(const SportsRulesConfig& c){return fledge::soundGameRules<Real>(sportsDetail::whole(c),sportsDetail::real(c));}
+inline bool valid(const SportsState& s){fledge::LifeRoom room;sportsDetail::Places places;return fledge::soundGame(sportsDetail::now(room,places,s));}
 inline std::optional<SportsState> makeSportsMatch(int64_t teamA,int64_t teamB){
     SportsState s;s.teams={teamA,teamB};s.restartTeam=teamA;if(!valid(s))return {};return s;
 }
 // +1 when `team` attacks the +x goal in the current period, -1 otherwise (0 for an unknown team).
-inline int sportsAttackDirection(const SportsRulesConfig& c,const SportsState& s,int64_t team){
-    auto i=sportsDetail::teamIndex(s,team);if(i<0)return 0;bool swapped=c.swapEnds&&(s.period-1)%2==1;return (i==0)!=swapped?1:-1;
-}
-inline int64_t sportsScore(const SportsState& s,int64_t team){auto i=sportsDetail::teamIndex(s,team);return i<0?0:s.score[std::size_t(i)];}
+inline int sportsAttackDirection(const SportsRulesConfig& c,const SportsState& s,int64_t team){return fledge::gameAttacks(sportsDetail::whole(c),sportsDetail::whole(s),team);}
+inline int64_t sportsScore(const SportsState& s,int64_t team){return team==s.teams[0]?s.score[0]:team==s.teams[1]?s.score[1]:0;}
 // Ticks left in the current period (stoppage included for the Added clock); 0 in unlimited golden-goal overtime.
-inline uint32_t sportsTicksLeft(const SportsRulesConfig& c,const SportsState& s){
-    uint32_t length=s.overtime?c.overtimeTicks:c.periodTicks;if(!length)return 0;
-    if(c.clock==SportsClockMode::Added)length+=std::min(s.stoppage,c.maxStoppageTicks);return s.elapsed>=length?0:length-s.elapsed;
-}
+inline uint32_t sportsTicksLeft(const SportsRulesConfig& c,const SportsState& s){return uint32_t(fledge::gameTicksLeft(sportsDetail::whole(c),sportsDetail::whole(s)));}
 // Ball position after `ticks` free-rolling ticks (same friction integration as stepSports, no walls).
 inline Vec2 sportsBallAfter(const SportsRulesConfig& c,Vec2 position,Vec2 velocity,uint32_t ticks,Real dt){
-    for(uint32_t i=0;i<ticks;++i){auto speed=velocity.length();if(speed<=Real{})break;auto slower=fxMax(Real{},speed-c.friction*dt);velocity=velocity*(slower/speed);position+=velocity*dt;}
-    return position;
+    std::array<Real,4> ball{position.x,position.y,velocity.x,velocity.y};fledge::ballRolled<Real>(ball,c.friction,dt,ticks);return {ball[0],ball[1]};
 }
 // Earliest tick (<= horizon) at which a player running at `speed` reaches the free ball's predicted position
 // within the pickup radius; found=false when it cannot (point = last predicted position).
 struct SportsIntercept{Vec2 point{};uint32_t ticks=0;bool found=false;};
 inline SportsIntercept sportsInterceptPoint(const SportsRulesConfig& c,const SportsBall& ball,Vec2 player,Real speed,Real dt,uint32_t horizon=120){
-    auto p=ball.position,v=ball.velocity;
-    for(uint32_t k=0;k<=horizon;++k){
-        if(k){auto sp=v.length();if(sp>Real{}){auto slower=fxMax(Real{},sp-c.friction*dt);v=v*(slower/sp);p+=v*dt;}}
-        if((p-player).length()-c.pickupRadius<=speed*dt*int64_t(k))return {p,k,true};
-    }
-    return {p,horizon,false};
-}
-
-namespace sportsDetail {
-inline void award(const SportsRulesConfig& c,SportsState& s,uint32_t tick,SportsRestart kind,int64_t team,Vec2 spot,std::vector<SportsEvent>& events){
-    s.phase=SportsPhase::Dead;s.restart=kind;s.restartTeam=team;s.restartSpot=spot;s.restartAt=tick+c.restartDelayTicks;
-    s.ball.owner=0;s.ball.velocity={};s.ball.position=spot;events.push_back({SportsEventKind::RestartAwarded,team,0,int64_t(kind),0});
-}
-// Goal x of the goal `team` defends.
-inline Real defendedGoal(const SportsRulesConfig& c,const SportsField& f,const SportsState& s,int64_t team){return f.halfLength*int64_t(-sportsAttackDirection(c,s,team));}
-inline void startPeriod(const SportsRulesConfig& c,SportsState& s,uint32_t tick,std::vector<SportsEvent>& events){
-    s.elapsed=0;s.stoppage=0;events.push_back({s.overtime?SportsEventKind::OvertimeStarted:SportsEventKind::PeriodStarted,0,0,int64_t(s.period),0});
-    award(c,s,tick,SportsRestart::Kickoff,s.teams[(s.period-1)%2],{},events);
-}
-inline void finish(SportsState& s,std::vector<SportsEvent>& events){
-    s.phase=SportsPhase::Finished;s.ball.owner=0;s.ball.velocity={};
-    s.winner=s.score[0]>s.score[1]?s.teams[0]:s.score[1]>s.score[0]?s.teams[1]:-1;events.push_back({SportsEventKind::MatchEnded,s.winner,0,s.score[0],s.score[1]});
-}
-inline const SportsPlayer* nearest(std::span<const SportsPlayer> players,int64_t team,Vec2 spot,const SportsState& s,uint32_t tick){
-    const SportsPlayer* best=nullptr;Real bestD{};
-    for(const auto& p:players){
-        if(!p.active||p.team!=team)continue;auto st=s.stunned.find(p.id);if(st!=s.stunned.end()&&tick<st->second)continue;
-        auto d=(p.position-spot).lengthSq();if(!best||d<bestD||(d==bestD&&p.id<best->id)){best=&p;bestD=d;}
-    }
-    return best;
-}
-inline void take(SportsState& s,const SportsPlayer& p,uint32_t tick){s.ball.owner=p.id;s.ball.lastTouch=p.id;s.ball.lastTeam=p.team;s.ball.ownedSince=tick;s.ball.velocity={};}
-// Ball crossing a boundary between from and to; returns true when the ball left play (restart awarded / goal).
-inline bool boundaries(const SportsRulesConfig& c,const SportsField& f,SportsState& s,uint32_t tick,Vec2 from,std::vector<SportsEvent>& events){
-    auto& b=s.ball;auto to=b.position;
-    if(fxAbs(to.x)>f.halfLength){
-        auto side=to.x>Real{}?1:-1;auto line=f.halfLength*int64_t(side);
-        auto t=to.x!=from.x?(line-from.x)/(to.x-from.x):Real{};auto y=from.y+(to.y-from.y)*fxClamp(t,Real{},1_fx);
-        if(fxAbs(y)<=f.goalHalfWidth){
-            int64_t scorer=sportsAttackDirection(c,s,s.teams[0])==side?s.teams[0]:s.teams[1];
-            auto i=teamIndex(s,scorer);++s.score[std::size_t(i)];events.push_back({SportsEventKind::Goal,scorer,b.lastTeam==scorer?b.lastTouch:0,s.score[std::size_t(i)],b.lastTouch});
-            if(s.overtime&&c.goldenGoal){b.position={line,y};finish(s,events);return true;}
-            award(c,s,tick,SportsRestart::Kickoff,otherTeam(s,scorer),{},events);return true;
-        }
-        if(f.boundary==SportsBoundary::Walls){b.position.x=line;b.position.y=fxClamp(b.position.y,-f.halfWidth,f.halfWidth);if(!b.owner)b.velocity.x=-b.velocity.x*c.restitution;return false;}
-        events.push_back({SportsEventKind::OutOfBounds,b.lastTeam,b.lastTouch,side,0});
-        if(f.boundary==SportsBoundary::FaceOff)return false;   // handled by caller
-        int64_t defender=sportsAttackDirection(c,s,s.teams[0])==side?s.teams[1]:s.teams[0];
-        if(b.lastTeam==defender)award(c,s,tick,SportsRestart::Corner,otherTeam(s,defender),{line,y>=Real{}?f.halfWidth:-f.halfWidth},events);
-        else award(c,s,tick,SportsRestart::GoalKick,defender,{line-f.goalKickDepth*int64_t(side),Real{}},events);
-        return true;
-    }
-    if(fxAbs(to.y)>f.halfWidth){
-        auto side=to.y>Real{}?1:-1;auto line=f.halfWidth*int64_t(side);
-        if(f.boundary==SportsBoundary::Walls){b.position.y=line;if(!b.owner)b.velocity.y=-b.velocity.y*c.restitution;return false;}
-        auto t=to.y!=from.y?(line-from.y)/(to.y-from.y):Real{};auto x=fxClamp(from.x+(to.x-from.x)*fxClamp(t,Real{},1_fx),-f.halfLength,f.halfLength);
-        events.push_back({SportsEventKind::OutOfBounds,b.lastTeam,b.lastTouch,2*side,0});
-        if(f.boundary==SportsBoundary::FaceOff)return false;   // handled by caller
-        award(c,s,tick,SportsRestart::ThrowIn,b.lastTeam?otherTeam(s,b.lastTeam):s.teams[0],{x,line},events);return true;
-    }
-    return false;
-}
+    std::array<Real,4> at{ball.position.x,ball.position.y,ball.velocity.x,ball.velocity.y};
+    const auto when=fledge::ballMeets<Real>(at,c.friction,c.pickupRadius,player.x,player.y,speed,dt,horizon);return {{at[0],at[1]},when<0?horizon:uint32_t(when),when>=0};
 }
 
 // One authoritative step per strictly increasing tick. players: every player on the field (unique positive ids,
@@ -194,117 +125,13 @@ inline bool boundaries(const SportsRulesConfig& c,const SportsField& f,SportsSta
 // Invalid input or a repeated/backwards tick returns nullopt with the state and the RNG untouched.
 inline std::optional<SportsReport> stepSports(const SportsRulesConfig& c,const SportsField& f,SportsState& s,uint32_t tick,Real dt,
     std::span<const SportsPlayer> players,std::span<const SportsAction> actions,Random& rng){
-    using namespace sportsDetail;using K=SportsEventKind;
-    if(!valid(c)||!valid(f)||!valid(s)||dt<=Real{}||dt>1_fx||players.size()>kSportsMaxPlayers||actions.size()>kSportsMaxActions||(s.initialized&&tick<=s.lastTick))return {};
-    std::map<int64_t,const SportsPlayer*> byId;
-    for(const auto& p:players){
-        if(p.id<=0||teamIndex(s,p.team)<0||!sportsBounded(p.position,kSportsCoordLimit)||!sportsBounded(p.velocity,kSportsMaxSpeed)||!sportsMilli(p.tackleMilli)||!sportsMilli(p.controlMilli)||!sportsMilli(p.accuracyMilli)||!byId.emplace(p.id,&p).second)return {};
-    }
-    for(const auto& a:actions)if(!byId.contains(a.player)||uint8_t(a.kind)>uint8_t(SportsActionKind::Tackle)||!sportsBounded(a.target,kSportsCoordLimit)||a.powerMilli<0||a.powerMilli>1000||a.receiver<0)return {};
-    if(s.ball.owner&&!byId.contains(s.ball.owner))return {};
-    auto next=s;SportsReport report;auto& ev=report.events;auto& b=next.ball;
-    if(!next.initialized){next.initialized=true;startPeriod(c,next,tick,ev);}
-    for(auto it=next.stunned.begin();it!=next.stunned.end();)if(it->second<=tick||!byId.contains(it->first))it=next.stunned.erase(it);else ++it;
-    auto stunned=[&](int64_t id){auto it=next.stunned.find(id);return it!=next.stunned.end()&&tick<it->second;};
-    if(next.phase==SportsPhase::Finished){next.lastTick=tick;s=std::move(next);return report;}
-    // Restart: the nearest available player of the awarded team takes it (face-off: contested by both nearest).
-    if(next.phase==SportsPhase::Dead&&tick>=next.restartAt){
-        const SportsPlayer* taker=nullptr;
-        if(next.restart==SportsRestart::FaceOff||next.restartTeam==0){
-            auto a=nearest(players,next.teams[0],next.restartSpot,next,tick),o=nearest(players,next.teams[1],next.restartSpot,next,tick);
-            if(a&&o){auto chance=std::clamp<int64_t>(c.faceoffBiasMilli+(a->controlMilli-o->controlMilli)/2,0,1000);taker=roll(rng,chance)?a:o;}else taker=a?a:o;
-        }else taker=nearest(players,next.restartTeam,next.restartSpot,next,tick);
-        if(taker){b.position=next.restartSpot;take(next,*taker,tick);next.phase=SportsPhase::Live;ev.push_back({K::RestartTaken,taker->team,taker->id,int64_t(next.restart),0});next.restart=SportsRestart::None;}
-    }
-    auto ballFrom=b.position;
-    // Actions in player-id order.
-    std::vector<const SportsAction*> order;for(const auto& a:actions)if(a.kind!=SportsActionKind::None)order.push_back(&a);
-    std::stable_sort(order.begin(),order.end(),[](auto x,auto y){return x->player<y->player;});
-    std::vector<int64_t> acted;
-    for(auto ap:order){
-        const auto& a=*ap;const auto& p=*byId.at(a.player);
-        bool repeat=std::find(acted.begin(),acted.end(),a.player)!=acted.end();acted.push_back(a.player);
-        if(repeat||next.phase!=SportsPhase::Live||!p.active||stunned(p.id)){ev.push_back({K::ActionIgnored,p.team,p.id,int64_t(a.kind),0});continue;}
-        if(a.kind==SportsActionKind::Tackle){
-            const SportsPlayer* holder=b.owner?byId.at(b.owner):nullptr;
-            if(!holder||holder->team==p.team||tick<b.ownedSince+c.possessionLockTicks||(holder->position-p.position).length()>c.tackleRange){ev.push_back({K::ActionIgnored,p.team,p.id,int64_t(a.kind),0});continue;}
-            auto chance=std::clamp<int64_t>(c.tackleBaseMilli+(p.tackleMilli-holder->controlMilli)/2,50,950);
-            bool won=roll(rng,chance);
-            auto heading=unit(holder->velocity);bool behind=heading!=Vec2{}&&heading.dot(unit(p.position-holder->position))< -Real::fromRatio(1,2);
-            bool foul=roll(rng,behind?c.behindFoulMilli:won?0:c.failFoulMilli);
-            if(foul){
-                ev.push_back({K::Foul,p.team,p.id,behind?1:0,holder->id});next.stunned[p.id]=tick+c.tackleCooldownTicks;
-                auto goalX=defendedGoal(c,f,next,p.team);auto spot=holder->position;
-                bool box=fxAbs(spot.x-goalX)<=f.penaltyDepth&&fxAbs(spot.y)<=f.penaltyHalfWidth&&f.penaltyDepth>Real{};
-                if(box)award(c,next,tick,SportsRestart::Penalty,holder->team,{goalX+(goalX>Real{}? -f.penaltySpot:f.penaltySpot),Real{}},ev);
-                else award(c,next,tick,SportsRestart::FreeKick,holder->team,{fxClamp(spot.x,-f.halfLength,f.halfLength),fxClamp(spot.y,-f.halfWidth,f.halfWidth)},ev);
-                break;
-            }
-            if(won){take(next,p,tick);ev.push_back({K::TackleWon,p.team,p.id,0,holder->id});}
-            else{next.stunned[p.id]=tick+c.tackleCooldownTicks;ev.push_back({K::TackleLost,p.team,p.id,0,holder->id});}
-            continue;
-        }
-        if(b.owner!=p.id){ev.push_back({K::ActionIgnored,p.team,p.id,int64_t(a.kind),0});continue;}
-        bool shot=a.kind==SportsActionKind::Shoot;
-        auto speed=shot?c.shotSpeedMin+(c.shotSpeedMax-c.shotSpeedMin)*Real::fromRatio(a.powerMilli,1000):c.passSpeedMin+(c.passSpeedMax-c.passSpeedMin)*Real::fromRatio(a.powerMilli,1000);
-        auto target=a.target;
-        if(!shot&&a.receiver){
-            auto r=byId.find(a.receiver);if(r==byId.end()||r->second->team!=p.team||r->second->id==p.id){ev.push_back({K::ActionIgnored,p.team,p.id,int64_t(a.kind),0});continue;}
-            target=r->second->position;for(int i=0;i<2;++i){auto time=(target-b.position).length()/speed;target=r->second->position+r->second->velocity*time;}
-        }
-        auto dir=unit(target-b.position);if(dir==Vec2{})dir={Real::fromInt(sportsAttackDirection(c,next,p.team)),Real{}};
-        auto error=(shot?c.shotError:c.passError)*Real::fromRatio(1000-p.accuracyMilli,1000);
-        dir=rotate(dir,jitter(rng,error));
-        b.velocity=dir*speed;b.owner=0;b.kicker=p.id;b.kickedAt=tick;b.lastTouch=p.id;b.lastTeam=p.team;
-        ev.push_back({shot?K::Shot:K::Pass,p.team,p.id,(speed*Real::fromInt(1000)).toInt(),a.receiver});
-    }
-    // Ball motion.
-    if(next.phase==SportsPhase::Live){
-        ballFrom=b.position;
-        if(b.owner){
-            const auto& o=*byId.at(b.owner);auto dir=unit(o.velocity);if(dir==Vec2{})dir={Real::fromInt(sportsAttackDirection(c,next,o.team)),Real{}};
-            b.position=o.position+dir*c.dribbleOffset;b.velocity=o.velocity;
-        }else{
-            auto speed=b.velocity.length();
-            if(speed>Real{}){auto slower=fxMax(Real{},speed-c.friction*dt);b.velocity=b.velocity*(slower/speed);}
-            b.position+=b.velocity*dt;
-            // Pickups and interceptions at the closest approach along this tick's path: earliest, then nearest, then id.
-            struct Cand{Real t,d;const SportsPlayer* p;};std::vector<Cand> cands;auto seg=b.position-ballFrom;auto len=seg.lengthSq();
-            for(const auto& p:players){
-                if(!p.active||stunned(p.id)||(p.id==b.kicker&&tick<b.kickedAt+c.kickLockTicks))continue;
-                auto t=len>Real{}?fxClamp((p.position-ballFrom).dot(seg)/len,Real{},1_fx):Real{};auto d=(ballFrom+seg*t-p.position).length();
-                if(d<=c.pickupRadius)cands.push_back({t,d,&p});
-            }
-            std::sort(cands.begin(),cands.end(),[](const Cand& x,const Cand& y){if(x.t!=y.t)return x.t<y.t;if(x.d!=y.d)return x.d<y.d;return x.p->id<y.p->id;});
-            auto ballSpeed=b.velocity.length();
-            for(const auto& cand:cands){
-                bool control=ballSpeed<=c.controlSpeed||roll(rng,std::clamp<int64_t>(c.interceptMilli+(cand.p->controlMilli-500)/2,0,1000));
-                if(!control)continue;
-                bool intercepted=b.kicker&&b.lastTeam!=cand.p->team;b.position=ballFrom+seg*cand.t;take(next,*cand.p,tick);
-                ev.push_back({intercepted?K::Interception:K::Possession,cand.p->team,cand.p->id,0,b.kicker});break;
-            }
-        }
-        if(boundaries(c,f,next,tick,ballFrom,ev)){}
-        else if(f.boundary==SportsBoundary::FaceOff&&(fxAbs(b.position.x)>f.halfLength||fxAbs(b.position.y)>f.halfWidth)){
-            Vec2 spot{};Real best{};bool found=false;auto at=Vec2{fxClamp(b.position.x,-f.halfLength,f.halfLength),fxClamp(b.position.y,-f.halfWidth,f.halfWidth)};
-            for(auto p:f.faceoffSpots){auto d=(p-at).lengthSq();if(!found||d<best){found=true;best=d;spot=p;}}
-            award(c,next,tick,SportsRestart::FaceOff,0,spot,ev);
-        }
-    }
-    // Clock.
-    if(next.phase!=SportsPhase::Finished){
-        bool live=next.phase==SportsPhase::Live;
-        if(live||c.clock!=SportsClockMode::Stopped)++next.elapsed;
-        if(!live&&c.clock==SportsClockMode::Added&&next.stoppage<c.maxStoppageTicks)++next.stoppage;
-        uint32_t length=next.overtime?c.overtimeTicks:c.periodTicks;
-        if(c.clock==SportsClockMode::Added)length+=std::min(next.stoppage,c.maxStoppageTicks);
-        if((!next.overtime||c.overtimeTicks)&&next.elapsed>=length){
-            ev.push_back({K::PeriodEnded,0,0,int64_t(next.period),0});
-            if(!next.overtime&&next.period<c.periods){++next.period;startPeriod(c,next,tick,ev);}
-            else if(next.score[0]==next.score[1]&&!next.overtime&&(c.overtimeTicks||c.goldenGoal)){next.overtime=true;++next.period;startPeriod(c,next,tick,ev);}
-            else finish(next,ev);
-        }
-    }
-    next.lastTick=tick;s=std::move(next);return report;
+    if(players.size()>kSportsMaxPlayers||actions.size()>kSportsMaxActions)return {};
+    fledge::LifeRoom room;sportsDetail::Places places;const auto rules=sportsDetail::rules(places,c,f);auto now=sportsDetail::now(room,places,s,players);
+    auto &orders=room.row(),&events=room.row();auto& targets=places.row();
+    {auto* w=fledge::rowEnd(orders,4*actions.size());auto* n=fledge::rowEnd(targets,2*actions.size());for(const auto& a:actions){fledge::rowWrite(w,a.player,int64_t(a.kind),a.receiver,a.powerMilli);fledge::rowWrite(n,a.target.x,a.target.y);}}
+    if(!fledge::stepGame<Real>(rules,now,tick,dt,orders,targets,rng,events))return {};
+    sportsDetail::keep(s,now);std::optional<SportsReport> report;auto& out=report.emplace().events;out.reserve(events.size()/5);
+    for(std::size_t i=0;i<events.size();i+=5)out.push_back({SportsEventKind(events[i]),events[i+1],events[i+2],events[i+3],events[i+4]});
+    return report;
 }
 }

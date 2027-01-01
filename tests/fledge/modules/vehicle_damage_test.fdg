@@ -1,0 +1,138 @@
+// Cross-check tests/fledge/compare/old_sums/vehicle_damage.cpp.
+use fs
+use process
+use game/vehicle_files as files
+use game/vehicle_surfaces as surfaces
+use game/vehicle_controllers as cars
+use game/vehicle_damage as damage
+use game/vec
+use game/num
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _flag(h:[u64],b:bool) { _word(h,b ? 1 : 0) }
+fn _number(h:[u64],n:num.Num) { _word(h,unchecked(long(num.bits(n)))) }
+fn _point(h:[u64],p:vec.V3) {
+	_number(h,p.x)
+	_number(h,p.y)
+	_number(h,p.z)
+}
+fn _xyz(x,y,z:int)->vec.V3 = vec.V3 {x:num.of(x),y:num.of(y),z:num.of(z)}
+fn _hit(id,zone,amount:long,z:int)->damage.Input = damage.Input {id,zone,local_point:_xyz(0,0,z),amount}
+
+fn _step(h:[u64],d:[damage.Zone],s:damage.State,t:long,hits:[damage.Input]) {
+	let report=damage.step(d,s,t,hits)
+	_flag(h,report!=none)
+	if let events=report {
+		for e in events {
+			_word(h,cars.ordinal_vehicle_event_kind(e.kind))
+			_word(h,e.subject)
+			_word(h,e.actor)
+			_word(h,e.value_)
+		}
+	}
+	_flag(h,damage.sound_state(s))
+	_flag(h,damage.matches(d,s))
+	for zone in d {
+		let z=s.zones[zone.id]
+		_word(h,zone.id)
+		_word(h,z.health)
+		_flag(h,z.destroyed)
+	}
+	_flag(h,s.disabled)
+	_word(h,s.last_input)
+	_word(h,s.last_tick)
+	_flag(h,s.initialized)
+	let p=damage.performance(d,s)
+	for v in [p.engine,p.grip,p.steering,p.brakes,p.lift] { _number(h,v) }
+}
+
+test "vehicle damage reproduces native authored tracks, ordered hits, refusals, critical damage and repairs" {
+	let path=(process.env("CPATH")??"../..")+"/examples/libraries/mechanics/vehicles-sports/vehicles.json"
+	let defs=files.read_kinds(fs.read(path,0,fs.info(path)?.size)?)?
+	let h:[u64]=[14695981039346656037]
+	let track=defs.tracks[1]
+	_word(h,track.course.laps)
+	for c in track.course.checkpoints {
+		_word(h,c.gate.id)
+		_point(h,c.gate.center)
+		_point(h,c.gate.normal)
+		_number(h,c.gate.radius)
+		_point(h,c.respawn)
+		_number(h,c.respawn_yaw)
+	}
+	for g in track.course.grid {
+		_point(h,g.position)
+		_number(h,g.yaw)
+	}
+	for v in track.line { _point(h,v) }
+	let car=defs.all[0]
+	_flag(h,files.valid_kind(car))
+	let d=car.zones
+	for z in d {
+		_word(h,z.id)
+		_point(h,z.center)
+		_point(h,z.half)
+		_word(h,z.health)
+		_number(h,z.armor)
+		_flag(h,z.critical)
+		for p in z.penalties {
+			_word(h,p.stat)
+			_number(h,p.at_zero)
+		}
+	}
+	let s=damage.make(d)
+	let v=cars.make_vehicle_state(car.def,_xyz(5,-3,8),num.zero())
+	for i in -4..5 {
+		let p=damage.world_point(v,_xyz(0,1,i))
+		_point(h,p)
+		let local=damage.local_point(v,p)
+		_point(h,local)
+		_word(h,damage.zone_at(d,local))
+	}
+	_step(h,d,s,1,[_hit(2,0,1300,-2),_hit(1,0,500,0)])
+	assert s.disabled&&s.zones[1].health==500&&s.zones[2].destroyed
+	_step(h,d,s,1,[_hit(3,1,10,0)])
+	_step(h,d,s,2,[_hit(3,1,20,0),_hit(3,2,-100,0)])
+	assert s.last_tick==1&&s.last_input==2
+	_step(h,d,s,2,[_hit(4,2,-300,0),_hit(2,2,15,0),_hit(3,99,5,0)])
+	assert !s.disabled&&s.zones[2].health==300
+	_step(h,d,s,3,[_hit(5,1,-600,0)])
+	_step(h,d,s,4,[])
+	assert h[0]==(num.FLOAT ? 4150098334248185766 : 13847906825791567780)
+}
+
+test "vehicle damage normalizes authored gates and distinguishes missing from explicit yaw" {
+	let defs=files.read_kinds(@"{""tracks"":[{""id"":3,""checkpoints"":[{""centerMilli"":[5000,1000,0],""normalMilli"":[3000,4000,0],""radiusMilli"":2000},{""centerMilli"":[0,0,0],""normalMilli"":[0,0,-8000],""radiusMilli"":1000,""respawnMilli"":[0,1000,0],""respawnYawMilli"":0}]}]}")?
+	let c=defs.tracks[3].course
+	let a=c.checkpoints[0]
+	assert a.gate.normal==_xyz(3,4,0)/num.of(5)&&a.respawn==_xyz(5,1,0)
+	assert a.respawn_yaw==num.bearing(a.gate.normal.x,num.zero())
+	assert c.checkpoints[1].respawn_yaw==num.zero()&&c.checkpoints[1].respawn==_xyz(0,1,0)
+	let line=@"{""tracks"":[{""id"":1,""checkpoints"":[{""centerMilli"":[0,0,0],""normalMilli"":[0,0,1000],""radiusMilli"":1000}],""line"":[[0,0,0],[0,0,0],[0,0,5000]]}]}"
+	if let _=files.read_kinds(line) { assert false } else e { assert starts_with(e,"vehicles.tracks[0].line:") }
+}
+
+test "vehicle damage checks state separately from definition compatibility and applies armor" {
+	let defs=files.read_kinds(@"{""vehicles"":[{""id"":9,""kind"":""hover"",""zones"":[{""id"":23,""halfMilli"":[1000,1000,1000],""armorMilli"":500}]}]}")?
+	let d=defs.all[0].zones
+	let s=damage.make(d)
+	assert damage.step(d,s,0,[_hit(1,0,300,0)])!=none&&s.zones[23].health==850
+	s.zones[23].health=1001
+	assert damage.sound_state(s)&&!damage.matches(d,s)
+	assert damage.step(d,s,1,[])==none
+	s.zones[23].health=0
+	assert !damage.sound_state(s)&&damage.matches(d,s)
+	assert damage.step(d,s,1,[])==none
+	assert damage.zone_at([],vec.new_v3())==0
+}
+
+test "vehicle damage definitions preserve the base surface table and source order" {
+	let base=surfaces.default_vehicle_surfaces()
+	let t=files.surface_overlay(@"{""zebra"":{},""asphalt"":{""gripMilli"":250},""brick"":{""rollingMilli"":3000}}","ground",base)?
+	assert len(base.surfaces)==11&&base.surfaces[1].grip==num.one()
+	assert t.surfaces[1].grip==num.ratio(1,4)&&files.surface_id(t,"brick")==12&&files.surface_id(t,"zebra")==11
+	let zones=files.read_zones(@"[{""surface"":""brick"",""min"":[-1.25,2],""max"":[3,4]}]","area",t)?
+	assert zones[0].surface==12&&zones[0].min_x==num.ratio(-5,4)
+	if let _=files.read_zones(@"[{""surface"":""brick"",""min"":[-1.25,2],""max"":[3,4]}]","area",base) { assert false }
+	else e { assert e=="area[0].surface: unknown surface 'brick'" }
+}

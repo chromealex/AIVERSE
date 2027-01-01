@@ -17,7 +17,7 @@ inline void runGround(gfx::Device& d) {
         const auto ints = [](std::span<const int32_t> v) { return std::vector<int32_t>(v.begin(), v.end()); };
         const GpuGround::Buffers in{b.upload(ints(f.heights())), b.upload(ints(f.tops())), b.make(f.cells() * 4)};
         submit(d, [&] { return gpu.encode(d, in, f, 7); });
-        for (int i = 0; i < 7 * m.lazy; ++i) f.step(simd::SimdBackend::Scalar);
+        for (int i = 0; i < 7 * m.lazy; ++i) f.step();
         const auto h = b.read<int32_t>(in.next, f.cells()), t = b.read<int32_t>(in.top, f.cells());
         for (size_t i = 0; i < h.size(); ++i)
             if (h[i] != f.heights()[i] || t[i] != f.tops()[i]) require(false, std::string("soft ground ") + m.name + " cell " + std::to_string(i) + ": gpu " + std::to_string(h[i]) + " cpu " + std::to_string(f.heights()[i]), d);

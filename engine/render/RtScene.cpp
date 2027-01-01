@@ -4,20 +4,16 @@
 #include "RtDebugShaders.h"
 #include "RtDebugShadersMetal.h"
 #include "../gfx/RayTracing.h"
+#include "engine/fledge/Call.h"
 
-#include <algorithm>
-#include <cmath>
+#include <array>
 #include <cstdio>
 #include <cstring>
-#include <functional>
+#include <new>
+#include <span>
 
 namespace nemi::render {
 namespace {
-
-uint64_t mix(uint64_t h, uint64_t v) {
-    h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2);
-    return h * 0xff51afd7ed558ccdull;
-}
 
 class DeviceRtBackend final : public RtAccelBackend {
 public:
@@ -48,10 +44,6 @@ private:
     gfx::Device& dev_;
     std::shared_ptr<gfx::GpuAllocationBudget> budget_;
 };
-
-bool sameTransform(const gfx::AccelInstance& a, const gfx::AccelInstance& b) {
-    return std::memcmp(a.transform, b.transform, sizeof a.transform) == 0;
-}
 
 } // namespace
 
@@ -87,8 +79,205 @@ std::unique_ptr<RtAccelBackend> makeDeviceRtBackend(gfx::Device& device) {
     return std::make_unique<DeviceRtBackend>(device);
 }
 
+// ---- the scene: engine/fledge/ray_scene.fdg ----
+
+namespace {
+constexpr size_t kWords = 48;
+constexpr uint32_t kOpaque = 1, kLost = 2, kBends = 4, kGrass = 8, kGood = 16, kBoxed = 32, kTwoSided = 64, kPalette = 128;
+using Words = std::array<uint32_t, kWords>;
+
+uint64_t number(const void* p) { return uint64_t(reinterpret_cast<uintptr_t>(p)); }
+
+// The layout of a thing is written down in ray_scene.fdg.
+Words words(const RtSourceItem& s) {
+    Words w{};
+    const auto put = [&](size_t at, uint64_t v) { w[at] = uint32_t(v), w[at + 1] = uint32_t(v >> 32); };
+    put(0, number(s.owner)), put(2, s.ownerRevision), put(4, s.objectId), put(6, s.primitive), put(8, s.poseRevision), put(10, number(s.material));
+    std::memcpy(&w[12], s.world, sizeof s.world);
+    std::memcpy(&w[28], s.boundsMin, sizeof s.boundsMin), std::memcpy(&w[31], s.boundsMax, sizeof s.boundsMax);
+    const auto& g = s.geometry;
+    w[34] = g.vertexBuffer.id, put(35, g.vertexOffset), w[37] = g.vertexStride, w[38] = g.vertexCount;
+    w[39] = g.indexBuffer.id, put(40, g.indexOffset), w[42] = uint32_t(g.indexType), w[43] = g.indexCount;
+    w[44] = (g.opaque ? kOpaque : 0) | (s.deformable ? kLost : 0) | (s.deforming ? kBends : 0) |
+            (s.sourceClass == uint8_t(RtSourceClass::Foliage) ? kGrass : 0) | (gfx::validateAccelTriangleGeometry(g) ? kGood : 0) |
+            (s.hasBounds ? kBoxed : 0) | (s.doubleSided ? kTwoSided : 0) | (s.paletteBatch ? kPalette : 0);
+    w[45] = s.mask, w[46] = uint32_t(s.materialIndex);
+    return w;
+}
+
+// What ray_scene.fdg asks of the card, in its order.
+enum class Ask : int32_t { Supported, Made, Done, Build, BuildMoving, Move, Pose, Size, State, Pack, Drop, Reserve, Retire, List, Top, BuildTop, MoveTop };
+
+// The door of gpu.c: a struct that starts with the function that is called.
+struct Card {
+    struct More { const int64_t* row; };
+    int64_t (*call)(Card*, int32_t what, int64_t a, int64_t b, const More*);
+};
+} // namespace
+
+class RtSceneState : Card {
+public:
+    explicit RtSceneState(RtScene& scene) : Card{&RtSceneState::ask}, scene_(scene) {
+        if (!memory_) throw std::bad_alloc();
+        const Inside inside(memory_);
+        call_ = nemi_fdg_ray_scene(facts, static_cast<Card*>(this));
+    }
+    ~RtSceneState() { nemi_fdg_memory_free(memory_); }
+    RtSceneState(const RtSceneState&) = delete;
+    RtSceneState& operator=(const RtSceneState&) = delete;
+
+    int64_t run(RaySceneDo what, int64_t a = 0) {
+        const auto& s = scene_.settings_;
+        const RayRules rules{int64_t(s.maxBlasBytes), int64_t(s.maxBlasTrianglesPerFrame), scene_.eye_[0], scene_.eye_[1], scene_.eye_[2], s.rayDistance,
+                             s.refitFullRateDistance, s.maxInstances, s.maxBlasBuildsPerFrame, s.maxCompactionsPerFrame, s.evictAfterFrames,
+                             s.maxBlasRefitsPerFrame, s.refitMaxInterval, s.rebuildAfterRefits, scene_.haveViewer_, s.wholeScene, s.compaction, s.refit,
+                             s.foliage, 0};
+        const Inside inside(memory_);
+        outside_ = inside.before;
+        return call_.fn(call_.ctx, what, rules, a, rows.data());
+    }
+
+    int64_t facts[38]{};
+    std::vector<Words> rows;
+
+private:
+    struct Inside {
+        explicit Inside(fl_memory* m) : before(nemi_fdg_memory_use(m)) {}
+        ~Inside() { nemi_fdg_memory_use(before); }
+        Inside(const Inside&) = delete;
+        Inside& operator=(const Inside&) = delete;
+        fl_memory* before;
+    };
+
+    // The card may call Fledge itself, so it gets back the memory it had.
+    static int64_t ask(Card* self, int32_t what, int64_t a, int64_t b, const More* more) {
+        auto& s = *static_cast<RtSceneState*>(self);
+        const Inside inside(s.outside_);
+        return s.answer(Ask(what), a, b, more ? more->row : nullptr);
+    }
+
+    RtSourceItem& source(int64_t i) {
+        const size_t own = scene_.sources_.size();
+        return size_t(i) < own ? scene_.sources_[size_t(i)] : scene_.external_[size_t(i) - own];
+    }
+
+    int64_t build(int64_t i, bool bends) {
+        gfx::BottomLevelAccelDesc desc;
+        desc.geometries = &source(i).geometry;
+        desc.geometryCount = 1;
+        // Updatable BLAS are never compacted (RHI contract).
+        desc.flags = gfx::kAccelPreferFastTrace |
+                     (bends ? gfx::kAccelAllowUpdate : scene_.settings_.compaction ? gfx::kAccelAllowCompaction : 0u);
+        desc.label = bends ? "RtScene deforming BLAS" : "RtScene BLAS";
+        return scene_.backend_->createBlas(desc).id;
+    }
+
+    int64_t answer(Ask what, int64_t a, int64_t b, const int64_t* at) {
+        auto& card = *scene_.backend_;
+        const gfx::AccelerationStructureHandle handle{uint32_t(a)};
+        gfx::AccelStructureInfo info;
+        switch (what) {
+        case Ask::Supported: return card.supported();
+        case Ask::Made: return int64_t(card.submissionFence());
+        case Ask::Done: return int64_t(card.completedFence());
+        case Ask::Build: return build(a, false);
+        case Ask::BuildMoving: return build(a, true);
+        case Ask::Move: {
+            gfx::BottomLevelAccelDesc desc;
+            desc.geometries = &source(b).geometry;
+            desc.geometryCount = 1;
+            desc.flags = gfx::kAccelPreferFastTrace | gfx::kAccelAllowUpdate;
+            return card.refitBlas(handle, desc);
+        }
+        case Ask::Pose: return scene_.poseUpdater_ && scene_.poseUpdater_(source(a));
+        case Ask::Size: return card.info(handle, info) ? int64_t(info.bytes) : -1;
+        case Ask::State: return card.info(handle, info) ? int64_t(info.state) : -1;
+        case Ask::Pack: return card.compact(handle);
+        case Ask::Drop: card.destroy(handle); return 0;
+        case Ask::Reserve: return card.reserve(size_t(a));
+        case Ask::Retire: card.retire(size_t(a), uint64_t(b)); return 0;
+        case Ask::List: list(size_t(a), at); return 0;
+        case Ask::Top: {
+            gfx::TopLevelAccelDesc desc;
+            desc.maxInstances = uint32_t(a);
+            desc.flags = gfx::kAccelPreferFastTrace | (b ? gfx::kAccelAllowUpdate : 0u);
+            desc.label = "RtScene TLAS";
+            return card.createTlas(desc).id;
+        }
+        case Ask::BuildTop:
+        case Ask::MoveTop: return card.buildTlas(handle, instances_.data(), uint32_t(b), what == Ask::MoveTop);
+        }
+        return 0;
+    }
+
+    // Six numbers for each thing: source, row, mask and flags, key of the BLAS, object, handle of the BLAS.
+    void list(size_t count, const int64_t* at) {
+        instances_.resize(count);
+        auto& records = scene_.records_;
+        records.resize(count);
+        for (size_t i = 0; i < count; ++i, at += 6) {
+            const RtSourceItem& s = source(at[0]);
+            gfx::AccelInstance& in = instances_[i];
+            gfx::accelTransformFromColumnMajor(s.world, in.transform);
+            in.userId = uint32_t(at[1]);
+            in.mask = uint8_t(at[2]);
+            in.flags = uint8_t(at[2] >> 8);
+            in.blas = {uint32_t(at[5])};
+            RtInstanceRecord& r = records[i];
+            r.userId = in.userId;
+            r.objectId = uint64_t(at[4]);
+            r.owner = s.owner;
+            r.primitive = s.primitive;
+            r.materialIndex = s.materialIndex;
+            r.mask = in.mask;
+            r.flags = in.flags;
+            r.paletteBatch = s.paletteBatch;
+            r.blasKey = uint64_t(at[3]);
+            std::memcpy(r.transform, in.transform, sizeof r.transform);
+            r.material = s.material;
+            std::memcpy(r.tint, s.tint, sizeof r.tint);
+            r.vertexLayout = s.vertexLayout;
+            r.doubleSided = s.doubleSided;
+            r.deforming = s.deforming;
+            r.meshRoughness = s.meshRoughness;
+            r.meshMetallic = s.meshMetallic;
+            r.geometry = s.geometry;
+            r.node = s.node;
+            r.origin = s.origin;
+            r.hasBounds = s.hasBounds;
+            std::memcpy(r.boundsMin, s.boundsMin, sizeof r.boundsMin);
+            std::memcpy(r.boundsMax, s.boundsMax, sizeof r.boundsMax);
+        }
+    }
+
+    RtScene& scene_;
+    std::vector<gfx::AccelInstance> instances_;
+    fl_memory* memory_ = nemi_fdg_memory_new(0);
+    fl_memory* outside_ = nullptr;
+    decltype(nemi_fdg_ray_scene(nullptr, nullptr)) call_{};
+};
+
+namespace {
+// The order of the facts in ray_scene.fdg.
+RtSceneStats told(const int64_t* f) {
+    const auto n = [&](int i) { return uint32_t(f[i]); };
+    const auto l = [&](int i) { return uint64_t(f[i]); };
+    RtSceneStats s;
+    s.frames = l(0), s.sources = n(1), s.instances = n(2);
+    s.skippedDeformable = n(3), s.skippedInvalid = n(4), s.skippedPending = n(5), s.skippedCapacity = n(6);
+    s.skippedDistance = n(7), s.skippedDuplicate = n(8), s.skippedBudget = n(9), s.skippedFoliage = n(10), s.skippedPose = n(11);
+    s.deformingInstances = n(12), s.blasRefitsThisFrame = n(13), s.refitsDeferred = n(14), s.deformRebuildsThisFrame = n(15);
+    s.blasRefits = l(16), s.deformRebuilds = l(17), s.poseUpdates = l(18), s.blasRefitFailed = l(19);
+    s.tableSize = n(20), s.blasCached = n(21), s.blasBuiltThisFrame = n(22), s.compactionsThisFrame = n(23);
+    s.blasBuilds = l(24), s.blasEvicted = l(25), s.blasFailed = l(26), s.compactions = l(27);
+    s.tlasBuilds = l(28), s.tlasRefits = l(29), s.tlasUnchanged = l(30), s.tlasFailed = l(31), s.budgetDenied = l(32);
+    s.blasBytes = size_t(f[33]), s.tlasBytes = size_t(f[34]), s.topLevelValid = f[35] != 0;
+    return s;
+}
+} // namespace
+
 RtScene::RtScene(std::unique_ptr<RtAccelBackend> backend, RtSceneSettings settings)
-    : backend_(std::move(backend)), settings_(settings) {}
+    : backend_(std::move(backend)), settings_(settings), state_(std::make_unique<RtSceneState>(*this)) {}
 
 RtScene::~RtScene() { debug_.reset(); releaseAll(); }
 
@@ -98,459 +287,43 @@ RtDebugPass& RtScene::debugPass() {
 }
 
 uint64_t RtScene::blasKey(const RtSourceItem& s) {
-    const auto& g = s.geometry;
-    uint64_t h = 0x243f6a8885a308d3ull;
-    h = mix(h, uint64_t(reinterpret_cast<uintptr_t>(s.owner)));
-    h = mix(h, s.ownerRevision);
-    h = mix(h, s.primitive);
-    h = mix(h, g.vertexBuffer.id); h = mix(h, g.vertexOffset); h = mix(h, g.vertexStride); h = mix(h, g.vertexCount);
-    h = mix(h, g.indexBuffer.id); h = mix(h, g.indexOffset); h = mix(h, uint64_t(g.indexType)); h = mix(h, g.indexCount);
-    h = mix(h, g.opaque ? 1 : 2);
-    return h ? h : 1;
+    const Words w = words(s);
+    return nemi_fdg_ray_shape(fledge::detail::items(std::span<const uint32_t>(w)));
 }
 
-// Deforming sources own their BLAS: keyed by the object and the SHAPE of the geometry (counts,
-// index range), not by the vertex buffer (pose buffers may be replaced without a shape change).
-uint64_t RtScene::deformingKey(const RtSourceItem& s, uint64_t objectId) {
-    const auto& g = s.geometry;
-    uint64_t h = 0x452821e638d01377ull;
-    h = mix(h, objectId);
-    h = mix(h, uint64_t(reinterpret_cast<uintptr_t>(s.owner)));
-    h = mix(h, s.ownerRevision);
-    h = mix(h, g.vertexCount); h = mix(h, g.vertexStride);
-    h = mix(h, g.indexBuffer.id); h = mix(h, g.indexOffset); h = mix(h, uint64_t(g.indexType)); h = mix(h, g.indexCount);
-    h = mix(h, g.opaque ? 3 : 4);
-    return h ? h : 2;
-}
-
-void RtScene::beginFrame() {
-    sources_.clear();
-}
+void RtScene::beginFrame() { sources_.clear(); }
 
 void RtScene::add(const RtSourceItem& item) { sources_.push_back(item); }
 
-void RtScene::retireBlas(BlasEntry& e) {
-    const uint64_t fence = backend_->submissionFence();
-    if (e.handle.valid()) retired_.retire(e.handle, fence ? fence : backend_->completedFence() + 1);
-    backend_->retire(e.chargedBytes, fence);
-    stats_.blasBytes -= std::min(stats_.blasBytes, e.chargedBytes);
-    e.chargedBytes = 0;
-    e.handle = {};
-}
-
-void RtScene::collect() {
-    retired_.collect(backend_->completedFence(), [&](gfx::AccelerationStructureHandle h) { backend_->destroy(h); });
-}
-
 void RtScene::invalidateOwner(const void* owner) {
-    for (auto it = cache_.begin(); it != cache_.end();) {
-        if (it->second.owner == owner) { retireBlas(it->second); ++stats_.blasEvicted; it = cache_.erase(it); }
-        else ++it;
-    }
-    // A TLAS that instanced it must not be refit or reused: force a full rebuild.
-    lastInstances_.clear();
-    lastGenerations_.clear();
+    if (!backend_) return;
+    state_->run(RaySceneDo_FORGET, int64_t(number(owner)));
+    stats_ = told(state_->facts);
 }
 
 void RtScene::releaseAll() {
     if (!backend_) return;
-    for (auto& [key, e] : cache_) { (void)key; retireBlas(e); }
-    cache_.clear();
-    if (tlas_.valid()) {
-        const uint64_t fence = backend_->submissionFence();
-        retired_.retire(tlas_, fence ? fence : backend_->completedFence() + 1);
-        backend_->retire(tlasCharged_, fence);
-        tlas_ = {}; tlasCharged_ = 0; tlasCapacity_ = 0; tlasBuilt_ = false;
-    }
-    // Backends defer native destruction themselves; hand everything over now.
-    retired_.drainAfterGpuIdle([&](gfx::AccelerationStructureHandle h) { backend_->destroy(h); });
-    records_.clear(); instances_.clear(); lastInstances_.clear(); lastGenerations_.clear();
-    slots_.clear(); freeSlots_.clear(); nextSlot_ = 0;
-    stats_.topLevelValid = false;
-    stats_.blasBytes = stats_.tlasBytes = 0;
+    state_->run(RaySceneDo_RELEASE);
+    stats_ = told(state_->facts);
+    records_.clear();
 }
 
 bool RtScene::build() {
-    ++frame_;
-    ++stats_.frames;
-    stats_.sources = 0; stats_.instances = 0;
-    stats_.skippedDeformable = stats_.skippedInvalid = stats_.skippedPending = stats_.skippedCapacity = 0;
-    stats_.skippedDistance = stats_.skippedDuplicate = stats_.skippedBudget = 0;
-    stats_.skippedFoliage = stats_.skippedPose = 0;
-    stats_.deformingInstances = 0;
-    stats_.blasRefitsThisFrame = stats_.refitsDeferred = stats_.deformRebuildsThisFrame = 0;
-    stats_.blasBuiltThisFrame = 0; stats_.compactionsThisFrame = 0;
-    if (!backend_ || !backend_->supported()) { stats_.topLevelValid = false; external_.clear(); return false; }
-    collect();
-
-    // 1. Candidates: valid rigid sources with a final objectId, world transform and distance.
-    struct Candidate {
-        const RtSourceItem* source; uint64_t objectId; float distance; uint32_t order;
-        gfx::AccelInstance instance;
-    };
-    std::vector<Candidate> candidates;
-    candidates.reserve(sources_.size() + external_.size());
-    std::unordered_map<uint64_t, uint32_t> occurrences;   // derived object ids: per (owner, primitive) order
-    std::unordered_map<uint64_t, uint8_t> seen;
-    const auto consider = [&](const RtSourceItem& s) {
-        ++stats_.sources;
-        if (s.deformable) { ++stats_.skippedDeformable; return; }
-        if (s.sourceClass == uint8_t(RtSourceClass::Foliage) && !settings_.foliage) { ++stats_.skippedFoliage; return; }
-        if (!gfx::validateAccelTriangleGeometry(s.geometry)) { ++stats_.skippedInvalid; return; }
-        Candidate c{&s, 0, 0.0f, uint32_t(candidates.size()), {}};
-        const uint64_t ownerKey = mix(uint64_t(reinterpret_cast<uintptr_t>(s.owner)), s.primitive);
-        if (s.objectId) c.objectId = mix(s.objectId, s.primitive);
-        else c.objectId = mix(mix(ownerKey, 0x51ed270b2f1c3a95ull), occurrences[ownerKey]++);
-        if (!seen.emplace(c.objectId, 1).second) { ++stats_.skippedDuplicate; return; }
-        gfx::accelTransformFromColumnMajor(s.world, c.instance.transform);
-        if (!gfx::finiteTransform(c.instance.transform)) { ++stats_.skippedInvalid; return; }
-        if (s.hasBounds && haveViewer_) {
-            const float* t = c.instance.transform;
-            float center[3], half[3];
-            for (int i = 0; i < 3; ++i) {
-                center[i] = 0.5f * (s.boundsMin[i] + s.boundsMax[i]);
-                half[i] = 0.5f * std::fabs(s.boundsMax[i] - s.boundsMin[i]);
-            }
-            float scale = 0.0f;   // largest column length: conservative bounding sphere
-            for (int col = 0; col < 3; ++col)
-                scale = std::max(scale, std::sqrt(t[col] * t[col] + t[4 + col] * t[4 + col] + t[8 + col] * t[8 + col]));
-            const float radius = scale * std::sqrt(half[0] * half[0] + half[1] * half[1] + half[2] * half[2]);
-            float d2 = 0.0f;
-            for (int r = 0; r < 3; ++r) {
-                const float w = t[r * 4] * center[0] + t[r * 4 + 1] * center[1] + t[r * 4 + 2] * center[2] + t[r * 4 + 3];
-                d2 += (w - eye_[r]) * (w - eye_[r]);
-            }
-            c.distance = std::max(0.0f, std::sqrt(d2) - radius);
-        }
-        candidates.push_back(c);
-    };
-    for (const auto& s : sources_) consider(s);
-    for (const auto& s : external_) consider(s);
-
-    // 2. Selection: whole scene when it fits, else the rayDistance sphere; nearest first.
-    const size_t cap = std::min<size_t>(settings_.maxInstances, size_t(gfx::kAccelMaxUserId) + 1);
-    const bool whole = settings_.wholeScene && candidates.size() <= cap;
-    if (!whole && haveViewer_) {
-        size_t kept = 0;
-        for (auto& c : candidates) {
-            if (c.distance <= settings_.rayDistance) candidates[kept++] = c;
-            else ++stats_.skippedDistance;
-        }
-        candidates.resize(kept);
-    }
-    std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
-    if (candidates.size() > cap) { stats_.skippedCapacity += uint32_t(candidates.size() - cap); candidates.resize(cap); }
-
-    // 3. BLAS (cache; new builds throttled and budgeted, nearest objects first). Sources live in
-    // sources_ / external_ (owned here): the pose updater may rewrite their geometry in place.
-    struct Selected { Candidate c; uint64_t key; };
-    std::vector<Selected> selected;
-    selected.reserve(candidates.size());
-    uint64_t trianglesThisFrame = 0;
-    // Deforming objects whose pose changed: refit after the selection, under the refit budget.
-    struct Refit { size_t selected; float score; float distance; };
-    std::vector<Refit> refits;
-    const auto buildBudgetLeft = [&](uint64_t triangles) {
-        return stats_.blasBuiltThisFrame < settings_.maxBlasBuildsPerFrame &&
-               !(stats_.blasBuiltThisFrame && trianglesThisFrame + triangles > settings_.maxBlasTrianglesPerFrame);
-    };
-    // Creates (and charges) a BLAS; false = refused by the device or the budget.
-    const auto createEntry = [&](const RtSourceItem& s, BlasEntry& e, bool deforming) {
-        gfx::BottomLevelAccelDesc desc;
-        desc.geometries = &s.geometry;
-        desc.geometryCount = 1;
-        // Updatable BLAS are never compacted (RHI contract).
-        desc.flags = gfx::kAccelPreferFastTrace |
-                     (deforming ? gfx::kAccelAllowUpdate : settings_.compaction ? gfx::kAccelAllowCompaction : 0u);
-        desc.label = deforming ? "RtScene deforming BLAS" : "RtScene BLAS";
-        e.owner = s.owner;
-        e.createdFrame = e.lastUsedFrame = frame_;
-        e.deforming = deforming;
-        e.handle = backend_->createBlas(desc);
-        if (e.handle.valid()) {
-            gfx::AccelStructureInfo info;
-            const size_t bytes = backend_->info(e.handle, info) ? info.bytes : 0;
-            if (backend_->reserve(bytes)) {
-                e.chargedBytes = bytes;
-                stats_.blasBytes += bytes;
-            } else {   // over the presentation budget: do not keep it
-                ++stats_.budgetDenied;
-                retired_.retire(e.handle, backend_->submissionFence());
-                e.handle = {};
-            }
-            ++stats_.blasBuilds;
-            ++stats_.blasBuiltThisFrame;
-            trianglesThisFrame += s.geometry.indexCount / 3;
-        }
-        if (!e.handle.valid()) { e.failed = true; ++stats_.blasFailed; }
-        return e.handle.valid();
-    };
-    for (auto& c : candidates) {
-        const RtSourceItem& s = *c.source;
-        const bool deforming = s.deforming;
-        const uint64_t key = deforming ? deformingKey(s, c.objectId) : blasKey(s);
-        auto it = cache_.find(key);
-        if (it == cache_.end()) {
-            const uint64_t triangles = s.geometry.indexCount / 3;
-            if (!buildBudgetLeft(triangles)) { ++stats_.skippedPending; continue; }
-            if (settings_.maxBlasBytes && stats_.blasBytes >= settings_.maxBlasBytes) { ++stats_.skippedBudget; continue; }
-            if (deforming) {   // the pose buffer must hold this frame's pose before the build reads it
-                if (!poseUpdater_ || !poseUpdater_(const_cast<RtSourceItem&>(s))) { ++stats_.skippedPose; continue; }
-                ++stats_.poseUpdates;
-            }
-            BlasEntry e;
-            createEntry(s, e, deforming);
-            e.poseRevision = s.poseRevision;
-            e.lastPoseFrame = frame_;
-            it = cache_.emplace(key, e).first;
-        } else if (deforming && !it->second.failed && (s.poseRevision == 0 || s.poseRevision != it->second.poseRevision)) {
-            // Changed pose: due every frame near the viewer, at a lower rate farther away.
-            const BlasEntry& e = it->second;
-            const float nearDistance = std::max(settings_.refitFullRateDistance, 1e-3f);
-            const uint32_t interval = std::clamp<uint32_t>(uint32_t(std::ceil(c.distance / nearDistance)), 1u,
-                                                           std::max(settings_.refitMaxInterval, 1u));
-            const float waited = float(frame_ - e.lastPoseFrame);
-            if (waited >= float(interval)) refits.push_back({selected.size(), waited / float(interval), c.distance});
-        }
-        BlasEntry& e = it->second;
-        e.lastUsedFrame = frame_;
-        if (e.failed) { ++stats_.skippedInvalid; continue; }
-        selected.push_back({c, key});
-    }
-    // Refits: longest overdue (relative to the distance rate) first, then nearest.
-    std::stable_sort(refits.begin(), refits.end(), [](const Refit& a, const Refit& b) {
-        return a.score != b.score ? a.score > b.score : a.distance < b.distance;
-    });
-    bool blasRefit = false;
-    for (const Refit& r : refits) {
-        if (stats_.blasRefitsThisFrame + stats_.deformRebuildsThisFrame >= settings_.maxBlasRefitsPerFrame) {
-            ++stats_.refitsDeferred; continue;
-        }
-        const RtSourceItem& s = *selected[r.selected].c.source;
-        BlasEntry& e = cache_[selected[r.selected].key];
-        const bool rebuild = settings_.rebuildAfterRefits && e.refits >= settings_.rebuildAfterRefits;
-        if (rebuild && !buildBudgetLeft(s.geometry.indexCount / 3)) { ++stats_.refitsDeferred; continue; }
-        if (!poseUpdater_ || !poseUpdater_(const_cast<RtSourceItem&>(s))) { ++stats_.skippedPose; continue; }   // keeps the last pose
-        ++stats_.poseUpdates;
-        bool ok = false;
-        if (!rebuild) {
-            gfx::BottomLevelAccelDesc desc;
-            desc.geometries = &s.geometry;
-            desc.geometryCount = 1;
-            desc.flags = gfx::kAccelPreferFastTrace | gfx::kAccelAllowUpdate;
-            ok = backend_->refitBlas(e.handle, desc);
-            if (ok) { ++e.refits; ++stats_.blasRefits; ++stats_.blasRefitsThisFrame; }
-            else ++stats_.blasRefitFailed;
-        }
-        if (!ok) {   // periodic rebuild, or a refit the device refused: a fresh BLAS of the same pose
-            BlasEntry fresh;
-            retireBlas(e);
-            if (createEntry(s, fresh, true)) { ++stats_.deformRebuilds; ++stats_.deformRebuildsThisFrame; }
-            fresh.refits = 0;
-            e = fresh;
-        }
-        e.poseRevision = s.poseRevision;
-        e.lastPoseFrame = frame_;
-        e.lastUsedFrame = frame_;
-        blasRefit = true;
-    }
-    {
-        size_t kept = 0;
-        for (auto& sel : selected) {
-            const BlasEntry& e = cache_[sel.key];
-            if (e.failed || !e.handle.valid()) { ++stats_.skippedInvalid; continue; }
-            sel.c.instance.blas = e.handle;
-            if (e.deforming) ++stats_.deformingInstances;
-            selected[kept++] = sel;
-        }
-        selected.resize(kept);
-    }
-
-    // 4. Stable userIds: an object keeps its row while selected; released rows are reused.
-    std::unordered_map<uint64_t, uint8_t> keep;
-    keep.reserve(selected.size());
-    for (const auto& sel : selected) keep.emplace(sel.c.objectId, 1);
-    for (auto it = slots_.begin(); it != slots_.end();) {
-        if (!keep.count(it->first)) { freeSlots_.push_back(it->second); it = slots_.erase(it); }
-        else ++it;
-    }
-    std::sort(freeSlots_.begin(), freeSlots_.end(), std::greater<uint32_t>());   // pop_back = lowest
-    for (const auto& sel : selected) {
-        if (slots_.count(sel.c.objectId)) continue;
-        uint32_t slot;
-        if (!freeSlots_.empty()) { slot = freeSlots_.back(); freeSlots_.pop_back(); }
-        else slot = nextSlot_++;
-        slots_.emplace(sel.c.objectId, slot);
-    }
-    // Trailing free rows shrink the table.
-    std::sort(freeSlots_.begin(), freeSlots_.end());
-    while (!freeSlots_.empty() && freeSlots_.back() + 1 == nextSlot_) { freeSlots_.pop_back(); --nextSlot_; }
-    stats_.tableSize = nextSlot_;
-    std::sort(selected.begin(), selected.end(), [&](const Selected& a, const Selected& b) {
-        return slots_[a.c.objectId] < slots_[b.c.objectId];
-    });
-
-    // 5. Instances in userId order.
-    instances_.clear();
-    records_.clear();
-    for (auto& sel : selected) {
-        const RtSourceItem& s = *sel.c.source;
-        gfx::AccelInstance in = sel.c.instance;
-        in.userId = slots_[sel.c.objectId];
-        in.mask = s.mask ? s.mask : uint8_t(gfx::kAccelMaskOpaque);
-        in.flags = 0;
-        if (s.doubleSided) in.flags |= gfx::kAccelInstanceCullDisable;
-        // Transparent (glass) instances are non-opaque: their triangles reach the ray query candidate loop, which
-        // keeps them as glass layers instead of committing them (rt/shading-complete). Rays without bit1 in their
-        // mask (opaque / alpha-tested reflections, shadows) never see them.
-        if (in.mask & gfx::kAccelMaskTransparent) in.flags |= gfx::kAccelInstanceForceNoOpaque;
-        if (gfx::accelTransformDeterminant(in.transform) < 0) in.flags |= gfx::kAccelInstanceFlipFacing;
-        RtInstanceRecord r;
-        r.userId = in.userId;
-        r.objectId = sel.c.objectId;
-        r.owner = s.owner;
-        r.primitive = s.primitive;
-        r.materialIndex = s.materialIndex;
-        r.mask = in.mask;
-        r.flags = in.flags;
-        r.paletteBatch = s.paletteBatch;
-        r.blasKey = sel.key;
-        std::memcpy(r.transform, in.transform, sizeof r.transform);
-        r.material = s.material;
-        std::memcpy(r.tint, s.tint, sizeof r.tint);
-        r.vertexLayout = s.vertexLayout;
-        r.doubleSided = s.doubleSided;
-        r.deforming = s.deforming;
-        r.meshRoughness = s.meshRoughness;
-        r.meshMetallic = s.meshMetallic;
-        r.geometry = s.geometry;
-        r.node = s.node;
-        r.origin = s.origin;
-        r.hasBounds = s.hasBounds;
-        std::memcpy(r.boundsMin, s.boundsMin, sizeof r.boundsMin);
-        std::memcpy(r.boundsMax, s.boundsMax, sizeof r.boundsMax);
-        instances_.push_back(in);
-        records_.push_back(r);
-    }
+    state_->rows.clear();
+    if (!backend_) return false;
+    for (const auto* list : {&sources_, &external_})
+        for (const RtSourceItem& s : *list) state_->rows.push_back(words(s));
+    const bool built = state_->run(RaySceneDo_BUILD, int64_t(state_->rows.size())) != 0;
     external_.clear();
-
-    // Compaction: once a build completed on the GPU the backend encodes a compacted copy.
-    if (settings_.compaction) {
-        for (auto& [key, e] : cache_) {
-            (void)key;
-            if (stats_.compactionsThisFrame >= settings_.maxCompactionsPerFrame) break;
-            if (e.failed || e.compacted || e.deforming || !e.handle.valid() || e.createdFrame == frame_) continue;
-            gfx::AccelStructureInfo info;
-            if (!backend_->info(e.handle, info)) continue;
-            if (info.state == gfx::AccelState::Compacted) { e.compacted = true; continue; }
-            if (info.state != gfx::AccelState::Built) continue;
-            if (!backend_->compact(e.handle)) {
-                // Backends mark "nothing to gain" as Compacted without a copy.
-                if (backend_->info(e.handle, info) && info.state == gfx::AccelState::Compacted) e.compacted = true;
-                continue;
-            }
-            gfx::AccelStructureInfo after;
-            const size_t bytes = backend_->info(e.handle, after) ? after.bytes : e.chargedBytes;
-            backend_->retire(e.chargedBytes, backend_->submissionFence());
-            stats_.blasBytes -= std::min(stats_.blasBytes, e.chargedBytes);
-            e.chargedBytes = backend_->reserve(bytes) ? bytes : 0;
-            if (!e.chargedBytes) ++stats_.budgetDenied;
-            stats_.blasBytes += e.chargedBytes;
-            e.compacted = true;
-            ++e.generation;
-            ++stats_.compactions;
-            ++stats_.compactionsThisFrame;
-        }
-    }
-
-    // Eviction of BLAS no longer drawn (the TLAS built below does not reference them).
-    for (auto it = cache_.begin(); it != cache_.end();) {
-        if (it->second.lastUsedFrame + settings_.evictAfterFrames < frame_) {
-            retireBlas(it->second);
-            ++stats_.blasEvicted;
-            it = cache_.erase(it);
-        } else ++it;
-    }
-    stats_.blasCached = uint32_t(cache_.size());
-
-    // Table revision: rows (userId), owners, primitives, materials and masks.
-    uint64_t signature = 0x6a09e667f3bcc909ull ^ records_.size();
-    for (const auto& r : records_) {
-        signature = mix(signature, r.objectId);
-        signature = mix(signature, r.userId);
-        signature = mix(signature, uint64_t(uint32_t(r.materialIndex)) | (uint64_t(r.mask) << 32) | (uint64_t(r.paletteBatch) << 40));
-        signature = mix(signature, r.blasKey);
-        signature = mix(signature, uint64_t(reinterpret_cast<uintptr_t>(r.material)));
-    }
-    if (signature != tableSignature_ || !tableRevision_) { tableSignature_ = signature; ++tableRevision_; }
-
-    stats_.instances = uint32_t(instances_.size());
-    if (instances_.empty()) {
-        stats_.topLevelValid = false;
-        lastInstances_.clear(); lastGenerations_.clear();
-        return true;
-    }
-    std::vector<uint32_t> generations(instances_.size());
-    for (size_t i = 0; i < records_.size(); ++i) generations[i] = cache_[records_[i].blasKey].generation;
-
-    // Capacity: grow in powers of two; a new TLAS needs a full build.
-    const uint32_t count = uint32_t(instances_.size());
-    if (!tlas_.valid() || count > tlasCapacity_) {
-        if (tlas_.valid()) {
-            const uint64_t fence = backend_->submissionFence();
-            retired_.retire(tlas_, fence ? fence : backend_->completedFence() + 1);
-            backend_->retire(tlasCharged_, fence);
-            stats_.tlasBytes = 0;
-            tlasCharged_ = 0;
-        }
-        uint32_t capacity = 64;
-        while (capacity < count) capacity <<= 1;
-        capacity = std::min(capacity, std::max(settings_.maxInstances, count));
-        gfx::TopLevelAccelDesc desc;
-        desc.maxInstances = capacity;
-        desc.flags = gfx::kAccelPreferFastTrace | (settings_.refit ? gfx::kAccelAllowUpdate : 0u);
-        desc.label = "RtScene TLAS";
-        tlas_ = backend_->createTlas(desc);
-        tlasCapacity_ = tlas_.valid() ? capacity : 0;
-        tlasBuilt_ = false;
-        lastInstances_.clear(); lastGenerations_.clear();
-        if (!tlas_.valid()) { stats_.topLevelValid = false; ++stats_.tlasFailed; return false; }
-    }
-
-    // Same BLAS (and storage generation), masks and flags in the same order?
-    bool sameList = tlasBuilt_ && lastInstances_.size() == instances_.size() && lastGenerations_ == generations;
-    bool sameTransforms = sameList;
-    for (size_t i = 0; sameList && i < instances_.size(); ++i) {
-        const auto& a = instances_[i]; const auto& b = lastInstances_[i];
-        sameList = a.blas == b.blas && a.mask == b.mask && a.flags == b.flags && a.userId == b.userId;
-        sameTransforms = sameTransforms && sameTransform(a, b);
-    }
-    // A refit / rebuilt deforming BLAS changes the bounds the TLAS holds: refit it at least.
-    if (sameList && sameTransforms && !blasRefit) {
-        ++stats_.tlasUnchanged;
-    } else {
-        const bool refit = settings_.refit && sameList;
-        if (!backend_->buildTlas(tlas_, instances_.data(), count, refit)) {
-            stats_.topLevelValid = false; ++stats_.tlasFailed; tlasBuilt_ = false;
-            lastInstances_.clear(); lastGenerations_.clear();
-            return false;
-        }
-        if (refit) ++stats_.tlasRefits; else ++stats_.tlasBuilds;
-        tlasBuilt_ = true;
-        lastInstances_ = instances_;
-        lastGenerations_ = std::move(generations);
-        gfx::AccelStructureInfo info;
-        if (backend_->info(tlas_, info) && info.bytes != tlasCharged_) {
-            backend_->retire(tlasCharged_, backend_->submissionFence());
-            tlasCharged_ = backend_->reserve(info.bytes) ? info.bytes : 0;
-            if (!tlasCharged_ && info.bytes) ++stats_.budgetDenied;
-            stats_.tlasBytes = tlasCharged_;
-        }
-    }
-    stats_.topLevelValid = true;
-    return true;
+    stats_ = told(state_->facts);
+    return built;
 }
+
+gfx::AccelerationStructureHandle RtScene::topLevel() const {
+    return stats_.topLevelValid ? gfx::AccelerationStructureHandle{uint32_t(state_->facts[36])} : gfx::AccelerationStructureHandle{};
+}
+uint64_t RtScene::tableRevision() const { return uint64_t(state_->facts[37]); }
+size_t RtScene::cachedBlas() const { return size_t(state_->facts[21]); }
 
 // ---- debug view ----
 

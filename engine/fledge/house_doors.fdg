@@ -1,0 +1,365 @@
+// Doors, gates, roofs and doors of lifts that move in the world: what one step does with their boxes there and who may have to put them back.
+use house_panes
+use real
+
+// what is known of all openings of a house
+const TROUBLE = 0 // the boxes could not be put back
+const WAITS = 1 // somebody has not yet heard of the last change
+const NUMBER = 2 // of the last change
+const AT = 3 // the opening that this step moves
+
+// an opening, six numbers each
+const EACH = 6
+const SHARE = 0 // how far open, of a thousand
+const OPEN = 1
+const MOVES = 2
+const GOAL = 3 // it opens (1) or shuts (0)
+const CHANGED = 4 // the number of its last change
+const OWNERS = 5 // who has to hear of it
+
+// questions and orders about a leaf
+const OURS = 0 // is it in the world as before (1), or not there at all (0)?
+const TAKE = 1
+const PUT = 2 // as before (0) or as after the step (1); 0: refused
+const STANDS = 3 // is somebody in the way?
+const CHANGE = 4 // these doors have changed
+
+// what came out
+const DONE = 0
+const LOST = 1 // somebody else has changed its box
+const REFUSED = 2 // and all is as before
+const BROKEN = 3 // refused, and it could not be put back
+const BLOCKED = 4
+const BUSY = 5
+const IDLE = 6
+const THERE = 7
+const NOBODY = 8
+
+const FULL = 1000
+const FASTEST = 250
+
+fn _take(first, leaves: int, ask: fn(int, int, int) -> long) {
+	for i in 0..leaves { ask(TAKE, first+i, 0) }
+}
+
+fn _put(first, leaves, when: int, ask: fn(int, int, int) -> long) -> bool {
+	for i in 0..leaves {
+		if ask(PUT, first+i, when)==0 { return false }
+	}
+	return true
+}
+
+fn _ours(first, leaves: int, was: bool, ask: fn(int, int, int) -> long) -> bool {
+	for i in 0..leaves {
+		if ask(OURS, first+i, was ? 1 : 0)==0 { return false }
+	}
+	return true
+}
+
+// Puts leaves elsewhere. An opening that is fully open has no boxes: `was` and `will` say whether there are any.
+fn swap(first, leaves: int, was, will: bool, ask: fn(int, int, int) -> long) -> int {
+	if !_ours(first, leaves, was, ask) { return LOST }
+	if was { _take(first, leaves, ask) }
+	if !will||_put(first, leaves, 1, ask) { return DONE }
+	_take(first, leaves, ask)
+	return was&&!_put(first, leaves, 0, ask) ? BROKEN : REFUSED
+}
+
+// Are all leaves in the world as they should be? `held`: 1 there, 0 not there. Gives the first that is not, or -1.
+fn agree(held: [u8], ask: fn(int, int, int) -> long) -> int {
+	for i in 0..len(held) {
+		if ask(OURS, i, int(held[i]))==0 { return i }
+	}
+	return -1
+}
+
+// The first boxes of openings that are not fully open. Gives the leaf that was refused, then none is there, or -1.
+fn hold(open: [u8], leaves: int, ask: fn(int, int, int) -> long) -> int {
+	for i in 0..len(open)*leaves {
+		if open[i/leaves]!=0||ask(PUT, i, 1)!=0 { continue }
+		for k in 0..i {
+			if open[k/leaves]==0 { ask(TAKE, k, 0) }
+		}
+		return i
+	}
+	return -1
+}
+
+// The doors of lifts at all landings: `open` as they were, `now` as they should be. False: something is wrong with one of them.
+fn landings(open, now: [u8], ask: fn(int, int, int) -> long) -> bool {
+	for i in 0..len(open) {
+		if open[i]==now[i] {
+			if !_ours(2*i, 2, open[i]==0, ask) { return false }
+			continue
+		}
+		if swap(2*i, 2, open[i]==0, now[i]==0, ask)!=DONE { return false }
+		ask(CHANGE, i, 0)
+	}
+	return true
+}
+
+fn moving(d: [long]) -> int {
+	for i in 0..len(d)/EACH {
+		if d[EACH*i+MOVES]!=0 { return i }
+	}
+	return -1
+}
+
+fn owners_good(who, all: long) -> bool = who!=0&&(who|all)==all
+
+fn begin(s, d: [long], at: int, open: bool, who, all: long) -> int {
+	if s[TROUBLE]!=0||s[WAITS]!=0||moving(d)>=0||!owners_good(who, all) { return BUSY }
+	let goal = open ? FULL : 0
+	if at<0||d[EACH*at+SHARE]==long(goal) { return THERE }
+	d[EACH*at+MOVES] = 1
+	d[EACH*at+GOAL] = open ? 1 : 0
+	d[EACH*at+OWNERS] = who
+	return DONE
+}
+
+fn _join[T: real.Real](a: [T], one, two, to: int) {
+	for i in 0..3 {
+		let low = real.least(a[one+i], a[two+i])
+		let high = real.most(a[one+3+i], a[two+3+i])
+		a[to+i] = low
+		a[to+3+i] = high
+	}
+}
+
+fn _shape[T: real.Real](shut: [T], at, share, leaves: int, rises: bool, out: [T], to: int) {
+	let b = array(6, shut[0])
+	for i in 0..6 { b[i] = shut[6*at+i] }
+	let some = array(12, shut[0])
+	if leaves==1 { house_panes.slab(b, share, some) } else { house_panes.halves(b, share, rises, some) }
+	for i in 0..6*leaves { out[to+i] = some[i] }
+}
+
+// Where the boxes are in the row of a step: two leaves before, two after, the ways of both, and all together.
+const BEFORE = 0
+const AFTER = 12
+const WAYS = 24
+const ALL = 36
+
+fn _changed(s, d: [long], at, share: int, goal: bool) {
+	d[EACH*at+SHARE] = long(share)
+	d[EACH*at+OPEN] = share==FULL ? 1 : 0
+	d[EACH*at+MOVES] = share==(goal ? FULL : 0) ? 0 : 1
+	s[NUMBER] = s[NUMBER]+1
+	d[EACH*at+CHANGED] = s[NUMBER]
+}
+
+// One step of the opening that moves. `leaves`: one slab or two halves; `box` gets 42 numbers, see above.
+fn advance[T: real.Real](s, d: [long], shut: [T], rises: [u8], leaves, step: int, box: [T], ask: fn(int, int, int) -> long) -> int {
+	if s[TROUBLE]!=0||s[WAITS]!=0||step<1||step>FASTEST||leaves==2&&s[NUMBER]==-1 { return BUSY }
+	let at = moving(d)
+	if at<0 { return IDLE }
+	s[AT] = long(at)
+	let goal = d[EACH*at+GOAL]!=0
+	let share = int(d[EACH*at+SHARE])
+	let next = goal ? min(FULL, share+step) : max(0, share-step)
+	_shape(shut, at, share, leaves, rises[at]!=0, box, BEFORE)
+	_shape(shut, at, next, leaves, rises[at]!=0, box, AFTER)
+	for i in 0..leaves { _join(box, BEFORE+6*i, AFTER+6*i, WAYS+6*i) }
+	_join(box, WAYS, WAYS+6*(leaves-1), ALL)
+	if ask(STANDS, at, 0)!=0 { return BLOCKED }
+	let done = swap(0, leaves, share!=FULL, next!=FULL, ask)
+	if done==BROKEN { s[TROUBLE] = 1 }
+	if done==DONE { _changed(s, d, at, next, goal) }
+	return done
+}
+
+// Opens or shuts one slab at once.
+fn set[T: real.Real](s, d: [long], shut: [T], at: int, open: bool, who, all: long, box: [T], ask: fn(int, int, int) -> long) -> int {
+	if s[TROUBLE]!=0||s[WAITS]!=0||moving(d)>=0 { return BUSY }
+	if at<0||!owners_good(who, all) { return NOBODY }
+	s[AT] = long(at)
+	let share = int(d[EACH*at+SHARE])
+	_shape(shut, at, share, 1, false, box, BEFORE)
+	for i in 0..6 { box[AFTER+i] = shut[6*at+i] }
+	if share==FULL {
+		for i in 0..6 { box[ALL+i] = shut[6*at+i] }
+	} else { _join(box, BEFORE, AFTER, ALL) }
+	if ask(OURS, 0, share==FULL ? 0 : 1)==0 { return LOST }
+	if share==(open ? FULL : 0) { return THERE }
+	if !open&&ask(STANDS, at, 0)!=0 { return BLOCKED }
+	if open { ask(TAKE, 0, 0) } else if ask(PUT, 0, 1)==0 { return REFUSED }
+	_changed(s, d, at, open ? FULL : 0, open)
+	return DONE
+}
+
+// Is something wrong with openings of two leaves? 0 no, 1 a leaf, 2 how far it is open, 3 how far it was when it was saved (`saved`, -1 for
+// unknown, empty when nothing was saved). `d` as above, `ids` two each.
+fn leaves_fault[T: real.Real](d, ids: [long], shut: [T], saved: [long]) -> int {
+	for i in 0..len(d)/EACH {
+		if d[EACH*i+MOVES]!=0 { return 1 }
+		for k in 0..3 {
+			if !(shut[6*i+k]<shut[6*i+3+k]) { return 1 }
+		}
+		for k in 2*i..2*i+2 {
+			if ids[k]==0 { return 1 }
+			for j in 0..k {
+				if ids[j]==ids[k] { return 1 }
+			}
+		}
+		if d[EACH*i+SHARE]>FULL { return 2 }
+		if len(saved)>0&&(saved[i]<0||saved[i]>FULL) { return 3 }
+	}
+	return 0
+}
+
+// Goes on with what moved when the house was saved. `saved`: the opening (-1 unknown), the number of its change, owners, opens, moves.
+fn resume(s, d, saved: [long], all: long) -> bool {
+	let many = len(d)/EACH
+	if s[TROUBLE]!=0||s[WAITS]!=0||len(saved)!=5*many { return false }
+	var moves = 0
+	for i in 0..many {
+		let at = saved[5*i]
+		if at<0 { return false }
+		for k in 0..i {
+			if saved[5*k]==at { return false }
+		}
+		if u64(saved[5*i+1])>u64(s[NUMBER])||(saved[5*i+2]|all)!=all { return false }
+		if saved[5*i+4]==0 { continue }
+		moves += 1
+		if saved[5*i+2]==0||moves>1||d[EACH*int(at)+SHARE]==long(saved[5*i+3]!=0 ? FULL : 0) { return false }
+	}
+	for i in 0..many {
+		let at = EACH*int(saved[5*i])
+		d[at+CHANGED] = saved[5*i+1]
+		d[at+OWNERS] = saved[5*i+2]
+		d[at+GOAL] = saved[5*i+3]
+		d[at+MOVES] = saved[5*i+4]
+	}
+	return true
+}
+
+// All that openings can touch while they move, together with `out` when `more`.
+fn reach[T: real.Real](shut: [T], more: bool, out: [T]) {
+	let b = array(12, out[0])
+	for i in 0..len(shut)/6 {
+		for k in 0..6 { b[k] = shut[6*i+k] }
+		let x = b[3]-b[0]
+		let z = b[5]-b[2]
+		b[4] = b[4]+(b[4]-b[1])
+		let k = x<z ? 2 : 0
+		let far = real.part(x<z ? z : x, 2)
+		b[k] = b[k]-far
+		b[k+3] = b[k+3]+far
+		if i>0||more {
+			for j in 0..6 { b[6+j] = out[j] }
+			_join(b, 6, 0, 0)
+		}
+		for j in 0..6 { out[j] = b[j] }
+	}
+}
+
+// Ground that openings take away: `at` holds the start of the ground in x and z, the size of a cell and how high somebody is.
+fn _middle[T: real.Real](from, cell: T, n: int) -> T = from+real.part(real.times(cell, 2*long(n)+1), 2)
+
+fn _shut_off[T: real.Real](x, z, ground, tall: T, boxes: [T]) -> bool {
+	let head = ground+tall
+	let feet = ground+real.ratio(ground, 1, 100)
+	for i in 0..len(boxes)/6 {
+		let b = 6*i
+		if x<boxes[b]||!(x<boxes[b+3])||z<boxes[b+2]||!(z<boxes[b+5]) { continue }
+		if feet<boxes[b+4]&&boxes[b+1]<head { return true }
+	}
+	return false
+}
+
+// Marks the heights of a cell where one can still stand.
+fn stays[T: real.Real](at: [T], x, z: int, heights, boxes: [T], marks: [u8]) {
+	let mx = _middle(at[0], at[2], x)
+	let mz = _middle(at[1], at[2], z)
+	for i in 0..len(heights) { marks[i] = _shut_off(mx, mz, heights[i], at[3], boxes) ? 0 : 1 }
+}
+
+fn _nth[T: real.Real](x, z, tall: T, heights, boxes: [T], n: int) -> int {
+	var left = n
+	for i in 0..len(heights) {
+		if _shut_off(x, z, heights[i], tall, boxes) { continue }
+		if left==0 { return i }
+		left -= 1
+	}
+	return -1
+}
+
+// From the height number `i` of one cell to number `j` of another, both among those where one can still stand: which of all heights are they? False:
+// there are none, or something stands between them. `cells`: x and z of both.
+fn between[T: real.Real](at: [T], cells: [int], here, there: [T], i, j: int, boxes: [T], out: [int]) -> bool {
+	let x0 = _middle(at[0], at[2], cells[0])
+	let z0 = _middle(at[1], at[2], cells[1])
+	let x1 = _middle(at[0], at[2], cells[2])
+	let z1 = _middle(at[1], at[2], cells[3])
+	let a = _nth(x0, z0, at[3], here, boxes, i)
+	let b = a<0 ? -1 : _nth(x1, z1, at[3], there, boxes, j)
+	if b<0 { return false }
+	out[0] = a
+	out[1] = b
+	return !_shut_off(real.part(x0+x1, 2), real.part(z0+z1, 2), real.most(here[a], there[b]), at[3], boxes)
+}
+
+// Do the boxes of all who ride go along with the cabin by `rise`, and no other way? `now` and `then`: their boxes before and after, `whose`: the
+// rider of each, 0 for none, `riders`: all who ride.
+fn riders_fit[T: real.Real](now, then: [T], whose, riders: [u64], rise: T) -> bool {
+	var some = 0
+	for i in 0..len(whose) {
+		if whose[i]==0||!any(riders, r => r==whose[i]) { return false }
+		for k in 0..6 {
+			let want = k%3==1 ? now[6*i+k]+rise : now[6*i+k]
+			if want<then[6*i+k]||then[6*i+k]<want { return false }
+		}
+		var first = true
+		for k in 0..i {
+			if whose[k]==whose[i] { first = false }
+		}
+		if first { some += 1 }
+	}
+	return some==len(riders)
+}
+
+// Do feet stand over a floor between two corners, `rim` inside its edges, at most `loose` above or below `level`?
+fn over[T: real.Real](feet, one, other: [T], level, rim, loose: T) -> bool {
+	for k in 0..2 {
+		let i = 2*k
+		if feet[i]<real.least(one[i], other[i])+rim||real.most(one[i], other[i])-rim<feet[i] { return false }
+	}
+	return !(loose<feet[1]-level)&&!(loose<level-feet[1])
+}
+
+// May somebody who rides be moved from one height to another, in mm? 0 it was done already, 1 yes, 2 no lift goes so far in one tick.
+fn lifted(last, number: u64, from, to, most: long) -> int {
+	if number<=last { return 0 }
+	let far = to>=from ? u64(to)-u64(from) : u64(from)-u64(to)
+	return far>u64(most) ? 2 : 1
+}
+
+fn _yes(what, a, b: int) -> long = 1
+fn _alone(what, a, b: int) -> long = what==STANDS ? 0 : 1
+fn _never(what, a, b: int) -> long = what==PUT||what==STANDS ? 0 : 1
+
+test "a gate opens in steps" {
+	let one = real.Fix { raw: 65536 }
+	let none = real.Fix { raw: 0 }
+	let shut = [none, none, none, real.times(one, 4), one, one]
+	let s: [long] = [0, 0, 7, 0]
+	let d: [long] = [0, 0, 0, 0, 7, 0]
+	let box = array(42, none)
+	let still: [u8] = [0]
+	assert begin(s, d, 0, true, 3, 31)==DONE&&begin(s, d, 0, true, 3, 31)==BUSY
+	assert advance(s, d, shut, still, 2, 250, box, _yes)==BLOCKED
+	assert advance(s, d, shut, still, 2, 250, box, _never)==BROKEN&&s[TROUBLE]==1
+	s[TROUBLE] = 0
+	for i in 0..4 { assert advance(s, d, shut, still, 2, 250, box, _alone)==DONE }
+	assert d[SHARE]==1000&&d[OPEN]==1&&d[MOVES]==0&&s[NUMBER]==11
+	assert advance(s, d, shut, still, 2, 250, box, _alone)==IDLE
+}
+
+test "a wall in the way" {
+	let one = real.Fix { raw: 65536 }
+	let none = real.Fix { raw: 0 }
+	let at = [none, none, one, one]
+	let marks: [u8] = [7, 7]
+	stays(at, 0, 0, [none, real.times(one, 3)], [none, none, none, one, one, one], marks)
+	assert marks[0]==0&&marks[1]==1
+}

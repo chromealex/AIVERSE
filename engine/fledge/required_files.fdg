@@ -1,0 +1,59 @@
+// Script.cpp embeds textual require references, even in comments and
+// inside other literals. The cursor moves past the marker, not its argument.
+// Find the next marker without copying the remaining source or per-byte slices.
+fn _next(text:str,from:int) -> int {
+	var i = from
+	while i<=len(text)-7 {
+		if text[i]=='r'&&text[i+1]=='e'&&text[i+2]=='q'&&text[i+3]=='u'&&text[i+4]=='i'&&text[i+5]=='r'&&text[i+6]=='e' { return i }
+		i++
+	}
+	return -1
+}
+
+fn module_path(name:str) -> str {
+	let path=ends_with(name,".lua") ? name : replace(name,".","/")+".lua"
+	return starts_with(path,"scripts/") ? path : "scripts/"+path
+}
+
+fn _scan(first,n:int,byte_at:fn(int)->int,name:fn(int,int)->str,next_at:fn(int)->int,todo:[str]) {
+	var at = first
+	while at>=0 {
+		let from = at+7
+		var q = from
+		var quote = 0
+		while q<n {
+			quote = byte_at(q)
+			if quote!=' '&&quote!='(' { break }
+			q++
+		}
+		if q==n { return }
+		if quote==34||quote==39 {
+			var end = q+1
+			while end<n&&byte_at(end)!=quote { end++ }
+			if end==n { return }
+			push(todo,module_path(name(q+1,end)))
+		}
+		at = next_at(from)
+	}
+}
+
+fn append_paths(text:str,todo:[str]) {
+	let first = find(text,"require")
+	if first>=0 {
+		_scan(first,len(text),i=>text[i],(a,b)=>text[a..b],start=>_next(text,start),todo)
+	}
+}
+
+// Native callers lend the byte buffer and the first match. Only a
+// dependency name gets copied, never an arbitrarily large script tail.
+fn borrowed(text:[u8],first:int,next_at:fn(int)->int) -> [str] {
+	let todo:[str] = []
+	_scan(first,len(text),i=>int(text[i]),(a,b)=>str(text[a..b]),next_at,todo)
+	return todo
+}
+
+fn paths(text:str) -> [str] {
+	let todo:[str] = []
+	append_paths(text,todo)
+	return todo
+}

@@ -1,0 +1,107 @@
+// What the system says about itself and this program: memory, heat, version and model. Nothing here names one device: a model is a class
+// of hardware. GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// Bytes, -1 for unknown
+const USED = 0
+const FREE = 1
+const ALL = 2
+
+// A file of the system as text, up to its first 8 KB
+fn file(path: str) -> str {
+	let name = native.text(path)
+	let file = native.small(native.system("open", native.at_bytes(name), 0x80000, 0))
+	if file<0 { return "" }
+	let out: [u8] = array(8192, 0)
+	let n = native.small(native.system("read", file, native.at_bytes(out), 8192))
+	native.system("close", file, 0, 0)
+	return n>0 ? str(out[..n]) : ""
+}
+
+// The number at a place of a text and after its spaces, -1 for none
+fn number(s: str, from: int) -> long {
+	var i = from
+	while i<len(s)&&(s[i]==' '||s[i]=='\t') { i += 1 }
+	var value: long = -1
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+		value = max(value, 0)*10+(s[i]-'0')
+		i += 1
+	}
+	return value
+}
+
+// "MemFree:   123 kB" of /proc/meminfo in bytes
+fn _line(s, name: str) -> long {
+	for line in split(s, "\n") {
+		if starts_with(line, name) {
+			let n = number(line, len(name))
+			return n<0 ? -1 : n*1024
+		}
+	}
+	return -1
+}
+
+// Linux and Android
+fn linux_memory(out: [long]) {
+	let pages = file("/proc/self/statm")
+	var second = 0
+	while second<len(pages)&&pages[second]!=' ' { second += 1 }
+	let used = number(pages, second)
+	out[USED] = used<0 ? -1 : used*native.system("getpagesize", 0, 0, 0)
+	let all = file("/proc/meminfo")
+	out[FREE] = _line(all, "MemAvailable:")
+	out[ALL] = _line(all, "MemTotal:")
+}
+
+fn linux_release() -> str {
+	let about: [u8] = array(400, 0) // utsname: rows of 65 bytes
+	if native.small(native.system("uname", native.at_bytes(about), 0, 0))!=0 { return "" }
+	return native.from_text(native.at_bytes(about)+130, 65)
+}
+
+fn android_property(name: str) -> str {
+	let what = native.text(name)
+	let out: [u8] = array(92, 0)
+	let n = native.small(native.system("__system_property_get", native.at_bytes(what), native.at_bytes(out), 0))
+	return n>0 ? native.from_text(native.at_bytes(out), 92) : ""
+}
+
+// How hot an Android device is, 0 to 6, -1 when it does not tell: version 11 was the first. `row` keeps the function and its object.
+fn android_heat(row: [long]) -> int {
+	if row[0]==0 {
+		row[0] = -1
+		let library = native.library(["libandroid.so"])
+		if library==0 { return -1 }
+		let get = native.symbol(library, "AThermal_acquireManager")
+		let status = native.symbol(library, "AThermal_getCurrentThermalStatus")
+		if get==0||status==0 { return -1 }
+		row[1] = native.call(get, 0, 0, 0, 0, 0)
+		if row[1]!=0 { row[0] = status }
+	}
+	return row[0]==-1 ? -1 : native.small(native.call(row[0], row[1], 0, 0, 0, 0))
+}
+
+fn windows_memory(out: [long]) {
+	let kernel = native.library(["kernel32.dll"])
+	out[USED] = -1
+	out[FREE] = -1
+	out[ALL] = -1
+	let counters: [long] = array(9, 0) // PROCESS_MEMORY_COUNTERS: the size, then the working set at 16
+	counters[0] = 72
+	let get = native.symbol(kernel, "K32GetProcessMemoryInfo")
+	if get!=0&&native.small(native.call(get, -1, native.at_longs(counters), 72, 0, 0))!=0 { out[USED] = counters[2] }
+	let about: [long] = array(8, 0) // MEMORYSTATUSEX
+	about[0] = 64
+	if native.small(native.call(native.symbol(kernel, "GlobalMemoryStatusEx"), native.at_longs(about), 0, 0, 0, 0))!=0 {
+		out[ALL] = about[1]
+		out[FREE] = about[2]
+	}
+}
+
+fn windows_version() -> str {
+	let get = native.symbol(native.library(["ntdll.dll"]), "RtlGetVersion")
+	let v: [int] = array(69, 0) // OSVERSIONINFOW
+	v[0] = 276
+	if get==0||native.small(native.call(get, native.at_ints(v), 0, 0, 0, 0))!=0 { return "" }
+	return $"{v[1]}.{v[2]}.{v[3]}"
+}

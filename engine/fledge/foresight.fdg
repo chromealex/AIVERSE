@@ -1,0 +1,205 @@
+// What a player's machine foresees in the world of the server (apps/place): how fast a body turns between two snapshots, where it is a
+// moment later, what the others will press, and how a wrong guess fades away. Rotations are x, y, z, w.
+// The products are those of Box3D, in the same order, so that both sides get the same bits.
+use math
+
+const PI32: f32 = 3.1415927
+
+extern fn remainderf(x, y: f32) -> f32
+extern fn exp2f(x: f32) -> f32
+
+value struct Attitude { x, y, z, w: f32 }
+
+value struct Stand {
+	at: vec3
+	turn: Attitude
+}
+
+fn _still() -> Attitude = Attitude { x: 0.0, y: 0.0, z: 0.0, w: 1.0 }
+
+fn _axis(q: Attitude) -> vec3 = vec3(q.x, q.y, q.z)
+
+fn _with(v: vec3, w: f32) -> Attitude = Attitude { x: v.x, y: v.y, z: v.z, w: w }
+
+fn _back(q: Attitude) -> Attitude = Attitude { x: -q.x, y: -q.y, z: -q.z, w: q.w }
+
+fn _times(a, b: Attitude) -> Attitude {
+	let p = _axis(a)
+	let q = _axis(b)
+	return _with(cross(p, q)+q*a.w+p*b.w, a.w*b.w-dot(p, q))
+}
+
+fn unit_turn(q: Attitude) -> Attitude {
+	let v = _axis(q)
+	let l = sqrt(dot(v, v)+q.w*q.w)
+	return l>1e-6 ? _with(v*(1.0/l), q.w/l) : _still()
+}
+
+// The way of Box3D from `a` to `b`.
+fn _between(a, b: Attitude, k: f32) -> Attitude {
+	var p = a
+	if a.x*b.x+a.y*b.y+a.z*b.z+a.w*b.w<0.0 { p = Attitude { x: -a.x, y: -a.y, z: -a.z, w: -a.w } }
+	let q = _with(_axis(p)*(1.0-k)+_axis(b)*k, (1.0-k)*p.w+k*b.w)
+	let l = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w
+	if !(l>1.17549435e-35) { return _still() }
+	let s: f32 = 1.0/sqrt(l)
+	return Attitude { x: s*q.x, y: s*q.y, z: s*q.z, w: s*q.w }
+}
+
+// A turn around `axis`, with the sine and cosine of Box3D, the same on every machine.
+fn _around(axis: vec3, angle: f32) -> Attitude {
+	let x = remainderf(0.5*angle, 2.0*PI32)
+	let square = PI32*PI32
+	var c: f32 = 0.0
+	if x<-0.5*PI32 {
+		let y = x+PI32
+		c = -(square-4.0*(y*y))/(square+y*y)
+	} else if x>0.5*PI32 {
+		let y = x-PI32
+		c = -(square-4.0*(y*y))/(square+y*y)
+	} else {
+		c = (square-4.0*(x*x))/(square+x*x)
+	}
+	var s: f32 = 0.0
+	if x<0.0 {
+		let y = x+PI32
+		s = -16.0*y*(PI32-y)/(5.0*square-4.0*y*(PI32-y))
+	} else {
+		s = 16.0*x*(PI32-x)/(5.0*square-4.0*x*(PI32-x))
+	}
+	let l = sqrt(s*s+c*c)
+	let k: f32 = l>0.0 ? 1.0/l : 0.0
+	return _with(axis*(s*k), c*k)
+}
+
+// How fast something turns that gets from one rotation to the other in `seconds`.
+fn spin(from, to: Attitude, seconds: f32) -> vec3 {
+	var d = _times(to, _back(from))
+	if d.w<0.0 { d = Attitude { x: -d.x, y: -d.y, z: -d.z, w: -d.w } }
+	let v = _axis(d)
+	let s = sqrt(dot(v, v))
+	if s<1e-6||seconds<=0.0 { return vec3(0.0) }
+	let angle = 2.0*math.atan2f(s, d.w)
+	return v*(angle/(s*seconds))
+}
+
+// The next moment of a body that nothing stops.
+fn onward(now: Stand, speed, spin: vec3, seconds: f32) -> Stand {
+	var turn = now.turn
+	let l = sqrt(dot(spin, spin))
+	if !(l*seconds<1e-7) { turn = unit_turn(_times(_around(spin*(1.0/l), l*seconds), now.turn)) }
+	return Stand { at: now.at+speed*seconds, turn: turn }
+}
+
+value struct Bulk { mass, extent: f32 }
+
+// Shapes of the protocol: 0 a box (its sides), 1 a ball (radius), 2 a capsule (radius, half of the height).
+fn bulk(shape: int, size: vec3, density: f32) -> Bulk {
+	let r = size.x
+	if shape==0 { return Bulk { mass: max(0.01, r*size.y*size.z*density), extent: 0.5*sqrt(dot(size, size)) } }
+	if shape==1 { return Bulk { mass: max(0.01, 4.18879*r*r*r*density), extent: r } }
+	return Bulk { mass: max(0.01, 3.14159*r*r*(2.0*size.y+1.33333*r)*density), extent: size.y+r }
+}
+
+// How much somebody turns in one tick, from two snapshots.
+fn turns(now, before: f32, ticks: int) -> f32 {
+	if ticks<=0||ticks>15 { return 0.0 }
+	return math.clamp(remainderf(now-before, 6.2831855)/f32(ticks), -0.2, 0.2)
+}
+
+value struct Steps {
+	right, ahead: f32 // -1 ... 1
+	run: int
+}
+
+// Somebody else keeps walking the way they move: what they would press for that.
+fn steps(speed: vec3, yaw, walk, run: f32) -> Steps {
+	let fast = sqrt(speed.x*speed.x+speed.z*speed.z)
+	let runs = fast>walk+0.2
+	let full = runs ? run : walk
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	if full>0.0 {
+		x = speed.x*(1.0/full)
+		z = speed.z*(1.0/full)
+	}
+	let s = math.sinf(yaw)
+	let c = math.cosf(yaw)
+	var out = Steps { right: math.clamp(x*c-z*s, -1.0, 1.0), ahead: math.clamp(-x*s-z*c, -1.0, 1.0), run: runs ? 1 : 0 }
+	if fast<0.3 {
+		out.right = 0.0
+		out.ahead = 0.0
+	}
+	return out
+}
+
+value struct Slip {
+	off: Stand // from the body to the picture of it
+	wrong: int // the guess was off by more than a centimetre
+}
+
+fn _within(v: vec3, most: f32) -> bool = abs(v.x)<=most&&abs(v.y)<=most&&abs(v.z)<=most
+
+// The body was shown at `before` and is now at `now`: the picture stays and slips to it later. More than 3 m: it jumps.
+fn slipped(off, before, now: Stand) -> Slip {
+	let way = before.at-now.at
+	let wrong = dot(way, way)>0.0001 ? 1 : 0
+	let at = off.at+way
+	if !_within(at, 3.0)||dot(at, at)>9.0 { return Slip { off: Stand { at: vec3(0.0), turn: _still() }, wrong: wrong } }
+	return Slip { off: Stand { at: at, turn: unit_turn(_times(_times(off.turn, before.turn), _back(now.turn))) }, wrong: wrong }
+}
+
+// Half of it is left after 50 ms.
+fn faded(off: Stand, ms: f32) -> Stand {
+	let keep = exp2f(-ms/50.0)
+	return Stand { at: off.at*keep, turn: _between(_still(), off.turn, keep) }
+}
+
+value struct Sight {
+	stand: Stand
+	seen: int
+}
+
+// The picture of a body closer than `reach` to `centre`; over the last metre it goes over to the one of the server, `told`.
+fn sight(told, body, off: Stand, centre: vec3, reach: f32) -> Sight {
+	let d = body.at-centre
+	if !_within(body.at, 100000.0)||dot(d, d)>=reach*reach { return Sight { stand: told, seen: 0 } }
+	let k = min(1.0, reach-sqrt(dot(d, d)))
+	return Sight {
+		stand: Stand {
+			at: told.at*(1.0-k)+(body.at+off.at)*k,
+			turn: _between(unit_turn(told.turn), unit_turn(_times(off.turn, body.turn)), k),
+		},
+		seen: 1,
+	}
+}
+
+value struct Shove {
+	centre, ahead: vec3 // of the ball that is pushed, and where somebody looks
+	way: vec3 // of the push, a little up
+}
+
+fn shove(at: vec3, yaw, reach, height: f32) -> Shove {
+	let ahead = vec3(-math.sinf(yaw), 0.0, -math.cosf(yaw))
+	return Shove {
+		centre: at+ahead*reach+vec3(0.0, height*0.5, 0.0), ahead: ahead, way: vec3(ahead.x*0.94, 0.34, ahead.z*0.94),
+	}
+}
+
+// A lift goes there and back in `period` seconds.
+fn lift(start, way: vec3, period: f32, tick: long, dt: f32) -> vec3 {
+	let k: f32 = f32(0.5-0.5*math.cos(2.0*3.14159265358979*(f64(tick)*f64(dt))/f64(period)))
+	return start+way*k
+}
+
+test "a lift is at the far end after half of the time" {
+	let far = lift(vec3(1.0, 0.0, 0.0), vec3(0.0, 4.0, 0.0), 2.0, long(10), 0.1)
+	assert abs(far.y-4.0)<1e-5
+}
+
+test "a turn is found again from its speed" {
+	let one = Stand { at: vec3(0.0), turn: _still() }
+	let next = onward(one, vec3(1.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), 0.1)
+	let w = spin(one.turn, next.turn, 0.1)
+	assert abs(w.y-2.0)<0.05&&abs(next.at.x-0.1)<1e-6
+}

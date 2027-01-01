@@ -1,0 +1,120 @@
+// Fields of cost to the nearest goal over the free cells of bricks (engine/fledge/SpaceWays.h). Cell k of brick b has number
+// b*512+k; k counts x, then y, then z. The words: cells, how many links, where the neighbours of the bricks are in `words` (27 for each
+// brick), where the links are ({from, to, cost, highest bit for off}), where those are by `from` ({from, to, cost, off|link}) and how
+// many; from word 8 on the masks of the bricks, 16 words each.
+use links
+use volume_steps
+
+struct Params {
+	info: uvec4 // cells, links, goals
+}
+
+// The number of the cell (x, y, z) of brick b, each from -1 to 8, or none() if it is solid or in a brick that is not there.
+fn neighbour(words: [u32], b: u32, cell: ivec3) -> u32 {
+	let at = ivec3(cell.x>>3, cell.y>>3, cell.z>>3)
+	let there = words[words[2]+27*b+u32(at.x+1+3*(at.y+1+3*(at.z+1)))]
+	if there==links.none() { return there }
+	let k = u32(cell.x&7)+8*(u32(cell.y&7)+8*u32(cell.z&7))
+	if is_solid(words, there, k) { return links.none() }
+	return there*512+k
+}
+
+fn is_solid(words: [u32], b, k: u32) -> bool { return ((words[8+16*b+(k>>5)]>>(k&31))&1)!=0 }
+
+// The cell after a step, or none().
+fn after(words: [u32], b: u32, cell, d: ivec3) -> u32 {
+	let there = neighbour(words, b, cell+d)
+	if there==links.none()||volume_steps.axes(d)==1 { return there }
+	if d.x!=0 {
+		if neighbour(words, b, cell+ivec3(d.x, 0, 0))==links.none() { return links.none() }
+	}
+	if d.y!=0 {
+		if neighbour(words, b, cell+ivec3(0, d.y, 0))==links.none() { return links.none() }
+	}
+	if d.z!=0 {
+		if neighbour(words, b, cell+ivec3(0, 0, d.z))==links.none() { return links.none() }
+	}
+	return there
+}
+
+fn cell_of(k: u32) -> ivec3 { return ivec3(int(k&7), int((k>>3)&7), int(k>>6)) }
+
+// Invocations after the cells take the links. counter[0]: how many got better.
+@compute(64)
+fn sweep(@builtin(global_invocation_id) id: uvec3, words, values, counter: [u32], params: Params) {
+	let i = id.x
+	let cells = params.info.x
+	if i>=cells+params.info.y { return }
+	if i>=cells {
+		let link = links.load(words, words[3]+4*(i-cells))
+		if (link.w&links.flag())!=0||link.x==links.none()||link.y==links.none() { return }
+		let sum = links.sum(atomic_get(values[link.y]), link.z)
+		if sum<atomic_get(values[link.x]) {
+			atomic_min(values[link.x], sum)
+			atomic_add(counter[0], u32(1))
+		}
+		return
+	}
+	let b = i>>9
+	if is_solid(words, b, i&511) { return }
+	let cell = cell_of(i&511)
+	let old = atomic_get(values[i])
+	var best = old
+	for k in 0..26 {
+		let d = volume_steps.way(k)
+		let there = after(words, b, cell, d)
+		if there==links.none() { continue }
+		let value = atomic_get(values[there])
+		if value!=links.none() { best = min(best, value+volume_steps.length(d)) }
+	}
+	if best<old {
+		atomic_min(values[i], best)
+		atomic_add(counter[0], u32(1))
+	}
+}
+
+// Where to go from each cell: the number of a step, or 26+the number of a link.
+@compute(64)
+fn directions(@builtin(global_invocation_id) id: uvec3, words, values, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let b = i>>9
+	let here = values[i]
+	var way = links.none()
+	if !is_solid(words, b, i&511)&&here!=0&&here!=links.none() {
+		let cell = cell_of(i&511)
+		var best = links.none()
+		for k in 0..26 {
+			let d = volume_steps.way(k)
+			let there = after(words, b, cell, d)
+			if there==links.none() { continue }
+			let sum = links.sum(values[there], volume_steps.length(d))
+			if sum<best {
+				best = sum
+				way = u32(k)
+			}
+		}
+		let base = words[4]
+		var low = u32(0)
+		var high = words[5]
+		while low<high {
+			let m = (low+high)/2
+			if words[base+4*m]<i {
+				low = m+1
+			} else {
+				high = m
+			}
+		}
+		for j in int(low)..int(words[5]) {
+			let link = links.load(words, base+4*u32(j))
+			if link.x!=i { break }
+			if (link.w&links.flag())!=0 { continue }
+			let sum = links.sum(values[link.y], link.z)
+			if sum<best {
+				best = sum
+				way = 26+(link.w&2147483647)
+			}
+		}
+	}
+	out[i] = way
+}

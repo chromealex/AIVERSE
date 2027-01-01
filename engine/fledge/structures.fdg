@@ -1,0 +1,361 @@
+// Buildings of boxes that break (engine/mechanics/StructureDestruction.h): harm that fades with the distance, a large piece that falls apart
+// into smaller ones, what stands without support and falls, and the rubble. The numbers are those of the simulation.
+//
+// A piece and a piece of rubble each take 12 numbers of 64 bits, which are one memory: `words`, `n` for places, `marks` for bytes and
+// `halves` of 32 bits. Pieces rise by id.
+use real
+
+const STEP = 12
+
+// A piece: id, box (least x, y, z, most x, y, z), health, armour, whether it holds by itself, into how many it breaks each way, from which harm on.
+const P_BOX = 1
+const P_HEALTH = 7
+const P_ARMOUR = 8
+const PH_HOLDS = 18 // a byte, the only one of its 32 bits that counts
+const PH_PARTS = 19
+const P_BREAKS = 11
+
+// Rubble: id, the piece that it was, box, speed, the tick at which it came, 1 for one that lies still.
+const D_PIECE = 1
+const D_BOX = 2
+const D_SPEED = 8
+const DH_CAME = 22
+const DM_STILL = 92
+
+// Harm: id, centre, radius, amount, push.
+const H_CENTRE = 1
+const H_RADIUS = 4
+const H_AMOUNT = 5
+const H_PUSH = 6
+const HIT = 9
+
+const FAR = 100000
+const FASTEST = 1000
+
+const DAMAGED = 0
+const BROKEN = 1
+const DESTROYED = 2
+const FELL = 3
+const RUBBLE = 4
+const STILL = 5
+const GONE = 6
+
+fn _placed[T: real.Real](n: [T], at: int, most: long) -> bool {
+	let high = real.whole(n[at], most)
+	let low = real.whole(n[at], -most)
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
+	return true
+}
+
+fn sound_box[T: real.Real](n: [T], at: int) -> bool = _placed(n, at, FAR)&&_placed(n, at+3, FAR)&&n[at]<n[at+3]&&n[at+1]<n[at+4]&&n[at+2]<n[at+5]
+
+fn _parts(halves: [int], i: int) -> long = long(halves[2*STEP*i+PH_PARTS])*long(halves[2*STEP*i+PH_PARTS+1])*long(halves[2*STEP*i+PH_PARTS+2])
+
+fn sound_piece[T: real.Real](words: [long], n: [T], halves: [int], i: int) -> bool {
+	let a = STEP*i
+	let b = 2*STEP*i+PH_PARTS
+	if words[a]<=0||!sound_box(n, a+P_BOX)||words[a+P_HEALTH]<=0||words[a+P_HEALTH]>1000000000||words[a+P_ARMOUR]<0||words[a+P_BREAKS]<0 { return false }
+	return halves[b]>=1&&halves[b+1]>=1&&halves[b+2]>=1&&halves[b]<=64&&halves[b+1]<=64&&halves[b+2]<=64&&_parts(halves, i)<=64
+}
+
+fn sound[T: real.Real](words: [long], n: [T], halves: [int], rubble: [long], m: [T], next, next_rubble: long) -> bool {
+	for i in 0..len(words)/STEP { if !sound_piece(words, n, halves, i)||words[STEP*i]>=next { return false } }
+	for i in 0..len(rubble)/STEP {
+		let a = STEP*i
+		if !sound_box(m, a+D_BOX)||!_placed(m, a+D_SPEED, FASTEST)||rubble[a]>=next_rubble { return false }
+	}
+	return next>0&&next_rubble>0
+}
+
+// Whether two boxes share a part of a face, not only an edge.
+fn touch[T: real.Real](n: [T], a: int, m: [T], b: int, near: T) -> bool {
+	if !(!(m[b+3]+near<n[a])&&!(n[a+3]+near<m[b])&&!(m[b+4]+near<n[a+1])&&!(n[a+4]+near<m[b+1])&&!(m[b+5]+near<n[a+2])&&!(n[a+5]+near<m[b+2])) { return false }
+	var open = 0
+	for k in 0..3 { if near<real.least(n[a+3+k], m[b+3+k])-real.most(n[a+k], m[b+k]) { open += 1 } }
+	return open>=2
+}
+
+// From a box to a point.
+fn gap[T: real.Real](n: [T], a: int, x, y, z: T) -> T {
+	let dx = real.within(x, n[a], n[a+3])-x
+	let dy = real.within(y, n[a+1], n[a+4])-y
+	let dz = real.within(z, n[a+2], n[a+5])-z
+	return real.root(dx*dx+dy*dy+dz*dz)
+}
+
+// Marks what is held by pieces that hold by themselves.
+fn held[T: real.Real](n: [T], halves: [int], near: T, marks: [u8]) {
+	let many = len(marks)
+	let stack = array(many, 0)
+	var deep = 0
+	let rest = array(many, 0) // those that nothing holds yet
+	var left = 0
+	for i in 0..many {
+		marks[i] = halves[2*STEP*i+PH_HOLDS]&255!=0 ? 1 : 0
+		if marks[i]!=0 {
+			stack[deep] = i
+			deep += 1
+		} else {
+			rest[left] = i
+			left += 1
+		}
+	}
+	while deep>0&&left>0 {
+		deep -= 1
+		let a = STEP*stack[deep]+P_BOX
+		var stay = 0
+		for k in 0..left {
+			let o = rest[k]
+			if touch(n, a, n, STEP*o+P_BOX, near) {
+				marks[o] = 1
+				stack[deep] = o
+				deep += 1
+			} else {
+				rest[stay] = o
+				stay += 1
+			}
+		}
+		left = stay
+	}
+}
+
+// The same where the owner says which ones pass support on and which touch.
+fn held_by(sources: [u8], touches: fn(int, int) -> bool, marks: [u8]) {
+	let many = len(marks)
+	let stack: [int] = []
+	let rest = array(many, 0)
+	var left = 0
+	for i in 0..many {
+		marks[i] = sources[i]&1
+		if marks[i]!=0 { push(stack, i) } else {
+			rest[left] = i
+			left += 1
+		}
+	}
+	while len(stack)>0&&left>0 {
+		let a = pop(stack)
+		var stay = 0
+		for k in 0..left {
+			let o = rest[k]
+			if touches(a, o) {
+				marks[o] = 1
+				if sources[o]&2!=0 { push(stack, o) }
+			} else {
+				rest[stay] = o
+				stay += 1
+			}
+		}
+		left = stay
+	}
+}
+
+// The box of a part: which one of how many each way. `out` gets six numbers.
+fn part[T: real.Real](n: [T], a: int, x, y, z, across, up, along: int, out: [T]) {
+	let one = real.whole(n[a], 1)
+	let at: [int] = [x, y, z]
+	let of: [int] = [across, up, along]
+	for k in 0..3 {
+		let size = n[a+3+k]-n[a+k]
+		out[k] = n[a+k]+size*real.ratio(one, at[k], of[k])
+		out[3+k] = n[a+k]+size*real.ratio(one, at[k]+1, of[k])
+	}
+}
+
+fn sound_rules[T: real.Real](c: [T], pieces, rubble: long) -> bool {
+	let zero = real.whole(c[0], 0)
+	return !(c[C_FALL]<zero)&&!(c[C_NEAR]<zero)&&zero<c[C_REST]&&!(c[C_BOUNCE]<zero)&&c[C_BOUNCE]<real.whole(zero, 1)&&pieces>0&&rubble>0
+}
+
+// Rules: how fast things fall, the height of the ground, how near is a touch, at which speed rubble comes to rest, how much it bounces.
+const C_FALL = 0
+const C_GROUND = 1
+const C_NEAR = 2
+const C_REST = 3
+const C_BOUNCE = 4
+
+// What a strike did, in threes. The kinds of the events come with a piece and a number; besides them:
+const FROM = 20 // what follows is of this hit
+const CHILD = 21 // a part with this id and health, which is gone if that is 0 or less
+
+// Pieces while hits fall on them: id, health, armour, from which harm on they break, into how many, whether they hold by themselves.
+struct Pieces[T] {
+	words: [long]
+	box: [T]
+	parts: [int] // four each: three ways and 1 for one that holds
+	gone: [bool]
+	many: int // that are there
+}
+
+fn _told(out: [long], kind: int, a, b: long) {
+	push(out, long(kind))
+	push(out, a)
+	push(out, b)
+}
+
+// 1 and what the hits do in threes, or nothing if one is not sound.
+fn strike[T: real.Real](words: [long], n: [T], halves: [int], hits: [long], h: [T], next, next_rubble, rubble, most, most_rubble: long) -> [long] {
+	let count = len(hits)/HIT
+	let order = array(count, 0)
+	for i in 0..count {
+		let a = HIT*i
+		if hits[a]<=0||hits[a+H_AMOUNT]<0||!(real.whole(h[a+H_RADIUS], 0)<h[a+H_RADIUS])||!_placed(h, a+H_CENTRE, FAR)||!_placed(h, a+H_PUSH, FASTEST) { return [] }
+		var k = i
+		while k>0&&hits[HIT*order[k-1]]>hits[a] {
+			order[k] = order[k-1]
+			k -= 1
+		}
+		if k>0&&hits[HIT*order[k-1]]==hits[a] { return [] }
+		order[k] = i
+	}
+	let out: [long] = [1]
+	let there = len(words)/STEP
+	if count==0||there==0 { return out }
+	let p = Pieces { words: array(4*there, long(0)), box: array(6*there, n[0]), parts: array(4*there, 0), gone: array(there, false), many: there }
+	for i in 0..there {
+		let a = STEP*i
+		p.words[4*i] = words[a]
+		p.words[4*i+1] = words[a+P_HEALTH]
+		p.words[4*i+2] = words[a+P_ARMOUR]
+		p.words[4*i+3] = words[a+P_BREAKS]
+		for k in 0..6 { p.box[6*i+k] = n[a+P_BOX+k] }
+		for k in 0..3 { p.parts[4*i+k] = halves[2*a+PH_PARTS+k] }
+		p.parts[4*i+3] = halves[2*a+PH_HOLDS]&255
+	}
+	var id = next
+	var room = most_rubble-rubble
+	var stone = next_rubble
+	for hit in order {
+		let a = HIT*hit
+		_told(out, FROM, long(hit), 0)
+		let x = h[a+H_CENTRE]
+		let y = h[a+H_CENTRE+1]
+		let z = h[a+H_CENTRE+2]
+		let radius = h[a+H_RADIUS]
+		let far = radius+real.from_steps(radius, 4) // beyond it along one way the distance is too large
+		for i in 0..len(p.gone) {
+			let b = 6*i
+			if p.gone[i]||x+far<p.box[b]||p.box[b+3]+far<x||y+far<p.box[b+1]||p.box[b+4]+far<y||z+far<p.box[b+2]||p.box[b+5]+far<z { continue }
+			let harm = _harm(p.box, b, x, y, z, radius, hits[a+H_AMOUNT], p.words[4*i+2])
+			if harm<=0 { continue }
+			let who = p.words[4*i]
+			let parts = p.parts[4*i]*p.parts[4*i+1]*p.parts[4*i+2]
+			if p.words[4*i+3]>0&&harm>=p.words[4*i+3]&&parts>1&&long(p.many+parts)<=most {
+				_told(out, BROKEN, who, long(parts))
+				p.gone[i] = true
+				p.many -= 1
+				let box = array(6, radius)
+				for c in 0..p.parts[4*i+2] {
+					for r in 0..p.parts[4*i+1] {
+						for q in 0..p.parts[4*i] {
+							part(p.box, b, q, r, c, p.parts[4*i], p.parts[4*i+1], p.parts[4*i+2], box)
+							let more = _harm(box, 0, x, y, z, radius, hits[a+H_AMOUNT], p.words[4*i+2])
+							let health = max(1, p.words[4*i+1])-max(0, more)
+							_told(out, CHILD, id, health)
+							if health<=0 {
+								_told(out, DESTROYED, id, 0)
+								if room>0 {
+									_told(out, RUBBLE, id, stone)
+									room -= 1
+									stone += 1
+								}
+							} else {
+								for v in box { push(p.box, v) }
+								let made: [long] = [id, health, p.words[4*i+2], 0]
+								for v in made { push(p.words, v) }
+								let ways: [int] = [1, 1, 1, r==0 ? p.parts[4*i+3] : 0]
+								for v in ways { push(p.parts, v) }
+								push(p.gone, false)
+								p.many += 1
+							}
+							id += 1
+						}
+					}
+				}
+				continue
+			}
+			p.words[4*i+1] -= harm
+			_told(out, DAMAGED, who, harm)
+			if p.words[4*i+1]<=0 {
+				p.gone[i] = true
+				p.many -= 1
+				_told(out, DESTROYED, who, 0)
+				if room>0 {
+					_told(out, RUBBLE, who, stone)
+					room -= 1
+					stone += 1
+				}
+			}
+		}
+	}
+	return out
+}
+
+// What a hit does to a box behind its armour, 0 or less for nothing.
+fn _harm[T: real.Real](box: [T], b: int, x, y, z, radius: T, amount, armour: long) -> long {
+	let far = gap(box, b, x, y, z)
+	if !(far<radius) { return 0 }
+	return unchecked((amount*real.steps((radius-far)/radius)>>16)-armour)
+}
+
+// One tick of the rubble, in place. Gives how many came to rest, their places in the row, and the places of those that are gone.
+fn fall[T: real.Real](c: [T], dt: T, tick: long, lasts: long, n: [T], halves: [u32], marks: [u8]) -> [long] {
+	let out: [long] = [0]
+	let gone: [long] = []
+	let kept = real.ratio(dt, 4, 5)
+	let zero = real.whole(dt, 0)
+	for i in 0..len(n)/STEP {
+		let a = STEP*i
+		if (tick-long(halves[2*a+DH_CAME])&4294967295)>=lasts {
+			push(gone, long(i))
+			continue
+		}
+		if marks[8*a+DM_STILL]!=0 { continue }
+		n[a+D_SPEED+1] = n[a+D_SPEED+1]-c[C_FALL]*dt
+		for k in 0..3 {
+			let way = n[a+D_SPEED+k]*dt
+			n[a+D_BOX+k] = n[a+D_BOX+k]+way
+			n[a+D_BOX+3+k] = n[a+D_BOX+3+k]+way
+		}
+		if n[a+D_BOX+1]<c[C_GROUND] {
+			let lift = c[C_GROUND]-n[a+D_BOX+1]
+			n[a+D_BOX+1] = n[a+D_BOX+1]+lift
+			n[a+D_BOX+4] = n[a+D_BOX+4]+lift
+			let vx = n[a+D_SPEED]*kept
+			let vy = real.minus(n[a+D_SPEED+1])*c[C_BOUNCE]
+			let vz = n[a+D_SPEED+2]*kept
+			let rests = real.root(vx*vx+vy*vy+vz*vz)<c[C_REST]
+			n[a+D_SPEED] = rests ? zero : vx
+			n[a+D_SPEED+1] = rests ? zero : vy
+			n[a+D_SPEED+2] = rests ? zero : vz
+			if rests {
+				marks[8*a+DM_STILL] = 1
+				push(out, long(i))
+			}
+		}
+		if !_placed(n, a+D_BOX, FAR)||!_placed(n, a+D_BOX+3, FAR) { push(gone, long(i)) }
+	}
+	out[0] = len(out)-1
+	for i in gone { push(out, i) }
+	return out
+}
+
+test "a wall falls apart" {
+	let w = array(STEP, long(0))
+	let n = array(STEP, real.Fix { raw: 0 })
+	let h = array(2*STEP, 0)
+	w[0] = 1
+	w[P_HEALTH] = 100
+	w[P_BREAKS] = 10
+	for k in 0..3 {
+		n[P_BOX+3+k] = real.whole(n[0], 2)
+		h[PH_PARTS+k] = 2
+	}
+	assert sound_piece(w, n, h, 0)
+	let hits = array(HIT, long(0))
+	let at = array(HIT, real.Fix { raw: 0 })
+	hits[0] = 1
+	hits[H_AMOUNT] = 50
+	at[H_RADIUS] = real.whole(n[0], 4)
+	let out = strike(w, n, h, hits, at, 2, 1, 0, 100, 100)
+	assert out[4]==long(BROKEN)&&out[6]==8&&out[7]==long(CHILD)&&out[8]==2&&out[9]==50
+}

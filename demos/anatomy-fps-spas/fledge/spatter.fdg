@@ -1,0 +1,224 @@
+// What comes off when something is hit: sparks, blood, pieces of flesh and armour, with speeds by chance. `s` is the stream of dice.fdg.
+use arena
+use dice
+use math
+use yard
+
+fn _put(out: [f32], at: int, v: vec3) {
+	out[at] = v.x
+	out[at+1] = v.y
+	out[at+2] = v.z
+}
+
+fn _row(n: int) -> [f32] {
+	let out: [f32] = array(n, 0.0)
+	return out
+}
+
+// `count` sparks from p, away from a surface that looks to n: place, speed, age, how old they get
+fn sparks(s: [long], p, n: vec3, count: int) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(count*8)
+	for i in 0..count {
+		let at = i*8
+		_put(out, at, p+n*0.02)
+		let x = dice.around(g, 0.0025)
+		let y = (dice.below(g, 1501)+200.0)*0.0025
+		_put(out, at+3, n*2.5+vec3(x, y, dice.around(g, 0.0025)))
+		out[at+7] = 0.18+dice.below(g, 18)*0.01
+	}
+	dice.done(g, s)
+	return out
+}
+
+// `count` drops from p along d: place, speed, size, age, how old they get
+fn drops(s: [long], p, d: vec3, count: int) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(count*9)
+	for i in 0..count {
+		let at = i*9
+		_put(out, at, p)
+		let far = 1.6+dice.below(g, 2400)*0.001
+		let x = dice.around(g, 0.0015)
+		let y = 0.35+dice.below(g, 1500)*0.0009
+		_put(out, at+3, d*far+vec3(x, y, dice.around(g, 0.0015)))
+		out[at+6] = 0.0045+dice.below(g, 60)*0.0001
+		out[at+8] = 0.22+dice.below(g, 240)*0.001
+	}
+	dice.done(g, s)
+	return out
+}
+
+// A pool that is to be about `radius` wide: how wide, and how it is turned
+fn pool(s: [long], radius: f32) -> [f32] {
+	let g = dice.begin(s)
+	let wide = radius*(0.82+dice.below(g, 420)*0.001)
+	let yaw = dice.below(g, 6283)*0.001
+	dice.done(g, s)
+	return [min(max(wide, 0.22), 0.68), yaw]
+}
+
+const LIMB = 0  // cut off whole
+const SHRED = 1 // of a limb that burst
+const FLOOR = 2 // of one that lay on the ground
+const LEG = 3   // of the spider
+
+// Speed and turning of a piece that is thrown along d
+fn thrown(s: [long], kind: int, d: vec3) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(6)
+	if kind==LIMB {
+		_put(out, 0, d)
+		_put(out, 3, dice.spin(g, 0.0085, 0.0065, 0.0085))
+	} else if kind==LEG {
+		let x = dice.around(g, 0.0025)
+		let y = 1.4+dice.below(g, 1000)*0.0012
+		_put(out, 0, vec3(x, y, dice.around(g, 0.0025)))
+		_put(out, 3, dice.spin(g, 0.009, 0.009, 0.009))
+	} else {
+		let burst = kind==SHRED
+		let far: f32 = burst ? 0.65+dice.below(g, 500)*0.001 : 2.6+dice.below(g, 1800)*0.001
+		let wide: f32 = burst ? 0.0026 : 0.0024
+		let x = dice.around(g, wide)
+		let y: f32 = burst ? 1.0+dice.below(g, 1800)*0.0012 : 1.5+dice.below(g, 1800)*0.0013
+		_put(out, 0, d*far+vec3(x, y, dice.around(g, wide)))
+		let turn: f32 = burst ? 0.012 : 0.014
+		_put(out, 3, dice.spin(g, turn, turn, turn))
+	}
+	dice.done(g, s)
+	return out
+}
+
+const LUMP = 13 // numbers in a row of `lumps`
+
+// `count` lumps of flesh from p: place, speed, turning, size (3), and which of the three shapes
+fn lumps(s: [long], p, d: vec3, count: int) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(count*LUMP)
+	for i in 0..count {
+		let at = i*LUMP
+		let px = (dice.below(g, 241)-120.0)*0.001
+		let py = (dice.below(g, 181)-60.0)*0.001
+		let pz = (dice.below(g, 241)-120.0)*0.001
+		_put(out, at, vec3(p.x+px, max(0.14, p.y+py), p.z+pz))
+		let far = 0.55+dice.below(g, 600)*0.001
+		let x = dice.around(g, 0.0024)
+		let y = 0.8+dice.below(g, 1800)*0.0012
+		_put(out, at+3, d*far+vec3(x, y, dice.around(g, 0.0024)))
+		_put(out, at+6, dice.spin(g, 0.013, 0.013, 0.013))
+		out[at+9] = 0.068+dice.below(g, 46)*0.001
+		out[at+10] = 0.055+dice.below(g, 38)*0.001
+		out[at+11] = 0.074+dice.below(g, 52)*0.001
+		out[at+12] = dice.below(g, 3)
+	}
+	dice.done(g, s)
+	return out
+}
+
+// A splinter of a vest: where on it, the speed as the body has its directions, and the turning
+fn splinter(s: [long]) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(9)
+	let px = (dice.below(g, 201)-100.0)*0.0012
+	_put(out, 0, vec3(px, (dice.below(g, 181)-120.0)*0.0012, 0.04))
+	let x = dice.around(g, 0.0028)
+	let y = 0.25+dice.below(g, 750)*0.001
+	_put(out, 3, vec3(x, y, 1.6+dice.below(g, 1200)*0.0012))
+	_put(out, 6, dice.spin(g, 0.011, 0.011, 0.011))
+	dice.done(g, s)
+	return out
+}
+
+// A shot along d with `force` meets a piece on the ground: what its speed grows by, and its new turning
+fn kick(s: [long], d: vec3, force: f32) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(6)
+	let x = dice.around(g, 0.0012)
+	let y = 1.1+dice.below(g, 1000)*0.001
+	_put(out, 0, d*force+vec3(x, y, dice.around(g, 0.0012)))
+	_put(out, 3, dice.spin(g, 0.01, 0.01, 0.01))
+	dice.done(g, s)
+	return out
+}
+
+// A piece of a plate of armour that burst: its speed and its turning
+fn scrap(s: [long]) -> [f32] {
+	let g = dice.begin(s)
+	let out = _row(6)
+	let x = dice.around(g, 0.003)
+	let y = 1.4+dice.below(g, 1200)*0.0015
+	_put(out, 0, vec3(x, y, dice.around(g, 0.003)))
+	_put(out, 3, dice.spin(g, 0.008, 0.008, 0.008))
+	dice.done(g, s)
+	return out
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let far = sqrt(dot(v, v))
+	return far>0.000001 ? v*(1.0/far) : v*0.0
+}
+
+const STAIN = 9 // numbers in a row of `stains`
+
+// Where what leaves a wound at p along d meets the yard, the first of `count` straight on and the others beside it: place, where the surface
+// looks to, how large the stain is, how it is turned, and 1 when it is long since it came in flat
+fn stains(s: [long], boxes: [arena.AnatomySolid], p, d: vec3, count: int) -> [f32] {
+	let far = sqrt(dot(d, d))
+	let out: [f32] = []
+	if far<0.0001 { return out }
+	let g = dice.begin(s)
+	let ahead = d*(1.0/far)
+	let up: vec3 = abs(ahead.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let side = _unit(cross(up, ahead))
+	let over = cross(ahead, side)
+	for r in 0..math.clamp(count, 1, 3) {
+		var to = ahead
+		if r>0 {
+			let x = dice.around(g, 0.00018)
+			let y = dice.around(g, 0.00018)-0.05
+			to = _unit(ahead+side*x+over*y)
+		}
+		let end = yard.ray(boxes, p, to, 4.2)
+		if end.solid==yard.NOTHING { continue }
+		let at = p+to*end.way
+		let n = vec3(end.x, end.y, end.z)
+		let wide = (0.14+math.clamp(end.way/3.2, 0.0, 1.0)*0.24)*(0.85+dice.below(g, 300)*0.001)
+		let radius = yard.stain(boxes, at, n, wide)
+		if radius<0.045 { continue }
+		let long = abs(dot(to, n))<0.72
+		let chance = dice.below(g, 6283)*0.001
+		let spin: f32 = long ? _along(to, n, chance) : chance
+		let first = len(out)
+		for _ in 0..STAIN { push(out, 0.0) }
+		_put(out, first, at)
+		_put(out, first+3, n)
+		out[first+6] = radius
+		out[first+7] = spin
+		out[first+8] = long ? 1.0 : 0.0
+	}
+	dice.done(g, s)
+	return out
+}
+
+// How a stain on a surface that looks to y is turned so that it lies along d
+fn _along(d, y: vec3, other: f32) -> f32 {
+	let up: vec3 = abs(y.y)<0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let x = _unit(cross(up, y))
+	let z = cross(x, y)
+	let flat = d-y*dot(d, y)
+	if sqrt(dot(flat, flat))<=0.0001 { return other }
+	return f32(atan2(dot(flat, x), dot(flat, z)))
+}
+
+test "what comes off flies where it should" {
+	let s: [long] = [5, 7]
+	let up = vec3(0.0, 1.0, 0.0)
+	let a = sparks(s, vec3(1.0, 2.0, 3.0), up, 3)
+	assert(len(a)==24&&a[4]>2.5&&a[7]>=0.18)
+	assert(len(drops(s, up, up, 2))==18&&len(lumps(s, up, up, 2))==26&&len(splinter(s))==9)
+	assert(len(scrap(s))==6)
+	let none: [arena.AnatomySolid] = []
+	let marks = stains(s, none, vec3(0.0, 1.0, 0.0), vec3(0.0, -1.0, 0.0), 1)
+	assert(len(marks)==STAIN&&marks[1]==0.0&&marks[4]==1.0&&marks[8]==0.0&&marks[6]>0.18)
+	for kind in [LIMB, SHRED, FLOOR, LEG] { assert(len(thrown(s, kind, up))==6) }
+}

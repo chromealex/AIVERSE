@@ -1,0 +1,236 @@
+// The 15-puzzle in sizes from 2 x 2 to 8 x 8 (engine/fledge/Puzzles.h): tiles 1, 2, ... in order with the gap, 0, last.
+use chances
+use puzzles
+
+value struct TilesCount {
+	moves, last: long
+	solved: bool
+}
+
+// Whether each of the tiles is there once.
+fn valid(width, height: int, tiles: [u16]) -> bool {
+	if width<2||height<2||width>8||height>8||len(tiles)!=width*height { return false }
+	var seen: u64 = 0
+	for t in tiles {
+		if t>=len(tiles) { return false }
+		let bit = u64(1)<<t
+		if seen&bit!=0 { return false }
+		seen |= bit
+	}
+	return true
+}
+
+fn solved(tiles: [u16]) -> bool {
+	for i in 0..len(tiles)-1 { if tiles[i]!=i+1 { return false } }
+	return len(tiles)>0&&tiles[len(tiles)-1]==0
+}
+
+fn gap(tiles: [u16]) -> int {
+	for i in 0..len(tiles) { if tiles[i]==0 { return i } }
+	return len(tiles)
+}
+
+// Half of all orders can never be solved.
+fn solvable(width, height: int, tiles: [u16]) -> bool {
+	if !valid(width, height, tiles) { return false }
+	var swapped = 0
+	for i in 0..len(tiles) { for j in i+1..len(tiles) { if tiles[j]>0&&tiles[j]<tiles[i] { swapped += 1 } } }
+	return width%2==1 ? swapped%2==0 : (swapped+height-gap(tiles)/width)%2==1
+}
+
+// A random board that can be solved.
+fn shuffle(width, height: int, tiles: [u16], g: [long]) {
+	let n = len(tiles)
+	for i in 0..n { tiles[i] = (i+1)%n }
+	for left in 0..n-1 { puzzles.swap(tiles, n-1-left, int(chances.below(g, n-left))) }
+	if solvable(width, height, tiles) { return }
+	let first = tiles[0]>0 ? 0 : 1
+	puzzles.swap(tiles, first, tiles[first+1]>0 ? first+1 : first+2)
+}
+
+// Slides the tile at `cell` into the gap as the move `number`; false if that is not allowed.
+fn play(width, height: int, tiles: [u16], counts: [TilesCount], number: long, cell: int) -> bool {
+	let count = counts[0]
+	if count.solved||number<=count.last||!valid(width, height, tiles)||count.last<count.moves||cell<0||cell>=len(tiles) { return false }
+	let open = gap(tiles)
+	if puzzles.distance(width, cell, open)!=1 { return false }
+	puzzles.swap(tiles, cell, open)
+	counts[0] = TilesCount { moves: count.moves+1, last: number, solved: solved(tiles) }
+	return true
+}
+
+// The steps that all tiles are away from their places.
+fn _away(width: int, tiles: [u16]) -> int {
+	var all = 0
+	for c in 0..len(tiles) { if tiles[c]>0 { all += puzzles.distance(width, c, tiles[c]-1) } }
+	return all
+}
+
+struct _Search {
+	cells, limit, next: int
+	used, most: long
+	tiles: [u16]
+	path: [int] // the gap before each slide
+	near: [int] // for each cell its neighbours and -1, five items
+	far: [int] // from each cell to each: cells for each cell
+}
+
+// Looks for a solution of up to `limit` slides from a board that is `away` from its end. Its length; -1 if there is none, with the next
+// limit in `next`; -2 out of nodes. `path` gets the gaps, `turn` is room for as many.
+fn _search(s: _Search, start, away: int, turn: [int]) -> int {
+	let tiles = s.tiles
+	let path = s.path
+	let near = s.near
+	let far = s.far
+	let limit = s.limit
+	var next = 2147483647
+	var used = s.used
+	var open = start
+	var before = -1
+	var left = away
+	var done = 0
+	var at = open*5
+	path[0] = open
+	if left==0 { return 0 }
+	if used>=s.most { return -2 }
+	used += 1
+	while true {
+		let c = near[at]
+		at += 1
+		if c<0 {
+			// back to the board before the last slide
+			if done==0 {
+				s.next = next
+				s.used = used
+				return -1
+			}
+			done -= 1
+			let back = path[done]
+			let tile = int(tiles[back])
+			let goal = (tile-1)*s.cells
+			tiles[open] = tile
+			left += far[goal+open]-far[goal+back]
+			open = back
+			before = done>0 ? path[done-1] : -1
+			at = turn[done]
+			continue
+		}
+		if c==before { continue }
+		let tile = int(tiles[c])
+		let goal = (tile-1)*s.cells
+		let after = left-far[goal+c]+far[goal+open]
+		if done+1+after>limit {
+			next = min(next, done+1+after)
+			continue
+		}
+		tiles[open] = tile
+		turn[done] = at
+		done += 1
+		path[done] = c
+		if after==0 {
+			s.used = used
+			return done
+		}
+		if used>=s.most {
+			s.used = used
+			return -2
+		}
+		used += 1
+		before = open
+		open = c
+		left = after
+		at = c*5
+	}
+}
+
+// Steps from each cell to each.
+fn _steps(width, height: int) -> [int] {
+	let far = array(width*height*width*height, 0)
+	var i = 0
+	for y in 0..height {
+		for x in 0..width {
+			for v in 0..height {
+				let down = abs(v-y)
+				for u in 0..width {
+					far[i] = down+abs(u-x)
+					i += 1
+				}
+			}
+		}
+	}
+	return far
+}
+
+// The fewest slides (IDA*): `found` gets the tiles to slide, `ways` is how many. 4 x 4 boards far from solved need more nodes than there are.
+fn solve(width, height: int, tiles: [u16], count: TilesCount, most, used: long, found: [int]) -> puzzles.PuzzleEnd {
+	if !valid(width, height, tiles)||count.last<count.moves||!puzzles.good_nodes(most, used) { return puzzles.wrong() }
+	if !solvable(width, height, tiles) { return puzzles.PuzzleEnd { nodes: 0, outcome: puzzles.UNSOLVABLE, ways: 0 } }
+	let n = len(tiles)
+	let near = array(n*5, -1)
+	for c in 0..n {
+		var i = c*5
+		for d in 0..4 {
+			let q = puzzles.step(width, height, c, d)
+			if q>=0 {
+				near[i] = q
+				i += 1
+			}
+		}
+	}
+	let left = _away(width, tiles)
+	let s = _Search { cells: n, limit: left, next: 0, used, most, tiles: copy(tiles), path: [], near, far: _steps(width, height) }
+	let start = gap(tiles)
+	while true {
+		s.path = array(s.limit+1, 0)
+		let r = _search(s, start, left, array(s.limit+1, 0))
+		if r==-1 {
+			s.limit = s.next
+			continue
+		}
+		for i in 1..r+1 { push(found, s.path[i]) }
+		return puzzles.PuzzleEnd { nodes: s.used, outcome: r>=0 ? puzzles.SOLVED : puzzles.UNKNOWN, ways: max(r, 0) }
+	}
+}
+
+// The first slide of a solution, else the one that brings the tiles nearest to their places; -1 for a board that is solved or wrong.
+fn hint(width, height: int, tiles: [u16], count: TilesCount, most, used: long) -> int {
+	if count.solved||!valid(width, height, tiles)||count.last<count.moves { return -1 }
+	let path: [int] = []
+	let end = solve(width, height, tiles, count, most, used, path)
+	if end.outcome==puzzles.SOLVED&&end.ways>0 { return path[0] }
+	let open = gap(tiles)
+	let b = copy(tiles)
+	var best = -1
+	var least = 2147483647
+	for c in 0..len(b) {
+		if puzzles.distance(width, open, c)!=1 { continue }
+		puzzles.swap(b, open, c)
+		let away = _away(width, b)
+		puzzles.swap(b, open, c)
+		if away<least {
+			least = away
+			best = c
+		}
+	}
+	return best
+}
+
+test "tiles" {
+	let t: [u16] = [1, 2, 3, 0, 4, 5]
+	let count = [TilesCount { moves: 0, last: 0, solved: false }]
+	assert solvable(3, 2, t)&&_away(3, t)==2
+	let path: [int] = []
+	assert solve(3, 2, t, count[0], 100, 0, path).ways==2&&path[0]==4&&path[1]==5
+	assert hint(3, 2, t, count[0], 100, 0)==4&&!play(3, 2, t, count, 1, 5)&&!play(3, 2, t, count, 1, 3)
+	assert play(3, 2, t, count, 1, 4)&&play(3, 2, t, count, 2, 5)&&count[0].solved&&!play(3, 2, t, count, 3, 4)
+	t[0] = 2
+	t[1] = 1
+	assert solve(3, 2, t, count[0], 100, 0, path).outcome==puzzles.UNSOLVABLE
+	let g: [long] = [3, 9]
+	for w in 2..9 {
+		let r: [u16] = []
+		for _ in 0..w*(w<8 ? 9-w : 2) { push(r, 0) }
+		shuffle(w, w<8 ? 9-w : 2, r, g)
+		assert solvable(w, w<8 ? 9-w : 2, r)
+	}
+}

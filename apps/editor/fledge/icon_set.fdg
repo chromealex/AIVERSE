@@ -1,0 +1,205 @@
+// The icons of a game drawn from its pictures: every kind and size, what is wrong with the pictures, and previews. app_icons.fdg says what
+// there is; brand_files.fdg of tools/nemibuild writes the files of a build.
+use app_icons as icons
+use game_data as data
+use icon_art
+use pictures
+
+// What to draw: ICON and so on of app_icons.fdg, its look and its size.
+value struct Kind { what, look, size: int }
+
+// The icons of a game with their pictures, which somebody else reads: `wanted` has their names, each goes to `sources` or to `faults`.
+struct Studio {
+	icons: icons.Icons
+	warnings: [str]
+	sources: {str: pictures.Picture}
+	faults: {str: str}
+}
+
+fn open(all: icons.Icons, warnings: [str]) -> Studio = Studio { icons: all, warnings: warnings, sources: {}, faults: {} }
+
+fn wanted(s: Studio) -> [str] {
+	let uses = icons.uses(s.icons.images)
+	return map(range(0, len(uses)/2), i => uses[2*i])
+}
+
+// The icon of the engine stands for a picture that is missing.
+fn _settle(s: Studio, named: str) {
+	let path = named=="" ? s.icons.images[icons.MASTER] : named
+	if has(s.sources, path) { return }
+	if has(s.faults, path) { push(s.warnings, "icons: "+s.faults[path]+" — using the built-in default icon") }
+	s.sources[path] = pictures.Picture { w: 1024, h: 1024, px: icon_art.mark(1024) }
+}
+
+// Before drawing: what these icons take from.
+fn settle(s: Studio, kinds: [Kind]) {
+	let named = s.icons.images
+	for k in kinds {
+		match k.what {
+			icons.ICON => _settle(s, named[k.look])
+			icons.FOREGROUND => {
+				if named[icons.FRONT]=="" { _settle(s, "") } else { _settle(s, named[icons.FRONT]) }
+			}
+			icons.BACKGROUND => _settle(s, named[icons.BACK])
+			icons.MONOCHROME => _settle(s, named[icons.SINGLE])
+			_ => {
+				_settle(s, named[icons.BACK])
+				_settle(s, named[icons.FRONT])
+			}
+		}
+	}
+}
+
+fn source(s: Studio, named: str) -> pictures.Picture = s.sources[named=="" ? s.icons.images[icons.MASTER] : named]
+
+fn _is_clear(p: pictures.Picture, x, y: int) -> int = p.px[4*(y*p.w+x)+3]<128 ? 1 : 0
+
+// The layers of Android are squares of 108 dp: art without a ground stays in the circle of 66 dp that is always seen, other art fills
+// the 72 dp that a launcher shows.
+fn _inset(s: Studio, art: pictures.Picture) -> f32 {
+	let asked = s.icons.looks[icons.LAYERS].padding
+	if asked>=0.0 { return asked }
+	let clear = _is_clear(art, 0, 0)+_is_clear(art, art.w-1, 0)+_is_clear(art, 0, art.h-1)+_is_clear(art, art.w-1, art.h-1)
+	return clear>=3 ? 0.19 : 1.0/6.0
+}
+
+fn padded(from: pictures.Picture, size: int, padding: f32) -> pictures.Picture {
+	var look = icons.plain()
+	look.padding = padding
+	return pictures.Picture { w: size, h: size, px: icons.drawn(from, size, look) }
+}
+
+// The middle of the picture, as large as it covers size x size.
+fn _covering(p: pictures.Picture, size: int) -> pictures.Picture {
+	let k = max(f64(size)/f64(p.w), f64(size)/f64(p.h))
+	let w = max(size, int(f64(p.w)*k+0.5))
+	let h = max(size, int(f64(p.h)*k+0.5))
+	return _middle(w==p.w&&h==p.h ? p : pictures.Picture { w: w, h: h, px: pictures.resized(p, w, h) }, size)
+}
+
+fn _middle(p: pictures.Picture, size: int) -> pictures.Picture {
+	let out = icons.empty(size)
+	let from = 4*((p.h-size)/2*p.w+(p.w-size)/2)
+	for y in 0..size { for i in 0..4*size { out.px[4*y*size+i] = p.px[from+4*y*p.w+i] } }
+	return out
+}
+
+fn back_colour(s: Studio) -> pictures.Color {
+	let l = s.icons.looks[icons.LAYERS]
+	return l.has_colour ? l.colour : pictures.edge(source(s, ""))
+}
+
+fn drawn(s: Studio, k: Kind) -> pictures.Picture {
+	let named = s.icons.images
+	match k.what {
+		icons.ICON => return pictures.Picture { w: k.size, h: k.size, px: icons.drawn(source(s, named[k.look]), k.size, s.icons.looks[k.look]) }
+		icons.FOREGROUND => {
+			// A picture for it is the whole layer, if nothing else is asked.
+			let padding = named[icons.FRONT]=="" ? _inset(s, source(s, "")) : max(0.0, s.icons.looks[icons.LAYERS].padding)
+			return padded(source(s, named[icons.FRONT]), k.size, padding)
+		}
+		icons.BACKGROUND => {
+			if named[icons.BACK]!="" { return _covering(source(s, named[icons.BACK]), k.size) }
+			let out = icons.empty(k.size)
+			pictures.paint(out, back_colour(s))
+			return out
+		}
+		icons.MONOCHROME => {
+			let art = source(s, named[icons.SINGLE])
+			let out = padded(art, k.size, _inset(s, art))
+			for i in 0..len(out.px) { if i%4!=3 { out.px[i] = 255 } } // only how much it covers counts
+			return out
+		}
+		_ => {
+			// What a launcher shows: the middle 72 dp of both layers.
+			let size = (k.size*3+1)/2
+			let both = drawn(s, Kind { what: icons.BACKGROUND, look: k.look, size: size })
+			pictures.blit(both, drawn(s, Kind { what: icons.FOREGROUND, look: k.look, size: size }), 0, 0, 1.0)
+			return _middle(both, k.size)
+		}
+	}
+}
+
+fn kinds(rows: [int]) -> [Kind] = map(range(0, len(rows)/3), i => Kind { what: rows[3*i], look: rows[3*i+1], size: rows[3*i+2] })
+
+// What is wrong with the pictures.
+fn check(s: Studio) {
+	let all = s.icons
+	let out = s.warnings
+	if all.images[icons.MASTER]=="" { push(out, "icons: no master image (icons.default) — the built-in default icon is used") }
+	let uses = icons.uses(all.images)
+	for i in 0..len(uses)/2 {
+		let path = uses[2*i]
+		if has(s.sources, path) {
+			for x in icons.issues(path, uses[2*i+1], s.sources[path].w, s.sources[path].h) { push(out, x) }
+		} else if has(s.faults, path) { push(out, uses[2*i+1]+": "+s.faults[path]) }
+	}
+	let ios = all.images[icons.IOS]=="" ? all.images[icons.MASTER] : all.images[icons.IOS]
+	if !has(s.sources, ios) { return }
+	let p = s.sources[ios]
+	let look = all.looks[icons.IOS]
+	for i in 0..len(p.px)/4 {
+		if p.px[4*i+3]!=255 {
+			push(out, icons.see_through(ios, look.has_colour ? look.colour : pictures.edge(p), look.has_colour))
+			return
+		}
+	}
+}
+
+// ---- for a look at them
+
+// Labels, sizes and pixels, one after another.
+struct Preview {
+	labels: [str]
+	sizes: [int] // width and height of each
+	px: [u8]
+}
+
+// The icons for a platform at their size, or without one a sheet with all of them.
+fn preview(s: Studio, platform: str) -> Preview {
+	let shown = icons.previews()
+	let texts: [str] = []
+	let rows: [[int]] = []
+	for i in 0..len(shown.rows)/5 {
+		if platform!=""&&platform!=shown.texts[2*i] { continue }
+		push(texts, shown.texts[2*i])
+		push(texts, shown.texts[2*i+1])
+		push(rows, shown.rows[5*i..5*i+5])
+	}
+	let what = map(rows, r => Kind { what: r[0], look: r[1], size: r[2] })
+	settle(s, what)
+	let nothing = icons.empty(0)
+	let all = map(range(0, len(rows)), i => nothing)
+	parallel for i in 0..len(rows) {
+		let r = rows[i]
+		let p = drawn(s, what[i])
+		if r[3]>=0 { pictures.mask(p, r[3], f32(r[2]*r[4])/10000.0) }
+		all[i] = p
+	}
+	if platform!="" {
+		let out = Preview { labels: map(range(0, len(all)), i => texts[2*i+1]), sizes: [], px: [] }
+		for p in all {
+			push(out.sizes, p.w)
+			push(out.sizes, p.h)
+			for b in p.px { push(out.px, b) }
+		}
+		return out
+	}
+	let places = array(2+2*len(all), 0)
+	let px = icons.sheet(texts, map(all, p => p.w), places)
+	let sheet = pictures.Picture { w: places[0], h: places[1], px: px }
+	for i in 0..len(all) { pictures.blit(sheet, all[i], places[2+2*i], places[3+2*i], 1.0) }
+	return Preview { labels: [""], sizes: [sheet.w, sheet.h], px: px }
+}
+
+test "a picture that is missing" {
+	let all = icons.settings(data.parse("{\"icon\":\"a.png\",\"icons\":{\"web\":\"b.png\"}}")?)?
+	let s = open(all, [])
+	assert join(wanted(s), " ")=="a.png b.png"
+	s.faults["a.png"] = "cannot open a.png"
+	s.faults["b.png"] = "cannot open b.png"
+	check(s)
+	let k = [Kind { what: icons.ICON, look: icons.WEB, size: 16 }]
+	settle(s, k)
+	assert len(s.warnings)==3&&starts_with(s.warnings[2], "icons: cannot open b.png")&&drawn(s, k[0]).w==16
+}

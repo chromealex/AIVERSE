@@ -1,0 +1,61 @@
+// Feed the same sources to the C++ Income parity runner with seed 37.
+// Native reports expose the intentional x difference and the refusal text.
+use game/twin_tick as twin
+use game/game
+use twin_loop_fixture as fixture
+use game/headless_twins as twins
+use headless_options as cli
+
+test "twin local targets keep RHS aliases and lexical captures independent" {
+	let g=game.new_game()
+	for source in [
+		"local helper=1 helper,tick=7,function(s) s.v.x=helper end",
+		"local function f(s) s.v.x=7 end tick,f=f,nil",
+		"local function command() return 7 end local function damage() return 2 end command,damage,tick=damage,command,function(s) s.v.x=damage() end",
+		"local command=1 command,tick=7,function(s) s.v.x=command end",
+		"local command=1 tick,command=function(s) s.v.x=command end,7",
+		"local command=1 function tick(s) s.v.x=command end command,filter_command=7,nil",
+		"local command=2 command,damage=4,nil local n=command command,filter_command=3,nil function tick(s) s.v.x=n+command end",
+		"local command=1 function tick(s) s.v.x=command end local command=8 command,damage=9,nil",
+		"local command=function(s) s.v.x=7 end tick,command=command,nil",
+		"local function command(s) s.v.x=7 end command,tick=function(s) s.v.x=9 end,command",
+		"local command=4 tick,command=nil,7 tick=function(s) s.v.x=command end",
+		"local command=2 function tick(s) s.v.x=command end command,damage,command=7,nil,3"
+	] {
+		let h=twin.prepare_module(source,"income",{})?
+		if len(h.bodies)!=1||!twin.has_tick(h) { fail(source) }
+		for _ in 0..2 {
+			twin.tick(h,g)
+			let expected=contains(source,"local command=8") ? 1 : 7
+			if h.errors!=0||get(h.fields,"x",long(0))!=expected { fail(source+" got "+str(get(h.fields,"x",long(0)))+" "+h.last) }
+		}
+	}
+}
+
+test "twin local targets check only public callbacks after all initializers" {
+	for row in [
+		["local command=3 command,tick=2,false","tick: must be a function"],
+		["local command tick,command=1,nil","tick: must be a function"],
+		["tick=false local tick=nil tick,command=function() end,nil","tick: must be a function"],
+		["local command command,damage=1,function() end","damage: this hook is gone since 5.0: write DamageTaken"],
+		["local command command,tick=1//0,false","top level: income.twin.lua:1: attempt to divide by zero"],
+		["local command <const> = 1 tick,command=nil,2","income.twin.lua:1: attempt to assign to const variable 'command'"]
+	] {
+		if let _=twin.prepare_module(row[0],"income",{}) { fail(row[0]) }
+		else why { if why!=row[1] { fail(row[0]+" got "+why) } }
+	}
+}
+
+test "twin local targets native Income fallback survives shadowing and mixed publication" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	for source in [
+		"local command command,tick=1,nil",
+		"local tick=function() error('unused') end tick,command=tick,nil",
+		"local damage=nil damage,tick=function() error('unused') end,nil",
+		"local command=20 tick,command=function(s) if game.tick()%command==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end,20",
+		"local command=function(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end command,tick=nil,command"
+	] {
+		let reply=twins.compare_sources(a,path=>fixture._read(path,source)?,{"income":"income.lua"})?
+		if reply.code!=0||!contains(reply.out,"\"firstDivergence\":-1") { fail(source+" got "+reply.out) }
+	}
+}

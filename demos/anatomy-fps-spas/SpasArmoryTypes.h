@@ -1,13 +1,12 @@
 #pragma once
-// Shared weapon specifications, runtime state, ejected-shell visuals, and
+// The weapons by name, ejected-shell visuals, and
 // Schism plane-cutter query types for the 5-weapon interactive range armory.
 
+#include "Called.h"
 #include "VividEnemyTypes.h"
 #include "engine/render/Math3D.h"
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
+#include <string>
 
 namespace nemi::demo::anatomy_fps {
 
@@ -44,75 +43,8 @@ inline DemoWeaponKind legacyWeaponFromArmory(ArmoryWeaponKind weapon) noexcept {
     return DemoWeaponKind::SpasBuckshot;
 }
 
-inline const char* armoryWeaponLabel(ArmoryWeaponKind w) noexcept {
-    switch (w) {
-        case ArmoryWeaponKind::TacticalCarbine: return "[1] 5.56 Carbine (Neat Holes)";
-        case ArmoryWeaponKind::SpasBuckshot:    return "[2] SPAS-12 Buckshot";
-        case ArmoryWeaponKind::SpasSlug:        return "[3] SPAS-12 Heavy Slug";
-        case ArmoryWeaponKind::FragGrenade:     return "[4] M67 Frag Grenade";
-        case ArmoryWeaponKind::SchismSlicer:    return "[5] Schism Plane-Cutter";
-        case ArmoryWeaponKind::Count:           break;
-    }
-    return "SPAS-12";
-}
-
-inline const char* armoryWeaponShortName(ArmoryWeaponKind w) noexcept {
-    switch (w) {
-        case ArmoryWeaponKind::TacticalCarbine: return "5.56 Carbine";
-        case ArmoryWeaponKind::SpasBuckshot:    return "SPAS Buckshot";
-        case ArmoryWeaponKind::SpasSlug:        return "SPAS Slug";
-        case ArmoryWeaponKind::FragGrenade:     return "M67 Grenade";
-        case ArmoryWeaponKind::SchismSlicer:    return "Schism Slicer";
-        case ArmoryWeaponKind::Count:           break;
-    }
-    return "SPAS-12";
-}
-
-struct ArmoryWeaponSpec {
-    ArmoryWeaponKind kind = ArmoryWeaponKind::SpasBuckshot;
-    int ammoPoolIndex = 1;        // 0=5.56 Mag(30), 1=12ga Tube(8), 2=Grenade(6), 3=Unlimited(-1)
-    int magCapacity = 8;          // <=0 means unlimited charge (slicer)
-    float fireCooldownSec = 0.40f;
-    float reloadSec = 1.05f;
-    float recoilKick = 0.88f;
-    float recoilPitchRad = 0.20f;
-    float spreadRad = 0.0f;
-    int pelletCount = 1;
-    int32_t basePower = 210;
-    int32_t caliberMm = 11;
-    int32_t impulseMilli = 1020;
-    bool shellByShellReload = false;
-    bool hasPumpRack = false;
-    bool supportsAds = false;
-    bool isThrowable = false;
-    bool isPlaneSlicer = false;
-    const char* fireAudio = "shot_buckshot";
-};
-
-inline const std::array<ArmoryWeaponSpec, kArmoryWeaponCount>& armoryWeaponSpecs() noexcept {
-    static const std::array<ArmoryWeaponSpec, kArmoryWeaponCount> kSpecs = {{
-        // [1] 5.56 Tactical Carbine
-        {ArmoryWeaponKind::TacticalCarbine, 0, 30, 0.115f, 1.35f, 0.36f, 0.075f, 0.003f, 1, 210, 11, 820,
-         false, false, true, false, false, "shot_carbine"},
-        // [2] SPAS-12 Buckshot (shares 8-shell 12ga tube with Slug)
-        {ArmoryWeaponKind::SpasBuckshot, 1, 8, 0.42f, 1.05f, 0.88f, 0.18f, 0.052f, 9, 125, 11, 1020,
-         true, true, true, false, false, "shot_buckshot"},
-        // [3] SPAS-12 Heavy Slug (shares 8-shell 12ga tube with Buckshot)
-        {ArmoryWeaponKind::SpasSlug, 1, 8, 0.48f, 1.05f, 1.00f, 0.22f, 0.0f, 1, 760, 24, 1480,
-         true, true, true, false, false, "shot_slug"},
-        // [4] M67 Frag Grenade
-        {ArmoryWeaponKind::FragGrenade, 2, 6, 0.72f, 0.65f, 0.25f, 0.06f, 0.0f, 1, 1650, 48, 1800,
-         false, false, false, true, false, "pin_pull"},
-        // [5] Schism Precision Plane-Cutter (unlimited charge)
-        {ArmoryWeaponKind::SchismSlicer, 3, 0, 0.36f, 0.0f, 0.42f, 0.09f, 0.0f, 1, 900, 18, 950,
-         false, false, false, false, true, "slicer_cut"}
-    }};
-    return kSpecs;
-}
-
-inline const ArmoryWeaponSpec& armoryWeaponSpec(ArmoryWeaponKind w) noexcept {
-    const int idx = std::clamp(static_cast<int>(w), 0, kArmoryWeaponCount - 1);
-    return armoryWeaponSpecs()[static_cast<std::size_t>(idx)];
+inline std::string armoryWeaponShortName(ArmoryWeaponKind w) {
+    return called::nameOf("short weapons", static_cast<int>(w));
 }
 
 struct ArmoryAudioCues {

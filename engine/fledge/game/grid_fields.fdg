@@ -1,0 +1,839 @@
+use game/ability_data
+use game/archive
+use game/chance
+use game/combat
+use game/components
+use game/digest
+use game/effects
+use game/fixed
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/grid_field_data
+use game/map_fields
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/vec
+
+const FIELD_CHUNK: int = 16
+const MAX_CROSSINGS: int = 4096
+
+struct Hit {
+	e: pools.Entity
+	owner: int
+	eff: int
+	value_: int
+}
+
+struct Field {
+	w: int
+	h: int
+	layers: int
+	cw: int
+	ch: int
+	v: [int]
+	live: [u16]
+	block_on: [u8]
+	chunk_hash: [u64]
+	hash_dirty: [u8]
+	version: long
+}
+
+struct GridFieldStore {
+	fields: [Field]
+	crossings: [Crossing]
+	cross_tick: long
+}
+
+struct Crossing {
+	hook: int
+	layer: int
+	cell: int
+	value_: int
+}
+
+struct GridFieldsData {
+	defs: [grid_field_data.GridFieldDef]
+	emitters: [[GridFieldEmitter]]
+	emit_periods: [u32]
+	fuel_mask: [[[u8]]]
+	ground: [[long]]
+	layer_count: [int]
+	block_effect: [int]
+	hooks: [GridFieldHook]
+	spread_scale: [long]
+	hooks_of: [[int]]
+	blocks_vision: bool
+	has_speed: bool
+	map_w: int
+	map_h: int
+}
+
+struct GridFieldsScratch {
+	tag_mask: [u8]
+	change: [long]
+	cells_visited: u64
+}
+
+struct GridFieldHook {
+	field: int
+	value_: int
+	fall: bool
+}
+
+struct GridFieldEmitter {
+	def: grid_field_data.FieldEmitDef
+}
+
+fn new_grid_field_store() -> GridFieldStore {
+	return GridFieldStore {
+		fields: [],
+		crossings: [],
+		cross_tick: 0
+	}
+}
+
+fn new_grid_fields_scratch() -> GridFieldsScratch {
+	return GridFieldsScratch {
+		tag_mask: [],
+		change: [],
+		cells_visited: 0
+	}
+}
+
+fn new_grid_fields_data() -> GridFieldsData {
+	return GridFieldsData {
+		defs: [],
+		emitters: [],
+		emit_periods: [],
+		fuel_mask: [],
+		ground: [],
+		layer_count: [],
+		block_effect: [],
+		hooks: [],
+		spread_scale: [],
+		hooks_of: [],
+		blocks_vision: false,
+		has_speed: false,
+		map_w: 0,
+		map_h: 0
+	}
+}
+
+fn new_field() -> Field {
+	return Field {
+		w: 0,
+		h: 0,
+		layers: 1,
+		cw: 0,
+		ch: 0,
+		v: [],
+		live: [],
+		block_on: [],
+		chunk_hash: [],
+		hash_dirty: [],
+		version: 0
+	}
+}
+
+fn field_with(v: [int], live: [u16], block_on: [u8], chunk_hash: [u64], hash_dirty: [u8]) -> Field {
+	let it = new_field()
+	it.v = v
+	it.live = live
+	it.block_on = block_on
+	it.chunk_hash = chunk_hash
+	it.hash_dirty = hash_dirty
+	return it
+}
+
+struct GridFieldsConfig {
+	data: GridFieldsData?
+	scratch: GridFieldsScratch?
+}
+
+fn field_effects(g: game.Game) {
+	let d = data_of(g)
+	let tick = g.tick
+	let st = pairs.the(grid_field_store(g))
+	let r = game_core.rules(g)
+	let hits: [Hit] = []
+	for fi in 0..len(d.defs) {
+		let d2 = d.defs[fi]
+		let f = st.fields[fi]
+		for ei in 0..len(d2.effects) {
+			let e = d2.effects[ei]
+			if e.kind!=grid_field_data.FieldEffectKind.Damage&&e.kind!=grid_field_data.FieldEffectKind.Status&&e.kind!=grid_field_data.FieldEffectKind.Yield {
+				continue
+			}
+			if tick%e.period!=0 {
+				continue
+			}
+			let idle = !any_live(f)&&d2.def<e.above
+			if idle {
+				continue
+			}
+			let per_run = num.part(num.times(e.per_second, e.period), outside.simulation_tick_rate(g))
+			if e.kind==grid_field_data.FieldEffectKind.Yield&&d2.per_player {
+				// per owned cell
+				for l in 1..f.layers {
+					let sum_ = outside.map_fields_field_sum(f.v[l*cells(f)..l*cells(f)+cells(f)], e.above, e.scaled)
+					if sum_!=0&&e.above>0 {
+						game_core.add_resource(g, l, e.resource, num.part(num.times(per_run, sum_), e.above))
+					} else if sum_!=0 {
+						game_core.add_resource(g, l, e.resource, num.times(per_run, sum_))
+					}
+				}
+				continue
+			}
+			pairs.clear(hits)
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let ent = g.unit.owner[i]
+				let o = pools.row_at(g.owner, ent.index)
+				if o<0 { continue }
+				let t = pools.row_at(g.transform, ent.index)
+				if t<0 { continue }
+				if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||!unit_matches(e, r.types[g.unit.data[i].type_]) {
+					continue
+				}
+				let cx: [int] = [0]
+				let cz: [int] = [0]
+				if !grid_field_cell_of(d, fi, g.transform.data[t].pos.x, g.transform.data[t].pos.z, cx, cz) {
+					continue
+				}
+				let v = field_value_for(g, f, d2, e, cz[0]*f.w+cx[0], g.owner.data[o].player)
+				if v>=e.above {
+					push(hits, Hit { e: ent, owner: g.owner.data[o].player, eff: ei, value_: v })
+				}
+			}
+			for h in hits {
+				if !pools.alive(g.living, h.e)||!pools.has(g.unit, h.e) {
+					continue
+				}
+				let scale = e.scaled&&e.above>0 ? num.part(num.of(h.value_), e.above) : num.of(1)
+				if e.kind==grid_field_data.FieldEffectKind.Damage {
+					if g.unit.data[pools.row(g.unit, h.e)].hp>num.zero() {
+						combat.deal_damage(g, h.e, per_run*scale, e.damage_type, pools.nobody(), 0, none)
+					}
+				} else if e.kind==grid_field_data.FieldEffectKind.Status {
+					let ctx = game_state.new_effect_ctx()
+					ctx.point = g.transform.data[pools.row(g.transform, h.e)].pos
+					let dur = e.seconds>num.zero() ? e.seconds : num.part(num.of(e.period*2), outside.simulation_tick_rate(g))
+					effects.add_status(g, h.e, e.status, dur, ctx)
+				} else if e.kind==grid_field_data.FieldEffectKind.Yield {
+					if h.owner>=1&&h.owner<sides.slots(g) {
+						game_core.add_resource(g, h.owner, e.resource, per_run*scale)
+					}
+				} else {
+				}
+			}
+		}
+	}
+}
+
+fn cells(me: Field) -> int {
+	return me.w*me.h
+}
+
+fn unit_matches(e: grid_field_data.FieldEffectDef, t: game_data.UnitType) -> bool {
+	if t.structure ? !e.structures : !e.units {
+		return false
+	}
+	if e.tags!=0&&(t.tags&e.tags)==0 {
+		return false
+	}
+	return (t.tags&e.not_tags)==0
+}
+
+fn any_live(f: Field) -> bool {
+	for c in f.live {
+		if c!=0 {
+			return true
+		}
+	}
+	return false
+}
+
+fn field_value_for(g: game.Game, f: Field, d: grid_field_data.GridFieldDef, e: grid_field_data.FieldEffectDef, cell: int, owner: int) -> int {
+	if !d.per_player {
+		return f.v[cell]
+	}
+	if e.who==grid_field_data.FieldWho.Own {
+		return owner>=1&&owner<f.layers ? f.v[owner*cells(f)+cell] : d.def
+	}
+	var best = -2147483647-1
+	for l in 1..f.layers {
+		if e.who==grid_field_data.FieldWho.Enemies&&!game_core.hostile(g, l, owner) {
+			continue
+		}
+		best = max(best, f.v[l*cells(f)+cell])
+	}
+	return best==-2147483647-1 ? d.def : best
+}
+
+fn field_emit(g: game.Game) {
+	let d = data_of(g)
+	let tick = g.tick
+	for p in d.emit_periods {
+		if tick%p!=0 {
+			continue
+		}
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.unit.data[i].type_>=len(d.emitters)||len(d.emitters[g.unit.data[i].type_])==0||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			for em in d.emitters[g.unit.data[i].type_] {
+				if em.def.period!=p||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0&&!em.def.while_building {
+					continue
+				}
+				let layer = grid_field_layer_for(d, em.def.field, g.owner.data[o].player)
+				if layer<0 {
+					continue
+				}
+				let mode = em.def.mode==0 ? 1 : (em.def.mode==1 ? 2 : 0)
+				grid_field_fill_circle(g, em.def.field, g.transform.data[t].pos.x, g.transform.data[t].pos.z, em.def.radius, layer, em.def.amount, mode)
+			}
+		}
+	}
+}
+
+fn field_run_kernel(g: game.Game, fi: int, k_index: int) {
+	let d = data_of(g)
+	let st = pairs.the(grid_field_store(g))
+	let f = st.fields[fi]
+	let k = d.defs[fi].kernels[k_index]
+	if !any(f.live, n => n!=0) {
+		return
+	}
+	// an idle field
+	let rule = map_fields.FieldRule { kind: map_fields.field_step_of(grid_field_data.ordinal_field_kernel_kind(k.kind)), eight: k.eight, needs_fuel: outside.grid_field_data_any_(k.fuel), amount: k.amount, percent: k.percent, rate: k.rate, above: k.above, below: k.below, set: k.set, chance: k.chance, fuel_chance: k.fuel_chance, fuel_least: k.fuel.field_min, shallow: k.min_depth, out: k.out, scale: fi<len(d.spread_scale) ? d.spread_scale[fi] : long(65536) }
+	// rain lowers the grass fire spread
+	var fuel: [u8] = []
+	var other = -1
+	if k.kind==grid_field_data.FieldKernelKind.Consume {
+		other = k.fuel_field
+	}
+	if k.kind==grid_field_data.FieldKernelKind.Spread {
+		other = k.fuel.field
+		fuel = d.fuel_mask[fi][k_index]
+		if k.fuel.tags!=0 {
+			// and cells with a unit of the fuel tags (trees)
+			let mask = scratch_of(g).tag_mask
+			pairs.become(mask, fuel)
+			pairs.resize(mask, cells(f), 0)
+			let r = game_core.rules(g)
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let t = pools.row_at(g.transform, e.index)
+				if t<0 { continue }
+				if g.unit.data[i].hp<=num.zero()||(r.types[g.unit.data[i].type_].tags&k.fuel.tags)==0 {
+					continue
+				}
+				let cx: [int] = [0]
+				let cz: [int] = [0]
+				if grid_field_cell_of(d, fi, g.transform.data[t].pos.x, g.transform.data[t].pos.z, cx, cz) {
+					mask[cz[0]*f.w+cx[0]] = 1
+				}
+			}
+			fuel = mask
+		}
+	}
+	let hooks = hooks_of(d, fi)
+	let board = board_of(d, fi, f)
+	var food = map_fields.new_field_board()
+	board.hooks = hooks
+	var food_hooks: [int] = []
+	if other>=0 {
+		food_hooks = hooks_of(d, other)
+		food = board_of(d, other, st.fields[other])
+		food.hooks = food_hooks
+	}
+	let change = scratch_of(g).change
+	if k.kind==grid_field_data.FieldKernelKind.Flow&&len(change)<cells(f) {
+		pairs.resize(change, cells(f), 0)
+	}
+	let random: [long] = [long(chance.state(g.chance)), long(chance.increment(g.chance))]
+	let done = outside.map_fields_field_step(board, other>=0 ? food : none, rule, d.ground[fi], fuel, random, change)
+	chance.restore(g.chance, random[0], random[1])
+	field_apply(g, fi, other>=0 ? other : fi, done)
+}
+
+fn field_init_store(g: game.Game) {
+	let d = data_of(g)
+	g.grid_field_store = new_grid_field_store()
+	let st = pairs.the(g.grid_field_store)
+	pairs.assign_with(st.fields, len(d.defs), () => field_with([], [], [], [], []))
+	for fi in 0..len(d.defs) {
+		let d2 = d.defs[fi]
+		let f = st.fields[fi]
+		f.w = (d.map_w+d2.resolution-1)/d2.resolution
+		f.h = (d.map_h+d2.resolution-1)/d2.resolution
+		f.layers = d.layer_count[fi]
+		f.cw = (f.w+FIELD_CHUNK-1)/FIELD_CHUNK
+		f.ch = (f.h+FIELD_CHUNK-1)/FIELD_CHUNK
+		pairs.assign(f.v, f.layers*cells(f), d2.def)
+		pairs.assign(f.live, f.cw*f.ch, 0)
+		pairs.assign(f.chunk_hash, f.cw*f.ch, 0)
+		pairs.assign(f.hash_dirty, f.cw*f.ch, 1)
+		if d.block_effect[fi]>=0 {
+			pairs.assign(f.block_on, cells(f), 0)
+		}
+	}
+}
+
+// What a kernel told: cells that block now or not any more, and hooks for the scripts. Returns how many cells of the field changed.
+fn field_apply(g: game.Game, fi: int, other: int, done: map_fields.FieldChanges) -> int {
+	let d = data_of(g)
+	let st = pairs.the(grid_field_store(g))
+	st.fields[fi].version += done.changed
+	st.fields[other].version += done.other_changed
+	let it = scratch_of(g)
+	it.cells_visited += u64(done.looked)
+	for e in done.events {
+		if e.name>=0 {
+			if len(st.crossings)<MAX_CROSSINGS {
+				push(st.crossings, Crossing { hook: e.name, layer: e.a, cell: e.b, value_: e.c })
+			}
+			continue
+		}
+		let at = e.name==-1 ? fi : other
+		let res = d.defs[at].resolution
+		let w = st.fields[at].w
+		let x = e.a%w*res
+		let y = e.a/w*res
+		map_grid.block(game_core.state(g).grid, x, y, min(res, d.map_w-x), min(res, d.map_h-y), e.b!=0 ? 1 : -1)
+	}
+	return done.changed
+}
+
+// The hooks of a field as the kernels read them.
+fn hooks_of(d: GridFieldsData, fi: int) -> [int] {
+	let out: [int] = []
+	for hk in d.hooks_of[fi] {
+		let h = d.hooks[hk]
+		pairs.append(out, [hk, h.value_, h.fall ? 1 : 0])
+	}
+	return out
+}
+
+fn board_of(d: GridFieldsData, fi: int, f: Field) -> map_fields.FieldBoard {
+	let d2 = d.defs[fi]
+	let block = d.block_effect[fi]
+	return map_fields.FieldBoard { w: f.w, h: f.h, layers: f.layers, across: f.cw, down: f.ch, usual: d2.def, least: d2.min_, most: d2.max_, stops: block>=0 ? d2.effects[block].above : 0, values: f.v, live: f.live, dirty: f.hash_dirty, stopped: block>=0 ? f.block_on : [], hooks: [] }
+}
+
+fn scratch_of(g: game.Game) -> GridFieldsScratch {
+	let c = g.grid_fields_config
+	return c!=none&&pairs.the(c).scratch!=none ? pairs.the(pairs.the(c).scratch) : new_grid_fields_scratch()
+}
+
+fn data_of(g: game.Game) -> GridFieldsData {
+	// no fields: every query sees zero fields (never written: writers check the store)
+	let c = g.grid_fields_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(pairs.the(c).data) : new_grid_fields_data()
+}
+
+fn grid_field_apply_effect(g: game.Game, e: ability_data.EffectDef, ctx: game_state.EffectCtx) {
+	let d = data_of(g)
+	if e.field<0||e.field>=len(d.defs) {
+		return
+	}
+	var at = ctx.point
+	if pools.alive(g.living, ctx.target_)&&pools.has(g.transform, ctx.target_) {
+		at = g.transform.data[pools.row(g.transform, ctx.target_)].pos
+	}
+	let layer = grid_field_layer_for(d, e.field, ctx.owner)
+	if layer<0 {
+		return
+	}
+	let v = outside.grid_field_data_raw(d.defs[e.field], e.field_amount*ctx.scale)
+	let mode = e.field_op==0 ? 1 : (e.field_op==1 ? 0 : 2)
+	grid_field_fill_circle(g, e.field, at.x, at.z, e.radius, layer, v, mode)
+}
+
+fn grid_field_reveal(g: game.Game, see: (fn(int, int))?) {
+	let d = data_of(g)
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	let np = sides.slots(g)
+	for fi in 0..len(d.defs) {
+		for e in d.defs[fi].effects {
+			if e.kind!=grid_field_data.FieldEffectKind.Reveal {
+				continue
+			}
+			let res = d.defs[fi].resolution
+			let w = pairs.the(st).fields[fi].w
+			let cells2 = cells(pairs.the(st).fields[fi])
+			let to_all = e.all_||!d.defs[fi].per_player
+			for i in outside.map_fields_field_cells(board_of(d, fi, pairs.the(st).fields[fi]), e.above, !to_all) {
+				let layer = i/cells2
+				let x = i%cells2%w*res
+				let y = i%cells2/w*res
+				if !to_all&&layer<1 {
+					continue
+				}
+				for my in y..min(d.map_h, y+res) {
+					for mx in x..min(d.map_w, x+res) {
+						for p in (to_all ? 1 : layer)..(to_all ? np : layer+1) {
+							let does = pairs.the(see)
+							does(p, my*d.map_w+mx)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+fn grid_field_vision_blockers(g: game.Game, raise: (fn(int, int, long))?) {
+	let d = data_of(g)
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	for fi in 0..len(d.defs) {
+		for e in d.defs[fi].effects {
+			if e.kind!=grid_field_data.FieldEffectKind.BlockVision {
+				continue
+			}
+			let res = d.defs[fi].resolution
+			let w = pairs.the(st).fields[fi].w
+			let hgt = num.steps(e.height)*64>>fixed.Q16_FRAC_BITS
+			for cell in outside.map_fields_field_cells(board_of(d, fi, pairs.the(st).fields[fi]), e.above, false) {
+				let x = cell%w*res
+				let y = cell/w*res
+				for my in y..min(d.map_h, y+res) {
+					for mx in x..min(d.map_w, x+res) {
+						let does = pairs.the(raise)
+						does(mx, my, hgt)
+					}
+				}
+			}
+		}
+	}
+}
+
+fn grid_field_speed_mul(g: game.Game, pos: vec.V3, owner: int) -> num.Num {
+	let d = data_of(g)
+	var mul = num.of(1)
+	let st = grid_field_store(g)
+	if st==none {
+		return mul
+	}
+	for fi in 0..len(d.defs) {
+		for e in d.defs[fi].effects {
+			if e.kind!=grid_field_data.FieldEffectKind.Speed {
+				continue
+			}
+			let cx: [int] = [0]
+			let cz: [int] = [0]
+			if !grid_field_cell_of(d, fi, pos.x, pos.z, cx, cz) {
+				continue
+			}
+			let f = pairs.the(st).fields[fi]
+			if field_value_for(g, f, d.defs[fi], e, cz[0]*f.w+cx[0], owner)>=e.above {
+				mul = mul*e.mul
+			}
+		}
+	}
+	return mul
+}
+
+fn grid_field_layers(d: GridFieldsData, field: int) -> int {
+	return field>=0&&field<len(d.layer_count) ? d.layer_count[field] : 0
+}
+
+fn grid_field_layer_for(d: GridFieldsData, field: int, owner: int) -> int {
+	if field<0||field>=len(d.defs) {
+		return -1
+	}
+	if !d.defs[field].per_player {
+		return 0
+	}
+	return owner>=1&&owner<grid_field_layers(d, field) ? owner : -1
+}
+
+fn grid_field_fill_rect(g: game.Game, field: int, from_cx0: int, from_cz0: int, from_cx1: int, from_cz1: int, layer: int, v: int, mode: int) -> int {
+	var cx0 = from_cx0
+	var cz0 = from_cz0
+	var cx1 = from_cx1
+	var cz1 = from_cz1
+	if cx0>cx1 {
+		let kept = cx0
+		cx0 = cx1
+		cx1 = kept
+	}
+	if cz0>cz1 {
+		let kept = cz0
+		cz0 = cz1
+		cz1 = kept
+	}
+	return field_change(g, field, b => outside.map_fields_field_box(b, cx0, cz0, cx1, cz1, layer, v, mode))
+}
+
+// Calls fill(board) with a field that exists and tells the game what it did.
+fn field_change(g: game.Game, field: int, fill: fn(map_fields.FieldBoard) -> map_fields.FieldChanges) -> int {
+	let st = grid_field_store(g)
+	if st==none||field<0||field>=len(pairs.the(st).fields) {
+		return 0
+	}
+	let d = data_of(g)
+	let hooks = hooks_of(d, field)
+	let board = board_of(d, field, pairs.the(st).fields[field])
+	board.hooks = hooks
+	return field_apply(g, field, field, fill(board))
+}
+
+fn grid_field_fill_circle(g: game.Game, field: int, x: num.Num, z: num.Num, radius: num.Num, layer: int, v: int, mode: int) -> int {
+	let d = data_of(g)
+	let cx: [int] = [0]
+	let cz: [int] = [0]
+	if field<0||field>=len(d.defs) {
+		return 0
+	}
+	if radius<=num.zero() {
+		return grid_field_cell_of(d, field, x, z, cx, cz) ? (grid_field_write(g, field, cx[0], cz[0], layer, v, mode) ? 1 : 0) : 0
+	}
+	return field_change(g, field, b => outside.map_fields_field_circle(b, x, z, radius, d.defs[field].resolution, layer, v, mode))
+}
+
+fn _step(g: game.Game, cx: int, cz: int, layer: int, v: int, mode: int, b: map_fields.FieldBoard) -> map_fields.FieldChanges {
+	if cx<0||cz<0||cx>=b.w||cz>=b.h||layer<0||layer>=b.layers {
+		return map_fields.field_changes_with([])
+	}
+	return outside.map_fields_field_write(b, (layer*b.h+cz)*b.w+cx, v, mode)
+}
+
+fn grid_field_write(g: game.Game, field: int, cx: int, cz: int, layer: int, v: int, mode: int) -> bool {
+	return field_change(g, field, p1 => _step(g, cx, cz, layer, v, mode, p1))!=0
+}
+
+fn grid_field_get(g: game.Game, field: int, cx: int, cz: int, layer: int) -> int {
+	let d = data_of(g)
+	let st = grid_field_store(g)
+	if st==none||field<0||field>=len(pairs.the(st).fields) {
+		return 0
+	}
+	let f = pairs.the(st).fields[field]
+	if cx<0||cz<0||cx>=f.w||cz>=f.h||layer<0||layer>=f.layers {
+		return d.defs[field].def
+	}
+	return f.v[layer*cells(f)+cz*f.w+cx]
+}
+
+fn grid_field_center_of(d: GridFieldsData, field: int, cx: int, cz: int) -> vec.V3 {
+	let res = field>=0&&field<len(d.defs) ? d.defs[field].resolution : 1
+	return vec.V3 { x: num.of(cx*res)+num.ratio(res, 2), y: num.zero(), z: num.of(cz*res)+num.ratio(res, 2) }
+}
+
+fn grid_field_cell_of(d: GridFieldsData, field: int, x: num.Num, z: num.Num, cx: [int], cz: [int]) -> bool {
+	if field<0||field>=len(d.defs) {
+		return false
+	}
+	let res = d.defs[field].resolution
+	let mx = num.floored(x)
+	let mz = num.floored(z)
+	cx[0] = int(mx>=0 ? mx/res : long(-1))
+	cz[0] = int(mz>=0 ? mz/res : long(-1))
+	let fw = (d.map_w+res-1)/res
+	let fh = (d.map_h+res-1)/res
+	return mx>=0&&mz>=0&&cx[0]<fw&&cz[0]<fh
+}
+
+fn grid_field_store(g: game.Game) -> GridFieldStore? {
+	return g.grid_field_store
+}
+
+fn grid_field_cells_visited(g: game.Game) -> u64 {
+	return scratch_of(g).cells_visited
+}
+
+fn grid_field_set_spread_scale(g: game.Game, field: int, scale: num.Num) {
+	let c = g.grid_fields_config
+	if c==none||pairs.the(c).data==none||field<0 {
+		return
+	}
+	let sc = pairs.the(pairs.the(c).data).spread_scale
+	if len(sc)<=field {
+		pairs.resize(sc, field+1, 65536)
+	}
+	sc[field] = num.floored(num.within(scale, num.zero(), num.of(1))*num.of(65536))
+	// scale 0..1 as a Q16 fraction
+}
+
+fn grid_field_add_hook(g: game.Game, field: int, value_: int, fall: bool) -> int {
+	let c = g.grid_fields_config
+	if c==none||pairs.the(c).data==none {
+		return -1
+	}
+	let d = pairs.the(pairs.the(c).data)
+	if field<0||field>=len(d.defs) {
+		return -1
+	}
+	push(d.hooks, GridFieldHook { field: field, value_: value_, fall: fall })
+	push(d.hooks_of[field], len(d.hooks)-1)
+	return len(d.hooks)-1
+}
+
+fn tick_grid_fields(g: game.Game) {
+	let d = data_of(g)
+	if len(d.defs)==0 {
+		return
+	}
+	field_emit(g)
+	let tick = g.tick
+	for fi in 0..len(d.defs) {
+		for i in 0..len(d.defs[fi].kernels) {
+			let k = d.defs[fi].kernels[i]
+			if tick>=k.phase&&(tick-k.phase&4294967295)%k.period==0 {
+				field_run_kernel(g, fi, i)
+			}
+		}
+	}
+	field_effects(g)
+}
+
+fn grid_field_find(d: GridFieldsData, id: str) -> int {
+	for i in 0..len(d.defs) {
+		if d.defs[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn grid_fields_data(g: game.Game) -> GridFieldsData? {
+	let c = g.grid_fields_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(c).data : none
+}
+
+fn new_crossing() -> Crossing {
+	return Crossing {
+		hook: 0,
+		layer: 0,
+		cell: 0,
+		value_: 0
+	}
+}
+
+// run-length encoding of int32 cells (most cells repeat their neighbour)
+fn io_run(a: archive.Archive, v: [int], expect: int) {
+	var n: long = len(v)
+	n = archive.half(a, n)
+	if a.writing {
+		let runs = outside.map_fields_field_runs(v)
+		// the same bytes at once
+		var i = 0
+		while i<len(runs) {
+			var run: long = runs[i]
+			var val = runs[i+1]
+			run = archive.half(a, run)
+			val = archive.signed(a, val, 4)
+			i += 2
+		}
+		return
+	}
+	if n!=expect {
+		archive.fail(a)
+		return
+	}
+	var i = 0
+	while i<n&&a.ok {
+		var run: long = 0
+		var val = 0
+		run = archive.half(a, run)
+		val = archive.signed(a, val, 4)
+		if run==0||i+run>n {
+			archive.fail(a)
+			return
+		}
+		pairs.fill_part(v, i, i+run, val)
+		i += int(run)
+	}
+}
+
+fn io_grid_fields(g: game.Game, a: archive.Archive) {
+	let d = data_of(g)
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	var nf: long = len(pairs.the(st).fields)
+	nf = archive.half(a, nf)
+	if !a.writing&&nf!=len(pairs.the(st).fields) {
+		archive.fail(a)
+		return
+	}
+	var fi = 0
+	while fi<len(pairs.the(st).fields)&&a.ok {
+		let f = pairs.the(st).fields[fi]
+		io_run(a, f.v, len(f.v))
+		let blk: [int] = map(f.block_on, x => x)
+		io_run(a, blk, len(f.block_on))
+		if !a.writing {
+			for i in 0..len(f.block_on) {
+				f.block_on[i] = blk[i]!=0 ? 1 : 0
+			}
+			outside.map_fields_field_count(board_of(d, fi, f))
+			pairs.fill(f.hash_dirty, 1)
+			f.version += 1
+		}
+		fi += 1
+	}
+	let nc = archive.count(a, len(pairs.the(st).crossings), 14)
+	if !a.writing {
+		pairs.assign_with(pairs.the(st).crossings, int(nc), () => new_crossing())
+	}
+	for c in pairs.the(st).crossings {
+		c.hook = archive.small(a, c.hook, 2)
+		c.layer = archive.small(a, c.layer, 1)
+		c.cell = archive.signed(a, c.cell, 4)
+		c.value_ = archive.signed(a, c.value_, 4)
+	}
+}
+
+fn hash_grid_fields(g: game.Game, h: digest.Hasher) {
+	let st = grid_field_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, len(pairs.the(st).fields))
+	for f in pairs.the(st).fields {
+		for c in 0..f.cw*f.ch {
+			if f.hash_dirty[c]!=0 {
+				let ch = digest.new_hasher()
+				let x0 = c%f.cw*FIELD_CHUNK
+				let y0 = c/f.cw*FIELD_CHUNK
+				for l in 0..f.layers {
+					for y in y0..min(f.h, y0+FIELD_CHUNK) {
+						digest.whole(ch, f.v, l*cells(f)+y*f.w+x0, min(FIELD_CHUNK, f.w-x0))
+					}
+				}
+				f.chunk_hash[c] = unchecked(u64(ch.at))
+				f.hash_dirty[c] = 0
+			}
+			digest.wide(h, unchecked(long(f.chunk_hash[c])))
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).crossings))
+	for c in pairs.the(st).crossings {
+		digest.narrow(h, c.hook)
+		digest.narrow(h, c.layer)
+		digest.signed_narrow(h, c.cell)
+		digest.signed_narrow(h, c.value_)
+	}
+}

@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - 'engine/gfx/PendingProgramBind.h'
-      - 'engine/gfx/gl/GfxGL.cpp'
+      - 'engine/gfx/gl/fledge/**'
       - 'apps/client/ClientLoading.cpp'
       - 'tests/render/web_loading_shader_budget.cpp'
       - '.github/workflows/web-loading-shader-budget.yml'

@@ -21,11 +21,12 @@
 // Unknown keys are ignored; a reference that matches nothing is reported once and skipped.
 // The host (Bench) applies levels: static grid lights (LightSystem::updateStaticLightGrid), the
 // dynamic light list, dynamic GI light intensities, emissive strengths and the rocker node.
+// The rules are in engine/fledge/bench_switches.fdg.
 #pragma once
 #include "engine/data/Json.h"
+#include "engine/render/fledge/BenchWalk.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -48,75 +49,33 @@ struct WalkSwitches {
     int targeted=-1;
     std::vector<std::string> warnings;
 
-    static bool vec(const Json& j,render::float3& out) {
-        if(!j.isArray()||j.size()!=3)return false;
-        render::float3 v{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())};
-        if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return false;
-        out=v;return true;
-    }
-    static const Json& first(const Json& j,std::initializer_list<const char*> keys) {
-        for(const char* k:keys)if(j.has(k))return j[k];
-        return j["\x01none"];
-    }
     // `pointLights`: the scene's recipe lights; recipe light k is host light `firstRecipeLight + k`.
     void load(const Json& walk,const Json& pointLights,size_t firstRecipeLight,size_t hostLights) {
-        items.clear();warnings.clear();targeted=-1;
-        const float r=float(walk["switchReach"].toDouble(1.5));if(std::isfinite(r)&&r>.2f&&r<10)reach=r;
-        const float f=float(walk["switchFadeSeconds"].toDouble(.3));if(std::isfinite(f)&&f>=0&&f<10)fadeSeconds=f;
-        const auto& list=walk["switches"];
-        if(!list.isArray())return;
-        for(const auto& j:list.items()) {
-            if(!j.isObject())continue;
-            WalkSwitch s;s.id=j.getStr("id","switch"+std::to_string(items.size()+1));s.label=j.getStr("label");
-            if(!vec(first(j,{"position","pos"}),s.position)){warnings.push_back("switch "+s.id+": no position, skipped");continue;}
-            if(vec(j["normal"],s.normal)&&render::dot(s.normal,s.normal)>1e-8f)s.normal=render::normalize(s.normal);else s.normal={};
-            for(const auto& ref:first(j,{"lights","pointLights"}).items()) {
-                long index=-1;
-                if(ref.isNumber())index=long(ref.toDouble(-1));
-                else if(ref.isString())for(size_t k=0;k<pointLights.size();++k){
-                    const auto& p=pointLights[k];
-                    if(p.getStr("id")==ref.str()||p.getStr("name")==ref.str()){index=long(k);break;}
-                }
-                if(index<0||size_t(index)>=pointLights.size()||firstRecipeLight+size_t(index)>=hostLights){
-                    warnings.push_back("switch "+s.id+": light "+ref.dump()+" not found");continue;}
-                s.lights.push_back(firstRecipeLight+size_t(index));
-            }
-            for(const auto& m:first(j,{"emissive","emissiveMaterials","materials"}).items()) {
-                if(m.isString())s.emissive.push_back({"","",m.str()});
-                else if(m.isObject()&&(m.has("node")||m.has("material")))s.emissive.push_back({m.getStr("model"),m.getStr("node"),m.getStr("material")});
-            }
-            s.emissiveOff=std::clamp(float(j["emissiveOff"].toDouble(0)),0.f,1.f);
-            s.rocker=j.getStr("rocker","SwitchRocker_"+s.id);
-            const float deg=float(j["rockerDegrees"].toDouble(12));if(std::isfinite(deg)&&std::abs(deg)<=90)s.rockerDegrees=deg;
-            s.on=j.has("on")?j["on"].boolean(true):j["initiallyOn"].boolean(true);s.level=s.on?1.f:0.f;
+        targeted=-1;
+        auto said=fledge::benchSwitches(walk.dump(-1),pointLights.dump(-1),firstRecipeLight,hostLights,reach,fadeSeconds);
+        reach=said.reach;fadeSeconds=said.seconds;warnings=std::move(said.warnings);
+        items.clear();
+        for(auto& k:said.list) {
+            WalkSwitch s{std::move(k.id),std::move(k.label),std::move(k.rocker),k.place,k.facing,std::move(k.lights),{},k.off,k.degrees,k.on,k.on?1.f:0.f};
+            for(auto& p:k.parts)s.emissive.push_back({std::move(p.model),std::move(p.node),std::move(p.material)});
             items.push_back(std::move(s));
         }
         for(const auto& w:warnings)std::fprintf(stderr,"walk: %s\n",w.c_str());
     }
     // The switch the player looks at: within reach, near the view centre, from its front side.
     int pick(render::float3 eye,render::float3 forward) {
-        targeted=-1;float best=1e9f;
-        for(size_t i=0;i<items.size();++i) {
-            const auto d=items[i].position-eye;const float dist=std::sqrt(render::dot(d,d));
-            if(dist>reach||dist<1e-4f)continue;
-            const float aim=render::dot(d*(1.f/dist),forward);
-            if(aim<.94f)continue;                                   // about 20 degrees around the centre
-            if(render::dot(items[i].normal,items[i].normal)>0&&render::dot(items[i].normal,d)>0)continue;   // behind the wall
-            const float score=dist*(2.f-aim);
-            if(score<best){best=score;targeted=int(i);}
-        }
-        return targeted;
+        std::vector<float> rows;rows.reserve(items.size()*6);
+        for(const auto& s:items)rows.insert(rows.end(),{s.position.x,s.position.y,s.position.z,s.normal.x,s.normal.y,s.normal.z});
+        return targeted=fledge::benchSwitchPick(rows,eye,forward,reach);
     }
     bool toggle(int i){if(i<0||size_t(i)>=items.size())return false;items[size_t(i)].on=!items[size_t(i)].on;return true;}
     // Advances the fades; returns true when any level changed.
     bool update(double dt) {
-        bool changed=false;
-        const float step=fadeSeconds>0?float(std::max(0.0,dt))/fadeSeconds:1.f;
-        for(auto& s:items) {
-            const float goal=s.on?1.f:0.f;if(s.level==goal)continue;
-            s.level=goal>s.level?std::min(goal,s.level+step):std::max(goal,s.level-step);changed=true;
-        }
-        return changed;
+        std::vector<float> levels;std::vector<uint8_t> on;
+        for(const auto& s:items){levels.push_back(s.level);on.push_back(s.on);}
+        if(!fledge::benchSwitchFade(levels,on,fadeSeconds,dt))return false;
+        for(size_t i=0;i<items.size();++i)items[i].level=levels[i];
+        return true;
     }
     // Brightness factor of host light `light`: the lowest level of the switches that own it (1: none).
     float lightLevel(size_t light,bool target=false) const {

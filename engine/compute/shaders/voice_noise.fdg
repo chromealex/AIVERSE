@@ -1,0 +1,33 @@
+// How much of each band of a voice to let through so that the noise goes away (engine/voice/Denoise.h).
+
+struct Params {
+	shape: vec4 // the least that stays, how much the last frame counts, how smooth the power is, how fast the noise may grow
+	strength: vec4 // how much noise is taken for noise
+	info: uvec4 // bands, frames
+}
+
+// state: {noise, smooth power, the last gain, the last ratio of power to noise} of a band. An invocation takes one band.
+@compute(64)
+fn gains(@builtin(global_invocation_id) id: uvec3, state: [vec4], powers, out: [float], params: Params) {
+	let i = id.x
+	let bands = params.info.x
+	if i>=bands { return }
+	let shape = params.shape
+	let old = state[i]
+	var noise = old.x
+	var smooth = old.y
+	var gain = old.z
+	var ratio = old.w
+	for frame in 0..int(params.info.y) {
+		let k = u32(frame)*bands+i
+		let power = powers[k]
+		smooth = shape.z*smooth+(1.0-shape.z)*power
+		if smooth<noise { noise = smooth } else { noise = noise*shape.w }
+		let now = min(power/max(noise*params.strength.x, 1e-12), 1e4)
+		let clean = shape.y*gain*gain*ratio+(1.0-shape.y)*max(now-1.0, 0.0)
+		gain = max(clean/(1.0+clean), shape.x)
+		ratio = now
+		out[k] = gain
+	}
+	state[i] = vec4(noise, smooth, gain, ratio)
+}

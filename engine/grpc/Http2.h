@@ -1,6 +1,6 @@
 // Minimal HTTP/2 connection state machine (RFC 9113) for gRPC: framing, SETTINGS, flow control,
 // HPACK, PING, RST_STREAM, GOAWAY. No server push, no priorities. Used by the client transport
-// and the in-process test server (role = server).
+// and the in-process test server (role = server). The code is Fledge (engine/fledge/grpc_link.fdg).
 #pragma once
 #include "Hpack.h"
 #include <cstdint>
@@ -34,7 +34,7 @@ class Connection {
     bool receive(std::string &inbox, std::string &out);
 
     uint32_t newStreamId(); // client: 1, 3, 5, ...
-    bool canOpenStream() const { return openStreams_ < peerMaxStreams_; }
+    bool canOpenStream() const { return link_.open < link_.mostOpen; }
     void sendHeaders(uint32_t sid, const hpack::HeaderList &headers, bool endStream, std::string &out);
     // Queues DATA; flow-controlled. Pending bytes are written as windows open (receive / flush).
     void sendData(uint32_t sid, std::string_view data, bool endStream, std::string &out);
@@ -44,47 +44,35 @@ class Connection {
     void flush(std::string &out);
     bool streamPending(uint32_t sid) const; // queued DATA not yet sent
     const std::string &error() const { return error_; }
-    bool goawayReceived() const { return goawayReceived_; }
+    bool goawayReceived() const { return link_.leaving; }
 
   private:
-    struct Stream {
-        int64_t sendWindow = 65535;
-        uint32_t recvConsumed = 0;
-        std::string pending;
-        bool endQueued = false;
-        bool localClosed = false;
-        bool remoteClosed = false;
+    // Laid out as in grpc_link.fdg, which changes them in place.
+    struct Link {
+        int64_t window, firstWindow, taken, next, last, mostOpen, reading;
+        int32_t mostFrame, open, heads;
+        bool client, greeted, headsLast, leaving;
     };
-    bool fail(uint32_t code, std::string why, std::string &out);
-    void frame(std::string &out, uint8_t type, uint8_t flags, uint32_t sid, std::string_view payload) const;
-    void windowUpdate(std::string &out, uint32_t sid, uint32_t inc) const;
-    bool onFrame(uint8_t type, uint8_t flags, uint32_t sid, std::string_view p, std::string &out);
-    bool onSettings(uint8_t flags, std::string_view p, std::string &out);
-    void closeHalf(uint32_t sid, bool local);
-    Stream *find(uint32_t sid);
+    struct Stream {
+        int64_t id, window, taken, waits;
+        bool ends, saidAll, heardAll;
+    };
+    struct Waiting {
+        std::string bytes; // from `at` on not sent yet
+        size_t at = 0;
+    };
+    bool fail(int fault, std::string &out);
+    // Writes what may be sent now. `fresh`: bytes of stream `sid` that are not in waiting_ yet; they go there if they have to wait.
+    void send(uint32_t sid, std::string_view fresh, std::string &out);
+    void makeRoom();
 
-    bool client_;
     Handler *handler_;
-    bool prefaceSeen_;
+    Link link_;
+    std::vector<Stream> streams_; // the first link_.open of them, in the order of their numbers
+    std::map<uint32_t, Waiting> waiting_;
     hpack::Decoder decoder_;
-    hpack::Encoder encoder_;
-    std::map<uint32_t, Stream> streams_;
-    uint32_t nextSid_;
-    uint32_t lastPeerSid_ = 0;
-    uint32_t openStreams_ = 0;
-    uint32_t peerMaxStreams_ = 100;
-    uint32_t peerMaxFrame_ = 16384;
-    int64_t peerInitialWindow_ = 65535;
-    int64_t connSendWindow_ = 65535;
-    uint32_t connRecvConsumed_ = 0;
-    uint32_t headerSid_ = 0; // HEADERS awaiting CONTINUATION
-    bool headerEndStream_ = false;
     std::string headerBlock_;
-    bool goawayReceived_ = false;
     std::string error_;
 };
-
-constexpr uint32_t kOurInitialWindow = 1u << 20; // per stream
-constexpr uint32_t kOurConnWindow = 16u << 20;
 
 } // namespace nemi::grpc::h2

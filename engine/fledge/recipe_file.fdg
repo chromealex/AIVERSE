@@ -1,0 +1,321 @@
+// Reads what a building with rooms or a bridge is asked to be, and the numbers of a house from boxes.
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use house_kit
+use house_rooms
+use house_usual as usual
+use math
+
+const _MOST = 1000000.0
+
+fn _number(r: kit.Reader, v: doc.At, path: str) -> f32 {
+	let x = doc.number(r.doc, v)
+	if !kit.is_number(r, v) { kit.say(r, path+": expected number") }
+	else if !(abs(x)<=_MOST) { kit.say(r, path+": invalid finite number") }
+	return f32(x)
+}
+
+fn _size(r: kit.Reader, p: kit.Place, key: str, now: f32) -> f32 {
+	let v = kit.at(p, key)
+	if v.row<0 { return now }
+	let x = doc.number(r.doc, v)
+	return kit.is_number(r, v)&&abs(x)<=_MOST ? f32(x) : _number(r, v, p.path+"."+key)
+}
+
+fn _whole(r: kit.Reader, p: kit.Place, key: str, now: int, low, high: f64, fault: str) -> int {
+	let v = kit.at(p, key)
+	if v.row<0 { return now }
+	let x = doc.number(r.doc, v)
+	return kit.is_number(r, v)&&x>=low&&x<=high&&floor(x)==x ? int(x) : kit.whole(r, v, low, high, p.path+"."+key+": "+fault)
+}
+
+fn _three(r: kit.Reader, p: kit.Place, key: str) -> vec3 {
+	let v = kit.at(p, key)
+	let list = doc.list_of(r.doc, v)
+	if len(list)!=3 {
+		kit.say(r, p.path+": expected XYZ bounds")
+		return vec3(0.0, 0.0, 0.0)
+	}
+	let path = p.path+"."+key
+	return vec3(_number(r, list[0], path), _number(r, list[1], path), _number(r, list[2], path))
+}
+
+// The items of a list with at most `most` of them.
+fn _few(r: kit.Reader, v: doc.At, most: int, fault: str) -> [doc.At] {
+	if kit.kind(r, v)==data.LIST&&doc.size_of(r.doc, v)<=most { return doc.list_of(r.doc, v) }
+	kit.say(r, fault)
+	return []
+}
+
+// Rows of a plan, a letter for each cell.
+fn _plan(r: kit.Reader, list: [doc.At], fault: str) -> [str] {
+	let out: [str] = []
+	for v in list {
+		let row = kit.word(r, v)
+		if !kit.is_text(r, v)||len(row)>6 { kit.say(r, fault) }
+		push(out, row)
+	}
+	return out
+}
+
+fn _damage(r: kit.Reader, j: kit.Place, out: [house_kit.BuildingDamageZone]) {
+	if !kit.has(j, "damageZones") { return }
+	let path = j.path+".damageZones"
+	for v in _few(r, kit.at(j, "damageZones"), 16, path+": expected up to sixteen zones") {
+		let o = kit.place(r, v, path, [])
+		let kind = find(["wall", "window", "roof"], kit.word(r, kit.at(o, "kind")))
+		if kind<0 { kit.say(r, path+": unknown target") }
+		push(out, house_kit.BuildingDamageZone { kind: [house_kit.BuildingDamageKind.Wall, house_kit.BuildingDamageKind.Window, house_kit.BuildingDamageKind.Roof][max(kind, 0)], minimum: _three(r, o, "minimum"), maximum: _three(r, o, "maximum") })
+	}
+}
+
+fn _uses() -> [house_kit.BuildingRoomUse] = [house_kit.BuildingRoomUse.Lounge, house_kit.BuildingRoomUse.Bedroom, house_kit.BuildingRoomUse.Kitchen, house_kit.BuildingRoomUse.Office, house_kit.BuildingRoomUse.Meeting, house_kit.BuildingRoomUse.Workshop, house_kit.BuildingRoomUse.Storage, house_kit.BuildingRoomUse.Retail, house_kit.BuildingRoomUse.Circulation, house_kit.BuildingRoomUse.Empty]
+
+// 1 or 0, -1 where the building decides.
+fn _maybe(r: kit.Reader, o: kit.Place, key: str) -> int {
+	let v = kit.at(o, key)
+	if v.row<0 { return -1 }
+	if kit.kind(r, v)!=data.TRUTH { kit.say(r, o.path+": expected boolean") }
+	return doc.flag(r.doc, v, false) ? 1 : 0
+}
+
+fn _rooms(r: kit.Reader, j: kit.Place, out: [house_kit.BuildingRoomUseOverride]) {
+	if !kit.has(j, "roomUses") { return }
+	let path = j.path+".roomUses"
+	for v in _few(r, kit.at(j, "roomUses"), 128, path+": expected bounded array") {
+		let o = kit.place(r, v, path, [])
+		var room = usual.building_room_use_override()
+		let cell = path+": invalid cell index"
+		room.floor_ = kit.whole(r, kit.at(o, "floor"), 0.0, 7.0, cell)
+		room.x = kit.whole(r, kit.at(o, "x"), 0.0, 7.0, cell)
+		room.z = kit.whole(r, kit.at(o, "z"), 0.0, 7.0, cell)
+		room.override_use = false
+		if kit.has(o, "use") {
+			let used = kit.at(o, "use")
+			if !kit.is_text(r, used) { kit.say(r, path+": use must be a string") }
+			let name = kit.word(r, used)
+			room.override_use = name!="auto"
+			if room.override_use {
+				let found = find(["lounge", "bedroom", "kitchen", "office", "meeting", "workshop", "storage", "retail", "circulation", "empty"], name)
+				if found<0 { kit.say(r, path+": unknown room use") }
+				room.use_ = _uses()[max(found, 0)]
+			}
+		}
+		if kit.has(o, "furnitureDensity") { room.furniture_density = kit.whole(r, kit.at(o, "furnitureDensity"), 0.0, 4.0, path+": invalid furniture density") }
+		room.lighting = _maybe(r, o, "lighting")
+		room.decor = _maybe(r, o, "decor")
+		push(out, room)
+	}
+}
+
+// What a gate, stairs or another part is without numbers in the file: `kind` is its place in _parts.
+fn _usual_part(kind: int) -> house_kit.BuildingFeature {
+	let f = usual.building_feature()
+	f.kind = [house_kit.BuildingFeatureKind.LargeGate, house_kit.BuildingFeatureKind.SmallGate, house_kit.BuildingFeatureKind.PersonnelDoor, house_kit.BuildingFeatureKind.SlidingRoof, house_kit.BuildingFeatureKind.Window, house_kit.BuildingFeatureKind.Stairs, house_kit.BuildingFeatureKind.Elevator, house_kit.BuildingFeatureKind.FireEscape, house_kit.BuildingFeatureKind.Ladder][kind]
+	f.width = [f32(5.0), 2.6, f.width, 4.0, 1.6, 2.6, 2.0, 4.2, 0.52][kind]
+	f.height = [f32(4.5), 2.8, f.height, f.height, 1.1, 0.0, 0.0, 0.0, 0.0][kind]
+	f.depth = [f.depth, f.depth, f.depth, 4.0, f.depth, 6.6, 2.0, 1.35, 0.35][kind]
+	if kind==4 { f.sill = 0.9 }
+	return f
+}
+
+fn _part(r: kit.Reader, v: doc.At, path: str) -> house_kit.BuildingFeature {
+	let o = kit.place(r, v, "", [])
+	if kit.kind(r, v)!=data.OBJECT||!kit.is_text(r, kit.at(o, "kind")) {
+		r.wrong = r.wrong==""||r.wrong==": expected object" ? path+".kind: expected feature kind" : r.wrong
+		return usual.building_feature()
+	}
+	o.path = path
+	let name = kit.word(r, kit.at(o, "kind"))
+	let kind = find(["large-gate", "small-gate", "personnel-door", "sliding-roof", "window", "stairs", "elevator", "fire-escape", "ladder"], name)
+	if kind<0 { kit.say(r, path+".kind: unknown building property '"+name+"'") }
+	let f = _usual_part(max(kind, 0))
+	if kit.has(o, "stairKind") { f.stair_kind = [house_kit.BuildingStairKind.Switchback, house_kit.BuildingStairKind.PublicU, house_kit.BuildingStairKind.Straight, house_kit.BuildingStairKind.Spiral][kit.choice(r, o, "stairKind", ["switchback", "public-u", "straight", "spiral"], 0, "expected switchback, public-u, straight or spiral")] }
+	if kit.has(o, "stairMaterial") {
+		let at = kit.choice(r, o, "stairMaterial", ["rc", "steel", "timber", "stone", "concrete", "wood"], 0, "expected rc, steel, timber or stone")
+		f.stair_material = [house_kit.BuildingStairMaterial.Concrete, house_kit.BuildingStairMaterial.Steel, house_kit.BuildingStairMaterial.Timber, house_kit.BuildingStairMaterial.Stone, house_kit.BuildingStairMaterial.Concrete, house_kit.BuildingStairMaterial.Timber][at]
+	}
+	if kit.has(o, "shaftKind") { f.shaft_kind = [house_kit.BuildingElevatorShaftKind.Open, house_kit.BuildingElevatorShaftKind.Concrete, house_kit.BuildingElevatorShaftKind.SteelFrame, house_kit.BuildingElevatorShaftKind.Glass][kit.choice(r, o, "shaftKind", ["open", "concrete", "steel-frame", "glass"], 0, "expected open, concrete, steel-frame or glass")] }
+	f.safety_cage = kit.flag(r, o, "safetyCage", f.safety_cage)
+	f.roof_access = kit.flag(r, o, "roofAccess", f.roof_access)
+	f.landing_depth = _size(r, o, "landingDepth", f.landing_depth)
+	if kit.has(o, "side") {
+		if !kit.is_text(r, kit.at(o, "side")) { kit.say(r, path+".side: expected string") }
+		f.side = [house_kit.BuildingFeatureSide.Front, house_kit.BuildingFeatureSide.Back, house_kit.BuildingFeatureSide.Left, house_kit.BuildingFeatureSide.Right][kit.choice(r, o, "side", ["front", "back", "left", "right"], 0, "expected front, back, left or right")]
+	}
+	f.balcony_depth = _size(r, o, "balconyDepth", f.balcony_depth)
+	if kit.has(o, "balconySupport") { f.balcony_support = [house_kit.BuildingBalconySupport.Cantilever, house_kit.BuildingBalconySupport.Columns][kit.choice(r, o, "balconySupport", ["cantilever", "columns"], 0, "expected cantilever or columns")] }
+	f.wall_line = _whole(r, o, "wallLine", f.wall_line, -1.0, 6.0, "expected integer -1..6")
+	if kit.has(o, "count") {
+		_size(r, o, "count", 1.0)
+		f.count_ = _whole(r, o, "count", 1, 1.0, 8.0, "expected integer 1..8")
+	}
+	f.width = _size(r, o, "width", f.width)
+	f.height = _size(r, o, "height", f.height)
+	f.depth = _size(r, o, "depth", f.depth)
+	f.open = _size(r, o, "open", f.open)
+	f.position = _size(r, o, "position", f.position)
+	f.position_z = _size(r, o, "positionZ", f.position_z)
+	f.spacing = _size(r, o, "spacing", f.spacing)
+	f.sill = _size(r, o, "sill", f.sill)
+	f.operable = kit.flag(r, o, "operable", f.operable)
+	f.floor_ = _whole(r, o, "floor", f.floor_, 0.0, 7.0, "expected integer 0..7")
+	return f
+}
+
+fn rooms(d: doc.Doc, path: str) -> house_kit.FunctionalBuildingRecipe! {
+	let r = kit.reader(d, false)
+	let j = kit.place(r, doc.At { row: 0 }, path, [])
+	let b = usual.functional_building_recipe()
+	b.width = _size(r, j, "width", b.width)
+	b.height = _size(r, j, "height", b.height)
+	b.depth = _size(r, j, "depth", b.depth)
+	b.roof_rise = _size(r, j, "roofRise", b.roof_rise)
+	if kit.has(j, "roofProfile") {
+		if !kit.is_text(r, kit.at(j, "roofProfile")) { kit.say(r, path+".roofProfile: expected string") }
+		b.roof_profile = [house_kit.FunctionalRoofProfile.Flat, house_kit.FunctionalRoofProfile.Gable, house_kit.FunctionalRoofProfile.Shed, house_kit.FunctionalRoofProfile.Barrel, house_kit.FunctionalRoofProfile.Hip, house_kit.FunctionalRoofProfile.Dome, house_kit.FunctionalRoofProfile.Terrace, house_kit.FunctionalRoofProfile.Pagoda][kit.choice(r, j, "roofProfile", ["flat", "gable", "shed", "barrel", "hip", "dome", "terrace", "pagoda"], 0, "unknown profile")]
+	}
+	if kit.has(j, "seed") {
+		if !kit.is_number(r, kit.at(j, "seed")) { kit.say(r, path+".seed: expected integer") }
+		b.seed = _whole(r, j, "seed", 0, 0.0, 2147483647.0, "expected integer from 0 to 2147483647")
+	}
+	b.floors = _whole(r, j, "floors", b.floors, 1.0, 8.0, "expected integer 1..8")
+	b.rooms_x = _whole(r, j, "roomsX", b.rooms_x, 1.0, 6.0, "expected integer 1..6")
+	b.rooms_z = _whole(r, j, "roomsZ", b.rooms_z, 1.0, 6.0, "expected integer 1..6")
+	b.interior_lighting = kit.flag(r, j, "interiorLighting", b.interior_lighting)
+	b.interior_decor = kit.flag(r, j, "interiorDecor", b.interior_decor)
+	if kit.has(j, "interiorProfile") { b.interior_profile = [house_kit.BuildingInteriorProfile.None, house_kit.BuildingInteriorProfile.Residential, house_kit.BuildingInteriorProfile.Office, house_kit.BuildingInteriorProfile.Industrial, house_kit.BuildingInteriorProfile.Commercial, house_kit.BuildingInteriorProfile.Mixed][kit.choice(r, j, "interiorProfile", ["none", "residential", "office", "industrial", "commercial", "mixed"], 0, "unknown profile")] }
+	b.furniture_density = _whole(r, j, "furnitureDensity", b.furniture_density, 0.0, 4.0, "expected integer 0..4")
+	_damage(r, j, b.damage_zones)
+	_rooms(r, j, b.room_uses)
+	if kit.has(j, "cornerChamfers") {
+		let cuts = kit.items(r, j, "cornerChamfers", 4, "four cut distances")
+		let at = path+".cornerChamfers"
+		if len(cuts)==4 { b.corner_chamfers = vec4(_number(r, cuts[0], at), _number(r, cuts[1], at), _number(r, cuts[2], at), _number(r, cuts[3], at)) }
+	}
+	b.walkable_setbacks = kit.flag(r, j, "walkableSetbacks", b.walkable_setbacks)
+	if kit.has(j, "floorFootprints") {
+		let at = path+".floorFootprints"
+		for mask in _few(r, kit.at(j, "floorFootprints"), 8, at+": expected up to eight masks") { push(b.floor_footprints, _plan(r, _few(r, mask, 6, at+": invalid mask"), at+": invalid row")) }
+	}
+	if kit.has(j, "footprint") { b.footprint = _plan(r, _few(r, kit.at(j, "footprint"), 6, path+".footprint: expected up to six binary rows"), path+".footprint: invalid row") }
+	b.pgs_exterior = kit.flag(r, j, "pgsExterior", b.pgs_exterior)
+	b.footing_depth = _size(r, j, "footingDepth", b.footing_depth)
+	if b.footing_depth<0.0||b.footing_depth>8.0 { kit.say(r, path+".footingDepth: expected 0..8") }
+	b.detail_mode = kit.choice(r, j, "detailMode", ["standard", "strata"], b.detail_mode, "expected standard or strata")
+	b.target_triangles = _whole(r, j, "targetTriangles", b.target_triangles, 0.0, 2000000.0, "expected integer 0..2000000")
+	if kit.has(j, "facadeSign") {
+		if !kit.is_text(r, kit.at(j, "facadeSign")) { kit.say(r, path+".facadeSign: expected string") }
+		b.facade_sign = kit.word(r, kit.at(j, "facadeSign"))
+	}
+	b.roof_parapet = kit.flag(r, j, "roofParapet", b.roof_parapet)
+	if kit.has(j, "features") {
+		let list = kit.items(r, j, "features", -1, "array")
+		for i in 0..len(list) { push(b.features, _part(r, list[i], path+$".features[{i}]")) }
+	}
+	if r.wrong!="" { fail(r.wrong) }
+	let fault = house_rooms.validate_functional_recipe(b)
+	if fault!="" { fail(path+": "+fault) }
+	return b
+}
+
+// By their places in the lists below.
+fn scheme(i: int) -> house_kit.BridgeScheme = [house_kit.BridgeScheme.Beam, house_kit.BridgeScheme.ContinuousBeam, house_kit.BridgeScheme.Cantilever, house_kit.BridgeScheme.Frame, house_kit.BridgeScheme.FrameSuspended, house_kit.BridgeScheme.ArchUnder, house_kit.BridgeScheme.ArchThrough, house_kit.BridgeScheme.TrussDeck, house_kit.BridgeScheme.TrussThrough, house_kit.BridgeScheme.CableStayed, house_kit.BridgeScheme.Suspension, house_kit.BridgeScheme.Combined, house_kit.BridgeScheme.MovableBascule, house_kit.BridgeScheme.MovableLift, house_kit.BridgeScheme.MovableSwing, house_kit.BridgeScheme.Pontoon][i]
+
+fn material(i: int) -> house_kit.BridgeMaterialSystem = [house_kit.BridgeMaterialSystem.Steel, house_kit.BridgeMaterialSystem.RcPrestressed, house_kit.BridgeMaterialSystem.RcPrecast, house_kit.BridgeMaterialSystem.StoneMasonry, house_kit.BridgeMaterialSystem.Timber][i]
+
+// The place of a name among the schemes of bridges, or -1.
+fn scheme_of(name: str) -> int = find(["beam", "continuous-beam", "cantilever", "frame", "frame-suspended", "arch-under", "arch-through", "truss-deck", "truss-through", "cable-stayed", "suspension", "combined", "movable-bascule", "movable-lift", "movable-swing", "pontoon"], name)
+
+// The same for materials, which have more than one name.
+fn material_of(name: str) -> int = find(["steel", "rc-prestressed", "rc-precast", "stone", "timber", "", "prestressed", "precast", "masonry", "wood", "", "", "", "stone-masonry"], name)
+
+fn _finite(r: kit.Reader, j: kit.Place, key: str, now: f32) -> f32 {
+	let v = kit.at(j, key)
+	if v.row<0 { return now }
+	let x = doc.number(r.doc, v)
+	if !kit.is_number(r, v)||x-x!=0.0 { kit.say(r, j.path+"."+key+": expected finite number") }
+	return f32(x)
+}
+
+fn _rounded(r: kit.Reader, j: kit.Place, key: str, most: f64) -> int = int(min(max(math.round(doc.number(r.doc, kit.at(j, key))), 0.0), most))
+
+fn bridge(d: doc.Doc, path: str) -> house_kit.BridgeSpec! {
+	let r = kit.reader(d, false)
+	let j = kit.place(r, doc.At { row: 0 }, path, [])
+	let b = usual.bridge_spec()
+	if kit.has(j, "scheme") {
+		let name = kit.word(r, kit.at(j, "scheme"))
+		let at = scheme_of(name)
+		if at<0 { kit.say(r, "Unknown bridge scheme: '"+name+"'") }
+		b.scheme = scheme(max(at, 0))
+	}
+	if kit.has(j, "material") {
+		let name = kit.word(r, kit.at(j, "material"))
+		let at = name=="" ? -1 : material_of(name)
+		if at<0 { kit.say(r, "Unknown bridge material system: '"+name+"'") }
+		b.material = material(max(at, 0)%5)
+	}
+	b.length = _finite(r, j, "length", b.length)
+	b.width = _finite(r, j, "width", b.width)
+	b.deck_height = _finite(r, j, "deckHeight", b.deck_height)
+	b.water_level = _finite(r, j, "waterLevel", b.water_level)
+	b.footing_depth = _finite(r, j, "footingDepth", b.footing_depth)
+	b.open_fraction = _finite(r, j, "openFraction", b.open_fraction)
+	b.lift_clearance = _finite(r, j, "liftClearance", b.lift_clearance)
+	if kit.has(j, "spans") { b.spans = _rounded(r, j, "spans", 12.0) }
+	if kit.is_number(r, kit.at(j, "seed")) { b.seed = long(min(max(doc.number(d, kit.at(j, "seed")), 0.0), 9.2e18)) }
+	b.sidewalks = doc.flag(d, kit.at(j, "sidewalks"), true)
+	b.street_lamps = doc.flag(d, kit.at(j, "streetLamps"), true)
+	if kit.has(j, "targetTriangles") { b.target_triangles = _rounded(r, j, "targetTriangles", 2000000.0) }
+	if kit.has(j, "detail") {
+		let at = find(["strata", "lod1", "lod2", "lod3"], kit.word(r, kit.at(j, "detail")))
+		b.detail = [house_kit.BuildingDetailMode.Standard, house_kit.BuildingDetailMode.Strata, house_kit.BuildingDetailMode.Lod1, house_kit.BuildingDetailMode.Lod2, house_kit.BuildingDetailMode.Lod3][at+1]
+	}
+	if r.wrong!="" { fail(r.wrong) }
+	return b
+}
+
+// The numbers of a house from boxes into the rows that box_house.rules reads; the ones it has are the usual ones.
+fn house(d: doc.Doc, exact: bool, path: str, n: [f64], counts: [int]) -> ! {
+	let r = kit.reader(d, exact)
+	let j = kit.place(r, doc.At { row: 0 }, path, ["width", "depth", "floors", "floorHeight", "wall", "slab", "door", "window", "stair", "partition", "roof"])
+	_one(r, j, "width", n, 0)
+	_one(r, j, "depth", n, 1)
+	_one(r, j, "floorHeight", n, 2)
+	_one(r, j, "wall", n, 3)
+	_one(r, j, "slab", n, 4)
+	if kit.has(j, "floors") {
+		let x = _simple(r, kit.at(j, "floors"), () => path+".floors")
+		if x>=1.0&&x<=10.0&&floor(x)==x { counts[0] = int(x) } else { kit.say(r, path+".floors: expected 1..10") }
+	}
+	_several(r, j, "door", n, 5, 2)
+	_several(r, j, "window", n, 7, 4)
+	_several(r, j, "stair", n, 11, 3)
+	if kit.has(j, "partition") { counts[1] = doc.flag(d, kit.at(j, "partition"), true) ? 1 : 0 }
+	if kit.has(j, "roof") { counts[2] = doc.flag(d, kit.at(j, "roof"), true) ? 1 : 0 }
+	if r.wrong!="" { fail(r.wrong) }
+}
+
+// A decimal number; one with an exponent is none here.
+// The text of `path` is only made for a fault.
+fn _simple(r: kit.Reader, v: doc.At, path: fn() -> str) -> f64 {
+	let fine = r.wrong==""
+	let x = kit.is_number(r, v) ? kit.decimal(r, v) : 0.0
+	if fine&&(r.wrong!=""||!kit.is_number(r, v)) { r.wrong = path()+": expected number" }
+	return x
+}
+
+fn _one(r: kit.Reader, j: kit.Place, key: str, n: [f64], at: int) {
+	let v = kit.at(j, key)
+	if v.row>=0 { n[at] = _simple(r, v, () => j.path+"."+key) }
+}
+
+fn _several(r: kit.Reader, j: kit.Place, key: str, n: [f64], from, count: int) {
+	let v = kit.at(j, key)
+	if v.row<0 { return }
+	let list = doc.list_of(r.doc, v)
+	if len(list)!=count { kit.say(r, j.path+"."+key+$": expected {count} numbers") }
+	for i in 0..min(len(list), count) { n[from+i] = _simple(r, list[i], () => j.path+$".{key}[{i}]") }
+}

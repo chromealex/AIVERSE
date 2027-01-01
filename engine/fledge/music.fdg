@@ -1,0 +1,588 @@
+// Words to music: a description in English or Russian gives mood, style, tempo and length; these and a seed give the notes
+// of chords, bass, melody and drums. engine/audio/gen/MusicCompose.h says more. The notes are played by sound.fdg.
+use math
+use sound
+use sound_words
+
+struct Mood {
+	name: str
+	style: str
+	scale: str
+	pace: f32 // beats a minute
+	chords: [int] // step of the scale of each bar, over and over
+	busy: f32 // chance of a note of the melody for each eighth
+	drums: int // 0 soft, 1 pop, 2 driving, 3 toms, 4 pulse
+	bass: int // 0 whole notes, 1 root and fifth, 2 eighths, 3 octaves
+	drums_at: f32 // how intense the game is when drums come in
+}
+
+// What a person asks for besides the words. 0 and "" leave it to the words.
+struct Wish {
+	seed: long
+	duration: f32
+	pace: f32
+	bars: int
+	beats: int
+	key: str
+	scale: str
+}
+
+struct Plan {
+	mood: str
+	style: str
+	scale: str
+	pace: f32
+	beats: int // in a bar
+	bars: int
+	root: int // half tones above C
+	swing: f32 // how late every second eighth is, in beats
+	drums: bool
+	steps: [int] // half tones of the scale
+	chords: [int]
+	known: [str]
+	unknown: [str]
+}
+
+// What a plan and a stem are for the host: numbers beside the names.
+value struct Numbers {
+	pace: f32
+	beats: int
+	bars: int
+	root: int
+	swing: f32
+	known: int // how many of the words were understood
+	drums: bool
+}
+
+value struct StemSize {
+	intensity: f32
+	tools: int
+	notes: int
+}
+
+struct Stem {
+	name: str
+	intensity: f32
+	tools: [sound.Instrument]
+	notes: [sound.Note]
+}
+
+fn _mood(name, style, scale: str, pace: f32, chords: [int], busy: f32, drums, bass: int, drums_at: f32) -> Mood {
+	return Mood { name: name, style: style, scale: scale, pace: pace, chords: chords, busy: busy, drums: drums, bass: bass, drums_at: drums_at }
+}
+
+fn _moods() -> [Mood] {
+	return [
+		_mood("calm", "soft", "major", 72.0, [0, 5, 3, 4], 0.35, 0, 0, 0.75),
+		_mood("happy", "soft", "major", 120.0, [0, 4, 5, 3], 0.6, 1, 3, 0.55),
+		_mood("sad", "soft", "minor", 70.0, [0, 5, 2, 6], 0.35, 0, 0, 0.8),
+		_mood("tense", "electronic", "harmonic", 104.0, [0, 0, 5, 4], 0.4, 4, 2, 0.5),
+		_mood("epic", "orchestral", "minor", 88.0, [0, 5, 2, 6], 0.45, 3, 1, 0.55),
+		_mood("battle", "electronic", "minor", 140.0, [0, 6, 5, 6], 0.55, 2, 2, 0.45),
+		_mood("mysterious", "ambient", "dorian", 80.0, [0, 3, 0, 6], 0.35, 0, 1, 0.75),
+		_mood("victory", "orchestral", "major", 128.0, [0, 3, 4, 0], 0.65, 1, 3, 0.5),
+		_mood("menu", "soft", "major", 100.0, [0, 2, 5, 3], 0.45, 1, 1, 0.65),
+		_mood("explore", "soft", "lydian", 96.0, [0, 1, 0, 1], 0.45, 0, 1, 0.7)
+	]
+}
+
+fn _mood_words() -> [sound_words.Word] {
+	return sound_words.table([
+		"calm", "calm peace relax chill gentle спокой умиротвор расслаб тих",
+		"happy", "happy cheer joy fun bright весел радост бодр позитив",
+		"sad", "sad melanchol sorrow grief грус печал меланхол тоск",
+		"tense", "tense suspense tension horror scary stealth напряж тревож страш ужас стелс",
+		"epic", "epic heroic hero boss grand эпич героич геро босс величеств",
+		"battle", "battle combat fight action chase war битв бой боев сражен драк погон экшн войн",
+		"mysterious", "myster magic dream dark загадоч таинствен мистич волшеб мрачн",
+		"victory", "victory triumph win fanfare побед триумф фанфар",
+		"menu", "menu title lobby меню заставк лобби",
+		"explore", "explor adventure travel world исследов приключ путешеств мир"
+	])
+}
+
+fn _style_words() -> [sound_words.Word] {
+	return sound_words.table([
+		"retro", "retro chiptune 8bit arcade pixel ретро 8бит аркад пиксел чиптюн",
+		"electronic", "electro synth techno cyber электрон синт техно кибер",
+		"orchestral", "orchestr cinematic strings оркестр кинемат струнн",
+		"ambient", "ambient atmospher drone space эмбиент атмосфер космос космич",
+		"lofi", "lofi jazz лофай джаз",
+		"soft", "soft piano мягк пианин фортепиан"
+	])
+}
+
+fn moods() -> [str] {
+	return map(_moods(), m => m.name)
+}
+
+fn styles() -> [str] {
+	return ["soft", "retro", "electronic", "orchestral", "ambient", "lofi"]
+}
+
+fn _mood_of(name: str) -> Mood {
+	let all = _moods()
+	for m in all {
+		if m.name==name { return m }
+	}
+	return all[0]
+}
+
+fn _scale(name: str) -> [int] {
+	return match name {
+		"major" => [0, 2, 4, 5, 7, 9, 11]
+		"minor" => [0, 2, 3, 5, 7, 8, 10]
+		"dorian" => [0, 2, 3, 5, 7, 9, 10]
+		"phrygian" => [0, 1, 3, 5, 7, 8, 10]
+		"lydian" => [0, 2, 4, 6, 7, 9, 11]
+		"mixolydian" => [0, 2, 4, 5, 7, 9, 10]
+		"harmonic" => [0, 2, 3, 5, 7, 8, 11]
+		_ => []
+	}
+}
+
+// Half tones above C of a key such as "F#" or "Eb"; -1 if it is none.
+fn _key(name: str) -> int {
+	let at = len(name)>0 ? find("a b c d e f g", lower(name[0..1])) : -1
+	if at<0||name[0]==' ' { return -1 }
+	var half = [9, 11, 0, 2, 4, 5, 7][at/2]
+	for c in name[1..] {
+		if c=='#'||c=='s' {
+			half++
+		} else if c=='b' {
+			half--
+		} else {
+			break
+		}
+	}
+	return (half%12+12)%12
+}
+
+fn _digit(w: str) -> bool {
+	return len(w)>0&&w[0]>='0'&&w[0]<='9'
+}
+
+// The number that a word begins with; 1000 for all that are larger.
+fn _number(w: str) -> int {
+	var n = 0
+	for c in w {
+		if c<'0'||c>'9' { break }
+		n = min(n*10+c-'0', 1000)
+	}
+	return n
+}
+
+fn _first(table: [sound_words.Word], w: str) -> str {
+	for one in table {
+		if starts_with(w, one.stem) { return one.means }
+	}
+	return ""
+}
+
+fn plan(text: str, wish: Wish) -> Plan {
+	var mood = ""
+	var style = ""
+	var mode = ""
+	var pace = 0
+	var bars = 0
+	var waltz = false
+	let known: [str] = []
+	let unknown: [str] = []
+	let all = sound_words.words(text)
+	let feels = _mood_words()
+	let looks = _style_words()
+	for i in 0..len(all) {
+		let w = all[i]
+		let after = i+1<len(all) ? all[i+1] : ""
+		var used = true
+		if _digit(w) {
+			let n = _number(w)
+			let of_pace = contains(w, "bpm")||starts_with(after, "bpm")||starts_with(after, "уд")||starts_with(after, "темп")
+			if of_pace&&n>=40&&n<=240 {
+				pace = n
+			} else if (starts_with(after, "bar")||starts_with(after, "такт"))&&n>=1&&n<=64 {
+				bars = n
+			} else if w=="8bit"||w=="8бит" {
+				style = "retro"
+			} else {
+				used = false
+			}
+		} else if w=="bpm"||starts_with(w, "уд")||w=="bars"||w=="bar"||starts_with(w, "такт") {
+			used = i>0&&_digit(all[i-1])
+		} else if starts_with(w, "waltz")||starts_with(w, "вальс") {
+			waltz = true
+		} else if w=="minor"||starts_with(w, "минор") {
+			mode = "minor"
+		} else if w=="major"||starts_with(w, "мажор") {
+			mode = "major"
+		} else {
+			// The first word of a mood counts, and the last one of a style.
+			let feel = _first(feels, w)
+			let look = _first(looks, w)
+			if feel!=""&&mood=="" {
+				mood = feel
+			} else if look!="" {
+				style = look
+			} else {
+				used = feel!=""
+			}
+		}
+		if used { push(known, w) } else { push(unknown, w) }
+	}
+	let m = _mood_of(mood)
+	let speed: f32 = wish.pace>0.0 ? math.clamp(wish.pace, 40.0, 240.0) : pace>0 ? f32(pace) : m.pace
+	let beats = wish.beats>0 ? math.clamp(wish.beats, 2, 7) : waltz ? 3 : 4
+	let asked = len(_scale(wish.scale))>0
+	let scale = asked ? wish.scale : mode!="" ? mode : m.scale
+	let look = style!="" ? style : m.style
+	let key = _key(wish.key)
+	if wish.bars>0 { bars = wish.bars }
+	if bars<=0&&wish.duration>0.0 { bars = int(math.round(wish.duration*speed/60.0/f32(beats))) }
+	bars = math.clamp(bars>0 ? bars : 8, 2, 64)
+	// so that a loop is not longer than what can be played
+	let bar = 60.0/speed*f32(beats)
+	while bars>2&&f32(bars)*bar>150.0 { bars-- }
+	return Plan {
+		mood: m.name, style: look, scale: scale, pace: speed, beats: beats, bars: bars
+		root: key>=0 ? key : int(((sound_words.number_of(m.name)+wish.seed)&0xFFFFFFFF)%12)
+		swing: look=="lofi" ? 0.18 : 0.0, drums: look!="ambient", steps: _scale(scale), chords: m.chords, known: known, unknown: unknown
+	}
+}
+
+fn summary(p: Plan) -> str {
+	let names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
+	return $"{names[p.root%12]} {p.scale}, {int(math.round(p.pace))} bpm, {p.bars} bars of {p.beats}/4, {p.mood} / {p.style}"
+}
+
+fn _tool(parts: int, odd: bool, rolloff, attack, decay, sustain, release, volume: f32) -> sound.Instrument {
+	return sound.Instrument { parts: parts, odd_only: odd ? 1 : 0, rolloff: rolloff, noise: 0.0, attack: attack, decay: decay, sustain: sustain, release: release, drop: 0.0, drop_time: 0.05, shake_rate: 0.0, shake_depth: 0.0, volume: volume }
+}
+
+fn _shaken(t: sound.Instrument, rate, depth: f32) -> sound.Instrument {
+	var out = t
+	out.shake_rate = rate
+	out.shake_depth = depth
+	return out
+}
+
+fn _struck(t: sound.Instrument, noise, drop, time: f32) -> sound.Instrument {
+	var out = t
+	out.noise = noise
+	out.drop = drop
+	out.drop_time = time
+	return out
+}
+
+// Chords, bass and melody.
+fn _tools(style: str) -> [sound.Instrument] {
+	return match style {
+		"retro" => [
+			_tool(7, true, 1.0, 0.01, 0.1, 0.6, 0.08, 0.18),
+			_tool(5, true, 1.6, 0.005, 0.05, 0.8, 0.04, 0.5),
+			_shaken(_tool(9, true, 1.0, 0.005, 0.05, 0.7, 0.05, 0.3), 6.0, 0.008)
+		]
+		"electronic" => [
+			_tool(10, false, 1.3, 0.3, 0.5, 0.7, 0.6, 0.16),
+			_tool(8, false, 1.2, 0.005, 0.12, 0.6, 0.06, 0.5),
+			_shaken(_tool(10, false, 1.1, 0.01, 0.15, 0.6, 0.15, 0.26), 5.0, 0.006)
+		]
+		"orchestral" => [
+			_shaken(_tool(8, false, 1.6, 0.6, 0.4, 0.85, 1.0, 0.2), 5.0, 0.003),
+			_tool(6, false, 1.6, 0.08, 0.3, 0.8, 0.4, 0.55),
+			_shaken(_tool(7, false, 1.4, 0.12, 0.3, 0.8, 0.3, 0.3), 5.5, 0.006)
+		]
+		"ambient" => [
+			_shaken(_tool(6, false, 1.8, 1.2, 1.0, 0.8, 2.0, 0.22), 0.3, 0.003),
+			_tool(3, false, 2.0, 0.5, 0.8, 0.7, 1.5, 0.45),
+			_tool(4, false, 2.0, 0.2, 0.8, 0.4, 1.2, 0.22)
+		]
+		_ => [
+			_tool(6, false, 1.8, 0.2, 0.6, 0.6, 0.8, 0.18),
+			_tool(4, false, 1.8, 0.01, 0.3, 0.5, 0.2, 0.55),
+			_tool(6, false, 1.6, 0.004, 0.35, 0.25, 0.3, 0.32)
+		]
+	}
+}
+
+const KICK = 0
+const SNARE = 1
+const HAT = 2
+const TOM = 3
+
+fn _drum_tools(style: str) -> [sound.Instrument] {
+	let retro = style=="retro"
+	return [
+		_struck(_tool(1, false, 1.0, 0.001, 0.22, 0.0, 0.05, 0.9), 0.0, 3.0, 0.03),
+		_struck(_tool(retro ? 1 : 2, false, 1.0, 0.001, 0.14, 0.0, 0.05, 0.45), 0.75, 0.5, 0.02),
+		_struck(_tool(1, false, 1.0, 0.001, 0.035, 0.0, 0.02, retro ? 0.14 : 0.18), 1.0, 0.0, 0.05),
+		_struck(_tool(2, false, 2.0, 0.002, 0.4, 0.0, 0.1, 0.7), 0.0, 1.0, 0.06)
+	]
+}
+
+// Frequency of a step of the scale, counted from the note `base` of MIDI; steps may be below 0 and above the scale.
+fn _pitch(p: Plan, step, base: int) -> int {
+	let n = len(p.steps)
+	let octave = step>=0 ? step/n : -((-step+n-1)/n)
+	return base+p.root+octave*12+p.steps[step-octave*n]
+}
+
+fn _hz(note: int) -> f32 {
+	return 440.0*math.pow(f32(2.0), (f32(note)-69.0)/12.0)
+}
+
+struct Writer {
+	beat: f64 // frames of a beat
+	beats: int // of a bar
+	swing: f64
+	rate: int
+	dice: [sound_words.Dice]
+	notes: [sound.Note]
+}
+
+fn _dice(w: Writer) -> long {
+	w.dice[0].state = sound.next(w.dice[0].state)
+	return w.dice[0].state
+}
+
+fn _frame(w: Writer, beats: f64) -> long {
+	return long(math.round(beats*w.beat))
+}
+
+// The beat of an eighth of a bar.
+fn _swung(w: Writer, eighth: int) -> f64 {
+	let b = f64(eighth)*0.5
+	return eighth%2==1 ? b+w.swing : b
+}
+
+fn _add(w: Writer, start, gate: long, tool: int, freq, velocity, pan: f32) {
+	push(w.notes, sound.Note { start: start, gate: gate, instrument: tool, seed: _dice(w), freq: freq, velocity: velocity, pan: pan })
+}
+
+fn _hit(w: Writer, bar: int, beat: f64, tool: int, freq, velocity, pan: f32) {
+	let loud = math.clamp(velocity*(0.92+0.08*sound_words.roll(w.dice)), 0.0, 1.0)
+	_add(w, _frame(w, f64(bar*w.beats)+beat), long(0.1*f64(w.rate)), tool, freq, loud, pan)
+}
+
+// A chord in each bar, with a seventh in slow styles.
+fn _chords(p: Plan, w: Writer) {
+	let tones = p.style=="lofi"||p.style=="ambient" ? 4 : 3
+	let split = p.style=="soft"||p.style=="lofi"||p.style=="retro"
+	let hits = split&&p.beats%2==0 ? 2 : 1
+	for b in 0..p.bars {
+		let chord = p.chords[b%len(p.chords)]
+		for h in 0..hits {
+			for t in 0..tones {
+				let velocity = 0.75+0.1*sound_words.roll(w.dice)
+				let start = _frame(w, f64(b*p.beats)+f64(h)*f64(p.beats)/f64(hits))
+				_add(w, start, long(w.beat*f64(p.beats)/f64(hits)*0.95), 0, _hz(_pitch(p, chord+t*2, 55)), velocity, (f32(t)-f32(tones-1)*0.5)*0.25)
+			}
+		}
+	}
+}
+
+fn _low_note(w: Writer, bar: int, beat, size: f64, note: int, velocity: f32) {
+	_add(w, _frame(w, f64(bar*w.beats)+beat), long(size*w.beat*0.9), 0, _hz(note), velocity, 0.0)
+}
+
+fn _bass(p: Plan, how: int, w: Writer) {
+	for b in 0..p.bars {
+		let chord = p.chords[b%len(p.chords)]
+		let root = _pitch(p, chord, 36)
+		if how==0 {
+			_low_note(w, b, 0.0, f64(p.beats), root, 0.9)
+		} else if how==2 {
+			for k in 0..p.beats*2 { _low_note(w, b, _swung(w, k), 0.5, root+(k%8==6 ? 12 : 0), k%2==0 ? 0.9 : 0.7) }
+		} else {
+			let other = how==1 ? _pitch(p, chord+4, 36) : root+12
+			for k in 0..p.beats { _low_note(w, b, f64(k), 1.0, k%2==1 ? other : root, k==0 ? 0.95 : 0.8) }
+		}
+	}
+}
+
+// Two bars of rhythm and rise and fall, again over the chords of each two bars, and the first note of the scale at the end.
+fn _melody(p: Plan, busy: f32, w: Writer) {
+	let size = p.beats*4 // eighths
+	let sounds = array(size, false)
+	let height = array(size, 0)
+	var level = 0
+	for k in 0..size {
+		sounds[k] = sound_words.roll(w.dice)<(k%4==0 ? 0.85 : busy)
+		level = math.clamp(level+int(_dice(w)%5)-2, -3, 5)
+		height[k] = level
+	}
+	sounds[0] = true
+	var b = 0
+	while b<p.bars {
+		for k in 0..size {
+			if !sounds[k] { continue }
+			let bar = b+k/(p.beats*2)
+			if bar>=p.bars { break }
+			var step = p.chords[bar%len(p.chords)]+height[k]
+			if k%4==0 {
+				// on a tone of the chord
+				let away = (height[k]%7+7)%7
+				if away%2==1 {
+					step--
+				} else if away==6 {
+					step++
+				}
+			}
+			if b>=4&&b/2%2==1&&sound_words.roll(w.dice)<0.3 { step++ }
+			var count = 1
+			while k+count<size&&!sounds[k+count]&&count<4 { count++ }
+			let ends = b+2>=p.bars&&k+count>=size
+			if ends { step = height[k]>=3 ? 7 : 0 }
+			let velocity = (k%4==0 ? f32(0.9) : f32(0.72))+0.08*sound_words.roll(w.dice)
+			let start = _frame(w, f64(bar*p.beats)+_swung(w, k%(p.beats*2)))
+			_add(w, start, long(f64(count)*0.5*w.beat*f64(ends ? 1.6 : 0.85)), 0, _hz(_pitch(p, step, 72)), velocity, 0.1)
+		}
+		b += 2
+	}
+}
+
+fn _drums(p: Plan, how: int, w: Writer) {
+	let n = p.beats
+	for b in 0..p.bars {
+		let fill = b%4==3
+		match how {
+			0 => {
+				_hit(w, b, 0.0, KICK, 50.0, 0.7, 0.0)
+				if n>=3 { _hit(w, b, f64(n/2+n%2), SNARE, 200.0, 0.35, 0.0) }
+				for k in 0..n { _hit(w, b, f64(k), HAT, 1.0, 0.4, 0.3) }
+			}
+			1 => {
+				for k in 0..n {
+					if k%2==0 { _hit(w, b, f64(k), KICK, 50.0, 0.9, 0.0) } else { _hit(w, b, f64(k), SNARE, 190.0, 0.75, 0.0) }
+				}
+				if fill { _hit(w, b, f64(n)-0.5, KICK, 50.0, 0.7, 0.0) }
+				for k in 0..n*2 { _hit(w, b, _swung(w, k), HAT, 1.0, k%2==1 ? 0.35 : 0.5, 0.3) }
+			}
+			2 => {
+				for k in 0..n {
+					_hit(w, b, f64(k), KICK, 52.0, 0.95, 0.0)
+					if k%2==1 { _hit(w, b, f64(k), SNARE, 200.0, 0.85, 0.0) }
+				}
+				for k in 0..n*4 { _hit(w, b, f64(k)*0.25, HAT, 1.0, k%4==0 ? 0.5 : 0.3, 0.3) }
+				if fill {
+					for k in 0..4 { _hit(w, b, f64(n-1)+f64(k)*0.25, SNARE, 200.0, 0.5+0.1*f32(k), 0.0) }
+				}
+			}
+			3 => {
+				_hit(w, b, 0.0, KICK, 45.0, 1.0, 0.0)
+				for k in 0..n { _hit(w, b, f64(k), TOM, k%2==1 ? 110.0 : 82.0, 0.65+(fill ? 0.1*f32(k) : 0.0), k%2==1 ? 0.3 : -0.3) }
+				if n>=4 { _hit(w, b, 2.0, SNARE, 180.0, 0.8, 0.0) }
+				if b%4==0 { _hit(w, b, 0.0, HAT, 1.0, 0.8, 0.0) }
+			}
+			_ => {
+				_hit(w, b, 0.0, KICK, 50.0, 0.9, 0.0)
+				if n>=3 { _hit(w, b, 1.5, KICK, 50.0, 0.7, 0.0) }
+				if b%2==1 { _hit(w, b, f64(n-1), SNARE, 210.0, 0.6, 0.0) }
+				for k in 0..n*2 { _hit(w, b, f64(k)*0.5, HAT, 1.0, k%2==1 ? 0.45 : 0.3, 0.3) }
+			}
+		}
+	}
+}
+
+// Frames of the loop.
+fn length(p: Numbers, rate: int) -> long {
+	return long(math.round(60.0/f64(p.pace)*f64(rate)*f64(p.beats)*f64(p.bars)))
+}
+
+fn compose(p: Plan, seed: long, rate: int) -> [Stem] {
+	let m = _mood_of(p.mood)
+	let tools = _tools(p.style)
+	let mixed = seed*0x9E3779B9&0xFFFFFFFF^0x2545F491
+	let dice = [sound_words.Dice { state: mixed!=0 ? mixed : 0x1B873593 }]
+	let out = [
+		Stem { name: "pad", intensity: 0.0, tools: [tools[0]], notes: [] },
+		Stem { name: "bass", intensity: 0.15, tools: [tools[1]], notes: [] },
+		Stem { name: "melody", intensity: 0.4, tools: [tools[2]], notes: [] }
+	]
+	if p.drums { push(out, Stem { name: "drums", intensity: m.drums_at, tools: _drum_tools(p.style), notes: [] }) }
+	for i in 0..len(out) {
+		let w = Writer { beat: 60.0/f64(p.pace)*f64(rate), beats: p.beats, swing: f64(p.swing), rate: rate, dice: dice, notes: out[i].notes }
+		match i {
+			0 => _chords(p, w)
+			1 => _bass(p, m.bass, w)
+			2 => _melody(p, m.busy, w)
+			_ => _drums(p, m.drums, w)
+		}
+		sort_by(out[i].notes, n => n.start)
+	}
+	return out
+}
+
+// The mood, style, scale and the plan in words; then the words that were understood, and those that were not.
+fn plan_flat(text: str, wish: Wish, out: [Numbers]) -> [str] {
+	let p = plan(text, wish)
+	out[0] = Numbers { pace: p.pace, beats: p.beats, bars: p.bars, root: p.root, swing: p.swing, known: len(p.known), drums: p.drums }
+	return sound_words.joined([p.mood, p.style, p.scale, summary(p)], p.known, p.unknown)
+}
+
+// The most notes that compose_flat gives.
+fn most_notes(n: Numbers) -> int {
+	return n.bars*(n.beats*12+16)
+}
+
+// The names of the stems. `sizes`, `tools` and `notes` have place for 4, 7 and most_notes.
+fn compose_flat(mood, style, scale: str, n: Numbers, seed: long, rate: int, sizes: [StemSize], tools: [sound.Instrument], notes: [sound.Note]) -> [str] {
+	let steps = _scale(scale)
+	let p = Plan {
+		mood: mood, style: style, scale: scale, pace: n.pace, beats: n.beats, bars: n.bars, root: n.root, swing: n.swing, drums: n.drums
+		steps: len(steps)>0 ? steps : _scale("major"), chords: _mood_of(mood).chords, known: [], unknown: []
+	}
+	let stems = compose(p, seed, rate)
+	var at = 0
+	var tool = 0
+	for i in 0..len(stems) {
+		let s = stems[i]
+		sizes[i] = StemSize { intensity: s.intensity, tools: len(s.tools), notes: len(s.notes) }
+		for t in s.tools {
+			tools[tool] = t
+			tool++
+		}
+		for one in s.notes {
+			notes[at] = one
+			at++
+		}
+	}
+	return map(stems, s => s.name)
+}
+
+fn _wish(seed: long) -> Wish {
+	return Wish { seed: seed, duration: 0.0, pace: 0.0, bars: 0, beats: 0, key: "", scale: "" }
+}
+
+test "words of music" {
+	let p = plan("напряжённая битва, 140 bpm, минор, 8 тактов", _wish(0))
+	assert p.mood=="tense"&&p.pace==140.0&&p.bars==8&&p.scale=="minor"
+	let q = plan("calm retro waltz in major", _wish(0))
+	assert starts_with(summary(q), "")&&q.style=="retro"&&q.beats==3&&join(q.unknown, " ")=="in"
+	assert _key("F#")==6&&_key("Eb")==3&&_key("H")==-1&&_key("Cb")==11
+}
+
+test "stems" {
+	let p = plan("happy adventure", _wish(11))
+	let s = compose(p, 11, 32000)
+	let n = [Numbers { pace: 0.0, beats: 0, bars: 0, root: 0, swing: 0.0, known: 0, drums: false }]
+	assert len(plan_flat("battle", _wish(0), n))==5&&most_notes(n[0])==8*64&&length(n[0], 32000)==438857
+	assert len(s)==4&&s[3].name=="drums"&&len(s[2].notes)>4
+	assert len(compose(plan("ambient space drone", _wish(1)), 1, 32000))==3
+}
+
+// ---- parts of a piece of music, played together
+
+// Adds a part to the sum of the others.
+fn add_part(sum, part: [f32]) {
+	unchecked { for i in 0..len(sum) { sum[i] += part[i] } }
+}
+
+fn loudest(sum: [f32]) -> f32 {
+	var most: f32 = 0.0
+	for x in sum { most = max(most, abs(x)) }
+	return most
+}
+
+fn louder(part: [f32], gain: f32) {
+	unchecked { for i in 0..len(part) { part[i] *= gain } }
+}

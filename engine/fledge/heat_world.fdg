@@ -1,0 +1,437 @@
+// Heat in the world: fields of matter and what warms or cools them, as components of entities. Section "heat" of a map (docs/heat.md).
+// A step gives each field the air of its sources, or that of the weather, and lets it conduct, melt and flow; `version` of a field says when its
+// shape changed. It is the only writer of a volume.
+use archive
+use ecs
+use ecs_world
+use encoding
+use heat
+use json_tree
+use math
+use real
+use rules_doc
+use section_reader as section
+use space
+use game_data as data
+use game_rows as doc
+use world_saves
+
+struct Matter {
+	f: heat.Field
+	used: int // a bit for each material that was ever here
+	passes, still: int
+	tick, version: long
+}
+
+struct Volume[T] {
+	m: Matter
+	origin: space.Three[T] // metres, the lowest corner
+	climate: bool // the air follows the weather
+	walls: bool // solid matter and deep liquid stop walkers of the map
+	stopped: [u8] // cells of the map that this volume keeps closed, by the host
+	seen: long // the version that the host has looked at
+	melted, frozen, boiled: long // cells since the start
+}
+
+// A torch, a stove, a frost spell. On an entity with a place `at` is an offset, else a place in the world.
+struct Source[T] {
+	at: space.Three[T]
+	radius, kelvin, wind: T
+	enabled: bool
+}
+
+struct Heat[T] {
+	w: ecs_world.World
+	volumes: ecs_world.Pool[Volume[T]]
+	sources: ecs_world.Pool[Source[T]]
+	t, g: [int] // room for the work of a step
+	zero: T
+}
+
+struct Scene[T] { volumes: [Volume[T]], sources: [Source[T]] }
+
+const _ZERO = 273.15 // degrees Celsius, in kelvins
+
+fn heat_on[T: real.Real](w: ecs_world.World, zero: T) -> Heat[T] = Heat { w, volumes: ecs_world.member(w), sources: ecs_world.member(w), t: [], g: [], zero }
+
+// ---- one field
+
+fn defaults() -> heat.Config = heat.Config {
+	nx: 32, ny: 16, nz: 32, cell: 0.1, seconds: 0.05, speed: 60.0, ambient: 293.0, exchange: 12.0, warm_ground: false, drains: false
+}
+
+fn _limits(m: Matter) {
+	let r = heat.rates(m.f.c, m.used)
+	m.f.laws = r.laws
+	m.passes = r.passes
+	m.still = r.still
+}
+
+fn calm(m: Matter) {
+	let t = heat.outside(m.f.c)
+	for i in 0..len(m.f.air) {
+		m.f.air[i] = t
+		m.f.flow[i] = m.still
+	}
+}
+
+fn matter(c: heat.Config) -> Matter! {
+	let why = heat.problem(c)
+	if why!="" { fail(why) }
+	let n = c.nx*c.ny*c.nz
+	let m = Matter { f: heat.Field { c, laws: [], matter: array(n, 0), was: array(n, 0), energy: array(n, 0), air: array(n, 0), flow: array(n, 0) }, used: 0, passes: 1, still: 0, tick: 0, version: 1 }
+	_limits(m)
+	calm(m)
+	return m
+}
+
+// The value of a cell for a name; -1 if there is no such material. "water" is ice: give it more than 273 K.
+fn cell_of(name: str) -> int {
+	if name=="air" { return 0 }
+	let all = heat.materials()
+	for i in 0..len(all) { if all[i].name==name { return i+1 } }
+	return name=="water" ? 1 : -1
+}
+
+// Fills `size` cells from (x, y, z), as far as they are inside.
+fn box(m: Matter, x, y, z, wide, high, deep, cell: int, kelvin: f32) {
+	let c = m.f.c
+	let x0 = max(x, 0)
+	let y0 = max(y, 0)
+	let z0 = max(z, 0)
+	let x1 = int(min(long(c.nx), long(x)+wide))
+	let y1 = int(min(long(c.ny), long(y)+high))
+	let z1 = int(min(long(c.nz), long(z)+deep))
+	if x0>=x1||y0>=y1||z0>=z1 { return }
+	if cell!=0&&(m.used>>(cell-1))&1==0 {
+		m.used = m.used|1<<(cell-1)
+		let before = m.passes
+		_limits(m)
+		if m.passes!=before { calm(m) }
+	}
+	heat.fill(m.f, x0, y0, z0, x1, y1, z1, cell, kelvin)
+	m.version = m.version+(x1-x0)*(y1-y0)*(z1-z0)&0xFFFFFFFF
+}
+
+fn set_ambient(m: Matter, kelvin: f32) {
+	let c = m.f.c
+	m.f.c = heat.Config {
+		nx: c.nx, ny: c.ny, nz: c.nz, cell: c.cell, seconds: c.seconds, speed: c.speed, ambient: min(max(kelvin, 0.0), heat.HOTTEST), exchange: c.exchange, warm_ground: c.warm_ground,
+		drains: c.drains
+	}
+	calm(m)
+}
+
+fn set_cell(m: Matter, x, y, z, cell: int, kelvin: f32) {
+	if cell>=0&&cell<len(m.f.laws) { box(m, x, y, z, 1, 1, 1, cell, kelvin) }
+}
+
+fn named_box(m: Matter, x, y, z, wide, high, deep: int, name: str, kelvin: f32) -> bool {
+	let cell = cell_of(name)
+	if cell<0 { return false }
+	box(m, x, y, z, wide, high, deep, cell, kelvin)
+	return true
+}
+
+fn at(m: Matter, x, y, z: int) -> int {
+	let c = m.f.c
+	return heat.inside(c, x, y, z) ? int(m.f.matter[heat.index(c, x, y, z)]) : 0
+}
+
+fn solid(m: Matter, x, y, z: int) -> bool = heat.inside(m.f.c, x, y, z)&&is_solid(m, heat.index(m.f.c, x, y, z))
+
+fn kelvin(m: Matter, x, y, z: int) -> f32 {
+	let c = m.f.c
+	return heat.inside(c, x, y, z) ? f32(heat.temperature(m.f, heat.index(c, x, y, z)))/f32(heat.KELVIN) : c.ambient
+}
+
+fn temperatures(m: Matter) -> [int] {
+	let out = array(len(m.f.energy), 0)
+	for i in 0..len(out) { out[i] = heat.temperature(m.f, i) }
+	return out
+}
+
+fn energy(m: Matter) -> long {
+	var total: long = 0
+	for e in m.f.energy { total += e }
+	return total
+}
+
+// A compute pass can replace the energies without changing the array held by the simulation.
+fn take_energies(m: Matter, values: [int]) {
+	if len(values)!=len(m.f.energy) { return }
+	for i in 0..len(values) { m.f.energy[i] = values[i] }
+}
+
+fn advance[T: real.Real](h: Heat[T], m: Matter) -> heat.Report {
+	conduct(h, m)
+	return settle(m)
+}
+
+fn conduct[T: real.Real](h: Heat[T], m: Matter) {
+	let c = m.f.c
+	let room = (c.nx+2)*(c.ny+2)*(c.nz+2)
+	if len(h.t)<room {
+		h.t = array(room, 0)
+		h.g = array(room, 0)
+	}
+	heat.conduct(m.f, m.passes, m.still, h.t, h.g)
+}
+
+fn settle(m: Matter) -> heat.Report {
+	let r = heat.settle(m.f, m.tick)
+	m.tick = m.tick+1&0xFFFFFFFF
+	if r.melted+r.frozen+r.boiled+r.moved+r.fell+r.drained!=0 { m.version = m.version+1&0xFFFFFFFF }
+	return r
+}
+
+fn liquid(m: Matter, i: int) -> bool = heat.liquid(m.f, i)
+fn is_solid(m: Matter, i: int) -> bool = m.f.matter[i]!=0&&!heat.liquid(m.f, i)
+
+// ---- the world
+
+fn _float[T: real.Real](x: T) -> f32 = f32(real.float(x))
+
+fn packed(e: ecs.Entity) -> long = long(e.gen)<<32|long(e.index)
+
+struct _Here[T] { e: ecs.Entity, s: Source[T], at: space.Three[T] }
+
+// `place` gives the place of an entity, `climate` the kelvins of the air at a place; none if it has none.
+fn step[T: real.Real](h: Heat[T], place: fn(ecs.Entity) -> space.Three[T]?, climate: fn(space.Three[T]) -> f32?) {
+	let near: [_Here[T]] = []
+	for r in 0..len(h.sources.data) {
+		let s = h.sources.data[r]
+		let e = h.sources.owner[r]
+		if !s.enabled||!ecs_world.alive(h.w.entities, e) { continue }
+		var at = s.at
+		if let p = place(e) { at = space.plus(at, p) }
+		push(near, _Here { e, s, at })
+	}
+	sort_by(near, x => packed(x.e))
+	for v in h.volumes.data {
+		let m = v.m
+		let cell = m.f.c.cell
+		var reset_air = true
+		if v.climate {
+			if let kelvin = climate(v.origin) {
+				set_ambient(m, kelvin)
+				reset_air = false
+			}
+		}
+		if reset_air { calm(m) }
+		for x in near {
+			let o = space.gap(x.at, v.origin)
+			heat.blow(m.f, m.still, _float(o.x)/cell, _float(o.y)/cell, _float(o.z)/cell, _float(x.s.radius)/cell, _float(x.s.kelvin), _float(x.s.wind))
+		}
+		let r = advance(h, m)
+		v.melted += r.melted
+		v.frozen += r.frozen
+		v.boiled += r.boiled
+	}
+}
+
+fn add_all[T: real.Real](h: Heat[T], scene: Scene[T]) {
+	for v in scene.volumes { ecs_world.put(h.volumes, ecs_world.create(h.w.entities), v) }
+	for s in scene.sources { ecs_world.put(h.sources, ecs_world.create(h.w.entities), s) }
+}
+
+// ---- the section of a map
+
+fn _cells(metres, cell: f32) -> int = int(math.ceil(f64(metres/cell-f32(0.001))))
+fn _nearest(metres, cell: f32) -> int = int(math.round(f64(metres/cell)))
+
+fn _fixed[T: real.Real](zero: T, x: f64, places: int) -> T! {
+	let s = data.bytes_of(json_tree.places(x, places))
+	if let v = real.read(zero, s, 0, len(s)) { return v }
+	fail("a number that does not fit")
+}
+
+fn names() -> str = "water, air, "+join(map(heat.materials(), m => m.name), ", ")
+
+fn _matter_of[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, m: Matter) -> ! {
+	section.keys(b, path, j, ["is", "at", "size", "temperature"])?
+	let at = section.point(b, path, j, "at", false)?
+	let size = section.point(b, path, j, "size", true)?
+	let cell = m.f.c.cell
+	let from = map(at, x => _nearest(_float(x), cell))
+	let to: [int] = []
+	for i in 0..3 { push(to, max(1, _nearest(_float(at[i]+size[i]), cell)-from[i])) }
+	let kelvin = f32(section.number(b, path, j, "temperature", f64(m.f.c.ambient)-_ZERO, -273.0, 3700.0)?+_ZERO)
+	let what = cell_of(rules_doc.text(b, j, "is", ""))
+	if what<0 { fail(section.wrong(path, "is: expected one of "+names())) }
+	box(m, from[0], from[1], from[2], to[0], to[1], to[2], what, kelvin)
+	return
+}
+
+fn _volume[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At, rate: long) -> Volume[T]! {
+	section.keys(b, path, j, ["at", "size", "cell", "ambient", "speed", "climate", "walls", "ground", "drains", "airExchange", "matter"])?
+	let size = section.point(b, path, j, "size", true)?
+	let cell = f32(section.number(b, path, j, "cell", 0.25, 0.02, 5.0)?)
+	let ambient = f32(section.number(b, path, j, "ambient", 20.0, -270.0, 3700.0)?+_ZERO)
+	let speed = f32(section.number(b, path, j, "speed", 60.0, 0.01, 100000.0)?)
+	let exchange = f32(section.number(b, path, j, "airExchange", 12.0, 0.0, 1000.0)?)
+	let c = heat.Config {
+		nx: _cells(_float(size[0]), cell), ny: _cells(_float(size[1]), cell), nz: _cells(_float(size[2]), cell), cell, seconds: f32(1.0)/f32(max(rate, 1)), speed, ambient, exchange,
+		warm_ground: rules_doc.flag(b, j, "ground", false), drains: rules_doc.flag(b, j, "drains", false)
+	}
+	let why = heat.problem(c)
+	if why!="" { fail(section.wrong(path, why)) }
+	let m = matter(c)?
+	let at = section.point(b, path, j, "at", false)?
+	let parts = rules_doc.items(b, rules_doc.at(b, j, "matter"))
+	for i in 0..len(parts) { _matter_of(b, section.within(path, "matter", i), parts[i], m)? }
+	return Volume {
+		m, origin: space.Three { x: at[0], y: at[1], z: at[2] }, climate: rules_doc.flag(b, j, "climate", false), walls: rules_doc.flag(b, j, "walls", false), stopped: [], seen: 0, melted: 0, frozen: 0, boiled: 0
+	}
+}
+
+fn _source[T: real.Real](b: rules_doc.Book[T], path: str, j: doc.At) -> Source[T]! {
+	section.keys(b, path, j, ["at", "radius", "temperature", "wind", "enabled"])?
+	let at = section.point(b, path, j, "at", false)?
+	let radius = _fixed(b.one, section.number(b, path, j, "radius", 1.0, 0.01, 1000.0)?, 4)?
+	let kelvin = _fixed(b.one, section.number(b, path, j, "temperature", 900.0, -273.0, 3700.0)?+_ZERO, 4)?
+	let wind = _fixed(b.one, section.number(b, path, j, "wind", 6.0, 0.0, 100.0)?, 4)?
+	return Source { at: space.Three { x: at[0], y: at[1], z: at[2] }, radius, kelvin, wind, enabled: rules_doc.flag(b, j, "enabled", true) }
+}
+
+// `rate`: steps in a second.
+fn read[T: real.Real](b: rules_doc.Book[T], j: doc.At, rate: long, path: str) -> Scene[T]! {
+	let out: Scene[T] = Scene { volumes: [], sources: [] }
+	if rules_doc.is_null(b, j) { return out }
+	section.keys(b, path, j, ["volumes", "sources"])?
+	let volumes = rules_doc.items(b, rules_doc.at(b, j, "volumes"))
+	for i in 0..len(volumes) { push(out.volumes, _volume(b, section.within(path, "volumes", i), volumes[i], rate)?) }
+	let sources = rules_doc.items(b, rules_doc.at(b, j, "sources"))
+	for i in 0..len(sources) { push(out.sources, _source(b, section.within(path, "sources", i), sources[i])?) }
+	if len(volumes)>16||len(sources)>256 { fail(section.wrong(path, "at most 16 volumes and 256 sources")) }
+	return out
+}
+
+// ---- saves
+
+fn _real(a: archive.Archive, x: f32) -> f32 {
+	let bits = archive.wide(a, long(encoding.f32_bits(f64(x))), 4)
+	return f32(encoding.f32_from_bits(u64(bits)))
+}
+
+fn io_matter(a: archive.Archive, old: Matter) -> Matter {
+	let c = old.f.c
+	let nx = archive.signed(a, c.nx, 4)
+	let ny = archive.signed(a, c.ny, 4)
+	let nz = archive.signed(a, c.nz, 4)
+	let cell = _real(a, c.cell)
+	let seconds = _real(a, c.seconds)
+	let speed = _real(a, c.speed)
+	let ambient = _real(a, c.ambient)
+	let exchange = _real(a, c.exchange)
+	let warm_ground = archive.flag(a, c.warm_ground)
+	let drains = archive.flag(a, c.drains)
+	let cells = _io_bytes(a, old.f.matter)
+	let energy = archive.many(a, old.f.energy, 4, () => 0, x => archive.signed(a, x, 4))
+	let was = _io_bytes(a, old.f.was)
+	let used = archive.signed(a, old.used, 4)
+	let tick = archive.wide(a, old.tick, 4)
+	let version = archive.wide(a, old.version, 4)
+	if a.writing||!a.ok { return old }
+	if let m = matter(heat.Config { nx, ny, nz, cell, seconds, speed, ambient, exchange, warm_ground, drains }) {
+		let n = nx*ny*nz
+		if len(cells)==n&&len(was)==n&&len(energy)==n&&heat.sound(cells, energy) {
+			m.f.matter = cells
+			m.f.was = was
+			m.f.energy = energy
+			m.used = used
+			m.tick = tick
+			m.version = version
+			_limits(m)
+			calm(m)
+			return m
+		}
+	}
+	a.ok = false
+	return old
+}
+
+fn _io_bytes(a: archive.Archive, list: [u8]) -> [u8] {
+	let n = archive.count(a, len(list), 1)
+	if a.writing {
+		for x in list { push(a.data, x) }
+		return list
+	}
+	if !a.ok||n>archive.left(a) {
+		a.ok = false
+		return []
+	}
+	a.at += n
+	return a.data[a.at-n..a.at]
+}
+
+fn _io_volume[T: real.Real](a: archive.Archive, v: Volume[T]) -> Volume[T] {
+	let m = io_matter(a, v.m)
+	let origin = archive.point(a, v.origin)
+	let climate = archive.flag(a, v.climate)
+	let walls = archive.flag(a, v.walls)
+	let stopped = _io_bytes(a, v.stopped)
+	let seen = archive.wide(a, v.seen, 4)
+	let melted = archive.wide(a, v.melted, 8)
+	let frozen = archive.wide(a, v.frozen, 8)
+	return Volume { m, origin, climate, walls, stopped, seen, melted, frozen, boiled: archive.wide(a, v.boiled, 8) }
+}
+
+fn _io_source[T: real.Real](a: archive.Archive, s: Source[T]) -> Source[T] {
+	let at = archive.point(a, s.at)
+	let radius = archive.number(a, s.radius)
+	let kelvin = archive.number(a, s.kelvin)
+	let wind = archive.number(a, s.wind)
+	return Source { at, radius, kelvin, wind, enabled: archive.flag(a, s.enabled) }
+}
+
+fn _nowhere[T: real.Real](zero: T) -> space.Three[T] = space.Three { x: zero, y: zero, z: zero }
+fn _no_field() -> heat.Field {
+	let c = heat.Config { nx: 0, ny: 0, nz: 0, cell: 1.0, seconds: 1.0, speed: 1.0, ambient: 0.0, exchange: 0.0, warm_ground: false, drains: false }
+	return heat.Field { c, laws: [], matter: [], was: [], energy: [], air: [], flow: [] }
+}
+
+fn blank_volume[T: real.Real](zero: T) -> Volume[T] {
+	let m = Matter { f: _no_field(), used: 0, passes: 1, still: 0, tick: 0, version: 1 }
+	return Volume { m, origin: _nowhere(zero), climate: false, walls: false, stopped: [], seen: 0, melted: 0, frozen: 0, boiled: 0 }
+}
+
+fn blank_source[T: real.Real](zero: T) -> Source[T] = Source { at: _nowhere(zero), radius: zero, kelvin: zero, wind: zero, enabled: true }
+
+fn parts[T: real.Real](h: Heat[T]) -> [world_saves.Part] = [
+	world_saves.Part { name: "heat.source", version: 1, go: a => world_saves.pool(a, h.w, h.sources, blank_source(h.zero), (e, s) => _io_source(a, s)) },
+	world_saves.Part { name: "heat.volume", version: 1, go: a => world_saves.pool(a, h.w, h.volumes, blank_volume(h.zero), (e, v) => _io_volume(a, v)) }
+]
+
+test "a block of ice melts beside a stove, and a save goes on alike" {
+	let text = "{\"volumes\":[{\"at\":[0,0,0],\"size\":[2,1,2],\"speed\":2000,\"matter\":[{\"is\":\"ice\",\"at\":[0.5,0,0.5],\"size\":[1,0.5,1],\"temperature\":-2}]}],\"sources\":[{\"at\":[1,0.5,1],\"radius\":2,\"temperature\":900}]}"
+	let b = rules_doc._book(text, [])
+	let zero = real.whole(b.one, 0)
+	let h = heat_on(ecs_world.world(), zero)
+	add_all(h, read(b, doc.At { row: 0 }, 20, "heat")?)
+	assert len(h.volumes.data)==1&&len(h.sources.data)==1&&sum(map(h.volumes.data[0].m.f.matter, x => int(x)))==32
+	for _ in 0..200 { step(h, e => none, at => none) }
+	let v = h.volumes.data[0]
+	assert v.melted>0&&v.m.tick==200
+	let w = archive.writer()
+	for p in parts(h) {
+		let go = p.go
+		go(w)
+	}
+	let other = heat_on(ecs_world.world(), zero)
+	for _ in 0..2 { ecs_world.create(other.w.entities) }
+	let r = archive.reader(w.data)
+	for p in parts(other) {
+		let go = p.go
+		go(r)
+	}
+	assert r.ok&&archive.left(r)==0
+	for _ in 0..50 {
+		step(h, e => none, at => none)
+		step(other, e => none, at => none)
+	}
+	assert heat.checksum(v.m.f.matter, v.m.f.energy)==heat.checksum(other.volumes.data[0].m.f.matter, other.volumes.data[0].m.f.energy)
+	if let _ = read(rules_doc._book("{\"volumes\":[{\"size\":[1,1,1],\"at\":[0,0,0],\"matter\":[{\"is\":\"cheese\",\"at\":[0,0,0],\"size\":[1,1,1]}]}]}", []), doc.At { row: 0 }, 20, "heat") { assert false } else why {
+		assert starts_with(why, "heat.volumes[0].matter[0]: is: expected one of water, air, ice, snow")
+	}
+}

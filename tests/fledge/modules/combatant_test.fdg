@@ -1,0 +1,169 @@
+// Combatant.h and tests/libraries/bots/combatant_tests.cpp with the ordinary actor host.
+use archive as io
+use bot_mind as mind
+use game/actor
+use game/actor_bots as bots
+use game/actor_host as host
+use game/actor_people as people
+use game/actor_rules
+use game/bot_navigation as nav
+use game/game_core as core
+use game/headless_actor as arena
+use game/host_systems
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/vec
+use game_data as data
+use match_people as m
+
+const RULES = @"{""actor"":{""mode"":""deathmatch"",""roundTicks"":10000,""weapon"":{""magazine"":3,""reserve"":100,""reloadTicks"":15}}}"
+const MAP = @"{""players"":[{""name"":""A"",""team"":1},{""name"":""B"",""team"":2},{""name"":""C"",""team"":1}],""spawns"":[[0,0.01,0],[0,0.01,10],[20,0.01,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}]}"
+const HARD = @"{""preset"":""hard"",""reactionTicks"":0,""strafe"":0}"
+
+fn _open(rules,map_:str) -> arena.Match! {
+	let w = setup.Wish {rules,map_,seed:1,rate:60,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Offline}
+	return arena.arena(w,data.parse(map_)?,name=>"")?
+}
+
+fn _config(text:str) -> bots.Bots! = bots.combatant_config(actor_rules.book(text)?)?
+fn _point(x,z:int) -> vec.V3 = host.v3(num.of(x),num.ratio(1,100),num.of(z))
+
+test "combatant settings use all native presets and explicit bounds" {
+	for kind in ["easy","normal","hard","guard","rusher","survivor"] {
+		let b = _config("{\"preset\":\""+kind+"\"}")?
+		assert bots.valid_config(b)
+		if kind=="easy" { assert b.w[mind.REACTION]==30&&b.n[mind.AIM_ERROR]==num.ratio(1,500) }
+		if kind=="normal" { assert b.w[mind.WAYS]==2048&&b.w[mind.SENSOR]==6 }
+		if kind=="hard" { assert b.w[mind.STRAFE]==400&&b.n[mind.TURN]==num.ratio(1,40) }
+		if kind=="guard" { assert b.w[mind.FLEES_AT]==40&&b.n[mind.LIKES]==num.of(30) }
+		if kind=="rusher" { assert b.w[mind.FLEES_AT]==10&&b.w[mind.STRAFE]==150 }
+		if kind=="survivor" { assert b.w[mind.FLEES_AT]==60&&b.n[mind.LIKES]==num.of(25) }
+	}
+	let b = _config(@"{""preset"":""hard"",""navigationBudget"":16,""reactionTicks"":3600,""sensorTicks"":1,""memoryTicks"":36000,""sightRange"":10000,""halfFov"":0.5,""turnPerTick"":0.5,""aimTolerance"":0.125,""aimError"":0,""preferredRange"":1,""arrivalRadius"":10,""retreatHealth"":100,""strafe"":1000}")?
+	assert b.w[mind.REACTION]==3600&&b.w[mind.MEMORY]==36000&&b.n[mind.SIGHT]==num.of(10000)&&bots.valid_config(b)
+	assert bots._said(@"{""navigationBudget"":15}")=="bots.navigationBudget: outside range"
+	assert bots._said(@"{""reactionTicks"":1.5}")=="bots.reactionTicks: expected integer"
+}
+
+test "combatant command checks slot reaction fire safety and memory" {
+	let a = _open(RULES,MAP)?
+	let b = _config(replace(HARD,"Ticks\":0","Ticks\":6"))?
+	let s = bots.no_memory()
+	assert bots.combatant_command(a.h,0,b,[],s,none,-1)==none
+	assert bots.combatant_command(a.h,4,b,[],s,none,-1)==none
+	let c = pairs.the(bots.combatant_command(a.h,1,b,[],s,none,-1))
+	assert actor.owns(c)&&actor.are_keys(c.args_)&&c.seq==1&&c.player==1
+	assert s.w[mind.TARGET]==2&&c.args_[4]&mind.KEY_FIRE==0
+	assert bots.combatant_command(a.h,1,b,[],s,none,-1)==none
+	run.inject(a.r,c)
+	assert run.step(a.r)
+	let known = s.known
+	people.set_pos(a.h.people,2,_point(0,-10))
+	let next = pairs.the(bots.combatant_command(a.h,1,b,[],s,none,-1))
+	assert next.seq==2&&next.args_[4]&mind.KEY_FIRE==0&&s.w[mind.DECISION]==mind.INVESTIGATES
+	assert s.known.x==known.x&&s.known.z==known.z
+	let bytes = io.writer()
+	bots.bytes(bytes,s)
+	let copy = bots.read(io.reader(bytes.data))
+	assert bots.valid_state(copy)&&!copy.lost&&copy.w[mind.SEQUENCE]==2
+	assert bots.read(io.reader(bytes.data[0..len(bytes.data)-1])).lost
+	let fast = _config(HARD)?
+	let f = _open(RULES,MAP)?
+	people.set_pos(f.h.people,3,_point(0,5))
+	let safe = pairs.the(bots.combatant_command(f.h,1,fast,[],bots.no_memory(),none,-1))
+	assert safe.args_[4]&mind.KEY_FIRE==0
+	people.set_arm(f.h.people,1,m.ROUNDS,0)
+	let reload = pairs.the(bots.combatant_command(f.h,1,fast,[],bots.no_memory(),none,-1))
+	assert reload.args_[4]&mind.KEY_RELOAD!=0
+}
+
+test "combatant blocked fire and authored detour use standing body sweeps" {
+	let wall = replace(MAP,"\"colliders\":[",@"""colliders"":[{""id"":2,""min"":[-2,0,3],""max"":[2,4,7]},")
+	let a = _open(RULES,wall)?
+	let b = _config(HARD)?
+	let s = bots.no_memory()
+	let goal = _point(0,10)
+	let bad = [nav.Waypoint {point:_point(5,2),cover:false,links:[9]}]
+	assert bots.combatant_command(a.h,1,b,bad,s,goal,-1)==none
+	assert s.w[mind.BEGUN]==0
+	let route = [nav.Waypoint {point:_point(5,2),cover:false,links:[1]},nav.Waypoint {point:_point(5,8),cover:true,links:[0]}]
+	let c = pairs.the(bots.combatant_command(a.h,1,b,route,s,goal,-1))
+	assert s.w[mind.TARGET]==0&&c.args_[4]&mind.KEY_FIRE==0
+	assert s.w[mind.DECISION]!=mind.BLOCKED&&(c.args_[0]!=0||c.args_[1]!=0)
+}
+
+test "combatant headless actor host installs the policy and restores bot memory" {
+	let rules = replace(RULES,"\"actor\":{","\"actor\":{\"bots\":"+HARD+",")
+	let map_ = replace(MAP,"\"name\":\"A\"","\"name\":\"A\",\"bot\":true")
+	let a = _open(rules,map_)?
+	assert run.step(a.r)
+	let x = pairs.the(a.h.minds).minds[0]
+	assert x.w[mind.BEGUN]==1&&x.w[mind.SEQUENCE]==1&&x.w[mind.TARGET]==2
+	let b = _open(rules,map_)?
+	assert run.read(b.r,run.write(a.r))==""
+	for _ in 0..5 {
+		assert run.step(a.r)&&run.step(b.r)
+		assert run.checksum(a.r)==run.checksum(b.r)
+	}
+	// Native headless --seed 1 --max-seconds 1 --workers 0.
+	for _ in 6..60 { assert run.step(a.r) }
+	let expected:u64 = num.FLOAT ? 9561466764568357126 : 18222969690921764604
+	assert unchecked(u64(run.checksum(a.r)))==expected
+}
+
+test "combatant weapon range blindness prone stance and zone override" {
+	let weapons = replace(RULES,@"""actor"":{",@"""actor"":{""weapons"":[{""range"":100},{""range"":2,""automatic"":false,""intervalTicks"":1}],")
+	let a = _open(weapons,MAP)?
+	let b = _config(HARD)?
+	let p = a.h.people
+	people.set_arm1(p,1,0,1)
+	let short = pairs.the(bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,-1))
+	assert short.args_[4]&mind.KEY_FIRE==0
+	people.set_arm1(p,1,0,0)
+	people.set_hurt(p,1,m.BLIND,10)
+	let s = bots.no_memory()
+	let blind = pairs.the(bots.combatant_command(a.h,1,b,[],s,none,-1))
+	assert s.w[mind.TARGET]==0&&blind.args_[4]&mind.KEY_FIRE==0
+	people.set_mark(p,1,m.PRONE,true)
+	let y = people.pos(p,1).y
+	assert bots.eye(a.h,1).y==y+(host.tall(a.h,1)-num.ratio(1,10))
+	assert bots.center(a.h,1).y==y+num.part(host.tall(a.h,1),2)
+	let zone = replace(RULES,@"""deathmatch""",@"""battleRoyale"",""zone"":{""center"":[30,0,0],""radius"":5,""endRadius"":1}")
+	let z = _open(zone,MAP)?
+	let memory = bots.no_memory()
+	assert bots.combatant_command(z.h,1,b,[],memory,none,-1)!=none&&memory.w[mind.DECISION]==mind.TO_ZONE
+}
+
+test "combatant mesh patrol and explicit goal use the actor navigation rooms" {
+	let a = _open(RULES,MAP)?
+	let b = _config(HARD)?
+	let low = host.v3(num.of(-2),num.of(-1),num.of(-2))
+	let high = host.v3(num.of(2),num.of(3),num.of(3))
+	push(b.rooms,bots._rooms(a.h,low,high)?)
+	people.set_hurt(a.h.people,1,m.BLIND,10)
+	let mem = bots.no_memory()
+	let c = pairs.the(bots.combatant_command(a.h,1,b,[],mem,_point(0,2),0))
+	assert mem.w[mind.DECISION]!=mind.BLOCKED&&c.args_[0]>0
+	let patrol = bots.no_memory()
+	assert bots.combatant_command(a.h,1,b,[],patrol,none,0)!=none
+	assert patrol.w[mind.DECISION]==mind.PATROLS
+	a.h.state[1] = -1
+	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,0)==none
+}
+
+test "combatant shared collision replay needs no grid result authority" {
+	let a = _open(RULES,MAP)?
+	let b = _config(HARD)?
+	// actor_match_record supplies shared grid bodies without a GameCore.
+	a.h.shared = host_systems.SharedMatch {grid_vehicles:false,damage_types:[]}
+	assert !a.h.g.core.grid&&a.h.g.core.systems==none
+	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,-1)!=none
+	// A real grid may already have frozen the result even if the actor mode has not.
+	let o = core.new_match_outcome()
+	o.result = 1
+	a.h.g.core.grid = true
+	a.h.g.match_outcome = o
+	assert bots.combatant_command(a.h,1,b,[],bots.no_memory(),none,-1)==none
+}

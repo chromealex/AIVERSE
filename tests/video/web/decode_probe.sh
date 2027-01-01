@@ -14,7 +14,12 @@ cd "$out"
 ffmpeg -loglevel error -y -f lavfi -i testsrc2=size=320x180:rate=30 -frames:v 45 -c:v libx264 -profile:v high -bf 2 -g 15 -pix_fmt yuv420p -colorspace bt709 -color_primaries bt709 -color_trc bt709 clip.mp4
 ffmpeg -loglevel error -y -i clip.mp4 -vf scale=in_color_matrix=bt709 -f rawvideo -pix_fmt rgba ref.rgba
 v="$root/engine/video"
-em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/decode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/VideoCodec.cpp" \
-    "$v/CodecConfig.cpp" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" -sALLOW_MEMORY_GROWTH --embed-file clip.mp4@/clip.mp4 \
+# The engine's Fledge code.
+CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
+CC=emcc bash "$root/tools/fledge/object.sh" "$out/nemi_web_fdg.o" web
+web="$root/engine/platform/web/fledge"
+fledge=("$web/Web.cpp" "$out/nemi_web_fdg.o" --js-library "$web/generated/nemi_web_fdg.js" "$v/VideoColor.cpp" "$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
+em++ -std=c++20 -O1 -I"$root" -DNEMI_VIDEO_WEB=1 "$root/tests/video/web/decode_probe.cpp" "$v/web/VideoCodecWeb.cpp" "$v/web/VideoEncoderWeb.cpp" "$v/VideoCodec.cpp" "$v/VideoPlanes.cpp" \
+    "${fledge[@]}" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" -sALLOW_MEMORY_GROWTH --embed-file clip.mp4@/clip.mp4 \
     --embed-file ref.rgba@/ref.rgba -o index.html
 NODE_PATH="${NODE_PATH:-$(npm root -g)}" REEL_PROBE_DIR="$out" node "$root/tests/video/web/decode_probe.cjs"

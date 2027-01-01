@@ -1,0 +1,8 @@
+// Same platform and numeric identity for both local replay readers.
+use game/num
+
+fn id(prefix: str) -> str {
+	let os = target.os=="macos" ? "apple" : target.os
+	let arch = target.arch=="x86_64" ? "x64" : target.arch
+	return prefix+os+"-"+arch+"|"+(num.FLOAT ? "float" : "deterministic")
+}

@@ -100,10 +100,14 @@ public:
     Json toJson(const Simulation& sim, const std::string& framePrefix) const;
 
 private:
-    struct Mover { double ax = 0, az = 0; uint32_t anchorTick = 0; bool reported = false; uint32_t seen = 0; };
-    struct Watch { uint32_t progressTick = 0, commandTick = 0; uint32_t objects = 0; bool deadEndReported = false, idleReported = false; };
+    // As in engine/fledge/playtest_watch.fdg.
+    struct Mover { int64_t id = 0; double x = 0, z = 0; int64_t since = 0; bool told = false; };
+    struct Cell { int64_t x, z, incident; };
+    struct Watch { int64_t progress = 0, command = 0; int32_t objects = 0, found = 0; bool deadEnd = false, idle = false; };
 
     void sample(Simulation& sim);
+    void sampleStuck(Simulation& sim);
+    void tell(Simulation& sim, IncidentKind kind, uint8_t player, std::string detail);
     int captureFrame(Simulation& sim, const std::string& label, const Incident* focus);
     void readIntent(Simulation& sim, Json& out);
 
@@ -117,8 +121,8 @@ private:
     std::vector<Frame> frames_;
     std::vector<PlayerStats> players_;
     std::vector<Watch> watch_;
-    std::map<uint64_t, Mover> movers_;
-    std::map<std::pair<int64_t, int64_t>, size_t> stuckCells_;   // cluster cell -> incident index (repeats merge)
+    std::vector<Mover> movers_;
+    std::vector<Cell> stuckCells_;   // cluster cell -> incident index (repeats merge)
     size_t commandCursor_ = 0;
     uint32_t lastActivityTick_ = 0, nextTimeline_ = 0;
     bool frozenReported_ = false, finished_ = false;

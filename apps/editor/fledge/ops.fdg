@@ -1,0 +1,296 @@
+// Operations of the editor (MCP and Studio) that are written in Fledge. An operation gets its parameters and what it asks of the
+// project, and answers with one step for its host, apps/editor/fledge/EditorOps.cpp, which has the open project and runs programs:
+//   result       the answer itself
+//   tool         run a script of the engine with `args`; its answer is the answer
+//   background   the same with its output in the build log, at once; then `result`
+//   port         ask the importer of foreign projects: [operation, parameters]
+//   plugins      ask the manager of Studio plugins: [action, name]
+//   call         run another operation: [name, parameters]
+//   save         a part of game.json, or a list of parts with a list of values, then `result`; with "doc" as "rules" of rules.json, where
+//                "checked" says that the game has to load with it and "reload" only that it is loaded again
+//   write        a text file of the project, then `result`; "new": there must be none, and with `save` both are done or none. "saved" is
+//                then the note for what `save` changed
+//   publish      [path, text] of texts of the project, then the file "remove" if there is one is deleted, then `result`; see `publish`;
+//                "still" is the "revision" that the first file has to have then, 0 for none
+//   read         `result` with the text of a file of the project as "text"
+//   map          a part of the open map, or a list of parts with a list of values, then `result`; "players" is a part too
+//   things       {"remove": [places, the last one first], "set": [[place, {"type", "owner", "x", "z", "id", "garrison", "amount", and more,
+//                null to take that away}]], "add": [the same without a place]} of the open map, then `result`; with `map` one step to undo
+//                "revision" of these is the member of the result that says the revision of the map after it
+//   file         `result` with the text of a file of the engine as "text"
+//   ask          something that takes long, such as matches: [what, with]. Then the operation is called again, with all answers up to now
+//                as "got" in `around`; a script gets {"file": VALUE} in its arguments as the path of a file with that JSON
+// An answer may have texts under "kept", which stay with the host: with `with_kept` the members of that object get into the result, and with
+// "kept" of a step as [list, name] the items of that list get into the items of a list of the result. "log" of a step is a line for the log of the editor. `note` tells the windows after a step what changed; "kind" is "fx" for effects,
+// "project" for files of the project, "rules" and "map" for these.
+use game_data as data
+
+struct Ask {
+	params: data.Node
+	file: [u8] // the text of the file, or of the large parameter, that the operation needs
+	around: data.Node // "dir" of the open project or "", "engine", and what the operation needs, each under its name
+}
+
+struct Op {
+	name: str
+	about: str
+	schema: str // of the parameters: JSON, or words for `schema`
+	needs: str // of the project, with spaces between: "rules.NAME", "manifest.NAME", or "game.types" and the like, one "file:PATH" for a file of the engine;
+	// "names:DIR" for the names in a folder of the engine, "text:PATH" for the text of a file of the project, null without one;
+	// "bytes:NAME" gives a text parameter as `file`, "held:NAME" leaves it with the host, and it is "" in the parameters for both;
+	// "manifest" is all of game.json and "original" its text; "window" and "link": only an open Studio can do it, `run` answers without one
+	run: fn(Ask) -> data.Node!
+}
+
+// ---- parameters
+
+fn has_param(a: Ask, key: str) -> bool = data.has_name(a.params, key)
+
+fn text_param(a: Ask, key, otherwise: str) -> str = data.text_in(a.params, key, otherwise)
+
+fn flag_param(a: Ask, key: str) -> bool {
+	let x = data.member(a.params, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+// The whole part of a number; that is what an integer of the schema is.
+fn whole_of(x: data.Node, otherwise: long) -> long {
+	if x.kind!=data.NUMBER { return otherwise }
+	let short = len(x.text)<=18&&!contains(x.text, ".")&&!contains(x.text, "e")&&!contains(x.text, "E")
+	return short ? long(x.text) : long(min(max(f64(x.text), -9.0e18), 9.0e18))
+}
+
+fn whole_param(a: Ask, key: str, otherwise: long) -> long = whole_of(data.member(a.params, key), otherwise)
+
+fn whole_node(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+// A number, 0 for something else in its place.
+fn number_param(a: Ask, key: str, otherwise: f64) -> f64 {
+	if !has_param(a, key) { return otherwise }
+	let x = data.member(a.params, key)
+	return x.kind==data.NUMBER ? f64(x.text) : 0.0
+}
+
+fn project(a: Ask, otherwise: str) -> str! {
+	let dir = data.text_in(a.around, "dir", "")
+	if dir=="" { fail(otherwise) }
+	return dir
+}
+
+// ---- answers
+
+fn _step(kind: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, kind, value)
+	return out
+}
+
+fn result(value: data.Node) -> data.Node = _step("result", value)
+
+// Puts all members of another object in; gives `to`.
+fn with_all(to, from: data.Node) -> data.Node {
+	for i in 0..len(from.names) { data.put(to, from.names[i], from.items[i]) }
+	return to
+}
+
+fn words(list: [str]) -> data.Node {
+	let out = data.new_list()
+	for x in list { push(out.items, data.text_of(x)) }
+	return out
+}
+
+fn tool(script: str, args: data.Node) -> data.Node {
+	let out = _step("tool", data.text_of(script))
+	data.put(out, "args", args)
+	return out
+}
+
+// A text that a program must not get in its arguments, where others can see it: the host puts it into a file for it alone.
+fn secret(value: str) -> data.Node = _step("secret", data.text_of(value))
+
+fn add_words(to: data.Node, list: [str]) {
+	for x in list { push(to.items, data.text_of(x)) }
+}
+
+fn background(script: str, args: data.Node, shown, label, summary: str) -> data.Node {
+	let out = _step("background", data.text_of(script))
+	data.put(out, "args", args)
+	data.put(out, "shown", data.text_of(shown))
+	data.put(out, "label", data.text_of(label))
+	data.put(out, "result", done(summary))
+	return out
+}
+
+fn done(summary: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", truth(true))
+	data.put(out, "summary", data.text_of(summary))
+	return out
+}
+
+fn truth(value: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(value), names: [], items: [] }
+
+// One of the steps that ask another part of the editor.
+fn hand_over(to: str, what: str, with: data.Node) -> data.Node {
+	let list = data.new_list()
+	push(list.items, data.text_of(what))
+	push(list.items, with)
+	return _step(to, list)
+}
+
+// What to ask as "operation" for a change of game.json that says whether it was done.
+fn setting(path: str, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "path", data.text_of(path))
+	data.put(with, "value", value)
+	let out = data.new_list()
+	push(out.items, data.text_of("set_manifest"))
+	push(out.items, with)
+	return out
+}
+
+// Puts `value` under `key` of game.json, or takes it out for null: one step of the history with the name `what`.
+fn save(key: str, value: data.Node, what, note: str, answer: data.Node) -> data.Node {
+	let out = _step("save", data.text_of(key))
+	data.put(out, "value", value)
+	data.put(out, "history", data.text_of(what))
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The same for several parts of game.json at once.
+fn save_all(keys: [str], values: [data.Node], what, note: str, answer: data.Node) -> data.Node {
+	let list = data.new_list()
+	for x in values { push(list.items, x) }
+	let out = save("", list, what, note, answer)
+	data.put(out, "save", words(keys))
+	return out
+}
+
+// What the host found out for each `ask` up to now; none in the first call.
+fn answers(a: Ask) -> [data.Node] = data.member(a.around, "got").items
+
+fn answer(a: Ask) -> data.Node? {
+	let all = answers(a)
+	return len(all)>0 ? all[0] : none
+}
+
+// Writes a text file of the project: `source` is "text" with the text itself or "from" with the name of a parameter that the host kept.
+// A note for the windows if it is not "".
+fn write(path, source: str, text: data.Node, note: str, answer: data.Node) -> data.Node {
+	let out = _step("write", data.text_of(path))
+	data.put(out, source, text)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// Writes texts of the project. With a name for `lock` nobody ever sees half a file, and a second writer at the same time is refused.
+fn publish(paths, texts: [str], lock: str, answer: data.Node) -> data.Node {
+	let files = data.new_list()
+	for i in 0..len(paths) { push(files.items, words([paths[i], texts[i]])) }
+	let out = _step("publish", files)
+	data.put(out, "lock", data.text_of(lock))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The answer with the text of a file of the project under "text": the text does not go through here.
+fn with_text(path: str, answer: data.Node) -> data.Node {
+	let out = _step("read", data.text_of(path))
+	data.put(out, "result", answer)
+	return out
+}
+
+// `step["stroke"]` of these: it goes on with the last step to undo.
+// Puts `value` under `key` of the open map as one step to undo; `cells` are [x0, y0, x1, y1] of what changed.
+fn map_part(key: str, value: data.Node, cells: [int], note: str, answer: data.Node) -> data.Node {
+	let out = _step("map", data.text_of(key))
+	data.put(out, "value", value)
+	let rect = data.new_list()
+	for x in cells { push(rect.items, data.number_of(x)) }
+	data.put(out, "cells", rect)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+// The same for several parts of the map in one step to undo; `values` is a list.
+fn map_parts(keys: [str], values: data.Node, note: str, answer: data.Node) -> data.Node {
+	let out = _step("map", words(keys))
+	data.put(out, "value", values)
+	data.put(out, "note", data.text_of(note))
+	data.put(out, "result", answer)
+	return out
+}
+
+fn file(path: str, value: data.Node) -> data.Node {
+	let out = _step("file", data.text_of(path))
+	data.put(out, "result", value)
+	return out
+}
+
+// A line in the log of the editor.
+fn logged(step: data.Node, line: str) -> data.Node {
+	data.put(step, "log", data.text_of(line))
+	return step
+}
+
+fn with_kept(step: data.Node) -> data.Node {
+	data.put(step, "kept", data.new_list())
+	return step
+}
+
+// The texts that stay with the host go into `name` of each item of `list`.
+fn with_kept_in(step: data.Node, list, name: str) -> data.Node {
+	data.put(step, "kept", words([list, name]))
+	return step
+}
+
+fn noted(step: data.Node, note: str) -> data.Node {
+	data.put(step, "note", data.text_of(note))
+	return step
+}
+
+// ---- schemas
+
+// The JSON schema of parameters written as "id! limit:integer config:Release|Debug": a name, "!" for one that has to be there, and after
+// ":" its type, or the texts that it may be. Without one it is a text; "list" is a text or a list of them.
+fn schema(of: str) -> str {
+	if starts_with(of, "{") { return of }
+	let all = data.new_object()
+	let required = data.new_list()
+	for x in split(trim(of), " ") {
+		if x=="" { continue }
+		let at = find(x, ":")
+		let first = at<0 ? x : x[..at]
+		let must = ends_with(first, "!")
+		let name = must ? first[..len(first)-1] : first
+		data.put(all, name, _kind(at<0 ? "string" : x[at+1..]))
+		if must { push(required.items, data.text_of(name)) }
+	}
+	let out = data.new_object()
+	data.put(out, "properties", all)
+	if len(required.items)>0 { data.put(out, "required", required) }
+	return data.write(out)
+}
+
+fn _kind(of: str) -> data.Node {
+	let out = data.new_object()
+	if of=="list" {
+		data.put(out, "type", words(["array", "string"]))
+		data.put(out, "items", _kind("string"))
+	} else if contains(of, "|") {
+		data.put(out, "type", data.text_of("string"))
+		data.put(out, "enum", words(split(of, "|")))
+	} else {
+		data.put(out, "type", data.text_of(of))
+	}
+	return out
+}
+
+test "a schema from words" {
+	assert schema("")=="{\"properties\":{}}"
+	assert schema("id! n:integer how:a|b")==@"{""properties"":{""id"":{""type"":""string""},""n"":{""type"":""integer""},""how"":{""type"":""string"",""enum"":[""a"",""b""]}},""required"":[""id""]}"
+}

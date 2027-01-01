@@ -1,0 +1,189 @@
+// Fields over the ground (fire, dirt, scent: grid_fields.fdg) for the rules of a game in Fledge: values as numbers of the game, places in the
+// world, and the layers of the players. A field of whole numbers gives whole numbers.
+// One cell is set by `write`, many by grid_fields.grid_field_fill_rect and _circle, whose values are `raw`.
+use game/game
+use game/grid_field_data
+use game/grid_fields
+use game/num
+use game/outside
+use game/pairs
+use game/rule_scripts
+use game/vec
+
+const ALL: int = -2 // instead of a player: the highest value that any of them has
+
+const _MOST_FOUND: int = 4096
+const _MOST_LOOKED_AT: int = 65536
+
+enum Way { Set, Add, Most }
+
+// -1 for a name that the game does not have, which is said once.
+fn field(g: game.Game, id: str) -> int {
+	if let d = grid_fields.grid_fields_data(g) {
+		let f = grid_fields.grid_field_find(d, id)
+		if f>=0 { return f }
+	}
+	rule_scripts.mistake(g, $"unknown field '{id}'")
+	return -1
+}
+
+fn _data(g: game.Game) -> grid_fields.GridFieldsData = pairs.the(grid_fields.grid_fields_data(g))
+fn _def(g: game.Game, f: int) -> grid_field_data.GridFieldDef = _data(g).defs[f]
+fn _value(d: grid_field_data.GridFieldDef, v: long) -> num.Num = d.fixed ? num.from_steps(v) : num.of(v)
+fn raw(g: game.Game, f: int, v: num.Num) -> int = outside.grid_field_data_raw(_def(g, f), v)
+fn _layer(g: game.Game, f, player: int) -> int {
+	if !_def(g, f).per_player { return 0 }
+	if player==ALL||player>=1&&player<grid_fields.grid_field_layers(_data(g), f) { return player }
+	rule_scripts.mistake(g, $"player {player} has no layer in field '{_def(g, f).id}'")
+	return -1
+}
+
+fn _at(g: game.Game, f, cx, cz, layer: int) -> int {
+	if layer!=ALL { return grid_fields.grid_field_get(g, f, cx, cz, layer) }
+	let many = grid_fields.grid_field_layers(_data(g), f)
+	if many<2 { return _def(g, f).def }
+	var best = grid_fields.grid_field_get(g, f, cx, cz, 1)
+	for l in 2..many { best = max(best, grid_fields.grid_field_get(g, f, cx, cz, l)) }
+	return best== -2147483648 ? _def(g,f).def : best
+}
+
+struct Cell { x, z: int }
+
+// The cell of a place, none outside of the field.
+fn cell(g: game.Game, f: int, p: vec.V3) -> Cell? {
+	let x = [0]
+	let z = [0]
+	if !grid_fields.grid_field_cell_of(_data(g), f, p.x, p.z, x, z) { return none }
+	return Cell { x: x[0], z: z[0] }
+}
+
+fn at(g: game.Game, f: int, p: vec.V3, player: int) -> num.Num {
+	if let c = cell(g, f, p) { return at_cell(g, f, c.x, c.z, player) }
+	return at_cell(g, f, -1, -1, player)
+}
+fn at_cell(g: game.Game, f, cx, cz, player: int) -> num.Num = _value(_def(g, f), _at(g, f, cx, cz, _layer(g, f, player)))
+
+// Whether it changed anything.
+fn write(g: game.Game, f: int, p: vec.V3, player: int, v: num.Num, way: Way) -> bool {
+	if let c = cell(g, f, p) { return write_cell(g, f, c.x, c.z, player, v, way) }
+	return false
+}
+fn write_cell(g: game.Game, f, cx, cz, player: int, v: num.Num, way: Way) -> bool {
+	let layer = _layer(g, f, player)
+	return layer>=0&&cx>=0&&cz>=0&&grid_fields.grid_field_write(g, f, cx, cz, layer, raw(g, f, v), mode(way))
+}
+fn mode(w: Way) -> int = w==Way.Set ? 0 : w==Way.Add ? 1 : 2
+
+// What a field holds between two corners in the world.
+struct Sum {
+	all: num.Num
+	cells: int // of them these have at least what was asked
+	most: num.Num
+	place: vec.V3 // middle of the first cell with the most
+	empty: bool // the corners hold no cell
+}
+
+// GridFieldsApi.cpp rectArg. Clamp before narrowing world coordinates.
+struct Rect { x0, z0, x1, z1:int }
+
+fn rect(g:game.Game,f:int,a,b:vec.V3) -> Rect? {
+	let d=_def(g,f)
+	let size=pairs.the(grid_fields.grid_field_store(g)).fields[f]
+	let x=num.most(a.x,b.x)
+	let z=num.most(a.z,b.z)
+	if x<num.zero()||z<num.zero() { return none }
+	let x0=max(long(0),num.floored(num.least(a.x,b.x))/d.resolution)
+	let z0=max(long(0),num.floored(num.least(a.z,b.z))/d.resolution)
+	let x1=min(long(size.w)-1,num.floored(x)/d.resolution)
+	let z1=min(long(size.h)-1,num.floored(z)/d.resolution)
+	if x0>x1||z0>z1 { return none }
+	return Rect {x0:int(x0),z0:int(z0),x1:int(x1),z1:int(z1)}
+}
+
+// Keep wide integer sums exact for script callers, independently of
+// the numeric build. The typed rules surface still returns Num.
+struct RawSum { all:long, cells,most:int, place:vec.V3, empty:bool }
+
+fn aggregate(g:game.Game,f:int,area:Rect?,least,layer:int) -> RawSum {
+	var all:long=0
+	var cells=0
+	var best=0
+	var x_best= -1
+	var z_best= -1
+	if let box=area {
+		for z in box.z0..box.z1+1 {
+			for x in box.x0..box.x1+1 {
+				let v=_at(g,f,x,z,layer)
+				all+=v
+				if v>=least { cells++ }
+				if x_best<0||v>best {
+					best=v
+					x_best=x
+					z_best=z
+				}
+			}
+		}
+	}
+	let place=x_best<0 ? vec.new_v3() : grid_fields.grid_field_center_of(_data(g),f,x_best,z_best)
+	return RawSum {all,cells,most:best,place,empty:x_best<0}
+}
+
+fn sum(g: game.Game, f: int, a, b: vec.V3, above: num.Num, player: int) -> Sum {
+	let d=_def(g,f)
+	let total=aggregate(g,f,rect(g,f,a,b),raw(g,f,above),_layer(g,f,player))
+	return Sum {all:_value(d,total.all),cells:total.cells,most:_value(d,total.most),place:total.place,empty:total.empty}
+}
+fn _to(v: num.Num, d: grid_field_data.GridFieldDef) -> int = int(num.floored(v)/d.resolution)
+
+struct Search {
+	above: num.Num? // at least so much
+	below: num.Num? // less than that
+	center: vec.V3
+	radius: num.Num?
+	player: int
+	limit: int
+	good: (fn(num.Num, vec.V3) -> bool)? // without `above` and `below` it is asked only about cells that are not as the field began
+}
+fn any_cell() -> Search = Search { above: none, below: none, center: vec.new_v3(), radius: none, player: ALL, limit: 64, good: none }
+
+struct Found {
+	x, z: int // the cell
+	place: vec.V3
+	value: num.Num
+}
+
+// Cells row by row. At most 65536 are looked at, so a large field is searched with a radius.
+fn find(g: game.Game, f: int, s: Search) -> [Found] {
+	let d = _def(g, f)
+	let size = pairs.the(grid_fields.grid_field_store(g)).fields[f]
+	let layer = _layer(g, f, s.player)
+	let out: [Found] = []
+	var x0 = 0
+	var z0 = 0
+	var x1 = size.w-1
+	var z1 = size.h-1
+	if let r = s.radius {
+		x0 = max(0, _to(s.center.x-r, d))
+		z0 = max(0, _to(s.center.z-r, d))
+		x1 = min(x1, _to(s.center.x+r, d))
+		z1 = min(z1, _to(s.center.z+r, d))
+	}
+	let most = min(max(s.limit, 1), _MOST_FOUND)
+	var seen = 0
+	for z in z0..z1+1 {
+		for x in x0..x1+1 {
+			if len(out)>=most||seen>=_MOST_LOOKED_AT { return out }
+			let c = grid_fields.grid_field_center_of(_data(g), f, x, z)
+			if let r = s.radius { if vec.square2(vec.ground(c-s.center))>r*r { continue } }
+			seen += 1
+			let v = _at(g, f, x, z, layer)
+			if let least = s.above { if v<raw(g, f, least) { continue } }
+			if let least = s.below { if v>=raw(g, f, least) { continue } }
+			if let good = s.good {
+				if s.above==none&&s.below==none&&v==d.def||!good(_value(d, v), c) { continue }
+			}
+			push(out, Found { x, z, place: c, value: _value(d, v) })
+		}
+	}
+	return out
+}

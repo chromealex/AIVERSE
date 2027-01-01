@@ -2,9 +2,9 @@
 // parsing/clamping/round trip, quality plans, cost model, presets, upscaler render sizes and
 // the shader contracts the renderer relies on (bit names, texture slots, helper rules).
 #include "engine/render/PrismaData.h"
-#include "engine/render/PrismaShaders.h"
-#include "engine/render/PrismaShadersExtra.h"
 #include "engine/render/graph/ShaderGraph.h"
+#include "engine/render/shaders/generated/prisma_composite.h"
+#include "engine/render/shaders/generated/prisma_rays.h"
 #include <cmath>
 #include <cstdio>
 #include <stdexcept>
@@ -106,25 +106,19 @@ int main() {
             check(prismaPreset(id) != nullptr, std::string("preset ") + id);
 
         // Shader contracts the renderer depends on.
-        const std::string comp = prisma::kComposite, helpers = prisma::kCompositeHelpers;
+        const std::string comp = prisma_composite::kMetal;
         for (const char* key : {"PF_DISTORT", "PF_HAZE", "PF_SHOCK", "PF_FLARE", "PF_DIRT_TEX", "PF_STREAKS", "PF_HALATION"})
-            check(comp.find(key) != std::string::npos, std::string("composite handles ") + key);
-        for (const char* tex : {"TEX10(", "TEX11(", "TEX12(", "TEX13("})
-            check(comp.find(tex) != std::string::npos, std::string("composite samples ") + tex);
-        // MSL helpers cannot reach fragment textures: no TEXn( inside helper strings.
-        for (const char* h : {prisma::kExtraHelpers, prisma::kAoApplyHelpers, prisma::kCompositeHelpers}) {
-            const std::string text = h;
-            check(text.find("TEX0(") == std::string::npos && text.find("TEX1(") == std::string::npos,
-                  "helpers never sample directly");
-        }
+            for (const std::string& text : {comp, std::string(prisma_composite::kFragment)})
+                check(text.find(std::string("defined(") + key + ")") != std::string::npos, std::string("composite handles ") + key);
+        for (const char* tex : {"[[texture(10)]]", "[[texture(11)]]", "[[texture(12)]]", "[[texture(13)]]"})
+            check(comp.find(tex) != std::string::npos, std::string("composite reads ") + tex);
         // Both passes must agree on the full-resolution receiver. Exercise
         // both parities and the one-texel fallback at a silhouette.
-        const std::string aoGather = prisma::kAo, aoResolve = prisma::kAoApply;
-        check(aoGather.find("floor(s / p2.xy + 0.001)") != std::string::npos &&
-              aoResolve.find("floor(q / px.xy + 0.001)") != std::string::npos,
+        const std::string aoGather = prisma_rays::ambient_occlusion::kMetal, aoResolve = prisma_rays::occlusion_apply::kMetal;
+        check(aoGather.find("floor(s / u.p2.xy + 0.001f)") != std::string::npos &&
+              aoResolve.find("floor(q / u.px.xy + 0.001f)") != std::string::npos,
               "AO and resolve use matching depth centers");
-        check(aoResolve.find("TEX2(TUV(receiver))") != std::string::npos &&
-              aoResolve.find("mix(1.0, sum /") != std::string::npos, "AO rejects empty footprints");
+        check(aoResolve.find("turned(receiver, u.px.z)") != std::string::npos, "AO resolve reads depth at the receiver");
         for (int width : {1, 2, 3, 63, 64, 1279, 1280, 3840}) {
             const int halfWidth = std::max(width / aoPlan(PrismaQuality::High).div, 1);
             for (int tap = 0; tap < halfWidth; ++tap) {
@@ -134,10 +128,6 @@ int main() {
                 if (width % 2 == 0) check(receiver == 2 * tap + 1, "AO stable phase");
             }
         }
-        // The flare/FSR helpers sample only through macros expanded in the body.
-        check(std::string(prisma::kFlareHelpers).find("#define PX_FLARE") != std::string::npos, "flare sampling macro");
-        check(std::string(prisma::kFsrHelpers).find("#define PX_FSR_TAP") != std::string::npos, "FSR sampling macro");
-
         // Shader Graph postfx: display-referred scene node and a 16-sample budget.
         const Json graph = Json::parse(R"({"version":1,"domain":"postfx","sampleBudget":12,"nodes":[
             {"id":"uv","op":"screenPosition"},{"id":"c","op":"sceneColor","inputs":["uv"]}],"outputs":{"color":"c"}})");

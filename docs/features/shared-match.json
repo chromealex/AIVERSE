@@ -49,7 +49,7 @@
     "engine/actor/ActorDurableProjectile.h",
     "engine/actor/ActorGridBodies.cpp",
     "engine/actor/ActorLastStanding.cpp",
-    "engine/actor/ActorMelee.cpp",
+    "engine/actor/ActorPeople.cpp",
     "engine/actor/ActorModule.cpp",
     "engine/actor/ActorModule.h",
     "engine/actor/ActorProjectiles.cpp",

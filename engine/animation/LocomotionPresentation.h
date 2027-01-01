@@ -1,13 +1,14 @@
 // Presentation locomotion helpers for any rigged character (no game-specific, no gameplay authority):
 //  * RootMotionRoute: a looping script of graph states ("walk 2 s", "stop", "idle", "turn")
 //    whose host transform advances by the ROOT MOTION of the matching clip (extractClipRootDelta),
-//    while the AnimationGraph plays the in-place variants and crossfades between them.
-//  * adaptLegsToGround: ground-adaptive two-bone foot IK (steps, kerbs) with pelvis drop.
+//    while the AnimationGraph plays the in-place variants and crossfades between them (engine/fledge/clip_rules.fdg).
+//  * adaptLegsToGround (engine/fledge/figure_map.fdg): ground-adaptive two-bone foot IK (steps, kerbs) with pelvis drop.
 // The host owns the AnimationGraphInstance, the Pose and the transform; nothing here writes
 // simulation state. Root deltas are visual unless the host forwards them to its own motor.
 #pragma once
 #include "engine/animation/AnimationPlayback.h"
-#include "engine/render/Animation.h"
+#include "engine/animation/fledge/ClipRules.h"
+#include "engine/animation/fledge/Figures.h"
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -42,53 +43,39 @@ public:
             if (s.parameter.empty() || !std::isfinite(s.duration) || s.duration <= 0)
                 throw std::invalid_argument("root motion route: invalid step");
             if (s.clip >= int(model.clips.size())) throw std::invalid_argument("root motion route: invalid clip");
+            rules_.push_back({s.duration, s.clip < 0 ? -1.f : model.clips[size_t(s.clip)].duration, s.loop});
         }
     }
-    size_t step() const { return step_; }
-    float stepTime() const { return time_; }
+    size_t step() const { return size_t(now_.step); }
+    float stepTime() const { return now_.time; }
     const std::vector<RootMotionRouteStep>& steps() const { return steps_; }
     // 1 for the active step's parameter, 0 for every other one.
     template <class Parameters> void writeParameters(Parameters& p) const {
         for (size_t i = 0; i < steps_.size(); ++i) p.set(steps_[i].parameter, 0.f);
-        p.set(steps_[step_].parameter, 1.f);
+        p.set(steps_[step()].parameter, 1.f);
     }
     // Advances by dt (any size: crosses as many steps as needed) and moves the host.
     void advance(float dt, RootMotionHost& host) {
-        if (!model_ || !std::isfinite(dt) || dt < 0) return;
-        while (dt > 0) {
-            const auto& s = steps_[step_];
-            const float slice = std::min(dt, s.duration - time_);
-            apply(s, time_, time_ + slice, host);
-            time_ += slice; dt -= slice;
-            if (time_ >= s.duration - 1e-6f) { time_ = 0; step_ = (step_ + 1) % steps_.size(); ++completedSteps_; }
+        if (!model_) return;
+        for (const auto& p : fledge::goRoute(rules_, now_, dt)) {
+            const auto& s = steps_[size_t(p.step)];
+            const auto delta = extractClipRootDelta(*model_, model_->clips[size_t(s.clip)], root_, p.from, p.to, s.loop);
+            if (!delta) continue;
+            const auto to = fledge::walked({host.position, host.yaw}, {delta->position, delta->rotation});
+            host = {to.place, to.yaw};
         }
     }
-    uint64_t completedSteps() const { return completedSteps_; }
+    uint64_t completedSteps() const { return uint64_t(now_.done); }
 
 private:
-    void apply(const RootMotionRouteStep& s, float from, float to, RootMotionHost& host) const {
-        if (s.clip < 0 || to <= from) return;
-        const auto& clip = model_->clips[size_t(s.clip)];
-        double a = from, b = to;
-        if (!s.loop) { a = std::min<double>(a, clip.duration); b = std::min<double>(b, clip.duration); }
-        if (b <= a) return;
-        const auto delta = extractClipRootDelta(*model_, clip, root_, a, b, s.loop);
-        if (!delta) return;
-        const render::quat hostRotation = render::quat::axisAngle({0, 1, 0}, host.yaw);
-        host.position = host.position + hostRotation.rotate(delta->position);
-        // Yaw of the delta rotation (the clips turn about +Y only).
-        const render::float3 f = delta->rotation.rotate({0, 0, 1});
-        host.yaw += std::atan2(f.x, f.z);
-    }
     const render::Model* model_ = nullptr;
     int root_ = -1;
     std::vector<RootMotionRouteStep> steps_;
-    size_t step_ = 0;
-    float time_ = 0;
-    uint64_t completedSteps_ = 0;
+    std::vector<fledge::RouteStep> rules_;
+    fledge::RouteNow now_;
 };
 
-struct LegChain { int hip = -1, knee = -1, foot = -1; };
+using LegChain = fledge::FigureLeg; // hip, knee, foot
 
 struct GroundAdaptSettings {
     float maxRaise = 0.35f;   // largest step up a foot follows (metres)
@@ -108,39 +95,12 @@ inline GroundAdaptResult adaptLegsToGround(const render::Model& model, render::P
     GroundAdaptResult result;
     if (pelvis < 0 || size_t(pelvis) >= pose.size() || legs.size() > 2 || !ground) return result;
     const render::mat4 xf = host.matrix();
-    std::vector<render::float3> ankles(legs.size());
-    float lowest = 0;
     for (size_t i = 0; i < legs.size(); ++i) {
         const auto& m = world[size_t(legs[i].foot)];
-        ankles[i] = {m.at(0, 3), m.at(1, 3), m.at(2, 3)};
-        const render::float3 w = xf.transformPoint(ankles[i]);
-        float offset = ground(w.x, w.z) - host.position.y;
-        if (!std::isfinite(offset)) offset = 0;
-        offset = std::clamp(offset, -settings.maxDrop, settings.maxRaise);
-        result.footOffset[i] = offset;
-        lowest = std::min(lowest, offset);
+        const render::float3 w = xf.transformPoint({m.at(0, 3), m.at(1, 3), m.at(2, 3)});
+        result.footOffset[i] = ground(w.x, w.z) - host.position.y;
     }
-    if (lowest < 0) {
-        pose[size_t(pelvis)].t.y += lowest;
-        render::worldMatrices(model, pose, world);
-        result.pelvisOffset = lowest;
-    }
-    for (size_t i = 0; i < legs.size(); ++i) {
-        if (result.footOffset[i] == 0 && lowest == 0) continue;
-        const auto& leg = legs[i];
-        const render::float3 target = ankles[i] + render::float3{0, result.footOffset[i], 0};
-        const auto& hip = world[size_t(leg.hip)];
-        const render::float3 hipPos{hip.at(0, 3), hip.at(1, 3), hip.at(2, 3)};
-        const render::quat footRotation = render::rotationOf(world[size_t(leg.foot)]);
-        render::float3 forward = footRotation.rotate({0, 0, 1});
-        forward = render::normalize(render::float3{forward.x, 0, forward.z} + render::float3{0, 0, 1e-4f});
-        const render::float3 pole = (hipPos + target) * 0.5f + forward * 1.0f;
-        render::solveTwoBoneIK(model, pose, world, leg.hip, leg.knee, leg.foot, target, pole, 1.f);
-        // Keep the animated foot orientation (flat on its floor) after the shin moved.
-        const render::quat shin = render::rotationOf(world[size_t(leg.knee)]);
-        pose[size_t(leg.foot)].r = render::qnormalize(render::quat{-shin.x, -shin.y, -shin.z, shin.w} * footRotation);
-        render::worldMatrices(model, pose, world);
-    }
+    result.pelvisOffset = fledge::standFigure(model, pose, world, pelvis, legs, std::span(result.footOffset).first(legs.size()), settings.maxRaise, settings.maxDrop);
     return result;
 }
 

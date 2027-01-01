@@ -1,44 +1,29 @@
-// Windows: SAPI 5 (ISpVoice, the voices from Settings > Time & language > Speech), asynchronous; Narrator state
-// from SPI_GETSCREENREADER. COM is initialised on first use on the calling (owner) thread.
+// Windows: SAPI 5 (the voices from Settings > Time & language > Speech) and the state of Narrator, in Fledge
+// (engine/system/fledge/speech_windows.fdg). COM is initialised on first use on the calling (owner) thread.
 #include "engine/platform/SystemSpeech.h"
-
-#define WIN32_LEAN_AND_MEAN
-#include <windows.h>
-#include <sapi.h>
-
-#include <string>
+#include "engine/system/fledge/Glue.h"
 
 namespace nemi::platform {
-namespace {
-ISpVoice* voice() {
-    static ISpVoice* v = [] {
-        ISpVoice* out = nullptr;
-        const HRESULT co = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        if (FAILED(co) && co != RPC_E_CHANGED_MODE) return out;
-        if (FAILED(CoCreateInstance(__uuidof(SpVoice), nullptr, CLSCTX_ALL, __uuidof(ISpVoice), reinterpret_cast<void**>(&out)))) out = nullptr;
-        return out;
-    }();
-    return v;
-}
-std::wstring wide(const std::string& s) {
-    if (s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), nullptr, 0);
-    std::wstring w(size_t(n), L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, s.data(), int(s.size()), w.data(), n);
-    return w;
-}
-} // namespace
+using namespace native;
 
-bool systemSpeechAvailable() { return voice() != nullptr; }
-bool systemSpeak(const std::string& text, const std::string&, bool interrupt) {
-    ISpVoice* v = voice();
-    if (!v || text.empty()) return false;
-    const std::wstring w = wide(text);
-    return SUCCEEDED(v->Speak(w.c_str(), SPF_ASYNC | SPF_IS_NOT_XML | (interrupt ? SPF_PURGEBEFORESPEAK : 0), nullptr));
+namespace {
+int64_t g_voice[2];
 }
-void systemSpeechStop() { if (ISpVoice* v = voice()) v->Speak(nullptr, SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr); }
+
+bool systemSpeechAvailable() {
+    const Memory memory;
+    return nemi_system_fdg_sapi_there({g_voice, 2});
+}
+bool systemSpeak(const std::string& text, const std::string&, bool interrupt) {
+    const Memory memory;
+    return nemi_system_fdg_sapi_say({g_voice, 2}, given(text), interrupt);
+}
+void systemSpeechStop() {
+    const Memory memory;
+    nemi_system_fdg_sapi_stop({g_voice, 2});
+}
 bool systemScreenReaderActive() {
-    BOOL on = FALSE;
-    return SystemParametersInfoW(SPI_GETSCREENREADER, 0, &on, 0) && on;
+    const Memory memory;
+    return nemi_system_fdg_windows_reader();
 }
 } // namespace nemi::platform

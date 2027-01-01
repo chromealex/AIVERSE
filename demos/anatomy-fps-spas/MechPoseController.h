@@ -4,51 +4,15 @@
 // Reuses native solveTwoBoneIK (when articulated knee/foot nodes exist) and ArticulatedRagdoll.
 
 #include "ArticulatedRagdoll.h"
-#include "VividEnemyPose.h"
+#include "JointMoves.h"
 #include "engine/render/Animation.h"
 #include <nemilib/mechanics/anatomy/Anatomy.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <initializer_list>
 #include <vector>
 
 namespace nemi::demo::anatomy_fps {
-
-struct MechRigHandles {
-    int root = -1;
-    int chassis = -1;
-    int reactorCore = -1;
-    int cannonArmL = -1;
-    int missilePodR = -1;
-    int strutLegL = -1;
-    int kneeL = -1;
-    int footL = -1;
-    int strutLegR = -1;
-    int kneeR = -1;
-    int footR = -1;
-
-    void bindFromModel(const render::Model& model) {
-        auto findAny = [&](std::initializer_list<const char*> names) -> int {
-            for (const char* n : names) {
-                const int idx = model.findNode(n);
-                if (idx >= 0) return idx;
-            }
-            return -1;
-        };
-        root        = findAny({"root", "chassis", "body"});
-        chassis     = findAny({"chassis", "pelvis", "body", "root"});
-        reactorCore = findAny({"reactor_core", "core"});
-        cannonArmL  = findAny({"cannon_arm_l", "arm_l", "upperarm_l"});
-        missilePodR = findAny({"missile_pod_r", "pod_r", "upperarm_r"});
-        strutLegL   = findAny({"strut_leg_l", "leg_l", "thigh_l"});
-        kneeL       = findAny({"knee_l", "calf_l", "shin_l"});
-        footL       = findAny({"foot_l", "ankle_l"});
-        strutLegR   = findAny({"strut_leg_r", "leg_r", "thigh_r"});
-        kneeR       = findAny({"knee_r", "calf_r", "shin_r"});
-        footR       = findAny({"foot_r", "ankle_r"});
-    }
-};
 
 enum class MechFallState : uint8_t {
     Operational     = 0,
@@ -64,8 +28,8 @@ struct MechDetachedPartBody {
 class MechPoseController final {
 public:
     void init(const render::Model& model, const lib::mechanics::AnatomyProfileDef& profile) {
-        rig_.bindFromModel(model);
-        ragdollSpecs_ = ArticulatedRagdoll::buildCombatMechSpecs(model, profile);
+        rig_.bind(model, "machine");
+        ragdollSpecs_ = RagdollArchetypeSpecs::buildCombatMech(model, profile);
         reset();
     }
 
@@ -91,13 +55,11 @@ public:
                              const render::mat4& modelWorld,
                              const std::vector<render::mat4>& liveNodeWorld,
                              std::vector<MechDetachedPartBody>* outDetachedBodies = nullptr) {
-        updateSupportAndImpactState(anatomy, result);
+        const AnatomyHurt hurt = called::hurt(1, result.capabilities.support);
+        updateSupportAndImpactState(anatomy, result, hurt);
 
         const render::float3 worldImpactDir = render::normalize(bodyWorld.transformDir(impactLocalDir_));
-        const float impulseMag = std::clamp(
-            static_cast<float>(result.capabilities.support.lastImpactImpulseMilli) * kImpactImpulseScale,
-            kMinImpactImpulse, kMaxImpactImpulse);
-        const render::float3 worldImpulse = worldImpactDir * impulseMag + render::float3{0.0f, kImpulseLift, 0.0f};
+        const render::float3 worldImpulse = worldImpactDir * hurt.force + render::float3{0.0f, hurt.lift, 0.0f};
 
         if (physWorld != nullptr) {
             spawnDetachedMechShards(profile, result, *physWorld, bodyWorld, modelWorld,
@@ -126,67 +88,45 @@ public:
         }
 
         const float move = std::clamp(moveSpeedRatio, 0.0f, 1.0f);
-        strideTime_ += dt * (kBaseGaitRate - kLimpGaitPenalty * limpFactor_) * move;
-
-        applyHydraulicGait(model, pose, move, std::sin(strideTime_), std::cos(strideTime_));
-        applyStrutGroundIk(model, pose, move);
-        applyArmorRecoil(model, pose);
+        strideTime_ += nemi_anatomy_stride(dt, limpFactor_, move);
+        const int lost = int(lostLeftStrut_) | int(lostRightStrut_) << 1 | int(lostCannonL_) << 2 | int(lostPodR_) << 3;
+        JointMoves::apply(model, rig_, nemi_anatomy_machine(strideTime_, move, limpFactor_, balanceShiftX_, animTime_, recoilTimer_,
+            int(impactZoneId_), impactLocalDir_.x, impactLocalDir_.z, lost), pose);
     }
 
     float speedMultiplier() const noexcept {
         if (fallState_ != MechFallState::Operational || dead_) {
             return 0.0f;
         }
-        const float slotFrac = static_cast<float>(locomotionMilli_) * 0.001f;
-        return std::max(kMinSpeedMultiplier, slotFrac * (1.0f - kLimpSpeedPenalty * limpFactor_));
+        return nemi_anatomy_ease(1, static_cast<float>(locomotionMilli_) * 0.001f, limpFactor_);
     }
 
     MechFallState fallState() const noexcept { return fallState_; }
     bool isToppling() const noexcept { return fallState_ != MechFallState::Operational; }
     bool isRagdollActive() const noexcept { return ragdoll_.active(); }
-    const MechRigHandles& rig() const noexcept { return rig_; }
     ArticulatedRagdoll& ragdoll() noexcept { return ragdoll_; }
     const ArticulatedRagdoll& ragdoll() const noexcept { return ragdoll_; }
 
 private:
-    static constexpr int64_t kZoneChassis    = 1;
-    static constexpr int64_t kZoneReactor    = 2;
     static constexpr int64_t kZoneCannonL    = 3;
     static constexpr int64_t kZoneMissileR   = 4;
     static constexpr int64_t kZoneStrutLegL  = 5;
     static constexpr int64_t kZoneStrutLegR  = 6;
     static constexpr float kStaggerRecoilSec = 0.22f;
     static constexpr float kLightRecoilSec   = 0.14f;
-    static constexpr float kImpactImpulseScale = 0.22f;
-    static constexpr float kMinImpactImpulse   = 45.0f;
-    static constexpr float kMaxImpactImpulse   = 380.0f;
-    static constexpr float kImpulseLift        = 22.0f;
-    static constexpr float kTopplePitchTorque  = 320.0f;
-    static constexpr float kToppleRollTorque   = 680.0f;
     static constexpr float kToppleImpulseMult  = 2.4f;
-    static constexpr float kBaseGaitRate       = 2.65f;
-    static constexpr float kLimpGaitPenalty    = 0.95f;
-    static constexpr float kMinSpeedMultiplier = 0.25f;
-    static constexpr float kLimpSpeedPenalty   = 0.45f;
-    static constexpr float kPi                 = 3.14159265f;
 
     void updateSupportAndImpactState(const lib::mechanics::AnatomyBodyState& anatomy,
-                                     const lib::mechanics::AnatomyStepResult& result) noexcept {
+                                     const lib::mechanics::AnatomyStepResult& result, const AnatomyHurt& hurt) noexcept {
         if (result.capabilities.slotsMilli.contains(1)) {
             locomotionMilli_ = result.capabilities.slotsMilli.at(1);
         }
         const auto& sup = result.capabilities.support;
-        limpFactor_ = std::clamp(static_cast<float>(sup.limpFactorMilli) * 0.001f, 0.0f, 1.0f);
-        if (std::abs(sup.balanceShiftMilli.x.toDouble()) > 10.0) {
-            balanceShiftX_ = (sup.balanceShiftMilli.x.toDouble() >= 0.0) ? 1.0f : -1.0f;
-        }
+        limpFactor_ = hurt.limp;
+        if (hurt.side != 0.0f) balanceShiftX_ = hurt.side;
         if (sup.lastImpactZoneId > 0) {
             impactZoneId_ = sup.lastImpactZoneId;
-            const render::float3 rawDir{static_cast<float>(sup.lastImpactDirection.x.toDouble()),
-                                        static_cast<float>(sup.lastImpactDirection.y.toDouble()),
-                                        static_cast<float>(sup.lastImpactDirection.z.toDouble())};
-            impactLocalDir_ = (render::length(rawDir) > 1e-4f) ? render::normalize(rawDir)
-                                                               : render::float3{0.0f, 0.0f, -1.0f};
+            impactLocalDir_ = {hurt.x, hurt.y, hurt.z};
         }
         if (!result.surfaceCues.empty() || !result.fractures.empty() || !result.severedFragments.empty()) {
             recoilTimer_ = std::max(recoilTimer_, result.capabilities.staggered ? kStaggerRecoilSec : kLightRecoilSec);
@@ -218,15 +158,8 @@ private:
         using namespace render;
         for (const auto& frag : result.severedFragments) {
             const float massKg = std::clamp(static_cast<float>(frag.totalMassMilli) * 0.001f, 12.0f, 600.0f);
-            float3 velW = bodyWorld.transformDir({
-                static_cast<float>(frag.linearImpulse.x.toDouble()),
-                static_cast<float>(frag.linearImpulse.y.toDouble()),
-                static_cast<float>(frag.linearImpulse.z.toDouble())
-            });
-            const float spd = length(velW);
-            if (spd > 6.5f) velW = velW * (6.5f / spd);
-            else if (spd < 1.2f) velW = worldImpactDir * 2.2f;
-            velW.y = std::clamp(velW.y + 1.1f, 0.4f, 3.5f);
+            float3 velW = bodyWorld.transformDir(called::floats(frag.linearImpulse));
+            velW = called::vec(nemi_anatomy_off(2, velW.x, velW.y, velW.z, worldImpactDir.x, worldImpactDir.y, worldImpactDir.z).ptr);
 
             DynamicShardDesc sd;
             sd.material = SchismPhysicsMaterial::Metal;
@@ -236,7 +169,7 @@ private:
             sd.halfExtents = halfExtentsForZone(profile, frag.rootZoneId);
             sd.userTag = static_cast<uint32_t>(frag.rootZoneId);
 
-            const int nodeIdx = nodeForZone(frag.rootZoneId);
+            const int nodeIdx = frag.rootZoneId >= 1 && frag.rootZoneId <= 6 ? rig_[frag.rootZoneId] : -1; // the joints 1 to 6 are the zones
             if (nodeIdx >= 0 && static_cast<std::size_t>(nodeIdx) < liveNodeWorld.size()) {
                 const mat4 nw = modelWorld * liveNodeWorld[static_cast<std::size_t>(nodeIdx)];
                 sd.position = {nw.m[12], nw.m[13], nw.m[14]};
@@ -277,10 +210,9 @@ private:
 
         if (physWorld != nullptr && !ragdollSpecs_.empty()) {
             const float side = lostLeftStrut_ ? 1.0f : (lostRightStrut_ ? -1.0f : balanceShiftX_);
-            const render::float3 toppleTorqueWorld = bodyWorld.transformDir(
-                {impactLocalDir_.z * kTopplePitchTorque, 0.0f, -side * kToppleRollTorque});
-            const render::float3 initVel = bodyWorld.transformDir(
-                {side * 0.45f, -0.35f, impactLocalDir_.z * 0.45f});
+            const fl_arr_f32 falls = nemi_anatomy_falls(1, side, impactLocalDir_.z);
+            const render::float3 initVel = bodyWorld.transformDir(called::vec(falls.ptr));
+            const render::float3 toppleTorqueWorld = bodyWorld.transformDir(called::vec(falls.ptr + 3));
             if (ragdoll_.activate(*physWorld, model, ragdollSpecs_, anatomy, modelWorld,
                                   liveNodeWorld, !dead_, initVel, impactZoneId_,
                                   worldImpulse * kToppleImpulseMult, toppleTorqueWorld)) {
@@ -289,87 +221,6 @@ private:
             }
         }
         fallState_ = MechFallState::Wrecked;
-    }
-
-    void applyHydraulicGait(const render::Model& model,
-                            render::Pose& pose,
-                            float move,
-                            float strideSin,
-                            float strideCos) const {
-        const float stompDrop = -0.055f * std::abs(strideSin) * move;
-        const float idleBreath = 0.012f * std::sin(animTime_ * 1.8f);
-        const float limpRoll = -balanceShiftX_ * 0.17f * limpFactor_;
-        const float limpDip = -0.14f * limpFactor_ * (0.55f + 0.45f * std::max(0.0f, strideSin * balanceShiftX_));
-
-        VividEnemyPose::applyModelSpaceTranslation(
-            model, pose, rig_.chassis, {0.0f, stompDrop + idleBreath + limpDip, 0.0f});
-        VividEnemyPose::applyModelSpaceJointDelta(
-            model, pose, rig_.chassis, {0, 0, 1}, limpRoll + 0.035f * strideSin * move);
-        VividEnemyPose::applyModelSpaceJointDelta(
-            model, pose, rig_.chassis, {0, 1, 0}, -0.055f * strideCos * move);
-
-        const float leftAmp  = (balanceShiftX_ > 0.0f) ? (1.0f - 0.48f * limpFactor_) : 1.0f;
-        const float rightAmp = (balanceShiftX_ < 0.0f) ? (1.0f - 0.48f * limpFactor_) : 1.0f;
-        if (!lostLeftStrut_) {
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.strutLegL, {1, 0, 0},  0.34f * strideSin * move * leftAmp);
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.kneeL,     {1, 0, 0}, -0.28f * std::max(0.0f, strideSin) * move * leftAmp);
-        }
-        if (!lostRightStrut_) {
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.strutLegR, {1, 0, 0}, -0.34f * strideSin * move * rightAmp);
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.kneeR,     {1, 0, 0}, -0.28f * std::max(0.0f, -strideSin) * move * rightAmp);
-        }
-    }
-
-    void applyStrutGroundIk(const render::Model& model, render::Pose& pose, float move) const {
-        using namespace render;
-        if (!((rig_.kneeL >= 0 && rig_.footL >= 0) || (rig_.kneeR >= 0 && rig_.footR >= 0))) {
-            return;
-        }
-        std::vector<mat4> tmpWorld;
-        worldMatrices(model, pose, tmpWorld);
-        auto groundStrut = [&](int hip, int knee, int foot, bool lost, float sideSign) {
-            if (lost || hip < 0 || knee < 0 || foot < 0 ||
-                static_cast<std::size_t>(foot) >= tmpWorld.size()) {
-                return;
-            }
-            const mat4& fm = tmpWorld[static_cast<std::size_t>(foot)];
-            float3 target{fm.m[12], std::max(0.0f, fm.m[13]), fm.m[14]};
-            if (move < 0.05f && static_cast<std::size_t>(foot) < model.bindWorld.size()) {
-                target.y = model.bindWorld[static_cast<std::size_t>(foot)].m[13];
-            }
-            const float3 pole = target + float3{sideSign * 0.15f, 0.55f, 0.75f};
-            solveTwoBoneIK(model, pose, tmpWorld, hip, knee, foot, target, pole, 0.85f);
-        };
-        groundStrut(rig_.strutLegL, rig_.kneeL, rig_.footL, lostLeftStrut_,  1.0f);
-        groundStrut(rig_.strutLegR, rig_.kneeR, rig_.footR, lostRightStrut_, -1.0f);
-    }
-
-    void applyArmorRecoil(const render::Model& model, render::Pose& pose) const {
-        if (recoilTimer_ <= 0.0f) return;
-        const float u = std::clamp(recoilTimer_ / kStaggerRecoilSec, 0.0f, 1.0f);
-        const float k = std::sin(u * kPi) * u;
-        if (impactZoneId_ == kZoneCannonL && !lostCannonL_) {
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.cannonArmL, {1, 0, 0}, -0.28f * k);
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.chassis,    {0, 1, 0}, -0.10f * k);
-        } else if (impactZoneId_ == kZoneMissileR && !lostPodR_) {
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.missilePodR, {1, 0, 0}, -0.24f * k);
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.chassis,     {0, 1, 0},  0.10f * k);
-        } else {
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.chassis, {1, 0, 0},  impactLocalDir_.z * 0.11f * k);
-            VividEnemyPose::applyModelSpaceJointDelta(model, pose, rig_.chassis, {0, 0, 1}, -impactLocalDir_.x * 0.09f * k);
-        }
-    }
-
-    int nodeForZone(int64_t zoneId) const noexcept {
-        switch (zoneId) {
-            case kZoneChassis:   return rig_.chassis;
-            case kZoneReactor:   return rig_.reactorCore;
-            case kZoneCannonL:   return rig_.cannonArmL;
-            case kZoneMissileR:  return rig_.missilePodR;
-            case kZoneStrutLegL: return rig_.strutLegL;
-            case kZoneStrutLegR: return rig_.strutLegR;
-            default:             return -1;
-        }
     }
 
     static render::float3 halfExtentsForZone(const lib::mechanics::AnatomyProfileDef& profile,
@@ -394,7 +245,7 @@ private:
         return {r, r, r};
     }
 
-    MechRigHandles rig_{};
+    JointRig rig_;
     std::vector<RagdollPartSpec> ragdollSpecs_;
     ArticulatedRagdoll ragdoll_;
     MechFallState fallState_ = MechFallState::Operational;

@@ -37,7 +37,7 @@ private:
     std::span<Cloth> cloths_;
     gfx::ComputeHandle shader_;
     gfx::TextureHandle texture_;
-    std::array<gfx::BufferHandle,7> buffers_{}; // ClothComputeShaders.h slots 0..6; slot 8 = uniform bytes
+    std::array<gfx::BufferHandle,7> buffers_{}; // engine/compute/shaders/cloth.fdg slots 0..6; slot 8 = uniform bytes
     std::vector<size_t> offsets_;
     std::vector<Input> inputs_;
     std::vector<CapsuleData> capsules_;

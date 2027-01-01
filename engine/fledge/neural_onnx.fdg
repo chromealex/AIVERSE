@@ -1,0 +1,522 @@
+// Files of neural networks in the format ONNX, read and written without its library: the messages ModelProto, GraphProto,
+// NodeProto, TensorProto, AttributeProto and ValueInfoProto of protobuf. A model with its numbers in other files, with graphs
+// inside of its operators or with operators of other domains is refused.
+//
+// GPU-TWIN: exempt (reading and writing a file).
+
+use encoding
+use fs
+use neural_model as net
+
+// A message: the bytes from `at` to `end`, and the field that was read last.
+struct Reader {
+	bytes: [u8]
+	at, end: int
+	field: long
+	wire: int
+}
+
+fn _varint(r: Reader) -> long! {
+	var v: long = 0
+	var shift = 0
+	while shift<64 {
+		if r.at>=r.end { fail("truncated varint") }
+		let b = r.bytes[r.at]
+		r.at += 1
+		v |= long(b&127)<<shift
+		if b<128 { return v }
+		shift += 7
+	}
+	fail("varint too long")
+}
+
+// `size` bytes, the lowest first.
+fn _fixed(r: Reader, size: int) -> long! {
+	if r.end-r.at<size { fail($"truncated fixed{size*8}") }
+	r.at += size
+	return _little(r.bytes, r.at-size, size)
+}
+
+fn _little(bytes: [u8], at, size: int) -> long {
+	var v: long = 0
+	for k in 0..size { v |= long(bytes[at+k])<<(8*k) }
+	return v
+}
+
+fn _message(r: Reader) -> Reader! {
+	let n = _varint(r)?
+	if n<0||n>r.end-r.at { fail("truncated length-delimited field") }
+	let from = r.at
+	r.at += int(n)
+	return Reader { bytes: r.bytes, at: from, end: r.at, field: 0, wire: 0 }
+}
+
+fn _text(r: Reader) -> str! {
+	let m = _message(r)?
+	return str(r.bytes[m.at..m.end])
+}
+
+fn _skip(r: Reader) -> ! {
+	match r.wire {
+		0 => { let _ = _varint(r)? }
+		1 => { let _ = _fixed(r, 8)? }
+		2 => { let _ = _message(r)? }
+		5 => { let _ = _fixed(r, 4)? }
+		_ => fail($"unsupported protobuf wire type {r.wire}")
+	}
+}
+
+// Goes to the next field; false at the end.
+fn _next(r: Reader) -> bool! {
+	if r.at>=r.end { return false }
+	let tag = u64(_varint(r)?)
+	r.field = long(tag>>3)&0xffffffff
+	r.wire = int(long(tag&7))
+	return true
+}
+
+// A field with many numbers of a wire type, in one message or each on its own.
+fn _numbers(r: Reader, wire: int, out: [long]) -> ! {
+	if r.wire==2 {
+		let list = _message(r)?
+		while list.at<list.end { push(out, _number(list, wire)?) }
+	} else if r.wire==wire { push(out, _number(r, wire)?) } else { fail("unexpected wire type for repeated field") }
+}
+
+fn _number(r: Reader, wire: int) -> long! = wire==0 ? _varint(r) : _fixed(r, wire==5 ? 4 : 8)
+
+fn _float(bits: long) -> f32 = f32(encoding.f32_from_bits(u64(bits)))
+fn _low(v: long) -> long = v<<32>>32 // the low 32 bits with their sign
+
+fn _half(h: int) -> f32 {
+	let sign: f32 = h>=32768 ? -1.0 : 1.0
+	let e = h>>10&31
+	let m = h&1023
+	if e==0 { return sign*f32(m)*f32(5.9604644775390625e-8) }
+	let bits = long(h>>15)<<31|(e==31 ? long(255) : long(e+112))<<23|long(m)<<13
+	return _float(bits)
+}
+
+fn _tensor(r: Reader) -> net.Tensor! {
+	let shape: [long] = []
+	let floats: [long] = []
+	let small: [long] = []
+	let large: [long] = []
+	let doubles: [long] = []
+	let unsigned: [long] = []
+	var name = ""
+	var kind = net.FLOAT
+	var from = 0
+	var size = 0
+	var elsewhere = false
+	while _next(r)? {
+		match r.field {
+			1 => _numbers(r, 0, shape)?
+			2 => kind = int(_low(_varint(r)?))
+			4 => _numbers(r, 5, floats)?
+			5 => _numbers(r, 0, small)?
+			7 => _numbers(r, 0, large)?
+			8 => name = _text(r)?
+			9 => {
+				let raw = _message(r)?
+				from = raw.at
+				size = raw.end-raw.at
+			}
+			10 => _numbers(r, 1, doubles)?
+			11 => _numbers(r, 0, unsigned)?
+			13 => {
+				elsewhere = true
+				_skip(r)?
+			}
+			14 => elsewhere = elsewhere||_varint(r)?==1
+			_ => _skip(r)?
+		}
+	}
+	if elsewhere { fail($"tensor '{name}' uses external data (save the model with weights inside the file)") }
+	let many = net.elements(shape)
+	if many<0||many>2147483647 { fail($"tensor '{name}' has a shape of {many} numbers") }
+	let n = int(many)
+	let t = net.Tensor { name, kind, shape, floats: [], ints: [], place: -1 }
+	let width = match kind {
+		net.FLOAT|net.INT32|net.UINT32 => 4
+		net.FLOAT16|net.BFLOAT16|net.INT16|net.UINT16 => 2
+		net.DOUBLE|net.INT64|net.UINT64 => 8
+		net.INT8|net.UINT8|net.BOOL => 1
+		_ => fail($"tensor '{name}' has unsupported data type {kind}")
+	}
+	if size>0&&size!=many*width {
+		fail($"tensor '{name}' raw_data has {size} bytes, expected {many*width}")
+	}
+	if !net.whole(kind) {
+		t.kind = net.FLOAT
+		if kind==net.FLOAT&&size>0 {
+			t.place = from
+			return t
+		}
+		if kind==net.FLOAT { t.floats = map(floats, b => _float(b)) } else {
+			t.floats = array(n, f32(0.0))
+			for i in 0..n { t.floats[i] = _wide(kind, size>0 ? _little(r.bytes, from+i*width, width) : _or_zero(kind==net.DOUBLE ? doubles : small, i)) }
+		}
+		if len(t.floats)!=n { fail($"tensor '{name}' has {len(t.floats)} values, shape needs {n}") }
+		return t
+	}
+	if size>0 {
+		let shift = 64-8*width
+		let signed = kind==net.INT8||kind==net.INT16||kind==net.INT32||width==8
+		t.ints = array(n, long(0))
+		for i in 0..n {
+			let v = _little(r.bytes, from+i*width, width)
+			t.ints[i] = signed ? v<<shift>>shift : v
+		}
+	} else if width==8 { t.ints = kind==net.INT64 ? large : unsigned } else {
+		t.ints = array(n, long(0))
+		for i in 0..min(n, len(small)) { t.ints[i] = _low(small[i]) }
+	}
+	if len(t.ints)!=n { fail($"tensor '{name}' has {len(t.ints)} values, shape needs {n}") }
+	return t
+}
+
+fn _or_zero(list: [long], i: int) -> long = i<len(list) ? list[i] : 0
+
+// A float of 16 or 64 bits.
+fn _wide(kind: int, bits: long) -> f32 {
+	if kind==net.DOUBLE { return f32(encoding.f64_from_bits(u64(bits))) }
+	let low = int(bits&65535)
+	return kind==net.FLOAT16 ? _half(low) : _float(long(low)<<16)
+}
+
+fn _attribute(r: Reader) -> net.Attribute! {
+	let a = net.Attribute { name: "", kind: net.NOTHING, f: 0.0, i: 0, s: "", floats: [], ints: [], texts: [], tensor: [] }
+	var kind = 0
+	while _next(r)? {
+		var found = net.NOTHING
+		match r.field {
+			1 => a.name = _text(r)?
+			2 => {
+				a.f = _float(_fixed(r, 4)?)
+				found = net.A_FLOAT
+			}
+			3 => {
+				a.i = _varint(r)?
+				found = net.AN_INT
+			}
+			4 => {
+				a.s = _text(r)?
+				found = net.A_TEXT
+			}
+			5 => {
+				push(a.tensor, _tensor(_message(r)?)?)
+				found = net.A_TENSOR
+			}
+			6 => {
+				_skip(r)?
+				a.kind = net.A_GRAPH
+			}
+			7 => {
+				let list: [long] = []
+				_numbers(r, 5, list)?
+				for b in list { push(a.floats, _float(b)) }
+				found = net.FLOATS
+			}
+			8 => {
+				_numbers(r, 0, a.ints)?
+				found = net.INTS
+			}
+			9 => {
+				push(a.texts, _text(r)?)
+				found = net.TEXTS
+			}
+			20 => kind = int(_low(_varint(r)?))
+			_ => _skip(r)?
+		}
+		if found!=net.NOTHING&&kind==0 { a.kind = found }
+	}
+	// The kind that the file names comes first; graphs, sparse tensors and types are all no use here.
+	match kind {
+		1|2|3|4 => a.kind = kind
+		6|7|8 => a.kind = kind-1
+		5|9|10|11|12|13|14 => a.kind = net.A_GRAPH
+		_ => {}
+	}
+	return a
+}
+
+fn _node(r: Reader) -> net.Node! {
+	let n = net.Node { name: "", op: "", domain: "", inputs: [], outputs: [], attributes: [] }
+	while _next(r)? {
+		match r.field {
+			1 => push(n.inputs, _text(r)?)
+			2 => push(n.outputs, _text(r)?)
+			3 => n.name = _text(r)?
+			4 => n.op = _text(r)?
+			5 => push(n.attributes, _attribute(_message(r)?)?)
+			7 => n.domain = _text(r)?
+			_ => _skip(r)?
+		}
+	}
+	return n
+}
+
+fn _port(r: Reader) -> net.Port! {
+	let p = net.Port { name: "", kind: net.FLOAT, shape: [], names: [] }
+	while _next(r)? {
+		if r.field==1 { p.name = _text(r)? } else if r.field==2 {
+			let types = _message(r)?
+			while _next(types)? {
+				if types.field==1 { _tensor_type(_message(types)?, p)? } else { _skip(types)? }
+			}
+		} else { _skip(r)? }
+	}
+	return p
+}
+
+fn _tensor_type(r: Reader, p: net.Port) -> ! {
+	while _next(r)? {
+		if r.field==1 { p.kind = int(_low(_varint(r)?)) } else if r.field==2 {
+			let shape = _message(r)?
+			while _next(shape)? {
+				if shape.field==1 { _size(_message(shape)?, p)? } else { _skip(shape)? }
+			}
+		} else { _skip(r)? }
+	}
+}
+
+fn _size(r: Reader, p: net.Port) -> ! {
+	var value: long = -1
+	var name = ""
+	while _next(r)? {
+		if r.field==1 { value = _varint(r)? } else if r.field==2 { name = _text(r)? } else { _skip(r)? }
+	}
+	push(p.shape, value)
+	push(p.names, value<0 ? name : "")
+}
+
+fn _graph(r: Reader, m: net.Model) -> ! {
+	let inputs: [net.Port] = []
+	while _next(r)? {
+		match r.field {
+			1 => push(m.nodes, _node(_message(r)?)?)
+			2 => m.name = _text(r)?
+			5 => push(m.tensors, _tensor(_message(r)?)?)
+			11 => push(inputs, _port(_message(r)?)?)
+			12 => push(m.outputs, _port(_message(r)?)?)
+			_ => _skip(r)?
+		}
+	}
+	let constant: {str: bool} = {}
+	for t in m.tensors { constant[t.name] = true }
+	for p in inputs {
+		if !has(constant, p.name) { push(m.inputs, p) }
+	}
+}
+
+// The model of a file, with its numbers.
+fn load(path: str) -> net.Model! {
+	if let text = fs.read(path, 0, 2147483647) {
+		let bytes = encoding.bytes(text)
+		if let m = read(bytes) {
+			net.settle(m, bytes)
+			return m
+		} else e {
+			fail("ONNX: "+e)
+		}
+	}
+	fail("ONNX: cannot open the model file")
+}
+
+// The model of a file. Floats that the file holds plainly stay there (Tensor.place).
+fn read(bytes: [u8]) -> net.Model! {
+	let r = Reader { bytes, at: 0, end: len(bytes), field: 0, wire: 0 }
+	let m = net.empty_model()
+	var graph = false
+	while _next(r)? {
+		match r.field {
+			1 => m.version = _varint(r)?
+			2 => m.producer = _text(r)?
+			7 => {
+				_graph(_message(r)?, m)?
+				graph = true
+			}
+			8 => {
+				let set = _message(r)?
+				var domain = ""
+				var version: long = 0
+				while _next(set)? {
+					if set.field==1 { domain = _text(set)? } else if set.field==2 { version = _varint(set)? } else { _skip(set)? }
+				}
+				if domain==""||domain=="ai.onnx" { m.opset = version }
+			}
+			_ => _skip(r)?
+		}
+	}
+	if !graph { fail("no graph in the file (is it an ONNX model?)") }
+	for n in m.nodes {
+		if n.domain!=""&&n.domain!="ai.onnx" { fail($"node '{n.name}' uses custom operator domain '{n.domain}' ({n.op})") }
+		if any(n.attributes, a => a.kind==net.A_GRAPH) { fail($"operator {n.op} ('{n.name}') has a subgraph; control flow is not supported") }
+	}
+	if len(m.outputs)==0 { fail("graph has no outputs") }
+	return m
+}
+
+// ---- Writing
+
+fn _put_varint(out: [u8], v: long) {
+	var rest = u64(v)
+	while rest>=128 {
+		push(out, int(long(rest&127))|128)
+		rest >>= 7
+	}
+	push(out, int(long(rest)))
+}
+
+fn _put_int(out: [u8], field: int, v: long) {
+	_put_varint(out, field<<3)
+	_put_varint(out, v)
+}
+
+fn _put_bytes(out: [u8], field: int, bytes: [u8]) {
+	_put_varint(out, field<<3|2)
+	_put_varint(out, len(bytes))
+	for b in bytes { push(out, b) }
+}
+
+fn _put_text(out: [u8], field: int, s: str) {
+	_put_varint(out, field<<3|2)
+	_put_varint(out, len(s))
+	for b in s { push(out, b) }
+}
+
+fn _put_float(out: [u8], field: int, x: f32) {
+	_put_varint(out, field<<3|5)
+	_put_little(out, long(encoding.f32_bits(f64(x))), 4)
+}
+
+fn _put_little(out: [u8], v: long, size: int) {
+	for k in 0..size { push(out, int(v>>(8*k)&255)) }
+}
+
+// Whole numbers keep their type and width; every other tensor is written as floats of 32 bits, as it is held.
+fn _tensor_bytes(t: net.Tensor) -> [u8] {
+	let out: [u8] = []
+	for d in t.shape { _put_int(out, 1, d) }
+	let whole = net.whole(t.kind)
+	_put_int(out, 2, whole ? t.kind : net.FLOAT)
+	_put_text(out, 8, t.name)
+	let raw: [u8] = []
+	if whole {
+		let width = match t.kind {
+			net.INT64|net.UINT64 => 8
+			net.INT32|net.UINT32 => 4
+			net.INT16|net.UINT16 => 2
+			_ => 1
+		}
+		for v in t.ints { _put_little(raw, v, width) }
+	} else {
+		for x in t.floats { _put_little(raw, long(encoding.f32_bits(f64(x))), 4) }
+	}
+	_put_bytes(out, 9, raw)
+	return out
+}
+
+fn _port_bytes(p: net.Port) -> [u8] {
+	let shape: [u8] = []
+	for i in 0..len(p.shape) {
+		let size: [u8] = []
+		if p.shape[i]>=0 { _put_int(size, 1, p.shape[i]) } else { _put_text(size, 2, i<len(p.names)&&len(p.names[i])>0 ? p.names[i] : "N") }
+		_put_bytes(shape, 1, size)
+	}
+	let tensor: [u8] = []
+	_put_int(tensor, 1, p.kind)
+	_put_bytes(tensor, 2, shape)
+	let types: [u8] = []
+	_put_bytes(types, 1, tensor)
+	let out: [u8] = []
+	_put_text(out, 1, p.name)
+	_put_bytes(out, 2, types)
+	return out
+}
+
+fn _attribute_bytes(a: net.Attribute) -> [u8] {
+	let out: [u8] = []
+	_put_text(out, 1, a.name)
+	match a.kind {
+		net.A_FLOAT => _put_float(out, 2, a.f)
+		net.AN_INT => _put_int(out, 3, a.i)
+		net.A_TEXT => _put_text(out, 4, a.s)
+		net.A_TENSOR => {
+			if len(a.tensor)>0 { _put_bytes(out, 5, _tensor_bytes(a.tensor[0])) }
+		}
+		net.FLOATS => {
+			for x in a.floats { _put_float(out, 7, x) }
+		}
+		net.INTS => {
+			for i in a.ints { _put_int(out, 8, i) }
+		}
+		net.TEXTS => {
+			for s in a.texts { _put_text(out, 9, s) }
+		}
+		_ => return out
+	}
+	_put_int(out, 20, a.kind<=net.A_TENSOR ? a.kind : a.kind+1)
+	return out
+}
+
+fn _node_bytes(n: net.Node) -> [u8] {
+	let out: [u8] = []
+	for s in n.inputs { _put_text(out, 1, s) }
+	for s in n.outputs { _put_text(out, 2, s) }
+	if len(n.name)>0 { _put_text(out, 3, n.name) }
+	_put_text(out, 4, n.op)
+	for a in n.attributes { _put_bytes(out, 5, _attribute_bytes(a)) }
+	return out
+}
+
+// The file of a model that holds all of its numbers itself.
+fn write(m: net.Model) -> [u8] {
+	let graph: [u8] = []
+	for n in m.nodes { _put_bytes(graph, 1, _node_bytes(n)) }
+	_put_text(graph, 2, len(m.name)>0 ? m.name : "synapse")
+	for t in m.tensors { _put_bytes(graph, 5, _tensor_bytes(t)) }
+	for p in m.inputs { _put_bytes(graph, 11, _port_bytes(p)) }
+	for p in m.outputs { _put_bytes(graph, 12, _port_bytes(p)) }
+	let out: [u8] = []
+	_put_int(out, 1, m.version!=0 ? m.version : 8)
+	_put_text(out, 2, len(m.producer)>0 ? m.producer : "Nemi SYNAPSE")
+	_put_bytes(out, 7, graph)
+	let set: [u8] = []
+	_put_text(set, 1, "")
+	_put_int(set, 2, m.opset!=0 ? m.opset : 17)
+	_put_bytes(out, 8, set)
+	return out
+}
+
+test "a model goes to a file and back" {
+	let weights = net.Tensor { name: "w", kind: net.FLOAT, shape: [2], floats: [1.5, -2.0], ints: [], place: -1 }
+	let few = net.Tensor { name: "k", kind: net.INT8, shape: [3], floats: [], ints: [-1, 5, -128], place: -1 }
+	let a = net.Attribute { name: "axes", kind: net.INTS, f: 0.0, i: 0, s: "", floats: [], ints: [-1, 300], texts: [], tensor: [] }
+	let m = net.empty_model()
+	push(m.tensors, weights)
+	push(m.tensors, few)
+	push(m.inputs, net.Port { name: "x", kind: net.FLOAT, shape: [-1, 2], names: ["batch", ""] })
+	push(m.outputs, net.Port { name: "y", kind: net.INT64, shape: [2], names: [""] })
+	push(m.nodes, net.Node { name: "n", op: "Add", domain: "", inputs: ["x", "w"], outputs: ["y"], attributes: [a] })
+	let file = write(m)
+	let back = read(file)?
+	assert back.opset==17
+	assert back.inputs[0].names[0]=="batch"&&back.inputs[0].shape[0]==-1
+	assert back.nodes[0].attributes[0].ints[0]==-1&&back.nodes[0].attributes[0].ints[1]==300
+	assert back.tensors[1].ints[0]==-1&&back.tensors[1].ints[2]==-128
+	assert _float(_little(file, back.tensors[0].place+4, 4))==-2.0
+	assert net.weights(back)==5&&join(net.operators(back), " ")=="Add"
+	let same = net.model_of(net.row_of(back))
+	assert same.nodes[0].op=="Add"&&same.nodes[0].inputs[1]=="w"&&same.tensors[0].place==back.tensors[0].place
+	net.settle(back, file)
+	assert back.tensors[0].floats[1]==-2.0&&back.tensors[0].place==-1
+	let all = net.numbered(back)
+	assert all.model.tensors[1].place==1&&net.number(all.tensors[1], 1)==5.0
+	assert _error(file[..40])=="truncated length-delimited field"
+}
+
+fn _error(file: [u8]) -> str {
+	if let _ = read(file) { return "" } else e { return e }
+}

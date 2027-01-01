@@ -13,3 +13,6 @@ Local changes (marked "Nemi" in the code, except the Lua loader):
   style API are kept.
 - Source/Lua/ElementStyleProxy.cpp: like the DOM, assigning an empty string to element.style.<name> removes the
   inline property (it used to fail to parse and keep the old value).
+- Source/Lua/LuaDataModel.cpp: OpenDataModel adds to a model that the host made without an error in the log.
+- Source/Core/Context.cpp: an element that goes away leaves the active chain also when two presses without a release
+  between them put it there twice (it crashed at the next release).

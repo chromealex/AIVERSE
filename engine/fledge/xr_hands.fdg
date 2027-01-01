@@ -1,0 +1,109 @@
+// Bare hands and controllers of a headset as the same controls: how far fingers are bent, and whether a hand pinches, grabs or points.
+use math
+
+value struct HandRules {
+	pinch_closed: f32 // from the tip of the thumb to that of the index finger, in metres
+	pinch_open: f32
+	curl_closed: f32 // from the tip of a finger to the palm, in sizes of the palm
+	curl_open: f32
+	start: f32 // a gesture begins at this strength
+	stop: f32 // and ends below this one
+}
+
+value struct HandState {
+	pinch_strength: f32
+	grab_strength: f32
+	thumb: f32 // 0: straight, 1: bent
+	index: f32
+	middle: f32
+	ring: f32
+	little: f32
+	pinch: bool
+	grab: bool
+	point: bool
+}
+
+// Numbers of the buttons and axes: XrButton and XrAxis in XrInput.h.
+const _TRIGGER = 0
+
+const _GRIP = 1
+
+const _PINCH = 12
+
+const _GRAB = 13
+
+const _POINT = 14
+
+const _PINCH_AXIS = 6
+
+const _GRAB_AXIS = 7
+
+fn _part(v: f32) -> f32 = v-v==0.0 ? (v<0.0 ? 0.0 : v>1.0 ? 1.0 : v) : 0.0
+
+fn _apart(p: [f32], a, b: int) -> f32 {
+	let x = p[a*3]-p[b*3]
+	let y = p[a*3+1]-p[b*3+1]
+	let z = p[a*3+2]-p[b*3+2]
+	return sqrt(x*x+y*y+z*z)
+}
+
+fn _bent(p: [f32], tip: int, size: f32, r: HandRules) -> f32 {
+	return _part((r.curl_open-_apart(p, tip, 0)/size)/_more(0.0001, r.curl_open-r.curl_closed))
+}
+
+fn _holds(was: bool, strength: f32, r: HandRules) -> bool = strength>=(was ? r.stop : r.start)
+
+fn still() -> HandState = HandState { pinch_strength: 0.0, grab_strength: 0.0, thumb: 0.0, index: 0.0, middle: 0.0, ring: 0.0, little: 0.0, pinch: false, grab: false, point: false }
+
+// `places` are x, y and z of the palm, the wrist and the tips of the five fingers; none of a hand that nobody sees.
+fn gestures(places: [f32], r: HandRules, was: HandState) -> HandState {
+	if len(places)<21 { return still() }
+	// the distance from wrist to palm does not change when fingers bend
+	let size = _more(0.02, 2.0*_apart(places, 1, 0))
+	let thumb = _bent(places, 2, size, r)
+	let index = _bent(places, 3, size, r)
+	let middle = _bent(places, 4, size, r)
+	let ring = _bent(places, 5, size, r)
+	let little = _bent(places, 6, size, r)
+	let pinching = _part((r.pinch_open-_apart(places, 2, 3))/_more(0.0001, r.pinch_open-r.pinch_closed))
+	let grabbing = (middle+ring+little)/3.0
+	// a fist brings the thumb to the index finger too: grab wins
+	let pinch = _holds(was.pinch, pinching, r)&&grabbing<r.start
+	// a straight index finger with the others bent points, it does not grab
+	let grab = _holds(was.grab, grabbing, r)&&index>=0.5
+	let point = !pinch&&_holds(was.point, (grabbing<1.0-index ? grabbing : 1.0-index), r)
+	return HandState { pinch_strength: pinching, grab_strength: grabbing, thumb, index, middle, ring, little, pinch, grab, point }
+}
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+
+fn _on(b: bool) -> f32 = b ? 1.0 : 0.0
+
+// What the controller of a hand gives, or the hand itself without one. A controller that is not `held` leaves all at 0, a hand that is
+// `seen` then pinches and grabs, and with `drives` its pinch and grab are trigger and grip too.
+fn controls(held, seen, drives: bool, g: HandState, buttons, axes: [f32]) {
+	if held {
+		// trigger and grip are pinch and grab too, so that bindings for hands work with controllers
+		buttons[_PINCH] = _more(buttons[_PINCH], buttons[_TRIGGER])
+		buttons[_GRAB] = _more(buttons[_GRAB], buttons[_GRIP])
+		axes[_PINCH_AXIS] = _more(axes[_PINCH_AXIS], axes[_TRIGGER])
+		axes[_GRAB_AXIS] = _more(axes[_GRAB_AXIS], axes[_GRIP])
+	} else {
+		for i in 0..len(buttons) { buttons[i] = 0.0 }
+		for i in 0..len(axes) { axes[i] = 0.0 }
+		if seen {
+			buttons[_PINCH] = _on(g.pinch)
+			buttons[_GRAB] = _on(g.grab)
+			buttons[_POINT] = _on(g.point)
+			axes[_PINCH_AXIS] = g.pinch_strength
+			axes[_GRAB_AXIS] = g.grab_strength
+			if drives {
+				buttons[_TRIGGER] = _on(g.pinch)
+				buttons[_GRIP] = _on(g.grab)
+				axes[_TRIGGER] = g.pinch_strength
+				axes[_GRIP] = g.grab_strength
+			}
+		}
+	}
+	for i in 0..len(buttons) { buttons[i] = _on(buttons[i]>=0.5) }
+}

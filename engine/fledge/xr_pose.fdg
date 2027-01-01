@@ -1,0 +1,65 @@
+// A place and a direction in the room, and turns as quaternions x, y, z, w (engine/platform/input/XrInput.h).
+use math
+
+// XrPose of the engine.
+value struct XrStand {
+	x: f32
+	y: f32
+	z: f32
+	qx: f32
+	qy: f32
+	qz: f32
+	qw: f32
+	valid: bool
+}
+
+const TAU: f32 = 6.2831855
+
+fn nowhere() -> XrStand = XrStand { x: 0.0, y: 0.0, z: 0.0, qx: 0.0, qy: 0.0, qz: 0.0, qw: 1.0, valid: false }
+
+fn place(p: XrStand) -> vec3 = vec3(p.x, p.y, p.z)
+
+fn turn(p: XrStand) -> vec4 = vec4(p.qx, p.qy, p.qz, p.qw)
+
+fn stand(at: vec3, q: vec4) -> XrStand = XrStand { x: at.x, y: at.y, z: at.z, qx: q.x, qy: q.y, qz: q.z, qw: q.w, valid: true }
+
+fn dot(a, b: vec3) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn across(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn turned(q: vec4, v: vec3) -> vec3 {
+	let tx = 2.0*(q.y*v.z-q.z*v.y)
+	let ty = 2.0*(q.z*v.x-q.x*v.z)
+	let tz = 2.0*(q.x*v.y-q.y*v.x)
+	return vec3(v.x+q.w*tx+(q.y*tz-q.z*ty), v.y+q.w*ty+(q.z*tx-q.x*tz), v.z+q.w*tz+(q.x*ty-q.y*tx))
+}
+
+// First b, then a.
+fn both(a, b: vec4) -> vec4 {
+	return vec4(a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y, a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x, a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w, a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z)
+}
+
+fn back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn ahead(p: XrStand) -> vec3 = turned(turn(p), vec3(0.0, 0.0, -1.0))
+
+fn about_up(angle: f32) -> vec4 {
+	let s: f32 = math.sinf(angle*0.5)
+	let c: f32 = math.cosf(angle*0.5)
+	return vec4(0.0, s, 0.0, c)
+}
+
+// Where it looks on the floor: 0 along -Z, above 0 to the left.
+fn heading(p: XrStand) -> f32 {
+	let f = ahead(p)
+	return math.atan2f(-f.x, -f.z)
+}
+
+// The speed that turns from one direction to the other in `seconds`, the short way.
+fn spin(from, to: vec4, seconds: f32) -> vec3 {
+	var d = both(to, back(from))
+	if d.w<0.0 { d = vec4(-d.x, -d.y, -d.z, -d.w) }
+	let s = sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+	let k: f32 = s>1e-6 ? 2.0*math.atan2f(s, d.w)/(s*seconds) : 0.0
+	return vec3(d.x*k, d.y*k, d.z*k)
+}

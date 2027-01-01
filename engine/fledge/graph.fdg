@@ -1,0 +1,190 @@
+// Graphs of poses: the clocks of their clips, what clips tell while they play, the ways from state to state and the mixes. The host goes
+// through the nodes, because some of them are its own; graph_settings.fdg reads the settings.
+use math
+
+enum GraphKind { Bind, Clip, Blend, Add, Reach, Own, Stack, Child, Rig, Search, Control }
+
+value struct GraphNode {
+	kind: GraphKind
+	a, b: int // nodes before it, or -1
+	clip: int
+	hip, knee, foot: int
+	mask: int // the joint from which on it counts, or -1
+	weight, speed: f32
+	loop: bool
+	sync: bool // the two clips of a mix go at the rate of both
+}
+
+enum GraphTest { Same, Other, More, Least, Less, Most }
+
+value struct GraphCondition {
+	parameter: int
+	test_is: GraphTest
+	value: f32
+}
+
+value struct GraphWay {
+	to, first, count: int
+	fade, after: f32
+}
+
+fn _value(values: [f32], at: int) -> f32 {
+	let v = values[at]
+	return v-v==0.0 ? v : 0.0
+}
+
+fn _holds(c: GraphCondition, x: f32) -> bool {
+	return match c.test_is {
+		Same => x==c.value
+		Other => x!=c.value
+		More => x>c.value
+		Least => x>=c.value
+		Less => x<c.value
+		Most => x<=c.value
+	}
+}
+
+// The first way out of a state that is open, or -1.
+fn open_way(ways: [GraphWay], conditions: [GraphCondition], values: [f32], time: f32) -> int {
+	for i in 0..len(ways) {
+		let w = ways[i]
+		var open = !(time<w.after)
+		for k in w.first..w.first+w.count { open = open&&_holds(conditions[k], _value(values, conditions[k].parameter)) }
+		if open { return i }
+	}
+	return -1
+}
+
+fn _between(v, low, high: f64) -> f64 {
+	return v<low ? low : v>high ? high : v
+}
+
+const _FASTEST: f64 = 1000000.0
+
+value struct GraphRates {
+	a, b: f64 // seconds of the clip for each second
+}
+
+// Two clips that go around together: both take the time of their mix for one round.
+fn together(speed_a, speed_b, part, length_a, length_b: f32) -> GraphRates {
+	let a = _between(f64(speed_a), 0.0, _FASTEST)/f64(length_a)
+	let b = _between(f64(speed_b), 0.0, _FASTEST)/f64(length_b)
+	let t = _between(f64(part), 0.0, 1.0)
+	let rounds = a>0.0&&b>0.0 ? 1.0/((1.0-t)/a+t/b) : (1.0-t)*a+t*b
+	return GraphRates { a: rounds*f64(length_a), b: rounds*f64(length_b) }
+}
+
+value struct GraphClock {
+	all: f64 // with all rounds
+	time: f64 // in the clip
+	fresh: bool // has not gone on yet: what stands at its first moment is still to be told
+}
+
+// The time in a clip that goes around. Exact for as many rounds as a day has moments: a length has 24 bits.
+fn in_round(all: f64, length: f32) -> f64 {
+	let round = f64(length)
+	let rest = all-math.floor(all/round)*round
+	return rest<0.0 ? rest+round : rest // the division was rounded up
+}
+
+// `step` seconds of the clip on.
+fn on(c: GraphClock, step: f64, length: f32, loop: bool) -> GraphClock {
+	var out = c
+	out.fresh = false
+	out.all = loop ? c.all+step : min(c.all+step, f64(length))
+	out.time = !(length>0.0) ? 0.0 : loop ? in_round(out.all, length) : out.all
+	return out
+}
+
+value struct GraphTold {
+	round: i64
+	part: f32 // of the step, 0 to 1
+	clip: int // of those that go on
+	note: int // of the clip
+}
+
+struct _Telling {
+	clip: int
+	c: GraphClock
+	step: f64
+	out: [GraphTold]
+	count: int
+}
+
+fn _tell(t: _Telling, note: int, at: f64, round: i64) {
+	if t.count>=len(t.out) { return }
+	let part: f32 = t.step>0.0 ? f32(_between((at-t.c.all)/t.step, 0.0, 1.0)) : 0.0
+	t.out[t.count] = GraphTold { round: round, part: part, clip: t.clip, note: note }
+	t.count++
+}
+
+value struct GraphClip {
+	clock: int
+	first, count: int // of what it tells
+	leader: int // the clock that it follows, that of the other clip, or -1
+	speed, length: f32
+	other_speed, other_length, part: f32 // for a pair: the other clip, and how much the second of both counts
+	loop: bool
+	pair, second: bool // goes together with the other clip; is the second of both
+}
+
+// What a clip tells in a step, before `on`; no more than there is room for.
+fn _told(t: _Telling, clip: GraphClip, notes: [f32]) {
+	let c = t.c
+	let before = c.all-(c.fresh ? 0.000000001 : 0.0)
+	let length = f64(clip.length)
+	let until = clip.loop ? c.all+t.step : min(c.all+t.step, length)
+	for i in 0..clip.count {
+		let time = f64(notes[clip.first+i])
+		if !clip.loop {
+			if time>before&&time<=until { _tell(t, i, time, 0) }
+			continue
+		}
+		var round = max(i64(0), i64(math.floor((before-time)/length))+1)
+		let last = i64(math.floor((until-time)/length))
+		while round<=last&&t.count<len(t.out) {
+			let at = time+f64(round)*length
+			if at>before&&at<=until { _tell(t, i, at, round) }
+			round += 1
+		}
+	}
+}
+
+// How far a clip goes: a pair is at the same part of its rounds, the later clip follows the earlier one.
+fn _step(clip: GraphClip, clocks: [GraphClock], seconds: f32) -> f64 {
+	if clip.leader>=0 { return clocks[clip.leader].all/f64(clip.other_length)*f64(clip.length)-clocks[clip.clock].all }
+	if !clip.pair { return f64(seconds)*_between(f64(clip.speed), 0.0, _FASTEST) }
+	let rates = clip.second ? together(clip.other_speed, clip.speed, clip.part, clip.other_length, clip.length) : together(clip.speed, clip.other_speed, clip.part, clip.length, clip.other_length)
+	return f64(seconds)*(clip.second ? rates.b : rates.a)
+}
+
+// Clips go on, in the order of the list. How much they tell.
+fn go_on(clips: [GraphClip], clocks: [GraphClock], notes: [f32], seconds: f32, out: [GraphTold]) -> int {
+	var count = 0
+	for i in 0..len(clips) {
+		let clip = clips[i]
+		let c = clocks[clip.clock]
+		let step = _step(clip, clocks, seconds)
+		if clip.count>0&&clip.length>0.0 {
+			let t = _Telling { clip: i, c: c, step: step, out: out, count: count }
+			_told(t, clip, notes)
+			count = t.count
+		}
+		clocks[clip.clock] = on(c, step, clip.length, clip.loop)
+	}
+	return count
+}
+
+test "clips that go around together" {
+	let r = together(1.0, 1.0, 0.5, 1.0, 2.0)
+	assert abs(r.a/1.0-r.b/2.0)<0.000001
+}
+
+test "what a clip tells" {
+	let room = array(8, GraphTold { round: 0, part: 0.0, clip: 0, note: 0 })
+	let c = GraphClock { all: 0.0, time: 0.0, fresh: true }
+	let clip = GraphClip { clock: 0, first: 0, count: 2, leader: -1, speed: 1.0, length: 1.0, other_speed: 0.0, other_length: 0.0, part: 0.0, loop: true, pair: false, second: false }
+	assert go_on([clip], [c], [0.0, 0.5], 2.5, room)==6
+	assert room[0].part==0.0&&room[2].round==2&&room[3].note==1
+	assert abs(on(c, 2.5, 1.0, true).time-0.5)<0.000001
+}

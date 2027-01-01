@@ -15,30 +15,22 @@ async function start(){
     if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));
     return shader;
   }
-  const header='#version 300 es\nprecision highp float;\n';
+  const header='#version 300 es\nprecision highp float;\nprecision highp int;\n';
   const program=gl.createProgram();
-  gl.attachShader(program,compile(gl.VERTEX_SHADER,header+'out vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=p*2.-1.;gl_Position=vec4(uv,0,1);}'));
-  gl.attachShader(program,compile(gl.FRAGMENT_SHADER,header+
-    'in vec2 uv;out vec4 color;uniform vec3 axisX,axisY,pole;uniform vec4 moon;uniform float lit,fov,stars;\n'+engine.UTF8ToString(engine._night_source())+`
-    void main(){
-      vec3 forward=normalize(moon.xyz), right=normalize(cross(forward,vec3(0,1,0)));
-      vec3 up=cross(right,forward);
-      vec3 d=normalize(forward+fov*(uv.x*1.75*right+uv.y*up));
-      vec3 sd=normalize(vec3(.2,-.45,-1.));vec4 air=vec4(1,1,20,0),light=vec4(lit,1,1,1);
-      vec3 hdr=skyNight(d,1.,vec3(0),air,sd,vec3(1),vec4(axisX,0),vec4(axisY,0),vec4(pole,0),
-        moon,light,vec4(1,1,1.2,0),vec4(1,0,stars,1),2.*fov/480.,skyLunar(moon,light,air,1.));
-      color=vec4(pow(1.-exp(-max(hdr,vec3(0))*3.),vec3(1./2.2)),1);
-    }`));
+  gl.attachShader(program,compile(gl.VERTEX_SHADER,header+engine.UTF8ToString(engine._night_vertex())));
+  gl.attachShader(program,compile(gl.FRAGMENT_SHADER,header+engine.UTF8ToString(engine._night_fragment())));
   gl.linkProgram(program);
   if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
   gl.useProgram(program);
-  const loc=name=>gl.getUniformLocation(program,name);
+  gl.uniformBlockBinding(program,gl.getUniformBlockIndex(program,'U0'),0);
+  gl.bindBufferBase(gl.UNIFORM_BUFFER,0,gl.createBuffer());
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  gl.enableVertexAttribArray(0);gl.vertexAttribPointer(0,2,gl.FLOAT,false,0,0);
   function draw(){
-    const at=engine._night_frame(+get('phase').value,+get('latitude').value)/4;
-    const frame=engine.HEAPF32.subarray(at,at+14);
-    for(const [i,name] of ['axisX','axisY','pole'].entries())gl.uniform3fv(loc(name),frame.subarray(i*3,i*3+3));
-    gl.uniform4fv(loc('moon'),frame.subarray(9,13));gl.uniform1f(loc('lit'),frame[13]);
-    gl.uniform1f(loc('stars'),Number(get('stars').checked));gl.uniform1f(loc('fov'),Math.tan(+get('angle').value*Math.PI/360));
+    const at=engine._night_frame(+get('phase').value,+get('latitude').value,+get('angle').value,
+      get('stars').checked?1:0,canvas.width/canvas.height,canvas.height)/4;
+    gl.bufferData(gl.UNIFORM_BUFFER,engine.HEAPF32.subarray(at,at+engine._night_bytes()/4),gl.DYNAMIC_DRAW);
     gl.drawArrays(gl.TRIANGLES,0,3);
   }
   document.querySelectorAll('input').forEach(input=>input.addEventListener('input',draw));

@@ -34,7 +34,7 @@ For virtualized masked images, resolve the full-resolution R8 virtualAlphaMask r
 - engine/render/ModelAlphaCoverage.h, Model.h, Model.cpp: retention, upload/cache/promote/release integration and mutation contract.
 - engine/render/LumaWeaveHybridAoAlphaRegistry.h, LumaWeaveHybridAoAutoAlphaAtlas.h, LumaWeaveHybridAoAlphaAbi.h: bounded resource registry, append-only generation identity and live texture adapter.
 - engine/render/LumaWeaveHybridAoRendererCapture.h, Renderer3DRayTracing.cpp, LumaHost.h: automatic configuration and source admission.
-- engine/render/LumaWeaveHybridAoRegionalOwner.h, LumaWeaveHybridAoAlphaTrace.h: copy-on-write atlas generations, fence accounting and constant-page traversal.
+- engine/render/LumaWeaveHybridAoRegionalOwner.h, engine/compute/shaders/ao_trace.fdg: copy-on-write atlas generations, fence accounting and constant-page traversal.
 - tests/render/lumaweave_hybrid_ao_alpha_registry.cpp, tests/render/lumaweave_hybrid_ao_gpu_layout.cpp, CMakeLists.txt: standalone CPU acceptance and recording-RHI scenarios.
 
 ## Verification

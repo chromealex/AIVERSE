@@ -15,8 +15,10 @@
 // predicted ticks may have produced events that "never happened"; sounds/VFX tolerate that.
 #pragma once
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <map>
+#include <memory>
 #include <vector>
 #include "../sim/Simulation.h"
 
@@ -66,8 +68,8 @@ public:
     // a server that never answers (older server), the match runs at the nominal rate as before.
     void setClockRateSender(SendClockRate send) { sendClockRate_ = std::move(send); }
     void clockRate(uint32_t serverTick, uint32_t rateQ16, uint32_t rttMs, uint64_t nowMs);
-    double clockRate() const { return rate_; }
-    void setControlled(std::vector<uint8_t> slots) { controlled_ = std::move(slots); }
+    double clockRate() const { return facts_.rate; }
+    void setControlled(std::vector<uint8_t> slots) { controlled_ = std::move(slots); facts_.plays = !controlled_.empty(); }
     // Presentation hook: called with true right before a rollback restores an older state and with
     // false right after the re-simulation caught up again; both times the sim is at the same tick,
     // so positions read in the two calls differ exactly by the correction (see Smoothing.h).
@@ -75,73 +77,73 @@ public:
     // After a reconnect: frames sent on the dead connection may never have arrived.
     void resendUnconfirmed() { for (auto& [tick, cmds] : local_) sendFrame_(tick, cmds); }
     const std::vector<uint8_t>& controlled() const { return controlled_; }
-    uint32_t confirmedNext() const { return confirmedNext_; }
+    uint32_t confirmedNext() const { return uint32_t(facts_.confirmedNext); }
     uint32_t tick() const { return sim_.tick(); }
     // Ticks the sim runs ahead of the server's clock estimate (negative = behind).
     int32_t drift(uint64_t nowMs) const;
     // Winner team / -1 draw, once the result holds on confirmed state; 0 while undecided.
-    int confirmedResult() const { return result_; }
-    uint32_t resultTick() const { return resultTick_; }
-    uint64_t resultHash() const { return resultHash_; }
+    int confirmedResult() const { return facts_.result; }
+    uint32_t resultTick() const { return uint32_t(facts_.resultTick); }
+    uint64_t resultHash() const { return facts_.resultHash; }
     const SessionStats& stats() const { return stats_; }
     // Checksums of states that can no longer change, in tick order, as sent to the server (match recording).
     const std::vector<std::pair<uint32_t, uint64_t>>& confirmedChecksums() const { return confirmedChecksums_; }
     // Only a locally confirmed, checksum-matched snapshot may cross a hosted reconnect.
     std::shared_ptr<const SimSnapshot> checkpoint(uint32_t tick, uint64_t hash) const;
-    bool broken() const { return broken_; }    // internal invariant failed (should never happen)
+    bool broken() const { return facts_.broken; }    // internal invariant failed (should never happen)
     // Match pause (MARKUP in multiplayer, Msg::MatchPause): the sim does not step past `tick`; every client
     // stops at the same tick, so all of them show the same state. UINT32_MAX lifts the stop.
-    void setStopTick(uint32_t tick) { stopTick_ = tick; }
-    uint32_t stopTick() const { return stopTick_; }
+    void setStopTick(uint32_t tick) { facts_.stopTick = tick; }
+    uint32_t stopTick() const { return uint32_t(facts_.stopTick); }
     // Stopped at the pause tick on confirmed state: nothing predicted is left to roll back.
     bool atStop() const {
-        return stopTick_ != UINT32_MAX && sim_.tick() == stopTick_ && confirmedNext_ >= stopTick_ && rollbackTo_ == UINT32_MAX;
+        return facts_.stopTick != UINT32_MAX && sim_.tick() == facts_.stopTick && facts_.confirmedNext >= facts_.stopTick && facts_.rollbackTo == UINT32_MAX;
     }
 
 private:
-    bool canStep() const { return sim_.tick() < confirmedNext_ + window_ && sim_.tick() < stopTick_; }
-    bool stepTick(bool resim);
-    void rollback();
+    // PeerFacts of engine/fledge/net_rollback.fdg, which has the rules.
+    struct Facts {
+        int64_t confirmedNext = 0;
+        int64_t rollbackTo = UINT32_MAX, stopTick = UINT32_MAX;
+        int64_t serverTick = 0, serverAt = 0, rtt = 0;
+        int64_t resultTick = 0;
+        uint64_t resultHash = 0;
+        double seconds = 0;          // not played yet
+        double rate = 1;             // confirmed by the server (Msg::ClockRateSet)
+        int32_t tickRate = 0;
+        int32_t result = 0;          // confirmed
+        bool haveServerTime = false, plays = false, broken = false;
+    };
+    struct Rules;
+    int64_t ask(int what, int64_t x, int64_t y, int64_t z, int64_t w);
+    int64_t tell(int op, int64_t x, int64_t y, double seconds);
+    bool step(bool frame, uint32_t tick, bool confirmed, size_t place);
+    bool take(uint32_t tick, bool past);
+    void rewind(size_t place);
     uint32_t submitLocal(Command&& c);
 
     std::shared_ptr<SimSnapshot> recovery_[2];
-    uint32_t resumeCheckTick_ = 0; // one early consensus after a local snapshot restore
     Simulation& sim_;
     SessionConfig cfg_;
-    uint32_t window_;
     std::vector<uint8_t> controlled_;
     SendFrame sendFrame_;
     SendChecksum sendChecksum_;
 
     std::vector<Command> collecting_;                    // issued since the last frame was sent
+    uint32_t nextFrame_ = 0;                             // next frame tick to send
+    std::map<uint32_t, std::vector<Command>> arrived_;   // while confirm() runs
     std::map<uint32_t, std::vector<Command>> local_;     // own sent frames, not yet confirmed
     std::map<uint32_t, std::vector<Command>> confirmed_; // confirmed but not yet simulated, or kept for rollback
     std::map<uint32_t, std::vector<Command>> applied_;   // what predicted ticks actually executed
-    std::map<uint32_t, uint64_t> hashes_;                // checksum at tick K (state after K-1), not yet sent
     std::vector<std::pair<uint32_t, uint64_t>> confirmedChecksums_;   // sent
     std::vector<SimSnapshot> ring_;
-    std::vector<uint32_t> ringTick_;
-    uint32_t confirmedNext_ = 0;
-    uint32_t nextFrame_ = 0;                             // next frame tick to send
-    uint32_t rollbackTo_ = UINT32_MAX;
-    uint32_t stopTick_ = UINT32_MAX;
-    double acc_ = 0;
-    uint32_t serverTick_ = 0, rtt_ = 0;
-    uint64_t serverAt_ = 0;
-    bool haveServerTime_ = false;
     SendClockRate sendClockRate_;
-    double rate_ = 1.0;              // confirmed by the server (Msg::ClockRateSet)
-    uint32_t sentRate_ = 65536;      // last rate reported to the server
-    int result_ = 0;                 // confirmed
-    uint32_t resultTick_ = 0;
-    uint64_t resultHash_ = 0;
-    int candResult_ = 0;             // first tick with a result, possibly still predicted
-    uint32_t candTick_ = 0;
-    uint64_t candHash_ = 0;
     SessionStats stats_;
-    bool broken_ = false;
+    Facts facts_;
     bool previousCowSnapshots_ = false;
     std::function<void(bool)> rollbackHook_;
+    std::exception_ptr thrown_;      // by the simulation or a callback: not through the code of Fledge
+    std::unique_ptr<Rules> rules_;
 };
 
 } // namespace nemi::net

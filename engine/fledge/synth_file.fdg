@@ -1,0 +1,80 @@
+// The layers of a synthetic sound as audio.json describes them (engine/audio/Synth.h).
+// GPU-TWIN: exempt — text, once for each sound.
+// SIMD: exempt — text, once for each sound.
+use json
+use json_values as js
+use math
+use sound
+
+fn _wave(name: str) -> sound.Wave? {
+	return match name {
+		"sine" => sound.Wave.Sine
+		"square" => sound.Wave.Square
+		"saw" => sound.Wave.Saw
+		"triangle" => sound.Wave.Triangle
+		"noise" => sound.Wave.Noise
+		_ => none
+	}
+}
+
+// None if it is not a layer.
+fn _layer(v: json.Value) -> sound.Layer? {
+	if !js.is_object(v) { return none }
+	let wave = _wave(js.text(v["wave"], "sine"))?
+	let f = v["freq"]
+	let pair = js.is_array(f)&&js.count(f)>=2
+	let from = js.small(pair ? json.at(f, 0) : f, 440.0)
+	let duration = math.clamp(js.small(v["duration"], 0.2), 0.001, 10.0)
+	let shake = v["vibrato"]
+	let shakes = js.is_array(shake)&&js.count(shake)>=2
+	let to = pair ? js.small(json.at(f, 1), from) : from
+	if from<=0.0||to<=0.0 { return none }
+	return sound.Layer {
+		from
+		to
+		duration
+		attack: max(0.0, js.small(v["attack"], 0.005))
+		release: max(0.0, js.small(v["release"], min(0.1, duration)))
+		volume: math.clamp(js.small(v["volume"], 1.0), 0.0, 4.0)
+		duty: math.clamp(js.small(v["duty"], 0.5), 0.02, 0.98)
+		shake_rate: shakes ? js.small(json.at(shake, 0), 0.0) : 0.0
+		shake_depth: shakes ? js.small(json.at(shake, 1), 0.0) : 0.0
+		lowpass: max(0.0, js.small(v["lowpass"], 0.0))
+		crush: math.clamp(js.whole(v["crush"], 0), 0, 15)
+		delay: math.clamp(js.small(v["delay"], 0.0), 0.0, 10.0)
+		wave
+	}
+}
+
+fn _fault(v: json.Value) -> str {
+	if !js.is_object(v) { return "synth layer must be an object" }
+	let wave = js.text(v["wave"], "sine")
+	if _wave(wave)==none { return "unknown synth wave '"+wave+"' (sine, square, saw, triangle, noise)" }
+	return _layer(v)==none ? "synth freq must be > 0" : ""
+}
+
+fn _parts(v: json.Value) -> [json.Value] {
+	return match v {
+		Arr(list) => list
+		_ => [v]
+	}
+}
+
+// What is wrong with the description, or "".
+fn fault(v: json.Value) -> str {
+	let parts = _parts(v)
+	for p in parts {
+		let wrong = _fault(p)
+		if wrong!="" { return wrong }
+	}
+	return len(parts)==0 ? "synth has no layers" : ""
+}
+
+// Nothing if something is wrong.
+fn read(v: json.Value) -> [sound.Layer] {
+	let out: [sound.Layer] = []
+	for p in _parts(v) {
+		if let l = _layer(p) { push(out, l) } else { return [] }
+	}
+	return out
+}

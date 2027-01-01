@@ -1,0 +1,103 @@
+// VehicleRules.cpp. The grid passes the driving block in its original
+// document. Actor files and grid rules consume the same typed rows.
+use game/num
+use game/pairs
+use game/rule_book as book
+use game/vehicle_controllers as controllers
+use game/vehicle_files as files
+use game/vehicles
+use game_rows as doc
+use rule_cars
+use rule_rows as rows
+use rules_doc
+
+fn type_(me: vehicles.DriveRules, t: long) -> vehicles.VehicleType? {
+	let it = pairs.lower_by(me.vehicles, t, (v, x) => v.type_<x)
+	return !(it==len(me.vehicles))&&me.vehicles[it].type_==t ? me.vehicles[it] : none
+}
+
+// RuleRows.cpp visits every nested object when an access log is listening,
+// including rejected fields. The normal load only reads the input once.
+fn _hear(r: book.Reader, j: doc.At) {
+	if book.is_object(r,j) {
+		for item in rules_doc.members(r.b,j) { _hear(r,item.value) }
+	} else if book.is_list(r,j) {
+		for item in rules_doc.items(r.b,j) { _hear(r,item) }
+	}
+}
+
+fn _sheet(r: book.Reader, j: doc.At) -> rows.Sheet {
+	if r.b.hears { _hear(r,j) }
+	return rows.sheet(r.b.doc, !num.FLOAT)
+}
+
+fn _row(s: rows.Sheet) -> rows.Row! = rows.Row { row: rows.done(s)?, at: 0, exact: s.exact }
+
+fn _vehicle(r: book.Reader, v: rules_doc.Member, ids: {str:int}) -> vehicles.VehicleType! {
+	let where = "driving.vehicles."+v.name
+	let kind = has(ids,v.name) ? ids[v.name] : -1
+	if kind<0 { fail(where+": unknown type '"+v.name+"'") }
+	let out = vehicles.new_vehicle_type()
+	out.type_ = kind
+	out.length = book.positive(r, v.value, "length", out.length, where)?
+	out.width = book.positive(r, v.value, "width", out.width, where)?
+	if out.width>out.length { fail(where+": width must not exceed length") }
+	if out.length>num.of(8) { fail(where+".length: at most 8 cells") }
+	let own = book.at(r, v.value, "wheeled")
+	if book.is_object(r, own) {
+		// Native lookup occurs once for the kind check and again for the reader.
+		if r.b.hears { book.at(r,v.value,"wheeled") }
+		let sheet = _sheet(r,own)
+		rule_cars.wheeled(sheet,own,where+".wheeled")
+		files.wheeled_row(_row(sheet)?,where+".wheeled",out.def)?
+	}
+	if !controllers.sound(out.def) { fail(where+".wheeled: invalid controller parameters") }
+	return out
+}
+
+fn parse_driving(r: book.Reader, j: doc.At, ids: [str]) -> vehicles.DriveRules! {
+	let to = vehicles.new_drive_rules()
+	if !book.is_object(r, j) { return to }
+	to.enabled = true
+	to.meters_per_cell = book.positive(r, j, "metersPerCell", to.meters_per_cell, "driving")?
+	to.enter_range = book.not_negative(r, j, "enterRange", to.enter_range, "driving")?
+	to.exit_speed = book.not_negative(r, j, "exitSpeed", to.exit_speed, "driving")?
+	to.wreck_damage = book.not_negative(r, j, "wreckDamage", to.wreck_damage, "driving")?
+	to.door_seconds = book.not_negative(r, j, "doorTime", to.door_seconds, "driving")?
+	let controls = book.word(r, j, "controls", "tank")
+	if controls!="tank"&&controls!="stick" { fail("driving.controls: 'tank' or 'stick' (got '"+controls+"')") }
+	to.controls = controls=="tank" ? vehicles.DriveControls.Tank : vehicles.DriveControls.Stick
+	let crash = book.at(r, j, "crash")
+	if book.is_object(r, crash) {
+		to.crash_min_speed = book.not_negative(r, crash, "minSpeed", to.crash_min_speed, "driving.crash")?
+		to.crash_damage = book.not_negative(r, crash, "damage", to.crash_damage, "driving.crash")?
+		to.restitution = book.not_negative(r, crash, "restitution", to.restitution, "driving.crash")?
+		if to.restitution>num.one() { fail("driving.crash.restitution: 0..1") }
+	}
+	let over = book.at(r, j, "runOver")
+	if book.is_object(r, over) {
+		to.run_over_min_speed = book.not_negative(r, over, "minSpeed", to.run_over_min_speed, "driving.runOver")?
+		to.run_over_damage = book.not_negative(r, over, "damage", to.run_over_damage, "driving.runOver")?
+	}
+	if book.has_key(r, j, "surfaces") {
+		let at = book.at(r,j,"surfaces")
+		let sheet = _sheet(r,at)
+		rule_cars.surfaces(sheet,at,"driving.surfaces")
+		files.surface_row(_row(sheet)?,"driving.surfaces",to.surfaces)?
+	}
+	// The last matching type name wins. Every entry must parse, but
+	// only the first definition for each numeric type survives.
+	let index: {str:int} = {}
+	for i in 0..len(ids) { index[ids[i]] = i }
+	let seen: {long:bool} = {}
+	for v in book.members(r, j, "vehicles") {
+		let one = _vehicle(r, v, index)?
+		if !has(seen,one.type_) {
+			seen[one.type_] = true
+			push(to.vehicles,one)
+		}
+	}
+	if len(to.vehicles)==0 { fail("driving.vehicles: list at least one unit type") }
+	sort_by(to.vehicles, x => x.type_)
+	return to
+}

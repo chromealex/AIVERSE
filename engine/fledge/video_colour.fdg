@@ -1,0 +1,216 @@
+// Pictures of a video between brightness with two colours and RGBA, and pictures of half the size, in whole numbers.
+// engine/compute/shaders/video_colors.fdg is the same for the GPU, to the bit; engine/video/VideoColor.h says how the planes lie.
+// A pixel is an int of 32 bits: red in the low 8, then green, blue and alpha.
+// SIMD: the rows are plain loops that the C compiler widens.
+
+const _ONE = 16384.0
+
+const _HALF = 8192
+
+const _FULL = -16777216 // nothing shines through: 255 in the upper 8 bits
+
+// In 1/16384. red += rv*v, green -= gu*u+gv*v, blue += bu*u.
+value struct FromYuv {
+	black: int
+	light: int
+	rv: int
+	gu: int
+	gv: int
+	bu: int
+}
+
+value struct ToYuv {
+	yr: int
+	yg: int
+	yb: int
+	black: int
+	ur: int
+	ug: int
+	ub: int
+	vr: int
+	vg: int
+	vb: int
+}
+
+fn _whole(x: f64) -> int { return int(x*_ONE+(x<0.0 ? -0.5 : 0.5)) }
+
+// How much red and blue count for brightness: the norm of old television (601) or that of high definition (709).
+fn _red(old: bool) -> f64 { return old ? 0.299 : 0.2126 }
+
+fn _blue(old: bool) -> f64 { return old ? 0.114 : 0.0722 }
+
+// limited: brightness from 16 to 235, colours from 16 to 240.
+fn from_yuv(old, limited: bool) -> FromYuv {
+	let r = _red(old)
+	let b = _blue(old)
+	let g = 1.0-r-b
+	let light = limited ? 255.0/219.0 : 1.0
+	let c = limited ? 255.0/224.0 : 1.0
+	return FromYuv {
+		black: limited ? 16 : 0, light: _whole(light),
+		rv: _whole(2.0*(1.0-r)*c),
+		gu: _whole(2.0*(1.0-b)*b/g*c),
+		gv: _whole(2.0*(1.0-r)*r/g*c),
+		bu: _whole(2.0*(1.0-b)*c),
+	}
+}
+
+fn to_yuv(old, limited: bool) -> ToYuv {
+	let r = _red(old)
+	let b = _blue(old)
+	let g = 1.0-r-b
+	let light = limited ? 219.0/255.0 : 1.0
+	let c = limited ? 224.0/255.0 : 1.0
+	return ToYuv {
+		yr: _whole(r*light), yg: _whole(g*light), yb: _whole(b*light), black: limited ? 16 : 0,
+		ur: _whole(-0.5*r/(1.0-b)*c), ug: _whole(-0.5*g/(1.0-b)*c), ub: _whole(0.5*c),
+		vr: _whole(0.5*c), vg: _whole(-0.5*g/(1.0-r)*c), vb: _whole(-0.5*b/(1.0-r)*c),
+	}
+}
+
+fn _byte(x: int) -> int = min(max(x, 0), 255)
+
+fn pixel(y, u, v: int, k: FromYuv) -> int {
+	let l = (y-k.black)*k.light+_HALF
+	let r = _byte((l+k.rv*(v-128))>>14)
+	let g = _byte((l-k.gu*(u-128)-k.gv*(v-128))>>14)
+	let b = _byte((l+k.bu*(u-128))>>14)
+	return r|g<<8|b<<16|_FULL
+}
+
+// Both arrays from these places on; y: brightness.
+fn _row(y: [u8], at: int, red, green, blue: [int], width: int, k: FromYuv, out: [int], to: int) {
+	unchecked {
+		for x in 0..width {
+			let l = (int(y[at+x])-k.black)*k.light+_HALF
+			let r = min(max((l+red[x])>>14, 0), 255)
+			let g = min(max((l+green[x])>>14, 0), 255)
+			let b = min(max((l+blue[x])>>14, 0), 255)
+			out[to+x] = r|g<<8|b<<16|_FULL
+		}
+	}
+}
+
+// apart: u and v are planes of their own; else u has both, one after the other.
+fn to_rgba(y, u, v: [u8], width, height, row_y, row_c: int, apart: bool, k: FromYuv, out: [int]) {
+	let red = array(width, 0)
+	let green = array(width, 0)
+	let blue = array(width, 0)
+	for at in 0..height {
+		if at&1==0 { // two rows have the same colours, and so have two pixels
+			let c = at/2*row_c
+			let pairs = (width+1)/2
+			for i in 0..pairs {
+				let a = int(apart ? u[c+i] : u[c+i*2])-128
+				let b = int(apart ? v[c+i] : u[c+i*2+1])-128
+				let r = k.rv*b
+				let g = -k.gu*a-k.gv*b
+				let l = k.bu*a
+				red[i*2] = r
+				green[i*2] = g
+				blue[i*2] = l
+				if i*2+1<width {
+					red[i*2+1] = r
+					green[i*2+1] = g
+					blue[i*2+1] = l
+				}
+			}
+		}
+		_row(y, at*row_y, red, green, blue, width, k, out, at*width)
+	}
+}
+
+fn _brightness(rgba: [int], at, width: int, k: ToYuv, out: [u8], to: int) {
+	unchecked {
+		for x in 0..width {
+			let p = rgba[at+x]&0xffffff
+			let l = ((k.yr*(p&255)+k.yg*(p>>8&255)+k.yb*(p>>16)+_HALF)>>14)+k.black
+			out[to+x] = min(max(l, 0), 255)
+		}
+	}
+}
+
+// Two rows of pixels, from a and b on, to one row of both colours.
+fn _colours(rgba: [int], a, b, pairs: int, k: ToYuv, out: [u8], to: int) {
+	unchecked {
+		for i in 0..pairs {
+			let p = rgba[a+i*2]
+			let q = rgba[a+i*2+1]
+			let r = rgba[b+i*2]
+			let s = rgba[b+i*2+1]
+			let sides = (p&0xff00ff)+(q&0xff00ff)+(r&0xff00ff)+(s&0xff00ff) // red and blue, 16 bits each
+			let red = sides&0xffff
+			let blue = sides>>16
+			let green = (p>>8&255)+(q>>8&255)+(r>>8&255)+(s>>8&255)
+			out[to+i*2] = min(max(((k.ur*red+k.ug*green+k.ub*blue+32768)>>16)+128, 0), 255)
+			out[to+i*2+1] = min(max(((k.vr*red+k.vg*green+k.vb*blue+32768)>>16)+128, 0), 255)
+		}
+	}
+}
+
+// Every byte of the rows is written; behind the picture its last column and row go on.
+fn to_nv12(rgba: [int], width, height: int, k: ToYuv, y, uv: [u8], row_y, row_c: int) {
+	for at in 0..height {
+		_brightness(rgba, at*width, width, k, y, at*row_y)
+		let last = y[at*row_y+width-1]
+		for x in width..row_y { y[at*row_y+x] = last }
+	}
+	let pairs = width/2
+	let edge = array(4, 0)
+	for c in 0..(height+1)/2 {
+		let a = c*2*width
+		let b = min(c*2+1, height-1)*width
+		_colours(rgba, a, b, pairs, k, uv, c*row_c)
+		for i in pairs..row_c/2 {
+			for n in 0..2 {
+				edge[n] = rgba[a+min(i*2+n, width-1)]
+				edge[2+n] = rgba[b+min(i*2+n, width-1)]
+			}
+			_colours(edge, 0, 2, 1, k, uv, c*row_c+i*2)
+		}
+	}
+}
+
+// The middle of four pixels, halves upwards.
+fn middle(a, b, c, d: int) -> int {
+	unchecked {
+		let sides = ((a&0xff00ff)+(b&0xff00ff)+(c&0xff00ff)+(d&0xff00ff)+0x20002)>>2&0xff00ff
+		let rest = ((a>>8&0xff00ff)+(b>>8&0xff00ff)+(c>>8&0xff00ff)+(d>>8&0xff00ff)+0x20002)>>2&0xff00ff
+		return sides|rest<<8
+	}
+}
+
+fn _middles(rgba: [int], a, b, pairs: int, out: [int], to: int) {
+	unchecked {
+		for i in 0..pairs {
+			let p = rgba[a+i*2]
+			let q = rgba[a+i*2+1]
+			let r = rgba[b+i*2]
+			let s = rgba[b+i*2+1]
+			let sides = ((p&0xff00ff)+(q&0xff00ff)+(r&0xff00ff)+(s&0xff00ff)+0x20002)>>2&0xff00ff
+			let rest = ((p>>8&0xff00ff)+(q>>8&0xff00ff)+(r>>8&0xff00ff)+(s>>8&0xff00ff)+0x20002)>>2&0xff00ff
+			out[to+i] = sides|rest<<8
+		}
+	}
+}
+
+fn halve(rgba: [int], width, height: int, out: [int]) {
+	let row = (width+1)/2
+	let pairs = width/2
+	for y in 0..(height+1)/2 {
+		let a = y*2*width
+		let b = min(y*2+1, height-1)*width
+		_middles(rgba, a, b, pairs, out, y*row)
+		if row>pairs { out[y*row+pairs] = middle(rgba[a+width-1], rgba[a+width-1], rgba[b+width-1], rgba[b+width-1]) }
+	}
+}
+
+// A picture of another size, each pixel from the nearest one.
+fn nearest(rgba: [int], width, height: int, out: [int], to_width, to_height: int) {
+	let from = array(to_width, 0)
+	for x in 0..to_width { from[x] = int(min(long(width-1), long(x)*width/to_width)) }
+	for y in 0..to_height {
+		let at = int(min(long(height-1), long(y)*height/to_height))*width
+		for x in 0..to_width { out[y*to_width+x] = rgba[at+from[x]] }
+	}
+}

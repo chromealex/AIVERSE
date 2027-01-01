@@ -1,0 +1,1083 @@
+// Can the player of a map get stuck (engine/playtest/SoftlockCheck.h says what a map is, docs/softlock-check.md why this is a proof)?
+// Cells with the same gates and entry actions that are next to each other are one place. The search goes through all situations: place,
+// open gates, used actions, variables. A situation is a row of whole numbers, see `Place of a row` below.
+
+const GE = 0 // how a need compares
+const GT = 1
+const LE = 2
+const LT = 3
+const EQ = 4
+const NE = 5
+
+const CHOICE = 0 // when an action happens
+const ENTER = 1
+const RISE = 2
+const START = 3
+
+const SAFE = 0
+const STUCK = 1
+const NO_GOAL = 2
+const TOO_MANY = 3
+const INVALID = 4
+const NO_CELLS = "the map has no cells"
+
+// Ordered as SoftlockStatus. Keep the final fallback for unknown ABI values.
+fn status_names() -> [str] = ["safe","stuck","no-goal","budget-exceeded","invalid","?"]
+
+fn status_name(status: int) -> str {
+	let names = status_names()
+	return names[status>=0&&status<=INVALID ? status : INVALID+1]
+}
+
+const BEGIN = 0 // kinds of moves
+const ACT = 1
+const COME = 2
+const LINK = 3
+const STEP = 4
+
+const DEEPEST = 32 // actions that set each other off
+
+value struct Need { value: long, item, how: int }
+
+value struct Effect { value: long, item: int, add: bool }
+
+struct Action {
+	name: str
+	kind: int
+	cells: [int]
+	needs: [Need]
+	rise: Need
+	effects: [Effect]
+	opens, closes: [int]
+	once, goal, lose, possible: bool
+}
+
+struct Link { name: str, from: [int], to: int, needs: [Need] }
+
+struct Gate { name: str, cells: [int], open: bool }
+
+// Each step has a target and two corner cells (-1 when absent). The provider
+// owns the row and can reuse its storage on the next call. Neither pass keeps it.
+struct Map {
+	walkable: [u8]
+	starts: [int]
+	first: [long] // of each variable
+	stock: [u8] // variables that stop at 0
+	gates: [Gate]
+	actions: [Action]
+	links: [Link]
+	steps: fn(int) -> [int]
+}
+
+// Keep the callback buffer packed for the two graph passes.
+value struct Step { cell, corner_a, corner_b: int }
+
+fn append_step(row: [int], s: Step) {
+	push(row,s.cell)
+	push(row,s.corner_a)
+	push(row,s.corner_b)
+}
+
+struct Options { budget, max_findings: u64, reduce: bool }
+
+fn options() -> Options = Options { budget: 200000, max_findings: 16, reduce: true }
+
+value struct Move { kind, index, cell, arrive: int }
+
+struct Finding { start: int, way: [Move], area: [int], vars: [long], closed, missed: [int] }
+
+struct Result {
+	error: str
+	status, places: int
+	situations: long
+	comes_back: bool // no goal: safe is who can come back
+	findings: [Finding]
+	solution: [Move]
+	unused, impossible: [int]
+}
+
+// ---- the map
+
+fn _needs_wrong(needs: [Need], m: Map) -> bool = any(needs, n => n.item<0||n.item>=len(m.first))
+
+fn _outside(list: [int], count: int) -> bool = any(list, x => x<0||x>=count)
+
+fn wrong(m: Map) -> str {
+	let cells = len(m.walkable)
+	if cells==0 { return NO_CELLS }
+	if len(m.starts)==0 { return "no start" }
+	if len(m.first)!=len(m.stock) { return "missing variable flags" }
+	for s in m.starts {
+		if s<0||s>=cells||m.walkable[s]==0 { return "a start is not on a walkable cell" }
+	}
+	for g in m.gates {
+		if _outside(g.cells, cells) { return $"gate '{g.name}': cell outside the map" }
+	}
+	for a in m.actions {
+		if _outside(a.cells, cells) { return $"action '{a.name}': cell outside the map" }
+		if _needs_wrong(a.needs, m)||a.kind==RISE&&_needs_wrong([a.rise], m) { return $"action '{a.name}': unknown variable" }
+		if any(a.effects, e => e.item<0||e.item>=len(m.first)) { return $"action '{a.name}': unknown variable" }
+		if _outside(a.opens, len(m.gates))||_outside(a.closes, len(m.gates)) { return $"action '{a.name}': unknown gate" }
+		if a.kind==ENTER&&len(a.cells)==0 { return $"action '{a.name}': needs cells to step into" }
+	}
+	for l in m.links {
+		if _outside(l.from, cells)||l.to<0||l.to>=cells||len(l.from)==0 { return $"link '{l.name}': cell outside the map" }
+		if m.walkable[l.to]==0 { return $"link '{l.name}': does not end on a walkable cell" }
+		if _needs_wrong(l.needs, m) { return $"link '{l.name}': unknown variable" }
+	}
+	return ""
+}
+
+struct _Edge { to: int, gates: [int] } // all of them must be open
+
+struct _Node { cells, gates, enter: [int], edges: [_Edge], choices, links: [int] }
+
+struct _World {
+	m: Map
+	nodes: [_Node]
+	node_of: [int] // -1: a wall
+	anywhere: [int] // actions without cells
+	cap: [long] // above it all values are the same
+	lasting: [u8] // actions that can wait: they stay possible and do no harm
+	keep: [u8] // places to which one can always come back
+	used: [u8] // actions that some situation could do
+	seen: [int] // the last search that came to a place
+	mark: int
+	wide, bits: int // of a row; its gates and used actions
+	trial, before: [long] // rows
+	was: [long] // variables, one set for each depth of _apply
+}
+
+// The marks of cells: gates, then entry actions.
+struct _Class { gates, enter: [int] }
+
+fn _classes(m: Map, of: [int]) -> [_Class] {
+	let count: long = len(m.gates)+len(m.actions)
+	let marks: [long] = []
+	for g in 0..len(m.gates) {
+		for c in m.gates[g].cells { push(marks, c*count+g) }
+	}
+	for a in 0..len(m.actions) {
+		if m.actions[a].kind!=ENTER||!m.actions[a].possible { continue }
+		for c in m.actions[a].cells { push(marks, c*count+len(m.gates)+a) }
+	}
+	sort(marks)
+	let out = [_Class { gates: [], enter: [] }]
+	let known: {str: int} = {}
+	var i = 0
+	while i<len(marks) {
+		let cell = marks[i]/count
+		let x = _Class { gates: [], enter: [] }
+		var last: long = -1
+		var name = ""
+		while i<len(marks)&&marks[i]/count==cell {
+			if marks[i]!=last {
+				last = marks[i]
+				let mark = int(last%count)
+				name += $"{mark} "
+				if mark<len(m.gates) { push(x.gates, mark) } else { push(x.enter, mark-len(m.gates)) }
+			}
+			i++
+		}
+		if !has(known, name) {
+			known[name] = len(out)
+			push(out, x)
+		}
+		of[int(cell)] = known[name]
+	}
+	return out
+}
+
+fn _add(list: [int], x: int) {
+	if len(list)==0||list[len(list)-1]!=x { push(list, x) }
+}
+
+fn _unique(list: [int]) -> [int] {
+	sort(list)
+	let out: [int] = []
+	for x in list { _add(out, x) }
+	return out
+}
+
+fn _same(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _all_gates(classes: [_Class], of: [int], cells: [int]) -> [int] {
+	let out: [int] = []
+	for c in cells {
+		if c<0 { continue }
+		for g in classes[of[c]].gates { push(out, g) }
+	}
+	return _unique(out)
+}
+
+fn _flood(w: _World, of: [int], first, id: int, stack: [int]) {
+	let m = w.m
+	let k = of[first]
+	w.node_of[first] = id
+	push(stack, first)
+	while len(stack)>0 {
+		let c = pop(stack)
+		let step = m.steps(c)
+		for i in 0..(len(step)/3) {
+			let to = step[3*i]
+			if of[to]!=k||w.node_of[to]>=0 { continue }
+			let a = step[3*i+1]
+			let b = step[3*i+2]
+			if a>=0&&of[a]!=k||b>=0&&of[b]!=k { continue }
+			w.node_of[to] = id
+			push(stack, to)
+		}
+	}
+}
+
+fn _edges_of(w: _World, classes: [_Class], of: [int], at: int) {
+	let m = w.m
+	let node = w.nodes[at]
+	let known: {str: bool} = {}
+	var last = [-1, 0, 0, 0, 0] // the place and the classes of the last edge: most cells of a border repeat it
+	for c in node.cells {
+		let step = m.steps(c)
+		for i in 0..(len(step)/3) {
+			let to = step[3*i]
+			let a = step[3*i+1]
+			let b = step[3*i+2]
+			let id = w.node_of[to]
+			if id<0||id==at { continue }
+			if last[0]==id&&last[1]==of[c]&&last[2]==of[to]&&last[3]==(a<0 ? 0 : of[a])&&last[4]==(b<0 ? 0 : of[b]) { continue }
+			last = [id, of[c], of[to], a<0 ? 0 : of[a], b<0 ? 0 : of[b]]
+			let gates = _all_gates(classes, of, [c, to, a, b])
+			var name = str(id)
+			for g in gates { name += $" {g}" }
+			if has(known, name) { continue }
+			known[name] = true
+			push(node.edges, _Edge { to: id, gates: gates })
+		}
+	}
+}
+
+fn _build(w: _World) {
+	let m = w.m
+	let of = array(len(m.walkable), 0)
+	let classes = _classes(m, of)
+	let stack: [int] = []
+	for c in 0..len(m.walkable) {
+		if m.walkable[c]==0||w.node_of[c]>=0 { continue }
+		let x = classes[of[c]]
+		push(w.nodes, _Node { cells: [], gates: x.gates, enter: x.enter, edges: [], choices: [], links: [] })
+		_flood(w, of, c, len(w.nodes)-1, stack)
+	}
+	for c in 0..len(m.walkable) {
+		if w.node_of[c]>=0 { push(w.nodes[w.node_of[c]].cells, c) }
+	}
+	for i in 0..len(w.nodes) { _edges_of(w, classes, of, i) }
+	for a in 0..len(m.actions) {
+		let x = m.actions[a]
+		if x.kind!=CHOICE||!x.possible { continue }
+		if len(x.cells)==0 { push(w.anywhere, a) }
+		for c in x.cells { if w.node_of[c]>=0 { _add(w.nodes[w.node_of[c]].choices, a) } }
+	}
+	for l in 0..len(m.links) {
+		for c in m.links[l].from { if w.node_of[c]>=0 { _add(w.nodes[w.node_of[c]].links, l) } }
+	}
+}
+
+// ---- which actions may be taken first, because doing them only ever helps
+
+fn _all_needs(m: Map) -> [Need] {
+	let out: [Need] = []
+	for a in m.actions {
+		for n in a.needs { push(out, n) }
+		if a.kind==RISE { push(out, a.rise) }
+	}
+	for l in m.links { for n in l.needs { push(out, n) } }
+	return out
+}
+
+// Gives what all actions together can take of each variable.
+fn _limits(w: _World, needs: [Need], again: [u8]) -> [long] {
+	let m = w.m
+	let spend: [long] = array(len(m.first), 0)
+	for n in needs { w.cap[n.item] = max(w.cap[n.item], n.value+1) }
+	for a in m.actions {
+		for e in a.effects {
+			if !e.add||e.value>=0 { continue }
+			spend[e.item] -= e.value
+			if !a.once { again[e.item] = 1 }
+		}
+	}
+	for v in 0..len(m.first) { w.cap[v] = max(w.cap[v]+spend[v], m.first[v]) }
+	for a in m.actions {
+		for e in a.effects { if again[e.item]!=0&&e.value>0 { w.cap[e.item] += e.value } }
+	}
+	return spend
+}
+
+// Whether more of a variable never hurts.
+fn _grows(m: Map, v: int, again: bool) -> bool {
+	var sets = false
+	var adds = false
+	var to: long = 0
+	for a in m.actions {
+		for e in a.effects {
+			if e.item!=v { continue }
+			if e.add {
+				adds = true
+				if e.value<0&&!any(a.needs, n => n.item==v&&n.how==GE&&n.value>=-e.value) { return false } // it may stop at 0
+			} else {
+				if sets&&to!=e.value { return false }
+				sets = true
+				to = e.value
+			}
+		}
+	}
+	return !(sets&&adds||sets&&to<m.first[v]||again)
+}
+
+fn _harmless(w: _World, needs: [Need], spend: [long], again, closable: [u8], more: [u8]) -> [u8] {
+	let m = w.m
+	for v in 0..len(more) { more[v] = _grows(m, v, again[v]!=0) ? 1 : 0 }
+	for n in needs { if n.how!=GE&&n.how!=GT { more[n.item] = 0 } }
+	// Crossing a limit happens once: with more conditions, or if the variable can fall again, the order matters.
+	for a in m.actions {
+		if a.kind!=RISE||!a.possible||len(a.needs)==0&&spend[a.rise.item]<=0 { continue }
+		more[a.rise.item] = 0
+		for n in a.needs { more[n.item] = 0 }
+	}
+	let good: [u8] = array(len(m.actions), 1)
+	for i in 0..len(good) {
+		let a = m.actions[i]
+		if any(a.opens, g => closable[g]!=0)||len(a.closes)>0||a.goal||a.lose||!a.possible||any(a.effects, e => e.add&&e.value<0) { good[i] = 0 }
+	}
+	var changed = true
+	while changed {
+		changed = false
+		// An exit that is reached by itself ends the game before the player can do harm behind it: harmless only without any harm.
+		var harm = false
+		for i in 0..len(good) { harm = harm||good[i]==0&&m.actions[i].possible&&!m.actions[i].goal }
+		for i in 0..len(good) {
+			let a = m.actions[i]
+			if good[i]!=0&&any(a.effects, e => more[e.item]==0) {
+				good[i] = 0
+				changed = true
+			}
+			if good[i]!=0||!a.possible||a.kind==CHOICE||a.goal&&!harm { continue }
+			let spoiled = copy(a.needs) // more of these must not set off harm
+			if a.kind==RISE { push(spoiled, a.rise) }
+			for n in spoiled {
+				if more[n.item]==0 { continue }
+				more[n.item] = 0
+				changed = true
+			}
+		}
+	}
+	return good
+}
+
+// The number of the part of each place, by ways that `fixed` gates never close, or by all ways.
+fn _parts(w: _World, fixed: [u8], all: bool, id: [int]) -> int {
+	var count = 0
+	let stack: [int] = []
+	for i in 0..len(id) {
+		if id[i]>=0 { continue }
+		id[i] = count
+		push(stack, i)
+		while len(stack)>0 {
+			for e in w.nodes[pop(stack)].edges {
+				if id[e.to]>=0||!all&&any(e.gates, g => fixed[g]==0) { continue }
+				id[e.to] = count
+				push(stack, e.to)
+			}
+		}
+		count++
+	}
+	return count
+}
+
+fn _reaches(free: [[int]], from, to: int) -> bool {
+	let seen: [u8] = array(len(free), 0)
+	let stack = [from]
+	seen[from] = 1
+	while len(stack)>0 {
+		let u = pop(stack)
+		if u==to { return true }
+		for v in free[u] {
+			if seen[v]!=0 { continue }
+			seen[v] = 1
+			push(stack, v)
+		}
+	}
+	return false
+}
+
+// Whether one can come back to a place whatever happens elsewhere.
+fn _returns(w: _World, home, whole: int, comp, part: [int], bad: [u8], free, out: [[int]]) -> bool {
+	let seen: [u8] = array(len(out), 0)
+	let stack = [whole]
+	seen[whole] = 1
+	while len(stack)>0 {
+		let u = pop(stack)
+		if bad[u]!=0 { return false }
+		for to in out[u] {
+			if !_reaches(free, comp[to], home) { return false }
+			if seen[part[to]]!=0 { continue }
+			seen[part[to]] = 1
+			push(stack, part[to])
+		}
+	}
+	return true
+}
+
+fn _find_keep(w: _World, fixed, closable: [u8]) {
+	let m = w.m
+	let comp = array(len(w.nodes), -1)
+	let part = array(len(w.nodes), -1)
+	let free: [[int]] = map(range(0, _parts(w, fixed, false, comp)), i => [])
+	let out: [[int]] = map(range(0, _parts(w, fixed, true, part)), i => [])
+	let bad: [u8] = array(len(out), 0)
+	for i in 0..len(w.nodes) {
+		let n = w.nodes[i]
+		if any(n.gates, g => closable[g]!=0)||any(n.enter, a => m.actions[a].lose) { bad[part[i]] = 1 } // deadly ground may arm itself later
+	}
+	for l in m.links {
+		let to = w.node_of[l.to]
+		let always = len(l.needs)==0&&!any(w.nodes[to].gates, g => fixed[g]==0)
+		for c in l.from {
+			let u = w.node_of[c]
+			if u<0 { continue }
+			if always { push(free[comp[u]], comp[to]) }
+			push(out[part[u]], to)
+		}
+	}
+	let known = array(len(free), -1)
+	for i in 0..len(w.nodes) {
+		if known[comp[i]]<0 { known[comp[i]] = _returns(w, comp[i], part[i], comp, part, bad, free, out) ? 1 : 0 }
+		w.keep[i] = known[comp[i]]
+	}
+}
+
+fn _analyse(w: _World) {
+	let m = w.m
+	let needs = _all_needs(m)
+	let again: [u8] = array(len(m.first), 0)
+	let spend = _limits(w, needs, again)
+	let closable: [u8] = array(len(m.gates), 0)
+	for a in m.actions { if a.possible { for g in a.closes { closable[g] = 1 } } }
+	let fixed: [u8] = array(len(m.gates), 0)
+	for g in 0..len(fixed) { fixed[g] = m.gates[g].open&&closable[g]==0 ? 1 : 0 }
+	let more: [u8] = array(len(m.first), 1)
+	let good = _harmless(w, needs, spend, again, closable, more)
+	for i in 0..len(good) {
+		w.lasting[i] = good[i]!=0&&!any(m.actions[i].needs, n => more[n.item]==0||spend[n.item]>0) ? 1 : 0
+	}
+	_find_keep(w, fixed, closable)
+}
+
+// ---- the rules of one situation. Place of a row: the place, how it ended (1 goal, 2 lost), bits of open gates and used actions, variables.
+
+const NODE = 0
+const END = 1
+const BITS = 2
+
+fn _holds(a: long, how: int, b: long) -> bool {
+	if how==GE { return a>=b }
+	if how==GT { return a>b }
+	if how==LE { return a<=b }
+	if how==LT { return a<b }
+	return how==EQ ? a==b : a!=b
+}
+
+fn _bit(s: [long], i: int) -> bool = (s[BITS+(i>>5)]>>(i&31)&1)!=0
+
+fn _put(s: [long], i: int, on: bool) {
+	let bit: long = 1<<(i&31)
+	let at = BITS+(i>>5)
+	s[at] = on ? s[at]|bit : s[at]&(bit^-1)
+}
+
+fn _needs_hold(w: _World, needs: [Need], s: [long]) -> bool {
+	for n in needs {
+		if !_holds(s[BITS+w.bits+n.item], n.how, n.value) { return false }
+	}
+	return true
+}
+
+fn _available(w: _World, a: int, s: [long]) -> bool {
+	let x = w.m.actions[a]
+	return x.possible&&!(x.once&&_bit(s, len(w.m.gates)+a))&&_needs_hold(w, x.needs, s)
+}
+
+fn _copy(to, from: [long]) {
+	for i in 0..len(from) { to[i] = from[i] }
+}
+
+// All but the place.
+fn _alike(a, b: [long]) -> bool {
+	var seen: long = 0
+	for i in 1..len(a) { seen |= a[i]^b[i] }
+	return seen==0
+}
+
+// The effects of an action, then all that they set off.
+fn _apply(w: _World, a: int, s: [long], depth: int) {
+	let m = w.m
+	let x = m.actions[a]
+	let vars = BITS+w.bits
+	let count = len(m.first)
+	let was = depth*count
+	for v in 0..count { w.was[was+v] = s[vars+v] }
+	if x.once { _put(s, len(m.gates)+a, true) }
+	for e in x.effects {
+		var v = e.add ? s[vars+e.item]+e.value : e.value
+		if m.stock[e.item]!=0 { v = max(v, 0) }
+		s[vars+e.item] = min(max(v, -w.cap[e.item]-1), w.cap[e.item])
+	}
+	for g in x.opens { _put(s, g, true) }
+	for g in x.closes { _put(s, g, false) }
+	if s[END]==0&&x.goal { s[END] = 1 }
+	if s[END]==0&&x.lose { s[END] = 2 }
+	if depth>DEEPEST { return }
+	for i in 0..len(m.actions) {
+		if s[END]!=0 { break }
+		let r = m.actions[i]
+		if r.kind!=RISE||_holds(w.was[was+r.rise.item], r.rise.how, r.rise.value)||!_holds(s[vars+r.rise.item], r.rise.how, r.rise.value) { continue }
+		if !_available(w, i, s) { continue }
+		w.used[i] = 1
+		_apply(w, i, s, depth+1)
+	}
+}
+
+fn _open(gates: [int], s: [long]) -> bool {
+	for g in gates { if !_bit(s, g) { return false } }
+	return true
+}
+
+// Stepping into a place sets off its entry actions; false: nothing happens.
+fn _enter(w: _World, node: int, s: [long]) -> bool {
+	let actions = w.nodes[node].enter
+	if len(actions)==0 { return false }
+	_copy(w.before, s)
+	for a in actions { if s[END]==0&&_available(w, a, s) { _apply(w, a, s, 0) } }
+	return !_alike(w.before, s)
+}
+
+// Whether the player could leave the place and come back with nothing changed.
+fn _settled(w: _World, s: [long]) -> bool {
+	let home = w.nodes[int(s[NODE])]
+	if !_open(home.gates, s) { return false }
+	if len(home.enter)==0 { return true }
+	_copy(w.trial, s)
+	return !_enter(w, int(s[NODE]), w.trial)
+}
+
+// Places to which the player can walk and come back without anything happening go to `area`, their other neighbours to `doors`.
+// Everything next to a place that is not settled is a door: to leave is a decision. `loose`: all that can still be walked.
+fn _stroll(w: _World, s: [long], area, doors: [int], loose: bool) {
+	w.mark++
+	let home = int(s[NODE])
+	while len(area)>0 { pop(area) }
+	push(area, home)
+	w.seen[home] = w.mark
+	let stay = !loose&&!_settled(w, s)
+	let shut = !_open(w.nodes[home].gates, s) // a gate closed on the player, who may step out of it
+	var i = 0
+	while i<len(area) {
+		let u = area[i]
+		i++
+		for e in w.nodes[u].edges {
+			if w.seen[e.to]==w.mark||!_open(shut&&u==home ? w.nodes[e.to].gates : e.gates, s) { continue }
+			w.seen[e.to] = w.mark
+			if stay {
+				push(doors, e.to)
+				continue
+			}
+			if len(w.nodes[e.to].enter)>0 {
+				_copy(w.trial, s)
+				if _enter(w, e.to, w.trial) {
+					push(doors, e.to)
+					continue
+				}
+			}
+			push(area, e.to)
+		}
+	}
+}
+
+// ---- the search
+
+// Rows in one list, each found by what is in it.
+struct _Table { rows: [long], slots: [int], count: int }
+
+value struct _Back { state, next: int, move: Move } // `next`: number of the next one plus 1
+
+struct _Search {
+	w: _World
+	start: int
+	table: _Table
+	parents, depth: [int]
+	moves: [Move] // that first led to each situation
+	back: [_Back]
+	head, tail: [int] // of the list of each situation in `back`, plus 1
+	budget: long
+	full: bool
+	row: [long]
+	area, doors: [int] // for _add
+}
+
+fn _hash(rows: [long], at, wide: int) -> int {
+	var h: long = 1469598103934665603
+	for i in at..at+wide { h = (h^rows[i])*1099511628211^h>>29 }
+	return int((h^h>>32)&0x7fffffff)
+}
+
+fn _equal(rows: [long], a: int, s: [long]) -> bool {
+	for i in 0..len(s) { if rows[a+i]!=s[i] { return false } }
+	return true
+}
+
+fn _grow(t: _Table, wide: int) {
+	let slots = array(len(t.slots)*2, 0)
+	let mask = len(slots)-1
+	for i in 0..t.count {
+		var at = _hash(t.rows, i*wide, wide)&mask
+		while slots[at]!=0 { at = (at+1)&mask }
+		slots[at] = i+1
+	}
+	t.slots = slots
+}
+
+fn _add_state(q: _Search, s: [long], parent: int, move: Move) {
+	let w = q.w
+	if s[END]==0 {
+		_stroll(w, s, q.area, q.doors, false)
+		while len(q.doors)>0 { pop(q.doors) }
+		var least = q.area[0]
+		for x in q.area { least = min(least, x) }
+		s[NODE] = least
+	}
+	let t = q.table
+	let mask = len(t.slots)-1
+	var at = _hash(s, 0, w.wide)&mask
+	while t.slots[at]!=0&&!_equal(t.rows, (t.slots[at]-1)*w.wide, s) { at = (at+1)&mask }
+	var id = t.slots[at]-1
+	if id<0 {
+		if t.count>=q.budget {
+			q.full = true
+			return
+		}
+		id = t.count
+		t.count++
+		t.slots[at] = t.count
+		for x in s { push(t.rows, x) }
+		push(q.parents, parent)
+		push(q.depth, parent<0 ? 1 : q.depth[parent]+1)
+		push(q.moves, move)
+		push(q.head, 0)
+		push(q.tail, 0)
+		if t.count*2>len(t.slots) { _grow(t, w.wide) }
+	}
+	if parent<0||id==parent { return }
+	push(q.back, _Back { state: parent, next: 0, move: move })
+	if q.tail[id]==0 { q.head[id] = len(q.back) } else { q.back[q.tail[id]-1].next = len(q.back) }
+	q.tail[id] = len(q.back)
+}
+
+fn _row(q: _Search, i: int, to: [long]) {
+	let at = i*len(to)
+	for k in 0..len(to) { to[k] = q.table.rows[at+k] }
+}
+
+fn _cell_of(w: _World, cells: [int], node: int) -> int {
+	for c in cells { if w.node_of[c]==node { return c } }
+	return w.nodes[node].cells[0]
+}
+
+// What could be done next: rows one after another.
+struct _Tries { rows: [long], moves: [Move], eager: [bool] }
+
+fn _no_less(w: _World, a, b: [long]) -> bool {
+	for i in BITS+w.bits..w.wide { if a[i]>b[i] { return false } }
+	return true
+}
+
+fn _try(tries: _Tries, row: [long], move: Move, eager: bool) {
+	for x in row { push(tries.rows, x) }
+	push(tries.moves, move)
+	push(tries.eager, eager)
+}
+
+fn _choose(w: _World, a, node: int, s, t: [long], tries: _Tries) {
+	if !_available(w, a, s) { return }
+	w.used[a] = 1
+	_copy(t, s)
+	t[NODE] = node // it matters when the action closes a gate
+	_apply(w, a, t, 0)
+	if _alike(s, t) { return }
+	let grows = t[END]==0&&w.lasting[a]!=0&&w.keep[node]!=0&&_no_less(w, s, t)
+	_try(tries, t, Move { kind: ACT, index: a, cell: _cell_of(w, w.m.actions[a].cells, node), arrive: -1 }, grows)
+}
+
+fn _go_in(w: _World, node: int, s, t: [long], tries: _Tries) {
+	let cell = w.nodes[node].cells[0]
+	_copy(t, s)
+	t[NODE] = node
+	if !_enter(w, node, t) {
+		_try(tries, t, Move { kind: STEP, index: -1, cell: cell, arrive: -1 }, false)
+		return
+	}
+	var good = w.keep[node]!=0
+	var cause = -1
+	for a in w.nodes[node].enter {
+		if !_available(w, a, s) { continue }
+		w.used[a] = 1
+		good = good&&w.lasting[a]!=0
+		if cause<0 { cause = a }
+	}
+	_try(tries, t, Move { kind: COME, index: cause, cell: cell, arrive: -1 }, good&&t[END]==0&&_no_less(w, s, t))
+}
+
+fn _take(q: _Search, tries: _Tries, i, from: int) {
+	let wide = q.w.wide
+	for k in 0..wide { q.row[k] = tries.rows[i*wide+k] }
+	_add_state(q, q.row, from, tries.moves[i])
+}
+
+// All that can happen in situation `cur`; gives whether the player can walk to `home`.
+fn _expand(q: _Search, cur, home: int, reduce: bool, s, t: [long], area, doors: [int]) -> bool {
+	let w = q.w
+	while len(doors)>0 { pop(doors) }
+	_stroll(w, s, area, doors, false)
+	sort(area)
+	sort(doors)
+	let at_home = contains(area, home)
+	let tries = _Tries { rows: [], moves: [], eager: [] }
+	for node in area { for a in w.nodes[node].choices { _choose(w, a, node, s, t, tries) } }
+	for a in w.anywhere { for node in area { _choose(w, a, node, s, t, tries) } }
+	for node in doors { _go_in(w, node, s, t, tries) }
+	if reduce&&_settled(w, s) {
+		for i in 0..len(tries.eager) {
+			if !tries.eager[i] { continue }
+			_take(q, tries, i, cur)
+			return at_home
+		}
+	}
+	for i in 0..len(tries.moves) { _take(q, tries, i, cur) }
+	for node in area {
+		for l in w.nodes[node].links {
+			let x = w.m.links[l]
+			let to = w.node_of[x.to]
+			if !_needs_hold(w, x.needs, s)||!_open(w.nodes[to].gates, s) { continue }
+			_copy(t, s)
+			t[NODE] = to
+			for a in w.nodes[to].enter { if _available(w, a, s) { w.used[a] = 1 } }
+			_enter(w, to, t)
+			_add_state(q, t, cur, Move { kind: LINK, index: l, cell: _cell_of(w, x.from, node), arrive: x.to })
+		}
+	}
+	return at_home
+}
+
+fn _way(q: _Search, id: int) -> [Move] {
+	let out: [Move] = []
+	var at = id
+	while at>=0 {
+		push(out, q.moves[at])
+		at = q.parents[at]
+	}
+	reverse(out)
+	return out
+}
+
+fn _missed(w: _World, actions: [int], s: [long], out: [int]) {
+	for a in actions {
+		let done = w.m.actions[a].once&&_bit(s, len(w.m.gates)+a)
+		if !done&&!_available(w, a, s) { push(out, a) }
+	}
+}
+
+fn _describe(q: _Search, id: int, way: [Move]) -> Finding {
+	let w = q.w
+	let s: [long] = array(w.wide, 0)
+	_row(q, id, s)
+	_stroll(w, s, q.area, q.doors, true)
+	let cells: [int] = []
+	let closed: [int] = []
+	let missed: [int] = []
+	for n in q.area {
+		let node = w.nodes[n]
+		for c in node.cells { push(cells, c) }
+		for e in node.edges { for g in e.gates { if !_bit(s, g) { push(closed, g) } } }
+		_missed(w, node.choices, s, missed)
+		_missed(w, node.enter, s, missed)
+	}
+	return Finding { start: q.start, way: way, area: _unique(cells), vars: s[BITS+w.bits..], closed: _unique(closed), missed: _unique(missed) }
+}
+
+fn _first_row(w: _World, cell: int) -> [long] {
+	let m = w.m
+	let s: [long] = array(w.wide, 0)
+	s[NODE] = w.node_of[cell]
+	for g in 0..len(m.gates) { _put(s, g, m.gates[g].open) }
+	for v in 0..len(m.first) { s[BITS+w.bits+v] = m.first[v] }
+	for a in 0..len(m.actions) {
+		if m.actions[a].kind!=START||!_available(w, a, s) { continue }
+		w.used[a] = 1
+		_apply(w, a, s, 0)
+	}
+	for a in w.nodes[w.node_of[cell]].enter { if _available(w, a, s) { w.used[a] = 1 } }
+	_enter(w, w.node_of[cell], s)
+	return s
+}
+
+// Marks the situations from which one of the marked ones can be reached.
+fn _spread(q: _Search, safe: [u8]) {
+	let stack: [int] = []
+	for i in 0..len(safe) { if safe[i]!=0 { push(stack, i) } }
+	while len(stack)>0 {
+		var b = q.head[pop(stack)]
+		while b!=0 {
+			let x = q.back[b-1]
+			b = x.next
+			if safe[x.state]!=0 { continue }
+			safe[x.state] = 1
+			push(stack, x.state)
+		}
+	}
+}
+
+// Nobody can finish: all that can still be walked once the progress that is free is made.
+fn _farthest(q: _Search, s: [long]) -> int {
+	let w = q.w
+	var far = 0
+	var most = 0
+	for i in 0..q.table.count {
+		_row(q, i, s)
+		if s[END]!=0 { continue }
+		_stroll(w, s, q.area, q.doors, true)
+		var cells = 0
+		for n in q.area { cells += len(w.nodes[n].cells) }
+		if cells<=most { continue }
+		most = cells
+		far = i
+	}
+	return far
+}
+
+struct _Mistake { move: Move, size, state, from: int }
+
+// One for each way to go wrong: the shortest way to the first step after which the end is out of reach.
+fn _mistakes(q: _Search, safe: [u8]) -> [_Mistake] {
+	let out: [_Mistake] = []
+	for i in 0..len(safe) {
+		if safe[i]!=0 { continue }
+		var b = q.head[i]
+		while b!=0 {
+			let x = q.back[b-1]
+			b = x.next
+			if safe[x.state]==0 { continue }
+			let size = q.depth[x.state]+1
+			var at = 0
+			while at<len(out)&&!(out[at].move.kind==x.move.kind&&out[at].move.index==x.move.index) { at++ }
+			let here = _Mistake { move: x.move, size: size, state: i, from: x.state }
+			if at==len(out) { push(out, here) } else if size<out[at].size { out[at] = here }
+		}
+	}
+	sort_by(out, (a, b) => a.move.kind!=b.move.kind ? a.move.kind<b.move.kind : a.move.index<b.move.index)
+	return out
+}
+
+fn _explore(w: _World, start: int, budget: long, reduce: bool, r: Result) -> int {
+	let cell = w.m.starts[start]
+	let q = _Search {
+		w: w, start: start, table: _Table { rows: [], slots: array(1024, 0), count: 0 }, parents: [], depth: [], moves: [], back: [], head: [], tail: [],
+		budget: budget, full: false, row: array(w.wide, 0), area: [], doors: []
+	}
+	_add_state(q, _first_row(w, cell), -1, Move { kind: BEGIN, index: -1, cell: cell, arrive: -1 })
+	let good: [u8] = [] // situations of which one is enough
+	let s: [long] = array(w.wide, 0)
+	let t: [long] = array(w.wide, 0)
+	let area: [int] = []
+	let doors: [int] = []
+	var cur = 0
+	while cur<q.table.count&&!q.full {
+		_row(q, cur, s)
+		let home = s[END]==0&&_expand(q, cur, w.node_of[cell], reduce, s, t, area, doors)
+		push(good, (r.comes_back ? home : s[END]==1) ? 1 : 0)
+		cur++
+	}
+	let count = q.table.count
+	r.situations += count
+	while len(good)<count {
+		push(good, !r.comes_back&&q.table.rows[len(good)*w.wide+END]==1 ? 1 : 0)
+	}
+	let goal = find(good, 1)
+	if goal>=0&&len(r.solution)==0&&!r.comes_back { r.solution = _way(q, goal) }
+	if q.full { return TOO_MANY }
+	let safe = copy(good)
+	for i in 0..count { if q.table.rows[i*w.wide+END]==2 { safe[i] = 1 } }
+	if goal>=0 { _spread(q, safe) }
+	if goal<0||safe[0]==0 {
+		let far = _farthest(q, s)
+		push(r.findings, _describe(q, far, _way(q, far)))
+		return NO_GOAL
+	}
+	let list = _mistakes(q, safe)
+	for x in list {
+		let way = _way(q, x.from)
+		push(way, x.move)
+		push(r.findings, _describe(q, x.state, way))
+	}
+	return len(list)>0 ? STUCK : SAFE
+}
+
+fn _worse(a, b: int) -> bool { // a proven dead end counts more than another start that ran out of budget
+	let rank = [0, 3, 2, 1]
+	return rank[a]>rank[b]
+}
+
+// `m` has nothing `wrong`. `reduce`: harmless actions that could be done later are done first, which gives the same with less work.
+fn check(m: Map, budget: long, most: int, reduce: bool) -> Result {
+	let bits = (len(m.gates)+len(m.actions)+31)>>5
+	let wide = BITS+bits+len(m.first)
+	let w = _World {
+		m: m, nodes: [], node_of: array(len(m.walkable), -1), anywhere: [], cap: array(len(m.first), 0), lasting: array(len(m.actions), 0), keep: [],
+		used: array(len(m.actions), 0), seen: [], mark: 0, wide: wide, bits: bits, trial: array(wide, 0), before: array(wide, 0),
+		was: array((DEEPEST+2)*len(m.first), 0)
+	}
+	_build(w)
+	w.keep = array(len(w.nodes), 0)
+	w.seen = array(len(w.nodes), 0)
+	_analyse(w)
+	let r = Result {
+		error: "", status: SAFE, places: len(w.nodes), situations: 0, comes_back: !any(m.actions, a => a.goal), findings: [], solution: [], unused: [], impossible: []
+	}
+	for i in 0..len(m.actions) { if !m.actions[i].possible { push(r.impossible, i) } }
+	for i in 0..len(m.starts) {
+		let status = _explore(w, i, budget, reduce, r)
+		if _worse(status, r.status) { r.status = status }
+	}
+	sort_by(r.findings, f => len(f.way))
+	r.findings = r.findings[..min(len(r.findings), most)]
+	for i in 0..len(m.actions) { if w.used[i]==0&&m.actions[i].possible { push(r.unused, i) } }
+	return r
+}
+
+fn dimensions(cells: int, walkable: [u8], available: bool) -> bool = available&&cells>0&&cells==len(walkable)
+
+// The typed authoring API returns the same empty, invalid result on every
+// bad request. The native export uses the throwing form for its error slot.
+fn evaluate(m: Map, cells: int, available: bool, o: Options) -> Result {
+	var message = NO_CELLS
+	if dimensions(cells,m.walkable,available) {
+		if let r = validated(m,o.budget,o.max_findings,o.reduce) { return r } else why { message = why }
+	}
+	return Result { error: message, status: INVALID, places: 0, situations: 0, comes_back: false, findings: [], solution: [], unused: [], impossible: [] }
+}
+
+// Invalid dimensions take priority over options. Validate the rest of the
+// map only after the budget, as in checkSoftlock.
+fn validated(m: Map, budget, most: u64, reduce: bool) -> Result! {
+	if len(m.walkable)==0 { fail(NO_CELLS) }
+	if budget==0 { fail("budget must be positive") }
+	let error = wrong(m)
+	if error!="" { fail(error) }
+	let limit = u64(2147483647)
+	return check(m, long(min(budget,limit)), int(min(most,limit)), reduce)
+}
+
+// ---- between this and SoftlockCheck.cpp: whole numbers in a row, with the length in front of each list
+
+struct Reader { row: [long], names: [str], at, name: int }
+
+fn _next(r: Reader) -> long {
+	r.at++
+	return r.row[r.at-1]
+}
+
+fn _int(r: Reader) -> int = int(_next(r))
+
+fn _yes(r: Reader) -> bool = _next(r)!=0
+
+fn _name(r: Reader) -> str {
+	r.name++
+	return r.names[r.name-1]
+}
+
+fn _ints(r: Reader) -> [int] {
+	let out: [int] = []
+	for _ in 0.._int(r) { push(out, _int(r)) }
+	return out
+}
+
+fn _need(r: Reader) -> Need {
+	let item = _int(r)
+	let how = _int(r)
+	return Need { item: item, how: how, value: _next(r) }
+}
+
+fn _needs(r: Reader) -> [Need] {
+	let out: [Need] = []
+	for _ in 0.._int(r) { push(out, _need(r)) }
+	return out
+}
+
+fn _effects(r: Reader) -> [Effect] {
+	let out: [Effect] = []
+	for _ in 0.._int(r) {
+		let item = _int(r)
+		let add = _yes(r)
+		push(out, Effect { item: item, add: add, value: _next(r) })
+	}
+	return out
+}
+
+fn _action(r: Reader) -> Action {
+	return Action {
+		name: _name(r), kind: _int(r), cells: _ints(r), needs: _needs(r), rise: _need(r), effects: _effects(r), opens: _ints(r), closes: _ints(r),
+		once: _yes(r), goal: _yes(r), lose: _yes(r), possible: _yes(r)
+	}
+}
+
+fn read(row: [long], names: [str], walkable: [u8], steps: fn(int) -> [int]) -> Map {
+	let r = Reader { row: row, names: names, at: 0, name: 0 }
+	let m = Map { walkable: walkable, starts: _ints(r), first: [], stock: [], gates: [], actions: [], links: [], steps: steps }
+	for _ in 0.._int(r) {
+		push(m.first, _next(r))
+		push(m.stock, _int(r))
+	}
+	for _ in 0.._int(r) { push(m.gates, Gate { name: _name(r), cells: _ints(r), open: _yes(r) }) }
+	for _ in 0.._int(r) { push(m.actions, _action(r)) }
+	for _ in 0.._int(r) { push(m.links, Link { name: _name(r), from: _ints(r), to: _int(r), needs: _needs(r) }) }
+	return m
+}
+
+fn _write_ints(out: [long], list: [int]) {
+	push(out, len(list))
+	for x in list { push(out, x) }
+}
+
+fn _write_way(out: [long], way: [Move]) {
+	push(out, len(way))
+	for m in way { for x in [m.kind, m.index, m.cell, m.arrive] { push(out, x) } }
+}
+
+fn written(r: Result) -> [long] {
+	let out: [long] = [r.status, r.situations, r.places, r.comes_back ? 1 : 0]
+	_write_way(out, r.solution)
+	_write_ints(out, r.unused)
+	_write_ints(out, r.impossible)
+	push(out, len(r.findings))
+	for f in r.findings {
+		push(out, f.start)
+		_write_way(out, f.way)
+		_write_ints(out, f.area)
+		push(out, len(f.vars))
+		for v in f.vars { push(out, v) }
+		_write_ints(out, f.closed)
+		_write_ints(out, f.missed)
+	}
+	return out
+}

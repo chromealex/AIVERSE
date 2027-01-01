@@ -1,0 +1,187 @@
+// Mods of players for agents and Studio (docs/mods.md): what the game lets them change, and what it would load from a folder of mods. The rules
+// for mods are the engine's (engine/fledge/mods.fdg), which the host asks (apps/editor/core/ModsOps.cpp). Answers name folders, never local paths.
+use game_data as data
+use ops
+
+let _keys = ["enabled", "allow", "sandbox", "allowUnsigned", "authors", "trust", "maxMods", "maxMegabytes"]
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+fn _open(a: ops.Ask) -> ! { let _ = ops.project(a, "open a project first")? }
+
+fn _block(a: ops.Ask) -> data.Node {
+	let known = data.member(a.around, "manifest.mods")
+	return known.kind==data.OBJECT ? known : data.new_object()
+}
+
+// What the engine says about the policy, with the block "mods" of game.json that it comes from.
+fn _state(a: ops.Ask, said, block: data.Node) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(said.names) { if said.names[i]!="warning" { data.put(out, said.names[i], said.items[i]) } }
+	data.put(out, "block", block)
+	let sealed = data.member(data.member(a.around, "manifest.protection"), "encryptAssets").text=="true"
+	data.put(out, "protectedBuild", ops.truth(sealed))
+	if sealed&&data.member(said, "enabled").text=="true" {
+		let note = "Protected build: mods may add files, but the game's own encrypted files cannot be replaced or patched "+
+			"(also no data patches of its rules and no mod logic)."
+		data.put(out, "note", data.text_of(note))
+	}
+	if data.text_in(said, "warning", "")!="" { data.put(out, "warning", data.member(said, "warning")) }
+	return out
+}
+
+fn _policy(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let said = ops.answer(a) { return ops.result(_state(a, said, _block(a))) }
+	return _ask("mods.state", data.nothing())
+}
+
+fn _failed(x: data.Node) -> bool = data.has_name(x, "error")||data.member(x, "ok").text=="false"
+
+fn _set(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let block = ops.with_all(data.new_object(), _block(a))
+	for key in _keys { if ops.has_param(a, key) { data.put(block, key, data.member(a.params, key)) } }
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("mods.wrong", block) }
+	if all[0].text!="" {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(false))
+		data.put(out, "error", all[0])
+		return ops.result(out)
+	}
+	if len(all)==1 { return _ask("operation", ops.setting("mods", block)) }
+	if _failed(all[1]) { return ops.result(all[1]) }
+	return len(all)==2 ? _ask("mods.state", data.nothing()) : ops.result(_state(a, all[2], block))
+}
+
+// The folder of mods with the order in which the player has them. "always": as if the game had mods on.
+fn _folder(a: ops.Ask) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "folder", data.text_of(ops.text_param(a, "folder", "mods")))
+	data.put(out, "always", ops.truth(!ops.has_param(a, "ignoreEnabled")||ops.flag_param(a, "ignoreEnabled")))
+	for key in ["order", "disabled", "path"] { if ops.has_param(a, key) { data.put(out, key, data.member(a.params, key)) } }
+	return out
+}
+
+fn _resolve(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("mods.resolve", _folder(a)) }
+	if len(all)==1 { return _ask("mods.state", data.nothing()) }
+	data.put(all[0], "policy", _state(a, all[1], _block(a)))
+	return ops.result(all[0])
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let seen = ops.answer(a) { return ops.with_kept(ops.result(seen)) }
+	return _ask("mods.read", _folder(a))
+}
+
+fn _new(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let id = ops.text_param(a, "id", "")
+	let mod = ops.text_param(a, "folder", "mods")+"/"+id
+	let all = ops.answers(a)
+	if len(all)==0 {
+		let with = data.new_object()
+		data.put(with, "id", data.text_of(id))
+		data.put(with, "title", data.text_of(ops.text_param(a, "title", id)))
+		data.put(with, "author", data.text_of(ops.text_param(a, "author", "")))
+		data.put(with, "mod", data.text_of(mod))
+		return _ask("mods.new", with)
+	}
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "mod", data.text_of(mod))
+	return ops.publish([mod+"/mod.json"], [all[0].text], "", out)
+}
+
+fn _update(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let all = ops.answers(a)
+	let mod = ops.text_param(a, "mod", "")
+	if len(all)==0 { return _ask("mods.list", data.text_of(mod)) }
+	if len(all)==1 { return _ask("exist", ops.words([mod+"/mod.sig"])) }
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	let _ = ops.with_all(out, all[0])
+	if data.member(all[0], "changed").text=="true"&&all[1].items[0].text=="true" { data.put(out, "signatureStale", ops.truth(true)) }
+	return ops.result(out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "mods_policy_get",
+			about: "The game's player-mod policy (game.json mods): whether the shipped game accepts mods, what trusted (signed by "+
+				"an author the game lists) and sandboxed (all other) mods may change - assets, data, ui, logic - whether "+
+				"unsigned mods run, the trusted authors, limits, and whether the game is a protected build (then mods cannot "+
+				"replace the game's own files).",
+			schema: @"{""properties"":{}}",
+			needs: "manifest.mods manifest.protection",
+			run: _policy,
+		},
+		ops.Op {
+			name: "mods_policy_set",
+			about: "Change the game's player-mod policy (game.json mods, through set_manifest, undoable). Fields left out keep "+
+				"their value. allow / sandbox: permission lists (assets, data, ui, logic); sandbox is always limited to allow. "+
+				"authors: [{name, keys:[base64 Ed25519 public keys]}] (tools/mods/nemi_mod.py keygen prints one). trust: content "+
+				"path of a verified-authors.json style file. Invalid values are refused and nothing changes.",
+			schema: @"{""properties"":{""enabled"":{""type"":""boolean""},""allow"":{""type"":""array"","+
+				@"""items"":{""type"":""string"",""enum"":[""assets"",""data"",""ui"",""logic""]}},"+
+				@"""sandbox"":{""type"":""array"",""items"":{""type"":""string"",""enum"":[""assets"",""data"",""ui"","+
+				@"""logic""]}},""allowUnsigned"":{""type"":""boolean""},""authors"":{""type"":""array""},"+
+				@"""trust"":{""type"":""string""},""maxMods"":{""type"":""integer""},""maxMegabytes"":{""type"":""integer""}}}",
+			needs: "manifest.mods manifest.protection",
+			run: _set,
+		},
+		ops.Op {
+			name: "mods_resolve",
+			about: "Resolve the mods in a project folder (default 'mods', one sub-folder per mod) exactly as the shipped game "+
+				"would: manifest and digest checks, signatures and trust (trusted / sandboxed), granted permissions, "+
+				"requirements, declared conflicts, load order (the folder's order.json, or 'order' / 'disabled' given here), "+
+				"file / JSON key / logic conflicts and the set identity (setHash, compared by multiplayer peers). ignoreEnabled "+
+				"(default true) previews the result as if game.json mods.enabled were on. Nothing is written.",
+			schema: @"{""properties"":{""folder"":{""type"":""string""},""order"":{""type"":""array"","+
+				@"""items"":{""type"":""string""}},""disabled"":{""type"":""array"",""items"":{""type"":""string""}},"+
+				@"""ignoreEnabled"":{""type"":""boolean""}}}",
+			needs: "manifest.mods manifest.protection",
+			run: _resolve,
+		},
+		ops.Op {
+			name: "mods_preview_file",
+			about: "A content file as the game reads it with the folder's active mods (replacements, JSON merge patches, mod logic "+
+				"in nativeModules): path is the content path (rules.json, maps/x.json, models/a.glb). fromMods tells whether any "+
+				"mod changed it. Text files only, at most 256 KiB returned.",
+			schema: @"{""properties"":{""path"":{""type"":""string""},""folder"":{""type"":""string""},""order"":{""type"":""array"","+
+				@"""items"":{""type"":""string""}},""disabled"":{""type"":""array"",""items"":{""type"":""string""}}},"+
+				@"""required"":[""path""]}",
+			needs: "",
+			run: _preview,
+		},
+		ops.Op {
+			name: "mods_new",
+			about: "Create a mod skeleton in the project for testing: <folder>/<id>/mod.json (aiverse-game-mod-1, for this game's "+
+				"id and major version) with empty files/, patches/ and logic/ folders. Put replacement files under "+
+				"files/<content path>, JSON merge patches under patches/<content path>.json, a native module's Lua twin under "+
+				"logic/<module>.twin.lua, then call mods_manifest_update. The project's mods/ folder is never packed into the "+
+				"game.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""title"":{""type"":""string""},""author"":{""type"":""string""},"+
+				@"""folder"":{""type"":""string""}},""required"":[""id""]}",
+			needs: "",
+			run: _new,
+		},
+		ops.Op {
+			name: "mods_manifest_update",
+			about: "Rewrite a mod's mod.json file list from the folder: every file under files/, patches/, logic/ and top-level "+
+				"extras (README, preview image) with its SHA-256, and the permissions those files need. Other fields are kept. "+
+				"Refuses files no mod may ship (game.json, native/, packs, gameplay Lua outside ui/). A mod.sig made for the old "+
+				"manifest no longer matches: re-sign with tools/mods/nemi_mod.py sign.",
+			schema: @"{""properties"":{""mod"":{""type"":""string""}},""required"":[""mod""]}",
+			needs: "",
+			run: _update,
+		},
+	]
+}

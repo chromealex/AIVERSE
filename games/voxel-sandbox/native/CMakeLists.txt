@@ -40,9 +40,29 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(NEMI_BUILD_SERVER AND NOT EMSCRIPTEN)
-    add_executable(nemi_voxel_server ${VOXEL_GAME_DIR}/apps/server.cpp)
-    target_link_libraries(nemi_voxel_server PRIVATE nemi_voxelgame)
+    if(_standalone_network)
+        # Programs.cmake in the parent directory has initialized the standalone toolchain.
+        nemi_fledge_standalone_program(nemi_voxel_server voxel-server
+            "${VOXEL_GAME_DIR}/apps/fledge/server.fdg" voxel_server)
+    else()
+        add_executable(nemi_voxel_server ${VOXEL_GAME_DIR}/apps/server.cpp)
+        target_link_libraries(nemi_voxel_server PRIVATE nemi_voxelgame)
+    endif()
     if(NEMI_BUILD_TESTS)
+        if(_standalone_network AND _headless_arch STREQUAL "universal")
+            add_test(NAME fledge_voxel_universal COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_network_universal.py" --voxel $<TARGET_FILE:nemi_voxel_server>)
+            set_tests_properties(fledge_voxel_universal PROPERTIES TIMEOUT 180)
+        endif()
+        if(_standalone_network AND NEMI_GAME_WITH_VOXEL_SYSTEMS)
+            add_executable(nemi_voxel_live_client "${PROJECT_SOURCE_DIR}/tests/fledge/voxel_live.cpp")
+            target_link_libraries(nemi_voxel_live_client PRIVATE nemi_voxelgame)
+            add_test(NAME fledge_voxel_live COMMAND "${Python3_EXECUTABLE}" -B
+                "${PROJECT_SOURCE_DIR}/tests/tools/fledge_voxel_live.py"
+                $<TARGET_FILE:nemi_voxel_server> "${NEMI_TEMPLATES_DIR}/voxel_sandbox"
+                $<TARGET_FILE:nemi_voxel_live_client>)
+            set_tests_properties(fledge_voxel_live PROPERTIES TIMEOUT 150)
+        endif()
         add_test(NAME voxel_server COMMAND nemi_voxel_server --project ${NEMI_TEMPLATES_DIR}/voxel_sandbox --ticks 100 --loopback --port 27290)
     endif()
 endif()

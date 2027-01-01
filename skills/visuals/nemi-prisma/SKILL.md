@@ -107,9 +107,9 @@ Existing external identifiers are stable by design: `postfx` JSON key, `postfx_c
 
 Common workflow: inspect `postfx_catalog` → choose preset or add effects → check device-tier budget from `postfx_estimate` → compare `view_postfx` tiers and `view_screenshot`. The `postfx` Shader Graph domain is post-processing, not the SpectraFX particle graph.
 
-## GPU-free RenderGraph dependency planning (Stage 07)
+## Graph of a frame
 
-Include `engine/render/PrismaRenderGraph.h` from native projects/tooling to declare typed resources and passes, compile a stable topological order, detect cycles, duplicate writers, read/write feedback and invalid resources. The returned `PrismaGraphPlan` describes first/last use and aliasable transient slots; it is **NOT an executable RHI render graph**. External input/output/temporal history are managed by the caller. See `docs/prisma.md` and `tests/render/prisma_graph.cpp`. Do not replace the existing `Prisma::resolve()` sequence until actual backend resource allocation/execution is integrated and GPU-verified.
+`engine/fledge/frame_graph.fdg` declares pictures and passes, `frame_plan.fdg` gives them a stable order, finds cycles, double writers, read/write feedback and pictures that may share memory, and `run_plan` draws the plan on a device. Pictures of the graph come from the store of PRISMA's targets (`post_store.fdg`). Contracts are the tests in these files. Add a pass of PRISMA to `post_chain.fdg`, not a second list of passes.
 
 ## Opt-in full-resolution temporal resolve (Stage 42)
 
@@ -740,12 +740,12 @@ Draft PR #26 and never merge main without user authorization.
 For HDR High + explicitly authored/opted-in Auto Exposure and a
 `postfx` Shader Graph with four project textures, never assume
 the old fixed `TEX8` binding. Read
-`engine/render/PrismaCompositeTextureLayout.h` first:
+`places` in `engine/fledge/post_programs.fdg` and the places in `engine/fledge/post_picture.fdg` first:
 
 - Composite fixed inputs: textures 0..4. The four bounded graph
-  texture slots: 5..8. Auto exposure: 8 when 0..3 graph textures
-  are used, **9 when four** graph textures are present.
-- The same CPU-only constexpr layout MUST drive generation of
+  texture slots: 5..8. Auto exposure is always at **9**, with or
+  without a graph.
+- These same numbers MUST drive generation of
   GLSL/MSL sampler declarations, `ShaderDesc.textureSlots`,
   shader preprocessor `PF_AUTO_EXPOSURE_SLOT9`, and runtime
   `Device::setTexture`. Do not hard-code a second conflicting
@@ -1030,10 +1030,9 @@ negative-caches failed GPU upload attempts as well as failed
 decode; `Prisma::setImageLoader()` is the existing fence-safe
 owner cache reset, not an automatic filesystem watcher.
 
-Recompute `PrismaCompositeTextureLayout::plan` using the
-actual FINAL selected pipeline, not the authored graph's
-texture count. Stage-55 four-texture graph exposure uses
-`TEX9`; a graphless AE fallback uses `TEX8`.
+The places of the textures follow the FINAL selected pipeline, not
+the authored graph's texture count: `_choose` and `_textures` of
+`engine/fledge/post_picture.fdg`. Exposure uses `TEX9` in each variant.
 Do NOT bind textures 5..8 if the selected composite has no
 graph; do not report graph execution merely because a fixed
 pipeline exists. The CPU-only
@@ -1166,7 +1165,7 @@ do not merge into main without explicit user approval.
 `Renderer3D::renderCurrentFrameReactiveMask()` now prepares a
 separate rigid `objectMotionReactiveCutoutPipeline_` for
 `AlphaMode::Mask` and object-space `dissolve>0`.
-The `Renderer3DReactiveShaders.h` cutout GLSL and Metal
+The `shaders/object_cover.fdg` cutout GLSL and Metal
 variants reproduce material base-alpha/texture-alpha cutoff,
 standard KHR UV offset/scale/rotation, vertex alpha/AO
 rules, TeamMode::BaseAlpha / VertexAlpha overrides, the
@@ -1230,16 +1229,10 @@ features, then enter the common native test phase.
 
 ## Stage 64 — reactive animated alpha/dissolve and actor reveal
 
-Do NOT mutate normal `Renderer3DMotionShaders.h` or the
-established object velocity pipeline to achieve reactive material
-parity. Stage 64 creates *reactive-only shader variants* via
-`reactive_shaders::animatedVertexGlsl(source,baked)` and
-`reactive_shaders::animatedMsl(source,baked)`.
-These adapt existing skin/morph/baked vertex shaders and preserve
-current deformed model-space pose, UV and vertex color alpha.
-They deliberately return empty strings when source anchors
-change; the render path skips such an invalid pipeline rather
-than silently publishing an unshaded mask.
+The programs `posed` and `clip` of `shaders/object_cover.fdg` draw reactive coverage of animated models with the pose,
+UV and vertex alpha of the current frame. `shaders/model_pose.fdg` has skin, morph targets and baked clips for them and for
+`shaders/object_motion.fdg`; `shaders/model_cover.fdg` has the pixels that a model leaves out (LOD pattern, dissolve, Actor
+Reveal, alpha cutoff). Change those files, not one of the programs, so that velocity and coverage stay alike.
 
 The animated fragment has a 160-byte `ReactiveAnimatedU1`:
 `lod,uv0,uv1,maskInfo,world,reveal,revealAxis`.
@@ -1257,7 +1250,7 @@ variants, but only for the main presentation camera
 (`geometryMainView_`), a flagged `kDrawActorReveal`
 ModelItem and a nonzero `actorReveal.w`. Renderer3D computes
 the same actor center/radius, view-axis and perspective
-attenuation as normal ModelShaders; fragment shaders replay
+attenuation as normal model_draw.fdg; fragment shaders replay
 the 4×4 screen dither aperture. Rigid U0 cutout uniforms
 now occupy 240 bytes, with world matrix and reveal
 vectors added after prior fields. Both shader variants
@@ -1400,8 +1393,8 @@ No merge to main/base without explicit user permission.
 
 ## Source tree and compatibility
 
-- Canonical core: `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`.
-- Temporal/screen-space: `PrismaScreenLighting.{h,cpp}`, `PrismaScreenLightingShaders.h`.
+- Canonical core: `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`.
+- Temporal/screen-space: `PrismaScreenLighting.{h,cpp}`, `shaders/prisma_light.fdg`.
 - Legacy `PostFx*.h`, `ScreenLighting.h` and old ops header are compatibility-only; legacy .cpp shims have no definitions. New engine changes MUST go in PRISMA files.
 - The volume stack remains GPU-free. The main PRISMA chain includes **source-level, experimental** Auto Exposure, DoF, camera/object motion blur, Stages 42–43 native temporal resolve/jitter, Stage 44 temporal upscaling and Stage 45 opt-in **whole-GPU-frame adaptive scale**. RenderGraph execution is partially opt-in; a production-grade dynamic resolution/TSR/FSR system is **not** implemented. Native builds and GPU parity tests remain unrun for these stages; never label them verified or production-ready.
 
@@ -1466,7 +1459,7 @@ any further edits, plus the Stage96 baseline.
 ## Stage97 follow-up — MetalDevice scope and frame ownership
 
 Real Apple Mac Studio Stage97 Release build FAILED in
-`engine/gfx/metal/GfxMetal.mm`: `completedFrameSerial()` was missing
+`engine/gfx/metal/fledge/MetalDevice.mm`: `completedFrameSerial()` was missing
 its closing `}`, causing a cascade of abstract-class and missing-member
 errors for `MetalDevice`. The feature-branch fix inserts exactly
 one brace before `gpuSubmissionFence()`, with GPU fence semantics unchanged.

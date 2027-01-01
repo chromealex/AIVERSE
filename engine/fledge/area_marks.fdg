@@ -1,0 +1,80 @@
+// The triangles that show an area on the ground, dark below and bright as far as its warning is over (engine/mechanics/TelegraphDecals.h). The
+// kinds of areas are those of telegraph.fdg; a yaw is in turns.
+use math
+
+@c value struct AreaMarkPoint {
+	x, y, z: f32
+	colour: u32
+}
+
+const _TURN: f32 = 6.2831855
+
+struct _Marks {
+	all: [AreaMarkPoint]
+	x, z, y: f32
+	colour: u32
+}
+
+fn _add(m: _Marks, x, z: f32) { push(m.all, AreaMarkPoint { x, y: m.y, z, colour: m.colour }) }
+
+// From `from` to `to` away from the middle, `half` of a turn to each side of `yaw`.
+fn _round(m: _Marks, yaw, half, from, to: f32, parts: int) {
+	let n = max(3, int(ceil(f32(parts)*half*2.0)))
+	for i in 0..n {
+		let a = (yaw-half+2.0*half*f32(i)/f32(n))*_TURN
+		let b = (yaw-half+2.0*half*f32(i+1)/f32(n))*_TURN
+		let sa = math.sin(a)
+		let ca = math.cos(a)
+		let sb = math.sin(b)
+		let cb = math.cos(b)
+		_add(m, m.x+sa*from, m.z+ca*from)
+		_add(m, m.x+sa*to, m.z+ca*to)
+		_add(m, m.x+sb*to, m.z+cb*to)
+		if !(from>0.0) { continue }
+		_add(m, m.x+sa*from, m.z+ca*from)
+		_add(m, m.x+sb*to, m.z+cb*to)
+		_add(m, m.x+sb*from, m.z+cb*from)
+	}
+}
+
+fn _long(m: _Marks, yaw, far, half: f32) {
+	let fx = math.sin(yaw*_TURN)
+	let fz = math.cos(yaw*_TURN)
+	for corner in [0, 1, 2, 0, 2, 3] {
+		let ahead = corner>=2 ? far : f32(0.0)
+		let aside = corner==0||corner==3 ? -half : half
+		_add(m, m.x+fx*ahead+fz*aside, m.z+fz*ahead-fx*aside)
+	}
+}
+
+const CIRCLE = 0
+const CONE = 1
+const LINE = 2
+const RING = 3
+
+// `n`: x, z, yaw, radius, inner radius, half of the angle, length, half of the width; `done`: how much of the warning is over.
+fn marks(kind: int, n: [f32], ground, done: f32, below, above: u32, parts: int) -> [AreaMarkPoint] {
+	let m = _Marks { all: [], x: n[0], z: n[1], y: ground, colour: below }
+	_area(m, kind, n, 1.0, n[3], parts)
+	if done>0.0 {
+		m.y = ground+0.005
+		m.colour = above
+		_area(m, kind, n, done, n[4]+(n[3]-n[4])*done, parts)
+	}
+	return m.all
+}
+
+fn _area(m: _Marks, kind: int, n: [f32], part, rim: f32, parts: int) {
+	match kind {
+		CIRCLE => _round(m, 0.0, 0.5, 0.0, n[3]*part, parts)
+		RING => _round(m, 0.0, 0.5, n[4], rim, parts)
+		CONE => _round(m, n[2], n[5], 0.0, n[3]*part, parts)
+		LINE => _long(m, n[2], n[6]*part, n[7])
+		_ => {}
+	}
+}
+
+test "a line is two triangles and a ring has a hole" {
+	assert len(marks(LINE, [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 4.0, 1.0], 0.0, 0.0, 1, 2, 8))==6
+	assert len(marks(RING, [0.0, 0.0, 0.0, 2.0, 1.0, 0.0, 0.0, 0.0], 0.0, 0.5, 1, 2, 8))==2*8*6
+}

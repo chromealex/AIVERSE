@@ -1,0 +1,266 @@
+// The rooms of a generated building for the window of Studio: what joins them, which can be reached from which with and without lifts, the
+// doors to the outside and one way from room to room. Only the plan of the building, no lift is asked where it is. The host is
+// apps/studio-native/StudioBuildingTopology.h.
+use building_route as route
+use game_data as data
+use graphs
+use json_tree as numbers
+use ops
+
+const _MOST_METRES = 160.0
+const _LEAST_METRES = 0.0010000000474974513 // 0.001 as the f32 of the engine
+const _FLOOR = 0
+// Kinds of sockets, BuildingFeatureKind.
+const _LAST_DOOR = 2 // gates and doors for people come first
+const _STAIRS = 5
+const _ELEVATOR = 6
+
+struct _Plan {
+	rooms, doors, sockets: [data.Node]
+	place: {str: int} // number of a room by its name
+	socket: {str: int}
+}
+
+fn _list(at: data.Node, name: str) -> [data.Node] = data.member(at, name).items
+
+fn _text(at: data.Node, name: str) -> str = data.text_in(at, name, "")
+
+// Numbers that are not finite come as null, NAN here: every comparison with it is false.
+fn _number(at: data.Node) -> f64 = at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 0.0/0.0
+
+fn _of(at: data.Node, name: str) -> f64 = _number(data.member(at, name))
+
+fn _whole(at: data.Node, name: str) -> int = int(ops.whole_of(data.member(at, name), -1))
+
+fn _short(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: numbers.places(x, places), names: [], items: [] }
+
+fn _point(at: data.Node) -> data.Node! {
+	let out = data.new_list()
+	for v in at.items {
+		let x = _number(v)
+		if !(x>=0.0&&x<=_MOST_METRES) { fail("Invalid authored room coordinate") }
+		push(out.items, _short(x, 3))
+	}
+	return out
+}
+
+fn _kind_name(kind: int) -> str = kind==route.PASSAGE ? "passage" : kind==route.STAIR ? "stair" : kind==route.ELEVATOR ? "elevator" : kind==route.LADDER ? "ladder" : ""
+
+fn _named(list: [data.Node], wrong: str) -> {str: int}! {
+	let out: {str: int} = {}
+	for i in 0..len(list) {
+		let id = _text(list[i], "id")
+		if id==""||has(out, id) { fail(wrong) }
+		out[id] = i
+	}
+	return out
+}
+
+fn _plan(q: data.Node) -> _Plan! {
+	let p = _Plan { rooms: _list(q, "rooms"), doors: _list(q, "connections"), sockets: _list(q, "sockets"), place: {}, socket: {} }
+	if ops.whole_of(data.member(q, "wrong"), 0)!=0||len(p.rooms)==0||len(p.rooms)>128||len(p.doors)>512||len(p.sockets)>256 {
+		fail("Invalid or oversized authored room graph")
+	}
+	p.place = _named(p.rooms, "Duplicate or empty room ID")?
+	p.socket = _named(p.sockets, "Duplicate or empty socket ID")?
+	let seen: {str: int} = {}
+	for d in p.doors {
+		let id = _text(d, "id")
+		let from = _text(d, "from")
+		let to = _text(d, "to")
+		if id==""||has(seen, id)||from==to||!has(p.place, from)||!has(p.place, to) { fail("Invalid room connection identity") }
+		seen[id] = 1
+		if _kind_name(_whole(d, "kind"))=="" { fail("Invalid room connection kind") }
+		let w = _of(d, "width")
+		let h = _of(d, "height")
+		if !(w>=_LEAST_METRES&&h>=_LEAST_METRES&&w<=_MOST_METRES&&h<=_MOST_METRES) { fail("Invalid room connection extent") }
+	}
+	return p
+}
+
+struct _Parts { of: [int], count: int }
+
+// The rooms that hang together, numbered from the first room on. Nobody walks a ladder on a way through rooms.
+fn _parts(p: _Plan, lifts: bool) -> _Parts {
+	let near: [[int]] = []
+	for _ in p.rooms { push(near, []) }
+	for d in p.doors {
+		let kind = _whole(d, "kind")
+		if kind==route.LADDER||kind==route.ELEVATOR&&!lifts { continue }
+		push(near[p.place[_text(d, "from")]], p.place[_text(d, "to")])
+	}
+	let raw = graphs.weak_components(near)??[]
+	let out = _Parts { of: [], count: 0 }
+	let names = array(len(raw), -1)
+	for part in raw {
+		if names[part]<0 {
+			names[part] = out.count
+			out.count += 1
+		}
+		push(out.of, names[part])
+	}
+	return out
+}
+
+// The opening of stairs or of a lift on the floor of a connection: the generator gives both the same end of the name.
+fn _socket_of(p: _Plan, d: data.Node) -> str! {
+	let kind = _whole(d, "kind")
+	if kind==route.PASSAGE { return "" }
+	let id = _text(d, "id")
+	if !starts_with(id, "vertical/") { fail("Invalid vertical edge identity") }
+	let stair = kind==route.STAIR
+	let name = (stair ? "stairs/" : "lift/")+slice(id, 9, len(id))
+	if !has(p.socket, name) { fail("Missing native vertical socket") }
+	let s = p.sockets[p.socket[name]]
+	if _whole(s, "repeat")!=_whole(d, "floor")||_whole(s, "kind")!=(stair ? _STAIRS : _ELEVATOR) { fail("Missing native vertical socket") }
+	return name
+}
+
+fn _copy(from, to: data.Node, names: [str]) {
+	for name in names { data.put(to, name, data.member(from, name)) }
+}
+
+fn _topology(a: ops.Ask) -> data.Node! {
+	let q = a.params
+	let p = _plan(q)?
+	let all = _parts(p, true)
+	let without = _parts(p, false)
+	let rooms = data.new_list()
+	for i in 0..len(p.rooms) {
+		let r = p.rooms[i]
+		let low = _list(r, "min")
+		let high = _list(r, "max")
+		for k in 0..3 {
+			if len(low)!=3||len(high)!=3||!(_number(low[k])<_number(high[k])) { fail("Invalid room bounds") }
+		}
+		let row = data.new_object()
+		_copy(r, row, ["id", "floor", "x", "z"])
+		data.put(row, "min", _point(data.member(r, "min"))?)
+		data.put(row, "max", _point(data.member(r, "max"))?)
+		data.put(row, "component", ops.whole_node(all.of[i]))
+		data.put(row, "withoutElevatorsComponent", ops.whole_node(without.of[i]))
+		push(rooms.items, row)
+	}
+	let doors = data.new_list()
+	for d in p.doors {
+		let row = data.new_object()
+		_copy(d, row, ["id", "from", "to", "floor"])
+		data.put(row, "kind", data.text_of(_kind_name(_whole(d, "kind"))))
+		data.put(row, "position", _point(data.member(d, "position"))?)
+		data.put(row, "width", _short(_of(d, "width"), 3))
+		data.put(row, "height", _short(_of(d, "height"), 3))
+		let socket = _socket_of(p, d)?
+		if socket!="" { data.put(row, "socketId", data.text_of(socket)) }
+		push(doors.items, row)
+	}
+	let out = data.new_object()
+	data.put(out, "version", ops.whole_node(1))
+	data.put(out, "components", ops.whole_node(all.count))
+	data.put(out, "withoutElevatorsComponents", ops.whole_node(without.count))
+	data.put(out, "exteriorApertures", _outside(p, _list(q, "exterior"))?)
+	data.put(out, "rooms", rooms)
+	data.put(out, "connections", doors)
+	return out
+}
+
+fn _outside(p: _Plan, list: [data.Node]) -> data.Node! {
+	if len(list)>4096 { fail("Too many exterior apertures") }
+	let out = data.new_list()
+	let seen: {str: int} = {}
+	for x in list {
+		let socket = _text(x, "socketId")
+		let room = _text(x, "roomId")
+		let both = socket+"\0"+room
+		let start = _of(x, "start")
+		let end = _of(x, "end")
+		if !has(p.socket, socket)||!has(p.place, room)||has(seen, both) { fail("Invalid exterior aperture") }
+		let kind = _whole(p.sockets[p.socket[socket]], "kind")
+		if _whole(p.rooms[p.place[room]], "floor")!=_FLOOR||kind<0||kind>_LAST_DOOR { fail("Invalid exterior aperture") }
+		if !(start>=0.0&&end<=_MOST_METRES&&f32(end)-f32(start)>f32(_LEAST_METRES)) { fail("Invalid exterior aperture") }
+		seen[both] = 1
+		let row = data.new_object()
+		_copy(x, row, ["socketId", "roomId"])
+		data.put(row, "start", _short(start, 6))
+		data.put(row, "end", _short(end, 6))
+		push(out.items, row)
+	}
+	return out
+}
+
+// The way that a query {"start", "goal", "allowStairs", "allowElevators"} asks for.
+fn _route(a: ops.Ask) -> data.Node! {
+	let q = data.member(a.params, "query")
+	let rooms = map(_list(a.params, "rooms"), r => _text(r, "id"))
+	let doors = _list(a.params, "connections")
+	let ends = [data.member(q, "start"), data.member(q, "goal")]
+	let may = [data.member(q, "allowStairs"), data.member(q, "allowElevators")]
+	if ops.whole_of(data.member(a.params, "wrong"), 0)!=0||len(rooms)>128||len(doors)>512||ends[0].kind!=data.TEXT||ends[1].kind!=data.TEXT||may[0].kind!=data.TRUTH||may[1].kind!=data.TRUTH {
+		fail("Invalid building route query")
+	}
+	for end in ends {
+		if end.text==""||len(end.text)>128||!contains(rooms, end.text) { fail("Unknown building route room") }
+	}
+	let ids = map(doors, d => _text(d, "id"))
+	let from = map(doors, d => _text(d, "from"))
+	let to = map(doors, d => _text(d, "to"))
+	let steps = data.new_list()
+	var reached = true
+	if let way = route.plan(rooms, ids, from, to, map(doors, d => _whole(d, "kind")), ends[0].text, ends[1].text, may[0].text=="true", may[1].text=="true", false, []) {
+		for one in way {
+			let i = abs(one)-1
+			let row = data.new_object()
+			data.put(row, "edgeId", data.text_of(ids[i]))
+			data.put(row, "from", data.text_of(one>0 ? from[i] : to[i]))
+			data.put(row, "to", data.text_of(one>0 ? to[i] : from[i]))
+			push(steps.items, row)
+		}
+	} else {
+		reached = false
+	}
+	let out = data.new_object()
+	_copy(q, out, ["start", "goal", "allowStairs", "allowElevators"])
+	data.put(out, "reachable", ops.truth(reached))
+	data.put(out, "steps", steps)
+	return out
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("topology", _topology), _part_of("route", _route)]
+
+fn _asked(run: fn(ops.Ask) -> data.Node!, text: str) -> str! {
+	let ask = ops.Ask { params: data.parse(text)?, around: data.nothing(), file: [] }
+	return data.write(run(ask)?)
+}
+
+// JSON with ' for ".
+fn _json(s: str) -> str = replace(s, "'", "\"")
+
+fn _house(more: str) -> str {
+	return _json("{'rooms':[{'id':'a','floor':0,'x':0,'z':0,'min':[0,0,0],'max':[4,3,4]},{'id':'b','floor':0,'x':1,'z':0,'min':[4,0,0],'max':[8,3,4.12345]},"+
+		"{'id':'c','floor':1,'x':0,'z':0,'min':[0,3,0],'max':[4,6,4]}],"+
+		"'connections':[{'id':'door/1','from':'a','to':'b','floor':0,'kind':0,'position':[4,0,2],'width':1.2,'height':2.2},"+
+		"{'id':'vertical/0/0','from':'a','to':'c','floor':0,'kind':2,'position':[1,0,1],'width':1.2,'height':2.2}],"+
+		"'sockets':[{'id':'lift/0/0','kind':6,'repeat':0},{'id':'entrance/0/0','kind':2,'repeat':0}],"+more+"}")
+}
+
+test "rooms and what joins them" {
+	let out = _asked(_topology, _house("'exterior':[{'socketId':'entrance/0/0','roomId':'a','start':1,'end':2.2}]"))??""
+	assert contains(out, _json("'components':1,'withoutElevatorsComponents':2"))
+	assert contains(out, _json("'kind':'elevator','position':[1,0,1],'width':1.2,'height':2.2,'socketId':'lift/0/0'}"))
+	assert contains(out, _json("'max':[8,3,4.123],'component':0,'withoutElevatorsComponent':0"))
+	assert contains(out, _json("'exteriorApertures':[{'socketId':'entrance/0/0','roomId':'a','start':1,'end':2.2}]"))
+	// A lift is no door, and a building without rooms is none.
+	assert (_asked(_topology, _house("'exterior':[{'socketId':'lift/0/0','roomId':'a','start':1,'end':2}]"))??"no")=="no"
+	assert (_asked(_topology, _json("{'rooms':[]}"))??"no")=="no"
+}
+
+fn _way(start, goal: str, lifts: bool) -> str {
+	return _asked(_route, _house("'query':{'start':'"+start+"','goal':'"+goal+"','allowStairs':true,'allowElevators':"+str(lifts)+"}"))??"no"
+}
+
+test "a way from room to room" {
+	assert contains(_way("c", "b", true), _json("'reachable':true,'steps':[{'edgeId':'vertical/0/0','from':'c','to':'a'},{'edgeId':'door/1','from':'a','to':'b'}]"))
+	assert contains(_way("c", "b", false), _json("'reachable':false,'steps':[]"))
+	assert _way("c", "x", true)=="no"
+}

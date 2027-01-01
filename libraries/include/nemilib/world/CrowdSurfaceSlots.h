@@ -1,10 +1,14 @@
-// Planetary CROWD reservation planner. Movement, pathing, grounding and
+// Planetary CROWD reservation planner (who gets which place: engine/fledge/crowd_ways.fdg). Movement, pathing, grounding and
 // avoidance remain with the existing authoritative host, never this planner.
 #pragma once
 #include "CrowdEcs.h"
+#include "engine/world/CrowdWays.h"
 #include "engine/world/WorldProcessSurfaceFrame.h"
 #include "engine/sim/CommonComponents.h"
+#include <algorithm>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace nemi::crowd {
 struct SurfaceSlotIntent {
@@ -40,61 +44,37 @@ inline std::optional<SurfaceSlotPlan> planSurfaceSlots(const World& read,
     }
     if(all){plan.agents.clear();return plan;}
     if(any)return {};
-    struct PositionSlot{Entity e;wp::SurfaceFrame frame;};
-    std::vector<std::pair<Entity,Slot>> slots;
+    std::vector<std::pair<Entity,Slot>> found;
     read.eachExistingConst<Slot>([&](Entity e,const Slot& s){
-        if(read.alive(e))slots.push_back({e,s});
+        if(read.alive(e))found.push_back({e,s});
     });
-    std::sort(slots.begin(),slots.end(),byId);
-    std::vector<PositionSlot> available;
-    std::map<uint64_t,size_t> slotIds;
-    for(const auto& [e,s]:slots){
+    std::sort(found.begin(),found.end(),byId);
+    std::vector<Entity> slots,agents;std::vector<int32_t> slotBodies,bodies;std::vector<wp::SurfaceFrame> available;
+    for(const auto& [e,s]:found){
         if(!valid(s))return {};
         const auto* tr=read.tryGetConst<Transform>(e);
         if(!s.enabled||!tr)continue;
         const auto frame=wp::surfaceFrame(&surface,tr->pos);
         if(!frame)continue;
-        slotIds.emplace(e.packed(),available.size());
-        available.push_back({e,*frame});
+        slots.push_back(e);slotBodies.push_back(frame->body);available.push_back(*frame);
     }
-    std::map<uint64_t,std::vector<size_t>> preferred;
-    std::vector<std::pair<Entity,Preference>> prefs;
-    read.eachExistingConst<Preference>([&](Entity e,const Preference& p){
-        if(read.alive(e)&&p.enabled&&read.alive(p.agent))prefs.push_back({e,p});
-    });
-    std::sort(prefs.begin(),prefs.end(),byId);
-    for(const auto& [e,p]:prefs){
-        (void)e;
-        auto& list=preferred[p.agent.packed()];
-        for(Entity slot:p.options){
-            const auto it=slotIds.find(slot.packed());
-            if(it!=slotIds.end()&&std::find(list.begin(),list.end(),it->second)==list.end())
-                list.push_back(it->second);
-        }
-    }
-    std::vector<std::vector<size_t>> priorities(plan.agents.size());
-    for(size_t i=0;i<plan.agents.size();++i){
-        const auto& [e,a]=plan.agents[i];
+    for(const auto& [e,a]:plan.agents){
         const auto* tr=read.tryGetConst<Transform>(e);
-        if(!a.enabled||!tr||!eligible(e))continue;
-        const auto frame=wp::surfaceFrame(&surface,tr->pos);
-        if(!frame)continue;
-        if(const auto it=preferred.find(e.packed());it!=preferred.end())
-            for(size_t j:it->second){
-                const auto& slot=available[j];
-                if(wp::sameSurfaceBody(*frame,slot.frame)&&acceptSlot(e,slot.frame))
-                    priorities[i].push_back(j);
-            }
+        const auto frame=a.enabled&&tr&&eligible(e)?wp::surfaceFrame(&surface,tr->pos):std::nullopt;
+        agents.push_back(e);bodies.push_back(frame?frame->body:-1);
     }
-    const auto assignment=lib::worldprocess::assignSlots(priorities,available.size());
+    struct Ask {const AcceptSlot& accept;const std::vector<Entity>& agents;const std::vector<wp::SurfaceFrame>& places;} ask{acceptSlot,agents,available};
+    const auto assignment=placesOnGround(read,agents,bodies,slots,slotBodies,&ask,[](void* o,int32_t a,int32_t s){
+        const auto& q=*static_cast<const Ask*>(o);return bool(q.accept(q.agents[size_t(a)],q.places[size_t(s)]));
+    });
     for(size_t i=0;i<plan.agents.size();++i){
         auto& [e,a]=plan.agents[i];
         a.sampledTick=tick;
         a.allocated=kNullEntity;
         if(assignment[i]<0)continue;
         const auto& slot=available[size_t(assignment[i])];
-        a.allocated=slot.e;
-        plan.intents.push_back({e,slot.e,slot.frame.origin,slot.frame.body});
+        a.allocated=slots[size_t(assignment[i])];
+        plan.intents.push_back({e,a.allocated,slot.origin,slot.body});
     }
     return plan;
 }

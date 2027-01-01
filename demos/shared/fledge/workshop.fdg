@@ -1,0 +1,72 @@
+// What fell on the floor of the workshop, the instrument with its bars, and rings where a blow sounded
+use solids
+
+const _THING = 18 // numbers of one thing: axes and middle of its frame, size, material, form, light
+const _BALL = 2
+const _CRATE = 3
+const _TOP: f32 = 0.55 // height of the bars of the instrument
+
+fn _vec(row: [f32], at: int) -> vec3 { return vec3(row[at], row[at+1], row[at+2]) }
+
+fn _frame(row: [f32], o: int) -> solids.Frame {
+	return solids.Frame { x: _vec(row, o), y: _vec(row, o+3), z: _vec(row, o+6), middle: _vec(row, o+9) }
+}
+
+// Steel, glass, wood, stone, plastic, rubber
+fn _paint(material: int, light: f32) -> solids.Paint {
+	let shine = 0.75*light
+	if material==0 { return solids.paint(0xaeb9c4, min(1.0, shine), 1.0, 0.95) }
+	if material==1 { return solids.paint(0x9fe3e0, min(1.0, 0.05+shine), 0.5, 1.0) }
+	if material==2 { return solids.paint(0xb07a45, min(1.0, shine), 1.0, 0.3) }
+	if material==3 { return solids.paint(0x8e8a84, min(1.0, shine), 1.0, 0.12) }
+	if material==4 { return solids.paint(0xff6b4a, min(1.0, shine), 1.0, 0.6) }
+	return solids.paint(0x33363c, min(1.0, shine), 1.0, 0.15)
+}
+
+// `ripples`: x, y, z, age in seconds and strength of each. `z`, `half`: where the instrument stands and half its length
+fn picture(s: solids.Solids, things, bars, ripples: [f32], z, half: f32) {
+	for i in 0..len(things)/_THING {
+		let o = i*_THING
+		let before = solids.enter(s, _frame(things, o))
+		let p = _paint(int(things[o+15]), things[o+17])
+		let e = _vec(things, o+12)
+		let form = int(things[o+16])
+		if form==_BALL {
+			solids.ball(s, vec3(0.0, 0.0, 0.0), e.x/2.0, p)
+			if e.x>0.1 {
+				solids.ring(s, vec3(0.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), e.x/2.0, 0.004, solids.plain(0x20262e))
+			}
+		}
+		// a frame shows that it is hollow
+		if form==_CRATE {
+			solids.block(s, vec3(0.0, 0.0, 0.0), e*0.96, p, 0.0, 0.02)
+			for i in 0..4 {
+				let x: f32 = i<2 ? -1.0 : 1.0
+				let z_side: f32 = i%2==0 ? -1.0 : 1.0
+				solids.block(s, vec3(x*(e.x/2.0-0.02), 0.0, z_side*(e.z/2.0-0.02)), vec3(0.045, e.y, 0.045), solids.paint(0x2a323c, 0.0, 1.0, 0.5), 0.0, 0.01)
+			}
+		}
+		if form!=_BALL&&form!=_CRATE { solids.block(s, vec3(0.0, 0.0, 0.0), e, p, 0.0, 0.008) }
+		s.here = before
+	}
+	// the instrument: two rails, eight bars
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		solids.block(s, vec3(0.0, _TOP-0.045, z+side*0.105), vec3(2.0*half+0.1, 0.05, 0.03), solids.paint(0x4a3527, 0.0, 1.0, 0.4), 0.0, 0.008)
+		for each_x in solids.SIDES {
+			let x: f32 = each_x
+			solids.block(s, vec3(x*half, (_TOP-0.07)/2.0, z+side*0.105), vec3(0.05, _TOP-0.07, 0.05), solids.paint(0x4a3527, 0.0, 1.0, 0.4), 0.0, 0.008)
+		}
+	}
+	for i in 0..len(bars)/_THING {
+		let o = i*_THING
+		let before = solids.enter(s, _frame(bars, o))
+		solids.block(s, vec3(0.0, 0.0, 0.0), _vec(bars, o+12), _paint(int(bars[o+15]), bars[o+17]), 0.0, 0.006)
+		s.here = before
+	}
+	for i in 0..len(ripples)/5 {
+		let r = i*5
+		let t = ripples[r+3]/0.5
+		solids.ring(s, vec3(ripples[r], ripples[r+1]+0.015, ripples[r+2]), vec3(0.0, 1.0, 0.0), 0.05+0.7*t*ripples[r+4], 0.012*(1.0-t)+0.001, solids.lit(0x65efc3, 0.9*(1.0-t)))
+	}
+}

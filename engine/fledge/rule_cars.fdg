@@ -1,0 +1,361 @@
+// Rules of vehicles, surfaces, tracks and races (engine/mechanics/VehicleData.h, RaceSessionData.h).
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use real
+use rule_files as rules
+use rule_rows as rows
+
+const _TRUTH = "expected boolean"
+const _SPOT = "expected [x,y,z] in milli-units"
+const _FAR: long = 100000000
+const _MASS: long = 1000000000
+const _TICKS: long = 100000000 // the longest part of a race
+
+fn _list(s: rows.Sheet, v: doc.At, path: str, most: int) -> [doc.At] {
+	let all = rows.items(s, v, most, path+$": expected an array of at most {most} entries")
+	rows.put(s, long(len(all)))
+	return all
+}
+
+// [[x, y], ...] with rising x.
+fn _curve(s: rows.Sheet, p: kit.Place, key: str) {
+	if !kit.has(p, key) {
+		rows.put(s, rows.ABSENT)
+		return
+	}
+	let path = p.path+"."+key
+	let all = _list(s, kit.at(p, key), path, 64)
+	if len(all)==0 { rows.say(s, path+": expected at least one point") }
+	var last = rows.ABSENT
+	for i in 0..len(all) {
+		let at = path+$"[{i}]"
+		let two = doc.list_of(s.r.doc, all[i])
+		if len(two)!=2 {
+			rows.say(s, at+": expected [x, y]")
+			continue
+		}
+		let x = rows.num_at(s, two[0], at, "[0]", -_FAR, _FAR)
+		rows.num_at(s, two[1], at, "[1]", -_FAR, _FAR)
+		if i>0&&last>=x { rows.say(s, at+"[0]: x must be strictly ascending") }
+		last = x
+	}
+}
+
+fn _wheels(s: rows.Sheet, p: kit.Place) -> bool {
+	if !kit.has(p, "wheels") {
+		rows.put(s, rows.ABSENT)
+		return true
+	}
+	let path = p.path+".wheels"
+	let all = _list(s, kit.at(p, "wheels"), path, 16)
+	if len(all)==0 { rows.say(s, path+": expected at least one wheel") }
+	var driven = false
+	for i in 0..len(all) {
+		let q = rows.place(s, all[i], path+$"[{i}]", ["offsetMilli", "radiusMilli", "driven", "steered", "braked", "handbrake"])
+		rows.need(s, q, ["offsetMilli"])
+		rows.spot(s, kit.at(q, "offsetMilli"), q.path+".offsetMilli", 3, -50000, 50000, _SPOT)
+		rows.maybe(s, q, "radiusMilli", 1, 5000)
+		if rows.flag(s, q, "driven", _TRUTH)==1 { driven = true }
+		rows.flags(s, q, ["steered", "braked", "handbrake"], _TRUTH)
+	}
+	return driven
+}
+
+fn wheeled(s: rows.Sheet, v: doc.At, path: str) {
+	let p = rows.place(s, v, path, ["massMilli", "cgHeightMilli", "torque", "idleRpm", "redlineRpm", "shiftUpRpm", "shiftDownRpm", "gearsMilli", "reverseGearMilli", "finalDriveMilli", "efficiencyMilli", "shiftTicks", "automatic", "brakeForce", "handbrakeForce", "handbrakeGripMilli", "maxSteerMilli", "steerRateMilli", "steerFalloffSpeedMilli", "frictionMilli", "longitudinalGrip", "lateralGrip", "dragMilli", "rollingMilli", "driftEnterMilli", "driftExitMilli", "driftMinSpeedMilli", "wheels", "suspension"])
+	rows.maybe(s, p, "massMilli", 1, _MASS)
+	rows.maybe(s, p, "cgHeightMilli", 0, 10000)
+	_curve(s, p, "torque")
+	let idle = rows.num_or(s, p, "idleRpm", 1, 30000, 900)
+	let red = rows.num_or(s, p, "redlineRpm", 1, 30000, 7000)
+	let up = rows.num_or(s, p, "shiftUpRpm", 1, 30000, 6300)
+	let down = rows.num_or(s, p, "shiftDownRpm", 1, 30000, 2600)
+	if kit.has(p, "gearsMilli") {
+		let gears = path+".gearsMilli"
+		let all = _list(s, kit.at(p, "gearsMilli"), gears, 16)
+		if len(all)==0 { rows.say(s, gears+": expected at least one gear") }
+		var last = rules.HIGHEST
+		for i in 0..len(all) {
+			let now = rows.num_at(s, all[i], gears, $"[{i}]", 1, 50000)
+			if now>=last { rows.say(s, gears+$"[{i}]: ratios must be strictly descending") }
+			last = now
+		}
+	} else { rows.put(s, rows.ABSENT) }
+	rows.maybes(s, p, ["reverseGearMilli", "finalDriveMilli", "efficiencyMilli", "shiftTicks"], [1, 50000, 1, 50000, 1, 1000, 0, 600])
+	rows.flag(s, p, "automatic", _TRUTH)
+	rows.maybes(s, p, ["brakeForce", "handbrakeForce", "handbrakeGripMilli", "maxSteerMilli", "steerRateMilli", "steerFalloffSpeedMilli", "frictionMilli"], [0, 10000000, 0, 10000000, 0, 1000, 0, 250, 0, 10000, 0, 1000000, 1, 10000])
+	_curve(s, p, "longitudinalGrip")
+	_curve(s, p, "lateralGrip")
+	rows.maybes(s, p, ["dragMilli", "rollingMilli"], [0, 1000000, 0, 100000000])
+	let enter = rows.num_or(s, p, "driftEnterMilli", 0, 250, 30)
+	let exit = rows.num_or(s, p, "driftExitMilli", 0, 250, 15)
+	rows.maybe(s, p, "driftMinSpeedMilli", 0, 1000000)
+	let driven = _wheels(s, p)
+	if kit.has(p, "suspension") {
+		// {"stiffness": N/m, "dampingMilli", "travelMilli", "bumpStopMilli", "antiRoll": N/m}; without stiffness there is none
+		let q = rows.place(s, kit.at(p, "suspension"), path+".suspension", ["stiffness", "dampingMilli", "travelMilli", "bumpStopMilli", "antiRoll"])
+		rows.need(s, q, ["stiffness"])
+		rows.maybes(s, q, ["stiffness", "dampingMilli", "travelMilli", "bumpStopMilli", "antiRoll"], [0, 1000000, 0, 200000000, 1, 2000, 0, 100000, 0, 1000000])
+	} else { rows.no_spot(s, 5) }
+	if down>=up { rows.say(s, path+".shiftDownRpm: must be below shiftUpRpm") }
+	if idle>=red { rows.say(s, path+".idleRpm: must be below redlineRpm") }
+	if exit>enter { rows.say(s, path+".driftExitMilli: must not exceed driftEnterMilli") }
+	if !driven { rows.say(s, path+".wheels: at least one wheel must be driven") }
+}
+
+fn _tracked(s: rows.Sheet, v: doc.At, path: str) {
+	let keys = ["massMilli", "maxSpeedMilli", "reverseSpeedMilli", "accelerationMilli", "brakingMilli", "trackWidthMilli", "lateralGripMilli", "dragMilli", "pivotSpeedMilli"]
+	rows.maybes(s, rows.place(s, v, path, keys), keys, [1, _MASS, 1, 1000000, 0, 1000000, 1, 1000000, 1, 1000000, 1, 50000, 0, 1000000, 0, 100000, 0, 1000000])
+}
+
+fn _hover(s: rows.Sheet, v: doc.At, path: str) {
+	let keys = ["massMilli", "heightMilli", "stiffnessMilli", "dampingMilli", "thrust", "reverseThrust", "dragMilli", "lateralDampingMilli", "turnRateMilli", "yawResponseMilli"]
+	rows.maybes(s, rows.place(s, v, path, keys), keys, [1, _MASS, 1, 100000, 0, 1000000, 0, 1000000, 0, _FAR, 0, _FAR, 0, 10000000, 0, 1000000, 0, 10000, 1, 100000])
+}
+
+fn _flight(s: rows.Sheet, v: doc.At, path: str) {
+	let keys = ["massMilli", "thrust", "dragMilli", "stallSpeedMilli", "recoverSpeedMilli", "pitchRateMilli", "rollRateMilli", "yawRateMilli", "maxPitchMilli", "maxRollMilli", "bankTurnRateMilli", "levelRateMilli", "stallAuthorityMilli", "stallPitchDropMilli", "sinkRecoveryMilli", "groundFrictionMilli"]
+	let from = len(s.out)
+	rows.maybes(s, rows.place(s, v, path, keys), keys, [1, _MASS, 0, _FAR, 0, 10000000, 1, 1000000, 1, 1000000, 0, 10000, 0, 10000, 0, 10000, 1, 240, 1, 240, 0, 10000, 0, 10000, 0, 1000, 0, 10000, 0, 1000000, 0, 1000000])
+	let stall = s.out[from+3]==rows.ABSENT ? 35000 : s.out[from+3]
+	let recover = s.out[from+4]==rows.ABSENT ? 42000 : s.out[from+4]
+	if recover<stall { rows.say(s, path+".recoverSpeedMilli: must not be below stallSpeedMilli") }
+}
+
+fn _zone(s: rows.Sheet, v: doc.At, path: str, last: long) -> long {
+	let p = rows.place(s, v, path, ["id", "centerMilli", "halfMilli", "health", "armorMilli", "critical", "penalties"])
+	rows.need(s, p, ["id", "halfMilli"])
+	let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+	if id<=last { rows.say(s, path+".id: zone ids must be strictly ascending") }
+	if kit.has(p, "centerMilli") { rows.spot(s, kit.at(p, "centerMilli"), path+".centerMilli", 3, -1000000, 1000000, _SPOT) } else { rows.no_spot(s, 3) }
+	for x in rows.spot(s, kit.at(p, "halfMilli"), path+".halfMilli", 3, -1000000, 1000000, _SPOT) { if x<=0 { rows.say(s, path+".halfMilli: half extents must be positive") } }
+	rows.maybe(s, p, "health", 1, 1000000000)
+	rows.maybe(s, p, "armorMilli", 0, 100000)
+	rows.flag(s, p, "critical", _TRUTH)
+	let all = kit.has(p, "penalties") ? _list(s, kit.at(p, "penalties"), path+".penalties", 8) : []
+	if !kit.has(p, "penalties") { rows.put(s, 0) }
+	for m in 0..len(all) {
+		let q = rows.place(s, all[m], path+$".penalties[{m}]", ["stat", "atZeroMilli"])
+		rows.need(s, q, ["stat", "atZeroMilli"])
+		rows.word(s, q, "stat", ["engine", "grip", "steering", "brakes", "lift"], "expected engine, grip, steering, brakes or lift")
+		rows.num(s, q, "atZeroMilli", 0, 1000)
+	}
+	return id
+}
+
+fn _seat(s: rows.Sheet, v: doc.At, path: str, last: long) -> long {
+	let p = rows.place(s, v, path, ["id", "role", "entryMilli", "enterRadiusMilli", "exitsMilli"])
+	rows.need(s, p, ["id", "role"])
+	let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+	if id<=last { rows.say(s, path+".id: seat ids must be strictly ascending") }
+	rows.word(s, p, "role", ["driver", "passenger", "gunner"], "expected driver, passenger or gunner")
+	if kit.has(p, "entryMilli") { rows.spot(s, kit.at(p, "entryMilli"), path+".entryMilli", 3, -1000000, 1000000, _SPOT) } else { rows.no_spot(s, 3) }
+	rows.maybe(s, p, "enterRadiusMilli", 1, 1000000)
+	let all = kit.has(p, "exitsMilli") ? _list(s, kit.at(p, "exitsMilli"), path+".exitsMilli", 16) : []
+	if !kit.has(p, "exitsMilli") { rows.put(s, 0) }
+	for m in 0..len(all) { rows.spot(s, all[m], path+$".exitsMilli[{m}]", 3, -1000000, 1000000, _SPOT) }
+	return id
+}
+
+fn _vehicle(s: rows.Sheet, v: doc.At, path: str) -> long {
+	let p = rows.place(s, v, path, ["id", "kind", "wheeled", "tracked", "hover", "flight", "zones", "seats", "maxEnterSpeedMilli", "maxExitSpeedMilli"])
+	rows.need(s, p, ["id", "kind"])
+	let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+	let kinds = ["wheeled", "tracked", "hover", "flight"]
+	let kind = rows.word(s, p, "kind", kinds, "expected wheeled, tracked, hover or flight")
+	for i in 0..4 { if i!=kind&&kit.has(p, kinds[i]) { rows.say(s, path+"."+kinds[i]+": only allowed for kind "+kinds[i]) } }
+	let name = kinds[kind]
+	let there = kit.has(p, name)
+	rows.put(s, there ? 1 : 0)
+	if there {
+		let v = kit.at(p, name)
+		let at = path+"."+name
+		if kind==0 { wheeled(s, v, at) } else if kind==1 { _tracked(s, v, at) } else if kind==2 { _hover(s, v, at) } else { _flight(s, v, at) }
+	}
+	let zones = kit.has(p, "zones") ? _list(s, kit.at(p, "zones"), path+".zones", 32) : []
+	if !kit.has(p, "zones") { rows.put(s, 0) }
+	var last: long = 0
+	for i in 0..len(zones) { last = _zone(s, zones[i], path+$".zones[{i}]", last) }
+	rows.maybe(s, p, "maxEnterSpeedMilli", 0, 1000000)
+	rows.maybe(s, p, "maxExitSpeedMilli", 0, 1000000)
+	let seats = kit.has(p, "seats") ? _list(s, kit.at(p, "seats"), path+".seats", 32) : []
+	if !kit.has(p, "seats") { rows.put(s, 0) }
+	last = 0
+	for i in 0..len(seats) { last = _seat(s, seats[i], path+$".seats[{i}]", last) }
+	return id
+}
+
+fn _track(s: rows.Sheet, v: doc.At, path: str) -> long {
+	let p = rows.place(s, v, path, ["id", "laps", "checkpoints", "grid", "line"])
+	rows.need(s, p, ["id", "checkpoints"])
+	let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+	rows.maybe(s, p, "laps", 1, 1000)
+	let gates = _list(s, kit.at(p, "checkpoints"), path+".checkpoints", 1024)
+	if len(gates)==0 { rows.say(s, path+".checkpoints: expected at least one checkpoint") }
+	for i in 0..len(gates) {
+		let q = rows.place(s, gates[i], path+$".checkpoints[{i}]", ["centerMilli", "normalMilli", "radiusMilli", "respawnMilli", "respawnYawMilli"])
+		rows.need(s, q, ["centerMilli", "normalMilli", "radiusMilli"])
+		rows.spot(s, kit.at(q, "centerMilli"), q.path+".centerMilli", 3, -_FAR, _FAR, _SPOT)
+		let normal = rows.spot(s, kit.at(q, "normalMilli"), q.path+".normalMilli", 3, -1000000, 1000000, _SPOT)
+		if normal[0]==0&&normal[1]==0&&normal[2]==0 { rows.say(s, q.path+".normalMilli: must not be zero") }
+		rows.num(s, q, "radiusMilli", 1, 1000000)
+		if kit.has(q, "respawnMilli") { rows.spot(s, kit.at(q, "respawnMilli"), q.path+".respawnMilli", 3, -_FAR, _FAR, _SPOT) } else { rows.no_spot(s, 3) }
+		rows.maybe(s, q, "respawnYawMilli", -1000, 1000)
+	}
+	let grid = kit.has(p, "grid") ? _list(s, kit.at(p, "grid"), path+".grid", 256) : []
+	if !kit.has(p, "grid") { rows.put(s, 0) }
+	for i in 0..len(grid) {
+		let q = rows.place(s, grid[i], path+$".grid[{i}]", ["positionMilli", "yawMilli"])
+		rows.need(s, q, ["positionMilli"])
+		rows.spot(s, kit.at(q, "positionMilli"), q.path+".positionMilli", 3, -_FAR, _FAR, _SPOT)
+		rows.maybe(s, q, "yawMilli", -1000, 1000)
+	}
+	if kit.has(p, "line") {
+		let line = _list(s, kit.at(p, "line"), path+".line", 4096)
+		for i in 0..len(line) { rows.spot(s, line[i], path+$".line[{i}]", 3, -_FAR, _FAR, _SPOT) }
+	} else { rows.put(s, rows.ABSENT) }
+	return id
+}
+
+fn definitions(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "vehicles", ["vehicles", "tracks", "surfaces"])
+	for key in ["vehicles", "tracks"] {
+		let path = "vehicles."+key
+		let all = kit.has(p, key) ? _list(s, kit.at(p, key), path, key=="vehicles" ? 1024 : 256) : []
+		if !kit.has(p, key) { rows.put(s, 0) }
+		let seen: {long: bool} = {}
+		for i in 0..len(all) {
+			let at = path+$"[{i}]"
+			let id = key=="vehicles" ? _vehicle(s, all[i], at) : _track(s, all[i], at)
+			if has(seen, id) { rows.say(s, at+$".id: duplicate id {id}") }
+			seen[id] = true
+		}
+	}
+}
+
+// {"<name>": {"gripMilli": 0..4000, "rollingMilli": 0..16000}, ...}
+fn surfaces(s: rows.Sheet, file: doc.At, path: str) {
+	if kit.kind(s.r, file)!=data.OBJECT { rows.say(s, path+": expected an object of surfaces by name") }
+	let all = doc.object_of(s.r.doc, file)
+	rows.put(s, long(len(all.names)))
+	for i in 0..len(all.names) {
+		let name = doc.text_of(s.r.doc, all.names[i])
+		let p = rows.place(s, all.values[i], path+"."+name, ["gripMilli", "rollingMilli"])
+		if name==""||len(name)>64 { rows.say(s, p.path+": surface names are 1..64 characters") }
+		rows.put_text(s, name)
+		rows.maybe(s, p, "gripMilli", 0, 4000)
+		rows.maybe(s, p, "rollingMilli", 0, 16000)
+	}
+}
+
+// [{"surface": "<name>", "min": [x, z], "max": [x, z]}, ...]
+fn zones(s: rows.Sheet, file: doc.At, path: str) {
+	let all = _list(s, file, path, 4096)
+	for i in 0..len(all) {
+		let p = rows.place(s, all[i], path+$"[{i}]", ["surface", "min", "max"])
+		rows.need(s, p, ["surface", "min", "max"])
+		if !kit.is_text(s.r, kit.at(p, "surface")) { rows.say(s, p.path+".surface: expected a surface name") }
+		rows.put_text(s, rows.text(s, kit.at(p, "surface")))
+		let at = array(4, 0.0)
+		for k in 0..2 {
+			let key = k==0 ? "min" : "max"
+			let two = doc.list_of(s.r.doc, kit.at(p, key))
+			if len(two)!=2||!kit.is_number(s.r, two[0])||!kit.is_number(s.r, two[1]) {
+				rows.say(s, p.path+"."+key+": expected [x, z]")
+				continue
+			}
+			for m in 0..2 { at[2*k+m] = rows.put_size(s, two[m], "") }
+		}
+		if at[2]<at[0]||at[3]<at[1] { rows.say(s, p.path+".max: must not be below min") }
+	}
+}
+
+// ---- Races.
+fn _ticks(s: rows.Sheet, p: kit.Place, key: str) -> long {
+	let v = kit.at(p, key)
+	if v.row<0 {
+		rows.put(s, rows.ABSENT)
+		return rows.ABSENT
+	}
+	let n = rows.size_at(s, v, p.path+"."+key+": expected ticks")
+	let steps = s.exact ? n.row : real.steps(real.Float { v: n.size })
+	if steps%65536!=0||n.size<0.0||n.size>f64(_TICKS) { rows.say(s, p.path+"."+key+$": expected 0..{_TICKS} ticks") }
+	let ticks = long(floor(n.size))
+	rows.put(s, ticks)
+	return ticks
+}
+
+fn _known(s: rows.Sheet, v: doc.At, path: str, keys: [str]) -> kit.Place {
+	let p = kit.place(s.r, v, path, [])
+	for row in p.o.names { if !any(keys, k => doc.says(s.r.doc, row, k)) { rows.say(s, path+"."+doc.text_of(s.r.doc, row)+": unknown key") } }
+	return p
+}
+
+fn race(s: rows.Sheet, file: doc.At, path: str) {
+	let kind = kit.kind(s.r, file)
+	if kind!=data.NOTHING&&kind!=data.OBJECT { rows.say(s, path+": expected an object") }
+	let p = kind==data.OBJECT ? _known(s, file, path, ["countdownTicks", "finishGraceTicks", "timeoutTicks", "laps", "crashDamage", "vehicles"]) : kit.Place { o: doc.object_of(s.r.doc, file), path }
+	for key in ["countdownTicks", "finishGraceTicks", "timeoutTicks"] { _ticks(s, p, key) }
+	let laps = _ticks(s, p, "laps")
+	if laps!=rows.ABSENT&&(laps<1||laps>1000) { rows.say(s, path+".laps: expected 1..1000") }
+	rows.flag(s, p, "crashDamage", _TRUTH)
+}
+
+fn _number(s: rows.Sheet, v: doc.At, path: str) -> f64 = rows.put_size(s, v, path+": expected a number")
+
+fn _turned(s: rows.Sheet, p: kit.Place) {
+	if !kit.has(p, "yaw") {
+		rows.put(s, rows.ABSENT)
+		return
+	}
+	let yaw = _number(s, kit.at(p, "yaw"), p.path+".yaw")
+	if abs(yaw)>1.0 { rows.say(s, p.path+".yaw: turns in -1..1") }
+}
+
+fn track(s: rows.Sheet, file: doc.At, path: str) {
+	if kit.kind(s.r, file)!=data.OBJECT { rows.say(s, path+": expected an object") }
+	let p = _known(s, file, path, ["laps", "checkpoints", "grid", "line"])
+	let laps = _ticks(s, p, "laps")
+	if laps!=rows.ABSENT&&(laps<1||laps>1000) { rows.say(s, path+".laps: expected 1..1000") }
+	let gates = doc.list_of(s.r.doc, kit.at(p, "checkpoints"))
+	if len(gates)<2||len(gates)>1024 { rows.say(s, path+".checkpoints: expected 2..1024 gates") }
+	rows.put(s, long(len(gates)))
+	for i in 0..len(gates) {
+		let at = path+$".checkpoints[{i}]"
+		let q = kit.Place { o: doc.object_of(s.r.doc, gates[i]), path: at }
+		_number(s, kit.at(q, "x"), at+".x")
+		_number(s, kit.at(q, "z"), at+".z")
+		_turned(s, q)
+		if !kit.has(q, "width") { rows.say(s, at+".width: required") }
+		_number(s, kit.at(q, "width"), at+".width")
+		rows.put(s, kit.has(q, "respawn") ? 1 : 0)
+		if kit.has(q, "respawn") {
+			let two = doc.list_of(s.r.doc, kit.at(q, "respawn"))
+			if len(two)!=2 { rows.say(s, at+".respawn: expected [x, z]") } else { for v in two { _number(s, v, at+".respawn") } }
+		}
+	}
+	if kit.has(p, "grid") {
+		let v = kit.at(p, "grid")
+		if kit.kind(s.r, v)!=data.LIST||doc.size_of(s.r.doc, v)>256 { rows.say(s, path+".grid: expected at most 256 slots") }
+		let grid = doc.list_of(s.r.doc, v)
+		rows.put(s, long(len(grid)))
+		for i in 0..len(grid) {
+			let q = kit.Place { o: doc.object_of(s.r.doc, grid[i]), path: path+$".grid[{i}]" }
+			_number(s, kit.at(q, "x"), q.path+".x")
+			_number(s, kit.at(q, "z"), q.path+".z")
+			_turned(s, q)
+		}
+	} else { rows.put(s, rows.ABSENT) }
+	if kit.has(p, "line") {
+		let v = kit.at(p, "line")
+		if kit.kind(s.r, v)!=data.LIST { rows.say(s, path+".line: expected [[x, z], ...]") }
+		let line = doc.list_of(s.r.doc, v)
+		rows.put(s, long(len(line)))
+		for i in 0..len(line) {
+			let at = path+$".line[{i}]"
+			let two = doc.list_of(s.r.doc, line[i])
+			if len(two)!=2 { rows.say(s, at+": expected [x, z]") } else { for v in two { _number(s, v, at) } }
+		}
+	} else { rows.put(s, rows.ABSENT) }
+}

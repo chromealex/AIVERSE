@@ -1,0 +1,313 @@
+
+// Small things that the game logic asks of its lists and maps.
+struct Pair[A, B] {
+	a: A
+	b: B
+}
+
+// What a rule or a caller got wrong: the step ends here.
+fn stop(why: str) {
+	let nothing: [int] = []
+	print(why)
+	assert len(why)<0
+	push(nothing, 0)
+}
+
+// What must be there.
+fn the[T](x: T?) -> T {
+	if let v = x { return v }
+	stop("something that must be there is not")
+	return the(x)
+}
+
+fn many[T](n: int, make: fn() -> T) -> [T] {
+	let out: [T] = []
+	for _ in 0..n { push(out, make()) }
+	return out
+}
+
+fn clear[T](a: [T]) {
+	while len(a)>0 { pop(a) }
+}
+
+fn resize[T](a: [T], n: int, value: T) {
+	while len(a)>n { pop(a) }
+	while len(a)<n { push(a, value) }
+}
+
+fn resize_with[T](a: [T], n: int, make: fn() -> T) {
+	while len(a)>n { pop(a) }
+	while len(a)<n { push(a, make()) }
+}
+
+fn assign[T](a: [T], n: int, value: T) {
+	resize(a, n, value)
+	for i in 0..n { a[i] = value }
+}
+
+fn assign_with[T](a: [T], n: int, make: fn() -> T) {
+	clear(a)
+	for _ in 0..n { push(a, make()) }
+}
+
+fn fill[T](a: [T], value: T) {
+	for i in 0..len(a) { a[i] = value }
+}
+
+fn become[T](a, from: [T]) {
+	let all = from[..]
+	clear(a)
+	for x in all { push(a, x) }
+}
+
+fn append[T](a, more: [T]) {
+	for x in more { push(a, x) }
+}
+
+fn write[T](a: [T], from: int, all: [T]) {
+	for i in 0..len(all) { a[from+i] = all[i] }
+}
+
+fn swap[T](a, b: [T]) {
+	let kept = a[..]
+	become(a, b)
+	become(b, kept)
+}
+
+fn count_from(a: [int], first: int) {
+	var n = first
+	for i in 0..len(a) {
+		a[i] = n
+		n += 1
+	}
+}
+
+// The items from `from` to `end` go.
+fn cut[T](a: [T], from, end: int) {
+	for i in end..len(a) { a[from+i-end] = a[i] }
+	for _ in from..end { pop(a) }
+}
+
+fn drop_where[T](a: [T], goes: fn(T) -> bool) {
+	var n = 0
+	for i in 0..len(a) {
+		let x = a[i]
+		if goes(x) { continue }
+		a[n] = x
+		n += 1
+	}
+	while len(a)>n { pop(a) }
+}
+
+fn drop_value[T: eq](a: [T], value: T) {
+	drop_where(a, x => x==value)
+}
+
+// Of neighbours that are the same only the first stays.
+fn drop_doubles[T: eq](a: [T]) {
+	var n = 0
+	for i in 0..len(a) {
+		if n>0&&a[n-1]==a[i] { continue }
+		a[n] = a[i]
+		n += 1
+	}
+	while len(a)>n { pop(a) }
+}
+
+// Where the first one is, or the end.
+fn place[T: eq](a: [T], value: T) -> int {
+	for i in 0..len(a) {
+		if a[i]==value { return i }
+	}
+	return len(a)
+}
+
+fn place_where[T](a: [T], good: fn(T) -> bool) -> int {
+	for i in 0..len(a) {
+		if good(a[i]) { return i }
+	}
+	return len(a)
+}
+
+fn in_order_of_keys[K: ord + key, V](m: {K: V}) -> [K] {
+	let k = keys(m)
+	sort(k)
+	return k
+}
+
+fn clear_map[K: key, V](m: {K: V}) {
+	for k in keys(m) { remove(m, k) }
+}
+
+fn forget[K: key, V](m: {K: V}, k: K) {
+	if has(m, k) { remove(m, k) }
+}
+
+fn times_in[T: eq](a: [T], value: T) -> int {
+	var n = 0
+	for x in a {
+		if x==value { n += 1 }
+	}
+	return n
+}
+
+fn first_not_below[T: ord](a: [T], value: T) -> int = lower_by(a, value, (x, v) => x<v)
+fn first_above[T: ord](a: [T], value: T) -> int = upper_by(a, value, (v, x) => v<x)
+fn in_order[T: ord](a: [T], value: T) -> bool {
+	let i = first_not_below(a, value)
+	return i<len(a)&&!(value<a[i])
+}
+
+fn lower_by[T, V](a: [T], value: V, below: fn(T, V) -> bool) -> int {
+	var from = 0
+	var end = len(a)
+	while from<end {
+		let mid = (from+end)/2
+		if below(a[mid], value) { from = mid+1 } else { end = mid }
+	}
+	return from
+}
+
+fn upper_by[T, V](a: [T], value: V, below: fn(V, T) -> bool) -> int {
+	var from = 0
+	var end = len(a)
+	while from<end {
+		let mid = (from+end)/2
+		if below(value, a[mid]) { end = mid } else { from = mid+1 }
+	}
+	return from
+}
+
+// Where the largest and the least one are, the first of several.
+fn max_element[T: ord](a: [T]) -> int {
+	var best = 0
+	for i in 1..len(a) {
+		if a[best]<a[i] { best = i }
+	}
+	return best
+}
+
+fn min_element[T: ord](a: [T]) -> int {
+	var best = 0
+	for i in 1..len(a) {
+		if a[i]<a[best] { best = i }
+	}
+	return best
+}
+
+fn sort_with[T](a: [T], before: fn(T, T) -> bool) {
+	sort_by(a, (x, y) => before(x, y))
+}
+
+// Items in between.
+fn put_in[T](a: [T], at: int, more: [T]) {
+	let n = len(a)
+	for x in more { push(a, x) }
+	var i = n-1
+	while i>=at {
+		a[i+len(more)] = a[i]
+		i -= 1
+	}
+	for k in 0..len(more) { a[at+k] = more[k] }
+}
+
+// A heap whose first item is the one that no other comes after (`before` as in C++).
+fn push_heap[T](a: [T], before: fn(T, T) -> bool) {
+	var i = len(a)-1
+	while i>0 {
+		let up = (i-1)/2
+		if !before(a[up], a[i]) { return }
+		let kept = a[up]
+		a[up] = a[i]
+		a[i] = kept
+		i = up
+	}
+}
+
+// The first item goes to the end, the rest is a heap again.
+fn pop_heap[T](a: [T], before: fn(T, T) -> bool) {
+	let n = len(a)-1
+	let first = a[0]
+	a[0] = a[n]
+	a[n] = first
+	var i = 0
+	while true {
+		var most = i
+		if 2*i+1<n&&before(a[most], a[2*i+1]) { most = 2*i+1 }
+		if 2*i+2<n&&before(a[most], a[2*i+2]) { most = 2*i+2 }
+		if most==i { return }
+		let kept = a[most]
+		a[most] = a[i]
+		a[i] = kept
+		i = most
+	}
+}
+
+fn _alike(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+test "lists" {
+	let a = [3, 1, 2, 1]
+	drop_value(a, 1)
+	assert _alike(a, [3, 2])
+	sort_with(a, (x, y) => x<y)
+	assert _alike(a, [2, 3])
+	assert place(a, 3)==1
+	resize(a, 4, 7)
+	cut(a, 1, 3)
+	assert _alike(a, [2, 7])
+	assert first_not_below(a, 3)==1
+	assert len(many(3, () => [0]))==3
+}
+
+test "heap" {
+	let a: [int] = []
+	for x in [5, 1, 4, 2, 3] {
+		push(a, x)
+		push_heap(a, (p, q) => p>q)
+	}
+	let out: [int] = []
+	while len(a)>0 {
+		pop_heap(a, (p, q) => p>q)
+		push(out, a[len(a)-1])
+		pop(a)
+	}
+	assert _alike(out, [1, 2, 3, 4, 5])
+	put_in(out, 1, [8, 9])
+	assert _alike(out, [1, 8, 9, 2, 3, 4, 5])
+}
+
+fn in_order_by[T](a: [T], value: T, below: fn(T, T) -> bool) -> bool {
+	let i = lower_by(a, value, below)
+	return i<len(a)&&!below(value, a[i])
+}
+
+fn become_pair[A, B](x, from: Pair[A, B]) {
+	x.a = from.a
+	x.b = from.b
+}
+
+fn become_map[K: key, V](m, from: {K: V}) {
+	for k in keys(m) { if !has(from, k) { remove(m, k) } }
+	for k in keys(from) { m[k] = from[k] }
+}
+
+fn drop_doubles_by[T](a: [T], alike: fn(T, T) -> bool) {
+	var n = 0
+	for i in 0..len(a) {
+		if n>0&&alike(a[n-1], a[i]) { continue }
+		a[n] = a[i]
+		n += 1
+	}
+	while len(a)>n { pop(a) }
+}
+
+fn fill_part[T](a: [T], from, to: long, value: T) {
+	for i in int(from)..int(to) { a[i] = value }
+}
+
+fn is_sorted[T](a: [T], less: fn(T, T) -> bool) -> bool {
+	for i in 1..len(a) {
+		if less(a[i], a[i-1]) { return false }
+	}
+	return true
+}

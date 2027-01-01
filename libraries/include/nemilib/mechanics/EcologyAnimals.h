@@ -9,6 +9,8 @@
 // Kills and grazing are events: the owner applies them to ecology populations / renewal nodes.
 #include "engine/mechanics/Senses.h"
 #include "engine/core/Random.h"
+#include "engine/mechanics/fledge/Life.h"
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -51,122 +53,81 @@ enum class EcologyAnimalEventKind:uint8_t {Behavior,Killed,Grazed,Starved}; // B
 struct EcologyAnimalEvent {EcologyAnimalEventKind kind=EcologyAnimalEventKind::Behavior;int64_t animal=0,target=0,value=0;};
 struct EcologyAnimalReport {std::vector<EcologyAnimalEvent> events;std::map<int64_t,int64_t> grazed;}; // grazed: region -> units eaten
 
-inline bool ecologySortedIds(const std::vector<int64_t>& v){return std::is_sorted(v.begin(),v.end())&&std::adjacent_find(v.begin(),v.end())==v.end()&&(v.empty()||v.front()>=0);}
-inline std::string ecologyAnimalDefsError(const EcologyAnimalDefs& d){
-    if(d.ticksPerHour<1||d.ticksPerHour>1000000)return "animals.ticksPerHour: 1..1000000";
-    if(!(d.boundsMin.x<d.boundsMax.x&&d.boundsMin.y<d.boundsMax.y))return "animals.bounds: min < max";
-    auto m=[](int64_t v){return v>=0&&v<=kEcologyMeterMax;};
-    for(const auto& [id,a]:d.species){
-        auto p="animals.species "+std::to_string(id);
-        if(id<=0||a.species!=id)return p+": id mismatch";
-        if(!ecologySortedIds(a.prey)||!ecologySortedIds(a.fears))return p+": prey/fears must be sorted unique ids";
-        for(auto f:{a.walkSpeed,a.runSpeed,a.fleeDistance,a.huntRange,a.catchDistance,a.wanderRadius})if(f<Real{}||f>1000_fx)return p+": distances/speeds 0..1000";
-        if(!m(a.hungerPerTick)||!m(a.grazeGain)||!m(a.huntGain)||!m(a.grazeBelow)||!m(a.huntBelow)||!m(a.fullAt)||!m(a.energyPerTick)||!m(a.sleepGain)||!m(a.sleepBelow))return p+": meters 0..1000";
-        if(a.sleepFrom< -1||a.sleepFrom>23||a.sleepTo< -1||a.sleepTo>23||((a.sleepFrom<0)!=(a.sleepTo<0)))return p+": sleep hours -1 or 0..23 (both)";
-        for(auto t:{a.wanderTicks,a.huntGiveUpTicks,a.fleeCalmTicks,a.huntCooldownTicks})if(t<1||t>10000000)return p+": ticks 1..10000000";
-        if(uint8_t(a.fleeFrom)>uint8_t(Awareness::Alert)||uint8_t(a.huntFrom)>uint8_t(Awareness::Alert))return p+": awareness";
+namespace detail_ecology_animals {
+// The species as rows for Fledge.
+struct Laws {
+    fledge::LifeRoom room;fledge::LifePlaces<Real> places;fledge::AnimalRows<Real> rows;
+    explicit Laws(const EcologyAnimalDefs& d):rows{d.ticksPerHour,{d.boundsMin.x,d.boundsMin.y,d.boundsMax.x,d.boundsMax.y},room.row(),room.row(),places.row()}{
+        rows.kinds.reserve(21*d.species.size());
+        for(const auto& [id,a]:d.species){
+            rows.ids.insert(rows.ids.end(),a.prey.begin(),a.prey.end());const auto prey=int64_t(rows.ids.size());rows.ids.insert(rows.ids.end(),a.fears.begin(),a.fears.end());
+            rows.kinds.insert(rows.kinds.end(),{id,a.hungerPerTick,a.grazeGain,a.huntGain,a.grazeBelow,a.huntBelow,a.fullAt,a.energyPerTick,a.sleepGain,a.sleepBelow,a.sleepFrom,a.sleepTo,
+                a.wanderTicks,a.huntGiveUpTicks,a.fleeCalmTicks,a.huntCooldownTicks,int64_t(a.fleeFrom),int64_t(a.huntFrom),prey,int64_t(rows.ids.size()),int64_t(id!=a.species)});
+            rows.reach.insert(rows.reach.end(),{a.walkSpeed,a.runSpeed,a.fleeDistance,a.huntRange,a.catchDistance,a.wanderRadius});
+        }
     }
-    return {};
-}
-inline bool valid(const EcologyAnimalDefs& d){return ecologyAnimalDefsError(d).empty();}
-inline bool valid(const EcologyAnimal& a){
-    return a.id>0&&a.species>0&&a.region>=0&&uint8_t(a.behavior)<=uint8_t(EcologyBehavior::Sleep)&&a.hunger>=0&&a.hunger<=kEcologyMeterMax&&a.energy>=0&&a.energy<=kEcologyMeterMax
-        &&a.target>=0&&a.since>=0&&a.nextWander>=0&&a.calmUntil>=0&&a.huntReadyAt>=0;
-}
-inline bool valid(const EcologyAnimalState& s){
+};
+inline bool put(fledge::LifeRow& to,const EcologyAnimalState& s){
     if(s.animals.size()>kEcologyMaxAnimals||s.lastTick<0)return false;
-    for(const auto& [id,a]:s.animals)if(id!=a.id||!valid(a)||!a.alive)return false;
+    to.reserve(11*s.animals.size());
+    for(const auto& [id,a]:s.animals){
+        if(id!=a.id||!a.alive)return false;
+        to.insert(to.end(),{id,a.species,a.region,int64_t(a.behavior),a.hunger,a.energy,a.target,a.since,a.nextWander,a.calmUntil,a.huntReadyAt});
+    }
     return true;
 }
+}
+inline std::string ecologyAnimalDefsError(const EcologyAnimalDefs& d){
+    const detail_ecology_animals::Laws laws(d);return fledge::animalFault(laws.rows);
+}
+inline bool valid(const EcologyAnimalDefs& d){return ecologyAnimalDefsError(d).empty();}
+inline bool valid(const EcologyAnimalState& s){fledge::LifeRoom room;auto& rows=room.row();return detail_ecology_animals::put(rows,s)&&fledge::soundAnimals(rows);}
 inline bool ecologyAddAnimal(const EcologyAnimalDefs& d,EcologyAnimalState& s,int64_t id,int64_t species,int64_t region,Vec2 position){
     if(id<=0||s.animals.contains(id)||!d.species.contains(species)||region<0||s.animals.size()>=kEcologyMaxAnimals)return false;
     EcologyAnimal a;a.id=id;a.species=species;a.region=region;a.position=a.home=a.goal=position;s.animals.emplace(id,a);return true;
 }
-namespace detail_ecology_animals {
-inline bool has(const std::vector<int64_t>& v,int64_t x){return std::binary_search(v.begin(),v.end(),x);}
-inline Vec2 clampTo(const EcologyAnimalDefs& d,Vec2 p){return {std::clamp(p.x,d.boundsMin.x,d.boundsMax.x),std::clamp(p.y,d.boundsMin.y,d.boundsMax.y)};}
-inline Vec2 moveToward(Vec2 from,Vec2 to,Real step){
-    auto d=to-from;auto len=d.length();if(len <= Real{}||len<=step)return to;return from+d*(step/len);
-}
-inline bool inWindow(int64_t hour,int64_t from,int64_t to){if(from<0)return false;return from<=to?(hour>=from&&hour<to):(hour>=from||hour<to);}
-}
+// The rules are in engine/fledge/animals.fdg.
 inline std::optional<EcologyAnimalReport> stepEcologyAnimals(const EcologyAnimalDefs& d,EcologyAnimalState& state,int64_t tick,const EcologyAnimalInput& in,Random& rng){
-    using namespace detail_ecology_animals;
-    if(tick<0||(state.initialized&&tick<=state.lastTick)||!valid(d)||!valid(state)||in.activityMilli<0||in.activityMilli>1000||in.perceived.size()>1000000)return std::nullopt;
-    for(const auto& [id,a]:state.animals){(void)id;if(!d.species.contains(a.species))return std::nullopt;}
-    for(const auto& [id,p]:in.poses){(void)p;if(!state.animals.contains(id))return std::nullopt;}
-    for(auto [r,v]:in.vegetation)if(r<0||v<0)return std::nullopt;
-    auto s=state;EcologyAnimalReport rep;
-    for(auto id:in.removed)s.animals.erase(id);
-    for(auto& [id,p]:in.poses)if(auto it=s.animals.find(id);it!=s.animals.end())it->second.position=clampTo(d,p);
-    // Perceived records per observer (input order is irrelevant: the nearest by (distance, id) wins).
-    std::map<int64_t,std::vector<const PerceivedTarget*>> seen;
-    for(const auto& p:in.perceived)if(p.target>0&&s.animals.contains(p.observer))seen[p.observer].push_back(&p);
-    const auto snapshot=s.animals; // decisions read positions at the start of the tick
-    auto factOf=[&](const PerceivedTarget& p)->std::optional<EcologyTargetFacts>{
-        if(auto f=in.facts.find(p.target);f!=in.facts.end())return f->second;
-        if(auto a=snapshot.find(p.target);a!=snapshot.end())return EcologyTargetFacts{a->second.species,a->second.position};
-        return std::nullopt;
-    };
-    std::map<int64_t,int64_t> vegetation=in.vegetation;std::vector<int64_t> dead;
-    const auto hour=(tick/d.ticksPerHour)%24;
-    for(auto& [id,a]:s.animals){
-        if(std::find(dead.begin(),dead.end(),id)!=dead.end())continue;
-        const auto& def=d.species.at(a.species);const auto before=a.behavior;
-        // Nearest feared target and nearest huntable prey from this animal's senses.
-        const EcologyTargetFacts* threat=nullptr;EcologyTargetFacts threatFact{};Real threatDist{};int64_t threatId=0;
-        int64_t preyId=0;Vec2 preyAt{};Real preyDist{};
-        for(const auto* p:seen[id]){
-            auto f=factOf(*p);Vec2 at=f?f->position:Vec2{p->lastKnown.x,p->lastKnown.z};const auto species=f?f->species:0;
-            auto dist=(at-a.position).lengthSq();
-            if(p->level>=def.fleeFrom&&has(def.fears,species)&&(!threat||dist<threatDist||(dist==threatDist&&p->target<threatId))){threatFact={species,at};threat=&threatFact;threatDist=dist;threatId=p->target;}
-            if(f&&p->visibleNow&&p->level>=def.huntFrom&&has(def.prey,species)&&(!preyId||dist<preyDist||(dist==preyDist&&p->target<preyId))){preyId=p->target;preyAt=at;preyDist=dist;}
-        }
-        const bool threatNear=threat&&threatDist<=def.fleeDistance*def.fleeDistance;
-        if(threatNear){
-            a.behavior=EcologyBehavior::Flee;a.calmUntil=tick+def.fleeCalmTicks;a.target=threatId;
-            auto away=a.position-threat->position;auto len=away.length();
-            if(len <= Real{})away=Vec2{1_fx,Real{}};else away=away*(def.fleeDistance/len);
-            a.goal=clampTo(d,a.position+away);
-        }else if(a.behavior==EcologyBehavior::Flee&&tick<a.calmUntil){
-            // keep running to the last flee goal
-        }else if(inWindow(hour,def.sleepFrom,def.sleepTo)||a.energy<def.sleepBelow||(a.behavior==EcologyBehavior::Sleep&&a.energy<kEcologyMeterMax&&a.energy<def.sleepBelow*2)){
-            a.behavior=EcologyBehavior::Sleep;a.target=0;
-        }else if(!def.prey.empty()&&preyId&&tick>=a.huntReadyAt&&(a.hunger<def.huntBelow||(a.behavior==EcologyBehavior::Hunt&&a.target==preyId))){
-            if(a.behavior!=EcologyBehavior::Hunt||a.target!=preyId){a.since=tick;a.target=preyId;}
-            a.behavior=EcologyBehavior::Hunt;a.goal=preyAt;
-            if(tick-a.since>def.huntGiveUpTicks){a.behavior=EcologyBehavior::Wander;a.target=0;a.huntReadyAt=tick+def.huntCooldownTicks;a.nextWander=tick;}
-        }else if(def.grazeGain>0&&(a.hunger<def.grazeBelow||(a.behavior==EcologyBehavior::Graze&&a.hunger<def.fullAt))&&vegetation[a.region]>0){
-            a.behavior=EcologyBehavior::Graze;a.target=0;
-        }else{
-            if(a.behavior!=EcologyBehavior::Wander){a.behavior=EcologyBehavior::Wander;a.target=0;a.nextWander=tick;}
-        }
-        if(a.behavior==EcologyBehavior::Wander&&(tick>=a.nextWander||a.position==a.goal)){
-            auto jitter=[&](Real r){return r <= Real{}?Real{}:fromQ16(int64_t(rng.below(uint32_t(std::min<int64_t>(q16(r)*2+1,int64_t(UINT32_MAX)))))-q16(r));};
-            auto dx=jitter(def.wanderRadius);auto dz=jitter(def.wanderRadius);
-            a.goal=clampTo(d,a.home+Vec2{dx,dz});a.nextWander=tick+def.wanderTicks;
-        }
-        // Movement and meters.
-        const bool running=a.behavior==EcologyBehavior::Flee||a.behavior==EcologyBehavior::Hunt;
-        if(a.behavior!=EcologyBehavior::Sleep&&a.behavior!=EcologyBehavior::Graze){
-            auto speed=running?def.runSpeed:def.walkSpeed*Real::fromRatio(in.activityMilli,1000);
-            a.position=clampTo(d,moveToward(a.position,a.goal,speed));
-        }
-        a.hunger=std::max<int64_t>(0,a.hunger-(a.behavior==EcologyBehavior::Sleep?def.hungerPerTick/2:def.hungerPerTick));
-        if(a.behavior==EcologyBehavior::Sleep)a.energy=std::min(kEcologyMeterMax,a.energy+def.sleepGain);
-        else a.energy=std::max<int64_t>(0,a.energy-(running?2*def.energyPerTick:def.energyPerTick));
-        if(a.behavior==EcologyBehavior::Graze){
-            auto& v=vegetation[a.region];if(v>0){--v;++rep.grazed[a.region];a.hunger=std::min(kEcologyMeterMax,a.hunger+def.grazeGain);rep.events.push_back({EcologyAnimalEventKind::Grazed,id,0,a.region});}
-        }
-        if(a.behavior==EcologyBehavior::Hunt&&(a.position-preyAt).lengthSq()<=def.catchDistance*def.catchDistance){
-            rep.events.push_back({EcologyAnimalEventKind::Killed,id,preyId,a.region});a.hunger=std::min(kEcologyMeterMax,a.hunger+def.huntGain);
-            if(s.animals.contains(preyId))dead.push_back(preyId);
-            a.behavior=EcologyBehavior::Wander;a.target=0;a.huntReadyAt=tick+def.huntCooldownTicks;a.nextWander=tick+1;
-        }
-        if(a.behavior!=before)rep.events.push_back({EcologyAnimalEventKind::Behavior,id,a.target,int64_t(a.behavior)});
-        if(a.hunger==0){rep.events.push_back({EcologyAnimalEventKind::Starved,id,0,a.region});dead.push_back(id);}
+    std::optional<EcologyAnimalReport> out;
+    if(tick<0||(state.initialized&&tick<=state.lastTick)||in.perceived.size()>1000000)return out;
+    const detail_ecology_animals::Laws laws(d);
+    fledge::LifeRoom room;fledge::LifePlaces<Real> places;auto &all=room.row(),&events=room.row();auto& spots=places.row();
+    const fledge::AnimalSight<Real> sight{room.row(),room.row(),room.row(),places.row(),places.row()};
+    // Those who are gone may also be told a place; what is wrong with them counts too.
+    const EcologyAnimalState* now=&state;EcologyAnimalState less;
+    if(!in.removed.empty()){
+        if(!detail_ecology_animals::put(all,state)||!fledge::soundAnimals(all))return out;
+        for(const auto& [id,a]:state.animals){(void)id;if(!d.species.contains(a.species))return out;}
+        less=state;for(auto id:in.removed)less.animals.erase(id);
+        now=&less;all.clear();
     }
-    for(auto id:dead)s.animals.erase(id);
-    s.lastTick=tick;s.initialized=true;state=std::move(s);return rep;
+    if(!detail_ecology_animals::put(all,*now))return out;
+    static thread_local std::vector<int32_t> moved,dead;moved.clear();dead.assign(now->animals.size(),0);
+    spots.reserve(6*now->animals.size());
+    auto pose=in.poses.begin();int32_t row=0;
+    for(const auto& [id,a]:now->animals){
+        while(pose!=in.poses.end()&&pose->first<id){if(!state.animals.contains(pose->first))return out;++pose;}
+        Vec2 at=a.position;if(pose!=in.poses.end()&&pose->first==id){at=pose->second;moved.push_back(row);++pose;}
+        spots.insert(spots.end(),{at.x,at.y,a.home.x,a.home.y,a.goal.x,a.goal.y});++row;
+    }
+    for(;pose!=in.poses.end();++pose)if(!state.animals.contains(pose->first))return out;
+    sight.seen.reserve(4*in.perceived.size());
+    for(const auto& p:in.perceived)if(p.target>0){sight.seen.insert(sight.seen.end(),{p.observer,p.target,int64_t(p.level),int64_t(p.visibleNow)});sight.at.insert(sight.at.end(),{p.lastKnown.x,p.lastKnown.z});}
+    for(const auto& [id,f]:in.facts){sight.facts.insert(sight.facts.end(),{id,f.species});sight.factAt.insert(sight.factAt.end(),{f.position.x,f.position.y});}
+    for(auto [r,v]:in.vegetation)sight.green.insert(sight.green.end(),{r,v,0});
+    std::array<int64_t,2> dice{int64_t(rng.state()),int64_t(rng.inc())};
+    if(!fledge::stepAnimals(laws.rows,all,spots,moved,tick,sight,in.activityMilli,dice,dead,events))return out;
+    rng.restore(uint64_t(dice[0]),rng.inc());
+    if(!in.removed.empty())state.animals=std::move(less.animals);
+    auto& r=out.emplace();const int64_t* n=all.data();const Real* s=spots.data();row=0;
+    for(auto it=state.animals.begin();it!=state.animals.end();n+=11,s+=6){
+        if(dead[std::size_t(row++)]){it=state.animals.erase(it);continue;}
+        auto& a=it->second;a.behavior=EcologyBehavior(n[3]);a.hunger=n[4];a.energy=n[5];a.target=n[6];a.since=n[7];a.nextWander=n[8];a.calmUntil=n[9];a.huntReadyAt=n[10];
+        a.position={s[0],s[1]};a.goal={s[4],s[5]};++it;
+    }
+    for(std::size_t i=0;i<sight.green.size();i+=3)if(sight.green[i+2])r.grazed.emplace_hint(r.grazed.end(),sight.green[i],sight.green[i+2]);
+    r.events.reserve(events.size()/4);
+    for(std::size_t i=0;i<events.size();i+=4)r.events.push_back({EcologyAnimalEventKind(events[i]),events[i+1],events[i+2],events[i+3]});
+    state.lastTick=tick;state.initialized=true;return out;
 }
 }

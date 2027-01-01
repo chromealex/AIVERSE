@@ -1,0 +1,564 @@
+// The particles of an emitter: their places and speeds in buffers of the GPU, moved by the kernels of engine/compute/shaders/particles.fdg, or
+// on the processor and copied into a picture (the "twin", where there is no computing). Either way a picture of 256 columns has {place, how much
+// of its life is left} for whoever draws. The slots of the particles come and go with generations, so that an old handle never means a new one.
+use gpu
+use gpu_draw as draw
+use gpu_particles as particles
+use vectors
+
+const MOST = 65536
+const COLUMNS = 256
+const RING = 3 // pictures of the twin: one is written again only after the two frames that may read it
+const HITS = 512
+const CELL = 16 // bytes of a place
+
+// Places in `now`, which C reads too.
+const COUNT = 0
+const DRAWN = 1 // how many to draw: all on the GPU, where free ones are invisible, and the packed living ones of the twin
+const OUTPUT = 2 // the picture
+const PLACES = 3 // buffers
+const SPEEDS = 4
+const IMPACTS = 5
+const PICTURE = 6 // a buffer that is copied into the picture where a kernel cannot write one
+const KERNEL = 7
+const OWNS_KERNEL = 8
+const TWIN = 9
+const FEEDBACK = 10 // hits on the ground are told
+const NAMES = 11 // a picture with the number of each birth, 0 without
+const NAMES_READY = 12 // it belongs to the picture of places
+const NAMES_WAIT = 13
+const SERIAL = 14 // of births
+const WAITING = 15 // slots that were written since the last step
+const RANGES = 16 // of slots sent to the GPU
+const HIT = 17 // how many hits the twin had in the last step
+const AT_RING = 18
+const SAID = 19 // what went wrong in this call, 0 if nothing was said
+const ACTIVE = 20 // slots
+const FREE = 21
+const GENERATION = 22
+const EMITTED = 23
+const KILLED = 24
+const EXPIRED = 25
+const REFUSED = 26
+const MARKS_AT = 27 // addresses for C: generations of the living, places, speeds, hits
+const PLACES_AT = 28
+const SPEEDS_AT = 29
+const HITS_AT = 30
+const IS_READY = 31
+const NOW = 32
+
+// What goes in as numbers.
+const SEED = 8 // place, speed, age, life
+const STEP = 10 // seconds, pull, what is left of the speed, ground, bounce, slide, whether there is a ground, whether hits are told
+
+enum PoolDo { STEP, WRITE, FLUSH, VIEW, PACK, EMIT, KILL, STEP_SLOTS, CLOSE, FACTS }
+
+struct Pool {
+	now: [long]
+	places, speeds: [f32] // four numbers of each; on the GPU: what was written into the slots
+	marks: [u32] // generation of a living one, else 0
+	ages, lives: [f32]
+	free: [int]
+	waiting: [int]
+	waits: [u8]
+	names, packed: [u32]
+	order, hits: [u32]
+	impacts: [u32] // a slot and the bits of its place
+	upload, old_places, old_speeds: [f32]
+	ring: [int]
+	given: [f32]
+	words: [u32]
+	eye, ahead: vectors.Vec
+}
+
+// How it is to be.
+struct PoolWish {
+	count: int
+	feedback, twin, names, slots: bool
+	kernel: ptr // compute::Kernel
+	shared: int // a kernel that somebody else owns
+	generation: long
+}
+
+extern fn _copy(to, from: ptr, bytes: long) = "memcpy"
+// `from` is in bytes.
+extern fn _word(a: [u32], from: long) -> ptr = "fdg_c_offset"
+extern fn _number(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _long(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// What `now[SAID]` means. From DEVICE on the last error of the device belongs behind it.
+const DEVICE = 20
+
+fn error_text(code: int) -> str {
+	return match code {
+		1 => "SpectraFX GPU capacity must be 1..65536"
+		2 => "SpectraFX GPU compute unsupported; use the CPU twin"
+		3 => "Vulkan evolution requires writable RGBA32F and no impact readback"
+		4 => "SpectraFX GPU particle count must be 1..65536"
+		5 => "SpectraFX RGBA32F texture unsupported"
+		6 => "SpectraFX GPU seeds must be finite with valid lifetimes"
+		7 => "SpectraFX GLES render buffer layout unsupported"
+		8 => "SpectraFX GPU stage not initialized"
+		9 => "GPU impact feedback was not allocated at initialization"
+		10 => "SpectraFX invalid GPU evolution parameters"
+		11 => "SpectraFX crystal identity update requires a safe point"
+		12 => "SpectraFX GPU slot writes cannot be uploaded yet"
+		13 => "SpectraFX compute must run inside frame, outside render pass"
+		21 => "SpectraFX crystal identity texture allocation failed: "
+		22 => "SpectraFX CPU twin texture allocation failed: "
+		23 => "SpectraFX GLES render buffer allocation failed: "
+		24 => "SpectraFX GPU buffer/texture allocation failed: "
+		25 => "SpectraFX crystal identity upload failed: "
+		26 => "SpectraFX evolution dispatch failed: "
+		27 => "SpectraFX GLES position copy failed: "
+		28 => "SpectraFX crystal twin publication failed: "
+		_ => ""
+	}
+}
+
+fn rows_of(count: long) -> int = int((count+COLUMNS-1)/COLUMNS)
+
+// Bytes of what the GPU holds.
+fn bytes(now: [long]) -> long {
+	if now[IS_READY]==0 { return 0 }
+	let cells = long(COLUMNS)*rows_of(now[COUNT])
+	let names = now[NAMES]!=0 ? cells*4 : 0
+	if now[TWIN]!=0 { return RING*cells*CELL+names }
+	return names+(now[PICTURE]!=0 ? cells*CELL : 0)+(2*now[COUNT]+(now[FEEDBACK]!=0 ? now[COUNT] : 1)+cells)*CELL
+}
+
+fn _is_finite(v: vec4) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0&&v.w-v.w==0.0
+
+// A slot of numbers: false if it is none. Life 0 is a free one.
+fn _is_seed(at, speed: vec4) -> bool = _is_finite(at)&&_is_finite(speed)&&at.w>=0.0&&speed.w>=0.0&&at.w<=speed.w
+
+fn _fail(s: Pool, code: int) -> bool {
+	s.now[SAID] = code
+	return false
+}
+
+fn _born(s: Pool) -> u32 {
+	s.now[SERIAL] = s.now[SERIAL]&0xFFFFFFFF==0xFFFFFFFF ? 1 : s.now[SERIAL]+1
+	return u32(s.now[SERIAL])
+}
+
+// ---- making
+
+// What a device cannot do is found out before: 0 if it can.
+fn refusal(g: gpu.Gpu, count: long, feedback, twin: bool) -> int {
+	if !twin&&!gpu.can(g, gpu.COMPUTE) { return 2 }
+	if !twin&&gpu.fact(g, gpu.BACKEND)==gpu.VULKAN&&(feedback||!gpu.can_with(g, gpu.STORAGE_TEXTURE, draw.RGBA32F, draw.D2)) { return 3 }
+	if count<1||count>MOST { return 4 }
+	return gpu.can_with(g, gpu.FORMAT, draw.RGBA32F, 0) ? 0 : 5
+}
+
+// `seeds` are SEED numbers for each, or nothing if all slots are free. The result can hold less than was wished: `now[SAID]` tells.
+fn pool(g: gpu.Gpu, w: PoolWish, seeds: ptr, has_seeds: bool) -> Pool {
+	let n = w.count
+	let cells = COLUMNS*rows_of(n)
+	let s = Pool {
+		now: array(NOW, 0), places: array(n*4, 0.0), speeds: array(n*4, 0.0),
+		marks: array(w.slots ? n : 0, 0), ages: array(w.slots ? n : 0, 0.0), lives: array(w.slots ? n : 0, 0.0), free: array(w.slots ? n : 0, 0),
+		waiting: array(w.twin ? 0 : n, 0), waits: array(w.twin ? 0 : n, 0), names: array(w.names ? cells : 0, 0), packed: array(w.names&&w.twin ? cells : 0, 0),
+		order: array(w.twin ? n : 0, 0), hits: array(w.twin&&w.feedback ? HITS : 0, 0), impacts: array(w.twin&&w.feedback ? HITS*4 : 0, 0),
+		upload: array(w.twin ? cells*4 : 0, 0.0), old_places: array(w.names&&w.twin ? n*4 : 0, 0.0), old_speeds: array(w.names&&w.twin ? n*4 : 0, 0.0),
+		ring: array(RING, 0), given: array(STEP, 0.0), words: array(12, 0), eye: vectors.up(0.0), ahead: vectors.up(0.0)
+	}
+	let now = s.now
+	now[MARKS_AT] = gpu.address(_word(s.marks, 0))
+	now[PLACES_AT] = gpu.address(_number(s.places, 0))
+	now[SPEEDS_AT] = gpu.address(_number(s.speeds, 0))
+	now[HITS_AT] = gpu.address(_word(s.impacts, 0))
+	now[GENERATION] = w.generation
+	for i in 0..len(s.free) { s.free[i] = n-1-i }
+	now[FREE] = len(s.free)
+	if has_seeds&&!_plant(s, seeds) { return s }
+	now[COUNT] = n
+	now[FEEDBACK] = gpu.yes(w.feedback)
+	now[TWIN] = gpu.yes(w.twin)
+	if _allocate(g, s, w) { now[IS_READY] = 1 } else { close(g, s) }
+	return s
+}
+
+fn _put(s: Pool, i: int, at, speed: vec4) {
+	for k in 0..3 {
+		s.places[i*4+k] = at[k]
+		s.speeds[i*4+k] = speed[k]
+	}
+	s.places[i*4+3] = at.w
+	s.speeds[i*4+3] = speed.w
+}
+
+fn _plant(s: Pool, seeds: ptr) -> bool {
+	let n = len(s.places)/4
+	let all: [f32] = array(n*SEED, 0.0)
+	_copy(_number(all, 0), seeds, 4*long(len(all)))
+	for i in 0..n {
+		let k = i*SEED
+		let at = vec4(all[k], all[k+1], all[k+2], all[k+6])
+		let speed = vec4(all[k+3], all[k+4], all[k+5], all[k+7])
+		if !_is_seed(at, speed) { return _fail(s, 6) }
+		_put(s, i, at, speed)
+	}
+	return true
+}
+
+fn _allocate(g: gpu.Gpu, s: Pool, w: PoolWish) -> bool {
+	let now = s.now
+	let n = w.count
+	let rows = rows_of(n)
+	let all = long(COLUMNS)*rows
+	if w.names {
+		for i in 0..n {
+			if s.speeds[i*4+3]>s.places[i*4+3] { s.names[i] = _born(s) }
+		}
+		now[NAMES] = draw.create_texture_at(g, draw.texture_desc(COLUMNS, rows, draw.RGBA8, 0, "SpectraFX crystal birth identity"), _word(s.names, 0), all*4)
+		if now[NAMES]==0 { return _fail(s, 21) }
+		now[NAMES_WAIT] = 1
+	}
+	if w.twin {
+		for i in 0..RING {
+			s.ring[i] = draw.create_texture_at(g, draw.texture_desc(COLUMNS, rows, draw.RGBA32F, 0, "SpectraFX CPU twin position texture"), _number(s.upload, 0), all*CELL)
+			if s.ring[i]==0 { return _fail(s, 22) }
+		}
+		now[OUTPUT] = s.ring[0]
+		return true
+	}
+	let backend = gpu.fact(g, gpu.BACKEND)
+	let copies = backend==gpu.GLES // a kernel cannot write a picture of floats there
+	now[OWNS_KERNEL] = gpu.yes(copies||w.shared==0)
+	now[KERNEL] = now[OWNS_KERNEL]==0 ? w.shared : gpu.create_kernel(g, w.kernel, gpu.PLAIN, copies ? "SpectraFX GPU evolution (GLES)" : "SpectraFX GPU evolution")
+	if now[KERNEL]==0 { return _fail(s, DEVICE) }
+	let flags = backend==gpu.VULKAN ? 0 : gpu.DYNAMIC
+	now[PLACES] = gpu.create_buffer_at(g, gpu.STORAGE, _number(s.places, 0), long(n)*CELL, flags, "SpectraFX positions")
+	now[SPEEDS] = gpu.create_buffer_at(g, gpu.STORAGE, _number(s.speeds, 0), long(n)*CELL, flags, "SpectraFX velocities")
+	// Metal wants every buffer that a kernel declares, so one that nobody writes is there without feedback too.
+	now[IMPACTS] = gpu.create_buffer(g, gpu.STORAGE, long(w.feedback ? n : 1)*CELL, 0, "SpectraFX impact events")
+	now[OUTPUT] = draw.create_texture(g, draw.texture_desc(COLUMNS, rows, draw.RGBA32F, copies ? 0 : draw.IMAGE, "SpectraFX GPU position texture"), [])
+	if copies {
+		now[PICTURE] = gpu.create_buffer(g, gpu.STORAGE, all*CELL, 0, "SpectraFX GLES render positions")
+		if now[PICTURE]==0 { return _fail(s, 23) }
+	}
+	if now[PLACES]==0||now[SPEEDS]==0||now[IMPACTS]==0||now[OUTPUT]==0 { return _fail(s, 24) }
+	now[DRAWN] = n
+	return true
+}
+
+fn close(g: gpu.Gpu, s: Pool) {
+	let now = s.now
+	if now[NAMES]!=0 { draw.destroy_texture(g, int(now[NAMES])) }
+	if now[IMPACTS]!=0 { gpu.destroy_buffer(g, int(now[IMPACTS])) }
+	if now[PICTURE]!=0 { gpu.destroy_buffer(g, int(now[PICTURE])) }
+	if now[TWIN]!=0 {
+		for t in s.ring {
+			if t!=0 { draw.destroy_texture(g, t) }
+		}
+	} else if now[OUTPUT]!=0 { draw.destroy_texture(g, int(now[OUTPUT])) }
+	if now[PLACES]!=0 { gpu.destroy_buffer(g, int(now[PLACES])) }
+	if now[SPEEDS]!=0 { gpu.destroy_buffer(g, int(now[SPEEDS])) }
+	if now[OWNS_KERNEL]!=0&&now[KERNEL]!=0 { gpu.destroy_compute(g, int(now[KERNEL])) }
+	for i in 0..AT_RING { now[i] = 0 }
+	now[ACTIVE] = 0
+	now[IS_READY] = 0
+}
+
+// ---- slots of the GPU
+
+// What is written waits for the next step: only the kernel reads the buffers. The last one of a frame counts, and it is a birth if it lives.
+fn write(s: Pool, slot: int, at, speed: vec4) -> bool {
+	let now = s.now
+	if now[IS_READY]==0||slot<0||slot>=now[COUNT]||!_is_seed(at, speed) { return false }
+	if now[NAMES]!=0 {
+		s.names[slot] = speed.w>at.w ? _born(s) : 0
+		now[NAMES_WAIT] = 1
+	}
+	_put(s, slot, at, speed)
+	if now[TWIN]!=0||s.waits[slot]!=0 { return true }
+	s.waits[slot] = 1
+	s.waiting[int(now[WAITING])] = slot
+	now[WAITING] += 1
+	return true
+}
+
+fn _forget(s: Pool, n: int) {
+	for k in 0..n { s.waits[s.waiting[k]] = 0 }
+	s.now[WAITING] = 0
+}
+
+// Sends the slots that wait, neighbours together: a slot between them that nobody wrote would lose what the GPU made of it. If the device refuses, all wait on.
+fn flush(g: gpu.Gpu, s: Pool) -> bool {
+	let now = s.now
+	let n = int(now[WAITING])
+	if n==0 { return true }
+	if now[IS_READY]==0||!gpu.can_update_shared(g) { return false }
+	// A birth is not to be seen before its place and speed are there.
+	let checked = now[NAMES]!=0||gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+	if n*8<len(s.waits) { _sort(s.waiting, n) } else {
+		var k = 0
+		for i in 0..len(s.waits) {
+			if s.waits[i]!=0 {
+				s.waiting[k] = i
+				k++
+			}
+		}
+	}
+	var i = 0
+	while i<n {
+		var j = i+1
+		while j<n&&s.waiting[j]==s.waiting[j-1]+1 { j++ }
+		let from = long(s.waiting[i])
+		let size = long(j-i)*CELL
+		if checked {
+			if !gpu.update_storage_at(g, int(now[PLACES]), _number(s.places, from*CELL), size, from*CELL) { return false }
+			if !gpu.update_storage_at(g, int(now[SPEEDS]), _number(s.speeds, from*CELL), size, from*CELL) { return false }
+		} else {
+			gpu.data_at(g.door, gpu.UPDATE_BUFFER, now[PLACES], from*CELL, _number(s.places, from*CELL), size)
+			gpu.data_at(g.door, gpu.UPDATE_BUFFER, now[SPEEDS], from*CELL, _number(s.speeds, from*CELL), size)
+		}
+		now[RANGES] += 1
+		i = j
+	}
+	_forget(s, n)
+	return true
+}
+
+// The first n, by a heap.
+fn _sort(a: [int], n: int) {
+	for i in 0..n/2 { _sink(a, n/2-1-i, n) }
+	for i in 1..n {
+		let last = n-i
+		let x = a[0]
+		a[0] = a[last]
+		a[last] = x
+		_sink(a, 0, last)
+	}
+}
+
+fn _sink(a: [int], from, n: int) {
+	var i = from
+	let x = a[i]
+	while 2*i+1<n {
+		var k = 2*i+1
+		if k+1<n&&a[k+1]>a[k] { k++ }
+		if a[k]<=x { break }
+		a[i] = a[k]
+		i = k
+	}
+	a[i] = x
+}
+
+fn _send_names(g: gpu.Gpu, s: Pool, from: [u32], rows: int) -> bool {
+	return rows>0&&gpu.can_update_shared(g)&&draw.update_rows_checked(g, int(s.now[NAMES]), COLUMNS, rows, _word(from, 0), COLUMNS*4)
+}
+
+fn _is_share(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// A step with the numbers of STEP in `given`. Inside a frame, outside of its passes.
+fn step(g: gpu.Gpu, s: Pool) -> bool {
+	let now = s.now
+	let v = s.given
+	if now[IS_READY]==0 { return _fail(s, 8) }
+	if v[9]!=0.0&&now[FEEDBACK]==0 { return _fail(s, 9) }
+	if !(v[0]>=0.0&&v[0]<=0.1)||!_finite(v[1])||!_finite(v[2])||!_finite(v[3])||!_is_share(v[4])||!_finite(v[5])||!_is_share(v[6])||!_is_share(v[7]) {
+		return _fail(s, 10)
+	}
+	if now[TWIN]!=0 { return _step_twin(g, s) }
+	if now[NAMES]!=0 {
+		now[NAMES_READY] = 0
+		if !gpu.can_update_shared(g) { return _fail(s, 11) }
+	}
+	if !flush(g, s) { return _fail(s, 12) }
+	let rows = rows_of(now[COUNT])
+	if now[NAMES]!=0&&now[NAMES_WAIT]!=0 {
+		if !_send_names(g, s, s.names, rows) { return _fail(s, 25) }
+		now[NAMES_WAIT] = 0
+	}
+	if !gpu.begin_compute(g, int(now[KERNEL])) { return _fail(s, 13) }
+	gpu.compute_buffer(g, 0, int(now[PLACES]))
+	gpu.compute_buffer(g, 1, int(now[SPEEDS]))
+	gpu.compute_buffer(g, 2, int(now[IMPACTS]))
+	let copies = now[PICTURE]!=0
+	var bound = true
+	if copies { gpu.compute_buffer(g, 3, int(now[PICTURE])) } else { bound = gpu.compute_image(g, 0, int(now[OUTPUT])) }
+	s.words[0] = u32(now[COUNT])
+	s.words[1] = bitcast_u32(v[0])
+	s.words[2] = bitcast_u32(v[4])
+	s.words[3] = bitcast_u32(v[9])
+	for i in 0..3 { s.words[4+i] = bitcast_u32(v[1+i]) }
+	for i in 0..4 { s.words[8+i] = bitcast_u32(v[5+i]) }
+	gpu.compute_words(g, s.words)
+	let ok = bound&&gpu.dispatch(g, now[COUNT], 1)
+	gpu.end_compute(g)
+	if !ok { return _fail(s, 26) }
+	if copies&&!draw.copy_to_texture(g, int(now[PICTURE]), int(now[OUTPUT]), COLUMNS, rows, 0, COLUMNS*CELL, false, CELL) { return _fail(s, 27) }
+	if now[NAMES]!=0 { now[NAMES_READY] = 1 }
+	return true
+}
+
+// ---- the twin
+
+fn _step_twin(g: gpu.Gpu, s: Pool) -> bool {
+	let now = s.now
+	let v = s.given
+	let size = long(len(s.places))*4
+	if now[NAMES]!=0 {
+		if !gpu.can_update_shared(g) { return false }
+		_copy(_number(s.old_places, 0), _number(s.places, 0), size)
+		_copy(_number(s.old_speeds, 0), _number(s.speeds, 0), size)
+	}
+	let none_told: [u32] = []
+	let hit = particles.step(s.places, s.speeds, v[0], v[4], vec4(v[1], v[2], v[3], 0.0), vec4(v[5], v[6], v[7], v[8]), v[9]!=0.0 ? s.hits : none_told)
+	for k in 0..hit {
+		s.impacts[k*4] = s.hits[k]
+		for i in 0..3 { s.impacts[k*4+1+i] = bitcast_u32(s.places[int(s.hits[k])*4+i]) }
+	}
+	now[HIT] = hit
+	if pack(g, s) { return true }
+	if now[NAMES]!=0 {
+		// The slots grow older only with a step that was seen.
+		_copy(_number(s.places, 0), _number(s.old_places, 0), size)
+		_copy(_number(s.speeds, 0), _number(s.old_speeds, 0), size)
+		now[HIT] = 0
+	}
+	return false
+}
+
+// The living ones of the twin into the next picture, the farthest first if there is a view.
+fn pack(g: gpu.Gpu, s: Pool) -> bool {
+	let now = s.now
+	if now[TWIN]==0||now[IS_READY]==0 { return false }
+	if now[NAMES]!=0 {
+		now[NAMES_READY] = 0
+		if !gpu.can_update_shared(g) { return false }
+	}
+	let n = particles.drawn(s.places, s.speeds, s.eye, s.ahead, s.order, s.upload)
+	now[DRAWN] = n
+	if n>0 {
+		let next = (int(now[AT_RING])+1)%RING
+		let rows = rows_of(n)
+		if now[NAMES]!=0 {
+			for k in 0..n { s.packed[k] = s.names[int(s.order[k])] }
+			// Never a picture with the numbers of another one.
+			if !draw.update_rows_checked(g, s.ring[next], COLUMNS, rows, _number(s.upload, 0), COLUMNS*CELL)||!_send_names(g, s, s.packed, rows) { return _fail(s, 28) }
+		} else { draw.update_rows(g, s.ring[next], COLUMNS, rows, _number(s.upload, 0), COLUMNS*CELL) }
+		now[AT_RING] = next
+		now[OUTPUT] = s.ring[next]
+	}
+	if now[NAMES]!=0 { now[NAMES_READY] = 1 }
+	return true
+}
+
+// ---- slots with generations
+
+// Gives slot and generation, slot*2^32+generation, or 0.
+fn emit(s: Pool, at, speed: vec4) -> long {
+	let now = s.now
+	if now[FREE]==0||!(at.w>=0.0&&speed.w>0.0&&at.w<speed.w&&speed.w-speed.w==0.0) { return _refuse(s) }
+	let slot = s.free[int(now[FREE]-1)]
+	if !write(s, slot, at, speed) { return _refuse(s) }
+	now[FREE] -= 1
+	// 0 is no generation, also after 2^32 of them.
+	now[GENERATION] = now[GENERATION]==0xFFFFFFFF ? 1 : now[GENERATION]+1
+	s.marks[slot] = u32(now[GENERATION])
+	s.ages[slot] = at.w
+	s.lives[slot] = speed.w
+	now[ACTIVE] += 1
+	now[EMITTED] += 1
+	return long(slot)<<32|now[GENERATION]
+}
+
+fn _refuse(s: Pool) -> long {
+	s.now[REFUSED] += 1
+	return 0
+}
+
+fn _release(s: Pool, slot: int) -> bool {
+	if !write(s, slot, vec4(0.0), vec4(0.0)) { return false }
+	s.marks[slot] = 0
+	s.free[int(s.now[FREE])] = slot
+	s.now[FREE] += 1
+	s.now[ACTIVE] -= 1
+	return true
+}
+
+fn kill(s: Pool, slot, generation: long) -> bool {
+	if generation==0||slot<0||slot>=len(s.marks)||long(s.marks[int(slot)])!=generation||!_release(s, int(slot)) { return false }
+	s.now[KILLED] += 1
+	return true
+}
+
+// The slots grow older only after a step that the device took.
+fn step_slots(g: gpu.Gpu, s: Pool) -> bool {
+	let dt = s.given[0]
+	if s.now[IS_READY]==0||!(dt>=0.0&&dt<=0.1)||!step(g, s) { return false }
+	if s.now[ACTIVE]==0 { return true }
+	for i in 0..len(s.marks) {
+		if s.marks[i]==0 { continue }
+		s.ages[i] = min(s.lives[i], s.ages[i]+dt)
+		if s.ages[i]>=s.lives[i]&&_release(s, i) { s.now[EXPIRED] += 1 }
+	}
+	return true
+}
+
+// `at` has the numbers: SEED for WRITE and EMIT, STEP for a step, eye and direction for VIEW.
+fn operate(s: Pool, what: PoolDo, door: ptr, slot, generation: long, at: ptr) -> long {
+	if what==FACTS { return gpu.address(_long(s.now, 0)) }
+	s.now[SAID] = 0
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, what, gpu.Gpu { door }, slot, generation, at) }
+	return r
+}
+
+fn _take(s: Pool, at: ptr, n: int) {
+	_copy(_number(s.given, 0), at, 4*n)
+}
+
+fn _work(s: Pool, what: PoolDo, g: gpu.Gpu, slot, generation: long, at: ptr) -> long {
+	let v = s.given
+	match what {
+		FACTS => {}
+		STEP => {
+			_take(s, at, STEP)
+			return gpu.yes(step(g, s))
+		}
+		STEP_SLOTS => {
+			_take(s, at, STEP)
+			return gpu.yes(step_slots(g, s))
+		}
+		WRITE => {
+			_take(s, at, SEED)
+			return gpu.yes(write(s, int(min(slot, MOST)), vec4(v[0], v[1], v[2], v[6]), vec4(v[3], v[4], v[5], v[7])))
+		}
+		EMIT => {
+			_take(s, at, SEED)
+			return emit(s, vec4(v[0], v[1], v[2], v[6]), vec4(v[3], v[4], v[5], v[7]))
+		}
+		VIEW => {
+			_take(s, at, 6)
+			s.eye = vectors.vec(v[0], v[1], v[2])
+			s.ahead = vectors.vec(v[3], v[4], v[5])
+			return 1
+		}
+		KILL => { return gpu.yes(kill(s, slot, generation)) }
+		FLUSH => { return gpu.yes(flush(g, s)) }
+		PACK => { return gpu.yes(pack(g, s)) }
+		CLOSE => {
+			close(g, s)
+			return 1
+		}
+	}
+	return 0
+}
+
+test "a few numbers in order" {
+	let a = [5, 3, 9, 1, 7, 2, 0, 0]
+	_sort(a, 6)
+	assert a[0]==1&&a[1]==2&&a[2]==3&&a[5]==9&&a[6]==0
+}
+
+test "rows and what went wrong" {
+	assert rows_of(1)==1&&rows_of(256)==1&&rows_of(257)==2
+	assert error_text(8)=="SpectraFX GPU stage not initialized"&&error_text(DEVICE)==""
+}

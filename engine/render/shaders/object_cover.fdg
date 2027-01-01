@@ -1,0 +1,161 @@
+// Where a moving model that one sees through is, for the passes of PRISMA that mix frames: they trust their history less there. The same
+// pixels are left out as when the model is drawn. The depth of the scene says what is hidden.
+
+use model_pose
+use model_cover
+
+// shaders.py: program plain = plain_vertex plain_fragment
+// shaders.py: program cutout = cutout_vertex cutout_fragment
+// shaders.py: program posed = posed_vertex moving_fragment
+// shaders.py: program clip = clip_vertex moving_fragment
+// shaders.py: bytes joints
+
+struct Plain {
+	matrix: mat4
+	params: vec4 // width and height of the picture, how strong
+	lod: vec4 // model_cover.Cover
+}
+
+struct Cutout {
+	matrix: mat4
+	params: vec4
+	lod: vec4
+	uv0: vec4
+	uv1: vec4
+	mask: vec4
+	world: mat4
+	reveal: vec4
+	axis: vec4
+}
+
+// As in object_motion.fdg.
+struct Motion {
+	now: mat4
+	before: mat4
+	params: vec4
+}
+
+struct Surface {
+	lod: vec4
+	uv0: vec4
+	uv1: vec4
+	mask: vec4
+	world: mat4
+	reveal: vec4
+	axis: vec4
+}
+
+struct Corner { @builtin(position) position: vec4 }
+
+struct Point {
+	@builtin(position) position: vec4
+	@location(0) own: vec3
+	@location(1) place: vec3
+	@location(2) uv: vec2
+	@location(3) alpha: float
+}
+
+struct Moving {
+	@builtin(position) position: vec4
+	@location(0) own: vec3
+	@location(1) uv: vec2
+	@location(2) alpha: float
+}
+
+fn hidden(at, params: vec4, depth: texture2d, depth_sampler: sampler) -> bool {
+	return at.z>sample_level(depth, depth_sampler, at.xy/abs(params.xy), 0.0).x+0.0015
+}
+
+@vertex
+fn plain_vertex(@location(0) at: vec3, @slot(0) m: Plain) -> Corner { return Corner { position: m.matrix*vec4(at, 1.0) } }
+
+@fragment
+fn plain_fragment(corner: Corner, @slot(0) m: Plain, @slot(0) depth: texture2d, @slot(0) depth_sampler: sampler) -> vec4 {
+	if model_cover.faded(corner.position.xy, m.lod)||hidden(corner.position, m.params, depth, depth_sampler) { discard() }
+	return vec4(m.params.z, 0.0, 0.0, 1.0)
+}
+
+@vertex
+fn cutout_vertex(@location(0) at: vec3, @location(2) uv: vec2, @location(4) paint: vec4, @slot(0) m: Cutout) -> Point {
+	return Point {
+		position: m.matrix*vec4(at, 1.0),
+		own: at,
+		place: (m.world*vec4(at, 1.0)).xyz,
+		uv: model_cover.turned(uv, m.uv0, m.uv1),
+		alpha: paint.a
+	}
+}
+
+@fragment
+fn cutout_fragment(
+	point: Point,
+	@slot(0) m: Cutout,
+	@slot(0) depth: texture2d,
+	@slot(0) depth_sampler: sampler,
+	@slot(1) base: texture2d,
+	@slot(1) base_sampler: sampler
+) -> vec4 {
+	let cover = model_cover.Cover { lod: m.lod, uv0: m.uv0, uv1: m.uv1, mask: m.mask, reveal: m.reveal, axis: m.axis }
+	let alpha = sample(base, base_sampler, point.uv).a
+	if model_cover.left_out(point.position.xy, point.own, point.place, point.alpha, alpha, cover) { discard() }
+	if hidden(point.position, m.params, depth, depth_sampler) { discard() }
+	return vec4(m.params.z, 0.0, 0.0, 1.0)
+}
+
+@vertex
+fn posed_vertex(
+	@location(0) at: vec3,
+	@location(2) uv: vec2,
+	@location(4) paint: vec4,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(vertex_index) index: int,
+	@slot(0) m: Motion,
+	@slot(3) @uniform(240) joints_now: [vec4],
+	@slot(5) @uniform(6) morphs: [vec4],
+	@slot(8) targets: texture2d
+) -> Moving {
+	var own = at
+	if m.params.w>0.5 { own = model_pose.mixed(at, index, morphs, 0, morphs[4], max(int(morphs[5].x), 1), targets) }
+	if m.params.z>0.5 { own = model_pose.posed(own, model_pose.bones_of(joints, weights, joints_now)) }
+	return Moving { position: m.now*vec4(own, 1.0), own: own, uv: uv, alpha: paint.a }
+}
+
+@vertex
+fn clip_vertex(
+	@location(0) at: vec3,
+	@location(2) uv: vec2,
+	@location(4) paint: vec4,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(vertex_index) index: int,
+	@slot(0) m: Motion,
+	@slot(3) @uniform(20) palette: [vec4],
+	@slot(4) @uniform(2) when: [vec4],
+	@slot(5) @uniform(6) morphs: [vec4],
+	@slot(7) clips: texture2d,
+	@slot(8) targets: texture2d
+) -> Moving {
+	var own = at
+	if m.params.z>0.5 { own = model_pose.mixed(at, index, morphs, 0, morphs[4], max(int(morphs[5].x), 1), targets) }
+	own = model_pose.posed(own, model_pose.bones_of_clip(joints, weights, palette, clips, when[0]))
+	return Moving { position: m.now*vec4(own, 1.0), own: own, uv: uv, alpha: paint.a }
+}
+
+@fragment
+fn moving_fragment(
+	point: Moving,
+	@slot(0) m: Motion,
+	@slot(1) s: Surface,
+	@slot(0) depth: texture2d,
+	@slot(0) depth_sampler: sampler,
+	@slot(1) base: texture2d,
+	@slot(1) base_sampler: sampler
+) -> vec4 {
+	let cover = model_cover.Cover { lod: s.lod, uv0: s.uv0, uv1: s.uv1, mask: s.mask, reveal: s.reveal, axis: s.axis }
+	let alpha = sample(base, base_sampler, model_cover.turned(point.uv, s.uv0, s.uv1)).a
+	let place = (s.world*vec4(point.own, 1.0)).xyz
+	if model_cover.left_out(point.position.xy, point.own, place, point.alpha, alpha, cover) { discard() }
+	if hidden(point.position, m.params, depth, depth_sampler) { discard() }
+	return vec4(1.0, 0.0, 0.0, 1.0)
+}

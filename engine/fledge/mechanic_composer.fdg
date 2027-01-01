@@ -1,0 +1,140 @@
+// Public authoring interface corresponding to engine/playtest/MechanicComposer.h.
+// Words, constraints, effects and generation of changed rules have one owner.
+use data_fields as fields
+use game_data as data
+use game_document as doc
+use mechanic_blocks as blocks
+use mechanic_plan as plans
+use mechanic_words as words
+
+struct Change { path:[str], before,after:data.Node }
+struct Plan { parts:[blocks.MechanicPart], rules:data.Node, changes:[Change] }
+struct Sign { measure:str, more:bool }
+
+fn effects() -> data.Node! = data.parse(blocks.effects_text())
+fn triggers() -> data.Node! = data.parse(blocks.triggers_text())
+fn systems(p:blocks.MechanicPart) -> [str] = blocks._words(blocks.systems(p.effect,p.trigger))
+fn components(p:blocks.MechanicPart) -> [str] = blocks._words(blocks.components(p.effect,p.trigger))
+
+fn sign(p:blocks.MechanicPart) -> Sign! {
+	let s = blocks.sign(p.effect,p.trigger,p.target)?
+	return Sign {measure:s[1..],more:s[0]=='+'}
+}
+
+fn read(text:str,rules:data.Node,type:str) -> words.MechanicReading! =
+	words.read(text,data.member(data.resolve(rules)?,"types"),type)
+
+fn part_json(p:blocks.MechanicPart) -> data.Node = plans.short_part(p)
+
+// Public inputs ignore notes. Reader-generated notes belong to the typed
+// part. Validate each member in order, even a duplicate later overwritten.
+fn part_from(x:data.Node) -> blocks.MechanicPart! {
+	if x.kind!=data.OBJECT { fail("mechanic: a part is an object {effect, trigger, type, ...}") }
+	let p = blocks.empty_part()
+	for i in 0..len(x.names) {
+		let k = x.names[i]
+		let v = x.items[i]
+		if contains(["amount","percent","seconds","radius","chance","every","range"],k) {
+			let n = doc.as_double(v,0.0)
+			if v.kind!=data.NUMBER||n<0.0 { fail("mechanic: "+k+" must be a number, 0 or more") }
+			if k=="amount" { p.amount=n }
+			else if k=="percent" { p.percent=n }
+			else if k=="seconds" { p.seconds=n }
+			else if k=="radius" { p.radius=n }
+			else if k=="chance" { p.chance=n }
+			else if k=="every" { p.every=n }
+			else { p.range=n }
+		} else if contains(["effect","trigger","type","target","other","text"],k) {
+			if v.kind!=data.TEXT { fail("mechanic: "+k+" must be a string") }
+			if k=="effect" { p.effect=v.text }
+			else if k=="trigger" { p.trigger=v.text }
+			else if k=="type" { p.type=v.text }
+			else if k=="target" { p.target=v.text }
+			else if k=="other" { p.other=v.text }
+			else { p.text=v.text }
+		} else if k=="count" {
+			// Native authoring admits 0..1000. The effect checks 1..20 later.
+			let n = fields.whole(v,-1)?
+			if n<0||n>1000 { fail("mechanic: count must be 1..20") }
+			p.count=int(n)
+		} else if k!="notes" { fail("mechanic: a part has no '"+k+"'") }
+	}
+	return p
+}
+
+fn _joined(path:[str]) -> str {
+	var i = 0
+	while i<len(path)&&path[i]=="" { i++ }
+	return join(path[i..],".")
+}
+
+fn changes_json(changes:[Change]) -> data.Node {
+	let out = data.new_list()
+	for c in changes {
+		let x = data.new_object()
+		data.put(x,"at",data.text_of(_joined(c.path)))
+		data.put(x,"path",plans._list_of(map(c.path,k=>data.text_of(k))))
+		if c.before.kind!=data.NOTHING { data.put(x,"before",data.twin(c.before)) }
+		if c.after.kind!=data.NOTHING { data.put(x,"after",data.twin(c.after)) }
+		push(out.items,x)
+	}
+	return out
+}
+
+fn changes_from(x:data.Node) -> [Change]! {
+	let out:[Change] = []
+	if x.kind!=data.LIST { return out }
+	for item in x.items {
+		let path = data.member(item,"path")
+		if path.kind!=data.LIST||len(path.items)==0 { fail("mechanic: a change needs its path") }
+		push(out,Change {
+			path:map(path.items,k=>k.kind==data.TEXT ? k.text : "")
+			before:data.twin(data.member(item,"before")),after:data.twin(data.member(item,"after"))
+		})
+	}
+	return out
+}
+
+fn _write(root:data.Node,path:[str],value:data.Node) {
+	var at = root
+	for i in 0..len(path)-1 { at = doc.ensure(at,path[i]) }
+	let name = path[len(path)-1]
+	if value.kind==data.NOTHING { doc.erase(at,name) }
+	else { doc.set_member(at,name,data.twin(value)) }
+}
+
+// Changes are checked against the preceding changes, even for undo.
+// Publish only after every comparison succeeded, preserving order and spelling.
+fn apply(rules:data.Node,changes:[Change],undo:bool) -> ! {
+	let next = data.twin(rules)
+	for c in changes {
+		if len(c.path)==0 { fail("mechanic: a change needs its path") }
+		var now = next
+		for k in c.path { now = data.member(now,k) }
+		if !data.equal(now,undo ? c.after : c.before) {
+			fail("mechanic: '"+_joined(c.path)+"' has changed since the plan was made; make the plan again")
+		}
+		_write(next,c.path,undo ? c.before : c.after)
+	}
+	rules.kind=next.kind
+	rules.text=next.text
+	rules.names=next.names
+	rules.items=next.items
+}
+
+fn _copy(p:blocks.MechanicPart) -> blocks.MechanicPart = blocks.MechanicPart {
+	effect:p.effect,trigger:p.trigger,type:p.type,target:p.target,other:p.other,text:p.text
+	amount:p.amount,percent:p.percent,seconds:p.seconds,radius:p.radius,chance:p.chance
+	every:p.every,range:p.range,count:p.count,notes:copy(p.notes)
+}
+
+fn plan(rules:data.Node,given:[blocks.MechanicPart]) -> Plan! {
+	plans.limit(len(given))?
+	let made = plans.complete(rules,map(given,p=>_copy(p)))?
+	let diff = data.new_list()
+	plans._diff(rules,made.rules,[],diff.items)
+	let changes = changes_from(diff)?
+	let out = data.twin(rules)
+	for c in changes { _write(out,c.path,c.after) }
+	return Plan {parts:made.parts,rules:out,changes}
+}

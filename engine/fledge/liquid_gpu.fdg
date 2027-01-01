@@ -1,0 +1,354 @@
+// The liquids of LIQUA on the GPU (engine/fluid/GpuLiqua*.h, LiquaGpuStep.h) with the kernels of engine/compute/shaders/liqua*.fdg: the same rules as
+// in liquid*.fdg, in a deterministic build the same bits. Buffers belong to the caller unless it says otherwise, are all different and stay until the
+// GPU is done. True says that the work was written down; after false nothing of it may be used.
+use box_gpu
+use box_tests
+use gpu
+use gpu_sort
+use gpu_words
+use liquid
+use liquid_lattice
+use liquid_mesh
+use near_points
+use real
+
+// ---- particles
+
+// GpuLiquaSolver and GpuNeighborGrid both require four storage buffers
+// and synchronous compute. One device query covers both requirements.
+fn particle_step_supported(g: gpu.Gpu) -> bool = box_gpu.supported(g, 4, false)
+
+// Numbers of a particle in each buffer. State: place, speed, heat, material; pressure: that, ratio, slope of the walls, cohesion, sum; turn: speed,
+// viscosity, sum.
+const STATE = 8
+const PRESSURE = 7
+const COHESION = 5 // the place in the pressure that the owner fills
+const TURN = 5
+const BODY = 16 // numbers of a body: its shape, centre, halves, axes
+const PUSH = 6 // what a body got: push, moment
+const MOST_BODIES = 16
+const PARAMS = 264 // words
+
+// Buffers, then what they hold. The points and all after them are those of near_points.run.
+const AT_STATE = 0
+const AT_NEXT = 1
+const AT_PRESSURE = 2
+const AT_SOLID = 3
+const AT_CONTACT = 4
+const AT_BODIES = 5
+const AT_CHANGE = 6
+const AT_TURN = 7
+const AT_POINTS = 8
+const AT_ROWS = 13
+const BUFFERS = 14
+const ROOM = 14 // particles
+const SOLID_ROOM = 15 // numbers
+const CELLS = 16 // of the neighbour grid
+const NEIGHBOURS = 17
+const TANK = 18
+
+// The words that all kernels of the liquid read. `solid`: origin and cells per unit of the ground in the units of the solver, `size` its samples.
+fn params[T: real.Real](s: liquid.Setup[T], numbers, solid: [T], size: [int], particles, bodies, samples: int, exact: bool, out: [u32]) {
+	for i in 0..PARAMS { out[i] = 0 }
+	out[0] = particles
+	out[1] = s.most
+	out[2] = bodies
+	out[3] = samples
+	for a in 0..3 { out[4+a] = size[a] }
+	out[7] = samples>0 ? 1 : 0
+	let one = real.whole(s.h, 1)
+	let zero = real.whole(s.h, 0)
+	let list = [numbers[0], numbers[1], numbers[2], numbers[3], s.dt, s.relaxation, s.open ? one : zero, s.tensile]
+	for i in 4..16+liquid.SAMPLES+1 { push(list, numbers[i]) }
+	for v in solid { push(list, v) }
+	push(list, s.radius)
+	push(list, s.ambient)
+	for m in 0..liquid.MATERIALS {
+		for k in 0..liquid.KINDS { push(list, s.materials[liquid.KINDS*m+k]) }
+		push(list, s.solidifies[m]!=0 ? one : zero)
+	}
+	for i in 33..38 { push(list, numbers[i]) }
+	gpu_words.put_all(out, 8, list, exact)
+}
+
+// Particles from `first` on.
+fn state[T: real.Real](place, speed: [T], material: [u32], heat: [T], first: int, exact: bool, out: [u32]) {
+	for i in first..len(heat) {
+		let at = STATE*(i-first)
+		for a in 0..3 {
+			gpu_words.put(out, 0, at+a, place[3*i+a], exact)
+			gpu_words.put(out, 0, at+3+a, speed[3*i+a], exact)
+		}
+		gpu_words.put(out, 0, at+6, heat[i], exact)
+		gpu_words.put(out, 0, at+7, real.whole(heat[i], long(material[i])), exact)
+	}
+}
+
+// The kernels fill the rest.
+fn cohesion[T: real.Real](s: liquid.Setup[T], material: [u32], first: int, exact: bool, out: [u32]) {
+	for i in 0..len(out) { out[i] = 0 }
+	for i in first..len(material) {
+		gpu_words.put(out, 0, PRESSURE*(i-first)+COHESION, s.materials[liquid.KINDS*int(material[i])+4], exact)
+	}
+}
+
+// Samples of the ground, then the bodies; `numbers` has 15 of each.
+fn solids[T: real.Real](like: T, samples: [T], shapes: [u32], numbers: [T], exact: bool, out: [u32]) {
+	for i in 0..len(out) { out[i] = 0 }
+	gpu_words.put_all(out, 0, samples, exact)
+	for i in 0..len(shapes) {
+		let at = len(samples)+BODY*i
+		gpu_words.put(out, 0, at, real.whole(like, long(shapes[i])), exact)
+		for k in 0..15 { gpu_words.put(out, 0, at+1+k, numbers[15*i+k], exact) }
+	}
+}
+
+fn read_state[T: real.Real](words: [u32], place, speed, heat: [T], exact: bool) {
+	for i in 0..len(heat) {
+		for a in 0..3 {
+			place[3*i+a] = gpu_words.get(heat[i], words, STATE*i+a, exact)
+			speed[3*i+a] = gpu_words.get(heat[i], words, STATE*i+3+a, exact)
+		}
+		heat[i] = gpu_words.get(heat[i], words, STATE*i+6, exact)
+	}
+}
+
+// The kernels in this order, then the 5 of near_points.fdg and the 4 of gpu_sort.fdg.
+const PREDICT = 0
+const PRESS = 1
+const CORRECT = 2
+const APPLY = 3
+const SPEED = 4
+const VISCOSITY = 5
+const CLEAR = 6
+const BODIES = 7
+const HEAT = 8
+const SETTLE = 9
+const OWN = 10
+
+// One step. `p` is from `params`, `grid` the numbers of near_points.search for as many particles.
+fn step(g: gpu.Gpu, kernels: [u32], b: [int], p, grid: [u32], rounds: int, exact: bool) -> bool {
+	let n = p[0]
+	if !box_gpu.ready(g, kernels[..OWN])||n==0||n>box_tests.MOST_BOXES||grid[8]!=n||grid[11]!=p[1]||rounds<1||rounds>16 { return false }
+	let samples = p[7]!=0 ? p[4]*p[5]*p[6] : 0
+	let bodies = p[2]
+	if p[7]!=0&&(p[4]<2||p[5]<2||p[6]<2)||bodies>MOST_BODIES||samples>0&&p[3]!=samples { return false }
+	let size: long = exact ? 8 : 4
+	let own = [b[AT_STATE], b[AT_NEXT], b[AT_PRESSURE], b[AT_CHANGE], b[AT_TURN], b[AT_SOLID], b[AT_CONTACT], b[AT_BODIES], b[AT_POINTS], b[AT_ROWS]]
+	let bytes = [
+		n*STATE*size, n*3*size, n*PRESSURE*size, n*3*size, n*TURN*size, max((samples+bodies*BODY)*size, 16), n*4*size, max(bodies*PUSH*size, 16)
+	]
+	if !_apart(own) { return false }
+	for i in 0..len(bytes) {
+		if !gpu.fits(g, own[i], bytes[i]) { return false }
+	}
+	let rows = b[AT_ROWS]
+	if !_run(g, kernels[PREDICT], [b[AT_STATE], b[AT_NEXT], b[AT_POINTS]], p, n) { return false }
+	if bodies>0&&!_run(g, kernels[CLEAR], [b[AT_CONTACT]], p, n) { return false }
+	if !near_points.run(g, kernels[OWN..], b[AT_POINTS..BUFFERS], grid, false) { return false }
+	for i in 0..rounds {
+		if !_run(g, kernels[PRESS], [b[AT_NEXT], rows, b[AT_PRESSURE], b[AT_SOLID]], p, n) { return false }
+		if !_run(g, kernels[CORRECT], [b[AT_NEXT], rows, b[AT_PRESSURE], b[AT_CHANGE]], p, n) { return false }
+		if !_run(g, kernels[APPLY], [b[AT_NEXT], b[AT_CHANGE], b[AT_SOLID], b[AT_CONTACT]], p, n) { return false }
+	}
+	return _run(g, kernels[SPEED], [b[AT_NEXT], b[AT_STATE], b[AT_TURN], b[AT_PRESSURE]], p, n)&&
+		_run(g, kernels[VISCOSITY], [b[AT_NEXT], b[AT_TURN], rows, b[AT_STATE]], p, n)&&
+		_run(g, kernels[HEAT], [b[AT_NEXT], rows, b[AT_STATE], b[AT_CHANGE]], p, n)&&_run(g, kernels[SETTLE], [b[AT_STATE], b[AT_CHANGE]], p, n)&&
+		(bodies==0||_run(g, kernels[BODIES], [b[AT_NEXT], b[AT_CONTACT], b[AT_SOLID], b[AT_BODIES]], p, bodies))
+}
+
+fn _run(g: gpu.Gpu, kernel: long, buffers: [int], numbers: [u32], threads: long) -> bool = gpu.run(g, int(kernel), buffers, numbers, threads, 1)
+
+fn _apart(b: [int]) -> bool {
+	for i in 0..len(b) {
+		for j in 0..i {
+			if b[i]==b[j] { return false }
+		}
+	}
+	return true
+}
+
+// ---- the buffers of a volume, which `tank` keeps: made here, only ever larger
+
+// Room for `particles`, `samples` of the ground and all bodies, `cells` and `neighbours` of the search. After false let go of them.
+fn reserve(g: gpu.Gpu, tank: [long], particles, samples, cells, neighbours: long, exact: bool) -> bool {
+	let solid = samples+MOST_BODIES*BODY
+	if particles<=tank[ROOM]&&solid<=tank[SOLID_ROOM]&&cells<=tank[CELLS]&&neighbours<=tank[NEIGHBOURS] { return tank[AT_STATE]!=0 }
+	let n = max(particles, tank[ROOM]+tank[ROOM]/2)
+	release(g, tank)
+	let size: long = exact ? 8 : 4
+	let none_ = array(gpu_sort.MOST_LEVELS, 0)
+	let sort_room = long(gpu_sort.plan(n, box_tests.MOST_BOXES, none_, copy(none_)).words)*4
+	// The kernels write in place and the result is read back, so none may be one of those that change each frame.
+	let bytes = [
+		n*STATE*size, n*3*size, n*PRESSURE*size, solid*size, n*4*size, MOST_BODIES*PUSH*size, n*3*size, n*TURN*size, n*16, n*8, n*8, sort_room, cells*8,
+		n*(neighbours+1)*4
+	]
+	var all_ = true
+	for i in 0..BUFFERS {
+		tank[i] = gpu.create_buffer(g, gpu.STORAGE, max(bytes[i], 16), 0, "")
+		if tank[i]==0 { all_ = false }
+	}
+	tank[ROOM] = n
+	tank[SOLID_ROOM] = solid
+	tank[CELLS] = cells
+	tank[NEIGHBOURS] = neighbours
+	return all_
+}
+
+fn release(g: gpu.Gpu, tank: [long]) {
+	for i in 0..TANK {
+		if i<BUFFERS&&tank[i]!=0 { gpu.destroy_buffer(g, int(tank[i])) }
+		tank[i] = 0
+	}
+}
+
+// ---- water on a grid (liquid_flip.fdg)
+
+// Particles as the kernels read them: place, speed and for APIC nine more.
+fn flip_state[T: real.Real](place, speed, twist: [T], exact: bool, out: [u32]) {
+	let wide = len(twist)>0 ? 15 : 6
+	for i in 0..len(place)/3 {
+		for a in 0..3 {
+			gpu_words.put(out, 0, wide*i+a, place[3*i+a], exact)
+			gpu_words.put(out, 0, wide*i+3+a, speed[3*i+a], exact)
+		}
+		if wide==15 {
+			for a in 0..9 { gpu_words.put(out, 0, wide*i+6+a, twist[9*i+a], exact) }
+		}
+	}
+}
+
+// Kernels: gather, relax, advance. Buffers: particles, the new ones, cells, two pressures. `numbers` as liquid.numbers gives them.
+fn flip_step[T: real.Real](g: gpu.Gpu, kernels: [u32], b: [int], size: [int], numbers: [T], dt: T, particles: int, apic: bool, rounds: int, exact: bool) -> bool {
+	let cells = long(size[0])*size[1]*size[2]
+	let wide = apic ? 15 : 6
+	let word: long = exact ? 8 : 4
+	let all_ = long(particles)*wide*word
+	if !box_gpu.ready(g, kernels)||rounds<1||rounds>64||particles==0||cells==0||!box_gpu.fit(g, b, [all_, all_, cells*4*word, cells*word, cells*word]) { return false }
+	let p: [u32] = array(32, 0)
+	for a in 0..3 { p[a] = size[a] }
+	p[3] = cells
+	p[4] = 1
+	p[5] = size[0]
+	p[6] = long(size[0])*size[1]
+	p[7] = particles
+	for i in 0..9 { gpu_words.put(p, 8, i, numbers[4+i], exact) } // pull, low, high
+	gpu_words.put(p, 8, 9, dt, exact)
+	gpu_words.put(p, 8, 10, real.ratio(dt, 1, 20), exact)
+	p[31] = wide
+	if !_run(g, kernels[0], [b[0], b[2], b[3]], p, cells) { return false }
+	var from = b[3]
+	var to = b[4]
+	for i in 0..rounds {
+		if !_run(g, kernels[1], [b[2], from, to], p, cells) { return false }
+		let last = from
+		from = to
+		to = last
+	}
+	return _run(g, kernels[2], [b[0], b[2], from, b[1]], p, particles)
+}
+
+// ---- liquid on a lattice (liquid_lattice.fdg)
+
+fn _lattice[T: real.Real](size: [int], numbers: [T], exact: bool) -> [u32] {
+	let p: [u32] = array(92, 0)
+	for a in 0..3 { p[a] = size[a] }
+	p[3] = long(size[0])*size[1]*size[2]
+	let ways = liquid_lattice._ways()
+	for i in 0..len(ways) { p[4+i] = long(ways[i])&0xffffffff }
+	gpu_words.put_all(p, 80, numbers, exact)
+	return p
+}
+
+// One interval. Buffers: cells, solid ones, the new cells. `size` is one that liquid_lattice.fdg can take.
+fn lattice_step[T: real.Real](g: gpu.Gpu, kernels: [u32], b: [int], size: [int], omega: T, exact: bool) -> bool {
+	let n = long(size[0])*size[1]*size[2]
+	let bytes = n*liquid_lattice.MANY*(exact ? 8 : 4)
+	if n==0||!box_gpu.ready(g, kernels)||!(real.whole(omega, 0)<omega&&real.at_most(omega, real.whole(omega, 1)))||!box_gpu.fit(g, b, [bytes, n*4, bytes]) { return false }
+	let numbers = [omega, real.ratio(omega, 1, 18), real.ratio(omega, 1, 36), real.ratio(omega, 3, 2), real.ratio(omega, 9, 2)]
+	return _run(g, kernels[0], b, _lattice(size, numbers, exact), n)
+}
+
+// The smoke that this interval carries. Buffers: cells before it, solid ones, smoke, the new smoke.
+fn lattice_smoke[T: real.Real](g: gpu.Gpu, kernels: [u32], b: [int], size: [int], like: T, exact: bool) -> bool {
+	let n = long(size[0])*size[1]*size[2]
+	let bytes = n*(exact ? 8 : 4)
+	if n==0||!box_gpu.ready(g, kernels)||!box_gpu.fit(g, b, [bytes*liquid_lattice.MANY, n*4, bytes, bytes]) { return false }
+	let none_: [T] = []
+	return _run(g, kernels[0], b, _lattice(size, none_, exact), n)
+}
+
+// ---- who is in the box of a flood
+
+// Buffers: places, one word for each. `box`: low, high.
+fn flood_marks[T: real.Real](g: gpu.Gpu, kernels: [u32], b: [int], particles: long, box: [T], exact: bool) -> bool {
+	if particles==0||particles>box_tests.MOST_BOXES||!box_gpu.ready(g, kernels)||!box_gpu.fit(g, b, [particles*(exact ? 24 : 12), particles*4]) { return false }
+	let p: [u32] = array(16, 0)
+	p[0] = particles
+	gpu_words.put_all(p, 4, box, exact)
+	return _run(g, kernels[0], b, p, particles)
+}
+
+// ---- the surface for pictures (liquid_mesh.fdg)
+
+const SAMPLE = 16 // bytes
+const VERTEX = 32
+const CELL = 4*liquid_mesh.CELL
+const TABLE = 4*256*liquid_mesh.CASE
+
+// Kernels: amount, triangles. Buffers: particles, the table of cases, samples, vertices, cells.
+fn mesh(g: gpu.Gpu, kernels: [u32], b: [int], s: liquid_mesh.Samples, particles: long) -> bool {
+	let n = long(liquid_mesh.nodes(s, particles))
+	if n==0||!box_gpu.ready(g, kernels) { return false }
+	if !box_gpu.fit(g, b, [max(particles*4*liquid_mesh.POINT, 16), long(TABLE), n*SAMPLE, n*3*VERTEX, n*CELL]) { return false }
+	let bits = box_tests.bits
+	let p: [u32] = [s.nx, s.ny, s.nz, n, bits(s.x), bits(s.y), bits(s.z), bits(s.step), bits(s.iso), particles, 0, 0]
+	return _run(g, kernels[0], [b[0], b[2]], p, n)&&_run(g, kernels[1], [b[2], b[1], b[3], b[4]], p, n)
+}
+
+const SURFACE_MOST = 32768 // samples
+const SURFACE = 7 // buffers: particles, table, samples, vertices, cells, vertices to draw, indices
+const DRAWN = 28 // bytes of a vertex to draw
+
+// The mesh as buffers that a draw reads. `kept` has the buffers and then their bytes: made here, only ever larger. Kernels: those of `mesh`, then the one
+// that packs. How many indices, 0: none.
+fn surface(g: gpu.Gpu, kernels: [u32], kept: [long], s: liquid_mesh.Samples, points: [f32], colour: long) -> long {
+	let many = long(len(points))/liquid_mesh.POINT
+	let n = long(liquid_mesh.nodes(s, many))
+	if n==0||n>SURFACE_MOST||many==0||!box_gpu.ready(g, kernels) { return 0 }
+	// a storage buffer of WebGPU cannot be drawn from as indices
+	if gpu.fact(g, gpu.BACKEND)==gpu.WEBGPU||!box_gpu.supported(g, 4, false) { return 0 }
+	let bytes = [4*long(len(points)), long(TABLE), n*SAMPLE, 3*n*VERTEX, n*CELL, 3*n*DRAWN, 30*n*4]
+	for i in 0..SURFACE {
+		let had = kept[SURFACE+i]
+		if had>=bytes[i] { continue }
+		let size = i==1 ? bytes[i] : max(bytes[i], had+had/2)
+		let made = i==1 ? gpu.create_words(g, gpu.STORAGE, liquid_mesh.cases(), 0, "") : gpu.create_buffer(g, gpu.STORAGE, size, 0, "")
+		if made==0 { return 0 }
+		if kept[i]!=0 { gpu.destroy_buffer(g, int(kept[i])) }
+		kept[i] = made
+		kept[SURFACE+i] = size
+	}
+	if !gpu.update_storage_floats(g, int(kept[0]), points, len(points), 0) { return 0 }
+	if !mesh(g, kernels[..2], map(range(0, 5), i => int(kept[i])), s, many) { return 0 }
+	let numbers: [u32] = [n, colour, 0, 0]
+	return _run(g, kernels[2], map(range(3, SURFACE), i => int(kept[i])), numbers, n) ? 30*n : 0
+}
+
+fn release_surface(g: gpu.Gpu, kept: [long]) {
+	for i in 0..SURFACE {
+		if kept[i]!=0 { gpu.destroy_buffer(g, int(kept[i])) }
+		kept[i] = 0
+		kept[SURFACE+i] = 0
+	}
+}
+
+test "the numbers of a liquid fill their block" {
+	let o = real._of(0.0)
+	let s = liquid.setup(map(range(0, 101), i => real._of(f64(i))), array(12, 1))
+	let out: [u32] = array(PARAMS, 9)
+	params(s, map(range(0, 38), i => real._of(f64(100+i))), [o, o, o, o], [2, 2, 2], 5, 1, 8, false, out)
+	assert out[0]==5&&out[7]==1
+	assert gpu_words.get(o, out[8..], 123, false).v==133.0&&out[8+127]!=0&&out[8+128]==0
+}

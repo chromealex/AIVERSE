@@ -1,0 +1,225 @@
+/* nemi_game_fdg.h: the C interface of the Fledge library nemi_game_fdg, made by `fledge build --release --lib`. Do not edit.
+ * Rules (spec/export.md): call from any thread; a str, array or function value you get stays valid during the next
+ * call on the same thread and is freed when the call after it starts, unless nemi_game_fdg_keep() keeps it until nemi_game_fdg_thread_end(). */
+#ifndef FLEDGE_NEMI_GAME_FDG_H
+#define FLEDGE_NEMI_GAME_FDG_H
+#include <stdint.h>
+#include <stddef.h>
+#ifndef __cplusplus
+#include <stdbool.h>
+#endif
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#ifndef FL_STATIC_ASSERT
+#ifdef __cplusplus
+#define FL_STATIC_ASSERT(x) static_assert(x, #x)
+#else
+#define FL_STATIC_ASSERT(x) _Static_assert(x, #x)
+#endif
+#endif
+
+#ifndef FL_ALIGNOF
+#ifdef __cplusplus
+#define FL_ALIGNOF(T) alignof(T)
+#else
+#define FL_ALIGNOF(T) _Alignof(T)
+#endif
+#endif
+#ifndef FL_TYPE_fl_str
+#define FL_TYPE_fl_str
+/* a text: len bytes at ptr, then a zero byte. Given to Fledge, len -1 means up to the zero byte. */
+typedef struct { const char *ptr; int64_t len; } fl_str;
+static inline fl_str fl_cstr(const char *s) { fl_str r; r.ptr = s; r.len = -1; return r; }
+#endif
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_str) == FL_ALIGNOF(int64_t));
+typedef struct HeadlessFlags { uint64_t seed; uint64_t twinTicks; uint64_t ratioBits; double stuckSeconds; double deadEndSeconds; double idleSeconds; double frozenSeconds; uint32_t desyncAt; uint32_t maxSeconds; uint32_t saveAt; uint32_t restoreAt; uint32_t restoreTicks; int32_t desyncDetail; int32_t players; int32_t benchPaths; int32_t benchClear; int32_t benchNav; int32_t benchBody; int32_t benchGroup; int32_t benchFlow; int32_t planetHpa; int32_t workers; int32_t difficulty; bool desyncState; bool verifyRestore; bool cowSnapshots; bool profile; bool quiet; bool dump; bool luaTwinParity; bool requireTwins; bool playtestFrames; bool playtestTwin; } HeadlessFlags; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(HeadlessFlags) == 136);
+FL_STATIC_ASSERT(FL_ALIGNOF(HeadlessFlags) == 8);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, seed) == 0);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, twinTicks) == 8);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, ratioBits) == 16);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, stuckSeconds) == 24);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, deadEndSeconds) == 32);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, idleSeconds) == 40);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, frozenSeconds) == 48);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncAt) == 56);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, maxSeconds) == 60);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, saveAt) == 64);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, restoreAt) == 68);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, restoreTicks) == 72);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncDetail) == 76);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, players) == 80);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchPaths) == 84);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchClear) == 88);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchNav) == 92);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchBody) == 96);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchGroup) == 100);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, benchFlow) == 104);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, planetHpa) == 108);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, workers) == 112);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, difficulty) == 116);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, desyncState) == 120);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, verifyRestore) == 121);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, cowSnapshots) == 122);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, profile) == 123);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, quiet) == 124);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, dump) == 125);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, luaTwinParity) == 126);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, requireTwins) == 127);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestFrames) == 128);
+FL_STATIC_ASSERT(offsetof(HeadlessFlags, playtestTwin) == 129);
+typedef struct ReplayMark { int64_t tick; int64_t value; } ReplayMark; /* fields: largest first, as Fledge keeps them */
+FL_STATIC_ASSERT(sizeof(ReplayMark) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ReplayMark) == 8);
+FL_STATIC_ASSERT(offsetof(ReplayMark, tick) == 0);
+FL_STATIC_ASSERT(offsetof(ReplayMark, value) == 8);
+typedef struct ActorBoundary { int64_t tick; bool verify; bool save; } ActorBoundary; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(ActorBoundary) == 16);
+FL_STATIC_ASSERT(FL_ALIGNOF(ActorBoundary) == 8);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, tick) == 0);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, verify) == 8);
+FL_STATIC_ASSERT(offsetof(ActorBoundary, save) == 9);
+typedef struct OutcomeRow { int32_t slot; int32_t team; int32_t alive; int64_t units; int64_t structures; int64_t score; } OutcomeRow; /* fields: in the order of the Fledge struct (@c) */
+FL_STATIC_ASSERT(sizeof(OutcomeRow) == 40);
+FL_STATIC_ASSERT(FL_ALIGNOF(OutcomeRow) == 8);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, slot) == 0);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, team) == 4);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, alive) == 8);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, units) == 16);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, structures) == 24);
+FL_STATIC_ASSERT(offsetof(OutcomeRow, score) == 32);
+#ifndef FL_TYPE_fl_fn_int_long_ptr_long__long
+#define FL_TYPE_fl_fn_int_long_ptr_long__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, int64_t, void *, int64_t); void *ctx; } fl_fn_int_long_ptr_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_long_ptr_long__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_ptr_long__long
+#define FL_TYPE_fl_fn_int_ptr_long__long
+typedef struct { int64_t (*fn)(void *ctx, int32_t, void *, int64_t); void *ctx; } fl_fn_int_ptr_long__long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_ptr_long__long) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_str
+#define FL_TYPE_fl_arr_str
+typedef struct { fl_str *ptr; int64_t len; } fl_arr_str;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_str) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_HeadlessFlags
+#define FL_TYPE_fl_arr_HeadlessFlags
+typedef struct { HeadlessFlags *ptr; int64_t len; } fl_arr_HeadlessFlags;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_HeadlessFlags) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_long
+#define FL_TYPE_fl_arr_long
+typedef struct { int64_t *ptr; int64_t len; } fl_arr_long;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_long) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int__ReplayMark
+#define FL_TYPE_fl_fn_int__ReplayMark
+typedef struct { ReplayMark (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__ReplayMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__ReplayMark) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_long__ReplayMark
+#define FL_TYPE_fl_fn_long__ReplayMark
+typedef struct { ReplayMark (*fn)(void *ctx, int64_t); void *ctx; } fl_fn_long__ReplayMark;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_long__ReplayMark) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_ActorBoundary
+#define FL_TYPE_fl_arr_ActorBoundary
+typedef struct { ActorBoundary *ptr; int64_t len; } fl_arr_ActorBoundary;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_ActorBoundary) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_arr_u8
+#define FL_TYPE_fl_arr_u8
+typedef struct { uint8_t *ptr; int64_t len; } fl_arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_u8) == FL_ALIGNOF(int64_t));
+#endif
+#ifndef FL_TYPE_fl_fn_int_int_arr_u8__arr_u8
+#define FL_TYPE_fl_fn_int_int_arr_u8__arr_u8
+typedef struct { fl_arr_u8 (*fn)(void *ctx, int32_t, int32_t, fl_arr_u8); void *ctx; } fl_fn_int_int_arr_u8__arr_u8;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_int_arr_u8__arr_u8) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int_str__bool
+#define FL_TYPE_fl_fn_int_str__bool
+typedef struct { bool (*fn)(void *ctx, int32_t, fl_str); void *ctx; } fl_fn_int_str__bool;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int_str__bool) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_fn_int__int
+#define FL_TYPE_fl_fn_int__int
+typedef struct { int32_t (*fn)(void *ctx, int32_t); void *ctx; } fl_fn_int__int;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_fn_int__int) == FL_ALIGNOF(void *));
+#endif
+#ifndef FL_TYPE_fl_arr_OutcomeRow
+#define FL_TYPE_fl_arr_OutcomeRow
+typedef struct { OutcomeRow *ptr; int64_t len; } fl_arr_OutcomeRow;
+FL_STATIC_ASSERT(FL_ALIGNOF(fl_arr_OutcomeRow) == FL_ALIGNOF(int64_t));
+#endif
+
+/* the library: nemi_game_fdg_init is optional (the first call does it); see spec/export.md */
+#define FLEDGE_NEMI_GAME_FDG_ABI_VERSION 1u
+uint32_t nemi_game_fdg_abi_version(void); /* compare before calling the library */
+void nemi_game_fdg_init(void);
+void nemi_game_fdg_keep(void); /* what calls on this thread made so far stays until nemi_game_fdg_thread_end */
+void nemi_game_fdg_thread_end(void); /* frees all memory of this thread; call before it ends */
+const char *nemi_game_fdg_error(void); /* after a call on this thread: NULL, the text of `fail`, or the JSON of a runtime error */
+int32_t nemi_game_fdg_error_code(void); /* the variant of an error enum after `fail`, else -1 */
+void nemi_game_fdg_on_error(void (*handler)(void *ctx, const char *json), void *ctx); /* called on every runtime error */
+typedef struct fl_memory fl_memory; /* memory for data that stays between calls (spec/export.md, Memory of its own) */
+fl_memory *nemi_game_fdg_memory_new(int64_t bytes); /* bytes: about how much it will hold, or 0; NULL without memory */
+fl_memory *nemi_game_fdg_memory_use(fl_memory *m); /* calls on this thread keep what they make in m, NULL: as usual; gives what was used before */
+int32_t nemi_game_fdg_memory_free(fl_memory *m); /* frees all that is in m, on any thread; 0 when m is in use */
+
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_fn_int_long_ptr_long__long nemi_game_fdg_match(int32_t hooks, int32_t standard, int32_t modules, fl_fn_int_ptr_long__long host);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_options(fl_arr_str argv, fl_str project, fl_arr_HeadlessFlags flags);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_group_sample(int32_t n, int64_t tick, int64_t rate, bool mean, bool histogram, fl_arr_long words, fl_arr_long near);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_checkpoint_log(int64_t rate, ReplayMark last, int32_t count, fl_fn_int__ReplayMark get_mark);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_play_recording(int64_t start, ReplayMark last, int64_t commands, int32_t count, fl_fn_int__ReplayMark get_mark, fl_fn_long__ReplayMark advance, fl_arr_long code);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_mode(bool record, bool generate);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_ActorBoundary nemi_game_fdg_actor_plan(int64_t tick, int64_t rate, int64_t seconds, bool verify, int64_t restore_at, bool save, int64_t save_at);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_stall(int64_t elapsed_ns);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_actor_result(int32_t winner, int64_t tick, int64_t ms, uint64_t sum);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_twin_plan(fl_str project, fl_str override_, fl_str manifest);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_twin_ids(fl_str modules);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_twin_report(fl_str report, uint64_t seed, bool require_twins, fl_arr_long code);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_playtest_output(fl_str json, fl_str id, fl_str path, fl_str project, fl_str map_file, fl_str relative, fl_str dir, fl_str saved, uint64_t seed, int64_t seconds, fl_arr_long code);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_softlock_output(fl_arr_long words, fl_str map_text, fl_str dir, bool frames, fl_fn_int_int_arr_u8__arr_u8 png, fl_arr_long code, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_bot_save(fl_arr_long slots, fl_arr_str states);
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_bot_load(fl_str text, fl_arr_long slots, fl_fn_int_str__bool apply, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_generate_request(fl_str preset, fl_str symmetry, fl_str params, fl_str name, int32_t players, int32_t slots, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* *out lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+int32_t nemi_game_fdg_generate_summary(fl_str info, fl_str dimensions, bool planet, int64_t count, uint64_t digest, fl_str *out); /* 0 and *out: done; 1: an error of `fail`, see nemi_game_fdg_error(); 101: a runtime error */
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_str nemi_game_fdg_float_literal(fl_str text);
+bool nemi_game_fdg_blob_has_key(fl_arr_u8 blob, fl_arr_u8 key);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_required_files(fl_arr_u8 text, int32_t first, fl_fn_int__int next_at);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_event_names(void);
+bool nemi_game_fdg_outcome_write(int32_t result, int64_t tick, fl_arr_OutcomeRow rows, fl_arr_u8 a3);
+int32_t nemi_game_fdg_fx_text(int64_t raw, fl_arr_u8 a1);
+bool nemi_game_fdg_parse_base(fl_arr_u8 text, int32_t base, fl_arr_long a2);
+/* the result lives until the call after next on this thread: copy it, or call nemi_game_fdg_keep() to keep it until nemi_game_fdg_thread_end() */
+fl_arr_str nemi_game_fdg_offline_report(fl_str first, fl_str second, fl_str dir, fl_arr_long code);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

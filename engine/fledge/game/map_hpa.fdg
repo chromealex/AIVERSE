@@ -1,0 +1,216 @@
+use game/map_grid
+use game/map_grid_sphere
+use game/map_ways
+use game/outside
+use game/pairs
+use game/surface
+
+fn tiles_of(s: surface.Surface) -> map_ways.MapTiles? {
+	let t = map_ways.new_map_tiles()
+	let k = map_ways.MAP_TILE
+	let w = s.w
+	pairs.assign(pairs.the(t).of, s.w*s.h, -1)
+	pairs.clear(pairs.the(t).first)
+	var id = 0
+	for b in s.bodies {
+		push(pairs.the(t).first, id)
+		if !surface.has_surface(b) {
+			continue
+		}
+		let n = b.face_size
+		let tiles_ = (n+k-1)/k
+		for f in 0..6 {
+			for ty in 0..tiles_ {
+				var tx = 0
+				while tx<tiles_ {
+					let x0 = tx*k
+					let y0 = b.row_base+f*n+ty*k
+					let cw = min(k, n-tx*k)
+					let ch = min(k, n-ty*k)
+					for y in y0..y0+ch {
+						for x in x0..x0+cw {
+							pairs.the(t).of[y*w+x] = id
+						}
+					}
+					pairs.append(pairs.the(t).parts, [x0, y0, cw, ch])
+					tx += 1
+					id += 1
+				}
+			}
+		}
+	}
+	push(pairs.the(t).first, id)
+	return t
+}
+
+fn mark_tile(me: map_grid.MapGrid, cell: int) {
+	let c = map_grid.flow_tile_of(me, cell)
+	if c<0 {
+		return
+	}
+	for g_ in me.hpa {
+		g_.doors.dirty[c] = 1
+		g_.doors.any_dirty = true
+	}
+}
+
+fn refresh_tiles(me: map_grid.MapGrid, g_: map_grid.TileDoors) {
+	if !g_.doors.any_dirty {
+		return
+	}
+	let work_start = map_grid.path_work_start(me)
+	let active: [u8] = []
+	// bodies below the threshold wait
+	if me.surf!=none {
+		for b in 0..len(pairs.the(me.surf).bodies) {
+			let more: [u8] = []
+			for _ in 0..map_grid_tiles(me).first[b+1]-map_grid_tiles(me).first[b] { push(more, sphere_hpa_body(me, b) ? 1 : 0) }
+			pairs.put_in(active, len(active), more)
+		}
+	}
+	let looked = outside.map_ways_refresh(g_.doors, map_grid.map_grid_land(me, g_.layer, -1), map_grid_tiles(me), active)
+	if me.surf!=none {
+		return
+	}
+	map_grid.record_path_work(me, me.path_telemetry.flat_hpa, len(looked), work_start)
+	if !me.path_telemetry_enabled {
+		return
+	}
+	pairs.resize(looked, min(len(looked), 128), 0)
+	me.path_telemetry.last_hpa_layer = g_.layer
+	me.path_telemetry.last_hpa_cluster_ids = looked
+}
+
+fn tiles_for(me: map_grid.MapGrid, layer: int) -> map_grid.TileDoors {
+	for g_ in me.hpa {
+		if g_.layer==layer {
+			return g_
+		}
+	}
+	push(me.hpa, map_grid.TileDoors { layer: layer, doors: map_ways.make_map_doors(map_ways.map_tiles_count(map_grid_tiles(me))) })
+	return me.hpa[len(me.hpa)-1]
+}
+
+fn map_grid_tiles(me: map_grid.MapGrid) -> map_ways.MapTiles {
+	if me.surf!=none {
+		if me.sphere_tiles==none {
+			me.sphere_tiles = tiles_of(pairs.the(me.surf))
+		}
+		return pairs.the(me.sphere_tiles)
+	}
+	if me.flat_w!=me.w||me.flat_h!=me.h {
+		me.flat_tiles = outside.map_ways_flat(me.w, me.h)
+		me.flat_w = me.w
+		me.flat_h = me.h
+	}
+	return me.flat_tiles
+}
+
+fn tile_path(me: map_grid.MapGrid, s: map_grid.PathSearch, from: int, to: int, layer: int, cells: [int]) -> bool {
+	var doors: map_ways.MapDoors? = none
+	for g_ in me.hpa {
+		if g_.layer==layer {
+			doors = g_.doors
+		}
+	}
+	// tiles_for builds this table before exposing the doors. Do not
+	// refresh shared caches when refining a route on a worker.
+	if doors==none||from<0||to<0||me.surf!=none&&me.sphere_tiles==none { return false }
+	let tiles = me.surf!=none ? pairs.the(me.sphere_tiles) : me.flat_tiles
+	if map_ways.tile_of(tiles, me.w, from)<0||map_ways.tile_of(tiles, me.w, to)<0||me.surf==none&&s.open[from]==0 {
+		return false
+	}
+	let body = me.surf!=none ? surface.body_of_cell(pairs.the(me.surf), from) : 0
+	if me.surf!=none&&surface.body_of_cell(pairs.the(me.surf), to)!=body {
+		return false
+	}
+	let l = map_grid.land(me, s.steps, s.open, -1)
+	// start cell, doors..., goal cell (consecutive cells share a tile or a border step)
+	let way = outside.map_ways_map_route(l, tiles, pairs.the(doors), map_grid.aim_at(me, to, to%me.w, to/me.w), body, from, to)
+	if len(way)==0 {
+		return false
+	}
+	// refine: A* between consecutive waypoints (in or next to one tile, so each search stays small)
+	let k = map_ways.MAP_TILE
+	pairs.assign(cells, 1, way[0])
+	let seg: [int] = []
+	var i = 0
+	while i+1<len(way) {
+		let a = way[i]
+		let b = way[i+1]
+		if me.surf==none {
+			if max(abs(a%me.w-b%me.w), abs(a/me.w-b/me.w))<=1 {
+				push(cells, b)
+				i += 1
+				continue
+			}
+		} else {
+			var adjacent = a==b
+			var n = 0
+			while n<8&&!adjacent {
+				adjacent = surface.neighbor(pairs.the(me.surf), a, n)==b&&map_grid_sphere.can_move_dir(me, a, n, layer)
+				n += 1
+			}
+			if adjacent {
+				if a!=b {
+					push(cells, b)
+				}
+				i += 1
+				continue
+			}
+		}
+		pairs.clear(seg)
+		if !map_grid.cell_way(me, s, a, b, 4*k*k, seg) {
+			return false
+		}
+		pairs.append(cells, seg[1..])
+		i += 1
+	}
+	return true
+}
+
+fn sphere_cell_path(me: map_grid.MapGrid, s: int, g_: int, layer: int, hpa: bool, cells: [int], max_nodes: int) -> bool {
+	pairs.clear(cells)
+	if me.surf==none||s<0||g_<0 {
+		return false
+	}
+	let search = map_grid.plain_search(me, layer)
+	if hpa {
+		refresh_tiles(me, tiles_for(me, layer))
+	}
+	if hpa&&tile_path(me, search, s, g_, layer, cells) {
+		return true
+	}
+	if hpa&&map_grid.flow_tile_of(me, s)!=map_grid.flow_tile_of(me, g_) {
+		return false
+	}
+	pairs.clear(cells)
+	return map_grid.cell_way(me, search, s, g_, max_nodes, cells)
+}
+
+fn hpa_sphere_digest(me: map_grid.MapGrid, layer: int) -> u64 {
+	let g_ = tiles_for(me, layer)
+	refresh_tiles(me, g_)
+	return outside.map_ways_digest(g_.doors)
+}
+
+fn prepare_hpa_sphere(me: map_grid.MapGrid, layer: int) {
+	if me.surf==none {
+		return
+	}
+	var any_ = false
+	for b in 0..len(pairs.the(me.surf).bodies) {
+		any_ = (sphere_hpa_body(me, b) ? 1 : 0)!=0||any_
+	}
+	if any_ {
+		refresh_tiles(me, tiles_for(me, layer))
+	}
+}
+
+fn sphere_hpa_body(me: map_grid.MapGrid, body: int) -> bool {
+	if me.surf==none||body<0||body>=len(pairs.the(me.surf).bodies) {
+		return false
+	}
+	let b = pairs.the(me.surf).bodies[body]
+	return surface.has_surface(b)&&6*b.face_size*b.face_size>=me.sphere_hpa_min_cells
+}

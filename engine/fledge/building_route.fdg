@@ -1,0 +1,142 @@
+// The way through the rooms of a building: which doors, stairs and lifts lead from one room to another, over the fewest of them.
+
+const PASSAGE = 0 // kinds of connections, as in C++
+const STAIR = 1
+const ELEVATOR = 2
+const LADDER = 3
+
+// Number of the lift in "vertical/NUMBER/...", or -1.
+fn lift_of(id: str) -> int {
+	if !starts_with(id, "vertical/") { return -1 }
+	var i = 9
+	var out = 0
+	while i<len(id)&&id[i]!=47 {
+		if id[i]<48||id[i]>57||i>=18 { return -1 }
+		out = out*10+id[i]-48
+		i++
+	}
+	return i==9||i>=len(id) ? -1 : out
+}
+
+// By height, then z, then x.
+fn _lower(p: [f32], a, b: int) -> bool {
+	if p[a+1]!=p[b+1] { return p[a+1]<p[b+1] }
+	return p[a+2]!=p[b+2] ? p[a+2]<p[b+2] : p[a]<p[b]
+}
+
+// The way over the stairs `feature` between two heights: the middles of its steps and landings from below, or from above. `solids`: x, y,
+// z of both corners of each, `parts` the feature of those that are steps or landings and -1 for others.
+fn climb(solids: [f32], parts: [long], feature: long, low, high: f32, up: bool) -> [f32] {
+	let found: [int] = []
+	for i in 0..len(parts) { if parts[i]==feature&&!(solids[6*i+4]<low)&&!(solids[6*i+4]>high) { push(found, i) } }
+	let out: [f32] = []
+	for i in found {
+		push(out, (solids[6*i]+solids[6*i+3])*0.5)
+		push(out, solids[6*i+4])
+		push(out, (solids[6*i+2]+solids[6*i+5])*0.5)
+	}
+	let order: [int] = []
+	for i in 0..len(found) { push(order, 3*i) }
+	sort_by(order, (a, b) => _lower(out, a, b))
+	let way: [f32] = []
+	for k in 0..len(order) {
+		let at = order[up ? k : len(order)-1-k]
+		for n in 0..3 { push(way, out[at+n]) }
+	}
+	return way
+}
+
+// Connections of the way in order, each one plus 1, negative when it leads from its `to` to its `from`. `lifts` are the ones that work, asked
+// for only with `need_lift`. No connections: the two rooms are one.
+fn plan(rooms: [str], ids: [str], from, to: [str], kinds: [int], start, goal: str, stairs, elevators, need_lift: bool, lifts: [int]) -> [int]! {
+	let n = len(rooms)
+	let place: {str: int} = {}
+	for i in 0..n {
+		if has(place, rooms[i]) { fail("Duplicate room ID") }
+		place[rooms[i]] = i
+	}
+	let a = get(place, start, -1)
+	let b = get(place, goal, -1)
+	if a<0||b<0 { fail("Unknown room ID") }
+	let way: [int] = []
+	if a==b { return way }
+	let ends_a = array(len(ids), -1)
+	let ends_b = array(len(ids), -1)
+	let many = array(n+1, 0)
+	for i in 0..len(ids) {
+		if kinds[i]==LADDER||kinds[i]==STAIR&&!stairs { continue } // nobody walks a ladder on a way through rooms yet
+		if kinds[i]==ELEVATOR {
+			if !elevators { continue }
+			if need_lift {
+				let lift = lift_of(ids[i])
+				if lift<0||!contains(lifts, lift) { continue }
+			}
+		}
+		let p = get(place, from[i], -1)
+		let q = get(place, to[i], -1)
+		if p<0||q<0 { continue }
+		ends_a[i] = p
+		ends_b[i] = q
+		many[p+1] += 1
+		many[q+1] += 1
+	}
+	for i in 0..n { many[i+1] += many[i] }
+	let used = array(n, 0)
+	let next = array(many[n], 0) // room, and the connection to it, of each room one after the other
+	let via = array(many[n], 0)
+	for i in 0..len(ids) {
+		if ends_a[i]<0 { continue }
+		for k in 0..2 {
+			let p = k==0 ? ends_a[i] : ends_b[i]
+			let q = k==0 ? ends_b[i] : ends_a[i]
+			var at = many[p]+used[p]
+			while at>many[p]&&(next[at-1]>q||next[at-1]==q&&ids[via[at-1]]>ids[i]) { // sorted by room, then by name
+				next[at] = next[at-1]
+				via[at] = via[at-1]
+				at--
+			}
+			next[at] = q
+			via[at] = i
+			used[p] += 1
+		}
+	}
+	let parent = array(n, -1)
+	let by = array(n, -1)
+	let queue = array(n, 0)
+	queue[0] = a
+	parent[a] = a
+	var head = 0
+	var tail = 1
+	while head<tail&&parent[b]<0 {
+		let at = queue[head]
+		head++
+		for k in many[at]..many[at+1] {
+			let q = next[k]
+			if parent[q]>=0 { continue }
+			parent[q] = at
+			by[q] = via[k]
+			queue[tail] = q
+			tail++
+		}
+	}
+	if parent[b]<0 { fail("No available room connection") }
+	var at = b
+	while at!=a {
+		push(way, ends_b[by[at]]==at ? by[at]+1 : -by[at]-1)
+		at = parent[at]
+	}
+	reverse(way)
+	return way
+}
+
+test "a way" {
+	let rooms = ["a", "b", "c", "d"]
+	let ids = ["door/1", "vertical/3/0", "vertical/x/0", "door/2"]
+	let from = ["a", "c", "a", "d"]
+	let to = ["b", "b", "c", "c"]
+	let kinds = [PASSAGE, ELEVATOR, ELEVATOR, PASSAGE]
+	let way = plan(rooms, ids, from, to, kinds, "a", "d", true, true, true, [3])??[]
+	assert len(way)==3&&way[0]==1&&way[1]==-2&&way[2]==-4
+	assert len(plan(rooms, ids, from, to, kinds, "a", "d", true, true, false, [])??[])==2
+	assert lift_of("vertical/12/")==12&&lift_of("vertical/12")==-1&&lift_of("vertical//")==-1
+}

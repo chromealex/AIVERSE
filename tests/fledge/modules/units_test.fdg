@@ -1,0 +1,39 @@
+// Conversion of physical units (engine/fledge/units.fdg).
+use units
+
+const LOW: long = -9223372036854775807-1
+const HIGH: long = 9223372036854775807
+const ALL = "mm cm m g kg ms s min deg turn Pa kPa degC K mN N mm/s m/s mm/s2 m/s2 bpm Hz kHz mm2 cm2 m2 mm3 cm3 mL L m3 uV mV 1"
+
+fn convert(steps: long, from, to: str) -> long? = units.convert(steps, units.unit(from)?, units.unit(to)?)
+
+fn same(x: long?, y: long) -> bool = x!=none&&(x ?? 0)==y
+
+test "pairs of units, both ways" {
+	for row in ["m mm 1000", "cm mm 10", "kg g 1000", "min s 60", "s ms 1000", "turn deg 360", "kPa Pa 1000", "N mN 1000", "m/s mm/s 1000", "m/s2 mm/s2 1000", "kHz Hz 1000", "Hz bpm 60", "mV uV 1000", "m2 cm2 10000", "cm2 mm2 100", "m3 mm3 1000000000", "L mL 1000", "cm3 mL 1"] {
+		let r = split(row, " ")
+		let factor = long(int(r[2]))
+		assert same(convert(65536, r[0], r[1]), factor*65536)
+		assert same(convert(-factor*65536, r[1], r[0]), -65536)
+		assert (units.converted(2.0, units.unit(r[0])?, units.unit(r[1])?)?)==2.0*f64(factor)
+	}
+}
+
+test "temperature, rounding and the ends of a long" {
+	assert same(convert(0, "degC", "K"), 17901158)
+	assert same(convert(15279718, "K", "degC"), -2621440)
+	assert same(convert(5, "mm", "cm"), 1)&&same(convert(-5, "mm", "cm"), -1)&&same(convert(-4, "mm", "cm"), 0)
+	assert same(convert(LOW, "mm", "m"), -9223372036854776)
+	for name in split(ALL, " ") {
+		let u = units.unit(name)?
+		assert u.symbol==name&&same(units.convert(LOW, u, u), LOW)&&same(units.convert(HIGH, u, u), HIGH)
+	}
+	let most = HIGH/1000000000
+	assert same(convert(most, "m3", "mm3"), most*1000000000)&&convert(most+1, "m3", "mm3")==none
+	assert convert(HIGH, "degC", "K")==none&&convert(LOW, "K", "degC")==none
+}
+
+test "units that do not belong together" {
+	assert convert(0, "m", "m2")==none&&convert(0, "Hz", "s")==none
+	assert units.unit("ML")==none&&units.unit("")==none
+}

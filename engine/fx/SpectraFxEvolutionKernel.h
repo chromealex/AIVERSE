@@ -1,17 +1,16 @@
-// SpectraFX particle evolution kernel, C++ twin of the Metal/GLSL compute
-// kernel in SpectraFxComputeShaders.h (kSpectraFxComputeMetal / GLSL).
+// The step of the particles of the GPU on the CPU, where there are no compute shaders or where an asset asks for it.
 //
 // ONE authored emitter asset (fx/gpu/<name>.json) runs either on the GPU
 // compute kernel or, when compute is unavailable or the asset/host asks for
-// the CPU, on this function. Both paths receive the same CPU-generated seeds
+// the CPU, here. Both move a particle by the same module
+// (engine/compute/shaders/particle_move.fdg), get the same CPU-generated seeds
 // (SpectraFxGpuSpawnScheduler) and render through the same billboard
 // renderer, so CPU and GPU results agree within float tolerance
 // (tests/spectrafx_cpu_gpu_parity.mm checks this on a real Metal device).
-//
-// Keep this function and the shader strings in lockstep: every arithmetic
-// step below mirrors one line of cs_main, in the same order.
 #pragma once
-#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <span>
 #include "../render/Math3D.h"
 
 namespace nemi::fx {
@@ -26,35 +25,17 @@ struct SpectraFxEvolutionParams {
     float tangentRetention = 0.8f;
 };
 
-// positionAge = xyz position, w age; velocityLife = xyz velocity, w lifetime.
-// Returns true when the particle hit the ground plane during this step.
-// `remaining` receives the value the GPU writes into the position texture's
-// alpha channel: (life-age)/life clamped to 0..1, or 0 for dormant slots.
-inline bool spectraFxEvolveParticle(render::float4& a, render::float4& v,
-                                    const SpectraFxEvolutionParams& p,
-                                    float& remaining) {
-    bool hitGround = false;
-    if (v.w > 0.0f && a.w < v.w) {
-        float nx = (v.x + p.acceleration.x * p.dt) * p.damping;
-        float ny = (v.y + p.acceleration.y * p.dt) * p.damping;
-        float nz = (v.z + p.acceleration.z * p.dt) * p.damping;
-        a.x += nx * p.dt;
-        a.y += ny * p.dt;
-        a.z += nz * p.dt;
-        if (p.collideGround && a.y < p.groundHeight) {
-            a.y = p.groundHeight;
-            if (ny < 0.0f) {
-                hitGround = true;
-                ny = -ny * p.restitution;
-                nx *= p.tangentRetention;
-                nz *= p.tangentRetention;
-            }
-        }
-        a.w = std::min(a.w + p.dt, v.w);
-        v.x = nx; v.y = ny; v.z = nz;
-    }
-    remaining = v.w > 0.0f ? std::clamp((v.w - a.w) / v.w, 0.0f, 1.0f) : 0.0f;
-    return hitGround;
-}
+// A place is xyz and the age, a speed xyz and the lifetime. Gives how many particles hit the ground; their numbers go to `hits`, as
+// many as it has room for, and only those are counted.
+size_t spectraFxMoveParticles(std::span<render::float4> places, std::span<render::float4> speeds, const SpectraFxEvolutionParams& p,
+                              std::span<uint32_t> hits);
+
+// The living ones for the picture: places with the share of the life that is left, and their numbers; the farthest first if `forward`
+// is not 0. Both have room for all. Gives how many.
+size_t spectraFxDrawnParticles(std::span<const render::float4> places, std::span<const render::float4> speeds, render::float3 eye,
+                               render::float3 forward, std::span<uint32_t> order, std::span<render::float4> to);
+
+// One particle: true if it hit the ground. `remaining` is (life-age)/life, or 0 for a dormant slot.
+bool spectraFxEvolveParticle(render::float4& place, render::float4& speed, const SpectraFxEvolutionParams& p, float& remaining);
 
 } // namespace nemi::fx

@@ -1,0 +1,116 @@
+// Connections of the system under a gRPC client and its server: real sockets, with and without TLS (OpenSSL). Linux.
+use grpc
+use grpc_trials as trials
+use grpc_h2
+use grpc_talk as talk
+use grpc_web
+use lines
+use mock_grpc as mock
+use sockets
+use time
+use wire
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+// For localhost and 127.0.0.1, signed by itself. Only for tests (tests/grpc/TestCertificate.h).
+const CERTIFICATE = @"-----BEGIN CERTIFICATE-----
+MIIBmjCCAUGgAwIBAgIUUojJBwHiJQR1ZAniXGzEdUPY2jkwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTExMjEyMzAzMFoYDzIxMjYxMDE5
+MTIzMDMwWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAAQJD25kpMtZ6QvuzCOMNSCvYstI3qdAG+C3iVCuYH7W3lO3t/ZEWssw
+EfFqRwODL5N8kPzWMxmeow9pHAxTt8+Io28wbTAdBgNVHQ4EFgQUJMZZOcGhn+tf
+peidHrvNLpmmsHEwHwYDVR0jBBgwFoAUJMZZOcGhn+tfpeidHrvNLpmmsHEwDwYD
+VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
+zj0EAwIDRwAwRAIgXEeAq3vto1VW+P6OutHRBBQDz0L8fet+VOFRUO8+HCECIHNN
+2gAeOZ/o8/x0Iwt4Z30XZ59N/6c6j+fZdVlvVqZj
+-----END CERTIFICATE-----
+"
+const KEY = @"-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglHK8mr4qJVp8L7pv
+OMHJoScgLgmzrYvkPdf7ckIqQryhRANCAAQJD25kpMtZ6QvuzCOMNSCvYstI3qdA
+G+C3iVCuYH7W3lO3t/ZEWsswEfFqRwODL5N8kPzWMxmeow9pHAxTt8+I
+-----END PRIVATE KEY-----
+"
+
+fn _now() -> long { return time.monotonic()/1000000 }
+
+fn _take(server: mock.Server, listener: long, safe: bool, protocols: [str]) {
+	let from: [u8] = array(sockets.ADDRESS, 0)
+	while true {
+		let s = sockets.tcp_accept(listener, from)
+		if s<0 { return }
+		mock.take(server, lines.accepted(s, safe ? CERTIFICATE : "", KEY, protocols))
+	}
+}
+
+fn _rest(server: mock.Server, listener: long, safe: bool, protocols: [str]) {
+	_take(server, listener, safe, protocols)
+	time.sleep(1)
+}
+
+fn _field(over_http2, safe: bool, t: lines.Trust) -> trials.Field {
+	let refuse = [0]
+	let server = mock.server(over_http2, (c, m) => trials.serve(c, m, refuse))
+	let listener = sockets.tcp_listen(0, true)
+	let port = sockets.local_port(listener)
+	let protocols = [over_http2 ? "h2" : "http/1.1"]
+	return trials.Field {
+		server, reach: lines.reach(t, 10000), url: $"{safe ? "https://localhost" : "http://127.0.0.1"}:{port}", now: () => _now(),
+		rest: () => _rest(server, listener, safe, protocols), refuse,
+	}
+}
+
+fn _trust() -> lines.Trust {
+	let t = lines.system_trust()
+	t.roots = CERTIFICATE
+	return t
+}
+
+test "HTTP/2" { trials.all(_field(true, false, _trust()), false) }
+test "HTTP/2 with TLS" { trials.all(_field(true, true, _trust()), false) }
+test "gRPC-Web" { trials.all(_field(false, false, _trust()), false) }
+test "gRPC-Web with TLS" { trials.all(_field(false, true, _trust()), false) }
+test "the bridge" { trials.all(_field(false, false, _trust()), true) }
+test "the bridge with TLS" { trials.all(_field(false, true, _trust()), true) }
+
+test "gates and attempts" {
+	trials.gates(_field(true, false, _trust()))
+	trials.retries(_field(true, false, _trust()))
+}
+
+// The end of one call to a server that cannot be trusted or reached
+fn _refused(f: trials.Field) -> str {
+	let ch = grpc.open(grpc.config(f.now), trials.way(f, false), f.url)
+	let g = trials.got()
+	grpc.single(ch, "/nemi_test.Echo/Say", [], grpc.usual(), (s, m) => _end(g, s))
+	assert trials.until(f, ch, () => g.done)
+	assert g.status.code==talk.UNAVAILABLE
+	grpc.close(ch)
+	return g.status.why
+}
+
+fn _end(g: trials.Got, s: talk.Status) {
+	g.status = s
+	g.done = true
+}
+
+test "whom TLS refuses" {
+	for h2 in [true, false] {
+		assert contains(_refused(_field(h2, true, lines.system_trust())), "certificate")
+		let t = _trust()
+		t.name = "example.com"
+		assert contains(_refused(_field(h2, true, t)), "certificate")
+	}
+	// A server that has only HTTP/1.1
+	let web = _field(false, true, _trust())
+	let ch = grpc.open(grpc.config(web.now), t => grpc_h2.carrier(t, "x", web.reach), web.url)
+	let g = trials.got()
+	grpc.single(ch, "/x", [], grpc.usual(), (s, m) => _end(g, s))
+	assert trials.until(web, ch, () => g.done)
+	assert contains(g.status.why, "ALPN")
+	let f = _field(true, false, _trust())
+	f.url = "http://127.0.0.1:1"
+	assert _refused(f)=="connection refused or unreachable"
+}

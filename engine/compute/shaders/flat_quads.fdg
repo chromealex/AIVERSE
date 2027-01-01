@@ -1,0 +1,41 @@
+// Pictures with a tint, as cheap as can be: the loading screen (engine/splash/SplashScreen.h) and Spine
+// figures (engine/spine/SpineRender.h).
+// shaders.py: program splash = splash_vertex plain_fragment
+// shaders.py: program spine = spine_vertex spine_fragment
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) tint: vec4
+}
+
+struct Figure {
+	place: mat4
+	// x: the picture has its alpha in the colour, y: adds (no alpha), z: multiplies (white where it is clear)
+	options: vec4
+	tint: vec4
+}
+
+// target: width and height in pixels; the origin is at the top left.
+@vertex
+fn splash_vertex(@location(0) at: vec2, @location(1) uv: vec2, @location(2) tint: vec4, target_size: vec4) -> Corner {
+	return Corner { position: vec4(at.x/target_size.x*2.0-1.0, 1.0-at.y/target_size.y*2.0, 0.0, 1.0), uv: uv, tint: tint }
+}
+
+@fragment
+fn plain_fragment(corner: Corner, picture: texture2d, pixels: sampler) -> vec4 { return sample(picture, pixels, corner.uv)*corner.tint }
+
+@vertex
+fn spine_vertex(@location(0) at: vec2, @location(1) uv: vec2, @location(2) tint: vec4, figure: Figure) -> Corner {
+	return Corner { position: figure.place*vec4(at, 0.0, 1.0), uv: uv, tint: tint*figure.tint }
+}
+
+@fragment
+fn spine_fragment(corner: Corner, figure: Figure, picture: texture2d, pixels: sampler) -> vec4 {
+	var t = sample(picture, pixels, corner.uv)
+	if figure.options.x<0.5 { t = vec4(t.rgb*t.a, t.a) }
+	var c = t*vec4(corner.tint.rgb*corner.tint.a, corner.tint.a)
+	if figure.options.y>0.5 { c = vec4(c.rgb, 0.0) }
+	if figure.options.z>0.5 { c = vec4(c.rgb+(1.0-c.a), c.a) }
+	return c
+}

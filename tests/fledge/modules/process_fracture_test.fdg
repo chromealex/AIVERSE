@@ -1,0 +1,169 @@
+use archive as ar
+use ecs
+use ecs_world as world
+use fracture as fr
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as kept
+use game/pools
+use game/process_fracture as process
+use game/process_map as doc
+use fs
+use process as env
+use game_data as data
+use shatter
+
+fn _member(e: pools.Entity, anchored: bool) -> doc.Item! {
+	return doc.Item {entity:e,kind:"FractureMember",config:data.parse(anchored ? "{\"anchored\":true}" : "{\"anchored\":false}")?,links:{}}
+}
+fn _bond(e,a,b: pools.Entity) -> doc.Item! {
+	return doc.Item {entity:e,kind:"FractureBond",
+		config:data.parse("{\"strength\":100,\"damage\":0,\"enabled\":true}")?,links:{"first":a,"second":b}}
+}
+fn _items(p: [pools.Entity]) -> [doc.Item]! {
+	// Deliberate forward references. Preserve map order inside each pool.
+	return [_bond(p[3],p[0],p[1])?,_member(p[0],true)?,_member(p[1],false)?,_bond(p[4],p[1],p[2])?,_member(p[2],false)?]
+}
+fn _attach(m: run.Run,p: [pools.Entity],found:[fr.Structure],notes:bool) -> ! {
+	let s = process.bind(m,_items(p)?)?
+	if notes { for e in s.members.owner { world.put(s.falls,e,fr.no_note()) } }
+	push(found,s)
+}
+fn _match(found: [fr.Structure],notes: bool) -> setup.Played! {
+	return setup.begin_with(setup.Wish {
+		rules:"{\"types\":{\"piece\":{\"hp\":100}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+		map_:"{\"size\":[12,12],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"piece\",\"owner\":1,\"pos\":[1,1]},{\"type\":\"piece\",\"owner\":1,\"pos\":[2,1]},{\"type\":\"piece\",\"owner\":1,\"pos\":[3,1]},{\"type\":\"piece\",\"owner\":1,\"pos\":[4,1]},{\"type\":\"piece\",\"owner\":1,\"pos\":[5,1]}]}"
+		seed:42,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+		},(m,s,d,map_,p)=>_attach(m,p,found,notes))?
+}
+
+test "FRACTURE chain reproduces support loss, pending events, acknowledgment, repair and rollback" {
+	let found: [fr.Structure]=[]
+	let p=_match(found,true)?
+	let m=p.run
+	let s=found[0]
+	assert run.step(m)&&len(fr.pending(s))==0
+	let base=run.share_moment(m)
+	run.before_write(m)
+	world.changes(s.bonds,0)
+	s.bonds.data[0].damage=100
+	assert run.step(m)
+	let events=fr.pending(s)
+	assert !s.members.data[0].detached&&s.members.data[1].detached&&s.members.data[2].detached
+	assert len(events)==2&&events[0].tick==1&&events[1].tick==1
+	assert ecs.same(events[0].who,pools.in_world(p.placed[1]))&&ecs.same(events[1].who,pools.in_world(p.placed[2]))
+	// FNV-1a on FRACTURE, packed entity and the 32-bit tick.
+	assert events[0].key==0x64be1cc6c5f9ad39&&events[1].key==0xd9a15e189531c0ee
+	let sum=run.checksum(m)
+	assert !fr.told(s,fr.Event {who:events[0].who,key:events[0].key+1,tick:1})
+	assert fr.told(s,events[0])&&!fr.told(s,events[0])
+	assert run.step(m)&&len(fr.pending(s))==1
+	let saved=run.write(m)
+	let other: [fr.Structure]=[]
+	let second=_match(other,true)?
+	assert run.read(second.run,saved)==""&&run.checksum(second.run)==run.checksum(m)
+	assert len(fr.pending(other[0]))==1
+	assert !fr.mended(s,events[0],1)
+	world.changes(s.bonds,0)
+	s.bonds.data[0].damage=0
+	assert fr.mended(s,events[0],3)&&!fr.told(s,events[0])
+	run.go_back(m,base)
+	assert len(fr.pending(s))==0&&!s.members.data[1].detached&&s.bonds.data[0].damage==0
+	world.changes(s.bonds,0)
+	s.bonds.data[0].damage=100
+	assert run.step(m)&&run.checksum(m)==sum
+}
+
+test "FRACTURE uses portable v1 payloads and an authored member has no automatic collapse note" {
+	let found: [fr.Structure]=[]
+	let p=_match(found,false)?
+	let s=found[0]
+	let parts=p.run.project_parts.all
+	assert len(parts)==3
+	for part in parts {assert part.kind==kept.COMPONENT&&part.version==1}
+	let bond=kept._chunk(parts[0])
+	let collapse=kept._chunk(parts[1])
+	let members=kept._chunk(parts[2])
+	assert bond.id=="fracture.bond"&&len(bond.bytes)==4+2*(8+8+8+8+8+1)
+	assert collapse.id=="fracture.collapse"&&len(collapse.bytes)==4
+	assert members.id=="fracture.member"&&len(members.bytes)==4+3*(8+3)
+	let a=ar.reader(bond.bytes)
+	assert ar.wide(a,0,4)==2
+	for i in 0..2 {
+		for k in [3+i,i,i+1] {assert ar.unsigned(a,0)==pools.packed(p.placed[k])}
+		assert ar.wide(a,0,8)==100&&ar.wide(a,0,8)==0&&ar.flag(a,false)
+	}
+	world.changes(s.members,0)
+	s.members.data[0].broken=true
+	assert run.step(p.run)&&len(fr.pending(s))==0
+	for v in s.members.data {assert v.detached}
+}
+
+test "FRACTURE does not rebind a joint to a recycled member" {
+	let found:[fr.Structure]=[]
+	let p=_match(found,false)?
+	let s=found[0]
+	assert run.step(p.run)
+	let mid=p.placed[1]
+	game.destroy(p.g,mid)
+	let fresh=game.create(p.g)
+	assert fresh.index==mid.index&&fresh.gen!=mid.gen
+	world.put(s.members,pools.in_world(fresh),shatter.ShatterMember {anchored:true,broken:false,detached:false})
+	assert run.step(p.run)
+	assert !s.members.data[world.row(s.members,pools.in_world(fresh))].detached
+	assert s.members.data[world.row(s.members,pools.in_world(p.placed[2]))].detached
+}
+
+test "FRACTURE is opt-in and rejects malformed links before registration" {
+	let m=run.new_run(1,20,0,false,run.Role.Offline)
+	let p=map(range(0,5),i=>game.create(m.g))
+	process.install(m,[doc.Item {entity:p[0],kind:"EchoZone",config:data.new_object(),links:{}}])?
+	assert len(m.systems)==0&&len(m.parts.all)==0
+	for mode in 0..5 {
+		let items=_items(p)?
+		if mode==0 {items[0].links["first"]=p[4]}
+		if mode==1 {items[0].links["first"]=p[1]}
+		if mode==2 {push(items,items[1])}
+		if mode==3 {data.put(items[0].config,"damage",data.number_of(101))}
+		if mode==4 {items[0].links["first"]=pools.Entity {index:p[0].index,gen:1}}
+		if let _=process.install(m,items) {assert false} else why {assert starts_with(why,"World Processes")}
+		assert len(m.systems)==0&&len(m.parts.all)==0
+	}
+	let disabled=doc.Item {entity:p[0],kind:"FractureBond",config:data.parse("{\"enabled\":false,\"strength\":1,\"damage\":0}")?,links:{}}
+	process.install(m,[disabled])?
+	assert len(m.parts.all)==3&&len(m.systems)==1&&m.systems[0].name=="fracture.support"
+}
+
+test "FRACTURE consumes the original planet map plan without installing any other owner" {
+	let path=(env.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/maps/planet.json"
+	let map_=data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let m=run.new_run(1,20,0,false,run.Role.Offline)
+	let placed=map(data.member(map_,"entities").items,x=>game.create(m.g))
+	let plan=doc.prepare(m.g.living,map_,data.new_object(),placed,(e,k)=>false)?
+	let s=process.bind(m,plan.items)?
+	assert len(s.members.owner)==2&&len(s.bonds.owner)==1&&len(s.falls.owner)==0
+	assert s.members.data[0].anchored&&!s.members.data[1].anchored
+	let b=s.bonds.data[0]
+	assert b.enabled&&b.strength==100&&b.damage==0&&ecs.same(b.first,s.members.owner[0])&&ecs.same(b.second,s.members.owner[1])
+	assert len(m.systems)==1&&len(m.parts.all)==3
+	assert fr.advance(s,0)&&!s.members.data[1].detached
+	if let _=process.install(m,plan.items) {assert false} else why {assert contains(why,"duplicate")}
+}
+
+test "FRACTURE rejects malformed saved damage, invalid delivery and a zero key on a pending collapse" {
+	let b=ar.writer()
+	var bond=fr.no_bond()
+	bond.damage=2
+	fr._bond(b,bond)
+	let bad=ar.reader(b.data)
+	fr._bond(bad,fr.no_bond())
+	assert !bad.ok
+	for mode in [1,3] {
+		let bytes=ar.writer()
+		fr.note(bytes,shatter.ShatterNote {key:0,tick:1,delivery:mode})
+		let a=ar.reader(bytes.data)
+		fr.note(a,fr.no_note())
+		assert !a.ok
+	}
+}

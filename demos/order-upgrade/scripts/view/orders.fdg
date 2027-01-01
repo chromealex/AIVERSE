@@ -1,0 +1,24 @@
+use ui
+use view
+
+struct State { labels: bool }
+
+fn start() -> State {
+	view.listen("order")
+	view.listen("ui.toggle_labels")
+	ui.text("label_action", "Hide order labels")
+	ui.open("courtyard")
+	return State { labels: true }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	if event=="order" {
+		if s.labels { view.notice("Order: "+view.text("kind")) }
+		return false
+	}
+	s.labels = !s.labels
+	var action = "Show order labels"
+	if s.labels { action = "Hide order labels" }
+	ui.text("label_action", action)
+	return false
+}

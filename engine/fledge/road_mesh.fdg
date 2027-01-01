@@ -1,0 +1,493 @@
+// What the roads of a map are drawn from: triangles by material and part of the map, pictures laid on the ground, puddles
+// and things that stand there. This part holds the lists and measures; road_strips.fdg goes along the roads,
+// road_marks.fdg and road_wear.fdg paint them, road_boxes.fdg makes junctions. x and z are cells of the map, y is up.
+
+use math
+use road_net
+use vectors
+
+// Materials, as RoadView::Mat. The first seven are also the surfaces of roads.
+const ASPHALT = 0
+const CONCRETE = 1
+const COBBLE = 2
+const PAVING = 3
+const GRAVEL = 4
+const DIRT = 5
+const GRASS = 6
+const CURB = 7
+const METAL = 10
+const WOOD = 11
+const LEAVES = 12
+const BARK = 13
+const GLOW = 14
+const BRIDGE = 16
+const HEDGE = 17
+const DARK = 18
+const RED = 19
+const AMBER = 20
+const GREEN = 21
+const SIGN = 22
+const GLASS = 23
+const WORN = 24
+// From here on a carriageway with its lines: the number of an item of Mesh.paints.
+const PAINTED = 100
+
+// How far a surface is above the ground, so that both are never at one depth.
+const LIFT: f32 = 0.025
+// Metres of a road that a painted carriageway repeats after, and those of a verge.
+const PAINT_LONG: f32 = 12.0
+const VERGE_LONG: f32 = 6.0
+
+// The strips of the picture that road_paint.verges makes.
+const SLOT_WEAR = 3
+const SLOT_TRACK = 4
+const SLOT_DIRT = 5
+const SLOT_FILM = 6
+const SLOT_PUDDLE = 7
+const SLOT_PATCH = 8
+const SLOT_CRACK = 9
+const SLOTS: f32 = 10.0
+
+fn flat_length(x, z: f32) -> f32 = math.sqrt(x*x+z*z)
+
+// Without a bend at the ends.
+fn ease(u: f32) -> f32 = u*u*(3.0-2.0*u)
+
+fn within(x: f32) -> f32 = math.clamp(x, 0.0, 1.0)
+
+// From 0 to 1 where x goes from 0 to 1, level outside.
+fn step(x: f32) -> f32 = ease(within(x))
+
+// What lies beyond the carriageway on one side of a kind of road. `curb` and `barrier` are as in RoadCurb and RoadBarrier.
+struct Side {
+	curb, barrier, shoulder_mat, walk_mat: int
+	high, shoulder, walk, barrier_high: f32 // the height of the sidewalk and that of the barrier in metres
+	steps: [f32] // from the centre line: 0, the median, the carriageway, the sidewalk
+}
+
+// Something that stands along a road again and again: a shape of road_shapes.fdg or a model of the game.
+struct Thing {
+	shape, model: str
+	side: int // -1 left, 1 right, 0 both, 2 on the median
+	spacing, phase, offset, scale: f32
+	on_bridges: bool
+}
+
+struct Kind {
+	forward, backward: [road_net.Lane[f32]]
+	sides: [Side] // left, right
+	median, wear, margin: f32 // margin: how far the picture of the carriageway goes past it
+	surface, median_mat, median_barrier: int
+	lines, crossings, painted, driven, median_curb: bool // lines: any are drawn
+	things: [Thing]
+}
+
+fn unpaved(k: Kind) -> bool = k.surface>=GRAVEL
+
+fn lanes(k: Kind, dir: int) -> [road_net.Lane[f32]] {
+	return dir>0 ? k.forward : k.backward
+}
+
+// The lanes that sizes of the whole road come from.
+fn main_lanes(k: Kind) -> [road_net.Lane[f32]] {
+	return len(k.forward)==0 ? k.backward : k.forward
+}
+
+fn side(k: Kind, dir: int) -> Side {
+	return k.sides[dir>0 ? 1 : 0]
+}
+
+// From the centre line to the edge of the carriageway.
+fn reach(k: Kind, dir: int) -> f32 {
+	return side(k, dir).steps[2]
+}
+
+fn wide(k: Kind) -> f32 = reach(k, 1)+reach(k, -1)
+
+// No curb and no sidewalk: the road ends in a verge that blends into the ground.
+fn soft(s: Side) -> bool {
+	return (s.curb==0||s.curb==4)&&s.walk==0.0
+}
+
+// The material of the verge of such a side.
+fn verge_mat(k: Kind, s: Side) -> int {
+	return s.shoulder>0.0 ? s.shoulder_mat : k.surface==ASPHALT ? GRAVEL : k.surface
+}
+
+struct Road {
+	id, kind, dir, a, b: int // dir: -1 when it goes against its kind; a, b: which nodes
+	points: [road_net.Sample[f32]]
+	long: f32
+	trims: [f32]
+	gaps: [[road_net.Gap[f32]]] // left, right
+	spans: [road_net.Span[f32]]
+	bays: [road_net.PlacedBay[f32]]
+	entrances: [road_net.PlacedEntrance[f32]]
+	wear: [f32]
+	into: [int]
+	worn: [bool]
+	bridge: bool // the engine's generator of bridges makes what is under and over its spans
+}
+
+struct Part {
+	mat: int
+	numbers: [f32] // of each corner: the place, the normal, u, v
+	tints: [u32] // empty: white
+}
+
+// A square of the map, or all of it.
+struct Chunk {
+	parts: [Part]
+}
+
+// Rectangles laid on the ground: five numbers and a colour for each of four corners.
+struct Paper {
+	numbers: [f32]
+	colors: [u32]
+}
+
+struct Placed {
+	shape, model: str
+	x, z, at: vectors.Vec // where the axes of the shape go, with its scale; y goes up by `tall`
+	tall: f32
+}
+
+struct Mesh {
+	kinds: [Kind]
+	roads: [Road]
+	boxes: [road_net.Junction[f32]]
+	at_node: [int]
+	cuts: [road_net.Cut[f32]]
+	cell, metre, tile: f32 // metres of a cell, what a metre measures, u and v of a cell for pictures of 4 metres
+	ground: fn(f32, f32) -> f32
+	bridge: fn(int, f32, f32, f32) -> [f32]
+	has_ground, signals, single: bool
+	bare: bool // nothing drives or walks on what is made now
+	chunks: {long: Chunk}
+	marks, verges, film: Paper
+	puddles, surface: [f32] // surface: triangles that wheels and feet stand on
+	placed: [Placed]
+	paints: [int] // kind and variant of each painted carriageway; -2 and the width is an entrance
+}
+
+fn ground(m: Mesh, x, z: f32) -> f32 {
+	let height = m.ground
+	return m.has_ground ? height(x, z) : 0.0
+}
+
+fn chunk_key(x, z: f32) -> long {
+	return long(math.floor(x/32.0))<<32^long(math.floor(z/32.0))&0xffffffff
+}
+
+fn _part(m: Mesh, at: vectors.Vec, mat: int) -> Part {
+	return part_of(m, m.single ? 0 : chunk_key(at.x, at.z), mat)
+}
+
+fn part_of(m: Mesh, key: long, mat: int) -> Part {
+	if !has(m.chunks, key) { m.chunks[key] = Chunk { parts: [] } }
+	let parts = m.chunks[key].parts
+	for p in parts {
+		if p.mat==mat { return p }
+	}
+	let fresh = Part { mat: mat, numbers: [], tints: [] }
+	push(parts, fresh)
+	return fresh
+}
+
+fn corner(p: Part, at, normal: vectors.Vec, t: vectors.Uv) {
+	for v in [at, normal] {
+		push(p.numbers, v.x)
+		push(p.numbers, v.y)
+		push(p.numbers, v.z)
+	}
+	push(p.numbers, t.u)
+	push(p.numbers, t.v)
+}
+
+const _LOW: u64 = 0xffffffff
+
+fn _grid(x, z: int) -> f32 {
+	let a = u64(long(x)*374761393+long(z)*668265263&0xffffffff)
+	let b = (a^a>>13)*1274126177&_LOW
+	return f32(int((b^b>>16)&0xffff))/65535.0
+}
+
+fn _cloud(x, z: f32) -> f32 {
+	let x0 = int(math.floor(x))
+	let z0 = int(math.floor(z))
+	let u = ease(x-f32(x0))
+	let v = ease(z-f32(z0))
+	let a = _grid(x0, z0)
+	let b = _grid(x0, z0+1)
+	let near = a+(_grid(x0+1, z0)-a)*u
+	let far = b+(_grid(x0+1, z0+1)-b)*u
+	return near+(far-near)*v
+}
+
+// Asphalt is newer here and older there, over tens of metres.
+fn _tint(x, z: f32) -> long {
+	let n = _cloud(x/9.0, z/9.0)*0.65+_cloud(x/3.5+17.0, z/3.5+5.0)*0.35
+	let c = long(within(0.86+0.24*n)*255.0+0.5)
+	return c|c<<8|min(255, c+3)<<16|0xff000000
+}
+
+fn _stands(mat: int) -> bool {
+	return !(mat>=METAL&&mat<=GLOW)&&!(mat>=HEDGE&&mat<=GLASS)
+}
+
+// Turned so that its normal looks to the side of `out`.
+fn triangle(m: Mesh, mat: int, a, b, c: vectors.Vec, ta, tb, tc: vectors.Uv, out: vectors.Vec) {
+	let across = vectors.cross(b-a, c-a)
+	let area = vectors.dot(across, across)
+	if !(area>=1e-14&&area<1e38) { return }
+	let turned = vectors.dot(across, out)<0.0
+	let normal = vectors.unit(turned ? across*(-1.0) : across)
+	let second = turned ? c : b
+	let third = turned ? b : c
+	if !m.bare&&normal.y>0.3&&_stands(mat) {
+		for v in [a, second, third] {
+			push(m.surface, v.x)
+			push(m.surface, v.y)
+			push(m.surface, v.z)
+		}
+	}
+	let p = _part(m, a, mat)
+	corner(p, a, normal, ta)
+	corner(p, second, normal, turned ? tc : tb)
+	corner(p, third, normal, turned ? tb : tc)
+	if mat==ASPHALT||mat>=WORN {
+		for v in [a, second, third] { push(p.tints, _tint(v.x, v.z)) }
+	}
+}
+
+fn quad(m: Mesh, mat: int, a, b, c, d: vectors.Vec, ta, tb, tc, td: vectors.Uv, out: vectors.Vec) {
+	triangle(m, mat, a, b, c, ta, tb, tc, out)
+	triangle(m, mat, a, c, d, ta, tc, td, out)
+}
+
+// With a whole picture on it.
+fn sheet(m: Mesh, mat: int, a, b, c, d, out: vectors.Vec) {
+	quad(m, mat, a, b, c, d, vectors.uv(0.0, 0.0), vectors.uv(1.0, 0.0), vectors.uv(1.0, 1.0), vectors.uv(0.0, 1.0), out)
+}
+
+// The picture lies on the map and does not turn with the road.
+fn laid(m: Mesh, a: vectors.Vec, tile: f32) -> vectors.Uv = vectors.uv(a.x*tile, a.z*tile)
+
+fn laid_quad(m: Mesh, mat: int, a, b, c, d: vectors.Vec) {
+	quad(m, mat, a, b, c, d, laid(m, a, m.tile), laid(m, b, m.tile), laid(m, c, m.tile), laid(m, d, m.tile), vectors.up(1.0))
+}
+
+// From the middle, half of it along each axis. Nothing stands on boxes.
+fn box(m: Mesh, mat: int, c, x, y, z: vectors.Vec) {
+	let was = m.bare
+	m.bare = true
+	let back = c-z
+	let front = c+z
+	let p = [back-x-y, back+x-y, back+x+y, back-x+y, front-x-y, front+x-y, front+x+y, front-x+y]
+	sheet(m, mat, p[4], p[5], p[6], p[7], z)
+	sheet(m, mat, p[0], p[1], p[2], p[3], z*(-1.0))
+	sheet(m, mat, p[1], p[2], p[6], p[5], x)
+	sheet(m, mat, p[0], p[3], p[7], p[4], x*(-1.0))
+	sheet(m, mat, p[3], p[2], p[6], p[7], y)
+	sheet(m, mat, p[0], p[1], p[5], p[4], y*(-1.0))
+	m.bare = was
+}
+
+// On the face of a curb: u goes up, v along the road, so the stones go on from road to road.
+fn curb_uv(m: Mesh, along, high: f32) -> vectors.Uv = vectors.uv(high*m.tile, along*m.tile)
+
+fn curb_top(m: Mesh) -> f32 = 0.15*m.metre
+
+// The painted carriageway of a kind, or -1.
+fn paint(m: Mesh, kind, variant: int) -> int {
+	if kind>=0&&!m.kinds[kind].painted { return -1 }
+	var i = 0
+	while i<len(m.paints) {
+		if m.paints[i]==kind&&m.paints[i+1]==variant { return PAINTED+i/2 }
+		i += 2
+	}
+	push(m.paints, kind)
+	push(m.paints, variant)
+	return PAINTED+i/2
+}
+
+// Paper.
+
+fn _dab(p: Paper, at: vectors.Vec, lift, u, v: f32, color: long) {
+	push(p.numbers, at.x)
+	push(p.numbers, at.y+lift)
+	push(p.numbers, at.z)
+	push(p.numbers, u)
+	push(p.numbers, v)
+	push(p.colors, color)
+}
+
+// The ends of a strip across a road: far left, far right, near right, near left, each end with its v and colour.
+fn ribbon(p: Paper, fl, fr, nr, nl: vectors.Vec, lift, u0, u1, far, near: f32, far_color, near_color: long) {
+	_dab(p, fl, lift, u0, far, far_color)
+	_dab(p, fr, lift, u1, far, far_color)
+	_dab(p, nr, lift, u1, near, near_color)
+	_dab(p, nl, lift, u0, near, near_color)
+}
+
+// Where a strip of the picture of the verges starts, and where it ends for `last`.
+fn slot(n: int, last: bool, edge: f32) -> f32 {
+	return last ? f32(n+1)/SLOTS-edge : f32(n)/SLOTS+edge
+}
+
+fn slot_ribbon(m: Mesh, n: int, fl, fr, nr, nl: vectors.Vec, lift, far, near: f32, far_color, near_color: long) {
+	ribbon(m.verges, fl, fr, nr, nl, lift, slot(n, false, 0.002), slot(n, true, 0.002), far, near, far_color, near_color)
+}
+
+fn _byte(x: f32) -> long = long(within(x)*255.0+0.5)
+
+fn color(r, g, b, a: f32) -> long {
+	return _byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24
+}
+
+fn faded(rgb: long, alpha: f32) -> long = rgb|_byte(alpha)<<24
+
+// A driven surface once more, for the film of water when it rains.
+fn wet(m: Mesh, a, b, c, d: vectors.Vec, dirt: bool) {
+	let tone: long = dirt ? 0xff1d2a3a : 0xff403a36
+	ribbon(m.film, a, b, c, d, 0.0012, slot(SLOT_FILM, false, 0.01), slot(SLOT_FILM, true, 0.01), 0.1, 0.9, tone, tone)
+}
+
+// Along roads.
+
+// A place on the centre line: the direction, what is to the right, how far along, the height above the ground in metres.
+value struct Point {
+	c, t, n: vectors.Vec
+	s, e: f32
+	ground: bool
+}
+
+fn _mix(a, b, t: f32) -> f32 = a+(b-a)*t
+
+fn _point(m: Mesh, a, b: road_net.Sample[f32], k, s: f32) -> Point {
+	let x = _mix(a.p.x, b.p.x, k)
+	let z = _mix(a.p.y, b.p.y, k)
+	let e = _mix(a.e, b.e, k)
+	let t = vectors.unit(vectors.vec(_mix(a.t.x, b.t.x, k), 0.0, _mix(a.t.y, b.t.y, k)))
+	let low = abs(e)<0.05
+	let y = low ? ground(m, x, z) : _mix(a.y, b.y, k)*m.metre
+	return Point { c: vectors.vec(x, y+LIFT, z), t: t, n: vectors.vec(-t.z, 0.0, t.x), s: s, e: e, ground: low }
+}
+
+fn sample(m: Mesh, r: Road, s: f32) -> Point {
+	let list = r.points
+	var low = 0
+	var high = len(list)-1
+	if s<=list[low].s { return _point(m, list[low], list[low], 0.0, s) }
+	if s>=list[high].s { return _point(m, list[high], list[high], 0.0, s) }
+	while high-low>1 {
+		let mid = (low+high)/2
+		if list[mid].s<=s { low = mid } else { high = mid }
+	}
+	let gap = list[high].s-list[low].s
+	return _point(m, list[low], list[high], gap>0.0 ? (s-list[low].s)/gap : 0.0, s)
+}
+
+// `off` to the right of a place, `high` metres above the road.
+fn at(m: Mesh, p: Point, off, high: f32) -> vectors.Vec {
+	let x = p.c.x+p.n.x*off
+	let z = p.c.z+p.n.z*off
+	return vectors.vec(x, (p.ground ? ground(m, x, z)+LIFT : p.c.y)+high*m.metre, z)
+}
+
+// How much of the road that this one goes on as is there already, from 0 to 1 at that end.
+fn blend(r: Road, end: int, s: f32) -> f32 {
+	if !(r.wear[end]>0.0)||r.into[end]<0 { return 0.0 }
+	let d = end==0 ? s : r.long-s
+	return d<r.wear[end] ? ease(1.0-d/r.wear[end]) : 0.0
+}
+
+// Where a point of the cross-section goes as the road narrows into another one: the median to its median, edges to its edges.
+fn narrowed(m: Mesh, r: Road, off, s: f32) -> f32 {
+	var out = off
+	for end in 0..2 {
+		let u = blend(r, end, s)
+		if u<=0.0 { continue }
+		let dir = off<0.0 ? -1 : 1
+		let a = side(m.kinds[r.kind], dir*r.dir).steps
+		let b = side(m.kinds[r.into[end]], dir).steps
+		let x = abs(off)
+		var y = b[3]+(x-a[3])
+		for i in 0..3 {
+			if x<=a[i+1]+0.00001 {
+				let gap = a[i+1]-a[i]
+				y = gap>0.00001 ? b[i]+(b[i+1]-b[i])*(x-a[i])/gap : b[i+1]
+				break
+			}
+		}
+		out = off+(f32(dir)*y-off)*u
+	}
+	return out
+}
+
+fn in_gaps(list: [road_net.Gap[f32]], s: f32) -> bool {
+	for g in list {
+		if s>=g.from&&s<=g.to { return true }
+	}
+	return false
+}
+
+fn in_bay(r: Road, side: int, s: f32) -> bool {
+	for b in r.bays {
+		if !b.in_lane&&b.side==side&&s>=b.s0&&s<=b.s3 { return true }
+	}
+	return false
+}
+
+// How far a bay moves the curb there.
+fn bay_wide(r: Road, side: int, s: f32) -> f32 {
+	var out: f32 = 0.0
+	for b in r.bays {
+		if b.side!=side||s<=b.s0||s>=b.s3 { continue }
+		let k = s<b.s1 ? (s-b.s0)/(b.s1-b.s0) : s>b.s2 ? (b.s3-s)/(b.s3-b.s2) : 1.0
+		out = max(out, b.width*ease(k))
+	}
+	return out
+}
+
+fn at_entrance(r: Road, side: int, s, margin: f32) -> bool {
+	for d in r.entrances {
+		if (side==0||d.side==side)&&abs(s-d.s)<=d.half+d.flare+margin { return true }
+	}
+	return false
+}
+
+// The junction at an end, or -1.
+fn box_at(m: Mesh, r: Road, end: int) -> int {
+	let node = end==0 ? r.a : r.b
+	return node>=0 ? m.at_node[node] : -1
+}
+
+fn _signal(m: Mesh, r: Road, end: int) -> bool {
+	let i = box_at(m, r, end)
+	return i>=0&&m.boxes[i].signal&&!m.boxes[i].split
+}
+
+// Only the first end of a road that is too short for two has a crossing.
+fn crossed(m: Mesh, r: Road, end: int) -> bool {
+	if !_signal(m, r, end) { return false }
+	return !(end==1&&_signal(m, r, 0)&&r.long-r.trims[0]-r.trims[1]<9.6*m.metre)
+}
+
+// Numbers that look random and are the same in every run.
+
+fn seed(id, times, more: int) -> u64 {
+	return u64(long(id)*long(times)+long(more)&0xffffffff)
+}
+
+fn chance(a: u64, b: int) -> f32 {
+	let low = a&_LOW
+	var h = low*0x9E3779B1&_LOW
+	h = h^(u64(b)+0x7F4A7C15+(low<<6)+(low>>2)&_LOW)
+	h = h^h>>15
+	h = h*0x2C1B3C6D&_LOW
+	h = h^h>>12
+	h = h*0x297A2D39&_LOW
+	h = h^h>>15
+	return f32(int(h&0xffffff))/16777216.0
+}

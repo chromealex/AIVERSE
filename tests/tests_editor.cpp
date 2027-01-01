@@ -1475,44 +1475,45 @@ TEST(script_command_card_false_hides_the_button) {
 #include "tools/branding/BrandImage.h"
 TEST(game_wizard_plan_picks_a_template_by_the_idea) {
     using namespace nemi::editor;
-    WizardSpec s;
-    s.title = "T";
-    auto pick = [&](const std::string& idea) { s.idea = idea; return planGame(NEMI_SOURCE_DIR, s).getStr("template"); };
+    Json s = wizardAnswers(Json::object());
+    const auto say = [&s](const char* name, const std::string& text) { s.set(name, Json::string(text)); };
+    say("title", "T");
+    auto pick = [&](const std::string& idea) { say("idea", idea); return planGame(NEMI_SOURCE_DIR, s).getStr("template"); };
     const std::string shroom = pick("Грибы захватывают деревни, отправка процента войск");
     CHECK(shroom == "mushrooms" || shroom == "shroomwars" || shroom == "sporelanes" || shroom == "spellbunkers");
     CHECK(pick("StarCraft: три расы в космосе") == "starfall");
     CHECK(pick("Zombie hordes attack the colony, survive the waves") == "lastcolony");
     CHECK(pick("") == pick(""));                                   // the same answers make the same game
     // an idea with no template word still gets a safe template, but is not reported as missing
-    s.idea = "zzqx vvbk";
+    say("idea", "zzqx vvbk");
     Json unmatched = planGame(NEMI_SOURCE_DIR, s);
     const std::string safe = unmatched.getStr("template");
     CHECK(safe == "skirmish" || safe == "mushrooms" || safe == "ironfront" || safe == "starfall");
     CHECK(unmatched.getStr("reason") == "в идее нет слов ни одного шаблона: мастер выбрал сам");
     CHECK(unmatched.getStr("fit") == "none" && unmatched.getStr("warning").find("каркас") != std::string::npos);   // #443
-    s.idea = "Zombie hordes attack the colony, survive the waves";
+    say("idea", "Zombie hordes attack the colony, survive the waves");
     CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("warning").empty());
-    s.idea = "  ";
+    say("idea", "  ");
     CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("reason") == "идея не задана: мастер выбрал сам");
-    s.idea.clear();
-    s.orientation = "portrait";
+    say("idea", "");
+    say("orientation", "portrait");
     const std::string portrait = planGame(NEMI_SOURCE_DIR, s).getStr("template");
     CHECK(portrait == "borderrush" || portrait == "laneclash");
-    s.genre = "laneclash";
+    say("genre", "laneclash");
     Json p = planGame(NEMI_SOURCE_DIR, s);
     CHECK(p.getStr("template") == "laneclash" && p.getStr("tutorialArchetype") == "autobuild");
     CHECK(p.getStr("fit") == "chosen" && p.getStr("warning").empty());
-    s.genre = "mushrooms";
+    say("genre", "mushrooms");
     CHECK(planGame(NEMI_SOURCE_DIR, s).getStr("tutorialArchetype") == "garrison");
-    s.genre = "nope";
+    say("genre", "nope");
     bool threw = false;
     try { planGame(NEMI_SOURCE_DIR, s); } catch (const std::exception&) { threw = true; }
     CHECK(threw);
     // the spec survives JSON (the .rtsproj keeps it)
-    s.genre = "skirmish"; s.levels = 5; s.features = {"economy", "base"}; s.ads = true;
-    WizardSpec back = WizardSpec::fromJson(s.toJson());
-    CHECK(back.genre == "skirmish" && back.levels == 5 && back.features.size() == 2 && back.ads && back.orientation == "portrait");
-    CHECK(WizardSpec::fromJson(Json::parse(R"({"levels": 999})")).levels == 40);
+    say("genre", "skirmish"); s.set("levels", Json::number(int64_t(5))); s.set("features", Json::parse(R"(["economy", "base"])")); s.set("ads", Json::fromBool(true));
+    const Json back = wizardAnswers(s);
+    CHECK(back.getStr("genre") == "skirmish" && back.getInt("levels") == 5 && back["features"].size() == 2 && back.getBool("ads") && back.getStr("orientation") == "portrait");
+    CHECK(wizardAnswers(Json::parse(R"({"levels": 999})")).getInt("levels") == 40);
     Json cat = wizardCatalog(NEMI_SOURCE_DIR);
     CHECK(cat["templates"].size() >= 10 && cat["features"].size() > 5 && cat["defaults"].getStr("tutorial") == "both");
 }
@@ -1531,20 +1532,21 @@ TEST(game_wizard_makes_a_playable_project) {
     { std::ofstream f(art / "gdd.md"); f << "Рыцари строят замок и добывают золото.\n"; }
     Workspace ws;
     ws.engineDir = NEMI_SOURCE_DIR;
-    WizardSpec s;
-    s.title = "Wizard Test";
-    s.location = (home.dir / "Projects").string();
-    s.artDir = art.string();
-    s.genre = "skirmish";
-    s.levels = 2;
-    s.ads = true;
-    s.purchases = true;
-    s.idea = "X";                                                  // bytes 300 and 400 fall inside two-byte letters
-    for (int i = 0; i < 250; ++i) s.idea += "я";
+    Json s = wizardAnswers(Json::object());
+    const auto say = [&s](const char* name, const std::string& text) { s.set(name, Json::string(text)); };
+    say("title", "Wizard Test");
+    say("location", (home.dir / "Projects").string());
+    say("artDir", art.string());
+    say("genre", "skirmish");
+    s.set("levels", Json::number(int64_t(2)));
+    for (const char* name : {"ads", "purchases"}) s.set(name, Json::fromBool(true));
+    std::string idea = "X";                                                 // bytes 300 and 400 fall inside two-byte letters
+    for (int i = 0; i < 250; ++i) idea += "я";
+    say("idea", idea);
     GameMaker maker(ws, s);
     int steps = 0;
     while (maker.step()) ++steps;
-    const Json& r = maker.report();
+    const Json r = maker.report();
     CHECK(r.getBool("ok"));
     CHECK(steps > 10 && maker.done() && !maker.failed());
     const fs::path dir = maker.projectDir();
@@ -1558,19 +1560,19 @@ TEST(game_wizard_makes_a_playable_project) {
     CHECK(m.getStr("name") == "Wizard Test" && m["store"]["products"].size() == 3 && m["ads"].isObject() && m["plugins"].has("mock-ads"));
     CHECK(m["icons"].getStr("default") == "branding/wiz_icon.png" && m["splash"].getStr("image") == "content/art/key_art.png");
     // the idea is cut by whole UTF-8 characters, never inside one
-    CHECK(m.getStr("description") == s.idea.substr(0, 299));
-    CHECK(slurp(dir / "WIZARD.md").find("Идея игры: " + s.idea.substr(0, 399) + ". ") != std::string::npos);
+    CHECK(m.getStr("description") == idea.substr(0, 299));
+    CHECK(slurp(dir / "WIZARD.md").find("Идея игры: " + idea.substr(0, 399) + ". ") != std::string::npos);
     Json lv = Json::parseFile((dir / "maps/wiz_level_1.json").string());
     CHECK(lv["generate"].getStr("preset") == "classic" && lv["generate"].getStr("template") == "maps/valley.json");
     // the tutorial: steps from the rules, its scripts, hidden panel commands
     const std::string steps_ = slurp(dir / "scripts/wizard/tutorial_steps.lua");
     CHECK(steps_.find("id = \"gather\"") != std::string::npos && steps_.find("param = \"barracks\"") != std::string::npos);
     Json tm = Json::parseFile((dir / "maps/wiz_tutorial.json").string());
-    CHECK(tm["scripts"][0].str() == "scripts/wizard/tutorial.lua" && tm["viewScripts"][0].str() == "scripts/view/wizard/tutorial_view.lua");
+    CHECK(tm["scripts"][0].str() == "scripts/wizard/tutorial.lua" && tm["viewScripts"][0].str() == "scripts/view/wizard/tutorial_view.fdg");
     Json rules = Json::parseFile((dir / "rules.json").string());
     CHECK(!rules["commands"]["wiz_tut_next"].getBool("card", true));
     bool hints = false, bonus = false;
-    for (auto& v : rules["viewScripts"].items()) hints |= v.str() == "scripts/view/wizard/hints.lua";
+    for (auto& v : rules["viewScripts"].items()) hints |= v.str() == "scripts/view/wizard/hints.fdg";
     for (auto& v : rules["scripts"].items()) bonus |= v.str() == "scripts/wizard/meta_bonus.lua";
     CHECK(hints && bonus);
     // meta
@@ -1579,8 +1581,8 @@ TEST(game_wizard_makes_a_playable_project) {
     CHECK(w["ads"].getBool("rewardedDouble") && w["daily"]["rewards"].size() == 7);
     Json sj = Json::parseFile((dir / "ui/screens.json").string());
     CHECK(sj.getStr("start") == "home" && sj.getStr("afterMatch") == "result");
-    for (const char* f : {"ui/screens/home.rml", "ui/screens/levels.rml", "ui/screens/upgrades.rml", "ui/screens/result.rml", "ui/wizard_meta.lua",
-                          "ui/hud/wiz_tutorial.rml", "ui/hud/wiz_hint.rml", "ui/main.lua", "WIZARD.md", "content/art/key_art.png", "docs/gdd.md"})
+    for (const char* f : {"ui/screens/home.rml", "ui/screens/levels.rml", "ui/screens/upgrades.rml", "ui/screens/result.rml", "scripts/wizard/hints.json",
+                          "ui/hud/wiz_tutorial.rml", "ui/hud/wiz_hint.rml", "WIZARD.md", "content/art/key_art.png", "docs/gdd.md"})
         CHECK(fs::exists(dir / f));
     Json ru = Json::parseFile((dir / "lang/ru.json").string());
     CHECK(ru.getStr("game.name") == "Wizard Test" && ru.has("wiz.tut.gather") && ru.has("wiz.hint.camera") && ru.has("wiz.levels"));

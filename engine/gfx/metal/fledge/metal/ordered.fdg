@@ -1,0 +1,207 @@
+// Runs of draws in a given order, from commands that the GPU has made: a program writes them into an indirect command buffer, which takes
+// buffers and pipeline from the pass. With pages, each page becomes a dense range without its empty commands, and may have a material of
+// its own.
+use metal/api as m
+use metal/buffers
+use metal/draw
+use metal/icb
+use metal/state as s
+use objc
+
+const PAGES = 32
+const GROUP = 256
+const MOST = 65536
+const INSTANCE: long = 144
+const ALL: long = 0xFFFFFFFF
+
+const PROGRAM = @"
+#include <metal_stdlib>
+#include <metal_command_buffer>
+using namespace metal;
+struct Draw { uint n, instances, first; int base; uint row; };
+struct Container { command_buffer commands [[id(0)]]; };
+kernel void encode_runs(device const Draw* args [[buffer(0)]],
+                        device uint* indices [[buffer(1)]],
+                        device Container* out [[buffer(2)]],
+                        constant uint4& p [[buffer(3)]],
+                        device uint2* range [[buffer(4)]],
+                        constant uint& compact [[buffer(5)]],
+                        constant uint2* pages [[buffer(6)]],
+                        uint group [[threadgroup_position_in_grid]],
+                        uint lane [[thread_index_in_threadgroup]]) {
+    uint i=compact ? lane : group*256+lane;
+    const uint2 page=compact ? pages[group] : uint2(0,p.y);
+    // Each lane owns a consecutive source interval. A single group computes
+    // the stable destination of every nonempty run without a CPU readback.
+    const uint width=compact ? (page.y+255)/256 : 1;
+    const uint start=page.x+i*width, end=min(start+width,page.x+page.y);
+    threadgroup uint counts[256];
+    uint dst=i;
+    if(compact){
+        uint live=0;
+        for(uint k=start;k<end;++k) {
+            Draw d=args[p.x+k];
+            live+=uint(d.n && d.instances && d.first<=p.z && d.n<=p.z-d.first &&
+                       d.base>=0 && d.row<=p.w && d.instances<=p.w-d.row);
+        }
+        counts[i]=live;
+        threadgroup_barrier(mem_flags::mem_threadgroup);
+        dst=page.x;
+        for(uint j=0;j<i;++j)dst+=counts[j];
+        if(i==255)range[group]=uint2(page.x,dst-page.x+live);
+    }
+    for(uint k=start;k<end;++k) {
+        Draw d=args[p.x+k];
+        const bool valid=d.n && d.instances && d.first<=p.z && d.n<=p.z-d.first &&
+                         d.base>=0 && d.row<=p.w && d.instances<=p.w-d.row;
+        if(!valid && compact)continue;
+        render_command cmd(out->commands,dst++);
+        cmd.reset();
+        if(valid)cmd.draw_indexed_primitives(primitive_type::triangle,d.n,indices+d.first,d.instances,d.base,d.row);
+    }
+}
+"
+
+fn _program(d: s.Device) -> bool {
+	if !objc.is_nil(d.ordered_state) { return true }
+	let e = s.no_error(d)
+	let program = m.new_function(m.new_library(d.device, objc.nsstr(PROGRAM), objc.nil(), e), objc.nsstr("encode_runs"))
+	if objc.is_nil(program) { return false }
+	d.ordered_encoder = m.new_argument_encoder(program, 2)
+	if objc.is_nil(d.ordered_encoder) { return false }
+	d.ordered_state = m.new_compute_from(d.device, program, e)
+	return !objc.is_nil(d.ordered_state)
+}
+
+fn _batch(d: s.Device, count: long) -> s.Ordered {
+	let pool = d.ordered[s.slot(d)]
+	if d.ordered_next==len(pool) {
+		let n = objc.nil()
+		push(pool, s.Ordered {
+			commands: n, capacity: 0, container: n, ranges: n, source: n, indices: n, tables: array(PAGES, n), pages: array(PAGES, 0), many: 0,
+			used: 0, at: 0, count: 0, ticket: 0, frame: 0
+		})
+	}
+	let b = pool[d.ordered_next]
+	if b.capacity<count {
+		b.capacity = 0
+		b.commands = icb.new_commands(d, true, true, count)
+		if !objc.is_nil(b.commands) { b.capacity = count }
+	}
+	b.container = s.at_least(d, b.container, m.encoded_length(d.ordered_encoder))
+	if objc.is_nil(b.ranges) { b.ranges = m.new_buffer(d.device, PAGES*8, m.STORAGE_PRIVATE) }
+	return b
+}
+
+// Pages follow each other inside of the commands.
+fn _pages_ok(pages: ptr, many, count: long) -> bool {
+	var last: long = 0
+	if many<0||many>PAGES { return false }
+	for i in 0..many {
+		let first = long(m.get_int(pages, 2*i))&ALL
+		let n = long(m.get_int(pages, 2*i+1))&ALL
+		if n==0||first<last||first>=count||n>count-first { return false }
+		last = first+n
+	}
+	return true
+}
+
+// Row: buffer of commands, buffer of indices, first command, how many, where the instances are in the first buffer, pages (first and count,
+// uint32), how many. A ticket, 0: not possible.
+fn prepare(d: s.Device, row: ptr) -> long {
+	let source = s.int_at(row, 0)
+	let index = s.int_at(row, 1)
+	let first = s.at(row, 2)
+	let count = s.at(row, 3)
+	let at = s.at(row, 4)
+	let pages = m.pointer(s.at(row, 5))
+	let many = s.at(row, 6)
+	if !_pages_ok(pages, many, count)||!s.between(d)||!buffers.has(d, source)||!buffers.has(d, index)||count<1||count>MOST { return 0 }
+	let a = d.buffers[source-1]
+	let i = d.buffers[index-1]
+	let before = at/draw.INDIRECT
+	if !a.storage||at&15!=0||i.kind!=s.INDEX&&i.kind!=s.STORAGE||at<0||at>a.size||a.size-at<INSTANCE||first<0||first>before { return 0 }
+	if count>before-first||i.size/4>ALL||d.set.strict||!d.tier2||d.ordered_next>=65535||!_program(d) { return 0 }
+	if m.max_threads(d.ordered_state)<GROUP { return 0 }
+	let b = _batch(d, count)
+	if b.capacity==0||objc.is_nil(b.container)||objc.is_nil(b.ranges) { return 0 }
+	b.many = int(many)
+	for n in 0..b.many { b.pages[n] = m.get(pages, n) }
+	m.set_argument_buffer(d.ordered_encoder, b.container, 0)
+	m.set_commands(d.ordered_encoder, b.commands, 0)
+	let e = m.compute_encoder(d.cmd)
+	if objc.is_nil(e) { return 0 }
+	b.source = buffers.current(d, a)
+	b.indices = buffers.current(d, i)
+	m.set_compute_state(e, d.ordered_state)
+	m.set_buffer(e, b.source, 0, 0)
+	m.set_buffer(e, b.indices, 0, 1)
+	m.set_buffer(e, b.container, 0, 2)
+	m.put(d.cell, 0, first|count<<32)
+	m.put(d.cell, 1, i.size/4|(a.size-at)/INSTANCE<<32)
+	m.set_bytes(e, d.cell, 16, 3)
+	m.set_buffer(e, b.ranges, 0, 4)
+	m.put_int(d.cell, 0, many>0 ? 1 : 0)
+	m.set_bytes(e, d.cell, 4, 5)
+	m.put(d.cell, 0, 0)
+	m.set_bytes(e, many>0 ? pages : d.cell, max(many, 1)*8, 6)
+	m.use_resource(e, b.commands, m.WRITES)
+	m.dispatch(e, many>0 ? many : (count+GROUP-1)/GROUP, 1, 1, GROUP, 1, 1)
+	m.end_encoding(e)
+	d.ordered_next++
+	d.ordered_serial = d.ordered_serial+1&0xFFFF
+	b.frame = d.frame
+	b.at = at
+	b.count = count
+	b.used = 0
+	b.ticket = d.ordered_serial<<16|long(d.ordered_next)
+	return b.ticket
+}
+
+// The textures of the pass for one page. A page that runs again gets a new table: the GPU may still read the old one.
+fn _table(d: s.Device, p: s.Pipeline, b: s.Ordered, page: int) -> bool {
+	let marks = d.shaders[max(p.shader, 1)-1].marks
+	if objc.is_nil(p.icb_state)||marks&s.HAS_GI!=0 { return false }
+	for slot in 0..icb.SLOTS {
+		if icb.standard(slot)&&!icb.bound(d, slot) { return false }
+	}
+	let bit = long(1)<<page
+	let used = b.used&bit!=0
+	let table = s.at_least(d, used ? objc.nil() : b.tables[page], m.encoded_length(p.icb_encoder))
+	if objc.is_nil(table) { return false }
+	if !used { b.tables[page] = table }
+	b.used |= bit
+	m.set_argument_buffer(p.icb_encoder, table, 0)
+	for slot in 0..icb.SLOTS {
+		if icb.standard(slot) { icb.put_texture(d, p.icb_encoder, slot, true) }
+	}
+	if !objc.is_nil(d.textures_set[icb.FAR]) { icb.put_texture(d, p.icb_encoder, icb.FAR, false) }
+	m.set_fragment_buffer(d.enc, table, 0, icb.TABLE_SLOT)
+	m.set_render_state(d.enc, p.icb_state)
+	d.mesh_bound = false
+	return true
+}
+
+fn draw_runs(d: s.Device, ticket, first, given: long) -> bool {
+	let n = int(ticket&0xFFFF)-1
+	if !d.in_pass||d.pipeline==0||!buffers.has(d, d.indices)||d.indices_at!=0||n<0||n>=d.ordered_next { return false }
+	let p = d.pipelines[d.pipeline-1]
+	if p.index!=4||p.lines { return false }
+	let b = d.ordered[s.slot(d)][n]
+	if b.frame!=d.frame||b.ticket!=ticket||objc.key(b.indices)!=objc.key(buffers.current(d, d.buffers[d.indices-1])) { return false }
+	if first>=b.count||given==0 { return false }
+	let count = given==ALL ? b.count-first : given
+	if count>b.count-first { return false }
+	var page = 0
+	if b.many>0 {
+		while page<b.many&&b.pages[page]!=(first|count<<32) { page++ }
+		if page==b.many { return false }
+	}
+	let table = !p.indirect
+	if !table { draw.restore(d, p) } else if !_table(d, p, b, page) { return false }
+	m.set_vertex_buffer(d.enc, b.source, b.at, 1)
+	icb.declare(d, b.indices, m.STAGE_VERTEX)
+	if b.many>0 { m.execute_gpu(d.enc, b.commands, b.ranges, long(page)*8) } else { m.execute(d.enc, b.commands, first, count) }
+	if table { m.set_render_state(d.enc, p.state) }
+	return true
+}

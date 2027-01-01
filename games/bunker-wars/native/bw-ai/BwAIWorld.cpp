@@ -1,6 +1,6 @@
-// Bunker Wars computer player: the battle as BW sees it (points, players, groups in transit), route lengths and
-// tower coverage along the routes, commands. Everything here only reads the simulation.
-#include "BwAIInternal.h"
+// Bunker Wars computer player: the battle as BW sees it (points, players, groups in transit), the routes, what of it goes to
+// the Fledge code (fledge/*.fdg), commands. Everything here only reads the simulation.
+#include "BwAIFledge.h"
 
 #include <algorithm>
 #include <map>
@@ -37,15 +37,16 @@ void BwImpl::refreshRoutes(Ctx& c) {
     std::sort(nodes.begin(), nodes.end(), [](Entity a, Entity b) { return a.index < b.index; });
     const bool lanes = c.R.lanes.enabled;
     if (!rt.len.empty() && nodes == rt.nodes && rt.lanes == lanes && rt.lanesCount == laneSet.lanes.size() &&
-        (!lanes || (rt.signature == laneSet.laneSignature && !laneSet.lanesDirty))) return;
+        (!lanes || rt.signature == laneSet.laneSignature)) return;
     rt = BwRoutes{};
     rt.nodes = nodes; rt.lanes = lanes; rt.signature = laneSet.laneSignature; rt.lanesCount = laneSet.lanes.size();
     const size_t n = nodes.size();
     rt.len.assign(n * n, Real::fromInt(-1));
     rt.geo.assign(n * n, Real::fromInt(-1));
-    rt.poly.assign(n * n, {});
+    rt.at.assign(n * n + 1, 0);
     rt.cover.assign(n * n * n, -1);
     rt.roadsInRange.assign(n, -1);
+    rt.ranges.assign(n, Real{});
     rt.laneCum.resize(laneSet.lanes.size());
     for (size_t l = 0; l < laneSet.lanes.size(); ++l) {
         auto& cum = rt.laneCum[l];
@@ -88,8 +89,10 @@ void BwImpl::refreshRoutes(Ctx& c) {
             for (size_t k = 1; k < pl.size(); ++k) L += len2(pl[k - 1], pl[k]);
             rt.geo[i * n + j] = rt.geo[j * n + i] = L;
             rt.len[i * n + j] = rt.len[j * n + i] = ai >= Real{} ? ai : L;
-            rt.poly[i * n + j] = pl;
+            for (const Vec3& p : pl) rt.corners.push_back({p.x, p.z});
+            rt.at[i * n + j + 1] = int32_t(pl.size());
         }
+    for (size_t way = 0; way < n * n; ++way) rt.at[way + 1] += rt.at[way];
 }
 
 void BwImpl::buildWorld(Ctx& c, BwWorld& W) {
@@ -175,6 +178,14 @@ void BwImpl::buildWorld(Ctx& c, BwWorld& W) {
             if (t.spawnUnit != kNoType && (bp.unitType == anyUnit || bp.unitType == kNoType)) bp.unitType = t.spawnUnit;
         }
         W.pts.push_back(p);
+    }
+    // what a tower reaches is known only for its range of then
+    BwRoutes& rt = c.ai.routes_;
+    for (size_t k = 0; k < W.pts.size(); ++k) {
+        if (rt.ranges[k] == W.pts[k].towerRange) continue;
+        rt.ranges[k] = W.pts[k].towerRange;
+        rt.roadsInRange[k] = -1;
+        for (size_t at = k; at < rt.cover.size(); at += rt.ranges.size()) rt.cover[at] = -1;
     }
     // own commands the simulation has not executed yet
     for (auto& pd : c.ai.pending_) {
@@ -293,138 +304,91 @@ bool BwAI::Ctx::route(int i, int j) {
     return W.open[size_t(i) * n + size_t(j)] != 0;
 }
 
-int BwAI::Ctx::towerKillsOnRoute(int from, int to, int count, uint8_t owner, std::vector<std::pair<int, int>>* byTower) {
-    BwWorld& W = world();
-    if (byTower) byTower->clear();
-    if (from == to || dist(from, to) < Real{}) return 0;   // Routes.Find: locked routes still count
-    BwRoutes& rt = ai.routes_;
-    const size_t n = rt.nodes.size();
-    const size_t a = size_t(std::min(from, to)), b = size_t(std::max(from, to));
-    const std::vector<Vec3>& pl = rt.poly[a * n + b];
-    const Real speed = W.players[owner].speed;
-    Real total{};
-    for (size_t k = 0; k < W.pts.size(); ++k) {
-        const BwPoint& t = W.pts[k];
-        if (!t.tower || t.owner == 0 || ally(t.owner, me())) continue;
-        int32_t& cv = rt.cover[(a * n + b) * n + k];
-        if (cv < 0) {
-            // length of the route within the tower's range, sampled every quarter cell
-            const Real step = Real::fromRatio(1, 4);
-            const Real r2 = t.towerRange * t.towerRange;
-            Real inside{};
-            for (size_t s = 1; s < pl.size(); ++s) {
-                const Real L = len2(pl[s - 1], pl[s]);
-                const int steps = std::max(1, int((L / step).toInt()));
-                for (int q = 0; q < steps; ++q) {
-                    const Vec3 pt = pl[s - 1] + (pl[s] - pl[s - 1]) * (Real::fromInt(q) / int64_t(steps));
-                    if ((pt - t.pos).xz().lengthSq() <= r2) inside += L / int64_t(steps);
-                }
+// ---- what the Fledge code reads
+using fledge::detail::BunkerWarsMemory;
+using fledge::detail::copiedAs;
+using fledge::detail::value;
+
+static thread_local std::unique_ptr<BwRows> spareRows;   // the lists of the last context, for the next one to fill again
+
+BwAI::Ctx::Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d)
+    : sim(s), m(mod), R(mod.rules()), ai(bot), cfg(c), prof(p), dt(d) {}
+BwAI::Ctx::~Ctx() { if (rows_) spareRows = std::move(rows_); }
+
+BwRows& BwAI::Ctx::rowsToFill() {
+    const BwWorld& W = world();
+    if (!rows_) {   // what stays as it is for the whole think
+        rows_ = spareRows ? std::move(spareRows) : std::make_unique<BwRows>();
+        BwRows& r = *rows_;
+        r.guns.clear();
+        r.sides.clear();
+        r.marches.clear();
+        r.units.clear();
+        r.firstUnit.clear();
+        size_t slots = 1;
+        for (auto& p : sim.players()) slots = std::max<size_t>(slots, size_t(p.slot) + 1);
+        r.scene = {W.time, W.rowDistance, W.releaseRate, W.rows, int32_t(slots), me(), 0};
+        for (const BwPoint& p : W.pts) r.guns.push_back({p.pos.x, p.pos.y, p.pos.z, p.towerRange, p.towerCooldown, p.tower, 0});
+        size_t sides = slots;   // W.players has 256
+        for (const BwPoint& p : W.pts) sides = std::max<size_t>(sides, size_t(p.owner) + 1);
+        for (const BwGroup& g : W.groups) sides = std::max<size_t>(sides, size_t(g.owner) + 1);
+        r.sides.reserve(sides);
+        for (size_t i = 0; i < std::min(sides, W.players.size()); ++i) {
+            const BwPlayer& p = W.players[i];
+            r.sides.push_back({p.damage, p.speed, p.morale, p.alive, p.neutral, p.team, p.units, p.maxUnits, p.smithy, p.moraleLevel, p.unitType});
+        }
+        r.marches.reserve(W.groups.size());
+        for (const BwGroup& g : W.groups)
+            r.marches.push_back({g.minDist, g.maxDist, g.routeLen, int32_t(g.id), g.owner, g.from, g.to, g.count, g.pending, g.fake, 0});
+        r.allied.resize(slots * slots);
+        for (size_t a = 0; a < slots; ++a)   // as ally()
+            for (size_t b = 0; b <= a; ++b) {
+                const BwPlayer &one = W.players[a], &other = W.players[b];
+                r.allied[a * slots + b] = r.allied[b * slots + a] = a == b || (b != 0 && a != kHostileNeutral && !one.neutral && !other.neutral && one.team == other.team);
             }
-            cv = int32_t(std::min<int64_t>(q16(inside), INT32_MAX));
-        }
-        if (cv <= 0) continue;
-        // TowerModule.GetUnitsDamageForSpline / GetDamageBySpline: one unit per shot while the group is in range
-        const Real cov = fromQ16(cv);
-        Real kills;
-        if (count <= 0) {
-            const Real reverse = W.rowDistance * t.towerCooldown / 8;
-            const Real spd = speed - reverse;
-            kills = spd <= Real{} ? Real::fromInt(1000000) : Real::fromInt((cov / spd).floorInt());
-        } else {
-            const int rowsCount = std::max(0, (count - 1) / 8);
-            const Real duration = (cov + W.rowDistance * rowsCount) / speed;
-            const Real shots = duration / t.towerCooldown;
-            kills = Real::fromInt((shots + fromQ16(kQ16One - 1)).floorInt());
-        }
-        const int ki = int(kills.floorInt());
-        if (ki > 0 && byTower) byTower->push_back({int(k), ki});
-        total += kills;
     }
-    return int(total.floorInt());
-}
-
-int BwAI::Ctx::roadsInTowerRange(int tower) {
-    BwWorld& W = world();
-    BwRoutes& rt = ai.routes_;
-    if (tower < 0 || size_t(tower) >= rt.roadsInRange.size()) return 0;
-    int& r = rt.roadsInRange[size_t(tower)];
-    if (r >= 0) return r;
-    r = 0;
-    const BwPoint& t = W.pts[size_t(tower)];
-    const Real r2 = t.towerRange * t.towerRange;
-    const size_t n = rt.nodes.size();
-    for (size_t i = 0; i < n; ++i)
-        for (size_t j = i + 1; j < n; ++j) {
-            if (rt.len[i * n + j] < Real{}) continue;
-            const auto& pl = rt.poly[i * n + j];
-            bool hit = false;
-            for (size_t s = 1; s < pl.size() && !hit; ++s) {
-                const Real L = len2(pl[s - 1], pl[s]);
-                const int steps = std::max(1, int((L * 2).toInt()));
-                for (int q = 0; q <= steps && !hit; ++q)
-                    hit = ((pl[s - 1] + (pl[s] - pl[s - 1]) * (Real::fromInt(q) / int64_t(steps))) - t.pos).xz().lengthSq() <= r2;
-            }
-            if (hit) ++r;
-        }
-    return r;
-}
-
-// ---- AI6Shared reducers (BW counts points without a route in the average's divisor: kept)
-namespace {
-template <class F> void eachPoint(BwAI::Ctx& c, int p, F&& f) { for (int q = 0; q < int(c.world().pts.size()); ++q) if (q != p) f(q); }
-}
-#define BW_REDUCE(name, filter, init, op, fin)                                                  \
-    Real BwAI::Ctx::name(int p, uint8_t player) {                                              \
-        Real acc = init; int n = 0;                                                            \
-        if (screen(p)) eachPoint(*this, p, [&](int q) {                                         \
-            const uint8_t o = world().pts[size_t(q)].owner;                                     \
-            if (!(filter)) return;                                                              \
-            ++n; const Real d = dist(p, q); if (d < Real{}) return;                             \
-            op;                                                                                 \
-        });                                                                                     \
-        fin;                                                                                    \
+    if (rowsNow_) return *rows_;
+    rowsNow_ = true;
+    rows_->spots.clear();
+    rows_->plans.clear();
+    constexpr size_t house = size_t(BwRole::House), tower = size_t(BwRole::Tower), smithy = size_t(BwRole::Smithy);
+    for (const BwPoint& p : W.pts) {
+        rows_->spots.push_back({p.def, p.defNext, p.prod, p.screenTime, p.type, p.owner, int32_t(p.role), p.level, p.value, p.max, p.pendingOut, p.onScreen});
+        rows_->plans.push_back({p.upgrading, p.dom, p.koth, p.nextLevel, p.convertTo[house], p.convertTo[tower], p.convertTo[smithy], p.upgradeCost,
+                                p.convertCost[house], p.convertCost[tower], p.convertCost[smithy],
+                                p.convertTo[smithy] >= 0 ? R.types[size_t(p.convertTo[smithy])].playerModsMax : 0});
     }
-BW_REDUCE(minDistOwn, o == player, kBwInf, acc = fxMin(acc, d), return acc == kBwInf ? Real{} : acc)
-BW_REDUCE(maxDistOwn, o == player, Real{}, acc = fxMax(acc, d), return acc)
-BW_REDUCE(avgDistOwn, o == player, Real{}, acc += d, return n > 0 ? acc / int64_t(n) : Real{})
-BW_REDUCE(minDistEnemy, !ally(o, player) && !neutral(o), kBwInf, acc = fxMin(acc, d), return acc == kBwInf ? Real{} : acc)
-BW_REDUCE(maxDistEnemy, !ally(o, player) && !neutral(o), Real{}, acc = fxMax(acc, d), return acc)
-BW_REDUCE(avgDistEnemy, !ally(o, player) && !neutral(o), Real{}, acc += d, return n > 0 ? acc / int64_t(n) : Real{})
-#undef BW_REDUCE
+    return *rows_;
+}
 
-Real BwAI::Ctx::minDistEnemyFromOwn(uint8_t player) {
-    BwWorld& W = world();
-    Real best = kBwInf;
+// ---- AI6MapState.Update
+void BwImpl::updateMapState(Ctx& c) {
+    const BunkerWarsMemory memory;
+    BwWorld& W = c.world();
+    BwAI& ai = c.ai;
+    const size_t n = W.pts.size();
+    if (ai.reserved_.size() != n) ai.reserved_.assign(n, 0);
+    ai.msUnits_.assign(n * size_t(c.rows().scene.slots), 0);
+    ai.msTimes_.assign(n, {});
+    ai.ms_ = copiedAs<BwAI::PS>(bwAsk(c, BW_CALL(look), bwList(ai.reserved_), value(c.px(200)), bwList(ai.msUnits_), bwList(ai.msTimes_)));
+    ai.ownPoints_ = int(std::count_if(W.pts.begin(), W.pts.end(), [&](const BwPoint& p) { return p.owner == c.me(); }));
+}
+
+std::vector<BwOrder> BwImpl::think(Ctx& c, const BwMind& mind, const std::vector<int32_t>& side) {
+    const BunkerWarsMemory memory;
+    BwWorld& W = c.world();
+    const BwAI& ai = c.ai;
+    std::vector<Real> after, factor, hill;
     for (size_t i = 0; i < W.pts.size(); ++i) {
-        const uint8_t o1 = W.pts[i].owner;
-        if (neutral(o1)) continue;
-        for (size_t j = i; j < W.pts.size(); ++j) {
-            const uint8_t o2 = W.pts[j].owner;
-            if (neutral(o2)) continue;
-            if ((o1 == player && !ally(o2, player)) || (o2 == player && !ally(o1, player))) {
-                const Real d = dist(int(i), int(j));
-                if (d >= Real{}) best = fxMin(best, d);   // #AI6FIX: a pair without a route (-1) no longer wins
-            }
-        }
+        after.push_back(c.prof.attackTimeout(int(i)));
+        factor.push_back(c.prof.rankFactor(int(i), W.time));
     }
-    return best == kBwInf ? Real{} : best;
-}
-
-int BwAI::Ctx::countRole(int player, BwRole r) {
-    int n = 0;
-    for (auto& p : world().pts) if (p.role == r && (player < 0 || p.owner == player)) ++n;
-    return n;
-}
-
-int BwAI::Ctx::objectiveCount(bool dom, int player) {
-    int n = 0;
-    for (auto& p : world().pts) if ((dom ? p.dom : p.koth) && (player < 0 || p.owner == player)) ++n;
-    return n;
-}
-
-bool BwAI::Ctx::anyUpgrading(uint8_t player) {
-    for (auto& p : world().pts) if (p.owner == player && p.upgrading) return true;
-    return false;
+    std::vector<int32_t> slots;
+    for (auto& p : c.sim.players()) {
+        slots.push_back(p.slot);
+        hill.push_back(mind.mode == int32_t(BwMode::KingOfTheHill) ? c.kothScore(p.slot) : Real{});
+    }
+    return copiedAs<BwOrder>(bwAsk(c, BW_CALL(think), value(mind), bwList(ai.ms_), bwList(ai.msUnits_), bwList(after), bwList(factor), bwList(slots), bwList(hill), bwList(side)));
 }
 
 namespace {
@@ -466,12 +430,13 @@ void BwAI::Ctx::send(int from, int to, int units) {
     BwWorld& W = world();
     if (units <= 0 || from == to || from < 0 || to < 0) return;
     if (!prof.canMoveInBlizzard && blizzard()) return;
-    BwImpl::prepareToSend(*this, from, to, units);
+    BwImpl::prepareToSend(*this, from, to);
     BwPoint& s = W.pts[size_t(from)];
     Command cmd; cmd.type = kCmdSend; cmd.units = {s.e}; cmd.target = W.pts[size_t(to)].e; cmd.param = -int64_t(units);
     const uint32_t at = submit(cmd);
     ai.pending_.push_back({s.e, units, at, false});
     s.value = std::max(0, s.value - units);
+    rowsNow_ = false;
 }
 
 void BwAI::Ctx::sendPercent(int from, int to, Real percent) {
@@ -485,6 +450,7 @@ void BwAI::Ctx::sendPercent(int from, int to, Real percent) {
     const uint32_t at = submit(cmd);
     ai.pending_.push_back({s.e, n, at, false});
     s.value = std::max(0, s.value - n);
+    rowsNow_ = false;
 }
 
 void BwAI::Ctx::upgrade(int point, int type) {
@@ -497,6 +463,7 @@ void BwAI::Ctx::upgrade(int point, int type) {
     ai.pending_.push_back({p.e, cost, at, true});
     p.value = std::max(0, p.value - cost);
     p.upgrading = true;
+    rowsNow_ = false;
 }
 
 bool BwAI::Ctx::cast(int ability, Vec3 point, Entity target) {

@@ -1,0 +1,140 @@
+// What flies and lies in the yard: grenades, pieces, cases of cartridges, sparks, blood. A thing is a row of numbers, its place and speed
+// first; the calls change the rows.
+use arena
+use math
+use yard
+
+const HEAVY: f32 = 14.5 // m/s2 for grenades and pieces, more than real so that they come down fast
+const BALL: f32 = 0.08
+
+fn _move(row: [f32], at: int, dt, weight: f32) {
+	let up = row[at+4]-weight*dt
+	row[at+4] = up
+	row[at] += row[at+3]*dt
+	row[at+1] += up*dt
+	row[at+2] += row[at+5]*dt
+}
+
+fn _turn(row: [f32], at: int, dt: f32) {
+	row[at] += row[at+3]*dt
+	row[at+1] += row[at+4]*dt
+	row[at+2] += row[at+5]*dt
+}
+
+// Hits the ground with what is left of the speed upwards and to the sides
+fn _land(row: [f32], at: int, up, along: f32) {
+	row[at+4] = -row[at+4]*up
+	row[at+3] *= along
+	row[at+5] *= along
+}
+
+fn _speed(row: [f32], at: int) -> f32 { return sqrt(row[at+3]*row[at+3]+row[at+4]*row[at+4]+row[at+5]*row[at+5]) }
+
+// Sparks and drops, `stride` numbers each: their place, their speed, and at `age` how old they are. A drop stays where it lands
+fn drift(rows: [f32], stride, age: int, weight, dt: f32, lands: bool) {
+	for i in 0..len(rows)/stride {
+		let at = i*stride
+		rows[at+age] += dt
+		_move(rows, at, dt, weight)
+		if lands&&rows[at+1]<0.015 {
+			rows[at+1] = 0.015
+			for k in at+3..at+6 { rows[k] = 0.0 }
+		}
+	}
+}
+
+// Cases: place, speed, how they are turned, how they turn, age
+fn cases(rows: [f32], stride: int, dt: f32) {
+	for i in 0..len(rows)/stride {
+		let at = i*stride
+		rows[at+12] += dt
+		_move(rows, at, dt, 9.8)
+		_turn(rows, at+6, dt)
+		if rows[at+1]<0.014 {
+			rows[at+1] = 0.014
+			_land(rows, at, 0.28, 0.62)
+			for k in at+9..at+12 { rows[k] *= 0.55 }
+		}
+	}
+}
+
+const HEARD = 1
+const DONE = 2 // the grenade goes off, or the piece lies still
+const DOWN = 4 // on the ground
+
+// A grenade, the seconds that are left behind its speed
+fn grenade(boxes: [arena.AnatomySolid], row: [f32], dt: f32) -> int {
+	row[6] -= dt
+	_move(row, 0, dt, HEAVY)
+	var hit = yard.bounce(boxes, row, 0, BALL)
+	if row[1]<BALL {
+		row[1] = BALL
+		_land(row, 0, 0.42, 0.72)
+		hit = true
+	}
+	return (hit&&_speed(row, 0)>0.8 ? HEARD : 0)|(row[6]<=0.0 ? DONE : 0)
+}
+
+// `fall`: how fast it came down
+value struct AnatomyLanding {
+	events: int
+	fall: f32
+}
+
+// A piece: place, speed, how it is turned, how it turns, and how high its middle lies
+fn piece(boxes: [arena.AnatomySolid], row: [f32], dt: f32) -> AnatomyLanding {
+	_move(row, 0, dt, HEAVY)
+	_turn(row, 6, dt)
+	let heard: int = yard.bounce(boxes, row, 0, row[12])&&_speed(row, 0)>0.9 ? HEARD : 0
+	if row[1]>row[12] { return AnatomyLanding { events: heard, fall: 0.0 } }
+	row[1] = row[12]
+	let fall = abs(row[4])
+	_land(row, 0, 0.22, 0.56)
+	for k in 9..12 { row[k] *= 0.5 }
+	let still = abs(row[4])<0.25&&math.hypot(row[3], row[5])<0.22
+	if still {
+		for k in 3..6 { row[k] = 0.0 }
+		for k in 9..12 { row[k] = 0.0 }
+	}
+	return AnatomyLanding { events: heard|DOWN|(still ? DONE : 0), fall: fall }
+}
+
+// The blast of a grenade throws a piece; false when it is too far
+fn blown(row: [f32], x, y, z: f32) -> bool {
+	let d = vec3(row[0]-x, row[1]-y, row[2]-z)
+	let far = sqrt(dot(d, d))
+	if far>=4.5 { return false }
+	let to: vec3 = far>0.05 ? d*(1.0/far) : vec3(0.0, 1.0, 0.0)
+	let part = 1.0-far/4.5
+	row[3] += to.x*(5.5*part)
+	row[4] += to.y*(5.5*part)+(3.0*part+0.8)
+	row[5] += to.z*(5.5*part)
+	return true
+}
+
+// Pools of blood, `stride` numbers each: place, radius, the radius it grows to
+fn grow(rows: [f32], stride: int, dt: f32) {
+	for i in 0..len(rows)/stride {
+		let at = i*stride
+		if rows[at+3]<rows[at+4] { rows[at+3] = min(rows[at+4], rows[at+3]+dt*0.34) }
+	}
+}
+
+test "a grenade falls, is heard and goes off" {
+	let none: [arena.AnatomySolid] = []
+	let g: [f32] = [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+	var all = 0
+	for _ in 0..101 { all = all|grenade(none, g, 0.01) }
+	assert(all==HEARD|DONE&&g[1]>=0.08&&g[0]>0.5)
+}
+
+test "a piece comes to lie" {
+	let none: [arena.AnatomySolid] = []
+	let p: [f32] = [0.0, 1.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 0.0, 0.1]
+	var end = AnatomyLanding { events: 0, fall: 0.0 }
+	for _ in 0..500 {
+		if end.events&DONE==0 { end = piece(none, p, 0.01) }
+	}
+	assert(end.events&DONE!=0&&p[1]<0.11&&p[3]==0.0)
+	assert(blown(p, p[0]-1.0, 0.1, 0.0)&&p[3]>3.0&&!blown(p, 50.0, 0.0, 0.0))
+}

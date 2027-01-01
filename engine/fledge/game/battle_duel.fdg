@@ -1,0 +1,253 @@
+// HeroDuelModule (apps/battle/HeroDuel.h). Only heroes and bullets live in
+// the world. The dense arrays for hero_duel are scratch in ECS row order.
+// GPU-TWIN: exempt — small ordered network fixture with immediate kills.
+// SIMD: exempt — the arithmetic belongs to hero_duel.fdg.
+use data_fields
+use game/actor_rules as books
+use rules_doc as fields
+use game/chance
+use game/command
+use game/components
+use game/crossing
+use game/digest
+use game/events
+use game/game
+use game/match_letters as letters
+use game/match_new
+use game/match_run as run
+use game/system_registration as systems
+use game/num
+use game/pools
+use game/simulation
+use game_data as data
+use hero_duel as duel
+use hero_input
+
+struct Body { at: [num.Num], facts: [int] }
+struct Duel {
+	match_: run.Run
+	rules: duel.DuelRules
+	heroes, bullets: pools.Pool[Body]
+	places, shots: [num.Num]
+	facts, shot_facts: [int]
+}
+
+impl systems.Owner for Duel {}
+
+fn as_duel(value:systems.Owner) -> Duel? {
+	match value {
+		Duel(d) => { return d }
+		_ => { return none }
+	}
+}
+
+fn _hero() -> Body = Body { at: array(duel.PLACES, num.zero()), facts: array(duel.FACTS, 0) }
+fn _bullet() -> Body = Body { at: array(duel.SHOT, num.zero()), facts: array(duel.SHOT, 0) }
+
+fn _give(o: [long], x: Body) {
+	crossing.give_list_num(o, x.at)
+	crossing.give_list_int(o, x.facts)
+}
+
+fn _take(row: crossing.Row) -> Body {
+	let at = crossing.take_list_num(row)
+	return Body { at, facts: crossing.take_list_int(row) }
+}
+
+fn _keep(d: Duel, o: [long]) {
+	crossing.give_pool(o, d.heroes, (o, h) => _give(o, h))
+	crossing.give_pool(o, d.bullets, (o, b) => _give(o, b))
+}
+
+fn _restore(d: Duel, row: crossing.Row) {
+	crossing.take_pool(row, d.heroes, r => _take(r))
+	crossing.take_pool(row, d.bullets, r => _take(r))
+}
+
+fn _hash(d: Duel, h: digest.Hasher) {
+	for hero in d.heroes.data {
+		let f = hero.facts
+		digest.narrow(h, f[duel.SLOT])
+		digest.number(h, hero.at[duel.X])
+		digest.number(h, hero.at[duel.Z])
+		for i in [duel.HP, duel.COOL, duel.AWAY, duel.DASH, duel.KILLS, duel.DEATHS] { digest.signed_narrow(h, f[i]) }
+		let i = duel.STICK
+		digest.signed_wide(h, hero_input.pack(hero_input.HeroStick {
+			way: f[i], length: f[i+1], aim_way: f[i+2], aim: f[i+3]&1!=0, fire: f[i+3]&2!=0
+		}))
+	}
+	for shot in d.bullets.data {
+		digest.narrow(h, shot.facts[duel.OWNER])
+		for x in shot.at { digest.number(h, x) }
+		digest.signed_narrow(h, shot.facts[duel.LEFT])
+	}
+}
+
+fn result_blob(d: Duel) -> [u8] {
+	let out: [u8] = []
+	for h in d.heroes.data {
+		for i in [duel.SLOT, duel.KILLS, duel.DEATHS, duel.HP] { push(out, h.facts[i]&255) }
+	}
+	return out
+}
+
+fn _rows(all: [Body], at: [num.Num], facts: [int]) {
+	while len(at)>0 { pop(at) }
+	while len(facts)>0 { pop(facts) }
+	for x in all {
+		for v in x.at { push(at, v) }
+		for v in x.facts { push(facts, v) }
+	}
+}
+
+fn _write(b: Body, i: int, at: [num.Num], facts: [int]) {
+	for j in 0..len(b.at) { b.at[j] = at[i*len(b.at)+j] }
+	for j in 0..len(b.facts) { b.facts[j] = facts[i*len(b.facts)+j] }
+}
+
+fn verdict(d: Duel) -> int {
+	_rows(d.heroes.data, d.places, d.facts)
+	return duel.verdict(d.facts, d.rules, d.match_.g.tick)
+}
+
+fn hero(d: Duel, slot: int) -> Body? {
+	for h in d.heroes.data { if h.facts[duel.SLOT]==slot { return h } }
+	return none
+}
+
+fn corrupt(d: Duel, slot: int) {
+	if let h = hero(d, slot) { h.facts[duel.DEATHS] += 1 }
+}
+
+fn _apply(d: Duel, c: command.Command) {
+	if let h = hero(d, c.player) {
+		if c.type_==components.CMD_DIRECT_CONTROL { duel.steer(h.facts, c.param) }
+		else if c.type_==components.CMD_DIRECT_CONTROL_ABILITY { duel.press(h.at, h.facts, c.param, d.rules) }
+	}
+}
+
+fn _step(d: Duel, g: game.Game) {
+	let old = len(d.bullets.data)
+	_rows(d.heroes.data, d.places, d.facts)
+	_rows(d.bullets.data, d.shots, d.shot_facts)
+	for _ in 0..len(d.heroes.data)*duel.SHOT {
+		push(d.shots, num.zero())
+		push(d.shot_facts, 0)
+	}
+	let fresh = duel.step(d.places, d.facts, d.shots, d.shot_facts, old, d.rules, g.tick)
+	if fresh<0 { return }
+	for i in 0..len(d.heroes.data) { _write(d.heroes.data[i], i, d.places, d.facts) }
+	for i in 0..old {
+		let b = d.bullets.data[i]
+		_write(b, i, d.shots, d.shot_facts)
+		if b.facts[duel.KILLED]>=0 {
+			events.emit(g, simulation.sim_event_with3(1, b.facts[duel.KILLED], pools.nobody(), pools.nobody(), b.facts[duel.OWNER]))
+		}
+		if b.facts[duel.LEFT]<=0 { game.destroy_later(g, d.bullets.owner[i]) }
+	}
+	for i in old..old+fresh {
+		let b = _bullet()
+		_write(b, i, d.shots, d.shot_facts)
+		pools.put(d.bullets, game.create(g), b)
+	}
+}
+
+fn _leave(d: Duel, i: int) {
+	pools.drop_index(d.heroes, i)
+	pools.drop_index(d.bullets, i)
+}
+
+fn create(map_json: str, seed: u64, rate, delay: long, payload: letters.Payload?, role: run.Role) -> Duel! {
+	// Json::getInt keeps 64-bit literals and truncates decimals after Real rounding.
+	let book = books.book(map_json)?
+	let cfg = fields.at(book, fields.sent(0), "heroDuel")
+	let roster = fields.at(book, fields.sent(0), "players")
+	let players = data.new_list()
+	for seat in fields.items(book, roster) {
+		let player = data.tree(book.doc.text, book.doc.plain, book.doc.rows, seat.row)
+		let team = fields.whole(book, seat, "team", len(players.items)+1)?
+		if player.kind==data.OBJECT { data.put(player, "team", data.number_of(int(team&255))) }
+		push(players.items, player)
+	}
+	let r = run.new_run(seed, rate, delay, true, role)
+	let g = r.g
+	g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
+	match_new.seats(g, players)
+	let seats = run.seats(r)
+	if len(seats)>255 { fail("hero duel supports at most 255 seats") }
+	let rules = duel.DuelRules {
+		size: data_fields.narrow(fields.whole(book, cfg, "size", 30)?)
+		kills: data_fields.narrow(fields.whole(book, cfg, "killsToWin", 10)?)
+		ticks: (fields.whole(book, cfg, "ticks", 2400)?)&4294967295, rate: g.tick_rate
+	}
+	let hp = data_fields.narrow(fields.whole(book, cfg, "hp", 100)?)
+	let d = Duel {
+		match_: r, rules, heroes: pools.pool(() => _hero()), bullets: pools.pool(() => _bullet())
+		places: [], shots: [], facts: [], shot_facts: []
+	}
+	push(g.world.leave, i => _leave(d, i))
+	for i in 0..len(seats) {
+		let h = _hero()
+		duel.home(h.at, i, len(seats), rules.size)
+		h.at[duel.HOME_X] = h.at[duel.X]
+		h.at[duel.HOME_Z] = h.at[duel.Z]
+		let f = h.facts
+		f[duel.SLOT] = seats[i].slot
+		f[duel.TEAM] = seats[i].team
+		f[duel.HP] = hp
+		f[duel.HARM] = 12
+		if let p = payload {
+			for pl in p.players {
+				if pl.slot==seats[i].slot&&len(pl.loadout)>=2 {
+					f[duel.HP] = pl.loadout[0]
+					f[duel.HARM] = pl.loadout[1]
+				}
+			}
+		}
+		f[duel.MOST] = f[duel.HP]
+		pools.put(d.heroes, game.create(g), h)
+	}
+	let module=run.MatchModule {
+		hash: h => _hash(d, h), result: () => verdict(d), keep: o => _keep(d, o), restore: row => _restore(d, row)
+	}
+	let callbacks=run.module_callbacks(c=>_apply(d,c))
+	callbacks.name=()=>"heroduel"
+	callbacks.binding=systems.bind(d)
+	run.register_module(r,module,none,callbacks)?
+	run.add(r, "heroes", true, g => _step(d, g))
+	run.finish_setup(r)
+	return d
+}
+
+fn _send(out: [command.Command], slot, kind: int, param: long) {
+	let c = command.new_command()
+	c.player = slot
+	c.type_ = kind
+	c.param = param
+	push(out, c)
+}
+
+// A single stream per virtual player, even after attaching a new Run.
+struct DuelHands { t: [duel.DuelThumbs], rng: chance.Random }
+
+fn hands(seed: u64) -> DuelHands = DuelHands {
+	t: [duel.DuelThumbs { next_turn: 0, next_input: 0, last: -1, x: 0.0, z: 0.0 }]
+	rng: chance.make_random(seed, 0xda3e39cb94b95bdb)
+}
+
+fn bot(d: Duel, h: DuelHands, slot: int, now: u64, out: [command.Command]) {
+	let t = h.t
+	if now<t[0].next_turn&&now<t[0].next_input { return }
+	_rows(d.heroes.data, d.places, d.facts)
+	let did = duel.think[num.Num](t, h.rng.state, slot, now, d.places, d.facts)
+	if did&duel.PRESSED!=0 { _send(out, slot, components.CMD_DIRECT_CONTROL_ABILITY, hero_input.button_said(0, 0, -1, 0, false)) }
+	if did&duel.STEERED!=0 { _send(out, slot, components.CMD_DIRECT_CONTROL, t[0].last) }
+}
+
+fn positions(d: Duel, put: fn(u64, f32, f32)) {
+	for h in d.heroes.data {
+		if h.facts[duel.AWAY]==0 {
+			put(u64(h.facts[duel.SLOT]), f32(num.float(h.at[duel.X])), f32(num.float(h.at[duel.Z])))
+		}
+	}
+}

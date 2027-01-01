@@ -1,0 +1,51 @@
+// Border outpost, demos/campaign-encounter/native/EncounterRules.cpp.
+// GPU-TWIN and SIMD exempt for serial event dispatch. GameCore owns
+// capture, side counts, orders and the match message list.
+use game/components as unit
+use game/game
+use game/gameplay_actions as actions
+use game/num
+use game/outside
+use game/pools
+use game/vec
+use game_data as data
+
+const ID = "encounter"
+
+fn setup(g: game.Game, config: data.Node) -> {str: long}! = { "started":0 }
+
+fn valid(current,saved: {str:long}) -> bool =
+	len(current)==1&&has(current,"started")&&len(saved)==1&&has(saved,"started")&&saved["started"]>=0&&saved["started"]<=1
+
+fn _living(g: game.Game, e: pools.Entity) -> bool =
+	pools.alive(g.living,e)&&pools.has(g.unit,e)&&pools.has(g.transform,e)&&pools.get(g.unit,e).hp>num.zero()
+
+fn _tell(g: game.Game, p: int, text: str) { actions.post_message(g,p,text,vec.new_v3(),-1.0,"") }
+
+fn tick(g: game.Game, fields: {str:long}) {
+	if fields["started"]==0 {
+		fields["started"] = 1
+		_tell(g,1,"Select a scout to see its portrait. Use Possess to enter the outpost in first person.")
+	}
+	// Both posting messages and changing ownership append to g.events.
+	for ev in copy(g.events) {
+		if ev.type_==unit.EV_POSSESSED {
+			if ev.a.index!=pools.NONE { _tell(g,ev.player,"Move with WASD, look with the mouse, crouch with Ctrl. Escape returns to the campaign.") }
+		} else if ev.type_==unit.EV_CAMPAIGN_WOUND {
+			if ev.value_>=1&&ev.value_<=3 {
+				let parts = ["head","torso","leg"]
+				_tell(g,ev.player,"Scout wounded: "+parts[int(ev.value_)-1])
+			}
+		} else if ev.type_==unit.EV_CAMPAIGN_FIGHT_END {
+			if ev.value_==1&&ev.b.index!=pools.NONE&&_living(g,ev.a) {
+				if !_living(g,ev.b)||!pools.has(g.owner,ev.b)||!pools.has(g.owner,ev.a) { continue }
+				let captor = pools.get(g.owner,ev.b).player
+				if captor!=0&&outside.simulation_player(g,captor)==none { continue }
+				actions.set_unit_owner(g,ev.a,captor)
+				_tell(g,ev.player,"The watch captured the scout.")
+			} else {
+				_tell(g,ev.player,"The scout retreated.")
+			}
+		}
+	}
+}

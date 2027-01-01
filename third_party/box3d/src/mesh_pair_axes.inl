@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-// Nemi extension. One SAT body for C, Metal and GLSL. Inputs are in frame B.
+// Nemi extension. The twin on the GPU is `separate` in engine/compute/shaders/triangle_pairs.fdg. Inputs are in frame B.
 // Face normals and the nine edge cross products separate nonparallel triangles.
 // In a common plane test the six edge normals so sprites can slide edge-on.
 AIV_PAIR_AXES(

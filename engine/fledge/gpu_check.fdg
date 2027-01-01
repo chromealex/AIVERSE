@@ -1,0 +1,347 @@
+// Asks a graphics device for everything that gpu.fdg, gpu_draw.fdg, gpu_rays.fdg and gpu_trace.fdg can ask: tests/fledge/gpu_door.cpp has a
+// device that writes down what comes. `draws` is for real devices: a picture from Fledge.
+use gpu
+use gpu_draw
+use gpu_rays
+use gpu_trace
+
+fn _buffers(g: gpu.Gpu, say: [str]) {
+	let a = gpu.create_buffer(g, gpu.STORAGE, 4096, gpu.DYNAMIC+gpu.DISCARD, "room")
+	let b = gpu.create_bytes(g, gpu.VERTEX, [1, 2, 3, 250], 0, "bytes")
+	gpu.create_words(g, gpu.INDEX, [7, 4000000000], gpu.DYNAMIC+gpu.SNAPSHOTS, "words")
+	gpu.create_floats(g, gpu.INDIRECT, [0.5, -2.0], 0, "floats")
+	gpu.update_bytes(g, a, [9, 8, 7], 2, 16)
+	gpu.update_words(g, a, [5, 6], 2, 20)
+	gpu.update_floats(g, a, [1.5], 1, 24)
+	push(say, $"shared {gpu.update_shared(g, a, [1, 2], 2, 3)} storage {gpu.update_storage(g, a, [1], 1, 4)} copy {gpu.copy_storage(g, a, b, 100, 8, 12)}")
+	if let i = gpu.buffer_info(g, a) { push(say, $"info {i.bytes} {i.versions} {i.storage}") }
+	push(say, $"fits {gpu.fits(g, a, 4096)} {gpu.fits(g, a, 5000)} {gpu.fits(g, 0, 1)} stats {join(map(gpu.buffer_stats(g, a), x => str(x)), " ")} address {gpu.buffer_address(g, a)}")
+	push(say, $"readable {gpu.readable(g, a, gpu.GEOMETRY)} {gpu.readable(g, a, gpu.VERTEX_STREAM)} {gpu.readable(g, a, gpu.INDEX_STREAM)}")
+	gpu.destroy_buffer(g, b)
+}
+
+fn _compute(g: gpu.Gpu, kernel: ptr, say: [str]) {
+	for kind in [gpu.PLAIN, gpu.VERTICES, gpu.PICTURES] { gpu.create_kernel(g, kernel, kind, $"kernel {kind}") }
+	let d = gpu.compute_desc("metal text", "glsl text", "texts")
+	d.layout = 2
+	d.group_x = 8
+	d.group_y = 4
+	d.sampled = 12
+	d.storage_slots = 9
+	d.table = 1024
+	d.gles = true
+	d.gles_buffers = 7
+	d.gles_sampled = 3
+	d.gles_image = true
+	d.writes_vertices = true
+	let k = gpu.create_compute(g, d)
+	push(say, $"run {gpu.run(g, k, [11, 12], [1, 2, 3], 640, 2)}")
+	if gpu.begin_compute(g, k) {
+		let bound = gpu.compute_geometry(g, 3, 14, true)&&gpu.compute_image(g, 1, 16)
+		gpu.compute_texture(g, 2, 15)
+		gpu.compute_floats(g, [0.25, 4.0])
+		push(say, $"bound {bound} used {gpu.use_buffers(g, [21, 22])} accel {gpu_rays.bind_accel(g, 0, 31)} table {gpu_rays.bind_table(g, 32)} indirect {gpu.dispatch_indirect(g, 13, 256)}")
+		gpu.end_compute(g)
+	}
+	gpu.destroy_compute(g, k)
+}
+
+fn _reads(g: gpu.Gpu, say: [str]) {
+	let to: [u32] = [0, 0]
+	let floats: [f32] = [0.0]
+	push(say, $"now {gpu.now(g, 41, to)} {to[0]} {to[1]} {gpu.now_floats(g, 42, floats)}")
+	let tickets = [gpu.read_buffer(g, 43, 64, 8), gpu.read_texture(g, 44, 2, 3), gpu.read_color(g, 45), gpu.read_depth(g, 46), gpu.read_pixel(g, 47, 5, 6), gpu.read_depth_pixel(g, 0, 7, 8), gpu.read_capture(g, 48), gpu.capture_frame(g)]
+	push(say, $"waiting {gpu.ready(g, tickets[0])}")
+	gpu.begin_frame(g, 320, 200) // brings them
+	push(say, $"words {join(map(gpu.take_words(g, tickets[0]), x => str(x)), " ")} then {gpu.ready(g, tickets[0])}")
+	for t in tickets[1..] {
+		let r = gpu.reading(g, t)
+		push(say, $"{r.bytes} bytes {r.width}x{r.height} format {r.format} frame {r.frame}")
+	}
+	push(say, $"bytes {join(map(gpu.take(g, tickets[4]), x => str(x)), " ")} depth {gpu.take_floats(g, tickets[5])[0]}")
+	gpu.drop(g, tickets[1])
+	push(say, $"dropped {gpu.ready(g, tickets[1])} never {gpu.ready(g, 999)}")
+	gpu.end_frame(g)
+}
+
+fn _device(g: gpu.Gpu, say: [str]) {
+	let cans = join(map(range(0, gpu.DEFERRED_SHADERS+1), i => gpu.can_with(g, i, 1, 2) ? "1" : "0"), "")
+	let facts = join(map(range(0, gpu.RAY_REFITS+1), i => str(gpu.fact(g, i))), " ")
+	push(say, $"{gpu.name(g)}: {cans} {gpu.can(g, gpu.COMPUTE)} facts {facts} error {gpu.last_error(g)}")
+	push(say, $"offscreen {gpu.begin_offscreen(g)} healthy {gpu.healthy(g)} frame {gpu.frame(g)} {gpu.done_frame(g)} fence {gpu.fence(g)} {gpu.done_fence(g)}")
+	push(say, $"dispatched {gpu.dispatched(g)} shared {gpu.can_update_shared(g)} ms {gpu.gpu_frame_ms(g)} size {gpu.width(g)}x{gpu.height(g)}")
+	push(say, $"waits {gpu.wait_idle(g)} {gpu.wait_submitted(g)} {gpu.wait_resources(g)}")
+	let mark = gpu.begin_retirement(g)
+	push(say, $"mark {mark} is {gpu.retirement(g, mark)}")
+	gpu.end_retirement(g, mark, false)
+	gpu.end_retirement(g, mark, true)
+	push(say, $"times {gpu.time_frame(g, 71)} {gpu.begin_scope(g, 72)}")
+	gpu.end_scope(g)
+	for scopes in [true, false] {
+		for t in gpu.take_times(g, scopes) { push(say, $"time {t.tag} {t.ms} {t.valid}") }
+	}
+	for i in 0..gpu.ICB_UNIFORMS+1 { gpu.switch_to(g, i, 1) }
+	gpu.switch_to(g, gpu.LOADING_WARMUP, -1)
+}
+
+fn _textures(g: gpu.Gpu, say: [str]) {
+	let d = gpu_draw.texture_desc(4, 2, gpu_draw.RGBA8, gpu_draw.LINEAR+gpu_draw.TARGET+gpu_draw.IMAGE, "target")
+	let t = gpu_draw.create_texture(g, d, [])
+	let blocks = gpu_draw.texture_desc(8, 8, gpu_draw.BC1, gpu_draw.REPEAT, "blocks")
+	blocks.level_bytes = [32, 8]
+	gpu_draw.create_texture(g, blocks, array(40, 3))
+	let cube = gpu_draw.texture_desc(16, 16, gpu_draw.DEPTH, gpu_draw.COMPARE+gpu_draw.MIPMAPS, "cube")
+	cube.dimension = gpu_draw.CUBE_ARRAY
+	cube.layers = 12
+	cube.depth = 1
+	cube.levels = 5
+	cube.samples = 1
+	gpu_draw.create_texture(g, cube, [])
+	gpu_draw.update_texture(g, t, 1, 0, 2, 1, [1, 2, 3, 4, 5, 6, 7, 8], 8)
+	let region = gpu_draw.Region { level: 1, layer: 2, x: 3, y: 4, z: 5, w: 1, h: 2, depth: 1, pitch: 4, slice: 8, quick: true }
+	push(say, $"region {gpu_draw.update_region(g, t, region, [1, 1, 1, 1, 2, 2, 2, 2])}")
+	if let i = gpu_draw.texture_info(g, t) { push(say, $"texture {i.width}x{i.height} {i.format} {i.samples} {i.replays}") }
+	push(say, $"copies {gpu_draw.copy_to_texture(g, 51, t, 4, 2, 256, 512, true, 8)} {gpu_draw.copy_color(g, 0, t)} {gpu_draw.copy_color_depth(g, 52, 53, 54, 55)}")
+	let view = gpu_draw.create_view(g, t, gpu_draw.D2, gpu_draw.COLOR_ASPECT, 1, 2, 3, 4)
+	let s = gpu_draw.sampler_desc(gpu_draw.SMOOTH, gpu_draw.NEAREST_MIP, gpu_draw.MIRRORED)
+	s.anisotropy = 8.0
+	s.bias = -0.5
+	s.compare = true
+	s.comparison = gpu_draw.GREATER
+	let sampler = gpu_draw.create_sampler(g, s)
+	push(say, $"view {view} sampler {sampler} bound {gpu_draw.set_view(g, 3, view, sampler)}")
+	gpu_draw.destroy_view(g, view)
+	gpu_draw.destroy_sampler(g, sampler)
+	gpu_draw.destroy_texture(g, t)
+	for r in gpu_trace.textures(g) {
+		push(say, $"there is {r.texture} {r.dimension} {r.format} {r.width}x{r.height}x{r.depth} {r.layers} {r.levels} {r.samples} {r.target} {r.image} {r.bytes}")
+	}
+}
+
+fn _pipelines(g: gpu.Gpu, say: [str]) {
+	gpu_draw.set_prelude(g, "#define A 1")
+	let s = gpu_draw.shader_desc("vertex", "fragment", "metal", "shader", 2, 3)
+	s.hlsl9 = "nine"
+	s.hlsl11 = "eleven"
+	s.linear = true
+	s.linked = true
+	s.cpu = 2
+	let shader = gpu_draw.create_shader(g, s)
+	let later = gpu_draw.shader_later(g, s)
+	push(say, $"later {gpu_draw.poll(g, later)} {gpu_draw.poll(g, later)} {gpu_draw.poll(g, later)}")
+	let p = gpu_draw.pipeline_desc(shader, [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT2, at: 0 }, gpu_draw.Attribute { location: 5, format: gpu_draw.UBYTE4N, at: 8 }], 12, "pipeline")
+	let simple = gpu_draw.create_pipeline(g, p)
+	p.primitive = gpu_draw.LINES
+	p.indices = gpu_draw.UINT32
+	p.cull = gpu_draw.CULL_FRONT
+	p.blend = gpu_draw.SCREEN
+	p.depth_test = false
+	p.depth_write = false
+	p.color_write = false
+	p.depth_only = true
+	p.depth_equal = true
+	p.depth_always = true
+	p.per_instance = true
+	p.bias = 1.5
+	p.bias_slope = -2.5
+	p.samples = 4
+	p.colors = [gpu_draw.RGBA16F, gpu_draw.RGBA8, gpu_draw.R8]
+	push(say, $"pipeline {gpu_draw.poll(g, gpu_draw.pipeline_later(g, p))} warm {gpu_draw.warm(g, simple, gpu_draw.RGBA16F)}")
+	let b = gpu_draw.build_stats(g)
+	push(say, $"built {b.shaders} {b.pipelines} {b.async_shaders} {b.warmed} {b.shader_ms} {b.pipeline_ms} {b.cache_bytes}")
+	gpu_draw.destroy_pipeline(g, simple)
+	gpu_draw.destroy_shader(g, shader)
+}
+
+fn _draws(g: gpu.Gpu, say: [str]) {
+	let pass = gpu_draw.pass_desc(61, 62)
+	pass.clear_depth = false
+	pass.a = 0.25
+	pass.far = 0.5
+	pass.linked = true
+	gpu_draw.push_group(g, "group")
+	gpu_draw.begin_pass(g, pass)
+	gpu_draw.viewport(g, -1, 2, 300, 400)
+	gpu_draw.scissor(g, 5, 6, 7, 8)
+	gpu_draw.set_pipeline(g, 63)
+	push(say, $"checked {gpu_draw.set_pipeline_checked(g, 64)}")
+	gpu_draw.set_vertices(g, 65, 1<<33)
+	gpu_draw.set_indices(g, 66, 12)
+	gpu_draw.set_texture(g, 4, 67)
+	gpu_draw.set_floats(g, 1, [1.0, 2.0, 3.0])
+	gpu_draw.set_words(g, 2, [1])
+	gpu_draw.draw(g, 3, 6)
+	gpu_draw.draw_indexed(g, 36, 12, -5, 7)
+	gpu_draw.draw_canonical(g, 3000000000, 1, -2, 1)
+	push(say, $"draws {gpu_draw.draw_checked(g, 6, 3, -1, 2, true)} {gpu_draw.draw_indirect(g, 68, 40, 9, 20)} {gpu_draw.draw_gpu(g, 69, 1<<32)} {gpu_draw.draw_mesh(g, 9, 3, -4, [1, 2], 70, 71, 72)} {gpu_draw.mesh_draws(g)} {gpu_draw.meshlet_draws(g)}")
+	gpu_draw.end_pass(g)
+	gpu_draw.pop_group(g)
+	let color = gpu_draw.attachment(73, 1, 2)
+	color.g = 0.5
+	color.resolve = 74
+	color.resolve_level = 3
+	color.resolve_layer = 4
+	let other = gpu_draw.attachment(75, 0, 0)
+	other.clear = false
+	push(say, $"targets {gpu_draw.begin_targets(g, [color, other], gpu_draw.attachment(76, 0, 5), 0.75, true)}")
+	gpu_draw.end_pass(g)
+}
+
+fn _rays(g: gpu.Gpu, say: [str]) {
+	let list = [gpu_rays.Geometry { vertices: 81, vertices_at: 12, stride: 24, vertex_count: 100, indices: 82, indices_at: 1<<32, index_type: gpu_draw.UINT32, index_count: 300, opaque: false }]
+	let bottom = gpu_rays.create_bottom(g, list, gpu_rays.FAST_TRACE+gpu_rays.UPDATES, 1000, "bottom")
+	push(say, $"refit {gpu_rays.refit_bottom(g, bottom, list, gpu_rays.UPDATES)} compact {gpu_rays.compact_bottom(g, bottom)}")
+	let top = gpu_rays.create_top(g, 50, gpu_rays.FAST_BUILD, 2000, "top")
+	let rows: [u32] = array(2*gpu_rays.INSTANCE_WORDS, 0)
+	gpu_rays.put_instance(rows, 1, [1.0, 0.0, 0.0, 5.0, 0.0, 1.0, 0.0, 6.0, 0.0, 0.0, 1.0, 7.0], 0xABCDEF, 3, 4, bottom)
+	push(say, $"top {gpu_rays.build_top(g, top, rows, 2, true)}")
+	if let i = gpu_rays.accel_info(g, top) { push(say, $"accel {i.top} {i.state} {i.bytes} {i.scratch} {i.uncompacted} {i.primitives} {i.fence} {i.initial}") }
+	push(say, $"rays {join(map(gpu_rays.ray_stats(g), x => str(x)), " ")}")
+	gpu_rays.destroy_accel(g, top)
+	let table = gpu_rays.create_table(g, 1024, "table")
+	push(say, $"table {gpu_rays.write_table(g, table, 5, [91, 0, 92])}")
+	gpu_rays.destroy_table(g, table)
+	let materials: [u32] = array(2*gpu_rays.MATERIAL_WORDS, 0)
+	for i in 0..len(materials) { materials[i] = i }
+	for kind in [gpu_rays.SAME, gpu_rays.VIRTUAL, gpu_rays.PBR] {
+		let token = gpu_rays.prepare_icb(g, gpu_rays.Icb { arguments: 93, vertices: 94, indices: 95, slots: [4, 9], rows: [1.0, 2.0, 3.0], kind, materials })
+		push(say, $"icb {token} {gpu_rays.run_icb(g, token)}")
+	}
+	gpu_rays.finish_icb(g)
+	push(say, $"icb bytes {gpu_rays.icb_bytes(g)}")
+}
+
+fn _trace(g: gpu.Gpu, say: [str]) {
+	push(say, $"timeline {gpu_trace.enable_timeline(g, true)} counters {gpu_trace.enable_counters(g, true)} {gpu_trace.sample_model(g, 1, true)}")
+	gpu_trace.set_label(g, "shadows")
+	for f in gpu_trace.take_timeline(g) {
+		push(say, $"frame {f.frame} {f.ms} {f.encoders} {f.dropped} {join(map(f.passes, p => $"{p.label} {p.ms} {p.start_ms}"), ", ")}")
+	}
+	for c in gpu_trace.take_counters(g) { push(say, $"counter {c.frame} {c.shadow_ticks} {c.opaque_ticks} {c.valid}") }
+	push(say, $"native {join(map(gpu_trace.native(g), x => str(x)), " ")} image {join(map(gpu_trace.native_image(g, 96), x => str(x)), " ")} barrier {gpu_trace.native_barrier(g, 96, 5, 1)}")
+}
+
+// Every operation once. What the device answered, a line each.
+fn calls(g: gpu.Gpu, kernel: ptr) -> str {
+	let say: [str] = []
+	_buffers(g, say)
+	_compute(g, kernel, say)
+	_reads(g, say)
+	_device(g, say)
+	_textures(g, say)
+	_pipelines(g, say)
+	_draws(g, say)
+	_rays(g, say)
+	_trace(g, say)
+	return join(say, "\n")+"\n"
+}
+
+const VERTEX = @"layout(location=0) in vec2 at; layout(location=1) in vec4 color; layout(std140) uniform U0 { vec4 shift; }; out vec4 c;
+void main() { c = color; gl_Position = vec4(at+shift.xy, 0.5, 1.0); }"
+const FRAGMENT = @"precision highp float; uniform sampler2D tex0; in vec4 c; layout(location=0) out vec4 o;
+void main() { o = c*texture(tex0, vec2(0.5)); }"
+const METAL = @"#include <metal_stdlib>
+using namespace metal;
+struct In { float2 at [[attribute(0)]]; float4 color [[attribute(1)]]; };
+struct Out { float4 at [[position]]; float4 c; };
+vertex Out vs_main(In in [[stage_in]], constant float4& shift [[buffer(1)]]) { return { float4(in.at+shift.xy, 0.5, 1.0), in.color }; }
+fragment float4 fs_main(Out in [[stage_in]], texture2d<float> t [[texture(0)]], sampler s [[sampler(0)]]) { return in.c*t.sample(s, float2(0.5)); }"
+
+fn _vertex(to: [f32], x, y, r, g, b: f32) {
+	for v in [x, y, r, g, b, 1.0] { push(to, v) }
+}
+
+// The left half red, the right half green times a grey texture; read back as a ticket. Gives a ticket, 0 when something failed.
+fn draw_picture(g: gpu.Gpu, size: int) -> long {
+	let shader = gpu_draw.create_shader(g, gpu_draw.shader_desc(VERTEX, FRAGMENT, METAL, "gpu check", 1, 1))
+	let at = [gpu_draw.Attribute { location: 0, format: gpu_draw.FLOAT2, at: 0 }, gpu_draw.Attribute { location: 1, format: gpu_draw.FLOAT4, at: 8 }]
+	let p = gpu_draw.pipeline_desc(shader, at, 24, "gpu check")
+	p.cull = gpu_draw.CULL_NONE
+	p.depth_test = false
+	p.depth_write = false
+	let pipeline = gpu_draw.create_pipeline(g, p)
+	let target = gpu_draw.create_texture(g, gpu_draw.texture_desc(size, size, gpu_draw.RGBA8, gpu_draw.TARGET, "gpu check"), [])
+	let grey = gpu_draw.create_texture(g, gpu_draw.texture_desc(1, 1, gpu_draw.RGBA8, 0, "grey"), [255, 51, 0, 255])
+	let corners: [f32] = []
+	for side in 0..2 {
+		let x = side==0 ? f32(-1.5) : f32(-0.5)
+		let red: f32 = side==0 ? 1.0 : 0.0
+		_vertex(corners, x, -1.0, red, 1.0-red, 0.0)
+		_vertex(corners, x+1.0, -1.0, red, 1.0-red, 0.0)
+		_vertex(corners, x+1.0, 1.0, red, 1.0-red, 0.0)
+		_vertex(corners, x, 1.0, red, 1.0-red, 0.0)
+	}
+	let vertices = gpu.create_floats(g, gpu.VERTEX, corners, 0, "corners")
+	let order: [u8] = []
+	for n in [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7] {
+		push(order, n)
+		push(order, 0)
+	}
+	let indices = gpu.create_bytes(g, gpu.INDEX, order, 0, "order")
+	if shader==0||pipeline==0||target==0||grey==0||vertices==0||indices==0 { return 0 }
+	let pass = gpu_draw.pass_desc(target, 0)
+	pass.b = 1.0
+	gpu_draw.begin_pass(g, pass)
+	gpu_draw.viewport(g, 0, 0, size, size)
+	gpu_draw.set_pipeline(g, pipeline)
+	gpu_draw.set_vertices(g, vertices, 0)
+	gpu_draw.set_indices(g, indices, 0)
+	gpu_draw.set_texture(g, 0, grey)
+	gpu_draw.set_floats(g, 0, [0.5, 0.0, 0.0, 0.0])
+	gpu_draw.draw_indexed(g, 6, 0, 0, 1)
+	gpu_draw.draw_indexed(g, 6, 6, 0, 1)
+	gpu_draw.end_pass(g)
+	return gpu.read_color(g, target)
+}
+
+// What gpu.ready says; the words once they are there.
+fn read_into(g: gpu.Gpu, ticket: long, to: [u32]) -> long {
+	let n = gpu.ready(g, ticket)
+	if n>0 { gpu.take_into(g, ticket, to) }
+	return n
+}
+
+// Many draws, each with its own uniforms: what a call from Fledge costs.
+fn many_draws(g: gpu.Gpu, n: int) -> long {
+	let numbers: [f32] = array(16, 0.0)
+	for i in 0..n {
+		numbers[0] = f32(i)
+		gpu_draw.set_pipeline(g, 1)
+		gpu_draw.set_vertices(g, 1, 0)
+		gpu_draw.set_floats(g, 0, numbers)
+		gpu_draw.draw_indexed(g, 6, 0, 0, 1)
+	}
+	return n
+}
+
+// Commands of a pass, five numbers each: which one and what it takes. The caller says the same to a device in C++.
+fn steps(g: gpu.Gpu, rows: [long]) -> int {
+	let numbers: [f32] = []
+	for i in 0..len(rows)/5 {
+		let a = rows[5*i+1]
+		let b = rows[5*i+2]
+		let c = int(rows[5*i+3])
+		let d = int(rows[5*i+4])
+		match int(rows[5*i]) {
+			0 => gpu_draw.set_pipeline(g, int(a))
+			1 => gpu_draw.set_texture(g, int(a), int(b))
+			2 => {
+				while len(numbers)>0 { pop(numbers) }
+				for k in 0..int(b) { push(numbers, f32(c+k)) }
+				gpu_draw.set_floats(g, int(a), numbers)
+			}
+			3 => gpu_draw.set_vertices(g, int(a), b)
+			4 => gpu_draw.set_indices(g, int(a), b)
+			5 => gpu_draw.draw(g, a, b)
+			6 => gpu_draw.draw_indexed(g, a, b, c, d)
+			7 => gpu_draw.draw_canonical(g, a, b, c, d)
+			8 => gpu_draw.viewport(g, int(a), int(b), c, d)
+			9 => gpu_draw.scissor(g, int(a), int(b), c, d)
+			_ => {
+				let words: [u32] = [int(b), c, d]
+				gpu_draw.set_words(g, int(a), words)
+			}
+		}
+	}
+	return len(rows)/5
+}

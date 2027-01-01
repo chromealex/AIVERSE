@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::spatial {
 
 struct IVec3 {
@@ -76,10 +77,12 @@ public:
     // Unit tangents of the face grid at a direction: east = +a, south = +b (projected onto the tangent plane).
     static void faceTangents(int face, Vec3 dir, Vec3& east, Vec3& south);
 
+    const std::vector<Real>& edges() const { return warp_; }   // N + 1 values of edgeWarp
     // Warped face coordinate s' = tan(s / 8 turn) at integer cell coordinate k (0..N): cell edges.
     Real edgeWarp(int k) const { return warp_[size_t(k < 0 ? 0 : k > n_ ? n_ : k)]; }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     int n_;
     std::vector<Real> warp_;   // N + 1 cell-edge values, strictly increasing; inverse warp by binary search
 };

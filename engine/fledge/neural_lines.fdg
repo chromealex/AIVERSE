@@ -1,0 +1,355 @@
+// What a neural voice (engine/audio/speech/NeuralVoice.h) reads and says: the settings of Piper and Kokoro voices, the letters of the
+// IPA as the numbers a model knows, the pieces of a long line, and the plan of a line brought to the times of the model.
+// GPU-TWIN: exempt — once for each line; the operators of the model have their own twins.
+// SIMD: exempt — once for each line; the loops over samples are ones the compiler turns into SIMD.
+use json
+use json_values as js
+use math
+use speech_plan
+
+// A symbol of a voice and its numbers; in order of `letters`.
+value struct VoiceSymbol {
+	letters: long // its bytes, the first is the lowest
+	from: int
+	count: int
+}
+
+value struct VoiceLetter {
+	letters: long
+	phone: int // of the plan, -1: a space or a mark
+	english: bool
+}
+
+value struct NeuralId {
+	id: long
+	owner: int   // the letter, -1: none
+	partner: int // the second letter of a pair, -1: none
+}
+
+value struct VoiceTime {
+	begin: f64 // samples, below 0: the letter was not said
+	end: f64
+}
+
+struct VoiceFile {
+	fault: str
+	kokoro: bool
+	rate: int
+	hop: int
+	speakers: int
+	noise: f32
+	length: f32
+	noise_w: f32
+	language: str
+	letters: [long]
+	places: [int]
+	counts: [int]
+	numbers: [long]
+}
+
+fn packed(s: str) -> long {
+	var out: long = 0
+	for i in 0..len(s) { out |= long(s[i])<<(8*i) }
+	return out
+}
+
+fn _id(x: f64) -> long = long(math.clamp(x, -9.0e18, 9.0e18))
+
+fn read(v: json.Value) -> VoiceFile {
+	let out = VoiceFile { fault: "", kokoro: false, rate: 22050, hop: 256, speakers: 1, noise: 0.667, length: 1.0, noise_w: 0.8, language: "", letters: [], places: [], counts: [], numbers: [] }
+	if !js.is_object(v) {
+		out.fault = "voice config: must be an object"
+		return out
+	}
+	out.kokoro = js.is_object(v["vocab"])&&!js.is_object(v["phoneme_id_map"])
+	let rows: [VoiceSymbol] = []
+	match v[out.kokoro ? "vocab" : "phoneme_id_map"] {
+		Obj(m) => {
+			for k in keys(m) {
+				let from = len(out.numbers)
+				match m[k] {
+					Num(n) => push(out.numbers, _id(n))
+					Arr(a) => { if !out.kokoro { for x in a { push(out.numbers, _id(js.number(x, 0.0))) } } }
+					_ => {}
+				}
+				// no letter has more bytes
+				if len(out.numbers)>from&&len(k)<=8 { push(rows, VoiceSymbol { letters: packed(k), from, count: len(out.numbers)-from }) }
+			}
+			if !out.kokoro&&len(m)==0 { out.fault = "none" }
+		}
+		_ => { out.fault = "none" }
+	}
+	if out.fault!="" {
+		out.fault = "voice config: no phoneme_id_map / vocab (not a Piper or Kokoro voice?)"
+		return out
+	}
+	sort_by(rows, r => r.letters)
+	for r in rows {
+		push(out.letters, r.letters)
+		push(out.places, r.from)
+		push(out.counts, r.count)
+	}
+	if out.kokoro {
+		if len(out.letters)==0 { out.fault = "voice config: empty vocab" }
+		out.rate = js.whole(v["sample_rate"], 24000)
+		out.hop = js.whole(v["hop_length"], 600)
+		return out
+	}
+	for need in ["_", "^", "$"] {
+		if _find(rows, packed(need))<0 {
+			out.fault = "voice config: phoneme_id_map lacks '"+need+"'"
+			return out
+		}
+	}
+	out.rate = js.whole(v["audio"]["sample_rate"], out.rate)
+	out.hop = js.whole(v["hop_length"], out.hop)
+	out.speakers = max(1, js.whole(v["num_speakers"], 1))
+	let how = v["inference"]
+	out.noise = js.small(how["noise_scale"], out.noise)
+	out.length = js.small(how["length_scale"], out.length)
+	out.noise_w = js.small(how["noise_w"], out.noise_w)
+	out.language = js.text(v["espeak"]["voice"], "")
+	if out.rate<=0||out.hop<=0 { out.fault = "voice config: bad sample_rate / hop_length" }
+	return out
+}
+
+// The place of a symbol, or -1.
+fn _find(known: [VoiceSymbol], letters: long) -> int {
+	var low = 0
+	var high = len(known)
+	while low<high {
+		let middle = (low+high)/2
+		if known[middle].letters<letters { low = middle+1 } else { high = middle }
+	}
+	return low<len(known)&&known[low].letters==letters ? low : -1
+}
+
+fn _first(known: [VoiceSymbol], numbers: [long], letters: long) -> long {
+	let at = _find(known, letters)
+	return at<0||known[at].count==0 ? -1 : numbers[known[at].from]
+}
+
+fn _fill(out: [NeuralId], from: int, known: [VoiceSymbol], numbers: [long], symbol, owner: int) -> int {
+	if symbol<0 { return from }
+	let s = known[symbol]
+	for i in 0..s.count { out[from+i] = NeuralId { id: numbers[s.from+i], owner, partner: -1 } }
+	return from+s.count
+}
+
+const _BEGIN: long = 0x5E // ^
+const _PAD: long = 0x5F   // _
+const _END: long = 0x24   // $
+
+// `unknown` gets 1 for each letter that the voice lacks.
+fn piper(line: [VoiceLetter], known: [VoiceSymbol], numbers: [long], unknown: [u8]) -> [NeuralId] {
+	let ends = [_find(known, _BEGIN), _find(known, _PAD), _find(known, _END)]
+	let pad = ends[1]
+	let pads = pad<0 ? 0 : known[pad].count
+	var count = pads
+	for k in ends { if k>=0&&k!=pad { count += known[k].count } }
+	let places = array(len(line), 0)
+	for i in 0..len(line) {
+		let at = _find(known, line[i].letters)
+		places[i] = at
+		if at<0 { unknown[i] = 1 } else { count += known[at].count+pads }
+	}
+	let out = array(count, NeuralId { id: 0, owner: 0, partner: 0 })
+	var n = _fill(out, 0, known, numbers, ends[0], -1)
+	n = _fill(out, n, known, numbers, pad, -1)
+	for i in 0..len(line) {
+		if places[i]<0 { continue }
+		n = _fill(out, n, known, numbers, places[i], i)
+		n = _fill(out, n, known, numbers, pad, i)
+	}
+	n = _fill(out, n, known, numbers, ends[2], -1)
+	return out
+}
+
+// English pairs that Kokoro writes as one symbol, and what stands for symbols that a voice lacks.
+let _PAIRS: [long] = [
+	0x6f, 0x8aca, 0x4f, // o ʊ to O
+	0x65, 0xaac9, 0x41, // e ɪ to A
+	0x61, 0xaac9, 0x49, // a ɪ to I
+	0x61, 0x8aca, 0x57, // a ʊ to W
+	0x94c9, 0xaac9, 0x59, // ɔ ɪ to Y
+	0x74, 0x83ca, 0xa7ca, // t ʃ to ʧ
+	0x64, 0x92ca, 0xa4ca // d ʒ to ʤ
+]
+let _INSTEAD: [long] = [
+	0xb5c9, 0x6f, // ɵ to o
+	0xadc9, 0x6c, // ɭ to l
+	0x9ac9, 0x99c9, // ɚ to ə
+	0x72, 0xb9c9 // r to ɹ
+]
+const _R: long = 0x72
+const _LONG: long = 0x90cb  // ː
+const _ER: long = 0x9ac9    // ɚ
+const _GLIDE: long = 0xb9c9 // ɹ
+
+fn kokoro(line: [VoiceLetter], known: [VoiceSymbol], numbers: [long], unknown: [u8]) -> [NeuralId] {
+	let out: [NeuralId] = [NeuralId { id: 0, owner: -1, partner: -1 }]
+	var i = 0
+	while i<len(line) {
+		let l = line[i].letters
+		let english = line[i].english
+		i += 1
+		if english&&l==_LONG { continue } // Kokoro has no marks of length in English
+		if english&&i<len(line) {
+			var merged = false
+			for k in 0..len(_PAIRS)/3 {
+				if _PAIRS[3*k]!=l||_PAIRS[3*k+1]!=line[i].letters { continue }
+				let id = _first(known, numbers, _PAIRS[3*k+2])
+				if id>=0 {
+					push(out, NeuralId { id, owner: i-1, partner: i })
+					merged = true
+				}
+				break
+			}
+			if merged {
+				i += 1
+				continue
+			}
+		}
+		var id = _first(known, numbers, l)
+		if id<0||(english&&l==_R) {
+			for k in 0..len(_INSTEAD)/2 { if _INSTEAD[2*k]==l { id = _first(known, numbers, _INSTEAD[2*k+1]) } }
+		}
+		if id<0 {
+			unknown[i-1] = 1
+			continue
+		}
+		push(out, NeuralId { id, owner: i-1, partner: -1 })
+		if english&&l==_ER {
+			// ə and ɹ
+			let second = _first(known, numbers, _GLIDE)
+			if second>=0 { push(out, NeuralId { id: second, owner: i-1, partner: -1 }) }
+		}
+	}
+	push(out, NeuralId { id: 0, owner: -1, partner: -1 })
+	return out
+}
+
+fn _is_any(l: long, marks: str) -> bool {
+	for c in marks { if l==c { return true } }
+	return false
+}
+
+// Where the piece of the line ends that begins at `first` and gives at most `most` numbers: after a sentence, else after a comma,
+// else at a space.
+fn piece(line: [VoiceLetter], known: [VoiceSymbol], first, most: int, is_kokoro: bool) -> int {
+	let cost = is_kokoro ? 1 : 2
+	var last = first
+	var used = 3
+	var sentence = 0
+	var comma = 0
+	var space = 0
+	while last<len(line) {
+		let l = line[last].letters
+		if _find(known, l)>=0 {
+			if used+cost>most { break }
+			used += cost
+		}
+		last += 1
+		if _is_any(l, ".!?") { sentence = last } else if _is_any(l, ",;:") { comma = last } else if l==32 { space = last }
+	}
+	if last==len(line) { return last }
+	return sentence>first ? sentence : comma>first ? comma : space>first ? space : last
+}
+
+// When each letter of the piece first..last is said, from the length the model gave each number; without lengths the letters share
+// the time evenly.
+fn times(ids: [NeuralId], widths: [f32], base, samples: long, first, last: int, out: [VoiceTime]) {
+	let start = f64(base)
+	let all = f64(samples)
+	if len(widths)==0 {
+		let count = f64(last-first)
+		for t in first..last { out[t] = VoiceTime { begin: start+all*f64(t-first)/count, end: start+all*f64(t-first+1)/count } }
+		return
+	}
+	var frames = 0.0
+	for w in widths { frames += f64(max(0.0, w)) }
+	let each = frames>0.0 ? all/frames : 0.0
+	var at = start
+	for i in 0..min(len(widths), len(ids)) {
+		let long_ = f64(max(0.0, widths[i]))*each
+		if ids[i].owner>=0 {
+			let t = first+ids[i].owner
+			let pair = ids[i].partner>=0
+			if out[t].begin<0.0 { out[t].begin = at }
+			out[t].end = at+(pair ? long_*0.5 : long_)
+			// the second sound of a pair takes the second half
+			if pair { out[first+ids[i].partner] = VoiceTime { begin: at+long_*0.5, end: at+long_ } }
+		}
+		at += long_
+	}
+}
+
+// The loudest sample becomes `volume`.
+fn level(samples: [f32], volume: f32) {
+	var peak: f32 = 0.0
+	for x in samples { peak = max(peak, abs(x)) }
+	if !(peak>1.0e-8) { return }
+	let g: f32 = math.clamp(volume, 0.0, 1.0)/peak
+	for i in 0..len(samples) { samples[i] *= g }
+}
+
+// Brings a plan to the times of its letters in a line of `total` samples; `words` gets begin and end of each word in seconds (below 0:
+// it has no sound). A sound lasts as long as its letters, pauses fill the gaps.
+fn retime(phones: [speech_plan.SpeechPhone], line: [VoiceLetter], said: [VoiceTime], words: [f32], total: f64, sample_rate: int) {
+	let rate = f64(max(1, sample_rate))
+	let n = len(phones)
+	let b = array(n, -1.0)
+	let e = array(n, -1.0)
+	for t in 0..min(len(line), len(said)) {
+		let p = line[t].phone
+		if p<0||p>=n||said[t].begin<0.0 { continue }
+		b[p] = b[p]<0.0 ? said[t].begin : min(b[p], said[t].begin)
+		e[p] = max(e[p], said[t].end)
+	}
+	// sounds without letters are at the end of the one before
+	var cursor = 0.0
+	for i in 0..n {
+		if phones[i].sound==0 { continue }
+		if b[i]<0.0 {
+			b[i] = cursor
+			e[i] = cursor
+			continue
+		}
+		b[i] = max(b[i], cursor)
+		e[i] = max(e[i], b[i])
+		cursor = e[i]
+	}
+	// a gap between two words without a pause stays with the sound before it
+	var i = 0
+	var before = 0.0
+	while i<n {
+		if phones[i].sound!=0 {
+			if i+1<n&&phones[i+1].sound!=0&&b[i+1]>e[i] { e[i] = b[i+1] }
+			before = e[i]
+			i += 1
+			continue
+		}
+		// pauses in a row share their gap
+		var to = i
+		while to<n&&phones[to].sound==0 { to += 1 }
+		let length = max(before, to<n ? b[to] : total)-before
+		for k in i..to {
+			b[k] = before+length*f64(k-i)/f64(to-i)
+			e[k] = before+length*f64(k-i+1)/f64(to-i)
+		}
+		i = to
+	}
+	for k in 0..n {
+		phones[k].start = f32(b[k]/rate)
+		phones[k].seconds = f32(max(0.0, e[k]-b[k])/rate)
+	}
+	for w in 0..len(words) { words[w] = -1.0 }
+	let ends = array(len(words)/2, -1.0)
+	for k in 0..n {
+		let w = phones[k].word
+		if w<0||w>=len(ends) { continue }
+		if words[2*w]<0.0 { words[2*w] = f32(b[k]/rate) }
+		ends[w] = max(ends[w], e[k])
+	}
+	for w in 0..len(ends) { if words[2*w]>=0.0 { words[2*w+1] = f32(ends[w]/rate) } }
+}

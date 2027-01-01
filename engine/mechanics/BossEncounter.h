@@ -7,9 +7,13 @@
 // telegraph (Telegraphs.h), moves the boss, spawns adds and applies damage.
 #include "engine/mechanics/Telegraphs.h"
 #include "engine/core/Random.h"
+#include "engine/fledge/Encounters.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/Perks.h"
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstdint>
-#include <limits>
 #include <map>
 #include <optional>
 #include <span>
@@ -30,24 +34,36 @@ struct BossPhaseDef {int64_t id=0,hpBelowMilli=1000,damageMilli=1000,speedMilli=
 struct EnrageDef {uint32_t afterTicks=0;int64_t hpBelowMilli=0,damageMilli=1000,speedMilli=1000,cooldownMilli=1000;}; // both 0: never
 struct BossDef {int64_t id=0;uint8_t archetype=0;std::vector<BossPhaseDef> phases;EnrageDef enrage;};
 using BossSet=std::map<int64_t,BossDef>;
-namespace detail {
-inline bool milli(int64_t v,int64_t high=100000){return v>=0&&v<=high;}
+namespace bossDetail {
+// Phases, their attacks and their waves as boss_brain.fdg takes them.
+struct Book {
+    int64_t id;std::vector<int64_t> &phases,&attacks,&waves;std::vector<Real> &ranges,&rings;std::array<int64_t,5> rage{};
+    Book(fledge::PerkRoom& room,int64_t boss):id(boss),phases(room.row()),attacks(room.row()),waves(room.row()),ranges(numbers(0)),rings(numbers(1)){ranges.clear();rings.clear();}
+    template<class Ready,class Used> void add(const BossPhaseDef& p,const TelegraphSet& known,std::span<const uint32_t> alive,Ready ready,Used used){
+        fledge::put(phases,p.id,p.hpBelowMilli,p.damageMilli,p.speedMilli,p.cooldownMilli,p.afterTicks,p.globalCooldown,p.transitionTicks,int64_t(p.mode),
+            int64_t(attacks.size()/6),int64_t(p.pattern.size()),int64_t(waves.size()/5),int64_t(p.adds.size()));
+        for(const auto& e:p.pattern){
+            fledge::put(attacks,e.attack,e.alternate,e.weight,known.contains(e.attack)&&(!e.alternate||known.contains(e.alternate)),ready(e.attack),used(e.attack));
+            ranges.push_back(e.minRange);ranges.push_back(e.maxRange);
+        }
+        for(std::size_t i=0;i<p.adds.size();++i){
+            const auto& a=p.adds[i];fledge::put(waves,a.unit,a.count,a.maxAlive,a.every,i<alive.size()?alive[i]:0);rings.push_back(a.minRadius);rings.push_back(a.maxRadius);
+        }
+    }
+    void add(const BossPhaseDef& p,const TelegraphSet& known){auto none=[](int64_t){return int64_t(0);};add(p,known,{},none,none);}
+    void enraged(const EnrageDef& e){rage={e.afterTicks,e.hpBelowMilli,e.damageMilli,e.speedMilli,e.cooldownMilli};}
+    operator fledge::BossBook<Real>()const{return {id,phases,attacks,ranges,waves,rings,rage};}
+private:
+    static std::vector<Real>& numbers(std::size_t i){static thread_local std::array<std::vector<Real>,2> rows;return rows[i];}
+};
 }
 inline bool valid(const BossPhaseDef& p,const TelegraphSet& attacks,bool first){
-    if(p.id<=0||!detail::milli(p.hpBelowMilli,1000)||!detail::milli(p.damageMilli)||!detail::milli(p.speedMilli)||!detail::milli(p.cooldownMilli)
-        ||p.afterTicks>3600000||p.globalCooldown>36000||p.transitionTicks>36000||uint8_t(p.mode)>uint8_t(PatternMode::Weighted)
-        ||p.pattern.size()>kBossMaxPattern||p.adds.size()>kBossMaxAdds||(!first&&p.hpBelowMilli>=1000&&p.afterTicks==0))return false;
-    for(const auto& e:p.pattern){
-        if(!attacks.contains(e.attack)||(e.alternate&&!attacks.contains(e.alternate))||e.weight>1000000||(p.mode==PatternMode::Weighted&&e.weight==0)
-            ||e.minRange<Real{}||e.maxRange<Real{}||e.maxRange>kCombatCoordLimit||(e.maxRange>Real{}&&e.minRange>e.maxRange))return false;
-    }
-    for(const auto& a:p.adds)if(a.unit<=0||a.count==0||a.count>256||a.maxAlive>4096||a.every>3600000||a.minRadius<Real{}||a.maxRadius<a.minRadius||a.maxRadius>kCombatSizeLimit)return false;
-    return true;
+    fledge::PerkRoom room;bossDetail::Book book(room,0);book.add(p,attacks);return fledge::soundBossPhase<Real>(book,first);
 }
 inline bool valid(const BossDef& b,const TelegraphSet& attacks){
-    if(b.id<=0||b.phases.empty()||b.phases.size()>kBossMaxPhases||!valid(attacks))return false;
-    for(std::size_t i=0;i<b.phases.size();++i){if(!valid(b.phases[i],attacks,i==0))return false;for(std::size_t j=0;j<i;++j)if(b.phases[j].id==b.phases[i].id)return false;}
-    const auto& e=b.enrage;return e.afterTicks<=3600000&&detail::milli(e.hpBelowMilli,1000)&&detail::milli(e.damageMilli)&&detail::milli(e.speedMilli)&&detail::milli(e.cooldownMilli);
+    if(b.phases.size()>kBossMaxPhases||!valid(attacks))return false;
+    fledge::PerkRoom room;bossDetail::Book book(room,b.id);for(const auto& p:b.phases)book.add(p,attacks);
+    book.enraged(b.enrage);return fledge::soundBoss<Real>(book);
 }
 inline bool valid(const BossSet& bosses,const TelegraphSet& attacks){
     if(bosses.size()>1024)return false;
@@ -68,78 +84,42 @@ struct BossInput {int64_t hp=1,maxHp=1;std::optional<Real> targetDistance;bool b
 enum class BossEventKind:uint8_t {Engaged,PhaseEntered,Enraged,Attack,SpawnAdds,Defeated};
 struct BossEvent {BossEventKind kind=BossEventKind::Engaged;int64_t value=0,unit=0;uint32_t count=0;Real minRadius{},maxRadius{};};
 struct BossStep {std::vector<BossEvent> events;int64_t attack=0,damageMilli=1000,speedMilli=1000,cooldownMilli=1000;uint32_t phase=0;bool transitioning=false;};
-namespace detail {
-inline int64_t mulMilli(int64_t a,int64_t b){return a*b/1000;}
-inline bool phaseReached(const BossPhaseDef& p,int64_t hp,int64_t maxHp,uint32_t age){
-    return (p.hpBelowMilli<1000&&hp*1000<=p.hpBelowMilli*maxHp)||(p.afterTicks>0&&age>=p.afterTicks);
-}
-inline uint32_t scaled(uint32_t ticks,int64_t milli){return uint32_t(std::min<int64_t>(int64_t(ticks)*milli/1000,36000));}
-inline uint32_t after(uint32_t tick,uint32_t ticks){return uint32_t(std::min<uint64_t>(uint64_t(tick)+ticks,std::numeric_limits<uint32_t>::max()));}
-}
 inline const BossPhaseDef* bossPhase(const BossSet& bosses,const BossState& s){
     auto it=bosses.find(s.boss);if(it==bosses.end()||s.phase>=it->second.phases.size())return nullptr;return &it->second.phases[s.phase];
 }
 // Once per boss per tick. RNG (sim.rng() or one saved with the sim) is drawn only by Weighted phases with two or
 // more eligible entries. Invalid input or a repeated/backwards tick returns nullopt with the state unchanged.
 inline std::optional<BossStep> stepBoss(const BossSet& bosses,const TelegraphSet& attacks,BossState& state,uint32_t tick,const BossInput& in,Random& rng){
-    auto it=bosses.find(state.boss);
-    if(it==bosses.end()||!valid(it->second,attacks)||in.maxHp<=0||in.hp>in.maxHp||in.maxHp>1000000000000ll||(state.initialized&&tick<=state.lastTick)
-        ||(in.targetDistance&&(*in.targetDistance<Real{}||*in.targetDistance>kCombatCoordLimit))||state.phase>=it->second.phases.size())return std::nullopt;
-    const auto& b=it->second;auto s=state;BossStep out;auto hp=std::max<int64_t>(in.hp,0);
-    if(s.defeated){s.lastTick=tick;out.phase=s.phase;state=std::move(s);return out;}
-    auto enterPhase=[&](uint32_t index){
-        s.phase=index;s.phaseStarted=tick;s.cursor=0;const auto& p=b.phases[index];
-        s.addNext.assign(p.adds.size(),tick);
-        if(index>0)s.readyAt=std::max(s.readyAt,detail::after(tick,p.transitionTicks));
-        out.events.push_back({BossEventKind::PhaseEntered,p.id});
-    };
-    if(!s.initialized){s.initialized=true;s.started=tick;s.readyAt=tick;out.events.push_back({BossEventKind::Engaged,b.id});enterPhase(0);}
-    s.lastTick=tick;
-    if(hp==0){s.defeated=true;s.pendingAttack=0;s.pendingKey=0;out.events.push_back({BossEventKind::Defeated,b.id});out.phase=s.phase;state=std::move(s);return out;}
-    auto age=tick-s.started;
-    while(s.phase+1<b.phases.size()&&detail::phaseReached(b.phases[s.phase+1],hp,in.maxHp,age))enterPhase(s.phase+1);
-    const auto& e=b.enrage;
-    if(!s.enraged&&((e.afterTicks>0&&age>=e.afterTicks)||(e.hpBelowMilli>0&&hp*1000<=e.hpBelowMilli*in.maxHp))){s.enraged=true;out.events.push_back({BossEventKind::Enraged,b.id});}
+    auto it=bosses.find(state.boss);if(it==bosses.end()||it->second.phases.size()>kBossMaxPhases||!valid(attacks))return std::nullopt;
+    const auto& b=it->second;auto& s=state;fledge::PerkRoom room;bossDetail::Book book(room,b.id);
+    auto of=[](const std::map<int64_t,uint32_t>& list,int64_t id){auto x=list.find(id);return x==list.end()?int64_t(0):int64_t(x->second);};
+    for(std::size_t i=0;i<b.phases.size();++i)
+        book.add(b.phases[i],attacks,in.aliveAdds,[&](int64_t id){return of(s.attackReady,id);},[&](int64_t id){return of(s.uses,id);});
+    book.enraged(b.enrage);
+    // The state and the ticks of the next waves behind it.
+    std::array<int64_t,12+kBossMaxAdds> words{s.phase,s.started,s.phaseStarted,s.readyAt,s.lastTick,s.cursor,s.pendingAttack,s.pendingKey,s.busy,s.enraged,s.defeated,s.initialized};
+    std::copy_n(s.addNext.begin(),std::min(s.addNext.size(),kBossMaxAdds),words.begin()+12);
+    std::array<int64_t,2> chance{std::bit_cast<int64_t>(rng.state()),std::bit_cast<int64_t>(rng.inc())};
+    const auto running=s.busy&&!in.busy?attacks.find(s.pendingAttack):attacks.end();auto& told=room.row();
+    fledge::stepBoss<Real>(book,words,{tick,in.hp,in.maxHp,in.targetDistance.has_value(),in.busy,running==attacks.end()?0:int64_t(running->second.cooldown)},in.targetDistance.value_or(Real{}),chance,told);
+    if(told.empty())return std::nullopt;
+    rng.restore(std::bit_cast<uint64_t>(chance[0]),rng.inc());
+    s.phase=uint32_t(words[0]);s.started=uint32_t(words[1]);s.phaseStarted=uint32_t(words[2]);s.readyAt=uint32_t(words[3]);s.lastTick=uint32_t(words[4]);s.cursor=uint32_t(words[5]);
+    s.pendingAttack=words[6];s.pendingKey=words[7];s.busy=words[8];s.enraged=words[9];s.defeated=words[10];s.initialized=words[11];
+    if(told[5])s.attackReady[told[5]]=uint32_t(told[6]);
+    if(told[0])++s.uses[s.pendingKey];
     const auto& p=b.phases[s.phase];
-    out.phase=s.phase;out.damageMilli=p.damageMilli;out.speedMilli=p.speedMilli;out.cooldownMilli=p.cooldownMilli;
-    if(s.enraged){out.damageMilli=detail::mulMilli(out.damageMilli,e.damageMilli);out.speedMilli=detail::mulMilli(out.speedMilli,e.speedMilli);out.cooldownMilli=detail::mulMilli(out.cooldownMilli,e.cooldownMilli);}
-    // Cooldowns of the finished attack start now, after its whole windup/active/recovery interval.
-    if(s.busy&&!in.busy){
-        if(s.pendingAttack){auto cd=attacks.at(s.pendingAttack).cooldown;s.attackReady[s.pendingKey]=detail::after(tick,detail::scaled(cd,out.cooldownMilli));}
-        s.readyAt=std::max(s.readyAt,detail::after(tick,detail::scaled(p.globalCooldown,out.cooldownMilli)));s.pendingAttack=0;s.pendingKey=0;
+    std::optional<BossStep> result(std::in_place);auto& out=*result;out.attack=told[0];out.damageMilli=told[1];out.speedMilli=told[2];out.cooldownMilli=told[3];out.transitioning=told[4];out.phase=s.phase;
+    out.events.reserve((told.size()-7)/4);
+    for(std::size_t i=7;i<told.size();i+=4){
+        BossEvent e{BossEventKind(told[i]),told[i+1],told[i+2],uint32_t(told[i+3])};
+        if(e.kind==BossEventKind::PhaseEntered)s.addNext.resize(b.phases[s.phase].adds.size());
+        else if(e.kind==BossEventKind::SpawnAdds){const auto& a=p.adds[std::size_t(e.value)];e.minRadius=a.minRadius;e.maxRadius=a.maxRadius;}
+        out.events.push_back(e);
     }
-    s.busy=in.busy;
-    for(std::size_t i=0;i<p.adds.size();++i){
-        const auto& a=p.adds[i];if(tick<s.addNext[i])continue;
-        uint32_t alive=i<in.aliveAdds.size()?in.aliveAdds[i]:0;uint32_t count=a.count;
-        if(a.maxAlive)count=alive>=a.maxAlive?0:std::min(count,a.maxAlive-alive);
-        if(count)out.events.push_back({BossEventKind::SpawnAdds,int64_t(i),a.unit,count,a.minRadius,a.maxRadius});
-        s.addNext[i]=a.every?detail::after(tick,a.every):std::numeric_limits<uint32_t>::max();
-    }
-    out.transitioning=s.phase>0&&uint64_t(tick)<uint64_t(s.phaseStarted)+p.transitionTicks;
-    if(!in.busy&&!s.pendingAttack&&tick>=s.readyAt&&in.targetDistance&&!p.pattern.empty()){
-        auto dist=*in.targetDistance;
-        auto ready=[&](const BossPatternEntry& x){
-            auto r=s.attackReady.find(x.attack);bool inBand=dist>=x.minRange&&(x.maxRange == Real{}||dist<=x.maxRange);
-            return inBand&&(r==s.attackReady.end()||tick>=r->second);
-        };
-        const BossPatternEntry* pick=nullptr;
-        if(p.mode==PatternMode::ByRange){for(const auto& x:p.pattern)if(ready(x)){pick=&x;break;}}
-        else if(p.mode==PatternMode::Sequence){const auto& x=p.pattern[s.cursor%p.pattern.size()];if(ready(x)){pick=&x;s.cursor=uint32_t((s.cursor+1)%p.pattern.size());}}
-        else{
-            uint64_t total=0;std::size_t eligible=0;for(const auto& x:p.pattern)if(ready(x)){total+=x.weight;++eligible;}
-            if(eligible==1){for(const auto& x:p.pattern)if(ready(x))pick=&x;}
-            else if(total>0){uint64_t roll=rng.below(uint32_t(std::min<uint64_t>(total,std::numeric_limits<uint32_t>::max())));for(const auto& x:p.pattern)if(ready(x)){if(roll<x.weight){pick=&x;break;}roll-=x.weight;}}
-        }
-        if(pick){
-            auto n=s.uses[pick->attack]++;auto attack=pick->alternate&&n%2==1?pick->alternate:pick->attack;
-            // Alternating entries share one cooldown key: the pattern entry's own attack.
-            s.pendingAttack=attack;s.pendingKey=pick->attack;
-            s.busy=true;out.attack=attack;out.events.push_back({BossEventKind::Attack,attack});
-        }
-    }
-    state=std::move(s);return out;
+    for(std::size_t i=0;i<s.addNext.size()&&i<kBossMaxAdds;++i)s.addNext[i]=uint32_t(words[12+i]);
+    return result;
 }
 // Telegraph damage scaled by the phase / enrage multiplier of this step.
-inline int64_t bossDamage(const BossStep& step,int64_t damage){return detail::mulMilli(damage,step.damageMilli);}
+inline int64_t bossDamage(const BossStep& step,int64_t damage){return fledge::bossShare(damage,step.damageMilli);}
 }

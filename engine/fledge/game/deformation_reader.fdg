@@ -1,0 +1,84 @@
+// "Deformation" of an entity: how a hit bends its picture or mesh. A picture keeps its points inside itself.
+use game/num
+use game/object_deformation as shapes
+use game/rule_book as book
+use game_rows as doc
+use rules_doc
+
+fn _number(r: book.Reader, j: doc.At, key: str, other: num.Num) -> num.Num! {
+	let x = book.at(r, j, key)
+	if x.row>=0&&!rules_doc.is_number(r.b, x) { fail("Expected numeric deformation field") }
+	return book.number(r, j, key, other)
+}
+
+fn _point(r: book.Reader, j: doc.At, picture: bool) -> shapes.DeformationPoint! {
+	if !book.is_object(r, j) { fail("Expected deformation point") }
+	let zero = num.zero()
+	return shapes.DeformationPoint {
+		x: _number(r, j, "x", picture ? num.ratio(1, 2) : zero)?, y: _number(r, j, "y", zero)?, z: _number(r, j, "z", zero)?, radius: _number(r, j, "radius", num.ratio(45, 100))?,
+		dx: _number(r, j, "dx", zero)?, dy: _number(r, j, "dy", num.one())?, dz: _number(r, j, "dz", zero)?, strength: _number(r, j, "strength", num.one())?
+	}
+}
+
+fn _axis(r: book.Reader, j: doc.At, key: str, usual: int) -> int! {
+	let x = book.at(r, j, key)
+	if x.row<0 { return usual }
+	if rules_doc.is_number(r.b, x) {
+		let n = doc.number(r.b.doc, x)
+		if n>=2.0&&n<=48.0&&n==floor(n) { return int(n) }
+	}
+	fail("Invalid deformation grid")
+}
+
+fn valid(s: shapes.DeformationShape, picture: bool) -> bool = shapes.valid(s, picture)
+
+fn _rooms(r: book.Reader, j: doc.At) -> ! {
+	let all = book.at(r, j, "interiors")
+	if all.row<0 { return }
+	if !book.is_list(r, all) { fail("Expected interiors array") }
+	for zone in rules_doc.items(r.b, all) {
+		if book.word(r, zone, "node", "")=="" { fail("Interior mesh node name required") }
+		for key in ["x", "y", "z", "threshold"] {
+			let x = book.at(r, zone, key)
+			if x.row>=0 {
+				let n = doc.number(r.b.doc, x)
+				if !rules_doc.is_number(r.b, x)||!(n-n==0.0) { fail("Expected numeric interior coordinates and threshold") }
+			}
+		}
+		if rules_doc.is_number(r.b, book.at(r, zone, "threshold"))&&doc.number(r.b.doc, book.at(r, zone, "threshold"))<0.0 { fail("Negative interior threshold") }
+	}
+	return
+}
+
+fn usual() -> shapes.DeformationShape = shapes.DeformationShape { columns: 12, rows: 8, by_health: false, points: [] }
+
+fn read(r: book.Reader, j: doc.At, picture: bool) -> shapes.DeformationShape! {
+	if !book.is_object(r, j) { fail("Deformation must be an object") }
+	_rooms(r, j)?
+	let s = shapes.DeformationShape { columns: _axis(r, j, "columns", 12)?, rows: _axis(r, j, "rows", 8)?, by_health: book.flag(r, j, "byHealth", false), points: [] }
+	let by_health = book.at(r, j, "byHealth")
+	if by_health.row>=0&&!rules_doc.is_truth(r.b, by_health) { fail("Expected boolean byHealth") }
+	let points = book.at(r, j, "points")
+	if points.row>=0 {
+		if !book.is_list(r, points) { fail("Expected deformation points array") }
+		for p in rules_doc.items(r.b, points) { push(s.points, _point(r, p, picture)?) }
+	} else if picture||book.has_key(r, j, "radius")||book.has_key(r, j, "x") {
+		push(s.points, _point(r, j, picture)?)
+	}
+	if !valid(s, picture) { fail("Invalid deformation controls") }
+	return s
+}
+
+fn _size(r: book.Reader, name: str, picture: bool) -> int {
+	if let s = read(r, book.at(r, doc.At { row: 0 }, name), picture) { return len(s.points) } else { return -1 }
+}
+
+test "points of a mesh and of a picture" {
+	if let r = book.over("{\"a\":{\"x\":2,\"radius\":1,\"byHealth\":true,\"columns\":4},\"b\":{},\"c\":{\"columns\":2.5}}", []) {
+		assert _size(r, "a", false)==1
+		assert _size(r, "a", true)<0 // outside of the picture
+		assert _size(r, "b", true)==1
+		assert _size(r, "b", false)==0
+		assert _size(r, "c", false)<0
+	} else { assert false }
+}

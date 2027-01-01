@@ -1,0 +1,317 @@
+// Ground of generated maps as a grid of corner heights (engine/game/gen/GenField.h, GenDistance.h): fairness by symmetry, slides, rain and rivers. All
+// in whole numbers. 4096 of height is one step of the world.
+//
+// GPU-TWIN: exempt. Made once when a match starts, and rain goes down from corner to corner. Distances to water have one: map_distance.fdg.
+use collections
+use map_noise
+use real
+use soft_ground
+
+// --- Which places of a map are alike -----------------------------------------------------------------------------------------------------------
+
+const NONE = 0
+const POINT = 1 // by half a turn
+const MIRROR_X = 2
+const MIRROR_Y = 3
+const MIRROR_4 = 4
+const TURN_4 = 5
+const TURN_N = 6 // by 1/n turn; cells do not become whole cells
+
+// A map of n parts for n players. Places have 16 bits after the point; a corner is a whole number, the middle of a cell a half more.
+value struct MapFold {
+	kind, n, wide, high: int
+	exact: bool // numbers of the simulation are real.Fix
+}
+
+value struct MapPlace {
+	x, y: long
+}
+
+fn _turned(m: MapFold, k: int, x, y: long) -> MapPlace {
+	if m.exact { return _turned_by(k, m.n, x, y, real.Fix { raw: 0 }) }
+	return _turned_by(k, m.n, x, y, real.Float { v: 0.0 })
+}
+
+fn _turned_by[T: real.Real](k, n: int, x, y: long, one: T) -> MapPlace {
+	return _turned_to(real.ratio(one, k, n), x, y)
+}
+
+// A place turned about 0, and the direction to it; 65536 is a whole turn.
+fn turned(m: MapFold, turn, x, y: long) -> MapPlace {
+	if m.exact { return _turned_to(real.from_steps(real.Fix { raw: 0 }, turn), x, y) }
+	return _turned_to(real.from_steps(real.Float { v: 0.0 }, turn), x, y)
+}
+fn _turned_to[T: real.Real](turn: T, x, y: long) -> MapPlace {
+	let c = real.steps(real.cosine(turn))
+	let s = real.steps(real.sine(turn))
+	return MapPlace { x: (x*c-y*s)>>16, y: (x*s+y*c)>>16 }
+}
+
+fn bearing(m: MapFold, x, y: long) -> long {
+	if m.exact { return real.steps(real.bearing(real.Fix { raw: y }, real.Fix { raw: x })) }
+	let one = real.Float { v: 0.0 }
+	return real.steps(real.bearing(real.from_steps(one, y), real.from_steps(one, x)))
+}
+
+// Of the place `x, y` from the middle, k parts further on; `back`: k parts back.
+fn _moved(m: MapFold, k: int, back: bool, x, y: long) -> MapPlace {
+	if k==0 { return MapPlace { x, y } }
+	if m.kind==POINT { return MapPlace { x: -x, y: -y } }
+	if m.kind==MIRROR_X { return MapPlace { x: -x, y } }
+	if m.kind==MIRROR_Y { return MapPlace { x, y: -y } }
+	if m.kind==MIRROR_4 { return MapPlace { x: k==1||k==2 ? -x : x, y: k==2||k==3 ? -y : y } }
+	let turns = back ? m.n-k : k
+	if m.kind==TURN_N { return _turned(m, turns, x, y) }
+	let quarter = turns&3
+	if quarter==1 { return MapPlace { x: -y, y: x } }
+	if quarter==2 { return MapPlace { x: -x, y: -y } }
+	return quarter==3 ? MapPlace { x: y, y: -x } : MapPlace { x, y }
+}
+
+// The place like p in part k, for p of part 0.
+fn image(m: MapFold, k: int, p: MapPlace) -> MapPlace {
+	if m.kind==NONE||k>=m.n { return p }
+	let cx = long(m.wide)<<15
+	let cy = long(m.high)<<15
+	let q = _moved(m, k, false, p.x-cx, p.y-cy)
+	return MapPlace { x: cx+q.x, y: cy+q.y }
+}
+
+fn part_of(m: MapFold, p: MapPlace) -> int {
+	let x = p.x-(long(m.wide)<<15)
+	let y = p.y-(long(m.high)<<15)
+	if m.kind==POINT { return y>0||y==0&&x>0 ? 1 : 0 }
+	if m.kind==MIRROR_X { return x>0 ? 1 : 0 }
+	if m.kind==MIRROR_Y { return y>0 ? 1 : 0 }
+	if m.kind==MIRROR_4 { return x<=0 ? (y<=0 ? 0 : 3) : (y<=0 ? 1 : 2) }
+	if m.kind==NONE||x==0&&y==0 { return 0 }
+	if m.kind==TURN_4 {
+		if x<0&&y<=0 { return 0 }
+		if x>=0&&y<0 { return 1 }
+		return x>0 ? 2 : 3
+	}
+	let turn = bearing(m, x, y)+32768 // part 0 begins on the left
+	return min(int((turn>=65536 ? turn-65536 : max(turn, 0))*m.n/65536), m.n-1)
+}
+
+// The place of part 0 that is like p.
+fn fold(m: MapFold, p: MapPlace) -> MapPlace = _domain(m,p,part_of(m,p))
+
+fn _domain(m: MapFold, p: MapPlace, k: int) -> MapPlace {
+	if k==0 { return p }
+	let cx = long(m.wide)<<15
+	let cy = long(m.high)<<15
+	let q = _moved(m, k, true, p.x-cx, p.y-cy)
+	return MapPlace { x: cx+q.x, y: cy+q.y }
+}
+
+fn middle(x, y: int) -> MapPlace = MapPlace { x: (long(x)<<16)+32768, y: (long(y)<<16)+32768 }
+fn corner(x, y: int) -> MapPlace = MapPlace { x: long(x)<<16, y: long(y)<<16 }
+
+// The cell of a place, and the corner nearest to it, as a place of whole numbers.
+fn cell(m: MapFold, p: MapPlace) -> MapPlace = MapPlace { x: min(max(p.x>>16, 0), m.wide-1), y: min(max(p.y>>16, 0), m.high-1) }
+fn nearest(m: MapFold, p: MapPlace) -> MapPlace = MapPlace { x: min(max((p.x+32768)>>16, 0), m.wide), y: min(max((p.y+32768)>>16, 0), m.high) }
+
+// For each cell, by rows, the cell of part 0 that is like it; the same for corners.
+// GenField::Sym returns both the sector and the clamped cell. Reuse
+// the sector for inverse rotation, including non-square rotational maps.
+value struct FoldedCell { part: int, point: MapPlace }
+
+fn fold_cell(m: MapFold, x, y: int) -> FoldedCell {
+	let p = middle(x,y)
+	let part = part_of(m,p)
+	return FoldedCell { part, point: cell(m,_domain(m,p,part)) }
+}
+
+fn image_cell(m: MapFold, k, x, y: int) -> MapPlace = cell(m,image(m,k,middle(x,y)))
+fn fold_corner(m: MapFold, x, y: int) -> MapPlace = nearest(m,fold(m,corner(x,y)))
+
+fn folded_cells(m: MapFold) -> [int] {
+	return map(range(0, m.wide*m.high), i => _at(fold_cell(m,i%m.wide,i/m.wide).point, m.wide))
+}
+fn folded_corners(m: MapFold) -> [int] {
+	return map(range(0, (m.wide+1)*(m.high+1)), i => _at(fold_corner(m,i%(m.wide+1),i/(m.wide+1)), m.wide+1))
+}
+fn _at(p: MapPlace, row: int) -> int = int(p.y)*row+int(p.x)
+
+// --- Heights -----------------------------------------------------------------------------------------------------------------------------------
+
+// The corners of a map: one more than cells each way.
+struct MapGround {
+	wide, high: int // corners
+	h: [int]
+}
+
+fn cell_height(g: MapGround, x, y: int) -> int {
+	let i = y*g.wide+x
+	return int((long(g.h[i])+g.h[i+1]+g.h[i+g.wide]+g.h[i+g.wide+1])/4)
+}
+
+fn evened(g: MapGround, alike: [int]) {
+	let from = copy(g.h)
+	for i in 0..len(from) { g.h[i] = from[alike[i]] }
+}
+
+// Steps of more than `steep` between neighbours slide down.
+fn slide(g: MapGround, times, steep, rate: int) {
+	for _ in 0..times {
+		let moved = array(len(g.h), 0)
+		for y in 0..g.high {
+			for x in 0..g.wide {
+				let i = y*g.wide+x
+				if x+1<g.wide { _slide(g, moved, i, i+1, steep, rate) }
+				if y+1<g.high { _slide(g, moved, i, i+g.wide, steep, rate) }
+			}
+		}
+		for i in 0..len(moved) { g.h[i] += moved[i] }
+	}
+}
+
+fn _slide(g: MapGround, moved: [int], i, j, steep, rate: int) {
+	let step = g.h[i]-g.h[j]
+	if abs(step)<=steep { return }
+	let part = int(long(abs(step)-steep)*rate>>18)
+	let down = step>0 ? part : -part
+	moved[i] -= down
+	moved[j] += down
+}
+
+// Each corner nearer to the middle of itself and its neighbours, by `much` of 65536.
+fn soften(g: MapGround, times, much: int) {
+	for _ in 0..times {
+		let from = copy(g.h)
+		for y in 0..g.high {
+			for x in 0..g.wide {
+				var sum: long = 0
+				var n = 0
+				for j in max(y-1, 0)..min(y+2, g.high) {
+					for i in max(x-1, 0)..min(x+2, g.wide) {
+						sum += from[j*g.wide+i]
+						n += 1
+					}
+				}
+				let was = from[y*g.wide+x]
+				g.h[y*g.wide+x] = int(was+((sum/n-was)*much>>16))
+			}
+		}
+	}
+}
+
+// Where rain runs: every corner drains to the edge of the map or to the sea.
+struct MapRain {
+	filled: [int] // heights with all pits full
+	to: [int] // the next corner on the way down, -1: none
+	order: [int] // of the corners, from low to high
+	flow: [int] // corners that drain through each, itself too
+}
+
+fn rain(g: MapGround, sea: int) -> MapRain {
+	let n = len(g.h)
+	let r = MapRain { filled: array(n, 0), to: array(n, -1), order: [], flow: array(n, 1) }
+	let done = array(n, false)
+	let next = collections.heap[long]() // height, then number
+	for i in 0..n {
+		let x = i%g.wide
+		let y = i/g.wide
+		if x==0||y==0||x==g.wide-1||y==g.high-1||g.h[i]<=sea {
+			done[i] = true
+			r.filled[i] = g.h[i]
+			collections.heap_push(next, long(g.h[i])*4294967296+i)
+		}
+	}
+	while collections.heap_len(next)>0 {
+		let e = collections.heap_pop(next)??0
+		let i = int(e&4294967295)
+		push(r.order, i)
+		let x = i%g.wide
+		for side in 0..4 {
+			if side==0&&x==g.wide-1||side==1&&x==0||side==2&&i+g.wide>=n||side==3&&i<g.wide { continue }
+			let j = side==0 ? i+1 : (side==1 ? i-1 : (side==2 ? i+g.wide : i-g.wide))
+			if done[j] { continue }
+			done[j] = true
+			r.filled[j] = max(g.h[j], int(e>>32)+1)
+			r.to[j] = i
+			collections.heap_push(next, long(r.filled[j])*4294967296+j)
+		}
+	}
+	for k in 0..n {
+		let i = r.order[n-1-k]
+		if r.to[i]>=0 { r.flow[r.to[i]] += r.flow[i] }
+	}
+	return r
+}
+
+// Water takes ground away: more where much of it runs down steep ground, never below the next corner.
+fn wash(g: MapGround, sea, times, rate: int) {
+	for _ in 0..times {
+		let r = rain(g, sea)
+		for i in r.order {
+			let down = r.to[i]
+			if down<0||g.h[i]<=sea { continue }
+			let steep = long(g.h[i])-g.h[down]
+			if steep<=0 { continue }
+			g.h[i] -= int(min(((soft_ground.root(long(r.flow[i])<<16)*steep)>>8)*rate>>24, steep*3/4))
+		}
+	}
+}
+
+// Heights that have `share` of 65536 of all below them. The list must be in order.
+fn share_of(ordered: [int], share: int) -> int {
+	return len(ordered)==0 ? 0 : ordered[int(long(len(ordered)-1)*min(max(share, 0), 65536)>>16)]
+}
+
+// Steps of a king from each cell to the nearest source, `most` at most.
+fn distances(wide, high: int, sources: [bool], most: int) -> [int] {
+	let d = map(sources, s => s ? 0 : most)
+	for y in 0..high {
+		for x in 0..wide {
+			let i = y*wide+x
+			var near = d[i]
+			if x>0 { near = min(near, d[i-1]+1) }
+			if y>0 {
+				near = min(near, d[i-wide]+1)
+				if x>0 { near = min(near, d[i-wide-1]+1) }
+				if x+1<wide { near = min(near, d[i-wide+1]+1) }
+			}
+			d[i] = near
+		}
+	}
+	for k in 0..wide*high {
+		let i = wide*high-1-k
+		let x = i%wide
+		var near = d[i]
+		if x+1<wide { near = min(near, d[i+1]+1) }
+		if i+wide<wide*high {
+			near = min(near, d[i+wide]+1)
+			if x>0 { near = min(near, d[i+wide-1]+1) }
+			if x+1<wide { near = min(near, d[i+wide+1]+1) }
+		}
+		d[i] = near
+	}
+	return d
+}
+
+test "parts of a map are alike" {
+	for kind in 1..7 {
+		let m = MapFold { kind, n: kind<4 ? 2 : (kind==TURN_N ? 5 : 4), wide: 32, high: 32, exact: true }
+		for i in 0..32*32 {
+			let p = middle(i%32, i/32)
+			let k = part_of(m, p)
+			let back = image(m, k, fold(m, p))
+			assert k<m.n&&abs(back.x-p.x)<100&&abs(back.y-p.y)<100
+		}
+	}
+}
+
+test "rain leaves every pit" {
+	let g = MapGround { wide: 20, high: 20, h: map(range(0, 400), i => (i*7919)%5000) }
+	let r = rain(g, -1)
+	assert len(r.order)==400&&all(range(0, 400), i => r.to[i]<0||r.filled[i]>r.filled[r.to[i]])
+	let before = copy(g.h)
+	wash(g, -1, 2, 32768)
+	slide(g, 3, 100, 32768)
+	soften(g, 1, 65536)
+	assert any(range(0, 400), i => g.h[i]!=before[i])
+	let d = distances(9, 5, map(range(0, 45), i => i==22), 3)
+	assert d[22]==0&&d[21]==1&&d[0]==3&&d[2]==2
+}

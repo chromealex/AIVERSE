@@ -1,0 +1,66 @@
+// Calls for the looks of units (unit_look.fdg, engine/view/game/fledge/UnitLook.cpp). A document comes as JsonRows of engine/data/Json.h; `ask` finds a
+// node, a clip or a resource, `tell` gets warnings and names.
+use game_data
+use game_rows
+use pose_play
+use unit_look
+use unit_motion
+
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_unit_look) fn look(
+	texts: [u8], spots: [game_data.TextSpot], structure: bool, weapons: [str], to: [unit_look.UnitLook], shade: [unit_look.UnitShadow], sizes: [f32], ask: fn(int, str) -> long, tell: fn(int, str)
+) -> str {
+	return unit_look.read(_rows_of(texts, spots), structure, weapons, to, shade, sizes, unit_look.Talk { tell, ask, model: "" })
+}
+
+@export(nemi_fdg_unit_clips) fn clips(
+	texts: [u8], spots: [game_data.TextSpot], all: [str], speed: f32, to: [unit_look.UnitClips], model: str, ask: fn(int, str) -> long, tell: fn(int, str)
+) -> [f32] {
+	return unit_look.clips(_rows_of(texts, spots), all, speed, to, unit_look.Talk { tell, ask, model })
+}
+
+@export(nemi_fdg_unit_moves) fn moves(
+	texts: [u8], spots: [game_data.TextSpot], facts: unit_look.UnitFacts, usual: int, ask: fn(int, str) -> long, tell: fn(int, str)
+) -> [unit_look.UnitMove] {
+	return unit_look.moves(_rows_of(texts, spots), facts, usual, unit_look.Talk { tell, ask, model: "" })
+}
+
+@export(nemi_fdg_unit_parts) fn parts(texts: [u8], spots: [game_data.TextSpot], model: str, ask: fn(int, str) -> long, tell: fn(int, str)) -> [unit_look.UnitPart] {
+	return unit_look.parts(_rows_of(texts, spots), unit_look.Talk { tell, ask, model })
+}
+
+@export(nemi_fdg_unit_shadow) fn shadow(texts: [u8], spots: [game_data.TextSpot], to: [unit_look.UnitShadow]) -> str {
+	return unit_look.shadow(_rows_of(texts, spots), game_rows.At { row: 0 }, to)
+}
+
+@export(nemi_fdg_unit_first_models) fn first_models(texts: [u8], spots: [game_data.TextSpot], most: int) -> [int] = unit_look.first_models(_rows_of(texts, spots), most)
+@export(nemi_fdg_unit_kind_name) fn kind_name(kind: int) -> str = unit_look.kind_name(kind)
+
+// A frame of one object, see unit_motion.fdg. `what`: 0 only its way, 1 its clips too, 2 only its clips, then `step` has its state already.
+// `weapon`: the clip of what it holds, or -1, and the node that it is for.
+@export(nemi_fdg_unit_step) fn unit_step(
+	what: int, motion: [unit_motion.UnitMotion], now: unit_motion.UnitNow, step: [unit_motion.UnitStep], kinds: [unit_look.UnitClips], numbers: [f32], events: int,
+	layers: [pose_play.PlayLayer], extras: [pose_play.PlayExtra], wishes: [unit_motion.UnitExtra], count: int, length: fn(int) -> f32, weapon, node: int, shoots: bool,
+	tell: fn(int)
+) {
+	var m = motion[0]
+	if what<2 {
+		m = unit_motion.go(m, now)
+		let moving = unit_motion.moves(m, now)
+		step[0].moving = moving
+		step[0].state = unit_motion.state_of(m, now.state, moving)
+	}
+	if what>0 {
+		let clips = pose_play.Clips { count, length }
+		let p = unit_motion.Player { kinds, numbers, layers, clips, step }
+		m.kind = unit_motion.act(p, m, now, step[0].state, step[0].moving)
+		if len(wishes)>0 { unit_motion.add(extras, wishes, step[0].state, count) }
+		if weapon>=0 { unit_motion.hold(p, weapon, node, shoots, m.attack, now.seconds) }
+		pose_play.go_on(layers, extras, now.seconds, clips)
+		m = unit_motion.heard(p, m, events, tell)
+	}
+	motion[0] = m
+}
+
+@export(nemi_fdg_unit_state) fn unit_state(motion: unit_motion.UnitMotion, told: int, moving: bool) -> int = unit_motion.state_of(motion, told, moving)

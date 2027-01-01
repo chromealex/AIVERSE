@@ -1,0 +1,80 @@
+use game/crossing as wire
+use game/match_run as run
+use game/match_setup as setup
+use match_bytes
+
+struct Extra { rows:[long], tag:long, saved,restored:int }
+
+fn _keep(x:Extra,words:[long]) {
+	x.saved++
+	push(words,x.tag)
+	wire.give_list_long(words,x.rows)
+}
+
+fn _restore(x:Extra,row:wire.Row) {
+	x.restored++
+	assert wire.next(row)==x.tag
+	wire.fill_list_long(row,x.rows)
+}
+
+fn _attach(r:run.Run,owners:[Extra]) -> ! {
+	for x in owners {
+		run.add_snapshot(r,words=>_keep(x,words),row=>_restore(x,row))
+	}
+}
+
+fn _match(owners:[Extra]) -> run.Run! {
+	let host = setup.Host {characters:false,begin:(s,r)=>_attach(r,owners)}
+	let m = setup.begin(setup.Wish {
+		rules:@"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600}}",
+		map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}",
+		seed:1,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "shared snapshot owners follow the first writer without replacing the grid" {
+	let a = Extra { rows:[19],tag:10,saved:0,restored:0 }
+	let b = Extra { rows:[],tag:20,saved:0,restored:0 }
+	let r = _match([a,b])?
+	let grid = _match([])?
+	assert r.module==none&&r.module_archive==none
+	assert run.checksum(r)==run.checksum(grid)&&match_bytes.same(run.write(r),run.write(grid))
+	let one = run.share_moment(r)
+	let two = run.share_moment(r)
+	assert a.saved==0&&b.saved==0
+	assert run.step(r)&&run.step(grid)
+	assert a.saved==1&&b.saved==1&&run.checksum(r)==run.checksum(grid)
+	pop(a.rows)
+	push(b.rows,42)
+	run.take_moment(r,one)
+	assert a.saved==2&&b.saved==2
+	run.go_back(r,two)
+	assert r.g.tick==0&&len(a.rows)==1&&a.rows[0]==19&&len(b.rows)==0
+	assert a.restored==1&&b.restored==1
+	a.rows[0] = 77
+	run.go_back(r,one)
+	assert r.g.tick==1&&len(a.rows)==0&&len(b.rows)==1&&b.rows[0]==42
+	assert run.checksum(r)==run.checksum(grid)
+	run.go_back(r,two)
+	assert a.rows[0]==19&&len(b.rows)==0&&a.restored==3&&b.restored==3
+}
+
+test "shared snapshot owners participate in failed load recovery before restore notifications" {
+	let a = Extra { rows:[8],tag:13,saved:0,restored:0 }
+	let r = _match([a])?
+	let bad = run.write(r)
+	bad[len(bad)-1] = int(bad[len(bad)-1])^1
+	assert run.step(r)
+	let observed:[int] = []
+	push(r.on_restored,()=>push(observed,a.restored))
+	let live = run.share_moment(r)
+	let stamp = run.checksum(r)
+	assert run.read(r,bad)!=""
+	assert run.checksum(r)==stamp&&r.g.tick==1&&a.saved==1&&a.restored==1
+	assert len(observed)==1&&observed[0]==1
+	a.rows[0] = 91
+	run.go_back(r,live)
+	assert a.rows[0]==8&&a.saved==1&&a.restored==2
+	assert len(observed)==2&&observed[1]==2
+}

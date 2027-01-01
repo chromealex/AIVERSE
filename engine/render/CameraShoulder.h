@@ -1,6 +1,8 @@
 #pragma once
 #include "CameraBehavior.h"
 #include "engine/gameplay/ThirdPersonCamera.h"
+#include <algorithm>
+#include <cmath>
 
 namespace nemi::render {
 // LENS adapter. Target and obstacle query share the current view origin.
@@ -10,31 +12,13 @@ struct CameraShoulder {
     lib::gameplay::camera::BoomState state{};
     bool enabled=false, left=false;
     void reset() { state={}; }
-    static CameraShoulder from(const Json& block) {
-        CameraShoulder result;
-        result.enabled=block.getBool("enabled");
-        result.left=block.getBool("left");
-        auto& p=result.profile;
-        p.distance=std::clamp(float(block["distance"].toDouble(p.distance)),0.1f,100.f);
-        p.minDistance=std::clamp(float(block["minDistance"].toDouble(p.minDistance)),0.01f,p.distance);
-        p.height=std::clamp(float(block["height"].toDouble(p.height)),-10.f,10.f);
-        p.shoulder=std::clamp(float(block["offset"].toDouble(p.shoulder)),0.f,10.f);
-        p.probeRadius=std::clamp(float(block["radius"].toDouble(p.probeRadius)),0.01f,2.f);
-        p.fov=std::clamp(float(block["fov"].toDouble(p.fov)),5.f,120.f);
-        return result;
-    }
+    static CameraShoulder from(const Json& block); // engine/fledge/camera_blocks.fdg
     // View-angle mode (actor host): the boom takes the player's view yaw / pitch (turns) directly.
     bool evaluate(float3 target,float yaw,float pitch,float dt,
                   const lib::gameplay::camera::SweepQuery& sweep,Camera& out) {
         namespace boom=lib::gameplay::camera;
         if(!enabled || !std::isfinite(dt) || dt<0)return false;
-        const float heading=yaw*360.f;
-        boom::BoomInput input;
-        input.target={target.x,target.y,target.z};
-        input.targetYaw=heading;
-        input.lookYaw=state.initialized?boom::wrapDegrees(heading-state.yaw):0.f;
-        input.lookPitch=-pitch*360.f-(state.initialized?state.pitch:10.f);
-        input.dt=std::min(dt,1.f);
+        boom::BoomInput input=lookInput(target,yaw,pitch,dt);
         return run(input,sweep,out);
     }
     // Heading mode (profile.headingResponse > 0): the boom trails the target's heading (turns); lookYaw / lookPitch
@@ -51,6 +35,8 @@ struct CameraShoulder {
         return run(input,sweep,out);
     }
 private:
+    lib::gameplay::camera::BoomInput lookInput(float3 target,float yaw,float pitch,float dt) const;
+    void show(const lib::gameplay::camera::BoomPose& pose,Camera& out) const;
     bool run(lib::gameplay::camera::BoomInput& input,const lib::gameplay::camera::SweepQuery& sweep,Camera& out) {
         namespace boom=lib::gameplay::camera;
         // The boom uses +X for right. With a +Z viewing direction,
@@ -67,14 +53,7 @@ private:
             return hit;
         };
         if(!boom::updateBoom(state,profile,{},input,probe,pose) || blocked || lastHit<profile.minDistance)return false;
-        const float3 eye{pose.eye.x,pose.eye.y,pose.eye.z};
-        const auto f=boom::forwardFrom(state.yaw,state.pitch);
-        out.usePose=false;
-        out.distance=1;
-        out.target=eye+float3{f.x,f.y,f.z};
-        out.yaw=state.yaw*kCameraDeg+3.14159265359f;
-        out.pitch=state.pitch*kCameraDeg;
-        out.fovY=pose.fov*kCameraDeg;
+        show(pose,out);
         return true;
     }
 public:

@@ -1,0 +1,911 @@
+// The shape of a network of roads: the line of every road with its heights, the ends of branches on the lanes that they
+// leave, junctions with rounded corners, bays, entrances, and what one road cuts out of another. Lengths are in cells of
+// the map, heights in metres. The words are those of engine/roads/RoadNet.h.
+
+use real
+
+// The names of the uses and surfaces that matter here, numbered as in RoadLaneUse.
+const _BUS = 1
+const _PARKING = 2
+
+struct Lane[T] {
+	use_of: int
+	width: T
+}
+
+// One kind of road. Lanes go from the centre to the edges. `sides` is what lies beyond them: the shoulder and the sidewalk
+// on the left, then those on the right.
+struct Kind[T] {
+	name: str
+	highway, unpaved: bool
+	median: T
+	forward, backward: [Lane[T]]
+	sides: [T]
+}
+
+struct Node[T] {
+	id: int
+	p: real.Flat[T]
+	y: T
+}
+
+// Where an end of a road leaves lanes of another one; `edge` is -1 if it does not.
+struct Leave {
+	edge, dir, first, last: int
+}
+
+struct Bay[T] {
+	at, long, taper, width, stall: T
+	side: int
+	shelter, parking, inside: bool
+}
+
+struct Entrance[T] {
+	at, width, depth: T
+	side: int
+}
+
+struct Edge[T] {
+	id, a, b, kind: int
+	curved, reversed: bool
+	c1, c2: real.Flat[T]
+	y1, y2: T
+	leaves: [Leave] // at end a, at end b
+	bays: [Bay[T]]
+	entrances: [Entrance[T]]
+}
+
+struct Net[T] {
+	nodes: [Node[T]]
+	edges: [Edge[T]]
+	kinds: [Kind[T]]
+	step, metres: T // between points of a line, of a cell
+	ground: fn(T, T) -> T
+	has_ground: bool
+	issue: fn(str) // is told what is wrong with the network
+}
+
+// A point of a line: where, the direction, how far along, the height of the road and that above the ground.
+struct Sample[T] {
+	p, t: real.Flat[T]
+	s, y, e: T
+}
+
+struct Span[T] {
+	s0, s1: T
+	tunnel: bool
+}
+
+struct Gap[T] {
+	from, to: T
+}
+
+struct PlacedBay[T] {
+	s0, s1, s2, s3, width, lane, stall: T
+	side: int
+	shelter, parking, in_lane: bool
+}
+
+struct PlacedEntrance[T] {
+	s, half, flare, depth: T
+	side: int
+}
+
+struct Line[T] {
+	points: [Sample[T]]
+	long: T
+	trims: [T] // what the junctions at both ends take away
+	moved: [real.Flat[T]] // how far the ends went to lanes of another road
+	left, right: [Gap[T]]
+	spans: [Span[T]]
+	bays: [PlacedBay[T]]
+	entrances: [PlacedEntrance[T]]
+	wear: [T] // at each end, how long the road narrows or wears out
+	into: [int] // into this kind; -1: it does not
+	worn: [bool]
+}
+
+struct Corner[T] {
+	strip: [real.Flat[T]]
+	arm, next: int
+}
+
+struct Junction[T] {
+	node: int
+	centre: real.Flat[T]
+	y: T
+	arms, ends: [int]
+	outline: [real.Flat[T]]
+	corners: [Corner[T]]
+	signal, split: bool
+}
+
+struct Cut[T] {
+	outline: [real.Flat[T]]
+	edge: int
+}
+
+struct Shape[T] {
+	lines: [Line[T]]
+	junctions: [Junction[T]]
+	at_node: [int] // the junction of each node, or -1
+	cuts: [Cut[T]]
+}
+
+// A road that ends at a node: `d` leaves the node, left and right are as seen that way.
+struct _Arm[T] {
+	edge, end: int
+	d: real.Flat[T]
+	angle: T
+	left, right: T // from the centre line to the edges of the carriageway
+	far_left, far_right: T // to the edges of the sidewalks
+	driven: bool
+}
+
+fn _flat[T: real.Real](x, y: T) -> real.Flat[T] = real.Flat { x: x, y: y }
+
+fn _back[T: real.Real](a: real.Flat[T]) -> real.Flat[T] = _flat(real.opposite(a.x), real.opposite(a.y))
+
+// To the right of a direction.
+fn _aside[T: real.Real](t: real.Flat[T]) -> real.Flat[T] = _flat(real.opposite(t.y), t.x)
+
+fn towards[T: real.Real](a, b: real.Flat[T], t: T) -> real.Flat[T] = real.plus(a, real.scaled(real.less(b, a), t))
+
+fn between[T: real.Real](a, b, t: T) -> T = a+(b-a)*t
+
+fn _length[T: real.Real](a: real.Flat[T]) -> T = real.root(real.dot(a, a))
+
+fn _unit[T: real.Real](a, otherwise: real.Flat[T]) -> real.Flat[T] {
+	let long = _length(a)
+	return real.steps(long)>8 ? _flat(a.x/long, a.y/long) : otherwise
+}
+
+fn _one[T: real.Real](x: T) -> T = real.whole(x, 1)
+
+// From 0 to 1 without a bend at the ends.
+fn _smooth[T: real.Real](k: T) -> T = k*k*(real.whole(k, 3)-real.times(k, 2))
+
+// Lines from p along d and from q along e: how far both go until they meet. Nothing when they are almost parallel.
+fn _meet[T: real.Real](p, d, q, e: real.Flat[T]) -> real.Flat[T]? {
+	let den = real.across(d, e)
+	if real.size(den)<real.ratio(den, 1, 40) { return none }
+	let w = real.less(q, p)
+	return _flat(real.across(w, e)/den, real.across(w, d)/den)
+}
+
+// The same, only when they meet ahead.
+fn _meet_ahead[T: real.Real](p, d, q, e: real.Flat[T]) -> real.Flat[T]? {
+	let far = _meet(p, d, q, e)?
+	let zero = real.whole(p.x, 0)
+	return zero<far.x&&zero<far.y ? far : none
+}
+
+// The same for the ends of two arms, only when they meet near them.
+fn _meet_near[T: real.Real](a, b: Sample[T], near: T) -> real.Flat[T]? {
+	let far = _meet(a.p, _back(a.t), b.p, _back(b.t))?
+	return real.size(far.x)<near&&real.size(far.y)<near ? far : none
+}
+
+fn _curve[T: real.Real](a, c, b: real.Flat[T], n: int, out: [real.Flat[T]]) {
+	for i in 1..n+1 {
+		let t = real.ratio(a.x, i, n)
+		let u = _one(t)-t
+		let ends = real.plus(real.scaled(a, u*u), real.scaled(c, real.times(u*t, 2)))
+		push(out, real.plus(ends, real.scaled(b, t*t)))
+	}
+}
+
+fn bezier[T: real.Real](a, c1, c2, b: real.Flat[T], t: T) -> real.Flat[T] {
+	let u = _one(t)-t
+	let first = real.plus(real.scaled(a, u*u*u), real.scaled(c1, real.times(u*u*t, 3)))
+	return real.plus(real.plus(first, real.scaled(c2, real.times(u*t*t, 3))), real.scaled(b, t*t*t))
+}
+
+// Kinds of roads.
+
+fn lanes[T: real.Real](k: Kind[T], dir: int) -> [Lane[T]] {
+	return dir>0 ? k.forward : k.backward
+}
+
+fn for_cars[T](l: Lane[T]) -> bool = l.use_of<=_BUS
+fn driven[T: real.Real](k: Kind[T]) -> bool {
+	return any(k.forward, l => for_cars(l))||any(k.backward, l => for_cars(l))
+}
+
+// From the centre line to the edge of the carriageway of a direction.
+fn reach[T: real.Real](k: Kind[T], dir: int) -> T {
+	var w = real.part(k.median, 2)
+	for l in lanes(k, dir) { w = w+l.width }
+	return w
+}
+
+// To the outer edge of the sidewalk.
+fn far[T: real.Real](k: Kind[T], dir: int) -> T {
+	let side = dir>0 ? 2 : 0
+	return reach(k, dir)+k.sides[side]+k.sides[side+1]
+}
+
+// From the centre line to the middle of a lane.
+fn _lane_middle[T: real.Real](k: Kind[T], dir, lane: int) -> T {
+	let all = lanes(k, dir)
+	var off = real.part(k.median, 2)
+	for i in 0..min(lane, len(all)) { off = off+all[i].width }
+	if lane>=0&&lane<len(all) { off = off+real.part(all[lane].width, 2) } else {
+		off = off+real.part(len(all)==0 ? real.ratio(off, 7, 8) : all[len(all)-1].width, 2)
+	}
+	return real.times(off, dir>0 ? 1 : -1)
+}
+
+fn _lanes_middle[T: real.Real](k: Kind[T], dir, first, last: int) -> T {
+	return real.part(_lane_middle(k, dir, first)+_lane_middle(k, dir, last), 2)
+}
+
+fn node_index[T: real.Real](n: Net[T], id: int) -> int {
+	for i in 0..len(n.nodes) {
+		if n.nodes[i].id==id { return i }
+	}
+	return -1
+}
+
+fn edge_index[T: real.Real](n: Net[T], id: int) -> int {
+	for i in 0..len(n.edges) {
+		if n.edges[i].id==id { return i }
+	}
+	return -1
+}
+
+fn _kind[T: real.Real](n: Net[T], edge: int) -> Kind[T] {
+	return n.kinds[n.edges[edge].kind]
+}
+
+// Lines.
+
+// The point at a distance along the line.
+fn sample_at[T: real.Real](points: [Sample[T]], s: T) -> Sample[T] {
+	var low = 0
+	var high = len(points)-1
+	if !(points[low].s<s) { return points[low] }
+	if !(s<points[high].s) { return points[high] }
+	while high-low>1 {
+		let mid = (low+high)/2
+		if s<points[mid].s { high = mid } else { low = mid }
+	}
+	let a = points[low]
+	let b = points[high]
+	let gap = b.s-a.s
+	let zero = real.whole(s, 0)
+	let t = zero<gap ? (s-a.s)/gap : zero
+	return Sample { p: towards(a.p, b.p, t), t: _unit(towards(a.t, b.t, t), a.t), s: s, y: between(a.y, b.y, t), e: between(a.e, b.e, t) }
+}
+
+// Where on the line a point is nearest: x is how far along, y how far to the right.
+fn project[T: real.Real](points: [Sample[T]], p: real.Flat[T]) -> real.Flat[T] {
+	let zero = real.whole(p.x, 0)
+	var found = _flat(zero, zero)
+	var best: T? = none
+	for i in 0..len(points)-1 {
+		let a = points[i].p
+		let d = real.less(points[i+1].p, a)
+		let long = real.dot(d, d)
+		let t = zero<long ? real.within(real.dot(real.less(p, a), d)/long, zero, _one(zero)) : zero
+		let off = real.less(p, real.plus(a, real.scaled(d, t)))
+		let far = real.dot(off, off)
+		if let b = best {
+			if !(far<b) { continue }
+		}
+		best = far
+		let ahead = _unit(d, _flat(_one(zero), zero))
+		found = _flat(between(points[i].s, points[i+1].s, t), real.dot(off, _aside(ahead)))
+	}
+	return found
+}
+
+// The heights of four points at 0, 1/3, 2/3 and 1 as one curve: level at both ends, without a bend inside.
+fn _profile[T: real.Real](y: [T], t: T) -> T {
+	let zero = real.whole(t, 0)
+	let third = real.ratio(t, 1, 3)
+	let a = real.times(y[2]-y[0], 9)
+	let b = real.times(y[3]-y[1], 9)
+	let m = [zero, real.part(real.times(a, 4)-b, 15), real.part(real.times(b, 4)-a, 15), zero]
+	let k = min(max(int(real.floored(real.times(t, 3))), 0), 2)
+	let u = real.within(real.times(t-real.times(third, k), 3), zero, _one(t))
+	let u2 = u*u
+	let u3 = u2*u
+	let h00 = real.times(u3, 2)-real.times(u2, 3)+_one(t)
+	let h10 = u3-real.times(u2, 2)+u
+	let h01 = real.times(u2, 3)-real.times(u3, 2)
+	return y[k]*h00+m[k]*third*h10+y[k+1]*h01+m[k+1]*third*(u3-u2)
+}
+
+fn _ground[T: real.Real](n: Net[T], p: real.Flat[T]) -> T {
+	let ground = n.ground
+	return n.has_ground ? ground(p.x, p.y) : real.whole(p.x, 0)
+}
+
+fn _low[T: real.Real](y: T) -> bool {
+	return real.size(y)<real.ratio(y, 1, 20)
+}
+
+fn _line[T: real.Real](n: Net[T], e: Edge[T]) -> Line[T] {
+	let a = n.nodes[node_index(n, e.a)]
+	let b = n.nodes[node_index(n, e.b)]
+	let zero = real.whole(a.y, 0)
+	let one = _one(zero)
+	let third = real.ratio(zero, 1, 3)
+	let two = real.ratio(zero, 2, 3)
+	let c1 = e.curved ? e.c1 : towards(a.p, b.p, third)
+	let c2 = e.curved ? e.c2 : towards(a.p, b.p, two)
+	let about = _length(real.less(c1, a.p))+_length(real.less(c2, c1))+_length(real.less(b.p, c2))
+	let straight = e.y1==between(a.y, b.y, third)&&e.y2==between(a.y, b.y, two)
+	let lies = _low(a.y)&&_low(b.y)&&_low(e.y1)&&_low(e.y2)
+	let parts = e.curved||!straight||n.has_ground ? int(min(max(real.floored(about/n.step)+1, 1), 512)) : 1
+	// A raised road follows the line between the ground at its ends, not a river bed under it.
+	let ga = _ground(n, a.p)
+	let gb = _ground(n, b.p)
+	let heights = [ga+a.y, between(ga, gb, third)+e.y1, between(ga, gb, two)+e.y2, gb+b.y]
+	let whole_way = _unit(real.less(b.p, a.p), _flat(one, zero))
+	let points: [Sample[T]] = []
+	var s = zero
+	var before = a.p
+	for i in 0..parts+1 {
+		let t = real.ratio(zero, i, parts)
+		let u = one-t
+		let p = bezier(a.p, c1, c2, b.p, t)
+		let first = real.plus(real.scaled(real.less(c1, a.p), real.times(u*u, 3)), real.scaled(real.less(c2, c1), real.times(u*t, 6)))
+		let way = real.plus(first, real.scaled(real.less(b.p, c2), real.times(t*t, 3)))
+		if i>0 { s = s+_length(real.less(p, before)) }
+		before = p
+		let ground = _ground(n, p)
+		var y = ground
+		var above = zero
+		if !lies {
+			y = _profile(heights, t)
+			above = y-ground
+			if n.has_ground&&real.size(above)<real.ratio(zero, 1, 10) { // a deck that comes down sits on the ground
+				y = ground
+				above = zero
+			}
+		}
+		push(points, Sample { p: p, t: _unit(way, whole_way), s: s, y: y, e: above })
+	}
+	return Line {
+		points: points, long: s, trims: [zero, zero], moved: [_flat(zero, zero), _flat(zero, zero)], left: [], right: [], spans: [],
+		bays: [], entrances: [], wear: [zero, zero], into: [-1, -1], worn: [false, false]
+	}
+}
+
+// More than 1.5 metres above the ground a road is a bridge, more than 2.5 below it a tunnel.
+fn _find_spans[T: real.Real](l: Line[T]) {
+	let p = l.points
+	for i in 0..len(p) {
+		let bridge = real.ratio(p[i].e, 3, 2)<p[i].e
+		let tunnel = p[i].e<real.ratio(p[i].e, -5, 2)
+		if !bridge&&!tunnel { continue }
+		let from = p[max(i-1, 0)].s
+		let to = p[min(i+1, len(p)-1)].s
+		if len(l.spans)>0 {
+			let last = l.spans[len(l.spans)-1]
+			if last.tunnel==tunnel&&!(last.s1<from) {
+				last.s1 = to
+				continue
+			}
+		}
+		push(l.spans, Span { s0: from, s1: to, tunnel: tunnel })
+	}
+}
+
+// The outlines of the stretch from s0 to s1 between two distances from the centre line, four corners for each piece.
+fn strips[T: real.Real](points: [Sample[T]], s0, s1, left, right: T) -> [[real.Flat[T]]] {
+	let out: [[real.Flat[T]]] = []
+	if len(points)<2||!(s0<s1) { return out }
+	let row = [sample_at(points, s0)]
+	for p in points {
+		if s0<p.s&&p.s<s1 { push(row, p) }
+	}
+	push(row, sample_at(points, s1))
+	for i in 0..len(row)-1 {
+		let a = row[i]
+		let b = row[i+1]
+		let na = _aside(a.t)
+		let nb = _aside(b.t)
+		push(out, [
+			real.plus(a.p, real.scaled(na, left)), real.plus(b.p, real.scaled(nb, left)),
+			real.plus(b.p, real.scaled(nb, right)), real.plus(a.p, real.scaled(na, right))
+		])
+	}
+	return out
+}
+
+// Branches.
+
+// Moves the end of a branch onto the lanes that it leaves, less and less over some cells.
+fn _attach[T: real.Real](n: Net[T], shape: Shape[T], i, end: int) {
+	let e = n.edges[i]
+	let at = e.leaves[end]
+	if at.edge<0 { return }
+	let line = shape.lines[i]
+	let from = edge_index(n, at.edge)
+	let parent = n.edges[from]
+	let points = shape.lines[from].points
+	let there = parent.a==(end==0 ? e.a : e.b) ? points[0] : points[len(points)-1]
+	let off = _lanes_middle(_kind(n, from), parent.reversed ? -at.dir : at.dir, at.first, at.last)
+	let here = line.points[end==0 ? 0 : len(line.points)-1]
+	let away = end==0 ? here.t : _back(here.t)
+	let zero = real.whole(off, 0)
+	let one = _one(zero)
+	// Whether the branch leaves the lanes or joins them, and so which of its own lanes go there.
+	let leaves = !(real.dot(real.scaled(there.t, real.whole(zero, at.dir)), away)<zero)
+	let dir = (end==0)==leaves ? 1 : -1
+	let kind = n.kinds[e.kind]
+	let own_dir = e.reversed ? -dir : dir
+	let count = len(lanes(kind, own_dir))
+	var own = zero
+	if count>0 { own = _lanes_middle(kind, own_dir, 0, count-1) } else {
+		let tell = n.issue
+		let way = leaves ? "out of" : "into"
+		tell($"edge {e.id}: no lanes drive {way} edge {parent.id} here (reverse it)")
+	}
+	let shift = real.less(real.scaled(_aside(there.t), off), real.scaled(_aside(here.t), own))
+	line.moved[end] = shift
+	let fade = real.most(real.least(real.part(line.long, 2), real.whole(zero, 8)), one)
+	for p in line.points {
+		let d = end==0 ? p.s : line.long-p.s
+		if !(d<fade) { continue }
+		p.p = real.plus(p.p, real.scaled(shift, _smooth(one-d/fade)))
+	}
+	var s = zero
+	let moved = line.points
+	for k in 0..len(moved) {
+		if k>0 { s = s+_length(real.less(moved[k].p, moved[k-1].p)) }
+		moved[k].s = s
+		moved[k].t = _unit(real.less(moved[min(k+1, len(moved)-1)].p, moved[max(k-1, 0)].p), moved[k].t)
+	}
+	line.long = s
+}
+
+fn _arms[T: real.Real](n: Net[T], shape: Shape[T]) -> [[_Arm[T]]] {
+	let out: [[_Arm[T]]] = map(n.nodes, x => [])
+	for i in 0..len(n.edges) {
+		let e = n.edges[i]
+		let kind = n.kinds[e.kind]
+		let points = shape.lines[i].points
+		for end in 0..2 {
+			let d = end==0 ? points[0].t : _back(points[len(points)-1].t)
+			let right = (end==0)!=e.reversed ? 1 : -1 // the direction whose lanes lie to the right of the arm
+			let arm = _Arm {
+				edge: i, end: end, d: d, angle: real.bearing(d.y, d.x), left: reach(kind, -right), right: reach(kind, right),
+				far_left: far(kind, -right), far_right: far(kind, right), driven: len(kind.forward)+len(kind.backward)>0
+			}
+			push(out[node_index(n, end==0 ? e.a : e.b)], arm)
+		}
+	}
+	return out
+}
+
+// One road that goes on as another.
+fn _go_on[T: real.Real](n: Net[T], shape: Shape[T], node: Node[T], arms: [_Arm[T]]) {
+	let kinds = map(arms, a => _kind(n, a.edge))
+	for k in 0..2 {
+		let paved = kinds[k]
+		let rough = kinds[1-k]
+		if paved.unpaved||!rough.unpaved||!driven(paved) { continue }
+		let count = len(paved.forward)+len(paved.backward)
+		if count>2||paved.highway {
+			let tell = n.issue
+			tell($"node {node.id}: a {rough.name} cannot run on from the {paved.name} ({count} lanes): join it at a junction, or run it on from a road of 1-2 lanes")
+			continue
+		}
+		let line = shape.lines[arms[k].edge]
+		let end = arms[k].end
+		line.wear[end] = real.least(real.whole(n.metres, 15)/n.metres, line.long*real.ratio(n.metres, 2, 5))
+		line.into[end] = n.edges[arms[1-k].edge].kind
+		line.worn[end] = true
+	}
+	// The wider of two roads narrows to the other one.
+	if kinds[0].unpaved!=kinds[1].unpaved||kinds[0].name==kinds[1].name { return }
+	let first = reach(kinds[0], 1)+reach(kinds[0], -1)
+	let second = reach(kinds[1], 1)+reach(kinds[1], -1)
+	if first==second { return }
+	let wide = second<first ? 0 : 1
+	let line = shape.lines[arms[wide].edge]
+	line.wear[arms[wide].end] = real.least(real.whole(first, 20)/n.metres, line.long*real.ratio(first, 2, 5))
+	line.into[arms[wide].end] = n.edges[arms[1-wide].edge].kind
+}
+
+fn _junction[T: real.Real](n: Net[T], shape: Shape[T], node: Node[T], arms: [_Arm[T]]) -> Junction[T] {
+	let first = shape.lines[arms[0].edge].points
+	let split = any(arms, a => _leave(n, a).edge>=0)
+	let count = sum(arms, a => a.driven ? 1 : 0)
+	return Junction {
+		node: node.id, centre: node.p, y: first[arms[0].end==0 ? 0 : len(first)-1].y, arms: map(arms, a => a.edge), ends: map(arms, a => a.end),
+		outline: [], corners: [], signal: count>=3&&!split, split: split
+	}
+}
+
+fn _leave[T: real.Real](n: Net[T], a: _Arm[T]) -> Leave {
+	return n.edges[a.edge].leaves[a.end]
+}
+
+// Where a branch leaves lanes, the curb and the sidewalk of the road beside it stop until the two are apart.
+fn _open_sides[T: real.Real](n: Net[T], shape: Shape[T], arms: [_Arm[T]], own: int) {
+	let branch = arms[own]
+	let at = _leave(n, branch)
+	if at.edge<0 { return }
+	let parent = n.edges[edge_index(n, at.edge)]
+	// Of the roads at the node that belong to the parent, the one that goes most like the branch.
+	var beside = -1
+	for i in 0..len(arms) {
+		if i==own||_leave(n, arms[i]).edge>=0 { continue }
+		let e = n.edges[arms[i].edge]
+		if e.id!=at.edge&&parent.kind!=e.kind { continue }
+		if beside<0||real.dot(arms[beside].d, branch.d)<real.dot(arms[i].d, branch.d) { beside = i }
+	}
+	if beside<0 { return }
+	let road = arms[beside]
+	let line = shape.lines[road.edge]
+	let kind = _kind(n, branch.edge)
+	let half = real.most(reach(kind, 1), reach(kind, -1))
+	let mine = shape.lines[branch.edge]
+	let zero = real.whole(half, 0)
+	let one = _one(half)
+	let tiny = real.ratio(half, 1, 256)
+	var reach = zero
+	var side = 0
+	for k in 0..len(mine.points) {
+		let p = mine.points[branch.end==0 ? k : len(mine.points)-1-k]
+		let off = project(line.points, p.p)
+		if side==0&&tiny<real.size(off.y) { side = zero<off.y ? 1 : -1 }
+		reach = road.end==0 ? off.x : line.long-off.x
+		let edge = (side>0)==(road.end==0) ? road.right : road.left
+		if edge<real.size(off.y)-half { break }
+	}
+	if side==0 { return }
+	let gap = Gap { from: road.end==0 ? zero : line.long-reach, to: road.end==0 ? reach : line.long }
+	push(side>0 ? line.right : line.left, gap)
+	let far = reach+one
+	let facing = Gap { from: branch.end==0 ? zero : real.most(mine.long-reach-one, zero), to: branch.end==0 ? real.least(far, mine.long) : mine.long }
+	let start = mine.points[branch.end==0 ? 0 : len(mine.points)-1]
+	push(zero<real.dot(mine.moved[branch.end], _aside(start.t)) ? mine.left : mine.right, facing)
+}
+
+// Cuts every arm back to behind the point where its edge meets that of the next arm, and says how far.
+fn _trim[T: real.Real](n: Net[T], shape: Shape[T], node: Node[T], all: [[_Arm[T]]], arms: [_Arm[T]]) -> [T] {
+	let zero = real.whole(node.y, 0)
+	let one = _one(zero)
+	let count = len(arms)
+	let out: [T] = map(arms, a => zero)
+	for i in 0..count {
+		let a = arms[i]
+		let next = (i+1)%count
+		let b = arms[next]
+		let round = real.most(real.most(a.far_right-a.right, b.far_left-b.left), one)+real.ratio(zero, 1, 2)
+		var ra = round
+		var rb = round
+		// The corner of a dirt road is square: the sidewalk of the paved one goes on to its edge.
+		let rough = _kind(n, a.edge).unpaved
+		if rough!=_kind(n, b.edge).unpaved&&a.driven&&b.driven {
+			let tight = real.ratio(zero, 1, 4)/n.metres
+			ra = rough ? real.most(b.far_left-b.left, tight) : tight
+			rb = rough ? tight : real.most(a.far_right-a.right, tight)
+		}
+		let from = real.plus(node.p, real.scaled(_aside(a.d), a.right))
+		let to = real.less(node.p, real.scaled(_aside(b.d), b.left))
+		if let far = _meet_ahead(from, a.d, to, b.d) {
+			let most = real.whole(zero, 60)
+			if far.x<most&&far.y<most {
+				out[i] = real.most(out[i], far.x+ra)
+				out[next] = real.most(out[next], far.y+rb)
+			}
+		}
+	}
+	for i in 0..count {
+		let a = arms[i]
+		let line = shape.lines[a.edge]
+		var widest = zero
+		for k in 0..count {
+			if k!=i&&arms[k].driven { widest = real.most(widest, real.most(arms[k].left, arms[k].right)) }
+		}
+		if !a.driven { out[i] = widest+real.part(real.most(a.far_left, a.far_right), 4) } // a path stops at the edge of the road
+		out[i] = real.most(out[i], widest*real.ratio(zero, 3, 4))
+		let e = n.edges[a.edge]
+		let other = len(all[node_index(n, a.end==0 ? e.b : e.a)])>=3
+		let most = line.long*(other ? real.ratio(zero, 9, 20) : real.ratio(zero, 9, 10))
+		if most<out[i] {
+			let tell = n.issue
+			tell($"node {node.id}: edge {e.id} is too short for the junction")
+			out[i] = most
+		}
+		line.trims[a.end] = out[i]
+	}
+	return out
+}
+
+// A point of the cross-section where an arm ends, `off` to the right as seen from the node, with the direction away from it.
+fn _end_of[T: real.Real](shape: Shape[T], a: _Arm[T], trim, off: T) -> Sample[T] {
+	let line = shape.lines[a.edge]
+	let at = sample_at(line.points, a.end==0 ? trim : line.long-trim)
+	let away = a.end==0 ? at.t : _back(at.t)
+	return Sample { p: real.plus(at.p, real.scaled(_aside(away), off)), t: away, s: at.s, y: at.y, e: at.e }
+}
+
+fn _straight[T: real.Real](a, b: real.Flat[T], parts: int, out: [real.Flat[T]]) {
+	for q in 1..parts+1 { push(out, towards(a, b, real.ratio(a.x, q, parts))) }
+}
+
+// The outline of the carriageway with a curve between neighbours, and the strips of sidewalk around its corners.
+fn _corners[T: real.Real](shape: Shape[T], j: Junction[T], arms: [_Arm[T]], trims: [T]) {
+	let count = len(arms)
+	for i in 0..count {
+		let a = arms[i]
+		if !a.driven { continue }
+		push(j.outline, _end_of(shape, a, trims[i], real.opposite(a.left)).p)
+		let right = _end_of(shape, a, trims[i], a.right)
+		push(j.outline, right.p)
+		var k = (i+1)%count
+		while !arms[k].driven&&k!=i { k = (k+1)%count }
+		if k==i { break }
+		let b = arms[k]
+		let left = _end_of(shape, b, trims[k], real.opposite(b.left))
+		let inner = [right.p]
+		if let far = _meet_ahead(right.p, _back(right.t), left.p, _back(left.t)) {
+			let bend = real.less(right.p, real.scaled(right.t, far.x))
+			_curve(right.p, bend, left.p, 6, j.outline)
+			let _ = pop(j.outline) // the next arm begins there
+			_curve(right.p, bend, left.p, 8, inner)
+		} else { _straight(right.p, left.p, 8, inner) }
+		// Only the curb is round: the outer edge has a square corner, so that the plots behind it do.
+		let start = _end_of(shape, a, trims[i], a.far_right)
+		let stop = _end_of(shape, b, trims[k], real.opposite(b.far_left))
+		let outer = [start.p]
+		let near = real.whole(a.left, 6)
+		if let far = _meet_near(start, stop, near) {
+			let bend = real.less(start.p, real.scaled(start.t, far.x))
+			_straight(start.p, bend, 4, outer)
+			_straight(bend, stop.p, 4, outer)
+		} else { _straight(start.p, stop.p, 8, outer) }
+		let strip: [real.Flat[T]] = []
+		for q in 0..len(inner) {
+			push(strip, inner[q])
+			push(strip, outer[q])
+		}
+		push(j.corners, Corner { strip: strip, arm: i, next: k })
+	}
+}
+
+// What the carriageway of a branch covers.
+struct _Area[T] {
+	outlines: [[real.Flat[T]]]
+	low, high: real.Flat[T]
+}
+
+fn _area[T: real.Real](outlines: [[real.Flat[T]]], some: T) -> _Area[T] {
+	let far = real.whole(some, 1048576)
+	var x0 = far
+	var x1 = real.opposite(far)
+	var y0 = x0
+	var y1 = x1
+	for outline in outlines {
+		for p in outline {
+			x0 = real.least(x0, p.x)
+			x1 = real.most(x1, p.x)
+			y0 = real.least(y0, p.y)
+			y1 = real.most(y1, p.y)
+		}
+	}
+	return _Area { outlines: outlines, low: _flat(x0, y0), high: _flat(x1, y1) }
+}
+
+fn _covers[T: real.Real](a: _Area[T], q: real.Flat[T]) -> bool {
+	if q.x<a.low.x||a.high.x<q.x||q.y<a.low.y||a.high.y<q.y { return false }
+	return any(a.outlines, o => _in_quad(o, q))
+}
+
+// On one side of all edges, or on them.
+fn _in_quad[T: real.Real](o: [real.Flat[T]], q: real.Flat[T]) -> bool {
+	let zero = real.whole(q.x, 0)
+	var right = false
+	var left = false
+	for k in 0..len(o) {
+		let c = real.across(real.less(o[(k+1)%len(o)], o[k]), real.less(q, o[k]))
+		if zero<c { right = true }
+		if c<zero { left = true }
+	}
+	return !right||!left
+}
+
+// The carriageway of an edge between two places.
+fn _carriageway[T: real.Real](n: Net[T], shape: Shape[T], edge: int, s0, s1: T) -> [[real.Flat[T]]] {
+	let kind = _kind(n, edge)
+	let right = n.edges[edge].reversed ? -1 : 1
+	return strips(shape.lines[edge].points, s0, s1, real.opposite(reach(kind, -right)), reach(kind, right))
+}
+
+// The carriageway of a branch cuts the curbs, sidewalks and corners that it crosses near the place where it leaves.
+fn _cut[T: real.Real](n: Net[T], shape: Shape[T], own: int) {
+	let e = n.edges[own]
+	if e.leaves[0].edge<0&&e.leaves[1].edge<0 { return }
+	let line = shape.lines[own]
+	let zero = real.whole(line.long, 0)
+	let outlines = _carriageway(n, shape, own, zero, line.long)
+	for o in outlines { push(shape.cuts, Cut { outline: o, edge: own }) }
+	for end in 0..2 {
+		if e.leaves[end].edge<0 { continue }
+		let node = end==0 ? e.a : e.b
+		for k in 0..len(n.edges) {
+			let other = n.edges[k]
+			if k==own||other.a!=node&&other.b!=node { continue }
+			let long = shape.lines[k].long
+			let reach = real.least(long, line.long+real.whole(zero, 4))
+			let near = other.a==node ? _carriageway(n, shape, k, zero, reach) : _carriageway(n, shape, k, long-reach, long)
+			for o in near { push(shape.cuts, Cut { outline: o, edge: k }) }
+		}
+	}
+	let area = _area(outlines, zero)
+	for k in 0..len(n.edges) {
+		if k==own { continue }
+		_cut_side(n, shape, k, -1, area)
+		_cut_side(n, shape, k, 1, area)
+	}
+	for j in shape.junctions {
+		for c in j.corners {
+			if any(c.strip, p => _covers(area, p)) { c.strip = [] }
+		}
+	}
+}
+
+fn _cut_side[T: real.Real](n: Net[T], shape: Shape[T], edge, side: int, area: _Area[T]) {
+	let kind = _kind(n, edge)
+	let dir = n.edges[edge].reversed ? -side : side
+	let inner = reach(kind, dir)
+	let outer = far(kind, dir)
+	if !(inner<outer) { return }
+	let line = shape.lines[edge]
+	let zero = real.whole(inner, 0)
+	let step = real.ratio(zero, 1, 4)
+	let end = line.long-line.trims[1]
+	let places = [real.part(inner+outer, 2), inner+real.ratio(zero, 8, 256), outer]
+	var open: T? = none
+	var s = line.trims[0]
+	while true {
+		let last = !(s<end)
+		let here = last ? end : s
+		let at = sample_at(line.points, here)
+		let way = real.scaled(_aside(at.t), real.whole(zero, side))
+		let hit = any(places, off => _covers(area, real.plus(at.p, real.scaled(way, off))))
+		if hit&&open==none { open = real.most(here-step, zero) }
+		if !hit||last {
+			if let from = open { push(side<0 ? line.left : line.right, Gap { from: from, to: real.least(here+step, line.long) }) }
+			open = none
+		}
+		if last { break }
+		s = s+step
+	}
+}
+
+// A road has the height of the junction in it and for some metres after it, before it goes up or down on its own.
+fn _level[T: real.Real](n: Net[T], line: Line[T], end: int) {
+	let at = line.points[end==0 ? 0 : len(line.points)-1]
+	let y = at.y
+	let e = at.e
+	let zero = real.whole(y, 0)
+	let trim = line.trims[end]
+	var rise = zero
+	for p in line.points { rise = real.most(rise, real.size(p.y-y)) }
+	// Long enough for a slope of 6 %, and less than half of the road: its other end may be at a junction too.
+	let easy = real.most(rise/real.ratio(zero, 6, 100), real.whole(zero, 12))/n.metres
+	let long = real.most(real.least(easy, (line.long-trim)*real.ratio(zero, 45, 100)), zero)
+	for p in line.points {
+		let d = end==0 ? p.s : line.long-p.s
+		if !(d<trim+long) { continue }
+		let w = _smooth(real.most(zero<long ? (d-trim)/long : _one(zero), zero))
+		p.y = y+(p.y-y)*w
+		p.e = e+(p.e-e)*w
+	}
+}
+
+fn _place_bays[T: real.Real](n: Net[T], e: Edge[T], line: Line[T]) {
+	let kind = n.kinds[e.kind]
+	let tell = n.issue
+	for b in e.bays {
+		let lanes = lanes(kind, e.reversed ? -b.side : b.side)
+		var width = b.width/n.metres
+		if real.steps(b.width)==0 { width = len(lanes)==0 ? real.whole(b.at, 3)/n.metres : lanes[len(lanes)-1].width }
+		var lane = real.whole(b.at, 0)
+		let lane_there = b.parking&&len(lanes)>0&&lanes[len(lanes)-1].use_of==_PARKING
+		let in_lane = lane_there||b.inside
+		if in_lane { // the spaces are painted on the road
+			lane = lane_there ? lanes[len(lanes)-1].width : b.width/n.metres
+			width = real.whole(b.at, 0)
+		}
+		let mid = line.long*b.at
+		let half = real.part(b.long/n.metres, 2)
+		let taper = in_lane ? real.whole(b.at, 0) : b.taper/n.metres
+		let s1 = real.most(mid-half, line.trims[0]+taper)
+		let s2 = real.least(mid+half, line.long-line.trims[1]-taper)
+		if !(s1<s2) {
+			let what = b.parking ? "parking zone" : "bus stop bay"
+			tell($"edge {e.id}: too short for its {what}")
+			continue
+		}
+		push(line.bays, PlacedBay {
+			s0: s1-taper, s1: s1, s2: s2, s3: s2+taper, width: width, lane: lane, stall: b.stall/n.metres, side: b.side,
+			shelter: b.shelter, parking: b.parking, in_lane: in_lane
+		})
+	}
+	for d in e.entrances {
+		let half = real.part(d.width/n.metres, 2)
+		let flare = real.ratio(d.width, 3, 2)/n.metres
+		let low = line.trims[0]+half+flare
+		let high = line.long-line.trims[1]-half-flare
+		if high<low {
+			tell($"edge {e.id}: too short for its driveway")
+			continue
+		}
+		push(line.entrances, PlacedEntrance { s: real.within(line.long*d.at, low, high), half: half, flare: flare, depth: d.depth/n.metres, side: d.side })
+	}
+}
+
+fn _check[T: real.Real](n: Net[T], shape: Shape[T]) {
+	let tell = n.issue
+	for i in 0..len(n.edges) {
+		let p = shape.lines[i].points
+		let zero = real.whole(n.step, 0)
+		var worst = zero
+		for k in 1..len(p) {
+			let run = (p[k].s-p[k-1].s)*n.metres
+			if zero<run { worst = real.most(worst, real.size(p[k].y-p[k-1].y)/run) }
+		}
+		if real.ratio(zero, 12, 100)<worst {
+			let percent = real.cut(real.times(worst, 100))
+			tell($"edge {n.edges[i].id}: slope {percent}% (more than 12%): lengthen the run or lower the height")
+		}
+	}
+	for i in 0..len(n.edges) {
+		let line = shape.lines[i]
+		let zero = real.whole(n.step, 0)
+		if !(line.trims[0]+line.trims[1]<line.long)&&zero<line.long { tell($"edge {n.edges[i].id}: shorter than its two junctions") }
+	}
+}
+
+fn build[T: real.Real](n: Net[T]) -> Shape[T] {
+	let shape: Shape[T] = Shape { lines: map(n.edges, e => _line(n, e)), junctions: [], at_node: map(n.nodes, x => -1), cuts: [] }
+	for i in 0..len(n.edges) {
+		_attach(n, shape, i, 0)
+		_attach(n, shape, i, 1)
+	}
+	let all = _arms(n, shape)
+	for i in 0..len(n.nodes) {
+		let node = n.nodes[i]
+		let arms = all[i]
+		// Two roads that meet in a sharp bend, more than 35 degrees, get a junction too.
+		let sharp = len(arms)==2&&real.ratio(node.y, -82, 100)<real.dot(arms[0].d, arms[1].d)
+		if len(arms)<3&&!sharp {
+			if len(arms)==2 { _go_on(n, shape, node, arms) }
+			continue
+		}
+		sort_by(arms, (a, b) => a.angle==b.angle ? n.edges[a.edge].id<n.edges[b.edge].id : a.angle<b.angle)
+		let j = _junction(n, shape, node, arms)
+		if j.split {
+			for k in 0..len(arms) { _open_sides(n, shape, arms, k) }
+		} else {
+			let trims = _trim(n, shape, node, all, arms)
+			let count = sum(arms, a => a.driven ? 1 : 0)
+			let tell = n.issue
+			if count>4 { tell($"node {node.id}: {count} roads meet; traffic uses four arms at most") }
+			_corners(shape, j, arms, trims)
+		}
+		shape.at_node[i] = len(shape.junctions)
+		push(shape.junctions, j)
+	}
+	for i in 0..len(n.edges) { _cut(n, shape, i) }
+	for j in shape.junctions {
+		if j.split { continue }
+		for k in 0..len(j.arms) { _level(n, shape.lines[j.arms[k]], j.ends[k]) }
+	}
+	for i in 0..len(n.edges) {
+		_find_spans(shape.lines[i])
+		_place_bays(n, n.edges[i], shape.lines[i])
+	}
+	_check(n, shape)
+	return shape
+}

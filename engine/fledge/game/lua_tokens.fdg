@@ -1,0 +1,329 @@
+// Lua 5.4 llex.c and luaO_utf8esc. The parser sees one quoted token
+// per literal even when the decoded bytes contain quotes or a newline.
+// GPU-TWIN and SIMD exempt for serial scanning of a bounded hook source.
+struct Literal { word:str, next:int }
+
+fn _line(c:int) -> bool = c==10||c==13
+fn _space(c:int) -> bool = c==32||c>=9&&c<=13
+fn _digit(c:int) -> bool = c>='0'&&c<='9'
+fn _letter(c:int) -> bool = c=='_'||c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+fn _after_line(s:str,i:int) -> int {
+	if i+1<len(s)&&_line(s[i+1])&&s[i]!=s[i+1] { return i+2 }
+	return i+1
+}
+
+fn _width(s:str,i:int) -> int {
+	if i>=len(s)||s[i]!='[' { return 0 }
+	var j = i+1
+	while j<len(s)&&s[j]=='=' { j++ }
+	return j<len(s)&&s[j]=='[' ? j+1-i : 0
+}
+
+fn _long(s:str,from,width:int) -> Literal! {
+	var i = from+width
+	if i<len(s)&&_line(s[i]) { i = _after_line(s,i) }
+	let parts:[str] = []
+	var start = i
+	while i<len(s) {
+		if s[i]==']' {
+			var j = i+1
+			while j<len(s)&&s[j]=='=' { j++ }
+			if j<len(s)&&s[j]==']'&&j+1-i==width {
+				push(parts,s[start..i])
+				return Literal {word:"\""+join(parts,"")+"\"",next:j+1}
+			}
+			i = j
+		} else if _line(s[i]) {
+			push(parts,s[start..i])
+			push(parts,"\n")
+			i = _after_line(s,i)
+			start = i
+		} else { i++ }
+	}
+	fail("twin: unfinished long bracket")
+}
+
+fn _hex(s:str,i:int) -> int! {
+	if i<len(s) {
+		let c = int(s[i])
+		if _digit(c) { return c-'0' }
+		if c>='A'&&c<='F' { return c-'A'+10 }
+		if c>='a'&&c<='f' { return c-'a'+10 }
+	}
+	fail("twin: hexadecimal digit expected")
+}
+
+// Lua permits up to 31 bits, including the historic five and six byte forms.
+fn _unicode(code:int) -> str {
+	if code<128 { return chr(code) }
+	var n = code
+	var mask = 63
+	var tail = ""
+	while true {
+		tail = chr(128|(n&63))+tail
+		n = n>>6
+		mask = mask>>1
+		if n<=mask { break }
+	}
+	return chr((254-2*mask)|n)+tail
+}
+
+fn _escape(s:str,at:int) -> Literal! {
+	if at>=len(s) { fail("twin: unfinished string") }
+	let c = int(s[at])
+	var i = at+1
+	if _line(c) { return Literal {word:"\n",next:_after_line(s,at)} }
+	if c=='z' {
+		while i<len(s)&&_space(s[i]) { i++ }
+		return Literal {word:"",next:i}
+	}
+	if c=='x' {
+		let hi = _hex(s,i)?
+		let lo = _hex(s,i+1)?
+		return Literal {word:chr(16*hi+lo),next:i+2}
+	}
+	if c=='u' {
+		if i>=len(s)||s[i]!='{' { fail("twin: missing {") }
+		i++
+		var n = _hex(s,i)?
+		i++
+		while i<len(s)&&s[i]!='}' {
+			if n>0x07ffffff { fail("twin: UTF-8 value too large") }
+			n = n*16+_hex(s,i)?
+			i++
+		}
+		if i==len(s) { fail("twin: missing }") }
+		return Literal {word:_unicode(n),next:i+1}
+	}
+	if _digit(c) {
+		var n = c-'0'
+		while i<len(s)&&i-at<3&&_digit(s[i]) {
+			n = 10*n+(int(s[i])-'0')
+			i++
+		}
+		if n>255 { fail("twin: decimal escape too large") }
+		return Literal {word:chr(n),next:i}
+	}
+	if c==34||c==39||c==92 { return Literal {word:chr(c),next:i} }
+	let keys = "abfnrtv"
+	for k in 0..len(keys) {
+		if keys[k]==c { return Literal {word:chr([7,8,12,10,13,9,11][k]),next:i} }
+	}
+	fail("twin: invalid escape sequence")
+}
+
+fn _short(s:str,from:int,extended:bool) -> Literal! {
+	var i = from+1
+	var start = i
+	let parts:[str] = []
+	while i<len(s) {
+		if s[i]==s[from] {
+			push(parts,s[start..i])
+			return Literal {word:"\""+join(parts,"")+"\"",next:i+1}
+		}
+		if _line(s[i]) { break }
+		if !extended&&(s[i]<32||s[i]==92) { fail("twin: unsupported character or escape in string") }
+		if s[i]==92 {
+			push(parts,s[start..i])
+			let e = _escape(s,i+1)?
+			push(parts,e.word)
+			i = e.next
+			start = i
+		} else { i++ }
+	}
+	fail("twin: unfinished string")
+}
+
+// l_str2int accumulates hexadecimal digits in an unsigned Lua integer.
+fn hex_integer(word:str) -> long! {
+	if len(word)<=2 { fail("twin: missing hexadecimal digits") }
+	var n:long = 0
+	for i in 2..len(word) {
+		let d = _hex(word,i)?
+		n = unchecked(n*16+long(d))
+	}
+	return n
+}
+
+fn scan(s: str, extended:bool) -> [str]! = located(s,extended,[])?
+
+// Count physical lines in the source, including skipped comments and
+// multiline literals. Decoded escapes do not advance the source line.
+fn located(s:str,extended:bool,lines:[int]) -> [str]! {
+	var physical = 1
+	var cursor = 0
+	if len(s)>16384 { fail("twin: source exceeds 16384 bytes") }
+	let out: [str] = []
+	var i = 0
+	while i<=len(s) {
+		let from = i
+		if i<len(s) {
+			let ch = int(s[i])
+			if ch==' '||ch>=9&&ch<=13 {
+				i++
+				continue
+			}
+			if ch=='-'&&i+1<len(s)&&s[i+1]=='-' {
+				i+=2
+				let width = _width(s,i)
+				if width>0 {
+					if !extended { fail("twin: long comments are unsupported") }
+					i = _long(s,i,width)?.next
+					continue
+				}
+				while i<len(s)&&s[i]!='\r'&&s[i]!='\n' { i++ }
+				continue
+			}
+		}
+		while cursor<from {
+			if _line(s[cursor]) {
+				physical++
+				cursor = _after_line(s,cursor)
+			} else { cursor++ }
+		}
+		push(lines,physical)
+		if i==len(s) { break }
+		let c = int(s[i])
+		i++
+		if len(out)>=(extended ? 4096 : 1024) { fail("twin: too many tokens") }
+		if _letter(c) {
+			while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
+			// A dotted field is a string key. The state proxy checks its
+			// byte length when accessed, after any assignment RHS.
+			if i-from>128&&(!extended||len(out)==0||out[len(out)-1]!=".") { fail("twin: identifier too long") }
+		} else if _digit(c) {
+			if extended&&c=='0'&&i<len(s)&&(s[i]=='x'||s[i]=='X') {
+				i++
+				while i<len(s)&&(_digit(s[i])||_letter(s[i])) { i++ }
+				if i<len(s)&&s[i]=='.' { fail("twin: expected hex integer") }
+				push(out,s[from..i])
+				continue
+			}
+			while i<len(s)&&_digit(s[i]) { i++ }
+			if i<len(s)&&(_letter(s[i])||s[i]=='.') { fail("twin: expected decimal integer") }
+			if i-from>19||!is_long(s[from..i]) { fail("twin: integer out of range") }
+		} else if c==34||c==39 {
+			let lit = _short(s,from,extended)?
+			push(out,lit.word)
+			i = lit.next
+			continue
+		} else if c=='['&&extended&&_width(s,from)>0 {
+			let lit = _long(s,from,_width(s,from))?
+			push(out,lit.word)
+			i = lit.next
+			continue
+		} else if (c=='='||c=='<'||c=='>'||c=='~')&&i<len(s)&&s[i]=='=' {
+			i++
+		} else if extended&&(c=='<'||c=='>'||c=='/')&&i<len(s)&&s[i]==c {
+			i++
+		} else if extended&&c=='.'&&i<len(s)&&s[i]=='.' {
+			i++
+			if i<len(s)&&s[i]=='.' { i++ }
+		} else if extended&&(c=='&'||c=='|'||c=='~'||c=='/'||c==':'||c==';') {
+			// Single-character operator or statement separator.
+		} else if !contains("().,[]{}#=+-*%<>",s[from..i]) {
+			fail("twin: unsupported character")
+		}
+		push(out,s[from..i])
+	}
+	push(out,"")
+	return out
+}
+
+// Script.cpp findFloatLiteral runs before the Lua parser. It counts
+// physical LF bytes even in escaped strings. Unlike scan(), it also
+// admits arbitrary source outside the bounded hook grammar.
+fn float_error(file,s:str) -> str = _float_error(file,s,true)
+
+// Native Script.cpp prefixes this diagnostic with its own chunk name.
+fn float_literal(s:str) -> str = _float_error("",s,false)
+
+// Every rejected token has either .digit or a decimal run followed
+// by a dot or identifier byte (including the x in 0x). Check these
+// necessary pairs before paying for lexical context and line tracking.
+fn _candidate(s:str) -> bool {
+	let n = len(s)
+	var i = n
+	while i>0 {
+		i--
+		if s[i]<'0'||s[i]>'9' { continue }
+		if i>0&&s[i-1]=='.' { return true }
+		if i+1<n {
+			let next = int(s[i+1])
+			if next=='.'||_letter(next) { return true }
+		}
+	}
+	return false
+}
+
+fn _float_error(file,s:str,named:bool) -> str {
+	if !_candidate(s) { return "" }
+	var i = 0
+	var line = 1
+	// Every cursor stays within the string or at its one-past-end.
+	unchecked {
+		while i<len(s) {
+			let c = int(s[i])
+			if c==10 { line+=1; i+=1; continue }
+			let comment = c=='-'&&i+1<len(s)&&s[i+1]=='-'
+			if comment { i+=2 }
+			if comment||c=='[' {
+				let width = _width(s,i)
+				if width>0 {
+					i+=width
+					while i<len(s) {
+						if s[i]==10 { line++ }
+						if s[i]==']' {
+							var j = i+1
+							while j<len(s)&&s[j]=='=' { j++ }
+							if j<len(s)&&s[j]==']'&&j-i+1==width { i=j+1; break }
+							i=j
+						} else { i++ }
+					}
+				} else if comment {
+					while i<len(s)&&s[i]!=10 { i++ }
+				} else { i++ }
+				continue
+			}
+			if c==34||c==39 {
+				i++
+				while i<len(s)&&s[i]!=c {
+					if s[i]==92&&i+1<len(s) { i++ }
+					if s[i]==10 { line++ }
+					i++
+				}
+				if i<len(s) { i++ }
+				continue
+			}
+			if _letter(c) {
+				i++
+				while i<len(s)&&(_letter(s[i])||_digit(s[i])) { i++ }
+				continue
+			}
+			if c=='.'&&i+1<len(s)&&s[i+1]=='.' {
+				i+=2
+				if i<len(s)&&s[i]=='.' { i++ }
+				continue
+			}
+			if !_digit(c)&&!(c=='.'&&i+1<len(s)&&_digit(s[i+1])) { i+=1; continue }
+			let start = i
+			let hex = c=='0'&&i+1<len(s)&&(s[i+1]=='x'||s[i+1]=='X')
+			if hex { i+=2 }
+			var real = false
+			while i<len(s) {
+				let d = int(s[i])
+				let exponent = hex ? (d=='p'||d=='P') : (d=='e'||d=='E')
+				if exponent||d=='.' { real = true }
+				if exponent&&i+1<len(s)&&(s[i+1]=='+'||s[i+1]=='-') { i+=2; continue }
+				if d!='.'&&!_digit(d)&&!_letter(d) { break }
+				i++
+			}
+			if real {
+				let lit = s[start..i]
+				return (named ? file+":" : "line ")+str(line)+": float literal "+lit+" - use fx(\""+lit+"\") or an integer"
+			}
+		}
+	}
+	return ""
+}

@@ -1,0 +1,285 @@
+use drawn_model
+use fs
+use geometry_pool
+use gpu
+use macro_profile
+use model_draft
+use pool_page
+use pretended_gpu
+use strata
+use strata_disk
+use strata_drawn
+use strata_leaves
+use strata_memory
+use strata_model
+use strata_samples
+use strata_views
+use subsurface
+use sun_shadow
+
+fn _bits(x: f32) -> long = long(x*4096.0)
+
+fn _looks(d: model_draft.Draft) -> [drawn_model.Look] {
+	return map(d.materials, m => _look(m.alpha))
+}
+
+fn plain_look() -> drawn_model.Look {
+	return drawn_model.Look { light: drawn_model.Light.Real, graph: none, graphed: false, pinned: false, colour: vec4(1.0), metal: 0.0, rough: 0.8, bumps: 1.0,
+		occlusion: 1.0, glow: vec3(0.0), glow_strength: 1.0, alpha: model_draft.Alpha.Opaque, cutoff: 0.5, both_sides: false, own_shade: false,
+		back_shade: false, vertex_colours: true, casts: true, takes_shadow: true, clear: false, fringe: false, team: model_draft.Team.None,
+		team_strength: 1.0, picture: -1, metal_picture: -1, normals: -1, occlusion_picture: -1, glow_picture: -1, team_picture: -1,
+		uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, fixed_light: vec4(0.0), fixed_shade: vec2(1.0, 0.0), shadow_spread: 0.0, through: 0.0,
+		scatter: 0.0, scatter_colour: vec3(1.0), scatter_wide: 0.5, scatter_deep: 0.0, block: subsurface.plain(),
+		human: vec2(0.0), eye: vec4(0.0), fine: macro_profile.plain(), heights: -1, made: [], graph_pictures: [],
+		graph_made: [], grains: none }
+}
+
+fn _look(a: model_draft.Alpha) -> drawn_model.Look {
+	let l = plain_look()
+	l.alpha = a
+	return l
+}
+
+fn _model(d: model_draft.Draft, places: [mat4]) -> drawn_model.Model {
+	let meshes: [drawn_model.Mesh] = []
+	for m in d.meshes {
+		let parts: [drawn_model.Part] = []
+		for p in m.parts {
+			push(parts, drawn_model.Part { first: u32(p.first_index), count: u32(p.indices), first_vertex: u32(p.first_vertex), vertices: u32(p.vertices), material: p.material, joints: [], looks: [],
+				low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() })
+		}
+		push(meshes, drawn_model.Mesh { parts, shadow: _none(), batches: [], simpler: m.simpler, low: vec3(0.0), high: vec3(0.0), bends: false })
+	}
+	return drawn_model.Model { id: 5, path: "m", nodes: map(d.nodes, n => drawn_model.Node { mesh: n.mesh, skin: -1, loose: false, bent: [] }), order: [], rest: places, meshes, looks: _looks(d), skins: [],
+		rules: [], sight: none, pictures: [], low: vec3(0.0), high: vec3(0.0), least_pixels: 0.0, own_shadow_detail: false, in_clusters: false, alias: false, vertices: 7, indices: 8, shapes: 0,
+		page: 0, base_vertex: 0, first_index: 0, index_bytes: 0, baked_skin: 0, baked_rate: 0.0, baked: [], has_baked: false, clips: 0, shapes_wide: 0, shape_change: 1, look_change: 1 }
+}
+
+fn _none() -> drawn_model.Part {
+	return drawn_model.Part { first: 0, count: 0, first_vertex: 0, vertices: 0, material: 0, joints: [], looks: [], low: vec3(0.0), high: vec3(0.0), shapes: 0, first_shape: 0, has_page: false, in_shadow_batch: false, groups: drawn_model.no_groups() }
+}
+
+fn _shown(d: strata_samples.Dice, o: strata_drawn.StrataShown, meshes: bool) {
+	let m = o.model
+	for x in [long(m.vertices), long(m.indices), long(m.base_vertex), long(m.first_index)] { strata_samples.mix(d, x) }
+	for i in 0..len(m.meshes) {
+		for k in 0..len(m.meshes[i].parts) {
+			let p = m.meshes[i].parts[k]
+			for x in [long(i), long(p.first), long(p.count), long(p.first_vertex), long(p.vertices), long(p.material), _bits(p.low.x), _bits(p.low.y), _bits(p.high.z), _bits(p.high.x), long(p.groups.table), long(p.groups.first), long(p.groups.count)] { strata_samples.mix(d, x) }
+			if o.captured { for c in o.corners[i][k] { strata_samples.mix(d, c) } }
+		}
+	}
+	strata_samples.mix(d, o.captured ? 1 : 0)
+	for x in o.picks { strata_samples.mix(d, x) }
+}
+
+fn _eighth(d: strata_samples.Dice, n: int) -> f32 = f32(strata_samples.below(d, n))*0.125
+
+fn _view(d: strata_samples.Dice) -> strata_drawn.StrataView {
+	let near = _eighth(d, 800)
+	let x = _eighth(d, 200)-8.0
+	let y = _eighth(d, 40)-3.0
+	let w = 100+strata_samples.below(d, 1900)
+	let h = 100+strata_samples.below(d, 1000)
+	let zero = strata_samples.below(d, 2)==0
+	let pixels = 0.25+_eighth(d, 40)
+	return strata_drawn.StrataView { clip: mat4(vec4(1.5, 0.0, 0.0, 0.0), vec4(0.0, 1.5, 0.0, 0.0), vec4(0.0, 0.0, -1.0, -1.0), vec4(-x, -y, near, near)), width: w, height: h, zero, pixels }
+}
+
+fn _world(d: strata_samples.Dice) -> mat4 {
+	let s = 0.5+_eighth(d, 12)
+	let x = _eighth(d, 100)
+	let z = _eighth(d, 100)
+	return mat4(vec4(s, 0.0, 0.0, 0.0), vec4(0.0, s, 0.0, 0.0), vec4(0.0, 0.0, s, 0.0), vec4(x, 0.0, -z, 1.0))
+}
+
+fn _leaves(d: strata_samples.Dice, g: gpu.Gpu, s: strata_drawn.StrataSource) {
+	for i in 0..len(s.clusters.parts) {
+		if !strata_drawn.valid(g, s) {
+			strata_samples.mix(d, 77)
+			continue
+		}
+		if let l = strata_drawn.leaves(s, i) {
+			for x in [long(l.buffer), l.first, long(len(l.leaves)), long(len(l.held))] { strata_samples.mix(d, x) }
+			for h in l.held { for x in [h.first, h.count] { strata_samples.mix(d, x) } }
+			for h in l.leaves { for x in [h.first, h.count, h.node] { strata_samples.mix(d, x) } }
+		} else { strata_samples.mix(d, 77) }
+	}
+}
+
+fn _steer(door: ptr, frame, done: long, backend: int) {
+	for what in [pretended_gpu.FRAME, pretended_gpu.FENCE] { pretended_gpu.set(door, what, frame) }
+	for what in [pretended_gpu.DONE_FRAME, pretended_gpu.DONE_FENCE] { pretended_gpu.set(door, what, done) }
+	pretended_gpu.set(door, pretended_gpu.BACKEND, backend)
+}
+
+// The program that was compared with engine/render/StrataPortableRender.cpp and GlobalGeometryPool.cpp on tests/fledge/trace_device.h, where every call
+// to the device was equal.
+fn _play(door: ptr, turns: int, reuse: bool) -> u64! {
+	let folder = fs.temp_dir()?
+	let g = gpu.Gpu { door }
+	pretended_gpu.set(door, pretended_gpu.CAN, 1)
+	let d = strata_samples.Dice { s: 77, sum: 0xcbf29ce484222325 }
+	let reader = strata_disk.reader()
+	let pool = geometry_pool.pool()
+	pool.coarser = true
+	pool.reuse = reuse
+	let there: [geometry_pool.Placed] = []
+	for turn in 0..turns {
+		let draft = strata_samples.model(d)
+		let places = map(draft.nodes, n => mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(n.at.x, n.at.y, 0.0, 1.0)))
+		let f = strata_model.from_draft(draft, places, [false, false, false])
+		let st = strata_model.staging(strata_model.usual_settings())
+		st.settings.way = strata_model.StrataWay { prepared: true, tolerant: true }
+		st.settings.options = strata.StrataOptions { points: 8+strata_samples.below(d, 30), triangles: 8+strata_samples.below(d, 20), children: 4, levels: 16, ratio: 0.5, error: 0.02 }
+		if !strata_model.stage(st, "m", f) { continue }
+		let c = st.models["m"]
+		let way = strata_samples.below(d, 6) // 0: a buffer, 1: with other models, 2: gathered, 3: streams, 4: from a file, 5: with vertices
+		let backend = strata_samples.below(d, 8)==0 ? 1 : 3
+		var frame: long = 3+20*long(turn)
+		_steer(door, frame, frame-2, backend)
+		let m = _model(draft, places)
+		let a = strata_drawn.plain(reader)
+		if strata_samples.below(d, 3)>0 { a.proof = strata_leaves.prove(f, c, 1) }
+		if way==1 {
+			let ways: [int] = []
+			let simpler: [pool_page.PoolCoarser] = []
+			let parts: [u8] = []
+			for x in draft.meshes {
+				for y in [0, len(x.simpler), len(x.parts)] { push(ways, y) }
+				for y in x.simpler { push(simpler, pool_page.PoolCoarser { mesh: y.mesh, pixels: y.pixels }) }
+				for y in x.parts { push(parts, 0) }
+			}
+			let asked = geometry_pool.PoolModel { alone: false, coarser: 1, clusters: false, skins: false, clips: false, variants: false, shapes: false, vertices: long(len(draft.vertices)), indices: long(len(f.indices)), meshes: ways, simpler, parts }
+			var at: geometry_pool.Placed? = none
+			if geometry_pool.answer(g, pool, asked)==geometry_pool.PoolAnswer.Fits { at = geometry_pool.place(g, pool, f.words, map(f.indices, i => long(i))) }
+			if let p = at {
+				a.pool = pool
+				a.placed = p
+				m.page = 1
+				m.vertices = p.page.buffer
+				m.indices = p.page.buffer
+				m.base_vertex = p.vertex
+				m.first_index = p.first
+			}
+		} else { m.base_vertex = u32(strata_samples.below(d, 50)) }
+		a.merge = strata_samples.below(d, 2)==0
+		a.gather = way==2
+		if strata_samples.below(d, 2)==0 {
+			for p in c.parts {
+				let words = 1+strata_samples.below(d, 9)
+				for i in 0..words { push(p.words, i) }
+				var at = 0
+				for n in 0..strata_model.clusters_of(p) {
+					let count = strata_samples.below(d, 4)
+					push(p.groups, at)
+					push(p.groups, count)
+					at += count+(strata_samples.below(d, 5)==0 ? 1 : 0)
+				}
+			}
+		}
+		var disk: strata_disk.DiskPages? = none
+		if way>2 {
+			a.room = long(20000+strata_samples.below(d, 40000))
+			a.steady = way>3||strata_samples.below(d, 2)==0
+		}
+		if way>3 {
+			if let _ = strata_disk.write(folder+"/d", c, way==5 ? f.words : [], true) {} else e { strata_samples.say(d, e) }
+			if let p = strata_disk.open(folder+"/d", c, 400000, 64) { disk = p } else e { strata_samples.say(d, e) }
+			a.disk = disk
+			if way==5 { a.vertex_room = long(30000+strata_samples.below(d, 200000)) }
+		}
+		if let s = strata_drawn.source(g, m, c, a) {
+			for x in s.rest { strata_samples.mix(d, long(x)) }
+			for x in [strata_drawn.index_bytes(s), s.first] { strata_samples.mix(d, x) }
+			if way>3 { strata_samples.mix(d, strata_drawn.vouch(s, 10000000)) }
+			_leaves(d, g, s)
+			let pasts = [strata_drawn.past(), strata_drawn.past()]
+			let lists = [strata_drawn.gathered(), strata_drawn.gathered()]
+			let kept = strata_views.views(3, 200)
+			let sun = sun_shadow.axes(vec3(0.5, 1.0, 0.25), vec3(-64.0), vec3(128.0))
+			let windows: [long] = array(16, 0)
+			sun_shadow.windows(3.0, 4.0, windows)
+			let world0 = _world(d)
+			let still = [_view(d), _view(d)]
+			for step in 0..14 {
+				frame += strata_samples.below(d, 2)
+				_steer(door, frame, frame-1-strata_samples.below(d, 2), backend)
+				let place = strata_samples.below(d, 2)
+				let same = strata_samples.below(d, 3)==0
+				let world = same ? world0 : _world(d)
+				let views: [strata_drawn.StrataView] = []
+				for i in 0..strata_samples.below(d, 30)==0 ? 0 : 1+strata_samples.below(d, 2) { push(views, same ? still[i] : _view(d)) }
+				let finest = strata_samples.below(d, 6)==0
+				let calm: f32 = strata_samples.below(d, 2)==0 ? 0.0 : 0.125
+				let ask = strata_drawn.plain_ask()
+				if strata_samples.below(d, 20)>0 { ask.past = pasts[place] }
+				ask.calm = calm
+				if strata_samples.below(d, 20)>0 { ask.gathered = lists[place] }
+				ask.capture = strata_samples.below(d, 3)==0 ? 0 : 300+strata_samples.below(d, 3000)
+				ask.picks = true
+				if way>2 {
+					let list: [strata_memory.StrataWish] = []
+					strata_samples.mix(d, strata_drawn.wishes(g, s, world, views, finest, ask.past, calm, list) ? 1 : 0)
+					let pages: [sun_shadow.SunSpot] = []
+					for i in 0..5 {
+						let level = strata_samples.below(d, 8)
+						let x = int(windows[2*level])+strata_samples.below(d, 8)+60
+						let y = int(windows[2*level+1])+strata_samples.below(d, 8)+60
+						push(pages, sun_shadow.SunSpot { level, x, y })
+					}
+					let q = strata_drawn.StrataSunAsk { axes: sun, windows, pages, tests: long(strata_samples.below(d, 4000)), leaves: long(strata_samples.below(d, 400)), wishes: long(strata_samples.below(d, 30)) }
+					strata_drawn.sun_wishes(g, s, world, q, list)
+					for x in [q.tests, q.leaves, q.wishes] { strata_samples.mix(d, x) }
+					for w in list { for x in [w.part, w.node, int(w.urgent*64.0)] { strata_samples.mix(d, x) } }
+					reader.workers = 0
+					if let _ = strata_drawn.update(g, s, list, strata_memory.ANY) {} else e { strata_samples.say(d, e) }
+					reader.workers = 2
+					strata_disk.settle(reader)
+					_leaves(d, g, s)
+				}
+				if let o = strata_drawn.prepare(g, s, world, views, finest, ask) {
+					_shown(d, o, true)
+					strata_samples.mix(d, strata_drawn.right(g, o) ? 1 : 0)
+				} else e { strata_samples.say(d, e) }
+				let n = s.counts
+				for x in [n.prepared, n.clusters, n.refused, n.changes, long(n.finest ? 1 : 0), lists[place].uploads, lists[place].reuses] { strata_samples.mix(d, x) }
+				if let o = strata_views.see(g, s, u64(1+place), world, views, finest) {
+					_shown(d, o.shown, true)
+					let other = _view(d)
+					for x in [strata_views.current(g, o), strata_views.receives(g, o, m, u64(1+place), world, len(views)>0 ? views[0] : other, false), strata_views.receives(g, o, m, u64(1+place), world, len(views)>0 ? views[0] : other, true), strata_views.receives(g, o, m, 1, world, other, false),
+						strata_views.draws(g, o, 1, len(views)>0 ? views[0] : other), strata_views.holds(g, o, 1, world, views, finest)] { strata_samples.mix(d, x ? 1 : 0) }
+					for x in [o.all, o.chosen] { strata_samples.mix(d, x) }
+					let id = strata_views.keep(g, kept, o)
+					for x in [long(id), long(kept.records), long(len(kept.list))] { strata_samples.mix(d, x) }
+				} else e { strata_samples.say(d, e) }
+				let id = u64(1+strata_samples.below(d, 8))
+				strata_samples.mix(d, strata_views.get_seen(g, kept, id)!=none ? 1 : 0)
+				if strata_samples.below(d, 2)==0 { strata_samples.mix(d, strata_views.leave(kept, id) ? 1 : 0) }
+				strata_samples.mix(d, strata_views.collect(g, kept))
+				strata_samples.mix(d, strata_views.holds_source(kept, 5) ? 1 : 0)
+				if strata_samples.below(d, 40)==0 { m.look_change += 1 }
+			}
+			for l in lists { strata_drawn.forget_gathered(g, l) }
+			strata_drawn.forget(g, s)
+		} else e { strata_samples.say(d, e) }
+		if let p = a.placed { push(there, p) }
+		if strata_samples.below(d, 2)==0&&len(there)>0 {
+			let i = strata_samples.below(d, len(there))
+			geometry_pool.forget(g, pool, there[i])
+			remove(there, i)
+		}
+		if let p = disk { strata_disk.close(reader, p) }
+		let n = geometry_pool.counts(g, pool)
+		for x in [long(n.pages), long(n.models), n.bytes, n.used, long(n.strips), n.strip_bytes, long(n.free), long(n.free_now), long(n.free_strips), long(n.free_strips_now), n.reused, n.reused_strips] { strata_samples.mix(d, x) }
+	}
+	return d.sum
+}
+
+test "models in clusters" {
+	let door = pretended_gpu.device()
+	assert _play(door, 100, false)?==17223890272378721530&&pretended_gpu.sum(door)==625928275616960540 // the first is that of the C++
+	let again = pretended_gpu.device()
+	pretended_gpu.set(again, pretended_gpu.FAILS, 20)
+	assert _play(again, 100, true)?==8047139248518447474&&pretended_gpu.sum(again)==15820120289226229019
+}

@@ -1,6 +1,6 @@
 // Modeling library: 3D text and logos (docs/modeling.md "3D text and logos").
 //
-// Closed 2D outlines come from a font (TTF / OTF through stb_truetype: TrueType quadratic and CFF cubic outlines),
+// Closed 2D outlines come from a font (TTF / OTF through engine/fledge/Font.h: TrueType quadratic and CFF cubic outlines),
 // from SVG (path / rect / circle / ellipse / polygon / polyline with transforms and the viewBox), or from explicit
 // point lists (geometry kind "outline", also produced by modeling_reference from a picture's silhouette). They are
 // flattened, sorted into solid regions and holes by nesting depth (even-odd), triangulated, and extruded along Z with
@@ -15,6 +15,7 @@
 // Units are metres. Authoring geometry is presentation data, not simulation state, so it is float (no Fixed/Real).
 #pragma once
 #include "Modeling.h"
+#include "engine/render/fledge/OutlineRings.h"
 #include <cmath>
 #include <string>
 #include <vector>
@@ -60,10 +61,9 @@ struct ExtrudeResult {
     int regions = 0, holes = 0, points = 0;
     std::vector<std::string> warnings;
 };
-struct OutlineRingInputs;
 // inputs (optional): the twinned ring kernel's inputs, all regions' contour vertices concatenated (GPU parity tests).
 ExtrudeResult extrudeOutlines(const Outlines& outlines, const ExtrudeOptions& options, const std::atomic<bool>* cancel = nullptr,
-                              OutlineRingInputs* inputs = nullptr);
+                              fledge::OutlineRingInputs* inputs = nullptr);
 
 // Geometry kinds "text" | "svg" | "outline" (docs/modeling.md). info: size, regions, holes, points, bevel, warnings.
 Mesh outlineGeometry(const Json& specification, const std::atomic<bool>* cancel = nullptr, Json* info = nullptr);
@@ -75,39 +75,10 @@ Json builtinFonts();
 void setModelingProjectRoot(const std::string& directory);
 
 // ---- Bevel ring vertices (CPU reference of the GPU twin, GpuOutline.h) ----
-// One contour vertex: point, target (the point inset by the full bevel: along the inward miter, or the shared point of a
-// run of edges that the bevel collapses), outward unit normals of the incoming and outgoing edge, smooth = 1 when both
-// sides share one averaged normal.
-struct OutlineVertex {
-    render::float2 point, target, normalIn, normalOut;
-    uint32_t smooth = 0;
-};
-// One profile ring: inset as a fraction t of the bevel (position = point (1 - t) + target t, exact at t = 0 and 1), z,
-// and the profile normal as (outward weight a, z weight b), a^2 + b^2 = 1.
-struct OutlineRing {
-    float inset = 0, z = 0, a = 1, b = 0;
-};
-struct OutlineRingInputs {
-    std::vector<OutlineVertex> vertices;
-    std::vector<OutlineRing> rings;
-};
-struct OutlineRingOut {
-    render::float3 position, normalIn, normalOut;
-};
-inline OutlineRingOut outlineRingVertex(const OutlineVertex& v, const OutlineRing& r) {
-    OutlineRingOut o;
-    const float keep = 1 - r.inset;
-    o.position = {v.point.x * keep + v.target.x * r.inset, v.point.y * keep + v.target.y * r.inset, r.z};
-    render::float2 ni = v.normalIn, no = v.normalOut;
-    if (v.smooth) {
-        const float sx = ni.x + no.x, sy = ni.y + no.y;
-        const float len = std::sqrt(sx * sx + sy * sy);
-        const float inv = len > 1e-12f ? 1.f / len : 0.f;
-        ni = no = {sx * inv, sy * inv};
-    }
-    o.normalIn = {ni.x * r.a, ni.y * r.a, r.b};
-    o.normalOut = {no.x * r.a, no.y * r.a, r.b};
-    return o;
-}
+using OutlineVertex = fledge::OutlineVertex;
+using OutlineRing = fledge::OutlineRing;
+using OutlineRingInputs = fledge::OutlineRingInputs;
+using OutlineRingOut = fledge::OutlineRingOut;
+using fledge::outlineRingVertex;
 
 } // namespace nemi::modeling

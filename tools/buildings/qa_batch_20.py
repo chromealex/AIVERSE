@@ -127,14 +127,16 @@ def main() -> int:
     exporter = (root / args.exporter).resolve()
     out.mkdir(parents=True, exist_ok=True)
     if args.compile:
+        exporter.parent.mkdir(parents=True, exist_ok=True)
+        fledge = exporter.with_name("nemi_fdg.o")
+        subprocess.run(["bash", "tools/fledge/object.sh", str(fledge)], cwd=root, check=True)
         command = [
             "clang++", "-std=c++20", "-O1", "-Wno-misleading-indentation",
             "-I.", "-Ilibraries/include",
             "tools/buildings/building_style_export.cpp",
-            "engine/core/Fixed.cpp", "engine/data/Json.cpp",
+            "engine/core/Fixed.cpp", "engine/data/Json.cpp", "engine/pack/fledge/Digests.cpp", str(fledge),
             "-o", str(exporter),
         ]
-        exporter.parent.mkdir(parents=True, exist_ok=True)
         print("Compiling real C++ exporter:", shlex.join(command), flush=True)
         subprocess.run(command, cwd=root, check=True)
     if not exporter.is_file():

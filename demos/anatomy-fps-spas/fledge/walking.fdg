@@ -1,0 +1,107 @@
+// How people, the machine and the spider walk in the yard: a round near their place, or to the player.
+use arena
+use math
+use yard
+
+const PERSON = 0
+const MACHINE = 1
+const SPIDER = 2
+
+const STAND = 0
+const PATROL = 1
+
+const HALF_TURN: f32 = 3.1415927
+
+struct _Habit {
+	thick: f32
+	pace: f32         // of the round
+	wide, deep: f32   // the round
+	bend: f32         // how much slower z goes than x
+	close: f32        // the round's next place is reached
+	turn, turn_to: f32 // how fast it turns on the round, to the player
+	seen: f32         // from here on it turns to the player
+	stop: f32
+	turn_still: f32   // and without walking
+}
+
+fn _of(who: int) -> _Habit {
+	return match who {
+		MACHINE => _Habit { thick: 0.95, pace: 0.42, wide: 2.2, deep: 1.4, bend: 0.7, close: 0.12, turn: 2.5, turn_to: 3.0, seen: 0.1, stop: 3.2, turn_still: 2.8 }
+		SPIDER => _Habit { thick: 0.55, pace: 0.65, wide: 1.8, deep: 1.5, bend: 0.8, close: 0.1, turn: 4.2, turn_to: 5.0, seen: 0.1, stop: 2.2, turn_still: 4.0 }
+		_ => _Habit { thick: 0.45, pace: 0.55, wide: 3.4, deep: 1.8, bend: 0.7, close: 0.08, turn: 5.0, turn_to: 6.5, seen: 0.05, stop: 2.4, turn_still: 0.0 }
+	}
+}
+
+// Where someone stands, looks and is on the round after a step; `going`: 1 when they walked
+value struct AnatomyWalk {
+	x, z, yaw, phase: f32
+	going: int
+}
+
+fn _turned(yaw, dx, dz, part: f32) -> f32 {
+	var by = math.atan2(dx, dz)-yaw
+	while by>HALF_TURN { by -= HALF_TURN*2.0 }
+	while by<-HALF_TURN { by += HALF_TURN*2.0 }
+	return yaw+by*min(1.0, part)
+}
+
+// `do`: STAND, PATROL or to the player. `speed` in metres a second, `ease` how much of its pace the round has. Who cannot walk now has
+// speed 0: no round, and only a turn to the player
+fn step(boxes: [arena.AnatomySolid], who, what: int, at: AnatomyWalk, home, player: yard.AnatomySpot, speed, ease, dt: f32) -> AnatomyWalk {
+	let h = _of(who)
+	if what==PATROL {
+		if speed<=0.0 { return at }
+		let phase = at.phase+dt*h.pace*ease
+		let dx = home.x+math.sin(phase)*h.wide-at.x
+		let dz = home.z+math.cos(phase*h.bend)*h.deep-at.z
+		if math.hypot(dx, dz)<=h.close { return AnatomyWalk { x: at.x, z: at.z, yaw: at.yaw, phase: phase, going: 0 } }
+		return _walk(boxes, h, at, dx, dz, _turned(at.yaw, dx, dz, dt*h.turn), phase, speed, dt)
+	}
+	let dx = player.x-at.x
+	let dz = player.z-at.z
+	let far = math.hypot(dx, dz)
+	let rate: f32 = what==STAND ? h.turn_still : h.turn_to
+	let yaw: f32 = far>h.seen&&rate>0.0 ? _turned(at.yaw, dx, dz, dt*rate) : at.yaw
+	if what!=STAND&&far>h.stop&&speed>0.0 { return _walk(boxes, h, at, dx, dz, yaw, at.phase, speed, dt) }
+	return AnatomyWalk { x: at.x, z: at.z, yaw: yaw, phase: at.phase, going: 0 }
+}
+
+fn _walk(boxes: [arena.AnatomySolid], h: _Habit, at: AnatomyWalk, dx, dz, yaw, phase, speed, dt: f32) -> AnatomyWalk {
+	let far = math.hypot(dx, dz)
+	let to = yard.stand(boxes, at.x+(dx/far)*speed*dt, at.z+(dz/far)*speed*dt, h.thick)
+	return AnatomyWalk { x: to.x, z: to.z, yaw: yaw, phase: phase, going: 1 }
+}
+
+// Metres a second of a person, from the speed of the walk in a clip (0 without one) and what the legs still give (`legs`, `limp`: 0 to 1)
+fn person_speed(walk, run: f32, to_player: bool, legs, limp: f32) -> f32 {
+	let calm: f32 = walk>0.0 ? math.clamp(walk, 0.85, 1.85) : 1.15
+	let quick: f32 = run>0.0 ? math.clamp(run, 1.35, 2.85) : calm*1.45
+	return (to_player ? quick : calm)*max(0.32, legs*ease(limp))
+}
+
+fn ease(limp: f32) -> f32 { return 1.0-limp*0.42 }
+
+fn machine_ease(legs, limp: f32) -> f32 { return max(0.25, legs*(1.0-0.45*limp)) }
+
+fn spider_ease(limp: f32) -> f32 { return max(0.25, 1.0-0.55*limp) }
+
+// The spider with lost legs: how high it stands (of 1), and how it leans to the side sx sz where legs are missing
+value struct AnatomySag {
+	high, pitch, roll: f32
+	x, z: f32 // that side, 1 long or 0
+}
+
+fn sag(limp, sx, sz: f32) -> AnatomySag {
+	let far = math.hypot(sx, sz)
+	let one: f32 = far>0.0001 ? 1.0/far : 0.0
+	return AnatomySag { high: math.clamp(1.0-0.28*limp, 0.55, 1.0), pitch: sz*one*0.24*limp, roll: -sx*one*0.24*limp, x: sx*one, z: sz*one }
+}
+
+test "a walk to the player ends before them, and hurt ones are slower" {
+	let none: [arena.AnatomySolid] = []
+	var at = AnatomyWalk { x: 0.0, z: 8.0, yaw: 0.0, phase: 0.0, going: 0 }
+	let zero = yard.AnatomySpot { x: 0.0, z: 0.0 }
+	for _ in 0..600 { at = step(none, PERSON, 2, at, zero, zero, person_speed(0.0, 0.0, true, 1.0, 0.0), 1.0, 0.02) }
+	assert(at.going==0&&at.z<2.41&&at.z>2.3&&abs(abs(at.yaw)-HALF_TURN)<0.01)
+	assert(person_speed(1.2, 0.0, false, 1.0, 1.0)<person_speed(1.2, 0.0, false, 1.0, 0.0)&&spider_ease(1.0)<0.5)
+}

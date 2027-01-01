@@ -1,0 +1,298 @@
+// One tree over all triangles that throw shadows into corners (engine/render/LumaWeaveHybridAoGpuGeometryOwner.h), for scenes without parts: three
+// versions at most, so that the card can read an old one while a new one is built.
+// GPU-TWIN: ao_tree.fdg builds the trees. SIMD: exempt, a few numbers for each picture
+use ao_build as build
+use ao_scratch as scratch
+use gpu
+
+@c value struct AoMesh {
+	triangles, nodes, raw, keys, more: build.AoBuffer
+	bytes, fence, serial: long
+	source, revision, order: u64
+	count: long // triangles, 0 before there are any
+	refits: long
+	at: vec3
+	sorts, turned, ready, broken: bool // `turned`: `more` has the keys in order
+}
+
+// HybridAoGpuBuildStats
+@c value struct AoMeshState {
+	serial, work, bytes: long
+	triangles, nodes, rounds, refits: u32
+	how, status: int
+	known: bool
+	kernel_a, kernel_b, kernel_c, kernel_d, kernel_e: u32
+}
+
+const NOTHING = 0
+const REUSE = 1
+const PLAIN = 2
+const SORT = 3
+const REFIT = 4
+
+@c value struct AoMeshAsk {
+	source, revision, order: u64
+	memory, work: long
+	origin: vec3
+	refits: u32
+	good, other, sorts: bool
+}
+
+struct Meshes {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	s: [AoMeshState]
+	m: [AoMesh]
+}
+
+fn _none() -> AoMesh {
+	let b = build.no_buffer()
+	return AoMesh {
+		triangles: b, nodes: b, raw: b, keys: b, more: b, bytes: 0, fence: 0, serial: 0, source: 0, revision: 0, order: 0, count: 0, refits: 0, at: vec3(0.0),
+		sorts: false, turned: false, ready: false, broken: false
+	}
+}
+
+fn meshes(g: gpu.Gpu, kernel: fn(int) -> int) -> Meshes {
+	let s = AoMeshState {
+		serial: 0, work: 0, bytes: 0, triangles: 0, nodes: 0, rounds: 0, refits: 0, how: NOTHING, status: 0, known: false, kernel_a: 0, kernel_b: 0, kernel_c: 0, kernel_d: 0, kernel_e: 0
+	}
+	return Meshes { g, kernel, s: [s], m: array(3, _none()) }
+}
+
+fn bytes(o: Meshes) -> long {
+	var n: long = 0
+	for m in o.m { n += m.bytes }
+	return n
+}
+
+fn _drop(o: Meshes, i: int) {
+	let m = o.m[i]
+	for b in [m.triangles, m.nodes, m.raw, m.keys, m.more] { scratch.drop_buffer(o.g, b) }
+	o.m[i] = _none()
+}
+
+fn _done(o: Meshes, done: long) -> long = o.s[0].known ? min(done, gpu.done_fence(o.g)) : done
+
+fn trim(o: Meshes, most, asked: long) {
+	let done = _done(o, asked)
+	for i in 0..len(o.m) {
+		if bytes(o)>most&&o.m[i].bytes!=0&&!o.m[i].broken&&o.m[i].fence<=done { _drop(o, i) }
+	}
+}
+
+fn can_go(o: Meshes, asked: long) -> bool {
+	let done = _done(o, asked)
+	for m in o.m {
+		if m.broken||m.fence>done { return false }
+	}
+	return true
+}
+
+fn drop(o: Meshes) {
+	for i in 0..len(o.m) { _drop(o, i) }
+	let s = o.s[0]
+	for k in [s.kernel_a, s.kernel_b, s.kernel_c, s.kernel_d, s.kernel_e] {
+		if k!=0 { gpu.destroy_compute(o.g, int(k)) }
+	}
+	o.s[0] = AoMeshState { serial: s.serial, work: 0, bytes: 0, triangles: 0, nodes: 0, rounds: 0, refits: 0, how: NOTHING, status: scratch.IDLE, known: false, kernel_a: 0, kernel_b: 0, kernel_c: 0, kernel_d: 0, kernel_e: 0 }
+}
+
+fn _need(o: Meshes, at: u32, which: int) -> u32 {
+	if at!=0 { return at }
+	return o.kernel(which)
+}
+
+fn _kernels(o: Meshes, sorts: bool) -> bool {
+	o.s[0].kernel_a = _need(o, o.s[0].kernel_a, build.GATHER)
+	o.s[0].kernel_b = _need(o, o.s[0].kernel_b, build.LEVELS)
+	if o.s[0].kernel_a==0||o.s[0].kernel_b==0 { return false }
+	if !sorts { return true }
+	o.s[0].kernel_c = _need(o, o.s[0].kernel_c, build.KEYS)
+	o.s[0].kernel_d = _need(o, o.s[0].kernel_d, build.MERGE)
+	o.s[0].kernel_e = _need(o, o.s[0].kernel_e, build.SCATTER)
+	return o.s[0].kernel_c!=0&&o.s[0].kernel_d!=0&&o.s[0].kernel_e!=0
+}
+
+fn _same_room(m: AoMesh, n: long, sorts: bool) -> bool {
+	return m.bytes!=0&&m.sorts==sorts&&m.count==n&&m.triangles.handle!=0&&m.nodes.handle!=0&&!(sorts&&(m.raw.handle==0||m.keys.handle==0||m.more.handle==0))
+}
+
+fn _same_place(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _buffer(o: Meshes, bytes: long, label: str) -> build.AoBuffer {
+	return build.AoBuffer { handle: gpu.create_buffer(o.g, gpu.STORAGE, bytes, 0, label), none: 0, bytes }
+}
+
+fn _allocate(o: Meshes, i: int, t: build.AoTree, sorts: bool, need: long) -> bool {
+	o.m[i].bytes = need
+	o.m[i].count = t.triangles
+	o.m[i].sorts = sorts
+	o.m[i].triangles = _buffer(o, t.triangles*48, "Hybrid AO GPU triangles")
+	if o.m[i].triangles.handle==0 { return false }
+	o.m[i].nodes = _buffer(o, t.nodes*48, "Hybrid AO GPU BVH nodes")
+	if o.m[i].nodes.handle==0 { return false }
+	if !sorts { return true }
+	o.m[i].raw = _buffer(o, t.triangles*48, "Hybrid AO Morton source triangles")
+	if o.m[i].raw.handle==0 { return false }
+	o.m[i].keys = _buffer(o, t.triangles*8, "Hybrid AO Morton keys A")
+	if o.m[i].keys.handle==0 { return false }
+	o.m[i].more = _buffer(o, t.triangles*8, "Hybrid AO Morton keys B")
+	return o.m[i].more.handle!=0
+}
+
+fn _sort(o: Meshes, i: int, t: build.AoTree, refit: bool) -> bool {
+	let g = o.g
+	let s = o.s[0]
+	let m = o.m[i]
+	let n = t.triangles
+	let from = build.AoBases { a: 0, b: 0, c: 0 }
+	let none = build.no_buffer()
+	if !refit {
+		if !build.levels(g, int(s.kernel_b), m.raw, m.nodes, t, 0, 0)||!build.sorting(g, int(s.kernel_c), build.KEYS, m.raw, m.nodes, m.keys, n, 0, from) { return false }
+		o.m[i].turned = false
+		var width: long = 1
+		while width<n {
+			let turned = o.m[i].turned
+			if !build.sorting(g, int(s.kernel_d), build.MERGE, turned ? m.more : m.keys, turned ? m.keys : m.more, none, n, width, from) { return false }
+			o.m[i].turned = !turned
+			width *= 2
+		}
+	}
+	return build.sorting(g, int(s.kernel_e), build.SCATTER, m.raw, o.m[i].turned ? m.more : m.keys, m.triangles, n, 0, from)&&
+		build.levels(g, int(s.kernel_b), m.triangles, m.nodes, t, 0, 0)
+}
+
+fn _is_of(m: AoMesh, s: build.AoSource) -> bool {
+	for b in [m.triangles.handle, m.nodes.handle, m.raw.handle, m.keys.handle, m.more.handle] {
+		if b!=0&&(b==s.vertices.handle||b==s.indices.handle) { return true }
+	}
+	return false
+}
+
+fn _tell(o: Meshes, status: int) -> int {
+	o.s[0].status = status
+	return -1
+}
+
+// Which version has the triangles as they are asked for, -1 if none: then the status says why. The numbers about it are only right once C++ took it.
+fn publish(o: Meshes, a: AoMeshAsk, sources: [build.AoSource]) -> int {
+	let g = o.g
+	o.s[0].status = scratch.INVALID
+	o.s[0].how = NOTHING
+	o.s[0].work = 0
+	o.s[0].triangles = 0
+	o.s[0].nodes = 0
+	o.s[0].rounds = 0
+	o.s[0].refits = 0
+	let fence = gpu.fence(g)
+	let done = gpu.done_fence(g)
+	if a.other||!a.good||a.source==0||fence==0||fence<=done||len(sources)==0||len(sources)>4096||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE) { return -1 }
+	for k in 0..3 {
+		if !(abs(a.origin[k])<=1000000.0) { return -1 }
+	}
+	var n: long = 0
+	for s in sources {
+		if s.holes.enabled||!build.source_good(g, s, fence) { return -1 }
+		n += long(s.count)/3
+		if n>build.MOST { return -1 }
+		for m in o.m {
+			if _is_of(m, s) { return -1 }
+		}
+	}
+	let tree = build.tree_of(n)
+	let plan = build.sort_plan(tree)
+	let need = a.sorts ? plan.bytes : tree.bytes
+	if tree.triangles==0||a.sorts&&plan.bytes==0||need>a.memory { return _tell(o, scratch.TOO_MUCH) }
+	o.s[0].known = true
+	var at = -1
+	for i in 0..len(o.m) {
+		let m = o.m[i]
+		if !m.ready||m.broken||m.source!=a.source||m.revision!=a.revision { continue }
+		if m.count!=n||!_same_place(m.at, a.origin)||m.order!=0&&a.order!=0&&m.order!=a.order { return -1 }
+		if m.sorts==a.sorts {
+			at = i
+			break
+		}
+	}
+	let reused = at>=0
+	var refit = false
+	if !reused {
+		// Triangles that only moved keep their order.
+		for i in 0..len(o.m) {
+			let m = o.m[i]
+			if a.sorts&&a.order!=0&&a.refits!=0&&m.ready&&!m.broken&&m.fence<=done&&_same_room(m, n, true)&&m.source==a.source&&m.order==a.order&&
+				m.revision<a.revision&&_same_place(m.at, a.origin)&&m.refits<long(a.refits)&&(at<0||m.revision>o.m[at].revision) { at = i }
+		}
+		refit = at>=0
+		for turn in 0..3 {
+			if at>=0 { break }
+			for i in 0..len(o.m) {
+				let m = o.m[i]
+				if m.broken { continue }
+				if turn==0 ? m.fence<=done&&_same_room(m, n, a.sorts) : (turn==1 ? m.bytes==0 : m.fence<=done) {
+					at = i
+					break
+				}
+			}
+		}
+		if at<0 { return _tell(o, scratch.IN_FLIGHT) }
+	}
+	let work = reused ? 0 : (a.sorts ? (refit ? plan.refit : plan.build) : tree.work)+long(len(sources))
+	if work>a.work { return _tell(o, scratch.TOO_MUCH) }
+	for i in 0..len(o.m) {
+		if i!=at&&o.m[i].bytes!=0&&!o.m[i].broken&&o.m[i].fence<=done {
+			let others = bytes(o)-o.m[at].bytes
+			if others>a.memory||need>a.memory-others { _drop(o, i) }
+		}
+	}
+	let others = bytes(o)-o.m[at].bytes
+	if others>a.memory||need>a.memory-others { return _tell(o, scratch.TOO_MUCH) }
+	if !reused {
+		if !_kernels(o, a.sorts) { return _tell(o, scratch.FAILED) }
+		if o.m[at].bytes!=0&&!_same_room(o.m[at], n, a.sorts) { _drop(o, at) }
+		o.m[at].fence = fence
+		o.m[at].ready = false
+		var ok = o.m[at].bytes!=0||_allocate(o, at, tree, a.sorts, need)
+		if ok {
+			for s in sources {
+				if _is_of(o.m[at], s) { ok = false }
+			}
+		}
+		var put: long = 0
+		if ok {
+			let to = a.sorts ? o.m[at].raw : o.m[at].triangles
+			for s in sources {
+				if !build.gather(g, int(o.s[0].kernel_a), s, a.origin, to, put, n) {
+					ok = false
+					break
+				}
+				put += long(s.count)/3
+			}
+		}
+		if ok { ok = a.sorts ? _sort(o, at, tree, refit) : build.levels(g, int(o.s[0].kernel_b), o.m[at].triangles, o.m[at].nodes, tree, 0, 0) }
+		if !gpu.healthy(g)||gpu.fence(g)!=fence {
+			o.m[at].broken = true
+			return _tell(o, scratch.BROKEN)
+		}
+		if !ok { return _tell(o, scratch.FAILED) }
+		o.s[0].serial += 1
+		o.m[at].source = a.source
+		o.m[at].revision = a.revision
+		o.m[at].serial = o.s[0].serial
+		o.m[at].order = a.order
+		o.m[at].refits = refit ? o.m[at].refits+1 : 0
+		o.m[at].at = a.origin
+		o.m[at].ready = true
+	}
+	if bytes(o)>a.memory { return _tell(o, scratch.TOO_MUCH) }
+	o.m[at].fence = max(o.m[at].fence, fence)
+	o.s[0].how = reused ? REUSE : (!a.sorts ? PLAIN : (refit ? REFIT : SORT))
+	o.s[0].work = work
+	o.s[0].bytes = bytes(o)
+	o.s[0].triangles = tree.triangles
+	o.s[0].nodes = tree.nodes
+	o.s[0].rounds = a.sorts&&!refit&&!reused ? plan.rounds : 0
+	o.s[0].refits = o.m[at].refits
+	return at
+}

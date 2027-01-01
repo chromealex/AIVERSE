@@ -1,0 +1,54 @@
+// Fields of JSON files that people write: what is wrong is said with its place in the file.
+use json
+use json_values as js
+
+fn whole(j: json.Value, path: str, low, high: int) -> int! {
+	let x = match j {
+		Num(n) => n
+		_ => fail($"{path}: expected integer")
+	}
+	if floor(x)!=x { fail($"{path}: expected integer") }
+	if x<f64(low)||x>f64(high) { fail($"{path}: must be in {low}..{high}") }
+	return int(x)
+}
+
+fn whole_or(j: json.Value, key, path: str, low, high, other: int) -> int! {
+	return js.has_key(j, key) ? (whole(j[key], path+"."+key, low, high)?) : other
+}
+
+fn flag(j: json.Value, key, path: str, other: bool) -> bool! {
+	if !js.has_key(j, key) { return other }
+	return match j[key] {
+		Bool(b) => b
+		_ => fail($"{path}.{key}: expected boolean")
+	}
+}
+
+// Only these fields may be there; `known` has a space before and after each.
+fn only(j: json.Value, path, known: str) -> ! {
+	match j {
+		Obj(m) => {
+			for k in keys(m) { if contains(k, " ")||!contains(known, " "+k+" ") { fail($"{path}: unknown key '{k}'") } }
+		}
+		_ => fail($"{path}: expected object")
+	}
+}
+
+// The place of a name in `names`.
+fn choice(j: json.Value, path: str, names: [str]) -> int! {
+	let name = match j {
+		Str(t) => t
+		_ => fail($"{path}: expected string")
+	}
+	let at = find(names, name)
+	if at<0 { fail($"{path}: unknown value '{name}' (expected {join(names, ", ")})") }
+	return at
+}
+
+// The items of an array, or none for something else.
+fn items(j: json.Value) -> [json.Value]? {
+	return match j {
+		Arr(a) => a
+		_ => none
+	}
+}

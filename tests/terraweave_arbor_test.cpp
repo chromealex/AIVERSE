@@ -15,6 +15,7 @@
 using namespace nemi::terraweave;
 
 namespace {
+float dot(arbor_detail::V3 a,arbor_detail::V3 b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 void sameTree(const TreeSkeleton& a, const TreeSkeleton& b) {
     NEMI_TEST_CHECK(a.speciesId == b.speciesId);
     NEMI_TEST_CHECK(a.seed == b.seed);
@@ -211,7 +212,7 @@ static void testAttachedBotanicalShoots(){
                 NEMI_TEST_CHECK(q.station>=0 && q.station<=1 && q.sourceShoot==again[j].sourceShoot);
                 NEMI_TEST_CHECK(distance(q.rootCm,arborShootPoint(layout.shoots[q.parentShoot],q.station))==0);
                 NEMI_TEST_CHECK(distance(q.heading,again[j].heading)==0 && distance(q.rootCm,again[j].rootCm)==0);
-                NEMI_TEST_CHECK(std::abs(shootDot(q.heading,q.side))<1.e-5f && std::abs(shootDot(q.side,q.side)-1.f)<1.e-5f);
+                NEMI_TEST_CHECK(std::abs(dot(q.heading,q.side))<1.e-5f && std::abs(dot(q.side,q.side)-1.f)<1.e-5f);
                 sources.insert(q.sourceShoot);parents.insert(q.parentShoot);downward+=q.heading.y<0;
             }
             NEMI_TEST_CHECK(sources.size()==3 && parents.size()>20);
@@ -251,11 +252,11 @@ static void testAttachedBotanicalShoots(){
                     const auto& stem=layout.shoots[i];
                     const V3 axis=normalize(a.parentStation<.5f?stem.midCm-stem.baseCm:stem.tipCm-stem.midCm);
                     const auto radial=[&](const ArborShoot& s){
-                        const auto d=s.midCm-s.baseCm;return normalize(d-axis*shootDot(d,axis));
+                        const auto d=s.midCm-s.baseCm;return normalize(d-axis*dot(d,axis));
                     };
                     const auto side=radial(a);
-                    NEMI_TEST_CHECK(shootDot(side,radial(b))<-.75f);
-                    if(k){NEMI_TEST_CHECK(std::abs(shootDot(previous,side))<.55f);++crossed;}
+                    NEMI_TEST_CHECK(dot(side,radial(b))<-.75f);
+                    if(k){NEMI_TEST_CHECK(std::abs(dot(previous,side))<.55f);++crossed;}
                     previous=side;
                 }
             }

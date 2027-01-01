@@ -5,7 +5,9 @@
 // (count presses before close), Hold (press before close, keep it down for `hold` ticks) and Sequence (ordered
 // buttons, each with its own window counted from the previous success). Difficulty and accessibility scale the
 // windows/counts/hold symmetrically in integer milli; autoSucceed resolves at the prompt. Results are authoritative.
+#include "engine/mechanics/fledge/Cinema.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string>
@@ -35,87 +37,35 @@ struct QteProgress {
     int64_t qte=0;uint32_t start=0,base=0,open=0,close=0,perfectOpen=0,perfectClose=0,count=0,hold=0,step=0,pressed=0,heldAt=0;
     int64_t windowMilli=1000;bool holding=false;
 };
-inline bool valid(const QteOptions& o){
-    auto in=[](int64_t v,int64_t lo){return v>=lo&&v<=kQteMaxScale;};
-    return in(o.windowScaleMilli,kQteMinScale)&&in(o.accessibleWindowMilli,1000)&&in(o.mashScaleMilli,kQteMinScale)&&in(o.holdScaleMilli,kQteMinScale);
+namespace detail_qte {
+static_assert(sizeof(QteStep)==16&&sizeof(QteInput)==24); // read where they lie
+template<class T> std::span<const int64_t> words(std::span<const T> v){return {reinterpret_cast<const int64_t*>(v.data()),v.size()*(sizeof(T)/8)};}
+inline std::array<int64_t,5> row(const QteOptions& o){return {o.windowScaleMilli,o.accessibleWindowMilli,o.mashScaleMilli,o.holdScaleMilli,o.autoSucceed};}
+inline std::array<int64_t,16> row(const QteDef& q,std::size_t from=0){
+    return {q.id,q.at,int64_t(q.kind),q.button,q.open,q.close,q.perfectOpen,q.perfectClose,q.count,q.hold,q.strict,q.onSuccess,q.onFail,q.failAborts,int64_t(from),int64_t(q.steps.size())};
 }
+inline std::array<int64_t,14> row(const QteProgress& p){return {p.qte,p.start,p.base,p.open,p.close,p.perfectOpen,p.perfectClose,p.count,p.hold,p.step,p.pressed,p.heldAt,p.windowMilli,p.holding};}
+inline QteProgress progress(const int64_t* n){
+    auto u=[&](int i){return uint32_t(n[i]);};
+    return {n[0],u(1),u(2),u(3),u(4),u(5),u(6),u(7),u(8),u(9),u(10),u(11),n[12],n[13]!=0};
+}
+}
+inline bool valid(const QteOptions& o){return fledge::soundKeyOptions(detail_qte::row(o));}
 // Empty when valid; otherwise "field: reason" (callers prefix the path).
-inline std::string qteError(const QteDef& q){
-    if(q.id<=0)return "id: must be positive";
-    if(uint8_t(q.kind)>uint8_t(QteKind::Sequence))return "kind: unknown";
-    if(q.onSuccess<0||q.onFail<0)return "onSuccess: branch targets must be 0 or sync ids";
-    if(q.kind!=QteKind::Sequence&&q.button<=0)return "button: must be positive";
-    if(q.close<1||q.close>kQteMaxTicks)return "close: must be 1..100000 ticks";
-    switch(q.kind){
-    case QteKind::Press:
-        if(q.open<1||q.open>q.close)return "open: must be 1..close";
-        if((q.perfectOpen||q.perfectClose)&&(q.perfectOpen<q.open||q.perfectOpen>q.perfectClose||q.perfectClose>q.close))return "perfect: must lie inside [open, close]";
-        break;
-    case QteKind::Mash:if(q.count<1||q.count>kQteMaxCount)return "count: must be 1..1000";break;
-    case QteKind::Hold:if(q.hold<1||q.hold>kQteMaxTicks)return "hold: must be 1..100000 ticks";break;
-    case QteKind::Sequence:
-        if(q.steps.empty()||q.steps.size()>kQteMaxSteps)return "steps: expected 1..32 steps";
-        for(auto st:q.steps)if(st.button<=0||st.window<1||st.window>kQteMaxTicks)return "steps: buttons positive, windows 1..100000";
-        break;
-    }
-    return {};
-}
+inline std::string qteError(const QteDef& q){return fledge::keysFault(detail_qte::row(q),detail_qte::words(std::span<const QteStep>(q.steps)));}
 inline bool valid(const QteDef& q){return qteError(q).empty();}
 // Scale an inclusive window [open, close] around its centre; the result stays >= 1 tick wide and opens at >= 1.
-inline std::pair<uint32_t,uint32_t> scaleQteWindow(uint32_t open,uint32_t close,int64_t milli){
-    int64_t span=int64_t(close)-open+1,scaled=std::max<int64_t>(1,span*milli/1000),twice=int64_t(open)*2+span-1;
-    int64_t from=std::max<int64_t>(1,(twice-(scaled-1))/2);return {uint32_t(from),uint32_t(std::min<int64_t>(from+scaled-1,kQteMaxTicks*kQteMaxScale/1000))};
-}
+inline std::pair<uint32_t,uint32_t> scaleQteWindow(uint32_t open,uint32_t close,int64_t milli){return fledge::keysWindow(open,close,milli);}
 inline int64_t qteWindowMilli(const QteOptions& o){return o.windowScaleMilli*o.accessibleWindowMilli/1000;}
 inline QteProgress startQte(const QteDef& q,const QteOptions& o,uint32_t tick){
-    QteProgress p;p.qte=q.id;p.start=p.base=tick;p.windowMilli=qteWindowMilli(o);
-    if(q.kind==QteKind::Press){
-        std::tie(p.open,p.close)=scaleQteWindow(q.open,q.close,p.windowMilli);
-        if(q.perfectClose){std::tie(p.perfectOpen,p.perfectClose)=scaleQteWindow(q.perfectOpen,q.perfectClose,p.windowMilli);p.perfectOpen=std::max(p.perfectOpen,p.open);p.perfectClose=std::min(p.perfectClose,p.close);}
-    }else if(q.kind==QteKind::Sequence)p.close=scaleQteWindow(1,q.steps[0].window,p.windowMilli).second;
-    else p.close=scaleQteWindow(1,q.close,p.windowMilli).second;
-    p.count=uint32_t(std::max<int64_t>(1,(int64_t(q.count)*o.mashScaleMilli+999)/1000));
-    p.hold=uint32_t(std::max<int64_t>(1,int64_t(q.hold)*o.holdScaleMilli/1000));
-    return p;
+    std::array<int64_t,14> p;fledge::startKeys(detail_qte::row(q),detail_qte::words(std::span<const QteStep>(q.steps)),detail_qte::row(o),tick,p);return detail_qte::progress(p.data());
 }
 // Pending judgement: inputs must be sorted by tick; only ticks in (start, tick] count. Returns None while open.
 inline QteOutcome judgeQte(const QteDef& q,QteProgress& p,std::span<const QteInput> inputs,uint32_t tick){
-    for(const auto& in:inputs){
-        if(in.tick<=p.start||in.tick>tick)continue;
-        if(q.kind==QteKind::Hold&&p.holding&&in.tick>=p.heldAt+p.hold)return QteOutcome::Success;
-        auto offset=in.tick-p.base;
-        switch(q.kind){
-        case QteKind::Press:
-            if(!in.down)break;
-            if(in.button!=q.button){if(q.strict)return QteOutcome::Fail;break;}
-            if(offset<p.open||offset>p.close)return QteOutcome::Fail;
-            return p.perfectClose&&offset>=p.perfectOpen&&offset<=p.perfectClose?QteOutcome::Perfect:QteOutcome::Success;
-        case QteKind::Mash:
-            if(!in.down)break;
-            if(in.button!=q.button){if(q.strict)return QteOutcome::Fail;break;}
-            if(offset>p.close)return QteOutcome::Fail;
-            if(++p.pressed>=p.count)return QteOutcome::Success;
-            break;
-        case QteKind::Hold:
-            if(in.button!=q.button){if(q.strict&&in.down)return QteOutcome::Fail;break;}
-            if(in.down&&!p.holding){if(offset>p.close)return QteOutcome::Fail;p.holding=true;p.heldAt=in.tick;}
-            else if(!in.down&&p.holding)return QteOutcome::Fail; // released before the hold completed
-            break;
-        case QteKind::Sequence:{
-            if(!in.down)break;
-            const auto& step=q.steps[p.step];
-            if(in.button!=step.button){if(q.strict)return QteOutcome::Fail;break;}
-            if(offset>p.close)return QteOutcome::Fail;
-            if(++p.step==q.steps.size())return QteOutcome::Success;
-            p.base=in.tick;p.close=scaleQteWindow(1,q.steps[p.step].window,p.windowMilli).second;break;}
-        }
-    }
-    if(q.kind==QteKind::Hold&&p.holding)return tick>=p.heldAt+p.hold?QteOutcome::Success:QteOutcome::None;
-    return tick>=p.base+p.close?QteOutcome::Fail:QteOutcome::None;
+    auto row=detail_qte::row(p);const auto out=QteOutcome(fledge::judgeKeys(detail_qte::row(q),detail_qte::words(std::span<const QteStep>(q.steps)),row,detail_qte::words(inputs),tick));
+    p=detail_qte::progress(row.data());return out;
 }
 // Pausing shifts every tick-anchored field so a paused prompt keeps its remaining window.
 inline void shiftQte(QteProgress& p,uint32_t delta){p.start+=delta;p.base+=delta;if(p.holding)p.heldAt+=delta;}
-inline bool valid(const QteProgress& p){
-    return p.qte>=0&&p.base>=p.start&&p.windowMilli>=kQteMinScale&&p.windowMilli<=kQteMaxScale*kQteMaxScale/1000&&p.step<=kQteMaxSteps&&p.count<=kQteMaxCount*kQteMaxScale/1000+1&&p.pressed<=p.count&&(!p.holding||p.heldAt>p.start);
-}
+inline bool valid(const QteProgress& p){return fledge::soundKeys(detail_qte::row(p));}
 }

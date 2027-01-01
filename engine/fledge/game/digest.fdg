@@ -1,0 +1,129 @@
+// The checksum of a match, FNV-1a over 64 bits (engine/core/Hash.h). C++ goes on with the value, or, when it wants parts by name,
+// with the words of `said`: kind and value of each thing that was hashed.
+use game/num
+use game/pools
+use game/vec
+
+const _START = -3750763034362895579 // of FNV-1a
+const _STEP = 1099511628211
+// Powers of the FNV step modulo 2^64, for trailing zero bytes.
+const _STEP3 = 624165263380053675
+const _STEP7 = -4228181266138934565
+
+const WIDE = 0 // the kinds in `said`
+const NARROW = 1
+const SIGNED_WIDE = 2
+const SIGNED_NARROW = 3
+const NUMBER = 4
+const TEXT = 5
+const SECTION = 6
+const LABEL = 7
+const RAW = 8
+
+struct Hasher {
+	at: long // the checksum up to here
+	by_parts: bool
+	said: [long]
+}
+
+fn new_hasher() -> Hasher = Hasher { at: _START, by_parts: false, said: [] }
+
+fn _fold(h: Hasher, v: long, bytes: int) {
+	var x = h.at
+	var left = v
+	for _ in 0..bytes {
+		x = unchecked((x^(left&255))*_STEP)
+		left = left>>8
+	}
+	h.at = x
+}
+
+fn _feed(h: Hasher, kind: int, v: long, bytes: int) {
+	if h.by_parts {
+		push(h.said, kind)
+		push(h.said, v)
+	} else if (bytes==4||bytes==8)&&v>>16==0 {
+		// Slots, flags, counts and many packed entities fit in two bytes.
+		// After byte two each remaining zero contributes just a multiply.
+		let first = unchecked((h.at^(v&255))*_STEP)
+		h.at = unchecked((first^(v>>8))*(bytes==4 ? _STEP3 : _STEP7))
+	} else {
+		_fold(h, v, bytes)
+	}
+}
+
+fn wide(h: Hasher, v: long) { _feed(h, WIDE, v, 8) }
+fn narrow(h: Hasher, v: long) { _feed(h, NARROW, v&0xFFFFFFFF, 4) }
+fn signed_wide(h: Hasher, v: long) { _feed(h, SIGNED_WIDE, v, 8) }
+fn signed_narrow(h: Hasher, v: long) { _feed(h, SIGNED_NARROW, v, 4) }
+fn number(h: Hasher, v: num.Num) { _feed(h, NUMBER, unchecked(long(num.bits(v))), 8) }
+fn entity(h: Hasher, e: pools.Entity) { _feed(h, WIDE, unchecked(long(pools.packed(e))), 8) }
+
+fn point(h: Hasher, v: vec.V3) {
+	number(h, v.x)
+	number(h, v.y)
+	number(h, v.z)
+}
+
+fn _say(h: Hasher, kind: int, s: str) {
+	push(h.said, kind)
+	push(h.said, len(s))
+	var word = long(0)
+	for i in 0..len(s) {
+		word = word|unchecked(long(s[i])<<(8*(i&7)))
+		if (i&7)==7 {
+			push(h.said, word)
+			word = 0
+		}
+	}
+	if (len(s)&7)!=0 { push(h.said, word) }
+}
+
+fn text(h: Hasher, s: str) {
+	if h.by_parts {
+		_say(h, TEXT, s)
+		return
+	}
+	_fold(h, len(s), 4)
+	for b in s { _fold(h, b, 1) }
+}
+
+// Bytes without their number.
+fn raw(h: Hasher, bytes: [u8]) {
+	if h.by_parts {
+		_say(h, RAW, str(bytes))
+		return
+	}
+	for b in bytes { _fold(h, b, 1) }
+}
+
+// What an archive wrote, as a text of these bytes.
+fn written(h: Hasher, bytes: [u8]) { text(h, str(bytes)) }
+
+// The bytes of numbers of 32 bits.
+fn whole(h: Hasher, v: [int], from, count: int) {
+	for i in from..from+count { _fold(h, v[i], 4) }
+}
+
+fn section(h: Hasher, name: str, id: long, detail: int) {
+	if !h.by_parts { return }
+	_say(h, SECTION, name)
+	push(h.said, id)
+	push(h.said, detail)
+}
+
+fn label(h: Hasher, name: str) {
+	if h.by_parts { _say(h, LABEL, name) }
+}
+
+fn value_of(h: Hasher) -> long = h.at
+
+test "the checksum of FNV" {
+	let h = new_hasher()
+	_fold(h, 'a', 1)
+	assert unchecked(u64(h.at))==0xaf63dc4c8601ec8c
+	let parts = new_hasher()
+	parts.by_parts = true
+	section(parts, "game.players", 0, 1)
+	assert len(parts.said)==6&&parts.at==_START
+}

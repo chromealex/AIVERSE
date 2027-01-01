@@ -1,0 +1,137 @@
+// The kernels of engine/compute/shaders/circles.fdg against navigation/circles, both on the CPU: the shortest way over what they
+// write is as long as the way of the package. Prints the digests that tests/render/nav_gpu_circles_fixture.h checks on a GPU.
+use circles as kernels
+use navigation/circles
+use record
+use words
+
+const _FAR = 1<<30
+const _SKIN = 1024 // 1/64 in 65536ths
+
+struct _Scene {
+	input: [uvec4]
+	params: kernels.Params
+	nodes, blocks: [uvec4]
+	costs, arcs: [u32]
+}
+
+fn _scene(seed, many, points: int) -> _Scene {
+	let d = words.Dice { x: long(seed) }
+	let input: [uvec4] = []
+	for c in 0..many {
+		let x = words.roll(d, 48<<16)
+		push(input, words.pair(x, words.roll(d, 48<<16)))
+		push(input, words.one(16384+words.roll(d, 3<<16)))
+	}
+	for p in 0..points {
+		let x = words.roll(d, 48<<16)
+		push(input, words.pair(x, words.roll(d, 48<<16)))
+	}
+	let free = 4*many*(many-1)+2*many*points
+	let nodes = free+points
+	let params = kernels.Params { info: uvec4(u32(many), u32(points), u32(nodes), u32(2*many*(many-1)+2*many*points+points*(points-1)/2)), skin: uvec4(u32(_SKIN), 0, 0, 0) }
+	return _Scene { input: input, params: params, nodes: array(2*nodes, uvec4(0)), blocks: array(many*many, uvec4(0)), costs: array(int(params.info.w), u32(0)), arcs: array(2*nodes, u32(0)) }
+}
+
+fn _run(s: _Scene) {
+	let n = int(s.params.info.x)
+	for i in 0..int(s.params.info.z) { kernels.points(uvec3(u32(i), 0, 0), s.input, s.nodes, s.params) }
+	for i in 0..int(s.params.info.w) { kernels.lines(uvec3(u32(i), 0, 0), s.input, s.nodes, s.costs, s.params) }
+	for i in 0..n*n { kernels.crossings(uvec3(u32(i), 0, 0), s.input, s.blocks, s.params) }
+	for i in 0..int(s.params.info.z) { kernels.arcs(uvec3(u32(i), 0, 0), s.input, s.nodes, s.blocks, s.arcs, s.params) }
+}
+
+fn _join(out: [[int]], a, b, cost: int) {
+	if cost==0 { return }
+	push(out[a], b)
+	push(out[a], cost)
+	push(out[b], a)
+	push(out[b], cost)
+}
+
+// The cost of the shortest way between the last two points, in 1/256, or -1. Lines and arcs go both ways.
+fn _cost(s: _Scene) -> int {
+	let n = int(s.params.info.x)
+	let m = int(s.params.info.y)
+	let count = int(s.params.info.z)
+	let of_pairs = 4*n*(n-1)
+	let free = of_pairs+2*n*m
+	let out: [[int]] = map(range(0, count), i => [])
+	for i in 0..of_pairs/2 { _join(out, 2*i, 2*i+1, int(s.costs[i])) }
+	for t in 0..2*n*m { _join(out, free+t/2/n, of_pairs+t, int(s.costs[of_pairs/2+t])) }
+	var line = of_pairs/2+2*n*m
+	for a in 0..m {
+		for b in a+1..m {
+			_join(out, free+a, free+b, int(s.costs[line]))
+			line++
+		}
+	}
+	for i in 0..count {
+		if s.arcs[2*i+1]>0 { _join(out, i, int(s.arcs[2*i]), int(s.arcs[2*i+1])) }
+	}
+	let cost = array(count, _FAR)
+	let done = array(count, false)
+	cost[count-2] = 0
+	while true {
+		var at = -1
+		for i in 0..count {
+			if !done[i]&&cost[i]<_FAR&&(at<0||cost[i]<cost[at]) { at = i }
+		}
+		if at<0 { return -1 }
+		if at==count-1 { return cost[at] }
+		done[at] = true
+		for k in 0..len(out[at])/2 {
+			let to = out[at][2*k]
+			cost[to] = min(cost[to], cost[at]+out[at][2*k+1])
+		}
+	}
+	return -1
+}
+
+fn _length(s: _Scene) -> f64 {
+	let n = int(s.params.info.x)
+	let m = int(s.params.info.y)
+	let all: [circles.Round] = []
+	for c in 0..n { push(all, circles.Round { centre: words.place(s.input[2*c]), radius: words.place(s.input[2*c+1]).x }) }
+	let r = circles.rounds(all, 0.0, [])
+	if let p = circles.path(r, words.place(s.input[2*n+m-2]), words.place(s.input[2*n+m-1])) { return p.length }
+	return -1.0
+}
+
+test "the shortest ways are those of the package" {
+	var there = 0
+	var other = 0
+	for seed in 0..60 {
+		let s = _scene(seed, 3+seed%14, 2+seed%3)
+		if seed>=20&&seed<24 {
+			let n = int(s.params.info.x)
+			record.buffer("input", s.input)
+			record.buffer("nodes", s.nodes)
+			record.buffer("blocks", s.blocks)
+			record.numbers("costs", s.costs)
+			record.numbers("arcs", s.arcs)
+			_run(s)
+			let params = [s.params.info, s.params.skin]
+			record.run("circles points", int(s.params.info.z), params, "input nodes")
+			record.run("circles lines", int(s.params.info.w), params, "input nodes costs")
+			record.run("circles crossings", n*n, params, "input blocks")
+			record.run("circles arcs", int(s.params.info.z), params, "input nodes blocks arcs")
+			record.check("nodes", s.nodes)
+			record.check("blocks", s.blocks)
+			record.check_numbers("costs", s.costs)
+			record.check_numbers("arcs", s.arcs)
+		} else {
+			_run(s)
+		}
+		let cost = _cost(s)
+		let length = _length(s)
+		if cost>=0 { there++ }
+		let same = cost<0 ? length<0.0 : length>=0.0&&abs(f64(cost)/256.0-length)<0.1+0.01*length
+		if !same {
+			other++
+			print($"{seed}: {f64(cost)/256.0} and {length}")
+		}
+	}
+	assert there>30
+	assert other==0
+}

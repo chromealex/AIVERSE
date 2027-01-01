@@ -37,107 +37,36 @@ struct RangedBotState {
 // weapon owner), feed -> stepFeed input (fire is the held trigger level), cover -> chosen candidate id (diagnostic/nav goal).
 struct RangedInput {Vec2 move{};Real yaw{},pitch{};mechanics::FeedInput feed{};int64_t cover=0;RangedDecision decision=RangedDecision::Idle;};
 
-inline bool valid(const RangedBotConfig& c){
-    auto milli=[](int64_t v){return v>=0&&v<=1000;};
-    return c.minRange>=Real{}&&c.minRange<=c.preferredRange&&c.preferredRange<=c.maxRange&&c.maxRange<=kBotCoordLimit
-        &&(c.projectileSpeed==Real{}||(c.projectileSpeed>=Real::fromRatio(1,16)&&c.projectileSpeed<=1000_fx))&&c.gravity>=Real{}&&c.gravity<=1000_fx&&mechanics::valid(c.aim)
-        &&c.turnPerTick>Real{}&&c.turnPerTick<=Real::fromRatio(1,2)&&c.fireTolerance>=Real{}&&c.fireTolerance<=Real::fromRatio(1,8)
-        &&c.recoilTolerance>=Real{}&&c.recoilTolerance<=Real::fromRatio(1,4)&&milli(c.recoilCompensationMilli)&&milli(c.reloadIdleMilli)
-        &&milli(c.heatStopMilli)&&milli(c.heatResumeMilli)&&c.heatResumeMilli<=c.heatStopMilli&&milli(c.retreatHealthMilli)
-        &&c.coverDistanceWeight>=0&&c.coverDistanceWeight<=1000000&&c.strafeTicks<=36000&&valid(c.difficulty);
+static_assert(sizeof(CoverCandidate)==48&&offsetof(CoverCandidate,position)==8&&offsetof(CoverCandidate,protectionMilli)==32&&offsetof(CoverCandidate,reachable)==40);
+static_assert(offsetof(RangedBotSelf,recoil)==offsetof(RangedBotSelf,position)+8*sizeof(Real)&&sizeof(mechanics::RecoilState)==2*sizeof(Real));
+namespace duelDetail {
+using Gun=std::array<int64_t,fledge::kGunWords>;using GunNumbers=std::array<Real,fledge::kGunNumbers>;
+inline std::span<const int64_t> words(std::span<const CoverCandidate> cover){return {reinterpret_cast<const int64_t*>(cover.data()),6*cover.size()};}
+inline void put(Gun& w,GunNumbers& r,const RangedBotConfig& c){
+    w[0]=c.reloadIdleMilli;w[1]=c.recoilCompensationMilli;w[2]=c.heatStopMilli;w[3]=c.heatResumeMilli;w[4]=c.retreatHealthMilli;w[5]=c.coverDistanceWeight;w[6]=c.strafeTicks;
+    w[7]=c.difficulty.reactionTicks;w[8]=c.difficulty.decisionTicks;w[9]=c.difficulty.misreadMilli;w[10]=c.aim.maxIterations;w[11]=c.aim.preferHigh;
+    r[0]=c.minRange;r[1]=c.preferredRange;r[2]=c.maxRange;r[3]=c.projectileSpeed;r[4]=c.gravity;r[5]=c.aim.tolerance;r[6]=c.turnPerTick;r[7]=c.fireTolerance;r[8]=c.recoilTolerance;r[9]=c.difficulty.aimError;
 }
-inline bool valid(const RangedBotState& s){
-    auto small=[](Real v){return v>= -Real::fromRatio(1,8)&&v<=Real::fromRatio(1,8);};
-    if(uint8_t(s.decision)>uint8_t(RangedDecision::Cover)||s.target<0||s.cover<0||!small(s.errorYaw)||!small(s.errorPitch))return false;
-    if(!s.initialized)return s.target==0&&s.cover==0&&s.noticedAt==0&&s.lastDecision==0&&s.lastTick==0&&s.errorYaw==Real{}&&s.errorPitch==Real{}
-        &&s.decision==RangedDecision::Idle&&!s.cooling&&!s.decided;
-    return s.noticedAt<=s.lastTick&&s.lastDecision<=s.lastTick;
+inline std::array<int64_t,9> memory(const RangedBotState& s){return {s.target,s.cover,s.noticedAt,s.lastDecision,s.lastTick,int64_t(s.decision),s.cooling,s.decided,s.initialized};}
 }
-inline bool valid(const RangedBotSelf& s){
-    auto pitch=[](Real v){return v>= -Real::fromRatio(1,4)&&v<=Real::fromRatio(1,4);};
-    return s.id>0&&s.team>=0&&botBounded(s.position,kBotCoordLimit)&&botBounded(s.eye,kBotCoordLimit)&&s.yaw>= -1_fx&&s.yaw<=1_fx&&pitch(s.pitch)
-        &&pitch(s.recoil.yaw)&&pitch(s.recoil.pitch)&&s.healthMilli>=0&&s.healthMilli<=1000;
-}
-inline bool validCover(std::span<const CoverCandidate> cover){
-    if(cover.size()>kBotMaxTargets)return false;
-    std::vector<int64_t> ids;ids.reserve(cover.size());
-    for(const auto& x:cover){if(x.id<=0||!botBounded(x.position,kBotCoordLimit)||x.protectionMilli<0||x.protectionMilli>1000)return false;ids.push_back(x.id);}
-    std::sort(ids.begin(),ids.end());return std::adjacent_find(ids.begin(),ids.end())==ids.end();
-}
+inline bool valid(const RangedBotConfig& c){duelDetail::Gun w{};duelDetail::GunNumbers r{};duelDetail::put(w,r,c);return fledge::soundGun<Real>(w,r);}
+inline bool valid(const RangedBotState& s){return fledge::soundGunMemory<Real>(duelDetail::memory(s),std::array<Real,2>{s.errorYaw,s.errorPitch});}
+inline bool valid(const RangedBotSelf& s){return fledge::soundGunner<Real>(s.id,s.team,s.healthMilli,fledge::inPlace<const Real,10>(s.position));}
+inline bool validCover(std::span<const CoverCandidate> cover){return fledge::soundCovers<Real>(duelDetail::words(cover));}
 // Highest protection minus travel cost wins; ties by smaller id. 0 when no usable candidate.
 inline int64_t chooseCover(const RangedBotConfig& c,Vec3 from,std::span<const CoverCandidate> cover){
-    int64_t best=0,bestScore=0;
-    for(const auto& x:cover){
-        if(!x.reachable||x.protectionMilli<=0)continue;
-        auto score=x.protectionMilli-((x.position-from).length()*c.coverDistanceWeight).toInt();
-        if(!best||score>bestScore||(score==bestScore&&x.id<best)){best=x.id;bestScore=score;}
-    }
-    return best;
+    const auto at=fledge::bestCover<Real>(c.coverDistanceWeight,fledge::inPlace<const Real,3>(from),duelDetail::words(cover));return at<0?0:cover[std::size_t(at)/6].id;
 }
 
 // Once per bot per tick. nullopt: invalid config/feed/self/targets/cover or repeated/backwards tick (state
 // untouched). Consumes exactly two RNG draws per decision when aimError > 0 (none otherwise).
 inline std::optional<RangedInput> stepRangedBot(const RangedBotConfig& c,const mechanics::FeedConfig& feed,RangedBotState& state,uint32_t tick,
     const RangedBotSelf& self,std::span<const PerceivedTarget> seen,std::span<const CoverCandidate> cover,Random& rng){
-    using mechanics::FeedPhase;
-    if(!valid(c)||!mechanics::compatible(feed,self.feed)||!valid(state)||!valid(self)||!validTargets(seen)||!validCover(cover)||(state.initialized&&tick<=state.lastTick))return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;
-    RangedInput out;out.yaw=self.yaw;out.pitch=self.pitch;
-    const auto* t=pickTarget(self.position,self.id,self.team,seen,s.target);
-    int64_t id=t?t->id:0;if(id!=s.target){s.target=id;s.noticedAt=tick;}
-    bool reacted=t&&tick-s.noticedAt>=c.difficulty.reactionTicks;
-    bool due=!s.decided||tick-s.lastDecision>=c.difficulty.decisionTicks;
-    if(due){s.decided=true;s.lastDecision=tick;s.errorYaw=botJitter(rng,c.difficulty.aimError);s.errorPitch=botJitter(rng,c.difficulty.aimError);}
-
-    // Heat hysteresis and ammunition, from the feed state the weapon owner reports.
-    if(feed.heatPerShot){
-        int64_t heat=self.feed.heat,cap=feed.heatCapacity;
-        if(self.feed.phase==FeedPhase::Overheated||heat*1000>=cap*c.heatStopMilli)s.cooling=true;
-        else if(heat*1000<=cap*c.heatResumeMilli)s.cooling=false;
-    }else s.cooling=false;
-    bool magazine=mechanics::usesMagazine(feed.kind);
-    bool hasRound=magazine?self.feed.loaded>=feed.ammoPerShot:feed.kind==mechanics::FeedKind::Belt?self.reserve>=feed.ammoPerShot:true;
-    bool reloading=self.feed.phase==FeedPhase::Reloading;
-    bool wantReload=magazine&&self.feed.phase==FeedPhase::Ready&&self.feed.loaded<feed.capacity&&self.reserve>0
-        &&(self.feed.loaded<feed.ammoPerShot||(!t&&int64_t(self.feed.loaded)*1000<int64_t(feed.capacity)*c.reloadIdleMilli));
-    out.feed.reload=wantReload;
-
-    // Cover while hurt, reloading or cooling under threat; re-chosen each decision, kept while still usable.
-    bool needCover=t&&(self.healthMilli<c.retreatHealthMilli||reloading||wantReload||s.cooling);
-    const CoverCandidate* spot=nullptr;
-    if(!needCover)s.cover=0;
-    else{
-        for(const auto& x:cover)if(x.id==s.cover&&x.reachable&&x.protectionMilli>0)spot=&x;
-        if(due||!spot){s.cover=chooseCover(c,self.position,cover);spot=nullptr;for(const auto& x:cover)if(x.id==s.cover)spot=&x;}
-    }
-
-    Real distance{};Vec2 toward{};
-    if(t){Vec2 flat{t->position.x-self.position.x,t->position.z-self.position.z};distance=flat.length();toward=planarUnit(flat);}
-    if(spot){Vec2 d{spot->position.x-self.position.x,spot->position.z-self.position.z};if(d.length()>Real::fromRatio(1,2))out.move=planarUnit(d);}
-    else if(reacted&&toward!=Vec2{}){
-        if(distance>c.preferredRange)out.move=toward;
-        else if(distance<c.minRange)out.move={-toward.x,-toward.y};
-        else if(c.strafeTicks)out.move=rightOf(toward)*(((tick/c.strafeTicks)%2)?-1_fx:1_fx);
-    }
-
-    bool fire=false;
-    if(reacted){
-        Real wantYaw=yawToward(self.eye,t->position,self.yaw),wantPitch=pitchToward(self.eye,t->position);bool solved=true;
-        if(c.projectileSpeed>Real{}){
-            auto lead=mechanics::solveIntercept(c.aim,self.eye,t->position,t->velocity,c.projectileSpeed,c.gravity);
-            if(lead&&lead->found){auto v=lead->launch.velocity;if(q16(v.x)||q16(v.z))wantYaw=fxAtan2Turns(v.x,v.z);wantPitch=lead->launch.elevation;}
-            else solved=false;
-        }
-        wantYaw=wrapBotTurns(wantYaw+s.errorYaw-self.recoil.yaw*c.recoilCompensationMilli/1000);
-        wantPitch=fxClamp(wantPitch+s.errorPitch-self.recoil.pitch*c.recoilCompensationMilli/1000,-Real::fromRatio(1,4),Real::fromRatio(1,4));
-        auto dy=fxClamp(wrapBotTurns(wantYaw-self.yaw),-c.turnPerTick,c.turnPerTick),dp=fxClamp(wantPitch-self.pitch,-c.turnPerTick,c.turnPerTick);
-        out.yaw=wrapBotTurns(self.yaw+dy);out.pitch=fxClamp(self.pitch+dp,-Real::fromRatio(1,4),Real::fromRatio(1,4));
-        bool aligned=fxAbs(wrapBotTurns(wantYaw-out.yaw))<=c.fireTolerance&&fxAbs(wantPitch-out.pitch)<=c.fireTolerance;
-        bool settled=fxAbs(self.recoil.yaw)<=c.recoilTolerance&&fxAbs(self.recoil.pitch)<=c.recoilTolerance;
-        fire=solved&&aligned&&settled&&distance<=c.maxRange&&!s.cooling&&hasRound&&!wantReload&&self.feed.phase==FeedPhase::Ready;
-    }
-    out.feed.fire=fire;
-    s.decision=spot?RangedDecision::Cover:(wantReload||reloading)?RangedDecision::Reload:s.cooling&&t?RangedDecision::Cool:t?RangedDecision::Engage:RangedDecision::Idle;
-    out.cover=s.cover;out.decision=s.decision;state=s;return out;
+    duelDetail::Gun w;duelDetail::GunNumbers r;duelDetail::put(w,r,c);w[12]=self.id;w[13]=self.team;w[14]=self.healthMilli;w[15]=self.reserve;
+    const auto kept=duelDetail::memory(state);std::copy(kept.begin(),kept.end(),w.begin()+fledge::kGunMemory);const auto me=fledge::inPlace<const Real,10>(self.position);std::copy(me.begin(),me.end(),r.begin()+10);
+    r[20]=state.errorYaw;r[21]=state.errorPitch;
+    const auto does=fledge::stepGun<Real>(w,r,mechanics::feedDetail::words(feed),mechanics::feedDetail::words(self.feed),duelDetail::words(seen),duelDetail::words(cover),tick,rng);if(does<0)return std::nullopt;
+    state={w[16],w[17],uint32_t(w[18]),uint32_t(w[19]),uint32_t(w[20]),r[20],r[21],RangedDecision(w[21]),w[22]!=0,w[23]!=0,w[24]!=0};
+    RangedInput out;out.move={r[22],r[23]};out.yaw=r[24];out.pitch=r[25];out.feed.fire=(does&1)!=0;out.feed.reload=(does&2)!=0;out.cover=state.cover;out.decision=state.decision;return out;
 }
 }

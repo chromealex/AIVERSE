@@ -1,0 +1,25 @@
+// What small things of the demos stand on
+use palette
+use solids
+
+// The stand that holds the plate of sprite-grid by its middle, `middle` metres high
+fn plate(s: solids.Solids, middle: f32) {
+	let steel = solids.paint(palette.STEEL, 0.0, 1.0, 0.7)
+	for i in 0..2 {
+		let x: f32 = i==0 ? -2.5 : 2.5
+		solids.block(s, vec3(x, 0.12, -0.75), vec3(0.9, 0.24, 1.7), solids.plain(palette.SLATE), 0.0, 0.06)
+		solids.rod(s, vec3(x, 0.2, -0.75), vec3(x, middle, -0.75), 0.12, steel)
+		solids.rod(s, vec3(x, middle, -0.75), vec3(x, middle, -0.1), 0.09, steel)
+		solids.rod(s, vec3(x, 0.5, -1.45), vec3(x, middle-0.5, -0.75), 0.06, solids.plain(palette.SLATE))
+	}
+}
+
+// Plinths of neural-materials, `gap` metres apart and `high` metres high, each with a band of its colour
+fn plinths(s: solids.Solids, gap, high: f32) {
+	let bands = [0xe8e2d6, 0x6ee7c0, 0xffb35c]
+	for i in 0..len(bands) {
+		let x: f32 = f32(i-1)*gap
+		solids.box(s, vec3(x, high/2.0, 0.0), vec3(0.98, high, 0.98), solids.paint(0x6b665f, 0.0, 1.0, 0.3))
+		solids.block(s, vec3(x, high-0.06, 0.0), vec3(1.0, 0.05, 1.0), solids.lit(bands[i], 0.25), 0.0, 0.02)
+	}
+}

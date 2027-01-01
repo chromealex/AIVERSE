@@ -2,23 +2,14 @@
 #include "LivePatchSession.h"
 #include "engine/render/PrismaLiveTuning.h"
 #include "engine/render/graph/ShaderGraph.h"
-#include "engine/view/LiveAppearanceMaterialTarget.h"
+#include "engine/fledge/PatchPayloads.h"
 #include <functional>
-#include <charconv>
 namespace nemi::livepatch {
-inline std::optional<uint64_t> parsePrismaPublication(std::string_view s,std::string_view prefix)noexcept{
-    if(!s.starts_with(prefix))return {};
-    s.remove_prefix(prefix.size());
-    if(s.empty()||s.front()=='0')return {};
-    uint64_t id=0;const auto r=std::from_chars(s.data(),s.data()+s.size(),id);
-    if(r.ec!=std::errc{}||r.ptr!=s.data()+s.size()||!id)return {};
-    return id;
-}
-inline std::optional<uint64_t> parsePrismaAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma:");}
-inline std::optional<uint64_t> parsePrismaOutputAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma-output:");}
-inline std::optional<uint64_t> parsePrismaHdrAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma-hdr:");}
-inline std::optional<uint64_t> parsePrismaGraphAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma-graph:");}
-inline std::optional<uint64_t> parsePrismaStackAddress(std::string_view s)noexcept{return parsePrismaPublication(s,"prisma-stack:");}
+inline std::optional<uint64_t> parsePrismaAddress(std::string_view s){return fledge::patchPublication(s,"prisma:");}
+inline std::optional<uint64_t> parsePrismaOutputAddress(std::string_view s){return fledge::patchPublication(s,"prisma-output:");}
+inline std::optional<uint64_t> parsePrismaHdrAddress(std::string_view s){return fledge::patchPublication(s,"prisma-hdr:");}
+inline std::optional<uint64_t> parsePrismaGraphAddress(std::string_view s){return fledge::patchPublication(s,"prisma-graph:");}
+inline std::optional<uint64_t> parsePrismaStackAddress(std::string_view s){return fledge::patchPublication(s,"prisma-stack:");}
 // Exactly {publication,version,shaderGraph} or {publication,version,compositor}.
 // Compiled here by the existing postfx Shader Graph and compositor compilers.
 struct PrismaGraphCandidate {
@@ -26,30 +17,22 @@ struct PrismaGraphCandidate {
     std::optional<Json> shaderGraph;
     std::shared_ptr<const render::PrismaCompositor> compositor;
 };
-inline constexpr std::size_t MaxPrismaGraphPayload=64u*1024u;
-inline constexpr std::size_t MaxPrismaGraphNodes=64;
 inline std::optional<PrismaGraphCandidate> parsePrismaGraphCandidate(std::span<const uint8_t> bytes){
-    if(bytes.empty()||bytes.size()>MaxPrismaGraphPayload)return {};
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::PostGraph,bytes);
+    if(!d)return {};
     try{
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3||j.has("shaderGraph")==j.has("compositor"))return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        if(!publication||!version||version>UINT64_MAX-2)return {};
-        const auto boundedGraph=[](const Json& g){
-            if(!g.isObject()||g.getStr("domain")!="postfx"||!g["nodes"].isArray()||g["nodes"].size()>MaxPrismaGraphNodes)return false;
+        const auto compiles=[](const Json& g){
             const auto program=render::graph::compile(g,"postfx");
             return program.textures.size()<=4&&program.outputs.count("color")==1;
         };
-        PrismaGraphCandidate out{publication,version,{},{}};
-        if(j.has("shaderGraph")){
-            if(!boundedGraph(j["shaderGraph"]))return {};
-            out.shaderGraph=j["shaderGraph"];
+        PrismaGraphCandidate out{d->publication,d->version,{},{}};
+        const auto doc=Json::parse(d->found[1]);
+        if(d->found[0]=="shaderGraph"){
+            if(!compiles(doc))return {};
+            out.shaderGraph=doc;
         }else{
-            const auto& doc=j["compositor"];
-            if(!doc.isObject())return {};
             for(const auto& pass:doc["passes"].items())
-                if(pass.getStr("op")=="shaderGraph"&&!boundedGraph(pass["graph"]))return {};
+                if(pass.getStr("op")=="shaderGraph"&&!compiles(pass["graph"]))return {};
             out.compositor=render::PrismaCompositor::compile(doc);
             if(!out.compositor)return {};
         }
@@ -60,31 +43,23 @@ inline std::optional<PrismaGraphCandidate> parsePrismaGraphCandidate(std::span<c
 // true = enable (add with defaults when absent), false = disable,
 // null = remove, object = add or replace with these values (strict parse).
 struct PrismaStackCandidate {uint64_t publication=0,version=0;render::PrismaStackOverride edit;};
-inline constexpr std::size_t MaxPrismaStackPayload=16u*1024u;
 inline std::optional<PrismaStackCandidate> parsePrismaStackCandidate(std::span<const uint8_t> bytes){
-    if(bytes.empty()||bytes.size()>MaxPrismaStackPayload)return {};
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::PostStack,bytes);
+    if(!d||d->found.size()>2*std::size_t(render::PrismaType::Count))return {};
     try{
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3||!j["effects"].isObject())return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto& effects=j["effects"];
-        if(!publication||!version||version>UINT64_MAX-2||!effects.size()||
-           effects.size()>std::size_t(render::PrismaType::Count))return {};
-        PrismaStackCandidate out{publication,version,{}};
-        for(const auto& [id,v]:effects.members()){
-            const auto* def=render::prismaType(id);
+        using Mode=render::PrismaStackOp::Mode;
+        PrismaStackCandidate out{d->publication,d->version,{}};
+        for(std::size_t i=0;i<d->found.size();i+=2){
+            const auto* def=render::prismaType(d->found[i]);
             if(!def)return {};
+            const auto& v=d->found[i+1];
             render::PrismaStackOp op;
-            if(v.isNull())op.mode=render::PrismaStackOp::Mode::Remove;
-            else if(v.boolean(false)==v.boolean(true))op.mode=v.boolean()?render::PrismaStackOp::Mode::Enable:render::PrismaStackOp::Mode::Disable;
-            else if(v.isObject()){
-                if(!render::prismaStackAddable(def->type)||(v.has("type")&&v.getStr("type")!=id))return {};
-                Json e=v;e.set("type",Json::string(id));
-                op.mode=render::PrismaStackOp::Mode::Set;
-                op.effect=render::parsePrismaEffect(e,true);
+            op.mode=v=="null"?Mode::Remove:v=="true"?Mode::Enable:v=="false"?Mode::Disable:Mode::Set;
+            if(op.mode==Mode::Set){
+                if(!render::prismaStackAddable(def->type))return {};
+                op.effect=render::parsePrismaEffect(Json::parse(v),true);
                 if(op.effect.type!=def->type)return {};
-            }else return {};
+            }
             out.edit[def->type]=std::move(op);
         }
         return out;
@@ -92,28 +67,17 @@ inline std::optional<PrismaStackCandidate> parsePrismaStackCandidate(std::span<c
 }
 struct PrismaHdrCandidate {uint64_t publication=0,version=0;render::HdrMode mode=render::HdrMode::Auto;};
 inline std::optional<PrismaHdrCandidate> parsePrismaHdrCandidate(std::span<const uint8_t> bytes){
-    if(bytes.empty()||bytes.size()>1024)return {};
-    try{
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3||!j["mode"].isString())return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto mode=render::parsePrismaLiveHdr(j.getStr("mode"));
-        if(!publication||!version||version>UINT64_MAX-2||!mode)return {};
-        return PrismaHdrCandidate{publication,version,*mode};
-    }catch(...){return {};}
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::PostHdr,bytes);
+    const auto mode=d?render::parsePrismaLiveHdr(d->found[0]):std::nullopt;
+    if(!mode)return {};
+    return PrismaHdrCandidate{d->publication,d->version,*mode};
 }
 struct PrismaOutputCandidate {uint64_t publication=0,version=0;Json values;};
 inline std::optional<PrismaOutputCandidate> parsePrismaOutputCandidate(std::span<const uint8_t> bytes){
-    if(bytes.empty()||bytes.size()>4096)return {};
-    try{
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=3)return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        if(!publication||!version||version>UINT64_MAX-2||!render::validPrismaOutputValues(j["values"]))return {};
-        return PrismaOutputCandidate{publication,version,j["values"]};
-    }catch(...){return {};}
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::PostOutput,bytes);
+    if(!d)return {};
+    PrismaOutputCandidate out{d->publication,d->version,Json::parse(d->found[0])};
+    return render::validPrismaOutputValues(out.values)?std::optional(std::move(out)):std::nullopt;
 }
 struct PrismaCandidate {
     uint64_t publication=0,version=0;
@@ -121,17 +85,11 @@ struct PrismaCandidate {
     Json values;
 };
 inline std::optional<PrismaCandidate> parsePrismaCandidate(std::span<const uint8_t> bytes){
-    if(bytes.empty()||bytes.size()>4096)return {};
-    try{
-        const auto j=Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()),bytes.size()));
-        if(!j.isObject()||j.size()!=4||!j["effect"].isString())return {};
-        const auto publication=view::parseAppearanceIdentity(j.getStr("publication"));
-        const auto version=view::parseAppearanceIdentity(j.getStr("version"));
-        const auto* type=render::prismaType(j.getStr("effect"));
-        if(!publication||!version||version>UINT64_MAX-2||!type||
-           !render::validPrismaLiveValues(type->type,j["values"]))return {};
-        return PrismaCandidate{publication,version,type->type,j["values"]};
-    }catch(...){return {};}
+    const auto d=fledge::patchDocuments(fledge::PatchDocument::Post,bytes);
+    const auto* type=d?render::prismaType(d->found[0]):nullptr;
+    if(!type)return {};
+    PrismaCandidate out{d->publication,d->version,type->type,Json::parse(d->found[1])};
+    return render::validPrismaLiveValues(type->type,out.values)?std::optional(std::move(out)):std::nullopt;
 }
 class PrismaAdapter final:public Adapter{
 public:

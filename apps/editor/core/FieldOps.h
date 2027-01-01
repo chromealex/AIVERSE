@@ -4,6 +4,7 @@
 // field_set_rules. The Fields window paints through field_paint; FieldPreview feeds the Scene view.
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 #include "Workspace.h"
@@ -14,7 +15,8 @@ namespace nemi::game { struct GameScene; }
 
 namespace nemi::editor {
 
-void registerFieldOps(Workspace& ws);
+// The answer to a question "field..." of the operations in apps/editor/fledge/field_ops.fdg; nothing for other questions.
+std::optional<Json> fieldAnswer(Workspace& ws, const std::string& what, const Json& with);
 
 // Definitions of the open map: rules "fields" + map "gridFields" overrides (throws on invalid data).
 std::vector<game::GridFieldDef> mapFieldDefs(const game::Rules& rules, const MapDoc& doc);

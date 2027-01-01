@@ -1,0 +1,66 @@
+// Report files are independent of project loading and the simulation.
+use desync as d
+use fs
+use game/headless_json
+use game/lockstep_reports as records
+use game_data as data
+use playtest_output as output
+use playtest_report as reports
+use relaunch
+
+struct Reply { code: int, out, error: str }
+
+fn save(write: fn(str, [u8]) -> bool, path, text: str) -> ! {
+	if !write(path, data.bytes_of(text)) { fail("cannot write "+path) }
+}
+
+fn softlock(dir: str, report: data.Node, frames: [[u8]], write: fn(str, [u8]) -> bool) -> Reply! {
+	fs.make_dir(fs.join(dir, "frames"))?
+	let found = data.member(report, "findings").items
+	for i in 0..min(len(frames), len(found)) {
+		let name = $"frames/softlock-{i+1}.png"
+		if len(frames[i])>0&&write(fs.join(dir, name), frames[i]) { data.put(found[i], "frame", data.text_of(name)) }
+	}
+	let path = fs.join(dir, "softlock.json")
+	save(write, path, data.indented(report,2))?
+	let reply = output.softlock(report,path)
+	return Reply {code:reply.code,out:reply.out,error:""}
+}
+
+fn report(dir: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply! {
+	return _report_files(dir,fs.list(fs.join(dir,"runs"))??[],read,write)?
+}
+
+fn _report_files(dir:str,entries:[str],read:fn(str)->[u8]!,write:fn(str,[u8])->bool) -> Reply! {
+	let folder = fs.join(dir,"runs")
+	let names = filter(entries,name=>len(name)>5&&ends_with(name,".json"))
+	sort(names)
+	if len(names)==0 { return Reply { code: 2, out: "", error: "--playtest-report: no runs in "+folder } }
+	let runs:[data.Node] = []
+	for name in names { push(runs,headless_json.parse_file(fs.join(folder,name),read)?) }
+	let batch = reports.batch(runs)
+	let info = reports.summarize(batch)?
+	let path = fs.join(dir, "report.html")
+	save(write, fs.join(dir, "summary.json"), data.indented(info,2))?
+	let page = reports.pages(batch,info)?
+	save(write, fs.join(dir, "report.md"), reports.markdown_page(page)?)?
+	save(write, path, reports.html_page(page)?)?
+	return Reply { code: output._flag(info, "failed") ? 1 : 0, out: "Playtest report: "+path+"\n"+output._text(info, "headline"), error: "" }
+}
+
+fn _header(r: records.Report) -> str = $"{records.label(r)} (tick {r.head.tick}, {relaunch.hex16(unchecked(long(r.head.checksum)))})"
+
+fn _diff(a,b: records.Report) -> Reply {
+	let delta = records.diff(a,b)
+	let msg = "A: "+_header(a)+"\nB: "+_header(b)+"\n"+records.format(delta,40)
+	return Reply { code: !delta.comparable ? 2 : len(delta.sections)>0||delta.changed ? 1 : 0, out: msg[0..len(msg)-1], error: "" }
+}
+
+fn _compare(first,second:str, read: fn(str) -> [u8]!) -> Reply! {
+	let left = records.load(first, read)?
+	return _diff(left, records.load(second, read)?)
+}
+
+fn compare(first,second:str, read:fn(str)->[u8]!) -> Reply {
+	if let reply = _compare(first,second,read) { return reply } else why { return Reply {code:2,out:"",error:"desync diff: "+why} }
+}

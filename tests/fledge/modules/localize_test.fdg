@@ -1,0 +1,35 @@
+use game/localize as labels
+use game/match_setup as setup
+use game_data as data
+use game_texts as texts
+
+fn _catalog() -> texts.Texts! {
+	let t = texts.nothing()
+	texts.speak(t,"fr",["en"])
+	texts.add(t,"fr",@"{""type.scout"":""Eclaireur"",""ability.jump"":""Saut"",""resource.gold"":""Or"",""tech.speed"":""Vitesse"",
+		""map.test.demo.player.2"":""Bleu"",""custom"":""Rouge""}")?
+	texts.add(t,"en",@"{""faction.blue"":""Northern shore""}")?
+	return t
+}
+
+test "localized player names use map stem and explicit key precedence" {
+	let t = _catalog()?
+	assert labels.localized_player_name(t,"maps/test.demo.json",1,"Blue")=="Bleu"
+	assert labels.localized_player_name(t,"maps\\test.demo.json",1,"@custom")=="Rouge"
+	assert labels.localized_player_name(t,"maps/test.demo.json",0,"@@custom")=="@custom"
+	assert labels.localized_player_name(t,"test.demo.json",1,"@")=="Bleu"
+	assert labels.localized_player_name(t,"test.demo.json",0,"Blue")=="Blue"
+}
+
+test "localized rule display copy keeps original source and resolves all five groups" {
+	let doc = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""name"":""Gold""}},
+		""types"":{""scout"":{""name"":""Scout"",""hp"":20,""abilities"":[{""id"":""jump"",""name"":""Jump""}]}},
+		""techs"":{""speed"":{""name"":""Speed""}},""factions"":{""blue"":{""name"":""Blue""}}}")?
+	let sim = setup.rules_of(doc)?.whole
+	let display = setup.rules_of(doc)?.whole
+	labels.localize_rules(display,_catalog()?)
+	assert display.resources[0].name=="Or"
+	assert display.types[0].name=="Eclaireur"&&display.types[0].abilities[0].name=="Saut"
+	assert display.techs[0].name=="Vitesse"&&display.factions[0].name=="Northern shore"
+	assert sim.types[0].name=="Scout"&&sim.resources[0].name=="Gold"
+}

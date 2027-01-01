@@ -1,0 +1,249 @@
+// tests/shared_match_test.cpp::commandersOnAServer.
+use game/actor_authority as auth
+use game/actor_server as server
+use game/actor_commander as cmd
+use game/actor_people as people
+use game/actor_wire as wire
+use game/archive
+use game/command
+use game/components
+use game/game_core
+use game/game_data as kinds
+use game/headless_actor as arena
+use game/live_command
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/replay
+use game/vec
+use game_data as data
+use net_conn as net
+use shared_arena_fixture as scene
+
+fn _rules(enabled:bool) -> data.Node! {
+	let rules = data.parse(scene.RULES)?
+	let a = data.member(rules,"actor")
+	if enabled { data.put(a,"commanders",data.parse("true")?) }
+	data.put(a,"snapshotRate",data.number_of(10))
+	return rules
+}
+
+fn _game(rules:data.Node,seed:u64,role:run.Role) -> arena.Match! {
+	let doc = data.parse(scene.MAP)?
+	let w = setup.Wish {rules:data.write(rules),map_:scene.MAP,seed,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role}
+	return arena.mixed(w,doc,name=>"")?
+}
+
+fn _server(enabled:bool) -> auth.Server! {
+	let rules = _rules(enabled)?
+	let game = _game(rules,7,run.Role.Authority)?
+	return auth.server(game.r,game.h,wire.content(rules,data.parse(scene.MAP)?))
+}
+
+fn _link(s:auth.Server,slot:int) -> net.Conn {
+	let link = net.pair(net.usual_pair())
+	assert auth.attach(s,slot,link[0])
+	return link[1]
+}
+
+fn _at(x,z:int) -> vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
+fn _place(s:auth.Server,id:str,seat:int,at:vec.V3) -> pools.Entity {
+	let g = s.m.g
+	return game_core.spawn_(g,kinds.find_type(pairs.the(g.core.rules),id),seat,at,false)
+}
+
+fn _move(seat:int,e:pools.Entity,to:vec.V3) -> command.Command {
+	let c = command.new_command()
+	c.player = seat
+	c.type_ = components.CMD_MOVE
+	c.units = [e]
+	c.point = to
+	c.seq = 100000
+	return c
+}
+
+struct Table {s:auth.Server,walker:auth.Client?,observer:cmd.Commander?,now:long}
+
+fn _turn(t:Table,forward:long) {
+	t.now+=50
+	if let walker = t.walker {
+		auth.update(walker,t.now)
+		if walker.latest!=none {
+			assert auth.submit(walker,[forward,0,num.steps(num.ratio(t.now/50%20,100)),0,t.now%300==0 ? 1 : 0,0,0,0])
+		}
+	}
+	if let c = t.observer {
+		cmd.poll(c,t.now)
+		if c.view!=none { cmd.update(c,0.05) }
+	}
+	auth.poll(t.s,t.now)
+	assert auth.step(t.s)
+}
+
+fn _same(t:Table) {
+	let c = pairs.the(t.observer)
+	let view = pairs.the(c.view)
+	for _ in 0..400 {
+		if view.g.tick>=t.s.m.g.tick { break }
+		if len(c.frames)==0 { auth.broadcast(t.s) }
+		t.now+=1
+		cmd.poll(c,t.now)
+		cmd.update(c,0.05)
+	}
+	assert view.g.tick==t.s.m.g.tick
+	assert run.checksum(view)==run.checksum(t.s.m)
+}
+
+test "actor commander requires deterministic enabled content and a matching hello" {
+	for enabled in [false,true] {
+		let s = _server(enabled)?
+		let conn = _link(s,2)
+		if num.FLOAT {
+			assert s.feed==none
+			if let _ = cmd.client(conn,s.content) { assert false } else why { assert contains(why,"lockstep") }
+			conn.close()
+			continue
+		}
+		assert (s.feed!=none)==enabled
+		let c = cmd.client(conn,enabled ? s.content^1 : s.content)?
+		for i in 0..10 {
+			cmd.poll(c,1+i*50)
+			auth.poll(s,1+i*50)
+			assert auth.step(s)
+		}
+		assert !c.ready&&c.conn.state()==net.ConnState.Closed&&!auth.occupied(s,2)
+	}
+}
+
+test "actor commander joins a running arena, replays combat and resyncs once" {
+	if num.FLOAT { return }
+	let s = _server(true)?
+	let mine = _place(s,"guard",2,_at(20,20))
+	let theirs = _place(s,"porter",1,_at(4,28))
+	_place(s,"keep",2,_at(8,11))
+	let walker = auth.client(_link(s,1),s.content)
+	let t = Table {s,walker,observer:none,now:0}
+	for _ in 0..60 { _turn(t,700) }
+	let c = cmd.client(_link(s,2),s.content)?
+	t.observer = c
+	for _ in 0..10 {
+		if c.ready { break }
+		_turn(t,0)
+	}
+	assert c.ready&&c.header.slot==2&&c.header.rate==20&&c.header.seed==7
+	let local = _game(_rules(true)?,c.header.seed,run.Role.Offline)?.r
+	// The same host cannot own local physics and then join a peer session.
+	local.single_authority_physics = true
+	if let _ = cmd.attach(c,local) { assert false } else why { assert why=="commander cannot attach" }
+	assert c.view==none&&!local.session&&local.role==run.Role.Offline
+	let view = _game(_rules(true)?,c.header.seed,run.Role.Offline)?.r
+	cmd.attach(c,view)?
+	for _ in 0..30 { _turn(t,500) }
+	_same(t)
+	assert s.m.g.tick==92&&unchecked(u64(run.checksum(s.m)))==12664928917757154628
+	let from = pools.get(s.m.g.transform,mine).pos
+	let other = pools.get(s.m.g.transform,theirs).pos
+	assert run.submit(view,_move(1,mine,_at(26,20)))!=0
+	assert run.submit(view,_move(1,theirs,_at(10,28)))!=0
+	assert run.submit(view,wire.keys(1,1,[1000,0,0,0,0,0,0,0]))==0
+	assert run.submit(view,command.seat_controller_command(1,command.SeatController.Computer,false))==0
+	for _ in 0..100 { _turn(t,300) }
+	assert vec.length(pools.get(s.m.g.transform,mine).pos-from)>num.of(4)
+	assert pools.get(s.m.g.transform,theirs).pos==other
+	_same(t)
+	assert c.restarts==0
+	assert pools.get(view.g.transform,mine).pos==pools.get(s.m.g.transform,mine).pos
+	let attack = _move(2,mine,people.pos(s.h.people,1))
+	attack.type_ = components.CMD_ATTACK
+	assert run.submit(view,attack)!=0
+	for _ in 0..400 {
+		_turn(t,0)
+		if people.health(s.h.people,1)<100 { break }
+	}
+	assert people.health(s.h.people,1)<100
+	_same(t)
+	assert s.m.g.tick==193&&unchecked(u64(run.checksum(s.m)))==5659087065142898054
+	var corrupt = pools.get(view.g.transform,mine)
+	corrupt.pos = corrupt.pos+_at(1,0)
+	pools.put(view.g.transform,mine,corrupt)
+	for _ in 0..80 { _turn(t,400) }
+	assert c.restarts==1&&c.conn.state()!=net.ConnState.Closed
+	_same(t)
+	walker.conn.close()
+	t.walker = none
+	for _ in 0..60 { _turn(t,0) }
+	assert !auth.occupied(s,1)&&c.restarts==1
+	_same(t)
+	for _ in 0..cmd.SILENCE*20+40 {
+		t.now+=1
+		auth.poll(s,t.now)
+		assert auth.step(s)
+	}
+	auth.poll(s,t.now+1)
+	assert !auth.occupied(s,2)
+	assert s.m.g.tick==973&&unchecked(u64(run.checksum(s.m)))==2372597018663766937
+	cmd.detach(c)
+	assert !view.session
+}
+
+test "actor commander limits orders and refuses malformed state or a frame gap" {
+	let move = _move(1,pools.Entity {index:5,gen:2},_at(12,14))
+	for i in 0..5 {
+		let order = command.clone_command(move)
+		if i==1 { order.units = array(2001,move.units[0]) }
+		if i==2 { order.args_ = array(33,long(0)) }
+		if i==3 { order.type_ = live_command.EDIT }
+		let b = cmd._packet(cmd.ORDER)
+		replay.command_io(b,order)
+		if i==4 { push(b.data,0) }
+		assert (cmd.decode_order(b.data)!=none)==(i==0)
+	}
+	if num.FLOAT { return }
+	for kind in [cmd.MATCH,cmd.FRAMES] {
+		let pair = net.pair(net.usual_pair())
+		let c = cmd.client(pair[1],1)?
+		let a = cmd._packet(kind)
+		if kind==cmd.FRAMES { archive.half(a,1); archive.half(a,0) }
+		net.say(pair[0],a.data)
+		cmd.poll(c,10)
+		assert c.conn.state()==net.ConnState.Closed
+		pair[0].close()
+	}
+}
+
+fn _read(name:str) -> str! {
+	if name=="rules.json" { return data.write(_rules(true)?) }
+	if name=="map.json" { return scene.MAP }
+	fail("missing")
+}
+
+test "actor commander standalone host limits queued orders and attributes the connection" {
+	let args = server.parse(["--audience","match","--admission-file","tickets"])?
+	let host = server.open(args,_read)?
+	let s = host.game
+	if num.FLOAT {
+		assert s.feed==none
+		server.close(host)
+		return
+	}
+	let c = cmd.client(_link(s,2),s.content)?
+	cmd.poll(c,1)
+	auth.poll(s,1)
+	cmd.poll(c,2)
+	assert c.ready
+	let a = cmd._packet(cmd.ORDER)
+	replay.command_io(a,_move(1,pools.Entity {index:42,gen:1},_at(5,6)))
+	for _ in 0..65 { net.say(c.conn,a.data) }
+	auth.poll(s,2)
+	auth.poll(s,3)
+	let seat = pairs.the(s.peers[0].observer)
+	assert len(seat.orders)==64&&s.rejected==1
+	for i in 0..64 {
+		assert seat.orders[i].player==2&&seat.orders[i].seq==2147483649+i
+	}
+	assert auth.step(s)
+	assert len(seat.orders)==48
+	server.close(host)
+}

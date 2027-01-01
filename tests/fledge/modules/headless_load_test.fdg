@@ -1,0 +1,67 @@
+// apps/headless/main.cpp::play loads the simulation before reading the bot archive.
+use game/headless_cli as cli
+use fs
+use process
+use match_bytes as bytes
+
+fn _write(files:{str:[u8]},key:str,b:[u8]) -> bool {
+	files[key] = b
+	return true
+}
+fn _run(files:{str:[u8]},args:[str]) -> cli.Reply {
+	return cli.run(args,"demo","fixture",key=>has(files,key) ? files[key] : fail("missing"),(key,b)=>_write(files,key,b))
+}
+fn _fixture() -> {str:[u8]} {
+	let files = {
+		"demo/game.json":bytes.letters(@"{""maps"":[{""file"":""map.json""}]}"),
+		"demo/rules.json":bytes.letters(@"{""victory"":{""mode"":""survive"",""seconds"":600},""types"":{""piece"":{""hp"":100}}}"),
+		"demo/map.json":bytes.letters(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""piece"",""owner"":1,""pos"":[2,2]},{""type"":""piece"",""owner"":2,""pos"":[5,5]}]}")
+	}
+	let reply = _run(files,["--max-seconds","1","--save","one","--save-at","1"])
+	assert reply.code==0&&has(files,"one.ai")
+	return files
+}
+fn _load(files:{str:[u8]},quiet:bool) -> cli.Reply {
+	let args = ["--load","one","--max-seconds","2","--record","after"]
+	if quiet { push(args,"--quiet") }
+	return _run(files,args)
+}
+
+test "headless load reports the restored tick before a bot state error" {
+	let files = _fixture()
+	for value in ["a","00"] {
+		files["one.ai"] = bytes.letters("{\"1\":\""+value+"\"}")
+		let why = value=="a" ? "Load failed: bot 1 encoding" : "Load failed: bot 1 state"
+		let normal = _load(files,false)
+		assert normal.code==2&&normal.error==""
+		assert normal.out=="Loaded one: t=1s\n"+why
+		let quiet = _load(files,true)
+		assert quiet.code==2&&quiet.out==why&&quiet.error==""
+		assert !has(files,"after")
+	}
+}
+
+test "headless load routes bot JSON errors to stderr after the match archive" {
+	let files = _fixture()
+	files["one.ai"] = bytes.letters("{")
+	for quiet in [false,true] {
+		let reply = _load(files,quiet)
+		assert reply.code==2
+		assert reply.error=="error: JSON error at 1:2: expected key"
+		assert reply.out==(quiet ? "" : "Loaded one: t=1s")
+	}
+	files["one"] = []
+	let main = _load(files,false)
+	assert main.code==2&&main.error==""&&main.out=="Load failed: not a save state"&&!has(files,"after")
+}
+
+test "headless load keeps planetary setup output on a missing save" {
+	let files:{str:[u8]} = {}
+	for file in ["game.json","rules.json","maps/planet.json"] {
+		let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/planet-demo/"+file
+		files["demo/"+file] = bytes.letters(fs.read(path,0,fs.info(path)?.size)?)
+	}
+	let reply = _load(files,false)
+	assert reply.code==2&&reply.error==""&&!has(files,"after")
+	assert starts_with(reply.out,"Setup: ")&&ends_with(reply.out," ms\nLoad failed: not a save state")
+}

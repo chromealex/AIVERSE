@@ -1,0 +1,118 @@
+use ao_covers as covers
+use ao_pages as pages
+use ao_sources
+use gpu
+
+struct Read { v: [f64], at: int }
+fn _n(r: Read) -> f64 {
+	let x = r.v[r.at]
+	r.at += 1
+	return x
+}
+fn _i(r: Read) -> int = int(_n(r))
+fn _b(r: Read) -> bool = _n(r)!=0.0
+fn _bytes(r: Read) -> [u8] {
+	let n = _i(r)
+	if n<0 {
+		let big: [u8] = array(-n, 0)
+		for i in 0..-n { big[i] = i*7%256 }
+		return big
+	}
+	let out: [u8] = array(n, 0)
+	for i in 0..n { out[i] = _i(r) }
+	return out
+}
+
+struct Held { c: pages.Cover? }
+
+fn _page(out: [f64], x: ao_sources.AoPage?) {
+	if let p = x { for v in [f64(p.first), f64(p.width), f64(p.height), f64(p.flags), f64(p.uv_error), f64(p.alpha_error), p.certified ? 1.0 : 0.0] { push(out, v) } } else { push(out, -1.0) }
+}
+
+fn page_game(g: gpu.Gpu, script: [f64]) -> [f64] {
+	let r = Read { v: script, at: 0 }
+	let out: [f64] = []
+	let c = pages.new_covers()
+	let p = pages.new_pages()
+	let all: [Held] = []
+	for _k in 0.._i(r) {
+		let what = _i(r)
+		push(out, -77.0)
+		if what==0 {
+			let width = _i(r)
+			let height = _i(r)
+			let rgba = _bytes(r)
+			let near = _b(r)
+			let repeats = _b(r)
+			let copies = _b(r)
+			let low = _i(r)
+			let high = _i(r)
+			let exact: [pages.CoverCopy] = []
+			for _j in 0.._i(r) {
+				let w = _i(r)
+				let h = _i(r)
+				let step = _i(r)
+				let byte = _i(r)
+				push(exact, pages.CoverCopy { of: covers.CoverPicture { width: w, height: h, step, byte }, bytes: _bytes(r) })
+			}
+			let x = pages.keep(c, width, height, rgba, pages.CoverMade { near, repeats, copies, low, high, exact })
+			push(all, Held { c: x })
+			if let k = x {
+				for v in [k.width, k.height, k.low, k.high, k.red, len(k.alpha), k.cells_wide, k.cells_high, len(k.cells)] { push(out, f64(v)) }
+				var sum: long = 0
+				for v in k.alpha { sum = (sum*31+int(v))%1000003 }
+				for v in k.cells { sum = (sum*31+int(v))%1000003 }
+				push(out, f64(sum))
+			} else { push(out, -1.0) }
+		}
+		if what==1 {
+			let i = _i(r)
+			if let k = all[i].c { pages.drop(c, k) }
+			all[i].c = none
+		}
+		if what==2 {
+			let domain = u64(_i(r))
+			let enabled = _b(r)
+			let mode = _i(r)
+			let texels = _i(r)
+			let most = _i(r)
+			let epoch = u64(_i(r))
+			let uv = f32(_n(r))
+			let rules = ao_sources.AoPageRules { enabled, mode, most_texels: u32(texels), most_pages: u32(most), epoch, uv_error: uv, alpha_error: f32(_n(r)) }
+			push(out, pages.begin(p, domain, rules) ? 1.0 : 0.0)
+		}
+		if what==3 { if let k = all[_i(r)].c { _page(out, pages.page_of(p, k)) } else { push(out, -1.0) } }
+		if what==4 {
+			if pages.seal(p) {
+				let a = pages.atlas(p)
+				push(out, f64(a.revision))
+				push(out, f64(len(a.texels)))
+				var sum: long = 0
+				for v in a.texels { sum = (sum*31+long(v))%1000003 }
+				push(out, f64(sum))
+			} else { push(out, -1.0) }
+		}
+		if what==5 { pages.cancel(p) }
+		if what==6 { pages.reset(p) }
+		if what==7 {
+			let i = _i(r)
+			let card = _i(r)
+			let mask = _i(r)
+			let covered = _i(r)
+			let width = _i(r)
+			let height = _i(r)
+			let near = _b(r)
+			let repeats = _b(r)
+			let made = _b(r)
+			let packed = _b(r)
+			let linear = _b(r)
+			let small_side = _i(r)
+			let keeps_cover = _b(r)
+			let t = pages.CoverTexture { card, mask, covered, width, height, near, repeats, made, packed, linear, small_side, keeps_cover, cover: i<0 ? none : all[i].c }
+			_page(out, pages.page_of_texture(p, g, _b(r) ? none : t))
+		}
+		for v in [pages.words(p), pages.pages(p), pages.pages_with_cells(p)] { push(out, f64(v)) }
+		push(out, f64(c.bytes))
+	}
+	return out
+}

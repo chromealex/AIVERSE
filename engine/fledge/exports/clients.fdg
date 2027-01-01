@@ -1,0 +1,462 @@
+// C functions of the parts that belong to the clients of games and Lua.
+use actor_hands
+use actor_screen
+use actor_touch
+use bag_rules
+use battle_report
+use city_deals
+use city_load
+use client_card
+use client_marks
+use ecology_page
+use game_data
+use game_rows
+use game_texts
+use gameplay_settings
+use headless_report
+use hero_duel
+use i18n_tool
+use language_answers
+use load_plan
+use lobby
+use match_file
+use pad_cursor
+use picks
+use place_bot
+use place_config
+use place_door
+use place_grid
+use place_link
+use place_report
+use player_access
+use project_texts
+use pulse_route
+use real
+use softlock_report
+use touch_screen
+use zip_store
+use zone_graph
+
+@export(nemi_fdg_door_guest) fn door_guest(name, out: [u8]) -> int {
+	return place_door.guest(name, out)
+}
+
+@export(nemi_fdg_door_head) fn door_head(kind: int, out: [u8]) {
+	place_door.head(kind, out)
+}
+
+@export(nemi_fdg_door_hello) fn door_hello(name, ticket, out: [u8]) -> int {
+	return place_door.hello(name, ticket, out)
+}
+
+@export(nemi_fdg_door_read_hello) fn door_read_hello(d: [u8]) -> place_door.PlaceHello {
+	return place_door.read_hello(d)
+}
+
+@export(nemi_fdg_door_is_proof) fn door_is_proof(d: [u8], size: int) -> bool {
+	return place_door.is_proof(d, size)
+}
+
+@export(nemi_fdg_door_reply) fn door_reply(d: [u8], has_ticket: bool) -> place_door.PlaceReply {
+	return place_door.reply(d, has_ticket)
+}
+
+@export(nemi_fdg_door_source) fn door_source(d: [u8]) -> place_door.PlaceSource {
+	return place_door.source(d)
+}
+
+@export(nemi_fdg_door_may) fn door_may(bucket: [place_door.PlaceBucket], rate, most: f64, now: u64) -> bool {
+	return place_door.may(bucket, rate, most, now)
+}
+
+@export(nemi_fdg_door_full) fn door_full(bucket: place_door.PlaceBucket, rate, most: f64, now: u64) -> bool {
+	return place_door.full(bucket, rate, most, now)
+}
+
+@export(nemi_fdg_trip_start) fn trip_start(seed: u64) -> place_link.PlaceTrip {
+	return place_link.start(seed)
+}
+
+@export(nemi_fdg_trip_dial) fn trip_dial(trip: [place_link.PlaceTrip], now: u64) {
+	place_link.dial(trip, now)
+}
+
+@export(nemi_fdg_trip_lost) fn trip_lost(trip: [place_link.PlaceTrip], patience: place_link.PlacePatience, now: u64, status: int) {
+	place_link.lost(trip, patience, now, status)
+}
+
+@export(nemi_fdg_trip_look) fn trip_look(trip: [place_link.PlaceTrip], patience: place_link.PlacePatience, sight: place_link.PlaceSight, now: u64) -> int {
+	return place_link.look(trip, patience, sight, now)
+}
+
+@export(nemi_fdg_trip_suspend) fn trip_suspend(trip: [place_link.PlaceTrip], now: u64) {
+	place_link.suspend(trip, now)
+}
+
+@export(nemi_fdg_trip_resume) fn trip_resume(trip: [place_link.PlaceTrip], patience: place_link.PlacePatience, now: u64) -> bool {
+	return place_link.resume(trip, patience, now)
+}
+
+@export(nemi_fdg_trip_ping) fn trip_ping(trip: place_link.PlaceTrip) -> long {
+	return place_link.best_ping(trip)
+}
+
+@export(nemi_fdg_bot_start) fn bot_start(bot: [place_bot.PlaceBot]) {
+	place_bot.start(bot)
+}
+
+@export(nemi_fdg_bot_tick) fn bot_tick(bot: [place_bot.PlaceBot], turn: f32, there: bool) -> bool {
+	return place_bot.tick(bot, turn, there)
+}
+
+@export(nemi_fdg_bot_choose) fn bot_choose(bot: [place_bot.PlaceBot], bodies: int) -> int {
+	return place_bot.choose(bot, bodies)
+}
+
+@export(nemi_fdg_bot_think) fn bot_think(bot: [place_bot.PlaceBot], view: place_bot.PlaceBotView) -> place_bot.PlaceBotMove {
+	return place_bot.think(bot, view)
+}
+
+@export(nemi_fdg_screen_texts) fn screen_texts() -> [str] {
+	return actor_screen.texts()
+}
+
+@export(nemi_fdg_screen_over) fn screen_over(marks: [actor_screen.ScreenMark], hand: [actor_screen.ScreenHand], zone: [actor_screen.ScreenZone], feed: [actor_screen.ScreenEvent], crates: [f64], w, h, letters: f32) -> int {
+	return actor_screen.over(marks, hand, zone, feed, crates, w, h, letters)
+}
+
+@export(nemi_fdg_screen_panel) fn screen_panel(marks: [actor_screen.ScreenMark], from: [actor_screen.ScreenPanel], bag: [int]) -> int {
+	return actor_screen.panel(marks, from, bag)
+}
+
+@export(nemi_fdg_screen_wall) fn screen_wall(out: [actor_screen.ScreenWall], c: actor_screen.ScreenCircle, x, z, reach: f64) -> int {
+	return actor_screen.wall(out, c, x, z, reach)
+}
+
+@export(nemi_fdg_screen_feel) fn screen_feel(state: [actor_screen.ScreenFeel], shots, hits, life, reload: long, walks: bool, dt: f64) -> int {
+	return actor_screen.feel(state, shots, hits, life, reload, walks, dt)
+}
+
+@export(nemi_fdg_touch_names) fn touch_names() -> [str] {
+	return actor_touch.names()
+}
+
+@export(nemi_fdg_touch_spots) fn touch_spots(out: [actor_touch.TouchSpot], p: actor_touch.TouchPlayer) -> int {
+	return actor_touch.spots(out, p)
+}
+
+@export(nemi_fdg_duel_map) fn duel_map(players, ticks, kills: int) -> str {
+	return hero_duel.map(players, ticks, kills)
+}
+
+@export(nemi_fdg_duel_verdict) fn duel_verdict(f: [int], r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.verdict(f, r, tick)
+}
+
+@export(nemi_fdg_duel_steer) fn duel_steer(f: [int], said: long) {
+	hero_duel.steer(f, said)
+}
+
+@export(nemi_fdg_duel_home) fn duel_home(out: [real.Fix], i, n: int, size: long) {
+	hero_duel.home(out, i, n, size)
+}
+
+@export(nemi_fdg_duel_press) fn duel_press(at: [real.Fix], f: [int], said: long, r: hero_duel.DuelRules) {
+	hero_duel.press(at, f, said, r)
+}
+
+@export(nemi_fdg_duel_step) fn duel_step(at: [real.Fix], f: [int], shots: [real.Fix], g: [int], flying: int, r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.step(at, f, shots, g, flying, r, tick)
+}
+
+@export(nemi_fdg_duel_think) fn duel_think(t: [hero_duel.DuelThumbs], chance: [long], slot: int, now: u64, at: [real.Fix], f: [int]) -> int {
+	return hero_duel.think(t, chance, slot, now, at, f)
+}
+
+@export(nemi_fdg_duel_home_float) fn duel_home_float(out: [real.Float], i, n: int, size: long) {
+	hero_duel.home(out, i, n, size)
+}
+
+@export(nemi_fdg_duel_press_float) fn duel_press_float(at: [real.Float], f: [int], said: long, r: hero_duel.DuelRules) {
+	hero_duel.press(at, f, said, r)
+}
+
+@export(nemi_fdg_duel_step_float) fn duel_step_float(at: [real.Float], f: [int], shots: [real.Float], g: [int], flying: int, r: hero_duel.DuelRules, tick: long) -> int {
+	return hero_duel.step(at, f, shots, g, flying, r, tick)
+}
+
+@export(nemi_fdg_duel_think_float) fn duel_think_float(t: [hero_duel.DuelThumbs], chance: [long], slot: int, now: u64, at: [real.Float], f: [int]) -> int {
+	return hero_duel.think(t, chance, slot, now, at, f)
+}
+
+@export(nemi_fdg_battle_times) fn battle_times(ms, out: [f64]) {
+	battle_report.times(ms, out)
+}
+
+@export(nemi_fdg_battle_line) fn battle_line(n: [long], v: [f64]) -> str {
+	return battle_report.line(n, v)
+}
+
+@export(nemi_fdg_hands_names) fn hands_names() -> [str] {
+	return actor_hands.names()
+}
+
+@export(nemi_fdg_hands_press) fn hands_press(hands: [actor_hands.ActorHands], which: int) {
+	actor_hands.press(hands, which)
+}
+
+@export(nemi_fdg_hands_let_go) fn hands_let_go(hands: [actor_hands.ActorHands]) {
+	actor_hands.let_go(hands)
+}
+
+@export(nemi_fdg_hands_forget) fn hands_forget(hands: [actor_hands.ActorHands]) {
+	actor_hands.forget(hands)
+}
+
+@export(nemi_fdg_hands_say) fn hands_say(hands: actor_hands.ActorHands, right, ahead: f32, melee, moves: bool) -> actor_hands.ActorSaid {
+	return actor_hands.say(hands, right, ahead, melee, moves)
+}
+
+@export(nemi_fdg_pad_kind) fn pad_kind(what: str) -> int {
+	return pad_cursor.kind_of(what)
+}
+
+@export(nemi_fdg_pad_frame) fn pad_frame(hand: [pad_cursor.PadHand], since: [f32], r: pad_cursor.PadRules, s: pad_cursor.PadSticks, dt, w, h: f32, things: [f32], kinds, pairs: [int], out: [pad_cursor.PadSaid]) -> pad_cursor.PadPan {
+	return pad_cursor.frame(hand, since, r, s, dt, w, h, things, kinds, pairs, out)
+}
+
+@export(nemi_fdg_match_file_name) fn match_file_name(s: str) -> bool {
+	return match_file.is_name(s)
+}
+
+@export(nemi_fdg_match_file_kind) fn match_file_kind(stem, ending: str, record: bool) -> int {
+	return match_file.kind_of(stem, ending, record)
+}
+
+@export(nemi_fdg_match_file_head) fn match_file_head(map, setup: str, seed, content: u64, record: bool, body: int) -> [u8] {
+	return match_file.head(map, setup, seed, content, record, body)
+}
+
+@export(nemi_fdg_match_file_places) fn match_file_places(from: [u8], record: bool, players: [int]) -> match_file.MatchPlaces {
+	return match_file.places(from, record, players)
+}
+
+@export(nemi_fdg_pulse_route) fn pulse_route_read(s: str, frames: [u64], views: [f32], sizes: [int]) -> str {
+	return pulse_route.read(s, frames, views, sizes)
+}
+
+@export(nemi_fdg_city_chance) fn city_chance(seed: u64, who: int) -> long { return city_load.chance(seed, who) }
+@export(nemi_fdg_city_wander) fn city_wander(thumb: [city_load.CityThumb], now: u64) -> bool { return city_load.wander(thumb, now) }
+@export(nemi_fdg_city_times) fn city_times(ms, out: [f64]) { city_load.times(ms, out) }
+@export(nemi_fdg_city_run) fn city_run(replicate: str, n: [long], v: [f64]) -> str { return city_load.run(replicate, n, v) }
+@export(nemi_fdg_city_top) fn city_top(names: [str], counts: [long], sent: long) -> str { return city_load.top(names, counts, sent) }
+@export(nemi_fdg_city_state) fn city_state(n: [long], v: [f64]) -> str { return city_load.state(n, v) }
+@export(nemi_fdg_city_far) fn city_far(n: [long]) -> str { return city_load.far(n) }
+
+@export(nemi_fdg_place_opening) fn place_opening(n: [int], tickets, plain: bool) -> str { return place_report.opening(n, tickets, plain) }
+@export(nemi_fdg_place_state) fn place_state(n: [long], v: [f64]) -> str { return place_report.state(n, v) }
+@export(nemi_fdg_place_bots) fn place_bots(what: str, n: [long], v: [f64]) -> str { return place_report.bots(what, n, v) }
+@export(nemi_fdg_place_load) fn place_load(n: [long], v: [f64], same: bool) -> str { return place_report.load(n, v, same) }
+
+@export(nemi_fdg_match_ways) fn match_ways(name: str, n: [long], v: [f64]) -> str { return headless_report.ways(name, n, v) }
+@export(nemi_fdg_match_solver) fn match_solver(name: str, n: [long], v: [f64]) -> str { return headless_report.solver(name, n, v) }
+@export(nemi_fdg_match_row) fn match_row(ratio: f64) -> int { return headless_report.row(ratio) }
+@export(nemi_fdg_match_rows) fn match_rows(n: [long], v: [f64]) -> str { return headless_report.rows(n, v) }
+@export(nemi_fdg_match_profile) fn match_profile(names: [str], ns: [long], ticks: long) -> str { return headless_report.profile(names, ns, ticks) }
+@export(nemi_fdg_match_group) fn match_group(kind: str, planet: bool, n: [long], ms: f64) -> str { return headless_report.group(kind, planet, n, ms) }
+@export(nemi_fdg_match_player) fn match_player(name: str, n: [long], resources: [str]) -> str { return headless_report.player(name, n, resources) }
+
+@export(nemi_fdg_card_pages) fn card_pages(used: [str], wanted: str) -> [str] { return client_card.pages(used, wanted) }
+@export(nemi_fdg_card_name) fn card_name(page: str) -> str { return client_card.name(page) }
+@export(nemi_fdg_card_back) fn card_back(page: str) -> str { return client_card.back(page) }
+@export(nemi_fdg_card_cells) fn card_cells(columns: int, at: [int]) -> [int] { return client_card.cells(columns, at) }
+@export(nemi_fdg_card_cell) fn card_cell(column, row, columns: int) -> str { return client_card.cell_style(column, row, columns) }
+@export(nemi_fdg_card_size) fn card_size(rows: int) -> str { return client_card.card_style(rows) }
+
+@export(nemi_fdg_mark_frame) fn mark_frame(x0, y0, x1, y1, k: f32) -> str { return client_marks.frame(x0, y0, x1, y1, k) }
+@export(nemi_fdg_mark_counter) fn mark_counter(x, y, k: f32) -> str { return client_marks.counter(x, y, k) }
+@export(nemi_fdg_mark_button) fn mark_button(x, y, wide, high, k: f32) -> str { return client_marks.button(x, y, wide, high, k) }
+@export(nemi_fdg_mark_flag) fn mark_flag(x, y, k: f32, colour: vec3) -> [str] { return client_marks.flag(x, y, k, colour) }
+@export(nemi_fdg_mark_strokes) fn mark_strokes(rows: [f32], k: f32, colour: vec3) -> [str] { return client_marks.strokes(rows, k, colour) }
+@export(nemi_fdg_mark_ring) fn mark_ring(x, y, k: f32, goes: bool) -> str { return client_marks.ring(x, y, k, goes) }
+@export(nemi_fdg_mark_sent) fn mark_sent(x, y, wide, high, k: f32, valid, good: bool) -> str { return client_marks.sent(x, y, wide, high, k, valid, good) }
+@export(nemi_fdg_mark_line) fn mark_line(x0, y0, x1, y1, k: f32) -> str { return client_marks.line(x0, y0, x1, y1, k) }
+@export(nemi_fdg_mark_hint) fn mark_hint(x, y, wide, high, k, below: f32, still: bool) -> str { return client_marks.hint(x, y, wide, high, k, below, still) }
+
+fn _scene(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc { return game_rows.Doc { text: texts, plain: texts, rows: spots } }
+@export(nemi_fdg_place_settings) fn place_settings(texts: [u8], spots: [game_data.TextSpot]) -> [f32]! { return place_config.read(_scene(texts, spots)) }
+@export(nemi_fdg_place_delivery) fn place_delivery(texts: [u8], spots: [game_data.TextSpot], ticks: int) -> [int]! {
+	return place_config.delivery(_scene(texts, spots), ticks)
+}
+
+@export(nemi_fdg_city_deals) fn city_deals_at(kind, business: str, door: city_deals.DealDoor, wares: [city_deals.DealWare], names: [str], deals: [city_deals.Deal]) -> [str] {
+	return city_deals.choices(kind, business, door, wares, names, deals)
+}
+@export(nemi_fdg_city_door) fn city_door(far: [long], reach: long) -> int { return city_deals.nearest(far, reach) }
+
+@export(nemi_fdg_zip_pack) fn zip_pack(names: [str], files: [u8], sizes: [int]) -> [u8] { return zip_store.pack(names, files, sizes) }
+
+@export(nemi_fdg_lobby_install) fn lobby_install(file: str, key: [u64]) -> [str] { return lobby.install(file, key) }
+@export(nemi_fdg_lobby_installed) fn lobby_installed(key: u64, name, address: str) -> str { return lobby.installed(key, name, address) }
+@export(nemi_fdg_lobby_clock) fn lobby_clock(seconds: long) -> str { return lobby.clock(seconds) }
+@export(nemi_fdg_lobby_queue) fn lobby_queue(told: int, in_match: bool) -> int { return lobby.queue_state(told, in_match) }
+@export(nemi_fdg_lobby_note) fn lobby_note(state: int, own: bool) -> str { return lobby.queue_note(state, own) }
+@export(nemi_fdg_lobby_doors) fn lobby_doors(phase, taken, seats: int, same: bool) -> int { return lobby.room_doors(phase, taken, seats, same) }
+@export(nemi_fdg_lobby_seats) fn lobby_seats(r: lobby.LobbyRoom, i_host: bool, all: [lobby.LobbySeat], out: [int]) -> [str] {
+	return lobby.seats(r, i_host, all, out)
+}
+
+@export(nemi_fdg_load_reach) fn load_reach(streaming, wide, high: f32) -> f32 { return load_plan.reach(streaming, wide, high) }
+@export(nemi_fdg_load_far) fn load_far(x, z, reach: f32) -> f32 { return load_plan.far(x, z, reach) }
+@export(nemi_fdg_load_marks) fn load_marks(things: [load_plan.LoadThing], kinds: [load_plan.LoadKind], at: vec2, first, seen: f32, planet: bool, out: [int]) {
+	load_plan.marks(things, kinds, at, first, seen, planet, out)
+}
+@export(nemi_fdg_load_tasks) fn load_tasks(marks: [int], kinds: [load_plan.LoadKind], first: f32, planet, warm: bool, out: [int]) {
+	load_plan.tasks(marks, kinds, first, planet, warm, out)
+}
+@export(nemi_fdg_load_nearest) fn load_nearest(things: [load_plan.LoadThing], kinds: [load_plan.LoadKind], at: vec2, waiting: [int]) -> int {
+	return load_plan.nearest(things, kinds, at, waiting)
+}
+@export(nemi_fdg_load_warmup) fn load_warmup(word: str, other: int) -> int { return load_plan.warmup(word, other) }
+@export(nemi_fdg_load_progress) fn load_progress(done, part: f32, all: int, ready: bool) -> f32 { return load_plan.progress(done, part, all, ready) }
+
+@export(nemi_fdg_ecology_page) fn ecology_page_of(grounds: [ecology_page.EcologyGround], trees: [ecology_page.EcologyTree]) -> str {
+	return ecology_page.page(grounds, trees)
+}
+
+// The languages of a project. "need" and the files that the host has to read first (a name that ends in '/' is a folder), or "wrong" and
+// the message, or "done", the answer as JSON, then path and text of each file to write.
+@export(nemi_fdg_language_answer) fn language_answer(what, with, dir, assets: str, paths, texts: [str], found: [u8]) -> [str] {
+	let files = project_texts.files_of(paths, texts, found)
+	let write: [str] = []
+	let got = language_answers.answer(what, game_data.parse(with)??game_data.nothing(), dir, assets, files, write)
+	if len(files.wanted)>0 { return _then(["need"], files.wanted) }
+	return match got {
+		ok(x) => _then(["done", game_data.write(x)], write)
+		err(e) => ["wrong", e]
+	}
+}
+
+fn _then(out, more: [str]) -> [str] {
+	for x in more { push(out, x) }
+	return out
+}
+
+// The program nemi_i18n: "need" as above, or "done", its exit code, what it says and what goes to the error output, then the files.
+@export(nemi_fdg_language_tool) fn language_tool(args: [str], assets: str, paths, texts: [str], found: [u8]) -> [str] {
+	let files = project_texts.files_of(paths, texts, found)
+	let said = i18n_tool.run(args, assets, files)
+	if len(files.wanted)>0 { return _then(["need"], files.wanted) }
+	return _then(["done", str(said.code), join(said.out, ""), join(said.notes, "")], said.write)
+}
+
+// The texts of a running game, to be made and called in a memory of its own.
+@export(nemi_fdg_game_texts) fn game_texts_of(tell: fn(str)) -> fn(game_texts.TextsDo, str, str, long) -> long {
+	let t = game_texts.nothing()
+	return (what, a, b, n) => game_texts.operate(t, what, a, b, n, tell)
+}
+@export(nemi_fdg_language_best) fn language_best(wishes, available: [str], otherwise: str) -> str = game_texts.best(wishes, available, otherwise)
+@export(nemi_fdg_language_tags) fn language_tags(raw: [str]) -> [str] = game_texts.tags(raw)
+@export(nemi_fdg_language_offered) fn language_offered(source: str, languages: [str]) -> [str] = game_texts.offered(source, languages)
+@export(nemi_fdg_language_chosen) fn language_chosen(source: str, available: [str], saved: str, system: [str]) -> str {
+	return game_texts.chosen(source, available, saved, system)
+}
+@export(nemi_fdg_language_fonts) fn language_fonts(list: str) -> [str] = game_texts.fonts(list)
+@export(nemi_fdg_language_files) fn language_files(chain, folders: [str]) -> [str] = game_texts.files(chain, folders)
+
+// Mechanics that a game turns on: their settings, bags, places to build, picks, zones (engine/gameplay, engine/strategy).
+@export(nemi_fdg_gameplay_settings) fn gameplay_settings_read(text: str, row: [long]) -> [str] { return gameplay_settings.read(text, row) }
+
+@export(nemi_fdg_bag_check) fn bag_check(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind]) -> bag_rules.BagSaid {
+	return bag_rules.check(items, limits, kinds)
+}
+// Each gives the new bag (`bag_move`: both, one after the other) and puts its answer into said[0]; with a no the bag is not to be used.
+@export(nemi_fdg_bag_add) fn bag_add(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], thing: bag_rules.BagStack, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.add(next, limits, kinds, thing)
+	return next
+}
+@export(nemi_fdg_bag_remove) fn bag_remove(items: [bag_rules.BagStack], thing: bag_rules.BagStack, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.remove_from(next, thing)
+	return next
+}
+@export(nemi_fdg_bag_move) fn bag_move(from, to: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], thing: bag_rules.BagStack, said: [bag_rules.BagSaid], left: [int]) -> [bag_rules.BagStack] {
+	let a = copy(from)
+	let b = copy(to)
+	said[0] = bag_rules.move(a, b, limits, kinds, thing)
+	left[0] = len(a)
+	for x in b { push(a, x) }
+	return a
+}
+@export(nemi_fdg_bag_craft) fn bag_craft(items: [bag_rules.BagStack], limits: bag_rules.BagLimits, kinds: [bag_rules.BagKind], takes, gives: [bag_rules.BagStack], said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.craft(next, limits, kinds, takes, gives)
+	return next
+}
+@export(nemi_fdg_bag_wear) fn bag_wear(items: [bag_rules.BagStack], worn: [int], kinds: [bag_rules.BagKind], id: long, place: int, said: [bag_rules.BagSaid]) -> [bag_rules.BagStack] {
+	let next = copy(items)
+	said[0] = bag_rules.wear(next, worn, kinds, id, place)
+	return next
+}
+@export(nemi_fdg_bag_can_wear) fn bag_can_wear(places: u64, place: int) -> bool { return bag_rules.can_wear(places, place) }
+
+@export(nemi_fdg_grid_cell) fn grid_cell(world, size: long) -> place_grid.GridCell { return place_grid.cell(world, size) }
+@export(nemi_fdg_grid_corner) fn grid_corner(cell, size: long) -> place_grid.GridCell { return place_grid.corner(cell, size) }
+@export(nemi_fdg_grid_check) fn grid_check(h: place_grid.GridHouse, look: fn(long, long), seen: [long]) -> place_grid.GridSaid { return place_grid.check(h, look, seen) }
+@export(nemi_fdg_reason_key) fn reason_key(reason: int) -> str { return place_grid.reason_key(reason) }
+
+@export(nemi_fdg_pick_meant) fn pick_meant(bindings: [picks.PickBinding], key: picks.PickKey) -> int { return picks.meant(bindings, key) }
+@export(nemi_fdg_pick_past_still) fn pick_past_still(value, still: long) -> long { return picks.past_still(value, still) }
+@export(nemi_fdg_pick_drags) fn pick_drags(from_x, from_y, x, y: int, slack: long) -> bool { return picks.drags(from_x, from_y, x, y, slack) }
+@export(nemi_fdg_picked) fn picked_after(now, more: [long], mode: int) -> [long] { return picks.picked(now, more, mode) }
+
+@export(nemi_fdg_touch_frame) fn touch_frame(
+	sticks: [touch_screen.TouchStick], buttons: [touch_screen.TouchButton], times: [f32], tracks: [touch_screen.TouchTrack], counts: [int], marks: [u8], now: [f32],
+	fingers: [touch_screen.ScreenFinger], seconds: f32, ways: [touch_screen.TouchWay], presses: [touch_screen.TouchPress], made: [touch_screen.TouchGesture]
+) -> int {
+	let l = touch_screen.TouchLayout { sticks, buttons, double_tap: times[0], long_press: times[1], swipe: times[2], slop: times[3] }
+	return touch_screen.frame(l, tracks, counts, marks, now, fingers, seconds, ways, presses, made)
+}
+@export(nemi_fdg_access_seen) fn access_seen(c: player_access.AccessColour, sight: int) -> player_access.AccessColour { return player_access.seen(c, player_access.sight_of(sight)) }
+@export(nemi_fdg_access_helped) fn access_helped(c: player_access.AccessColour, sight: int, help: f32) -> player_access.AccessColour {
+	return player_access.helped(c, player_access.sight_of(sight), help)
+}
+@export(nemi_fdg_access_wrong) fn access_wrong(numbers: [f32], actions: [str], counts: [int], keys: [str]) -> str {
+	return player_access.wrong(player_access.of_host(numbers, actions, counts, keys))??""
+}
+// Pairs of a key and an action; those of one key follow each other.
+@export(nemi_fdg_access_conflicts) fn access_conflicts(numbers: [f32], actions: [str], counts: [int], keys: [str]) -> [str] {
+	let out: [str] = []
+	for c in player_access.conflicts(player_access.of_host(numbers, actions, counts, keys)) {
+		for a in c.actions {
+			push(out, c.key)
+			push(out, a)
+		}
+	}
+	return out
+}
+@export(nemi_fdg_access_binds) fn access_binds(action, key: str, place, count: int) -> bool { return player_access.binds(action, key, place, count) }
+@export(nemi_fdg_access_flashes) fn access_flashes(less_motion: bool, flashes: f32) -> f32 { return player_access.flashes_left(less_motion, flashes) }
+
+@export(nemi_fdg_zones_fit) fn zones_fit(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor]) -> bool { return zone_graph.fits(zones, doors) }
+@export(nemi_fdg_zones_state_fits) fn zones_state_fits(s: [int]) -> bool { return zone_graph.state_fits(s) }
+@export(nemi_fdg_zones_belong) fn zones_belong(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int]) -> bool { return zone_graph.belongs(zones, doors, s) }
+@export(nemi_fdg_zones_begin) fn zones_begin(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], start, abilities: int) -> [int] { return zone_graph.begin(zones, doors, start, abilities) }
+@export(nemi_fdg_zones_move) fn zones_move(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int], to: int) -> [int] { return zone_graph.move(zones, doors, s, to) }
+@export(nemi_fdg_zones_respawn) fn zones_respawn(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int]) -> [int] { return zone_graph.respawn(zones, doors, s) }
+@export(nemi_fdg_zones_prove) fn zones_prove(zones: [zone_graph.ZoneRoom], doors: [zone_graph.ZoneDoor], s: [int], respawns: bool, budget: long) -> [int] {
+	return zone_graph.prove(zones, doors, s, respawns, budget)
+}
+
+// The report of the check for dead ends. `n` and `names` hold what softlock_report.look_of reads.
+@export(nemi_fdg_softlock_report) fn softlock_report_of(n: [long], names: [str], verdict: str, place: fn(int, int) -> f64) -> str {
+	return game_data.write(softlock_report.report(softlock_report.look_of(n, names), verdict, place))
+}
+// The picture of a finding: its colours, then sides[0] is its width and sides[1] its height.
+@export(nemi_fdg_softlock_picture) fn softlock_picture(n: [long], names: [str], walkable: [u8], finding, size: int, sides: [int]) -> [u8] {
+	let p = softlock_report.picture(softlock_report.look_of(n, names), walkable, finding, size)
+	sides[0] = p.wide
+	sides[1] = p.high
+	return p.px
+}

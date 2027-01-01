@@ -1,16 +1,18 @@
 # Terra plants: from a forest to a leaf
 
 One generator makes a plant for every distance. The outline of a leaf and its surface are functions
-(`TerraWeaveLeafForm.h`), so a card, a mesh and a close-up show the same leaf and approach only adds detail.
+(`engine/fledge/leaf.fdg`), so a card, a mesh and a close-up show the same leaf and approach only adds detail.
 
 | Header (`engine/world/`) | What it does |
 | --- | --- |
-| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species |
+| `TerraWeaveArborGrowth.h`, `TerraWeaveArborForms.h` | growth towards light, whorls, bushes; integers only; species. The growth is `engine/fledge/trees.fdg` |
 | `TerraWeaveArborGrowthMesh.h` | wood, sprig places with crown light, three levels |
 | `TerraWeaveLeafForm.h`, `TerraWeaveLeafSprig.h`, `TerraWeaveSprigAtlas.h` | leaf, shoot, pictures of the shoot |
 | `TerraWeaveGrassTuft.h` | grass, sedge, flowers as geometry, no alpha |
 | `TerraWeavePlantMacro.h` | sprigs with real leaves, skins, repeating micro relief of leaf and bark |
 | `TerraWeavePlantImpostor.h` | pictures from a dome of directions; also measures cover and light of a level |
+
+These headers hold the types; the work is done in `engine/fledge/` (table in `docs/fledge/world.md`).
 
 Presentation only: nothing here is authoritative. Growth is deterministic, meshes use floats.
 
@@ -58,10 +60,10 @@ is meant for trees with coloured leaf textures. One forest has one phenology, so
 
 ## Export
 
-`tools/terrain/plants.cpp` writes GLB. It needs no engine library:
+`tools/terrain/plant_files.fdg` writes GLB. It needs the Fledge compiler (`FLEDGE`) and no build of the engine:
 
 ```
-clang++ -std=c++20 -O2 -I. tools/terrain/plants.cpp -o plants -pthread
+python3 tools/fledge/run.py --release plants tools/terrain/plant_files.fdg
 ./plants --out OUT --species oak,spruce --pack trees --materials VEGETATION_TEXTURES
 ./plants --out OUT --tufts fescue,sedge --pack meadow
 ./plants --out OUT --species oak --levels macro --atlas 1536

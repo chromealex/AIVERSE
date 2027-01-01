@@ -1,0 +1,175 @@
+// Pictures of what covers a map: who owns it, painted cells and their shore (engine/view/game/GamePaintLayers.cpp). RGBA, a row after another.
+//
+// GPU-TWIN: exempt. The pictures change only where the map does; the smoothing goes on for a fraction of a second.
+use math
+
+extern fn llroundf(x: f32) -> long
+
+const _START: u64 = 0xcbf29ce484222325 // FNV-1a, a word at a time
+const _SLANT: f32 = 1.414214
+
+fn _mark(key: u64, x: long) -> u64 = unchecked((key^u64(x))*u64(0x100000001b3))
+
+// Cells with a number each: its colour from `palette` (RGBA) and the number, `fine` points for a side of a cell.
+fn cells(numbers, palette: [u8], across, down, fine: int, out: [u8]) {
+	let wide = across*fine
+	for y in 0..down*fine {
+		for x in 0..wide {
+			let c = int(numbers[y/fine*across+x/fine])
+			let to = (y*wide+x)*4
+			out[to] = palette[c*4]
+			out[to+1] = palette[c*4+1]
+			out[to+2] = palette[c*4+2]
+			out[to+3] = c
+		}
+	}
+}
+
+// Changes with the points that have the number `sea`.
+fn shore_mark(picture: [u8], sea: int) -> u64 {
+	var key = _START
+	for i in 0..len(picture)/4 { key = _mark(key, int(picture[i*4+3])==sea ? 1 : 0) }
+	return key
+}
+
+// How far each point is from the shore, 0.5+d/64: below a half on land.
+fn shore(picture: [u8], sea, w, h: int, out: [u8]) {
+	let count = w*h
+	let wet = array(count, false)
+	for i in 0..count { wet[i] = int(picture[i*4+3])==sea }
+	let far = array(count, f32(32.0))
+	for y in 0..h {
+		for x in 0..w {
+			let i = y*w+x
+			let s = wet[i]
+			if x>0&&wet[i-1]!=s||x+1<w&&wet[i+1]!=s||y>0&&wet[i-w]!=s||y+1<h&&wet[i+w]!=s { far[i] = 0.5 }
+		}
+	}
+	for y in 0..h { for x in 0..w { _nearer(far, w, h, x, y, 1) } }
+	for y in 0..h { for x in 0..w { _nearer(far, w, h, w-1-x, h-1-y, -1) } }
+	for i in 0..count { if !wet[i] { far[i] = -far[i] } }
+	for y in 0..h {
+		let above = max(y-1, 0)*w
+		let row = y*w
+		let below = min(y+1, h-1)*w
+		for x in 0..w {
+			let a = max(x-1, 0)
+			let b = min(x+1, w-1)
+			// Steps of the edge are smoothed with 1 2 1.
+			var v = far[above+a]*1.0/16.0
+			v += far[above+x]*2.0/16.0
+			v += far[above+b]*1.0/16.0
+			v += far[row+a]*2.0/16.0
+			v += far[row+x]*4.0/16.0
+			v += far[row+b]*2.0/16.0
+			v += far[below+a]*1.0/16.0
+			v += far[below+x]*2.0/16.0
+			v += far[below+b]*1.0/16.0
+			let grey = int(llroundf(min(max(0.5+v/64.0, 0.0), 1.0)*255.0))
+			let to = (row+x)*4
+			out[to] = grey
+			out[to+1] = grey
+			out[to+2] = grey
+			out[to+3] = 255
+		}
+	}
+}
+
+fn _nearer(far: [f32], w, h, x, y, step: int) {
+	let i = y*w+x
+	var v = far[i]
+	let px = x-step
+	let py = y-step
+	if px>=0&&px<w { v = min(v, far[y*w+px]+1.0) }
+	if py>=0&&py<h {
+		v = min(v, far[py*w+x]+1.0)
+		if x>0 { v = min(v, far[py*w+x-1]+_SLANT) }
+		if x+1<w { v = min(v, far[py*w+x+1]+_SLANT) }
+	}
+	far[i] = v
+}
+
+// The owners that a player knows of: those of cells in sight are new. `sight` is 2 there; empty: all is in sight.
+fn known(memory, owners, sight: [u8], all: bool) -> bool {
+	var changed = false
+	for i in 0..len(memory) {
+		if !all&&(i>=len(sight)||sight[i]!=2) { continue }
+		let owner = i<len(owners) ? int(owners[i]) : 0
+		if owner!=int(memory[i]) {
+			memory[i] = owner
+			changed = true
+		}
+	}
+	return changed
+}
+
+// The land of `owner` with soft edges: what `value` goes to.
+fn land(memory: [u8], w, h, owner: int, target: [f32]) {
+	for y in 0..h {
+		for x in 0..w {
+			var sum: f32 = 0.0
+			for dy in -1..2 {
+				for dx in -1..2 {
+					let a = x+dx
+					let b = y+dy
+					if a>=0&&b>=0&&a<w&&b<h&&int(memory[b*w+a])==owner { sum += f32((dx==0 ? 2 : 1)*(dy==0 ? 2 : 1))/16.0 }
+				}
+			}
+			target[y*w+x] = 0.5*sum+0.5*(int(memory[y*w+x])==owner ? f32(1.0) : f32(0.0))
+		}
+	}
+}
+
+// Goes on by `most` at each point. The rectangle that changed: its first and last column and row; the last before the first: nothing.
+fn fade(value, target: [f32], most: f32, w, h: int, picture: [u8]) -> ivec4 {
+	var x0 = w
+	var y0 = h
+	var x1 = -1
+	var y1 = -1
+	for y in 0..h {
+		for x in 0..w {
+			let i = y*w+x
+			let v = value[i]+min(max(target[i]-value[i], -most), most)
+			value[i] = v
+			let a = int(min(max(v*255.0, 0.0), 255.0)+0.5)
+			if a==int(picture[i*4+3]) { continue }
+			picture[i*4+3] = a
+			x0 = min(x0, x)
+			y0 = min(y0, y)
+			x1 = max(x1, x)
+			y1 = max(y1, y)
+		}
+	}
+	return ivec4(x0, y0, x1, y1)
+}
+
+// Changes with the kinds of the cells and with what is seen at all.
+fn ground_mark(kinds: [u8], sight: [u8], all: bool) -> u64 {
+	var key = _START
+	for i in 0..len(kinds) { key = _mark(key, long(kinds[i])|(all||i<len(sight)&&sight[i]>0 ? 256 : 0)) }
+	return key
+}
+
+test "a shore" {
+	let numbers: [u8] = [3, 3, 3, 1]
+	let palette: [u8] = array(16, 9)
+	let picture: [u8] = array(4*4*4, 0)
+	cells(numbers, palette, 2, 2, 2, picture)
+	assert picture[3]==3&&picture[15*4+3]==1&&picture[0]==9
+	let out: [u8] = array(4*4*4, 0)
+	shore(picture, 1, 4, 4, out)
+	assert out[15*4]>127&&out[0]<127&&out[3]==255&&shore_mark(picture, 1)!=shore_mark(picture, 3)
+}
+
+test "land fades in" {
+	let memory: [u8] = array(9, 0)
+	let owners: [u8] = [0, 0, 0, 0, 2, 0, 0, 0, 0]
+	assert known(memory, owners, [], true)&&!known(memory, owners, [], true)
+	let target = array(9, f32(0.0))
+	let value = array(9, f32(0.0))
+	let picture: [u8] = array(36, 0)
+	land(memory, 3, 3, 2, target)
+	assert target[4]==0.625&&target[0]==0.03125
+	let r = fade(value, target, 0.5, 3, 3, picture)
+	assert r.x==0&&r.w==2&&picture[4*4+3]==128
+}

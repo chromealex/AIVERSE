@@ -50,9 +50,9 @@ ACRONYM = re.compile(r"\b(?:RTS|FPS|MOBA|RPG|MMORPG)\b")
 FRAME_RATE = re.compile(r"frame|timing|wall time|CPU/FPS|target FPS|FPS or memory|FPS performance|FPS estimate|"
                         r"FPS guarantee|limit FPS|instance FPS|Flipbook FPS|Animation FPS|FPS timing|\d ?FPS", re.I)
 FORMAT_READERS = {
-    "engine/render/Model.h", "engine/render/Model.cpp", "engine/render/ModelMdx.cpp", "engine/render/ModelMdxData.h",
-    "engine/render/ModelMdl.cpp", "engine/render/Model3do.cpp", "engine/render/ModelW3d.cpp", "engine/render/ModelVox.cpp",
-    "engine/render/ImageBlp.cpp", "engine/render/ImageDds.cpp", "engine/render/ModelBsp.cpp", "engine/render/BspShaderImages.h",
+    "engine/render/Model.h", "engine/render/Model.cpp",
+   
+    "engine/render/fledge/TextureFiles.cpp",
     "engine/render/BspVisibility.h", "engine/render/TextureBcGpu.h",
 }
 

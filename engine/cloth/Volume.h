@@ -26,8 +26,7 @@ struct VolumeRun {
     std::vector<std::array<unsigned,4>> tetrahedra;
     std::vector<VolumeFrame> frames;
 };
-using SphereCorrection=Vec(*)(Vec position,Probe sphere);
-// One tick per probe, 120 Hz. A supplied device must run the compute path or throw.
-VolumeRun simulateVolume(const Lattice&,std::span<const Probe>,SphereCorrection,gfx::Device* device=nullptr,
-                         std::span<const Vec> initial={});
+// One tick per probe, 120 Hz. A supplied device must run the compute path or throw. The rules are engine/fledge/volume.fdg,
+// on the device engine/compute/shaders/volume.fdg.
+VolumeRun simulateVolume(const Lattice&,std::span<const Probe>,gfx::Device* device=nullptr,std::span<const Vec> initial={});
 }

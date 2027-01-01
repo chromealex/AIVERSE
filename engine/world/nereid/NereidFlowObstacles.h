@@ -4,7 +4,7 @@
 // only after NEREID has selected the water body and applied mouth policies.
 // Fixed-point, stable entity ordering, no GPU/Box3D or second water solver.
 #pragma once
-#include "NereidWater.h"
+#include "NereidGeometry.h"
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <array>
@@ -51,35 +51,13 @@ inline Vec3 deflectNereidFlow(
         Vec3 sampleAt,uint64_t stableEntityId=0) {
     if(!obstruction.enabled || !validWaterFlowObstruction(obstruction))
         return incoming;
-    const Real dx=sampleAt.x-obstruction.center.x;
-    const Real dz=sampleAt.z-obstruction.center.y;
-    const Real offset=fxMax(fxAbs(dx),fxAbs(dz));
-    if(offset>=obstruction.radius)return incoming;
-    const Real influence=(obstruction.radius-offset)/obstruction.radius;
-    const Real slowing=Real::fromRatio(
-        1000u-obstruction.permeabilityPermille,1000)*influence;
-    if(slowing<=0_fx)return incoming;
-    const Real cross=incoming.x*dz-incoming.z*dx;
     // A generated sourceKey is preserved across ECS entity recycling and
     // copied into the visual-scene snapshot. Manual obstacles fall back to
     // the authoritative generation-safe ECS entity ID.
-    const uint64_t tieId=obstruction.sourceKey ?
-        obstruction.sourceKey:stableEntityId;
-    const bool positive=cross>0_fx ||
-        (cross==0_fx && (tieId&1u));
-    const Real side=positive?1_fx:-1_fx;
-    const Real diversion=Real::fromRatio(
-        obstruction.deflectionPermille,1000)*slowing;
-    // Rotate a bounded fraction of the removed forward component sideways,
-    // instead of magically increasing current energy at the blockage.
-    const Real remain=1_fx-slowing;
-    return {
-        fxClamp(incoming.x*remain-incoming.z*diversion*side,
-                -1000_fx,1000_fx),
-        incoming.y,
-        fxClamp(incoming.z*remain+incoming.x*diversion*side,
-                -1000_fx,1000_fx)
-    };
+    const Real at[]={obstruction.center.x,obstruction.center.y,obstruction.radius};
+    WaterMath::deflect(incoming,at,obstruction.permeabilityPermille,obstruction.deflectionPermille,
+        obstruction.sourceKey?obstruction.sourceKey:stableEntityId,sampleAt.x,sampleAt.z);
+    return incoming;
 }
 
 inline void applyNereidFlowObstructions(

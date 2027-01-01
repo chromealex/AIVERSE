@@ -21,14 +21,8 @@ struct CavePlanetSurfacePatch {
     std::vector<world::Triangle> bodyTriangles;
     std::vector<CavePlanetSurfaceCell> cells;
 };
-inline world::Triangle projectPlanetSurfaceTriangle(const CavePlanetFrame& frame,
-        const world::Triangle& bodyLocal){
-    world::Triangle t{frame.fromBody(bodyLocal.a),frame.fromBody(bodyLocal.b),frame.fromBody(bodyLocal.c)};
-    const auto n=fxCross(t.b-t.a,t.c-t.a);
-    if(n.y<=Real{}||!world::SpatialWorld::validTriangle(t))
-        throw std::invalid_argument("Caverns planetary surface is not an upward chart heightfield");
-    return t;
-}
+// Triangles of the body in the chart of a frame; all have to look up there.
+std::vector<world::Triangle> projectPlanetSurface(const CavePlanetFrame& frame,std::span<const world::Triangle> bodyLocal);
 inline CavePlanetSurfacePatch captureCavePlanetSurface(const CavePlanetFrame& frame,
         std::span<const CavePlanetSurfaceCell> cells,uint64_t surfaceRevision){
     if(!surfaceRevision||cells.empty()||cells.size()>32767)
@@ -37,7 +31,6 @@ inline CavePlanetSurfacePatch captureCavePlanetSurface(const CavePlanetFrame& fr
     const auto n=s.bodies[size_t(body)].faceSize;
     std::set<std::tuple<int,int,int>> unique;
     CavePlanetSurfacePatch out;out.surfaceRevision=surfaceRevision;out.anchor=frame.anchor();
-    out.chartTriangles.reserve(cells.size()*2);
     out.bodyTriangles.reserve(cells.size()*2);
     out.cells.reserve(cells.size());
     for(const auto& cell:cells){
@@ -52,33 +45,17 @@ inline CavePlanetSurfacePatch captureCavePlanetSurface(const CavePlanetFrame& fr
         // outward explicitly (all faces must work, including negative Y).
         const auto append=[&](world::Triangle t){
             if(fxCross(t.b-t.a,t.c-t.a).dot(t.a)<Real{})std::swap(t.b,t.c);
-            out.chartTriangles.push_back(projectPlanetSurfaceTriangle(frame,t));
             out.bodyTriangles.push_back(t);
         };
         append({a,c,b});append({a,d,c});
         out.cells.push_back(cell);
     }
+    out.chartTriangles=projectPlanetSurface(frame,out.bodyTriangles);
     return out;
 }
 // Sample the selected actual triangle planes, not Surface::heightAt's
 // bilinear interpolation. Return no value for missing/ambiguous coverage.
-inline std::optional<Real> cavePlanetChartHeight(const CavePlanetSurfacePatch& patch,Real x,Real z){
-    std::optional<Real> hit;
-    const Vec3 p{x,{},z};
-    const auto cross2=[](Vec3 a,Vec3 b){return a.x*b.z-a.z*b.x;};
-    for(const auto& t:patch.chartTriangles){
-        const auto u=t.b-t.a,v=t.c-t.a,w=p-t.a;
-        const auto det=cross2(u,v);
-        if(det==Real{})continue;
-        const auto un=cross2(w,v),vn=cross2(u,w);
-        if(det<Real{}?(un>Real{}||vn>Real{}||un+vn<det):
-                       (un<Real{}||vn<Real{}||un+vn>det))continue;
-        const auto y=t.a.y+u.y*(un/det)+v.y*(vn/det);
-        if(hit&&fxAbs(*hit-y)>Real::fromRatio(1,100))return {};
-        hit=y;
-    }
-    return hit;
-}
+std::optional<Real> cavePlanetChartHeight(const CavePlanetSurfacePatch& patch,Real x,Real z);
 // Author a shaft in the same chart using measured surface height and
 // existing Entrance semantics. +Y is radial at chart anchor, not world Y.
 inline Entrance makeCavePlanetEntrance(const CavePlanetFrame& frame,

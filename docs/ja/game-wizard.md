@@ -6,7 +6,7 @@
 デイリー報酬、プロフィール、設定、リザルト）、希望に応じた課金と広告、言語、ブランディング、そしてボットによる検証です。書き出される
 ものはすべて通常のゲームデータなので、あとから自由に編集できます。
 
-コード：`apps/editor/core/GameWizard*.cpp`（UI なし）、`apps/editor/core/WizardOps.cpp`（MCP）、`apps/editor/EditorGameWizard.cpp`
+コード：`apps/editor/fledge/wizard_*.fdg`（UI なし）、`apps/editor/fledge/wizard_ops.fdg`（MCP）、`apps/editor/core/GameWizard.cpp`
 （ハブのページ）。各ゲームにコピーされるランタイムキット：`tools/wizard/kit/`（Lua + RmlUi、README を参照）。
 
 ## 回答（`WizardSpec`、すべて任意）
@@ -41,7 +41,7 @@
   - *汎用*：軍を動かす、攻撃する。
   そのステップのコマンドだけが通り（`before_command`）、敵は待機します（ただしユニットは防御します）。パネルと矢印はビュースクリプトが描き、
   詰まらないようにステップに必要な資源は補充されます。Knights and Merchants 型の道路経済には向きません（その場合は汎用形式）。
-- **さりげないヒント**：`scripts/wizard/hints_config.lua` からの一度きりのヒント（カメラ、手の空いた労働者、資源不足、人口上限、軍、
+- **さりげないヒント**：`scripts/wizard/hints.json` からの一度きりのヒント（カメラ、手の空いた労働者、資源不足、人口上限、軍、
   駐屯、攻撃を受けている）。表示済みのヒントはプロフィールに記録され、設定でオフにできます。
 - **レベル**：`maps/wiz_level_N.json` = ベースマップ + `generate`（テンプレートのプリセット、レベルごとの seed、ベースマップを雛形にする）。
   難易度は曲線に沿って 0..2、N レベルごとにボス。報酬、初勝利報酬、星の獲得タイムは `ui/wizard.json` に入ります。

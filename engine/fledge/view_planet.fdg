@@ -1,0 +1,1020 @@
+// The ground of a planet as the view shows it (docs/planets.md, docs/terrain.md "Detail surface"): a sphere of six faces with a height at each corner of
+// its cells, and a finer grid between them with hills and craters. Only for the picture; the rules of a game never read it. Directions and places are
+// from the middle of the body. The sphere is that of cube_sphere.fdg, in f32.
+//
+// GPU-TWIN: exempt, made once when a planet appears or its ground changes.
+use cube_sphere
+use math
+use real
+use smooth_noise
+use view_ground as grounds
+
+const _QUARTER: f32 = 0.7853982 // of half a turn
+const _STEPS: f32 = 256.0 // of a height in a file with a fine ground
+
+// Heights at the corners of a face with cells*k squares on each side; k is 1 for the cells themselves. A corner on the edge of a face is there once
+// for each face; `same` is the first of these.
+struct Orb {
+	cells, k: int
+	radius: f32
+	ways: [vec3]
+	heights: [f32]
+	normals: [vec3]
+	same: [int]
+}
+
+value struct OrbSpot {
+	face: int
+	a, b: f32 // in cells
+}
+
+fn side(g: Orb) -> int = g.cells*g.k
+fn at(g: Orb, face, i, j: int) -> int {
+	let row = g.cells*g.k+1
+	return (face*row+j)*row+i
+}
+fn place(g: Orb, n: int) -> vec3 = g.ways[n]*(g.radius+g.heights[n])
+
+fn unit(a: vec3) -> vec3 {
+	let size: f32 = length(a)
+	if size<=1.0e-8 { return vec3(0.0, 1.0, 0.0) }
+	let k: f32 = 1.0/size
+	return a*k
+}
+
+fn way_to(cells, face: int, a, b: f32) -> vec3 {
+	let s: f32 = math.tan((2.0*a/f32(cells)-1.0)*_QUARTER)
+	let t: f32 = math.tan((2.0*b/f32(cells)-1.0)*_QUARTER)
+	// 0.0-s, not -s: that would give a -0 which other faces do not have.
+	if face<=0 { return unit(vec3(1.0, 0.0-t, 0.0-s)) }
+	if face==1 { return unit(vec3(-1.0, 0.0-t, s)) }
+	if face==2 { return unit(vec3(s, 1.0, t)) }
+	if face==3 { return unit(vec3(s, -1.0, 0.0-t)) }
+	if face==4 { return unit(vec3(s, 0.0-t, 1.0)) }
+	return unit(vec3(0.0-s, 0.0-t, -1.0))
+}
+
+fn _along(off, out, cells: f32) -> f32 = min(max((math.atan2(off, out)/_QUARTER+1.0)*0.5*cells, 0.0), cells)
+
+fn spot(cells: int, d: vec3) -> OrbSpot {
+	let x = abs(d.x)
+	let y = abs(d.y)
+	let z = abs(d.z)
+	var face = 0
+	var u: f32 = 0.0
+	var v = -d.y
+	var out = x
+	if x>=y&&x>=z {
+		face = d.x>=0.0 ? 0 : 1
+		u = d.x>=0.0 ? -d.z : d.z
+	} else if y>=z {
+		face = d.y>=0.0 ? 2 : 3
+		u = d.x
+		v = d.y>=0.0 ? d.z : -d.z
+		out = y
+	} else {
+		face = d.z>=0.0 ? 4 : 5
+		u = d.z>=0.0 ? d.x : -d.x
+		out = z
+	}
+	let most: f32 = max(out, 1e-6)
+	let n = f32(cells)
+	return OrbSpot { face, a: _along(u, most, n), b: _along(v, most, n) }
+}
+
+// The number of the cell in some direction.
+fn cell_at(cells: int, d: vec3) -> int {
+	let s = spot(cells, d)
+	return (s.face*cells+min(int(s.b), cells-1))*cells+min(int(s.a), cells-1)
+}
+
+// Just as the triangles have it.
+fn height(g: Orb, d: vec3) -> f32 {
+	if len(g.heights)==0 { return 0.0 }
+	let s = spot(g.cells, d)
+	return height_on(g, s.face, s.a, s.b)
+}
+
+// At a place of a face, in cells.
+fn height_on(g: Orb, face: int, px, py: f32) -> f32 {
+	if len(g.heights)==0 { return 0.0 }
+	let a = px*f32(g.k)
+	let b = py*f32(g.k)
+	let x = min(int(a), side(g)-1)
+	let y = min(int(b), side(g)-1)
+	let n = at(g, face, x, y)
+	let m = n+side(g)+1
+	return grounds.between(g.heights[n], g.heights[n+1], g.heights[m], g.heights[m+1], a-f32(x), b-f32(y))
+}
+
+fn _on(g: Orb, d: vec3) -> vec3 {
+	let way = unit(d)
+	return way*(g.radius+height(g, way))
+}
+
+fn _outwards(n, d: vec3) -> vec3 = dot(n, d)<0.0 ? -n : n
+
+fn normal(g: Orb, to: vec3) -> vec3 {
+	let d = unit(to)
+	let up: vec3 = abs(d.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let s = unit(cross(up, d))
+	let t = cross(d, s)
+	let e: f32 = 0.7/f32(side(g)) // about half a square
+	return _outwards(unit(cross(_on(g, d+s*e)-_on(g, d-s*e), _on(g, d+t*e)-_on(g, d-t*e))), d)
+}
+
+// How far a line from o along d (its length is 1) goes until it meets the ground, or the sea; below 0 if it does not.
+fn hit(g: Orb, o, d: vec3, highest, sea: f32) -> f32 {
+	let outer = g.radius+max(highest, sea)+0.01
+	let half = dot(o, d)
+	let under = half*half-(dot(o, o)-outer*outer)
+	if under<0.0 { return -1.0 }
+	let root = math.sqrt(under)
+	let end = -half+root
+	if end<0.0 { return -1.0 }
+	let step: f32 = max(g.radius*1.2/f32(side(g)), 0.05)
+	var from: f32 = max(0.0, -half-root)
+	if _over(g, o+d*from, sea)<=0.0 { return from }
+	var t = from+step
+	while from<end {
+		t = min(t, end)
+		if _over(g, o+d*t, sea)<=0.0 {
+			var low = from
+			var high = t
+			for _ in 0..24 {
+				let mid = 0.5*(low+high)
+				if _over(g, o+d*mid, sea)>0.0 { low = mid } else { high = mid }
+			}
+			return high
+		}
+		from = t
+		t += step
+	}
+	return -1.0
+}
+
+fn _over(g: Orb, p: vec3, sea: f32) -> f32 = length(p)-(g.radius+max(height(g, p), sea))
+
+// --- The corners of cells ----------------------------------------------------------------------------------------------------------------------
+
+fn _twins(n: int) -> cube_sphere.CubeSphere[f32] = cube_sphere.CubeSphere { side: n, edges: [] }
+
+// The directions to the corners, as the rules of a game have them.
+fn corner_ways[T: real.Real](cells: int, edges: [T], out: [vec3]) {
+	let all = cube_sphere.corner_ways(cube_sphere.CubeSphere { side: cells, edges })
+	for i in 0..len(all) {
+		let x: f32 = f32(real.float(all[i].x))
+		let y: f32 = f32(real.float(all[i].y))
+		let z: f32 = f32(real.float(all[i].z))
+		out[i] = vec3 { x, y, z }
+	}
+}
+
+// A new sphere from the heights of a map in 1/16; `ways` are there already.
+fn corners(g: Orb, steps: [i16]) {
+	let twins = _twins(g.cells)
+	for face in 0..6 {
+		for j in 0..g.cells+1 {
+			for i in 0..g.cells+1 {
+				let n = at(g, face, i, j)
+				g.same[n] = n
+				if i>0&&j>0&&i<g.cells&&j<g.cells {
+					g.heights[n] = n<len(steps) ? f32(steps[n])/16.0 : 0.0
+					continue
+				}
+				let all = cube_sphere.same_corners(twins, face, i, j)
+				g.heights[n] = _mean(steps, all)
+				g.same[n] = all[0]
+			}
+		}
+	}
+	for n in 0..len(g.ways) { g.ways[n] = g.ways[g.same[n]] }
+	for n in 0..len(g.ways) { g.normals[n] = g.same[n]<n ? g.normals[g.same[n]] : normal(g, g.ways[n]) }
+}
+
+fn _mean(steps: [i16], all: [int]) -> f32 {
+	var sum: f32 = 0.0
+	for k in all { sum += k<len(steps) ? f32(steps[k]) : 0.0 }
+	return sum/f32(len(all))/16.0
+}
+
+// `areas` has for each face the first column and row and the last ones; none if the last column is before the first.
+fn _area(areas: [int], face, more, most: int) -> ivec4 {
+	let k = 4*face
+	if areas[k+2]<areas[k] { return ivec4(0, 0, -1, -1) }
+	return ivec4(max(areas[k]-more, 0), max(areas[k+1]-more, 0), min(areas[k+2]+more, most), min(areas[k+3]+more, most))
+}
+
+// Heights have changed in some areas.
+fn renew_corners(g: Orb, steps: [i16], areas: [int]) {
+	let twins = _twins(g.cells)
+	for face in 0..6 {
+		let r = _area(areas, face, 0, g.cells)
+		for j in r.y..r.w+1 {
+			for i in r.x..r.z+1 {
+				let all = cube_sphere.same_corners(twins, face, i, j)
+				let h = _mean(steps, all)
+				for k in all { g.heights[k] = h }
+			}
+		}
+	}
+	for face in 0..6 {
+		let r = _area(areas, face, 1, g.cells)
+		for j in r.y..r.w+1 {
+			for i in r.x..r.z+1 {
+				let n = at(g, face, i, j)
+				let own = normal(g, g.ways[n])
+				for k in cube_sphere.same_corners(twins, face, i, j) { g.normals[k] = own }
+			}
+		}
+	}
+}
+
+fn span(heights, out: [f32]) {
+	var low = out[0]
+	var high = out[1]
+	for h in heights {
+		low = min(low, h)
+		high = max(high, h)
+	}
+	out[0] = low
+	out[1] = high
+}
+
+// The mean height of each cell.
+fn cell_heights(cells: int, corners: [f32]) -> [f32] {
+	let out: [f32] = array(6*cells*cells, 0.0)
+	let row = cells+1
+	for n in 0..len(out) {
+		let k = (n/(cells*cells)*row+n/cells%cells)*row+n%cells
+		out[n] = 0.25*(corners[k]+corners[k+1]+corners[k+row]+corners[k+row+1])
+	}
+	return out
+}
+
+// --- The fine ground ---------------------------------------------------------------------------------------------------------------------------
+
+// `craters`: how many, 0 to 1.
+value struct OrbRelief {
+	rough, craters: f32
+	seed: u32
+}
+
+// Fine heights that someone made, `k` for a cell, or else what stands on cells.
+struct OrbSource {
+	k: int
+	steps: [i16]
+	flags: [u8]
+	relief: OrbRelief
+}
+
+fn fine(g, coarse: Orb, from: OrbSource) {
+	let most = side(g)
+	let twins = _twins(most)
+	let share: f32 = 1.0/f32(g.k)
+	for face in 0..6 {
+		for j in 0..most+1 {
+			for i in 0..most+1 {
+				let n = at(g, face, i, j)
+				g.same[n] = i==0||j==0||i==most||j==most ? cube_sphere.same_corners(twins, face, i, j)[0] : n
+				if g.same[n]!=n {
+					g.ways[n] = g.ways[g.same[n]]
+				} else if i%g.k==0&&j%g.k==0 {
+					g.ways[n] = coarse.ways[at(coarse, face, i/g.k, j/g.k)]
+				} else { g.ways[n] = way_to(g.cells, face, f32(i)*share, f32(j)*share) }
+			}
+		}
+	}
+	_renew(g, coarse, from, map(range(0, 24), k => k%4<2 ? 0 : most))
+}
+
+// Corners of cells have changed in some areas.
+fn renew_fine(g, coarse: Orb, from: OrbSource, areas: [int]) {
+	let more = 2*g.k+1 // a corner shows as far as two cells away
+	_renew(g, coarse, from, map(range(0, 24), k => areas[k/4*4+2]<areas[k/4*4] ? (k%4<2 ? 0 : -1) : areas[k]*g.k+(k%4<2 ? -more : more)))
+}
+
+fn _renew(g, coarse: Orb, from: OrbSource, areas: [int]) {
+	let most = side(g)
+	for face in 0..6 { _heights(g, coarse, from, face, _area(areas, face, 0, most)) }
+	_join(g, areas)
+	_normals(g, areas)
+}
+
+// Heights that someone made have changed: takes them and tells where. False if they are the same.
+fn taken(g: Orb, steps: [i16], areas: [int]) -> bool {
+	let most = side(g)
+	for k in 0..24 { areas[k] = k%4<2 ? 0 : -1 }
+	var any = false
+	for face in 0..6 {
+		var x0 = most+1
+		var y0 = most+1
+		var x1 = -1
+		var y1 = -1
+		for j in 0..most+1 {
+			for i in 0..most+1 {
+				let n = at(g, face, i, j)
+				let h = f32(steps[n])/_STEPS
+				if h==g.heights[n] { continue }
+				g.heights[n] = h
+				x0 = min(x0, i)
+				y0 = min(y0, j)
+				x1 = max(x1, i)
+				y1 = max(y1, j)
+			}
+		}
+		if x1<0 { continue }
+		any = true
+		areas[4*face] = x0
+		areas[4*face+1] = y0
+		areas[4*face+2] = x1
+		areas[4*face+3] = y1
+	}
+	if !any { return false }
+	_join(g, areas)
+	_normals(g, areas)
+	for face in 0..6 {
+		if areas[4*face+2]<areas[4*face] { continue }
+		areas[4*face] -= 1
+		areas[4*face+1] -= 1
+		areas[4*face+2] += 1
+		areas[4*face+3] += 1
+	}
+	return true
+}
+
+fn _heights(g, coarse: Orb, from: OrbSource, face: int, r: ivec4) {
+	if r.z<r.x||r.w<r.y { return }
+	let made = g.cells*from.k
+	if from.k>0&&len(from.steps)==6*(made+1)*(made+1) {
+		_resampled(g, from, face, r)
+		return
+	}
+	// Corners around the face too, up to one cell beyond its edges.
+	let wide = g.cells+3
+	let near: [f32] = array(wide*wide, 0.0)
+	for y in max(-1, r.y/g.k-1)..min(g.cells+1, r.w/g.k+2)+1 {
+		for x in max(-1, r.x/g.k-1)..min(g.cells+1, r.z/g.k+2)+1 {
+			let inside = x>=0&&y>=0&&x<=g.cells&&y<=g.cells
+			near[(y+1)*wide+x+1] = inside ? coarse.heights[at(coarse, face, x, y)] : height(coarse, way_to(g.cells, face, f32(x), f32(y)))
+		}
+	}
+	let around = f32(g.cells)/1.5708
+	let size = g.radius/around
+	let k = f32(g.k)
+	let relief = from.relief
+	let large = _craters(relief.craters*0.55, long(relief.seed)+101, 3.0, 0.5, 1.4)
+	let small = _craters(relief.craters*0.7, long(relief.seed)+202, 1.1, 0.18, 0.45)
+	for j in r.y..r.w+1 {
+		let y = min(j/g.k, g.cells-1)
+		let ty = f32(j-y*g.k)/k
+		for i in r.x..r.z+1 {
+			let x = min(i/g.k, g.cells-1)
+			let tx = f32(i-x*g.k)/k
+			let n = y*wide+x
+			let a = _curve(near[n], near[n+1], near[n+2], near[n+3], tx)
+			let b = _curve(near[n+wide], near[n+wide+1], near[n+wide+2], near[n+wide+3], tx)
+			let c = _curve(near[n+2*wide], near[n+2*wide+1], near[n+2*wide+2], near[n+2*wide+3], tx)
+			let d = _curve(near[n+3*wide], near[n+3*wide+1], near[n+3*wide+2], near[n+3*wide+3], tx)
+			let to = at(g, face, i, j)
+			let q = g.ways[to]*around
+			var h = _curve(a, b, c, d, ty)
+			h += relief.rough*_uneven(_flags(from.flags, g.cells, face, x, y))*_small(q, relief.seed)
+			if relief.craters>0.0 {
+				h += size*(_dug(large, q)+_dug(small, q))
+			}
+			g.heights[to] = h
+		}
+	}
+}
+
+fn _resampled(g: Orb, from: OrbSource, face: int, r: ivec4) {
+	let row = g.cells*from.k+1
+	let first = face*row*row
+	for j in r.y..r.w+1 {
+		let c = f32(j)*f32(from.k)/f32(g.k)
+		let y = min(int(c), row-2)
+		let v = c-f32(y)
+		for i in r.x..r.z+1 {
+			let to = at(g, face, i, j)
+			if from.k==g.k {
+				g.heights[to] = f32(from.steps[first+j*row+i])/_STEPS
+				continue
+			}
+			let a = f32(i)*f32(from.k)/f32(g.k)
+			let x = min(int(a), row-2)
+			let u = a-f32(x)
+			let n = first+y*row+x
+			let top = f32(from.steps[n])/_STEPS*(1.0-u)+f32(from.steps[n+1])/_STEPS*u
+			let low = f32(from.steps[n+row])/_STEPS*(1.0-u)+f32(from.steps[n+row+1])/_STEPS*u
+			g.heights[to] = top*(1.0-v)+low*v
+		}
+	}
+}
+
+// Through b and c.
+fn _curve(a, b, c, d, t: f32) -> f32 = b+0.5*t*(c-a+t*(a*2.0-b*5.0+c*4.0-d+t*((b-c)*3.0+d-a)))
+
+fn _flags(flags: [u8], cells, face, x, y: int) -> int {
+	let i = (face*cells+y)*cells+x
+	return i<len(flags) ? int(flags[i]) : grounds.WALK
+}
+
+fn _uneven(flags: int) -> f32 {
+	if flags&grounds.WALK==0 { return flags&grounds.WATER!=0 ? 0.4 : 2.6 }
+	if flags&grounds.ROCK!=0 { return 1.7 }
+	if flags&grounds.RAMP!=0 { return 0.5 }
+	if flags&grounds.WATER!=0 { return 0.3 }
+	return flags&grounds.NO_BUILD!=0 ? 0.6 : 1.0
+}
+
+fn _small(q: vec3, seed: u32) -> f32 {
+	return smooth_noise.noise_in_space(q*2.3, (long(seed)+11)&0xffffffff)*0.65+smooth_noise.noise_in_space(q*5.1, (long(seed)+13)&0xffffffff)*0.35
+}
+
+// Craters lie in cubes of `apart` cells, at most one in each. Keeps those in the 27 cubes around the last place, because the next one is beside it.
+struct _Craters {
+	density, apart, least, most: f32
+	seed: long
+	x, y, z, n: int // `n` is below 0 before the first place
+	near: [_Crater]
+}
+
+value struct _Crater {
+	x, y, z, r: f32 // in cubes
+}
+
+fn _craters(density: f32, seed: long, apart, least, most: f32) -> _Craters {
+	return _Craters { density, apart, least, most, seed, x: 0, y: 0, z: 0, n: -1, near: array(27, _Crater { x: 0.0, y: 0.0, z: 0.0, r: 0.0 }) }
+}
+
+fn _look_around(s: _Craters, x, y, z: int) {
+	let own = s.seed&0xffffffff
+	let other = (s.seed+7)&0xffffffff
+	var n = 0
+	for k in z-1..z+2 {
+		for j in y-1..y+2 {
+			for i in x-1..x+2 {
+				let first = smooth_noise.mixed(smooth_noise.at_corner(i, j, k, own))
+				if smooth_noise.share(first)>s.density { continue }
+				let b = smooth_noise.mixed(smooth_noise.at_corner(i, j, k, other))
+				s.near[n] = _Crater {
+					x: f32(i)+smooth_noise.share(b), y: f32(j)+smooth_noise.share(b>>8), z: f32(k)+smooth_noise.share(b>>16),
+					r: (s.least+(s.most-s.least)*smooth_noise.share(first>>16))/s.apart
+				}
+				n += 1
+			}
+		}
+	}
+	s.x = x
+	s.y = y
+	s.z = z
+	s.n = n
+}
+
+// The height in cells: below 0 in a bowl, above on its rim.
+fn _dug(s: _Craters, q: vec3) -> f32 {
+	let c = q*(1.0/s.apart)
+	let x = grounds.below(c.x)
+	let y = grounds.below(c.y)
+	let z = grounds.below(c.z)
+	if s.n<0||x!=s.x||y!=s.y||z!=s.z { _look_around(s, x, y, z) }
+	var h: f32 = 0.0
+	for i in 0..s.n {
+		let a = s.near[i]
+		let dx = c.x-a.x
+		let dy = c.y-a.y
+		let dz = c.z-a.z
+		let d = math.sqrt(dx*dx+dy*dy+dz*dz)/a.r
+		if d>1.6 { continue }
+		let wide = a.r*s.apart
+		let rim = (d-1.0)/0.28
+		h = min(h, 0.0)+((d<1.0 ? (d*d-1.0)*0.22*wide : 0.0)+0.07*wide*math.exp(-rim*rim)) // later ones cut into earlier ones
+	}
+	return h
+}
+
+// Points that two or three faces share get one height.
+fn _join(g: Orb, areas: [int]) {
+	let most = side(g)
+	let twins = _twins(most)
+	for face in 0..6 {
+		let r = _area(areas, face, 0, most)
+		if r.z<r.x||r.w<r.y { continue }
+		for i in r.x..r.z+1 {
+			if r.y==0 { _joined(g, cube_sphere.same_corners(twins, face, i, 0)) }
+			if r.w==most { _joined(g, cube_sphere.same_corners(twins, face, i, most)) }
+		}
+		for j in r.y..r.w+1 {
+			if r.x==0 { _joined(g, cube_sphere.same_corners(twins, face, 0, j)) }
+			if r.z==most { _joined(g, cube_sphere.same_corners(twins, face, most, j)) }
+		}
+	}
+}
+
+fn _joined(g: Orb, all: [int]) {
+	var sum: f32 = 0.0
+	for n in all { sum += g.heights[n] }
+	let h = sum/f32(len(all))
+	for n in all { g.heights[n] = h }
+}
+
+fn _place(g: Orb, face, i, j: int) -> vec3 {
+	if i>=0&&j>=0&&i<=side(g)&&j<=side(g) { return place(g, at(g, face, i, j)) }
+	let d = way_to(g.cells, face, f32(i)/f32(g.k), f32(j)/f32(g.k))
+	return d*(g.radius+height(g, d))
+}
+
+// The same for a point with all its neighbours on this face.
+fn _inner_normal(ways: [vec3], heights: [f32], radius: f32, n, row: int) -> vec3 {
+	let down = ways[n+row]*(radius+heights[n+row])-ways[n-row]*(radius+heights[n-row])
+	let right = ways[n+1]*(radius+heights[n+1])-ways[n-1]*(radius+heights[n-1])
+	return _outwards(unit(cross(down, right)), ways[n])
+}
+
+fn _normal(g: Orb, face, i, j: int) -> vec3 {
+	let n = unit(cross(_place(g, face, i, j+1)-_place(g, face, i, j-1), _place(g, face, i+1, j)-_place(g, face, i-1, j)))
+	return _outwards(n, g.ways[at(g, face, i, j)])
+}
+
+// One more around each area: a point changes the normals beside it.
+fn _normals(g: Orb, areas: [int]) {
+	let most = side(g)
+	let row = most+1
+	let ways = g.ways
+	let heights = g.heights
+	let normals = g.normals
+	for face in 0..6 {
+		let r = _area(areas, face, 1, most)
+		for j in r.y..r.w+1 {
+			for i in r.x..r.z+1 {
+				let n = at(g, face, i, j)
+				if i>0&&j>0&&i<most&&j<most { normals[n] = _inner_normal(ways, heights, g.radius, n, row) } else if g.same[n]==n { normals[n] = _normal(g, face, i, j) }
+			}
+		}
+		for j in r.y..r.w+1 {
+			for i in r.x..r.z+1 {
+				if i>0&&j>0&&i<most&&j<most { continue }
+				let n = at(g, face, i, j)
+				let c = g.same[n]
+				if c==n { continue }
+				g.normals[c] = _normal(g, c/(row*row), c%row, c/row%row)
+				g.normals[n] = g.normals[c]
+			}
+		}
+	}
+}
+
+// 0.5 where it is flat, less on a ridge, more in a hollow.
+fn _hollow(around, own, size: f32) -> f32 = min(max(0.5+(0.25*around-own)/size*2.5, 0.0), 1.0)
+
+fn _height(g: Orb, face, i, j: int) -> f32 {
+	if i>=0&&j>=0&&i<=side(g)&&j<=side(g) { return g.heights[at(g, face, i, j)] }
+	return height(g, way_to(g.cells, face, f32(i)/f32(g.k), f32(j)/f32(g.k)))
+}
+
+fn _byte(v: f32) -> int = unchecked(int(min(max(v*127.5+127.5, 0.0), 255.0)))
+
+// A picture with a pixel for each point, three faces beside each other in two rows: the normal and how hollow it is there.
+fn relief_picture(g: Orb, pixels: [u32], face, i0, j0, i1, j1: int) {
+	let most = side(g)
+	let row = most+1
+	let heights = g.heights
+	let normals = g.normals
+	let size = g.radius*1.5708/f32(most)
+	for j in max(j0, 0)..min(j1, most)+1 {
+		let own = at(g, face, 0, j)
+		let to = (face/3*row+j)*3*row+face%3*row
+		for i in max(i0, 0)..min(i1, most)+1 {
+			let k = own+i
+			let n = normals[k]
+			let around = i>0&&j>0&&i<most&&j<most ? heights[k-1]+heights[k+1]+heights[k-row]+heights[k+row] :
+			_height(g, face, i-1, j)+_height(g, face, i+1, j)+_height(g, face, i, j-1)+_height(g, face, i, j+1)
+			let deep = unchecked(int(_hollow(around, heights[k], size)*255.0+0.5))
+			pixels[to+i] = long(_byte(n.x)|_byte(n.y)<<8|_byte(n.z)<<16)|long(deep)<<24
+		}
+	}
+}
+
+// --- Triangles ---------------------------------------------------------------------------------------------------------------------------------
+
+value struct OrbColours {
+	r, g, b: f32
+	mix: u32 // how much there is of each of the four materials, a byte for each
+}
+
+// How the ground looks: colours of the kinds of cells as in view_ground.fdg, the material of each kind.
+struct OrbLook {
+	flags: [u8]
+	kinds: [f32]
+	materials: [int]
+	moon: bool
+}
+
+fn _chance(face, x, y: int) -> f32 {
+	var h = (long(x)*73856093&0xffffffff)^(long(y)*19349663&0xffffffff)^(long(face)*83492791&0xffffffff)
+	h = h^(h>>13)
+	h = h*0x5bd1e995&0xffffffff
+	return f32((h^(h>>15))&255)/255.0
+}
+
+// The colours at a corner of cells, the mean of the cells there on the same face.
+fn corner_colours(look: OrbLook, cells, face, i, j: int) -> OrbColours {
+	var r: f32 = 0.0
+	var g: f32 = 0.0
+	var b: f32 = 0.0
+	var count = 0
+	var mix: long = 0
+	for y in max(j-1, 0)..min(j+1, cells) {
+		for x in max(i-1, 0)..min(i+1, cells) {
+			let kind = grounds.kind(_flags(look.flags, cells, face, x, y), false)
+			var c = grounds.tint(look.kinds, kind, _chance(face, x, y))
+			if look.moon&&look.kinds[kind*4+3]==0.0 {
+				let grey = (c.r+c.g+c.b)/3.0*1.05
+				c = grounds.GroundTint { r: grey, g: grey, b: grey }
+			}
+			r += c.r
+			g += c.g
+			b += c.b
+			count += 1
+			mix += long(1)<<8*look.materials[kind]
+		}
+	}
+	let n = f32(count)
+	var bytes: long = 0
+	for m in 0..4 { bytes = bytes|long(int(f32(mix>>8*m&255)/n*255.0+0.5))<<8*m }
+	let part: f32 = 1.0/n
+	return OrbColours { r: r*part, g: g*part, b: b*part, mix: bytes }
+}
+
+// The colours at the corners of some cells from x, y on.
+struct _Tints {
+	x, y, wide: int
+	list: [OrbColours]
+}
+
+fn _tints(look: OrbLook, g: Orb, face, x0, y0, x1, y1: int) -> _Tints {
+	let x = min(x0/g.k, g.cells-1)
+	let y = min(y0/g.k, g.cells-1)
+	let wide = min((x1+g.k-1)/g.k, g.cells)-x+1
+	let high = min((y1+g.k-1)/g.k, g.cells)-y+1
+	return _Tints { x, y, wide, list: map(range(0, wide*high), n => corner_colours(look, g.cells, face, x+n%wide, y+n/wide)) }
+}
+
+// The colours at a point of the fine ground.
+fn _between(tints: _Tints, g: Orb, i, j: int) -> OrbColours {
+	let x = min(i/g.k, g.cells-1)
+	let y = min(j/g.k, g.cells-1)
+	let u = f32(i-x*g.k)/f32(g.k)
+	let v = f32(j-y*g.k)/f32(g.k)
+	var out = OrbColours { r: 0.0, g: 0.0, b: 0.0, mix: 0 }
+	var m0: f32 = 0.0
+	var m1: f32 = 0.0
+	var m2: f32 = 0.0
+	var m3: f32 = 0.0
+	for q in 0..4 {
+		let share = (q&1!=0 ? u : 1.0-u)*(q>1 ? v : 1.0-v)
+		if share<=0.0 { continue }
+		let c = tints.list[(y+(q>>1)-tints.y)*tints.wide+x+(q&1)-tints.x]
+		let mix = long(c.mix)
+		out.r += c.r*share
+		out.g += c.g*share
+		out.b += c.b*share
+		m0 += f32(mix&255)*share
+		m1 += f32(mix>>8&255)*share
+		m2 += f32(mix>>16&255)*share
+		m3 += f32(mix>>24)*share
+	}
+	out.mix = _whole(m0)|_whole(m1)<<8|_whole(m2)<<16|_whole(m3)<<24
+	return out
+}
+
+fn _whole(v: f32) -> long = int(min(v+0.5, 255.0))
+
+fn colours(look: OrbLook, g: Orb, face, i, j: int) -> OrbColours {
+	return g.k>1 ? _between(_tints(look, g, face, i, j, i, j), g, i, j) : corner_colours(look, g.cells, face, i, j)
+}
+
+// A square of a face that is drawn at once: `dir` is the way to its middle, `turn` the cosine of the angle from there to its farthest point, `low` and
+// `high` how far from the middle of the body it reaches, `size` the radius of a ball around `center` that holds it.
+value struct OrbPiece {
+	center, dir: vec3
+	size, turn, low, high: f32
+}
+
+fn piece(g: Orb, face, x0, y0, wide: int) -> OrbPiece {
+	let x1 = min(x0+wide, side(g))
+	let y1 = min(y0+wide, side(g))
+	let step = max(1, (x1-x0)/8)
+	var sum = vec3(0.0, 0.0, 0.0)
+	var j = y0
+	while j<=y1 {
+		var i = x0
+		while i<=x1 {
+			sum = sum+g.ways[at(g, face, i, j)]
+			i += step
+		}
+		j += step
+	}
+	var low: f32 = 1e9
+	var high: f32 = -1e9
+	for y in y0..y1+1 {
+		let row = at(g, face, 0, y)
+		for n in row+x0..row+x1+1 {
+			let h = g.heights[n]
+			low = min(low, h)
+			high = max(high, h)
+		}
+	}
+	let dir = unit(sum)
+	var turn: f32 = 1.0
+	for q in 0..4 { turn = min(turn, dot(dir, g.ways[at(g, face, q&1!=0 ? x1 : x0, q>1 ? y1 : y0)])) }
+	j = y0
+	while j<=y1 {
+		var i = x0
+		while i<=x1 {
+			turn = min(turn, dot(dir, g.ways[at(g, face, i, j)]))
+			i += step
+		}
+		j += step
+	}
+	let inner = g.radius+low-1.0 // strips over cracks go down
+	let outer = g.radius+high
+	let bend = math.sqrt(max(0.0, 1.0-turn*turn))
+	return OrbPiece {
+		center: dir*(0.5*(inner+outer)), dir, size: max(outer*bend, 0.0)+(outer-inner*turn)+0.5, turn, low: inner, high: outer
+	}
+}
+
+// `coarse` is the place one step coarser, u and v are in the picture of the cells, s and t in that of the fine ground.
+value struct OrbPoint {
+	x, y, z, nx, ny, nz: f32
+	rgba: u32
+	coarse_x, coarse_y, coarse_z, u, v: f32
+	mix: u32
+	s, t: f32
+}
+
+struct OrbSheet {
+	points: [OrbPoint]
+	corners: [u32]
+	n, m: int
+	sea: bool // some of it is below `level`, or just above
+}
+
+// The points of a piece are from its middle, so that they stay exact on large bodies.
+fn mesh(s: OrbSheet, look: OrbLook, g: Orb, face, x0, y0, wide, step: int, middle: OrbPiece, level: f32) {
+	let most = side(g)
+	let x1 = min(x0+wide, most)
+	let y1 = min(y0+wide, most)
+	let across = grounds.stations(x0, x1, step)
+	let along = grounds.stations(y0, y1, step)
+	let origin = middle.center
+	let many = g.k>1&&step<g.k // several points for a cell
+	let tints = many ? _tints(look, g, face, x0, y0, x1, y1) : _Tints { x: 0, y: 0, wide: 0, list: [] }
+	let left = f32(face%3*g.cells)
+	let top = f32(face/3*g.cells)
+	for j in 0..along {
+		let y = grounds.station(y0, y1, step, j)
+		for i in 0..across {
+			let x = grounds.station(x0, x1, step, i)
+			let n = at(g, face, x, y)
+			let c = many ? _between(tints, g, x, y) : colours(look, g, face, x, y)
+			let p = place(g, n)
+			let there: vec3 = step<wide ? _coarser(g, face, x0, y0, x1, y1, x, y, 2*step) : p
+			let q = there-origin
+			if g.heights[n]<level+0.2 { s.sea = true }
+			let o = p-origin
+			let normal = g.normals[n]
+			s.points[s.n] = OrbPoint {
+				x: o.x, y: o.y, z: o.z, nx: normal.x, ny: normal.y, nz: normal.z,
+				rgba: long(grounds.packed(grounds.GroundTint { r: c.r, g: c.g, b: c.b }))|0xff000000, coarse_x: q.x, coarse_y: q.y, coarse_z: q.z,
+				u: (left+f32(x)/f32(g.k))/f32(3*g.cells), v: (top+f32(y)/f32(g.k))/f32(2*g.cells), mix: c.mix,
+				s: (f32(face%3*(most+1)+x)+0.5)/f32(3*(most+1)), t: (f32(face/3*(most+1)+y)+0.5)/f32(2*(most+1))
+			}
+			s.n += 1
+		}
+	}
+	s.m = grounds.squares(s.corners, s.m, across, along)
+	if s.m>=3&&_is_inwards(s, middle.dir) {
+		for k in 0..s.m/3 {
+			let other = s.corners[3*k+1]
+			s.corners[3*k+1] = s.corners[3*k+2]
+			s.corners[3*k+2] = other
+		}
+	}
+	let deep = 0.4+0.35*f32(step)/f32(g.k)
+	for i in 0..across-1 {
+		_strip(s, i, i+1, middle, deep)
+		_strip(s, (along-1)*across+i, (along-1)*across+i+1, middle, deep)
+	}
+	for j in 0..along-1 {
+		_strip(s, j*across, (j+1)*across, middle, deep)
+		_strip(s, j*across+across-1, (j+1)*across+across-1, middle, deep)
+	}
+}
+
+// Where the point x, y is on the triangles of a grid with twice the step.
+fn _coarser(g: Orb, face, x0, y0, x1, y1, x, y, step: int) -> vec3 {
+	let a = x0+(x-x0)/step*step
+	let b = y0+(y-y0)/step*step
+	if a==x&&b==y { return place(g, at(g, face, x, y)) }
+	let c = min(a+step, x1)
+	let d = min(b+step, y1)
+	let u: f32 = c>a ? f32(x-a)/f32(c-a) : 0.0
+	let v: f32 = d>b ? f32(y-b)/f32(d-b) : 0.0
+	let first = place(g, at(g, face, a, b))
+	let last = place(g, at(g, face, c, d))
+	if u>=v {
+		let right = place(g, at(g, face, c, b))
+		return first+(right-first)*u+(last-right)*v
+	}
+	let below = place(g, at(g, face, a, d))
+	return first+(last-below)*u+(below-first)*v
+}
+
+fn _where(p: OrbPoint) -> vec3 = vec3(p.x, p.y, p.z)
+
+fn _is_inwards(s: OrbSheet, dir: vec3) -> bool {
+	let a = _where(s.points[int(s.corners[0])])
+	let n = cross(_where(s.points[int(s.corners[1])])-a, _where(s.points[int(s.corners[2])])-a)
+	return dot(n, n)>=1e-14&&dot(n, dir)<0.0
+}
+
+// Down from the edge between two points, over the cracks to pieces with other steps.
+fn _strip(s: OrbSheet, a, b: int, middle: OrbPiece, deep: f32) {
+	let p = s.points[a]
+	let q = s.points[b]
+	let c = _lowered(p, middle.center, deep)
+	let n = s.n
+	s.points[n] = p
+	s.points[n+1] = q
+	s.points[n+2] = c
+	s.points[n+3] = _lowered(q, middle.center, deep)
+	s.n = n+4
+	let half = (_where(p)+_where(q))*0.5
+	let out = half-middle.dir*dot(half, middle.dir)
+	let is_front = dot(cross(_where(q)-_where(p), _where(c)-_where(p)), out)>=0.0
+	let m = s.m
+	s.corners[m] = n
+	s.corners[m+1] = is_front ? n+1 : n+2
+	s.corners[m+2] = is_front ? n+2 : n+1
+	s.corners[m+3] = n+1
+	s.corners[m+4] = is_front ? n+3 : n+2
+	s.corners[m+5] = is_front ? n+2 : n+3
+	s.m = m+6
+}
+
+fn _lowered(p: OrbPoint, center: vec3, deep: f32) -> OrbPoint {
+	let down = unit(_where(p)+center)*deep
+	var out = p
+	out.x -= down.x
+	out.y -= down.y
+	out.z -= down.z
+	out.coarse_x -= down.x
+	out.coarse_y -= down.y
+	out.coarse_z -= down.z
+	return out
+}
+
+// --- Fog of war --------------------------------------------------------------------------------------------------------------------------------
+
+// The cells of a map with planets are rows of `w`; the faces of a body are `cells` wide and lie below each other from the row `base` on.
+// For each cell of a face with `r` more on all sides its number in the map, over the edges of the faces.
+fn around(w, base, cells, r: int) -> [int] {
+	let ball: cube_sphere.CubeSphere[f32] = cube_sphere.CubeSphere { side: cells, edges: [] }
+	let wide = cells+2*r
+	let out: [int] = array(6*wide*wide, 0)
+	var n = 0
+	for face in 0..6 {
+		for y in -r..cells+r {
+			for x in -r..cells+r {
+				let near_x = min(max(x, 0), cells-1)
+				let near_y = min(max(y, 0), cells-1)
+				let own = cube_sphere.id(ball, face, near_x, near_y)
+				var c = own
+				if x!=near_x||y!=near_y {
+					c = cube_sphere.beside(ball, own, x-near_x, y-near_y)
+					if c<0 { c = cube_sphere.beside(ball, own, x-near_x, 0) } // behind a corner of the cube
+					if c<0 { c = cube_sphere.beside(ball, own, 0, y-near_y) }
+					if c<0 { c = own }
+				}
+				out[n] = (base+c/cells)*w+c%cells
+				n += 1
+			}
+		}
+	}
+	return out
+}
+
+// Each cell gets the mean of the cells up to `r` away from it. `near` comes from `around`.
+fn blur(was, field: [u8], near: [int], w, base, cells, r: int) {
+	let wide = cells+2*r
+	let n = 2*r+1
+	let all = n*n
+	let part = (long(1)<<40)/all+1 // a multiplication takes less time than a division
+	let sums: [int] = array(cells, 0)
+	let rows: [u16] = array(wide*cells, 0)
+	for face in 0..6 {
+		for y in 0..wide {
+			let from = (face*wide+y)*wide
+			var sum = 0
+			for x in 0..n-1 { sum += int(was[near[from+x]]) }
+			for x in 0..cells {
+				sum += int(was[near[from+x+n-1]])
+				rows[y*cells+x] = sum
+				sum -= int(was[near[from+x]])
+			}
+		}
+		for x in 0..cells { sums[x] = 0 }
+		for y in 0..n-1 { for x in 0..cells { sums[x] += int(rows[y*cells+x]) } }
+		for y in 0..cells {
+			let to = (base+face*cells+y)*w
+			let last = (y+n-1)*cells
+			let first = y*cells
+			for x in 0..cells {
+				let sum = sums[x]+int(rows[last+x])
+				field[to+x] = (sum+all/2)*part>>40
+				sums[x] = sum-int(rows[first+x])
+			}
+		}
+	}
+}
+
+fn _some_heights(n: int) -> [i16] = map(range(0, n), k => k*37%23-9)
+
+fn _empty(cells, k: int) -> Orb {
+	let n = 6*(cells*k+1)*(cells*k+1)
+	let none = vec3(0.0, 0.0, 0.0)
+	return Orb { cells, k, radius: 20.0, ways: array(n, none), heights: array(n, 0.0), normals: array(n, none), same: array(n, 0) }
+}
+
+fn _some_orb(cells: int) -> Orb {
+	let g = _empty(cells, 1)
+	for n in 0..len(g.ways) { g.ways[n] = way_to(cells, n/((cells+1)*(cells+1)), f32(n%(cells+1)), f32(n/(cells+1)%(cells+1))) }
+	corners(g, _some_heights(len(g.ways)))
+	return g
+}
+
+fn _is_near(a, b: vec3) -> bool = length(a-b)<1e-3
+
+test "places on a planet" {
+	for face in 0..6 {
+		let s = spot(8, way_to(8, face, 2.25, 6.5))
+		assert s.face==face&&abs(s.a-2.25)<1e-3&&abs(s.b-6.5)<1e-3
+		assert cell_at(8, way_to(8, face, 2.25, 6.5))==(face*8+6)*8+2
+	}
+}
+
+test "faces meet, fine ground too" {
+	let g = _some_orb(5)
+	let fine_one = _empty(5, 4)
+	let from = OrbSource { k: 0, steps: [], flags: array(150, 1), relief: OrbRelief { rough: 0.05, craters: 0.8, seed: 7 } }
+	fine(fine_one, g, from)
+	for o in [g, fine_one] {
+		for n in 0..len(o.ways) {
+			let c = o.same[n]
+			assert o.heights[n]==o.heights[c]&&_is_near(o.ways[n], o.ways[c])&&_is_near(o.normals[n], o.normals[c])
+			assert abs(length(o.normals[n])-1.0)<1e-3&&abs(height(o, o.ways[n])-o.heights[n])<0.05
+		}
+	}
+	let h = map(fine_one.heights, v => v)
+	renew_fine(fine_one, g, from, map(range(0, 24), k => k==2||k==3 ? 1 : (k%4<2 ? 0 : -1)))
+	assert all(range(0, len(h)), n => abs(h[n]-fine_one.heights[n])<0.05)
+}
+
+test "a ray meets the ground" {
+	let g = _some_orb(6)
+	let d = unit(vec3(0.3, 1.0, -0.2))
+	let far = hit(g, d*50.0, -d, 3.0, -1e9)
+	assert abs(50.0-far-20.0-height(g, d))<0.01
+	assert hit(g, d*50.0, d, 3.0, -1e9)<0.0
+	assert abs(hit(g, d*50.0, -d, 3.0, 9.0)-21.0)<0.01
+}
+
+test "triangles of a piece" {
+	let g = _some_orb(8)
+	let look = OrbLook { flags: array(384, 1), kinds: array(32, 0.0), materials: array(8, 2), moon: false }
+	let p = piece(g, 4, 0, 0, 8)
+	let none = OrbPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0, coarse_x: 0.0, coarse_y: 0.0, coarse_z: 0.0, u: 0.0, v: 0.0, mix: 0, s: 0.0, t: 0.0 }
+	let s = OrbSheet { points: array(300, none), corners: array(900, 0), n: 0, m: 0, sea: false }
+	mesh(s, look, g, 4, 0, 0, 8, 2, p, -100.0)
+	assert s.n==25+4*16&&s.m==6*(16+16)&&!s.sea
+	assert long(s.points[7].mix)==long(255)<<16
+	for k in 0..32 {
+		let a = _where(s.points[int(s.corners[3*k])])
+		let b = _where(s.points[int(s.corners[3*k+1])])
+		let c = _where(s.points[int(s.corners[3*k+2])])
+		assert dot(cross(b-a, c-a), p.dir)>0.0&&length(a)<=p.size
+	}
+}
+
+test "fog flows over the edges of faces" {
+	let near = around(6, 2, 6, 2)
+	let was: [u8] = array(6*38, 0)
+	was[(2+4*6+3)*6+5] = 250
+	let now: [u8] = array(len(was), 9)
+	blur(was, now, near, 6, 2, 6, 2)
+	assert now[(2+4*6+3)*6+5]==10&&now[0]==9
+	assert len(filter(range(12, len(now)), k => now[k]!=0))==25
+}

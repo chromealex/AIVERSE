@@ -1,0 +1,476 @@
+// Meadows: kinds of grass, tufts and the slow change of a field over the world (engine/world/TerraWeaveGrassSpecies.h). All of it belongs to
+// the world and not to a patch, so tufts and dry places go on over the border of a patch. Whole numbers except for the way out of a tuft;
+// 1000 is all of a share.
+//
+// GPU-TWIN: exempt. Once for each patch of grass that is made; the blades are drawn by the graphics card afterwards.
+use math
+use trees
+
+// The numbers of a kind of grass, in this order; the last five are colours, 0xRRGGBB.
+let _NAMES = [
+	"weightPermille", "heightCm", "heightVariationPermille", "halfWidthMm", "widthVariationPermille", "curvaturePermille", "droopPermille",
+	"leanPermille", "twistPermille", "taperPermille", "shoulderPermille", "segments", "basalLeaves", "colorJitterPermille", "dryPermille", "head",
+	"headPermille", "stemHeightPermille", "headLengthMm", "headHalfWidthMm", "fieldAffinityPermille", "fieldTolerancePermille", "flexPermille",
+	"rootColor", "midColor", "tipColor", "dryColor", "headColor"
+]
+let _LEAST = [0, 3, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 500, 4, 1, 0, 50, 100, 0, 0, 0, 0, 0]
+let _MOST = [
+	1000, 150, 800, 120, 800, 1000, 1000, 1000, 1000, 1000, 900, 4, 4, 500, 1000, 3, 1000, 2500, 300, 80, 1000, 1000, 2000, 0xffffff, 0xffffff,
+	0xffffff, 0xffffff, 0xffffff
+]
+const NUMBERS = 28
+const _SHARE = 0
+const _HEIGHT = 1
+const _HALF_WIDTH = 3
+const _SEGMENTS = 11
+const _BASAL = 12
+const _DRY = 14
+const _MID = 24
+const _TIP = 25
+
+fn name(i: int) -> str = _NAMES[i]
+
+// The first number out of its range, or -1.
+fn wrong(kind: [int]) -> int {
+	for i in 0..NUMBERS {
+		if kind[i]<_LEAST[i]||kind[i]>_MOST[i] { return i }
+	}
+	return -1
+}
+
+fn plain() -> [int] = [
+	1000, 40, 350, 5, 300, 350, 0, 180, 0, 500, 200, 3, 0, 120, 60, 0, 0, 1300, 60, 8, 500, 1000, 1000, 0x2e3e16, 0x5c802c, 0x96aa4e, 0xb0985c,
+	0xa89664
+]
+
+fn kinds() -> [str] = ["meadowFine", "broadBlade", "tallDry", "timothy", "lawn", "clover", "wildflower", "sedge"]
+
+// Empty if nobody knows the name.
+fn kind(name: str) -> [int] {
+	match name {
+		// Fescue and bent: many thin soft blades.
+		"meadowFine" => return [
+			1000, 38, 380, 3, 350, 420, 120, 220, 120, 720, 120, 3, 0, 120, 70, 0, 0, 1300, 60, 8, 450, 1000, 1150, 0x283a14, 0x567c28, 0x96a64a,
+			0xb6a062, 0xa89664
+		]
+		// Cocksfoot and ryegrass: wider, stiffer, deeper green.
+		"broadBlade" => return [
+			1000, 46, 320, 8, 300, 520, 260, 260, 260, 380, 260, 4, 0, 120, 40, 0, 0, 1300, 60, 8, 300, 700, 850, 0x223812, 0x467624, 0x76963a,
+			0xaa965a, 0xa89664
+		]
+		// Tall grass with loose seeds and tips of straw.
+		"tallDry" => return [
+			1000, 72, 420, 4, 300, 300, 180, 160, 180, 640, 150, 4, 0, 120, 260, 1, 260, 1350, 110, 14, 780, 650, 1300, 0x3c461a, 0x808a3c, 0xc4b46e,
+			0xc6b074, 0xbeaa76
+		]
+		// Upright stems with round spikes.
+		"timothy" => return [
+			1000, 55, 350, 4, 300, 260, 60, 120, 100, 560, 160, 3, 0, 120, 90, 2, 200, 1500, 70, 5, 620, 800, 1000, 0x2a3c16, 0x5a7e2c, 0x92a048,
+			0xb0985c, 0x969668
+		]
+		// Short dense mown grass.
+		"lawn" => return [
+			1000, 9, 250, 3, 250, 200, 0, 150, 80, 520, 120, 2, 0, 120, 20, 0, 0, 1300, 60, 8, 500, 1000, 500, 0x243a14, 0x4a7a26, 0x709c3a, 0xb0985c,
+			0xa89664
+		]
+		// Low broad leaves with white flowers.
+		"clover" => return [
+			1000, 12, 300, 9, 250, 550, 350, 450, 300, 150, 400, 2, 0, 120, 10, 3, 140, 1500, 16, 11, 250, 500, 600, 0x203a16, 0x3a6828, 0x4e7c34,
+			0xb0985c, 0xece8d6
+		]
+		// Yellow flowers above the grass, like buttercups.
+		"wildflower" => return [
+			1000, 34, 400, 2, 200, 200, 50, 150, 60, 600, 100, 3, 0, 120, 0, 3, 900, 1150, 14, 13, 350, 450, 1100, 0x2a4018, 0x50782c, 0x6e923a,
+			0xb0985c, 0xeec828
+		]
+		// Stiff wide dark blades of wet ground.
+		"sedge" => return [
+			1000, 52, 300, 6, 200, 220, 120, 300, 200, 800, 200, 3, 0, 120, 120, 0, 0, 1300, 60, 8, 150, 500, 700, 0x1e3016, 0x3a5c28, 0x687c3c,
+			0x968856, 0xa89664
+		]
+		_ => return []
+	}
+}
+
+// --- Meadows -------------------------------------------------------------------------------------------------------------------------------
+
+// The order of fields is that of GrassClumpSettings and GrassFieldSettings with the seed before them.
+value struct MeadowRules {
+	seed: u64
+	spacing: int // cm between tufts
+	radius: int // cm
+	radius_vary: int
+	clumped: int // blades in tufts, the others stand between them
+	gap: int // places without a tuft
+	mix: int // blades of another kind in a tuft
+	centre: int // 0: as many at the rim as in the middle
+	fill: int // height of blades between tufts
+	period: int // cm, of the slow change
+	thin: int // how much thinner, higher and drier it gets
+	tall: int
+	dry: int
+}
+
+fn rules() -> MeadowRules {
+	return MeadowRules {
+		seed: 0x4d454144, spacing: 60, radius: 20, radius_vary: 450, clumped: 820, gap: 200, mix: 120, centre: 600, fill: 620, period: 2200, thin: 380
+		tall: 250, dry: 260
+	}
+}
+
+fn good_rules(r: MeadowRules) -> int {
+	let tufts = _in(r.spacing, 10, 600)&&_in(r.radius, 2, 200)&&_in(r.radius_vary, 0, 900)&&_in(r.clumped, 0, 1000)&&_in(r.gap, 0, 950)&&
+		_in(r.mix, 0, 1000)&&_in(r.centre, 0, 1000)&&_in(r.fill, 200, 1000)
+	if !tufts { return 1 }
+	return _in(r.period, 200, 50000)&&_in(r.thin, 0, 1000)&&_in(r.tall, 0, 800)&&_in(r.dry, 0, 1000) ? 0 : 2
+}
+
+fn _in(v, low, high: int) -> bool = v>=low&&v<=high
+
+struct Meadow {
+	names: [str]
+	numbers: [int] // NUMBERS for each kind
+	rules: MeadowRules
+}
+
+fn meadows() -> [str] = ["legacy", "meadow", "lushMeadow", "dryMeadow", "pasture", "lawn", "steppe", "wetland"]
+
+fn _add(m: Meadow, name: str, share: int) {
+	push(m.names, name)
+	let row = kind(name)
+	row[_SHARE] = share
+	for n in row { push(m.numbers, n) }
+}
+
+fn _set(m: Meadow, i, number, value: int) { m.numbers[NUMBERS*i+number] = value }
+
+// "legacy" has no kinds: all grass is the same then.
+fn meadow(name: str) -> Meadow? {
+	if !any(meadows(), n => n==name) { return none }
+	let m = Meadow { names: [], numbers: [], rules: rules() }
+	var r = rules()
+	match name {
+		"meadow" => {
+			_add(m, "broadBlade", 640)
+			_set(m, 0, _HEIGHT, 54)
+			_set(m, 0, _HALF_WIDTH, 24)
+			_set(m, 0, _SEGMENTS, 3)
+			_set(m, 0, _MID, 0x4a8c35)
+			_set(m, 0, _TIP, 0x86b34a)
+			_add(m, "meadowFine", 300)
+			_set(m, 1, _HEIGHT, 66)
+			_set(m, 1, _HALF_WIDTH, 14)
+			_set(m, 1, _MID, 0x579737)
+			_set(m, 1, _TIP, 0x93bb4e)
+			_add(m, "sedge", 60)
+			_set(m, 2, _HEIGHT, 46)
+			_set(m, 2, _HALF_WIDTH, 18)
+			for i in 0..3 { _set(m, i, _BASAL, 4) }
+			r.spacing = 28
+			r.radius = 22
+			r.gap = 5
+			r.clumped = 610
+			r.centre = 270
+			r.thin = 80
+			r.dry = 35
+		}
+		"lushMeadow" => {
+			_add(m, "broadBlade", 420)
+			_add(m, "meadowFine", 380)
+			_add(m, "timothy", 80)
+			_add(m, "clover", 80)
+			_add(m, "wildflower", 40)
+			r.dry = 120
+			r.gap = 120
+			r.clumped = 760
+		}
+		"dryMeadow" => {
+			_add(m, "tallDry", 450)
+			_add(m, "meadowFine", 380)
+			_add(m, "timothy", 120)
+			_add(m, "wildflower", 50)
+			r.dry = 520
+			r.gap = 300
+			r.radius = 24
+		}
+		// Grazed: shorter, more clover, small tufts.
+		"pasture" => {
+			_add(m, "meadowFine", 520)
+			_add(m, "lawn", 200)
+			_add(m, "clover", 180)
+			_add(m, "broadBlade", 100)
+			_set(m, 0, _HEIGHT, 22)
+			_set(m, 3, _HEIGHT, 26)
+			r.spacing = 40
+			r.radius = 14
+			r.gap = 140
+		}
+		"lawn" => {
+			_add(m, "lawn", 900)
+			_add(m, "clover", 100)
+			r.spacing = 24
+			r.radius = 12
+			r.gap = 20
+			r.clumped = 450
+			r.thin = 150
+			r.dry = 90
+			r.tall = 120
+		}
+		// Sparse dry grass in bunches.
+		"steppe" => {
+			_add(m, "tallDry", 600)
+			_add(m, "meadowFine", 300)
+			_add(m, "sedge", 100)
+			_set(m, 1, _DRY, 300)
+			r.spacing = 70
+			r.radius = 16
+			r.gap = 420
+			r.clumped = 930
+			r.centre = 800
+			r.dry = 700
+			r.thin = 550
+		}
+		"wetland" => {
+			_add(m, "sedge", 600)
+			_add(m, "broadBlade", 250)
+			_add(m, "meadowFine", 150)
+			r.dry = 80
+			r.radius = 26
+			r.gap = 150
+		}
+		_ => {}
+	}
+	m.rules = r
+	return m
+}
+
+// --- The field ------------------------------------------------------------------------------------------------------------------------------
+
+fn _floor(a, b: long) -> long {
+	let q = a/b
+	return q*b>a ? q-1 : q
+}
+
+fn _line(z: long) -> u64 = trees.mix(unchecked(u64(z))+u64(0x632be59bd9b4e019))
+fn _cell(seed: u64, x: long, line: u64) -> u64 = trees.mix(seed^unchecked(u64(x))*u64(0x9e3779b97f4a7c15)^line)
+
+// Smooth noise, 0 to 1000.
+fn _noise(seed: u64, x, z, period: long) -> int {
+	let ix = _floor(x, period)
+	let iz = _floor(z, period)
+	let fx = (x-ix*period)*1024/period
+	let fz = (z-iz*period)*1024/period
+	let sx = fx*fx*(3072-2*fx)>>20
+	let sz = fz*fz*(3072-2*fz)>>20
+	let near = _line(iz)
+	let far = _line(iz+1)
+	let a = long(_cell(seed, ix, near)%1001)*(1024-sx)+long(_cell(seed, ix+1, near)%1001)*sx
+	let b = long(_cell(seed, ix, far)%1001)*(1024-sx)+long(_cell(seed, ix+1, far)%1001)*sx
+	return int((a*(1024-sz)+b*sz)>>20)
+}
+
+fn _octaves(r: MeadowRules, x, z: long, salt: u64) -> int {
+	let p = long(r.period)
+	return (_noise(r.seed^salt, x, z, p)*2+_noise(r.seed^salt^0x55, x, z, max(long(100), p*2/5)))/3
+}
+
+value struct MeadowField {
+	kinds: int // which kind of grass wins here
+	density: int
+	height: int
+	dry: int
+}
+
+fn _kinds(r: MeadowRules, x, z: long) -> int = _octaves(r, x, z, 0x5bd1e995)
+fn _density(r: MeadowRules, x, z: long) -> int = 1000-r.thin*(1000-min(1000, _octaves(r, x, z, 0x27d4eb2f)*14/10))/1000
+fn _height(r: MeadowRules, x, z: long) -> int = 1000-r.tall/2+r.tall*_octaves(r, x, z, 0x165667b1)/1000
+// Only the upper part of the noise is dry, so that dry places stay apart.
+fn _dry(r: MeadowRules, x, z: long) -> int {
+	let dry = _octaves(r, x, z, 0x85ebca6b)
+	return dry>520 ? min(1000, (dry-520)*1000/300)*r.dry/1000 : 0
+}
+
+fn field(r: MeadowRules, x, z: long) -> MeadowField {
+	return MeadowField { kinds: _kinds(r, x, z), density: _density(r, x, z), height: _height(r, x, z), dry: _dry(r, x, z) }
+}
+
+// What the choice of a kind needs.
+value struct MeadowKind {
+	share: int
+	likes: int // where in the field it wins
+	bears: int // 1000: grows everywhere
+}
+
+fn _weight(k: MeadowKind, field: int) -> int {
+	let far = abs(field-k.likes)
+	return k.share*(far>=k.bears ? 40 : 1000-far*960/k.bears)/1000
+}
+
+fn pick(kinds: [MeadowKind], field: int, roll: u64) -> int {
+	var all = 0
+	for k in kinds { all += _weight(k, field) }
+	if all==0 { return 0 }
+	var r = int(roll%u64(all))
+	for i in 0..len(kinds) {
+		let w = _weight(kinds[i], field)
+		if r<w { return i }
+		r -= w
+	}
+	return len(kinds)-1
+}
+
+// --- Tufts ----------------------------------------------------------------------------------------------------------------------------------
+
+// The order of fields is that of GrassClump.
+value struct MeadowTuft {
+	x, z: long // cm
+	hash: u64
+	radius: int // cm
+	kind: int
+	vigour: int
+	there: int
+}
+
+value struct _Middle {
+	x, z: long
+	hash: u64
+}
+
+// The middle stays away from the border of its cell, so that no two tufts stand close together.
+fn _middle(r: MeadowRules, cx, cz: long, line: u64) -> _Middle {
+	let h = _cell(r.seed^0x636c756d, cx, line)
+	let s = long(r.spacing)
+	let inner = u64(max(long(1), s*8/10))
+	return _Middle { x: cx*s+s/10+long((h>>8)%inner), z: cz*s+s/10+long((h>>24)%inner), hash: h }
+}
+
+fn tuft_middle(r: MeadowRules, cx, cz: long) -> MeadowTuft {
+	let m = _middle(r, cx, cz, _line(cz))
+	return MeadowTuft { x: m.x, z: m.z, hash: m.hash, radius: 0, kind: 0, vigour: 1000, there: 0 }
+}
+
+fn tuft(r: MeadowRules, kinds: [MeadowKind], cx, cz: long) -> MeadowTuft = _grown(r, kinds, _middle(r, cx, cz, _line(cz)))
+
+fn _is_there(r: MeadowRules, m: _Middle) -> bool = int((m.hash>>40)%1000)<(1000-r.gap)*_density(r, m.x, m.z)/1000
+
+fn _grown(r: MeadowRules, kinds: [MeadowKind], m: _Middle) -> MeadowTuft {
+	return MeadowTuft {
+		x: m.x, z: m.z, hash: m.hash
+		radius: _radius(r, m)
+		kind: pick(kinds, _kinds(r, m.x, m.z), trees.mix(m.hash^0x73706563))
+		vigour: _vigour(m)
+		there: _is_there(r, m) ? 1 : 0
+	}
+}
+
+fn _radius(r: MeadowRules, m: _Middle) -> int = max(2, r.radius*(1000-r.radius_vary+int((m.hash>>50)%u64(2*r.radius_vary+1)))/1000)
+fn _vigour(m: _Middle) -> int = 780+int((m.hash>>17)%421)
+
+// --- Blades ---------------------------------------------------------------------------------------------------------------------------------
+
+// The order of fields is that of GrassBladeSite.
+value struct MeadowBlade {
+	x, z: long // cm
+	tuft: u64
+	kind: int
+	out: int // 0 the middle of the tuft, 1000 its rim
+	height: int
+	dry: int
+	east, south: f32 // the way out of the tuft
+	tufted: int
+	there: int // 0: it fell into a gap or into another patch
+}
+
+fn _nowhere() -> MeadowBlade {
+	return MeadowBlade { x: 0, z: 0, tuft: 0, kind: 0, out: 0, height: 1000, dry: 0, east: 0.0, south: 1.0, tufted: 0, there: 0 }
+}
+
+value struct MeadowArea {
+	x0, z0, x1, z1: long // cm, half open
+}
+
+// A blade for each number.
+fn blades(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, numbers: [u64], out: [MeadowBlade]) {
+	let some = a.x1>a.x0&&a.z1>a.z0
+	for i in 0..len(numbers) { out[i] = some ? blade(r, kinds, a, numbers[i]) : _nowhere() }
+}
+
+fn blade(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, h: u64) -> MeadowBlade {
+	let ux = a.x0+long((h>>13)%u64(a.x1-a.x0))
+	let uz = a.z0+long((h>>35)%u64(a.z1-a.z0))
+	let g = trees.mix(h^0x626c6164)
+	return int(g%1000)<r.clumped ? _tufted(r, kinds, a, ux, uz, g) : _between(r, kinds, a, ux, uz, g)
+}
+
+fn _tufted(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, ux, uz: long, g: u64) -> MeadowBlade {
+	let s = long(r.spacing)
+	let cx = _floor(ux, s)
+	let cz = _floor(uz, s)
+	var best = _Middle { x: 0, z: 0, hash: 0 }
+	var nearest: long = -1
+	for dz in -1..2 {
+		let line = _line(cz+dz)
+		for dx in -1..2 {
+			let m = _middle(r, cx+dx, cz+dz, line)
+			let far = (m.x-ux)*(m.x-ux)+(m.z-uz)*(m.z-uz)
+			if nearest<0||far<nearest {
+				nearest = far
+				best = m
+			}
+		}
+	}
+	if !_is_there(r, best) { return _nowhere() }
+	let power = f32(0.5)+f32(1.1)*f32(r.centre)/f32(1000.0)
+	let share = math.powf(f32(int((g>>10)%1001))/f32(1000.0), power)
+	let angle = f32(int((g>>24)%62832))*f32(0.0001)
+	let way = share*f32(_radius(r, best))
+	let east = math.cosf(angle)
+	let south = math.sinf(angle)
+	let x = best.x+long(math.roundf(east*way))
+	let z = best.z+long(math.roundf(south*way))
+	if x<a.x0||x>=a.x1||z<a.z0||z>=a.z1 { return _nowhere() }
+	let mixed = int((g>>44)%1000)<r.mix
+	let kind = mixed ? pick(kinds, _kinds(r, x, z), trees.mix(g^0x6d6978)) : pick(kinds, _kinds(r, best.x, best.z), trees.mix(best.hash^0x73706563))
+	let out = int(math.roundf(share*f32(1000.0)))
+	return MeadowBlade {
+		x, z, tuft: best.hash, kind, out, height: _vigour(best)*(1000-out*28/100)/1000*_height(r, x, z)/1000, dry: _dry(r, x, z), east, south
+		tufted: 1, there: 1
+	}
+}
+
+fn _between(r: MeadowRules, kinds: [MeadowKind], a: MeadowArea, x, z: long, g: u64) -> MeadowBlade {
+	if int((g>>20)%1000)>=_density(r, x, z)*(1000-r.gap/2)/1000 { return _nowhere() }
+	let angle = f32(int((g>>24)%62832))*f32(0.0001)
+	return MeadowBlade {
+		x, z, tuft: g, kind: pick(kinds, _kinds(r, x, z), trees.mix(g^0x66696c)), out: 1000, height: r.fill*_height(r, x, z)/1000, dry: _dry(r, x, z)
+		east: math.cosf(angle), south: math.sinf(angle), tufted: 0, there: 1
+	}
+}
+
+test "kinds and meadows are sound" {
+	assert wrong(plain())==-1&&len(kind("bamboo"))==0
+	for n in kinds() { assert len(kind(n))==NUMBERS&&wrong(kind(n))==-1 }
+	for n in meadows() {
+		let m = meadow(n)??Meadow { names: ["?"], numbers: [], rules: rules() }
+		assert len(m.numbers)==NUMBERS*len(m.names)&&good_rules(m.rules)==0
+	}
+}
+
+test "blades stay in their patch and the same number gives the same blade" {
+	let k = [MeadowKind { share: 700, likes: 300, bears: 700 }, MeadowKind { share: 300, likes: 800, bears: 1000 }]
+	let a = MeadowArea { x0: -400, z0: 0, x1: 400, z1: 800 }
+	let numbers = map(range(0, 500), i => trees.mix(u64(i)))
+	let one = array(500, _nowhere())
+	let two = array(500, _nowhere())
+	blades(rules(), k, a, numbers, one)
+	blades(rules(), k, a, numbers, two)
+	var many = 0
+	for i in 0..500 {
+		assert one[i].x==two[i].x&&one[i].z==two[i].z
+		if one[i].there==1 {
+			many += 1
+			assert one[i].x>=-400&&one[i].x<400&&one[i].z>=0&&one[i].z<800&&one[i].kind<2
+		}
+	}
+	assert many>200
+}

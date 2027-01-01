@@ -1,0 +1,74 @@
+// A volume of bricks of 8x8x8 cells, most of which are not stored (engine/fledge/brick_rows.fdg makes the words). The words: its first corner, the corner
+// after its last one, 1 if a brick that is not stored is solid, how many are stored; then their places in order, x before y before z;
+// then a word for each: the low two bits are 0 for free, 1 for solid, 2 for a mask, the others say where the mask is; then the masks, 16
+// words each. What is outside is solid.
+use volume_steps
+
+fn corner(words: [u32], at: u32) -> ivec3 { return ivec3(int(words[at]), int(words[at+1]), int(words[at+2])) }
+fn brick(cell: ivec3) -> ivec3 { return ivec3(cell.x>>3, cell.y>>3, cell.z>>3) }
+fn place(cell: ivec3) -> u32 { return u32(cell.x&7)+8*(u32(cell.y&7)+8*u32(cell.z&7)) }
+fn same(a, b: ivec3) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z }
+
+fn before(a, b: ivec3) -> bool {
+	if a.x!=b.x { return a.x<b.x }
+	if a.y!=b.y { return a.y<b.y }
+	return a.z<b.z
+}
+
+// The number of a key among `count` ordered ones, or -1.
+fn find(words: [u32], base, count: u32, key: ivec3) -> int {
+	var low = u32(0)
+	var high = count
+	while low<high {
+		let m = (low+high)/2
+		if before(corner(words, base+3*m), key) {
+			low = m+1
+		} else {
+			high = m
+		}
+	}
+	if low<count {
+		if same(corner(words, base+3*low), key) { return int(low) }
+	}
+	return -1
+}
+
+fn inside(words: [u32], cell: ivec3) -> bool {
+	let low = corner(words, u32(0))
+	let high = corner(words, u32(3))
+	return cell.x>=low.x&&cell.y>=low.y&&cell.z>=low.z&&cell.x<high.x&&cell.y<high.y&&cell.z<high.z
+}
+
+// 0 for free, 1 for solid, 2 for a mask.
+fn kind(words: [u32], key: ivec3) -> u32 {
+	let b = find(words, u32(8), words[7], key)
+	if b<0 { return select(u32(0), u32(1), words[6]!=0) }
+	return words[8+3*words[7]+u32(b)]&3
+}
+
+fn solid(words: [u32], cell: ivec3) -> bool {
+	if !inside(words, cell) { return true }
+	let count = words[7]
+	let b = find(words, u32(8), count, brick(cell))
+	if b<0 { return words[6]!=0 }
+	let word = words[8+3*count+u32(b)]
+	if (word&3)!=2 { return (word&3)==1 }
+	let k = place(cell)
+	return ((words[8+4*count+(word>>2)+(k>>5)]>>(k&31))&1)!=0
+}
+
+// A step across needs the neighbours along its axes free.
+fn may_step(words: [u32], cell, d: ivec3) -> bool {
+	if solid(words, cell+d) { return false }
+	if volume_steps.axes(d)==1 { return true }
+	if d.x!=0 {
+		if solid(words, cell+ivec3(d.x, 0, 0)) { return false }
+	}
+	if d.y!=0 {
+		if solid(words, cell+ivec3(0, d.y, 0)) { return false }
+	}
+	if d.z!=0 {
+		if solid(words, cell+ivec3(0, 0, d.z)) { return false }
+	}
+	return true
+}

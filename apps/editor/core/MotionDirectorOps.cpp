@@ -1,7 +1,7 @@
 // Motion Director editor operations (release 4.1.0, built only with NEMI_MOTION_DIRECTOR).
 //
 // Sequences live in <project>/motion/<name>.motion.json as a versioned authoring state
-// {revision, document, undo, redo}, the same shape as models/source/*.model.json. Generated and retargeted clips are
+// {revision, document, undo, redo}, the same shape as models/source/*.model.json; apps/editor/fledge/motion_ops.fdg makes and changes them. Generated and retargeted clips are
 // written into an authoring model through the existing modeling_edit transaction, so revisions, undo and Studio
 // refresh work as for any other clip edit.
 #include "engine/core/UserData.h"
@@ -33,7 +33,6 @@ namespace md = animation::director;
 using modeling::require;
 
 constexpr size_t kMaxSequenceBytes = 4 * 1024 * 1024;
-constexpr size_t kHistory = 32;
 
 void checkName(const std::string& name) {
     require(!name.empty() && name.size() <= 64 &&
@@ -59,22 +58,6 @@ Json readState(const fs::path& p) {
     require(state["document"].isObject() && state["revision"].isNumber(), "invalid sequence state");
     return state;
 }
-void writeState(const fs::path& p, const Json& state) {
-    fs::create_directories(p.parent_path());
-    auto tmp = p;
-    tmp += ".writing";
-    {
-        std::ofstream f(tmp, std::ios::binary);
-        const auto bytes = state.dump(2);
-        f.write(bytes.data(), std::streamsize(bytes.size()));
-        require(bool(f), "failed to write sequence");
-    }
-    fs::rename(tmp, p);
-}
-void checkRevision(const Json& state, const Json& p) {
-    require(p["expectedRevision"].isNumber() && p["expectedRevision"].integer(-1) == state.getInt("revision"),
-            "revision conflict: get the sequence and retry with expectedRevision");
-}
 // Parses and validates a document; structural errors throw, value diagnostics are returned.
 md::MotionSequence parseDocument(const Json& doc, Json* diagnostics) {
     require(doc.isObject(), "document must be an object");
@@ -93,17 +76,6 @@ md::MotionSequence parseDocument(const Json& doc, Json* diagnostics) {
     }
     return seq;
 }
-Json response(const Json& state) {
-    Json r = Json::object(), diagnostics;
-    parseDocument(state["document"], &diagnostics);
-    r.set("ok", Json::fromBool(true));
-    r.set("revision", state["revision"]);
-    r.set("document", state["document"]);
-    r.set("diagnostics", diagnostics);
-    return r;
-}
-std::mutex& fileMutex() { static std::mutex m; return m; }
-
 Json vec(render::float3 v) { Json a = Json::array(); a.push(Json::number(double(v.x), 6)); a.push(Json::number(double(v.y), 6)); a.push(Json::number(double(v.z), 6)); return a; }
 Json quatJson(render::quat q) { Json a = Json::array(); for (float f : {q.x, q.y, q.z, q.w}) a.push(Json::number(double(f), 6)); return a; }
 
@@ -285,106 +257,24 @@ std::string clipId(const std::string& wanted, const std::string& fallback) {
 
 } // namespace
 
+std::optional<Json> motionAnswer(const Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "motion.state") return readState(sequencePath(ws, with.str()));
+    if (what == "motion.check") {
+        Json diagnostics;
+        parseDocument(with, &diagnostics);
+        return diagnostics;
+    }
+    if (what != "motion.blank") return std::nullopt;
+    md::MotionSequence s;
+    s.name = with.getStr("name");
+    s.skeleton = with.getStr("skeleton");
+    if (with["duration"].isNumber()) s.duration = float(with["duration"].toDouble());
+    if (with["fps"].isNumber()) s.fps = float(with["fps"].toDouble());
+    return md::toJson(s);
+}
+
 void registerMotionDirectorOps(Workspace& ws) {
     auto schema = [](const char* text) { return Json::parse(text); };
-
-    ws.registerOp({"motion_list", "List Motion Director sequences (motion/*.motion.json) in the open project.",
-        schema(R"({"type":"object","properties":{}})"),
-        [&ws](const Json&) {
-            Json names = Json::array();
-            std::error_code ec;
-            const auto dir = motionDir(ws);
-            std::vector<std::string> found;
-            for (auto& e : fs::directory_iterator(dir, ec)) {
-                const auto file = e.path().filename().string();
-                const std::string suffix = ".motion.json";
-                if (e.is_regular_file() && file.size() > suffix.size() && file.ends_with(suffix)) found.push_back(file.substr(0, file.size() - suffix.size()));
-            }
-            std::sort(found.begin(), found.end());
-            for (auto& n : found) names.push(Json::string(n));
-            Json r = Json::object();
-            r.set("sequences", names);
-            return r;
-        }});
-
-    ws.registerOp({"motion_create", "Create a guided-animation sequence. Optional document, or skeleton/duration/fps for an empty one. Refuses overwrite.",
-        schema(R"({"type":"object","properties":{"name":{"type":"string"},"document":{"type":"object"},"skeleton":{"type":"string"},"duration":{"type":"number"},"fps":{"type":"number"}},"required":["name"]})"),
-        [&ws](const Json& p) {
-            std::lock_guard lock(fileMutex());
-            const auto file = sequencePath(ws, p.getStr("name"));
-            require(!fs::exists(file), "sequence already exists");
-            Json doc = p["document"];
-            if (!doc.isObject()) {
-                md::MotionSequence s;
-                s.name = p.getStr("name");
-                s.skeleton = p.getStr("skeleton");
-                if (p["duration"].isNumber()) s.duration = float(p["duration"].toDouble());
-                if (p["fps"].isNumber()) s.fps = float(p["fps"].toDouble());
-                doc = md::toJson(s);
-            }
-            parseDocument(doc, nullptr);
-            Json state = Json::object();
-            state.set("revision", Json::number(int64_t(1)));
-            state.set("document", doc);
-            state.set("undo", Json::array());
-            state.set("redo", Json::array());
-            writeState(file, state);
-            return response(state);
-        }});
-
-    ws.registerOp({"motion_get", "Read a sequence with its revision and validation diagnostics.",
-        schema(R"({"type":"object","properties":{"name":{"type":"string"}},"required":["name"]})"),
-        [&ws](const Json& p) { return response(readState(sequencePath(ws, p.getStr("name")))); }});
-
-    ws.registerOp({"motion_set", "Replace a sequence document. Requires expectedRevision; structural errors are refused, value problems come back as diagnostics.",
-        schema(R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"},"document":{"type":"object"}},"required":["name","expectedRevision","document"]})"),
-        [&ws](const Json& p) {
-            std::lock_guard lock(fileMutex());
-            const auto file = sequencePath(ws, p.getStr("name"));
-            auto state = readState(file);
-            checkRevision(state, p);
-            parseDocument(p["document"], nullptr);
-            state.member("undo").push(state["document"]);
-            while (state["undo"].size() > kHistory) state.member("undo").eraseAt(0);
-            state.set("redo", Json::array());
-            state.set("document", p["document"]);
-            state.set("revision", Json::number(state.getInt("revision") + 1));
-            writeState(file, state);
-            return response(state);
-        }});
-
-    auto history = [&ws](bool redo) {
-        return [&ws, redo](const Json& p) {
-            std::lock_guard lock(fileMutex());
-            const auto file = sequencePath(ws, p.getStr("name"));
-            auto state = readState(file);
-            checkRevision(state, p);
-            const char* from = redo ? "redo" : "undo";
-            const char* to = redo ? "undo" : "redo";
-            require(state[from].size() > 0, "history is empty");
-            Json doc = state[from][state[from].size() - 1];
-            state.member(to).push(state["document"]);
-            state.member(from).eraseAt(state[from].size() - 1);
-            state.set("document", doc);
-            state.set("revision", Json::number(state.getInt("revision") + 1));
-            writeState(file, state);
-            return response(state);
-        };
-    };
-    const char* historySchema = R"({"type":"object","properties":{"name":{"type":"string"},"expectedRevision":{"type":"integer"}},"required":["name","expectedRevision"]})";
-    ws.registerOp({"motion_undo", "Undo a sequence edit. Requires expectedRevision; revisions always increase.", schema(historySchema), history(false)});
-    ws.registerOp({"motion_redo", "Redo a sequence edit. Requires expectedRevision.", schema(historySchema), history(true)});
-
-    ws.registerOp({"motion_validate", "Validate a sequence document without saving it.",
-        schema(R"({"type":"object","properties":{"document":{"type":"object"}},"required":["document"]})"),
-        [](const Json& p) {
-            Json diagnostics;
-            parseDocument(p["document"], &diagnostics);
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(diagnostics.size() == 0));
-            r.set("diagnostics", diagnostics);
-            return r;
-        }});
 
     ws.registerOp({"motion_providers", "List registered motion providers and their capabilities.",
         schema(R"({"type":"object","properties":{"reload":{"type":"boolean"}}})"),

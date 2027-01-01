@@ -28,6 +28,7 @@
 #include "../../render/SunShadowGroundSource.h"
 #include "../../game/GameData.h"
 #include "engine/nav/MapGrid.h"
+#include "engine/view/fledge/ViewMarks.h"
 
 namespace nemi::render { class NativeMeshBatch; }
 
@@ -178,10 +179,8 @@ public:
     }
 
 private:
-    struct Chunk {
+    struct Chunk { // a piece of kMarkPiece x kMarkPiece cells; what has to be made again is in again_
         render::Mesh fill, border, rock, veins, gems, marks, road, concrete;
-        bool dT = true, dD = true, dM = true, dR = true, dC = true;
-        float yMin = 0, yMax = 2;
         uint64_t sunVsmRockGeneration=0;
     };
     // Initialize a never-published staging owner. The outer init() keeps
@@ -196,20 +195,18 @@ private:
         const std::vector<uint8_t>* vision,const MapGrid& grid,
         const GameView& view);
     void scan(const MapGrid& g, const std::vector<uint8_t>* vision, uint8_t viewer);
-    void dirty(int x, int y, bool neighbours, int what);
-    void buildTerritory(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void buildSmoothTerritory(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void animateTerritory(const MapGrid& g, double time);
+    fledge::MarkSeen seen();
+    fledge::ViewArea pieceOf(size_t chunk) const;
+    fledge::MarkColours ownerColours() const;
+    void buildTerritory(size_t chunk, const MapGrid& g, const GameView& v);
+    void animateTerritory(double time);
     std::map<int, std::vector<float>> territoryBlend_;
     double territoryTime_ = -1;
-    void buildDig(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void buildMarks(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void buildRoads(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void buildConcrete(Chunk& c, int cx, int cy, const MapGrid& g, const GameView& v);
-    void buildLanes(const GameScene& s, const MapGrid& g, const GameView& v);
+    void buildDig(size_t chunk, const MapGrid& g, const GameView& v);
+    void buildPiece(size_t chunk, const MapGrid& g, const GameView& v);
+    void buildLanes(const GameScene& s, const GameView& v, const MapGrid& g);
     void drawProgress(render::Renderer3D& r, const MapGrid& g, const GameView& v, const std::vector<uint8_t>* vision);
-    float digTop(const MapGrid& g, const GameView& v, int cx, int cy) const;
-    void setMesh(render::Mesh& m, const render::MeshBuilder& b);
+    void setMesh(render::Mesh& m, const fledge::MarkMesh& mesh);
     void freeMesh(render::Mesh& m);
     render::float3 ownerColor(int slot) const;
     void loadTex(Tex& t);
@@ -251,8 +248,10 @@ private:
     // what the viewer last saw, per cell (fog of war memory)
     std::vector<uint8_t> memT_, memD_, memR_, memM_, memC_, memW_;   // memW_: reinforced wall owner (territory.fortify)
     std::vector<int16_t> memRoom_;
-    std::vector<uint32_t> marked_;             // cells with a mark shown (progress bars)
+    std::vector<int32_t> marked_;              // cells with a mark shown (progress bars)
     std::vector<Chunk> chunks_;
+    std::vector<uint8_t> again_;               // for each chunk what has to be made again (fledge::MarkAgain)
+    float top_ = 2;                            // no overlay is higher
     std::vector<int> visible_;
     uint32_t laneSig_ = ~0u;
     size_t laneCount_ = ~size_t(0);

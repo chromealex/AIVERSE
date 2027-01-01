@@ -1,0 +1,145 @@
+// Which rooms does an eye see through the openings between them (geometry/rooms of Fledge, engine/fledge/room_rows.fdg)? It
+// goes from room to room, and each opening cuts what can be seen behind it.
+
+const DEEP = 16 // rooms behind each other
+const PLANES = 160
+const CORNERS = 22 // of an opening that was cut
+
+struct Eye {
+	eye: vec4
+	info: uvec4 // its room, how many planes
+	planes: [vec4; 6]
+}
+
+struct Params {
+	info: uvec4 // eyes, rooms, openings to go through at most, words of a row
+	tolerance: vec4
+}
+
+value struct Frame {
+	room: u32
+	link: u32 // the next one to look at
+	first: u32 // its planes
+	planes: u32
+}
+
+fn bit(room: u32) -> u32 { return u32(1)<<(room&31) }
+
+// links: {opening, room behind it, first corner, corners}. A row: 1 if there was no room for all of it, then a bit for each room.
+@compute(64)
+fn seen(@builtin(global_invocation_id) id: uvec3, eyes: [Eye], ranges: [uvec2], links: [uvec4], corners: [vec4], rows: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let row = i*params.info.w
+	for w in 0..int(params.info.w) { rows[row+u32(w)] = u32(0) }
+	let tolerance = params.tolerance.x
+	let eye = eyes[i].eye.xyz
+	let start = eyes[i].info
+	if start.y>6||start.x>=params.info.y {
+		rows[row] = u32(1)
+		return
+	}
+	var planes = array(160, vec4(0.0))
+	for k in 0..int(start.y) { planes[k] = eyes[i].planes[k] }
+	var used = start.y
+	var on_way = array(32, u32(0)) // a bit for each room between the eye and here
+	on_way[start.x>>5] = bit(start.x)
+	rows[row+1+(start.x>>5)] = bit(start.x)
+	var stack = array(17, Frame { room: u32(0), link: u32(0), first: u32(0), planes: u32(0) })
+	stack[0] = Frame { room: start.x, link: ranges[start.x].x, first: u32(0), planes: start.y }
+	var top = 1
+	var visits = u32(1)
+	var full = false
+	var shape = array(24, vec3(0.0))
+	var cut = array(24, vec3(0.0))
+	while top>0&&!full {
+		let f = stack[top-1]
+		if f.link>=ranges[f.room].y {
+			on_way[f.room>>5] = on_way[f.room>>5]&~bit(f.room)
+			used = f.first
+			top -= 1
+			continue
+		}
+		stack[top-1] = Frame { room: f.room, link: f.link+1, first: f.first, planes: f.planes }
+		let link = links[f.link]
+		let next = link.y
+		if (on_way[next>>5]&bit(next))!=0 { continue }
+		// The part of the opening inside all planes.
+		var n = int(link.w)
+		for k in 0..n { shape[k] = corners[link.z+u32(k)].xyz }
+		for p in 0..int(f.planes) {
+			if n<3 { break }
+			let plane = planes[f.first+u32(p)]
+			var m = 0
+			for k in 0..n {
+				if m>=CORNERS { break }
+				let a = shape[k]
+				let b = shape[(k+1)%n]
+				let da = dot(plane.xyz, a)+plane.w+tolerance
+				let db = dot(plane.xyz, b)+plane.w+tolerance
+				if da>=0.0 {
+					cut[m] = a
+					m += 1
+				}
+				if (da>=0.0)!=(db>=0.0) {
+					cut[m] = a+(b-a)*(da/(da-db))
+					m += 1
+				}
+			}
+			if m>=CORNERS {
+				full = true
+				break
+			}
+			n = m
+			for k in 0..n { shape[k] = cut[k] }
+		}
+		if full { break }
+		if n<3 { continue }
+		visits += 1
+		if visits>params.info.z||top>=DEEP||int(used)+n+1>PLANES {
+			full = true
+			break
+		}
+		rows[row+1+(next>>5)] = rows[row+1+(next>>5)]|bit(next)
+		var middle = vec3(0.0)
+		var size = 1.0
+		for k in 0..n {
+			middle = middle+shape[k]/float(n)
+			size = max(size, max(abs(shape[k].x), max(abs(shape[k].y), abs(shape[k].z))))
+		}
+		let normal = cross(shape[1]-shape[0], shape[2]-shape[0])
+		let l = length(normal)
+		var away = 0.0
+		if l>0.0 { away = abs(dot(normal, eye-shape[0]))/l }
+		let first = used
+		var count = f.planes
+		if l<=1e-6*size*size||away<=1e-4*size {
+			// The eye is in the opening: nothing more is cut.
+			for k in 0..int(f.planes) { planes[first+u32(k)] = planes[f.first+u32(k)] }
+		} else {
+			// Planes through the eye and each edge, and the one of the opening.
+			for k in 0..n {
+				var side = cross(shape[k]-eye, shape[(k+1)%n]-eye)
+				var d = -dot(side, eye)
+				if dot(side, middle)+d<0.0 {
+					side = -side
+					d = -d
+				}
+				planes[first+u32(k)] = vec4(side, d+tolerance*length(side))
+			}
+			var back = normal
+			var d = -dot(normal, shape[0])
+			if dot(back, eye)+d>0.0 {
+				back = -back
+				d = -d
+			}
+			planes[first+u32(n)] = vec4(back, d+tolerance*l)
+			count = u32(n)+1
+		}
+		used = first+count
+		on_way[next>>5] = on_way[next>>5]|bit(next)
+		stack[top] = Frame { room: next, link: ranges[next].x, first: first, planes: count }
+		top += 1
+	}
+	if full { rows[row] = u32(1) }
+}

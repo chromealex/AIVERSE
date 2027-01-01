@@ -1,0 +1,147 @@
+// A player's link to a place server (apps/place/PlaceLink.h): when to dial again, when a silent link is dead, what the player reads.
+// Connections are the host's.
+
+const CONNECTING = 0
+const PLAYING = 1
+const UNSTABLE = 2
+const RECONNECTING = 3
+const SUSPENDED = 4
+const REJECTED = 5
+const REPLACED = 6
+
+value struct PlaceTrip {
+	attempt_at: u64
+	snapshot_at: u64
+	snapshots: u64
+	retry_at: u64
+	suspended_at: u64
+	ping_at: u64
+	chance: u64
+	backoff: u32
+	attempts: u32
+	reconnects: u32
+	pings: u32
+	ping0: u32
+	ping1: u32
+	ping2: u32
+	ping3: u32
+	ping4: u32
+	status: int
+	ever: bool // it played once
+	was: bool  // this connection played
+}
+
+// In ms.
+value struct PlacePatience {
+	unstable: u32
+	stale: u32
+	attempt: u32
+	backoff: u32
+	backoff_most: u32
+	resume: u32
+}
+
+value struct PlaceSight {
+	snapshots: u64
+	ping: u32
+	ready: bool
+	connected: bool
+	seated: bool
+}
+
+fn _roll(x: u64) -> u64 = x*6364136223846793005+1442695040888963407
+
+fn start(seed: u64) -> PlaceTrip {
+	return PlaceTrip { attempt_at: 0, snapshot_at: 0, snapshots: 0, retry_at: 0, suspended_at: 0, ping_at: 0, chance: _roll(seed), backoff: 0, attempts: 0, reconnects: 0, pings: 0, ping0: 0, ping1: 0, ping2: 0, ping3: 0, ping4: 0, status: CONNECTING, ever: false, was: false }
+}
+
+fn over(t: PlaceTrip) -> bool = t.status==REJECTED||t.status==REPLACED
+
+fn waiting(t: PlaceTrip) -> int = t.ever ? RECONNECTING : CONNECTING
+
+fn dial(trip: [PlaceTrip], now: u64) {
+	let t = trip[0]
+	trip[0].attempts = t.attempts+1
+	trip[0].attempt_at = now
+	trip[0].snapshots = 0
+	trip[0].snapshot_at = now
+}
+
+// The connection is gone. Waits twice as long each time, and not as long as others do, so that a crowd does not come back at once.
+fn lost(trip: [PlaceTrip], p: PlacePatience, now: u64, status: int) {
+	var t = trip[0]
+	t.was = false
+	t.status = status
+	if !over(t) {
+		t.backoff = t.backoff>0 ? min(t.backoff*2, p.backoff_most) : p.backoff
+		t.chance = _roll(t.chance)
+		t.retry_at = now+u64(f64(t.backoff)*(0.75+0.5*f64(t.chance>>40)/16777216.0))
+	}
+	trip[0] = t
+}
+
+// One look at a connection that has its player. 0: go on, 1: it began to play, 2: it is lost.
+fn look(trip: [PlaceTrip], p: PlacePatience, s: PlaceSight, now: u64) -> int {
+	var t = trip[0]
+	var said = 0
+	if s.snapshots!=t.snapshots {
+		t.snapshots = s.snapshots
+		t.snapshot_at = now
+	}
+	if s.ready&&!t.was {
+		t.was = true
+		if t.ever { t.reconnects = t.reconnects+1 }
+		t.ever = true
+		t.backoff = 0
+		t.snapshot_at = now
+		said = 1
+	}
+	let silent = now-t.snapshot_at
+	let closed = !s.connected&&(t.was||s.seated)
+	if closed||t.was&&silent>u64(p.stale)||!t.was&&now-t.attempt_at>u64(p.attempt) {
+		trip[0] = t
+		return 2
+	}
+	t.status = !t.was ? waiting(t) : silent>u64(p.unstable) ? UNSTABLE : PLAYING
+	if t.was&&now-t.ping_at>=1000 {
+		t.ping_at = now
+		match int(t.pings%5) {
+			0 => { t.ping0 = s.ping }
+			1 => { t.ping1 = s.ping }
+			2 => { t.ping2 = s.ping }
+			3 => { t.ping3 = s.ping }
+			_ => { t.ping4 = s.ping }
+		}
+		t.pings = t.pings+1
+	}
+	trip[0] = t
+	return said
+}
+
+fn suspend(trip: [PlaceTrip], now: u64) {
+	if trip[0].suspended_at>0||over(trip[0]) { return }
+	trip[0].suspended_at = max(now, 1)
+	trip[0].status = SUSPENDED
+}
+
+// True: the system has probably closed the socket meanwhile, dial at once.
+fn resume(trip: [PlaceTrip], p: PlacePatience, now: u64) -> bool {
+	let since = trip[0].suspended_at
+	if since==0 { return false }
+	trip[0].suspended_at = 0
+	trip[0].status = waiting(trip[0])
+	if now-min(now, since)>u64(p.resume) {
+		trip[0].backoff = 0
+		return true
+	}
+	trip[0].snapshot_at = now // the silence while away is not the link's fault
+	return false
+}
+
+fn best_ping(t: PlaceTrip) -> long {
+	var best: long = 0
+	for p in [t.ping0, t.ping1, t.ping2, t.ping3, t.ping4] {
+		if p>0&&(best==0||p<best) { best = long(p) }
+	}
+	return best
+}

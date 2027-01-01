@@ -1,0 +1,114 @@
+// CROWD: people of a group get places and walk there without stepping on each other (libraries/include/nemilib/world/CrowdEcs.h).
+use ecs
+use processes
+
+const FAR: long = 1000000
+
+@c value struct CrowdAgent {
+	x, z, goal_x, goal_z, radius, speed: long
+	allocated: ecs.Entity
+	on: bool
+	tick: u32
+}
+
+@c value struct CrowdSlot {
+	x, z: long
+	on: bool
+}
+
+@c value struct CrowdWish {
+	agent, first, second, third, fourth: ecs.Entity
+	on: bool
+}
+
+fn advance(agents: ecs.Column[CrowdAgent], slots: ecs.Column[CrowdSlot], wishes: ecs.Column[CrowdWish], tick: long) -> int {
+	let n = len(agents.owner)
+	if n>2048||len(slots.owner)>4096||len(wishes.owner)>2048 { return processes.REFUSED }
+	for s in slots.data {
+		if !_place(s.x)||!_place(s.z) { return processes.REFUSED }
+	}
+	var same = 0
+	for a in agents.data {
+		if !sound(a) { return processes.REFUSED }
+		if long(a.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	let order = processes.in_order(agents.owner)
+	let place = _places(agents, slots, wishes, order)
+	// where they stand, those before the one that walks already at their new place
+	let xs = map(order, r => agents.data[r].x)
+	let zs = map(order, r => agents.data[r].z)
+	let radii = map(order, r => agents.data[r].on ? agents.data[r].radius : long(-1))
+	for i in 0..n {
+		let r = order[i]
+		agents.data[r].tick = u32(tick)
+		if radii[i]<0 { continue }
+		var x = agents.data[r].goal_x
+		var z = agents.data[r].goal_z
+		agents.data[r].allocated = ecs.nobody()
+		if place[i]>=0 {
+			x = slots.data[place[i]].x
+			z = slots.data[place[i]].z
+			agents.data[r].allocated = slots.owner[place[i]]
+		}
+		let speed = agents.data[r].speed
+		x = xs[i]+processes.held(x-xs[i], speed)
+		z = zs[i]+processes.held(z-zs[i], speed)
+		if !_free(xs, zs, radii, i, x, z) { continue }
+		xs[i] = x
+		zs[i] = z
+		agents.data[r].x = x
+		agents.data[r].z = z
+	}
+	return processes.CHANGED
+}
+
+fn _place(v: long) -> bool = processes.near(v, FAR)
+
+fn sound(a: CrowdAgent) -> bool =
+	_place(a.x)&&_place(a.z)&&_place(a.goal_x)&&_place(a.goal_z)&&processes.within(a.radius, 2000)&&processes.within(a.speed, 1000)
+
+// The row of the slot that each agent of the order gets, -1 for none.
+fn _places(agents: ecs.Column[CrowdAgent], slots: ecs.Column[CrowdSlot], wishes: ecs.Column[CrowdWish], order: [int]) -> [int] {
+	let n = len(order)
+	let number = array(n, 0)
+	for i in 0..n { number[order[i]] = i }
+	let rows = processes.in_order(wishes.owner)
+	let first = array(n+1, 0)
+	for w in wishes.data {
+		let a = w.on ? ecs.row(agents, w.agent) : -1
+		if a>=0 { first[number[a]+1] += 4 }
+	}
+	for i in 0..n { first[i+1] += first[i] }
+	let wish = array(first[n], -1)
+	let filled = copy(first)
+	for r in rows {
+		let w = wishes.data[r]
+		let a = w.on ? ecs.row(agents, w.agent) : -1
+		if a<0 { continue }
+		let at = filled[number[a]]
+		wish[at] = _open(slots, w.first)
+		wish[at+1] = _open(slots, w.second)
+		wish[at+2] = _open(slots, w.third)
+		wish[at+3] = _open(slots, w.fourth)
+		filled[number[a]] += 4
+	}
+	return processes.given(first, wish, len(slots.owner))
+}
+
+fn _open(slots: ecs.Column[CrowdSlot], e: ecs.Entity) -> int {
+	let r = ecs.row(slots, e)
+	return r>=0&&slots.data[r].on ? r : -1
+}
+
+fn _free(xs, zs, radii: [long], i: int, x, z: long) -> bool {
+	for j in 0..len(xs) {
+		if j==i||radii[j]<0 { continue }
+		let dx = x-xs[j]
+		let dz = z-zs[j]
+		let r = radii[i]+radii[j]
+		if dx*dx+dz*dz<r*r { return false }
+	}
+	return true
+}

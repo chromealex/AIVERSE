@@ -30,7 +30,7 @@
     "engine/render/NereidSeaHeight.h",
     "engine/render/NereidSeaSpectrum.h",
     "engine/render/NereidSeaWaves.h",
-    "engine/render/PortableShader.h",
+    "engine/render/shaders/sea_surface.fdg",
     "engine/render/Renderer3D.h",
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
@@ -69,11 +69,11 @@
     },
     "architecture": {
       "status": "pass",
-      "note": "Presentation only: no ECS component, save, checksum or sampling change. NereidSea knows no scene; a host gives air, depth and ground. One GLSL body for every backend.",
+      "note": "Presentation only: no ECS component, save, checksum or sampling change. NereidSea knows no scene; a host gives air, depth and ground. One Fledge text for every backend.",
       "evidence": [
         "engine/render/NereidSea.h",
         "engine/world/NereidSeaScene.h",
-        "engine/render/PortableShader.h"
+        "engine/render/shaders/sea_scene.fdg"
       ]
     },
     "native_api": {

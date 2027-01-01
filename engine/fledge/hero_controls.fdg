@@ -1,0 +1,571 @@
+// A hero that a player leads directly (engine/view/game/DirectControls.h): the sticks and buttons on the screen, what they tell the hero, help with
+// aiming, and the picture of all this. Numbers of the screen are in points, x to the right and y down.
+use game_data as data
+use game_rows as rows
+use math
+
+extern fn hypotf(x: f32, y: f32) -> f32
+extern fn atan2f(y: f32, x: f32) -> f32
+extern fn acosf(x: f32) -> f32
+extern fn llroundf(x: f32) -> long
+
+const _PI = 3.1415927
+const _TAP = 0
+const _AIM = 1
+
+fn _within(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+// ---- Sticks
+
+value struct StickLook { // of a file
+	enabled, floating: int
+	radius, still: f32 // `still`: part of the radius that does nothing
+	left, top, right, bottom: f32 // parts of the screen where a finger takes a floating stick
+	x, y: f32 // where a fixed one stands
+}
+
+value struct StickHold {
+	held: int
+	x, y: f32 // where it stands
+	dx, dy: f32 // how far the finger is from there
+}
+
+fn stick_begin(look: StickLook, was: StickHold, at, screen: vec2) -> StickHold {
+	if look.enabled==0||was.held!=0||screen.x<=0.0||screen.y<=0.0 { return was }
+	if look.floating!=0 {
+		if at.x<look.left*screen.x||at.x>look.right*screen.x||at.y<look.top*screen.y||at.y>look.bottom*screen.y { return was }
+		return StickHold { held: 1, x: at.x, y: at.y, dx: 0.0, dy: 0.0 }
+	}
+	let x = look.x*screen.x
+	let y = look.y*screen.y
+	if hypotf(at.x-x, at.y-y)>look.radius*1.6 { return was }
+	return StickHold { held: 1, x, y, dx: at.x-x, dy: at.y-y }
+}
+
+fn stick_move(look: StickLook, was: StickHold, at: vec2) -> StickHold {
+	var s = was
+	s.dx = at.x-s.x
+	s.dy = at.y-s.y
+	let far = hypotf(s.dx, s.dy)
+	if look.floating!=0&&far>look.radius*1.5 { // it follows a finger that runs away
+		let k = (far-look.radius)/far
+		s.x += s.dx*k
+		s.y += s.dy*k
+		s.dx = at.x-s.x
+		s.dy = at.y-s.y
+	}
+	return s
+}
+
+// Thousandths behind the part that does nothing.
+fn _moved(part, still: f32) -> f32 {
+	let value = min(long(part*1000.0), 1000)
+	let least = min(max(long(still*1000.0), 0), 999)
+	return value<=least ? f32(0.0) : f32((value-least)*1000/(1000-least))/1000.0
+}
+
+fn stick_value(look: StickLook, s: StickHold) -> vec2 {
+	if s.held==0 { return vec2(0.0, 0.0) }
+	let far = hypotf(s.dx, s.dy)
+	if far<=0.0 { return vec2(0.0, 0.0) }
+	let k = _moved(min(1.0, far/look.radius), look.still)/far
+	return vec2(s.dx*k, s.dy*k)
+}
+
+// ---- A frame
+
+value struct HeroRules {
+	still: f32 // of the sticks of a pad
+	cone, sticky: f32 // degrees that a target may be off, and how much wider for the one of the last frame
+	tap_fires: f32 // seconds
+	touch, pad, mouse: int // whose aim gets help
+	screen: int // the hero reads the stick as it is on the screen
+	mouse_aims: int
+}
+
+value struct HeroFrame {
+	time, turn: f32 // seconds; of the camera, radians
+	move_x, move_y: f32 // of the stick on the screen
+	aim_x, aim_y: f32
+	pad_x, pad_y: f32
+	pad_aim_x, pad_aim_y: f32
+	keys_x, keys_y: f32 // -1, 0, 1
+	mouse_x, mouse_z: f32 // in the world, both 0: it does not aim
+	fire: int
+}
+
+value struct HeroTarget {
+	id: long
+	dx, dz: f32
+}
+
+value struct HeroAim {
+	locked, tapped: long // targets, 0: none
+	until: f32 // when the shooting after a tap ends
+	tap: int // a tap waits for the next frame
+}
+
+value struct HeroOrder {
+	aim: HeroAim
+	move_x, move_z, aim_x, aim_z: f32 // in the world
+	move_turn, move_part, aim_turn: int // 65536 for a full turn, 0 is +z; thousandths
+	aims, fires: int
+}
+
+// A way on the screen as one on the ground. The camera looks along -(sin, cos).
+fn on_ground(x, y, turn: f32) -> vec2 {
+	let s: f32 = math.sin(turn)
+	let c: f32 = math.cos(turn)
+	return vec2(c*x-(-s)*y, -s*x-(-c)*y)
+}
+
+fn _turn(x, z: f32) -> int {
+	var t = atan2f(x, z)/(2.0*_PI)
+	if t<0.0 { t += 1.0 }
+	return int(llroundf(t*65536.0)&0xffff)
+}
+
+fn frame(r: HeroRules, f: HeroFrame, targets: [HeroTarget], was: HeroAim) -> HeroOrder {
+	var aim = was
+	var sx = f.move_x
+	var sy = f.move_y
+	if sx==0.0&&sy==0.0 {
+		let far = hypotf(f.pad_x, f.pad_y)
+		if far>0.0 {
+			let m = _moved(min(1.0, far), r.still)
+			sx = f.pad_x/far*m
+			sy = f.pad_y/far*m
+		}
+	}
+	if sx==0.0&&sy==0.0 {
+		sx = f.keys_x
+		sy = f.keys_y
+		let far = hypotf(sx, sy)
+		if far>0.0 {
+			sx /= far
+			sy /= far
+		}
+	}
+	let part = min(1.0, hypotf(sx, sy))
+	let way = on_ground(sx, sy, r.screen!=0 ? f32(0.0) : f.turn)
+	let size = hypotf(way.x, way.y)
+
+	var ax = f.aim_x
+	var ay = f.aim_y
+	var helped = r.touch!=0
+	if ax==0.0&&ay==0.0 {
+		helped = false
+		if hypotf(f.pad_aim_x, f.pad_aim_y)>r.still {
+			ax = f.pad_aim_x
+			ay = f.pad_aim_y
+			helped = r.pad!=0
+		}
+	}
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	var aims = false
+	if ax!=0.0||ay!=0.0 {
+		let to = on_ground(ax, ay, f.turn)
+		x = to.x
+		z = to.y
+		aims = true
+	} else if r.mouse_aims!=0&&(f.mouse_x!=0.0||f.mouse_z!=0.0) {
+		x = f.mouse_x
+		z = f.mouse_z
+		aims = true
+		helped = r.mouse!=0
+	}
+	// The aim bends to the target that is off least; the last one stays longer, and of equals the nearer one wins.
+	let last = aim.locked
+	aim.locked = 0
+	if aims&&helped&&len(targets)>0 {
+		let picked = _picked(r, targets, x, z, last)
+		if picked>=0 {
+			x = targets[picked].dx
+			z = targets[picked].dz
+			aim.locked = targets[picked].id
+		}
+		aim.until = 0.0
+	}
+	if aim.tap!=0 {
+		aim.tap = 0
+		var near = -1
+		for i in 0..len(targets) {
+			if near<0||hypotf(targets[i].dx, targets[i].dz)<hypotf(targets[near].dx, targets[near].dz) { near = i }
+		}
+		if near>=0 {
+			aim.tapped = targets[near].id
+			aim.until = f.time+r.tap_fires
+		}
+	}
+	var fires = f.fire!=0
+	if !aims&&aim.until>f.time {
+		var at = -1
+		for i in 0..len(targets) { if targets[i].id==aim.tapped { at = i } }
+		if at>=0 {
+			x = targets[at].dx
+			z = targets[at].dz
+			aims = true
+			fires = true
+			aim.locked = targets[at].id
+		} else { aim.until = 0.0 }
+	}
+	let far = hypotf(x, z)
+	return HeroOrder {
+		aim, move_x: size>0.0 ? way.x/size*part : f32(0.0), move_z: size>0.0 ? way.y/size*part : f32(0.0), aim_x: far>0.0 ? x/far : f32(0.0)
+		aim_z: far>0.0 ? z/far : f32(0.0), move_turn: _turn(way.x, way.y), move_part: int(llroundf(part*1000.0)), aim_turn: aims ? _turn(x, z) : 0
+		aims: aims ? 1 : 0, fires: fires ? 1 : 0
+	}
+}
+
+fn _picked(r: HeroRules, targets: [HeroTarget], x, z: f32, last: long) -> int {
+	let size = hypotf(x, z)
+	var best: f32 = 1e9
+	var most: f32 = 0.001
+	for t in targets { most = max(most, hypotf(t.dx, t.dz)) }
+	var picked = -1
+	for i in 0..len(targets) {
+		let t = targets[i]
+		let far = hypotf(t.dx, t.dz)
+		if far<=0.0001||size<=0.0 { continue }
+		let off = acosf(_within((t.dx*x+t.dz*z)/(far*size), -1.0, 1.0))*180.0/_PI
+		if off>r.cone*(t.id==last ? r.sticky : f32(1.0)) { continue }
+		let score = off/r.cone+0.5*far/most-(t.id==last ? f32(0.25) : f32(0.0))
+		if score<best {
+			best = score
+			picked = i
+		}
+	}
+	return picked
+}
+
+value struct HeroCast { aims, turn, far: int } // `far`: thousandths of its range
+
+// A button that was dragged by (x, y), 1 for its whole range.
+fn cast(x, y, turn: f32) -> HeroCast {
+	let to = on_ground(x, y, turn)
+	let far = hypotf(to.x, to.y)
+	if far<=0.0001 { return HeroCast { aims: 0, turn: 0, far: 0 } }
+	return HeroCast { aims: 1, turn: _turn(to.x, to.y), far: int(llroundf(_within(far, 0.0, 1.0)*1000.0)) }
+}
+
+value struct HeroGhost { x, z, gone: f32 }
+
+// The place that a player chooses to flee to goes at most `step` on. At walls it slides along them, so the way is made in small pieces.
+fn flee(was: HeroGhost, x, z, step: f32, free: fn(f32, f32) -> bool) -> HeroGhost {
+	var g = was
+	let size = hypotf(x, z)
+	if step<=0.0||size<=0.0 { return g }
+	let ux = x/size
+	let uz = z/size
+	let count = max(1, int(math.ceil(step/0.2)))
+	let s = step/f32(count)
+	for _ in 0..count {
+		if free(g.x+ux*s, g.z+uz*s) {
+			g.x += ux*s
+			g.z += uz*s
+			g.gone += s
+		} else if free(g.x+ux*s, g.z) {
+			g.x += ux*s
+			g.gone += abs(ux*s)
+		} else if free(g.x, g.z+uz*s) {
+			g.z += uz*s
+			g.gone += abs(uz*s)
+		} else { break }
+	}
+	return g
+}
+
+// ---- The picture
+
+value struct HeroPoint {
+	x, y, u, v: f32
+	color: u32 // RRGGBBAA
+}
+
+value struct HeroButton {
+	ability, step, pad, mode, shown: int // `step`: +1 the next weapon, -1 the one before
+	drag, radius: f32
+	left, top, x, y: f32 // part of the screen and how far from there
+	r, g, b: f32
+}
+
+value struct ButtonHold {
+	held, icon: int
+	dx, dy: f32 // how far it is dragged
+	ready: f32 // 0 to 1
+}
+
+fn _color(r, g, b, a: int) -> long = long(r)<<24|long(g)<<16|long(b)<<8|long(a)
+
+fn _corner(out: [HeroPoint], x, y: f32, color: long) { push(out, HeroPoint { x, y, u: 0.0, v: 0.0, color }) }
+
+fn _disc(out: [HeroPoint], x, y, r: f32, color: long, to: f32) {
+	for k in 0..int(math.ceil(to*40.0)) {
+		let a: f32 = max(0.0, f32(k)/40.0)*2.0*_PI-_PI/2.0
+		let b: f32 = min(to, f32(k+1)/40.0)*2.0*_PI-_PI/2.0
+		_corner(out, x, y, color)
+		_corner(out, x+f32(math.cos(a))*r, y+f32(math.sin(a))*r, color)
+		_corner(out, x+f32(math.cos(b))*r, y+f32(math.sin(b))*r, color)
+	}
+}
+
+fn _ring(out: [HeroPoint], x, y, r, wide: f32, color: long) {
+	let inner = r-wide
+	for k in 0..48 {
+		let a: f32 = f32(k)/48.0*2.0*_PI
+		let b: f32 = f32(k+1)/48.0*2.0*_PI
+		let ac: f32 = math.cos(a)
+		let as_: f32 = math.sin(a)
+		let bc: f32 = math.cos(b)
+		let bs: f32 = math.sin(b)
+		_corner(out, x+ac*inner, y+as_*inner, color)
+		_corner(out, x+ac*r, y+as_*r, color)
+		_corner(out, x+bc*r, y+bs*r, color)
+		_corner(out, x+ac*inner, y+as_*inner, color)
+		_corner(out, x+bc*r, y+bs*r, color)
+		_corner(out, x+bc*inner, y+bs*inner, color)
+	}
+}
+
+fn _stick(out: [HeroPoint], look: StickLook, s: StickHold, screen: vec2) {
+	if look.enabled==0 { return }
+	let held = s.held!=0
+	let x = held ? s.x : look.x*screen.x
+	let y = held ? s.y : look.y*screen.y
+	var dx = held ? s.dx : f32(0.0)
+	var dy = held ? s.dy : f32(0.0)
+	let r = look.radius
+	let far = hypotf(dx, dy)
+	if far>r {
+		dx *= r/far
+		dy *= r/far
+	}
+	_disc(out, x, y, r, _color(16, 20, 28, held ? 110 : 60), 1.0)
+	_ring(out, x, y, r, 3.0, _color(235, 240, 255, held ? 200 : 110))
+	_disc(out, x+dx, y+dy, r*0.42, _color(235, 240, 255, held ? 230 : 140), 1.0)
+}
+
+fn _byte(part: f32) -> int = int(part*255.0+0.5)
+
+// Triangles. The last six corners for each button with an icon are the place of its picture. `fleeing`: how much of the time is over, below 0: none.
+fn picture(looks: [StickLook], holds: [StickHold], buttons: [HeroButton], now: [ButtonHold], screen: vec2, flees: int, fleeing: f32) -> [HeroPoint] {
+	let out: [HeroPoint] = []
+	for i in 0..2 { _stick(out, looks[i], holds[i], screen) }
+	for i in 0..len(buttons) {
+		let b = buttons[i]
+		if b.shown==0 { continue }
+		let n = now[i]
+		let x = b.left*screen.x+b.x
+		let y = b.top*screen.y+b.y
+		let r = b.radius
+		_disc(out, x, y, r, _color(16, 20, 28, 150), 1.0)
+		let green = _byte(b.g)
+		if n.ready<1.0 { _disc(out, x, y, r*0.86, _color(_byte(b.r), max(0, green-10), _byte(b.b), 120), n.ready) } else {
+			_disc(out, x, y, r*0.86, _color(_byte(b.r), green, _byte(b.b), n.held!=0 ? 250 : 200), 1.0)
+		}
+		_ring(out, x, y, r, 3.0, _color(235, 240, 255, 200))
+		if b.step!=0 { // an arrow to the next weapon or back
+			let s = r*0.45*f32(b.step)
+			let dark = _color(16, 20, 28, 230)
+			_corner(out, x+s, y, dark)
+			_corner(out, x-s*0.7, y-abs(s), dark)
+			_corner(out, x-s*0.7, y+abs(s), dark)
+		}
+		if n.held!=0&&b.mode==_AIM {
+			let far = hypotf(n.dx, n.dy)
+			let k = far>b.drag ? b.drag/far : f32(1.0)
+			if far>r*0.35 {
+				_ring(out, x, y, b.drag+r*0.3, 2.0, _color(235, 240, 255, 90))
+				_disc(out, x+(far>b.drag ? n.dx*k : n.dx), y+(far>b.drag ? n.dy*k : n.dy), r*0.45, _color(255, 220, 120, 230), 1.0)
+			}
+		}
+	}
+	if fleeing>=0.0 {
+		for b in buttons {
+			if b.ability==flees { _disc(out, b.left*screen.x+b.x, b.top*screen.y+b.y, b.radius*0.86, _color(255, 200, 90, 220), min(fleeing, 1.0)) }
+		}
+	}
+	for i in 0..len(buttons) {
+		let b = buttons[i]
+		if b.shown==0||now[i].icon==0 { continue }
+		let x = b.left*screen.x+b.x
+		let y = b.top*screen.y+b.y
+		let s = b.radius*0.62
+		let color = _color(255, 255, 255, now[i].held!=0 ? 255 : 235)
+		for k in [0, 1, 3, 0, 3, 2] {
+			let u = f32(k%2)
+			let v = f32(k/2)
+			push(out, HeroPoint { x: k%2==0 ? x-s : x+s, y: k/2==0 ? y-s : y+s, u, v, color })
+		}
+	}
+	return out
+}
+
+// Around the target that the aim is bent to.
+fn lock(x, y, radius, time: f32) -> [HeroPoint] {
+	let out: [HeroPoint] = []
+	let r = radius*(1.0+0.08*f32(math.sin(time*8.0)))
+	_ring(out, x, y, r, 2.5, _color(255, 70, 60, 220))
+	let red = _color(255, 70, 60, 230)
+	for k in 0..4 {
+		let a: f32 = f32(k)*_PI/2.0+time*1.5
+		let c: f32 = math.cos(a)
+		let s: f32 = math.sin(a)
+		let far = r+9.0
+		let near = r+1.0
+		_corner(out, x+c*far-s*4.0, y+s*far+c*4.0, red)
+		_corner(out, x+c*far+s*4.0, y+s*far-c*4.0, red)
+		_corner(out, x+c*near, y+s*near, red)
+	}
+	return out
+}
+
+// ---- The file
+
+value struct HeroSettings {
+	enabled, touch, mouse_aim, screen: int // `touch`: 0 on touch screens, 1 always, 2 never; `mouse_aim`: 0 while held, 1 always, 2 never
+	still: f32 // of the sticks of a pad
+	help_touch, help_pad, help_mouse, tap: int
+	cone, range, sticky, tap_time, tap_fires: f32
+}
+
+fn _number(d: rows.Doc, at: rows.At, other: f32) -> f32 = rows.kind_of(d, at)==data.NUMBER ? f32(rows.number(d, at)) : other
+
+fn _stick_of(d: rows.Doc, at: rows.At, other: StickLook) -> StickLook {
+	var s = other
+	if rows.kind_of(d, at)!=data.OBJECT { // "aimStick": true
+		s.enabled = rows.flag(d, at, s.enabled!=0) ? 1 : 0
+		return s
+	}
+	let o = rows.object_of(d, at)
+	s.enabled = rows.flag(d, rows.get(o, "enabled"), s.enabled!=0) ? 1 : 0
+	s.floating = rows.word(d, rows.get(o, "mode"), s.floating!=0 ? "floating" : "fixed")!="fixed" ? 1 : 0
+	s.radius = max(8.0, _number(d, rows.get(o, "radius"), s.radius))
+	s.still = _within(_number(d, rows.get(o, "deadzone"), s.still), 0.0, 0.9)
+	let area = rows.list_of(d, rows.get(o, "area"))
+	if len(area)==4 {
+		s.left = _within(_number(d, area[0], s.left), 0.0, 1.0)
+		s.top = _within(_number(d, area[1], s.top), 0.0, 1.0)
+		s.right = _within(_number(d, area[2], s.right), 0.0, 1.0)
+		s.bottom = _within(_number(d, area[3], s.bottom), 0.0, 1.0)
+	}
+	let center = _pair(d, rows.get(o, "center"), vec2(s.x, s.y))
+	s.x = center.x
+	s.y = center.y
+	return s
+}
+
+fn _pair(d: rows.Doc, at: rows.At, other: vec2) -> vec2 {
+	let list = rows.list_of(d, at)
+	return len(list)<2 ? other : vec2(_number(d, list[0], other.x), _number(d, list[1], other.y))
+}
+
+// The block "directControl". `sticks`: how one moves and how one aims. `button` gets for each button its ability, key, action, id and icon; `order`
+// an action, a command and its number.
+fn read(
+	d: rows.Doc, abilities: [str], flees: int, settings: [HeroSettings], sticks: [StickLook], button: fn(HeroButton, str, str, str, str, str),
+	order: fn(str, int, long)
+) {
+	let o = rows.object_of(d, rows.At { row: 0 })
+	let touch = rows.word(d, rows.get(o, "touchControls"), "auto")
+	let mouse = rows.word(d, rows.get(o, "mouseAim"), "hold")
+	var s = HeroSettings {
+		enabled: rows.flag(d, rows.get(o, "enabled"), true) ? 1 : 0, touch: touch=="always" ? 1 : touch=="never" ? 2 : 0
+		mouse_aim: mouse=="always" ? 1 : mouse=="off" ? 2 : 0, screen: rows.word(d, rows.get(o, "stick"), "world")=="screen" ? 1 : 0
+		still: _within(_number(d, rows.get(rows.below(o, "gamepad"), "deadzone"), 0.15), 0.0, 0.9), help_touch: 0, help_pad: 0, help_mouse: 0, tap: 1
+		cone: 30.0, range: 0.0, sticky: 1.4, tap_time: 0.25, tap_fires: 0.4
+	}
+	for at in rows.list_of(d, rows.get(o, "moduleActions")) {
+		if rows.kind_of(d, at)!=data.OBJECT { continue }
+		let a = rows.object_of(d, at)
+		let name = rows.word(d, rows.get(a, "action"), "")
+		let command = _whole(d, rows.get(a, "command"), 0)
+		if name!=""&&command>=32768&&command<=65535 { order(name, int(command), _whole(d, rows.get(a, "param"), 0)) }
+	}
+	let usual = StickLook { enabled: 1, floating: 1, radius: 64.0, still: 0.12, left: 0.0, top: 0.3, right: 0.5, bottom: 1.0, x: 0.14, y: 0.78 }
+	sticks[0] = _stick_of(d, rows.get(o, "joystick"), usual)
+	sticks[1] = _stick_of(d, rows.get(o, "aimStick"), StickLook {
+		enabled: 0, floating: 1, radius: 64.0, still: 0.12, left: 0.5, top: 0.3, right: 1.0, bottom: 1.0, x: 0.86, y: 0.78
+	})
+	let help = rows.get(o, "aimAssist")
+	if rows.kind_of(d, help)==data.OBJECT {
+		let a = rows.object_of(d, help)
+		s.help_touch = rows.flag(d, rows.get(a, "touch"), true) ? 1 : 0
+		s.help_pad = rows.flag(d, rows.get(a, "pad"), false) ? 1 : 0
+		s.help_mouse = rows.flag(d, rows.get(a, "mouse"), false) ? 1 : 0
+		s.tap = rows.flag(d, rows.get(a, "tapFire"), true) ? 1 : 0
+		s.cone = _within(_number(d, rows.get(a, "cone"), s.cone), 1.0, 90.0)
+		s.range = max(0.0, _number(d, rows.get(a, "range"), s.range))
+		s.sticky = _within(_number(d, rows.get(a, "stickiness"), s.sticky), 1.0, 3.0)
+		s.tap_time = _within(_number(d, rows.get(a, "tapTime"), s.tap_time), 0.05, 1.0)
+		s.tap_fires = _within(_number(d, rows.get(a, "tapFireTime"), s.tap_fires), 0.05, 3.0)
+	} else if rows.flag(d, help, false) {
+		s.help_touch = 1
+		s.help_pad = 1
+	}
+	settings[0] = s
+	for at in rows.list_of(d, rows.get(o, "buttons")) { _button(d, rows.object_of(d, at), abilities, flees, button) }
+}
+
+// Whole numbers are read exactly.
+fn _whole(d: rows.Doc, at: rows.At, other: long) -> long {
+	if rows.kind_of(d, at)!=data.NUMBER { return other }
+	let s = rows.text_of(d, at.row)
+	var n: long = 0
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if c=='-'&&i==0 { continue }
+		if c<'0'||c>'9'||i>18 { return long(rows.number(d, at)) }
+		n = n*10+(c-'0')
+	}
+	return s[0]=='-' ? -n : n
+}
+
+fn _button(d: rows.Doc, o: rows.Object, abilities: [str], flees: int, button: fn(HeroButton, str, str, str, str, str)) {
+	let ability = rows.word(d, rows.get(o, "ability"), "")
+	let action = rows.word(d, rows.get(o, "action"), "")
+	var number = -1
+	for i in 0..len(abilities) { if abilities[i]==ability { number = i } }
+	if ability=="escape"&&number<0 { number = flees }
+	let weapon = rows.word(d, rows.get(o, "weapon"), "")
+	let mode = rows.word(d, rows.get(o, "mode"), "tap")
+	let part = _pair(d, rows.get(o, "anchor"), vec2(1.0, 1.0))
+	let off = _pair(d, rows.get(o, "offset"), vec2(-110.0, -110.0))
+	var color = vec3(0.47058824, 0.78431374, 1.0)
+	let c = rows.list_of(d, rows.get(o, "color"))
+	if len(c)>=3 {
+		color = vec3(
+			_within(_number(d, c[0], color.x), 0.0, 1.0), _within(_number(d, c[1], color.y), 0.0, 1.0), _within(_number(d, c[2], color.z), 0.0, 1.0)
+		)
+	}
+	let row = HeroButton {
+		ability: action=="" ? number : -1, step: weapon=="next" ? 1 : weapon=="prev" ? -1 : 0, pad: int(_whole(d, rows.get(o, "gamepad"), -1))
+		mode: mode=="aim" ? _AIM : mode=="hold" ? 2 : _TAP, shown: rows.flag(d, rows.get(o, "shown"), true) ? 1 : 0
+		drag: max(16.0, _number(d, rows.get(o, "dragRadius"), 90.0)), radius: max(12.0, _number(d, rows.get(o, "radius"), 34.0)), left: part.x, top: part.y
+		x: off.x, y: off.y, r: color.x, g: color.y, b: color.z
+	}
+	button(row, ability, rows.word(d, rows.get(o, "key"), ""), action, rows.word(d, rows.get(o, "id"), action), rows.word(d, rows.get(o, "icon"), ""))
+}
+
+test "a finger moves the hero" {
+	let look = StickLook { enabled: 1, floating: 1, radius: 50.0, still: 0.1, left: 0.0, top: 0.0, right: 0.5, bottom: 1.0, x: 0.1, y: 0.8 }
+	let none = StickHold { held: 0, x: 0.0, y: 0.0, dx: 0.0, dy: 0.0 }
+	let screen = vec2(1000.0, 500.0)
+	assert stick_begin(look, none, vec2(700.0, 100.0), screen).held==0
+	let s = stick_move(look, stick_begin(look, none, vec2(100.0, 100.0), screen), vec2(300.0, 100.0))
+	assert s.x==250.0&&stick_value(look, s).x==1.0
+	let r = HeroRules { still: 0.1, cone: 30.0, sticky: 1.4, tap_fires: 0.4, touch: 1, pad: 0, mouse: 0, screen: 0, mouse_aims: 1 }
+	let f = HeroFrame {
+		time: 1.0, turn: 0.0, move_x: 1.0, move_y: 0.0, aim_x: 0.0, aim_y: -1.0, pad_x: 0.0, pad_y: 0.0, pad_aim_x: 0.0, pad_aim_y: 0.0, keys_x: 0.0
+		keys_y: 0.0, mouse_x: 0.0, mouse_z: 0.0, fire: 0
+	}
+	let o = frame(r, f, [HeroTarget { id: 7, dx: 1.0, dz: -5.0 }, HeroTarget { id: 8, dx: 5.0, dz: 0.0 }], HeroAim { locked: 0, tapped: 0, until: 0.0, tap: 0 })
+	assert o.move_turn==16384&&o.move_part==1000&&o.aim.locked==7&&o.aims==1&&o.fires==0
+	assert cast(0.0, 0.0, 1.0).aims==0&&cast(0.0, 1.0, 0.0).turn==0
+}
+
+test "a ghost slides along a wall" {
+	let g = flee(HeroGhost { x: 0.0, z: 0.0, gone: 0.0 }, 1.0, 1.0, 2.0, (x, z) => x<0.5)
+	assert g.x<0.5&&g.z>1.0&&g.gone<2.0
+}

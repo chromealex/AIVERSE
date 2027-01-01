@@ -1,0 +1,96 @@
+// games/bunker-wars/native/bw-ai/BwAI.cpp. Serial per-bot timers,
+// executed command cursor and ordered reservations for group attacks.
+use game/bw_ai_commands as actions
+use game/bw_ai_config as config
+use game/bw_ai_profile as profiles
+use game/bw_ai_script_run as scripts
+use game/bw_ai_state as bw
+use game/bw_ai_world as world
+use game/chance
+use game/command
+use game/components
+use game/game
+use game/num
+use game/sides
+
+fn calc_timeout(s:bw.State,p:profiles.Profile) -> num.Num {
+	if p.algorithm!=3 { return num.one()+num.times(chance.unit(s.rng),2) }
+	let avg = p.ignore_average_action_time ? num.zero() : s.avg_action_time
+	if avg==num.zero() { return p.min_delay+num.part(p.max_delay-p.min_delay,2) }
+	return num.least(num.most(avg,p.min_delay),p.max_delay)
+}
+
+fn action_detector(g:game.Game,s:bw.State,cfg:config.Config,executed:[command.Command],dt:num.Num) {
+	if s.cmd_cursor>u64(len(executed)) { s.cmd_cursor = u64(len(executed)) }
+	if len(s.action_counts)<256 { s.action_counts = array(256,0) }
+	for i in int(s.cmd_cursor)..len(executed) {
+		let cmd = executed[i]
+		let player = cmd.player
+		if player==s.player||player<0||player>255||(cmd.type_!=components.CMD_SEND&&cmd.type_!=components.CMD_UPGRADE) { continue }
+		if contains(cfg.bot_slots,player)||sides.maybe(g,g.computer_player_state,player)!=none { continue }
+		s.action_counts[player] += 1
+	}
+	s.cmd_cursor = u64(len(executed))
+	let period = num.of(15)
+	s.action_clock += dt
+	if s.action_clock<period { return }
+	let inf = num.of(1073741824)
+	var best = inf
+	for i in 0..len(s.action_counts) {
+		let n = s.action_counts[i]
+		if n>0 { best = num.least(best,num.part(period,n)) }
+		s.action_counts[i] = 0
+	}
+	if best<inf {
+		s.avg_action_time = s.last_avg_action_time>num.zero() ? num.part(s.last_avg_action_time+best,2) : best
+		s.last_avg_action_time = best
+	} else {
+		s.avg_action_time = num.zero()
+		s.last_avg_action_time = num.zero()
+	}
+	s.action_clock = num.zero()
+}
+
+fn ai6_worker(s:bw.State,w:world.World,h:actions.Host,dt:num.Num) {
+	if len(s.deferred)==0 { return }
+	for d in s.deferred {
+		if d.dead { continue }
+		d.left -= dt
+		if d.left>num.zero() { continue }
+		let from = world.point_of(w,d.from)
+		let to = world.point_of(w,d.to)
+		if from<0||to<0||w.b.spots[from].units<d.units||w.b.spots[from].owner!=s.player {
+			for other in s.deferred { if other.batch==d.batch { other.dead = true } }
+		} else { actions.send_units(h,from,to,d.units) }
+		d.dead = true
+	}
+	// A later failure can cancel an earlier row that was still waiting.
+	var keep = 0
+	for d in s.deferred {
+		if d.dead {
+			let from = world.point_of(w,d.from)
+			if from>=0&&from<len(s.reserved) { s.reserved[from] -= d.units }
+		} else {
+			s.deferred[keep] = d
+			keep += 1
+		}
+	}
+	while len(s.deferred)>keep { pop(s.deferred) }
+}
+
+fn check_defeat(s:bw.State,w:world.World,p:profiles.Profile,h:actions.Host,dt:num.Num) {
+	for d in p.defeat {
+		// Native AI6 advances one shared clock once for each condition set.
+		s.defeat_clock += dt
+		if s.defeat_clock<d.time_to_check { continue }
+		s.defeat_clock = num.zero()
+		let roll = chance.below(s.rng,100)
+		if d.chance<=0||d.chance<roll { continue }
+		if scripts.gives_up(w.b,d) {
+			let c = command.new_command()
+			c.type_ = components.CMD_SURRENDER
+			actions.submit(h,c)
+			return
+		}
+	}
+}

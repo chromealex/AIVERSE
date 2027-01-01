@@ -18,5 +18,5 @@ with its `config.json` as `kokoro-en.onnx.json`; `kokoro-ru.onnx` and `kokoro-ru
 `python3 tools/speech/bake_lines.py demos/voce-speech --force` (lines: `audio/speech_lines.json`, providers:
 `audio/speech_providers.json`). The other voices are VOCE's formant synthesizer running in the browser.
 
-Files: `audio.json` (`speech` voices), `scripts/view/speech.lua`, `ui/hud/speech.rml`. Docs: `docs/speech.md`.
+Files: `audio.json` (`speech` voices), `scripts/view/speech.fdg`, `ui/hud/speech.rml`. Docs: `docs/speech.md`.
 Browser audio starts after the first click.

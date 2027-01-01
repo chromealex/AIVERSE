@@ -1,0 +1,753 @@
+// Drawings that stand in a world of three dimensions or lie on its ground (engine/view/game/GameSprites.cpp): which picture of the sheet shows, the
+// points of what is drawn, of what casts a shadow and of the dark spot under it. What lies on the ground is cut from the triangles of the ground.
+//
+// GPU-TWIN: exempt. Some hundreds of drawings with four points; the points go to the GPU in the order of the drawings.
+use math
+use sprite_file as file
+use view_ground as ground
+
+extern fn atan2f(y: f32, x: f32) -> f32
+extern fn acosf(x: f32) -> f32
+extern fn cosf(x: f32) -> f32
+extern fn sinf(x: f32) -> f32
+extern fn llroundf(x: f32) -> long
+
+const _TURN: f32 = 6.2831855
+const _TILT: f32 = 0.96 // the largest angle between the sun and the front of what casts, about 55 degrees
+const _MOST = 40 // points of a shape
+
+// Kinds of pieces
+const DRAWN = 0
+const CASTS = 1
+const SPOT = 2 // a dark spot
+
+const _LIT = 1
+const _LIES = 2
+
+// Qualities of shadows
+const _OFF = 0
+const _LOW = 1
+
+value struct SpriteEye {
+	right, up, forward: vec3
+	side, front: vec3 // on the ground: to the right and towards the eye
+	caster: vec3 // to the right along what casts a shadow
+	raised: f32 // height of a level
+	in_tiles, quality: int
+}
+
+value struct SpriteShow {
+	at, facing: vec3
+	u0, v0, u1, v1: f32 // the part of the picture
+	page_u0, page_v0, page_u1, page_v1: f32 // the picture in its texture
+	fade: f32 // 1: all of it
+	bend: f32 // how much of the displacement of the net counts
+	tint, team: int
+	columns, rows: int // of the net
+	is_mirrored, is_dead, is_packed, is_framed: int // `is_packed`: the picture is in an atlas. `is_framed`: a frame of the world holds it
+}
+
+value struct SpriteSpot {
+	x, y, z, u, v: f32
+	colour, team: u32
+	at_x, at_y, at_z, upright: f32 // where it gets light and shadow
+}
+
+value struct LaidPiece {
+	kind, first, count, layer, flags: int
+	key: f32 // smaller is farther
+}
+
+struct _Out {
+	spots: [SpriteSpot]
+	pieces: [LaidPiece]
+	n, m: int
+	a, b: [vec3]
+	p, q: [vec2]
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+// What casts looks where the eye looks, but turns when the sun shines along it: the shadow would be a sliver.
+fn caster(side, front, sun: vec3) -> vec3 {
+	let flat = vec3(sun.x, 0.0, sun.z)
+	let size = sqrt(dot(flat, flat))
+	if size<0.001 { return side }
+	let light = flat*(1.0/size)
+	let away = dot(front, light)
+	let sign: f32 = away<0.0 ? -1.0 : 1.0 // it has two sides
+	let n = front*sign
+	let c = away*sign
+	let angle = acosf(min(max(c, -1.0), 1.0))
+	if angle<=_TILT { return side }
+	let more: f32 = cross(n, light).y>=0.0 ? angle-_TILT : -(angle-_TILT)
+	let ca = cosf(more)
+	let sa = sinf(more)
+	var turned = vec3(n.x*ca+n.z*sa, 0.0, -n.x*sa+n.z*ca)
+	if dot(turned, light)<c { turned = vec3(n.x*ca-n.z*sa, 0.0, n.x*sa+n.z*ca) }
+	return cross(vec3(0.0, 1.0, 0.0), turned*sign)
+}
+
+fn eye(from, target, sun: vec3, turn, raised: f32, in_tiles, quality: int) -> SpriteEye {
+	let forward = _unit(target-from)
+	let right = vec3(cosf(turn), 0.0, -sinf(turn))
+	let front = vec3(sinf(turn), 0.0, cosf(turn))
+	return SpriteEye { right, up: cross(right, forward), forward, side: right, front, caster: caster(right, front, sun), raised, in_tiles, quality }
+}
+
+// ---- which picture
+
+value struct SpriteCell {
+	u0, v0, u1, v1: f32
+	is_mirrored: int
+}
+
+// The row of the sheet for a direction; -1-row: mirrored. Row 0 looks to the right, the next ones go round clockwise.
+fn facing(f: file.SpriteForm, e: SpriteEye, way: vec3) -> int {
+	let n = f.facings
+	if n<=1 { return 0 }
+	let angle = atan2f(dot(way, e.front), dot(way, e.side))
+	let i = int((llroundf(angle/(_TURN/f32(n)))%n+n)%n)
+	if f.is_mirrored==0 { return i }
+	let north = 3*n/4
+	let k = ((i-north)%n+n)%n
+	if k<=n/2 { return k }
+	let m = ((n/2-i)%n+n)%n
+	return -1-((m-north)%n+n)%n
+}
+
+fn cell(f: file.SpriteForm, c: file.SpriteClip, e: SpriteEye, way: vec3, since: f64, picture_w, picture_h: int) -> SpriteCell {
+	var k = 0
+	if c.fps>0.0 {
+		let at = long(math.floor(since*f64(c.fps)))
+		k = int(c.loops!=0 ? (at%c.count+c.count)%c.count : min(max(at, 0), long(c.count-1)))
+	}
+	let row = facing(f, e, way)
+	let w = f32(f.frame_w)/f32(picture_w)
+	let h = f32(f.frame_h)/f32(picture_h)
+	let u = f32(c.start+k)*w
+	let v = f32(row<0 ? -1-row : row)*h
+	return row<0 ? SpriteCell { u0: u+w, v0: v, u1: u, v1: v+h, is_mirrored: 1 } : SpriteCell { u0: u, v0: v, u1: u+w, v1: v+h, is_mirrored: 0 }
+}
+
+// ---- its corners: top left, top right, bottom right, bottom left
+
+value struct SpriteCorners {
+	a, b, c, d: vec3
+	key: f32
+}
+
+fn corners(f: file.SpriteForm, e: SpriteEye, at: vec3, frame: [f32]) -> SpriteCorners {
+	if len(frame)>=16 {
+		let left = -f.anchor_x*f.width
+		let right = (1.0-f.anchor_x)*f.width
+		let top = f.anchor_y*f.height
+		let low = (f.anchor_y-1.0)*f.height
+		return SpriteCorners { a: _framed(frame, left, top), b: _framed(frame, right, top), c: _framed(frame, right, low), d: _framed(frame, left, low), key: -dot(at, e.up) }
+	}
+	var right = e.right
+	var up = e.up
+	var foot = at
+	if f.mode==file.UPRIGHT { up = vec3(0.0, 1.0, 0.0) }
+	if f.mode==file.FLAT {
+		right = e.side
+		up = -e.front
+		foot = vec3(at.x, _above(at.y), at.z)
+	}
+	let p = foot+e.side*f.right+e.front*f.front+e.up*f.lift
+	let a = p-right*(f.anchor_x*f.width)+up*(f.anchor_y*f.height)-e.forward*f.nearer
+	let b = a+right*f.width
+	return SpriteCorners { a, b, c: b-up*f.height, d: a-up*f.height, key: -dot(foot, e.up) }
+}
+
+fn _above(y: f32) -> f32 = y+0.02
+
+// A frame has its columns one after another.
+fn _framed(m: [f32], x, y: f32) -> vec3 {
+	return vec3(m[0]*x+m[4]*y+m[8]*0.0+m[12], m[1]*x+m[5]*y+m[9]*0.0+m[13], m[2]*x+m[6]*y+m[10]*0.0+m[14])
+}
+
+fn _inside(c: SpriteCorners, p: vec2) -> vec3 {
+	let top = c.a+(c.b-c.a)*p.x
+	let low = c.d+(c.c-c.d)*p.x
+	return top+(low-top)*p.y
+}
+
+// ---- the ground
+
+fn _below(x: f32) -> int = ground.below(min(max(x, -1000000.0), 1000000.0))
+
+// All triangles of the cells that a rectangle touches.
+fn surface(g: ground.Ground, in_tiles: bool, x0, z0, x1, z1: f32) -> [vec3] {
+	if g.w<=0 { return [] }
+	let left = max(0, _below(x0))
+	let top = max(0, _below(z0))
+	let wide = min(g.w-1, _below(x1))-left+1
+	let high = min(g.h-1, _below(z1))-top+1
+	if wide<=0||high<=0 { return [] }
+	let out = array(wide*high*6, vec3(0.0, 0.0, 0.0))
+	var n = 0
+	for y in top..top+high {
+		for x in left..left+wide {
+			let fx = f32(x)
+			let fz = f32(y)
+			var a: f32 = 0.0
+			var b: f32 = 0.0
+			var c: f32 = 0.0
+			var d: f32 = 0.0
+			let heights = len(g.corner)>0
+			if in_tiles {
+				let i = y*g.w+x
+				a = f32(g.level[i])*g.raised+f32(g.height[i])/16.0
+				b = a
+				c = a
+				d = a
+			} else if heights {
+				a = ground.corner(g, x, y)
+				b = ground.corner(g, x+1, y)
+				c = ground.corner(g, x, y+1)
+				d = ground.corner(g, x+1, y+1)
+			} else {
+				a = ground.at_corner(g, x, y, 0, 0)
+				b = ground.at_corner(g, x, y, 1, 0)
+				c = ground.at_corner(g, x, y, 0, 1)
+				d = ground.at_corner(g, x, y, 1, 1)
+			}
+			let pa = vec3(fx, a, fz)
+			let pb = vec3(fx+1.0, b, fz)
+			let pc = vec3(fx, c, fz+1.0)
+			let pd = vec3(fx+1.0, d, fz+1.0)
+			// The same triangles as the picture of the ground has: maps of levels are cut the other way.
+			let main = in_tiles||heights
+			out[n] = pa
+			out[n+1] = pb
+			out[n+2] = main ? pd : pc
+			out[n+3] = main ? pa : pb
+			out[n+4] = pd
+			out[n+5] = pc
+			n += 6
+		}
+	}
+	return out
+}
+
+fn _height(g: ground.Ground, e: SpriteEye, x, z: f32) -> f32 {
+	if g.w<=0 { return 0.0 }
+	if e.in_tiles==0 { return ground.height(g, x, z) }
+	let i = min(max(_below(z), 0), g.h-1)*g.w+min(max(_below(x), 0), g.w-1)
+	return f32(g.level[i])*e.raised+f32(g.height[i])/16.0
+}
+
+// A rectangle on the ground: from `o` along `a` and along `b`, that have the length 1.
+value struct _Rect {
+	o, a, b: vec3
+	wide, high: f32
+}
+
+fn _along(r: _Rect, p: vec3) -> vec2 {
+	let d = vec3(p.x-r.o.x, 0.0, p.z-r.o.z)
+	return vec2(dot(d, r.a), dot(d, r.b))
+}
+
+fn _left(r: _Rect, side: int, p: vec3) -> f32 {
+	let at = _along(r, p)
+	return match side {
+		0 => at.x
+		1 => r.wide-at.x
+		2 => at.y
+		_ => r.high-at.y
+	}
+}
+
+// The part of a triangle in the rectangle, in o.a: its number of points.
+fn _cut(o: _Out, a, b, c: vec3, r: _Rect) -> int {
+	o.a[0] = a
+	o.a[1] = b
+	o.a[2] = c
+	var n = 3
+	for side in 0..4 {
+		let from: [vec3] = side%2==0 ? o.a : o.b
+		let to: [vec3] = side%2==0 ? o.b : o.a
+		var m = 0
+		for i in 0..n {
+			let p: vec3 = from[i]
+			let q: vec3 = from[(i+1)%n]
+			let dp = _left(r, side, p)
+			let dq = _left(r, side, q)
+			if dp>=0.0&&m<8 {
+				to[m] = p
+				m++
+			}
+			if (dp>=0.0)!=(dq>=0.0)&&m<8 {
+				to[m] = p+(q-p)*(dp/(dp-dq))
+				m++
+			}
+		}
+		n = m
+	}
+	return n<3 ? 0 : n
+}
+
+// The part of `points` in a convex shape of either direction, in o.p.
+fn _cut_shape(o: _Out, points: [vec2], count: int, shape: [vec2], sides: int) -> int {
+	var area: f32 = 0.0
+	for i in 0..sides {
+		let a = shape[i]
+		let b = shape[(i+1)%sides]
+		area += a.x*b.y-b.x*a.y
+	}
+	let sign: f32 = area>=0.0 ? 1.0 : -1.0
+	var k = min(count, _MOST)
+	var from = o.p
+	var to = o.q
+	for i in 0..k { from[i] = points[i] }
+	for side in 0..sides {
+		if k<=0 { break }
+		let a = shape[side]
+		let b = shape[(side+1)%sides]
+		var m = 0
+		for i in 0..k {
+			let p = from[i]
+			let q = from[(i+1)%k]
+			let dp = sign*((b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x))
+			let dq = sign*((b.x-a.x)*(q.y-a.y)-(b.y-a.y)*(q.x-a.x))
+			if dp>=0.0&&m<_MOST {
+				to[m] = p
+				m++
+			}
+			if (dp>=0.0)!=(dq>=0.0)&&m<_MOST {
+				let t = dp/(dp-dq)
+				to[m] = vec2(p.x+(q.x-p.x)*t, p.y+(q.y-p.y)*t)
+				m++
+			}
+		}
+		k = m
+		let other = from
+		from = to
+		to = other
+	}
+	if sides%2==1 { for i in 0..k { o.p[i] = from[i] } }
+	return k
+}
+
+// ---- what is drawn
+
+fn _spot(o: _Out, p: vec3, u, v: f32, colour, team: int, at: vec3, upright: f32) {
+	if o.n<len(o.spots) {
+		o.spots[o.n] = SpriteSpot { x: p.x, y: p.y, z: p.z, u, v, colour: long(colour)&0xffffffff, team: long(team)&0xffffffff, at_x: at.x, at_y: at.y, at_z: at.z, upright }
+	}
+	o.n++
+}
+
+// The points since `first`.
+fn _piece(o: _Out, kind, first, layer, flags: int, key: f32) {
+	if o.m<len(o.pieces) { o.pieces[o.m] = LaidPiece { kind, first, count: o.n-first, layer, flags, key } }
+	o.m++
+}
+
+// How a rectangle on the ground is painted: a part of a picture, or a shape of an atlas.
+struct _Paint {
+	kind, layer, flags, colour, team: int
+	key: f32
+	part, page: vec4 // from u, v to u, v
+	is_packed: bool
+	shape: [vec2]
+	sheet: [f32]
+}
+
+fn _sheet(m: [f32], p: vec2) -> vec2 = vec2(m[0]*p.x+m[1]*p.y+m[2], m[3]*p.x+m[4]*p.y+m[5])
+
+fn _on_page(p: _Paint, x, y: f32) -> vec2 {
+	return vec2(p.page.x+(p.page.z-p.page.x)*(p.part.x+(p.part.z-p.part.x)*x), p.page.y+(p.page.w-p.page.y)*(p.part.y+(p.part.w-p.part.y)*y))
+}
+
+fn _paint(o: _Out, p: _Paint, r: _Rect, at: vec3) {
+	let d = _along(r, at)
+	let uv = _on_page(p, d.x/r.wide, d.y/r.high)
+	_spot(o, at, uv.x, uv.y, p.colour, p.team, at, 0.0)
+}
+
+fn _paint_shape(o: _Out, p: _Paint, at: vec3, part: vec2) {
+	let uv = _sheet(p.sheet, part)
+	_spot(o, at, uv.x, uv.y, p.colour, p.team, at, 0.0)
+}
+
+// The height of a plane through `p`.
+fn _plane(p, n: vec3, x, z: f32) -> f32 = p.y-(n.x*(x-p.x)+n.z*(z-p.z))/n.y
+
+fn _place(r: _Rect, p: vec2) -> vec3 = r.o+r.a*(r.wide*p.x)+r.b*(r.high*p.y)
+
+fn _on_ground(o: _Out, g: ground.Ground, e: SpriteEye, r: _Rect, p: _Paint) {
+	if r.wide<=0.0||r.high<=0.0 { return }
+	let b = r.o+r.a*r.wide
+	let c = b+r.b*r.high
+	let d = r.o+r.b*r.high
+	if g.w<0 { // nothing is known of the ground
+		_flat(o, SpriteCorners { a: _raised(r.o), b: _raised(b), c: _raised(c), d: _raised(d), key: p.key }, p)
+		return
+	}
+	let x0 = min(min(r.o.x, b.x), min(c.x, d.x))
+	let x1 = max(max(r.o.x, b.x), max(c.x, d.x))
+	let z0 = min(min(r.o.z, b.z), min(c.z, d.z))
+	let z1 = max(max(r.o.z, b.z), max(c.z, d.z))
+	let all = surface(g, e.in_tiles!=0, x0, z0, x1, z1)
+	let count = len(p.shape)
+	if p.is_packed&&count<3||len(all)<3 { return }
+	let flags = p.flags|_LIES
+	let p0 = all[0]
+	let n = cross(all[1]-p0, all[2]-p0)
+	var is_plane = abs(n.y)>0.000001
+	if is_plane {
+		let most = 0.00001*abs(n.y)
+		for i in 3..len(all) {
+			if !(abs(dot(all[i]-p0, n))<=most) {
+				is_plane = false
+				break
+			}
+		}
+	}
+	if is_plane { // one piece for all of it
+		let first = o.n
+		if p.is_packed {
+			for i in 0..count {
+				let at = _place(r, p.shape[i])
+				_paint_shape(o, p, vec3(at.x, _plane(p0, n, at.x, at.z), at.z), p.shape[i])
+			}
+		} else {
+			for i in 0..4 {
+				let at: vec3 = i==0 ? r.o : i==1 ? b : i==2 ? c : d
+				_paint(o, p, r, vec3(at.x, _plane(p0, n, at.x, at.z), at.z))
+			}
+		}
+		_piece(o, p.kind, first, p.layer, flags, p.key)
+		return
+	}
+	let parts = p.is_packed ? array(8, vec2(0.0, 0.0)) : []
+	for t in 0..len(all)/3 {
+		let a = all[t*3]
+		let m = cross(all[t*3+1]-a, all[t*3+2]-a)
+		if p.is_packed&&abs(m.y)<=0.000001 { continue }
+		let size = _cut(o, a, all[t*3+1], all[t*3+2], r)
+		if size<3 { continue }
+		if !p.is_packed {
+			for k in 1..size-1 {
+				let first = o.n
+				_paint(o, p, r, o.a[0])
+				_paint(o, p, r, o.a[k])
+				_paint(o, p, r, o.a[k+1])
+				_piece(o, p.kind, first, p.layer, flags, p.key)
+			}
+			continue
+		}
+		for k in 0..size {
+			let at = _along(r, o.a[k])
+			parts[k] = vec2(at.x/r.wide, at.y/r.high)
+		}
+		let left = _cut_shape(o, parts, size, p.shape, count)
+		if left<3 { continue }
+		let first = o.n
+		for k in 0..left {
+			let at = _place(r, o.p[k])
+			_paint_shape(o, p, vec3(at.x, _plane(a, m, at.x, at.z), at.z), o.p[k])
+		}
+		_piece(o, p.kind, first, p.layer, flags, p.key)
+	}
+}
+
+fn _raised(p: vec3) -> vec3 = vec3(p.x, _above(p.y), p.z)
+
+fn _flat(o: _Out, c: SpriteCorners, p: _Paint) {
+	let first = o.n
+	if p.is_packed {
+		if len(p.shape)<3 { return }
+		for part in p.shape { _paint_shape(o, p, _inside(c, part), part) }
+	} else {
+		let u0 = p.page.x+(p.page.z-p.page.x)*p.part.x
+		let u1 = p.page.x+(p.page.z-p.page.x)*p.part.z
+		let v0 = p.page.y+(p.page.w-p.page.y)*p.part.y
+		let v1 = p.page.y+(p.page.w-p.page.y)*p.part.w
+		_spot(o, c.a, u0, v0, p.colour, p.team, c.a, 0.0)
+		_spot(o, c.b, u1, v0, p.colour, p.team, c.b, 0.0)
+		_spot(o, c.c, u1, v1, p.colour, p.team, c.c, 0.0)
+		_spot(o, c.d, u0, v1, p.colour, p.team, c.d, 0.0)
+	}
+	_piece(o, p.kind, first, p.layer, 0, p.key)
+}
+
+// What stands: it is drawn at `seen`, gets its shadow at `stood` and casts from there and once more from `behind`.
+struct _Stands {
+	seen, stood, behind: SpriteCorners
+	casts, casts_twice: bool
+	sheet: [f32]
+	colour, team, layer, flags: int
+}
+
+fn _stand(o: _Out, s: _Stands, from, to: [vec2], count: int) {
+	if count<3 { return }
+	let first = o.n
+	for i in 0..count {
+		let uv = _sheet(s.sheet, from[i])
+		_spot(o, _inside(s.seen, to[i]), uv.x, uv.y, s.colour, s.team, _inside(s.stood, to[i]), 0.15)
+	}
+	_piece(o, DRAWN, first, s.layer, s.flags, s.seen.key)
+	if s.casts { _cast(o, s, s.stood, from, to, count) }
+	if s.casts&&s.casts_twice { _cast(o, s, s.behind, from, to, count) }
+}
+
+fn _cast(o: _Out, s: _Stands, c: SpriteCorners, from, to: [vec2], count: int) {
+	let first = o.n
+	for i in 0..count {
+		let uv = _sheet(s.sheet, from[i])
+		let at = _inside(c, to[i])
+		_spot(o, at, uv.x, uv.y, 0, 0, at, 0.0)
+	}
+	_piece(o, CASTS, first, 0, 0, 0.0)
+}
+
+// Where it casts: its foot is on the lowest ground below it, for over lower ground the shadow would come loose.
+fn _upright(g: ground.Ground, e: SpriteEye, f: file.SpriteForm, h: file.SpriteShade, at: vec3, front: f32) -> SpriteCorners {
+	let foot = at+e.side*(h.right+f.right)+e.front*front
+	let left = foot-e.caster*(f.anchor_x*f.width)
+	let right = left+e.caster*f.width
+	let y = min(min(at.y, _height(g, e, left.x, left.z)), min(_height(g, e, foot.x, foot.z), _height(g, e, right.x, right.z)))+f.lift
+	let up = vec3(0.0, 1.0, 0.0)
+	let a = vec3(foot.x, y, foot.z)-e.caster*(f.anchor_x*f.width)+up*(f.anchor_y*h.height)
+	let b = a+e.caster*f.width
+	return SpriteCorners { a, b, c: b-up*h.height, d: a-up*h.height, key: 0.0 }
+}
+
+value struct SpriteShadow {
+	casts: bool
+	spot: f32 // how dark the spot is, 0: none
+}
+
+// Without shadows all have spots; with few only buildings cast.
+fn shadow(mode, quality: int, structure: bool) -> SpriteShadow {
+	if mode==file.NO_SHADE { return SpriteShadow { casts: false, spot: 0.0 } }
+	if mode==file.BLOB||quality==_OFF||quality==_LOW&&!structure { return SpriteShadow { casts: false, spot: 1.0 } }
+	return SpriteShadow { casts: true, spot: structure ? 0.0 : 0.5 }
+}
+
+// `net`: for each node of a net u, v and where it is moved.
+fn _bend(o: _Out, s: _Stands, w: SpriteShow, net: [f32], shape: [vec2]) {
+	let flip = w.is_mirrored!=0&&w.is_framed==0
+	let from = array(_MOST, vec2(0.0, 0.0))
+	let to = array(_MOST, vec2(0.0, 0.0))
+	let across = w.columns+1
+	for y in 0..w.rows {
+		for x in 0..w.columns {
+			let a = y*across+x
+			if w.is_packed==0 {
+				for i in 0..4 {
+					let n = (i==0 ? a : i==1 ? a+1 : i==2 ? a+across+1 : a+across)
+					let node = _node(net, n, flip)
+					from[i] = node.xy
+					to[i] = vec2(node.x+w.bend*node.z, node.y+w.bend*node.w)
+				}
+				_stand(o, s, from, to, 4)
+				continue
+			}
+			for half in 0..2 {
+				let b = half==0 ? a+1 : a+across+1
+				let c = half==0 ? a+across+1 : a+across
+				let pa = _node(net, a, flip)
+				let pb = _node(net, b, flip)
+				let pc = _node(net, c, flip)
+				from[0] = pa.xy
+				from[1] = pb.xy
+				from[2] = pc.xy
+				// Cut first, then moved.
+				let n = _cut_shape(o, from, 3, shape, len(shape))
+				if n<3 { continue }
+				for i in 0..n {
+					let p = o.p[i]
+					let u = (p.x-pa.x)*f32(w.columns)*(flip ? f32(-1.0) : f32(1.0))
+					let v = (p.y-pa.y)*f32(w.rows)
+					let w1: f32 = half==0 ? u-v : u
+					let w2: f32 = half==0 ? v : v-u
+					let w0 = 1.0-w1-w2
+					to[i] = vec2(p.x+w.bend*(w0*pa.z+w1*pb.z+w2*pc.z), p.y+w.bend*(w0*pa.w+w1*pb.w+w2*pc.w))
+				}
+				_stand(o, s, o.p, to, n)
+			}
+		}
+	}
+}
+
+fn _node(net: [f32], i: int, flip: bool) -> vec4 {
+	let n = i*4
+	let u: f32 = flip ? 1.0-net[n] : net[n]
+	let x: f32 = flip ? -net[n+2] : net[n+2]
+	return vec4(u, net[n+1], x, net[n+3])
+}
+
+// All pieces of a drawing in their order; `shape` and `sheet` as in render::SpriteShape. The result: the number of points, and 2^32 times that of the
+// pieces. If one of the lists is too short, it says how long it has to be.
+fn lay(
+	g: ground.Ground, e: SpriteEye, f: file.SpriteForm, h: file.SpriteShade, w: SpriteShow, frame, net: [f32], shape: [vec2], sheet: [f32], spots: [SpriteSpot],
+	pieces: [LaidPiece]
+) -> long {
+	let none = vec3(0.0, 0.0, 0.0)
+	let o = _Out { spots, pieces, n: 0, m: 0, a: array(8, none), b: array(8, none), p: array(_MOST, vec2(0.0, 0.0)), q: array(_MOST, vec2(0.0, 0.0)) }
+	let c = corners(f, e, w.at, frame)
+	let own = shadow(h.mode, e.quality, f.is_structure!=0)
+	var colour = w.tint
+	if w.fade<1.0 {
+		let solid = long(f32((long(w.tint)>>24)&255)*max(0.0, w.fade))&255
+		colour = _bits((long(w.tint)&0xffffff)|(solid<<24))
+	}
+	let dead = w.is_dead!=0
+	let layer = dead||f.mode==file.FLAT ? 1 : f.lift>0.0 ? 3 : 2
+	let lit = h.is_lit!=0 ? _LIT : 0
+	if f.mode==file.FLAT {
+		let paint = _Paint {
+			kind: DRAWN, layer, flags: lit, colour, team: w.team, key: c.key, part: vec4(w.u0, w.v0, w.u1, w.v1)
+			page: vec4(w.page_u0, w.page_v0, w.page_u1, w.page_v1), is_packed: w.is_packed!=0, shape, sheet
+		}
+		var r = _Rect { o: c.a, a: e.side, b: e.front, wide: f.width, high: f.height }
+		if f.turns!=0&&f.facings<=1&&(w.facing.x!=0.0||w.facing.z!=0.0) {
+			// The upper edge of the picture points where the object looks.
+			let size = sqrt(w.facing.x*w.facing.x+w.facing.z*w.facing.z)
+			let down = vec3(-w.facing.x/size, 0.0, -w.facing.z/size)
+			let right = vec3(-w.facing.z/size, 0.0, w.facing.x/size)
+			r = _Rect { o: _raised(w.at-right*(f.anchor_x*f.width)-down*(f.anchor_y*f.height)), a: right, b: down, wide: f.width, high: f.height }
+		}
+		_on_ground(o, g, e, r, paint)
+	} else {
+		let framed = w.is_framed!=0
+		// The shadow of a building begins softly at its foot, which a flat drawing does not hide: it casts from a little behind.
+		let front = h.front+f.front+(h.deep>0.0 ? -0.25 : 0.0)
+		let casts = own.casts&&w.fade>=1.0&&e.quality!=_OFF
+		let stood = framed ? c : _upright(g, e, f, h, w.at, front)
+		let twice = casts&&h.deep>0.0
+		let s = _Stands {
+			seen: c, stood, behind: twice&&!framed ? _upright(g, e, f, h, w.at, front-h.deep) : stood, casts, casts_twice: twice, sheet, colour, team: w.team, layer, flags: lit
+		}
+		if w.bend==0.0||len(net)==0||len(shape)<3 {
+			_stand(o, s, shape, shape, len(shape))
+		} else {
+			_bend(o, s, w, net, shape)
+		}
+	}
+	if h.mode!=file.NO_SHADE&&!dead {
+		// The spot, and the dark of the place where it touches the ground.
+		let dark: f32 = f.is_structure!=0 ? (e.quality==_OFF ? 0.45 : 0.3) : e.quality==_OFF ? 0.5 : e.quality==_LOW ? 0.38 : 0.2
+		let from = w.at-e.side*(h.blob_w*0.5)-e.front*(h.blob_h*0.5)
+		let a = min(max(1.0-(1.0-h.blob_alpha*own.spot)*(1.0-dark), 0.0), 1.0)
+		_on_ground(
+			o, g, e, _Rect { o: from, a: e.side, b: e.front, wide: h.blob_w, high: h.blob_h }, _Paint {
+				kind: SPOT, layer: 0, flags: 0, colour: _bits(long(a*255.0)<<24), team: 0, key: c.key, part: vec4(0.0, 0.0, 1.0, 1.0), page: vec4(0.0, 0.0, 1.0, 1.0)
+				is_packed: false, shape: [], sheet: []
+			}
+		)
+	}
+	return long(o.n)|long(o.m)<<32
+}
+
+fn _bits(x: long) -> int = int(x>2147483647 ? x-4294967296 : x)
+
+// ---- a point of the screen
+
+fn _screen(view: mat4, p: vec3, w, h: f32, to: [vec2], i: int) -> bool {
+	let c = view*vec4(p.x, p.y, p.z, 1.0)
+	if c.w<=0.0001 { return false }
+	to[i] = vec2((c.x/c.w*0.5+0.5)*w, (1.0-(c.y/c.w*0.5+0.5))*h)
+	return true
+}
+
+// Is the point on the drawing? With a net its edge counts, else the inner 70%: pictures have empty edges.
+fn hit(view: mat4, c: SpriteCorners, x, y, w, h: f32, net: [f32], columns, rows: int, bend: f32, flip: bool) -> bool {
+	let s = array(4, vec2(0.0, 0.0))
+	if !_screen(view, c.a, w, h, s, 0)||!_screen(view, c.b, w, h, s, 1)||!_screen(view, c.c, w, h, s, 2)||!_screen(view, c.d, w, h, s, 3) { return false }
+	if len(net)>0 {
+		let around = 2*(columns+rows)
+		var inside = false
+		for k in 0..around+1 {
+			let i = k<=columns ? k : k<=columns+rows ? columns : k<=2*columns+rows ? 2*columns+rows-k : 0
+			let j = k<=columns ? 0 : k<=columns+rows ? k-columns : k<=2*columns+rows ? rows : around-k
+			let n = (j*(columns+1)+i)*4
+			let along: f32 = net[n]+net[n+2]*bend
+			let u: f32 = flip ? 1.0-along : along
+			if !_screen(view, _inside(c, vec2(u, net[n+1]+net[n+3]*bend)), w, h, s, 1) { return false }
+			let last = s[0]
+			let next = s[1]
+			if k>0&&(last.y>y)!=(next.y>y)&&x<last.x+(y-last.y)*(next.x-last.x)/(next.y-last.y) { inside = !inside }
+			s[0] = next
+		}
+		return inside
+	}
+	let m = vec2((s[0].x+s[2].x)*0.5, (s[0].y+s[2].y)*0.5)
+	for i in 0..4 { s[i] = vec2(m.x+(s[i].x-m.x)*0.7, m.y+(s[i].y-m.y)*0.7) }
+	var left = false
+	var right = false
+	for i in 0..4 {
+		let a = s[i]
+		let b = s[(i+1)%4]
+		let side = (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
+		if side>0.0 { left = true }
+		if side<0.0 { right = true }
+	}
+	return !(left&&right)
+}
+
+// ---- tests
+
+fn _cliff() -> ground.Ground {
+	let g = ground.Ground { w: 6, h: 4, flags: array(24, ground.WALK), level: array(24, 0), height: array(24, 0), dig: [], corner: [], raised: 1.5 }
+	for i in 0..24 {
+		g.height[i] = i*5%16
+		if i%6>=3 { g.level[i] = 1 }
+	}
+	return g
+}
+
+fn _new() -> _Out {
+	let none = vec3(0.0, 0.0, 0.0)
+	return _Out { spots: [], pieces: [], n: 0, m: 0, a: array(8, none), b: array(8, none), p: array(_MOST, vec2(0.0, 0.0)), q: array(_MOST, vec2(0.0, 0.0)) }
+}
+
+test "a spot over a cliff lies on both levels" {
+	let g = _cliff()
+	let all = surface(g, false, 2.4, 1.4, 3.6, 2.6)
+	assert len(all)==24
+	let r = _Rect { o: vec3(2.4, 0.0, 1.4), a: vec3(1.0, 0.0, 0.0), b: vec3(0.0, 0.0, 1.0), wide: 1.2, high: 1.2 }
+	let o = _new()
+	var pieces = 0
+	var low: f32 = 9.0
+	var high: f32 = -9.0
+	for t in 0..8 {
+		let a = all[t*3]
+		let n = cross(all[t*3+1]-a, all[t*3+2]-a)
+		let size = _cut(o, a, all[t*3+1], all[t*3+2], r)
+		if size>0 { pieces++ }
+		for k in 0..size {
+			let p = o.a[k]
+			assert p.x>=2.3999&&p.x<=3.6001&&p.z>=1.3999&&p.z<=2.6001&&abs(dot(p-a, n))<0.001
+			low = min(low, p.y)
+			high = max(high, p.y)
+		}
+	}
+	assert pieces==8&&low<1.0&&high>1.5
+	assert _cut(o, vec3(10.0, 0.0, 10.0), vec3(11.0, 0.0, 10.0), vec3(10.0, 0.0, 11.0), r)==0
+	let tile = surface(g, true, 4.5, 2.5, 4.5, 2.5)
+	assert len(tile)==6&&abs(tile[0].y-(1.5+f32(g.height[16])/16.0))<0.00001
+}
+
+test "who casts" {
+	assert !shadow(file.CAST, _OFF, true).casts&&shadow(file.CAST, _OFF, true).spot==1.0
+	assert shadow(file.CAST, _LOW, true).casts&&!shadow(file.CAST, _LOW, false).casts
+	assert shadow(file.CAST, 2, false).casts&&!shadow(file.BLOB, 3, false).casts&&shadow(file.NO_SHADE, 0, false).spot==0.0
+}
+
+test "what casts turns from a sun along it" {
+	let side = vec3(1.0, 0.0, 0.0)
+	let front = vec3(0.0, 0.0, 1.0)
+	let same = caster(side, front, vec3(0.2, 1.0, 0.8))
+	assert same.x==1.0&&same.z==0.0
+	let turned = caster(side, front, vec3(1.0, 1.0, 0.0))
+	let size = sqrt(dot(turned, turned))
+	assert abs(turned.x)<0.9&&abs(turned.x)>0.4&&abs(size-1.0)<0.001
+}

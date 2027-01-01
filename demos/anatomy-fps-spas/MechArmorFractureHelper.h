@@ -7,7 +7,6 @@
 #include "MechPoseController.h"
 #include "OrganicGoreMeshes.h"
 #include "SchismPhysicsWorld.h"
-#include "engine/geometry/fracture/MeshFracture.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -139,42 +138,30 @@ public:
                                 SchismPhysicsWorld* physWorld,
                                 SchismGpuRetirementManager* retireMgr,
                                 Random& rng) {
-        using namespace geometry::fracture;
         if (!physWorld || armorShardModels_.size() >= kMaxArmorShardModels) return;
 
-        const SplitMesh plate = ArchetypeRigBuilders::buildWatertightBoxSplitMesh(0.55f, 0.48f, 0.06f, 1.5f);
-        VoronoiFractureParams vp;
-        vp.style = FractureStyle::Voronoi3D;
-        vp.cellCount = 5u;
-        vp.seed = 4001u + static_cast<uint64_t>(zoneId) * 97u + rng.below(10000);
-        vp.density = kArmorSteelDensity;
-        vp.computeConvexHulls = true;
-        vp.capPolicy.generateCaps = true;
-
-        const VoronoiFractureResult vr = fractureMeshVoronoi(plate, vp);
-        if (!vr.succeeded || vr.shards.empty()) return;
+        fledge::Blow blow; // no blow: the pieces are spread evenly
+        blow.seed = 4001u + static_cast<uint64_t>(zoneId) * 97u + rng.below(10000);
+        blow.count = 5;
+        blow.share = 0.0f;
+        const std::vector<fledge::BreakPiece> pieces =
+            fledge::breakMesh(drawn::breakable("plate"), blow);
+        if (pieces.empty()) return;
 
         PackedFractureModel pm = FractureMeshAdapter::uploadPackedShards(
-            device, bank, vr.shards, SchismMaterialId::MechArmor, SchismMaterialId::MechShearedCap,
+            device, bank, pieces, SchismMaterialId::MechArmor, SchismMaterialId::MechShearedCap,
             "mech/armor_plate_shards", static_cast<uint64_t>(zoneId), true);
         if (!pm.model) return;
         if (retireMgr) retireMgr->trackLiveFracture(pm.gpuBytes);
 
         const render::mat4 plateW = render::mat4::translate(originWorld) * render::mat4::rotateY(yawRad);
         const std::size_t mIdx = armorShardModels_.size();
-        for (std::size_t i = 0; i < vr.shards.size(); ++i) {
-            const render::float3 blastVel{
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.003f,
-                1.4f + static_cast<float>(rng.below(1200)) * 0.0015f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.003f
-            };
-            const render::float3 angVel{
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.008f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.008f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.008f
-            };
+        for (std::size_t i = 0; i < pieces.size(); ++i) {
+            called::Dice dice(rng);
+            const fl_arr_f32 made = nemi_anatomy_scrap(dice);
+            const render::float3 blastVel = called::vec(made.ptr), angVel = called::vec(made.ptr + 3);
             const uint32_t sid = physWorld->spawnFracturedShard(
-                vr.shards[i], plateW, blastVel, angVel, SchismPhysicsMaterial::Metal, static_cast<uint32_t>(zoneId));
+                pieces[i], std::abs(pieces[i].volume) * kArmorSteelDensity, plateW, blastVel, angVel, SchismPhysicsMaterial::Metal, static_cast<uint32_t>(zoneId));
             if (sid == 0u) continue;
             render::float3 initP{};
             render::quat initQ{};
@@ -235,17 +222,10 @@ public:
                 if (h.anchorNode < 0 || static_cast<std::size_t>(h.anchorNode) >= liveNodeWorld.size()) continue;
                 const mat4 nodeW = bodyW * liveNodeWorld[static_cast<std::size_t>(h.anchorNode)];
                 const float3 pos = nodeW.transformPoint(h.nodeLocalPos);
-                const float3 nrm = normalize(nodeW.transformDir(h.nodeLocalNormal));
-                const float3 ref = (std::abs(nrm.y) < 0.9f) ? float3{0, 1, 0} : float3{1, 0, 0};
-                const float3 x = normalize(cross(ref, nrm)), y = cross(nrm, x);
-                mat4 basis = mat4::identity();
-                basis.m[0] = x.x; basis.m[1] = x.y; basis.m[2] = x.z;
-                basis.m[4] = y.x; basis.m[5] = y.y; basis.m[6] = y.z;
-                basis.m[8] = nrm.x; basis.m[9] = nrm.y; basis.m[10] = nrm.z;
-                basis.m[12] = pos.x + nrm.x * 0.008f; basis.m[13] = pos.y + nrm.y * 0.008f; basis.m[14] = pos.z + nrm.z * 0.008f;
+                const float3 nrm = nodeW.transformDir(h.nodeLocalNormal);
                 ModelDraw hd;
                 hd.model = overlays.mechArmorHoleModel.get();
-                hd.world = basis * mat4::scale({0.075f, 0.075f, 0.055f});
+                std::copy_n(nemi_anatomy_laid(pos.x, pos.y, pos.z, nrm.x, nrm.y, nrm.z, 0.008f, 0.075f, 0.055f).ptr, 16, hd.world.m);
                 renderer.drawModel(hd);
             }
         }

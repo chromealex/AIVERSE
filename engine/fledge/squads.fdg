@@ -1,0 +1,354 @@
+// What a group works on and who of it does what (nemilib/bots/ObjectivePolicy.h, SquadRoles.h).
+use real
+use space
+
+const OBJECTIVE = 8 // id, kind, whose or 0, worth, progress of the team, how many of ours and of others are near, 1 for can be chosen
+
+const _ATTACK = 3
+const _PROTECT = 4
+const _ESCORT = 2
+
+// Weights, in their order.
+const _WORTH = 0
+const _DISTANCE = 1
+const _NOBODYS = 2
+const _THEIRS = 3
+const _PROGRESS = 4
+const _CONTESTED = 5
+const _THREATENED = 6
+const _OWN_IDLE = 7
+const _ESCORTING = 8
+const _STAY = 9
+
+fn _bounded[T: real.Real](n: [T], a: int, most: long) -> bool {
+	let high = real.whole(n[a], most)
+	return real.at_most(real.size(n[a]), high)&&real.at_most(real.size(n[a+1]), high)&&real.at_most(real.size(n[a+2]), high)
+}
+
+fn _at[T](n: [T], a: int) -> space.Three[T] = space.Three { x: n[a], y: n[a+1], z: n[a+2] }
+
+fn sound_weights(w: [long]) -> bool {
+	for i in w { if i<-1000000||i>1000000 { return false } }
+	return w[_DISTANCE]>=0
+}
+
+fn sound_objective[T: real.Real](o: [long], i: int, places: [T]) -> bool {
+	let a = OBJECTIVE*i
+	if o[a]<=0||o[a+1]>_PROTECT||!_bounded(places, 3*i, 100000)||o[a+2]<0||o[a+3]<0||o[a+3]>1000000 { return false }
+	return o[a+4]>=0&&o[a+4]<=1000&&o[a+5]<=100000&&o[a+6]<=100000
+}
+
+// 1 for defending it, 0 for attacking.
+fn stance(kind: int, whose, team: long) -> int = kind==_PROTECT||whose==team&&kind!=_ATTACK ? 1 : 0
+
+fn score[T: real.Real](w: [long], team: long, from: space.Three[T], o: [long], i: int, places: [T], current: long) -> long {
+	let a = OBJECTIVE*i
+	let kind = o[a+1]
+	let ours = o[a+2]==team
+	let way = space.gap(_at(places, 3*i), from)
+	let threat = o[a+6]!=0 ? w[_THREATENED] : w[_OWN_IDLE]
+	let done = o[a+4]*w[_PROGRESS]/1000
+	var sum = o[a+3]*w[_WORTH]/1000-real.cut(real.times(real.root(space.dot(way, way)), w[_DISTANCE]))
+	if kind==_PROTECT { sum += threat }
+	else if kind==_ESCORT { sum += w[_ESCORTING]+(ours ? done : 0) }
+	else { sum += ours ? threat : (o[a+2]==0 ? w[_NOBODYS] : w[_THEIRS])+done }
+	return sum+(o[a+5]!=0&&o[a+6]!=0 ? w[_CONTESTED] : 0)+(o[a]==current ? w[_STAY] : 0)
+}
+
+fn _different(rows: [long], size: int) -> bool {
+	var most: long = 0
+	for i in 0..len(rows)/size {
+		let id = rows[size*i]
+		if id<=most { for k in 0..i { if rows[size*k]==id { return false } } }
+		most = max(most, id)
+	}
+	return true
+}
+
+// The best objective by its number, -1 for none, -2 if something is wrong; `told[0]` is its score.
+fn choose[T: real.Real](w: [long], team: long, from: space.Three[T], o: [long], places: [T], current: long, told: [long]) -> int {
+	let far = real.whole(from.x, 100000)
+	if !sound_weights(w)||team<=0||current<0||!real.at_most(real.size(from.x), far)||!real.at_most(real.size(from.y), far)||!real.at_most(real.size(from.z), far)||len(o)>1024*OBJECTIVE { return -2 }
+	for i in 0..len(o)/OBJECTIVE { if !sound_objective(o, i, places) { return -2 } }
+	if !_different(o, OBJECTIVE) { return -2 }
+	var best = -1
+	for i in 0..len(o)/OBJECTIVE {
+		if o[OBJECTIVE*i+7]==0 { continue }
+		let points = score(w, team, from, o, i, places, current)
+		if best<0||points>told[0]||points==told[0]&&o[OBJECTIVE*i]<o[OBJECTIVE*best] {
+			best = i
+			told[0] = points
+		}
+	}
+	return best
+}
+
+const ROLES = 4 // attacker, defender, support, flanker
+const MEMBER = 3 // id, bits of the roles it can take, 1 for alive
+const ROLE = 2 // id, role; rising by id
+const ORDER = 3 // id, role, which place
+
+// Settings: weights of the roles in attack, then in defence, how often roles are given anew, the shape in attack.
+const _EVERY = 8
+const _SHAPE = 9
+
+const _SPACING = 0
+const _SUPPORT_AT = 1
+const _FLANK_AT = 2
+const _DEFEND_AT = 3
+
+// What a squad remembers: who it was made of, when roles were given, the last tick, 1 for started.
+const _MADE_OF = 0
+const _GIVEN = 1
+const _LAST_TICK = 2
+const _STARTED = 3
+
+const _LINE = 0
+const _WEDGE = 1
+const _COLUMN = 2
+const _RING = 3
+
+fn sound_settings[T: real.Real](c: [long], r: [T]) -> bool {
+	for half in 0..2 {
+		var sum: long = 0
+		for i in 0..ROLES {
+			let w = c[ROLES*half+i]
+			if w<0||w>1000000 { return false }
+			sum += w
+		}
+		if sum<=0 { return false }
+	}
+	for i in r { if i<real.whole(i, 0)||real.whole(i, 1000)<i { return false } }
+	return c[_EVERY]>=1&&c[_EVERY]<=36000&&c[_SHAPE]<=_RING&&real.whole(r[0], 0)<r[_SPACING]
+}
+
+fn sound_memory[T: real.Real](s, roles: [long], heading: [T]) -> bool {
+	let one = real.whole(heading[0], 1)
+	if len(roles)>256*ROLE||one<real.size(heading[0])||one<real.size(heading[1]) { return false }
+	for i in 0..len(roles)/ROLE { if roles[ROLE*i]<=(i>0 ? roles[ROLE*i-ROLE] : 0)||roles[ROLE*i+1]>=ROLES { return false } }
+	if s[_STARTED]!=0 { return s[_GIVEN]<=s[_LAST_TICK] }
+	return s[_MADE_OF]==0&&s[_GIVEN]==0&&s[_LAST_TICK]==0&&_nowhere(heading)&&len(roles)==0
+}
+
+// A place in a shape that looks towards `heading`, around `at`.
+fn goal[T: real.Real](at: space.Three[T], heading, o: real.Flat[T]) -> space.Three[T] {
+	let x = at.x+heading.y*o.x+heading.x*o.y
+	return space.Three { x, y: at.y, z: at.z+real.opposite(heading.x)*o.x+heading.y*o.y }
+}
+
+fn offsets[T: real.Real](shape, n: int, spacing: T, out: [T]) {
+	for i in 0..n {
+		let o = offset(shape, i, n, spacing)
+		out[2*i+1] = o.y
+		out[2*i] = o.x
+	}
+}
+
+fn _nowhere[T: real.Real](v: [T]) -> bool = v[0]==real.whole(v[0], 0)&&v[1]==real.whole(v[0], 0)
+
+// How many of n take each role, the rest to those who lost most by rounding; nothing if the weights are wrong.
+fn counts(weights: [long], from: int, n: long) -> [int] {
+	var out: [int] = []
+	var sum: long = 0
+	for i in 0..ROLES {
+		if weights[from+i]<0||weights[from+i]>1000000 { return out }
+		sum += weights[from+i]
+	}
+	if sum<=0||n>256 { return out }
+	var rest: [long] = []
+	var left = int(n)
+	for i in 0..ROLES {
+		let w = n*weights[from+i]
+		push(out, int(w/sum))
+		push(rest, weights[from+i]!=0 ? w%sum : -1)
+		left -= out[i]
+	}
+	while left>0 {
+		var best = 0
+		for i in 1..ROLES { if rest[i]>rest[best] { best = i } }
+		out[best] = out[best]+1
+		rest[best] = -1
+		left -= 1
+	}
+	return out
+}
+
+// The place of number i of n in a shape: to the right, to the front.
+fn offset[T: real.Real](shape, i, n: int, spacing: T) -> real.Flat[T] {
+	let none_at = real.whole(spacing, 0)
+	if shape==_LINE { return real.Flat { x: real.part(real.times(spacing, 2*i-(n-1)), 2), y: none_at } }
+	if shape==_COLUMN { return real.Flat { x: none_at, y: real.opposite(real.times(spacing, i)) } }
+	if shape==_RING {
+		let turn = real.ratio(spacing, i, n)
+		return real.Flat { x: real.sine(turn)*spacing, y: real.cosine(turn)*spacing }
+	}
+	let far = real.times(spacing, (i+1)/2)
+	return real.Flat { x: i%2!=0 ? real.opposite(far) : far, y: real.opposite(far) }
+}
+
+fn _fed(from: u64, v: long, bytes: int) -> u64 {
+	var h = from
+	let word = unchecked(u64(v))
+	for i in 0..bytes { h = (h^(word>>8*i&255))*1099511628211 }
+	return h
+}
+
+struct Squad[T] {
+	c: [long]
+	r: [T]
+	s: [long] // changed in place, as `heading`
+	heading: [T]
+	roles: [long]
+	members: [long]
+	places: [T]
+}
+
+struct Plan[T] {
+	sound: bool
+	roles: [long] // who has which role now, or nothing if that is as before
+	counts: [int]
+	orders: [long]
+	goals: [T]
+}
+
+fn _role_of(roles: [long], id: long) -> int {
+	var low = 0
+	var high = len(roles)/ROLE
+	while low<high {
+		let middle = (low+high)/2
+		if roles[ROLE*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(roles)/ROLE&&roles[ROLE*low]==id ? int(roles[ROLE*low+1]) : -1
+}
+
+fn _anchor[T: real.Real](q: Squad[T], role: int, at: space.Three[T]) -> space.Three[T] {
+	let x = q.heading[0]
+	let y = q.heading[1]
+	if role==2 { return space.Three { x: at.x-x*q.r[_SUPPORT_AT], y: at.y, z: at.z-y*q.r[_SUPPORT_AT] } }
+	if role==3 { return space.Three { x: at.x+y*q.r[_FLANK_AT], y: at.y, z: at.z+real.opposite(x)*q.r[_FLANK_AT] } }
+	return at
+}
+
+// The roles anew, first support, then flankers, defenders and attackers; each takes who can do it, did it before, is not needed elsewhere, stands near.
+fn _give[T: real.Real](q: Squad[T], alive, counts: [int], at: space.Three[T]) -> [long] {
+	let n = len(alive)
+	let given = array(n, -1)
+	let before = array(n, -1)
+	let left = array(ROLES, 0)
+	for i in 0..ROLES { left[i] = counts[i] }
+	for i in 0..n { before[i] = _role_of(q.roles, q.members[MEMBER*alive[i]]) }
+	let order: [int] = [2, 3, 1, 0]
+	for role in order {
+		let anchor = _anchor(q, role, at)
+		for _ in 0..counts[role] {
+			let holders = array(ROLES, 0)
+			for i in 0..n { if given[i]<0&&before[i]>=0 { holders[before[i]] = holders[before[i]]+1 } }
+			var best = -1
+			var rank = 0
+			var least = at.x
+			for i in 0..n {
+				if given[i]>=0 { continue }
+				let p = before[i]
+				let keep = p==role ? 0 : p<0||holders[p]>left[p] ? 1 : 2
+				let mine = keep+((q.members[MEMBER*alive[i]+1]>>role&1)==0 ? 3 : 0)
+				if best>=0&&mine>rank { continue }
+				let way = space.gap(_at(q.places, 3*alive[i]), anchor)
+				let d = space.dot(way, way)
+				if best<0||mine<rank||d<least {
+					best = i
+					rank = mine
+					least = d
+				}
+			}
+			given[best] = role
+			left[role] = left[role]-1
+		}
+	}
+	let out = array(ROLE*n, long(0))
+	for i in 0..n {
+		out[ROLE*i+1] = given[i]
+		out[ROLE*i] = q.members[MEMBER*alive[i]]
+	}
+	return out
+}
+
+// One tick of a squad. `sound` is false if something is wrong, and then nothing has changed.
+fn step[T: real.Real](q: Squad[T], tick: long, at: space.Three[T], stance: int) -> Plan[T] {
+	var none_of: [long] = []
+	var no_counts: [int] = []
+	var no_goals: [T] = []
+	let bad = Plan { sound: false, roles: none_of, counts: no_counts, orders: none_of, goals: no_goals }
+	let s = q.s
+	let far = real.whole(at.x, 100000)
+	if !sound_settings(q.c, q.r)||!sound_memory(s, q.roles, q.heading)||stance>1||!real.at_most(real.size(at.x), far)||!real.at_most(real.size(at.y), far)||!real.at_most(real.size(at.z), far)||len(q.members)>256*MEMBER||s[_STARTED]!=0&&tick<=s[_LAST_TICK] { return bad }
+	var alive: [int] = []
+	for i in 0..len(q.members)/MEMBER {
+		let m = MEMBER*i
+		if q.members[m]<=0||!_bounded(q.places, 3*i, 100000)||q.members[m+1]==0||q.members[m+1]>15 { return bad }
+		if q.members[m+2]!=0 {
+			var k = len(alive)
+			push(alive, i)
+			while k>0&&q.members[MEMBER*alive[k-1]]>q.members[m] {
+				alive[k] = alive[k-1]
+				k -= 1
+			}
+			alive[k] = i
+		}
+	}
+	if !_different(q.members, MEMBER) { return bad }
+	var h = _fed(14695981039346656037, stance, 4)
+	for i in alive { h = _fed(_fed(h, q.members[MEMBER*i], 8), q.members[MEMBER*i+1], 4) }
+	let made_of = unchecked(long(h))
+	var many: [int] = []
+	var roles = q.roles
+	let anew = s[_STARTED]==0||made_of!=s[_MADE_OF]||tick-s[_GIVEN]>=q.c[_EVERY]
+	if anew {
+		many = counts(q.c, stance==0 ? 0 : ROLES, len(alive))
+		_turn(q, alive, at)
+		roles = _give(q, alive, many, at)
+		s[_MADE_OF] = made_of
+		s[_GIVEN] = tick
+	} else {
+		many = array(ROLES, 0)
+		for i in 0..len(roles)/ROLE { many[int(roles[ROLE*i+1])] = many[int(roles[ROLE*i+1])]+1 }
+	}
+	s[_LAST_TICK] = tick
+	s[_STARTED] = 1
+	let n = len(roles)/ROLE
+	let orders = array(ORDER*n, long(0))
+	let goals = array(3*n, at.x)
+	let used = array(ROLES, 0)
+	let shapes: [int] = [int(q.c[_SHAPE]), _RING, _LINE, _COLUMN]
+	let heading = real.Flat { x: q.heading[0], y: q.heading[1] }
+	for i in 0..n {
+		let role = int(roles[ROLE*i+1])
+		let place = used[role]
+		used[role] = place+1
+		let wide = role==1&&real.whole(at.x, 0)<q.r[_DEFEND_AT] ? q.r[_DEFEND_AT] : q.r[_SPACING]
+		let o = offset(shapes[role], place, many[role], wide)
+		let anchor = _anchor(q, role, at)
+		orders[ORDER*i+2] = place
+		orders[ORDER*i] = roles[ROLE*i]
+		orders[ORDER*i+1] = role
+		let g = goal(anchor, heading, o)
+		goals[3*i+2] = g.z
+		goals[3*i] = g.x
+		goals[3*i+1] = g.y
+	}
+	return Plan { sound: true, roles: anew ? roles : none_of, counts: many, orders, goals }
+}
+
+// Towards the objective from the middle of all; as before, or along z, if they stand on it.
+fn _turn[T: real.Real](q: Squad[T], alive: [int], at: space.Three[T]) {
+	let none_at = real.whole(at.x, 0)
+	let n = real.whole(at.x, len(alive))
+	var middle = space.Three { x: none_at, y: none_at, z: none_at }
+	for i in alive { middle = space.plus(middle, space.over(_at(q.places, 3*i), n)) }
+	let x = at.x-middle.x
+	let y = at.z-middle.z
+	let far = real.root(x*x+y*y)
+	if none_at<far&&!(x/far==none_at&&y/far==none_at) {
+		q.heading[0] = x/far
+		q.heading[1] = y/far
+	} else if _nowhere(q.heading) { q.heading[1] = real.whole(at.x, 1) }
+}

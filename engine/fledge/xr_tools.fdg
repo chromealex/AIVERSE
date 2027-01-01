@@ -1,0 +1,78 @@
+// What Studio shows of a player in a headset, and what an AR session says about itself in the log of a phone
+// (engine/xr/XrTools.h, engine/xr/ArProbe.h).
+use ar
+use ar_camera as cam
+use json
+use places
+use xr_pose as pose
+
+// The fields of a component: id, title and kind, by "|". A kind is number, integer, boolean, text or vec3.
+fn fields(component: str) -> str {
+	return match component {
+		"XrRig" => "moveSpeed|Move speed (m/s)|number|turnMode|Turn mode|text|snapTurn|Snap turn (turns)|number|smoothTurnSpeed|Smooth turn (turns/s)|number|localUser|Local user|integer"
+		"XrGrabbable" => "nearDistance|Near grab distance (m)|number|allowRemote|Remote grab|boolean|remoteDistance|Remote grab range (m)|number|twoHanded|Two-handed|boolean|maxHoldDistance|Max hold distance (m)|number|maxThrowSpeed|Max throw speed (m/s)|number|maxThrowSpin|Max throw spin (rad/s)|number"
+		"XrHeld" => "hands|Held by|text|targetPosition|Hold target|vec3"
+		"XrTeleporter" => "maxDistance|Max jump (m)|number|cooldownSeconds|Cooldown (s)|number|cooldownLeft|Cooldown left (s)|number"
+		"XrWorldPanel" => "document|Document|text|width|Width (m)|number|height|Height (m)|number|pitch|Pitch (turns)|number|pixelWidth|Pixels wide|integer|pixelHeight|Pixels high|integer|density|Density (px/pt)|number|ray|Laser input|boolean|poke|Finger input|boolean"
+		"ArAttached" => "anchor|Anchor ID|text|offset|Anchor offset (m)|vec3|yawOffsetTurns|Yaw offset (turns)|number"
+		_ => ""
+	}
+}
+
+// The values of a component as JSON, in the order of its fields: `numbers` has one for each field but texts, three for a vec3, and
+// `words` the texts.
+fn values(component: str, numbers: [f64], words: [str]) -> str {
+	let places_of = component=="ArAttached" ? 5 : 3
+	let parts = split(fields(component), "|")
+	let out: [str] = []
+	var n = 0
+	var w = 0
+	for i in 0..len(parts)/3 {
+		let kind = parts[i*3+2]
+		var v = ""
+		if kind=="text" {
+			v = json.quote(words[w])
+			w += 1
+		} else if kind=="vec3" {
+			v = "["+places.text(numbers[n], places_of)+","+places.text(numbers[n+1], places_of)+","+places.text(numbers[n+2], places_of)+"]"
+			n += 3
+		} else {
+			v = kind=="integer" ? str(long(numbers[n])) : kind=="boolean" ? str(numbers[n]!=0.0) : places.text(numbers[n], places_of)
+			n += 1
+		}
+		push(out, "\""+parts[i*3]+"\":"+v)
+	}
+	return "{"+join(out, ",")+"}"
+}
+
+let _SEEN = ["none", "limited", "tracking"]
+
+fn seen_name(seen: int) -> str = _SEEN[seen]
+
+fn _two(v: f32) -> str = places.fixed(f64(v), 2)
+
+value struct ProbeCount {
+	floors: int // floors and ceilings
+	walls: int
+	seen: int // sheets since the start
+	pins: int
+	wide: int // of the picture of distances, 0 without one
+	high: int
+}
+
+// A line for the log of a phone.
+fn probe(name: str, seen: int, n: ProbeCount, light: cam.ArGlow, eye: pose.XrStand, sight: cam.ArSight, far: [f32]) -> str {
+	var line = "AR probe: backend="+name+" tracking="+_SEEN[seen]+" planes="+str(n.floors+n.walls)+" (h="+str(n.floors)+" v="+str(n.walls)+") seen="+str(n.seen)+" anchors="+str(n.pins)
+	line += " light="+(light.valid ? _two(light.power) : "none")+" camera=("+_two(eye.x)+","+_two(eye.y)+","+_two(eye.z)+")"
+	if sight.valid { line += " fov=("+_two(sight.left)+","+_two(sight.right)+","+_two(sight.down)+","+_two(sight.up)+")" }
+	if n.wide==0 { return line+" depth=none" }
+	var nearest: f32 = 0.0
+	var known = 0
+	for v in far {
+		if !(v>0.0)||v>3.4028235e38 { continue }
+		known += 1
+		if nearest==0.0||v<nearest { nearest = v }
+	}
+	let part = len(far)==0 ? 0 : int(100.0*f64(known)/f64(len(far)))
+	return line+" depth="+str(n.wide)+"x"+str(n.high)+" known="+str(part)+"% nearest="+_two(nearest)+" m"
+}

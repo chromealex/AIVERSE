@@ -21,6 +21,8 @@
 #include <string>
 #include <vector>
 
+#include "engine/audio/gen/NoteRender.h"
+
 namespace nemi {
 class Json;
 }
@@ -71,7 +73,7 @@ bool convert(const Json& bank, const FileReader& read, const Settings& s, Output
 bool stageGame(const std::string& projectDir, const std::string& stagingDir, const std::string& profile, Report& report, std::string* error);
 
 // ---- encoders (interleaved 16-bit PCM in)
-std::string encodeWav(const std::vector<int16_t>& pcm, int channels, int rate);
+using audio::gen::encodeWav;
 std::string encodeAdpcm(const std::vector<int16_t>& pcm, int channels, int rate, bool loop = false);
 bool encodeVorbis(const std::vector<int16_t>& pcm, int channels, int rate, float quality, uint32_t serial, std::string& out, std::string* error);
 

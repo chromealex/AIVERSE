@@ -1,0 +1,38 @@
+// sculpt_id for a material with holes: they are where Renderer3D leaves them out (engine/character/vivid/SculptGpuAlphaMask.h).
+
+struct View {
+	projection: mat4
+}
+
+struct Mask {
+	alpha: vec4 // of the material, the least that is drawn
+	place: vec4 // moved, scaled
+	turn: vec4 // x: turned
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) number: uvec4
+	@location(1) uv: vec2
+	@location(2) alpha: float
+}
+
+@vertex
+fn vs_main(@location(0) world: vec3, @location(1) number: vec4, @location(2) uv_alpha: vec4, view: View, mask: Mask) -> Corner {
+	let uv = uv_alpha.xy*mask.place.zw
+	let c = cos(mask.turn.x)
+	let s = sin(mask.turn.x)
+	return Corner {
+		position: view.projection*vec4(world, 1.0),
+		number: uvec4(number*255.0+0.5),
+		uv: vec2(c*uv.x+s*uv.y, c*uv.y-s*uv.x)+mask.place.xy,
+		alpha: uv_alpha.z,
+	}
+}
+
+@fragment
+fn fs_main(corner: Corner, mask: Mask, picture: texture2d, picture_sampler: sampler) -> vec4 {
+	let alpha = sample(picture, picture_sampler, corner.uv).a*mask.alpha.x*corner.alpha
+	if alpha<mask.alpha.y { discard() }
+	return vec4(corner.number)/255.0
+}

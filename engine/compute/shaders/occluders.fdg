@@ -1,0 +1,96 @@
+// Draws what hides other things into a small depth buffer (engine/fledge/occlusion.fdg). Only pixels
+// that one occluder covers whole count, with the farthest depth in them: the buffer never hides too much.
+
+const INSIDE = 0.001 // pixels a corner must be inside of each edge
+
+struct Occluder {
+	c0: vec4 // from the object to clip space
+	c1: vec4
+	c2: vec4
+	c3: vec4
+	info: uvec4 // first triangle, how many
+}
+
+struct Params {
+	info: uvec4 // width, height, occluders, triangles
+	extra: uvec4 // x: points
+}
+
+// Triangles in pixels: {x of three corners, the farthest depth}, {y, the sign of the area or 0 for none}, {box}.
+@compute(64)
+fn project(@builtin(global_invocation_id) id: uvec3, points: [vec4], triangles: [uvec4], occluders: [Occluder], projected: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.info.w { return }
+	projected[3*i+1] = vec4(0.0)
+	let t = triangles[i]
+	if t.w>=params.info.z||max(t.x, max(t.y, t.z))>=params.extra.x { return }
+	var x = vec3(0.0)
+	var y = vec3(0.0)
+	var far = 0.0
+	for k in 0..3 {
+		let q = points[t[k]]
+		let c = occluders[t.w].c0*q.x+occluders[t.w].c1*q.y+occluders[t.w].c2*q.z+occluders[t.w].c3
+		if !(c.w>1e-5)||c.z<=-c.w { return }
+		x[k] = (c.x/c.w*0.5+0.5)*float(params.info.x)
+		y[k] = (c.y/c.w*0.5+0.5)*float(params.info.y)
+		far = max(far, c.z/c.w*0.5+0.5)
+	}
+	let area = (x.y-x.x)*(y.z-y.x)-(x.z-x.x)*(y.y-y.x)
+	if far>=1.0||!(abs(area)>1e-12) { return }
+	projected[3*i] = vec4(x, min(1.0, far*1.000002+2e-6))
+	projected[3*i+1] = vec4(y, select(-1.0, 1.0, area>0.0))
+	projected[3*i+2] = vec4(floor(min(x.x, min(x.y, x.z)))-1.0, floor(min(y.x, min(y.y, y.z)))-1.0, ceil(max(x.x, max(x.y, x.z)))+1.0, ceil(max(y.x, max(y.y, y.z)))+1.0)
+}
+
+// For each occluder and each corner of a pixel: the farthest depth of its triangles there, -1 if none covers it.
+@compute(64)
+fn corners(@builtin(global_invocation_id) id: uvec3, projected: [vec4], occluders: [Occluder], depths: [float], params: Params) {
+	let i = id.x
+	let width = params.info.x+1
+	let all = width*(params.info.y+1)
+	if i>=all*params.info.z { return }
+	let corner = i%all
+	let x = float(corner%width)
+	let y = float(corner/width)
+	let list = occluders[i/all].info
+	var best = -1.0
+	for t in int(list.x)..int(min(list.x+list.y, params.info.w)) {
+		let ys = projected[3*t+1]
+		if ys.w==0.0 { continue }
+		let box = projected[3*t+2]
+		if x<box.x||x>box.z||y<box.y||y>box.w { continue }
+		let xs = projected[3*t]
+		var inside = true
+		for a in 0..3 {
+			let b = (a+1)%3
+			let ex = xs[b]-xs[a]
+			let ey = ys[b]-ys[a]
+			if ys.w*(ex*(y-ys[a])-ey*(x-xs[a]))<INSIDE*sqrt(ex*ex+ey*ey) {
+				inside = false
+				break
+			}
+		}
+		if inside { best = max(best, xs.w) }
+	}
+	depths[i] = best
+}
+
+@compute(64)
+fn resolve(@builtin(global_invocation_id) id: uvec3, depths, pixels: [float], params: Params) {
+	let i = id.x
+	let width = params.info.x
+	if i>=width*params.info.y { return }
+	let row = width+1
+	let corner = i/width*row+i%width
+	var d = 1.0
+	for o in 0..int(params.info.z) {
+		let at = u32(o)*row*(params.info.y+1)+corner
+		let a = depths[at]
+		let b = depths[at+1]
+		let c = depths[at+row]
+		let e = depths[at+row+1]
+		if min(min(a, b), min(c, e))<0.0 { continue }
+		d = min(d, max(max(a, b), max(c, e)))
+	}
+	pixels[i] = d
+}

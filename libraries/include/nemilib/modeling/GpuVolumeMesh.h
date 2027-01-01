@@ -17,6 +17,8 @@
 // a gradient by a micrometre). Fixture: tests/render/compute_gpu_modeling_fixture.h, which also runs the whole GPU
 // volume (GpuSdfField lattice -> this mesh) against the CPU mesh within a geometric tolerance.
 #pragma once
+#include "engine/compute/shaders/generated/caves.h"
+#include "engine/compute/shaders/generated/volume_mesh.h"
 #include "GpuSdfField.h"
 #include "SdfField.h"
 #include "engine/render/TerraWeaveCavernsGpuMesh.h"
@@ -39,112 +41,17 @@ inline GpuVolumeMeshParams gpuVolumeMeshParams(uint32_t n, terraweave::caverns::
     return p;
 }
 
-namespace gpu_volume_mesh_detail {
-inline constexpr char kFunctions[] = R"S(
-// @functions
-#ifdef __METAL_VERSION__
-#define MDL_FIELD_ARG ,device const float* field
-#define MDL_FIELD_PASS ,field
-#else
-#define MDL_FIELD_ARG
-#define MDL_FIELD_PASS
-#endif
-// llround(double(v) * 1e6): v = m * 2^e exactly, m * 10^6 < 2^44, then round half away from zero.
-uvec2 mdlQuantize(float v){
-    uint b=floatBitsToUint(v);uint ex=(b>>23)&255u;
-    if(ex==0u||ex==255u)return uvec2(0u,0u);
-    uvec2 m=lMul(LU((b&0x7fffffu)|0x800000u),LU(1000000u));
-    int e=int(ex)-150;
-    uvec2 r;
-    if(e>=0){r=m;for(int k=0;k<e&&k<19;++k)r=xAdd(r,r);}
-    else{
-        uint k=uint(-e);
-        if(k>=45u)r=uvec2(0u,0u);
-        else r=lShr(xAdd(m,xAdd(lMask(k-1u),LU(1u))),k);
-    }
-    return (b>>31)!=0u?xNeg(r):r;
-}
-float mdlLerp(float a,float b,float t){   // std::lerp (libstdc++)
-    if((a<=0.0&&b>=0.0)||(a>=0.0&&b<=0.0))return t*b+(1.0-t)*a;
-    if(t==1.0)return b;
-    float x=a+t*(b-a);
-    if((t>1.0)==(b>a))return b<x?x:b;
-    return x<b?x:b;
-}
-float mdlNode(int x,int y,int z,int n MDL_FIELD_ARG){
-    x=clamp(x,0,n);y=clamp(y,0,n);z=clamp(z,0,n);
-    uint s=uint(n+1);
-    return field[(uint(z)*s+uint(y))*s+uint(x)];
-}
-// The CPU sampler at an integer centimetre point: lattice coordinate q * 0.01, trilinear, then micrometres.
-uvec2 mdlProbe(C3 q,int n MDL_FIELD_ARG){
-    float fn=float(n);
-    float x=clamp(float(int(q.x.x))*0.01,0.0,fn);
-    float y=clamp(float(int(q.y.x))*0.01,0.0,fn);
-    float z=clamp(float(int(q.z.x))*0.01,0.0,fn);
-    int i=min(int(x),n-1);int j=min(int(y),n-1);int k=min(int(z),n-1);
-    float tx=x-float(i);float ty=y-float(j);float tz=z-float(k);
-    float r00=mdlLerp(mdlNode(i,j,k,n MDL_FIELD_PASS),mdlNode(i+1,j,k,n MDL_FIELD_PASS),tx);
-    float r10=mdlLerp(mdlNode(i,j+1,k,n MDL_FIELD_PASS),mdlNode(i+1,j+1,k,n MDL_FIELD_PASS),tx);
-    float r01=mdlLerp(mdlNode(i,j,k+1,n MDL_FIELD_PASS),mdlNode(i+1,j,k+1,n MDL_FIELD_PASS),tx);
-    float r11=mdlLerp(mdlNode(i,j+1,k+1,n MDL_FIELD_PASS),mdlNode(i+1,j+1,k+1,n MDL_FIELD_PASS),tx);
-    return mdlQuantize(mdlLerp(mdlLerp(r00,r10,ty),mdlLerp(r01,r11,ty),tz));
-}
-)S";
-// Chunk samples ((resolution + 1)^3, x fastest) from the volume lattice.
-inline constexpr char kQuantize[] = R"S(
-    uint res3=p.chunk.x;uint m=res3+1u;
-    if(i>=m*m*m)return;
-    int n=int(p.lattice.x);
-    int span=int(res3);
-    int kx=int(p.origin.x)/(span*100);int ky=int(p.origin.z)/(span*100);int kz=int(p.originZ.x)/(span*100);
-    int x=kx*span+int(i%m);int y=ky*span+int((i/m)%m);int z=kz*span+int(i/(m*m));
-    samples[i]=mdlQuantize(mdlNode(x,y,z,n MDL_FIELD_PASS));
-)S";
-inline constexpr char kSmall[] = R"S(
-bool mdlSmall(uvec2 v){return cavFits32(v)&&int(v.x)<=20000000&&int(v.x)>=-20000000;}
-)S";
-inline constexpr char kParams[] = "uvec4 info; uvec4 chance; uvec4 band; uvec4 chunk; uvec4 origin; uvec4 originZ; uvec4 lattice;";
-
-inline std::string decl(bool edge, bool lattice) {
-    using namespace terraweave::caverns::gpu_cave_detail;
-    return std::string(spatial::kGpuFixedFunctions) + kGpuInt64Functions + kField + (edge ? kEdgeFunctions : "") +
-           (lattice ? std::string(kFunctions) + kSmall : std::string());
-}
-inline bool replaceOnce(std::string& body, const std::string& from, const std::string& to) {
-    const size_t at = body.find(from);
-    if (at == std::string::npos || body.find(from, at + 1) != std::string::npos) return false;
-    body.replace(at, from.size(), to);
-    return true;
-}
-// The Caverns edge-vertex body with its gradient probe on the volume lattice and large samples flagged for the CPU.
-// Empty when the Caverns body changed shape (refuse to build a wrong kernel).
-inline std::string edgeBody() {
-    std::string body = terraweave::caverns::gpu_cave_detail::kEdgeVerts;
-    const bool ok =
-        replaceOnce(body, "int va=int(samples[node].x),vb=int(samples[upper].x);",
-                    "uvec2 mdlA=samples[node],mdlB=samples[upper];bool mdlBig=!mdlSmall(mdlA)||!mdlSmall(mdlB);\n"
-                    "    int va=mdlBig?1:int(mdlA.x),vb=mdlBig?-1:int(mdlB.x);") &&
-        replaceOnce(body, "C3 P;", "tie=tie||mdlBig;\n    C3 P;") &&
-        replaceOnce(body, "cavField(s,Q)", "mdlProbe(Q,mdlN MDL_FIELD_PASS)");
-    return ok ? "    int mdlN=int(p.lattice.x);\n" + body : std::string();
-}
-inline std::string src(bool metal, std::initializer_list<spatial::GpuKernelBinding> b, const std::string& body, bool edge,
-                       bool lattice) {
-    return spatial::gpuKernelSource(metal, b, kParams, decl(edge, lattice), body);
-}
-} // namespace gpu_volume_mesh_detail
-
 // The CPU sampler of volumeCsgGeometry on a lattice of (n + 1)^3 node values (x fastest).
 inline int64_t volumeMeshSample(const std::vector<float>& lattice, int n, terraweave::caverns::PointCm q) {
-    return int64_t(std::llround(double(sdf_detail::trilinear(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
+    return int64_t(std::llround(double(fledge::cubeValue(lattice, n + 1, float(q.x) * .01f, float(q.y) * .01f, float(q.z) * .01f)) * 1000000.));
 }
 // Edge vertices and candidate triangles from GpuVolumeMesh to the CPU mesh layout of generateCaveMeshSampled.
 inline terraweave::caverns::CaveMesh gpuVolumeMeshCompact(const std::vector<float>& lattice, int n, terraweave::caverns::ChunkKey3 key,
                                                           uint32_t resolution, const std::vector<int32_t>& edges, const std::vector<int32_t>& tris,
                                                           uint32_t total, size_t* ties = nullptr) {
-    return terraweave::caverns::gpuCaveCompact([&](terraweave::caverns::PointCm q) { return volumeMeshSample(lattice, n, q); }, key, resolution, 100,
-                                               edges, tris, total, ties);
+    if (ties) *ties = terraweave::caverns::gpuCaveTies(edges, tris, total);
+    return terraweave::caverns::caveMeshFromEdges({}, key, resolution, 100, [&](terraweave::caverns::PointCm q) { return volumeMeshSample(lattice, n, q); },
+                                                    edges, std::span(tris).first(size_t(total) * 3));
 }
 
 // Flow: quantize -> countTriangles + edgeMasks -> CPU gpuCavePrefix + gpuCaveEdgeTable -> edgeVertices ->
@@ -156,20 +63,8 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 4); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        using namespace gpu_volume_mesh_detail;
-        namespace cave = terraweave::caverns::gpu_cave_detail;
-        const std::string edge = edgeBody();
-        if (edge.empty()) return false;
-        auto pair = [](std::initializer_list<spatial::GpuKernelBinding> b, const std::string& body, uint32_t n, bool e, bool l) {
-            return spatial::GpuKernelSet::Source{src(true, b, body, e, l), src(false, b, body, e, l), n};
-        };
-        return set_.initialize(d, {
-            pair({{"float", "field"}, {"uvec2", "samples", false}}, kQuantize, 2, false, true),
-            pair({{"uvec2", "samples"}, {"uint", "counts", false}}, cave::kCount, 2, false, false),
-            pair({{"uvec2", "samples"}, {"uint", "masks", false}}, cave::kEdgeMask, 2, false, false),
-            pair({{"uvec2", "samples"}, {"uint", "ids"}, {"int", "edges", false}, {"float", "field"}}, edge, 4, true, true),
-            pair({{"uvec2", "samples"}, {"uint", "offsets"}, {"uint", "table"}, {"int", "tris", false}}, cave::kEmit, 4, false, false),
-        }, "GPU modeling volume mesh");
+        return set_.initialize(d, {compute::volume_mesh::samplesOf(), compute::caves::count(), compute::caves::crossedEdges(),
+             compute::volume_mesh::vertices(), compute::caves::triangles()}, "GPU modeling volume mesh");
     }
     static constexpr uint32_t kEdgePassVertices = terraweave::caverns::GpuCaveMesh::kEdgePassVertices;
     static uint32_t sampleCount(const GpuVolumeMeshParams& p) { const uint32_t m = p.cave.chunk[0] + 1; return m * m * m; }

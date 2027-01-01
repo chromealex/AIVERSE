@@ -1,0 +1,76 @@
+// Expected rows from tests/fledge/compare/old_sums/game_document.cpp.
+use game_document as doc
+use game_data as data
+use data_fields as fields
+use game/num
+use game_rows as rows
+use game/headless_json as files
+use game/bw_ai_json as profile
+
+test "game document logged reads preserve defaults, source objects and lookup order" {
+	let x=data.parse(@"{""a"":1.0,""a"":2,""flag"":false,""empty"":null}")?
+	let l=doc.log()
+	assert doc.has_key(l,x,"empty")&&!doc.has_key(l,x,"absent")
+	assert doc.get_int(l,x,"a",9)?==1&&!doc.get_bool(l,x,"flag",true)
+	assert doc.get_str(l,x,"x","z")=="z"&&doc.get_fx(l,x,"f",num.from_steps(-5))?==num.from_steps(-5)
+	assert len(doc.members(l,x))==4
+	assert join(map(l.keys,k=>k.key)," ")=="empty absent a flag x f"
+	assert join(map(l.defaults,d=>d.key+"="+d.fallback)," ")=="a=i9 flag=b1 x=sz f=n-5"
+	assert len(l.iterated)==1&&data.equal(x,l.iterated[0])
+	let scalar=data.number_of(2)
+	assert doc.get_bool(l,scalar,"bad",true)&&len(doc.members(l,scalar))==0
+	assert len(l.keys)==6&&len(l.defaults)==4&&len(l.iterated)==1
+	doc.set_member(x,"a",doc.literal("1.00"))
+	assert data.write(l.keys[0].object)==@"{""a"":1.00,""a"":2,""flag"":false,""empty"":null}"
+	assert doc.erase(x,"a")&&!doc.erase(x,"missing")
+	let list=doc.ensure(x,"empty")
+	assert list.kind==data.NOTHING
+	doc.append(list,doc.integer(-5))
+	doc.append(list,doc.decimal(-0.000005,3))
+	doc.set_member(doc.ensure(x,"nested"),"k",doc.number(num.from_steps(3)))
+	doc.erase_at(list,0)
+	doc.erase_at(list,7)
+	assert data.write(x)==@"{""a"":2,""flag"":false,""empty"":[0],""nested"":{""k"":0.00005}}"
+	assert doc.at(x,0).kind==data.NOTHING&&doc.at(list,1).kind==data.NOTHING&&doc.at(list,0).text=="0"
+	assert doc.size(x)==4&&doc.size(list)==1&&doc.size(doc.flag(true))==0
+	assert data.equal(x,data.parse(data.write(x))?)
+	assert !data.equal(data.parse("1")?,data.parse("1.0")?)
+	assert !data.equal(data.parse(@"{""a"":1,""b"":2}")?,data.parse(@"{""b"":2,""a"":1}")?)
+	doc.set_member(list,"flipped",doc.flag(true))
+	assert data.write(list)==@"{""flipped"":true}"
+}
+
+test "game document integer conversion follows configured numeric mode for both trees and rows" {
+	let literals=["1.999999","-1.999999","140737488355327.5","000000000000000000000077.5"]
+	let expected:[long]=[num.FLOAT ? 1 : 2,num.FLOAT ? -1 : -2,140737488355327,77]
+	for i in 0..len(literals) {
+		let s=literals[i]
+		let n=expected[i]
+		assert fields.whole(doc.literal(s),0)?==n
+		let input=rows.read(data.bytes_of(s))?
+		assert fields.whole_at(input,rows.At {row:0},0)?==n
+		assert profile._whole(doc.literal(s),0)?==n
+	}
+	assert fields.whole(doc.literal("9223372036854775807"),0)?==9223372036854775807
+	assert fields.whole(doc.literal("-9223372036854775808"),0)?==-9223372036854775807-1
+	if let _=fields.whole(doc.literal("9223372036854775808"),0) { assert false }
+	else why { assert why=="integer '9223372036854775808' is out of range" }
+	for s in ["1e3","140737488355327.999999999"] {
+		if let n=fields.whole(doc.literal(s),0) { assert num.FLOAT&&n==140737488355328 }
+		else why {
+			assert s=="1e3"||!num.FLOAT
+			assert why=="number '"+s+"' is not a plain decimal (exponents are not allowed in game data)"
+		}
+	}
+	assert doc.as_double(doc.literal("1e3"),1.0)==1000.0&&doc.as_double(data.nothing(),3.0)==3.0
+}
+
+test "game document tool number formatting and file diagnostics" {
+	let values=[1.125,1.375,-0.0,-0.005,0.000012,1e30]
+	assert join(map(values,v=>doc.decimal(v,2).text)," ")=="1.12 1.38 0 -0.01 0 1000000000000000019884624838656"
+	assert doc.decimal(0.1,17).text=="0.10000000000000001"
+	assert doc.decimal(-0.25,99).text=="-0.25"
+	assert doc.decimal(3.0,-1).text=="3"
+	if let _=files.parse_text_file("bad.json",p=>"[") { assert false }
+	else why { assert starts_with(why,"bad.json: ") }
+}

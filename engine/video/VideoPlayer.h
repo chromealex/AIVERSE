@@ -4,11 +4,10 @@
 //
 // Threading: by default a worker thread decodes ahead (Options::threaded). With threaded = false the calling
 // thread decodes inside update() exactly as far as needed, so headless servers and tests are deterministic.
-// All public methods are called from one owner thread.
+// All public methods are called from one owner thread. Which picture is decoded and shown is Fledge: engine/fledge/video_player.fdg.
 #pragma once
 #include "VideoClock.h"
 #include "VideoFrameReader.h"
-#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -32,10 +31,10 @@ public:
         uint32_t loops = 0;
     };
 
-    VideoPlayer() = default;
+    VideoPlayer();
     VideoPlayer(const VideoPlayer&) = delete;
     VideoPlayer& operator=(const VideoPlayer&) = delete;
-    ~VideoPlayer() { close(); }
+    ~VideoPlayer();
 
     bool open(const std::string& path, const Options& o, std::string* error = nullptr);
     bool open(std::unique_ptr<ByteSource> source, const Options& o, std::string* error = nullptr);
@@ -53,8 +52,8 @@ public:
     // became current (upload it).
     bool update(int64_t dtUs, int64_t heardUs = -1);
 
-    const VideoFrame* current() const { return hasCurrent_ ? &current_ : nullptr; }
-    uint64_t currentSerial() const { return serial_; }
+    const VideoFrame* current() const { return seen_.shown ? &current_ : nullptr; }
+    uint64_t currentSerial() const { return uint64_t(seen_.serial); }
     const MediaClock& clock() const { return clock_; }
     int width() const { return width_; }
     int height() const { return height_; }
@@ -67,13 +66,11 @@ public:
     bool readAllAudio(AudioBlock& out) const;
 
 private:
-    struct Queued { VideoFrame frame; int64_t absUs = 0; };   // absUs = loop * duration + pts
+    struct Object;
     void worker();
-    bool decodeOne(std::unique_lock<std::mutex>* lock);   // reader -> queue; lock held by caller if threaded
-    void restartLocked(int64_t us);
+    int64_t decode(int64_t wish, std::unique_lock<std::mutex>* lock);   // what PlayerOp GOT says; mutex_ is held, but not while decoding
 
     std::string path_;
-    std::unique_ptr<ByteSource> memorySource_;   // kept for readAllAudio when opened from memory
     std::vector<uint8_t> memoryCopy_;
     VideoFrameReader reader_;
     Options opt_{};
@@ -82,19 +79,19 @@ private:
     int64_t durationUs_ = 0;
     bool hasAudio_ = false, open_ = false;
 
-    mutable std::mutex mutex_;
-    std::mutex readerMutex_;   // reader_ (decode and seek), always taken after mutex_ is released or held
-    uint64_t generation_ = 0;  // bumped by seeks
+    // PlayerSeen of the rules.
+    struct Seen {
+        int64_t serial = 0, dropped = 0, decoded = 0;
+        bool shown = false;
+    } seen_;
+    mutable std::mutex mutex_;   // the object and the queue
+    std::mutex readerMutex_;     // reader_ (decode and seek), always taken after mutex_ is released or held
     std::condition_variable cv_;
+    std::unique_ptr<Object> object_;
     std::thread thread_;
-    bool stop_ = false, endOfStream_ = false, loop_ = false;   // loop_: the worker's copy of the clock's loop flag
-    uint32_t decodeLoop_ = 0;
-    std::deque<Queued> queue_;
-    std::atomic<uint64_t> decoded_{0};
-
+    bool stop_ = false;
+    std::deque<VideoFrame> queue_;
     VideoFrame current_;
-    bool hasCurrent_ = false;
-    uint64_t serial_ = 0, shown_ = 0, dropped_ = 0;
     std::string error_;
 };
 

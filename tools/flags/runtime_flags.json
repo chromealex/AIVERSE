@@ -29,6 +29,10 @@
    "area": "engine/render",
    "summary": ""
   },
+  "NEMI_ASTCENC": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_ASYNC_COMPUTE": {
    "area": "apps/client",
    "summary": "Set to 1 to opt into asynchronous client compute."
@@ -129,6 +133,10 @@
    "area": "apps/renderbench",
    "summary": ""
   },
+  "NEMI_BRIDGE_HOME": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_BRIDGE_ORIGIN_E2E": {
    "area": "apps/client",
    "summary": ""
@@ -136,6 +144,10 @@
   "NEMI_BRIDGE_PAIR_CODE": {
    "area": "apps/client",
    "summary": "Single-use Agent Bridge pairing code from the launcher (run_bridge.py launch); MARKUP pairs at startup and removes it from the environment"
+  },
+  "NEMI_BUILD_STRATA": {
+   "area": "tools",
+   "summary": ""
   },
   "NEMI_BUILD_TOOL": {
    "area": "apps/editor",
@@ -215,6 +227,10 @@
   },
   "NEMI_CLOUDS": {
    "area": "engine/view",
+   "summary": ""
+  },
+  "NEMI_COMPRESSONATOR": {
+   "area": "tools",
    "summary": ""
   },
   "NEMI_COMPUTE": {
@@ -575,6 +591,10 @@
   },
   "NEMI_MACRO_GPU_ICB": {
    "area": "engine/render",
+   "summary": ""
+  },
+  "NEMI_MACRO_GPU_ICB_MODE": {
+   "area": "engine/gfx",
    "summary": ""
   },
   "NEMI_MACRO_LOCAL_TILES": {
@@ -981,6 +1001,10 @@
    "area": "engine/game",
    "summary": ""
   },
+  "NEMI_PORTABLE_PATHS": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_POSTFX": {
    "area": "engine/render",
    "summary": "testing override: off|low|medium|high"
@@ -1381,6 +1405,14 @@
    "area": "engine/view",
    "summary": ""
   },
+  "NEMI_TOOLCHAINS_DIR": {
+   "area": "tools",
+   "summary": ""
+  },
+  "NEMI_TOOLCHAIN_NO_PIP": {
+   "area": "tools",
+   "summary": ""
+  },
   "NEMI_TOUCH_CONTROLS": {
    "area": "apps/client",
    "summary": "testing: desktop screenshots"
@@ -1417,10 +1449,6 @@
    "area": "apps/client",
    "summary": "testing: view script cost per frame"
   },
-  "NEMI_VISION": {
-   "area": "engine/game",
-   "summary": ""
-  },
   "NEMI_VIVID_FACE_STREAM": {
    "area": "apps/renderbench",
    "summary": ""
@@ -1439,7 +1467,7 @@
   },
   "NEMI_VK_DEVICE": {
    "area": "engine/gfx",
-   "summary": "index or part of the name"
+   "summary": ""
   },
   "NEMI_VK_GPU_TIMING": {
    "area": "engine/gfx",
@@ -1543,10 +1571,54 @@
   }
  },
  "not_flags": [
+  "NEMI_BONES",
   "NEMI_CAMERA_BOOKMARKS_V1",
-  "NEMI_MACRO_COMPOSITE",
+  "NEMI_CHECKED_",
+  "NEMI_CLIENT_WITH_VOICE",
+  "NEMI_GAME_WITH_",
+  "NEMI_GIQ",
+  "NEMI_GRAPH",
+  "NEMI_INST",
+  "NEMI_LAND_CANDIDATE",
+  "NEMI_LAND_CENTRE",
+  "NEMI_LAND_FAR",
+  "NEMI_LAND_LAMPS",
+  "NEMI_LAND_LOOK",
+  "NEMI_LAND_PAGES",
+  "NEMI_LAND_SEAM",
+  "NEMI_LAND_TILE",
+  "NEMI_LAND_TRACE",
+  "NEMI_MACRO",
+  "NEMI_MACRO_GRAPH",
+  "NEMI_MACRO_KIND",
+  "NEMI_MACRO_OWNER",
+  "NEMI_MACRO_OWNER_KIND",
+  "NEMI_MACRO_SEDIMENT",
+  "NEMI_MACRO_SIDE",
+  "NEMI_MACRO_SLAB",
   "NEMI_MARKUP_E2E_COMMENT_",
-  "NEMI_PARTICLE_OWNER_COMPOSITE",
-  "NEMI_UB4_SCALE_"
+  "NEMI_MOBILE_SINGLE_COMPARE",
+  "NEMI_MODEL_ENVIRONMENT",
+  "NEMI_MODEL_VT",
+  "NEMI_MODEL_VT_LEVELS",
+  "NEMI_OLD_POSE",
+  "NEMI_OPAQUE_UNLIT",
+  "NEMI_ORDINARY",
+  "NEMI_PAGE_LAMPS",
+  "NEMI_PLUGIN_FRAMEWORKS",
+  "NEMI_PLUGIN_INCLUDE_DIRS",
+  "NEMI_PLUGIN_LIBRARIES",
+  "NEMI_PLUGIN_NAMES",
+  "NEMI_PLUGIN_RUNTIME_FILES",
+  "NEMI_Q",
+  "NEMI_SCENE_CLIENT",
+  "NEMI_SG_ICB_GRAPH",
+  "NEMI_SG_TEXTURE_COUNT",
+  "NEMI_SUBSURFACE",
+  "NEMI_SUN_PAGES",
+  "NEMI_SUN_PAGES_SPLIT",
+  "NEMI_SURFACES",
+  "NEMI_TILE_PASS",
+  "NEMI_VERTEX_GRAPH"
  ]
 }

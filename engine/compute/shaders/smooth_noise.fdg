@@ -1,0 +1,65 @@
+// Smooth noise over the ground, for brushes and fine relief: a number for each corner of a grid with sides of 1, eased between them. Shaders (terrain_brush.fdg) and the processor take the same.
+
+// From -1 to 1.
+fn value(x, y: int, seed: u32) -> float {
+	var h = u32(x)*374761393+u32(y)*668265263+seed*2246822519
+	h = (h^(h>>13))*1274126177
+	return float((h^(h>>16))&65535)*(2.0/65535.0)-1.0
+}
+
+fn noise(p: vec2, seed: u32) -> float {
+	let xi = int(floor(p.x))
+	let yi = int(floor(p.y))
+	var fx = p.x-float(xi)
+	var fy = p.y-float(yi)
+	fx = fx*fx*(3.0-2.0*fx)
+	fy = fy*fy*(3.0-2.0*fy)
+	let a = value(xi, yi, seed)
+	let b = value(xi, yi+1, seed)
+	let low = a+(value(xi+1, yi, seed)-a)*fx
+	let high = b+(value(xi+1, yi+1, seed)-b)*fx
+	return low+(high-low)*fy
+}
+
+// The same in space, from another number for each corner.
+fn mixed(h0: u32) -> u32 {
+	var h = h0
+	h = (h^(h>>15))*739982445
+	h = (h^(h>>12))*695872825
+	return h^(h>>15)
+}
+
+// What a corner gives before `mixed`.
+fn at_corner(x, y, z: int, seed: u32) -> u32 = seed*2654435761^u32(x)*2246822519^u32(y)*3266489917^u32(z)*668265263
+
+fn share(h: u32) -> float = float(h&65535)*(1.0/65535.0)
+
+fn _corner(h: u32) -> float = share(mixed(h))*2.0-1.0
+
+fn noise_in_space(p: vec3, seed: u32) -> float {
+	let xi = int(floor(p.x))
+	let yi = int(floor(p.y))
+	let zi = int(floor(p.z))
+	var fx = p.x-float(xi)
+	var fy = p.y-float(yi)
+	var fz = p.z-float(zi)
+	fx = fx*fx*(3.0-2.0*fx)
+	fy = fy*fy*(3.0-2.0*fy)
+	fz = fz*fz*(3.0-2.0*fz)
+	let x0 = u32(xi)*2246822519
+	let x1 = u32(xi+1)*2246822519
+	let y0 = u32(yi)*3266489917
+	let y1 = u32(yi+1)*3266489917
+	let z0 = seed*2654435761^u32(zi)*668265263
+	let z1 = seed*2654435761^u32(zi+1)*668265263
+	let a = _corner(z0^y0^x0)
+	let b = _corner(z0^y1^x0)
+	let c = _corner(z1^y0^x0)
+	let d = _corner(z1^y1^x0)
+	let ab = a+(_corner(z0^y0^x1)-a)*fx
+	let bb = b+(_corner(z0^y1^x1)-b)*fx
+	let cb = c+(_corner(z1^y0^x1)-c)*fx
+	let db = d+(_corner(z1^y1^x1)-d)*fx
+	let low = ab+(bb-ab)*fy
+	return low+(cb+(db-cb)*fy-low)*fz
+}

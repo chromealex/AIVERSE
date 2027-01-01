@@ -1,0 +1,91 @@
+use c
+use game/chance
+use game/match_peer as peer
+use game/match_run as run
+use game/num
+use lockstep_mode as mode
+use net_air
+use net_channel as channel
+use net_end
+use net_link as link
+use net_sim
+use net_tickets
+
+test "Lockstep mode literal, numeric suffix and rollback refusal agree" {
+	assert mode.SUPPORTED!=num.FLOAT
+	assert mode.refusal(true)==""
+	let expected = "lockstep needs the deterministic numeric mode (NEMI_NUMERIC_MODE=deterministic, game.json simulation.numericMode \"deterministic\"); this build is float"
+	if let _ = mode.require(false) { assert false } else why { assert why==expected }
+	mode.require(true)?
+	let r = run.new_run(1,20,2,true,run.Role.LockstepPeer)
+	assert peer.why_not(r)==(num.FLOAT ? expected : "")
+	let key = net_tickets.compat_key("1",3,"arena",mode.SUPPORTED)
+	assert key=="1|protocol:3|map:arena"+(num.FLOAT ? "|numeric:float" : "")
+}
+
+test "Lockstep mode packet header spans all Reliable.h kinds and rejects truncation" {
+	let token:[u32] = [0]
+	let d:[u8] = array(7,0)
+	assert link.HEAD==7&&link.MOST_BYTES==1200&&net_end.PROTOCOL==1
+	let kinds = [net_end.CONNECT,net_end.ACCEPT,link.DATA,net_end.DISCONNECT,link.LATEST,net_end.OPEN_DATAGRAM]
+	for i in 0..6 {
+		link.head(kinds[i],0xFEDCBA98,d)
+		assert d[0]==82&&d[1]==78&&d[2]==i&&d[3]==152&&d[4]==186&&d[5]==220&&d[6]==254
+		assert link.kind(d,token)==i&&token[0]==0xFEDCBA98
+	}
+	d[2] = 6
+	assert link.kind(d,token)== -1
+	d[2] = 0
+	for n in 0..7 { assert link.kind(d[..n],token)== -1 }
+	d[1] = 0
+	assert link.kind(d,token)== -1
+}
+
+fn _packet(out:[[u8]],from:ptr,n:int) {
+	let buf:[u8] = array(n,0)
+	channel._copy(channel._at(buf,0),from,n)
+	push(out,buf)
+}
+
+fn _deliver(to:channel.Channel,d:[u8],now:long) -> bool {
+	let body = channel._at(d,link.HEAD)
+	if d[2]==link.LATEST { return channel.news(to,len(d)-link.HEAD,body) }
+	return channel.data(to,len(d)-link.HEAD,now,body)
+}
+
+test "Lockstep mode channel repeats lost small messages and prioritizes them over latest" {
+	let out:[[u8]] = []
+	let a = channel.new_channel((p,n)=>_packet(out,p,n),c.null())
+	let b = channel.new_channel((p,n)=>_packet(out,p,n),c.null())
+	let bytes:[u8] = [11,22,33]
+	a.link[0].repeat_ms = 9
+	channel.say(a,1,channel._at(bytes,0))
+	channel.flush(a,1000,3)
+	assert len(out)==1&&a.facts[channel.UNANSWERED]==1
+	channel.flush(a,1008,3)
+	assert len(out)==1
+	channel.show(a,1,channel._at(bytes,1))
+	channel.show(a,1,channel._at(bytes,2))
+	channel.flush(a,1009,3)
+	assert len(out)==3
+	assert _deliver(b,out[2],1010)&&_deliver(b,out[1],1011)&&_deliver(b,out[0],1012)
+	let received:[u8] = [0]
+	assert b.facts[channel.READY]==2&&b.facts[channel.SIZE]==1
+	channel.take(b,channel._at(received,0))
+	assert received[0]==11
+	channel.take(b,channel._at(received,0))
+	assert received[0]==33&&b.facts[channel.READY]==0
+	channel.flush(b,1013,3)
+	assert len(out)==4&&_deliver(a,out[3],1014)
+	assert a.facts[channel.UNANSWERED]==0&&a.facts[channel.FAILED]==0
+}
+
+test "Lockstep mode shared plain link losses follow UdpTestFaults PCG draws" {
+	let g = chance.make_random(1,0xda3e39cb94b95bdb)
+	let n = net_sim.new_network(1)
+	var air = net_sim.clean()
+	air.loss = 35
+	for _ in 0..64 {
+		assert net_air.cross(air,n.chance,n.bursts).lost==(chance.below(g,100)<35)
+	}
+}

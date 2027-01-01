@@ -5,6 +5,7 @@
 // IK capsules, and supplies 6-DOF AnatomyOrientedBoxBasis for tilted/toppled/wall boxes.
 // Quantizes presentation float transforms -> mm Q47.16 Fixed strictly at the sim boundary.
 
+#include "Called.h"
 #include "engine/render/Animation.h"
 #include "engine/render/Renderer3D.h"
 #include <nemilib/mechanics/anatomy/Anatomy.h>
@@ -191,8 +192,6 @@ private:
     static constexpr double kMilliScale = 1000.0;
     static constexpr int64_t kMilliDenom = 1000;
     static constexpr float kTwoPi = 6.28318530718f;
-    static constexpr float kAxisEps = 1e-4f;
-    static constexpr int kCircleSegments = 16;
 
     struct CachedZoneEntry {
         int64_t zoneId = 0;
@@ -258,49 +257,24 @@ private:
         const float cy = std::cos(yawRad);
         const float sy = std::sin(yawRad);
 
-        float3 r = deltaBody.transformDir({cy, 0.0f, -sy});
-        float3 u = deltaBody.transformDir({0.0f, 1.0f, 0.0f});
-        const float3 fRaw = deltaBody.transformDir({sy, 0.0f, cy});
-        const float rLen = length(r);
-        if (rLen <= kAxisEps || length(u) <= kAxisEps || length(fRaw) <= kAxisEps) {
-            return;
-        }
-        r = r * (1.0f / rLen);
-        const float3 f = normalize(cross(r, u));
-        u = normalize(cross(f, r));
+        float3 sides[] = {deltaBody.transformDir({cy, 0.0f, -sy}), deltaBody.transformDir({0.0f, 1.0f, 0.0f}),
+                          deltaBody.transformDir({sy, 0.0f, cy})};
+        const fl_arr_f32 made = nemi_anatomy_square(called::row(sides, 3));
+        if (made.len == 0) return;
 
         lib::mechanics::AnatomyOrientedBoxBasis basis;
-        basis.right   = toFixedMillimeters(r);
-        basis.up      = toFixedMillimeters(u);
-        basis.forward = toFixedMillimeters(f);
+        basis.right   = toFixedMillimeters(called::vec(made.ptr));
+        basis.up      = toFixedMillimeters(called::vec(made.ptr + 3));
+        basis.forward = toFixedMillimeters(called::vec(made.ptr + 6));
         basis.enabled = true;
         zoneBoxBases_[entry.zoneId] = basis;
-
-        if (std::hypot(f.x, f.z) > kAxisEps) {
-            dst.yaw = lib::mechanics::wrapTurns(toFixedMilliScalar(std::atan2(f.x, f.z) / kTwoPi));
-        }
+        if (made.ptr[9] <= 1.0f) dst.yaw = lib::mechanics::wrapTurns(toFixedMilliScalar(made.ptr[9]));
     }
 
     static uint32_t zoneDebugColor(const lib::mechanics::AnatomyZoneState& zs) noexcept {
         if (zs.fractured) return render::rgba(255, 80, 50, 235);
         if (zs.exposedLayerIndex > 0) return render::rgba(255, 200, 50, 230);
         return render::rgba(70, 235, 110, 220);
-    }
-
-    static void drawCircle(render::Renderer3D& renderer,
-                           const render::mat4& bodyWorld,
-                           render::float3 center,
-                           render::float3 uAxis,
-                           render::float3 vAxis,
-                           float radius,
-                           uint32_t col) {
-        for (int i = 0; i < kCircleSegments; ++i) {
-            const float a0 = static_cast<float>(i) * kTwoPi / static_cast<float>(kCircleSegments);
-            const float a1 = static_cast<float>(i + 1) * kTwoPi / static_cast<float>(kCircleSegments);
-            const render::float3 p0 = center + uAxis * (std::cos(a0) * radius) + vAxis * (std::sin(a0) * radius);
-            const render::float3 p1 = center + uAxis * (std::cos(a1) * radius) + vAxis * (std::sin(a1) * radius);
-            renderer.line(bodyWorld.transformPoint(p0), bodyWorld.transformPoint(p1), col);
-        }
     }
 
     void drawZoneShape(render::Renderer3D& renderer,
@@ -312,55 +286,19 @@ private:
         const float3 a = fromFixedVec(s.a);
         const float r = static_cast<float>(s.radius.toDouble());
         if (s.kind == lib::mechanics::ShapeKind::Sphere) {
-            drawCircle(renderer, bodyWorld, a, {1, 0, 0}, {0, 1, 0}, r, col);
-            drawCircle(renderer, bodyWorld, a, {0, 0, 1}, {0, 1, 0}, r, col);
-            drawCircle(renderer, bodyWorld, a, {1, 0, 0}, {0, 0, 1}, r, col);
-            return;
-        }
-        if (s.kind == lib::mechanics::ShapeKind::Capsule) {
+            called::drawLines(renderer, bodyWorld, nemi_anatomy_ball(a.x, a.y, a.z, r), col);
+        } else if (s.kind == lib::mechanics::ShapeKind::Capsule) {
             const float3 b = fromFixedVec(s.b);
-            const float3 seg = b - a;
-            const float3 axis = (length(seg) > kAxisEps) ? normalize(seg) : float3{0, 1, 0};
-            const float3 ref = (std::abs(axis.y) < 0.9f) ? float3{0, 1, 0} : float3{1, 0, 0};
-            const float3 u = normalize(cross(axis, ref));
-            const float3 v = cross(axis, u);
-            drawCircle(renderer, bodyWorld, a, u, v, r, col);
-            drawCircle(renderer, bodyWorld, b, u, v, r, col);
-            const float3 offsets[4] = {u * r, u * -r, v * r, v * -r};
-            for (const auto& o : offsets) {
-                renderer.line(bodyWorld.transformPoint(a + o), bodyWorld.transformPoint(b + o), col);
+            called::drawLines(renderer, bodyWorld, nemi_anatomy_rod(a.x, a.y, a.z, b.x, b.y, b.z, r), col);
+        } else {
+            float3 x{1, 0, 0}, y{0, 1, 0}, z{0, 0, 1};
+            if (const auto it = zoneBoxBases_.find(zoneId); it != zoneBoxBases_.end() && it->second.enabled) {
+                x = normalize(fromFixedVec(it->second.right));
+                y = normalize(fromFixedVec(it->second.up));
+                z = normalize(fromFixedVec(it->second.forward));
             }
-            return;
-        }
-        drawOrientedBoxWireframe(renderer, bodyWorld, zoneId, a, fromFixedVec(s.half), col);
-    }
-
-    void drawOrientedBoxWireframe(render::Renderer3D& renderer,
-                                  const render::mat4& bodyWorld,
-                                  int64_t zoneId,
-                                  render::float3 center,
-                                  render::float3 half,
-                                  uint32_t col) const {
-        using namespace render;
-        float3 rAxis{1, 0, 0}, uAxis{0, 1, 0}, fAxis{0, 0, 1};
-        if (const auto bIt = zoneBoxBases_.find(zoneId);
-            bIt != zoneBoxBases_.end() && bIt->second.enabled) {
-            rAxis = normalize(fromFixedVec(bIt->second.right));
-            uAxis = normalize(fromFixedVec(bIt->second.up));
-            fAxis = normalize(fromFixedVec(bIt->second.forward));
-        }
-        float3 corners[8];
-        for (int k = 0; k < 8; ++k) {
-            const float sx = (k & 1) ? half.x : -half.x;
-            const float sy = (k & 2) ? half.y : -half.y;
-            const float sz = (k & 4) ? half.z : -half.z;
-            corners[k] = bodyWorld.transformPoint(center + rAxis * sx + uAxis * sy + fAxis * sz);
-        }
-        static constexpr int kEdges[12][2] = {
-            {0,1},{2,3},{4,5},{6,7},{0,2},{1,3},{4,6},{5,7},{0,4},{1,5},{2,6},{3,7}
-        };
-        for (const auto& e : kEdges) {
-            renderer.line(corners[e[0]], corners[e[1]], col);
+            const float3 half = fromFixedVec(s.half);
+            called::drawBox(renderer, bodyWorld, a, x * half.x, y * half.y, z * half.z, col);
         }
     }
 

@@ -1,0 +1,401 @@
+// The streets of a city for its traffic (engine/mechanics/Traffic.h): roads and junctions found in a map of cells, places along a curved road,
+// what a driver does, and the ways of people on foot. Places are in cells, angles in turns; y is what the map calls z.
+//
+// A road that runs along x has a long run of road cells along x and a short one along y. Where both are long or both short is a junction.
+use collections
+use real
+
+const ROAD = 8 // 0 along x or 1 along y; first and last cell along and across; lanes each way; junctions at the low and the high end or -1
+const JUNCTION = 9 // the box: x and y of its first and last cell; the road on its -x, +x, -y and +y side or -1; 1 with lights
+
+fn _runs(road: [u8], wide, high: int, down: bool) -> [int] {
+	let out = array(len(road), 0)
+	let lines = down ? wide : high
+	let long_side = down ? high : wide
+	let next = down ? wide : 1
+	for line in 0..lines {
+		let from = down ? line : line*wide
+		var i = 0
+		while i<long_side {
+			if road[from+i*next]==0 {
+				i++
+				continue
+			}
+			var end = i
+			while end<long_side&&road[from+end*next]!=0 { end++ }
+			for k in i..end { out[from+k*next] = end-i }
+			i = end
+		}
+	}
+	return out
+}
+
+// The roads and junctions of a map: how many roads, how many junctions, then their rows. `road_at` and `junction_at` get the number of the
+// one at every cell or -1. A road next to others at a junction keeps the outer `parking` lanes free, unless it has only one.
+fn net[T: real.Real](wide, high: int, road: [u8], lane: T, parking, widest: int, road_at, junction_at: [int]) -> [int] {
+	let many = wide*high
+	let along_x = _runs(road, wide, high, false)
+	let along_y = _runs(road, wide, high, true)
+	let kind = array(many, 0) // 1 along x, 2 along y, 3 a junction
+	for i in 0..many {
+		road_at[i] = -1
+		junction_at[i] = -1
+		if road[i]==0 { continue }
+		let x = along_x[i]>widest
+		let y = along_y[i]>widest
+		kind[i] = x&&!y ? 1 : y&&!x ? 2 : 3
+	}
+	let roads: [int] = []
+	let junctions: [int] = []
+	let open: [int] = []
+	for first in 0..many {
+		let k = kind[first]
+		let at = k==3 ? junction_at : road_at
+		if k==0||at[first]>=0 { continue }
+		let id = k==3 ? len(junctions)/JUNCTION : len(roads)/ROAD
+		var x0 = first%wide
+		var y0 = first/wide
+		var x1 = x0
+		var y1 = y0
+		at[first] = id
+		push(open, first)
+		while len(open)>0 {
+			let c = pop(open)
+			let x = c%wide
+			let y = c/wide
+			x0 = min(x0, x)
+			x1 = max(x1, x)
+			y0 = min(y0, y)
+			y1 = max(y1, y)
+			for d in 0..4 {
+				let n = beside(c, d, wide, high)
+				if n<0||kind[n]!=k||at[n]>=0 { continue }
+				at[n] = id
+				push(open, n)
+			}
+		}
+		if k==3 {
+			for v in [x0, y0, x1, y1, -1, -1, -1, -1, 0] { push(junctions, v) }
+			continue
+		}
+		let across = k==1 ? y1-y0+1 : x1-x0+1
+		let side = real.floored(real.part(real.whole(lane, across), 2)/real.most(lane, real.ratio(lane, 1, 8)))
+		let lanes = side-min(long(parking), max(long(0), side-1))
+		let few = int(min(max(lanes, long(0)), long(2147483647)))
+		for v in k==1 ? [0, x0, x1, y0, y1, few, -1, -1] : [1, y0, y1, x0, x1, few, -1, -1] { push(roads, v) }
+	}
+	// A road ends at the junction next to the middle of its end. If several roads come to one side, the widest has it.
+	for r in 0..len(roads)/ROAD {
+		let row = ROAD*r
+		let middle = (roads[row+3]+roads[row+4])/2
+		for end in 0..2 {
+			let a = end==0 ? roads[row+1]-1 : roads[row+2]+1
+			let x = roads[row]==0 ? a : middle
+			let y = roads[row]==0 ? middle : a
+			if x<0||y<0||x>=wide||y>=high { continue }
+			let j = junction_at[y*wide+x]
+			if j<0 { continue }
+			roads[row+6+end] = j
+			let slot = JUNCTION*j+4+2*roads[row]+(end==0 ? 1 : 0)
+			let other = junctions[slot]
+			if other<0||roads[ROAD*other+5]<roads[row+5] { junctions[slot] = r }
+		}
+	}
+	for j in 0..len(junctions)/JUNCTION {
+		var driven = 0
+		for side in 4..8 {
+			let r = junctions[JUNCTION*j+side]
+			if r>=0&&roads[ROAD*r+5]>0 { driven++ }
+		}
+		junctions[JUNCTION*j+8] = driven>=3 ? 1 : 0
+	}
+	let out = [len(roads)/ROAD, len(junctions)/JUNCTION]
+	for v in roads { push(out, v) }
+	for v in junctions { push(out, v) }
+	return out
+}
+
+// The cell west, east, north or south of a cell, or -1.
+fn beside(cell, way, wide, high: int) -> int {
+	let x = cell%wide
+	if way==0 { return x>0 ? cell-1 : -1 }
+	if way==1 { return x+1<wide ? cell+1 : -1 }
+	if way==2 { return cell>=wide ? cell-wide : -1 }
+	return cell/wide+1<high ? cell+wide : -1
+}
+
+// ---- curved roads: x and y of the points of the line in the middle, and how far along it each is
+
+fn _spot[T: real.Real](line: [T], i: int) -> real.Flat[T] = real.Flat { x: line[2*i], y: line[2*i+1] }
+
+fn unit[T: real.Real](v: real.Flat[T]) -> real.Flat[T] {
+	let zero = real.whole(v.x, 0)
+	let size = real.root(real.dot(v, v))
+	return zero<size ? real.Flat { x: v.x/size, y: v.y/size } : real.Flat { x: zero, y: zero }
+}
+
+fn _part_at[T: real.Real](at: [T], along: T) -> int {
+	var low = 0
+	var high = len(at)-1
+	while high-low>1 {
+		let middle = (low+high)/2
+		if along<at[middle] {
+			high = middle
+		} else {
+			low = middle
+		}
+	}
+	return low
+}
+
+fn heading[T: real.Real](line, at: [T], along: T) -> real.Flat[T] {
+	if len(at)<2 { return real.Flat { x: real.whole(along, 1), y: real.whole(along, 0) } }
+	let i = _part_at(at, along)
+	return unit(real.less(_spot(line, i+1), _spot(line, i)))
+}
+
+fn middle[T: real.Real](line, at: [T], size, along: T) -> real.Flat[T] {
+	let zero = real.whole(along, 0)
+	if len(at)<2 { return len(at)==0 ? real.Flat { x: zero, y: zero } : _spot(line, 0) }
+	let a = real.within(along, zero, size)
+	let i = _part_at(at, a)
+	let span = at[i+1]-at[i]
+	let t = zero<span ? (a-at[i])/span : zero
+	let from = _spot(line, i)
+	return real.plus(from, real.scaled(real.less(_spot(line, i+1), from), t))
+}
+
+fn place[T: real.Real](line, at: [T], size, along, across: T) -> real.Flat[T] {
+	let t = heading(line, at, along)
+	return real.plus(middle(line, at, size, along), real.scaled(real.Flat { x: real.minus(t.y), y: t.x }, across))
+}
+
+// How far along a road the place nearest to p is, and how far p is to its right.
+fn nearest[T: real.Real](line, at: [T], p: real.Flat[T]) -> real.Flat[T] {
+	let zero = real.whole(p.x, 0)
+	let one = real.whole(p.x, 1)
+	var out = real.Flat { x: zero, y: zero }
+	var best = zero
+	for i in 0..len(at)-1 {
+		let a = _spot(line, i)
+		let d = real.less(_spot(line, i+1), a)
+		let size = real.dot(d, d)
+		let t = zero<size ? real.within(real.dot(real.less(p, a), d)/size, zero, one) : zero
+		let off = real.less(p, real.plus(a, real.scaled(d, t)))
+		let far = real.dot(off, off)
+		if i>0&&!(far<best) { continue }
+		best = far
+		let u = unit(d)
+		out = real.Flat { x: at[i]+(at[i+1]-at[i])*t, y: real.dot(off, real.Flat { x: real.minus(u.y), y: u.x }) }
+	}
+	return out
+}
+
+// Places in a lane, a cell apart, after `from` and at least half a cell before `to`; `way` is 1 or -1.
+fn lane_line[T: real.Real](line, at: [T], size, across, from, to: T, way: int) -> [T] {
+	let out: [T] = []
+	let half = real.ratio(from, 1, 2)
+	let step = real.whole(from, way)
+	var a = from+step
+	while way>0 ? a<to-half : to+half<a {
+		let p = place(line, at, size, a, across)
+		push(out, p.x)
+		push(out, p.y)
+		a = a+step
+	}
+	return out
+}
+
+// ---- driving
+
+// How hard the driver steers and uses the pedals, and how far the speed may be off, in m/s.
+struct Driver[T] {
+	steer, throttle, brake, near: T
+}
+
+fn wrap[T: real.Real](turns: T) -> T {
+	let r = real.steps(turns)%65536
+	return real.from_steps(turns, r>32768 ? r-65536 : r<=-32768 ? r+65536 : r)
+}
+
+// Drives towards a place at a speed: writes steer, throttle and brake; true with the handbrake. At a standstill it does not brake, as that
+// would be the reverse gear.
+fn drive[T: real.Real](out: [T], how: Driver[T], yaw, speed: T, from, to: real.Flat[T], wanted: T) -> bool {
+	let zero = real.whole(speed, 0)
+	let one = real.whole(speed, 1)
+	var fast = wanted
+	out[0] = zero
+	out[1] = zero
+	out[2] = zero
+	let d = real.less(to, from)
+	if zero<real.dot(d, d) {
+		let off = wrap(real.bearing(d.x, d.y)-yaw)
+		out[0] = real.within(off*how.steer, real.minus(one), one)
+		// Slow down before it goes round for a place beside or behind it.
+		let angle = real.size(off)
+		if real.ratio(speed, 1, 16)<angle {
+			fast = real.least(fast, real.most(real.ratio(speed, 3, 2), real.whole(speed, 6)*(one-real.least(real.times(angle, 4), one))))
+		}
+	}
+	let more = fast-speed
+	if speed<real.ratio(speed, 1, 2)&&!(speed<zero)&&!(how.near<more) { return true }
+	if how.near<more {
+		out[1] = real.within(more*how.throttle, real.ratio(speed, 1, 5), one)
+	} else if more<real.minus(how.near) {
+		out[2] = real.within(real.minus(more)*how.brake, real.ratio(speed, 1, 10), one)
+	} else {
+		out[1] = real.ratio(speed, 1, 10)
+	}
+	if speed<zero { // it rolled back
+		out[2] = zero
+		out[1] = real.ratio(speed, 1, 2)
+	}
+	return false
+}
+
+// The place `ahead` cells along a line of points from where p is nearest to its first three parts; the last point if the line is shorter.
+fn pursue[T: real.Real](p: real.Flat[T], points: [T], ahead: T) -> real.Flat[T] {
+	let zero = real.whole(ahead, 0)
+	let many = len(points)/2
+	if many==0 { return p }
+	if many==1 { return _spot(points, 0) }
+	var part = 0
+	var share = zero
+	var best = zero
+	for i in 0..min(many-1, 3) {
+		let a = _spot(points, i)
+		let d = real.less(_spot(points, i+1), a)
+		let size = real.dot(d, d)
+		let t = zero<size ? real.within(real.dot(real.less(p, a), d)/size, zero, real.whole(ahead, 1)) : zero
+		let off = real.less(p, real.plus(a, real.scaled(d, t)))
+		let far = real.dot(off, off)
+		if i==0||far<best {
+			best = far
+			share = t
+			part = i
+		}
+	}
+	let start = _spot(points, part)
+	var a = real.plus(start, real.scaled(real.less(_spot(points, part+1), start), share))
+	var left = ahead
+	for i in part+1..many {
+		let b = _spot(points, i)
+		let d = real.less(b, a)
+		let size = real.root(real.dot(d, d))
+		if !(size<left)&&zero<size { return real.plus(a, real.scaled(d, left/size)) }
+		left = left-size
+		a = b
+	}
+	return a
+}
+
+// A bend from a to c that is drawn to b, without a.
+fn bend[T: real.Real](a, b, c: real.Flat[T], steps: int) -> [T] {
+	let out = array(2*max(steps, 0), a.x)
+	for i in 0..steps {
+		let t = real.ratio(a.x, long(i+1), long(steps))
+		let u = real.whole(a.x, 1)-t
+		let p = real.plus(real.plus(real.scaled(a, u*u), real.scaled(b, real.times(u*t, 2))), real.scaled(c, t*t))
+		out[2*i] = p.x
+		out[2*i+1] = p.y
+	}
+	return out
+}
+
+// ---- on foot
+
+// Steps from a cell to every cell that people can walk to, at most `most`, and the cell before each on a shortest way; -1 where there is none.
+fn walk_field(wide, high: int, walk: [u8], start: int, steps, before: [int], most: int) {
+	for i in 0..len(steps) {
+		steps[i] = -1
+		before[i] = -1
+	}
+	if start<0||start>=len(walk)||walk[start]==0 { return }
+	let queue = [start]
+	steps[start] = 0
+	var head = 0
+	while head<len(queue) {
+		let c = queue[head]
+		head++
+		if steps[c]>=most { continue }
+		for way in 0..4 {
+			let n = beside(c, way, wide, high)
+			if n<0||walk[n]==0||steps[n]>=0 { continue }
+			steps[n] = steps[c]+1
+			before[n] = c
+			push(queue, n)
+		}
+	}
+}
+
+// The shortest way on foot between two cells, without the first; the lower cell first where two are as good. `seen`, `steps` and `before` stay
+// between calls and hold what a call with this `stamp` has reached. None if there is no way or more than `most` cells would be looked at.
+fn walk_way(wide, high: int, walk: [u8], start, goal: int, seen: [int], stamp: int, steps, before: [int], most: int) -> [int]? {
+	let x = goal%wide
+	let y = goal/wide
+	let left: fn(int) -> int = c => abs(c%wide-x)+abs(c/wide-y)
+	let entry: fn(int, int) -> u128 = (c, done) => u128(done+left(c))<<64|u128(left(c))<<32|u128(c)
+	let open = collections.heap[u128]()
+	seen[start] = stamp
+	steps[start] = 0
+	before[start] = -1
+	push(open, entry(start, 0))
+	var looked = 0
+	while len(open)>0 {
+		let e = pop(open)??u128(0)
+		let c = int(e&u128(0x7fffffff))
+		let done = int(e>>64)-int(e>>32&u128(0x7fffffff))
+		if done>steps[c] { continue }
+		if c==goal {
+			let out: [int] = []
+			var at = goal
+			while at!=start {
+				push(out, at)
+				at = before[at]
+			}
+			reverse(out)
+			return out
+		}
+		looked++
+		if looked>most { return none }
+		for way in 0..4 {
+			let n = beside(c, way, wide, high)
+			if n<0||walk[n]==0||seen[n]==stamp&&steps[n]<=done+1 { continue }
+			seen[n] = stamp
+			steps[n] = done+1
+			before[n] = c
+			push(open, entry(n, done+1))
+		}
+	}
+	return none
+}
+
+fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+
+test "a crossing has four roads and lights" {
+	let wide = 20
+	let road: [u8] = map(range(0, wide*wide), i => 0)
+	for i in 0..wide {
+		for k in 9..11 {
+			road[k*wide+i] = 1
+			road[i*wide+k] = 1
+		}
+	}
+	let a = array(wide*wide, 0)
+	let b = array(wide*wide, 0)
+	let n = net(wide, wide, road, _n(1), 0, 6, a, b)
+	assert n[0]==4&&n[1]==1
+	let j = 2+4*ROAD
+	assert n[j]==9&&n[j+2]==10&&n[j+8]==1
+	assert min(min(n[j+4], n[j+5]), min(n[j+6], n[j+7]))>=0
+	assert n[2+5]==1
+}
+
+test "a way on foot goes round a wall" {
+	let walk: [u8] = [1, 0, 1, 1, 0, 1, 1, 1, 1]
+	let way = walk_way(3, 3, walk, 0, 2, array(9, 0), 1, array(9, 0), array(9, 0), 100)??[]
+	assert len(way)==6&&way[1]==6&&way[5]==2
+	let steps = array(9, 0)
+	walk_field(3, 3, walk, 0, steps, array(9, 0), 100)
+	assert steps[2]==6&&steps[1]==-1
+}

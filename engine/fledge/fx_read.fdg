@@ -1,0 +1,945 @@
+// Reads the description of an effect of particles (engine/fx/FxEffect.h). What is wrong comes back as texts with the place in the file;
+// what is right is taken over all the same.
+//
+// The parts of a file that this does not read are `shaderGraph` and `particleProgram`, which have compilers of their own, and the
+// distances in a file of their own: FxEffect.cpp takes them by `Emitter.index` and `Collision.distances_file`.
+use fx_effect as fx
+use json
+use json_values as js
+
+struct Reading {
+	errors: [str]
+	exact: bool // else numbers are the nearest 1/65536, as in games that count in whole numbers
+}
+
+// An object of the file and its place, which begins every text about it.
+struct Part {
+	r: Reading
+	v: json.Value
+	place: str
+}
+
+let _known = {"texture": true, "frames": true, "fps": true, "blend": true, "blendSpace": true, "align": true, "burst": true, "rate": true, "perMeter": true, "delay": true, "duration": true, "loop": true, "life": true, "speed": true, "size": true, "rotation": true, "spin": true, "direction": true, "spread": true, "shape": true, "radius": true, "gravity": true, "drag": true, "stretch": true, "sizeOverLife": true, "color": true, "minQuality": true, "aspect": true, "offset": true, "bursts": true, "startColor": true, "space": true, "maxParticles": true, "velocity": true, "speedLimit": true, "colorBySpeed": true, "sizeBySpeed": true, "noise": true, "cycles": true, "startFrame": true, "arc": true, "thickness": true, "radial": true, "hidden": true, "box": true, "collision": true, "subEmitters": true, "trail": true, "light": true, "prewarm": true, "donutRadius": true, "length": true, "emitFrom": true, "mesh": true, "shapeRotation": true, "randomDirection": true, "sphericalDirection": true, "randomPosition": true, "alignToDirection": true, "arcMode": true, "arcSpeed": true, "arcSpread": true, "sizeY": true, "sizeZ": true, "rotation3D": true, "gravityScale": true, "colorMin": true, "sizeOverLifeMin": true, "sizeOverLifeY": true, "sizeOverLifeZ": true, "spin3D": true, "spinBySpeed": true, "velocityOverLife": true, "force": true, "speedLimitAxes": true, "limitDampen": true, "dragBySize": true, "dragBySpeed": true, "inheritVelocity": true, "lifeBySpeed": true, "externalForces": true, "row": true, "frameOverTime": true, "framesBySpeed": true, "flip": true, "sprites": true, "pivot": true, "cameraStretch": true, "sort": true, "sortOrder": true, "minScreenSize": true, "maxScreenSize": true, "meshes": true, "ringBuffer": true, "trigger": true, "flipRotation": true, "shaderGraph": true, "graphInputs": true, "particleProgram": true}
+
+fn _fault(p: Part, key, what: str) {
+	push(p.r.errors, p.place+(key=="" ? "" : "."+key)+": "+what)
+}
+
+// `known` has the keys with a space before and after each. Others are faults, so that no slip of the pen goes unseen. "comment" may stand everywhere.
+fn _only(p: Part, known: str) {
+	match p.v {
+		Obj(m) => {
+			for k in keys(m) {
+				if k!="comment"&&(!contains(known, " "+k+" ")||contains(k, " ")) { _fault(p, k, "unknown field") }
+			}
+		}
+		_ => {}
+	}
+}
+
+fn _part(p: Part, key: str) -> Part = Part { r: p.r, v: p.v[key], place: p.place+"."+key }
+
+// The object of a module, which may be missing; it says so if there is something else.
+fn _module(p: Part, key, known: str) -> Part? {
+	let m = _part(p, key)
+	if js.is_null(m.v) { return none }
+	if !js.is_object(m.v) {
+		_fault(p, key, "expected an object")
+		return none
+	}
+	_only(m, known)
+	return m
+}
+
+fn _is_text(v: json.Value) -> bool {
+	return match v {
+		Str(s) => true
+		_ => false
+	}
+}
+
+// The numbers of a list of the length `n`, or nothing.
+fn _numbers(v: json.Value, n: int) -> bool {
+	return match v {
+		Arr(a) => len(a)==n&&all(a, x => js.is_number(x))
+		_ => false
+	}
+}
+
+fn _round(x: f64) -> f64 {
+	let scaled = abs(x)*65536.0
+	let near = scaled<4503599627370496.0 ? floor(scaled+0.5)/65536.0 : abs(x)
+	return x<0.0 ? 0.0-near : near
+}
+
+fn _number(r: Reading, v: json.Value, other: f32) -> f32 {
+	return match v {
+		Num(n) => f32(r.exact ? n : _round(n))
+		_ => other
+	}
+}
+
+fn _in(x, low, high: f32) -> f32 = min(max(x, low), high)
+
+fn _short(x: f32) -> str = x==floor(x) ? str(int(x)) : str(x)
+
+fn _limits(low, high: f32) -> str = $"must be in {_short(low)}..{_short(high)}"
+
+fn _real(p: Part, key: str, now, low, high: f32) -> f32 {
+	let v = p.v[key]
+	if js.is_null(v) { return now }
+	if !js.is_number(v) {
+		_fault(p, key, "expected a number")
+		return now
+	}
+	let x = _number(p.r, v, now)
+	if x>=low&&x<=high { return x }
+	_fault(p, key, _limits(low, high))
+	return now
+}
+
+fn _nearest(x: f32) -> int {
+	let away = f64(x)+(x<0.0 ? -0.5 : 0.5)
+	return int(away)
+}
+
+fn _whole(p: Part, key: str, now, low, high: int) -> int = _nearest(_real(p, key, f32(now), f32(low), f32(high)))
+
+fn _yes(p: Part, key: str, now: bool) -> bool {
+	return match p.v[key] {
+		Null => now
+		Bool(b) => b
+		_ => {
+			_fault(p, key, "expected true or false")
+			return now
+		}
+	}
+}
+
+fn _three(p: Part, key: str, now: fx.Triple) -> fx.Triple {
+	let v = p.v[key]
+	if js.is_null(v) { return now }
+	if !_numbers(v, 3) {
+		_fault(p, key, "expected [x, y, z]")
+		return now
+	}
+	return fx.point(_number(p.r, json.at(v, 0), 0.0), _number(p.r, json.at(v, 1), 0.0), _number(p.r, json.at(v, 2), 0.0))
+}
+
+// Two numbers go to `out`, if they are there and within the limits.
+fn _two(p: Part, key: str, out: [f32], low, high: f32) {
+	let v = p.v[key]
+	if js.is_null(v) { return }
+	if !_numbers(v, 2) {
+		_fault(p, key, "expected [a, b]")
+		return
+	}
+	let a = _number(p.r, json.at(v, 0), 0.0)
+	let b = _number(p.r, json.at(v, 1), 0.0)
+	if a<low||a>high||b<low||b>high {
+		_fault(p, key, "out of range")
+		return
+	}
+	out[0] = a
+	out[1] = b
+}
+
+fn _choice(p: Part, key: str, now: int, choices: str) -> int {
+	let v = p.v[key]
+	if js.is_null(v) { return now }
+	let words = split(choices, " ")
+	let i = find(words, js.text(v, ""))
+	if i>=0 { return i }
+	_fault(p, key, "expected one of "+join(map(words, w => "'"+w+"'"), ", "))
+	return now
+}
+
+// [[t, value], ...] by rising t, or one number for the whole time.
+fn _keys_of(r: Reading, v: json.Value, low, high: f32) -> [fx.Key]? {
+	if js.is_number(v) {
+		let k = _in(_number(r, v, 1.0), low, high)
+		return [fx.Key { t: 0.0, k }, fx.Key { t: 1.0, k }]
+	}
+	let list = json.items(v)
+	if len(list)==0||!all(list, x => _numbers(x, 2)) { return none }
+	let out = map(list, x => fx.Key { t: _in(_number(r, json.at(x, 0), 0.0), 0.0, 1.0), k: _in(_number(r, json.at(x, 1), 1.0), low, high) })
+	sort_by(out, x => x.t)
+	return out
+}
+
+fn _keys(p: Part, key: str, now: [fx.Key], low, high: f32) -> [fx.Key] {
+	return js.is_null(p.v[key]) ? now : _keys_or(p, key, now, low, high, "expected a number or [[t, value], ...]")
+}
+
+fn _keys_or(p: Part, key: str, now: [fx.Key], low, high: f32, what: str) -> [fx.Key] {
+	if !js.has_key(p.v, key) { return now }
+	if let list = _keys_of(p.r, p.v[key], low, high) { return list }
+	_fault(p, key, what)
+	return now
+}
+
+const _MOST = 1e9
+
+fn _curves(curve, lower: [fx.Key]) -> fx.Range {
+	var low: f32 = 1e30
+	var high: f32 = -1e30
+	for list in [curve, lower] {
+		for x in list {
+			low = min(low, x.k)
+			high = max(high, x.k)
+		}
+	}
+	return fx.Range { low, high, curve, lower }
+}
+
+// A number, [low, high], [[t, value], ...] or { "curve": [[t, value], ...], "curveMin": [[t, value], ...] }.
+fn _range(p: Part, key: str, now: fx.Range, low, high: f32) -> fx.Range {
+	let v = p.v[key]
+	if js.is_null(v) { return now }
+	var got = now
+	if js.is_number(v) {
+		got = fx.only(_number(p.r, v, 0.0))
+	} else if js.is_array(json.at(v, 0)) {
+		if let list = _keys_of(p.r, v, -_MOST, _MOST) { got = _curves(list, []) } else {
+			_fault(p, key, "expected [[t, value], ...]")
+			return now
+		}
+	} else if js.is_object(v) {
+		let inside = _part(p, key)
+		match v {
+			Obj(m) => {
+				for k in keys(m) {
+					if contains(["curve", "curveMin", "comment"], k) { continue }
+					_fault(inside, k, "unknown field (curve, curveMin)")
+					return now
+				}
+			}
+			_ => {}
+		}
+		let lower = js.has_key(v, "curveMin") ? _keys_of(p.r, v["curveMin"], -_MOST, _MOST) : _no_keys()
+		let curve = _keys_of(p.r, v["curve"], -_MOST, _MOST)
+		if curve==none||lower==none {
+			_fault(p, key, "expected { \"curve\": [[t, value], ...], \"curveMin\": [[t, value], ...] }")
+			return now
+		}
+		got = _curves(curve??[], lower??[])
+	} else if _numbers(v, 2) {
+		let a = _number(p.r, json.at(v, 0), 0.0)
+		let b = _number(p.r, json.at(v, 1), 0.0)
+		got = fx.between(min(a, b), max(a, b))
+	} else {
+		_fault(p, key, "expected a number, [min, max] or { \"curve\": [[t, value], ...] }")
+		return now
+	}
+	if got.low>=low&&got.high<=high { return got }
+	_fault(p, key, _limits(low, high))
+	return now
+}
+
+fn _no_keys() -> [fx.Key]? = []
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	if c>='A'&&c<='F' { return c-'A'+10 }
+	return -1
+}
+
+// "#rrggbb", "#rrggbbaa" or [r, g, b] and [r, g, b, a] from 0 to 1.
+fn colour(r: Reading, v: json.Value) -> fx.Paint? {
+	let c: [f32] = [1.0, 1.0, 1.0, 1.0]
+	match v {
+		Str(s) => {
+			if len(s)!=7&&len(s)!=9||s[0]!='#' { return none }
+			for i in 0..len(s)/2 {
+				let high = _digit(s[1+i*2])
+				let low = _digit(s[2+i*2])
+				if high<0||low<0 { return none }
+				c[i] = f32(high*16+low)/255.0
+			}
+		}
+		Arr(a) => {
+			if !_numbers(v, 3)&&!_numbers(v, 4) { return none }
+			for i in 0..len(a) { c[i] = _in(_number(r, a[i], 1.0), 0.0, 1.0) }
+		}
+		_ => return none
+	}
+	return fx.Paint { r: c[0], g: c[1], b: c[2], a: c[3] }
+}
+
+// A colour, or [[t, colour], ...] by rising t.
+fn _colours_of(r: Reading, v: json.Value) -> [fx.ColourKey]? {
+	if let one = colour(r, v) { return [fx.ColourKey { t: 0.0, colour: one }, fx.ColourKey { t: 1.0, colour: one }] }
+	let list = json.items(v)
+	if len(list)==0 { return none }
+	let out: [fx.ColourKey] = []
+	for x in list {
+		if js.count(x)!=2||!js.is_number(json.at(x, 0)) { return none }
+		push(out, fx.ColourKey { t: _in(_number(r, json.at(x, 0), 0.0), 0.0, 1.0), colour: colour(r, json.at(x, 1))? })
+	}
+	sort_by(out, x => x.t)
+	return out
+}
+
+fn _colours(p: Part, key: str, now: [fx.ColourKey], what: str) -> [fx.ColourKey] {
+	if !js.has_key(p.v, key) { return now }
+	return _colours_at(p, key, now, what)
+}
+
+fn _colours_at(p: Part, key: str, now: [fx.ColourKey], what: str) -> [fx.ColourKey] {
+	if let list = _colours_of(p.r, p.v[key]) { return list }
+	_fault(p, key, what)
+	return now
+}
+
+const _GRADIENT = "expected [[t, \"#rrggbbaa\"], ...]"
+const _COLOUR_OR_GRADIENT = "expected \"#rrggbbaa\" or [[t, \"#rrggbbaa\"], ...]"
+
+fn _name(p: Part, key, now, what: str) -> str {
+	if !js.has_key(p.v, key) { return now }
+	let s = js.text(p.v[key], "")
+	if s=="" { _fault(p, key, what) }
+	return s
+}
+
+fn _by_speed(p: Part, key, value: str, low, high: f32) -> fx.BySpeed {
+	let out = fx.by_speed()
+	if let m = _module(p, key, $" speed {value} ") {
+		out.on = true
+		out.speed = _range(m, "speed", out.speed, 0.0, 100000.0)
+		if let list = _keys_of(p.r, m.v[value], low, high) { out.keys = list } else { _fault(m, value, "expected [[t, value], ...]") }
+	}
+	return out
+}
+
+fn _bursts(p: Part, e: fx.Emitter) {
+	if !js.has_key(p.v, "bursts") { return }
+	let v = p.v["bursts"]
+	var good = js.is_array(v)
+	let list = json.items(v)
+	for i in 0..len(list) {
+		let x = list[i]
+		let b = fx.burst()
+		if _numbers(x, 2) {
+			b.time = _number(p.r, json.at(x, 0), 0.0)
+			b.count = fx.only(_number(p.r, json.at(x, 1), 1.0))
+		} else if js.is_object(x) {
+			let m = Part { r: p.r, v: x, place: $"{p.place}.bursts[{i}]" }
+			_only(m, " time count cycles interval chance ")
+			b.time = _real(m, "time", b.time, 0.0, 600.0)
+			b.count = _range(m, "count", b.count, 0.0, 2000.0)
+			b.cycles = _whole(m, "cycles", b.cycles, 0, 1000)
+			b.interval = _real(m, "interval", b.interval, 0.0, 600.0)
+			b.chance = _real(m, "chance", b.chance, 0.0, 1.0)
+			if b.cycles==0&&b.interval<=0.0 { _fault(m, "interval", "endless cycles (0) need an interval > 0") }
+		} else {
+			good = false
+		}
+		if b.time<0.0||b.count.high>2000.0 { good = false }
+		if !good { break }
+		push(e.bursts, b)
+	}
+	if !good { _fault(p, "bursts", "expected [[time, count], ...] or [{ \"time\", \"count\", \"cycles\", \"interval\", \"chance\" }]") }
+}
+
+fn _start_colour(p: Part, e: fx.Emitter) {
+	if !js.has_key(p.v, "startColor") { return }
+	let v = p.v["startColor"]
+	if let one = colour(p.r, v) {
+		e.start_colour = [fx.ColourKey { t: 0.0, colour: one }]
+		return
+	}
+	if js.is_object(v) {
+		if let m = _module(p, "startColor", " gradient gradientMin overTime ") {
+			e.start_colour = _colours_at(m, "gradient", [], _GRADIENT)
+			e.start_colour_min = _colours(m, "gradientMin", [], _GRADIENT)
+			e.start_over_time = _yes(m, "overTime", false)
+		}
+		return
+	}
+	if js.is_array(v)&&js.count(v)==2 {
+		if let a = colour(p.r, json.at(v, 0)) {
+			if let b = colour(p.r, json.at(v, 1)) {
+				e.start_colour = [fx.ColourKey { t: 0.0, colour: a }, fx.ColourKey { t: 1.0, colour: b }]
+				e.start_pair = true
+				return
+			}
+		}
+	}
+	e.start_colour = _colours(p, "startColor", [], "expected \"#rrggbbaa\", [\"#a\", \"#b\"], [[t, \"#rrggbbaa\"], ...] or { \"gradient\" }")
+}
+
+// The two modules that change the look by the speed in a range.
+fn _look_by_speed(p: Part, e: fx.Emitter) {
+	for key in ["colorBySpeed", "sizeBySpeed"] {
+		let m = _part(p, key)
+		if js.is_null(m.v) { continue }
+		if !js.is_object(m.v) {
+			_fault(p, key, "expected { \"speed\": [min, max], ... }")
+		} else if key=="colorBySpeed" {
+			e.colour_speed = _range(m, "speed", e.colour_speed, 0.0, 1000.0)
+			_only(m, " speed color ")
+			e.colour_by_speed = _colours_at(m, "color", [], _GRADIENT)
+		} else {
+			e.size_speed = _range(m, "speed", e.size_speed, 0.0, 1000.0)
+			_only(m, " speed size ")
+			if let list = _keys_of(p.r, m.v["size"], 0.0, 1000000.0) { e.size_by_speed = list } else { _fault(m, "size", "expected [[t, k], ...]") }
+		}
+	}
+}
+
+fn _noise(p: Part, n: fx.Noise) {
+	if let m = _module(p, "noise", " strength frequency scroll axes octaves octaveMultiplier octaveScale damping position rotation size remap ") {
+		n.strength = _range(m, "strength", n.strength, 0.0, 100.0)
+		n.frequency = _real(m, "frequency", n.frequency, 0.001, 100.0)
+		n.scroll = _real(m, "scroll", n.scroll, -100.0, 100.0)
+		n.axes = _three(m, "axes", n.axes)
+		n.octaves = _whole(m, "octaves", n.octaves, 1, 4)
+		n.octave_multiplier = _real(m, "octaveMultiplier", n.octave_multiplier, 0.0, 1.0)
+		n.octave_scale = _real(m, "octaveScale", n.octave_scale, 1.0, 4.0)
+		n.damping = _yes(m, "damping", n.damping)
+		n.position = _real(m, "position", n.position, 0.0, 10.0)
+		n.rotation = _real(m, "rotation", n.rotation, -3600.0, 3600.0)
+		n.size = _real(m, "size", n.size, 0.0, 10.0)
+		n.remap = _keys(m, "remap", n.remap, -1.0, 1.0)
+	}
+}
+
+fn _distances(p: Part, c: fx.Collision) {
+	let m = _part(p, "staticSdf")
+	let d = c.distances
+	if _is_text(m.v) {
+		c.distances_file = js.text(m.v, "")
+		if c.distances_file=="" { _fault(m, "staticSdf", "unsafe SDF resource path") }
+		return
+	}
+	if !js.is_object(m.v) {
+		_fault(m, "staticSdf", "expected object or content .sdfbin path")
+		return
+	}
+	_only(m, " origin spacing dimension samples ")
+	d.origin = _three(m, "origin", d.origin)
+	d.spacing = _real(m, "spacing", d.spacing, 0.01, 1000.0)
+	let size = js.number(m.v["dimension"], -1.0)
+	if size>=3.0&&size<=32.0&&size==floor(size) { d.dimension = int(size) } else {
+		_fault(m, "dimension", "inline SDF requires integer 3..32; link a .sdfbin for higher resolution")
+	}
+	let list = json.items(m.v["samples"])
+	if !js.is_array(m.v["samples"])||len(list)!=d.dimension*d.dimension*d.dimension {
+		_fault(m, "samples", "expected dimension cubed distances")
+	} else {
+		for x in list {
+			let far = js.number(x, 1e9)
+			if abs(far)>100000.0 {
+				_fault(m, "samples", "invalid distance")
+				break
+			}
+			push(d.samples, f32(far))
+		}
+	}
+	if !fx.sound(d) { _fault(m, "staticSdf", "invalid bounded volume") }
+}
+
+fn _planes(p: Part, c: fx.Collision) {
+	if !js.has_key(p.v, "planes") { return }
+	let list = json.items(p.v["planes"])
+	var good = js.is_array(p.v["planes"])&&len(list)<=6
+	for i in 0..len(list) {
+		if !good||!js.is_object(list[i]) {
+			good = false
+			break
+		}
+		let m = Part { r: p.r, v: list[i], place: $"{p.place}.planes[{i}]" }
+		_only(m, " point normal ")
+		let point = _three(m, "point", fx.point(0.0, 0.0, 0.0))
+		var n = _three(m, "normal", fx.point(0.0, 1.0, 0.0))
+		let long = sqrt(n.x*n.x+n.y*n.y+n.z*n.z)
+		if long<0.0001 { _fault(m, "normal", "must not be zero") } else {
+			let k = 1.0/long
+			n = fx.point(n.x*k, n.y*k, n.z*k)
+		}
+		push(c.planes, fx.Plane { point, normal: n })
+	}
+	if !good { _fault(p, "planes", "expected up to 6 [{ \"point\": [x, y, z], \"normal\": [x, y, z] }]") }
+}
+
+fn _collision(p: Part, c: fx.Collision) {
+	if !js.has_key(p.v, "collision") { return }
+	match p.v["collision"] {
+		Bool(b) => {
+			c.on = b
+			return
+		}
+		_ => {}
+	}
+	if let m = _module(p, "collision", " height bounce dampen lifeLoss minKillSpeed maxKillSpeed ground planes radius scene staticSphereRadius staticSphereCenter staticSdf ") {
+		c.on = true
+		c.height = _real(m, "height", c.height, -100.0, 100.0)
+		c.bounce = _real(m, "bounce", c.bounce, 0.0, 2.0)
+		c.dampen = _real(m, "dampen", c.dampen, 0.0, 1.0)
+		c.life_loss = _real(m, "lifeLoss", c.life_loss, 0.0, 1.0)
+		c.min_kill_speed = _real(m, "minKillSpeed", c.min_kill_speed, 0.0, 1000.0)
+		c.max_kill_speed = _real(m, "maxKillSpeed", c.max_kill_speed, 0.0, 100000.0)
+		c.ground = _yes(m, "ground", c.ground)
+		c.scene = _yes(m, "scene", c.scene)
+		c.sphere_radius = _real(m, "staticSphereRadius", c.sphere_radius, 0.0, 10000.0)
+		c.sphere_centre = _three(m, "staticSphereCenter", c.sphere_centre)
+		if js.has_key(m.v, "staticSdf") { _distances(m, c) }
+		c.radius = _real(m, "radius", c.radius, 0.0, 10.0)
+		_planes(m, c)
+	}
+}
+
+const _INHERITED = "color size rotation lifetime duration"
+
+fn _sub_emitters(p: Part, e: fx.Emitter) {
+	if !js.has_key(p.v, "subEmitters") { return }
+	if !js.is_array(p.v["subEmitters"]) { _fault(p, "subEmitters", "expected [{ \"on\": \"death\", \"effect\": \"name\" }, ...]") }
+	let list = json.items(p.v["subEmitters"])
+	for i in 0..len(list) {
+		let m = Part { r: p.r, v: list[i], place: $"{p.place}.subEmitters[{i}]" }
+		if !js.is_object(m.v) {
+			_fault(m, "", "expected an object")
+			continue
+		}
+		_only(m, " on effect chance inheritColor inherit ")
+		let before = len(p.r.errors)
+		let s = fx.sub_emitter()
+		s.on = _choice(m, "on", s.on, fx.SUB_EVENTS)
+		s.effect = js.text(m.v["effect"], "")
+		if s.effect=="" { _fault(m, "effect", "expected an effect name (fx/<name>.json)") }
+		s.chance = _real(m, "chance", s.chance, 0.0, 1.0)
+		s.colour = js.truth(m.v["inheritColor"])
+		if js.has_key(m.v, "inherit") {
+			if !js.is_array(m.v["inherit"]) { _fault(m, "inherit", "expected [\"color\", \"size\", \"rotation\", \"lifetime\", \"duration\"]") }
+			for x in json.items(m.v["inherit"]) {
+				let word = js.text(x, "")
+				match find(split(_INHERITED, " "), word) {
+					0 => s.colour = true
+					1 => s.size = true
+					2 => s.rotation = true
+					3 => s.lifetime = true
+					4 => s.duration = true
+					_ => _fault(m, "inherit", $"unknown '{word}' ({replace(_INHERITED, " ", ", ")})")
+				}
+			}
+		}
+		if len(p.r.errors)>before { continue }
+		if len(e.sub_emitters)==fx.MOST_SUB_EMITTERS {
+			_fault(p, "subEmitters", $"at most {fx.MOST_SUB_EMITTERS} sub-emitters per emitter")
+			break
+		}
+		push(e.sub_emitters, s)
+	}
+}
+
+fn _trail(p: Part, e: fx.Emitter) {
+	if let m = _module(p, "trail", " time width color texture blend blendSpace inheritColor sizeAffectsWidth minQuality mode ribbons ratio lifeColor lifeFraction minDistance textureMode dieWithParticles sizeAffectsLifetime ") {
+		let t = e.trail
+		t.on = true
+		t.time = _real(m, "time", t.time, 0.01, 10.0)
+		t.life_fraction = _real(m, "lifeFraction", t.life_fraction, 0.0, 1.0)
+		t.width = _keys_or(m, "width", t.width, 0.0, 1000000.0, "expected a number or [[t, k], ...]")
+		t.colour = _colours(m, "color", t.colour, _COLOUR_OR_GRADIENT)
+		t.life_colour = _colours(m, "lifeColor", t.life_colour, _COLOUR_OR_GRADIENT)
+		t.texture = _name(m, "texture", t.texture, "expected a name")
+		t.blend = _choice(m, "blend", t.blend, fx.BLENDS)
+		t.blend_space = _choice(m, "blendSpace", e.blend_space, fx.BLEND_SPACES)
+		if t.blend_space==1&&t.blend!=fx.ADDITIVE { _fault(m, "blendSpace", "display requires additive blending") }
+		t.inherit_colour = _yes(m, "inheritColor", t.inherit_colour)
+		t.size_affects_width = _yes(m, "sizeAffectsWidth", t.size_affects_width)
+		t.size_affects_lifetime = _yes(m, "sizeAffectsLifetime", t.size_affects_lifetime)
+		t.min_quality = _choice(m, "minQuality", t.min_quality, fx.QUALITIES)
+		t.ribbon = _choice(m, "mode", 0, fx.TRAIL_MODES)==1
+		t.ribbons = _whole(m, "ribbons", t.ribbons, 1, 16)
+		t.ratio = _real(m, "ratio", t.ratio, 0.0, 1.0)
+		t.min_distance = _real(m, "minDistance", t.min_distance, 0.0, 100.0)
+		t.texture_mode = _choice(m, "textureMode", t.texture_mode, fx.TEXTURE_MODES)
+		t.die_with_particles = _yes(m, "dieWithParticles", t.die_with_particles)
+	}
+}
+
+fn _light(p: Part, l: fx.Light) {
+	if let m = _module(p, "light", " color radius intensity ratio max useParticleColor sizeAffectsRadius alphaAffectsIntensity radiusOverLife intensityOverLife ") {
+		l.on = true
+		if js.has_key(m.v, "color") {
+			if let c = colour(p.r, m.v["color"]) { l.colour = c } else { _fault(m, "color", "expected \"#rrggbb\"") }
+		}
+		l.radius = _real(m, "radius", l.radius, 0.01, 100.0)
+		l.intensity = _real(m, "intensity", l.intensity, 0.0, 20.0)
+		l.ratio = _real(m, "ratio", l.ratio, 0.0, 1.0)
+		l.most = _whole(m, "max", l.most, 0, 64)
+		l.particle_colour = _yes(m, "useParticleColor", l.particle_colour)
+		l.size_affects_radius = _yes(m, "sizeAffectsRadius", l.size_affects_radius)
+		l.alpha_affects_intensity = _yes(m, "alphaAffectsIntensity", l.alpha_affects_intensity)
+		l.radius_over_life = _keys(m, "radiusOverLife", l.radius_over_life, 0.0, 100.0)
+		l.intensity_over_life = _keys(m, "intensityOverLife", l.intensity_over_life, 0.0, 100.0)
+	}
+}
+
+// Speeds, forces and limits over the life of a particle.
+fn _motion(p: Part, e: fx.Emitter) {
+	if let m = _module(p, "velocityOverLife", " x y z space orbital orbitalX orbitalY orbitalZ orbitalOffset radial speedModifier ") {
+		let v = e.velocity_over_life
+		v.on = true
+		v.x = _range(m, "x", v.x, -1000.0, 1000.0)
+		v.y = _range(m, "y", v.y, -1000.0, 1000.0)
+		v.z = _range(m, "z", v.z, -1000.0, 1000.0)
+		v.world = _choice(m, "space", 1, fx.SPACES)==0
+		if js.has_key(m.v, "orbital") {
+			let turn = _three(m, "orbital", fx.point(0.0, 0.0, 0.0))
+			v.orbital_x = fx.only(turn.x)
+			v.orbital_y = fx.only(turn.y)
+			v.orbital_z = fx.only(turn.z)
+		}
+		v.orbital_x = _range(m, "orbitalX", v.orbital_x, -36000.0, 36000.0)
+		v.orbital_y = _range(m, "orbitalY", v.orbital_y, -36000.0, 36000.0)
+		v.orbital_z = _range(m, "orbitalZ", v.orbital_z, -36000.0, 36000.0)
+		v.orbital_offset = _three(m, "orbitalOffset", v.orbital_offset)
+		v.radial = _range(m, "radial", v.radial, -1000.0, 1000.0)
+		v.speed_modifier = _range(m, "speedModifier", v.speed_modifier, -100.0, 100.0)
+	}
+	if let m = _module(p, "force", " x y z space randomize ") {
+		let f = e.force
+		f.on = true
+		f.x = _range(m, "x", f.x, -1000.0, 1000.0)
+		f.y = _range(m, "y", f.y, -1000.0, 1000.0)
+		f.z = _range(m, "z", f.z, -1000.0, 1000.0)
+		f.world = _choice(m, "space", 0, fx.SPACES)==0
+		f.randomize = _yes(m, "randomize", f.randomize)
+	}
+	if let m = _module(p, "speedLimitAxes", " x y z space ") {
+		let l = e.limits
+		l.on = true
+		l.x = _range(m, "x", fx.only(1000000.0), 0.0, 1000000.0)
+		l.y = _range(m, "y", fx.only(1000000.0), 0.0, 1000000.0)
+		l.z = _range(m, "z", fx.only(1000000.0), 0.0, 1000000.0)
+		l.world = _choice(m, "space", 1, fx.SPACES)==0
+	}
+	e.limit_dampen = _real(p, "limitDampen", e.limit_dampen, 0.0, 1.0)
+	e.drag_by_size = _yes(p, "dragBySize", e.drag_by_size)
+	e.drag_by_speed = _yes(p, "dragBySpeed", e.drag_by_speed)
+	if let m = _module(p, "inheritVelocity", " mode amount ") {
+		e.inherit.on = true
+		e.inherit.current = _choice(m, "mode", 0, fx.INHERIT_MODES)==1
+		e.inherit.amount = _range(m, "amount", e.inherit.amount, -10.0, 10.0)
+	}
+	e.life_by_speed = _by_speed(p, "lifeBySpeed", "factor", 0.0, 100.0)
+	e.external_forces = _real(p, "externalForces", e.external_forces, 0.0, 100.0)
+}
+
+fn _names(p: Part, key: str, most: int, what, each: str) -> [str] {
+	let out: [str] = []
+	if !js.has_key(p.v, key) { return out }
+	let list = json.items(p.v[key])
+	if len(list)==0||len(list)>most { _fault(p, key, what) }
+	for i in 0..min(len(list), most) {
+		let name = js.text(list[i], "")
+		if name=="" {
+			_fault(p, key, each)
+			break
+		}
+		push(out, name)
+	}
+	return out
+}
+
+fn _trigger(p: Part, t: fx.Trigger) {
+	if let m = _module(p, "trigger", " volumes inside outside enter exit radius ") {
+		t.on = true
+		let list = json.items(m.v["volumes"])
+		if len(list)==0||len(list)>8 { _fault(m, "volumes", "expected 1..8 [{ \"center\": [x, y, z], \"radius\": r }]") }
+		for i in 0..min(len(list), 8) {
+			let one = Part { r: p.r, v: list[i], place: $"{m.place}.volumes[{i}]" }
+			if !js.is_object(one.v) {
+				_fault(one, "", "expected an object")
+				continue
+			}
+			_only(one, " center radius ")
+			let s = fx.sphere()
+			s.centre = _three(one, "center", s.centre)
+			s.radius = _real(one, "radius", s.radius, 0.0, 1000.0)
+			push(t.volumes, s)
+		}
+		t.inside = _choice(m, "inside", t.inside, fx.TRIGGER_ACTIONS)
+		t.outside = _choice(m, "outside", t.outside, fx.TRIGGER_ACTIONS)
+		t.enter = _choice(m, "enter", t.enter, fx.TRIGGER_ACTIONS)
+		t.exit = _choice(m, "exit", t.exit, fx.TRIGGER_ACTIONS)
+		t.radius = _real(m, "radius", t.radius, 0.0, 10.0)
+	}
+}
+
+fn _modules(p: Part, e: fx.Emitter) {
+	e.aspect = _range(p, "aspect", e.aspect, 0.01, 100.0)
+	e.offset = _three(p, "offset", e.offset)
+	_bursts(p, e)
+	_start_colour(p, e)
+	e.local = _choice(p, "space", 0, fx.SPACES)==1
+	e.max_particles = _whole(p, "maxParticles", e.max_particles, 0, 100000)
+	e.velocity = _three(p, "velocity", e.velocity)
+	e.speed_limit = _range(p, "speedLimit", e.speed_limit, 0.0, 1000.0)
+	_look_by_speed(p, e)
+	_noise(p, e.noise)
+	e.cycles = _real(p, "cycles", e.cycles, 0.01, 1000.0)
+	e.start_frame = _range(p, "startFrame", e.start_frame, 0.0, 255.0)
+	e.arc = _real(p, "arc", e.arc, 0.0, 360.0)
+	e.thickness = _real(p, "thickness", e.thickness, 0.0, 1.0)
+	e.radial = _real(p, "radial", e.radial, -1.0, 1.0)
+	e.hidden = _yes(p, "hidden", e.hidden)
+	e.box = _three(p, "box", e.box)
+	_collision(p, e.collision)
+	_sub_emitters(p, e)
+	_trail(p, e)
+	_light(p, e.light)
+
+	// the rest of the modules of Unity
+	e.prewarm = _yes(p, "prewarm", e.prewarm)
+	e.donut_radius = _real(p, "donutRadius", e.donut_radius, 0.0, 100.0)
+	e.length = _real(p, "length", e.length, 0.0, 1000.0)
+	e.emit_from = _choice(p, "emitFrom", e.emit_from, fx.EMIT_PLACES)
+	e.mesh = _name(p, "mesh", e.mesh, "expected \"builtin:cube\" or a model path")
+	e.shape_rotation = _three(p, "shapeRotation", e.shape_rotation)
+	e.random_direction = _real(p, "randomDirection", e.random_direction, 0.0, 1.0)
+	e.spherical_direction = _real(p, "sphericalDirection", e.spherical_direction, 0.0, 1.0)
+	e.random_position = _real(p, "randomPosition", e.random_position, 0.0, 100.0)
+	e.align_to_direction = _yes(p, "alignToDirection", e.align_to_direction)
+	e.flip_rotation = _real(p, "flipRotation", e.flip_rotation, 0.0, 1.0)
+	e.arc_mode = _choice(p, "arcMode", e.arc_mode, fx.ARCS)
+	e.arc_speed = _real(p, "arcSpeed", e.arc_speed, -100.0, 100.0)
+	e.arc_spread = _real(p, "arcSpread", e.arc_spread, 0.0, 1.0)
+	e.size_3d = js.has_key(p.v, "sizeY")||js.has_key(p.v, "sizeZ")
+	e.size_y = _range(p, "sizeY", e.size_y, 0.001, 100.0)
+	e.size_z = _range(p, "sizeZ", e.size_z, 0.001, 100.0)
+	if let m = _module(p, "rotation3D", " x y ") {
+		e.rotation_3d = true
+		e.rotation_x = _range(m, "x", e.rotation_x, -3600.0, 3600.0)
+		e.rotation_y = _range(m, "y", e.rotation_y, -3600.0, 3600.0)
+	}
+	e.gravity_scale = _range(p, "gravityScale", e.gravity_scale, -100.0, 100.0)
+	e.colour_min = _colours(p, "colorMin", e.colour_min, _GRADIENT)
+	e.size_over_life_min = _keys(p, "sizeOverLifeMin", e.size_over_life_min, 0.0, 1000000.0)
+	e.size_over_life_y = _keys(p, "sizeOverLifeY", e.size_over_life_y, 0.0, 1000000.0)
+	e.size_over_life_z = _keys(p, "sizeOverLifeZ", e.size_over_life_z, 0.0, 1000000.0)
+	if let m = _module(p, "spin3D", " x y ") {
+		e.spin_3d = true
+		e.spin_x = _range(m, "x", e.spin_x, -36000.0, 36000.0)
+		e.spin_y = _range(m, "y", e.spin_y, -36000.0, 36000.0)
+	}
+	e.spin_by_speed = _by_speed(p, "spinBySpeed", "spin", -36000.0, 36000.0)
+	_motion(p, e)
+	if js.has_key(p.v, "row") {
+		let row = p.v["row"]
+		if js.text(row, "")=="random" { e.row = -2 } else if js.is_number(row) {
+			e.row = js.whole(row, 0)
+			if e.row<0||e.row>255 { _fault(p, "row", "expected 0..255 or \"random\"") }
+		} else {
+			_fault(p, "row", "expected a row index or \"random\"")
+		}
+	}
+	e.frame_over_time = _range(p, "frameOverTime", e.frame_over_time, 0.0, 1.0)
+	e.frames_by_speed = _range(p, "framesBySpeed", e.frames_by_speed, 0.0, 100000.0)
+	let flip = [e.flip_x, e.flip_y]
+	_two(p, "flip", flip, 0.0, 1.0)
+	e.flip_x = flip[0]
+	e.flip_y = flip[1]
+	e.sprites = _names(p, "sprites", 64, "expected 1..64 sprite names", "expected sprite names")
+	e.pivot = _three(p, "pivot", e.pivot)
+	e.camera_stretch = _real(p, "cameraStretch", e.camera_stretch, -100.0, 100.0)
+	e.sort = _choice(p, "sort", e.sort, fx.SORTS)
+	e.sort_order = _whole(p, "sortOrder", e.sort_order, -100, 100)
+	e.min_screen_size = _real(p, "minScreenSize", e.min_screen_size, 0.0, 1.0)
+	e.max_screen_size = _real(p, "maxScreenSize", e.max_screen_size, 0.0, 2.0)
+	e.meshes = _names(p, "meshes", 4, "expected 1..4 meshes (\"builtin:cube\" or model paths)", "expected mesh names")
+	e.ring_buffer = _yes(p, "ringBuffer", e.ring_buffer)
+	_trigger(p, e.trigger)
+}
+
+fn _lane(v: json.Value) -> bool {
+	let s = js.text(v, "")
+	if contains(["age", "lifetime", "random", "zero"], s) { return true }
+	let rest = starts_with(s, "attribute") ? s[9..] : starts_with(s, "param") ? s[5..] : ""
+	return len(rest)==1&&rest[0]>='0'&&rest[0]<='7'
+}
+
+fn _emitter(p: Part, index: int) -> fx.Emitter {
+	let e = fx.emitter(index)
+	match p.v {
+		Obj(m) => {
+			for k in keys(m) {
+				if k!="comment"&&!has(_known, k) { _fault(p, k, "unknown field") }
+			}
+		}
+		_ => {}
+	}
+	e.compiled = js.has_key(p.v, "shaderGraph")||js.has_key(p.v, "particleProgram")||js.has_key(p.v, "graphInputs")
+	if js.has_key(p.v, "graphInputs") {
+		let lanes = json.items(p.v["graphInputs"])
+		e.inputs = len(lanes)==4&&all(lanes, x => _lane(x))
+		if !e.inputs { _fault(p, "graphInputs", "expected exactly four sources: age/lifetime/random/zero/attribute0..7/param0..7") }
+	}
+	e.texture = _name(p, "texture", e.texture, "expected a name")
+	if js.has_key(p.v, "frames") {
+		let f = p.v["frames"]
+		if _numbers(f, 2) {
+			let columns = long(js.whole(json.at(f, 0), 1))
+			let rows = long(js.whole(json.at(f, 1), 1))
+			if columns<1||rows<1||columns*rows>256 { _fault(p, "frames", "1..256 frames") } else {
+				e.columns = int(columns)
+				e.rows = int(rows)
+			}
+		} else {
+			_fault(p, "frames", "expected [columns, rows]")
+		}
+	}
+	e.fps = _real(p, "fps", e.fps, 0.0, 120.0)
+	e.blend = _choice(p, "blend", e.blend, fx.BLENDS)
+	e.blend_space = _choice(p, "blendSpace", e.blend_space, fx.BLEND_SPACES)
+	if e.blend_space==1&&e.blend!=fx.ADDITIVE { _fault(p, "blendSpace", "display requires additive blending") }
+	e.align = _choice(p, "align", e.align, fx.ALIGNS)
+	e.burst = _whole(p, "burst", e.burst, 0, 2000)
+	e.rate = _range(p, "rate", e.rate, 0.0, 2000.0)
+	e.per_meter = _range(p, "perMeter", e.per_meter, 0.0, 200.0)
+	e.delay = _range(p, "delay", e.delay, 0.0, 60.0)
+	e.duration = _real(p, "duration", e.duration, 0.0, 600.0)
+	e.loop = _yes(p, "loop", e.loop)
+	e.life = _range(p, "life", e.life, 0.01, 60.0)
+	e.speed = _range(p, "speed", e.speed, -500.0, 500.0)
+	e.size = _range(p, "size", e.size, 0.001, 100.0)
+	e.rotation = _range(p, "rotation", e.rotation, -3600.0, 3600.0)
+	e.spin = _range(p, "spin", e.spin, -36000.0, 36000.0)
+	e.direction = _three(p, "direction", e.direction)
+	e.spread = _real(p, "spread", e.spread, 0.0, 180.0)
+	e.shape = _choice(p, "shape", e.shape, fx.SHAPES)
+	e.radius = _real(p, "radius", e.radius, 0.0, 100.0)
+	e.gravity = _three(p, "gravity", e.gravity)
+	e.drag = _range(p, "drag", e.drag, 0.0, 50.0)
+	e.stretch = _real(p, "stretch", e.stretch, 0.0, 10.0)
+	e.min_quality = _choice(p, "minQuality", e.min_quality, fx.QUALITIES)
+	e.size_over_life = _keys_or(p, "sizeOverLife", e.size_over_life, 0.0, 1000000.0, "expected [[t, k], ...]")
+	e.colour = _colours(p, "color", e.colour, _COLOUR_OR_GRADIENT)
+	_modules(p, e)
+	_sense(p, e)
+	return e
+}
+
+// Faults of fields that need each other.
+fn _sense(p: Part, e: fx.Emitter) {
+	if e.burst==0&&len(e.bursts)==0&&!fx.continuous(e) { _fault(p, "burst", "emitter creates no particles: set burst, bursts, rate or perMeter") }
+	if e.rate.high>0.0&&!e.loop&&e.duration<=0.0 { _fault(p, "duration", "rate needs a duration (or \"loop\": true)") }
+	if e.loop&&len(e.bursts)>0&&e.duration<=0.0 { _fault(p, "duration", "looping bursts repeat every \"duration\": set it") }
+	if e.shape==fx.SHAPE_MESH&&e.mesh=="" { _fault(p, "mesh", "shape \"mesh\" needs \"mesh\": \"builtin:cube\" or a model path") }
+	if e.ring_buffer&&e.max_particles<=0 { _fault(p, "ringBuffer", "needs \"maxParticles\"") }
+	let d = e.direction
+	if sqrt(d.x*d.x+d.y*d.y+d.z*d.z)<0.0001 { e.direction = fx.point(0.0, 1.0, 0.0) }
+}
+
+fn _fields(p: Part, out: fx.Effect) {
+	let v = p.v["forceFields"]
+	if js.is_null(v) { return }
+	let list = json.items(v)
+	if !js.is_array(v)||len(list)>8 {
+		_fault(p, "forceFields", "expected up to 8 force fields")
+		return
+	}
+	for i in 0..len(list) {
+		let m = Part { r: p.r, v: list[i], place: $"{p.place}.forceFields[{i}]" }
+		if !js.is_object(m.v) {
+			_fault(m, "", "expected an object")
+			continue
+		}
+		_only(m, " position shape radius startRadius length direction gravity gravityFocus rotation rotationAttraction drag ")
+		let f = fx.force_field()
+		f.position = _three(m, "position", f.position)
+		f.cylinder = _choice(m, "shape", 0, fx.FIELD_SHAPES)==1
+		f.radius = _real(m, "radius", f.radius, 0.01, 1000.0)
+		f.start_radius = _real(m, "startRadius", f.start_radius, 0.0, 1000.0)
+		f.length = _real(m, "length", f.length, 0.0, 1000.0)
+		f.direction = _three(m, "direction", f.direction)
+		f.gravity = _real(m, "gravity", f.gravity, -1000.0, 1000.0)
+		f.gravity_focus = _real(m, "gravityFocus", f.gravity_focus, 0.0, 1.0)
+		f.rotation = _real(m, "rotation", f.rotation, -36000.0, 36000.0)
+		f.rotation_attraction = _real(m, "rotationAttraction", f.rotation_attraction, 0.0, 1.0)
+		f.drag = _real(m, "drag", f.drag, 0.0, 100.0)
+		push(out.fields, f)
+	}
+}
+
+fn _model(p: Part, out: fx.Model) {
+	if !js.has_key(p.v, "model") { return }
+	let m = _part(p, "model")
+	out.source = js.text(m.v["source"], "")
+	out.clip = js.text(m.v["clip"], "")
+	out.duration = js.small(m.v["duration"], 1.0)
+	out.loop = js.truth(m.v["loop"])
+	out.shadow = match m.v["castShadow"] {
+		Bool(b) => b
+		_ => true
+	}
+	if out.source==""||!(out.duration>0.0)||out.duration-out.duration!=0.0 { _fault(m, "", "expected source and positive duration") }
+	let list = m.v["materials"]
+	if js.has_key(m.v, "materials")&&!js.is_array(list) { _fault(m, "materials", "expected array") }
+	for x in json.items(list) {
+		let one = Part { r: p.r, v: x, place: m.place+".materials" }
+		let t = fx.MaterialTrack { material: js.text(x["material"], ""), colour: [], uv_x: 0.0, uv_y: 0.0, textures: [], blend: js.text(x["blend"], "") }
+		if js.has_key(x, "blend")&&!contains(["opaque", "mask", "blend", "alpha", "additive", "additive-unweighted"], t.blend) { _fault(one, "blend", "invalid material blend mode") }
+		t.colour = _colours(one, "color", [], "invalid RGBA gradient")
+		let move: [f32] = [0.0, 0.0]
+		_two(one, "uvSpeed", move, -10000.0, 10000.0)
+		t.uv_x = move[0]
+		t.uv_y = move[1]
+		for name in json.items(x["textures"]) {
+			if js.text(name, "")=="" { _fault(one, "textures", "expected model image names") } else { push(t.textures, js.text(name, "")) }
+		}
+		push(out.materials, t)
+	}
+}
+
+// The effect in `v`; `place` begins the texts of faults, which go to `errors`.
+fn read(v: json.Value, place: str, exact: bool, errors: [str]) -> fx.Effect {
+	let out = fx.effect()
+	let r = Reading { errors, exact }
+	let p = Part { r, v, place }
+	match v {
+		Obj(m) => {
+			for k in keys(m) {
+				if !contains(["emitters", "comment", "forceFields", "model"], k) { _fault(p, "", $"unknown field '{k}'") }
+			}
+		}
+		_ => {
+			_fault(p, "", "expected an object with \"emitters\"")
+			return out
+		}
+	}
+	_model(p, out.model)
+	let list = v["emitters"]
+	let many = js.count(list)
+	if js.has_key(v, "emitters")&&!js.is_array(list)||many==0&&out.model.source=="" {
+		_fault(p, "emitters", "expected a non-empty array")
+		return out
+	}
+	if many>fx.MOST_EMITTERS { _fault(p, "emitters", $"at most {fx.MOST_EMITTERS} emitters") }
+	for i in 0..min(many, fx.MOST_EMITTERS) {
+		let one = Part { r, v: json.at(list, i), place: $"{place}.emitters[{i}]" }
+		if js.is_object(one.v) { push(out.emitters, _emitter(one, i)) } else { _fault(one, "", "expected an object") }
+	}
+	_fields(p, out)
+	return out
+}
+
+test "an effect and its faults" {
+	let errors: [str] = []
+	let e = read(json.parse("{\"emitters\": [{\"burst\": 3, \"life\": [2, 1], \"size\": [[0, 1], [1, 0.5]], \"color\": \"#ff8000\"}]}")??json.Null, "a", true, errors)
+	assert len(errors)==0
+	assert e.emitters[0].burst==3&&e.emitters[0].life.low==1.0&&e.emitters[0].size.low==0.5&&e.emitters[0].colour[1].colour.a==1.0
+	let _bad = read(json.parse("{\"emitters\": [{\"rate\": -1, \"sise\": 2, \"blend\": \"x\", \"trail\": 1}, 5]}")??json.Null, "a", true, errors)
+	assert errors[0]=="a.emitters[0].sise: unknown field"
+	assert errors[1]=="a.emitters[0].blend: expected one of 'alpha', 'additive', 'premultiplied', 'multiply', 'subtract', 'opaque'"
+	assert errors[2]=="a.emitters[0].rate: must be in 0..2000"&&errors[3]=="a.emitters[0].trail: expected an object"
+	assert errors[5]=="a.emitters[1]: expected an object"
+}
+
+test "numbers of games that count in whole numbers" {
+	let r = Reading { errors: [], exact: false }
+	assert _number(r, json.Num(0.1), 0.0)==0.1000061
+	assert _nearest(-2.5)==-3
+}

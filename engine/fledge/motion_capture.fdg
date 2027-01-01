@@ -1,0 +1,197 @@
+// Captured motion from a text file (BVH): a tree of joints and what each of them does in each frame (engine/render/BvhWalkRetarget.h).
+// GPU-TWIN: exempt (runs once when a motion is loaded)
+use model_draft
+use vector
+
+// What a number of a frame does to its joint.
+enum CaptureChannel { PlaceX, PlaceY, PlaceZ, TurnX, TurnY, TurnZ, Other }
+
+fn kind_of(name: str) -> CaptureChannel {
+	match name {
+		"Xposition" => return CaptureChannel.PlaceX
+		"Yposition" => return CaptureChannel.PlaceY
+		"Zposition" => return CaptureChannel.PlaceZ
+		"Xrotation" => return CaptureChannel.TurnX
+		"Yrotation" => return CaptureChannel.TurnY
+		"Zrotation" => return CaptureChannel.TurnZ
+		_ => return CaptureChannel.Other
+	}
+}
+
+struct CaptureHost {
+	joint: fn(str, int, vec3, int, int) // its name, the joint above it or -1, its place there, its first channel and how many it has
+	channel: fn(str) // its name, in the order of the numbers of a frame
+}
+
+// Where the numbers of the frames begin, and how many there are.
+value struct CaptureHead {
+	at, frames, channels: int
+	step: f32 // seconds from frame to frame
+}
+
+fn _word(t: model_draft.Text) -> str {
+	let s = t.data
+	while t.at<len(s)&&model_draft.is_space(s[t.at]) { t.at++ }
+	let from = t.at
+	while t.at<len(s)&&!model_draft.is_space(s[t.at]) { t.at++ }
+	return s[from..t.at]
+}
+
+fn _number(t: model_draft.Text) -> bool {
+	let s = t.data
+	while t.at<len(s)&&model_draft.is_space(s[t.at]) { t.at++ }
+	if !model_draft.number(t) { return false }
+	return abs(t.value)<=3.4028234e38
+}
+
+fn _count(t: model_draft.Text, most: int) -> int {
+	return _number(t)&&t.value>=0.0&&t.value<=f64(most)&&f64(int(t.value))==t.value ? int(t.value) : -1
+}
+
+struct _Joint {
+	name: str
+	parent, first, count: int
+	place: vec3
+}
+
+fn _point(t: model_draft.Text) -> vec3? {
+	var v = vec3(0.0)
+	for i in 0..3 {
+		if !_number(t) { return none }
+		v[i] = f32(t.value)
+	}
+	return v
+}
+
+fn _site(t: model_draft.Text) -> ! {
+	if _word(t)!="Site"||_word(t)!="{" { fail("BVH: malformed end site") }
+	var depth = 1
+	while depth>0 {
+		let w = _word(t)
+		if w=="{" { depth++ }
+		if w=="}" { depth-- }
+		if w=="" { fail("BVH: unterminated end site") }
+	}
+}
+
+fn read(text: str, host: CaptureHost) -> CaptureHead! {
+	let t = model_draft.text(text, 0)
+	if _word(t)!="HIERARCHY" { fail("BVH: missing hierarchy") }
+	if _word(t)!="ROOT" { fail("BVH: missing root") }
+	let joints: [_Joint] = []
+	var channels = 0
+	var now = -1
+	var opened = false
+	while true {
+		if !opened {
+			let name = _word(t)
+			if _word(t)!="{" { fail("BVH: malformed joint") }
+			push(joints, _Joint { name: name, parent: now, first: 0, count: -1, place: vec3(0.0) })
+			now = len(joints)-1
+			opened = true
+		}
+		let word = _word(t)
+		match word {
+			"}" => {
+				now = joints[now].parent
+				if now<0 { break }
+			}
+			"OFFSET" => {
+				if let p = _point(t) { joints[now].place = p } else { fail("BVH: malformed offset") }
+			}
+			"CHANNELS" => {
+				let count = _count(t, 6)
+				if count<0||joints[now].count>=0 { fail("BVH: invalid channels") }
+				joints[now].first = channels
+				joints[now].count = count
+				for i in 0..count {
+					let name = _word(t)
+					if name=="" { fail("BVH: missing channel") }
+					host.channel(name)
+				}
+				channels += count
+			}
+			"JOINT" => opened = false
+			"End" => _site(t)?
+			"" => fail($"BVH: unterminated joint {joints[now].name}")
+			_ => fail($"BVH: unknown joint token {word}")
+		}
+	}
+	for j in joints { host.joint(j.name, j.parent, j.place, j.first, max(j.count, 0)) }
+	let known = _word(t)=="MOTION"&&_word(t)=="Frames:"
+	let frames = known ? _count(t, 100000) : -1
+	if frames<2||_word(t)!="Frame"||_word(t)!="Time:"||!_number(t)||!(f32(t.value)>0.0) { fail("BVH: malformed motion header") }
+	return CaptureHead { at: t.at, frames: frames, channels: channels, step: f32(t.value) }
+}
+
+fn frames(text: str, at: int, to: [f32]) -> bool {
+	let t = model_draft.text(text, at)
+	for i in 0..len(to) {
+		if !_number(t) { return false }
+		to[i] = f32(t.value)
+	}
+	return true
+}
+
+// A motion as the code that uses it gets it. A joint comes after the one above it.
+struct Capture {
+	parents: [int]
+	places: [vec3] // relative to the joint above
+	channels: [CaptureChannel]
+	first, count: [int] // the channels of each joint
+	numbers: [f32] // of all frames, one after the other
+	width: int // numbers of a frame
+	step: f32
+}
+
+const _DEGREE: f32 = 0.017453292
+
+// The turn of a joint relative to the one above it.
+fn own_turn(c: Capture, frame, joint: int) -> vec4 {
+	let row = frame*c.width
+	var turn = model_draft.no_turn()
+	for k in c.first[joint]..c.first[joint]+c.count[joint] {
+		let half = c.numbers[row+k]*_DEGREE*0.5
+		match c.channels[k] {
+			TurnX => turn = vector.quat_mul(turn, vec4(sin(half), 0.0, 0.0, cos(half)))
+			TurnY => turn = vector.quat_mul(turn, vec4(0.0, sin(half), 0.0, cos(half)))
+			TurnZ => turn = vector.quat_mul(turn, vec4(0.0, 0.0, sin(half), cos(half)))
+			_ => {}
+		}
+	}
+	return model_draft.unit_turn(turn)
+}
+
+// Where the channels put a joint; 0 where there is no channel for it.
+fn own_place(c: Capture, frame, joint: int) -> vec3 {
+	return _placed(c, frame, joint, vec3(0.0))
+}
+
+fn _placed(c: Capture, frame, joint: int, rest: vec3) -> vec3 {
+	var place = rest
+	for k in c.first[joint]..c.first[joint]+c.count[joint] {
+		let v = c.numbers[frame*c.width+k]
+		match c.channels[k] {
+			PlaceX => place.x = v
+			PlaceY => place.y = v
+			PlaceZ => place.z = v
+			_ => {}
+		}
+	}
+	return place
+}
+
+// All joints at a frame: `turns` and `places` from `at` on. Only the first joint can move from its place.
+fn pose_at(c: Capture, frame: int, turns: [vec4], places: [vec3], at: int) {
+	for j in 0..len(c.parents) {
+		let turn = own_turn(c, frame, j)
+		let up = c.parents[j]
+		if up<0 {
+			turns[at+j] = turn
+			places[at+j] = _placed(c, frame, j, c.places[j])
+		} else {
+			turns[at+j] = model_draft.unit_turn(vector.quat_mul(turns[at+up], turn))
+			places[at+j] = places[at+up]+model_draft.turned(turns[at+up], c.places[j])
+		}
+	}
+}

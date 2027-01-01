@@ -3,6 +3,7 @@
 #include "Localization.h"
 
 #include <cstdlib>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -23,24 +24,15 @@ namespace nemi::i18n {
 
 namespace {
 
-void addTag(std::vector<std::string>& out, const std::string& raw) {
-    std::string t = normalizeTag(raw);
-    if (t.empty()) return;
-    for (auto& x : out) if (x == t) return;
-    out.push_back(t);
-}
+void addTag(std::vector<std::string>& out, const std::string& raw) { out.push_back(raw); }
 
 void addList(std::vector<std::string>& out, const std::string& list, char sep) {
-    size_t i = 0;
-    while (i <= list.size()) {
-        size_t j = list.find(sep, i);
-        if (j == std::string::npos) j = list.size();
-        if (j > i) addTag(out, list.substr(i, j - i));
-        i = j + 1;
-    }
+    std::istringstream parts(list);
+    for (std::string x; std::getline(parts, x, sep);) out.push_back(x);
 }
 
 #if defined(__EMSCRIPTEN__)
+EM_JS_DEPS(nemi_browser_languages, "$stringToNewUTF8");
 EM_JS(char*, nemiBrowserLanguages, (), {
     var l = (navigator.languages && navigator.languages.length) ? navigator.languages : [navigator.language || ""];
     return stringToNewUTF8(l.join(","));
@@ -49,7 +41,7 @@ EM_JS(char*, nemiBrowserLanguages, (), {
 
 } // namespace
 
-std::vector<std::string> systemLanguages() {
+std::vector<std::string> rawSystemLanguages() {
     std::vector<std::string> out;
     // Explicit override for testing any platform: NEMI_LANG=de or NEMI_LANG=uk,ru
     if (const char* forced = std::getenv("NEMI_LANG"); forced && *forced) addList(out, forced, ',');

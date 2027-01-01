@@ -1,0 +1,39 @@
+// What the Studio draws of a recording of signals: every time that a channel has, and what each channel says then.
+use recordings
+
+const _WRONG = "Invalid AITS1 recording or input exceeds 64 KiB"
+
+// The JSON of the operation time_series_preview.
+fn preview(text: str) -> str! {
+	if len(text)>65536 { fail(_WRONG) }
+	if let r = recordings.decode(text) { return _shown(r)? }
+	fail(_WRONG)
+}
+
+fn _shown(r: recordings.Recording) -> str! {
+	let all: [long] = []
+	for c in r.channels {
+		for i in 0..len(c.times) {
+			// A time in a gap, so that no line goes over it.
+			if i>0&&c.times[i]-c.times[i-1]>c.gap { push(all, c.times[i-1]+1) }
+			push(all, c.times[i])
+		}
+	}
+	sort(all)
+	let times: [long] = []
+	for t in all { if len(times)==0||times[len(times)-1]!=t { push(times, t) } }
+	if len(times)==0||len(times)>2048||len(times)*len(r.channels)>8192 { fail("Preview needs 1–2048 time points and at most 8192 channel readings") }
+	let channels = map(r.channels, c => $"{{\"id\":\"{c.id}\",\"source\":\"{c.source}\",\"unit\":\"{c.unit}\",\"readings\":[{join(map(times, t => _reading(c, t)), ",")}]}}")
+	return $"{{\"timeUs\":[{join(map(times, t => str(t)), ",")}],\"channels\":[{join(channels, ",")}],\"recording\":\"{replace(recordings.encode(r), "\n", "\\n")}\"}}"
+}
+
+fn _reading(c: recordings.Channel, time: long) -> str {
+	let x = recordings.at(c, time)
+	return x.quality==Missing ? "null" : $"{{\"raw\":\"{x.value}\",\"recorded\":{x.quality==Recorded}}}"
+}
+
+test "times of all channels and a point in the gap" {
+	let text = preview("AITS1\n@ a s mm 0 10\n0 65536\n100 131072\n@ b s mm/s 5 1000\n0 0\n100 65536\n")?
+	assert starts_with(text, @"{""timeUs"":[0,1,5,100,105],""channels"":[{""id"":""a"",""source"":""s"",""unit"":""mm"",""readings"":[{""raw"":""65536"",""recorded"":true},null,null,")
+	assert contains(text, @"{""raw"":""62259"",""recorded"":false}")
+}

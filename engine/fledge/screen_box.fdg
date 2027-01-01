@@ -1,0 +1,215 @@
+// Boxes and triangles seen through a matrix that leads from their space to that of the picture (engine/render/Geometry.h): what is outside of the
+// picture, how many pixels an error in space is, and what lies behind triangles in front of it.
+// GPU-TWIN: engine/compute/shaders/clip_box.fdg for boxes and errors; exempt for the triangles (a picture of 64 x 36 for a few objects)
+
+const WIDTH = 64 // of the picture of depths
+const HEIGHT = 36
+const NEAR_BY: f32 = 1e30 // pixels: too near to tell
+const NOTHING: f32 = 3.4028235e38 // no depth
+
+fn _finite(p: vec4) -> bool { return (p.x-p.x)+(p.y-p.y)+(p.z-p.z)+(p.w-p.w)==0.0 }
+
+// The corners of a box: each of the four sums with `near` or `deep`, and then with `last`.
+value struct _Box {
+	a, b, c, d, near, deep, last: vec4
+}
+
+fn _box(m: mat4, low, high: vec3) -> _Box {
+	let x = m[0]*low.x
+	let to_x = m[0]*high.x
+	let y = m[1]*low.y
+	let to_y = m[1]*high.y
+	return _Box { a: x+y, b: to_x+y, c: x+to_y, d: to_x+to_y, near: m[2]*low.z, deep: m[2]*high.z, last: m[3] }
+}
+
+fn _corner(b: _Box, i: int) -> vec4 {
+	let side: vec4 = i<2 ? (i==0 ? b.a : b.b) : (i==2 ? b.c : b.d)
+	return side
+}
+
+// Whether all corners are on the outer side of one edge of the picture. `zero`: depth goes from 0 to 1, else from -1. A box with a corner that is
+// no number is never outside.
+fn outside(m: mat4, low, high: vec3, zero: bool) -> bool {
+	let box = _box(m, low, high)
+	var out = 63 // a bit for each edge
+	for i in 0..4 {
+		let side = _corner(box, i)
+		let p = side+box.near+box.last
+		let q = side+box.deep+box.last
+		if !_finite(p)||!_finite(q) { return false }
+		out = out&_edges(p, zero)&_edges(q, zero)
+	}
+	return out!=0
+}
+
+fn _edges(p: vec4, zero: bool) -> int {
+	let least: f32 = zero ? 0.0 : 0.0-p.w
+	return (p.x<0.0-p.w ? 1 : 0)|(p.x>p.w ? 2 : 0)|(p.y<0.0-p.w ? 4 : 0)|(p.y>p.w ? 8 : 0)|(p.z<least ? 16 : 0)|(p.z>p.w ? 32 : 0)
+}
+
+fn _before(p: vec4, zero: bool) -> bool { return _finite(p)&&!(p.w<=0.0)&&!(p.z<(zero ? 0.0 : 0.0-p.w)) }
+
+// How many pixels of a picture of `width` x `height` an error of `error` in the box can be at most. NEAR_BY if a corner is not in front.
+fn pixels(m: mat4, low, high: vec3, error: f32, width, height: f32, zero: bool) -> f32 {
+	let box = _box(m, low, high)
+	var w = NEAR_BY
+	var x: f32 = 0.0
+	var y: f32 = 0.0
+	for i in 0..4 {
+		let side = _corner(box, i)
+		let p = side+box.near+box.last
+		let q = side+box.deep+box.last
+		if !_before(p, zero)||!_before(q, zero) { return NEAR_BY }
+		w = min(min(w, p.w), q.w)
+		x = max(max(x, abs(p.x)), abs(q.x))
+		y = max(max(y, abs(p.y)), abs(q.y))
+	}
+	let nx = sqrt(m[0].x*m[0].x+m[1].x*m[1].x+m[2].x*m[2].x)
+	let ny = sqrt(m[0].y*m[0].y+m[1].y*m[1].y+m[2].y*m[2].y)
+	let nw = sqrt(m[0].w*m[0].w+m[1].w*m[1].w+m[2].w*m[2].w)
+	let dw = nw*error
+	if w<=dw { return NEAR_BY }
+	return 0.5*max(width*error*(nx*w+x*nw), height*error*(ny*w+y*nw))/(w*(w-dw))
+}
+
+// ---- Behind other things. `depth` is a picture of WIDTH x HEIGHT: how deep each of its fields is covered as a whole.
+
+value struct _Seen {
+	place: vec3
+	good: bool
+}
+
+fn _seen_at(m: mat4, x, y, z: f32, zero: bool) -> _Seen { return _seen(m[0]*x+m[1]*y+m[2]*z+m[3], zero) }
+
+fn _seen(q: vec4, zero: bool) -> _Seen {
+	let p = vec3((q.x/q.w*0.5+0.5)*f32(WIDTH), (q.y/q.w*0.5+0.5)*f32(HEIGHT), q.z/q.w)
+	return _Seen { place: p, good: _finite(q)&&q.w>0.000001&&q.z>=(zero ? 0.0 : 0.0-q.w)&&q.z<=q.w }
+}
+
+fn _cell(x: f32, most: int) -> int { return int(min(max(x, 0.0), f32(most))) }
+
+// Draws triangles, 9 numbers each. One that crosses the edge of what can be seen is left out: that hides less, never too much.
+fn cover(m: mat4, triangles: [f32], zero, both: bool, depth: [f32]) {
+	let columns: [f32] = array(WIDTH*3, 0.0)
+	for t in 0..len(triangles)/9 {
+		let i = t*9
+		let first = _seen_at(m, triangles[i], triangles[i+1], triangles[i+2], zero)
+		let second = _seen_at(m, triangles[i+3], triangles[i+4], triangles[i+5], zero)
+		let third = _seen_at(m, triangles[i+6], triangles[i+7], triangles[i+8], zero)
+		if first.good&&second.good&&third.good { _triangle(first.place, second.place, third.place, both, columns, depth) }
+	}
+}
+
+fn _triangle(a, second, third: vec3, both: bool, columns, depth: [f32]) {
+	var b = second
+	var c = third
+	let area = (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)
+	if !(area-area==0.0)||abs(area)<0.000001||area<0.0&&!both { return }
+	if area<0.0 {
+		b = third
+		c = second
+	}
+	let z = max(max(a.z, b.z), c.z)+0.0001
+	let x0 = _cell(min(min(a.x, b.x), c.x), WIDTH)
+	let x1 = _up(max(max(a.x, b.x), c.x), WIDTH)
+	let y0 = _cell(min(min(a.y, b.y), c.y), HEIGHT)
+	let y1 = _up(max(max(a.y, b.y), c.y), HEIGHT)
+	// A field is covered if all of its corners are inside of each edge: rows less columns, so the least row and the most column decide.
+	for x in x0..x1 {
+		let p = f32(x)
+		let q = f32(x+1)
+		columns[x*3] = max((b.y-a.y)*(p-a.x), (b.y-a.y)*(q-a.x))
+		columns[x*3+1] = max((c.y-b.y)*(p-b.x), (c.y-b.y)*(q-b.x))
+		columns[x*3+2] = max((a.y-c.y)*(p-c.x), (a.y-c.y)*(q-c.x))
+	}
+	for y in y0..y1 {
+		let p = f32(y)
+		let q = f32(y+1)
+		let r0 = min((b.x-a.x)*(p-a.y), (b.x-a.x)*(q-a.y))
+		let r1 = min((c.x-b.x)*(p-b.y), (c.x-b.x)*(q-b.y))
+		let r2 = min((a.x-c.x)*(p-c.y), (a.x-c.x)*(q-c.y))
+		for x in x0..x1 {
+			if r0-columns[x*3]>=0.0001&&r1-columns[x*3+1]>=0.0001&&r2-columns[x*3+2]>=0.0001 {
+				depth[y*WIDTH+x] = min(depth[y*WIDTH+x], z)
+			}
+		}
+	}
+}
+
+fn _up(x: f32, most: int) -> int {
+	let inside = min(max(x, 0.0), f32(most))
+	let whole = int(inside)
+	return f32(whole)<inside ? whole+1 : whole
+}
+
+// Whether a box is behind what cover() has drawn. false if a part of it is outside of the picture.
+fn hidden(m: mat4, low, high: vec3, zero: bool, depth: [f32]) -> bool {
+	var x0 = f32(WIDTH)
+	var y0 = f32(HEIGHT)
+	var x1: f32 = 0.0
+	var y1: f32 = 0.0
+	var z: f32 = 1.0
+	let box = _box(m, low, high)
+	for c in 0..8 {
+		let end: vec4 = c<4 ? box.near : box.deep
+		let s = _seen(_corner(box, c&3)+end+box.last, zero)
+		let p = s.place
+		if !s.good||!(p.x>=0.0&&p.x<f32(WIDTH)&&p.y>=0.0&&p.y<f32(HEIGHT)) { return false }
+		x0 = min(x0, p.x)
+		y0 = min(y0, p.y)
+		x1 = max(x1, p.x)
+		y1 = max(y1, p.y)
+		z = min(z, p.z)
+	}
+	for y in int(y0)..int(y1)+1 {
+		for x in int(x0)..int(x1)+1 {
+			if z<=depth[y*WIDTH+x] { return false }
+		}
+	}
+	return true
+}
+
+test "a box behind a wall" {
+	let m = mat4(1.0)
+	let depth: [f32] = array(WIDTH*HEIGHT, NOTHING)
+	cover(m, [-1.0, -1.0, 0.5, 1.0, -1.0, 0.5, 1.0, 1.0, 0.5, -1.0, -1.0, 0.5, 1.0, 1.0, 0.5, -1.0, 1.0, 0.5], true, true, depth)
+	let low = vec3(0.2, -0.5, 0.7)
+	assert(hidden(m, low, vec3(0.6, -0.3, 0.8), true, depth))
+	assert(!hidden(m, vec3(0.2, -0.5, 0.4), vec3(0.6, -0.3, 0.8), true, depth))
+	assert(!hidden(m, low, vec3(1.6, -0.3, 0.8), true, depth))
+	assert(!outside(m, low, vec3(0.6, -0.3, 0.8), true)&&outside(m, vec3(1.1, 0.0, 0.0), vec3(1.2, 0.0, 0.0), true))
+	assert(abs(pixels(m, low, vec3(0.6, -0.3, 0.8), 0.01, 200.0, 100.0, true)-1.0)<0.001)
+}
+
+fn _next(s: [u64]) -> long {
+	s[0] ^= s[0]<<13
+	s[0] ^= s[0]>>7
+	s[0] ^= s[0]<<17
+	return long(s[0]>>1)
+}
+
+// The sum is that of the C++ that was in engine/spatial/HomogeneousClip.h, over the same boxes.
+test "boxes out of the picture" {
+	let s: [u64] = [88172645463325252]
+	let h: [u64] = [1469598103934665603]
+	var gone = 0
+	for i in 0..20000 {
+		let m: [f32] = []
+		for _ in 0..16 { push(m, f32(_next(s)%17-8)*0.25) }
+		if i%200==0 { m[i/200%16] = 1.0/0.0 }
+		let c: [f32] = []
+		for _ in 0..3 {
+			let low = f32(_next(s)%65-32)*0.25
+			push(c, low)
+			push(c, low+f32(_next(s)%17)*0.25)
+		}
+		let clip = mat4(vec4(m[0], m[1], m[2], m[3]), vec4(m[4], m[5], m[6], m[7]), vec4(m[8], m[9], m[10], m[11]), vec4(m[12], m[13], m[14], m[15]))
+		for from_zero in [false, true] {
+			let out = outside(clip, vec3(c[0], c[2], c[4]), vec3(c[1], c[3], c[5]), from_zero)
+			if out { gone++ }
+			h[0] = (h[0]^(out ? 1 : 0))*1099511628211
+		}
+	}
+	assert gone>1000
+	assert h[0]==9734924891923729288
+}

@@ -1,0 +1,398 @@
+// What the reader of Collada files needs everywhere: elements by id, numbers in texts, sources (<source> with its accessor), and materials.
+use model_draft
+use xml
+
+struct Source {
+	values: [f32] // count*stride
+	names: [str] // of joints or kinds of movement
+	count: int
+	stride: int
+}
+
+struct File {
+	d: model_draft.Draft
+	host: model_draft.Host
+	root: xml.Element
+	ids: {str: xml.Element}
+	warned: {str: bool}
+	sources: {str: Source}
+	materials: {str: int}
+	plain: int // the material for what has none, or -1
+}
+
+fn open(text: str, host: model_draft.Host) -> File! {
+	let root = xml.read(xml.utf8(text))?
+	if root.name!="COLLADA" { fail($"not a Collada file (root element <{root.name}>)") }
+	let f = File { d: model_draft.draft(), host: host, root: root, ids: {}, warned: {}, sources: {}, materials: {}, plain: -1 }
+	_ids(f, root)
+	return f
+}
+
+fn _ids(f: File, e: xml.Element) {
+	if let id = xml.attribute(e, "id") { if !has(f.ids, id) { f.ids[id] = e } }
+	for c in e.children { _ids(f, c) }
+}
+
+fn warn(f: File, text: str) {
+	if !has(f.warned, text) {
+		f.warned[text] = true
+		f.host.warn(text)
+	}
+}
+
+fn id_of(url: str) -> str {
+	return starts_with(url, "#") ? url[1..] : url
+}
+
+fn find_id(f: File, url: str) -> xml.Element? {
+	let id = id_of(url)
+	if !has(f.ids, id) { return none }
+	return f.ids[id]
+}
+
+fn named(e: xml.Element?, name: str) -> xml.Element? {
+	if let x = e { return x.name==name ? x : none }
+	return none
+}
+
+fn child(e: xml.Element?, name: str) -> xml.Element? {
+	if let x = e { return xml.child(x, name) }
+	return none
+}
+
+fn trimmed(s: str) -> str {
+	var from = 0
+	var end = len(s)
+	while from<end&&_blank(s[from]) { from++ }
+	while end>from&&_blank(s[end-1]) { end-- }
+	return s[from..end]
+}
+
+fn _blank(c: int) -> bool {
+	return c==' '||c=='\t'||c=='\r'||c=='\n'
+}
+
+// The number that a text starts with; `other` if there is none or it is too large.
+fn number(s: str, other: f32) -> f32 {
+	var from = 0
+	while from<len(s)&&model_draft.is_space(s[from]) { from++ }
+	let t = model_draft.text(s, from)
+	if !model_draft.number(t) { return other }
+	let v = f32(t.value)
+	return model_draft.finite(v) ? v : other
+}
+
+// The whole number that a text starts with, or 0; large ones end at 2^40.
+fn whole(s: str) -> long {
+	var i = 0
+	while i<len(s)&&model_draft.is_space(s[i]) { i++ }
+	let negative = i<len(s)&&s[i]=='-'
+	if i<len(s)&&(s[i]=='-'||s[i]=='+') { i++ }
+	var v = long(0)
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+		v = min(v*10+(s[i]-'0'), 1099511627776)
+		i++
+	}
+	return negative ? -v : v
+}
+
+// All numbers of a text; what is none is 0, and `bad` gets one item for each.
+fn numbers(s: str, bad: [bool]) -> [f32] {
+	let out: [f32] = []
+	let t = model_draft.text(s, 0)
+	while true {
+		while t.at<len(s)&&_blank(s[t.at]) { t.at++ }
+		if t.at>=len(s) { break }
+		if s[t.at]=='+' { t.at++ }
+		let known = model_draft.number(t)
+		let v = known ? f32(t.value) : f32(0.0)
+		if known&&model_draft.finite(v) {
+			push(out, v)
+		} else {
+			push(out, 0.0)
+			push(bad, true)
+		}
+		while t.at<len(s)&&!_blank(s[t.at]) { t.at++ }
+	}
+	return out
+}
+
+fn _digits(s: str, from, end: int) -> int {
+	var i = from
+	let negative = s[i]=='-'
+	if negative { i++ }
+	if i==end { return 0 }
+	var v = long(0)
+	while i<end {
+		if s[i]<'0'||s[i]>'9'||v>2147483648 { return 0 }
+		v = v*10+(s[i]-'0')
+		i++
+	}
+	if negative { v = -v }
+	return v>2147483647||v<-2147483648 ? 0 : int(v)
+}
+
+// All whole numbers of a text; what is none is 0.
+fn wholes(s: str, out: [int]) {
+	var i = 0
+	while true {
+		while i<len(s)&&_blank(s[i]) { i++ }
+		if i>=len(s) { break }
+		var from = i
+		while i<len(s)&&!_blank(s[i]) { i++ }
+		if s[from]=='+' { from++ }
+		push(out, from<i ? _digits(s, from, i) : 0)
+	}
+}
+
+// Sources
+
+fn at(s: Source, i, k: int) -> f32 {
+	return i<s.count&&k<s.stride ? s.values[i*s.stride+k] : 0.0
+}
+
+fn _array(e: xml.Element) -> xml.Element? {
+	for kind in ["float_array", "Name_array", "IDREF_array", "int_array", "bool_array", "SIDREF_array"] {
+		if let a = xml.child(e, kind) { return a }
+	}
+	return none
+}
+
+fn source(f: File, url: str) -> Source! {
+	let id = id_of(url)
+	if has(f.sources, id) { return f.sources[id] }
+	if let e = named(find_id(f, id), "source") {
+		if let a = _array(e) {
+			let s = _source(f, id, a, child(xml.child(e, "technique_common"), "accessor"))?
+			f.sources[id] = s
+			return s
+		}
+		fail($"source '{id}' without a data array")
+	}
+	fail($"source '{id}' not found")
+}
+
+fn _source(f: File, id: str, a: xml.Element, accessor: xml.Element?) -> Source! {
+	let named = a.name=="Name_array"||a.name=="IDREF_array"||a.name=="SIDREF_array"
+	let words = named||a.name=="bool_array" ? model_draft.words(a.text) : []
+	var values: [f32] = []
+	if a.name=="bool_array" {
+		for w in words { push(values, w=="true"||w=="1" ? 1.0 : 0.0) }
+	} else if !named {
+		let bad: [bool] = []
+		values = numbers(a.text, bad)
+		if len(bad)>0 { warn(f, $"source '{id}': non-numeric values read as 0") }
+	}
+	let total = named ? len(words) : len(values)
+	var count = long(total)
+	var offset = long(0)
+	var stride = long(1)
+	if let x = accessor {
+		count = whole(xml.value(x, "count", "0"))
+		offset = whole(xml.value(x, "offset", "0"))
+		stride = whole(xml.value(x, "stride", "1"))
+		if stride<1||stride>64 { fail($"source '{id}': bad accessor stride") }
+		if offset<0||offset>total||count<0||count>(total-offset)/stride {
+			warn(f, $"source '{id}': accessor larger than its array; clamped")
+			if offset<0||offset>total {
+				offset = 0
+				count = 0
+			} else {
+				count = (total-offset)/stride
+			}
+		}
+	}
+	let from = int(offset)
+	let end = from+int(count*stride)
+	return Source { values: named ? [] : values[from..end], names: named ? words[from..end] : [], count: int(count), stride: int(stride) }
+}
+
+// Materials
+
+struct _Colour {
+	known: bool
+	colour: vec4
+	picture: str
+}
+
+fn _colour(e: xml.Element?) -> _Colour {
+	let out = _Colour { known: false, colour: vec4(1.0), picture: "" }
+	if let c = child(e, "color") {
+		let v = numbers(c.text, [])
+		if len(v)>=3 {
+			out.known = true
+			out.colour = vec4(vec3_at(v, 0), 1.0)
+			if len(v)>3 { out.colour.w = v[3] }
+		}
+	}
+	if let t = child(e, "texture") {
+		out.known = true
+		out.picture = xml.value(t, "texture", "")
+	}
+	return out
+}
+
+fn vec3_at(v: [f32], i: int) -> vec3 {
+	let x: f32 = v[i]
+	let y: f32 = v[i+1]
+	let z: f32 = v[i+2]
+	return vec3(x, y, z)
+}
+
+fn _float(e: xml.Element?, other: f32) -> f32 {
+	if let v = child(e, "float") { return number(v.text, other) }
+	return other
+}
+
+fn _parameters(e: xml.Element, depth: int, to: {str: xml.Element}) {
+	if depth>8 { return }
+	for c in e.children {
+		if c.name=="newparam" { to[xml.value(c, "sid", "")] = c }
+		if c.name=="profile_COMMON"||c.name=="technique" { _parameters(c, depth+1, to) }
+	}
+}
+
+// The id of the picture behind a name: a sampler names a surface, that names the picture. Or it is the id already.
+fn _image_id(effect: xml.Element, name: str) -> str {
+	let known: {str: xml.Element} = {}
+	_parameters(effect, 0, known)
+	var id = name
+	for hop in 0..4 {
+		if !has(known, id) { return id }
+		let p = known[id]
+		if let sampler = xml.child(p, "sampler2D") {
+			if let s = xml.child(sampler, "source") {
+				id = trimmed(s.text)
+				continue
+			}
+			if let i = xml.child(sampler, "instance_image") { return id_of(xml.value(i, "url", "")) }
+		}
+		if let init = child(xml.child(p, "surface"), "init_from") { return trimmed(init.text) }
+		return id
+	}
+	return id
+}
+
+fn _picture(f: File, effect: xml.Element, name: str) -> int {
+	let id = _image_id(effect, name)
+	if let image = named(find_id(f, id), "image") {
+		if let init = xml.child(image, "init_from") {
+			var file = init.text
+			if let inner = xml.child(init, "ref") { file = inner.text }
+			file = model_draft.decoded(trimmed(file))
+			if starts_with(file, "file:///") { file = file[8..] } else if starts_with(file, "file://") { file = file[7..] }
+			if starts_with(file, "./") { file = file[2..] }
+			return file=="" ? -1 : f.host.picture(file, false)
+		}
+		warn(f, $"image '{id}' has no init_from (embedded images are not supported)")
+	} else {
+		warn(f, $"texture '{name}': image not found")
+	}
+	return -1
+}
+
+fn _look(technique: xml.Element) -> xml.Element? {
+	for kind in ["phong", "blinn", "lambert", "constant"] { if let l = xml.child(technique, kind) { return l } }
+	return none
+}
+
+fn _light(f: File, effect, look: xml.Element, m: model_draft.Material) {
+	let glow = _colour(xml.child(look, "emission"))
+	if look.name=="constant" {
+		m.unlit = true
+		if glow.known&&glow.picture=="" { m.colour = glow.colour }
+	} else if glow.picture!="" {
+		m.glow_picture = _picture(f, effect, glow.picture)
+		if m.glow_picture>=0 { m.glow = vec3(1.0) }
+	} else if glow.known {
+		m.glow = glow.colour.xyz
+	}
+}
+
+fn _paint(f: File, effect, look: xml.Element, m: model_draft.Material) {
+	let diffuse = _colour(xml.child(look, "diffuse"))
+	if diffuse.known { m.colour = diffuse.colour }
+	if diffuse.picture!="" {
+		m.picture = _picture(f, effect, diffuse.picture)
+		if m.picture>=0 { m.colour = vec4(1.0) }
+	}
+	_light(f, effect, look, m)
+	if look.name=="lambert" {
+		m.rough = 0.9
+	} else if let s = xml.child(look, "shininess") {
+		let shine = _float(s, 20.0)
+		m.rough = model_draft.roughness(shine>0.0&&shine<=1.0 ? shine*128.0 : shine) // some write 0 to 1
+	}
+	let part = _float(xml.child(look, "transparency"), 1.0)
+	var alpha = part
+	if let t = xml.child(look, "transparent") {
+		let c = _colour(t)
+		let light = 0.2126*c.colour.x+0.7152*c.colour.y+0.0722*c.colour.z
+		if c.picture!="" {
+			alpha = 1.0
+			if c.picture==diffuse.picture {
+				m.alpha = model_draft.Alpha.Blend
+			} else {
+				warn(f, $"material '{m.name}': separate transparency texture ignored (put alpha into the diffuse texture)")
+			}
+		} else {
+			alpha = match xml.value(t, "opaque", "A_ONE") {
+				"RGB_ZERO" => 1.0-light*part
+				"A_ZERO" => 1.0-c.colour.w*part
+				"RGB_ONE" => light*part
+				_ => c.colour.w*part
+			}
+		}
+	}
+	if alpha<0.01 { alpha = 1.0 } // some write 0 for what one cannot see through
+	m.colour.w *= min(max(alpha, 0.0), 1.0)
+	if m.colour.w<0.999 { m.alpha = model_draft.Alpha.Blend }
+}
+
+fn _effect(f: File, effect: xml.Element, m: model_draft.Material) {
+	if let profile = xml.child(effect, "profile_COMMON") {
+		if let technique = xml.child(profile, "technique") {
+			if let look = _look(technique) { _paint(f, effect, look, m) } else { warn(f, $"material '{m.name}': unknown shading technique") }
+		}
+	} else {
+		warn(f, $"material '{m.name}': only profile_COMMON effects are supported")
+	}
+	if let both = xml.below(effect, "double_sided") { m.both_sides = trimmed(both.text)=="1"||trimmed(both.text)=="true" }
+	if let bump = xml.below(effect, "bump") {
+		if let t = xml.child(bump, "texture") { m.normals = _picture(f, effect, xml.value(t, "texture", "")) }
+	}
+}
+
+fn plain(f: File) -> int {
+	if f.plain<0 {
+		f.plain = len(f.d.materials)
+		push(f.d.materials, model_draft.material("default"))
+	}
+	return f.plain
+}
+
+fn material(f: File, id: str) -> int {
+	if has(f.materials, id) { return f.materials[id] }
+	if let e = named(find_id(f, id), "material") {
+		let m = model_draft.material(xml.value(e, "name", id))
+		var url = ""
+		if let i = xml.child(e, "instance_effect") { url = xml.value(i, "url", "") }
+		if let effect = named(find_id(f, url), "effect") { _effect(f, effect, m) } else { warn(f, $"material '{m.name}': effect not found") }
+		f.materials[id] = len(f.d.materials)
+		push(f.d.materials, m)
+	} else {
+		warn(f, $"material '{id}' not found")
+		f.materials[id] = plain(f)
+	}
+	return f.materials[id]
+}
+
+test "numbers" {
+	let bad: [bool] = []
+	let v = numbers(" 1 +2.5\n-3e1 x 1e99 ", bad)
+	assert len(v)==5&&v[1]==2.5&&v[2]==-30.0&&v[3]==0.0&&len(bad)==2
+	let w: [int] = []
+	wholes("1 -2 +3 4x 9999999999 -2147483648 +", w)
+	assert len(w)==7&&w[1]==-2&&w[2]==3&&w[3]==0&&w[4]==0&&w[5]==-2147483648&&w[6]==0
+	assert whole(" 12px")==12&&whole("-3")==-3&&whole("x")==0&&model_draft.decoded("a%20b%2")=="a b%2"
+}

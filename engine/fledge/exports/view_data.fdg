@@ -1,0 +1,63 @@
+// Calls for the descriptions of the view: the looks of the ground and of the marks on it, kinds of shores, the water of a map and its planets
+// (engine/view/fledge/DocumentRows.h). A document comes as JsonRows of engine/data/Json.h.
+use game_data
+use game_rows
+use mark_look
+use planet_file
+use shore_types
+use terrain_look
+use view_ground
+
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_look_kind_name) fn kind_name(kind: int) -> str = terrain_look.kind_name(kind)
+@export(nemi_fdg_look_cell_kind) fn cell_kind(flags: int, dug: bool) -> int = view_ground.kind(flags, dug)
+
+@export(nemi_fdg_look_terrain) fn terrain(
+	to: [terrain_look.TerrainRow], kinds: [terrain_look.GroundKind], layers: [terrain_look.GroundLayer], known: [str], texts: [u8], spots: [game_data.TextSpot], tell: fn(str)
+) -> [str] = terrain_look.read(to, kinds, layers, known, _rows_of(texts, spots), tell)
+
+@export(nemi_fdg_look_materials) fn materials(texts: [u8], spots: [game_data.TextSpot], w, h: int, to: [u8]) {
+	terrain_look.materials(_rows_of(texts, spots), w, h, to)
+}
+
+// `tell`: 0 the colours of players begin anew, 1 the next of them, 2 the colour of a room.
+@export(nemi_fdg_look_marks) fn marks(
+	to: [mark_look.MarkRow], kinds: [mark_look.DigKind], letters: str, known: [str], texts: [u8], spots: [game_data.TextSpot], fixed: bool, tell: fn(int, str, f32, f32, f32)
+) -> [str] {
+	return mark_look.read(to, kinds, letters, known, _rows_of(texts, spots), fixed, (what, name, c) => tell(what, name, c.r, c.g, c.b))
+}
+
+// The metres of a cell and the count of the kinds, then these one after another (shore_types.fdg).
+@export(nemi_fdg_shore_types) fn types(texts: [u8], spots: [game_data.TextSpot], tell: fn(str)) -> [f32]! {
+	let library = shore_types.library(_rows_of(texts, spots))?
+	let row = [library.cell, f32(len(library.list))]
+	for t in library.list { shore_types.put(t, row, tell) }
+	return row
+}
+
+@export(nemi_fdg_shore_type_said) fn type_said(row: [f32], texts: [str]) -> str = shore_types.said_of(row, texts)
+
+@export(nemi_fdg_water_network) fn network(texts: [u8], spots: [game_data.TextSpot], types: [str], tell: fn(str)) -> [f64]! {
+	return shore_types.network(_rows_of(texts, spots), types, tell)
+}
+
+@export(nemi_fdg_water_network_said) fn network_said(row: [f64], texts: [str]) -> str = shore_types.network_said(row, texts)
+
+// `name` gets the ids of the bodies, `warn` what is wrong; the body where a game begins goes to start[0].
+@export(nemi_fdg_planet_bodies) fn planet_bodies(texts: [u8], spots: [game_data.TextSpot], start: [int], name, warn: fn(str)) -> [planet_file.PlanetRow]! {
+	let d = _rows_of(texts, spots)
+	let ids: [str] = []
+	let all = planet_file.bodies(d, s => push(ids, s), warn)?
+	for id in ids { name(id) }
+	start[0] = planet_file.start(d, all, ids)
+	return all
+}
+
+@export(nemi_fdg_planet_file_ground) fn planet_ground(texts: [u8], spots: [game_data.TextSpot], ground, size: int, kinds, corners: [i16], cells: [u8]) -> bool! {
+	return planet_file.ground(_rows_of(texts, spots), ground, size, kinds, corners, cells)
+}
+
+@export(nemi_fdg_planet_detail_fault) fn detail_fault(bytes: long, size, scale: int) -> str = planet_file.detail_fault(bytes, size, scale)
+
+@export(nemi_fdg_planet_heights) fn heights(from, to: [u8]) { planet_file.copy_heights(from, to) }

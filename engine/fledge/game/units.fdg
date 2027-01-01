@@ -1,0 +1,1836 @@
+use game/ability_data
+use game/arsenal
+use game/avoidance
+use game/clones
+use game/colliders
+use game/combat
+use game/components
+use game/deformation_collision
+use game/dense_buckets
+use game/direct_control
+use game/driving
+use game/dungeon
+use game/effects
+use game/events
+use game/field_ops
+use game/flow_field
+use game/fog_memory
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/lanes
+use game/map_grid
+use game/mech
+use game/mech_crowd
+use game/mech_economy
+use game/mech_groups
+use game/mech_units
+use game/mech_world
+use game/num
+use game/originals
+use game/outside
+use game/pairs
+use game/path_request_queue
+use game/planets
+use game/pools
+use game/settlers
+use game/simulation
+use game/skill_objects
+use game/skills
+use game/surface
+use game/traffic
+use game/vec
+
+// Units.cpp kDir32. Cosine is the same Q16 table a quarter turn ahead,
+// including float matches. No transient nested arrays per candidate.
+let _DIR_Z: [int] = [
+	0, 12785, 25080, 36410, 46341, 54491, 60547, 64277,
+	65536, 64277, 60547, 54491, 46341, 36410, 25080, 12785,
+	0, -12785, -25080, -36410, -46341, -54491, -60547, -64277,
+	-65536, -64277, -60547, -54491, -46341, -36410, -25080, -12785
+]
+
+struct Wait {
+	seq: long
+	e: pools.Entity
+}
+
+value struct Push {
+	e: pools.Entity
+	d: vec.V3
+}
+
+struct Collect {
+	b: game_core.PathBatch
+}
+
+fn dir32(k: int) -> vec.V3 {
+	return vec.V3 { x: num.from_steps(_DIR_Z[((k&31)+8)&31]), y: num.zero(), z: num.from_steps(_DIR_Z[k&31]) }
+}
+
+// Orders that only steer their own unit: nothing in runOrder's branches for them writes the grid, reads the path of
+// any unit or spawns, kills or scripts anything, so their searches may wait for flushPaths.
+fn paths_may_wait(t: components.OrderType) -> bool {
+	return t==components.OrderType.Move||t==components.OrderType.Attack||t==components.OrderType.AttackMove||t==components.OrderType.Patrol
+}
+
+fn _step(g: game.Game, arrive: [bool], e: pools.Entity, m: components.Mobile, t: game_data.UnitType, rules: game_data.Rules, tr: int, o: pools.Entity) {
+	if arrive[0]||o==e {
+		return
+	}
+	let om = pools.find(g.mobile, o)
+	if om==none||pairs.the(om).moving||pairs.the(om).flow_arrived!=m.flow_goal_cell {
+		return
+	}
+	let touch = t.radius+rules.types[g.unit.data[pools.row(g.unit, o)].type_].radius+num.ratio(3, 10)
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, o)].pos, g.transform.data[tr].pos)<=touch {
+		arrive[0] = true
+	}
+}
+
+// Units following flow fields: new waypoints when the last one was reached, and every 10 ticks (staggered by
+// entity index). Field references (LRU) are counted here. Deterministic: ECS order, fields are pure functions.
+fn sys_flow_fields(g: game.Game) {
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let g_ = gs.grid
+	if !game_data.enabled(rules.movement.flow) {
+		return
+	}
+	map_grid.flow_reset_refs(g_)
+	let tick = g.tick
+	let settled: {int: int} = {}
+	// goal cell -> units that arrived there (ordered map: deterministic)
+	for i in 0..len(g.mobile.owner) {
+		if i>=len(g.mobile.owner) { break }
+		let m = pools.at(g.mobile, i)
+		if m.flow_arrived>=0 {
+			settled[m.flow_arrived] = get(settled, m.flow_arrived, 0)+1
+		}
+	}
+	for i in 0..len(g.mobile.owner) {
+		if i>=len(g.mobile.owner) { break }
+		let e = g.mobile.owner[i]
+		let m = pools.at(g.mobile, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		// followers that fell back to their own path (stuck) still settle with the crowd
+		if m.flow_goal_cell<0||m.flow_arrived>=0||(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))!=0 {
+			continue
+		}
+		if !m.moving {
+			// stopped on the way (end of its path near the goal): settled; far away: no longer part of it
+			if helpers.dist2_d(g.transform.data[tr].pos, m.goal)<=num.times(m.flow_area, 2)+num.of(2) {
+				m.flow_arrived = m.flow_goal_cell
+				settled[m.flow_goal_cell] = get(settled, m.flow_goal_cell, 0)+1
+			} else {
+				m.flow_goal_cell = -1
+			}
+			continue
+		}
+		let t = rules.types[g.unit.data[u].type_]
+		// arrival: in the goal radius, or touching a unit that already arrived at the same goal (within twice the
+		// radius): it stops, and the crowd settles from the goal outward instead of pushing into the ones in front
+		let dg = helpers.dist2_d(g.transform.data[tr].pos, m.goal)
+		let arrive: [bool] = [m.goal_radius>num.zero()&&dg<=m.goal_radius]
+		// inside the compact disc of the crowd (~ the goal area) touching settles at once; farther out only a unit
+		// that can't get on (slowed down: stuck time) settles, so the crowd fills the area around the goal instead
+		// of growing a tail along the approach
+		// the settled disc grows with the units that settled: radius of k packed bodies ~ 0.53 * diameter * sqrt(k)
+		let it = m.flow_goal_cell
+		let k = !has(settled, it) ? 0 : settled[it]
+		let disc = (num.times(t.radius, 2)+num.ratio(1, 10))*num.ratio(53, 100)*num.root(num.of(k+1))
+		// stuck, or circling the crowd for 20 s without finding a gap: settle wherever it touches it
+		let base = num.part(num.times(disc, 13), 10)+num.of(2)
+		if dg<=num.times(m.flow_area, 2)+num.of(2) {
+			if m.flow_near<65535 {
+				m.flow_near += 1
+			}
+		} else {
+			m.flow_near = 0
+		}
+		// nobody settled yet (the goal point itself is taken / blocked): the first unit hovering in the goal area settles
+		if k==0&&dg<=m.flow_area&&m.flow_near>(2*outside.simulation_tick_rate(g)&4294967295) {
+			arrive[0] = true
+		}
+		let late = m.stuck>num.ratio(1, 2)||m.flow_near>(20*outside.simulation_tick_rate(g)&4294967295)
+		let limit = late ? num.most(base, num.times(m.flow_area, 2)+num.of(2)) : base
+		if !arrive[0]&&m.goal_radius>num.zero()&&dg<=limit {
+			map_grid.query(g, gs.hash_, g.transform.data[tr].pos, t.radius+num.of(2), p1 => _step(g, arrive, e, m, t, rules, tr, p1))
+		}
+		if arrive[0] {
+			m.moving = false
+			pairs.clear(m.path)
+			m.path_pos = 0
+			m.flow = false
+			m.flow_arrived = m.flow_goal_cell
+			settled[m.flow_goal_cell] = get(settled, m.flow_goal_cell, 0)+1
+			continue
+		}
+		if !m.flow {
+			continue
+		}
+		let fi = flow_field.flow_find(g_, map_grid.cell_of(g_, m.goal), m.flow_radius, t.path_layer, flow_field.flow_hier_for(g_, map_grid.cell_of(g_, m.goal)) ? 0 : map_grid.clearance_for(t.radius))
+		if fi<0 {
+			m.flow = false
+			continue
+		}
+		// evicted: plain path from here
+		map_grid.flow_ref(g_, fi, tick)
+		if len(m.path)>=2&&m.path_pos==0&&(tick+e.index)%10!=0 {
+			continue
+		}
+		if (tick+e.index)%200==0&&m.flow_stuck!=0 {
+			m.flow_stuck -= 1
+		}
+		// forgive old stuck events slowly
+		let arrived: [bool] = [false]
+		let wp: [vec.V3] = []
+		if !flow_field.flow_steer(g_, fi, g.transform.data[tr].pos, m.goal, wp, arrived) {
+			// off the field (pushed into a pocket): A* from here
+			m.flow = false
+			request_unit_path(g, gs, rules, m, t, g.transform.data[tr].pos, 40000, map_grid.clearance_for(t.radius), false, 0)
+			m.moving = len(m.path)>0||m.path_wait!=0
+			continue
+		}
+		m.path = wp[..]
+		if arrived[0]||len(wp)==0 {
+			m.path = [m.goal][..]
+		} else {
+			push(m.path, m.goal)
+		}
+		m.path_pos = 0
+	}
+	flow_field.flow_housekeeping(g_)
+}
+
+fn request_unit_path(g: game.Game, gs: game_state.GameState, rules: game_data.Rules, m: components.Mobile, t: game_data.UnitType, from: vec.V3, max_nodes: int, clearance: int, soft: bool, priority: int) {
+	m.path_pos = 0
+	if !rules.movement.async_paths {
+		map_grid.find_path(gs.grid, from, m.goal, t.path_layer, m.path, max_nodes, clearance, soft)
+		return
+	}
+	pairs.clear(m.path)
+	if m.path_wait==0 {
+		// a new request; an order while waiting keeps its place (and age) in the queue
+		gs.path_seq += 1
+		m.path_wait = gs.path_seq
+		if m.path_wait==0 {
+			gs.path_seq += 1
+			m.path_wait = gs.path_seq
+		}
+		// wrapped: 0 means none
+		m.path_wait_tick = g.tick
+		m.path_wait_priority = priority
+	} else {
+		m.path_wait_priority = max(m.path_wait_priority, priority)
+	}
+	m.path_wait_nodes = max_nodes
+	m.path_wait_clear = min(max(clearance, 0), 255)
+	m.path_wait_soft = soft ? 1 : 0
+}
+
+fn find_nearest_resource(g: game.Game, owner: int, p: vec.V3, res: int, max_dist: num.Num) -> pools.Entity {
+	var best = pools.nobody()
+	var best_d = num.zero()
+	for i in 0..len(g.resource_stock.owner) {
+		if i>=len(g.resource_stock.owner) { break }
+		let e = g.resource_stock.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.resource_stock.data[i].res!=res||!g.resource_stock.data[i].infinite&&g.resource_stock.data[i].amount<=num.zero()||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		if pairs.the(g.core.rules).types[g.unit.data[u].type_].owner_only&&g.owner.data[o].player!=owner {
+			continue
+		}
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		let d = helpers.dist2_d(p, g.transform.data[t].pos)
+		if d>max_dist {
+			continue
+		}
+		if best.index==4294967295||d<best_d {
+			best = e
+			best_d = d
+		}
+	}
+	return best
+}
+
+fn find_nearest_dropoff(g: game.Game, owner: int, p: vec.V3, res: int) -> pools.Entity {
+	var best = pools.nobody()
+	var best_d = num.zero()
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=owner||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		if (pairs.the(g.core.rules).types[g.unit.data[i].type_].dropoff_mask&(1<<res&4294967295))==0 {
+			continue
+		}
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		let d = helpers.dist2_d(p, g.transform.data[t].pos)
+		if best.index==4294967295||d<best_d {
+			best = e
+			best_d = d
+		}
+	}
+	return best
+}
+
+fn run_build(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let m = pools.find(g.mobile, e)
+	if o.state==0 {
+		if o.target_.index!=4294967295 {
+			o.state = 2
+			return false
+		}
+		// helping an existing construction
+		if o.param<0 {
+			return true
+		}
+		let bt = pairs.the(g.core.rules).types[o.param]
+		move_to(g, e, o.point, bt.radius+t.radius+num.ratio(5, 10))
+		o.state = 1
+		return false
+	}
+	if o.state==1 {
+		let bt = pairs.the(g.core.rules).types[o.param]
+		let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, o.point)-bt.radius-t.radius
+		if d>num.one()&&m!=none&&pairs.the(m).moving {
+			return false
+		}
+		if d>num.of(2) {
+			o.state = 0
+			return m!=none&&!pairs.the(m).moving&&d>num.of(4)
+		}
+		stop_moving(g, e)
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		if !game_core.can_place(g, owner, o.param, o.point, e, []) {
+			return true
+		}
+		if pairs.the(g.core.rules).cost_model==game_data.CostModel.Upfront&&!game_core.pay(g, owner, settlers.upfront_cost(g, bt.cost), num.zero(), true) {
+			return true
+		}
+		// goods are delivered later
+		let mode = t.build_mode
+		let s = game_core.place_structure(g, owner, o.param, o.point, e, false)
+		// invalidates references
+		if mode==game_data.BuildMode.Morph {
+			let bu = pools.row(g.unit, e)
+			g.unit.data[bu].hp = num.zero()
+			g.unit.data[bu].flags = g.unit.data[bu].flags|components.UNIT_SILENT
+			return true
+		}
+		if mode==game_data.BuildMode.Warp {
+			// step aside and carry on
+			let f = pools.row(g.footprint, s)
+			let tr = pools.row(g.transform, e)
+			let cx: [int] = [0]
+			let cy: [int] = [0]
+			map_grid.cell_xy(game_core.state(g).grid, g.transform.data[tr].pos, cx, cy)
+			if cx[0]>=g.footprint.data[f].x&&cx[0]<g.footprint.data[f].x+g.footprint.data[f].w&&cy[0]>=g.footprint.data[f].y&&cy[0]<g.footprint.data[f].y+g.footprint.data[f].h {
+				g.transform.data[tr].pos = game_core.free_spot_near(g, s, t.path_layer, [])
+			}
+			return true
+		}
+		o.target_ = s
+		o.state = 2
+		let f = pools.row(g.footprint, s)
+		let tr = pools.row(g.transform, e)
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(game_core.state(g).grid, g.transform.data[tr].pos, cx, cy)
+		if cx[0]>=g.footprint.data[f].x&&cx[0]<g.footprint.data[f].x+g.footprint.data[f].w&&cy[0]>=g.footprint.data[f].y&&cy[0]<g.footprint.data[f].y+g.footprint.data[f].h {
+			g.transform.data[tr].pos = game_core.free_spot_near(g, s, t.path_layer, [])
+		}
+		return false
+	}
+	// state 2: building (progress is applied by sysConstruction)
+	if !pools.alive(g.living, o.target_)||!pools.has(g.construction, o.target_) {
+		return true
+	}
+	if game_core.contact_distance(g, e, o.target_)>num.ratio(8, 10) {
+		if m!=none&&!pairs.the(m).moving {
+			move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_].radius+t.radius+num.ratio(3, 10))
+		}
+	} else if m!=none&&pairs.the(m).moving {
+		stop_moving(g, e)
+	}
+	return false
+}
+
+fn _gather_def(g: game.Game, t: game_data.UnitType, res: int) -> game_data.GatherDef? {
+	for g_ in t.gathers {
+		if g_.res==res {
+			return g_
+		}
+	}
+	return none
+}
+
+fn run_gather(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let cargo = pools.row(g.cargo, e)
+	if cargo<0 {
+		return true
+	}
+	if o.param==components.GATHER_ONCE_PARAM&&!(o.target_.index!=4294967295) {
+		return true
+	}
+	// ---------- resource field (ore / spice): harvest cell by cell until full
+	if !(o.target_.index!=4294967295) {
+		let gs = game_core.state(g)
+		let tp = g.transform.data[pools.row(g.transform, e)].pos
+		var res = o.param
+		if o.state==0 {
+			let cell: [vec.V3] = [vec.new_v3()]
+			let from = num.steps(o.point.x)!=0||num.steps(o.point.z)!=0 ? o.point : tp
+			// any field resource this unit can carry when res < 0
+			var found = false
+			if res>=0 {
+				found = game_core.find_nearest_field_cell(g, from, res, cell, 24).index!=4294967295
+			} else {
+				for g_ in t.gathers {
+					if !found&&pairs.the(g.core.rules).resources[g_.res].field&&game_core.find_nearest_field_cell(g, from, g_.res, cell, 24).index!=4294967295 {
+						found = true
+						res = g_.res
+					}
+				}
+			}
+			if !found||_gather_def(g, t, res)==none {
+				// field exhausted: bring home what we have
+				if g.cargo.data[cargo].amount>num.zero() {
+					let r = components.new_order()
+					r.type_ = components.OrderType.Return
+					components.become_order(o, r)
+					return false
+				}
+				return true
+			}
+			o.param = res
+			o.point2 = cell[0]
+			move_to(g, e, cell[0], num.ratio(3, 10))
+			o.state = 1
+			return false
+		}
+		let gd = _gather_def(g, t, res)
+		if gd==none {
+			return true
+		}
+		if o.state==1 {
+			let m = pools.find(g.mobile, e)
+			if helpers.dist2_d(tp, o.point2)<=num.ratio(5, 10) {
+				stop_moving(g, e)
+				o.state = 2
+			} else if m!=none&&!pairs.the(m).moving {
+				o.point = o.point2
+				o.state = 0
+			}
+			return false
+		}
+		// state 2: harvesting the current cell
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(gs.grid, o.point2, cx, cy)
+		if !map_grid.inside(gs.grid, cx[0], cy[0]) {
+			return true
+		}
+		let ci = map_grid.index(gs.grid, cx[0], cy[0])
+		if g.cargo.data[cargo].res!=res {
+			g.cargo.data[cargo].amount = num.zero()
+			g.cargo.data[cargo].res = res
+		}
+		if gs.grid.field_res[ci]!=res||gs.grid.field_amt[ci]<=num.zero()||gs.grid.field_amt[ci]<num.one()&&g.cargo.data[cargo].amount<num.part(pairs.the(gd).carry, 2) {
+			o.point = o.point2
+			o.state = 0
+			// next cell around here
+			return false
+		}
+		let rate = pairs.the(gd).carry/num.most(pairs.the(gd).time, num.ratio(1, 10))*game_core.stat(g, e, game_data.Stat.GatherRate)
+		let take = num.least(num.least(rate*g.dt, pairs.the(gd).carry-g.cargo.data[cargo].amount), gs.grid.field_amt[ci])
+		gs.grid.field_amt[ci] -= take
+		g.cargo.data[cargo].amount += take
+		g.cargo.data[cargo].field = true
+		g.cargo.data[cargo].last_pos = o.point2
+		gs.fields_dirty = true
+		if g.cargo.data[cargo].amount>=pairs.the(gd).carry {
+			let r = components.new_order()
+			r.type_ = components.OrderType.Return
+			components.become_order(o, r)
+		}
+		return false
+	}
+	// ---------- resource node (mine, tree, geyser, farm, wreck)
+	let once = o.param==components.GATHER_ONCE_PARAM
+	var rs0 = pools.alive(g.living, o.target_) ? pools.row(g.resource_stock, o.target_) : -1
+	if rs0<0 {
+		if once {
+			return true
+		}
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		let res = g.cargo.data[cargo].res
+		let n = res>=0 ? find_nearest_resource(g, owner, g.cargo.data[cargo].last_pos, res, num.of(14)) : pools.nobody()
+		if !(n.index!=4294967295) {
+			return true
+		}
+		o.target_ = n
+		rs0 = pools.row(g.resource_stock, n)
+		o.state = 0
+	}
+	let nt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_]
+	let gd = _gather_def(g, t, g.resource_stock.data[rs0].res)
+	if gd==none||nt.owner_only&&g.owner.data[pools.row(g.owner, o.target_)].player!=g.owner.data[pools.row(g.owner, e)].player||pools.has(g.construction, o.target_) {
+		return true
+	}
+	if o.state==0 {
+		move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, nt.radius+t.radius+num.ratio(4, 10))
+		o.state = 1
+	}
+	if o.state==1 {
+		let m = pools.find(g.mobile, e)
+		let cd = game_core.contact_distance(g, e, o.target_)
+		// limited nodes (one worker per patch): a worker that can't get to the patch because others stand there
+		// waits close by instead of asking for a new path every tick
+		let queued = nt.max_gatherers>0&&cd<=num.of(2)&&m!=none&&!pairs.the(m).moving
+		if cd<=num.ratio(6, 10)||queued {
+			let full = nt.max_gatherers>0&&originals.gatherers_at(g, o.target_)>=nt.max_gatherers
+			if !full&&cd>num.ratio(6, 10) {
+				// free but out of reach: walk up again now and then
+				if (g.tick+e.index)%20==0 {
+					o.state = 0
+				}
+				return false
+			}
+			if full {
+				if once {
+					return false
+				}
+				// exact lease: never switch to an unreserved node
+				if (g.tick+e.index)%8!=0 {
+					return false
+				}
+				// wait; look for another node a few times a second
+				// node full (e.g. 5 inside, or one at a time): try a free node close by, else wait
+				let at = g.transform.data[pools.row(g.transform, e)].pos
+				let owner = g.owner.data[pools.row(g.owner, e)].player
+				var alt = pools.nobody()
+				var bd = num.of(7)
+				let nres = g.resource_stock.data[rs0].res
+				for i in 0..len(g.resource_stock.owner) {
+					if i>=len(g.resource_stock.owner) { break }
+					let n = g.resource_stock.owner[i]
+					let nu = pools.row_at(g.unit, n.index)
+					if nu<0 { continue }
+					let ntr = pools.row_at(g.transform, n.index)
+					if ntr<0 { continue }
+					if n==o.target_||g.resource_stock.data[i].res!=nres||g.unit.data[nu].hp<=num.zero() {
+						continue
+					}
+					let at2 = pairs.the(g.core.rules).types[g.unit.data[nu].type_]
+					if at2.owner_only&&g.owner.data[pools.row(g.owner, n)].player!=owner {
+						continue
+					}
+					if at2.max_gatherers>0&&originals.gatherers_at(g, n)>=at2.max_gatherers {
+						continue
+					}
+					let d = helpers.dist2_d(g.transform.data[ntr].pos, at)
+					if d<bd {
+						bd = d
+						alt = n
+					}
+				}
+				if alt.index!=4294967295 {
+					o.target_ = alt
+					o.state = 0
+				}
+				return false
+			}
+			stop_moving(g, e)
+			o.state = 2
+			o.timer = pairs.the(gd).time/num.most(game_core.stat(g, e, game_data.Stat.GatherRate), num.ratio(1, 10))
+			// The capacity check above seeded the pool before this worker changed state.
+			if nt.max_gatherers>0 {
+				game_core.note_gatherer(game_core.core_scratch(g), o.target_)
+			}
+		} else if m!=none&&!pairs.the(m).moving {
+			o.state = 0
+		}
+		return false
+	}
+	if o.state==2 {
+		o.timer -= g.dt
+		if o.timer>num.zero() {
+			return false
+		}
+		let rs = rs0
+		let take = g.resource_stock.data[rs].infinite ? pairs.the(gd).carry : num.least(pairs.the(gd).carry, g.resource_stock.data[rs].amount)
+		if !g.resource_stock.data[rs].infinite {
+			g.resource_stock.data[rs].amount -= take
+		}
+		let res = g.resource_stock.data[rs].res
+		let node_pos = g.transform.data[pools.row(g.transform, o.target_)].pos
+		if !g.resource_stock.data[rs].infinite&&g.resource_stock.data[rs].amount<=num.zero() {
+			let nu = pools.row(g.unit, o.target_)
+			g.unit.data[nu].hp = num.zero()
+			g.unit.data[nu].flags = g.unit.data[nu].flags|components.UNIT_SILENT
+			// depleted: removed by the death system
+		}
+		if pairs.the(g.core.rules).resources[res].kind==game_data.ResourceKind.Flow||(nt.dropoff_mask&(1<<res&4294967295))!=0 {
+			// reclaim (TA) or gather-in-place (farm that is its own dropoff): credit directly
+			let owner = g.owner.data[pools.row(g.owner, e)].player
+			game_core.add_resource(g, owner, res, take*originals.gather_mult_for(g, owner, res))
+			events.emit(g, simulation.sim_event_with(components.EV_GATHERED, owner, e, o.target_, res, node_pos))
+			if once {
+				return true
+			}
+			o.state = 2
+			o.timer = pairs.the(gd).time/num.most(game_core.stat(g, e, game_data.Stat.GatherRate), num.ratio(1, 10))
+			return !pools.alive(g.living, o.target_)||g.unit.data[pools.row(g.unit, o.target_)].hp<=num.zero()
+		}
+		if g.cargo.data[cargo].res!=res {
+			g.cargo.data[cargo].amount = num.zero()
+		}
+		g.cargo.data[cargo].res = res
+		g.cargo.data[cargo].amount = take
+		g.cargo.data[cargo].last_node = o.target_
+		g.cargo.data[cargo].last_pos = node_pos
+		g.cargo.data[cargo].field = false
+		let ret = components.new_order()
+		ret.type_ = components.OrderType.Return
+		if once {
+			ret.param = components.GATHER_ONCE_PARAM
+		}
+		components.become_order(o, ret)
+		return false
+	}
+	return true
+}
+
+fn _range_to(g: game.Game, t: game_data.UnitType, e: pools.Entity, target_: pools.Entity) -> num.Num {
+	var r = helpers.max_weapon_range(t)+game_core.stat(g, e, game_data.Stat.Range)
+	let adv = game_core.height_advantage(g, g.transform.data[pools.row(g.transform, e)].pos, g.transform.data[pools.row(g.transform, target_)].pos)
+	if adv>num.zero()&&(t.layer&game_data.LAYER_AIR)==0 {
+		r += pairs.the(g.core.rules).heights.range_per_level*adv
+	}
+	return r
+}
+
+fn _chase(g: game.Game, t: game_data.UnitType, e: pools.Entity, m: components.Mobile?, u: int, target_: pools.Entity) -> bool {
+	// true while the target is valid
+	if !pools.alive(g.living, target_)||!pools.has(g.unit, target_) {
+		return false
+	}
+	let tt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_]
+	if any(t.weapons, wd => wd.target_tags!=0||wd.ignore_tags!=0)&&!any(t.weapons, wd => game_data.weapon_target_matches(wd, tt.layer, tt.tags)) {
+		return false
+	}
+	let range_ = _range_to(g, t, e, target_)
+	if game_core.contact_distance(g, e, target_)<=range_ {
+		if m!=none&&pairs.the(m).moving {
+			stop_moving(g, e)
+		}
+		return true
+	}
+	if m==none||(g.unit.data[u].flags&components.UNIT_HOLD)!=0 {
+		return true
+	}
+	let tp = g.transform.data[pools.row(g.transform, target_)].pos
+	// melee: head for a free slot around the target, walking around allies already fighting
+	if range_<num.of(2)&&(t.layer&game_data.LAYER_GROUND)!=0&&(tt.layer&game_data.LAYER_AIR)==0 {
+		let slot: [vec.V3] = [vec.new_v3()]
+		if attack_slot(g, e, target_, range_, slot) {
+			if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, slot[0])>helpers.half()||(g.tick+e.index)%20==0 {
+				move_to_via(g, e, slot[0], num.ratio(1, 5), true)
+			}
+			return true
+		}
+	}
+	if !pairs.the(m).moving||helpers.dist2_d(pairs.the(m).goal, tp)>num.one()||(g.tick+e.index)%20==0 {
+		move_to(g, e, tp, range_)
+	}
+	return true
+}
+
+fn _spread(g: game.Game, spread_k: num.Num, movers: int) -> num.Num {
+	return num.ratio(3, 10)+num.root(num.of(max(movers, 1)))*spread_k
+}
+
+fn _return_cargo(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let cargo = pools.row(g.cargo, e)
+	if cargo<0||g.cargo.data[cargo].res<0||g.cargo.data[cargo].amount<=num.zero() {
+		return true
+	}
+	let rules = pairs.the(g.core.rules)
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	var target = pools.alive(g.living, o.target_) ? pools.row(g.unit, o.target_) : -1
+	if target<0||(rules.types[g.unit.data[target].type_].dropoff_mask&(1<<g.cargo.data[cargo].res&4294967295))==0||(g.unit.data[target].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.owner.data[pools.row(g.owner, o.target_)].player!=owner {
+		o.target_ = find_nearest_dropoff(g, owner, g.transform.data[pools.row(g.transform, e)].pos, g.cargo.data[cargo].res)
+		o.state = 0
+		if o.target_.index==4294967295 { return true }
+		target = pools.row(g.unit, o.target_)
+	}
+	if o.state==0 {
+		// goal radius from the short side: a 3x2 refinery must not count as reached 1.5 cells away from its long side
+		let dt = rules.types[g.unit.data[target].type_]
+		let t = rules.types[g.unit.data[pools.row(g.unit, e)].type_]
+		let near = dt.structure ? num.part(num.of(min(dt.footprint_w, dt.footprint_h)), 2) : dt.radius
+		move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, near+t.radius+num.ratio(4, 10))
+		o.state = 1
+	}
+	if game_core.contact_distance(g, e, o.target_)<=num.ratio(6, 10) {
+		stop_moving(g, e)
+		game_core.add_resource(g, owner, g.cargo.data[cargo].res, g.cargo.data[cargo].amount*originals.gather_mult_for(g, owner, g.cargo.data[cargo].res))
+		events.emit(g, simulation.sim_event_with(components.EV_GATHERED, owner, e, o.target_, g.cargo.data[cargo].res, g.transform.data[pools.row(g.transform, e)].pos))
+		g.cargo.data[cargo].amount = num.zero()
+		if o.param==components.GATHER_ONCE_PARAM {
+			return true
+		}
+		// next trip requires a new owner decision
+		let g_ = components.new_order()
+		g_.type_ = components.OrderType.Gather
+		if g.cargo.data[cargo].field {
+			g_.target_ = pools.nobody()
+			g_.point = g.cargo.data[cargo].last_pos
+			g_.param = g.cargo.data[cargo].res
+		} else {
+			g_.target_ = pools.alive(g.living, g.cargo.data[cargo].last_node) ? g.cargo.data[cargo].last_node : pools.nobody()
+			if !(g_.target_.index!=4294967295) {
+				g_.target_ = find_nearest_resource(g, owner, g.cargo.data[cargo].last_pos, g.cargo.data[cargo].res, num.of(14))
+			}
+			if !(g_.target_.index!=4294967295) {
+				return true
+			}
+		}
+		components.become_order(o, g_)
+		return false
+	}
+	let m = pools.find(g.mobile, e)
+	if m!=none&&!pairs.the(m).moving {
+		o.state = 0
+	}
+	return false
+}
+
+fn run_order(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	// Worker orders have their own component needs. In particular a
+	// harvesting timer never reads mobile, combat or flow settings.
+	if o.type_==components.OrderType.Gather { return run_gather(g, e, o) }
+	if o.type_==components.OrderType.Return { return _return_cargo(g, e, o) }
+	if o.type_==components.OrderType.Build { return run_build(g, e, o) }
+	let u = pools.row(g.unit, e)
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	let m = pools.find(g.mobile, e)
+	let combat_ = pools.find(g.combat, e)
+	// true while the target is valid
+	// melee: head for a free slot around the target, walking around allies already fighting
+	let spread_k = o.flow ? pairs.the(g.core.rules).movement.flow.spread : num.ratio(4, 10)
+	if o.type_==components.OrderType.Move {
+		if o.state==0 {
+			if o.flow {
+				move_to_flow(g, e, o.point, _spread(g, spread_k, o.param))
+			} else {
+				move_to(g, e, o.point, _spread(g, spread_k, o.param))
+			}
+			o.state = 1
+			return m==none
+		}
+		return m==none||!pairs.the(m).moving
+	} else if o.type_==components.OrderType.Attack {
+		if combat_==none {
+			return true
+		}
+		if o.remembered {
+			// fog memory (FogMemory.cpp): head for where the target was last seen
+			let owner = g.owner.data[pools.row(g.owner, e)].player
+			if fog_memory.target_in_sight(g, owner, o.target_) {
+				o.remembered = false
+			} else {
+				// in sight again: a normal attack
+				let r = fog_memory.remembered_object(g, owner, o.target_)
+				if r==none {
+					pairs.the(combat_).target_ = pools.nobody()
+					return true
+				}
+				// the player saw it is gone: order over
+				pairs.the(combat_).target_ = pools.nobody()
+				if m==none||(g.unit.data[u].flags&components.UNIT_HOLD)!=0 {
+					return true
+				}
+				let near = helpers.max_weapon_range(t)+num.of(1)
+				if o.point!=pairs.the(r).pos||o.state==0 {
+					o.point = pairs.the(r).pos
+					o.state = 1
+					move_to(g, e, o.point, near)
+					return false
+				}
+				if !pairs.the(m).moving {
+					// arrived and still not seen (cloaked, sight blocked): give up instead of waiting forever
+					if helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, o.point)<=near+num.of(1) {
+						return true
+					}
+					move_to(g, e, o.point, near)
+				}
+				return false
+			}
+		}
+		pairs.the(combat_).target_ = o.target_
+		pairs.the(combat_).auto_target = false
+		if !_chase(g, t, e, m, u, o.target_) {
+			pairs.the(combat_).target_ = pools.nobody()
+			return true
+		}
+		return false
+	} else if o.type_==components.OrderType.AttackMove||o.type_==components.OrderType.Patrol {
+		if combat_!=none&&pools.alive(g.living, pairs.the(combat_).target_) {
+			if _chase(g, t, e, m, u, pairs.the(combat_).target_) {
+				o.state = 0
+				return false
+			}
+			pairs.the(combat_).target_ = pools.nobody()
+		}
+		if o.state==0 {
+			if o.flow {
+				move_to_flow(g, e, o.point, _spread(g, spread_k, o.param))
+			} else {
+				move_to(g, e, o.point, _spread(g, spread_k, o.param))
+			}
+			o.state = 1
+			return false
+		}
+		if m!=none&&!pairs.the(m).moving {
+			if o.type_==components.OrderType.AttackMove {
+				return true
+			}
+			let kept = o.point
+			o.point = o.point2
+			o.point2 = kept
+			o.state = 0
+		}
+		return false
+	} else if o.type_==components.OrderType.Board {
+		return mech.run_board(g, e, o)
+	} else if o.type_==components.OrderType.Unload {
+		// agent-mech
+		return mech.run_unload(g, e, o)
+	} else if o.type_==components.OrderType.Follow {
+		return mech_units.run_follow(g, e, o)
+	} else if o.type_==components.OrderType.Rearm {
+		return mech_world.run_rearm(g, e, o)
+	} else if o.type_==components.OrderType.Trade {
+		return mech_economy.run_trade(g, e, o)
+	} else if o.type_==components.OrderType.PickItem {
+		return mech_economy.run_pick_item(g, e, o)
+	} else if o.type_==components.OrderType.Merge {
+		return mech_groups.run_merge(g, e, o)
+	} else if o.type_==components.OrderType.Reclaim {
+		return field_ops.field_ops_rules(g)==none||field_ops.field_ops_run_reclaim(g, e, o)
+	} else if o.type_==components.OrderType.Dig {
+		return dungeon.run_dig(g, e, o)
+	} else if o.type_==components.OrderType.ClaimCell {
+		return dungeon.run_claim_cell(g, e, o)
+	} else if o.type_==components.OrderType.Need {
+		return dungeon.run_need(g, e, o)
+	} else if o.type_==components.OrderType.Haul {
+		return settlers.run_haul(g, e, o)
+	} else if o.type_==components.OrderType.Repair {
+		if !pools.alive(g.living, o.target_)||!pools.has(g.unit, o.target_) {
+			return true
+		}
+		let tu = pools.row(g.unit, o.target_)
+		let tt = pairs.the(g.core.rules).types[g.unit.data[tu].type_]
+		let max_hp = game_core.stat(g, o.target_, game_data.Stat.MaxHp)
+		if g.unit.data[tu].hp>=max_hp||pools.has(g.construction, o.target_) {
+			return true
+		}
+		if game_core.contact_distance(g, e, o.target_)>num.ratio(8, 10) {
+			if m!=none&&!pairs.the(m).moving {
+				move_to(g, e, g.transform.data[pools.row(g.transform, o.target_)].pos, tt.radius+t.radius+num.ratio(3, 10))
+			}
+			return false
+		}
+		if m!=none&&pairs.the(m).moving {
+			stop_moving(g, e)
+		}
+		// repairing costs a share of the build cost : 30% of the cost for a full repair
+		let step = t.build_power*g.dt/num.most(tt.build_time, num.one())
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		let cost = clones.clone_list_amount(tt.cost)
+		let fr = field_ops.field_ops_rules(g)
+		let share = fr!=none ? pairs.the(fr).repair_cost : num.ratio(3, 10)
+		// rules "repair" cost
+		for c in cost {
+			c.value_ = c.value_*step*share
+		}
+		if !game_core.pay(g, owner, cost, num.zero(), false) {
+			return true
+		}
+		g.unit.data[tu].hp = num.least(max_hp, g.unit.data[tu].hp+max_hp*step)
+		return false
+	} else if o.type_==components.OrderType.Cast {
+		if o.param<0||o.param>=len(t.abilities) {
+			return true
+		}
+		let a = t.abilities[o.param]
+		if !combat.can_cast(g, e, o.param) {
+			return true
+		}
+		var at = o.point
+		if a.target_==ability_data.TargetKind.Unit {
+			if !pools.alive(g.living, o.target_)||!pools.has(g.unit, o.target_) {
+				return true
+			}
+			at = g.transform.data[pools.row(g.transform, o.target_)].pos
+		}
+		let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, e)].pos, at)
+		if d>a.range_ {
+			if m!=none&&(!pairs.the(m).moving||(g.tick+e.index)%20==0) {
+				move_to(g, e, at, a.range_-num.ratio(1, 4))
+			}
+			return m==none
+		}
+		stop_moving(g, e)
+		if pairs.the(g.core.rules).advanced_effects {
+			let al = effects.ability_for(g, e, o.param)
+			if al.cast_time>num.zero() {
+				// windup: interrupted by stun / silence (canCast) or a new order
+				if o.state<10 {
+					o.state = 10
+					o.timer = al.cast_time
+					events.emit(g, simulation.sim_event_with(components.EV_CAST_START, g.owner.data[pools.row(g.owner, e)].player, e, o.target_, o.param, at))
+					return false
+				}
+				o.timer -= g.dt
+				if o.timer>num.zero() {
+					return false
+				}
+			}
+		}
+		combat.cast_ability(g, e, o.param, o.target_, at)
+		return true
+	} else if o.type_==components.OrderType.Enter {
+		if !pools.alive(g.living, o.target_) {
+			return true
+		}
+		let tr = pools.row(g.transform, e)
+		let pl = pools.row(g.pulled, e)
+		if pl>=0&&!g.pulled.data[pl].done {
+			// magnet (SkillObjects.cpp)
+			if !skill_objects.run_pull(g, e, o) {
+				return false
+			}
+			o.state = 1
+			if m!=none {
+				stop_moving(g, e)
+			}
+		}
+		if o.state==3 {
+			if !lanes.run_lane_walk(g, e, o) {
+				return false
+			}
+			o.state = 1
+			if m!=none {
+				stop_moving(g, e)
+			}
+		}
+		if o.state==2&&m!=none&&len(pairs.the(m).road_path)>0 {
+			if !pairs.the(m).moving {
+				let ne = game_state.settler_roads(g).roads.nodes[pairs.the(m).road_path[0]]
+				if ne==o.target_ {
+					pairs.clear(pairs.the(m).road_path)
+					o.state = 0
+				} else {
+					let p = g.transform.data[pools.row(g.transform, ne)].pos
+					pairs.the(m).goal = p
+					pairs.the(m).goal_radius = num.ratio(3, 10)
+					pairs.the(m).path = [p][..]
+					pairs.the(m).path_pos = 0
+					pairs.the(m).moving = true
+					if helpers.dist2_d(g.transform.data[tr].pos, p)<num.ratio(4, 10) {
+						remove(pairs.the(m).road_path, 0)
+					}
+				}
+			}
+			if len(pairs.the(m).road_path)>0 {
+				let p = g.transform.data[pools.row(g.transform, game_state.settler_roads(g).roads.nodes[pairs.the(m).road_path[0]])].pos
+				if helpers.dist2_d(g.transform.data[tr].pos, p)<num.ratio(4, 10) {
+					remove(pairs.the(m).road_path, 0)
+					pairs.the(m).moving = false
+				}
+				return false
+			}
+		}
+		if o.state==0&&m!=none {
+			let tp = g.transform.data[pools.row(g.transform, o.target_)].pos
+			pairs.the(m).goal = tp
+			pairs.the(m).goal_radius = num.zero()
+			pairs.the(m).path = [tp][..]
+			pairs.the(m).path_pos = 0
+			pairs.the(m).moving = true
+			// close to the target (a crowd at the door) walk straight in instead of asking for a path every tick
+			let near = pairs.the(g.core.rules).originals&&helpers.dist2_d(g.transform.data[tr].pos, tp)<num.of(4)
+			if !game_core.state(g).roads_only&&!near {
+				move_to(g, e, tp, num.zero())
+			}
+			o.state = 1
+		}
+		let crewing = pairs.the(g.core.rules).originals&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_].crewed&&!pools.has(g.garrison, o.target_)
+		let cd = game_core.contact_distance(g, e, o.target_)
+		if cd>(crewing ? num.ratio(6, 10) : num.ratio(2, 10)) {
+			// stopped next to the door: a path ends on the centre of the cell beside the footprint, half a cell out,
+			// which a small unit (radius < 0.3) never closes -> it would walk to the same spot forever
+			if m!=none&&!pairs.the(m).moving&&o.state==1&&cd<num.ratio(1, 2) {
+			} else {
+				if m!=none&&!pairs.the(m).moving {
+					o.state = 0
+				}
+				return false
+			}
+		}
+		// arrived: man an empty vehicle (Z), reinforce, assault or capture
+		if pairs.the(g.core.rules).originals&&pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_].crewed&&!pools.has(g.garrison, o.target_) {
+			originals.crew_enter(g, e, o.target_)
+			return true
+		}
+		if pairs.the(g.core.rules).advanced_effects {
+			skills.enter_garrison(g, e, o.target_)
+			return true
+		}
+		let g_ = pools.row(g.garrison, o.target_)
+		let me = g.owner.data[pools.row(g.owner, e)].player
+		let to = pools.row(g.owner, o.target_)
+		let tt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, o.target_)].type_]
+		if g_>=0 {
+			if g.owner.data[to].player==me||g.owner.data[to].player!=0&&g.owner.data[to].player!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, g.owner.data[to].player, me) {
+				g.garrison.data[g_].count_ += 1
+			} else if g.garrison.data[g_].count_>0 {
+				let atk = pairs.the(g.core.rules).originals ? game_core.stat(g, e, game_data.Stat.Damage)/num.most(game_core.stat(g, o.target_, game_data.Stat.Defense), num.ratio(1, 10)) : num.one()
+				g.garrison.data[g_].damage_acc += atk/num.most(tt.garrison_defense, num.ratio(1, 10))
+				let before = g.garrison.data[g_].count_
+				while g.garrison.data[g_].damage_acc>=num.one()&&g.garrison.data[g_].count_>0 {
+					g.garrison.data[g_].count_ -= 1
+					g.garrison.data[g_].damage_acc -= num.one()
+				}
+				if pairs.the(g.core.rules).originals {
+					originals.assault_originals(g, e, o.target_)
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_ASSAULT, me, o.target_, e, before-g.garrison.data[g_].count_, g.transform.data[pools.row(g.transform, o.target_)].pos))
+			} else if tt.capturable {
+				let old = g.owner.data[to].player
+				g.owner.data[to].player = me
+				g.garrison.data[g_].count_ = 1
+				g.garrison.data[g_].damage_acc = num.zero()
+				g.garrison.data[g_].growth = num.zero()
+				g.garrison.data[g_].pending_out = 0
+				let p = pools.find(g.production, o.target_)
+				if p!=none {
+					pairs.clear(pairs.the(p).queue)
+				}
+				events.emit(g, simulation.sim_event_with(components.EV_CAPTURED, me, o.target_, e, old, g.transform.data[pools.row(g.transform, o.target_)].pos))
+				if pairs.the(g.core.rules).originals {
+					originals.capture_originals(g, o.target_, old, me)
+				}
+			}
+		}
+		let uu = pools.row(g.unit, e)
+		g.unit.data[uu].hp = num.zero()
+		g.unit.data[uu].flags = g.unit.data[uu].flags|components.UNIT_SILENT
+		return true
+	}
+	return true
+}
+
+fn flush_paths(g: game.Game) {
+	let b = g.core.path_batch
+	if len(b.items)==0 {
+		return
+	}
+	let jobs: [map_grid.MapPathJob?] = []
+	for it in b.items {
+		if it.unit.index!=4294967295 {
+			push(jobs, it.job)
+		}
+	}
+	map_grid.solve_paths(game_core.state(g).grid, jobs, b.width, b.lanes)
+	b.solved += u64(len(jobs))
+	for it in b.items {
+		if !(it.unit.index!=4294967295) {
+			continue
+		}
+		b.item_of[it.unit.index] = 0
+		let m = pools.get(g.mobile, it.unit)
+		m.path = it.job.out
+		m.moving = len(m.path)>0
+	}
+	pairs.clear(b.items)
+}
+
+// The searches collected by unitPath, solved on the simulation's workers. Each one is a pure function of its request
+// and of the grid, which nothing changes while requests wait (sysOrders flushes before every order that might), so
+// the paths equal those of searching at once, for any number of workers.
+fn collects_paths(g: game.Game) -> bool {
+	return !pairs.the(g.core.rules).movement.async_paths&&g.core.path_batch.width>1
+}
+
+fn _step_serve_path_waits(g: game.Game, waits: [Wait], jobs: [map_grid.MapPathJob], g_: map_grid.MapGrid, open: [map_grid.MapPathJob?], key: long, unused: [vec.V3], work: [long]) -> bool {
+	let e = waits[key].e
+	let m = pools.get(g.mobile, e)
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	work[0] = 1
+	let j = jobs[key]
+	j.from = g.transform.data[pools.row(g.transform, e)].pos
+	j.to = m.goal
+	j.layer = t.path_layer
+	j.max_nodes = m.path_wait_nodes
+	j.clear = m.path_wait_clear
+	j.soft = m.path_wait_soft!=0
+	if !map_grid.open_path(g_, j) {
+		push(open, j)
+	}
+	return true
+}
+
+// Asynchronous unit paths: the waiting requests (all in ECS, so saves and replays restore them exactly) go through
+// NAV's PathRequestQueue each tick: effective priority (priority + waited ticks / pathAging), then submit tick, then
+// request order; pathBudget searches per tick, each run whole from the unit's current position (findPath, the same
+// search as the synchronous mode). Units that stopped meanwhile drop their request.
+fn serve_path_waits(g: game.Game) {
+	if !pairs.the(g.core.rules).movement.async_paths {
+		return
+	}
+	let waits: [Wait] = []
+	for i in 0..len(g.mobile.owner) {
+		if i>=len(g.mobile.owner) { break }
+		let e = g.mobile.owner[i]
+		let m = pools.at(g.mobile, i)
+		if m.path_wait==0 {
+			continue
+		}
+		if !m.moving {
+			m.path_wait = 0
+			continue
+		}
+		// stopped / re-ordered to stand: nothing to search for
+		push(waits, Wait { seq: m.path_wait, e: e })
+	}
+	if len(waits)==0 {
+		return
+	}
+	pairs.sort_with(waits, (a, b) => a.seq<b.seq)
+	let cfg = path_request_queue.new_path_queue_config()
+	cfg.budget_per_tick = pairs.the(g.core.rules).movement.path_budget
+	cfg.aging_ticks = pairs.the(g.core.rules).movement.path_aging
+	cfg.cache_entries = 0
+	// every request searches from its own unit's position
+	let queue = path_request_queue.make_path_request_queue(path_request_queue.clone_path_queue_config(cfg))
+	for i in 0..len(waits) {
+		// key = index into waits; ids follow the same order
+		let m = pools.get(g.mobile, waits[i].e)
+		path_request_queue.submit(queue, i, m.path_wait_priority, u64(m.path_wait_tick), false)
+	}
+	let g_ = game_core.state(g).grid
+	// The queue only picks this tick's requests (nothing is cached, a search costs one unit); the searches themselves
+	// are independent and run together on the simulation's workers.
+	let jobs = pairs.many(len(waits), () => map_grid.new_map_path_job())
+	let open: [map_grid.MapPathJob?] = []
+	let done = path_request_queue.tick(g, queue, u64(g.tick), 0, (p1, p2, p3) => _step_serve_path_waits(g, waits, jobs, g_, open, p1, p2, p3))
+	map_grid.solve_paths(g_, open, g.core.path_batch.width, g.core.path_batch.lanes)
+	for c in done {
+		let m = pools.get(g.mobile, waits[c.id-1&4294967295].e)
+		// ids are 1.. in submit order
+		m.path = jobs[c.id-1&4294967295].out
+		m.path_pos = 0
+		m.path_wait = 0
+		m.moving = len(m.path)>0
+	}
+}
+
+fn unit_path(g: game.Game, e: pools.Entity, m: components.Mobile, t: game_data.UnitType, from: vec.V3, max_nodes: int, clearance: int, soft: bool, priority: int) {
+	if g.core.path_batch.collecting {
+		// sysOrders with workers: short answers now, searches together in flushPaths
+		let b = g.core.path_batch
+		game_core.drop(b, e)
+		m.path_pos = 0
+		push(b.items, game_core.new_item())
+		let it = b.items[len(b.items)-1]
+		it.unit = e
+		let j = it.job
+		j.from = from
+		j.to = m.goal
+		j.layer = t.path_layer
+		j.max_nodes = max_nodes
+		j.clear = clearance
+		j.soft = soft
+		if map_grid.open_path(game_core.state(g).grid, j) {
+			m.path = j.out
+			pop(b.items)
+			return
+		}
+		pairs.clear(m.path)
+		if len(b.item_of)<=e.index {
+			pairs.resize(b.item_of, int(e.index)+1, 0)
+		}
+		b.item_of[e.index] = len(b.items)
+		return
+	}
+	request_unit_path(g, game_core.state(g), pairs.the(g.core.rules), m, t, from, max_nodes, clearance, soft, priority)
+}
+
+fn move_to_via(g: game.Game, e: pools.Entity, goal: vec.V3, radius: num.Num, around_allies: bool) {
+	let m = pools.find(g.mobile, e)
+	if m==none {
+		return
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	pairs.the(m).goal = goal
+	pairs.the(m).goal_radius = radius
+	pairs.the(m).stuck = num.zero()
+	pairs.the(m).path_pos = 0
+	pairs.the(m).flow = false
+	pairs.the(m).flow_arrived = -1
+	pairs.the(m).flow_goal_cell = -1
+	unit_path(g, e, pairs.the(m), t, g.transform.data[pools.row(g.transform, e)].pos, 40000, map_grid.clearance_for(t.radius), around_allies, 1)
+	pairs.the(m).moving = len(pairs.the(m).path)>0||pairs.the(m).path_wait!=0||game_core.has_(g.core.path_batch, e)
+	// a search always leaves a path (finishPath)
+}
+
+// A free slot on a ring around the target where this melee unit can hit it; slots are spread by angle,
+// claimed per target (deterministic: units are processed in entity order) and kept for a second.
+fn attack_slot(g: game.Game, e: pools.Entity, target_: pools.Entity, range_: num.Num, out: [vec.V3]) -> bool {
+	let g_ = game_core.state(g).grid
+	let c = pools.find(g.combat, e)
+	if c==none||!pools.alive(g.living, target_) {
+		return false
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let tt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_]
+	let tp = g.transform.data[pools.row(g.transform, target_)].pos
+	let me = g.transform.data[pools.row(g.transform, e)].pos
+	let r_t = tt.structure ? num.part(num.of(max(tt.footprint_w, tt.footprint_h)), 2) : tt.radius
+	let ring = r_t+t.radius+num.part(range_, 2)+num.ratio(1, 20)
+	if pairs.the(c).slot_target==target_&&pairs.the(c).slot>=0&&g.tick<pairs.the(c).slot_tick+20 {
+		let s0 = game_core.state(g).grid.surf
+		out[0] = s0!=none ? surface.project(pairs.the(s0), tp+surface.from_plane(pairs.the(s0), tp, dir32(pairs.the(c).slot)*ring), num.zero()) : tp+dir32(pairs.the(c).slot)*ring
+		return true
+	}
+	// drop the old claim
+	for cl in game_core.core_scratch(g).slot_claims {
+		if cl.claimer==pools.packed(e) {
+			cl.target_ = 0
+		}
+	}
+	var n = int(num.cut(num.part(num.times(ring, 6283), 1000)/(num.times(t.radius, 2)+num.ratio(1, 10))))
+	n = min(max(n, 4), 32)
+	let stride = 32/n
+	n = 32/stride
+	let s = game_core.state(g).grid.surf
+	var d = s!=none ? surface.to_plane(pairs.the(s), tp, me-tp) : helpers.flat(me-tp)
+	if vec.length(d)==num.zero() {
+		d = vec.V3 { x: num.one(), y: num.zero(), z: num.zero() }
+	}
+	var k0 = 0
+	var best = num.zero()
+	for k in 0..n {
+		let dot = vec.dot(d, dir32(k*stride))
+		if k==0||dot>best {
+			best = dot
+			k0 = k
+		}
+	}
+	for step in 0..n {
+		let k = ((k0+(step+1)/2*((step&1)!=0 ? 1 : -1))%n+n)%n
+		let dir_idx = k*stride
+		let p = s!=none ? surface.project(pairs.the(s), tp+surface.from_plane(pairs.the(s), tp, dir32(dir_idx)*ring), num.zero()) : tp+dir32(dir_idx)*ring
+		if !map_grid.passable_at(g_, p, t.path_layer) {
+			continue
+		}
+		var taken = false
+		for cl in game_core.core_scratch(g).slot_claims {
+			if cl.target_==pools.packed(target_)&&cl.slot==dir_idx&&cl.claimer!=pools.packed(e) {
+				taken = true
+			}
+		}
+		if taken {
+			continue
+		}
+		push(game_core.core_scratch(g).slot_claims, game_core.SlotClaim { target_: pools.packed(target_), slot: dir_idx, claimer: pools.packed(e) })
+		pairs.the(c).slot_target = target_
+		pairs.the(c).slot = dir_idx
+		pairs.the(c).slot_tick = g.tick
+		pairs.the(c).slot_pos = p
+		out[0] = p
+		return true
+	}
+	return false
+	// ring full: queue behind as before
+}
+
+fn _step_sys_movement(g: game.Game, pushes: [Push], e: pools.Entity, d: vec.V3) {
+	push(pushes, Push { e: e, d: d })
+}
+
+fn _step_sys_movement2(g: game.Game, e: pools.Entity, rules: game_data.Rules, t: game_data.UnitType, tr: int, dead_zone: num.Num, weight: [num.Num], acc: [vec.V3], any_: [bool], o: pools.Entity) {
+	if o==e {
+		return
+	}
+	let ou = pools.row(g.unit, o)
+	if ou<0||!pools.has(g.mobile, o) {
+		return
+	}
+	let ot = rules.types[g.unit.data[ou].type_]
+	if (ot.layer&t.layer)==0&&(ot.layer|t.layer)!=(game_data.LAYER_GROUND|game_data.LAYER_SAND_ONLY) {
+		return
+	}
+	var d = helpers.flat(g.transform.data[tr].pos-g.transform.data[pools.row(g.transform, o)].pos)
+	var len_ = vec.length(d)
+	if (g.unit.data[pools.row(g.unit, o)].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let overlap = deformation_collision.radius(deformation_collision.deformation_contact(g, rules, e, none), d*num.of(-1), t.radius)+deformation_collision.radius(deformation_collision.deformation_contact(g, rules, o, none), d, ot.radius)-len_-dead_zone
+	if overlap<=num.zero() {
+		return
+	}
+	if len_==num.zero() {
+		// exact overlap: deterministic direction from entity indices
+		d = e.index<o.index ? vec.V3 { x: num.one(), y: num.zero(), z: num.zero() } : vec.V3 { x: -num.one(), y: num.zero(), z: num.zero() }
+		len_ = num.one()
+	}
+	let wo = o.index<len(weight) ? weight[o.index] : num.one()
+	let we = weight[e.index]
+	let share = wo/num.most(we+wo, num.ratio(1, 100))
+	// the lighter / less busy one yields
+	acc[0] += d*(overlap*share/len_)
+	any_[0] = true
+}
+
+// Only used after the sphere path returns. Moving inside one cell is
+// always allowed. A waypoint may also leave a blocked cell, a push may not
+// bypass the edge check. Keep negative coordinates until can_step.
+fn _planar_step(grid:map_grid.MapGrid,old,next:vec.V3,layer:int,waypoint:bool) -> bool {
+	let x = map_grid.cell_x(grid,old.x)
+	let y = map_grid.cell_y(grid,old.z)
+	let u = map_grid.cell_x(grid,next.x)
+	let v = map_grid.cell_y(grid,next.z)
+	return x==u&&y==v||waypoint&&!map_grid.passable(grid,x,y,layer)||map_grid.can_step(grid,x,y,u,v,layer)
+}
+
+// Movement owns this rebuild. Keep the existing bucket arrays, rewriting
+// every occupied prefix in ECS order. No reference into the hash survives
+// in scratch, including across saved games or a map resize.
+fn movement_hash(g: game.Game, h: map_grid.SpatialHash, w, height: int) {
+	let plane = h.surf==none
+	if !plane||h.cell!=4||h.w!=(w+3)/4+1||h.h!=(height+3)/4+1||len(h.buckets)!=h.w*h.h {
+		map_grid.spatial_hash_reset(h,w,height,4)
+	}
+	let work = game_core.core_scratch(g).separation
+	let filled = work.filled
+	let order = work.order
+	if plane&&len(filled)!=len(h.buckets) { work.filled = array(len(h.buckets),0) }
+	let counts = work.filled
+	var used = 0
+	let transform = g.transform
+	let unit = g.unit
+	for i in 0..len(unit.owner) {
+		let e = unit.owner[i]
+		let t = pools.row_at(transform,e.index)
+		if t<0 { continue }
+		let p = transform.data[t].pos
+		transform.data[t].prev_pos = p
+		if (unit.data[i].flags&components.UNIT_OFF_MAP)!=0 { continue }
+		if !plane {
+			map_grid.insert_(h,e,p)
+			continue
+		}
+		let cell = dense_buckets.clamped_planar_bucket(num.floored(p.x),num.floored(p.z),4,h.w,h.h)
+		let id = cell.y*h.w+cell.x
+		let at = counts[id]
+		if at==0 {
+			if used<len(order) { order[used] = id } else { push(order,id) }
+			used++
+		}
+		let members = h.buckets[id]
+		if at<len(members) { members[at] = e } else { push(members,e) }
+		counts[id] = at+1
+	}
+	if !plane { return }
+	for id in h.used {
+		let members = h.buckets[id]
+		while len(members)>counts[id] { pop(members) }
+	}
+	pairs.resize(h.used,used,0)
+	for i in 0..used {
+		let id = order[i]
+		h.used[i] = id
+		counts[id] = 0
+	}
+}
+
+fn sys_movement(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let dt = g.dt
+	movement_hash(g,gs.hash_,g_.w,g_.h)
+	serve_path_waits(g)
+	// async unit paths (rules movement.pathRequests)
+	sys_flow_fields(g)
+	if gs.grid.surf!=none {
+		planets.move_sphere(g)
+		return
+	}
+	// planets (Planets.cpp)
+	// 1) desired movement along paths
+	if rules.movement.rvo {
+		avoidance.move_agents(g)
+	} else {
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let m = pools.at(g.mobile, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if !m.moving||m.path_wait!=0||(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))!=0 {
+				continue
+			}
+			let b = pools.find(g.buffs, e)
+			if b!=none&&pairs.the(b).stun_until>g.tick {
+				continue
+			}
+			if rules.advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0 {
+				continue
+			}
+			let t = rules.types[g.unit.data[u].type_]
+			if m.goal_radius>num.zero()&&helpers.dist2_d(g.transform.data[tr].pos, m.goal)<=m.goal_radius {
+				m.moving = false
+				pairs.clear(m.path)
+				continue
+			}
+			var step = game_core.stat(g, e, game_data.Stat.Speed)*dt
+			if rules.road_network.enabled&&map_grid.cell_of(g_, g.transform.data[tr].pos)>=0&&(g_.flags[map_grid.cell_of(g_, g.transform.data[tr].pos)]&map_grid.CELL_ROAD)!=0 {
+				step = step*rules.road_network.speed
+			}
+			let ignore_grid = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid||gs.roads_only&&t.enters_garrison
+			// road walkers pass through buildings
+			if g_.hf&&(t.layer&game_data.LAYER_GROUND)!=0&&m.path_pos<len(m.path) {
+				// uphill slower, downhill faster
+				let d = vec.ground(m.path[m.path_pos]-g.transform.data[tr].pos)
+				let len_ = vec.length2(d)
+				if len_>num.zero() {
+					step = step*game_core.slope_speed(g, g.transform.data[tr].pos, d/len_)
+				}
+			}
+			while m.path_pos<len(m.path)&&step>num.zero() {
+				let wp = m.path[m.path_pos]
+				let d = helpers.flat(wp-g.transform.data[tr].pos)
+				let len_ = vec.length(d)
+				let next = len_<=step ? vec.V3 { x: wp.x, y: g.transform.data[tr].pos.y, z: wp.z } : g.transform.data[tr].pos+d*(step/len_)
+				if !ignore_grid&&!_planar_step(g_,g.transform.data[tr].pos,next,t.path_layer,true) {
+					m.stuck += dt
+					break
+				}
+				if len_>num.zero() {
+					g.unit.data[u].facing = d/len_
+				}
+				if len_<=step {
+					g.transform.data[tr].pos = next
+					step -= len_
+					m.path_pos += 1
+				} else {
+					g.transform.data[tr].pos = next
+					step = num.zero()
+				}
+			}
+			if m.path_pos>=len(m.path) {
+				m.moving = false
+				pairs.clear(m.path)
+			}
+			if m.stuck>num.one() {
+				// blocked by a new structure: re-path
+				m.stuck = num.zero()
+				m.flow = false
+				unit_path(g, e, m, t, g.transform.data[tr].pos, 40000, 0, false, 0)
+				if m.path_wait!=0 {
+					m.moving = true
+				}
+			}
+		}
+	}
+	if rules.dungeon {
+		dungeon.move_possessed(g)
+	}
+	if direct_control.direct_control_rules(g)!=none {
+		direct_control.tick_direct_control(g)
+	}
+	// directly controlled heroes: stick movement, aim, auto-fire (DirectControl.cpp)
+	if traffic.traffic_data(g)!=none {
+		traffic.tick_traffic(g)
+	}
+	// traffic cars plan their pedals, pedestrians walk (Traffic.cpp)
+	if driving.driving_data(g)!=none {
+		driving.tick_driving(g)
+	}
+	// vehicles: controller step, collisions, damage (Driving.cpp)
+	arsenal.tick_arsenal(g)
+	// the hero's weapons: crates, free fire along the aim (Arsenal.cpp)
+	if rules.movement.separation {
+		// 2) separation between overlapping mobile units on the same layer. Bodies are move.radius; who yields
+		// depends on mass and activity: fighting / holding / working units are anchored (barely pushed),
+		// moving units push idle ones aside. A small dead zone and a per-tick cap prevent jitter.
+		let pushes: [Push] = []
+		let work = game_core.core_scratch(g).separation
+		let weight = work.weight
+		let anchored = work.anchored
+		let dense = !g.core.generic_separation&&g.deformation_contacts==none
+		var max_r = num.zero()
+		if dense { pairs.clear(work.bodies) }
+		// Retain the allocated span between ticks. Restore defaults in
+		// holes left by off-map or destroyed units before filling rows.
+		pairs.fill(weight,num.one())
+		pairs.fill(anchored,0)
+		var active = 0
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let m = pools.at(g.mobile, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let c = pools.row_at(g.transform, e.index)
+			if c<0 { continue }
+			active = max(active,int(e.index+1))
+			if len(weight)<=e.index {
+				pairs.resize(weight, int(e.index+1), num.one())
+				pairs.resize(anchored, int(e.index+1), 0)
+			}
+			var anchor = (g.unit.data[u].flags&components.UNIT_HOLD)!=0
+			let ord = pools.row(g.orders,e)
+			if ord>=0&&len(pools.at(g.orders,ord).queue)>0 {
+				let o = pools.at(g.orders,ord).queue[0]
+				if o.state==2&&(o.type_==components.OrderType.Gather||o.type_==components.OrderType.Build||o.type_==components.OrderType.Dig||o.type_==components.OrderType.ClaimCell||o.type_==components.OrderType.Need) {
+					anchor = true
+				}
+			}
+			let c2 = pools.row(g.combat,e)
+			if c2>=0&&!m.moving&&pools.alive(g.living,pools.at(g.combat,c2).target_) {
+				anchor = true
+			}
+			// standing and fighting
+			if rules.lanes.enabled&&pools.has(g.lane_walker, e) {
+				anchor = true
+			}
+			let t = rules.types[g.unit.data[u].type_]
+			weight[e.index] = num.times(t.mass, anchor ? 8 : (m.moving ? 2 : 1))
+			anchored[e.index] = anchor ? 1 : 0
+			// This is also the mobile row order used by MechCrowd. Off-map
+			// units retain their weight but do not enter the collision grid.
+			if dense&&(g.unit.data[u].flags&components.UNIT_OFF_MAP)==0 {
+				let tr = g.transform.data[c]
+				mech_crowd.collect(work,gs.hash_,e,tr.prev_pos,tr.pos,t.radius,t.layer)
+				max_r = num.most(max_r,t.radius)
+			}
+		}
+		pairs.resize(weight,active,num.one())
+		pairs.resize(anchored,active,0)
+		let dead_zone = num.ratio(3, 100)
+		if dense {
+			mech_crowd.mech_separation(g, work, max_r, dead_zone, (p1, p2) => _step_sys_movement(g, pushes, p1, p2))
+		} else {
+			// agent-mech BA: same pushes as the loop below, faster in crowds
+			for i in 0..len(g.mobile.owner) {
+				if i>=len(g.mobile.owner) { break }
+				let e = g.mobile.owner[i]
+				let m = pools.at(g.mobile, i)
+				let u = pools.row_at(g.unit, e.index)
+				if u<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+					continue
+				}
+				if rules.lanes.enabled&&pools.has(g.lane_walker, e) {
+					continue
+				}
+				// lane walkers keep strictly to their lane
+				let t = rules.types[g.unit.data[u].type_]
+				let acc: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+				let any_: [bool] = [false]
+				map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step_sys_movement2(g, e, rules, t, tr, dead_zone, weight, acc, any_, p1))
+				// exact overlap: deterministic direction from entity indices
+				// the lighter / less busy one yields
+				if any_[0] {
+					let len_ = vec.length(acc[0])
+					let max_push = anchored[e.index]!=0 ? num.ratio(1, 100) : num.part(t.speed*dt, 2)+num.ratio(1, 50)
+					if len_>max_push {
+						acc[0] = acc[0]*(max_push/len_)
+					}
+					push(pushes, Push { e: e, d: acc[0] })
+				}
+			}
+		}
+		for p in pushes {
+			let tr = pools.row(g.transform, p.e)
+			let t = rules.types[g.unit.data[pools.row(g.unit, p.e)].type_]
+			let np = g.transform.data[tr].pos+p.d
+			let ok_ = (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid||gs.roads_only&&t.enters_garrison||
+				_planar_step(g_,g.transform.data[tr].pos,np,t.path_layer,false)
+			if ok_ {
+				g.transform.data[tr].pos = np
+			}
+		}
+		// static colliders (Colliders.h) never yield: whoever overlaps one is pushed out, capped like a push above
+		if !colliders.static_colliders_empty(gs.colliders) {
+			for i in 0..len(g.mobile.owner) {
+				if i>=len(g.mobile.owner) { break }
+				let e = g.mobile.owner[i]
+				let u = pools.row_at(g.unit, e.index)
+				if u<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+					continue
+				}
+				if rules.lanes.enabled&&pools.has(g.lane_walker, e) {
+					continue
+				}
+				let t = rules.types[g.unit.data[u].type_]
+				if (t.layer&game_data.LAYER_AIR)!=0&&!g_.air_solid {
+					continue
+				}
+				var d = colliders.push_out(gs.colliders, vec.ground(g.transform.data[tr].pos), t.radius, t.layer, dead_zone)
+				if d.x==num.zero()&&d.y==num.zero() {
+					continue
+				}
+				let len_ = vec.length2(d)
+				let max_push = len(anchored)>e.index&&anchored[e.index]!=0 ? num.ratio(1, 100) : num.part(t.speed*dt, 2)+num.ratio(1, 50)
+				if len_>max_push {
+					d = d*(max_push/len_)
+				}
+				let np = vec.V3 { x: g.transform.data[tr].pos.x+d.x, y: g.transform.data[tr].pos.y, z: g.transform.data[tr].pos.z+d.y }
+				if _planar_step(g_,g.transform.data[tr].pos,np,t.path_layer,false) {
+					g.transform.data[tr].pos = np
+				}
+			}
+		}
+	}
+	// heightfield: everything stands on the surface (air units too: their flight height is presentation)
+	if g_.hf {
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let y = map_grid.surface_height(g_, g.transform.data[tr].pos.x, g.transform.data[tr].pos.z)
+			g.transform.data[tr].pos.y = y
+		}
+	}
+}
+
+// Orders mark standing units in dense order, including shared characters.
+fn _order_obstacle(grid: map_grid.MapGrid, p: vec.V3) {
+	if grid.surf==none {
+		let x = map_grid.cell_x(grid, p.x)
+		let y = map_grid.cell_y(grid, p.z)
+		if map_grid.inside(grid, x, y) { map_grid.mark_soft(grid, x, y) }
+	} else {
+		let cell = map_grid.cell_of(grid, p)
+		if cell>=0&&cell/grid.w<grid.h { map_grid.mark_soft(grid, cell%grid.w, cell/grid.w) }
+	}
+}
+
+fn sys_orders(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let ents: [pools.Entity] = []
+	for i in 0..len(g.orders.owner) {
+		let e = g.orders.owner[i]
+		let ord = pools.at(g.orders, i)
+		if len(ord.queue)==0 { continue }
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		if g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED))==0 {
+			push(ents, e)
+		}
+	}
+	// soft obstacles (standing ground units) and the melee slot claims of this tick
+	let g_ = pairs.the(g.state).grid
+	map_grid.clear_soft(g_)
+	let scratch = game_core.core_scratch(g)
+	pairs.clear(scratch.slot_claims)
+	scratch.gather_count_tick = 18446744073709551615
+	// orders may have changed since a pre-step query
+	for i in 0..len(g.mobile.owner) {
+		let e = g.mobile.owner[i]
+		let m = pools.at(g.mobile, i)
+		if m.moving { continue }
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if (g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||(rules.types[g.unit.data[u].type_].layer&game_data.LAYER_GROUND)==0 {
+			continue
+		}
+		_order_obstacle(g_, g.transform.data[tr].pos)
+	}
+	for i in 0..len(g.character_unit.owner) {
+		let e = g.character_unit.owner[i]
+		// characters of a shared match
+		if (g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		_order_obstacle(g_, g.transform.data[pools.row(g.transform, e)].pos)
+	}
+	for i in 0..len(g.combat.owner) {
+		let e = g.combat.owner[i]
+		let c = pools.at(g.combat, i)
+		if c.slot>=0&&pools.alive(g.living, c.slot_target)&&g.tick<c.slot_tick+20 {
+			push(scratch.slot_claims, game_core.SlotClaim { target_: pools.packed(c.slot_target), slot: c.slot, claimer: pools.packed(e) })
+		}
+	}
+	let batch = g.core.path_batch
+	let parallel_paths = collects_paths(g)
+	let collect = Collect { b: batch }
+	// Orders may spawn entities (construction), so they run outside the iteration.
+	for e in ents {
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		// Check the current columns: a previous order can add a stun or a
+		// backswing. is_stunned already includes Buffs in advanced mode.
+		if rules.advanced_effects {
+			if (len(g.statuses.owner)>0||len(g.buffs.owner)>0)&&effects.is_stunned(g, e) { continue }
+			if len(g.ability_state.owner)>0 {
+				if let ability = pools.find(g.ability_state, e) {
+					if ability.busy_until>g.tick { continue }
+				}
+			}
+		} else if len(g.buffs.owner)>0 {
+			if let b = pools.find(g.buffs, e) {
+				if b.stun_until>g.tick { continue }
+			}
+		}
+		let q0 = pools.get(g.orders, e).queue
+		if len(q0)==0 {
+			continue
+		}
+		let first = q0[0]
+		// These branches in run_order do nothing while travelling without
+		// a live chase target. All three are eligible for deferred paths.
+		let travelling = first.type_==components.OrderType.AttackMove||first.type_==components.OrderType.Patrol
+		if first.state!=0&&(first.type_==components.OrderType.Move||travelling) {
+			if let m = pools.find(g.mobile, e) {
+				if m.moving {
+					if !travelling { continue }
+					let c = pools.find(g.combat, e)
+					if c==none||!pools.alive(g.living, pairs.the(c).target_) { continue }
+				}
+			}
+		}
+		let o = components.clone_order(first)
+		batch.collecting = parallel_paths&&paths_may_wait(o.type_)
+		if !batch.collecting {
+			flush_paths(g)
+		}
+		let done = run_order(g, e, o)
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		let q = pools.get(g.orders, e).queue
+		if len(q)==0 {
+			continue
+		}
+		if done {
+			remove(q, 0)
+			if len(q)==0 {
+				stop_moving(g, e)
+			}
+		} else {
+			// Steering, gathering and returning never publish their private
+			// order to another queue. Use the original kind before transitions.
+			q[0] = paths_may_wait(first.type_)||first.type_==components.OrderType.Gather||first.type_==components.OrderType.Return ? o : components.clone_order(o)
+		}
+	}
+	flush_paths(g)
+	drop_collect(collect)
+}
+
+fn drop_collect(me: Collect) {
+	me.b.collecting = false
+	pairs.clear(me.b.items)
+	pairs.clear(me.b.item_of)
+}
+
+fn stop_moving(g: game.Game, e: pools.Entity) {
+	game_core.drop(g.core.path_batch, e)
+	let m = pools.find(g.mobile, e)
+	if m!=none {
+		pairs.the(m).moving = false
+		pairs.clear(pairs.the(m).path)
+		pairs.the(m).path_pos = 0
+		pairs.the(m).stuck = num.zero()
+		pairs.the(m).flow = false
+	}
+}
+
+fn move_to_flow(g: game.Game, e: pools.Entity, goal: vec.V3, radius: num.Num) {
+	let m = pools.find(g.mobile, e)
+	if m==none {
+		return
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+	let g_ = game_core.state(g).grid
+	if (t.layer&game_data.LAYER_AIR)!=0 {
+		move_to(g, e, goal, radius)
+		return
+	}
+	// fliers go straight anyway
+	let cs = g_.surf!=none ? surface.cell_size(pairs.the(g_.surf), surface.body_at(pairs.the(g_.surf), goal)) : num.one()
+	let rc = min(max(int(num.floored(radius/cs)), 0), 32)
+	let fi = flow_field.flow_acquire(g_, goal, rc, t.path_layer, map_grid.clearance_for(t.radius), g.tick)
+	if fi<0 {
+		move_to(g, e, goal, radius)
+		return
+	}
+	game_core.drop(g.core.path_batch, e)
+	// the crowd settles from the goal outward: the first followers stop at the goal point, the others when they touch
+	// one that arrived (sysFlowFields); radius stays the size of the field's goal area and the contagion limit
+	pairs.the(m).goal = goal
+	pairs.the(m).goal_radius = num.least(radius, num.one())
+	pairs.the(m).flow_area = radius
+	pairs.the(m).stuck = num.zero()
+	pairs.the(m).path_pos = 0
+	pairs.the(m).flow = true
+	pairs.the(m).flow_radius = rc
+	pairs.the(m).flow_stuck = 0
+	pairs.the(m).flow_goal_cell = map_grid.cell_of(g_, goal)
+	pairs.the(m).flow_arrived = -1
+	pairs.the(m).flow_near = 0
+	let arrived: [bool] = [false]
+	if !flow_field.flow_steer(g_, fi, g.transform.data[pools.row(g.transform, e)].pos, goal, pairs.the(m).path, arrived) {
+		pairs.the(m).flow = false
+		move_to(g, e, goal, radius)
+		return
+	}
+	if arrived[0]||len(pairs.the(m).path)==0 {
+		pairs.the(m).path = [goal][..]
+	} else {
+		push(pairs.the(m).path, goal)
+	}
+	// [next waypoint, goal]: the goal keeps the unit moving between refreshes
+	pairs.the(m).moving = true
+}
+
+fn move_to(g: game.Game, e: pools.Entity, goal: vec.V3, radius: num.Num) {
+	move_to_via(g, e, goal, radius, false)
+}

@@ -1,0 +1,75 @@
+use game/game
+use game/num
+use game/twin_syntax as syntax
+use game/twin_tick as twin
+
+fn _hook(source:str) -> twin.Hook! = twin.prepare_all(syntax.hooks(source)?,{})?
+
+test "twin text rounds Q16 to four decimals and suppresses negative zero" {
+	let h=_hook(@"local small=tostring(fx.raw(-3))
+		local key='rate.'..fx(3,2)
+		function tick(s)
+			if small=='0' and tostring(fx.raw(4))=='0.0001' and tostring(fx.raw(-4))=='-0.0001' then s.v.tiny=1 end
+			if tostring(fx.raw(65535))=='1' and tostring(fx.raw(-65535))=='-1' then s.v.carry=1 end
+			if tostring(fx(1,32))=='0.0313' and tostring(fx(-1,32))=='-0.0313' then s.v.tie=1 end
+			s.v[key]=9
+			s.v[tostring(fx.raw(0x8000000000000000))]=11
+		end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["tiny"]==1&&h.fields["carry"]==1&&h.fields["tie"]==1
+	assert h.fields["rate.1.5"]==9
+	let min_key=num.FLOAT ? "-140380859375000" : "-140737488355328"
+	assert h.fields[min_key]==11
+}
+
+test "twin text joins fx and type names with Lua associativity and precedence" {
+	let h=_hook(@"function tick(s)
+		local x=fx(-1,4)
+		if 1 .. false .. x=='1boolean-0.25' then s.v.right=1 end
+		if 'a'..1+2 ..x=='a3-0.25' then s.v.priority=1 end
+		if x..nil=='-0.25nil' and x..{}=='-0.25table' and x..tostring=='-0.25function' then s.v.names=1 end
+		s.v['k'..fx(5)..'x']=3
+		if x..fx(5)=='-0.255' then s.v.pair=1 end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["right"]==1&&h.fields["priority"]==1
+	assert h.fields["names"]==1&&h.fields["k5x"]==3&&h.fields["pair"]==1
+}
+
+test "twin text follows safe tostring and lexical function bindings" {
+	let h=_hook(@"function tick(s)
+		local show=tostring
+		local function tostring(x) return 'shadow'..x end
+		if show(s)=='table' and show(tostring)=='function' and show(false)=='false' and show()=='nil' then s.v.safe=1 end
+		s.v[tostring(fx(4))]=8
+		s.v[show(0x8000000000000000)]=7
+		if show('a\0b')..fx(1)=='a\0b1' then s.v.bytes=1 end
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["safe"]==1&&h.fields["shadow4"]==8
+	assert h.fields["-9223372036854775808"]==7&&h.fields["bytes"]==1
+}
+
+test "twin text refuses invalid joins and shadowed file calls" {
+	for expr in ["'x'..nil","true..2","fx(5)..false..'x'"] {
+		let h=_hook("function tick(s) local x="+expr+" end")?
+		twin.tick(h,game.new_game())
+		assert h.errors==1
+	}
+	for body in ["1..2","0xff..2","'abc'..","'bad'....'name'"] {
+		if let _=_hook("function tick(s) local x="+body+" end") { assert false } else _ {}
+	}
+	if let _=_hook("local function tostring(n) return n end local key=tostring(5) function tick(s) end") { assert false } else _ {}
+	if let _=syntax.parse("function tick(s) local x='a'..'b' end") { assert false } else _ {}
+}
+
+test "twin text bounds expansion per invocation before joining strings" {
+	let h=_hook("local key='a'..'b' function tick(s) local x=key..key s.v[x]=1 x=x..x end")?
+	assert h.available==twin.TWIN_MEMORY-2
+	h.available=8
+	for i in 0..2 {
+		twin.tick(h,game.new_game())
+		assert h.errors==i+1&&h.fields["abab"]==1&&h.strings.left==4
+		assert contains(h.last,"string budget")
+	}
+}

@@ -133,7 +133,7 @@ public:
     }
 
 private:
-    struct PV { render::float3 pos, nrm; uint32_t rgba; render::float3 morph; float uv[2]; uint32_t splat; float duv[2]; };
+    using PV = fledge::OrbVertex;
     struct Chunk {
         int face = 0, x0 = 0, y0 = 0, size = 0, level = 0;
         int child = -1;                     // index of the first of 4 children, -1 = leaf
@@ -177,13 +177,13 @@ private:
     void fillAtlas(Body& b, int face, int i0, int j0, int i1, int j1);
     void uploadAtlas(Body& b);
     void freeChunksOver(Body& b, const PlanetSurface::Rect (&gridRect)[6], int margin);
-    render::float3 sampleColor(const PlanetBody& pb, const PlanetSurface& s, int face, int i, int j, uint32_t& splat) const;
+    fledge::OrbLook lookOf(const PlanetBody& pb, const PlanetSurface& s) const;
+    render::float3 colorAt(const PlanetBody& pb, const PlanetSurface& s, int face, int i, int j, uint32_t& splat) const;   // a point of the drawn grid
     void buildTree(Body& b, int idx);
     void computeBounds(Body& b, Chunk& c);
     void buildChunk(gfx::Device& dev, const PlanetBody& pb, Body& b, Chunk& c);
     void freeChunk(gfx::Device& dev, Chunk& c);
     void clearSnowFineBuffers(gfx::Device& dev);
-    render::float3 cornerColor(const PlanetBody& pb, const PlanetSurface& s, int face, int i, int j, uint32_t& splat) const;
     gfx::PipelineHandle terrainPipe(gfx::Device& dev, int tier, bool ocean, bool detail = false);
     gfx::PipelineHandle terrainAoReplayPipe(gfx::Device& dev,int tier,bool detail);
     bool completeHybridAoCoverage(uint32_t primitiveBudget,uint32_t triangleBudget,bool requireResident) const;

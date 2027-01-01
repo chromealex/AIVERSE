@@ -4,11 +4,12 @@
 // Call only on a Mac with a real Metal device. No silent device skip.
 #include "engine/gfx/Gfx.h"
 #include "engine/render/AlphaCoverageMips.h"
+#include "engine/render/shaders/generated/page_probe.h"
 #include "engine/render/TexturePreviewGrid.h"
 #include "engine/gfx/VirtualTextureFeedbackPass.h"
 #include "engine/gfx/VirtualTextureStreamer.h"
 #include "engine/gfx/VirtualTextureFileStreamer.h"
-#include "engine/gfx/VirtualTextureSampling.h"
+#include "tests/render/PageColours.h"
 #include "engine/platform/Platform.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -670,31 +671,10 @@ void gpuVirtualTextureFeedback(Device& dev) {
     prefetchConfig.maxCandidates=32;
     prefetchConfig.maxRequestsPerFrame=4;
 
-    // Use the canonical production feedback encoder/material helper, not
-    // duplicated page-ID packing arithmetic in a test-only Metal shader.
-    std::string source=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct FeedbackVertexOut { float4 position [[position]]; };
-vertex FeedbackVertexOut vs_main(uint index [[vertex_id]]) {
-    float2 points[3]={float2(-1.0,-1.0),float2(3.0,-1.0),
-                      float2(-1.0,3.0)};
-    FeedbackVertexOut out;
-    out.position=float4(points[index],0.0,1.0);
-    return out;
-}
-)MSL";
-    source+=kVirtualTextureFeedbackMSL;
-    source+=kVirtualTextureFeedbackMaterialMSL;
-    source+=R"MSL(
-fragment float4 fs_main(FeedbackVertexOut in [[stage_in]],
-                        constant float4& params [[buffer(1)]]) {
-    return nemi_material_feedback(params.xy,int(params.z),
-                                     int(params.w),int2(8,8));
-}
-)MSL";
     ShaderDesc shader;
-    shader.msl=source.c_str();
+    shader.glslVertex=nemi::render::page_probe::texture_page::kVertex;
+    shader.glslFragment=nemi::render::page_probe::texture_page::kFragment;
+    shader.msl=nemi::render::page_probe::texture_page::kMetal;
     shader.uniformSlots=1;
     shader.label="MetalVirtualTextureFeedbackAcceptance";
     const ShaderHandle fragment=dev.createShader(shader);
@@ -990,36 +970,8 @@ struct VtAtlasFragmentProbe {
         color=device.createTexture(output);
         output.format=PixelFormat::Depth;
         depth=device.createTexture(output);
-        std::string msl=R"AVT(
-#include <metal_stdlib>
-using namespace metal;
-struct VTProbeOutput { float4 position [[position]]; };
-vertex VTProbeOutput vs_main(uint index [[vertex_id]]) {
-    float2 positions[3]={
-        float2(-1.0,-1.0),float2(3.0,-1.0),float2(-1.0,3.0)
-    };
-    VTProbeOutput out;
-    out.position=float4(positions[index],0.0,1.0);
-    return out;
-}
-)AVT";
-        // Canonical implementation shared by the real Model VT shader.
-        msl+=kVirtualTextureMSL;
-        msl+=R"AVT(
-fragment float4 fs_main(
-        VTProbeOutput in [[stage_in]],
-        texture2d_array<float, access::sample> physical [[texture(0)]],
-        texture2d_array<float, access::read> pageTable [[texture(1)]],
-        sampler physicalSampler [[sampler(0)]],
-        constant float4& uv [[buffer(1)]]) {
-    return nemi_sample_virtual(
-        physical,pageTable,physicalSampler,uv.xy,0u,0.0f,
-        float4(18.0f/255.0f,79.0f/255.0f,181.0f/255.0f,1.0f),
-        0u,0u);
-}
-)AVT";
         ShaderDesc sd;
-        sd.msl=msl.c_str();
+        sd.msl=nemi::render::page_probe::colours::kMetal;
         sd.textureSlots=2;
         sd.uniformSlots=1;
         sd.label="MetalDiskVTAtlasShaderAcceptance";
@@ -1059,7 +1011,9 @@ fragment float4 fs_main(
             std::fprintf(stderr,"FAIL: %s shader pipeline unavailable\n",label);
             return;
         }
-        const float uv[4]={u,v,0.0f,0.0f};
+        nemi::test::PageColours look;
+        look.everywhere(u,v,0,0);
+        look.other[0]=18/255.f;look.other[1]=79/255.f;look.other[2]=181/255.f;look.other[3]=1;
         device.beginFrame(16,16);
         RenderTargetPassDesc pass;
         pass.colorCount=1;
@@ -1078,7 +1032,7 @@ fragment float4 fs_main(
         device.setPipeline(pipeline);
         device.setTexture(0,atlas);
         device.setTexture(1,table);
-        device.setUniforms(0,uv,sizeof(uv));
+        device.setUniforms(0,&look,sizeof look);
         device.draw(3);
         device.endPass();
         device.endFrame();

@@ -1,0 +1,356 @@
+// The surface of a LIQUA fluid (engine/fluid/LiquaRender.h): particles or a mesh as depth, how thick the fluid is, less bumps
+// between the particles, and the surface over the scene. The depth is that of the surface, so what stands before the fluid hides it.
+// shaders.py: program mesh = mesh_vertex mesh_fragment
+// shaders.py: program depth = splat_vertex depth_fragment
+// shaders.py: program thickness = splat_vertex thickness_fragment
+// shaders.py: program smooth_depth = screen_vertex smooth_fragment
+// shaders.py: program composite = screen_vertex composite_fragment
+
+struct Fluid {
+	view: mat4
+	projection: mat4
+	config: vec4 // radius in metres, 1: the depth of the backend goes from 0 to 1, scale of the thickness, particles in a row of the texture
+	camera: vec4 // 1/projection[0][0], 1/projection[1][1], width, height
+	light: vec4 // the way to it as seen from the eye, light from everywhere
+	step: vec4 // way of the filter, 1: there is a picture of the scene, how many pixels it is bent
+	// x: metres that are taken from each depth, so half floats keep millimetres far away. y: the targets of the fluid are so many
+	// times smaller, 0 is 1. z: boxes. w: circles where a mesh of NEREID goes on, 0 to 2.
+	origin: vec4
+	materials: [vec4; 16] // two for each: colour and opacity; glow, hot and cold in C, how much light is lost in a metre
+	// Up to 8 boxes that the fluid is cut to, so it ends flat at the glass of its vessel. The two last can be circles: x, z, radius, width.
+	boxes: [vec4; 16]
+}
+
+struct MeshCorner {
+	@builtin(position) position: vec4
+	@location(0) depth: float
+}
+
+struct SplatCorner {
+	@builtin(position) position: vec4
+	@location(0) offset: vec2
+	@location(1) center: vec3
+	@location(2) heat: vec2 // temperature, material
+}
+
+struct ScreenCorner {
+	@builtin(position) position: vec4
+	@location(0) ndc: vec2
+}
+
+struct Surface {
+	@location(0) colour: vec4
+	@builtin(frag_depth) depth: float
+}
+
+fn turned_back(view: mat4, v: vec3) -> vec3 { return vec3(dot(view[0].xyz, v), dot(view[1].xyz, v), dot(view[2].xyz, v)) }
+
+fn clip_depth(position: vec4, zero_to_one: float) -> float {
+	let z = position.z/position.w
+	return select(z*0.5+0.5, z, zero_to_one>0.5)
+}
+
+@vertex
+fn mesh_vertex(@location(0) position: vec3, fluid: Fluid) -> MeshCorner {
+	let p = fluid.view*vec4(position, 1.0)
+	return MeshCorner { position: fluid.projection*p, depth: -p.z-fluid.origin.x }
+}
+
+@fragment
+fn mesh_fragment(corner: MeshCorner) -> vec4 { return vec4(corner.depth, 20.0, 0.0, 1.0) }
+
+// A pixel of the texture is a place and material*8192+temperature+1000.
+@vertex
+fn splat_vertex(@location(0) corner: vec2, @builtin(instance_index) splat: int, fluid: Fluid, splats: texture2d) -> SplatCorner {
+	let row = int(fluid.config.w)
+	let p = load(splats, ivec2(splat%row, splat/row))
+	let material = floor(p.w/8192.0)
+	let center = (fluid.view*vec4(p.xyz, 1.0)).xyz
+	let position = fluid.projection*vec4(center+vec3(corner*fluid.config.x, 0.0), 1.0)
+	return SplatCorner { position: position, offset: corner, center: center, heat: vec2(p.w-material*8192.0-1000.0, material) }
+}
+
+// What a box leaves of a ray that is 1 at the front of a ball and `back` behind it: the nearest box is kept, in x and y, z: 1 if any.
+fn through_box(before: vec3, low: vec3, high: vec3, eye: vec3, inverse: vec3, back: float) -> vec3 {
+	let a = (low-eye)*inverse
+	let b = (high-eye)*inverse
+	let near = min(a, b)
+	let far = max(a, b)
+	let enter = max(max(max(near.x, near.y), near.z), 1.0)
+	let leave = min(min(min(far.x, far.y), far.z), back)
+	return select(before, vec3(enter, leave, 1.0), enter<=leave&&enter<before.x)
+}
+
+// 1/v, and something large where v is 0.
+fn inverse_of(v: vec3) -> vec3 { return sign(v+vec3(0.000000000001))/(abs(v)+vec3(0.000000001)) }
+
+@fragment
+fn depth_fragment(corner: SplatCorner, fluid: Fluid) -> Surface {
+	let square = dot(corner.offset, corner.offset)
+	if square>1.0 { discard() }
+	let half = sqrt(max(1.0-square, 0.0))*fluid.config.x
+	let front = corner.center+vec3(corner.offset*fluid.config.x, half)
+	let back = (corner.center.z-half)/front.z
+	var part = vec3(1.0, back, 1.0)
+	let boxes = int(fluid.origin.z+0.5)
+	if boxes>0 {
+		part = vec3(1000000000000000000000000000000.0, 0.0, 0.0)
+		let eye = -turned_back(fluid.view, fluid.view[3].xyz)
+		let inverse = inverse_of(turned_back(fluid.view, front))
+		for i in 0..min(boxes, 8) { part = through_box(part, fluid.boxes[i*2].xyz, fluid.boxes[i*2+1].xyz, eye, inverse, back) }
+	}
+	if part.z==0.0 { discard() }
+	let place = front*part.x
+	let depth = clip_depth(fluid.projection*vec4(place, 1.0), fluid.config.y)
+	return Surface { colour: vec4(-place.z-fluid.origin.x, corner.heat, 1.0), depth: depth }
+}
+
+@fragment
+fn thickness_fragment(corner: SplatCorner, fluid: Fluid) -> vec4 {
+	let square = dot(corner.offset, corner.offset)
+	if square>1.0 { discard() }
+	let half = sqrt(max(1.0-square, 0.0))*fluid.config.x
+	let front = corner.center+vec3(corner.offset*fluid.config.x, half)
+	let back = (corner.center.z-half)/front.z
+	var part = vec3(1.0, back, 1.0)
+	let boxes = int(fluid.origin.z+0.5)
+	if boxes>0 {
+		part = vec3(1000000000000000000000000000000.0, 0.0, 0.0)
+		let eye = -turned_back(fluid.view, fluid.view[3].xyz)
+		let inverse = inverse_of(turned_back(fluid.view, front))
+		for i in 0..min(boxes, 8) { part = through_box(part, fluid.boxes[i*2].xyz, fluid.boxes[i*2+1].xyz, eye, inverse, back) }
+	}
+	if part.z==0.0 { discard() }
+	let long = (part.y-part.x)*(-front.z)*fluid.config.z
+	return vec4(fluid.materials[int(corner.heat.y+0.5)*2].rgb*long, long)
+}
+
+@vertex
+fn screen_vertex(@location(0) corner: vec2) -> ScreenCorner { return ScreenCorner { position: vec4(corner, 0.0, 1.0), ndc: corner } }
+
+// Less bumps between the balls, along a row or a column (Truong and Yuksel 2018). What is more than a radius behind counts as if it
+// was there, what is in front does not count: outlines and layers stay sharp. Empty pixels stay empty; a is how much is covered.
+@fragment
+fn smooth_fragment(corner: ScreenCorner, fluid: Fluid, surface: texture2d) -> vec4 {
+	let p = ivec2(corner.position.xy)
+	let last = size(surface)-ivec2(1)
+	let c = load(surface, p)
+	let valid = c.x>0.0
+	let d = c.x
+	let wide = fluid.config.x/((select(0.0, d, valid)+fluid.origin.x)*fluid.camera.x)*fluid.camera.z*0.5/max(fluid.origin.y, 1.0)
+	let radius = int(clamp(wide*2.5, 1.0, 24.0))
+	let sigma = max(float(radius)*0.5, 0.5)
+	let step = fluid.config.x*1.5
+	let cover_sigma = max(wide*0.35, 0.5)
+	let cover_radius = int(min(ceil(cover_sigma*2.5), 24.0))
+	let way = ivec2(fluid.step.xy)
+	var sum = select(0.0, d, valid)
+	var weight = select(0.0, 1.0, valid)
+	var heat = select(0.0, c.y, valid)
+	var cover = c.w
+	var cover_weight = float(1.0)
+	var nearest = float(1000000000.0)
+	var found = c.yz
+	for i in 1..max(radius, cover_radius)+1 {
+		let far = float(i*i)
+		let w = exp(-far/(2.0*sigma*sigma))
+		let cover_w = exp(-far/(2.0*cover_sigma*cover_sigma))
+		for side in 0..2 {
+			let n = load(surface, clamp(p+way*(i*(side*2-1)), ivec2(0), last))
+			if i<=cover_radius {
+				cover += n.w*cover_w
+				cover_weight += cover_w
+			}
+			if i>radius||n.x<=0.0 { continue }
+			if valid {
+				if n.x<d-step { continue }
+				sum += min(n.x, d+step)*w
+				heat += select(c.y, n.y, abs(n.z-c.z)<0.5)*w
+				weight += w
+			} else {
+				sum += n.x*w
+				weight += w
+				if float(i)<nearest {
+					nearest = float(i)
+					found = n.yz
+				}
+			}
+		}
+	}
+	cover = cover/cover_weight
+	if weight<=0.0 { return vec4(0.0, 0.0, 0.0, cover) }
+	return vec4(sum/weight, select(found.x, heat/weight, valid), found.y, cover)
+}
+
+// What glows in molten rock with a heat from 0 to 1: dark red, orange, yellow.
+fn lava(t: float) -> vec3 {
+	return mix(mix(vec3(0.45, 0.03, 0.0), vec3(1.0, 0.30, 0.03), smoothstep(0.0, 0.55, t)), vec3(1.0, 0.75, 0.32), smoothstep(0.55, 1.0, t))
+}
+
+fn random(at: vec3) -> vec3 {
+	var p = fract(at*vec3(0.1031, 0.1030, 0.0973))
+	p += dot(p, p.yxz+33.33)
+	return fract((p.xxy+p.yxx)*p.zyx)
+}
+
+fn noise(p: vec3) -> float {
+	let i = floor(p)
+	let u = fract(p)
+	let f = u*u*(3.0-2.0*u)
+	let a = random(i).x
+	let b = random(i+vec3(1.0, 0.0, 0.0)).x
+	let c = random(i+vec3(0.0, 1.0, 0.0)).x
+	let d = random(i+vec3(1.0, 1.0, 0.0)).x
+	let e = random(i+vec3(0.0, 0.0, 1.0)).x
+	let g = random(i+vec3(1.0, 0.0, 1.0)).x
+	let h = random(i+vec3(0.0, 1.0, 1.0)).x
+	let k = random(i+vec3(1.0, 1.0, 1.0)).x
+	return mix(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(mix(e, g, f.x), mix(h, k, f.x), f.y), f.z)
+}
+
+fn clouds(p: vec3) -> float { return noise(p)*0.55+noise(p*2.03+3.1)*0.3+noise(p*4.1+7.7)*0.15 }
+
+// How far it is to the border of a cell: plates of a crust and the cracks between them.
+fn cells(p: vec3) -> float {
+	let i = floor(p)
+	let f = fract(p)
+	var first = float(8.0)
+	var second = float(8.0)
+	for k in 0..27 {
+		let g = vec3(float(k%3-1), float((k/3)%3-1), float(k/9-1))
+		let r = g+random(i+g)-f
+		let d = dot(r, r)
+		if d<first {
+			second = first
+			first = d
+		} else if d<second { second = d }
+	}
+	return sqrt(second)-sqrt(first)
+}
+
+fn belongs(s: vec4, nearest: vec4, limit: float) -> float { return select(0.0, 1.0, s.x>0.0&&abs(s.x-nearest.x)<limit) }
+
+// The surface between pixels. Only pixels of the same layer are mixed; the material is that of the nearest one. a: how much is covered.
+fn surface_at(surface: texture2d, q: vec2, limit: float) -> vec4 {
+	let last = size(surface)-ivec2(1)
+	let t = q-vec2(0.5)
+	let b = ivec2(floor(t))
+	let f = t-vec2(b)
+	let s00 = load(surface, clamp(b, ivec2(0), last))
+	let s10 = load(surface, clamp(b+ivec2(1, 0), ivec2(0), last))
+	let s01 = load(surface, clamp(b+ivec2(0, 1), ivec2(0), last))
+	let s11 = load(surface, clamp(b+ivec2(1, 1), ivec2(0), last))
+	let nearest = select(select(s11, s10, f.y<0.5), select(s01, s00, f.y<0.5), f.x<0.5)
+	let cover = mix(mix(s00.w, s10.w, f.x), mix(s01.w, s11.w, f.x), f.y)
+	if nearest.x<=0.0||cover<0.5 { return vec4(0.0) }
+	let w00 = (1.0-f.x)*(1.0-f.y)*belongs(s00, nearest, limit)
+	let w10 = f.x*(1.0-f.y)*belongs(s10, nearest, limit)
+	let w01 = (1.0-f.x)*f.y*belongs(s01, nearest, limit)
+	let w11 = f.x*f.y*belongs(s11, nearest, limit)
+	let v = (s00*w00+s10*w10+s01*w01+s11*w11)/max(w00+w10+w01+w11, 0.000001)
+	return vec4(v.xy, nearest.z, cover)
+}
+
+fn seen_at(ndc: vec2, depth: float, fluid_camera: vec4, origin: float) -> vec3 {
+	let d = depth+origin
+	return vec3(ndc.x*fluid_camera.x*d, ndc.y*fluid_camera.y*d, -d)
+}
+
+// Clear fluids: the scene behind them, bent and with less light by their thickness, some light of their own, the sky by Fresnel and
+// a sharp sun. Opaque ones, as mud and the crust of lava: a lit body with a wet shine. Hot ones glow.
+@fragment
+fn composite_fragment(corner: ScreenCorner, fluid: Fluid, surface, thickness, scene: texture2d) -> Surface {
+	let scale = max(fluid.origin.y, 1.0)
+	let limit = fluid.config.x*2.0
+	let ndc = corner.ndc
+	let q = corner.position.xy/scale
+	let raw_x = dpdx(ndc)*scale
+	let raw_y = dpdy(ndc)*scale
+	let last = size(surface)-ivec2(1)
+	let c = surface_at(surface, q, limit)
+	if c.w==0.0 { discard() }
+	let p = seen_at(ndc, c.x, fluid.camera, fluid.origin.x)
+	let wide = fluid.config.x/((c.x+fluid.origin.x)*fluid.camera.x)*fluid.camera.z*0.5/scale
+	let reach = clamp(wide*0.5, 1.0, 6.0)
+	let right = surface_at(surface, q+vec2(reach, 0.0), limit)
+	let left = surface_at(surface, q-vec2(reach, 0.0), limit)
+	let up = surface_at(surface, q+vec2(0.0, reach), limit)
+	let down = surface_at(surface, q-vec2(0.0, reach), limit)
+	let dx = raw_x*reach
+	let dy = raw_y*reach
+	let to_right = select(vec3(0.0), seen_at(ndc+dx, right.x, fluid.camera, fluid.origin.x)-p, right.w>0.0)
+	let to_left = select(vec3(0.0), p-seen_at(ndc-dx, left.x, fluid.camera, fluid.origin.x), left.w>0.0)
+	let to_up = select(vec3(0.0), seen_at(ndc+dy, up.x, fluid.camera, fluid.origin.x)-p, up.w>0.0)
+	let to_down = select(vec3(0.0), p-seen_at(ndc-dy, down.x, fluid.camera, fluid.origin.x), down.w>0.0)
+	let across = select(to_right, to_left, right.w==0.0||(left.w>0.0&&abs(to_left.z)<abs(to_right.z)))
+	let along = select(to_up, to_down, up.w==0.0||(down.w>0.0&&abs(to_down.z)<abs(to_up.z)))
+	let view = normalize(-p)
+	var normal = cross(across, along)
+	if dot(normal, normal)>0.00000000000000000001 { normal = normalize(normal) } else { normal = view }
+	if dot(normal, view)<0.0 { normal = -normal }
+	let material = int(c.z+0.5)
+	let look = fluid.materials[material*2]
+	let heat = fluid.materials[material*2+1]
+	// The middle and two rings of 6.
+	var t = load(thickness, clamp(ivec2(q), ivec2(0), last))
+	for k in 0..12 {
+		let inner = k<6
+		let angle = float(k)*1.0471976+select(0.5235988, 0.0, inner)
+		let far = max(wide*select(1.5, 0.75, inner), select(2.0, 1.0, inner))
+		t += load(thickness, clamp(ivec2(q+vec2(cos(angle), sin(angle))*far), ivec2(0), last))
+	}
+	t = t/13.0
+	let thick = t.w
+	let tint = select(look.rgb, t.rgb/max(thick, 0.000000000000000000000000000001), thick>0.0)
+	var edge = smoothstep(0.5, 0.62, c.w)
+	let sun = normalize(fluid.light.xyz)
+	let middle = normalize(sun+view)
+	let lit = max(dot(normal, sun), 0.0)
+	let facing = max(dot(normal, view), 0.0)
+	let shine = max(dot(normal, middle), 0.0)
+	let spec = pow(shine, 512.0)*3.0+pow(shine, 48.0)*0.25
+	let fresnel = 0.02+0.98*pow(1.0-facing, 5.0)
+	let high = clamp(reflect(-view, normal).y*0.5+0.5, 0.0, 1.0)
+	let sky = mix(vec3(0.42, 0.46, 0.50), mix(vec3(0.62, 0.74, 0.88), vec3(0.36, 0.55, 0.86), high), smoothstep(0.35, 0.7, high))
+	let through = exp(-(vec3(1.0)-tint)*heat.w*thick)
+	let deep = tint*0.42*(fluid.light.w+0.6*lit)
+	var behind = mix(deep, tint*(fluid.light.w+0.4*lit), 0.35)
+	var alpha = max(look.w, 1.0-exp(-thick*heat.w*0.5))
+	if fluid.step.z>0.5 {
+		let bent = clamp(ivec2(corner.position.xy)+ivec2(normal.xy*fluid.step.w*min(thick*4.0, 1.0)), ivec2(0), size(scene)-ivec2(1))
+		behind = load(scene, bent).rgb*through+deep*(vec3(1.0)-through)
+		alpha = 1.0
+	}
+	let hot = select(0.0, clamp((c.y-heat.z)/(heat.y-heat.z), 0.0, 1.0), heat.y>heat.z)
+	let world = turned_back(fluid.view, p-fluid.view[3].xyz)
+	var body = look.rgb*(fluid.light.w+lit)
+	var crack = float(0.0)
+	var glow = float(0.0)
+	if look.w>0.5 {
+		let e = cells(world*1.8+0.35*vec3(clouds(world*2.3), clouds(world*2.3+5.2), clouds(world*2.3+9.7)))
+		if heat.x>0.001 {
+			// Hot lava is a melt that glows. As it cools a dark crust of plates closes over it; only the cracks glow then.
+			let cloud = clouds(world*1.7)
+			let melt = smoothstep(0.62, 0.9, hot+0.18*(cloud-0.5))
+			crack = (1.0-smoothstep(0.0, 0.015+0.09*hot, e))*smoothstep(0.3, 0.55, cloud+0.25*hot)*hot*(1.0-melt)
+			body *= (1.0-melt)*(1.0-0.6*crack)
+			glow = melt*(0.8+0.5*cloud)*hot+crack*1.3+hot*hot*hot*0.06
+		} else { body *= 0.9+0.14*smoothstep(0.05, 0.6, e)+0.05*sin(dot(world, vec3(9.1, 7.3, 8.7))) }
+	}
+	var colour = mix(behind, body, look.w)
+	colour = mix(colour, sky, fresnel*(1.0-look.w*0.8))+vec3(spec*((1.0-look.w)+look.w*(1.0-hot)*0.35))
+	colour += lava(hot*(0.7+0.3*crack))*heat.x*glow
+	let circles = int(fluid.origin.w+0.5)
+	if circles>0 {
+		var keep = float(1.0)
+		for i in 0..min(circles, 2) {
+			let circle = fluid.boxes[14+i]
+			let far = length(world.xz-circle.xy)
+			if far<circle.z+circle.w { keep = min(keep, 0.4*(1.0-smoothstep(circle.z-circle.w, circle.z, far))) }
+		}
+		edge *= keep
+		if edge<=0.0 { discard() }
+	}
+	let depth = clip_depth(fluid.projection*vec4(p, 1.0), fluid.config.y)
+	return Surface { colour: vec4(colour, clamp(alpha+fresnel*0.5, 0.0, 1.0)*edge), depth: depth }
+}

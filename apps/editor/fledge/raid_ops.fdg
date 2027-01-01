@@ -1,0 +1,244 @@
+// Extraction raids (docs/raid.md) for agents and Studio: the block "raid" of rules.json and the one of a map over it. The host reads the
+// blocks and plays a raid with bots, see apps/editor/core/RaidOps.cpp.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _CLOSED = "no game is open: call open_game first"
+const _MOST_LINES = 400 // of a timeline
+
+let _kinds = ["collect", "reach", "kill", "interact", "script", "defend"]
+let _phases = ["briefing", "running", "over"]
+let _point_phases = ["locked", "sleep", "inbound", "open", "departing"]
+let _states = ["waiting", "in_raid", "extracted", "dead", "timeout", "abandoned"]
+
+fn _number(v: f64) -> data.Node = sound.digits(amounts.short(v, 2))
+
+fn _of(at: data.Node, key: str) -> f64 = sound.number(data.member(at, key))
+
+fn _take(to, from: data.Node, keys: [str]) {
+	for key in keys { data.put(to, key, data.member(from, key)) }
+}
+
+fn _raid_of(raid: data.Node) -> data.Node {
+	let out = data.new_object()
+	if raid.kind!=data.NOTHING { data.put(out, "raid", raid) }
+	return out
+}
+
+// ---- what there is
+
+fn _shown_point(p: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "id", data.member(p, "id"))
+	let at = data.new_list()
+	push(at.items, _number(_of(p, "x")))
+	push(at.items, _number(_of(p, "z")))
+	data.put(out, "pos", at)
+	for key in ["radius", "channel"] { data.put(out, key, _number(_of(p, key))) }
+	data.put(out, "scope", data.member(p, "scope"))
+	if _of(p, "open")!=0.0 {
+		for key in ["open", "sleep"] { data.put(out, key, _number(_of(p, key))) }
+	}
+	if _of(p, "opensAt")!=0.0 { data.put(out, "opensAt", _number(_of(p, "opensAt"))) }
+	for key in ["call", "follow"] {
+		if data.member(p, key).text=="true" { data.put(out, key, ops.truth(true)) }
+	}
+	_take(out, p, ["requires", "origin"])
+	return out
+}
+
+fn _info(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let known = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "enabled", data.member(known, "enabled"))
+		if data.member(known, "enabled").text!="true" {
+			data.put(out, "hint", data.text_of("no rules.json \"raid\" block: raid_set {\"raid\": {...}} adds one (docs/raid.md)"))
+			return ops.result(out)
+		}
+		data.put(out, "mode", data.member(known, "mode"))
+		for key in ["duration", "startDelay"] { data.put(out, key, _number(_of(known, key))) }
+		data.put(out, "raiders", data.member(known, "raiders"))
+		let points = data.new_list()
+		for p in data.member(known, "points").items { push(points.items, _shown_point(p)) }
+		data.put(out, "points", points)
+		let goals = data.new_list()
+		for g in data.member(known, "objectives").items {
+			let one = data.new_object()
+			_take(one, g, ["id", "text"])
+			data.put(one, "kind", data.text_of(_kinds[int(_of(g, "kind"))]))
+			_take(one, g, ["count", "required", "shared"])
+			push(goals.items, one)
+		}
+		data.put(out, "objectives", goals)
+		_take(out, known, ["lootTables", "interactables", "raidersOnMap", "interactablesOnMap"])
+		let warnings = data.new_list()
+		if _of(known, "raidersOnMap")==0.0 { push(warnings.items, data.text_of("no raider on the map: nobody takes part in the raid")) }
+		if len(points.items)==0 {
+			push(warnings.items, data.text_of("no extraction point: raiders can only time out (raid_point adds one)"))
+		}
+		data.put(out, "warnings", warnings)
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "raid.known", _raid_of(data.member(a.around, "map.raid")))
+}
+
+// ---- changes
+
+fn _on_map(raid: data.Node, note: str, answer: data.Node) -> data.Node = ops.map_part("raid", raid, [], note, answer)
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let on_map = ops.text_param(a, "target", "rules")=="map"
+	let gone = ops.flag_param(a, "delete")
+	let given = data.member(a.params, "raid")
+	if !gone&&given.kind!=data.OBJECT { fail("pass 'raid' (object) or delete=true") }
+	var next = data.nothing()
+	if !gone {
+		let old = data.member(a.around, on_map ? "map.raid" : "rules.raid")
+		next = ops.with_all(ops.flag_param(a, "merge")&&old.kind==data.OBJECT ? old : data.new_object(), given)
+	}
+	let answer = ops.done((gone ? "Рейд удалён" : "Рейд сохранён")+(on_map ? " (карта)" : " (rules.json)"))
+	if on_map {
+		if len(ops.answers(a))==0 { return ops.hand_over("ask", "raid.check", _raid_of(next)) }
+		return _on_map(next, "Рейд карты", answer)
+	}
+	let step = ops.save("raid", next, "", "Рейд", answer)
+	data.put(step, "doc", data.text_of("rules"))
+	data.put(step, "checked", ops.truth(true))
+	data.put(step, "kind", data.text_of("rules"))
+	return step
+}
+
+fn _point(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "raid.on", data.nothing()) }
+	if got[0].text!="true" { fail("the game has no rules \"raid\" block (raid_set first)") }
+	let id = ops.text_param(a, "id", "")
+	if id=="" { fail("id expected") }
+	let before = data.member(a.around, "map.raid")
+	let raid = before.kind==data.OBJECT ? before : data.new_object()
+	let old = data.member(raid, "points")
+	let points = data.new_list()
+	var at = -1
+	for p in old.kind==data.LIST ? old.items : [] {
+		if data.text_in(p, "id", "")==id { at = len(points.items) }
+		push(points.items, p)
+	}
+	let gone = ops.flag_param(a, "delete")
+	let left = data.new_list()
+	if gone {
+		for i in 0..len(points.items) {
+			if i!=at { push(left.items, points.items[i]) }
+		}
+	} else {
+		let given = data.member(a.params, "point")
+		let point = given.kind==data.OBJECT ? given : data.new_object()
+		data.put(point, "id", data.text_of(id))
+		if at>=0 { points.items[at] = point } else { push(points.items, point) }
+	}
+	data.put(raid, "points", gone ? left : points)
+	if len(got)==1 { return ops.hand_over("ask", "raid.check", _raid_of(raid)) }
+	return _on_map(raid, "Точка эвакуации: "+id, ops.done((gone ? "Точка удалена: " : "Точка сохранена: ")+id))
+}
+
+// ---- a raid of bots
+
+fn _named(list: data.Node, at: long) -> data.Node = list.items[int(at)]
+
+fn _line(ran, event: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "t", _number(_of(event, "tick")/_of(ran, "rate")))
+	data.put(out, "player", data.member(event, "player"))
+	let what = data.text_in(event, "event", "")
+	data.put(out, "event", data.text_of(what))
+	let v = ops.whole_of(data.member(event, "value"), 0)
+	match what {
+		"phase" => data.put(out, "phase", data.text_of(_phases[int(min(v, 2))]))
+		"point" => {
+			data.put(out, "point", _named(data.member(ran, "points"), v/256))
+			data.put(out, "phase", data.text_of(_point_phases[int(min(v%256, 4))]))
+		}
+		"extracted" => {
+			if v>=0 { data.put(out, "point", _named(data.member(ran, "points"), v)) }
+		}
+		"objective" => data.put(out, "objective", _named(data.member(ran, "objectives"), v%65536))
+		"player" => data.put(out, "status", data.text_of(_states[int(min(v, 5))]))
+		_ => data.put(out, "object", _named(data.member(ran, "types"), v%65536))
+	}
+	return out
+}
+
+fn _run(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let ran = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "phase", data.text_of(_phases[int(min(_of(ran, "phase"), 2.0))]))
+		data.put(out, "winnerTeam", data.number_of(int(max(_of(ran, "result"), 0.0))))
+		data.put(out, "seconds", _number(_of(ran, "tick")/_of(ran, "rate")))
+		data.put(out, "receipts", data.member(ran, "receipts"))
+		let lines = data.new_list()
+		for e in data.member(ran, "events").items { push(lines.items, _line(ran, e)) }
+		data.put(out, "timeline", lines)
+		if data.has_name(ran, "scriptErrors") { data.put(out, "scriptErrors", data.member(ran, "scriptErrors")) }
+		data.put(out, "checksum", data.member(ran, "checksum"))
+		return ops.result(out)
+	}
+	let with = data.new_object()
+	data.put(with, "seed", ops.whole_node(max(ops.whole_param(a, "seed", 1), 0)))
+	let seconds = data.member(a.params, "seconds")
+	data.put(with, "seconds", seconds.kind==data.NUMBER ? seconds : data.number_of(900))
+	data.put(with, "lines", data.number_of(_MOST_LINES))
+	return ops.hand_over("ask", "raid.run", with)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "raid_info",
+			about: "Extraction raid of the open game (rules.json \"raid\" + the map's \"raid\" overrides, docs/raid.md): mode, "+
+				"clock, raider types, extraction points (pos, radius, channel, open/sleep cycle, call/follow helicopters, "+
+				"requirements), objectives, loot tables, interactable types, how many raiders / interactables the map has, and "+
+				"warnings.",
+			schema: @"{""properties"":{}}",
+			needs: "map.raid",
+			run: _info,
+		},
+		ops.Op {
+			name: "raid_set",
+			about: "Replace or merge the raid block (docs/raid.md): target 'rules' (default) writes rules.json \"raid\", target "+
+				"'map' the open map's \"raid\" (mode, duration, startDelay, points, objectives by id). merge=true merges "+
+				"top-level keys; delete=true removes the block. Validated before saving (readable errors, nothing written on "+
+				"failure).",
+			schema: @"{""properties"":{""raid"":{""type"":""object""},""target"":{""type"":""string"",""enum"":[""rules"",""map""]},"+
+				@"""merge"":{""type"":""boolean""},""delete"":{""type"":""boolean""}}}",
+			needs: "rules.raid map.raid",
+			run: _set,
+		},
+		ops.Op {
+			name: "raid_point",
+			about: "Add / replace (by id) or delete an extraction point on the open map (its \"raid\".points; undoable). point = "+
+				"{id, pos [x, z], radius, channel, opensAt, open, sleep, arrival, departure, requires, scope player|point, "+
+				"contest block|ignore|reset, leave reset|pause, interruptOnDamage, capacity, call, follow, team, fn}; "+
+				"unspecified keys use rules raid.extraction.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""point"":{""type"":""object""},"+
+				@"""delete"":{""type"":""boolean""}},""required"":[""id""]}",
+			needs: "map.raid",
+			run: _point,
+		},
+		ops.Op {
+			name: "raid_run",
+			about: "Run a bot raid on the open map (headless, deterministic): raiders loot, complete required objectives and "+
+				"extract. Returns the final phase, winner team, each player's receipt (outcome, secured / lost items, value, "+
+				"objectives, reward bundle, operation id) and a timeline of point phases, interactions, objectives and "+
+				"extractions.",
+			schema: @"{""properties"":{""seed"":{""type"":""integer""},""seconds"":{""type"":""number"",""description"":""time limit, "+
+				@"default 900""}}}",
+			needs: "",
+			run: _run,
+		},
+	]
+}

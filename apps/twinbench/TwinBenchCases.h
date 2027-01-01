@@ -7,6 +7,7 @@
 #pragma once
 #include <cmath>
 #include "engine/compute/TwinBench.h"
+#include "engine/fledge/Crowd.h"
 #include "engine/nav/GpuOrca.h"
 #include "engine/spatial/GpuJumpFlood.h"
 #include "libraries/include/nemilib/algorithms/GpuGridFields.h"
@@ -103,7 +104,7 @@ public:
     }
     void runCpu() override {
         cpu_.resize(points_.size());
-        for (size_t i = 0; i < points_.size(); ++i) cpu_[i] = lib::algorithms::gpuNoiseReference<2>(req_, points_[i]);
+        cpu_ = lib::algorithms::gpuNoiseReference<2>(req_, points_);
     }
     bool encodeGpu(gfx::Device& d) override { return gpu_.dispatch(d, 2, in_, out_, *params_); }
     bool readGpu(gfx::Device& d) override {
@@ -147,7 +148,7 @@ public:
         s_ = make(d, cells * 4); t_ = make(d, cells * 4); mid_ = make(d, cells * 4); out_ = make(d, cells * 8);
         return allValid();
     }
-    void runCpu() override { cpu_ = lib::gridSquaredDistance(w_, w_, mask_).value_or(std::vector<int64_t>{}); }
+    void runCpu() override { cpu_ = fledge::gridSquaredDistance(w_, w_, mask_).value_or(std::vector<int64_t>{}); }
     bool encodeGpu(gfx::Device& d) override {
         return gpu_.squaredDistance(d, uint32_t(w_), uint32_t(w_), mask4_, s_, t_, mid_, out_);
     }
@@ -260,14 +261,14 @@ public:
     }
     void runCpu() override {
         cpu_.resize(agents_);
-        std::vector<nav::OrcaLine> lines;
+        std::vector<fledge::CrowdOther<Real>> others;
         for (uint32_t a = 0; a < agents_; ++a) {
-            lines.clear();
+            others.clear();
             for (uint32_t j = 0; j < kNeighbours; ++j) {
                 const uint32_t b = nb_[size_t(a) * (kNeighbours + 1) + 1 + j] & 0x7fffffffu;
-                lines.push_back(nav::orcaAgentLine(pos_[a], vel_[a], rad_[a], pos_[b], vel_[b], rad_[b], invTH_, invDt_, Real::fromRatio(1, 2)));
+                others.push_back({pos_[b], vel_[b], rad_[b], Real::fromRatio(1, 2)});
             }
-            cpu_[a] = nav::orcaSolve(lines, speed_[a], pref_[a]);
+            cpu_[a] = fledge::keepClear<Real>({pos_[a], vel_[a], pref_[a], rad_[a], speed_[a]}, others, invTH_, invDt_);
         }
     }
     bool encodeGpu(gfx::Device& d) override {

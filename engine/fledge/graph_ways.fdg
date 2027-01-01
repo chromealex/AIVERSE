@@ -1,0 +1,443 @@
+// Ways through any directed graph: the cheapest one, costs from everywhere to goals, long ways over groups of cells, and a graph that stays and is
+// brought up to date where the world has changed. The graph itself comes as functions: caves, plans of buildings or a game's own.
+// Costs are whole numbers up to 4294967295; ties go by the number of the cell, so that each machine finds the same way.
+use collections
+
+const NEVER: long = 0xffffffff // the cost of what cannot be reached
+const MOST = 1048576 // cells of a graph
+const MOST_GROUPS = 262144
+
+value struct Step {
+	to: int
+	cost: long // from 1
+}
+
+struct Graph {
+	size: int
+	is_open: fn(int) -> bool
+	steps: fn(int) -> [Step] // from an open cell
+}
+
+struct Route {
+	cells: [int] // from the start to the goal
+	cost: long
+}
+
+fn _sum(a, b: long) -> long = min(a+b, NEVER)
+fn _entry(guess, cost: long, cell: int) -> u128 = u128(guess)<<64|u128(cost)<<32|u128(cell)
+fn _cell(e: u128) -> int = int(long(e&0xffffffff))
+fn _cost(e: u128) -> long = long(e>>32&0xffffffff)
+fn _valid(s: Step, size: int) -> bool = s.to>=0&&s.to<size&&s.cost>0&&s.cost<=NEVER
+fn _is_good(steps: [Step], size: int) -> bool = all(steps, s => _valid(s, size))
+fn _has(g: Graph, cell: int) -> bool = cell>=0&&cell<g.size&&g.is_open(cell)
+
+// ---- one way
+
+// The cheapest way that is found within `most` cells. `guess` never says more than the way from a cell to the goal costs.
+fn cheapest(g: Graph, start, goal: int, most: long, guess: fn(int) -> long) -> Route? {
+	if let route = _search(g,start,goal,most,guess) { return _reached(route) }
+	return none
+}
+
+// Checked graph calls preserve malformed-edge diagnostics. No path is
+// an ordinary route with no cells, including an exhausted search budget.
+fn a_star(g: Graph, start, goal: int, most: long, guess: fn(int, int) -> long) -> Route! =
+	_search(g, start, goal, most, i => guess(i, goal))?
+
+fn dijkstra(g: Graph, start, goal: int, most: long) -> Route! =
+	_search(g, start, goal, most, _blind)?
+
+// The native heuristic is converted to uint64_t before the uint32_t cap.
+fn _estimate(cost: long) -> long = cost<0 ? NEVER : min(cost, NEVER)
+
+fn _empty() -> Route = Route {cells:[],cost:0}
+fn _reached(r:Route) -> Route? = len(r.cells)==0 ? none : r
+
+// Keep checked callers on the same search while distinguishing an invalid
+// edge from an unreachable goal.
+fn _search(g:Graph,start,goal:int,most:long,guess:fn(int)->long) -> Route! {
+	if g.size>MOST||most<1||!_has(g, start)||!_has(g, goal) { return _empty() }
+	if start==goal { return Route { cells: [start], cost: 0 } }
+	let costs: [u32] = array(g.size, NEVER)
+	let before = array(g.size, -1)
+	let open = collections.heap[u128]()
+	costs[start] = 0
+	push(open, _entry(_estimate(guess(start)), 0, start))
+	var left = most
+	while len(open)>0&&left>0 {
+		let e = pop(open)??0
+		let cell = _cell(e)
+		let cost = _cost(e)
+		if cost!=long(costs[cell]) { continue }
+		left -= 1
+		if cell==goal { break }
+		for s in g.steps(cell) {
+			if !_valid(s, g.size) { fail("Nemi graph malformed edge") }
+			let next = _sum(cost, s.cost)
+			if next>=long(costs[s.to]) { continue }
+			costs[s.to] = next
+			before[s.to] = cell
+			push(open, _entry(_sum(next, _estimate(guess(s.to))), next, s.to))
+		}
+	}
+	if long(costs[goal])==NEVER { return _empty() }
+	let cells: [int] = []
+	var cell = goal
+	while cell>=0 {
+		push(cells, cell)
+		cell = before[cell]
+	}
+	reverse(cells)
+	return Route { cells: cells, cost: long(costs[goal]) }
+}
+
+fn _blind(cell: int) -> long = 0
+
+// ---- from everywhere to the nearest goal
+
+struct Field {
+	cost: [u32] // NEVER: no way
+	next: [int] // the cell to go to; -1 at a goal and where there is no way
+}
+
+// Looks at no more than `most` cells, those near to the goals first.
+fn field(g: Graph, goals: [int], most: int) -> Field {
+	if let result = build_flow(g, goals, most) { return result }
+	assert false
+	return Field {cost: [], next: []}
+}
+
+fn build_flow(g: Graph, goals: [int], most: long) -> Field! {
+	if g.size<1||g.size>MOST||most<1 { fail("Nemi flow graph budget") }
+	// Steps backwards: those that lead to a cell lie together.
+	let from: [int] = []
+	let to: [int] = []
+	let price: [u32] = []
+	let at = array(g.size+1, 0)
+	for cell in 0..g.size {
+		if !g.is_open(cell) { continue }
+		let steps = g.steps(cell)
+		if !_is_good(steps, g.size) { fail("Nemi flow malformed edge") }
+		for s in steps {
+			push(from, cell)
+			push(to, s.to)
+			push(price, s.cost)
+			at[s.to+1] += 1
+		}
+	}
+	for i in 0..g.size { at[i+1] += at[i] }
+	let place = copy(at)
+	let sorted = array(len(from), 0)
+	for i in 0..len(from) {
+		sorted[place[to[i]]] = i
+		place[to[i]] += 1
+	}
+	let f = Field { cost: array(g.size, NEVER), next: array(g.size, -1) }
+	let open = collections.heap[u128]()
+	for goal in goals {
+		if !_has(g, goal) { continue }
+		f.cost[goal] = 0
+		push(open, _entry(0, 0, goal))
+	}
+	var left = most
+	while len(open)>0&&left>0 {
+		let e = pop(open)??0
+		let cell = _cell(e)
+		let cost = _cost(e)
+		if cost!=long(f.cost[cell]) { continue }
+		left -= 1
+		for k in at[cell]..at[cell+1] {
+			let i = sorted[k]
+			let back = from[i]
+			let next = _sum(cost, long(price[i]))
+			let known = long(f.cost[back])
+			if next==NEVER||next>known||next==known&&cell>=f.next[back] { continue }
+			f.cost[back] = next
+			f.next[back] = cell
+			push(open, _entry(next, next, back))
+		}
+	}
+	return f
+}
+
+// The way from a cell down the costs; none if it is longer than `most` steps.
+fn follow(f: Field, start, most: int) -> Route? = _reached(_walk(f,start,-1,most))
+
+// With no explicit goal, stop at any sink of the field.
+fn _walk(f:Field,start,goal:int,most:long) -> Route {
+	if start<0||start>=len(f.cost)||long(f.cost[start])==NEVER { return _empty() }
+	let r = Route {cells:[start],cost:long(f.cost[start])}
+	var node = start
+	while node!=goal {
+		if goal<0&&f.next[node]<0 { break }
+		if len(r.cells)>most { return Route {cells:[],cost:r.cost} }
+		let next=f.next[node]
+		if next<0||next>=len(f.cost)||f.cost[next]>=f.cost[node] { return _empty() }
+		push(r.cells,next)
+		node=next
+	}
+	return r
+}
+
+// ---- long ways: first from group to group, then through the cells of these groups and of those beside them
+
+struct Far {
+	route: Route?
+	groups: int
+	doors: int // pairs of groups with a step from one to the other
+	fallback: bool // full search after a failed abstract or corridor search
+	by_groups: bool // the way was found inside of the groups; otherwise all cells were looked through
+}
+
+// Groups in the order in which their first cell comes; -1 where no `keep`. None if they are more than `most`.
+fn _groups(g: Graph, group: fn(int) -> long, only_open: bool, most: int, of: [int]) -> int? {
+	let number: {long: int} = {}
+	for cell in 0..g.size {
+		if only_open&&!g.is_open(cell) { continue }
+		let key = group(cell)
+		if !has(number, key) {
+			if len(number)>=most { return none }
+			number[key] = len(number)
+		}
+		of[cell] = number[key]
+	}
+	return len(number)
+}
+
+fn _over(doors: [[Step]]) -> Graph = Graph { size: len(doors), is_open: i => true, steps: i => doors[i] }
+
+// For each group the cheapest step to each other one, in the order of these.
+fn _sorted(cheap: {int: long}) -> [Step] = map(_in_order(keys(cheap)), to => Step { to: to, cost: cheap[to] })
+fn _in_order(xs: [int]) -> [int] {
+	sort(xs)
+	return xs
+}
+fn _offer(cheap: {int: long}, to: int, cost: long) {
+	if !has(cheap, to)||cost<cheap[to] { cheap[to] = cost }
+}
+
+// The graph without the groups that are far from a way over them.
+fn _near(g: Graph, of: [int], doors: [[Step]], way: Route) -> Graph {
+	let allowed = array(len(doors), false)
+	for group in way.cells {
+		allowed[group] = true
+		for s in doors[group] { allowed[s.to] = true }
+	}
+	let fits: fn(int) -> bool = cell => of[cell]>=0&&allowed[of[cell]]&&g.is_open(cell)
+	return Graph { size: g.size, is_open: fits, steps: cell => filter(g.steps(cell), s => fits(s.to)) }
+}
+
+fn far(g: Graph, start, goal, most: int, group: fn(int) -> long, most_groups: int) -> Far {
+	return hierarchy(g,start,goal,most,group,most_groups)??_no_route()
+}
+
+fn _no_route() -> Far = Far {route:none,groups:0,doors:0,by_groups:false,fallback:false}
+
+fn hierarchy(g:Graph,start,goal:int,most:long,group:fn(int)->long,most_groups:int) -> Far! {
+	let out = _no_route()
+	if most<1||most_groups<1||most_groups>MOST_GROUPS||start<0||goal<0||start>=g.size||goal>=g.size { return out }
+	let of = array(g.size, -1)
+	let count = _groups(g, group, true, most_groups, of)??-1
+	if count>=0&&(of[start]<0||of[goal]<0) { return out }
+	if count<0||of[start]==of[goal] {
+		out.route = _reached(_search(g,start,goal,most,_blind)?)
+		return out
+	}
+	let cheap = map(range(0, count), i => _no_doors())
+	for cell in 0..g.size {
+		if of[cell]<0 { continue }
+		let steps = g.steps(cell)
+		if !_is_good(steps,g.size) { fail("Nemi hierarchical graph edge") }
+		for s in steps { if of[s.to]>=0&&of[s.to]!=of[cell] { _offer(cheap[of[cell]], of[s.to], s.cost) } }
+	}
+	let doors = map(cheap, c => _sorted(c))
+	out.groups = count
+	for d in doors { out.doors += len(d) }
+	if let way = _reached(_search(_over(doors),of[start],of[goal],most,_blind)?) {
+		out.route = _reached(_search(_near(g,of,doors,way),start,goal,most,_blind)?)
+		out.by_groups = out.route!=none
+	}
+	if !out.by_groups {
+		out.fallback = true
+		out.route = _reached(_search(g,start,goal,most,_blind)?)
+	}
+	return out
+}
+fn _no_doors() -> {int: long} = {}
+
+// ---- a graph that stays
+
+struct _Used {
+	field: Field
+	at: u64 // when it was used last
+}
+
+struct Kept {
+	graph: Graph // of what is kept
+	of: [int] // the group of each cell
+	cells: [[int]] // of each group
+	open: [bool]
+	steps: [[Step]]
+	doors: [[Step]]
+	fields: {int: _Used} // by goal
+	most_nodes, most_fields: int
+	clock: u64
+	// what was done so far
+	changed, regrouped, made, found: long
+}
+
+// GraphRegionCache: constructor capacity and successful rebuilds are
+// independent. A failed build never touches the previously published graph.
+fn cache(most_nodes,most_fields:int) -> Kept! {
+	if most_nodes<1||most_nodes>MOST||most_fields<1||most_fields>64 { fail("Nemi graph region cache capacity") }
+	return Kept {graph:Graph {size:0,is_open:i=>false,steps:i=>_no_steps()},of:[],cells:[],open:[],steps:[],doors:[],
+		fields:{},most_nodes,most_fields,clock:0,changed:0,regrouped:0,made:0,found:0}
+}
+
+fn region_cache() -> Kept! = cache(65536,8)?
+
+fn keep(g: Graph, group: fn(int) -> long, most_fields: int) -> Kept? {
+	if let k = cache(MOST,most_fields) {
+		if let _ = build(k,g,group) { return k }
+	}
+	return none
+}
+
+// A source may hand out a reusable scratch row. Take a value copy at
+// each call, before requesting the next row or publishing any updates.
+fn _read(g:Graph,cell:int,open:bool) -> [Step]! {
+	if !open { return [] }
+	let edges = g.steps(cell)
+	if !_is_good(edges,g.size) { fail("Nemi cached graph edge") }
+	return edges[..]
+}
+
+fn build(k:Kept,g:Graph,group:fn(int)->long) -> ! {
+	if g.size<1||g.size>k.most_nodes { fail("Nemi graph region size") }
+	let of = array(g.size,0)
+	let count = _groups(g,group,false,k.most_nodes,of)??0
+	if count==0 { fail("Nemi graph region size") }
+	let cells = map(range(0,count),i=>_no_cells())
+	let open:[bool] = []
+	let steps:[[Step]] = []
+	for cell in 0..g.size {
+		push(cells[of[cell]],cell)
+		let pass = g.is_open(cell)
+		push(open,pass)
+		push(steps,_read(g,cell,pass)?)
+	}
+	let n=g.size
+	k.graph = Graph {size:n,is_open:cell=>cell>=0&&cell<n&&open[cell],steps:cell=>steps[cell]}
+	k.of=of
+	k.cells=cells
+	k.open=open
+	k.steps=steps
+	k.doors=map(cells,c=>_no_steps())
+	for i in 0..count { _regroup(k,i) }
+	forget(k)
+	k.clock=0
+	k.changed=0
+	k.regrouped=0
+	k.made=0
+	k.found=0
+}
+
+struct Stats {
+	changed,regrouped,made,found:u64
+	nodes,regions,flows:int
+}
+
+fn stats(k:Kept) -> Stats = Stats {changed:unchecked(u64(k.changed)),regrouped:unchecked(u64(k.regrouped)),made:unchecked(u64(k.made)),found:unchecked(u64(k.found)),
+	nodes:k.graph.size,regions:len(k.cells),flows:len(k.fields)}
+
+fn neighbors(k:Kept,cell:int) -> [Step]! {
+	if cell<0||cell>=k.graph.size { fail("Nemi graph node") }
+	return k.steps[cell][..]
+}
+
+fn _no_cells() -> [int] = []
+fn _no_steps() -> [Step] = []
+
+fn _regroup(k: Kept, group: int) {
+	let cheap = _no_doors()
+	for cell in k.cells[group] {
+		if !k.open[cell] { continue }
+		for s in k.steps[cell] { if k.of[s.to]!=group&&k.open[s.to] { _offer(cheap, k.of[s.to], s.cost) } }
+	}
+	k.doors[group] = _sorted(cheap)
+	k.regrouped = unchecked(k.regrouped+1)
+}
+
+// Reads some cells again. Cells with a step to one that changed belong to them too. False, and nothing changes, if the graph has another size or a
+// cell or step is wrong.
+fn refresh(k: Kept, g: Graph, changed: [int]) -> bool {
+	if let _ = refresh_checked(k,g,changed) { return true }
+	return false
+}
+
+fn refresh_checked(k:Kept,g:Graph,changed:[int]) -> ! {
+	if g.size!=k.graph.size { fail("Nemi graph topology size changed") }
+	let cells = _in_order(keys(_set(changed)))
+	let open:[bool] = []
+	let steps:[[Step]] = []
+	for cell in cells {
+		if cell<0||cell>=g.size { fail("Nemi graph dirty node") }
+		let pass=g.is_open(cell)
+		push(open,pass)
+		push(steps,_read(g,cell,pass)?)
+	}
+	for i in 0..len(cells) {
+		k.open[cells[i]] = open[i]
+		k.steps[cells[i]] = steps[i]
+	}
+	for group in _in_order(keys(_set(map(cells, cell => k.of[cell])))) { _regroup(k, group) }
+	k.changed = unchecked(k.changed+len(cells))
+	forget(k)
+}
+fn _set(xs: [int]) -> {int: bool} {
+	let out: {int: bool} = {}
+	for x in xs { out[x] = true }
+	return out
+}
+
+fn kept_way(k: Kept, start, goal: int, most: long) -> Route? = cheapest(k.graph, start, goal, most, _blind)
+
+// The same over groups: it looks at fewer cells and may cost a little more.
+fn kept_far(k: Kept, start, goal: int, most: long) -> Route? {
+	if !_has(k.graph, start)||!_has(k.graph, goal) { return none }
+	if k.of[start]!=k.of[goal] {
+		if let way = cheapest(_over(k.doors), k.of[start], k.of[goal], most, _blind) {
+			if let r = cheapest(_near(k.graph, k.of, k.doors, way), start, goal, most, _blind) { return r }
+		}
+	}
+	return kept_way(k, start, goal, most)
+}
+
+// The same with the costs from everywhere, which stay for the next one with this goal. The goal that was not asked for the longest makes room.
+fn kept_field(k: Kept, start, goal, most: int) -> Route? {
+	return _reached(flow(k,start,goal,most))
+}
+
+// GraphRoute retains the integrated cost even when the caller can walk
+// only a prefix. Empty cells indicate that no route was delivered.
+fn flow(k:Kept,start,goal:int,most:long) -> Route {
+	if !_has(k.graph, start)||!_has(k.graph, goal) { return _empty() }
+	k.clock = unchecked(k.clock+1)
+	if has(k.fields, goal) {
+		k.fields[goal].at = k.clock
+		k.found = unchecked(k.found+1)
+	} else {
+		if len(k.fields)>=k.most_fields {
+			var oldest = -1
+			for g in keys(k.fields) { if oldest<0||k.fields[g].at<k.fields[oldest].at||k.fields[g].at==k.fields[oldest].at&&g<oldest { oldest = g } }
+			remove(k.fields, oldest)
+		}
+		k.fields[goal] = _Used { field: field(k.graph, [goal], k.graph.size), at: k.clock }
+		k.made = unchecked(k.made+1)
+	}
+	return _walk(k.fields[goal].field,start,goal,most)
+}
+
+fn forget(k: Kept) {
+	k.fields = {}
+}

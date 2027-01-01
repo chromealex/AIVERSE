@@ -1,0 +1,349 @@
+// The order in which cameras draw into textures that others of them read, and which of them are due: the cameras of a world
+// (engine/render/CameraRenderScheduler.h) and pictures inside pictures as in mirrors and portals (engine/render/CameraCaptureGraph.h).
+// GPU-TWIN: exempt, a few cameras a frame. SIMD: exempt, the same
+
+// What is wrong with a camera of a world.
+const OUTPUT = 0
+const TWO_OWNERS = 1
+const NEEDS = 2
+const NO_OWNER = 3
+const CIRCLE = 4
+const COVERED = 5 // another camera has the screen
+
+// What is wrong with a picture inside a picture.
+const TARGET = 0
+const TWO_TARGETS = 1
+const INPUT = 2
+const NO_INPUT = 3
+const RING = 4
+const DEEP = 5
+
+const MOST_READS = 8
+const MOST_PICTURES = 256
+
+// Which texture an issue is about: a number from 0 is a place in the list of what the camera reads.
+const OWN = -1
+const NOTHING = -2
+
+const EVERY_FRAME = 0
+const EVERY_FEW = 1
+const RATE = 2
+const CHANGED = 3
+const ASKED = 4
+
+value struct CameraWish {
+	entity, target: u64
+	priority: int
+	width, height, every, rate: int
+	reads: int // how many textures it reads
+	kind, mode: u8 // kind: 0 the screen, 1 a texture
+	hdr, depth, layered: bool
+}
+
+// What was last drawn for a camera, and what was asked of it since then.
+value struct CameraClock {
+	entity, target, frame: u64
+	seconds: f64
+	width, height: int
+	kind: u8
+	hdr, depth: bool // of what was drawn
+	drawn, changed, asked: bool
+}
+
+value struct PictureWish {
+	target: u64
+	width, height, depth, reads: int
+}
+
+struct _Plan {
+	bad: [bool]
+	issues: [int] // three numbers each: camera, what, which texture
+}
+
+fn _refuse(p: _Plan, camera, what, texture: int) {
+	push(p.issues, camera)
+	push(p.issues, what)
+	push(p.issues, texture)
+	p.bad[camera] = true
+}
+
+fn _repeats(reads: [u64], from, at: int) -> bool {
+	for i in from..at {
+		if reads[i]==reads[at] { return true }
+	}
+	return false
+}
+
+// Whom to draw after whom.
+struct _Ways {
+	owner: {u64: int}
+	next: [[int]]
+	waits: [int]
+}
+
+fn _ways(count: int) -> _Ways {
+	let next: [[int]] = []
+	for _ in 0..count { push(next, []) }
+	return _Ways { owner: {}, next, waits: array(count, 0) }
+}
+
+// Refuses everyone who reads what a refused one should have drawn, and so on.
+fn _spread(p: _Plan, w: _Ways, reads: [u64], counts: [int], what: int, names: bool) {
+	var again = true
+	while again {
+		again = false
+		for i in 0..len(counts) {
+			if p.bad[i] { continue }
+			for k in 0..counts[i] {
+				let from = get(w.owner, reads[i*MOST_READS+k], -1)
+				if from>=0&&!p.bad[from] { continue }
+				_refuse(p, i, what, names ? k : OWN)
+				again = true
+				break
+			}
+		}
+	}
+}
+
+fn _refuse_circles(p: _Plan, w: _Ways, what, texture: int) {
+	for i in 0..len(w.waits) {
+		if !p.bad[i]&&w.waits[i]!=0 { _refuse(p, i, what, texture) }
+	}
+}
+
+fn _clean(p: _Plan, order: [int]) -> [int] {
+	let good: [int] = []
+	for i in order {
+		if !p.bad[i] { push(good, i) }
+	}
+	let out = [len(good)]
+	for i in good { push(out, i) }
+	for x in p.issues { push(out, x) }
+	return out
+}
+
+// ---- the cameras of a world
+
+fn clock_of(clocks: [CameraClock], entity: u64) -> int {
+	for i in 0..len(clocks) {
+		if clocks[i].entity==entity { return i }
+	}
+	return -1
+}
+
+fn fresh(entity: u64) -> CameraClock = CameraClock {
+	entity, target: 0, frame: 0, seconds: 0.0, width: 0, height: 0, kind: 0, hdr: false, depth: true, drawn: false, changed: true, asked: false
+}
+
+fn drawn(c: CameraWish, frame: u64, seconds: f64) -> CameraClock = CameraClock {
+	entity: c.entity, target: c.target, frame, seconds, width: c.width, height: c.height, kind: c.kind, hdr: c.hdr, depth: c.depth, drawn: true, changed: false, asked: false
+}
+
+fn _due(c: CameraWish, t: CameraClock, frame: u64, seconds: f64) -> bool {
+	if t.drawn&&t.frame==frame { return false }
+	if t.asked||!t.drawn&&c.mode<ASKED { return true }
+	// Another size or kind of texture has nothing in it yet.
+	if t.drawn&&!(t.kind==c.kind&&t.target==c.target&&t.width==c.width&&t.height==c.height&&t.hdr==c.hdr&&t.depth==c.depth) { return true }
+	if c.mode==EVERY_FRAME { return true }
+	if c.mode==EVERY_FEW { return frame>=t.frame&&frame-t.frame>=u64(max(c.every, 1)) }
+	if c.mode==RATE { return seconds<t.seconds||seconds-t.seconds+0.000000001>=1.0/f64(max(c.rate, 1)) }
+	return c.mode==CHANGED&&t.changed
+}
+
+// Textures come before the screen, then the lower priority, then the older entity.
+fn _sooner(a, b: CameraWish) -> bool {
+	if (a.kind==0)!=(b.kind==0) { return b.kind==0 }
+	return a.priority!=b.priority ? a.priority>b.priority : a.entity<b.entity
+}
+
+fn _take(c: [CameraWish], ready: [int]) -> int {
+	var best = 0
+	for i in 1..len(ready) {
+		if _sooner(c[ready[i]], c[ready[best]]) { best = i }
+	}
+	let out = ready[best]
+	ready[best] = ready[len(ready)-1]
+	pop(ready)
+	return out
+}
+
+// How many cameras to draw and which, in order; then every issue as three numbers. `reads` has eight places for each camera.
+fn plan(c: [CameraWish], reads: [u64], clocks: [CameraClock], frame: u64, seconds: f64) -> [int] {
+	let n = len(c)
+	let p = _Plan { bad: array(n, false), issues: [] }
+	let w = _ways(n)
+	var screen = -1
+	var layered = false
+	let owners: {u64: int} = {}
+	for i in 0..n {
+		let v = c[i]
+		if (v.width==0)!=(v.height==0) {
+			_refuse(p, i, OUTPUT, OWN)
+		} else if v.kind>1 {
+			_refuse(p, i, OUTPUT, NOTHING)
+		} else if v.kind==1 {
+			if v.target==0 { _refuse(p, i, OUTPUT, NOTHING) } else { owners[v.target] = get(owners, v.target, 0)+1 }
+		} else {
+			layered = layered||v.layered
+			if screen<0||v.priority>c[screen].priority||v.priority==c[screen].priority&&v.entity<c[screen].entity { screen = i }
+		}
+	}
+	// One camera has the screen, unless they share it in layers.
+	if !layered {
+		for i in 0..n {
+			if i!=screen&&c[i].kind==0&&!p.bad[i] { _refuse(p, i, COVERED, NOTHING) }
+		}
+	}
+	for i in 0..n {
+		if c[i].kind!=1||p.bad[i] { continue }
+		if owners[c[i].target]>1 { _refuse(p, i, TWO_OWNERS, OWN) } else { w.owner[c[i].target] = i }
+	}
+	let counts = array(n, 0)
+	for i in 0..n {
+		counts[i] = min(c[i].reads, MOST_READS)
+		if p.bad[i] { continue }
+		if c[i].reads>MOST_READS {
+			_refuse(p, i, NEEDS, NOTHING)
+			continue
+		}
+		let from = i*MOST_READS
+		for k in 0..counts[i] {
+			let key = reads[from+k]
+			let owner = get(w.owner, key, -1)
+			let wrong = key==0||_repeats(reads, from, from+k)
+			if wrong||owner<0 {
+				_refuse(p, i, wrong ? NEEDS : NO_OWNER, k)
+				break
+			}
+			push(w.next[owner], i)
+			w.waits[i]++
+		}
+	}
+	let ready: [int] = []
+	for i in 0..n {
+		if !p.bad[i]&&w.waits[i]==0 { push(ready, i) }
+	}
+	let order: [int] = []
+	while len(ready)>0 {
+		let i = _take(c, ready)
+		let known = clock_of(clocks, c[i].entity)
+		if _due(c[i], known<0 ? fresh(c[i].entity) : clocks[known], frame, seconds) { push(order, i) }
+		for child in w.next[i] {
+			w.waits[child]--
+			if w.waits[child]==0&&!p.bad[child] { push(ready, child) }
+		}
+	}
+	_refuse_circles(p, w, CIRCLE, NOTHING)
+	_spread(p, w, reads, counts, NO_OWNER, true)
+	return _clean(p, order)
+}
+
+// ---- pictures inside pictures
+
+fn _blame(p: _Plan, i, what: int) {
+	if !p.bad[i] { _refuse(p, i, what, OWN) }
+}
+
+// The same for pictures: the order is that of their textures where nothing else says it.
+fn pictures(c: [PictureWish], reads: [u64], deepest: int) -> [int] {
+	let n = len(c)
+	if n>MOST_PICTURES { return [0, 0, DEEP, NOTHING] }
+	let p = _Plan { bad: array(n, false), issues: [] }
+	let w = _ways(n)
+	let owners: {u64: int} = {}
+	let keys: [u64] = []
+	for i in 0..n {
+		let v = c[i]
+		if v.depth>deepest { _blame(p, i, DEEP) }
+		if v.target==0||v.width<=0||v.height<=0||v.reads>MOST_READS { _blame(p, i, TARGET) }
+		if v.target==0 { continue }
+		if !has(owners, v.target) { push(keys, v.target) }
+		owners[v.target] = get(owners, v.target, 0)+1
+	}
+	sort(keys)
+	for key in keys {
+		for i in 0..n {
+			if c[i].target!=key { continue }
+			if owners[key]>1 { _blame(p, i, TWO_TARGETS) } else if !p.bad[i] { w.owner[key] = i }
+		}
+	}
+	let counts = array(n, 0)
+	for i in 0..n {
+		counts[i] = min(c[i].reads, MOST_READS)
+		if p.bad[i] { continue }
+		let from = i*MOST_READS
+		for k in 0..counts[i] {
+			let key = reads[from+k]
+			let owner = get(w.owner, key, -1)
+			let wrong = key==0||key==c[i].target||_repeats(reads, from, from+k)
+			if wrong||owner<0 {
+				_refuse(p, i, wrong ? INPUT : NO_INPUT, OWN)
+				break
+			}
+			push(w.next[owner], i)
+			w.waits[i]++
+		}
+	}
+	let ready: [int] = []
+	for i in 0..n {
+		if !p.bad[i]&&w.waits[i]==0 { push(ready, i) }
+	}
+	let order: [int] = []
+	while len(ready)>0 {
+		var best = 0
+		for i in 1..len(ready) {
+			if c[ready[i]].target<c[ready[best]].target { best = i }
+		}
+		let i = ready[best]
+		ready[best] = ready[len(ready)-1]
+		pop(ready)
+		push(order, i)
+		for child in w.next[i] {
+			w.waits[child]--
+			if w.waits[child]==0&&!p.bad[child] { push(ready, child) }
+		}
+	}
+	_refuse_circles(p, w, RING, OWN)
+	_spread(p, w, reads, counts, NO_INPUT, false)
+	return _clean(p, order)
+}
+
+fn _same(a, b: [int]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _camera(entity, target: u64, reads: int) -> CameraWish = CameraWish {
+	entity, target, priority: 0, width: 0, height: 0, every: 1, rate: 30, reads, kind: target==0 ? 0 : 1, mode: EVERY_FRAME, hdr: false, depth: true, layered: false
+}
+
+test "what is read comes first, and a circle never" {
+	let reads: [u64] = array(24, 0)
+	let c = [_camera(1, 0, 0), _camera(2, 100, 1), _camera(3, 200, 0)]
+	reads[8] = 200
+	assert(_same(plan(c, reads, [], 1, 0.0), [3, 2, 1, 0]))
+	c[2] = _camera(3, 200, 1)
+	reads[16] = 100
+	assert(_same(plan(c, reads, [], 1, 0.0), [1, 0, 1, CIRCLE, NOTHING, 2, CIRCLE, NOTHING]))
+}
+
+test "a camera is due once a frame, or when asked" {
+	var c = _camera(5, 7, 0)
+	let clock = drawn(c, 1, 0.0)
+	assert(_same(plan([c], array(8, 0), [clock], 1, 0.0), [0]))
+	assert(_same(plan([c], array(8, 0), [clock], 2, 0.0), [1, 0]))
+	c.mode = ASKED
+	assert(_same(plan([c], array(8, 0), [clock], 2, 0.0), [0]))
+	c.width = 4
+	c.height = 4
+	assert(_same(plan([c], array(8, 0), [clock], 2, 0.0), [1, 0]))
+}
+
+test "pictures in the order of their textures" {
+	let wish = PictureWish { target: 9, width: 4, height: 4, depth: 0, reads: 0 }
+	assert(_same(pictures([wish, PictureWish { target: 3, width: 4, height: 4, depth: 0, reads: 0 }], array(16, 0), 4), [2, 1, 0]))
+	assert(_same(pictures([wish, wish], array(16, 0), 4), [0, 0, TWO_TARGETS, OWN, 1, TWO_TARGETS, OWN]))
+}

@@ -1,0 +1,193 @@
+// The code of Bunker Wars that is written in Fledge. Every @export is a C function; native/bw-ai/BwAIFledge.h calls them
+// (docs/fledge/clients.md). Each comes for both numbers of the simulation (real.fdg).
+use ashley
+use battle
+use bishop
+use ranks
+use real
+use script
+use skills
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look) fn look(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], reserved: [int], near: real.Fix, coming: [int], times: [ranks.BwTimes[real.Fix]]) -> [ranks.BwState[real.Fix]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think) fn think(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: ranks.BwMind[real.Fix], states: [ranks.BwState[real.Fix]], coming: [int], attack_after, factor: [real.Fix], slots: [int], hill: [real.Fix], side: [int]) -> [ranks.BwOrder[real.Fix]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses) fn losses(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// What is known of each point. coming, by point and slot, gets the units on their way, times when they come.
+@export(nemi_bw_look_float) fn look_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], reserved: [int], near: real.Float, coming: [int], times: [ranks.BwTimes[real.Float]]) -> [ranks.BwState[real.Float]] {
+	return ranks.look(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), reserved, near, coming, times)
+}
+
+// What the player AI6 orders now
+@export(nemi_bw_think_float) fn think_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: ranks.BwMind[real.Float], states: [ranks.BwState[real.Float]], coming: [int], attack_after, factor: [real.Float], slots: [int], hill: [real.Float], side: [int]) -> [ranks.BwOrder[real.Float]] {
+	let b = battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside })
+	return ranks.think(ranks.Think { b: b, m: m, states: states, coming: coming, attack_after: attack_after, factor: factor, slots: slots, hill: hill, side: side })
+}
+
+// Units that towers kill on a way, then each tower that does and its number
+@export(nemi_bw_losses_float) fn losses_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], from, to, count, owner: int) -> [int] {
+	return battle.losses_by_tower(battle.battle_of(s, spots, [], guns, sides, [], allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to, count, owner)
+}
+
+// What Ashley does now. breed: seconds that each point needs for a unit; busy: points attacked already; needs: points and units they want.
+@export(nemi_bw_ashley) fn ashley_steps(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], breed: [real.Fix], busy, needs: [int]) -> [ashley.BwStep] {
+	return ashley.play(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breed, busy, needs)
+}
+
+// Bishop looks at the map. outlook, a row for each point, is filled too, the rest of it by the next function.
+@export(nemi_bw_scan) fn scan(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], breeds, delay: real.Fix, ignore: [int], outlook: [bishop.BwOutlook[real.Fix]]) -> [bishop.BwScan[real.Fix]] {
+	return bishop.scan(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breeds, delay, ignore, outlook)
+}
+
+@export(nemi_bw_clusters) fn clusters(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], mistake: real.Fix, scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]]) -> [int] {
+	return bishop.clusters(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), mistake, scans, outlook)
+}
+
+// The groups that Bishop plans: job 0 helps and evens out, 1 attacks. reserved, by scan, and tally (0, attacks so far) are counted on.
+@export(nemi_bw_plan) fn plan(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: bishop.BwPlanner[real.Fix], job: int, scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]], clusters, reserved, tasked, sources, targets, ignore, tally: [int]) -> [bishop.BwErrand[real.Fix]] {
+	let p = bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: tasked, errands: [], sources: sources, targets: targets, ignore: ignore, tally: tally }
+	if job==0 { bishop.defend(p, clusters) } else { bishop.attack(p, clusters) }
+	return p.errands
+}
+
+// The point where Bishop builds and the type, or nothing
+@export(nemi_bw_build) fn build(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], m: bishop.BwPlanner[real.Fix], scans: [bishop.BwScan[real.Fix]], outlook: [bishop.BwOutlook[real.Fix]], reserved: [int]) -> [int] {
+	return bishop.build(bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: [], errands: [], sources: [], targets: [], ignore: [], tally: [] })
+}
+
+// What Ashley does now. breed: seconds that each point needs for a unit; busy: points attacked already; needs: points and units they want.
+@export(nemi_bw_ashley_float) fn ashley_steps_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], breed: [real.Float], busy, needs: [int]) -> [ashley.BwStep] {
+	return ashley.play(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breed, busy, needs)
+}
+
+// Bishop looks at the map. outlook, a row for each point, is filled too, the rest of it by the next function.
+@export(nemi_bw_scan_float) fn scan_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], breeds, delay: real.Float, ignore: [int], outlook: [bishop.BwOutlook[real.Float]]) -> [bishop.BwScan[real.Float]] {
+	return bishop.scan(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), breeds, delay, ignore, outlook)
+}
+
+@export(nemi_bw_clusters_float) fn clusters_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], mistake: real.Float, scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]]) -> [int] {
+	return bishop.clusters(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), mistake, scans, outlook)
+}
+
+// The groups that Bishop plans: job 0 helps and evens out, 1 attacks. reserved, by scan, and tally (0, attacks so far) are counted on.
+@export(nemi_bw_plan_float) fn plan_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: bishop.BwPlanner[real.Float], job: int, scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]], clusters, reserved, tasked, sources, targets, ignore, tally: [int]) -> [bishop.BwErrand[real.Float]] {
+	let p = bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: tasked, errands: [], sources: sources, targets: targets, ignore: ignore, tally: tally }
+	if job==0 { bishop.defend(p, clusters) } else { bishop.attack(p, clusters) }
+	return p.errands
+}
+
+// The point where Bishop builds and the type, or nothing
+@export(nemi_bw_build_float) fn build_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], m: bishop.BwPlanner[real.Float], scans: [bishop.BwScan[real.Float]], outlook: [bishop.BwOutlook[real.Float]], reserved: [int]) -> [int] {
+	return bishop.build(bishop.Plan { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), m: m, scans: scans, outlook: outlook, reserved: reserved, tasked: [], errands: [], sources: [], targets: [], ignore: [], tally: [] })
+}
+
+// Where to cast a skill now, the best place first. memory: the heat of its last look; drawn: 1 when luck is used up.
+@export(nemi_bw_aim) fn aim_skill(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], spell: skills.BwSpell[real.Fix], states: [ranks.BwState[real.Fix]], times: [ranks.BwTimes[real.Fix]], units: [real.Flat[real.Fix]], first, charms, marks: [int], memory: [real.Fix], drawn: [int]) -> [skills.BwAim[real.Fix]] {
+	return skills.aim(skills.Cast { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), s: spell, states: states, times: times, crowd: skills.Crowd { units: units, first: first, charms: charms }, marks: marks, memory: memory, drawn: drawn })
+}
+
+// The point that a click takes, or -1
+@export(nemi_bw_clicked) fn clicked(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], x, z: real.Fix) -> int {
+	return skills.clicked(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), x, z)
+}
+
+// best: units and source of the group that a skill helps, over the groups after `last`
+@export(nemi_bw_started) fn started(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], skill, last: int, best: [int]) {
+	skills.started(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), skill, last, best)
+}
+
+// Whether a group deserves the big gun
+@export(nemi_bw_worth_a_gun) fn worth_a_gun(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], from, to: int) -> bool {
+	return skills.worth_a_gun(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to)
+}
+
+// Where hypnotised units go, or -1
+@export(nemi_bw_lead_away) fn lead_away(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], geometry: [real.Fix], from, owner, count: int, far: real.Fix) -> int {
+	return skills.lead_away(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), geometry, from, owner, count, far)
+}
+
+// Where to cast a skill now, the best place first. memory: the heat of its last look; drawn: 1 when luck is used up.
+@export(nemi_bw_aim_float) fn aim_skill_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], spell: skills.BwSpell[real.Float], states: [ranks.BwState[real.Float]], times: [ranks.BwTimes[real.Float]], units: [real.Flat[real.Float]], first, charms, marks: [int], memory: [real.Float], drawn: [int]) -> [skills.BwAim[real.Float]] {
+	return skills.aim(skills.Cast { b: battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), s: spell, states: states, times: times, crowd: skills.Crowd { units: units, first: first, charms: charms }, marks: marks, memory: memory, drawn: drawn })
+}
+
+// The point that a click takes, or -1
+@export(nemi_bw_clicked_float) fn clicked_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], x, z: real.Float) -> int {
+	return skills.clicked(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), x, z)
+}
+
+// best: units and source of the group that a skill helps, over the groups after `last`
+@export(nemi_bw_started_float) fn started_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], skill, last: int, best: [int]) {
+	skills.started(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), skill, last, best)
+}
+
+// Whether a group deserves the big gun
+@export(nemi_bw_worth_a_gun_float) fn worth_a_gun_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], from, to: int) -> bool {
+	return skills.worth_a_gun(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), from, to)
+}
+
+// Where hypnotised units go, or -1
+@export(nemi_bw_lead_away_float) fn lead_away_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], geometry: [real.Float], from, owner, count: int, far: real.Float) -> int {
+	return skills.lead_away(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), geometry, from, owner, count, far)
+}
+
+// The mode that the points of the map stand for
+@export(nemi_bw_mode) fn mode(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int]) -> int {
+	return script.mode(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }))
+}
+
+// How a recorded opening goes on: broken, over or on, the next move to come, then the moves to do now
+@export(nemi_bw_opening) fn opening(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], looks: [script.BwLook], moves: [script.BwMove], next, now: int) -> [int] {
+	return script.opening(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), looks, moves, next, now)
+}
+
+// The deeds of triggers to do now. The lists from groups on are the state and are written.
+@export(nemi_bw_fire) fn fire(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], elements: [script.BwElement], when: [script.BwWhen[real.Fix]], deeds: [script.BwDeed[real.Fix]], switches: [script.BwSwitch], groups, done, owners, before: [u8], clocks: [script.BwClock[real.Fix]], passed: real.Fix) -> [int] {
+	return script.fire(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), script.Script { elements: elements, when: when, deeds: deeds, switches: switches, groups: groups, done: done, owners: owners, before: before, clocks: clocks }, passed)
+}
+
+// Whether all checks for giving up hold
+@export(nemi_bw_gives_up) fn gives_up(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], checks: [script.BwCheck]) -> bool {
+	return script.gives_up(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), checks)
+}
+
+// The state of map 11001 after a look; taken is written
+@export(nemi_bw_develops) fn develops(s: battle.BwScene[real.Fix], spots: [battle.BwSpot[real.Fix]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Fix]], sides: [battle.BwSide[real.Fix]], marches: [battle.BwMarch[real.Fix]], allied: [u8], length: [real.Fix], open: [u8], at: [int], corners: [real.Flat[real.Fix]], cover, beside: [int], state, target: int, side, bots: [int], taken: [u8], first: bool) -> int {
+	return script.develops(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), state, target, side, bots, taken, first)
+}
+
+// The mode that the points of the map stand for
+@export(nemi_bw_mode_float) fn mode_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int]) -> int {
+	return script.mode(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }))
+}
+
+// How a recorded opening goes on: broken, over or on, the next move to come, then the moves to do now
+@export(nemi_bw_opening_float) fn opening_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], looks: [script.BwLook], moves: [script.BwMove], next, now: int) -> [int] {
+	return script.opening(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), looks, moves, next, now)
+}
+
+// The deeds of triggers to do now. The lists from groups on are the state and are written.
+@export(nemi_bw_fire_float) fn fire_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], elements: [script.BwElement], when: [script.BwWhen[real.Float]], deeds: [script.BwDeed[real.Float]], switches: [script.BwSwitch], groups, done, owners, before: [u8], clocks: [script.BwClock[real.Float]], passed: real.Float) -> [int] {
+	return script.fire(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), script.Script { elements: elements, when: when, deeds: deeds, switches: switches, groups: groups, done: done, owners: owners, before: before, clocks: clocks }, passed)
+}
+
+// Whether all checks for giving up hold
+@export(nemi_bw_gives_up_float) fn gives_up_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], checks: [script.BwCheck]) -> bool {
+	return script.gives_up(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), checks)
+}
+
+// The state of map 11001 after a look; taken is written
+@export(nemi_bw_develops_float) fn develops_float(s: battle.BwScene[real.Float], spots: [battle.BwSpot[real.Float]], plans: [battle.BwPlan], guns: [battle.BwGun[real.Float]], sides: [battle.BwSide[real.Float]], marches: [battle.BwMarch[real.Float]], allied: [u8], length: [real.Float], open: [u8], at: [int], corners: [real.Flat[real.Float]], cover, beside: [int], state, target: int, side, bots: [int], taken: [u8], first: bool) -> int {
+	return script.develops(battle.battle_of(s, spots, plans, guns, sides, marches, allied, battle.Ways { length: length, open: open, at: at, corners: corners, cover: cover, beside: beside }), state, target, side, bots, taken, first)
+}

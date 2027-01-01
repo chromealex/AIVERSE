@@ -126,7 +126,7 @@ en `dist/<plataforma>/size-report.txt`.
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -298,7 +298,7 @@ Más: `engine/i18n/README.md`.
 ## Interfaz del juego (RmlUi, HTML/CSS)
 
 El menú, el HUD, la tarjeta de órdenes, el minimapa y la pausa del cliente son documentos RmlUi (marcado `.rml`, estilos
-`.rcss`), no código. El motor los dibuja con su RHI (GL/Metal); las fuentes pasan por stb_truetype (latín + cirílico).
+`.rcss`), no código. El motor los dibuja con su RHI (GL/Metal); las fuentes pasan por engine/fledge/Font.h (latín + cirílico).
 
 - Documentos por defecto: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Un juego sustituye cualquier archivo poniendo `ui/<mismo nombre>` en su carpeta: por ejemplo, solo `ui/theme.rcss` —
@@ -313,7 +313,7 @@ El menú, el HUD, la tarjeta de órdenes, el minimapa y la pausa del cliente son
   disposición vertical (`@media (orientation: portrait)`) está en el tema del motor; en PC se comprueba con `--size 540x960`.
 - Los textos de los documentos se escriben como claves `@menu.play`: la traducción se toma de `engine/assets/lang` (y del
   `lang/` del juego) al cargar el documento; cambiar de idioma en el menú recarga los documentos.
-- Teclado en pantalla (`engine/ui/UiKeyboard.*`): hecho con RmlUi, se abre al enfocar un campo de entrada en dispositivos
+- Teclado en pantalla (`engine/fledge/ui_keyboard.fdg`): hecho con RmlUi, se abre al enfocar un campo de entrada en dispositivos
   táctiles (en PC — `NEMI_OSK=1`). Las distribuciones (en, ru, símbolos; Mayús, Bloq Mayús con doble toque, cambio de
   idioma) están en `keyboard.json` y el aspecto en `keyboard.rml` / `keyboard.rcss`; un juego sustituye cualquiera de estos
   archivos en su `ui/`. Si el cursor está en la parte baja de la pantalla, el teclado se coloca arriba.
@@ -444,7 +444,7 @@ Un tipo se dibuja según su bloque `"view"`: una forma integrada (`"shape"`) o u
   efectos (humo, fuego, escape); eventos de clips y `GameView::events()/effects()` para el sonido y las partículas.
 - **Etapas**: andamios y fases de construcción, variante dañada según la salud, disolución al aparecer y al morir, contorno de
   selección, fantasma translúcido al colocar un edificio, retratos.
-- **Formatos**: también **FBX** (ufbx) y texturas comprimidas **KTX2** (ETC2/BC/ASTC, siguen comprimidas en la GPU);
+- **Formatos**: también **FBX** y texturas comprimidas **KTX2** (ETC2/BC/ASTC, siguen comprimidas en la GPU);
   **Collada**, **3DS**, **PLY**, **STL**; vóxeles **MagicaVoxel .vox** y **.vxl/.hva** (Tiberian Sun, Red Alert 2); modelos de
   RTS clásicos desde la copia del usuario: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**,
   **C&C Generals .w3d** (+ DDS). Todo lo demás que lee assimp (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…) lo convierte a

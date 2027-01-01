@@ -10,15 +10,15 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 namespace Rml { class Context; class Element; }
 
 namespace nemi::ui {
 
-// One UI element as the screen reader sees it (filled from RmlUi by describeElement, or by hand in tests).
+// One UI element as the screen reader sees it (ui_reader.fdg fills its own from RmlUi).
 struct UiNodeInfo {
     std::string role;        // button, link, checkbox, radio, slider, textbox, combobox, heading, image, text, ...
     std::string name;        // accessible name
@@ -32,6 +32,8 @@ struct UiNodeInfo {
 std::string describeNode(const UiNodeInfo& node, std::string_view lang);
 // The role word alone ("button" / «кнопка»), "" for plain text.
 std::string roleWord(std::string_view role, std::string_view lang);
+// One space between the words of a text, none at its ends.
+std::string collapse(std::string_view text);
 
 struct ScreenReaderSettings {
     bool enabled = false;
@@ -44,6 +46,8 @@ struct ScreenReaderSettings {
 class ScreenReader {
 public:
     using Narrator = std::function<void(const std::string& text, bool interrupt)>;
+    ScreenReader();
+    ~ScreenReader();
     void setNarrator(Narrator n) { narrator_ = std::move(n); }
     void setSettings(const ScreenReaderSettings& s);
     const ScreenReaderSettings& settings() const { return settings_; }
@@ -58,19 +62,11 @@ public:
     void forget(const Rml::Element* e);  // an element is being destroyed (documents closed)
     void reset();                        // documents reloaded
 
-    const std::string& lastSpoken() const { return last_; }
-    static UiNodeInfo describeElement(Rml::Element* e);
-    static bool hidden(Rml::Element* e);
-
 private:
-    void speak(const std::string& text, bool interrupt);
+    struct State;   // engine/fledge/ui_reader.fdg
+    std::unique_ptr<State> state_;
     ScreenReaderSettings settings_;
     Narrator narrator_;
-    Rml::Element* focus_ = nullptr;
-    Rml::Element* hover_ = nullptr;
-    std::string focusText_, last_, lastElement_;
-    std::unordered_map<const Rml::Element*, std::string> live_;
-    bool primed_ = false;
 };
 
 } // namespace nemi::ui

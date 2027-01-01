@@ -1,0 +1,45 @@
+// Calls for the elements that help a player (overlay_look.fdg, engine/view/fledge/OverlayFile.cpp). A document comes as JsonRows of
+// engine/data/Json.h.
+use game_data
+use game_rows
+use overlay_look
+use overlay_texts
+
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_overlays_usual) fn usual() -> str = overlay_texts.usual()
+@export(nemi_fdg_overlays_templates) fn templates() -> str = overlay_texts.templates()
+
+@export(nemi_fdg_overlay_read) fn read(
+	texts: [u8], spots: [game_data.TextSpot], row: int, to: [overlay_look.OverlayRow], style: [overlay_look.OverlayStyle], event: [overlay_look.OverlayEvent],
+	ask: fn(int, str) -> long, tell: fn(int, str)
+) -> [f64]! {
+	return overlay_look.read(_rows_of(texts, spots), row, to, style, event, ask, tell)
+}
+
+// The document is a list of lists.
+@export(nemi_fdg_overlays_merged) fn merged(texts: [u8], spots: [game_data.TextSpot]) -> [game_data.TextSpot] {
+	let d = _rows_of(texts, spots)
+	return overlay_look.merged(d, game_rows.list_of(d, game_rows.At { row: 0 }))
+}
+
+@export(nemi_fdg_overlays_changes) fn changes(texts: [u8], spots: [game_data.TextSpot]) -> [int] {
+	let d = _rows_of(texts, spots)
+	return overlay_look.changes(d, game_rows.list_of(d, game_rows.At { row: 0 }))
+}
+
+@export(nemi_fdg_overlays_way_back) fn way_back(spots: [game_data.TextSpot], row: int) -> [int] = overlay_look.way_back(spots, row)
+
+// The document is a list: the elements that every game has, and those that are asked about.
+@export(nemi_fdg_overlays_fault) fn fault(texts: [u8], spots: [game_data.TextSpot], ask: fn(int, str) -> long) -> str {
+	let d = _rows_of(texts, spots)
+	let both = game_rows.list_of(d, game_rows.At { row: 0 })
+	return overlay_look.fault(d, both[0], both[1], ask)
+}
+
+@export(nemi_fdg_overlay_players) fn players(texts: [u8], spots: [game_data.TextSpot], to: [overlay_look.OverlayTint]) -> str {
+	return overlay_look.players(_rows_of(texts, spots), to)
+}
+
+@export(nemi_fdg_overlay_event_kind) fn event_kind(name: str) -> int = overlay_look.event_kind(name)
+@export(nemi_fdg_overlay_event_name) fn event_name(kind: int) -> str = overlay_look.event_name(kind)

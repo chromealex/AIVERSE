@@ -1,0 +1,273 @@
+// Which pages of a virtual shadow map stand in the atlas, which of them are drawn next and which hold what is no longer true. One
+// memory for the sun and for lamps: a layer is a level of the sun's clipmap or one map of a lamp, and it shows a window of 128x128
+// pages (engine/render/VirtualShadowPageCache.h, SunVirtualShadows.h). Slots and their generations belong to virtual_pages.
+// GPU-TWIN: exempt, the GPU chooses the pages (page_views.fdg) and the CPU orders at most a few thousand of them. SIMD: exempt, lists
+
+use virtual_pages
+
+const SIDE = 128 // pages of a layer
+const MOST_WISHES = 65536
+const CELL_BITS = 14
+
+value struct ShadowLayer {
+	cell: f64 // the side of a page in the units of the areas
+	x, y: int // the first page of the window
+	rank: int // of pages with the same priority the lower rank goes first
+	live: bool
+	kept: bool // it shows the same map as before
+}
+
+// What a slot holds.
+value struct ShadowPlace {
+	generation: long // 0: nothing
+	x, y, layer: int
+	stale: bool
+}
+
+value struct ShadowWish {
+	layer, x, y: int
+	priority: int
+}
+
+// Something in the plane of the light over the layers from..to.
+value struct ShadowArea {
+	low_x, low_y, high_x, high_y: f64
+	from, to: int
+}
+
+value struct ShadowJob {
+	generation: long
+	slot: int
+	layer, x, y: int
+	good: bool // the page was drawn; after `finish`: it can be read
+}
+
+// Places in the numbers of a plan.
+const ASKED = 0 // different pages
+const READY = 1
+const MISSING = 2
+const PLANNED = 3
+const WRONG = 4 // not in a window
+const EXCLUDED = 5
+const NUMBERS = 6
+
+struct Shadows {
+	pages: virtual_pages.Pages
+	places: [ShadowPlace]
+	layers: [ShadowLayer]
+}
+
+fn wrapped(v: int) -> int = v&SIDE-1
+
+fn in_window(l: ShadowLayer, x, y: int) -> bool = l.live&&x>=l.x&&x-l.x<SIDE&&y>=l.y&&y-l.y<SIDE
+
+fn shown(layers: [ShadowLayer], layer, x, y: int) -> bool = layer>=0&&layer<len(layers)&&in_window(layers[layer], x, y)
+
+fn _key(layer, x, y: int) -> long = virtual_pages.key_of(0, wrapped(x), wrapped(y), layer)
+
+fn _touches(a: ShadowArea, cell: f64, layer, x, y: int) -> bool {
+	return layer>=a.from&&layer<a.to&&a.high_x>=f64(x)*cell&&a.low_x<=f64(x+1)*cell&&a.high_y>=f64(y)*cell&&a.low_y<=f64(y+1)*cell
+}
+
+fn covered(layers: [ShadowLayer], areas: [ShadowArea], layer, x, y: int) -> bool {
+	let cell = layers[layer].cell
+	for a in areas {
+		if _touches(a, cell, layer, x, y) { return true }
+	}
+	return false
+}
+
+// A page that waits for the GPU keeps its slot until that is done, but is never read.
+fn _forget(s: Shadows, slot: int) {
+	let p = s.places[slot]
+	let gone = virtual_pages.evict(s.pages, _key(p.layer, p.x, p.y))
+	s.places[slot] = ShadowPlace { generation: gone ? long(0) : p.generation, x: p.x, y: p.y, layer: p.layer, stale: !gone }
+}
+
+// `layers` are new: drops what they do not show.
+fn show(s: Shadows) {
+	for i in 0..len(s.places) {
+		let p = s.places[i]
+		if p.generation==0 { continue }
+		let l = s.layers[p.layer]
+		if !l.kept||!in_window(l, p.x, p.y) { _forget(s, i) }
+	}
+}
+
+fn forget_all(s: Shadows) {
+	for i in 0..len(s.places) {
+		if s.places[i].generation!=0 { _forget(s, i) }
+	}
+}
+
+fn forget(s: Shadows, areas: [ShadowArea]) {
+	if len(areas)==0 { return }
+	for i in 0..len(s.places) {
+		let p = s.places[i]
+		if p.generation!=0&&covered(s.layers, areas, p.layer, p.x, p.y) { _forget(s, i) }
+	}
+}
+
+// The slot of a page that can be read, or -1.
+fn find(slots: [virtual_pages.PageSlot], index: [int], places: [ShadowPlace], layers: [ShadowLayer], layer, x, y: int) -> int {
+	if !shown(layers, layer, x, y) { return -1 }
+	let slot = virtual_pages.resolve_in(slots, index, _key(layer, x, y))
+	if slot<0 { return -1 }
+	let p = places[slot]
+	return p.x==x&&p.y==y&&p.layer==layer&&p.generation==slots[slot].generation&&!p.stale ? slot : -1
+}
+
+fn _find(s: Shadows, w: ShadowWish) -> int = find(s.pages.slots, s.pages.index, s.places, s.layers, w.layer, w.x, w.y)
+
+fn _set_job(jobs: [ShadowJob], at: int, w: ShadowWish, a: virtual_pages.Allocation) {
+	jobs[at] = ShadowJob { generation: a.generation, slot: a.slot, layer: w.layer, x: w.x, y: w.y, good: false }
+}
+
+// Puts the wishes into the order of their need, each page once with its highest priority: numbers whose low bits are the cell
+// `rank << 14 | y << 7 | x` in the window. `best` has a place for every cell and is all zero before and after.
+fn order(layers: [ShadowLayer], areas: [ShadowArea], wishes: [ShadowWish], best: [int], numbers: [int]) -> [long] {
+	var cells: [int] = []
+	for w in wishes {
+		if !shown(layers, w.layer, w.x, w.y) {
+			numbers[WRONG]++
+			continue
+		}
+		if len(areas)>0&&covered(layers, areas, w.layer, w.x, w.y) {
+			numbers[EXCLUDED]++
+			continue
+		}
+		let l = layers[w.layer]
+		let cell = l.rank<<CELL_BITS|(w.y-l.y)*SIDE|w.x-l.x
+		// 0 is no wish, so a priority from -2^31+1 on stands as itself + 2^31 in the bits of an int
+		let p = max(w.priority, -2147483647)^-2147483648
+		if best[cell]==0 {
+			push(cells, cell)
+			best[cell] = p
+		} else if w.priority>best[cell]^-2147483648 {
+			best[cell] = p
+		}
+	}
+	var list: [long] = array(len(cells), long(0))
+	for i in 0..len(cells) {
+		let cell = cells[i]
+		list[i] = (long(2147483647)-long(best[cell]^-2147483648))<<20|long(cell)
+		best[cell] = 0
+	}
+	sort(list)
+	return list
+}
+
+fn _wish(layers: [ShadowLayer], of_rank: [int], v: long) -> ShadowWish {
+	let cell = int(v&0xFFFFF)
+	let layer = of_rank[cell>>CELL_BITS]
+	let l = layers[layer]
+	return ShadowWish { layer, x: l.x+(cell&SIDE-1), y: l.y+(cell>>7&SIDE-1), priority: int(long(2147483647)-(v>>20)) }
+}
+
+fn _of_rank(layers: [ShadowLayer]) -> [int] {
+	let of = array(len(layers), 0)
+	for i in 0..len(layers) { of[layers[i].rank] = i }
+	return of
+}
+
+// Chooses what to draw now: `jobs` has room for all that may be drawn. What is wanted most and stands there already is held while
+// slots are found, so a turn of the camera does not throw out what it is about to use. How many jobs there are.
+fn plan(s: Shadows, areas: [ShadowArea], wishes: [ShadowWish], best: [int], jobs: [ShadowJob], numbers: [int]) -> int {
+	let list = order(s.layers, areas, wishes, best, numbers)
+	let of_rank = _of_rank(s.layers)
+	let admitted = min(len(list), len(s.places))
+	let held = array(admitted, false)
+	numbers[ASKED] = len(list)
+	for i in 0..len(list) {
+		let w = _wish(s.layers, of_rank, list[i])
+		if _find(s, w)<0 {
+			numbers[MISSING]++
+			continue
+		}
+		numbers[READY]++
+		if i<admitted {
+			let key = _key(w.layer, w.x, w.y)
+			virtual_pages.touch(s.pages, key)
+			virtual_pages.pin(s.pages, key, true)
+			held[i] = true
+		}
+	}
+	var count = 0
+	for i in 0..admitted {
+		if count>=len(jobs) { break }
+		if held[i] { continue }
+		let w = _wish(s.layers, of_rank, list[i])
+		let a = virtual_pages.reserve(s.pages, _key(w.layer, w.x, w.y), false)
+		if a.slot<0||!a.upload { continue }
+		s.places[a.slot] = ShadowPlace { generation: a.generation, x: w.x, y: w.y, layer: w.layer, stale: false }
+		_set_job(jobs, count, w, a)
+		count++
+	}
+	for i in 0..admitted {
+		if !held[i] { continue }
+		let w = _wish(s.layers, of_rank, list[i])
+		virtual_pages.pin(s.pages, _key(w.layer, w.x, w.y), false)
+	}
+	numbers[PLANNED] = count
+	return count
+}
+
+// The GPU is done with these pages, or will never write them. What changed meanwhile is not read.
+fn finish(s: Shadows, jobs: [ShadowJob]) -> int {
+	var count = 0
+	for i in 0..len(jobs) {
+		let j = jobs[i]
+		var good = false
+		if j.slot>=0&&j.slot<len(s.places)&&j.generation!=0 {
+			let p = s.places[j.slot]
+			if p.generation==j.generation&&p.x==j.x&&p.y==j.y&&p.layer==j.layer {
+				let keep = j.good&&!p.stale&&shown(s.layers, j.layer, j.x, j.y)
+				if virtual_pages.complete(s.pages, _key(j.layer, j.x, j.y), j.slot, j.generation, keep) {
+					if !keep { s.places[j.slot] = ShadowPlace { generation: 0, x: 0, y: 0, layer: 0, stale: false } }
+					good = keep
+				}
+			}
+		}
+		if good { count++ }
+		jobs[i] = ShadowJob { generation: j.generation, slot: j.slot, layer: j.layer, x: j.x, y: j.y, good }
+	}
+	return count
+}
+
+fn _memory(slots: int) -> Shadows {
+	let pages = virtual_pages.Pages {
+		head: array(virtual_pages.HEAD, long(0)),
+		slots: array(slots, virtual_pages.PageSlot { key: virtual_pages.FREE, generation: 0, used: 0, ready: false, pinned: false }), index: array(16, 0),
+		changes: array(virtual_pages.CHANGES, long(0))
+	}
+	pages.head[virtual_pages.TILES_X] = 128
+	pages.head[virtual_pages.TILES_Y] = 128
+	pages.head[virtual_pages.LEVELS] = 1
+	pages.head[virtual_pages.LAYERS] = 1
+	return Shadows {
+		pages, places: array(slots, ShadowPlace { generation: 0, x: 0, y: 0, layer: 0, stale: false }),
+		layers: [ShadowLayer { cell: 1.0, x: -64, y: -64, rank: 0, live: true, kept: false }]
+	}
+}
+
+fn _ask(x, priority: int) -> ShadowWish = ShadowWish { layer: 0, x, y: 0, priority }
+
+test "what is wanted most gets the slots, and what changed while it was drawn is not read" {
+	let s = _memory(2)
+	let best = array(SIDE*SIDE, 0)
+	let none: [ShadowArea] = []
+	let jobs = array(4, ShadowJob { generation: 0, slot: -1, layer: 0, x: 0, y: 0, good: false })
+	let n = array(NUMBERS, 0)
+	assert(plan(s, none, [_ask(1, 5), _ask(-3, 9), _ask(2, 1), _ask(1, 7), _ask(90, 9)], best, jobs, n)==2)
+	assert(jobs[0].x==-3&&jobs[1].x==1&&n[ASKED]==3&&n[WRONG]==1&&n[MISSING]==3)
+	forget(s, [ShadowArea { low_x: 1.5, low_y: 0.5, high_x: 1.6, high_y: 0.6, from: 0, to: 1 }])
+	jobs[0].good = true
+	jobs[1].good = true
+	assert(finish(s, jobs[0..2])==1)
+	assert(_find(s, _ask(-3, 0))==jobs[0].slot&&_find(s, _ask(1, 0))<0)
+	s.layers[0].x = 0
+	s.layers[0].kept = true
+	show(s)
+	assert(_find(s, _ask(-3, 0))<0)
+	for v in best { assert(v==0) }
+}

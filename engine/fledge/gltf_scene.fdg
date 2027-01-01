@@ -1,0 +1,189 @@
+// The nodes, lights, skins and movements of glTF.
+use gltf_data as gltf
+use gltf_shape
+use json
+use json_values as js
+use model_draft
+
+fn lights(f: gltf.File) -> ! {
+	for j in json.items(f.doc["extensions"]["KHR_lights_punctual"]["lights"]) {
+		let name = js.text(j["name"], "")
+		let l = model_draft.Light { name: name, kind: model_draft.Shine.Point, colour: vec3(1.0), strength: js.small(j["intensity"], 1.0), reach: js.small(j["range"], 0.0),
+			inner: js.small(j["spot"]["innerConeAngle"], 0.0), outer: js.small(j["spot"]["outerConeAngle"], 0.7853982) }
+		match js.text(j["type"], "") {
+			"point" => {}
+			"spot" => l.kind = model_draft.Shine.Cone
+			"directional" => l.kind = model_draft.Shine.Sun
+			_ => fail($"light '{name}': invalid type")
+		}
+		if js.has_key(j, "color") {
+			if js.count(j["color"])!=3 { fail($"light '{name}': expected RGB color") }
+			l.colour = js.vec3_of(j["color"], -1.0)
+			if min(min(l.colour.x, l.colour.y), l.colour.z)<0.0||max(max(l.colour.x, l.colour.y), l.colour.z)>1.0 { fail("light color outside [0, 1]") }
+		}
+		if l.strength<0.0||js.has_key(j, "range")&&l.reach<=0.0 { fail("invalid light intensity/range") }
+		if l.kind==model_draft.Shine.Cone&&(l.inner<0.0||l.inner>=l.outer||l.outer>1.5707964) { fail("invalid spot light cone") }
+		push(f.d.lights, l)
+	}
+}
+
+// Puts a node where a matrix puts it that has no shear.
+fn _put(n: model_draft.Node, m: json.Value) {
+	let v: [vec3] = []
+	for c in 0..4 {
+		let x = js.small(json.at(m, c*4), 0.0)
+		let y = js.small(json.at(m, c*4+1), 0.0)
+		let z = js.small(json.at(m, c*4+2), 0.0)
+		push(v, vec3(x, y, z))
+	}
+	n.at = v[3]
+	n.size = vec3(sqrt(dot(v[0], v[0])), sqrt(dot(v[1], v[1])), sqrt(dot(v[2], v[2])))
+	if dot(cross(v[0], v[1]), v[2])<0.0 { n.size.x = -n.size.x }
+	for c in 0..3 { if n.size[c]!=0.0 { v[c] = v[c]*(1.0/n.size[c]) } }
+	n.turn = model_draft.turn_of(v[0], v[1], v[2])
+}
+
+fn _node(f: gltf.File, i: int, j: json.Value) -> model_draft.Node! {
+	let n = model_draft.node(js.text(j["name"], $"node{i}"), -1, js.whole(j["mesh"], -1))
+	n.skin = js.whole(j["skin"], -1)
+	if js.count(j["matrix"])==16 {
+		_put(n, j["matrix"])
+	} else {
+		if js.count(j["translation"])==3 { n.at = js.vec3_of(j["translation"], 0.0) }
+		if js.count(j["rotation"])==4 { n.turn = model_draft.unit_turn(vec4(js.vec3_of(j["rotation"], 0.0), js.small(json.at(j["rotation"], 3), 1.0))) }
+		if js.count(j["scale"])==3 { n.size = js.vec3_of(j["scale"], 1.0) }
+	}
+	return n
+}
+
+fn _more_of(f: gltf.File, n: model_draft.Node, j: json.Value) -> ! {
+	if js.count(j["weights"])>gltf_shape.MOST_BENDS { fail($"node '{n.name}': morph weights exceed 64-channel limit") }
+	for w in json.items(j["weights"]) { push(n.bent, js.small(w, 0.0)) }
+	if js.has_key(j, "camera") { gltf.warn(f, $"node '{n.name}': cameras are ignored") }
+	if js.has_key(j["extensions"], "KHR_lights_punctual") {
+		n.light = js.whole(j["extensions"]["KHR_lights_punctual"]["light"], -1)
+		if n.light<0||n.light>=len(f.d.lights) { fail($"node '{n.name}': light out of range") }
+	}
+}
+
+fn nodes(f: gltf.File) -> ! {
+	let all = json.items(f.doc["nodes"])
+	let parents = array(len(all), -1)
+	for i in 0..len(all) {
+		let n = _node(f, i, all[i])?
+		push(f.d.nodes, n)
+		for c in json.items(all[i]["children"]) {
+			let child = js.whole(c, -1)
+			if child<0||child>=len(all) { fail($"node {i}: child out of range") }
+			parents[child] = i
+		}
+		_more_of(f, n, all[i])?
+	}
+	for i in 0..len(all) { f.d.nodes[i].parent = parents[i] }
+	_only_scene(f, all)
+}
+
+// What is outside of the scene that is to be shown has no mesh and no light.
+fn _only_scene(f: gltf.File, all: [json.Value]) {
+	let scenes = f.doc["scenes"]
+	if js.count(scenes)==0 { return }
+	let seen = array(len(all), false)
+	let next: [int] = []
+	for r in json.items(json.at(scenes, max(0, js.whole(f.doc["scene"], 0)))["nodes"]) {
+		let i = js.whole(r, -1)
+		if i>=0&&i<len(all) { push(next, i) }
+	}
+	while len(next)>0 {
+		let i = pop(next)
+		if seen[i] { continue }
+		seen[i] = true
+		for c in json.items(all[i]["children"]) { push(next, js.whole(c, -1)) }
+	}
+	for i in 0..len(all) {
+		if !seen[i] {
+			f.d.nodes[i].mesh = -1
+			f.d.nodes[i].light = -1
+		}
+	}
+}
+
+// Four columns.
+fn _matrix(v: [f32], i: int) -> mat4 {
+	return mat4(_vec4(v[i], v[i+1], v[i+2], v[i+3]), _vec4(v[i+4], v[i+5], v[i+6], v[i+7]), _vec4(v[i+8], v[i+9], v[i+10], v[i+11]),
+		_vec4(v[i+12], v[i+13], v[i+14], v[i+15]))
+}
+
+fn _vec4(x, y, z, w: f32) -> vec4 {
+	return vec4(x, y, z, w)
+}
+
+fn skins(f: gltf.File) -> ! {
+	let all = json.items(f.doc["skins"])
+	for i in 0..len(all) {
+		let j = all[i]
+		let s = model_draft.Skin { name: js.text(j["name"], $"skin{i}"), nodes: [], back: [] }
+		for n in json.items(j["joints"]) {
+			let node = js.whole(n, -1)
+			if node<0||node>=len(f.d.nodes) { fail($"skin {i}: joint out of range") }
+			push(s.nodes, node)
+			push(s.back, model_draft.same())
+		}
+		if js.has_key(j, "inverseBindMatrices") {
+			let v = gltf.table(f, js.whole(j["inverseBindMatrices"], -1), 16, "inverseBindMatrices")?
+			for k in 0..min(len(v)/16, len(s.nodes)) { s.back[k] = _matrix(v, k*16) }
+		}
+		push(f.d.skins, s)
+	}
+	for n in f.d.nodes { if n.skin>=len(f.d.skins) { n.skin = -1 } }
+}
+
+fn _path(name: str) -> model_draft.Path {
+	return match name {
+		"rotation" => model_draft.Path.Turn
+		"scale" => model_draft.Path.Size
+		"weights" => model_draft.Path.Bend
+		_ => model_draft.Path.Place
+	}
+}
+
+fn _join(name: str) -> model_draft.Join {
+	return match name {
+		"STEP" => model_draft.Join.Steps
+		"CUBICSPLINE" => model_draft.Join.Curves
+		_ => model_draft.Join.Lines
+	}
+}
+
+fn _channel(f: gltf.File, clip: model_draft.Clip, target, sampler: json.Value) -> ! {
+	let node = js.whole(target["node"], -1)
+	if node<0||node>=len(f.d.nodes) { return }
+	let path = _path(js.text(target["path"], ""))
+	let join = _join(js.text(sampler["interpolation"], "LINEAR"))
+	let times = gltf.table(f, js.whole(sampler["input"], -1), 1, "animation input")?
+	let r = gltf.rows(f, js.whole(sampler["output"], -1))?
+	let values = gltf.numbers(f, r)?
+	let each = join==model_draft.Join.Curves ? 3 : 1
+	var width = path==model_draft.Path.Turn ? 4 : 3
+	if path==model_draft.Path.Bend { // for each time a number for each shape
+		width = len(times)>0 ? r.count/(len(times)*each) : 0
+		if r.width!=1||width<=0 {
+			gltf.warn(f, $"animation '{clip.name}': malformed weights channel skipped")
+			return
+		}
+		if width>gltf_shape.MOST_BENDS { fail($"animation '{clip.name}': animated morph weights exceed 64-channel limit") }
+	} else if r.width!=width||r.count<len(times)*each||len(times)==0 {
+		gltf.warn(f, $"animation '{clip.name}': malformed channel skipped")
+		return
+	}
+	clip.length = max(clip.length, times[len(times)-1])
+	push(clip.channels, model_draft.Channel { node: node, path: path, join: join, times: times, values: values[..len(times)*each*width] })
+}
+
+fn clips(f: gltf.File) -> ! {
+	let all = json.items(f.doc["animations"])
+	for i in 0..len(all) {
+		let clip = model_draft.clip(js.text(all[i]["name"], $"animation{i}"), 0.0)
+		for c in json.items(all[i]["channels"]) { _channel(f, clip, c["target"], json.at(all[i]["samplers"], max(0, js.whole(c["sampler"], 0))))? }
+		if len(clip.channels)>0 { push(f.d.clips, clip) }
+	}
+}

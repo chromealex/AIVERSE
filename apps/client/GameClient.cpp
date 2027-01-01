@@ -245,7 +245,7 @@ void GameClient::initStep(gfx::Device& dev, int step) {
             try {
                 platform::enhanced_config::Asset authored;
                 std::string inputError;
-                if (!platform::enhanced_config::readAsset(Json::parse(actionAsset), authored, &inputError) ||
+                if (!platform::enhanced_config::readAssetText(actionAsset, authored, &inputError) ||
                     !platform::enhanced_config::installAsset(inputShortcuts_.system(), authored, &inputError))
                     std::fprintf(stderr, "RTS Input Actions: %s\n", inputError.c_str());
             } catch (const std::exception& ex) {
@@ -347,6 +347,8 @@ void GameClient::initAudio() {
     scriptSound_ = &scriptSoundImpl_;
     viewScripts_.setSound(scriptSound_);
     viewScripts_.setUiCall([this](lua_State* L) { return luaUiCall(L); });
+    viewScripts_.setMenus([this](const std::string& key) { return tr(key, {}); },
+                          [this](const std::string& action, const Json& args) { return menus_.act(action, args); });
     std::string text;
     if (platform::readContentFile(manifest_.getStr("audio", "audio.json"), text)) { // a game without audio.json is silent
         try {
@@ -1704,9 +1706,8 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         luaTick(dt);   // game.on("update", fn) in UI scripts
         updateAudio(dt);
     }
-    overlay_.newFrame(dt);
+    overlay_.newFrame();
     if(!presentationOnly) {
-    drawGamepadCursor();
     regionSwipe_->configure(manifest_);
     if (sim_ && regionSwipe_->enabled) {
         if(sim_->tick()<regionTick_){regionSwipe_->ratio=loadRegionRatio();regionSwipe_->cancel();regionSwipe_->arrows.clear();}
@@ -2245,19 +2246,20 @@ void GameClient::frame(gfx::Device& dev, double dt) {
         g_stages.lap(5, pulseFrame);   // render
         prisma_->clearCameraVolumes();
         if (!geometryOnly) {
-            view_->drawOverlays(shakenCam, *scene_, platform::windowWidth(), platform::windowHeight());
-            view_->drawCanvas(canvas_);
+            view_->drawOverlays(overlay_, shakenCam, *scene_, platform::windowWidth(), platform::windowHeight());
+            view_->drawCanvas(overlay_, canvas_);
         }
         if (static const bool hud = geometryOnly || std::getenv("NEMI_STRATA_DEBUG"); hud)
-            view_->drawStrataHud(platform::windowWidth(), platform::windowHeight());
+            view_->drawStrataHud(overlay_, platform::windowWidth(), platform::windowHeight());
         directControlDraw();
         // races (rules "race" + map "race", docs/races.md): the same HUD as every other client
         if (auto* drv = game::drivingData(sim_->world()); drv && game::drivingRacing(*sim_))
-            ui::drawRaceHud(loc_, game::drivingRaceView(*sim_, human_), sim_->tick(), sim_->tickRate());
+            ui::drawRaceHud(overlay_, loc_, game::drivingRaceView(*sim_, human_), sim_->tick(), sim_->tickRate());
     } else {
         pass.clearColor[0] = 0.10f; pass.clearColor[1] = 0.12f; pass.clearColor[2] = 0.14f;
         dev.beginPass(pass);
     }
+    if (!presentationOnly) drawGamepadCursor();
     overlay_.render();
     ui_.setTarget(hostColor_, hostDepth_);   // linear UI blending reopens this pass
     static const bool hideUi = [] { const char* e = std::getenv("NEMI_GEOMETRY_ONLY"); return e && *e && *e != '0'; }();

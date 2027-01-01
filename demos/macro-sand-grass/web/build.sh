@@ -5,7 +5,7 @@ src=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 mkdir -p "$out"
 "${EMXX:-em++}" "$src/material.cpp" -I"$src/../../.." -std=c++20 -Oz --no-entry \
   -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web \
-  '-sEXPORTED_RUNTIME_METHODS=["UTF8ToString","HEAPF32","HEAPU32"]' -o "$out/engine.js"
+  '-sEXPORTED_RUNTIME_METHODS=["UTF8ToString","HEAPU32"]' -o "$out/engine.js"
 cp "$src/index.html" "$src/viewer.js" "$out/"
 # Include the exact runtime licenses supplied by the compiler used for this build.
 compiler=$(command -v "${EMXX:-em++}")

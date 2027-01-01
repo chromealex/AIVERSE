@@ -1,0 +1,426 @@
+// What a document may say about gas, about fields of fire and smoke that are calculated from formulas, and about particles with a volume.
+// The rows are the structs Asset, SceneFunctionalAsset and VolumetricParticleMaterial of engine/fx, word for word.
+use json_tree as jt
+use records as rec
+
+const MOST_PARTS = 64
+const MOST_MASKS = 16
+const MOST_SOURCES = 16
+const MOST_LIGHTS = 4
+
+// Gas.
+
+const _FAR = 1000000.0
+
+fn _box_fits(_t: jt.Tree, r: rec.Row, at: int) -> str {
+	let size = r.f[at+5]*f32(r.w[at])
+	for i in 2..5 { if abs(r.f[at+i]+size)>f32(_FAR) { return "the box is too far away" } }
+	return ""
+}
+
+fn gas_box_table() -> rec.Table = rec.table(@"
+	dimension w 8 96 =32
+	pressureIterations w 0 24 =12
+	origin v -1000000 1000000 =-2,-2,-2
+	cellSize n 0.01 100 =0.125
+	gravity v -100 100 =0,-9.81,0
+	wind v -100 100
+	buoyancy n 0 20 =1
+	smokeWeight n 0 20 =0.1
+	velocityDecay n 0 20 =0.15
+	smokeDecay n 0 20 =0.25
+	temperatureDecay n 0 20 =0.6
+	fuelDecay n 0 20 =0.05
+	ignition n 0 16 =0.5
+	burnRate n 0 60 =3
+	heatYield n 0 16 =2
+	smokeYield n 0 16 =0.5
+	maxVelocity n 0.01 100 =20
+", [], _box_fits)
+
+fn gas_look_table() -> rec.Table = rec.table(@"
+	smokeColor v 0 16 =0.45,0.48,0.52
+	fireColor v 0 64 =4,1.2,0.2
+	extinction n 0 100 =2
+	emission n 0 100 =1
+	emissionThreshold n 0 16 =0.5
+	smokeDetail* n 0 1
+	emberIntensity* n 0 10
+	smokeDetailVelocity* v -100 100
+", [], rec.fine)
+
+fn light_table() -> rec.Table = rec.table(@"
+	position v -1000000 1000000
+	color v 0 64 =1,1,1
+	radius n 0.01 1000 =5
+	intensity n 0 100
+", [], rec.fine)
+
+fn source_table() -> rec.Table = rec.table(@"
+	position v -1000000 1000000
+	radius n 0.01 1000 =0.5
+	smoke n 0 100 =1
+	temperature n 0 100 =1
+	fuel n 0 100
+	radialAcceleration n -100 100
+	acceleration v -100 100 =0,2,0
+	flickerHz* n 0 12
+", [], rec.fine)
+
+// What the editor asks of gas; the rays of the engine have the same limits.
+fn ray_table() -> rec.Table = rec.table(@"
+	eye! v -10000000 10000000
+	direction! v -1000000 1000000
+	distance! n 0 10000000
+", [], rec.fine)
+
+// Whether this is a path of a file in the content of the project that stays inside of it.
+fn is_path(s, ending: str) -> bool {
+	if len(s)>512||!starts_with(s, "content/")||!ends_with(s, ending)||len(s)<9+len(ending) { return false }
+	for c in s { if c<' '||c==127||c=='\\'||c==':' { return false } }
+	return all(split(s, "/"), p => p!=""&&p!="."&&p!="..")
+}
+
+fn _gas_rest(t: jt.Tree, _r: rec.Row, _at: int) -> str {
+	if jt.has_name(t, "impulseSeconds")&&!jt.has_name(t, "impulse") { return "impulseSeconds needs an impulse" }
+	let place = jt.part(t, "attachment")
+	if jt.has_name(t, "attachment")&&!(place.kind==jt.TEXT&&contains(["world", "follow", "trail"], place.text)) { return "attachment must be world, follow or trail" }
+	if jt.has_name(t, "obstacle")&&!is_path(jt.text_of(t, "obstacle", ""), ".sdfbin") { return "obstacle must be a file content/*.sdfbin" }
+	return ""
+}
+
+fn gas_table() -> rec.Table = rec.table(@"
+	simulation! r
+	material r
+	lights* l 4
+	impulse m
+	impulseSeconds n 0.001 1 =1
+	sources l 16
+	attachment t
+	physisWindResponse* n 0 20
+	physisGravityBlend* n 0 1
+	obstacle t
+", [gas_box_table(), gas_look_table(), light_table(), source_table(), source_table()], _gas_rest)
+
+// How the gas and the particles of one effect push each other.
+fn coupling_table() -> rec.Table = rec.table(@"
+	particleDrag n 0 100
+	particleDeposit v 0 100
+", [], rec.fine)
+
+// Fields of fire and smoke.
+
+fn _curve() -> str = @"
+	begin n LOW HIGH =BEGIN
+	peak n LOW HIGH =1
+	end n LOW HIGH =BEGIN
+	peakAt n 0.001 0.999 =PEAK_AT
+"
+
+fn _curve_of(low, high, begin, peak_at: str) -> rec.Table {
+	return rec.table(replace(replace(replace(replace(_curve(), "LOW", low), "HIGH", high), "BEGIN", begin), "PEAK_AT", peak_at), [], rec.fine)
+}
+
+fn _curves() -> rec.Table = _curve_of("0", "16", "1", "0.5")
+fn _bump() -> rec.Table = _curve_of("0", "16", "0", "0.25")
+fn _size() -> rec.Table = _curve_of("0.01", "16", "1", "0.5")
+fn _share() -> rec.Table = _curve_of("0", "1", "1", "0.5")
+
+fn sheet_table() -> rec.Table = rec.table(@"
+	yaw n -6.284 6.284
+	thickness n 0.015 0.8 =0.12
+	folds n 0 0.8 =0.35
+	breakup n 0 1 =0.55
+	rise n 0 12 =2.8
+	twist n -2.5 2.5
+", [], rec.fine)
+
+fn transport_table() -> rec.Table = rec.table(@"
+	amplitude n 0 2
+	frequency n 0.01 20 =2.2
+	rise n 0 12 =1.5
+	coupling n 0 1
+	transitionHeight n -1000 1000 =0.7
+	transitionWidth n 0.01 1000 =0.35
+	sootYield n 0 4
+	sootAbsorption n 0 1
+", [], rec.fine)
+
+fn _period_fits(r: rec.Row, duration: int) -> str {
+	let period = r.f[duration+1]
+	return period==0.0||period>=r.f[duration] ? "" : "period must be 0 or at least the duration"
+}
+
+fn _mask_rest(_t: jt.Tree, r: rec.Row, at: int) -> str = _period_fits(r, at+11)
+
+fn mask_table() -> rec.Table = rec.table(@"
+	shape c ellipsoid box
+	center v -10000 10000
+	radius v 0.01 1000 =1,1,1
+	drift v -100 100
+	start n 0 86400
+	duration n 0.001 120 =120
+	period n 0 86400 =120
+	strength r
+	feather n 0 1 =0.2
+	invert ?
+", [_share()], _mask_rest)
+
+fn _part_rest(_t: jt.Tree, r: rec.Row, at: int) -> str {
+	let kelvin = r.f[at+_KELVIN]
+	if kelvin!=0.0&&kelvin<650.0 { return "thermalKelvin must be 0 or from 650 to 4000" }
+	return _period_fits(r, at+13)
+}
+
+const _KELVIN = 42
+
+fn part_table() -> rec.Table = rec.table(@"
+	center v -10000 10000
+	radius v 0.01 1000 =1,1,1
+	drift v -100 100
+	acceleration v -100 100
+	start n 0 86400
+	duration n 0.001 120 =1
+	period n 0 86400
+	strength r
+	size r
+	density n 0 64
+	temperature n 0 64
+	emission v 0 64
+	noise n 0 1
+	frequency n 0.01 100 =3
+	shape c ellipsoid taperedColumn sheet plume branchSheet isoFront
+	sheet r
+	taper n 0 0.95 =0.7
+	bend n 0 2
+	warp n 0 1
+	edgePower n 0.25 8 =2
+	cooling n 0 1
+	thermalKelvin n 0 4000
+	isoNetwork n 0 1
+	plumeEdge n 0 1
+	thermalGain n 0 64
+	reactionContrast n 0 1
+	rootFade n 0 1
+	seed w 0 4294967295
+	minDetail w 0 3
+	maskBits w 0 65535
+", [_bump(), _size(), sheet_table()], _part_rest)
+
+const _HEAD = 23 // words before the parts
+const PART = 51 // words of a part
+const MASK = 19 // of a mask
+
+fn _definition_rest(_t: jt.Tree, r: rec.Row, at: int) -> str {
+	let parts = at+_HEAD
+	let masks = parts+1+MOST_PARTS*PART
+	var allowed = 1
+	for _i in 0..int(r.w[masks]) { allowed = allowed*2 }
+	if r.w[parts-1]>=allowed { return "globalMaskBits names a mask that is not there" }
+	for i in 0..int(r.w[parts]) {
+		if r.w[parts+(i+1)*PART]>=allowed { return $"parts[{i}].maskBits names a mask that is not there" }
+	}
+	return ""
+}
+
+fn definition_table() -> rec.Table = rec.table(@"
+	origin v -1000000 1000000
+	drift v -100 100
+	scale n 0.01 100 =1
+	timeScale n 0.001 16 =1
+	timeOffset n 0 86400
+	strength r
+	envelopeDuration n 0.001 86400 =1
+	transport r
+	globalMaskBits w 0 65535
+	parts! l 64
+	masks l 16
+", [_curves(), transport_table(), part_table(), mask_table()], _definition_rest)
+
+fn field_table() -> rec.Table = rec.table(@"
+	definition! r
+	priority n 0.01 100 =1
+	level n 0 3 =3
+	filtered ?
+", [definition_table()], rec.fine)
+
+// How light falls into a field. Nobody writes it into a document.
+fn lighting_table() -> rec.Table = rec.table(@"
+	ambient v 0 64
+	pointPosition v -10000000 10000000
+	pointColor v 0 64
+	pointIntensity n 0 100
+	pointRadius n 0.01 1000 =1
+	albedo n 0 1 =0.65
+	anisotropy n -0.8 0.8
+	shadowSteps w 0 16
+	scatterFill n 0 1
+	sunDirection v -1 1 =0,1,0
+	sunColor v 0 64
+	sunIntensity n 0 100
+	sunReach n 0 1000 =2
+", [], _sun_shines)
+
+fn _sun_shines(_t: jt.Tree, r: rec.Row, at: int) -> str = max(max(abs(r.f[at+15]), abs(r.f[at+16])), abs(r.f[at+17]))>0.000001 ? "" : "the sun needs a direction"
+
+// How much a gas and the field in it give to one picture.
+fn mixing_table() -> rec.Table = rec.table(@"
+	gasDensity n 0 4 =1
+	gasEmission n 0 4 =0.2
+	functionDensity n 0 4 =0.25
+	functionEmission n 0 4 =1
+	heatCoupling n 0 1 =0.65
+	heatWidth n 0.001 64 =1
+	flowSeconds n 0 0.25 =0.07
+	maxFlowOffset n 0 2 =0.16
+", [], rec.fine)
+
+const _FIELD_FORMAT = "aiverse.spectrafx.functional-volume"
+const _GAS_FORMAT = "aiverse.spectrafx.volume"
+
+// The document of a field: format, version and the field under "asset".
+fn read_field(t: jt.Tree, to: rec.Row) -> bool! {
+	let version = jt.part(t, "version")
+	if t.kind!=jt.OBJECT||len(t.names)!=3||jt.text_of(t, "format", "")!=_FIELD_FORMAT||version.kind!=jt.NUMBER||jt.number_of(version)!=1.0||!jt.has_name(t, "asset") { fail("Expected functional-volume asset v1") }
+	return rec.read(field_table(), jt.part(t, "asset"), to, 0, "asset")
+}
+
+fn write_field(r: rec.Row) -> jt.Tree = jt.object(["format", "version", "asset"], [jt.text(_FIELD_FORMAT), jt.literal("1"), rec.write(field_table(), r, 0)])
+
+// The document of gas: format and version stand among the settings.
+fn read_gas(t: jt.Tree, to: rec.Row) -> bool! {
+	let version = jt.part(t, "version")
+	if jt.text_of(t, "format", "")!=_GAS_FORMAT||version.kind!=jt.NUMBER||jt.number_of(version)!=1.0 { fail("Expected SpectraFX volume asset v1") }
+	return rec.read(gas_table(), jt.without(jt.without(t, "format"), "version"), to, 0, "volume")
+}
+
+fn write_gas(r: rec.Row, attachment, obstacle: str) -> jt.Tree {
+	let t = rec.write(gas_table(), r, 0)
+	let out = jt.object(["format", "version"], [jt.text(_GAS_FORMAT), jt.literal("1")])
+	for i in 0..len(t.names) {
+		// Without an impulse nothing asks how long it is.
+		if t.names[i]=="impulseSeconds"&&!jt.has_name(t, "impulse") { continue }
+		push(out.names, t.names[i])
+		push(out.items, t.items[i])
+	}
+	if attachment!="world" {
+		push(out.names, "attachment")
+		push(out.items, jt.text(attachment))
+	}
+	if obstacle!="" {
+		push(out.names, "obstacle")
+		push(out.items, jt.text(obstacle))
+	}
+	return out
+}
+
+// Particles that are little clouds.
+
+fn _cloud_rest(t: jt.Tree, r: rec.Row, at: int) -> str {
+	if r.w[at+11]>r.w[at+2] { return "minimumSteps is more than steps" }
+	if !(r.f[at+13]>r.f[at+12]) { return "lodFullPixels must be more than lodSmallPixels" }
+	if r.w[at+3]==0&&any(range(4, 7), i => r.f[at+i]!=1.0) { return "a sphere has the axes 1, 1, 1" }
+	let path = jt.part(t, "densityTexture")
+	if jt.has_name(t, "densityTexture")&&!(path.kind==jt.TEXT&&(path.text==""||is_path(path.text, ".spvt"))) { return "densityTexture must be a file content/*.spvt" }
+	return ""
+}
+
+fn cloud_table() -> rec.Table = rec.table(@"
+	density n 0 100 =2
+	emission n 0 16
+	steps w 4 32 =12
+	shape c sphere ellipsoid box capsule
+	axes v 0.1 4 =1,1,1
+	noiseFrequency n 0.1 32 =3
+	noiseStrength n 0 1
+	noiseOctaves w 1 4 =3
+	adaptiveLod ? =1
+	minimumSteps w 4 32 =4
+	lodSmallPixels n 1 4096 =8
+	lodFullPixels n 1 4096 =96
+	sortBackToFront ? =1
+	depthAware ?
+	shadowSteps w 0 8 =4
+	shadowStrength n 0 8 =1
+	anisotropy n -0.85 0.85
+	ambient n 0 4 =0.35
+	directIntensity n 0 16 =0.65
+	sparseTexture ? =1
+	densityTexture t
+", [], _cloud_rest)
+
+fn _table(kind: int) -> rec.Table {
+	return match kind {
+		0 => field_table()
+		1 => gas_table()
+		2 => gas_box_table()
+		3 => gas_look_table()
+		4 => light_table()
+		5 => source_table()
+		6 => coupling_table()
+		7 => cloud_table()
+		8 => definition_table()
+		9 => lighting_table()
+		_ => mixing_table()
+	}
+}
+
+fn limits(kind: int) -> rec.Limits = rec.limits(_table(kind))
+
+fn _definition_fits(r: rec.Row) -> bool {
+	let none_ = jt.nothing()
+	for i in 0..int(r.w[_HEAD]) { if _part_rest(none_, r, _HEAD+1+i*PART)!="" { return false } }
+	let masks = _HEAD+1+MOST_PARTS*PART
+	for i in 0..int(r.w[masks]) { if _mask_rest(none_, r, masks+1+i*MASK)!="" { return false } }
+	return _definition_rest(none_, r, 0)==""
+}
+
+// The same as is_valid for a host that holds the limits of the kind; `words` is the row again.
+fn is_within(kind: int, limits: rec.Limits, words: [int], r: rec.Row) -> bool {
+	if !rec.within(limits, words) { return false }
+	return match kind {
+		0|8 => _definition_fits(r)
+		2 => _box_fits(jt.nothing(), r, 0)==""
+		7 => _cloud_rest(jt.nothing(), r, 0)==""
+		9 => _sun_shines(jt.nothing(), r, 0)==""
+		_ => true
+	}
+}
+
+// Whether a row of C++ is one that a document could give. `kind` is Record of engine/fx/EffectVolumes.cpp.
+fn is_valid(kind: int, r: rec.Row) -> bool = rec.valid(_table(kind), r, 0)
+
+test "places of words that the rules count on" {
+	assert rec.field(part_table(), "thermalKelvin").at==_KELVIN&&rec.field(part_table(), "duration").at==13&&rec.field(part_table(), "maskBits").at==PART-1&&part_table().size==PART
+	assert rec.field(mask_table(), "duration").at==11&&rec.field(definition_table(), "parts").at==_HEAD&&rec.field(gas_box_table(), "cellSize").at==5
+	assert rec.field(cloud_table(), "steps").at==2&&rec.field(cloud_table(), "minimumSteps").at==11&&rec.field(cloud_table(), "lodSmallPixels").at==12&&rec.field(cloud_table(), "axes").at==4
+}
+
+test "limits say what valid says" {
+	for kind in [0, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
+		let plan = limits(kind)
+		let table = _table(kind)
+		let first = rec.row(table)
+		if kind==0||kind==8 {
+			first.w[_HEAD] = 2
+			for i in 0..2 { rec.usual(part_table(), first, _HEAD+1+i*PART) }
+		}
+		assert is_within(kind, plan, rec.words(table, first), first)&&is_valid(kind, first)
+		for at in 0..min(table.size, _HEAD+1+3*PART) {
+			for x in [0.0, -1.0, 0.7, 5.0, 1000000.0] {
+				let r = rec.Row { f: copy(first.f), w: copy(first.w) }
+				// Only one of them is asked.
+				r.f[at] = f32(x)
+				r.w[at] = long(max(x, 0.0))
+				assert is_within(kind, plan, rec.words(table, r), r)==is_valid(kind, r)
+			}
+		}
+	}
+}
+
+test "places in the light" { assert rec.field(lighting_table(), "sunDirection").at==15&&rec.valid(lighting_table(), rec.row(lighting_table()), 0) }
+
+test "paths" {
+	assert is_path("content/a/b.sdfbin", ".sdfbin")
+	for wrong in ["content/../test.sdfbin", "content/.sdfbin", "content//a.sdfbin", "a.sdfbin", "content/a.spvt", "content/a\\b.sdfbin", "content/a/./b.sdfbin"] { assert !is_path(wrong, ".sdfbin") }
+}

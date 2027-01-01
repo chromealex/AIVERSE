@@ -1,0 +1,623 @@
+// Ways over the cells of a map (map_steps.fdg): the cheapest way, and for large maps first a way from one tile of 16*16
+// cells to the next. The way over tiles goes through doors: cells from which a step leads to another tile.
+
+use collections
+use map_steps
+use real
+use space
+
+const _FAR: long = 0xffffffff
+
+// ---- The cheapest way ----
+
+interface Guess {
+	fn from(g: Self, cell: int) -> long // about the cost from a cell to the goal
+}
+
+// On a flat map.
+struct Straight {
+	width, x, y: int
+}
+
+impl Guess for Straight {
+	fn from(g: Straight, cell: int) -> long {
+		let dx = abs(cell%g.width-g.x)
+		let dy = abs(cell/g.width-g.y)
+		return long(10*(dx+dy)-6*min(dx, dy))
+	}
+}
+
+// On a body in space: how far it is through the body.
+struct Through[T] {
+	middles: [T]
+	goal: space.Three[T]
+	scale: T
+}
+
+fn through[T: real.Real](g: Through[T], cell: int) -> long {
+	let gap = space.gap(map_steps.middle(g.middles, cell), g.goal)
+	return long(real.floored(real.root(space.dot(gap, gap))*g.scale))
+}
+
+impl Guess for Through[real.Fix] {
+	fn from(g: Through[real.Fix], cell: int) -> long = through(g, cell)
+}
+
+impl Guess for Through[real.Float] {
+	fn from(g: Through[real.Float], cell: int) -> long = through(g, cell)
+}
+
+// A search that can stop and go on. The rows of cells are kept from one search to the next: they hold for a cell only if
+// `round` has the number of this search.
+struct Search {
+	cost, round: [u32]
+	before: [int]
+	now: long
+	open: collections.Heap[u128] // cost with guess, guess, cell
+	start, goal: int
+	left: int // cells to look at
+	best: int
+	nearest: long // its guess
+	state: int
+}
+
+const GOING = 0
+const FAILED = 1
+const FOUND = 2
+
+fn _entry(cost, guess: long, cell: int) -> u128 = u128(cost)<<64|u128(guess)<<32|u128(cell)
+
+fn search[G: Guess](cost, round: [u32], before: [int], now: long, start, goal, most: int, guess: G) -> Search {
+	let h = from(guess, start)
+	let s = Search {
+		cost: cost, round: round, before: before, now: now, open: collections.heap[u128](), start: start, goal: goal,
+		left: max(most, 0), best: start, nearest: h, state: GOING
+	}
+	round[start] = now
+	cost[start] = 0
+	before[start] = -1
+	collections.heap_push(s.open, _entry(h, h, start))
+	return s
+}
+
+// Sliced and spherical searches always keep their wide heap. The serial
+// flat search can use the same ordering in one word on bounded maps.
+interface _Queue {
+	fn empty_(q: Self) -> bool
+	fn offer_(q: Self, total, h: long, cell: int)
+	fn take_(q: Self) -> u128
+}
+
+struct _Wide { heap: collections.Heap[u128] }
+// Keep the cheapest new arrival outside the heap. Along a clear segment
+// it is often the next cell, so no heap repair is needed in either direction.
+struct _Small { heap: collections.Heap[u64], pending: u64, ready: bool }
+
+impl _Queue for _Wide {
+	fn empty_(q: _Wide) -> bool = len(q.heap.a)==0
+	fn offer_(q: _Wide, total, h: long, cell: int) { collections.heap_push(q.heap,_entry(total,h,cell)) }
+	fn take_(q: _Wide) -> u128 = collections.heap_pop(q.heap)??0
+}
+
+impl _Queue for _Small {
+	fn empty_(q: _Small) -> bool = !q.ready&&len(q.heap.a)==0
+	fn offer_(q: _Small, total, h: long, cell: int) {
+		let key = u64(total)<<32|u64(h)<<16|u64(cell)
+		if !q.ready {
+			q.pending = key
+			q.ready = true
+		} else if key<q.pending {
+			collections.heap_push(q.heap,q.pending)
+			q.pending = key
+		} else {
+			collections.heap_push(q.heap,key)
+		}
+	}
+	fn take_(q: _Small) -> u128 {
+		var value = q.pending
+		if q.ready&&(len(q.heap.a)==0||value<=q.heap.a[0]) {
+			q.ready = false
+		} else {
+			value = collections.heap_pop(q.heap)??0
+		}
+		return _entry(long(value>>32),long((value>>16)&65535),int(value&65535))
+	}
+}
+
+// Finish a fresh, unsliced search. The compact heap is private to this
+// call. The caller only consumes the final labels, state and cells.
+// At most 65536 cells. A simple path costs at most 65535*(14+25+30*1024),
+// and its heuristic at most 4095*14. Even their sum fits in 32 bits.
+fn finish_flat(s: Search, l: map_steps.Land, b: map_steps.Body, g: Straight) {
+	_finish_flat(s,l,b,g,-1)
+}
+
+// The job only needs the partial path. A closed goal cannot be entered:
+// every step in map_steps._go requires an open destination. The initial
+// cell can itself be closed, so keep its heuristic in the bound.
+// Outside the 5x5 square, octile distance is at least 3 straight steps.
+fn finish_blocked(s: Search, p: map_steps.Plane, g: Straight) {
+	let w = g.width
+	let x = g.x
+	let y = g.y
+	let h = len(p.open)/w
+	var least = min(s.nearest,3*map_steps.STRAIGHT)
+	for row in max(0,y-2)..min(h,y+3) {
+		for col in max(0,x-2)..min(w,x+3) {
+			let cell = row*w+col
+			if p.open[cell]!=0 { least = min(least,from(g,cell)) }
+		}
+	}
+	_finish_flat(s,p.land,p.body,g,least)
+}
+
+fn _finish_flat(s: Search, l: map_steps.Land, b: map_steps.Body, g: Straight, least: long) {
+	let n = len(l.steps)
+	if n<=65536&&l.width>0&&l.width<=4096&&n<=l.width*4096&&g.width==l.width&&
+		g.x>=0&&g.x<g.width&&g.y>=0&&g.y<4096&&b.size<=1024&&map_steps.is_flat(l) {
+		let q = _Small {heap:collections.heap[u64](),pending:0,ready:false}
+		offer_(q,s.nearest,s.nearest,s.start)
+		_scan(s,l,b,g,2147483647,q,least)
+	} else {
+		go_on(s,l,b,g,2147483647)
+	}
+}
+
+// Looks at up to `work` cells and returns how many it were.
+fn go_on[G: Guess](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, work: int) -> int {
+	return _scan(s,l,b,guess,work,_Wide {heap:s.open},-1)
+}
+
+fn _scan[G: Guess, Q: _Queue](s: Search, l: map_steps.Land, b: map_steps.Body, guess: G, work: int, q: Q, least: long) -> int {
+	let costs = s.cost
+	let round = s.round
+	let before = s.before
+	let now = s.now
+	let free = b.size<=0&&len(b.taken)==0
+	// A nonnegative clearance penalty cannot improve an already cheaper
+	// arrival. Keep the original arithmetic for oversized input radii.
+	let bounded = b.size<=2147483647/30
+	let flat = map_steps.is_flat(l)
+	let offsets = l.offsets
+	var used = 0
+	while s.state==GOING&&used<work {
+		if s.left<=0 { s.state = FAILED; break }
+		if empty_(q) { break }
+		let top = take_(q)
+		let cell = int(long(top&0xffffffff))
+		let h = long(top>>32&0xffffffff)
+		let here = long(costs[cell])
+		if long(top>>64)!=here+h { continue }
+		used += 1
+		s.left -= 1
+		if cell==s.goal { s.best = cell; s.state = FOUND; break }
+		if h<s.nearest { s.nearest = h; s.best = cell }
+		// best changes only on strict improvement. With a consistent
+		// heuristic and nonnegative penalties, its settled path is final.
+		if h==least { s.state = FAILED; break }
+		let ways = int(l.steps[cell])
+		for way in 0..8 {
+			if ways>>way&1==0 { continue }
+			let to = flat ? cell+offsets[way] : l.beside[cell*8+way]
+			var cost = here+map_steps.length(way)
+			let known = round[to]==now
+			if bounded&&known&&costs[to]<=cost { continue }
+			if !free {
+				cost += map_steps.trouble(b, to)
+				if known&&costs[to]<=cost { continue }
+			}
+			round[to] = now
+			costs[to] = cost
+			before[to] = cell
+			let more = from(guess, to)
+			offer_(q,cost+more,more,to)
+		}
+	}
+	if s.state==GOING&&(empty_(q)||s.left<=0) { s.state = FAILED }
+	return used
+}
+
+// The way to the goal, or to the cell that seemed nearest to it.
+fn cells(s: Search) -> [int] {
+	let out: [int] = []
+	var c = s.best
+	while c!=-1 {
+		push(out, c)
+		c = s.before[c]
+	}
+	reverse(out)
+	return out
+}
+
+// Goes on after pause().
+fn resume(cost, round: [u32], before: [int], kept: [long]) -> Search {
+	let open: [u128] = []
+	for i in 0..(len(kept)-8)/2 { push(open, u128(kept[8+2*i])<<64|u128(kept[9+2*i])) }
+	return Search {
+		cost: cost, round: round, before: before, now: kept[7], open: collections.Heap { a: open, max: false },
+		start: 0, goal: int(kept[6]), left: int(kept[2]), best: int(kept[3]), nearest: kept[4], state: int(kept[0])
+	}
+}
+
+// State, cells looked at now, cells left, best cell, its guess, 0, goal, number of the search; then what is open, or the
+// way if the search is over.
+fn pause(s: Search, used: int) -> [long] {
+	let out = [long(s.state), long(used), long(s.left), long(s.best), s.nearest, 0, long(s.goal), s.now]
+	if s.state!=GOING {
+		for c in cells(s) { push(out, long(c)) }
+		return out
+	}
+	for x in s.open.a {
+		push(out, long(x>>64))
+		push(out, long(x&0xffffffffffffffff))
+	}
+	return out
+}
+
+// ---- Tiles ----
+
+const TILE = 16
+
+struct Tiles {
+	land: map_steps.Land
+	height: int
+	of: [int] // the tile of each cell, -1 for none; nothing on a flat map
+	parts: [int] // of each tile: first column, first row, columns, rows; nothing on a flat map
+}
+
+struct Part {
+	x, y, width, height: int
+}
+
+fn _across(t: Tiles) -> int = (t.land.width+TILE-1)/TILE
+
+fn count(t: Tiles) -> int = len(t.of)>0 ? len(t.parts)/4 : _across(t)*((t.height+TILE-1)/TILE)
+
+fn tile_of(t: Tiles, cell: int) -> int =
+	len(t.of)>0 ? t.of[cell] : cell/t.land.width/TILE*_across(t)+cell%t.land.width/TILE
+
+fn part(t: Tiles, tile: int) -> Part {
+	if len(t.of)>0 {
+		let i = tile*4
+		return Part { x: t.parts[i], y: t.parts[i+1], width: t.parts[i+2], height: t.parts[i+3] }
+	}
+	let x = tile%_across(t)*TILE
+	let y = tile/_across(t)*TILE
+	return Part { x: x, y: y, width: min(TILE, t.land.width-x), height: min(TILE, t.height-y) }
+}
+
+fn inside(p: Part, width, cell: int) -> int = (cell/width-p.y)*p.width+cell%width-p.x
+
+// The steps inside a tile: for each cell and direction the place in the tile that it leads to, -1 if it leaves the tile.
+fn _steps_in(t: Tiles, tile: int) -> [int] {
+	let p = part(t, tile)
+	let w = t.land.width
+	let offsets = [1, -1, p.width, -p.width, p.width+1, 1-p.width, p.width-1, -p.width-1]
+	let flat = map_steps.is_flat(t.land)
+	let out: [int] = []
+	for y in 0..p.height {
+		for x in 0..p.width {
+			let cell = (p.y+y)*w+p.x+x
+			var ways = int(t.land.steps[cell])
+			if flat { // nothing leads over the edges of the tile
+				ways &= (x+1<p.width ? 255 : 0xce)&(x>0 ? 255 : 0x3d)&(y+1<p.height ? 255 : 0xab)&(y>0 ? 255 : 0x57)
+			}
+			for way in 0..8 {
+				if ways>>way&1==0 { push(out, -1); continue }
+				if flat { push(out, y*p.width+x+offsets[way]); continue }
+				let to = t.land.beside[cell*8+way]
+				push(out, tile_of(t, to)==tile ? inside(p, w, to) : -1)
+			}
+		}
+	}
+	return out
+}
+
+// The costs from one place in a tile to all others.
+fn _costs(steps: [int], from: int) -> [u32] {
+	let out: [u32] = array(len(steps)/8, _FAR)
+	let open = collections.heap[long]()
+	out[from] = 0
+	collections.heap_push(open, long(from))
+	while len(open.a)>0 {
+		let top = collections.heap_pop(open)??0
+		let at = int(top&0xffffffff)
+		let cost = top>>32
+		if out[at]!=cost { continue }
+		for way in 0..8 {
+			let to = steps[at*8+way]
+			if to<0 { continue }
+			let more = cost+map_steps.length(way)
+			if more<out[to] {
+				out[to] = more
+				collections.heap_push(open, more<<32|long(to))
+			}
+		}
+	}
+	return out
+}
+
+// ---- Doors ----
+
+// What is known of all tiles. `at` has the place of each tile in `data`: there are the number of doors n, the cells of the
+// doors in order, 4 cells for each door to which it leads (-1 for none), and n*n costs from door to door (-1 for no way).
+struct Doors {
+	at, data: [int]
+}
+
+fn doors(d: Doors, tile: int) -> int = d.data[d.at[tile]]
+fn door(d: Doors, tile, i: int) -> int = d.data[d.at[tile]+1+i]
+fn beyond(d: Doors, tile, i, k: int) -> int = d.data[d.at[tile]+1+doors(d, tile)+i*4+k]
+
+fn between(d: Doors, tile, from, to: int) -> int {
+	let n = doors(d, tile)
+	return d.data[d.at[tile]+1+5*n+from*n+to]
+}
+
+// The number of a door in its tile, -1 if the cell is none.
+fn _which(d: Doors, tile, cell: int) -> int {
+	let start = d.at[tile]+1
+	var low = 0
+	var high = d.data[start-1]
+	while low<high {
+		let half = (low+high)/2
+		if d.data[start+half]<cell { low = half+1 } else { high = half }
+	}
+	return low<d.data[start-1]&&d.data[start+low]==cell ? low : -1
+}
+
+struct _Link {
+	from, to: int
+}
+
+struct _Pair {
+	from, to: int
+	place: int // side of the tile with the lower number, and the place along it
+}
+
+fn _both(t: Tiles, a, b, way: int) -> bool = map_steps.can(t.land, a, way)&&map_steps.goes(t.land, b, a)
+
+// The doors along a side of a tile to one other tile: the middle of each opening, both ends if it has 6 cells or more.
+fn _openings(t: Tiles, pairs: [_Pair], links: [_Link], back: bool) {
+	var start = -1
+	for i in 0..len(pairs)+1 {
+		let way = i<len(pairs) ? pairs[i].place/TILE : 0
+		let good = i<len(pairs)&&_both(t, pairs[i].from, pairs[i].to, way)
+		if start>=0&&(!good||pairs[i].place!=pairs[i-1].place+1||way!=pairs[i-1].place/TILE) {
+			let last = i-1
+			let wide = last-start+1>=6
+			_link(links, pairs[wide ? start : (start+last)/2], back)
+			if wide { _link(links, pairs[last], back) }
+			start = -1
+		}
+		if good&&start<0 { start = i }
+	}
+}
+
+fn _link(links: [_Link], p: _Pair, back: bool) { push(links, back ? _Link { from: p.to, to: p.from } : _Link { from: p.from, to: p.to }) }
+
+// All steps from a tile to others, for each of those in order of the sides of the one with the lower number.
+fn _links(t: Tiles, tile: int) -> [_Link] {
+	let p = part(t, tile)
+	let w = t.land.width
+	let near: {int: [_Pair]} = {}
+	for y in 0..p.height {
+		for x in 0..p.width {
+			if x>0&&y>0&&x<p.width-1&&y<p.height-1 { continue }
+			let cell = (p.y+y)*w+p.x+x
+			for way in 0..4 {
+				let to = map_steps.next_to(t.land, cell, way)
+				if to<0||tile_of(t, to)==tile||tile_of(t, to)<0 { continue }
+				_beside(t, near, tile, cell, to, way)
+			}
+		}
+	}
+	let links: [_Link] = []
+	for other in keys(near) {
+		let pairs = near[other]
+		sort_by(pairs, (a, b) => a.place!=b.place ? a.place<b.place : (a.from!=b.from ? a.from<b.from : a.to<b.to))
+		_openings(t, pairs, links, other<tile)
+	}
+	sort_by(links, (a, b) => a.from!=b.from ? a.from<b.from : a.to<b.to)
+	return links
+}
+
+fn _beside(t: Tiles, near: {int: [_Pair]}, tile, cell, to, way: int) {
+	let other = tile_of(t, to)
+	if !has(near, other) { near[other] = [] }
+	if other>tile { push(near[other], _pair(t, tile, cell, to, way)); return }
+	// from the other side, where the cells that lead here are the same
+	for back in 0..4 {
+		if map_steps.next_to(t.land, to, back)==cell { push(near[other], _pair(t, other, to, cell, back)) }
+	}
+}
+
+fn _pair(t: Tiles, tile, from, to, way: int) -> _Pair {
+	let p = part(t, tile)
+	let along = way<2 ? from/t.land.width-p.y : from%t.land.width-p.x
+	return _Pair { from: from, to: to, place: way*TILE+along }
+}
+
+// Appends a tile to `out` as Doors has it.
+fn _write(t: Tiles, tile: int, out: [int]) {
+	let links = _links(t, tile)
+	let cells: [int] = []
+	let beyond: [int] = []
+	var k = 0
+	for link in links {
+		if len(cells)==0||cells[len(cells)-1]!=link.from {
+			push(cells, link.from)
+			for _ in 0..4 { push(beyond, -1) }
+			k = 0
+		}
+		beyond[len(beyond)-4+k] = link.to
+		k += 1
+	}
+	push(out, len(cells))
+	for c in cells { push(out, c) }
+	for c in beyond { push(out, c) }
+	let p = part(t, tile)
+	let steps = _steps_in(t, tile)
+	for from in cells {
+		let costs = _costs(steps, inside(p, t.land.width, from))
+		for to in cells {
+			let cost = costs[inside(p, t.land.width, to)]
+			push(out, cost==_FAR ? -1 : int(cost))
+		}
+	}
+}
+
+// Of the tiles that changed and those beside them: number, length of the data, data as in Doors.
+fn rebuild(t: Tiles, changed: [u8]) -> [int] {
+	let again = array(len(changed), false)
+	for tile in 0..len(changed) {
+		if changed[tile]==0 { continue }
+		again[tile] = true
+		let p = part(t, tile)
+		for y in p.y..p.y+p.height {
+			for x in p.x..p.x+p.width {
+				if x>p.x&&y>p.y&&x<p.x+p.width-1&&y<p.y+p.height-1 { continue }
+				for way in 0..4 {
+					let to = map_steps.next_to(t.land, y*t.land.width+x, way)
+					if to>=0&&tile_of(t, to)>=0 { again[tile_of(t, to)] = true }
+				}
+			}
+		}
+	}
+	let out: [int] = []
+	for tile in 0..len(changed) {
+		if !again[tile] { continue }
+		push(out, tile)
+		push(out, 0)
+		let start = len(out)
+		_write(t, tile, out)
+		out[start-1] = len(out)-start
+	}
+	return out
+}
+
+// ---- The way over tiles ----
+
+// The first number of the doors of each tile from `first` on, and the number after the last one.
+fn numbers(d: Doors, first, end: int) -> [int] {
+	let out = [0]
+	for tile in first..end { push(out, out[len(out)-1]+doors(d, tile)) }
+	return out
+}
+
+// The tile that has a door with this number, counted from the first one.
+fn owner(base: [int], id: int) -> int {
+	var low = 0
+	var high = len(base)-1
+	while low<high {
+		let half = (low+high)/2
+		if base[half+1]<=id { low = half+1 } else { high = half }
+	}
+	return low
+}
+
+fn number(t: Tiles, d: Doors, base: [int], first, cell: int) -> int {
+	let tile = tile_of(t, cell)
+	if tile<first||tile-first>=len(base)-1 { return -1 }
+	let i = _which(d, tile, cell)
+	return i<0 ? -1 : base[tile-first]+i
+}
+
+struct Step {
+	to: int
+	cost: long
+}
+
+struct Route {
+	base: [int]
+	first: int // tile
+	from_start, to_goal: [u32]
+	from_tile, to_tile: int
+}
+
+// `first` and `end` are the tiles of the body.
+fn route(t: Tiles, d: Doors, first, end, start, goal: int) -> Route {
+	let a = tile_of(t, start)
+	let b = tile_of(t, goal)
+	return Route {
+		base: numbers(d, first, end), first: first,
+		from_start: _to_doors(t, d, a, start), to_goal: _to_doors(t, d, b, goal), from_tile: a, to_tile: b
+	}
+}
+
+fn _to_doors(t: Tiles, d: Doors, tile, from: int) -> [u32] {
+	let p = part(t, tile)
+	let costs = _costs(_steps_in(t, tile), inside(p, t.land.width, from))
+	let out: [u32] = []
+	for i in 0..doors(d, tile) { push(out, costs[inside(p, t.land.width, door(d, tile, i))]) }
+	return out
+}
+
+// The steps from a door, or from the start, which has the number after the last door; the goal is the one after that.
+fn steps(t: Tiles, d: Doors, r: Route, id: int) -> [Step] {
+	let out: [Step] = []
+	let last = r.base[len(r.base)-1]
+	if id>last { return out }
+	if id==last {
+		let base = r.base[r.from_tile-r.first]
+		for i in 0..len(r.from_start) { if r.from_start[i]!=_FAR { push(out, Step { to: base+i, cost: r.from_start[i] }) } }
+		return out
+	}
+	let tile = owner(r.base, id)+r.first
+	let base = r.base[tile-r.first]
+	let i = id-base
+	for j in 0..doors(d, tile) {
+		let cost = between(d, tile, i, j)
+		if j!=i&&cost>=0 { push(out, Step { to: base+j, cost: cost }) }
+	}
+	for k in 0..4 {
+		let to = beyond(d, tile, i, k)
+		if to<0 { break }
+		let n = number(t, d, r.base, r.first, to)
+		if n>=0 { push(out, Step { to: n, cost: map_steps.STRAIGHT }) }
+	}
+	if tile==r.to_tile&&r.to_goal[i]!=_FAR { push(out, Step { to: last+1, cost: r.to_goal[i] }) }
+	return out
+}
+
+fn cell_of(d: Doors, r: Route, id, start, goal: int) -> int {
+	let last = r.base[len(r.base)-1]
+	if id>=last { return id==last ? start : goal }
+	let tile = owner(r.base, id)
+	return door(d, tile+r.first, id-r.base[tile])
+}
+
+// Start, doors, goal; nothing if both are in one tile or there is no way.
+fn over_tiles[G: Guess](t: Tiles, d: Doors, first, end, start, goal: int, guess: G) -> [int] {
+	if tile_of(t, start)==tile_of(t, goal) { return [] }
+	let r = route(t, d, first, end, start, goal)
+	let last = r.base[len(r.base)-1]
+	let cost: [u32] = array(last+2, _FAR)
+	let before = array(last+2, -1)
+	let open = collections.heap[u128]()
+	cost[last] = 0
+	collections.heap_push(open, _entry(from(guess, start), from(guess, start), last))
+	while len(open.a)>0 {
+		let top = collections.heap_pop(open)??0
+		let id = int(long(top&0xffffffff))
+		if long(top>>64)!=cost[id]+long(top>>32&0xffffffff) { continue }
+		if id==last+1 { break }
+		for s in steps(t, d, r, id) {
+			let sum = cost[id]+s.cost
+			if sum>=cost[s.to] { continue }
+			cost[s.to] = sum
+			before[s.to] = id
+			let h = from(guess, cell_of(d, r, s.to, start, goal))
+			collections.heap_push(open, _entry(sum+h, h, s.to))
+		}
+	}
+	let out: [int] = []
+	if cost[last+1]==_FAR { return out }
+	var id = last+1
+	while id!=-1 {
+		push(out, cell_of(d, r, id, start, goal))
+		id = before[id]
+	}
+	reverse(out)
+	return out
+}

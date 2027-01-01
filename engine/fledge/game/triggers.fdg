@@ -1,0 +1,773 @@
+use game/campaign
+use game/chance
+use game/combat
+use game/components
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/json_values
+use game/map_zone
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/skills
+use game/std_rules
+use game/vec
+
+const OBJECTIVE = 25
+const DIALOG = 26
+const CAMERA = 27
+const END_MISSION = 28
+
+struct TriggerState {
+	handlers: [TriggerRuntime]
+	vars: {str: num.Num}
+	messages: [str]
+	started: bool
+}
+
+struct TrigArea {
+	x: num.Num
+	z: num.Num
+	w: num.Num
+	h: num.Num
+}
+
+struct TrigAction {
+	kind: int
+	player: TrigPlayer
+	filter_: TrigFilter
+	area: int
+	triggering_unit: bool
+	type_: int
+	count_: int
+	index: int
+	amount: num.Num
+	duration: num.Num
+	mod: game_data.StatMod
+	at: vec.V3
+	has_at: bool
+	attack_move: bool
+	text: str
+	name: str
+	op: str
+	speaker: str
+	portrait: str
+	voice: str
+	flag: bool
+	args_: json_values.Json
+}
+
+struct TriggerSet {
+	defs: [TriggerDef]
+	area_names: [str]
+	areas: [TrigArea]
+}
+
+struct TrigFilter {
+	type_: int
+	tags: u64
+	structures: bool
+	units: bool
+}
+
+struct TriggerRuntime {
+	enabled: int
+	fired: [bool]
+	edge: [bool]
+	inside: [u64]
+}
+
+struct TrigPlayer {
+	slot: int
+	rel: int
+}
+
+struct TriggerDef {
+	id: str
+	once: bool
+	enabled: bool
+	for_each_player: bool
+	event: TrigEvent
+	seconds: num.Num
+	area: int
+	filter_: TrigFilter
+	player: TrigPlayer
+	index: int
+	name: str
+	cmp: TrigCmp
+	value_: num.Num
+	conditions: [TrigCondition]
+	actions: [TrigAction]
+}
+
+enum TrigEvent { Start, Time, Every, EnterArea, LeaveArea, UnitDied, Built, Trained, Researched, Captured, Resource, Variable, Wave, RegionClaimed, PlayerDefeated, Ability, LevelUp }
+
+fn ordinal_trig_event(x: TrigEvent) -> int {
+	return match x {
+		Start => 0
+		Time => 1
+		Every => 2
+		EnterArea => 3
+		LeaveArea => 4
+		UnitDied => 5
+		Built => 6
+		Trained => 7
+		Researched => 8
+		Captured => 9
+		Resource => 10
+		Variable => 11
+		Wave => 12
+		RegionClaimed => 13
+		PlayerDefeated => 14
+		Ability => 15
+		LevelUp => 16
+	}
+}
+
+fn trig_event_of(n: int) -> TrigEvent {
+	if n==1 { return TrigEvent.Time }
+	if n==2 { return TrigEvent.Every }
+	if n==3 { return TrigEvent.EnterArea }
+	if n==4 { return TrigEvent.LeaveArea }
+	if n==5 { return TrigEvent.UnitDied }
+	if n==6 { return TrigEvent.Built }
+	if n==7 { return TrigEvent.Trained }
+	if n==8 { return TrigEvent.Researched }
+	if n==9 { return TrigEvent.Captured }
+	if n==10 { return TrigEvent.Resource }
+	if n==11 { return TrigEvent.Variable }
+	if n==12 { return TrigEvent.Wave }
+	if n==13 { return TrigEvent.RegionClaimed }
+	if n==14 { return TrigEvent.PlayerDefeated }
+	if n==15 { return TrigEvent.Ability }
+	if n==16 { return TrigEvent.LevelUp }
+	return TrigEvent.Start
+}
+
+enum TrigCmp { Ge, Gt, Le, Lt, Eq, Ne }
+
+fn ordinal_trig_cmp(x: TrigCmp) -> int {
+	return match x {
+		Ge => 0
+		Gt => 1
+		Le => 2
+		Lt => 3
+		Eq => 4
+		Ne => 5
+	}
+}
+
+fn trig_cmp_of(n: int) -> TrigCmp {
+	if n==1 { return TrigCmp.Gt }
+	if n==2 { return TrigCmp.Le }
+	if n==3 { return TrigCmp.Lt }
+	if n==4 { return TrigCmp.Eq }
+	if n==5 { return TrigCmp.Ne }
+	return TrigCmp.Ge
+}
+
+struct TrigCondition {
+	kind: int
+	player: TrigPlayer
+	filter_: TrigFilter
+	area: int
+	index: int
+	name: str
+	cmp: TrigCmp
+	value_: num.Num
+	negate: bool
+	args_: json_values.Json
+}
+
+fn new_trigger_set() -> TriggerSet {
+	return TriggerSet {
+		defs: [],
+		area_names: [],
+		areas: []
+	}
+}
+
+fn new_trigger_state() -> TriggerState {
+	return TriggerState {
+		handlers: [],
+		vars: {},
+		messages: [],
+		started: false
+	}
+}
+
+fn new_trig_area() -> TrigArea {
+	return TrigArea {
+		x: num.zero(),
+		z: num.zero(),
+		w: num.zero(),
+		h: num.zero()
+	}
+}
+
+fn contains_(me: TrigArea, p: vec.V3) -> bool {
+	return p.x>=me.x&&p.z>=me.z&&p.x<me.x+me.w&&p.z<me.z+me.h
+}
+
+fn find_trigger(me: TriggerSet, id: str) -> int {
+	for i in 0..len(me.defs) {
+		if me.defs[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_area(me: TriggerSet, n: str) -> int {
+	for i in 0..len(me.area_names) {
+		if me.area_names[i]==n {
+			return i
+		}
+	}
+	return -1
+}
+
+// Triggers of rules and maps (Triggers.h). In Fledge: engine/fledge/rules_triggers.fdg.
+fn matches(me: TrigFilter, r: game_data.Rules, t: int) -> bool {
+	if me.type_!=game_data.NO_TYPE&&me.type_!=t {
+		return false
+	}
+	if me.tags!=0&&(r.types[t].tags&me.tags)==0 {
+		return false
+	}
+	if me.structures&&!r.types[t].structure {
+		return false
+	}
+	if me.units&&r.types[t].structure {
+		return false
+	}
+	return true
+}
+
+// What the triggers of a match do: an event, its conditions and its actions.
+
+const COUNT = 0
+const RESOURCE = 1
+const VARIABLE = 2
+const TECH = 3
+const RANDOM = 4
+const TIME = 5
+const ALIVE = 6
+const REGIONS = 7
+
+const SPAWN = 0
+const GIVE = 1
+const TAKE = 2
+const SET_OWNER = 3
+const KILL = 4
+const REMOVE = 5
+const DAMAGE = 6
+const HEAL = 7
+const BUFF = 8
+const MESSAGE = 9
+const SET_VARIABLE = 10
+const ADD_VARIABLE = 11
+const RESEARCH = 12
+const ENABLE_TYPE = 13
+const DISABLE_TYPE = 14
+const VICTORY = 15
+const DEFEAT = 16
+const ENABLE_TRIGGER = 17
+const DISABLE_TRIGGER = 18
+const ADD_SCORE = 19
+const SET_REGION_OWNER = 20
+const ATTACK_MOVE = 21
+const MOVE_UNITS = 22
+const SET_TICKETS = 23
+const CAST_ABILITY = 24
+const SET_RESOURCE = 30
+const RESET_COOLDOWNS = 31
+const SET_PRODUCTION = 32
+const TIME_SCALE = 33
+
+const FIRED = 54
+const PLAYERS = 256
+const FOREVER: long = 4294967295
+const PRODUCTION_TAG = 65534
+
+fn _holds(a: num.Num, how: TrigCmp, b: num.Num) -> bool = match how {
+	Ge => a>=b
+	Gt => a>b
+	Le => a<=b
+	Lt => a<b
+	Eq => a==b
+	Ne => a!=b
+}
+
+fn _fits(rules: game_data.Rules, f: TrigFilter, type_: int) -> bool {
+	if f.type_!=game_data.NO_TYPE&&f.type_!=type_ { return false }
+	let t = rules.types[type_]
+	if f.tags!=0&&(t.tags&f.tags)==0 { return false }
+	return !(f.structures&&!t.structure)&&!(f.units&&t.structure)
+}
+
+// Towards zero.
+fn _whole(a: num.Num) -> long = a>=num.zero() ? num.floored(a) : -num.floored(num.zero()-a)
+fn _ticks(g: game.Game, seconds: num.Num) -> long = _whole(seconds*num.of(g.tick_rate))
+fn _zero() -> vec.V3 = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+
+fn _about(g: game.Game, p: TrigPlayer, slot, by: int) -> bool {
+	if p.rel==0 { return by==0||slot==by }
+	if p.rel==1 { return slot!=0 }
+	if p.rel==2 { return by!=0&&game_core.hostile(g, by, slot) }
+	if p.rel==3 { return slot==by||slot!=0&&slot!=game_data.HOSTILE_NEUTRAL&&by!=0&&by!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, slot, by) }
+	if p.rel==4 { return slot==(p.slot&255) }
+	return p.rel==5&&slot==game_data.HOSTILE_NEUTRAL
+}
+
+fn _slots(g: game.Game) -> [int] {
+	let out: [int] = []
+	for slot in 1..256 {
+		if outside.simulation_player(g, slot)!=none { push(out, slot) }
+	}
+	return out
+}
+
+fn _players(g: game.Game, p: TrigPlayer, by: int) -> [int] {
+	if p.rel==4 { return [p.slot&255] }
+	if p.rel==5 { return [game_data.HOSTILE_NEUTRAL] }
+	if p.rel==0 { return by!=0 ? [by] : [] }
+	return filter(_slots(g), x => _about(g, p, x, by))
+}
+
+fn _living(g: game.Game, slot: int) -> bool {
+	if let p = outside.simulation_player(g, slot) { return p.alive }
+	return false
+}
+
+fn _stock(g: game.Game, player, index: int) -> num.Num {
+	if index<0||player<0||player>=sides.sides_of(g, g.player_economy) { return num.zero() }
+	let stock = sides.of(g, g.player_economy, player).stock
+	return index<len(stock) ? stock[index] : num.zero()
+}
+
+fn _set_stock(g: game.Game, player, index: int, amount: num.Num) {
+	if index<0||player<0||player>=sides.sides_of(g, g.player_economy) { return }
+	let e = sides.of(g, g.player_economy, player)
+	if index<len(e.stock) { e.stock[index] = amount }
+}
+
+fn _var(g: game.Game, name: str) -> num.Num = get(game_state.trigger_state(g).vars, name, num.zero())
+
+fn _researched(g: game.Game, player, index: int) -> bool {
+	let known = sides.of(g, g.player_economy, player).researched
+	return index>=0&&index<len(known)&&known[index]!=0
+}
+
+// The units a condition or an action is about, in the order of the column.
+fn _units(g: game.Game, f: TrigFilter, area: int, dead: bool, whose: fn(int) -> bool) -> [pools.Entity] {
+	let rules = game_core.rules(g)
+	let out: [pools.Entity] = []
+	let place: TrigArea? = area>=0 ? map_zone.map_zone2(g, area).bounds : none
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		let t = pools.row_at(g.transform, e.index)
+		if o<0||t<0||!dead&&g.unit.data[i].hp<=num.zero()||!_fits(rules, f, g.unit.data[i].type_) { continue }
+		if !whose(g.owner.data[o].player) { continue }
+		if let p = place {
+			if !contains_(p, g.transform.data[t].pos) { continue }
+		}
+		push(out, e)
+	}
+	return out
+}
+
+fn _met(g: game.Game, c: TrigCondition, by: int) -> bool {
+	if c.kind==COUNT { return _holds(num.of(len(_units(g, c.filter_, c.area, false, x => _about(g, c.player, x, by)))), c.cmp, c.value_) }
+	if c.kind==VARIABLE { return _holds(_var(g, c.name), c.cmp, c.value_) }
+	if c.kind==RANDOM { return chance.unit(g.chance)<c.value_ }
+	if c.kind==TIME { return _holds(num.ratio(g.tick, g.tick_rate), c.cmp, c.value_) }
+	if c.kind==REGIONS { return _holds(num.of(by>=0&&by<=255 ? game_state.regions_owned(g, by) : 0), c.cmp, c.value_) }
+	let slots = sides.sides_of(g, g.player_economy)
+	let who = _players(g, c.player, by)
+	if c.kind==RESOURCE { return !any(who, p => p<slots&&!_holds(_stock(g, p, c.index), c.cmp, c.value_)) }
+	if c.kind==TECH { return !any(who, p => p>=slots||!_researched(g, p, c.index)) }
+	if c.kind==ALIVE { return !any(who, p => !_living(g, p)) }
+	return outside.script_engine_call_condition(g, pairs.the(g.core.script), c.name, c.args_, by, pools.nobody(), _zero())
+}
+
+fn _targets(g: game.Game, a: TrigAction, by: int, unit: pools.Entity) -> [pools.Entity] {
+	if a.triggering_unit { return pools.alive(g.living, unit)&&pools.has(g.unit, unit) ? [unit] : [] }
+	let who = _players(g, a.player, by)
+	return _units(g, a.filter_, a.area, false, x => any(who, w => w==x))
+}
+
+fn _order(g: game.Game, e: pools.Entity, kind: components.OrderType, x, z: num.Num, param: int) {
+	if !pools.alive(g.living, e)||!pools.has(g.orders, e) { return }
+	let o = components.new_order()
+	o.type_ = kind
+	o.point = vec.V3 { x: x, y: num.zero(), z: z }
+	o.param = param
+	game_core.issue(g, e, o, false)
+}
+
+fn _nearest_structure(g: game.Game, owner: int, from: vec.V3) -> vec.V3? {
+	let rules = game_core.rules(g)
+	var best: vec.V3? = none
+	var near = num.zero()
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		let t = pools.row_at(g.transform, e.index)
+		if o<0||t<0 { continue }
+		let whose = g.owner.data[o].player
+		if !game_core.hostile(g, owner, whose)||whose==game_data.HOSTILE_NEUTRAL||!rules.types[g.unit.data[i].type_].structure { continue }
+		let d = helpers.dist2_d(g.transform.data[t].pos, from)
+		if best==none||d<near {
+			best = g.transform.data[t].pos
+			near = d
+		}
+	}
+	return best
+}
+
+fn _spawn(g: game.Game, a: TrigAction, owner: int, at: vec.V3) {
+	if a.type_==game_data.NO_TYPE { return }
+	let made: [pools.Entity] = []
+	let step = num.ratio(7, 10)
+	let known = a.type_<len(game_core.rules(g).types)
+	for n in 0..a.count_ {
+		if !known { break }
+		let p = vec.V3 { x: at.x+num.of(n%4)*step, y: at.y, z: at.z+num.of(n/4)*step }
+		let e = game_core.rules(g).types[a.type_].structure ? game_core.spawn_(g, a.type_, owner, p, false) : std_rules.spawn_on_cell(g, a.type_, owner, p, 6)
+		if e.index!=4294967295 { push(made, e) }
+	}
+	if !a.attack_move { return }
+	for e in made {
+		if !pools.has(g.orders, e) { continue }
+		if let goal = _nearest_structure(g, owner, pools.get(g.transform, e).pos) {
+			_order(g, e, components.OrderType.AttackMove, goal.x, goal.z, 4)
+		}
+	}
+}
+
+fn _message(g: game.Game, text: str) -> long {
+	let all = game_state.trigger_state(g).messages
+	for i in 0..len(all) {
+		if all[i]==text { return i }
+	}
+	push(all, text)
+	return len(all)-1
+}
+
+fn cast_player_ability(g: game.Game, player, index: int, at: vec.V3, unit: pools.Entity, free: bool) {
+	if !free {
+		skills.cast_player_ability(g, player, index, at, unit)
+		return
+	}
+	let ctx = game_state.new_effect_ctx()
+	ctx.owner = player
+	ctx.point = helpers.flat(at)
+	ctx.origin = ctx.point
+	ctx.target_ = pools.alive(g.living, unit) ? unit : pools.nobody()
+	events.emit(g, simulation.sim_event_with(components.EV_PLAYER_ABILITY, player, pools.nobody(), ctx.target_, index, ctx.point))
+	effects.apply_payload(g, skills.player_ability_for(g, player, index).payload, ctx)
+}
+
+fn _set_hp(g: game.Game, e: pools.Entity, hp: num.Num) {
+	let u = pools.row(g.unit, e)
+	if u>=0 { g.unit.data[u].hp = hp }
+}
+
+fn _buff(g: game.Game, e: pools.Entity, stat: game_data.Stat, add, mul: num.Num, until: long, source: int) {
+	if let b = pools.look(g.buffs, e) {
+		let x = components.new_buff()
+		x.stat = stat
+		x.add = add
+		x.mul = mul
+		x.until = until
+		x.source_type = source
+		push(b.list, x)
+	}
+}
+
+fn set_region_owner_by_name(g: game.Game, name: str, owner: int) {
+	for i in 0..len(g.map_region.owner) {
+		let r = pools.look_at(g.map_region, i)
+		if r.name==name { r.owner = owner }
+	}
+}
+
+fn reset_cooldowns(g: game.Game, player: int) {
+	if player<0||player>=sides.sides_of(g, g.side_abilities) { return }
+	for st in sides.of(g, g.side_abilities, player).list { st.ready_at = min(st.ready_at, g.tick) }
+}
+
+fn set_production(g: game.Game, e: pools.Entity, amount: num.Num) {
+	if let b = pools.look(g.buffs, e) {
+		pairs.drop_where(b.list, x => x.stat==game_data.Stat.ProductionSpeed&&x.source_type==PRODUCTION_TAG)
+		_buff(g, e, game_data.Stat.ProductionSpeed, num.zero(), amount, FOREVER, PRODUCTION_TAG)
+	}
+}
+
+fn _action(g: game.Game, a: TrigAction, by: int, unit: pools.Entity, at: vec.V3, id: str) {
+	let who = _players(g, a.player, by)
+	let k = a.kind
+	if k==SPAWN { _spawn(g, a, len(who)>0 ? who[0] : 0, at) }
+	else if k==GIVE { for p in who { game_core.add_resource(g, p, a.index, a.amount) } }
+	else if k==TAKE {
+		for p in who {
+			if p<sides.sides_of(g, g.player_economy) { _set_stock(g, p, a.index, num.most(num.zero(), _stock(g, p, a.index)-a.amount)) }
+		}
+	} else if k==SET_OWNER {
+		let to = len(who)>0 ? who[0] : by
+		for e in a.triggering_unit ? _targets(g, a, by, unit) : _units(g, a.filter_, a.area, true, _ => true) {
+			let o = pools.row(g.owner, e)
+			if o>=0 { g.owner.data[o].player = to }
+		}
+	} else if k==KILL { for e in _targets(g, a, by, unit) { _set_hp(g, e, num.zero()) } }
+	else if k==REMOVE {
+		for e in _targets(g, a, by, unit) {
+			_set_hp(g, e, num.zero())
+			let u = pools.row(g.unit, e)
+			if u>=0 { g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT }
+		}
+	} else if k==DAMAGE { for e in _targets(g, a, by, unit) { combat.deal_damage(g, e, a.amount, 0, pools.nobody(), 0, none) } }
+	else if k==HEAL {
+		for e in _targets(g, a, by, unit) {
+			_set_hp(g, e, num.least(game_core.stat(g, e, game_data.Stat.MaxHp), g.unit.data[pools.row(g.unit, e)].hp+a.amount))
+		}
+	} else if k==BUFF {
+		let until = a.duration>num.zero()&&g.tick+_ticks(g, a.duration)!=0 ? g.tick+_ticks(g, a.duration) : FOREVER
+		for e in _targets(g, a, by, unit) { _buff(g, e, a.mod.stat, a.mod.add, a.mod.mul, until, game_data.NO_TYPE) }
+	} else if k==MESSAGE {
+		let text = _message(g, a.text)
+		for p in a.player.rel==1||len(who)==0 ? [0] : who {
+			events.emit(g, simulation.sim_event_with(components.EV_MESSAGE, p, unit, pools.nobody(), text, at))
+		}
+	} else if k==SET_VARIABLE { _set_var(g, a.name, a.amount) }
+	else if k==ADD_VARIABLE { _set_var(g, a.name, _var(g, a.name)+a.amount) }
+	else if k==RESEARCH {
+		for p in who {
+			if p<sides.sides_of(g, g.player_economy) {
+				sides.of(g, g.player_economy, p).researched[a.index] = 1
+				game_core.recompute_mods(g, p)
+			}
+		}
+	} else if k==ENABLE_TYPE||k==DISABLE_TYPE {
+		for p in who {
+			if p>=sides.sides_of(g, g.player_economy) { continue }
+			let off = sides.of(g, g.player_economy, p).type_disabled
+			if a.type_<len(off) { off[a.type_] = k==DISABLE_TYPE ? 1 : 0 }
+		}
+	} else if k==VICTORY { if len(who)>0 { game_core.state(g).winner_team = game_core.team_of(g, who[0]) } }
+	else if k==DEFEAT {
+		for slot in who {
+			if let p = outside.simulation_player(g, slot) {
+				if !p.alive||!game_core.defeat_allowed(g, slot) { continue }
+				p.alive = false
+				events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, slot, pools.nobody(), pools.nobody(), 0, _zero()))
+			}
+		}
+	} else if k==ENABLE_TRIGGER||k==DISABLE_TRIGGER {
+		let i = find_trigger(game_core.trigger_set(g), a.name)
+		if i>=0 { game_state.trigger_state(g).handlers[i].enabled = k==ENABLE_TRIGGER ? 1 : 0 }
+	} else if k==ADD_SCORE||k==SET_TICKETS {
+		let list = k==ADD_SCORE ? game_core.state(g).score : game_core.state(g).tickets
+		for p in who {
+			let t = game_core.team_of(g, p)
+			if t>=0&&t<len(list) { list[t] = k==ADD_SCORE ? list[t]+a.amount : a.amount }
+		}
+	} else if k==SET_REGION_OWNER {
+		set_region_owner_by_name(g, a.name, len(who)>0 ? who[0] : 0)
+	} else if k==ATTACK_MOVE||k==MOVE_UNITS {
+		for e in _targets(g, a, by, unit) { _order(g, e, k==ATTACK_MOVE ? components.OrderType.AttackMove : components.OrderType.Move, at.x, at.z, 8) }
+	} else if k==CAST_ABILITY { for p in who { cast_player_ability(g, p, a.index, at, unit, a.attack_move) } }
+	else if k==OBJECTIVE||k==DIALOG||k==CAMERA||k==END_MISSION { campaign.campaign_action(g, a, _bytes(who), unit, at) }
+	else if k==SET_RESOURCE { for p in who { _set_stock(g, p, a.index, a.amount) } }
+	else if k==RESET_COOLDOWNS {
+		for p in who { reset_cooldowns(g, p) }
+	} else if k==SET_PRODUCTION {
+		for e in _targets(g, a, by, unit) { set_production(g, e, a.amount) }
+	} else if k==TIME_SCALE { _set_var(g, "timeScale", a.amount) }
+	else { outside.script_engine_call_action(g, pairs.the(g.core.script), a.name, a.args_, by, unit, at, id) }
+}
+
+fn _bytes(list: [int]) -> [u8] {
+	let out: [u8] = []
+	for x in list { push(out, x) }
+	return out
+}
+
+fn _set_var(g: game.Game, name: str, v: num.Num) {
+	let vars = game_state.trigger_state(g).vars
+	vars[name] = v
+}
+
+// Where an action happens: its own point, the middle of its area, the unit, or the place of the event.
+fn _place(g: game.Game, a: TrigAction, unit: pools.Entity, at: vec.V3) -> vec.V3 {
+	if a.has_at { return vec.V3 { x: a.at.x, y: num.zero(), z: a.at.z } }
+	if a.area>=0 {
+		let r = map_zone.map_zone2(g, a.area).bounds
+		return vec.V3 { x: r.x+r.w/num.of(2), y: num.zero(), z: r.z+r.h/num.of(2) }
+	}
+	if pools.alive(g.living, unit)&&pools.has(g.transform, unit) { return pools.get(g.transform, unit).pos }
+	return at
+}
+
+fn _fire(g: game.Game, i, by: int, unit: pools.Entity, at: vec.V3) {
+	let d = game_core.trigger_set(g).defs[i]
+	let me = game_state.trigger_state(g).handlers[i]
+	if me.enabled==0||d.once&&by<PLAYERS&&me.fired[by] { return }
+	for c in d.conditions {
+		if _met(g, c, by)==c.negate { return }
+	}
+	if d.once&&by<PLAYERS { me.fired[by] = true }
+	events.emit(g, simulation.sim_event_with(FIRED, by, unit, pools.nobody(), i, at))
+	for a in d.actions { _action(g, a, by, unit, _place(g, a, unit, at), d.id) }
+}
+
+fn _fire_all(g: game.Game, i: int) {
+	if game_core.trigger_set(g).defs[i].for_each_player {
+		for p in _slots(g) { _fire(g, i, p, pools.nobody(), _zero()) }
+	} else { _fire(g, i, 0, pools.nobody(), _zero()) }
+}
+
+fn _event_of(type_: int) -> TrigEvent? = match type_ {
+	2 => TrigEvent.UnitDied
+	8 => TrigEvent.Built
+	6 => TrigEvent.Trained
+	13 => TrigEvent.Researched
+	10 => TrigEvent.Captured
+	20 => TrigEvent.Wave
+	19 => TrigEvent.RegionClaimed
+	11 => TrigEvent.PlayerDefeated
+	15 => TrigEvent.Ability
+	14 => TrigEvent.LevelUp
+	_ => none
+}
+
+fn _hears(g: game.Game, d: TriggerDef, kind: TrigEvent, ev: simulation.SimEvent) -> bool {
+	if d.event!=kind||!_about(g, d.player, ev.player, ev.player) { return false }
+	if kind==TrigEvent.UnitDied||kind==TrigEvent.Built||kind==TrigEvent.Trained {
+		let rules = game_core.rules(g)
+		if ev.value_<0||ev.value_>=len(rules.types)||!_fits(rules, d.filter_, int(ev.value_)) { return false }
+	}
+	if kind==TrigEvent.Researched&&d.index>=0&&ev.value_!=d.index { return false }
+	return d.area<0||contains_(map_zone.map_zone2(g, d.area).bounds, ev.pos)
+}
+
+fn _by(owner: int) -> int = owner==game_data.HOSTILE_NEUTRAL ? 0 : owner
+
+struct Crossing { unit:pools.Entity, owner:int? }
+
+// Capture owners before actions run. A leave record can contain a stale
+// handle. The scheduler checks liveness when it dispatches that record.
+fn area_update(g: game.Game, i: int) -> [Crossing] {
+	let d = game_core.trigger_set(g).defs[i]
+	let me = game_state.trigger_state(g).handlers[i]
+	let now = _units(g, d.filter_, d.area, false, x => _about(g, d.player, x, x))
+	pairs.sort_with(now, (a, b) => pools.packed(a)<pools.packed(b))
+	let before = me.inside
+	me.inside = map(now, e => pools.packed(e))
+	let changes:[Crossing] = []
+	if d.event==TrigEvent.EnterArea {
+		for e in now {
+			if !pairs.in_order(before,pools.packed(e)) {
+				push(changes,Crossing {unit:e,owner:pools.get(g.owner,e).player})
+			}
+		}
+	} else {
+		for key in before {
+			if !pairs.in_order(me.inside,key) { push(changes,Crossing {unit:pools.unpacked(key),owner:none}) }
+		}
+	}
+	return changes
+}
+
+fn _ways_in(g: game.Game, i: int) {
+	for change in area_update(g,i) {
+		let e = change.unit
+		if !pools.alive(g.living,e)||!pools.has(g.transform,e) { continue }
+		if let owner = change.owner {
+			_fire(g,i,_by(owner),e,pools.get(g.transform,e).pos)
+		} else if pools.has(g.owner,e) {
+			_fire(g,i,_by(pools.get(g.owner,e).player),e,pools.get(g.transform,e).pos)
+		}
+	}
+}
+
+fn _edge(g: game.Game, i, slot: int, now: bool) -> bool {
+	let edge = game_state.trigger_state(g).handlers[i].edge
+	return now&&!(slot<PLAYERS&&edge[slot])
+}
+
+fn _set_edge(g: game.Game, i, slot: int, now: bool) {
+	if slot<PLAYERS { game_state.trigger_state(g).handlers[i].edge[slot] = now }
+}
+
+// The triggers of a step: the last system, it sees every event of the step.
+fn init_handlers(g: game.Game) {
+	let defs = game_core.trigger_set(g).defs
+	let me = game_state.trigger_state(g)
+	if len(me.handlers)!=len(defs) {
+		me.handlers = map(defs, d => TriggerRuntime { enabled: d.enabled ? 1 : 0, fired: array(PLAYERS, false), edge: array(PLAYERS, false), inside: [] })
+	}
+}
+
+fn sys_triggers(g: game.Game) { run_at(g,g.tick) }
+
+// A project may invoke std.triggers(tick) directly. Only the time and edge
+// schedules use this argument. Conditions and durations use the world clock.
+fn run_at(g: game.Game, tick: long) {
+	init_handlers(g)
+	let defs = game_core.trigger_set(g).defs
+	let me = game_state.trigger_state(g)
+	let started = me.started
+	for i in 0..len(defs) {
+		let d = defs[i]
+		if d.event==TrigEvent.Start&&!started { _fire_all(g, i) }
+		if d.event==TrigEvent.Time&&tick==_ticks(g, d.seconds) { _fire_all(g, i) }
+		if d.event==TrigEvent.Every&&tick>0&&tick%max(1, _ticks(g, d.seconds))==0 { _fire_all(g, i) }
+	}
+	me.started = true
+	for ev in g.events[..] {
+		if let kind = _event_of(ev.type_) {
+			for i in 0..len(defs) {
+				if _hears(g, defs[i], kind, ev) { _fire(g, i, _by(ev.player), ev.a, ev.pos) }
+			}
+		}
+	}
+	if tick%5!=0 { return }
+	for i in 0..len(defs) {
+		let d = defs[i]
+		if d.event==TrigEvent.EnterArea||d.event==TrigEvent.LeaveArea { _ways_in(g, i) }
+		else if d.event==TrigEvent.Resource {
+			for p in _slots(g) {
+				if p>=sides.sides_of(g, g.player_economy)||!_about(g, d.player, p, p) { continue }
+				let now = _holds(_stock(g, p, d.index), d.cmp, d.value_)
+				if _edge(g, i, p, now) { _fire(g, i, p, pools.nobody(), _zero()) }
+				_set_edge(g, i, p, now)
+			}
+		} else if d.event==TrigEvent.Variable {
+			let now = _holds(_var(g, d.name), d.cmp, d.value_)
+			if _edge(g, i, 0, now) { _fire_all(g, i) }
+			_set_edge(g, i, 0, now)
+		}
+	}
+}
+
+fn clone_trig_area(x: TrigArea) -> TrigArea = TrigArea { x: x.x, z: x.z, w: x.w, h: x.h }
+
+fn new_trigger_runtime() -> TriggerRuntime {
+	return TriggerRuntime {
+		enabled: 0,
+		fired: array(256, false),
+		edge: array(256, false),
+		inside: []
+	}
+}

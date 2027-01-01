@@ -1,0 +1,179 @@
+// What a player can do at the door of a place in a city with an economy: its title and the list of deals, each with an operation and its value.
+
+// Operations as in CommerceOp of the game.
+const NOTHING = 0
+const RENT = 1
+const LEAVE = 2
+const BUY = 3
+const SELL = 4
+const OPEN = 5
+const CLOSE = 6
+const BORROW = 7
+const REPAY = 8
+const HIRE = 9
+const FIRE = 10
+const MANAGER = 11
+const PURCHASE = 12
+const STASH = 13
+const UNSTASH = 14
+const STASH_WEAPONS = 15
+const TAKE_WEAPONS = 16
+
+// Of a door, what is yes or no.
+value struct DealDoor {
+	price, rent, sells: long // sells: what the city pays for it
+	debt, credit: long
+	stash: long // money in it
+	net: long // what the business brought yesterday
+	wage, manager_wage: long // a week
+	staff, needed: int
+	at_work: int // percent of the staff that came, -1: nothing to say
+	owes, saved: bool // there may be less than one whole coin
+	city: bool // run by the city
+	mine: bool // the player runs it
+	free: bool
+	rented: bool // by the player
+	home, armed: bool // armed: the game has weapons
+	works: bool // a business is there
+	managed: bool
+}
+
+// What is on offer at this door: a service, a thing or a business, its number in the rules and its rank or price.
+const SERVICE = 0
+const THING = 1
+const BUSINESS = 2
+value struct DealWare { number: long, what, index: int }
+
+value struct Deal {
+	worth: long
+	what: int
+	career: int // -1: none
+}
+
+struct _List { labels: [str], deals: [Deal], count: int }
+
+fn _add(l: _List, label: str, what: int, worth: long) {
+	push(l.labels, label)
+	l.deals[l.count] = Deal { worth, what, career: -1 }
+	l.count++
+}
+
+fn _title(kind: str) -> str {
+	if kind==""||kind[0]<'a'||kind[0]>'z' { return kind }
+	return upper(slice(kind, 0, 1))+slice(kind, 1, len(kind))
+}
+
+fn _bank(l: _List, d: DealDoor) {
+	_add(l, "Borrow 500", BORROW, 500)
+	_add(l, "Borrow 2000", BORROW, 2000)
+	if !d.owes { return }
+	_add(l, "Repay 500", REPAY, 500)
+	_add(l, $"Repay all ({d.debt+1})", REPAY, d.debt+1)
+}
+
+fn _home(l: _List, d: DealDoor) {
+	_add(l, "Put 500 in the stash", STASH, 500)
+	if d.saved { _add(l, "Take 500 from the stash", UNSTASH, 500) }
+	if !d.armed { return }
+	_add(l, "Put weapons away", STASH_WEAPONS, 0)
+	_add(l, "Take weapons", TAKE_WEAPONS, 0)
+}
+
+fn _business(l: _List, d: DealDoor) {
+	if d.staff<d.needed { _add(l, $"Hire ({d.wage} a week)", HIRE, 0) }
+	if d.staff>0 { _add(l, "Fire one", FIRE, 0) }
+	_add(l, d.managed ? "Dismiss the manager" : "Hire a manager ("+str(d.manager_wage)+" a week)", MANAGER, 0)
+	_add(l, "Close the business", CLOSE, 0)
+}
+
+fn _wares(l: _List, wares: [DealWare], names: [str], what: int) {
+	for i in 0..len(wares) {
+		let w = wares[i]
+		if w.what!=what { continue }
+		if what==THING { _add(l, $"{names[2*i]}: {w.number}", PURCHASE, w.index) } else { _add(l, $"Open {names[2*i]} ({w.number})", OPEN, w.index) }
+	}
+}
+
+// The title, then the label of each deal; `deals` has room for ten more than there are wares. `names` are two for each ware, the second is the
+// rank of the player in a service; `business` is the name of the one that is there.
+fn choices(kind, business: str, d: DealDoor, wares: [DealWare], names: [str], deals: [Deal]) -> [str] {
+	let l = _List { labels: [_title(kind)], deals, count: 0 }
+	for i in 0..len(wares) {
+		let w = wares[i]
+		if w.what!=SERVICE { continue }
+		let name = names[2*i]
+		let serves = w.number>=0
+		l.labels[0] = serves ? name+": "+names[2*i+1] : name
+		_add(l, serves ? "Quit the service" : "Join: "+name, NOTHING, serves ? 2 : 1)
+		deals[l.count-1].career = w.index
+	}
+	if d.city {
+		if kind=="bank" {
+			l.labels[0] = $"Bank: debt {d.debt} of {d.credit}"
+			_bank(l, d)
+		}
+		_wares(l, wares, names, THING)
+		return l.labels
+	}
+	if !d.mine {
+		if !d.free {
+			l.labels[0] += ": taken"
+			return l.labels
+		}
+		l.labels[0] += $": rent {d.rent} a week, price {d.price}"
+		_add(l, $"Rent ({d.rent} a week)", RENT, 0)
+		_add(l, $"Buy ({d.price})", BUY, 0)
+		return l.labels
+	}
+	if d.home {
+		l.labels[0] = $"Home: {d.stash} in the stash"
+		_home(l, d)
+	} else if !d.works {
+		l.labels[0] += ": yours, empty"
+		_wares(l, wares, names, BUSINESS)
+	} else {
+		let sign = d.net<0 ? "" : "+"
+		l.labels[0] = $"{business}: {sign}{d.net} yesterday, staff {d.staff} of {d.needed}"
+		if d.managed { l.labels[0] += ", manager" }
+		if d.at_work>=0 { l.labels[0] += $", at work {d.at_work}%" }
+		_business(l, d)
+	}
+	if d.rented {
+		_add(l, $"Buy the place ({d.price})", BUY, 0)
+		_add(l, "End the lease", LEAVE, 0)
+	} else {
+		_add(l, $"Sell ({d.sells})", SELL, 0)
+	}
+	return l.labels
+}
+
+// The door in reach that is nearest, the last of those at the same distance; -1: none. Distances and `reach` are of one kind.
+fn nearest(far: [long], reach: long) -> int {
+	var best = -1
+	var least = reach
+	for i in 0..len(far) {
+		if far[i]>least { continue }
+		least = far[i]
+		best = i
+	}
+	return best
+}
+
+test "deals at a door" {
+	let shut = DealDoor {
+		price: 900, rent: 30, sells: 450, debt: 12, credit: 5000, stash: 0, net: 7, wage: 5, manager_wage: 40, staff: 1, needed: 2, at_work: 50, owes: true, saved: false,
+		city: false, mine: false, free: true, rented: false, home: false, armed: false, works: true, managed: false
+	}
+	let deals = array(12, Deal { worth: 0, what: 0, career: 0 })
+	let l = choices("bar", "Bar", shut, [], [], deals)
+	assert l[0]=="Bar: rent 30 a week, price 900"&&len(l)==3&&deals[1].what==BUY
+	var mine = shut
+	mine.mine = true
+	let m = choices("bar", "Night bar", mine, [], [], deals)
+	assert m[0]=="Night bar: +7 yesterday, staff 1 of 2, at work 50%"&&m[1]=="Hire (5 a week)"&&m[5]=="Sell (450)"
+	var bank = shut
+	bank.city = true
+	let b = choices("bank", "", bank, [DealWare { number: 3, what: SERVICE, index: 4 }, DealWare { number: 80, what: THING, index: 1 }], ["Guard", "Chief", "Safe", ""], deals)
+	assert b[0]=="Bank: debt 12 of 5000"&&b[1]=="Quit the service"&&deals[0].career==4&&b[5]=="Repay all (13)"&&b[6]=="Safe: 80"&&deals[5].worth==1
+	assert nearest([5, 3, 3, 9], 4)==2&&nearest([5], 4)==-1
+}

@@ -1,0 +1,13 @@
+# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand
+version = "1"
+
+[root]
+noise = { spec = "git+https://github.com/chromealex/fledge dir:packages/noise@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "noise" }
+
+[[package]]
+id = "noise"
+name = "noise"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/noise"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-b32b37d3ce2eb408a4db9c5661bef5db0f2460fa6ee6e54b877dafbc4075fe30"

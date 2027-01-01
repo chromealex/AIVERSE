@@ -1,0 +1,26 @@
+use game/components as unit
+use game/game_data as kinds
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/script_std as s
+use game/script_actions as actions
+
+test "standard script identifiers retain the legacy values" {
+	assert s.PRES_ANY==1&&s.PRES_BUILT==2&&s.PRES_UNIT==4&&s.PRES_KEY==8&&s.PRES_STRUCTURE==16&&s.PRES_DEPLOYER==32
+	assert s.EV_WAVE==20&&s.EV_TRAIN_DONE==6&&s.EV_PLAYER_DEFEATED==11&&s.EV_MESSAGE==23
+	assert s.EV_PLAYER_ABILITY==34&&s.EV_DIED==2&&s.EV_BUILD_DONE==8&&s.EV_RESEARCHED==13
+	assert s.EV_CAPTURED==10&&s.EV_REGION_CLAIMED==19&&s.EV_ABILITY==15&&s.EV_LEVEL_UP==14
+	assert s.UNIT_SILENT==8&&s.EV_NOT_ENOUGH==12&&s.EV_TRIGGER_FIRED==54&&s.EV_SOLD==18
+	assert s.HOSTILE_NEUTRAL==255&&kinds.ordinal_stat(s.STAT_MAX_HP)==0
+	assert unit.ordinal_order_type(s.ORDER_MOVE)==0&&unit.ordinal_order_type(s.ORDER_ATTACK_MOVE)==1&&unit.ordinal_order_type(s.ORDER_ATTACK)==2
+}
+
+test "standard script names and interned messages stop at NUL" {
+	let g = setup.begin(setup._small(@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}]}"))?.run.g
+	let key = "stock"+chr(0)+"tail"
+	assert pairs.the(actions.variable(g,key,num.one()))==num.one()
+	actions.add_var(g,"stock",num.one())
+	assert pairs.the(actions.variable(g,key,none))==num.of(2)
+	assert actions.message_index(g,key)==actions.message_index(g,"stock")
+}

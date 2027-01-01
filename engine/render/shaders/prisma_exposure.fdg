@@ -1,0 +1,197 @@
+// Automatic exposure of PRISMA: a pyramid of the logarithm of the light, or a histogram of it, and the eye that adapts.
+// shaders.py: program light = screen_vertex light
+// shaders.py: program reduce = screen_vertex reduce
+// shaders.py: program adapt = screen_vertex adapt
+// shaders.py: program histogram = screen_vertex histogram
+// shaders.py: program percentiles = screen_vertex percentiles
+
+use post
+
+struct Pass {
+	px: vec4 // size of a texel, or the step between taps; z: 1 where the backend keeps a picture upside down
+	p0: vec4
+	sun: vec4
+}
+
+struct Meter {
+	px: vec4
+	p0: vec4
+	sun: vec4
+	region: vec4
+	region_box: vec4
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+@fragment
+fn light(
+	corner: post.Corner,
+	@slot(0) u: Meter,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let t = u.px.xy*0.5
+	let q0 = clamp(uv+vec2(-t.x, -t.y), vec2(0.0), vec2(1.0))
+	let q1 = clamp(uv+vec2(t.x, -t.y), vec2(0.0), vec2(1.0))
+	let q2 = clamp(uv+vec2(-t.x, t.y), vec2(0.0), vec2(1.0))
+	let q3 = clamp(uv+vec2(t.x, t.y), vec2(0.0), vec2(1.0))
+	let a = max(sample_level(picture, picture_sampler, q0, 0.0).rgb, vec3(0.0))
+	let b = max(sample_level(picture, picture_sampler, q1, 0.0).rgb, vec3(0.0))
+	let c = max(sample_level(picture, picture_sampler, q2, 0.0).rgb, vec3(0.0))
+	let d = max(sample_level(picture, picture_sampler, q3, 0.0).rgb, vec3(0.0))
+	let luminance = vec4(dot(a, vec3(0.2126, 0.7152, 0.0722)), dot(b, vec3(0.2126, 0.7152, 0.0722)), dot(c, vec3(0.2126, 0.7152, 0.0722)),
+		dot(d, vec3(0.2126, 0.7152, 0.0722)))
+	let log_l = clamp(log2(max(luminance, vec4(0.0001))), vec4(u.sun.x), vec4(max(u.sun.x, u.sun.y)))
+	let radius = max(u.p0.y, 0.05)
+	let center = vec2(0.5, 0.5)
+	let d0 = (q0-center)/radius
+	let d1 = (q1-center)/radius
+	let d2 = (q2-center)/radius
+	let d3 = (q3-center)/radius
+	var weights = mix(vec4(1.0), vec4(exp(-2.0*dot(d0, d0)), exp(-2.0*dot(d1, d1)), exp(-2.0*dot(d2, d2)), exp(-2.0*dot(d3, d3))), clamp(u.p0.x, 0.0, 1.0))
+	// Stage 57 optional robust metering: reduce the influence of tiny,
+	// intensely emissive regions on the average log luminance. Every
+	// sample retains >=5% weight to avoid an empty meter in all-bright
+	// scenes (and to prevent sudden overexposure).
+	let reject = clamp(u.p0.z, 0.0, 0.95)
+	if reject>0.0 {
+		let t = smoothstep(vec4(u.sun.z), vec4(u.sun.z+max(u.sun.w, 0.1)), log_l)
+		weights *= vec4(1.0)-t*reject
+	}
+	// Stage 58: a camera-authored region influences metering only, not
+	// final color. Sample positions are converted from backend texture UV
+	// back into normalized bottom-up screen coordinates for consistency.
+	// A nonzero outside weight prevents an empty metering denominator.
+	if u.region.z>0.0 {
+		let aspect = u.px.y/max(u.px.x, 0.000001)
+		let ar = vec2(aspect, 1.0)
+		let rc = u.region.xy
+		var inside = vec4(0.0)
+		if u.region_box.z>0.5 {
+			// Signed distance from a rectangle in normalized frame-height
+			// units; half width is authored relative to viewport WIDTH.
+			let half_size = max(u.region_box.xy, vec2(0.01))
+			let b0 = abs(post.turned(q0, u.px.z)-rc)-half_size
+			let b1 = abs(post.turned(q1, u.px.z)-rc)-half_size
+			let b2 = abs(post.turned(q2, u.px.z)-rc)-half_size
+			let b3 = abs(post.turned(q3, u.px.z)-rc)-half_size
+			let signed_distance = vec4(max(b0.x*aspect, b0.y), max(b1.x*aspect, b1.y), max(b2.x*aspect, b2.y), max(b3.x*aspect, b3.y))
+			inside = vec4(1.0)-smoothstep(vec4(0.0), vec4(max(u.region.w, 0.001)), signed_distance)
+		} else {
+			let distance = vec4(length((post.turned(q0, u.px.z)-rc)*ar), length((post.turned(q1, u.px.z)-rc)*ar), length((post.turned(q2, u.px.z)-rc)*ar),
+				length((post.turned(q3, u.px.z)-rc)*ar))
+			inside = vec4(1.0)-smoothstep(vec4(u.region.z), vec4(u.region.z+max(u.region.w, 0.001)), distance)
+		}
+		weights *= mix(vec4(clamp(u.p0.w, 0.02, 1.0)), vec4(1.0), inside)
+	}
+	return vec4(dot(log_l, weights)*0.25, (weights.x+weights.y+weights.z+weights.w)*0.25, 0.0, 1.0)
+}
+
+@fragment
+fn reduce(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let t = u.px.xy*0.5
+	let a = sample_level(picture, picture_sampler, clamp(uv+vec2(-t.x, -t.y), vec2(0.0), vec2(1.0)), 0.0).rg
+	let b = sample_level(picture, picture_sampler, clamp(uv+vec2(t.x, -t.y), vec2(0.0), vec2(1.0)), 0.0).rg
+	let c = sample_level(picture, picture_sampler, clamp(uv+vec2(-t.x, t.y), vec2(0.0), vec2(1.0)), 0.0).rg
+	let d = sample_level(picture, picture_sampler, clamp(uv+vec2(t.x, t.y), vec2(0.0), vec2(1.0)), 0.0).rg
+	let mean = (a+b+c+d)*0.25
+	return vec4(mean.x, mean.y, 0.0, 1.0)
+}
+
+@fragment
+fn adapt(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) before: texture2d,
+	@slot(1) before_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let weighted = sample_level(picture, picture_sampler, vec2(0.5), 0.0).rg
+	let log_l = weighted.x/max(weighted.y, 0.0000001)
+	var ev = log2(max(u.sun.x, 0.0001))-log_l+u.sun.w
+	if ev>u.px.y { ev = u.px.y+(ev-u.px.y)*(1.0-clamp(u.px.x, 0.0, 1.0)) }
+	ev = clamp(ev, u.sun.y, u.sun.z)
+	let target = exp2(ev)
+	let previous = max(sample_level(before, before_sampler, vec2(0.5), 0.0).r, 0.0001)
+	let rate = select(u.p0.z, u.p0.y, target>previous)
+	let alpha = 1.0-exp(-max(u.p0.x, 0.0)*max(rate, 0.0))
+	let result = select(target, mix(previous, target, alpha), u.p0.w>0.5)
+	return vec4(result, 0.0, 0.0, 1.0)
+}
+
+@fragment
+fn histogram(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let bin = floor(s.x*64.0)
+	let lo = u.p0.z
+	let span = max(u.p0.w-u.p0.z, 0.001)
+	var weight = float(0.0)
+	var log_sum = float(0.0)
+	for y in 0..64 {
+		if float(y)>=u.p0.y { break }
+		for x in 0..64 {
+			if float(x)>=u.p0.x { break }
+			let q = (vec2(float(x), float(y))+vec2(0.5))/u.p0.xy
+			let v = sample_level(picture, picture_sampler, q, 0.0).rg
+			if v.y<=0.0000001 { continue }
+			let log_l = v.x/v.y
+			let b = clamp(floor((log_l-lo)/span*64.0), 0.0, 63.0)
+			if b==bin {
+				weight += v.y
+				log_sum += v.x
+			}
+		}
+	}
+	return vec4(weight, log_sum, 0.0, 1.0)
+}
+
+@fragment
+fn percentiles(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	var total = float(0.0)
+	var all_log = float(0.0)
+	for b in 0..64 {
+		let v = sample_level(picture, picture_sampler, vec2((float(b)+0.5)/64.0, 0.5), 0.0).rg
+		total += v.x
+		all_log += v.y
+	}
+	if total<=0.0000001 { return vec4(0.0, 0.0, 0.0, 1.0) }
+	let lo = total*clamp(min(u.p0.x, u.p0.y), 0.0, 1.0)
+	let hi = total*clamp(max(u.p0.x, u.p0.y), 0.0, 1.0)
+	var cum = float(0.0)
+	var sum_log = float(0.0)
+	var sum_w = float(0.0)
+	for b in 0..64 {
+		let v = sample_level(picture, picture_sampler, vec2((float(b)+0.5)/64.0, 0.5), 0.0).rg
+		if v.x>0.0 {
+			let take = clamp(min(cum+v.x, hi)-max(cum, lo), 0.0, v.x)
+			sum_log += take*(v.y/v.x)
+			sum_w += take
+		}
+		cum += v.x
+	}
+	if sum_w<=0.0000001 { return vec4(all_log/total, 1.0, 0.0, 1.0) }
+	return vec4(sum_log/sum_w, 1.0, 0.0, 1.0)
+}

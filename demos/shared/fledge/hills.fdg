@@ -1,0 +1,106 @@
+// The ground around a scene: a flat plot with hills behind it, its colours, and where grass stands
+use math
+use noise
+use solids
+
+const RINGS = 200
+const SECTORS = 360
+
+struct Land {
+	radius: f32 // of the flat plot
+	hills: f32 // how high they are, 1 usual
+}
+
+fn _cell(v: f32, period: long) -> long { return long(math.floor(v*100.0))*noise.ONE/period }
+
+// Smooth noise 0..1 on a grid of `period` centimetres
+fn _smooth(x, z: f32, period: long, salt: u64) -> f32 { return _sloping(x, z, period, salt).x }
+
+// The same, and how fast it grows for a metre of x and of z
+fn _sloping(x, z: f32, period: long, salt: u64) -> vec3 {
+	let at = noise.Vec { x: _cell(x, period), y: _cell(z, period), z: 0 }
+	let half: f32 = 0.5/f32(noise.ONE)
+	let metre: f32 = half*100.0/f32(period)
+	if let s = noise.value(at, salt, noise.plane(0, 0)) {
+		return vec3(0.5+f32(s.value)*half, f32(s.slope.x)*metre, f32(s.slope.y)*metre)
+	}
+	return vec3(0.5, 0.0, 0.0)
+}
+
+fn _unit(v: f32) -> f32 { return min(max(v, 0.0), 1.0) }
+
+// Height, and how fast it grows for a metre of x and of z
+fn _hill(land: Land, x, z: f32) -> vec3 {
+	let from_middle: f32 = sqrt(x*x+z*z)
+	let far = _unit((from_middle-land.radius*1.1)/90.0)
+	if far<=0.0 { return vec3(0.0, 0.0, 0.0) }
+	let wide = _sloping(x, z, 7800, 9)
+	let small = _sloping(x, z, 2600, 10)
+	let rise: f32 = land.hills*far*far*(3.0-2.0*far)
+	let high: f32 = 4.0+26.0*wide.x+5.0*small.x
+	let steep: f32 = land.hills*6.0*far*(1.0-far)/90.0/from_middle*high
+	return vec3(rise*high, steep*x+rise*(26.0*wide.y+5.0*small.y), steep*z+rise*(26.0*wide.z+5.0*small.z))
+}
+
+fn height(land: Land, x, z: f32) -> f32 { return _hill(land, x, z).x }
+
+// Place, normal and colour of every corner, nine numbers each. `dirt` 0..1: share of bare soil. `plain`: one even colour
+fn corners(land: Land, dirt: f32, plain: bool) -> [f32] {
+	let out: [f32] = []
+	for r in 0..RINGS+1 {
+		let t: f32 = f32(r)/f32(RINGS)
+		let d: f32 = 220.0*t*t*t+14.0*t
+		for s in 0..SECTORS+1 {
+			let a: f32 = f32(s)/f32(SECTORS)*2.0*solids.PI
+			let x: f32 = solids.cos(a)*d
+			let z: f32 = solids.sin(a)*d
+			let hill = _hill(land, x, z)
+			let normal = solids.unit(vec3(-hill.y, 1.0, -hill.z))
+			for number in [x, hill.x, z, normal.x, normal.y, normal.z] { push(out, number) }
+			if plain {
+				let v: f32 = 0.88+0.12*_smooth(x, z, 160, 4)
+				for _i in 0..3 { push(out, v) }
+				continue
+			}
+			let n: f32 = 0.55*_smooth(x, z, 420, 1)+0.30*_smooth(x, z, 95, 2)+0.15*_smooth(x, z, 24, 3)
+			let bare = _unit(dirt+(n-0.5)*1.3)
+			let shade: f32 = 0.78+0.44*_smooth(x, z, 38, 4)
+			push(out, (0.215+(0.330-0.215)*bare)*shade)
+			push(out, (0.315+(0.290-0.315)*bare)*shade)
+			push(out, (0.110+(0.165-0.110)*bare)*shade)
+		}
+	}
+	return out
+}
+
+fn triangles() -> [int] {
+	let out: [int] = []
+	for r in 0..RINGS {
+		for s in 0..SECTORS {
+			let a = r*(SECTORS+1)+s
+			let c = a+SECTORS+1
+			if r>0 {
+				for corner in [a, a+1, c] { push(out, corner) }
+			}
+			for corner in [a+1, c+1, c] { push(out, corner) }
+		}
+	}
+	return out
+}
+
+// Squares of grass of four metres: how far, the middle x and z, and the turn of each
+fn tufts(radius: f32) -> [f32] {
+	let out: [f32] = []
+	let n = int(math.ceil(radius/4.0))
+	for z in -n..n {
+		for x in -n..n {
+			let cx: f32 = f32(x)*4.0+2.0
+			let cz: f32 = f32(z)*4.0+2.0
+			let far: f32 = sqrt(cx*cx+cz*cz)
+			if far>radius { continue }
+			let turn: f32 = f32(noise._mix(unchecked(u64(x+64)*131+u64(z+64)))%4)*solids.PI/2.0
+			for number in [far, cx, cz, turn] { push(out, number) }
+		}
+	}
+	return out
+}

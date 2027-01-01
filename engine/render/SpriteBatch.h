@@ -13,6 +13,7 @@
 // depth bias towards the camera so they never z-fight with the ground they were cut from.
 #pragma once
 #include "NativePresentationRetirement.h"
+#include <array>
 #include <memory>
 #include <cstdint>
 #include <functional>
@@ -25,7 +26,7 @@ namespace nemi::render {
 class Renderer3D; // optional reactive coverage integration
 
 
-// rpos: receive point for lighting (lit shader): xyz, w > 0 = upright sprite (see SpriteShaders.h)
+// rpos: receive point for lighting (lit shader): xyz, w > 0 = upright sprite (see shaders/sprite_draw.fdg)
 struct SpriteVertex { float3 pos; float2 uv; uint32_t color; uint32_t team; float4 rpos; };
 
 enum SpriteQuadFlags : uint32_t { kSpriteLit = 1, kSpriteDecal = 2 };
@@ -109,7 +110,7 @@ public:
     GpuOwnedMemoryStats ownedGpuMemoryStats() const {
         if (!dev_) return {};
         GpuOwnedMemoryCounter counter(*dev_);
-        counter.buffer(vb_);counter.buffer(ib_);counter.buffer(casterVb_);
+        for (const int i : {15, 14, 16}) counter.buffer({own_[size_t(i)]});
         return counter.stats();
     }
 
@@ -120,7 +121,7 @@ public:
     // decal: drawn with the decal pipelines (depth bias toward the camera: paint on a surface, e.g. road markings)
     void drawMesh(gfx::Device& dev, const SpriteMesh& m, gfx::TextureHandle tex, const mat4& viewProj, const SpriteLighting* lighting = nullptr, bool decal = false);
     // Standing water decals (puddles): the sheet's alpha is the pool, its colour the water's tint; sky, sun, lights
-    // and the planar reflection on top (SpriteShaders.h kSpriteWaterFS). Needs `lighting`; without the water
+    // and the planar reflection on top (water_fragment in shaders/sprite_draw.fdg). Needs `lighting`; without the water
     // pipeline (a failed shader) it draws as a lit decal.
     void drawWater(gfx::Device& dev, const SpriteMesh& m, gfx::TextureHandle tex, const mat4& viewProj, const SpriteLighting& lighting);
     // Stage 32: after drawWater, register all current-frame water decal
@@ -144,24 +145,18 @@ private:
         gfx::TextureHandle texture;
         mat4 viewProj;
     };
-    void drawRange(gfx::Device& dev, gfx::BufferHandle vb, uint32_t firstQuad, uint32_t count);
-    void setUniforms(gfx::Device& dev, const mat4& viewProj, bool lit, const SpriteLighting* lighting);
-
     void prepareDrawUpload(gfx::Device&);
     void prepareCasterUpload(gfx::Device&);
     bool preparingFrame_=false, privateFrameBuffers_=false;
     NativePresentationRetirement frameRetirement_;
     gfx::Device* dev_ = nullptr;
-    gfx::ShaderHandle shader_, litShader_, casterShader_, waterShader_;
-    gfx::ShaderHandle waterReactiveShader_;
-    gfx::PipelineHandle waterReactivePipe_;
+    std::array<uint32_t, 17> own_{};   // shaders, pipelines and buffers, places of engine/fledge/sprite_draw.fdg
     std::vector<WaterReactive> waterReactive_;
-    gfx::PipelineHandle blendPipe_, groundPipe_, decalPipe_, litPipe_, litGroundPipe_, litDecalPipe_, casterPipe_, waterPipe_;
-    gfx::BufferHandle vb_, ib_, casterVb_;
     std::vector<Caster> casters_;
     std::vector<SpriteVertex> casterVerts_;
+    std::vector<uint32_t> casterRuns_;   // count and texture of each group
     std::vector<Quad> quads_;
-    std::vector<uint32_t> order_;
+    std::vector<int32_t> order_;
     std::vector<SpriteVertex> verts_;
     uint32_t drawCalls_ = 0;
     // GPU uploads remain valid across repeated draws of unchanged geometry.

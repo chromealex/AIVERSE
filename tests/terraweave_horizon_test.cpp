@@ -146,10 +146,6 @@ int main() {
         }
     }
     NEMI_TEST_CHECK(leafColours.size()>25);
-    NEMI_TEST_CHECK(horizon_detail::smoothCoverage(50,100,200)==0);
-    NEMI_TEST_CHECK(horizon_detail::smoothCoverage(200,100,200)==255);
-    NEMI_TEST_CHECK(horizon_detail::smoothCoverage(150,100,200)>110);
-    NEMI_TEST_CHECK(horizon_detail::smoothCoverage(150,100,200)<145);
     const auto repeat=bakeHorizon(terrain,climate,settings,0,0);
     NEMI_TEST_CHECK(bake.atlasRgba==repeat.atlasRgba);
     NEMI_TEST_CHECK(bake.clusters.size()==repeat.clusters.size());

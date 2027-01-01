@@ -1,0 +1,86 @@
+// What the loader of a game reads: keys of the rules and the map that it never asks for, and all keys that it knows. The host loads the game and
+// listens (apps/editor/core/SchemaOps.cpp).
+use game_data as data
+use ops
+
+fn _lint(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open (open_game)")?
+	if len(ops.answers(a))==0 { return ops.hand_over("ask", "schema.lint", data.nothing()) }
+	let found = ops.answers(a)[0]
+	let error = data.text_in(found, "error", "")
+	let issues = data.member(found, "issues")
+	let n = len(issues.items)
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(n==0&&error==""))
+	if error!="" { data.put(out, "loadError", data.text_of(error)) }
+	data.put(out, "issues", issues)
+	data.put(out, "summary", data.text_of(n==0 ? "Неизвестных ключей нет" : "Ключей, которые загрузчик не читает: "+str(n)))
+	return ops.result(out)
+}
+
+fn _schema(a: ops.Ask) -> data.Node! {
+	let part = ops.text_param(a, "part", "all")
+	let all = ops.answers(a)
+	let wanted: [str] = part=="doc" ? ["schema.format"] : part=="keys" ? ["schema.keys"] : ["schema.format", "schema.keys"]
+	if len(all)<len(wanted) { return ops.hand_over("ask", wanted[len(all)], data.text_of(ops.text_param(a, "path", ""))) }
+	let out = data.new_object()
+	if part!="doc" {
+		let keys = all[len(all)-1]
+		let note = "Keys the real loader asks for at each block path ('*' = any id, '[]' = array items), collected by loading every game "+
+			"in templates/. Blocks no game uses yet show only their top key; their fields are in the doc text."
+		data.put(keys, "note", data.text_of(note))
+		data.put(out, "keys", keys)
+	}
+	return ops.with_kept(ops.result(out))
+}
+
+// What rules_set, rules_merge and map_validate say, with the keys in it that nobody reads.
+fn _seen(a: ops.Ask) -> data.Node! {
+	let out = data.member(a.params, "answer")
+	let checks = ops.flag_param(a, "checks")
+	let error = ops.text_param(a, "error", "")
+	let unread = data.member(a.params, "issues")
+	if error!="" {
+		// The loader stopped early: every key after that place would look unread, so only the cause counts, which map_validate has already.
+		if !checks { data.put(out, "loadError", data.text_of(error)) }
+		return out
+	}
+	if len(unread.items)==0 { return out }
+	if !checks {
+		data.put(out, "unknownKeys", unread)
+		return out
+	}
+	for x in unread.items {
+		let line = data.new_object()
+		data.put(line, "error", ops.truth(false))
+		data.put(line, "text", data.text_of(data.text_in(x, "path", "")+": "+data.text_in(x, "problem", "")))
+		push(data.member(out, "issues").items, line)
+	}
+	return out
+}
+
+fn rules() -> [ops.Op] = [ops.Op { name: "seen", about: "", schema: "", needs: "", run: _seen }]
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "rules_lint",
+			about: "Find keys in rules.json and the open map that the game loader never reads (typos like 'helth', blocks in the "+
+				"wrong place), with the closest key the loader expects there. Runs the real loader; presentation blocks (view, "+
+				"sprite, lights) are skipped.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _lint,
+		},
+		ops.Op {
+			name: "rules_schema",
+			about: "Reference of the game data format. 'part': 'doc' (docs/game-format.md: meaning and examples), 'keys' (every key "+
+				"the real loader reads, per block path, from all games, plus keys missing from the doc), or 'all' (default). "+
+				"'path' narrows keys to a prefix, e.g. 'types.*.weapons'. Read this before editing rules.",
+			schema: @"{""properties"":{""part"":{""type"":""string"",""enum"":[""all"",""doc"",""keys""]},"+
+				@"""path"":{""type"":""string""}}}",
+			needs: "",
+			run: _schema,
+		},
+	]
+}

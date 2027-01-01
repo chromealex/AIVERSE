@@ -1,0 +1,90 @@
+use game/components
+use game/game
+use game/game_core
+use game/game_data as units
+use game/game_state
+use game/gameplay_actions as actions
+use game/match_run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts
+use game/simulation as sim
+use game/tables
+use game/wave_rules as wave
+use game_data as data
+
+fn _game() -> game.Game! {
+	let rules = "{\"types\":{\"hero\":{\"health\":{\"max\":600},\"move\":{\"speed\":3,\"radius\":0.3},\"sight\":12,\"weapons\":[{\"range\":4,\"damage\":24,\"cooldown\":0.5}]},\"unit\":{\"hp\":50},\"tower\":{\"hp\":60},\"boss\":{\"hp\":80}}}"
+	let map_ = "{\"size\":[24,16],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"hero\",\"owner\":1,\"pos\":[3,3]},{\"type\":\"boss\",\"owner\":2,\"pos\":[15,11]}]}"
+	return setup.begin(setup.Wish { rules, map_, seed:7,rate:20,ways:-1,host:none,script:none,delay:2,record:true,role:match_run.Role.Offline })?.g
+}
+
+fn _config() -> data.Node! = data.parse("{\"choices\":{\"power\":\"damage\",\"speed\":\"speed\"},\"victoryKills\":12}")?
+
+fn _order(id: str) -> rule_scripts.Order = rule_scripts.Order { player:1,id,units:[],args:tables.table() }
+
+// Expected values from native ArenaRules with the survivors configuration.
+test "wave rules count events and consume only one upgrade per level" {
+	let g = _game()?
+	let id = "survivors_rules"
+	let f = wave.setup(g,id,_config()?)?
+	assert f["hero"]==0&&f["boss"]==3&&f["choice.power"]==2&&f["choice.speed"]==4
+	assert !wave.order(g,f,_order("power"))
+	g.events = [sim.sim_event_with3(components.EV_DIED,2,pools.nobody(),pools.nobody(),3),sim.sim_event_with4(components.EV_LEVEL_UP,1),sim.sim_event_with4(components.EV_LEVEL_UP,2)]
+	wave.tick(g,id,f)
+	assert f["kills"]==1&&f["bossDown"]==1&&f["choices"]==1
+	assert game_state.trigger_state(g).vars["kills"]==num.one()
+	let move = _order("move_hero")
+	assert !wave.order(g,f,move)
+	tables.put(move.args,"where",tables.point(num.of(14),num.of(12)))
+	assert wave.order(g,f,move)
+	assert wave.order(g,f,_order("power"))&&!wave.order(g,f,_order("speed"))
+	assert f["choices"]==0&&game_state.trigger_state(g).vars["choices"]==num.zero()
+	let hero = actions.units_of(g,1,0)[0]
+	assert pools.get(g.buffs,hero).list[0].stat==units.Stat.Damage
+	assert pools.get(g.orders,hero).queue[0].point.x==num.of(14)
+}
+
+test "wave rules decide victory before processing this second's final kill" {
+	let g = _game()?
+	let id = "action_rpg_rules"
+	let f = wave.setup(g,id,data.parse("{\"victoryKills\":12}")?)?
+	f["kills"] = 11
+	g.tick = 20
+	g.events = [sim.sim_event_with3(components.EV_DIED,2,pools.nobody(),pools.nobody(),3),sim.sim_event_with4(components.EV_LEVEL_UP,1)]
+	wave.tick(g,id,f)
+	assert f["kills"]==12&&f["choices"]==0&&game_core.state(g).winner_team!=1
+	g.events = []
+	g.tick = 21
+	wave.tick(g,id,f)
+	assert game_core.state(g).winner_team!=1
+	g.tick = 40
+	wave.tick(g,id,f)
+	assert game_core.state(g).winner_team==1
+}
+
+test "wave rules keep configuration immutable and enforce scalar save bounds" {
+	let g = _game()?
+	for id in ["moba_rules","tower_defense_rules"] {
+		assert wave.handles(id)
+		let cfg = data.parse("{\"boss\":\"absent\"}")?
+		let f = wave.setup(g,id,cfg)?
+		assert f["boss"]==-1&&f["victoryKills"]==0&&f["choicesOn"]==0
+		let saved = wave.setup(g,id,cfg)?
+		saved["kills"] = 4294967295
+		saved["bossDown"] = 1
+		assert wave.valid(f,saved)
+		saved["bossDown"] = 2
+		assert !wave.valid(f,saved)
+		saved["bossDown"] = 0
+		saved["choices"] = -1
+		assert !wave.valid(f,saved)
+		saved["choices"] = 0
+		saved["hero"] = 3
+		assert !wave.valid(f,saved)
+	}
+	let id = "moba_rules"
+	if let _ = wave.setup(g,id,data.parse("{\"hero\":\"missing\"}")?) { assert false } else why { assert why=="native module 'moba_rules': unknown type 'missing'" }
+	if let _ = wave.setup(g,id,data.parse("{\"choices\":{\"speed\":\"bad\"}}")?) { assert false } else why { assert why=="native module 'moba_rules': unknown stat 'bad'" }
+}

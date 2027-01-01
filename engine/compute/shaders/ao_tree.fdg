@@ -1,0 +1,269 @@
+// Makes the triangles and trees of ao_scene.fdg (engine/render/LumaWeaveHybridAoGpuBuild.h and its neighbours): triangles out of the
+// vertices of a model, their order along a Z curve, a full binary tree with 1 to 8 triangles in a leaf, leaves for copies of things, and
+// how good a tree still is after things moved.
+use ao_scene as scene
+use morton
+
+const HOLES = feature("holes")
+// shaders.py: gather = gather
+// shaders.py: gather_holes = gather: holes
+
+struct Source {
+	vertices: uvec4 // first word, words of each, how many, first index
+	counts: uvec4 // triangles, where they go, how many fit, first vertex that is right
+	x, y, z: vec4 // rows to the world
+	origin: vec4
+	picture: uvec4 // first texel, width, height, word of uv in a vertex
+	flags: uvec4 // of the picture, word of a colour with alpha or 2^32-1, first cutout
+	u, v: vec4 // rows for uv
+	alpha: vec4 // factor, where a hole begins, error of uv, error of alpha
+}
+
+fn number(words: [u32], i: u32) -> float { return bitcast_float(words[i]) }
+
+// A triangle stays wrong (all zeros) if a vertex is not one of the model or is too far away.
+fn gathered(vertices, indices: [u32], cutouts: [scene.Cutout], source: Source, i: u32) -> scene.Triangle {
+	let wrong = scene.Triangle { a: vec4(0.0), b: vec4(0.0), c: vec4(0.0) }
+	var p = array(3, vec4(0.0))
+	var uv = array(3, vec2(0.0))
+	var alpha = array(3, float(1.0))
+	for k in 0..3 {
+		let index = indices[source.vertices.w+i*3+u32(k)]
+		if index<source.counts.w||index>=source.vertices.z { return wrong }
+		let at = source.vertices.x+index*source.vertices.y
+		let v = vec4(number(vertices, at), number(vertices, at+1), number(vertices, at+2), 1.0)
+		if !scene.within(v.xyz, 1000000000.0) { return wrong }
+		let q = vec3(dot(source.x, v), dot(source.y, v), dot(source.z, v))-source.origin.xyz
+		if !scene.within(q, 1000000.0) { return wrong }
+		p[k] = vec4(q, 1.0)
+		if HOLES {
+			let own = vec3(number(vertices, at+source.picture.w), number(vertices, at+source.picture.w+1), 1.0)
+			let moved = vec2(dot(source.u.xyz, own), dot(source.v.xyz, own))
+			if !(abs(moved.x)<=1000000.0&&abs(moved.y)<=1000000.0) { return wrong }
+			uv[k] = moved
+			alpha[k] = source.alpha.x
+			if ~source.flags.y!=0 { alpha[k] = source.alpha.x*(float(vertices[at+source.flags.y]>>24&255)/255.0) }
+		}
+	}
+	if HOLES {
+		let n = source.flags.z+i
+		cutouts[n] = scene.Cutout { uv01: vec4(uv[0], uv[1]), uv2_alpha01: vec4(uv[2], alpha[0], alpha[1]), alpha2_cut_errors: vec4(alpha[2], source.alpha.y, source.alpha.z, source.alpha.w), page: uvec4(source.picture.xyz, source.flags.x) }
+		p[2].w = -float(n+1)
+	}
+	return scene.Triangle { a: p[0], b: p[1], c: p[2] }
+}
+
+@compute(64)
+fn gather(@builtin(global_invocation_id) id: uvec3, vertices, indices: [u32], triangles: [scene.Triangle], cutouts: [scene.Cutout], source: Source) {
+	let to = source.counts.y+id.x
+	if id.x>=source.counts.x||to>=source.counts.z { return }
+	triangles[to] = gathered(vertices, indices, cutouts, source, id.x)
+}
+
+struct Level {
+	counts: uvec4 // triangles, leaves, first node of the level, nodes there
+	first: uvec4 // triangle, node
+}
+
+fn leaf(triangles: [scene.Triangle], level: Level, i: u32) -> scene.Node {
+	let each = level.counts.x/level.counts.y
+	let more = level.counts.x%level.counts.y
+	let first = i*each+min(i, more)
+	let count = each+select(u32(0), u32(1), i<more)
+	if count==0||count>8||first>=level.counts.x||count>level.counts.x-first { return scene.wrong_node() }
+	var low = vec3(1000000.0)
+	var high = vec3(-1000000.0)
+	for j in first..first+count {
+		let t = triangles[level.first.x+j]
+		if !scene.right_triangle(t) { return scene.wrong_node() }
+		low = min(low, min(t.a.xyz, min(t.b.xyz, t.c.xyz)))
+		high = max(high, max(t.a.xyz, max(t.b.xyz, t.c.xyz)))
+	}
+	return scene.Node { low: vec4(low, 0.0), high: vec4(high, 0.0), links: uvec4(level.first.x+first, count, 0, 0) }
+}
+
+// One level of the tree; from the leaves up to the root.
+@compute(64)
+fn boxes(@builtin(global_invocation_id) id: uvec3, triangles: [scene.Triangle], nodes: [scene.Node], level: Level) {
+	if id.x>=level.counts.w { return }
+	let i = level.counts.z+id.x
+	let to = level.first.y+i
+	if i>=level.counts.y-1 {
+		nodes[to] = leaf(triangles, level, i-(level.counts.y-1))
+		return
+	}
+	let left = level.first.y+i*2+1
+	let a = nodes[left]
+	let b = nodes[left+1]
+	if !scene.in_order(a)||!scene.in_order(b) {
+		nodes[to] = scene.wrong_node()
+		return
+	}
+	nodes[to] = scene.Node { low: min(a.low, b.low), high: max(a.high, b.high), links: uvec4(0, 0, left, left+1) }
+}
+
+struct Sort {
+	counts: uvec4 // triangles, length of the runs that are sorted
+	first: uvec4 // element of the first, second and third buffer
+}
+
+// raw: triangles in the order of the model. The number in it is the second key, so the order is always the same.
+@compute(64)
+fn keys(@builtin(global_invocation_id) id: uvec3, raw: [scene.Triangle], nodes: [scene.Node], pairs: [uvec2], sort: Sort) {
+	let i = id.x
+	if i>=sort.counts.x { return }
+	let t = raw[sort.first.x+i]
+	let root = nodes[sort.first.y]
+	var key = ~u32(0)
+	if scene.right_triangle(t)&&scene.in_order(root) {
+		let middle = (t.a.xyz+t.b.xyz+t.c.xyz)*(1.0/3.0)
+		let p = clamp((middle-root.low.xyz)/max(root.high.xyz-root.low.xyz, vec3(0.000000000001)), vec3(0.0), vec3(1.0))*1023.0
+		key = morton.code(u32(p.x), u32(p.y), u32(p.z))
+	}
+	pairs[sort.first.z+i] = uvec2(key, i)
+}
+
+@compute(64)
+fn merge(@builtin(global_invocation_id) id: uvec3, from, to: [uvec2], sort: Sort) {
+	let i = id.x
+	let width = sort.counts.y
+	if i>=sort.counts.x||width==0 { return }
+	to[sort.first.y+morton.merged_place_from(from, sort.first.x, i, sort.counts.x, width)] = from[sort.first.x+i]
+}
+
+fn sorted_one(raw: [scene.Triangle], i: u32, sort: Sort) -> scene.Triangle {
+	if i<sort.counts.x { return raw[sort.first.x+i] }
+	return scene.Triangle { a: vec4(0.0), b: vec4(0.0), c: vec4(0.0) }
+}
+
+@compute(64)
+fn place_pairs(@builtin(global_invocation_id) id: uvec3, raw: [scene.Triangle], pairs: [uvec2], triangles: [scene.Triangle], sort: Sort) {
+	if id.x>=sort.counts.x { return }
+	triangles[sort.first.z+id.x] = sorted_one(raw, pairs[sort.first.y+id.x].y, sort)
+}
+
+// Only the numbers, kept for the next time.
+@compute(64)
+fn numbers(@builtin(global_invocation_id) id: uvec3, pairs: [uvec2], order: [u32], sort: Sort) {
+	if id.x>=sort.counts.x { return }
+	order[sort.first.y+id.x] = pairs[sort.first.x+id.x].y
+}
+
+@compute(64)
+fn place_numbers(@builtin(global_invocation_id) id: uvec3, raw: [scene.Triangle], order: [u32], triangles: [scene.Triangle], sort: Sort) {
+	if id.x>=sort.counts.x { return }
+	triangles[sort.first.z+id.x] = sorted_one(raw, order[sort.first.y+id.x], sort)
+}
+
+struct Copy {
+	address: uvec4 // node, root of the thing, place
+	x, y, z: vec4 // rows from the thing to the world
+	place: scene.Place
+}
+
+struct Copies {
+	counts: uvec4 // copies, nodes and places that the buffers have
+	rows: [Copy; 16]
+}
+
+@compute(64)
+fn copies(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], places: [scene.Place], params: Copies) {
+	if id.x>=params.counts.x { return }
+	let copy = params.rows[id.x]
+	let to = copy.address.x
+	let from = copy.address.y
+	let place = copy.address.z
+	if to>=params.counts.y||place>=params.counts.z { return }
+	var made = scene.wrong_node()
+	var kept = copy.place
+	kept.facts.y = 0.0
+	if from<params.counts.y&&to!=from {
+		let root = nodes[from]
+		if scene.right_box(root)&&!scene.is_copy(root)&&copy.place.facts.y==1.0 {
+			var low = vec3(1000000.0)
+			var high = vec3(-1000000.0)
+			var right = true
+			for k in 0..8 {
+				let p = vec4(select(root.low.x, root.high.x, (k&1)!=0), select(root.low.y, root.high.y, (k&2)!=0), select(root.low.z, root.high.z, (k&4)!=0), 1.0)
+				let q = vec3(dot(copy.x, p), dot(copy.y, p), dot(copy.z, p))
+				if !scene.within(q, 1000000.0) { right = false }
+				low = min(low, q)
+				high = max(high, q)
+			}
+			if right {
+				made = scene.Node { low: vec4(low, 0.0), high: vec4(high, 0.0), links: scene.copy_links(place, from) }
+				kept.facts.y = copy.place.facts.y
+			}
+		}
+	}
+	places[place] = kept
+	nodes[to] = made
+}
+
+struct Trees {
+	counts: uvec4 // trees, nodes that the buffer has
+	ranges: [uvec4; 32] // root, nodes that are not leaves, nodes
+}
+
+fn area(e: vec3) -> float { return e.x*e.y+e.x*e.z+e.y*e.z }
+
+// Up to 64 nodes of a tree: how large the two boxes in a box are and how much of them is in both. {mean, mean, nodes, 1}, or zeros.
+fn worth(nodes: [scene.Node], count: u32, r: uvec4) -> vec4 {
+	let nothing = vec4(0.0)
+	if r.y==0||r.z==0||r.x>=count||r.z>count-r.x||r.y>(r.z-1)/2 { return nothing }
+	if !scene.right_box(nodes[r.x]) { return nothing }
+	let looks = min(r.y, u32(64))
+	var cost = float(0.0)
+	var shared = float(0.0)
+	for j in 0..looks {
+		let own = j*r.y/looks
+		let left = r.x+2*own+1
+		if left+1>=r.x+r.z { return nothing }
+		let p = nodes[r.x+own]
+		let a = nodes[left]
+		let b = nodes[left+1]
+		if !scene.right_box(p)||!scene.right_box(a)||!scene.right_box(b)||p.links.y!=0||p.links.z!=left||p.links.w!=left+1 { return nothing }
+		let e = p.high.xyz-p.low.xyz
+		let scale = max(e.x, max(e.y, e.z))
+		if !(scale>0.0) { return nothing }
+		let whole = area(e/scale)
+		if !(whole>0.00000000000000000001) { return nothing }
+		let parts = (area((a.high.xyz-a.low.xyz)/scale)+area((b.high.xyz-b.low.xyz)/scale))/whole
+		let both = min(a.high.xyz, b.high.xyz)-max(a.low.xyz, b.low.xyz)
+		var meet = true
+		// Boxes that only touch do not share space; flat ones can share an area.
+		for k in 0..3 { if e[k]>0.0&&both[k]<=0.0||both[k]<0.0 { meet = false } }
+		var part = float(0.0)
+		if meet { part = area(max(both, vec3(0.0))/scale)/whole }
+		if !(parts>=0.0&&parts<=2.001&&part>=0.0&&part<=1.001) { return nothing }
+		cost += parts
+		shared += part
+	}
+	return vec4(cost/float(looks), shared/float(looks), float(looks), 1.0)
+}
+
+@compute(32)
+fn quality(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], results: [vec4], params: Trees) {
+	if id.x>=params.counts.x { return }
+	results[id.x] = worth(nodes, params.counts.y, params.ranges[id.x])
+}
+
+struct Joins {
+	counts: uvec4 // nodes to make, nodes that the buffer has
+	links: [uvec4; 64] // node, the two under it
+}
+
+// Nodes over trees that are there already.
+@compute(64)
+fn joins(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], params: Joins) {
+	if id.x>=params.counts.x { return }
+	let l = params.links[id.x]
+	if l.x>=params.counts.y { return }
+	var made = scene.wrong_node()
+	if l.y<params.counts.y&&l.z<params.counts.y&&l.y!=l.z&&l.x!=l.y&&l.x!=l.z {
+		let a = nodes[l.y]
+		let b = nodes[l.z]
+		if scene.right_box(a)&&scene.right_box(b) { made = scene.Node { low: min(a.low, b.low), high: max(a.high, b.high), links: uvec4(0, 0, l.y, l.z) } }
+	}
+	nodes[l.x] = made
+}

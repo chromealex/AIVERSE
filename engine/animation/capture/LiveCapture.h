@@ -12,8 +12,8 @@
 //
 // GPU-TWIN: exempt — streaming control around one estimate per picture; the One Euro step is TrackCleanup's
 // (animation.capture_one_euro, sequential by nature) and the estimator kernels have their own twins.
-#include "CaptureVideo.h"
-#include "TrackCleanup.h"
+#include "engine/animation/capture/CaptureVideo.h"
+#include "engine/animation/capture/TrackCleanup.h"
 #include "engine/video/CameraCapture.h"
 
 #include <optional>
@@ -53,11 +53,7 @@ public:
         current_ = raw;
         if (s_.smooth && e.person) {
             const float dt = lastT_ >= 0 && t > lastT_ ? t - lastT_ : 1.f / 30.f;
-            const float speedScale = 1.7f / float(std::max(height_, 1));   // pixels -> metres, as for image tracks
-            for (size_t j = 0; j < kCaptureJointCount; ++j) {
-                if (raw.confidence[j] < s_.minConfidence) { filters_[j].init = false; continue; }
-                current_.position[j] = oneEuroStep(filters_[j], raw.position[j], dt, s_.oneEuro, speedScale);
-            }
+            oneEuroFrame(filters_, current_, dt, s_.oneEuro, s_.minConfidence, height_);
         } else if (!e.person) {
             for (auto& f : filters_) f.init = false;
         }

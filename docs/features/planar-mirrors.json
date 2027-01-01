@@ -8,7 +8,7 @@
     "docs/devlog/systems.json",
     "tests/render/planar_mirror.cpp",
     "engine/render/Renderer3DMirror.cpp",
-    "engine/render/PlanarMirrorShaders.h"
+    "engine/render/shaders/planar_mirror.fdg"
   ],
   "traits": {
     "editable": false,

@@ -1,0 +1,419 @@
+// The codecs of the browser (WebCodecs) for pictures and sound: H.264 and AAC in, H.264 and HEVC out. All of them work between frames: a call
+// takes the work and what is ready is fetched later. Secure pages only.
+//
+// One codec is an object of JavaScript that the handlers get: codec, ready (chunks or pictures), waiting (how many are on the way), broken,
+// config (the record of the stream for MP4), setup, and for a decoder the canvas that turns its pictures into RGBA.
+use c
+use js
+use math
+use web/tools
+
+// The handlers that all codecs share.
+fn ears() -> ptr {
+	let all = js.new_object()
+	tools.give(all, "chunk", js.callback(args => _chunk(args)))
+	tools.give(all, "picture", js.callback(args => _picture(args)))
+	tools.give(all, "wrong", js.callback(args => _wrong(args)))
+	tools.give(all, "calm", js.callback(args => _calm(args, false)))
+	tools.give(all, "stopped", js.callback(args => _calm(args, true)))
+	tools.give(all, "supported", js.callback(args => _supported(args)))
+	tools.give(all, "unsupported", js.callback(args => _can(args, false)))
+	return all
+}
+
+// ---- what the browser can encode
+
+// Asks once; `can` of the object is 1, 0, or -1 while there is no answer: then the encoder is tried. Chromium without the codecs that cost
+// money has no AAC, and some builds of it no H.264.
+fn ask(handlers: ptr, sound: bool) -> ptr {
+	let question = js.new_object()
+	js.set_num(question, "can", -1.0)
+	let kind = js.global(sound ? "AudioEncoder" : "VideoEncoder")
+	let setup = sound ? _sound_setup(48000, 2, 160) : _picture_setup("avc1.64001f", 1280, 720, 30, 8000)
+	let promise = c.is_null(kind) ? c.null() : tools.call_or_null(kind, "isConfigSupported", [setup])
+	if c.is_null(promise) {
+		js.set_num(question, "can", 0.0)
+	} else {
+		tools.when(promise, tools.bound(handlers, "supported", question), tools.bound(handlers, "unsupported", question))
+	}
+	js.release(setup)
+	js.release(kind)
+	return question
+}
+
+fn can(question: ptr) -> int { return int(js.get_num(question, "can")) }
+
+fn _supported(args: ptr) {
+	let answer = js.at(args, 1)
+	_can(args, js.get_bool(answer, "supported"))
+	js.release(answer)
+}
+fn _can(args: ptr, yes: bool) {
+	let question = js.at(args, 0)
+	js.set_num(question, "can", yes ? 1.0 : 0.0)
+	js.release(question)
+}
+
+// ---- opening
+
+// H.264 High, level 3.1 up to 1280x720 at 30 pictures in a second, 4.0 up to 1920x1080 at 30, 5.1 above
+fn _name(width, height, fps: int) -> str {
+	let blocks = long((width+15)/16)*long((height+15)/16)*long(fps)
+	return "avc1.6400"+(blocks<=108000 ? "1f" : blocks<=245760 ? "28" : "33")
+}
+
+fn _picture_setup(name: str, width, height, fps, kbps: int) -> ptr {
+	let setup = js.new_object()
+	js.set_str(setup, "codec", name)
+	js.set_num(setup, "width", f64(width))
+	js.set_num(setup, "height", f64(height))
+	js.set_num(setup, "bitrate", f64(kbps)*1000.0)
+	js.set_num(setup, "framerate", f64(fps))
+	js.set_str(setup, "latencyMode", "realtime")    // pictures come in their order, so the time of decoding is that of showing
+	let form = js.new_object()
+	js.set_str(form, "format", "avc")               // as MP4 has them, not as a stream of bytes
+	tools.give(setup, "avc", form)
+	return setup
+}
+fn _sound_setup(rate, channels, kbps: int) -> ptr {
+	let setup = js.new_object()
+	js.set_str(setup, "codec", "mp4a.40.2")
+	js.set_num(setup, "sampleRate", f64(rate))
+	js.set_num(setup, "numberOfChannels", f64(channels))
+	js.set_num(setup, "bitrate", f64(kbps)*1000.0)
+	return setup
+}
+
+// `num`/`den` pictures in a second, a whole one after every `interval`
+fn open_pictures(handlers: ptr, width, height, num, den, kbps, interval: int) -> ptr {
+	let fps = math.max(1, num/math.max(1, den))
+	let setup = _picture_setup(_name(width, height, fps), width, height, fps, math.max(100, kbps))
+	js.set_str(setup, "hardwareAcceleration", "no-preference")
+	let one = _open(handlers, "VideoEncoder", "chunk", setup, "Nemi REEL WebCodecs encoder: ")
+	if !c.is_null(one) {
+		let every = math.max(1, interval)
+		js.set_num(one, "every", f64(every))
+		js.set_num(one, "everyTime", f64(long(every)*1000000*long(math.max(1, den))/long(math.max(1, num))))
+		js.set_num(one, "since", 0.0)
+	}
+	return one
+}
+fn open_sound(handlers: ptr, rate, channels: int) -> ptr {
+	let one = _open(handlers, "AudioEncoder", "chunk", _sound_setup(rate, channels, channels>1 ? 160 : 96), "Nemi REEL WebCodecs audio encoder: ")
+	if !c.is_null(one) {
+		js.set_bool(one, "sound", true)
+		js.set_num(one, "rate", f64(rate))
+		js.set_num(one, "channels", f64(channels))
+		js.set_num(one, "count", 0.0)    // moments so far
+	}
+	return one
+}
+// `record`: avcC or hvcC of the movie
+fn open_movie(handlers: ptr, name: str, record: ptr, size, width, height: int) -> ptr {
+	let setup = js.new_object()
+	js.set_str(setup, "codec", name)
+	let bytes = js.memory(record, size)
+	tools.give(setup, "description", js.call0(bytes, "slice"))
+	js.release(bytes)
+	js.set_num(setup, "codedWidth", f64(width))
+	js.set_num(setup, "codedHeight", f64(height))
+	js.set_bool(setup, "optimizeForLatency", true)
+	return _open(handlers, "VideoDecoder", "picture", setup, "Nemi REEL WebCodecs: ")
+}
+
+// Null when the browser has no such codec or refuses the setup, which this takes.
+fn _open(handlers: ptr, kind, output: str, setup: ptr, name: str) -> ptr {
+	let one = js.new_object()
+	js.set_str(one, "name", name)
+	js.set_num(one, "waiting", 0.0)
+	tools.give(one, "ready", js.new_array())
+	js.set(one, "setup", setup)
+	let ends = js.new_object()
+	tools.give(ends, "output", tools.bound(handlers, output, one))
+	tools.give(ends, "error", tools.bound(handlers, "wrong", one))
+	let codec = tools.make_or_null(kind, [ends])
+	js.release(ends)
+	let good = !c.is_null(codec)&&tools.worked(codec, "configure", [setup], output=="chunk" ? name : "")
+	js.set(one, "codec", codec)
+	js.release(codec)
+	js.release(setup)
+	if good { return one }
+	js.release(one)
+	return c.null()
+}
+
+// ---- what the codec says
+
+fn _wrong(args: ptr) {
+	let one = js.at(args, 0)
+	let error = js.at(args, 1)
+	js.set_bool(one, "broken", true)
+	tools.warn(js.get_str(one, "name"), error)
+	js.release(error)
+	js.release(one)
+}
+
+fn _calm(args: ptr, broken: bool) {
+	let one = js.at(args, 0)
+	js.set_num(one, "waiting", 0.0)
+	if broken { js.set_bool(one, "broken", true) }
+	js.release(one)
+}
+
+fn _one_less(one: ptr) { js.set_num(one, "waiting", math.max(0.0, js.get_num(one, "waiting")-1.0)) }
+
+fn _add(one, item: ptr) {
+	let ready = js.get(one, "ready")
+	tools.call_and_forget(ready, "push", [item])
+	js.release(ready)
+}
+fn _count(one: ptr) -> int {
+	let ready = js.get(one, "ready")
+	let count = js.length(ready)
+	js.release(ready)
+	return count
+}
+// The oldest, or null; `shift` also takes it away.
+fn _oldest(one: ptr, take: bool) -> ptr {
+	let ready = js.get(one, "ready")
+	let item = take ? js.call0(ready, "shift") : js.length(ready)>0 ? js.at(ready, 0) : c.null()
+	js.release(ready)
+	return item
+}
+
+fn _picture(args: ptr) {
+	let one = js.at(args, 0)
+	let picture = js.at(args, 1)
+	_add(one, picture)
+	_one_less(one)
+	js.release(picture)
+	js.release(one)
+}
+
+fn _chunk(args: ptr) {
+	let bag: [ptr] = []
+	let one = tools.mine(bag, js.at(args, 0))
+	let chunk = tools.mine(bag, js.at(args, 1))
+	let about = tools.mine(bag, js.at(args, 2))
+	let bytes = tools.mine(bag, js.construct(tools.global(bag, "Uint8Array"), [tools.field(bag, chunk, "byteLength")]))
+	tools.call_and_forget(chunk, "copyTo", [bytes])
+	_keep_config(bag, one, about)
+	let kept = tools.mine(bag, js.new_object())
+	js.set(kept, "data", bytes)
+	js.set_num(kept, "time", js.get_num(chunk, "timestamp"))
+	js.set_num(kept, "length", js.get_num(chunk, "duration"))
+	js.set_bool(kept, "key", js.get_str(chunk, "type")=="key")
+	_add(one, kept)
+	if js.get_bool(one, "sound") { js.set_num(one, "waiting", 0.0) } else { _one_less(one) }    // sound: pieces and chunks are not one for one
+	tools.let_go(bag)
+}
+
+// The record of the stream comes with the first chunk, as a buffer or as a view of one.
+fn _keep_config(bag: [ptr], one, about: ptr) {
+	if c.is_null(about) { return }
+	let setup = tools.field(bag, about, "decoderConfig")
+	if c.is_null(setup) { return }
+	let record = tools.field(bag, setup, "description")
+	if c.is_null(record) { return }
+	let buffer = tools.field(bag, record, "buffer")
+	let bytes = tools.mine(bag, js.construct(tools.global(bag, "Uint8Array"), [c.is_null(buffer) ? record : buffer]))
+	tools.give(one, "config", js.call0(bytes, "slice"))
+}
+
+// ---- work
+
+fn _can_work(one: ptr) -> bool {
+	if js.get_bool(one, "broken") { return false }
+	let codec = js.get(one, "codec")
+	let good = js.get_str(codec, "state")=="configured"
+	js.release(codec)
+	return good
+}
+
+// The codec takes new kind(parts). What is given here is released. False: the codec is of no use any more.
+fn _hand_over(one: ptr, kind: str, parts: [ptr], method: str, options: [ptr]) -> bool {
+	var bag: [ptr] = []
+	for o in parts { push(bag, o) }
+	for o in options { push(bag, o) }
+	let movie = method=="decode"
+	let name = movie ? "" : js.get_str(one, "name")
+	let item = tools.mine(bag, tools.made_or_warned(kind, parts, name))
+	var good = false
+	if !c.is_null(item) {
+		var args: [ptr] = [item]
+		for o in options { push(args, o) }
+		good = tools.worked(tools.field(bag, one, "codec"), method, args, name)
+		if !movie { tools.call_and_forget(item, "close", []) }
+	}
+	if !good { js.set_bool(one, "broken", true) }
+	tools.let_go(bag)
+	return good
+}
+fn _one_more(one: ptr) { js.set_num(one, "waiting", js.get_num(one, "waiting")+1.0) }
+
+// RGBA of the host's memory; times in microseconds. A whole picture comes after `interval` pictures or after the time that they should take:
+// a slow game still gets one in time, because an instant replay is cut at them.
+fn encode_picture(one: ptr, pixels: ptr, width, height: int, time, length: f64) -> bool {
+	let since = js.get_num(one, "since")
+	let key = since==0.0||since>=js.get_num(one, "every")||time-js.get_num(one, "keyTime")>=js.get_num(one, "everyTime")
+	if key { js.set_num(one, "keyTime", time) }
+	js.set_num(one, "since", key ? 1.0 : since+1.0)
+	if !_can_work(one) { return false }
+	let setup = js.new_object()
+	js.set_str(setup, "format", "RGBA")
+	js.set_num(setup, "codedWidth", f64(width))
+	js.set_num(setup, "codedHeight", f64(height))
+	js.set_num(setup, "timestamp", time)
+	js.set_num(setup, "duration", length)
+	let colours = js.new_object()
+	for name in ["primaries", "transfer", "matrix"] { js.set_str(colours, name, "bt709") }
+	js.set_bool(colours, "fullRange", false)
+	tools.give(setup, "colorSpace", colours)
+	let how = js.new_object()
+	js.set_bool(how, "keyFrame", key)
+	let good = _hand_over(one, "VideoFrame", [js.memory(pixels, width*height*4), setup], "encode", [how])
+	if good { _one_more(one) }
+	return good
+}
+
+// f32 samples of all channels in turn, `count` moments
+fn encode_sound(one: ptr, samples: ptr, count: int) -> bool {
+	if !_can_work(one) { return false }
+	let rate = js.get_num(one, "rate")
+	let channels = js.get_num(one, "channels")
+	let before = js.get_num(one, "count")
+	let setup = js.new_object()
+	js.set_str(setup, "format", "f32")
+	js.set_num(setup, "sampleRate", rate)
+	js.set_num(setup, "numberOfFrames", f64(count))
+	js.set_num(setup, "numberOfChannels", channels)
+	js.set_num(setup, "timestamp", math.floor(before*1000000.0/rate+0.5))
+	let bytes = js.memory(samples, count*int(channels)*4)
+	tools.give(setup, "data", js.call0(bytes, "slice"))
+	js.release(bytes)
+	let good = _hand_over(one, "AudioData", [setup], "encode", [])
+	if good {
+		js.set_num(one, "count", before+f64(count))
+		js.set_num(one, "waiting", 1.0)
+	}
+	return good
+}
+
+fn decode(one: ptr, data: ptr, size: int, time, length: f64, key: bool) -> bool {
+	if !_can_work(one) { return false }
+	let setup = js.new_object()
+	js.set_str(setup, "type", key ? "key" : "delta")
+	js.set_num(setup, "timestamp", time)
+	js.set_num(setup, "duration", length)
+	let bytes = js.memory(data, size)
+	tools.give(setup, "data", js.call0(bytes, "slice"))
+	js.release(bytes)
+	let good = _hand_over(one, "EncodedVideoChunk", [setup], "decode", [])
+	if good { _one_more(one) }
+	return good
+}
+
+// Everything that waits comes out; what never comes (a dropped picture) counts no more after that.
+fn flush(handlers, one: ptr) {
+	if js.get_bool(one, "broken") { return }
+	if js.get_bool(one, "sound") { js.set_num(one, "waiting", 1.0) }
+	let codec = js.get(one, "codec")
+	let movie = js.get_str(one, "name")=="Nemi REEL WebCodecs: "
+	tools.when(js.call0(codec, "flush"), tools.bound(handlers, "calm", one), tools.bound(handlers, movie ? "calm" : "stopped", one))
+	js.release(codec)
+}
+
+fn _close_pictures(one: ptr) {
+	let ready = js.get(one, "ready")
+	for i in 0..js.length(ready) {
+		let picture = js.at(ready, i)
+		tools.call_and_forget(picture, "close", [])
+		js.release(picture)
+	}
+	js.release(ready)
+	tools.give(one, "ready", js.new_array())
+}
+
+// A decoder starts again: another place of the movie.
+fn reset(one: ptr) {
+	_close_pictures(one)
+	js.set_num(one, "waiting", 0.0)
+	let codec = js.get(one, "codec")
+	let setup = js.get(one, "setup")
+	js.set_bool(one, "broken", !(tools.tried(codec, "reset", [])&&tools.tried(codec, "configure", [setup])))
+	js.release(setup)
+	js.release(codec)
+}
+
+fn is_broken(one: ptr) -> bool { return js.get_bool(one, "broken") }
+
+// Pictures on the way; for a decoder also those that nobody fetched. A broken codec finishes nothing.
+fn waiting(one: ptr, movie: bool) -> int {
+	if js.get_bool(one, "broken") { return 0 }
+	return int(js.get_num(one, "waiting"))+(movie ? _count(one) : 0)
+}
+
+// ---- what is ready
+
+struct WebChunk {
+	time, length: f64,
+	size: int,       // 0: there is none
+	key: bool,
+}
+fn next_chunk(one: ptr) -> WebChunk {
+	let chunk = _oldest(one, false)
+	if c.is_null(chunk) { return WebChunk { time: 0.0, length: 0.0, size: 0, key: false } }
+	let data = js.get(chunk, "data")
+	let next = WebChunk {
+		time: js.get_num(chunk, "time"), length: js.get_num(chunk, "length"), size: js.length(data), key: js.get_bool(chunk, "key")
+	}
+	js.release(data)
+	js.release(chunk)
+	return next
+}
+fn take_chunk(one, to: ptr) {
+	let chunk = _oldest(one, true)
+	let data = js.get(chunk, "data")
+	tools.put_bytes(data, to, js.length(data))
+	js.release(data)
+	js.release(chunk)
+}
+
+struct WebPicture {
+	time, length: f64,
+	width, height: int,    // 0: there is none
+}
+fn next_picture(one: ptr) -> WebPicture {
+	let picture = _oldest(one, false)
+	if c.is_null(picture) { return WebPicture { time: 0.0, length: 0.0, width: 0, height: 0 } }
+	let next = WebPicture {
+		time: js.get_num(picture, "timestamp"), length: js.get_num(picture, "duration"), width: int(js.get_num(picture, "displayWidth")),
+		height: int(js.get_num(picture, "displayHeight"))
+	}
+	js.release(picture)
+	return next
+}
+// The colours are made by the browser, so they are close to those of VideoColor.h, not the same.
+fn take_picture(one, to: ptr, width, height: int) {
+	let picture = _oldest(one, true)
+	tools.read_pixels(one, picture, width, height, to)
+	tools.call_and_forget(picture, "close", [])
+	js.release(picture)
+}
+
+// The record of the stream for MP4: its size, and its bytes when there is a place for them.
+fn config(one, to: ptr) -> int {
+	let bytes = js.get(one, "config")
+	let size = c.is_null(bytes) ? 0 : js.length(bytes)
+	if !c.is_null(to) { tools.put_bytes(bytes, to, size) }
+	js.release(bytes)
+	return size
+}
+
+fn close(one: ptr, movie: bool) {
+	if movie { _close_pictures(one) }
+	let codec = js.get(one, "codec")
+	tools.tried(codec, "close", [])
+	js.release(codec)
+	js.release(one)
+}

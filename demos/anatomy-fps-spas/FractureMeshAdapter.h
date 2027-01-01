@@ -1,13 +1,13 @@
 #pragma once
-// Thin demo presentation adapter converting engine-agnostic nemi::geometry::fracture
-// SplitMesh / ShardOutput into packed multi-node immutable render::Model assets (Vulkan /
+// Thin demo presentation adapter turning the pieces of a broken mesh
+// (engine/fledge/Breaking.h) into packed multi-node immutable render::Model assets (Vulkan /
 // Metal / GL33 / GLES3 parity) with borrowed PBR textures and GPU-fenced retirement.
 // This is a render-side view helper only (pending SHATTER D6); structural destruction state
 // and debris lifecycle are owned by SHATTER (engine/destruction/, docs/agents/destruction.md).
 
-#include "ProceduralPbrTextureUtil.h"
+#include "Drawn.h"
 #include "SchismMaterialBank.h"
-#include "engine/geometry/fracture/MeshFractureTypes.h"
+#include "engine/fledge/Breaking.h"
 #include "engine/render/AsyncResourceRetirementQueue.h"
 #include "engine/render/GpuResourceRetirement.h"
 #include "engine/render/Model.h"
@@ -172,17 +172,17 @@ private:
 };
 
 struct FractureMeshAdapter final {
-    static render::ModelVertex toModelVertex(const geometry::fracture::SplitVertex& src,
+    static render::ModelVertex toModelVertex(const fledge::BreakCorner& src,
                                              render::float3 pivotOffset,
                                              bool darkenSeam) noexcept {
         using namespace render;
         ModelVertex mv{};
-        mv.pos = {src.pos[0] - pivotOffset.x, src.pos[1] - pivotOffset.y, src.pos[2] - pivotOffset.z};
+        mv.pos = {src.position[0] - pivotOffset.x, src.position[1] - pivotOffset.y, src.position[2] - pivotOffset.z};
         mv.nrm = {src.normal[0], src.normal[1], src.normal[2]};
         mv.uv = {src.uv[0], src.uv[1]};
         mv.tangent = {src.tangent[0], src.tangent[1], src.tangent[2], src.tangent[3]};
         uint32_t col = src.color;
-        if (darkenSeam && (src.flags & geometry::fracture::kSplitVertexSeam) != 0u) {
+        if (darkenSeam && src.seam != 0) {
             const uint8_t r = static_cast<uint8_t>((col & 0xFFu) * 82u / 100u);
             const uint8_t g = static_cast<uint8_t>(((col >> 8) & 0xFFu) * 82u / 100u);
             const uint8_t b = static_cast<uint8_t>(((col >> 16) & 0xFFu) * 82u / 100u);
@@ -190,34 +190,15 @@ struct FractureMeshAdapter final {
             col = rgba(r, g, b, a);
         }
         mv.color = col;
-        for (int k = 0; k < 4; ++k) {
-            mv.joints[k] = src.joints[static_cast<std::size_t>(k)];
-            mv.weights[k] = src.weights[static_cast<std::size_t>(k)];
-        }
         return mv;
     }
 
-    // Packs a single SplitMesh into a 1-node dedicated immutable render::Model.
-    static PackedFractureModel uploadSingleSplitMesh(gfx::Device& device,
-                                                     const SchismMaterialBank& bank,
-                                                     const geometry::fracture::SplitMesh& splitMesh,
-                                                     SchismMaterialId exteriorMat,
-                                                     SchismMaterialId capMat,
-                                                     const char* label = "fracture/single",
-                                                     uint64_t generationId = 1u) {
-        geometry::fracture::ShardOutput single{};
-        single.shardId = 1u;
-        single.mesh = splitMesh;
-        const std::array<geometry::fracture::ShardOutput, 1> arr{std::move(single)};
-        return uploadPackedShards(device, bank, arr, exteriorMat, capMat, label, generationId, false);
-    }
-
-    // Packs K fractured ShardOutputs (e.g. Voronoi glass/wall shatter or plane-cut halves)
+    // Packs K pieces (e.g. Voronoi glass/wall shatter or plane-cut halves)
     // into ONE immutable VB/IB render::Model with 1 runtimeMutable Node + MeshDef per shard.
     // All textures are borrowed from SchismMaterialBank (zero texture VRAM duplication).
     static PackedFractureModel uploadPackedShards(gfx::Device& device,
                                                   const SchismMaterialBank& bank,
-                                                  std::span<const geometry::fracture::ShardOutput> shards,
+                                                  std::span<const fledge::BreakPiece> shards,
                                                   SchismMaterialId exteriorMat,
                                                   SchismMaterialId capMat,
                                                   const char* label = "fracture/packed",
@@ -230,7 +211,7 @@ struct FractureMeshAdapter final {
 
         auto model = std::make_unique<Model>();
         model->path = label ? label : "fracture/packed";
-        ProceduralPbrUtil::configureDynamicModelBatching(*model);
+        drawn::keepApart(*model);
 
         const int extMatIdx = bank.bindMaterial(*model, exteriorMat);
         const int capMatIdx = bank.bindMaterial(*model, capMat);
@@ -243,11 +224,11 @@ struct FractureMeshAdapter final {
             const auto& shard = shards[si];
             const auto& sm = shard.mesh;
             const float3 centroid = recenterToCentroid
-                ? float3{shard.props.centroid[0], shard.props.centroid[1], shard.props.centroid[2]}
+                ? float3{shard.middle[0], shard.middle[1], shard.middle[2]}
                 : float3{0.0f, 0.0f, 0.0f};
             out.shardBindCentroids.push_back(centroid);
 
-            if (sm.empty() || !sm.valid()) {
+            if (sm.triangles.empty()) {
                 // Keep 1:1 node indexing with shards even if a shard was degenerate.
                 Node emptyNode;
                 emptyNode.name = "shard_" + std::to_string(si);
@@ -259,26 +240,20 @@ struct FractureMeshAdapter final {
             }
 
             const uint32_t vBase = static_cast<uint32_t>(model->vertices.size());
-            model->vertices.reserve(model->vertices.size() + sm.vertices.size());
-            for (const auto& sv : sm.vertices) {
+            model->vertices.reserve(model->vertices.size() + sm.corners.size());
+            for (const auto& sv : sm.corners) {
                 model->vertices.push_back(toModelVertex(sv, centroid, darkenSeam));
             }
-            const uint32_t vCount = static_cast<uint32_t>(sm.vertices.size());
+            const uint32_t vCount = static_cast<uint32_t>(sm.corners.size());
 
             // Partition triangle indices cleanly into exterior vs interior cap primitives.
             std::vector<uint32_t> extIndices;
             std::vector<uint32_t> capIndices;
-            const std::size_t triCount = sm.triangleCount();
-            extIndices.reserve(sm.indices.size());
-            capIndices.reserve(sm.indices.size() / 3u);
-            for (std::size_t t = 0; t < triCount; ++t) {
-                const uint32_t i0 = vBase + sm.indices[t * 3u + 0u];
-                const uint32_t i1 = vBase + sm.indices[t * 3u + 1u];
-                const uint32_t i2 = vBase + sm.indices[t * 3u + 2u];
-                auto& dst = sm.triangleIsCap(t) ? capIndices : extIndices;
-                dst.push_back(i0);
-                dst.push_back(i1);
-                dst.push_back(i2);
+                        extIndices.reserve(sm.triangles.size() * 3u);
+            capIndices.reserve(sm.triangles.size());
+            for (const auto& t : sm.triangles) {
+                auto& dst = t.inside != 0 ? capIndices : extIndices;
+                for (const int32_t corner : t.corners) dst.push_back(vBase + static_cast<uint32_t>(corner));
             }
 
             MeshDef meshDef;

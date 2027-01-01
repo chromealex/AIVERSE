@@ -1,0 +1,204 @@
+// Trains on tracks (engine/mechanics/Railways.h): a route of tracks that goes round, blocks that hold one train each, stops at stations. Trains
+// move in the order of their ids, so the lowest gets a free block first.
+//
+// `words` and `n` are the same memory: whole numbers and numbers of the simulation.
+use real
+
+// A track: id, block, station or 0, length, the speed that it allows. They rise by id.
+const T_BLOCK = 1
+const T_STATION = 2
+const T_LONG = 3
+const T_SPEED = 4
+const TRACK = 5
+
+// A train: id, where its route begins in `route`, how long that is, how long it stands at a station; then speed, how fast it speeds up, how fast it slows down.
+const R_FIRST = 1
+const R_MANY = 2
+const R_STANDS = 3
+const R_SPEED = 4
+const R_FASTER = 5
+const R_SLOWER = 6
+const TRAIN = 7
+
+struct Net[T] {
+	words: [long]
+	n: [T]
+	trains: [long]
+	t: [T]
+	route: [long]
+}
+
+// The state of a train: id, which track of the route, the tick until which it stands, 1 for one that stands, for one that waits, for one that had
+// its stop on this track; then where on the track it is and its speed.
+const S_LEG = 1
+const S_UNTIL = 2
+const S_STANDS = 3
+const S_WAITS = 4
+const S_SERVED = 5
+const S_AT = 6
+const S_SPEED = 7
+const STATE = 8
+
+const ARRIVED = 0
+const DEPARTED = 1
+const WAITING = 2
+const ENTERED = 3
+
+fn _track(words: [long], id: long) -> int {
+	if id>0&&id<=len(words)/TRACK&&words[TRACK*int(id-1)]==id { return TRACK*int(id-1) } // ids that count from 1
+	var low = 0
+	var high = len(words)/TRACK
+	while low<high {
+		let middle = (low+high)/2
+		if words[TRACK*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return TRACK*low<len(words)&&words[TRACK*low]==id ? TRACK*low : -1
+}
+
+fn sound_tracks[T: real.Real](words: [long], n: [T]) -> bool {
+	for i in 0..len(words)/TRACK {
+		let a = TRACK*i
+		let zero = real.whole(n[a], 0)
+		if words[a]<=0||words[a+T_BLOCK]<=0||!(zero<n[a+T_LONG])||!(zero<n[a+T_SPEED]) { return false }
+	}
+	return true
+}
+
+// Puts places of tracks in place of their ids in the route; false if something is not sound.
+fn sound[T: real.Real](g: Net[T]) -> bool {
+	if !sound_tracks(g.words, g.n) { return false }
+	for i in 0..len(g.trains)/TRAIN {
+		let a = TRAIN*i
+		let zero = real.whole(g.t[a], 0)
+		if g.trains[a]<=0||g.trains[a+R_MANY]==0||!(zero<g.t[a+R_SPEED])||!(zero<g.t[a+R_FASTER])||!(zero<g.t[a+R_SLOWER]) { return false }
+	}
+	var before: long = -1
+	var place = -1
+	for i in 0..len(g.route) {
+		if g.route[i]!=before||place<0 {
+			before = g.route[i]
+			place = _track(g.words, before)
+			if place<0 { return false }
+		}
+		g.route[i] = place
+	}
+	return true
+}
+
+// The block of the first track of each train, or nothing if two would share one.
+fn poses[T: real.Real](g: Net[T]) -> [long] {
+	if !sound(g) { return [-1] }
+	let out: [long] = []
+	for i in 0..len(g.trains)/TRAIN {
+		let block = g.words[int(g.route[int(g.trains[TRAIN*i+R_FIRST])])+T_BLOCK]
+		for b in out { if b==block { return [-1] } }
+		push(out, block)
+	}
+	return out
+}
+
+fn _told(out: [long], kind: int, train, track, station: long) {
+	push(out, long(kind))
+	push(out, train)
+	push(out, track)
+	push(out, station)
+}
+
+// Where a block is among those that a train has: block and train in turn; -1 for a free one.
+fn _owner(blocks: [long], block: long) -> int {
+	for i in 0..len(blocks)/2 { if blocks[2*i]==block { return 2*i } }
+	return -1
+}
+
+// One tick, in place. Gives how many events there are, the track of each train, the events (kind, train, track, station) and the blocks that trains have
+// then; -1 if something is not sound.
+fn step[T: real.Real](g: Net[T], s: [long], y: [T], blocks: [long], tick: long, dt: T) -> [long] {
+	if !sound(g) { return [-1] }
+	let many = len(s)/STATE
+	let rides = array(many, 0) // the place of each train
+	for i in 0..many {
+		let a = i>0 ? rides[i-1]+TRAIN : 0
+		var at = a
+		while at<len(g.trains)&&g.trains[at]<s[STATE*i] { at += TRAIN }
+		if at>=len(g.trains)||g.trains[at]!=s[STATE*i]||s[STATE*i+S_LEG]<0||s[STATE*i+S_LEG]>=g.trains[at+R_MANY] { return [-1] }
+		rides[i] = at
+	}
+	let own: [long] = []
+	for v in blocks { push(own, v) }
+	let events: [long] = []
+	let where = array(many, long(0))
+	let zero = real.whole(dt, 0)
+	for i in 0..many {
+		let a = STATE*i
+		let id = s[a]
+		let r = rides[i]
+		let first = int(g.trains[r+R_FIRST])
+		let leg = int(s[a+S_LEG])
+		let here = int(g.route[first+leg])
+		let track = g.words[here]
+		where[i] = track
+		if s[a+S_STANDS]!=0 {
+			if tick<s[a+S_UNTIL] { continue }
+			s[a+S_STANDS] = 0
+			_told(events, DEPARTED, id, track, g.words[here+T_STATION])
+		}
+		let after = (leg+1)%int(g.trains[r+R_MANY])
+		let next = int(g.route[first+after])
+		let changes = g.words[next+T_BLOCK]!=g.words[here+T_BLOCK]
+		let owner = changes ? _owner(own, g.words[next+T_BLOCK]) : -1
+		let free = owner<0||own[owner+1]==id
+		let rest = g.n[here+T_LONG]-y[a+S_AT]
+		let stops = g.words[here+T_STATION]!=0&&s[a+S_SERVED]==0
+		let slower = g.t[r+R_SLOWER]
+		let most = real.least(g.t[r+R_SPEED], g.n[here+T_SPEED])
+		var speed = y[a+S_SPEED]
+		let way = stops||!free ? speed*speed/real.times(slower, 2) : zero
+		if (stops||!free)&&!(way+speed*dt<rest) { speed = real.most(zero, speed-slower*dt) } else { speed = real.least(most, speed+g.t[r+R_FASTER]*dt) }
+		if !free&&s[a+S_WAITS]==0&&!(way+speed*dt<rest) {
+			s[a+S_WAITS] = 1
+			_told(events, WAITING, id, track, 0)
+		}
+		let move = speed*dt
+		y[a+S_SPEED] = speed
+		if move<rest {
+			y[a+S_AT] = y[a+S_AT]+move
+			continue
+		}
+		if stops||!free {
+			y[a+S_AT] = g.n[here+T_LONG]
+			y[a+S_SPEED] = zero
+			if stops {
+				s[a+S_STANDS] = 1
+				s[a+S_SERVED] = 1
+				s[a+S_UNTIL] = tick+g.trains[r+R_STANDS]&4294967295
+				_told(events, ARRIVED, id, track, g.words[here+T_STATION])
+			}
+			continue
+		}
+		s[a+S_WAITS] = 0
+		if changes {
+			if owner<0 {
+				push(own, g.words[next+T_BLOCK])
+				push(own, id)
+			}
+			let left = _owner(own, g.words[here+T_BLOCK])
+			if left>=0 {
+				own[left] = own[len(own)-2]
+				own[left+1] = own[len(own)-1]
+				pop(own)
+				pop(own)
+			}
+			_told(events, ENTERED, id, g.words[next], 0)
+		}
+		s[a+S_LEG] = after
+		s[a+S_SERVED] = 0
+		where[i] = g.words[next]
+		y[a+S_AT] = real.least(move-rest, g.n[next+T_LONG])
+	}
+	let out = array(1+many+len(events)+len(own), long(0))
+	out[0] = len(events)/4
+	for i in 0..many { out[1+i] = where[i] }
+	for i in 0..len(events) { out[1+many+i] = events[i] }
+	for i in 0..len(own) { out[1+many+len(events)+i] = own[i] }
+	return out
+}

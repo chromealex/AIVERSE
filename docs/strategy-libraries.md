@@ -15,7 +15,7 @@ tracks the original acceptance criteria separately from package delivery.
 
 ## Huge numbers and prestige layers (capability I2)
 
-`BigFloat` (in `strategy/BigNumber.h`) keeps fractional and astronomically large values with
+`BigFloat` (in `strategy/BigNumber.h`; the code is the Fledge package `bignum`) keeps fractional and astronomically large values with
 integer-only arithmetic, so every platform produces the same bits. `formatNumber` prints them for
 UI in suffix, scientific, engineering, letters or full notation; `numberFormatFor(language)` gives
 separators and short suffixes, `applyNumberOverrides` takes them from the game's language tables.

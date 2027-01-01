@@ -40,7 +40,7 @@
     "docs/agent-handoffs/nereid-auto-wave-lod-selection-2026-12-04.md",
     "docs/agent-handoffs/nereid-optics-lod-2026-12-04.md",
     "engine/gfx/Gfx.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/render/Renderer3DTrace.cpp",
     "engine/render/NereidCapturePolicy.h",
     "docs/agent-handoffs/nereid-adaptive-capture-2026-12-04.md",
@@ -158,7 +158,7 @@
         "engine/render/NereidWaveLodPolicy.h",
         "engine/render/NereidCapturePolicy.h",
         "engine/render/Renderer3DTrace.cpp",
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "engine/render/NereidWaterGovernor.h",
         "engine/render/Lights.cpp",
         "engine/render/Renderer3DReflect.cpp",
@@ -189,7 +189,7 @@
         "engine/render/Renderer3D.h",
         "engine/view/CameraModelSnapshot.h",
         "engine/gfx/Gfx.h",
-        "engine/gfx/gl/GfxGL.cpp",
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp",
         "engine/world/NereidManifestHost.h",
         "engine/render/NereidWaterGovernor.h"
       ]

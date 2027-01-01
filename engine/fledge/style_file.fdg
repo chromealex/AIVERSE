@@ -1,0 +1,766 @@
+// Reads a style file (engine/assets/building-styles/<id>.json): metres and linear colours, every element is optional, elements name materials
+// by their ids. Unknown keys and values out of their limits make the file wrong.
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use house_kit
+use house_surface
+use house_usual as usual
+
+const _FAR = 1024.0
+const _TURN = 6.283186
+
+fn _foundations() -> [house_kit.FoundationKind] = [house_kit.FoundationKind.Pad, house_kit.FoundationKind.Plinth, house_kit.FoundationKind.Slab, house_kit.FoundationKind.Piles, house_kit.FoundationKind.None]
+
+fn _foundation_kind(r: kit.Reader, o: kit.Place, key: str, now: int) -> int = kit.choice(r, o, key, ["pad", "plinth", "slab", "piles", "none"], now, "expected pad, plinth, slab, piles or none")
+
+fn _portals() -> [house_kit.PortalKind] = [house_kit.PortalKind.Shutter, house_kit.PortalKind.TimberArch, house_kit.PortalKind.Storefront, house_kit.PortalKind.Industrial, house_kit.PortalKind.Scrap]
+
+fn _portal_kind(r: kit.Reader, o: kit.Place, key: str, now: int) -> int = kit.choice(r, o, key, ["shutter", "timber-arch", "storefront", "industrial", "scrap"], now, "expected shutter, timber-arch, storefront, industrial or scrap")
+
+fn _systems() -> [house_kit.StructuralSystem] = [house_kit.StructuralSystem.None, house_kit.StructuralSystem.Masonry, house_kit.StructuralSystem.Timber, house_kit.StructuralSystem.RcFrame, house_kit.StructuralSystem.SteelFrame, house_kit.StructuralSystem.ScrapFrame]
+
+fn _system(r: kit.Reader, o: kit.Place, key: str, now: int) -> int = kit.choice(r, o, key, ["none", "masonry", "timber", "rc-frame", "steel-frame", "scrap-frame"], now, "expected none, masonry, timber, rc-frame, steel-frame or scrap-frame")
+
+fn _arch(r: kit.Reader, o: kit.Place, key: str, now: int) -> int = kit.choice(r, o, key, ["none", "round", "pointed"], now, "expected none, round or pointed")
+
+fn _colour(r: kit.Reader, p: kit.Place, key: str, now: vec3) -> vec3 {
+	if !kit.has(p, key) { return now }
+	let c = kit.items(r, p, key, 3, "[r, g, b]")
+	if len(c)!=3 { return now }
+	let path = p.path+"."+key
+	return vec3(kit.size_at(r, c[0], path+"[0]"), kit.size_at(r, c[1], path+"[1]"), kit.size_at(r, c[2], path+"[2]"))
+}
+
+fn _pair(r: kit.Reader, p: kit.Place, key, what: str) -> vec2 {
+	let c = kit.items(r, p, key, 2, what)
+	if len(c)!=2 { return vec2(0.0, 0.0) }
+	let path = p.path+"."+key
+	return vec2(kit.size_at(r, c[0], path+"[0]"), kit.size_at(r, c[1], path+"[1]"))
+}
+
+// A lamp on something: `height` and `chance` of the usual one, but a file that names it wants it always.
+fn _light(r: kit.Reader, p: kit.Place, key: str, now: house_kit.StyleLight) -> house_kit.StyleLight {
+	if !kit.has(p, key) { return now }
+	let o = kit.below(r, p, key, ["material", "height", "chance"])
+	let light = house_kit.StyleLight { material: kit.material(r, o, "material"), height: kit.size(r, o, "height", now.height), chance: kit.size(r, o, "chance", 1.0) }
+	if light.material<0 { kit.say(r, o.path+".material: expected material") }
+	return light
+}
+
+// How many there may be, least and most.
+fn _count(r: kit.Reader, p: kit.Place, least, most: int) -> ivec2 {
+	let c = kit.range(r, p, "count", house_kit.StyleRange { lo: f32(least), hi: f32(most) })
+	if c.lo<0.0||c.hi>64.0 {
+		kit.say(r, p.path+".count: expected 0..64")
+		return ivec2(0, 0)
+	}
+	return ivec2(int(c.lo), int(c.hi))
+}
+
+fn _one_to(r: kit.Reader, v: doc.At, most: int, path: str) -> int {
+	let x = kit.is_number(r, v) ? kit.decimal(r, v) : 0.0
+	if x>=1.0&&x<=f64(most)&&floor(x)==x { return int(x) }
+	kit.say(r, path+$": expected integer 1..{most}")
+	return 1
+}
+
+fn _materials(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	let all = kit.at(j, "materials")
+	if kit.kind(r, all)!=data.OBJECT||doc.size_of(r.doc, all)==0 {
+		kit.say(r, j.path+".materials: expected object of materials")
+		return
+	}
+	let list = kit.place(r, all, j.path+".materials", [])
+	for i in 0..len(list.o.names) {
+		let id = doc.text_of(r.doc, list.o.names[i])
+		r.materials[id] = i
+		push(s.materials, _material(r, list.o.values[i], id, list.path+"."+id))
+	}
+}
+
+fn _material(r: kit.Reader, v: doc.At, id, path: str) -> house_kit.StyleMaterial {
+	let o = kit.place(r, v, path, ["color", "metallic", "roughness", "emissive", "emissiveStrength", "textures", "uvScale", "uvOffset", "uvRotation", "normalScale", "occlusionStrength", "surfacePattern", "surfaceSeed", "surfaceResolution"])
+	let m = usual.style_material()
+	m.id = id
+	m.color = _colour(r, o, "color", m.color)
+	m.metallic = kit.size(r, o, "metallic", m.metallic)
+	m.roughness = kit.size(r, o, "roughness", m.roughness)
+	m.emissive = _colour(r, o, "emissive", m.emissive)
+	m.emissive_strength = kit.size(r, o, "emissiveStrength", m.emissive_strength)
+	m.uv_scale = _on_texture(r, o, "uvScale", m.uv_scale)
+	m.uv_offset = _on_texture(r, o, "uvOffset", m.uv_offset)
+	m.uv_rotation = _limited(r, o, "uvRotation", m.uv_rotation, -_TURN, _TURN)
+	m.normal_scale = _limited(r, o, "normalScale", m.normal_scale, 0.0, 16.0)
+	m.occlusion_strength = _limited(r, o, "occlusionStrength", m.occlusion_strength, 0.0, 1.0)
+	if kit.has(o, "surfacePattern") {
+		let pattern = kit.at(o, "surfacePattern")
+		m.surface_pattern = kit.word(r, pattern)
+		if !kit.is_text(r, pattern)||m.surface_pattern!=""&&house_surface.kind_of(m.surface_pattern)<0 { kit.say(r, path+".surfacePattern: unknown generated PBR surface") }
+	}
+	if kit.has(o, "surfaceResolution") {
+		let n = doc.number(r.doc, kit.at(o, "surfaceResolution"))
+		if n==128.0||n==256.0||n==512.0 { m.surface_resolution = int(n) }
+		else { kit.say(r, path+".surfaceResolution: expected 128, 256 or 512") }
+	}
+	if kit.has(o, "surfaceSeed") { m.surface_seed = kit.whole(r, kit.at(o, "surfaceSeed"), 0.0, 2147483647.0, path+".surfaceSeed: expected 0..2147483647 integer") }
+	if kit.has(o, "textures") {
+		let t = kit.below(r, o, "textures", ["baseColor", "metallicRoughness", "normal", "occlusion", "emissive"])
+		m.textures = house_kit.StyleTextureGuidSlots { base_color: _guid(r, t, "baseColor"), metallic_roughness: _guid(r, t, "metallicRoughness"), normal: _guid(r, t, "normal"), occlusion: _guid(r, t, "occlusion"), emissive: _guid(r, t, "emissive") }
+	}
+	return m
+}
+
+fn _on_texture(r: kit.Reader, p: kit.Place, key: str, now: vec2) -> vec2 {
+	if !kit.has(p, key) { return now }
+	let c = kit.items(r, p, key, 2, "[u,v]")
+	if len(c)!=2 { return now }
+	let u = doc.number(r.doc, c[0])
+	let v = doc.number(r.doc, c[1])
+	if !kit.is_number(r, c[0])||!kit.is_number(r, c[1])||!(abs(u)<=_FAR)||!(abs(v)<=_FAR) { kit.say(r, p.path+"."+key+": UV component out of range") }
+	return vec2(f32(u), f32(v))
+}
+
+fn _limited(r: kit.Reader, p: kit.Place, key: str, now: f32, low, high: f64) -> f32 {
+	let v = kit.at(p, key)
+	if v.row<0 { return now }
+	let x = doc.number(r.doc, v)
+	if !kit.is_number(r, v)||x-x!=0.0 { kit.say(r, p.path+"."+key+": expected finite number") }
+	if x<low||x>high { kit.say(r, p.path+"."+key+": outside valid range") }
+	return f32(x)
+}
+
+fn _guid(r: kit.Reader, p: kit.Place, key: str) -> str {
+	let v = kit.at(p, key)
+	if v.row<0 { return "" }
+	if !kit.is_text(r, v) { kit.say(r, p.path+"."+key+": expected GUID string") }
+	let s = kit.word(r, v)
+	var ok = len(s)==32
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { ok = false } }
+	if !ok { kit.say(r, p.path+"."+key+": expected 32 lowercase hex GUID") }
+	return s
+}
+
+fn _palettes(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "palettes") { return }
+	let list = kit.items(r, j, "palettes", -1, "array")
+	for i in 0..len(list) {
+		let o = kit.place(r, list[i], j.path+$".palettes[{i}]", [])
+		let palette: {int: vec3} = {}
+		for row in o.o.names {
+			let id = doc.text_of(r.doc, row)
+			let m = get(r.materials, id, -1)
+			if m<0 { kit.say(r, o.path+": unknown material '"+id+"'") }
+			palette[m] = _colour(r, o, id, vec3(0.0, 0.0, 0.0))
+		}
+		push(s.palettes, palette)
+	}
+}
+
+// The place of a word, 0 without the key.
+fn _taste(r: kit.Reader, o: kit.Place, key: str, words: [str]) -> int = kit.choice(r, o, key, words, 0, "unknown interior grammar choice")
+
+fn _interior(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "interiorGrammar") { return }
+	let o = kit.below(r, j, "interiorGrammar", ["form", "support", "fixture", "decor", "finish", "frame", "accent", "emitter", "lightTint", "lightGain"])
+	let form = [house_kit.InteriorForm.Plain, house_kit.InteriorForm.Layered, house_kit.InteriorForm.Monumental, house_kit.InteriorForm.Ribbed, house_kit.InteriorForm.Faceted, house_kit.InteriorForm.Organic, house_kit.InteriorForm.Pressure][_taste(r, o, "form", ["plain", "layered", "monumental", "ribbed", "faceted", "organic", "pressure"])]
+	let support = [house_kit.InteriorSupport.Legs, house_kit.InteriorSupport.Trestle, house_kit.InteriorSupport.Buttress, house_kit.InteriorSupport.Pipe, house_kit.InteriorSupport.Rail, house_kit.InteriorSupport.Pedestal, house_kit.InteriorSupport.Organic, house_kit.InteriorSupport.Salvage, house_kit.InteriorSupport.Column, house_kit.InteriorSupport.Plinth, house_kit.InteriorSupport.Sled][_taste(r, o, "support", ["legs", "trestle", "buttress", "pipe", "rail", "pedestal", "organic", "salvage", "column", "plinth", "sled"])]
+	let fixture = [house_kit.InteriorFixture.Panel, house_kit.InteriorFixture.Lantern, house_kit.InteriorFixture.Ring, house_kit.InteriorFixture.Strip, house_kit.InteriorFixture.Cage, house_kit.InteriorFixture.Orb, house_kit.InteriorFixture.Layered][_taste(r, o, "fixture", ["panel", "lantern", "ring", "strip", "cage", "orb", "layered"])]
+	let decor = [house_kit.InteriorDecor.Plain, house_kit.InteriorDecor.Vessel, house_kit.InteriorDecor.Crystal, house_kit.InteriorDecor.Gauge, house_kit.InteriorDecor.Terminal, house_kit.InteriorDecor.Plant, house_kit.InteriorDecor.Relic, house_kit.InteriorDecor.Stack][_taste(r, o, "decor", ["plain", "vessel", "crystal", "gauge", "terminal", "plant", "relic", "stack"])]
+	let now = s.interior_grammar
+	let finish = kit.material(r, o, "finish")
+	let frame = kit.material(r, o, "frame")
+	let accent = kit.material(r, o, "accent")
+	let emitter = kit.material(r, o, "emitter")
+	let tint = _colour(r, o, "lightTint", now.light_tint)
+	let gain = kit.size(r, o, "lightGain", now.light_gain)
+	if !(tint.x>=0.0&&tint.x<=1.0&&tint.y>=0.0&&tint.y<=1.0&&tint.z>=0.0&&tint.z<=1.0) { kit.say(r, o.path+".lightTint: expected 0..1") }
+	if !(gain>=0.25&&gain<=2.0) { kit.say(r, o.path+".lightGain: expected .25..2") }
+	s.interior_grammar = house_kit.BuildingInteriorGrammar { form, support, fixture, decor, finish, frame, accent, emitter, light_tint: tint, light_gain: gain }
+}
+
+fn _props(r: kit.Reader, p: kit.Place, out: [house_kit.BuildingStyleProp]) {
+	if !kit.has(p, "props") { return }
+	let list = kit.items(r, p, "props", -1, "array")
+	for i in 0..len(list) {
+		let o = kit.place(r, list[i], p.path+$".props[{i}]", ["kind", "material", "count", "size", "tip"])
+		var prop = usual.building_style_prop()
+		if kit.is_text(r, kit.at(o, "kind")) {
+			prop.kind = [house_kit.BuildingStylePropKind.Box, house_kit.BuildingStylePropKind.Mast, house_kit.BuildingStylePropKind.Tank, house_kit.BuildingStylePropKind.Stack, house_kit.BuildingStylePropKind.Dish][kit.choice(r, o, "kind", ["box", "mast", "tank", "stack", "dish"], 0, "expected box, mast, tank, stack or dish")]
+		}
+		prop.material = kit.material(r, o, "material")
+		if prop.material<0 { kit.say(r, o.path+".material: expected material") }
+		let many = _count(r, o, prop.min_, prop.max_)
+		prop.min_ = many.x
+		prop.max_ = many.y
+		if kit.has(o, "size") {
+			let size = kit.items(r, o, "size", 3, "[x, y, z] (numbers or [min, max])")
+			if len(size)==3 {
+				prop.x = kit.range_at(r, size[0], o.path+".size[0]", "")
+				prop.y = kit.range_at(r, size[1], o.path+".size[1]", "")
+				prop.z = kit.range_at(r, size[2], o.path+".size[2]", "")
+			}
+		}
+		prop.tip = _light(r, o, "tip", prop.tip)
+		push(out, prop)
+	}
+}
+
+fn _bodies() -> [house_kit.StructureBody] = [house_kit.StructureBody.Armour, house_kit.StructureBody.Gable, house_kit.StructureBody.Spire, house_kit.StructureBody.Barrel, house_kit.StructureBody.Stacked, house_kit.StructureBody.Facet, house_kit.StructureBody.Bulb, house_kit.StructureBody.Shed, house_kit.StructureBody.Flat, house_kit.StructureBody.Ziggurat, house_kit.StructureBody.Pyramid, house_kit.StructureBody.Pagoda, house_kit.StructureBody.Greenhouse, house_kit.StructureBody.Terrace, house_kit.StructureBody.Dome]
+
+// 1 or 0, -1 where the style decides.
+fn _maybe(r: kit.Reader, o: kit.Place, key: str) -> int = kit.has(o, key) ? kit.flag(r, o, key, false) ? 1 : 0 : -1
+
+fn _text_of(r: kit.Reader, o: kit.Place, key, fault: str) -> str {
+	let v = kit.at(o, key)
+	if !kit.is_text(r, v) { kit.say(r, o.path+"."+key+": "+fault) }
+	return kit.word(r, v)
+}
+
+fn _step(r: kit.Reader, o: kit.Place, key: str, now, most: f32) -> f32 {
+	if !kit.has(o, key) { return now }
+	let x = kit.size_at(r, kit.at(o, key), o.path+"."+key)
+	if !(x>=0.0&&x<=most) { kit.say(r, o.path+"."+key+$": expected 0..{most}") }
+	return x
+}
+
+fn _kinds(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "structures") { return }
+	let all = kit.below(r, j, "structures", [])
+	if s.structure.hull<0 { kit.say(r, all.path+": needs the structure materials block") }
+	for i in 0..len(all.o.names) {
+		let id = doc.text_of(r.doc, all.o.names[i])
+		push(s.structures, _kind(r, all.o.values[i], id, all.path+"."+id))
+	}
+}
+
+fn _kind(r: kit.Reader, v: doc.At, id, path: str) -> house_kit.StructureKind {
+	let o = kit.place(r, v, path, ["body", "size", "height", "massing", "taper", "chamfer", "roofRise", "bands", "teamChance", "modules", "tower", "door", "legs", "thrusters", "pad", "props", "forms", "facadeBay", "facadeStorey", "glazingFraction", "profileRoofScale", "wallMaterial", "roofMaterial", "jetty", "cantileverStep", "timberFrame", "quoinsFullHeight", "buttresses", "battlements", "chimney", "dormers", "shutters", "windowArch", "parapet", "structuralSystem", "foundationKind", "portalKind", "diagridFacade", "rooftopBillboard", "facadeSign"])
+	let k = usual.structure_kind()
+	k.id = id
+	k.facade_bay = kit.size(r, o, "facadeBay", k.facade_bay)
+	k.facade_storey = kit.size(r, o, "facadeStorey", k.facade_storey)
+	k.glazing_fraction = kit.size(r, o, "glazingFraction", k.glazing_fraction)
+	k.profile_roof_scale = kit.size(r, o, "profileRoofScale", k.profile_roof_scale)
+	k.wall_material = kit.material(r, o, "wallMaterial")
+	k.roof_material = kit.material(r, o, "roofMaterial")
+	k.jetty = _step(r, o, "jetty", k.jetty, 0.6)
+	k.cantilever_step = _step(r, o, "cantileverStep", k.cantilever_step, 1.5)
+	k.timber_frame = _maybe(r, o, "timberFrame")
+	k.quoins_full_height = _maybe(r, o, "quoinsFullHeight")
+	k.buttresses = _maybe(r, o, "buttresses")
+	k.battlements = _maybe(r, o, "battlements")
+	k.chimney = _maybe(r, o, "chimney")
+	k.dormers = _maybe(r, o, "dormers")
+	k.shutters = _maybe(r, o, "shutters")
+	k.parapet = _maybe(r, o, "parapet")
+	k.diagrid_facade = _maybe(r, o, "diagridFacade")
+	k.rooftop_billboard = _maybe(r, o, "rooftopBillboard")
+	if kit.has(o, "facadeSign") { k.facade_sign = _text_of(r, o, "facadeSign", "expected string") }
+	k.window_arch = _arch(r, o, "windowArch", k.window_arch)
+	k.structural_system = _system(r, o, "structuralSystem", k.structural_system)
+	k.foundation_kind = _foundation_kind(r, o, "foundationKind", k.foundation_kind)
+	k.portal_kind = _portal_kind(r, o, "portalKind", k.portal_kind)
+	if !(kit.within(k.facade_bay, 1.2, 12.0)&&kit.within(k.facade_storey, 2.5, 8.0)&&kit.within(k.glazing_fraction, 0.15, 0.85)&&kit.within(k.profile_roof_scale, 0.4, 1.6)) {
+		kit.say(r, path+": architectural facade/roof parameters outside supported bounds")
+	}
+	if kit.has(o, "body") {
+		_text_of(r, o, "body", "expected architectural profile")
+		k.body = _bodies()[kit.choice(r, o, "body", ["armour", "gable", "spire", "barrel", "stacked", "facet", "bulb", "shed", "flat", "ziggurat", "pyramid", "pagoda", "greenhouse", "terrace", "dome"], 0, "unknown architectural profile")]
+	}
+	if kit.has(o, "massing") {
+		_text_of(r, o, "massing", "expected string")
+		k.massing = [house_kit.StructureMassing.Bastion, house_kit.StructureMassing.Spire, house_kit.StructureMassing.TwinBay, house_kit.StructureMassing.Terraced][kit.choice(r, o, "massing", ["bastion", "spire", "twin-bay", "terraced"], 0, "expected bastion, spire, twin-bay or terraced")]
+	}
+	if kit.has(o, "size") {
+		let size = _pair(r, o, "size", "[width, depth]")
+		k.width = size.x
+		k.depth = size.y
+	}
+	k.height = kit.range(r, o, "height", k.height)
+	k.taper = kit.size(r, o, "taper", k.taper)
+	k.chamfer = kit.size(r, o, "chamfer", k.chamfer)
+	k.roof_rise = kit.size(r, o, "roofRise", k.roof_rise)
+	k.team_chance = kit.size(r, o, "teamChance", k.team_chance)
+	if kit.has(o, "bands") { k.bands = _between(kit.range(r, o, "bands", house_kit.StyleRange { lo: 0.0, hi: 0.0 }).lo, 1.0, 8.0) }
+	if kit.has(o, "modules") {
+		let m = kit.below(r, o, "modules", ["count", "width", "depth", "height"])
+		let many = _count(r, m, k.modules_min, k.modules_max)
+		k.modules_min = many.x
+		k.modules_max = many.y
+		k.module_width = kit.range(r, m, "width", k.module_width)
+		k.module_depth = kit.range(r, m, "depth", k.module_depth)
+		k.module_height = kit.range(r, m, "height", k.module_height)
+	}
+	if kit.has(o, "tower") {
+		let t = kit.below(r, o, "tower", ["chance", "width", "depth", "height"])
+		k.tower_chance = kit.size(r, t, "chance", 1.0)
+		k.tower_width = kit.range(r, t, "width", k.tower_width)
+		k.tower_depth = kit.range(r, t, "depth", k.tower_depth)
+		k.tower_height = kit.range(r, t, "height", k.tower_height)
+	}
+	if kit.has(o, "door") {
+		let d = kit.below(r, o, "door", ["width", "height", "count"])
+		k.door_width = kit.size(r, d, "width", k.door_width)
+		k.door_height = kit.size(r, d, "height", k.door_height)
+		k.doors = _between(kit.range(r, d, "count", house_kit.StyleRange { lo: 1.0, hi: 1.0 }).lo, 0.0, 3.0)
+	}
+	if kit.has(o, "legs") { k.legs = doc.flag(r.doc, kit.at(o, "legs"), false) }
+	if kit.has(o, "thrusters") { k.thrusters = _between(kit.size(r, o, "thrusters", 0.0), 0.0, 6.0) }
+	k.pad = kit.size(r, o, "pad", k.pad)
+	_props(r, o, k.props)
+	_forms(r, o, k.forms)
+	return k
+}
+
+fn _between(x, low, high: f32) -> int = int(min(max(x, low), high))
+
+// `count` numbers under a key, which must be there.
+fn _numbers(r: kit.Reader, o: kit.Place, key: str, count: int) -> [f32] {
+	let list = kit.items(r, o, key, count, $"array of {count} numbers")
+	let out: [f32] = array(count, 0.0)
+	for i in 0..len(list) { out[i] = kit.size_at(r, list[i], o.path+$".{key}[{i}]") }
+	return out
+}
+
+fn _inside(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// Extra bodies of a structure, as parts of its size.
+fn _forms(r: kit.Reader, p: kit.Place, out: [house_kit.StructureForm]) {
+	if !kit.has(p, "forms") { return }
+	let list = kit.items(r, p, "forms", -1, "array of up to 24 forms")
+	if len(list)>24 {
+		kit.say(r, p.path+".forms: expected array of up to 24 forms")
+		return
+	}
+	for i in 0..len(list) {
+		let o = kit.place(r, list[i], p.path+$".forms[{i}]", ["kind", "at", "size", "level", "taper", "chance", "material", "repeat", "step"])
+		var f = usual.structure_form()
+		let fault = "expected pod, silo, pylon, gantry, arch, dome or swept-hull"
+		_text_of(r, o, "kind", fault)
+		f.kind = [house_kit.StructureFormKind.Pod, house_kit.StructureFormKind.Silo, house_kit.StructureFormKind.Pylon, house_kit.StructureFormKind.Gantry, house_kit.StructureFormKind.Arch, house_kit.StructureFormKind.Dome, house_kit.StructureFormKind.SweptHull][kit.choice(r, o, "kind", ["pod", "silo", "pylon", "gantry", "arch", "dome", "swept-hull"], 0, fault)]
+		f.material = kit.material(r, o, "material")
+		if f.material<0 { kit.say(r, o.path+".material: expected material") }
+		let centre = _numbers(r, o, "at", 2)
+		let size = _numbers(r, o, "size", 3)
+		let step = kit.has(o, "step") ? _numbers(r, o, "step", 2) : [f32(0.0), f32(0.0)]
+		f.x = centre[0]
+		f.z = centre[1]
+		f.width = size[0]
+		f.height = size[1]
+		f.depth = size[2]
+		f.step_x = step[0]
+		f.step_z = step[1]
+		f.level = kit.size(r, o, "level", f.level)
+		f.taper = kit.size(r, o, "taper", f.taper)
+		f.chance = kit.size(r, o, "chance", f.chance)
+		if kit.has(o, "repeat") { f.repeat = _one_to(r, kit.at(o, "repeat"), 8, o.path+".repeat") }
+		if !(_inside(f.x, -0.5, 1.5)&&_inside(f.z, -0.5, 1.5)&&_inside(f.width, 0.04, 1.5)&&_inside(f.depth, 0.04, 1.5)&&_inside(f.height, 0.04, 1.5)&&_inside(f.level, 0.0, 1.2)&&_inside(f.taper, 0.0, 0.4)&&_inside(f.chance, 0.0, 1.0)&&_inside(f.step_x, -1.0, 1.0)&&_inside(f.step_z, -1.0, 1.0)) {
+			kit.say(r, o.path+": form parameters outside supported bounds")
+		}
+		if f.width*f.depth>1.5 { kit.say(r, o.path+": form footprint too large") }
+		// The last copy must still stand near the structure.
+		let far = f32(f.repeat-1)
+		if !_inside(f.x+f.step_x*far, -0.75, 1.75)||!_inside(f.z+f.step_z*far, -0.75, 1.75) { kit.say(r, o.path+".step: repeated form escapes placement bounds") }
+		push(out, f)
+	}
+}
+
+fn _proportions(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "proportions") { return }
+	let o = kit.below(r, j, "proportions", ["window", "door", "floorHeight", "floors"])
+	if kit.has(o, "window") {
+		let n = _of_simulation(r, o, "window", 4)
+		s.proportions.window = true
+		s.proportions.window_width = n[0]
+		s.proportions.window_height = n[1]
+		s.proportions.window_sill = n[2]
+		s.proportions.window_spacing = n[3]
+	}
+	if kit.has(o, "door") {
+		let n = _of_simulation(r, o, "door", 2)
+		s.proportions.door = true
+		s.proportions.door_width = n[0]
+		s.proportions.door_height = n[1]
+	}
+	if kit.has(o, "floors") {
+		let n = _of_simulation(r, o, "floors", 2)
+		if n[0]<1.0||n[1]>10.0||n[1]<n[0]||floor(n[0])!=n[0]||floor(n[1])!=n[1] { kit.say(r, o.path+".floors: expected [min, max] in 1..10") }
+		else {
+			s.proportions.min_floors = int(n[0])
+			s.proportions.max_floors = int(n[1])
+		}
+	}
+	if kit.has(o, "floorHeight") {
+		s.proportions.floor_height = true
+		s.proportions.floor_ = kit.number_at(r, kit.at(o, "floorHeight"), o.path+".floorHeight")
+	}
+}
+
+fn _of_simulation(r: kit.Reader, o: kit.Place, key: str, count: int) -> [f64] {
+	let list = kit.items(r, o, key, count, $"{count} numbers")
+	let out = array(count, 0.0)
+	for i in 0..len(list) { out[i] = kit.number_at(r, list[i], o.path+$".{key}[{i}]") }
+	return out
+}
+
+fn read(d: doc.Doc, exact: bool, path: str) -> house_kit.BuildingStyle! {
+	let r = kit.reader(d, exact)
+	let j = kit.place(r, doc.At { row: 0 }, path, ["id", "name", "materials", "palettes", "shell", "interior", "roof", "panels", "base", "band", "corners", "window", "door", "parapet", "roofBlocks", "props", "ribs", "sign", "proportions", "crown", "skirt", "buttresses", "pipes", "hazard", "structure", "structures", "interiorGrammar", "foundation", "portal", "facade", "roofStyle", "engineering"])
+	let s = usual.building_style()
+	s.id = kit.word(r, kit.at(j, "id"))
+	s.name = doc.word(d, kit.at(j, "name"), s.id)
+	if s.id=="" { kit.say(r, path+".id: expected string") }
+	_materials(r, j, s)
+	_palettes(r, j, s)
+	s.shell = kit.material(r, j, "shell")
+	s.interior = kit.material(r, j, "interior")
+	s.roof = kit.material(r, j, "roof")
+	if s.shell<0||s.interior<0||s.roof<0 { kit.say(r, path+": shell, interior and roof materials are required") }
+	_interior(r, j, s)
+	_panels(r, j, s)
+	if !kit.has(j, "base") { s.base.height = 0.0 }
+	_base(r, j, s)
+	if !kit.has(j, "band") {
+		s.band.height = 0.0
+		s.band.depth = 0.0
+	}
+	_band(r, j, s)
+	_corners(r, j, s)
+	_window(r, j, s)
+	_door(r, j, s)
+	if !kit.has(j, "parapet") { s.parapet.height = 0.0 }
+	_parapet(r, j, s)
+	_roof_blocks(r, j, s)
+	_props(r, j, s.props)
+	_structure(r, j, s)
+	_kinds(r, j, s)
+	_skirt(r, j, s)
+	_buttresses(r, j, s)
+	_pipes(r, j, s)
+	_hazard(r, j, s)
+	_crown(r, j, s)
+	_ribs(r, j, s)
+	_sign(r, j, s)
+	_proportions(r, j, s)
+	_foundation(r, j, s)
+	_portal(r, j, s)
+	_engineering(r, j, s)
+	_facade(r, j, s)
+	_roof_style(r, j, s)
+	if r.wrong!="" { fail(r.wrong) }
+	return s
+}
+
+fn _panels(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "panels") { return }
+	let o = kit.below(r, j, "panels", ["material","accent","accentChance","size","gap","depth"])
+	s.panels.material = kit.material(r, o, "material")
+	s.panels.accent = kit.material(r, o, "accent")
+	s.panels.accent_chance = kit.size(r, o, "accentChance", s.panels.accent_chance)
+	s.panels.gap = kit.size(r, o, "gap", s.panels.gap)
+	s.panels.depth = kit.range(r, o, "depth", s.panels.depth)
+	if kit.has(o, "size") {
+		let size = _pair(r, o, "size", "[width, height]")
+		s.panels.width = size.x
+		s.panels.height = size.y
+	}
+}
+
+fn _base(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "base") { return }
+	let o = kit.below(r, j, "base", ["material","height","depth"])
+	s.base.material = kit.material(r, o, "material")
+	s.base.height = kit.size(r, o, "height", s.base.height)
+	s.base.depth = kit.size(r, o, "depth", s.base.depth)
+}
+
+fn _band(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "band") { return }
+	let o = kit.below(r, j, "band", ["material","height","depth","light"])
+	s.band.material = kit.material(r, o, "material")
+	s.band.height = kit.size(r, o, "height", s.band.height)
+	s.band.depth = kit.size(r, o, "depth", s.band.depth)
+	s.band.light = _light(r, o, "light", s.band.light)
+}
+
+fn _corners(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "corners") { return }
+	let o = kit.below(r, j, "corners", ["material","width","depth","chamfer"])
+	s.corners.material = kit.material(r, o, "material")
+	s.corners.width = kit.size(r, o, "width", s.corners.width)
+	s.corners.depth = kit.size(r, o, "depth", s.corners.depth)
+	s.corners.chamfer = kit.size(r, o, "chamfer", s.corners.chamfer)
+}
+
+fn _window(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "window") { return }
+	let o = kit.below(r, j, "window", ["frame","glass","lit","litChance","width","depth","strip","hood","recess","sillDepth","lintelHeight","mullions","shutters","shutterMaterial","arch"])
+	s.window.hood = kit.size(r, o, "hood", s.window.hood)
+	s.window.frame = kit.material(r, o, "frame")
+	s.window.glass = kit.material(r, o, "glass")
+	s.window.lit = kit.material(r, o, "lit")
+	s.window.lit_chance = kit.size(r, o, "litChance", s.window.lit_chance)
+	s.window.width = kit.size(r, o, "width", s.window.width)
+	s.window.depth = kit.size(r, o, "depth", s.window.depth)
+	s.window.strip = _light(r, o, "strip", s.window.strip)
+	s.window.recess = kit.size(r, o, "recess", s.window.recess)
+	s.window.sill_depth = kit.size(r, o, "sillDepth", s.window.sill_depth)
+	s.window.lintel_height = kit.size(r, o, "lintelHeight", s.window.lintel_height)
+	s.window.shutters = kit.flag(r, o, "shutters", s.window.shutters)
+	s.window.shutter_material = kit.material(r, o, "shutterMaterial")
+	if kit.has(o, "arch") { s.window.arch = [house_kit.WindowArch.None, house_kit.WindowArch.Round, house_kit.WindowArch.Pointed][_arch(r, o, "arch", 0)] }
+	if kit.has(o, "mullions") {
+		let list = kit.items(r, o, "mullions", 2, "[cols, rows]")
+		if len(list)==2 {
+			s.window.mullion_cols = _one_to(r, list[0], 4, o.path+".mullions")
+			s.window.mullion_rows = _one_to(r, list[1], 4, o.path+".mullions")
+		}
+	}
+	let w = s.window
+	if !(w.recess>=0.0&&w.recess<=0.35&&w.sill_depth>=0.0&&w.sill_depth<=0.35&&w.lintel_height>=0.0&&w.lintel_height<=0.45) {
+		kit.say(r, o.path+": window relief parameters outside supported bounds")
+	}
+}
+
+fn _door(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "door") { return }
+	let o = kit.below(r, j, "door", ["frame","width","depth","light","canopy","canopyDepth","canopyHeight"])
+	s.door.frame = kit.material(r, o, "frame")
+	s.door.width = kit.size(r, o, "width", s.door.width)
+	s.door.depth = kit.size(r, o, "depth", s.door.depth)
+	s.door.light = _light(r, o, "light", s.door.light)
+	s.door.canopy = kit.material(r, o, "canopy")
+	s.door.canopy_depth = kit.size(r, o, "canopyDepth", s.door.canopy_depth)
+	s.door.canopy_height = kit.size(r, o, "canopyHeight", s.door.canopy_height)
+}
+
+fn _parapet(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "parapet") { return }
+	let o = kit.below(r, j, "parapet", ["material","height","width","light"])
+	s.parapet.material = kit.material(r, o, "material")
+	s.parapet.height = kit.size(r, o, "height", s.parapet.height)
+	s.parapet.width = kit.size(r, o, "width", s.parapet.width)
+	s.parapet.light = _light(r, o, "light", s.parapet.light)
+}
+
+fn _roof_blocks(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "roofBlocks") { return }
+	let o = kit.below(r, j, "roofBlocks", ["material","count","width","depth","height","light"])
+	s.roof_blocks.material = kit.material(r, o, "material")
+	let many = _count(r, o, s.roof_blocks.min_, s.roof_blocks.max_)
+	s.roof_blocks.min_ = many.x
+	s.roof_blocks.max_ = many.y
+	s.roof_blocks.width = kit.range(r, o, "width", s.roof_blocks.width)
+	s.roof_blocks.depth = kit.range(r, o, "depth", s.roof_blocks.depth)
+	s.roof_blocks.height = kit.range(r, o, "height", s.roof_blocks.height)
+	s.roof_blocks.light = _light(r, o, "light", s.roof_blocks.light)
+}
+
+fn _structure(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "structure") { return }
+	let o = kit.below(r, j, "structure", ["hull","plate","team","dark","pad","glow","beacon","exhaust","window"])
+	s.structure.hull = kit.material(r, o, "hull")
+	s.structure.plate = kit.material(r, o, "plate")
+	s.structure.team = kit.material(r, o, "team")
+	s.structure.dark = kit.material(r, o, "dark")
+	s.structure.pad = kit.material(r, o, "pad")
+	s.structure.glow = kit.material(r, o, "glow")
+	s.structure.beacon = kit.material(r, o, "beacon")
+	s.structure.exhaust = kit.material(r, o, "exhaust")
+	s.structure.window = kit.material(r, o, "window")
+	if s.structure.hull<0||s.structure.dark<0 { kit.say(r, o.path+": hull and dark materials are required") }
+}
+
+fn _skirt(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "skirt") { return }
+	let o = kit.below(r, j, "skirt", ["material","height","out","plate","gap"])
+	s.skirt.material = kit.material(r, o, "material")
+	s.skirt.height = kit.size(r, o, "height", s.skirt.height)
+	s.skirt.out = kit.size(r, o, "out", s.skirt.out)
+	s.skirt.plate = kit.size(r, o, "plate", s.skirt.plate)
+	s.skirt.gap = kit.size(r, o, "gap", s.skirt.gap)
+}
+
+fn _buttresses(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "buttresses") { return }
+	let o = kit.below(r, j, "buttresses", ["material","width","out","height","chance"])
+	s.buttresses.material = kit.material(r, o, "material")
+	s.buttresses.width = kit.size(r, o, "width", s.buttresses.width)
+	s.buttresses.out = kit.size(r, o, "out", s.buttresses.out)
+	s.buttresses.height = kit.size(r, o, "height", s.buttresses.height)
+	s.buttresses.chance = kit.size(r, o, "chance", s.buttresses.chance)
+}
+
+fn _pipes(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "pipes") { return }
+	let o = kit.below(r, j, "pipes", ["material","bracket","radius","chance"])
+	s.pipes.material = kit.material(r, o, "material")
+	s.pipes.bracket = kit.material(r, o, "bracket")
+	s.pipes.radius = kit.size(r, o, "radius", s.pipes.radius)
+	s.pipes.chance = kit.size(r, o, "chance", s.pipes.chance)
+}
+
+fn _hazard(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "hazard") { return }
+	let o = kit.below(r, j, "hazard", ["material","back","stripe","height"])
+	s.hazard.material = kit.material(r, o, "material")
+	s.hazard.back = kit.material(r, o, "back")
+	s.hazard.stripe = kit.size(r, o, "stripe", s.hazard.stripe)
+	s.hazard.height = kit.size(r, o, "height", s.hazard.height)
+	if s.hazard.material<0||s.hazard.back<0 { kit.say(r, o.path+": material and back are required") }
+}
+
+fn _crown(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "crown") { return }
+	let o = kit.below(r, j, "crown", ["material","height","out","light"])
+	s.crown.material = kit.material(r, o, "material")
+	s.crown.height = kit.size(r, o, "height", s.crown.height)
+	s.crown.out = kit.size(r, o, "out", s.crown.out)
+	s.crown.light = _light(r, o, "light", s.crown.light)
+}
+
+fn _ribs(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "ribs") { return }
+	let o = kit.below(r, j, "ribs", ["material","width","depth","chance","light"])
+	s.ribs.material = kit.material(r, o, "material")
+	s.ribs.chance = 1.0
+	s.ribs.width = kit.size(r, o, "width", s.ribs.width)
+	s.ribs.depth = kit.size(r, o, "depth", s.ribs.depth)
+	s.ribs.chance = kit.size(r, o, "chance", s.ribs.chance)
+	s.ribs.light = _light(r, o, "light", s.ribs.light)
+}
+
+fn _sign(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "sign") { return }
+	let o = kit.below(r, j, "sign", ["material","frame","chance","width","depth","height"])
+	s.sign.material = kit.material(r, o, "material")
+	s.sign.frame = kit.material(r, o, "frame")
+	s.sign.chance = 1.0
+	s.sign.chance = kit.size(r, o, "chance", s.sign.chance)
+	s.sign.width = kit.size(r, o, "width", s.sign.width)
+	s.sign.depth = kit.size(r, o, "depth", s.sign.depth)
+	s.sign.height = kit.range(r, o, "height", s.sign.height)
+	if s.sign.material<0 { kit.say(r, o.path+".material: expected material") }
+}
+
+fn _foundation(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "foundation") { return }
+	let o = kit.below(r, j, "foundation", ["kind","material","capMaterial","beamMaterial","height","out","pileRadius","footingDepth","beacons"])
+	if kit.has(o, "kind") {
+		s.foundation.kind = _foundations()[_foundation_kind(r, o, "kind", 0)]
+		if s.foundation.kind!=house_kit.FoundationKind.Pad { s.foundation.beacons = false }
+	}
+	s.foundation.material = kit.material(r, o, "material")
+	s.foundation.cap_material = kit.material(r, o, "capMaterial")
+	s.foundation.beam_material = kit.material(r, o, "beamMaterial")
+	s.foundation.height = kit.size(r, o, "height", s.foundation.height)
+	s.foundation.out = kit.size(r, o, "out", s.foundation.out)
+	s.foundation.pile_radius = kit.size(r, o, "pileRadius", s.foundation.pile_radius)
+	s.foundation.footing_depth = kit.size(r, o, "footingDepth", s.foundation.footing_depth)
+	s.foundation.beacons = kit.flag(r, o, "beacons", s.foundation.beacons)
+	let b = s.foundation
+	if !(kit.within(b.height, 0.0, 3.0)&&kit.within(b.out, 0.0, 1.5)&&kit.within(b.pile_radius, 0.08, 0.9)&&kit.within(b.footing_depth, 0.0, 8.0)) { kit.say(r, o.path+": foundation parameters outside supported bounds") }
+}
+
+fn _portal(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "portal") { return }
+	let o = kit.below(r, j, "portal", ["kind","frame","leaf","canopy","steps","accent","porchDepth","hasPorch","hasSteps"])
+	if kit.has(o, "kind") { s.portal.kind = _portals()[_portal_kind(r, o, "kind", 0)] }
+	s.portal.frame = kit.material(r, o, "frame")
+	s.portal.leaf = kit.material(r, o, "leaf")
+	s.portal.canopy = kit.material(r, o, "canopy")
+	s.portal.steps = kit.material(r, o, "steps")
+	s.portal.accent = kit.material(r, o, "accent")
+	s.portal.porch_depth = kit.size(r, o, "porchDepth", s.portal.porch_depth)
+	s.portal.has_porch = kit.flag(r, o, "hasPorch", s.portal.has_porch)
+	s.portal.has_steps = kit.flag(r, o, "hasSteps", s.portal.has_steps)
+	let b = s.portal
+	if !(kit.within(b.porch_depth, 0.0, 2.5)) { kit.say(r, o.path+".porchDepth: expected 0..2.5") }
+}
+
+fn _engineering(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "engineering") { return }
+	let o = kit.below(r, j, "engineering", ["system","columnGrid","beamSpanRatio","trussSpanRatio","columnBaseSize","cantileverStep","scrapIrregularity","spiderGlazing","corrugatedCladding","crossBracing","exposedTrusses","diagridFacade","rooftopBillboard","frameMaterial","secondaryMaterial","claddingMaterial"])
+	if kit.has(o, "system") { s.engineering.system = _systems()[_system(r, o, "system", 0)] }
+	if kit.has(o, "columnGrid") {
+		let grid = _pair(r, o, "columnGrid", "[min, max]")
+		s.engineering.column_grid_min = grid.x
+		s.engineering.column_grid_max = grid.y
+		if !kit.within(grid.x, 2.0, 12.0)||!kit.within(grid.y, 2.0, 16.0)||grid.y<grid.x { kit.say(r, o.path+".columnGrid: expected 2..16 with max >= min") }
+	}
+	s.engineering.beam_span_ratio = kit.size(r, o, "beamSpanRatio", s.engineering.beam_span_ratio)
+	s.engineering.truss_span_ratio = kit.size(r, o, "trussSpanRatio", s.engineering.truss_span_ratio)
+	s.engineering.column_base_size = kit.size(r, o, "columnBaseSize", s.engineering.column_base_size)
+	s.engineering.cantilever_step = kit.size(r, o, "cantileverStep", s.engineering.cantilever_step)
+	s.engineering.scrap_irregularity = kit.size(r, o, "scrapIrregularity", s.engineering.scrap_irregularity)
+	s.engineering.spider_glazing = kit.flag(r, o, "spiderGlazing", s.engineering.spider_glazing)
+	s.engineering.corrugated_cladding = kit.flag(r, o, "corrugatedCladding", s.engineering.corrugated_cladding)
+	s.engineering.cross_bracing = kit.flag(r, o, "crossBracing", s.engineering.cross_bracing)
+	s.engineering.exposed_trusses = kit.flag(r, o, "exposedTrusses", s.engineering.exposed_trusses)
+	s.engineering.diagrid_facade = kit.flag(r, o, "diagridFacade", s.engineering.diagrid_facade)
+	s.engineering.rooftop_billboard = kit.flag(r, o, "rooftopBillboard", s.engineering.rooftop_billboard)
+	s.engineering.frame_material = kit.material(r, o, "frameMaterial")
+	s.engineering.secondary_material = kit.material(r, o, "secondaryMaterial")
+	s.engineering.cladding_material = kit.material(r, o, "claddingMaterial")
+	let b = s.engineering
+	if !(kit.within(b.beam_span_ratio, 5.0, 22.0)&&kit.within(b.truss_span_ratio, 5.0, 18.0)&&kit.within(b.column_base_size, 0.16, 1.2)&&kit.within(b.cantilever_step, 0.0, 1.5)&&kit.within(b.scrap_irregularity, 0.0, 1.0)) { kit.say(r, o.path+": engineering parameters outside supported bounds") }
+}
+
+fn _facade(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "facade") { return }
+	let o = kit.below(r, j, "facade", ["groundMaterial","upperMaterial","corbelMaterial","jetty","timberFrame","timberMaterial","timberWidth","timberDepth","timberBraces","timberOnGround","quoins","quoinMaterial","quoinWidth","quoinHeight","quoinDepth","quoinsUpper","pilasters","pilasterMaterial","pilasterWidth","pilasterDepth","corniceMaterial","corniceHeight","corniceOut","buttresses","buttressMaterial","buttressWidth","buttressOut"])
+	s.facade.ground_material = kit.material(r, o, "groundMaterial")
+	s.facade.upper_material = kit.material(r, o, "upperMaterial")
+	s.facade.corbel_material = kit.material(r, o, "corbelMaterial")
+	s.facade.jetty = kit.size(r, o, "jetty", s.facade.jetty)
+	s.facade.timber_frame = kit.flag(r, o, "timberFrame", s.facade.timber_frame)
+	s.facade.timber_material = kit.material(r, o, "timberMaterial")
+	s.facade.timber_width = kit.size(r, o, "timberWidth", s.facade.timber_width)
+	s.facade.timber_depth = kit.size(r, o, "timberDepth", s.facade.timber_depth)
+	s.facade.timber_braces = kit.flag(r, o, "timberBraces", s.facade.timber_braces)
+	s.facade.timber_on_ground = kit.flag(r, o, "timberOnGround", s.facade.timber_on_ground)
+	s.facade.quoins = kit.flag(r, o, "quoins", s.facade.quoins)
+	s.facade.quoin_material = kit.material(r, o, "quoinMaterial")
+	s.facade.quoin_width = kit.size(r, o, "quoinWidth", s.facade.quoin_width)
+	s.facade.quoin_height = kit.size(r, o, "quoinHeight", s.facade.quoin_height)
+	s.facade.quoin_depth = kit.size(r, o, "quoinDepth", s.facade.quoin_depth)
+	s.facade.quoins_upper = kit.flag(r, o, "quoinsUpper", s.facade.quoins_upper)
+	s.facade.pilasters = kit.flag(r, o, "pilasters", s.facade.pilasters)
+	s.facade.pilaster_material = kit.material(r, o, "pilasterMaterial")
+	s.facade.pilaster_width = kit.size(r, o, "pilasterWidth", s.facade.pilaster_width)
+	s.facade.pilaster_depth = kit.size(r, o, "pilasterDepth", s.facade.pilaster_depth)
+	s.facade.cornice_material = kit.material(r, o, "corniceMaterial")
+	s.facade.cornice_height = kit.size(r, o, "corniceHeight", s.facade.cornice_height)
+	s.facade.cornice_out = kit.size(r, o, "corniceOut", s.facade.cornice_out)
+	s.facade.buttresses = kit.flag(r, o, "buttresses", s.facade.buttresses)
+	s.facade.buttress_material = kit.material(r, o, "buttressMaterial")
+	s.facade.buttress_width = kit.size(r, o, "buttressWidth", s.facade.buttress_width)
+	s.facade.buttress_out = kit.size(r, o, "buttressOut", s.facade.buttress_out)
+	let b = s.facade
+	if !(kit.within(b.jetty, 0.0, 0.6)&&kit.within(b.timber_width, 0.06, 0.5)&&kit.within(b.timber_depth, 0.01, 0.25)&&kit.within(b.quoin_width, 0.15, 1.4)&&kit.within(b.quoin_height, 0.12, 0.9)&&kit.within(b.quoin_depth, 0.01, 0.25)&&kit.within(b.pilaster_width, 0.08, 0.8)&&kit.within(b.pilaster_depth, 0.02, 0.45)&&kit.within(b.cornice_height, 0.05, 0.6)&&kit.within(b.cornice_out, 0.02, 0.6)&&kit.within(b.buttress_width, 0.2, 1.4)&&kit.within(b.buttress_out, 0.2, 1.8)) { kit.say(r, o.path+": facade parameters outside supported bounds") }
+}
+
+fn _roof_style(r: kit.Reader, j: kit.Place, s: house_kit.BuildingStyle) {
+	if !kit.has(j, "roofStyle") { return }
+	let o = kit.below(r, j, "roofStyle", ["eaveOverhang","gableOverhang","thickness","trimMaterial","gableMaterial","bargeboard","ridgeBeam","rafterTails","gableTimber","chimney","chimneyMaterial","dormers","parapet","parapetHeight","parapetMaterial","copingMaterial","battlements"])
+	s.roof_style.eave_overhang = kit.size(r, o, "eaveOverhang", s.roof_style.eave_overhang)
+	s.roof_style.gable_overhang = kit.size(r, o, "gableOverhang", s.roof_style.gable_overhang)
+	s.roof_style.thickness = kit.size(r, o, "thickness", s.roof_style.thickness)
+	s.roof_style.trim_material = kit.material(r, o, "trimMaterial")
+	s.roof_style.gable_material = kit.material(r, o, "gableMaterial")
+	s.roof_style.chimney_material = kit.material(r, o, "chimneyMaterial")
+	s.roof_style.parapet_material = kit.material(r, o, "parapetMaterial")
+	s.roof_style.coping_material = kit.material(r, o, "copingMaterial")
+	s.roof_style.bargeboard = kit.flag(r, o, "bargeboard", s.roof_style.bargeboard)
+	s.roof_style.ridge_beam = kit.flag(r, o, "ridgeBeam", s.roof_style.ridge_beam)
+	s.roof_style.rafter_tails = kit.flag(r, o, "rafterTails", s.roof_style.rafter_tails)
+	s.roof_style.gable_timber = kit.flag(r, o, "gableTimber", s.roof_style.gable_timber)
+	s.roof_style.chimney = kit.flag(r, o, "chimney", s.roof_style.chimney)
+	s.roof_style.dormers = kit.flag(r, o, "dormers", s.roof_style.dormers)
+	s.roof_style.parapet = kit.flag(r, o, "parapet", s.roof_style.parapet)
+	s.roof_style.parapet_height = kit.size(r, o, "parapetHeight", s.roof_style.parapet_height)
+	s.roof_style.battlements = kit.flag(r, o, "battlements", s.roof_style.battlements)
+	let b = s.roof_style
+	if !(kit.within(b.eave_overhang, 0.0, 1.4)&&kit.within(b.gable_overhang, 0.0, 1.2)&&kit.within(b.thickness, 0.06, 0.6)&&kit.within(b.parapet_height, 0.15, 2.0)) { kit.say(r, o.path+": roofStyle parameters outside supported bounds") }
+}

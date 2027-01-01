@@ -19,7 +19,7 @@
 // - Gradients are explicit: callers rotate the continuous UV gradients
 //   (never derivatives of the per-site coordinates, which jump at edges).
 // - Tangent-space normal XY sampled at a site is rotated back with
-//   stochasticTileNormalXY; only XY of the blend is scaled by the gain.
+//   the opposite turn; only XY of the blend is scaled by the gain.
 // - Deterministic: integer hash of (site, seed); no time, no camera seed.
 // Cost: 3 taps per channel (the legacy detile uses 4) plus one coarsest-mip
 // read per channel for the mean.
@@ -90,82 +90,3 @@ inline StochasticTileChart stochasticTileChart(std::array<int32_t,2> originSite,
 }
 
 } // namespace nemi::render
-
-// Shader text (string literals, so they concatenate with other literal
-// shader blocks). Same arithmetic as the C++ reference above.
-#define NEMI_STOCHASTIC_TILE_GLSL R"GLSL(
-struct AvStochasticChart { vec2 uv[3]; uvec3 turn; vec3 weight; float gain; };
-uint avStochasticHash(ivec2 site,uint seed) {
-    uint v=uint(site.x)*0x9e3779b9u^uint(site.y)*0x85ebca6bu^seed*0xc2b2ae35u;
-    v^=v>>16u;v*=0x7feb352du;v^=v>>15u;v*=0x846ca68bu;return v^(v>>16u);
-}
-vec2 avStochasticTurn(vec2 p,uint turn) {
-    return turn==1u?vec2(-p.y,p.x):(turn==2u?-p:(turn==3u?vec2(p.y,-p.x):p));
-}
-vec2 avStochasticNormalXY(vec2 xy,uint turn) {return avStochasticTurn(xy,(4u-turn)&3u);}
-// "patch" is a reserved word in GLSL ES 3.00 and a keyword in GLSL 4.50
-// (WebGL2, Android GLES and the Vulkan translator reject the whole program),
-// so the parameter is patchCell; the MSL twin keeps the same text.
-ivec2 avStochasticPatchOrigin(ivec2 patchCell) {return ivec2(7*patchCell.x-4*patchCell.y,8*patchCell.y);}
-AvStochasticChart avStochasticChart(ivec2 originSite,vec2 uv,float footprint,uint seed) {
-    AvStochasticChart c;
-    vec2 grid=vec2(1.75*uv.x-uv.y,2.0*uv.y);
-    vec2 cell=floor(grid);vec2 f=grid-cell;
-    bool upper=f.x+f.y>1.0;
-    ivec2 corner=ivec2(cell)+(upper?ivec2(1):ivec2(0));
-    int stepSign=upper?-1:1;
-    if(upper)f=1.0-f;
-    vec3 w=max(vec3(1.0-f.x-f.y,f.x,f.y),vec3(0.0));w*=w;
-    w/=max(dot(w,vec3(1.0)),1e-6);
-    c.weight=w;
-    float g=inversesqrt(max(dot(w,w),1.0/3.0));
-    c.gain=mix(g,1.0,smoothstep(0.03125,0.125,footprint));
-    for(int i=0;i<3;++i) {
-        ivec2 site=corner+(i==1?ivec2(stepSign,0):(i==2?ivec2(0,stepSign):ivec2(0)));
-        uint h=avStochasticHash(originSite+site,seed);
-        uint turn=h>>30u;
-        vec2 siteUv=vec2((float(site.x)+0.5*float(site.y))/1.75,0.5*float(site.y));
-        c.uv[i]=avStochasticTurn(uv-siteUv,turn)+vec2(float(h&32767u),float((h>>15u)&32767u))/32768.0;
-        c.turn[i]=turn;
-    }
-    return c;
-}
-vec4 avStochasticResolve(AvStochasticChart c,vec4 blended,vec4 mean) {return mean+(blended-mean)*c.gain;}
-)GLSL"
-
-#define NEMI_STOCHASTIC_TILE_MSL R"MSL(
-struct AvStochasticChart { float2 uv[3]; uint3 turn; float3 weight; float gain; };
-static uint avStochasticHash(int2 site,uint seed) {
-    uint v=uint(site.x)*0x9e3779b9u^uint(site.y)*0x85ebca6bu^seed*0xc2b2ae35u;
-    v^=v>>16u;v*=0x7feb352du;v^=v>>15u;v*=0x846ca68bu;return v^(v>>16u);
-}
-static float2 avStochasticTurn(float2 p,uint turn) {
-    return turn==1u?float2(-p.y,p.x):(turn==2u?-p:(turn==3u?float2(p.y,-p.x):p));
-}
-static float2 avStochasticNormalXY(float2 xy,uint turn) {return avStochasticTurn(xy,(4u-turn)&3u);}
-static int2 avStochasticPatchOrigin(int2 patchCell) {return int2(7*patchCell.x-4*patchCell.y,8*patchCell.y);}
-static AvStochasticChart avStochasticChart(int2 originSite,float2 uv,float footprint,uint seed) {
-    AvStochasticChart c;
-    float2 grid=float2(1.75*uv.x-uv.y,2.0*uv.y);
-    float2 cell=floor(grid);float2 f=grid-cell;
-    bool upper=f.x+f.y>1.0;
-    int2 corner=int2(cell)+(upper?int2(1):int2(0));
-    int stepSign=upper?-1:1;
-    if(upper)f=1.0-f;
-    float3 w=max(float3(1.0-f.x-f.y,f.x,f.y),float3(0.0));w*=w;
-    w/=max(dot(w,float3(1.0)),1e-6);
-    c.weight=w;
-    float g=rsqrt(max(dot(w,w),1.0/3.0));
-    c.gain=mix(g,1.0,smoothstep(0.03125,0.125,footprint));
-    for(int i=0;i<3;++i) {
-        int2 site=corner+(i==1?int2(stepSign,0):(i==2?int2(0,stepSign):int2(0)));
-        uint h=avStochasticHash(originSite+site,seed);
-        uint turn=h>>30u;
-        float2 siteUv=float2((float(site.x)+0.5*float(site.y))/1.75,0.5*float(site.y));
-        c.uv[i]=avStochasticTurn(uv-siteUv,turn)+float2(float(h&32767u),float((h>>15u)&32767u))/32768.0;
-        c.turn[i]=turn;
-    }
-    return c;
-}
-static float4 avStochasticResolve(AvStochasticChart c,float4 blended,float4 mean) {return mean+(blended-mean)*c.gain;}
-)MSL"

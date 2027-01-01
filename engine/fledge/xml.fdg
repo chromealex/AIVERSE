@@ -1,0 +1,306 @@
+// Reads XML of asset files: elements, attributes, text, CDATA, the five names and numbers of characters behind &. Comments, <?...?> and
+// <!DOCTYPE> are left out, and what stands before : in names. Depth and texts are limited, so a bad file only gives an error with its line.
+
+struct Element {
+	name: str
+	number: int // in the order of the file, from 0
+	keys: [str] // of the attributes
+	values: [str]
+	text: str // directly in this element, all pieces
+	children: [Element]
+	from, to: int // what is between the tags, as places in the text
+}
+
+struct _Reader {
+	s: str
+	at: int
+	elements: int
+}
+
+const _MOST_DEPTH = 256
+
+fn attribute(e: Element, key: str) -> str? {
+	for i in 0..len(e.keys) { if e.keys[i]==key { return e.values[i] } }
+	return none
+}
+
+// The value of the attribute, or `other` without it.
+fn value(e: Element, key, other: str) -> str {
+	return attribute(e, key)??other
+}
+
+fn child(e: Element, name: str) -> Element? {
+	for c in e.children { if c.name==name { return c } }
+	return none
+}
+
+fn all(e: Element, name: str) -> [Element] {
+	return filter(e.children, c => c.name==name)
+}
+
+// The first with that name anywhere below, in the order of the file.
+fn below(e: Element, name: str) -> Element? {
+	for c in e.children {
+		if c.name==name { return c }
+		if let found = below(c, name) { return found }
+	}
+	return none
+}
+
+fn _error(r: _Reader, what: str) -> str {
+	var line = 1
+	for i in 0..min(r.at, len(r.s)) { if r.s[i]=='\n' { line++ } }
+	return $"XML: {what} at line {line}"
+}
+
+fn _is(r: _Reader, what: str) -> bool {
+	if len(r.s)-r.at<len(what) { return false }
+	for i in 0..len(what) { if r.s[r.at+i]!=what[i] { return false } }
+	return true
+}
+
+// The place of `what` from the place of the reader on, or -1.
+fn _ahead(r: _Reader, what: str) -> int {
+	for i in r.at..len(r.s)-len(what)+1 {
+		var k = 0
+		while k<len(what)&&r.s[i+k]==what[k] { k++ }
+		if k==len(what) { return i }
+	}
+	return -1
+}
+
+fn _behind(r: _Reader, opening: int, what: str) -> ! {
+	r.at += opening
+	let i = _ahead(r, what)
+	if i<0 { fail(_error(r, $"unterminated '{what}'")) }
+	r.at = i+len(what)
+}
+
+fn _space(c: int) -> bool {
+	return c==' '||c=='\t'||c=='\n'||c=='\r'
+}
+
+fn _skip(r: _Reader) {
+	while r.at<len(r.s)&&_space(r.s[r.at]) { r.at++ }
+}
+
+fn _between(r: _Reader) -> ! {
+	while true {
+		_skip(r)
+		if _is(r, "<!--") {
+			_behind(r, 4, "-->")?
+		} else if _is(r, "<?") {
+			_behind(r, 2, "?>")?
+		} else if _is(r, "<!DOCTYPE")||_is(r, "<!doctype") {
+			_doctype(r)?
+		} else if r.at==0&&len(r.s)>=3&&r.s[0]==0xef&&r.s[1]==0xbb&&r.s[2]==0xbf {
+			r.at = 3
+		} else {
+			return
+		}
+	}
+}
+
+fn _doctype(r: _Reader) -> ! {
+	var depth = 0
+	while r.at<len(r.s) {
+		let c = r.s[r.at]
+		r.at++
+		if c=='[' { depth++ }
+		if c==']' { depth-- }
+		if c=='>'&&depth<=0 { return }
+	}
+	fail(_error(r, "unterminated DOCTYPE"))
+}
+
+fn _name(r: _Reader) -> str! {
+	let from = r.at
+	while r.at<len(r.s) {
+		let c = r.s[r.at]
+		if _space(c)||c=='>'||c=='/'||c=='='||c=='<' { break }
+		r.at++
+	}
+	if r.at==from { fail(_error(r, "expected a name")) }
+	return r.s[from..r.at]
+}
+
+fn _local(name: str) -> str {
+	let i = find(name, ":")
+	return i<0 ? name : name[i+1..]
+}
+
+// UTF-8 of any number, also of halves of pairs.
+fn _letter(code: int) -> str {
+	if code<0x80 { return chr(code) }
+	if code<0x800 { return chr(0xc0|code>>6)+chr(0x80|code&63) }
+	if code<0x10000 { return chr(0xe0|code>>12)+chr(0x80|code>>6&63)+chr(0x80|code&63) }
+	return chr(0xf0|code>>18)+chr(0x80|code>>12&63)+chr(0x80|code>>6&63)+chr(0x80|code&63)
+}
+
+fn _number(s: str) -> int {
+	let hex = len(s)>1&&(s[1]=='x'||s[1]=='X')
+	var code = 0
+	for i in (hex ? 2 : 1)..len(s) {
+		let c = s[i]
+		let digit = c>='0'&&c<='9' ? c-'0' : hex&&c>='a'&&c<='f' ? c-'a'+10 : hex&&c>='A'&&c<='F' ? c-'A'+10 : -1
+		if digit<0 { return 0xfffd }
+		code = code*(hex ? 16 : 10)+digit
+		if code>0x10ffff { return 0xfffd }
+	}
+	return code
+}
+
+// The letter for what stands between & and ;.
+fn _entity(s: str) -> str? {
+	return match s {
+		"lt" => "<"
+		"gt" => ">"
+		"amp" => "&"
+		"quot" => "\""
+		"apos" => "'"
+		_ => s!=""&&s[0]=='#' ? _letter(_number(s)) : none
+	}
+}
+
+fn _plain(s: str) -> str {
+	if !contains(s, "&") { return s }
+	let parts: [str] = []
+	var from = 0
+	var i = 0
+	while i<len(s) {
+		if s[i]!='&' {
+			i++
+			continue
+		}
+		var end = i+1
+		while end<len(s)&&end-i<=12&&s[end]!=';' { end++ }
+		if end<len(s)&&end-i<=12 {
+			if let letter = _entity(s[i+1..end]) {
+				push(parts, s[from..i])
+				push(parts, letter)
+				from = end+1
+				i = end
+			}
+		}
+		i++
+	}
+	push(parts, s[from..])
+	return join(parts, "")
+}
+
+fn _attributes(r: _Reader, e: Element, raw: str) -> bool! {
+	while true {
+		_skip(r)
+		if r.at>=len(r.s) { fail(_error(r, $"unterminated tag <{raw}>")) }
+		if r.s[r.at]=='/' {
+			if r.at+1>=len(r.s)||r.s[r.at+1]!='>' { fail(_error(r, "expected '/>'")) }
+			r.at += 2
+			return false
+		}
+		if r.s[r.at]=='>' {
+			r.at++
+			return true
+		}
+		let key = _name(r)?
+		_skip(r)
+		if r.at>=len(r.s)||r.s[r.at]!='=' { fail(_error(r, $"attribute '{key}' without a value")) }
+		r.at++
+		_skip(r)
+		if r.at>=len(r.s)||r.s[r.at]!='"'&&r.s[r.at]!='\'' { fail(_error(r, $"attribute '{key}' value is not quoted")) }
+		let quote = r.s[r.at]
+		r.at++
+		var end = r.at
+		while end<len(r.s)&&r.s[end]!=quote { end++ }
+		if end>=len(r.s) { fail(_error(r, "unterminated attribute value")) }
+		push(e.keys, _local(key))
+		push(e.values, _plain(r.s[r.at..end]))
+		r.at = end+1
+	}
+	return false
+}
+
+fn _element(r: _Reader, depth: int) -> Element! {
+	if depth>_MOST_DEPTH { fail(_error(r, "elements nested too deep")) }
+	r.at++
+	let raw = _name(r)?
+	let e = Element { name: _local(raw), number: r.elements, keys: [], values: [], text: "", children: [], from: 0, to: 0 }
+	r.elements++
+	if !_attributes(r, e, raw)? { return e }
+	e.from = r.at
+	let texts: [str] = []
+	while true {
+		if r.at>=len(r.s) { fail(_error(r, $"element <{raw}> is not closed")) }
+		if r.s[r.at]!='<' {
+			let from = r.at
+			while r.at<len(r.s)&&r.s[r.at]!='<' { r.at++ }
+			push(texts, _plain(r.s[from..r.at]))
+		} else if _is(r, "</") {
+			e.to = r.at
+			r.at += 2
+			let close = _name(r)?
+			_skip(r)
+			if r.at>=len(r.s)||r.s[r.at]!='>' { fail(_error(r, $"bad closing tag </{close}>")) }
+			r.at++
+			if close!=raw { fail(_error(r, $"closing tag </{close}> does not match <{raw}>")) }
+			e.text = join(texts, "")
+			return e
+		} else if _is(r, "<!--") {
+			_behind(r, 4, "-->")?
+		} else if _is(r, "<![CDATA[") {
+			r.at += 9
+			let end = _ahead(r, "]]>")
+			if end<0 { fail(_error(r, "unterminated CDATA")) }
+			push(texts, r.s[r.at..end])
+			r.at = end+3
+		} else if _is(r, "<?") {
+			_behind(r, 2, "?>")?
+		} else {
+			push(e.children, _element(r, depth+1)?)
+		}
+	}
+	return e
+}
+
+fn read(s: str) -> Element! {
+	let r = _Reader { s: s, at: 0, elements: 0 }
+	_between(r)?
+	if r.at>=len(s) { fail(_error(r, "no root element")) }
+	if s[r.at]!='<' { fail(_error(r, "text outside the root element")) }
+	let root = _element(r, 0)?
+	_between(r)?
+	if r.at<len(s) { fail(_error(r, s[r.at]!='<' ? "text outside the root element" : "more than one root element")) }
+	return root
+}
+
+// UTF-8 of a file that may be UTF-16; what has no mark of that at its start stays as it is.
+fn utf8(s: str) -> str {
+	if len(s)<2||!(s[0]==0xff&&s[1]==0xfe||s[0]==0xfe&&s[1]==0xff) { return s }
+	let low = s[0]==0xff ? 0 : 1 // where the lower byte is
+	let parts: [str] = []
+	var i = 2
+	while i+1<len(s) {
+		var code = s[i+low]|s[i+1-low]<<8
+		if code>=0xd800&&code<0xdc00&&i+3<len(s) {
+			let second = s[i+2+low]|s[i+3-low]<<8
+			if second>=0xdc00&&second<0xe000 {
+				code = 0x10000+((code-0xd800)<<10)+second-0xdc00
+				i += 2
+			}
+		}
+		push(parts, _letter(code))
+		i += 2
+	}
+	return join(parts, "")
+}
+
+test "elements, texts and errors" {
+	if let e = read("<?xml?><!DOCTYPE a [<!x>]><n:a k='1&amp;&#x41;' n:z=\"2\">t&lt;<!-- c --><b/><![CDATA[<&]]><c><b i='3'/></c>&bad;</n:a> ") {
+		assert e.name=="a"&&value(e, "k", "")=="1&A"&&value(e, "z", "")=="2"&&value(e, "q", "-")=="-"&&e.text=="t<<&&bad;"
+		assert len(e.children)==2&&len(all(e, "b"))==1
+		if let c = child(e, "c") { if let b = below(c, "b") { assert value(b, "i", "")=="3"&&b.number==3 } }
+	} else {
+		assert false
+	}
+	if let e = read("<a>\n<b></a>") { assert false } else m { assert m=="XML: closing tag </a> does not match <b> at line 2" }
+	assert utf8("\0")=="\0"&&utf8(chr(255)+chr(254)+"a\0")=="a"
+}

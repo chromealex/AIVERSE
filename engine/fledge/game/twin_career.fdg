@@ -1,0 +1,59 @@
+// CareerApi.cpp simulation table. Only copy script-visible results.
+// The ECS career owner handles joining, points, perks, saving and hashing.
+// Serial Lua argument conversion and table allocation are SIMD/GPU-TWIN exempt.
+use game/career
+use game/game
+use game/twin_tick as vm
+use game/twin_units as units
+
+fn _list(h:vm.Hook,g:game.Game) -> vm.Value! {
+	let list=vm._record(h,{})
+	if let rules=career.career_rules(g) {
+		for item in rules.careers {
+			vm._spend(h)?
+			let ranks=vm._record(h,{})
+			for rank in item.ranks {
+				vm._spend(h)?
+				let perks=vm._record(h,{})
+				for key in rank.perks {
+					vm._spend(h)?
+					units.append(h,perks,vm._text(key))
+				}
+				units.append(h,ranks,vm._record(h,{"name":vm._text(rank.name),"points":vm._fx(rank.points),"perks":perks}))
+			}
+			units.append(h,list,vm._record(h,{"id":vm._text(item.id),"name":vm._text(item.name),
+				"open":vm._bool(item.open),"office":vm._text(item.office),"ranks":ranks}))
+		}
+	}
+	return list
+}
+
+fn call(h:vm.Hook,g:game.Game,name:str,args:[vm.Value]) -> vm.Value! {
+	let rules=career.career_rules(g)
+	if name=="career.active" { return vm._bool(rules!=none) }
+	if name=="career.list" { return _list(h,g)? }
+	if name!="career.has_perk"&&rules==none { fail("the game has no careers (rules \"careers\")") }
+	let slot=int(min(max(vm._lookup_index("player",vm._at(args,0))?,0),255))
+	let id=vm._at(args,1)
+	let key=id.kind==vm.STRING ? split(id.text,"\0")[0] : ""
+	if name=="career.has_perk" {
+		return vm._bool(id.kind==vm.STRING&&career.career_has_perk(g,slot,key))
+	}
+	let index=id.kind==vm.STRING ? career.career_index(g,key) : -1
+	if index<0 { fail("career: unknown career") }
+	if name=="career.join" { return vm._bool(career.career_join(g,slot,index)) }
+	if name=="career.leave" { return vm._bool(career.career_leave(g,slot,index)) }
+	if name=="career.add" { return vm._number(career.career_add(g,slot,index,vm._coord(args,2,"points")?)) }
+	if name!="career.status" { fail("unknown career query") }
+	let rank=career.career_rank(g,slot,index)
+	if rank<0 { return vm._nil() }
+	if let r=rules {
+		if let progress=career.progress_mut(g,slot,index) {
+			let ranks=r.careers[index].ranks
+			let fields={"points":vm._fx(progress.points),"rank":vm._number(rank+1),"rank_name":vm._text(ranks[rank].name)}
+			if rank+1<len(ranks) { fields["next_points"]=vm._fx(ranks[rank+1].points) }
+			return vm._record(h,fields)
+		}
+	}
+	return vm._nil()
+}

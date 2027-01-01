@@ -12,6 +12,7 @@
 //   exchanges (energy conserved up to the outdoor boundary and devices), clamped for stability.
 // Integer milli units; ascending ids; record kinds 211 (FluidState) and 212 (HeatState).
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/mechanics/fledge/Life.h"
 namespace nemi::lib::mechanics {
 enum class FluidNodeKind:uint8_t {Source,Sink,Tank,Junction};
 struct FluidNode {int64_t id=0;FluidNodeKind kind=FluidNodeKind::Junction;int64_t head=0,maxOutput=0,demand=0,capacity=0,elevation=0;};   // pressures/volumes in milli
@@ -19,11 +20,35 @@ struct FluidPipe {int64_t id=0,a=0,b=0;int64_t conductanceMilli=1000,maxFlow=100
 struct FluidNetwork {std::map<int64_t,FluidNode> nodes;std::map<int64_t,FluidPipe> pipes;uint32_t sweeps=16;};
 struct FluidState {std::map<int64_t,int64_t> tankLevel,pressure;std::map<int64_t,bool> valves;uint32_t lastTick=0;bool initialized=false;};   // valves override pipe.open
 struct FluidReport {std::map<int64_t,int64_t> flow,delivered,shortfall,spilled,pressure;};
-inline bool valid(const FluidNetwork& n){
-    if(n.sweeps==0||n.sweeps>256||n.nodes.size()>kPolicyMaxObjects||n.pipes.size()>kPolicyMaxObjects)return false;
-    for(auto& [id,x]:n.nodes)if(id!=x.id||id<=0||uint8_t(x.kind)>3||x.maxOutput<0||x.demand<0||x.capacity<0||(x.kind==FluidNodeKind::Tank&&x.capacity==0))return false;
-    for(auto& [id,p]:n.pipes)if(id!=p.id||id<=0||p.a==p.b||!n.nodes.contains(p.a)||!n.nodes.contains(p.b)||p.conductanceMilli<0||p.maxFlow<0)return false;
+namespace detail_utility {
+// Rows of ids that rise, for looking them up: mostly they count from 1.
+inline int64_t rowOf(std::span<const int64_t> rows,std::size_t step,int64_t id){
+    const std::size_t many=rows.size()/step;if(id>0&&std::size_t(id)<=many&&rows[step*(std::size_t(id)-1)]==id)return id-1;
+    std::size_t low=0,high=many;while(low<high){const auto middle=(low+high)/2;if(rows[step*middle]<id)low=middle+1;else high=middle;}
+    return low<many&&rows[step*low]==id?int64_t(low):-1;
+}
+// Nodes and pipes as pipes.fdg takes them; `ids` are those of the nodes.
+inline bool rows(const FluidNetwork& n,const FluidState* s,fledge::LifeRow& ids,fledge::LifeRow& nodes,fledge::LifeRow& pipes){
+    if(n.nodes.size()>kPolicyMaxObjects||n.pipes.size()>kPolicyMaxObjects)return false;
+    for(const auto& [id,x]:n.nodes){
+        if(id!=x.id||id<=0)return false;
+        int64_t level=0,pressure=0,had=0;
+        if(s&&x.kind==FluidNodeKind::Tank){if(auto it=s->tankLevel.find(id);it!=s->tankLevel.end())level=it->second;}
+        else if(s&&x.kind==FluidNodeKind::Junction)if(auto it=s->pressure.find(id);it!=s->pressure.end()){pressure=it->second;had=1;}
+        ids.push_back(id);nodes.insert(nodes.end(),{int64_t(x.kind),x.head,x.maxOutput,x.demand,x.capacity,x.elevation,level,pressure,had});
+    }
+    for(const auto& [id,p]:n.pipes){
+        if(id!=p.id||id<=0)return false;
+        bool open=p.open;if(s)if(auto v=s->valves.find(id);v!=s->valves.end())open=v->second;
+        pipes.insert(pipes.end(),{rowOf(ids,1,p.a),rowOf(ids,1,p.b),p.conductanceMilli,p.maxFlow,p.pumpHead,int64_t(open),0});
+    }
     return true;
+}
+}
+// The rules are in engine/fledge/pipes.fdg.
+inline bool valid(const FluidNetwork& n){
+    fledge::LifeRoom room;auto &ids=room.row(),&nodes=room.row(),&pipes=room.row();
+    return detail_utility::rows(n,nullptr,ids,nodes,pipes)&&fledge::soundPipes(n.sweeps,nodes,pipes);
 }
 inline int64_t nodePressure(const FluidNetwork& n,const FluidState& s,const FluidNode& x){
     switch(x.kind){case FluidNodeKind::Source:return x.head+x.elevation;
@@ -32,34 +57,33 @@ inline int64_t nodePressure(const FluidNetwork& n,const FluidState& s,const Flui
     (void)n;
 }
 inline std::optional<FluidReport> stepFluid(const FluidNetwork& n,FluidState& state,uint32_t tick){
-    if(!valid(n)||!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;
-    for(auto& [id,l]:state.tankLevel){auto it=n.nodes.find(id);if(it==n.nodes.end()||it->second.kind!=FluidNodeKind::Tank||l<0||l>it->second.capacity)return std::nullopt;}
-    auto s=state;s.initialized=true;s.lastTick=tick;FluidReport r;
-    auto open=[&](const FluidPipe& p){auto v=s.valves.find(p.id);return v==s.valves.end()?p.open:v->second;};
-    std::map<int64_t,std::vector<const FluidPipe*>> adj;for(auto& [id,p]:n.pipes)if(open(p)){adj[p.a].push_back(&p);adj[p.b].push_back(&p);}
-    for(uint32_t k=0;k<n.sweeps;++k)for(auto& [id,x]:n.nodes)if(x.kind==FluidNodeKind::Junction){int64_t num=0,den=0;
-        for(auto* p:adj[id]){auto other=p->a==id?p->b:p->a;auto po=nodePressure(n,s,n.nodes.at(other))+(p->a==id?-p->pumpHead:p->pumpHead);num+=po*p->conductanceMilli;den+=p->conductanceMilli;}
-        s.pressure[id]=den?num/den:x.elevation;}
-    // Desired flows a -> b.
-    std::map<int64_t,int64_t> want;
-    for(auto& [id,p]:n.pipes){if(!open(p)){r.flow[id]=0;continue;}auto pa=nodePressure(n,s,n.nodes.at(p.a)),pb=nodePressure(n,s,n.nodes.at(p.b));
-        auto f=std::clamp<int64_t>((pa+p.pumpHead-pb)*p.conductanceMilli/1000,-p.maxFlow,p.maxFlow);want[id]=f;}
-    // Supply limits: scale outflows of sources/tanks that cannot provide them (deterministic, in id order, one pass).
-    std::map<int64_t,int64_t> outflow;for(auto& [id,f]:want){auto& p=n.pipes.at(id);if(f>0)outflow[p.a]+=f;else if(f<0)outflow[p.b]-=f;}
-    std::map<int64_t,std::pair<int64_t,int64_t>> scale;   // node -> (num, den)
-    for(auto& [node,out]:outflow){auto& x=n.nodes.at(node);int64_t avail=out;
-        if(x.kind==FluidNodeKind::Source)avail=x.maxOutput;else if(x.kind==FluidNodeKind::Tank)avail=s.tankLevel[node];else if(x.kind==FluidNodeKind::Sink)avail=0;
-        if(x.kind!=FluidNodeKind::Junction&&avail<out)scale[node]={avail,out};}
-    for(auto& [id,f]:want){auto& p=n.pipes.at(id);auto from=f>=0?p.a:p.b;if(auto it=scale.find(from);it!=scale.end())f=f*it->second.first/it->second.second;r.flow[id]=f;}
-    // Apply with conservation.
-    std::map<int64_t,int64_t> net;for(auto& [id,f]:r.flow){auto& p=n.pipes.at(id);net[p.b]+=f;net[p.a]-=f;}
-    for(auto& [id,x]:n.nodes){auto in=net[id];
-        if(x.kind==FluidNodeKind::Tank){auto& lvl=s.tankLevel[id];lvl+=in;if(lvl>x.capacity){r.spilled[id]=lvl-x.capacity;lvl=x.capacity;}if(lvl<0)lvl=0;}
-        else if(x.kind==FluidNodeKind::Sink){auto got=std::clamp<int64_t>(in,0,x.demand);r.delivered[id]=got;r.shortfall[id]=x.demand-got;if(in>x.demand)r.spilled[id]=in-x.demand;}
-        else if(x.kind==FluidNodeKind::Junction&&in!=0)r.spilled[id]=in;               // junctions hold nothing: imbalance is reported
-        r.pressure[id]=nodePressure(n,s,x);}
-    std::erase_if(s.tankLevel,[](auto& e){return e.second==0;});
-    state=std::move(s);return r;
+    std::optional<FluidReport> out;
+    if(!policyTickOk(state.initialized,state.lastTick,tick))return out;
+    fledge::LifeRoom room;auto &ids=room.row(),&nodes=room.row(),&pipes=room.row(),&told=room.row();
+    if(!detail_utility::rows(n,&state,ids,nodes,pipes))return out;
+    for(const auto& [id,l]:state.tankLevel){(void)l;auto it=n.nodes.find(id);if(it==n.nodes.end()||it->second.kind!=FluidNodeKind::Tank)return out;}
+    if(!fledge::flowPipes(n.sweeps,nodes,pipes,told))return out;
+    auto& r=out.emplace();state.initialized=true;state.lastTick=tick;
+    const auto add=[](std::map<int64_t,int64_t>& to,int64_t id,int64_t v){to.emplace_hint(to.end(),id,v);};
+    const int64_t* p=pipes.data();for(const auto& [id,x]:n.pipes){(void)x;add(r.flow,id,p[6]);p+=7;}
+    const int64_t *x=nodes.data(),*t=told.data();
+    auto level=state.tankLevel.begin();auto pressure=state.pressure.begin();
+    for(const auto id:ids){
+        add(r.pressure,id,x[7]);if(t[2])add(r.spilled,id,t[2]);
+        if(x[0]==int64_t(FluidNodeKind::Sink)){add(r.delivered,id,t[0]);add(r.shortfall,id,t[1]);}
+        else if(x[0]==int64_t(FluidNodeKind::Tank)){
+            while(level!=state.tankLevel.end()&&level->first<id)++level;
+            const bool had=level!=state.tankLevel.end()&&level->first==id;
+            if(!x[6]){if(had)level=state.tankLevel.erase(level);}
+            else if(had)level->second=x[6];
+            else level=state.tankLevel.emplace_hint(level,id,x[6]);
+        }else if(x[0]==int64_t(FluidNodeKind::Junction)){
+            while(pressure!=state.pressure.end()&&pressure->first<id)++pressure;
+            if(pressure!=state.pressure.end()&&pressure->first==id)pressure->second=x[7];else pressure=state.pressure.emplace_hint(pressure,id,x[7]);
+        }
+        x+=9;t+=3;
+    }
+    return out;
 }
 inline void io(Archive& a,FluidState& s){a(s.tankLevel,s.pressure,s.valves,s.lastTick,s.initialized);}
 inline uint16_t stateKind(const FluidState&){return 211;}
@@ -72,23 +96,44 @@ struct HeatDevice {int64_t id=0,room=0;int64_t power=0;int64_t target=INT64_MIN;
 struct HeatNetwork {std::map<int64_t,HeatRoom> rooms;std::map<int64_t,HeatLink> links;std::map<int64_t,HeatDevice> devices;};
 struct HeatState {std::map<int64_t,int64_t> temperature;std::map<int64_t,bool> doorOpen;std::map<int64_t,bool> deviceOn;uint32_t lastTick=0;bool initialized=false;};
 struct HeatReport {std::map<int64_t,int64_t> temperature,deviceEnergy;int64_t outdoorExchange=0;};
-inline bool valid(const HeatNetwork& n){for(auto& [id,r]:n.rooms)if(id!=r.id||id<=0||r.capacity<=0)return false;
-    for(auto& [id,l]:n.links)if(id!=l.id||id<=0||!n.rooms.contains(l.a)||(l.b&&!n.rooms.contains(l.b))||l.a==l.b||l.conductance<0||l.openConductance<0)return false;
-    for(auto& [id,d]:n.devices)if(id!=d.id||id<=0||!n.rooms.contains(d.room))return false;return true;}
+namespace detail_utility {
+struct HeatRows {fledge::LifeRow &ids,&rooms,&walls,&devices;explicit HeatRows(fledge::LifeRoom& r):ids(r.row()),rooms(r.row()),walls(r.row()),devices(r.row()){}};
+inline bool rows(const HeatNetwork& n,const HeatState* s,int64_t outdoor,HeatRows& to){
+    for(const auto& [id,r]:n.rooms){
+        if(id!=r.id||id<=0)return false;
+        int64_t warm=outdoor;if(s)if(auto it=s->temperature.find(id);it!=s->temperature.end())warm=it->second;
+        to.ids.push_back(id);to.rooms.insert(to.rooms.end(),{r.capacity,warm});
+    }
+    for(const auto& [id,l]:n.links){
+        if(id!=l.id||id<=0)return false;
+        bool open=l.open;if(s&&!s->doorOpen.empty())if(auto it=s->doorOpen.find(id);it!=s->doorOpen.end())open=it->second;
+        const auto b=l.b?rowOf(to.ids,1,l.b):-1;
+        to.walls.insert(to.walls.end(),{rowOf(to.ids,1,l.a),l.b&&b<0?-2:b,l.conductance,l.openConductance,int64_t(open)});
+    }
+    for(const auto& [id,d]:n.devices){
+        if(id!=d.id||id<=0)return false;
+        bool on=true;if(s&&!s->deviceOn.empty())if(auto it=s->deviceOn.find(id);it!=s->deviceOn.end())on=it->second;
+        to.devices.insert(to.devices.end(),{rowOf(to.ids,1,d.room),d.power,int64_t(d.target!=INT64_MIN),d.target,int64_t(on),0});
+    }
+    return true;
+}
+}
+inline bool valid(const HeatNetwork& n){fledge::LifeRoom room;detail_utility::HeatRows h(room);return detail_utility::rows(n,nullptr,0,h)&&fledge::soundRooms(h.rooms,h.walls,h.devices);}
 inline std::optional<HeatReport> stepHeat(const HeatNetwork& n,HeatState& state,uint32_t tick,int64_t outdoorMilli){
-    if(!valid(n)||!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;HeatReport r;
-    auto T=[&](int64_t room){auto it=s.temperature.find(room);return it==s.temperature.end()?outdoorMilli:it->second;};
-    std::map<int64_t,int64_t> energy;
-    for(auto& [id,l]:n.links){auto open=s.doorOpen.contains(id)?s.doorOpen.at(id):l.open;auto k=open&&l.openConductance?l.openConductance:l.conductance;
-        auto ta=T(l.a),tb=l.b?T(l.b):outdoorMilli;
-        int64_t cap=l.b?std::min(n.rooms.at(l.a).capacity,n.rooms.at(l.b).capacity):n.rooms.at(l.a).capacity;
-        int64_t q=(tb-ta)*k/1000;int64_t limit=std::abs(tb-ta)*cap/4;q=std::clamp(q,-limit,limit);   // never overshoot equilibrium
-        energy[l.a]+=q;if(l.b)energy[l.b]-=q;else r.outdoorExchange-=q;}
-    for(auto& [id,d]:n.devices){bool on=s.deviceOn.contains(id)?s.deviceOn.at(id):true;if(!on)continue;auto t=T(d.room);
-        if(d.target!=INT64_MIN&&((d.power>0&&t>=d.target)||(d.power<0&&t<=d.target)))continue;energy[d.room]+=d.power;r.deviceEnergy[id]=d.power;}
-    for(auto& [id,room]:n.rooms){auto t=T(id)+energy[id]/room.capacity;s.temperature[id]=std::clamp<int64_t>(t,-273150,10000000);r.temperature[id]=s.temperature[id];}
-    state=std::move(s);return r;
+    std::optional<HeatReport> out;
+    if(!policyTickOk(state.initialized,state.lastTick,tick))return out;
+    fledge::LifeRoom room;detail_utility::HeatRows h(room);int64_t gone=0;
+    if(!detail_utility::rows(n,&state,outdoorMilli,h)||!fledge::warmRooms(h.rooms,h.walls,h.devices,outdoorMilli,gone))return out;
+    auto& r=out.emplace();r.outdoorExchange=gone;state.initialized=true;state.lastTick=tick;
+    const int64_t* d=h.devices.data();for(const auto& [id,x]:n.devices){(void)x;if(d[5])r.deviceEnergy.emplace_hint(r.deviceEnergy.end(),id,d[1]);d+=6;}
+    const int64_t* t=h.rooms.data()+1;auto it=state.temperature.begin();
+    for(const auto id:h.ids){
+        r.temperature.emplace_hint(r.temperature.end(),id,*t);
+        while(it!=state.temperature.end()&&it->first<id)++it;
+        if(it!=state.temperature.end()&&it->first==id)it->second=*t;else it=state.temperature.emplace_hint(it,id,*t);
+        t+=2;
+    }
+    return out;
 }
 inline void io(Archive& a,HeatState& s){a(s.temperature,s.doorOpen,s.deviceOn,s.lastTick,s.initialized);}
 inline uint16_t stateKind(const HeatState&){return 212;}

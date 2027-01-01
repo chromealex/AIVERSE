@@ -1,0 +1,102 @@
+// Mountains on a generated landscape (engine/world/TerraWeaveAlpine.h). Fractions are numbers of 65536ths.
+//
+// GPU-TWIN: exempt. Made once when a piece of land loads.
+use land
+use plant_soil
+use real
+use trees
+
+const CONE = 0
+const RIDGED = 1
+const CRAGGED = 2
+
+value struct Mountain {
+	x, z: long // cm
+	wide, deep: int // radii
+	height: int
+	lean: int // thousandths of z added to x
+	form: u8
+}
+
+const HIGHEST = 1000000
+const BAD_MOUNTAIN = 1000001
+const BAD_VALLEY = 1000002
+const BAD_LAND = 1000003
+
+fn _good(m: Mountain) -> bool {
+	return abs(m.x)<=plant_soil.FIELD&&abs(m.z)<=plant_soil.FIELD&&m.wide>=1000&&m.wide<=100000&&m.deep>=1000&&m.deep<=100000&&m.height>=0&&m.height<=100000&&m.lean>=-1000&&
+		m.lean<=1000&&m.form<=CRAGGED
+}
+
+// The height with the highest of the mountains at x, z. A valley `valley` cm wide to each side of x = 0 stays flat, and `blend` cm more grow slowly.
+fn height(s: land.LandShape, mountains: [Mountain], x, z: long, valley, blend: int) -> int {
+	var top: long = 0
+	for m in mountains {
+		if !_good(m) { return BAD_MOUNTAIN }
+		top = max(top, _rise(m, s.seed, x, z))
+	}
+	if valley<0||valley>100000||blend<100||blend>100000 { return BAD_VALLEY }
+	if !land.good_shape(s) { return BAD_LAND }
+	if valley>0 {
+		let t = min(max((abs(x)-valley)*65536/blend, 0), 65536)
+		top = land.part(top, land.part(land.part(t, t), 196608-2*t))
+	}
+	return int(min(max(long(land.height(s, x, z))+top, -HIGHEST), HIGHEST))
+}
+
+fn _rise(m: Mountain, seed: u64, x, z: long) -> long {
+	let dx = x-m.x+(z-m.z)*m.lean/1000
+	let dz = z-m.z
+	if abs(dx)>m.wide||abs(dz)>m.deep { return 0 }
+	let nx = dx*65536/m.wide
+	let nz = dz*65536/m.deep
+	let r = real.root(real.Fix { raw: land.part(nx, nx)+land.part(nz, nz) }).raw
+	if r>=65536 { return 0 }
+	return m.form==CONE ? _cone(m, seed, x, z, dx, dz, r) : _massif(m, seed, x, z, r)
+}
+
+// Narrow ridges with unequal sides, not a round dome.
+fn _cone(m: Mountain, seed: u64, x, z, dx, dz, r: long) -> long {
+	var ridge: long = 0
+	var weight: long = 32768
+	for i in 0..5 {
+		ridge += land.part(65536-abs(land.noise(x+dz/3, z-dx/5, max(150, 6000>>i), seed+u64(i)*7919)), weight)
+		weight /= 2
+	}
+	return land.part(land.part(m.height, 65536-r), 35000+ridge/2)
+}
+
+// Broad connected rock: the foot runs out flat, and ridges of all sizes make the crest. Each next size has less than half the height,
+// so that no needles grow. A cragged one has smaller ridges on a higher body, which gives cliffs.
+fn _massif(m: Mountain, seed0: u64, x, z, r: long) -> long {
+	let cragged = m.form==CRAGGED
+	let foot = 65536-land.part(r, r)
+	let period = max(1000, min(m.wide, m.deep)/(cragged ? 3 : 1))
+	let seed = trees.mix(seed0^unchecked(u64(m.x))^trees.mix(unchecked(u64(m.z))))
+	let bend = cragged ? 8 : 4
+	let c = land.cell(x, z, period)
+	let bx = x+land.within(c, seed)*period/65536/bend
+	let bz = z+land.within(c, seed+1)*period/65536/bend
+	var ridge: long = 0
+	var weight: long = 32768
+	var before: long = 65536
+	var all: long = 0
+	for i in 0..5 {
+		let up = 65536-abs(land.noise(bx, bz, max(150, period>>i), seed+u64(i)*7919))
+		let sharp = land.part(land.part(up, up), before)
+		ridge += land.part(sharp, weight)
+		all += weight
+		before = min(65536, sharp*2)
+		weight = cragged ? weight*21/50 : weight*7/20
+	}
+	let body: long = cragged ? 52000 : 16000
+	return land.part(land.part(m.height, land.part(foot, foot)), body+land.part(ridge*65536/all, 65536-body))
+}
+
+test "a mountain stands on the land" {
+	let s = land.LandShape { seed: 1, base: 0, relief: 0, period: 6400, octaves: 5 }
+	for form in 0..3 {
+		let m = Mountain { x: 0, z: 0, wide: 10000, deep: 16000, height: 12000, lean: 0, form }
+		assert height(s, [m], 0, 0, 0, 10000)>4000&&height(s, [m], 10000, 0, 0, 10000)==0&&height(s, [m], 0, 0, 3000, 10000)==0
+	}
+}

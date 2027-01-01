@@ -1,0 +1,194 @@
+// The kernels of engine/compute/shaders/loose_tree.fdg, level_grid.fdg and swept_boxes.fdg, with trees and grids of engine/fledge/space_rows.fdg, against a
+// look at all boxes and spatial/contacts, all on the CPU.
+use level_grid
+use loose_tree
+use record
+use space_rows
+use spatial
+use spatial/contacts
+use swept_boxes
+use words
+
+// A tree of space_rows.boxes; `first` numbers are left out for a second tree in the same buffers.
+struct Rows {
+	nodes: [uvec4]
+	children: [u32]
+	things: [uvec4]
+}
+
+fn _rows(items: [spatial.Item]) -> Rows {
+	let all = space_rows.boxes(items)
+	let nodes = all[0]
+	let children = all[1]
+	let out = Rows { nodes: [], children: [], things: [] }
+	for i in 0..3*nodes { push(out.nodes, _four(all, 3+4*i)) }
+	for i in 0..children { push(out.children, u32(all[3+12*nodes+i])) }
+	for i in 0..3*all[2] { push(out.things, _four(all, 3+12*nodes+children+4*i)) }
+	return out
+}
+
+fn _four(all: [int], at: int) -> uvec4 = uvec4(u32(all[at]), u32(all[at+1]), u32(all[at+2]), u32(all[at+3]))
+fn _signed(w: u32) -> int { return w>2147483647 ? int(long(w)-4294967296) : int(w) }
+fn _whole(w: uvec4) -> ivec4 = ivec4(_signed(w.x), _signed(w.y), _signed(w.z), _signed(w.w))
+fn _place(d: words.Dice, extent: int) -> int { return words.roll(d, 2*extent+1)-extent }
+
+fn _box(d: words.Dice, extent, size: int) -> spatial.Box {
+	let x = _place(d, extent)
+	let y = _place(d, extent)
+	let z = _place(d, extent)
+	let a = x+words.roll(d, size+1)
+	let b = y+words.roll(d, size+1)
+	return spatial.box(x, y, z, a, b, z+words.roll(d, size+1))
+}
+
+fn _low(b: spatial.Box) -> ivec4 = ivec4(int(b.low.x), int(b.low.y), int(b.low.z), 0)
+fn _high(b: spatial.Box) -> ivec4 = ivec4(int(b.high.x), int(b.high.y), int(b.high.z), 0)
+fn _words(v: ivec4) -> uvec4 = uvec4(u32(v.x), u32(v.y), u32(v.z), u32(v.w))
+
+fn _query(name: str, count, asked, extent, size, most: int) {
+	let d = words.Dice { x: 100+count }
+	let items = map(range(0, count), i => spatial.Item { id: i*3+1, box: _box(d, extent, size) })
+	let questions = map(range(0, asked), i => _box(d, extent, 4*size))
+	let t = _rows(items)
+	let nodes = map(range(0, len(t.nodes)/3), i => loose_tree.Node { low: _whole(t.nodes[3*i]), high: _whole(t.nodes[3*i+1]), info: t.nodes[3*i+2] })
+	let things = map(range(0, count), i => loose_tree.Thing { low: _whole(t.things[3*i]), high: _whole(t.things[3*i+1]), info: t.things[3*i+2] })
+	let boxes = map(questions, b => loose_tree.Box { low: _low(b), high: _high(b) })
+	let results: [u32] = array(asked*(most+1), u32(0))
+	record.buffer($"nodes{name}", t.nodes)
+	record.numbers($"children{name}", t.children)
+	record.buffer($"things{name}", t.things)
+	record.buffer($"questions{name}", map(range(0, 2*asked), i => _words(i%2==0 ? boxes[i/2].low : boxes[i/2].high)))
+	record.numbers($"results{name}", results)
+	let p = loose_tree.Params { info: uvec4(u32(asked), u32(most), u32(len(nodes)), 0) }
+	for i in 0..asked { loose_tree.query(uvec3(u32(i), 0, 0), nodes, t.children, things, boxes, results, p) }
+	record.run("loose_tree query", asked, [p.info], $"nodes{name} children{name} things{name} questions{name} results{name}")
+	record.check_numbers($"results{name}", results)
+	for i in 0..asked {
+		let right = filter(items, e => spatial.overlap(e.box, questions[i]))
+		assert(int(results[i*(most+1)])==len(right))
+		for j in 0..min(most, len(right)) { assert(long(results[i*(most+1)+1+j])==right[j].id) }
+	}
+}
+
+test "boxes that meet a box" {
+	_query("One", 1, 16, 10, 3, 4)
+	_query("Loose", 400, 100, 1000, 60, 32)
+	_query("Dense", 300, 30, 60, 6, 40) // more than there is room for
+}
+
+fn _plain(all: [int]) -> [u32] { return map(all, i => u32(i)) }
+fn _fours(all: [int]) -> [uvec4] { return map(range(0, len(all)/4), i => _four(all, 4*i)) }
+
+fn _levels(name: str, count, asked, extent, first, most: int) {
+	let d = words.Dice { x: 300+count }
+	let items: [spatial.Item] = []
+	for i in 0..count {
+		let size = 1<<words.roll(d, 14)
+		push(items, spatial.Item { id: i*7+2, box: _box(d, extent, size) })
+	}
+	push(items, spatial.Item { id: 1, box: spatial.box(-2147483648, 0, 0, 2147483647, 0, 0) })
+	let questions = map(range(0, asked), i => _box(d, extent, 1<<i%15))
+	if let g = space_rows.levels(items, first, 10) {
+		let level_rows = _fours(g.levels)
+		let cell_rows = _fours(g.cells)
+		let levels = map(range(0, len(level_rows)/3), i => level_grid.Level { low: _whole(level_rows[3*i]), high: _whole(level_rows[3*i+1]), info: level_rows[3*i+2] })
+		let cells = map(range(0, len(cell_rows)/2), i => level_grid.Cell { key: _whole(cell_rows[2*i]), info: cell_rows[2*i+1] })
+		let inside: [u32] = _plain(g.inside)
+		let others: [u32] = _plain(g.others)
+		let things = map(items, e => level_grid.Thing { low: _low(e.box), high: _high(e.box), info: uvec4(u32(e.id), 0, 0, 0) })
+		let boxes = map(questions, b => level_grid.Box { low: _low(b), high: _high(b) })
+		let results: [u32] = array(asked*(most+1), u32(0))
+		record.buffer($"levels{name}", level_rows)
+		record.buffer($"cells{name}", cell_rows)
+		record.numbers($"inside{name}", inside)
+		record.buffer($"things{name}", map(range(0, 3*len(things)), i => i%3==0 ? _words(things[i/3].low) : i%3==1 ? _words(things[i/3].high) : things[i/3].info))
+		record.numbers($"others{name}", others)
+		record.buffer($"questions{name}", map(range(0, 2*asked), i => _words(i%2==0 ? boxes[i/2].low : boxes[i/2].high)))
+		record.numbers($"results{name}", results)
+		let p = level_grid.Params { info: uvec4(u32(asked), u32(most), u32(len(levels)), u32(len(others))) }
+		for i in 0..asked { level_grid.query(uvec3(u32(i), 0, 0), levels, cells, inside, things, others, boxes, results, p) }
+		record.run("level_grid query", asked, [p.info], $"levels{name} cells{name} inside{name} things{name} others{name} questions{name} results{name}")
+		record.check_numbers($"results{name}", results)
+		for i in 0..asked {
+			let right = map(filter(items, e => spatial.overlap(e.box, questions[i])), e => e.id)
+			sort(right)
+			assert(int(results[i*(most+1)])==len(right))
+			for j in 0..min(most, len(right)) { assert(long(results[i*(most+1)+1+j])==right[j]) }
+		}
+	} else {
+		assert(false)
+	}
+}
+
+test "boxes in grids with larger and larger cells" {
+	_levels("Few", 10, 32, 100, 4, 16)
+	_levels("Sparse", 300, 60, 20000, 16, 32)
+	_levels("Close", 300, 60, 4000, 8, 64)
+}
+
+fn _later(t: contacts.Time) -> int { return t.negative ? 2 : 0 }
+
+// Two trees in the same buffers: that of the ways and that of the boxes that stand still.
+fn _moving(name: str, count, others, extent, speed, most: int) {
+	let d = words.Dice { x: 200+count }
+	let movers: [contacts.Mover] = []
+	let ways: [spatial.Item] = []
+	for i in 0..count {
+		let box = _box(d, extent, 40)
+		let x = i%5==0 ? 0 : _place(d, speed)
+		let y = i%7==0 ? 0 : _place(d, speed)
+		let by = spatial.Point { x: x, y: y, z: _place(d, speed) }
+		push(movers, contacts.Mover { id: i, box: box, by: by })
+		push(ways, spatial.Item { id: i, box: spatial.box(box.low.x+min(0, by.x), box.low.y+min(0, by.y), box.low.z+min(0, by.z), box.high.x+max(0, by.x), box.high.y+max(0, by.y), box.high.z+max(0, by.z)) })
+	}
+	let still = map(range(0, others), i => spatial.Item { id: i, box: _box(d, extent, 200) })
+	let a = _rows(ways)
+	let b = _rows(still)
+	let first = len(a.nodes)/3
+	for i in 0..len(b.nodes) {
+		let w = b.nodes[i]
+		push(a.nodes, i%3==2 ? uvec4(w.x+u32(count), w.y, w.z+u32(len(a.children)), w.w) : w)
+	}
+	for c in b.children { push(a.children, c+u32(first)) }
+	for w in b.things { push(a.things, w) }
+	let nodes = map(range(0, len(a.nodes)/3), i => swept_boxes.Node { low: _whole(a.nodes[3*i]), high: _whole(a.nodes[3*i+1]), info: a.nodes[3*i+2] })
+	let things = map(range(0, count+others), i => swept_boxes.Thing { low: _whole(a.things[3*i]), high: _whole(a.things[3*i+1]), info: a.things[3*i+2] })
+	let bodies = map(movers, m => swept_boxes.Mover { low: _low(m.box), high: _high(m.box), way: ivec4(int(m.by.x), int(m.by.y), int(m.by.z), 0) })
+	let rows: [u32] = array(count*(1+4*most), u32(0))
+	record.buffer($"nodes{name}", a.nodes)
+	record.numbers($"children{name}", a.children)
+	record.buffer($"things{name}", a.things)
+	record.buffer($"movers{name}", map(range(0, 3*count), i => _words(i%3==0 ? bodies[i/3].low : i%3==1 ? bodies[i/3].high : bodies[i/3].way)))
+	record.numbers($"rows{name}", rows)
+	let second: u32 = others>0 ? u32(first) : u32(4294967295)
+	let p = swept_boxes.Params { info: uvec4(u32(count), u32(most), 0, second) }
+	for i in 0..count { swept_boxes.contacts(uvec3(u32(i), 0, 0), nodes, a.children, things, bodies, rows, p) }
+	record.run("swept_boxes contacts", count, [p.info], $"nodes{name} children{name} things{name} movers{name} rows{name}")
+	record.check_numbers($"rows{name}", rows)
+	let made: [contacts.Contact] = []
+	for i in 0..count {
+		let at = i*(1+4*most)
+		assert(int(rows[at])<=most)
+		for j in 0..int(rows[at]) {
+			let kind = int(rows[at+2+4*j])
+			let time = contacts.Time { negative: kind&2!=0, above: u64(rows[at+3+4*j]), below: u64(rows[at+4+4*j]) }
+			push(made, contacts.Contact { a: i, b: long(rows[at+1+4*j]), still: kind&1!=0, time: time })
+		}
+	}
+	sort_by(made, (p, q) => contacts.before(p, q))
+	let right = contacts.contacts(movers, still)??[]
+	assert(len(made)==len(right))
+	for i in 0..len(right) {
+		let m = made[i]
+		let r = right[i]
+		assert(m.a==r.a&&m.b==r.b&&m.still==r.still&&_later(m.time)==_later(r.time)&&m.time.above==r.time.above&&m.time.below==r.time.below)
+	}
+	if count>1 { assert(len(right)>3) }
+}
+
+test "boxes that move" {
+	_moving("Alone", 1, 0, 10, 5, 4)
+	_moving("Some", 64, 16, 300, 200, 64)
+	_moving("Fast", 60, 200, 3000, 6000, 64)
+	_moving("Crowd", 150, 30, 400, 150, 128)
+}

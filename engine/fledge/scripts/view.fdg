@@ -1,0 +1,165 @@
+// What a view script of a game asks the view of a match: events, notices, effects, the camera, the selection.
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_view_listen(event: str)
+extern fn nemi_view_number(key: str) -> f64
+extern fn nemi_view_entity(key: str) -> long
+extern fn nemi_view_text(key: str) -> str
+extern fn nemi_view_player() -> int
+extern fn nemi_view_screen() -> str
+extern fn nemi_view_notice(text: str, seconds: f64, style: str)
+extern fn nemi_view_effect(name: str, x: f64, z: f64, y: f64)
+extern fn nemi_view_sound(name: str, x: f64, z: f64)
+extern fn nemi_view_camera(out: [f64]) -> bool
+extern fn nemi_view_set_camera(x: f64, z: f64, zoom: f64, pitch: f64, yaw: f64)
+extern fn nemi_view_selection_count() -> int
+extern fn nemi_view_selection(out: [long], n: int)
+extern fn nemi_view_select(units: [long], n: int)
+extern fn nemi_view_log(text: str)
+extern fn nemi_view_position(unit: long, out: [f64]) -> bool
+extern fn nemi_view_to_screen(x: f64, z: f64, y: f64, out: [f64]) -> bool
+extern fn nemi_view_draw(points: [f64], colors: [u32], n: int, layer: int)
+extern fn nemi_view_send(command: str, args: [f64], n: int, units: [long], many: int) -> bool
+extern fn nemi_view_translate(key: str) -> str
+extern fn nemi_view_menu(action: str, args: str) -> str
+extern fn nemi_view_data(name: str) -> str
+
+// zoom: visible height in metres (ortho) or distance of the camera; pitch and yaw in degrees
+struct Camera {
+	x: f64
+	z: f64
+	zoom: f64
+	pitch: f64
+	yaw: f64
+	// of the window, in pixels
+	width: int
+	height: int
+	ortho: bool
+}
+
+// Only events that a script listens to reach its on_event: "frame", an event of the match such as "unit_died" or "order", and
+// "ui.NAME" for event('NAME', ...) of a document, "ui.back" and "ui.keydown".
+fn listen(event: str) {
+	nemi_view_listen(event)
+}
+
+// Fields of the event that on_event got, such as "x", "value", "amount", "duration"; 0 when it has none of that name
+fn number(key: str) -> f64 {
+	return nemi_view_number(key)
+}
+
+// "unit", "other", "killer", "target"; 0 when the event has none
+fn entity(key: str) -> long {
+	return nemi_view_entity(key)
+}
+
+// "kind", "unit_type", "text", "style", ..; "" when the event has none
+fn text(key: str) -> str {
+	return nemi_view_text(key)
+}
+
+// Seconds since the last frame, in "frame"
+fn frame_time() -> f64 {
+	return nemi_view_number("dt")
+}
+
+// The player at this device
+fn player() -> int {
+	return nemi_view_player()
+}
+
+// "playing", "paused" or "over"
+fn screen() -> str {
+	return nemi_view_screen()
+}
+
+fn notice(text: str) {
+	nemi_view_notice(text, 2.5, "")
+}
+
+fn styled_notice(text: str, seconds: f64, style: str) {
+	nemi_view_notice(text, seconds, style)
+}
+
+fn effect(name: str, x: f64, z: f64, y: f64) {
+	nemi_view_effect(name, x, z, y)
+}
+
+fn sound(name: str, x: f64, z: f64) {
+	nemi_view_sound(name, x, z)
+}
+
+fn camera() -> Camera? {
+	let v = array(8, 0.0)
+	if !nemi_view_camera(v) { return none }
+	return Camera { x: v[0], z: v[1], zoom: v[2], pitch: v[3], yaw: v[4], width: int(v[5]), height: int(v[6]), ortho: v[7]!=0.0 }
+}
+
+// The camera of this frame, after all scripts ran
+fn set_camera(x: f64, z: f64, zoom: f64, pitch: f64, yaw: f64) {
+	nemi_view_set_camera(x, z, zoom, pitch, yaw)
+}
+
+fn selection() -> [long] {
+	let units = array(nemi_view_selection_count(), long(0))
+	nemi_view_selection(units, len(units))
+	return units
+}
+
+fn select(units: [long]) {
+	nemi_view_select(units, len(units))
+}
+
+// A line in the log of the scripts
+fn log(text: str) {
+	nemi_view_log(text)
+}
+
+value struct Place {
+	x: f64
+	z: f64
+	y: f64
+}
+
+// Where a unit is on the screen now: between two ticks of the match
+fn position(unit: long) -> Place? {
+	let v = array(3, 0.0)
+	if !nemi_view_position(unit, v) { return none }
+	return Place { x: v[0], z: v[1], y: v[2] }
+}
+
+// In points of the window, as `draw` and the documents count
+value struct Spot {
+	x: f64
+	y: f64
+}
+
+// none outside the window and behind the camera
+fn to_screen(x: f64, z: f64, y: f64) -> Spot? {
+	let v = array(2, 0.0)
+	if !nemi_view_to_screen(x, z, y, v) { return none }
+	return Spot { x: v[0], y: v[1] }
+}
+
+// Triangles over the world and under the documents, for this frame. points: x, y of each corner; colors: 0xRRGGBBAA of each
+// corner. A higher layer is drawn later.
+fn draw(points: [f64], colors: [u32], layer: int) {
+	assert(len(points)==len(colors)*2)
+	nemi_view_draw(points, colors, len(colors), layer)
+}
+
+// A command of the "commands" in rules.json from the player at this device. args: its values in the order of the rules, a
+// point is x and z, an "enum" the number of its value from 0. false: no such command, or other values than it needs.
+fn send(command: str, args: [f64], units: [long]) -> bool {
+	return nemi_view_send(command, args, len(args), units, len(units))
+}
+
+// The text of the game in the player's language, the key itself when there is none; "" where no menus of a game run (the Game view
+// of the editor)
+fn translate(key: str) -> str = nemi_view_translate(key)
+
+// What call('action', ..) of a menu does (docs/ui-scripting.md). args: a JSON list; gives JSON, "" when the action answers nothing
+fn menu(action: str, args: str) -> str = nemi_view_menu(action, args)
+
+// A file with data of the game, only in start(): "wizard/hints" is scripts/wizard/hints.json as JSON. Until simulation scripts are in
+// Fledge too it can be scripts/wizard/hints.lua that returns a table. "" when there is neither
+fn data(name: str) -> str = nemi_view_data(name)

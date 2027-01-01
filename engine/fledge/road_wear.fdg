@@ -1,0 +1,258 @@
+// What time and rain do to the roads of a map: patches, cracks and the places where puddles gather. All of it looks random and
+// is the same in every run: it follows from the number of the road. The lists and measures are those of road_mesh.fdg.
+
+use math
+use road_mesh
+use vectors
+use road_strips
+
+const TURN: f32 = 6.2832
+
+// A crack along `points`. Each piece shows another stretch of its picture, so it opens, closes and breaks off on the way.
+fn crack(m: road_mesh.Mesh, points: [vectors.Vec], half, start: f32) {
+	let white: long = 0xffffffff
+	var part = road_mesh.seed(int(math.round(start*1000.0)), 1, 0)
+	for i in 0..len(points)-1 {
+		let a = points[i]
+		let b = points[i+1]
+		let x = b.x-a.x
+		let z = b.z-a.z
+		let long = road_mesh.flat_length(x, z)
+		if long<0.00001 { continue }
+		let n = vectors.vec(-z/long*half, 0.0, x/long*half)
+		let span = min(0.9, long*m.tile)
+		let near = 0.005+(0.99-span)*road_mesh.chance(part, 77)
+		part += 1
+		_scrap(m, road_mesh.SLOT_CRACK, b-n, b+n, a+n, a-n, 0.0018, near+span, near, white)
+	}
+}
+
+// A darker or lighter rectangle of newer asphalt.
+fn patch(m: road_mesh.Mesh, a, b, c, d: vectors.Vec, tone: f32) {
+	let v = long(math.round(255.0*tone))
+	_scrap(m, road_mesh.SLOT_PATCH, a, b, c, d, 0.0014, 0.004, 0.996, v|v<<8|v<<16|0xff000000)
+}
+
+fn _scrap(m: road_mesh.Mesh, slot: int, a, b, c, d: vectors.Vec, lift, far, near: f32, color: long) {
+	let u0 = road_mesh.slot(slot, false, 0.0004)
+	let u1 = road_mesh.slot(slot, true, 0.0004)
+	road_mesh.ribbon(m.verges, a, b, c, d, lift, u0, u1, far, near, color, color)
+}
+
+fn puddle(m: road_mesh.Mesh, c: vectors.Vec, x, z, long, wide, from: f32, dirt: bool) {
+	for v in [c.x, c.y, c.z, x, z, long, wide, from, dirt ? 1.0 : 0.0] { push(m.puddles, v) }
+}
+
+// Puddles of a road: in the gutters along curbs, in wheel tracks, in the ruts of dirt. None on bridges and in tunnels.
+
+fn _puddle(w: road_strips.Way, id: u64, s, off, long, wide, from: f32, k: int) {
+	let m = w.m
+	if s-long*0.5<w.from+0.5*m.metre||s+long*0.5>w.to-0.5*m.metre { return }
+	let p = road_mesh.sample(m, w.r, s)
+	if abs(p.e)>0.5||road_mesh.at_entrance(w.r, 0, s, long*0.5) { return }
+	puddle(m, road_mesh.at(m, p, off, 0.0), p.t.x, p.t.z, long, wide*(0.85+0.3*road_mesh.chance(id, k*5+4)), from, road_mesh.unpaved(w.kind))
+}
+
+fn puddles(w: road_strips.Way) {
+	let k = w.kind
+	if !k.driven { return }
+	let id = road_mesh.seed(w.r.id, 7919, 13)
+	let metre = w.m.metre
+	let lane = road_mesh.main_lanes(k)[0].width
+	var n = 0
+	if road_mesh.unpaved(k) {
+		var s = w.from+(2.0+6.0*road_mesh.chance(id, 1))*metre
+		while s<w.to {
+			let broad = road_mesh.chance(id, n*5+3)<0.25 // over both ruts
+			let rut: f32 = road_mesh.chance(id, n*5+1)<0.5 ? -0.8 : 0.8
+			let long = (2.5+3.5*road_mesh.chance(id, n*5))*metre
+			_puddle(w, id, s, broad ? 0.0 : rut*lane/3.0, long, broad ? 3.2*metre : 1.6*metre, 0.75*road_mesh.chance(id, n*5+6), n)
+			s += (4.0+6.0*road_mesh.chance(id, n*5+2))*metre
+			n += 1
+		}
+		return
+	}
+	for dir in [-1, 1] {
+		let own = dir<0 ? w.left : w.right
+		let curb = own.curb>=1&&own.curb<=3
+		let step: f32 = curb ? 7.0 : 14.0
+		let more: f32 = curb ? 9.0 : 12.0
+		var s = w.from+(3.0+step*road_mesh.chance(id, 100+dir))*metre
+		while s<w.to {
+			let wide = (1.6+road_mesh.chance(id, 300+n))*metre
+			let long = (4.0+5.0*road_mesh.chance(id, 400+n))*metre
+			_puddle(w, id, s, f32(dir)*(own.steps[2]-wide*0.4), long, wide, 0.7*road_mesh.chance(id, 500+n), 1000+n)
+			s += (step+more*road_mesh.chance(id, 200+n))*metre
+			n += 1
+		}
+	}
+	var s = w.from+(5.0+10.0*road_mesh.chance(id, 600))*metre
+	while s<w.to {
+		let dir = road_mesh.chance(id, 800+n)<0.5 ? 1 : -1
+		let lanes = road_mesh.lanes(k, dir)
+		if len(lanes)>0 {
+			let own = int(road_mesh.chance(id, 900+n)*f32(len(lanes)))%len(lanes)
+			var c = k.median*0.5+lanes[own].width*0.5
+			for i in 0..own { c += lanes[i].width }
+			let gauge = 0.82*lane/3.5*(road_mesh.chance(id, 1000+n)<0.5 ? -1.0 : 1.0)
+			let long = (2.5+2.0*road_mesh.chance(id, 1100+n))*metre
+			let wide = (1.0+0.6*road_mesh.chance(id, 1200+n))*metre
+			_puddle(w, id, s, f32(dir*w.r.dir)*c+gauge, long, wide, 0.3+0.6*road_mesh.chance(id, 1300+n), 2000+n)
+		}
+		s += (12.0+18.0*road_mesh.chance(id, 700+n))*metre
+		n += 1
+	}
+}
+
+// Wear.
+
+struct _Wear {
+	w: road_strips.Way
+	id: u64
+	left, right, metre, every: f32
+}
+
+fn _whole(t: _Wear, s: f32) -> bool {
+	let w = t.w
+	if s<w.from+0.6*t.metre||s>w.to-0.6*t.metre||road_mesh.at_entrance(w.r, 0, s, -0.000001) { return false }
+	return road_mesh.sample(w.m, w.r, s).e>=-0.5
+}
+
+fn _spot(t: _Wear, s, off: f32) -> vectors.Vec {
+	let w = t.w
+	return road_mesh.at(w.m, road_mesh.sample(w.m, w.r, math.clamp(s, w.from, w.to)), off, 0.0)
+}
+
+fn _luck(t: _Wear, b: int) -> f32 = road_mesh.chance(t.id, b)
+
+// Asphalt and concrete that get old: patches over lanes, trenches along curbs and across, then cracks.
+fn wear(w: road_strips.Way) {
+	let k = w.kind
+	if !k.driven||k.surface>road_mesh.CONCRETE||k.wear<=0.0 { return }
+	let t = _Wear {
+		w: w, id: road_mesh.seed(w.r.id, 6151, 101), left: -w.left.steps[2], right: w.right.steps[2], metre: w.m.metre, every: w.m.metre/k.wear
+	}
+	let patched = _patches(t)
+	let edged = _edge_cracks(t, patched)
+	let crossed = _cross_cracks(t, edged)
+	_webs(t, crossed)
+}
+
+// Each of these takes the number of the next mark and gives the one after its last.
+
+fn _patches(t: _Wear) -> int {
+	let w = t.w
+	var n = 0
+	var s = w.from+(6.0+20.0*_luck(t, 1))*t.every
+	while s<w.to {
+		if _whole(t, s) { _patch(t, s, n) }
+		s += (12.0+23.0*_luck(t, 10+n))*t.every
+		n += 1
+	}
+	return n
+}
+
+fn _patch(t: _Wear, s: f32, n: int) {
+	let w = t.w
+	let metre = t.metre
+	let kind = _luck(t, 20+n)
+	var low = t.left+0.15*metre
+	var high = t.right-0.15*metre
+	var long = (0.6+0.5*_luck(t, 90+n))*metre
+	if kind<0.65 {
+		low = t.left+(t.right-t.left)*(0.1+0.5*_luck(t, 30+n))
+		high = min(t.right-0.2*metre, low+(0.8+1.4*_luck(t, 40+n))*metre)
+		long = (0.8+2.0*_luck(t, 50+n))*metre
+	} else if kind<0.85 {
+		let left = _luck(t, 60+n)<0.5
+		let in_from = (0.3+0.8*_luck(t, 70+n))*metre
+		let in_to = in_from+0.7*metre
+		low = left ? t.left+in_from : t.right-in_to
+		high = left ? t.left+in_to : t.right-in_from
+		long = (4.0+6.0*_luck(t, 80+n))*metre
+	}
+	if !_whole(t, s-long*0.5)||!_whole(t, s+long*0.5) { return }
+	let a = road_mesh.sample(w.m, w.r, s-long*0.5)
+	let b = road_mesh.sample(w.m, w.r, s+long*0.5)
+	let bl = road_mesh.at(w.m, b, low, 0.0)
+	let br = road_mesh.at(w.m, b, high, 0.0)
+	let ar = road_mesh.at(w.m, a, high, 0.0)
+	let al = road_mesh.at(w.m, a, low, 0.0)
+	patch(w.m, bl, br, ar, al, 0.85+0.15*_luck(t, 95+n))
+}
+
+// Along curbs and open edges, wandering a little.
+fn _edge_cracks(t: _Wear, from: int) -> int {
+	let w = t.w
+	var n = from
+	for dir in [-1, 1] {
+		let edge = dir<0 ? t.left : t.right
+		var s = w.from+(4.0+12.0*_luck(t, 201+dir))*t.every
+		while s<w.to {
+			let long = (3.0+7.0*_luck(t, 400+n))*t.metre
+			let bay = road_mesh.bay_wide(w.r, dir, s)>0.0||road_mesh.bay_wide(w.r, dir, s+long)>0.0
+			if !bay&&_whole(t, s)&&_whole(t, s+long) {
+				let inside = (0.25+0.35*_luck(t, 500+n))*t.metre
+				let points: [vectors.Vec] = []
+				let parts = max(2, int(long/(0.5*t.metre)))
+				for i in 0..parts+1 {
+					let sway = (road_mesh.chance(t.id*31+u64(n), i)-0.5)*0.12*t.metre
+					push(points, _spot(t, s+long*(f32(i)/f32(parts)), edge-f32(dir)*(inside+sway)))
+				}
+				crack(w.m, points, 0.08*t.metre, 0.6*_luck(t, 600+n))
+			}
+			s += (6.0+12.0*_luck(t, 300+n))*t.every
+			n += 1
+		}
+	}
+	return n
+}
+
+// From edge to edge, as cold winters make them.
+fn _cross_cracks(t: _Wear, from: int) -> int {
+	let w = t.w
+	var n = from
+	var s = w.from+(10.0+30.0*_luck(t, 700))*t.every
+	while s<w.to {
+		if _whole(t, s) {
+			let points: [vectors.Vec] = []
+			let a = t.left+0.2*t.metre
+			let b = t.right-0.2*t.metre
+			let parts = max(2, int((b-a)/(0.4*t.metre)))
+			var off: f32 = 0.0
+			for i in 0..parts+1 {
+				off += (road_mesh.chance(t.id*17+u64(n), i)-0.5)*0.25*t.metre
+				push(points, _spot(t, s+off, a+(b-a)*f32(i)/f32(parts)))
+			}
+			crack(w.m, points, 0.07*t.metre, 0.7*_luck(t, 900+n))
+		}
+		s += (20.0+30.0*_luck(t, 800+n))*t.every
+		n += 1
+	}
+	return n
+}
+
+// Crooked ones inside the lanes.
+fn _webs(t: _Wear, from: int) {
+	let w = t.w
+	var n = from
+	var s = w.from+(8.0+20.0*_luck(t, 1000))*t.every
+	while s<w.to {
+		if _whole(t, s) {
+			var at = s
+			var off = t.left+(t.right-t.left)*(0.15+0.7*_luck(t, 1200+n))
+			let points = [_spot(t, at, off)]
+			var angle = TURN*_luck(t, 1400+n)
+			for i in 0..4+int(_luck(t, 1300+n)*4.0) {
+				angle += (road_mesh.chance(t.id*13+u64(n), i)-0.5)*1.6
+				let long = (0.3+0.4*road_mesh.chance(t.id*7+u64(n), i))*t.metre
+				at += math.cos(angle)*long
+				off = math.clamp(off+math.sin(angle)*long, t.left+0.2*t.metre, t.right-0.2*t.metre)
+				push(points, _spot(t, at, off))
+			}
+			crack(w.m, points, 0.06*t.metre, 0.8*_luck(t, 1500+n))
+		}
+		s += (10.0+12.0*_luck(t, 1100+n))*t.every
+		n += 1
+	}
+}

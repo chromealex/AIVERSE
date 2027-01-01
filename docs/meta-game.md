@@ -1,7 +1,7 @@
-# C++ meta library (`nemi::meta`)
+# Meta library (`nemi::meta`)
 
 A library for reusing meta mechanics across games. It works without an RTS match, Lua, GPU, threads, a global profile
-or a network SDK. Link only the objects you need. Implementation: `engine/meta/`; API: `Meta.h`, `Social.h`.
+or a network SDK. The rules are Fledge, `engine/fledge/meta_*.fdg`; what C++ hosts call: `engine/meta/Service.h`, `Meta.h`, `Client.h`.
 
 ## What is included
 
@@ -49,7 +49,7 @@ project.
 
 ## Using it from a project's native C++
 
-The client target `NEMI::meta_client` is available **before** `native/CMakeLists.txt` is processed. The old `nemi::meta` explicitly links every policy and is kept only for compatibility:
+The client target `NEMI::meta_client` is available **before** `native/CMakeLists.txt` is processed. `nemi::meta` is the client and the server together:
 
 ```cmake
 nemi_native_module(ID my_game VERSION 1 ENTRY createMyGame SOURCES MyGame.cpp)
@@ -83,24 +83,18 @@ cmake --build build/.temp/meta-consumer
 build/.temp/meta-consumer/meta_consumer
 ```
 
-When the game starts, load the definitions with `platform::readContentFile`, then `Json::parse` → `Config::parse`.
+When the game starts, load the definitions with `platform::readContentFile`, then `Json::parse`; `wrongDefinitions` says what is wrong with them.
 `parseFile` in the validator is meant for the host CLI. The library itself does not read files or choose storage paths.
 
 ```cpp
 using namespace nemi::meta;
-Config config = Config::parse(json);
-Profile profile = Profile::load(savedJson, config);
-Economy meta(config, profile, commitProfile);
-Context context;
-context.player = profile.player;
-context.now = trustedUtcSeconds;
-context.values = {{"level", 5}, {"accountAge", 3600}};
-context.tags = {"platform_android", "season_premium"};
-auto result = meta.buy("daily_exchange", context, "request-unique-id");
+Economy meta(definitions, savedProfile, commitProfile);   // the "economy" part as Json; throws when something is wrong
+auto arguments = Json::parse(R"({"id":"daily_exchange","values":{"level":5,"accountAge":3600},"tags":["platform_android","season_premium"]})");
+auto result = meta.run("buy", arguments, trustedUtcSeconds, "request-unique-id");
 // One identifier per operation: it is kept on retry.
 ```
 
-The context/tags are provided by a trusted host. `Condition` rejects missing metrics even for minimum=0. An empty any does
+`values` and `tags` are provided by a trusted host. `Condition` rejects missing metrics even for minimum=0. An empty any does
 not restrict the condition, empty all/none are true. The `@meta/` metric prefix is reserved for internal counters.
 Numbers/amounts/time are integers, at most 10^12; take real-money prices from `nemi::store::products`, do not compute
 them from meta currencies. Balances are non-negative; exceeding a cap rejects the **whole** transaction, without silently
@@ -122,7 +116,7 @@ delete receipts arbitrarily: that opens double granting. For large online projec
 define an explicit retry-expiry protocol. The library snapshot is meant for a moderate profile, not millions of
 transactions.
 
-`Profile::load` reads only version=1 and performs no implicit migrations. Removing an asset, lowering a cap below a
+`Economy` reads only profiles of version=1 and performs no implicit migrations. Removing an asset, lowering a cap below a
 balance or changing an ID requires an explicit migration. Store the catalog version separately and pin it to an
 operation/order. The old Lua shop in `engine/assets/ui/lib/meta.lua` does not switch over automatically: use one owner of
 the balance, do not run the old and the new granting at the same time.

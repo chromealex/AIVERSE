@@ -20,71 +20,31 @@ struct HoldoutResult {
     HoldoutStats nominal, peak;
     bool operator==(const HoldoutResult&) const = default;
 };
+namespace processDetail {
+inline std::array<std::int64_t,3> words(const HoldoutLimits& h) { return {h.repeats,h.arrivalJitter,h.peakPermille}; }
+}
 inline void validateHoldout(const Scenario& s,const OptimizeLimits& limits,const HoldoutLimits& h) {
-    if (s.jobs.empty() || !h.repeats || h.repeats>100 || h.arrivalJitter<0 || h.arrivalJitter>maxTime ||
-        h.peakPermille<1000 || h.peakPermille>4000 || limits.minCompleted>s.jobs.size() ||
-        limits.maxMeanWait<0 || limits.maxMeanWait>maxTime || limits.maxGroupMeanWait<0 || limits.maxGroupMeanWait>maxTime ||
-        limits.maxMeanElapsed<0 || limits.maxMeanElapsed>maxTime)
-        throw std::invalid_argument("holdout limits");
-    if (validate(s)+s.jobs.size()+s.pools.size()>1000000/h.repeats)
-        throw std::invalid_argument("holdout simulation budget");
+    processDetail::check(fledge::soundTrial(processDetail::Sheet(s).rows,processDetail::words(limits),processDetail::words(h)));
 }
 inline Scenario holdoutDemand(const Scenario& base,const HoldoutLimits& h,std::uint64_t arrivalSeed,bool peak) {
-    if (base.horizon<=0 || base.horizon>maxTime || h.arrivalJitter<0 || h.arrivalJitter>maxTime ||
-        h.peakPermille<1000 || h.peakPermille>4000) throw std::invalid_argument("holdout demand limits");
+    fledge::LifeRoom room;
+    auto &ids=room.row(),&arrivals=room.row(),&demand=room.row();
+    for (const auto& j:base.jobs) { ids.push_back(j.id); arrivals.push_back(j.arrival); }
+    demand.resize(ids.size());
+    if (!fledge::workDemand(ids,arrivals,base.horizon,processDetail::words(h),arrivalSeed,peak,demand)) throw std::invalid_argument("holdout demand limits");
     Scenario s=base;
-    Time origin=base.horizon;
-    for (const auto& j:base.jobs) origin=std::min(origin,j.arrival);
-    for (auto& j:s.jobs) {
-        algorithms::Pcg32 rng(algorithms::deriveSeed(arrivalSeed,1,j.id));
-        const auto displacement=h.arrivalJitter ? Time(*rng.below(std::uint64_t(2*h.arrivalJitter+1)))-h.arrivalJitter : 0;
-        const auto shifted=std::clamp(j.arrival+displacement,Time(0),base.horizon-1);
-        j.arrival=peak ? origin+(shifted-origin)*1000/h.peakPermille : shifted;
-    }
+    for (std::size_t i=0;i<demand.size();++i) s.jobs[i].arrival=demand[i];
     return s;
 }
 inline HoldoutResult validateCandidate(const Scenario& selected,const OptimizeLimits& limits,const HoldoutLimits& h) {
-    validateHoldout(selected,limits,h);
-    auto evaluate=[&](bool peak) {
-        HoldoutStats out; out.repeats=h.repeats; out.worstCompleted=static_cast<std::uint32_t>(selected.jobs.size());
-        Time totalWait=0,totalElapsed=0;
-        std::vector<Time> means;
-        const auto count=static_cast<Time>(selected.jobs.size());
-        for (std::uint32_t r=0;r<h.repeats;++r) {
-            // Different domains than training (0), paired across candidates and regimes.
-            const auto demandSeed=algorithms::deriveSeed(limits.seed,0x484f4c44415252ULL,r);
-            const auto serviceSeed=algorithms::deriveSeed(limits.seed,0x484f4c44535256ULL,r);
-            const auto demand=holdoutDemand(selected,h,demandSeed,peak);
-            const auto result=run(demand,serviceSeed);
-            std::map<Id,Time> arrivals;
-            for (const auto& j:demand.jobs) arrivals.emplace(j.id,j.arrival);
-            std::map<std::uint32_t,std::pair<Time,Time>> groups;
-            Time wait=0,elapsed=0,groupWorst=0;
-            for (const auto& j:result.jobs) {
-                wait+=j.observedWait;
-                elapsed+=(j.state==State::completed?j.completedAt:demand.horizon)-arrivals.at(j.id);
-                auto& g=groups[j.priority]; g.first+=j.observedWait; ++g.second;
-            }
-            for (const auto& [priority,g]:groups)
-                groupWorst=std::max(groupWorst,(g.first+g.second-1)/g.second);
-            const auto meanWait=(wait+count-1)/count, meanElapsed=(elapsed+count-1)/count;
-            const bool c=result.completed<limits.minCompleted,w=meanWait>limits.maxMeanWait,
-                       g=groupWorst>limits.maxGroupMeanWait,e=meanElapsed>limits.maxMeanElapsed;
-            out.completionFailures+=c; out.waitFailures+=w; out.groupFailures+=g; out.elapsedFailures+=e;
-            if (!(c||w||g||e)) ++out.passed;
-            out.worstCompleted=std::min(out.worstCompleted,result.completed);
-            out.completedAcrossRuns+=result.completed;
-            out.worstGroupMeanWait=std::max(out.worstGroupMeanWait,groupWorst);
-            means.push_back(meanWait); totalWait+=wait; totalElapsed+=elapsed;
-        }
-        const auto samples=count*h.repeats;
-        out.meanWait=(totalWait+samples-1)/samples;
-        out.meanElapsed=(totalElapsed+samples-1)/samples;
-        std::sort(means.begin(),means.end());
-        out.p95MeanWait=means[(h.repeats*95+99)/100-1];
-        return out;
+    std::array<std::int64_t,24> told{};
+    processDetail::check(fledge::tryWork(processDetail::Sheet(selected).rows,processDetail::words(limits),processDetail::words(h),limits.seed,told));
+    auto read=[&](std::size_t at) {
+        const auto* w=told.data()+at;
+        const auto small=[&](std::size_t i) { return std::uint32_t(w[i]); };
+        return HoldoutStats{small(0),small(1),small(2),small(3),small(4),small(5),small(6),w[7],w[8],w[9],w[10],w[11]};
     };
-    return {evaluate(false),evaluate(true)};
+    return {read(0),read(12)};
 }
 inline Scenario selectedScenario(Scenario base,const std::vector<PoolChoices>& choices,const RankedOption& ranked) {
     if (ranked.selection.size()!=choices.size()) throw std::invalid_argument("incomplete holdout selection");

@@ -1,0 +1,84 @@
+// Edits of the fields of a running world (engine/physis/PhysisFieldRuntime.h, PhysisFieldChangePlan.h, PhysisFieldCommands.h): whether a
+// field may be used, what has to change to get from one set to another, and in which order commands may come.
+use climate_files as files
+use packet
+use real
+
+fn _between[T: real.Real](p: packet.Packet, zero: T, low, high: long) -> bool {
+	let x = real.held(zero, packet.take(p))
+	return real.in_range(x, real.whole(zero, low), real.whole(zero, high))
+}
+
+fn _three[T: real.Real](p: packet.Packet, zero: T, most: long) -> bool {
+	let x = _between(p, zero, -most, most)
+	let y = _between(p, zero, -most, most)
+	let z = _between(p, zero, -most, most)
+	return x&&y&&z
+}
+
+fn _ticks(p: packet.Packet) -> bool {
+	let n = packet.take(p)
+	return n>=0&&n<=files.TICKS
+}
+
+// A field from anywhere, also from the net: the same limits as for a map. Its numbers lie in the order in which climate_files gives them.
+fn sound[T: real.Real](name: str, kind: int, p: packet.Packet, zero: T) -> bool {
+	if len(name)==0||len(name)>64||!files.plain_name(name) { return false }
+	if kind==files.WIND {
+		return _three(p, zero, files.RANGE)&&_between(p, zero, 1, 100000)&&_three(p, zero, 200)&&_between(p, zero, 0, 100)&&_ticks(p)&&_ticks(p)&&_ticks(p)&&_ticks(p)
+	}
+	if kind==files.STORM {
+		if !_three(p, zero, files.RANGE)||!_three(p, zero, 1000) { return false }
+		let eye = real.held(zero, p.n[p.at])
+		let rim = real.held(zero, p.n[p.at+1])
+		if !(eye<rim)||!_between(p, zero, 1, 100000)||!_between(p, zero, 1, 100000)||!_between(p, zero, 1, 100000) { return false }
+		if !_between(p, zero, 0, 200)||!_between(p, zero, 0, 100)||!_between(p, zero, 0, 150)||!_between(p, zero, 0, 1)||!_between(p, zero, 0, 150) { return false }
+		return _ticks(p)&&_ticks(p)&&_one_of(p, 3)
+	}
+	if kind!=files.GRAVITY { return false }
+	let mode = p.n[p.at]
+	if !_one_of(p, 3)||!_three(p, zero, files.RANGE)||!_between(p, zero, mode==0 ? 0 : 1, 100000)||!_three(p, zero, 200)||!_between(p, zero, 0, 200) { return false }
+	let first = packet.take(p)
+	return first>=0&&first<=1000000
+}
+
+fn _one_of(p: packet.Packet, many: long) -> bool {
+	let n = packet.take(p)
+	return n>=0&&n<many
+}
+
+const REMOVE = 0
+const UPDATE = 1
+const ADD = 2
+
+// Two sets, each by name: names, kinds and what is in them. Gives what to do and the row for each change, of `before` to remove and else of
+// `after`. A field of another kind goes and comes anew.
+fn plan(before: [str], old_kinds: [int], old: [str], after: [str], new_kinds: [int], new: [str]) -> [int] {
+	let out: [int] = []
+	var i = 0
+	var j = 0
+	while i<len(before)||j<len(after) {
+		if j==len(after)||i<len(before)&&files.before(before[i], after[j]) {
+			_say(out, REMOVE, i)
+			i += 1
+		} else if i==len(before)||files.before(after[j], before[i]) {
+			_say(out, ADD, j)
+			j += 1
+		} else {
+			if old_kinds[i]!=new_kinds[j] {
+				_say(out, REMOVE, i)
+				_say(out, ADD, j)
+			} else if old[i]!=new[j] {
+				_say(out, UPDATE, j)
+			}
+			i += 1
+			j += 1
+		}
+	}
+	return out
+}
+
+fn _say(out: [int], what, row: int) {
+	push(out, what)
+	push(out, row)
+}

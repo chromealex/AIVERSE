@@ -11,9 +11,14 @@
 #include "engine/core/Archive.h"
 #include "engine/core/NativeBytes.h"
 
-namespace nemi::lib::strategy {
+// Archive finds these by the namespace of the numbers.
+namespace nemi::fledge {
 inline void io(Archive& a,BigNumber& n){auto text=n.decimal();a(text);if(!a.writing()){auto v=BigNumber::parse(text);if(!v||v->decimal()!=text){a.fail();return;}n=std::move(*v);}}
 inline void io(Archive& a,BigFloat& n){auto text=n.text();a(text);if(!a.writing()){auto v=BigFloat::parse(text);if(!v||v->text()!=text){a.fail();return;}n=*v;}}
+inline void io(Archive& a,OfflineState& s){a(s.tick,s.amounts);}
+}
+
+namespace nemi::lib::strategy {
 inline void io(Archive& a,TurnActor& s){a(s.id,s.owner,s.initiative,s.maxAp,s.ap,s.alive);}
 inline void io(Archive& a,TurnAction& s){a(s.sequence,s.actor,s.target,s.kind,s.cost,s.reaction);}
 inline void io(Archive& a,TurnState& s){uint64_t cursor=s.cursor;a(s.actors,s.order,s.pending,s.round,s.lastSequence,cursor);if(!a.writing()){if(cursor>1024){a.fail();return;}s.cursor=size_t(cursor);}}
@@ -23,7 +28,6 @@ inline void io(Archive& a,CardFrame& s){a(s.card,s.caster,s.target);}
 inline void io(Archive& a,CardState& s){a(s.seats,s.cards,s.stack,s.active,s.priority,s.passes,s.turn,s.lastCommand);}
 inline void io(Archive& a,PushState& s){a(s.player,s.boxes);}
 inline void io(Archive& a,PushHistory& s){a(s.current,s.past,s.future);}
-inline void io(Archive& a,OfflineState& s){a(s.tick,s.amounts);}
 inline void io(Archive& a,FactoryNode& s){a(s.id,s.stock,s.capacity);}
 inline void io(Archive& a,FactoryState& s){a(s.tick,s.nodes);}
 inline void io(Archive& a,ZoneState& s){a(s.zone,s.checkpoint,s.abilities,s.visited,s.lastCommand);}

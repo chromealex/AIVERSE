@@ -1,0 +1,345 @@
+// A neural network as a graph with the names of operators and attributes that ONNX gives them. neural_onnx.fdg reads and
+// writes the files, neural_plan.fdg makes the steps of a run of it.
+
+use encoding
+
+// Types of the numbers of a tensor, as in ONNX.
+const FLOAT = 1
+const UINT8 = 2
+const INT8 = 3
+const UINT16 = 4
+const INT16 = 5
+const INT32 = 6
+const INT64 = 7
+const TEXT = 8
+const BOOL = 9
+const FLOAT16 = 10
+const DOUBLE = 11
+const UINT32 = 12
+const UINT64 = 13
+const BFLOAT16 = 16
+
+fn whole(kind: int) -> bool = kind>=UINT8&&kind<=INT64||kind==BOOL||kind==UINT32||kind==UINT64
+
+// The numbers of a constant: `ints` for the whole types, else `floats`. Floats of a file may stay in it: then they begin at
+// byte `place`, 4 bytes each.
+struct Tensor {
+	name: str
+	kind: int
+	shape: [long]
+	floats: [f32]
+	ints: [long]
+	place: int // -1: not in a file
+}
+
+// The kinds of attributes.
+const NOTHING = 0
+const A_FLOAT = 1
+const AN_INT = 2
+const A_TEXT = 3
+const A_TENSOR = 4
+const FLOATS = 5
+const INTS = 6
+const TEXTS = 7
+const A_GRAPH = 8
+
+struct Attribute {
+	name: str
+	kind: int
+	f: f32
+	i: long
+	s: str
+	floats: [f32]
+	ints: [long]
+	texts: [str]
+	tensor: [Tensor] // one or none
+}
+
+// "" stands for an input or an output that is left out.
+struct Node {
+	name, op, domain: str
+	inputs, outputs: [str]
+	attributes: [Attribute]
+}
+
+// What goes into a graph or comes out. -1 is a size that is not known; it can have a name.
+struct Port {
+	name: str
+	kind: int
+	shape: [long]
+	names: [str]
+}
+
+struct Model {
+	name, producer: str
+	version, opset: long
+	inputs, outputs: [Port] // the inputs that have no constant
+	tensors: [Tensor]
+	nodes: [Node] // each after those that it needs
+}
+
+fn empty_model() -> Model = Model { name: "", producer: "", version: 0, opset: 0, inputs: [], outputs: [], tensors: [], nodes: [] }
+
+fn elements(shape: [long]) -> long {
+	var n: long = 1
+	for d in shape { n *= d }
+	return n
+}
+
+// The numbers of all constants together.
+fn weights(m: Model) -> long {
+	var n: long = 0
+	for t in m.tensors { n += elements(t.shape) }
+	return n
+}
+
+// The operators of a model, each once, in the order of their first use.
+fn operators(m: Model) -> [str] = unique(map(m.nodes, n => n.op))
+
+extern fn _part(from: [u8], bytes: long) -> ptr = "fdg_c_offset"
+extern fn _copy(to: [f32], from: ptr, bytes: long) = "memcpy"
+
+// All constants, those of attributes too.
+fn tensors_of(m: Model) -> [Tensor] {
+	let all = map(m.tensors, t => t)
+	for n in m.nodes { for a in n.attributes { for t in a.tensor { push(all, t) } } }
+	return all
+}
+
+// Takes the floats that a reader left in the file, so that the model needs it no more.
+fn settle(m: Model, file: [u8]) {
+	for t in tensors_of(m) {
+		if t.place<0 { continue }
+		t.floats = array(int(elements(t.shape)), 0.0)
+		let bytes = 4*long(len(t.floats))
+		assert t.place+bytes<=len(file)
+		if bytes>0 { _copy(t.floats, _part(file, t.place), bytes) }
+		t.place = -1
+	}
+}
+
+// All constants in one list, where `place` is the place in it: a model for neural_plan.plan. The model that holds its own numbers stays as it is.
+struct Numbered {
+	model: Model
+	tensors: [Tensor]
+}
+
+fn numbered(m: Model) -> Numbered {
+	let all: [Tensor] = []
+	let tensors = map(m.tensors, t => _listed(all, t))
+	let nodes = map(m.nodes, n => Node { name: n.name, op: n.op, domain: n.domain, inputs: n.inputs, outputs: n.outputs, attributes: map(n.attributes, a => _with_places(all, a)) })
+	return Numbered { model: Model { name: m.name, producer: m.producer, version: m.version, opset: m.opset, inputs: m.inputs, outputs: m.outputs, tensors, nodes }, tensors: all }
+}
+
+fn _with_places(all: [Tensor], a: Attribute) -> Attribute {
+	if len(a.tensor)==0 { return a }
+	return Attribute { name: a.name, kind: a.kind, f: a.f, i: a.i, s: a.s, floats: a.floats, ints: a.ints, texts: a.texts, tensor: map(a.tensor, t => _listed(all, t)) }
+}
+
+fn _listed(all: [Tensor], t: Tensor) -> Tensor {
+	assert t.place<0 // else `settle` comes first
+	let own = Tensor { name: t.name, kind: t.kind, shape: t.shape, floats: t.floats, ints: t.ints, place: len(all) }
+	push(all, own)
+	return own
+}
+
+fn number(t: Tensor, i: int) -> f64 = whole(t.kind) ? f64(t.ints[i]) : f64(t.floats[i])
+
+fn attribute(n: Node, name: str) -> Attribute? {
+	for a in n.attributes {
+		if a.name==name { return a }
+	}
+	return none
+}
+
+fn int_of(n: Node, name: str, other: long) -> long {
+	if let a = attribute(n, name) { return a.i }
+	return other
+}
+
+fn float_of(n: Node, name: str, other: f32) -> f32 {
+	if let a = attribute(n, name) { return a.f }
+	return other
+}
+
+fn text_of(n: Node, name, other: str) -> str {
+	if let a = attribute(n, name) { return a.s }
+	return other
+}
+
+fn ints_of(n: Node, name: str, other: [long]) -> [long] {
+	if let a = attribute(n, name) { return copy(a.ints) }
+	return other
+}
+
+fn given(n: Node, input: int) -> bool = input<len(n.inputs)&&len(n.inputs[input])>0
+
+// ---- A model as one row of numbers, for code outside of Fledge. A list is its length and then its items, a text the list of
+// its bytes, a float its bits. A tensor ends with how its numbers go on: 0 not at all, 1 the place in the file, 2 floats, 3 ints.
+
+struct Row {
+	list: [long]
+	at: int
+}
+
+fn row_of(m: Model) -> [long] {
+	let r: [long] = [m.version, m.opset]
+	_put_text(r, m.name)
+	_put_text(r, m.producer)
+	for ports in [m.inputs, m.outputs] {
+		push(r, len(ports))
+		for p in ports {
+			_put_text(r, p.name)
+			push(r, p.kind)
+			_put(r, p.shape)
+			_put_texts(r, p.names)
+		}
+	}
+	push(r, len(m.tensors))
+	for t in m.tensors { _put_tensor(r, t) }
+	push(r, len(m.nodes))
+	for n in m.nodes {
+		_put_text(r, n.name)
+		_put_text(r, n.op)
+		_put_text(r, n.domain)
+		_put_texts(r, n.inputs)
+		_put_texts(r, n.outputs)
+		push(r, len(n.attributes))
+		for a in n.attributes {
+			_put_text(r, a.name)
+			push(r, a.kind)
+			push(r, _float_bits(a.f))
+			push(r, a.i)
+			_put_text(r, a.s)
+			_put_floats(r, a.floats)
+			_put(r, a.ints)
+			_put_texts(r, a.texts)
+			push(r, len(a.tensor))
+			for t in a.tensor { _put_tensor(r, t) }
+		}
+	}
+	return r
+}
+
+fn _float_bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+
+fn _put(r, list: [long]) {
+	push(r, len(list))
+	for x in list { push(r, x) }
+}
+
+fn _put_floats(r: [long], list: [f32]) {
+	push(r, len(list))
+	for x in list { push(r, _float_bits(x)) }
+}
+
+fn _put_text(r: [long], s: str) {
+	push(r, len(s))
+	for c in s { push(r, c) }
+}
+
+fn _put_texts(r: [long], list: [str]) {
+	push(r, len(list))
+	for s in list { _put_text(r, s) }
+}
+
+fn _put_tensor(r: [long], t: Tensor) {
+	_put_text(r, t.name)
+	push(r, t.kind)
+	_put(r, t.shape)
+	if t.place>=0 {
+		push(r, 1)
+		push(r, t.place)
+	} else if whole(t.kind) {
+		push(r, 3)
+		_put(r, t.ints)
+	} else {
+		push(r, 2)
+		_put_floats(r, t.floats)
+	}
+}
+
+fn model_of(list: [long]) -> Model {
+	let r = Row { list, at: 0 }
+	let version = _next(r)
+	let opset = _next(r)
+	let name = _text(r)
+	let producer = _text(r)
+	let inputs = _ports(r)
+	let outputs = _ports(r)
+	let tensors: [Tensor] = []
+	for _count(r) { push(tensors, _tensor(r)) }
+	let nodes: [Node] = []
+	for _count(r) {
+		let title = _text(r)
+		let op = _text(r)
+		let domain = _text(r)
+		let n = Node { name: title, op, domain, inputs: _texts(r), outputs: _texts(r), attributes: [] }
+		for _count(r) { push(n.attributes, _attribute(r)) }
+		push(nodes, n)
+	}
+	return Model { name, producer, version, opset, inputs, outputs, tensors, nodes }
+}
+
+fn _next(r: Row) -> long {
+	r.at += 1
+	return r.list[r.at-1]
+}
+
+fn _count(r: Row) -> int = int(_next(r))
+fn _bits_float(b: long) -> f32 = f32(encoding.f32_from_bits(u64(b)))
+
+fn _longs(r: Row) -> [long] {
+	let n = _count(r)
+	r.at += n
+	return r.list[r.at-n..r.at]
+}
+
+fn _floats(r: Row) -> [f32] = map(_longs(r), b => _bits_float(b))
+
+fn _text(r: Row) -> str {
+	let bytes: [u8] = map(_longs(r), c => int(c))
+	return str(bytes)
+}
+
+fn _texts(r: Row) -> [str] {
+	let list: [str] = []
+	for _count(r) { push(list, _text(r)) }
+	return list
+}
+
+fn _ports(r: Row) -> [Port] {
+	let list: [Port] = []
+	for _count(r) {
+		let name = _text(r)
+		let kind = _count(r)
+		push(list, Port { name, kind, shape: _longs(r), names: _texts(r) })
+	}
+	return list
+}
+
+fn _tensor(r: Row) -> Tensor {
+	let name = _text(r)
+	let kind = _count(r)
+	let t = Tensor { name, kind, shape: _longs(r), floats: [], ints: [], place: -1 }
+	match _count(r) {
+		1 => t.place = _count(r)
+		2 => t.floats = _floats(r)
+		3 => t.ints = _longs(r)
+		_ => {}
+	}
+	return t
+}
+
+fn _attribute(r: Row) -> Attribute {
+	let name = _text(r)
+	let kind = _count(r)
+	let f = _bits_float(_next(r))
+	let i = _next(r)
+	let s = _text(r)
+	let floats = _floats(r)
+	let ints = _longs(r)
+	let a = Attribute { name, kind, f, i, s, floats, ints, texts: _texts(r), tensor: [] }
+	for _count(r) { push(a.tensor, _tensor(r)) }
+	return a
+}

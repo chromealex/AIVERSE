@@ -1,4 +1,4 @@
-// Asynchronous path request queue (NAV): the scheduling rules of GridPathScheduler (PathScheduler.h) over any key and
+// Asynchronous path request queue (NAV): priorities with aging and a budget per tick over any key and
 // any search the caller runs, e.g. the map grid's findPath (flat, HPA*, composite, planets). Requests are submitted
 // now and complete on a later tick; status(id) tells where a request is, tick() returns the completions.
 //
@@ -25,6 +25,7 @@
 #include <memory>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::nav {
 
 struct PathQueueConfig {
@@ -193,6 +194,7 @@ public:
     }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     struct Entry { Result result{}; bool found = false; uint64_t version = 0, lastUse = 0; };
     struct Active { Request req; std::unique_ptr<Job> job; uint64_t version = 0; uint32_t work = 0; };
     PathQueueConfig cfg_;

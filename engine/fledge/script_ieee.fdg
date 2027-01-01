@@ -1,0 +1,117 @@
+// ScriptIeee.cpp bit operations for compiled rule modules. Single-value
+// conversions and script callbacks are exempt from GPU-TWIN and SIMD.
+use encoding
+use math
+use script_float as kernel
+
+struct Point { x,y:long }
+
+fn _valid(bits:long) -> bool = bits>=0&&bits<=4294967295
+
+fn field(bits:long,name:str) -> long! {
+	if !_valid(bits) { fail($"f32: field {name} is not a binary32 bit pattern (integer 0..0xffffffff)") }
+	return bits
+}
+
+fn _single(bits:long,index:int) -> f32! {
+	if !_valid(bits) { fail($"f32: argument {index} is not a binary32 bit pattern (integer 0..0xffffffff)") }
+	return kernel._float(bits)
+}
+
+fn _double(bits:long) -> f64 = encoding.f64_from_bits(unchecked(u64(bits)))
+fn _narrow(n:f32) -> long = n!=n ? 0x7fc00000 : kernel._bits(n)
+fn _wide(n:f64) -> long = n!=n ? 0x7ff8000000000000 : unchecked(long(encoding.f64_bits(n)))
+
+fn from_int32(a:long) -> long = _narrow(f32(a))
+fn from_int64(a:long) -> long = _wide(f64(a))
+fn widen(a:long) -> long! = _wide(f64(_single(a,1)?))
+fn narrow(a:long) -> long = _narrow(f32(_double(a)))
+fn add32(a,b:long) -> long! = _narrow(_single(a,1)?+_single(b,2)?)
+fn sub32(a,b:long) -> long! = _narrow(_single(a,1)?-_single(b,2)?)
+fn mul32(a,b:long) -> long! = _narrow(_single(a,1)?*_single(b,2)?)
+fn div32(a,b:long) -> long! = _narrow(_single(a,1)?/_single(b,2)?)
+fn sqrt32(a:long) -> long! = _narrow(f32(math.sqrt(f64(_single(a,1)?))))
+fn lt32(a,b:long) -> bool! = _single(a,1)?<_single(b,2)?
+fn le32(a,b:long) -> bool! = _single(a,1)?<=_single(b,2)?
+fn eq32(a,b:long) -> bool! = _single(a,1)?==_single(b,2)?
+fn add64(a,b:long) -> long = _wide(_double(a)+_double(b))
+fn sub64(a,b:long) -> long = _wide(_double(a)-_double(b))
+fn mul64(a,b:long) -> long = _wide(_double(a)*_double(b))
+fn div64(a,b:long) -> long = _wide(_double(a)/_double(b))
+fn sqrt64(a:long) -> long = _wide(math.sqrt(_double(a)))
+fn lt64(a,b:long) -> bool = _double(a)<_double(b)
+fn le64(a,b:long) -> bool = _double(a)<=_double(b)
+fn eq64(a,b:long) -> bool = _double(a)==_double(b)
+
+fn floor_int(a:long) -> long! {
+	let n = _single(a,1)?
+	let exp = (a>>23)&255
+	if exp==255 { fail("non-finite float-to-int conversion") }
+	if exp>157 { fail("float-to-int outside signed int32 range") }
+	return long(math.floor(f64(n)))
+}
+
+fn cell(p:Point,w,h:long) -> long! {
+	let px = field(p.x,"x")?
+	let py = field(p.y,"y")?
+	let x = floor_int(px)?
+	let y = floor_int(py)?
+	return x>=0&&y>=0&&x<w&&y<h ? y*w+x : -1
+}
+
+fn dot2(a,b,c,d:long) -> long! = _narrow(kernel.products(_single(a,1)?,_single(b,2)?,_single(c,3)?,_single(d,4)?))
+
+fn _finite(bits:long) -> bool = (bits&0x7f800000)!=0x7f800000
+
+fn finite_dot2(a,b,c,d:long) -> long! {
+	let x = _single(a,1)?
+	let y = _single(b,2)?
+	let z = _single(c,3)?
+	let w = _single(d,4)?
+	if !_finite(a)||!_finite(b)||!_finite(c)||!_finite(d) { fail("nonfinite dot operand") }
+	return _narrow(kernel.products(x,y,z,w))
+}
+
+fn sqdist(p,q:Point) -> long! {
+	let x = sub32(field(p.x,"x")?,field(q.x,"x")?)?
+	let y = sub32(field(p.y,"y")?,field(q.y,"y")?)?
+	return finite_dot2(x,x,y,y)?
+}
+
+fn atan2(y,x:long) -> long! {
+	_single(y,1)?
+	_single(x,2)?
+	let a = kernel.bearing(y,x)
+	if a<0 { fail("nonfinite steering direction") }
+	return a
+}
+
+fn sincos(a:long) -> Point! {
+	_single(a,1)?
+	if (a&0x7fffffff)>1342177280 { fail("angle must be finite and within +/-2^33 radians") }
+	let p = kernel.waves(a)
+	return Point {x:long(p&0xffffffff),y:long(p>>32)}
+}
+
+fn segment(w,h:long,p,q:Point,allowed:fn(long)->bool) -> bool! {
+	let start = cell(p,w,h)?
+	let end = cell(q,w,h)?
+	return kernel.passes(w,h,start,end,kernel._float(p.x),kernel._float(p.y),kernel._float(q.x),kernel._float(q.y),i=>i>=0&&i<w*h&&allowed(i))
+}
+
+// Call once on each thread running bit-pattern rules, before the first
+// arithmetic operation. Keep the probes in an array of runtime operands.
+fn _environment(v:[long]) -> bool! {
+	let one = v[2]
+	return mul32(v[0],one)?==1&&mul32(v[1],v[3])?==0x00400000&&
+		add32(one,v[4])?==0x3f800001&&sub32(one|0x80000000,v[4])?==0xbf800001&&
+		add32(one,v[5])?==one&&mul64(v[0],v[6])==1&&mul64(v[7],v[8])==0x0008000000000000
+}
+
+fn require_environment() -> ! {
+	let operands:[long] = [1,0x00800000,0x3f800000,0x3f000000,0x33800001,0x33800000,
+		0x3ff0000000000000,0x0010000000000000,0x3fe0000000000000]
+	if !_environment(operands)? {
+		fail("f32/f64: the floating-point environment is not the IEEE default (flush-to-zero or rounding mode)")
+	}
+}

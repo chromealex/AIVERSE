@@ -1,6 +1,6 @@
 // Shared HDR environment-atlas lookups (Renderer3D::setModelEnvironment atlas: 4 GGX prefilter bands
 // of 130x66 texels + split-sum BRDF LUT at rows 331..459). One definition used by the PBR model shader
-// (ModelShaders.h, NEMI_MODEL_ENVIRONMENT) and by the RT hit shading (RtHitShading.h); the macros
+// (model_draw.fdg, NEMI_MODEL_ENVIRONMENT) and by the RT hit shading (RtHitShading.h); the macros
 // expand to exactly the text the model shader always had, so its sources are unchanged.
 // GLSL form reads the globals `tex13` (sampler2D) and `u_environment` (x = rotation, y = intensity);
 // a consumer with other names #defines them before the macro.

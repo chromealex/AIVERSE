@@ -1,0 +1,664 @@
+// GatherModule.cpp. One slot per authored node, one admission book and one
+// real order owner. Community systems see the same actors and receipts.
+// GPU-TWIN and SIMD exempt for ordered admission, event consumption and IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use file_kit as kit
+use game/ai_orders as orders
+use game/ai_policy_parts as policy
+use game/archive as save
+use game/authored_plans
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/game_data as rules
+use game/gather_slots as slots
+use game/map_grid as grid
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as registry
+use game/pools
+use game/row_in as take
+use game/vec
+use game_data as data
+use game_access as access
+use game_rows as doc
+use mind_plans as mind
+use mind_turns as turns
+use rule_minds
+use rule_rows as rows
+use sightings
+use smart_places
+use whereabouts
+
+const SEAT = 2
+const CREATIVE = 4
+const ACTION: u64 = 1
+
+struct Config { enabled: bool, deliveries, delegation_ticks, llm_reply_ticks, llm_strategy_ticks: long }
+struct Agent { actor: pools.Entity, definition: long }
+struct Slot { object: pools.Entity, key: long }
+struct Progress {
+	memory: [sightings.Sighting]
+	revision: u64
+	accepted, delivered, retry_at, candidate_tick: long
+	slot, object: pools.Entity
+	key: long
+	in_flight: bool
+}
+struct Deposit { actor: pools.Entity, ordinal: int }
+struct Cursor { tick: long, initialized: bool }
+
+// Each worker callback receives its stable ordinal in the sorted agent list.
+// The community owns its memory, choices and events. It may change a proposed
+// target in choose, before the physical interaction is revalidated.
+struct Hooks {
+	sample: fn([Deposit])
+	check, unavailable, moving, begin, cancel: fn(int)
+	finish: fn(int,[Deposit],bool,bool)
+	dialogue: fn(int) -> int
+	may, genome: fn(int) -> bool
+	utility: fn(int,long) -> int
+	sampled, knowledge, prepare: fn()
+	choose: fn(int) -> long
+	accepted: fn(int,long)
+}
+fn _nothing() {}
+fn _skip(i: int) {}
+fn _no_sample(rows_: [Deposit]) {}
+fn _no_finish(i: int, events: [Deposit], delivered, empty: bool) {}
+fn _no_receipt(i: int, action: long) {}
+fn hooks() -> Hooks = Hooks {
+	sample:_no_sample, check:_skip, unavailable:_skip, moving:_skip, begin:_skip, cancel:_skip,
+	finish:_no_finish, dialogue:i=>0, may:i=>true, genome:i=>false, utility:(i,key)=>0,
+	sampled:_nothing, knowledge:_nothing, prepare:_nothing, choose:i=>0, accepted:_no_receipt
+}
+struct Lab {
+	placed: [pools.Entity] // immutable map order for the public view
+	m: run.Run
+	planner: mind.Planner
+	base: pools.Entity
+	resource: int
+	agents: [Agent]
+	slots: [Slot]
+	progress: world.Pool[Progress]
+	community: Config
+	access: slots.State
+	cursor: Cursor?
+}
+fn progress(l: Lab, i: int) -> Progress? {
+	if i<0||i>=len(l.agents) { return none }
+	let k = world.row(l.progress,pools.in_world(l.agents[i].actor))
+	if k<0 { return none }
+	return l.progress.data[k]
+}
+fn creative(l: Lab, i: int) -> bool = l.community.enabled&&l.agents[i].definition==CREATIVE
+fn initial() -> Progress = Progress {
+	memory:[], revision:1, accepted:0, delivered:0, retry_at:0, candidate_tick:turns.NEVER,
+	slot:pools.nobody(), object:pools.nobody(), key:0, in_flight:false
+}
+fn _cursor() -> Cursor = Cursor { tick:0, initialized:false }
+fn _cursor_part(a: save.Archive, x: Cursor) -> Cursor {
+	let tick = save.half(a,x.tick)
+	let initialized = save.flag(a,x.initialized)
+	if tick!=0&&!initialized { save.fail(a) }
+	return Cursor { tick,initialized }
+}
+fn _sighting(a: ar.Archive, x: sightings.Sighting) -> sightings.Sighting {
+	let who = ar.wide(a,x.who,8)
+	let px = ar.wide(a,x.x,8)
+	let py = ar.wide(a,x.y,8)
+	let pz = ar.wide(a,x.z,8)
+	let threat = ar.wide(a,x.threat,8)
+	return sightings.Sighting { who,x:px,y:py,z:pz,threat,seen:ar.unsigned(a,x.seen) }
+}
+fn progress_part(a: ar.Archive, old: Progress) -> Progress {
+	let p = a.writing ? old : initial()
+	p.revision = ar.unsigned(a,p.revision)
+	p.accepted = ar.wide(a,p.accepted,4)
+	p.delivered = ar.wide(a,p.delivered,4)
+	p.retry_at = ar.wide(a,p.retry_at,4)
+	p.candidate_tick = ar.wide(a,p.candidate_tick,4)
+	p.slot = pools.of_world(ar.entity(a,pools.in_world(p.slot)))
+	p.object = pools.of_world(ar.entity(a,pools.in_world(p.object)))
+	p.key = ar.wide(a,p.key,8)
+	p.in_flight = ar.flag(a,p.in_flight)
+	if p.revision==0||p.delivered>p.accepted||p.key<0||(p.key>0)!=(p.slot.index!=pools.NONE)||(p.key>0)!=(p.object.index!=pools.NONE) {
+		a.ok = false
+		return p
+	}
+	let n = ar.count(a,len(p.memory),48)
+	if n>16 { a.ok = false; return p }
+	let blank = sightings.Sighting { who:0,x:0,y:0,z:0,threat:0,seen:0 }
+	var last: long = 0
+	for i in 0..n {
+		let row = _sighting(a,a.writing ? p.memory[i] : blank)
+		if row.who<=last||row.threat<0 { a.ok = false; return p }
+		last = row.who
+		if !a.writing { push(p.memory,row) }
+	}
+	return p
+}
+
+fn _config(s: rows.Sheet, root: kit.Place) -> Config! {
+	let c = Config { enabled:kit.has(root,"community"),deliveries:3,delegation_ticks:200,llm_reply_ticks:0,llm_strategy_ticks:0 }
+	if !c.enabled { return c }
+	let q = rule_minds._keys(s,kit.at(root,"community"),"gatherLab.community",["deliveriesPerWorker","delegationTicks","llmReplyTicks","llmStrategyTicks"])
+	c.deliveries = rule_minds._field(s,q,"deliveriesPerWorker",1,1000)
+	c.delegation_ticks = rule_minds._field(s,q,"delegationTicks",1,36000)
+	if kit.has(q,"llmReplyTicks") { c.llm_reply_ticks = rule_minds._field(s,q,"llmReplyTicks",0,1200) }
+	if kit.has(q,"llmStrategyTicks") { c.llm_strategy_ticks = rule_minds._field(s,q,"llmStrategyTicks",0,1200) }
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	return c
+}
+
+fn _definition(row: rows.Row) -> mind.MindPlan! {
+	if row.row[row.at]==CREATIVE {
+		let why = "gatherLab.planning: invalid creative vocabulary"
+		let d = authored_plans.read(row,2,why)?
+		if d.head[1]!=0 { fail(why) }
+		for i in 0..2 {
+			let j = i*5
+			if d.actions[j+1]!=u64(1)<<(i+1)||d.actions[j+2]!=1||d.actions[j+3]!=1||d.actions[j+4]!=0 { fail(why) }
+		}
+		return d
+	}
+	let d = authored_plans.read(row,1,"gatherLab.planning: expected one Gather action")?
+	for i in 0..2 {
+		let x = mind.no_sight()
+		x.yes = 1
+		x.facts = u64(i)
+		let result = mind._decide(d,x,none)
+		if result[0]!=mind.FOUND||result[1]!=1-i { fail("gatherLab.planning: definition does not match delivery goal") }
+	}
+	return d
+}
+fn _planner(g: game.Game, s: rows.Sheet, root: kit.Place) -> mind.Planner! {
+	rule_minds.plans(s,rule_minds._required(s,root,"planning"))
+	let row = rows.Row { row:rows.done(s)?,at:0,exact:s.exact }
+	let credits = take.whole(row,65536)
+	let period = take.whole(row,1)
+	let plans: [mind.MindPlan] = []
+	for _ in 0..int(take.next(row)) { push(plans,_definition(row)?) }
+	let why = "gatherLab: shared planning budget required; capture disabled"
+	if take.next(row)==0 { fail(why) }
+	let settings: [u32] = [credits,period]
+	for _ in 0..19 { push(settings,take.next(row)) }
+	if take.next(row)!=0 { fail(why) }
+	if take.next(row)!=0 {
+		let seen: {long:bool} = {}
+		for _ in 0..int(take.next(row)) {
+			let id = take.next(row)
+			if has(seen,id) { fail("duplicate Living World profile") }
+			seen[id] = true
+			for i in 0..10 { take.next(row) }
+		}
+	}
+	let t = turns.new_turns(g.world)
+	let planner = mind.new_planner(t)
+	if !turns.share(t,settings)||!mind.install(planner,plans,credits,period) { fail("invalid gather plans or shared budget") }
+	return planner
+}
+
+fn _placed(g: game.Game, placed: [pools.Entity], index: long) -> pools.Entity! {
+	if index<0||index>=len(placed)||!pools.alive(g.living,placed[int(index)]) { fail("gatherLab: invalid placed entity") }
+	return placed[int(index)]
+}
+fn _base(g: game.Game, e: pools.Entity, ore: int) -> bool {
+	if ore<0||ore>=32||!pools.has(g.owner,e)||pools.get(g.owner,e).player!=SEAT||!pools.has(g.unit,e) { return false }
+	let id = pools.get(g.unit,e).type_
+	let defs = core.rules(g)
+	return id<len(defs.types)&&(defs.types[id].dropoff_mask&(long(1)<<ore))!=0&&defs.resources[ore].kind==rules.ResourceKind.Stock
+}
+fn _node(g: game.Game, e: pools.Entity, ore: int) -> bool {
+	if !pools.has(g.resource_stock,e)||!pools.has(g.unit,e)||!pools.has(g.transform,e) { return false }
+	let stock = pools.get(g.resource_stock,e)
+	let id = pools.get(g.unit,e).type_
+	let types = core.rules(g).types
+	return stock.res==ore&&stock.infinite&&id<len(types)&&!types[id].structure&&types[id].dropoff_mask==0
+}
+fn _bindings(l: Lab, placed: [pools.Entity], s: rows.Sheet, root: kit.Place) -> ! {
+	let g = l.m.g
+	let actors = rule_minds._list(s,rule_minds._required(s,root,"actors"),"gatherLab.actors",16)
+	let nodes = rule_minds._list(s,rule_minds._required(s,root,"nodes"),"gatherLab.nodes",16)
+	if len(actors)==0||len(nodes)==0 { fail("gatherLab: actors and nodes required") }
+	let seen: {u64:bool} = {}
+	seen[pools.packed(l.base)] = true
+	for i in 0..len(actors) {
+		let path = $"gatherLab.actors[{i}]"
+		let q = rule_minds._keys(s,actors[i],path,["placedIndex","definition"])
+		let actor = _placed(g,placed,rule_minds._field(s,q,"placedIndex",0,65535))?
+		let definition = rule_minds._field(s,q,"definition",1,turns.NEVER)
+		if s.r.wrong!="" { fail(s.r.wrong) }
+		let id = pools.packed(actor)
+		if has(seen,id)||definition==CREATIVE&&!l.community.enabled||!orders.eligible(g,actor,SEAT)||!pools.has(g.cargo,actor)||!any(l.planner.plans,d=>d.head[0]==definition) {
+			fail(path+": ineligible or duplicate actor")
+		}
+		seen[id] = true
+		let kind = core.rules(g).types[pools.get(g.unit,actor).type_]
+		if !any(kind.gathers,d=>d.res==l.resource&&d.carry>num.zero()) { fail(path+": missing ore gather capability") }
+		push(l.agents,Agent { actor,definition })
+	}
+	sort_by(l.agents,a=>pools.packed(a.actor))
+	for i in 0..len(nodes) {
+		let object = _placed(g,placed,rule_minds._whole(s,nodes[i],0,65535,$"gatherLab.nodes[{i}]"))?
+		if s.r.wrong!="" { fail(s.r.wrong) }
+		let id = pools.packed(object)
+		if has(seen,id)||!_node(g,object,l.resource) { fail("gatherLab.nodes: expected distinct nonblocking infinite stock nodes") }
+		seen[id] = true
+		push(l.slots,Slot { object,key:i+1 })
+	}
+	if l.community.enabled&&any(l.planner.plans,d=>d.head[0]==CREATIVE)&&(len(l.slots)!=2||l.planner.turns.own[2+turns.CREATIVITY]<2048) {
+		fail("gatherLab.community: Creativity requires two nodes and sufficient credits")
+	}
+}
+
+fn _authorized(l: Lab, actor, object: pools.Entity) -> bool {
+	let g = l.m.g
+	return pools.alive(g.living,actor)&&pools.alive(g.living,object)&&any(l.agents,a=>a.actor==actor)&&any(l.slots,s=>s.object==object)
+}
+fn _target(l: Lab, actor, object: pools.Entity, player: int) -> bool {
+	let g = l.m.g
+	if actor==object||!_authorized(l,actor,object)||!orders.eligible(g,actor,player) { return false }
+	if !pools.has(g.unit,object)||!pools.has(g.resource_stock,object)||!pools.has(g.transform,object)||!pools.has(g.owner,object) { return false }
+	let node = pools.get(g.unit,object)
+	let stock = pools.get(g.resource_stock,object)
+	let defs = core.rules(g)
+	if core.state(g).grid.surf!=none||node.hp<=num.zero()||node.type_>=len(defs.types)||(node.flags&unit.UNIT_OFF_MAP)!=0||pools.has(g.construction,object) { return false }
+	if stock.res<0||stock.res>=len(defs.resources)||!stock.infinite&&stock.amount<=num.zero() { return false }
+	if defs.types[node.type_].owner_only&&pools.get(g.owner,object).player!=player { return false }
+	let type_ = defs.types[pools.get(g.unit,actor).type_]
+	return any(type_.gathers,d=>d.res==stock.res)&&core.is_visible(g,player,pools.get(g.transform,object).pos)
+}
+fn _point(g: game.Game, e: pools.Entity) -> vec.V3 {
+	let pos = pools.get(g.transform,e).pos
+	return vec.V3 { x:pos.x,y:num.zero(),z:pos.z }
+}
+fn _exact(g: game.Game, actor, target_: pools.Entity) -> bool {
+	if !pools.alive(g.living,actor)||!pools.has(g.orders,actor)||!pools.has(g.transform,target_) { return false }
+	let q = pools.get(g.orders,actor).queue
+	return len(q)==1&&q[0].type_==unit.OrderType.Gather&&q[0].target_==target_&&q[0].point==_point(g,target_)&&q[0].param==unit.GATHER_ONCE_PARAM
+}
+fn receipt(l: Lab, i: int, action: long) -> bool {
+	if let p = progress(l,i) {
+		let actor = l.agents[i].actor
+		let e = pools.in_world(actor)
+		let k = world.row(l.planner.gates,e)
+		let j = world.row(l.planner.wants,e)
+		if k<0||j<0||l.planner.wants.data[j].action!=action { return false }
+		let gate = l.planner.gates.data[k]
+		return gate.used&&gate.revision==p.revision&&gate.tick==l.m.g.tick&&_exact(l.m.g,actor,p.object)
+	}
+	return false
+}
+
+fn _keep(l: Lab, lease: slots.Lease) -> bool {
+	let a = lease.actor
+	let g = l.m.g
+	// BehaviorGameInteractions.h reconciles against the current owner.
+	// Only new observations and deliveries use the authored lab seat.
+	if lease.action!=ACTION||lease.slot!=lease.object||!pools.has(g.owner,a) { return false }
+	if !_target(l,a,lease.object,pools.get(g.owner,a).player) { return false }
+	let q = pools.get(g.orders,a).queue
+	return len(q)>0&&q[0].type_==unit.OrderType.Gather&&q[0].param==unit.GATHER_ONCE_PARAM&&q[0].target_==lease.object
+}
+
+// BehaviorOwnerEvents.h limits the source list before projecting anything.
+// The ordinal stays that of the original event, including skipped records.
+fn deposits(l: Lab, cursor: Cursor) -> [Deposit]! {
+	let g = l.m.g
+	if len(g.events)>4096||cursor.initialized&&cursor.tick>=g.tick||!cursor.initialized&&cursor.tick!=0 {
+		fail("Gather event stage repeated or event budget exceeded")
+	}
+	let out: [Deposit] = []
+	for i in 0..len(g.events) {
+		let event = g.events[i]
+		if event.type_!=unit.EV_GATHERED||event.player!=SEAT||event.b!=l.base||event.value_!=l.resource { continue }
+		if !pools.alive(g.living,event.a)||!pools.alive(g.living,l.base)||!any(l.agents,a=>a.actor==event.a) { continue }
+		if !pools.has(g.owner,event.a)||pools.get(g.owner,event.a).player!=SEAT||!pools.has(g.owner,l.base)||pools.get(g.owner,l.base).player!=SEAT { continue }
+		push(out,Deposit { actor:event.a,ordinal:i })
+	}
+	cursor.tick = g.tick
+	cursor.initialized = true
+	return out
+}
+
+fn _remembered(g: game.Game, object: pools.Entity) -> sightings.Sighting {
+	let q = pools.get(g.transform,object).pos
+	return sightings.Sighting { who:slots.owner_id(object),x:num.steps(q.x),y:num.steps(q.y),z:num.steps(q.z),threat:0,seen:u64(g.tick) }
+}
+fn _remember(memory: [sightings.Sighting], row: sightings.Sighting) -> bool {
+	let replace = sightings.noted(memory,16,row)
+	if replace==sightings.REFUSED { return false }
+	if replace>=0 { memory[int(replace)] = row }
+	else {
+		for i in 0..len(memory) {
+			if memory[i].who==row.who { memory[i] = row; return true }
+		}
+		push(memory,row)
+	}
+	sort_by(memory,s=>s.who)
+	return true
+}
+fn _observed(g: game.Game, p: Progress) -> bool {
+	if !pools.has(g.transform,p.object) { return false }
+	let row = _remembered(g,p.object)
+	return row.who>0&&any(p.memory,s=>s.who==row.who&&s.seen==row.seen&&s.x==row.x&&s.y==row.y&&s.z==row.z)
+}
+fn _measure(l: Lab, actor: pools.Entity, d: slots.Descriptor, utility: int) -> smart_places.SmartPlace {
+	let g = l.m.g
+	let from = pools.get(g.transform,actor).pos
+	let to = pools.get(g.transform,d.object).pos
+	let kind = core.rules(g).types[pools.get(g.unit,actor).type_]
+	let path: [vec.V3] = []
+	let reachable = grid.find_path(core.state(g).grid,from,to,kind.path_layer,path,2048,grid.clearance_for(kind.radius),false)
+	var previous = from
+	var distance = num.zero()
+	for point in path {
+		distance += vec.length2(vec.ground(point-previous))
+		previous = point
+	}
+	let cost = int(min(long(1000000),max(long(0),num.floored(distance))))
+	let sample = whereabouts.MindPlace { id:u64(d.key),tags:d.tags,path:cost,exposure:0,value:utility,reachable }
+	return smart_places.SmartPlace { slot:d.key,thing:pools.packed(d.object)+1,action:d.action,sample }
+}
+
+// Perception runs in packed entity order. Ranking uses the authored capacity
+// keys, irrespective of placement or pool iteration order.
+fn _rank(l: Lab, h: Hooks, i: int, p: Progress, b: slots.Book) -> [long] {
+	let g = l.m.g
+	let actor = l.agents[i].actor
+	let gone = array(len(p.memory),false)
+	if !sightings.faded(p.memory,u64(g.tick),40,gone) { return [] }
+	let memory: [sightings.Sighting] = []
+	for j in 0..len(p.memory) { if !gone[j] { push(memory,p.memory[j]) } }
+	let admitted: [slots.Descriptor] = []
+	let keys_seen: {long:bool} = {}
+	let ordered = l.slots[..]
+	sort_by(ordered,s=>pools.packed(s.object))
+	for candidate in ordered {
+		if let d = slots.descriptor(l.access,candidate.object) {
+			if d.object!=candidate.object||d.action!=ACTION||!_target(l,actor,d.object,SEAT) { continue }
+			if d.key<=0||has(keys_seen,d.key)||slots.owner_id(d.object)==0 { return [] }
+			keys_seen[d.key] = true
+			if _remember(memory,_remembered(g,d.object)) { push(admitted,d) }
+		}
+	}
+	let places: [smart_places.SmartPlace] = []
+	let utility = h.utility
+	for d in admitted { push(places,_measure(l,actor,d,utility(i,d.key))) }
+	let query = whereabouts.MindWish { with:0,without:0,most_path:1000000,most_exposure:1000000,path:1,exposure:1,value:1 }
+	let status = [whereabouts.INVALID]
+	let ranked = smart_places.best(places,b.rows,l.access.capacity,len(b.rows)/5,query,16,creative(l,i) ? 2 : 1,4096,status)
+	if status[0]!=whereabouts.COMPLETE { return [] }
+	p.memory = memory
+	let result: [long] = []
+	for k in 0..len(ranked)/2 { push(result,places[int(ranked[k*2])].slot) }
+	return result
+}
+fn after(tick, delay: long) -> long = min(turns.NEVER,tick+delay)
+
+// Only a verified owner event completes a trip. A return order releases its
+// admission slot but still leaves the worker in flight until the deposit.
+fn _active(l: Lab, h: Hooks, i: int, p: Progress, s: slots.Scope, events: [Deposit]) -> bool {
+	let g = l.m.g
+	let actor = l.agents[i].actor
+	let q = pools.get(g.orders,actor).queue
+	let arrived = any(events,d=>d.actor==actor)
+	if arrived||len(q)==0 {
+		let finish = h.finish
+		finish(i,events,arrived,pools.get(g.cargo,actor).amount==num.zero())
+		if arrived&&p.delivered<l.community.deliveries { p.delivered++ }
+		p.in_flight = false
+		p.retry_at = arrived ? g.tick : after(g.tick,10)
+		return false
+	}
+	if q[0].type_==unit.OrderType.Gather&&q[0].param==unit.GATHER_ONCE_PARAM&&!slots.held(s,actor) {
+		let stop = command.new_command()
+		stop.tick = g.tick
+		stop.player = SEAT
+		stop.type_ = unit.CMD_STOP
+		stop.units = [actor]
+		core.apply_command(g,stop)
+		p.retry_at = after(g.tick,10)
+	} else {
+		let moving = h.moving
+		moving(i)
+	}
+	return true
+}
+fn _mark(t: turns.Turns, e: ecs.Entity, revision: u64, now: long) {
+	let k = world.row(t.thinkers,e)
+	if k<0 { return }
+	world.put(t.thinkers,e,turns.MindThinker { revision,seen:now,channels:t.thinkers.data[k].channels })
+}
+fn _worker(l: Lab, h: Hooks, i: int, b: slots.Book, s: slots.Scope, events: [Deposit]) {
+	let g = l.m.g
+	let actor = l.agents[i].actor
+	let e = pools.in_world(actor)
+	let planner = l.planner
+	let t = planner.turns
+	let j = world.row(l.progress,e)
+	let k = world.row(planner.sights,e)
+	let z = world.row(t.thinkers,e)
+	if j<0||k<0||z<0 { return }
+	world.changes(l.progress,j)
+	world.changes(planner.sights,k)
+	let p = l.progress.data[j]
+	let input = planner.sights.data[k]
+	p.candidate_tick = turns.NEVER
+	input.seen = turns.NEVER
+	_mark(t,e,t.thinkers.data[z].revision,turns.NEVER)
+	let check = h.check
+	check(i)
+	if !orders.eligible(g,actor,SEAT) {
+		let unavailable = h.unavailable
+		unavailable(i)
+		return
+	}
+	if !pools.has(g.cargo,actor) { return }
+	if p.in_flight&&_active(l,h,i,p,s,events) { return }
+	if !orders.idle(g,actor)||pools.get(g.cargo,actor).amount>num.zero()||g.tick<p.retry_at { return }
+	let dialogue = h.dialogue
+	let speaking = dialogue(i)
+	if speaking!=0 {
+		if speaking!=2 {
+			if p.revision==turns.LAST { return }
+			p.revision += 1
+		}
+		_mark(t,e,p.revision,g.tick)
+		return
+	}
+	if p.delivered>=l.community.deliveries {
+		input.facts = 1
+	} else {
+		let may = h.may
+		if !may(i) { return }
+		let begin = h.begin
+		begin(i)
+		let keys_ = _rank(l,h,i,p,b)
+		if len(keys_)==0 { p.retry_at = after(g.tick,10); return }
+		if keys_[0]<1||keys_[0]>len(l.slots) { return }
+		let best = l.slots[int(keys_[0])-1]
+		var facts: u64 = 0
+		if creative(l,i) {
+			let genome = h.genome
+			let n = genome(i) ? 1 : len(keys_)
+			for ix in 0..n { if keys_[ix]==1||keys_[ix]==2 { facts = facts|(u64(1)<<int(keys_[ix])) } }
+		}
+		let gate = world.row(planner.gates,e)
+		let consumed = gate>=0&&planner.gates.data[gate].used&&planner.gates.data[gate].revision==p.revision
+		if consumed||p.object!=best.object||p.key!=best.key||input.facts!=facts {
+			if p.revision==turns.LAST { return }
+			p.revision += 1
+		}
+		p.object = best.object
+		p.slot = best.object
+		p.key = best.key
+		p.candidate_tick = g.tick
+		input.facts = facts
+	}
+	input.revision = p.revision
+	input.seen = g.tick
+	_mark(t,e,p.revision,g.tick)
+}
+fn _observe(l: Lab, h: Hooks) {
+	if l.access.book==none||l.access.scope==none { return }
+	let b = pairs.the(l.access.book)
+	let s = pairs.the(l.access.scope)
+	if !slots.reconcile(l.m.g,l.access,b,s,x=>_keep(l,x)) { pairs.stop("Gather lease reconciliation failed") }
+	if l.cursor==none { pairs.stop("Gather event cursor missing") }
+	if let events = deposits(l,pairs.the(l.cursor)) {
+		let sample = h.sample
+		sample(events)
+		for i in 0..len(l.agents) { _worker(l,h,i,b,s,events) }
+		let sampled = h.sampled
+		sampled()
+	} else why { pairs.stop(why) }
+}
+
+fn _deliver(l: Lab, h: Hooks, i: int, b: slots.Book, s: slots.Scope, p: Progress, action, desired: long) -> bool {
+	let g = l.m.g
+	let actor = l.agents[i].actor
+	let may = h.may
+	if action!=desired||p.slot!=p.object||!_target(l,actor,p.object,SEAT)||!orders.idle(g,actor)||!_observed(g,p)||!may(i) { return false }
+	if let d = slots.descriptor(l.access,p.slot) {
+		if d.key!=p.key||d.object!=p.object||d.action!=ACTION { return false }
+	} else { return false }
+	let ticket = (g.tick+1)*256+i
+	let lease = slots.Lease {
+		ticket,owner:slots.owner_id(actor),key:p.key,actor,slot:p.slot,object:p.object,
+		action:ACTION,revision:p.revision,acquired:g.tick,expires:g.tick+1200
+	}
+	if !slots.acquire(b,s,l.access.capacity,lease) { return false }
+	let c = command.new_command()
+	c.tick = g.tick
+	c.player = SEAT
+	c.type_ = unit.CMD_GATHER
+	c.param = unit.GATHER_ONCE_PARAM
+	c.target_ = p.object
+	c.point = _point(g,p.object)
+	c.units = [actor]
+	core.apply_command(g,c)
+	if _exact(g,actor,p.object) { return true }
+	if !slots.release(b,s,actor,ticket) { pairs.stop("AI provisional lease owner changed during command delivery") }
+	return false
+}
+fn _dispatch(l: Lab, h: Hooks) {
+	if l.access.book==none||l.access.scope==none { return }
+	let g = l.m.g
+	let b = pairs.the(l.access.book)
+	let s = pairs.the(l.access.scope)
+	let may = h.may
+	let choose = h.choose
+	let accepted = h.accepted
+	for i in 0..len(l.agents) {
+		let actor = l.agents[i].actor
+		let e = pools.in_world(actor)
+		let j = world.row(l.progress,e)
+		if j<0 { continue }
+		let old = l.progress.data[j]
+		if old.in_flight||old.delivered>=l.community.deliveries||old.candidate_tick!=g.tick||!may(i) { continue }
+		let desired = creative(l,i) ? choose(i) : long(ACTION)
+		if desired==0||g.tick>turns.NEVER-1200||!orders.eligible(g,actor,SEAT)||!orders.idle(g,actor) { continue }
+		let k = world.row(l.progress,e)
+		if k<0 { continue }
+		let p = l.progress.data[k]
+		if p.key<=0 { continue }
+		let status = mind.act(l.planner,e,g.tick,action=>_deliver(l,h,i,b,s,p,action,desired))
+		if status!=turns.ACCEPTED&&status!=turns.REFUSED { continue }
+		world.changes(l.progress,k)
+		if status==turns.ACCEPTED {
+			if creative(l,i) { accepted(i,desired) }
+			p.accepted = min(turns.NEVER,p.accepted+1)
+			p.in_flight = true
+		} else { p.retry_at = after(g.tick,10) }
+	}
+	if l.community.enabled {
+		let cancel = h.cancel
+		for i in 0..len(l.agents) {
+			if let p = progress(l,i) { if p.in_flight { continue } }
+			cancel(i)
+		}
+	}
+}
+fn _set_cursor(l: Lab, c: Cursor?) { l.cursor = c }
+fn _authored(l: Lab, x: slots.Lease) -> bool =
+	x.slot==x.object&&any(l.agents,a=>a.actor==x.actor)&&any(l.slots,s=>s.object==x.object&&s.key==x.key)
+fn _save(l: Lab) {
+	let m = l.m
+	let p = l.planner
+	slots.install(l.access,m.g,m.parts,map(l.slots,s=>s.object))
+	registry.resource(m.parts,"demo.ai.gather.deposit-cursor",1,()=>l.cursor,c=>_set_cursor(l,c),_cursor,_cursor_part)
+	policy.save_pool(m.g,m.parts,"demo.ai.gather.progress",l.progress,initial(),progress_part)
+	registry.validator(m.parts,"demo.ai.gather.scope",()=>slots.validate(l.access,x=>_authored(l,x)))
+	for part in turns.saved(p.turns) { registry.part(m.parts,part,part.name=="ai.budget.shared" ? registry.RESOURCE : registry.COMPONENT) }
+	for part in mind.saved(p) { registry.part(m.parts,part,part.name=="ai.planning.schedule" ? registry.RESOURCE : registry.COMPONENT) }
+	registry.validator(m.parts,"ai.budget.shared",()=>turns.fits(p.turns))
+	registry.validator(m.parts,"ai.planning.schedule",()=>mind.fits(p))
+}
+fn _participants(l: Lab) {
+	let p = l.planner
+	let t = p.turns
+	if l.community.enabled {
+		let base = pools.in_world(l.base)
+		let channels = (1<<turns.ORGANIZATION)|(1<<turns.STORY)|(1<<turns.EVOLUTION)
+		world.put(t.thinkers,base,turns.MindThinker { revision:0,channels,seen:turns.NEVER })
+		world.put(p.gates,base,turns.no_stamp())
+	}
+	for i in 0..len(l.agents) {
+		let a = l.agents[i]
+		let e = pools.in_world(a.actor)
+		var channels = 1<<turns.PLANNING
+		if l.community.enabled { channels = channels|(1<<turns.INTELLIGENCE)|(1<<turns.DIALOGUE) }
+		if creative(l,i) { channels = channels|(1<<turns.CREATIVITY) }
+		if i==0&&(l.community.llm_reply_ticks!=0||l.community.llm_strategy_ticks!=0) { channels = channels|(1<<turns.ADVICE) }
+		world.put(l.progress,e,initial())
+		world.put(t.thinkers,e,turns.MindThinker { revision:0,channels,seen:turns.NEVER })
+		let sight = mind.no_sight()
+		sight.plan = a.definition
+		sight.yes = 1
+		world.put(p.sights,e,sight)
+		world.put(p.wants,e,mind.no_want())
+		world.put(p.gates,e,turns.no_stamp())
+	}
+}
+fn install(m: run.Run, placed: [pools.Entity], config: data.Node, connect: fn(Lab) -> Hooks!) -> Lab! {
+	let g = m.g
+	if core.systems(g)!=none||!core.rules(g).scripted_ai||core.state(g).grid.surf!=none {
+		fail("Gather Lab requires shared planar orders and exclusive scripted AI")
+	}
+	let s = rows.sheet(access.flatten(config),!feature("float"))
+	let root = rule_minds._keys(s,doc.At { row:0 },"gatherLab",["planning","actors","nodes","base","community"])
+	let planner = _planner(g,s,root)?
+	let community = _config(s,root)?
+	let base = _placed(g,placed,rule_minds._field(s,root,"base",0,65535))?
+	if s.r.wrong!="" { fail(s.r.wrong) }
+	let resource = rules.find_resource(core.rules(g),"ore")
+	if !_base(g,base,resource) { fail("gatherLab.base: expected own stock resource dropoff") }
+	let l = Lab {
+		m,placed,planner,base,resource,agents:[],slots:[],progress:world.member(g.world),
+		community,access:slots.fresh(g),cursor:_cursor()
+	}
+	_bindings(l,placed,s,root)?
+	_save(l)
+	var h = hooks()
+	if community.enabled { h = connect(l)? }
+	_participants(l)
+	run.add(m,"demo.ai.gather.observe",false,g=>_observe(l,h))
+	if community.enabled {
+		let knowledge = h.knowledge
+		run.add(m,"demo.ai.community.knowledge",false,g=>knowledge())
+	}
+	run.add(m,"ai.shared-budget",false,g=>turns.give(planner.turns,g.tick))
+	// GatherModule always supplies the pre-planning callback. With no
+	// community it is empty but remains a named stage in system profiles.
+	let prepare = h.prepare
+	run.add(m,"ai.before-plan",false,g=>prepare())
+	run.add(m,"ai.plan",false,g=>mind.think(planner,g.tick))
+	run.add(m,"demo.ai.gather.dispatch",false,g=>_dispatch(l,h))
+	return l
+}

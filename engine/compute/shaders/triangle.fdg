@@ -1,0 +1,24 @@
+// Where does a ray meet a triangle?
+
+value struct Meet {
+	t: float // along the ray; less than 0 if it does not
+	u: float // to the second corner
+	v: float // to the third corner
+}
+
+fn none() -> Meet { return Meet { t: -1.0, u: 0.0, v: 0.0 } }
+
+// The triangle is a corner and the two edges from it. Both sides count.
+fn meet(from, way, corner, edge1, edge2: vec3) -> Meet {
+	let p = cross(way, edge2)
+	let det = dot(edge1, p)
+	if abs(det)<1e-12 { return none() }
+	let scale = 1.0/det
+	let s = from-corner
+	let u = dot(s, p)*scale
+	if u<0.0||u>1.0 { return none() }
+	let q = cross(s, edge1)
+	let v = dot(way, q)*scale
+	if v<0.0||u+v>1.0 { return none() }
+	return Meet { t: dot(edge2, q)*scale, u: u, v: v }
+}

@@ -1,5 +1,5 @@
-// Terrain generator building blocks: symmetry of fair layouts, corner height grids and integer erosion /
-// drainage (priority flood, flow accumulation, rivers, lakes). Integer only (see GenNoise.h).
+// Terrain generator building blocks: symmetry of fair layouts and corner height grids. Slides, rain
+// and rivers are in engine/fledge/map_ground.fdg. Integer only (see GenNoise.h).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -34,35 +34,7 @@ struct Grid {          // corner heights (w+1) x (h+1), Q12 world units (4096 = 
     int32_t& at(int x, int y) { return v[size_t(idx(x, y))]; }
     int32_t at(int x, int y) const { return v[size_t(idx(x, y))]; }
     int32_t cell(int x, int y) const { return int32_t((int64_t(at(x, y)) + at(x + 1, y) + at(x, y + 1) + at(x + 1, y + 1)) / 4); }
-    int32_t cellMax(int x, int y) const;
-    int32_t cellMin(int x, int y) const;
 };
 constexpr int kHU = 4096;       // height unit: 1 world unit in Grid values
-
-void thermalErosion(Grid& g, int iterations, int32_t talus, int32_t rateQ16);
-void smoothGrid(Grid& g, int passes, int32_t amountQ16);
-// Priority flood from the map edges and every corner at or below `sea`: filled surface without pits
-// (+1 per step, so every land corner drains), the flow receiver of every corner (-1: outlet), the flood
-// order (ascending), and flow accumulation (corners drained through each corner, incl. itself).
-struct Drainage {
-    std::vector<int32_t> filled, receiver, order, flux;
-};
-void drainage(const Grid& g, int32_t sea, Drainage& d);
-// Stream-power erosion: h -= k * sqrt(flux) * slope, never below the receiver; `iterations` passes.
-void hydraulicErosion(Grid& g, int32_t sea, int iterations, int32_t kQ16);
-// Copies the fundamental domain onto every image (corners).
-void symmetrizeCorners(Grid& g, const Sym& s);
-template <class T> void symmetrizeCells(std::vector<T>& cells, int w, int h, const Sym& s) {
-    if (s.kind == Sym::None) return;
-    std::vector<T> src = cells;
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            int fx, fy;
-            s.foldCell(x, y, fx, fy);
-            cells[size_t(y * w + x)] = src[size_t(fy * w + fx)];
-        }
-}
-// Height at quantile q (Q16, 0..65536) of the values (copy + nth_element; deterministic).
-int32_t quantile(std::vector<int32_t> vals, int32_t qQ16);
 
 } // namespace nemi::gen

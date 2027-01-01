@@ -1,0 +1,45 @@
+use battle_commands as cli
+use battle_options as options
+
+fn _claims(s:str) -> [u64]! {
+	if let c=cli._claims(["--player","a","--match","1","--compat","m","--slot",s,"--ttl",s],2000) {
+		return [u64(c.slot),c.until]
+	}
+	fail("expected ticket claims")
+}
+
+test "battle numbers signed TTL and slot saturate before narrowing" {
+	let hi=_claims("9223372036854775808")?
+	let lo=_claims("-9223372036854775809")?
+	assert hi[0]==255&&hi[1]==1000
+	assert lo[0]==0&&lo[1]==2000
+	assert cli._address("host:9223372036854775809")==none
+	if let a=cli._address("host:4294967297") { assert a.port==1 } else { assert false }
+}
+
+test "battle numbers match native signed load settings and unsigned identifiers" {
+	let high="9223372036854775811"
+	let low="-9223372036854775809"
+	let c=options.load(["--players",high,"--matches",low,"--tick-rate",high,"--seconds",low,
+		"--loss",high,"--rtt",high,"--jitter",low,"--seed",high])?.config
+	assert c.players==-1&&c.matches==0&&c.tick_rate==4294967295&&c.seconds==0
+	assert c.link.loss==4294967295&&c.link.delay==2147483647&&c.link.uneven==0
+	assert c.seed==9223372036854775811
+	if let t=cli._claims(["--match",high,"--player","a","--compat","m"],2000) {
+		assert t.game==c.seed
+	} else { assert false }
+}
+
+// Native LP64 host. For each string, fold uint32_t(atoi), accepted port
+// or zero, uint8_t(atoi), 2000 + uint64_t(atoll)*1000 and strtoull.
+test "battle numbers match the native decimal conversion matrix" {
+	var h:u64=0
+	for s in ["","  +17ms","-1","bad"," -+12","++2","- 3","  00065535  ","\t-42x","2147483647","2147483648","4294967297","-4294967295","9223372036854775807","9223372036854775808","9223372036854775823","-9223372036854775808","-9223372036854775809","-9223372036854775811","18446744073709551615","18446744073709551616","-18446744073709551616","-18446744073709551617","18446744073709551616012345","-18446744073709551616012345"] {
+		let claims=_claims(s)?
+		var port:u64=0
+		if let a=cli._address("host:"+s) { port=u64(a.port) }
+		let c=options.load(["--seconds",s,"--seed",s])?.config
+		for n in [u64(c.seconds),port,claims[0],claims[1],c.seed] { h=unchecked(h*65599+n) }
+	}
+	assert h==1037818886670928646
+}

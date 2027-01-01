@@ -1,0 +1,602 @@
+// A World in Fledge: its entities, and pools with their components. The rows of a pool lie as in engine/core/ECS.h, so that both give the same
+// results: a new component comes last, and the last one takes the place of one that goes. Indices of entities are used again, the last one given back
+// first, with the next generation.
+use ecs
+
+const PAGE = 256 // components of one page of a snapshot
+
+// Owner-thread diagnostics. Parallel jobs use previously resolved ranges
+// and private change batches. No lane mutates these vectors.
+struct Audit {
+	on_owner: (fn() -> bool)?
+	components, resources, reads, resource_reads: [int]
+	names: {int: str}
+	structural: bool
+	dropping: [int]
+}
+
+fn audit() -> Audit = Audit { on_owner: none, components: [], resources: [], reads: [], resource_reads: [], names: {}, structural: false, dropping: [] }
+
+fn on_owner(a: Audit) -> bool {
+	if let check = a.on_owner { return check() }
+	return true
+}
+
+fn _structural(a: Audit) {
+	if on_owner(a) { a.structural = true }
+}
+
+fn clear_audit(a: Audit) {
+	a.components = []
+	a.resources = []
+	a.reads = []
+	a.resource_reads = []
+	a.structural = false
+}
+
+struct Access { id: int, name: str, owner: Audit }
+
+fn _append(items: [int], id: int) {
+	let n = len(items)
+	if n==0||items[n-1]!=id { push(items, id) }
+}
+
+fn note(a: Access, ids: [int]) {
+	if !on_owner(a.owner) { return }
+	_append(ids, a.id)
+	if get(a.owner.names, a.id, "")=="" { a.owner.names[a.id] = a.name }
+}
+
+struct Entities {
+	audit: Audit?
+	gens: [int]
+	alive: [u8]
+	free: [int]
+	later: [ecs.Entity] // go at the next `flush`
+}
+
+// `slot[index]` is the row of an entity or -1, `owner[row]` whose it is, `data[row]` the component.
+struct Pool[T] {
+	access: Access?
+	slot: [int]
+	owner: [ecs.Entity]
+	data: [T]
+	packed: bool // slot and owner alias immutable links, rows live in last[0]
+	copier: (fn(T) -> T)?
+	paged: bool // snapshots are taken, so `clean` says what changed
+	clean: [u8] // pages that are as in `last`
+	whole: bool // last still represents this entire pool
+	still: bool // slots and owners are as in `last`
+	last: [Kept[T]] // one, or none before the first snapshot
+	spare: [Page[T]] // pages that no snapshot holds
+	notify: (fn(ecs.Entity))? // optional change journal, owned by the live world
+	made: long // pages and links so far
+}
+
+struct Page[T] {
+	rows: [T]
+	held: int // by how many snapshots
+	id: long // of what stands in it
+}
+
+struct Links {
+	slot: [int]
+	owner: [ecs.Entity]
+	held: int
+	id: long
+}
+
+// What a pool was at one moment. Pages that did not change since the snapshot before are the same ones.
+struct Kept[T] {
+	pages: [Page[T]]
+	links: Links
+	whole: int // owners retaining the entire pool, excluding dirty page caches
+	held: int
+}
+
+fn entities() -> Entities = Entities { audit: none, gens: [], alive: [], free: [], later: [] }
+
+fn pool[T]() -> Pool[T] = Pool { access: none, slot: [], owner: [], data: [], packed: false, copier: none, paged: false, clean: [], whole: false, still: false, last: [], spare: [], notify: none, made: 0 }
+
+fn create(w: Entities) -> ecs.Entity {
+	if let a = w.audit { _structural(a) }
+	if len(w.free)>0 {
+		let i = pop(w.free)
+		w.alive[i] = 1
+		return ecs.Entity { index: i, gen: w.gens[i] }
+	}
+	let i = len(w.gens)
+	push(w.gens, 0)
+	push(w.alive, 1)
+	return ecs.Entity { index: i, gen: 0 }
+}
+
+fn alive(w: Entities, e: ecs.Entity) -> bool = e.index>=0&&e.index<len(w.gens)&&w.alive[e.index]!=0&&w.gens[e.index]==e.gen
+
+// After its components are gone.
+fn gone(w: Entities, e: ecs.Entity) {
+	w.alive[e.index] = 0
+	w.gens[e.index] += 1
+	push(w.free, e.index)
+}
+
+// The row of a component; -1 if there is none or the entity is gone.
+fn row[T](p: Pool[T], e: ecs.Entity) -> int {
+	if e.index<0||e.index>=len(p.slot) { return -1 }
+	let r = p.slot[e.index]
+	return r>=0&&p.owner[r].gen==e.gen ? r : -1
+}
+
+// Const access to a borrowed row. A reference reached this way must not
+// be mutated. Raw data is contiguous only after borrowing a whole column.
+fn data_at[T](p: Pool[T], r: int) -> T {
+	if p.packed { return p.last[0].pages[r/PAGE].rows[r%PAGE] }
+	return p.data[r]
+}
+
+fn contiguous[T](p: Pool[T]) -> [T]? {
+	if p.packed { return none }
+	return p.data
+}
+
+fn publish_rows[T](p: Pool[T], rows: [T]) {
+	if p.packed {
+		_detach(p)
+		p.slot = copy(p.slot)
+		p.owner = copy(p.owner)
+		p.clean = array(len(p.last[0].pages), 1)
+		p.packed = false
+		p.copier = none
+	}
+	p.data = rows
+}
+
+// A packed pool owns no dense buffer. Copy only on the first mutable or
+// contiguous borrow, including references inside the component.
+fn unpack[T](p: Pool[T]) {
+	if !p.packed { return }
+	let rows: [T] = []
+	if let f = p.copier {
+		for page in p.last[0].pages {
+			for value in page.rows { push(rows, f(value)) }
+		}
+	} else {
+		for page in p.last[0].pages {
+			for value in page.rows { push(rows, value) }
+		}
+	}
+	publish_rows(p, rows)
+}
+
+// World reads, unlike a raw slot lookup inside a borrowed pool, count even
+// for a missing row.
+fn read_row[T](p: Pool[T], e: ecs.Entity) -> int {
+	if let a = p.access { note(a, a.owner.reads) }
+	return row(p, e)
+}
+
+fn has[T](p: Pool[T], e: ecs.Entity) -> bool = read_row(p, e)>=0
+
+// A row that is about to change. Say it before every change while snapshots are taken.
+fn changes[T](p: Pool[T], r: int) {
+	if let a = p.access { note(a, a.owner.components) }
+	_dirty(p, r)
+}
+
+fn _detach[T](p: Pool[T]) {
+	if p.whole {
+		p.last[0].whole -= 1
+		p.whole = false
+	}
+}
+
+fn shared_pool[T](p: Pool[T]) -> bool = p.whole&&p.last[0].whole>1
+
+fn _dirty[T](p: Pool[T], r: int) {
+	if p.paged {
+		if p.packed { unpack(p) }
+		_detach(p)
+		p.clean[r/PAGE] = 0
+	}
+	if let notify = p.notify { notify(p.owner[r]) }
+}
+
+// Called at the worker barrier after a column was edited in place.
+fn column_touched[T](p: Pool[T], rows: [int]) {
+	if !p.paged&&p.notify==none { return }
+	if p.notify!=none&&len(rows)>0 {
+		if let a = p.access { if on_owner(a.owner) { _append(a.owner.components, a.id) } }
+	}
+	for r in rows { _dirty(p, r) }
+}
+
+// Mutable access counts even if the caller leaves the value untouched.
+fn write_row[T](p: Pool[T], e: ecs.Entity) -> int {
+	let r = row(p, e)
+	if r>=0 { changes(p, r) }
+	return r
+}
+
+// Gives the entity a component, or another value to the one it has. Its row.
+fn put[T](p: Pool[T], e: ecs.Entity, value: T) -> int {
+	if p.packed { unpack(p) }
+	if let a = p.access {
+		_structural(a.owner)
+		note(a, a.owner.components)
+	}
+	while len(p.slot)<=e.index { push(p.slot, -1) }
+	let old = p.slot[e.index]
+	if old>=0 {
+		_dirty(p, old)
+		p.data[old] = value
+		return old
+	}
+	let r = len(p.owner)
+	if p.paged {
+		_detach(p)
+		p.still = false
+		if r%PAGE==0 { push(p.clean, 0) } else { p.clean[r/PAGE] = 0 }
+	}
+	push(p.data, value)
+	push(p.owner, e)
+	p.slot[e.index] = r
+	if let notify = p.notify { notify(e) }
+	return r
+}
+
+// A failed constructor must never publish an index, owner or partial row.
+// As in World::add, the attempted access is still reported.
+fn try_put[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
+	if let value = make() { return put(p, e, value) } else why {
+		if let a = p.access {
+			_structural(a.owner)
+			note(a, a.owner.components)
+		}
+		if let notify = p.notify { notify(e) }
+		fail(why)
+	}
+}
+
+// Append-only presentation frames have no World membership. Validate
+// before evaluating a fallible copy of a value that may alias another row.
+fn append_sequential[T](p: Pool[T], e: ecs.Entity, make: fn() -> T!) -> int! {
+	let pos = len(p.owner)
+	if p.paged||pos!=len(p.slot)||pos!=e.index||e.index<0 { fail("Pool requires the next contiguous entity") }
+	let value = make()?
+	push(p.data, value)
+	push(p.owner, e)
+	push(p.slot, pos)
+	return pos
+}
+
+fn clear_pool[T](p: Pool[T]) {
+	if len(p.last)>0 { _forget(p) }
+	p.packed = false
+	p.copier = none
+	p.slot = []
+	p.owner = []
+	p.data = []
+	p.clean = []
+	p.still = false
+}
+
+// Takes the component of the entity that has this index now.
+fn drop_at[T](p: Pool[T], index: int) {
+	if index>=len(p.slot) { return }
+	let r = p.slot[index]
+	if r<0 { return }
+	if p.packed { unpack(p) }
+	if let notify = p.notify { notify(p.owner[r]) }
+	let last = len(p.owner)-1
+	if p.paged {
+		_detach(p)
+		p.still = false
+		p.clean[r/PAGE] = 0
+		p.clean[last/PAGE] = 0
+	}
+	if r!=last {
+		p.owner[r] = p.owner[last]
+		p.data[r] = p.data[last]
+		p.slot[p.owner[r].index] = r
+	}
+	pop(p.owner)
+	pop(p.data)
+	p.slot[index] = -1
+	if p.paged&&last%PAGE==0 { pop(p.clean) }
+}
+
+fn drop[T](p: Pool[T], e: ecs.Entity) {
+	if read_row(p, e)<0 { return }
+	if let a = p.access {
+		_structural(a.owner)
+		note(a, a.owner.components)
+	}
+	drop_at(p, e.index)
+}
+
+// ---- a world: entities, and what has to go with one
+
+// `leave` has a function for each pool of the world. The pools themselves are fields of the struct of the game or of the module that
+// owns them, so that every component keeps its type.
+struct World {
+	entities: Entities
+	leave: [fn(int)]
+}
+
+fn world() -> World = World { entities: entities(), leave: [] }
+
+// A pool whose components go when their entity goes.
+fn member[T](w: World) -> Pool[T] {
+	let p: Pool[T] = pool()
+	push(w.leave, index => _leave(p, index))
+	return p
+}
+
+fn _leave[T](p: Pool[T], index: int) {
+	if let a = p.access {
+		if p.notify!=none&&on_owner(a.owner)&&index<len(p.slot)&&p.slot[index]>=0 { push(a.owner.dropping, a.id) }
+	}
+	drop_at(p, index)
+}
+
+// Takes the entity and all its components at once. Inside a loop over a pool use `destroy_later`.
+fn destroy(w: World, e: ecs.Entity) {
+	if !alive(w.entities, e) { return }
+	for f in w.leave { f(e.index) }
+	if let a = w.entities.audit {
+		if on_owner(a) { _record_destroy(a) }
+	}
+	gone(w.entities, e)
+}
+
+fn _record_destroy(a: Audit) {
+	a.structural = true
+	// Native trackedChanges_ is ordered by type ID, even when pools
+	// were first populated in another order.
+	sort(a.dropping)
+	for id in a.dropping { _append(a.components, id) }
+	while len(a.dropping)>0 { pop(a.dropping) }
+}
+
+fn destroy_later(w: World, e: ecs.Entity) {
+	if let a = w.entities.audit { _structural(a) }
+	push(w.entities.later, e)
+}
+
+// After each system: what it wanted to be gone, in the order in which it said so. One that is told twice goes once.
+fn flush(w: World) {
+	var i = 0
+	while i<len(w.entities.later) {
+		destroy(w, w.entities.later[i])
+		i++
+	}
+	while len(w.entities.later)>0 { pop(w.entities.later) }
+}
+
+// ---- pool snapshots. Pass a copy constructor for rows containing mutable references.
+
+fn paged[T](p: Pool[T]) {
+	if p.paged { return }
+	p.paged = true
+	p.still = false
+	p.clean = array((len(p.data)+PAGE-1)/PAGE, 0)
+}
+
+// Prepare writable rows on the owner before disjoint lane writes. The
+// previous snapshot still owns its pages and the index can remain shared.
+fn prepare_parallel_write[T](p: Pool[T]) {
+	if p.packed { unpack(p) }
+	if p.paged {
+		_detach(p)
+		for i in 0..len(p.clean) { p.clean[i] = 0 }
+	}
+}
+
+fn unpaged[T](p: Pool[T]) {
+	if p.packed { unpack(p) }
+	if !p.paged { return }
+	if len(p.last)>0 { _forget(p) }
+	p.clean = []
+	p.still = false
+	p.paged = false
+}
+
+fn _page[T](p: Pool[T], from: int) -> Page[T] {
+	let to = min(from+PAGE, len(p.data))
+	p.made += 1
+	if len(p.spare)==0 { return Page { rows: slice(p.data, from, to), held: 1, id: p.made } }
+	let page = pop(p.spare)
+	page.held = 1
+	page.id = p.made
+	while len(page.rows)>to-from { pop(page.rows) }
+	let have = len(page.rows)
+	for i in 0..have { page.rows[i] = p.data[from+i] }
+	for i in have..to-from { push(page.rows, p.data[from+i]) }
+	return page
+}
+
+// The state now, for any number of holders. Each gives it back with `release`.
+fn keep[T](p: Pool[T]) -> Kept[T] = keep_with(p, none)
+
+fn keep_with[T](p: Pool[T], clone: (fn(T) -> T)?) -> Kept[T] = keep_prepared(p, clone, none)
+
+// The registry supplies checked copies of dirty rows in page order only after
+// every registered constructor has succeeded. Ordinary pools copy in place.
+fn keep_prepared[T](p: Pool[T], clone: (fn(T) -> T)?, prepared: [T]?) -> Kept[T] {
+	paged(p)
+	if p.whole {
+		let k = p.last[0]
+		k.held += 1
+		k.whole += 1
+		return k
+	}
+	let pages: [Page[T]] = []
+	var at = 0
+	for i in 0..len(p.clean) {
+		if p.clean[i]!=0 {
+			let old = p.last[0].pages[i]
+			old.held += 1
+			push(pages, old)
+		} else {
+			let page = _page(p, i*PAGE)
+			if let rows = prepared {
+				for k in 0..len(page.rows) { page.rows[k] = rows[at+k] }
+				at += len(page.rows)
+			} else if let f = clone {
+				for k in 0..len(page.rows) { page.rows[k] = f(page.rows[k]) }
+			}
+			push(pages, page)
+		}
+		p.clean[i] = 1
+	}
+	var links = Links { slot: [], owner: [], held: 1, id: 0 }
+	if p.still {
+		links = p.last[0].links
+		links.held += 1
+	} else {
+		p.made += 1
+		links.id = p.made
+		links.slot = copy(p.slot)
+		links.owner = copy(p.owner)
+	}
+	let now = Kept { pages, links, held: 2, whole: 2 } // by the pool and by who asked
+	if len(p.last)>0 { _forget(p) }
+	push(p.last, now)
+	p.whole = true
+	p.still = true
+	return now
+}
+
+fn _forget[T](p: Pool[T]) {
+	_detach(p)
+	_release(p, pop(p.last))
+}
+
+fn release[T](p: Pool[T], k: Kept[T]) {
+	k.whole -= 1
+	_release(p, k)
+}
+
+fn _release[T](p: Pool[T], k: Kept[T]) {
+	k.held -= 1
+	if k.held>0 { return }
+	for page in k.pages {
+		page.held -= 1
+		if page.held==0 { push(p.spare, page) }
+	}
+	k.links.held -= 1
+	if k.links.held==0 {
+		delete k.links.slot
+		delete k.links.owner
+		delete k.links
+	}
+	delete k.pages
+	delete k
+}
+
+// Back to a state: only the pages that differ from it are written.
+fn restore[T](p: Pool[T], k: Kept[T]) { restore_with(p, k, none) }
+
+fn restore_with[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
+	if p.packed { adopt(p, k, clone); return }
+	paged(p)
+	let known = len(p.last)>0
+	if !known||!p.still||p.last[0].links.id!=k.links.id {
+		p.slot = copy(k.links.slot)
+		p.owner = copy(k.links.owner)
+	}
+	let size = len(p.owner)
+	while len(p.data)>size { pop(p.data) }
+	for i in 0..len(k.pages) {
+		let page = k.pages[i]
+		if known&&i<len(p.clean)&&p.clean[i]!=0&&p.last[0].pages[i].id==page.id { continue }
+		let from = i*PAGE
+		for j in 0..len(page.rows) {
+			if from+j<len(p.data) { p.data[from+j] = page.rows[j] } else { push(p.data, page.rows[j]) }
+		}
+		if let f = clone {
+			for j in 0..len(page.rows) { p.data[from+j] = f(page.rows[j]) }
+		}
+	}
+	while len(p.clean)>len(k.pages) { pop(p.clean) }
+	while len(p.clean)<len(k.pages) { push(p.clean, 1) }
+	for i in 0..len(p.clean) { p.clean[i] = 1 }
+	k.held += 1
+	if known { _forget(p) }
+	push(p.last, k)
+	p.still = true
+}
+
+// A fresh copy retains the complete snapshot. Restoring a writable pool
+// only retains the pages, matching World::copyFrom on a live world.
+fn adopt[T](p: Pool[T], k: Kept[T], clone: (fn(T) -> T)?) {
+	k.held += 1
+	k.whole += 1
+	if len(p.last)>0 { _forget(p) }
+	push(p.last, k)
+	p.slot = k.links.slot
+	p.owner = k.links.owner
+	p.data = []
+	p.clean = []
+	p.still = true
+	p.whole = true
+	p.paged = true
+	p.packed = true
+	p.copier = clone
+}
+
+test "rows move as in the World of C++" {
+	let w = entities()
+	let p: Pool[long] = pool()
+	let a = create(w)
+	let b = create(w)
+	let c = create(w)
+	assert put(p, a, 1)==0&&put(p, b, 2)==1&&put(p, c, 3)==2&&put(p, b, 5)==1
+	drop(p, a)
+	gone(w, a)
+	assert row(p, a)==-1&&row(p, c)==0&&row(p, b)==1&&len(p.data)==2
+	let d = create(w)
+	assert d.index==a.index&&d.gen==1&&!alive(w, a)&&alive(w, d)&&!has(p, d)
+}
+
+test "snapshots share pages and come back" {
+	let w = entities()
+	let p: Pool[long] = pool()
+	for i in 0..1000 { put(p, create(w), i) }
+	let first = keep(p)
+	changes(p, 300)
+	p.data[300] = -1
+	let second = keep(p)
+	assert first.pages[0].id==second.pages[0].id&&first.pages[1].id!=second.pages[1].id&&first.links.id==second.links.id
+	for i in 0..900 { drop_at(p, i) }
+	assert len(p.data)==100
+	restore(p, first)
+	assert len(p.data)==1000&&p.data[300]==300&&p.owner[999].index==999
+	restore(p, second)
+	assert p.data[300]==-1&&p.data[299]==299
+	release(p, first)
+	let same = second.pages[3].id
+	release(p, second)
+	assert keep(p).pages[3].id==same
+}
+
+test "an entity takes its components along, and its index comes back with the next generation" {
+	let w = world()
+	let hp: Pool[int] = member(w)
+	let name: Pool[str] = member(w)
+	let a = create(w.entities)
+	let b = create(w.entities)
+	put(hp, a, 5)
+	put(hp, b, 7)
+	put(name, b, "b")
+	destroy_later(w, a)
+	destroy_later(w, a)
+	assert has(hp, a)
+	flush(w)
+	assert !alive(w.entities, a)&&!has(hp, a)
+	assert hp.owner[0].index==b.index&&hp.data[0]==7&&name.data[row(name, b)]=="b"
+	let c = create(w.entities)
+	assert c.index==a.index&&c.gen==a.gen+1&&!has(hp, c)
+	destroy(w, a)
+	assert alive(w.entities, c)&&len(w.entities.later)==0
+}

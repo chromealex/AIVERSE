@@ -23,6 +23,8 @@ Build selection: `NEMI::lib_tag_conditions`; native OBJECT modules call
 `nemi_native_use_libraries(target tag-conditions)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.
 
+Rules of the promises in Fledge: `engine/fledge/oaths.fdg`; `Oath.h` is its C++ side.
+
 ## OATH conditional grants
 
 Include `nemilib/systems/Oath.h` from the same package. Give each

@@ -1,0 +1,268 @@
+// Plants that lie down where something walked and rise again: a square window of cells around the camera. A cell keeps how far a plant leans and which
+// way, and the height of the body that did it. A plant turns about its root, so it keeps its length. Only for what is seen.
+// engine/render/GroundTread.h; the shader that reads the bytes is engine/render/shaders/ground_tread.fdg.
+const SIDE = 256 // cells along the window
+const _STEP = 16 // the window moves by so many
+const FLAT: f32 = 1.42 // radians that a plant leans at most
+const TALL: f32 = 16.0 // the height of a body is kept up to here
+const _LOW = 8388608
+
+value struct TreadCell {
+	when: f64
+	x, z, high: f32
+	live: bool
+}
+
+value struct TreadMap {
+	now, packed: f64 // seconds
+	cell: f32 // size of one
+	recover, strength: f32
+	x, z: int // the corner of the window, in cells
+	live: int // items of `live` in use
+	from, to: int // rows of bytes that are new
+	placed: bool
+}
+
+struct Tread {
+	map: TreadMap
+	cells: [TreadCell]
+	live: [int] // cells that lean, each once
+	bytes: [u8]
+}
+
+fn _none() -> TreadCell = TreadCell { when: 0.0, x: 0.0, z: 0.0, high: 0.0, live: false }
+
+fn _long(c: TreadCell) -> f32 = sqrt(c.x*c.x+c.z*c.z)
+
+fn _part(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+// What is left of the lean: it lies for a while and rises slowly.
+fn _left(t: Tread, c: TreadCell) -> f32 {
+	let x = _part((f32(t.map.now-c.when)/max(t.map.recover, 0.1)-0.15)/0.85)
+	return 1.0-x*x*(3.0-2.0*x)
+}
+
+fn _rest(t: Tread, i: int) {
+	t.bytes[i*4] = 128
+	t.bytes[i*4+1] = 128
+	t.bytes[i*4+2] = 0
+	t.bytes[i*4+3] = 255
+}
+
+fn _new_row(t: Tread, row: int) {
+	t.map.from = min(t.map.from, row)
+	t.map.to = max(t.map.to, row+1)
+}
+
+fn _number(t: Tread, texel, x: int) {
+	let at = (SIDE*SIDE+texel)*4
+	t.bytes[at] = x&255
+	t.bytes[at+1] = x>>8&255
+	t.bytes[at+2] = x>>16&255
+	t.bytes[at+3] = 255
+}
+
+// The last row says where the window is and how large a cell.
+fn _head(t: Tread) {
+	let size = int(round(t.map.cell*65536.0))
+	_number(t, 0, t.map.x+_LOW)
+	_number(t, 1, t.map.z+_LOW)
+	_number(t, 2, size)
+	t.map.cell = f32(size)/65536.0
+	_new_row(t, SIDE)
+}
+
+// `reach`: half of the width that has to be covered.
+fn size_for(reach: f32) -> f32 = min(max(2.0*reach/f32(SIDE-2*_STEP), 0.05), 0.25)
+
+fn clear(t: Tread) {
+	for i in 0..SIDE*SIDE {
+		t.cells[i] = _none()
+		_rest(t, i)
+	}
+	t.map.live = 0
+	_head(t)
+	t.map.from = 0
+	t.map.to = SIDE+1
+	t.map.packed = -1.0e30
+	t.map.placed = false
+}
+
+fn _corner(t: Tread, f: f32) -> int {
+	let c = floor(f64(f)/f64(t.map.cell)/f64(_STEP)+0.5)*f64(_STEP)-f64(SIDE/2)
+	return int(min(max(c, -8388608.0), 8388607.0-f64(SIDE)))
+}
+
+value struct _Kept {
+	at: int
+	cell: TreadCell
+}
+
+// The window goes with the camera; trails that stay inside keep their place in the world.
+fn place(t: Tread, x, z: f32) {
+	let nx = _corner(t, x)
+	let nz = _corner(t, z)
+	if t.map.placed&&nx==t.map.x&&nz==t.map.z { return }
+	let kept: [_Kept] = []
+	for k in 0..t.map.live {
+		let i = t.live[k]
+		let cx = i%SIDE+t.map.x-nx
+		let cz = i/SIDE+t.map.z-nz
+		if cx>=0&&cz>=0&&cx<SIDE&&cz<SIDE { push(kept, _Kept { at: cz*SIDE+cx, cell: t.cells[i] }) }
+		t.cells[i] = _none()
+		_rest(t, i)
+		_new_row(t, i/SIDE)
+	}
+	for i in 0..len(kept) {
+		t.cells[kept[i].at] = kept[i].cell
+		t.live[i] = kept[i].at
+	}
+	t.map.live = len(kept)
+	t.map.x = nx
+	t.map.z = nz
+	t.map.placed = true
+	_head(t)
+	pack(t)
+	t.map.packed = -1.0e30 // the bodies of this frame go along
+}
+
+fn _byte(x: f32) -> int = int(min(max(round(x/FLAT*127.0)+128.0, 1.0), 255.0))
+
+// The cells as bytes. Those that stand again are free.
+fn pack(t: Tread) {
+	var keep = 0
+	for k in 0..t.map.live {
+		let i = t.live[k]
+		let c = t.cells[i]
+		let left = _left(t, c)
+		_new_row(t, i/SIDE)
+		if !(left*_long(c)>0.01) {
+			t.cells[i] = _none()
+			_rest(t, i)
+			continue
+		}
+		t.bytes[i*4] = _byte(c.x*left)
+		t.bytes[i*4+1] = _byte(c.z*left)
+		t.bytes[i*4+2] = int(min(max(round(c.high/TALL*255.0), 1.0), 255.0))
+		t.live[keep] = i
+		keep += 1
+	}
+	t.map.live = keep
+	t.map.packed = t.map.now
+}
+
+fn _cell_of(t: Tread, x: f32) -> int = int(min(max(f32(floor(x/t.map.cell)), -1000000000.0), 1000000000.0))
+
+value struct _Walk {
+	from: vec3
+	x, z, square, long: f32 // the way
+	radius, edge, high: f32 // full under the body, nothing past the edge
+}
+
+fn _press_cell(t: Tread, w: _Walk, x, z: int) {
+	let px = (f32(t.map.x+x)+0.5)*t.map.cell-w.from.x
+	let pz = (f32(t.map.z+z)+0.5)*t.map.cell-w.from.z
+	let along: f32 = w.square>0.00000001 ? _part((px*w.x+pz*w.z)/w.square) : 0.0
+	let ox = px-w.x*along
+	let oz = pz-w.z*along
+	let off = sqrt(ox*ox+oz*oz)
+	if off>=w.edge { return }
+	let k = _part((w.edge-off)/(w.edge-w.radius))
+	let a = FLAT*t.map.strength*k*k*(3.0-2.0*k)
+	let at = z*SIDE+x
+	let c = t.cells[at]
+	let left: f32 = c.live ? _long(c)*_left(t, c) : 0.0
+	if a<left||!(a>0.01) { return } // it lies lower than this body would push it
+	if c.live&&left>0.5*a&&px*w.x+pz*w.z<0.0 { // behind it: what it has laid down stays as it lies
+		let more = a/max(_long(c), 0.0001)
+		t.cells[at] = TreadCell { when: t.map.now, x: c.x*more, z: c.z*more, high: max(c.high, w.high), live: true }
+		return
+	}
+	// Sideways out of the body, and with it where it walks; straight under it only the way matters.
+	let aside = off/w.radius
+	var lx: f32 = off>0.0001 ? ox/off*aside : 0.0
+	var lz: f32 = off>0.0001 ? oz/off*aside : 0.0
+	if w.long>0.0001 {
+		let ahead = 1.0-0.5*min(aside, 1.0)
+		lx += w.x/w.long*ahead
+		lz += w.z/w.long*ahead
+	}
+	var n = sqrt(lx*lx+lz*lz)
+	if c.live&&left>0.2&&w.long<=0.0001 { // standing on it does not turn it round
+		lx = c.x
+		lz = c.z
+		n = _long(c)
+	}
+	if !(n>0.0001) {
+		lx = 1.0
+		lz = 0.0
+		n = 1.0
+	}
+	if !c.live {
+		t.live[t.map.live] = at
+		t.map.live += 1
+	}
+	t.cells[at] = TreadCell { when: t.map.now, x: lx/n*a, z: lz/n*a, high: max(c.live ? c.high : 0.0, w.high), live: true }
+}
+
+// Everything between two places of one body.
+fn press(t: Tread, from, to: vec3, radius, height: f32) {
+	let x = to.x-from.x
+	let z = to.z-from.z
+	let square = x*x+z*z
+	let edge = radius+max(0.35*radius, t.map.cell)
+	let w = _Walk { from: from, x: x, z: z, square: square, long: sqrt(square), radius: radius, edge: edge, high: min(height, TALL) }
+	let x0 = max(_cell_of(t, min(from.x, to.x)-edge)-t.map.x, 0)
+	let x1 = min(_cell_of(t, max(from.x, to.x)+edge)-t.map.x, SIDE-1)
+	let z0 = max(_cell_of(t, min(from.z, to.z)-edge)-t.map.z, 0)
+	let z1 = min(_cell_of(t, max(from.z, to.z)+edge)-t.map.z, SIDE-1)
+	for cz in z0..z1+1 {
+		for cx in x0..x1+1 { _press_cell(t, w, cx, cz) }
+	}
+}
+
+// How far a point of a plant moves that is `above` its root. The same as the shader.
+fn bent(m: TreadMap, bytes: [u8], root: vec3, above, amount: f32) -> vec3 {
+	let u = root.x/m.cell-0.5-f32(m.x)
+	let v = root.z/m.cell-0.5-f32(m.z)
+	if !(u>=0.0&&v>=0.0&&u<f32(SIDE-1)&&v<f32(SIDE-1)) { return vec3(0.0) }
+	let iu = int(u)
+	let iv = int(v)
+	let fu = u-f32(iu)
+	let fv = v-f32(iv)
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	var high: f32 = 0.0
+	for k in 0..4 {
+		let p = ((iv+k/2)*SIDE+iu+k%2)*4
+		let w = (k%2==1 ? fu : 1.0-fu)*(k>=2 ? fv : 1.0-fv)
+		x += w*(f32(int(bytes[p]))-128.0)/127.0
+		z += w*(f32(int(bytes[p+1]))-128.0)/127.0
+		high += w*f32(int(bytes[p+2]))/255.0
+	}
+	let n = sqrt(x*x+z*z)
+	if !(n>0.002) { return vec3(0.0) }
+	let a = min(n, 1.0)*FLAT*amount
+	let h = min(max(above, 0.0), high*TALL)
+	let side = sin(a)*h
+	return vec3(x/n*side, (cos(a)-1.0)*h, z/n*side)
+}
+
+test "a walk and the rise after it" {
+	let t = Tread {
+		map: TreadMap { now: 0.0, packed: 0.0, cell: size_for(24.0), recover: 10.0, strength: 1.0, x: 0, z: 0, live: 0, from: 0, to: 0, placed: false },
+		cells: array(SIDE*SIDE, _none()), live: array(SIDE*SIDE, 0), bytes: array(SIDE*(SIDE+1)*4, 0)
+	}
+	clear(t)
+	place(t, 100.0, 100.0)
+	press(t, vec3(98.0, 0.0, 100.0), vec3(102.0, 0.0, 100.0), 0.3, 1.0)
+	pack(t)
+	let b = bent(t.map, t.bytes, vec3(100.0, 0.0, 100.0), 0.5, 1.0)
+	assert b.x>0.3&&b.y<-0.2&&t.map.live>0
+	place(t, 110.0, 104.0)
+	let c = bent(t.map, t.bytes, vec3(100.0, 0.0, 100.0), 0.5, 1.0)
+	assert abs(b.x-c.x)<0.0001
+	t.map.now = 20.0
+	pack(t)
+	assert t.map.live==0
+}

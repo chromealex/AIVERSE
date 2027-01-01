@@ -1,12 +1,14 @@
+// The buffers of the graphics card for the clusters that engine/fledge/strata_room.fdg wants there, and the copies into them.
 #include "StrataIndexResidency.h"
+#include "engine/fledge/Call.h"
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
-#include <numeric>
+#include <map>
 #include <utility>
 
 namespace nemi::render::strata {
+using namespace fledge::detail;
 namespace {
 bool fail(std::string* error, const char* why) {
     if (error) *error = why;
@@ -16,86 +18,57 @@ constexpr size_t kMaxBudgetBytes = 64u * 1024u * 1024u;
 // Mesh pages: the vertex arena holds full 60-byte records, larger than the
 // index arena for the same triangles. Bounded like any fixed GPU arena.
 constexpr size_t kMaxVertexBudgetBytes = size_t(1024u) * 1024u * 1024u;
+constexpr uint64_t kIndex = sizeof(uint32_t), kVertex = sizeof(ModelVertex);
+static_assert(kVertex == 60 && sizeof(ClusterNode) == 28 && sizeof(ClusterBounds) == 24);
 
-bool validGeometry(const Asset& g) {
-    if (!validate(g.nodes, g.roots) ||
-        g.bounds.size() != g.nodes.size() || g.indices.empty())
-        return false;
-    for (size_t i = 0; i < g.nodes.size(); ++i) {
-        const auto& n = g.nodes[i];
-        if (!n.resident || n.indexCount > g.indices.size() ||
-            n.firstIndex > g.indices.size() - n.indexCount)
-            return false;
-        for (unsigned axis = 0; axis < 3; ++axis)
-            if (!std::isfinite(g.bounds[i].min[axis]) ||
-                !std::isfinite(g.bounds[i].max[axis]) ||
-                g.bounds[i].min[axis] > g.bounds[i].max[axis])
-                return false;
-    }
-    return true;
+fl_arr_long longs(std::vector<int64_t>& list) { return {list.data(), int64_t(list.size())}; }
+fl_arr_long longs(int64_t* list, int64_t count) { return {list, count}; }
+fl_arr_u8 marks(std::vector<uint8_t>& list) { return {list.data(), int64_t(list.size())}; }
+
+// A mesh page has the triangles of its cluster with numbers in the order of first use. While the model still has them, the page must be
+// exactly that; its vertices are vouched for by the sum in the file.
+bool matchesFirstUse(std::span<const uint32_t> source, const MeshPage& page) {
+    return nemi_fdg_page_first_used(view(source), view(page.indices), int32_t(page.vertices.size()));
 }
 } // namespace
 
-std::vector<SceneIndexBudgetGrant> apportionSceneIndexBudget(
-        std::vector<SceneIndexBudgetRequest> requests,
-        uint64_t sceneBudgetBytes) {
-    // Admit as many pinned-root sources as possible under pressure.
-    // Stable identity ordering makes load repeatable across sessions.
-    std::stable_sort(requests.begin(), requests.end(),
-        [](const SceneIndexBudgetRequest& a,
-           const SceneIndexBudgetRequest& b) {
-            return a.rootBytes==b.rootBytes
-                ? a.key<b.key : a.rootBytes<b.rootBytes;
-        });
+std::vector<SceneIndexBudgetGrant> apportionSceneIndexBudget(std::vector<SceneIndexBudgetRequest> requests,
+                                                             uint64_t sceneBudgetBytes) {
+    const size_t count = requests.size();
+    std::vector<fl_str> names(count);
+    std::vector<uint64_t> roots(count), most(count), bytes(count);
+    std::vector<uint32_t> order(count);
+    for (size_t i = 0; i < count; ++i) {
+        names[i] = given(requests[i].key);
+        roots[i] = requests[i].rootBytes;
+        most[i] = requests[i].maxBytes;
+    }
+    const auto list = [&](std::vector<uint64_t>& from) { return fl_arr_u64{from.data(), int64_t(count)}; };
+    const ThreadMemory memory;
+    nemi_fdg_room_share({names.data(), int64_t(count)}, list(roots), list(most), sceneBudgetBytes, view(order), list(bytes));
     std::vector<SceneIndexBudgetGrant> grants;
-    grants.reserve(requests.size());
-    uint64_t remaining=sceneBudgetBytes;
-    for(const auto& request:requests){
-        uint64_t allocated=0;
-        if(!request.key.empty() && request.rootBytes &&
-           request.rootBytes<=request.maxBytes){
-            if(!sceneBudgetBytes)
-                allocated=request.maxBytes;
-            else if(request.rootBytes<=remaining){
-                allocated=request.rootBytes;
-                remaining-=request.rootBytes;
-            }
-        }
-        grants.push_back({request.key,allocated});
-    }
-    if(!sceneBudgetBytes)return grants;
-    uint64_t headroom=0;
-    for(size_t i=0;i<requests.size();++i){
-        if(!grants[i].bytes)continue;
-        const uint64_t room=requests[i].maxBytes-grants[i].bytes;
-        headroom=room>UINT64_MAX-headroom ? UINT64_MAX : headroom+room;
-    }
-    const uint64_t spare=remaining;
-    if(headroom)
-        for(size_t i=0;i<requests.size();++i){
-            if(!grants[i].bytes)continue;
-            const uint64_t room=requests[i].maxBytes-grants[i].bytes;
-            // Bound the floating-point intermediate BEFORE conversion to
-            // uint64; giant external budgets must not cause UB.
-            const long double scaled=
-                (static_cast<long double>(spare)*
-                 static_cast<long double>(room))/
-                static_cast<long double>(headroom);
-            const uint64_t share=scaled>=static_cast<long double>(room)
-                ? room : uint64_t(scaled);
-            const uint64_t added=std::min(remaining,share);
-            grants[i].bytes+=added;
-            remaining-=added;
-        }
-    // Distribute integer rounding leftovers, never exceeding a cap.
-    for(size_t i=0;i<requests.size() && remaining;++i){
-        if(!grants[i].bytes)continue;
-        const uint64_t room=requests[i].maxBytes-grants[i].bytes;
-        const uint64_t added=std::min(remaining,room);
-        grants[i].bytes+=added;
-        remaining-=added;
-    }
+    grants.reserve(count);
+    for (size_t i = 0; i < count; ++i) grants.push_back({std::move(requests[order[i]].key), bytes[i]});
     return grants;
+}
+
+const uint32_t* IndexResidency::source(uint32_t id) const {
+    const uint32_t p = room_.primitive[id];
+    const auto& g = asset_->primitives[p].geometry;
+    return g.indices.empty() ? nullptr : g.indices.data() + g.nodes[id - room_.first[p]].firstIndex;
+}
+
+void IndexResidency::clear() {
+    diskPages_.reset();
+    buffer_ = {};
+    vertexBuffer_ = {};
+    device_ = nullptr;
+    asset_ = nullptr;
+    room_ = {};
+    meshMode_ = false;
+    incremental_ = false;
+    uploadBudget_ = 0;
+    stats_ = {};
 }
 
 bool IndexResidency::initialize(gfx::Device& device, const ModelAsset& asset,
@@ -111,227 +84,202 @@ bool IndexResidency::initialize(gfx::Device& device, const ModelAsset& asset,
         budgetBytes > kMaxBudgetBytes)
         return fail(error, "invalid Strata index residency budget or asset");
 
-    std::vector<std::vector<uint32_t>> parents;
-    parents.reserve(asset.primitives.size());
-    uint64_t rootsBytes = 0;
+    Room room;
+    uint64_t rootsBytes = 0, all = 0;
+    const ThreadMemory memory;
     for (const auto& entry : asset.primitives) {
         const auto& g = entry.geometry;
-        if (!validGeometry(g)) return fail(error, "invalid Strata index residency hierarchy");
-        std::vector<uint32_t> p(g.nodes.size(), invalidNode);
-        for (size_t id = 0; id < g.nodes.size(); ++id) {
-            const auto& n = g.nodes[id];
-            const auto& bounds = g.bounds[id];
-            for (uint32_t k = 0; k < n.childCount; ++k) {
-                const uint32_t child = n.firstChild + k;
-                if (p[child] != invalidNode)
-                    return fail(error, "duplicate Strata parent");
-                p[child] = uint32_t(id);
-                if (n.geometricError < g.nodes[child].geometricError)
-                    return fail(error, "nonconservative streaming parent LOD error");
-                for (unsigned axis = 0; axis < 3; ++axis)
-                    if (bounds.min[axis] > g.bounds[child].min[axis] ||
-                        bounds.max[axis] < g.bounds[child].max[axis])
-                        return fail(error, "streamed parent bounds omit child");
-            }
-        }
-        for (uint32_t root : g.roots) {
-            if (p[root] != invalidNode)
-                return fail(error, "Strata root has a parent");
-            rootsBytes += uint64_t(g.nodes[root].indexCount) * sizeof(uint32_t);
-            if (rootsBytes > budgetBytes)
-                return fail(error, "pinned Strata roots exceed residency budget");
-        }
-        parents.push_back(std::move(p));
+        if (!complete(g) || all + g.nodes.size() > kMost / 5) return fail(error, "invalid Strata index residency hierarchy");
+        const auto begin = uint32_t(all);
+        const auto primitive = uint32_t(room.first.size());
+        all += g.nodes.size();
+        room.first.push_back(begin);
+        room.primitive.resize(all, primitive);
+        room.tree.resize(all * 5);
+        auto* nodes = const_cast<ClusterNode*>(g.nodes.data());
+        const auto numbers = int64_t(g.nodes.size() * 7);
+        int64_t bytes = 0;
+        if (nemi_fdg_room_part({reinterpret_cast<int32_t*>(nodes), numbers}, {reinterpret_cast<float*>(nodes), numbers},
+                               {reinterpret_cast<float*>(const_cast<ClusterBounds*>(g.bounds.data())), int64_t(g.bounds.size() * 6)},
+                               view(g.roots), int32_t(begin), view(room.tree), &bytes))
+            return fail(error, nemi_fdg_error());
+        rootsBytes += uint64_t(bytes);
+        if (rootsBytes > budgetBytes)
+            return fail(error, "pinned Strata roots exceed residency budget");
+        for (uint32_t root : g.roots) room.roots.push_back(begin + root);
     }
+    room.first.push_back(uint32_t(all));
+    room.places.resize(all * 2);
+    room.wanted.resize(all);
 
+    const auto refuse = [&](const char* why) {
+        clear();
+        return fail(error, why);
+    };
     device_ = &device;
     asset_ = &asset;
-    parent_ = std::move(parents);
-    spans_.resize(asset.primitives.size());
-    for (size_t i = 0; i < asset.primitives.size(); ++i)
-        spans_[i].resize(asset.primitives[i].geometry.nodes.size());
+    room_ = std::move(room);
     stats_.budgetBytes = budgetBytes;
     stats_.pinnedRootBytes = rootsBytes;
     const bool useIncremental = preferIncremental &&
         (device.info().backend == gfx::Backend::Metal ||
          device.info().backend == gfx::Backend::Vulkan) &&
         device.canUpdateSharedBuffers();
-    const auto refuse = [&](const char* why) {
-        device_=nullptr;
-        asset_=nullptr;
-        parent_.clear();
-        spans_.clear();
-        vertexSpans_.clear();
-        pageVertices_.clear();
-        meshMode_=false;
-        stats_={};
-        return fail(error,why);
-    };
-    if(diskPages && (!useIncremental || !diskPages->valid()))
+    if (diskPages && (!useIncremental || !diskPages->valid()))
         return refuse("STRATA disk stream requires ready incremental Metal/Vulkan RHI");
     const bool mesh = diskPages && diskPages->meshPages();
     if (mesh != (vertexBudgetBytes != 0))
         return refuse(mesh ? "STRATA mesh-page archive needs a vertex budget"
                            : "STRATA vertex streaming needs a mesh-page archive");
     if (mesh) {
-        if (vertexBudgetBytes < sizeof(ModelVertex) * 3 ||
-            vertexBudgetBytes > kMaxVertexBudgetBytes)
+        if (vertexBudgetBytes < kVertex * 3 || vertexBudgetBytes > kMaxVertexBudgetBytes)
             return refuse("invalid STRATA vertex residency budget");
-        uint64_t rootVertexBytes = 0;
-        pageVertices_.resize(asset.primitives.size());
-        vertexSpans_.resize(asset.primitives.size());
-        for (uint32_t p = 0; p < asset.primitives.size(); ++p) {
-            const auto& g = asset.primitives[p].geometry;
-            pageVertices_[p].resize(g.nodes.size());
-            vertexSpans_[p].resize(g.nodes.size());
-            for (uint32_t n = 0; n < g.nodes.size(); ++n) {
-                pageVertices_[p][n] = diskPages->pageVertices(p, n);
-                if (!pageVertices_[p][n])
-                    return refuse("STRATA mesh-page archive omits a node");
-            }
-            for (uint32_t root : g.roots)
-                rootVertexBytes += uint64_t(pageVertices_[p][root]) * sizeof(ModelVertex);
+        for (uint32_t id = 0; id < room_.size(); ++id) {
+            const uint32_t p = room_.primitive[id];
+            if (!(room_.tree[id * 5 + 4] = diskPages->pageVertices(p, id - room_.first[p])))
+                return refuse("STRATA mesh-page archive omits a node");
         }
+        uint64_t rootVertexBytes = 0;
+        for (uint32_t root : room_.roots) rootVertexBytes += room_.vertices(root) * kVertex;
         if (rootVertexBytes > vertexBudgetBytes)
             return refuse("pinned Strata root vertices exceed vertex budget");
+        room_.own.resize(all * 2);
         meshMode_ = true;
         stats_.meshPages = true;
         stats_.vertexBudgetBytes = vertexBudgetBytes;
     }
-    diskPages_=std::move(diskPages);
-    if (!(useIncremental ? initializeIncremental(uploadBudgetBytes, error)
-                          : update({}, error))) {
-        // Neither mode may expose a half-uploaded resident root frontier.
-        // The private type is destroyed only in StrataIndexPages.cpp.
-        if (incremental_) shutdownIncremental(device);
-        diskPages_.reset();
-        device_ = nullptr;
-        asset_ = nullptr;
-        parent_.clear();
-        spans_.clear();
-        vertexSpans_.clear();
-        pageVertices_.clear();
-        meshMode_ = false;
-        stats_ = {};
+    diskPages_ = std::move(diskPages);
+    uploadBudget_ = uploadBudgetBytes;
+    // Neither mode may expose a half-uploaded resident root frontier.
+    if (useIncremental ? initializeIncremental(error) : update({}, error)) return true;
+    clear();
+    return false;
+}
+
+// Mesh pages: vertices stream too. The full arena is reserved once; only root contents are transferred now. Vulkan Storage includes INDEX
+// and VERTEX usage and uses mapped snapshot-safe versions; Metal Storage updates use ordered GPU blit commands.
+bool IndexResidency::initializeIncremental(std::string* error) {
+    const uint64_t capacity = stats_.budgetBytes / kIndex, vertexCapacity = stats_.vertexBudgetBytes / kVertex;
+    const auto arena = [&](uint64_t bytes, const char* label) {
+        gfx::BufferDesc desc{};
+        desc.type = gfx::BufferType::Storage;
+        desc.usage = gfx::Usage::Dynamic;
+        desc.size = size_t(bytes);
+        desc.label = label;
+        return device_->createBuffer(desc);
+    };
+    const auto handle = arena(capacity * kIndex, "STRATA incremental indexed page arena");
+    if (!handle.valid()) return fail(error, "STRATA incremental GPU arena creation failed");
+    gfx::BufferHandle vertexHandle{};
+    const auto abandon = [&](const char* why) {
+        device_->destroyBuffer(handle);
+        if (vertexHandle.valid()) device_->destroyBuffer(vertexHandle);
+        if (error && error->empty()) *error = why;
         return false;
+    };
+    if (meshMode_) {
+        vertexHandle = arena(vertexCapacity * kVertex, "STRATA incremental vertex page arena");
+        if (!vertexHandle.valid()) return abandon("STRATA vertex arena creation failed");
     }
+
+    uint32_t at = 0, vertexAt = 0;
+    const ThreadMemory memory;
+    for (uint32_t id : room_.roots) {
+        const uint32_t p = room_.primitive[id], node = id - room_.first[p], count = room_.indices(id);
+        const uint32_t* bytes = source(id);
+        MeshPage page;
+        if (meshMode_) {
+            if (!diskPages_->readRoot(p, node, page, error) || page.vertices.size() != room_.vertices(id) ||
+                !matchesFirstUse({bytes, count}, page))
+                return abandon("STRATA pinned mesh root page is invalid");
+            const auto vertices = uint32_t(page.vertices.size());
+            if (vertices > vertexCapacity - vertexAt ||
+                !device_->updateSharedBufferChecked(vertexHandle, page.vertices.data(), vertices * kVertex, vertexAt * kVertex))
+                return abandon("STRATA root vertex page upload failed");
+            for (uint32_t& index : page.indices) index += vertexAt;
+            room_.own[id * 2] = vertexAt;
+            room_.own[id * 2 + 1] = vertices;
+            vertexAt += vertices;
+            bytes = page.indices.data();
+        } else if (diskPages_) {
+            if (!diskPages_->readRoot(p, node, page.indices, error) || page.indices.size() != count ||
+                !std::equal(page.indices.begin(), page.indices.end(), bytes))
+                return abandon("STRATA pinned disk root page is invalid");
+            bytes = page.indices.data();
+        }
+        if (count > capacity - at || !device_->updateSharedBufferChecked(handle, bytes, count * kIndex, at * kIndex)) {
+            if (error) error->clear();
+            return abandon("STRATA incremental root page upload failed");
+        }
+        room_.places[id * 2] = at;
+        room_.places[id * 2 + 1] = count;
+        at += count;
+    }
+    room_.state = copiedAs<int64_t>(nemi_fdg_room_begin(int32_t(at), int32_t(vertexAt)));
+    incremental_ = true;
+    buffer_ = handle;
+    vertexBuffer_ = vertexHandle;
+    const auto roots = uint32_t(room_.roots.size());
+    stats_.activeVertexBytes = vertexAt * kVertex;
+    stats_.vertexArenaBytes = meshMode_ ? vertexCapacity * kVertex : 0;
+    stats_.incremental = true;
+    stats_.arenaBytes = capacity * kIndex;
+    stats_.activeBytes = at * kIndex;
+    stats_.residentNodes = roots;
+    stats_.uploads = stats_.uploadCalls = roots;
+    stats_.uploadedBytes = stats_.gpuTransferBytes = stats_.activeBytes + stats_.activeVertexBytes;
+    stats_.generations = 1;
+    diskStats();
     return true;
 }
 
-bool IndexResidency::update(const std::vector<IndexDemand>& demands,
-                            std::string* error,
-                            size_t uploadAllowanceBytes) {
+void IndexResidency::diskStats() {
+    if (!diskPages_) return;
+    const auto disk = diskPages_->stats();
+    stats_.diskCompletedReads = disk.completedReads;
+    stats_.diskBytesRead = disk.bytesRead;
+    stats_.diskFailures = disk.failedReads;
+    stats_.diskPending = disk.queued;
+    stats_.diskReadyBytes = disk.readyBytes;
+}
+
+bool IndexResidency::update(const std::vector<IndexDemand>& demands, std::string* error, size_t uploadAllowanceBytes) {
     if (error) error->clear();
     if (!device_ || !asset_ || !device_->gpuHealthy())
         return fail(error, "Strata residency device is unavailable");
 
-    std::vector<std::vector<uint8_t>> wanted;
-    wanted.reserve(asset_->primitives.size());
-    uint64_t bytes = 0, vertexBytes = 0;
-    const auto recordBytes = [&](uint32_t p, uint32_t n) -> uint64_t {
-        return meshMode_ ? uint64_t(pageVertices_[p][n]) * sizeof(ModelVertex) : 0;
-    };
-    for (uint32_t p = 0; p < asset_->primitives.size(); ++p) {
-        const auto& entry = asset_->primitives[p];
-        wanted.emplace_back(entry.geometry.nodes.size(), 0);
-        auto& mask = wanted.back();
-        for (uint32_t root : entry.geometry.roots) {
-            mask[root] = 1;
-            bytes += uint64_t(entry.geometry.nodes[root].indexCount) * 4u;
-            vertexBytes += recordBytes(p, root);
-        }
-    }
-    if (bytes > stats_.budgetBytes || vertexBytes > stats_.vertexBudgetBytes)
-        return fail(error, "pinned roots exceed current budget");
-
-    // Most important camera/shadow/reflection demands first. Stable key
-    // ordering makes cache contents deterministic under equal priorities.
-    auto sorted = demands;
-    for (const auto& d : sorted)
-        if (d.primitive >= asset_->primitives.size() ||
-            d.node >= asset_->primitives[d.primitive].geometry.nodes.size() ||
-            !std::isfinite(d.priority) || d.priority < 0)
+    room_.asked.resize(demands.size());
+    room_.urgent.resize(demands.size());
+    room_.order.resize(demands.size());
+    for (size_t i = 0; i < demands.size(); ++i) {
+        const IndexDemand& d = demands[i];
+        if (d.primitive >= asset_->primitives.size() || d.node >= room_.first[d.primitive + 1] - room_.first[d.primitive])
             return fail(error, "invalid Strata residency demand");
-    std::stable_sort(sorted.begin(), sorted.end(),
-        [](const IndexDemand& a, const IndexDemand& b) {
-            if (a.priority != b.priority) return a.priority > b.priority;
-            if (a.primitive != b.primitive) return a.primitive < b.primitive;
-            return a.node < b.node;
-        });
-
-    uint64_t deferred = 0;
-    for (const auto& d : sorted) {
-        const auto& nodes = asset_->primitives[d.primitive].geometry.nodes;
-        auto& mask = wanted[d.primitive];
-        // Build an ancestor path and promote full sibling groups in order.
-        // This guarantees a resident parent until ALL direct children are
-        // physically present, so selection cannot create a coverage hole.
-        std::vector<uint32_t> path;
-        for (uint32_t n = d.node; n != invalidNode; n = parent_[d.primitive][n])
-            path.push_back(n);
-        std::reverse(path.begin(), path.end());
-        bool fulfilled = true;
-        for (size_t depth = 1; depth < path.size(); ++depth) {
-            const auto& parent = nodes[path[depth - 1]];
-            uint64_t extra = 0, extraVertices = 0;
-            for (uint32_t child = 0; child < parent.childCount; ++child) {
-                const uint32_t id = parent.firstChild + child;
-                if (mask[id]) continue;
-                extra += uint64_t(nodes[id].indexCount) * 4u;
-                extraVertices += recordBytes(d.primitive, id);
-            }
-            if (extra > stats_.budgetBytes - bytes ||
-                extraVertices > stats_.vertexBudgetBytes - vertexBytes) {
-                fulfilled = false;
-                break;
-            }
-            for (uint32_t child = 0; child < parent.childCount; ++child)
-                mask[parent.firstChild + child] = 1;
-            bytes += extra;
-            vertexBytes += extraVertices;
-        }
-        if (!fulfilled) ++deferred;
+        room_.asked[i] = room_.first[d.primitive] + d.node;
+        room_.urgent[i] = d.priority;
     }
+    const ThreadMemory memory;
+    const int32_t deferred = nemi_fdg_room_want(view(room_.tree), view(room_.roots), view(room_.asked), view(room_.urgent),
+                                                int64_t(stats_.budgetBytes), int64_t(stats_.vertexBudgetBytes), view(room_.order),
+                                                marks(room_.wanted));
+    if (deferred < 0)
+        return fail(error, deferred == -1 ? "pinned roots exceed current budget" : "invalid Strata residency demand");
+    return incremental_ ? updateIncremental(uint64_t(deferred), error, uploadAllowanceBytes) : updateWhole(uint64_t(deferred), error);
+}
 
-    if (incremental_)
-        return updateIncremental(wanted, sorted, deferred, error,
-                                 uploadAllowanceBytes);
-
-    bool unchanged = buffer_.valid();
-    uint64_t oldNodes = 0, newNodes = 0, evictions = 0;
-    for (size_t p = 0; p < wanted.size(); ++p)
-        for (size_t n = 0; n < wanted[p].size(); ++n) {
-            const bool old = spans_[p][n].valid();
-            const bool next = wanted[p][n] != 0;
-            oldNodes += old;
-            newNodes += next;
-            evictions += old && !next;
-            if (old != next) unchanged = false;
-        }
-    if (unchanged) {
+bool IndexResidency::updateWhole(uint64_t deferred, std::string* error) {
+    auto places = room_.places;
+    int64_t counts[4]{};
+    if (!nemi_fdg_room_pack(view(room_.tree), marks(room_.wanted), view(places), longs(counts, 4)) && buffer_.valid()) {
         stats_.deferredDemands += deferred;
         return true;
     }
-
-    std::vector<std::vector<IndexSpan>> nextSpans;
-    nextSpans.reserve(wanted.size());
-    std::vector<uint32_t> packed;
-    packed.reserve(size_t(bytes / sizeof(uint32_t)));
-    for (size_t p = 0; p < wanted.size(); ++p) {
-        const auto& g = asset_->primitives[p].geometry;
-        nextSpans.emplace_back(g.nodes.size());
-        for (size_t n = 0; n < wanted[p].size(); ++n) {
-            if (!wanted[p][n]) continue;
-            const auto& node = g.nodes[n];
-            if (packed.size() > uint64_t(UINT32_MAX) - node.indexCount)
-                return fail(error, "Strata packed index offset exceeds RHI limit");
-            nextSpans[p][n] = {uint32_t(packed.size()), node.indexCount};
-            packed.insert(packed.end(), g.indices.begin() + node.firstIndex,
-                          g.indices.begin() + node.firstIndex + node.indexCount);
-        }
-    }
-    if (packed.empty() || packed.size() * sizeof(uint32_t) > stats_.budgetBytes)
+    const auto [there, gone, fresh, words] = counts;
+    if (words <= 0 || uint64_t(words) * kIndex > stats_.budgetBytes)
         return fail(error, "Strata residency plan exceeded budget");
+    std::vector<uint32_t> packed(static_cast<size_t>(words));
+    for (uint32_t id = 0; id < room_.size(); ++id)
+        if (const uint32_t count = places[id * 2 + 1]) std::copy_n(source(id), count, packed.data() + places[id * 2]);
 
     gfx::BufferDesc desc{};
     desc.type = gfx::BufferType::Index;
@@ -347,44 +295,143 @@ bool IndexResidency::update(const std::vector<IndexDemand>& demands,
         ++stats_.failedUploads;
         return fail(error, "STRATA residency RHI index upload failed");
     }
-    const gfx::BufferHandle previous = buffer_;
-    buffer_ = nextBuffer;
-    spans_ = std::move(nextSpans);
+    const gfx::BufferHandle previous = std::exchange(buffer_, nextBuffer);
+    room_.places = std::move(places);
     stats_.activeBytes = desc.size;
-    stats_.residentNodes = uint32_t(newNodes);
-    stats_.evictions += evictions;
-    stats_.uploads += uint64_t(newNodes) - (oldNodes - evictions);
+    stats_.residentNodes = uint32_t(there);
+    stats_.evictions += uint64_t(gone);
+    stats_.uploads += uint64_t(fresh);
     stats_.deferredDemands += deferred;
     ++stats_.generations;
     if (previous.valid()) device_->destroyBuffer(previous);
     return true;
 }
 
+bool IndexResidency::updateIncremental(uint64_t deferred, std::string* error, size_t uploadAllowanceBytes) {
+    if (!buffer_.valid() || !device_->canUpdateSharedBuffers())
+        return fail(error, "STRATA indexed page upload outside safe RHI epoch");
+    if (diskPages_) {
+        std::vector<std::pair<uint32_t, uint32_t>> pending;
+        for (uint32_t id = 0; id < room_.size(); ++id)
+            if (room_.wanted[id] && !room_.places[id * 2 + 1])
+                pending.emplace_back(room_.primitive[id], id - room_.first[room_.primitive[id]]);
+        diskPages_->retainRequested(pending);
+    }
+
+    // Pages of the file that were read. A missing one is asked for and does not hold up the frame.
+    struct Pages {
+        IndexResidency& of;
+        std::map<uint32_t, MeshPage> read;
+        int ready(uint32_t id) {
+            if (!of.diskPages_ || read.count(id)) return 1;
+            const uint32_t p = of.room_.primitive[id], node = id - of.room_.first[p], count = of.room_.indices(id);
+            MeshPage page;
+            if (!(of.meshMode_ ? of.diskPages_->ready(p, node, page) : of.diskPages_->ready(p, node, page.indices))) {
+                static_cast<void>(of.diskPages_->request(p, node));
+                return 0;
+            }
+            // The CPU index payload may be discarded after load; then only the archive checksum vouches for a page.
+            const uint32_t* source = of.source(id);
+            if (page.indices.size() != count || page.vertices.size() != (of.meshMode_ ? of.room_.vertices(id) : 0) ||
+                (source && !(of.meshMode_ ? matchesFirstUse({source, count}, page)
+                                          : std::equal(page.indices.begin(), page.indices.end(), source))))
+                return 2;
+            read.emplace(id, std::move(page));
+            return 1;
+        }
+    } pages{*this, {}};
+
+    // Work against drafts: a failed upload MUST retain the live offsets and old GPU renderable frontier, even if earlier fresh-slot writes
+    // succeeded. Retired ranges come back only when the card has finished their frame.
+    auto places = room_.places, own = room_.own;
+    std::vector<uint32_t> jobs(room_.size());
+    int64_t counts[10]{};
+    const size_t allowed = std::min(uploadBudget_ ? uploadBudget_ : SIZE_MAX, uploadAllowanceBytes);
+    const StrataRoom ask{int64_t(std::min<uint64_t>(allowed, INT64_MAX)), int64_t(device_->frameSerial()),
+                         int64_t(device_->completedFrameSerial()), int32_t(stats_.budgetBytes / kIndex),
+                         int32_t(stats_.vertexBudgetBytes / kVertex)};
+    auto state = copiedAs<int64_t>(nemi_fdg_room_plan(
+        view(room_.tree), view(room_.order), marks(room_.wanted), ask, longs(room_.state),
+        {[](void* x, int32_t id) -> int32_t { return static_cast<Pages*>(x)->ready(uint32_t(id)); }, &pages}, view(places), view(own),
+        view(jobs), longs(counts, 10)));
+    const auto [end, evicted, bandwidth, fences, disk, bytes, count, active, activeVertices, there] = counts;
+    if (end == 1) { // an unknown serial can never be proven completed
+        ++stats_.fenceReuseDeferrals;
+        stats_.deferredDemands += deferred + 1;
+        return true;
+    }
+    if (end == 2)
+        return fail(error, meshMode_ ? "STRATA mesh page differs from retained CPU hierarchy"
+                                     : "STRATA disk page differs from retained CPU source");
+    jobs.resize(size_t(count));
+
+    // Only newly allocated, non-overlapping pages are written. No pointer
+    // referenced by the current or previous draw can be modified in place.
+    // A rejected update can leave bytes in UNUSED ranges but never publishes
+    // their addresses as drawable geometry.
+    for (const uint32_t id : jobs) {
+        const uint32_t* indices = diskPages_ ? nullptr : source(id);
+        if (diskPages_) {
+            MeshPage& page = pages.read.at(id);
+            if (meshMode_) { // vertices first: the indices of this page only point to records of the same transaction
+                const size_t size = page.vertices.size() * kVertex;
+                if (!device_->updateSharedBufferChecked(vertexBuffer_, page.vertices.data(), size, own[id * 2] * kVertex)) {
+                    ++stats_.failedUploads;
+                    return fail(error, "STRATA incremental vertex page upload rejected by RHI");
+                }
+                stats_.gpuTransferBytes += size;
+                for (uint32_t& index : page.indices) index += own[id * 2];
+            }
+            indices = page.indices.data();
+        }
+        const size_t size = room_.indices(id) * kIndex;
+        if (!device_->updateSharedBufferChecked(buffer_, indices, size, places[id * 2] * kIndex)) {
+            ++stats_.failedUploads;
+            return fail(error, "STRATA incremental page upload rejected by RHI");
+        }
+        stats_.gpuTransferBytes += size;
+    }
+    room_.places = std::move(places);
+    room_.own = std::move(own);
+    room_.state = std::move(state);
+    // Only after all GPU writes and the residency table are published can
+    // verified disk pages be removed from the bounded staging cache.
+    if (diskPages_)
+        for (const uint32_t id : jobs) diskPages_->consume(room_.primitive[id], id - room_.first[room_.primitive[id]]);
+
+    stats_.activeBytes = uint64_t(active);
+    stats_.activeVertexBytes = uint64_t(activeVertices);
+    stats_.residentNodes = uint32_t(there);
+    stats_.evictions += uint64_t(evicted);
+    stats_.uploads += uint64_t(count);
+    stats_.uploadedBytes += uint64_t(bytes);
+    stats_.uploadCalls += uint64_t(count);
+    stats_.uploadBudgetDeferrals += uint64_t(bandwidth);
+    stats_.fenceReuseDeferrals += uint64_t(fences);
+    stats_.deferredDemands += deferred + uint64_t(bandwidth + fences + disk);
+    diskStats();
+    // No generation increment: the exact GPU RHI buffer HANDLE is stable.
+    // Vulkan may internally version the mapped storage for GPU safety.
+    return true;
+}
+
 IndexSpan IndexResidency::span(uint32_t primitive, uint32_t node) const {
-    if (!valid() || primitive >= spans_.size() ||
-        node >= spans_[primitive].size()) return {};
-    return spans_[primitive][node];
+    if (!valid() || primitive >= asset_->primitives.size() || node >= room_.first[primitive + 1] - room_.first[primitive]) return {};
+    const size_t at = size_t(room_.first[primitive] + node) * 2;
+    return {room_.places[at], room_.places[at + 1]};
 }
 
 VertexSpan IndexResidency::vertexSpan(uint32_t primitive, uint32_t node) const {
-    if (!meshMode_ || !valid() || primitive >= vertexSpans_.size() ||
-        node >= vertexSpans_[primitive].size()) return {};
-    return vertexSpans_[primitive][node];
+    if (!meshMode_ || !valid() || primitive >= asset_->primitives.size() ||
+        node >= room_.first[primitive + 1] - room_.first[primitive]) return {};
+    const size_t at = size_t(room_.first[primitive] + node) * 2;
+    return {room_.own[at], room_.own[at + 1]};
 }
 
 void IndexResidency::shutdown(gfx::Device& device) {
     if (device_ && device_ != &device) return;
-    if (incremental_) shutdownIncremental(device);
-    else if (buffer_.valid()) device.destroyBuffer(buffer_);
-    diskPages_.reset();
-    buffer_ = {};
-    device_ = nullptr;
-    asset_ = nullptr;
-    spans_.clear();
-    vertexSpans_.clear();
-    pageVertices_.clear();
-    meshMode_ = false;
-    parent_.clear();
-    stats_ = {};
+    if (buffer_.valid()) device.destroyBuffer(buffer_);
+    if (vertexBuffer_.valid()) device.destroyBuffer(vertexBuffer_);
+    clear();
 }
 } // namespace nemi::render::strata

@@ -1,0 +1,425 @@
+// Writes mechanics into the rules of a game (docs/game-format.md "Effects"). Nodes of the rules are never changed, only replaced.
+use amounts
+use game_data as data
+use game_document as document
+use mechanic_blocks as blocks
+
+fn _num(v: f64) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, 3), names: [], items: [] }
+
+fn _truth(v: bool) -> data.Node = data.Node { kind: data.TRUTH, text: v ? "true" : "false", names: [], items: [] }
+
+fn _nothing() -> data.Node = data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+
+fn _list_of(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+fn _object_of(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+fn _f64(x: data.Node, otherwise: f64) -> f64 = document.as_double(x,otherwise)
+
+// The list `name` of an object, or an empty one; a copy that may grow.
+fn _own_list(at: data.Node, name: str) -> data.Node {
+	let x = data.member(at, name)
+	return _list_of(x.kind==data.LIST ? copy(x.items) : [])
+}
+
+// An object that may be changed: a copy, or an empty one for something else.
+fn _own(x: data.Node) -> data.Node {
+	return x.kind==data.OBJECT ? _object_of(copy(x.names), copy(x.items)) : data.new_object()
+}
+
+// ---- numbers and choices
+
+fn _default_trigger(e: blocks.MechanicEffect, armed: bool) -> str {
+	for id in blocks.IDS {
+		// helpful effects lead with an ability, harmful ones ride on the weapon if there is one
+		if e.triggers&blocks.bit_of(id)!=0&&!(id=="hit"&&(!armed||e.target!="enemies"||e.id=="convert")) { return id }
+	}
+	return "cast"
+}
+
+fn _title(trigger: str) -> str {
+	if let t = blocks.trigger_of(trigger) { return t.title }
+	return ""
+}
+
+// `usual`: the number when there is none; 0 if the effect has no such number.
+fn _filled(v, usual, least, most: f64, effect, what: str) -> f64! {
+	if usual<=0.0 { return 0.0 }
+	let x = v<=0.0 ? usual : v
+	if !(x>=least&&x<=most) { fail("mechanic: "+effect+": "+what+" must be "+amounts.short(least, 3)+".."+amounts.short(most, 3)) }
+	return x
+}
+
+// Fills what the text left out and refuses what the engine would only ignore.
+fn _complete(p: blocks.MechanicPart, type, rules: data.Node) -> blocks.MechanicEffect! {
+	if let e = blocks.effect_of(p.effect) {
+		_choose(p, e, len(data.member(type, "weapons").items)>0)?
+		let grows = p.effect=="haste"||p.effect=="strengthen"||p.effect=="weaken"||p.effect=="lifesteal"
+		p.amount = _filled(p.amount, e.amount, 0.01, 100000.0, p.effect, "amount")?
+		p.percent = _filled(p.percent, e.percent, 1.0, grows ? 400.0 : p.effect=="convert" ? 100.0 : 95.0, p.effect, "percent")?
+		p.seconds = _filled(p.seconds, e.seconds, 0.1, 600.0, p.effect, "seconds")?
+		p.radius = _filled(p.radius, p.trigger=="hit"||p.target=="self" ? 0.0 : e.radius, 0.5, 40.0, p.effect, "radius")?
+		let every = p.trigger=="pulse" ? 2.0 : p.trigger=="cast"||p.effect=="train" ? e.every : 0.0
+		p.every = _filled(p.every, every, 0.25, 3600.0, p.effect, "every")?
+		p.range = _filled(p.range, p.trigger=="cast" ? 7.0 : 0.0, 0.5, 60.0, p.effect, "range")?
+		if p.chance<0.0||p.chance>100.0 { fail("mechanic: chance must be 0..100") }
+		if p.trigger=="always" { p.chance = 0.0 }
+		if e.count>0&&p.count>20 { fail("mechanic: count must be 1..20") }
+		p.count = e.count==0 ? 0 : p.count<=0 ? e.count : p.count
+		p.other = _other(p, rules)?
+		return e
+	}
+	fail("mechanic: unknown effect '"+p.effect+"'")
+}
+
+// What sets the effect off and whom it is for.
+fn _choose(p: blocks.MechanicPart, e: blocks.MechanicEffect, armed: bool) -> ! {
+	if p.trigger=="" { p.trigger = _default_trigger(e, armed) }
+	if let t = blocks.trigger_of(p.trigger) {
+		if e.triggers&t.bit==0 {
+			p.trigger = _default_trigger(e, armed)
+			push(p.notes, "'"+p.effect+"' does not work "+t.title+": taken "+_title(p.trigger))
+		}
+	} else {
+		fail("mechanic: unknown trigger '"+p.trigger+"' (hit, cast, pulse, death, always)")
+	}
+	if p.trigger=="hit"&&!armed {
+		p.trigger = "cast"
+		push(p.notes, p.type+" has no weapon: taken as an ability")
+	}
+	if p.target=="" { p.target = e.target }
+	if e.only!="" { p.target = e.only }
+	if p.target!="enemies"&&p.target!="allies"&&p.target!="self" { fail("mechanic: target must be enemies, allies or self") }
+	if p.trigger=="death"&&p.target=="self" {
+		p.target = e.target
+		if p.target=="self"&&p.effect!="summon" { fail("mechanic: '"+p.effect+"' has nobody to act on after death") }
+	}
+}
+
+// The type or the resource that an effect needs.
+fn _other(p: blocks.MechanicPart, rules: data.Node) -> str! {
+	if p.effect=="summon"||p.effect=="train" {
+		if p.other=="" { fail("mechanic: '"+p.effect+"' needs a unit type of the game: "+p.text) }
+		if !data.has_name(data.member(rules, "types"), p.other) { fail("mechanic: unknown type '"+p.other+"'") }
+		return p.other
+	}
+	if p.effect!="income" { return "" }
+	if p.other!="" { return p.other }
+	let all = data.member(rules, "resources")
+	var first = ""
+	if len(all.items)>0 {
+		let x = all.items[0]
+		first = all.kind==data.OBJECT ? all.names[0] : x.kind==data.TEXT ? x.text : data.text_in(x, "id", "")
+	}
+	if first=="" { fail("mechanic: the game has no resources to earn") }
+	return first
+}
+
+// ---- effects
+
+fn _status_id(p: blocks.MechanicPart) -> str = p.type+"_"+p.effect+(p.trigger=="hit" ? "" : "_"+p.trigger)
+
+fn _modifier(stat, how: str, v: f64) -> data.Node = _object_of(["stat", how], [data.text_of(stat), _num(v)])
+
+fn _tick(what: str, v: f64) -> data.Node = _object_of([what, "interval"], [_num(v), _num(1.0)])
+
+// The status that an effect puts on somebody, or nothing.
+fn _status(p: blocks.MechanicPart, title: str) -> data.Node {
+	let part = p.percent/100.0
+	let mods: [data.Node] = []
+	var flag = ""
+	var good = true
+	match p.effect {
+		"slow" => {
+			good = false
+			push(mods, _modifier("speed", "mul", 1.0-part))
+		}
+		"weaken" => {
+			good = false
+			push(mods, _modifier("damageTaken", "mul", 1.0+part))
+		}
+		"haste" => {
+			push(mods, _modifier("speed", "mul", 1.0+part))
+			push(mods, _modifier("attackSpeed", "mul", 1.0+part))
+		}
+		"strengthen" => push(mods, _modifier("damage", "mul", 1.0+part))
+		"protect" => push(mods, _modifier("damageTaken", "mul", 1.0-part))
+		"root" => {
+			good = false
+			flag = "root"
+		}
+		"invisible" => { flag = "invisible" }
+		"poison" => { good = false }
+		"shield" => { good = true }
+		_ => return _nothing()
+	}
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(title))
+	data.put(out, "tags", _list_of([data.text_of(good ? "buff" : "debuff")]))
+	if len(mods)>0 { data.put(out, "mods", _list_of(mods)) }
+	if flag!="" { data.put(out, "flags", _list_of([data.text_of(flag)])) }
+	if p.effect=="poison" { data.put(out, "tick", _tick("damage", p.amount)) }
+	if p.effect=="shield" { data.put(out, "shield", _num(p.amount)) }
+	return out
+}
+
+// The effect of a part as the engine reads it; a status goes to `statuses`.
+fn _effect(p: blocks.MechanicPart, title: str, statuses, known: data.Node) -> data.Node! {
+	let e = data.new_object()
+	let id = _status_id(p)
+	let status = _status(p, title)
+	if status.kind!=data.NOTHING {
+		if data.has_name(known, id)&&!data.equal(data.member(known, id), status) { fail("mechanic: the rules already have another status '"+id+"'") }
+		data.put(statuses, id, status)
+		data.put(e, "type", data.text_of("status"))
+		data.put(e, "status", data.text_of(id))
+		data.put(e, "duration", _num(p.seconds))
+	} else if p.effect=="damage"||p.effect=="heal" {
+		data.put(e, "type", data.text_of(p.effect))
+		data.put(e, "amount", _num(p.amount))
+	} else if p.effect=="stun" {
+		data.put(e, "type", data.text_of("stun"))
+		data.put(e, "duration", _num(p.seconds))
+	} else if p.effect=="push"||p.effect=="pull" {
+		data.put(e, "type", data.text_of("knockback"))
+		data.put(e, "amount", _num(p.effect=="push" ? p.amount : -p.amount))
+		if p.trigger!="death" { data.put(e, "fromCaster", _truth(true)) }
+	} else if p.effect=="convert" {
+		data.put(e, "type", data.text_of("convert"))
+		data.put(e, "percent", _num(p.percent/100.0))
+	} else if p.effect=="blink" {
+		data.put(e, "type", data.text_of("blink"))
+	} else if p.effect=="summon" {
+		data.put(e, "type", data.text_of("spawn"))
+		data.put(e, "unit", data.text_of(p.other))
+		data.put(e, "count", data.number_of(p.count))
+		if p.seconds>0.0 { data.put(e, "duration", _num(p.seconds)) }
+		if p.trigger!="death" { data.put(e, "limit", data.number_of(p.count*2)) }
+		return e
+	} else {
+		fail("mechanic: no effect '"+p.effect+"'")
+	}
+	let area = p.trigger=="pulse"||p.trigger=="death"||p.trigger=="cast"&&p.radius>0.0&&p.target!="self"
+	if area { data.put(e, "radius", _num(p.radius)) }
+	if p.target=="self"||p.trigger=="hit"&&p.target!="enemies" {
+		data.put(e, "affects", data.text_of("self"))
+	} else if p.target=="allies"||area {
+		data.put(e, "affects", data.text_of(p.target))
+	}
+	if p.chance>0.0&&p.chance<100.0 { data.put(e, "chance", _num(p.chance/100.0)) }
+	return e
+}
+
+// ---- places in the rules
+
+// What a weapon does on a hit, with one more effect; the chance of an old block stays with its effects.
+fn _on_hit(old, e: data.Node) -> data.Node {
+	let all: [data.Node] = []
+	if old.kind==data.LIST {
+		for x in old.items { push(all, x) }
+	} else if old.kind==data.OBJECT&&data.has_name(old, "effects") {
+		for x in data.member(old, "effects").items {
+			if !data.has_name(old, "chance") {
+				push(all, x)
+				continue
+			}
+			let one = _own(x)
+			data.put(one, "chance", _num(_f64(data.member(old, "chance"), 0.0)*_f64(data.member(x, "chance"), 1.0)))
+			push(all, one)
+		}
+	} else if old.kind==data.OBJECT {
+		push(all, old)
+	}
+	push(all, e)
+	return _list_of(all)
+}
+
+fn _add_hit(own, type, e: data.Node) {
+	let weapons = _own_list(type, "weapons")
+	for i in 0..len(weapons.items) {
+		let w = _own(weapons.items[i])
+		data.put(w, "onHit", _on_hit(data.member(weapons.items[i], "onHit"), e))
+		weapons.items[i] = w
+	}
+	data.put(own, "weapons", weapons)
+}
+
+fn _add_ability(own, type: data.Node, p: blocks.MechanicPart, title: str, e: data.Node) -> ! {
+	let all = _own_list(type, "abilities")
+	if len(all.items)>=8 { fail("mechanic: "+p.type+" already has 8 abilities") }
+	if any(all.items, x => data.text_in(x, "id", "")==p.effect) { fail("mechanic: "+p.type+" already has the ability '"+p.effect+"'") }
+	let blinks = p.effect=="blink"
+	let alone = !blinks&&(p.effect=="summon"||p.target=="self"||p.target=="allies")
+	let a = data.new_object()
+	data.put(a, "id", data.text_of(p.effect))
+	data.put(a, "name", data.text_of(title))
+	data.put(a, "target", data.text_of(alone ? "none" : "point"))
+	if !alone { data.put(a, "range", _num(p.range)) }
+	data.put(a, "cooldown", _num(p.every))
+	data.put(a, "autocast", _truth(!blinks))
+	data.put(a, "effects", _list_of([e]))
+	push(all.items, a)
+	data.put(own, "abilities", all)
+}
+
+fn _add_status(own, type: data.Node, id: str) {
+	let all = _own_list(type, "statuses")
+	push(all.items, data.text_of(id))
+	data.put(own, "statuses", all)
+}
+
+// Writes one part into `own`, the type as its file has it; `type` has what it extends too.
+fn _add(p: blocks.MechanicPart, e: blocks.MechanicEffect, own, type, known, statuses: data.Node) -> ! {
+	let id = _status_id(p)
+	if p.effect=="income" {
+		let income = _own(data.member(type, "income"))
+		data.put(income, p.other, _num(_f64(data.member(income, p.other), 0.0)+p.amount))
+		data.put(own, "income", income)
+	} else if p.effect=="train" {
+		if data.has_name(type, "autoTrain") { fail("mechanic: "+p.type+" already produces units by itself") }
+		data.put(own, "autoTrain", _object_of(["unit", "interval"], [data.text_of(p.other), _num(p.every)]))
+	} else if p.trigger=="always" { // a permanent status of the type
+		if data.has_name(known, id) { fail("mechanic: "+p.type+" already has '"+id+"'") }
+		let regenerates = p.effect=="regen"
+		let what = regenerates ? _tick("heal", p.amount) : _list_of([_modifier("lifesteal", "add", p.percent/100.0)])
+		data.put(statuses, id, _object_of(["name", regenerates ? "tick" : "mods"], [data.text_of(e.title_ru), what]))
+		_add_status(own, type, id)
+	} else {
+		let made = _effect(p, e.title_ru, statuses, known)?
+		if p.trigger=="hit" {
+			_add_hit(own, type, made)
+		} else if p.trigger=="cast" {
+			_add_ability(own, type, p, e.title_ru, made)?
+		} else if p.trigger=="death" {
+			let all = _own_list(type, "onDeath")
+			let old = data.member(type, "onDeath")
+			if old.kind==data.OBJECT { push(all.items, old) }
+			push(all.items, made)
+			data.put(own, "onDeath", all)
+		} else {
+			let field = id+"_around"
+			if data.has_name(known, field) { fail("mechanic: "+p.type+" already has '"+field+"'") }
+			let tick = _object_of(["interval", "effects"], [_num(p.every), _list_of([made])])
+			data.put(statuses, field, _object_of(["name", "tick"], [data.text_of(e.title_ru), tick]))
+			_add_status(own, type, field)
+		}
+	}
+}
+
+// ---- the plan
+
+// Objects are compared by their members, all else as a whole.
+fn _diff(a, b: data.Node, path: [str], out: [data.Node]) {
+	if data.equal(a, b) { return }
+	if a.kind!=data.OBJECT||b.kind!=data.OBJECT {
+		let change = data.new_object()
+		data.put(change, "path", _list_of(map(path, s => data.text_of(s))))
+		if a.kind!=data.NOTHING { data.put(change, "before", a) }
+		if b.kind!=data.NOTHING { data.put(change, "after", b) }
+		push(out, change)
+		return
+	}
+	for i in 0..len(a.names) { _step(a.items[i], data.member(b, a.names[i]), path, a.names[i], out) }
+	for i in 0..len(b.names) { if !data.has_name(a, b.names[i]) { _step(_nothing(), b.items[i], path, b.names[i], out) } }
+}
+
+fn _step(a, b: data.Node, path: [str], name: str, out: [data.Node]) {
+	push(path, name)
+	_diff(a, b, path, out)
+	pop(path)
+}
+
+fn part_node(p: blocks.MechanicPart) -> data.Node {
+	let out = data.new_object()
+	for x in [["effect", p.effect], ["trigger", p.trigger], ["type", p.type], ["target", p.target], ["other", p.other], ["text", p.text]] {
+		data.put(out, x[0], data.text_of(x[1]))
+	}
+	let names = ["amount", "percent", "seconds", "radius", "chance", "every", "range"]
+	let numbers = [p.amount, p.percent, p.seconds, p.radius, p.chance, p.every, p.range]
+	for i in 0..len(names) { data.put(out, names[i], data.Node { kind: data.NUMBER, text: str(numbers[i]), names: [], items: [] }) }
+	data.put(out, "count", data.number_of(p.count))
+	data.put(out, "notes", _list_of(map(p.notes, s => data.text_of(s))))
+	return out
+}
+
+// The same without what is empty, as people and agents read it.
+fn short_part(p: blocks.MechanicPart) -> data.Node {
+	let out = data.new_object()
+	for x in [["effect", p.effect], ["trigger", p.trigger], ["type", p.type], ["target", p.target]] { data.put(out, x[0], data.text_of(x[1])) }
+	if p.other!="" { data.put(out, "other", data.text_of(p.other)) }
+	let names = ["amount", "percent", "seconds", "radius", "chance", "every", "range"]
+	let numbers = [p.amount, p.percent, p.seconds, p.radius, p.chance, p.every, p.range]
+	for i in 0..len(names) { if numbers[i]>0.0 { data.put(out, names[i], document.decimal(numbers[i],3)) } }
+	if p.count!=0 { data.put(out, "count", data.number_of(p.count)) }
+	if p.text!="" { data.put(out, "text", data.text_of(p.text)) }
+	if len(p.notes)>0 { data.put(out, "notes", _list_of(map(p.notes, s => data.text_of(s)))) }
+	return out
+}
+
+fn reading_text(parts: [blocks.MechanicPart], unknown: [str]) -> str {
+	let all = _list_of(map(parts, p => part_node(p)))
+	return data.write(_object_of(["parts", "unknown"], [all, _list_of(map(unknown, s => data.text_of(s)))]))
+}
+
+fn _part_of(x: data.Node) -> blocks.MechanicPart {
+	let v = map(["amount", "percent", "seconds", "radius", "chance", "every", "range"], name => _f64(data.member(x, name), 0.0))
+	return blocks.MechanicPart {
+		effect: data.text_in(x, "effect", ""), trigger: data.text_in(x, "trigger", ""), type: data.text_in(x, "type", "")
+		target: data.text_in(x, "target", ""), other: data.text_in(x, "other", ""), text: data.text_in(x, "text", "")
+		amount: v[0], percent: v[1], seconds: v[2], radius: v[3], chance: v[4], every: v[5], range: v[6]
+		count: int(_f64(data.member(x, "count"), 0.0)), notes: map(data.member(x, "notes").items, s => s.text)
+	}
+}
+
+// The rules with the mechanics in them, and the parts with every number.
+struct Planned { rules: data.Node, parts: [blocks.MechanicPart] }
+
+fn limit(count:int) -> ! {
+	if count==0 { fail("mechanic: nothing to add") }
+	if count>16 { fail("mechanic: at most 16 parts at once") }
+}
+
+fn planned(rules: data.Node, given: [data.Node]) -> Planned! {
+	limit(len(given))?
+	return complete(rules,map(given, x => _part_of(x)))?
+}
+
+// The planner fills defaults and appends notes to its own working parts.
+fn complete(rules:data.Node,parts:[blocks.MechanicPart]) -> Planned! {
+	let now = _own(rules)
+	for p in parts {
+		let whole = data.resolve(now)?
+		let types = data.member(whole, "types")
+		if !data.has_name(types, p.type) { fail("mechanic: unknown type '"+p.type+"'") }
+		let type = data.member(types, p.type)
+		let e = _complete(p, type, whole)?
+		let files = _own(data.member(now, "types"))
+		let own = _own(data.member(files, p.type)) // inherited lists are written out whole: "extends" replaces them
+		let statuses = data.new_object()
+		_add(p, e, own, type, data.member(whole, "statuses"), statuses)?
+		data.put(files, p.type, own)
+		data.put(now, "types", files)
+		if len(statuses.names)>0 {
+			let all = _own(data.member(now, "statuses"))
+			for i in 0..len(statuses.names) { data.put(all, statuses.names[i], statuses.items[i]) }
+			data.put(now, "statuses", all)
+		}
+	}
+	return Planned { rules: now, parts }
+}
+
+// {parts, changes}: the parts with every number, the changes as {path, before, after}, where what is absent is left out.
+fn plan(rules: data.Node, given: [data.Node]) -> data.Node! {
+	let p = planned(rules, given)?
+	let changes: [data.Node] = []
+	_diff(rules, p.rules, [], changes)
+	return _object_of(["parts", "changes"], [_list_of(map(p.parts, x => part_node(x))), _list_of(changes)])
+}
+
+test "a mechanic in the rules" {
+	let rules = data.parse("{\"types\":{\"a\":{\"weapons\":[{\"damage\":1}]},\"b\":{\"extends\":\"a\"}}}")?
+	let slow = data.parse("{\"effect\":\"slow\",\"type\":\"b\"}")?
+	let made = data.write(data.member(plan(rules, [slow])?, "changes"))
+	assert starts_with(made, "[{\"path\":[\"types\",\"b\",\"weapons\"],\"after\":[{\"damage\":1,\"onHit\":[{\"type\":\"status\",\"status\":\"b_slow\",\"duration\":3}]}]}")
+	assert contains(made, "{\"path\":[\"statuses\"],\"after\":{\"b_slow\":{\"name\":\"Замедляет\",\"tags\":[\"debuff\"],\"mods\":[{\"stat\":\"speed\",\"mul\":0.6}]}}}")
+}

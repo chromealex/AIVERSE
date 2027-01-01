@@ -1,0 +1,104 @@
+// What the ready screens show and do (engine/ui/templates): levels, the player's level, what a match gives. menus.fdg calls it when a
+// document names its part: <body menu="levels">. Bindings read the results in `menu`. docs/ui-scripting.md
+use json
+use profiles
+use unicode
+
+struct Level {
+	index: long
+	title: json.Value
+	stars: long
+	locked: bool
+}
+
+fn stars_of(data: {str: json.Value}, map: long) -> long = long(profiles.number(profiles.find_value(data, "stars."+str(map))))
+
+// One row for each map; a map is open when the one before it was won
+fn levels(data: {str: json.Value}, maps: json.Value) -> [Level] {
+	let titles = json.items(maps)
+	let out: [Level] = []
+	for i in 0..len(titles) {
+		let at = long(i+1)
+		push(out, Level { index: at, title: titles[i], stars: stars_of(data, at), locked: at>1&&stars_of(data, at-1)<=0 })
+	}
+	return out
+}
+
+fn or_number(v: json.Value, other: f64) -> f64 = profiles.missing(v) ? other : profiles.number(v)
+
+// Points for the next level. `rules`: ui/screens.json "result"
+fn need(data: {str: json.Value}, rules: json.Value) -> f64 {
+	return or_number(get(data, "level", json.Null), 1.0)*or_number(rules["levelXp"], 100.0)
+}
+
+fn level(data: {str: json.Value}, rules: json.Value) -> json.Value {
+	let letters = unicode.chars(json.str_of(get(data, "name", json.Null)))
+	let all = need(data, rules)
+	let part = all>0.0 ? min(1.0, max(0.0, profiles.number(get(data, "xp", json.Null))/all)) : 1.0
+	return json.Obj({"initial": json.Str(len(letters)>0 ? letters[0] : "?"), "need": json.Num(all), "fill": json.Str($"width: {long(floor(part*100.0))}%;")})
+}
+
+// Counts a match and gives what it brings, then levels up; the gifts
+fn reward(data: {str: json.Value}, won: bool, rules: json.Value) -> json.Value {
+	profiles.add(data, "stats.matches", 1.0)
+	if won { profiles.add(data, "stats.wins", 1.0) }
+	let usual = {"gold": json.Num(won ? 100.0 : 20.0), "xp": json.Num(won ? 50.0 : 15.0)}
+	let own = rules[won ? "win" : "loss"]
+	let gifts = profiles.missing(own) ? json.Obj(usual) : own
+	profiles.give(data, gifts)
+	level_up(data, rules)
+	return shown(gifts)
+}
+
+fn level_up(data: {str: json.Value}, rules: json.Value) {
+	var left = need(data, rules)
+	while left>0.0&&profiles.number(get(data, "xp", json.Null))>=left {
+		profiles.add(data, "xp", -left)
+		if profiles.missing(get(data, "level", json.Null)) { data["level"] = json.Num(1.0) }
+		profiles.add(data, "level", 1.0)
+		left = need(data, rules)
+	}
+}
+
+// Bindings to gold and xp find a number when a match gives none
+fn shown(gifts: json.Value) -> json.Value {
+	let out = {"gold": json.Num(0.0), "xp": json.Num(0.0)}
+	let all = profiles.named(gifts)
+	for k in keys(all) { out[k] = all[k] }
+	return json.Obj(out)
+}
+
+fn limit(all: [json.Value], at: int, usual: f64) -> f64 = at<len(all) ? profiles.number(all[at]) : usual
+
+// Three stars for a map won in less than 5 minutes, two for less than 10, else one. false: the player had as many
+fn stars(data: {str: json.Value}, result: json.Value, rules: json.Value) -> bool {
+	if !profiles.truth(result["won"])||profiles.truth(result["spectator"]) { return false }
+	let seconds = profiles.number(result["seconds"])
+	let limits = json.items(rules["stars"])
+	let got: long = seconds<limit(limits, 0, 300.0) ? 3 : seconds<limit(limits, 1, 600.0) ? 2 : 1
+	let map = long(profiles.number(result["map"]))
+	if stars_of(data, map)>=got { return false }
+	profiles.put(data, "stars."+str(map), json.Num(f64(got)))
+	return true
+}
+
+fn sample(text: str) -> {str: json.Value} = profiles.named(json.parse(text)??json.Null)
+
+test "a map opens when the one before it was won" {
+	let data = sample("{\"stars\":{\"1\":2}}")
+	let maps = json.parse("[\"A\",\"B\",\"C\"]")??json.Null
+	assert join(map(levels(data, maps), l => $"{l.index}{l.stars}{l.locked}"), " ")=="12false 20false 30true"
+	assert stars(data, json.parse("{\"won\":true,\"seconds\":100,\"map\":2}")??json.Null, json.Null)
+	assert !stars(data, json.parse("{\"won\":true,\"seconds\":400,\"map\":2}")??json.Null, json.Null)
+	assert join(map(levels(data, maps), l => $"{l.index}{l.stars}{l.locked}"), " ")=="12false 23false 30false"
+}
+
+test "matches bring levels" {
+	let data = sample("{\"xp\":90,\"name\":\"Ёж\"}")
+	assert json.write(reward(data, true, json.Null))=="{\"gold\":100,\"xp\":50}"
+	assert json.write(json.Obj(data))=="{\"xp\":40,\"name\":\"Ёж\",\"stats\":{\"matches\":1,\"wins\":1},\"gold\":100,\"level\":2}"
+	assert json.write(level(data, json.Null))=="{\"initial\":\"Ё\",\"need\":200,\"fill\":\"width: 20%;\"}"
+	let own = json.parse("{\"loss\":{\"gems\":1},\"levelXp\":10}")??json.Null
+	assert json.write(reward(data, false, own))=="{\"gold\":0,\"xp\":0,\"gems\":1}"
+	assert profiles.number(data["level"])==3.0&&profiles.number(data["xp"])==20.0
+}

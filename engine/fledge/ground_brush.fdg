@@ -1,0 +1,383 @@
+// Brushes for ground that a person shapes: heights, the weights of four materials and things strewn over it (engine/world/TerrainBrush.h,
+// TerrainScatter.h). Heights are whole numbers, 16 for one step; `fine` samples stand in one step. The graphics card has the same brushes in
+// engine/compute/shaders/terrain_brush.fdg: there a height may differ by 1/16 and a weight by 1/255.
+use math
+
+let _NAMES = ["raise", "lower", "smooth", "flatten", "noise", "set", "erode", "stamp"]
+const RAISE = 0
+const LOWER = 1
+const SMOOTH = 2
+const FLATTEN = 3
+const NOISE = 4
+const SET = 5
+const ERODE = 6
+const STAMP = 7
+
+fn name(what: int) -> str = what>=0&&what<len(_NAMES) ? _NAMES[what] : _NAMES[0]
+// -1: no such brush.
+fn named(text: str) -> int {
+	for i in 0..len(_NAMES) {
+		if _NAMES[i]==text { return i }
+	}
+	return -1
+}
+
+value struct BrushDab {
+	x, z, radius: f32 // steps
+	strength: f32 // steps, or 0 to 1 for smooth, flatten and erode; the height for set
+	hardness: f32 // the part of the radius with all of the strength
+	angle: f32 // of the stamp
+	what: int
+	seed: int
+}
+
+// The first and the last sample, both inside; nothing if the last is before the first.
+value struct BrushRect {
+	x0, z0, x1, z1: int
+}
+
+fn _nothing() -> BrushRect = BrushRect { x0: 0, z0: 0, x1: -1, z1: -1 }
+
+fn _wide(radius: f32, fine: int) -> f32 = max(radius, f32(0.25))*f32(fine)
+
+fn rect(w, h, fine: int, x, z, radius: f32) -> BrushRect {
+	let r = _wide(radius, fine)
+	let cx = x*f32(fine)
+	let cz = z*f32(fine)
+	return BrushRect {
+		x0: max(0, _down(cx-r)), z0: max(0, _down(cz-r)), x1: min(w-1, int(math.ceilf(cx+r))), z1: min(h-1, int(math.ceilf(cz+r)))
+	}
+}
+
+// Of a dab of material: cut towards 0 and not down.
+fn paint_rect(w, h, fine: int, x, z, radius: f32) -> BrushRect {
+	let r = _wide(radius, fine)
+	let cx = x*f32(fine)
+	let cz = z*f32(fine)
+	return BrushRect { x0: max(0, int(cx-r)), z0: max(0, int(cz-r)), x1: min(w-1, int(cx+r)+1), z1: min(h-1, int(cz+r)+1) }
+}
+
+fn _down(x: f32) -> int {
+	let i = int(x)
+	return f32(i)>x ? i-1 : i
+}
+
+fn _part(v: f32) -> f32 = min(max(v, f32(0.0)), f32(1.0))
+
+// 1 in the middle of the brush, 0 at its edge.
+fn fall(far, radius, hardness: f32) -> f32 {
+	let t = _part((f32(1.0)-far/radius)/max(f32(1.0)-hardness, f32(0.01)))
+	return t*t*(f32(3.0)-f32(2.0)*t)
+}
+
+fn _value(x, y: int, seed: long) -> f32 {
+	var h = (u64(long(x)&0xffffffff)*374761393+u64(long(y)&0xffffffff)*668265263+u64(seed&0xffffffff)*2246822519)&0xffffffff
+	h = (h^h>>13)*1274126177&0xffffffff
+	return f32(int((h^h>>16)&0xffff))*f32(2.0/65535.0)-f32(1.0)
+}
+
+fn noise(x, y: f32, seed: long) -> f32 {
+	let xi = _down(x)
+	let yi = _down(y)
+	var fx = x-f32(xi)
+	var fy = y-f32(yi)
+	fx = fx*fx*(f32(3.0)-f32(2.0)*fx)
+	fy = fy*fy*(f32(3.0)-f32(2.0)*fy)
+	let a = _value(xi, yi, seed)
+	let b = _value(xi, yi+1, seed)
+	let low = a+(_value(xi+1, yi, seed)-a)*fx
+	let high = b+(_value(xi+1, yi+1, seed)-b)*fx
+	return low+(high-low)*fy
+}
+
+// Half a step goes away from 0; exact, because the sum is a double.
+fn _stored(h: f32) -> int {
+	let v = f64(min(max(h*f32(16.0), f32(-32768.0)), f32(32767.0)))
+	return int(v>=0.0 ? v+0.5 : v-0.5)
+}
+
+struct _Brush {
+	cx, cz, r: f32 // samples
+	hard, strength: f32
+	cell: f32 // steps from sample to sample
+	seed: long
+}
+
+// Squared, of one row; the root is what hypotf gives.
+fn _across(b: _Brush, z: int) -> f64 = f64(f32(z)-b.cz)*f64(f32(z)-b.cz)
+fn _far(b: _Brush, x: int, across: f64) -> f32 {
+	let dx = f64(f32(x)-b.cx)
+	return f32(math.sqrt(dx*dx+across))
+}
+
+// The mean height under the brush, for `flatten`.
+fn _mean(heights: [i16], w: int, r: BrushRect, b: _Brush) -> f32 {
+	var sum: f32 = 0.0
+	var weights: f32 = 0.0
+	for z in r.z0..r.z1+1 {
+		let across = _across(b, z)
+		for x in r.x0..r.x1+1 {
+			let far = _far(b, x, across)
+			if far<=b.r {
+				let f = fall(far, b.r, b.hard)
+				sum += f32(int(heights[z*w+x]))/f32(16.0)*f
+				weights += f
+			}
+		}
+	}
+	return weights>f32(0.0) ? sum/weights : f32(0.0)
+}
+
+// The heights before the dab with `more` samples around the rectangle.
+fn _before(heights: [i16], w, h: int, r: BrushRect, more: int) -> [f32] {
+	let out: [f32] = []
+	for z in r.z0-more..r.z1+more+1 {
+		let row = min(max(z, 0), h-1)*w
+		for x in r.x0-more..r.x1+more+1 { push(out, f32(int(heights[row+min(max(x, 0), w-1)]))/f32(16.0)) }
+	}
+	return out
+}
+
+fn _rough(x, z, size: f32, seed: long) -> f32 {
+	let last = f32(1.0)-abs(noise(x*size*f32(7.3), z*size*f32(7.3), seed+9))
+	return noise(x*size, z*size, seed)*f32(0.6)+noise(x*size*f32(3.1), z*size*f32(3.1), seed+5)*f32(0.3)+last*f32(0.1)
+}
+
+// What goes to or comes from one neighbour when ground slides down to where it is less steep.
+fn _slide(h, there, steep, flow: f32) -> f32 {
+	let down = h-there
+	let up = there-h
+	let gone = down>steep ? flow-(down-steep)*f32(0.25) : flow
+	return up>steep ? gone+(up-steep)*f32(0.2) : gone
+}
+
+fn _stamped(stamp: [f32], sw, sh: int, c, s, u, v: f32) -> f32 {
+	let su = (c*u-s*v)*f32(0.5)+f32(0.5)
+	let sv = (s*u+c*v)*f32(0.5)+f32(0.5)
+	if su<f32(0.0)||sv<f32(0.0)||su>f32(1.0)||sv>f32(1.0) { return 0.0 }
+	let px = su*f32(sw-1)
+	let py = sv*f32(sh-1)
+	let a0 = int(px)
+	let b0 = int(py)*sw
+	let a1 = min(a0+1, sw-1)
+	let b1 = min(int(py)+1, sh-1)*sw
+	let fx = px-f32(a0)
+	let fy = py-f32(int(py))
+	let upper = stamp[b0+a0]*(f32(1.0)-fx)+stamp[b0+a1]*fx
+	let lower = stamp[b1+a0]*(f32(1.0)-fx)+stamp[b1+a1]*fx
+	return upper*(f32(1.0)-fy)+lower*fy
+}
+
+// One dab. `stamp` has sw times sh heights from 0 to 1. Returns what may have changed.
+fn dab(heights: [i16], w, h, fine: int, d: BrushDab, stamp: [f32], sw, sh: int) -> BrushRect {
+	if w<=0||h<=0||fine<=0 { return _nothing() }
+	let r = rect(w, h, fine, d.x, d.z, d.radius)
+	if r.x1<r.x0||r.z1<r.z0 { return r }
+	let b = _Brush {
+		cx: d.x*f32(fine), cz: d.z*f32(fine), r: _wide(d.radius, fine), hard: d.hardness, strength: d.strength, cell: f32(1.0)/f32(fine)
+		seed: long(d.seed)&0xffffffff
+	}
+	let part = _part(d.strength)
+	let mean = d.what==FLATTEN ? _mean(heights, w, r, b) : f32(0.0)
+	let more = d.what==ERODE ? 2 : 1
+	let old = d.what==SMOOTH||d.what==ERODE ? _before(heights, w, h, r, more) : []
+	let wide = r.x1-r.x0+1+2*more
+	let size = f32(3.0)/max(d.radius, f32(0.5))
+	let c = d.what==STAMP ? math.cosf(d.angle) : f32(1.0)
+	let s = d.what==STAMP ? math.sinf(d.angle) : f32(0.0)
+	let steep = f32(0.6)*b.cell
+	let stamps = sw>=2&&sh>=2&&len(stamp)>=sw*sh
+	if d.what==STAMP&&!stamps { return r }
+	for z in r.z0..r.z1+1 {
+		let across = _across(b, z)
+		for x in r.x0..r.x1+1 {
+			let far = _far(b, x, across)
+			if far>b.r { continue }
+			let f = fall(far, b.r, b.hard)
+			let height = f32(int(heights[z*w+x]))/f32(16.0)
+			let at = (z-r.z0+more)*wide+x-r.x0+more
+			let add = match d.what {
+				RAISE => b.strength*f
+				LOWER => -(b.strength*f)
+				SET => (b.strength-height)*f
+				FLATTEN => (mean-height)*f*part
+				NOISE => b.strength*f*_rough(f32(x)*b.cell, f32(z)*b.cell, size, b.seed)
+				SMOOTH => (_around(old, at, wide)/f32(9.0)-height)*f*part
+				ERODE => _worn(old, at, wide, height, steep)*(f32(1.0)+f32(0.5)*noise(f32(x)*b.cell*f32(4.0), f32(z)*b.cell*f32(4.0), b.seed+17))*f*part
+				_ => b.strength*_stamped(stamp, sw, sh, c, s, (f32(x)-b.cx)/b.r, (f32(z)-b.cz)/b.r)*min(f32(1.0), f*f32(4.0))
+			}
+			heights[z*w+x] = _stored(height+add)
+		}
+	}
+	return r
+}
+
+fn _around(old: [f32], at, wide: int) -> f32 {
+	var sum: f32 = 0.0
+	for row in -1..2 {
+		for k in -1..2 { sum += old[at+row*wide+k] }
+	}
+	return sum
+}
+
+fn _worn(old: [f32], at, wide: int, h, steep: f32) -> f32 {
+	return _slide(h, old[at-wide], steep, _slide(h, old[at+wide], steep, _slide(h, old[at-1], steep, _slide(h, old[at+1], steep, 0.0))))
+}
+
+const STAMP_SIZE = 64
+
+fn is_stamp(name: str) -> bool = name=="crater"||name=="mesa"||name=="dunes"||name=="rocks"
+
+// Heights of the stamps that come with the engine; an unknown one is rocks.
+fn stamp(name: str, seed: int) -> [f32] {
+	let form = name=="crater" ? 0 : name=="mesa" ? 1 : name=="dunes" ? 2 : 3
+	let s = long(seed)&0xffffffff
+	let out: [f32] = []
+	for y in 0..STAMP_SIZE {
+		for x in 0..STAMP_SIZE {
+			let u = (f32(x)+f32(0.5))/f32(STAMP_SIZE)*f32(2.0)-f32(1.0)
+			let v = (f32(y)+f32(0.5))/f32(STAMP_SIZE)*f32(2.0)-f32(1.0)
+			let r = sqrt(u*u+v*v)
+			push(out, r<f32(1.0) ? _form(form, u, v, r, s) : f32(0.0))
+		}
+	}
+	return out
+}
+
+fn _form(form: int, u, v, r: f32, seed: long) -> f32 {
+	return match form {
+		0 => _crater(r)
+		1 => _part((f32(0.85)-r)*f32(6.0))
+		2 => (f32(0.5)+f32(0.5)*math.sinf(u*f32(9.0)+noise(u*f32(2.0), v*f32(2.0), seed)*f32(2.0)))*(f32(1.0)-r)
+		_ => max(f32(0.0), noise(u*f32(5.0), v*f32(5.0), seed)*f32(0.7)+noise(u*f32(11.0), v*f32(11.0), seed+3)*f32(0.3))*(f32(1.0)-r*r)
+	}
+}
+
+fn _crater(r: f32) -> f32 {
+	if r<f32(0.7) { return f32(-0.6)*(f32(1.0)-r/f32(0.7)*(r/f32(0.7))) }
+	return f32(0.35)*math.sinf((r-f32(0.7))/f32(0.3)*f32(3.14159))
+}
+
+// More of one material and less of the other three; four bytes for each sample.
+fn paint(weights: [u8], w, h, fine: int, x, z, radius: f32, layer: int, strength, hardness: f32) -> BrushRect {
+	if w<=0||h<=0||fine<=0 { return _nothing() }
+	let r = paint_rect(w, h, fine, x, z, radius)
+	let b = _Brush { cx: x*f32(fine), cz: z*f32(fine), r: _wide(radius, fine), hard: hardness, strength, cell: 1.0, seed: 0 }
+	let goal: [f32] = [0.0, 0.0, 0.0, 0.0]
+	goal[min(max(layer, 0), 3)] = 1.0
+	let part = _part(strength)
+	for row in r.z0..r.z1+1 {
+		let across = _across(b, row)
+		for i in r.x0..r.x1+1 {
+			let far = _far(b, i, across)
+			if far<=b.r {
+				let t = fall(far, b.r, b.hard)*part
+				let at = 4*(row*w+i)
+				for k in 0..4 {
+					let v = f32(int(weights[at+k]))/f32(255.0)
+					// Never out of 0 to 255, because v, goal and t are parts of 1.
+					weights[at+k] = int((v+(goal[k]-v)*t)*f32(255.0)+f32(0.5))
+				}
+			}
+		}
+	}
+	return r
+}
+
+// --- Things strewn over the ground -------------------------------------------------------------------------------------------------------------
+
+const MOST_THINGS = 256 // of one dab
+const _MOST_TRIES = 1024
+
+value struct StrewRules {
+	x, z, radius: f32 // steps
+	density: f32 // things on 100 squares
+	apart: f32 // steps between two of them
+	steepest: f32 // degrees
+	lowest, highest: f32
+	least, most: f32 // size
+	seed: int
+	turned: int // 0: all stand the same way
+}
+
+value struct StrewSpot {
+	x, z, y: f32
+	turn: f32 // degrees
+	size: f32
+}
+
+fn _mix(n: u64) -> u64 {
+	var h = n^n>>16
+	h = h*0x7feb352d&0xffffffff
+	h = (h^h>>15)*0x846ca68b&0xffffffff
+	return h^h>>16
+}
+
+fn _unit(h: u64) -> f32 = f32(int(h>>8))*f32(1.0/16777216.0)
+
+// `there` has x and z of the things that stand there already.
+fn strew(s: StrewRules, there: [f32], height: fn(f32, f32) -> f32) -> [StrewSpot] {
+	let out: [StrewSpot] = []
+	let radius = min(max(s.radius, f32(0.0)), f32(100000.0))
+	if !(radius>f32(0.0))||!(s.density>f32(0.0)) { return out }
+	let area = f32(3.1415927)*radius*radius
+	let wanted = int(min(f64(MOST_THINGS), math.floor(f64(s.density)*f64(area)/100.0+0.5)))
+	let apart = max(f32(0.0), s.apart)*max(f32(0.0), s.apart)
+	let steepest = math.tanf(min(max(s.steepest, f32(0.0)), f32(90.0))*f32(3.1415927)/f32(180.0))
+	let least = min(s.least, s.most)
+	let most = max(s.least, s.most)
+	for n in 0..min(_MOST_TRIES, wanted*4) {
+		if len(out)>=wanted { break }
+		let h0 = _mix((u64(long(s.seed)&0xffffffff)*0x9e3779b9+u64(n)*0x85ebca6b+0x27d4eb2f)&0xffffffff)
+		let h1 = _mix(h0^0x165667b1)
+		let h2 = _mix(h1^0xd3a2646c)
+		let h3 = _mix(h2^0xfd7046c5)
+		let r = radius*sqrt(_unit(h0))
+		let a = f32(6.2831855)*_unit(h1)
+		let x = s.x+r*math.cosf(a)
+		let z = s.z+r*math.sinf(a)
+		if apart>f32(0.0)&&!_clear(there, out, x, z, apart) { continue }
+		let y = height(x, z)
+		if !(y>=s.lowest&&y<=s.highest) { continue }
+		if s.steepest<f32(89.99) {
+			let gx = height(x+f32(0.5), z)-height(x-f32(0.5), z)
+			let gz = height(x, z+f32(0.5))-height(x, z-f32(0.5))
+			// Not a number, as next to the map, is refused too.
+			if !(sqrt(gx*gx+gz*gz)<=steepest+f32(0.000001)) { continue }
+		}
+		let size = floor((least+(most-least)*_unit(h3))*f32(1000.0)+f32(0.5))/f32(1000.0)
+		let turn = s.turned!=0 ? floor(_unit(h2)*f32(360.0)*f32(10.0))/f32(10.0) : f32(0.0)
+		push(out, StrewSpot { x, z, y, turn, size: min(max(size, least), most) })
+	}
+	return out
+}
+
+fn _clear(there: [f32], out: [StrewSpot], x, z, apart: f32) -> bool {
+	for i in 0..len(there)/2 {
+		if (there[2*i]-x)*(there[2*i]-x)+(there[2*i+1]-z)*(there[2*i+1]-z)<apart { return false }
+	}
+	for p in out {
+		if (p.x-x)*(p.x-x)+(p.z-z)*(p.z-z)<apart { return false }
+	}
+	return true
+}
+
+test "a dab raises its middle by its strength" {
+	let heights: [i16] = array(41*41, 100)
+	let d = BrushDab { x: 5.0, z: 5.0, radius: 2.0, strength: 1.0, hardness: 0.0, angle: 0.0, what: RAISE, seed: 1 }
+	let r = dab(heights, 41, 41, 4, d, [], 0, 0)
+	assert r.x0==12&&r.x1==28&&heights[20*41+20]==116&&heights[0]==100
+	assert named("erode")==ERODE&&named("melt")==-1&&name(SET)=="set"
+}
+
+test "things keep apart" {
+	let s = StrewRules {
+		x: 50.0, z: 50.0, radius: 10.0, density: 40.0, apart: 1.5, steepest: 30.0, lowest: -1000.0, highest: 1000.0, least: 0.8, most: 1.2, seed: 9
+		turned: 1
+	}
+	let all = strew(s, [], (x, z) => f32(0.0))
+	assert len(all)>20&&len(strew(s, [], (x, z) => x))==0
+	for i in 0..len(all) {
+		for j in 0..i { assert (all[i].x-all[j].x)*(all[i].x-all[j].x)+(all[i].z-all[j].z)*(all[i].z-all[j].z)>=f32(2.24) }
+	}
+}

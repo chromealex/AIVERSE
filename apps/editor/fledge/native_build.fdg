@@ -1,0 +1,204 @@
+// Studio built for one project with the modules of its native/ folder: what the build is told, what comes out of it, whether it is still
+// good and when Studio should change to it (docs/native-modules.md; the host: apps/editor/core/NativeBuild.cpp). The build lies in the
+// project, Builds/.temp/editor-<host>, and never touches the engine.
+use fs
+use game_data as data
+use ops
+
+fn _text(a: ops.Ask, key: str) -> str = ops.text_param(a, key, "")
+
+fn _texts(a: ops.Ask, key: str) -> [str] = map(data.member(a.params, key).items, x => x.text)
+
+fn _say(s: str) -> data.Node = ops.result(data.text_of(s))
+
+// The text of a file, "" if there is none.
+fn _file(path: str) -> str {
+	if let info = fs.info(path) { return fs.read(path, 0, info.size)??"" }
+	return ""
+}
+
+fn _quoted(host, s: str) -> str = host=="windows" ? "\""+s+"\"" : "'"+replace(s, "'", "'\\''")+"'"
+
+// ---- modules
+
+// The names in "nativeModules" of the rules, each once.
+fn _required(rules: data.Node) -> [str] {
+	let out: [str] = []
+	let list = data.member(rules, "nativeModules")
+	if list.kind!=data.LIST { return out }
+	for m in list.items {
+		let id = m.kind==data.TEXT ? m.text : data.text_in(m, "id", "")
+		if id!=""&&!contains(out, id) { push(out, id) }
+	}
+	return out
+}
+
+fn _lacking(wanted, have: [str]) -> [str] = filter(wanted, id => !contains(have, id))
+
+fn _modules_asked(a: ops.Ask) -> data.Node! = ops.result(ops.words(_required(data.member(a.params, "rules"))))
+
+fn _missing(a: ops.Ask) -> data.Node! = ops.result(ops.words(_lacking(_required(data.member(a.params, "rules")), _texts(a, "compiled"))))
+
+// Those that the build in `build` was made with: each stands in a row of its list, {"id", ...
+fn _built(build: str) -> [str] {
+	let out: [str] = []
+	for line in split(_file(fs.join(build, "gen/NativeRegistry.cpp")), "\n") {
+		let at = find(line, "{\"")
+		if at<0 { continue }
+		let rest = line[at+2..]
+		let end = find(rest, "\"")
+		if end>=0 { push(out, rest[..end]) }
+	}
+	return out
+}
+
+fn _modules(a: ops.Ask) -> data.Node! = ops.result(ops.words(_built(_text(a, "build"))))
+
+// What a build lacks, in words; "" if nothing.
+fn _lack(a: ops.Ask) -> data.Node! {
+	let lack = _lacking(_texts(a, "required"), _built(_text(a, "build")))
+	return _say(len(lack)==0 ? "" : "в собранном редакторе нет модулей: "+join(lack, ", "))
+}
+
+// ---- the build
+
+// What stands after `key` in the memory of cmake.
+fn _remembered(build, key: str) -> str {
+	for line in split(_file(fs.join(build, "CMakeCache.txt")), "\n") { if starts_with(line, key) { return trim(line[len(key)..]) } }
+	return ""
+}
+
+// Whether programs of this build lie in a folder of the configuration, Release/.
+fn _has_folders(a: ops.Ask) -> bool {
+	var kind = ops.flag_param(a, "configured") ? _remembered(_text(a, "build"), "CMAKE_GENERATOR:INTERNAL=") : ""
+	if kind=="" {
+		if _text(a, "ninja")!="" { return false }
+		kind = _text(a, "generator")
+	}
+	if kind=="" { return _text(a, "host")=="windows" }
+	return kind=="Xcode"||kind=="Ninja Multi-Config"||starts_with(kind, "Visual Studio ")
+}
+
+fn _add(to, all: [str]) { for x in all { push(to, x) } }
+
+fn _plan(a: ops.Ask) -> data.Node! {
+	let host = _text(a, "host")
+	let build = _text(a, "build")
+	let project = _text(a, "project")
+	let ninja = _text(a, "ninja")
+	let configure = ["-S", _text(a, "engine"), "-B", build]
+	// cmake refuses another generator for a folder that has one
+	if ninja!=""&&!ops.flag_param(a, "configured") { _add(configure, ["-G", "Ninja", "-DCMAKE_MAKE_PROGRAM="+ninja]) }
+	_add(configure, [
+		"-DCMAKE_BUILD_TYPE=Release",
+		"-DNEMI_CONTENT_DIR="+project,
+		"-DNEMI_NATIVE_DIR=", // so that no older setting picks the modules of another project
+		"-DNEMI_BUILD_TESTS=OFF",
+		"-DNEMI_BUILD_SERVER=OFF",
+		"-DNEMI_BUILD_CLIENT=ON", // runs on the folder of the project, without a copy of its files
+		"-DNEMI_CLIENT_BUNDLE_CONTENT=OFF",
+		"-DNEMI_GAME_EXECUTABLE=NemiGame",
+		"-DNEMI_BUILD_STUDIO_HTML5=ON",
+		"-DNEMI_BUILD_EDITOR=OFF",
+		"-DNEMI_ENABLE_PHYSICS=ON",
+	])
+	if host=="macos" { push(configure, "-DNEMI_STUDIO_BUNDLE_ID=software.nemi.studio.html5.project") }
+	let jobs = ops.whole_param(a, "jobs", long(0))
+	let make = ["--build", build, "--config", "Release", "--target", "nemi_studio", "nemi_headless", "nemi_client"]
+	if jobs>long(0) { _add(make, ["--parallel", str(jobs)]) }
+	let folder = _has_folders(a) ? "Release/" : ""
+	let studio = build+"/apps/studio-native/"+folder
+	let programs = build+"/"+folder
+	let end = host=="windows" ? ".exe" : ""
+	let launch = studio+(host=="macos" ? "NemiStudioHTML5.app" : "NemiStudio"+end)
+	let out = data.new_object()
+	data.put(out, "configure", ops.words(configure))
+	data.put(out, "make", ops.words(make))
+	data.put(out, "launch", data.text_of(launch))
+	data.put(out, "editor", data.text_of(host=="macos" ? launch+"/Contents/MacOS/NemiStudioHTML5" : launch))
+	data.put(out, "headless", data.text_of(programs+"nemi_headless"+end))
+	data.put(out, "client", data.text_of(programs+(host=="macos" ? "NemiGame.app/Contents/MacOS/NemiGame" : "NemiGame"+end)))
+	return ops.result(out)
+}
+
+fn _line(host, program: str, args: [str]) -> str = _quoted(host, program)+join(map(args, x => " "+_quoted(host, x)), "")
+
+fn _command(a: ops.Ask) -> data.Node! {
+	let host = _text(a, "host")
+	return _say(_line(host, _text(a, "cmake"), _texts(a, "configure"))+" 2>&1 && "+_line(host, _text(a, "cmake"), _texts(a, "make")))
+}
+
+// Starts Studio of a build on a project, on its own.
+fn _restart(a: ops.Ask) -> data.Node! {
+	let host = _text(a, "host")
+	let program = _quoted(host, _text(a, "launch"))
+	let project = _quoted(host, _text(a, "project"))
+	let line = match host {
+		"macos" => "open -n "+program+" --args --project "+project
+		"windows" => "start \"\" "+program+" --project "+project
+		_ => "( "+program+" --project "+project+" >/dev/null 2>&1 & )"
+	}
+	return _say(line)
+}
+
+// ---- where the build may lie
+
+fn _parts(path: str) -> [str] = filter(split(replace(path, "\\", "/"), "/"), x => x!="")
+
+// What is wrong with a folder for the build, "" if nothing: in the engine it has to be under a Builds/, which git leaves out.
+fn _folder(a: ops.Ask) -> data.Node! {
+	let build = _text(a, "build")
+	let all = _parts(build)
+	let engine = _parts(_text(a, "engine"))
+	if len(all)<len(engine) { return _say("") }
+	for i in 0..len(engine) { if all[i]!=engine[i] { return _say("") } }
+	let rest = all[len(engine)..]
+	if len(rest)==0 { return _say("папка сборки совпадает с папкой движка: "+build) }
+	if rest[0]=="build"||starts_with(rest[0], "build-")||rest[0]=="dist" { return _say("папка сборки внутри сборок движка ("+rest[0]+"/): "+build) }
+	return _say(contains(rest, "Builds") ? "" : "папка сборки внутри репозитория движка и не в Builds/ (git её не игнорирует): "+build)
+}
+
+// Asks git whether a file of the build would be left out: the two commands, each good when it ends with 0.
+fn _git(a: ops.Ask) -> data.Node! {
+	let host = _text(a, "host")
+	let quiet = host=="windows" ? " >NUL 2>&1" : " >/dev/null 2>&1"
+	let git = "git -C "+_quoted(host, _text(a, "dir"))
+	return ops.result(ops.words([git+" rev-parse --is-inside-work-tree"+quiet, git+" check-ignore -q "+_quoted(host, _text(a, "file"))+quiet]))
+}
+
+// The engine that a build was configured for, "" if for none.
+fn _engine_of(a: ops.Ask) -> data.Node! = _say(_remembered(_text(a, "build"), "CMAKE_HOME_DIRECTORY:INTERNAL="))
+
+// Whether a program is that of such a build: it must not take over the files of projects from the usual Studio.
+fn _is_built(a: ops.Ask) -> data.Node! {
+	let all = _parts(_text(a, "program"))
+	for i in 1..len(all) { if (all[i-1]=="Builds"||all[i-1]==".temp")&&starts_with(all[i], "editor-") { return ops.result(ops.truth(true)) } }
+	return ops.result(ops.truth(false))
+}
+
+// ---- whether it is still good
+
+// Why a build has to be made again, "" if it is newer than the engine and than every file of native/.
+fn _stale(a: ops.Ask) -> data.Node! {
+	let program = fs.info(_text(a, "program"))
+	let built = program??fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+	if !built.is_file { return _say("редактор для проекта ещё не собран") }
+	if _text(a, "engine")!="" { if let engine = fs.info(_text(a, "engine")) { if engine.modified>built.modified { return _say("движок новее собранного редактора") } } }
+	let native = fs.join(_text(a, "project"), "native")
+	if fs.is_dir(native) {
+		for f in fs.walk_info(native)??[] {
+			if f.info.is_file&&f.info.modified>built.modified { return _say("исходники модулей изменены: "+f.path[len(native)+1..]) }
+		}
+	}
+	return _say("")
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] {
+	return [
+		_op("required", _modules_asked), _op("missing", _missing), _op("modules", _modules), _op("lack", _lack), _op("plan", _plan),
+		_op("command", _command), _op("restart", _restart), _op("folder", _folder), _op("git", _git), _op("engine of", _engine_of),
+		_op("is built", _is_built), _op("stale", _stale),
+	]
+}

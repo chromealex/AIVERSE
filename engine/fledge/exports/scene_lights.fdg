@@ -1,0 +1,46 @@
+// Calls for the lights of a scene (scene_lights.fdg, engine/view/fledge/SceneLights.cpp). A document comes as JsonRows of engine/data/Json.h.
+use game_data
+use game_rows
+use scene_lights
+
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_lights_types) fn types(
+	texts: [u8], spots: [game_data.TextSpot], facts: [scene_lights.LitType], names: [str], counts: [int], effects: [scene_lights.AbilityEffect],
+	to: [scene_lights.TypeLights], flashes: [scene_lights.Flash], fixed: bool
+) -> [scene_lights.Glow] = scene_lights.types(_rows_of(texts, spots), facts, names, counts, effects, to, flashes, fixed)
+
+@export(nemi_fdg_lights_glow) fn glow(texts: [u8], spots: [game_data.TextSpot], fixed: bool, to: [scene_lights.Glow]) {
+	to[0] = scene_lights.glow_of(_rows_of(texts, spots), fixed)
+}
+
+@export(nemi_fdg_lights_of_map) fn of_map(texts: [u8], spots: [game_data.TextSpot], most: int, fixed: bool) -> [scene_lights.MapLamp] {
+	return scene_lights.map_lamps(_rows_of(texts, spots), most, fixed)
+}
+
+@export(nemi_fdg_lights_rules) fn rules(
+	texts: [u8], spots: [game_data.TextSpot], base: [scene_lights.SkyLight], said: [f32], fixed: bool, to: [scene_lights.SkyRules]
+) -> str = scene_lights.rules(_rows_of(texts, spots), base[0], said, fixed, to)
+
+@export(nemi_fdg_lights_sky) fn sky(
+	r: [scene_lights.SkyRules], now: [scene_lights.SkyNow], light: [scene_lights.SkyLight], preview: [scene_lights.SkyPreview], seconds: f64, cycle: f32
+) { scene_lights.sky(r[0], now, light, preview[0], seconds, cycle) }
+
+@export(nemi_fdg_lights_mood) fn mood(
+	r: [scene_lights.SkyRules], now: [scene_lights.SkyNow], preview: [scene_lights.SkyPreview], seconds, time: f64, cycle: f32, to: [scene_lights.SkyMood]
+) { to[0] = scene_lights.mood(r[0], now[0], preview[0], seconds, time, cycle) }
+
+@export(nemi_fdg_lights_lamps) fn lamps(
+	glows: [scene_lights.Glow], places: [scene_lights.LampPlace], to: [scene_lights.Lamp], time, night: f32, m: [scene_lights.SkyMood], of_map: bool
+) { scene_lights.lamps(glows, places, to, time, night, m[0], of_map) }
+
+@export(nemi_fdg_lights_lamp) fn lamp(g: [scene_lights.Glow], ground: vec3, yaw, scale, time, phase: f32, to: [scene_lights.Lamp]) {
+	to[0] = scene_lights.lamp(g[0], ground, yaw, scale, time, phase)
+}
+
+@export(nemi_fdg_lights_level) fn level(g: [scene_lights.Glow], time, phase, health: f32, powered: bool, night: f32) -> f32 {
+	return scene_lights.level(g[0], time, phase, health, powered, night)
+}
+
+@export(nemi_fdg_lights_sun) fn sun(noon: vec3, time: f32) -> vec3 = scene_lights.sun_at(noon, time)
+@export(nemi_fdg_lights_lightning) fn lightning(seconds: f64, storm: f32) -> f32 = scene_lights.lightning(seconds, storm)

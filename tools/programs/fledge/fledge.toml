@@ -1,0 +1,10 @@
+[package]
+name = "nemi_tools_fdg"
+version = "6.0.0"
+capabilities = "read, write"
+
+[dependencies]
+decimate = { git = "https://github.com/chromealex/fledge", path = "packages/decimate", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+zstd = { git = "https://github.com/chromealex/fledge", path = "packages/zstd", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+spatial = { git = "https://github.com/chromealex/fledge", path = "packages/spatial", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }

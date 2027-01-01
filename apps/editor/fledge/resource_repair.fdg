@@ -1,0 +1,231 @@
+// New links in files of models that others made. Only the bytes of a link or of the JSON chunk change; all the rest of a
+// file stays as it is. ResourceRepair.h says more.
+
+use encoding
+use unicode
+
+const MOST = 8388608 // bytes of a file whose text is kept in the history
+const HEAD = 20 // bytes before the JSON of a GLB file: its header and that of the first chunk
+const JSON_CHUNK = 0x4e4f534a
+const MOST_CHUNKS = 4096
+
+fn is_glb(s: str) -> bool {
+	return starts_with(s, "glTF")
+}
+
+fn _word(s: str, at: int) -> long {
+	return long(s[at])|long(s[at+1])<<8|long(s[at+2])<<16|long(s[at+3])<<24
+}
+
+fn _put(out: [u8], at: int, x: long) {
+	for i in 0..4 { out[at+i] = int(x>>(i*8)&255) }
+}
+
+// The length of the JSON of a whole GLB file. The chunks after it have to be sound and must hold no other JSON.
+fn glb_json(s: str) -> int! {
+	if !is_glb(s)||len(s)<HEAD||_word(s, 4)!=2||_word(s, 8)!=len(s)||_word(s, 16)!=JSON_CHUNK {
+		fail("Invalid GLB repair header")
+	}
+	let length = _word(s, 12)
+	if length==0||length%4!=0||length>len(s)-HEAD { fail("Invalid GLB repair JSON chunk") }
+	var at = HEAD+int(length)
+	var chunks = 0
+	while at<len(s) {
+		chunks++
+		if chunks>MOST_CHUNKS||len(s)-at<8 { fail("Invalid GLB repair chunk table") }
+		let next = _word(s, at)
+		if _word(s, at+4)==JSON_CHUNK||next%4!=0||next>len(s)-at-8 { fail("Invalid or duplicate GLB repair chunk") }
+		at += 8+int(next)
+	}
+	return int(length)
+}
+
+// Is this the start of a GLB file up to the end of its JSON, with `tail` bytes to follow?
+fn prefix_fits(s: str, tail: long) -> bool {
+	return len(s)>HEAD&&len(s)<=MOST&&is_glb(s)&&_word(s, 4)==2&&_word(s, 16)==JSON_CHUNK&&_word(s, 12)==len(s)-HEAD&&
+		(len(s)-HEAD)%4==0&&tail>=0&&tail<=0xffffffff-len(s)&&_word(s, 8)==len(s)+tail
+}
+
+// The start of a GLB file with this JSON, or none if it is too long.
+fn prefix(json: str, tail: long) -> [u8]? {
+	let size = (long(len(json))+3)/4*4
+	if tail<0||size>MOST-HEAD||tail>0xffffffff-HEAD-size { return none }
+	let out: [u8] = array(HEAD+int(size), ' ')
+	for i in 0..4 { out[i] = int("glTF"[i]) }
+	_put(out, 4, 2)
+	_put(out, 8, HEAD+size+tail)
+	_put(out, 12, size)
+	_put(out, 16, JSON_CHUNK)
+	for i in 0..len(json) { out[HEAD+i] = int(json[i]) }
+	return out
+}
+
+fn hex(s: str) -> str! {
+	if len(s)>MOST { fail("Resource snapshot exceeds budget") }
+	return encoding.hex(s)
+}
+
+fn unhex(s: str) -> str! {
+	if len(s)%2!=0||len(s)>MOST*2 { fail("Invalid resource snapshot length") }
+	if let out = layer(s) { return out }
+	fail("Invalid resource snapshot hex")
+}
+
+// The bytes of a layer of the map in its history: digits in small letters, of any length.
+fn layer(s: str) -> str? {
+	if let out = encoding.from_hex(s) {
+		if encoding.hex(out)==s { return out }
+	}
+	return none
+}
+
+// A link in a text: its line, where its key and where its path are, from and to in bytes.
+value struct Slot {
+	line: int
+	key: int
+	key_end: int
+	from: int
+	to: int
+}
+
+fn _gap(c: int) -> bool {
+	return c==' '||c=='\t'||c=='\r'
+}
+
+fn _picture(key: str) -> bool {
+	return match key {
+		"map_Kd"|"map_Bump"|"map_bump"|"bump"|"norm"|"map_Ke" => true
+		_ => false
+	}
+}
+
+// The material files that an OBJ file names, or the pictures of the materials of an MTL file.
+fn wavefront(s: str, obj: bool) -> [Slot] {
+	let out: [Slot] = []
+	var material = false
+	var line = 0
+	var start = 0
+	while start<len(s) {
+		line++
+		var end = start
+		while end<len(s)&&s[end]!='\n' { end++ }
+		var first = start
+		while first<end&&_gap(int(s[first])) { first++ }
+		start = end+1
+		if first==end||s[first]=='#' { continue }
+		var key_end = first
+		while key_end<end&&!_gap(int(s[key_end])) { key_end++ }
+		let key = s[first..key_end]
+		if !obj&&key=="newmtl" { material = true }
+		if !(obj ? key=="mtllib" : material&&_picture(key)) { continue }
+		var from = key_end
+		while from<end&&_gap(int(s[from])) { from++ }
+		var to = end
+		while to>from&&_gap(int(s[to-1])) { to-- }
+		if from==to { continue }
+		if !obj {
+			// Options may stand before the path.
+			var i = to
+			while i>from&&s[i-1]!=' '&&s[i-1]!='\t' { i-- }
+			from = i
+		}
+		push(out, Slot { line: line, key: first, key_end: key_end, from: from, to: to })
+	}
+	return out
+}
+
+// Puts values[k] where the slot with the name keys[k] is. Every key needs one slot.
+fn patched(s: str, names: [str], from, to: [int], keys, values: [str]) -> str! {
+	let order = range(0, len(names))
+	sort_by(order, i => -from[i])
+	let by_key: {str: int} = {}
+	for k in 0..len(keys) { by_key[keys[k]] = k }
+	let parts: [str] = []
+	var done = 0
+	var last = len(s)
+	for i in order {
+		let k = get(by_key, names[i], -1)
+		if k<0 { continue }
+		if from[i]<0||from[i]>=to[i]||to[i]>last { fail("Overlapping resource text spans") }
+		push(parts, s[to[i]..last])
+		push(parts, values[k])
+		last = from[i]
+		done++
+	}
+	if done!=len(keys) { fail("Resource text slot changed or unsupported") }
+	push(parts, s[..last])
+	reverse(parts)
+	return join(parts, "")
+}
+
+// 1: UTF-16 with the low byte first, 2: with the high byte first, by the mark at the start of the file; 0: another text.
+fn utf16_order(s: str) -> int {
+	if len(s)<2 { return 0 }
+	return s[0]==0xff&&s[1]==0xfe ? 1 : s[0]==0xfe&&s[1]==0xff ? 2 : 0
+}
+
+// UTF-8 as UTF-16 with a mark at the start.
+fn utf16(s: str, order: int) -> str! {
+	if !encoding.is_utf8(s) { fail("Invalid UTF-8 in DAE resource repair") }
+	let out = [_unit(0xfeff, order)]
+	for code in unicode.codes(s) {
+		if code<0x10000 {
+			push(out, _unit(code, order))
+		} else {
+			push(out, _unit(0xd800+(code-0x10000>>10), order))
+			push(out, _unit(0xdc00+(code-0x10000&1023), order))
+		}
+	}
+	return join(out, "")
+}
+
+fn _unit(code, order: int) -> str = order==1 ? encoding.u16_le(code) : encoding.u16_be(code)
+
+fn escaped(s: str) -> str {
+	return replace(replace(replace(s, "&", "&amp;"), "<", "&lt;"), ">", "&gt;")
+}
+
+fn _file(json: str, tail: str) -> str {
+	return str(prefix(json, len(tail))??[])+tail
+}
+
+test "GLB" {
+	let tail = chr(4)+"\0\0\0BIN\0abcd"
+	let s = _file("{} ", tail)
+	assert len(s)==HEAD+4+len(tail)
+	assert (glb_json(s)??-1)==4
+	assert prefix_fits(s[..HEAD+4], len(tail))
+	assert !prefix_fits(s[..HEAD+4], len(tail)+1)
+	assert (glb_json(_file("{}", chr(5)+"\0\0\0BIN\0abcd"))??-1)==-1
+	assert (glb_json(_file("{}", "\0\0\0\0JSON"))??-1)==-1
+	assert (glb_json(s[..10])??-1)==-1
+}
+
+test "hex" {
+	assert (hex("\0a\n")??"")=="00610a"
+	assert (unhex("00610a")??"")=="\0a\n"
+	assert (unhex("0")??"no")=="no"
+	assert (unhex("0A")??"no")=="no"
+}
+
+fn _links(s: str, obj: bool) -> str {
+	return join(map(wavefront(s, obj), x => $"{x.line}/{s[x.key..x.key_end]}={s[x.from..x.to]}"), "|")
+}
+
+test "Wavefront" {
+	assert _links("# mtllib no\n mtllib  a b.mtl \r\nmtllib\nmtllib c", true)=="2/mtllib=a b.mtl|4/mtllib=c"
+	assert _links("map_Kd early.png\nnewmtl a\n\tmap_Kd -s 1 1 x.png\nmap_Ka no.png\nbump b.png", false)=="3/map_Kd=x.png|5/bump=b.png"
+}
+
+test "patched" {
+	assert (patched("one two", ["a", "b"], [0, 4], [3, 7], ["b", "a"], ["2", "first"])??"")=="first 2"
+	assert (patched("one two", ["a"], [0], [3], ["b"], ["2"])??"no")=="no"
+	assert (patched("one two", ["a", "b"], [0, 2], [3, 7], ["b", "a"], ["2", "1"])??"no")=="no"
+}
+
+test "UTF-16" {
+	assert utf16_order(utf16("a", 1)??"")==1
+	assert encoding.hex(utf16("a😀", 2)??"")=="feff0061d83dde00"
+	assert (utf16(chr(0xc3), 1)??"no")=="no"
+	assert (utf16(chr(0xed)+chr(0xa0)+chr(0x80), 1)??"no")=="no"
+}

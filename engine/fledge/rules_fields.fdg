@@ -1,0 +1,390 @@
+// Fields of a grid: kernels, effects, emitters, and what a map says about them.
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+use rules_names
+
+fn apply_map_grid_fields[T: real.Real](b: rules.Book[T], defs: [rules_data.GridFieldDef[T]], map_: doc.At, r: rules_data.Rules[T]) -> ! {
+	let other = !(rules.is_object(b, rules.at(b, map_, "gridFields")))&&rules.is_object(b, rules.at(b, map_, "fields"))
+	// alias (map "fields" arrays are resource fields)
+	let gj: doc.At = other ? rules.at(b, map_, "fields") : rules.at(b, map_, "gridFields")
+	if !(rules.is_object(b, gj)) {
+		return
+	}
+	for member in rules.members(b, gj) {
+		let id = member.name
+		let v = member.value
+		var at = -1
+		for i in 0..len(defs) {
+			if defs[i].id==id {
+				at = i
+			}
+		}
+		if at>=0 {
+			defs[at] = parse_grid_field(b, id, v, r, defs, at)?
+		} else {
+			push(defs, parse_grid_field(b, id, v, r, defs, -1)?)
+		}
+		let d: rules_data.GridFieldDef[T] = defs[(at>=0 ? at : len(defs)-1)]
+		d.initial = v
+	}
+}
+
+fn load_grid_field_rules[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At) -> ! {
+	let fj = rules.at(b, j, "fields")
+	if rules.is_null(b, fj) {
+		return
+	}
+	if !(rules.is_object(b, fj)) {
+		fail("fields: object {id: {...}} expected")
+	}
+	// names first (kernels may refer to fields defined later in the file)
+	let stub: [rules_data.GridFieldDef[T]] = []
+	for member in rules.members(b, fj) {
+		let id = member.name
+		let v = member.value
+		if len(id)==0 {
+			fail("fields: empty field id")
+		}
+		for s in stub {
+			if s.id==id {
+				fail("field '"+id+"': defined twice")
+			}
+		}
+		let d = rules_data.new_grid_field_def(b.one)
+		d.id = id
+		d.fixed = rules.text(b, v, "type", "int")=="fixed"
+		d.resolution = rules.int_of(rules.whole(b, v, "resolution", 1)?)
+		d.per_player = rules.flag(b, v, "perPlayer", false)
+		push(stub, d)
+	}
+	for s in stub {
+		push(r.grid_fields, s)
+	}
+	for i in 0..len(stub) {
+		r.grid_fields[i] = parse_grid_field(b, stub[i].id, rules.at(b, fj, stub[i].id), r, stub, -1)?
+	}
+	// emitters: type "field": {"<field>": {"emit", "radius", "mode", "period", "whileBuilding"}}
+	for member in rules.members(b, rules.at(b, j, "types")) {
+		let tid = member.name
+		let tj = member.value
+		let em = rules.at(b, tj, "field")
+		if rules.is_null(b, em) {
+			continue
+		}
+		let w = "type '"+tid+"' field"
+		if !(rules.is_object(b, em)) {
+			fail(w+": object {field: {emit, radius}} expected")
+		}
+		let t = r.types[rules_names.find_type(r, tid)]
+		for member2 in rules.members(b, em) {
+			let fid = member2.name
+			let e = member2.value
+			let d2 = rules_data.new_field_emit_def(b.one)
+			d2.field = field_ref(r.grid_fields, fid, "", w)?
+			let fd = r.grid_fields[d2.field]
+			d2.amount = raw(fd, rules.number(b, e, "emit", real.whole(b.one, 0))?)
+			d2.radius = rules.number(b, e, "radius", real.whole(b.one, 0))?
+			let mode = rules.text(b, e, "mode", "add")
+			if mode!="add"&&mode!="max"&&mode!="set" {
+				fail(w+"."+fid+": mode must be add, max or set")
+			}
+			d2.mode = mode=="add" ? 0 : (mode=="max" ? 1 : 2)
+			d2.period = period_of(b, e, 10, w+"."+fid)?
+			d2.while_building = rules.flag(b, e, "whileBuilding", false)
+			push(t.field_emit, d2)
+		}
+	}
+	// effects {"type": "field", "field": id, "add" | "set" | "max": n, "radius": r}
+	for list in r.payloads {
+		for e in list {
+			if e.kind==rules_data.EffectKind.Field {
+				e.field = field_ref(r.grid_fields, e.field_name, "", "effect 'field'")?
+				e.field_value = raw(r.grid_fields[e.field], e.field_amount)
+			}
+		}
+	}
+}
+
+fn _val[T: real.Real](b: rules.Book[T], j: doc.At, d: rules_data.GridFieldDef[T], k: str, def_: int) -> int! {
+	return rules.has(b, j, k) ? (raw(d, rules.as_real(b, rules.at(b, j, k), real.whole(b.one, 0))?)) : def_
+}
+
+fn parse_grid_field[T: real.Real](b: rules.Book[T], id: str, j: doc.At, r: rules_data.Rules[T], all_: [rules_data.GridFieldDef[T]], base: int) -> rules_data.GridFieldDef[T]! {
+	let w = "field '"+id+"'"
+	if !(rules.is_object(b, j)) {
+		fail(w+": object expected")
+	}
+	var d = rules_data.new_grid_field_def(b.one)
+	if base>=0 {
+		d = all_[base]
+	}
+	d.id = id
+	if rules.has(b, j, "type") {
+		let t = rules.text(b, j, "type", "")
+		if t!="int"&&t!="fixed" {
+			fail(w+": type must be \"int\" or \"fixed\"")
+		}
+		if base>=0&&int((t=="fixed"))!=int(d.fixed) {
+			fail(w+": a map can't change the type of a rules field")
+		}
+		d.fixed = t=="fixed"
+	}
+	if rules.has(b, j, "resolution") {
+		let res = rules.int_of(rules.whole(b, j, "resolution", 1)?)
+		if res!=1&&res!=2&&res!=4&&res!=8 {
+			fail(w+": resolution must be 1, 2, 4 or 8 map cells per field cell")
+		}
+		d.resolution = res
+	}
+	if rules.has(b, j, "perPlayer") {
+		d.per_player = rules.flag(b, j, "perPlayer", false)
+	}
+	d.def = _val(b, j, d, "default", d.def)?
+	d.min = _val(b, j, d, "min", d.min)?
+	d.max = _val(b, j, d, "max", d.max)?
+	if d.min>d.max {
+		fail(w+": min > max")
+	}
+	if d.def<d.min||d.def>d.max {
+		fail(w+": default outside min..max")
+	}
+	if rules.has(b, j, "view") {
+		d.view = rules.at(b, j, "view")
+	}
+	if rules.has(b, j, "kernels") {
+		d.kernels = []
+		if !(rules.is_list(b, rules.at(b, j, "kernels"))) {
+			fail(w+": kernels: array expected")
+		}
+		for ki in 0..rules.size(b, rules.at(b, j, "kernels")) {
+			let kj = rules.item(b, rules.at(b, j, "kernels"), ki)
+			let kt = rules.text(b, kj, "type", "")
+			let kw = w+" kernel "+str(ki)+" '"+kt+"'"
+			let k = rules_data.new_field_kernel_def(b.one)
+			if kt=="decay" {
+				k.kind = rules_data.FieldKernelKind.Decay
+			} else if kt=="diffuse" {
+				k.kind = rules_data.FieldKernelKind.Diffuse
+			} else if kt=="spread" {
+				k.kind = rules_data.FieldKernelKind.Spread
+			} else if kt=="flow" {
+				k.kind = rules_data.FieldKernelKind.Flow
+			} else if kt=="consume" {
+				k.kind = rules_data.FieldKernelKind.Consume
+			} else {
+				fail(kw+": unknown kernel (decay, diffuse, spread, flow, consume)")
+			}
+			k.period = period_of(b, kj, 5, kw)?
+			k.phase = max(rules.whole(b, kj, "phase", 0)?, 0)
+			let nb = rules.int_of(rules.whole(b, kj, "neighbours", rules.whole(b, kj, "neighbors", 4)?)?)
+			if nb!=4&&nb!=8 {
+				fail(kw+": neighbours must be 4 or 8")
+			}
+			k.eight = nb==8
+			if k.kind==rules_data.FieldKernelKind.Decay {
+				k.amount = rules.has(b, kj, "amount") ? (raw(d, rules.as_real(b, rules.at(b, kj, "amount"), real.whole(b.one, 0))?)) : 0
+				if k.amount<0 {
+					fail(kw+": amount must be >= 0")
+				}
+				k.percent = rules.has(b, kj, "percent") ? (share_of(b, rules.at(b, kj, "percent"), kw+" percent", true)?) : 0
+				if k.amount==0&&k.percent==0 {
+					fail(kw+": needs 'amount' and / or 'percent'")
+				}
+			} else if k.kind==rules_data.FieldKernelKind.Diffuse {
+				k.rate = share_of(b, rules.has(b, kj, "rate") ? rules.at(b, kj, "rate") : rules.nowhere(), kw+" rate", true)?
+			} else if k.kind==rules_data.FieldKernelKind.Spread {
+				k.above = rules.has(b, kj, "above") ? (raw(d, rules.as_real(b, rules.at(b, kj, "above"), real.whole(b.one, 0))?)) : ((d.fixed ? 65536 : 1))
+				k.below = rules.has(b, kj, "below") ? (raw(d, rules.as_real(b, rules.at(b, kj, "below"), real.whole(b.one, 0))?)) : k.above
+				k.set = rules.has(b, kj, "set") ? (raw(d, rules.as_real(b, rules.at(b, kj, "set"), real.whole(b.one, 0))?)) : k.above
+				k.chance = rules.has(b, kj, "chance") ? (share_of(b, rules.at(b, kj, "chance"), kw+" chance", true)?) : 0
+				k.fuel_chance = rules.has(b, kj, "fuelChance") ? (share_of(b, rules.at(b, kj, "fuelChance"), kw+" fuelChance", true)?) : 0
+				let fj = rules.at(b, kj, "fuel")
+				if rules.is_object(b, fj) {
+					if rules.has(b, fj, "field") {
+						k.fuel.field = field_ref(all_, rules.text(b, fj, "field", ""), id, kw+" fuel")?
+						k.fuel.field_min = rules.int_of(rules.whole(b, fj, "min", 1)?)
+					}
+					for m in rules.items(b, rules.at(b, fj, "materials")) {
+						let mi = rules.as_whole(b, m, -1)?
+						if mi<0||mi>9 {
+							fail(kw+": fuel.materials: terrainMaterial layer indices 0..9")
+						}
+						push(k.fuel.materials, rules.int_of(mi))
+					}
+					k.fuel.terrain = rules.text(b, fj, "terrain", "")
+					if rules.has(b, fj, "tags") {
+						k.fuel.tags = tag_list(b, r, rules.at(b, fj, "tags"), kw+" fuel.tags")?
+					}
+				} else if rules.has(b, kj, "fuel") {
+					fail(kw+": fuel: object {field, min, materials, terrain, tags} expected")
+				}
+				if k.fuel.field>=0&&k.fuel.field<len(all_)&&all_[k.fuel.field].resolution!=d.resolution {
+					fail(kw+": the fuel field must have the same resolution")
+				}
+			} else if k.kind==rules_data.FieldKernelKind.Flow {
+				k.rate = rules.has(b, kj, "rate") ? (share_of(b, rules.at(b, kj, "rate"), kw+" rate", true)?) : 32768
+				k.units_per_height = rules.has(b, kj, "unitsPerHeight") ? (rules.as_whole(b, rules.at(b, kj, "unitsPerHeight"), 100)?) : ((d.fixed ? 65536 : 100))
+				if d.fixed&&rules.has(b, kj, "unitsPerHeight") {
+					k.units_per_height = real.steps(rules.as_real(b, rules.at(b, kj, "unitsPerHeight"), real.whole(b.one, 0))?)
+				}
+				k.min_depth = rules.has(b, kj, "minDepth") ? (raw(d, rules.as_real(b, rules.at(b, kj, "minDepth"), real.whole(b.one, 0))?)) : 0
+				if d.per_player {
+					fail(kw+": flow on a per-player field is not supported")
+				}
+			} else if k.kind==rules_data.FieldKernelKind.Consume {
+				k.fuel_field = field_ref(all_, rules.text(b, kj, "fuel", ""), "", kw+" fuel")?
+				if all_[k.fuel_field].resolution!=d.resolution {
+					fail(kw+": the fuel field must have the same resolution")
+				}
+				if all_[k.fuel_field].per_player||d.per_player {
+					fail(kw+": consume works on plain (not per-player) fields")
+				}
+				k.amount = rules.has(b, kj, "amount") ? (raw(all_[k.fuel_field], rules.as_real(b, rules.at(b, kj, "amount"), real.whole(b.one, 0))?)) : 1
+				k.above = rules.has(b, kj, "above") ? (raw(d, rules.as_real(b, rules.at(b, kj, "above"), real.whole(b.one, 0))?)) : ((d.fixed ? 65536 : 1))
+				k.out = rules.has(b, kj, "out") ? (raw(d, rules.as_real(b, rules.at(b, kj, "out"), real.whole(b.one, 0))?)) : d.def
+			}
+			push(d.kernels, k)
+		}
+	}
+	if rules.has(b, j, "effects") {
+		d.effects = []
+		if !(rules.is_list(b, rules.at(b, j, "effects"))) {
+			fail(w+": effects: array expected")
+		}
+		for ei in 0..rules.size(b, rules.at(b, j, "effects")) {
+			let ej = rules.item(b, rules.at(b, j, "effects"), ei)
+			let et = rules.text(b, ej, "type", "")
+			let ew = w+" effect "+str(ei)+" '"+et+"'"
+			let e = rules_data.new_field_effect_def(b.one)
+			if et=="damage" {
+				e.kind = rules_data.FieldEffectKind.Damage
+			} else if et=="speed" {
+				e.kind = rules_data.FieldEffectKind.Speed
+			} else if et=="blockMove" {
+				e.kind = rules_data.FieldEffectKind.BlockMove
+			} else if et=="blockVision" {
+				e.kind = rules_data.FieldEffectKind.BlockVision
+			} else if et=="status" {
+				e.kind = rules_data.FieldEffectKind.Status
+			} else if et=="yield" {
+				e.kind = rules_data.FieldEffectKind.Yield
+			} else if et=="reveal" {
+				e.kind = rules_data.FieldEffectKind.Reveal
+			} else {
+				fail(ew+": unknown effect (damage, speed, blockMove, blockVision, status, yield, reveal)")
+			}
+			e.above = rules.has(b, ej, "above") ? (raw(d, rules.as_real(b, rules.at(b, ej, "above"), real.whole(b.one, 0))?)) : ((d.fixed ? 65536 : 1))
+			e.period = period_of(b, ej, 10, ew)?
+			e.per_second = rules.number(b, ej, "perSecond", real.whole(b.one, 0))?
+			e.scaled = rules.flag(b, ej, "scaled", false)
+			if rules.has(b, ej, "damageType") {
+				let dt = rules.text(b, ej, "damageType", "")
+				let it = rules_names.place_of(r.damage_types, dt)
+				if it<0 {
+					fail(ew+": unknown damageType '"+dt+"'")
+				}
+				e.damage_type = it
+			}
+			e.mul = rules.number(b, ej, "mul", e.mul)?
+			if e.kind==rules_data.FieldEffectKind.Speed&&e.mul<real.whole(b.one, 0) {
+				fail(ew+": mul must be >= 0")
+			}
+			e.height = rules.number(b, ej, "height", e.height)?
+			if e.kind==rules_data.FieldEffectKind.Status {
+				e.status = rules_names.find_status(r, rules.text(b, ej, "status", ""))
+				if e.status<0 {
+					fail(ew+": unknown status '"+rules.text(b, ej, "status", "")+"' (rules \"statuses\")")
+				}
+				e.seconds = rules.number(b, ej, "seconds", real.whole(b.one, 0))?
+			}
+			if e.kind==rules_data.FieldEffectKind.Yield {
+				e.resource = rules_names.find_resource(r, rules.text(b, ej, "resource", ""))
+				if e.resource<0 {
+					fail(ew+": unknown resource '"+rules.text(b, ej, "resource", "")+"'")
+				}
+			}
+			let who = rules.text(b, ej, "who", "any")
+			if who=="any" {
+				e.who = rules_data.FieldWho.Any
+			} else if who=="enemies" {
+				e.who = rules_data.FieldWho.Enemies
+			} else if who=="own" {
+				e.who = rules_data.FieldWho.Own
+			} else {
+				fail(ew+": who must be any, enemies or own")
+			}
+			if rules.has(b, ej, "tags") {
+				e.tags = tag_list(b, r, rules.at(b, ej, "tags"), ew+" tags")?
+			}
+			if rules.has(b, ej, "notTags") {
+				e.not_tags = tag_list(b, r, rules.at(b, ej, "notTags"), ew+" notTags")?
+			}
+			e.units = rules.flag(b, ej, "units", true)
+			e.structures = rules.flag(b, ej, "structures", true)
+			e.all = rules.flag(b, ej, "all", !d.per_player)
+			push(d.effects, e)
+		}
+	}
+	return rules_data.copy_grid_field_def(d)
+}
+
+fn field_ref[T: real.Real](all_: [rules_data.GridFieldDef[T]], id, self, where: str) -> int! {
+	for i in 0..len(all_) {
+		if all_[i].id==id {
+			return i
+		}
+	}
+	if id==self&&!(len(self)==0) {
+		return len(all_)
+	}
+	// the field being defined (appended right after)
+	fail(where+": unknown field '"+id+"'")
+}
+
+fn raw[T: real.Real](self: rules_data.GridFieldDef[T], v: T) -> int {
+	return self.fixed ? sat32(real.steps(v)) : sat32(real.floored(v))
+}
+
+fn period_of[T: real.Real](b: rules.Book[T], j: doc.At, def_: long, where: str) -> long! {
+	let p_ = rules.whole(b, j, "period", def_)?
+	if p_<1||p_>100000 {
+		fail(where+": period must be 1..100000 ticks")
+	}
+	return p_
+}
+
+fn share_of[T: real.Real](b: rules.Book[T], j: doc.At, where: str, clamp01: bool) -> int! {
+	if !(rules.is_number(b, j)) {
+		fail(where+": number expected")
+	}
+	let r = real.steps(rules.as_real(b, j, real.whole(b.one, 0))?)
+	if clamp01&&(r<0||r>65536) {
+		fail(where+": must be between 0 and 1")
+	}
+	return rules.int_of(r)
+}
+
+fn _one_tag_list[T: real.Real](r: rules_data.Rules[T], where, t: str) -> u64! {
+	let b_ = rules_names.tag_mask(r, t)
+	if b_==0 {
+		fail(where+": unknown tag '"+t+"'")
+	}
+	return b_
+}
+
+fn tag_list[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At, where: str) -> u64! {
+	var m: u64 = 0
+	if rules.is_text(b, j) {
+		m = _one_tag_list(r, where, rules.as_text(b, j, ""))?
+	}
+	for t in rules.items(b, j) {
+		m |= _one_tag_list(r, where, rules.as_text(b, t, ""))?
+	}
+	return m
+}
+
+fn sat32(v: long) -> int {
+	return rules.int_of(min(max(v, (-2147483647-1)), 2147483647))
+}

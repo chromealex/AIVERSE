@@ -1,0 +1,75 @@
+// The one door to the readers of rules (engine/data/fledge/RuleRows.h names them in the same order).
+use beacon_files as devices
+use game_rows as doc
+use liquid_file as liquids
+use rule_cars as cars
+use rule_fights as fights
+use rule_games as games
+use rule_minds as minds
+use rule_perks as perks
+use rule_rows as rows
+use rule_tales as tales
+use rule_things as things
+use rule_worlds as worlds
+use wreck_file as wrecks
+
+// `path` is how faults name the file, `known` what else the reader has to know.
+fn read(d: doc.Doc, exact: bool, what: int, path: str, known: [long]) -> [long]! {
+	let s = rows.sheet(d, exact)
+	let file = doc.At { row: 0 }
+	if what==0 { perks.definitions(s, file) }
+	if what==1 { perks.summons(s, file) }
+	if what==2 { perks.battle_deck(s, file) }
+	if what==3 { cars.definitions(s, file) }
+	if what==4 { cars.surfaces(s, file, path) }
+	if what==5 { cars.zones(s, file, path) }
+	if what==6 { cars.wheeled(s, file, path) }
+	if what==7 { cars.race(s, file, path) }
+	if what==8 { cars.track(s, file, path) }
+	if what==9 { fights.hits(s, file, known) }
+	if what==10 { fights.statuses(s, file) }
+	if what==11 { fights.attacks(s, file, known) }
+	if what==12 { fights.bosses(s, file, known) }
+	if what==13 { fights.schedule(s, file, known) }
+	if what==14 { fights.mob(s, file) }
+	if what==15 { fights.weapons(s, file) }
+	if what==16 { things.read(s, file) }
+	if what==17 { games.objectives(s, file) }
+	if what==18 { games.sports(s, file) }
+	if what==19 { games.senses(s, file) }
+	if what==20 { games.story(s, file) }
+	if what==21 { games.last_standing(s, file, path) }
+	if what==22 { worlds.ecology(s, file) }
+	if what==23 { worlds.animals(s, file) }
+	if what==24 { worlds.growths(s, file) }
+	if what==25 { worlds.blocks(s, file) }
+	if what==26 { worlds.world(s, file) }
+	if what==27 { worlds.steps(s, file) }
+	if what==28 { worlds.gear(s, file, path) }
+	if what==29 { worlds.residency_block(s, file) }
+	if what==30 { worlds.residency(s, file) }
+	if what==31 { worlds.residency_config(s, file) }
+	if what==32 { worlds.detail(s, file) }
+	if what==33 { fights.encounter(s, file) }
+	if what==34 { minds.profile(s, file, path) }
+	if what==35 { minds.plans(s, file) }
+	if what==36 { minds.weights(s, file) }
+	if what==37 { minds.samples(s, file, known) }
+	if what==38 { minds.pace(s, file) }
+	if what==39 { minds.places(s, file) }
+	if what==40 { tales.story(s, file, known) }
+	if what==41 { minds.prestige(s, file) }
+	if what==42 { minds.plan(s, file, path) }
+	if what>=43&&what<54 { devices.work(s, file, what-43, known) }
+	if what==54 { perks.stat(s, file, path) }
+	if what==55 { liquids.read(s, file) }
+	if what==56 { wrecks.read(s, file) }
+	if what==57 { wrecks.settings(s, file) }
+	return rows.done(s)?
+}
+
+// The text of a file that has these numbers.
+fn write(what: int, exact: bool, row: [long]) -> str {
+	let r = rows.Row { row, at: 0, exact }
+	return what==55 ? liquids.write(r) : what==56 ? wrecks.write(r) : ""
+}

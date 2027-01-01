@@ -1,0 +1,494 @@
+// Balance of a game for its designers: many matches of computer players, fights of units against units at the same cost, and the numbers
+// of all units side by side. The host runs the matches on copies of the open rules and map; here is what is to be fought and what it means.
+use amounts
+use game_data as data
+use ops
+
+const _TILES = 32 // of an arena from side to side
+
+struct _Weapon {
+	damage, cooldown, range: f64
+	against: [f64] // each type of armour
+}
+
+struct _Type {
+	id, name: str
+	structure: bool
+	cost: [data.Node] // [resource, amount]
+	hp, armor, speed, time, supply, radius: f64
+	armor_type: int
+	weapons: [_Weapon]
+}
+
+struct _Side { of: _Type, count: int }
+
+// ---- numbers
+
+fn _number(at: data.Node, otherwise: f64) -> f64 = at.kind==data.NUMBER ? f64(at.text) : otherwise
+
+fn _in(at: data.Node, name: str) -> f64 = _number(data.member(at, name), 0.0)
+
+fn _param(a: ops.Ask, key: str, otherwise: f64) -> f64 = _number(data.member(a.params, key), otherwise)
+
+fn _whole(at: data.Node, otherwise, low, high: int) -> int {
+	return int(max(min(_number(at, f64(otherwise)), f64(high)), f64(low)))
+}
+
+fn _shown(v: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(v, places), names: [], items: [] }
+
+fn _object(names: [str], items: [data.Node]) -> data.Node = data.Node { kind: data.OBJECT, text: "", names: names, items: items }
+
+// ---- the types of the game
+
+fn _types(a: ops.Ask) -> [_Type]! {
+	ops.project(a, "no game is open (open_game)")?
+	let out: [_Type] = []
+	for t in data.member(a.around, "game.types").items {
+		let weapons: [_Weapon] = []
+		for w in data.member(t, "weapons").items {
+			push(weapons, _Weapon {
+				damage: _in(w, "damage"),
+				cooldown: _in(w, "cooldown"),
+				range: _in(w, "range"),
+				against: map(data.member(w, "against").items, x => _number(x, 0.0)),
+			})
+		}
+		push(out, _Type {
+			id: data.text_in(t, "id", ""),
+			name: data.text_in(t, "name", ""),
+			structure: data.member(t, "structure").text=="true",
+			cost: data.member(t, "cost").items,
+			hp: _in(t, "hp"),
+			armor: _in(t, "armor"),
+			speed: _in(t, "speed"),
+			time: _in(t, "time"),
+			supply: _in(t, "supply"),
+			radius: _in(t, "radius"),
+			armor_type: int(_in(t, "armorType")),
+			weapons: weapons,
+		})
+	}
+	return out
+}
+
+fn _find(types: [_Type], id: str) -> _Type! {
+	for t in types { if t.id==id { return t } }
+	fail("unknown type '"+id+"' (rules_list)")
+}
+
+// What a unit costs as one number: each resource times its weight, 1 without one.
+fn _cost(a: ops.Ask, t: _Type) -> f64 {
+	let weights = data.member(a.params, "weights")
+	var out = 0.0
+	for part in t.cost { out += _number(part.items[1], 0.0)*_number(data.member(weights, part.items[0].text), 1.0) }
+	return out
+}
+
+// ---- fights
+
+fn _side(a: ops.Ask, types: [_Type], key: str) -> _Side! {
+	let asked = data.member(a.params, key)
+	if asked.kind==data.TEXT { return _Side { of: _find(types, asked.text)?, count: 1 } }
+	if asked.kind!=data.OBJECT { fail("'"+key+$"' is {{\"type\": id, \"count\": n}} or a type id") }
+	let of = _find(types, data.text_in(asked, "type", ""))?
+	if of.structure { fail("'"+of.id+"' is a structure; duels are for units") }
+	return _Side { of: of, count: _whole(data.member(asked, "count"), 1, 1, 100) }
+}
+
+// Puts a group on an arena in a square whose front row stands at `x`.
+fn _place(to: data.Node, s: _Side, owner: int, x: f64) {
+	let step = max(0.9, s.of.radius*2.2)
+	let row = max(1, -int(floor(-sqrt(f64(s.count)))))
+	let back = owner==1 ? -1 : 1
+	for i in 0..s.count {
+		let along = _shown(x+f64(back*(i/row))*step, 2)
+		let across = _shown(f64(_TILES)/2.0+(f64(i%row)-f64(row-1)/2.0)*step, 2)
+		let place = data.Node { kind: data.LIST, text: "", names: [], items: [along, across] }
+		push(to.items, _object(["type", "owner", "pos"], [data.text_of(s.of.id), data.number_of(owner), place]))
+	}
+}
+
+// Two groups on an open field, `distance` cells from each other.
+fn _arena(a, b: _Side, distance: int) -> data.Node {
+	let width = max(32, distance+24)
+	let size = data.new_list()
+	push(size.items, data.number_of(width))
+	push(size.items, data.number_of(_TILES))
+	let row = join(array(width, "."), "")
+	let players = data.new_list()
+	push(players.items, _object(["name", "team"], [data.text_of("A"), data.number_of(1)]))
+	push(players.items, _object(["name", "team"], [data.text_of("B"), data.number_of(2)]))
+	let units = data.new_list()
+	_place(units, a, 1, f64(width)/2.0-f64(distance)/2.0)
+	_place(units, b, 2, f64(width)/2.0+f64(distance)/2.0)
+	return _object(["name", "size", "terrain", "players", "victory", "entities"], [
+		data.text_of("arena"),
+		size,
+		_object(["rows"], [ops.words(array(_TILES, row))]),
+		players,
+		_object(["mode"], [data.text_of("noUnits")]),
+		units,
+	])
+}
+
+fn _fight(a, b: _Side, runs: int, seconds: f64, distance: int) -> data.Node {
+	let limit = data.Node { kind: data.NUMBER, text: str(seconds), names: [], items: [] }
+	return _object(["map", "runs", "seconds"], [_arena(a, b, distance), data.number_of(runs), limit])
+}
+
+fn _fighters(s: _Side, me: int, runs: int, wins: [int], left, hp: [f64], cost, lost, killed: f64) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "type", data.text_of(s.of.id))
+	data.put(out, "count", data.number_of(s.count))
+	data.put(out, "cost", _shown(cost, 0))
+	data.put(out, "winRate", _shown(f64(wins[me])/f64(runs), 2))
+	data.put(out, "survivors", _shown(left[me]/f64(runs), 1))
+	data.put(out, "hpLeft", _shown(hp[me]/f64(runs)/f64(s.count), 2))
+	// Value destroyed for each value lost; there is no such number for a side that lost nothing.
+	data.put(out, "costEfficiency", lost>0.0 ? _shown(killed/lost, 2) : data.Node { kind: data.NOTHING, text: "", names: [], items: [] })
+	data.put(out, "flawless", ops.truth(lost<=0.0&&killed>0.0))
+	return out
+}
+
+// What the rounds of one fight mean. A round is [seconds, left of A, left of B, health of A, health of B], the health in whole units.
+fn _report(a: ops.Ask, sa, sb: _Side, rounds: [data.Node]) -> data.Node {
+	let runs = len(rounds)
+	let wins = [0, 0, 0]
+	let left = [0.0, 0.0, 0.0]
+	let hp = [0.0, 0.0, 0.0]
+	var seconds = 0.0
+	for r in rounds {
+		let n = map(r.items, x => _number(x, 0.0))
+		wins[n[1]>0.0&&n[2]==0.0 ? 1 : n[2]>0.0&&n[1]==0.0 ? 2 : 0]++
+		seconds += n[0]
+		for s in 1..3 {
+			left[s] += n[s]
+			hp[s] += n[s+2]
+		}
+	}
+	let cost_a = _cost(a, sa.of)*f64(sa.count)
+	let cost_b = _cost(a, sb.of)*f64(sb.count)
+	let lost_a = cost_a*(1.0-left[1]/f64(runs)/f64(sa.count))
+	let lost_b = cost_b*(1.0-left[2]/f64(runs)/f64(sb.count))
+	let out = data.new_object()
+	data.put(out, "a", _fighters(sa, 1, runs, wins, left, hp, cost_a, lost_a, lost_b))
+	data.put(out, "b", _fighters(sb, 2, runs, wins, left, hp, cost_b, lost_b, lost_a))
+	data.put(out, "draws", data.number_of(wins[0]))
+	data.put(out, "seconds", _shown(seconds/f64(runs), 1))
+	data.put(out, "runs", data.number_of(runs))
+	return out
+}
+
+fn _rate(report: data.Node, side: str) -> f64 = _in(data.member(report, side), "winRate")
+
+fn _duel(a: ops.Ask) -> data.Node! {
+	let types = _types(a)?
+	let sa = _side(a, types, "a")?
+	let sb = _side(a, types, "b")?
+	let runs = _whole(data.member(a.params, "runs"), 5, 1, 32)
+	if ops.flag_param(a, "equalCost") {
+		let one = _cost(a, sb.of)
+		if one>0.0 { sb.count = min(max(amounts.nearest(_cost(a, sa.of)*f64(sa.count)/one), 1), 100) }
+	}
+	if let fought = ops.answer(a) {
+		let out = _report(a, sa, sb, fought.items[0].items)
+		let ra = _rate(out, "a")
+		let rb = _rate(out, "b")
+		let best = ra>rb ? sa.of.id : rb>ra ? sb.of.id : "ничья"
+		let summary = $"Дуэль {sa.count}× {sa.of.id} против {sb.count}× {sb.of.id}: сильнее {best}, победы {amounts.nearest(ra*100.0)}% / {amounts.nearest(rb*100.0)}%"
+		data.put(out, "summary", data.text_of(summary))
+		return ops.result(out)
+	}
+	let fights = data.new_list()
+	push(fights.items, _fight(sa, sb, runs, _param(a, "seconds", 120.0), _whole(data.member(a.params, "distance"), 12, 2, 120)))
+	return ops.hand_over("ask", "fights", fights)
+}
+
+// Every unit against every other for the same money.
+fn _matrix(a: ops.Ask) -> data.Node! {
+	let types = _types(a)?
+	var chosen: [_Type] = []
+	for t in data.member(a.params, "types").items { push(chosen, _find(types, t.kind==data.TEXT ? t.text : "")?) }
+	if len(chosen)==0 { chosen = filter(types, t => !t.structure&&len(t.weapons)>0&&len(t.cost)>0) }
+	if len(chosen)<2 { fail("need at least two combat unit types") }
+	while len(chosen)>10 { pop(chosen) }
+	let budget = _param(a, "budget", 600.0)
+	let sides: [_Side] = []
+	for t in chosen {
+		let cost = _cost(a, t)
+		push(sides, _Side { of: t, count: cost>0.0 ? int(min(max(floor(budget/cost+0.5), 1.0), 60.0)) : 5 })
+	}
+	if let fought = ops.answer(a) { return ops.result(_table(a, types, sides, budget, fought.items)) }
+	let fights = data.new_list()
+	let runs = _whole(data.member(a.params, "runs"), 3, 1, 10)
+	for x in sides {
+		for y in sides {
+			if x.of.id!=y.of.id { push(fights.items, _fight(x, y, runs, _param(a, "seconds", 120.0), 12)) }
+		}
+	}
+	return ops.hand_over("ask", "fights", fights)
+}
+
+fn _table(a: ops.Ask, types: [_Type], sides: [_Side], budget: f64, fought: [data.Node]) -> data.Node {
+	let rows = data.new_object()
+	let scores: {str: f64} = {}
+	var at = 0
+	for x in sides {
+		let row = data.new_object()
+		for y in sides {
+			if x.of.id==y.of.id { continue }
+			let rate = data.member(data.member(_report(a, x, y, fought[at].items), "a"), "winRate")
+			at++
+			data.put(row, y.of.id, rate)
+			scores[x.of.id] = (has(scores, x.of.id) ? scores[x.of.id] : 0.0)+_number(rate, 0.0)
+		}
+		data.put(rows, x.of.id, row)
+	}
+	// The strongest first; those of the same strength as the rules have them.
+	let order = filter(types, t => has(scores, t.id))
+	sort_by(order, t => -scores[t.id])
+	let ranking = data.new_list()
+	for t in order {
+		let one = data.new_object()
+		data.put(one, "type", data.text_of(t.id))
+		data.put(one, "avgWinRate", _shown(scores[t.id]/f64(len(sides)-1), 2))
+		for s in sides { if s.of.id==t.id { data.put(one, "count", data.number_of(s.count)) } }
+		push(ranking.items, one)
+	}
+	let out = data.new_object()
+	data.put(out, "budget", _shown(budget, 0))
+	data.put(out, "winRate", rows)
+	data.put(out, "ranking", ranking)
+	let n = len(sides)
+	if len(order)==0 { return out }
+	let ends = "сильнейший "+order[0].id+", слабейший "+order[len(order)-1].id
+	data.put(out, "summary", data.text_of($"Матрица {n}×{n} на бюджет {int(budget)}: {ends}"))
+	return out
+}
+
+// ---- matches of computer players
+
+struct _Player {
+	slot: int
+	name: str
+	wins: int
+	games_as, wins_as: {str: int} // by faction
+}
+
+fn _times(of: {str: int}, key: str) -> int = has(of, key) ? of[key] : 0
+
+fn _batch(a: ops.Ask) -> data.Node! {
+	let types = _types(a)?
+	if let played = ops.answer(a) { return ops.result(_matches(types, _whole(data.member(a.params, "seed"), 1, -2147483647, 2147483647), played.items)) }
+	let hard = _whole(data.member(a.params, "difficulty"), 1, -1000, 1000)
+	let with = data.new_object()
+	data.put(with, "runs", data.number_of(_whole(data.member(a.params, "runs"), 8, 1, 64)))
+	data.put(with, "seed", data.number_of(_whole(data.member(a.params, "seed"), 1, -2147483647, 2147483647)))
+	data.put(with, "seconds", data.Node { kind: data.NUMBER, text: str(_param(a, "seconds", 900.0)), names: [], items: [] })
+	data.put(with, "thinkTicks", data.number_of(hard==0 ? 20 : hard==2 ? 6 : 10))
+	data.put(with, "mirror", ops.truth(ops.flag_param(a, "mirror")))
+	data.put(with, "factions", data.member(a.params, "factions"))
+	return ops.hand_over("ask", "matches", with)
+}
+
+// Adds [type, how many] rows of a match.
+fn _count(to: [int], rows: data.Node) {
+	for r in rows.items { to[int(_number(r.items[0], 0.0))] += int(_number(r.items[1], 0.0)) }
+}
+
+fn _matches(types: [_Type], seed: int, played: [data.Node]) -> data.Node {
+	let runs = len(played)
+	let players: [_Player] = []
+	let built = array(len(types), 0)
+	let lost = array(len(types), 0)
+	let lengths: [f64] = []
+	let games = data.new_list()
+	var timeouts = 0
+	var draws = 0
+	for k in 0..runs {
+		let game = played[k]
+		let result = int(_in(game, "result"))
+		push(lengths, _in(game, "seconds"))
+		if result==0 { timeouts++ } else if result<0 { draws++ }
+		var winner = result==0 ? "none (time limit)" : result<0 ? "draw" : ""
+		for p in data.member(game, "players").items {
+			let faction = data.text_in(p, "faction", "-")
+			let me = _player(players, int(_in(p, "slot")))
+			me.name = data.text_in(p, "name", "")
+			me.games_as[faction] = _times(me.games_as, faction)+1
+			if result>0&&int(_in(p, "team"))==result {
+				me.wins++
+				me.wins_as[faction] = _times(me.wins_as, faction)+1
+				if winner=="" { winner = faction=="-" ? me.name : me.name+" ("+faction+")" }
+			}
+		}
+		_count(built, data.member(game, "built"))
+		_count(lost, data.member(game, "lost"))
+		push(games.items, _object(["seed", "winner", "seconds"], [data.number_of(seed+k), data.text_of(winner), data.number_of(int(lengths[k]))]))
+	}
+	let out = data.new_object()
+	data.put(out, "runs", data.number_of(runs))
+	sort_by(players, p => p.slot)
+	let list = data.new_list()
+	let shares: [str] = []
+	for p in players {
+		let rate = f64(p.wins)/f64(runs)
+		push(list.items, _object(["player", "name", "wins", "winRate"], [data.number_of(p.slot), data.text_of(p.name), data.number_of(p.wins), _shown(rate, 2)]))
+		push(shares, $"{p.name} {amounts.nearest(100.0*f64(p.wins)/f64(runs))}%")
+	}
+	data.put(out, "players", list)
+	let factions = _factions(players)
+	if len(factions.names)>1||len(factions.names)==1&&factions.names[0]!="-" { data.put(out, "factions", factions) }
+	sort(lengths)
+	var sum = 0.0
+	for x in lengths { sum += x }
+	let mean = sum/f64(runs)
+	data.put(out, "seconds", _object(["avg", "min", "median", "max"], map([mean, lengths[0], lengths[runs/2], lengths[runs-1]], x => _shown(x, 0))))
+	data.put(out, "timeouts", data.number_of(timeouts))
+	data.put(out, "draws", data.number_of(draws))
+	let each = data.new_object()
+	let never = data.new_list()
+	for i in 0..len(types) {
+		let t = types[i]
+		if built[i]>0||lost[i]>0 {
+			data.put(each, t.id, _object(["built", "lost"], [_shown(f64(built[i])/f64(runs), 1), _shown(f64(lost[i])/f64(runs), 1)]))
+		}
+		if len(t.cost)>0&&built[i]==0 { push(never.items, data.text_of(t.id)) }
+	}
+	data.put(out, "perGame", each)
+	data.put(out, "neverBuilt", never)
+	data.put(out, "games", games)
+	data.put(out, "summary", data.text_of($"Баланс: {runs} матчей — {join(shares, ", ")}, средняя длина {int(mean)} с"))
+	return out
+}
+
+fn _player(all: [_Player], slot: int) -> _Player {
+	for p in all { if p.slot==slot { return p } }
+	let new = _Player { slot: slot, name: "", wins: 0, games_as: {}, wins_as: {} }
+	push(all, new)
+	return new
+}
+
+fn _factions(players: [_Player]) -> data.Node {
+	let games: {str: int} = {}
+	let wins: {str: int} = {}
+	for p in players {
+		for f in keys(p.games_as) {
+			games[f] = _times(games, f)+_times(p.games_as, f)
+			wins[f] = _times(wins, f)+_times(p.wins_as, f)
+		}
+	}
+	let names = keys(games)
+	sort(names)
+	let out = data.new_object()
+	for f in names {
+		let n = _times(games, f)
+		let w = _times(wins, f)
+		data.put(out, f, _object(["wins", "games", "winRate"], [data.number_of(w), data.number_of(n), _shown(f64(w)/f64(n), 2)]))
+	}
+	return out
+}
+
+// ---- numbers side by side
+
+fn _stats(a: ops.Ask) -> data.Node! {
+	let types = _types(a)?
+	let armors = map(data.member(a.around, "game.armorTypes").items, x => x.text)
+	let all = data.new_list()
+	for t in types {
+		if t.structure&&!ops.flag_param(a, "structures") { continue }
+		if ops.has_param(a, "type")&&t.id!=ops.text_param(a, "type", "") { continue }
+		push(all.items, _numbers(t, _cost(a, t), armors))
+	}
+	let out = data.new_object()
+	data.put(out, "types", all)
+	data.put(out, "note", data.text_of("dps = damage × damage-table multiplier / cooldown, before target armor (each hit loses armor, at least 20% gets "+
+		"through). Per-cost values use 'weights' per resource (default 1)."))
+	data.put(out, "summary", data.text_of($"Характеристики {len(all.items)} типов"))
+	return ops.result(out)
+}
+
+fn _numbers(t: _Type, cost: f64, armors: [str]) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "type", data.text_of(t.id))
+	data.put(out, "name", data.text_of(t.name))
+	let price = data.new_object()
+	for part in t.cost { data.put(price, part.items[0].text, _shown(_number(part.items[1], 0.0), 1)) }
+	data.put(out, "cost", price)
+	data.put(out, "costValue", _shown(cost, 1))
+	data.put(out, "hp", _shown(t.hp, 0))
+	data.put(out, "armor", _shown(t.armor, 1))
+	if t.armor_type<len(armors) { data.put(out, "armorType", data.text_of(armors[t.armor_type])) }
+	if !t.structure { data.put(out, "speed", _shown(t.speed, 2)) }
+	data.put(out, "buildTime", _shown(t.time, 1))
+	if t.supply!=0.0 { data.put(out, "supply", _shown(t.supply, 1)) }
+	if len(t.weapons)>0 {
+		let dps = data.new_object()
+		var best = 0.0
+		var range = 0.0
+		for i in 0..max(1, len(armors)) {
+			var sum = 0.0
+			for w in t.weapons {
+				sum += w.damage*w.against[i]/max(0.05, w.cooldown)
+				range = max(range, w.range)
+			}
+			best = max(best, sum)
+			data.put(dps, len(armors)==0 ? "any" : armors[i], _shown(sum, 1))
+		}
+		data.put(out, "dps", dps)
+		data.put(out, "range", _shown(range, 1))
+		if cost>0.0 { data.put(out, "dpsPerCost", _shown(best/cost*100.0, 2)) }
+	}
+	// Against hits of 10: armour counts for more against weak ones.
+	let health = t.hp*10.0/max(10.0-t.armor, 2.0)
+	data.put(out, "ehpVs10", _shown(health, 0))
+	if cost>0.0 { data.put(out, "ehpPerCost", _shown(health/cost, 2)) }
+	return out
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "balance_batch",
+			about: "Many bot-vs-bot matches on the open map over consecutive seeds: win rate per player slot and per faction, match "+
+				"length (avg/median/min/max), timeouts, what gets built and lost per game, types the bots never build. 'factions' "+
+				"{\"1\": id, ...} overrides the map's factions; 'mirror' swaps the two factions on every other run so map-side "+
+				"advantage and faction strength separate. Nothing is saved.",
+			schema: @"{""properties"":{""runs"":{""type"":""integer"",""description"":""1..64, default 8""},"+
+				@"""seed"":{""type"":""integer""},""seconds"":{""type"":""number"",""description"":""time limit per match,"+
+				@" default 900""},""difficulty"":{""type"":""integer""},""factions"":{""type"":""object""},"+
+				@"""mirror"":{""type"":""boolean""}}}",
+			needs: "simulation game.types",
+			run: _batch,
+		},
+		ops.Op {
+			name: "balance_duel",
+			about: "Arena fight on an empty field: group a vs group b attack-moving into each other, several seeds. Reports win rate, "+
+				"survivors, hp left and cost efficiency (enemy value destroyed per own value lost). 'equalCost' sizes b to a's "+
+				"cost. a / b: {\"type\": id, \"count\": n} or a type id.",
+			schema: @"{""properties"":{""a"":{},""b"":{},""runs"":{""type"":""integer""},""seconds"":{""type"":""number""},"+
+				@"""distance"":{""type"":""integer""},""equalCost"":{""type"":""boolean""},""weights"":{""type"":""object""}},"+
+				@"""required"":[""a"",""b""]}",
+			needs: "simulation game.types",
+			run: _duel,
+		},
+		ops.Op {
+			name: "balance_matrix",
+			about: "Who counters whom: every listed combat unit (default: all with weapons and a cost, up to 10) fights every other "+
+				"with the same resource budget. Returns the win-rate table (row vs column) and a ranking.",
+			schema: @"{""properties"":{""types"":{""type"":""array"",""items"":{""type"":""string""}},""budget"":{""type"":""number""},"+
+				@"""runs"":{""type"":""integer""},""seconds"":{""type"":""number""},""weights"":{""type"":""object""}}}",
+			needs: "simulation game.types",
+			run: _matrix,
+		},
+		ops.Op {
+			name: "balance_stats",
+			about: "Numbers of every unit type side by side: cost, hp, armor, speed, range, DPS per armor type (with the damage "+
+				"table), DPS and effective hp per cost. 'structures': include buildings; 'type': one type.",
+			schema: @"{""properties"":{""type"":{""type"":""string""},""structures"":{""type"":""boolean""},"+
+				@"""weights"":{""type"":""object""}}}",
+			needs: "game.types game.armorTypes",
+			run: _stats,
+		},
+	]
+}

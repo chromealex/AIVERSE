@@ -1,0 +1,92 @@
+// Match operations for imported twin hooks. Serial roster order and individual
+// economy mutations are exempt from SIMD and GPU-TWIN.
+use game/game
+use game/game_core as core
+use game/game_state
+use game/sides
+use game/simulation
+use game/game_data as defs
+use game/num
+use game/outside
+use game/pools
+
+fn players(g: game.Game) -> [int] {
+	let slots: [int] = []
+	if let roster = g.player_roster {
+		for e in roster.by_slot { push(slots,pools.get(g.player_info,e).slot) }
+	}
+	return slots
+}
+
+fn player_alive(g: game.Game, slot: long) -> bool! {
+	if slot<1||slot>254 { return false }
+	if let p = outside.script_player_info_at(g,slot) { return p.alive }
+	return false
+}
+
+// A missing resource is nil in NativeLua. Imported hooks require a name,
+// so report the failed lookup before narrowing the rules index.
+fn resource_name(g: game.Game, index: long) -> str! {
+	let resources = core.rules(g).resources
+	if index<0||index>=len(resources) { fail($"twin.resource_name: invalid resource index {index}") }
+	return resources[int(index)].id
+}
+
+fn type_name(g: game.Game, index: long) -> str? {
+	let types = core.rules(g).types
+	if index<0||index>=len(types) { return none }
+	return types[int(index)].id
+}
+
+fn give(g: game.Game, slot: long, resource: str, raw: long) -> ! {
+	give_amount(g,slot,resource,num.from_steps(raw))?
+}
+
+// ScriptApi.cpp distinguishes absent players (player and player_alive)
+// from invalid arguments to team and resource queries.
+fn player(g:game.Game,slot:long) -> simulation.PlayerInfo? = outside.script_player_info_at(g,slot)
+
+fn economy(g:game.Game,slot:long) -> game_state.PlayerEconomy? = sides.maybe(g,g.player_economy,slot)
+
+fn team(g:game.Game,slot:long) -> int! {
+	if let info = player(g,slot) { return info.team }
+	fail($"unknown player {slot}")
+}
+
+fn hostile(g:game.Game,a,b:long) -> bool! {
+	if a<0||a>255||b<0||b>255 { fail("owner outside 0..255") }
+	return core.hostile_sides(g,int(a),int(b))
+}
+
+fn resource_count(g:game.Game) -> int = len(core.rules(g).resources)
+
+fn resource_index(g:game.Game,slot:long,resource:str) -> int! {
+	if player(g,slot)==none { fail($"unknown player {slot}") }
+	let index = defs.find_resource(core.rules(g),resource)
+	if index<0 { fail("unknown resource '"+resource+"'") }
+	return index
+}
+
+fn stock(g:game.Game,slot:long,index:int) -> num.Num {
+	if let side = economy(g,slot) { return side.stock[index] }
+	return num.zero()
+}
+
+// gTake deducts from the actual stock, without the conversion or storage
+// rules that apply when adding income.
+fn take(g:game.Game,slot:long,index:int,amount:num.Num) -> num.Num {
+	if let side = economy(g,slot) {
+		let taken = num.most(num.zero(),num.least(side.stock[index],amount))
+		side.stock[index] = side.stock[index]-taken
+		return taken
+	}
+	return num.zero()
+}
+
+fn deposit(g:game.Game,slot:long,index:int,amount:num.Num) {
+	core.add_resource(g,int(slot),index,amount)
+}
+
+fn give_amount(g:game.Game,slot:long,resource:str,amount:num.Num) -> ! {
+	deposit(g,slot,resource_index(g,slot,resource)?,amount)
+}

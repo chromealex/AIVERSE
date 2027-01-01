@@ -1,0 +1,62 @@
+use game/headless_rules as attached
+use game/project_hooks as hooks
+use game/script
+use game_data as data
+
+fn _plan(name,source:str) -> attached.Factory! {
+	let sources=data.new_object()
+	data.put(sources,name,data.text_of(source))
+	return attached.factory([name],none,sources,"headless")?
+}
+
+test "project hooks register in order with independent replay state" {
+	let f=_plan("scripts/game.lua",@"
+		on('start',function() std.triggers(600) end);
+		on('tick',function(tick) if tick%20==0 then game.log('dispatch='..tick) end end)
+		every(1,function(tick) game.log(tick) end)")?
+	let a=attached.make(f)
+	let b=attached.make(f)
+	assert len(a.handlers)==3&&script.of_rules(a).user
+	a.started=true
+	assert !b.started&&len(b.handlers)==3
+}
+
+test "standard override and zero period do not serialize user state" {
+	let f=_plan(hooks.STANDARD,"function std.triggers(t) game.log(t) end; std.period.triggers=0")?
+	let s=attached.make(f)
+	assert !script.of_rules(s).user
+	assert s.own[script.ordinal_std_fn(script.StdFn.Triggers)].period==0
+}
+
+test "unsupported files and incomplete declarations cannot install a partial plan" {
+	let ok="on('tick',function() game.log(1) end)"
+	for name in ["scripts/../x.lua","scripts/std/commands.lua","scripts/wizard/x.lua","x.lua"] {
+		if let _=_plan(name,ok) { assert false }
+	}
+	for suffix in [" unknown()", " every(1,function(t)", " on('start',function(t,) end)", " on('tick',function() twin.foo() end)"] {
+		if let _=_plan("scripts/game.lua",ok+suffix) { assert false }
+	}
+}
+
+test "project overrides never call the built-in trigger function by accident" {
+	let sources=data.new_object()
+	data.put(sources,hooks.STANDARD,data.text_of("function std.triggers(t) game.log(t) end"))
+	data.put(sources,"scripts/start.lua",data.text_of("on('start',function() std.triggers(600) end)"))
+	if let _=attached.factory(["scripts/start.lua",hooks.STANDARD],none,sources,"headless") { assert false }
+}
+
+test "settings records capture helpers and scalar lists without permitting mutable state" {
+	let f=_plan("scripts/game.lua",@"
+		local period <const>, prefix, flag, missing = 20, 't=', true
+		local function emit(t) game.log(prefix..t) end
+		local options <const> = {every=period, enabled=flag, log=emit, absent=missing}
+		on('tick',function(t) if options.enabled and t%options.every==0 then options.log(t) end end)")?
+	assert len(attached.make(f).handlers)==1
+	for edit in ["cfg.n=3","cfg['n']=3","local alias=cfg","cfg={}","table.insert(cfg,1)","state.cfg=cfg"] {
+		if let _=_plan("scripts/game.lua","local cfg={n=2} on('start',function() "+edit+" end)") { fail(edit) }
+	}
+	for prefix in ["local n,m=n,3","local n,n=1,2","local cfg={a={}}","local cfg={n=game.tick()}",
+		"local cfg={get=function() return cfg end}","local a <close> = nil","local a=1,game.tick()","local a,b=1,"] {
+		if let _=_plan("scripts/game.lua",prefix+" on('start',function() end)") { fail(prefix) }
+	}
+}

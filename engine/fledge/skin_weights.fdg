@@ -1,0 +1,419 @@
+// How strongly the joints of a skeleton hold the vertices of a mesh, for authors: where two parts of a mesh disagree about a vertex, weights
+// that are set or painted, and weights for a coarser mesh. A vertex keeps four joints, whose weights are bytes that make 255 together.
+use face_shapes
+use model_draft
+
+// A palette has the node of each slot, -1 for one that is wrong. `skin` tells parts apart that hang on other skins.
+value struct SkinPiece {
+	first, count, palette, joints, skin: int
+}
+
+value struct SkinSeam {
+	vertex, first, other: int // the pieces that disagree
+}
+
+value struct SkinWish {
+	vertex, node: int
+	weight: f32
+}
+
+// The joints and weights of a vertex as they are stored: four bytes each, the first lowest.
+value struct SkinBytes {
+	joints, weights: int
+}
+
+// What can be wrong.
+const FINE = 0
+const LOOSE = 1 // a vertex that no part holds
+const TORN = 2 // parts that hold a vertex by different palettes
+const STRANGE = 3 // a joint or a slot that is not there
+const ABSENT = 4 // the palette lacks the joint, or has it twice
+const EMPTY = 5 // nothing is left to hold the vertex
+const LARGE = 6
+
+fn _same(palettes: [int], a, b: SkinPiece) -> bool {
+	if a.skin!=b.skin||a.joints!=b.joints { return false }
+	for i in 0..a.joints {
+		if palettes[a.palette+i]!=palettes[b.palette+i] { return false }
+	}
+	return true
+}
+
+// Vertices that two pieces hold by different joints, in the order of the vertices and of `keys`, which each piece has one of.
+fn seams(vertices: int, indices: [int], pieces: [SkinPiece], palettes: [int], keys: [long], most: int, state: [int]) -> [SkinSeam] {
+	state[0] = FINE
+	let owner = array(vertices, -1)
+	let last = array(vertices, -1) // the piece that was compared last
+	let out: [SkinSeam] = []
+	for p in 0..len(pieces) {
+		let one = pieces[p]
+		var other = -1
+		var same = true
+		for i in one.first..one.first+one.count {
+			let v = indices[i]
+			if owner[v]<0 { owner[v] = p }
+			let o = owner[v]
+			if o==p||last[v]==p { continue }
+			last[v] = p
+			if o!=other {
+				other = o
+				same = _same(palettes, pieces[o], one)
+			}
+			if same { continue }
+			if len(out)>=most {
+				state[0] = LARGE
+				return []
+			}
+			push(out, SkinSeam { vertex: v, first: o, other: p })
+		}
+	}
+	sort_by(out, (a, b) => a.vertex<b.vertex||a.vertex==b.vertex&&keys[a.other]<keys[b.other])
+	let kept: [SkinSeam] = []
+	for s in out {
+		if len(kept)>0 {
+			let l = kept[len(kept)-1]
+			if l.vertex==s.vertex&&keys[l.other]==keys[s.other] { continue }
+		}
+		push(kept, s)
+	}
+	return kept
+}
+
+// The piece that holds each vertex of `asked` (others stay -1), or what is wrong.
+fn _owners(vertices: int, indices: [int], pieces: [SkinPiece], palettes, asked: [int], state: [int]) -> [int] {
+	let owner = array(vertices, -2)
+	for v in asked { owner[v] = -1 }
+	for p in 0..len(pieces) {
+		let one = pieces[p]
+		var other = -1
+		var good = false
+		for i in one.first..one.first+one.count {
+			let v = indices[i]
+			if owner[v]==-2 { continue }
+			if owner[v]==-1 {
+				if !good {
+					for k in 0..one.joints {
+						if palettes[one.palette+k]<0 {
+							state[0] = STRANGE
+							return owner
+						}
+					}
+					good = true
+				}
+				owner[v] = p
+			} else if owner[v]!=p&&owner[v]!=other {
+				if !_same(palettes, pieces[owner[v]], one) {
+					state[0] = TORN
+					return owner
+				}
+				other = owner[v]
+			}
+		}
+	}
+	return owner
+}
+
+// The slot of a joint, or -1 when the palette lacks it or has it twice.
+fn _slot(palettes: [int], one: SkinPiece, node: int) -> int {
+	var found = -1
+	for i in 0..one.joints {
+		if palettes[one.palette+i]!=node { continue }
+		if i>255||found>=0 { return -1 }
+		found = i
+	}
+	return found
+}
+
+value struct _Hold {
+	slot: int
+	weight: f64
+}
+
+fn _byte(x, i: int) -> int = x>>(i*8)&255
+
+fn _add(all: [_Hold], slot: int, weight: f64) {
+	for i in 0..len(all) {
+		if all[i].slot==slot {
+			all[i] = _Hold { slot, weight: all[i].weight+weight }
+			return
+		}
+		if all[i].slot>slot {
+			insert(all, i, _Hold { slot, weight })
+			return
+		}
+	}
+	push(all, _Hold { slot, weight })
+}
+
+// The strongest four as bytes that make 255 together; what is lost by cutting goes to those that lost the most.
+fn _bytes(all: [_Hold]) -> SkinBytes {
+	var total = 0.0
+	for h in all { total += h.weight }
+	let n = len(all)
+	let bytes = array(n, 0)
+	let rest = array(n, 0.0)
+	var given = 0
+	for i in 0..n {
+		let exact = all[i].weight*255.0/total
+		bytes[i] = int(floor(exact))
+		rest[i] = exact-f64(bytes[i])
+		given += bytes[i]
+	}
+	while given<255 {
+		var best = 0
+		for i in 1..n {
+			if rest[i]>rest[best]||rest[i]==rest[best]&&all[i].slot<all[best].slot { best = i }
+		}
+		bytes[best]++
+		rest[best] = -1.0
+		given++
+	}
+	var joints = 0
+	var weights = 0
+	for i in 0..n {
+		joints |= all[i].slot<<(i*8)
+		weights |= bytes[i]<<(i*8)
+	}
+	return SkinBytes { joints, weights }
+}
+
+fn _strongest(all: [_Hold]) -> [_Hold] {
+	let out = filter(all, h => h.weight>0.0)
+	sort_by(out, (a, b) => a.weight!=b.weight ? a.weight>b.weight : a.slot<b.slot)
+	return out
+}
+
+// What each wished vertex holds when one of its joints gets the weight of the wish and the others share the rest as before.
+fn set_weights(vertices: [model_draft.DraftVertex], indices: [int], pieces: [SkinPiece], palettes: [int], wishes: [SkinWish], state: [int]) -> [SkinBytes] {
+	state[0] = FINE
+	let out: [SkinBytes] = []
+	for w in wishes {
+		if w.vertex<0||w.vertex>=len(vertices) {
+			state[0] = LOOSE
+			return []
+		}
+	}
+	let owner = _owners(len(vertices), indices, pieces, palettes, map(wishes, w => w.vertex), state)
+	if state[0]!=FINE { return [] }
+	for w in wishes {
+		state[0] = _wish(vertices[w.vertex], w, owner[w.vertex], pieces, palettes, out)
+		if state[0]!=FINE { return [] }
+	}
+	return out
+}
+
+fn _wish(v: model_draft.DraftVertex, w: SkinWish, owner: int, pieces: [SkinPiece], palettes: [int], out: [SkinBytes]) -> int {
+	if owner<0 { return LOOSE }
+	let one = pieces[owner]
+	let slot = _slot(palettes, one, w.node)
+	if slot<0 { return ABSENT }
+	let all: [_Hold] = []
+	for i in 0..4 {
+		let weight = _byte(v.weights, i)
+		if weight==0 { continue }
+		if _byte(v.joints, i)>=one.joints { return STRANGE }
+		_add(all, _byte(v.joints, i), f64(weight)/255.0)
+	}
+	if len(all)==0 { return EMPTY }
+	let wished = f64(w.weight)
+	var others = 0.0
+	for h in all {
+		if h.slot!=slot { others += h.weight }
+	}
+	if others==0.0&&wished<1.0 { return EMPTY }
+	var there = false
+	for i in 0..len(all) {
+		let mine = all[i].slot==slot
+		there = there||mine
+		all[i] = _Hold { slot: all[i].slot, weight: mine ? wished : others>0.0 ? all[i].weight*(1.0-wished)/others : 0.0 }
+	}
+	if !there { _add(all, slot, wished) }
+	let kept = _strongest(all)
+	if len(kept)>4 {
+		// the joint of the wish must not vanish: it takes the place of the weakest other one
+		for i in 4..len(kept) {
+			if kept[i].slot==slot { kept[3] = kept[i] }
+		}
+	}
+	if len(kept)==0 { return EMPTY }
+	push(out, _bytes(kept[..min(4, len(kept))]))
+	return FINE
+}
+
+// Weights for vertices that lie on triangles of another mesh, whose pieces are the first `from`; the vertices are `ids`.
+fn carry(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [SkinPiece], palettes: [int], from: int, spots: [face_shapes.ShapeSpot],
+	triangles, ids: [int], state: [int]
+) -> [SkinBytes] {
+	state[0] = FINE
+	let source = _owners(len(vertices), indices, pieces[..from], palettes, triangles, state)
+	if state[0]!=FINE { return [] }
+	let target = _owners(len(vertices), indices, pieces[from..], palettes, ids, state)
+	if state[0]!=FINE { return [] }
+	let out: [SkinBytes] = []
+	for i in 0..len(ids) {
+		if target[ids[i]]<0 {
+			state[0] = LOOSE
+			return []
+		}
+		let all: [_Hold] = [] // by nodes first
+		for corner in 0..3 {
+			let v = triangles[spots[i].triangle*3+corner]
+			if source[v]<0 {
+				state[0] = LOOSE
+				return []
+			}
+			let one = pieces[source[v]]
+			let share = corner==0 ? spots[i].a : corner==1 ? spots[i].b : spots[i].c
+			for k in 0..4 {
+				let weight = _byte(vertices[v].weights, k)
+				if weight==0 { continue }
+				let slot = _byte(vertices[v].joints, k)
+				if slot>=one.joints {
+					state[0] = STRANGE
+					return []
+				}
+				_add(all, palettes[one.palette+slot], f64(weight)*f64(share)/255.0)
+			}
+		}
+		let there = pieces[from+target[ids[i]]]
+		let own: [_Hold] = []
+		for h in all {
+			if h.weight<=0.0 { continue }
+			let slot = _slot(palettes, there, h.slot)
+			if slot<0 {
+				state[0] = ABSENT
+				return []
+			}
+			push(own, _Hold { slot, weight: h.weight })
+		}
+		let kept = _strongest(own)
+		if len(kept)==0 {
+			state[0] = EMPTY
+			return []
+		}
+		push(out, _bytes(kept[..min(4, len(kept))]))
+	}
+	return out
+}
+
+fn _weight(v: model_draft.DraftVertex, slot: int) -> f32 {
+	var sum = 0
+	for i in 0..4 {
+		if _byte(v.joints, i)==slot { sum += _byte(v.weights, i) }
+	}
+	return f32(sum)/f32(255.0)
+}
+
+// How strongly `node` holds each of `asked`, vertices of one mesh.
+fn weights_of(vertices: [model_draft.DraftVertex], indices: [int], pieces: [SkinPiece], palettes, asked: [int], node: int, state: [int]) -> [f32] {
+	state[0] = FINE
+	let owner = _owners(len(vertices), indices, pieces, palettes, asked, state)
+	let out: [f32] = []
+	if state[0]!=FINE { return out }
+	for v in asked {
+		if owner[v]<0 {
+			state[0] = LOOSE
+			return []
+		}
+		let one = pieces[owner[v]]
+		let slot = _slot(palettes, one, node)
+		if slot<0 {
+			state[0] = ABSENT
+			return []
+		}
+		for i in 0..4 {
+			if _byte(vertices[v].weights, i)!=0&&_byte(vertices[v].joints, i)>=one.joints {
+				state[0] = STRANGE
+				return []
+			}
+		}
+		push(out, _weight(vertices[v], slot))
+	}
+	return out
+}
+
+// What the edge of a brush leaves over. Unlike face_shapes.falloff it takes the distance.
+fn _fade(away, radius: f32) -> f32 {
+	if !(away<radius) { return 0.0 }
+	let t = away/radius
+	return (f32(1.0)-t)*(f32(1.0)-t)*(f32(1.0)+f32(2.0)*t)
+}
+
+fn _away(v: model_draft.DraftVertex, x, y, z: f32) -> f32 {
+	let dx = v.x-x
+	let dy = v.y-y
+	let dz = v.z-z
+	return sqrt(dx*dx+dy*dy+dz*dz)
+}
+
+// A stroke over one mesh: pulls the weight of `node` to `target` around the vertex `centre`, with `mirror` on the other side of x = 0 too.
+// `known` has weights that are wished already. LOOSE when the mesh lacks the centre, LARGE for more than `most` vertices.
+fn paint(
+	vertices: [model_draft.DraftVertex], indices: [int], pieces: [SkinPiece], palettes: [int], known: [SkinWish], centre, node: int,
+	target, radius, strength: f32, mirror: bool, most: int, state: [int]
+) -> [SkinWish] {
+	state[0] = FINE
+	let there = array(len(vertices), false)
+	for one in pieces {
+		for i in one.first..one.first+one.count { there[indices[i]] = true }
+	}
+	if !there[centre] {
+		state[0] = LOOSE
+		return []
+	}
+	let c = vertices[centre]
+	let near: [int] = []
+	for v in 0..len(vertices) {
+		if !there[v]||!(_away(vertices[v], c.x, c.y, c.z)<radius||mirror&&_away(vertices[v], -c.x, c.y, c.z)<radius) { continue }
+		if len(near)>=most {
+			state[0] = LARGE
+			return []
+		}
+		push(near, v)
+	}
+	let twin = mirror&&abs(c.x)>f32(1e-6)
+	let pulls: [f32] = []
+	let touched: [int] = []
+	for v in near {
+		let direct = _fade(_away(vertices[v], c.x, c.y, c.z), radius)
+		let other = twin ? _fade(_away(vertices[v], -c.x, c.y, c.z), radius) : f32(0.0)
+		let pull = strength*(direct>other ? direct : other)
+		if pull<=0.0 { continue }
+		push(touched, v)
+		push(pulls, pull<1.0 ? pull : f32(1.0))
+	}
+	let old = weights_of(vertices, indices, pieces, palettes, touched, node, state)
+	if state[0]!=FINE { return [] }
+	var next = 0
+	let out: [SkinWish] = []
+	for i in 0..len(touched) {
+		var now = old[i]
+		while next<len(known)&&known[next].vertex<touched[i] { next++ }
+		if next<len(known)&&known[next].vertex==touched[i] { now = known[next].weight }
+		let weight = now+(target-now)*pulls[i]
+		push(out, SkinWish { vertex: touched[i], node, weight: weight<0.0 ? f32(0.0) : weight>1.0 ? f32(1.0) : weight })
+	}
+	return out
+}
+
+fn _vertex(joints, weights: int) -> model_draft.DraftVertex = model_draft.DraftVertex {
+	x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, u: 0.0, v: 0.0, tx: 0.0, ty: 0.0, tz: 0.0, tw: 0.0, colour: 0, joints, weights
+}
+
+test "a wish takes from the others and all make 255" {
+	let vertices = [_vertex(0x00020100, 0x00373764|0x2d000000)]
+	let state = [0]
+	let pieces = [SkinPiece { first: 0, count: 3, palette: 0, joints: 5, skin: 0 }]
+	let bytes = set_weights(vertices, [0, 0, 0], pieces, [9, 8, 7, 6, 5], [SkinWish { vertex: 0, node: 5, weight: 0.05 }], state)
+	assert state[0]==FINE&&len(bytes)==1
+	var sum = 0
+	var there = false
+	for i in 0..4 {
+		sum += _byte(bytes[0].weights, i)
+		there = there||_byte(bytes[0].joints, i)==4
+	}
+	assert sum==255&&there
+	set_weights(vertices, [0, 0, 0], pieces, [9, 8, 7, 6, 5], [SkinWish { vertex: 0, node: 1, weight: 0.05 }], state)
+	assert state[0]==ABSENT
+}

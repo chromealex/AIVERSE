@@ -55,7 +55,7 @@ inline std::optional<Json> planetGravityEditPayload(const editor::MapDoc& doc,
     if(entry["radiusMeters"].toDouble()<=0)return {};
     const auto anchor=game::Surface::anchor(original.bodyIndex);
     if(center.x!=original.center.x||center.y!=original.center.y||center.z!=original.center.z)
-        entry.set("center",editor::physis_authoring::point(
+        entry.set("center",editor::physis_authoring::place(
             anchor.x.toDouble()+center.x,anchor.y.toDouble()+center.y,anchor.z.toDouble()+center.z));
     if(radius!=original.radius)entry.set("radiusMeters",Json::number(double(radius),3));
     Json fields=config[collection];

@@ -1,0 +1,195 @@
+// Textures for a simple mesh from a detailed one, then its wear (libraries/include/nemilib/modeling/TextureBake.h).
+use boxes
+use noise as noises
+use pcg
+use triangle
+use wide
+
+struct Triangle {
+	corner: vec4
+	edge1: vec4
+	edge2: vec4
+	normal0: vec4
+	normal1: vec4
+	normal2: vec4
+	face: vec4
+	bend: vec4 // how much the surface bends at each corner
+}
+
+struct Texel {
+	place: vec4
+	normal: vec4
+	along: vec4 // the way of u; w: less than 0 if v goes the other way
+	key: uvec4
+}
+
+struct Sample {
+	normal: vec4 // by the texture axes; w: 1 if there is a surface
+	surface: vec4 // how open it is, how much it bends, how far out it is
+	place: vec4
+}
+
+struct Params {
+	info: uvec4 // texels, the first one, rays, nodes
+	values: vec4 // how far to look for the surface, how far to look for shade, a small step off it
+}
+
+fn unit(a: vec3) -> vec3 {
+	let l = length(a)
+	if l>1e-8 { return a*(1.0/l) }
+	return vec3(0.0, 0.0, 1.0)
+}
+
+value struct Hit {
+	t: float
+	u: float
+	v: float
+	item: u32
+	ok: bool
+}
+
+// The nearest triangle on a ray whose front is seen; or any triangle, if `any` is set.
+fn trace(nodes: [boxes.Node], triangles: [Triangle], count: u32, from, way: vec3, far: float, any: bool) -> Hit {
+	var hit = Hit { t: far, u: 0.0, v: 0.0, item: u32(0), ok: false }
+	if count==0 { return hit }
+	let inverse = boxes.inverse(way)
+	var stack = array(64, u32(0))
+	var depth = 1
+	while depth>0 {
+		depth -= 1
+		let node = stack[depth]
+		if !boxes.crossed(nodes[node].low.xyz, nodes[node].high.xyz, from, inverse, hit.t) { continue }
+		let info = nodes[node].info
+		if info.z!=boxes.none() {
+			if depth<=62 {
+				stack[depth] = info.w
+				stack[depth+1] = info.z
+				depth += 2
+			}
+			continue
+		}
+		for k in 0..int(info.y) {
+			let i = info.x+u32(k)
+			if !any {
+				if dot(triangles[i].normal0.xyz+triangles[i].normal1.xyz+triangles[i].normal2.xyz, way)>=0.0 { continue }
+			}
+			let m = triangle.meet(from, way, triangles[i].corner.xyz, triangles[i].edge1.xyz, triangles[i].edge2.xyz)
+			if m.t<=0.0||m.t>=hit.t { continue }
+			hit = Hit { t: m.t, u: m.u, v: m.v, item: i, ok: true }
+			if any { return hit }
+		}
+	}
+	return hit
+}
+
+// ways: rays over a half sphere around z. turns: {cosine, sine} of 64 turns of them, so that their pattern is not seen.
+@compute(64)
+fn look(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], triangles: [Triangle], ways, turns: [vec4], texels: [Texel], out: [Sample], params: Params) {
+	if id.x>=params.info.x { return }
+	let i = params.info.y+id.x
+	let n = texels[i].normal.xyz
+	let from = texels[i].place.xyz+n*params.values.x
+	let hit = trace(nodes, triangles, params.info.w, from, -n, params.values.x*2.0, false)
+	var place = texels[i].place.xyz
+	var normal = n
+	var bend = 0.0
+	var height = 0.0
+	var open = 1.0
+	if hit.ok {
+		let t = hit.item
+		let w = 1.0-hit.u-hit.v
+		place = from-n*hit.t
+		normal = unit(triangles[t].normal0.xyz*w+triangles[t].normal1.xyz*hit.u+triangles[t].normal2.xyz*hit.v)
+		bend = triangles[t].bend.x*w+triangles[t].bend.y*hit.u+triangles[t].bend.z*hit.v
+		height = params.values.x-hit.t
+		var face = triangles[t].face.xyz
+		if dot(face, normal)<0.0 { face = -face }
+		let s = select(-1.0, 1.0, normal.z>=0.0)
+		let a = -1.0/(s+normal.z)
+		let b = normal.x*normal.y*a
+		let side = vec3(1.0+s*normal.x*normal.x*a, s*b, -s*normal.x)
+		let up = vec3(b, s+normal.y*normal.y*a, -normal.y)
+		let turn = turns[pcg.mixed(texels[i].key.x)%64]
+		var used = 0
+		var hidden = 0
+		for k in 0..int(params.info.z) {
+			let way = ways[k]
+			let d = side*(way.x*turn.x-way.y*turn.y)+up*(way.x*turn.y+way.y*turn.x)+normal*way.z
+			if dot(d, face)<=0.0 { continue }
+			used += 1
+			if trace(nodes, triangles, params.info.w, place+face*params.values.z, d, params.values.y, true).ok { hidden += 1 }
+		}
+		if used>0 { open = 1.0-float(hidden)/float(used) }
+	}
+	let along = unit(texels[i].along.xyz-n*dot(n, texels[i].along.xyz))
+	var across = cross(n, along)
+	if texels[i].along.w<0.0 { across = -across }
+	out[i].normal = vec4(unit(vec3(dot(normal, along), dot(normal, across), dot(normal, n))), select(0.0, 1.0, hit.ok))
+	out[i].surface = vec4(open, bend, height, 0.0)
+	out[i].place = vec4(place, 0.0)
+}
+
+struct Worn {
+	color: vec4 // w: rough
+	extra: vec4 // metal, then how much is edge, dirt, chip
+}
+
+struct Wear {
+	info: uvec4 // texels, the first one, seed
+	base: vec4 // color, rough
+	base_more: vec4 // metal, size of a bend that counts, how fine the noise is, how fine the chips are
+	edge: vec4 // color, how much
+	edge_more: vec4 // rough, metal, width
+	dirt: vec4
+	dirt_more: vec4 // rough
+	chip: vec4
+	chip_more: vec4 // rough, metal
+}
+
+fn noise_at(place: vec3, frequency: float, seed: int) -> float {
+	let r = noises.rough(place*frequency, wide.wide(seed), 2)
+	if !r.ok { return 0.5 }
+	return 0.5+0.5*clamp(r.value, -1.0, 1.0)
+}
+
+fn rising(from, to, x: float) -> float {
+	let t = clamp((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+@compute(64)
+fn wear(@builtin(global_invocation_id) id: uvec3, samples: [Sample], out: [Worn], params: Wear) {
+	if id.x>=params.info.x { return }
+	let i = params.info.y+id.x
+	let place = samples[i].place.xyz
+	let bend = clamp(samples[i].surface.y*params.base_more.y, -1.0, 1.0)
+	let seed = int(params.info.z)
+	var found = vec3(0.0)
+	for k in 0..3 { // a loop, to have the noise in the code once
+		var frequency = params.base_more.z
+		var own = seed
+		if k==1 {
+			frequency = frequency*1.7
+			own += 11
+		}
+		if k==2 {
+			frequency = params.base_more.w
+			own += 23
+		}
+		let r = noise_at(place, frequency, own)
+		if k==0 { found.x = r } else if k==1 { found.y = r } else { found.z = r }
+	}
+	let edge = clamp(params.edge.w*rising(1.0-params.edge_more.z, 1.0, bend)*(0.5+0.5*found.x), 0.0, 1.0)
+	let dirt = clamp(params.dirt.w*((1.0-samples[i].surface.x)+max(-bend, 0.0))*(0.6+0.4*found.y), 0.0, 1.0)
+	let has_chip = params.chip.w>0.0&&bend>0.1&&found.z>1.0-params.chip.w*rising(0.1, 1.0, bend)
+	let chip = select(0.0, 1.0, has_chip)
+	var color = params.base
+	var metal = params.base_more.x
+	color = color+(vec4(params.edge.xyz, params.edge_more.x)-color)*edge
+	metal = metal+(params.edge_more.y-metal)*edge
+	color = color+(vec4(params.chip.xyz, params.chip_more.x)-color)*chip
+	metal = metal+(params.chip_more.y-metal)*chip
+	color = color+(vec4(params.dirt.xyz, params.dirt_more.x)-color)*dirt
+	out[i].color = color
+	out[i].extra = vec4(metal*(1.0-dirt), edge, dirt, chip)
+}

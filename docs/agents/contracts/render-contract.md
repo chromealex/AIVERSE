@@ -15,7 +15,7 @@ Extracted verbatim from the previous root AGENTS.md; original section numbering 
 
 **Official PRISMA agent skill:** [skills/visuals/nemi-prisma/SKILL.md](skills/visuals/nemi-prisma/SKILL.md). Every post-processing or screen-space image request must use it, not the SpectraFX skill.
 
-**Canonical paths:** PRISMA `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`; editor `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`; roadmap `docs/prisma.md`. SpectraFX `engine/fx/SpectraFX.h`, `engine/fx/Spectra*.{h,cpp}`, `libraries/include/nemilib/mechanics/SpectraFX.h`, roadmap `docs/spectrafx.md`.
+**Canonical paths:** PRISMA `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`; editor `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`; roadmap `docs/prisma.md`. SpectraFX `engine/fx/SpectraFX.h`, `engine/fx/Spectra*.{h,cpp}`, `libraries/include/nemilib/mechanics/SpectraFX.h`, roadmap `docs/spectrafx.md`.
 
 **Compatibility is intentional:** `PostFx*.h`/editor `PostFxOps.h` are forwarding legacy includes and `PostFx*.cpp` are empty shims. Keep the external `"postfx"` JSON key, `postfx_*` MCP operation names, `view_postfx` and editor saved ID `"postfx"` until a separately approved versioned data migration. Do not create a second implementation or double-register the old editor window. Legacy `PostFx` types remain source aliases to PRISMA. Old source filenames must never be linked instead of the new canonical PRISMA .cpp files. The optional `nemi_postfx_data` CMake target remains as compatibility link name.
 

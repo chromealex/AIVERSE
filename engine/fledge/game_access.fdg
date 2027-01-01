@@ -1,0 +1,102 @@
+// JsonRows and RulesDoc for tools that run game readers on an editable
+// document. Each reader owns its observer. Composing and flattening trees
+// is silent, including when a reader inside another reader has no observer.
+use game_data as data
+use game_document as document
+use game_rows as rows
+use rules_doc as rules
+use real
+
+struct Source {
+	doc: rows.Doc
+	log: document.AccessLog?
+	objects: {int:data.Node}
+}
+
+fn source(log:document.AccessLog?) -> Source {
+	let text:[u8] = []
+	return Source {doc:rows.Doc {text,plain:text,rows:[]},log,objects:{}}
+}
+
+fn _row(s:Source,kind,from,to,count:int) -> int {
+	let i = len(s.doc.rows)
+	push(s.doc.rows,data.TextSpot {kind,from,to,count})
+	return i
+}
+
+fn _put(s:Source,kind:int,text:str) -> int {
+	let bytes = s.doc.text
+	let first = len(bytes)
+	for i in 0..len(text) { push(bytes,int(text[i])) }
+	return _row(s,kind,first,len(bytes),0)
+}
+
+fn text(s:Source,value:str) -> int = _put(s,data.TEXT,value)
+fn list(s:Source,count:int) -> int = _row(s,data.LIST,0,0,count)
+fn object(s:Source) -> int = _row(s,data.OBJECT,0,0,0)
+
+fn member(s:Source,parent:int,name:str) {
+	s.doc.rows[parent].count += 1
+	_put(s,data.NAME,name)
+}
+
+// Return the first row so one Book can hold multiple documents. Row
+// ranges on containers let the standard readers skip whole subtrees.
+fn add(s:Source,x:data.Node) -> int {
+	if x.kind==data.NOTHING { return _row(s,data.NOTHING,0,0,0) }
+	if x.kind<data.LIST { return _put(s,x.kind,x.text) }
+	let first = _row(s,x.kind,0,0,len(x.items))
+	if x.kind==data.OBJECT&&s.log!=none { s.objects[first] = x }
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT { _put(s,data.NAME,x.names[i]) }
+		add(s,x.items[i])
+	}
+	s.doc.rows[first].to = len(s.doc.rows)
+	return first
+}
+
+// Installers already receive parsed nodes. Do not write a second JSON
+// document or allocate escape and scan buffers just to access its rows.
+fn flatten(x:data.Node) -> rows.Doc {
+	let s = source(none)
+	add(s,x)
+	return s.doc
+}
+
+fn _record(l:document.AccessLog,objects:{int:data.Node},what,row:int,key,value:str) {
+	// Ignore readers' synthetic rows (empty, merged, with) and manual
+	// wrappers. They have no identity in the original documents.
+	if !has(objects,row) { return }
+	let x = objects[row]
+	if what==rules._KEY {
+		document._key(l,x,key)
+	} else if what==rules._WALK {
+		document.members(l,x)
+	} else {
+		// rules_doc emits the matching key separately, after the default.
+		push(l.defaults,document.Default {object:x,key,fallback:value})
+	}
+}
+
+fn _ignore(what,row:int,key,value:str) {}
+
+fn book[T:real.Real](s:Source,one:T) -> rules.Book[T] {
+	if let l = s.log {
+		let objects = s.objects
+		return rules.open(s.doc.text,s.doc.rows,one,true,
+			(what,row,key,value)=>_record(l,objects,what,row,key,value))
+	}
+	return rules.open(s.doc.text,s.doc.rows,one,false,_ignore)
+}
+
+fn reader[T:real.Real](x:data.Node,one:T,log:document.AccessLog?) -> rules.Book[T] {
+	let s = source(log)
+	add(s,x)
+	return book(s,one)
+}
+
+// A RuleRows reader checks every field, including ones it will reject.
+fn walked(l:document.AccessLog,x:data.Node) {
+	if x.kind==data.OBJECT { document.members(l,x) }
+	for child in x.items { walked(l,child) }
+}

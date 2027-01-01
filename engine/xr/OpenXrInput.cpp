@@ -6,7 +6,6 @@
 #endif
 
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 #include <stdexcept>
 
@@ -39,7 +38,7 @@ std::vector<std::string> OpenXrInput::availableExtensions() {
     std::vector<XrExtensionProperties> props(count, {XR_TYPE_EXTENSION_PROPERTIES});
     if (XR_FAILED(xrEnumerateInstanceExtensionProperties(nullptr, count, &count, props.data()))) return {};
     std::vector<std::string> out;
-    for (const auto wanted : kOpenXrInputExtensions)
+    for (const auto wanted : openXrInputExtensions())
         for (const auto& p : props)
             if (wanted == p.extensionName) { out.emplace_back(wanted); break; }
     return out;
@@ -54,8 +53,8 @@ OpenXrInput::OpenXrInput(XrInstance instance, XrSystemId system, XrSession sessi
         copyName(setInfo.actionSetName, "nemi_inputflow");
         copyName(setInfo.localizedActionSetName, "Nemi InputFlow");
         require(xrCreateActionSet(instance, &setInfo, &set_), "create action set");
-        for (std::size_t i = 0; i < kOpenXrActions.size(); ++i) {
-            const auto& info = kOpenXrActions[i];
+        for (std::size_t i = 0; i < openXrActions().size(); ++i) {
+            const auto& info = openXrActions()[i];
             XrActionCreateInfo a{XR_TYPE_ACTION_CREATE_INFO};
             copyName(a.actionName, info.name);
             copyName(a.localizedActionName, info.localized);
@@ -71,7 +70,7 @@ OpenXrInput::OpenXrInput(XrInstance instance, XrSystemId system, XrSession sessi
             require(xrCreateAction(set_, &a, &actions_[i]), "create action");
         }
         // Suggest per profile: one rejected profile (unknown to an older runtime) must not drop the others.
-        for (const auto& profile : kOpenXrProfiles) {
+        for (const auto& profile : openXrProfiles()) {
             if (!profile.extension.empty() && !has(enabled, profile.extension)) continue;
             std::vector<XrActionSuggestedBinding> suggested;
             for (const auto& b : profile.bindings)
@@ -181,52 +180,43 @@ bool OpenXrInput::sync(XrSpace base, XrTime time, ei::XrFrame& out) {
     const XrResult synced = xrSyncActions(session_, &sync);
     if (XR_FAILED(synced) || synced == XR_SESSION_NOT_FOCUSED) return false;
     if (profilesDirty_) refreshProfiles();
-    using B = ei::XrButton;
-    using X = ei::XrAxis;
     for (int h = 0; h < 2; ++h) {
         auto& pad = out.controllers[std::size_t(h)];
         XrActionStateGetInfo get{XR_TYPE_ACTION_STATE_GET_INFO};
         get.subactionPath = hands_[std::size_t(h)];
         bool anyActive = false;
-        auto floatOf = [&](OpenXrAction a) {
-            get.action = actions_[std::size_t(a)];
-            XrActionStateFloat s{XR_TYPE_ACTION_STATE_FLOAT};
-            if (XR_FAILED(xrGetActionStateFloat(session_, &get, &s)) || !s.isActive) return 0.0f;
-            anyActive = true;
-            return s.currentState;
-        };
-        auto boolOf = [&](OpenXrAction a) {
-            get.action = actions_[std::size_t(a)];
-            XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN};
-            if (XR_FAILED(xrGetActionStateBoolean(session_, &get, &s)) || !s.isActive) return 0.0f;
-            anyActive = true;
-            return s.currentState ? 1.0f : 0.0f;
-        };
-        auto vecOf = [&](OpenXrAction a, float& x, float& y) {
-            get.action = actions_[std::size_t(a)];
-            XrActionStateVector2f s{XR_TYPE_ACTION_STATE_VECTOR2F};
-            if (XR_FAILED(xrGetActionStateVector2f(session_, &get, &s)) || !s.isActive) return;
-            anyActive = true;
-            x = s.currentState.x; y = s.currentState.y;
-        };
-        const float trigger = floatOf(OpenXrAction::Trigger), grip = floatOf(OpenXrAction::Grip);
-        pad.axis(X::Trigger) = trigger; pad.button(B::Trigger) = trigger;
-        pad.axis(X::Grip) = grip; pad.button(B::Grip) = grip;
-        vecOf(OpenXrAction::Thumbstick, pad.axis(X::ThumbstickX), pad.axis(X::ThumbstickY));
-        vecOf(OpenXrAction::Trackpad, pad.axis(X::TrackpadX), pad.axis(X::TrackpadY));
-        pad.button(B::Primary) = boolOf(OpenXrAction::Primary);
-        pad.button(B::Secondary) = boolOf(OpenXrAction::Secondary);
-        pad.button(B::Menu) = boolOf(OpenXrAction::Menu);
-        pad.button(B::Thumbstick) = boolOf(OpenXrAction::ThumbstickClick);
-        pad.button(B::Trackpad) = boolOf(OpenXrAction::TrackpadClick);
-        pad.button(B::TriggerTouch) = boolOf(OpenXrAction::TriggerTouch);
-        pad.button(B::ThumbstickTouch) = std::max(boolOf(OpenXrAction::ThumbstickTouch), boolOf(OpenXrAction::TrackpadTouch));
-        pad.button(B::PrimaryTouch) = boolOf(OpenXrAction::PrimaryTouch);
-        pad.button(B::SecondaryTouch) = boolOf(OpenXrAction::SecondaryTouch);
-        pad.button(B::ThumbrestTouch) = boolOf(OpenXrAction::ThumbrestTouch);
-        const float pinch = floatOf(OpenXrAction::Pinch), grasp = floatOf(OpenXrAction::Grasp);
-        pad.axis(X::PinchStrength) = pinch; pad.button(B::Pinch) = pinch;
-        pad.axis(X::GrabStrength) = grasp; pad.button(B::Grab) = grasp;
+        std::array<float, 2 * std::size_t(OpenXrAction::Count)> values{};
+        for (std::size_t i = 0; i < openXrActions().size(); ++i) {
+            get.action = actions_[i];
+            float* v = &values[i * 2];
+            switch (openXrActions()[i].kind) {
+            case OpenXrActionKind::Float: {
+                XrActionStateFloat s{XR_TYPE_ACTION_STATE_FLOAT};
+                if (XR_FAILED(xrGetActionStateFloat(session_, &get, &s)) || !s.isActive) break;
+                anyActive = true;
+                v[0] = s.currentState;
+                break;
+            }
+            case OpenXrActionKind::Boolean: {
+                XrActionStateBoolean s{XR_TYPE_ACTION_STATE_BOOLEAN};
+                if (XR_FAILED(xrGetActionStateBoolean(session_, &get, &s)) || !s.isActive) break;
+                anyActive = true;
+                v[0] = s.currentState ? 1.0f : 0.0f;
+                break;
+            }
+            case OpenXrActionKind::Vector2: {
+                XrActionStateVector2f s{XR_TYPE_ACTION_STATE_VECTOR2F};
+                if (XR_FAILED(xrGetActionStateVector2f(session_, &get, &s)) || !s.isActive) break;
+                anyActive = true;
+                v[0] = s.currentState.x;
+                v[1] = s.currentState.y;
+                break;
+            }
+            case OpenXrActionKind::Pose:
+            case OpenXrActionKind::Haptic: break;
+            }
+        }
+        openXrPad(values, pad.buttons, pad.axes);
         locatePose(gripSpaces_[std::size_t(h)], base, time, pad.grip);
         locatePose(aimSpaces_[std::size_t(h)], base, time, pad.aim);
         // A hand_interaction profile is a tracked hand, not a controller: let the gesture path own it.
@@ -266,9 +256,10 @@ bool OpenXrInput::vibrate(ei::XrHand hand, float amplitude, float seconds, float
     info.action = actions_[std::size_t(OpenXrAction::Haptic)];
     info.subactionPath = hands_[std::size_t(hand)];
     XrHapticVibration v{XR_TYPE_HAPTIC_VIBRATION};
-    v.amplitude = std::clamp(std::isfinite(amplitude) ? amplitude : 0.0f, 0.0f, 1.0f);
-    v.duration = seconds > 0 && std::isfinite(seconds) ? XrDuration(double(seconds) * 1e9) : XR_MIN_HAPTIC_DURATION;
-    v.frequency = frequencyHz > 0 && std::isfinite(frequencyHz) ? frequencyHz : XR_FREQUENCY_UNSPECIFIED;
+    const OpenXrBuzz buzz = openXrBuzz(amplitude, seconds, frequencyHz);
+    v.amplitude = buzz.amplitude;
+    v.duration = buzz.nanoseconds < 0 ? XR_MIN_HAPTIC_DURATION : XrDuration(buzz.nanoseconds);
+    v.frequency = buzz.frequencyHz;  // 0 is XR_FREQUENCY_UNSPECIFIED
     return XR_SUCCEEDED(xrApplyHapticFeedback(session_, &info, reinterpret_cast<const XrHapticBaseHeader*>(&v)));
 }
 

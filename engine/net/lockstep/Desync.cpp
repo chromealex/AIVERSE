@@ -1,81 +1,101 @@
 #include "Desync.h"
+// Capturing a world and files; how a report is written, read, compared and told is Fledge (engine/fledge/desync.fdg).
 #include <algorithm>
 #include <bit>
-#include <cstdio>
 #include <fstream>
 #include <iterator>
-#include <map>
-#include <utility>
+#include "../../fledge/Call.h"
 #include "../../sim/Simulation.h"
 
 namespace nemi::net::lockstep {
+using namespace nemi::fledge::detail;
 
-std::string DesyncReport::encode() const {
-    ByteWriter w;
-    w.u32(kMagic); w.u32(kVersion);
-    w.u32(tick); w.u64(checksum); w.u64(dataHash); w.u64(seed);
-    w.str(buildId); w.str(label);
-    w.u32(uint32_t(sections.detail));
-    w.u32(uint32_t(sections.entries.size()));
-    for (auto& e : sections.entries) { w.str(e.name); w.u64(e.id); w.u64(e.hash); }
-    w.str(state);
-    // v2: per-entry mark levels, then values (empty unless captured)
-    w.u32(uint32_t(sections.entries.size()));
-    for (auto& e : sections.entries) w.u8(e.level);
-    w.u32(sections.captureValues ? 1u : 0u);
-    if (sections.captureValues) {
-        w.u32(uint32_t(sections.labels.size()));
-        for (auto& l : sections.labels) w.str(l);
-        for (auto& e : sections.entries) {
-            w.u32(uint32_t(e.values.size()));
-            for (auto& v : e.values) { w.u8(uint8_t(v.kind)); w.u32(v.label); w.u64(v.bits); w.u64(std::bit_cast<uint64_t>(v.num)); }
+namespace {
+template <class T> Items all(const std::vector<T>& list) { return items(std::span(list)); }
+
+DesyncValue given(const HashSections::Value& v) { return {v.bits, std::bit_cast<uint64_t>(v.num), v.label, uint8_t(v.kind)}; }
+
+// The parts of a report as rows, their names one after the other in `text`.
+struct Rows {
+    std::string text;
+    std::vector<DesyncPart> parts;
+    std::vector<DesyncLabel> labels;
+    std::vector<DesyncValue> values;
+
+    std::pair<int32_t, int32_t> put(const std::string& s) {
+        text += s;
+        return {int32_t(text.size() - s.size()), int32_t(s.size())};
+    }
+    Rows(const HashSections& s, bool withValues) {
+        parts.reserve(s.entries.size());
+        for (const auto& e : s.entries) {
+            const auto [at, size] = put(e.name);
+            parts.push_back({e.id, e.hash, at, size, int32_t(values.size()), withValues ? int32_t(e.values.size()) : 0, e.level});
+            if (withValues) for (const auto& v : e.values) values.push_back(given(v));
+        }
+        if (!withValues) return;
+        for (const auto& l : s.labels) {
+            const auto [at, size] = put(l);
+            labels.push_back({at, size});
         }
     }
-    return std::string(reinterpret_cast<const char*>(w.buf.data()), w.buf.size());
+};
+
+HashSections::Value taken(DesyncValue v) {
+    return {char(v.kind), uint16_t(v.label), v.bits, std::bit_cast<double>(v.number)};
+}
+} // namespace
+
+std::string DesyncReport::encode() const {
+    Rows rows(sections, sections.captureValues);
+    const auto [build, buildSize] = rows.put(buildId);
+    const auto [who, whoSize] = rows.put(label);
+    const DesyncHead head{checksum, dataHash, seed, tick, 0, sections.detail, build, buildSize, who, whoSize, 0, int32_t(state.size()),
+                          int32_t(rows.parts.size()), int32_t(rows.labels.size()), int32_t(rows.values.size()), sections.captureValues};
+    const ThreadMemory memory;
+    std::string out(size_t(nemi_fdg_desync_size(head, all(rows.parts), all(rows.labels))), '\0');
+    nemi_fdg_desync_write(head, items(std::span(rows.text)), all(rows.parts), all(rows.labels), all(rows.values), items(std::span(state)),
+                          items(std::span(out)));
+    return out;
 }
 
 bool DesyncReport::decode(const std::string& bytes, std::string* err) {
-    ByteReader r(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
-    if (r.u32() != kMagic) { if (err) *err = "not a desync report"; return false; }
-    const uint32_t version = r.u32();
-    if (version < 1 || version > kVersion) { if (err) *err = "unsupported desync report version"; return false; }
-    tick = r.u32(); checksum = r.u64(); dataHash = r.u64(); seed = r.u64();
-    buildId = r.str(); label = r.str();
+    std::vector<DesyncPart> parts;
+    std::vector<DesyncLabel> labels;
+    std::unique_ptr<DesyncValue[]> values;
+    const ThreadMemory memory;
+    DesyncHead head = nemi_fdg_desync_read(items(std::span(bytes)), true, all(parts), all(labels), Items{nullptr, 0, 0});
+    if (head.fate == 0 || head.fate > 2) {    // a damaged one again, for the right reason
+        parts.resize(size_t(head.entries));
+        labels.resize(size_t(head.labels));
+        const auto count = size_t(head.values);
+        values = std::make_unique_for_overwrite<DesyncValue[]>(count);
+        head = nemi_fdg_desync_read(items(std::span(bytes)), false, all(parts), all(labels), items(std::span(values.get(), count)));
+    }
+    if (head.fate != 0) {
+        if (err) *err = text(nemi_fdg_desync_read_problem(head.fate));
+        return false;
+    }
+    const auto textAt = [&](int32_t at, int32_t size) { return bytes.substr(size_t(at), size_t(size)); };
+    tick = uint32_t(head.tick);
+    checksum = head.checksum;
+    dataHash = head.data_hash;
+    seed = head.seed;
+    buildId = textAt(head.build, head.build_size);
+    label = textAt(head.label, head.label_size);
+    state = textAt(head.state, head.state_size);
     sections = HashSections{};
-    sections.detail = int(r.u32());
-    const uint32_t n = r.u32();
-    if (n > 50'000'000u) { if (err) *err = "corrupt desync report"; return false; }
-    for (uint32_t i = 0; i < n && r.ok(); ++i) {
-        HashSections::Entry e;
-        e.name = r.str(); e.id = r.u64(); e.hash = r.u64();
-        sections.entries.push_back(std::move(e));
+    sections.detail = head.detail;
+    sections.captureValues = head.has_values;
+    sections.entries.reserve(size_t(head.entries));
+    for (const DesyncPart& p : std::span(parts).first(size_t(head.entries))) {
+        auto& e = sections.entries.emplace_back(HashSections::Entry{textAt(p.name, p.size), p.id, p.hash, {}, uint8_t(p.level)});
+        e.values.reserve(size_t(p.count));
+        for (const DesyncValue& v : std::span(values.get() + p.first, size_t(p.count)))
+            e.values.push_back(taken(v));
     }
-    state = r.str();
-    if (version >= 2) {
-        const uint32_t nlevels = r.u32();
-        if (!r.ok() || nlevels != sections.entries.size()) { if (err) *err = "corrupt desync report"; return false; }
-        for (auto& e : sections.entries) e.level = r.u8();
-    }
-    if (version >= 2 && r.u32() == 1u && r.ok()) {
-        sections.captureValues = true;
-        const uint32_t nl = r.u32();
-        if (nl == 0 || nl > 0xffffu) { if (err) *err = "corrupt desync report"; return false; }
-        sections.labels.clear();
-        for (uint32_t i = 0; i < nl && r.ok(); ++i) sections.labels.push_back(r.str());
-        for (auto& e : sections.entries) {
-            const uint32_t nv = r.u32();
-            if (!r.ok() || nv > 50'000'000u) { if (err) *err = "corrupt desync report"; return false; }
-            e.values.reserve(nv);
-            for (uint32_t i = 0; i < nv && r.ok(); ++i) {
-                HashSections::Value v;
-                v.kind = char(r.u8()); const uint32_t label = r.u32(); v.bits = r.u64(); v.num = std::bit_cast<double>(r.u64());
-                if (label >= nl) { if (err) *err = "corrupt desync report"; return false; }
-                v.label = uint16_t(label);
-                e.values.push_back(v);
-            }
-        }
-    }
-    if (!r.ok()) { if (err) *err = "truncated desync report"; return false; }
+    if (head.has_values) sections.labels.clear();
+    for (const DesyncLabel& l : std::span(labels).first(size_t(head.labels))) sections.labels.push_back(textAt(l.at, l.size));
     return true;
 }
 
@@ -118,106 +138,48 @@ bool captureDesyncFromReplay(const Replay& rep, uint32_t tick, const SimFactory&
     return true;
 }
 
-namespace {
-SectionDiff sectionDiff(SectionDiff::Kind kind, const std::string& name, uint64_t id, uint64_t hashA, uint64_t hashB) {
-    SectionDiff x;
-    x.kind = kind; x.name = name; x.id = id; x.hashA = hashA; x.hashB = hashB;
-    return x;
-}
-
-// The first primitive that differs between two captured versions of one section (kind, bits or its label).
-void firstValueDiff(SectionDiff& x, const HashSections::Entry& ea, const HashSections& sa, const HashSections::Entry& eb,
-                    const HashSections& sb) {
-    x.valuesA = uint32_t(ea.values.size()); x.valuesB = uint32_t(eb.values.size());
-    const auto labelOf = [](const HashSections& s, uint16_t i) -> const std::string& { static const std::string none; return i < s.labels.size() ? s.labels[i] : none; };
-    const size_t n = std::max(ea.values.size(), eb.values.size());
-    for (size_t i = 0; i < n; ++i) {
-        const bool inA = i < ea.values.size(), inB = i < eb.values.size();
-        if (inA && inB) {
-            const auto &va = ea.values[i], &vb = eb.values[i];
-            if (va.kind == vb.kind && va.bits == vb.bits && labelOf(sa, va.label) == labelOf(sb, vb.label)) continue;
-        }
-        x.hasValue = true; x.valueIndex = uint32_t(i);
-        if (inA) x.valueA = ea.values[i];
-        if (inB) x.valueB = eb.values[i];
-        x.label = inA ? labelOf(sa, ea.values[i].label) : labelOf(sb, eb.values[i].label);
-        return;
-    }
-}
-} // namespace
-
 std::string formatHashValue(const HashSections::Value& v) {
-    char buf[64];
-    switch (v.kind) {
-        case 'x': case 'd': std::snprintf(buf, sizeof buf, "%.6g", v.num); break;
-        case 'i': std::snprintf(buf, sizeof buf, "%lld", static_cast<long long>(int64_t(v.bits))); break;
-        case 's': std::snprintf(buf, sizeof buf, "str[%.0f]#%08llx", v.num, static_cast<unsigned long long>(v.bits & 0xffffffffull)); break;
-        case 'b': std::snprintf(buf, sizeof buf, "bytes[%.0f]#%08llx", v.num, static_cast<unsigned long long>(v.bits & 0xffffffffull)); break;
-        default: std::snprintf(buf, sizeof buf, "%llu", static_cast<unsigned long long>(v.bits)); break;
-    }
-    return buf;
+    const ThreadMemory memory;
+    return text(nemi_fdg_desync_value_text(given(v)));
 }
 
 DesyncDiff diffDesync(const DesyncReport& a, const DesyncReport& b) {
     DesyncDiff d;
-    if (a.tick != b.tick) { d.comparable = false; d.problem = "reports are for different ticks"; }
-    else if (a.dataHash != b.dataHash) { d.comparable = false; d.problem = "reports are for different game data"; }
-    else if (a.seed != b.seed) { d.comparable = false; d.problem = "reports are for different match seeds"; }
+    const ThreadMemory memory;
+    d.problem = text(nemi_fdg_desync_problem(a.tick, b.tick, a.dataHash, b.dataHash, a.seed, b.seed));
+    d.comparable = d.problem.empty();
     d.checksumsDiffer = a.checksum != b.checksum;
-    // Key = (name, id, occurrence): repeated marks with the same name and id keep their order.
-    using Key = std::pair<std::pair<std::string, uint64_t>, uint32_t>;
-    std::map<Key, uint64_t> bHash;
-    std::map<Key, const HashSections::Entry*> bEntry;
-    std::map<std::pair<std::string, uint64_t>, uint32_t> seen;
-    std::vector<Key> bOrder;
-    for (auto& e : b.sections.entries) {
-        Key k{{e.name, e.id}, seen[{e.name, e.id}]++};
-        bHash[k] = e.hash; bEntry[k] = &e; bOrder.push_back(k);
+    const bool values = a.sections.captureValues && b.sections.captureValues;
+    const Rows ra(a.sections, values), rb(b.sections, values);
+    const auto changes = nemi_fdg_desync_changes(items(std::span(ra.text)), all(ra.parts), all(ra.labels), all(ra.values),
+        items(std::span(rb.text)), all(rb.parts), all(rb.labels), all(rb.values), values);
+    d.sections.reserve(size_t(changes.len));
+    for (const auto& c : std::span(changes.ptr, size_t(changes.len))) {
+        const auto& x = c.line;
+        d.sections.push_back({SectionDiff::Kind(x.kind), (c.name_b ? rb : ra).text.substr(c.name, c.size),
+            x.id, c.hash_a, c.hash_b, x.has_value, uint32_t(x.index), uint32_t(x.count_a), uint32_t(x.count_b),
+            (c.label_b ? rb : ra).text.substr(c.label, c.label_size),
+            x.has_value && x.index < x.count_a ? taken(x.a) : HashSections::Value{},
+            x.has_value && x.index < x.count_b ? taken(x.b) : HashSections::Value{}});
     }
-    seen.clear();
-    std::map<Key, bool> matched;
-    for (auto& e : a.sections.entries) {
-        Key k{{e.name, e.id}, seen[{e.name, e.id}]++};
-        auto it = bHash.find(k);
-        if (it == bHash.end()) { d.sections.push_back(sectionDiff(SectionDiff::Kind::OnlyA, e.name, e.id, e.hash, 0)); continue; }
-        matched[k] = true;
-        if (it->second != e.hash) {
-            SectionDiff x = sectionDiff(SectionDiff::Kind::Changed, e.name, e.id, e.hash, it->second);
-            if (a.sections.captureValues && b.sections.captureValues) firstValueDiff(x, e, a.sections, *bEntry[k], b.sections);
-            d.sections.push_back(std::move(x));
-        }
-    }
-    for (auto& k : bOrder)
-        if (!matched.count(k)) d.sections.push_back(sectionDiff(SectionDiff::Kind::OnlyB, k.first.first, k.first.second, 0, bHash[k]));
     return d;
 }
 
 std::string formatDesyncDiff(const DesyncDiff& d, size_t limit) {
-    std::string s;
-    char line[256];
-    if (!d.comparable) s += "not comparable: " + d.problem + "\n";
-    if (d.sections.empty()) {
-        s += d.checksumsDiffer ? "checksums differ but no section does (state outside the sectioned pass)\n"
-                               : "no difference\n";
-        return s;
-    }
-    std::snprintf(line, sizeof line, "%zu section(s) differ (in hashing order):\n", d.sections.size());
-    s += line;
-    size_t shown = 0;
-    for (auto& x : d.sections) {
-        if (shown++ == limit) { s += "...\n"; break; }
-        const char* kind = x.kind == SectionDiff::Kind::Changed ? "changed" : x.kind == SectionDiff::Kind::OnlyA ? "only in A" : "only in B";
-        if (x.id) std::snprintf(line, sizeof line, "  %-9s %s #%llx\n", kind, x.name.c_str(), static_cast<unsigned long long>(x.id));
-        else std::snprintf(line, sizeof line, "  %-9s %s\n", kind, x.name.c_str());
-        s += line;
-        if (x.hasValue) {
-            const bool inA = x.valueIndex < x.valuesA, inB = x.valueIndex < x.valuesB;
-            std::snprintf(line, sizeof line, "            %s value %u: %s vs %s\n", x.label.empty() ? "-" : x.label.c_str(), x.valueIndex,
-                          inA ? formatHashValue(x.valueA).c_str() : "(none)", inB ? formatHashValue(x.valueB).c_str() : "(none)");
-            s += line;
-        }
-    }
-    return s;
+    // Only lend the requested prefix, including for user-built SectionDiff rows.
+    auto rows = std::span(d.sections);
+    auto line = [](void* p, int32_t i) noexcept {
+        const auto& x = (*static_cast<decltype(rows)*>(p))[size_t(i)];
+        return DesyncLine{given(x.valueA), given(x.valueB), x.id, int(x.kind), int32_t(x.valueIndex),
+                          int32_t(x.valuesA), int32_t(x.valuesB), x.hasValue};
+    };
+    auto name = [](void* p, int32_t i, bool label) noexcept {
+        const auto& x = (*static_cast<decltype(rows)*>(p))[size_t(i)];
+        return nemi::fledge::detail::given(label ? x.label : x.name);
+    };
+    const ThreadMemory memory;
+    return text(nemi_fdg_desync_format(d.comparable, nemi::fledge::detail::given(d.problem), d.checksumsDiffer,
+        int32_t(rows.size()), int32_t(std::min(rows.size(), limit)), {line, &rows}, {name, &rows}));
 }
 
 } // namespace nemi::net::lockstep

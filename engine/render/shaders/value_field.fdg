@@ -1,0 +1,68 @@
+// A value for each cell of a map (engine/view/game/GameFieldView.h), such as gas, danger or a zone, drawn over the ground in the
+// colours of a ramp. It can move like fire, water, a pulse or smoke.
+
+use colour
+use fog_of_war
+
+struct Field {
+	view_projection: mat4
+	world: vec4 // size of the map, how far over the ground, seconds
+	kind: vec4 // 0 still, 1 fire, 2 water, 3 pulse, 4 smoke; its speed, 1: colours of players, 1: hard cells
+	c0: vec4 // colours of the ramp
+	c1: vec4
+	c2: vec4
+	c3: vec4
+	stops: vec4 // where they are, 0..1
+	look: vec4 // soft edge, brightness, 1: adds light
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) place: vec3
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @slot(0) field: Field) -> Corner {
+	let place = at+vec3(0.0, field.world.z, 0.0)
+	return Corner { position: field.view_projection*vec4(place, 1.0), place: place }
+}
+
+fn between(a: vec4, b: vec4, from: float, to: float, n: float) -> vec4 { return mix(a, b, (n-from)/max(to-from, 0.0001)) }
+
+fn ramp(field: Field, n: float) -> vec4 {
+	let s = field.stops
+	if n<=s.x { return field.c0 }
+	if n<=s.y { return between(field.c0, field.c1, s.x, s.y, n) }
+	if n<=s.z { return between(field.c1, field.c2, s.y, s.z, n) }
+	if n<=s.w { return between(field.c2, field.c3, s.z, s.w, n) }
+	return field.c3
+}
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) field: Field, @slot(0) values: texture2d, @slot(0) values_sampler: sampler) -> vec4 {
+	let p = corner.place.xz
+	let value = sample(values, values_sampler, select(p, floor(p)+0.5, field.kind.w>0.5)/field.world.xy)
+	let v = value.a
+	if v<0.004 { discard() }
+	let kind = int(field.kind.x+0.5)
+	let t = field.world.w*field.kind.y
+	var n = v
+	var shimmer = 0.0
+	if kind==1 {
+		let flame = fog_of_war.noise(p*1.7+vec2(0.0, -t*1.3))*0.65+fog_of_war.noise(p*4.3+vec2(t*0.7, -t*2.4))*0.35
+		n = clamp(n*(0.6+0.8*flame), 0.0, 1.0)
+	} else if kind==2 {
+		let waves = fog_of_war.noise(p*1.3+vec2(t*0.35, t*0.2))+0.5*fog_of_war.noise(p*2.9-vec2(t*0.3, t*0.45))
+		shimmer = (waves/1.5-0.5)*0.22
+	} else if kind==3 {
+		n = n*(0.85+0.15*sin(t*2.5+p.x*0.21+p.y*0.17))
+	} else if kind==4 {
+		n = clamp(n*(0.55+0.9*fog_of_war.noise(p*0.8+vec2(t*0.25, t*0.1))), 0.0, 1.0)
+	}
+	let c = ramp(field, n)
+	let own = select(c.rgb, value.rgb*(0.55+0.6*n), field.kind.z>0.5)
+	let a = c.a*smoothstep(0.0, field.look.x, v)
+	if a<0.003 { discard() }
+	let shown = colour.shown(vec4(max(own+shimmer, vec3(0.0))*field.look.y, a))
+	return vec4(select(shown.rgb, shown.rgb*a, field.look.z>0.5), a)
+}

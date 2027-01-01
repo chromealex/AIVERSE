@@ -1,0 +1,361 @@
+// Herds and their bond with players (nemilib/mechanics/HerdsTaming.h): a leader that wanders around a home, members that keep near it, fright that takes
+// all of them, herds out of sight that only grow and shrink, and trust that food earns.
+use real
+
+// How they keep together: how far members may be, how near each other, how far the leader wanders, when it is there, how far they flee.
+const REACH = 5
+
+value struct HerdTimes {
+	fright, rest, born, died, day, most: long // ticks, ticks, millionths in a day, millionths, ticks, members
+}
+
+// A herd: id, species, leader, tick when fright ends, tick when it wanders on, how many out of sight, 1 for out of sight before, 1 for now, first
+// and end of its members in `members`. Its places: home, goal, what frightened it, x y z each.
+const HERD = 10
+const H_LEADER = 2
+const H_FRIGHT = 3
+const H_REST = 4
+const H_MANY = 5
+const H_WAS_FAR = 6
+const H_FAR = 7
+const H_FROM = 8
+const H_TO = 9
+const PLACES = 9
+
+struct Herds[T] {
+	herds, members: [long]
+	places: [T]
+}
+
+// What is known of the animals, rising by id: id, 1 for alive, 1 for alarmed. Where they are and what alarmed them, x y z each.
+const FACT = 3
+
+struct Facts[T] {
+	who: [long]
+	at: [T]
+}
+
+const PANICKED = 0
+const CALMED = 1
+const NEW_LEADER = 2
+const BORN = 3
+const DIED = 4
+
+struct _Steers[T] {
+	steers: [long] // animal, 1 for fleeing; memory of the caller for all members
+	ways: [T] // direction x y z and speed, the same
+	left: [int] // how many members each herd still has; they stand at the beginning of its part of `members`; the last is how many steers there are
+}
+
+fn _tell(events: [long], kind, herd, animal, value: long) {
+	push(events, kind)
+	push(events, herd)
+	push(events, animal)
+	push(events, value)
+}
+
+// The lowest 32 bits of FNV-1a over seed, tick, herd and salt.
+fn _fed(from: u64, v: long, bytes: int) -> u64 {
+	var h = from
+	let word = unchecked(u64(v))
+	for i in 0..bytes { h = (h^(word>>8*i&255))*1099511628211 }
+	return h
+}
+
+fn chance(seed, tick, herd, salt: long) -> long = long(_fed(_fed(_fed(_fed(14695981039346656037, seed, 8), tick, 4), herd, 8), salt, 4)&0xFFFFFFFF)
+
+fn _limited[T: real.Real](p: [T], a: int) -> bool {
+	let most = real.whole(p[a], 100000)
+	for i in a..a+3 { if !real.in_range(p[i], real.opposite(most), most) { return false } }
+	return true
+}
+
+fn _fact(who: [long], id: long) -> int {
+	var low = 0
+	var high = len(who)/FACT
+	if id>0&&id<=high&&who[FACT*int(id-1)]==id { return int(id-1) }
+	while low<high {
+		let middle = (low+high)/2
+		if who[FACT*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(who)/FACT&&who[FACT*low]==id ? low : -1
+}
+
+// Where the leader goes next: x and z from home.
+struct _Goal[T] {
+	x, z: T
+}
+
+fn _goal[T: real.Real](wide: T, seed, tick, herd: long) -> _Goal[T] {
+	let turn = real.from_steps(wide, chance(seed, tick, herd, 1)%65536)
+	let far = wide*real.from_steps(wide, chance(seed, tick, herd, 2)%65536)
+	return _Goal { x: real.cosine(turn)*far, z: real.sine(turn)*far }
+}
+
+// The same in place of the width: x and z.
+fn goal[T: real.Real](wide: [T], seed, tick, herd: long) {
+	let g = _goal(wide[0], seed, tick, herd)
+	wide[1] = g.z
+	wide[0] = g.x
+}
+
+fn sound[T: real.Real](reach: [T], p: HerdTimes) -> bool {
+	for r in reach { if !(real.whole(r, 0)<r) { return false } }
+	return p.day>0&&p.most>0&&p.born>=0&&p.died>=0
+}
+
+fn _far_away[T: real.Real](h: Herds[T], a, s: int, reach: [T], p: HerdTimes, seed, tick: long, events: [long]) {
+	let id = h.herds[a]
+	if h.herds[a+H_WAS_FAR]==0 { h.herds[a+H_MANY] = h.herds[a+H_TO]-h.herds[a+H_FROM] }
+	if tick%p.day==0 {
+		var born: long = 0
+		var died: long = 0
+		for i in 0..h.herds[a+H_MANY] {
+			let x = chance(seed, tick, id, 100+i)%1000000
+			if x<p.born { born += 1 } else if x>=1000000-p.died { died += 1 }
+		}
+		h.herds[a+H_MANY] = max(0, min(h.herds[a+H_MANY]+born-died, p.most))
+		if born>0 { _tell(events, BORN, id, 0, born) }
+		if died>0 { _tell(events, DIED, id, 0, died) }
+	}
+	if tick>=h.herds[a+H_REST] {
+		// home+(home+way-home)/8, with the roundings of these steps
+		let way = _goal(reach[2], seed, tick, id)
+		let eighth = real.ratio(reach[0], 1, 8)
+		let x = h.places[s]
+		let z = h.places[s+2]
+		h.places[s+2] = z+(z+way.z-z)*eighth
+		h.places[s] = x+(x+way.x-x)*eighth
+		h.herds[a+H_REST] = tick+p.rest*8&0xFFFFFFFF
+	}
+}
+
+fn _steer[T: real.Real](t: _Steers[T], animal: long, flees: bool, x, z, speed: T) {
+	let i = t.left[len(t.left)-1]
+	t.left[len(t.left)-1] = i+1
+	t.steers[2*i+1] = flees ? 1 : 0
+	t.steers[2*i] = animal
+	t.ways[4*i+3] = speed
+	t.ways[4*i+2] = z
+	t.ways[4*i+1] = real.whole(x, 0)
+	t.ways[4*i] = x
+}
+
+// One tick, in place. Gives the events: kind, herd, animal, how many. None, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](reach: [T], p: HerdTimes, h: Herds[T], facts: Facts[T], seed, tick: long, steers: [long], ways: [T], left: [int]) -> [long]? {
+	if !sound(reach, p) { return none }
+	for i in 0..len(facts.who)/FACT { if facts.who[FACT*i]<=0||i>0&&facts.who[FACT*i]==facts.who[FACT*(i-1)]||!_limited(facts.at, 6*i) { return none } }
+	let zero = real.whole(reach[0], 0)
+	let one = real.whole(reach[0], 1)
+	let near = reach[1]
+	let count = len(h.herds)/HERD
+	let events: [long] = []
+	let t = _Steers { steers, ways, left }
+	let quick = !(near<one) // below that the roundings count
+	let rows = array(len(h.members), 0)
+	for i in 0..count {
+		let a = HERD*i
+		let s = PLACES*i
+		let id = h.herds[a]
+		let from = int(h.herds[a+H_FROM])
+		if h.herds[a+H_FAR]!=0 {
+			t.left[i] = int(h.herds[a+H_TO])-from
+			_far_away(h, a, s, reach, p, seed, tick, events)
+			continue
+		}
+		var to = from
+		var leader = -1
+		for j in from..int(h.herds[a+H_TO]) {
+			let m = h.members[j]
+			let f = _fact(facts.who, m)
+			if f<0||facts.who[FACT*f+1]==0 {
+				_tell(events, DIED, id, m, 0)
+				continue
+			}
+			if m==h.herds[a+H_LEADER] { leader = to }
+			rows[to] = f
+			h.members[to] = m
+			to += 1
+		}
+		t.left[i] = to-from
+		if to==from {
+			h.herds[a+H_LEADER] = 0
+			continue
+		}
+		if leader<0 {
+			leader = from
+			h.herds[a+H_LEADER] = h.members[from]
+			_tell(events, NEW_LEADER, id, h.members[from], 0)
+		}
+		for j in from..to {
+			let f = rows[j]
+			if facts.who[FACT*f+2]==0 { continue }
+			if tick>=h.herds[a+H_FRIGHT] { _tell(events, PANICKED, id, h.members[j], 0) }
+			h.herds[a+H_FRIGHT] = tick+p.fright&0xFFFFFFFF
+			for k in 0..3 { h.places[s+6+k] = facts.at[6*f+3+k] }
+		}
+		let flees = tick<h.herds[a+H_FRIGHT]
+		if !flees&&h.herds[a+H_FRIGHT]!=0&&tick==h.herds[a+H_FRIGHT] { _tell(events, CALMED, id, 0, 0) }
+		let l = 6*rows[leader]
+		let lead_x = facts.at[l]
+		let lead_z = facts.at[l+2]
+		if !flees&&tick>=h.herds[a+H_REST] {
+			let dx = h.places[s+3]-lead_x
+			let dy = h.places[s+4]-facts.at[l+1]
+			let dz = h.places[s+5]-lead_z
+			if !(reach[3]<real.root(dx*dx+dy*dy+dz*dz)) {
+				let way = _goal(reach[2], seed, tick, id)
+				h.places[s+3] = h.places[s]+way.x
+				h.places[s+4] = h.places[s+1]
+				h.places[s+5] = h.places[s+2]+way.z
+				h.herds[a+H_REST] = tick+p.rest&0xFFFFFFFF
+			}
+		}
+		for j in from..to {
+			let at = 6*rows[j]
+			let x = facts.at[at]
+			let z = facts.at[at+2]
+			if flees {
+				let dx = x-h.places[s+6]
+				let dz = z-h.places[s+8]
+				let far = real.root(dx*dx+dz*dz)
+				if zero<far&&!(dx/far==zero&&dz/far==zero) { _steer(t, h.members[j], true, dx/far, dz/far, one) } else { _steer(t, h.members[j], true, one, zero, one) }
+			} else if j==leader {
+				if tick>=h.herds[a+H_REST] {
+					let dx = h.places[s+3]-x
+					let dz = h.places[s+5]-z
+					let far = real.root(dx*dx+dz*dz)
+					if zero<far { _steer(t, h.members[j], false, dx/far, dz/far, real.ratio(zero, 1, 2)) } else { _steer(t, h.members[j], false, zero, zero, real.ratio(zero, 1, 2)) }
+				} else { _steer(t, h.members[j], false, zero, zero, zero) }
+			} else {
+				let to_x = lead_x-x
+				let to_z = lead_z-z
+				let far = real.root(to_x*to_x+to_z*to_z)
+				let strays = reach[0]<far
+				var go_x = strays ? to_x/far : zero
+				var go_z = strays ? to_z/far : zero
+				for k in from..to {
+					if k==j { continue }
+					let o = 6*rows[k]
+					let dx = x-facts.at[o]
+					let dz = z-facts.at[o+2]
+					if quick&&(near<real.size(dx)||near<real.size(dz)) { continue }
+					let gap = real.root(dx*dx+dz*dz)
+					if !(gap<near) { continue }
+					let push_by = (near-gap)/near
+					if zero<gap {
+						go_x = go_x+dx/gap*push_by
+						go_z = go_z+dz/gap*push_by
+					} else { go_x = go_x+real.whole(zero, k<j ? 1 : -1)*push_by }
+				}
+				let size = real.root(go_x*go_x+go_z*go_z)
+				if one<size {
+					go_x = go_x/size
+					go_z = go_z/size
+				}
+				_steer(t, h.members[j], false, go_x, go_z, strays ? real.ratio(zero, 3, 5) : real.ratio(zero, 3, 10))
+			}
+		}
+	}
+	return events
+}
+
+// What a species thinks of food: species, the food that it prefers, trust for that and for other food, trust that a fright costs, trust lost in a day,
+// trust that tames it, ticks between meals. Rising by species.
+const TASTE = 8
+// A bond: animal, player, trust, owner, last meal, order, 1 for tamed. Rising by animal and player.
+const BOND = 7
+// A command: kind, animal, player, food, order; the species of the animal or 0.
+const WISH = 6
+
+const FEED = 0
+const SCARE = 1
+const ORDER = 2
+const FED = 5
+const SCARED = 6
+const TAMED = 7
+const NEW_ORDER = 8
+
+fn _taste(tastes: [long], species: long) -> int {
+	for i in 0..len(tastes)/TASTE { if tastes[TASTE*i]==species { return TASTE*i } }
+	return -1
+}
+
+fn _bond(bonds: [long], animal, player: long) -> int {
+	var low = 0
+	var high = len(bonds)/BOND
+	while low<high {
+		let middle = (low+high)/2
+		let a = bonds[BOND*middle]
+		if a<animal||a==animal&&bonds[BOND*middle+1]<player { low = middle+1 } else { high = middle }
+	}
+	let at = BOND*low
+	if at<len(bonds)&&bonds[at]==animal&&bonds[at+1]==player { return at }
+	for _ in 0..BOND { push(bonds, 0) }
+	var i = len(bonds)-1
+	while i>=at+BOND {
+		bonds[i] = bonds[i-BOND]
+		i -= 1
+	}
+	for j in 0..BOND { bonds[at+j] = 0 }
+	bonds[at+1] = player
+	bonds[at] = animal
+	return at
+}
+
+fn _tamed(bonds: [long], at: int) -> bool {
+	let animal = bonds[at]
+	var i = at
+	while i>=0&&bonds[i]==animal {
+		if bonds[i+6]!=0 { return true }
+		i -= BOND
+	}
+	i = at+BOND
+	while i<len(bonds)&&bonds[i]==animal {
+		if bonds[i+6]!=0 { return true }
+		i += BOND
+	}
+	return false
+}
+
+// What players do to animals, and at the end of a day the trust that wears off. Changes `bonds`; gives the events: kind, animal, player.
+fn tame(tastes, bonds, wishes: [long], tick: long, day_ends: bool) -> [long] {
+	let events: [long] = []
+	for i in 0..len(wishes)/WISH {
+		let w = WISH*i
+		let taste = _taste(tastes, wishes[w+5])
+		if taste<0 { continue }
+		let b = _bond(bonds, wishes[w+1], wishes[w+2])
+		let kind = wishes[w]
+		var told: long = -1
+		if kind==FEED {
+			if bonds[b+4]!=0&&(tick-bonds[b+4]&0xFFFFFFFF)<tastes[taste+7] { continue }
+			bonds[b+4] = tick
+			bonds[b+2] = min(tastes[taste+6]*2, bonds[b+2]+(wishes[w+3]==tastes[taste+1] ? tastes[taste+2] : tastes[taste+3]))
+			told = FED
+		} else if kind==SCARE {
+			bonds[b+2] = max(0, bonds[b+2]-tastes[taste+4])
+			told = SCARED
+		} else if kind==ORDER&&bonds[b+6]!=0&&wishes[w+4]<=2 {
+			bonds[b+5] = wishes[w+4]
+			told = NEW_ORDER
+		}
+		if told<0 { continue }
+		push(events, told)
+		push(events, wishes[w+1])
+		push(events, wishes[w+2])
+		if kind==FEED&&bonds[b+2]>=tastes[taste+6]&&!_tamed(bonds, b) {
+			bonds[b+6] = 1
+			bonds[b+3] = wishes[w+2]
+			push(events, TAMED)
+			push(events, wishes[w+1])
+			push(events, wishes[w+2])
+		}
+	}
+	if day_ends {
+		var wears: long = 0
+		for i in 0..len(tastes)/TASTE { wears = max(wears, tastes[TASTE*i+5]) }
+		for i in 0..len(bonds)/BOND { if bonds[BOND*i+6]==0 { bonds[BOND*i+2] = max(0, bonds[BOND*i+2]-wears) } }
+	}
+	return events
+}

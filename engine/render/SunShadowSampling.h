@@ -1,12 +1,12 @@
-// Exact CPU oracle and frame-qualified ABI for the render-generated
-// sun-shadow atlas. No resource ownership, no shader activation policy.
+// Exact CPU oracle (engine/fledge/sun_shadow.fdg) and frame-qualified ABI for the
+// render-generated sun-shadow atlas. No resource ownership, no shader activation policy.
 #pragma once
 #include "SunShadowProjection.h"
 #include "SunShadowDepthAtlas.h"
 #include <array>
-#include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <utility>
 
 namespace nemi::render {
@@ -72,17 +72,7 @@ inline SunVsmPhysicalTexel sunVsmPhysicalAddress(const SunVsmDepthBinding& b,
     if(!r.w)return {};
     return {r.x+a.x,b.renderTargetFlipY?r.y+127-a.y:b.layout.height()-128-r.y+a.y};
 }
-inline float2 sunVsmReceiverGradient(const SunVsmProjection& p,float3 normal){
-    const float range=p.maxLightZ-p.minLightZ;
-    if(!p.valid()||!sunVsmFinitePoint(normal)||!std::isfinite(range)||range<=0)return {};
-    const float nz=dot(normal,p.towardsSun);
-    if(std::abs(nz)<1.e-7f)return {};
-    float2 g{dot(normal,p.right)/nz/range,dot(normal,p.up)/nz/range};
-    const float slope=std::sqrt(g.x*g.x+g.y*g.y),limit=float(kSunVsmSlopeMetresPerMetre)/range;
-    if(!std::isfinite(slope))return {};
-    if(slope>limit){g.x*=limit/slope;g.y*=limit/slope;}
-    return g;
-}
+float2 sunVsmReceiverGradient(const SunVsmProjection& p,float3 normal);
 // CPU reference of the split-layer union. Never multiply filtered
 // visibilities: both domains must be complete at EACH positive-weight tap.
 template<class StaticFetch,class DynamicFetch>
@@ -104,53 +94,9 @@ struct SunVsmFilterResult {
 // Fetch callback sees a virtual address (including the signed page) and
 // returns actual normalized stored depth or false for missing/invalid data.
 // A filter never averages missing taps as lit or mixes unrelated levels.
-template<class Fetch>
+using SunVsmFetch=std::function<bool(const SunVsmTexelAddress&,float&)>;
 SunVsmFilterResult sunVsmFilterLevel(const SunVsmFrame& f,int level,double x,double y,
-        double depth,float2 gradient,Fetch&& fetch) {
-    const double texel=sunVsmTexel(level);
-    if(texel<=0||!f.valid()||!std::isfinite(x)||!std::isfinite(y)||
-       !std::isfinite(depth)||depth<0||depth>1||
-       !std::isfinite(gradient.x)||!std::isfinite(gradient.y))return {};
-    if(!f.pageAt(x,y,level,1).valid())return {};
-    const double cx=x/texel-.5,cy=y/texel-.5;
-    const auto ix=int64_t(std::floor(cx)),iy=int64_t(std::floor(cy));
-    double sum=0,weight=0;
-    for(int j=-1;j<=2;++j)for(int i=-1;i<=2;++i){
-        const int64_t tx=ix+i,ty=iy+j;
-        const double wx=std::max(0.0,2-std::abs(double(tx)-cx)),
-                     wy=std::max(0.0,2-std::abs(double(ty)-cy)),w=wx*wy;
-        if(w<=0)continue;
-        const auto a=sunVsmAddressTexel(f,level,tx,ty);
-        float stored=0;
-        if(!a.valid()||!fetch(a,stored)||!std::isfinite(stored)||stored<0||stored>1)return {};
-        const double compare=depth+texel*(gradient.x*(double(tx)-cx)+gradient.y*(double(ty)-cy));
-        sum+=(compare<=stored?1.0:0.0)*w;weight+=w;
-    }
-    return weight>0?SunVsmFilterResult{level,float(sum/weight)}:SunVsmFilterResult{};
-}
-template<class Fetch>
+        double depth,float2 gradient,const SunVsmFetch& fetch);
 SunVsmFilterResult sunVsmSample(const SunVsmDepthBinding& b,const SunVsmProjection& p,
-        float3 world,float3 normal,double eyeDistance,double footprint,float normalBiasTexels,Fetch&& fetch){
-    if(!b.valid()||!p.valid()||p.spaceRevision!=b.frame.spaceRevision||
-       !sunVsmFinitePoint(world)||!sunVsmFinitePoint(normal)||
-       !std::isfinite(normalBiasTexels)||normalBiasTexels<0||normalBiasTexels>4)return {};
-    const float nlen=length(normal);
-    if(!std::isfinite(nlen)||nlen<1e-7f)return {};
-    normal=normal*(1.f/nlen);
-    const auto q=p.project(world);
-    if(q.z<p.minLightZ||q.z>p.maxLightZ)return {};
-    const auto selected=sunVsmSelect(b.frame,q.x,q.y,eyeDistance,footprint);
-    if(!selected.page.valid())return {};
-    const float2 gradient=sunVsmReceiverGradient(p,normal);
-    const float range=p.maxLightZ-p.minLightZ;
-    for(int l=selected.page.level;l<kSunVsmLevels&&l<selected.page.level+kSunVsmMaxFallbackLevels;++l){
-        const float texel=float(sunVsmTexel(l));
-        const float k=1.f-std::clamp(dot(normal,p.towardsSun),0.f,1.f);
-        const auto adjusted=p.project(world+normal*(texel*normalBiasTexels*(.35f+k)));
-        const double depth=(p.maxLightZ-adjusted.z)/range-.25*texel/range;
-        auto r=sunVsmFilterLevel(b.frame,l,adjusted.x,adjusted.y,depth,gradient,fetch);
-        if(r.valid())return r;
-    }
-    return {};
-}
+        float3 world,float3 normal,double eyeDistance,double footprint,float normalBiasTexels,const SunVsmFetch& fetch);
 } // namespace nemi::render

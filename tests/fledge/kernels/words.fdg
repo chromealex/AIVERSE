@@ -1,0 +1,32 @@
+// What the tests of kernels share: numbers as the kernels take them, the dice of the fixtures in tests/render, digests.
+use navigation/crowd
+
+// x' = x*1664525+1013904223, the upper 24 bits: `Dice` of tests/render/kernel_digest.h.
+struct Dice { x: long }
+
+fn roll(d: Dice, below: int) -> int {
+	d.x = (d.x*1664525+1013904223)&0xffffffff
+	return int(d.x>>8)%below
+}
+
+fn _high(v: int) -> u32 { return v<0 ? u32(4294967295) : u32(0) }
+
+// Numbers in 65536ths.
+fn one(v: int) -> uvec4 = uvec4(u32(v), _high(v), 0, 0)
+fn pair(a, b: int) -> uvec4 = uvec4(u32(a), _high(a), u32(b), _high(b))
+fn number(low, high: u32) -> f64 = (f64(low)+(high>0 ? -4294967296.0 : 0.0))/65536.0
+fn place(w: uvec4) -> crowd.Vec = crowd.vec(number(w.x, w.y), number(w.z, w.w))
+
+fn add(h: long, w: u32) -> long = (h*1000003+long(w))%1099511627689
+
+fn digest(from: long, words: [uvec4]) -> long {
+	var h = from
+	for w in words { h = add(add(add(add(h, w.x), w.y), w.z), w.w) }
+	return h
+}
+
+fn digest_numbers(from: long, words: [u32]) -> long {
+	var h = from
+	for w in words { h = add(h, w) }
+	return h
+}

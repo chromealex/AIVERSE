@@ -1,7 +1,7 @@
 // Native side of the browser participant interop test (docs/collab.md, C10; driven by
 // apps/studio-web/tests/collabWebInterop.test.mjs). Hosts a COLLAB session on loopback (directly or through
 // an in-process room relay) with one native participant, and answers line commands on stdin:
-//   seal <keyhex> <noncehex> <adhex> <plainhex>  -> "sealed <hex>"      (Monocypher crypto_aead_lock)
+//   seal <keyhex> <noncehex> <adhex> <plainhex>  -> "sealed <hex>"      (engine/net/Crypto.h aeadSeal)
 //   doc                                         -> "doc <host document JSON>"
 //   native <label> <ops JSON array>             -> native participant edits; "ok"
 //   nativedoc                                   -> "nativedoc <native participant's document JSON>"
@@ -101,15 +101,10 @@ int main(int argc, char** argv) {
             say("nativedoc " + native.document().dump(-1));
         } else if (verb == "native") {
             const size_t s2 = rest.find(' ');
-            std::vector<Op> ops;
-            const Json list = Json::parse(rest.substr(s2 + 1));
-            for (const auto& o : list.items()) { Op op; if (decodeOp(o, op)) ops.push_back(op); }
-            nativeLink.send(native.edit(ops, rest.substr(0, s2)));
+            nativeLink.send(native.edit(Json::parse(rest.substr(s2 + 1)), rest.substr(0, s2)));
             say("ok");
         } else if (verb == "peers") {
-            Json arr = Json::array();
-            for (const auto& [id, p] : server.host().participants()) arr.push(encodePresence(p));
-            say("peers " + arr.dump(-1));
+            say("peers " + server.host().participants().dump(-1));
         } else {
             say("error unknown command");
         }

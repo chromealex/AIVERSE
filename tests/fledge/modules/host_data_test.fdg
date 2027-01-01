@@ -1,0 +1,161 @@
+use game/archive
+use game/command
+use game/components
+use game/game_core as core
+use game/game_data as defs
+use game/headless_actor as actors
+use game/headless_hosts as hosts
+use game/match_chat as chat
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/prompts
+use game_data as data
+use json_tree as tree
+use map_fields
+use rules_data
+
+fn _wish() -> setup.Wish = setup.Wish {
+	rules:@"{""types"":{""pawn"":{""hp"":40}},""prompts"":true}",
+	map_:@"{""size"":[9,8],""players"":[{""team"":1},{""team"":2}]}",
+	seed:7,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+}
+
+fn _probe(w:setup.Wish) -> hosts.Started! = hosts.Started {
+	run:run.new_run(w.seed,w.rate,w.delay,true,w.role),actor:none,generated:"probe"
+}
+fn _unexpected(w:setup.Wish) -> hosts.Started! { fail("unexpected factory") }
+fn _read(name:str) -> str! { fail("unexpected asset request") }
+
+test "host data optional host priorities replacement and independent instances" {
+	let w = _wish()
+	let r = hosts.registry(false,false)
+	let empty = data.new_object()
+	let space = data.parse(@"{""colliders"":[],""spawns"":[]}")?
+	let voxel = data.parse(@"{""voxelGame"":{}}")?
+	assert hosts.make(r,w,empty,empty,_read)?.found==none
+	if let _ = hosts.make(r,w,voxel,space,_read) { assert false }
+	else why { assert contains(why,"actor-systems") }
+	if let _ = hosts.make(r,w,voxel,empty,_read) { assert false }
+	else why { assert contains(why,"voxel-systems") }
+	hosts.register(r,hosts.Kind {name:"skip",wants:none,create:_unexpected})
+	hosts.register(r,hosts.Kind {name:"absent",wants:(a,b)=>true,create:none})
+	hosts.register(r,hosts.Kind {name:"probe",wants:(a,b)=>true,create:_unexpected})
+	hosts.register(r,hosts.Kind {name:"later",wants:(a,b)=>true,create:_unexpected})
+	hosts.register(r,hosts.Kind {name:"probe",wants:(a,b)=>true,create:_probe})
+	assert join(hosts.names(r),",")=="voxelGame,skip,absent,probe,later"
+	let a = pairs.the(hosts.make(r,w,empty,empty,_read)?.found)
+	let b = pairs.the(hosts.make(r,w,empty,empty,_read)?.found)
+	a.run.g.tick = 10
+	assert b.run.g.tick==0&&a.generated=="probe"
+	if let _ = hosts.host(a) { assert false } else why { assert contains(why,"world-space") }
+	assert actors.match_tick_rate(false,"{}",space)?==20
+	assert actors.match_tick_rate(true,"{}",empty)?==20
+}
+
+test "host data real actor takes precedence over registered systems" {
+	let w = _wish()
+	w.rules = @"{""voxelGame"":{},""actor"":{""tickRate"":30,""worldLimit"":900,""mode"":""deathmatch"",""weapons"":[{""damage"":10,""range"":60}]}}"
+	w.map_ = @"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[0,0.01,0],[10,0.01,0]],""colliders"":[{""id"":1,""min"":[-900,-2,-900],""max"":[900,0,900]}]}"
+	let m = data.parse(w.map_)?
+	assert actors.match_tick_rate(true,w.rules,m)?==30
+	if let _ = hosts.make(hosts.registry(true,false),w,data.parse(w.rules)?,m,_read) { assert false }
+	else why { assert contains(why,"actor.tickRate differs") }
+	w.rate = 30
+	let a = pairs.the(hosts.make(hosts.registry(true,false),w,data.parse(w.rules)?,m,_read)?.found)
+	assert hosts.host(a)?.g.tick_rate==30
+}
+
+test "host data chat little endian negative words UTF-8 limits and malformed payloads" {
+	let ascii = chat.chat_command("abcdefgh!")
+	assert ascii.type_==components.CMD_CHAT&&ascii.param==9&&ascii.args_[0]==0x6867666564636261&&ascii.args_[1]==33
+	ascii.args_[1] = -223
+	assert chat.chat_text(ascii)=="abcdefgh!"
+	push(ascii.args_,0)
+	assert chat.chat_text(ascii)==""
+	let text = join(array(32,"😀Пр"),"")
+	let c = chat.chat_command(text)
+	assert c.param==256&&len(c.args_)==32&&c.args_[0]<0&&chat.chat_text(c)==text
+	for bad in [text+"x","","  ","a\nb",chr(127)] {
+		let cmd = chat.chat_command(bad)
+		assert cmd.type_==components.CMD_CHAT&&cmd.param==0&&len(cmd.args_)==0
+	}
+	let invalid:[[long]] = [[2,0x80c0],[3,0x80a0ed],[4,0x808090f4],[1,0xc3],[2,0x20c3],[3,0x8080e0],[4,0x808080f0]]
+	for pair in invalid {
+		ascii.param = pair[0]
+		ascii.args_ = [long(pair[1])]
+		assert chat.chat_text(ascii)==""
+	}
+	let m = setup.begin(_wish())?
+	c.player = 1
+	core.apply_command(m.g,c)
+	let ev = m.g.events[len(m.g.events)-1]
+	assert ev.type_==components.EV_CHAT&&pairs.the(ev.message).text==text
+}
+
+test "host data prompts copy menu values and reject mismatched side and pick counts" {
+	let m = setup.begin(_wish())?
+	let g = m.g
+	let p = prompts.Prompt {id:"choose",title:"",lines:array(8,"a"),options:array(9,"b")}
+	assert prompts.show_prompt(g,1,p)
+	p.id = "changed"
+	p.lines[0] = "changed"
+	p.options[0] = "changed"
+	let held = pairs.the(prompts.prompt_of(g,1))
+	assert held.id=="choose"&&held.lines[0]=="a"&&held.options[0]=="b"
+	assert !prompts.show_prompt(g,0,p)&&!prompts.show_prompt(g,3,p)
+	p.id = "a:b"
+	assert !prompts.show_prompt(g,1,p)
+	p.id = "ok"
+	push(p.options,"ten")
+	assert !prompts.show_prompt(g,1,p)
+	prompts.close_prompt(g,1)
+	let a = archive.writer()
+	prompts.io_prompts(g,a)
+	assert len(a.data)==4+3*16+4
+	a.data[0] = 2
+	let wrong = archive.reader(a.data)
+	prompts.io_prompts(g,wrong)
+	assert !wrong.ok
+	a.data[0] = 3
+	a.data[len(a.data)-1] = 1
+	let many = archive.reader(a.data)
+	prompts.io_prompts(g,many)
+	assert !many.ok
+}
+
+test "host data field views use the correct document and keep native units" {
+	let w = _wish()
+	w.rules = @"{""actor"":{""motor"":{""radius"":0.5}},""types"":{""pawn"":{""hp"":40}},""fields"":{""heat"":{""resolution"":4,""view"":{""name"":""rules""}},""cold"":{""type"":""fixed"",""view"":{""name"":""old""}}}}"
+	w.map_ = @"{""size"":[9,8],""players"":[{""team"":1},{""team"":2}],""gridFields"":{""heat"":{""values"":""1*4 0 1""},""cold"":{""view"":{""name"":""map""}}}}"
+	let m = setup.begin(w)?
+	let r = core.rules(m.g)
+	let fs = pairs.the(pairs.the(m.g.grid_fields_config).data).defs
+	assert tree.text_of(fs[0].view.tree,"name","")=="rules"&&tree.text_of(fs[1].view.tree,"name","")=="map"
+	assert tree.text_of(r.grid_fields[1].view.tree,"name","")=="old"
+	let f = pairs.the(m.g.grid_field_store).fields[0]
+	assert f.w==3&&f.h==2&&map_fields.text_of(f.v)=="1*4 0 1"
+	assert outside.grid_field_data_raw(fs[0],num.ratio(-3,2)) == -2
+	assert outside.grid_field_data_raw(fs[1],num.ratio(-3,2)) == -98304
+	assert outside.grid_field_data_to_fixed(fs[1],98304)==num.ratio(3,2)
+	let k = rules_data.new_field_kernel_def(num.one())
+	assert k.period==5&&k.units_per_height==65536&&k.fuel.field== -1&&k.fuel.field_min==1
+	let e = rules_data.new_field_effect_def(num.one())
+	assert e.period==10&&e.mul==num.one()&&e.height==num.of(2)&&e.units&&e.structures
+	assert defs.find_type(r,"character")==1&&r.types[1].radius==num.ratio(1,2)
+	assert defs.find_resource(r,"absent")== -1&&defs.tag_mask(r,"absent")==0&&defs.damage_mult(r,255,255)==num.one()
+}
+
+test "host data rules errors use native precedence and unknown stats default to damage" {
+	let bad = defs.parse_stat("unknown")
+	assert !bad.known&&bad.value==defs.Stat.Damage
+	assert defs.parse_stat("hp").known&&defs.parse_stat("hp").value==defs.Stat.MaxHp
+	let aliases = data.parse(@"{""topDown"":1,""directControl"":{},""encounters"":false}")?
+	if let _ = setup.rules_of(aliases) { assert false }
+	else why { assert why=="topDown and directControl: keep one of them" }
+	let both = data.parse(@"{""types"":{""p"":{}},""progression"":1,""raid"":1}")?
+	if let _ = setup.rules_of(both) { assert false }
+	else why { assert contains(why,"progression") }
+}

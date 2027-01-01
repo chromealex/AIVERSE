@@ -1,0 +1,107 @@
+use game_data as data
+use game/headless_project as project
+use game/headless_replay
+use game/match_run
+use game/pairs
+use headless_options as cli
+
+fn _read(files: {str: str}) -> fn(str) -> str! = name => has(files, name) ? files[name] : fail("missing "+name)
+
+fn _files() -> {str: str} {
+	let rows = join(array(12, "\"............\""), ",")
+	return {
+		"p/game.json": "{\"maps\":[{\"file\":\"maps/a.json\"}]}",
+		"p/rules.json": "{\"include\":\"base.json\"}",
+		"p/base.json": "{\"types\":{\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}",
+		"p/maps/a.json": "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"name\":\"Ann\"},{\"controller\":\"empty\"}],\"entities\":[{\"type\":\"scout\",\"pos\":[3,3],\"owner\":1}]}"
+	}
+}
+
+test "headless project: default paths, composed rules and replay header" {
+	let files = _files()
+	let read = _read(files)
+	let a = cli.parse(["--project", "p", "--seed", "37"], "default")?
+	let p = project.open(a, read)?
+	assert p.module=="game"&&p.rules_path=="p/rules.json"&&p.map_path=="p/maps/a.json"
+	let r = p.run
+	assert r.ready&&r.seed==37&&r.g.tick==0&&r.g.tick_rate==20&&r.delay==2&&r.record&&len(r.g.unit.owner)==1
+	let rep = headless_replay.recording(r, "test", p.module, p.rules_path, p.map_path, read)
+	remove(files, "p/game.json")
+	let restored = project.restore(rep, read)?
+	assert restored.g.tick==0&&restored.role==match_run.Role.Replay&&match_run.checksum(r)==match_run.checksum(restored)
+	rep.tick_rate = 25
+	rep.delay = 3
+	rep.seed = 9
+	let changed = project.restore(rep, read)?
+	assert changed.g.tick_rate==25&&changed.delay==3&&changed.seed==9
+}
+
+test "headless project: explicit map, custom rules and flow override" {
+	let files = _files()
+	files["p/game.json"] = "{\"rules\":\"cfg/game.json\"}"
+	files["p/cfg/game.json"] = files["p/base.json"]
+	let a = cli.parse(["--map", "maps/a.json", "--bench-flow", "on", "--planet-hpa", "off"], "p")?
+	let p = project.open(a, _read(files))?
+	assert p.rules_path=="p/cfg/game.json"&&pairs.the(p.run.g.core.rules).movement.flow.min_group==2
+	assert pairs.the(p.run.g.state).grid.sphere_hpa_min_cells==1<<30
+}
+
+test "headless project: refuse missing scripts, unknown modules and generated output" {
+	let files = _files()
+	let a = cli.usual("p")
+	files["p/rules.json"] = "{\"scripts\":[\"rules.lua\"]}"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e=="headless: the project needs compiled rule scripts" }
+	files["p/game.json"] = "{\"module\":\"bad\",\"maps\":[{\"file\":\"maps/a.json\"}]}"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e=="unknown module bad" }
+	a.generate = "isles"
+	if let _ = project.open(a, _read(files)) { assert false } else e { assert e!="" }
+}
+
+test "headless project: planet path override reaches replay and explicit CLI wins" {
+	let read = _read(_files())
+	assert cli.parse_with_hpa([],"p","")?.planet_hpa == -1
+	assert cli.parse_with_hpa([],"p","off")?.planet_hpa==1
+	let a = cli.parse_with_hpa([],"p","0suffix")?
+	let p = project.open(a,read)?
+	let rep = headless_replay.recording(p.run,"test",p.module,p.rules_path,p.map_path,read)
+	let r = project.restore_configured(rep,read,0,a.planet_hpa)?
+	assert pairs.the(p.run.g.state).grid.sphere_hpa_min_cells==1<<30
+	assert pairs.the(r.g.state).grid.sphere_hpa_min_cells==1<<30
+	let b = cli.parse_with_hpa(["--planet-hpa","on"],"p","0")?
+	let on = project.restore_configured(rep,read,0,b.planet_hpa)?
+	assert pairs.the(on.g.state).grid.sphere_hpa_min_cells==0
+}
+
+test "headless project: vision diagnostics survive host dispatch only" {
+	let read = _read(_files())
+	let a = cli.usual("p")
+	a.vision_debug = 2
+	let p = project.open(a,read)?
+	let rep = headless_replay.recording(p.run,"test",p.module,p.rules_path,p.map_path,read)
+	assert p.run.g.core.vision_debug==2
+	assert project.restore_diagnostic(rep,read,0,-1,1)?.g.core.vision_debug==1
+	assert project.restore(rep,read)?.g.core.vision_debug==0
+}
+
+test "prepared grid setup uses host selection documents and validates their map overrides" {
+	let read = _read(_files())
+	let a = cli.parse(["--seed","37"],"p")?
+	let w = project.prepare(a,read)?.wish
+	let expected = project.start(w,read)?
+	let map_ = data.parse(w.map_)?
+	let rules = data.parse(w.rules)?
+	// A second pass over either original text would now fail.
+	w.map_ = "{"
+	w.rules = "["
+	let loaded = project._from_nodes(w,map_,rules,read)?.run
+	assert len(loaded.g.unit.owner)==1
+	assert match_run.checksum(loaded)==match_run.checksum(expected)
+	for _ in 0..10 {
+		assert match_run.step(loaded)&&match_run.step(expected)
+		assert match_run.checksum(loaded)==match_run.checksum(expected)
+	}
+	data.put(map_,"rules",data.parse(@"{""types"":{}}")?)
+	if let _ = project._from_nodes(w,map_,rules,read) { assert false } else why {
+		assert starts_with(why,"map rules.types: this block cannot be overridden")
+	}
+}

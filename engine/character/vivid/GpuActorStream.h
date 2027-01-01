@@ -58,9 +58,7 @@ public:
     // GpuActorRetirementQueue completion-token path.
     bool shutdownAfterIdle();
     bool ready() const noexcept {
-        return device_ && shared_ && shared_->ready() &&
-               weightsBuffer_.valid() && morphOutput_.valid() &&
-               packedOutput_.valid();
+        return device_ && shared_;
     }
     std::size_t vertexCount() const noexcept {
         return shared_ ? shared_->vertexCount() : 0;
@@ -68,8 +66,8 @@ public:
     std::size_t targetCount() const noexcept {
         return shared_ ? shared_->targetCount() : 0;
     }
-    std::uint64_t dispatchedFrame() const noexcept { return lastCompletedFrame_; }
-    gfx::BufferHandle vertexBuffer() const noexcept { return packedOutput_; }
+    std::uint64_t dispatchedFrame() const noexcept { return card_.at(FaceCard::Done); }
+    gfx::BufferHandle vertexBuffer() const noexcept { return card_.buffer(FaceCard::Out); }
     const GpuMorphSharedAsset* sharedAsset() const noexcept { return shared_.get(); }
     const std::string& lastError() const noexcept { return error_; }
 
@@ -83,18 +81,16 @@ private:
     gfx::Device* device_ = nullptr;
     const render::Model* model_ = nullptr;
     std::shared_ptr<GpuMorphSharedAsset> shared_;
-    gfx::BufferHandle weightsBuffer_{}, morphOutput_{}, packedOutput_{};
+    FaceCard card_;
     std::vector<float> weights_;
     // Optional bounded exact snapshot of successful GPU inputs, not a hash.
     std::vector<float> shadowPublishedWeights_;
-    std::uint64_t shadowContentRevision_=0;
-    bool shadowPublishedNormalize_=false;
-    std::uint64_t lastAttemptedFrame_ = 0;
-    std::uint64_t lastCompletedFrame_ = 0; // both compute dispatches encoded
-    std::uint64_t lastEncodedFence_ = 0;
     // Optional VSM provenance belongs to this exact actor publication.
     std::uint64_t shadowSourceGeneration_=0,shadowGeometryRevision_=0;
     float shadowLocalOffset_=0;
+    // The joints that hold the skin, each one once, and from where they rest.
+    std::vector<int> shadowJoints_;
+    std::vector<render::mat4> shadowRests_;
     bool shadowEnvelopeReady_=false,shadowHasSkin_=false;
     std::string error_;
 };

@@ -1,0 +1,225 @@
+// What damage and weight do to a building of chunks (engine/destruction/Load.h). All of it is whole numbers.
+use wide
+
+struct Params {
+	info: uvec4 // chunks, requests or 1 if there are heights, layer, where the neighbours start in `graph`
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// How far a is outside of low..high.
+fn outside(a, low, high: int) -> u32 {
+	if a<low { return u32(low-a) }
+	if a>high { return u32(a-high) }
+	return u32(0)
+}
+
+fn bits_above_16(a: u32) -> u32 {
+	var k = u32(0)
+	while (a>>k)>=65536 { k += 1 }
+	return k
+}
+
+// chunks: {low corner, armour}, {high corner, 1 if it can break}. requests: {place, radius}, {amount}. The amount gets less with the
+// square of the distance.
+@compute(64)
+fn damage(@builtin(global_invocation_id) id: uvec3, chunks, requests: [ivec4], hits: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = chunks[i*2]
+	let high = chunks[i*2+1]
+	var total = u32(0)
+	for r in 0..int(params.info.y) {
+		if high.w!=1 { break }
+		let at = requests[r*2]
+		let amount = u32(requests[r*2+1].x)
+		let radius = u32(at.w)
+		let d = uvec3(outside(at.x, low.x, high.x), outside(at.y, low.y, high.y), outside(at.z, low.z, high.z))
+		if d.x>=radius||d.y>=radius||d.z>=radius { continue }
+		let r2 = radius*radius
+		let d2 = d.x*d.x+d.y*d.y+d.z*d.z
+		if d2>=r2 { continue }
+		let k = bits_above_16(r2)
+		let part = min(u32(65535), ((r2-d2)>>k)*65535/(r2>>k))
+		let raw = (amount>>16)*part+(((amount&65535)*part)>>16)
+		let hit = raw-min(raw, u32(low.w))
+		total = total+min(hit, none()-total)
+	}
+	hits[i] = total
+}
+
+// mass: the highest bit is set for a chunk that stands on the ground.
+@compute(64)
+fn begin(@builtin(global_invocation_id) id: uvec3, mass, layer, below, load: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	layer[i] = select(none(), u32(0), (mass[i]>>31)!=0)
+	below[i] = none()
+	load[i] = mass[i]&2147483647
+}
+
+// graph: where the neighbours of each chunk start, one more place for the end, the neighbours, then the heights, then the boxes.
+fn heights_at(graph: [u32], params: Params) -> u32 { return params.info.w+graph[params.info.x] }
+
+// One layer more: chunks beside one of the last layer. With heights a chunk stands only on lower ones, in the layer after the last of
+// them.
+@compute(64)
+fn next_layer(@builtin(global_invocation_id) id: uvec3, graph, layer, below, counter: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let now = params.info.z
+	let own = layer[i]
+	let by_height = params.info.y!=0
+	if by_height {
+		if own==0||own!=none()&&own>now { return }
+	} else if own!=none() {
+		return
+	}
+	let heights = heights_at(graph, params)
+	for k in int(graph[i])..int(graph[i+1]) {
+		let j = graph[params.info.w+u32(k)]
+		if by_height {
+			// One that got into the next layer in this pass was in this one before.
+			if graph[heights+j]>=graph[heights+i]||layer[j]==none()||layer[j]<now { continue }
+		} else {
+			if layer[j]!=now { continue }
+			below[i] = j
+		}
+		layer[i] = now+1
+		if own==none() { atomic_add(counter[0], 1) }
+		return
+	}
+}
+
+fn stands_on(graph, layer: [u32], heights, i, j: u32) -> bool { return graph[heights+j]<graph[heights+i]&&layer[j]!=none() }
+
+// With heights: the first chunk that this one stands on.
+@compute(64)
+fn find_below(@builtin(global_invocation_id) id: uvec3, graph, layer, below: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	if layer[i]==0||layer[i]==none() { return }
+	let heights = heights_at(graph, params)
+	for k in int(graph[i])..int(graph[i+1]) {
+		let j = graph[params.info.w+u32(k)]
+		if stands_on(graph, layer, heights, i, j) {
+			below[i] = j
+			return
+		}
+	}
+}
+
+// From the last layer on: a chunk gives its load to the one below.
+@compute(64)
+fn pass_down(@builtin(global_invocation_id) id: uvec3, layer, below, load: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	if layer[i]!=params.info.z { return }
+	atomic_add(load[below[i]], atomic_get(load[i]))
+}
+
+fn carries(graph, layer: [u32], params: Params, heights, i, j: u32) -> bool {
+	if params.info.y!=0 { return stands_on(graph, layer, heights, i, j) }
+	return layer[j]+1==params.info.z
+}
+
+// Or to all below in equal parts, the rest to the first.
+@compute(64)
+fn share_down(@builtin(global_invocation_id) id: uvec3, graph, layer, load: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	if layer[i]!=params.info.z { return }
+	let heights = heights_at(graph, params)
+	// Read the ends once: llvmpipe loses parts if both loops read them.
+	let first = int(graph[i])
+	let end = int(graph[i+1])
+	var count = u32(0)
+	for k in first..end {
+		if carries(graph, layer, params, heights, i, graph[params.info.w+u32(k)]) { count += 1 }
+	}
+	let own = atomic_get(load[i])
+	let part = own/count
+	var rest = own%count
+	for k in first..end {
+		let j = graph[params.info.w+u32(k)]
+		if carries(graph, layer, params, heights, i, j) {
+			atomic_add(load[j], part+rest)
+			rest = 0
+		}
+	}
+}
+
+// 4096 times the cosine of k/16 of a turn.
+fn cosine(k: int) -> int {
+	let from_top = min(k&15, 16-(k&15))
+	let q = min(from_top, 8-from_top)
+	var c = 4096
+	if q==1 { c = 3784 } else if q==2 { c = 2896 } else if q==3 { c = 1567 } else if q==4 { c = 0 }
+	return select(c, -c, from_top>4)
+}
+
+// How much a chunk bends: where the middle of what stands on it is outside of what it stands on. Its boxes are {low, high} after the
+// heights.
+@compute(64)
+fn bending(@builtin(global_invocation_id) id: uvec3, graph, layer, load, bend: [u32], params: Params) {
+	let i = id.x
+	let count = params.info.x
+	if i>=count { return }
+	let base = params.info.w
+	let heights = heights_at(graph, params)
+	let boxes = heights+count
+	let own = load[i]
+	bend[i] = 0
+	if layer[i]==0||layer[i]==none()||own==0 { return }
+	let low = ivec2(int(graph[boxes+i*6]), int(graph[boxes+i*6+2]))
+	let high = ivec2(int(graph[boxes+i*6+3]), int(graph[boxes+i*6+5]))
+	var reach = array(16, -2147483647)
+	var sum_x = wide.whole(u32(0))
+	var sum_z = wide.whole(u32(0))
+	var supports = u32(0)
+	for e in int(graph[i])..int(graph[i+1]) {
+		let j = graph[base+u32(e)]
+		let is_below = stands_on(graph, layer, heights, i, j)
+		let is_above = graph[heights+i]<graph[heights+j]&&layer[j]!=none()&&layer[j]!=0
+		if !is_below&&!is_above { continue }
+		// What both boxes share, from the middle of this one, doubled.
+		let other_low = ivec2(int(graph[boxes+j*6]), int(graph[boxes+j*6+2]))
+		let other_high = ivec2(int(graph[boxes+j*6+3]), int(graph[boxes+j*6+5]))
+		let a = clamp(max(low, other_low), low, high)
+		let b = clamp(min(high, other_high), low, high)
+		let from = min(a, b)*2-low-high
+		let to = max(a, b)*2-low-high
+		if is_below {
+			supports += 1
+			for u in 0..16 {
+				let x = cosine(u)
+				let z = cosine(u-4)
+				reach[u] = max(reach[u], max(from.x*x, to.x*x)+max(from.y*z, to.y*z))
+			}
+			continue
+		}
+		var parts = u32(0)
+		var first = none()
+		for f in int(graph[j])..int(graph[j+1]) {
+			let m = graph[base+u32(f)]
+			if stands_on(graph, layer, heights, j, m) {
+				if parts==0 { first = m }
+				parts += 1
+			}
+		}
+		var part = load[j]/parts
+		if i==first { part += load[j]%parts }
+		sum_x = sum_x+wide.product((from.x+to.x)>>1, int(part))
+		sum_z = sum_z+wide.product((from.y+to.y)>>1, int(part))
+	}
+	if supports==0 { return }
+	let x = int(wide.quotient(sum_x, own).low)
+	let z = int(wide.quotient(sum_z, own).low)
+	var far = 0
+	for u in 0..16 { far = max(far, x*cosine(u)+z*cosine(u-4)-reach[u]) }
+	if far==0 { return }
+	let thick = 2*max(1, int(graph[boxes+i*6+4])-int(graph[boxes+i*6+1]))
+	let q = wide.ratio(wide.product_u32(own, u32(far/4096)), supports*u32(thick))
+	bend[i] = min(q.low, u32(2147483647))
+	if q.high!=0 { bend[i] = 2147483647 }
+}

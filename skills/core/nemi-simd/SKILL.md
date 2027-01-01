@@ -32,5 +32,4 @@ Background, kernel table and measurements: docs/simd.md.
 7. `NEMI_SIMD=scalar` in the environment forces the reference path for a whole process (A/B, bisecting a desync).
 
 Do not add another CPU-feature detection header, raise the x86 baseline (`-mavx`, `-march=native`) or write assembly.
-Existing kernels: engine/spatial/SpatialSimd.h (query batch), libraries/include/nemilib/algorithms/GridSimd.h
-(grid propagate/morphology), libraries/include/nemilib/algorithms/NoiseSimd.h (noise interpolation).
+Existing kernels: engine/spatial/SpatialSimd.h (query batch).

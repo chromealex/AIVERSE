@@ -1,0 +1,790 @@
+// Models of Warcraft III: makes a model of what mdx_file and mdx_text read.
+//
+// Z goes up in that game, units look to +X, and 128 units are a cell: (x, y, z) becomes (y, z, x)/128. Every object (bones, helpers,
+// attachments, emitters, lights, events, shapes for hits) is a node below "root". The game turns an object around its pivot, a point of
+// the model; so a node stands at its pivot less that of its parent, its movement is added to that, and a skin starts from the pivot.
+//
+// Vertices follow a group of up to 4 bones, all alike, or have 4 weights (Reforged). Parts have at most 80 joints. Each sequence is a
+// movement from 0, with keys at its start and end: if it repeats, what is between its last and first key, else the nearest key. Hermite
+// and Bezier curves stay what they are; those of turns become curves of the four numbers. Tracks of a global sequence repeat.
+//
+// The first picture of a material that is not of a team is its colour. A layer of the team below it shows where the picture is
+// clear, a layer of the team alone colours all, its glow is a round light. Layers that add light are parts of their own. HD materials
+// have colour, normals, ORM with the team in alpha, and glow. Left out are emitters, lights, cameras, moving pictures and layers,
+// geosets that come and go (what "Stand" hides is dropped), billboards, "don't inherit", and levels other than 0.
+use math
+use mdx_data as mdx
+use mdx_file
+use mdx_text
+use model_draft
+
+const _MOST_JOINTS = 80 // kMaxPaletteJoints
+
+struct _Made {
+	s: mdx.Source
+	d: model_draft.Draft
+	host: model_draft.Host
+	warned: {str: bool}
+	nodes: {int: int} // by number of the object
+	objects: [mdx.Object] // of the nodes from 1 on
+	pivots: [vec3] // of the nodes
+	pictures: {str: int}
+	round: int // the picture of the glow of a team
+	plain: int // material
+	added: [[int]] // for each material those of its layers that add light
+}
+
+fn _warn(m: _Made, text: str) {
+	if !has(m.warned, text) {
+		m.warned[text] = true
+		m.host.warn(text)
+	}
+}
+
+fn _turned(v: vec3) -> vec3 {
+	return vec3(v.y, v.z, v.x)
+}
+
+fn _nodes(m: _Made) {
+	let d = m.d
+	push(d.nodes, model_draft.node("root", -1, -1))
+	push(m.pivots, vec3(0.0))
+	for o in m.s.objects {
+		if has(m.nodes, o.id) {
+			_warn(m, $"duplicate object id {o.id} ('{o.name}') ignored")
+			continue
+		}
+		m.nodes[o.id] = len(d.nodes)
+		push(m.objects, o)
+		push(d.nodes, model_draft.node(o.name=="" ? "object"+str(o.id) : o.name, 0, -1))
+		var pivot = vec3(0.0)
+		if o.id>=0&&o.id<len(m.s.pivots) {
+			pivot = _turned(m.s.pivots[o.id])*0.0078125
+		} else if len(m.s.pivots)>0 {
+			_warn(m, $"object '{o.name}' has no pivot point")
+		}
+		push(m.pivots, pivot)
+		if o.flags&0xf8!=0 { _warn(m, "billboarded nodes are not billboarded") }
+		if o.flags&7!=0 { _warn(m, "'don't inherit' node flags are ignored") }
+	}
+	for i in 0..len(m.objects) { d.nodes[i+1].parent = _joint(m, m.objects[i].parent) }
+	for n in 1..len(d.nodes) {
+		var p = d.nodes[n].parent
+		var steps = 0
+		while p>0&&p!=n&&steps<len(d.nodes) {
+			p = d.nodes[p].parent
+			steps++
+		}
+		if p>0 {
+			_warn(m, $"node hierarchy has a cycle; cut at '{d.nodes[n].name}'")
+			d.nodes[n].parent = 0
+		}
+	}
+	for n in 1..len(d.nodes) { d.nodes[n].at = m.pivots[n]-m.pivots[d.nodes[n].parent] }
+	push(d.skins, model_draft.Skin { name: "skeleton", nodes: range(0, len(d.nodes)), back: map(m.pivots, p => _back(p)) })
+}
+
+fn _back(pivot: vec3) -> mat4 {
+	return model_draft.moved(-pivot)
+}
+
+fn _joint(m: _Made, object: int) -> int {
+	return get(m.nodes, object, 0)
+}
+
+// Pictures and materials
+
+// Where a picture may be: from the folder of the model or one above it, in small letters, or next to the model as another kind of file.
+fn _places(m: _Made, file: str) -> [str] {
+	var name = replace(file, "\\", "/")
+	while starts_with(name, "/") { name = name[1..] }
+	let dir = model_draft.folder(m.host.path)
+	let short = name[len(model_draft.folder(name))..]
+	let out = [dir+name, dir+lower(name), dir+short, dir+lower(short)]
+	var higher = dir
+	while higher!="" {
+		var n = len(higher)-1
+		while n>0&&higher[n-1]!='/' { n-- }
+		higher = higher[..n]
+		push(out, higher+name)
+		push(out, higher+lower(name))
+	}
+	for end in [".png", ".tga", ".dds"] { push(out, dir+model_draft.stem(short)+end) }
+	return out
+}
+
+fn _load(m: _Made, file: str, repeats: bool) -> int {
+	if file=="" { return -1 }
+	let key = file+(repeats ? "|r" : "|c")
+	if has(m.pictures, key) { return m.pictures[key] }
+	m.pictures[key] = -1
+	if !any(_places(m, file), p => m.host.has(p)) {
+		_warn(m, $"texture '{file}' not found")
+		return -1
+	}
+	let n = m.host.decode(replace(file, "\\", "/"), repeats)
+	if n<0 { _warn(m, $"texture '{file}': unsupported or broken image") }
+	m.pictures[key] = n
+	return n
+}
+
+// Pictures that the game chooses, except those of teams: as good as one can guess.
+fn _chosen(id: long) -> str {
+	if id>100 { return "" }
+	return match int(id) {
+		11 => "ReplaceableTextures/Cliff/Cliff0.blp"
+		21 => "ReplaceableTextures/Cliff/Cliff1.blp"
+		31 => "ReplaceableTextures/LordaeronTree/LordaeronSummerTree.blp"
+		32 => "ReplaceableTextures/AshenvaleTree/AshenTree.blp"
+		33 => "ReplaceableTextures/BarrensTree/BarrensTree.blp"
+		34 => "ReplaceableTextures/NorthrendTree/NorthTree.blp"
+		35 => "ReplaceableTextures/Mushroom/MushroomTree.blp"
+		36 => "ReplaceableTextures/RuinsTree/RuinsTree.blp"
+		37 => "ReplaceableTextures/OutlandMushroomTree/MushroomTree.blp"
+		_ => ""
+	}
+}
+
+fn _file(t: mdx.Texture) -> str {
+	return t.replaceable==0 ? t.file : _chosen(t.replaceable)
+}
+
+fn _picture(m: _Made, i: int) -> int {
+	if i<0||i>=len(m.s.textures) { return -1 }
+	let t = m.s.textures[i]
+	let file = _file(t)
+	if t.replaceable==0||file!="" { return _load(m, file, t.flags&3!=0) }
+	_warn(m, $"replaceable texture {t.replaceable} is not supported")
+	return -1
+}
+
+fn _round(m: _Made) -> int {
+	if m.round>=0 { return m.round }
+	let pixels: [u8] = array(64*64*4, 255)
+	for y in 0..64 {
+		for x in 0..64 {
+			let dx = f32(f32(x)+0.5)/32.0-1.0
+			let dy = f32(f32(y)+0.5)/32.0-1.0
+			let a = min(max(1.0-sqrt(dx*dx+dy*dy), 0.0), 1.0)
+			pixels[(y*64+x)*4+3] = int(math.round(a*a*255.0))
+		}
+	}
+	m.round = m.host.draw("#teamglow", 64, false, str(pixels))
+	return m.round
+}
+
+// A picture of the alpha of another, white where the colour of the team goes.
+fn _team(m: _Made, of, texture: int) -> int {
+	let from = m.host.pixels(of)
+	let pixels: [u8] = array(len(from), 0)
+	for i in 0..len(from)/4 {
+		pixels[i*4] = from[i*4+3]
+		pixels[i*4+3] = 255
+	}
+	let t = m.s.textures[texture]
+	return m.host.draw(replace(_file(t), "\\", "/")+"#team", m.host.width(of), t.flags&3!=0, str(pixels))
+}
+
+fn _clear(a: model_draft.Alpha) -> bool {
+	return a!=model_draft.Alpha.Opaque&&a!=model_draft.Alpha.Mask
+}
+
+fn _filter(m: _Made, to: model_draft.Material, l: mdx.Layer) {
+	if l.shading&1!=0 { to.unlit = true }
+	if l.shading&16!=0 { to.both_sides = true }
+	match l.filter {
+		0 => to.alpha = model_draft.Alpha.Opaque
+		1 => {
+			to.alpha = model_draft.Alpha.Mask
+			to.cutoff = 0.75
+		}
+		2 => to.alpha = model_draft.Alpha.Blend
+		3 => to.alpha = model_draft.Alpha.AddPlain
+		4 => to.alpha = model_draft.Alpha.Add
+		_ => {
+			to.alpha = model_draft.Alpha.Blend
+			_warn(m, "modulate layers are approximated by alpha blending")
+		}
+	}
+	if l.alpha<0.999 {
+		to.colour.w = min(max(l.alpha, 0.0), 1.0)
+		if !_clear(to.alpha) { to.alpha = model_draft.Alpha.Blend }
+	}
+	if _clear(to.alpha) { to.shadow = false }
+}
+
+// The first layer with a picture of its own, of the team, and of its glow; or -1.
+fn _roles(m: _Made, layers: [mdx.Layer]) -> ivec3 {
+	var out = ivec3(-1)
+	for i in 0..len(layers) {
+		let t = layers[i].texture
+		if t<0||t>=len(m.s.textures) { continue }
+		let kind = m.s.textures[t].replaceable
+		let role = kind==1 ? 1 : kind==2 ? 2 : 0
+		if out[role]<0 { out[role] = i }
+	}
+	return out
+}
+
+fn _is_hd(from: mdx.Mat) -> bool {
+	return contains(lower(from.shader), "_hd")
+}
+
+fn _material(m: _Made, layers: [mdx.Layer], hd: bool, index: int) -> model_draft.Material {
+	let to = model_draft.material("material"+str(index))
+	to.rough = 0.9
+	to.vertex_colours = false
+	if len(layers)==0 { return to }
+	let many = len(layers[0].textures)>1
+	if many||hd {
+		let pictures = many ? layers[0].textures : map(layers, l => l.texture)
+		to.picture = _picture(m, pictures[0])
+		if len(pictures)>1 { to.normals = _picture(m, pictures[1]) }
+		if len(pictures)>2 {
+			to.metal_picture = _picture(m, pictures[2])
+			to.occlusion_picture = to.metal_picture
+			to.rough = 1.0
+			to.metal = 1.0
+			if to.metal_picture>=0 {
+				to.team_picture = _team(m, to.metal_picture, pictures[2])
+				to.team = model_draft.Team.Mask
+			}
+		}
+		if len(pictures)>3 {
+			to.glow_picture = _picture(m, pictures[3])
+			if to.glow_picture>=0 { to.glow = vec3(1.0) }
+		}
+		_filter(m, to, layers[0])
+		return to
+	}
+	let roles = _roles(m, layers)
+	let own = roles.x
+	let team = roles.y
+	let glow = roles.z
+	to.both_sides = any(layers, l => l.shading&16!=0)
+	if own>=0 {
+		let l = layers[own]
+		to.picture = _picture(m, l.texture)
+		if team>=0&&team<own {
+			to.team = model_draft.Team.BaseAlpha
+			_filter(m, to, l.filter==3||l.filter==4 ? l : layers[team])
+		} else {
+			_filter(m, to, l)
+		}
+		if team>own { to.team = model_draft.Team.Tint } // the team lies above it: about the same
+	} else if team>=0 {
+		to.team = model_draft.Team.Tint
+		_filter(m, to, layers[team])
+	} else if glow>=0 {
+		to.team = model_draft.Team.Tint
+		to.picture = _round(m)
+		_filter(m, to, layers[glow])
+		to.unlit = true
+		to.shadow = false
+	} else {
+		_filter(m, to, layers[0])
+	}
+	return to
+}
+
+fn _materials(m: _Made) {
+	let d = m.d
+	for i in 0..len(m.s.materials) { push(d.materials, _material(m, m.s.materials[i].layers, _is_hd(m.s.materials[i]), i)) }
+	for i in 0..len(m.s.materials) {
+		let added: [int] = []
+		push(m.added, added)
+		let layers = m.s.materials[i].layers
+		if len(layers)==0||len(layers[0].textures)>1||_is_hd(m.s.materials[i]) { continue }
+		let roles = _roles(m, layers)
+		let base = roles.x>=0 ? roles.x : roles.y>=0 ? roles.y : max(roles.z, 0)
+		for k in 0..len(layers) {
+			if k==base||layers[k].filter!=3&&layers[k].filter!=4 { continue }
+			let over = _material(m, [layers[k]], false, i)
+			over.name += "_layer"+str(k)
+			push(added, len(d.materials))
+			push(d.materials, over)
+		}
+	}
+	m.plain = len(d.materials)
+	let plain = model_draft.material("default")
+	plain.rough = 0.9
+	push(d.materials, plain)
+}
+
+// Meshes
+
+// Whether a geoset cannot be seen in the first sequence "Stand", or the first of all.
+fn _hidden(m: _Made, geoset: int) -> bool {
+	let s = m.s
+	var stand = -1
+	for i in 0..len(s.sequences) {
+		if stand<0&&starts_with(lower(s.sequences[i].name), "stand") { stand = i }
+	}
+	if stand<0&&len(s.sequences)>0 { stand = 0 }
+	for v in s.visibility {
+		if v.geoset!=geoset { continue }
+		let t = v.track
+		if len(t.frames)==0 { return v.alpha<0.01 }
+		_warn(m, "geoset alpha animation is not supported (geosets keep their visibility in 'Stand')")
+		var some = false
+		for k in 0..len(t.frames) {
+			if t.global<0&&stand>=0&&(t.frames[k]<s.sequences[stand].from||t.frames[k]>s.sequences[stand].to) { continue }
+			some = true
+			if t.values[k]>=0.01 { return false }
+		}
+		return some
+	}
+	return false
+}
+
+// Whether the corners of most faces go around against their normals: some programs write them so.
+fn _backwards(s: mdx.Source) -> bool {
+	var facing = f64(0.0)
+	for g in s.geosets {
+		let count = len(g.places)
+		if len(g.normals)!=count { continue }
+		for t in 0..len(g.corners)/3 {
+			let a = g.corners[t*3]
+			let b = g.corners[t*3+1]
+			let c = g.corners[t*3+2]
+			if a>=count||b>=count||c>=count { continue }
+			let n = cross(g.places[b]-g.places[a], g.places[c]-g.places[a])
+			facing += f64(dot(n, g.normals[a]+g.normals[b]+g.normals[c]))
+		}
+	}
+	return facing<0.0
+}
+
+// The vertices of a geoset with four joints and weights each.
+struct _Vertices {
+	all: [model_draft.DraftVertex]
+	joints: [int]
+	weights: [f32]
+}
+
+fn _meshes(m: _Made) -> ! {
+	let back = _backwards(m.s)
+	let mesh = model_draft.mesh("mesh")
+	var levels = false
+	for i in 0..len(m.s.geosets) {
+		let g = m.s.geosets[i]
+		if g.level>0 {
+			levels = true
+			continue
+		}
+		if len(g.corners)==0 { continue }
+		if _hidden(m, i) {
+			_warn(m, $"geoset {i} is hidden in 'Stand' and was skipped")
+			continue
+		}
+		_geoset(m, g, i, back, mesh)?
+	}
+	if levels { _warn(m, "Reforged LOD geosets other than LOD 0 are skipped") }
+	if len(mesh.parts)==0 { fail("no visible geometry") }
+	push(m.d.meshes, mesh)
+	let n = model_draft.node("mesh", 0, 0)
+	n.skin = 0
+	push(m.d.nodes, n)
+}
+
+// The joints of each group of bones.
+fn _groups(m: _Made, g: mdx.Geoset) -> [[int]] {
+	let out: [[int]] = []
+	var at = 0
+	for size in g.sizes {
+		let end = at+int(min(size, long(len(g.bones)-at)))
+		if end-at>4 { _warn(m, "vertex groups with more than 4 bones keep the first 4") }
+		push(out, map(g.bones[at..min(end, at+4)], b => _joint(m, b)))
+		at = end
+	}
+	return out
+}
+
+fn _follow(m: _Made, g: mdx.Geoset, index: int, groups: [[int]], v: _Vertices) {
+	var lost = false
+	for i in 0..len(g.places) {
+		let n = i<len(g.group) ? g.group[i] : -1
+		if n>=0&&n<len(groups)&&len(groups[n])>0 {
+			for k in 0..len(groups[n]) {
+				v.joints[i*4+k] = groups[n][k]
+				v.weights[i*4+k] = 1.0/f32(len(groups[n]))
+			}
+		} else {
+			lost = true
+			v.weights[i*4] = 1.0
+		}
+	}
+	if lost&&len(groups)>0 { _warn(m, $"geoset {index}: vertices without a valid matrix group stay static") }
+}
+
+fn _geoset(m: _Made, g: mdx.Geoset, index: int, back: bool, mesh: model_draft.Mesh) -> ! {
+	let count = len(g.places)
+	for i in g.corners {
+		if i>=count { fail($"geoset {index}: face index {i} out of range ({count} vertices)") }
+	}
+	let v = _Vertices { all: [], joints: array(count*4, 0), weights: array(count*4, 0.0) }
+	for i in 0..count {
+		var x = model_draft.vertex(_turned(g.places[i])*0.0078125, i<len(g.normals) ? model_draft.unit(_turned(g.normals[i])) : vec3(0.0, 1.0, 0.0))
+		if i<len(g.uvs) {
+			x.u = g.uvs[i].x
+			x.v = g.uvs[i].y
+		}
+		if i<len(g.tangents) {
+			let t = model_draft.unit(_turned(g.tangents[i].xyz))
+			x.tx = t.x
+			x.ty = t.y
+			x.tz = t.z
+			x.tw = (g.tangents[i].w<0.0)!=back ? -1.0 : 1.0
+		}
+		push(v.all, x)
+	}
+	let groups = _groups(m, g)
+	if len(g.skin)/8>=count&&count>0 {
+		for i in 0..count*4 {
+			v.joints[i] = _joint(m, g.skin[i/4*8+i%4])
+			v.weights[i] = f32(g.skin[i/4*8+4+i%4])/255.0
+		}
+	} else {
+		_follow(m, g, index, groups, v)
+	}
+	let known = g.material>=0&&g.material<len(m.s.materials)
+	let material = known ? g.material : m.plain
+	if !known&&len(m.s.materials)>0 { _warn(m, $"geoset {index}: material {g.material} out of range") }
+	let bumps = len(g.tangents)<count&&m.d.materials[material].normals>=0
+	var chunk: [int] = []
+	var used: {int: bool} = {}
+	for t in 0..len(g.corners)/3 {
+		let corners = [g.corners[t*3], g.corners[t*3+(back ? 2 : 1)], g.corners[t*3+(back ? 1 : 2)]]
+		let more: [int] = []
+		let joints: [int] = []
+		for c in corners {
+			for e in c*4..c*4+4 {
+				if !(v.weights[e]>0.0)||contains(joints, v.joints[e]) { continue }
+				push(joints, v.joints[e])
+				if !has(used, v.joints[e]) { push(more, v.joints[e]) }
+			}
+		}
+		if len(used)+len(more)>_MOST_JOINTS&&len(chunk)>0 {
+			_part(m, mesh, material, v, chunk, bumps)
+			chunk = []
+			used = {}
+			for j in joints { used[j] = true }
+		} else {
+			for j in more { used[j] = true }
+		}
+		for c in corners { push(chunk, c) }
+	}
+	if len(chunk)>0 { _part(m, mesh, material, v, chunk, bumps) }
+}
+
+fn _part(m: _Made, mesh: model_draft.Mesh, material: int, v: _Vertices, corners: [int], bumps: bool) {
+	let d = m.d
+	let first_index = len(d.indices)
+	let made: [int] = array(len(v.all), -1)
+	let slots: {int: int} = {}
+	for c in corners {
+		if made[c]<0 {
+			made[c] = len(d.vertices)
+			push(d.vertices, _bent(v, c, slots))
+		}
+		push(d.indices, made[c])
+	}
+	var joints = keys(slots)
+	if len(joints)==0 { joints = [0] }
+	if bumps { model_draft.tangents(d.vertices, d.indices, first_index, len(corners)) }
+	let own = [material]
+	if material<len(m.added) { for x in m.added[material] { push(own, x) } }
+	for x in own {
+		push(mesh.parts, model_draft.DraftPart { first_index: first_index, indices: len(corners), first_vertex: 0, vertices: 0, material: x, baked: false })
+		push(mesh.joints, joints)
+	}
+}
+
+// Vertex `c` with its joints as places in `slots`, and weights whose sum is 255.
+fn _bent(v: _Vertices, c: int, slots: {int: int}) -> model_draft.DraftVertex {
+	var x = v.all[c]
+	var sum: f32 = 0.0
+	for e in c*4..c*4+4 { sum += max(0.0, v.weights[e]) }
+	var slot = ivec4(0)
+	var weight = ivec4(0)
+	var total = 0
+	var last = 0
+	for e in 0..4 {
+		// The first joint, if none has a weight.
+		let w: f32 = sum>0.0 ? max(0.0, v.weights[c*4+e])/sum : e==0 ? 1.0 : 0.0
+		if w<=0.0 { continue }
+		let joint = sum>0.0 ? v.joints[c*4+e] : 0
+		if !has(slots, joint) { slots[joint] = len(slots) }
+		slot[e] = slots[joint]
+		weight[e] = int(math.round(w*255.0))
+		total += weight[e]
+		last = e
+	}
+	weight[last] = min(max(weight[last]+255-total, 0), 255)
+	x.joints = model_draft.four(slot)
+	x.weights = model_draft.four(weight)
+	return x
+}
+
+// Movements
+
+struct _Key {
+	t: f32
+	v: vec4
+	before: vec4 // while reading the control before the key, then the tangent
+	after: vec4
+}
+
+fn _key(t: f32, v: vec4) -> _Key {
+	return _Key { t: t, v: v, before: vec4(0.0), after: vec4(0.0) }
+}
+
+// A value of a track. A `point` moves with the node; a tangent does not.
+fn _value(path: model_draft.Path, from: [f32], i: int, base: vec3, point: bool) -> vec4 {
+	let x: f32 = from[i]
+	let y: f32 = from[i+1]
+	let z: f32 = from[i+2]
+	if path==model_draft.Path.Turn {
+		let w: f32 = from[i+3]
+		return vec4(y, z, x, w)
+	}
+	let v = vec3(y, z, x)
+	if path==model_draft.Path.Size { return vec4(v, 0.0) }
+	let moved = v*0.0078125
+	return point ? vec4(moved+base, 0.0) : vec4(moved, 0.0)
+}
+
+// The keys of a track from `from` to `to` milliseconds, with one at both ends.
+fn _window(t: mdx.Track, path: model_draft.Path, base: vec3, from, to: int, repeats: bool) -> [_Key] {
+	let out: [_Key] = []
+	let turns = path==model_draft.Path.Turn
+	for k in 0..len(t.frames) {
+		if t.frames[k]<from||t.frames[k]>to { continue }
+		let time = f32(unchecked(t.frames[k]-from))
+		if len(out)>0&&time<=out[len(out)-1].t { continue }
+		let at = k*t.parts
+		let key = _key(time, _value(path, t.values, at, base, true))
+		if t.join>1&&len(t.before)>=at+t.parts {
+			key.before = _value(path, t.before, at, base, t.join!=2)
+			key.after = _value(path, t.after, at, base, t.join!=2)
+		}
+		push(out, key)
+	}
+	if len(out)==0 { return out }
+	if turns { // the short way
+		for k in 1..len(out) {
+			let key = out[k]
+			if dot(key.v, out[k-1].v)<0.0 {
+				key.v = -key.v
+				key.before = -key.before
+				key.after = -key.after
+			}
+		}
+	}
+	let length = f32(unchecked(to-from))
+	let first = out[0]
+	let last = out[len(out)-1]
+	if first.t>0.0||last.t<length {
+		var start = first.v
+		var end = last.v
+		if repeats&&len(out)>1 {
+			let gap = (length-last.t)+first.t
+			let u: f32 = gap>0.0 ? (length-last.t)/gap : 0.0
+			let sign: f32 = turns&&dot(first.v, last.v)<0.0 ? -1.0 : 1.0
+			end = last.v+(first.v*sign-last.v)*u
+			if turns { end = model_draft.unit_turn(end) }
+			start = turns&&dot(end, first.v)<0.0 ? -end : end
+		}
+		let flat = t.join==2&&!turns
+		if first.t>0.0 {
+			let key = _key(0.0, start)
+			if !flat {
+				key.before = start
+				key.after = start
+			}
+			insert(out, 0, key)
+		}
+		if last.t<length {
+			let key = _key(length, end)
+			if !flat {
+				key.before = end
+				key.after = end
+			}
+			push(out, key)
+		}
+	}
+	if t.join>1 { _tangents(out, t.join, turns, map(out, k => k.before), map(out, k => k.after)) }
+	for key in out { key.t = key.t/1000.0 }
+	return out
+}
+
+// From tangents or controls of the file to tangents for a second; the keys still count milliseconds.
+fn _tangents(keys: [_Key], join: int, turns: bool, before, after: [vec4]) {
+	for key in keys {
+		key.before = vec4(0.0)
+		key.after = vec4(0.0)
+	}
+	for k in 0..len(keys)-1 {
+		let p = keys[k]
+		let q = keys[k+1]
+		let dt = (q.t-p.t)/1000.0
+		if !(dt>0.0) { continue }
+		if turns {
+			p.after = ((q.v-p.v)+(after[k]-p.v)*2.0)/dt
+			q.before = ((q.v-p.v)-(before[k+1]-q.v)*2.0)/dt
+		} else if join==2 {
+			p.after = after[k]/dt
+			q.before = before[k+1]/dt
+		} else {
+			p.after = (after[k]-p.v)*3.0/dt
+			q.before = (q.v-before[k+1])*3.0/dt
+		}
+	}
+}
+
+fn _sample(keys: [_Key], curves: bool, t: f32) -> vec4 {
+	let last = len(keys)-1
+	if t<=keys[0].t||last==0 { return keys[0].v }
+	if t>=keys[last].t { return keys[last].v }
+	var i = 0
+	while i+2<=last&&keys[i+1].t<=t { i++ }
+	let a = keys[i]
+	let b = keys[i+1]
+	let dt = b.t-a.t
+	let u: f32 = dt>0.0 ? (t-a.t)/dt : 0.0
+	if !curves { return a.v+(b.v-a.v)*u }
+	let u2 = u*u
+	let u3 = u2*u
+	return a.v*(2.0*u3-3.0*u2+1.0)+a.after*(u3-2.0*u2+u)*dt+b.v*(-2.0*u3+3.0*u2)+b.before*(u3-u2)*dt
+}
+
+fn _same(a, b: vec4) -> bool {
+	return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+}
+
+// What is left of `a` after whole times `b`.
+fn _rest(a, b: f32) -> f32 {
+	let x = f64(a)
+	let y = f64(b)
+	var r = x-floor(x/y)*y
+	if r<0.0 { r += y }
+	if r>=y { r -= y }
+	return f32(r)
+}
+
+// Repeats the keys of a global sequence until `length`.
+fn _repeat(period: [_Key], seconds, length: f32, curves: bool) -> [_Key] {
+	let out: [_Key] = []
+	var round = 0
+	while f32(round)*seconds<length+0.000001&&round<10000 {
+		for p in period {
+			let key = _Key { t: p.t+f32(round)*seconds, v: p.v, before: p.before, after: p.after }
+			if len(out)>0 {
+				let last = out[len(out)-1]
+				if key.t<=last.t+0.000001 {
+					if _same(key.v, last.v) { // one key where it goes on, else a jump as in the game
+						last.after = key.after
+						continue
+					}
+					key.t = last.t+0.0001
+				}
+			}
+			if key.t>length { break }
+			push(out, key)
+		}
+		round++
+	}
+	if len(out)>0&&out[len(out)-1].t<length-0.000001 { push(out, _key(length, _sample(period, curves, _rest(length, seconds)))) }
+	return out
+}
+
+fn _channel(m: _Made, clip: model_draft.Clip, q: mdx.Sequence, t: mdx.Track, node: int, path: model_draft.Path) {
+	let turns = path==model_draft.Path.Turn
+	if len(t.frames)==0||len(t.values)<len(t.frames)*t.parts||turns!=(t.parts==4) { return }
+	let base = m.d.nodes[node].at
+	let length = clip.length
+	var curves = t.join>1
+	var made: [_Key] = []
+	if t.global>=0 {
+		if t.global>=len(m.s.globals) {
+			_warn(m, "track uses a missing global sequence")
+			return
+		}
+		let period = m.s.globals[t.global]
+		let once = period>0 ? _window(t, path, base, 0, period, true) : []
+		if len(once)>0 {
+			made = _repeat(once, f32(period)/1000.0, length, curves)
+		} else { // its first key comes after its end: it does not move
+			if period>0&&t.frames[0]<=period { return }
+			curves = false
+			made = [_key(0.0, _value(path, t.values, 0, base, true))]
+		}
+	} else {
+		made = _window(t, path, base, q.from, q.to, !q.once)
+	}
+	if len(made)==0 { return }
+	let join = t.join==0 ? model_draft.Join.Steps : curves ? model_draft.Join.Curves : model_draft.Join.Lines
+	let c = model_draft.Channel { node: node, path: path, join: join, times: [], values: [] }
+	for k in made {
+		push(c.times, k.t)
+		if curves { _put(c.values, k.before, turns) }
+		_put(c.values, k.v, turns)
+		if curves { _put(c.values, k.after, turns) }
+	}
+	push(clip.channels, c)
+}
+
+fn _put(to: [f32], v: vec4, four: bool) {
+	push(to, v.x)
+	push(to, v.y)
+	push(to, v.z)
+	if four { push(to, v.w) }
+}
+
+fn _clips(m: _Made) {
+	for q in m.s.sequences {
+		let clip = model_draft.clip(q.name=="" ? "sequence"+str(len(m.d.clips)) : q.name, 0.0)
+		if q.to<q.from {
+			_warn(m, $"sequence '{clip.name}' ends before it starts; skipped")
+			continue
+		}
+		clip.length = f32(unchecked(q.to-q.from))/1000.0
+		for i in 0..len(m.objects) {
+			_channel(m, clip, q, m.objects[i].places, i+1, model_draft.Path.Place)
+			_channel(m, clip, q, m.objects[i].turns, i+1, model_draft.Path.Turn)
+			_channel(m, clip, q, m.objects[i].sizes, i+1, model_draft.Path.Size)
+		}
+		push(m.d.clips, clip)
+	}
+}
+
+fn _make(s: mdx.Source, host: model_draft.Host) -> model_draft.Draft! {
+	if len(s.geosets)==0 { fail("no geosets (nothing to draw)") }
+	let m = _Made { s: s, d: model_draft.draft(), host: host, warned: {}, nodes: {}, objects: [], pivots: [], pictures: {}, round: -1, plain: 0, added: [] }
+	_nodes(m)
+	if s.other_faces { _warn(m, "polygon types other than triangles / strips / fans are skipped") }
+	_materials(m)
+	_meshes(m)?
+	_clips(m)
+	if s.emitters { _warn(m, "particle emitters, ribbons and lights are not rendered (their nodes are kept)") }
+	return m.d
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	return _make(mdx_file.read(file)?, host)?
+}
+
+fn read_text(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	return _make(mdx_text.read(host.path, file)?, host)?
+}
+
+test "a triangle that turns" {
+	let host = model_draft.no_host("a.mdl")
+	let head = "Sequences 1 { Anim \"Stand\" { Interval { 0, 1000 }, } } Bone \"b\" { ObjectId 0, Rotation 1 { Linear, 500: { 0, 0, 1, 0 }, } } "
+	if let d = read_text(head+"Geoset { Vertices 3 { { 0, 0, 0 }, { 128, 0, 0 }, { 0, 128, 0 }, } Faces 1 3 { Triangles { { 0, 1, 2 }, } } }", host) {
+		assert len(d.vertices)==3&&d.vertices[1].z==1.0&&len(d.clips[0].channels[0].times)==3&&d.clips[0].channels[0].values[1]==1.0
+	} else e {
+		assert e==""
+	}
+	if let _ = read_text("Version {}", host) { assert false } else e { assert e=="no geosets (nothing to draw)" }
+}

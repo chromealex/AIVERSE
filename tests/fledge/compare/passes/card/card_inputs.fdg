@@ -1,0 +1,116 @@
+use card_draws
+use card_runs
+use card_trial
+use choice_trial
+use drawn_model
+use look_inputs
+use gpu
+use model_queue
+use model_texts
+
+@export(card_cells) fn card_cells(seed: int) -> [long] = card_trial.cells(card_trial.some_scene(seed, none, none))
+
+@export(card_name) fn card_name(i: int) -> str = card_trial.NAMES[i]
+
+fn _at(seed, at: int) -> card_trial.Scene {
+	let sc = card_trial.some_scene(seed, none, none)
+	for i in 0..at+1 { card_trial.change(sc, i) }
+	return sc
+}
+
+@export(card_look) fn card_look(seed, at, model, which: int) -> [f64] {
+	let o: [f64] = []
+	let m = _at(seed, at).models[model]
+	let own = m.looks[which]
+	let l = drawn_model.copied(own)
+	push(o, l.graph!=none ? 1.0 : 0.0)
+	l.graph = none
+	look_inputs.put(o, m, l)
+	push(o, l.clear ? 1.0 : 0.0)
+	push(o, l.both_sides ? 1.0 : 0.0)
+	push(o, l.graphed ? 1.0 : 0.0)
+	push(o, l.casts ? 1.0 : 0.0)
+	return o
+}
+
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _v3(o: [f64], v: vec3) { for x in [v.x, v.y, v.z] { push(o, f64(x)) } }
+fn _v4(o: [f64], v: vec4) { for x in [v.x, v.y, v.z, v.w] { push(o, f64(x)) } }
+
+@export(card_models) fn card_models(seed: int) -> [f64] {
+	let o: [f64] = []
+	for m in card_trial.some_scene(seed, none, none).models {
+		for v in [long(m.page), long(m.vertices), long(m.indices), long(m.base_vertex), long(m.first_index), long(m.clips), long(m.shapes), long(m.shape_change), long(m.look_change)] { _i(o, v) }
+		_b(o, m.alias)
+		_b(o, m.in_clusters)
+		for e in m.meshes {
+			for p in e.parts {
+				_i(o, long(p.first))
+				_i(o, long(p.count))
+				_v3(o, p.low)
+				_v3(o, p.high)
+			}
+			_i(o, len(e.simpler))
+			for s in e.simpler {
+				_i(o, s.mesh)
+				push(o, f64(s.pixels))
+			}
+		}
+	}
+	return o
+}
+
+@export(card_things) fn card_things(seed, at: int) -> [f64] {
+	let o: [f64] = []
+	for it in _at(seed, at).rounds[at].items {
+		let n = it.n
+		_i(o, long(it.model.id))
+		for v in [n.material, n.node, n.mesh, n.part, int(n.first), int(n.count), n.flags, int(n.flash_colour), n.joints, n.shapes, n.light, n.colour_role, n.shadow_role, n.side, int(n.card_count), int(n.card_first), n.card_mesh, n.card_part, n.page, len(it.looks)] { _i(o, v) }
+		if let s = it.stream { _i(o, s.buffer) } else { _i(o, 0) }
+		if let s = it.chosen { _i(o, s.commands) } else { _i(o, 0) }
+		_i(o, long(n.call))
+		for v in [n.fades_out, n.bends, n.rigid, n.casts, n.baked, n.in_view, n.in_shadow, n.asks_hidden] { _b(o, v) }
+		for v in [n.flash, n.burnt, n.team_glow, n.fade, n.level, n.card_fade, n.card_pixels, n.card_error, n.card_shadow] { push(o, f64(v)) }
+		_v3(o, n.team)
+		_v3(o, n.level_low)
+		_v3(o, n.level_high)
+		let w = n.world
+		for i in 0..4 { _v4(o, w[i]) }
+		_v4(o, n.tint)
+		_v4(o, n.motion)
+		_v4(o, n.outline)
+		_v4(o, n.grains)
+	}
+	return o
+}
+
+extern fn _next(step: int) -> int = "test_next"
+extern fn _slots(buffer: int, slots: [int], n: long) -> int = "test_slots"
+extern fn _make(row: [long], pages: [int], n: long) -> long = "test_make"
+extern fn _draw(token, first, count: long) -> int = "test_draw"
+
+fn _go(step: int) { _next(step) }
+
+fn _make_runs(list, indices: int, first: long, slots: int, rows: long, pages: [card_draws.RunPage]) -> long {
+	let p: [int] = []
+	for x in pages {
+		push(p, x.first)
+		push(p, x.slots)
+	}
+	return _make([list, indices, first, slots, rows], p, long(len(p)))
+}
+
+// Rows of all pictures, each with its length before it.
+@export(card_run) fn card_run(seed: int, door: ptr, all: str, camera: [f32], choose, runs: ptr) -> [long] {
+	let p = split(all, "\r")
+	let s = model_texts.Sources { whole: model_texts.Source { vertex: p[0], fragment: p[1], metal: p[2] }, fine: model_texts.Source { vertex: p[3], fragment: p[4], metal: p[5] },
+		shadow: model_texts.Source { vertex: p[6], fragment: p[7], metal: p[8] }, mesh: p[9] }
+	let metal = card_runs.Metal { run_slots: (b, x) => _slots(b, x, long(len(x)))!=0, make_runs: (a, b, c, d, e, f) => _make_runs(a, b, c, d, e, f), draw_runs: (a, b, c) => _draw(a, b, c)!=0 }
+	let o: [long] = []
+	for r in card_trial.run(card_trial.some_scene(seed, none, none), gpu.Gpu { door: door }, s, camera, card_draws.Kernels { choose: choose, runs: runs, reduce: gpu.nothing(), split: gpu.nothing(), split_packed: gpu.nothing() }, metal, x => _go(x)) {
+		push(o, len(r))
+		for v in r { push(o, v) }
+	}
+	return o
+}

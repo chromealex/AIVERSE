@@ -1,0 +1,141 @@
+// The room of the XR demo: what its scripted hands do without a headset, what a ray hits, the pictures of a phone that is not there,
+// and the two panels
+use math
+use solids
+
+const _TABLE: f32 = 0.8
+
+value struct DemosXrHit {
+	x, y, z: f32
+	kind: int // 0 nothing, 1 the table, where nobody can stand, 2 the floor
+}
+
+fn _along(a, b: vec3, t: f32) -> vec3 { return a+(b-a)*t }
+
+// Between two points: the top of the table or the floor
+fn ray(a, b: vec3) -> DemosXrHit {
+	if a.y>_TABLE&&b.y<=_TABLE {
+		let p = _along(a, b, (a.y-_TABLE)/(a.y-b.y))
+		if abs(p.x)<0.6&&abs(p.z+0.9)<0.35 { return DemosXrHit { x: p.x, y: _TABLE, z: p.z, kind: 1 } }
+	}
+	if a.y>0.0&&b.y<=0.0 {
+		let p = _along(a, b, a.y/(a.y-b.y))
+		if abs(p.x)<3.0&&abs(p.z)<3.0 { return DemosXrHit { x: p.x, y: 0.0, z: p.z, kind: 2 } }
+	}
+	return DemosXrHit { x: 0.0, y: 0.0, z: 0.0, kind: 0 }
+}
+
+// The turn whose -z points along `d`: about y, then up or down
+fn _looking(d: vec3) -> vec4 {
+	let yaw: f32 = math.atan2(-d.x, -d.z)*0.5
+	let pitch: f32 = math.atan2(d.y, sqrt(d.x*d.x+d.z*d.z))*0.5
+	let sy = solids.sin(yaw)
+	let cy = solids.cos(yaw)
+	let sp = solids.sin(pitch)
+	let cp = solids.cos(pitch)
+	return vec4(cy*sp, sy*cp, -sy*sp, cy*cp)
+}
+
+fn _part(step, from, length: f32) -> f32 { return min(max((step-from)/length, 0.0), 1.0) }
+
+fn _within(step, from, to: f32) -> f32 { return step>=from&&step<to ? 1.0 : 0.0 }
+
+// The right hand takes the middle cube, lifts it and aims a jump; the left one presses a button of each panel, at `to_info` and `to_menu`.
+// Five times four numbers: place of the right hand and its grip, its aim, place of the left hand and its trigger, its aim, stick of the right
+fn hands(step: f32, to_info, to_menu: vec3) -> [vec4] {
+	let lift = _part(step, 80.0, 60.0)
+	let right = _along(vec3(0.25, 1.1, -0.35), vec3(0.0, 0.86, -0.9), min(1.0, step/60.0))+vec3(0.0, 0.35*lift, 0.25*lift)
+	let aim = step>=215.0 ? vec4(-0.1677, -0.2549, -0.0449, 0.9513) : vec4(0.0, 0.0, 0.0, 1.0) // 30 degrees right, 20 down: at the floor
+	var left = vec4(-0.25, 1.1, -0.3, 0.0)
+	var left_aim = vec4(-0.38, 0.0, 0.0, 0.92)
+	let second = step>=150.0&&step<210.0
+	if second||step>=88.0&&step<140.0 {
+		let from = vec3(-0.2, 1.2, -0.35)
+		let pulled: f32 = second ? _within(step, 172.0, 182.0) : _within(step, 112.0, 122.0)
+		left = vec4(from, pulled)
+		let target: vec3 = second ? to_menu : to_info
+		left_aim = _looking(target-from)
+	}
+	return [vec4(right, _within(step, 62.0, 270.0)), aim, left, left_aim, vec4(_within(step, 220.0, 270.0), 0.0, 0.0, 0.0)]
+}
+
+// ---- pictures of a camera: warm above, cool below, a white stripe in the middle
+
+fn _seen(y, height: int) -> vec3 {
+	if y>=height/2-6&&y<height/2+6 { return vec3(235.0, 235.0, 235.0) }
+	return y<height/2 ? vec3(200.0, 70.0, 40.0) : vec3(40.0, 90.0, 200.0)
+}
+
+fn _byte(v: f32) -> int { return min(max(int(v+0.5), 0), 255) }
+
+// Brightness of every pixel
+fn brightness(width, height: int) -> [u8] {
+	let out: [u8] = array(width*height, 0)
+	for y in 0..height {
+		let c = _seen(y, height)
+		let v = _byte(0.299*c.x+0.587*c.y+0.114*c.z)
+		for x in 0..width { out[y*width+x] = v }
+	}
+	return out
+}
+
+// Blue and red of every second pixel of every second line
+fn tones(width, height: int) -> [u8] {
+	let half = width/2
+	let out: [u8] = array(half*(height/2)*2, 0)
+	for y in 0..height/2 {
+		let c = _seen(y*2, height)
+		let blue = _byte(128.0-0.168736*c.x-0.331264*c.y+0.5*c.z)
+		let red = _byte(128.0+0.5*c.x-0.418688*c.y-0.081312*c.z)
+		for x in 0..half {
+			out[(y*half+x)*2] = blue
+			out[(y*half+x)*2+1] = red
+		}
+	}
+	return out
+}
+
+// How far things are in metres: the left half has something at 0.3, nothing is known of the right one
+fn distances(width, height: int) -> [f32] {
+	let out: [f32] = array(width*height, 0.0)
+	for y in 0..height {
+		for x in 0..width/2 { out[y*width+x] = 0.3 }
+	}
+	return out
+}
+
+// ---- panels
+
+value struct _Look { back, title, button, edge, over, line: int }
+
+fn _hex(rgb: int) -> str {
+	let digits = "0123456789ABCDEF"
+	var out = "#"
+	for i in 0..6 {
+		let d = rgb>>(20-i*4)&15
+		out += digits[d..d+1]
+	}
+	return out
+}
+
+fn _panel(look: _Look, size, below: int, extra, body: str) -> str {
+	let line = _hex(look.line)
+	return $"<rml><head><style>\nbody {{ width: 100%; height: 100%; font-family: ui; color: #E9E4DA; background-color: {_hex(look.back)}; }}\n"+
+		$"h1 {{ display: block; font-size: 30dp; padding: 22dp 26dp 6dp 26dp; color: {_hex(look.title)}; }}\n"+
+		$"p {{ display: block; font-size: {size}dp; padding: 0dp 26dp {below}dp 26dp; color: #A7ADB8; }}\n"+
+		$"button {{ display: block; margin: 10dp 26dp; padding: 14dp 18dp; font-size: 22dp; background-color: {_hex(look.button)};\n"+
+		$"         border-width: 2dp; border-color: {_hex(look.edge)}; border-radius: 10dp; }}\n"+
+		$"button:hover {{ background-color: {_hex(look.over)}; border-color: {line}; }}\n"+
+		$"button:active {{ background-color: {_hex(look.title)}; color: #141210; }}\n{extra}</style></head><body>\n{body}</body></rml>"
+}
+
+fn menu() -> str {
+	return _panel(_Look { back: 0x12151B, title: 0xE9C3A4, button: 0x232A35, edge: 0x3B4656, over: 0x2E3A4C, line: 0x8CCBFF }, 17, 14,
+		"#clicks { font-size: 18dp; color: #8CCBFF; }\n",
+		"<h1>XR room</h1>\n<p>Point and pull the trigger.</p>\n<button id=\"reset\">Reset cubes</button>\n<p id=\"clicks\">Presses: 0</p>\n")
+}
+
+fn info() -> str {
+	return _panel(_Look { back: 0x161B14, title: 0xB7E3A0, button: 0x24301F, edge: 0x3E5236, over: 0x2F4128, line: 0xB7E3A0 }, 18, 12, "",
+		"<h1>Second panel</h1>\n<p id=\"held\">Held cubes: 0</p>\n<button id=\"ping\">Ping</button>\n<p id=\"pings\">Pings: 0</p>\n")
+}

@@ -1,0 +1,54 @@
+use game/map_grid as grid
+use game/pairs
+use game/match_setup as setup
+use game/components as unit
+use game/units
+use game/pools
+use game/num
+
+test "orders hot melee slots preserve the C++ kDir32 pairs including wrap" {
+	let x = [65536,64277,60547,54491,46341,36410,25080,12785,0,-12785,-25080,-36410,-46341,-54491,-60547,-64277,-65536,-64277,-60547,-54491,-46341,-36410,-25080,-12785,0,12785,25080,36410,46341,54491,60547,64277]
+	let z = [0,12785,25080,36410,46341,54491,60547,64277,65536,64277,60547,54491,46341,36410,25080,12785,0,-12785,-25080,-36410,-46341,-54491,-60547,-64277,-65536,-64277,-60547,-54491,-46341,-36410,-25080,-12785]
+	for i in 0..32 {
+		let d = units.dir32(i)
+		assert d==units.dir32(i-32)&&d==units.dir32(i+32)
+		assert num.steps(d.x)==x[i]&&d.y==num.zero()&&num.steps(d.z)==z[i]
+	}
+}
+
+test "orders hot patrol and attack move interrupt travel for live targets and retain private orders" {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[9,1]}]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+	for patrol in [true,false] {
+		let g = setup.begin(w)?.g
+		let map_ = pairs.the(g.state).grid
+		let e = g.mobile.owner[0]
+		let m = pools.get(g.mobile,e)
+		let q = pools.get(g.orders,e).queue
+		let o = unit.new_order()
+		o.type_ = patrol ? unit.OrderType.Patrol : unit.OrderType.AttackMove
+		o.point = grid.cell_center(map_,10,7)
+		o.point2 = grid.cell_center(map_,1,1)
+		push(q,o)
+		push(q,o)
+		units.sys_orders(g)
+		assert m.moving&&len(q)==2&&q[0].state==1&&q[1].state==0
+		let current = q[0]
+		units.sys_orders(g)
+		current.param = 42
+		assert q[0].param==42&&q[1].param!=42
+		let c = unit.new_combat()
+		c.target_ = g.mobile.owner[1]
+		pools.put(g.combat,e,c)
+		units.sys_orders(g)
+		assert q[0].state==0&&len(q)==2
+		c.target_ = pools.nobody()
+		units.sys_orders(g)
+		assert m.moving&&q[0].state==1
+		m.moving = false
+		units.sys_orders(g)
+		assert len(q)==(patrol ? 2 : 1)&&q[0].state==0
+		assert q[0].point==(patrol ? o.point2 : o.point)
+		assert o.state==0&&o.param!=42
+	}
+}

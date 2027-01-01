@@ -1,0 +1,33 @@
+// The colours of a scene, as engine/gfx/ColorSpace.h has them for the shaders in GLSL and MSL. With the feature `hdr` the
+// target keeps light as it is; without it the target gets display values, and light is their square.
+
+const HDR = feature("hdr")
+
+// A colour that is made for the screen.
+fn shown(c: vec4) -> vec4 {
+	if HDR { return vec4(from_srgb(c.rgb), c.a) }
+	return c
+}
+
+fn from_srgb(display: vec3) -> vec3 {
+	let c = max(display, 0.0)
+	let low = c/12.92
+	let high = pow((c+0.055)/1.055, vec3(2.4))
+	return vec3(select(high.r, low.r, c.r<=0.04045), select(high.g, low.g, c.g<=0.04045), select(high.b, low.b, c.b<=0.04045))
+}
+
+fn decode(c: vec3) -> vec3 {
+	if HDR { return from_srgb(c) }
+	return c*c
+}
+
+fn encode(c: vec3) -> vec3 {
+	if HDR { return max(c, 0.0) }
+	return sqrt(c)
+}
+
+fn tone(c: vec3, map: bool) -> vec3 {
+	if HDR { return max(c, 0.0) }
+	if map { return clamp((c*(2.51*c+0.03))/(c*(2.43*c+0.59)+0.14), 0.0, 1.0) }
+	return clamp(c, 0.0, 1.0)
+}

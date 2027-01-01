@@ -492,7 +492,7 @@ connector-backed development environment. Manual QA is required.
 
 ## Typed module properties (stage 9 — source committed, not yet build-verified)
 
-`engine/fx/SpectraModuleSchema.h` provides a **headless, genre-neutral**
+`engine/fledge/graph_nodes.fdg` provides a **headless, genre-neutral**
 catalog for common graph-v1 fields. The canonical public header
 `engine/fx/SpectraFX.h` includes it so native projects and the editor use
 the same types and value bounds.
@@ -500,13 +500,11 @@ the same types and value bounds.
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-nemi::Json node = nemi::Json::parse(
-    R"({"id":"emitter","type":"Spawn","properties":{"burst":8}})");
+nemi::Json graph = nemi::spectra::authoring::newGraphV2();
 std::string error;
-bool changed = nemi::spectra::applyTypedField(
-    node, "burst", nemi::Json::number(int64_t(24)), error);
-// Also available: fieldsForNode("Spawn"), fieldForNode(...),
-// validateTypedField(...), removeTypedField(...).
+bool changed = nemi::fledge::editGraph(graph, "setTypedField", nemi::Json::parse(
+    R"({"node":"spawn","property":"burst","value":24})"), error);
+// The fields of each node: nemi::fledge::graphNodes()["nodes"].
 ```
 
 The **SpectraFX** visual window now has **Типизированные модули** above
@@ -1133,7 +1131,7 @@ are `{"$node":"math"}` and `{"$param":"wind"}`.
 Data links can connect math nodes to other math nodes, with cycle
 validation even for disconnected data branches.
 
-The new `engine/fx/SpectraValueGraph.h` implements a bounded
+`engine/fledge/graph_values.fdg` implements a bounded
 constant-expression DAG of literal values, typed exposed parameters,
 scalar/vector math, comparisons and `Select` operations.
 Representative nodes: `Float`, `Integer`, `Bool`,
@@ -1155,7 +1153,7 @@ kernel. Math expressions without an age dependency are resolved
 at graph compile time; sampled curves are evaluated during
 the already-existing particle lifetime LUT update.
 
-The new `engine/fx/SpectraGraphV2.h` compiler lowers module-stage
+The compiler `engine/fledge/effect_graph.fdg` lowers module-stage
 nodes to existing strict `Update` module properties:
 `NoiseModule`, `CollisionModule`, `TrailModule`,
 `LightModule`, `ForceModule`, `VelocityModule`,
@@ -1197,11 +1195,9 @@ by default. Graph version 1 assets can still be opened and edited,
 and the **v1 → v2** button upgrades a draft in memory without
 immediately overwriting its source file.
 
-The shared pure C++ model `engine/fx/SpectraAuthoring.h`
-provides `spectra::authoring::nodeCatalog`, `newGraphV2`,
-`addNode`, `connectExec`, `connectData`, `disconnect`,
-`inputPorts`, `node`, `isData`, `isOutput` and
-`reaches`. It lives outside the editor and can be reused
+The shared model `engine/fledge/graph_edit.fdg` (`fledge::editGraph`)
+knows the nodes of the editor (`fledge::graphNodes`), adds, removes and
+connects them, sets properties and checks fields. It lives outside the editor and can be reused
 by native C++ tooling or agents through
 `engine/fx/SpectraFX.h`. Node definitions contain
 categories, default properties and typed input port names.
@@ -1713,7 +1709,7 @@ same graph also executes under the established CPU VM.
 Actual numerical/image parity has **not** been verified.
 
 **Important separation:** standalone
-`gpu_program::MetalVmPass` is a distinct experimental compute
+`gpu_program::VmPass` is a distinct experimental compute
 utility with a different shader. It does **not** yet have a custom
 attribute buffer. Its initializer explicitly rejects payloads
 reading or writing fields 16–23, rather than silently producing
@@ -2015,7 +2011,7 @@ existing particle snapshot values until explicit `kill(physicalSlot)`.
 Generations never wrap to zero; exhausted slots cannot accidentally validate
 stale handles. The table is presentation-only, not serialized into gameplay ECS.
 
-`gpu_program::MetalVmPass::dispatchSources(states,count,stage,dt,registry)`
+`gpu_program::VmPass::dispatchSources(states,count,stage,dt,registry)`
 now uploads a 48-byte per-slot `ParticleParams` array and reads its individual
 float8 values in the experimental Metal interpreter; legacy `dispatch(...,values)`
 continues supplying one uniform parameter set. GPU particles retain the existing
@@ -2050,7 +2046,7 @@ older particles for that stage. The host acknowledges submission to clear the
 pending flag. `Update` remains applicable to all active particles. This
 corrects the previous risk of repeated Spawn execution on all live particles.
 
-`MetalVmPass::dispatchSources` caches its own previous per-particle values and
+`VmPass::dispatchSources` caches its own previous per-particle values and
 uploads only changed contiguous ranges, instead of uploading the entire active
 prefix every call. On Metal, the RHI enqueues storage-buffer blits in command
 order before a compute encoder. `readErrors(uint32_t&)` provides a strictly
@@ -2066,11 +2062,11 @@ compilation, no GPU/CPU numerical parity and no lossless device-failure migratio
 
 ## Stage 27 — integrated Metal GPU VM error diagnostics and honest fallback accounting
 
-The integrated Metal particle kernel (`SpectraGpuShaders.h`, *not* the
+The integrated particle kernels (`engine/compute/shaders/emitter.fdg`, *not* the
 standalone experimental Stage 23 kernel) now counts failed VM statements,
 invalid arithmetic and nonfinite assignment results into a dedicated atomic
 storage-buffer counter. The counter is reset before a nonempty compute frame
-and bound as Metal compute buffer slot 12. A failed VM statement continues to
+and bound to the kernels `birth` and `step_sparks`. A failed VM statement continues to
 be skipped, as the existing CPU VM semantics require; diagnostics do not enable
 unsupported GPU graph operations.
 
@@ -2211,62 +2207,25 @@ is experimental and not a production-safe guarantee of recovery.
 
 ## Stage 29 — shared GPU-pool committed-tick cue bridge (functional source, tests deferred)
 
-`spectra::GpuCueBridge` adapts bounded one-shot presentation events
-to the existing `spectra::GpuPoolWorld`. It does **not** create its own
-particle simulator, GPU group, RHI resources, or gameplay ECS components.
-The pool continues to coalesce compatible graph/material/VM policy
-into shared `ComputeParticles` groups and uses the original shared CPU
-`BatchWorld` for unsupported effects.
+`Shots` of `engine/fledge/fx_signals.fdg` takes one-shot signals of a game by ticks and starts
+them in the pool of effects. It makes no particles, groups or resources of the graphics card.
 
-```cpp
-#include <nemilib/mechanics/SpectraFX.h>
-nemi::spectra::GpuPoolWorld pool;
-pool.init(device);
-pool.defineGraph("impact", graphJson, nemi::Json::object(), options);
+```rust
+import fx_signals as signals
 
-nemi::spectra::GpuCueBridge cues(pool);
-cues.bind(42, "impact");
-
-// Once AFTER a committed gameplay simulation tick:
-nemi::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
-
-// Per render frame, after Device::beginFrame and before its scene pass:
-pool.beginPresentationFrame(camera, viewProjection, width, height);
-cues.flush(); // queues are bounded; effects route to GPU/CPU via pool
-pool.step(dt);
-// Within the open render pass:
-pool.draw(fog);
-// After the render pass:
-pool.endPresentationFrame();
-
-// On a gameplay rollback: outside GPU render/compute passes,
-// before replaying any restored committed tick:
-if (!cues.resetForRollback()) { /* handle cues.reason() */ }
+let shots = signals.shots(1024, 256, 64) // waiting, taken in a tick, started in a frame
+signals.bind(shots, 42, "impact")
+// Once after a committed tick of the simulation:
+signals.accept(shots, tick, list) // [Shot]: a signal and the eight numbers of its programs
+// In a frame, between the beginning of the frame and the step of the pool:
+signals.fire(shots, burst) // burst: fn(str, Signal, [f32]) -> bool
+// After the pool went back in time, before ticks are repeated:
+signals.rewind(shots)
 ```
 
-`GpuCueBudgets` controls `queued`, `acceptedPerTick`, and
-`dispatchedPerFrame`, independently of the pool's global
-`maxBurstsPerFrame`. `accept(tick, span<GpuCueEvent>)` refuses
-duplicate or decreasing ticks. Accepted cues capture the effect's
-**name** at admission time so later rebinding of an event type does
-not change queued events. The bridge tracks admission, drops,
-successful launches and world-level rejects. Failures during
-`flush` are not treated as emitted and are dropped rather than
-blocking future frames. `GpuCueEvent` optionally supplies a
-source generation key, a direction, tint and a snapshot of eight
-`param0..7` values.
-
-`resetForRollback()` calls `GpuPoolWorld::resetForRollback()`
-**before** clearing queued events and its tick cursor. A rejected
-reset leaves the bridge's state intact so a safe retry is possible.
-This reset clears the **entire pool**, not only the bridge's
-particles: the host must dedicate the pool to the same presentation
-rollback scope.
-
-Native ECS projects use
-`libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h`
-and `acceptSimGpuCueTick` for the existing `SimEvent` type.
-The adapter is read-only and makes no FPS/RTS/genre assumptions.
+A tick that came already is refused. A signal keeps the effect that its number named when it was
+taken. Signals above the bounds, with no effect or with numbers that are not finite are counted and
+dropped. What the pool refuses waits for the next frame in its place, four times at most.
 
 **Important functional boundary:** This bridge handles only
 **one-shot** effects. The pool currently does not expose a per-source
@@ -3031,7 +2990,7 @@ delivered the readback callback because `ComputeParticles::step(0)`
 still dispatched the Update VM, even though the emitter was frozen.
 Stage 40 adds `gpu_pipeline::plan(...,bool integrate=true)`.
 When `dt==0` and there are **no pending births, source kills or
-live VM parameter edits**, a GPU step skips Update VM mode 1,
+live VM parameter edits**, a GPU step skips the kernel `step_sparks`,
 but still executes camera-facing vertex gather/atomic compaction and
 indirect-argument publication. The particle state revision is not
 incremented during this graphics-only redraw. An existing complete
@@ -3147,12 +3106,13 @@ bounding coordinates for finite live positions. A structural
 success does NOT certify numerical CPU/Metal parity or a
 correct gameplay state.
 
-The reusable offline CLI `tools/spectrafx/inspect_spfx.cpp`
+The reusable offline CLI `tools/programs/fledge/inspect_spfx.fdg`
 requires only a native C++20 compiler and the repository
 headers:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -3273,7 +3233,7 @@ privacy.includeWorldBounds=true;
 privacy.includeGpuIdentifiers=true;
 ```
 
-`tools/spectrafx/inspect_spfx.cpp` now defaults to redacted text
+`tools/programs/fledge/inspect_spfx.fdg` now defaults to redacted text
 and `--json`. The explicit `--report <safe.json>` argument
 creates one local JSON report, never auto-uploads or automatically
 includes the raw checkpoint. The optional
@@ -3411,7 +3371,7 @@ editor's **own** GPU preview are its last 180 sanitized
 sample counters included; external GPU pools do not
 inherit unrelated editor preview history.
 
-The offline `tools/spectrafx/inspect_spfx.cpp` utility now
+The offline `tools/programs/fledge/inspect_spfx.fdg` utility now
 also supports:
 
 ```sh

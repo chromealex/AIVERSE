@@ -50,7 +50,7 @@
     "docs/topdown.md",
     "docs/traffic.md",
     "engine/fx/SpectraDepthCollision.h",
-    "engine/fx/SpectraGpuParticles.cpp",
+    "engine/fx/fledge/GraphParticles.cpp",
     "engine/game/Arsenal.cpp",
     "engine/game/Arsenal.h",
     "engine/game/Avoidance.cpp",

@@ -5,25 +5,17 @@
 // GPU-TWIN: exempt — a few characters against nearby bodies, results feed the authoritative tick at once.
 // SIMD: exempt — short branchy scans over the bodies of one match.
 #include "ActorModule.h"
+#include "engine/fledge/Call.h"
 #include "engine/data/Json.h"
 #include <algorithm>
-#include <optional>
 #include <stdexcept>
 #include <utility>
 
 namespace nemi::actor {
+using fledge::detail::items;
 namespace {
 constexpr auto skin=Real::fromRatio(1,1000);
 }
-void ActorHost::hitGrid(Simulation& sim,uint8_t source,Entity target,int32_t amount,int weapon) {
-    const auto* body=std::as_const(sim.world()).tryGetConst<GridBody>(target);
-    if(!body||amount<=0||!source||source>characterCount(sim))return;
-    auto attacker=character(sim,source);
-    if(!body->hostileTo(attacker.team)&&!(config_.friendlyFire&&body->team))return;
-    ++attacker.hits;
-    sim.world().resource<GridHits>()->queue.push_back({target,source,amount,weapon>=0?gridDamageTypes_.at(size_t(weapon)):kNoDamageType});
-}
-
 // Before anything of the tick reads the collision world. It is derived from the bodies alone, so a loaded or rolled
 // back match gets the same boxes.
 void ActorHost::syncGridColliders(Simulation& sim) {
@@ -52,52 +44,37 @@ void ActorHost::syncGridColliders(Simulation& sim) {
         if(a.health<=0||a.vehicle)return;
         auto bounds=actorBounds(a,config_.motor);bounds.min.y+=skin;
         const auto inside=[&](Vec3 pos){auto b=bodyBounds(pos,stanceHeight(a,config_.motor),config_.motor);b.min.y+=skin;return collision_.blocked(b);};
-        std::optional<Vec3> best;Real distance{};
+        std::vector<Real> boxes;
         for(const uint32_t id:collision_.query(bounds)) {
             if(!isGridCollider(id))continue;
-            const auto& box=collision_.colliders().at(id).bounds;
-            const Real reach=config_.motor.radius+skin*4;
-            // Touching a wall is not being inside it.
-            if(bounds.max.x<=box.min.x+skin||bounds.min.x>=box.max.x-skin||bounds.max.z<=box.min.z+skin||bounds.min.z>=box.max.z-skin||
-               bounds.min.y>=box.max.y-skin)continue;
-            for(const Vec3 side:{Vec3{box.min.x-reach,a.pos.y,a.pos.z},Vec3{box.max.x+reach,a.pos.y,a.pos.z},
-                                 Vec3{a.pos.x,a.pos.y,box.min.z-reach},Vec3{a.pos.x,a.pos.y,box.max.z+reach}}) {
-                const Real d=(side-a.pos).lengthSq();
-                if((best&&d>=distance)||inside(side))continue;
-                best=side;distance=d;
-            }
+            const auto box=collision_.colliders().at(id).bounds;
+            for(const Vec3& p:{box.min,box.max})boxes.insert(boxes.end(),{p.x,p.y,p.z});
         }
-        if(!best)return;
-        a.pos=*best;
+        if(boxes.empty())return;
+        Real at[3]={a.pos.x,a.pos.y,a.pos.z};const Real body[6]={bounds.min.x,bounds.min.y,bounds.min.z,bounds.max.x,bounds.max.y,bounds.max.z};
+        auto blocked=[&]{return inside({at[0],at[1],at[2]});};
+        const fledge::detail::ThreadMemory memory;
+        if(!fledge::detail::pick<Real>(nemi_fdg_people_free_side,nemi_fdg_people_free_side_float)(items(std::span(at)),items(std::span<const Real>(body)),
+            items(std::span<const Real>(boxes)),fledge::detail::value(config_.motor.radius),{[](void* f){return (*static_cast<decltype(blocked)*>(f))();},&blocked}))return;
+        a.pos={at[0],at[1],at[2]};
         if(!reportRegionMoveIfCrossed(sim,a.entity))throw std::logic_error("regionOwnership: character move dirty report failed");
     });
 }
 
 // Units do not stop for a character's motor: whoever ends a step inside a unit is moved out of it, never through a wall.
 bool separateFromBody(Vec3& pos,const GridBody& body,Real height,const MotorConfig& motor,const world::SpatialWorld& collision,Real worldLimit) {
-    const Vec3 delta=body.pushOut(pos,motor.radius,height);
-    if(delta==Vec3{})return false;
-    const auto hit=collision.cast(pos+Vec3{Real{},height/2+skin,Real{}},delta,{motor.radius,height/2,motor.radius});
-    const Real length=delta.length();
-    pos+=delta*(hit.hit?fxMax(Real{},hit.fraction-(length>Real{}?skin/length:Real{})):1_fx);
-    pos.x=fxClamp(pos.x,-worldLimit,worldLimit);
-    pos.z=fxClamp(pos.z,-worldLimit,worldLimit);
+    if(body.structure)return false;
+    Real n[16]={pos.x,pos.y,pos.z,body.min.x,body.min.y,body.min.z,body.max.x,body.max.y,body.max.z,body.radius,motor.radius,height,worldLimit};
+    auto ask=[&]{const auto hit=collision.cast(pos+Vec3{Real{},height/2+skin,Real{}},{n[13],Real{},n[14]},{motor.radius,height/2,motor.radius});n[15]=hit.fraction;return hit.hit;};
+    const fledge::detail::SmallMemory memory;
+    if(!fledge::detail::pick<Real>(nemi_fdg_people_pushed_out,nemi_fdg_people_pushed_out_float)(items(std::span(n)),{[](void* f){return (*static_cast<decltype(ask)*>(f))();},&ask}))return false;
+    pos.x=n[0];pos.z=n[2];
     return true;
 }
 void ActorHost::separateFromUnits(const Simulation& sim,CharacterRef a) {
     if(a.health<=0||a.vehicle)return;
     const Real height=stanceHeight(a,config_.motor);
     forEachGridBody(sim,[&](Entity,const GridBody& body){separateFromBody(a.pos,body,height,config_.motor,collision_,config_.worldLimit);});
-}
-
-bool ActorHost::validMeleeTargets(const std::vector<int64_t>& targets,size_t characters) {
-    if(targets.size()>4096)return false;
-    for(size_t i=0;i<targets.size();++i) {
-        const int64_t key=targets[i];
-        const bool character=key>=1&&key<=int64_t(characters),grid=key>=kGridMeleeBase&&key<kGridMeleeBase*2;
-        if((!character&&!grid)||(i&&targets[i-1]>=key))return false;
-    }
-    return true;
 }
 
 // ---------------------------------------------------------------- what the grid asks (SystemRegistration)

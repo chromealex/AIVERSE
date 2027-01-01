@@ -1,17 +1,10 @@
 #include "engine/mechanics/LocomotionMap.h"
 #include "NereidContactManifest.h"
+#include "engine/mechanics/world/WorldAssets.h"
 #include "nereid/NereidWaterSystems.h"
 
 namespace nemi::world {
 std::shared_ptr<const LocomotionMap> LocomotionMap::read(const Json& map, const SpatialWorld& collision) {
-    struct Surface {
-        uint64_t id{};
-        lib::nereid::WaterBodyComponent body{};
-        lib::nereid::WaterGeometryComponent geometry{};
-        lib::nereid::WaterCurrentFieldComponent currentField{};
-        lib::nereid::WaterVortexFieldComponent vortices{};
-        bool useGeometry{}, useCurrentField{}, useVortices{};
-    };
     using namespace lib::nereid;
     auto contacts = std::make_shared<LocomotionMap>();
     for (const auto& box : map["colliders"].items()) {
@@ -23,25 +16,16 @@ std::shared_ptr<const LocomotionMap> LocomotionMap::read(const Json& map, const 
             throw JsonError("collider.ledge: expected an axis-aligned static box");
         contacts->ledges_.insert(id);
     }
-    const auto config = nereidEntityManifest(map);
-    if (!config.size() && contacts->ledges_.empty()) return {};
-    const auto& surfaces = config["surfaces"];
-    if (config.size() && (!surfaces.isArray() || surfaces.size() > 64))
-        throw JsonError("nereidWater.surfaces: expected at most 64");
-    std::set<uint64_t> ids;
-    for (const auto& entry : surfaces.items()) {
-        Surface surface;
-        WaterRiverGradeComponent grade;
-        bool useGrade = false;
-        nereid_manifest_detail::readContact(entry, surface, grade, useGrade);
-        if (surface.id && !ids.insert(surface.id).second) throw JsonError("nereidWater: duplicate surface id");
+    auto waters = readNereidContacts(map);
+    if (waters.empty() && contacts->ledges_.empty()) return {};
+    for (auto& surface : waters) {
         auto& ecs = contacts->water_;
         const auto body = ecs.create();
         ecs.add<WaterBodyComponent>(body, surface.body);
         if (surface.useGeometry) ecs.add<WaterGeometryComponent>(body, std::move(surface.geometry));
         if (surface.useCurrentField) ecs.add<WaterCurrentFieldComponent>(body, std::move(surface.currentField));
         if (surface.useVortices) ecs.add<WaterVortexFieldComponent>(body, std::move(surface.vortices));
-        if (useGrade) ecs.add<WaterRiverGradeComponent>(body, grade);
+        if (surface.useGrade) ecs.add<WaterRiverGradeComponent>(body, surface.grade);
     }
     return contacts;
 }

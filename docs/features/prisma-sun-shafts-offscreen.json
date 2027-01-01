@@ -3,7 +3,12 @@
   "id": "prisma-sun-shafts-offscreen",
   "owner": "prisma",
   "changed_paths": [
-    "engine/render/PrismaShaders.h",
+    "engine/render/shaders/prisma_bloom.fdg",
+    "engine/render/shaders/prisma_composite.fdg",
+    "engine/render/shaders/prisma_edges.fdg",
+    "engine/render/shaders/prisma_exposure.fdg",
+    "engine/render/shaders/prisma_focus.fdg",
+    "engine/render/shaders/prisma_motion.fdg",
     "engine/render/PrismaData.h",
     "engine/render/PrismaData.cpp",
     "engine/render/Prisma.cpp",

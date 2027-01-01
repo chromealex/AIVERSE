@@ -2,6 +2,7 @@
 // voxel-world: block positions, block definitions, the block registry and one 16x16x16 chunk.
 // Simulation layer: integers only. A chunk stores block ids, per-voxel metadata (fluid level, orientation)
 // and derived light (sky << 4 | block, written by voxel-light, never hashed or saved).
+#include "engine/toolkit/fledge/Voxels.h"
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -83,7 +84,7 @@ struct VoxelChunk{
     std::uint16_t nonAir=0;
     bool fullyAir()const{return nonAir==0;}
 };
-inline std::uint16_t countNonAir(const VoxelChunk& c){std::uint16_t n=0;for(auto b:c.blocks)n=static_cast<std::uint16_t>(n+(b!=kAir));return n;}
+inline std::uint16_t countNonAir(const VoxelChunk& c){return fledge::countVoxels(c.blocks);}
 inline std::uint8_t skyLight(std::uint8_t l){return static_cast<std::uint8_t>(l>>4);}
 inline std::uint8_t blockLight(std::uint8_t l){return static_cast<std::uint8_t>(l&15);}
 

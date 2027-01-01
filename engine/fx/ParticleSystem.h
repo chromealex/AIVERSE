@@ -245,7 +245,7 @@ public:
     // SpectraFX owns particle GPU vertex/index buffers and builtin atlas.
     // Loader textures/meshes/ShaderGraph textures are borrowed: exclude.
     render::GpuOwnedMemoryStats ownedGpuMemoryStats() const;
-    void resetStats() { stats_.dropped = stats_.culled = 0; }
+    void resetStats();
 
     // Built-in texture names (always available, no files): soft, spark, ring, smoke.
     static const std::vector<std::string>& builtinTextures();
@@ -262,13 +262,14 @@ private:
     render::GpuResourceRetirement* gpuRetirement_ = nullptr;
     FxQuality quality_ = FxQuality::Medium;
     std::array<int,3> particleBudgets_{-1,-1,-1};
-    QualityLimits effectiveLimits(FxQuality q) const;
+    void release();
+    void renew(gfx::Device* dev);
+    void tellQuality();
+    void count();
     FileReader reader_;
     std::vector<std::string> errors_;
     FxStats stats_;
-    uint64_t telemetryInstanceSerial_=0,telemetryUpdateSerial_=0;
-    uint64_t liveAppearanceSerial_=0;
-    uint64_t nextLiveAppearancePublication() noexcept;
+    uint64_t telemetryUpdateSerial_=0;
     std::string error_;
 };
 

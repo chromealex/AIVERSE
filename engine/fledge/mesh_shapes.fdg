@@ -1,0 +1,160 @@
+// Simple solids for meshes that are put together from them, each through a matrix and in one colour (engine/render/MeshBuilder.h). Corners go against
+// the clock for one who looks at the side that the normal points to.
+use seen_frame as seen
+
+const _HALF_ROUND: f32 = 3.1415927
+
+value struct SolidCorner {
+	place, normal: vec3
+	colour: u32
+}
+
+struct Mesh {
+	move: mat4
+	colour: u32
+	first: int // the number of the first new corner
+	corners: [SolidCorner]
+	sides: [u32]
+	used, side: int
+}
+
+fn mesh(move: mat4, colour: u32, first: int, corners: [SolidCorner], sides: [u32]) -> Mesh {
+	return Mesh { move, colour, first, corners, sides, used: 0, side: 0 }
+}
+
+fn _moved(m: mat4, v: vec3, w: f32) -> vec3 {
+	return vec3(
+		m[0].x*v.x+m[1].x*v.y+m[2].x*v.z+m[3].x*w, m[0].y*v.x+m[1].y*v.y+m[2].y*v.z+m[3].y*w, m[0].z*v.x+m[1].z*v.y+m[2].z*v.z+m[3].z*w
+	)
+}
+
+fn _add(m: Mesh, p, n: vec3) -> int {
+	m.corners[m.used] = SolidCorner { place: _moved(m.move, p, 1.0), normal: seen.unit(_moved(m.move, n, 0.0)), colour: m.colour }
+	m.used++
+	return m.used-1
+}
+
+fn _side(m: Mesh, a, b, c: int, n: vec3) {
+	let p = m.corners[a].place
+	let out = seen.dotted(seen.crossed(m.corners[b].place-p, m.corners[c].place-p), _moved(m.move, n, 0.0))>=0.0
+	m.sides[m.side] = u32(m.first+a)
+	let second: int = out ? b : c
+	let third: int = out ? c : b
+	m.sides[m.side+1] = u32(m.first+second)
+	m.sides[m.side+2] = u32(m.first+third)
+	m.side += 3
+}
+
+fn box(m: Mesh, c, size: vec3) {
+	let h = size*0.5
+	for i in 0..6 {
+		let way: f32 = i%2==0 ? 1.0 : -1.0
+		let n: vec3 = i<2 ? vec3(way, 0.0, 0.0) : i<4 ? vec3(0.0, way, 0.0) : vec3(0.0, 0.0, way)
+		let u: vec3 = i==2||i==3 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)
+		let v = seen.crossed(n, u)
+		let middle = c+vec3(n.x*h.x, n.y*h.y, n.z*h.z)
+		let du = vec3(u.x*h.x, u.y*h.y, u.z*h.z)
+		let dv = vec3(v.x*h.x, v.y*h.y, v.z*h.z)
+		let a = _add(m, middle-du-dv, n)
+		_add(m, middle+du-dv, n)
+		_add(m, middle+du+dv, n)
+		_add(m, middle-du+dv, n)
+		_side(m, a, a+1, a+2, n)
+		_side(m, a, a+2, a+3, n)
+	}
+}
+
+fn quad(m: Mesh, a, b, c, d: vec3) {
+	let n = seen.unit(seen.crossed(b-a, c-a))
+	let i = _add(m, a, n)
+	_add(m, b, n)
+	_add(m, c, n)
+	_add(m, d, n)
+	_side(m, i, i+1, i+2, n)
+	_side(m, i, i+2, i+3, n)
+}
+
+fn _angle(i, parts: int) -> f32 = 2.0*_HALF_ROUND*f32(i)/f32(parts)
+
+fn _ring(at: vec3, angle, radius, high: f32) -> vec3 = at+vec3(cos(angle)*radius, high, sin(angle)*radius)
+
+fn disc(m: Mesh, c: vec3, radius: f32, parts: int, up: f32) {
+	let n = vec3(0.0, up, 0.0)
+	let middle = _add(m, c, n)
+	for i in 0..parts {
+		let a = _add(m, _ring(c, _angle(i, parts), radius, 0.0), n)
+		_add(m, _ring(c, _angle(i+1, parts), radius, 0.0), n)
+		_side(m, middle, a, a+1, n)
+	}
+}
+
+// `top`: the radius there, below 0 for the same.
+fn cylinder(m: Mesh, base: vec3, radius, high: f32, parts: int, ends: bool, top_radius: f32) {
+	let top: f32 = top_radius<0.0 ? radius : top_radius
+	let slope = (radius-top)/max(high, 0.0001)
+	for i in 0..parts {
+		let a = _angle(i, parts)
+		let b = _angle(i+1, parts)
+		let na = seen.unit(vec3(cos(a), slope, sin(a)))
+		let nb = seen.unit(vec3(cos(b), slope, sin(b)))
+		let k = _add(m, _ring(base, a, radius, 0.0), na)
+		_add(m, _ring(base, b, radius, 0.0), nb)
+		_add(m, _ring(base, a, top, high), na)
+		_add(m, _ring(base, b, top, high), nb)
+		let middle = seen.unit(na+nb)
+		_side(m, k, k+1, k+3, middle)
+		_side(m, k, k+3, k+2, middle)
+	}
+	if ends {
+		disc(m, base+vec3(0.0, high, 0.0), top, parts, 1.0)
+		disc(m, base, radius, parts, -1.0)
+	}
+}
+
+fn cone(m: Mesh, base: vec3, radius, high: f32, parts: int) {
+	let slope = radius/high
+	for i in 0..parts {
+		let a = _angle(i, parts)
+		let b = _angle(i+1, parts)
+		let c = (a+b)*0.5
+		let n = seen.unit(vec3(cos(c), slope, sin(c)))
+		let k = _add(m, _ring(base, a, radius, 0.0), seen.unit(vec3(cos(a), slope, sin(a))))
+		_add(m, _ring(base, b, radius, 0.0), seen.unit(vec3(cos(b), slope, sin(b))))
+		_add(m, base+vec3(0.0, high, 0.0), n)
+		_side(m, k, k+1, k+2, n)
+	}
+	disc(m, base, radius, parts, -1.0)
+}
+
+fn sphere(m: Mesh, c: vec3, radius: f32, rings, parts: int) {
+	let start = m.used
+	for y in 0..(rings+1) {
+		let down = f32(y)/f32(rings)*_HALF_ROUND
+		for x in 0..(parts+1) {
+			let round = f32(x)/f32(parts)*2.0*_HALF_ROUND
+			let n = vec3(sin(down)*cos(round), cos(down), sin(down)*sin(round))
+			_add(m, c+n*radius, n)
+		}
+	}
+	let all = m.corners
+	for y in 0..rings {
+		for x in 0..parts {
+			let a = start+y*(parts+1)+x
+			let b = a+parts+1
+			if y!=0 { _side(m, a, b, a+1, seen.unit(all[a].normal+all[b].normal+all[a+1].normal)) }
+			if y!=rings-1 { _side(m, a+1, b, b+1, seen.unit(all[a+1].normal+all[b].normal+all[b+1].normal)) }
+		}
+	}
+}
+
+test "a box has its sides outside" {
+	let m = mesh(mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)), 7, 5, array(24, SolidCorner { place: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), colour: 0 }), array(36, 0))
+	box(m, vec3(0.0, 0.0, 0.0), vec3(2.0, 2.0, 2.0))
+	assert m.used==24&&m.side==36&&m.sides[0]==5
+	for i in 0..12 {
+		let a = m.corners[int(m.sides[i*3])-5]
+		let b = m.corners[int(m.sides[i*3+1])-5].place
+		let c = m.corners[int(m.sides[i*3+2])-5].place
+		assert seen.dotted(seen.crossed(b-a.place, c-a.place), a.normal)>0.0
+	}
+}

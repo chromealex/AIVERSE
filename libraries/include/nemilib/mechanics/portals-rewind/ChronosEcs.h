@@ -39,13 +39,9 @@ inline SystemAccess chronosCommandAccess() {
                                               uint32_t limit) {
     auto& world = sim.world();
     const auto* recording = world.tryGetConst<ChronosClip>(source);
-    if (!recording || recording->source != source || recording->actor.valid() ||
-        recording->player != player || recording->tickRate != sim.tickRate() ||
-        !limit || limit > 8 || recording->frames.empty() || !valid(*recording)) return {};
-    const uint64_t end = uint64_t(recording->firstTick) + recording->frames.size();
-    // The trigger may follow another accepted source action in the command phase.
-    if (end < sim.tick() || end > uint64_t(sim.tick()) + 1 ||
-        end + recording->frames.size() > uint64_t(UINT32_MAX) + 1) return {};
+    const auto end = recording ? fledge::clipDoubles(chronos::words(*recording),
+        {source.packed(), player, sim.tickRate(), sim.tick(), limit}) : -1;
+    if (end < 0 || !valid(*recording)) return {};
     uint32_t active = 0;
     world.eachExistingConst<ChronosClip>([&](Entity, const ChronosClip& item) {
         if (item.source == source && item.actor.valid()) ++active;
@@ -165,8 +161,7 @@ void addChronosCleanup(Simulation& sim, Release release, SystemAccess owner) {
             auto& world = current.world();
             world.eachExistingConst<ChronosClip>([&](Entity entity, const ChronosClip& c) {
                 if (!c.actor.valid() || c.actor != entity) return;
-                if (c.tickRate == current.tickRate() && chronosSourcePresent(world, c) &&
-                    c.cursor < c.frames.size() && uint64_t(c.startTick) + c.cursor > current.tick()) return;
+                if (chronosSourcePresent(world, c) && !fledge::clipOver(chronos::words(c), current.tickRate(), current.tick())) return;
                 release(current, entity);
                 world.destroyLater(entity);
             });

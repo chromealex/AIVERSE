@@ -1,0 +1,10 @@
+[package]
+name = "nemi_editor_fdg"
+version = "6.0.0"
+capabilities = ""
+
+[dependencies]
+geometry = { git = "https://github.com/chromealex/fledge", path = "packages/geometry", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+atlas = { git = "https://github.com/chromealex/fledge", path = "packages/atlas", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+graphs = { git = "https://github.com/chromealex/fledge", path = "packages/graphs", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }
+noise = { git = "https://github.com/chromealex/fledge", path = "packages/noise", rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c" }

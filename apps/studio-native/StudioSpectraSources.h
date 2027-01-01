@@ -277,7 +277,7 @@ private:
     bool define(const std::string& name){
         if(definitions_.count(name))return true;
         if(definitions_.size()>=4096){error_="SpectraFX scene definition limit reached";return false;}
-        if(!fx::vfxgraph_detail::nameOk(name)){error_="Invalid SpectraFX asset name";return false;}
+        if(!fledge::graphName(name,true)){error_="Invalid SpectraFX asset name";return false;}
         const auto registerFunctional=[&](const spectra::functional::SceneFunctionalAsset& asset){
             if(!volumeWorld_.registerFunctionalAsset(name,asset)){error_="Functional asset registry rejected "+name;return false;}
             functionalFileAssets_.insert(name);return true;
@@ -308,7 +308,7 @@ private:
             }
             if(!registerBranch())return false;
             if(compiled.volume){
-                hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware};
+                hybridDefinitions_[name]={std::move(compiled.particleGraph),compiled.coupling,compiled.particleMaterial.depthAware!=0};
                 volumeDefinitions_[name]=std::move(compiled.volumeAsset);
                 schemas_[name]=std::move(named);definitions_.insert(name);return true;
             }

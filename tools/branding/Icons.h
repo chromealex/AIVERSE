@@ -1,6 +1,5 @@
-// Game icons for every platform from game.json "icons" (or the old single "icon"), generated on
-// the host with BrandImage (no sips/iconutil): iOS asset catalog, macOS .icns, Android mipmaps +
-// adaptive icons, Windows .ico + .rc, web favicon / PWA manifest, Linux hicolor + .desktop.
+// Game icons for every platform from game.json "icons" (or the old single "icon"): what is wrong with them and previews, for Studio.
+// nemibuild writes the files itself (tools/nemibuild/fledge/brand_files.fdg).
 // Format: docs/game-format.md "Icons and splash".
 //
 //   "icons": {
@@ -25,7 +24,6 @@ namespace nemi::branding {
 // around a body (rounded by cornerRadius, a fraction of the body size); the body is filled with
 // `background` (if set) and holds the image inset by `padding` (fraction of the body).
 struct IconLook {
-    std::string image;            // project-relative; empty = the master
     Color background{0, 0, 0, 0};
     bool hasBackground = false;
     bool opaque = false;          // the platform forbids alpha: flattened on background (or the image's edge colour)
@@ -33,75 +31,22 @@ struct IconLook {
     float padding = 0, margin = 0, cornerRadius = 0;
 };
 
-struct AndroidIcons {
-    IconLook legacy, round;
-    std::string foreground;       // adaptive foreground (108dp layer); empty = master with foregroundPadding
-    float foregroundPadding = -1; // inset of the foreground art; -1: 0 for a given foreground, by the master otherwise
-                                  // (logos on transparency 0.19, full-bleed art 0.17)
-    std::string backgroundImage;  // adaptive background image, else backgroundColor
-    Color backgroundColor{1, 1, 1, 1};
-    bool hasBackgroundColor = false;
-    std::string monochrome;       // Android 13 themed icon (alpha mask)
-};
-
-struct IconSpec {
-    std::string master;           // project-relative path of the master image; empty = built-in default icon
-    IconLook ios, macos, windows, web, webMaskable, appleTouch, linux;
-    AndroidIcons android;
-};
-
-// Parses game.json["icons"] (falls back to "icon"). Throws std::runtime_error on malformed values
-// ("icons.android.background: expected a colour or an image path").
-IconSpec parseIcons(const Json& game);
-// Checks the files: missing, smaller than 1024, not square, alpha where the platform forbids it.
-// Returns readable warnings (never fatal).
-std::vector<std::string> validateIcons(const IconSpec& spec, const std::string& projectDir);
-
-// Loads a project image (or the built-in default icon when path is empty / missing; noted in warnings).
-Image loadIconSource(const std::string& projectDir, const std::string& path, std::vector<std::string>* warnings);
 Image defaultIcon(int size);      // the Nemi mark on white (no art in the game yet)
 // Renders one icon of `size` pixels with a look.
 Image renderIcon(const Image& src, int size, const IconLook& look);
 
-struct Generated {
-    std::vector<std::string> files;     // written paths (absolute)
-    std::vector<std::string> warnings;
+// The settings of a game with the files that they name. Throws std::runtime_error on malformed values
+// ("icons.android.background: expected a colour or an image path").
+struct IconCheck {
+    std::string master;           // project-relative path of the master image; empty = built-in default icon
+    std::vector<std::string> warnings;   // files that are missing, smaller than 1024, not square, with alpha where the platform forbids it
 };
+IconCheck checkIcons(const Json& game, const std::string& projectDir);
 
-struct GameMeta {
-    std::string name = "Game", exe = "Game", id = "com.example.game", orientation = "landscape";
-    std::string themeColor;             // web manifest theme (#rrggbb); default: splash background
-    std::string backgroundColor;        // web manifest / launch background
-};
-
-// iOS: <xcassets>/AppIcon.appiconset (iPhone, iPad and App Store sizes) + Contents.json files.
-void generateIOS(const IconSpec& s, const std::string& projectDir, const std::string& xcassetsDir, Generated& g);
-// macOS: <genDir>/AppIcon.iconset (10 PNGs) and <genDir>/AppIcon.icns (written directly).
-void generateMac(const IconSpec& s, const std::string& projectDir, const std::string& genDir, Generated& g);
-// Android: <resDir>/mipmap-*/ic_launcher*.png, mipmap-anydpi-v26/ic_launcher(_round).xml,
-// values/ic_launcher_background.xml; Play Store 512 at <playStorePath>.
-void generateAndroid(const IconSpec& s, const std::string& projectDir, const std::string& resDir, const std::string& playStorePath, Generated& g);
-// Windows: <genDir>/app.ico (16..256) and <genDir>/app.rc (icon resource 1 = the window class icon).
-void generateWindows(const IconSpec& s, const std::string& projectDir, const std::string& genDir, Generated& g);
-// Web: favicon.ico, favicon-32.png, apple-touch-icon.png, icons/icon-{192,512}.png,
-// icons/maskable-{192,512}.png, manifest.webmanifest (PWA) in <outDir>.
-void generateWeb(const IconSpec& s, const std::string& projectDir, const std::string& outDir, const GameMeta& m, Generated& g);
-// <head> links for the files generateWeb writes (favicons, apple-touch-icon, PWA manifest, theme colour).
-std::string webIconHead(const GameMeta& m);
-// Linux: <outDir>/share/icons/hicolor/<n>x<n>/apps/<exe>.png and <outDir>/share/applications/<exe>.desktop.
-void generateLinux(const IconSpec& s, const std::string& projectDir, const std::string& outDir, const GameMeta& m, Generated& g);
-
-// Every icon a platform gets, as (label, image) — the editor's previews and icons_preview.
-struct IconPreview { std::string platform, label; Image image; int size = 0; };
-std::vector<IconPreview> previewIcons(const IconSpec& s, const std::string& projectDir, std::vector<std::string>* warnings);
-// Contact sheet: one row per platform, every size at its real pixel size (plus masked variants:
-// iOS rounded rect, Android circle / squircle), labelled.
-Image iconsContactSheet(const IconSpec& s, const std::string& projectDir, std::vector<std::string>* warnings);
-
-// Size tables (tests, docs).
-struct IosIcon { const char* idiom; const char* size; const char* scale; int pixels; };
-const std::vector<IosIcon>& iosIconSet();
-const std::vector<int>& windowsIcoSizes();
-const std::vector<int>& linuxIconSizes();
+// Every icon a platform ("iOS", "macOS", "Android", "Windows", "Web", "Linux") gets, at its size and masked as it is shown.
+struct IconPreview { std::string label; Image image; };
+std::vector<IconPreview> previewIcons(const Json& game, const std::string& projectDir, const std::string& platform, std::vector<std::string>& warnings);
+// Contact sheet: one row per platform, every size at its real pixel size, labelled.
+Image iconsContactSheet(const Json& game, const std::string& projectDir, std::vector<std::string>& warnings);
 
 } // namespace nemi::branding

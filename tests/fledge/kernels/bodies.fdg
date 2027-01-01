@@ -1,0 +1,124 @@
+// The kernels of engine/compute/shaders/convex_hull.fdg and mesh_voxels.fdg against geometry/hull and geometry/parts, all on the CPU.
+use convex_hull as hull_kernels
+use geometry/hull
+use geometry/parts
+use geometry/space
+use mesh_voxels
+use record
+use words
+
+fn _points(d: words.Dice, n, size: int) -> [hull.Point] {
+	let out: [hull.Point] = []
+	while len(out)<n {
+		let x = words.roll(d, 2*size+1)-size
+		let y = words.roll(d, 2*size+1)-size
+		push(out, hull.point(x, y, words.roll(d, 2*size+1)-size))
+	}
+	return out
+}
+
+fn _four(p: hull.Point) -> uvec4 = uvec4(u32(p.x), u32(p.y), u32(p.z), 0)
+
+fn _has(list: [hull.Plane], q: hull.Plane) -> bool {
+	return any(list, p => p.nx==q.nx&&p.ny==q.ny&&p.nz==q.nz&&p.far==q.far)
+}
+
+test "hulls" {
+	let d = words.Dice { x: 45 }
+	let sets: [[hull.Point]] = []
+	for i in 0..24 { push(sets, _points(d, 1+i%14, [1, 3, 200, 8192][i%4])) }
+	let points: [hull.Point] = []
+	let ranges: [uvec2] = []
+	let triangles: [uvec4] = []
+	for s in 0..len(sets) {
+		let n = len(sets[s])
+		push(ranges, uvec2(u32(len(points)), u32(n)))
+		for i in 0..n {
+			for j in i+1..n {
+				for k in j+1..n { push(triangles, uvec4(u32(i), u32(j), u32(k), u32(s))) }
+			}
+		}
+		for p in sets[s] { push(points, p) }
+	}
+	let flags: [u32] = array(len(triangles), u32(0))
+	let p = hull_kernels.Params { info: uvec4(u32(len(triangles)), 0, 0, 0) }
+	let corners = map(points, q => ivec4(q.x, q.y, q.z, 0))
+	record.buffer("points", map(points, q => _four(q)))
+	record.numbers("sets", map(range(0, 2*len(ranges)), i => i%2==0 ? ranges[i/2].x : ranges[i/2].y))
+	record.buffer("triangles", triangles)
+	record.numbers("flags", flags)
+	for i in 0..len(triangles) { hull_kernels.sides(uvec3(u32(i), 0, 0), corners, ranges, triangles, flags, p) }
+	record.run("convex_hull sides", len(triangles), [p.info], "points sets triangles flags")
+	record.check_numbers("flags", flags)
+	var solid = 0
+	for s in 0..len(sets) {
+		// The planes of the triangles with a flag are those of the hull.
+		let found: [hull.Plane] = []
+		for i in 0..len(triangles) {
+			let t = triangles[i]
+			if int(t.w)!=s||flags[i]==0 { continue }
+			let a = sets[s][int(t.x)]
+			let b = sets[s][int(t.y)]
+			let c = sets[s][int(t.z)]
+			let q = flags[i]==1 ? hull.plane(a, b, c) : hull.plane(a, c, b)
+			if !_has(found, q) { push(found, q) }
+		}
+		if let h = hull.hull(sets[s]) {
+			solid++
+			let planes = hull.planes(sets[s], h)
+			assert len(planes)==len(found)&&all(planes, q => _has(found, q))
+		} else {
+			assert len(found)==0
+		}
+	}
+	assert solid>12
+}
+
+// A box between two corners whose top is turned a little, so that its sides are not along the grid.
+fn _add(corners: [space.Vec], triangles: [int], low, high: space.Vec, lean: f64) {
+	let n = len(corners)
+	for i in 0..8 {
+		let up = i&4!=0
+		push(corners, space.vec((i&1!=0 ? high.x : low.x)+(up ? lean : 0.0), (i&2!=0 ? high.y : low.y)-(up ? 0.5*lean : 0.0), up ? high.z : low.z))
+	}
+	for i in [0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4, 2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5] { push(triangles, n+i) }
+}
+
+test "cubes of a mesh" {
+	let d = words.Dice { x: 46 }
+	for round in 0..12 {
+		let corners: [space.Vec] = []
+		let triangles: [int] = []
+		for i in 0..1+round%4 {
+			let x = f64(words.roll(d, 200))*0.01
+			let y = f64(words.roll(d, 200))*0.01
+			let z = f64(words.roll(d, 200))*0.01
+			_add(corners, triangles, space.vec(x, y, z), space.vec(x+1.3, y+0.7, z+1.0), f64(words.roll(d, 100))*0.01)
+		}
+		let zero = space.vec(0.0, 0.0, 0.0)
+		if let c = parts.cubes(corners, triangles, zero, 0.125, 24, 23, 25) {
+			let input = map(corners, p => ivec4(parts._grid(p.x, 0.0, 0.125), parts._grid(p.y, 0.0, 0.125), parts._grid(p.z, 0.0, 0.125), 0))
+			let faces: [uvec4] = map(range(0, len(triangles)/3), i => uvec4(u32(triangles[3*i]), u32(triangles[3*i+1]), u32(triangles[3*i+2]), 0))
+			let solid: [u32] = array(24*23*25, u32(0))
+			let flags: [u32] = array(24*23, u32(0))
+			let p = mesh_voxels.Params { info: uvec4(24, 23, 25, u32(len(faces))) }
+			for i in 0..24*23 { mesh_voxels.voxels(uvec3(u32(i), 0, 0), input, faces, solid, flags, p) }
+			assert all_same(solid, c.solid)&&all(flags, f => f==0)
+			if round<3 {
+				record.buffer("corners", map(input, v => uvec4(u32(v.x), u32(v.y), u32(v.z), 0)))
+				record.buffer("triangles", faces)
+				record.numbers("solid", array(24*23*25, u32(0)))
+				record.numbers("flags", array(24*23, u32(7)))
+				record.run("mesh_voxels voxels", 24*23, [p.info], "corners triangles solid flags")
+				record.check_numbers("solid", solid)
+				record.check_numbers("flags", flags)
+			}
+		} else {
+			assert false
+		}
+	}
+}
+
+fn all_same(a: [u32], b: [bool]) -> bool {
+	return any(b, x => x)&&all(range(0, len(b)), i => (a[i]!=0)==b[i])
+}

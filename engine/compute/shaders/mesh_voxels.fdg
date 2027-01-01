@@ -1,0 +1,65 @@
+// A closed mesh as a grid of full and empty cells (geometry/parts of the Fledge package on the CPU). A thread has a
+// column of cells along z: it takes the triangles that own the middle of the column and counts the crossings above each cell.
+// All of it is exact whole numbers, so the CPU gets the same.
+use wide
+
+const MOST = 64
+
+struct Params {
+	info: uvec4 // cells along x, y and z; triangles
+}
+
+// Of two triangles that share an edge through the middle of the column one owns it.
+fn owned(w: int, a, b: ivec4) -> bool {
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	return w>0||w==0&&(dy>0||dy==0&&dx<0)
+}
+
+@compute(64)
+fn voxels(@builtin(global_invocation_id) id: uvec3, corners: [ivec4], triangles: [uvec4], solid, flags: [u32], params: Params) {
+	let i = id.x
+	let nx = params.info.x
+	let ny = params.info.y
+	if i>=nx*ny { return }
+	let x = 2*int(i%nx)+1
+	let y = 2*int(i/nx)+1
+	var heights = array(64, wide.wide(0))
+	var areas = array(64, 0)
+	var count = 0
+	for t in 0..int(params.info.w) {
+		let triangle = triangles[t]
+		let a = corners[triangle.x]
+		let b = corners[triangle.y]
+		let c = corners[triangle.z]
+		var wa = (c.x-b.x)*(y-b.y)-(c.y-b.y)*(x-b.x)
+		var wb = (a.x-c.x)*(y-c.y)-(a.y-c.y)*(x-c.x)
+		var wc = (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x)
+		let area = wa+wb+wc
+		if area==0 { continue }
+		if area>0 {
+			if !owned(wa, b, c)||!owned(wb, c, a)||!owned(wc, a, b) { continue }
+		} else {
+			// The other way round.
+			wa = -wa
+			wb = -wb
+			wc = -wc
+			if !owned(wa, c, b)||!owned(wb, a, c)||!owned(wc, b, a) { continue }
+		}
+		if count>=MOST {
+			flags[i] = 2
+			return
+		}
+		heights[count] = wide.product(wa, a.z)+wide.product(wb, b.z)+wide.product(wc, c.z)
+		areas[count] = abs(area)
+		count += 1
+	}
+	flags[i] = 0
+	for z in 0..int(params.info.z) {
+		var above = u32(0)
+		for k in 0..count {
+			if wide.product(2*z+1, areas[k])<heights[k] { above += 1 }
+		}
+		solid[(u32(z)*ny+i/nx)*nx+i%nx] = above&1
+	}
+}

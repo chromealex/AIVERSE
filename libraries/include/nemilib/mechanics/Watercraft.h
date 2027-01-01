@@ -12,14 +12,18 @@
 //   rudder), thrust, gravity; integrates pitch, roll, yaw and velocity. Arcade aircraft stay in vehicle-controllers.
 // Fixed math, fixed dt; record kinds 220 (BoatState) and 221 (AircraftState).
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/mechanics/fledge/Hands.h"
 namespace nemi::lib::mechanics {
 struct HullBlock {int64_t id=0;Vec3 position{};Real mass=100_fx,volume=Real::fromRatio(1,4);};   // volume in m^3 of displacement
-struct Hull {Real mass{};Vec3 centerOfMass{};Real inertia{};std::vector<Vec3> points;std::vector<Real> pointVolume;};
+struct Hull {Real mass{};Vec3 centerOfMass{};Real inertia{};std::vector<Vec3> points{};std::vector<Real> pointVolume{};};
+// The rules are in engine/fledge/boats.fdg.
 inline std::optional<Hull> assembleHull(std::span<const HullBlock> blocks){
-    if(blocks.empty()||blocks.size()>4096)return std::nullopt;Hull h;Vec3 m{};
-    for(auto& b:blocks){if(b.mass<=Real{}||b.volume<Real{}||!policyBounded(b.position,1000_fx))return std::nullopt;h.mass+=b.mass;m+=b.position*b.mass;}
-    h.centerOfMass=m/h.mass;
-    for(auto& b:blocks){auto d=b.position-h.centerOfMass;h.inertia+=b.mass*(d.x*d.x+d.z*d.z+Real::fromRatio(1,4));if(b.volume>Real{}){h.points.push_back(d);h.pointVolume.push_back(b.volume);}}
+    if(blocks.empty()||blocks.size()>4096)return std::nullopt;
+    fledge::HandRoom<Real> room;auto &rows=room.places(),&points=room.places();rows.reserve(5*blocks.size());points.resize(4*blocks.size());
+    for(const auto& b:blocks)fledge::rowAdd(rows,b.position.x,b.position.y,b.position.z,b.mass,b.volume);
+    std::array<Real,5> n{};const int many=fledge::hullOf<Real>(rows,n,points);if(many<0)return std::nullopt;
+    Hull h{n[0],{n[1],n[2],n[3]},n[4]};h.points.reserve(many);h.pointVolume.reserve(many);
+    for(int i=0;i<many;++i){const Real* p=points.data()+4*i;h.points.push_back({p[0],p[1],p[2]});h.pointVolume.push_back(p[3]);}
     return h;
 }
 struct BoatConfig {Real waterDensity=1000_fx,gravity=Real::fromRatio(98,10),linearDrag=Real::fromRatio(1,2),quadDrag=Real::fromRatio(1,10),angularDamping=2_fx,
@@ -28,31 +32,21 @@ struct BoatState {Vec3 position{},velocity{};Real yaw{},pitch{},roll{},yawRate{}
 struct BoatInput {Real throttle{},rudder{};};                                           // throttle -1..1, rudder -1..1
 struct WaterSample {Real surface{};Vec3 current{};};
 struct BoatReport {Real submergedMilli{};Vec3 buoyancy{};bool capsized=false,sunk=false;};
-inline Vec3 rotateYPR(Vec3 v,Real yaw,Real pitch,Real roll){
-    auto cr=fxCosTurns(roll),sr=fxSinTurns(roll),cp=fxCosTurns(pitch),sp=fxSinTurns(pitch),cy=fxCosTurns(yaw),sy=fxSinTurns(yaw);
-    Vec3 a{v.x*cr-v.y*sr,v.x*sr+v.y*cr,v.z};Vec3 b{a.x,a.y*cp+a.z*sp,a.z*cp-a.y*sp};return {b.x*cy+b.z*sy,b.y,b.z*cy-b.x*sy};}
+inline Vec3 rotateYPR(Vec3 v,Real yaw,Real pitch,Real roll){std::array<Real,6> n{v.x,v.y,v.z,yaw,pitch,roll};fledge::turnedBy<Real>(n);return {n[0],n[1],n[2]};}
 // water(point) -> WaterSample: surface height and current at a world point (NEREID query in the host).
 template<class Water> std::optional<BoatReport> stepBoat(const BoatConfig& c,const Hull& hull,BoatState& state,const BoatInput& in,uint32_t tick,Real dt,Water&& water){
-    if(!policyDtOk(dt)||!policyTickOk(state.initialized,state.lastTick,tick)||hull.points.empty()||hull.mass<=Real{}||fxAbs(in.throttle)>1_fx||fxAbs(in.rudder)>1_fx)return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;BoatReport r;Vec3 force{0_fx,-c.gravity*hull.mass,0_fx};Real tPitch{},tRoll{};Real sub{},total{};Vec3 meanCurrent{};
-    for(std::size_t i=0;i<hull.points.size();++i){auto wp=s.position+rotateYPR(hull.points[i],s.yaw,s.pitch,s.roll);WaterSample w=water(wp);
-        auto depth=fxClamp(w.surface-(wp.y-c.blockHeight/2),Real{},c.blockHeight);auto frac=depth/c.blockHeight;auto vol=hull.pointVolume[i]*frac;
-        auto lift=vol*c.waterDensity*c.gravity;force.y+=lift;tPitch+=-lift*hull.points[i].z;tRoll+=lift*hull.points[i].x;
-        sub+=vol;total+=hull.pointVolume[i];meanCurrent+=w.current*frac;}
-    auto wet=total>Real{}?sub/total:Real{};r.submergedMilli=wet*1000;r.buoyancy={{},force.y+c.gravity*hull.mass,{}};
-    if(wet>Real{}){auto rel=s.velocity-meanCurrent/Real::fromInt(int64_t(hull.points.size()));auto sp=rel.length();
-        force+=rel*(-(c.linearDrag+c.quadDrag*sp)*hull.mass*wet);
-        Vec3 fwd{fxSinTurns(s.yaw),{},fxCosTurns(s.yaw)};force+=fwd*(in.throttle*c.maxThrust*wet);
-        auto fwdSpeed=s.velocity.dot(fwd);s.yawRate+=in.rudder*c.rudderTurn*fwdSpeed*dt*wet/Real::fromInt(4);}
-    s.velocity+=force/hull.mass*dt;s.position+=s.velocity*dt;
-    auto inertia=fxMax(hull.inertia,1_fx);
-    s.pitchRate+=(tPitch/inertia)*dt/Real::fromInt(50);s.rollRate+=(tRoll/inertia)*dt/Real::fromInt(50);   // turns per second
-    for(Real* rate:{&s.pitchRate,&s.rollRate,&s.yawRate})*rate=*rate*fxMax(Real{},1_fx-c.angularDamping*dt);
-    s.pitch=fxClamp(s.pitch+s.pitchRate*dt,-Real::fromRatio(1,4),Real::fromRatio(1,4));s.roll=fxClamp(s.roll+s.rollRate*dt,-Real::fromRatio(1,2),Real::fromRatio(1,2));
-    s.yaw=s.yaw+s.yawRate*dt;if(s.yaw>1_fx)s.yaw-=1_fx;if(s.yaw<Real{})s.yaw+=1_fx;
-    s.capsized=fxAbs(s.roll)>=c.capsizeRoll;s.sunk=wet>=1_fx&&force.y<Real{};r.capsized=s.capsized;r.sunk=s.sunk;
-    if(!policyBounded(s.position)||!policyBounded(s.velocity,kPolicyMaxSpeed))return std::nullopt;
-    state=s;return r;
+    if(!policyTickOk(state.initialized,state.lastTick,tick)||hull.pointVolume.size()<hull.points.size())return std::nullopt;
+    struct Asked {std::array<Real,4> ask{};std::remove_reference_t<Water>* water;} asked{{},&water};
+    fledge::HandRoom<Real> room;auto& points=room.places();points.reserve(4*hull.points.size());
+    for(std::size_t i=0;i<hull.points.size();++i){const auto& p=hull.points[i];fledge::rowAdd(points,p.x,p.y,p.z,hull.pointVolume[i]);}
+    const std::array<Real,9> laws{c.waterDensity,c.gravity,c.linearDrag,c.quadDrag,c.angularDamping,c.maxThrust,c.rudderTurn,c.blockHeight,c.capsizeRoll};
+    const std::array<Real,5> frame{hull.mass,hull.centerOfMass.x,hull.centerOfMass.y,hull.centerOfMass.z,hull.inertia};auto s=state;
+    std::array<Real,12> n{s.position.x,s.position.y,s.position.z,s.velocity.x,s.velocity.y,s.velocity.z,s.yaw,s.pitch,s.roll,s.yawRate,s.pitchRate,s.rollRate};std::array<Real,2> told{};
+    const int marks=fledge::stepBoatRows<Real>(laws,frame,points,n,in.throttle,in.rudder,dt,asked.ask,[](void* to,int32_t){
+        auto& a=*static_cast<Asked*>(to);const WaterSample w=(*a.water)(Vec3{a.ask[0],a.ask[1],a.ask[2]});a.ask={w.surface,w.current.x,w.current.y,w.current.z};return true;},&asked,told);
+    if(marks<0)return std::nullopt;
+    state={{n[0],n[1],n[2]},{n[3],n[4],n[5]},n[6],n[7],n[8],n[9],n[10],n[11],tick,(marks&1)!=0,(marks&2)!=0,true};
+    return BoatReport{told[0],{{},told[1],{}},state.capsized,state.sunk};
 }
 inline void io(Archive& a,BoatState& s){a(s.position,s.velocity,s.yaw,s.pitch,s.roll,s.yawRate,s.pitchRate,s.rollRate,s.lastTick,s.capsized,s.sunk,s.initialized);}
 inline uint16_t stateKind(const BoatState&){return 220;}
@@ -66,24 +60,13 @@ struct AircraftState {Vec3 position{},velocity{0_fx,{},30_fx};Real yaw{},pitch{}
 struct AircraftInput {Real throttle{},elevator{},aileron{},rudder{};};                  // -1..1 (throttle 0..1)
 struct AircraftReport {Real alpha{},lift{},drag{},airspeed{};bool stalled=false,crashed=false;};
 inline std::optional<AircraftReport> stepAircraft(const AircraftConfig& c,AircraftState& state,const AircraftInput& in,uint32_t tick,Real dt,Vec3 wind={}){
-    if(!policyDtOk(dt)||!policyTickOk(state.initialized,state.lastTick,tick)||c.mass<=Real{}||in.throttle<Real{}||in.throttle>1_fx||fxAbs(in.elevator)>1_fx||fxAbs(in.aileron)>1_fx||fxAbs(in.rudder)>1_fx)return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;AircraftReport r;
-    s.pitch=fxClamp(s.pitch+in.elevator*c.pitchRate*dt,-Real::fromRatio(1,4)+Real::fromRatio(1,100),Real::fromRatio(1,4)-Real::fromRatio(1,100));
-    s.roll=s.roll+in.aileron*c.rollRate*dt;if(s.roll>Real::fromRatio(1,2))s.roll-=1_fx;if(s.roll< -Real::fromRatio(1,2))s.roll+=1_fx;
-    s.yaw=s.yaw+(in.rudder*c.yawRate+fxSinTurns(s.roll)*Real::fromRatio(1,10))*dt;                         // banked turns
-    Vec3 fwd=rotateYPR({{},{},1_fx},s.yaw,s.pitch,{}),up=rotateYPR({{},1_fx,{}},s.yaw,s.pitch,s.roll);
-    auto air=s.velocity-wind;auto speed=air.length();r.airspeed=speed;
-    Vec3 dir=speed>Real{}?air/speed:fwd;
-    auto alpha=fxAsinTurns(fxClamp(-dir.dot(up),-1_fx,1_fx));r.alpha=alpha;                  // angle between flight path and wing chord (turns)
-    Real cl=alpha*c.liftSlope*Real::fromInt(6);                                              // ~2*pi per radian in turns
-    if(fxAbs(alpha)>c.stallAlpha){cl=cl*Real::fromRatio(2,5);s.stalled=true;}else s.stalled=false;r.stalled=s.stalled;
-    auto q=c.airDensity*speed*speed/2*c.wingArea;auto lift=q*cl;auto drag=q*(c.zeroLiftDrag+c.inducedDrag*cl*cl);r.lift=lift;r.drag=drag;
-    Vec3 liftDir=fxNormalize(up-dir*up.dot(dir));
-    Vec3 force=liftDir*lift-dir*drag+fwd*(in.throttle*c.maxThrust)+Vec3{{},-c.gravity*c.mass,{}};
-    s.velocity+=force/c.mass*dt;s.position+=s.velocity*dt;
-    if(s.position.y<=c.groundY){s.position.y=c.groundY;r.crashed=s.velocity.y< -5_fx||fxAbs(s.roll)>Real::fromRatio(1,12);if(s.velocity.y<Real{})s.velocity.y={};s.onGround=true;}else s.onGround=false;
-    if(!policyBounded(s.position)||!policyBounded(s.velocity,kPolicyMaxSpeed))return std::nullopt;
-    state=s;return r;
+    if(!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;
+    const std::array<Real,13> laws{c.mass,c.wingArea,c.airDensity,c.liftSlope,c.stallAlpha,c.zeroLiftDrag,c.inducedDrag,c.maxThrust,c.pitchRate,c.rollRate,c.yawRate,c.gravity,c.groundY};auto& s=state;
+    std::array<Real,9> n{s.position.x,s.position.y,s.position.z,s.velocity.x,s.velocity.y,s.velocity.z,s.yaw,s.pitch,s.roll};std::array<Real,4> told{};
+    const int marks=fledge::stepAircraftRows<Real>(laws,n,std::array<Real,7>{in.throttle,in.elevator,in.aileron,in.rudder,wind.x,wind.y,wind.z},dt,told);
+    if(marks<0)return std::nullopt;
+    state={{n[0],n[1],n[2]},{n[3],n[4],n[5]},n[6],n[7],n[8],tick,(marks&1)!=0,(marks&2)!=0,true};
+    return AircraftReport{told[0],told[1],told[2],told[3],state.stalled,(marks&4)!=0};
 }
 inline void io(Archive& a,AircraftState& s){a(s.position,s.velocity,s.yaw,s.pitch,s.roll,s.lastTick,s.stalled,s.onGround,s.initialized);}
 inline uint16_t stateKind(const AircraftState&){return 221;}

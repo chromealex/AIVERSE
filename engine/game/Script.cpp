@@ -1,9 +1,9 @@
 // Lua VM core: sandbox, fx numbers, canonical state serialization, handlers and dispatch.
 // Design and determinism rules: Script.h / docs/scripting.md.
+#include "fledge/generated/nemi_game_fdg.h"
 #include "ScriptInternal.h"
 #include <algorithm>
 #include <cctype>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
@@ -166,21 +166,10 @@ double toDouble(lua_State* L, int idx) {
 }
 
 std::string fxText(Real v) {
-    // integer-only: identical text on every platform (no printf of doubles)
-    const bool neg = v < Real{};
-    uint64_t r = neg ? uint64_t(0) - uint64_t(q16(v)) : uint64_t(q16(v));
-    uint64_t ip = r >> kQ16FracBits;
-    uint64_t frac = ((r & uint64_t(kQ16One - 1)) * 10000 + uint64_t(kQ16One / 2)) >> kQ16FracBits; // 4 decimals
-    if (frac >= 10000) { ++ip; frac -= 10000; }
-    std::string s = (neg && (ip || frac) ? "-" : "") + std::to_string(ip);
-    if (frac) {
-        char buf[8];
-        std::snprintf(buf, sizeof buf, "%04u", unsigned(frac));
-        std::string f = buf;
-        while (!f.empty() && f.back() == '0') f.pop_back();
-        s += "." + f;
-    }
-    return s;
+    uint8_t bytes[24];
+    const auto at = nemi_game_fdg_fx_text(q16(v), {bytes, 24});
+    if (at < 0 || at >= 24) throw std::runtime_error("invalid fixed-point text offset");
+    return std::string(reinterpret_cast<const char*>(bytes + at), size_t(24 - at));
 }
 
 namespace {
@@ -360,21 +349,14 @@ int sbToNumber(lua_State* L, Vm& vm) {
         lua_Integer base = lua_tointeger(L, 2);
         size_t len = 0;
         const char* s = lua_tolstring(L, 1, &len);
-        if (!s || base < 2 || base > 36) { lua_pushnil(L); return 1; }
-        lua_Integer v = 0;
-        bool neg = false, any = false;
-        size_t i = 0;
-        while (i < len && (s[i] == ' ' || s[i] == '\t')) ++i;
-        if (i < len && s[i] == '-') { neg = true; ++i; }
-        for (; i < len; ++i) {
-            int c = s[i], d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'z' ? c - 'a' + 10 : c >= 'A' && c <= 'Z' ? c - 'A' + 10 : 99;
-            if (d >= base) break;
-            v = lua_Integer(uint64_t(v) * uint64_t(base) + uint64_t(d));
-            any = true;
+        int64_t value = 0;
+        if (!s || base < 2 || base > 36 ||
+            !nemi_game_fdg_parse_base({reinterpret_cast<uint8_t*>(const_cast<char*>(s)), int64_t(len)},
+                                      int32_t(base), {&value, 1})) {
+            lua_pushnil(L);
+            return 1;
         }
-        while (i < len && (s[i] == ' ' || s[i] == '\t')) ++i;
-        if (!any || i != len) { lua_pushnil(L); return 1; }
-        lua_pushinteger(L, neg ? lua_Integer(0 - uint64_t(v)) : v);
+        lua_pushinteger(L, value);
         return 1;
     }
     if (lua_type(L, 1) == LUA_TNUMBER) return fail(vm, "tonumber: got a float - use fx() or integers");
@@ -481,9 +463,8 @@ int sbRequire(lua_State* L, Vm& vm) {
 }
 
 // Sorted pairs, address-free tostring / string.format, strict globals (installed after loading).
-// Native sorted pairs (see the prelude): upvalues 1 table.sort, 2 keyless. Same checks, error texts and
-// levels (luaL_error reports the caller's position, as error(msg, 2) in the Lua version), same traversal
-// for the first offending key, same sort call; the iterator returns k, t[k] (a non-raw read, as before).
+// Upvalues are table.sort and keyless. Validate keys in traversal order,
+// then read values through t[k] so __index runs at iteration time.
 int sortedPairsIter(lua_State* L) {
     const lua_Integer i = lua_tointeger(L, lua_upvalueindex(3)) + 1;
     lua_pushinteger(L, i);
@@ -539,7 +520,7 @@ int makeSortedPairs(lua_State* L) {
 }
 
 const char* kPrelude = R"LUA(
-local rawnext, rawtype, sort, rawtostring, getmt, fmt, select, error = next, type, table.sort, tostring, getmetatable, string.format, select, error
+local rawtype, sort, rawtostring, getmt, fmt, select, error = type, table.sort, tostring, getmetatable, string.format, select, error
 local order = { boolean = 1, number = 2, string = 3 }
 local function keyless(a, b)
   local ta, tb = rawtype(a), rawtype(b)
@@ -547,29 +528,7 @@ local function keyless(a, b)
   if ta == "boolean" then return (not a) and b end
   return a < b
 end
--- sorted_pairs(t): the keys collected (raw next) and checked, sorted with table.sort (plain `<` when all keys
--- are numbers or all strings, keyless otherwise), then walked in that order returning k, t[k]. Built in C by
--- the host (nemi_sorted_pairs: the same steps, without a VM loop per key); this Lua version is the fallback.
-local sorted_pairs = nemi_sorted_pairs and nemi_sorted_pairs(sort, keyless)
-if not sorted_pairs then sorted_pairs = function(t)
-  if rawtype(t) ~= "table" then error("pairs: table expected, got " .. rawtype(t), 2) end
-  local keys, n, kind, mixed = {}, 0, nil, false
-  for k in rawnext, t do
-    local tk = rawtype(k)
-    if not order[tk] then error("pairs: " .. tk .. " keys have no deterministic order (use integer or string keys)", 2) end
-    if kind ~= tk then if kind == nil then kind = tk else mixed = true end end
-    n = n + 1
-    keys[n] = k
-  end
-  -- only numbers or only strings: keyless is plain `<`, so let table.sort compare natively (same order)
-  if mixed or kind == "boolean" then sort(keys, keyless) else sort(keys) end
-  local i = 0
-  return function()
-    i = i + 1
-    local k = keys[i]
-    if k ~= nil then return k, t[k] end
-  end, t, nil
-end end
+local sorted_pairs = nemi_sorted_pairs(sort, keyless)
 nemi_sorted_pairs = nil
 pairs = sorted_pairs
 _G.sorted_pairs = sorted_pairs
@@ -620,9 +579,7 @@ bool Vm::open(Mode m, size_t limit) {
         lua_pushcfunction(L, bind<sbToNumber>); lua_setglobal(L, "tonumber");
         openSimMath(*this);
     }
-    // prelude (both modes: sorted pairs are also handy in view scripts); it keeps `next` as a local
-    lua_pushcfunction(L, [](lua_State* S) -> int { lua_settop(S, 2); if (lua_next(S, 1)) return 2; lua_pushnil(S); return 1; });
-    lua_setglobal(L, "next");
+    // Both sandboxes install ordered iteration without exposing raw next.
     lua_pushcfunction(L, makeSortedPairs);
     lua_setglobal(L, "nemi_sorted_pairs");
     lua_getglobal(L, LUA_TABLIBNAME);
@@ -633,7 +590,6 @@ bool Vm::open(Mode m, size_t limit) {
         if (log) log(true, std::string("prelude: ") + lua_tostring(L, -1));
         lua_pop(L, 1);
     }
-    lua_pushnil(L); lua_setglobal(L, "next");
     if (m == Mode::View) { lua_pushnil(L); lua_setglobal(L, "collectgarbage"); }
     lua_sethook(L, countHook, LUA_MASKCOUNT, kHookStep);
     return true;
@@ -739,42 +695,12 @@ bool serialize(lua_State* L, int idx, std::string& out, std::string& where, int 
     }
 }
 
-namespace {
-size_t skipValue(const std::string& in, size_t pos, int depth) {   // 0 on malformed input
-    if (pos >= in.size() || depth > 40) return 0;
-    const char t = in[pos++];
-    switch (t) {
-    case 't': case 'f': return pos;
-    case 'i': case 'x': return pos + 8 <= in.size() ? pos + 8 : 0;
-    case 's': {
-        if (pos + 8 > in.size()) return 0;
-        uint64_t n = getU64(in, pos);
-        pos += 8;
-        return n <= in.size() - pos ? pos + size_t(n) : 0;
-    }
-    case '{': {
-        if (pos + 8 > in.size()) return 0;
-        uint64_t n = getU64(in, pos);
-        pos += 8;
-        for (uint64_t i = 0; i < 2 * n; ++i) if (!(pos = skipValue(in, pos, depth + 1))) return 0;
-        return pos;
-    }
-    default: return 0;
-    }
-}
-} // namespace
-
 bool blobHasKey(const std::string& in, const char* key) {
-    if (in.size() < 9 || in[0] != '{') return false;
-    const uint64_t n = getU64(in, 1);
-    const size_t klen = std::strlen(key);
-    size_t pos = 9;
-    for (uint64_t i = 0; i < n; ++i) {
-        if (pos >= in.size()) return false;
-        if (in[pos] == 's' && pos + 9 <= in.size() && getU64(in, pos + 1) == klen && in.compare(pos + 9, klen, key) == 0) return true;
-        if (!(pos = skipValue(in, pos, 1)) || !(pos = skipValue(in, pos, 1))) return false;
-    }
-    return false;
+    if (!key || in.size() < 9 || in[0] != '{') return false;
+    // Fledge borrows these views for this call. Its array ABI has no const qualifier.
+    return nemi_game_fdg_blob_has_key(
+        {reinterpret_cast<uint8_t*>(const_cast<char*>(in.data())), int64_t(in.size())},
+        {reinterpret_cast<uint8_t*>(const_cast<char*>(key)), int64_t(std::strlen(key))});
 }
 
 size_t deserialize(lua_State* L, const std::string& in, size_t pos, int depth) {
@@ -816,74 +742,11 @@ size_t deserialize(lua_State* L, const std::string& in, size_t pos, int depth) {
 // ================================================================= loading
 
 std::string findFloatLiteral(const std::string& s) {
-    const size_t n = s.size();
-    int line = 1;
-    auto isId = [](char c) { return std::isalnum(uint8_t(c)) || c == '_'; };
-    auto longBracket = [&](size_t i, int& level) {   // at '[': returns true for [[ / [==[
-        size_t j = i + 1;
-        level = 0;
-        while (j < n && s[j] == '=') { ++level; ++j; }
-        return j < n && s[j] == '[';
-    };
-    auto skipLong = [&](size_t i, int level) {         // i after the opening bracket
-        std::string close = "]" + std::string(size_t(level), '=') + "]";
-        size_t e = s.find(close, i);
-        if (e == std::string::npos) e = n;
-        for (size_t k = i; k < e; ++k) if (s[k] == '\n') ++line;
-        return e == n ? n : e + close.size();
-    };
-    size_t i = 0;
-    while (i < n) {
-        char c = s[i];
-        if (c == '\n') { ++line; ++i; continue; }
-        if (c == '-' && i + 1 < n && s[i + 1] == '-') {
-            i += 2;
-            int level = 0;
-            if (i < n && s[i] == '[' && longBracket(i, level)) { i = skipLong(i + size_t(level) + 2, level); continue; }
-            while (i < n && s[i] != '\n') ++i;
-            continue;
-        }
-        if (c == '[') {
-            int level = 0;
-            if (longBracket(i, level)) { i = skipLong(i + size_t(level) + 2, level); continue; }
-            ++i;
-            continue;
-        }
-        if (c == '"' || c == '\'') {
-            ++i;
-            while (i < n && s[i] != c) {
-                if (s[i] == '\\' && i + 1 < n) { if (s[i + 1] == '\n') ++line; i += 2; continue; }
-                if (s[i] == '\n') ++line;
-                ++i;
-            }
-            ++i;
-            continue;
-        }
-        if (isId(c) && !std::isdigit(uint8_t(c))) { while (i < n && isId(s[i])) ++i; continue; }
-        if (c == '.' && i + 1 < n && s[i + 1] == '.') { i += 2; if (i < n && s[i] == '.') ++i; continue; }
-        if (std::isdigit(uint8_t(c)) || (c == '.' && i + 1 < n && std::isdigit(uint8_t(s[i + 1])))) {
-            size_t b = i;
-            bool hex = c == '0' && i + 1 < n && (s[i + 1] == 'x' || s[i + 1] == 'X');
-            if (hex) i += 2;
-            const char e1 = hex ? 'p' : 'e', e2 = hex ? 'P' : 'E';
-            bool isFloat = false;
-            while (i < n) {
-                char d = s[i];
-                if ((d == e1 || d == e2) && i + 1 < n && (s[i + 1] == '+' || s[i + 1] == '-')) { isFloat = true; i += 2; continue; }
-                if (d == e1 || d == e2) isFloat = true;
-                if (d == '.') isFloat = true;
-                if (!(std::isxdigit(uint8_t(d)) || d == '.' || isId(d))) break;
-                ++i;
-            }
-            if (isFloat) {
-                std::string lit = s.substr(b, i - b);
-                return "line " + std::to_string(line) + ": float literal " + lit + " - use fx(\"" + lit + "\") or an integer";
-            }
-            continue;
-        }
-        ++i;
-    }
-    return "";
+    // Lua chunks can contain embedded NUL bytes. Pass the explicit byte count.
+    if (s.size() > INT32_MAX) return "line 1: script source too large";
+    const auto error = nemi_game_fdg_float_literal({s.data(), int64_t(s.size())});
+    if (!error.ptr) return "line 1: script literal scan failed";
+    return error.len ? std::string(error.ptr, size_t(error.len)) : std::string{};
 }
 
 bool loadChunk(Vm& vm, const std::string& name, const std::string& text, std::string& error) {
@@ -908,48 +771,38 @@ bool loadChunk(Vm& vm, const std::string& name, const std::string& text, std::st
 
 // Every simulation event by its Lua name (on(name, fn) in simulation scripts, view.on in view scripts)
 namespace {
-const std::pair<uint16_t, const char*> kSimEventNames[] = {
-    {kEvSpawned, "spawned"}, {kEvDied, "unit_died"}, {kEvAttack, "attack"}, {kEvHit, "damage"},
-    {kEvTrainStarted, "train_started"}, {kEvTrainDone, "trained"}, {kEvBuildPlaced, "build_placed"},
-    {kEvBuildDone, "built"}, {kEvGathered, "gathered"}, {kEvCaptured, "captured"},
-    {kEvPlayerDefeated, "player_defeated"}, {kEvNotEnough, "not_enough"}, {kEvResearched, "researched"},
-    {kEvLevelUp, "level_up"}, {kEvAbility, "ability"}, {kEvMiss, "miss"}, {kEvReadyToPlace, "ready_to_place"},
-    {kEvSold, "sold"}, {kEvRegionClaimed, "region_claimed"}, {kEvWave, "wave"}, {kEvLowPower, "low_power"},
-    {kEvPlayerLeft, "player_left"}, {kEvChat, "chat"}, {kEvUpgraded, "upgraded"}, {kEvMessage, "message"}, {kEvDug, "dug"}, {kEvTerritory, "territory"},
-    {kEvRoomPainted, "room_painted"}, {kEvRecruited, "recruited"}, {kEvCreatureLeft, "creature_left"},
-    {kEvPickedUp, "picked_up"}, {kEvDropped, "dropped"}, {kEvSlapped, "slapped"}, {kEvPossessed, "possessed"},
-    {kEvCampaignFightEnd, "campaign_fight_end"}, {kEvCampaignWound, "campaign_wound"},
-    {kEvPayday, "payday"}, {kEvPlayerAbility, "player_ability"}, {kEvProduced, "produced"},
-    {kEvDelivered, "delivered"}, {kEvRoadBuilt, "road_built"}, {kEvLanesChanged, "lanes_changed"},
-    {kEvStatusStart, "status_start"}, {kEvStatusEnd, "status_end"}, {kEvAreaStart, "area_start"},
-    {kEvAreaTrigger, "area_trigger"}, {kEvAreaEnd, "area_end"}, {kEvProjectileLaunch, "projectile_launch"},
-    {kEvImpact, "impact"}, {kEvChainJump, "chain_jump"}, {kEvCastStart, "cast_start"},
-    {kEvChannelStart, "channel_start"}, {kEvChannelEnd, "channel_end"}, {kEvAlert, "alert"},
-    {kEvGarrisonChanged, "garrison_changed"}, {kEvTransitStart, "transit_start"}, {kEvTransitEnd, "transit_end"},
-    {kEvTriggerFired, "trigger_fired"}, {kEvLoaded, "loaded"}, {kEvUnloaded, "unloaded"},
-    {kEvCyclePhase, "cycle_phase"}, {kEvTraded, "traded"}, {kEvDiplomacy, "diplomacy"}, {kEvItem, "item"},
-    {kEvMerged, "merged"}, {kEvObjective, "objective"}, {kEvDialog, "dialog"}, {kEvCamera, "camera"},
-    {kEvMissionEnd, "mission_end"}, {kEvLearned, "learned"}, {kEvCrewKilled, "crew_killed"}, {kEvCrewed, "crewed"},
-    {kEvInfected, "infected"}, {kEvSubmerged, "submerged"}, {kEvTrapFired, "trap_fired"},
-    {kEvGroupTeleport, "group_teleport"}, {kEvPaved, "paved"}, {kEvMorale, "morale"}, {kEvTurn, "turn"},
-    {kEvRaidPhase, "raid_phase"}, {kEvRaidPoint, "raid_point"}, {kEvRaidChannel, "raid_channel"}, {kEvRaidExtracted, "raid_extracted"},
-    {kEvRaidLoot, "raid_loot"}, {kEvRaidInteract, "raid_interact"}, {kEvRaidObjective, "raid_objective"}, {kEvRaidPlayer, "raid_player"},
-    {kEvProgXp, "progression_xp"}, {kEvProgLevel, "progression_level"}, {kEvProgOffer, "progression_offer"}, {kEvProgPerk, "progression_perk"},
-    {kEvProgRecruit, "progression_recruit"}, {kEvProgOrb, "progression_orb"}, {kEvProgSummon, "progression_summon"},
-    {kEvBossEngaged, "boss_engaged"}, {kEvBossPhase, "boss_phase"}, {kEvBossEnraged, "boss_enraged"}, {kEvBossAdds, "boss_adds"},
-    {kEvBossDefeated, "boss_defeated"}, {kEvBossWindow, "boss_window"}, {kEvTelegraphStart, "telegraph_start"},
-    {kEvTelegraphStrike, "telegraph_strike"}, {kEvTelegraphEnd, "telegraph_end"},
-    {kEvAttackReleased, "attack_release"}, {kEvAttackWindup, "attack_start"}, {kEvAttackCancelled, "attack_cancelled"}, {kEvAttackRecoveryEnd, "attack_recovery_end"},
-    {kEvBounty, "bounty"}, {kEvRemoved, "removed"},
+struct SimEventIndex {
+    std::unordered_map<std::string, int> types;
+    std::vector<const char*> names;
+    SimEventIndex() {
+        const auto rows = nemi_game_fdg_event_names();
+        if (!rows.ptr) {
+            const char* error = nemi_game_fdg_error();
+            throw std::runtime_error(error ? error : "missing script event names");
+        }
+        types.reserve(size_t(rows.len));
+        names.resize(size_t(rows.len));
+        for (int i = 0; i < rows.len; ++i) {
+            const auto row = rows.ptr[i];
+            if (!row.len) continue;
+            // Keep the key's stable address, independent of the Fledge call arena.
+            names[i] = types.emplace(std::string(row.ptr, size_t(row.len)), i).first->first.c_str();
+        }
+    }
 };
+const SimEventIndex& simEvents() {
+    static const SimEventIndex events;
+    return events;
+}
 } // namespace
 const char* simEventName(uint16_t type) {
-    for (auto& [t, n] : kSimEventNames) if (t == type) return n;
-    return nullptr;
+    const auto& names = simEvents().names;
+    return type < names.size() ? names[type] : nullptr;
 }
 int simEventType(const std::string& name) {
-    for (auto& [t, n] : kSimEventNames) if (name == n) return t;
-    return -1;
+    const auto& types = simEvents().types;
+    auto it = types.find(name);
+    return it == types.end() ? -1 : it->second;
 }
 
 bool protectedCall(Vm& vm, int nargs, int nresults, std::string* error) {
@@ -996,24 +849,22 @@ std::vector<std::string> scriptFiles(const Json& rules, const Json& map, bool vi
 
 namespace {
 // require("x") / require "x" / require('x') in a source (the files to embed with it)
-std::vector<std::string> requiredFiles(const std::string& text) {
-    std::vector<std::string> out;
-    size_t p = 0;
-    while ((p = text.find("require", p)) != std::string::npos) {
-        p += 7;
-        size_t q = p;
-        while (q < text.size() && (text[q] == ' ' || text[q] == '(')) ++q;
-        if (q >= text.size() || (text[q] != '"' && text[q] != '\'')) continue;
-        char quote = text[q];
-        size_t e = text.find(quote, q + 1);
-        if (e == std::string::npos) break;
-        std::string name = text.substr(q + 1, e - q - 1);
-        std::string path = name;
-        if (path.size() < 4 || path.compare(path.size() - 4, 4, ".lua") != 0) { std::replace(path.begin(), path.end(), '.', '/'); path += ".lua"; }
-        if (path.rfind("scripts/", 0) != 0) path = "scripts/" + path;
-        out.push_back(path);
+void requiredFiles(std::string& text, std::vector<std::string>& todo) {
+    // Skip the ABI for chunks without any marker. Lend the source only during this call.
+    if (text.size() > INT32_MAX) throw std::length_error("script source too large");
+    const auto at = text.find("require");
+    if (at == std::string::npos) return;
+    auto next = [](void* ctx, int32_t from) noexcept {
+        return int32_t(static_cast<const std::string*>(ctx)->find("require", size_t(from)));
+    };
+    const auto paths = nemi_game_fdg_required_files(
+        {reinterpret_cast<uint8_t*>(text.data()), int64_t(text.size())}, int32_t(at), {next, &text});
+    if (!paths.ptr) {
+        if (const char* error = nemi_game_fdg_error()) throw std::runtime_error(error);
+        return;
     }
-    return out;
+    for (int64_t i = 0; i < paths.len; ++i)
+        todo.emplace_back(paths.ptr[i].ptr, size_t(paths.ptr[i].len));
 }
 } // namespace
 
@@ -1033,7 +884,7 @@ bool embedScripts(Json& rules, const Json& map, const ScriptReader& read, std::s
             if (std::find(listed.begin(), listed.end(), path) != listed.end() && missing.empty()) missing = path;
             continue;
         }
-        for (auto& r : requiredFiles(text)) todo.push_back(r);
+        requiredFiles(text, todo);
         src.set(path, Json::string(std::move(text)));
     }
     rules.set("$scriptSources", std::move(src));

@@ -24,101 +24,13 @@
 // and arDepthToWindow (ArNativeMapping.h) are its CPU reference for tests.
 #include "engine/gfx/Gfx.h"
 #include "engine/render/Renderer3D.h"
-#include "engine/render/WebShaderSource.h"
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/camera_draw.h"
 #include "engine/xr/ArNativeMapping.h"
 #include "engine/xr/ArSession.h"
 
 #include <cstdio>
 
 namespace nemi::xr {
-
-namespace ar_background_shaders {
-// U0: vec4 uvA (a, b, c, d), vec4 uvT (tx, ty, has image, unused), vec4 dA (depth map a, b, c, d),
-//     vec4 dT (tx, ty, has depth, unused), vec4 dP (A, B, zeroToOne, unused): window depth of d metres is
-//     ndc = −A + B / d (render::mat4::perspective depth rows), mapped to 0..1 unless zeroToOne.
-#define NEMI_AR_BG_GLSL_U0 "layout(std140) uniform U0 { vec4 u_uvA; vec4 u_uvT; vec4 u_dA; vec4 u_dT; vec4 u_dP; };\n"
-NEMI_WEB_SHADER_SOURCE(kVS, NEMI_AR_BG_GLSL_U0 R"(
-out vec2 v_view;
-void main() {
-    vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)) * 2.0 - 1.0;
-    v_view = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);   // view-normalized, origin top-left
-    gl_Position = vec4(p, 0.9999, 1.0);
-}
-)");
-NEMI_WEB_SHADER_SOURCE(kFS, NEMI_AR_BG_GLSL_U0 R"(
-in vec2 v_view;
-out vec4 o_color;
-uniform sampler2D tex0;   // luma (R8)
-uniform sampler2D tex1;   // chroma Cb, Cr (RG8)
-uniform sampler2D tex2;   // real-world depth, metres (R32F, nearest), 0 = unknown
-void main() {
-    vec2 uv = vec2(u_uvA.x * v_view.x + u_uvA.z * v_view.y + u_uvT.x, u_uvA.y * v_view.x + u_uvA.w * v_view.y + u_uvT.y);
-    vec3 rgb = vec3(0.0);
-    if (u_uvT.z > 0.5 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-        float y = texture(tex0, uv).r;
-        vec2 c = texture(tex1, uv).rg - 0.5;
-        rgb = clamp(vec3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x), 0.0, 1.0);
-    }
-    o_color = vec4(rtsEncodeScene(rtsDecodeScene(rgb)), 1.0);
-    float depth = 0.9999;
-    if (u_dT.z > 0.5) {
-        vec2 dv = vec2(u_dA.x * v_view.x + u_dA.z * v_view.y + u_dT.x, u_dA.y * v_view.x + u_dA.w * v_view.y + u_dT.y);
-        float m = (dv.x >= 0.0 && dv.x <= 1.0 && dv.y >= 0.0 && dv.y <= 1.0) ? texture(tex2, dv).r : 0.0;
-        depth = 1.0;
-        if (m > 0.0) {
-            float ndc = -u_dP.x + u_dP.y / m;
-            depth = clamp(u_dP.z > 0.5 ? ndc : ndc * 0.5 + 0.5, 0.0, 1.0);
-        }
-    }
-    gl_FragDepth = depth;
-}
-)");
-#if !NEMI_MSL_SOURCE_KEPT
-inline constexpr const char* kMSL = "";
-#else
-inline const char* kMSL =
-    "#include <metal_stdlib>\nusing namespace metal;\n"
-    "struct BU0 { float4 uvA; float4 uvT; float4 dA; float4 dT; float4 dP; };\n"
-    R"(
-struct VOut { float4 pos [[position]]; float2 view; };
-vertex VOut vs_main(uint vid [[vertex_id]], constant BU0& u [[buffer(1)]]) {
-    VOut o;
-    float2 p = float2(float((vid << 1) & 2), float(vid & 2)) * 2.0 - 1.0;
-    o.view = float2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5);
-    o.pos = float4(p, 0.9999, 1.0);
-    return o;
-}
-struct FOut { float4 color [[color(0)]]; float depth [[depth(any)]]; };
-fragment FOut fs_main(VOut in [[stage_in]], constant BU0& u [[buffer(1)]],
-                      texture2d<float> tex0 [[texture(0)]], sampler s0 [[sampler(0)]],
-                      texture2d<float> tex1 [[texture(1)]], sampler s1 [[sampler(1)]],
-                      texture2d<float> tex2 [[texture(2)]], sampler s2 [[sampler(2)]]) {
-    float2 v = in.view;
-    float2 uv = float2(u.uvA.x * v.x + u.uvA.z * v.y + u.uvT.x, u.uvA.y * v.x + u.uvA.w * v.y + u.uvT.y);
-    float3 rgb = float3(0.0);
-    if (u.uvT.z > 0.5 && uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) {
-        float y = tex0.sample(s0, uv).r;
-        float2 c = tex1.sample(s1, uv).rg - 0.5;
-        rgb = clamp(float3(y + 1.402 * c.y, y - 0.344136 * c.x - 0.714136 * c.y, y + 1.772 * c.x), 0.0, 1.0);
-    }
-    FOut o;
-    o.color = float4(rtsEncodeScene(rtsDecodeScene(rgb)), 1.0);
-    o.depth = 0.9999;
-    if (u.dT.z > 0.5) {
-        float2 dv = float2(u.dA.x * v.x + u.dA.z * v.y + u.dT.x, u.dA.y * v.x + u.dA.w * v.y + u.dT.y);
-        float m = (dv.x >= 0.0 && dv.x <= 1.0 && dv.y >= 0.0 && dv.y <= 1.0) ? tex2.sample(s2, dv).r : 0.0;
-        o.depth = 1.0;
-        if (m > 0.0) {
-            float ndc = -u.dP.x + u.dP.y / m;
-            o.depth = clamp(u.dP.z > 0.5 ? ndc : ndc * 0.5 + 0.5, 0.0, 1.0);
-        }
-    }
-    return o;
-}
-)";
-#endif
-} // namespace ar_background_shaders
 
 // Points a scene camera like the phone's camera: pose and frustum of the last AR frame (needed for occlusion and for
 // virtual objects to stay on real surfaces). Keeps the camera's clip planes. False until tracking reports both.
@@ -138,9 +50,9 @@ public:
     bool init(gfx::Device& dev) {
         dev_ = &dev;
         gfx::ShaderDesc sd;
-        sd.glslVertex = ar_background_shaders::kVS;
-        sd.glslFragment = ar_background_shaders::kFS;
-        sd.msl = ar_background_shaders::kMSL;
+        sd.glslVertex = render::camera_draw::phone::kVertex;
+        sd.glslFragment = render::camera_draw::phone::kFragment;
+        sd.msl = render::camera_draw::phone::kMetal;
         sd.uniformSlots = 1;
         sd.textureSlots = 3;
         sd.label = "ar camera background";

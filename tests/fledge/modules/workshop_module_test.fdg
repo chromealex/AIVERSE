@@ -1,0 +1,177 @@
+// Port of the command path in tests/libraries/mechanics520_actions_tests.cpp.
+// Historical saves include all remaining commands. Never submit them twice.
+use encoding
+use fs
+use game/archive as save
+use game/command
+use game/components as unit
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts as script
+use game/workshop_actions as actions
+use game_data as data
+use process
+
+fn _read(name: str) -> str! {
+	let file = (process.env("CPATH")??"../..")+"/"+name
+	return fs.read(file,0,fs.info(file)?.size)?
+}
+
+struct Match { p:setup.Played, s:script.Scripts, seq:long }
+fn _start(mode: int) -> Match! {
+	let root = "examples/native/mechanics520/"
+	let scripts = script.scripts()
+	let rules = data.parse(_read(root+"rules.json")?)?
+	let map_ = data.parse(_read(root+"maps/workshop.json")?)?
+	if mode==2 { data.put(data.member(rules,"commands"),"other_x",data.parse("{\"native\":\"project_mechanics\"}")?) }
+	if mode==3 { data.put(data.member(rules,"nativeModules").items[0],"config",data.parse("{\"x\":1}")?) }
+	if mode==4 { data.put(data.member(map_,"entities").items[0],"components",data.new_list()) }
+	let p = setup.begin(setup.Wish {
+		rules:data.write(mode==1 ? data.without(rules,"commands") : rules),map_:data.write(map_),seed:41,
+		rate:20,ways:-1,host:none,script:scripts,delay:0,record:true,role:run.Role.Offline
+	})?
+	return Match { p,s:scripts,seq:0 }
+}
+
+fn _cursor(m: Match) -> [long] {
+	for schema in m.p.run.parts.all {
+		if schema.id!="mechanics.action.cursor" { continue }
+		let a = save.writer()
+		let write = schema.write
+		write(a)
+		assert a.ok
+		let b = save.reader(a.data)
+		assert save.half(b,0)==2
+		save.wide(b,0,8)
+		return [save.half(b,0),save.half(b,0),save.wide(b,0,1)]
+	}
+	return []
+}
+
+fn _send(m: Match, id: str, actor: int, args_: [long], accepted: bool) {
+	let r = m.p.run
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = unit.CMD_SCRIPT
+	c.units = [m.p.placed[actor]]
+	c.tick = r.g.tick
+	m.seq++
+	c.seq = m.seq
+	c.args_ = args_
+	c.param = -1
+	for i in 0..len(m.s.commands) { if m.s.commands[i].id==id { c.param = i } }
+	assert c.param>=0
+	if id=="forensics_interview" { c.target_ = m.p.placed[4] }
+	assert run.submit(r,c)==c.tick
+	if m.seq==1 { run.inject(r,c) }
+	assert run.step(r)
+	let row = _cursor(m)
+	assert (row[0]==c.tick&&row[1]==c.seq&&row[2]==1)==accepted
+}
+fn _target(m:Match,i:int) -> [long] = [unchecked(long(pools.packed(m.p.placed[i])))]
+
+test "workshop installer respects passive maps and rejects unknown action groups" {
+	let m = _start(1)?
+	assert len(_cursor(m))==0
+	assert any(m.p.run.parts.all,p=>p.id=="polaris.magnet")
+	assert !any(m.p.run.parts.all,p=>p.id=="polaris.grip")
+	if let _ = _start(2) { assert false } else why { assert starts_with(why,"Unknown mechanics command group") }
+	if let _ = _start(3) { assert false } else why { assert starts_with(why,"Configure project_mechanics") }
+	if let _ = _start(4) { assert false } else why { assert starts_with(why,"Invalid components") }
+}
+
+test "workshop original opening applies shared damage once and restores the cursor" {
+	let m = _start(0)?
+	let r = m.p.run
+	assert len(m.s.commands)==19&&len(r.project_parts.all)==32
+	assert run.step(r)
+	_send(m,"nexus_pulse",0,[],true)
+	assert pools.get(r.g.unit,m.p.placed[0]).hp==num.of(85)&&pools.get(r.g.unit,m.p.placed[1]).hp==num.of(95)
+	let saved = run.write(r)
+	let expected = run.checksum(r)
+	_send(m,"oath_equip",0,[],true)
+	assert pools.get(r.g.unit,m.p.placed[0]).hp==num.of(75)
+	assert run.read(r,saved)==""&&run.checksum(r)==expected&&_cursor(m)[1]==1
+}
+
+test "workshop exercises all nineteen actions through GameCore" {
+	let m = _start(0)?
+	let r = m.p.run
+	assert run.step(r)
+	_send(m,"nexus_pulse",0,[],true)
+	_send(m,"oath_equip",0,[],true)
+	_send(m,"forensics_interview",0,_target(m,1),true)
+	_send(m,"glyph_learn",0,_target(m,5),true)
+	_send(m,"glyph_toggle",0,_target(m,5),true)
+	assert !pools.get(r.g.bridge_laid,m.p.placed[5]).laid
+	_send(m,"polaris_engage",2,_target(m,0),true)
+	for _ in 0..3 { assert run.step(r) }
+	assert pools.get(r.g.transform,m.p.placed[0]).pos.z>num.of(4)
+	_send(m,"polaris_release",2,[],true)
+	_send(m,"resonance_drive",2,[160],true)
+	_send(m,"umbra_pin",2,_target(m,0),true)
+	assert run.step(r)
+	_send(m,"umbra_release",2,[],true)
+	_send(m,"resonance_stop",2,[],true)
+	_send(m,"chronos_move",0,[327680,262144],true)
+	_send(m,"palimpsest_break",3,[],true)
+	_send(m,"parallax_far",3,[],true)
+	_send(m,"fold_toggle",3,[],true)
+	_send(m,"fold_cross",1,_target(m,3),false)
+	_send(m,"fold_toggle",3,[],true)
+	_send(m,"fold_cross",1,_target(m,3),true)
+	assert pools.get(r.g.transform,m.p.placed[1]).pos.x>num.of(19)
+	while r.g.tick<30 { assert run.step(r) }
+	_send(m,"chronos_echo",0,[],true)
+	_send(m,"palimpsest_restore",3,[],true)
+	_send(m,"parallax_near",3,[],true)
+	_send(m,"glyph_toggle",0,_target(m,5),true)
+	assert pools.get(r.g.bridge_laid,m.p.placed[5]).laid
+	_send(m,"resonance_drive",2,[20001],false)
+	_send(m,"polaris_engage",2,_target(m,4),false)
+	_send(m,"nexus_pulse",1,[],false)
+	_send(m,"nexus_pulse",4,[],false)
+	assert pools.get(r.g.unit,m.p.placed[0]).hp==num.of(75)
+}
+
+test "workshop historical saves resume without submitting the pending commands again" {
+	let mode = num.FLOAT ? "float" : "fixed"
+	var final: long = 0
+	for tick in [8,13,31] {
+		let r = _start(0)?.p.run
+		let bytes = encoding.bytes(_read($"tests/libraries/fixtures/mechanics520/{mode}-{tick}.sav")?)
+		let why = run.read(r,bytes)
+		assert why==""
+		assert r.g.tick==tick
+		while r.g.tick<160 { assert run.step(r) }
+		if tick==8 { final = run.checksum(r) } else { assert run.checksum(r)==final }
+	}
+}
+
+test "workshop fresh run reproduces complete C++ saves from recorded commands" {
+	let mode = num.FLOAT ? "float" : "fixed"
+	let m = _start(0)?.p.run
+	for tick in [8,13,31] {
+		let bytes = encoding.bytes(_read($"tests/libraries/fixtures/mechanics520/{mode}-{tick}.sav")?)
+		if tick==8 {
+			let reference = _start(0)?.p.run
+			assert run.read(reference,bytes)==""
+			let commands = reference.executed[..]
+			let times = keys(reference.pending)
+			sort(times)
+			for t in times {
+				for c in reference.pending[t] { push(commands,c) }
+			}
+			assert len(commands)==27
+			for c in commands { assert run.submit(m,c)==c.tick }
+		}
+		while m.g.tick<tick { assert run.step(m) }
+		let actual = run.write(m)
+		assert len(actual)==len(bytes)
+		for i in 0..len(bytes) {
+			if actual[i]!=bytes[i] { fail($"tick {tick} byte {i} got {actual[i]} expected {bytes[i]}") }
+		}
+	}
+}

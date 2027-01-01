@@ -187,11 +187,12 @@ void motionMatching() {
     const auto& db = *g->nodes()[0].motion;
     CHECK(db.weights.size() == 2 * 6 + 2 * 6);
     CHECK(db.loops(m.findClip("Walk")) && !db.loops(m.findClip("Stop")));
-    CHECK(db.scaled.size() == db.frames.size() * db.weights.size());
+    CHECK(!db.frames.empty());
     // Exact search: every frame's own features find a frame of the same clip at ~the same time.
     size_t exact = 0;
     for (size_t i = 0; i < db.frames.size(); i += 7) {
-        float cost; const size_t k = db.search(db.frames[i].features, db.frames[i].clip, db.frames[i].time, cost);
+        std::vector<float> own; db.features(db.frames[i].clip, db.frames[i].time, own);
+        float cost; const size_t k = db.search(own, db.frames[i].clip, db.frames[i].time, cost);
         exact += db.frames[k].clip == db.frames[i].clip && std::abs(db.frames[k].time - db.frames[i].time) < .05f;
     }
     CHECK(exact * 10 >= ((db.frames.size() + 6) / 7) * 9);

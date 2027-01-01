@@ -1,0 +1,62 @@
+// Which things meet a box, through a tree of boxes (engine/fledge/space_rows.fdg)?
+
+use rows
+
+const DEPTH = 160 // of the stack
+
+struct Node {
+	low: ivec4
+	high: ivec4
+	info: uvec4 // first thing, how many, first child, how many
+}
+
+struct Thing {
+	low: ivec4
+	high: ivec4
+	info: uvec4 // x: its number
+}
+
+struct Box {
+	low: ivec4
+	high: ivec4
+}
+
+struct Params {
+	info: uvec4 // boxes, results at most, nodes
+}
+
+fn meet(a_low, a_high, b_low, b_high: ivec4) -> bool {
+	return a_low.x<=b_high.x&&b_low.x<=a_high.x&&a_low.y<=b_high.y&&b_low.y<=a_high.y&&a_low.z<=b_high.z&&b_low.z<=a_high.z
+}
+
+// A row for each box: how many things meet it, then the smallest numbers in order.
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, nodes: [Node], children: [u32], things: [Thing], queries: [Box], results: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = queries[i].low
+	let high = queries[i].high
+	let most = params.info.y
+	let row = i*(most+1)
+	var count = u32(0)
+	var stack = array(160, u32(0))
+	var top = 0
+	if params.info.z>0 { top = 1 }
+	while top>0 {
+		top -= 1
+		let node = stack[top]
+		if !meet(nodes[node].low, nodes[node].high, low, high) { continue }
+		let info = nodes[node].info
+		for j in int(info.x)..int(info.x+info.y) {
+			if !meet(things[j].low, things[j].high, low, high) { continue }
+			count = rows.keep(results, row, most, count, things[j].info.x)
+		}
+		for c in 0..int(info.w) {
+			if top<DEPTH {
+				stack[top] = children[info.z+info.w-1-u32(c)]
+				top += 1
+			}
+		}
+	}
+	results[row] = count
+}

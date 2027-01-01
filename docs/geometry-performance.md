@@ -29,8 +29,8 @@ it never uses main-camera occlusion. Masked casters retain fine cluster geometry
 approximate geometric error policy; inspect silhouettes and moving light/camera transitions.
 Offscreen objects may still cast visible shadows and are retained when the light sees them.
 
-Offline mesh LOD tools are reused from commit 837b0211 (Sponza work), with meshoptimizer v1.3,
-MIT, pinned source/hash manifest in third_party/meshoptimizer/UPSTREAM.json. Build with
+Offline mesh LOD tools are reused from commit 837b0211 (Sponza work), with the simplifier of meshoptimizer v1.3, now in Fledge (`engine/fledge`),
+MIT, see [fledge-in-engine.md](fledge-in-engine.md). Build with
 `-DNEMI_BUILD_AUTOLOD=ON`, target `nemi_lod_simplify`, then run
 `tools/models/autolod.py source.gltf destination.gltf --worker /path/nemi_lod_simplify`.
 The existing Python generator accepts unpacked external-buffer glTF; it preserves source

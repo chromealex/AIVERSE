@@ -189,11 +189,11 @@
       "tests": [
         "library_action_bots"
       ],
-      "gameReady": "Есть кадровые hitbox/hurtbox, неуязвимость при уклонении, направленный блок с perfect parry, poise/stagger и выбор цели lock-on (CombatActions.h), удары по свипу кончика оружия в общем хосте персонажа (engine/actor/ActorMelee.cpp). Осталось: брать окна ударов из notifies клипов MotionWeave, тесты rollback и сети на быстрых взмахах по нескольким целям.",
+      "gameReady": "Есть кадровые hitbox/hurtbox, неуязвимость при уклонении, направленный блок с perfect parry, poise/stagger и выбор цели lock-on (CombatActions.h), удары по свипу кончика оружия в общем хосте персонажа (engine/actor/ActorPeople.cpp). Осталось: брать окна ударов из notifies клипов MotionWeave, тесты rollback и сети на быстрых взмахах по нескольким целям.",
       "code": [
         "engine/mechanics/CombatActions.h",
         "engine/mechanics/Melee.h",
-        "engine/actor/ActorMelee.cpp"
+        "engine/actor/ActorPeople.cpp"
       ]
     },
     {
@@ -580,20 +580,18 @@
       "status": "partial",
       "libraries": [
         "cards-turns-bots",
-        "tactics-grid",
-        "turn-search"
+        "tactics-grid"
       ],
       "tests": [
         "library_cards_turns",
         "library_cards_turns_example",
         "library_policy_mechanics"
       ],
-      "gameReady": "Есть перечисление легальных действий в тактике и картах, бот карт с поиском и универсальный поиск по любым пошаговым правилам: alpha-beta с итеративным углублением и бюджетом узлов, MCTS с сидом и объяснением хода (turn-search). Осталось: детерминизация скрытой информации в общем виде, игры больше чем на двух игроков.",
+      "gameReady": "Есть перечисление легальных действий в тактике и картах, бот карт с поиском и универсальный поиск по любым пошаговым правилам: alpha-beta с итеративным углублением и бюджетом узлов, MCTS с сидом и объяснением хода (пакет gametree языка Fledge, skill nemi-turn-search). Осталось: детерминизация скрытой информации в общем виде, игры больше чем на двух игроков.",
       "code": [
         "libraries/include/nemilib/bots/CardBot.h",
         "libraries/include/nemilib/bots/TacticsBot.h",
-        "libraries/include/nemilib/mechanics/TacticsTurns.h",
-        "libraries/include/nemilib/bots/TurnSearch.h"
+        "libraries/include/nemilib/mechanics/TacticsTurns.h"
       ]
     },
     {
@@ -997,7 +995,7 @@
         "engine/render/RtReflections.h",
         "engine/render/RtReflectionShaders.h",
         "engine/render/RtReflectionShadersMetal.h",
-        "engine/render/RtReflectionComposite.h",
+        "engine/render/shaders/prisma_rays.fdg",
         "engine/render/RtDenoise.h",
         "engine/render/RtScene.h",
         "engine/render/RtDeform.h",

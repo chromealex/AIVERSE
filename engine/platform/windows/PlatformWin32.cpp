@@ -1,439 +1,162 @@
-// Windows: Win32 window + WGL OpenGL 3.3 core (GL backend). A D3D11 backend can replace WGL later
-// without touching anything above the RHI.
-#include "../PlatformCommon.h"
-#include "../../pulse/PlatformTiming.h"
-#include "../GraphicsSettings.h"
-#include "../WindowPresence.h"
-#include "../../gfx/Gfx.h"
+// Windows: the window, its messages, pointer and clipboard are Fledge (engine/system/fledge/window_win32.fdg); here are the device and the
+// program's callbacks. WGL OpenGL 3.3 core (GL backend) or Vulkan.
+#include "engine/platform/DesktopWindow.h"
+#include "engine/platform/GraphicsSettings.h"
 #if defined(NEMI_WITH_VULKAN)
-#include "../../gfx/vulkan/Vulkan.h"
+#include "engine/gfx/vulkan/Vulkan.h"
 #endif
-#include "../../gfx/gl/WglWindow.h"
+#include "engine/gfx/gl/WglWindow.h"
 
-#include <shellapi.h>
-#include <algorithm>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
 #include <memory>
-#include <string>
-#include <vector>
 
 #if defined(_MSC_VER)
 #pragma comment(lib, "opengl32.lib")
 #pragma comment(lib, "user32.lib")
 #pragma comment(lib, "gdi32.lib")
-#pragma comment(lib, "shell32.lib")
 #endif
 
 namespace nemi::platform {
 using detail::state;
+using namespace native;
 
 namespace {
-HWND g_hwnd = nullptr;
-HCURSOR g_gameCursor = nullptr;
-bool g_pointerLocked = false;
-HDC g_hdc = nullptr;
-HGLRC g_rc = nullptr;
-bool g_surrogatePending = false;
-wchar_t g_highSurrogate = 0;
+enum { kWindow = 0, kHdc = 1, kWidth = 2, kHeight = 3, kDpi = 4, kFull = 5, kLocked = 6 };   // window_win32.fdg
+detail::WindowRow g_row{};
 
-std::wstring widen(const std::string& s) {
-    int n = MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, nullptr, 0);
-    std::wstring w(size_t(n > 0 ? n - 1 : 0), L'\0');
-    if (n > 1) MultiByteToWideChar(CP_UTF8, 0, s.c_str(), -1, w.data(), n);
-    return w;
-}
-std::string narrow(const wchar_t* w) {
-    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
-    std::string s(size_t(n > 0 ? n - 1 : 0), '\0');
-    if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, s.data(), n, nullptr, nullptr);
-    return s;
-}
-
-uint8_t currentMods() {
-    uint8_t m = 0;
-    if (GetKeyState(VK_SHIFT) & 0x8000) m |= kModShift;
-    if (GetKeyState(VK_CONTROL) & 0x8000) m |= kModCtrl;
-    if (GetKeyState(VK_MENU) & 0x8000) m |= kModAlt;
-    if ((GetKeyState(VK_LWIN) | GetKeyState(VK_RWIN)) & 0x8000) m |= kModSuper;
-    return m;
-}
-
-Key mapVK(WPARAM vk, LPARAM lp) {
-    if (vk >= 'A' && vk <= 'Z') return Key(int(Key::A) + int(vk - 'A'));
-    if (vk >= '0' && vk <= '9') return Key(int(Key::Num0) + int(vk - '0'));
-    if (vk >= VK_F1 && vk <= VK_F12) return Key(int(Key::F1) + int(vk - VK_F1));
-    const bool ext = (lp >> 24) & 1;
-    switch (vk) {
-        case VK_ESCAPE: return Key::Escape; case VK_RETURN: return Key::Enter; case VK_TAB: return Key::Tab;
-        case VK_BACK: return Key::Backspace; case VK_DELETE: return Key::Delete; case VK_INSERT: return Key::Insert;
-        case VK_SPACE: return Key::Space; case VK_LEFT: return Key::Left; case VK_RIGHT: return Key::Right;
-        case VK_UP: return Key::Up; case VK_DOWN: return Key::Down; case VK_HOME: return Key::Home; case VK_END: return Key::End;
-        case VK_PRIOR: return Key::PageUp; case VK_NEXT: return Key::PageDown;
-        case VK_SHIFT: return MapVirtualKeyW(UINT((lp >> 16) & 0xff), MAPVK_VSC_TO_VK_EX) == VK_RSHIFT ? Key::RightShift : Key::LeftShift;
-        case VK_CONTROL: return ext ? Key::RightCtrl : Key::LeftCtrl;
-        case VK_MENU: return ext ? Key::RightAlt : Key::LeftAlt;
-        case VK_LWIN: return Key::LeftSuper; case VK_RWIN: return Key::RightSuper;
-        case VK_OEM_MINUS: return Key::Minus; case VK_OEM_PLUS: return Key::Equal; case VK_OEM_COMMA: return Key::Comma;
-        case VK_OEM_PERIOD: return Key::Period; case VK_OEM_2: return Key::Slash; case VK_OEM_1: return Key::Semicolon;
-        default: return Key::Unknown;
-    }
-}
-
-void updateSize() {
+void sync() {
     auto& S = state();
-    RECT r; GetClientRect(g_hwnd, &r);
-    UINT dpi = 96;
-    if (auto fn = reinterpret_cast<UINT(WINAPI*)(HWND)>(GetProcAddress(GetModuleHandleW(L"user32"), "GetDpiForWindow"))) dpi = fn(g_hwnd);
-    S.scale = S.cfg.highDpi ? float(dpi) / 96.0f : 1.0f;
-    S.fbW = r.right - r.left; S.fbH = r.bottom - r.top;
+    S.scale = float(g_row[kDpi]) / 96.0f;
+    S.fbW = int(g_row[kWidth]); S.fbH = int(g_row[kHeight]);
     S.winW = float(S.fbW) / S.scale; S.winH = float(S.fbH) / S.scale;
+    S.fullscreen = g_row[kFull] != 0;
 }
 
-// Window style from the config: no resize border / maximize box for a fixed-size window.
-DWORD windowStyle() {
-    DWORD st = WS_OVERLAPPEDWINDOW;
-    if (!state().cfg.resizable) st &= ~DWORD(WS_THICKFRAME | WS_MAXIMIZEBOX);
-    return st;
-}
-// Frame size (window rect minus client rect) for the current style.
-SIZE frameExtra(HWND h) {
-    RECT r{0, 0, 100, 100};
-    AdjustWindowRectEx(&r, DWORD(GetWindowLongPtrW(h, GWL_STYLE)), FALSE, DWORD(GetWindowLongPtrW(h, GWL_EXSTYLE)));
-    return SIZE{(r.right - r.left) - 100, (r.bottom - r.top) - 100};
-}
-
-LRESULT CALLBACK wndProc(HWND h, UINT msg, WPARAM wp, LPARAM lp) {
+void happened(void*, int32_t kind, float x, float y, float a, float b, int64_t code, int32_t mods) {
     auto& S = state();
-    Event e;
-    auto mouse = [&](EventType t, int button) {
-        e.type = t; e.button = button;
-        e.x = float(short(LOWORD(lp))) / S.scale; e.y = float(short(HIWORD(lp))) / S.scale;
-        e.mods = currentMods();
-        detail::dispatch(e);
-    };
-    switch (msg) {
-    case WM_SETCURSOR:
-        if (LOWORD(lp) == HTCLIENT && g_gameCursor) { SetCursor(g_gameCursor); return TRUE; }
-        break;
-    case WM_CLOSE: e.type = EventType::QuitRequested; detail::dispatch(e); S.quit = true; return 0;
-    case WM_SIZE: updateSize(); e.type = EventType::Resized; detail::dispatch(e); return 0;
-    case WM_GETMINMAXINFO: {   // game.json window.minWidth / minHeight (logical points -> pixels + frame)
-        const AppConfig& c = S.cfg;
-        if ((c.minWidth > 0 || c.minHeight > 0) && !S.fullscreen) {
-            auto* mm = reinterpret_cast<MINMAXINFO*>(lp);
-            const SIZE fr = frameExtra(h);
-            const float k = S.scale > 0 ? S.scale : 1.0f;
-            if (c.minWidth > 0) mm->ptMinTrackSize.x = LONG(float(c.minWidth) * k) + fr.cx;
-            if (c.minHeight > 0) mm->ptMinTrackSize.y = LONG(float(c.minHeight) * k) + fr.cy;
-            return 0;
-        }
-        break;
-    }
-    case WM_SIZING: {   // game.json window.keepAspect: the dragged edge decides, the other side follows
-        const AppConfig& c = S.cfg;
-        if (!c.keepAspect || c.width <= 0 || c.height <= 0) break;
-        auto* r = reinterpret_cast<RECT*>(lp);
-        const SIZE fr = frameExtra(h);
-        const float aspect = float(c.width) / float(c.height);
-        LONG cw = (r->right - r->left) - fr.cx, ch = (r->bottom - r->top) - fr.cy;
-        if (wp == WMSZ_TOP || wp == WMSZ_BOTTOM) cw = LONG(float(ch) * aspect);
-        else ch = LONG(float(cw) / aspect);
-        if (wp == WMSZ_TOP || wp == WMSZ_TOPLEFT || wp == WMSZ_TOPRIGHT) r->top = r->bottom - ch - fr.cy; else r->bottom = r->top + ch + fr.cy;
-        if (wp == WMSZ_LEFT || wp == WMSZ_TOPLEFT || wp == WMSZ_BOTTOMLEFT) r->left = r->right - cw - fr.cx; else r->right = r->left + cw + fr.cx;
-        return TRUE;
-    }
-    case WM_DPICHANGED: {
-        RECT* r = reinterpret_cast<RECT*>(lp);
-        SetWindowPos(h, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
-        updateSize(); return 0;
-    }
-    case WM_MOUSEMOVE: if (!g_pointerLocked) mouse(EventType::MouseMove, 0); return 0;
-    case WM_INPUT: {
-        RAWINPUT input{}; UINT size = sizeof(input);
-        if (g_pointerLocked && GetRawInputData(reinterpret_cast<HRAWINPUT>(lp), RID_INPUT, &input, &size, sizeof(RAWINPUTHEADER)) == size && input.header.dwType == RIM_TYPEMOUSE) {
-            Event motion; motion.type = EventType::MouseMove;
-            motion.deltaX = float(input.data.mouse.lLastX); motion.deltaY = float(input.data.mouse.lLastY);
-            detail::dispatch(motion);
-        }
-        break;
-    }
-    case WM_LBUTTONDOWN: SetCapture(h); mouse(EventType::MouseDown, 0); return 0;
-    case WM_LBUTTONUP: ReleaseCapture(); mouse(EventType::MouseUp, 0); return 0;
-    case WM_RBUTTONDOWN: SetCapture(h); mouse(EventType::MouseDown, 1); return 0;
-    case WM_RBUTTONUP: ReleaseCapture(); mouse(EventType::MouseUp, 1); return 0;
-    case WM_MBUTTONDOWN: SetCapture(h); mouse(EventType::MouseDown, 2); return 0;
-    case WM_MBUTTONUP: ReleaseCapture(); mouse(EventType::MouseUp, 2); return 0;
-    case WM_MOUSEWHEEL: case WM_MOUSEHWHEEL: {
-        POINT p{short(LOWORD(lp)), short(HIWORD(lp))}; ScreenToClient(h, &p);
-        e.type = EventType::MouseWheel; e.x = float(p.x) / S.scale; e.y = float(p.y) / S.scale;
-        float d = float(GET_WHEEL_DELTA_WPARAM(wp)) / float(WHEEL_DELTA);
-        if (msg == WM_MOUSEWHEEL) e.wheelY = d; else e.wheelX = -d;
-        e.mods = currentMods();
-        detail::dispatch(e); return 0;
-    }
-    case WM_KEYDOWN: case WM_SYSKEYDOWN: case WM_KEYUP: case WM_SYSKEYUP:
-        e.type = (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN) ? EventType::KeyDown : EventType::KeyUp;
-        e.key = mapVK(wp, lp); e.mods = currentMods(); e.repeat = (lp >> 30) & 1;
-        detail::dispatch(e);
-        // F11 and Alt+Enter: the usual fullscreen toggles on Windows
-        if (e.type == EventType::KeyDown && !e.repeat && S.cfg.allowFullscreen && (wp == VK_F11 || (msg == WM_SYSKEYDOWN && wp == VK_RETURN)))
-            detail::applyFullscreen(!state().fullscreen);
-        if (msg == WM_SYSKEYDOWN && wp == VK_F4) break; // keep Alt+F4
-        return 0;
-    case WM_CHAR: {
-        wchar_t c = wchar_t(wp);
-        uint32_t cp = c;
-        if (c >= 0xD800 && c <= 0xDBFF) { g_highSurrogate = c; g_surrogatePending = true; return 0; }
-        if (c >= 0xDC00 && c <= 0xDFFF && g_surrogatePending) { cp = 0x10000 + ((uint32_t(g_highSurrogate) - 0xD800) << 10) + (c - 0xDC00); g_surrogatePending = false; }
-        if (cp >= 32 && cp != 127) { e.type = EventType::Char; e.codepoint = cp; detail::dispatch(e); }
-        return 0;
-    }
-    case WM_SETFOCUS: e.type = EventType::FocusGained; detail::dispatch(e); return 0;
-    case WM_KILLFOCUS: setPointerLock(false); e.type = EventType::FocusLost; detail::dispatch(e); return 0;
-    default: break;
-    }
-    return DefWindowProcW(h, msg, wp, lp);
+    if (EventType(kind) == EventType::Resized) sync();
+    Event e = detail::windowEvent(kind, x, y, a, b, code, mods, KeyCodes::Windows);
+    if (mods & 0x400) e.key = Key(int(e.key) + 1);   // the right one of two
+    detail::dispatch(e);
+    if (e.type == EventType::QuitRequested) S.quit = true;
+    // F11 and Alt+Enter: the usual fullscreen toggles on Windows
+    if (e.type == EventType::KeyDown && !e.repeat && S.cfg.allowFullscreen && (code == VK_F11 || ((mods & 0x200) && code == VK_RETURN)))
+        detail::applyFullscreen(!S.fullscreen);
 }
 
-bool createGLContext() {
-    g_rc = gfx::createWglCoreContext(g_hdc, 1);
-    return g_rc != nullptr;
+void shape(void*, void* edges, int32_t edge, int32_t frameW, int32_t frameH) {   // the dragged edge decides, the other side follows
+    const AppConfig& c = state().cfg;
+    if (c.width > 0 && c.height > 0) detail::keepWindowShape(*static_cast<int32_t (*)[4]>(edges), edge, frameW, frameH, float(c.width) / float(c.height));
+}
+
+LRESULT CALLBACK messages(HWND h, UINT kind, WPARAM w, LPARAM l) {
+    const Memory memory;
+    return LRESULT(nemi_system_fdg_win32_message(detail::given(g_row), int64_t(h), kind, int64_t(w), int64_t(l), {happened, nullptr}, {shape, nullptr}));
+}
+
+std::string variable(const std::string& name) {
+    std::string out;
+    nemi_system_fdg_win32_variable(given(name), into(out));
+    return out;
 }
 } // namespace
 
 const char* name() { return "windows"; }
-void setTitle(const std::string& t) { if (g_hwnd) SetWindowTextW(g_hwnd, widen(t).c_str()); }
+void setTitle(const std::string& t) { const Memory memory; nemi_system_fdg_win32_title(detail::given(g_row), given(t)); }
 
-namespace detail {
-// Borderless window over the whole monitor; the previous placement is restored on the way back.
-void applyFullscreen(bool on) {
-    static WINDOWPLACEMENT saved = [] { WINDOWPLACEMENT w{}; w.length = sizeof(w); return w; }();
-    static LONG_PTR savedStyle = 0;
-    if (!g_hwnd || on == state().fullscreen) return;
-    LONG_PTR style = GetWindowLongPtrW(g_hwnd, GWL_STYLE);
-    if (on) {
-        MONITORINFO mi{}; mi.cbSize = sizeof(mi);
-        if (!GetWindowPlacement(g_hwnd, &saved) || !GetMonitorInfoW(MonitorFromWindow(g_hwnd, MONITOR_DEFAULTTOPRIMARY), &mi)) return;
-        savedStyle = style;
-        SetWindowLongPtrW(g_hwnd, GWL_STYLE, style & ~LONG_PTR(WS_OVERLAPPEDWINDOW));
-        SetWindowPos(g_hwnd, HWND_TOP, mi.rcMonitor.left, mi.rcMonitor.top, mi.rcMonitor.right - mi.rcMonitor.left,
-                     mi.rcMonitor.bottom - mi.rcMonitor.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    } else {
-        SetWindowLongPtrW(g_hwnd, GWL_STYLE, savedStyle ? savedStyle : (style | LONG_PTR(windowStyle())));   // the style before fullscreen (fixed size stays fixed)
-        SetWindowPlacement(g_hwnd, &saved);
-        SetWindowPos(g_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
-    }
-    state().fullscreen = on;
+void detail::applyFullscreen(bool on) {
+    const Memory memory;
+    nemi_system_fdg_win32_fullscreen(given(g_row), on);
+    state().fullscreen = g_row[kFull] != 0;
 }
-} // namespace detail
 
-bool openUrl(const std::string& url) {
-    if (!detail::urlAllowed(url)) return false;
-    return reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", widen(url).c_str(), nullptr, nullptr, SW_SHOWNORMAL)) > 32;
-}
+bool openUrl(const std::string& url) { const Memory memory; return detail::urlAllowed(url) && nemi_system_fdg_win32_browse(given(url)); }
+
 std::string clipboardText() {
+    const Memory memory;
     std::string out;
-    if (!OpenClipboard(g_hwnd)) return out;
-    if (HANDLE hd = GetClipboardData(CF_UNICODETEXT)) {
-        if (auto* w = static_cast<const wchar_t*>(GlobalLock(hd))) { out = narrow(w); GlobalUnlock(hd); }
-    }
-    CloseClipboard();
+    nemi_system_fdg_win32_copied(detail::given(g_row), into(out));
     return out;
 }
-void setClipboardText(const std::string& s) {
-    if (!OpenClipboard(g_hwnd)) return;
-    EmptyClipboard();
-    std::wstring w = widen(s);
-    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (w.size() + 1) * sizeof(wchar_t));
-    if (mem) {
-        memcpy(GlobalLock(mem), w.c_str(), (w.size() + 1) * sizeof(wchar_t));
-        GlobalUnlock(mem);
-        SetClipboardData(CF_UNICODETEXT, mem);
-    }
-    CloseClipboard();
-}
+void setClipboardText(const std::string& s) { const Memory memory; nemi_system_fdg_win32_copy_text(detail::given(g_row), given(s)); }
 
 #if !defined(NDEBUG) || defined(NEMI_MARKUP_RELEASE)
 bool setClipboardPng(const std::vector<uint8_t>& png) {
-    if (png.empty() || png.size()>32u*1024u*1024u) return false;
-    const UINT format=RegisterClipboardFormatW(L"PNG");
-    if (!format) return false;
-    HGLOBAL mem=GlobalAlloc(GMEM_MOVEABLE,png.size());
-    if (!mem) return false;
-    void* bytes=GlobalLock(mem);
-    if (!bytes) {GlobalFree(mem);return false;}
-    memcpy(bytes,png.data(),png.size());GlobalUnlock(mem);
-    if (!OpenClipboard(g_hwnd)) {GlobalFree(mem);return false;}
-    const bool success=EmptyClipboard() && SetClipboardData(format,mem)!=nullptr;
-    CloseClipboard();
-    if (!success) GlobalFree(mem);
-    return success;
+    const Memory memory;
+    return !png.empty() && png.size() <= 32u * 1024u * 1024u &&
+           nemi_system_fdg_win32_copy_png(detail::given(g_row), {const_cast<uint8_t*>(png.data()), int64_t(png.size())});
 }
 #endif
 
-static std::string getenvW(const wchar_t* n) {
-    wchar_t buf[2048];
-    DWORD len = GetEnvironmentVariableW(n, buf, 2048);
-    return len > 0 && len < 2048 ? narrow(buf) : std::string();
-}
-
 void resolveContentRoot() {
-    auto& S = state();
-    wchar_t exe[MAX_PATH]; GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    std::string exeDir = narrow(exe);
-    exeDir = exeDir.substr(0, exeDir.find_last_of("\\/"));
-    if (std::string env = getenvW(L"NEMI_CONTENT"); !env.empty()) S.contentRoot = env;
-    else if (GetFileAttributesW(widen(exeDir + "\\content").c_str()) != INVALID_FILE_ATTRIBUTES) S.contentRoot = exeDir + "\\content";
-    else S.contentRoot = "content";
+    const Memory memory;
+    auto& root = state().contentRoot;
+    root = variable("NEMI_CONTENT");
+    if (root.empty()) nemi_system_fdg_win32_content(into(root));
 }
 
 int run(const AppConfig& cfgIn, AppCallbacks cb) {
     auto& S = state();
     S.cfg = cfgIn; S.cb = std::move(cb);
     const AppConfig& cfg = S.cfg;   // configure (below) may change it
+    const Memory memory;
     resolveContentRoot();
-    if (std::string ad = getenvW(L"APPDATA"); !ad.empty()) S.userDir = ad + "\\" + cfg.title;
+    if (const std::string data = variable("APPDATA"); !data.empty()) S.userDir = data + "\\" + cfg.title;
     if (S.cb.configure) S.cb.configure(S.cfg);   // game data: window size and mode
 
-    if (auto fn = reinterpret_cast<BOOL(WINAPI*)(HANDLE)>(GetProcAddress(GetModuleHandleW(L"user32"), "SetProcessDpiAwarenessContext")))
-        fn(reinterpret_cast<HANDLE>(-4)); // DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2
-
-    HINSTANCE inst = GetModuleHandleW(nullptr);
-    WNDCLASSEXW wc{};
-    wc.cbSize = sizeof wc; wc.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW; wc.lpfnWndProc = wndProc;
-    wc.hInstance = inst; wc.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32512) /* IDC_ARROW */); wc.lpszClassName = L"NEMIWindow";
-    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
-    // painted until the first frame is presented (games: the splash background, see AppConfig::clearColor)
-    wc.hbrBackground = CreateSolidBrush(RGB(int(cfg.clearColor[0] * 255), int(cfg.clearColor[1] * 255), int(cfg.clearColor[2] * 255)));
-    RegisterClassExW(&wc);
-    RECT r{0, 0, cfg.width, cfg.height};
-    const DWORD style = windowStyle();
-    AdjustWindowRect(&r, style, FALSE);
     // NEMI_NO_FOCUS / NEMI_BACKGROUND (WindowPresence.h): agent and test runs show the window without taking
     // the foreground from the person at this computer; background windows never activate, not even on a click.
     const WindowPresence presence = windowPresenceFromEnv();
-    const bool takesFocus = windowTakesFocus(presence);
-    const DWORD exStyle = presence == WindowPresence::Background ? WS_EX_NOACTIVATE : 0;
-    g_hwnd = CreateWindowExW(exStyle, wc.lpszClassName, widen(cfg.title).c_str(), style, CW_USEDEFAULT, CW_USEDEFAULT,
-                             r.right - r.left, r.bottom - r.top, nullptr, nullptr, inst, nullptr);
-    g_hdc = GetDC(g_hwnd);
+    detail::WindowWish wish(cfg, presence);
+    const fl_arr_long row = detail::given(g_row);
+    nemi_system_fdg_win32_open(row, wish, given(cfg.title), reinterpret_cast<void*>(messages), cfg.highDpi);
     resolveGpuPreference(cfg);
     std::unique_ptr<gfx::Device> device;
 #if defined(NEMI_WITH_VULKAN)
     if (wantVulkan(cfg)) {   // GraphicsSettings.h; GL when the machine has no Vulkan
         gfx::VulkanWindow vw;
         vw.kind = gfx::VulkanWindow::Kind::Win32;
-        vw.display = inst;
-        vw.window = uint64_t(reinterpret_cast<uintptr_t>(g_hwnd));
+        vw.display = GetModuleHandleW(nullptr);
+        vw.window = uint64_t(g_row[kWindow]);
         std::string err;
         device = gfx::createVulkanDevice(vw, &err);
         if (!device) std::fprintf(stderr, "[gfx] %s, using OpenGL\n", err.c_str());
     }
 #endif
     const bool vulkan = device != nullptr;
-    if (!vulkan && !createGLContext()) { MessageBoxW(nullptr, L"OpenGL 3.3 is required", L"Nemi", MB_ICONERROR); return 1; }
-    if (!takesFocus) {
-        // the asked windowed size, shown without activation (maximized / fullscreen would activate and cover the screen)
-        ShowWindow(g_hwnd, SW_SHOWNOACTIVATE);
-    } else {
-        ShowWindow(g_hwnd, cfg.windowMode == AppConfig::WindowMode::Maximized && cfg.resizable ? SW_SHOWMAXIMIZED : SW_SHOW);
-        if (cfg.windowMode == AppConfig::WindowMode::Fullscreen) detail::applyFullscreen(true);
-    }
-    updateSize();
+    const HGLRC gl = vulkan ? nullptr : gfx::createWglCoreContext(reinterpret_cast<HDC>(g_row[kHdc]), 1);
+    if (!vulkan && !gl) { nemi_system_fdg_win32_complain(given("OpenGL 3.3 is required")); return 1; }
+    nemi_system_fdg_win32_show(row, int32_t(cfg.windowMode), int32_t(presence));
+    sync();
 
     if (!vulkan) device = gfx::createGLDevice(gfx::Backend::GL33);
     if (S.cb.init) S.cb.init(*device);
-    // CI hooks (same as Linux): NEMI_SCREENSHOT=out.ppm NEMI_EXIT_AFTER_FRAMES=N
-    const detail::CaptureRequest capture = detail::captureRequestFromEnv();
-    detail::FrameClock clock(capture.active());
-    long frameNo = 0;
-    while (!S.quit) {
-        MSG m;
-        while (PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE)) {
-            if (m.message == WM_QUIT) S.quit = true;
-            TranslateMessage(&m); DispatchMessageW(&m);
-        }
-        if (S.quit) break;
-        if (IsIconic(g_hwnd) || S.fbW <= 0 || S.fbH <= 0) { Sleep(16); clock.reset(); continue; }
-        double dt = clock.tick(std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count());
-        if (vulkan && capture.active() && frameNo + 1 >= capture.frames && !capture.path.empty()) {
-            const std::string path = capture.path;   // Vulkan: read back inside endFrame (top-down rows)
-            device->captureNextFrame([path](int w, int h, std::vector<uint8_t> px) {
-                const size_t row = size_t(w) * 4;
-                std::vector<uint8_t> up(px.size());
-                for (int y = 0; y < h; ++y) std::copy_n(px.data() + size_t(h - 1 - y) * row, row, up.data() + size_t(y) * row);
-                detail::writePPM(path, w, h, up.data());
-            });
-        }
-        nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { device->beginFrame(S.fbW, S.fbH); });
-        if (S.cb.frame) S.cb.frame(*device, dt);
-        nemi::pulse::timed(nemi::pulse::Phase::End, [&] { device->endFrame(); });
-        if (S.cb.afterFrame) S.cb.afterFrame(*device);
-        if (capture.active() && ++frameNo >= capture.frames) {
-            if (!capture.path.empty() && !vulkan) {
-                std::vector<unsigned char> px(size_t(S.fbW) * size_t(S.fbH) * 4);
-                glReadPixels(0, 0, S.fbW, S.fbH, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
-                detail::writePPM(capture.path, S.fbW, S.fbH, px.data());
-            }
-            S.quit = true;
-        }
-        if (!vulkan) nemi::pulse::timed(nemi::pulse::Phase::Present, [&] { SwapBuffers(g_hdc); });
-    }
-    if (S.cb.shutdown) S.cb.shutdown();
+    detail::runFrames(*device, vulkan, [&] {
+                          const int what = nemi_system_fdg_win32_events(row);
+                          sync();
+                          if (what == 1) S.quit = true;
+                          if (what == 2 && !S.quit) nemi_system_fdg_win32_wait(row, 16);
+                          return what != 2;
+                      },
+                      [&] { nemi_system_fdg_win32_gl_show(row); },
+                      [&](uint8_t* px) { glReadPixels(0, 0, S.fbW, S.fbH, GL_RGBA, GL_UNSIGNED_BYTE, px); });
     device.reset();
-    if (!vulkan) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(g_rc); }
-    ReleaseDC(g_hwnd, g_hdc);
-    DestroyWindow(g_hwnd);
+    if (gl) { wglMakeCurrent(nullptr, nullptr); wglDeleteContext(gl); }
+    nemi_system_fdg_win32_close(row);
     return 0;
 }
 
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
-    HCURSOR next = nullptr;
+    std::vector<uint8_t> ready;
     if (pixels) {
-        if (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h) return false;
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32;
-        void* data = nullptr;
-        HBITMAP bitmap = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &data, nullptr, 0);
-        if (!bitmap) return false;
-        auto* dst = static_cast<uint8_t*>(data);
-        for (int i = 0; i < w*h; ++i) {
-            const auto* src = pixels + 4*i;
-            for (int c = 0; c < 3; ++c) dst[4*i+c] = uint8_t((unsigned(src[2-c])*src[3]+127)/255);
-            dst[4*i+3] = src[3];
-        }
-        std::vector<uint8_t> maskBits(size_t((w+15)/16)*2*h, 0);
-        HBITMAP mask = CreateBitmap(w,h,1,1,maskBits.data());
-        if (mask) {
-            ICONINFO icon{FALSE,DWORD(x),DWORD(y),mask,bitmap};
-            next = reinterpret_cast<HCURSOR>(CreateIconIndirect(&icon));
-            DeleteObject(mask);
-        }
-        DeleteObject(bitmap);
-        if (!next) return false;
+        if (!detail::pointerFits(w, h, x, y)) return false;
+        ready.resize(size_t(w) * size_t(h) * 4);
+        detail::pointerPixels(pixels, ready.data(), w, h);
     }
-    SetCursor(next ? next : LoadCursorW(nullptr, MAKEINTRESOURCEW(32512)));
-    if (g_gameCursor) DestroyCursor(g_gameCursor);
-    g_gameCursor = next;
-    return true;
+    const Memory memory;
+    return nemi_system_fdg_win32_cursor(detail::given(g_row), {ready.data(), int64_t(ready.size())}, w, h, x, y);
 }
-bool pointerLocked() { return g_pointerLocked; }
-bool setPointerLock(bool enabled) {
-    if (g_pointerLocked == enabled) return true;
-    RAWINPUTDEVICE device{0x01, 0x02, enabled ? DWORD(0) : DWORD(RIDEV_REMOVE), enabled ? g_hwnd : nullptr};
-    if (!RegisterRawInputDevices(&device, 1, sizeof(device))) return false;
-    if (enabled) {
-        RECT rect; GetClientRect(g_hwnd, &rect);
-        POINT points[2]={{rect.left,rect.top},{rect.right,rect.bottom}};
-        ClientToScreen(g_hwnd,&points[0]); ClientToScreen(g_hwnd,&points[1]);
-        rect={points[0].x,points[0].y,points[1].x,points[1].y}; ClipCursor(&rect); ShowCursor(FALSE);
-    } else { ClipCursor(nullptr); ShowCursor(TRUE); }
-    g_pointerLocked=enabled; return true;
-}
+bool pointerLocked() { return g_row[kLocked] != 0; }
+bool setPointerLock(bool enabled) { const Memory memory; return nemi_system_fdg_win32_lock(detail::given(g_row), enabled); }
 } // namespace nemi::platform
 
 // Laptops with two GPUs: the NVIDIA and AMD drivers look for these exports of the .exe and then run it on the

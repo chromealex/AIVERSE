@@ -1,0 +1,43 @@
+use place_group as place
+use fs
+
+fn _ends(code: fn() -> int) -> int? {
+	let c = code()
+	return c<0 ? none : c
+}
+
+fn _launch(g: place.Group, good: int, folder: fn(str), code: fn() -> int) -> (fn() -> int?)? {
+	folder(g.folder)
+	if good==0 { return none }
+	return () => _ends(code)
+}
+
+fn _one(g: place.Group, v: [int], root, extra: str, now: f64, code: fn() -> int, folder: fn(str)) -> str! {
+	let id = str(v[1])
+	if v[0]==0 {
+		let made: fn() -> str! = () => fs.temp_dir()?
+		place.start(g, v[2]==1 ? root+"/none" : v[2]==2 ? "player" : root+"/player", now, root, extra, v[3]!=0 ? "L" : "", made, (p, a) => _launch(g, v[4], folder, code))?
+	}
+	if v[0]==1 { place.stop(g, id)? }
+	if v[0]==2 { place.reconnect(g, id, now)? }
+	if v[0]==3 { place.simulate(g, id, extra, v[2])? }
+	if v[0]==4 { place.tick(g, now) }
+	if v[0]==5 { return place.network(g) }
+	if v[0]==6 { return join(place.scenes(root), ",") }
+	if v[0]==7 { place.shut_down(g) }
+	return ""
+}
+
+@export(try34_group) fn run(root: str, ops: [int], extra: [str], times: [f64], code: fn() -> int, folder: fn(str), step: fn(int)) -> str {
+	let out: [str] = []
+	let g = place.group()
+	for i in 0..len(extra) {
+		step(i)
+		var said = ""
+		if let x = _one(g, ops[5*i..5*i+5], root, extra[i], times[i], code, folder) { said = x } else e { said = "!"+e }
+		var files = ""
+		if g.folder!="" { for x in fs.list(g.folder)??[] { files += x+"="+replace(fs.read(fs.join(g.folder, x), 0, 90)??"?", "\n", ";")+"," } }
+		push(out, $"{said} {g.state} {g.generation} {g.port} {g.scene} {g.lifetime} {g.error} {files}")
+	}
+	return join(out, "\n")
+}

@@ -324,10 +324,11 @@ static void testVertexBounce() {
     bake::detail::SceneRT rt;
     std::string error;
     CHECK(bake::detail::buildSceneRT(s,settings,rt,error));
-    const auto a = rt.albedoAt(rt.tris.at(0),0.25f,0.5f);
+    const auto a = rt.albedoAt(0,0.25f,0.5f);
     CHECK(near(a.x,0.2f,1e-6f) && near(a.y,0.15f,1e-6f) && near(a.z,0.2f,1e-6f));
     s.materials[0].vertexColors=false;
-    const auto plain=rt.albedoAt(rt.tris.at(0),0.25f,0.5f);
+    CHECK(bake::detail::buildSceneRT(s,settings,rt,error));
+    const auto plain=rt.albedoAt(0,0.25f,0.5f);
     CHECK(near(plain.x,0.8f,1e-6f) && near(plain.y,0.6f,1e-6f) && near(plain.z,0.4f,1e-6f));
     colors.pop_back();
     bake::detail::SceneRT invalid;
@@ -382,7 +383,7 @@ static void testCapturedBake() {
         CHECK(builder.addModel(sprite.path(),{mat4{},mat4{}},nullptr,true,1,error));
         bake::detail::SceneRT rt;
         CHECK(bake::detail::buildSceneRT(scene,input.settings,rt,error));
-        return rt.bvh.occluded({0.25f,0,0.5f},{0,1,0},2.f);
+        return rt.hidden({0.25f,0,0.5f},{0,1,0},2.f);
     };
     CHECK(blocksLight());
     auto runtime=sprite.model();

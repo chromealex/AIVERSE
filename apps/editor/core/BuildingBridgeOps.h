@@ -1,14 +1,14 @@
+// The host side of the operations building_* and bridge_generate (apps/editor/fledge/building_ops.fdg).
 #pragma once
-// Procedural ARCHON building & bridge authoring operations of the editor core (nemimcp).
-// Exposes building_list_styles, building_generate (presets + Blondel enterable recipes +
-// unified LOD0-3 + adaptive STRATA + sub-grade footings), and bridge_generate (all 16
-// constructive ARCHON schemes x 5 material systems + NEREID pier/pontoon metadata).
 #include "Workspace.h"
+#include <optional>
+#include <string>
 
 namespace nemi::editor {
+// The answer to a question "building..." of those operations; nothing for other questions.
+std::optional<Json> buildingAnswer(Workspace& ws, const std::string& what, const Json& with);
+std::optional<Json> buildingModuleAnswer(Workspace& ws, const std::string& what, const Json& with); // BuildingModuleOps.cpp
 
-void registerBuildingBridgeOps(Workspace& ws);
-// building_module_simulate / building_module_list (BuildingModuleOps.cpp).
-void registerBuildingModuleOps(Workspace& ws);
-
-} // namespace nemi::editor
+// A file of engine/assets/<folder>.
+Json buildingFile(const Workspace& ws, const char* folder, const std::string& name);
+}

@@ -1,0 +1,37 @@
+// The gradient sky (Renderer3DSkyDome.cpp): one triangle over the whole picture, behind everything. The way of the view
+// comes from the inverse view-projection. The colour goes from that of the fog at the horizon to that of the zenith, with
+// two glows around the sun and, if wanted, its disc. Colours come as display values, so the horizon is that of full fog.
+
+use colour
+
+struct Sky {
+	inverse: mat4 // of the view-projection
+	eye: vec4 // w: the depth of the point that is looked at
+	sun: vec4 // the way to it; w: 1 with tone mapping
+	horizon: vec4 // w: the height at which the colour is that of the zenith
+	zenith: vec4 // w: 1 with the disc of the sun
+	glow: vec4 // w: how strong
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) at: vec2
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner {
+	return Corner { position: vec4(at, 0.0, 1.0), at: at }
+}
+
+@fragment
+fn fs_main(corner: Corner, sky: Sky) -> vec4 {
+	let far = sky.inverse*vec4(corner.at, sky.eye.w, 1.0)
+	let way = normalize(far.xyz/far.w-sky.eye.xyz)
+	let near = max(dot(way, sky.sun.xyz), 0.0)
+	var c = mix(colour.decode(sky.horizon.rgb), colour.decode(sky.zenith.rgb), smoothstep(0.0, sky.horizon.w, way.y))
+	c += colour.decode(sky.glow.rgb)*(sky.glow.w*(0.39*pow(near, 52.0)+0.69*pow(near, 1200.0)))
+	if sky.zenith.w>0.5 {
+		c = mix(c, colour.decode(vec3(1.0, 0.998, 0.908)), smoothstep(0.999847, 0.999896, near)*min(sky.glow.w, 1.0))
+	}
+	return vec4(colour.encode(colour.tone(c, sky.sun.w>0.5)), 1.0)
+}

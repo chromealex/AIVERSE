@@ -1,0 +1,141 @@
+// Distances to a mesh, negative inside, into a volume; and values between the points of a volume (engine/fledge/mesh_field.fdg).
+use boxes
+
+const FAR = 3.4e38
+
+struct Triangle {
+	a: vec4
+	b: vec4
+	c: vec4
+	face: vec4 // normals of the face, its edges and its corners
+	ab: vec4
+	bc: vec4
+	ca: vec4
+	na: vec4
+	nb: vec4
+	nc: vec4
+}
+
+struct Params {
+	size: uvec4 // points along x, y, z; w: nodes, or places to sample
+	origin: vec4 // w: between points
+	range: uvec4 // the first point of this dispatch and the end, 0 for all
+}
+
+value struct Near {
+	at: vec3
+	part: u32 // 0 the face, 1 to 3 the edges ab, bc, ca, 4 to 6 the corners
+}
+
+fn nearest(p, a, b, c: vec3) -> Near {
+	let ab = b-a
+	let ac = c-a
+	let ap = p-a
+	let d1 = dot(ab, ap)
+	let d2 = dot(ac, ap)
+	if d1<=0.0&&d2<=0.0 { return Near { at: a, part: u32(4) } }
+	let bp = p-b
+	let d3 = dot(ab, bp)
+	let d4 = dot(ac, bp)
+	if d3>=0.0&&d4<=d3 { return Near { at: b, part: u32(5) } }
+	let vc = d1*d4-d3*d2
+	if vc<=0.0&&d1>=0.0&&d3<=0.0 { return Near { at: a+ab*(d1/(d1-d3)), part: u32(1) } }
+	let cp = p-c
+	let d5 = dot(ab, cp)
+	let d6 = dot(ac, cp)
+	if d6>=0.0&&d5<=d6 { return Near { at: c, part: u32(6) } }
+	let vb = d5*d2-d1*d6
+	if vb<=0.0&&d2>=0.0&&d6<=0.0 { return Near { at: a+ac*(d2/(d2-d6)), part: u32(3) } }
+	let va = d3*d6-d5*d4
+	if va<=0.0&&d4-d3>=0.0&&d5-d6>=0.0 { return Near { at: b+(c-b)*((d4-d3)/(d4-d3+(d5-d6))), part: u32(2) } }
+	let all = 1.0/(va+vb+vc)
+	return Near { at: a+ab*(vb*all)+ac*(vc*all), part: u32(0) }
+}
+
+@compute(64)
+fn bake(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], order: [u32], triangles: [Triangle], values: [float], params: Params) {
+	let size = params.size
+	let all = size.x*size.y*size.z
+	let i = id.x+params.range.x
+	if i>=select(all, min(params.range.y, all), params.range.y>0) { return }
+	let q = params.origin.xyz+vec3(params.origin.w*float(i%size.x), params.origin.w*float(i/size.x%size.y), params.origin.w*float(i/(size.x*size.y)))
+	var best = FAR
+	var found = boxes.none()
+	var near = Near { at: vec3(0.0), part: u32(0) }
+	// The nearer node goes on in `node`, only the other one on the stack: with both there lavapipe read an old one.
+	var stack = array(64, u32(0))
+	var top = 0
+	var node = u32(0)
+	while size.w>0 {
+		if boxes.to_box(nodes[node], q)<=best {
+			let info = nodes[node].info
+			if info.z==boxes.none() {
+				for j in 0..int(info.y) {
+					let t = order[info.x+u32(j)]
+					let n = nearest(q, triangles[t].a.xyz, triangles[t].b.xyz, triangles[t].c.xyz)
+					let d = q-n.at
+					let far = d.x*d.x+d.y*d.y+d.z*d.z
+					if far<best||far==best&&t<found {
+						best = far
+						found = t
+						near = n
+					}
+				}
+			} else {
+				if top+2>64 { break }
+				let z_first = boxes.to_box(nodes[info.z], q)<=boxes.to_box(nodes[info.w], q)
+				stack[top] = select(info.z, info.w, z_first)
+				node = select(info.w, info.z, z_first)
+				top += 1
+				continue
+			}
+		}
+		if top==0 { break }
+		top -= 1
+		node = stack[top]
+	}
+	if found==boxes.none() {
+		values[i] = FAR
+		return
+	}
+	var normal = triangles[found].face
+	if near.part==1 { normal = triangles[found].ab }
+	if near.part==2 { normal = triangles[found].bc }
+	if near.part==3 { normal = triangles[found].ca }
+	if near.part==4 { normal = triangles[found].na }
+	if near.part==5 { normal = triangles[found].nb }
+	if near.part==6 { normal = triangles[found].nc }
+	values[i] = select(sqrt(best), -sqrt(best), dot(q-near.at, normal.xyz)<0.0)
+}
+
+@compute(64)
+fn sample_at(@builtin(global_invocation_id) id: uvec3, volume: [float], places: [vec4], values: [float], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let size = params.size.xyz
+	var cell = uvec3(0)
+	var part = vec3(0.0)
+	for a in 0..3 {
+		let g = clamp((places[i][a]-params.origin[a])/params.origin.w, 0.0, float(size[a]-1))
+		if size[a]>1 {
+			cell[a] = min(u32(g), size[a]-2)
+			part[a] = g-float(cell[a])
+		}
+	}
+	let end = min(cell+uvec3(1), size-uvec3(1))
+	let y0 = cell.y*size.x
+	let y1 = end.y*size.x
+	let z0 = cell.z*size.y*size.x
+	let z1 = end.z*size.y*size.x
+	let a = volume[z0+y0+cell.x]
+	let b = volume[z0+y1+cell.x]
+	let c = volume[z1+y0+cell.x]
+	let d = volume[z1+y1+cell.x]
+	let x00 = a+(volume[z0+y0+end.x]-a)*part.x
+	let x10 = b+(volume[z0+y1+end.x]-b)*part.x
+	let x01 = c+(volume[z1+y0+end.x]-c)*part.x
+	let x11 = d+(volume[z1+y1+end.x]-d)*part.x
+	let low = x00+(x10-x00)*part.y
+	let high = x01+(x11-x01)*part.y
+	values[i] = low+(high-low)*part.z
+}

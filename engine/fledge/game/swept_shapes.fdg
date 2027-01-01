@@ -1,0 +1,171 @@
+use game/num
+use game/vec
+
+struct PolylineBounds {
+	valid: bool
+	box: AxisBox
+}
+
+struct AxisBox {
+	min_x: num.Num
+	max_x: num.Num
+	min_z: num.Num
+	max_z: num.Num
+}
+
+struct SweepWindow {
+	hit: bool
+	enter: num.Num
+	exit: num.Num
+}
+
+fn new_polyline_bounds() -> PolylineBounds {
+	return PolylineBounds {
+		valid: false,
+		box: AxisBox { min_x: num.zero(), max_x: num.zero(), min_z: num.zero(), max_z: num.zero() }
+	}
+}
+
+fn new_sweep_window() -> SweepWindow {
+	return SweepWindow {
+		hit: false,
+		enter: num.zero(),
+		exit: num.zero()
+	}
+}
+
+fn clone_axis_box(x: AxisBox) -> AxisBox = AxisBox { min_x: x.min_x, max_x: x.max_x, min_z: x.min_z, max_z: x.max_z }
+
+fn become_axis_box(x, from: AxisBox) {
+	x.min_x = from.min_x
+	x.max_x = from.max_x
+	x.min_z = from.min_z
+	x.max_z = from.max_z
+}
+
+fn may_touch(b: PolylineBounds, x: num.Num, z: num.Num, radius: num.Num) -> bool {
+	return !b.valid||contains_(inflate(clone_axis_box(b.box), radius), x, z)
+}
+
+fn contains_(b: AxisBox, x: num.Num, z: num.Num) -> bool {
+	return x>=b.min_x&&x<=b.max_x&&z>=b.min_z&&z<=b.max_z
+}
+
+fn inflate(b: AxisBox, by: num.Num) -> AxisBox {
+	return AxisBox { min_x: b.min_x-by, max_x: b.max_x+by, min_z: b.min_z-by, max_z: b.max_z+by }
+}
+
+fn _z_of(p: vec.V3) -> num.Num {
+	return p.z
+}
+
+// Bounds of the points (x, z) grown by `margin`. Empty input gives an invalid bounds that touches everything
+// (a broad phase must never reject what it cannot judge).
+fn polyline_bounds(pts: [vec.V3], margin: num.Num) -> PolylineBounds {
+	if len(pts)==0 {
+		return new_polyline_bounds()
+	}
+	let b = AxisBox { min_x: pts[0].x, max_x: pts[0].x, min_z: _z_of(pts[0]), max_z: _z_of(pts[0]) }
+	for p in pts {
+		b.min_x = num.least(b.min_x, p.x)
+		b.max_x = num.most(b.max_x, p.x)
+		b.min_z = num.least(b.min_z, _z_of(p))
+		b.max_z = num.most(b.max_z, _z_of(p))
+	}
+	return PolylineBounds { valid: true, box: inflate(clone_axis_box(b), margin) }
+}
+
+fn _slab(lo: [num.Num], hi: [num.Num], p: num.Num, v: num.Num, extent: num.Num) -> bool {
+	if num.steps(v)==0 {
+		return num.size(p)<extent
+	}
+	var a = (-extent-p)/v
+	var b = (extent-p)/v
+	if a>b {
+		let kept = a
+		a = b
+		b = kept
+	}
+	lo[0] = num.most(lo[0], a)
+	hi[0] = num.least(hi[0], b)
+	return lo[0]<hi[0]
+}
+
+// `at`: circle centre relative to the box centre; `velocity`: circle velocity relative to the box;
+// `forward`: the box's unit forward axis (xz in Vec2::x / Vec2::y).
+fn swept_box_circle(at: vec.V2, velocity: vec.V2, forward: vec.V2, half_length: num.Num, half_width: num.Num, radius: num.Num, horizon: num.Num) -> SweepWindow {
+	let lo: [num.Num] = [num.zero()]
+	let hi: [num.Num] = [horizon]
+	let side = vec.V2 { x: -forward.y, y: forward.x }
+	let hit = _slab(lo, hi, vec.dot2(at, forward), vec.dot2(velocity, forward), half_length+radius)&&_slab(lo, hi, vec.dot2(at, side), vec.dot2(velocity, side), half_width+radius)&&hi[0]>num.zero()&&lo[0]<horizon
+	return hit ? SweepWindow { hit: true, enter: lo[0], exit: hi[0] } : new_sweep_window()
+}
+
+// A box from its middle and its whole sizes in 1/1000.
+fn axis_box_milli(x, z, w, d: long) -> AxisBox {
+	return AxisBox { min_x: _milli(2*x-w), max_x: _milli(2*x+w), min_z: _milli(2*z-d), max_z: _milli(2*z+d) }
+}
+
+fn _milli(n: long) -> num.Num = num.from_steps(n*65536/2000)
+
+// Where a walker from (x, z) to (tx, tz) comes to: a box that the way would enter holds it back at its side, first along x, then along z. The
+// boxes, moved by (ox, oz), are as much larger as the walker is wide.
+fn slide_move(x, z, tx, tz: num.Num, boxes: [AxisBox], ox, oz: num.Num) -> vec.V2 {
+	var to_x = tx
+	var to_z = tz
+	for b in boxes {
+		if z>oz+b.min_z&&z<oz+b.max_z {
+			if x<=ox+b.min_x&&to_x>ox+b.min_x {
+				to_x = num.least(to_x, ox+b.min_x)
+			} else if x>=ox+b.max_x&&to_x<ox+b.max_x {
+				to_x = num.most(to_x, ox+b.max_x)
+			}
+		}
+	}
+	for b in boxes {
+		if to_x>ox+b.min_x&&to_x<ox+b.max_x {
+			if z<=oz+b.min_z&&to_z>oz+b.min_z {
+				to_z = num.least(to_z, oz+b.min_z)
+			} else if z>=oz+b.max_z&&to_z<oz+b.max_z {
+				to_z = num.most(to_z, oz+b.max_z)
+			}
+		}
+	}
+	return vec.V2 { x: to_x, y: to_z }
+}
+
+struct _Dice { s: u64 }
+
+fn _roll(d: _Dice, below: long) -> long {
+	d.s = unchecked(d.s*6364136223846793005+1442695040888963407)
+	return long(d.s>>33)%below
+}
+
+fn _mix(sum: u64, x: num.Num) -> u64 = unchecked((sum^num.bits(x))*1099511628211)
+
+test "as engine/core/SweptShapes.h" {
+	let g = _Dice { s: 11 }
+	var sum: u64 = 14695981039346656037
+	for _ in 0..20000 {
+		let boxes: [AxisBox] = []
+		let count = _roll(g, 5)
+		for _ in 0..count {
+			let x = _roll(g, 8000)
+			let z = _roll(g, 8000)
+			let w = _roll(g, 3000)
+			let d = _roll(g, 3000)
+			push(boxes, axis_box_milli(x-4000, z-4000, w, d))
+		}
+		let n: [num.Num] = []
+		for _ in 0..8 { push(n, num.from_steps(_roll(g, 524288)-262144)) }
+		let by = num.part(n[7], 8)
+		let to = slide_move(n[0], n[1], n[0]+num.part(n[2], 3), n[1]+num.part(n[3], 3), boxes, num.part(n[4], 9), num.part(n[5], 9))
+		sum = _mix(_mix(sum, to.x), to.y)
+		for b in boxes { sum = _mix(_mix(sum, inflate(clone_axis_box(b), by).min_x), b.max_z) }
+		let hit = swept_box_circle(vec.V2 { x: n[0], y: n[1] }, vec.V2 { x: num.part(n[2], 2), y: num.part(n[3], 40) }, vec.V2 { x: num.ratio(3, 5), y: num.ratio(4, 5) }, num.of(2), num.of(1), num.size(by), num.of(3))
+		sum = _mix(_mix(_mix(sum, hit.hit ? num.one() : num.zero()), hit.enter), hit.exit)
+		let bounds = polyline_bounds([vec.V3 { x: n[0], y: n[1], z: n[2] }, vec.V3 { x: n[3], y: n[4], z: n[5] }], by)
+		sum = _mix(sum, may_touch(bounds, n[6], n[7], num.one()) ? num.one() : num.zero())
+	}
+	assert sum==(feature("float") ? 12105429502395450632 : 7347368659682323606)
+}

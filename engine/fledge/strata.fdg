@@ -1,0 +1,639 @@
+// STRATA: a mesh cut into small groups of triangles ("clusters"), and coarser ones that take the place of a few of them, up
+// to one or a few roots. The renderer picks for each place the coarsest whose error is too small to see. Every level uses
+// the points of the mesh.
+//
+// A parent keeps the outer edges of its children exactly, so neighbours of different levels meet without a gap; `audit`
+// checks it again for the whole tree.
+use decimate
+use encoding
+use spatial/curve
+
+struct StrataOptions {
+	points: int // the most of a leaf, 3 to 255
+	triangles: int // the most of a leaf, 1 to 512
+	children: int // of a parent, 2 to 8
+	levels: int // 1 to 16, without the leaves
+	ratio: f32 // of the triangles that a parent keeps, 0.1 to 0.95
+	error: f32 // that it may have, as a part of its size, 0 to 1
+}
+
+struct Mesh {
+	points: [decimate.Point]
+	indices: [int]
+	values: [f32] // more numbers for each point, such as normals
+	weights: [f32] // how much each of them counts
+}
+
+value struct Box {
+	low, high: vec3
+}
+
+value struct Node {
+	child: int // the first, or -1
+	children: int
+	first: int // in the indices
+	count: int
+	error: f32 // how far it is from the mesh
+	box: Box
+}
+
+// A leaf: its points, and three places in them for each triangle.
+value struct Leaf {
+	point, points: int
+	corner, triangles: int
+	node: int
+}
+
+struct Tree {
+	nodes: [Node] // a parent before its children, which are next to each other
+	roots: [int]
+	indices: [int]
+	leaves: [Leaf]
+	leaf_points: [int]
+	leaf_corners: [int]
+	rejected: int // parents whose outer edges were not those of the children
+}
+
+let _KEEP = 9 // of 10: a coarser cluster with more of the triangles is not worth its memory
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _add(to, more: [int]) {
+	for i in more { push(to, i) }
+}
+
+// Boxes
+
+fn _nothing() -> Box {
+	let far: f32 = 1.0/0.0
+	return Box { low: vec3(far), high: vec3(-far) }
+}
+
+fn _place(p: decimate.Point) -> vec3 { return vec3(p.x, p.y, p.z) }
+
+fn _with(b: Box, p: vec3) -> Box { return Box { low: min(b.low, p), high: max(b.high, p) } }
+
+fn _both(a, b: Box) -> Box { return Box { low: min(a.low, b.low), high: max(a.high, b.high) } }
+
+fn _size(b: Box) -> f32 {
+	let x = f64(b.high.x)-f64(b.low.x)
+	let y = f64(b.high.y)-f64(b.low.y)
+	let z = f64(b.high.z)-f64(b.low.z)
+	return f32(sqrt(x*x+y*y+z*z))
+}
+
+fn _part(x, low, high: f32) -> int {
+	let size = high-low
+	return size>0.0 ? int(min(max((x-low)/size, 0.0), 1.0)*2097151.0) : 0
+}
+
+fn _part_10(low, high, first, last: f32) -> int {
+	let size = f64(last)-f64(first)
+	if size<=0.0 { return 0 }
+	let middle = (f64(low)+f64(high))*0.5
+	return int(min(max((middle-f64(first))/size, 0.0), 1.0)*1023.0+0.5)
+}
+
+// The triangles along that curve, so that each leaf is a patch and not a strip: only edges inside of a patch can go later.
+fn _triangle_order(m: Mesh) -> [int] {
+	var all = _nothing()
+	for i in m.indices { all = _with(all, _place(m.points[i])) }
+	let n = len(m.indices)/3
+	let keys: [long] = array(n, 0)
+	let third: f32 = 3.0
+	for t in 0..n {
+		let a = m.points[m.indices[t*3]]
+		let b = m.points[m.indices[t*3+1]]
+		let c = m.points[m.indices[t*3+2]]
+		let x = _part((a.x+b.x+c.x)/third, all.low.x, all.high.x)
+		let y = _part((a.y+b.y+c.y)/third, all.low.y, all.high.y)
+		let z = _part((a.z+b.z+c.z)/third, all.low.z, all.high.z)
+		keys[t] = curve.morton3(x, y, z)
+	}
+	let order = range(0, n)
+	sort_by(order, t => keys[t])
+	return order
+}
+
+// Leaves
+
+struct _Work {
+	m: Mesh
+	o: StrataOptions
+	t: Tree
+	kids: [int] // the children of each node, one after the other
+	kid: [int] // where those of a node begin
+	slot: [int] // of each point of the mesh in the cluster at hand, or -1
+}
+
+fn _node(w: _Work, first: int, error: f32, box: Box, children: int) -> int {
+	let id = len(w.t.nodes)
+	push(w.t.nodes, Node { child: -1, children: children, first: first, count: len(w.t.indices)-first, error: error, box: box })
+	push(w.kid, len(w.kids))
+	return id
+}
+
+// Ends the leaf whose points and corners begin there.
+fn _leaf(w: _Work, point, corner: int) {
+	let t = w.t
+	let first = len(t.indices)
+	var box = _nothing()
+	for k in point..len(t.leaf_points) {
+		let i = t.leaf_points[k]
+		box = _with(box, _place(w.m.points[i]))
+		w.slot[i] = -1
+	}
+	for k in corner..len(t.leaf_corners) { push(t.indices, t.leaf_points[point+t.leaf_corners[k]]) }
+	let node = _node(w, first, 0.0, box, 0)
+	push(t.leaves, Leaf { point: point, points: len(t.leaf_points)-point, corner: corner, triangles: (len(t.indices)-first)/3, node: node })
+}
+
+fn _corner(w: _Work, i, point: int) {
+	if w.slot[i]<0 {
+		w.slot[i] = len(w.t.leaf_points)-point
+		push(w.t.leaf_points, i)
+	}
+	push(w.t.leaf_corners, w.slot[i])
+}
+
+fn _leaves(w: _Work) {
+	var corner = 0
+	var point = 0
+	for t in _triangle_order(w.m) {
+		let a = w.m.indices[t*3]
+		let b = w.m.indices[t*3+1]
+		let c = w.m.indices[t*3+2]
+		var fresh = w.slot[a]<0 ? 1 : 0
+		if w.slot[b]<0&&b!=a { fresh += 1 }
+		if w.slot[c]<0&&c!=a&&c!=b { fresh += 1 }
+		let corners = len(w.t.leaf_corners)-corner
+		if corners>0&&(corners/3>=w.o.triangles||len(w.t.leaf_points)-point+fresh>w.o.points) {
+			_leaf(w, point, corner)
+			corner = len(w.t.leaf_corners)
+			point = len(w.t.leaf_points)
+		}
+		_corner(w, a, point)
+		_corner(w, b, point)
+		_corner(w, c, point)
+	}
+	if len(w.t.leaf_corners)>corner { _leaf(w, point, corner) }
+}
+
+// The outer edges of triangles, sorted, each as its smaller point, its larger one and its direction. An edge that two
+// triangles share in opposite directions is inside.
+fn contour(indices: [int], first, count: int) -> [long]! {
+	if count<3||count%3!=0 { fail("seam audit requires nonempty triangle indices") }
+	let edges: [long] = array(count, 0)
+	for t in 0..count/3 {
+		let a = indices[first+t*3]
+		let b = indices[first+t*3+1]
+		let c = indices[first+t*3+2]
+		if a==b||b==c||c==a { fail("degenerate triangle in seam contour") }
+		edges[t*3] = _edge(a, b)
+		edges[t*3+1] = _edge(b, c)
+		edges[t*3+2] = _edge(c, a)
+	}
+	sort(edges)
+	let out: [long] = []
+	var i = 0
+	while i<count {
+		if i+1<count&&edges[i]==edges[i+1] { fail("duplicate or nonmanifold oriented edge") }
+		if i+1<count&&edges[i]|1==edges[i+1] { // in both directions
+			if i+2<count&&edges[i+1]==edges[i+2] { fail("duplicate or nonmanifold oriented edge") }
+			i += 2
+		} else {
+			push(out, edges[i])
+			i += 1
+		}
+	}
+	return out
+}
+
+fn _edge(a, b: int) -> long {
+	return a<b ? long(a)<<32|long(b)<<1 : long(b)<<32|long(a)<<1|1
+}
+
+fn _equal(a, b: [long]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn same_contour(a, b: [int]) -> ! {
+	let x = contour(a, 0, len(a))?
+	let y = contour(b, 0, len(b))?
+	if !_equal(x, y) { fail("simplified LOD modified the source boundary segments") }
+}
+
+fn _keeps(a, b: [int]) -> bool {
+	if let x = contour(a, 0, len(a)) {
+		if let y = contour(b, 0, len(b)) { return _equal(x, y) }
+	}
+	return false
+}
+
+// Parents
+
+struct _Coarse {
+	indices: [int]
+	error: f32
+}
+
+// The points of a group, as the simplifier goes through all it gets, and its triangles in them.
+struct _Piece {
+	used: [int]
+	mesh: decimate.Prepared
+}
+
+fn _piece(w: _Work, from: [int]) -> _Piece {
+	let slot = w.slot
+	let list: [int] = array(len(from), 0)
+	let used: [int] = array(len(from), 0)
+	var count = 0
+	for k in 0..len(from) {
+		let i = from[k]
+		if slot[i]<0 {
+			slot[i] = count
+			used[count] = i
+			count++
+		}
+		list[k] = slot[i]
+	}
+	let wide = len(w.m.weights)
+	let points = array(count, decimate.Point { x: 0.0, y: 0.0, z: 0.0 })
+	let values: [f32] = array(count*wide, 0.0)
+	let all = w.m.points
+	let numbers = w.m.values
+	for k in 0..count {
+		let i = used[k]
+		points[k] = all[i]
+		for v in 0..wide { values[k*wide+v] = numbers[i*wide+v] }
+		slot[i] = -1
+	}
+	let o = decimate.plain()
+	o.keep_border = true
+	o.absolute = true
+	o.values = values
+	o.weights = w.m.weights
+	return _Piece { used: used, mesh: decimate.prepare(points, list, o) }
+}
+
+// Fewer triangles in place of these.
+fn _coarser(p: _Piece, wanted: int, limit: f32) -> _Coarse {
+	let r = decimate.reduce_prepared(p.mesh, wanted, limit)
+	let used = p.used
+	let out = r.triangles
+	for k in 0..len(out) { out[k] = used[out[k]] }
+	return _Coarse { indices: out, error: r.error }
+}
+
+fn _too_many(count, of: int) -> bool { return count>=int(long(of)*_KEEP/10) }
+
+struct _Group {
+	indices: [int]
+	box: Box
+	error: f32 // the largest of the children
+	size: f32 // of the largest child
+}
+
+fn _group(w: _Work, ids: [int], begin, end: int) -> _Group {
+	var box = _nothing()
+	var error: f32 = 0.0
+	var size: f32 = 0.0
+	var count = 0
+	for i in begin..end {
+		let n = w.t.nodes[ids[i]]
+		box = _both(box, n.box)
+		size = max(size, _size(n.box))
+		error = max(error, n.error)
+		count += n.count
+	}
+	let all: [int] = array(count, 0)
+	var to = 0
+	for i in begin..end {
+		let n = w.t.nodes[ids[i]]
+		for k in 0..n.count { all[to+k] = w.t.indices[n.first+k] }
+		to += n.count
+	}
+	return _Group { indices: all, box: box, error: error, size: size }
+}
+
+// What a group became when it is not the number of its new parent. Numbers, as then all memory of a group is free again at
+// its end.
+const _KEPT = -1 // no parent is much coarser
+const _TORN = -2 // the outer edges are not the same
+const _WIDE = -3
+const _LOOSE = -4
+const _BROKEN = -5
+const _FULL = -6
+const _FAR = -7
+
+fn _problem(code: int) -> str {
+	return match code {
+		_WIDE => "geometry bounds overflow"
+		_LOOSE => "simplification error overflow"
+		_BROKEN => "simplification returned invalid cluster"
+		_FULL => "Strata index buffer limit exceeded"
+		_ => "cumulative LOD error overflow"
+	}
+}
+
+fn _parent(w: _Work, g: _Group, c: _Coarse, ids: [int], begin, end: int) -> int {
+	if long(len(w.t.indices))+long(len(c.indices))>2147483647 { return _FULL }
+	let error = g.error+c.error
+	if !_finite(error) { return _FAR }
+	let first = len(w.t.indices)
+	for i in c.indices { push(w.t.indices, i) }
+	let id = _node(w, first, error, g.box, end-begin)
+	for i in begin..end { push(w.kids, ids[i]) }
+	return id
+}
+
+// A parent for these, if there is one.
+fn _join(w: _Work, ids: [int], begin, end: int) -> int {
+	let g = _group(w, ids, begin, end)
+	let size = _size(g.box)
+	if !_finite(size) { return _WIDE }
+	// From the size of the children: a group with a gap has a huge box, and what is allowed for that would be too coarse.
+	let limit = f32(f64(min(size, 2.0*g.size))*f64(w.o.error))
+	if !_finite(limit) { return _LOOSE }
+	let wanted = max(1, int(f64(len(g.indices))*f64(w.o.ratio))/3)
+	let piece = _piece(w, g.indices)
+	var c = _coarser(piece, wanted, limit)
+	// Bumpy surfaces need more; the node says what error it has, so it is only seen from far away.
+	for more in [8.0, 32.0, 128.0] {
+		if !_too_many(len(c.indices), len(g.indices)) { break }
+		c = _coarser(piece, wanted, limit*f32(more))
+	}
+	if len(c.indices)<3||!_finite(c.error) { return _BROKEN }
+	if _too_many(len(c.indices), len(g.indices)) { return _KEPT }
+	if !_keeps(g.indices, c.indices) { return _TORN }
+	return _parent(w, g, c, ids, begin, end)
+}
+
+// Neighbours in space, not in the file, belong together.
+fn _by_place(w: _Work, ids: [int]) {
+	var all = _nothing()
+	for id in ids { all = _both(all, w.t.nodes[id].box) }
+	let keys: [long] = array(len(w.t.nodes), 0)
+	for id in ids {
+		let b = w.t.nodes[id].box
+		let x = _part_10(b.low.x, b.high.x, all.low.x, all.high.x)
+		let y = _part_10(b.low.y, b.high.y, all.low.y, all.high.y)
+		let z = _part_10(b.low.z, b.high.z, all.low.z, all.high.z)
+		keys[id] = curve.morton3(x, y, z)
+	}
+	sort_by(ids, id => keys[id])
+}
+
+// One level above `ids`. Those that cannot be coarser stay as they are.
+fn _level(w: _Work, ids: [int]) -> [int]! {
+	let next: [int] = []
+	_by_place(w, ids)
+	var begin = 0
+	while begin<len(ids) {
+		let end = min(len(ids), begin+w.o.children)
+		let id = end-begin==1 ? ids[begin] : _join(w, ids, begin, end)
+		if id<_TORN { fail(_problem(id)) }
+		if id==_TORN { w.t.rejected += 1 }
+		if id>=0 {
+			push(next, id)
+		} else {
+			for i in begin..end { push(next, ids[i]) }
+		}
+		begin = end
+	}
+	return next
+}
+
+// One node in place of all these with a quarter of their triangles, or less than 0. The union has no border inside, so it
+// gets much coarser than groups can.
+fn _top(w: _Work, ids: [int], least: int) -> int {
+	let g = _group(w, ids, 0, len(ids))
+	let size = _size(g.box)
+	if len(g.indices)/3<=least||!_finite(size) { return _KEPT }
+	let c = _coarser(_piece(w, g.indices), max(1, len(g.indices)/12), size)
+	if len(c.indices)<3||_too_many(len(c.indices), len(g.indices))||!_finite(c.error)||!_keeps(g.indices, c.indices) { return _KEPT }
+	return _parent(w, g, c, ids, 0, len(ids))
+}
+
+// The tree with parents before their children.
+fn _sorted(w: _Work, roots: [int]) -> Tree {
+	let order = copy(roots)
+	var i = 0
+	while i<len(order) {
+		let id = order[i]
+		for k in 0..w.t.nodes[id].children { push(order, w.kids[w.kid[id]+k]) }
+		i += 1
+	}
+	let to: [int] = array(len(w.t.nodes), -1)
+	for k in 0..len(order) { to[order[k]] = k }
+	let nodes: [Node] = []
+	for id in order {
+		var n = w.t.nodes[id]
+		if n.children>0 { n.child = to[w.kids[w.kid[id]]] }
+		push(nodes, n)
+	}
+	for k in 0..len(w.t.leaves) { w.t.leaves[k].node = to[w.t.leaves[k].node] }
+	w.t.nodes = nodes
+	w.t.roots = []
+	for id in roots { push(w.t.roots, to[id]) }
+	return w.t
+}
+
+fn _check(m: Mesh, o: StrataOptions) -> ! {
+	let sizes = len(m.indices)>0&&len(m.indices)%3==0&&len(m.indices)<=128000000&&len(m.points)>0&&len(m.points)<=40000000
+	let leaf = o.points>=3&&o.points<=255&&o.triangles>=1&&o.triangles<=512
+	let tree = o.children>=2&&o.children<=8&&o.levels>=1&&o.levels<=16
+	let coarse = o.ratio>=0.1&&o.ratio<=0.95&&o.error>=0.0&&o.error<=1.0
+	if !(sizes&&leaf&&tree&&coarse) { fail("invalid Strata input dimensions or build options") }
+	if len(m.weights)>32||long(len(m.values))!=long(len(m.points))*long(len(m.weights)) { fail("invalid vertex attribute layout") }
+	for x in m.weights {
+		if !(x>0.0)||!_finite(x) { fail("invalid attribute simplification weights") }
+	}
+	for p in m.points {
+		if !_finite(p.x)||!_finite(p.y)||!_finite(p.z) { fail("non-finite vertex position") }
+	}
+	for x in m.values {
+		if !_finite(x) { fail("non-finite vertex attribute") }
+	}
+	for i in m.indices {
+		if i<0||i>=len(m.points) { fail("triangle index out of range") }
+	}
+}
+
+fn build(m: Mesh, o: StrataOptions) -> Tree! {
+	_check(m, o)?
+	let t = Tree { nodes: [], roots: [], indices: [], leaves: [], leaf_points: [], leaf_corners: [], rejected: 0 }
+	let w = _Work { m: m, o: o, t: t, kids: [], kid: [], slot: array(len(m.points), -1) }
+	_leaves(w)
+	var ids = range(0, len(t.nodes))
+	for level in 0..o.levels {
+		let before = len(t.nodes)
+		if len(ids)<2 { break }
+		ids = _level(w, ids)?
+		if len(t.nodes)==before { break }
+	}
+	if len(ids)<=8 {
+		if len(ids)>1 {
+			let id = _top(w, ids, 0)
+			if id>=0 { ids = [id] }
+		}
+		for more in 0..8 {
+			let id = len(ids)==1 ? _top(w, ids, 256) : _KEPT
+			if id<0 { break }
+			ids = [id]
+		}
+	}
+	let tree = _sorted(w, ids)
+	audit(tree.nodes, tree.indices)?
+	return tree
+}
+
+// One part of a model as the renderer keeps it: 15 words for a vertex, which are the place, the normal, the texture place, the tangent with its
+// side, the colour in 4 bytes, and the place in the baked light in 4 bytes. `words` is the same memory as `vertices`. `marks` has -1 for each vertex
+// of the model, before and after. Only vertices that the part uses go into the mesh; `from` gets their numbers in the model.
+fn part_of(vertices: [f32], words: [u32], indices: [int], first, count: int, marks, from: [int]) -> Mesh {
+	let m = Mesh {
+		points: [], indices: array(count, -1), values: [],
+		weights: [0.5, 0.5, 0.5, 1.0, 1.0, 0.25, 0.25, 0.25, 0.25, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0],
+	}
+	for k in 0..count {
+		let i = indices[first+k]
+		if i<0||i>=len(marks) { continue } // build() says so
+		if marks[i]<0 {
+			marks[i] = len(from)
+			push(from, i)
+		}
+		m.indices[k] = marks[i]
+	}
+	m.points = array(len(from), decimate.Point { x: 0.0, y: 0.0, z: 0.0 })
+	m.values = array(len(from)*15, 0.0)
+	for to in 0..len(from) {
+		let at = from[to]*15
+		marks[from[to]] = -1
+		m.points[to] = decimate.Point { x: vertices[at], y: vertices[at+1], z: vertices[at+2] }
+		for k in 0..9 { m.values[to*15+k] = vertices[at+3+k] }
+		let colour = int(words[at+12]>>1)
+		m.values[to*15+9] = f32(int(words[at+12]&255))/255.0
+		m.values[to*15+10] = f32(colour>>7&255)/255.0
+		m.values[to*15+11] = f32(colour>>15&255)/255.0
+		m.values[to*15+12] = f32(colour>>23)/255.0
+		m.values[to*15+13] = f32(int(words[at+13]&65535))/65535.0
+		m.values[to*15+14] = f32(int(words[at+13]>>16))/65535.0
+	}
+	return m
+}
+
+// The tree with the numbers that its vertices have in the model.
+fn back(t: Tree, from: [int]) {
+	for i in 0..len(t.indices) { t.indices[i] = from[t.indices[i]] }
+	for i in 0..len(t.leaf_points) { t.leaf_points[i] = from[t.leaf_points[i]] }
+}
+
+struct Audit {
+	parents: int
+	nodes: int
+	edges: long
+}
+
+fn _inside(indices: [int], n: Node) -> bool {
+	return n.count>=3&&n.count%3==0&&n.first>=0&&n.first<=len(indices)&&n.count<=len(indices)-n.first
+}
+
+// Whether each parent has the outer edges of its children together, so that any mix of levels has no gap.
+fn audit(nodes: [Node], indices: [int]) -> Audit! {
+	let a = Audit { parents: 0, nodes: 0, edges: 0 }
+	for n in nodes {
+		let count = _outer_edges(nodes, indices, n)
+		if count<0 { return _why(nodes, indices, n) }
+		a.nodes += 1
+		a.edges += long(count)
+		if n.children>0 { a.parents += 1 }
+	}
+	return a
+}
+
+// How many a node has, or -1 if something is wrong with it: a number, so its memory is free again after each node.
+fn _outer_edges(nodes: [Node], indices: [int], n: Node) -> int {
+	if let edges = _checked(nodes, indices, n) { return len(edges) }
+	return -1
+}
+
+fn _why(nodes: [Node], indices: [int], n: Node) -> Audit! {
+	let edges = _checked(nodes, indices, n)?
+	return Audit { parents: 0, nodes: 0, edges: long(len(edges)) }
+}
+
+fn _checked(nodes: [Node], indices: [int], n: Node) -> [long]! {
+	if !_inside(indices, n) { fail("seam audit encountered invalid node index span") }
+	let edges = contour(indices, n.first, n.count)?
+	if n.children==0 { return edges }
+	let all: [int] = []
+	for c in n.child..n.child+n.children {
+		let child = nodes[c]
+		if !_inside(indices, child) { fail("seam audit child has invalid index span") }
+		if long(len(all))+long(child.count)>2147483647 { fail("seam audit child union too large") }
+		for k in child.first..child.first+child.count { push(all, indices[k]) }
+	}
+	if !_equal(contour(all, 0, len(all))?, edges) { fail("simplified LOD modified the source boundary segments") }
+	return edges
+}
+
+// Nodes from their first child, children, first index and indices.
+fn nodes_of(row: [int]) -> [Node] {
+	let out: [Node] = []
+	for i in 0..len(row)/4 {
+		push(out, Node { child: row[i*4], children: row[i*4+1], first: row[i*4+2], count: row[i*4+3], error: 0.0, box: _nothing() })
+	}
+	return out
+}
+
+fn _bits(x: f32) -> int { return unchecked(int(encoding.f32_bits(f64(x)))) }
+
+fn row(t: Tree) -> [int] {
+	let corners = len(t.leaf_corners)
+	let out = [len(t.nodes), len(t.roots), len(t.indices), len(t.leaves), len(t.leaf_points), corners, t.rejected]
+	for n in t.nodes {
+		for x in [n.child, n.children, n.first, n.count, _bits(n.error)] { push(out, x) }
+		for x in [n.box.low.x, n.box.low.y, n.box.low.z, n.box.high.x, n.box.high.y, n.box.high.z] { push(out, _bits(x)) }
+	}
+	_add(out, t.roots)
+	_add(out, t.indices)
+	for l in t.leaves {
+		for x in [l.point, l.points, l.corner, l.triangles, l.node] { push(out, x) }
+	}
+	_add(out, t.leaf_points)
+	_add(out, t.leaf_corners)
+	return out
+}
+
+test "a square of 40 x 40 places" {
+	let m = Mesh { points: [], indices: [], values: [], weights: [] }
+	for y in 0..41 {
+		for x in 0..41 { push(m.points, decimate.Point { x: f32(x), y: 0.0, z: f32(y) }) }
+	}
+	for y in 0..40 {
+		for x in 0..40 {
+			let i = y*41+x
+			for k in [i, i+41, i+1, i+1, i+41, i+42] { push(m.indices, k) }
+		}
+	}
+	let t = build(m, StrataOptions { points: 64, triangles: 124, children: 4, levels: 16, ratio: 0.5, error: 0.02 })?
+	assert(len(t.roots)==1&&t.nodes[0].error>=0.0)
+	assert(sum(t.leaves, l => l.triangles)==3200)
+	assert(t.nodes[0].count<len(m.indices)/2)
+	let a = audit(t.nodes, t.indices)?
+	assert(a.nodes==len(t.nodes)&&a.parents>0)
+}
+
+test "outer edges" {
+	let fine = [0, 1, 4, 1, 2, 4, 2, 3, 4, 3, 0, 4]
+	assert(_keeps(fine, [0, 1, 2, 0, 2, 3]))
+	assert(!_keeps(fine, [0, 2, 4, 2, 3, 4, 3, 0, 4])) // passes by point 1
+	assert(!_keeps(fine, [0, 2, 1, 0, 3, 2]))
+	assert(!_keeps([0, 1, 2, 0, 1, 2], [0, 1, 2]))
+	assert(!_keeps([0, 0, 1], [0, 1, 2])&&!_keeps([], []))
+}

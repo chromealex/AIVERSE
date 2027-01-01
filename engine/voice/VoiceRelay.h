@@ -13,13 +13,13 @@
 // Spectators hear players unless spectatorsHearPlayers is false; players never hear spectators unless
 // spectatorsTalkToPlayers is true.
 //
+// The routing is Fledge (engine/fledge/voice_relay.fdg).
 // Control code (no GPU twin): a few hundred members per group, one header per packet.
 #pragma once
 #include "VoiceFormat.h"
 #include <cstdint>
 #include <functional>
-#include <map>
-#include <set>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -39,14 +39,16 @@ class VoiceRelay {
 public:
     using Deliver = std::function<void(uint32_t listener, std::span<const uint8_t> packet)>;
 
-    explicit VoiceRelay(RelaySettings s = {}) : settings_(s) {}
-    void setSettings(const RelaySettings& s) { settings_ = s; }
-    const RelaySettings& settings() const { return settings_; }
+    explicit VoiceRelay(RelaySettings s = {});
+    ~VoiceRelay();
+    VoiceRelay(const VoiceRelay&) = delete;
+    VoiceRelay& operator=(const VoiceRelay&) = delete;
+    void setSettings(const RelaySettings& s);
 
     // Members. Adding an existing id updates group/team/spectator and keeps mutes, blocks and pose.
     void addMember(uint32_t id, uint32_t group, uint8_t team, bool spectator = false);
     void removeMember(uint32_t id);
-    bool hasMember(uint32_t id) const { return members_.count(id) != 0; }
+    bool hasMember(uint32_t id) const;
     void setPose(uint32_t id, float x, float y, float z);
     void clearPose(uint32_t id);
     void setServerMuted(uint32_t id, bool muted);     // moderation: this member's voice is dropped
@@ -54,6 +56,9 @@ public:
     void setBlocked(uint32_t a, uint32_t b, bool blocked);           // two-way
     void setWhisperTarget(uint32_t id, uint32_t target);             // 0 = none
     void subscribe(uint32_t id, uint8_t channel, bool on);           // custom channels
+    // What a member asks for: the bytes of a VoiceControlMsg after its type (Protocol.h). Only who `rules` may mute others for all.
+    // False if it is no such message.
+    bool obey(uint32_t from, std::span<const uint8_t> wish, bool rules);
 
     // Routes one datagram received from `sender` at nowMs. deliver() is called once per listener with the packet
     // whose speaker field was rewritten. Returns the number of listeners.
@@ -62,30 +67,13 @@ public:
     // Who would hear `speaker` on `channel` now (tests, Studio, MCP).
     std::vector<uint32_t> listeners(uint32_t speaker, uint8_t channel) const;
     const RelayStats& stats() const { return stats_; }
-    size_t members() const { return members_.size(); }
-    std::vector<uint32_t> memberIds() const { std::vector<uint32_t> v; for (const auto& [id, _] : members_) v.push_back(id); return v; }
+    std::vector<uint32_t> memberIds() const;
+    size_t members() const { return memberIds().size(); }
 
 private:
-    struct Member {
-        uint32_t group = 0;
-        uint8_t team = 0;
-        bool spectator = false, serverMuted = false, hasPose = false;
-        float x = 0, y = 0, z = 0;
-        uint32_t whisper = 0;
-        std::set<uint32_t> muted;     // speakers this listener muted
-        std::set<uint8_t> channels;   // custom channel subscriptions
-        double tokens = 0;
-        uint64_t lastRefill = 0;
-        bool primed = false;
-    };
-    bool hears(const Member& sp, uint32_t speakerId, const Member& li, uint32_t listenerId, uint8_t channel) const;
-    bool blocked(uint32_t a, uint32_t b) const;
-
-    RelaySettings settings_;
-    std::map<uint32_t, Member> members_;
-    std::set<std::pair<uint32_t, uint32_t>> blocks_;   // (min, max)
-    RelayStats stats_;
-    std::vector<uint8_t> scratch_;
+    struct Object;
+    std::unique_ptr<Object> object_;
+    RelayStats stats_;   // the object writes it
 };
 
 } // namespace nemi::voice

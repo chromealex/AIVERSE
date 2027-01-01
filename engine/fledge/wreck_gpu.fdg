@@ -1,0 +1,152 @@
+// Destruction on the GPU (engine/destruction/GpuDestruction{Debris,Load,Split}.h): the steps of rubble.fdg, bearing.fdg and splinters.fdg by the kernels debris.fdg,
+// load_paths.fdg and fracture_cells.fdg of engine/compute/shaders. All is whole numbers, so the bits are those of the processor. Buffers belong to the caller
+// and are all different. True: the work was put into the open frame, not that it is done; after false ask the processor.
+use bearing
+use box_gpu
+use gpu
+use gpu_kernels
+use rubble
+use splinters
+
+const _BODY = 64 // bytes
+const _TURN = 48
+const _BOX = 32
+const _CONTACT = 48
+
+fn _make(g: gpu.Gpu, count, buffers: int, label: str, source: fn(int) -> ptr) -> [u32] = box_gpu.supported(g, 3, false)&&_enough(g, buffers) ? gpu_kernels.make(g, count, label, source) : []
+
+fn _enough(g: gpu.Gpu, buffers: int) -> bool = gpu.fact(g, gpu.BACKEND)!=gpu.GLES||gpu.can_with(g, gpu.GLES_RESOURCES, buffers, 0)
+
+fn _run(g: gpu.Gpu, kernels: [u32], kernel: int, buffers: [int], numbers: [u32], threads: long) -> bool = gpu.run(g, int(kernels[kernel]), buffers, numbers, threads, 1)
+
+// ---- rubble
+
+struct Rubble {
+	kernels: [u32]
+	no_boxes: int // GLES wants a buffer of its own also where there are no boxes
+}
+
+// `source`: moveBodies, meet, settle. Nothing if the device refuses.
+fn rubble_of(g: gpu.Gpu, source: fn(int) -> ptr) -> Rubble? {
+	if !box_gpu.supported(g, 3, false)||!_enough(g, 4) { return none }
+	let names = ["SHATTER debris integrate", "SHATTER debris contact", "SHATTER debris apply"]
+	let kernels: [u32] = []
+	for k in 0..3 {
+		let made = gpu_kernels.make(g, 1, names[k], i => source(k))
+		if len(made)==0 {
+			gpu_kernels.destroy(g, kernels)
+			return none
+		}
+		push(kernels, made[0])
+	}
+	let none_there = gpu.create_buffer(g, gpu.STORAGE, 2*_BOX, 0, "")
+	if none_there==0 {
+		gpu_kernels.destroy(g, kernels)
+		return none
+	}
+	return Rubble { kernels, no_boxes: none_there }
+}
+
+fn close(g: gpu.Gpu, r: Rubble) {
+	gpu_kernels.destroy(g, r.kernels)
+	if r.no_boxes!=0 { gpu.destroy_buffer(g, r.no_boxes) }
+	r.no_boxes = 0
+}
+
+// `ticks` times rubble.tick. `boxes` may be 0 when there are none; `contacts` is memory for the work, 48 bytes for each body.
+fn fall(g: gpu.Gpu, r: Rubble, bodies, turns, boxes, contacts: int, rules: rubble.FallRules, ticks: int) -> bool {
+	if gpu.frame(g)==0||len(r.kernels)==0||!rubble.sound_rules(rules)||rules.bodies==0 { return false }
+	let n = long(rules.bodies)
+	let solid = rules.boxes
+	if !gpu.fits(g, bodies, n*_BODY)||!gpu.fits(g, turns, n*_TURN)||!gpu.fits(g, contacts, n*_CONTACT)||solid>0&&!gpu.fits(g, boxes, long(solid)*_BOX) { return false }
+	let numbers = _words([rules.gravity, rules.ground, rules.bounce, rules.friction, rules.still, rules.lifetime, rules.bodies, solid, rules.topple, 0, 0, 0])
+	let box = solid>0 ? boxes : r.no_boxes
+	for _ in 0..ticks {
+		if !_run(g, r.kernels, 0, [bodies, turns], numbers, n)||!_run(g, r.kernels, 1, [bodies, turns, box, contacts], numbers, n)||!_run(g, r.kernels, 2, [bodies, turns, contacts], numbers, n) { return false }
+	}
+	return true
+}
+
+fn _words(all: [int]) -> [u32] {
+	let out: [u32] = []
+	for v in all { push(out, long(v)&0xffffffff) }
+	return out
+}
+
+// ---- blasts and loads
+
+const _DAMAGE = 0
+const _BEGIN = 1
+const _LAYER = 2
+const _DOWN = 3
+const _SHARE = 4
+const _BELOW = 5
+const _BEND = 6
+const LOAD_KERNELS = 7
+
+// `source`: damage, begin, nextLayer, passDown, shareDown, findBelow, bending. Empty if the device refuses.
+fn make_loads(g: gpu.Gpu, source: fn(int) -> ptr) -> [u32] = _make(g, LOAD_KERNELS, 4, "SHATTER destruction load", source)
+
+// What each blast does to each chunk, summed: bearing.hits. `hits`: a word for each chunk.
+fn blasts(g: gpu.Gpu, kernels: [u32], chunks, asked, hits, many, count: int) -> bool {
+	if !box_gpu.ready(g, kernels)||many<=0||many>4*bearing.MOST_CHUNKS||count<0||count>64 { return false }
+	if !box_gpu.fit(g, [chunks, asked, hits], [long(many)*4*bearing.CHUNK, long(max(count, 1))*4*bearing.BLAST, long(many)*4]) { return false }
+	return _run(g, kernels, _DAMAGE, [chunks, asked, hits], [many, count, 0, 0], many)
+}
+
+struct LoadBuffers {
+	masses: int // for each chunk its mass, and 1<<31 if it stands
+	graph: int // starts and one more, neighbours, then with `low` the lowest height of each chunk
+	level, parent, load: int
+	counter: int // one word: whether the search went on
+}
+
+// bearing.loads, at most `deep` layers from the ground; the number of chunks is always enough. `shared`: weight goes to all supports. `low`: only what is not higher supports.
+fn loads(g: gpu.Gpu, kernels: [u32], b: LoadBuffers, many, neighbours, deep: int, shared, low: bool) -> bool {
+	if !box_gpu.ready(g, kernels)||many<=0||many>bearing.MOST_CHUNKS||neighbours<0||deep<0||deep>many { return false }
+	let n = 4*long(many)
+	if !box_gpu.fit(g, [b.masses, b.graph, b.level, b.parent, b.load, b.counter], [n, n+4+4*long(neighbours)+(low ? n : 0), n, n, n, 4]) { return false }
+	let p: [u32] = [many, low ? 1 : 0, 0, many+1]
+	if !_run(g, kernels, _BEGIN, [b.masses, b.level, b.parent, b.load], p, many) { return false }
+	for level in 0..deep {
+		p[2] = level
+		if !_run(g, kernels, _LAYER, [b.graph, b.level, b.parent, b.counter], p, many) { return false }
+	}
+	if low&&!_run(g, kernels, _BELOW, [b.graph, b.level, b.parent], p, many) { return false }
+	for k in 0..deep {
+		p[2] = deep-k
+		if !(shared ? _run(g, kernels, _SHARE, [b.graph, b.level, b.load], p, many) : _run(g, kernels, _DOWN, [b.level, b.parent, b.load], p, many)) { return false }
+	}
+	return true
+}
+
+// bearing.bending after `loads` with `low`. `graph` goes on with the boxes of the chunks, six words each.
+fn bending(g: gpu.Gpu, kernels: [u32], graph, level, load, bend, many, neighbours: int) -> bool {
+	if !box_gpu.ready(g, kernels)||many<=0||many>bearing.MOST_CHUNKS||neighbours<0 { return false }
+	let n = 4*long(many)
+	if !box_gpu.fit(g, [graph, level, load, bend], [8*n+4+4*long(neighbours), n, n, n]) { return false }
+	return _run(g, kernels, _BEND, [graph, level, load, bend], [many, 1, 0, many+1], many)
+}
+
+// ---- pieces of a chunk
+
+// `source`: label, measure. Empty if the device refuses.
+fn make_split(g: gpu.Gpu, source: fn(int) -> ptr) -> [u32] = _make(g, 2, 3, "SHATTER split", source)
+
+// splinters.split. `at`: the sites, four numbers each; `labels`: a word for each sample. `cells` has to begin as blank_cells, `contacts` with zeros.
+fn split(g: gpu.Gpu, kernels: [u32], at, labels, cells, contacts, grid: int, weights, sites: [int]) -> bool {
+	if !box_gpu.ready(g, kernels)||!splinters.sound(grid, weights, sites) { return false }
+	let many = len(sites)/4
+	let samples = long(grid)*grid*grid
+	if !box_gpu.fit(g, [at, labels, cells, contacts], [16*long(many), 4*samples, 4*long(many)*splinters.CELL, 4*long(many)*many]) { return false }
+	let numbers = _words([grid, many, 0, 0, weights[0], weights[1], weights[2], 0])
+	return _run(g, kernels, 0, [at, labels], numbers, samples)&&_run(g, kernels, 1, [labels, cells, contacts], numbers, samples)
+}
+
+fn blank_cells(many: int) -> [u32] {
+	let out: [u32] = []
+	for _ in 0..many {
+		for v in [0, 0xffffffff, 0xffffffff, 0xffffffff, 0, 0, 0, 0] { push(out, long(v)) }
+	}
+	return out
+}

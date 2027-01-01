@@ -1,0 +1,781 @@
+// Bricks of distances around cameras: which ones a field of LumaWeave needs, which it has, and which a change of the world makes old.
+// Bricks have `cells` samples a side; each level has cells twice as large. A brick that is not there is unknown, never empty.
+// The kernels that fill and read the bricks are engine/compute/shaders/field_*.fdg. The owner of the graphics card calls this from one thread.
+use distance_volume as volume
+use geometry/space
+use math
+
+struct Grid {
+	world, region: long
+	origin: space.Vec
+	voxel: f64 // metres of a cell of level 0
+	cells: int // 4 to 32
+	levels: int // 1 to 16
+}
+
+fn valid(g: Grid) -> bool = volume.finite(g.voxel)&&g.voxel>0.0&&g.cells>=4&&g.cells<=32&&g.levels>0&&g.levels<=16&&space.valid(g.origin)
+
+fn span(g: Grid, level: int) -> f64 = g.voxel*f64(1<<level)*f64(g.cells)
+
+value struct Cell {
+	level, x, y, z: int
+}
+
+const REACH = 500000 // bricks from the origin, each way
+
+fn valid_cell(c: Cell) -> bool = c.level>=0&&c.level<16&&abs(c.x)<=REACH&&abs(c.y)<=REACH&&abs(c.z)<=REACH
+
+// One number for a brick of a grid.
+fn key(c: Cell) -> long = long(c.level)<<60|long(c.z+REACH)<<40|long(c.y+REACH)<<20|c.x+REACH
+
+fn cell_of(key: long) -> Cell = Cell { level: int(key>>60&15), x: int(key&0xFFFFF)-REACH, y: int(key>>20&0xFFFFF)-REACH, z: int(key>>40&0xFFFFF)-REACH }
+
+fn cell_at(g: Grid, p: space.Vec, level: int) -> Cell? {
+	if !valid(g)||level<0||level>=g.levels||!space.valid(p) { return none }
+	let q = (p-g.origin)*(1.0/span(g, level))
+	if !(abs(q.x)<f64(REACH)&&abs(q.y)<f64(REACH)&&abs(q.z)<f64(REACH)) { return none }
+	return Cell { level: level, x: int(floor(q.x)), y: int(floor(q.y)), z: int(floor(q.z)) }
+}
+
+fn box_of(g: Grid, c: Cell) -> space.Box {
+	let s = span(g, c.level)
+	let low = g.origin+space.vec(f64(c.x), f64(c.y), f64(c.z))*s
+	return space.Box { low: low, high: low+space.vec(s, s, s) }
+}
+
+// Where the card has a brick and from which revision of the world it is.
+value struct Page {
+	slot: int // -1: nothing is there
+	life: long // of the slot
+	revision: long
+	signed: bool
+	scale, error: f32
+}
+
+fn empty() -> Page = Page { slot: -1, life: 0, revision: 0, signed: false, scale: 0.0, error: 0.0 }
+
+// Cubes of bricks around a camera, one for each level.
+struct Window {
+	grid: Grid
+	side: int
+	first: [Cell]
+	pages: [Page]
+}
+
+fn window(g: Grid, eye: space.Vec, side: int, most: int) -> Window? {
+	if !valid(g)||side<2||side>64||side*side*side>most/g.levels { return none }
+	let first: [Cell] = []
+	for level in 0..g.levels {
+		let c = cell_at(g, eye, level)?
+		let low = Cell { level: level, x: c.x-side/2, y: c.y-side/2, z: c.z-side/2 }
+		if !valid_cell(low)||!valid_cell(Cell { level: level, x: low.x+side, y: low.y+side, z: low.z+side }) { return none }
+		push(first, low)
+	}
+	return Window { grid: g, side: side, first: first, pages: array(side*side*side*g.levels, empty()) }
+}
+
+// The place of a brick in `pages`, or -1.
+fn place(w: Window, c: Cell) -> int {
+	if c.level<0||c.level>=len(w.first) { return -1 }
+	let o = w.first[c.level]
+	let x = c.x-o.x
+	let y = c.y-o.y
+	let z = c.z-o.z
+	if x<0||y<0||z<0||x>=w.side||y>=w.side||z>=w.side { return -1 }
+	return ((c.level*w.side+z)*w.side+y)*w.side+x
+}
+
+fn cell_in(w: Window, place: int) -> Cell {
+	let n = w.side
+	let o = w.first[place/(n*n*n)]
+	return Cell { level: o.level, x: o.x+place%n, y: o.y+place/n%n, z: o.z+place/(n*n)%n }
+}
+
+fn _same(a, b: Grid) -> bool {
+	return a.world==b.world&&a.region==b.region&&a.voxel==b.voxel&&a.cells==b.cells&&a.origin.x==b.origin.x&&a.origin.y==b.origin.y&&a.origin.z==b.origin.z
+}
+
+// The window around a camera that has moved, with the pages that both have. What has changed in the world must be taken out before.
+fn scrolled(w: Window, g: Grid, eye: space.Vec, most: int) -> Window? {
+	let out = window(g, eye, w.side, most)?
+	if _same(w.grid, g) {
+		for i in 0..len(w.pages) {
+			if w.pages[i].slot<0 { continue }
+			let at = place(out, cell_in(w, i))
+			if at>=0 { out.pages[at] = w.pages[i] }
+		}
+	}
+	return out
+}
+
+fn publish(w: Window, c: Cell, p: Page) -> bool {
+	let at = place(w, c)
+	if at<0||p.slot<0||p.life==0||p.revision==0||!(p.scale>0.0)||!(p.error>=0.0)||!volume.finite(f64(p.scale))||!volume.finite(f64(p.error)) { return false }
+	w.pages[at] = p
+	return true
+}
+
+// Changes of the world that the field does not know yet.
+struct Changes {
+	world, region: long
+	boxes: [space.Box]
+	all: bool // something changed and nobody knows where
+	most: int
+	revision: long
+}
+
+fn changes(world, region: long, most: int) -> Changes = Changes { world: world, region: region, boxes: [], all: false, most: most, revision: 1 }
+
+fn mark_all(c: Changes) {
+	c.revision += 1
+	c.all = true
+	c.boxes = []
+}
+
+// Something in this box is not as it was.
+fn mark(c: Changes, box: space.Box?) {
+	c.revision += 1
+	if c.all { return }
+	if let b = box {
+		if space.valid_box(b)&&len(c.boxes)<c.most {
+			push(c.boxes, b)
+			return
+		}
+	}
+	mark_all(c)
+}
+
+// Only for distances that are limited to `reach` metres: a brick farther away than that has not changed.
+fn affects(c: Changes, g: Grid, cell: Cell, reach: f64) -> bool {
+	if g.world!=c.world||g.region!=c.region { return false }
+	if c.all||!valid(g)||cell.level>=g.levels||!volume.finite(reach)||reach<0.0 { return true }
+	let margin = span(g, cell.level)/f64(g.cells)+reach // with the samples around a brick
+	let far = space.vec(margin, margin, margin)
+	let b = box_of(g, cell)
+	let wide = space.Box { low: b.low-far, high: b.high+far }
+	for box in c.boxes {
+		if box.low.x<=wide.high.x&&box.high.x>=wide.low.x&&box.low.y<=wide.high.y&&box.high.y>=wide.low.y&&box.low.z<=wide.high.z&&box.high.z>=wide.low.z { return true }
+	}
+	return false
+}
+
+// Takes the pages out that are old; how many.
+fn forget(w: Window, c: Changes, reach: f64) -> int {
+	var count = 0
+	for i in 0..len(w.pages) {
+		if w.pages[i].slot>=0&&affects(c, w.grid, cell_in(w, i), reach) {
+			w.pages[i] = empty()
+			count++
+		}
+	}
+	return count
+}
+
+// After all who read the changes have seen this revision.
+fn acknowledge(c: Changes, revision: long) -> bool {
+	if revision!=c.revision { return false }
+	c.boxes = []
+	c.all = false
+	return true
+}
+
+// The newest change that a brick has to have in it. A brick that is not followed gets the newest of all.
+struct Revisions {
+	of: {long: long}
+	most: int
+	newest: long
+}
+
+fn revisions(most: int) -> Revisions = Revisions { of: {}, most: most, newest: 1 }
+
+fn revision(r: Revisions, c: Cell) -> long = get(r.of, key(c), r.newest)
+
+fn follow(r: Revisions, c: Cell) -> bool {
+	if !has(r.of, key(c)) {
+		if len(r.of)>=r.most { return false }
+		r.of[key(c)] = r.newest
+	}
+	return true
+}
+
+// Once for the changes since the last time, before `acknowledge`. If some of them were not seen, `complete` is false.
+fn apply(r: Revisions, c: Changes, g: Grid, reach: f64, complete: bool) -> bool {
+	if c.revision<r.newest { return false }
+	if c.revision==r.newest { return true }
+	if !complete||!valid(g)||!volume.finite(reach)||reach<=0.0 { r.of = {} }
+	for k in keys(r.of) {
+		if affects(c, g, cell_of(k), reach) { r.of[k] = c.revision }
+	}
+	r.newest = c.revision
+	return true
+}
+
+// Something with a surface as the world has it at the end of a tick, or a cluster of a model that is drawn.
+struct Body {
+	id, life, change: long
+	box: space.Box
+	error: f64 // of a surface with fewer triangles
+	moves: bool
+}
+
+struct Bodies {
+	of: {long: Body}
+	tick: long
+}
+
+fn bodies() -> Bodies = Bodies { of: {}, tick: 0 }
+
+fn _same_box(a, b: space.Box) -> bool = a.low.x==b.low.x&&a.low.y==b.low.y&&a.low.z==b.low.z&&a.high.x==b.high.x&&a.high.y==b.high.y&&a.high.z==b.high.z
+
+// All bodies of a later tick; marks what came, went or changed. False, and nothing happens, if something is not valid or goes back in time.
+fn tick(b: Bodies, now: [Body], at: long, c: Changes, most: int) -> bool {
+	if at<=b.tick||len(now)>most { return false }
+	let next: {long: Body} = {}
+	for e in now {
+		if e.life==0||e.change==0||!space.valid_box(e.box)||!volume.finite(e.error)||e.error<0.0||has(next, e.id) { return false }
+		if has(b.of, e.id) {
+			let old = b.of[e.id]
+			if e.life<old.life||e.life==old.life&&e.change<old.change { return false }
+		}
+		next[e.id] = e
+	}
+	for id in keys(b.of) {
+		if !has(next, id) { mark(c, b.of[id].box) }
+	}
+	for e in now {
+		if has(b.of, e.id) {
+			let old = b.of[e.id]
+			if old.life==e.life&&old.change==e.change&&old.error==e.error&&old.moves==e.moves&&_same_box(old.box, e.box) { continue }
+			mark(c, old.box)
+		}
+		mark(c, e.box)
+	}
+	b.of = next
+	b.tick = at
+	return true
+}
+
+fn _same_edit(a, b: volume.Edit) -> bool {
+	return a.life==b.life&&a.change==b.change&&a.shape==b.shape&&a.how==b.how&&a.radius==b.radius&&a.error==b.error&&a.a.x==b.a.x&&a.a.y==b.a.y&&a.a.z==b.a.z&&a.b.x==b.b.x&&a.b.y==b.b.y&&a.b.z==b.b.z
+}
+
+// Marks what differs between two ticks of the cuts of the ground. Another order, or a body of which only the common part stays, can change
+// everything. False, and nothing happens, if `now` is not valid.
+fn edits(old: volume.Edits?, now: volume.Edits, c: Changes, most: int) -> bool {
+	if !now.whole||len(now.list)>most||now.world!=c.world||now.region!=c.region { return false }
+	let at: {long: int} = {}
+	var local = true
+	for i in 0..len(now.list) {
+		let e = now.list[i]
+		if !volume._usable(e)||has(at, e.id) { return false }
+		at[e.id] = i
+		if e.how==volume.How.Common { local = false }
+	}
+	let before: [volume.Edit] = []
+	if let o = old {
+		if now.world!=o.world||now.region!=o.region||now.tick<=o.tick { return false }
+		for e in o.list { push(before, e) }
+	} else { local = false }
+	var last = -1
+	for e in before {
+		if e.how==volume.How.Common { local = false }
+		if has(at, e.id) {
+			let i = at[e.id]
+			let n = now.list[i]
+			if n.life<e.life||n.life==e.life&&(n.change<e.change||n.change==e.change&&!_same_edit(n, e)) { return false }
+			if i<last { local = false }
+			last = i
+		}
+	}
+	if !local {
+		mark_all(c)
+		return true
+	}
+	let was: {long: volume.Edit} = {}
+	for e in before {
+		was[e.id] = e
+		if !has(at, e.id) { mark(c, volume.bounds(e)) }
+	}
+	for e in now.list {
+		if has(was, e.id) {
+			let o = was[e.id]
+			if _same_edit(o, e) { continue }
+			mark(c, volume.bounds(o))
+		}
+		mark(c, volume.bounds(e))
+	}
+	return true
+}
+
+value struct Wish {
+	cell: Cell
+	far: long // smaller is more urgent
+}
+
+// The bricks that are missing, near ones first: at most `most` of them. `waits` is true for those that are being made.
+fn missing(w: Window, eye: space.Vec, most: int, waits: fn(Cell) -> bool) -> [Cell] {
+	let all: [Wish] = []
+	for level in 0..len(w.first) {
+		if let c = cell_at(w.grid, eye, level) {
+			let n = w.side*w.side*w.side
+			for i in level*n..(level+1)*n {
+				if w.pages[i].slot>=0 { continue }
+				let k = cell_in(w, i)
+				let x = long(k.x-c.x)
+				let y = long(k.y-c.y)
+				let z = long(k.z-c.z)
+				push(all, Wish { cell: k, far: ((x*x+y*y+z*z+long(level)*4)<<24)+i })
+			}
+		}
+	}
+	sort_by(all, e => e.far)
+	let out: [Cell] = []
+	for e in all {
+		if len(out)>=most { break }
+		if !waits(e.cell) { push(out, e.cell) }
+	}
+	return out
+}
+
+// What to do when the camera has moved and the pages go to a new copy of the window.
+struct Plan {
+	kept: [int] // places of `to` whose page is taken from `from`
+	wanted: [Cell]
+	free: [int] // slots without a page that is kept
+}
+
+// `from` has only pages that the card has finished. `revision_of` and `signed` say how a brick has to be now.
+fn plan(from, to: Window, eye: space.Vec, slots, most_kept, most_wanted: int, revision_of: fn(Cell) -> long, signed: fn(Cell) -> bool) -> Plan? {
+	if slots<1||!_same(from.grid, to.grid) { return none }
+	let used: [bool] = array(slots, false)
+	let keep: {long: bool} = {}
+	let out = Plan { kept: [], wanted: [], free: [] }
+	for i in 0..len(to.pages) {
+		if to.pages[i].slot>=0 { return none }
+		let c = cell_in(to, i)
+		let at = place(from, c)
+		if at<0||len(out.kept)>=most_kept { continue }
+		let p = from.pages[at]
+		if p.slot<0||p.slot>=slots||used[p.slot]||p.revision!=revision_of(c)||p.signed!=signed(c) { continue }
+		used[p.slot] = true
+		keep[key(c)] = true
+		push(out.kept, i)
+	}
+	for i in 0..slots {
+		if !used[i] { push(out.free, i) }
+	}
+	out.wanted = missing(to, eye, min(most_wanted, len(out.free)), c => has(keep, key(c)))
+	return out
+}
+
+enum State { Free, Waits, Here, Leaves }
+
+// The slots of the card. `life` counts who had a slot, so that a late answer for the one before is not taken for the one now.
+struct Slot {
+	state: State
+	key, life, revision, frame, fence: long
+	unsure: bool // the card uses it until nobody knows when
+}
+
+value struct Token {
+	slot: int
+	life: long
+}
+
+fn slots(count: int) -> [Slot] = map(range(0, count), i => Slot { state: State.Free, key: 0, life: 0, revision: 0, frame: 0, fence: 0, unsure: false })
+
+fn _is(s: [Slot], t: Token, state: State) -> bool = t.slot>=0&&t.slot<len(s)&&t.life!=0&&s[t.slot].life==t.life&&s[t.slot].state==state
+
+fn reserve(s: [Slot], c: Cell, revision, frame: long) -> Token? {
+	if revision==0||frame==0 { return none }
+	var free = -1
+	for i in 0..len(s) {
+		if s[i].state==State.Free { if free<0 { free = i } } else if s[i].key==key(c) { return none }
+	}
+	if free<0 { return none }
+	let e = s[free]
+	e.state = State.Waits
+	e.key = key(c)
+	e.life += 1
+	e.revision = revision
+	e.frame = frame
+	return Token { slot: free, life: e.life }
+}
+
+// Only when the card has finished the brick.
+fn confirm(s: [Slot], t: Token, revision: long) -> bool {
+	if !_is(s, t, State.Waits)||s[t.slot].revision!=revision { return false }
+	s[t.slot].state = State.Here
+	return true
+}
+
+// A frame uses it; a fence of 0 is one that nobody knows.
+fn touch(s: [Slot], t: Token, frame, fence: long) -> bool {
+	if !_is(s, t, State.Here) { return false }
+	let e = s[t.slot]
+	e.frame = max(e.frame, frame)
+	e.fence = max(e.fence, fence)
+	e.unsure = e.unsure||fence==0
+	return true
+}
+
+fn _done(e: Slot, completed: long) -> bool = !e.unsure&&e.fence<=completed
+
+// The brick that was used last the longest time ago.
+fn oldest(s: [Slot], completed: long) -> Token? {
+	var best = -1
+	for i in 0..len(s) {
+		if s[i].state==State.Here&&_done(s[i], completed)&&(best<0||s[i].frame<s[best].frame) { best = i }
+	}
+	if best<0 { return none }
+	return Token { slot: best, life: s[best].life }
+}
+
+// No new frame may read it when this is called; `fence` is the last one that does.
+fn retire(s: [Slot], t: Token, fence: long) -> bool {
+	if !_is(s, t, State.Here)&&!_is(s, t, State.Waits) { return false }
+	let e = s[t.slot]
+	e.state = State.Leaves
+	e.fence = max(e.fence, fence)
+	e.unsure = e.unsure||fence==0
+	return true
+}
+
+fn collect(s: [Slot], completed: long) {
+	for e in s {
+		if e.state==State.Leaves&&_done(e, completed) {
+			e.state = State.Free
+			e.fence = 0
+		}
+	}
+}
+
+// The card has nothing to do.
+fn idle(s: [Slot]) {
+	for e in s {
+		e.unsure = false
+		e.fence = 0
+	}
+	collect(s, 0)
+}
+
+enum Step { Free, Written, Sent, Ready, Lost }
+
+// Work for the card that makes a brick, limited in memory for all and in cost for a frame.
+struct Job {
+	step: Step
+	key, life, revision, bytes, fence: long
+	good: bool
+}
+
+struct Jobs {
+	list: [Job]
+	bytes, most_bytes, left, frame: long
+}
+
+fn jobs(count: int, most_bytes: long) -> Jobs {
+	return Jobs { list: map(range(0, count), i => Job { step: Step.Free, key: 0, life: 0, revision: 0, bytes: 0, fence: 0, good: false }), bytes: 0, most_bytes: most_bytes, left: 0, frame: 0 }
+}
+
+fn begin(j: Jobs, frame, work: long) -> bool {
+	if frame<=j.frame { return false }
+	j.frame = frame
+	j.left = work
+	return true
+}
+
+fn admit(j: Jobs, c: Cell, revision, bytes, work: long) -> Token? {
+	if j.frame==0||revision==0||bytes<=0||work<=0||work>j.left||bytes>j.most_bytes-j.bytes { return none }
+	var free = -1
+	for i in 0..len(j.list) {
+		if j.list[i].step==Step.Free { if free<0 { free = i } } else if j.list[i].key==key(c) { return none }
+	}
+	if free<0 { return none }
+	let e = j.list[free]
+	e.step = Step.Written
+	e.key = key(c)
+	e.life += 1
+	e.revision = revision
+	e.bytes = bytes
+	e.good = false
+	j.bytes += bytes
+	j.left -= work
+	return Token { slot: free, life: e.life }
+}
+
+fn _job(j: Jobs, t: Token, step: Step) -> bool = t.slot>=0&&t.slot<len(j.list)&&t.life!=0&&j.list[t.slot].life==t.life&&j.list[t.slot].step==step
+
+// Also after a failure, as a part may have been sent. Without a fence nobody knows when the card is done: only `idle_jobs` ends it.
+fn sent(j: Jobs, t: Token, fence: long, good: bool) -> bool {
+	if !_job(j, t, Step.Written) { return false }
+	let e = j.list[t.slot]
+	e.fence = fence
+	e.good = good
+	e.step = fence!=0 ? Step.Sent : Step.Lost
+	return true
+}
+
+fn poll(j: Jobs, completed: long) {
+	for e in j.list {
+		if e.step==Step.Sent&&e.fence<=completed { e.step = Step.Ready }
+	}
+}
+
+fn publishable(j: Jobs, t: Token, revision: long) -> bool = _job(j, t, Step.Ready)&&j.list[t.slot].good&&j.list[t.slot].revision==revision
+
+// After its buffers are released.
+fn finish(j: Jobs, t: Token) -> bool {
+	if !_job(j, t, Step.Ready) { return false }
+	let e = j.list[t.slot]
+	j.bytes -= e.bytes
+	e.step = Step.Free
+	return true
+}
+
+fn idle_jobs(j: Jobs) {
+	for e in j.list {
+		if e.step!=Step.Free {
+			e.good = false
+			e.step = Step.Ready
+		}
+	}
+}
+
+// Distances without a sign in 16 bits, two in a word, as the kernels of field_words.fdg read them; `reach` is the largest.
+fn encode(from: [f32], reach: f32) -> [u32]? {
+	if !(reach>0.0)||!volume.finite(f64(reach)) { return none }
+	let out: [u32] = array((len(from)+1)/2, 0)
+	for i in 0..len(from) {
+		let d = from[i]
+		if !(d>=0.0)||!volume.finite(f64(d)) { return none }
+		out[i/2] = out[i/2]|long(floor(min(f64(d)/f64(reach), 1.0)*65535.0))<<i%2*16
+	}
+	return out
+}
+
+fn decode(words: [u32], i: int, reach: f32) -> f64 = f64(words[i/2]>>i%2*16&0xFFFF)*f64(reach)/65535.0
+
+// Distances with a sign, `step` a number, in 16 bits. None if one does not fit: a part that is cut off would be nearer than it is.
+fn encode_signed(from: [f32], step: f32) -> [u32]? {
+	if !(step>0.0)||!volume.finite(f64(step)) { return none }
+	let out: [u32] = array((len(from)+1)/2, 0)
+	for i in 0..len(from) {
+		let d = f64(from[i])/f64(step)
+		if !(abs(d)<=32767.0) { return none }
+		let near: f64 = d<0.0 ? 0.0-f64(floor(0.5-d)) : f64(floor(d+0.5))
+		out[i/2] = out[i/2]|(long(near)&0xFFFF)<<i%2*16
+	}
+	return out
+}
+
+fn decode_signed(words: [u32], i: int, step: f32) -> f32 {
+	let v = int(words[i/2]>>i%2*16&0xFFFF)
+	return f32(v>=32768 ? v-65536 : v)*step
+}
+
+// Where a kernel finds the slot of a brick: 8 numbers for each entry (x, y, z, level, slot+1, 0, 0, 0). The place comes from `_hash`, or
+// is one of the next 31.
+struct Table {
+	rows: [int]
+	count: int
+}
+
+const _PROBES = 32
+
+fn table(entries: int) -> Table? {
+	if entries<2||entries>1<<24||entries&entries-1!=0 { return none }
+	return Table { rows: array(entries*8, 0), count: 0 }
+}
+
+fn _hash(c: Cell) -> long {
+	let low = 0xFFFFFFFF
+	var h = (long(c.x)*73856093^long(c.y)*19349663^long(c.z)*83492791^long(c.level)*2654435761)&low
+	h = h^h>>16
+	h = h*0x7feb352d&low
+	return h^h>>15
+}
+
+// The entry of a brick, or -1-(the free one for it); none if the table is too full there.
+fn _entry(t: Table, c: Cell) -> int? {
+	let size = len(t.rows)/8
+	let from = int(_hash(c)&size-1)
+	for i in 0..min(_PROBES, size) {
+		let e = from+i&size-1
+		if t.rows[e*8+4]==0 { return -1-e }
+		if t.rows[e*8]==c.x&&t.rows[e*8+1]==c.y&&t.rows[e*8+2]==c.z&&t.rows[e*8+3]==c.level { return e }
+	}
+	return none
+}
+
+fn enter(t: Table, c: Cell, slot: int) -> bool {
+	if !valid_cell(c)||slot<0 { return false }
+	if let e = _entry(t, c) {
+		if e>=0 { return t.rows[e*8+4]==slot+1 }
+		if t.count>=len(t.rows)/16 { return false }
+		let row = [c.x, c.y, c.z, c.level, slot+1]
+		for i in 0..5 { t.rows[(-1-e)*8+i] = row[i] }
+		t.count++
+		return true
+	}
+	return false
+}
+
+fn look_up(t: Table, c: Cell) -> int? {
+	let e = _entry(t, c)?
+	if e<0 { return none }
+	return t.rows[e*8+4]-1
+}
+
+value struct Sample {
+	mixed: f64
+	safe: f64 // the surface is at least so far away
+}
+
+// A distance between the eight samples around a point. `at` gives a sample by its cell, counted from the origin of the grid; the samples
+// are in the middle of the cells. None if one of them is not known.
+fn sample(g: Grid, p: space.Vec, level: int, error: f64, at: fn(Cell) -> f64?) -> Sample? {
+	if !valid(g)||level<0||level>=g.levels||!space.valid(p)||!volume.finite(error)||error<0.0 { return none }
+	let v = g.voxel*f64(1<<level)
+	let q = (p-g.origin)*(1.0/v)-space.vec(0.5, 0.5, 0.5)
+	let base = space.vec(floor(q.x), floor(q.y), floor(q.z))
+	let f = q-base
+	if !(abs(q.x)<1e9&&abs(q.y)<1e9&&abs(q.z)<1e9) { return none }
+	var out = Sample { mixed: 0.0, safe: 0.0 }
+	for i in 0..8 {
+		let x = i&1
+		let y = i>>1&1
+		let z = i>>2
+		let d = at(Cell { level: level, x: int(base.x)+x, y: int(base.y)+y, z: int(base.z)+z })?
+		out.mixed += d*(x==1 ? f.x : 1.0-f.x)*(y==1 ? f.y : 1.0-f.y)*(z==1 ? f.z : 1.0-f.z)
+		let to = space.vec(f64(x), f64(y), f64(z))-f
+		out.safe = max(out.safe, abs(d)-v*math.sqrt(space.dot(to, to))-error)
+	}
+	return out
+}
+
+fn _grid() -> Grid = Grid { world: 1, region: 7, origin: space.vec(0.5, 0.0, 0.0), voxel: 0.25, cells: 8, levels: 3 }
+
+fn _page(slot: int, revision: long) -> Page = Page { slot: slot, life: 1, revision: revision, signed: false, scale: 1.0, error: 0.0 }
+
+test "keys and places" {
+	for c in [Cell { level: 0, x: 0, y: 0, z: 0 }, Cell { level: 15, x: -REACH, y: REACH, z: -1 }, Cell { level: 7, x: 5, y: -6, z: 7 }] {
+		let b = cell_of(key(c))
+		assert b.level==c.level&&b.x==c.x&&b.y==c.y&&b.z==c.z
+	}
+	if let w = window(_grid(), space.vec(0.6, 0.1, -0.1), 4, 1000) {
+		assert len(w.pages)==192
+		for i in 0..192 { assert place(w, cell_in(w, i))==i }
+		assert w.first[0].x==-2&&w.first[0].z==-3
+		assert place(w, Cell { level: 0, x: 2, y: 0, z: 0 })==-1
+	} else { assert false }
+	if let _ = window(_grid(), space.vec(0.6, 0.1, -0.1), 8, 1000) { assert false }
+}
+
+test "a camera moves and the world changes" {
+	let g = _grid()
+	if let w = window(g, space.vec(0.6, 0.1, 0.1), 4, 1000) {
+		for i in 0..len(w.pages) { assert publish(w, cell_in(w, i), _page(i, 1)) }
+		let c = changes(1, 7, 4)
+		mark(c, space.Box { low: space.vec(0.6, 0.1, 0.1), high: space.vec(0.7, 0.2, 0.2) })
+		let r = revisions(100)
+		let here = Cell { level: 0, x: 0, y: 0, z: 0 }
+		let there = Cell { level: 0, x: -2, y: -2, z: -2 }
+		assert follow(r, here)&&follow(r, there)
+		assert apply(r, c, g, 0.5, true)
+		assert revision(r, here)==2&&revision(r, there)==1&&revision(r, Cell { level: 0, x: 1, y: 1, z: 1 })==2
+		assert forget(w, c, 0.5)==24 // two bricks each way on each level
+		assert w.pages[place(w, here)].slot==-1&&w.pages[place(w, there)].slot>=0
+		assert !acknowledge(c, 1)&&acknowledge(c, 2)&&!affects(c, g, here, 0.5)
+		if let next = scrolled(w, g, space.vec(2.6, 0.1, 0.1), 1000) {
+			let p = Cell { level: 0, x: 1, y: 1, z: 1 }
+			assert next.pages[place(next, p)].slot==place(w, p)&&next.first[0].x==-1
+		} else { assert false }
+		if let next = window(g, space.vec(2.6, 0.1, 0.1), 4, 1000) {
+			let eye = space.vec(2.6, 0.1, 0.1)
+			if let p = plan(w, next, eye, 200, 1000, 20, c => 1, c => false) {
+				assert len(p.kept)+len(p.free)==200&&len(p.wanted)==20
+				let first = p.wanted[0]
+				assert first.level==0&&first.y==0
+			} else { assert false }
+		} else { assert false }
+	} else { assert false }
+}
+
+test "bodies and cuts" {
+	let c = changes(1, 7, 100)
+	let b = bodies()
+	let box = space.Box { low: space.vec(0.0, 0.0, 0.0), high: space.vec(1.0, 1.0, 1.0) }
+	let one = Body { id: 5, life: 1, change: 1, box: box, error: 0.0, moves: false }
+	assert tick(b, [one], 1, c, 10)&&len(c.boxes)==1
+	assert tick(b, [one], 2, c, 10)&&len(c.boxes)==1
+	assert !tick(b, [one, one], 3, c, 10)
+	assert tick(b, [Body { id: 5, life: 1, change: 2, box: box, error: 0.0, moves: false }], 3, c, 10)&&len(c.boxes)==3
+	assert !tick(b, [one], 4, c, 10)
+	assert tick(b, [], 5, c, 10)&&len(c.boxes)==4
+	let s = volume.Edits { world: 1, region: 7, tick: 1, whole: true, list: [] }
+	let way = [space.vec(0.0, 0.0, 0.0), space.vec(5.0, 0.0, 0.0), space.vec(5.0, 5.0, 0.0)]
+	assert volume.tunnel(s, way, 1.0, 0.0, 1, 1, 1, 10)
+	let d = changes(1, 7, 100)
+	assert edits(none, s, d, 10)&&d.all
+	assert acknowledge(d, d.revision)
+	let t = volume.Edits { world: 1, region: 7, tick: 2, whole: true, list: copy(s.list) }
+	assert volume.room(t, space.vec(9.0, 9.0, 9.0), space.vec(1.0, 1.0, 1.0), 0.0, 9, 1, 1, 10)
+	assert edits(s, t, d, 10)&&!d.all&&len(d.boxes)==1&&d.boxes[0].low.x==8.0
+	assert !edits(t, s, d, 10)
+	let u = volume.Edits { world: 1, region: 7, tick: 3, whole: true, list: [t.list[1], t.list[0], t.list[2]] }
+	assert edits(t, u, d, 10)&&d.all // another order
+}
+
+test "slots and work of the card" {
+	let s = slots(2)
+	let a = Cell { level: 0, x: 1, y: 1, z: 1 }
+	let b = Cell { level: 0, x: 2, y: 1, z: 1 }
+	let ta = reserve(s, a, 3, 1)??Token { slot: -1, life: 0 }
+	let tb = reserve(s, b, 3, 2)??Token { slot: -1, life: 0 }
+	if let _ = reserve(s, a, 4, 2) { assert false }
+	assert !confirm(s, ta, 2)&&confirm(s, ta, 3)&&confirm(s, tb, 3)
+	assert touch(s, ta, 5, 10)&&touch(s, tb, 6, 9)
+	if let _ = oldest(s, 8) { assert false }
+	assert (oldest(s, 10)??tb).slot==ta.slot
+	assert retire(s, ta, 12)
+	collect(s, 11)
+	assert s[ta.slot].state==State.Leaves
+	collect(s, 12)
+	assert s[ta.slot].state==State.Free&&!touch(s, ta, 7, 13)
+	let j = jobs(2, 100)
+	assert begin(j, 1, 10)&&!begin(j, 1, 10)
+	let t = admit(j, a, 3, 60, 5)??Token { slot: -1, life: 0 }
+	if let _ = admit(j, b, 3, 60, 5) { assert false }
+	assert sent(j, t, 4, true)&&!publishable(j, t, 3)
+	poll(j, 4)
+	assert publishable(j, t, 3)&&!publishable(j, t, 2)&&finish(j, t)&&j.bytes==0&&!finish(j, t)
+}
+
+test "words and the table for the kernels" {
+	if let w = encode([0.0, 1.0, 5.0], 2.0) {
+		assert w[0]==32767<<16&&w[1]==65535
+		assert decode(w, 2, 2.0)==2.0
+	} else { assert false }
+	if let _ = encode([-1.0], 2.0) { assert false }
+	if let t = table(64) {
+		for i in 0..32 { assert enter(t, Cell { level: i%3, x: i-9, y: i*i, z: -i }, i) }
+		assert !enter(t, Cell { level: 0, x: 99, y: 0, z: 0 }, 99) // half of it is full
+		for i in 0..32 { assert (look_up(t, Cell { level: i%3, x: i-9, y: i*i, z: -i })??-1)==i }
+		if let _ = look_up(t, Cell { level: 0, x: 99, y: 0, z: 0 }) { assert false }
+	} else { assert false }
+	assert _hash(Cell { level: 2, x: -5, y: 17, z: 1000 })==1351324538
+	let g = _grid()
+	let flat = sample(g, space.vec(1.3, 2.2, 3.1), 1, 0.01, c => abs((f64(c.y)+0.5)*0.5)) // the ground is y=0
+	if let s = flat {
+		assert abs(s.mixed-2.2)<1e-12&&s.safe<2.2&&s.safe>1.7
+	} else { assert false }
+}
+
+test "distances with a sign come back to half a step" {
+	let from: [f32] = [-3.0, 2.26, 0.0, -0.24, 100.0]
+	let words = encode_signed(from, 0.5)??[]
+	assert len(words)==3
+	for i in 0..5 { assert abs(decode_signed(words, i, 0.5)-from[i])<=0.25 }
+	assert decode_signed(words, 0, 0.5)==-3.0
+	assert encode_signed([20000.0], 0.5)==none
+}

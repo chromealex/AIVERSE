@@ -1,0 +1,173 @@
+// The fonts of the interface for RmlUi: ui_font.fdg behind one function (engine/ui/fledge/Letters.cpp).
+use gpu
+use ui_font as uf
+
+// What is asked of the host through its door (AskDoor.h).
+const _SAY = 0
+const _PLACE = 1 // of an effect: numbers of a glyph in, of its picture out
+const _DRAW = 2 // the picture of the glyph that _PLACE was asked for last: its pixels, then room for four bytes for each of the picture
+const _READ = 3 // a help: how many bytes it has
+const _TAKE = 4 // them
+
+struct Letters {
+	host: ptr
+	all: uf.Fonts
+	sheets: [uf.Sheet]
+}
+
+fn letters(host: ptr) -> Letters = Letters { host, all: uf.fonts(s => _say(host, s)), sheets: [] }
+
+fn _say(host: ptr, s: str) {
+	let b: [u8] = array(len(s), 0)
+	for i in 0..len(s) { b[i] = s[i] }
+	gpu.data_at(host, _SAY, 0, 0, gpu.inside(b, 0), len(b))
+}
+
+fn _read(host: ptr, i: long) -> [u8]? {
+	let n = gpu.ask(host, _READ, i, 0)
+	if n<=0 { return none }
+	let b: [u8] = array(int(n), 0)
+	gpu.data_at(host, _TAKE, i, 0, gpu.inside(b, 0), n)
+	return b
+}
+
+fn _place(host: ptr, effect: long, g: uf.UiGlyph) -> uf.UiGlyph? {
+	let row = [long(g.left), long(g.top), long(g.wide), long(g.high), long(gpu.bits(g.advance))]
+	if gpu.answer(host, _PLACE, effect, 0, row, 40)==0 { return none }
+	return uf.UiGlyph { advance: g.advance, left: int(row[0]), top: int(row[1]), wide: int(row[2]), high: int(row[3]), x: 0, y: 0 }
+}
+
+fn _drawn(host: ptr, effect: long, from: [u8], to: uf.UiGlyph) -> [u8] {
+	let n = len(from)
+	let both: [u8] = array(n+4*to.wide*to.high, 0)
+	for i in 0..n { both[i] = from[i] }
+	gpu.data_at(host, _DRAW, effect, n, gpu.inside(both, 0), len(both))
+	let out: [u8] = array(to.wide*to.high, 0)
+	for i in 0..len(out) { out[i] = both[n+4*i+3] }
+	return out
+}
+
+// `row` has four numbers for each: where it lies in C++, what it draws, its colour, marks (1 in front, 2 a sheet of its own).
+fn _effects(host: ptr, row: [long]) -> [uf.FontEffect] {
+	let out: [uf.FontEffect] = []
+	for i in 0..len(row)/4 {
+		let at = row[4*i]
+		push(out, uf.FontEffect { id: row[4*i+1], colour: row[4*i+2], is_front: row[4*i+3]&1!=0, own_sheet: row[4*i+3]&2!=0, place: g => _place(host, at, g), pixels: (from, _g, to) => _drawn(host, at, from, to) })
+	}
+	return out
+}
+
+fn _number(s: Letters, of: uf.Sheet) {
+	of.number = len(s.sheets)
+	push(s.sheets, of)
+}
+
+enum LettersDo { ADD, HELP, LATER, HAS, FACE, EFFECTS, WIDTH, LINE, VERSION, PICTURE, DROP }
+
+const MESH = 5 // numbers for each mesh of a line: sheet, which picture of it, its size, colour, corners of rectangles
+
+// `a` is mostly a face. Weights come times two, plus 1 for italic. What stays is made here, `_work` below frees all that it makes.
+// `count` numbers at x, `many` bytes at `bytes`, `wide` numbers at `row`.
+fn call(s: Letters, op: LettersDo, a, b: long, x: ptr, count: int, bytes: ptr, many: int, row: ptr, wide: int) -> long {
+	let all = s.all
+	match op {
+		ADD => { return gpu.yes(uf.add(all, gpu.bytes_at(bytes, int(b)), _name(bytes, int(b), many), a&1!=0, int(a>>1))) } // the file, then its name
+		HELP => { return gpu.yes(uf.add_help(all, gpu.bytes_at(bytes, int(b)), _name(bytes, int(b), many))) }
+		LATER => {
+			let host = s.host
+			uf.add_help_later(all, _name(bytes, 0, many), () => _read(host, a))
+			return 0
+		}
+		DROP => {
+			uf.drop_faces(all)
+			s.sheets = []
+			return 0
+		}
+		_ => {}
+	}
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, op, a, b, x, count, bytes, many, row, wide) }
+	if r!=_MAKE { return r }
+	match op {
+		FACE => {
+			let i = uf.face(all, _name(bytes, 0, many), b&1!=0, int(b>>1), int(a))
+			_number(s, all.faces[i].sheet)
+		}
+		EFFECTS => {
+			let f = all.faces[int(a)]
+			for l in f.effects[uf.effects(f, _effects(s.host, gpu.longs_at(row, wide)))] { if l.effect.own_sheet { _number(s, l.sheet) } }
+		}
+		WIDTH => { uf.prepare(all, all.faces[int(a)], -1, gpu.bytes_at(bytes, many), int(b)) }
+		LINE => { uf.prepare(all, all.faces[int(a)], int(b), gpu.bytes_at(bytes, many), 0) }
+		_ => {}
+	}
+	for _ in 0..1 { r = _work(s, op, a, b, x, count, bytes, many, row, wide) }
+	return r
+}
+
+const _MAKE: long = -2
+
+fn _name(bytes: ptr, from, end: int) -> str = str(gpu.bytes_at(_after(bytes, from), end-from))
+fn _after(p: ptr, bytes: long) -> ptr = gpu.pointer(gpu.address(p)+bytes)
+
+// Four bytes for each pixel of a sheet.
+fn _picture(s: uf.Sheet, to: ptr) {
+	let row: [u8] = array(4*s.wide, 0)
+	for y in 0..s.high {
+		uf.picture(s, y, row)
+		gpu.copy(_after(to, long(y)*len(row)), gpu.inside(row, 0), len(row))
+	}
+}
+
+fn _work(s: Letters, op: LettersDo, a, b: long, x: ptr, count: int, bytes: ptr, many: int, row: ptr, wide: int) -> long {
+	let all = s.all
+	if op==LettersDo.HAS { return gpu.yes(uf.has_help(all, _name(bytes, 0, many))) }
+	if op==LettersDo.PICTURE {
+		_picture(s.sheets[int(a)], bytes)
+		return 0
+	}
+	if op==LettersDo.FACE {
+		let i = uf.known_face(all, _name(bytes, 0, many), b&1!=0, int(b>>1), int(a))
+		if i>=0&&count>=6 {
+			let f = all.faces[i]
+			let sizes = [f.ascent, f.descent, f.line, f.x_height, f.underline, f.underline_wide]
+			gpu.copy(x, gpu.inside_floats(sizes, 0), 24)
+		}
+		return i==uf.NEW_FACE ? _MAKE : i
+	}
+	let f = all.faces[int(a)]
+	if op==LettersDo.VERSION { return uf.version(f) }
+	if op==LettersDo.EFFECTS {
+		let i = uf.known_effects(f, gpu.longs_at(row, wide))
+		return i<0 ? _MAKE : i
+	}
+	let set = op==LettersDo.LINE ? int(b) : -1
+	let before = op==LettersDo.LINE ? 0 : int(b)
+	let text = gpu.bytes_at(bytes, many)
+	if !uf.is_prepared(f, set, text, before) { return _MAKE }
+	let ask = gpu.floats_at(x, min(count, 4))
+	if op==LettersDo.WIDTH { return uf.width(f, text, ask[0], before) }
+	// x begins with the place, the opacity and the space between letters, row with the colour; both have room for the answer.
+	let l = uf.line(f, set, text, ask[0], ask[1], gpu.longs_at(row, 1)[0], ask[2], ask[3])
+	let out: [long] = array(MESH*len(l.meshes), 0)
+	var at: long = 0
+	for i in 0..len(l.meshes) {
+		let m = l.meshes[i]
+		out[MESH*i] = m.sheet.number
+		out[MESH*i+1] = m.sheet.pictures
+		out[MESH*i+2] = gpu.pair(m.sheet.wide, m.sheet.high)
+		out[MESH*i+3] = m.colour
+		out[MESH*i+4] = len(m.places)/8
+		gpu.copy(_after(x, at), gpu.inside_floats(m.places, 0), 4*len(m.places))
+		at += 4*len(m.places)
+	}
+	gpu.copy(row, gpu.inside_longs(out, 0), 8*len(out))
+	return gpu.pair(l.wide, len(l.meshes))
+}
+
+test "without a font there is no face" {
+	let s = letters(gpu.nothing())
+	let name: [u8] = [65]
+	let no = gpu.nothing()
+	assert call(s, LettersDo.HAS, 0, 0, no, 0, gpu.inside(name, 0), 1, no, 0)==0&&call(s, LettersDo.FACE, 12, 800, no, 0, gpu.inside(name, 0), 1, no, 0)==-1
+}

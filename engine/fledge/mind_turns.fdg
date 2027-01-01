@@ -1,0 +1,370 @@
+// Which characters think in a tick (nemilib/BehaviorBudgetEcs.h, BehaviorSimulationLodEcs.h): one budget for all of them and for all kinds of thinking, turns in the
+// order of their ids, fewer turns for those far away. Whoever has a turn uses each kind of thinking once. The rules are in attention.fdg and plans.fdg.
+//
+// GPU-TWIN: exempt. A few numbers for each character, and the order of the turns is the result.
+use archive
+use attention
+use ecs
+use ecs_world
+use plans
+use world_saves
+
+const PLANNING = 0
+const ENVIRONMENT = 1
+const INFLUENCE = 2
+const DIRECTOR = 3
+const LEARNED = 4
+const SOCIAL = 5
+const NEGOTIATION = 6
+const MOTIVATION = 7
+const GROUP = 8
+const PREDICTION = 9
+const DIALOGUE = 10
+const STORY = 11
+const INTELLIGENCE = 12
+const ORGANIZATION = 13
+const CULTURE = 14
+const COUNTERFACTUAL = 15
+const CREATIVITY = 16
+const ADVICE = 17 // from a language model
+const EVOLUTION = 18
+const _ACTS = 11385 // a bit for each kind that ends in an action: 0, 3 to 6, 10, 11, 13
+
+const NEVER: long = 4294967295 // the tick of a character that was not looked at yet
+const LAST: u64 = 18446744073709551615
+const _MOST = 1000000
+
+// What a character may use, when it was looked at, and a number that grows whenever something changed for it.
+value struct MindThinker {
+	revision: u64
+	channels, seen: long
+}
+
+value struct MindGrant {
+	who, revision: u64
+	allowed, used: u32
+}
+
+struct MindBudget {
+	settings: [u32] // as attention.turn takes them
+	last: u64 // who had the last turn, if `begun`
+	begun: bool
+	tick, kept: long
+	started: bool
+	grants: [MindGrant] // by rising `who`
+}
+
+// How often it thinks: numbers as attention.look takes them. Never changed in place.
+struct MindCadence { state: [u32] }
+
+struct Turns {
+	world: ecs_world.World
+	thinkers: ecs_world.Pool[MindThinker]
+	cadences: ecs_world.Pool[MindCadence]
+	budget: MindBudget
+	shared: bool // whether there is a budget for all; without one each kind of thinking has its own
+	own: [u32] // the settings that this world began with; a save with others does not fit
+}
+
+// An entity as one number, and back.
+fn packed(e: ecs.Entity) -> u64 = u64(long(e.gen)<<32|long(e.index)&NEVER)
+fn _half(v: long) -> int = int(v>2147483647 ? v-4294967296 : v)
+fn unpacked(id: u64) -> ecs.Entity = ecs.Entity { index: _half(long(id&4294967295)), gen: _half(long(id>>32)) }
+
+fn no_budget() -> MindBudget = MindBudget { settings: array(2+attention.CHANNELS, 0), last: 0, begun: false, tick: 0, kept: 0, started: false, grants: [] }
+fn near_one() -> MindCadence = MindCadence { state: [0, 1, 0, 0, 0] }
+fn new_turns(w: ecs_world.World) -> Turns = Turns { world: w, thinkers: ecs_world.member(w), cadences: ecs_world.member(w), budget: no_budget(), shared: false, own: [] }
+
+// 65536 of work in a tick, everybody in each one, and work for the oldest seven kinds of thinking.
+fn usual() -> [u32] = [65536, 1, 4096, 256, 4352, 1, 32, 128, 256, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+// One budget for all from now on. False if there is one or if the settings make no sense.
+fn share(t: Turns, settings: [u32]) -> bool {
+	if t.shared||len(settings)!=2+attention.CHANNELS||attention.turn(settings)<0 { return false }
+	t.budget = no_budget()
+	t.budget.settings = copy(settings)
+	t.own = copy(settings)
+	t.shared = true
+	return true
+}
+
+fn _same(a, b: [u32]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+// Whether what was read from a save belongs to this world; else why not.
+fn fits(t: Turns) -> str = len(t.own)==0||t.shared&&_same(t.budget.settings, t.own) ? "" : "AI shared budget differs"
+
+// ---- Those far away ----
+
+// Tier and ticks between turns by the distance in cells to the nearest observer. `far` are the numbers whether it is on, cells of the near and of the middle ones, ticks
+// for the middle and for the far ones. What is not known or makes no sense counts as near.
+fn distance_policy(far: [long], known: bool, distance, id: u64, now: long, critical: bool) -> [long] {
+	let near: [long] = [0, 1]
+	if !known||far[0]==0||far[1]>far[2]||far[2]>4096||far[3]<1||far[3]>far[4]||far[4]>120||critical||id==0||now==0||distance<=u64(far[1]) { return near }
+	return distance<=u64(far[2]) ? [1, far[3]] : [2, far[4]]
+}
+
+// Before `give`: how far a character is from those who watch.
+fn look(t: Turns, e: ecs.Entity, far: [long], known: bool, distance, id: u64, now: long, critical: bool) -> bool {
+	let r = ecs_world.row(t.cadences, e)
+	if r<0 { return false }
+	let p = distance_policy(far, known, distance, id, now, critical)
+	let next = copy(t.cadences.data[r].state)
+	if !attention.look(next, int(p[0]), p[1], now) { return false }
+	ecs_world.changes(t.cadences, r)
+	t.cadences.data[r] = MindCadence { state: next }
+	return true
+}
+
+// ---- Turns ----
+
+// After all have looked around and before they decide: who has a turn in this tick.
+fn give(t: Turns, now: long) {
+	let b = t.budget
+	if !t.shared||!_same(b.settings, t.own)||b.started&&now<=b.tick { return }
+	let grants: [MindGrant] = []
+	b.grants = grants
+	b.kept = 0
+	b.tick = now
+	b.started = true
+	if len(t.thinkers.data)>_MOST { return }
+	let ids: [u64] = []
+	for r in 0..len(t.thinkers.data) {
+		let e = t.thinkers.owner[r]
+		let p = t.thinkers.data[r]
+		if !ecs_world.alive(t.world.entities, e)||p.seen!=now||p.channels==0||p.channels&~attention.ALL!=0 { continue }
+		let c = ecs_world.row(t.cadences, e)
+		if c<0||attention.due(t.cadences.data[c].state, now) { push(ids, packed(e)) }
+	}
+	sort(ids)
+	let each = attention.turn(b.settings)
+	let told = [0, 0]
+	if !plans.turns(ids, b.last, b.begun, long(b.settings[0]), each, long(b.settings[1]), told)||told[1]==0 { return }
+	let chosen: [u64] = []
+	for i in 0..told[1] { push(chosen, ids[(told[0]+i)%len(ids)]) }
+	b.last = chosen[told[1]-1]
+	b.begun = true
+	sort(chosen)
+	for id in chosen {
+		let e = unpacked(id)
+		let p = t.thinkers.data[ecs_world.row(t.thinkers, e)]
+		push(grants, MindGrant { who: id, revision: p.revision, allowed: p.channels, used: 0 })
+		let c = ecs_world.row(t.cadences, e)
+		if c<0 { continue }
+		let next = copy(t.cadences.data[c].state)
+		if attention.had_turn(next, now) {
+			ecs_world.changes(t.cadences, c)
+			t.cadences.data[c] = MindCadence { state: next }
+		}
+	}
+	b.kept = len(grants)*each
+}
+
+fn grant(b: MindBudget, e: ecs.Entity) -> int {
+	let id = packed(e)
+	var low = 0
+	var high = len(b.grants)
+	while low<high {
+		let mid = (low+high)/2
+		if b.grants[mid].who<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(b.grants)&&b.grants[low].who==id ? low : -1
+}
+
+// The grant of a character for this kind of thinking in this tick, or -1.
+fn _open(t: Turns, e: ecs.Entity, now: long, channel: int) -> int {
+	let r = ecs_world.row(t.thinkers, e)
+	if !t.budget.started||t.budget.tick!=now||r<0 { return -1 }
+	let p = t.thinkers.data[r]
+	let i = grant(t.budget, e)
+	return i>=0&&p.seen==now&&p.revision==t.budget.grants[i].revision&&p.channels&(long(1)<<channel)!=0 ? i : -1
+}
+
+// Uses the turn of a character for so much work of one kind. Without a budget for all everybody may who does not belong to one.
+fn use_turn(t: Turns, e: ecs.Entity, now: long, channel: int, work: long) -> bool {
+	if !t.shared { return !ecs_world.has(t.thinkers, e) }
+	let i = _open(t, e, now, channel)
+	if i<0 { return false }
+	let g = t.budget.grants[i]
+	let words: [u32] = [0, 0, g.allowed, g.used]
+	if !attention.use_channel(words, t.budget.settings, channel, work) { return false }
+	t.budget.grants[i].used = words[3]
+	return true
+}
+
+// Whether it has thought in this way in this tick.
+fn thought(t: Turns, e: ecs.Entity, now: long, channel: int) -> bool {
+	if !t.shared { return false }
+	let i = _open(t, e, now, channel)
+	return i>=0&&long(t.budget.grants[i].used)&(long(1)<<channel)!=0
+}
+
+// Where its number stands if it was looked at in this tick, or -1.
+fn seen_now(t: Turns, e: ecs.Entity, now: long) -> int {
+	let r = ecs_world.row(t.thinkers, e)
+	return r>=0&&t.thinkers.data[r].seen==now ? r : -1
+}
+
+// ---- One action at a time ----
+
+const ACCEPTED = 0
+const STALE = 1
+const DUPLICATE = 2
+const REFUSED = 3
+
+// The last attempt of a character to act.
+value struct MindStamp {
+	revision: u64
+	tick: long
+	used: bool
+}
+
+fn no_stamp() -> MindStamp = MindStamp { revision: 0, tick: 0, used: false }
+
+// One attempt for each number of a character and tick, for all kinds of thinking together; one that the game refuses counts too. `act` does it at once or gives
+// false. `r`: the row of the character in `gates`.
+fn attempt(gates: ecs_world.Pool[MindStamp], r, channel: int, action: u64, now: long, revision: u64, act: fn() -> bool) -> int {
+	if _ACTS>>channel&1==0||action==0 { return STALE }
+	let before = gates.data[r]
+	if before.used&&(now<=before.tick||revision<=before.revision) { return DUPLICATE }
+	ecs_world.changes(gates, r)
+	gates.data[r] = MindStamp { revision, tick: now, used: true }
+	return act() ? ACCEPTED : REFUSED
+}
+
+// ---- Saves ----
+
+fn thinker_part(a: archive.Archive, p: MindThinker) -> MindThinker {
+	let channels = archive.wide(a, p.channels, 4)
+	let seen = archive.wide(a, p.seen, 4)
+	let revision = archive.unsigned(a, p.revision)
+	if channels==0||channels&~attention.ALL!=0 { a.ok = false }
+	return MindThinker { revision, channels, seen }
+}
+
+fn cadence_part(a: archive.Archive, c: MindCadence) -> MindCadence {
+	if a.writing&&!attention.sound(c.state) {
+		a.ok = false
+		return c
+	}
+	let s = copy(c.state)
+	s[0] = archive.wide(a, c.state[0]&255, 1)
+	for i in 1..4 { s[i] = archive.wide(a, long(s[i]), 4) }
+	var flags: long = 0
+	for i in 0..3 { flags |= archive.flag(a, c.state[4]>>(8*i)&255!=0) ? long(1)<<8*i : 0 }
+	s[4] = flags
+	if !a.ok||!attention.sound(s) { a.ok = false }
+	return MindCadence { state: s }
+}
+
+fn stamp_part(a: archive.Archive, s: MindStamp) -> MindStamp {
+	let tick = archive.wide(a, s.tick, 4)
+	let revision = archive.unsigned(a, s.revision)
+	let used = archive.flag(a, s.used)
+	if !used&&(tick!=0||revision!=0) { a.ok = false }
+	return MindStamp { revision, tick, used }
+}
+
+// `channels`: how many kinds of thinking there were when it was written.
+fn budget_part(a: archive.Archive, b: MindBudget, channels: int) -> MindBudget {
+	let s = no_budget()
+	for i in 0..2+channels { s.settings[i] = archive.wide(a, long(b.settings[i]), 4) }
+	s.last = archive.unsigned(a, b.last)
+	s.begun = archive.flag(a, b.begun)
+	s.tick = archive.wide(a, b.tick, 4)
+	s.kept = archive.wide(a, b.kept, 4)
+	s.started = archive.flag(a, b.started)
+	let each = attention.turn(s.settings)
+	if each<0||s.kept>s.settings[0]||!s.begun&&s.last!=0||!s.started&&(s.tick!=0||s.kept!=0||s.begun)||len(b.grants)>_MOST {
+		a.ok = false
+		return s
+	}
+	let many = archive.wide(a, len(b.grants), 4)
+	if !a.ok||many>_MOST||many*each!=s.kept {
+		a.ok = false
+		return s
+	}
+	var before: u64 = 0
+	for i in 0..int(many) {
+		let g = a.writing ? b.grants[i] : MindGrant { who: 0, revision: 0, allowed: 0, used: 0 }
+		let who = archive.unsigned(a, g.who)
+		let allowed = archive.wide(a, long(g.allowed), 4)
+		let used = archive.wide(a, long(g.used), 4)
+		let revision = archive.unsigned(a, g.revision)
+		if allowed==0||allowed>>channels!=0||used&~allowed!=0||i>0&&who<=before {
+			a.ok = false
+			return s
+		}
+		before = who
+		push(s.grants, MindGrant { who, revision, allowed, used })
+	}
+	return s
+}
+
+fn _budget(a: archive.Archive, t: Turns, channels: int) {
+	let there = world_saves.once(a, t.shared, () => _read(a, t, channels))
+	if a.ok&&!a.writing { t.shared = there }
+}
+
+fn _read(a: archive.Archive, t: Turns, channels: int) {
+	let next = budget_part(a, t.budget, channels)
+	if a.ok&&!a.writing { t.budget = next }
+}
+
+fn _members(a: archive.Archive, t: Turns) {
+	world_saves.pool(a, t.world, t.thinkers, MindThinker { revision: 0, channels: 0, seen: NEVER }, (e, p) => thinker_part(a, p))
+}
+
+fn cadences_saved(t: Turns) -> world_saves.Part {
+	return world_saves.Part { name: "ai.decision.lod", version: 1, go: a => world_saves.pool(a, t.world, t.cadences, near_one(), (e, c) => cadence_part(a, c)) }
+}
+
+fn saved(t: Turns) -> [world_saves.Part] {
+	return [
+		world_saves.Part { name: "ai.budget.participant", version: 1, go: a => _members(a, t) },
+		world_saves.Part { name: "ai.budget.shared", version: 12, go: a => _budget(a, t, attention.CHANNELS) }
+	]
+}
+
+// The budget of a save of an older version; its first ones had 7 kinds of thinking.
+fn old_budget(a: archive.Archive, t: Turns, version: int) -> bool {
+	if version<1||version>11 { return false }
+	_budget(a, t, version==1 ? 7 : version+7)
+	return a.ok
+}
+
+test "turns go round, and each kind of thinking is used once" {
+	let w = ecs_world.world()
+	let t = new_turns(w)
+	let settings = usual()
+	settings[0] = 20000 // room for two
+	assert share(t, settings)&&!share(t, settings)&&fits(t)==""
+	let all: [ecs.Entity] = []
+	for i in 0..3 {
+		let e = ecs_world.create(w.entities)
+		push(all, e)
+		ecs_world.put(t.thinkers, e, MindThinker { revision: 1, channels: 3, seen: 5 })
+	}
+	give(t, 5)
+	assert len(t.budget.grants)==2&&use_turn(t, all[0], 5, PLANNING, 4096)&&!use_turn(t, all[0], 5, PLANNING, 1)&&!use_turn(t, all[2], 5, PLANNING, 1)
+	assert thought(t, all[0], 5, PLANNING)&&!thought(t, all[0], 5, ENVIRONMENT)&&!use_turn(t, all[0], 5, INFLUENCE, 1)
+	let a = archive.writer()
+	saved(t)[1].go(a)
+	for r in 0..3 { t.thinkers.data[r].seen = 6 }
+	give(t, 6)
+	assert t.budget.grants[0].who==0&&t.budget.grants[1].who==2
+	let b = archive.reader(a.data)
+	saved(t)[1].go(b)
+	assert b.ok&&t.budget.tick==5&&t.budget.grants[1].who==1&&t.budget.grants[0].used==1
+}
+
+test "one attempt for each number and tick" {
+	let gates: ecs_world.Pool[MindStamp] = ecs_world.pool()
+	ecs_world.put(gates, ecs.Entity { index: 0, gen: 0 }, no_stamp())
+	assert attempt(gates, 0, GROUP, 1, 3, 1, () => true)==STALE&&attempt(gates, 0, STORY, 1, 3, 1, () => false)==REFUSED
+	assert attempt(gates, 0, SOCIAL, 1, 3, 1, () => true)==DUPLICATE&&attempt(gates, 0, SOCIAL, 1, 4, 2, () => true)==ACCEPTED
+	assert packed(ecs.nobody())==4294967295&&unpacked(4294967295).index==-1&&unpacked(8589934595).gen==2
+}

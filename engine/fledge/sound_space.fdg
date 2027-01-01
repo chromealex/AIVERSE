@@ -1,0 +1,561 @@
+// How sound gets from a place to the ear through the geometry of a level: around corners, through openings, and through walls
+// (engine/audio/propagation/SoundSpace.h says more). The space is cells of air and walls; one search from the ear finds the
+// shortest way to every cell at any angle (lazy Theta*). The caller keeps all lists between the slices of a search.
+// GPU-TWIN: exempt — the audio thread needs the answer on the CPU, and the search is a priority queue with one small front.
+// SIMD: exempt — every step depends on the one before.
+use collections
+use encoding
+use math
+
+const SPEED: f32 = 343.0
+const OPEN: f32 = 20000.0
+const NEVER: f32 = 1.0e30
+const RAYS = 96
+
+value struct SoundGrid {
+	x: f32
+	y: f32
+	z: f32    // corner
+	cell: f32
+	nx: int
+	ny: int
+	nz: int
+}
+
+value struct SoundSpot {
+	x: f32
+	y: f32
+	z: f32
+}
+
+value struct SoundWay {
+	from: SoundSpot
+	gain: f32
+	cutoff: f32
+	distance: f32
+	hidden: f32
+}
+
+value struct SoundPlace {
+	seconds: f32
+	enclosed: f32
+	size: f32
+}
+
+// dB at 250 Hz through one wall of it; 6 dB more per octave
+let _LOSS: [f32] = [0.0, 46.0, 48.0, 42.0, 24.0, 28.0, 32.0, 30.0, 5.0, 3.0, 60.0, 20.0, 40.0]
+// the share of the energy it takes at every reflection
+let _ABSORB: [f32] = [0.0, 0.03, 0.03, 0.04, 0.12, 0.05, 0.04, 0.10, 0.55, 0.35, 0.30, 0.45, 0.02]
+
+fn names() -> [str] {
+	return ["concrete", "stone", "brick", "wood", "glass", "metal", "drywall", "curtain", "foliage", "earth", "carpet", "water"]
+}
+
+// Loss and absorption by turns, in the order of names().
+fn surfaces() -> [f32] {
+	let out: [f32] = []
+	for i in 1..len(_LOSS) {
+		push(out, _LOSS[i])
+		push(out, _ABSORB[i])
+	}
+	return out
+}
+
+fn _far(ax, ay, az, bx, by, bz: f32) -> f32 {
+	return math.sqrt((ax-bx)*(ax-bx)+(ay-by)*(ay-by)+(az-bz)*(az-bz))
+}
+
+fn _apart(a, b: SoundSpot) -> f32 {
+	return _far(a.x, a.y, a.z, b.x, b.y, b.z)
+}
+
+fn _column(at, corner, cell: f32, count: int) -> int {
+	let k = floor((at-corner)/cell)
+	return k>0.0 ? int(min(k, f32(count-1))) : 0
+}
+
+fn _index(g: SoundGrid, x, y, z: int) -> int {
+	return x+g.nx*(y+g.ny*z)
+}
+
+fn cell_of(g: SoundGrid, p: SoundSpot) -> int {
+	return _index(g, _column(p.x, g.x, g.cell, g.nx), _column(p.y, g.y, g.cell, g.ny), _column(p.z, g.z, g.cell, g.nz))
+}
+
+fn _middle(g: SoundGrid, x, y, z: int) -> SoundSpot {
+	return SoundSpot { x: g.x+(f32(x)+0.5)*g.cell, y: g.y+(f32(y)+0.5)*g.cell, z: g.z+(f32(z)+0.5)*g.cell }
+}
+
+fn centre(g: SoundGrid, c: int) -> SoundSpot {
+	return _middle(g, c%g.nx, c/g.nx%g.ny, c/g.nx/g.ny)
+}
+
+// Gives `surface` (0 is air) to every cell that the box touches with at least a third of its thickness. True when one changed.
+fn paint(g: SoundGrid, cells: [u8], m, size: SoundSpot, yaw: f32, surface: int) -> bool {
+	let c = math.cos(yaw)
+	let s = math.sin(yaw)
+	// A wall thinner than a cell gets the thickness of one, so that it closes the room it stands around.
+	let thin = g.cell*0.17
+	let least = g.cell*0.5001
+	var hx = max(size.x/2.0+thin, least)
+	let hy = max(size.y/2.0+thin, least)
+	var hz = max(size.z/2.0+thin, least)
+	if yaw!=0.0 {
+		hx = max(hx, least*(abs(c)+abs(s)))
+		hz = max(hz, least*(abs(c)+abs(s)))
+	}
+	let rx = abs(c)*hx+abs(s)*hz
+	let rz = abs(s)*hx+abs(c)*hz
+	var changed = false
+	let from = _low(m.x-rx, g.x, g.cell, g.nx)
+	let to = _high(m.x+rx, g.x, g.cell, g.nx)
+	for z in _low(m.z-rz, g.z, g.cell, g.nz).._high(m.z+rz, g.z, g.cell, g.nz) {
+		let dz = g.z+(f32(z)+0.5)*g.cell-m.z
+		for y in _low(m.y-hy, g.y, g.cell, g.ny).._high(m.y+hy, g.y, g.cell, g.ny) {
+			if abs(g.y+(f32(y)+0.5)*g.cell-m.y)>=hy { continue }
+			let row = _index(g, 0, y, z)
+			for x in from..to {
+				let dx = g.x+(f32(x)+0.5)*g.cell-m.x
+				if abs(c*dx-s*dz)<hx&&abs(s*dx+c*dz)<hz {
+					changed = changed||int(cells[row+x])!=surface
+					cells[row+x] = surface
+				}
+			}
+		}
+	}
+	return changed
+}
+
+fn _low(at, corner, cell: f32, count: int) -> int {
+	let k = floor((at-corner)/cell)
+	return k>0.0 ? int(min(k, f32(count))) : 0
+}
+
+fn _high(at, corner, cell: f32, count: int) -> int {
+	let k = floor((at-corner)/cell)
+	return k>=0.0 ? int(min(k, f32(count-1)))+1 : 0
+}
+
+// A straight line from cell to cell.
+value struct _Line {
+	x: int
+	y: int
+	z: int
+	at: int // the cell
+	left: int
+	ex: int
+	ey: int
+	ez: int // the last cell
+	dx: int
+	dy: int
+	dz: int
+	ax: int // to the next cell in each direction
+	ay: int
+	az: int
+	nx: f32 // where on the line, 0 to 1, it enters the next column
+	ny: f32
+	nz: f32
+	sx: f32
+	sy: f32
+	sz: f32
+}
+
+fn _enter(a, d, corner, cell: f32, at, end: int) -> f32 {
+	if at==end { return NEVER }
+	return (corner+f32(at+(d>0.0 ? 1 : 0))*cell-a)/d
+}
+
+fn _line(g: SoundGrid, a, b: SoundSpot) -> _Line {
+	let x = _column(a.x, g.x, g.cell, g.nx)
+	let y = _column(a.y, g.y, g.cell, g.ny)
+	let z = _column(a.z, g.z, g.cell, g.nz)
+	let ex = _column(b.x, g.x, g.cell, g.nx)
+	let ey = _column(b.y, g.y, g.cell, g.ny)
+	let ez = _column(b.z, g.z, g.cell, g.nz)
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let dz = b.z-a.z
+	return _Line {
+		x, y, z,
+		at: _index(g, x, y, z),
+		ax: dx>0.0 ? 1 : -1,
+		ay: dy>0.0 ? g.nx : -g.nx,
+		az: dz>0.0 ? g.nx*g.ny : -g.nx*g.ny,
+		left: abs(ex-x)+abs(ey-y)+abs(ez-z),
+		ex, ey, ez,
+		dx: dx>0.0 ? 1 : -1,
+		dy: dy>0.0 ? 1 : -1,
+		dz: dz>0.0 ? 1 : -1,
+		nx: _enter(a.x, dx, g.x, g.cell, x, ex),
+		ny: _enter(a.y, dy, g.y, g.cell, y, ey),
+		nz: _enter(a.z, dz, g.z, g.cell, z, ez),
+		sx: abs(dx)>1.0e-9 ? g.cell/abs(dx) : NEVER,
+		sy: abs(dy)>1.0e-9 ? g.cell/abs(dy) : NEVER,
+		sz: abs(dz)>1.0e-9 ? g.cell/abs(dz) : NEVER,
+	}
+}
+
+// The next cell of the line; before it: `left` says that there is one.
+fn _next(l: _Line) -> _Line {
+	var n = l
+	n.left--
+	if l.nx<=l.ny&&l.nx<=l.nz {
+		n.x += l.dx
+		n.at += l.ax
+		n.nx = n.x==l.ex ? NEVER : l.nx+l.sx
+	} else if l.ny<=l.nz&&l.nx>l.ny {
+		n.y += l.dy
+		n.at += l.ay
+		n.ny = n.y==l.ey ? NEVER : l.ny+l.sy
+	} else {
+		n.z += l.dz
+		n.at += l.az
+		n.nz = n.z==l.ez ? NEVER : l.nz+l.sz
+	}
+	return n
+}
+
+// Whether the line goes only through air. Exactly through an edge or a corner the cells beside it must be air too.
+fn _clear(g: SoundGrid, cells: [u8], a, b: SoundSpot) -> bool {
+	var l = _line(g, a, b)
+	while true {
+		let at = l.at
+		if cells[at]!=0 { return false }
+		if l.left<=0 { return true }
+		let tie = min(l.nx, min(l.ny, l.nz))+1.0e-5
+		let bx = l.nx<=tie
+		let by = l.ny<=tie
+		let bz = l.nz<=tie
+		if (bx&&(by||bz))||(by&&bz) {
+			let x = l.ax
+			let y = l.ay
+			let z = l.az
+			if bx&&cells[at+x]!=0 { return false }
+			if by&&cells[at+y]!=0 { return false }
+			if bz&&cells[at+z]!=0 { return false }
+			if bx&&by&&bz&&(cells[at+x+y]!=0||cells[at+x+z]!=0||cells[at+y+z]!=0) { return false }
+		}
+		l = _next(l)
+	}
+}
+
+// The cell of p, or an air cell next to it: p is on a wall or half in the floor. -1: buried.
+fn _air_near(g: SoundGrid, cells: [u8], p: SoundSpot) -> int {
+	let cx = _column(p.x, g.x, g.cell, g.nx)
+	let cy = _column(p.y, g.y, g.cell, g.ny)
+	let cz = _column(p.z, g.z, g.cell, g.nz)
+	if cells[_index(g, cx, cy, cz)]==0 { return _index(g, cx, cy, cz) }
+	var best = NEVER
+	var found = -1
+	for z in max(cz-1, 0)..min(cz+2, g.nz) {
+		for y in max(cy-1, 0)..min(cy+2, g.ny) {
+			for x in max(cx-1, 0)..min(cx+2, g.nx) {
+				if cells[_index(g, x, y, z)]!=0 { continue }
+				let d = _apart(p, _middle(g, x, y, z))
+				if d<best {
+					best = d
+					found = _index(g, x, y, z)
+				}
+			}
+		}
+	}
+	return found
+}
+
+fn start(g: SoundGrid, cells: [u8], ear: SoundSpot) -> int {
+	return _air_near(g, cells, ear)
+}
+
+// Cut of the way from `at` to `to` at the border of the space.
+fn _cut(t, at, to, corner: f32, length: f32) -> f32 {
+	let d = to-at
+	let low = corner+0.001
+	let high = low+length-0.002
+	if d>0.0 { return min(t, (high-at)/d) }
+	return d<0.0 ? min(t, (low-at)/d) : t
+}
+
+// The room around the cell `root`: rays from there in all directions.
+fn room(g: SoundGrid, cells: [u8], root: int) -> SoundPlace {
+	let from = centre(g, root)
+	let far = g.cell*f32(g.nx+g.ny+g.nz)
+	var taken: f32 = 0.0
+	var path: f32 = 0.0
+	var hits = 0
+	for i in 0..RAYS {
+		let h = 1.0-(f32(i)+0.5)*2.0/f32(RAYS)
+		let r = math.sqrt(1.0-h*h)
+		let a = f32(i)*2.399963
+		var x = from.x+far*r*math.cos(a)
+		var y = from.y+far*h
+		var z = from.z+far*r*math.sin(a)
+		var t = _cut(1.0, from.x, x, g.x, g.cell*f32(g.nx))
+		t = _cut(t, from.y, y, g.y, g.cell*f32(g.ny))
+		t = _cut(t, from.z, z, g.z, g.cell*f32(g.nz))
+		var l = _line(g, from, SoundSpot { x: from.x+(x-from.x)*t, y: from.y+(y-from.y)*t, z: from.z+(z-from.z)*t })
+		var hit = int(cells[l.at])
+		while hit==0&&l.left>0 {
+			l = _next(l)
+			hit = int(cells[l.at])
+		}
+		if hit==0 { continue }
+		hits++
+		taken += _ABSORB[hit]
+		path += _apart(from, _middle(g, l.x, l.y, l.z))
+	}
+	if hits==0 { return SoundPlace { seconds: 0.0, enclosed: 0.0, size: 0.0 } }
+	let closed = f32(hits)/f32(RAYS)
+	let mean = path/f32(hits)*1.33
+	let absorb = min(f32(0.95), taken/f32(RAYS)+(1.0-closed))
+	return SoundPlace { seconds: min(max(0.0403*mean/-math.log(1.0-absorb), 0.0), 8.0), enclosed: closed*closed, size: mean }
+}
+
+fn _entry(length: f32, cell: int) -> u64 {
+	return encoding.f32_bits(f64(length))<<32|u64(cell)
+}
+
+// What a search keeps from slice to slice: a slice that made it anew would leave memory in the hands of its caller each frame.
+struct SoundSearch {
+	left: collections.Heap[u64] // cells to finish, the shortest way first
+	step: [f32]
+	needs: [int] // a step to a neighbour needs air in the whole block between the two: sound does not slip through the seam of two walls
+	far: [int]   // how many of the three coordinates change
+	along: [int]
+	sx: [f32]
+	sy: [f32]
+	sz: [f32]
+}
+
+fn new_search(g: SoundGrid, open: [u64]) -> SoundSearch {
+	let needs = array(27, 0)
+	let far = array(27, 0)
+	let along = array(27, 0)
+	for k in 0..27 {
+		for j in 0..27 {
+			if j!=13&&_within(j%3, k%3)&&_within(j/3%3, k/3%3)&&_within(j/9, k/9) { needs[k] |= 1<<j }
+		}
+		far[k] = abs(k%3-1)+abs(k/3%3-1)+abs(k/9-1)
+		along[k] = _index(g, k%3-1, k/3%3-1, k/9-1)
+	}
+	return SoundSearch {
+		left: collections.heap_of(open), step: [0.0, g.cell, g.cell*math.sqrt(f32(2.0)), g.cell*math.sqrt(f32(3.0))], needs, far, along, sx: array(3, 0.0), sy: array(3, 0.0),
+		sz: array(3, 0.0)
+	}
+}
+
+// A new search from the cell `root`, -1: there is nothing to find.
+fn again(w: SoundSearch, root: int) {
+	while collections.heap_len(w.left)>0 { collections.heap_pop(w.left) }
+	if root>=0 { collections.heap_push(w.left, u64(root)) } // a way of length 0
+}
+
+// Finishes up to `budget` cells. `open` is what the slice before gave, the root at first; the result is what is left to do, empty
+// at the end. `length`, `bend`, `first` and `closed`: see `advance`.
+fn search(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], open: [u64], root: int, reach: f32, budget: int) -> [u64] {
+	let w = new_search(g, open)
+	advance(w, g, cells, length, bend, first, closed, root, reach, budget)
+	return collections.heap_items(w.left)
+}
+
+// Finishes up to `budget` cells, true at the end. `length` of the way from the ear is below 0 for cells not reached; `bend` is the last corner
+// before a cell, `first` the first one after the ear; `closed` marks finished cells.
+fn advance(w: SoundSearch, g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], root: int, reach: f32, budget: int) -> bool {
+	let q = w.left
+	let step = w.step
+	let needs = w.needs
+	let far = w.far
+	let along = w.along
+	let sx = w.sx
+	let sy = w.sy
+	let sz = w.sz
+	var left = budget
+	while left>0 {
+		if collections.heap_len(q)==0 { break }
+		let o = collections.heap_pop(q)??0
+		let i = int(o&0xffffffff)
+		if closed[i]!=0 { continue }
+		left--
+		let cx = i%g.nx
+		let cy = i/g.nx%g.ny
+		let cz = i/g.nx/g.ny
+		var air = 0
+		var k = 0
+		for z in cz-1..cz+2 {
+			for y in cy-1..cy+2 {
+				for x in cx-1..cx+2 {
+					if x>=0&&y>=0&&z>=0&&x<g.nx&&y<g.ny&&z<g.nz&&cells[_index(g, x, y, z)]==0 { air |= 1<<k }
+					k++
+				}
+			}
+		}
+		let corner = bend[i]
+		if corner!=i&&!_clear(g, cells, centre(g, corner), _middle(g, cx, cy, cz)) {
+			var best = NEVER // the corner is not in sight: go through a finished neighbour
+			var via = -1
+			for n in 0..27 {
+				if n==13||air&needs[n]!=needs[n] { continue }
+				let j = i+along[n]
+				if closed[j]==0 { continue }
+				let l = length[j]+step[far[n]]
+				if l<best {
+					best = l
+					via = j
+				}
+			}
+			if via<0 { continue }
+			bend[i] = via
+			length[i] = best
+			if best>f32(encoding.f32_from_bits(o>>32))+1.0e-4 {
+				collections.heap_push(q, _entry(best, i))
+				continue
+			}
+		}
+		closed[i] = 1
+		let from = bend[i]
+		first[i] = from==root ? root : (bend[from]==root ? from : first[from])
+		let turn = centre(g, from)
+		let before = length[from]
+		for n in 0..3 {
+			let p = _middle(g, cx+n-1, cy+n-1, cz+n-1)
+			sx[n] = (turn.x-p.x)*(turn.x-p.x)
+			sy[n] = (turn.y-p.y)*(turn.y-p.y)
+			sz[n] = (turn.z-p.z)*(turn.z-p.z)
+		}
+		for n in 0..27 {
+			if n==13||air&needs[n]!=needs[n] { continue }
+			let j = i+along[n]
+			if closed[j]!=0 { continue }
+			let l = before+math.sqrt(sx[n%3]+sy[n/3%3]+sz[n/9])
+			if l>reach||(length[j]>=0.0&&length[j]<=l) { continue }
+			length[j] = l
+			bend[j] = from
+			collections.heap_push(q, _entry(l, j))
+		}
+	}
+	if collections.heap_len(q)>0 { return false }
+	for i in 0..len(length) { length[i] = closed[i]!=0 ? length[i] : f32(-1.0) }
+	return true
+}
+
+// Whether a step of `part` (0 back, 1 none, 2 on) is a part of the step `whole`.
+fn _within(part, whole: int) -> bool {
+	return part==1||part==whole
+}
+
+// dB lost on the straight line.
+fn _through(g: SoundGrid, cells: [u8], a, b: SoundSpot) -> f32 {
+	var l = _line(g, a, b)
+	var loss: f32 = 0.0
+	var before = 0
+	while true {
+		let s = int(cells[l.at])
+		if s!=0 { loss += _LOSS[s]*(s==before ? 0.15 : 1.0) } // one wall counts once, thickness adds a little
+		before = s
+		if loss>=90.0||l.left<=0 { return loss }
+		l = _next(l)
+	}
+}
+
+fn _linear(db: f32) -> f32 {
+	return math.pow(f32(10.0), -db/20.0)
+}
+
+fn _into(at, corner, length: f32) -> f32 {
+	return min(max(at, corner+0.001), corner+length-0.001)
+}
+
+// How a source is heard. Bending around an edge costs loudness and highs by Maekawa's formula from the detour; a wall lets
+// through what its surface says. Both arrive together, the louder one gives the direction.
+fn path(g: SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int, source, ear: SoundSpot) -> SoundWay {
+	let straight = _apart(source, ear)
+	let plain = SoundWay { from: source, gain: 1.0, cutoff: 0.0, distance: straight, hidden: 0.0 }
+	if root<0||straight<1.0e-3 { return plain }
+	// outside of the space: to its border, then the rest in the open
+	let inside = SoundSpot { x: _into(source.x, g.x, g.cell*f32(g.nx)), y: _into(source.y, g.y, g.cell*f32(g.ny)), z: _into(source.z, g.z, g.cell*f32(g.nz)) }
+	let cell = _air_near(g, cells, inside)
+	let around = cell>=0&&length[cell]>=0.0
+	var way: f32 = -1.0
+	var aim = source
+	var a: f32 = 0.0
+	var cut_around = OPEN
+	if around {
+		let last = bend[cell]
+		if last==root { return plain } // in sight
+		aim = centre(g, first[cell]==root ? last : first[cell])
+		way = _apart(source, centre(g, last))+length[last]-_apart(centre(g, root), aim)+_apart(aim, ear)
+		way = max(way, straight)
+		let k = 40.0*(way-straight)/SPEED // 20 N = k f
+		a = _linear(min(f32(40.0), 10.0*math.log10(1.0+250.0*k)))
+		cut_around = min(OPEN, 1000.0+3.0/max(k, 1.0e-6))
+	}
+	let loss = _through(g, cells, inside, ear)
+	let t = loss>=90.0 ? f32(0.0) : _linear(loss)
+	let cut_through = loss>0.0 ? min(max(6000.0/(1.0+loss*0.3), 350.0), OPEN) : OPEN
+	let pa = a/max(f32(1.0), way)
+	let pt = t/max(f32(1.0), straight)
+	let sum = pa*pa+pt*pt
+	if sum<=1.0e-14 { return SoundWay { from: source, gain: 0.0, cutoff: 300.0, distance: straight, hidden: 1.0 } }
+	let w = pa*pa/sum // share of what comes around
+	var x = (1.0-w)*(source.x-ear.x)/straight
+	var y = (1.0-w)*(source.y-ear.y)/straight
+	var z = (1.0-w)*(source.z-ear.z)/straight
+	if around {
+		let near = max(f32(1.0e-3), _apart(aim, ear))
+		x = w*(aim.x-ear.x)/near+x
+		y = w*(aim.y-ear.y)/near+y
+		z = w*(aim.z-ear.z)/near+z
+	}
+	let l = max(f32(1.0e-4), math.sqrt(x*x+y*y+z*z))
+	let distance = around ? w*way+(1.0-w)*straight : straight
+	let gain = min(f32(1.0), w*a+(1.0-w)*t)
+	return SoundWay {
+		from: SoundSpot { x: ear.x+x/l*distance, y: ear.y+y/l*distance, z: ear.z+z/l*distance },
+		gain, distance,
+		cutoff: math.exp(w*math.log(cut_around)+(1.0-w)*math.log(cut_through)),
+		hidden: 1.0-gain,
+	}
+}
+
+// The corners of the way to a source as cells, the last one first and the root left out. The first number is -1 when there is no way.
+fn corners(g: SoundGrid, cells: [u8], length: [f32], bend: [int], root: int, source: SoundSpot) -> [int] {
+	let cell = root<0 ? -1 : _air_near(g, cells, source)
+	if cell<0||length[cell]<0.0 { return [-1] }
+	let out: [int] = []
+	var c = bend[cell]
+	while c!=root {
+		push(out, c)
+		c = bend[c]
+	}
+	return out
+}
+
+fn _air(count: int) -> [u8] {
+	let out: [u8] = array(count, 0)
+	return out
+}
+
+test "a wall" {
+	let g = SoundGrid { x: 0.0, y: 0.0, z: 0.0, cell: 1.0, nx: 9, ny: 1, nz: 9 }
+	let cells = _air(81)
+	assert(paint(g, cells, SoundSpot { x: 4.5, y: 0.5, z: 3.0 }, SoundSpot { x: 0.1, y: 1.0, z: 6.0 }, 0.0, 1))
+	let ear = SoundSpot { x: 1.5, y: 0.5, z: 1.5 }
+	let root = start(g, cells, ear)
+	let length = array(81, f32(-1.0))
+	let bend = array(81, -1)
+	let first = array(81, -1)
+	let closed = _air(81)
+	length[root] = 0.0
+	bend[root] = root
+	first[root] = root
+	var open = [_entry(0.0, root)]
+	var slices = 0
+	while len(open)>0 {
+		open = search(g, cells, length, bend, first, closed, open, root, 60.0, 10)
+		slices++
+	}
+	assert(slices>5)
+	let hidden = path(g, cells, length, bend, first, root, SoundSpot { x: 7.5, y: 0.5, z: 1.5 }, ear)
+	assert(hidden.gain<1.0&&hidden.distance>6.0)
+	assert(path(g, cells, length, bend, first, root, SoundSpot { x: 1.5, y: 0.5, z: 7.5 }, ear).gain==1.0)
+	assert(len(corners(g, cells, length, bend, root, SoundSpot { x: 7.5, y: 0.5, z: 1.5 }))>0)
+}

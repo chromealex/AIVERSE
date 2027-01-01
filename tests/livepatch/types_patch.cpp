@@ -28,7 +28,7 @@ int main() {
                             R"({"add":{"x":{}},"spawn":[{"type":"x","x":1}]})",
                             R"({"add":{"x":{}},"spawn":[{"type":"x","owner":300,"x":1,"z":1}]})", "not json"})
         check(!parseTypesCandidate(bytes(bad)), bad);
-    check(!parseTypesCandidate(bytes(std::string(MaxTypesPayload + 1, ' '))), "size limit");
+    check(!parseTypesCandidate(bytes(std::string(256 * 1024 + 1, ' '))), "size limit");
 
     // Appending: new ids only, after the existing ones; spawns name a type of the result.
     const Json rules = Json::parse(R"({"types":{"scout":{"health":{"max":10}},"tower":{"structure":true}}})");

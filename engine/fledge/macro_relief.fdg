@@ -1,0 +1,262 @@
+// The relief of a repeating tile of a surface from its map of normals, or from a map of heights. For import: it is too slow
+// for a frame.
+use math
+
+let MOST_SIDE = 512
+
+struct ReliefTile {
+	width: int
+	height: int
+	metres: vec2 // of the tile
+	bound: f32 // the most metres up and down
+	flat: bool // the normals have x and y only, as in BC5
+	scale: f32 // of x and y
+	iterations: int
+	tolerance: f64
+}
+
+struct Made {
+	iterations: int
+	left: f64 // of the difference between the slopes asked for and those of the heights
+	scale: f32 // the heights are smaller by this to stay in their bound
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _metric(x: f32) -> bool { return x>=0.00001&&x<=10000.0 }
+
+fn _normals(from: [u8], t: ReliefTile, to: [f32]) -> ! {
+	let unit: f32 = 2.0/255.0
+	for i in 0..t.width*t.height {
+		var x = f32(from[i*4])*unit-1.0
+		var y = f32(from[i*4+1])*unit-1.0
+		let z = t.flat ? sqrt(max(0.0, 1.0-x*x-y*y)) : f32(from[i*4+2])*unit-1.0
+		x *= t.scale
+		y *= t.scale
+		let l = sqrt(x*x+y*y+z*z)
+		if z<0.0||!(l>0.00000001)||!_finite(l) { fail("MACRO normal map is not a finite upper-hemisphere tangent field") }
+		to[i*3] = x/l
+		to[i*3+1] = y/l
+		to[i*3+2] = z/l
+	}
+}
+
+fn _dot(a, b: [f64]) -> f64 {
+	var sum = 0.0
+	for i in 0..len(a) { sum += a[i]*b[i] }
+	return sum
+}
+
+fn _centre(a: [f64]) {
+	var mean = 0.0
+	for x in a { mean += x }
+	mean /= f64(len(a))
+	for i in 0..len(a) { a[i] -= mean }
+}
+
+fn _bend_at(from: [f64], i, left, right, above, below: int, a, b: f64) -> f64 {
+	let p = from[i]
+	return a*((p-from[left])+(p-from[right]))+b*((p-from[above])+(p-from[below]))
+}
+
+fn _less(a: [f64], first, count: int, by: f64) {
+	for i in first..first+count { a[i] -= by }
+}
+
+// Takes `mean` from each place, then gives how much each is above its neighbours; the tile repeats. The result is the sum of
+// both, multiplied. All in one pass, as the lists are larger than the fast memory of a processor.
+fn _bend(from, to: [f64], w, h: int, a, b, mean: f64) -> f64 {
+	var sum = 0.0
+	_less(from, 0, w, mean)
+	_less(from, (h-1)*w, w, mean)
+	let last = w-1
+	for y in 0..h {
+		let row = y*w
+		let above = (y==0 ? h-1 : y-1)*w
+		let below = (y+1==h ? 0 : y+1)*w
+		if y+2<h { _less(from, below, w, mean) }
+		to[row] = _bend_at(from, row, row+last, row+1, above, below, a, b)
+		sum += from[row]*to[row]
+		for x in 1..last {
+			let p = from[row+x]
+			let q = a*((p-from[row+x-1])+(p-from[row+x+1]))+b*((p-from[above+x])+(p-from[below+x]))
+			to[row+x] = q
+			sum += p*q
+		}
+		to[row+last] = _bend_at(from, row+last, row+last-1, row, above+last, below+last, a, b)
+		sum += from[row+last]*to[row+last]
+	}
+	return sum
+}
+
+// Heights whose slopes are the nearest to those of the normals, by conjugate gradients. A tilt of the whole tile is lost,
+// as the tile repeats, and the mean is 0.
+fn _solve(normals: [f32], t: ReliefTile, to: [f32]) -> Made! {
+	let w = t.width
+	let h = t.height
+	let n = w*h
+	let dx = f64(t.metres.x)/f64(w)
+	let dy = f64(t.metres.y)/f64(h)
+	let step = min(dx, dy)
+	let a = (step/dx)*(step/dx)
+	let b = (step/dy)*(step/dy)
+	let su: [f64] = array(n, 0.0)
+	let sv: [f64] = array(n, 0.0)
+	for i in 0..n {
+		let nz = max(0.05, f64(normals[i*3+2])) // no steeper near the horizon
+		su[i] = -f64(normals[i*3])/nz
+		sv[i] = -f64(normals[i*3+1])/nz
+	}
+	let wanted: [f64] = array(n, 0.0)
+	for y in 0..h {
+		let row = y*w
+		let above = (y==0 ? h-1 : y-1)*w
+		let below = (y+1==h ? 0 : y+1)*w
+		for x in 0..w {
+			let left = su[row+(x==0 ? w-1 : x-1)]
+			let right = su[row+(x+1==w ? 0 : x+1)]
+			wanted[row+x] = 0.5*a*dx*(left-right)+0.5*b*dy*(sv[above+x]-sv[below+x])
+		}
+	}
+	_centre(wanted)
+	let height: [f64] = array(n, 0.0)
+	let left = copy(wanted)
+	let way = copy(wanted)
+	let product: [f64] = array(n, 0.0)
+	var rr = _dot(left, left)
+	let first = rr
+	let target = max(1e-30, first*t.tolerance*t.tolerance)
+	var rounds = 0
+	var mean = 0.0 // of `way`
+	while rr>target&&rounds<t.iterations {
+		let under = _bend(way, product, w, h, a, b, mean)
+		if !(under>0.0)||under-under!=0.0 { fail("MACRO normal integration lost positive curvature") }
+		let alpha = rr/under
+		// Each sum goes with the loop before it: they must add in this order, so they are what takes the time.
+		mean = 0.0
+		for i in 0..n {
+			height[i] += alpha*way[i]
+			let l = left[i]-alpha*product[i]
+			left[i] = l
+			mean += l
+		}
+		mean /= f64(n)
+		var now = 0.0
+		for i in 0..n {
+			let l = left[i]-mean
+			left[i] = l
+			now += l*l
+		}
+		if now-now!=0.0 { fail("MACRO normal integration diverged") }
+		rounds += 1
+		let beta = now/rr
+		rr = now
+		if now<=target { break }
+		mean = 0.0
+		for i in 0..n {
+			let d = left[i]+beta*way[i]
+			way[i] = d
+			mean += d
+		}
+		mean /= f64(n)
+	}
+	// What is really left, not what the rounds added up.
+	_centre(height)
+	_bend(height, product, w, h, a, b, 0.0)
+	for i in 0..n { left[i] = wanted[i]-product[i] }
+	rr = _dot(left, left)
+	if rr-rr!=0.0||rr>target*4.0 { fail("MACRO normal integration did not converge within budget") }
+	var peak = 0.0
+	for x in height {
+		if x-x!=0.0 { fail("MACRO reconstructed height is nonfinite") }
+		peak = max(peak, abs(x))
+	}
+	let bound = f64(t.bound)
+	let scale = peak>bound ? bound/peak : 1.0
+	for i in 0..n { to[i] = f32(height[i]*scale) }
+	return Made { iterations: rounds, left: first>0.0 ? sqrt(rr/first) : 0.0, scale: f32(scale) }
+}
+
+// Fills `heights` with metres and `normals` with three numbers for each place. A map of heights, of which red counts, may
+// be empty: then they come from the normals.
+fn make(colours, relief: [u8], t: ReliefTile, heights, normals: [f32]) -> Made! {
+	let n = t.width>0&&t.width<=MOST_SIDE&&t.height>0&&t.height<=MOST_SIDE ? t.width*t.height : 0
+	let good = t.width>1&&t.height>1&&n>0&&_metric(t.metres.x)&&_metric(t.metres.y)&&abs(t.scale)<=16.0
+	let bounded = t.bound>0.0&&t.bound<=10.0&&t.iterations>0&&t.iterations<=2048&&t.tolerance>=1e-9&&t.tolerance<=0.01
+	if !good||!bounded { fail("invalid MACRO normal tile configuration") }
+	if len(colours)!=n*4||len(relief)!=0&&len(relief)!=n*4 { fail("MACRO normal/height tile byte size mismatch") }
+	_normals(colours, t, normals)?
+	if len(relief)==0 { return _solve(normals, t, heights) }
+	for i in 0..n { heights[i] = (f32(relief[i*4])*f32(2.0/255.0)-1.0)*t.bound }
+	return Made { iterations: 0, left: 0.0, scale: 1.0 }
+}
+
+value struct Near {
+	i: int
+	f: f32
+}
+
+fn _near(u: f32, size: int) -> Near {
+	let whole = f64(u)
+	let cut = abs(u)<1e9 ? f64(int(u)) : math.floor(whole)
+	let part = whole-cut
+	let at = (part<0.0 ? part+1.0 : part)*f64(size)-0.5 // -0.5 or more
+	let first = at<0.0 ? -1 : int(at)
+	return Near { i: first<0 ? size-1 : first, f: f32(at-f64(first)) }
+}
+
+fn _mix(a, b, t: f32) -> f32 { return a+(b-a)*t }
+
+value struct ReliefPlace {
+	normal: vec3
+	metres: f32
+	good: bool
+}
+
+// The height and the normal at a place of the tile, mixed from the four around it. Not good if one of them is not a number.
+fn place(heights, normals: [f32], width, height: int, u, v: f32) -> ReliefPlace {
+	let away = ReliefPlace { normal: vec3(0.0, 0.0, 1.0), metres: 0.0, good: false }
+	if width<2||height<2||width>MOST_SIDE||height>MOST_SIDE||!_finite(u)||!_finite(v) { return away }
+	if len(heights)!=width*height||len(normals)!=width*height*3 { return away }
+	let x = _near(u, width)
+	let y = _near(v, height)
+	let x1 = x.i+1<width ? x.i+1 : 0
+	let y1 = y.i+1<height ? y.i+1 : 0
+	let a = y.i*width+x.i
+	let b = y.i*width+x1
+	let c = y1*width+x.i
+	let d = y1*width+x1
+	let metres = _mix(_mix(heights[a], heights[b], x.f), _mix(heights[c], heights[d], x.f), y.f)
+	let nx = _mix(_mix(normals[a*3], normals[b*3], x.f), _mix(normals[c*3], normals[d*3], x.f), y.f)
+	let ny = _mix(_mix(normals[a*3+1], normals[b*3+1], x.f), _mix(normals[c*3+1], normals[d*3+1], x.f), y.f)
+	let nz = _mix(_mix(normals[a*3+2], normals[b*3+2], x.f), _mix(normals[c*3+2], normals[d*3+2], x.f), y.f)
+	let l = sqrt(nx*nx+ny*ny+nz*nz)
+	if !_finite(metres)||!_finite(l)||l<=0.00000001||nz<0.0 { return away } // one that is no number makes these none
+	return ReliefPlace { normal: vec3(nx*(1.0/l), ny*(1.0/l), nz*(1.0/l)), metres: metres, good: true }
+}
+
+fn sample(heights, normals: [f32], width, height: int, u, v: f32, out: [f32]) -> bool {
+	let p = place(heights, normals, width, height, u, v)
+	if p.good {
+		out[0] = p.metres
+		out[1] = p.normal.x
+		out[2] = p.normal.y
+		out[3] = p.normal.z
+	}
+	return p.good
+}
+
+test "a flat tile and a hill" {
+	let t = ReliefTile { width: 8, height: 4, metres: vec2(1.0, 0.5), bound: 0.1, flat: true, scale: 1.0, iterations: 256, tolerance: 1e-6 }
+	let flat: [u8] = array(8*4*4, 128)
+	let heights: [f32] = array(32, 0.0)
+	let normals: [f32] = array(96, 0.0)
+	let r = make(flat, [], t, heights, normals)?
+	for h in heights { assert(abs(h)<0.0001) }
+	assert(r.scale==1.0)
+	let relief: [u8] = array(8*4*4, 255)
+	make(flat, relief, t, heights, normals)?
+	let out: [f32] = [0.0, 0.0, 0.0, 0.0]
+	assert(sample(heights, normals, 8, 4, 0.3, 0.9, out)&&abs(out[0]-0.1)<0.0001&&out[3]>0.99)
+	if let bad = make(flat, [0], t, heights, normals) { assert(bad.iterations<0) } else e { assert(contains(str(e), "size mismatch")) }
+}

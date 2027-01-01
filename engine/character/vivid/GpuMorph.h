@@ -1,11 +1,13 @@
 // VIVID opt-in GPU sparse morph execution using the existing Nemi gfx::Device.
 // Platform-neutral owner of RHI compute resources; no direct Metal/Vulkan calls.
 #pragma once
+#include "FaceCard.h"
 #include "SparseMorph.h"
 #include "engine/gfx/Gfx.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <vector>
@@ -24,7 +26,7 @@ static_assert(offsetof(GpuMorphVertex, normal) == 16);
 static_assert(offsetof(GpuMorphVertex, tangent) == 32);
 
 // std140 (GLSL) / constant buffer (MSL) matching offset/size, slots documented
-// in VividComputeShaders.h.
+// in engine/compute/shaders/vivid.fdg.
 struct alignas(16) GpuMorphUniforms {
     std::uint32_t vertices = 0;
     std::uint32_t targets = 0;
@@ -39,6 +41,11 @@ static_assert(alignof(GpuMorphUniforms) == 16);
 // Reference packing uses float4 streams, not the 36-byte CPU MorphVertex ABI.
 GpuMorphVertex packMorphVertex(const MorphVertex& src) noexcept;
 MorphVertex unpackMorphVertex(const GpuMorphVertex& src) noexcept;
+
+// The bytes of buffers together, kMorphGpuTooMuch above 512 MiB. At most 8 of them.
+struct MorphGpuPart { std::size_t count = 0, size = 0; };
+inline constexpr std::size_t kMorphGpuTooMuch = ~std::size_t(0);
+std::size_t morphGpuBytes(std::initializer_list<MorphGpuPart> parts) noexcept;
 
 class GpuMorphDeformer {
 public:
@@ -60,21 +67,17 @@ public:
     // Diagnostics only: synchronous readback between frames, never on hot path.
     bool download(std::span<MorphVertex> output) const;
     void release() noexcept;
-    bool ready() const noexcept { return device_ && compute_.valid(); }
-    std::size_t vertexCount() const noexcept { return vertexCount_; }
-    std::size_t targetCount() const noexcept { return targetCount_; }
+    bool ready() const noexcept { return device_; }
+    std::size_t vertexCount() const noexcept { return card_.at(FaceCard::Count); }
+    std::size_t targetCount() const noexcept { return card_.at(FaceCard::Shapes); }
     std::size_t gpuBytes() const noexcept { return gpuBytes_; }
-    gfx::BufferHandle outputBuffer() const noexcept { return buffers_[5]; }
+    gfx::BufferHandle outputBuffer() const noexcept { return card_.buffer(FaceCard::Moved); }
     const std::string& lastError() const noexcept { return error_; }
 
 private:
     gfx::Device* device_ = nullptr;
-    gfx::ComputeHandle compute_{};
-    gfx::BufferHandle buffers_[6]{};
-    std::size_t vertexCount_ = 0;
-    std::size_t targetCount_ = 0;
+    FaceCard card_;
     std::size_t gpuBytes_ = 0;
-    GpuMorphUniforms uniforms_{};
     std::string error_;
 };
 

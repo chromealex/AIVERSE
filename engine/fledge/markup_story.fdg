@@ -1,0 +1,314 @@
+// MARKUP: why a value of a thing in the game changed, and the file that lets someone else see the marked frame again: a replay with a few words about it.
+// What is told are facts that were seen, not what led to what.
+use answer
+use game_data as data
+use redact
+
+const _NO_ENTITY: u64 = 4294967295
+
+fn thing(id: u64) -> str = "entity:"+str(id&_NO_ENTITY)+":"+str(id>>32)
+
+fn thing_good(id: u64) -> bool = id&_NO_ENTITY!=_NO_ENTITY
+
+// ---- Values of the inspector ----
+
+const WHOLE = 0
+const VECTOR = 2
+
+// A number with 16 bits after the point, with all its digits.
+fn _exact(v: long) -> str {
+	let size = v<0 ? u64(-(v+1))+u64(1) : u64(v)
+	var s = (v<0 ? "-" : "")+str(size/u64(65536))
+	var rest = long(size%u64(65536))
+	if rest==0 { return s }
+	s += "."
+	while rest!=0 {
+		rest *= 10
+		s += str(rest/65536)
+		rest = rest%65536
+	}
+	return s
+}
+
+fn value(kind: int, v: [long], at: int) -> str {
+	if kind==WHOLE { return str(v[at]) }
+	return kind==VECTOR ? _exact(v[at])+", "+_exact(v[at+1])+", "+_exact(v[at+2]) : _exact(v[at])
+}
+
+// ---- What happened before a change ----
+
+const SYSTEM = 0
+const COMMAND = 1
+const EVENT = 2
+const DELIVERY = 3
+const CHANGE = 4
+const _WIDE = 20
+
+let _KINDS = ["system", "command", "event", "delivery", "change"]
+let _STATES = ["recording", "stopped", "tick limit reached", "entity or field unavailable", "field reader failed", "nested delivery limit reached"]
+
+fn kind_name(i: int) -> str = i>=0&&i<len(_KINDS) ? _KINDS[i] : "unknown"
+fn state_name(i: int) -> str = i>=0&&i<len(_STATES) ? _STATES[i] : "unknown"
+
+struct _Row {
+	names: [str]
+	items: [data.Node]
+}
+
+fn _put(r: _Row, name: str, x: data.Node) {
+	push(r.names, name)
+	push(r.items, x)
+}
+
+fn _number(r: _Row, name: str, v: long) { _put(r, name, data.Node { kind: data.NUMBER, text: str(v), names: [], items: [] }) }
+
+fn _word(r: _Row, name, v: str) { _put(r, name, data.text_of(v)) }
+
+fn _done(r: _Row) -> data.Node = answer.object(r.names, r.items)
+
+fn _new() -> _Row = _Row { names: [], items: [] }
+
+// Each node is 20 numbers: its number, tick, kind, parent, context, change before it, type, player, place in the row of the player, place of the event,
+// 1 and the thing a, 1 and the thing b, three numbers before and three after. Numbers of nodes go up by one. `facts`: thing, kind of the value,
+// state, first and last tick, changes without a cause, nodes that were forgotten.
+fn causes(facts: [long], part, field: str, n: [long], systems, terms: [str]) -> data.Node {
+	let out = _new()
+	let kind = int(facts[1])
+	_number(out, "schema", 1)
+	_word(out, "entity", thing(unchecked(u64(facts[0]))))
+	_word(out, "component", redact.text(part, terms))
+	_word(out, "field", redact.text(field, terms))
+	_word(out, "format", kind==WHOLE ? "int64" : kind==VECTOR ? "vec3-q16" : "q16")
+	_word(out, "state", state_name(int(facts[2])))
+	_number(out, "startTick", facts[3])
+	_number(out, "lastTick", facts[4])
+	_number(out, "missingOrigins", facts[5])
+	_number(out, "evicted", facts[6])
+	let count = len(n)/_WIDE
+	let first = count>0 ? n[0] : long(0)
+	// Only what leads to a change. What others did in the same tick says nothing of this field.
+	let used: [bool] = array(count, false)
+	for i in 0..count {
+		let k = count-1-i
+		if n[k*_WIDE+2]==CHANGE { used[k] = true }
+		if !used[k] { continue }
+		for id in [n[k*_WIDE+3], n[k*_WIDE+4]] { if _there(id, first, count) { used[int(id-first)] = true } }
+	}
+	let rows: [data.Node] = []
+	for i in 0..count { if used[i] { push(rows, _node(kind, n, i*_WIDE, systems[i], terms, first, count)) } }
+	_put(out, "nodes", answer.list(rows))
+	return _done(out)
+}
+
+fn _there(id, first: long, count: int) -> bool = id>=first&&id<first+long(count)
+
+fn _node(value_kind: int, n: [long], at: int, system: str, terms: [str], first: long, count: int) -> data.Node {
+	let r = _new()
+	let kind = int(n[at+2])
+	let parent = n[at+3]
+	let context = n[at+4]
+	_number(r, "id", n[at])
+	_number(r, "tick", n[at+1])
+	_word(r, "kind", kind_name(kind))
+	if parent!=0 { _number(r, "parent", parent) }
+	if context!=0 { _number(r, "context", context) }
+	if n[at+5]!=0 { _number(r, "previousValue", n[at+5]) }
+	if kind==SYSTEM { _word(r, "system", redact.text(system, terms)) }
+	if kind==COMMAND {
+		_number(r, "type", n[at+6])
+		_number(r, "player", n[at+7])
+		_number(r, "sequence", n[at+8])
+	}
+	if kind==DELIVERY||kind==EVENT { _number(r, "eventIndex", n[at+9]) }
+	if kind==EVENT {
+		_number(r, "type", n[at+6])
+		if n[at+10]!=0 { _word(r, "a", thing(unchecked(u64(n[at+11])))) }
+		if n[at+12]!=0 { _word(r, "b", thing(unchecked(u64(n[at+13])))) }
+	}
+	if kind==CHANGE {
+		_word(r, "before", redact.text(value(value_kind, n, at+14), terms))
+		_word(r, "after", redact.text(value(value_kind, n, at+17), terms))
+	}
+	if parent==0||!_there(parent, first, count) { _word(r, "origin", parent!=0 ? "evicted" : "unknown") }
+	if context!=0&&!_there(context, first, count) { _put(r, "contextGap", answer.flag(true)) }
+	return _done(r)
+}
+
+// ---- The frame again ----
+
+// A file of the project: no path of the machine, no way out of the project, no address.
+fn path_good(p: str) -> bool {
+	if len(p)==0||len(p)>256||p[0]=='/' { return false }
+	for i in 0..len(p) {
+		let c = int(p[i])
+		if c==':'||c=='\\'||c<32 { return false }
+	}
+	return all(split(p, "/"), s => s!=""&&s!="."&&s!="..")
+}
+
+const _MOST_COMMANDS = 24
+let _EDITS = ["", "setField", "", "remove", "", "addComponent", "removeComponent", "setComponent"]
+
+// What the last events and commands say of one thing. Events: four numbers each, the things a and b, type, 1 if a movement ended. Commands, the oldest
+// first: five numbers each, tick, type, player, the thing it is for, how many things it was given to; those stand in `units`. `edits`: number of the
+// command and what it does to the thing, with the names of its part and field in `edit_names`. `before`: commands that are not here.
+fn trace(id: u64, projected: bool, events: [u64], left_out: long, commands: [long], units: [u64], edits: [int], edit_names: [str], before: long, terms: [str]) -> data.Node {
+	let out = _new()
+	_word(out, "entity", thing(id))
+	_word(out, "selection", projected ? "projectedCandidate" : "opaquePixel")
+	_word(out, "evidence", "referencesOnly")
+	let seen: [data.Node] = []
+	for i in 0..len(events)/4 {
+		let a = events[i*4]
+		let b = events[i*4+1]
+		if a!=id&&b!=id { continue }
+		let r = _new()
+		_number(r, "type", long(events[i*4+2]))
+		_word(r, "role", a==b ? "both" : a==id ? "a" : "b")
+		if events[i*4+3]==1 { _word(r, "presentation", "motionFinished") }
+		let other = a==id ? b : a
+		if thing_good(other)&&other!=id { _word(r, "other", thing(other)) }
+		push(seen, _done(r))
+	}
+	_put(out, "captureEvents", answer.list(seen))
+	_number(out, "eventsSkipped", left_out)
+
+	let found: [data.Node] = []
+	let count = len(commands)/5
+	var first = count
+	var end = len(units)
+	while first>0&&len(found)<_MOST_COMMANDS {
+		first -= 1
+		let at = first*5
+		let start = end-int(commands[at+4])
+		var given = false
+		for i in start..end { if units[i]==id { given = true } }
+		end = start
+		let target = unchecked(u64(commands[at+3]))==id
+		if !given&&!target { continue }
+		let r = _new()
+		_number(r, "index", before+long(first))
+		_number(r, "tick", commands[at])
+		_number(r, "type", commands[at+1])
+		_number(r, "player", commands[at+2])
+		_word(r, "role", given&&target ? "both" : given ? "source" : "target")
+		for k in 0..len(edits)/2 {
+			if edits[k*2]!=first { continue }
+			let what = edits[k*2+1]
+			if what>0&&what<len(_EDITS)&&_EDITS[what]!="" { _word(r, "edit", _EDITS[what]) }
+			if edit_names[k*2]!="" { _word(r, "component", redact.text(edit_names[k*2], terms)) }
+			if edit_names[k*2+1]!="" { _word(r, "field", redact.text(edit_names[k*2+1], terms)) }
+		}
+		push(found, _done(r))
+	}
+	let rows: [data.Node] = []
+	for i in 0..len(found) { push(rows, found[len(found)-1-i]) }
+	_put(out, "commands", answer.list(rows))
+	_number(out, "commandsSkipped", before+long(first))
+	return _done(out)
+}
+
+fn _hex(v: u64) -> str {
+	var s = ""
+	for i in 0..16 { s += "0123456789abcdef"[int(v>>((15-i)*4)&u64(15))..int(v>>((15-i)*4)&u64(15))+1] }
+	return s
+}
+
+fn _quoted(s: str) -> str = data.write(data.text_of(s))
+
+// `words`: file of the replay, module, rules, map. `n`: seed, ticks in a second, tick, checksum, commands, the four numbers of the frame, and the number of
+// the map if there is one. `about` and `why`: the documents above, or nothing.
+fn manifest(words: [str], n: [u64], about, why: str) -> str {
+	var s = "{\n  \"schema\": 1,\n  \"kind\": \"aiverse-markup-repro\",\n  \"replay\": "+_quoted(words[0])+",\n  \"module\": "+_quoted(words[1])+",\n  \"rules\": "+_quoted(words[2])+",\n  \"map\": "+_quoted(words[3])+",\n"
+	if len(n)>9 { s += "  \"mapIndex\": "+str(n[9])+",\n" }
+	s += "  \"seed\": "+str(n[0])+",\n  \"tickRate\": "+str(n[1])+",\n  \"tick\": "+str(n[2])+",\n  \"checksum\": \""+_hex(n[3])+"\",\n  \"commands\": "+str(n[4])+",\n"
+	s += "  \"frame\": {\"epoch\": "+str(n[5])+", \"serial\": "+str(n[6])+", \"width\": "+str(n[7])+", \"height\": "+str(n[8])+"},\n"
+	if about!="" { s += "  \"entityTrace\": "+about+",\n" }
+	if why!="" { s += "  \"causalTrace\": "+why+",\n" }
+	return s+"  \"verify\": \"Replay to tick and compare checksum; the client replay slot fails with 'Replay checksum mismatch' otherwise.\"\n}\n"
+}
+
+// ---- The same as lines of a window ----
+
+// The way back from a change to what it began with. A line is a key of the table of words and then a name and a value for each thing it names, `#`
+// before the name of a number, all apart by a line feed; a line that begins with `=` is shown as it is.
+fn trail(n: [long], systems: [str], at: int) -> [str] {
+	let out: [str] = []
+	var id = n[at*_WIDE+3]
+	if id==0 { push(out, "markup.trace.unobserved") }
+	while id!=0 {
+		let i = _find(n, id)
+		if i<0 {
+			push(out, "markup.trace.expired\n#id\n"+str(id))
+			break
+		}
+		let k = i*_WIDE
+		let about = "\n#tick\n"+str(n[k+1])+"\n#index\n"+str(n[k+9])+"\n#type\n"+str(n[k+6])
+		let parent = n[k+3]
+		match int(n[k+2]) {
+			DELIVERY => { _delivery(out, n, systems, k, about) }
+			SYSTEM => {
+				push(out, "markup.trace.system"+about+"\nsystem\n"+systems[i])
+				push(out, "markup.trace.inputs")
+			}
+			EVENT => {
+				push(out, "markup.trace.event"+about)
+				if n[k+10]!=0 { push(out, "=A  "+thing(u64(n[k+11]))) }
+				if n[k+12]!=0 { push(out, "=B  "+thing(u64(n[k+13]))) }
+				if parent==0 { push(out, "markup.trace.missingProducer") }
+			}
+			COMMAND => {
+				push(out, "markup.trace.command"+about+"\n#slot\n"+str(n[k+7])+"\n#seq\n"+str(n[k+8]))
+				if parent==0 { push(out, "markup.trace.submitter") }
+			}
+			_ => {}
+		}
+		id = parent
+	}
+	let before = n[at*_WIDE+5]
+	if before!=0 {
+		let i = _find(n, before)
+		push(out, i<0 ? "markup.trace.missingPrevious" : "markup.trace.previous\n#tick\n"+str(n[i*_WIDE+1])+"\n#id\n"+str(before))
+	}
+	return out
+}
+
+// The place of a node among the rows, -1 if it is forgotten.
+fn _find(n: [long], id: long) -> int = len(n)>0&&_there(id, n[0], len(n)/_WIDE) ? int(id-n[0]) : -1
+
+fn _delivery(out: [str], n: [long], systems: [str], k: int, about: str) {
+	let context = n[k+4]
+	var i = _find(n, context)
+	while i>=0&&n[i*_WIDE+2]==DELIVERY { i = _find(n, n[i*_WIDE+4]) }
+	if i>=0&&n[i*_WIDE+2]==SYSTEM { push(out, "markup.trace.delivery"+about+"\nsystem\n"+systems[i]) } else {
+		push(out, (i<0&&context!=0 ? "markup.trace.expired" : "markup.trace.handler")+about+"\n#id\n"+str(context))
+	}
+	if n[k+3]==0 { push(out, "markup.trace.missingEvent") }
+}
+
+fn _test_row(id, tick, kind, parent, context, before: long) -> [long] = [id, tick, kind, parent, context, before, 7, 1, 2, 3, 1, 5, 0, 0, 0, 0, 0, 0, 0, 0]
+
+test "a trail" {
+	let n: [long] = []
+	for r in [_test_row(4, 1, 0, 0, 0, 0), _test_row(5, 1, 2, 4, 0, 0), _test_row(6, 2, 3, 5, 4, 0), _test_row(7, 2, 4, 6, 6, 1)] { for v in r { push(n, v) } }
+	let t = trail(n, ["combat", "", "", ""], 3)
+	assert t[0]=="markup.trace.delivery\n#tick\n2\n#index\n3\n#type\n7\nsystem\ncombat"
+	assert len(t)==6&&t[2]=="=A  entity:5:0"&&t[4]=="markup.trace.inputs"&&t[5]=="markup.trace.missingPrevious"
+}
+
+test "values, paths and stories" {
+	assert value(1, [98304], 0)=="1.5"&&value(1, [-1], 0)=="-0.0000152587890625"&&value(0, [-7], 0)=="-7"
+	assert path_good("maps/a.json")&&!path_good("a/../b")&&!path_good("/a")&&!path_good("a//b")&&!path_good("c:a")
+	assert _hex(u64(48879))=="000000000000beef"
+	let n: [long] = array(40, long(0))
+	n[0] = 4
+	n[2] = SYSTEM
+	n[20] = 5
+	n[22] = CHANGE
+	n[23] = 4
+	n[37] = 3
+	let t = data.write(causes([17, 0, 1, 1, 2, 0, 3], "Unit", "hp", n, ["fight", ""], []))
+	assert contains(t, "\"nodes\":[{\"id\":4,\"tick\":0,\"kind\":\"system\",\"system\":\"fight\",\"origin\":\"unknown\"},{\"id\":5,")
+	let e = data.write(trace(u64(9), false, [u64(9), u64(8), u64(3), u64(1)], 0, [1, 2, 3, 9, 1], [u64(9)], [0, 1], ["Unit", "hp"], 6, []))
+	assert contains(e, "\"index\":6,\"tick\":1,\"type\":2,\"player\":3,\"role\":\"both\",\"edit\":\"setField\",\"component\":\"Unit\",\"field\":\"hp\"")
+}

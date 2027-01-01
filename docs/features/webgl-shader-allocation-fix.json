@@ -3,7 +3,7 @@
   "id": "webgl-shader-allocation-fix",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "tests/render/webgl2_vt_integration.cpp",
     "docs/agent-handoffs/webgl-shader-allocation-20261202.md",
     "docs/features/webgl-shader-allocation-fix.json"
@@ -19,14 +19,14 @@
       "status": "pass",
       "note": "Guard actual WebGL shader object allocation and terminate failed shader builds before link/status queries.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Existing cross-platform GL shader build state machine; no new renderer.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "native_api": {

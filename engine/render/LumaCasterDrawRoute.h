@@ -8,15 +8,9 @@ namespace nemi::render {
 enum class LumaCasterDrawRoute : uint8_t { Skip, RetainedCpu, VertexOverride, DeformedGpu, Refuse };
 // Availability never certifies actual geometry. The chosen adapter must
 // succeed; a refusal never retries using bind pose.
-constexpr LumaCasterDrawRoute chooseLumaCasterDrawRoute(bool custom,bool posed,bool baked,
-        bool retained,bool dedicated,bool gpu){
-    if(custom)return !gpu||!dedicated||baked?LumaCasterDrawRoute::Refuse:
-                      posed?LumaCasterDrawRoute::DeformedGpu:LumaCasterDrawRoute::VertexOverride;
-    if(baked)return gpu&&dedicated?LumaCasterDrawRoute::DeformedGpu:LumaCasterDrawRoute::Refuse;
-    if(posed&&gpu&&dedicated)return LumaCasterDrawRoute::DeformedGpu;
-    if(retained)return LumaCasterDrawRoute::RetainedCpu;
-    return gpu&&dedicated?LumaCasterDrawRoute::DeformedGpu:LumaCasterDrawRoute::Refuse;
-}
+// The choice is engine/fledge/sun_sources.fdg.
+LumaCasterDrawRoute chooseLumaCasterDrawRoute(bool custom,bool posed,bool baked,
+        bool retained,bool dedicated,bool gpu) noexcept;
 // Bound CPU inspection even if a model contains huge numbers of empty
 // primitives or a scene repeats empty model submissions.
 inline constexpr size_t kLumaCasterMaxInspectionWork=1048576;

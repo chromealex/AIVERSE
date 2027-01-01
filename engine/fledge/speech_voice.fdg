@@ -1,0 +1,491 @@
+// The voice: from sounds to samples. Harmonics of the pitch and noise, both shaped by the resonances of the mouth. Every sample can be
+// computed alone from a table of frames, so engine/compute/shaders/speech.fdg does the same on the GPU. engine/audio/speech/Speech.h
+// says more.
+// GPU-TWIN: exempt — the table: every frame of 3 ms needs where the wave of the one before ended; well under a millisecond for a line.
+use math
+use speech_plan
+use speech_words as words
+
+const TAU = 6.283185307179586
+const SMALL_TAU: f32 = 6.2831855
+const MASK: long = 0xFFFFFFFF
+
+value struct SpeechVoice {
+	pitch: f32 // Hz
+	range: f32
+	formant: f32
+	rate: f32
+	breath: f32
+	rough: f32
+	tilt: f32
+	volume: f32
+	seed: u32
+	whisper: bool
+	robot: bool
+}
+
+// The sizes of the table for a line.
+value struct SpeechTable {
+	samples: long
+	frames: int
+	rate: int
+	frame: int // samples
+	harmonics: int
+	taps: int
+	seed: u32
+}
+
+// How a sound is made.
+enum Manner { Quiet, Open, Trill, Stop, Hiss, Burst }
+
+value struct Sound {
+	f1: f32 // Hz, of a grown man
+	f2: f32
+	f3: f32
+	amp: f32 // of the voice
+	at: f32 // Hz, middle of the noise
+	wide: f32
+	noise: f32
+	manner: Manner
+	voiced: bool
+}
+
+fn _open(f1, f2, f3, amp: f32) -> Sound {
+	return Sound { f1, f2, f3, amp, at: 0.0, wide: 0.0, noise: 0.0, manner: Open, voiced: true }
+}
+
+fn _noisy(manner: Manner, f1, f2, f3, amp, at, wide, noise: f32) -> Sound {
+	return Sound { f1, f2, f3, amp, at, wide, noise, manner, voiced: amp>0.0 }
+}
+
+fn _sounds() -> [Sound] {
+	return [
+		_noisy(Quiet, 500.0, 1500.0, 2500.0, 0.0, 0.0, 0.0, 0.0),
+		_open(730.0, 1220.0, 2500.0, 1.0), // a
+		_open(530.0, 1840.0, 2480.0, 0.95),
+		_open(280.0, 2250.0, 2890.0, 0.85),
+		_open(500.0, 860.0, 2400.0, 0.95),
+		_open(320.0, 760.0, 2300.0, 0.85),
+		_open(310.0, 1500.0, 2400.0, 0.85),
+		_open(660.0, 1720.0, 2410.0, 1.0), // ae
+		_open(560.0, 1260.0, 2450.0, 0.85),
+		_open(490.0, 1350.0, 1690.0, 0.9),
+		_open(390.0, 1990.0, 2550.0, 0.85),
+		_open(440.0, 1020.0, 2240.0, 0.85),
+		_open(570.0, 840.0, 2410.0, 0.95),
+		_open(280.0, 2250.0, 3000.0, 0.6), // j
+		_open(300.0, 650.0, 2200.0, 0.6),
+		_open(360.0, 1300.0, 2700.0, 0.6),
+		_open(420.0, 1300.0, 1600.0, 0.6),
+		_noisy(Trill, 450.0, 1350.0, 2500.0, 0.6, 0.0, 0.0, 0.0),
+		_open(270.0, 1100.0, 2200.0, 0.45), // m
+		_open(270.0, 1700.0, 2600.0, 0.45),
+		_open(270.0, 2300.0, 2750.0, 0.45),
+		_noisy(Stop, 300.0, 900.0, 2200.0, 0.0, 1100.0, 2000.0, 0.5), // p
+		_noisy(Stop, 300.0, 900.0, 2200.0, 0.12, 1100.0, 2000.0, 0.3),
+		_noisy(Stop, 350.0, 1700.0, 2700.0, 0.0, 4500.0, 3000.0, 0.55),
+		_noisy(Stop, 350.0, 1700.0, 2700.0, 0.12, 4000.0, 3000.0, 0.35),
+		_noisy(Stop, 300.0, 1900.0, 2400.0, 0.0, 2200.0, 1500.0, 0.55),
+		_noisy(Stop, 300.0, 1900.0, 2400.0, 0.12, 2200.0, 1500.0, 0.35),
+		_noisy(Hiss, 340.0, 1100.0, 2300.0, 0.0, 5000.0, 6000.0, 0.14), // f
+		_noisy(Hiss, 340.0, 1100.0, 2300.0, 0.3, 5000.0, 6000.0, 0.1),
+		_noisy(Hiss, 320.0, 1600.0, 2600.0, 0.0, 6200.0, 3000.0, 0.4),
+		_noisy(Hiss, 320.0, 1600.0, 2600.0, 0.3, 6200.0, 3000.0, 0.28),
+		_noisy(Hiss, 300.0, 1800.0, 2400.0, 0.0, 3000.0, 2600.0, 0.42),
+		_noisy(Hiss, 300.0, 1800.0, 2400.0, 0.3, 3000.0, 2600.0, 0.3),
+		_noisy(Hiss, 500.0, 1500.0, 2500.0, 0.0, 1600.0, 3500.0, 0.16),
+		_noisy(Hiss, 300.0, 1500.0, 2500.0, 0.0, 1600.0, 1600.0, 0.3),
+		_noisy(Hiss, 340.0, 1600.0, 2600.0, 0.0, 5500.0, 6000.0, 0.09),
+		_noisy(Hiss, 340.0, 1600.0, 2600.0, 0.35, 5500.0, 6000.0, 0.06),
+		_noisy(Burst, 300.0, 1900.0, 2500.0, 0.0, 3200.0, 2600.0, 0.45), // ch
+		_noisy(Burst, 350.0, 1700.0, 2700.0, 0.0, 6000.0, 3000.0, 0.42),
+		_noisy(Burst, 300.0, 1900.0, 2500.0, 0.2, 3000.0, 2600.0, 0.3)
+	]
+}
+
+fn _hash(from: long) -> long {
+	var x = from&MASK
+	x ^= x>>16
+	x = x*0x7FEB352D&MASK
+	x ^= x>>15
+	x = x*0x846CA68B&MASK
+	return x^x>>16
+}
+
+// From -1 to 1.
+fn _random(from: long) -> f32 {
+	return f32(_hash(from)>>8)*(1.0/8388608.0)-1.0
+}
+
+fn preset_names() -> [str] {
+	return ["male", "female", "child", "elder", "robot", "giant", "whisper"]
+}
+
+fn preset(name: str, before: SpeechVoice) -> SpeechVoice {
+	var v = SpeechVoice { pitch: 115.0, range: 1.0, formant: 1.0, rate: 1.0, breath: 0.1, rough: 0.1, tilt: 1.0, volume: 0.8, seed: before.seed, whisper: false, robot: false }
+	match name {
+		"male" => {}
+		"female" => {
+			v.pitch = 210.0
+			v.formant = 1.17
+			v.breath = 0.18
+			v.tilt = 1.1
+		}
+		"child" => {
+			v.pitch = 290.0
+			v.formant = 1.3
+			v.rate = 1.05
+			v.breath = 0.12
+			v.tilt = 1.1
+		}
+		"elder" => {
+			v.pitch = 105.0
+			v.formant = 0.98
+			v.rate = 0.85
+			v.rough = 0.45
+			v.breath = 0.25
+		}
+		"robot" => {
+			v.pitch = 100.0
+			v.robot = true
+			v.range = 0.0
+			v.rough = 0.0
+			v.breath = 0.0
+			v.tilt = 0.7
+		}
+		"giant" => {
+			v.pitch = 70.0
+			v.formant = 0.82
+			v.rate = 0.85
+			v.rough = 0.25
+			v.tilt = 1.2
+		}
+		"whisper" => {
+			v.whisper = true
+			v.formant = 1.08
+			v.breath = 1.0
+		}
+		_ => { return before }
+	}
+	return v
+}
+
+// The voice of one of many characters.
+fn varied(before: SpeechVoice, character: long) -> SpeechVoice {
+	var v = before
+	let h = _hash(character*0x9E3779B9+0x51)
+	v.pitch *= 1.0+0.08*_random(h)
+	v.formant *= 1.0+0.04*_random(h^0xA5A5A5A5)
+	v.rate *= 1.0+0.06*_random(h+0x1234567)
+	v.seed = _hash(long(v.seed)^character)|1
+	return v
+}
+
+// The name of a value that no voice can have, or "".
+fn wrong(v: SpeechVoice) -> str {
+	if !(v.pitch>=40.0&&v.pitch<=600.0) { return "pitch" }
+	if !(v.range>=0.0&&v.range<=4.0) { return "pitchRange" }
+	if !(v.formant>=0.6&&v.formant<=1.6) { return "formantScale" }
+	if !(v.rate>=0.25&&v.rate<=4.0) { return "rate" }
+	if !(v.breath>=0.0&&v.breath<=1.0) { return "breathiness" }
+	if !(v.rough>=0.0&&v.rough<=1.0) { return "roughness" }
+	if !(v.tilt>=0.3&&v.tilt<=2.5) { return "tilt" }
+	return v.volume>=0.0&&v.volume<=1.0 ? "" : "volume"
+}
+
+fn table(seconds: f32, seed: long, rate, frame, harmonics, taps: int) -> SpeechTable {
+	let hz = min(max(rate, 8000), 96000)
+	let size = min(max(frame, 16), 1024)
+	let samples = long(math.ceil(f64(seconds)*f64(hz)))
+	return SpeechTable { samples, frames: int(samples/size)+2, rate: hz, frame: size, harmonics: min(max(harmonics, 1), 256), taps: min(max(taps, 8), 128), seed }
+}
+
+// What one moment of the line sounds like.
+value struct State {
+	f1: f32
+	f2: f32
+	f3: f32
+	voice: f32
+	noise: f32
+	at: f32
+	wide: f32
+	mod: f32
+}
+
+struct Line {
+	phones: [speech_plan.SpeechPhone]
+	sounds: [Sound]
+	v: SpeechVoice
+	time: [f32] // the middle of each sound and its pitch
+	pitch: [f32]
+	seed: long
+}
+
+fn _smooth(from: f32) -> f32 {
+	let x = min(max(from, f32(0.0)), f32(1.0))
+	return x*x*(3.0-2.0*x)
+}
+
+fn _pitch_at(l: Line, time: f32) -> f32 {
+	let n = len(l.time)
+	if n==0 { return 1.0 }
+	if time<=l.time[0] { return l.pitch[0] }
+	if time>=l.time[n-1] { return l.pitch[n-1] }
+	var low = 0
+	var high = n
+	while low<high { // the first one after the time
+		let middle = (low+high)/2
+		if time<l.time[middle] {
+			high = middle
+		} else {
+			low = middle+1
+		}
+	}
+	let w = (time-l.time[low-1])/max(f32(0.0001), l.time[low]-l.time[low-1])
+	return l.pitch[low-1]+(l.pitch[low]-l.pitch[low-1])*w
+}
+
+fn _hz(l: Line, time: f32) -> f32 {
+	let v = l.v
+	if v.robot { return v.pitch }
+	let melody = 1.0+(_pitch_at(l, time)-1.0)*v.range
+	let drift = 0.012*v.rough*math.sin(SMALL_TAU*4.7*time+f32(l.seed%97))
+	let jitter = 0.01*v.rough*_random(l.seed*31+long(time*200.0))
+	return max(f32(30.0), v.pitch*melody*(1.0+drift+jitter))
+}
+
+// The resonances of sound i alone.
+fn _still(l: Line, i: int) -> State {
+	let s = l.sounds[l.phones[i].sound]
+	let f = l.v.formant
+	let f2 = s.f2*f
+	return State { f1: s.f1*f, f2: l.phones[i].soft ? max(f2, 1900.0*f) : f2, f3: s.f3*f, voice: s.amp, noise: 0.0, at: s.at, wide: s.wide, mod: 0.0 }
+}
+
+// From half way to the neighbour, w 0, to the sound itself, w 1.
+fn _blend(from, own, w: f32) -> f32 {
+	let edge = 0.5*(own+from)
+	return edge+(own-edge)*w
+}
+
+fn _is_quiet(l: Line, i: int) -> bool {
+	return i<0||i>=len(l.phones)||l.phones[i].sound==words.SIL
+}
+
+// Sound i at x seconds from its start.
+fn _state(l: Line, i: int, x: f32) -> State {
+	let p = l.phones[i]
+	let s = l.sounds[p.sound]
+	let own = _still(l, i)
+	let d = max(f32(0.001), p.seconds)
+	let slide = min(0.35*d, f32(0.045))
+	let quiet_before = _is_quiet(l, i-1)
+	let quiet_after = _is_quiet(l, i+1)
+	var out = own
+	let begins = x<slide&&!quiet_before
+	if begins||d-x<slide&&!quiet_after {
+		let n = _still(l, begins ? i-1 : i+1)
+		let w = _smooth(begins ? x/slide : (d-x)/slide)
+		out.f1 = _blend(n.f1, own.f1, w)
+		out.f2 = _blend(n.f2, own.f2, w)
+		out.f3 = _blend(n.f3, own.f3, w)
+	}
+	let part = x/d
+	var voice = s.amp*p.amp
+	var noise: f32 = 0.0
+	match s.manner {
+		Quiet => voice = 0.0
+		Open => {}
+		Trill => voice *= 0.55+0.45*math.cos(SMALL_TAU*28.0*x)
+		Stop => {
+			if part>=0.82 {
+				voice = s.voiced ? 0.5 : 0.0
+				noise = s.voiced ? 0.0 : 0.18
+				out.at = 1500.0
+				out.wide = 3500.0
+			} else if part>=0.68 {
+				noise = s.noise
+				voice = s.voiced ? 0.3 : 0.0
+			}
+		}
+		Hiss => {
+			noise = s.noise
+			out.mod = s.voiced ? 0.5 : 0.0
+			if p.sound==words.H {
+				out.at = own.f2
+				out.wide = 3000.0
+			}
+		}
+		Burst => {
+			if part<0.35 {
+				voice = s.voiced ? 0.12 : 0.0
+			} else if part<0.45 {
+				noise = s.noise*1.2
+				out.at = 4000.0
+				out.wide = 3000.0
+			} else {
+				noise = s.noise
+				out.mod = s.voiced ? 0.5 : 0.0
+			}
+		}
+	}
+	let fade = min(0.25*d, f32(0.01)) // against clicks
+	var loud: f32 = 1.0
+	if quiet_before&&x<fade { loud *= _smooth(x/fade) }
+	if quiet_after&&d-x<fade { loud *= _smooth((d-x)/fade) }
+	out.voice = voice*loud
+	out.noise = noise*loud*p.amp
+	out.at *= math.sqrt(l.v.formant)
+	return out
+}
+
+fn _resonance(f, at, wide: f64) -> f64 {
+	let a = at*at-f*f
+	return at*at/math.sqrt(a*a+f*f*wide*wide)
+}
+
+// Adds a filter that lets one band through: a sinc under a window. Its energy is gain squared.
+fn _add_band(out: [f32], from, taps: int, middle, width, gain: f64, rate: int, h: [f64]) {
+	if gain<=0.0||width<=0.0 { return }
+	let hz = f64(rate)
+	let most = 0.5*hz
+	let at = min(max(middle, 50.0), most-100.0)
+	let wide = min(max(width, 100.0), most)
+	let centre = 0.5*f64(taps-1)
+	var energy = 0.0
+	for j in 0..taps {
+		let x = f64(j)-centre
+		let low = abs(x)<1.0e-9 ? wide/hz : math.sin(TAU*0.5*wide*x/hz)/(3.141592653589793*x)
+		let window = 0.5-0.5*math.cos(TAU*(f64(j)+0.5)/f64(taps))
+		h[j] = 2.0*low*math.cos(TAU*at*x/hz)*window
+		energy += h[j]*h[j]
+	}
+	let k = energy>0.0 ? gain/math.sqrt(energy) : 0.0
+	for j in 0..taps { out[from+j] += f32(h[j]*k) }
+}
+
+// The loudness of the harmonics of one frame; `voiced` is that of all.
+fn _harmonics(l: Line, t: SpeechTable, out: [f32], frame: int, s: State, f0: f64, voiced: f32, nasal: bool) {
+	let v = l.v
+	let hz = f64(t.rate)
+	let scale = f64(v.formant)
+	let at = [f64(s.f1), f64(s.f2), f64(s.f3), 3300.0*scale, 3850.0*scale]
+	let wide = [max(60.0, 0.08*f64(s.f1)), 90.0+0.03*f64(s.f2), 130.0+0.03*f64(s.f3), 250.0, 300.0]
+	if nasal {
+		wide[0] = 140.0
+		wide[1] = 200.0
+	}
+	let from = frame*t.harmonics
+	var energy = 0.0
+	for k in 0..t.harmonics {
+		let f = f64(k+1)*f0
+		if f>0.45*hz { break }
+		var a = math.pow(f64(k+1), -f64(v.tilt))
+		for r in 0..5 { a *= _resonance(f, at[r], wide[r]) }
+		let lift = f/(2400.0*scale) // keeps the sound clear above 3000 Hz
+		a *= 1.0+lift*lift*(1.0+lift*lift)
+		out[from+k] = f32(a)*(1.0+0.08*v.rough*_random(l.seed^(long(frame)*131+k)&MASK))
+		energy += a*a*0.5
+	}
+	let g: f32 = energy>0.0 ? f32(f64(0.16*v.volume*voiced)/math.sqrt(energy)) : 0.0
+	for k in 0..t.harmonics { out[from+k] *= g }
+}
+
+// x without whole turns; the result is exact.
+fn _turn(from: f64) -> f64 {
+	var x = from
+	var m = TAU
+	while m*2.0<=x { m *= 2.0 }
+	while m>=TAU {
+		if x>=m { x -= m }
+		m *= 0.5
+	}
+	return x
+}
+
+// Fills the table; everything in it is 0 before. For each frame: where the wave stands, the pitch
+// at its start and its end, how much the voice shakes the noise.
+fn frames(phones: [speech_plan.SpeechPhone], v: SpeechVoice, t: SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32]) {
+	if len(phones)==0 { return }
+	let l = Line { phones, sounds: _sounds(), v, time: [], pitch: [], seed: v.seed }
+	for p in phones {
+		if p.sound==words.SIL { continue }
+		push(l.time, p.start+0.5*p.seconds)
+		push(l.pitch, p.pitch)
+	}
+	let level = 0.16*v.volume
+	let step = f64(t.frame)/f64(t.rate)
+	let h = array(t.taps, 0.0)
+	var i = 0
+	var phase = 0.0
+	for f in 0..t.frames {
+		let time = f32(f64(long(f)*t.frame)/f64(t.rate))
+		while i+1<len(phones)&&time>=phones[i+1].start { i++ }
+		var s = State { f1: 500.0, f2: 1500.0, f3: 2500.0, voice: 0.0, noise: 0.0, at: 0.0, wide: 0.0, mod: 0.0 }
+		if time>=phones[i].start&&time<phones[i].start+phones[i].seconds { s = _state(l, i, time-phones[i].start) }
+		let a = _hz(l, time)
+		let b = _hz(l, time+f32(step))
+		phase0[f] = f32(phase)
+		hz_a[f] = a
+		hz_b[f] = b
+		phase = _turn(phase+TAU*0.5*(f64(a)+f64(b))*step)
+		let voiced: f32 = v.whisper ? 0.0 : s.voice
+		let breath: f32 = v.whisper ? s.voice*0.9 : v.breath*s.voice*0.35
+		let sound = int(phones[i].sound)
+		if voiced>0.0001 { _harmonics(l, t, harm, f, s, 0.5*f64(a+b), voiced, sound>=words.M&&sound<=words.NG) }
+		let at = f*t.taps
+		_add_band(noise, at, t.taps, f64(s.at), f64(s.wide), f64(level*s.noise)*1.6, t.rate, h)
+		if breath>0.0001 {
+			_add_band(noise, at, t.taps, f64(s.f1), 400.0, f64(level*breath)*0.6, t.rate, h)
+			_add_band(noise, at, t.taps, f64(s.f2), 550.0, f64(level*breath)*0.8, t.rate, h)
+			_add_band(noise, at, t.taps, f64(s.f3), 700.0, f64(level*breath)*0.5, t.rate, h)
+		}
+		mod[f] = v.whisper ? 0.0 : max(s.mod, breath>0.0001&&s.noise<=0.0 ? f32(0.5) : f32(0.0))
+	}
+}
+
+// Sample i of the line; each one stands alone.
+fn _sample(t: SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32], i: long) -> f32 {
+	if i<0||i>=t.samples||t.frames==0 { return 0.0 }
+	let f = min(int(i/t.frame), t.frames-1)
+	let g = min(f+1, t.frames-1)
+	let time = f64(i-long(f)*t.frame)/f64(t.rate)
+	let step = f64(t.frame)/f64(t.rate)
+	let w = time/step
+	let phase = f64(phase0[f])+TAU*(f64(hz_a[f])*time+(f64(hz_b[f])-f64(hz_a[f]))*time*time/(2.0*step))
+	let from = f*t.harmonics
+	let to = g*t.harmonics
+	var voiced = 0.0
+	for k in 0..t.harmonics {
+		let a = f64(harm[from+k])+f64(harm[to+k]-harm[from+k])*w
+		if a!=0.0 { voiced += a*math.sin(f64(k+1)*phase) }
+	}
+	let left = f*t.taps
+	let right = g*t.taps
+	let seed = long(t.seed)
+	var n = 0.0
+	for j in 0..t.taps {
+		let h = f64(noise[left+j])+f64(noise[right+j]-noise[left+j])*w
+		if h!=0.0 { n += h*f64(_random((i-j&MASK)*0x9E3779B1^seed)) }
+	}
+	let m = f64(mod[f])+f64(mod[g]-mod[f])*w
+	return f32(voiced+n*(1.0-m+m*(0.5+0.5*math.sin(phase))))
+}
+
+fn render(t: SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32], begin: long, out: [f32]) {
+	for k in 0..len(out) { out[k] = _sample(t, phase0, hz_a, hz_b, harm, noise, mod, begin+k) }
+}
+
+// To 16 bits, halves to the even number.
+fn clip(sound: [f32]) -> [i16] {
+	let out: [i16] = array(len(sound), 0)
+	for i in 0..len(sound) {
+		let v = sound[i]
+		if !(abs(v)<=3.4028235e38) { continue }
+		let x = min(max(v, f32(-1.0)), f32(1.0))*32767.0
+		let low = floor(x)
+		let rest = x-low
+		out[i] = int(low)+(rest>0.5||rest==0.5&&int(low)&1==1 ? 1 : 0)
+	}
+	return out
+}

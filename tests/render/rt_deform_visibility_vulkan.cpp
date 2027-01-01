@@ -1,8 +1,11 @@
 // Actual Vulkan checked software pose -> indexed BVH + status parity.
 // Does not enable hardware RT, read back input geometry or claim raster parity.
 #include "engine/render/RtDeformCasterSource.h"
-#include "engine/render/GiGpuCasterVulkanShaders.h"
-#include "engine/render/LumaWeaveVulkanShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ray_casters.h"
+#include "engine/compute/shaders/generated/rt_deform.h"
+#include "engine/compute/shaders/generated/luma_direct.h"
+#include "engine/compute/shaders/generated/luma_rays.h"
 #include "engine/render/LumaGpuReliefPacket.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 #include "engine/gfx/vulkan/VkShaderCompiler.h"
@@ -20,20 +23,20 @@ int nemiMain(int argc,char** argv){
     const bool requireDevice=argc==2&&std::string_view(argv[1])=="--require-device";
     if(argc>2||(argc==2&&!compileOnly&&!requireDevice))return 2;
     std::vector<uint32_t> spirv;std::string error;
-    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(rtDeformVisibilityKernelGlsl(),spirv,error));
+    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::rt_deform::bendChecked().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
-    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(kGiGpuCasterExpandGlsl,spirv,&error));
+    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::ray_casters::fromVertices().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
-    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(luma_vk::kDirectPbrReliefStatus,spirv,error));
+    NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(compute::luma_direct::directReliefStatus().glsl,spirv,&error));
     NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
-    for(const char* source:{luma_vk::kDirectPbrTerrainRelief,luma_vk::kDirectPbrTerrainReliefStatus}){
-        NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(source,spirv,error));
+    for(const auto& kernel:{compute::luma_direct::directTerrain(),compute::luma_direct::directTerrainStatus()}){
+        NEMI_TEST_CHECK(gfx::vk::compileComputeProgram(kernel.glsl,spirv,&error));
         NEMI_TEST_CHECK(spirv.size()>20&&spirv.front()==0x07230203u);
     }
     std::cout<<"[rt-deform-visibility-vulkan] GLSL compile PASS\n";
     if(compileOnly)return 0;
     auto device=gfx::createVulkanDevice(gfx::VulkanWindow{},&error);
-    if(!device||!device->supportsComputeGeometryRead()||!device->supportsBufferPushConstantCompute(6)||
+    if(!device||!device->supportsComputeGeometryRead()||!device->supportsStorageUniformCompute(9)||
        !device->supportsStorageBufferCopy()){
         std::cout<<"[rt-deform-visibility-vulkan] "<<(requireDevice?"FAIL":"SKIP")<<" caps/device: "<<error<<"\n";
         return requireDevice?1:77;
@@ -43,8 +46,8 @@ int nemiMain(int argc,char** argv){
         gfx::BufferDesc d{};d.type=type;d.usage=gfx::Usage::Immutable;d.size=bytes;d.data=data;
         return dev.createBuffer(d);
     };
-    const auto expand=dev.createCompute({nullptr,kGiGpuCasterExpandGlsl,"checked pose indexed expansion",gfx::VulkanComputeLayout::BufferPushConstants});
-    const auto refit=dev.createCompute({nullptr,kGiGpuCasterRefitGlsl,"checked pose refit",gfx::VulkanComputeLayout::BufferPushConstants});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"checked pose indexed expansion");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"checked pose refit");
     NEMI_TEST_CHECK(expand.valid()&&refit.valid());
     RtDeform owner(RtDeformPurpose::CheckedVisibility);
     NEMI_TEST_CHECK(owner.supported(dev));
@@ -105,29 +108,11 @@ int nemiMain(int argc,char** argv){
     const size_t physical=tail.physicalNodes+fixed->nodes().size();
     GiGpuCasterCandidateBuffers dst{allocate(3*sizeof(GiGpuBvhTri),gfx::BufferType::Storage),
         allocate(physical*sizeof(GiGpuBvhNode),gfx::BufferType::Storage),allocate(4,gfx::BufferType::Storage)};
-    const char* raySource=R"GLSL(#version 450
-#define LUMAWEAVE_ALPHA_VISIBILITY 1
-#define LUMAWEAVE_RELIEF_VISIBILITY 1
-#define LUMAWEAVE_GPU_CASTER_STATUS 1
-layout(local_size_x=64) in;
-struct Tri { vec4 a,b,c,albedo; };
-struct Node { vec4 lo,hi; uvec4 meta; };
-layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
-layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
-layout(set=0,binding=2,std430) writeonly buffer Result { float result[]; };
-layout(push_constant) uniform Params { uvec4 control; } p;
-)GLSL"
-        NEMI_GLSL_LUMA_VK_RAYQUERY
-        R"GLSL(
-void main(){
-    if(gl_GlobalInvocationID.x!=0u)return;
-    if(nodes[p.control.x].meta.x!=0x80000000u||!lumaReliefHeaderValid()){result[0]=-1.0;return;}
-    result[0]=traceDistance(vec3(1.2,.2,2),vec3(0,0,-1),.98,p.control.x,vec2(0));
-}
-)GLSL";
-    const auto ray=dev.createCompute({nullptr,raySource,"ALR2 refit status + ray",gfx::VulkanComputeLayout::BufferPushConstants});
+    const auto ray=compute::createPipeline(dev,compute::luma_rays::distancesReliefStatus(),"ALR2 refit status + ray");
+    const std::array<float4,2> query{{{1.2f,.2f,2,.98f},{0,0,-1,0}}};
+    const auto rayInput=allocate(sizeof(query),gfx::BufferType::Storage,query.data());
     const auto rayOutput=allocate(sizeof(float),gfx::BufferType::Storage);
-    NEMI_TEST_CHECK(ray.valid()&&rayOutput.valid());
+    NEMI_TEST_CHECK(ray.valid()&&rayInput.valid()&&rayOutput.valid());
     GiGpuCasterCandidateReceipt receipt;
     // Dedicated buffer types remain rejected by the ordinary writable
     // storage API, even though their allocations have storage usage.
@@ -150,8 +135,8 @@ void main(){
     const auto dispatchRay=[&](uint32_t count){
         NEMI_TEST_CHECK(dev.beginCompute(ray));
         dev.setComputeBuffer(0,dst.triangles);dev.setComputeBuffer(1,dst.nodes);
-        dev.setComputeBuffer(2,rayOutput);
-        const std::array<uint32_t,4> params{count,0,0,0};
+        dev.setComputeBuffer(2,rayInput);dev.setComputeBuffer(3,rayOutput);
+        const std::array<uint32_t,4> params{count,1,uint32_t(tail.physicalNodes+fixed->nodes().size()),3};
         dev.setComputeUniforms(params.data(),sizeof params);
         NEMI_TEST_CHECK(dev.dispatchChecked(1));dev.endCompute();
     };
@@ -201,14 +186,40 @@ void main(){
     NEMI_TEST_CHECK(status.size()==4&&nodes.size()==tail.physicalNodes*sizeof(GiGpuBvhNode)&&
         rayBytes.size()==sizeof(float));
     std::memcpy(&distance,rayBytes.data(),sizeof distance);
-    NEMI_TEST_CHECK(distance==-1.f); // invalid GPU status blocks the entire relief trace
+    NEMI_TEST_CHECK(distance==query[0].w); // invalid GPU status: the ray meets nothing, though the triangle is there
     std::memcpy(&word,status.data(),4);std::memcpy(&mirror,nodes.data()+tail.statusOffset,4);
     NEMI_TEST_CHECK(word==(kGiGpuCasterStatusComplete|kGiGpuCasterStatusInvalid)&&mirror==word&&!giGpuCasterStatusAccepted(word));
     NEMI_TEST_CHECK(owner.visibilityReleaseReady(dev));owner.releaseAll(dev);
     for(auto h:{oldVb,m.vb,m.ib,dst.triangles,dst.nodes,dst.status})dev.destroyBuffer(h);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
+    // A box that is turned inside out is what the refit writes for triangles that are not there: no ray enters it.
+    const auto plain=compute::createPipeline(dev,compute::luma_rays::distances(),"rays and an empty box");
+    NEMI_TEST_CHECK(plain.valid());
+    for(bool empty:{false,true}) {
+        const std::array<GiGpuBvhTri,1> one{{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}}};
+        std::array<GiGpuBvhNode,1> box{};
+        box[0].lo={0,0,1,0};box[0].hi={1,1,1,0};box[0].meta={0,0,0,1};
+        if(empty)std::swap(box[0].lo,box[0].hi);
+        const std::array<float4,2> down{{{.2f,.2f,2,5},{0,0,-1,0}}};
+        const auto triangle=allocate(sizeof(one),gfx::BufferType::Storage,one.data()),node=allocate(sizeof(box),gfx::BufferType::Storage,box.data()),
+            input=allocate(sizeof(down),gfx::BufferType::Storage,down.data()),output=allocate(sizeof(float),gfx::BufferType::Storage);
+        std::vector<uint8_t> bytes;
+        dev.beginFrame(64,64);
+        NEMI_TEST_CHECK(dev.beginCompute(plain));
+        int slot=0;for(auto h:{triangle,node,input,output})dev.setComputeBuffer(slot++,h);
+        const std::array<uint32_t,4> params{1,1,1,1};
+        dev.setComputeUniforms(params.data(),sizeof params);
+        NEMI_TEST_CHECK(dev.dispatchChecked(1));dev.endCompute();
+        NEMI_TEST_CHECK(dev.readBufferAsync(output,sizeof(float),[&](auto v){bytes=std::move(v);}));
+        dev.endFrame();
+        for(int k=0;k<8&&bytes.empty();++k){dev.beginFrame(64,64);dev.endFrame();}
+        float distance=0;NEMI_TEST_CHECK(bytes.size()==sizeof(float));std::memcpy(&distance,bytes.data(),sizeof(float));
+        NEMI_TEST_CHECK(std::abs(distance-(empty?5.f:1.f))<1e-5f);
+        for(auto h:{triangle,node,input,output})dev.destroyBuffer(h);
+    }
+    dev.destroyCompute(plain);
     dev.destroyCompute(expand);dev.destroyCompute(refit);dev.destroyCompute(ray);
-    dev.destroyBuffer(rayOutput);releaseModel(dev,reliefModel);
+    dev.destroyBuffer(rayInput);dev.destroyBuffer(rayOutput);releaseModel(dev,reliefModel);
     std::cout<<"[rt-deform-visibility-vulkan] actual posed positions / ALR2 ray / invalid joint / status PASS\n";
     return 0;
 }

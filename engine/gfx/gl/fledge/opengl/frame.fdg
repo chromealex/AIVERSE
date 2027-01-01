@@ -1,0 +1,148 @@
+// The frame, and the fences that prove how far the GPU is.
+use gl
+use opengl/compute
+use opengl/draw
+use opengl/reads
+use opengl/shaders
+use opengl/state as s
+use opengl/timing
+
+const SECOND: long = 1000000000
+
+const PENDING = 0
+const COMPLETE = 1
+const LOST = 2
+
+fn _arrived(status: int) -> bool { return status==gl.ALREADY_SIGNALED||status==gl.CONDITION_SATISFIED }
+
+fn _done(d: s.Device, token: long) {
+	d.completed = max(d.completed, token)
+	s.show(d, s.SEEN_COMPLETED, d.completed)
+}
+
+fn _poll(d: s.Device) {
+	while d.healthy&&len(d.fences)>0 {
+		let status = gl.client_wait_sync(d.fences[0], 0, 0)
+		if status==gl.WAIT_FAILED { s.fail_device(d) }
+		if !_arrived(status) { return }
+		_done(d, d.fence_tokens[0])
+		gl.delete_sync(d.fences[0])
+		remove(d.fences, 0)
+		remove(d.fence_tokens, 0)
+	}
+}
+
+fn _begin_pool(d: s.Device) {
+	d.pool = (d.pool+1)%s.POOLS
+	let p = d.pools[d.pool]
+	if !gl.is_null(p.fence) { // of the frame two before, so long there
+		gl.client_wait_sync(p.fence, gl.SYNC_FLUSH_COMMANDS_BIT, SECOND)
+		gl.delete_sync(p.fence)
+		p.fence = gl.null()
+	}
+	p.next = 0
+}
+
+fn begin(d: s.Device, w, h: int) {
+	_poll(d)
+	shaders.delete_old(d, false)
+	d.in_frame = true
+	d.w = w
+	d.h = h
+	d.pass.w = w
+	d.pass.h = h
+	reads.deliver(d)
+	d.serial += 1
+	s.show(d, s.SEEN_FRAME, 1)
+	s.show(d, s.SEEN_SERIAL, d.serial)
+	if d.serial%s.SWEEP==0 { s.sweep(d) }
+	for i in 0..s.UNIFORM_SLOTS { d.uniform_sizes[i] = 0 }
+	if d.pooled { _begin_pool(d) }
+	s.forget(d)
+	if d.ring!=0&&!d.pooled { draw.orphan_ring(d) }
+	gl.bind_vertex_array(d.vertex_array)
+}
+
+// `ticket`: somebody waits for the picture of the window.
+fn end(d: s.Device, c: compute.Compute, t: timing.Times, ticket: long) {
+	timing.end(d, t)
+	if d.pooled {
+		let p = d.pools[d.pool]
+		if !gl.is_null(p.fence) { gl.delete_sync(p.fence) }
+		p.fence = gl.fence_sync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+	}
+	if c.active!=0 {
+		compute.end(d, c)
+		s.fail_device(d)
+	}
+	if d.in_frame {
+		let fence = gl.fence_sync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+		if gl.is_null(fence) {
+			s.fail_device(d) // nothing proves any more that the GPU is done with something
+		} else {
+			push(d.fences, fence)
+			push(d.fence_tokens, d.token)
+			gl.flush()
+		}
+		d.token += 1
+		d.in_frame = false
+		s.show(d, s.SEEN_TOKEN, d.token)
+		s.show(d, s.SEEN_FRAME, 0)
+	}
+	if ticket!=0 { reads.window(d, ticket) }
+	shaders.tell(d)
+}
+
+fn wait(d: s.Device) -> bool {
+	s.drain(d)
+	gl.finish()
+	return gl.get_error()==gl.NO_ERROR
+}
+
+// All that was sent is done. The browser cannot promise that.
+fn wait_sent(d: s.Device) -> bool {
+	if d.system==s.WEB||!wait(d) { return false }
+	while len(d.fences)>0 {
+		_done(d, pop(d.fence_tokens))
+		gl.delete_sync(pop(d.fences))
+	}
+	return true
+}
+
+// ---- fences for memory that the host frees
+
+fn _place(d: s.Device, token: long) -> int {
+	for i in 0..len(d.retired) {
+		if d.retired[i].token==token { return i }
+	}
+	return -1
+}
+
+fn begin_retirement(d: s.Device) -> long {
+	let fence = gl.fence_sync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+	if gl.is_null(fence) { return 0 }
+	gl.flush()
+	d.next_retired += 1
+	push(d.retired, s.Retired { token: d.next_retired, fence })
+	return d.next_retired
+}
+
+fn retirement(d: s.Device, token: long) -> int {
+	let i = _place(d, token)
+	if i<0 { return LOST }
+	let status = gl.client_wait_sync(d.retired[i].fence, 0, 0)
+	return _arrived(status) ? COMPLETE : status==gl.TIMEOUT_EXPIRED ? PENDING : LOST
+}
+
+// `idle`: the host has waited for the GPU, so the fence need not be asked.
+fn end_retirement(d: s.Device, token: long, idle: bool) {
+	let i = _place(d, token)
+	if i<0||!idle&&retirement(d, token)!=COMPLETE { return }
+	gl.delete_sync(d.retired[i].fence)
+	remove(d.retired, i)
+}
+
+fn close(d: s.Device) {
+	for f in d.fences { gl.delete_sync(f) }
+	for r in d.retired { gl.delete_sync(r.fence) }
+}

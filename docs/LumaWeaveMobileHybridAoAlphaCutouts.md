@@ -22,7 +22,7 @@ Base: 4ff20ead. Adds bounded binary alpha coverage to the regional software BLAS
 
 ## Changed files
 
-- engine/render/LumaWeaveHybridAoAlphaAbi.h, LumaWeaveHybridAoAlphaGather.h, LumaWeaveHybridAoAlphaTrace.h
+- engine/render/LumaWeaveHybridAoAlphaAbi.h, LumaWeaveHybridAoAlphaGather.h, engine/compute/shaders/ao_trace.fdg
 - engine/render/LumaWeaveHybridAoGpuBuild.h, LumaWeaveHybridAoGpuMorton.h, LumaWeaveHybridAoGpuSources.h
 - engine/render/LumaWeaveHybridAoRegionalOwner.h, LumaWeaveHybridAoGpuGeometryOwner.h, LumaWeaveHybridAoGeometryRing.h
 - engine/render/LumaWeaveHybridAoSoftwarePublication.h, LumaWeaveHybridAoSoftwareTrace.h, LumaWeaveHybridAoSoftwareOwner.h, LumaWeaveHybridAoOwner.h, LumaWeaveHybridAoTemporal.h

@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
         // ---- a face collapsed by a zero taper keeps its nominal axis (rotated), not rounding noise (Metal regression)
         {
             const GenBox ridge{12.5f, 7.f, -18.f, 3.f, 2.f, 4.f, .7f, -1.3f, 2.1f, 0.f, .6f, 0.f, 0.f};
-            const auto up = nemi::modeling::gen_detail::rotateXyz({.7f, -1.3f, 2.1f}, {0, 1, 0});
+            const auto up = genBoxVertex(GenBox{0.f, 0.f, 0.f, 1.f, 1.f, 1.f, .7f, -1.3f, 2.1f, 1.f, 1.f, 0.f, 0.f}, 8).n;
             for (uint32_t k = 8; k < 12; ++k) {
                 const auto n = genBoxVertex(ridge, k).n;
                 check(std::abs(n.x - up.x) < 1e-5f && std::abs(n.y - up.y) < 1e-5f && std::abs(n.z - up.z) < 1e-5f,

@@ -1,0 +1,60 @@
+// What a place server, its players without a person and its load test tell on the terminal (apps/place)
+use places
+
+fn _share(part, whole: f64) -> f64 { return whole>0.0 ? part/whole : 0.0 }
+
+// What the server is. `n`: port, port for browsers or 0, steps in a second, bodies, seconds that a place is kept
+fn opening(n: [int], tickets, plain: bool) -> str {
+	let web = n[1]!=0 ? ", WebSocket "+str(n[1]) : ""
+	let kind = plain ? "plain" : "encrypted"
+	var text = $"place server: {kind} UDP {n[0]}{web}, {n[2]} Hz, {n[3]} bodies, reconnect window {n[4]} s\n"
+	text += tickets ? "admission: tickets required (nemi_place ticket --key-file ... --player ID)\n" :
+		"WARNING: no --key: anybody can join as a guest (dev mode only)\n"
+	if plain { text += "WARNING: --insecure: plain UDP, nothing is encrypted or authenticated by the transport\n" }
+	if n[1]!=0 { text += "note: WebSocket is plain ws://; on the Internet put a TLS proxy in front (wss://, docs/replica.md § Place hosting)\n" }
+	return text
+}
+
+// Every few seconds. `n`: players, those away, bodies, bytes since the last line, spawned, refused, joined, resumed, replaced, expired, let in by the
+// gate, bad tickets, too often, and of the encrypted door how many shook hands (less than 0: no such door) and were refused.
+// `v`: milliseconds of a step (mean, worst), seconds since the last line
+fn state(n: [long], v: [f64]) -> str {
+	let steps = $"tick avg {places.fixed(v[0], 3)} ms worst {places.fixed(v[1], 3)} ms"
+	let each = places.fixed(_share(f64(n[3])/v[2], f64(n[0])), 0)
+	let who = $"joined {n[6]} resumed {n[7]} replaced {n[8]} expired {n[9]}"
+	let gate = $"gate admitted {n[10]} bad ticket {n[11]} rate-limited {n[12]}"
+	var door = ""
+	if n[13]>=0 { door = $" | secure handshakes {n[13]} rejected tickets {n[14]}" }
+	return $"players {n[0]} (away {n[1]}), bodies {n[2]}, {steps}, {each} B/s per client, spawned {n[4]} refused {n[5]} | {who} | {gate}{door}"
+}
+
+// The players without a person. `n`: how many play, how many there are, corrections above a centimetre, comparisons, calls, reconnects, places
+// taken up again. `v`: sums over those who play of the ping, the best ping, snapshots and bytes in a second, then of all corrections, and the largest, metres
+fn bots(what: str, n: [long], v: [f64]) -> str {
+	let play = f64(max(long(1), n[0]))
+	let ping = $"ping {places.fixed(v[0]/play, 0)} ms (best {places.fixed(v[1]/play, 0)})"
+	let seen = $"{places.fixed(v[2]/play, 1)} snapshots/s, {places.fixed(v[3]/play, 0)} B/s in per client"
+	let off = $"{n[2]} corrections > 1 cm of {n[3]}, mean {places.fixed(_share(v[4], f64(n[3])), 4)} m, max {places.fixed(v[5], 3)} m"
+	return $"{what}: {n[0]}/{n[1]} playing, {ping}, {seen}, {off} | dials {n[4]}, reconnects {n[5]}, resumed characters {n[6]}"
+}
+
+// A test with players over a made network. `n`: bodies, comparisons, corrections, bodies that are missing, those missing for who came late, inputs,
+// steps without one, pushes, bodies that they moved, boxes, refused ones, bad messages. `v`: milliseconds of a step (mean, worst), bytes in a second for
+// each player (got, sent), the mean and the largest correction, how far a body is off, and for who came late
+fn load(n: [long], v: [f64], same: bool) -> str {
+	let share = 100.0*_share(f64(n[2]), f64(n[1]))
+	var text = $"server tick: avg {places.fixed(v[0], 3)} ms, worst {places.fixed(v[1], 3)} ms ({n[0]} bodies)\n"
+	text += $"bytes per client per second: {places.fixed(v[2], 0)} received (server sent {places.fixed(v[3], 0)})\n"
+	text += $"prediction: {n[1]} reconciles, {n[2]} corrections > 1 cm ({places.fixed(share, 1)} %), mean {places.fixed(v[4], 4)} m, max {places.fixed(v[5], 3)} m\n"
+	text += $"convergence: worst body error {places.fixed(v[6], 4)} m, missing {n[3]}\n"
+	let late = same ? "same objects" : "DIFFERENT"
+	text += $"late join: {late} (worst {places.fixed(v[7], 4)} m, missing {n[4]})\n"
+	text += $"server: {n[5]} inputs, {n[6]} idle steps, {n[7]} pushes moved {n[8]} bodies, {n[9]} boxes spawned, {n[10]} refused, {n[11]} bad messages\n"
+	return text
+}
+
+test "lines" {
+	assert bots("final", [2, 3, 1, 4, 5, 6, 1], [30.0, 20.0, 40.0, 2000.0, 0.02, 0.5])==
+		"final: 2/3 playing, ping 15 ms (best 10), 20.0 snapshots/s, 1000 B/s in per client, 1 corrections > 1 cm of 4, mean 0.0050 m, max 0.500 m | dials 5, reconnects 6, resumed characters 1"
+	assert opening([1, 0, 60, 3, 30], true, false)=="place server: encrypted UDP 1, 60 Hz, 3 bodies, reconnect window 30 s\nadmission: tickets required (nemi_place ticket --key-file ... --player ID)\n"
+}

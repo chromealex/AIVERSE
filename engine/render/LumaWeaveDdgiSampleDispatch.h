@@ -1,12 +1,12 @@
 #pragma once
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/probe_light.h"
 #include "LumaWeaveDdgiSamplePass.h"
 #include "LumaWeaveDdgiIrradianceDispatch.h"
 namespace nemi::render::hybrid {
 inline gfx::ComputeHandle createDdgiSamplePipeline(gfx::Device& d){
  if(!d.supportsCompute()||!d.gpuHealthy()||(d.info().backend!=gfx::Backend::Metal&&d.info().backend!=gfx::Backend::Vulkan))return {};
- auto m=ddgiSamplePassSource(true),g=ddgiSamplePassSource(false);
- gfx::ComputeDesc desc{};desc.msl=m.c_str();desc.glsl=g.c_str();desc.label="DDGI spatial sample";
- desc.vulkanLayout=gfx::VulkanComputeLayout::TextureResources;return d.createCompute(desc);
+ return compute::createPipeline(d,compute::probe_light::ask(),"DDGI spatial sample");
 }
 inline gfx::BufferHandle allocateDdgiSampleBuffer(gfx::Device& d,uint32_t count,bool query,uint64_t budget){
  uint64_t bytes=uint64_t(count)*(query?sizeof(GpuSpatialRadianceQuery):16);
@@ -37,7 +37,7 @@ inline bool dispatchDdgiSample(gfx::Device& d,gfx::ComputeHandle pipeline,
  u.params[0]=traceDistance;u.params[1]=normalBias;u.params[2]=minVariance;u.params[3]=exponent;
  if(!d.beginCompute(pipeline))return false;
  struct End{gfx::Device& d;~End(){d.endCompute();}} end{d};
- int base=d.info().backend==gfx::Backend::Metal?4:0;
+ const int base=0;
  d.setComputeTexture(base,irr);d.setComputeTexture(base+1,vis);
  d.setComputeBuffer(0,metadata);d.setComputeBuffer(1,queries);d.setComputeBuffer(2,output);
  d.setComputeUniforms(&u,sizeof u);return d.dispatchChecked(count,1);

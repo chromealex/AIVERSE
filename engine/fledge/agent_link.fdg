@@ -1,0 +1,324 @@
+// What a game on a device and the bridge to an agent (docs/agent-bridge.md) say to each other: codes that pair them, answers of the bridge,
+// which proposals are right and who signed them, and help for people when something fails. The C++ sends the requests and holds the state.
+// GPU-TWIN: exempt — texts of single requests.
+// SIMD: exempt — as above.
+use digests
+use json_tree as tree
+
+const PAIR = 0
+const FEEDBACK = 1
+const POLL = 2
+const PROPOSAL = 3
+const RECEIPT = 4
+const RELAUNCH = 5
+const LOCAL_PATCH = 6
+const PATCH_STATE = 7
+const MODULE = 8
+
+const MOST_PAYLOAD = 16777216
+const LONGEST_LIFE: u64 = 120 // seconds until a proposal is void
+
+// In the order of livepatch::Kind.
+fn kinds() -> [str] = ["PresentationSettings", "Material", "Texture", "ShaderGraph", "Animation", "Effect", "Ui", "Object", "Model", "Sound", "Logic"]
+
+fn kind_of(name: str) -> int {
+	let all = kinds()
+	for i in 0..len(all) { if all[i]==name { return i } }
+	return -1
+}
+
+fn is_id(s: str, size: int) -> bool {
+	if len(s)!=size { return false }
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return true
+}
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+fn _letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'
+
+// The name of a thing in the game, never a path or an address.
+fn is_target(s: str) -> bool {
+	if s==""||len(s)>192||contains(s, "..")||s[0]=='.'||s[len(s)-1]=='.' { return false }
+	for c in s { if !(_letter(c)||_digit(c)||c=='_'||c=='-'||c=='.'||c==':') { return false } }
+	return true
+}
+
+// May the bridge be there? https, a name or a number of a computer, a port, and no path.
+fn is_origin(s: str) -> bool {
+	if len(s)<=8||len(s)>253||!starts_with(s, "https://")||!(_letter(s[8])||_digit(s[8])) { return false }
+	var port = -1 // digits of it, -1: none begun
+	for i in 8..len(s) {
+		let c = int(s[i])
+		if c==':' {
+			if port>=0 { return false }
+			port = 0
+		} else if port>=0 {
+			if !_digit(c) { return false }
+			port++
+		} else if !(_letter(c)||_digit(c)||c=='.'||c=='-') {
+			return false
+		}
+	}
+	return port<0||port>=1&&port<=5
+}
+
+// The code that a person typed: "abcd-2345" is "ABCD2345"; one of 32 digits stays as it is. Empty: it is none.
+fn pairing_code(typed: str) -> str {
+	if is_id(typed, 32) { return typed }
+	let out: [u8] = []
+	for c in typed {
+		if c==' '||c=='-' { continue }
+		let big = c>='a'&&c<='z' ? int(c)-32 : int(c)
+		if !(_letter(big)&&big!='I'&&big!='L'&&big!='O'||big>='2'&&big<='9')||len(out)==8 { return "" }
+		push(out, big)
+	}
+	return len(out)==8 ? str(out) : ""
+}
+
+// The document of a request from names and values in turn; '#' before a name: its value is a number.
+fn message(rows: [str]) -> str {
+	let names: [str] = []
+	let values: [tree.Tree] = []
+	for i in 0..len(rows)/2 {
+		let number = starts_with(rows[i*2], "#")
+		push(names, number ? rows[i*2][1..] : rows[i*2])
+		push(values, number ? tree.literal(rows[i*2+1]) : tree.text(rows[i*2+1]))
+	}
+	return tree.write(tree.object(names, values))
+}
+
+fn _told(t: tree.Tree, name: str) -> str = tree.text_of(t, name, "")
+
+fn _whole(t: tree.Tree, name: str, other: long) -> long! {
+	let v = tree.part(t, name)
+	if v.kind!=tree.NUMBER { return other }
+	if tree.is_plain(v) {
+		if !is_long(v.text) { fail("a number that is too large") }
+		return long(v.text)
+	}
+	return long(floor(min(max(tree.number_of(v), -140737488355328.0), 140737488355327.0)))
+}
+
+fn _need(right: bool, what: str) -> bool! {
+	if !right { fail(what) }
+	return true
+}
+
+// The parts of an answer that the game needs, or an error if it is not the answer to what was asked. `asked`: the build and the project
+// for PAIR, the number of the feedback for FEEDBACK and POLL, that of the patch and its state for RECEIPT, that of the patch and the
+// digest for MODULE, else that of the patch.
+fn answer(kind: int, body: str, asked: [str]) -> [str]! {
+	let t = tree.read(body)?
+	let patch = _told(t, "patch_id")==asked[0]
+	if kind==PAIR {
+		let expires = _whole(t, "expires", 0)?
+		let session = _told(t, "session")
+		let token = _told(t, "device_token")
+		_need(is_id(session, 32)&&is_id(token, 64)&&_told(t, "build")==asked[0]&&_told(t, "project")==asked[1]&&expires>0, "scope")?
+		return [session, token, str(expires)]
+	}
+	if kind==FEEDBACK {
+		_need(_told(t, "feedback_id")==asked[0], "receipt")?
+	} else if kind==RECEIPT {
+		_need(patch&&_told(t, "status")==asked[1], "receipt")?
+	} else if kind==MODULE {
+		_need(patch&&_told(t, "sha256")==asked[1], "module")?
+		return [_told(t, "module")]
+	} else if kind==PATCH_STATE {
+		_need(t.kind==tree.OBJECT&&patch&&tree.part(t, "carry_over").kind==tree.OBJECT, "patch state")?
+	} else if kind==POLL {
+		_need(t.kind==tree.LIST&&len(t.items)<=128, "queue")?
+		return _queued(t.items, asked[0])
+	} else {
+		_need(patch, "patch")?
+	}
+	return []
+}
+
+// How many proposals wait for this feedback, and the first of them.
+fn _queued(items: [tree.Tree], feedback: str) -> [str] {
+	var many = 0
+	var first = ""
+	for v in items {
+		if feedback==""||_told(v, "feedback")!=feedback||_told(v, "status")!="queued"||!is_id(_told(v, "id"), 32) { continue }
+		if many==0 { first = _told(v, "id") }
+		many++
+	}
+	return [str(many), first]
+}
+
+// What a proposal is asked to be made for.
+const FOR_FEEDBACK = 0
+const FOR_BUILD = 1
+const FOR_PROJECT = 2
+const FOR_SESSION = 3
+const FOR_PATCH = 4
+
+// Its kind as a number, the digest, the target, the payload in base64, the signature, when it ends, the note, the description, then what
+// the player may choose. An error if it is not for this frame of this game.
+fn proposal(body: str, asked: [str], epoch, tick: long) -> [str]! {
+	let t = tree.read(body)?
+	let e = tree.part(t, "envelope")
+	let scope = tree.part(e, "scope")
+	let ours = _told(scope, "buildSha")==asked[FOR_BUILD]&&_told(scope, "projectHash")==asked[FOR_PROJECT]&&_told(scope, "sessionId")==asked[FOR_SESSION]
+	let approved = tree.part(t, "requires_local_approval")
+	let asks = _told(t, "status")=="proposal_only"&&approved.kind==tree.FLAG&&approved.text!=""
+	_need(ours&&asks&&_told(t, "feedback_id")==asked[FOR_FEEDBACK]&&_told(e, "patchId")==asked[FOR_PATCH], "scope")?
+	_need(_whole(scope, "runtimeEpoch", -1)?==epoch&&_whole(e, "tick", -1)?==tick&&_whole(e, "baseRevision", -1)?==0, "scope")?
+	let target = _told(e, "target")
+	let digest = _told(e, "payloadSha256")
+	_need(is_target(target)&&is_id(digest, 64), "scope")?
+	let kind = kind_of(_told(e, "kind"))
+	_need(kind>=0, "kind")?
+	let payload = _told(t, "payload")
+	_need(payload!=""&&len(payload)<=(MOST_PAYLOAD+2)/3*4, "size")?
+	let expires = _whole(t, "expires", 0)?
+	_need(expires>0, "clock")?
+	let told = tree.part(t, "options")
+	let options: [str] = []
+	if told.kind!=tree.NOTHING {
+		_need(told.kind==tree.LIST&&len(told.items)<=2, "options")?
+		for v in told.items { push(options, v.kind==tree.TEXT ? v.text : "") }
+		_need(are_options(options), "options")?
+	}
+	let described = $"{kinds()[kind]} / {target}{len(options)>0 ? " (choose: check now / rebuild from this tick)" : ""}"
+	let out = [str(kind), digest, target, payload, _told(t, "mac"), str(expires), _note(_told(t, "note")), described]
+	for s in options { push(out, s) }
+	return out
+}
+
+// At most 1024 bytes on lines, without other signs that draw nothing.
+fn _note(s: str) -> str {
+	let out: [u8] = []
+	for i in 0..min(len(s), 1024) { push(out, s[i]<32&&s[i]!='\n' ? ' ' : s[i]) }
+	return str(out)
+}
+
+// "preview", "relaunch" or both in this order: what a player may choose for a change of the logic.
+fn are_options(o: [str]) -> bool {
+	if len(o)==0 { return true }
+	return len(o)==1 ? o[0]=="preview"||o[0]=="relaunch" : len(o)==2&&o[0]=="preview"&&o[1]=="relaunch"
+}
+
+// The texts of a proposal as they are signed, then its signature, the token of the device and the options.
+const FEEDBACK_ID = 0
+const BUILD = 1
+const PROJECT = 2
+const SESSION = 3
+const PATCH = 4
+const DIGEST = 5
+const TARGET = 6
+const SIGNATURE = 7
+const TOKEN = 8
+const OPTIONS = 9
+// Its numbers.
+const EPOCH = 0
+const REVISION = 1
+const TICK = 2
+const KIND = 3
+const EXPIRES = 4
+const NOW = 5
+
+fn signed_text(texts: [str], numbers: [u64]) -> str {
+	let lines = ["AIVERSE-BRIDGE-PROPOSAL-1", texts[FEEDBACK_ID], texts[BUILD], texts[PROJECT], texts[SESSION], str(numbers[EPOCH]), texts[PATCH], texts[DIGEST],
+		str(numbers[REVISION]), str(numbers[TICK]), numbers[KIND]<u64(len(kinds())) ? kinds()[int(numbers[KIND])] : "", texts[TARGET], str(numbers[EXPIRES])]
+	if len(texts)>OPTIONS { push(lines, "options:"+join(texts[OPTIONS..], ",")) }
+	return join(lines, "\n")
+}
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+// Did the bridge that this device is paired with sign exactly this proposal, and is it still good?
+fn is_signed(texts: [str], numbers: [u64], payload: [u8]) -> bool {
+	let options = texts[OPTIONS..]
+	let named = is_id(texts[BUILD], 40)&&is_id(texts[PROJECT], 64)&&is_id(texts[SESSION], 32)&&numbers[EPOCH]!=0&&is_id(texts[PATCH], 32)
+	if !named||!is_id(texts[DIGEST], 64)||numbers[KIND]>=u64(len(kinds()))||!is_target(texts[TARGET]) { return false }
+	if !is_id(texts[FEEDBACK_ID], 32)||!is_id(texts[SIGNATURE], 64)||!is_id(texts[TOKEN], 64) { return false }
+	let now = numbers[NOW]
+	if now==0||numbers[EXPIRES]<=now||numbers[EXPIRES]-now>LONGEST_LIFE { return false }
+	if len(payload)==0||len(payload)>MOST_PAYLOAD||!are_options(options)||len(options)>0&&kinds()[int(numbers[KIND])]!="Logic" { return false }
+	let ok = [0]
+	let told = digests.from_hex(_bytes(texts[SIGNATURE]), ok)
+	let right = digests.hmac_sha256(_bytes(texts[TOKEN]), _bytes(signed_text(texts, numbers)))
+	return digests.equal(told, right)&&str(digests.hex(digests.sha256(payload), false))==texts[DIGEST]
+}
+
+fn _any(s: str, words: [str]) -> bool {
+	for w in words { if contains(s, w) { return true } }
+	return false
+}
+
+// What the device shows after a request that failed: the state, help for the person, and "forget" if the bridge knows it no longer.
+fn failure(kind, status: int, late: bool, trouble, origin: str) -> [str] {
+	if status==0&&_any(trouble, ["ertif", "SSL", "TLS", "trust", "andshake", "CertPath"]) {
+		return ["Certificate refused by the device.",
+			"This build does not trust the bridge certificate. Rebuild the Debug app with run_bridge.py build-args (it pins this computer's local CA), or restart the bridge if its certificate was regenerated.",
+			""]
+	}
+	if status==0 {
+		return [late ? "Bridge did not answer in time." : "Cannot reach the bridge.",
+			$"Check: the bridge is running on the computer (start-bridge) and the computer is awake; the phone is on the same Wi-Fi/LAN (not mobile data, guest Wi-Fi, a network with client isolation or a VPN); the address {origin} is the computer's current one; its firewall allows that port.",
+			""]
+	}
+	if status==429 {
+		return ["Too many attempts; the bridge asks to wait.", "Wait a few minutes, then try again with a new code (run_bridge.py pair).", ""]
+	}
+	if kind==PAIR {
+		return ["Pairing refused.",
+			"The code is wrong, expired (5 minutes) or already used, or this app was built for another engine build/project. Get a new code with run_bridge.py pair; rebuild with run_bridge.py build-args if it persists.",
+			""]
+	}
+	if status==413 { return ["Too large for the bridge.", "Use fewer or smaller marks/images.", ""] }
+	return ["Bridge refused the request.", "The development session may have expired or the bridge restarted: Disconnect and pair again.",
+		status==401||status==403 ? "forget" : ""]
+}
+
+// The digest that a change of code names: {"code": "<sha256>"}; empty if it names none.
+fn module_digest(payload: str) -> str {
+	let t = tree.read(payload)??tree.nothing()
+	let s = _told(t, "code")
+	return is_id(s, 64) ? s : ""
+}
+
+test "codes and origins" {
+	assert pairing_code("abcd-2345")=="ABCD2345"&&pairing_code(" AB CD 23 45 ")=="ABCD2345"
+	assert pairing_code("ABCD-234")==""&&pairing_code("ABCD-2341")==""&&pairing_code("ABCD-23455")==""
+	assert is_origin("https://10.0.0.2:8443")&&is_origin("https://box.local")&&!is_origin("http://box")&&!is_origin("https://box/")
+	assert !is_origin("https://box:")&&!is_origin("https://box:123456")&&!is_origin("https://-box")&&!is_origin("https://a:1:2")
+}
+
+test "answers" {
+	let id = "0123456789abcdef0123456789abcdef"
+	let queue = $"[{{\"feedback\":\"f\",\"status\":\"queued\",\"id\":\"{id}\"}},{{\"feedback\":\"g\",\"status\":\"queued\",\"id\":\"{id}\"}}]"
+	assert join(answer(POLL, queue, ["f"])??[], "|")=="1|"+id&&join(answer(POLL, queue, [""])??[], "|")=="0|"
+	assert join(answer(POLL, "{}", ["f"])??["wrong"], "|")=="wrong"
+	assert join(answer(RECEIPT, "{\"patch_id\":\"p\",\"status\":\"accepted\"}", ["p", "accepted"])??["wrong"], "|")==""
+	assert message(["#tick", "7", "task", "a\"b"])=="{\"tick\":7,\"task\":\"a\\\"b\"}"
+	assert module_digest("{\"code\":\"x\"}")==""&&module_digest("nothing")==""
+}
+
+test "a signature holds for its proposal only" {
+	let texts = [_repeat("1", 32), _repeat("a", 40), _repeat("b", 64), _repeat("c", 32), _repeat("2", 32), "", "code:door", "", _repeat("d", 64), "preview", "relaunch"]
+	let payload = _bytes("{\"code\":1}")
+	texts[DIGEST] = str(digests.hex(digests.sha256(payload), false))
+	let numbers: [u64] = [1, 0, 42, 10, 1100, 1000]
+	texts[SIGNATURE] = str(digests.hex(digests.hmac_sha256(_bytes(texts[TOKEN]), _bytes(signed_text(texts, numbers))), false))
+	assert is_signed(texts, numbers, payload)
+	assert !is_signed(texts, numbers, _bytes("{\"code\":2}"))
+	numbers[TICK] = 43
+	assert !is_signed(texts, numbers, payload)
+	numbers[TICK] = 42
+	numbers[NOW] = 1100
+	assert !is_signed(texts, numbers, payload)
+}
+
+fn _repeat(s: str, many: int) -> str {
+	var out = ""
+	for _ in 0..many { out += s }
+	return out
+}

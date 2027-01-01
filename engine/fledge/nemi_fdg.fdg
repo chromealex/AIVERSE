@@ -1,0 +1,984 @@
+// The parts of the engine that are written in Fledge, as one C library: one runtime for all of them.
+// Engine code calls them through the C++ header of each part, such as MeshReduce.h. After a change here or in a package:
+// python3 tools/fledge/generate.py
+// New functions go into the file of their area in exports/, see docs/fledge-in-engine.md.
+use bevel
+use bignum
+use bignum/format as number_format
+use bignum/huge
+use contours
+use curves
+use decimate
+use digests
+use geometry/exact
+use exports/actors as _actors
+use exports/apps as _apps
+use exports/bench as _bench
+use exports/live as _live
+use exports/markup as _markup
+use exports/clients as _clients
+use exports/core as _core
+use exports/gfx as _gfx
+use exports/media as _media
+use exports/modeling as _modeling
+use exports/pack as _pack
+use exports/passes as _passes
+use exports/render as _render
+use exports/sim as _sim
+use exports/land as _land
+use exports/light_card as _light_card
+use exports/uploads as _uploads
+use exports/view as _view
+use exports/view_field_sheet as _view_field_sheet
+use exports/view_hero as _view_hero
+use exports/view_flat as _view_flat
+use exports/view_tree as _view_tree
+use exports/view_interface as _view_interface
+use exports/view_marks as _view_marks
+use exports/scene_lights as _scene_lights
+use exports/view_data as _view_data
+use exports/view_overlays as _view_overlays
+use exports/view_overlay_shapes as _view_overlay_shapes
+use exports/view_overlay_rules as _view_overlay_rules
+use exports/view_paint as _view_paint
+use exports/view_plants as _view_plants
+use exports/view_pool as _view_pool
+use exports/view_cloud as _view_cloud
+use exports/view_cues as _view_cues
+use exports/view_emitters as _view_emitters
+use exports/view_playback as _view_playback
+use exports/view_pictures as _view_pictures
+use exports/view_alone as _view_alone
+use exports/view_scene as _view_scene
+use exports/view_entities as _view_entities
+use exports/view_graphs as _view_graphs
+use exports/view_graph_pool as _view_graph_pool
+use exports/view_show as _view_show
+use exports/view_shores as _view_shores
+use exports/view_sounds as _view_sounds
+use exports/view_volumes as _view_volumes
+use exports/view_sprites as _view_sprites
+use exports/view_swipe as _view_swipe
+use exports/view_units as _view_units
+use exports/caves as _caves
+use exports/water as _water
+use exports/world as _world
+use fonts
+use game_data
+use generators
+use geodesic
+use geometry/convex as bodies
+use geometry/space
+use glyphs
+use graphs
+use grid as plane_grid
+use grid/volume as box_grid
+use locale_text
+use mesh_edit
+use nav_path
+use nav_rooms
+use noise
+use outlines
+use real
+use redact
+use rounding
+use shapes
+use silhouettes
+use solids
+use string_table
+use svg
+use text_direction
+use triangle_order
+use unwrap
+use zstd
+
+// Triangles for a coarser level of detail over the same points. `info` has one place, for the error of the result.
+// The bits of `flags`: 1 keeps the open border, 2 takes and gives errors as distances.
+@export(nemi_fdg_mesh_reduce) fn mesh_reduce(points: [decimate.Point], triangles: [int], wanted: int, limit: f32, flags: int, values: [f32], weights: [f32], info: [f32]) -> [int] {
+	let o = decimate.plain()
+	o.keep_border = flags&1!=0
+	o.absolute = flags&2!=0
+	o.values = values
+	o.weights = weights
+	let r = decimate.reduce(points, triangles, wanted, limit, o)
+	info[0] = r.error
+	return r.triangles
+}
+
+@export(nemi_fdg_triangle_order) fn triangle_order_of(triangles: [int], points: int) -> [int] {
+	return triangle_order.order(triangles, points)
+}
+
+// The places of all vertices of several meshes on common sheets, mesh after mesh. `sizes` has three numbers for each
+// mesh: vertices, corners, and 1 if it has normals; `normals` holds those of the meshes that have them. The new corners
+// and numbers of vertices are written over the old ones, and `sheet` gets the width and the height.
+@export(nemi_fdg_mesh_unwrap) fn mesh_unwrap(points, normals: [unwrap.Vec], corners, sizes: [int], scale: f32, size, gap, rounds: int, sheet: [int]) -> [unwrap.Point]! {
+	let meshes: [unwrap.Mesh] = []
+	var point = 0
+	var normal = 0
+	var corner = 0
+	for i in 0..len(sizes)/3 {
+		let count = sizes[i*3]
+		let ends = corner+sizes[i*3+1]
+		let bent = sizes[i*3+2]!=0 ? count : 0
+		push(meshes, unwrap.Mesh { points: points[point..point+count], normals: normals[normal..normal+bent], corners: corners[corner..ends] })
+		point += count
+		normal += bent
+		corner = ends
+	}
+	let o = unwrap.plain()
+	o.scale = scale
+	o.size = size
+	o.gap = gap
+	o.rounds = rounds
+	let r = unwrap.unfold(meshes, o)?
+	sheet[0] = r.width
+	sheet[1] = r.height
+	let all: [unwrap.Point] = []
+	corner = 0
+	for i in 0..len(r.parts) {
+		let part = r.parts[i]
+		sizes[i*3] = len(part.points)
+		for p in part.points { push(all, p) }
+		for c in part.corners {
+			corners[corner] = c
+			corner++
+		}
+	}
+	return all
+}
+
+// Three corners for each triangle, in and out. The operations: 0 joins, 1 takes the second from the first, 2 keeps
+// what both share.
+// The arrays of the caller are filled: 10*n*n+2 cells with 60*n*n neighbours, 20 sides.
+@export(nemi_fdg_geodesic_sphere) fn geodesic_sphere(n: int, centres: [geodesic.Point], first, next: [int], areas: [long], face_centres: [geodesic.Point], face_starts: [int]) {
+	let made = geodesic.sphere(n)
+	for i in 0..len(centres) { centres[i] = made.centres[i] }
+	for i in 0..len(first) { first[i] = made.first[i] }
+	for i in 0..len(next) { next[i] = made.next[i] }
+	for i in 0..len(areas) { areas[i] = made.areas[i] }
+	for i in 0..20 {
+		face_centres[i] = made.face_centres[i]
+		face_starts[i] = made.face_starts[i]
+	}
+}
+
+@export(nemi_fdg_sphere_cell) fn sphere_cell(centres: [geodesic.Point], first, next: [int], face_centres: [geodesic.Point], face_starts: [int], x, y, z: long) -> int =
+	geodesic.cell_under(geodesic.Sphere { centres, first, next, areas: [], face_centres, face_starts }, x, y, z)
+@export(nemi_fdg_sphere_quads) fn sphere_quads(corners: [geodesic.Point]) -> [long] = geodesic.quad_areas(corners)
+@export(nemi_fdg_sphere_chord) fn sphere_chord(a, b: geodesic.Point) -> long = geodesic.chord(a, b)
+@export(nemi_fdg_sphere_chords) fn sphere_chords(centres: [geodesic.Point], first, next, out: [int]) {
+	geodesic.chords(centres, first, next, out)
+}
+
+@export(nemi_fdg_solids_combine) fn solids_combine(first, second: [solids.Corner], operation: int) -> [solids.Corner]! {
+	return solids.combine(first, second, operation)
+}
+
+// Breaks the box from `low` to `high` into one cell for each site.
+@export(nemi_fdg_solids_cells) fn solids_cells(low, high: exact.Spot, sites: [exact.Spot]) -> [solids.Rim] {
+	return solids.cells(low, high, sites)
+}
+
+// A path over the rooms of a navigation mesh: nav_path.find. The last item of `rooms` only says where the doors end.
+// `spot` has x and z of the first column, the size of one and the margin.
+@export(nemi_fdg_nav_find) fn nav_find(rooms: [nav_path.Room], doors: [nav_path.Door[real.Fix]], spot, prices: [real.Fix], areas: u64, from, to: nav_path.Stop[real.Fix], start, end: int, hops: [nav_path.Hop[real.Fix]], most: long, by_doors: bool, marks: [nav_path.Mark[real.Fix]], state: [int], turn: int, row, ways: [int], answer: [nav_path.Answer[real.Fix]]) -> [nav_path.Stop[real.Fix]] {
+	return nav_path.find(_net(rooms, doors, spot, prices, areas), from, to, start, end, hops, most, by_doors, nav_path.Book { marks: marks, state: state, turn: turn }, row, ways, answer)
+}
+
+@export(nemi_fdg_nav_find_float) fn nav_find_float(rooms: [nav_path.Room], doors: [nav_path.Door[real.Float]], spot, prices: [real.Float], areas: u64, from, to: nav_path.Stop[real.Float], start, end: int, hops: [nav_path.Hop[real.Float]], most: long, by_doors: bool, marks: [nav_path.Mark[real.Float]], state: [int], turn: int, row, ways: [int], answer: [nav_path.Answer[real.Float]]) -> [nav_path.Stop[real.Float]] {
+	return nav_path.find(_net(rooms, doors, spot, prices, areas), from, to, start, end, hops, most, by_doors, nav_path.Book { marks: marks, state: state, turn: turn }, row, ways, answer)
+}
+
+fn _net[T: real.Real](rooms: [nav_path.Room], doors: [nav_path.Door[T]], spot, prices: [T], areas: u64) -> nav_path.Net[T] {
+	return nav_path.Net { rooms: rooms, doors: doors, x: spot[0], z: spot[1], cell: spot[2], margin: spot[3], prices: prices, areas: areas }
+}
+
+// The rooms of a tile of a navigation mesh: nav_rooms.rooms. `owner` gets the room of each span.
+@export(nemi_fdg_nav_rooms) fn nav_rooms_of(w, d: int, first: [int], y: [real.Fix], area: [int], flat: bool, owner: [int], link: fn(int, int, int, int, int, int) -> bool) -> [nav_rooms.Rect] {
+	return nav_rooms.rooms(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, area, flat)
+}
+
+@export(nemi_fdg_nav_rooms_float) fn nav_rooms_float(w, d: int, first: [int], y: [real.Float], area: [int], flat: bool, owner: [int], link: fn(int, int, int, int, int, int) -> bool) -> [nav_rooms.Rect] {
+	return nav_rooms.rooms(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, area, flat)
+}
+
+// The doors of `rooms`, which `owner` counts from `own`.
+@export(nemi_fdg_nav_ways) fn nav_ways(w, d: int, first: [int], y: [real.Fix], owner: [int], link: fn(int, int, int, int, int, int) -> bool, rooms: [nav_rooms.Rect], own: int) -> [nav_rooms.Way[real.Fix]] {
+	return nav_rooms.ways(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, rooms, own)
+}
+
+@export(nemi_fdg_nav_ways_float) fn nav_ways_float(w, d: int, first: [int], y: [real.Float], owner: [int], link: fn(int, int, int, int, int, int) -> bool, rooms: [nav_rooms.Rect], own: int) -> [nav_rooms.Way[real.Float]] {
+	return nav_rooms.ways(nav_rooms.Columns { w: w, d: d, first: first, y: y, owner: owner, link: link }, rooms, own)
+}
+
+@export(nemi_fdg_nav_bends) fn nav_bends(gates: [nav_path.Gate[real.Fix]]) -> [int] {
+	return nav_path.bends(gates)
+}
+
+@export(nemi_fdg_nav_bends_float) fn nav_bends_float(gates: [nav_path.Gate[real.Float]]) -> [int] {
+	return nav_path.bends(gates)
+}
+
+@export(nemi_fdg_solids_half) fn solids_half(corners: [solids.Corner], axis: int, at, side, slack: f32) -> [solids.Corner] {
+	return solids.half(corners, axis, at, side, slack)
+}
+
+// `made` gets the corners of the triangles, as many as fit, and `counts` how many there are.
+@export(nemi_fdg_bevel) fn bevel_edges(places: [solids.Vec3], uv: [f32], corners: [int], style: bevel.Style, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	let r = bevel.bevel(places, uv, corners, style)?
+	counts[0] = len(r.corners)
+	for i in 0..min(len(made), len(r.corners)) { made[i] = r.corners[i] }
+	return r.points
+}
+
+// `made` gets the corners of the triangles, `kept` the vertices that stay, and `counts` how many there are of each.
+@export(nemi_fdg_mesh_weld) fn mesh_weld(places: [solids.Vec3], corners: [int], step: f32, made, kept, counts: [int]) {
+	let first: [int] = []
+	_give_joined(mesh_edit.weld(places, corners, step, first), first, made, kept, counts)
+}
+
+@export(nemi_fdg_mesh_coarsen) fn mesh_coarsen(places: [solids.Vec3], corners: [int], step: f32, made, kept, counts: [int]) {
+	let first: [int] = []
+	_give_joined(mesh_edit.coarsen(places, corners, step, first), first, made, kept, counts)
+}
+
+fn _give_joined(out, first, made, kept, counts: [int]) {
+	for i in 0..len(out) { made[i] = out[i] }
+	for i in 0..len(first) { kept[i] = first[i] }
+	counts[0] = len(out)
+	counts[1] = len(first)
+}
+
+// The points of a mesh and what is next to each. The result has their normals. `first`, `offsets` and `border` have room
+// for a point for each vertex, `offsets` for one more, `neighbours` for two for each corner.
+@export(nemi_fdg_mesh_net) fn mesh_net(places: [solids.Vec3], corners, first, point, offsets, neighbours: [int], border: [u8]) -> [solids.Vec3] {
+	let n = mesh_edit.net(places, corners)
+	for i in 0..len(n.first) {
+		first[i] = n.first[i]
+		border[i] = n.border[i] ? 1 : 0
+	}
+	for i in 0..len(n.point) { point[i] = n.point[i] }
+	for i in 0..len(n.offsets) { offsets[i] = n.offsets[i] }
+	for i in 0..len(n.neighbours) { neighbours[i] = n.neighbours[i] }
+	return n.normals
+}
+
+@export(nemi_fdg_mesh_choose) fn mesh_choose(places: [solids.Vec3], corners: [int], by: mesh_edit.Choice, chosen: [int]) {
+	let taken = mesh_edit.choose(places, corners, by)
+	for t in 0..len(taken) { chosen[t] = taken[t] ? 1 : 0 }
+}
+
+fn _give(r: mesh_edit.Edited, made, counts: [int]) -> [mesh_edit.Laid] {
+	counts[0] = len(r.corners)
+	for i in 0..len(r.corners) { made[i] = r.corners[i] }
+	return r.points
+}
+
+@export(nemi_fdg_mesh_solidify) fn mesh_solidify(places, normals: [solids.Vec3], corners: [int], thickness: f32, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(mesh_edit.solidify(places, normals, corners, thickness)?, made, counts)
+}
+
+@export(nemi_fdg_mesh_extrude) fn mesh_extrude(places, normals: [solids.Vec3], corners, chosen: [int], pull: mesh_edit.Pull, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(mesh_edit.extrude(places, normals, corners, chosen, pull)?, made, counts)
+}
+
+// The points of a curve. `far` has room for one more than the most points and gets how far along each one is.
+@export(nemi_fdg_curve) fn curve(points: [solids.Vec3], style: curves.CurveStyle, far: [f32]) -> [solids.Vec3]! {
+	let out = curves.curve(points, style)?
+	let lengths = curves.lengths(out, style.closed==1)
+	for i in 0..len(lengths) { far[i] = lengths[i] }
+	return out
+}
+
+fn _give_surface(m: mesh_edit.Surface, made, counts: [int]) -> [mesh_edit.Vertex] {
+	counts[0] = len(m.corners)
+	for i in 0..len(m.corners) { made[i] = m.corners[i] }
+	return m.points
+}
+
+@export(nemi_fdg_sweep) fn sweep(outline: [curves.Flat], path: [solids.Vec3], far: [f32], style: curves.Sweep, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.sweep(outline, path, far, style)?, made, counts)
+}
+
+// The outlines of all sections lie one after the other.
+@export(nemi_fdg_loft) fn loft(all: [curves.Flat], sections: [curves.Section], style: curves.Loft, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.loft(all, sections, style)?, made, counts)
+}
+
+@export(nemi_fdg_lathe) fn lathe(outline: [curves.Flat], style: curves.Lathe, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(curves.lathe(outline, style)?, made, counts)
+}
+
+@export(nemi_fdg_box) fn box(size: solids.Vec3, width: f32, steps: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.box(size, width, steps), made, counts)
+}
+
+@export(nemi_fdg_ball) fn ball(radius: f32, rings, segments: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.ball(radius, rings, segments), made, counts)
+}
+
+@export(nemi_fdg_drum) fn drum(bottom, top, height: f32, segments: int, made, counts: [int]) -> [mesh_edit.Vertex] {
+	return _give_surface(shapes.drum(bottom, top, height, segments), made, counts)
+}
+
+// Every three vertices are a triangle.
+@export(nemi_fdg_mesh_chamfer) fn mesh_chamfer(places: [solids.Vec3], corners: [int], amount: f32) -> [mesh_edit.Vertex]! {
+	return rounding.chamfer(places, corners, amount)?
+}
+
+@export(nemi_fdg_mesh_subdivide) fn mesh_subdivide(places: [solids.Vec3], corners: [int], levels: int, made, counts: [int]) -> [mesh_edit.Laid]! {
+	return _give(rounding.subdivide(places, corners, levels)?, made, counts)
+}
+
+@export(nemi_fdg_mesh_divide) fn mesh_divide(places: [solids.Vec3], corners: [int], levels: int, made, counts: [int]) -> [mesh_edit.Vertex]! {
+	return _give_surface(shapes.divide(places, corners, levels)?, made, counts)
+}
+
+@export(nemi_fdg_mesh_move) fn mesh_move(vertices: [shapes.Full], by, angles, scale: solids.Vec3) {
+	shapes.move(vertices, by, angles, scale)
+}
+
+@export(nemi_fdg_mesh_repeat) fn mesh_repeat(vertices: [shapes.Full], corners: [int], points, used: int, by: shapes.Copies) {
+	shapes.repeat(vertices, corners, points, used, by)
+}
+
+@export(nemi_fdg_mesh_shade) fn mesh_shade(vertices: [shapes.Full], corners: [int]) {
+	shapes.shade(vertices, corners)
+}
+
+@export(nemi_fdg_mesh_atlas) fn mesh_atlas(vertices: [shapes.Full], corners: [int], gap: f32, out: [shapes.Full]) {
+	shapes.atlas(vertices, corners, gap, out)
+}
+
+@export(nemi_fdg_mesh_project) fn mesh_project(vertices: [shapes.Full], way: int, scale: f32) {
+	shapes.project(vertices, way, scale)
+}
+
+@export(nemi_fdg_fit) fn fit(points, axes: [solids.Vec3]) -> shapes.Fit {
+	return shapes.fit(points, axes)
+}
+
+// Three points make a triangle.
+@export(nemi_fdg_volume) fn volume(points: [solids.Vec3]) -> f64 {
+	return shapes.volume(points)
+}
+
+// Prepares outlines that end at `ends` in `points` to become solid. The lists get what the fields of outlines.Plan have,
+// `counts` the numbers of rings, regions, corners of caps and holes. `width` is the bevel asked for and gets the one that fits.
+@export(nemi_fdg_outlines) fn outlines_plan(points: [curves.Flat], ends: [int], eps, smooth: f32, width: [f32], ring_ends, region_rings, caps, region_caps, counts: [int]) -> [outlines.Rimmed]! {
+	let p = outlines.plan(points, ends, eps, width[0], smooth)?
+	for i in 0..len(p.ring_ends) { ring_ends[i] = p.ring_ends[i] }
+	for i in 0..len(p.region_rings) {
+		region_rings[i] = p.region_rings[i]
+		region_caps[i] = p.region_caps[i]
+	}
+	for i in 0..len(p.caps) { caps[i] = p.caps[i] }
+	counts[0] = len(p.ring_ends)
+	counts[1] = len(p.region_rings)
+	counts[2] = len(p.caps)
+	counts[3] = p.holes
+	width[0] = p.bevel
+	return p.points
+}
+
+// `ends` has room for a third of the most points. `counts` gets the number of outlines, then what the caller wants to know.
+fn _give_drawing(d: contours.Drawing, ends, counts: [int]) -> [curves.Flat] {
+	counts[0] = len(d.ends)
+	for i in 0..len(d.ends) { ends[i] = d.ends[i] }
+	return d.points
+}
+
+// `missing` has room for a character for each byte of the text, and counts[1] gets how many the font has not.
+@export(nemi_fdg_text_contours) fn text_contours(data: [u8], tables: glyphs.Tables, text: [u8], layout: contours.Layout, ends, missing, counts: [int]) -> [curves.Flat]! {
+	let unknown: [int] = []
+	let d = contours.text(glyphs.Font { data: data, tables: tables }, text, layout, unknown)?
+	for i in 0..len(unknown) { missing[i] = unknown[i] }
+	counts[1] = len(unknown)
+	return _give_drawing(d, ends, counts)
+}
+
+// counts[1..] get how many of each kind in svg.fdg are left out.
+@export(nemi_fdg_svg_contours) fn svg_contours(text: str, width, height, tolerance: f32, ends, counts: [int]) -> [curves.Flat]! {
+	let skipped = array(svg.KINDS, 0)
+	let d = svg.outlines_of(text, width, height, tolerance, skipped)?
+	for i in 0..svg.KINDS { counts[1+i] = skipped[i] }
+	return _give_drawing(d, ends, counts)
+}
+
+// JSON: the kinds of generators in the order of their numbers.
+@export(nemi_fdg_generators) fn generator_kinds() -> str {
+	return generators.catalog()
+}
+
+@export(nemi_fdg_generator_settings) fn generator_settings(kind: int, seed: u64, vary: bool, given: [f32]) -> [f32]! {
+	return generators.settings(kind, seed, vary, given)
+}
+
+@export(nemi_fdg_generate) fn generate(kind: int, seed: u64, values: [f32], way: [curves.Flat]) -> str {
+	return generators.document(kind, seed, values, way)
+}
+
+@export(nemi_fdg_generator_variant) fn generator_variant(seed: u64, number: int) -> u64 {
+	return generators.variant(seed, number)
+}
+
+// Three numbers from 0 to 255.
+@export(nemi_fdg_border_color) fn border_color(rgba: [u8], wide, high: int) -> [int] {
+	return silhouettes.border_color(rgba, wide, high)
+}
+
+// Changes `mask`. `dropped` has one place, for the number of pixels in the pieces that are gone.
+@export(nemi_fdg_silhouette_clean) fn silhouette_clean(mask: [u8], wide, high: int, least: f32, largest, filled: bool, dropped: [int]) -> silhouettes.Bounds {
+	let m = silhouettes.Mask { pixels: mask, wide: wide, high: high }
+	dropped[0] = silhouettes.clean(m, least, largest)
+	if filled { silhouettes.fill_holes(m) }
+	return silhouettes.bounds(m)
+}
+
+// `ends` has room for 4097 outlines; counts[0] gets how many there are.
+@export(nemi_fdg_silhouette_outlines) fn silhouette_outlines(mask: [u8], wide, high: int, height, tolerance: f32, ends, counts: [int]) -> [curves.Flat]! {
+	let out = silhouettes.outlines_of(silhouettes.Mask { pixels: mask, wide: wide, high: high }, height, tolerance)?
+	for i in 0..len(out.ends) { ends[i] = out.ends[i] }
+	counts[0] = len(out.ends)
+	return out.points
+}
+
+@export(nemi_fdg_silhouette_profile) fn silhouette_profile(mask: [u8], wide, high: int, height: f32, count: int) -> [silhouettes.Turned] {
+	return silhouettes.turned(silhouettes.Mask { pixels: mask, wide: wide, high: high }, height, count)
+}
+
+@export(nemi_fdg_silhouette_widths) fn silhouette_widths(mask: [u8], wide, high, count: int) -> [int] {
+	return silhouettes.widths(silhouettes.Mask { pixels: mask, wide: wide, high: high }, count)
+}
+
+// Right-to-left text of the UI: engine/i18n/TextDirection.h. Directions are 0 (that of the first letter), 1 and 2 (from
+// the right).
+@export(nemi_fdg_rtl_language) fn rtl_language(tag: str) -> bool {
+	return text_direction.is_rtl_language(tag)
+}
+
+@export(nemi_fdg_rtl_char) fn rtl_char(c: int) -> bool {
+	return text_direction.is_rtl(c)
+}
+
+@export(nemi_fdg_text_has_rtl) fn text_has_rtl(bytes: [u8]) -> bool {
+	return text_direction.has_rtl(bytes)
+}
+
+@export(nemi_fdg_text_first_strong) fn text_first_strong(text: [int]) -> int {
+	return text_direction.first_strong(text)
+}
+
+@export(nemi_fdg_text_decode) fn text_decode(bytes: [u8]) -> [int] {
+	return text_direction.decode(bytes)
+}
+
+@export(nemi_fdg_text_encode) fn text_encode(text: [int]) -> [u8] {
+	return text_direction.encode(text)
+}
+
+@export(nemi_fdg_text_shape) fn text_shape(text: [int]) -> [int] {
+	return text_direction.shape(text)
+}
+
+@export(nemi_fdg_text_order) fn text_order(text: [int], direction: int) -> [int] {
+	return text_direction.visual(text, direction)
+}
+
+@export(nemi_fdg_text_drawn) fn text_drawn(bytes: [u8], direction: int) -> [u8] {
+	return text_direction.drawn(bytes, direction)
+}
+
+// The text side of localization: engine/i18n/Localization.h. Plural categories are numbers in the order of i18n::Plural.
+@export(nemi_fdg_language_tag) fn language_tag(tag: str) -> str {
+	return locale_text.tag_of(tag)
+}
+
+@export(nemi_fdg_language_base) fn language_base(tag: str) -> str {
+	return locale_text.base_of(tag)
+}
+
+@export(nemi_fdg_plural) fn plural_of(tag: str, n: long) -> int {
+	return locale_text.plural(tag, n)
+}
+
+@export(nemi_fdg_plurals_needed) fn plurals_needed(tag: str) -> int {
+	return locale_text.plurals_needed(tag)
+}
+
+@export(nemi_fdg_pattern_fill) fn pattern_fill(pattern: str, names, values: [str]) -> str {
+	return locale_text.fill(pattern, names, values)
+}
+
+@export(nemi_fdg_pattern_names) fn pattern_names(pattern: str) -> [str] {
+	return locale_text.placeholders(pattern)
+}
+
+@export(nemi_fdg_pattern_visible) fn pattern_visible(pattern: str) -> str {
+	return locale_text.visible(pattern)
+}
+
+@export(nemi_fdg_pseudo_text) fn pseudo_text(text: str) -> str {
+	return locale_text.pseudo(text)
+}
+
+@export(nemi_fdg_markup_keys) fn markup_keys(markup: str) -> [str] {
+	return locale_text.markup_keys(markup)
+}
+
+// Grids of cells. The callers check sizes and cells first, so there is always a result.
+fn _around(eight: bool) -> plane_grid.Connectivity {
+	return eight ? plane_grid.Connectivity.Eight : plane_grid.Connectivity.Four
+}
+
+fn _sides(mode: int) -> box_grid.Around {
+	if mode==0 { return box_grid.Around.Six }
+	return mode==1 ? box_grid.Around.Eighteen : box_grid.Around.TwentySix
+}
+
+@export(nemi_fdg_grid_squared) fn grid_squared(width, height: int, mask: [bool], both_sides: bool) -> [long] {
+	if both_sides { return plane_grid.signed_squared_distance(width, height, mask)??[] }
+	return plane_grid.squared_distance(width, height, mask)??[]
+}
+
+@export(nemi_fdg_grid_spread) fn grid_spread(width, height: int, passable: [bool], source: [u32], loss: long, steps: int, eight: bool) -> [u32] {
+	return plane_grid.propagate(width, height, passable, source, loss, steps, _around(eight))??[]
+}
+
+@export(nemi_fdg_grid_parts) fn grid_parts(width, height: int, mask: [bool], eight: bool) -> [int] {
+	return plane_grid.components(width, height, mask, _around(eight))??[]
+}
+
+@export(nemi_fdg_volume_parts) fn volume_parts(width, height, depth: int, mask: [bool], mode: int) -> [int] {
+	return box_grid.components(box_grid.Box { width: width, height: height, depth: depth }, mask, _sides(mode))??[]
+}
+
+@export(nemi_fdg_volume_distance) fn volume_distance(width, height, depth: int, mask: [bool], seeds: [int], mode: int) -> [int] {
+	return box_grid.distance(box_grid.Box { width: width, height: height, depth: depth }, mask, seeds, _sides(mode))??[]
+}
+
+fn _noise_octaves(o: [long], from: int) -> noise.Fractal? {
+	if o[from+3]<0||o[from+3]>2||o[from+4]<0||o[from+4]>3||o[from]>16||o[from+1]>8 { return none }
+	let bases = [noise.Basis.Value, noise.Basis.Gradient, noise.Basis.Simplex]
+	let modes = [noise.Mode.Fbm, noise.Mode.Turbulence, noise.Mode.Ridged, noise.Mode.Billow]
+	return noise.Fractal { octaves: int(o[from]), lacunarity: int(o[from+1]), gain: o[from+2], basis: bases[int(o[from+3])], mode: modes[int(o[from+4])] }
+}
+
+fn _noise_sample(s: noise.Sample?) -> [long]? {
+	let v = s?
+	return [1, v.value, v.slope.x, v.slope.y, v.slope.z]
+}
+
+fn _noise_at(p: noise.Vec, seed: u64, d: noise.Domain, kind: int, f: noise.Fractal?, w: noise.Warp?) -> [long]? {
+	if kind==0 { return _noise_sample(noise.value(p, seed, d)) }
+	if kind==1 { return _noise_sample(noise.gradient(p, seed, d)) }
+	if kind==2 { return _noise_sample(noise.simplex(p, seed, d)) }
+	if kind==3 { return _noise_sample(noise.simplex_skewed(p, seed, d)) }
+	if kind==4 { return _noise_sample(noise.fractal(p, seed, d, f?)) }
+	if kind==5 { return _noise_sample(noise.warp(p, seed, d, w?)) }
+	if kind==6 {
+		let c = noise.cellular(p, seed, d)?
+		return [1, c.first, c.second, 0, 0]
+	}
+	if kind==7 {
+		let c = noise.curl(p, seed, d, f?)?
+		return [1, 0, c.x, c.y, c.z]
+	}
+	let v = noise.vector(p, seed, d, f?)?
+	return [1, 0, v.x.value, v.y.value, v.z.value]
+}
+
+// Five numbers for each point: 1 if there is a result, the value, and its slope or the vector. The options: the kind
+// (engine/fledge/Noise.h), three periods, the strength of the warp, and five numbers each for two fractal sums.
+@export(nemi_fdg_noise) fn noise_of(points: [noise.Vec], seed: u64, flat: bool, options: [long]) -> [long] {
+	let out: [long] = array(len(points)*5, 0)
+	let period = noise.Vec { x: options[1], y: options[2], z: flat ? 0 : options[3] }
+	let d = noise.Domain { flat: flat, period: period }
+	let f = _noise_octaves(options, 5)
+	var w: noise.Warp? = none
+	if let carrier = f {
+		// without strength the options of the displacement do not count
+		let still = options[4]==0
+		if let by = still ? f : _noise_octaves(options, 10) {
+			w = noise.Warp { carrier: carrier, displacement: by, strength: options[4] }
+		}
+	}
+	for i in 0..len(points) {
+		let r = _noise_at(points[i], seed, d, int(options[0]), f, w)??[]
+		for j in 0..len(r) { out[i*5+j] = r[j] }
+	}
+	return out
+}
+
+// Value noise in space, or -2^40 outside of the limits.
+@export(nemi_fdg_value_noise) fn value_noise(x, y, z: long, seed: u64) -> long {
+	if let s = noise.value(noise.Vec { x: x, y: y, z: z }, seed, noise.space(0, 0, 0)) { return s.value }
+	return -1099511627776
+}
+
+// Large numbers (engine/fledge/BigNumber.h). An exact one is its limbs of 9 digits, the lowest first; [-1] is no result.
+fn _limbs(n: bignum.Big?) -> [int] {
+	if let some = n { return some.limbs }
+	return [-1]
+}
+
+@export(nemi_fdg_big_of) fn big_of(n: u64) -> [int] {
+	return bignum.of(n).limbs
+}
+
+@export(nemi_fdg_big_parse) fn big_parse(s: str) -> [int] {
+	return _limbs(bignum.parse(s))
+}
+
+@export(nemi_fdg_big_text) fn big_text(limbs: [int]) -> str {
+	return bignum.text(bignum.Big { limbs: limbs })
+}
+
+@export(nemi_fdg_big_compare) fn big_compare(a, b: [int]) -> int {
+	return bignum.compare(bignum.Big { limbs: a }, bignum.Big { limbs: b })
+}
+
+// `action`: 0 for a+b, 1 for a-b, 2 for a*b.
+@export(nemi_fdg_big_combine) fn big_combine(a, b: [int], action: int) -> [int] {
+	let x = bignum.Big { limbs: a }
+	let y = bignum.Big { limbs: b }
+	return _limbs(action==0 ? bignum.plus(x, y) : (action==1 ? bignum.minus(x, y) : bignum.times(x, y)))
+}
+
+// The remainder is after the limbs of the quotient.
+@export(nemi_fdg_big_divide) fn big_divide(a: [int], by: int) -> [int] {
+	if let d = bignum.divided(bignum.Big { limbs: a }, by) {
+		let out = d.quotient.limbs
+		push(out, d.rest)
+		return out
+	}
+	return [-1]
+}
+
+// A result of 1 for the digits, which have 18 places or are 0, is no result.
+fn _huge(n: huge.Huge?) -> huge.Huge {
+	return n??huge.Huge { negative: false, digits: 1, exponent: 0 }
+}
+
+@export(nemi_fdg_huge_scaled) fn huge_scaled(n, power: long) -> huge.Huge {
+	return _huge(huge.scaled(n, power))
+}
+
+@export(nemi_fdg_huge_parse) fn huge_parse(s: str) -> huge.Huge {
+	return _huge(huge.parse(s))
+}
+
+@export(nemi_fdg_huge_text) fn huge_text(x: huge.Huge) -> str {
+	return huge.text(x)
+}
+
+@export(nemi_fdg_huge_approx) fn huge_approx(x: huge.Huge) -> f64 {
+	return huge.approx(x)
+}
+
+@export(nemi_fdg_huge_compare) fn huge_compare(a, b: huge.Huge) -> int {
+	return huge.compare(a, b)
+}
+
+// `action`: 0 for a+b, 1 for a-b, 2 for a*b, 3 for a/b.
+@export(nemi_fdg_huge_combine) fn huge_combine(a, b: huge.Huge, action: int) -> huge.Huge {
+	let found = match action {
+		0 => huge.plus(a, b)
+		1 => huge.minus(a, b)
+		2 => huge.times(a, b)
+		_ => huge.divided(a, b)
+	}
+	return _huge(found)
+}
+
+// `action`: 0 for x to the power of n, 1 for the nth root, 2 for the logarithm, 3 for the whole number below, 4 for n digits.
+@export(nemi_fdg_huge_change) fn huge_change(x: huge.Huge, n: u64, action: int) -> huge.Huge {
+	let found = match action {
+		0 => huge.power(x, n)
+		1 => huge.root(x, int(n))
+		2 => huge.log10(x)
+		3 => huge.floor(x)
+		_ => huge.rounded(x, int(n))
+	}
+	return _huge(found)
+}
+
+@export(nemi_fdg_huge_of_big) fn huge_of_big(limbs: [int]) -> huge.Huge {
+	return huge.from_big(bignum.Big { limbs: limbs })
+}
+
+@export(nemi_fdg_huge_to_big) fn huge_to_big(x: huge.Huge) -> [int] {
+	return _limbs(huge.to_big(x))
+}
+
+fn _notation(n: int) -> number_format.Notation {
+	return match n {
+		0 => number_format.Notation.Full
+		2 => number_format.Notation.Scientific
+		3 => number_format.Notation.Engineering
+		4 => number_format.Notation.Letters
+		_ => number_format.Notation.Suffix
+	}
+}
+
+// The words of a language: point, group, exponent, minus, then the suffixes. `counts` gets the numbers that differ
+// between languages: short_from, group_from and step.
+@export(nemi_fdg_number_words) fn number_words(tag: str, counts: [int]) -> [str] {
+	let f = number_format.of(tag, number_format.Notation.Suffix)
+	counts[0] = f.short_from
+	counts[1] = f.group_from
+	counts[2] = f.step
+	let out = [f.point, f.group, f.exponent, f.minus]
+	for s in f.suffixes { push(out, s) }
+	return out
+}
+
+// `counts`: the numbers of number_format.Format in its order, `words` as from number_words.
+fn _format(counts: [int], words: [str]) -> number_format.Format {
+	return number_format.Format { notation: _notation(counts[0]), overflow: _notation(counts[1]), digits: counts[2],
+		fraction: counts[3], short_from: counts[4], most: counts[5], point: words[0], group: words[1],
+		group_size: counts[6], group_from: counts[7], step: counts[8], suffixes: words[4..], exponent: words[2],
+		minus: words[3], trim: counts[9]!=0 }
+}
+
+@export(nemi_fdg_huge_shown) fn huge_shown(x: huge.Huge, counts: [int], words: [str]) -> str {
+	return number_format.text(x, _format(counts, words))
+}
+
+@export(nemi_fdg_big_shown) fn big_shown(limbs: [int], counts: [int], words: [str]) -> str {
+	return number_format.big(bignum.Big { limbs: limbs }, _format(counts, words))
+}
+
+// Graphs (engine/fledge/Graphs.h). The edges of vertex u lead to the vertices `to` from `starts[u]` up to `starts[u+1]`.
+fn _graph(starts, to: [int]) -> [[int]] {
+	let g: [[int]] = []
+	for u in 0..len(starts)-1 { push(g, to[starts[u]..starts[u+1]]) }
+	return g
+}
+
+// The number of edges to each vertex, -1 where there is no way, then the vertex before each, or -1.
+@export(nemi_fdg_graph_bfs) fn graph_bfs(starts, to: [int], start: int) -> [int] {
+	let out: [int] = []
+	if let p = graphs.bfs(_graph(starts, to), start) {
+		for d in p.distance { push(out, d==graphs.INFINITE ? -1 : int(d)) }
+		for v in p.parent { push(out, v) }
+	}
+	return out
+}
+
+@export(nemi_fdg_graph_order) fn graph_order(starts, to: [int]) -> [int] {
+	return graphs.topological(_graph(starts, to))??[-1]
+}
+
+@export(nemi_fdg_graph_parts) fn graph_parts(starts, to: [int]) -> [int] {
+	return graphs.weak_components(_graph(starts, to))??[-1]
+}
+
+// The cost to each vertex, then the id of its source; [-1] for what is not valid. A source has a vertex, a cost and an id.
+@export(nemi_fdg_graph_nearest) fn graph_nearest(starts, to: [int], costs, sources: [long], most: long) -> [long] {
+	let g: [[graphs.Edge]] = []
+	for u in 0..len(starts)-1 {
+		let row: [graphs.Edge] = []
+		for i in starts[u]..starts[u+1] { push(row, graphs.Edge { to: to[i], cost: costs[i] }) }
+		push(g, row)
+	}
+	let from: [graphs.Source] = []
+	for i in 0..len(sources)/3 {
+		push(from, graphs.Source { vertex: int(sources[i*3]), cost: sources[i*3+1], id: sources[i*3+2] })
+	}
+	if let n = graphs.nearest(g, from, most) {
+		let out = n.distance
+		for id in n.id { push(out, id) }
+		return out
+	}
+	return [-1]
+}
+
+// Data in the format of zstd (engine/fledge/Zstd.h). What does not hold `size` bytes gives an array
+// of another length.
+@export(nemi_fdg_unzstd) fn unzstd(data: str, out: [u8]) -> int {
+	return zstd.decode_into(data, out)??-1
+}
+
+@export(nemi_fdg_zstd) fn to_zstd(data: str, effort: int) -> str {
+	return zstd.encode(data, effort)
+}
+
+fn _corners(flat: [f64]) -> [space.Vec] {
+	return map(range(0, len(flat)/3), i => space.vec(flat[i*3], flat[i*3+1], flat[i*3+2]))
+}
+
+// Two convex bodies given by their corners (engine/fledge/Convex.h): 0 not valid, 1 apart, 2 together, 3 not certain; the
+// distance or the depth; the nearest point of each, or the normal.
+@export(nemi_fdg_convex) fn convex_bodies(a, b: [f64], tolerance, depth_tolerance: f64, rounds: int) -> [f64] {
+	let p = _corners(a)
+	let q = _corners(b)
+	if let gap = bodies.distance(p, q, tolerance, rounds) {
+		if gap.relation==bodies.Relation.Apart {
+			return [1.0, gap.distance, gap.a.x, gap.a.y, gap.a.z, gap.b.x, gap.b.y, gap.b.z]
+		}
+		if gap.relation==bodies.Relation.Together {
+			if let c = bodies.contact(p, q, depth_tolerance, min(rounds*2, 1024)) {
+				if c.relation==bodies.Relation.Together { return [2.0, c.depth, c.normal.x, c.normal.y, c.normal.z] }
+			}
+		}
+		return [3.0]
+	}
+	return [0.0]
+}
+
+// What MARKUP takes out of a text and a picture before they leave the device (engine/markup/MarkupRedact.h).
+@export(nemi_fdg_redact_text) fn redact_text(text: str, terms: [str]) -> str {
+	return redact.text(text, terms)
+}
+
+// The words of a list; one empty word if the list is not valid.
+@export(nemi_fdg_redact_terms) fn redact_terms(list: str) -> [str] {
+	return redact.terms(list)??[""]
+}
+
+// Writes to the pixels.
+@export(nemi_fdg_redact_cover) fn redact_cover(rgba: [u8], width, height: int, rects: [f32]) {
+	redact.cover(rgba, width, height, rects)
+}
+
+// For Json.cpp, see game_data.fdg.
+@export(nemi_fdg_data_most_rows) fn data_most_rows(size: int) -> int {
+	return game_data.most_rows(size)
+}
+
+@export(nemi_fdg_data_scan) fn data_scan(text: [u8], rows: [game_data.TextSpot], plain: [u8]) -> str {
+	return game_data.scan(text, rows, plain)
+}
+
+@export(nemi_fdg_data_dump) fn data_dump(rows: [game_data.ShortRow], texts: [u8], step: int, to: [u8]) -> int {
+	return game_data.dump(rows, texts, step, to)
+}
+
+// The files that `text`, the file `path`, asks for. `first` is the file that everything starts with; without a path the
+// answer is that one.
+@export(nemi_fdg_data_wanted) fn data_wanted(path, text, first: str) -> [str] {
+	return game_data.wanted(path, text, first)
+}
+
+// `first` with its includes: the error or an empty text, the document, what data_split needs, then the files in order.
+// With `resolved` every entry holds what it extends.
+@export(nemi_fdg_data_compose) fn data_compose(first: str, paths, texts: [str], resolved: bool) -> [str] {
+	let c = match game_data.compose(first, paths, texts) {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let doc = match resolved ? game_data.resolve(c.doc) : c.doc {
+		ok(x) => x
+		err(e) => return [e]
+	}
+	let out = ["", game_data.write(doc), game_data.origin_of(c)]
+	for file in c.files { push(out, file) }
+	return out
+}
+
+// The error or an empty text, then the document.
+@export(nemi_fdg_data_resolve) fn data_resolve(text: str) -> [str] {
+	if let doc = game_data.parse(text) {
+		if let whole = game_data.resolve(doc) { return ["", game_data.write(whole)] } else e { return [e] }
+	} else e {
+		return [e]
+	}
+}
+
+// The error or an empty text, then the document of each of `count` files.
+@export(nemi_fdg_data_split) fn data_split(text, origin: str, count: int) -> [str] {
+	let out = [""]
+	if let doc = game_data.parse(text) {
+		if let parts = game_data.split_up(doc, origin, count) {
+			for part in parts { push(out, game_data.write(part)) }
+		} else e {
+			out[0] = e
+		}
+	} else e {
+		out[0] = e
+	}
+	return out
+}
+
+// Tables of texts. A table is given as the JSON of lang/<tag>.json; one that cannot be read is empty.
+fn _table(text: str) -> string_table.Table {
+	return string_table.read(text)??string_table.new_table()
+}
+
+fn _document(text: str) -> game_data.Node {
+	return game_data.parse(text)??game_data.new_object()
+}
+
+// Three texts for each: "1" if it is wrong and not only a note, the key, the message.
+fn _issues(out: [str], of: [string_table.Issue]) {
+	for x in of {
+		push(out, x.wrong ? "1" : "")
+		push(out, x.key)
+		push(out, x.message)
+	}
+}
+
+@export(nemi_fdg_table_check) fn table_check(base, base_tag, text, tag: str) -> [str] {
+	let out: [str] = []
+	_issues(out, string_table.check(_table(base), base_tag, _table(text), tag))
+	return out
+}
+
+@export(nemi_fdg_site_languages) fn site_languages() -> [str] {
+	return split(string_table.SITE, " ")
+}
+
+@export(nemi_fdg_map_stem) fn map_stem(file: str) -> str {
+	return string_table.map_stem(file)
+}
+
+// Checks and codes of bytes: engine/pack/fledge/Digests.cpp. `count` is how many bytes there were before.
+@export(nemi_fdg_sha_start) fn sha_start() -> [u32] {
+	return digests.sha_start()
+}
+
+@export(nemi_fdg_sha_add) fn sha_add(state: [u32], kept: [u8], count: long, data: [u8]) {
+	digests.sha_add(state, kept, count, data)
+}
+
+@export(nemi_fdg_sha_end) fn sha_end(state: [u32], kept: [u8], count: long) -> [u8] {
+	return digests.sha_end(state, kept, count)
+}
+
+@export(nemi_fdg_hmac_sha256) fn hmac_sha256(key, message: [u8]) -> [u8] {
+	return digests.hmac_sha256(key, message)
+}
+
+@export(nemi_fdg_crc32) fn crc32(data: [u8]) -> int {
+	return digests.crc32(data)
+}
+
+@export(nemi_fdg_adler32) fn adler32(data: [u8]) -> int {
+	return digests.adler32(data)
+}
+
+@export(nemi_fdg_base64) fn base64(data: [u8], url, pad: bool) -> [u8] {
+	return digests.base64(data, url, pad)
+}
+
+@export(nemi_fdg_from_base64) fn from_base64(text: [u8], strict, gaps: bool, ok: [int]) -> [u8] {
+	return digests.from_base64(text, strict, gaps, ok)
+}
+
+@export(nemi_fdg_hex) fn hex_of(data: [u8], upper: bool) -> [u8] {
+	return digests.hex(data, upper)
+}
+
+@export(nemi_fdg_from_hex) fn from_hex(text: [u8], ok: [int]) -> [u8] {
+	return digests.from_hex(text, ok)
+}
+
+@export(nemi_fdg_bytes_equal) fn bytes_equal(a, b: [u8]) -> bool {
+	return digests.equal(a, b)
+}
+
+@export(nemi_fdg_png) fn png_file(rgba: [u8], width, height: int) -> [u8] {
+	return digests.png(rgba, width, height)
+}

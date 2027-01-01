@@ -1,0 +1,317 @@
+// BwAI.h and archiveBwAI in games/bunker-wars/native/bw-ai/BwAI.cpp.
+// GPU-TWIN and SIMD exempt for serial bot archives. The outer ComputerPlayerHost
+// owns the controller name, candidate lifetime and end-of-stream check.
+use game/archive as ar
+use game/chance
+use game/num
+use game/pairs
+use game/pools
+
+struct Pending { e: pools.Entity, units: int, until: long, upgrade: bool }
+struct Deferred { batch: int, from, to: pools.Entity, units: int, left: num.Num, dead: bool }
+struct Caster { ability, slot, kind: int, timer, heat: num.Num, a, b: pools.Entity, n: int }
+struct MoveTask { from: pools.Entity, owner: int, timer, duration, percent: num.Num }
+struct PS {
+	total, attackers, defenders, first_enemy: int
+	available, attack_on_way, defense_on_way, attack, defense: num.Num
+}
+struct PSTimes { min_time_attack, min_time_defense, last_time_attack, last_time_defense: num.Num }
+struct Timer { left: num.Num, phase: int }
+struct ActiveTarget { target_: pools.Entity, time: num.Num }
+struct Need { point: pools.Entity, units: int }
+struct Screen { point: pools.Entity, since: long }
+struct TaskSrc { from: pools.Entity, count: int, timer: num.Num }
+struct Task { type_: int, target_: pools.Entity, src: [TaskSrc] }
+
+// Route caches and Bishop's latest scans do not travel in a save.
+struct State {
+	player: int
+	rng: chance.Random
+	init: bool
+	last_tick: long
+	timeout: num.Num
+	disabled, use_all_units_for_attack, attack_testing: bool
+	enable_attack, enable_relocation, enable_defense, enable_upgrade: bool
+	obj_sources, obj_targets, ignore: [int]
+	obj_count: int
+	has_obj_sources, has_obj_targets, has_ignore: bool
+	reserved: [int]
+	pending: [Pending]
+	attack_strategy: bool
+	deferred: [Deferred]
+	action_counts: [int]
+	action_clock, avg_action_time, last_avg_action_time: num.Num
+	cmd_cursor: u64
+	defeat_clock: num.Num
+	custom_state: int
+	custom_flags: [u8]
+	casters: [Caster]
+	move_tasks: [MoveTask]
+	last_group_id: long
+	ms: [PS]
+	ms_times: [PSTimes]
+	ms_units: [int]
+	own_points, debut: int
+	debut_playing: bool
+	debut_cursor: long
+	trig_group_on, trig_arrived: [u8]
+	trig_timers: {str: Timer}
+	trig_values: {str: num.Num}
+	last_owners, prev_owners: [u8]
+	ashley_timer: num.Num
+	active_targets: [ActiveTarget]
+	ashley_need: [Need]
+	screen_since: [Screen]
+	b_scan, b_attack, b_defense, b_upgrade, b_await, b_error: num.Num
+	b_ready: bool
+	tasks: [Task]
+	b_attacks: int
+}
+
+fn create(player: int, seed: u64) -> State {
+	let z = num.zero()
+	return State {
+		player, rng: chance.make_random(seed^0xb3a1,u64(player)), init:false, last_tick:0, timeout:z,
+		disabled:false, use_all_units_for_attack:false, attack_testing:false,
+		enable_attack:true, enable_relocation:true, enable_defense:true, enable_upgrade:true,
+		obj_sources:[], obj_targets:[], ignore:[], obj_count:-1, has_obj_sources:false, has_obj_targets:false, has_ignore:false,
+		reserved:[], pending:[], attack_strategy:false, deferred:[], action_counts:[],
+		action_clock:z, avg_action_time:z, last_avg_action_time:z, cmd_cursor:0, defeat_clock:z,
+		custom_state:0, custom_flags:[], casters:[], move_tasks:[], last_group_id:0,
+		ms:[], ms_times:[], ms_units:[], own_points:0, debut:-1, debut_playing:false, debut_cursor:0,
+		trig_group_on:[], trig_arrived:[], trig_timers:{}, trig_values:{}, last_owners:[], prev_owners:[],
+		ashley_timer:z, active_targets:[], ashley_need:[], screen_since:[],
+		b_scan:z, b_attack:z, b_defense:z, b_upgrade:z, b_await:num.of(-1), b_error:z, b_ready:false, tasks:[], b_attacks:0
+	}
+}
+
+fn _list[T](a: ar.Archive, values: [T], size: int, blank: fn() -> T, item: fn(T) -> T) -> [T] {
+	let n = ar.count(a,len(values),size)
+	if a.writing {
+		for x in values { item(x) }
+		return values
+	}
+	let out: [T] = []
+	for _ in 0..n {
+		if !a.ok { break }
+		push(out,item(blank()))
+	}
+	return out
+}
+
+fn _ints(a: ar.Archive, v: [int]) -> [int] = _list(a,v,4,()=>0,x=>ar.signed(a,x,4))
+fn _bytes(a: ar.Archive, v: [u8]) -> [u8] = _list(a,v,1,()=>0,x=>ar.small(a,x,1))
+
+fn _pending(a: ar.Archive, p: Pending) -> Pending {
+	p.e = ar.entity(a,p.e)
+	p.units = ar.signed(a,p.units,4)
+	p.until = ar.half(a,p.until)
+	p.upgrade = ar.flag(a,p.upgrade)
+	return p
+}
+
+fn _deferred(a: ar.Archive, d: Deferred) -> Deferred {
+	d.batch = ar.signed(a,d.batch,4)
+	d.from = ar.entity(a,d.from)
+	d.to = ar.entity(a,d.to)
+	d.units = ar.signed(a,d.units,4)
+	d.left = ar.number(a,d.left)
+	d.dead = ar.flag(a,d.dead)
+	return d
+}
+
+fn _caster(a: ar.Archive, k: Caster) -> Caster {
+	k.ability = ar.signed(a,k.ability,4)
+	k.slot = ar.signed(a,k.slot,4)
+	k.kind = ar.small(a,k.kind,1)
+	k.timer = ar.number(a,k.timer)
+	k.heat = ar.number(a,k.heat)
+	k.a = ar.entity(a,k.a)
+	k.b = ar.entity(a,k.b)
+	k.n = ar.signed(a,k.n,4)
+	return k
+}
+
+fn _move(a: ar.Archive, t: MoveTask) -> MoveTask {
+	t.from = ar.entity(a,t.from)
+	t.owner = ar.small(a,t.owner,1)
+	t.timer = ar.number(a,t.timer)
+	t.duration = ar.number(a,t.duration)
+	t.percent = ar.number(a,t.percent)
+	return t
+}
+
+fn _points(a: ar.Archive, s: State) {
+	let n = ar.count(a,len(s.ms),92)
+	if !a.writing {
+		s.ms = []
+		s.ms_times = []
+		s.ms_units = []
+	} else if len(s.ms_times)!=n {
+		ar.fail(a)
+		return
+	}
+	let slots = n==0 ? 0 : len(s.ms_units)/n
+	let z = num.zero()
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing {
+			push(s.ms,PS {total:0,attackers:0,defenders:0,first_enemy:-1,available:z,attack_on_way:z,defense_on_way:z,attack:z,defense:z})
+			push(s.ms_times,PSTimes {min_time_attack:z,min_time_defense:z,last_time_attack:z,last_time_defense:z})
+		}
+		let p = s.ms[i]
+		p.total = ar.signed(a,p.total,4)
+		p.attackers = ar.signed(a,p.attackers,4)
+		p.defenders = ar.signed(a,p.defenders,4)
+		p.first_enemy = ar.signed(a,p.first_enemy,4)
+		let units = _ints(a,a.writing ? s.ms_units[i*slots..(i+1)*slots] : [])
+		if !a.writing { pairs.append(s.ms_units,units) }
+		p.available = ar.number(a,p.available)
+		p.attack_on_way = ar.number(a,p.attack_on_way)
+		p.defense_on_way = ar.number(a,p.defense_on_way)
+		p.attack = ar.number(a,p.attack)
+		p.defense = ar.number(a,p.defense)
+		let t = s.ms_times[i]
+		t.min_time_attack = ar.number(a,t.min_time_attack)
+		t.min_time_defense = ar.number(a,t.min_time_defense)
+		t.last_time_attack = ar.number(a,t.last_time_attack)
+		t.last_time_defense = ar.number(a,t.last_time_defense)
+	}
+}
+
+fn _triggers(a: ar.Archive, s: State) {
+	let nt = ar.count(a,len(s.trig_timers),13)
+	if a.writing {
+		for name in pairs.in_order_of_keys(s.trig_timers) {
+			ar.text(a,name)
+			let timer = s.trig_timers[name]
+			ar.number(a,timer.left)
+			ar.small(a,timer.phase,1)
+		}
+	} else {
+		s.trig_timers = {}
+		for _ in 0..nt {
+			if !a.ok { return }
+			let name = ar.text(a,"")
+			let left = ar.number(a,num.zero())
+			let phase = ar.small(a,0,1)
+			if !has(s.trig_timers,name) { s.trig_timers[name] = Timer {left,phase} }
+		}
+	}
+	let nv = ar.count(a,len(s.trig_values),12)
+	if a.writing {
+		for name in pairs.in_order_of_keys(s.trig_values) {
+			ar.text(a,name)
+			ar.number(a,s.trig_values[name])
+		}
+	} else {
+		s.trig_values = {}
+		for _ in 0..nv {
+			if !a.ok { return }
+			let name = ar.text(a,"")
+			let value = ar.number(a,num.zero())
+			if !has(s.trig_values,name) { s.trig_values[name] = value }
+		}
+	}
+}
+
+fn _src(a: ar.Archive, t: TaskSrc) -> TaskSrc {
+	t.from = ar.entity(a,t.from)
+	t.count = ar.signed(a,t.count,4)
+	t.timer = ar.number(a,t.timer)
+	return t
+}
+
+fn _task(a: ar.Archive, t: Task) -> Task {
+	t.type_ = ar.small(a,t.type_,1)
+	t.target_ = ar.entity(a,t.target_)
+	t.src = _list(a,t.src,20,()=>TaskSrc {from:pools.nobody(),count:0,timer:num.zero()},x=>_src(a,x))
+	return t
+}
+
+fn _target(a: ar.Archive, x: ActiveTarget) -> ActiveTarget {
+	x.target_ = ar.entity(a,x.target_)
+	x.time = ar.number(a,x.time)
+	return x
+}
+
+fn _need(a: ar.Archive, x: Need) -> Need {
+	x.point = ar.entity(a,x.point)
+	x.units = ar.signed(a,x.units,4)
+	return x
+}
+
+fn _screen(a: ar.Archive, x: Screen) -> Screen {
+	x.point = ar.entity(a,x.point)
+	x.since = ar.half(a,x.since)
+	return x
+}
+
+fn through(a: ar.Archive, s: State, player: int) -> bool {
+	let version = ar.half(a,2)
+	if !a.ok||version<1||version>2 { ar.fail(a); return false }
+	let rs = ar.wide(a,chance.state(s.rng),8)
+	let ri = ar.wide(a,chance.inc(s.rng),8)
+	if !a.writing { chance.restore(s.rng,rs,ri) }
+	s.player = ar.small(a,s.player,1)
+	if !a.ok||s.player!=player { ar.fail(a); return false }
+	s.init = ar.flag(a,s.init)
+	s.last_tick = ar.half(a,s.last_tick)
+	s.timeout = ar.number(a,s.timeout)
+	s.disabled = ar.flag(a,s.disabled)
+	s.use_all_units_for_attack = ar.flag(a,s.use_all_units_for_attack)
+	s.attack_testing = ar.flag(a,s.attack_testing)
+	s.enable_attack = ar.flag(a,s.enable_attack)
+	s.enable_relocation = ar.flag(a,s.enable_relocation)
+	s.enable_defense = ar.flag(a,s.enable_defense)
+	s.enable_upgrade = ar.flag(a,s.enable_upgrade)
+	s.obj_sources = _ints(a,s.obj_sources)
+	s.obj_targets = _ints(a,s.obj_targets)
+	s.ignore = _ints(a,s.ignore)
+	s.obj_count = ar.signed(a,s.obj_count,4)
+	s.has_obj_sources = ar.flag(a,s.has_obj_sources)
+	s.has_obj_targets = ar.flag(a,s.has_obj_targets)
+	s.has_ignore = ar.flag(a,s.has_ignore)
+	s.reserved = _ints(a,s.reserved)
+	let e = pools.nobody()
+	let z = num.zero()
+	s.pending = _list(a,s.pending,17,()=>Pending {e,units:0,until:0,upgrade:false},x=>_pending(a,x))
+	s.attack_strategy = ar.flag(a,s.attack_strategy)
+	s.deferred = _list(a,s.deferred,33,()=>Deferred {batch:0,from:e,to:e,units:0,left:z,dead:false},x=>_deferred(a,x))
+	s.action_counts = _ints(a,s.action_counts)
+	s.action_clock = ar.number(a,s.action_clock)
+	s.avg_action_time = ar.number(a,s.avg_action_time)
+	s.last_avg_action_time = ar.number(a,s.last_avg_action_time)
+	s.cmd_cursor = ar.unsigned(a,s.cmd_cursor)
+	s.defeat_clock = ar.number(a,s.defeat_clock)
+	s.custom_state = ar.small(a,s.custom_state,1)
+	s.custom_flags = _bytes(a,s.custom_flags)
+	s.casters = _list(a,s.casters,45,()=>Caster {ability:-1,slot:0,kind:0,timer:z,heat:z,a:e,b:e,n:0},x=>_caster(a,x))
+	s.move_tasks = _list(a,s.move_tasks,33,()=>MoveTask {from:e,owner:0,timer:z,duration:z,percent:z},x=>_move(a,x))
+	s.last_group_id = ar.half(a,s.last_group_id)
+	_points(a,s)
+	s.own_points = ar.signed(a,s.own_points,4)
+	s.debut = ar.signed(a,s.debut,4)
+	s.debut_playing = ar.flag(a,s.debut_playing)
+	s.debut_cursor = ar.half(a,s.debut_cursor)
+	s.trig_group_on = _bytes(a,s.trig_group_on)
+	s.trig_arrived = _bytes(a,s.trig_arrived)
+	_triggers(a,s)
+	s.last_owners = _bytes(a,s.last_owners)
+	s.prev_owners = _bytes(a,s.prev_owners)
+	s.ashley_timer = ar.number(a,s.ashley_timer)
+	s.active_targets = _list(a,s.active_targets,16,()=>ActiveTarget {target_:e,time:z},x=>_target(a,x))
+	s.ashley_need = _list(a,s.ashley_need,12,()=>Need {point:e,units:0},x=>_need(a,x))
+	s.b_scan = ar.number(a,s.b_scan)
+	s.b_attack = ar.number(a,s.b_attack)
+	s.b_defense = ar.number(a,s.b_defense)
+	s.b_upgrade = ar.number(a,s.b_upgrade)
+	s.b_await = ar.number(a,s.b_await)
+	s.b_error = ar.number(a,s.b_error)
+	s.b_ready = ar.flag(a,s.b_ready)
+	s.tasks = _list(a,s.tasks,13,()=>Task {type_:0,target_:e,src:[]},x=>_task(a,x))
+	s.b_attacks = ar.signed(a,s.b_attacks,4)
+	if version>=2 { s.screen_since = _list(a,s.screen_since,12,()=>Screen {point:e,since:0},x=>_screen(a,x)) }
+	else { s.screen_since = [] }
+	return a.ok
+}

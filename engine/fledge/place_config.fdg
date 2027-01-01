@@ -1,0 +1,160 @@
+// The settings of a place that its server reads from the scene: "place" and "network". The first fault ends the reading and says which key it was.
+use game_data as data
+use game_rows as doc
+use places
+
+// The settings are one row of numbers, the vectors as three of them; after HEAD the places where players start, then for each thing that moves
+// how far and how long.
+const RELEVANCE = 0
+const KILL_Y = 1
+const BOX = 2
+const PER_SECOND = 5
+const BURST = 6
+const PER_PLAYER = 7
+const BODIES = 8
+const PUSH = 9 // speed, radius, reach, the largest mass
+const COOLDOWN = 13
+const LAG = 14
+const PREDICTED = 15
+const SPAWNS = 16
+const MOVERS = 17
+const HEAD = 18
+
+fn _number(d: doc.Doc, all: doc.At, key: str, other, low, high: f32) -> f32! {
+	let at = doc.value_of(d, all, key)
+	if at.row<0 { return other }
+	let n = doc.number(d, at)
+	if doc.kind_of(d, at)!=data.NUMBER||!(n>=f64(low)&&n<=f64(high)) { fail($"{key} must be a number in [{places.fixed(f64(low), 6)}, {places.fixed(f64(high), 6)}]") }
+	return f32(n)
+}
+
+fn _whole(d: doc.Doc, at: doc.At, name: str, low, high: int) -> int! {
+	let n = doc.number(d, at)
+	if doc.kind_of(d, at)!=data.NUMBER||!(n>=f64(low)&&n<=f64(high)&&n==floor(n)) { fail($"{name} must be an integer in [{low}, {high}]") }
+	return int(n)
+}
+
+fn _count(d: doc.Doc, all: doc.At, key: str, high: int) -> f32! {
+	let at = doc.value_of(d, all, key)
+	return at.row<0 ? 0.0 : f32(_whole(d, at, key, 0, high)?)
+}
+
+fn _vector(d: doc.Doc, at: doc.At, what: str) -> vec3! {
+	if doc.kind_of(d, at)!=data.LIST||doc.size_of(d, at)!=3 { fail(what+" must be an array of three numbers") }
+	let out: [f32] = [0.0, 0.0, 0.0]
+	let list = doc.list_of(d, at)
+	for i in 0..3 {
+		let n = doc.number(d, list[i])
+		if doc.kind_of(d, list[i])!=data.NUMBER||!(abs(n)<=1000.0) { fail(what+" out of range") }
+		out[i] = f32(n)
+	}
+	return vec3(out[0], out[1], out[2])
+}
+
+fn _put(out: [f32], v: vec3) {
+	push(out, v.x)
+	push(out, v.y)
+	push(out, v.z)
+}
+
+fn read(d: doc.Doc) -> [f32]! {
+	let out: [f32] = [200.0, -40.0, 0.8, 0.8, 0.8, 2.0, 3.0, 20.0, 4000.0, 6.0, 1.2, 1.1, 400.0, 18.0, 0.0, 0.0, 1.0, 0.0]
+	let p = doc.value_of(d, doc.At { row: 0 }, "place")
+	if doc.kind_of(d, p)==data.NOTHING {
+		_put(out, vec3(0.0, 1.0, 0.0))
+		return out
+	}
+	if doc.kind_of(d, p)!=data.OBJECT { fail("\"place\" must be an object") }
+	out[PREDICTED] = _count(d, p, "bodyPredictionRadius", 25)?
+	let spawns = doc.value_of(d, p, "spawns")
+	if spawns.row>=0 {
+		let count = doc.size_of(d, spawns)
+		if doc.kind_of(d, spawns)!=data.LIST||count==0||count>256 { fail("spawns must be an array of 1..256 points") }
+		out[SPAWNS] = f32(count)
+		let list = doc.list_of(d, spawns)
+		for i in 0..count { _put(out, _vector(d, list[i], $"spawns[{i}]")?) }
+	} else {
+		_put(out, vec3(0.0, 1.0, 0.0))
+	}
+	out[RELEVANCE] = _number(d, p, "relevance", out[RELEVANCE], 1.0, 10000.0)?
+	out[KILL_Y] = _number(d, p, "killY", out[KILL_Y], -10000.0, 0.0)?
+	let box = doc.value_of(d, p, "spawnBox")
+	if doc.kind_of(d, box)==data.OBJECT {
+		let size = doc.value_of(d, box, "size")
+		if size.row>=0 {
+			let v = _vector(d, size, "spawnBox.size")?
+			if min(v.x, min(v.y, v.z))<0.05||max(v.x, max(v.y, v.z))>10.0 { fail("spawnBox.size must be 0.05..10") }
+			out[BOX] = v.x
+			out[BOX+1] = v.y
+			out[BOX+2] = v.z
+		}
+		out[PER_SECOND] = _number(d, box, "perSecond", out[PER_SECOND], 0.0, 60.0)?
+		out[BURST] = _number(d, box, "burst", out[BURST], 1.0, 100.0)?
+		out[PER_PLAYER] = floor(_number(d, box, "maxPerPlayer", out[PER_PLAYER], 0.0, 1000.0)?)
+		out[BODIES] = floor(_number(d, box, "maxBodies", out[BODIES], 1.0, 65000.0)?)
+	}
+	let push = doc.value_of(d, p, "push")
+	if push.row>=0 {
+		if doc.kind_of(d, push)!=data.OBJECT { fail("place.push must be an object") }
+		out[LAG] = _count(d, push, "lagCompensationMs", 250)?
+		out[PUSH] = _number(d, push, "speed", out[PUSH], 0.0, 50.0)?
+		out[PUSH+1] = _number(d, push, "radius", out[PUSH+1], 0.1, 10.0)?
+		out[PUSH+2] = _number(d, push, "reach", out[PUSH+2], 0.0, 10.0)?
+		out[PUSH+3] = _number(d, push, "maxMass", out[PUSH+3], 1.0, 100000.0)?
+		out[COOLDOWN] = floor(_number(d, push, "cooldownTicks", out[COOLDOWN], 1.0, 600.0)?)
+	}
+	let movers = doc.value_of(d, p, "movers")
+	let moving = doc.size_of(d, movers)
+	if doc.kind_of(d, movers)!=data.NOTHING&&(doc.kind_of(d, movers)!=data.LIST||moving>256) { fail("movers must be an array of at most 256 objects") }
+	out[MOVERS] = f32(moving)
+	let list = doc.list_of(d, movers)
+	for i in 0..moving {
+		if doc.word(d, doc.value_of(d, list[i], "body"), "")=="" { fail($"movers[{i}].body must name a kinematic body") }
+		_put(out, _vector(d, doc.value_of(d, list[i], "offset"), $"movers[{i}].offset")?)
+		push(out, _number(d, list[i], "period", 8.0, 0.5, 600.0)?)
+	}
+	return out
+}
+
+// How often and how much the server sends: snapshots per second, bytes per second, bytes of a snapshot; -1: nothing is said about it.
+fn delivery(d: doc.Doc, ticks: int) -> [int]! {
+	let out = [-1, -1, -1]
+	let policy = doc.value_of(d, doc.At { row: 0 }, "network")
+	if policy.row<0 { return out }
+	if doc.kind_of(d, policy)!=data.OBJECT { fail("network must be an object") }
+	let o = doc.object_of(d, policy)
+	for i in 0..len(o.names) {
+		let key = doc.text_of(d, o.names[i])
+		if key=="snapshotRate" {
+			out[0] = min(ticks, _whole(d, o.values[i], "network."+key, 1, 120)?)
+		} else if key=="bytesPerSecond" {
+			out[1] = _whole(d, o.values[i], "network."+key, 4096, 10000000)?
+		} else if key=="maxSnapshotBytes" {
+			out[2] = _whole(d, o.values[i], "network."+key, 512, 120000)?
+		} else {
+			fail("unknown network property")
+		}
+	}
+	return out
+}
+
+fn _told(d: doc.Doc) -> str! {
+	let r = read(d)?
+	let n = delivery(d, 60)?
+	return $"{r[RELEVANCE]} {r[BOX]} {int(r[SPAWNS])} {int(r[MOVERS])} {len(r)} {n[0]} {n[1]}"
+}
+
+fn _said(text: str) -> str {
+	if let d = doc.open(data.bytes_of(text)) {
+		if let all = _told(d) { return all } else e { return $"{e}" }
+	}
+	return "no document"
+}
+
+test "settings of a place" {
+	assert _said("{}")=="200.0 0.8 1 0 21 -1 -1"
+	assert _said("{\"place\":{\"relevance\":50,\"spawns\":[[0,1,0],[2,1,0]],\"movers\":[{\"body\":\"a\",\"offset\":[1,2,3]}]},\"network\":{\"snapshotRate\":90}}")=="50.0 0.8 2 1 28 60 -1"
+	assert _said("{\"place\":{\"relevance\":0}}")=="relevance must be a number in [1.000000, 10000.000000]"
+	assert _said("{\"place\":{\"spawns\":[[0,1]]}}")=="spawns[0] must be an array of three numbers"
+	assert _said("{\"network\":{\"bytesPerSecond\":1}}")=="network.bytesPerSecond must be an integer in [4096, 10000000]"
+}

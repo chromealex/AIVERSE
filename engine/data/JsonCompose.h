@@ -9,6 +9,7 @@
 //   objects with "id" such as "playerAbilities") may say "extends": "base" (or ["a", "b"]): it starts as a
 //   deep copy of those entries of the same collection (objects merge key by key, other values replace) and
 //   its own keys go on top. Entries with "abstract": true are bases only and are removed.
+// The work is done by engine/fledge/game_data.fdg.
 #pragma once
 #include "Json.h"
 #include <functional>
@@ -25,9 +26,8 @@ JsonReadText fileReader();   // std::ifstream on the path as given
 // Where each piece of a composed document came from, so an editor can write changes back to the same files.
 struct JsonOrigin {
     std::vector<std::string> files;               // root first, then includes in reading order (paths as read)
-    std::map<std::string, size_t> where;          // piece key (see JsonCompose.cpp) -> index into files
-    std::map<size_t, Json> includes;              // each file's own "include" list
     std::map<size_t, std::string> text;           // what each file held when read (unchanged files are not rewritten)
+    std::string pieces;                           // for splitComposed only: which file has what (origin_of in game_data.fdg)
 };
 
 // The root file with its includes merged. Throws JsonError with the file names involved.

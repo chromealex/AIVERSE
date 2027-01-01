@@ -1,0 +1,509 @@
+// Stones that a repeating picture of ground shows, and where the shader of the terrain draws them (engine/render/PictureStones.h). A place in
+// the picture is u, v: it repeats every 1.
+// GPU-TWIN: exempt (finding runs once for a picture at import; placing once for a small patch of ground that comes near)
+use math
+
+const _LEVELS = 4096 // steps of height of the flood
+const _CUT: f32 = 0.3 // a stone ends at this share of its height over the ground,
+const _SADDLE: f32 = 0.22 // and two tops are one stone if the dip between them is less deep than this share
+const _PI = 3.1415927410125732 // of the C++ before
+const _MOMENTS = 9 // of the pixels of a stone, seen from its top: count, x, y, xx, xy, yy, red, green, blue
+const STONE = 9 // numbers of one: u, v, size, wide, high, turn, red, green, blue
+
+value struct StoneSearch {
+	smallest, largest: f32 // long axis
+	depth: f32 // between the heights 0 and 1
+	high: f32 // least height, of the short axis
+	wide: f32 // least short axis, of the long one
+	full: f32 // least share of its ellipse that a stone fills
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+// The lowest value, or the highest, within `r` places in `lines` lines of `n` values: value i of line k is at `first + i*step + k*next`, and a line
+// goes on at its start. Two sweeps over blocks of 2r+1 values (van Herk).
+fn _sweep(from, to: [f32], first, n, step, next, lines, r: int, low: bool, left, right: [f32]) {
+	let wide = 2*r+1
+	let m = n+2*r
+	var place = ((0-r)%n+n)%n
+	for i in 0..m {
+		let at = first+place*step
+		let here = i*lines
+		if i%wide==0 {
+			for k in 0..lines { left[here+k] = from[at+k*next] }
+		} else if low {
+			for k in 0..lines { left[here+k] = min(from[at+k*next], left[here-lines+k]) }
+		} else {
+			for k in 0..lines { left[here+k] = max(from[at+k*next], left[here-lines+k]) }
+		}
+		place += 1
+		if place==n { place = 0 }
+	}
+	for back in 1..m+1 {
+		let i = m-back
+		place = place==0 ? n-1 : place-1
+		let at = first+place*step
+		let here = i*lines
+		if i+1==m||(i+1)%wide==0 {
+			for k in 0..lines { right[here+k] = from[at+k*next] }
+		} else if low {
+			for k in 0..lines { right[here+k] = min(from[at+k*next], right[here+lines+k]) }
+		} else {
+			for k in 0..lines { right[here+k] = max(from[at+k*next], right[here+lines+k]) }
+		}
+	}
+	for i in 0..n {
+		let at = first+i*step
+		let a = i*lines
+		let b = (i+wide-1)*lines
+		if low {
+			for k in 0..lines { to[at+k*next] = min(right[a+k], left[b+k]) }
+		} else {
+			for k in 0..lines { to[at+k*next] = max(right[a+k], left[b+k]) }
+		}
+	}
+}
+
+fn _pass(w, h: int, from, to: [f32], r: int, low: bool) {
+	let block = 32 // columns at once
+	let left: [f32] = array((max(w, h)+2*r)*block, 0.0)
+	let right: [f32] = array(len(left), 0.0)
+	let rows: [f32] = array(len(from), 0.0)
+	for y in 0..h { _sweep(from, rows, y*w, w, 1, 0, 1, r, low, left, right) }
+	for b in 0..(w+block-1)/block {
+		_sweep(rows, to, b*block, h, w, 1, min(block, w-b*block), r, low, left, right)
+	}
+}
+
+// Heights over the ground: the picture without what is too wide for a square of 2r+1 pixels.
+fn _over_ground(w, h: int, high: [f32], r: int) -> [f32] {
+	let a: [f32] = array(len(high), 0.0)
+	let b: [f32] = array(len(high), 0.0)
+	_pass(w, h, high, a, r, true)
+	_pass(w, h, a, b, r, false)
+	for i in 0..len(b) { b[i] = high[i]-b[i] }
+	return b
+}
+
+fn _wrapped(d, n: int) -> int { return d>n/2 ? d-n : d<0-n/2 ? d+n : d }
+
+fn _pixel(x: f64, n: int) -> int { return (int(math.floor(x*f64(n)))%n+n)%n }
+
+// Whether it has a rim: most of what lies just outside of its ellipse is much lower, most of what lies just inside is not.
+fn _stands_out(high: [f32], w, h: int, u, v, big, small, turn: f64, peak: f32) -> bool {
+	var below = 0
+	var above = 0
+	let c = math.cos(turn)
+	let s = math.sin(turn)
+	for i in 0..16 {
+		let t = 2.0*_PI*f64(i)/16.0
+		for inside in 0..2 {
+			let far = inside==1 ? 0.7 : 1.35
+			let p = math.cos(t)*big*far
+			let q = math.sin(t)*small*far
+			let over = high[_pixel(v+p*s+q*c, h)*w+_pixel(u+p*c-q*s, w)]
+			if inside==1&&over>0.45*peak { above += 1 }
+			if inside==0&&over<0.45*peak { below += 1 }
+		}
+	}
+	return below*10>=16*6&&above*10>=16*8
+}
+
+struct _Spots {
+	parent, top: [int] // `top` is a pixel
+	peak: [f32]
+	sums: [f64] // rows of _MOMENTS
+}
+
+fn _root(s: _Spots, spot: int) -> int {
+	var a = spot
+	while s.parent[a]!=a {
+		s.parent[a] = s.parent[s.parent[a]]
+		a = s.parent[a]
+	}
+	return a
+}
+
+// Spot `a` becomes a part of `b`.
+fn _join(s: _Spots, a, b, w, h: int) {
+	s.parent[a] = b
+	let x = f64(_wrapped(s.top[a]%w-s.top[b]%w, w))
+	let y = f64(_wrapped(s.top[a]/w-s.top[b]/w, h))
+	let m = s.sums
+	let i = a*_MOMENTS
+	let to = b*_MOMENTS
+	m[to+3] += m[i+3]+2.0*x*m[i+1]+x*x*m[i]
+	m[to+4] += m[i+4]+x*m[i+2]+y*m[i+1]+x*y*m[i]
+	m[to+5] += m[i+5]+2.0*y*m[i+2]+y*y*m[i]
+	m[to+1] += m[i+1]+x*m[i]
+	m[to+2] += m[i+2]+y*m[i]
+	m[to] += m[i]
+	for k in 6..9 { m[to+k] += m[i+k] }
+}
+
+// The pixels from the highest down, those of one step in their order.
+fn _down(high: [f32], from, range: f32) -> [int] {
+	let level: [int] = array(len(high), 0)
+	let start: [int] = array(_LEVELS+1, 0)
+	let top = f32(_LEVELS-1)
+	for i in 0..len(high) { level[i] = _LEVELS-1-int(min(max((high[i]-from)/range*top, 0.0), top)) }
+	for i in 0..len(high) { start[level[i]+1] += 1 }
+	for i in 0.._LEVELS { start[i+1] += start[i] }
+	let order: [int] = array(len(high), 0)
+	for i in 0..len(high) {
+		order[start[level[i]]] = i
+		start[level[i]] += 1
+	}
+	return order
+}
+
+const _OPEN = -2
+const _GROUND = -1
+
+// Water that falls: each pixel goes to the stone beside it, starts one, or is ground.
+fn _flood(w, h: int, high: [f32], order: [int], colours: [u8], light: [f64]) -> _Spots {
+	let s = _Spots { parent: [], top: [], peak: [], sums: [] }
+	let owner = array(len(high), _OPEN)
+	for p in order {
+		let x = p%w
+		let y = p/w
+		let at = high[p]
+		let west = x==0 ? w-1 : -1
+		let east = x==w-1 ? 1-w : 1
+		var best = _OPEN
+		var lower = false // something beside it was reached before: a slope, not a top
+		for j in 0..3 {
+			let row = j==0 ? (y==0 ? p+(h-1)*w : p-w) : j==1 ? p : (y==h-1 ? p-(h-1)*w : p+w)
+			for i in 0..3 {
+				if i==1&&j==1 { continue }
+				let o = owner[i==0 ? row+west : i==1 ? row : row+east]
+				if o==_OPEN { continue }
+				lower = true
+				if o==_GROUND { continue }
+				var a = _root(s, o)
+				if at<s.peak[a]*_CUT { continue }
+				if best<0 {
+					best = a
+					continue
+				}
+				if a==best { continue }
+				if s.peak[a]>s.peak[best] {
+					let other = a
+					a = best
+					best = other
+				}
+				if s.peak[a]-at>_SADDLE*s.peak[a] { continue } // two stones that touch
+				_join(s, a, best, w, h)
+			}
+		}
+		if best<0 {
+			if lower||at<=0.0 {
+				owner[p] = _GROUND
+				continue
+			}
+			best = len(s.parent)
+			push(s.parent, best)
+			push(s.top, p)
+			push(s.peak, at)
+			for k in 0.._MOMENTS { push(s.sums, 0.0) }
+		}
+		owner[p] = best
+		let dx = f64(_wrapped(x-s.top[best]%w, w))
+		let dy = f64(_wrapped(y-s.top[best]/w, h))
+		let to = best*_MOMENTS
+		s.sums[to] += 1.0
+		s.sums[to+1] += dx
+		s.sums[to+2] += dy
+		s.sums[to+3] += dx*dx
+		s.sums[to+4] += dx*dy
+		s.sums[to+5] += dy*dy
+		if len(colours)>0 {
+			for k in 0..3 { s.sums[to+6+k] += light[int(colours[p*4+k])] }
+		}
+	}
+	return s
+}
+
+// Whether the place u, v lies on one of `stones`.
+fn _covered(stones: [f32], u, v: f64) -> bool {
+	for i in 0..len(stones)/STONE {
+		let at = i*STONE
+		var x = u-f64(stones[at])
+		var y = v-f64(stones[at+1])
+		x -= math.round(x)
+		y -= math.round(y)
+		let r = 0.5*f64(stones[at+2])
+		if x*x+y*y>=r*r { continue } // the short axis is not longer
+		let wide = f64(stones[at+3])
+		let turn = f64(stones[at+5])
+		let p = x*math.cos(turn)+y*math.sin(turn)
+		let q = y*math.cos(turn)-x*math.sin(turn)
+		if p*p/(r*r)+q*q/(r*r*wide*wide)<0.8 { return true }
+	}
+	return false
+}
+
+// Adds the stones with a long axis over `smallest` and up to `largest`. `high` are the heights over the ground for that size.
+fn _find(w, h: int, high: [f32], colours: [u8], light: [f64], s: StoneSearch, smallest, largest: f32, out: [f32]) {
+	let from = min(high)
+	let range = max(high)-from
+	if !(range>0.0) { return }
+	let spots = _flood(w, h, high, _down(high, from, range), colours, light)
+	let grow: f32 = 1.0/sqrt(1.0-_CUT*_CUT) // from the ellipse at the cut to the one at the ground
+	let du = 1.0/f64(w)
+	let dv = 1.0/f64(h)
+	for k in 0..len(spots.parent) {
+		let m = k*_MOMENTS
+		let n = spots.sums[m]
+		if spots.parent[k]!=k||n<9.0 { continue }
+		let mx = spots.sums[m+1]/n
+		let my = spots.sums[m+2]/n
+		let a = (spots.sums[m+3]/n-mx*mx)*du*du
+		let b = (spots.sums[m+4]/n-mx*my)*du*dv
+		let c = (spots.sums[m+5]/n-my*my)*dv*dv
+		let mid = (a+c)/2.0
+		let off = sqrt((a-c)*(a-c)/4.0+b*b)
+		let big = 2.0*sqrt(mid+off) // half axes
+		let small = 2.0*sqrt(max(mid-off, 0.000000000001))
+		let size = f32(2.0*big)*grow
+		let tall = spots.peak[k]*s.depth
+		if size<=smallest||size>largest||tall<s.high*f32(2.0*small)||small<f64(s.wide)*big { continue }
+		if n*du*dv<f64(s.full*f32(_PI))*big*small { continue }
+		let turn = 0.5*math.atan2(2.0*b, a-c)
+		let u = (f64(spots.top[k]%w)+0.5+mx)*du
+		let v = (f64(spots.top[k]/w)+0.5+my)*dv
+		if !_stands_out(high, w, h, u, v, big, small, turn, spots.peak[k])||_covered(out, u, v) { continue }
+		let wide = f32(small/big)
+		push(out, min(f32(u-math.floor(u)), 0.99999994))
+		push(out, min(f32(v-math.floor(v)), 0.99999994))
+		push(out, size)
+		push(out, wide)
+		push(out, min(max(tall/size, 0.02), 0.8*wide)) // normal maps are often drawn steeper than the stone is
+		push(out, f32(turn))
+		for i in 6..9 { push(out, len(colours)>0 ? f32(spots.sums[m+i]/n) : 1.0) }
+	}
+}
+
+// The stones of a picture of `w` x `h` heights, the largest first, as rows of STONE. `colours` are 4 bytes for a pixel, or none. Nothing if the
+// picture or the search cannot be used.
+fn find_stones(w, h: int, heights: [f32], colours: [u8], s: StoneSearch) -> [f32] {
+	let out: [f32] = []
+	if w<16||h<16||w>8192||h>8192||len(heights)!=w*h { return out }
+	if len(colours)>0&&len(colours)!=w*h*4 { return out }
+	if !(s.smallest>0.0)||!(s.largest>s.smallest)||s.largest>0.5||!(s.depth>0.0) { return out }
+	for x in heights {
+		if !_finite(x) { return out }
+	}
+	let light: [f64] = [] // how bright each number of a colour is
+	for i in 0..256 {
+		let c: f32 = f32(i)/255.0
+		push(light, f64(c<=0.04045 ? c/12.92 : math.powf((c+0.055)/1.055, 2.4)))
+	}
+
+	// A light blur: single pixels of noise are no tops.
+	let high: [f32] = array(w*h, 0.0)
+	for y in 0..h {
+		let up = (y==0 ? h-1 : y-1)*w
+		let here = y*w
+		let down = (y==h-1 ? 0 : y+1)*w
+		for x in [0, w-1] {
+			let a = x==0 ? w-1 : x-1
+			let b = x==w-1 ? 0 : x+1
+			high[here+x] = _blurred(heights, up, here, down, a, x, b)
+		}
+		for x in 1..w-1 {
+			var sum: f32 = heights[up+x-1]
+			sum += heights[up+x]*2.0
+			sum += heights[up+x+1]
+			sum += heights[here+x-1]*2.0
+			sum += heights[here+x]*4.0
+			sum += heights[here+x+1]*2.0
+			sum += heights[down+x-1]
+			sum += heights[down+x]*2.0
+			sum += heights[down+x+1]
+			high[here+x] = sum/16.0
+		}
+	}
+
+	// Each size against its own ground: a wide swell must not lift a pebble, nor pass for one.
+	var largest = s.largest
+	while largest>s.smallest {
+		let r = max(2, int(math.ceil(f64(0.5*largest*f32(min(w, h))))))
+		_find(w, h, _over_ground(w, h, high, r), colours, light, s, max(largest*0.5, s.smallest), largest, out)
+		largest *= 0.5
+	}
+	let order = range(0, len(out)/STONE)
+	sort_by(order, (a, b) => out[a*STONE+2]>out[b*STONE+2]||out[a*STONE+2]==out[b*STONE+2]&&a<b)
+	let sorted: [f32] = []
+	for i in order {
+		for k in 0..STONE { push(sorted, out[i*STONE+k]) }
+	}
+	return sorted
+}
+
+fn _blurred(from: [f32], up, here, down, a, x, b: int) -> f32 {
+	var sum: f32 = from[up+a]
+	sum += from[up+x]*2.0
+	sum += from[up+b]
+	sum += from[here+a]*2.0
+	sum += from[here+x]*4.0
+	sum += from[here+b]*2.0
+	sum += from[down+a]
+	sum += from[down+x]*2.0
+	sum += from[down+b]
+	return sum/16.0
+}
+
+// ---- On the ground
+
+value struct GroundPatch {
+	scale: f64 // of one picture on the ground
+	x0, z0, x1, z1: f64
+	seed: u32
+	mixed: bool // the ground is drawn with the lattice of engine/render/StochasticTileSampling.h
+}
+
+value struct PlacedStone {
+	x, z: f64
+	turn: f32
+	stone: int // which one
+}
+
+value struct _Two { x, y: f64 }
+
+fn _turned(x, y: f64, turn: int) -> _Two {
+	return turn==1 ? _Two { x: 0.0-y, y: x } : turn==2 ? _Two { x: 0.0-x, y: 0.0-y } : turn==3 ? _Two { x: y, y: 0.0-x } : _Two { x: x, y: y }
+}
+
+// The number of a place of the lattice: a quarter turn in the highest 2 bits and a shift of 15 bits for each axis.
+fn _tile(x, y, seed: long) -> long {
+	return _mixed(unchecked(x*0x9e3779b9^y*0x85ebca6b^seed*0xc2b2ae35)&0xffffffff)
+}
+
+fn _mixed(from: long) -> long {
+	let a = unchecked((from^from>>16)*0x7feb352d)&0xffffffff
+	let b = unchecked((a^a>>15)*0x846ca68b)&0xffffffff
+	return b^b>>16
+}
+
+// Keeps a stone as number `at` if it is in the patch, and gives how many there are then. Those that `out` has no room for only count.
+fn _keep(p: GroundPatch, u, v: f64, turn: f32, stone, at: int, out: [PlacedStone]) -> int {
+	let x = u*p.scale
+	let z = v*p.scale
+	if !(x>=p.x0&&x<p.x1&&z>=p.z0&&z<p.z1) { return at }
+	if at<len(out) { out[at] = PlacedStone { x: x, z: z, turn: turn, stone: stone } }
+	return at+1
+}
+
+fn _floor(x: f64) -> long {
+	let whole = long(x)
+	return f64(whole)>x ? whole-1 : whole
+}
+
+// The stones with their middle in the patch, so patches side by side share none and miss none. With the lattice a stone stands
+// only where its copy of the picture is the strongest of the three that the shader mixes. Gives how many there are, also when `out` is too short.
+fn place_stones(stones: [f32], p: GroundPatch, out: [PlacedStone]) -> int {
+	var kept = 0
+	let count = len(stones)/STONE
+	if !(p.scale>0.0)||!(p.x1>p.x0)||!(p.z1>p.z0)||count==0 { return 0 }
+	let u0 = p.x0/p.scale
+	let u1 = p.x1/p.scale
+	let v0 = p.z0/p.scale
+	let v1 = p.z1/p.scale
+	if !p.mixed {
+		for k in 0..count {
+			let su = f64(stones[k*STONE])
+			let sv = f64(stones[k*STONE+1])
+			let turn = stones[k*STONE+5]
+			let from = f64(_floor(u0-su))+su
+			var v = f64(_floor(v0-sv))+sv
+			while v<v1 {
+				var u = from
+				while u<u1 {
+					kept = _keep(p, u, v, turn, k, kept, out)
+					u += 1.0
+				}
+				v += 1.0
+			}
+		}
+		return kept
+	}
+	// Each place of the lattice shows a copy of the picture, moved and turned, over the triangles around it: not farther than one step.
+	for y in _floor(2.0*v0)-1.._floor(2.0*v1)+3 {
+		for x in _floor(1.75*u0-v1)-1.._floor(1.75*u1-v0)+3 {
+			let tile = _tile(x, y, long(p.seed))
+			let turn = int(tile>>30)
+			let su = (f64(x)+0.5*f64(y))/1.75
+			let sv = 0.5*f64(y)
+			let pu = f64(int(tile&32767))/32768.0
+			let pv = f64(int(tile>>15&32767))/32768.0
+			let lu = max(u0-su, -0.6) // what of the patch it can reach
+			let hu = min(u1-su, 0.6)
+			let lv = max(v0-sv, -0.51)
+			let hv = min(v1-sv, 0.51)
+			if lu>=hu||lv>=hv { continue }
+			let a = _turned(lu, lv, turn)
+			let b = _turned(hu, hv, turn)
+			let low = _Two { x: min(a.x, b.x)+pu, y: min(a.y, b.y)+pv }
+			let top = _Two { x: max(a.x, b.x)+pu, y: max(a.y, b.y)+pv }
+			for k in 0..count {
+				let stone_u = f64(stones[k*STONE])
+				let stone_v = f64(stones[k*STONE+1])
+				// u and v of a stone are 0 to 1, and the part of the copy is within -0.6 to 1.6: at most three of each axis, mostly one
+				for i in int(low.y-stone_v+4.0)-4..2 {
+					let v = f64(i)+stone_v
+					if v<low.y { continue }
+					if v>top.y { break }
+					for j in int(low.x-stone_u+4.0)-4..2 {
+						let u = f64(j)+stone_u
+						if u<low.x { continue }
+						if u>top.x { break }
+						let d = _turned(u-pu, v-pv, 4-turn&3)
+						if _strongest(su+d.x, sv+d.y, x, y) {
+							kept = _keep(p, su+d.x, sv+d.y, stones[k*STONE+5]-f32(turn)*(f32(_PI)/2.0), k, kept, out)
+						}
+					}
+				}
+			}
+		}
+	}
+	return kept
+}
+
+// Whether the shader takes most of the point u, v from the copy at the place x, y of the lattice.
+fn _strongest(u, v: f64, x, y: long) -> bool {
+	let gx = 1.75*u-v
+	let gy = 2.0*v
+	let cell_x = _floor(gx)
+	let cell_y = _floor(gy)
+	let fx = gx-f64(cell_x)
+	let fy = gy-f64(cell_y)
+	let upper = fx+fy>1.0
+	let own = upper ? fx+fy-1.0 : 1.0-fx-fy // how much each corner of the triangle counts
+	let along = upper ? 1.0-fx : fx
+	let across = upper ? 1.0-fy : fy
+	let corner: long = upper ? 1 : 0
+	let step: long = upper ? -1 : 1
+	let first = own>=along&&own>=across
+	let at_x = cell_x+corner+(!first&&along>=across ? step : 0)
+	let at_y = cell_y+corner+(!first&&along<across ? step : 0)
+	return at_x==x&&at_y==y
+}
+
+test "one round stone" {
+	let heights: [f32] = []
+	for y in 0..64 {
+		for x in 0..64 {
+			let dx = f32(x)-29.5
+			let dy = f32(y)-39.5
+			push(heights, sqrt(max(0.0, 1.0-(dx*dx+dy*dy)/64.0)))
+		}
+	}
+	let found = find_stones(64, 64, heights, [], StoneSearch { smallest: 0.05, largest: 0.4, depth: 0.1, high: 0.2, wide: 0.45, full: 0.8 })
+	assert(len(found)==STONE)
+	assert(abs(found[0]-30.0/64.0)<0.01&&abs(found[1]-40.0/64.0)<0.01&&abs(found[2]-0.25)<0.02&&found[3]>0.95)
+	let patch = GroundPatch { scale: 2.0, x0: 0.0, z0: 0.0, x1: 8.0, z1: 4.0, seed: 3, mixed: false }
+	let out = array(10, PlacedStone { x: 0.0, z: 0.0, turn: 0.0, stone: -1 })
+	assert(place_stones(found, patch, out)==8&&out[7].stone==0&&out[8].stone==-1)
+	assert(place_stones(found, patch, [])==8)
+}

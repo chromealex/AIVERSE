@@ -5,21 +5,27 @@
 #include "HumanDNA.h"
 #include "HumanMaterials.h"
 #include "engine/render/Model.h"
-#include "engine/spatial/SortedCellEntries.h"
 #include <cstdint>
 #include <memory>
-#include <utility>
 #include <cstddef>
 #include <span>
 #include <vector>
 
 namespace nemi::vivid {
+// One strand on its own, for tools that keep a few.
 struct GroomGuide {
     render::float3 root{}, normal{};
     // Optional triangle/barycentric attachment to a deforming scalp proxy.
     std::uint32_t scalpTriangle=UINT32_MAX;
     render::float3 scalpBary{1,0,0};
     std::vector<render::float3> rest, position, previous;
+};
+// The same as a look into the lists of a groom; good until the groom changes.
+struct GroomGuideView {
+    render::float3 root{}, normal{};
+    std::uint32_t scalpTriangle=UINT32_MAX;
+    render::float3 scalpBary{1,0,0};
+    std::span<const render::float3> rest, position, previous;
 };
 enum class GroomQuality : std::uint8_t { Low, Medium, High };
 struct GroomSelfCollisionConfig {
@@ -36,56 +42,11 @@ struct GroomSelfCollisionStats {
     std::size_t contacts=0;
     bool budgetHit=false;
 };
-// Reused broadphase scratch owned by one groom on its render-owner thread.
-// Separate from gameplay ECS and from GPU resource lifetime.
-// Owner-local scratch for deterministic particle broadphase. No global cache.
-struct GroomParticleWorkspace {
-    struct Cell {
-        int x=0,y=0,z=0;
-        bool operator<(const Cell& b) const noexcept {
-            if(x!=b.x)return x<b.x;
-            if(y!=b.y)return y<b.y;
-            return z<b.z;
-        }
-    };
-    struct Particle {
-        std::uint32_t guide=0,segment=0;
-        render::float3 point{};
-    };
-    std::vector<Particle> particles;
-    std::vector<Cell> cells;
-    spatial::SortedCellEntries<3,std::size_t> entries;   // SPATIUM (cell, particle) list
-    std::vector<render::float3> corrections;
-    std::vector<std::uint16_t> counts;
-    void reset() noexcept {
-        particles.clear();cells.clear();entries.clear();
-        corrections.clear();counts.clear();
-    }
-};
-struct GroomSegmentWorkspace {
-    struct Cell {
-        int x=0,y=0,z=0;
-        bool operator<(const Cell& b)const noexcept {
-            if(x!=b.x)return x<b.x;
-            if(y!=b.y)return y<b.y;
-            return z<b.z;
-        }
-    };
-    // Reusable owner-local segment snapshot, avoiding per-substep allocation.
-    struct Segment {
-        std::size_t guide=0, first=0;
-        render::float3 a{}, b{};
-    };
-    std::vector<Segment> segments;
-    spatial::SortedCellEntries<3,std::size_t> cells;   // SPATIUM (cell, segment) list
-    std::vector<std::pair<std::size_t,std::size_t>> pairs;
-    std::vector<std::size_t> offsets;
-    std::vector<render::float3> displacements;
-    std::vector<float> counts;
-    void reset() noexcept {
-        segments.clear();cells.clear();pairs.clear();offsets.clear();
-        displacements.clear();counts.clear();
-    }
+// Points of all strands one after another, which Fledge moves (engine/fledge/hair.fdg). Kept to use its memory again.
+struct GroomPoints {
+    std::vector<std::int32_t> firsts;              // where each strand begins, and the end
+    std::vector<render::float3> rest, position, previous;
+    void reset() noexcept {firsts.clear();rest.clear();position.clear();previous.clear();}
 };
 struct GroomStats {
     std::size_t guides=0,segments=0,triangles=0;
@@ -140,42 +101,60 @@ public:
     // topology and last-good state on rejection.
     bool refitCollisionMesh(std::span<const render::float3> vertices);
     void clearCollisionMesh() noexcept;
-    bool hasCollisionMesh() const noexcept {return !collisionTriangles_.empty();}
+    bool hasCollisionMesh() const noexcept {return !collisionNodes_.empty();}
     std::unique_ptr<render::Model> makeCardModel(const HumanDNA& dna) const;
     std::unique_ptr<render::Model> makeCardModel(
         const HumanDNA& dna,HumanMaterialQuality quality) const;
     bool updateCardVertices(std::span<render::ModelVertex> output) const;
-    std::size_t vertexCount() const noexcept {return guides_.size()*(segments_+1)*2;}
-    std::size_t triangleCount() const noexcept {return guides_.size()*segments_*2;}
-    const std::vector<GroomGuide>& guides() const noexcept {return guides_;}
-    GroomStats stats() const noexcept {return {guides_.size(),segments_,triangleCount(),lastStepMs_};}
+    std::size_t vertexCount() const noexcept {return roots_.size()*(segments_+1)*2;}
+    std::size_t triangleCount() const noexcept {return roots_.size()*segments_*2;}
+    class Guides {
+        const HumanGroomRuntime* groom_;
+    public:
+        explicit Guides(const HumanGroomRuntime& groom) noexcept:groom_(&groom) {}
+        std::size_t size() const noexcept {return groom_->roots_.size();}
+        GroomGuideView operator[](std::size_t i) const noexcept;
+        GroomGuideView front() const noexcept {return (*this)[0];}
+        struct Step {
+            const Guides* of;
+            std::size_t i;
+            GroomGuideView operator*() const noexcept {return (*of)[i];}
+            Step& operator++() noexcept {++i;return *this;}
+            bool operator!=(const Step& b) const noexcept {return i!=b.i;}
+        };
+        Step begin() const noexcept {return {this,0};}
+        Step end() const noexcept {return {this,size()};}
+    };
+    Guides guides() const noexcept {return Guides(*this);}
+    GroomStats stats() const noexcept {return {roots_.size(),segments_,triangleCount(),lastStepMs_};}
 private:
-    bool attached_=false;
+    // The layouts of hair.fdg and near_surface.fdg.
+    struct Root {
+        render::float3 at{},normal{},shares{1,0,0};
+        std::int32_t triangle=-1;
+    };
+    struct CollisionNode {
+        render::float3 low{},high{};
+        std::int32_t first=0,count=0;
+    };
     bool integrate(float dt,render::float3 wind,std::span<const GroomCapsule> contacts);
-    std::vector<GroomGuide> guides_;
+    bool holdRoots(std::span<const CollisionNode> nodes,std::span<const render::float3> points,bool attach);
+    bool attached_=false;
+    std::vector<Root> roots_;
+    GroomPoints points_;
     std::size_t segments_=0;
     GroomSelfCollisionConfig selfCollision_{};
     GroomSelfCollisionStats selfCollisionStats_{};
-    GroomParticleWorkspace particleWorkspace_{};
-    GroomSegmentWorkspace segmentWorkspace_{};
     float stiffness_=0.55f,damping_=0.25f,gravity_=0.65f,windStrength_=0.15f;
     // Scalp ellipsoid matches the DNA-generated guide root geometry.
     // Stored per instance, not inferred from a fixed human head preset.
     render::float3 scalpRadii_{0.72f,0.90f,0.75f};
     float cardHalfWidth_=0.0035f;
-    struct CollisionTriangle {render::float3 a,b,c;};
-    struct CollisionNode {
-        render::float3 min{},max{};
-        std::uint32_t left=0,right=0,begin=0,count=0;
-    };
-    std::vector<CollisionTriangle> collisionTriangles_;
-    std::vector<std::uint32_t> collisionOrder_;
-    std::vector<std::uint32_t> collisionSourceIndices_;
-    std::size_t collisionSourceVertexCount_=0;
+    // The closed surface below: as it was given, and in the order of the leaves of its tree.
+    std::vector<render::float3> collisionPoints_;
+    std::vector<std::uint32_t> collisionTriangles_;
+    std::vector<std::int32_t> collisionCorners_,collisionIds_;
     std::vector<CollisionNode> collisionNodes_;
-    static constexpr std::uint32_t kCollisionLeafSize=8;
-    render::float3 resolveCollision(render::float3 p,
-                                    const GroomGuide& guide) const;
     float lastStepMs_=0;
 };
 } // namespace nemi::vivid

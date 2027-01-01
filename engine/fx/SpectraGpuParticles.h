@@ -1,9 +1,11 @@
 // SpectraFX opt-in Metal GPU billboard emitter with CPU fallback.
 // Separate renderer-side resource: never store it in authoritative ECS.
+// The state on the GPU and everything done with it is engine/fledge/graph_cloud.fdg, the C++ side fledge/GraphParticles.cpp.
 // V1 subset: one additive soft-sprite emitter with configurable burst,
 // lifetime, gravity, drag and size. CPU fallback reuses fx::ParticleSystem.
 // GPU simulation/vertices never round-trip to CPU during normal frames.
 #pragma once
+#include "SpectraGpuFramePlan.h"
 #include "SpectraDepthCollision.h"
 #include "SpectraGpuCollisionEvents.h"
 
@@ -219,28 +221,26 @@ struct GraphLiveAppearanceTable {
 // Legacy ParticleSystem and existing game-module VFX are untouched.
 class ComputeParticles final {
 public:
-    uint32_t allocatedCapacity() const {return physicalCapacity_?physicalCapacity_:desc_.capacity;}
+    uint32_t allocatedCapacity() const {return at(Room)?uint32_t(at(Room)):desc_.capacity;}
     uint32_t capacityLimit() const {return desc_.capacity;}
     bool sameStaticSdf(const fx::StaticSdfVolume& sdf)const{return desc_.staticSdf.sameSamples(sdf);}
-    bool demandGrowthActive() const {return gpuActive()&&gpuDemandGrowth_;}
+    bool demandGrowthActive() const {return gpuActive()&&at(Grows);}
     // Host-owned allocation has exact slot ownership and bounded seed life;
     // no retirement based only on approximate GPU-owned particle counts.
     bool hostAllocationDrained()const noexcept{
-        return gpuActive()&&!gpuAllocationActive_&&!gpuResetDirty_&&!gpuStagingDirty_&&
-            freeSlots_.size()==ages_.size()&&pendingStates_.empty()&&pendingKillSlots_.empty()&&killedSlotsAwaitingFrame_.empty();
+        return sound()&&!at(Owned)&&at(Free)==at(Limit)&&!at(Births)&&!at(Kills)&&!at(HeldKills);
     }
     // Never use an estimated alive count as proof of GPU-owned emptiness.
     // The never-submitted state is empty by construction; subsequent
     // allocations require an accepted zero-alive proof for this birth epoch.
     bool programAllocationDrained()const noexcept{
-        if(!gpuAllocationActive_)return hostAllocationDrained();
-        return gpuActive()&&!gpuResetDirty_&&!gpuStagingDirty_&&pendingStates_.empty()&&
-               pendingGpuKills_.empty()&&(!gpuAllocationSubmitted_||gpuEmptyProven_);
+        if(!at(Owned))return hostAllocationDrained();
+        return sound()&&!at(Births)&&!at(SourceKills)&&(!at(Submitted)||at(Empty));
     }
     bool requestProgramDrainProof();
-    bool proceduralBillboardsActive() const {return gpuActive()&&proceduralActive_;}
-    ComputeParticles() = default;
-    ~ComputeParticles() { shutdown(); }
+    bool proceduralBillboardsActive() const {return gpuActive()&&at(Records);}
+    ComputeParticles();
+    ~ComputeParticles();
     ComputeParticles(const ComputeParticles&) = delete;
     ComputeParticles& operator=(const ComputeParticles&) = delete;
 
@@ -265,7 +265,7 @@ public:
     // invalidates the compact geometry until the next step (dt=0 is valid).
     // One fresh previous-frame publication per step; no CPU fallback.
     bool setDepthCollisionSnapshot(const DepthCollisionSnapshot& snapshot);
-    void clearDepthCollisionSnapshot(){depthSnapshot_={};}
+    void clearDepthCollisionSnapshot();
     void setView(const fx::SpectraFxView& view);
     template<class Camera>
     void setView(const Camera& camera,const render::mat4& projection,int width,int height) {
@@ -289,19 +289,13 @@ public:
         return value.valid()&&value.size==1.f;
     }
     bool liveVolumeAppearanceEligible() const noexcept {
-        return gpuActive()&&desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
-               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
-               desc_.quality!=fx::FxQuality::Off&&drawCount_>0&&
-               (!desc_.volumeMaterial.sortBackToFront||volumeSortReady_);
+        return desc_.volumeMaterial.enabled&&viewReady_&&at(Fresh)&&sound()&&at(Drawn)>0&&(!at(Sorts)||at(Sorted));
     }
     bool drawWithVolumeDepth(gfx::TextureHandle opaqueDepth,const fx::FxFog& fog={},
                              const fx::LiveFxAppearance& appearance={});
     // Dedicated coupled graph only: never apply a global tint to a pool.
     bool liveDedicatedBillboardAppearanceEligible() const noexcept {
-        return gpuActive()&&proceduralActive_&&!desc_.hostGraphSourceTokens&&
-               !desc_.volumeMaterial.enabled&&viewReady_&&verticesReady_&&
-               !gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
-               desc_.quality!=fx::FxQuality::Off&&drawCount_>0;
+        return at(Records)&&!desc_.hostGraphSourceTokens&&!desc_.volumeMaterial.enabled&&viewReady_&&at(Fresh)&&sound()&&at(Drawn)>0;
     }
     bool liveCoupledAppearanceEligible(bool depthAware) const noexcept {
         if(desc_.volumeMaterial.enabled)
@@ -309,24 +303,22 @@ public:
         return !depthAware&&liveDedicatedBillboardAppearanceEligible();
     }
     bool liveGraphAppearancePublished() const noexcept {
-        return gpuActive()&&(gpuAllocationActive_||hostGraphTokens_)&&(proceduralActive_||expandedGraphTokens_)&&!desc_.volumeMaterial.enabled&&
-               viewReady_&&verticesReady_&&!gpuResetDirty_&&!gpuStagingDirty_&&pipeline_.valid()&&
-               desc_.quality!=fx::FxQuality::Off;
+        return (at(Owned)||at(Tokens))&&(at(Records)||at(Expanded))&&!desc_.volumeMaterial.enabled&&viewReady_&&at(Fresh)&&sound();
     }
     bool liveGraphAppearanceEligible() const noexcept {
-        return liveGraphAppearancePublished()&&drawCount_>0;
+        return liveGraphAppearancePublished()&&at(Drawn)>0;
     }
     // A published empty draw stream needs no draw call. Never infer this
     // from an estimated GPU particle count or a failed/omitted step.
     bool liveGraphAppearanceEmpty()const noexcept{
-        return liveGraphAppearancePublished()&&drawCount_==0;
+        return liveGraphAppearancePublished()&&at(Drawn)==0;
     }
     void draw(const fx::FxFog& fog = {},const fx::LiveFxAppearance& appearance={},
               const GraphLiveAppearanceTable& sources={}); // inside render pass
     ComputeBackend backend() const { return backend_; }
     bool ready() const { return initialized_; }
     bool gpuActive() const { return initialized_ && backend_ != ComputeBackend::Cpu; }
-    bool gpuIndirectActive() const { return gpuActive() && gpuIndirectActive_; }
+    bool gpuIndirectActive() const { return gpuActive() && at(Indirect); }
     bool gpuProgramActive() const {
         return gpuActive() && desc_.gpuProgram && !desc_.particleProgram.isNull();
     }
@@ -382,156 +374,63 @@ public:
         std::string* reason=nullptr) const;
     const fx::ParticleSystem& cpuFallback() const { return cpu_; }
 private:
-    struct ParticleState {
-        render::float4 positionAge, velocityLife, tint, size;
-    };
-    struct ProgramParams {
-        render::float4 p0{}, p1{};
-    };
-    // Extra GPU VM storage, not part of the 64-byte ParticleState ABI.
-    struct ProgramAttributes {
-        render::float4 a0{}, a1{};
-    };
-    struct Vertex {
-        float x,y,z,u,v;
-        uint32_t rgba;
-        float graph[4];
-    };
-    struct ExpandedSourceVertex {Vertex base;float owner[4];};
-    static_assert(sizeof(ExpandedSourceVertex)==56);
-    struct Uniforms {
-        render::float4 gravityDt, rightSize, up;
-        std::array<uint32_t,4> meta;
-        float cullViewProj[16]{};
-        render::float4 cullControl{}; // x: valid culling view; yz: viewport pixels; w: LOD far distance
-        render::float4 lodEye{}; // xyz: camera position; w: LOD near distance
-        render::float4 collisionSphere{}; // centre xyz, obstacle radius (0 disables)
-        render::float4 collisionResponse{}; // bounce, dampen, radius scale, SDF offset+1 (0 disables)
-        float depthViewProj[16]{},depthInverse[16]{};
-        render::float4 depthControl{},depthEye{};
-    };
-    struct DrawUniforms {
-        float viewProj[16];
-        float fog[4], camera[4], params[4];
-        float right[4],up[4];
-    };
-    static_assert(sizeof(ParticleState)==64);
-    static_assert(sizeof(ProgramParams)==32);
-    static_assert(sizeof(ProgramAttributes)==32);
-    static_assert(sizeof(Vertex)==40);
-    static_assert(sizeof(Uniforms)==352);
-    static_assert(sizeof(DrawUniforms)==144);
-    struct GraphDrawUniforms {DrawUniforms base;std::array<render::float4,kGraphLiveAppearanceLimit> keys,tints;};
-    static_assert(sizeof(GraphDrawUniforms)==656);
-    struct VolumeDrawUniforms {DrawUniforms base;render::float4 lightDir,lightColor,lightControl;render::mat4 invVP;render::float4 depthControl,lodControl,sparseControl,liveTint;};
-    static_assert(sizeof(VolumeDrawUniforms)==320);
-
+    // Places in the numbers of graph_cloud.fdg.
+    enum At : uint8_t {Ready,Room,Limit,Owned,Grows,Indirect,Records,Material,Tokens,Expanded,Drawn,Fresh,Broken,Unsent,Sorted,Submitted,Empty,Revision,
+        Births,Kills,SourceKills,HeldKills,Free,Epoch,ParamsWait=37,HitsReady=40,HitsFrame=41,Said=43,AgesAt=47,FreeAt,TokensAt,ListAt,List,Lost,
+        Buffers,Seed=35,Ordinal=36,Seeded=34,Sorts=79};
+    enum Buffer : uint8_t {States=0,Owners=3,Living=4,Stack=8,Counters=9,ProgramParams=12,Errors=15,Attributes=16}; // after Buffers
+    static const int64_t kNothing[96];
+    struct State;
+    int64_t at(At i)const noexcept{return now_[i];}
+    gfx::BufferHandle buffer(Buffer b)const{return {uint32_t(now_[int(Buffers)+b])};}
+    bool sound()const noexcept{return gpuActive()&&!at(Broken)&&!at(Unsent);}
+    // Whether something can be read from the GPU now.
+    bool readable()const;
+    int64_t call(int what,int64_t a=0,int64_t b=0,const void* data=nullptr);
+    int64_t asked(int what,int64_t a,int64_t b);
+    void told();
+    void pullStats();
+    uint64_t revision()const{return state_?uint64_t(at(Revision)):revision_;}
+    void forgetCheckpoint(){lastCheckpoint_={};checkpointRevision_=0;}
     bool stepImpl(float dt);
-    bool stepGpuAllocated(float dt);
-    bool growGpuAllocation(uint32_t required);
-    bool replaceGpuAllocation(uint32_t next,bool empty,bool compact=false);
-    void markGpuAllocationUsed();
-    void retireAllocationCharge(size_t bytes,uint64_t fence);
-    bool shrinkEmptyGpuAllocation();
-    void serviceGpuIdleReclaim(uint32_t pendingBirths);
-    void bindGpuAllocationBuffers();
+    void drawFull(const fx::FxFog& fog,const fx::LiveFxAppearance& appearance,const GraphLiveAppearanceTable& sources,gfx::TextureHandle depth);
+    void knowErrors(bool known);
+    void noDraws();
+    bool settled()const; // no births or deaths wait
     bool initGpu();
     bool initCpu();
     void releaseGpu();
     void switchToCpu(const std::string& why);
     gfx::Device* device_ = nullptr;
     ComputeEmitterDesc desc_;
-    DepthCollisionSnapshot depthSnapshot_{};
-    uint64_t collisionEpoch_=0,collisionFrame_=0;
-    bool collisionReadable_=false,collisionReadPending_=false;
-    void invalidateCollisionEvents(){++collisionEpoch_;collisionReadable_=false;}
-    void fillDepthUniforms(Uniforms& u);
-    // Separate shader birth stream; zero disables authored seeded randomness.
-    uint32_t shaderBirthSeed_=0, shaderBirthOrdinal_=0;
-    bool shaderBirthSeedEnabled_=false;
+    std::unique_ptr<State> state_;
+    const int64_t* now_=kNothing;
+    const int64_t* counted_=kNothing;
+    int64_t lost_=0;
+    uint64_t revision_=0; // of a state that is gone
+    uint64_t collisionEpoch_=0;
+    bool collisionReadPending_=false,collisionRead_=false;
     ComputeBackend backend_ = ComputeBackend::Cpu;
     fx::ParticleSystem cpu_;
     int cpuEffect_ = -1;
-    gfx::ComputeHandle compute_,compactAllocationCompute_,volumeDragCompute_;
-    gfx::ShaderHandle vertexShader_;
-    gfx::PipelineHandle pipeline_;
-    gfx::BufferHandle states_, seeds_, slots_, vertices_, indices_, liveSlots_;
-    gfx::BufferHandle gpuAliveCurrent_,gpuAliveNext_,gpuDispatchArgs_;
-    gfx::BufferHandle gpuSourceOwners_; // uint2 per physical slot, GPU-owned mode only
-    gfx::BufferHandle killSlots_; // 4 bytes per dead physical slot, scatter mode 6
-    gfx::BufferHandle aliveCounter_, gpuDrawArgs_;
-    gfx::BufferHandle seedProgramParams_, stateProgramParams_, gpuVmPayload_;
-    gfx::BufferHandle graphSources_; // 4 material lanes + optional immutable SDF, slot 13
     std::shared_ptr<SharedSdfGpuPayload> sharedSdfPayload_;
-    gfx::BufferHandle vmErrors_;
-    gfx::BufferHandle stateAttributes_; // compute slot 11, 8 scalar VM registers/particle
-    gfx::TextureHandle texture_,volumeTexture_,drawVolumeDepth_,volumeBrickMap_;
-    render::float4 volumeSparseControl_{};
-    gfx::ComputeHandle volumeSortCompute_{};
-    gfx::BufferHandle volumeSortKeys_{},volumeSortedRecords_{};
-    uint32_t volumeSortCapacity_=0;
-    size_t volumeSortCharge_=0;
-    uint64_t volumeSortFence_=0;
-    bool volumeSortReady_=false;
-    render::float3 volumeLightDirection_{0,1,0},volumeLightColor_{1,1,1};
-    size_t volumeTextureCharge_=0;
-    uint64_t volumeTextureFence_=0;
-    std::vector<float> ages_;
-    ActiveParticlePages activePages_;
-    uint32_t drawCount_ = 0; // dense vertices emitted this frame (<= alive)
-    std::vector<uint32_t> freeSlots_, pendingSlots_, aliveSlots_;
-    std::vector<uint32_t> pendingKillSlots_;
-    std::vector<uint64_t> pendingGpuOwners_,pendingGpuKills_;
-    struct BirthEstimate {double expires;uint32_t count;};
-    std::deque<BirthEstimate> gpuBirthEstimates_;
-    double gpuAllocationClock_=0;
-    uint64_t gpuEstimatedBirths_=0;
-    bool gpuAllocationActive_=false, gpuAllocationSubmitted_=false;
-    uint32_t physicalCapacity_=0;
-    bool gpuDemandGrowth_=false;
-    size_t gpuAllocationCharge_=0;
-    uint64_t gpuAllocationLastFence_=0;
-    bool gpuGrowthBudgetBlocked_=false;
-    uint32_t gpuIdleSteps_=0;
-    uint64_t gpuBirthEpoch_=0; // invalidates asynchronous empty proofs
-    bool gpuEmptyProven_=false;
-    uint32_t gpuCompactTarget_=0;
-    bool gpuCullViewUsed_=false; // camera-dependent compact stream
-    int viewWidth_=1,viewHeight_=1;
-    struct KilledSlotAwaitingFrame {
-        uint32_t slot=0;
-        uint64_t submittedFrame=0;
-    };
-    std::vector<KilledSlotAwaitingFrame> killedSlotsAwaitingFrame_;
-    std::vector<uint64_t> slotSourceTokens_;
-    std::vector<ParticleState> pendingStates_;
-    std::vector<ProgramParams> pendingProgramParams_, programStateCache_;
     std::array<float,8> programParams_{};
     std::vector<fx::FxHandle> cpuHandles_;
     size_t cpuHandlePruneAt_ = 64; // amortized pruning of finished handles
-    bool programParamsDirty_ = false;
-    render::mat4 viewProj_;
-    fx::float3 eye_{}, right_{1,0,0}, up_{0,1,0};
-    bool initialized_ = false, viewReady_ = false, verticesReady_ = false;
-    bool gpuIndirectActive_ = false;
-    bool proceduralActive_ = false;
-    bool hostGraphTokens_=false,hostGraphTokensDirty_=false;
-    bool expandedGraphTokens_=false;
-    bool gpuResetDirty_ = false; // failed partial GPU clear; block new births/steps
-    bool gpuStagingDirty_ = false; // checked input upload failed; next step retries all input buffers
+    bool initialized_ = false, viewReady_ = false;
     ComputeStats stats_;
     std::string reason_;
     std::shared_ptr<uint64_t> readbackLifetime_ = std::make_shared<uint64_t>(0);
     bool asyncErrorPending_ = false;
     bool asyncAllocationCountersPending_=false;
-    uint64_t vmFrameRevision_ = 0;
     uint64_t checkpointRevision_ = 0;
     GpuCheckpoint lastCheckpoint_;
     struct HistoricalCheckpoint {uint64_t id;GpuCheckpoint snapshot;};
     std::deque<HistoricalCheckpoint> checkpointHistory_;
     uint64_t nextHistoricalCheckpointId_=1;
+    // The state as it is, without what stands on the GPU.
+    GpuCheckpoint hostCheckpoint()const;
     bool restoreGpuSnapshot(const GpuCheckpoint& snapshot);
-    bool restoreOwnedGpuSnapshot(const GpuCheckpoint& snapshot);
     bool asyncCheckpointPending_ = false;
     AdaptiveCheckpointCadence checkpointCadence_{};
 };

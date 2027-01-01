@@ -6,10 +6,11 @@
 // meshes are filled with cells. Mode shapes tell how strongly a contact at a point excites each mode: a bar struck in a
 // node of a mode does not sound that mode.
 //
+// The code is Fledge (engine/fledge/contact_modes.fdg).
+//
 // GPU-TWIN: exempt — one analysis per distinct shape at load time (milliseconds), a sparse direct solve that is sequential
 // along the band; the result is cached.
 #pragma once
-#include "engine/core/simd/Simd.h"
 #include <array>
 #include <cstdint>
 #include <memory>
@@ -55,9 +56,5 @@ struct ModalModel {
 
 // Deterministic. Throws std::runtime_error for an empty or unusable shape.
 std::shared_ptr<const ModalModel> analyse(const Shape& shape, float poisson);
-
-// The two loops where the analysis spends its time: sum of a[i] b[i], and y += w x. Every backend gives the same bits.
-double dot(const double* a, const double* b, int n, simd::SimdBackend backend = simd::SimdBackend::Auto);
-void add(double* y, double w, const double* x, int n, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
 } // namespace nemi::audio::contact

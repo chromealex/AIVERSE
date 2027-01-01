@@ -8,66 +8,40 @@
 
 namespace nemi::render {
 inline constexpr int kLocalVsmReferencePhysicalPages=256;
-inline size_t virtualShadowDirectionalQuota(size_t total,bool directional,bool local,uint64_t fence){
-    if(!directional)return 0;
-    if(!local)return total;
-    // Alternate the odd job (including a one-job budget).
-    return total/2+((total%2)&&(fence%2==0)?1:0);
-}
+// The odd job (including a one-job budget) goes to each in turn.
+size_t virtualShadowDirectionalQuota(size_t total,bool directional,bool local,uint64_t fence);
 // Per-view budgets. A refusal retains the original full-resolution
 // primitive; no upload or residency mutation in a depth encoder.
 inline constexpr size_t kLocalVsmMaxProjectedStrataLeaves=65536;
 inline constexpr size_t kLocalVsmMaxStrataLeafTests=262144;
 struct LocalVsmStrataProjection {
     VirtualShadowMapIdentity map{};
-    struct Leaf { LocalShadowCoverage coverage=LocalShadowCoverage::Invalid; LocalShadowBounds bounds{}; };
+    // Where a leaf lies in the map, if its coverage is Intersects.
+    struct Leaf { struct { double minX=0,minY=0,maxX=0,maxY=0; } bounds; int32_t how=0;
+        LocalShadowCoverage coverage()const{return LocalShadowCoverage(how);} };
     std::vector<Leaf> leaves;
 };
-inline bool localVsmProjectStrataLeaves(std::span<const SunVsmStrataLeaf> leaves,
-        const mat4& world,const LocalShadowProjection& projection,LocalVsmStrataProjection& out){
-    out={};
-    if(leaves.empty()||leaves.size()>kSunVsmMaxStrataLeaves||!projection.valid())return false;
-    try{
-        LocalVsmStrataProjection staged;staged.map=projection.map;
-        staged.leaves.reserve(leaves.size());
-        for(size_t i=0;i<leaves.size();++i){
-            const auto& leaf=leaves[i];
-            if(!leaf.indexCount||leaf.indexCount%3||uint64_t(leaf.firstIndex)+leaf.indexCount>UINT32_MAX||
-               (i&&uint64_t(leaves[i-1].firstIndex)+leaves[i-1].indexCount>leaf.firstIndex))return false;
-            SunVsmWorldBounds box;
-            if(!sunVsmStrataLeafWorldBounds(leaf,world,box))return false;
-            LocalVsmStrataProjection::Leaf item;
-            item.coverage=projection.projectBounds({box.lo,box.hi},item.bounds);
-            if(item.coverage==LocalShadowCoverage::Invalid)return false;
-            staged.leaves.push_back(item);
-        }
-        out=std::move(staged);return true;
-    }catch(...){return false;}
-}
-inline bool localVsmSelectStrataPageRanges(std::span<const SunVsmStrataLeaf> leaves,
-        const LocalVsmStrataProjection& projected,LocalShadowPage page,size_t& remainingTests,
-        std::vector<SunVsmStrataPageRange>& out){
-    out.clear();
-    if(!page.valid()||page.map!=projected.map||leaves.empty()||
-       leaves.size()!=projected.leaves.size()||leaves.size()>kSunVsmMaxStrataLeaves||
-       leaves.size()>remainingTests)return false;
-    remainingTests-=leaves.size(); // whole selection or original primitive
-    try{
-        std::vector<SunVsmStrataPageRange> selected;
-        for(size_t i=0;i<leaves.size();++i){
-            const auto& leaf=leaves[i];const auto& p=projected.leaves[i];
-            if(!leaf.indexCount||leaf.indexCount%3||uint64_t(leaf.firstIndex)+leaf.indexCount>UINT32_MAX||
-               (i&&uint64_t(leaves[i-1].firstIndex)+leaves[i-1].indexCount>leaf.firstIndex))return false;
-            if(p.coverage==LocalShadowCoverage::Outside)continue;
-            if(p.coverage!=LocalShadowCoverage::Intersects||!p.bounds.valid()||p.bounds.map!=page.map)return false;
-            if(!p.bounds.touches(page))continue;
-            if(!selected.empty()&&uint64_t(selected.back().firstIndex)+selected.back().indexCount==leaf.firstIndex)
-                selected.back().indexCount+=leaf.indexCount;
-            else selected.push_back({leaf.firstIndex,leaf.indexCount});
-        }
-        out.swap(selected);return true;
-    }catch(...){return false;}
-}
+bool localVsmProjectStrataLeaves(std::span<const SunVsmStrataLeaf> leaves,const mat4& world,
+        const LocalShadowProjection& projection,LocalVsmStrataProjection& out);
+// The whole selection or the original primitive: no more leaves than remainingTests, which it takes.
+bool localVsmSelectStrataPageRanges(std::span<const SunVsmStrataLeaf> leaves,const LocalVsmStrataProjection& projected,
+        LocalShadowPage page,size_t& remainingTests,std::vector<SunVsmStrataPageRange>& out);
+// What throws shadows into the maps of lamps, and what changed since the last frame.
+class LocalVsmCasterRoster {
+public:
+    using Change=LocalShadowRasterBank::Change;
+    // Fills `changes` and `excluded`. False: something is not valid or not in the envelope, and the history is gone.
+    // `full`: everything is drawn again, because `known` is false or too much changed.
+    bool update(const LocalShadowProjectionSet& set,std::span<const SunVsmCasterDraw> draws,std::span<const SunVsmWorldBounds> excludedWorld,
+        const SunVsmWorldBounds& envelope,bool known,bool& full,size_t& changed,std::vector<Change>& changes,std::vector<LocalShadowBounds>& excluded);
+    void accept(){accepted_=true;}
+    void forget(){previous_.clear();accepted_=false;}
+    // As SunVsmCasterRoster::cast, numbers of the draws.
+    size_t cast(std::span<const LocalShadowCoveredBox> covered,LocalShadowPage page,int limit,std::vector<SunVsmPageCast>& out)const;
+private:
+    SunVsmCasterRecords records_,previous_;
+    bool accepted_=false;
+};
 struct LocalVsmCasterPageStats{
     size_t casters=0,changedCasters=0,dirtyRegions=0,excludedRegions=0,pageBudget=0;
     bool complete=false,fullInvalidation=false,sampleBindingReady=false;
@@ -85,7 +59,7 @@ public:
     using InstanceDraw=SunVsmCasterPages::InstanceDraw;
     explicit LocalVsmCasterPages(int physicalPages=kLocalVsmReferencePhysicalPages):physicalPages_(physicalPages){}
     void begin(){binding_={};stats_={};}
-    void suspend(){begin();previous_.clear();epoch_=0;}
+    void suspend(){begin();roster_.forget();epoch_=0;}
     const LocalVsmCasterPageStats& stats()const{return stats_;}
     Binding bindingForFrame(uint64_t fence)const{
         return binding_.valid()&&binding_.frameFence==fence?binding_:Binding{};
@@ -103,61 +77,22 @@ public:
         if(!complete||!epoch||!set.valid()||!envelope.valid()||!draw||
            draws.size()>kSunVsmMaxCasters){suspend();return false;}
         try{
-            std::vector<SunVsmCasterDraw> current(draws.begin(),draws.end());
-            std::vector<LocalShadowRasterCaster> casters;
-            casters.reserve(current.size());
-            for(size_t i=0;i<current.size();++i){
-                auto& r=current[i];
-                if(!r.valid()||!sunVsmContainsBounds(envelope,r.bounds())){suspend();return false;}
-                const auto b=r.bounds();
-                casters.push_back({uint64_t(i+1),{b.lo,b.hi}});
-                r.strataLeaves={}; // history does not retain sidecar ownership
-            }
-            std::vector<LocalShadowBounds> excluded;
-            for(const auto& b:excludedWorld){
-                if(!sunVsmContainsBounds(envelope,b)){suspend();return false;}
-                for(size_t i=0;i<set.frame.maps.size();++i){
-                    if(!set.frame.maps[i].valid())continue;
-                    LocalShadowBounds projected;
-                    const auto c=set.projections[i].projectBounds({b.lo,b.hi},projected);
-                    if(c==LocalShadowCoverage::Invalid){suspend();return false;}
-                    if(c==LocalShadowCoverage::Intersects){
-                        if(excluded.size()>=kVirtualShadowMaxExcludedBounds){suspend();return false;}
-                        excluded.push_back(projected);
-                    }
-                }
-            }
-            std::sort(current.begin(),current.end());
-            bool full=epoch_!=epoch;
+            bool full=false;
             std::vector<LocalShadowRasterBank::Change> changes;
-            auto dirty=[&](const SunVsmCasterDraw& r){
-                ++stats_.changedCasters;
-                if(full)return;
-                const auto b=r.bounds();
-                for(size_t i=0;i<set.frame.maps.size();++i){
-                    if(!set.frame.maps[i].valid())continue;
-                    LocalShadowBounds projected;
-                    const auto c=set.projections[i].projectBounds({b.lo,b.hi},projected);
-                    if(c==LocalShadowCoverage::Invalid||changes.size()>=kSunVsmMaxCasterChanges){
-                        full=true;changes.clear();return;
-                    }
-                    if(c==LocalShadowCoverage::Intersects)changes.push_back({projected,projected});
-                }
-            };
-            if(!full){
-                size_t i=0,j=0;
-                while(i<previous_.size()||j<current.size()){
-                    if(j==current.size()||(i<previous_.size()&&previous_[i]<current[j]))dirty(previous_[i++]);
-                    else if(i==previous_.size()||current[j]<previous_[i])dirty(current[j++]);
-                    else{++i;++j;}
-                }
+            std::vector<LocalShadowBounds> excluded;
+            if(!roster_.update(set,draws,excludedWorld,envelope,epoch_==epoch,full,stats_.changedCasters,changes,excluded)){suspend();return false;}
+            std::vector<LocalShadowRasterCaster> casters;
+            casters.reserve(draws.size());
+            for(size_t i=0;i<draws.size();++i){
+                const auto b=draws[i].bounds();
+                casters.push_back({uint64_t(i+1),{b.lo,b.hi}});
             }
-            stats_.casters=current.size();stats_.dirtyRegions=changes.size();
+            stats_.casters=draws.size();stats_.dirtyRegions=changes.size();
             stats_.excludedRegions=excluded.size();stats_.fullInvalidation=full;stats_.complete=true;
             if(!attempted_&&jobs&&!requests.empty()){
                 attempted_=true;ready_=bank_.initialize(d,physicalPages_);
             }
-            if(!ready_){previous_.clear();epoch_=0;return false;}
+            if(!ready_){roster_.forget();epoch_=0;return false;}
             // Lazy per-caster/per-light-face projection; previous history
             // deliberately has no live leaf binding. No persistent cache of
             // streamed offsets or partial page results.
@@ -166,24 +101,25 @@ public:
             size_t remainingTests=kLocalVsmMaxStrataLeafTests;
             std::vector<SunVsmStrataPageRange> selected,resolved;
             SunVsmPageAnimationBatch batch(draw,instanceDraw,instanceLimit,stats_.animationBatches);
-            auto fullDraw=[&](gfx::Device&,uint64_t token,const mat4& matrix){
-                if(!token||token>draws.size())return false;
-                const auto& original=draws[size_t(token-1)];
-                if(!batch.append(original,matrix))return false;
-                stats_.encodedTriangles+=original.indexCount/3;return true;
+            std::vector<SunVsmPageCast> casts;
+            std::vector<const SunVsmCasterDraw*> together;
+            const auto whole=[&](size_t k,const mat4& matrix){
+                together.clear();
+                for(int m=0;m<casts[k].many;++m)together.push_back(&draws[size_t(casts[k+size_t(m)].at)]);
+                if(!batch.draw(together,matrix))return false;
+                stats_.encodedTriangles+=draws[size_t(casts[k].at)].indexCount/3;return true;
             };
-            binding_=bank_.update(d,set,requests,jobs,casters,changes,excluded,true,full,fullDraw,
-                [&](gfx::Device& gpu,uint64_t token,const mat4& matrix,LocalShadowPage page){
-                    if(!token||token>draws.size())return false;
-                    const size_t slot=size_t(token-1);const auto& original=draws[slot];
+            const auto single=[&](gfx::Device&,uint64_t token,const mat4& matrix){return token&&token<=draws.size()&&draw(draws[size_t(token-1)],matrix);};
+            const auto one=[&](gfx::Device& gpu,size_t k,const mat4& matrix,LocalShadowPage page){
+                    const size_t slot=size_t(casts[k].at);const auto& original=draws[slot];
                     const auto& leaf=original.strataLeaves;
                     if(original.alphaEpoch||original.vertexStreamRevision||original.animation||!leaf.valid())
-                        return fullDraw(gpu,token,matrix);
+                        return whole(k,matrix);
                     const auto key=std::make_pair(slot,page.layer);
                     auto found=projected.find(key);
                     if(found==projected.end()){
                         if(leaf.leaves->size()>remainingProjection){
-                            ++stats_.strataBudgetFallbacks;return fullDraw(gpu,token,matrix);
+                            ++stats_.strataBudgetFallbacks;return whole(k,matrix);
                         }
                         remainingProjection-=leaf.leaves->size();
                         stats_.strataProjectedLeaves+=leaf.leaves->size();
@@ -196,12 +132,12 @@ public:
                     if(!localVsmSelectStrataPageRanges(*leaf.leaves,found->second,page,remainingTests,selected)){
                         stats_.strataLeafTests+=before-remainingTests;
                         if(leaf.leaves->size()>before)++stats_.strataBudgetFallbacks;
-                        return fullDraw(gpu,token,matrix);
+                        return whole(k,matrix);
                     }
                     stats_.strataLeafTests+=before-remainingTests;
                     if(!sunVsmResolveStrataRanges(leaf,selected,resolved)){
                         if(leaf.residentRanges)++stats_.strataStreamedFallbacks;
-                        return fullDraw(gpu,token,matrix);
+                        return whole(k,matrix);
                     }
                     uint64_t indices=0;gfx::BufferInfo ib{};
                     bool valid=gpu.bufferInfo(leaf.index,ib);
@@ -210,8 +146,7 @@ public:
                         if(end>UINT32_MAX||end*sizeof(uint32_t)>ib.logicalBytes)valid=false;
                         indices+=range.indexCount;
                     }
-                    if(!valid||indices>=original.indexCount)return fullDraw(gpu,token,matrix);
-                    if(!batch.flush(matrix))return false;
+                    if(!valid||indices>=original.indexCount)return whole(k,matrix);
                     // Validate every range before issuing the first draw.
                     // Failed partial encoding invalidates the entire page.
                     for(const auto& range:resolved){
@@ -222,12 +157,20 @@ public:
                     ++stats_.strataPageSelections;stats_.strataRangeDraws+=resolved.size();
                     stats_.strataTrianglesAvoided+=(original.indexCount-indices)/3;
                     stats_.encodedTriangles+=indices/3;return true;
-                },[&](const mat4&){batch.reset();return true;},
-                  [&](const mat4& matrix){return batch.flush(matrix);});
+            };
+            binding_=bank_.update(d,set,requests,jobs,casters,changes,excluded,true,full,single,
+                [&](gfx::Device& gpu,const mat4& matrix,LocalShadowPage page,std::span<const LocalShadowCoveredBox> covered,LocalShadowRasterStats& raster){
+                    raster.testedCasters+=roster_.cast(covered,page,batch.limit(),casts);
+                    for(size_t k=0;k<casts.size();++k){
+                        if(!one(gpu,k,matrix,page))return false;
+                        ++raster.encodedCasters;
+                    }
+                    return true;
+                });
             stats_.depth=bank_.depthStats();stats_.raster=bank_.rasterStats();
             if(stats_.depth.frameFence==fence&&stats_.depth.tableReady){
-                previous_.swap(current);epoch_=epoch;projections_=set;
-            }else{previous_.clear();epoch_=0;}
+                roster_.accept();epoch_=epoch;projections_=set;
+            }else{roster_.forget();epoch_=0;}
             stats_.sampleBindingReady=binding_.valid();return binding_.valid();
         }catch(...){suspend();return false;}
     }
@@ -237,7 +180,7 @@ private:
     LocalShadowRasterBank bank_;
     Binding binding_{};
     LocalShadowProjectionSet projections_{};
-    std::vector<SunVsmCasterDraw> previous_;
+    LocalVsmCasterRoster roster_;
     uint64_t epoch_=0,lastFence_=0;
     LocalVsmCasterPageStats stats_{};
     bool attempted_=false,ready_=false;

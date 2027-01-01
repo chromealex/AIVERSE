@@ -1,0 +1,161 @@
+// The fields of the strict files of effects (cue_graph.fdg, emitter_files.fdg): what has the wrong type makes the whole file wrong.
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+
+// The fields of the object that `enter` was called for last; it is used again for the next one. `wrong` stays set after the first field with a
+// wrong value.
+struct Fields { d: doc.Doc, names, values: [int], count: int, stranger: int, wrong: bool }
+
+fn fields(d: doc.Doc) -> Fields = Fields { d, names: [], values: [], count: 0, stranger: -1, wrong: false }
+
+fn is_object(d: doc.Doc, at: doc.At) -> bool = doc.kind_of(d, at)==data.OBJECT
+
+// Looks through the fields of a value, none if it is no object. False if one is not `known`: `strange` gives its name.
+fn enter(f: Fields, at: doc.At, known: [str]) -> bool {
+	f.count = 0
+	f.stranger = -1
+	if doc.kind_of(f.d, at)!=data.OBJECT { return true }
+	let n = f.d.rows[at.row].count
+	while len(f.names)<n {
+		push(f.names, 0)
+		push(f.values, 0)
+	}
+	f.count = n
+	let all = len(known)
+	let rows = f.d.rows
+	var row = at.row+1
+	var k = 0 // most files have their fields in the usual order
+	for i in 0..n {
+		var tries = 0
+		let size = rows[row].to-rows[row].from
+		while tries<all&&(len(known[k])!=size||!doc.says(f.d, row, known[k])) {
+			tries++
+			k++
+			if k==all { k = 0 }
+		}
+		if tries==all&&f.stranger<0 { f.stranger = row }
+		f.names[i] = row
+		f.values[i] = row+1
+		row = rows[row+1].kind<data.LIST ? row+2 : doc.after(f.d, row+1)
+	}
+	return f.stranger<0
+}
+
+fn strange(f: Fields) -> str = doc.text_of(f.d, f.stranger)
+
+// The number is written as a whole one, without a sign.
+fn whole_at(d: doc.Doc, at: doc.At) -> long {
+	if doc.kind_of(d, at)!=data.NUMBER { return -1 }
+	let x = d.rows[at.row]
+	if x.to-x.from>10 { return -1 }
+	var n: long = 0
+	for i in x.from..x.to {
+		let c = int(d.text[i])
+		if c<'0'||c>'9' { return -1 }
+		n = n*10+(c-'0')
+	}
+	return n>4294967295 ? -1 : n
+}
+
+// The bits of a number of 32 bits without a sign.
+fn bits(n: long) -> int = int(n>2147483647 ? n-4294967296 : n)
+
+fn is_small(x: f64) -> bool = x>=-10000000.0&&x<=10000000.0
+
+// A number for a file, with at most six places after the point.
+fn six(x: f32) -> str = x==floor(x)&&abs(x)<1.0e9 ? str(int(x)) : jt.decimal(f64(x)).text
+
+fn find_in(f: Fields, name: str) -> doc.At {
+	let rows = f.d.rows
+	let size = len(name)
+	for i in 0..f.count { if rows[f.names[i]].to-rows[f.names[i]].from==size&&doc.says(f.d, f.names[i], name) { return doc.At { row: f.values[i] } } }
+	return doc.At { row: -1 }
+}
+
+fn number_at(f: Fields, at: doc.At, now: f32) -> f32 {
+	let x = doc.number(f.d, at)
+	if doc.kind_of(f.d, at)!=data.NUMBER||!is_small(x) {
+		f.wrong = true
+		return now
+	}
+	return f32(x)
+}
+
+fn number(f: Fields, name: str, now: f32) -> f32 {
+	let at = find_in(f, name)
+	return at.row<0 ? now : number_at(f, at, now)
+}
+
+fn whole(f: Fields, name: str, now: int) -> int {
+	let at = find_in(f, name)
+	if at.row<0 { return now }
+	let n = whole_at(f.d, at)
+	if n<0 {
+		f.wrong = true
+		return now
+	}
+	return bits(n)
+}
+
+fn flag(f: Fields, name: str, now: int) -> int {
+	let at = find_in(f, name)
+	if at.row<0 { return now }
+	if doc.kind_of(f.d, at)!=data.TRUTH { f.wrong = true }
+	return doc.says(f.d, at.row, "true") ? 1 : 0
+}
+
+// `count` numbers of a list; false, and nothing changed, if the field is missing.
+fn numbers(f: Fields, name: str, count: int, to: [f32], start: int) -> bool {
+	let at = find_in(f, name)
+	if at.row<0 { return false }
+	return numbers_at(f, at, count, to, start)
+}
+
+fn numbers_at(f: Fields, at: doc.At, count: int, to: [f32], start: int) -> bool {
+	if doc.kind_of(f.d, at)!=data.LIST||f.d.rows[at.row].count!=count {
+		f.wrong = true
+		return false
+	}
+	var row = at.row+1
+	for i in 0..count {
+		to[start+i] = number_at(f, doc.At { row }, 0.0)
+		row = doc.after(f.d, row)
+	}
+	return true
+}
+
+fn text(f: Fields, name, other: str) -> str {
+	let v = find_in(f, name)
+	return doc.kind_of(f.d, v)==data.TEXT ? doc.text_of(f.d, v.row) : other
+}
+
+// Which of the words a text is, or -1; `other` without a text.
+fn choice(f: Fields, name: str, words: [str], other: int) -> int {
+	let v = find_in(f, name)
+	if doc.kind_of(f.d, v)!=data.TEXT { return other }
+	for i in 0..len(words) { if doc.says(f.d, v.row, words[i]) { return i } }
+	return -1
+}
+
+fn has(f: Fields, name: str) -> bool = find_in(f, name).row>=0
+
+fn is_text(f: Fields, name: str) -> bool = doc.kind_of(f.d, find_in(f, name))==data.TEXT
+
+// The number is written like this.
+fn is_literal(f: Fields, name, what: str) -> bool {
+	let v = find_in(f, name)
+	return doc.kind_of(f.d, v)==data.NUMBER&&doc.says(f.d, v.row, what)
+}
+
+test "fields of a file" {
+	if let d = doc.open(data.bytes_of("{\"a\":4294967295,\"b\":[1,2.5],\"c\":true,\"d\":-1,\"e\":\"x\"}")) {
+		let root = doc.At { row: 0 }
+		let f = fields(d)
+		assert !enter(f, root, ["a", "b", "d"])&&strange(f)=="c"&&enter(f, root, ["b", "a", "c", "d", "e"])
+		let v: [f32] = [0.0, 0.0]
+		assert whole(f, "a", 7)==-1&&whole(f, "q", 7)==7&&flag(f, "c", 0)==1&&numbers(f, "b", 2, v, 0)&&v[1]==2.5&&number(f, "d", 0.0)==-1.0&&!f.wrong
+		assert whole(f, "d", 7)==7&&f.wrong
+		assert text(f, "e", "")=="x"&&choice(f, "e", ["y", "x"], 5)==1&&choice(f, "a", ["y", "x"], 5)==5
+	} else { assert false }
+}

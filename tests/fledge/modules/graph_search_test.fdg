@@ -1,0 +1,75 @@
+// Reference cases from tests/fledge/compare/old_sums/graph_search.cpp.
+use graph_ways as graph
+use best_first as queue
+
+fn seed(cell, cost: long) -> queue.Seed = queue.Seed {cell, cost}
+
+fn expand(seen: [long], i: long, visit: fn(long, long)) {
+	push(seen, i)
+	if i==0 {
+		visit(2, 0)
+		visit(-1, 1)
+		visit(7, 2)
+		visit(4, graph.NEVER)
+	}
+	if i==1 {
+		visit(3, 10)
+		visit(6, 5)
+	}
+	if i==2 {
+		visit(4, 7)
+		visit(5, graph.NEVER-2)
+	}
+}
+
+test "integer Dijkstra honours existing bounds before clamping relaxed edges" {
+	let v: [u32] = array(7, graph.NEVER)
+	v[6] = 6
+	let seen: [long] = []
+	let seeds = [seed(3,13),seed(1,4),seed(1,2),seed(0,2),seed(7,0),seed(-1,0),seed(6,6)]
+	queue.integer_dijkstra(v, seeds, (i, visit) => expand(seen, i, visit), 8)
+	let expected: [long] = [2,2,2,7,7,graph.NEVER,6]
+	for i in 0..7 { assert v[i]==expected[i] }
+	assert len(seen)==5
+	for i in 0..5 { assert seen[i]==i }
+	let other: [u32] = array(2, graph.NEVER)
+	queue.integer_dijkstra(other, [seed(0,9)], (i, visit) => visit(1, 2), 0)
+	assert other[1]==11
+}
+
+fn step(to: int, cost: long) -> graph.Step = graph.Step {to, cost}
+fn source() -> graph.Graph {
+	let rows: [[graph.Step]] = [[step(1,6),step(2,2),step(3,8),step(4,20)], [step(3,5)], [step(1,1)], [step(4,1)], []]
+	return graph.Graph {size: 5, is_open: n => n>=0&&n<5, steps: n => rows[n]}
+}
+
+fn estimate(i, goal: int) -> long {
+	assert goal==4
+	return i==3 ? -1 : 0
+}
+
+test "stale entries skip visits, duplicate flow goals each consume a visit" {
+	let g = source()
+	let partial = graph.dijkstra(g,0,4,3)?
+	let full = graph.dijkstra(g,0,4,4)?
+	assert partial.cost==20&&full.cost==9
+	// Probe the unsigned heuristic conversion using an intentionally
+	// inadmissible priority. C++ settles node 4 before node 3.
+	let delayed = graph.a_star(g,0,4,graph.NEVER,estimate)?
+	assert delayed.cost==20
+	let twice = graph.build_flow(g,[99,4,4],2)?
+	assert twice.cost[3]==1&&twice.cost[0]==20&&twice.cost[1]==graph.NEVER
+	let f = graph.build_flow(g,[4],graph.NEVER)?
+	assert f.cost[0]==9&&f.next[0]==2&&f.next[2]==1&&f.next[4]==-1
+}
+
+test "malformed graph edges and invalid flow budget remain distinct" {
+	let g = source()
+	if let _ = graph.build_flow(g,[4],0) { assert false } else why { assert why=="Nemi flow graph budget" }
+	let row = g.steps(0)
+	for bad in [step(0,0),step(5,1)] {
+		row[0] = bad
+		if let _ = graph.dijkstra(g,0,4,4) { assert false } else why { assert why=="Nemi graph malformed edge" }
+		if let _ = graph.build_flow(g,[4],65536) { assert false } else why { assert why=="Nemi flow malformed edge" }
+	}
+}

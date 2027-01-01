@@ -1,0 +1,329 @@
+// A path over a grid that is kept while the grid changes: only what a change touches is searched again (package `navigation`).
+// One invocation has one planner, with its own copy of the grid in `cost`: one word for each cell, 0 for a wall. The links come after
+// all copies.
+//
+// Words of a planner in `scratch`: root, target, what the guesses are old by, 1 if it plans from the start (the root is the start then,
+// not the goal), how many `items`, settled, updates, state (2: `items` was full). Then for each cell: the cost, the cost by its
+// neighbours, two keys, 1 if it waits in `items`. Then: where the links start in `cost`, how many links there are, 1 for each one that
+// is on, the weights of their rows. The target moves, the root does not.
+use grid_links
+use grid_steps
+use heap
+use links
+
+struct Params {
+	info: uvec4 // width, height, planners, cells
+	caps: uvec4 // words of `scratch`, places of `heap` and of `path` for each planner, settle at most or 0
+	extra: uvec4 // changes, 1+the step of a walk, where the links start in `cost`, links
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+value struct Planner {
+	at: u32 // in `scratch`
+	costs: u32
+	news: u32 // the costs by the neighbours
+	first: u32 // the first keys
+	second: u32
+	waits: u32
+	ties: u32 // the links
+	grid: u32 // in `cost`
+	items: u32
+	room: u32
+	width: u32
+	height: u32
+	count: u32
+}
+
+fn planner(params: Params, i: u32) -> Planner {
+	let count = params.info.w
+	let at = i*params.caps.x
+	return Planner {
+		at: at, costs: at+8, news: at+8+count, first: at+8+2*count, second: at+8+3*count, waits: at+8+4*count, ties: at+8+5*count,
+		grid: i*count, items: i*params.caps.y, room: params.caps.y, width: params.info.x, height: params.info.y, count: count,
+	}
+}
+
+fn aim(cost, scratch: [u32], p: Planner) -> grid_links.Aim {
+	let table = scratch[p.ties]
+	let count = scratch[p.ties+1]
+	var rows = u32(0)
+	if count!=0 { rows = cost[table] }
+	return grid_links.Aim { goal: scratch[p.at+1], from_goal: scratch[p.at+3]==0, width: p.width, unit: u32(1), table: table, count: rows, at: p.ties+2+count }
+}
+
+fn link_is_on(cost, scratch: [u32], p: Planner, row: u32) -> bool {
+	return scratch[p.ties+2+links.row(cost, scratch[p.ties], u32(2), row&2147483647).w]!=0
+}
+
+fn key(cost, scratch: [u32], p: Planner, cell: u32) -> uvec2 {
+	let least = min(scratch[p.costs+cell], scratch[p.news+cell])
+	if least==none() { return uvec2(none(), none()) }
+	let h = grid_links.guess(cost, scratch, aim(cost, scratch, p), cell)
+	return uvec2(links.sum(links.sum(least, h), scratch[p.at+2]), least)
+}
+
+fn less(a, b: uvec2) -> bool {
+	if a.x!=b.x { return a.x<b.x }
+	return a.y<b.y
+}
+
+fn full(scratch: [u32], p: Planner) { scratch[p.at+7] = scratch[p.at+7]|2 }
+
+fn wait(cost, scratch: [u32], items: [uvec4], p: Planner, cell: u32) {
+	let k = key(cost, scratch, p, cell)
+	scratch[p.first+cell] = k.x
+	scratch[p.second+cell] = k.y
+	scratch[p.waits+cell] = u32(1)
+	let n = scratch[p.at+4]
+	let m = heap.offer(items, p.items, p.room, n, uvec4(k.x, k.y, cell, 0))
+	scratch[p.at+4] = m
+	if m==n { full(scratch, p) }
+}
+
+value struct Best {
+	cost: u32
+	cell: u32
+	flag: u32 // links.flag() if a link leads there
+}
+
+// The neighbour over which the way from the root to this cell is the cheapest.
+fn best(cost, scratch: [u32], p: Planner, cell: u32) -> Best {
+	var least = none()
+	var from = none()
+	var flag = u32(0)
+	if cost[p.grid+cell]==0 { return Best { cost: least, cell: from, flag: flag } }
+	let forward = scratch[p.at+3]!=0
+	for k in 0..8 {
+		let n = grid_steps.after(cost, p.grid, p.width, p.height, cell, k)
+		if n<0 { continue }
+		let entered = select(u32(n), cell, forward)
+		let sum = links.sum(scratch[p.costs+u32(n)], grid_steps.length(k)*cost[p.grid+entered])
+		if sum<least {
+			least = sum
+			from = u32(n)
+		}
+	}
+	if scratch[p.ties+1]!=0 {
+		let table = scratch[p.ties]
+		let list = select(u32(0), u32(1), forward)
+		for j in int(links.first(cost, table, list, cell))..int(cost[table]) {
+			let link = links.row(cost, table, list, u32(j))
+			if link.x!=cell { break }
+			if cost[p.grid+link.y]==0 { continue }
+			if !link_is_on(cost, scratch, p, link.w) { continue }
+			let sum = links.sum(scratch[p.costs+link.y], link.z)
+			if sum<least {
+				least = sum
+				from = link.y
+				flag = links.flag()
+			}
+		}
+	}
+	return Best { cost: least, cell: from, flag: flag }
+}
+
+fn update(cost, scratch: [u32], items: [uvec4], p: Planner, cell: u32) {
+	scratch[p.at+6] = scratch[p.at+6]+1
+	if cell!=scratch[p.at] { scratch[p.news+cell] = best(cost, scratch, p, cell).cost }
+	if scratch[p.costs+cell]!=scratch[p.news+cell] {
+		wait(cost, scratch, items, p, cell)
+	} else {
+		scratch[p.waits+cell] = u32(0)
+	}
+}
+
+// The cells whose cost hangs on this one over a step.
+fn update_around(cost, scratch: [u32], items: [uvec4], p: Planner, cell: u32) {
+	let x = int(cell%p.width)
+	let y = int(cell/p.width)
+	for k in 0..8 {
+		let d = grid_steps.way(k)
+		if x+d.x<0||y+d.y<0||x+d.x>=int(p.width)||y+d.y>=int(p.height) { continue }
+		update(cost, scratch, items, p, u32(y+d.y)*p.width+u32(x+d.x))
+	}
+}
+
+// Over links: list 0 has the cells to which links lead from this one, list 1 those from which they come.
+fn update_linked(cost, scratch: [u32], items: [uvec4], p: Planner, cell, list: u32) {
+	if scratch[p.ties+1]==0 { return }
+	let table = scratch[p.ties]
+	for j in int(links.first(cost, table, list, cell))..int(cost[table]) {
+		let link = links.row(cost, table, list, u32(j))
+		if link.x!=cell { break }
+		update(cost, scratch, items, p, link.y)
+	}
+}
+
+// A planner is {start, goal, 1 to plan from the start, 0}.
+@compute(64)
+fn begin(@builtin(global_invocation_id) id: uvec3, base: [u32], planners: [uvec4], cost, scratch: [u32], items: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let p = planner(params, i)
+	let ends = planners[i]
+	for c in 0..int(p.count) {
+		cost[p.grid+u32(c)] = base[c]
+		scratch[p.costs+u32(c)] = none()
+		scratch[p.news+u32(c)] = none()
+		scratch[p.first+u32(c)] = u32(0)
+		scratch[p.second+u32(c)] = u32(0)
+		scratch[p.waits+u32(c)] = u32(0)
+	}
+	let forward = ends.z!=0
+	let root = select(ends.y, ends.x, forward)
+	scratch[p.at] = root
+	scratch[p.at+1] = select(ends.x, ends.y, forward)
+	scratch[p.at+2] = u32(0)
+	scratch[p.at+3] = select(u32(0), u32(1), forward)
+	for k in 4..8 { scratch[p.at+u32(k)] = u32(0) }
+	let table = params.extra.z
+	scratch[p.ties] = table
+	scratch[p.ties+1] = params.extra.w
+	if params.extra.w!=0 {
+		for j in 0..int(cost[table]) {
+			let link = links.row(cost, table, u32(0), u32(j))
+			let number = links.row(cost, table, u32(2), link.w&2147483647).w
+			scratch[p.ties+2+number] = select(u32(1), u32(0), (link.w&links.flag())!=0)
+		}
+		grid_links.weigh(cost, scratch, aim(cost, scratch, p))
+	}
+	if cost[p.grid+root]!=0 {
+		scratch[p.news+root] = u32(0)
+		wait(cost, scratch, items, p, root)
+	}
+}
+
+// Changes, one after another: {cell, its new cost} or {links.flag()|link, 1 for on}.
+@compute(64)
+fn change(@builtin(global_invocation_id) id: uvec3, changes: [uvec2], cost, scratch: [u32], items: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let p = planner(params, i)
+	for c in 0..int(params.extra.x) {
+		let now = changes[c]
+		if (now.x&links.flag())!=0 {
+			let link = now.x&2147483647
+			let on = select(u32(0), u32(1), now.y!=0)
+			if link>=scratch[p.ties+1] { continue }
+			// atomic: a plain read gave an old 0 here on Adreno, while the buffer had 1.
+			if atomic_add(scratch[p.ties+2+link], u32(0))==on { continue }
+			scratch[p.ties+2+link] = on
+			let table = scratch[p.ties]
+			for e in 0..int(cost[table]) {
+				let ends = links.row(cost, table, u32(2), u32(e))
+				if ends.w!=link { continue }
+				update(cost, scratch, items, p, ends.x)
+				update(cost, scratch, items, p, ends.y)
+			}
+			continue
+		}
+		if now.x>=p.count { continue }
+		if cost[p.grid+now.x]==now.y { continue }
+		cost[p.grid+now.x] = now.y
+		if now.x==scratch[p.at] { scratch[p.news+now.x] = select(none(), u32(0), now.y!=0) }
+		update(cost, scratch, items, p, now.x)
+		update_around(cost, scratch, items, p, now.x)
+		update_linked(cost, scratch, items, p, now.x, u32(0))
+		update_linked(cost, scratch, items, p, now.x, u32(1))
+	}
+}
+
+fn is_old(scratch: [u32], p: Planner, item: uvec4) -> bool {
+	return scratch[p.waits+item.z]==0||scratch[p.first+item.z]!=item.x||scratch[p.second+item.z]!=item.y
+}
+
+// Settles cells until the cost of the target is known. A result is {its cost or none(), settled now, 0, state}.
+@compute(64)
+fn search(@builtin(global_invocation_id) id: uvec3, cost, scratch: [u32], items, results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let p = planner(params, i)
+	let target = scratch[p.at+1]
+	let list = select(u32(1), u32(0), scratch[p.at+3]!=0)
+	var settled = u32(0)
+	while true {
+		var n = scratch[p.at+4]
+		while n>0 {
+			if !is_old(scratch, p, items[p.items]) { break }
+			heap.pop(items, p.items, n)
+			n -= 1
+		}
+		scratch[p.at+4] = n
+		if n==0 { break }
+		let top = items[p.items]
+		if !less(top.xy, key(cost, scratch, p, target))&&scratch[p.news+target]==scratch[p.costs+target] { break }
+		if params.caps.w!=0&&settled>=params.caps.w { break }
+		settled += 1
+		scratch[p.at+5] = scratch[p.at+5]+1
+		heap.pop(items, p.items, n)
+		scratch[p.at+4] = n-1
+		let u = top.z
+		if less(top.xy, key(cost, scratch, p, u)) {
+			wait(cost, scratch, items, p, u)
+			continue
+		}
+		if scratch[p.costs+u]>scratch[p.news+u] {
+			scratch[p.costs+u] = scratch[p.news+u]
+			scratch[p.waits+u] = u32(0)
+		} else {
+			scratch[p.costs+u] = none()
+			update(cost, scratch, items, p, u)
+		}
+		update_around(cost, scratch, items, p, u)
+		update_linked(cost, scratch, items, p, u, list)
+	}
+	let all = scratch[p.costs+target]
+	results[i] = uvec4(select(none(), all, all==scratch[p.news+target]), settled, 0, scratch[p.at+7])
+}
+
+// The path from the start to the goal. A result is {cost, 0, cells, state}: 1 found, 4 `path` was full. On a walk the start of a planner
+// that plans from the goal then goes 1 to 4 cells along its path.
+@compute(64)
+fn follow(@builtin(global_invocation_id) id: uvec3, cost, scratch: [u32], results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let p = planner(params, i)
+	let at = i*params.caps.z
+	let room = params.caps.z
+	let target = scratch[p.at+1]
+	let root = scratch[p.at]
+	let forward = scratch[p.at+3]!=0
+	let all = scratch[p.costs+target]
+	if all==none()||all!=scratch[p.news+target] {
+		results[i] = uvec4(all, 0, 0, 0)
+		return
+	}
+	var n = u32(1)
+	var state = u32(1)
+	var cell = target
+	path[at] = cell
+	while cell!=root&&n<=p.count {
+		let next = best(cost, scratch, p, cell)
+		if next.cell==none() {
+			n = u32(0)
+			state = state&4
+			break
+		}
+		// From the start the way is found backwards: the flag belongs to the cell before.
+		if forward&&n-1<room { path[at+n-1] = path[at+n-1]|next.flag }
+		cell = next.cell
+		if n<room { path[at+n] = cell|select(next.flag, u32(0), forward) } else { state = state|4 }
+		n += 1
+	}
+	if forward&&n<=room {
+		for a in 0..int(n/2) {
+			let b = at+n-1-u32(a)
+			let swapped = path[at+u32(a)]
+			path[at+u32(a)] = path[b]
+			path[b] = swapped
+		}
+	}
+	if !forward&&params.extra.y!=0&&n>2&&n<=room {
+		let start = path[at+min(n-1, 1+(params.extra.y-1+i)%4)]&2147483647
+		scratch[p.at+2] = links.sum(scratch[p.at+2], grid_links.guess(cost, scratch, aim(cost, scratch, p), start))
+		scratch[p.at+1] = start
+		if scratch[p.ties+1]!=0 { grid_links.weigh(cost, scratch, aim(cost, scratch, p)) }
+	}
+	results[i] = uvec4(all, 0, n, state)
+}

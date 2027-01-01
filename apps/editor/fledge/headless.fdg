@@ -1,0 +1,305 @@
+// Operations of the editor on an open project, with nothing in between: a call of one goes through its steps (ops.fdg) until it has a result.
+//
+// GPU-TWIN: exempt — once for a call of a person or an agent.
+use field_host
+use file_host
+use game_data as data
+use game_host
+use loaded_rules
+use map_host
+use op_groups
+use open_project
+use ops
+use overlay_host
+use project_history as history
+use road_host
+use tile_host
+use workspace as space
+
+struct Tool {
+	op: ops.Op
+	group: str
+}
+
+struct Editor {
+	w: space.Workspace
+	tools: [Tool]
+	by_name: {str: int}
+}
+
+fn created(w: space.Workspace, groups: [str]) -> Editor {
+	let e = Editor { w, tools: [], by_name: {} }
+	for g in groups {
+		for op in op_groups.of(g) {
+			if has(e.by_name, op.name) { e.tools[e.by_name[op.name]] = Tool { op, group: g } } else {
+				e.by_name[op.name] = len(e.tools)
+				push(e.tools, Tool { op, group: g })
+			}
+		}
+	}
+	return e
+}
+
+// ---- what an operation needs
+
+struct _Around {
+	node: data.Node
+	params: data.Node // without the texts that stay here
+	file: str
+}
+
+fn _need(w: space.Workspace, name: str) -> data.Node! {
+	if starts_with(name, "map.") { return data.twin(map_host.need(w, name[4..])) }
+	if starts_with(name, "names:") { return file_host.engine_names(w, name[6..]) }
+	if name=="lifetime" { return data.text_of(str(w.lifetime)) }
+	if starts_with(name, "text:") { return file_host.texts(w, [name[5..]])?.items[0] }
+	if name=="manifest" { return data.twin(space.manifest(w)) }
+	if name=="original" { return data.text_of(data.indented(space.manifest(w), 2)) }
+	if name=="game.types" { return game_host.fighters(space.facts(w)) }
+	if name=="game.armorTypes" { return ops.words(space.facts(w).armor_types) }
+	if name=="unsaved" { return ops.truth(space.project(w)?.manifest_dirty) }
+	if starts_with(name, "rules.") { return data.twin(data.member(space.rules(w), name[6..])) }
+	if starts_with(name, "manifest.") { return data.twin(data.member(space.manifest(w), name[9..])) }
+	return w.host.need(w, name)
+}
+
+// Without a project the operations see none of the last one, but its map.
+fn _is_open_only(name: str) -> bool = !starts_with(name, "map.")&&!starts_with(name, "names:")&&name!="lifetime"&&name!="stamp"
+
+fn _around(w: space.Workspace, needs: str, params: data.Node) -> _Around! {
+	let out = _Around { node: data.new_object(), params, file: "" }
+	data.put(out.node, "dir", data.text_of(space.dir(w)))
+	for name in split(needs, " ") {
+		if name=="" { continue }
+		let is_bytes = starts_with(name, "bytes:")
+		if is_bytes||starts_with(name, "held:") {
+			let key = name[find(name, ":")+1..]
+			if data.member(out.params, key).kind!=data.TEXT { continue }
+			if is_bytes { out.file = data.text_in(out.params, key, "") }
+			out.params = data.with_member(out.params, key, data.text_of(""))
+		} else if starts_with(name, "file:") {
+			out.file = file_host.engine_text(w, name[5..])?
+		} else if name!="simulation"&&name!="window"&&name!="link"&&(space.dir(w)!=""||!_is_open_only(name)) {
+			data.put(out.node, name, _need(w, name)?)
+		}
+	}
+	return out
+}
+
+// ---- answers
+
+fn _found(e: Editor, what: str, with: data.Node) -> data.Node! {
+	if what=="operation" {
+		return call(e, with.items[0].text, with.items[1], len(with.items)>2 ? with.items[2].text : "editor")
+	}
+	if file_host.is_asked(what) { return file_host.answer(e.w, what, with)? }
+	if starts_with(what, "game.") { return game_host.answer(e.w, what[5..], with)? }
+	if starts_with(what, "map.") { return data.twin(map_host.answer(e.w, what[4..], with)?) }
+	if starts_with(what, "road.") { return road_host.answer(e.w, what[5..], with)? }
+	if starts_with(what, "route.") { return road_host.route_answer(e.w, what[6..], with)? }
+	if starts_with(what, "field.") { return field_host.answer(e.w, what[6..], with)? }
+	if starts_with(what, "tiles.") { return tile_host.answer(e.w, what[6..], with)? }
+	if starts_with(what, "overlay.") { return overlay_host.answer(e.w, what[8..], with)? }
+	if starts_with(what, "raid.") { return overlay_host.raid_answer(e.w, what[5..], with)? }
+	return e.w.host.other(e.w, what, with)?
+}
+
+// ---- steps
+
+fn _flag(step: data.Node, name: str) -> bool = data.member(step, name).text=="true"
+
+fn _changed(document: data.Node, step: data.Node) -> data.Node {
+	let keys = data.member(step, "save")
+	let value = data.member(step, "value")
+	var out = document
+	let names = keys.kind==data.TEXT ? [keys.text] : map(keys.items, k => k.text)
+	for i in 0..len(names) {
+		let x = keys.kind==data.TEXT ? value : value.kind==data.LIST&&i<len(value.items) ? value.items[i] : data.nothing()
+		out = x.kind==data.NOTHING ? data.without(out, names[i]) : data.with_member(out, names[i], x)
+	}
+	return out
+}
+
+// Into game.json, or with "doc" as "rules" into the rules; "checked" there: the game has to load with the new ones, and does so.
+fn _save(w: space.Workspace, step: data.Node, with: [history.FileEdit]) -> ! {
+	let p = space.project(w)?
+	let is_rules = data.text_in(step, "doc", "")=="rules"
+	let is_checked = _flag(step, "checked")
+	let label = data.text_in(step, "history", "")
+	let before = is_rules ? p.rules : p.manifest
+	let next = _changed(before, step)
+	if is_rules&&is_checked { loaded_rules.check(next)? }
+	if is_rules { p.rules = next } else { p.manifest = next }
+	if let _ = is_rules ? open_project.save_rules(p, label, with) : open_project.save_manifest(p, label) {} else e {
+		if is_rules { p.rules = before } else { p.manifest = before }
+		fail(e)
+	}
+	if is_rules&&(is_checked||_flag(step, "reload")) { let _ = open_project.reload(p) }
+	if data.has_name(step, "saved") { space.note(w, is_rules ? "rules" : "project", [], data.text_in(step, "saved", "")) }
+}
+
+// A text file, and what the step saves with it: a new file comes with that or not at all.
+fn _write(w: space.Workspace, step: data.Node, text: str) -> ! {
+	let path = data.text_in(step, "write", "")
+	let is_saved = data.has_name(step, "save")
+	if !_flag(step, "new") {
+		file_host.write(w, path, text)?
+		if is_saved { _save(w, step, [])? }
+		return
+	}
+	let file = [history.FileEdit { path: file_host.place_for(w, path)?, before: "", after: text, is_new: true }]
+	if is_saved { _save(w, step, file)? } else { w.host.project.publish(space.dir(w), file)? }
+}
+
+fn _change_map(e: Editor, step: data.Node) -> ! {
+	let who = data.text_in(step, "checked", "")
+	let m = e.w.map.doc
+	if !m.map.is_scene||!data.has_name(step, "checked") {
+		map_host.change(e.w, step)?
+		return
+	}
+	let key = data.member(step, "map").text
+	let value = data.member(step, "value")
+	let document = map_host.answer(e.w, "document", data.with_member(data.new_object(), "grids", ops.truth(true)))?
+	let next = value.kind==data.NOTHING ? data.without(document, key) : data.with_member(document, key, value)
+	let made = call(e, "actor_set", data.with_member(data.new_object(), "map", next), who)
+	if data.has_name(made, "error") { fail(data.text_in(made, "error", "")) }
+}
+
+fn _pair(step: data.Node, kind: str) -> [data.Node] = data.member(step, kind).items
+
+fn _make(e: Editor, step, params: data.Node) -> data.Node! {
+	let w = e.w
+	if data.has_name(step, "tool") { return w.host.script(data.text_in(step, "tool", ""), data.member(step, "args"))? }
+	if data.has_name(step, "call") {
+		let at = _pair(step, "call")
+		return call(e, at[0].text, at[1], "editor")
+	}
+	for kind in ["port", "plugins"] { if data.has_name(step, kind) { return w.host.other(w, kind, data.member(step, kind))? } }
+	if data.has_name(step, "background") {
+		w.host.background(data.text_in(step, "background", ""), data.member(step, "args"), data.text_in(step, "shown", ""), data.text_in(step, "label", ""))?
+	}
+	if data.has_name(step, "write") {
+		let from = data.text_in(step, "from", "")
+		_write(w, step, data.has_name(step, "from") ? data.text_in(params, from, "") : data.text_in(step, "text", ""))?
+	} else if data.has_name(step, "save") { _save(w, step, [])? }
+	if data.has_name(step, "publish") { file_host.publish(w, data.member(step, "publish"), data.text_in(step, "lock", ""), data.member(step, "still"))? }
+	if data.has_name(step, "remove") { file_host.remove(w, data.text_in(step, "remove", ""))? }
+	if data.has_name(step, "map")||data.has_name(step, "things") { _change_map(e, step)? }
+	if data.has_name(step, "log") { space.logged(w, "mcp", data.text_in(step, "log", ""), false) }
+	var out = data.member(step, "result")
+	if data.has_name(step, "revision") { out = data.with_member(out, data.text_in(step, "revision", ""), map_host.need(w, "revision")) }
+	if data.has_name(step, "file") { out = data.with_member(out, "text", data.text_of(file_host.engine_text(w, data.text_in(step, "file", ""))?)) }
+	if data.has_name(step, "read") { out = data.with_member(out, "text", data.text_of(file_host.read(w, data.text_in(step, "read", ""))?)) }
+	return out
+}
+
+// Tells the windows what a step changed.
+fn _tell(w: space.Workspace, step: data.Node) {
+	let note = data.text_in(step, "note", "")
+	if note=="" { return }
+	let cells = data.member(step, "cells").items
+	if len(cells)==4 {
+		space.note(w, "cells", map(cells, x => int(ops.whole_of(x, 0))), note)
+		return
+	}
+	let named = data.text_in(step, "kind", "")
+	var kind = data.has_name(step, "save")||data.has_name(step, "write") ? "project" : "rules"
+	if contains(["fx", "project", "rules"], named) { kind = named }
+	if named=="map"||data.has_name(step, "map") { kind = "map" }
+	space.note(w, kind, [], note)
+}
+
+// Long texts of an answer, such as sound, do not go through an operation: they get into its result here.
+fn _give_kept(out, where, kept: data.Node) {
+	if kept.kind==data.OBJECT { for i in 0..len(kept.names) { data.put(out, kept.names[i], kept.items[i]) } }
+	if kept.kind!=data.LIST||len(where.items)<2 { return }
+	let list = data.member(out, where.items[0].text)
+	for i in 0..min(len(list.items), len(kept.items)) { if kept.items[i].kind==data.TEXT { data.put(list.items[i], where.items[1].text, kept.items[i]) } }
+}
+
+fn _run(e: Editor, t: Tool, params: data.Node) -> data.Node! {
+	let a = _around(e.w, t.op.needs, params)?
+	let file = data.bytes_of(a.file)
+	let got = data.new_list()
+	var kept = data.nothing()
+	while true {
+		let step = t.op.run(ops.Ask { params: data.twin(a.params), file, around: data.twin(a.node) })?
+		if !data.has_name(step, "ask") {
+			let out = _make(e, step, params)?
+			if data.has_name(step, "kept") { _give_kept(out, data.member(step, "kept"), kept) }
+			_tell(e.w, step)
+			return out
+		}
+		let ask = data.member(step, "ask").items
+		var answer = _found(e, ask[0].text, ask[1])?
+		if answer.kind==data.OBJECT&&data.has_name(answer, "kept") {
+			kept = data.member(answer, "kept")
+			answer = data.without(answer, "kept")
+		}
+		push(got.items, answer)
+		data.put(a.node, "got", got)
+	}
+}
+
+fn _error(text: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "error", data.text_of(text))
+	return out
+}
+
+// An operation by its name: its answer, or {"error": why}. Calls of agents are in the log.
+fn call(e: Editor, name: str, params: data.Node, source: str) -> data.Node {
+	if !has(e.by_name, name) { return _error("unknown operation '"+name+"'") }
+	let is_logged = source!="editor"
+	if let out = _run(e, e.tools[e.by_name[name]], params.kind==data.OBJECT ? params : data.new_object()) {
+		if is_logged&&out.kind==data.OBJECT&&data.has_name(out, "summary") { space.logged(e.w, source, data.text_in(out, "summary", ""), false) }
+		return out
+	} else why {
+		if is_logged { space.logged(e.w, source, name+": "+why, true) }
+		return _error(why)
+	}
+}
+
+fn _none() -> [str]! { return [] }
+
+// A small game that is in no file; its map is not there, so a new one is open.
+fn _sample(path: str) -> str! {
+	if path=="/sample/game.json" {
+		return @"{""name"":""Sample"",""id"":""sample"",""rules"":""rules.json"",""maps"":[{""file"":""maps/one.json""}]}"
+	}
+	if path=="/sample/rules.json" {
+		return @"{""types"":{""hut"":{""layer"":""ground"",""hp"":10}},""fields"":{""heat"":{""type"":""int"",""min"":0,""max"":9}},""raid"":{""duration"":60,""raiders"":[""hut""]}}"
+	}
+	fail("no "+path)
+}
+
+fn _sample_editor() -> Editor! {
+	let w = space.created("", space.Host {
+		project: open_project.ProjectHost {
+			read: _sample, publish: (a, b) => _refused(), begin_history: (a, b, first) => _same(first), check: j => loaded_rules.check(j),
+			check_actor: j => loaded_rules.check_session(j), epoch: () => "e"
+		},
+		play: (a, b) => _none(), state: () => data.new_object(), templates: "", script: (a, _) => _no(a), background: (a, b, c, d) => _refused(),
+		other: (a, what, c) => _no(what), need: (a, _) => data.nothing(), now: () => 0
+	})
+	space.open(w, "/sample")?
+	return created(w, ["fields", "roads", "raid"])
+}
+
+fn _refused() -> ! { fail("not here") }
+
+fn _same(x: str) -> str! { return x }
+
+fn _no(what: str) -> data.Node! { fail(what+" is not here") }
+
+fn _said(e: Editor, name, params: str) -> str = data.write(call(e, name, data.parse(params)??data.nothing(), "agent"))
+
+test "layers of a map with no window" {
+	let e = _sample_editor()?
+	assert _said(e, "field_paint", @"{""id"":""heat"",""x"":2,""z"":2,""radius"":0,""value"":5}")==@"{""ok"":true,""cells"":1,""summary"":""Поле heat: изменено клеток 1""}"
+	assert _said(e, "field_get", @"{""id"":""heat"",""rect"":[1,2,3,2]}")==@"{""id"":""heat"",""size"":[48,32],""rows"":[[0,5,0],[0,0,0]]}"
+	assert _said(e, "road_add", @"{""points"":[[1,1],[6,1]],""type"":""street_2""}")==@"{""nodes"":[{""id"":1,""x"":1,""z"":1},{""id"":2,""x"":6,""z"":1}],""edges"":[{""id"":1,""a"":1,""b"":2,""type"":""street_2""}],""edgeInfo"":[{""id"":1,""length"":5,""lanes"":""1+1""}],""junctions"":[],""issues"":[],""added"":[1]}"
+	assert _said(e, "road_split", @"{""edge"":1,""t"":0.5}")==@"{""nodes"":[{""id"":1,""x"":1,""z"":1},{""id"":2,""x"":6,""z"":1},{""id"":3,""x"":3.50002,""z"":1}],""edges"":[{""id"":1,""a"":1,""b"":3,""type"":""street_2""},{""id"":2,""a"":3,""b"":2,""type"":""street_2""}],""edgeInfo"":[{""id"":1,""length"":2.5,""lanes"":""1+1""},{""id"":2,""length"":2.49997,""lanes"":""1+1""}],""junctions"":[],""issues"":[],""node"":3}"
+	assert _said(e, "raid_point", @"{""id"":""gate"",""point"":{""x"":3,""z"":3}}")==@"{""ok"":true,""summary"":""Точка сохранена: gate""}"
+}

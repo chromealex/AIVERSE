@@ -2,6 +2,7 @@
 #include "engine/render/GeometryClipmapOccluderTriangles.h"
 #include "engine/render/TerraWeaveClipmapTileCertificate.h"
 #include <iostream>
+#include <optional>
 #include <set>
 
 using namespace nemi::render;
@@ -113,6 +114,15 @@ void testMaskedCoverage(){
     require(!budget.selected()&&budget.suppressed.empty(),"bounded planning work");
 }
 
+// The height of an edge at a place, between its numbers.
+std::optional<double> profileHeightCm(std::span<const GeometryClipmapBoundaryPoint> profile,int64_t along){
+    for(size_t i=1;i<profile.size();++i){
+        const auto& a=profile[i-1];const auto& b=profile[i];
+        if(along<a.alongCm||along>b.alongCm)continue;
+        return a.heightCm+double(b.heightCm-a.heightCm)*double(along-a.alongCm)/double(b.alongCm-a.alongCm);
+    }
+    return std::nullopt;
+}
 void testSeamTransitions(){
     using namespace clipmap_transition_detail;
     GeometryClipmapBlockTemplates mesh(4);
@@ -310,7 +320,7 @@ void testOccluderExtraction(){
 void testCulling(){
     const std::array<float,16> id{1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1};
     GeometryClipmapLevel level{0,-200,50,800,GeometryClipmapTopology::Centre};
-    GeometryClipmapBlock block{0,24,0,0,2,2,8};
+    GeometryClipmapBlock block{.firstIndex=0,.indexCount=24,.area2=8,.minX=0,.minZ=0,.maxX=2,.maxZ=2};
     GeometryClipmapBlockDraw d{0,0,0,0};
     require(geometryClipmapBlockVisible(level,block,d,id,{},false),"GL near-plane intersection");
     require(!geometryClipmapBlockVisible(level,block,d,id,{},true),"zero-to-one near-plane cull");

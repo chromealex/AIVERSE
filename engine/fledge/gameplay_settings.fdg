@@ -1,0 +1,194 @@
+// The settings of the mechanics that a game turns on (libraries/spec/gameplay.json): which there are and what they may be stands in
+// gameplay_spec.fdg. All of them are whole numbers in one row; a switch is 0 or 1.
+use data_fields as fields
+use game_data as data
+use gameplay_spec
+
+struct _Setting {
+	name: str
+	least, most: long
+	switch: bool
+	at: int // in the row
+}
+
+struct _Section {
+	name: str
+	settings: [_Setting]
+	pairs: [int] // two places each: the first may not exceed the second
+}
+
+fn _find(s: _Section, name: str) -> int {
+	for i in 0..len(s.settings) {
+		if s.settings[i].name==name { return i }
+	}
+	return -1
+}
+
+fn _whole(s: str) -> long! = fields.whole(data.Node { kind: data.NUMBER, text: s, names: [], items: [] }, 0)
+
+// The table; `row` gets what holds where nobody says anything.
+fn _table(row: [long]) -> [_Section]! {
+	let out: [_Section] = []
+	for line in split(gameplay_spec.SETTINGS, "\n") {
+		if !starts_with(line, " ") {
+			push(out, _Section { name: line, settings: [], pairs: [] })
+			continue
+		}
+		let s = out[len(out)-1]
+		let words = split(line, " ")
+		if words[2]=="<=" {
+			push(s.pairs, _find(s, words[1]))
+			push(s.pairs, _find(s, words[3]))
+			continue
+		}
+		let bounds: [long] = []
+		for i in 2..len(words) { push(bounds, _whole(words[i])?) }
+		let is_switch = len(bounds)==1
+		push(s.settings, _Setting { name: words[1], least: is_switch ? 0 : bounds[1], most: is_switch ? 1 : bounds[2], switch: is_switch, at: len(row) })
+		push(row, bounds[0])
+	}
+	return out
+}
+
+fn _is_whole(s: str) -> bool {
+	let first = starts_with(s, "-") ? 1 : 0
+	for i in first..len(s) {
+		if s[i]<'0'||s[i]>'9' { return false }
+	}
+	return len(s)>first
+}
+
+fn _number(v: data.Node, s: _Setting, path: str, row: [long], wrong: [str]) {
+	if v.kind!=data.NUMBER {
+		push(wrong, path+": expected integer")
+		return
+	}
+	if _is_whole(v.text) {
+		if let n = fields.whole(v, 0) {
+			if n>=s.least&&n<=s.most {
+				row[s.at] = n
+				return
+			}
+		}
+	}
+	push(wrong, path+": integer out of range")
+}
+
+fn _switch(v: data.Node, s: _Setting, path: str, row: [long], wrong: [str]) {
+	if v.kind==data.TRUTH { row[s.at] = v.text=="true" ? 1 : 0 } else { push(wrong, path+": expected boolean") }
+}
+
+// Configuration.h uses this same declaration order for eachSetting and for
+// the ABI row. A project owns its own row and metadata for all sections.
+struct Settings { row: [long], table: [_Section] }
+struct SettingsResult { value: Settings?, errors: [str] }
+
+fn defaults() -> Settings! {
+	let row: [long] = []
+	let table = _table(row)?
+	return Settings { row, table }
+}
+
+// Visit in declaration order. Returning the previous value keeps the field.
+// Assigning to a switch has the same conversion as assigning to a C++ bool.
+fn each_setting(s: Settings, visit: fn(str, str, bool, long) -> long) {
+	for group in s.table {
+		for x in group.settings {
+			let v = visit(group.name, x.name, x.switch, s.row[x.at])
+			s.row[x.at] = x.switch&&v!=0 ? 1 : v
+		}
+	}
+}
+
+// Load a parsed project document without serialising it for the C++ ABI.
+// Keep every diagnostic in schema order and publish only a complete result.
+fn load(root: data.Node) -> SettingsResult! {
+	let s = defaults()?
+	let errors = _validate(root, s.row, s.table)
+	if len(errors)>0 { return SettingsResult { value: none, errors } }
+	return SettingsResult { value: s, errors }
+}
+
+// The raw bridge also supplies default and partial values on errors.
+fn read(text: str, row: [long]) -> [str] {
+	let start: [long] = []
+	let table: [_Section] = _table(start)??[]
+	for i in 0..min(len(start), len(row)) { row[i] = start[i] }
+	if len(start)!=len(row) { return ["the settings of the host are not those of the table"] }
+	return _validate(data.parse(text)??data.nothing(),row,table)
+}
+
+fn _validate(root: data.Node, row: [long], table: [_Section]) -> [str] {
+	let wrong: [str] = []
+	if root.kind!=data.OBJECT { return ["configuration must be an object"] }
+	let version: [long] = [0]
+	_number(data.member(root, "schemaVersion"), _Setting { name: "", least: 1, most: 1, switch: false, at: 0 }, "schemaVersion", version, wrong)
+	for name in root.names {
+		if name!="schemaVersion"&&!any(table, s => s.name==name) { push(wrong, name+": unknown section") }
+	}
+	for s in table {
+		if !data.has_name(root, s.name) { continue }
+		let at = data.member(root, s.name)
+		if at.kind!=data.OBJECT {
+			push(wrong, s.name+": expected object")
+			continue
+		}
+		for name in at.names {
+			if _find(s, name)<0 { push(wrong, $"{s.name}.{name}: unknown field") }
+		}
+		for x in s.settings {
+			if !data.has_name(at, x.name) { continue }
+			let path = $"{s.name}.{x.name}"
+			if x.switch { _switch(data.member(at, x.name), x, path, row, wrong) } else { _number(data.member(at, x.name), x, path, row, wrong) }
+		}
+		for i in 0..len(s.pairs)/2 {
+			let a = s.settings[s.pairs[i*2]]
+			let b = s.settings[s.pairs[i*2+1]]
+			if row[a.at]>row[b.at] { push(wrong, $"{s.name}.{a.name}: must not exceed {b.name}") }
+		}
+	}
+	return wrong
+}
+
+// The settings of one section by their names; `wrong` gets what is wrong with the document.
+fn section(text, name: str, wrong: [str]) -> {str: long}! {
+	let s = defaults()?
+	for w in _validate(data.parse(text)??data.nothing(),s.row,s.table) { push(wrong, w) }
+	return named(s,name)
+}
+
+fn named(s: Settings, name: str) -> {str: long} {
+	let out: {str: long} = {}
+	for group in s.table {
+		if group.name!=name { continue }
+		for x in group.settings { out[x.name] = s.row[x.at] }
+		break
+	}
+	return out
+}
+
+test "one section by its names" {
+	let wrong: [str] = []
+	let x = section("{\"schemaVersion\":1,\"vehicles\":{\"raceLaps\":7}}", "vehicles", wrong)??{}
+	assert len(wrong)==0&&x["raceLaps"]==7&&x["botSkillMilli"]==1000
+	let y = section("{\"schemaVersion\":1,\"vehicles\":{\"raceLap\":7}}", "vehicles", wrong)??{}
+	assert y["raceLaps"]==3&&len(wrong)==1&&wrong[0]=="vehicles.raceLap: unknown field"
+}
+
+// How many settings there are, and where one of them stands in the row.
+fn how_many() -> int {
+	let start: [long] = []
+	let _ = _table(start)??[]
+	return len(start)
+}
+
+fn place(section, name: str) -> int {
+	let start: [long] = []
+	for s in _table(start)??[] {
+		if s.name==section {
+			let i = _find(s,name)
+			return i<0 ? -1 : s.settings[i].at
+		}
+	}
+	return -1
+}

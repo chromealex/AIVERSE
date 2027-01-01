@@ -1,0 +1,60 @@
+// Inputs mirrored by the C++ Income parity runner at seed 37. The extra x
+// field makes the result of each Lua callback visible in its first report.
+use game/twin_tick as twin
+use game/game
+use twin_loop_fixture as fixture
+use game/headless_twins as twins
+use headless_options as cli
+
+test "twin hook choice preserves original function identity and evaluates just the selected operands" {
+	let g=game.new_game()
+	for source in [
+		"local function f(s) s.v.x=7 end tick=f or error('skip')",
+		"local function f(s) s.v.x=7 end local enable=0 tick=enable and f or nil",
+		"function tick(s) s.v.x=7 end tick=tick or error('skip')",
+		"tick=tick or function(s) s.v.x=7 end",
+		"tick=(function(s) s.v.x=7 end) or error('skip')",
+		"tick=function(s) s.v.x=7 end or error('skip')",
+		"local k=3 function tick(s) s.v.x=7 end tick=k==4 and function(s) error('bad') end or tick",
+		"local old=tick or function(s) s.v.x=7 end tick=old and old or nil",
+		"local command=function(s) s.v.x=7 end tick,command=command and command,nil",
+		"function tick(s) s.v.x=7 end local selected=tick and tick or nil local prior=tick tick=function(s) if prior==selected then selected(s) end end",
+		"local k=7 local f=false and error('skip') or function(s) s.v.x=k end local k=function() return 0 end tick=f",
+		"function command(s,c) if c==nil then s.v.x=7 end end tick,command=true and command,nil",
+		"tick=true and function(s) s.v.x=7 end or nil local f=tick or false tick=nil tick=f",
+		"tick=false or function(s) s.v.x=7 end local saved=tick tick=function(s) saved(s) end",
+		"local command=1 local f=command==1 and function(s) s.v.x=command end or nil command=7 tick=f"
+	] {
+		let h=twin.prepare_module(source,"income",{})?
+		if len(h.bodies)!=1||!twin.has_tick(h) { fail(source) }
+		for _ in 0..2 {
+			twin.tick(h,g)
+			if h.errors!=0||get(h.fields,"x",long(0))!=7 { fail(source+" got "+str(get(h.fields,"x",long(0)))+" "+h.last) }
+		}
+	}
+}
+
+test "twin hook choice checks selected value type after the whole file executes" {
+	for row in [
+		["tick=false and function() end","tick: must be a function"],
+		["tick=nil or 0","tick: must be a function"],
+		["tick=true and error('chosen') or nil","top level: income.twin.lua:1: chosen"],
+		["function tick(s) end damage=tick or nil tick=nil","damage: this hook is gone since 5.0: write DamageTaken"],
+		["tick=false or function() end command=tick and false","command: must be a function"]
+	] {
+		if let _=twin.prepare_module(row[0],"income",{}) { fail(row[0]) }
+		else why { if why!=row[1] { fail(row[0]+" got "+why) } }
+	}
+}
+
+test "twin hook choice retains Income payout or falls back to native tick" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	for source in [
+		"local enabled=true tick=enabled and function(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end or nil",
+		"function tick(s) error('bad') end tick=false and tick or nil",
+		"local function f(s) if game.tick()==0 then for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end end end tick=game and error('hidden') or f"
+	] {
+		let reply=twins.compare_sources(a,path=>fixture._read(path,source)?,{"income":"income.lua"})?
+		if reply.code!=0||!contains(reply.out,"\"firstDivergence\":-1") { fail(source+" got "+reply.out) }
+	}
+}

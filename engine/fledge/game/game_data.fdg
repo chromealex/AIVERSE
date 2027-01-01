@@ -1,0 +1,1028 @@
+use game/ability_data
+use game/grid_field_data
+use game/json_values
+use game/mech_data
+use game/modes_data
+use game/num
+use game/pairs
+use game/progression_data
+use game/projectile_data
+use game/raid_data
+use game/routes_data
+use rules_read
+
+const LAYER_AIR = 2
+const HOSTILE_NEUTRAL: int = 255
+const LAYER_GROUND = 1
+const NO_TYPE: int = 65535
+const LAYER_ORBIT = 16
+const LAYER_NAVAL = 4
+const MEMORY_STRUCTURES = 1
+const MEMORY_UNITS = 2
+const DAMAGE_PURE: int = 0xFFFF
+const LAYER_SAND_ONLY = 8
+
+struct Rules {
+	acquisition_order: AcquisitionOrder
+	modifier_groups: [str]
+	has_min_unit_speed: bool
+	has_max_unit_speed: bool
+	min_unit_speed: num.Num
+	max_unit_speed: num.Num
+	scripted_ai: bool
+	ai_controller: str
+	mech: mech_data.MechRules
+	overkill: bool
+	resources: [ResourceDef]
+	tag_names: [str]
+	armor_types: [str]
+	damage_types: [str]
+	damage_table: [[num.Num]]
+	types: [UnitType]
+	techs: [TechDef]
+	factions: [FactionDef]
+	upkeep: [UpkeepTier]
+	supply_cap: num.Num
+	max_queue: int
+	cost_model: CostModel
+	sell_refund: num.Num
+	build_radius: int
+	level_height: num.Num
+	wave_clock: num.Num
+	auto_build_pool: [u16]
+	auto_build_cost: [Amount]
+	auto_build_growth: num.Num
+	victory: VictoryRules
+	heights: HeightRules
+	ai: AIRules
+	fog: FogRules
+	terrain: TerrainRules
+	regions: RegionRules
+	diggables: [DiggableDef]
+	rooms: [RoomDef]
+	territory: TerritoryRules
+	hand: HandRules
+	possession: PossessionRules
+	player_abilities: [ability_data.PlayerAbilityDef]
+	payloads: [[ability_data.EffectDef]]
+	statuses: [ability_data.StatusDef]
+	status_tag_names: [str]
+	st_temp: int
+	st_link: int
+	st_redirect: int
+	st_fake: int
+	any_collect: bool
+	any_hit_cap: bool
+	any_death_gain: bool
+	user_statuses: int
+	loadout_slots: int
+	building_storage: bool
+	road_network: RoadNetworkRules
+	lanes: LaneRules
+	routes: routes_data.RouteRules
+	movement: MovementRules
+	settlers: bool
+	advanced_effects: bool
+	dungeon: bool
+	armor: ArmorRules
+	heroes: HeroRules
+	originals: bool
+	player_mod_types: [u16]
+	per_unit_resources: [u16]
+	foundation: FoundationRules
+	traps: [TrapDef]
+	fidelity: bool
+	st_trap_hidden: int
+	st_trap_seen: int
+	grid_fields: [grid_field_data.GridFieldDef]
+	raid: raid_data.RaidRules
+	progression: progression_data.ProgressionRules?
+	perk_hits: [int]
+	modes: modes_data.ModesRules
+}
+
+enum FogMode { Full, Explored, None }
+
+fn ordinal_fog_mode(x: FogMode) -> int {
+	return match x {
+		Full => 0
+		Explored => 1
+		None => 2
+	}
+}
+
+fn fog_mode_of(n: int) -> FogMode {
+	if n==1 { return FogMode.Explored }
+	if n==2 { return FogMode.None }
+	return FogMode.Full
+}
+
+enum Stat { MaxHp, Armor, Damage, Range, Speed, Sight, GatherRate, AttackSpeed, ProductionSpeed, EnergyRegen, Defense, GarrisonCap, CooldownRate, UpgradeCost, Lifesteal, DamageTaken, Scale, Armor2, Count }
+
+// GameData.cpp parseStat also returns Damage to callers without an ok flag.
+struct ParsedStat { value:Stat, known:bool }
+
+fn parse_stat(name:str) -> ParsedStat {
+	let n = rules_read.stat(name)
+	return ParsedStat {value:n<0 ? Stat.Damage : stat_of(n),known:n>=0}
+}
+
+fn ordinal_stat(x: Stat) -> int {
+	return match x {
+		MaxHp => 0
+		Armor => 1
+		Damage => 2
+		Range => 3
+		Speed => 4
+		Sight => 5
+		GatherRate => 6
+		AttackSpeed => 7
+		ProductionSpeed => 8
+		EnergyRegen => 9
+		Defense => 10
+		GarrisonCap => 11
+		CooldownRate => 12
+		UpgradeCost => 13
+		Lifesteal => 14
+		DamageTaken => 15
+		Scale => 16
+		Armor2 => 17
+		Count => 18
+	}
+}
+
+fn stat_of(n: int) -> Stat {
+	if n==1 { return Stat.Armor }
+	if n==2 { return Stat.Damage }
+	if n==3 { return Stat.Range }
+	if n==4 { return Stat.Speed }
+	if n==5 { return Stat.Sight }
+	if n==6 { return Stat.GatherRate }
+	if n==7 { return Stat.AttackSpeed }
+	if n==8 { return Stat.ProductionSpeed }
+	if n==9 { return Stat.EnergyRegen }
+	if n==10 { return Stat.Defense }
+	if n==11 { return Stat.GarrisonCap }
+	if n==12 { return Stat.CooldownRate }
+	if n==13 { return Stat.UpgradeCost }
+	if n==14 { return Stat.Lifesteal }
+	if n==15 { return Stat.DamageTaken }
+	if n==16 { return Stat.Scale }
+	if n==17 { return Stat.Armor2 }
+	if n==18 { return Stat.Count }
+	return Stat.MaxHp
+}
+
+struct UnitType {
+	mech: mech_data.MechType
+	id: str
+	name: str
+	tags: u64
+	structure: bool
+	walls: [[num.Num]]
+	collider: bool
+	max_hp: num.Num
+	armor: num.Num
+	armor_type: int
+	regen: num.Num
+	invulnerable: bool
+	selectable: bool
+	radius: num.Num
+	vision_block: num.Num
+	eye_height: num.Num
+	sees_over: bool
+	mass: num.Num
+	layer: int
+	path_layer: int
+	max_slope: num.Num
+	speed: num.Num
+	transit_speed: num.Num
+	footprint_w: int
+	footprint_h: int
+	body_height: num.Num
+	sight: num.Num
+	weapons: [WeaponDef]
+	max_energy: num.Num
+	energy_regen: num.Num
+	start_energy: num.Num
+	abilities: [ability_data.AbilityDef]
+	statuses: [i16]
+	level: int
+	blocks_lanes: bool
+	hero: bool
+	xp_levels: [int]
+	per_level: [StatMod]
+	xp_value: num.Num
+	bounty: [Amount]
+	unique_: bool
+	members: int
+	reinforce_cost: [Amount]
+	reinforce_time: num.Num
+	cost: [Amount]
+	build_time: num.Num
+	supply_used: num.Num
+	supply_provided: num.Num
+	income: [Amount]
+	storage: [Amount]
+	provides: [Amount]
+	consumes: [Amount]
+	produces: [u16]
+	researches: [u16]
+	builds: [u16]
+	build_mode: BuildMode
+	build_power: num.Num
+	gathers: [GatherDef]
+	resource_node: int
+	resource_amount: num.Num
+	owner_only: bool
+	dropoff_mask: long
+	requires: [Requirement]
+	charges_max: int
+	charge_interval: num.Num
+	warp_field: int
+	warp_time: num.Num
+	place_on: int
+	takes_over_node: bool
+	terrain_req: TerrainReq
+	extends_base: bool
+	creep_radius: int
+	field_spawn_rate: num.Num
+	field_spawn_res: int
+	field_spawn_radius: int
+	deploys_to: int
+	wreck: [Amount]
+	sellable: bool
+	garrison_max: int
+	spawn_unit: int
+	spawn_interval: num.Num
+	capturable: bool
+	garrison_defense: num.Num
+	garrison_decay: num.Num
+	enters_garrison: bool
+	capture_time: num.Num
+	capture_radius: num.Num
+	victory_point: bool
+	captures_region: bool
+	leash: num.Num
+	wanders: bool
+	wander_radius: num.Num
+	worker: bool
+	counts_for_victory: bool
+	key: bool
+	wave_unit: int
+	wave_count: int
+	upgrades: [u16]
+	score: num.Num
+	dig_rate: num.Num
+	claimer_time: num.Num
+	claim_radius: num.Num
+	claim_rate: num.Num
+	claimed_by_territory: bool
+	has_needs: bool
+	needs: NeedsDef
+	attractable: bool
+	attract: AttractDef
+	portal_interval: num.Num
+	portal_pool: [u16]
+	store_capacity: num.Num
+	recipe: RecipeDef
+	carrier_capacity: num.Num
+	train_from: int
+	auto_train_unit: int
+	auto_train_interval: num.Num
+	armor2: num.Num
+	class_armors: [num.Num]
+	class_mask: u64
+	shield_max: num.Num
+	shield_regen: num.Num
+	shield_delay: num.Num
+	shield_armor: num.Num
+	max_gatherers: int
+	field_id: int
+	field_radius: num.Num
+	needs_field: int
+	queue_slots: int
+	crewed: bool
+	crew: int
+	crew_open: bool
+	crew_accepts: u64
+	crews: bool
+	infect_by: u64
+	infect_spawn: int
+	infect_count: int
+	eats: int
+	resurface: num.Num
+	on_death: int
+	upgrade_garrison: int
+	capture_as: int
+	garrison_keep: int
+	clash: bool
+	player_mods: [pairs.Pair[ModTarget, StatMod]]
+	player_mods_max: int
+	player_mods_by_count: [[num.Num]]
+	learn_at: [[int]]
+	cost_growth: num.Num
+	crush_tags: u64
+	faction_mask: long
+	auto_train_advance: bool
+	requires_regions: int
+	owns_region: bool
+	death_field_res: int
+	death_field_radius: num.Num
+	death_field_amount: num.Num
+	foundation: bool
+	weathers: bool
+	trap: int
+	field_emit: [grid_field_data.FieldEmitDef]
+	view: json_values.Json
+	card_slot: json_values.Json
+	hotkey: str
+}
+
+struct FlowFieldRules {
+	min_group: int
+	min_cells: int
+	waves: bool
+	spread: num.Num
+	max_fields: int
+	budget_mb: int
+}
+
+enum VictoryMode { NoStructures, NoUnits, NoEntities, KeyUnits, Tickets, Survive, Score, Territory }
+
+fn ordinal_victory_mode(x: VictoryMode) -> int {
+	return match x {
+		NoStructures => 0
+		NoUnits => 1
+		NoEntities => 2
+		KeyUnits => 3
+		Tickets => 4
+		Survive => 5
+		Score => 6
+		Territory => 7
+	}
+}
+
+fn victory_mode_of(n: int) -> VictoryMode {
+	if n==1 { return VictoryMode.NoUnits }
+	if n==2 { return VictoryMode.NoEntities }
+	if n==3 { return VictoryMode.KeyUnits }
+	if n==4 { return VictoryMode.Tickets }
+	if n==5 { return VictoryMode.Survive }
+	if n==6 { return VictoryMode.Score }
+	if n==7 { return VictoryMode.Territory }
+	return VictoryMode.NoStructures
+}
+
+struct WeaponDef {
+	flight: projectile_data.ProjectileFlight
+	id: str
+	range_: num.Num
+	min_range: num.Num
+	damage: num.Num
+	cooldown: num.Num
+	precise_cooldown: bool
+	windup: num.Num
+	backswing: num.Num
+	targets: int
+	target_tags: u64
+	ignore_tags: u64
+	extra_targets: int
+	extra_target_tags: u64
+	extra_ignore_tags: u64
+	projectile_speed: num.Num
+	splash: num.Num
+	damage_type: int
+	on_hit: int
+	on_hit_chance: num.Num
+	charge_time: num.Num
+	range_aspect: num.Num
+	armor_class: int
+	attack_light: bool
+	hits_walls: bool
+	wrecks_tag: str
+	bonus: [pairs.Pair[u64, num.Num]]
+	kills_crew: num.Num
+	attacks: [ClassAttack]
+}
+
+fn new_weapon_def() -> WeaponDef {
+	let nothing = num.zero()
+	let one = num.one()
+	return WeaponDef {
+		flight: projectile_data.new_projectile_flight(), id: "", range_: one, min_range: nothing, damage: num.of(5), cooldown: one, precise_cooldown: true
+		windup: nothing, backswing: nothing, targets: 1, target_tags: 0, ignore_tags: 0, extra_targets: 0, extra_target_tags: 0, extra_ignore_tags: 0
+		projectile_speed: nothing, splash: nothing, damage_type: 0, on_hit: -1, on_hit_chance: one, charge_time: nothing, range_aspect: one
+		armor_class: 0, attack_light: true, hits_walls: false, wrecks_tag: "", bonus: [], kills_crew: nothing, attacks: []
+	}
+}
+
+enum ResourceKind { Stock, Flow, Capacity }
+
+fn ordinal_resource_kind(x: ResourceKind) -> int {
+	return match x {
+		Stock => 0
+		Flow => 1
+		Capacity => 2
+	}
+}
+
+fn resource_kind_of(n: int) -> ResourceKind {
+	if n==1 { return ResourceKind.Flow }
+	if n==2 { return ResourceKind.Capacity }
+	return ResourceKind.Stock
+}
+
+struct Amount {
+	res: int
+	value_: num.Num
+}
+
+struct FoundationRules {
+	enabled: bool
+	start_hp: num.Num
+	decay: num.Num
+	floor_: num.Num
+	lost_with_building: bool
+}
+
+enum CostModel { Upfront, Progressive }
+
+fn ordinal_cost_model(x: CostModel) -> int {
+	return match x {
+		Upfront => 0
+		Progressive => 1
+	}
+}
+
+fn cost_model_of(n: int) -> CostModel {
+	if n==1 { return CostModel.Progressive }
+	return CostModel.Upfront
+}
+
+struct Requirement {
+	tech: bool
+	index: int
+}
+
+struct TrapDef {
+	radius: num.Num
+	filter_: ability_data.TargetFilter
+	payload: int
+	charges: int
+	rearm: num.Num
+	arm_time: num.Num
+	hidden: bool
+	reveal_for: num.Num
+	remove_when_empty: bool
+}
+
+enum BuildMode { Walk, Warp, Morph }
+
+fn ordinal_build_mode(x: BuildMode) -> int {
+	return match x {
+		Walk => 0
+		Warp => 1
+		Morph => 2
+	}
+}
+
+fn build_mode_of(n: int) -> BuildMode {
+	if n==1 { return BuildMode.Warp }
+	if n==2 { return BuildMode.Morph }
+	return BuildMode.Walk
+}
+
+struct GatherDef {
+	res: int
+	carry: num.Num
+	time: num.Num
+}
+
+struct ResourceDef {
+	id: str
+	name: str
+	kind: ResourceKind
+	start: num.Num
+	storage: num.Num
+	capped: bool
+	field: bool
+	field_regrow: num.Num
+	field_cell_max: num.Num
+	deficit_production_mult: num.Num
+	deficit_disable_tags: u64
+	global: bool
+	convert_to: int
+	regen: num.Num
+	convert_rate: num.Num
+	gain_kill: num.Num
+	gain_capture: num.Num
+	gain_captured: num.Num
+	gain_upgrade: num.Num
+	gain_lost: num.Num
+	gain_defended: num.Num
+	min_: num.Num
+	hud_label_format: str
+	per_unit_mods: [pairs.Pair[u64, StatMod]]
+}
+
+struct ArmorRules {
+	model: ArmorModel
+	negative_exp: bool
+	plain_floor: bool
+	classes: [str]
+	base_classes: int
+	per_point: num.Num
+	min_damage: num.Num
+	min_share: num.Num
+}
+
+enum ArmorModel { Subtract, Percent, Classes }
+
+fn ordinal_armor_model(x: ArmorModel) -> int {
+	return match x {
+		Subtract => 0
+		Percent => 1
+		Classes => 2
+	}
+}
+
+fn armor_model_of(n: int) -> ArmorModel {
+	if n==1 { return ArmorModel.Percent }
+	if n==2 { return ArmorModel.Classes }
+	return ArmorModel.Subtract
+}
+
+struct RecipeDef {
+	enabled: bool
+	in_: [Amount]
+	out: [Amount]
+	time: num.Num
+	from_res: int
+	radius: num.Num
+	buffer: int
+}
+
+enum ClaimBy { Both, Units, Workers }
+
+fn ordinal_claim_by(x: ClaimBy) -> int {
+	return match x {
+		Both => 0
+		Units => 1
+		Workers => 2
+	}
+}
+
+fn claim_by_of(n: int) -> ClaimBy {
+	if n==1 { return ClaimBy.Units }
+	if n==2 { return ClaimBy.Workers }
+	return ClaimBy.Both
+}
+
+struct NeedDef {
+	enabled: bool
+	interval: num.Num
+	room: int
+	structure: int
+	starve: num.Num
+	time: num.Num
+	cost: [Amount]
+}
+
+enum AcquisitionOrder { Nearest, RowMajor }
+
+fn ordinal_acquisition_order(x: AcquisitionOrder) -> int {
+	return match x {
+		Nearest => 0
+		RowMajor => 1
+	}
+}
+
+fn acquisition_order_of(n: int) -> AcquisitionOrder {
+	if n==1 { return AcquisitionOrder.RowMajor }
+	return AcquisitionOrder.Nearest
+}
+
+enum TerrainReq { Any, Rock, Creep }
+
+fn ordinal_terrain_req(x: TerrainReq) -> int {
+	return match x {
+		Any => 0
+		Rock => 1
+		Creep => 2
+	}
+}
+
+fn terrain_req_of(n: int) -> TerrainReq {
+	if n==1 { return TerrainReq.Rock }
+	if n==2 { return TerrainReq.Creep }
+	return TerrainReq.Any
+}
+
+struct AIPlayerRules {
+	set: bool
+	preset: str
+	knobs: AIRules
+	think_ticks: int
+	aggression_milli: int
+}
+
+struct ModTarget {
+	tags: u64
+	type_: int
+	all_: bool
+}
+
+struct TechDef {
+	id: str
+	name: str
+	cost: [Amount]
+	levels: int
+	cost_growth: num.Num
+	time: num.Num
+	requires: [Requirement]
+	effects: [pairs.Pair[ModTarget, StatMod]]
+	requires_any_count: int
+	requires_any: [u16]
+	card_slot: json_values.Json
+	hotkey: str
+}
+
+struct FactionDef {
+	id: str
+	name: str
+	start: [FactionStart]
+}
+
+struct UpkeepTier {
+	supply: num.Num
+	gather_mult: num.Num
+	res_mask: long
+	income_mult: num.Num
+}
+
+struct VictoryRules {
+	mode: VictoryMode
+	tickets: num.Num
+	ticket_drain: num.Num
+	survive_seconds: num.Num
+	key_loses: bool
+	share: num.Num
+}
+
+struct HeightRules {
+	block_vision: bool
+	miss_uphill: num.Num
+	range_per_level: num.Num
+	damage_per_level: num.Num
+}
+
+struct AIRules {
+	workers_per_base: int
+	first_attack_army: int
+	army_growth: int
+	max_attack_army: int
+	towers: int
+	scouts: int
+	invasion_size: int
+	climb_weight: int
+	exposure_weight: int
+	escalate_seconds: int
+	terrain: int
+}
+
+struct FogRules {
+	mode: FogMode
+	share_allies: bool
+	line_of_sight: bool
+	rock_height: num.Num
+	ellipse: int
+	memory: int
+}
+
+struct TerrainRules {
+	model: TerrainModel
+	max_slope_ground: num.Num
+	max_slope_sand: num.Num
+	build_slope: num.Num
+	uphill_speed: num.Num
+	downhill_speed: num.Num
+	eye_height: num.Num
+	target_height: num.Num
+	slope_classes: [num.Num]
+}
+
+struct RegionRules {
+	enabled: bool
+	claim_cost: [Amount]
+	claim_cost_growth: num.Num
+	build_only_owned: bool
+	production_per_region: num.Num
+	require_explored: bool
+	supply_lines: bool
+	clear_first: bool
+}
+
+struct DiggableDef {
+	ch: int
+	hardness: num.Num
+	yields: [Amount]
+	infinite: bool
+	fortifiable: bool
+}
+
+struct RoomDef {
+	id: str
+	name: str
+	cost: [Amount]
+	supply: num.Num
+	income: [Amount]
+	storage: [Amount]
+	provides: [Amount]
+	work_yield: [Amount]
+	work_cost: [Amount]
+	work_xp: num.Num
+	view: json_values.Json
+}
+
+struct TerritoryRules {
+	enabled: bool
+	claim_by: ClaimBy
+	start_from_regions: bool
+	start_radius: int
+	build_only_owned: bool
+	income_per_cell: [Amount]
+	fortify_time: num.Num
+}
+
+struct HandRules {
+	max_: int
+	own_territory_only: bool
+	slap_damage: num.Num
+	slap_duration: num.Num
+	slap_speed: num.Num
+	slap_work: num.Num
+}
+
+struct PossessionRules {
+	enabled: bool
+	first_person: bool
+	cost: [Amount]
+	drain: [Amount]
+}
+
+struct RoadNetworkRules {
+	enabled: bool
+	cost: [Amount]
+	speed: num.Num
+	required: bool
+}
+
+struct LaneRules {
+	enabled: bool
+	left: int
+	right: int
+	spacing: num.Num
+}
+
+struct MovementRules {
+	rvo: bool
+	separation: bool
+	neighbors: int
+	time_horizon: num.Num
+	flow: FlowFieldRules
+	blocked_goal_nearest: bool
+	path_mode: int
+	hybrid_maze_ratio: num.Num
+	air_over_rock: bool
+	planet_hpa_cells: int
+	async_paths: bool
+	pipelined_avoidance: bool
+	path_budget: int
+	path_aging: int
+	magic_box: num.Num
+}
+
+struct HeroRules {
+	skills: bool
+	max_: int
+	free_first: bool
+	tiers: [u16]
+	revive: bool
+	revive_share: num.Num
+	revive_per_level: num.Num
+	revive_time_share: num.Num
+	revive_max_time: num.Num
+	revive_max_cost: [Amount]
+}
+
+struct StatMod {
+	stat: Stat
+	add: num.Num
+	mul: num.Num
+	lerp: num.Num
+	floor_: num.Num
+	stacking_group: int
+}
+
+struct NeedsDef {
+	hunger: NeedDef
+	sleep: NeedDef
+	pay_interval: num.Num
+	pay: [Amount]
+	works: [u16]
+	work_time: num.Num
+	happy_start: num.Num
+	unmet_rate: num.Num
+	recovery: num.Num
+	slap_loss: num.Num
+	unpaid_loss: num.Num
+	leave_below: num.Num
+	leave_after: num.Num
+}
+
+struct AttractDef {
+	rooms: [pairs.Pair[int, int]]
+	resources: [Amount]
+	weight: num.Num
+}
+
+struct ClassAttack {
+	cls: int
+	amount: num.Num
+}
+
+struct FactionStart {
+	type_: int
+	dx: num.Num
+	dz: num.Num
+	count_: int
+}
+
+enum TerrainModel { Levels, Flat, Heightfield }
+
+fn ordinal_terrain_model(x: TerrainModel) -> int {
+	return match x {
+		Levels => 0
+		Flat => 1
+		Heightfield => 2
+	}
+}
+
+fn terrain_model_of(n: int) -> TerrainModel {
+	if n==1 { return TerrainModel.Flat }
+	if n==2 { return TerrainModel.Heightfield }
+	return TerrainModel.Levels
+}
+
+fn clone_amount(x: Amount) -> Amount = Amount { res: x.res, value_: x.value_ }
+
+fn become_amount(x, from: Amount) {
+	x.res = from.res
+	x.value_ = from.value_
+}
+
+fn new_stat_mod() -> StatMod {
+	return StatMod {
+		stat: Stat.Damage,
+		add: num.zero(),
+		mul: num.of(1),
+		lerp: num.zero(),
+		floor_: num.zero(),
+		stacking_group: 0
+	}
+}
+
+fn clone_stat_mod(x: StatMod) -> StatMod = StatMod { stat: x.stat, add: x.add, mul: x.mul, lerp: x.lerp, floor_: x.floor_, stacking_group: x.stacking_group }
+
+fn become_stat_mod(x, from: StatMod) {
+	x.stat = from.stat
+	x.add = from.add
+	x.mul = from.mul
+	x.lerp = from.lerp
+	x.floor_ = from.floor_
+	x.stacking_group = from.stacking_group
+}
+
+fn clone_requirement(x: Requirement) -> Requirement = Requirement { tech: x.tech, index: x.index }
+
+fn become_requirement(x, from: Requirement) {
+	x.tech = from.tech
+	x.index = from.index
+}
+
+fn enabled(me: FlowFieldRules) -> bool {
+	return me.min_group>0||me.waves
+}
+
+fn has_attack_timing(me: WeaponDef) -> bool {
+	return me.windup>num.zero()||me.backswing>num.zero()
+}
+
+fn weapon_target_matches(weapon: WeaponDef, layer: int, tags_: u64) -> bool {
+	return layer_hit(weapon.targets, layer)&&target_tags_match(tags_, weapon.target_tags, weapon.ignore_tags)
+}
+
+// Shared target-tag policy: require at least one included tag, reject any excluded tag.
+fn target_tags_match(actual: u64, include: u64, exclude: u64) -> bool {
+	return (include==0||(actual&include)!=0)&&(actual&exclude)==0
+}
+
+// Can a weapon with these target layers hit a unit of `layer`? Orbit units only by weapons listing "orbit".
+fn layer_hit(targets: int, layer: int) -> bool {
+	return (layer&LAYER_ORBIT)!=0 ? (targets&LAYER_ORBIT)!=0 : (targets&layer)!=0
+}
+
+fn matches(me: Rules, t: ModTarget, type_: int) -> bool {
+	if t.all_ {
+		return true
+	}
+	if t.type_!=NO_TYPE {
+		return t.type_==type_
+	}
+	return (me.types[type_].tags&t.tags)!=0
+}
+
+fn damage_mult(me: Rules, d: int, a: int) -> num.Num {
+	if d<len(me.damage_table)&&a<len(me.damage_table[d]) {
+		return me.damage_table[d][a]
+	}
+	return num.of(1)
+}
+
+fn tag_mask(me: Rules, name: str) -> u64 {
+	let at = pairs.place(me.tag_names, name)
+	return at==len(me.tag_names) ? u64(0) : (1<<u64(at-0))
+}
+
+fn find_faction(me: Rules, id: str) -> int {
+	for i in 0..len(me.factions) {
+		if me.factions[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_tech(me: Rules, id: str) -> int {
+	for i in 0..len(me.techs) {
+		if me.techs[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_resource(me: Rules, id: str) -> int {
+	for i in 0..len(me.resources) {
+		if me.resources[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_type(me: Rules, id: str) -> int {
+	for i in 0..len(me.types) {
+		if me.types[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_diggable(me: Rules, c: int) -> int {
+	for i in 0..len(me.diggables) {
+		if me.diggables[i].ch==c {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_room(me: Rules, id: str) -> int {
+	for i in 0..len(me.rooms) {
+		if me.rooms[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_player_ability(me: Rules, id: str) -> int {
+	for i in 0..len(me.player_abilities) {
+		if me.player_abilities[i].id==id {
+			return i
+		}
+	}
+	return -1
+}
+
+fn find_status(me: Rules, id: str) -> int {
+	for i in 0..len(me.statuses) {
+		if me.statuses[i].id==id {
+			return i
+		}
+	}
+	return -1
+}

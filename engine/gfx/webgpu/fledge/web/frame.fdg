@@ -1,0 +1,158 @@
+// Frames: what goes to the GPU, to the screen, and what is known to be done.
+use c
+use js
+use web/draw
+use web/reads
+use web/state as s
+use web/timing
+use web/window
+use webgpu as gpu
+
+const REPORT = 120 // frames between two lines of statistics
+
+struct Frames {
+	fences: [long] // frames whose commands are on the GPU
+	done: fn(ptr) // one is
+	failed: fn(ptr)
+	row: ptr // of a taken frame, for the statistics
+	timed: int // frames with times
+	total: long // nanoseconds
+	parts: [long] // by name: TIMES of them, the rest in the last
+}
+
+const PARTS = 5
+
+fn open(d: s.Device) -> Frames {
+	let fences: [long] = []
+	return Frames {
+		fences, done: x => _done(d, fences, true), failed: x => _done(d, fences, false), row: c.alloc(8*long(timing.HEAD+3*timing.PASSES)),
+		timed: 0, total: 0, parts: array(PARTS, 0)
+	}
+}
+
+// The queue ends its work in the order in which it came.
+fn _done(d: s.Device, fences: [long], ok: bool) {
+	let frame = remove(fences, 0)
+	if ok&&!d.closed { s.see(d, s.SEEN_DONE, frame) }
+}
+
+fn begin(d: s.Device, f: Frames, all: reads.Reads, w, h: int) {
+	reads.deliver(d, all)
+	d.chunk = 0
+	for x in d.chunks { x.used = 0 }
+	if d.lost||w<=0||h<=0 { return }
+	let x = d.window
+	if w!=x.w||h!=x.h||!x.blit&&(x.capture!=0)!=x.copied { window.configure(d, w, h) }
+	if d.pass.open { draw.end(d) }
+	s.drop(d.encoder)
+	d.encoder = gpu.device_create_command_encoder(d.gpu)
+	d.frame += 1
+	d.stretch += 1
+	window.let_go(d)
+	s.see(d, s.SEEN_SERIAL, d.frame)
+	s.see(d, s.SEEN_FRAME, 1)
+	if d.stats { _statistics(d, f, all.times) }
+}
+
+fn _blit(d: s.Device, t: timing.Times) {
+	if !window.acquire(d) { return }
+	t.name = timing.BLIT
+	let how = s.made("{'colorAttachments':[{'loadOp':'clear','storeOp':'store'}]}")
+	draw.attach_color(how, d.window.view, 0)
+	timing.mark(d, t, how)
+	let p = gpu.command_encoder_begin_render_pass(d.encoder, how)
+	gpu.render_pass_encoder_set_pipeline(p, d.window.blit_pipeline)
+	gpu.render_pass_encoder_set_bind_group(p, 0, d.window.blit_group)
+	gpu.render_pass_encoder_draw(p, 3)
+	gpu.render_pass_encoder_end(p)
+	js.release(p)
+	js.release(how)
+}
+
+// The picture of the window, if somebody waits for it and it can be read.
+fn _capture(d: s.Device, all: reads.Reads) {
+	let x = d.window
+	let shown = x.blit ? x.back : x.copied ? x.texture : c.null()
+	if x.capture==0||c.is_null(shown) { return }
+	let line = long(x.w)*4
+	let pitch = (line+255)&-256
+	let r = reads.begin(d, all, pitch*x.h)
+	r.ticket = x.capture
+	r.w = x.w
+	r.h = x.h
+	r.line = line
+	r.pitch = pitch
+	r.flip = true
+	r.bgra = !x.blit&&x.format==s.BGRA8
+	r.at_once = true
+	x.capture = 0
+	reads.copy_out(d, d.encoder, shown, r.buffer, 0, 0, 0, x.w, x.h, pitch, false)
+}
+
+fn _ask(d: s.Device, done, failed: fn(ptr)) {
+	let p = gpu.queue_on_submitted_work_done(d.queue)
+	js.then(p, done, failed)
+	js.release(p)
+}
+
+fn end(d: s.Device, f: Frames, all: reads.Reads) {
+	draw.end(d)
+	if c.is_null(d.encoder) { return }
+	s.flush(d)
+	if d.window.blit { _blit(d, all.times) }
+	_capture(d, all)
+	timing.resolve(d, all.times, all)
+	s.submit(d, d.encoder)
+	d.encoder = c.null()
+	s.see(d, s.SEEN_FRAME, 0)
+	s.see(d, s.SEEN_SUBMITTED, d.frame)
+	push(f.fences, d.frame)
+	_ask(d, f.done, f.failed)
+	reads.sent(all)
+	window.let_go(d)
+}
+
+// SEEN_IDLE becomes 1 when all that is submitted now is done.
+fn ask_idle(d: s.Device) {
+	s.see(d, s.SEEN_IDLE, 0)
+	_ask(d, x => _idle(d, true), x => _idle(d, false))
+}
+
+fn _idle(d: s.Device, ok: bool) {
+	if ok&&!d.closed { s.see(d, s.SEEN_IDLE, 1) }
+}
+
+// ---- ?webgpustats=1
+
+fn _times(f: Frames, t: timing.Times) {
+	while timing.take(t, f.row) {
+		f.timed += 1
+		f.total += s.at(f.row, 4)
+		for i in 0..s.int_at(f.row, 3) { f.parts[min(PARTS-1, s.int_at(f.row, timing.HEAD+3*i))] += s.at(f.row, timing.HEAD+3*i+1) }
+	}
+}
+
+// v/n with two digits.
+fn _mean(v: long, n: long) -> str {
+	let x = (v*100+n/2)/n
+	let rest = x%100
+	return str(x/100)+(rest<10 ? ".0" : ".")+str(rest)
+}
+
+fn _statistics(d: s.Device, f: Frames, t: timing.Times) {
+	_times(f, t)
+	d.counts[s.COUNT_FRAMES] += 1
+	if d.counts[s.COUNT_FRAMES]<REPORT { return }
+	if f.timed>0 {
+		let ms = long(f.timed)*1000000
+		let names = ["screen", "target", "depth", "blit", "other"]
+		let parts = map(range(0, PARTS), i => names[i]+" "+_mean(f.parts[i], ms))
+		d.host.log($"[gfx] WebGPU GPU ms/frame: {_mean(f.total, ms)} ({join(parts, " ")}; {f.timed} frames)")
+	}
+	let one: fn(int) -> str = i => _mean(d.counts[i], REPORT)
+	d.host.log($"[gfx] WebGPU stats/frame: passes {one(1)} (screen {one(2)}) colorLoad {one(3)} depthLoad {one(4)} depthStore {one(5)} screenDepthLoad {one(6)} draws {one(7)} pipelines {one(8)} vb {one(9)} ib {one(10)} groups {one(11)} newGroups {one(12)} Mpx {_mean(d.counts[s.COUNT_PIXELS], long(REPORT)*1000000)}")
+	for i in 0..s.COUNTS { d.counts[i] = 0 }
+	for i in 0..PARTS { f.parts[i] = 0 }
+	f.timed = 0
+	f.total = 0
+}

@@ -1,0 +1,130 @@
+// The controls of a face (engine/animation/FacialControlRig.h): which number moves which shape of which part, from a file, and the shapes of a frame.
+// GPU-TWIN: exempt — a few numbers for each face.
+// SIMD: exempt — a few numbers for each face.
+use game_data as data
+use game_rows as doc
+
+extern fn exp2f(x: f32) -> f32
+
+const MOST = 256
+
+struct Control {
+	parameter, part, shape: str
+	node, channel: int
+	gain, bias, half: f32 // `half`: seconds until half of the way is done, 0 for at once
+	adds: bool // to what the pose has, instead of taking its place
+}
+
+// The parts of a figure. The shapes of part i are names[first[i]..first[i+1]]; `channels` is how many its mesh has.
+struct Figure {
+	nodes, names: [str]
+	first, channels: [int]
+}
+
+// `parameters` are those that have a usual value. The program for the bones, "rig", is read elsewhere.
+fn head(d: doc.Doc) -> bool! {
+	let top = doc.At { row: 0 }
+	let version = doc.value_of(d, top, "version")
+	if doc.kind_of(d, top)!=data.OBJECT||doc.kind_of(d, version)!=data.NUMBER||str(slice(d.text, d.rows[version.row].from, d.rows[version.row].to))!="1" { fail("facial Control Rig expects version 1") }
+	let shapes = doc.value_of(d, top, "morphs")
+	if !_list_or_nothing(d, shapes) { fail("facial morphs must be an array") }
+	if !_list_or_nothing(d, doc.value_of(d, top, "rig")) { fail("facial rig must be an array") }
+	if doc.kind_of(d, shapes)==data.LIST&&doc.size_of(d, shapes)>MOST { fail("facial morph binding limit exceeded") }
+	return true
+}
+
+fn _list_or_nothing(d: doc.Doc, at: doc.At) -> bool = doc.kind_of(d, at)==data.NOTHING||doc.kind_of(d, at)==data.LIST
+
+fn controls(d: doc.Doc, f: Figure, parameters: [str]) -> [Control]! {
+	let nodes: {str: int} = {}
+	for i in 0..len(f.nodes) {
+		let name = f.nodes[i]
+		if name!="" { nodes[name] = has(nodes, name) ? -1 : i } // two of a name are no answer
+	}
+	let known: {str: bool} = {}
+	for name in parameters { known[name] = true }
+	let used: {long: bool} = {}
+	let out: [Control] = []
+	for at in doc.list_of(d, doc.value_of(d, doc.At { row: 0 }, "morphs")) { push(out, _control(d, at, f, nodes, known, used)?) }
+	return out
+}
+
+fn _word(d: doc.Doc, at: doc.At, name: str) -> str = doc.word(d, doc.value_of(d, at, name), "")
+
+fn _is_text(d: doc.Doc, at: doc.At, name: str) -> bool = doc.kind_of(d, doc.value_of(d, at, name))==data.TEXT
+
+fn _control(d: doc.Doc, at: doc.At, f: Figure, nodes: {str: int}, known: {str: bool}, used: {long: bool}) -> Control! {
+	if doc.kind_of(d, at)!=data.OBJECT||!_is_text(d, at, "parameter")||!_is_text(d, at, "node")||!_is_text(d, at, "target") { fail("facial morph needs parameter/node/target") }
+	let parameter = _word(d, at, "parameter")
+	let part = _word(d, at, "node")
+	let shape = _word(d, at, "target")
+	if parameter==""||part==""||shape==""||!has(known, parameter) { fail("facial morph parameter missing or undeclared") }
+	let node = has(nodes, part) ? nodes[part] : -1
+	if node<0 { fail("missing or ambiguous facial node "+part) }
+	let first = f.first[node]
+	let many = f.first[node+1]-first
+	if many!=f.channels[node]||many==0 { fail("incomplete named facial morph channel metadata") }
+	let seen: {str: bool} = {}
+	var channel = -1
+	for k in 0..many {
+		let name = f.names[first+k]
+		if name==""||has(seen, name) { fail("duplicate/empty facial morph name") }
+		seen[name] = true
+		if name==shape { channel = k }
+	}
+	let key = long(node)*65536+long(channel)
+	if channel<0||has(used, key) { fail("missing/duplicated targeted facial morph channel") }
+	used[key] = true
+	let gain = _number(d, at, "gain", 1.0)?
+	let bias = _number(d, at, "bias", 0.0)?
+	let half = _number(d, at, "halfLife", 0.0)?
+	if gain<0.0||gain>4.0||bias<-1.0||bias>1.0||half<0.0||half>10.0 { fail("facial morph controls out of range") }
+	let blend = doc.value_of(d, at, "blend")
+	if blend.row>=0&&doc.kind_of(d, blend)!=data.TEXT { fail("facial blend mode must be text") }
+	let mode = doc.word(d, blend, "override")
+	if mode!="override"&&mode!="additive" { fail("unknown facial morph blend mode") }
+	return Control { parameter, part, shape, node, channel, gain, bias, half, adds: mode=="additive" }
+}
+
+fn _number(d: doc.Doc, of: doc.At, name: str, other: f32) -> f32! {
+	let at = doc.value_of(d, of, name)
+	if at.row<0 { return other }
+	if doc.kind_of(d, at)!=data.NUMBER { fail("facial morph number must be numeric") }
+	let x = doc.number(d, at)
+	if !(abs(x)<=1000.0) { fail("facial morph number out of range") }
+	return f32(x)
+}
+
+value struct FaceRule {
+	gain, bias, half: f32
+	adds: bool
+}
+
+// One frame: what each control is told to be, as `smooth` keeps it from frame to frame, goes into the shape that it moves. A figure that is `fresh`
+// starts with what it is told.
+fn shapes(rules: [FaceRule], told, smooth, shape: [f32], fresh: bool, dt, weight: f32) {
+	for i in 0..len(rules) {
+		let r = rules[i]
+		let target: f32 = min(max(told[i]*r.gain+r.bias, 0.0), 1.0)
+		let part: f32 = fresh||r.half==0.0 ? 1.0 : 1.0-exp2f(-dt/r.half)
+		let now: f32 = smooth[i]+(target-smooth[i])*part
+		smooth[i] = now
+		let wanted: f32 = r.adds ? min(max(shape[i]+now, 0.0), 1.0) : now
+		shape[i] += (wanted-shape[i])*weight
+	}
+}
+
+fn _open(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "controls of a face" {
+	let f = Figure { nodes: ["Head", "Face", "Face2", "Face2"], names: ["open", "smile"], first: [0, 0, 2, 2, 2], channels: [0, 2, 0, 0] }
+	let d = _open("{\"version\":1,\"morphs\":[{\"parameter\":\"jaw\",\"node\":\"Face\",\"target\":\"smile\",\"halfLife\":1,\"blend\":\"additive\"}]}")
+	assert head(d)?
+	let c = controls(d, f, ["jaw"])?
+	assert len(c)==1&&c[0].channel==1&&c[0].node==1&&c[0].adds
+	if let _ = controls(d, f, []) { assert false } else e { assert e=="facial morph parameter missing or undeclared" }
+	let smooth: [f32] = [0.0]
+	let shape: [f32] = [0.25]
+	shapes([FaceRule { gain: 1.0, bias: 0.0, half: 1.0, adds: true }], [1.0], smooth, shape, false, 1.0, 1.0)
+	assert smooth[0]==0.5&&shape[0]==0.75
+}

@@ -1,0 +1,491 @@
+// The sound of a physics scene: every body with a material is heard when it hits, scrapes or rolls (docs/contact-sound.md). It listens to the
+// scene after its step, through a door, and never writes to it. Nothing here is saved or replayed.
+//
+//   let sounds = body_sounds.new_sounds(engine, body_sounds.usual_setup())
+//   body_sounds.bind_file(sounds, door, scene_json)?        // bodies with "sound": "steel"
+//   body_sounds.update(sounds, door)                        // after every step
+// physics_sound.fdg has the rules, contact_body.fdg makes the sound.
+// GPU-TWIN: exempt — chooses a few blows for each tick and hands them to the mixer.
+// SIMD: exempt — a few blows and streams for each tick.
+use contact_body
+use contact_file
+use contact_modes
+use contact_sound
+use json
+use json_values as js
+use math
+use mixer
+use mixer_clip
+use physics_sound
+use sound_engine
+use sound_feed
+
+const NOBODY: long = 0
+const _LOW: long = 0xFFFFFFFF
+const _TOUCHES = 16
+const _NEW_SOUNDS = 3 // made in one tick: a pile that falls at once must not stall the frame
+const _RECENT = 4096
+
+enum Motion { Static, Dynamic, Kinematic }
+
+value struct BodyState {
+	x: f32
+	y: f32
+	z: f32
+	i: f32 // rotation
+	j: f32
+	k: f32
+	s: f32
+	vx: f32
+	vy: f32
+	vz: f32
+	motion: Motion
+	awake: bool
+}
+
+// A blow of the last step; the normal goes from a to b.
+value struct BodyHit {
+	a: u32
+	b: u32
+	x: f32
+	y: f32
+	z: f32
+	nx: f32
+	ny: f32
+	nz: f32
+	speed: f32 // how fast the surfaces met
+}
+
+// What the scene tells.
+struct BodyDoor {
+	is_valid: fn(long) -> bool
+	state: fn(long) -> BodyState
+	touches: fn(long, [physics_sound.RubTouch], int) // adds at most so many touches of a body
+	shape: fn(long) -> contact_modes.ContactShape?   // the only shape of the body, a box around a hull or a mesh; none: there is no such one
+	find: fn(str) -> long                           // by the id in the file
+	hits: [BodyHit]
+	tick: long
+	rate: int // ticks a second
+}
+
+struct SoundsSetup {
+	blows: int   // the loudest ones of a tick are played
+	streams: int // bodies that scrape or roll and are heard at once
+	rate: int
+	volume: f32
+	bus: int
+	distance: mixer.MixDistance
+	kept: int    // sounds for blows that repeat
+}
+
+struct Played {
+	body: u32
+	other: u32
+	speed: f32
+	decibels: f32
+	clip: mixer_clip.Clip
+}
+
+struct SoundsStats {
+	bodies: int
+	blows: int
+	skipped: int
+	computed: int
+	cached: int
+	streams: int
+}
+
+struct _Kind {
+	body: contact_body.Body
+	number: int // bodies of the same material and shape share sounds
+}
+
+struct _Bound {
+	id: u32
+	kind: _Kind
+}
+
+struct _Stream {
+	id: u32
+	friction: contact_body.Friction
+	feed: sound_feed.SoundFeed
+	voice: long
+	gain: f32
+	quiet: int
+}
+
+struct _Kept {
+	clip: mixer_clip.Clip
+	volume: f32
+	decibels: f32
+	age: long
+}
+
+struct BodySounds {
+	engine: sound_engine.SoundEngine
+	setup: SoundsSetup
+	known: contact_body.Vibrations
+	floor: _Kind // of bodies that were not bound
+	bodies: [_Bound] // by id
+	kinds: [_Kind]
+	kept: {long: _Kept}
+	streams: [_Stream] // by id
+	recent: {long: long} // the tick of the last blow of a pair
+	played: [Played] // of the last update
+	touches: [physics_sound.RubTouch] // scratch from here on
+	hits: [BodyHit]
+	weights: [physics_sound.BangHit]
+	moving: [physics_sound.RubBody]
+	rubs: [physics_sound.RubFound]
+	block: [f32]
+	stats: SoundsStats
+	turn: long
+	clock: long
+}
+
+fn usual_setup() -> SoundsSetup {
+	return SoundsSetup { blows: 6, streams: 5, rate: 48000, volume: 1.0, bus: sound_engine.SFX, distance: mixer.MixDistance { least: 3.0, most: 60.0, rolloff: 1.0, air: 1.0, reverb: 1.0, model: 0 }, kept: 512 }
+}
+
+fn stuff(name: str) -> contact_file.FileStuff! {
+	let file = contact_file.material(json.Value.Str(name), "material")
+	if file.fault!="" { fail(file.fault) }
+	return file.material
+}
+
+fn new_sounds(engine: sound_engine.SoundEngine, setup: SoundsSetup) -> BodySounds {
+	let concrete = contact_file.material(json.Value.Str("concrete"), "material").material
+	return BodySounds {
+		engine, setup, known: contact_body.new_vibrations(), floor: _Kind { body: contact_body.ground(concrete), number: 0 }, bodies: [], kinds: [], kept: {}, streams: [],
+		recent: {}, played: [], touches: [], hits: [], weights: [], moving: [], rubs: array(max(0, setup.streams), physics_sound.RubFound { weight: 0.0, speed: 0.0, force: 0.0, body: 0, touch: -1, rolling: false }),
+		block: [], stats: SoundsStats { bodies: 0, blows: 0, skipped: 0, computed: 0, cached: 0, streams: 0 }, turn: 1, clock: 0
+	}
+}
+
+fn _empty[T](list: [T]) { while len(list)>0 { pop(list) } }
+
+// Where a body stands or would stand among the others.
+fn _place(s: BodySounds, id: long) -> int {
+	var from = 0
+	var to = len(s.bodies)
+	while from<to {
+		let mid = (from+to)/2
+		if s.bodies[mid].id<id { from = mid+1 } else { to = mid }
+	}
+	return from
+}
+
+fn _is_bound(s: BodySounds, id: long) -> bool {
+	let at = _place(s, id)
+	return at<len(s.bodies)&&s.bodies[at].id==id
+}
+
+fn _of(s: BodySounds, id: long) -> _Kind {
+	let at = _place(s, id)
+	return at<len(s.bodies)&&s.bodies[at].id==id ? s.bodies[at].kind : s.floor
+}
+
+fn _is_same(a, b: contact_body.Body) -> bool {
+	let s = a.shape
+	let t = b.shape
+	return a.name==b.name&&a.stuff.young==b.stuff.young&&a.stuff.density==b.stuff.density&&a.stuff.loss==b.stuff.loss&&a.facts.endless==b.facts.endless&&s.kind==t.kind&&s.kind!=contact_modes.ContactKind.Mesh&&s.x==t.x&&s.y==t.y&&s.z==t.z&&s.radius==t.radius&&s.height==t.height&&s.wall==t.wall
+}
+
+fn _kind(s: BodySounds, body: contact_body.Body) -> _Kind {
+	for k in s.kinds { if _is_same(k.body, body) { return k } }
+	let made = _Kind { body, number: len(s.kinds)+1 }
+	push(s.kinds, made)
+	return made
+}
+
+fn _add(s: BodySounds, id: long, body: contact_body.Body) {
+	let kind = _kind(s, body)
+	let at = _place(s, id)
+	if at<len(s.bodies)&&s.bodies[at].id==id { s.bodies[at].kind = kind } else { insert(s.bodies, at, _Bound { id, kind }) }
+	s.stats.bodies = len(s.bodies)
+}
+
+// The body sounds like the material in this shape; a static one rings too. `points` and `corners` are those of a mesh. False: there is no such
+// body, or its shape is too fine.
+fn bind_shape(s: BodySounds, door: BodyDoor, id: long, m: contact_file.FileStuff, shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> bool {
+	if !door.is_valid(id) { return false }
+	match contact_body.make(s.known, m, shape, points, corners) {
+		ok(body) => {
+			_add(s, id, body)
+			return true
+		}
+		err(e) => return false
+	}
+}
+
+// Its shape comes from the scene; `wall` above 0: hollow. A static body is as good as endless and only takes the blow.
+fn bind(s: BodySounds, door: BodyDoor, id: long, m: contact_file.FileStuff, wall: f32) -> bool {
+	if !door.is_valid(id) { return false }
+	if let found = door.shape(id) {
+		if door.state(id).motion==Motion.Static {
+			_add(s, id, contact_body.ground(m))
+			return true
+		}
+		var shape = found
+		shape.wall = wall
+		return bind_shape(s, door, id, m, shape, [], [])
+	}
+	return false
+}
+
+fn _bind_row(s: BodySounds, door: BodyDoor, b: json.Value) -> bool! {
+	let name = js.text(json.get(b, "id"), "")
+	let sound = json.get(b, "sound")
+	let id = door.find(name)
+	if js.is_null(sound)||id==NOBODY { return false }
+	let path = "body '"+name+"': sound"
+	let full = js.has_key(sound, "material")
+	let m = contact_file.material(full ? json.get(sound, "material") : sound, path)
+	if m.fault!="" { fail(m.fault) }
+	if full&&js.has_key(sound, "shape") {
+		let shape = contact_file.shape(json.get(sound, "shape"), path+".shape")
+		if shape.fault!="" { fail(shape.fault) }
+		return bind_shape(s, door, id, m.material, contact_body.of_file(shape.shape), [], [])
+	}
+	return bind(s, door, id, m.material, full ? f32(js.number(json.get(sound, "wall"), 0.0)) : 0.0)
+}
+
+// Every body of a scene file that has "sound": "steel" or {"material": ..., "wall": metres, "shape": ...}; gives how many.
+fn bind_file(s: BodySounds, door: BodyDoor, scene: json.Value) -> int! {
+	var count = 0
+	match json.get(scene, "bodies") {
+		Arr(rows) => { for b in rows { if _bind_row(s, door, b)? { count += 1 } } }
+		_ => {}
+	}
+	return count
+}
+
+fn unbind(s: BodySounds, id: long) {
+	let at = _place(s, id)
+	if at<len(s.bodies)&&s.bodies[at].id==id { remove(s.bodies, at) }
+	s.stats.bodies = len(s.bodies)
+	let i = _stream(s, id)
+	if i>=0 {
+		sound_engine.stop(s.engine, s.streams[i].voice, 0.05)
+		remove(s.streams, i)
+	}
+}
+
+// The material of bodies that were not bound.
+fn ground(s: BodySounds, m: contact_file.FileStuff) {
+	s.floor = _Kind { body: contact_body.ground(m), number: 0 }
+	s.kept = {}
+}
+
+fn _stream(s: BodySounds, id: long) -> int {
+	for i in 0..len(s.streams) { if s.streams[i].id==id { return i } }
+	return -1
+}
+
+fn _bang_place(b: BodyState, body: contact_body.Body) -> physics_sound.BangPlace {
+	let e = body.facts.endless ? [f32(1.0), 1.0, 1.0] : contact_modes.extents(body.shape, body.points)
+	return physics_sound.BangPlace { x: b.x, y: b.y, z: b.z, i: b.i, j: b.j, k: b.k, s: b.s, ex: e[0], ey: e[1], ez: e[2], endless: body.facts.endless }
+}
+
+fn _touch(b: physics_sound.BangBlow, speed, held: f32, seed: long) -> contact_body.Touch {
+	return contact_body.Touch { speed, point: [b.x, b.y, b.z], normal: [b.nx, b.ny, b.nz], other_point: [b.ox, b.oy, b.oz], other_normal: [b.onx, b.ony, b.onz], held, seed }
+}
+
+fn _turned(h: BodyHit) -> BodyHit = BodyHit { a: h.b, b: h.a, x: h.x, y: h.y, z: h.z, nx: -h.nx, ny: -h.ny, nz: -h.nz, speed: h.speed }
+
+// Blows of bodies that sound, the bound one first, the one that moves before one that stands.
+fn _take_hits(s: BodySounds, door: BodyDoor) {
+	_empty(s.hits)
+	_empty(s.weights)
+	for told in door.hits {
+		var h = told
+		if !_is_bound(s, h.a)||(_is_bound(s, h.b)&&door.state(h.a).motion==Motion.Static) { h = _turned(h) }
+		if !_is_bound(s, h.a)||!door.is_valid(h.a)||!door.is_valid(h.b) { continue }
+		push(s.hits, h)
+		push(s.weights, physics_sound.BangHit { weight: h.speed*min(_of(s, h.a).body.facts.mass, _of(s, h.b).body.facts.mass), a: h.a, b: h.b })
+	}
+}
+
+fn _pair(a, b: long) -> long = long(min(a, b))<<32|long(max(a, b))
+
+// The number of a sound: 20 bits for each kind, then the step of the speed, the places and the grip.
+fn _number(a, b: _Kind, blow: physics_sound.BangBlow) -> long {
+	let step = long(math.clamp(blow.step+9, 0, 63))
+	return (((long(a.number)<<20|long(b.number))<<6|step)<<14|long(blow.cell))<<3|long(blow.grip)
+}
+
+fn _forget_oldest(s: BodySounds) {
+	var oldest: long = -1
+	var age = s.clock+1
+	for k in keys(s.kept) {
+		if s.kept[k].age<age {
+			age = s.kept[k].age
+			oldest = k
+		}
+	}
+	remove(s.kept, oldest)
+}
+
+fn _make(s: BodySounds, a, b: _Kind, blow: physics_sound.BangBlow, number: long) -> _Kept {
+	let sound = contact_body.impact(a.body, b.body, _touch(blow, blow.speed, 0.0, 1), s.setup.rate, 2.5)
+	let loud = contact_body.clip(sound)
+	s.clock += 1
+	let made = _Kept { clip: loud.clip, volume: loud.volume, decibels: contact_body.decibels(sound), age: s.clock }
+	s.kept[number] = made
+	s.stats.computed += 1
+	if len(s.kept)>s.setup.kept { _forget_oldest(s) }
+	return made
+}
+
+fn _use(s: BodySounds, k: _Kept) -> _Kept {
+	s.clock += 1
+	k.age = s.clock
+	s.stats.cached += 1
+	return k
+}
+
+fn _play(s: BodySounds, h: BodyHit, k: _Kept, loud: f32) {
+	if k.volume<=0.002 { return }
+	let p = sound_engine.at(h.x, h.y, h.z)
+	p.volume = s.setup.volume*k.volume*loud
+	s.turn = (s.turn*1664525+1013904223)&_LOW
+	p.pitch = 1.0+(f32(s.turn>>8)/16777216.0-0.5)*0.03
+	sound_engine.play_clip(s.engine, k.clip, p, s.setup.bus, s.setup.distance)
+	s.stats.blows += 1
+	push(s.played, Played { body: h.a, other: h.b, speed: h.speed, decibels: k.decibels, clip: k.clip })
+}
+
+fn _others(s: BodySounds, door: BodyDoor, h: BodyHit) -> int {
+	_empty(s.touches)
+	door.touches(h.a, s.touches, _TOUCHES)
+	var count = 0
+	for t in s.touches { if t.other!=h.b { count += 1 } }
+	return count
+}
+
+fn _blows(s: BodySounds, door: BodyDoor) {
+	_take_hits(s, door)
+	let order = array(len(s.hits), 0)
+	physics_sound.order(s.weights, order)
+	let pause = long(max(1, door.rate/16))
+	var made = 0
+	var count = 0
+	for at in order {
+		let h = s.hits[at]
+		let pair = _pair(h.a, h.b)
+		let last: long = has(s.recent, pair) ? s.recent[pair] : 0
+		if last!=0&&door.tick-last<pause { continue }
+		if count==s.setup.blows {
+			s.stats.skipped += 1
+			continue
+		}
+		let a = _of(s, h.a)
+		let b = _of(s, h.b)
+		let blow = physics_sound.blow(_bang_place(door.state(h.a), a.body), _bang_place(door.state(h.b), b.body), h.x, h.y, h.z, h.nx, h.ny, h.nz, h.speed, _others(s, door, h))
+		let number = _number(a, b, blow)
+		if !has(s.kept, number) {
+			made += 1
+			if made>_NEW_SOUNDS {
+				s.stats.skipped += 1
+				continue
+			}
+		}
+		let sound = has(s.kept, number) ? _use(s, s.kept[number]) : _make(s, a, b, blow, number)
+		s.recent[pair] = door.tick
+		count += 1
+		_play(s, h, sound, blow.loud)
+	}
+	if len(s.recent)>_RECENT { for k in keys(s.recent) { if door.tick-s.recent[k]>=pause { remove(s.recent, k) } } }
+}
+
+// Bodies that move and touch something, with their touches.
+fn _take_moving(s: BodySounds, door: BodyDoor) {
+	_empty(s.moving)
+	_empty(s.touches)
+	for b in s.bodies {
+		let now = door.state(b.id)
+		if now.motion!=Motion.Dynamic||!now.awake { continue }
+		let before = len(s.touches)
+		door.touches(b.id, s.touches, _TOUCHES)
+		if len(s.touches)>before { push(s.moving, physics_sound.RubBody { vx: now.vx, vy: now.vy, vz: now.vz, body: b.id, to: len(s.touches) }) }
+	}
+}
+
+fn _none() -> physics_sound.RubTouch = physics_sound.RubTouch { other: 0, px: 0.0, py: 0.0, pz: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, sx: 0.0, sy: 0.0, sz: 0.0, force: 0.0 }
+
+fn _new_stream(s: BodySounds, door: BodyDoor, id: long, at: physics_sound.RubTouch) -> _Stream {
+	let a = _of(s, id).body
+	let b = _of(s, at.other).body
+	let blow = physics_sound.blow(_bang_place(door.state(id), a), _bang_place(door.state(at.other), b), at.px, at.py, at.pz, -at.nx, -at.ny, -at.nz, 1.0, 0)
+	let friction = contact_body.friction(a, b, _touch(blow, 1.0, 0.3, long(id)*2654435761&_LOW), s.setup.rate)
+	let feed = sound_feed.new_feed(s.setup.rate, s.setup.rate/4)
+	let p = sound_engine.at(at.px, at.py, at.pz)
+	p.volume = s.setup.volume
+	let voice = sound_engine.play_feed(s.engine, feed, s.setup.bus, p, s.setup.distance, 0, 0.0)
+	return _Stream { id, friction, feed, voice, gain: 0.0, quiet: 0 }
+}
+
+fn _insert(s: BodySounds, made: _Stream) -> int {
+	var at = 0
+	while at<len(s.streams)&&s.streams[at].id<made.id { at += 1 }
+	insert(s.streams, at, made)
+	return at
+}
+
+fn _follow(s: BodySounds, door: BodyDoor, r: physics_sound.RubFound) {
+	let at = r.touch<0 ? _none() : s.touches[r.touch]
+	var i = _stream(s, r.body)
+	if i<0 {
+		if len(s.streams)>=s.setup.streams { return } // the quiet one of before still fades
+		i = _insert(s, _new_stream(s, door, r.body, at))
+	}
+	contact_body.drag(s.streams[i].friction, r.speed, r.force, r.rolling)
+	sound_engine.move(s.engine, s.streams[i].voice, at.px, at.py, at.pz)
+}
+
+// Renders ahead of the mixer.
+fn _feed(s: BodySounds, one: _Stream, rate: int) {
+	let want = physics_sound.wanted(sound_feed.ready(one.feed), s.setup.rate/12, s.setup.rate/rate)
+	if want==0 { return }
+	while len(s.block)>want { pop(s.block) }
+	while len(s.block)<want { push(s.block, 0.0) }
+	contact_body.render(one.friction, s.block)
+	let level = contact_body.level(one.friction)
+	one.gain = physics_sound.block(s.block, level, one.gain)
+	sound_feed.write(one.feed, s.block, want)
+	one.quiet = level<2.0e-5 ? one.quiet+1 : 0
+}
+
+fn _rubs(s: BodySounds, door: BodyDoor) {
+	_take_moving(s, door)
+	let heard = len(s.moving)==0 ? 0 : physics_sound.rubs(s.moving, s.touches, s.rubs)
+	for one in s.streams { contact_body.drag(one.friction, 0.0, 0.0, false) }
+	for i in 0..heard { _follow(s, door, s.rubs[i]) }
+	var i = 0
+	while i<len(s.streams) {
+		let one = s.streams[i]
+		_feed(s, one, door.rate)
+		if one.quiet>door.rate/4||!door.is_valid(one.id) {
+			sound_engine.stop(s.engine, one.voice, 0.05)
+			remove(s.streams, i)
+		} else {
+			i += 1
+		}
+	}
+	s.stats.streams = len(s.streams)
+}
+
+// After every step of the scene: plays the blows and feeds the scraping.
+fn update(s: BodySounds, door: BodyDoor) {
+	_empty(s.played)
+	var i = 0
+	while i<len(s.bodies) { if door.is_valid(s.bodies[i].id) { i += 1 } else { unbind(s, s.bodies[i].id) } }
+	_blows(s, door)
+	_rubs(s, door)
+}
+
+fn stop(s: BodySounds) {
+	for one in s.streams { sound_engine.stop(s.engine, one.voice, 0.05) }
+	_empty(s.streams)
+	s.stats.streams = 0
+}

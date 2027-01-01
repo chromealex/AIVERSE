@@ -3,9 +3,6 @@
 #include "engine/core/Hash.h"
 #include "engine/nav/NavMesh.h"
 #include <array>
-#include <deque>
-#include <map>
-#include <set>
 #include <string>
 namespace nemi::lib::bots {
 // Static AABB collision is the current actor-host geometry source. Polygons are conservative raster cells,
@@ -37,19 +34,6 @@ inline bool valid(const NavBuildConfig& c){
 }
 namespace navDetail {
 constexpr auto skin=Real::fromRatio(1,100);
-// Exact union coverage of the expanded foot rectangle. Sampling corners alone misses holes.
-inline bool supported(const std::vector<world::Bounds>& floors,world::Bounds foot){
-    std::vector<Real> xs{foot.min.x,foot.max.x};
-    for(const auto& b:floors){xs.push_back(fxClamp(b.min.x,foot.min.x,foot.max.x));xs.push_back(fxClamp(b.max.x,foot.min.x,foot.max.x));}
-    std::sort(xs.begin(),xs.end());xs.erase(std::unique(xs.begin(),xs.end()),xs.end());
-    for(size_t i=1;i<xs.size();++i){
-        std::vector<std::pair<Real,Real>> spans;
-        for(const auto& b:floors)if(b.min.x<=xs[i-1]&&b.max.x>=xs[i])spans.push_back({b.min.z,b.max.z});
-        std::sort(spans.begin(),spans.end());auto end=foot.min.z;
-        for(auto [lo,hi]:spans){if(lo>end)break;end=fxMax(end,hi);}
-        if(end<foot.max.z)return false;
-    }return true;
-}
 inline bool connection(const world::SpatialWorld& world,Vec3 from,Vec3 to,const NavBuildConfig& c){
     if(fxAbs(from.y-to.y)>c.stepHeight+skin)return false;
     // Lift at the lower side, sweep horizontally, then land; matches the motor's step-up semantics.
@@ -78,30 +62,24 @@ inline NavBuildResult buildNavMesh(const world::SpatialWorld& world,const NavBui
     if(nx<=0||nz<=0||nx>c.maxCells||nz>c.maxCells||nx*nz>c.maxCells)return {{},"navmesh: cell budget exceeded; use a smaller region or larger cells"};
     NavMesh mesh;mesh.config=c;mesh.collisionHash=collisionHash(world);
     NavColumns columns(world,mesh.config);columns.nx=int32_t(nx);columns.nz=int32_t(nz);columns.levels.resize(size_t(nx*nz));
-    size_t spans=0;
-    for(int32_t z=0;z<nz;++z)for(int32_t x=0;x<nx;++x){
-        auto x0=c.bounds.min.x+c.cellSize*x,z0=c.bounds.min.z+c.cellSize*z;
-        Vec3 center{x0+c.cellSize/2,{},z0+c.cellSize/2};
-        world::Bounds column{{x0-c.radius,c.bounds.min.y-c.stepHeight,z0-c.radius},{x0+c.cellSize+c.radius,c.bounds.max.y+c.height,z0+c.cellSize+c.radius}};
-        auto ids=world.query(column);if(ids.size()>c.maxCandidatesPerCell)return {{},"navmesh: candidate budget exceeded in a cell"};
-        std::set<Real> levels;
-        for(auto id:ids){const auto& b=world.colliders().at(id).bounds;
-            if(b.max.y>=c.bounds.min.y&&b.max.y<=c.bounds.max.y&&center.x>=b.min.x&&center.x<=b.max.x&&center.z>=b.min.z&&center.z<=b.max.z)levels.insert(b.max.y);
+    // The floors where a body stands, column by column (bot_ways.fdg); the world answers here.
+    struct Asked {
+        const world::SpatialWorld& world;size_t most;std::array<Real,6> box;std::vector<Real> near;
+        int32_t answer(int32_t kind){
+            const auto ids=world.query({{box[0],box[1],box[2]},{box[3],box[4],box[5]}});
+            if(kind==fledge::BotTouched)return !ids.empty();
+            if(ids.size()>most)return -1;
+            Real* to=near.data();
+            for(const auto id:ids){const auto& b=world.colliders().at(id).bounds;for(const auto p:{b.min,b.max}){*to++=p.x;*to++=p.y;*to++=p.z;}}
+            return int32_t(ids.size());
         }
-        for(auto level:levels){
-            center.y=level+navDetail::skin;bool blocked=false;std::vector<world::Bounds> floors;
-            for(auto id:ids){const auto& b=world.colliders().at(id).bounds;
-                if(b.min.y<=level+navDetail::skin&&b.max.y>level&&center.x>b.min.x&&center.x<b.max.x&&center.z>b.min.z&&center.z<b.max.z){blocked=true;break;}
-                if(fxAbs(b.max.y-level)<=c.stepHeight)floors.push_back(b);
-            }
-            if(blocked||!navDetail::supported(floors,column))continue;
-            // Step-sized lips may overlap the cell boundary, but ceilings/walls must clear the body.
-            auto body=column;body.min.y=level+c.stepHeight+navDetail::skin;body.max.y=level+c.height+navDetail::skin;
-            if(!world.query(body).empty())continue;
-            if(++spans>c.maxPolygons)return {{},"navmesh: polygon budget exceeded"};
-            columns.levels[size_t(z*nx+x)].push_back(level);
-        }
-    }
+    } asked{world,c.maxCandidatesPerCell,{},std::vector<Real>(size_t(c.maxCandidatesPerCell)*6)};
+    std::vector<int32_t> count(size_t(nx*nz));
+    const auto floors=fledge::botFloors({c.bounds.min.x,c.bounds.min.z,c.bounds.min.y,c.bounds.max.y,c.cellSize,c.radius,c.height,c.stepHeight},int32_t(nx),int32_t(nz),c.maxPolygons,
+        asked.box,asked.near,count,[](void* own,int32_t kind){return static_cast<Asked*>(own)->answer(kind);},&asked);
+    if(count[0]==-1)return {{},"navmesh: candidate budget exceeded in a cell"};
+    if(count[0]==-2)return {{},"navmesh: polygon budget exceeded"};
+    for(size_t i=0,at=0;i<count.size();at+=size_t(count[i]),++i)columns.levels[i].assign(floors.begin()+std::ptrdiff_t(at),floors.begin()+std::ptrdiff_t(at+size_t(count[i])));
     nav::Config core;core.width=int32_t(nx);core.depth=int32_t(nz);core.originX=c.bounds.min.x;core.originZ=c.bounds.min.z;core.cell=c.cellSize;
     std::string error;if(!mesh.core.build(columns,core,&error))return {{},error};
     // Inspection / gameplay view of the merged rectangles; ids are the core rectangle ids.

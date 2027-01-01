@@ -1,0 +1,203 @@
+// Bus stops, bus lines and the roads that doors open to (engine/game/Traffic.cpp, TrafficCity.cpp, TrafficCommute.cpp).
+use real
+use traffic
+use traffic_map as streets
+use traffic_routes as routes
+
+// Beside a road, on the side of who drives `way`: how far along it, and x and y of the kerb.
+struct Halt[T] {
+	along, x, y: T
+	road, way: int
+}
+
+// The road for a place at most `most` cells away, where on it, and which way the cars go that stop on the side of the place; road -1 if
+// there is none.
+fn door[T: real.Real](s: streets.Streets[T], p: real.Flat[T], most: int) -> Halt[T] {
+	let id = streets.road_near(s, p, most, 3)
+	if id<0 { return Halt { along: p.x, x: p.x, y: p.y, road: -1, way: 1 } }
+	let r = streets.road_of(s, id)
+	let at = streets.spot(r, p)
+	let along = real.within(at.x, real.whole(p.x, long(r.low)+1), real.whole(p.x, long(r.high)))
+	return Halt { along, x: p.x, y: p.y, road: id, way: streets.way_beside(s, r, at.y) }
+}
+
+fn _before[T: real.Real](a, b: Halt[T]) -> bool = a.road!=b.road ? a.road<b.road : a.along<b.along
+
+// The stops for places of shelters and signs, x and y of each, and one on both sides of every `each`th road (0 for none), by road and place.
+// Two on one side within three cells are one, or a bus would go from one to the other and never leave.
+fn stops[T: real.Real](s: streets.Streets[T], signs: [T], each: int) -> [Halt[T]] {
+	let found: [Halt[T]] = []
+	for i in 0..len(signs)/2 {
+		let p = real.Flat { x: signs[2*i], y: signs[2*i+1] }
+		let id = streets.road_near(s, p, 3, 5)
+		if id<0 { continue }
+		let r = streets.road_of(s, id)
+		let at = streets.spot(r, p)
+		let along = real.within(at.x, real.whole(p.x, long(r.low)+2), real.whole(p.x, long(r.high)-1))
+		push(found, Halt { along, x: p.x, y: p.y, road: id, way: streets.way_beside(s, r, at.y) })
+	}
+	var id = 0
+	while each>0&&id<len(s.roads)/traffic.ROAD {
+		if streets.lanes_both(s, id)>0&&streets.cells_long(s, id)>=8 {
+			let r = streets.road_of(s, id)
+			let along = real.ratio(s.lane, long(r.low)+long(r.high)+1, 2)
+			let m = streets.middle(s, r)
+			let off = real.part(real.whole(s.lane, long(r.last)-long(r.first)+1), 2)+real.ratio(s.lane, 1, 2)
+			for way in [-1, 1] {
+				let p = streets.place(r, along, streets.across_lane(s, r, way, 0)<m ? m-off : m+off)
+				push(found, Halt { along, x: p.x, y: p.y, road: id, way })
+			}
+		}
+		id += each
+	}
+	let order = range(0, len(found))
+	sort_by(order, (a, b) => _before(found[a], found[b])||a<b&&!_before(found[b], found[a]))
+	let out: [Halt[T]] = []
+	for i in order {
+		let h = found[i]
+		var twin = false
+		var k = len(out)-1
+		while !twin&&k>=0&&out[k].road==h.road {
+			twin = out[k].way==h.way&&real.size(out[k].along-h.along)<real.whole(h.along, 3)
+			k--
+		}
+		if !twin { push(out, h) }
+	}
+	return out
+}
+
+let _SHAPES = [0, 2, 8, 6, 3, 4, 5, -1, 1, 4, 7, -1, 0, 4, 8, -1, 2, 4, 6, -1, 0, 1, 2, -1, 6, 7, 8, -1]
+
+fn _halfway[T: real.Real](s: streets.Streets[T], id: int) -> real.Flat[T] {
+	let r = streets.road_of(s, id)
+	return streets.place(r, real.ratio(s.lane, long(r.low)+long(r.high)+1, 2), streets.middle(s, r))
+}
+
+// The roads that lines go through if nobody laid any: a ring by the corners of the city, its middle row and column, the diagonals, the
+// first and the last row; at most `most`, without the same one again.
+fn _laid[T: real.Real](s: streets.Streets[T], most: int) -> [[int]] {
+	let out: [[int]] = []
+	let ids = filter(range(0, len(s.roads)/traffic.ROAD), id => streets.lanes_both(s, id)>0&&streets.cells_long(s, id)>=5)
+	if len(ids)==0 { return out }
+	let middles = map(ids, id => _halfway(s, id))
+	var x0 = 2147483647
+	var y0 = 2147483647
+	var x1 = -1
+	var y1 = -1
+	for p in middles {
+		x0 = min(x0, streets.cell_x(p))
+		x1 = max(x1, streets.cell_x(p))
+		y0 = min(y0, streets.cell_y(p))
+		y1 = max(y1, streets.cell_y(p))
+	}
+	if x1<0 { return out }
+	let like = s.lane
+	let nearest = array(9, -1)
+	for g in 0..9 {
+		let p = real.Flat {
+			x: real.whole(like, long(x0))+real.whole(like, long(x1)-long(x0))*real.ratio(like, long(g%3), 2)
+			y: real.whole(like, long(y0))+real.whole(like, long(y1)-long(y0))*real.ratio(like, long(g/3), 2)
+		}
+		var best = like
+		for i in 0..len(ids) {
+			let d = real.less(middles[i], p)
+			let far = real.dot(d, d)
+			if nearest[g]<0||far<best {
+				best = far
+				nearest[g] = ids[i]
+			}
+		}
+	}
+	for shape in 0..7 {
+		if len(out)>=most { break }
+		let line: [int] = []
+		for k in 0..4 {
+			let corner = _SHAPES[4*shape+k]
+			if corner<0 { break }
+			if !contains(line, nearest[corner]) { push(line, nearest[corner]) }
+		}
+		if len(line)>=2&&!any(out, o => _same(o, line)) { push(out, line) }
+	}
+	return out
+}
+
+fn _same(a, b: [int]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+
+// The loop that a bus drives by the shortest ways from one road of a line to the next: road, way and the number of the road it goes to, for each.
+fn _loop[T: real.Real](s: streets.Streets[T], line: [int]) -> [int] {
+	let many = len(s.roads)/traffic.ROAD
+	let out: [int] = []
+	let seen = array(2*many*len(line), -1)
+	var road = line[0]
+	var way = 1
+	var next = 1%len(line)
+	for _ in 0..4*many+16 {
+		for _ in 0..len(line) { if line[next]==road { next = (next+1)%len(line) } }
+		let key = 2*(road*len(line)+next)+(way>0 ? 1 : 0)
+		if seen[key]>=0 { return out[3*seen[key]..len(out)] }
+		seen[key] = len(out)/3
+		push(out, road)
+		push(out, way)
+		push(out, next)
+		let end = way>0 ? 1 : 0
+		let j = streets.junction(s, road, end)
+		if j<0 {
+			way = -way
+			continue
+		}
+		let enter = streets.side_at(s, road, end)
+		let exit = routes.toward(s, j, enter, road, line[next])
+		if exit!=enter { road = streets.arm(s, j, exit) }
+		way = streets.leaves(s, j, exit)
+	}
+	return out
+}
+
+// Bus lines: laid through places (`through` has x and y of each, `counts` how many each line has), or as many as `most` if there are none.
+// `at_road` and `at_way` are of the stops, by road. Gives for each line its number, how many roads it goes through and these, how long its loop
+// is and three numbers for each road of it, how many stops it has and these. Lines with fewer than two stops are left out.
+fn lines[T: real.Real](s: streets.Streets[T], through: [T], counts: [int], most: int, at_road, at_way: [int]) -> [int] {
+	let numbers: [int] = []
+	let all_lines: [[int]] = []
+	var from = 0
+	for i in 0..len(counts) {
+		let line: [int] = []
+		for k in from..from+counts[i] {
+			let id = streets.road_near(s, real.Flat { x: through[2*k], y: through[2*k+1] }, 12, 3)
+			if id>=0&&(len(line)==0||line[len(line)-1]!=id) { push(line, id) }
+		}
+		from += counts[i]
+		if len(line)<2 { continue }
+		push(numbers, i)
+		push(all_lines, line)
+	}
+	if len(counts)==0&&most>0 {
+		for line in _laid(s, most) {
+			push(numbers, len(all_lines))
+			push(all_lines, line)
+		}
+	}
+	let first = array(len(s.roads)/traffic.ROAD+1, 0)
+	for r in at_road { first[r+1] += 1 }
+	for i in 1..len(first) { first[i] += first[i-1] }
+	let out: [int] = []
+	for i in 0..len(all_lines) {
+		let loop = _loop(s, all_lines[i])
+		let halts: [int] = []
+		let called = array(len(at_road), false)
+		for k in 0..len(loop)/3 {
+			for h in first[loop[3*k]]..first[loop[3*k]+1] {
+				if at_way[h]!=loop[3*k+1]||called[h] { continue }
+				called[h] = true
+				push(halts, h)
+			}
+		}
+		if len(halts)<2 { continue }
+		push(out, numbers[i])
+		for list in [all_lines[i], loop, halts] {
+			push(out, len(list))
+			for v in list { push(out, v) }
+		}
+	}
+	return out
+}

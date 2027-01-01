@@ -1,0 +1,398 @@
+// BwAIWorld.cpp. Build the battle rows directly from ECS once per think.
+// No writes to the simulation. The route cache belongs to one local bot.
+use battle
+use game/ability_data
+use game/bw_ai_config as config
+use game/bw_ai_state as state
+use game/components as unit
+use game/effects
+use game/game
+use game/game_core as core
+use game/game_data as rules
+use game/game_state
+use game/hypnosis
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/routes as roads
+use game/sides
+use game/vec
+use real
+
+struct World {
+	b:battle.Battle[num.Num]
+	points:[pools.Entity]
+	produced,kills:[int]
+	tower_kills:[num.Num]
+	units:[[vec.V3]]
+	ents:[[pools.Entity]]
+	map_w,map_h:num.Num
+	tick:long
+}
+
+struct Routes {
+	nodes:[pools.Entity]
+	lanes:bool
+	signature:long
+	geo,ranges:[num.Num]
+	cum:[[num.Num]]
+	ways:battle.Ways[num.Num]
+}
+
+fn _ways(n:int) -> battle.Ways[num.Num] = battle.Ways {
+	length:array(n*n,num.of(-1)),open:array(n*n,0),at:array(n*n+1,0),
+	corners:[],cover:array(n*n*n,-1),beside:array(n,-1)
+}
+
+fn routes() -> Routes = Routes {nodes:[],lanes:false,signature:0,geo:[],ranges:[],cum:[],ways:_ways(0)}
+
+fn point_of(w:World,e:pools.Entity) -> int {
+	for i in 0..len(w.points) { if w.points[i]==e { return i } }
+	return -1
+}
+
+fn _length(a,b:vec.V3) -> num.Num = vec.length2(vec.ground(a-b))
+fn _pair(a,b:pools.Entity) -> u64 = u64(min(a.index,b.index))<<32|u64(max(a.index,b.index))
+fn _same(a,b:[pools.Entity]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) { if a[i]!=b[i] { return false } }
+	return true
+}
+
+fn _refresh(g:game.Game,r:rules.Rules,rt:Routes) {
+	let net = game_state.lane_network2(g)
+	let nodes = filter(pools.by_index(g.garrison),e=>pools.has(g.unit,e))
+	let lanes = r.lanes.enabled
+	if len(rt.geo)>0&&rt.lanes==lanes&&len(rt.cum)==len(net.lanes)&&
+		(!lanes||rt.signature==net.lane_signature)&&_same(rt.nodes,nodes) { return }
+	let n = len(nodes)
+	rt.nodes = nodes
+	rt.lanes = lanes
+	rt.signature = net.lane_signature
+	rt.ways = _ways(n)
+	rt.geo = array(n*n,num.of(-1))
+	rt.ranges = array(n,num.zero())
+	rt.cum = []
+	let first:{u64:int} = {}
+	for i in 0..len(net.lanes) {
+		let lane = net.lanes[i]
+		let cum = array(len(lane.points),num.zero())
+		for k in 1..len(cum) { cum[k] = cum[k-1]+_length(lane.points[k-1],lane.points[k]) }
+		push(rt.cum,cum)
+		if !lanes { continue }
+		let key = _pair(lane.a,lane.b)
+		if !has(first,key)||abs(lane.offset)<abs(net.lanes[first[key]].offset) { first[key] = i }
+	}
+	let defs = roads.routes_data2(g).defs
+	let index = core.state(g).routes.lane_route
+	for i in 0..n {
+		for k in i+1..n {
+			let a = nodes[i]
+			let b = nodes[k]
+			var line:[vec.V3] = []
+			var cost = num.of(-1)
+			if lanes {
+				let at = get(first,_pair(a,b),-1)
+				if at<0 { continue }
+				let lane = net.lanes[at]
+				if !(lane.a==a&&lane.b==b||lane.a==b&&lane.b==a) { continue }
+				line = lane.points
+				if at<len(index)&&index[at]>=0&&index[at]<len(defs) {
+					cost = outside.routes_data_route_ai_length(defs[index[at]])
+				}
+			} else { line = [pools.get(g.transform,a).pos,pools.get(g.transform,b).pos] }
+			var length = num.zero()
+			for q in 1..len(line) { length += _length(line[q-1],line[q]) }
+			for at in [i*n+k,k*n+i] {
+				rt.geo[at] = length
+				rt.ways.length[at] = cost<num.zero() ? length : cost
+			}
+			for p in line { push(rt.ways.corners,real.Flat {x:p.x,y:p.z}) }
+			rt.ways.at[i*n+k+1] = len(line)
+		}
+	}
+	for i in 0..n*n { rt.ways.at[i+1] += rt.ways.at[i] }
+}
+
+fn _side() -> battle.BwSide[num.Num] = battle.BwSide {
+	damage:num.one(),speed:num.one(),morale:num.zero(),alive:0,neutral:1,team:0,units:0,room:0,smithies:0,morale_level:0,unit:0
+}
+
+fn _extend(b:battle.Battle[num.Num],owner:int) {
+	while len(b.sides)<=owner { push(b.sides,_side()) }
+}
+
+fn _players(g:game.Game,b:battle.Battle[num.Num],soldier:int) {
+	_extend(b,b.slots-1)
+	for i in 1..b.slots {
+		let p = sides.of(g,g.player_info,i)
+		b.sides[i].alive = p.alive ? 1 : 0
+		b.sides[i].neutral = 0
+		b.sides[i].team = p.team
+		b.sides[i].unit = soldier
+	}
+	for i in 0..b.slots {
+		for k in 0..i+1 {
+			if i==k||k!=0&&i!=rules.HOSTILE_NEUTRAL&&b.sides[i].team==b.sides[k].team {
+				b.allied[i*b.slots+k] = 1
+				b.allied[k*b.slots+i] = 1
+			}
+		}
+	}
+}
+
+fn _screen(g:game.Game,s:state.State,e:pools.Entity,on:bool) -> num.Num {
+	for i in 0..len(s.screen_since) {
+		if s.screen_since[i].point!=e { continue }
+		if !on { remove(s.screen_since,i); return num.zero() }
+		return num.part(num.of((g.tick-s.screen_since[i].since)&4294967295),g.tick_rate)
+	}
+	if !on { return num.zero() }
+	let since = roads.routes_data2(g).screen.enabled ? g.tick : long(0)
+	push(s.screen_since,state.Screen {point:e,since})
+	return num.part(num.of(g.tick-since),g.tick_rate)
+}
+
+fn _plan(g:game.Game,r:rules.Rules,c:config.Config,e:pools.Entity,id,role:int) -> battle.BwPlan {
+	let t = r.types[id]
+	var upgrading = false
+	if let prod = pools.find(g.production,e) { upgrading = any(prod.queue,item=>item.upgrade) }
+	var dom = (t.tags&c.domination_tags)!=0
+	var hill = (t.tags&c.koth_tags)!=0
+	for p in core.state(g).modes.points {
+		if p.e==e { dom = dom||p.kind==1; hill = hill||p.kind==2 }
+	}
+	var next = -1
+	var cost = 0
+	let to = array(4,-1)
+	let costs = array(4,0)
+	for up in t.upgrades {
+		let other = r.types[up]
+		let kind = config.role_of(r,c,up)
+		if role==kind&&other.level==t.level+1 {
+			next = up
+			cost = other.upgrade_garrison
+		} else if role!=kind&&(to[kind]<0||other.level<r.types[to[kind]].level) {
+			to[kind] = up
+			costs[kind] = other.upgrade_garrison
+		}
+	}
+	return battle.BwPlan {
+		upgrading:upgrading ? 1 : 0,dominates:dom ? 1 : 0,hill:hill ? 1 : 0,next_level:next,
+		to_house:to[1],to_tower:to[2],to_smithy:to[3],upgrade_cost:cost,
+		house_cost:costs[1],tower_cost:costs[2],smithy_cost:costs[3],smithies:to[3]>=0 ? r.types[to[3]].player_mods_max : 0
+	}
+}
+
+fn _point(g:game.Game,r:rules.Rules,c:config.Config,s:state.State,w:World,rt:Routes,i,soldier:int) {
+	let b = w.b
+	let e = w.points[i]
+	let id = int(pools.get(g.unit,e).type_)
+	let owner = int(pools.get(g.owner,e).player)
+	let t = r.types[id]
+	let gar = pools.get(g.garrison,e)
+	let pos = pools.get(g.transform,e).pos
+	let on = roads.on_screen(g,pos)
+	let role = config.role_of(r,c,id)
+	let room = r.advanced_effects ? int(num.floored(core.stat(g,e,rules.Stat.GarrisonCap))) : t.garrison_max
+	let defense = t.garrison_defense*((r.advanced_effects||r.originals) ? core.stat(g,e,rules.Stat.Defense) : num.one())
+	var next = defense
+	if r.originals&&owner!=0 {
+		let now = hypnosis.type_stat_with_morale(g,owner,id,rules.Stat.Defense,0)
+		if now>num.zero() { next = defense*hypnosis.type_stat_with_morale(g,owner,id,rules.Stat.Defense,1)/now }
+	}
+	var production = num.zero()
+	if owner!=0&&t.spawn_interval>num.zero() {
+		production = (r.advanced_effects ? core.stat(g,e,rules.Stat.ProductionSpeed) : num.one())/t.spawn_interval
+	}
+	push(b.spots,battle.BwSpot {defense,next_defense:next,production,screen_time:_screen(g,s,e,on),kind:id,owner,role,
+		level:t.level,units:gar.count_,room,leaving:gar.pending_out,on_screen:on ? 1 : 0})
+	push(b.plans,_plan(g,r,c,e,id,role))
+	if let stats = pools.find(g.mode_point_stats,e) {
+		push(w.produced,unchecked(int(stats.produced)))
+		push(w.kills,unchecked(int(stats.kills)))
+	} else { push(w.produced,0); push(w.kills,0) }
+	let gun = battle.BwGun {x:pos.x,height:pos.y,z:pos.z,range:num.zero(),cooldown:num.one(),shoots:0,spare:0}
+	var kills = num.one()
+	if len(t.weapons)>0 {
+		let weapon = t.weapons[0]
+		gun.shoots = 1
+		gun.range = weapon.range_+core.stat(g,e,rules.Stat.Range)
+		let speed = core.stat(g,e,rules.Stat.AttackSpeed)
+		gun.cooldown = speed>num.zero() ? weapon.cooldown/speed : weapon.cooldown
+		if gun.cooldown<=num.zero() { gun.cooldown = num.ratio(1,10) }
+		let floor_ = num.ratio(1,100)
+		let hp = soldier==rules.NO_TYPE ? num.one() : num.most(r.types[soldier].max_hp,floor_)
+		kills = num.most(floor_,weapon.damage*core.stat(g,e,rules.Stat.Damage)/hp)
+	}
+	push(b.guns,gun)
+	push(w.tower_kills,kills)
+	if rt.ranges[i]!=gun.range {
+		rt.ranges[i] = gun.range
+		rt.ways.beside[i] = -1
+		var at = i
+		while at<len(rt.ways.cover) { rt.ways.cover[at] = -1; at += len(rt.nodes) }
+	}
+	if owner!=0 {
+		_extend(b,owner)
+		b.sides[owner].units += gar.count_+gar.pending_out
+		b.sides[owner].room += room
+		let current = b.sides[owner].unit
+		if t.spawn_unit!=rules.NO_TYPE&&(current==soldier||current==rules.NO_TYPE) { b.sides[owner].unit = t.spawn_unit }
+	}
+}
+
+fn _stats(g:game.Game,r:rules.Rules,b:battle.Battle[num.Num]) {
+	for i in 1..b.slots {
+		let id = b.sides[i].unit
+		if id==rules.NO_TYPE { continue }
+		if r.originals { b.sides[i].damage = hypnosis.type_stat_with_morale(g,i,id,rules.Stat.Damage,0) }
+		let speed = hypnosis.type_stat_with_morale(g,i,id,rules.Stat.Speed,0)
+		if speed>num.zero() { b.sides[i].speed = speed }
+		let economy = sides.of(g,g.player_economy,i)
+		for src in r.player_mod_types {
+			let cap = r.types[src].player_mods_max
+			let n = src<len(economy.type_count) ? economy.type_count[src] : 0
+			b.sides[i].smithies += cap>0 ? min(n,cap) : n
+		}
+		for k in r.per_unit_resources {
+			let value = economy.stock[k]
+			b.sides[i].morale += value
+			b.sides[i].morale_level += int(num.floored(num.most(num.zero(),value)))
+		}
+	}
+}
+
+// A tagged march follows its group id. Untagged units of one owner and
+// destination share a key beyond the uint32 group space.
+fn _key(owner,to:int) -> u64 = u64(1)<<40|u64(owner)<<16|u64(to)
+
+fn _group(w:World,by:{u64:int},key:u64,id:long,owner,from,to:int,d:num.Num) -> int {
+	if has(by,key) { return by[key] }
+	let i = len(w.b.marches)
+	by[key] = i
+	_extend(w.b,owner)
+	push(w.b.marches,battle.BwMarch {nearest:d,farthest:d,length:num.zero(),id:unchecked(int(id)),
+		owner,from,to,outside:0,inside:0,fake:0,spare:0})
+	push(w.units,[])
+	push(w.ents,[])
+	return i
+}
+
+fn _groups(g:game.Game,r:rules.Rules,w:World,rt:Routes) {
+	let b = w.b
+	let by:{u64:int} = {}
+	for row in 0..len(g.unit.owner) {
+		let e = g.unit.owner[row]
+		let orders = pools.row(g.orders,e)
+		if orders<0 { continue }
+		let q = pools.at(g.orders,orders).queue
+		if len(q)==0||q[0].type_!=unit.OrderType.Enter { continue }
+		let side = pools.row(g.owner,e)
+		let transform = pools.row(g.transform,e)
+		if side<0||transform<0 { continue }
+		let u = pools.at(g.unit,row)
+		if u.hp<=num.zero()||!r.types[u.type_].enters_garrison { continue }
+		let to = point_of(w,q[0].target_)
+		if to<0 { continue }
+		let owner = int(pools.at(g.owner,side).player)
+		var key = _key(owner,to)
+		var id:long = 0
+		var from = -1
+		if let tag = pools.find(g.group_tag,e) {
+			id = long(tag.id)
+			key = u64(id)
+			from = point_of(w,tag.from)
+		}
+		let i = _group(w,by,key,id,owner,from,to,num.zero())
+		if r.advanced_effects&&pools.has(g.statuses,e)&&(effects.status_flags(g,e)&ability_data.ST_FAKE)!=0 { b.marches[i].fake = 1 }
+		let pos = pools.at(g.transform,transform).pos
+		var d = _length(pos,pools.get(g.transform,w.points[to]).pos)
+		if let walker = pools.find(g.lane_walker,e) {
+			if walker.lane>=0&&walker.lane<len(rt.cum) {
+				let cum = rt.cum[walker.lane]
+				if len(cum)>0 {
+					let k = min(int(walker.pos),len(cum)-1)
+					d = walker.reverse_ ? cum[k] : cum[len(cum)-1]-cum[k]
+				}
+			}
+		}
+		if b.marches[i].outside==0||d<b.marches[i].nearest { b.marches[i].nearest = d }
+		if b.marches[i].outside==0||d>b.marches[i].farthest { b.marches[i].farthest = d }
+		b.marches[i].outside++
+		push(w.units[i],pos)
+		push(w.ents[i],e)
+		if owner!=0 { b.sides[owner].units++ }
+	}
+	for sg in core.state(g).routes.groups {
+		let from = point_of(w,sg.from)
+		let to = point_of(w,sg.to)
+		if from<0||to<0 { continue }
+		let i = _group(w,by,u64(sg.id),sg.id,sg.owner,from,to,num.zero())
+		b.marches[i].inside += max(0,sg.need-sg.spawned)
+		if b.marches[i].from<0 { b.marches[i].from = from }
+	}
+	for k in 0..len(w.points) {
+		let e = w.points[k]
+		let gar = pools.get(g.garrison,e)
+		if gar.pending_out<=0 { continue }
+		let to = point_of(w,gar.pending_target)
+		if to<0 { continue }
+		let owner = b.spots[k].owner
+		let key = gar.pending_group!=0 ? u64(gar.pending_group) : _key(owner,to)
+		let d = _length(pools.get(g.transform,e).pos,pools.get(g.transform,w.points[to]).pos)
+		let i = _group(w,by,key,long(gar.pending_group),owner,k,to,d)
+		b.marches[i].inside += gar.pending_out
+		if b.marches[i].from<0 { b.marches[i].from = k }
+	}
+	for i in 0..len(b.marches) {
+		let m = b.marches[i]
+		let distance = m.from<0 ? num.of(-1) : rt.geo[m.from*len(rt.nodes)+m.to]
+		b.marches[i].length = distance<num.zero() ? m.farthest : distance
+		if m.outside==0 {
+			b.marches[i].nearest = b.marches[i].length
+			b.marches[i].farthest = b.marches[i].length
+		}
+		if m.inside>0 {
+			let lines = r.routes.lines
+			b.marches[i].farthest += b.rows ? num.times(b.row_distance,(m.inside+lines-1)/max(1,lines)) : b.sides[m.owner].speed*num.of(m.inside)/b.release
+		}
+	}
+}
+
+fn build(g:game.Game,c:config.Config,ai:state.State,rt:Routes) -> World {
+	let r = pairs.the(g.core.rules)
+	_refresh(g,r,rt)
+	let n = len(rt.nodes)
+	let grid = core.state(g).grid
+	let slots = sides.slots(g)
+	let b:battle.Battle[num.Num] = battle.Battle {
+		spots:[],plans:[],guns:[],sides:[],marches:[],ways:rt.ways,allied:array(slots*slots,0),slots,me:ai.player,
+		time:num.part(num.of(g.tick),g.tick_rate),row_distance:r.routes.groups ? r.routes.row_spacing : num.of(70)/c.px_per_cell,
+		release:num.of(2*g.tick_rate),rows:r.routes.groups
+	}
+	let w = World {b,points:rt.nodes,produced:[],kills:[],tower_kills:[],units:[],ents:[],
+		map_w:num.of(max(1,grid.w)),map_h:num.of(max(1,grid.h)),tick:g.tick}
+	var soldier = rules.NO_TYPE
+	for i in 0..len(r.types) { if r.types[i].enters_garrison { soldier = i; break } }
+	_players(g,b,soldier)
+	for i in 0..n { _point(g,r,c,ai,w,rt,i,soldier) }
+	for order in ai.pending {
+		if order.until<g.tick { continue }
+		let i = point_of(w,order.e)
+		if i<0 { continue }
+		b.spots[i].units = max(0,b.spots[i].units-order.units)
+		if order.upgrade { b.plans[i].upgrading = 1 }
+	}
+	_stats(g,r,b)
+	_groups(g,r,w,rt)
+	let unrestricted = roads.all_sends_open(g)
+	for i in 0..n {
+		for k in 0..n {
+			let at = i*n+k
+			b.ways.open[at] = i!=k&&b.ways.length[at]>=num.zero()&&(unrestricted||roads.can_send(g,w.points[i],w.points[k])) ? 1 : 0
+		}
+	}
+	return w
+}

@@ -1,0 +1,105 @@
+// The player of the demo: what they shoot at, one after the other, and how they turn to it
+use math
+use tower
+
+value struct WreckPlayer { x, y, z, yaw, pitch, kick: f32 }
+
+// Metres. Where the car stands and its size against the usual one
+value struct WreckCar { x, z, length, height, width: f64 }
+
+let _SPOTS: [f32] = [0.8, 1.9, -0.6, -1.9, 3.6, 5.0]
+
+fn _put(out: [f32], x, y, z: f32) {
+	push(out, x)
+	push(out, y)
+	push(out, z)
+}
+
+fn _car(out: [f32], c: WreckCar) {
+	let z = f32(c.z+0.9*c.width)
+	_put(out, f32(c.x+0.2*c.length), f32(1.15*c.height), z)
+	_put(out, f32(c.x-1.4*c.length), f32(0.7*c.height), z)
+	_put(out, f32(c.x+0.1*c.length), f32(1.25*c.height), z)
+}
+
+// The car, then six rounds along the front of the ground floor
+fn wall(t: tower.WreckTower, c: WreckCar) -> [f32] {
+	let out: [f32] = []
+	_car(out, c)
+	let z: f32 = f32(t.z+t.depth/2.0)+0.3
+	let wide = f32(t.width/12.0)
+	for round in 0..6 {
+		for spot in _SPOTS {
+			let x: f32 = spot
+			let along: f32 = f32(t.x)+(x+f32((round*37)%7)*0.1-0.3)*wide
+			_put(out, along, 1.0+f32((round*3+int(x*10.0))%4)*0.45, z)
+		}
+	}
+	return out
+}
+
+// The car, then the front columns from left to right, `burst` shots at each. `chosen`: only these of them, none for all
+fn columns(t: tower.WreckTower, c: WreckCar, posts: [f64], burst: int, chosen: [int], choose: bool) -> [f32] {
+	let out: [f32] = []
+	_car(out, c)
+	let front = f32(t.z+t.depth/2.0)
+	var xs: [f32] = []
+	for i in 0..len(posts)/tower.POST {
+		let p = i*tower.POST
+		if posts[p+4]!=0.0&&posts[p+3]>f64(front)-0.5 { push(xs, f32((posts[p]+posts[p+2])/2.0)) }
+	}
+	sort(xs)
+	if choose {
+		let few: [f32] = []
+		for i in chosen {
+			if i>=0&&i<len(xs) { push(few, xs[i]) }
+		}
+		xs = few
+	}
+	for x in xs {
+		for k in 0..burst { _put(out, x, 0.8+f32((k*5)%4)*0.35, front+0.3) }
+	}
+	return out
+}
+
+fn _towards(p: WreckPlayer, x, y, z: f32) -> vec2 {
+	let dx: f32 = x-p.x
+	let dy: f32 = y-p.y
+	let dz: f32 = z-p.z
+	let yaw: f32 = math.atan2(-dx, -dz)
+	let pitch: f32 = math.atan2(dy, sqrt(dx*dx+dz*dz))
+	return vec2(yaw, pitch)
+}
+
+fn start(t: tower.WreckTower) -> WreckPlayer {
+	let front = f32(t.z+t.depth/2.0)
+	let x = f32(t.x)
+	var p = WreckPlayer { x: x-2.5, y: 1.7, z: front+16.5, yaw: 0.0, pitch: 0.0, kick: 0.0 }
+	let to = _towards(p, x, 9.0, front-0.5)
+	p.yaw = to.x
+	p.pitch = to.y
+	return p
+}
+
+// A tick towards the next target, three numbers of `targets` from `at` on. When all are shot at and `falling` ticks have gone since the building
+// came down (-1 when it stands), the player looks at the heap and steps back.
+fn turn(p0: WreckPlayer, t: tower.WreckTower, targets: [f32], at, falling: int, wanted: [f32]) -> WreckPlayer {
+	var p = p0
+	let firing = 3*at<len(targets)
+	if firing {
+		let to = _towards(p, targets[3*at], targets[3*at+1], targets[3*at+2])
+		wanted[0] = to.x
+		wanted[1] = to.y
+	} else if falling>=0 {
+		let high: f32 = 10.0-f32(falling)*0.05
+		let to = _towards(p, f32(t.x)+f32(t.width/12.0), max(2.5, high), f32(t.z+t.depth/2.0)-4.5)
+		wanted[0] = to.x
+		wanted[1] = to.y
+	}
+	let follow: f32 = firing ? 0.45 : 0.06
+	p.yaw += (wanted[0]-p.yaw)*follow
+	p.pitch += (wanted[1]-p.pitch)*follow
+	if !firing { p.z += 0.02 }
+	p.kick *= 0.7
+	return p
+}

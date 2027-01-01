@@ -1,0 +1,493 @@
+// The ambient shade of the picture: points that ask for it, rays from them, what their answers sum up to, the frames before, and the shade
+// put into the light (engine/render/LumaWeaveHybridAo*). Rays go through the tree in ao_trace.fdg or through the ray tracing of the device.
+use ao_scene as scene
+
+struct Point {
+	place: vec4 // w: how far its rays go, 0 if there is nothing to ask for
+	normal: vec4 // w: how far from the surface they begin
+	settings: vec4 // x: where on a ray hits begin to count
+}
+
+// seen: share of light, share of rays that are known, lowest and highest share. bent: where most light comes from, share of rays known.
+struct Shade { seen, bent: vec4 }
+
+struct Past {
+	shade: Shade
+	place: vec4 // w: frames that are in it, 0 if there is nothing
+	normal: vec4 // w: 1 if there is something
+	who: uvec4 // the thing, its surface and its generation
+}
+
+// Where a point was in the frame before. w of both: 1 if that is known.
+struct Moved {
+	place, normal: vec4
+	who: uvec4
+}
+
+value struct Surface {
+	right: bool
+	place, normal: vec3
+}
+
+fn unit_like(l: float) -> bool { return l>0.99&&l<1.01 }
+
+// A direction folded into a square.
+fn unfolded(s: vec2) -> vec3 {
+	let z = 1.0-abs(s.x)-abs(s.y)
+	if z>=0.0 { return normalize(vec3(s, z)) }
+	return normalize(vec3((1.0-abs(s.y))*select(-1.0, 1.0, s.x>=0.0), (1.0-abs(s.x))*select(-1.0, 1.0, s.y>=0.0), z))
+}
+
+// `surface`: direction in a square, roughness (0 for the sky). flags.x: 1 if y goes the other way; flags.y: 1 if depth goes from 0.
+fn surface_at(p, size_: uvec2, depth: float, surface: vec4, inverse: mat4, flags: uvec4, empty: float) -> Surface {
+	let none = Surface { right: false, place: vec3(0.0), normal: vec3(0.0) }
+	if !(depth>=0.0&&depth<=1.0&&abs(depth-empty)>0.0000001&&surface.z>=0.02&&surface.z<=1.0&&abs(surface.x)<=1.0&&abs(surface.y)<=1.0) { return none }
+	var xy = (vec2(p)+vec2(0.5))/vec2(size_)*2.0-vec2(1.0)
+	if flags.x==1 { xy.y = -xy.y }
+	let q = inverse*vec4(xy, select(depth*2.0-1.0, depth, flags.y==1), 1.0)
+	if !(abs(q.w)>0.00000001) { return none }
+	let place = q.xyz/q.w
+	if !scene.within(place, 1000000.0) { return none }
+	return Surface { right: true, place: place, normal: unfolded(surface.xy) }
+}
+
+// Whether p is in the region that has geometry: {least x, least z, most x, most z}, {least y, most y}.
+fn in_region(p: vec3, bounds, heights: vec4, on, high: bool) -> bool {
+	if !on { return true }
+	if !(p.x>bounds.x&&p.z>bounds.y&&p.x<bounds.z&&p.z<bounds.w) { return false }
+	return !high||p.y>heights.x&&p.y<heights.y
+}
+
+// The pixel of the full picture under the middle of a pixel of a smaller one.
+fn full_pixel(p, small, full: uvec2) -> uvec2 { return min(uvec2((vec2(p)+vec2(0.5))/vec2(small)*vec2(full)), full-uvec2(1)) }
+
+struct Ask {
+	inverse: mat4 // of the view and the projection
+	size: uvec4 // of the shade, then of the picture
+	settings: vec4 // how far, distance from the surface, where hits begin, depth of the sky
+	flags: uvec4 // as in surface_at; region, region with heights
+	bounds, heights: vec4
+}
+
+@compute(64)
+fn ask(@builtin(global_invocation_id) id: uvec3, depth, surface: texture2d, results: [Point], params: Ask) {
+	let i = id.x
+	if i>=params.size.x*params.size.y { return }
+	let p = full_pixel(uvec2(i%params.size.x, i/params.size.x), params.size.xy, params.size.zw)
+	let s = surface_at(p, params.size.zw, load(depth, ivec2(p)).x, load(surface, ivec2(p)), params.inverse, params.flags, params.settings.w)
+	if !s.right||!in_region(s.place, params.bounds, params.heights, params.flags.z!=0, params.flags.w!=0) {
+		results[i] = Point { place: vec4(0.0), normal: vec4(0.0), settings: vec4(0.0) }
+		return
+	}
+	results[i] = Point { place: vec4(s.place, params.settings.x), normal: vec4(s.normal, params.settings.y), settings: vec4(params.settings.z, 0.0, 0.0, 0.0) }
+}
+
+struct Counts { count: uvec4 }
+
+fn spread_bits(point, frame: u32) -> u32 {
+	var h = point^(frame*u32(2654435769))
+	h = (h^(h>>16))*2146121005
+	h = (h^(h>>15))*u32(2221713035)
+	return h^(h>>16)
+}
+
+// As many rays for each point, more of them along its normal; their turn changes with the frame. count: rays, rays of a point, frame.
+// A point that is not right gives rays that are not right.
+@compute(64)
+fn spread(@builtin(global_invocation_id) id: uvec3, points: [Point], rays: [scene.Ray], ranges: [uvec4], params: Counts) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let each = params.count.y
+	let at = i/each
+	let j = i%each
+	let s = points[at]
+	let long = length(s.normal.xyz)
+	var ray = scene.Ray { from: vec4(0.0), way: vec4(0.0) }
+	if long>0.0&&scene.finite(long)&&s.place.w>0.0&&s.place.w<=1000000.0&&s.normal.w>=0.0&&s.normal.w<s.place.w&&s.settings.x>0.0&&s.settings.x<s.place.w&&scene.within(s.place.xyz, 1000000.0) {
+		let n = s.normal.xyz/long
+		let t = normalize(cross(select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), abs(n.z)<0.999), n))
+		let b = cross(n, t)
+		let u = (float(j)+0.5)/float(each)
+		let turn = 6.28318530718*(float(spread_bits(at, params.count.z)>>8)/16777216.0+float(j)*0.61803398875)
+		let r = sqrt(u)
+		ray = scene.Ray { from: vec4(s.place.xyz+n*s.normal.w, s.place.w), way: vec4(t*(r*cos(turn))+b*(r*sin(turn))+n*sqrt(1.0-u), s.settings.x) }
+	}
+	rays[i] = ray
+	if j==0 { ranges[at] = uvec4(i, each, 0, 0) }
+}
+
+// What the rays of a point say. count: points, rays, most rays of a point, 1 if the answers are shares of light. An unknown ray is not one
+// that hits nothing: it makes the lowest and highest share go apart.
+@compute(64)
+fn sums(@builtin(global_invocation_id) id: uvec3, answers: [scene.Evidence], rays: [scene.Ray], ranges: [uvec4], results: [Shade], params: Counts) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let r = ranges[i]
+	var seen = vec4(1.0, 0.0, 0.0, 1.0)
+	var bent = vec4(0.0)
+	if r.y>0&&r.y<=params.count.z&&r.x<=params.count.y&&r.y<=params.count.y-r.x {
+		var sum = vec3(0.0)
+		var known = u32(0)
+		var way = vec3(0.0)
+		for k in r.x..r.x+r.y {
+			let e = answers[k]
+			let ray = rays[k]
+			let long = length(ray.way.xyz)
+			let far = ray.from.w
+			if e.validity.x!=1||e.validity.w!=0||!(long>0.0&&scene.finite(long)&&far>0.0&&far<=1000000.0) { continue }
+			var share = vec3(1.0)
+			if params.count.w==1 {
+				let d = e.distance
+				if e.validity.y!=2||e.validity.z!=1||!(d.y>=0.0&&d.y<=d.x&&d.x<=d.z&&d.z<=1.0&&d.w>=0.0&&d.w<=1.0) { continue }
+				share = d.xyz
+			} else {
+				if params.count.w!=0||e.validity.y>1 { continue }
+				if e.validity.y==1 {
+					if e.validity.z!=1||!(e.distance.x>=0.0&&e.distance.x<=far) { continue }
+					let t = e.distance.x/far
+					share = vec3(t*t*(3.0-2.0*t))
+				}
+			}
+			known += 1
+			sum += share
+			way += ray.way.xyz*(share.x/long)
+		}
+		let part = 1.0/float(r.y)
+		seen = vec4(1.0, float(known)*part, sum.y*part, (sum.z+float(r.y-known))*part)
+		if known>0 { seen.x = sum.x/float(known) }
+		let long = length(way)
+		if long>0.000001 { bent = vec4(way/long, float(known)*part) }
+	}
+	results[i] = Shade { seen: seen, bent: bent }
+}
+
+struct Resolved {
+	light: vec4
+	validity: uvec4 // known, 1 if something is in the way, not used, two answers that do not agree
+}
+
+// The same without distances: how many rays of a point hit nothing. count: points, rays, most rays of a point.
+@compute(64)
+fn shares(@builtin(global_invocation_id) id: uvec3, answers: [Resolved], ranges: [uvec4], results: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let r = ranges[i]
+	var seen = vec4(1.0, 0.0, 0.0, 1.0)
+	if r.y>0&&r.y<=params.count.z&&r.x<=params.count.y&&r.y<=params.count.y-r.x {
+		var free = u32(0)
+		var known = u32(0)
+		for k in r.x..r.x+r.y {
+			let v = answers[k].validity
+			if v.x!=1||v.w!=0||v.y>1 { continue }
+			known += 1
+			if v.y==0 { free += 1 }
+		}
+		let part = 1.0/float(r.y)
+		seen = vec4(1.0, float(known)*part, float(free)*part, float(free+r.y-known)*part)
+		if known>0 { seen.x = float(free)/float(known) }
+	}
+	results[i] = seen
+}
+
+struct Thing {
+	before: mat4 // from now to the frame before
+	who: uvec4
+	flags: uvec4 // 1 if it was there, 1 if its shape changes
+}
+
+struct Motion {
+	size: uvec4 // of the shade, then of the picture
+	counts: uvec4 // things, 1 if the picture has places of shapes that change
+}
+
+// tags: number of the thing in the picture, or where a shape that changes was and its normal in 12 bits.
+@compute(64)
+fn moved(@builtin(global_invocation_id) id: uvec3, tags: texture2d, points: [Point], things: [Thing], results: [Moved], params: Motion) {
+	let i = id.x
+	if i>=params.size.x*params.size.y { return }
+	let p = full_pixel(uvec2(i%params.size.x, i/params.size.x), params.size.xy, params.size.zw)
+	let tag = load(tags, ivec2(p))
+	let own = points[i]
+	var out = Moved { place: vec4(0.0), normal: vec4(0.0), who: uvec4(0) }
+	var row = u32(0)
+	var folded = u32(0)
+	if params.counts.y==1 {
+		let code = abs(tag.w)
+		if code>=1.0&&code<=16777215.0&&code==floor(code) {
+			row = u32(code)%4096
+			folded = u32(code)/4096
+		}
+	} else {
+		if tag.z==1.0&&tag.x>=0.0&&tag.x<=1023.0&&tag.y>=0.0&&tag.y<=1023.0&&tag.x==floor(tag.x)&&tag.y==floor(tag.y) { row = u32(tag.x)+1024*u32(tag.y) }
+	}
+	if own.place.w>0.0&&row>0&&row<=params.counts.x {
+		let thing = things[row-1]
+		out.who = thing.who
+		if thing.flags.x==1&&thing.flags.y==1&&params.counts.y==1&&tag.w>0.0&&scene.within(tag.xyz, 1000000.0) {
+			out.place = vec4(tag.xyz, 1.0)
+			out.normal = vec4(unfolded(vec2(float(folded%64), float(folded/64))*(2.0/63.0)-vec2(1.0)), 1.0)
+		}
+		if thing.flags.x==1&&thing.flags.y==0 {
+			let q = thing.before*vec4(own.place.xyz, 1.0)
+			let n = (thing.before*vec4(own.normal.xyz, 0.0)).xyz
+			let long = length(n)
+			if abs(q.w-1.0)<0.001&&scene.within(q.xyz, 1000000.0)&&unit_like(long) {
+				out.place = vec4(q.xyz, 1.0)
+				out.normal = vec4(n/long, 1.0)
+			}
+		}
+	}
+	results[i] = out
+}
+
+struct Poses {
+	counts: uvec4 // things, nodes that the buffer has, where the four boxes go
+	origin: vec4 // of the tree; w: how much larger the boxes are made
+	leaves: [uvec4; 32]
+}
+
+fn past_box(low, high: vec4) -> Past { return Past { shade: Shade { seen: vec4(0.0), bent: vec4(0.0) }, place: low, normal: high, who: uvec4(0) } }
+
+// Up to 128 boxes of things that change, put together to four after the pixels of the past. w: 1, 0 for none, below zero if a box is wrong;
+// then nothing of the past is used.
+@compute(64)
+fn pose_boxes(@builtin(global_invocation_id) id: uvec3, nodes: [scene.Node], past: [Past], params: Poses) {
+	if id.x!=0 { return }
+	let to = params.counts.z
+	for k in 0..4 { past[to+u32(k)] = past_box(vec4(0.0, 0.0, 0.0, -1.0), vec4(0.0)) }
+	if params.counts.x>128 { return }
+	var least = vec3(1000000.0)
+	var most = vec3(-1000000.0)
+	for j in 0..params.counts.x {
+		let at = params.leaves[j/4][j%4]
+		if at>=params.counts.y { return }
+		let b = nodes[at]
+		if !scene.is_copy(b)||b.links.z>=params.counts.y||!scene.in_order(b)||!scene.within(b.low.xyz, 1000000.0)||!scene.within(b.high.xyz, 1000000.0) { return }
+		let middle = b.low.xyz*0.5+b.high.xyz*0.5
+		least = min(least, middle)
+		most = max(most, middle)
+	}
+	// Along the longest side of their middles; up to four stay as they are.
+	let span = most-least
+	var axis = 0
+	if span.y>span.x { axis = 1 }
+	if span.z>span[axis] { axis = 2 }
+	var lows = array(4, vec3(1000000.0))
+	var highs = array(4, vec3(-1000000.0))
+	var used = array(4, u32(0))
+	for j in 0..params.counts.x {
+		let b = nodes[params.leaves[j/4][j%4]]
+		var k = 0
+		if params.counts.x<=4 { k = int(j) } else {
+			if span[axis]>0.0 {
+				let t = clamp((b.low[axis]*0.5+b.high[axis]*0.5-least[axis])/span[axis], 0.0, 1.0)
+				k = min(int(t*4.0), 3)
+			}
+		}
+		lows[k] = min(lows[k], b.low.xyz)
+		highs[k] = max(highs[k], b.high.xyz)
+		used[k] = 1
+	}
+	for k in 0..4 {
+		var box = past_box(vec4(0.0), vec4(0.0))
+		if used[k]==1 {
+			let low = lows[k]+params.origin.xyz-vec3(params.origin.w)
+			let high = highs[k]+params.origin.xyz+vec3(params.origin.w)
+			if !(low.x<=high.x&&low.y<=high.y&&low.z<=high.z&&scene.within(low, 2000000.0)&&scene.within(high, 2000000.0)) { return }
+			box = past_box(vec4(low, 1.0), vec4(high, 1.0))
+		}
+		past[to+u32(k)] = box
+	}
+}
+
+struct Steady {
+	before: mat4 // view and projection of the frame before
+	size: uvec4 // w: 1 if y goes the other way; z: 1 if there is a past
+	settings: vec4 // how far a point may be, how much normals may differ, share of the past, least share of known rays
+	control: uvec4 // most frames, 1 if depth goes from 0, 1 if things move, boxes of changes
+	lows, highs: [vec4; 8]
+	poses: uvec4 // 1 if the four boxes are there
+}
+
+fn good_shade(a: vec4, least: float) -> bool { return a.x>=0.0&&a.x<=1.0&&a.y>=least&&a.y<=1.0&&a.z>=0.0&&a.z<=a.w&&a.w<=1.0 }
+
+fn good_point(r: Point) -> bool { return r.place.w>0.0&&r.place.w<=1000000.0&&unit_like(length(r.normal.xyz))&&scene.within(r.place.xyz, 1000000.0) }
+
+fn same(a, b: uvec4) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w }
+
+fn in_box(p, low, high: vec3) -> bool { return p.x>=low.x&&p.x<=high.x&&p.y>=low.y&&p.y<=high.y&&p.z>=low.z&&p.z<=high.z }
+
+fn near_pose(p: vec3, box: Past) -> bool {
+	if box.place.w==0.0 { return false }
+	let low = box.place.xyz
+	let high = box.normal.xyz
+	if box.place.w!=1.0||box.normal.w!=1.0||!(low.x<=high.x&&low.y<=high.y&&low.z<=high.z&&scene.within(low, 2000000.0)&&scene.within(high, 2000000.0)) { return true }
+	return in_box(p, low, high)
+}
+
+fn close(a, an, b, bn: vec3, s: vec4) -> bool {
+	let d = b-a
+	return length(d)<=s.x&&dot(an, bn)>=s.y&&max(abs(dot(d, an)), abs(dot(d, bn)))<=s.x*0.25
+}
+
+// Where p was in the frame before: its pixel, or below zero.
+fn pixel_before(p: vec3, before: mat4, size_: uvec4, from_zero: bool) -> int {
+	let clip = before*vec4(p, 1.0)
+	if !(clip.w>0.00000001) { return -1 }
+	var q = clip.xyz/clip.w
+	if size_.w==1 { q.y = -q.y }
+	let uv = q.xy*0.5+vec2(0.5)
+	if !(uv.x>=0.0&&uv.x<1.0&&uv.y>=0.0&&uv.y<1.0&&q.z>=select(-1.0, 0.0, from_zero)&&q.z<=1.0) { return -1 }
+	let at = min(uvec2(uv*vec2(size_.xy)), size_.xy-uvec2(1))
+	return int(at.y*size_.x+at.x)
+}
+
+// The shade of this frame mixed with that of the frames before. Only the share of light and the direction are mixed: what is known of them
+// stays that of this frame.
+@compute(64)
+fn steady(@builtin(global_invocation_id) id: uvec3, shades: [Shade], points: [Point], past: [Past], results: [Past], moves: [Moved], params: Steady) {
+	let i = id.x
+	let width = params.size.x
+	if i>=width*params.size.y { return }
+	let now = shades[i]
+	let own = points[i]
+	let moving = params.control.z==1
+	let least = params.settings.w
+	var out = Past { shade: now, place: vec4(0.0), normal: vec4(0.0), who: uvec4(0) }
+	if !good_point(own)||!good_shade(now.seen, least) {
+		results[i] = out
+		return
+	}
+	let place = own.place.xyz
+	let n = normalize(own.normal.xyz)
+	var before = place
+	var before_n = n
+	var known = true
+	if moving {
+		let m = moves[i]
+		if m.who.x==0&&m.who.y==0||m.who.w==0 {
+			results[i] = out
+			return
+		}
+		out.who = m.who
+		known = m.place.w==1.0&&m.normal.w==1.0&&unit_like(length(m.normal.xyz))&&scene.within(m.place.xyz, 1000000.0)
+		if known {
+			before = m.place.xyz
+			before_n = normalize(m.normal.xyz)
+		}
+	}
+	out.place = vec4(place, 1.0)
+	out.normal = vec4(n, 1.0)
+	var j = -1
+	if params.size.z==1&&known { j = pixel_before(before, params.before, params.size, params.control.y==1) }
+	if j>=0 {
+		let h = past[j]
+		let was = h.place.xyz
+		var use = h.place.w>=1.0&&h.place.w<=float(params.control.x)&&h.normal.w==1.0&&good_shade(h.shade.seen, least)&&(!moving||same(out.who, h.who))&&close(before, before_n, was, h.normal.xyz, params.settings)
+		// Something near changed: the shade of the past is not worth anything.
+		for k in 0..params.control.w {
+			let low = params.lows[k].xyz
+			let high = params.highs[k].xyz
+			if in_box(place, low, high)||in_box(was, low, high) { use = false }
+		}
+		if params.poses.x==1 {
+			for k in 0..u32(4) {
+				let a = results[width*params.size.y+k]
+				let b = past[width*params.size.y+k]
+				if near_pose(place, a)||near_pose(place, b)||near_pose(was, a)||near_pose(was, b) { use = false }
+			}
+		}
+		if use {
+			// Not lighter or darker than the pixels around it are now.
+			var low = now.seen.x
+			var high = low
+			for y in -1..2 {
+				for x in -1..2 {
+					let at = ivec2(int(i%width)+x, int(i/width)+y)
+					if at.x<0||at.y<0||at.x>=int(width)||at.y>=int(params.size.y) { continue }
+					let k = u32(at.y)*width+u32(at.x)
+					if moving { if !same(out.who, moves[k].who) { continue } }
+					let other = points[k]
+					let seen = shades[k].seen
+					if good_point(other)&&good_shade(seen, least)&&close(place, n, other.place.xyz, normalize(other.normal.xyz), params.settings) {
+						low = min(low, seen.x)
+						high = max(high, seen.x)
+					}
+				}
+			}
+			let w = min(params.settings.z, h.place.w/(h.place.w+1.0))*min(now.seen.y, h.shade.seen.y)
+			out.shade.seen.x = mix(now.seen.x, clamp(h.shade.seen.x, low, high), w)
+			let a = now.bent.xyz
+			let b = h.shade.bent.xyz
+			// A direction of a thing that turned is not one of now.
+			if !moving&&unit_like(length(a))&&unit_like(length(b))&&dot(a, n)>0.0&&dot(b, n)>0.0&&dot(a, b)>0.0 {
+				let way = mix(a, b, w)
+				if length(way)>0.000001 { out.shade.bent = vec4(normalize(way), now.bent.w) }
+			}
+			out.place.w = min(h.place.w+1.0, float(params.control.x))
+		}
+	}
+	results[i] = out
+}
+
+struct Apply {
+	inverse: mat4
+	size: uvec4 // of the picture, then of the shade
+	settings: vec4 // strength, distance from the plane, distance, how much normals may differ
+	flags: uvec4 // as in surface_at; 1 to only darken, 1 if the shades are those of `steady`
+	more: vec4 // depth of the sky, 1 to compare with `original`, region, region with heights
+	bounds, heights: vec4
+}
+
+fn shaded(at: uvec2, light, depth, surface, original: texture2d, shades: [vec4], params: Apply, base: vec4) -> vec4 {
+	let diffuse = load(light, ivec2(at))
+	if !(diffuse.w>=0.0&&diffuse.w<=1.0&&diffuse.x>=0.0&&diffuse.x<=65504.0&&diffuse.y>=0.0&&diffuse.y<=65504.0&&diffuse.z>=0.0&&diffuse.z<=65504.0) { return base }
+	let compares = params.more.y>0.5
+	let region = params.more.z!=0.0
+	let high = params.more.w!=0.0
+	let own = load(surface, ivec2(at))
+	if compares { if !equal(own, load(original, ivec2(at))) { return base } }
+	let s = surface_at(at, params.size.xy, load(depth, ivec2(at)).x, own, params.inverse, params.flags, params.more.x)
+	if !s.right||!in_region(s.place, params.bounds, params.heights, region, high) { return base }
+	let q = (vec2(at)+vec2(0.5))*vec2(params.size.zw)/vec2(params.size.xy)-vec2(0.5)
+	let first = ivec2(floor(q))
+	let f = q-floor(q)
+	let stride = select(u32(2), u32(5), params.flags.w==1)
+	var delta = float(0.0)
+	for corner in 0..4 {
+		let x = corner&1
+		let y = corner>>1
+		let w = select(f.x, 1.0-f.x, x==0)*select(f.y, 1.0-f.y, y==0)
+		if w<=0.0 { continue }
+		let k = uvec2(clamp(first+ivec2(x, y), ivec2(0), ivec2(params.size.zw)-ivec2(1)))
+		let g = full_pixel(k, params.size.zw, params.size.xy)
+		let other = load(surface, ivec2(g))
+		if compares { if !equal(other, load(original, ivec2(g))) { continue } }
+		let t = surface_at(g, params.size.xy, load(depth, ivec2(g)).x, other, params.inverse, params.flags, params.more.x)
+		if !t.right||!in_region(t.place, params.bounds, params.heights, region, high) { continue }
+		let d = t.place-s.place
+		let plane = max(abs(dot(d, s.normal)), abs(dot(d, t.normal)))
+		let far = length(d)
+		let turn = dot(s.normal, t.normal)
+		if !(plane<=params.settings.y&&far<=params.settings.z&&turn>=params.settings.w) { continue }
+		let a = shades[(k.y*params.size.z+k.x)*stride]
+		if !(good_shade(a, 0.0)&&a.y>0.0) { continue }
+		// What is not sure keeps the shade it had.
+		let sure = a.y*(1.0-plane/params.settings.y)*(1.0-far/params.settings.z)*clamp((turn-params.settings.w)/(1.0-params.settings.w), 0.0, 1.0)
+		var change = a.x-diffuse.w
+		if params.flags.z==1 { change = min(change, 0.0) }
+		delta += w*sure*change
+	}
+	let share = clamp(diffuse.w+delta*params.settings.x, 0.0, 1.0)
+	if share==diffuse.w { return base }
+	return vec4(clamp(base.xyz+diffuse.xyz*(share-diffuse.w), vec3(0.0), vec3(65504.0)), base.w)
+}
+
+fn equal(a, b: vec4) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w }
+
+// light: what comes to a pixel from all around, before shade; w: the shade that is in the picture now, below zero for a pixel to leave.
+@compute(64)
+fn apply(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) result: image2d, picture, light, depth, surface, original: texture2d, shades: [vec4], params: Apply) {
+	if id.x>=params.size.x||id.y>=params.size.y { return }
+	store(result, ivec2(id.xy), shaded(id.xy, light, depth, surface, original, shades, params, load(picture, ivec2(id.xy))))
+}

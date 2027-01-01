@@ -34,8 +34,6 @@
     "docs/features/player-mods.json",
     "docs/mods.md",
     "engine/game/Native.cpp",
-    "engine/mods/Ed25519.cpp",
-    "engine/mods/Ed25519.h",
     "engine/mods/Mods.cpp",
     "engine/mods/Mods.h",
     "engine/platform/Platform.h",
@@ -63,10 +61,9 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "engine/mods (NEMI::mods): aiverse-game-mod-1 manifests with per-file SHA-256, Ed25519 trust compatible with tools/pkg/nemi_signing.py (SHA-512 + Monocypher curve equation), game.json mods policy (assets/data/ui/logic for trusted and sandboxed mods, allowUnsigned, authors/trust file), player order + requires/conflicts/loadAfter/loadBefore ordered by the engine graph core (lib::topological), file/key/logic conflicts, setHash, RFC 7386 patches; platform::setContentOverlay with the protected-build rule; client activation and UI Lua mods table; nativeModules modTwin run by NativeModules::load through the existing Lua twin path.",
+      "note": "engine/mods (NEMI::mods): aiverse-game-mod-1 manifests with per-file SHA-256, Ed25519 trust compatible with tools/pkg/nemi_signing.py (engine/fledge/signing.fdg), game.json mods policy (assets/data/ui/logic for trusted and sandboxed mods, allowUnsigned, authors/trust file), player order + requires/conflicts/loadAfter/loadBefore ordered by the engine graph core (lib::topological), file/key/logic conflicts, setHash, RFC 7386 patches; platform::setContentOverlay with the protected-build rule; client activation and UI Lua mods table; nativeModules modTwin run by NativeModules::load through the existing Lua twin path.",
       "evidence": [
         "engine/mods/Mods.h",
-        "engine/mods/Ed25519.h",
         "engine/platform/Platform.h",
         "apps/client/ClientMods.cpp",
         "docs/evidence/player-mods-unit-2026-12-12.json",
@@ -83,10 +80,9 @@
     },
     "native_api": {
       "status": "pass",
-      "note": "engine/mods/Mods.h (parseManifest, policyFromGame, resolve, ModSet::read/report/logic, mergePatch, injectLogic, versionInRange), engine/mods/Ed25519.h, platform::setContentOverlay/hasContentOverlay.",
+      "note": "engine/mods/Mods.h (Policy, resolve, ModSet::read/report/logic, wrongPolicy, cleanOrder, newManifest, listFiles; rules in engine/fledge/mods.fdg), platform::setContentOverlay/hasContentOverlay.",
       "evidence": [
         "engine/mods/Mods.h",
-        "engine/mods/Ed25519.h",
         "engine/platform/Platform.h"
       ]
     },
@@ -154,7 +150,7 @@
     },
     "dependencies": {
       "status": "pass",
-      "note": "No new third-party dependency: Monocypher already vendored (nemi_crypto); SHA-512 added in engine/mods/Ed25519.cpp. New static library nemi_mods (alias NEMI::mods) linked by the client, hosted client and editor core.",
+      "note": "No new third-party dependency: signatures and SHA-512 are engine/fledge/signing.fdg. New static library nemi_mods (alias NEMI::mods) linked by the client, hosted client and editor core.",
       "evidence": [
         "CMakeLists.txt"
       ]

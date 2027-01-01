@@ -1,0 +1,395 @@
+// Installs what `toolchains` misses: everything goes into its own folder, nothing needs sudo. curl (or PowerShell) loads the archives and
+// says how far it is; what is loaded or installed already is left as it is, so a second try goes on after a failed one.
+use fs
+use process
+use time
+use toolchains as chains
+
+struct Work {
+	m: chains.Machine
+	arm: bool
+	say: fn(str)
+	run: fn(str) -> int // a command line of the shell; what it writes goes to the terminal
+	start: fn(str) // the same without waiting for its end
+	state: fn() -> int // of the one that was started: -1 while it runs
+}
+
+const _EMSDK_GIT = "https://github.com/emscripten-core/emsdk.git"
+const _EMSDK_ZIP = "https://github.com/emscripten-core/emsdk/archive/refs/heads/main.zip"
+const _CMAKE = "3.30.5"
+const _NINJA = "1.12.1"
+const _GRADLE = "8.10.2"
+const _ANDROID_TOOLS = "11076708" // Android command line tools 12.0
+
+fn _windows(w: Work) -> bool = w.m.host=="windows"
+
+fn _mac(w: Work) -> bool = w.m.host=="macos"
+
+fn _own(w: Work, parts: str) -> str = chains.inside(w.m, chains.own_folder(w.m), parts)
+
+fn _quoted(w: Work, path: str) -> str = chains.quoted(w.m, path)
+
+fn _run(w: Work, line: str) -> bool {
+	w.say("$ "+line)
+	return w.run(line)==0
+}
+
+fn _run_in(w: Work, dir, line: str) -> bool = _run(w, (_windows(w) ? "cd /d " : "cd ")+_quoted(w, dir)+" && "+line)
+
+fn _size_of(path: str) -> long = fs.exists(path) ? (fs.info(path)??_nothing()).size : 0
+
+fn _nothing() -> fs.Info = fs.Info { size: 0, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+
+// Where these fail, the next step says what is missing.
+fn _remove(path: str) {
+	if let _ = fs.remove(path) { return }
+}
+
+fn _make(dir: str) {
+	if let _ = fs.make_dir(dir) { return }
+}
+
+fn size_text(bytes: long) -> str = bytes<1048576 ? str((bytes+1023)/1024)+" КБ" : str((bytes+524288)/1048576)+" МБ"
+
+// ---- loading
+
+// The last length that is not 0 in the headers of all answers: redirects come first.
+fn length_in(headers: str) -> long {
+	var out: long = 0
+	for line in split(headers, "\n") {
+		let low = lower(line)
+		if !starts_with(low, "content-length:") { continue }
+		var x: long = 0
+		for c in trim(slice(low, 15, len(low))) {
+			if c<'0'||c>'9'||x>100000000000000000 { break }
+			x = x*10+(c-'0')
+		}
+		if x>0 { out = x }
+	}
+	return out
+}
+
+// Loads a file; an empty text or what went wrong.
+fn _load(w: Work, url, to, what: str) -> str {
+	if _size_of(to)>0 {
+		w.say("уже скачано: "+to)
+		return ""
+	}
+	_make(chains.folder(w.m, to))
+	let part = to+".part"
+	_remove(part)
+	let curl = chains.program(w.m, "curl")
+	if curl==""&&!_windows(w) { return "нет curl — установите curl и повторите" }
+	let line = curl!="" ? _quoted(w, curl)+" -fL -sS --retry 3 --connect-timeout 30 -o "+_quoted(w, part)+" \""+url+"\"" : "powershell -NoProfile -Command \"$"+"ProgressPreference='SilentlyContinue'; Invoke-WebRequest -UseBasicParsing -Uri '"+url+"' -OutFile '"+part+"'\""
+	let total: long = curl=="" ? 0 : length_in(chains.output(curl, ["-sIL", "--max-time", "30", url]))
+	w.say("загрузка "+what+": "+url+(total>0 ? " ("+size_text(total)+")" : ""))
+	w.start(line)
+	var percent = -1
+	var said: long = 0
+	var last = time.monotonic()/1000000
+	while w.state()<0 {
+		time.sleep(250)
+		let size = _size_of(part)
+		let now = time.monotonic()/1000000
+		if now-last<1000 { continue }
+		if total>0 {
+			let p = int(size*100/total)
+			if p>=percent+5||p!=percent&&now-last>10000 {
+				w.say("  "+what+": "+str(p)+"% ("+size_text(size)+" из "+size_text(total)+")")
+				percent = p
+				last = now
+			}
+		} else if size>=said+16777216 {
+			w.say("  "+what+": "+size_text(size))
+			said = size
+			last = now
+		}
+	}
+	if w.state()!=0||_size_of(part)==0 {
+		_remove(part)
+		return "не удалось скачать "+url+" (код "+str(w.state())+"). Проверьте подключение к интернету / прокси и повторите."
+	}
+	if !_moved(part, to) { return "не удалось переименовать "+part }
+	w.say("  "+what+": 100% ("+size_text(_size_of(to))+")")
+	return ""
+}
+
+fn _moved(from, to: str) -> bool {
+	if let _ = fs.rename(from, to) { return true }
+	return false
+}
+
+// Archives that lose the right to run files: programs, scripts and files without an ending get it back.
+fn _runnable(w: Work, dir: str) {
+	if w.m.mark=="\\" { return }
+	var files = ["a+x"]
+	for path in fs.walk(dir)??[] {
+		let ending = fs.ext(path)
+		if fs.base(fs.dir(path))=="bin"||ending==".sh"||ending==".py"||ending=="" { push(files, path) }
+		if len(files)==200 {
+			chains.output("chmod", files)
+			files = ["a+x"]
+		}
+	}
+	if len(files)>1 { chains.output("chmod", files) }
+}
+
+// Unpacks into an empty folder. The folder with the files is the only one in there, or `to` itself; empty if it failed.
+fn _unpacked(w: Work, archive, to: str) -> str {
+	_remove(to)
+	_make(to)
+	w.say("распаковка "+chains.last_part(w.m, archive))
+	let both = _quoted(w, archive)+" -C "+_quoted(w, to)
+	var good = false
+	if !ends_with(archive, ".zip") {
+		good = _run(w, "tar -xzf "+both)
+	} else if _windows(w) {
+		// tar of Windows 10 and later reads these too
+		good = _run(w, "tar -xf "+both)||_run(w, "powershell -NoProfile -Command \"Expand-Archive -Force -Path '"+archive+"' -DestinationPath '"+to+"'\"")
+	} else if chains.program(w.m, "unzip")!="" {
+		good = _run(w, "unzip -q -o "+_quoted(w, archive)+" -d "+_quoted(w, to))
+	} else {
+		let python = chains.program(w.m, "python3")
+		if python!="" {
+			good = _run(w, _quoted(w, python)+" -m zipfile -e "+_quoted(w, archive)+" "+_quoted(w, to))
+			_runnable(w, to)
+		} else {
+			good = _run(w, "tar -xf "+both)
+		}
+	}
+	let all = fs.list(to)??[]
+	if !good||len(all)==0 { return "" }
+	let first = chains.inside(w.m, to, all[0])
+	return len(all)==1&&fs.is_dir(first) ? first : to
+}
+
+// The files of an archive become the folder `to`.
+fn _fetch(w: Work, url, file, to, what: str) -> str {
+	let archive = _own(w, "_downloads/"+file)
+	let wrong = _load(w, url, archive, what)
+	if wrong!="" { return wrong }
+	let from = _unpacked(w, archive, _own(w, "_tmp/"+what))
+	if from=="" {
+		_remove(archive) // else the next try would take the broken one again
+		return "не удалось распаковать "+archive+" (архив удалён, повторите установку)"
+	}
+	_remove(to)
+	_make(chains.folder(w.m, to))
+	if !_moved(from, to) { return "не удалось переместить "+from+" -> "+to }
+	_remove(_own(w, "_tmp"))
+	_remove(archive)
+	_runnable(w, chains.inside(w.m, to, "bin"))
+	return ""
+}
+
+// ---- each of them; an empty text or what went wrong
+
+fn _cmake_of_pip(w: Work, python: str) -> bool {
+	let name = _windows(w) ? "python" : "python3"
+	let bin = _own(w, _windows(w) ? "py/Scripts" : "py/bin")
+	if chains.program_in(w.m, bin, name)==""&&!_run(w, _quoted(w, python)+" -m venv "+_quoted(w, _own(w, "py"))) { return false }
+	let own = chains.program_in(w.m, bin, name)
+	if own==""||!_run(w, _quoted(w, own)+" -m pip install --disable-pip-version-check --upgrade \"cmake>=3.22\" ninja") { return false }
+	if chains.program_in(w.m, bin, "cmake")=="" { return false }
+	w.say("CMake и Ninja: "+bin)
+	return true
+}
+
+fn _cmake(w: Work) -> str {
+	let python = chains.program(w.m, _windows(w) ? "python" : "python3")
+	let stub = _mac(w)&&python=="/usr/bin/python3"&&!fs.exists("/Library/Developer/CommandLineTools")
+	if python!=""&&!stub&&chains.variable(w.m, "NEMI_TOOLCHAIN_NO_PIP")!="1" {
+		if _cmake_of_pip(w, python) { return "" }
+		w.say("pip не сработал — пробую архивы с GitHub")
+	}
+	let kind = _mac(w) ? "macos-universal.tar.gz" : _windows(w) ? (w.arm ? "windows-arm64.zip" : "windows-x86_64.zip") : w.arm ? "linux-aarch64.tar.gz" : "linux-x86_64.tar.gz"
+	let file = "cmake-"+_CMAKE+"-"+kind
+	let wrong = _fetch(w, "https://github.com/Kitware/CMake/releases/download/v"+_CMAKE+"/"+file, file, _own(w, "cmake"), "cmake")
+	if wrong=="" {
+		_runnable(w, _own(w, "cmake/CMake.app/Contents/bin"))
+		let ninja = _mac(w) ? "ninja-mac.zip" : _windows(w) ? "ninja-win.zip" : w.arm ? "ninja-linux-aarch64.zip" : "ninja-linux.zip"
+		let no_ninja = _fetch(w, "https://github.com/ninja-build/ninja/releases/download/v"+_NINJA+"/"+ninja, ninja, _own(w, "ninja"), "ninja")
+		if no_ninja!="" { w.say("предупреждение: ninja: "+no_ninja) }
+		_runnable(w, _own(w, "ninja"))
+		return ""
+	}
+	let brew = chains.program(w.m, "brew")
+	if brew!="" {
+		w.say("архив не скачался ("+wrong+") — пробую Homebrew")
+		if _run(w, _quoted(w, brew)+" install cmake ninja") { return "" }
+	}
+	return "CMake: "+wrong
+}
+
+fn _emsdk(w: Work) -> str {
+	let dir = _own(w, "emsdk")
+	let script = chains.inside(w.m, dir, "emsdk.py")
+	var python = chains.program(w.m, _windows(w) ? "python" : "python3")
+	if python==""&&_windows(w) { python = chains.program(w.m, "py") }
+	if python=="" { return "для emsdk нужен Python 3: "+(_windows(w) ? "https://www.python.org/downloads/" : _mac(w) ? "xcode-select --install" : "sudo apt install python3") }
+	if !fs.exists(script) {
+		_remove(dir)
+		_make(chains.folder(w.m, dir))
+		let git = chains.program(w.m, "git")
+		if git==""||!_run(w, _quoted(w, git)+" clone --depth 1 "+_EMSDK_GIT+" "+_quoted(w, dir)) {
+			if git!="" { w.say("git clone не удался — скачиваю архив") }
+			let wrong = _fetch(w, _EMSDK_ZIP, "emsdk-main.zip", dir, "emsdk")
+			if wrong!="" { return wrong }
+		}
+		if !fs.exists(script) { return "emsdk не скачан: нет "+script }
+	}
+	_set("PYTHONUNBUFFERED", "1") // else what it says and its errors come in the wrong order in Studio
+	if !_run_in(w, dir, _quoted(w, python)+" emsdk.py install latest") { return "emsdk install latest не удался (см. журнал выше; нужен доступ к storage.googleapis.com)" }
+	if !_run_in(w, dir, _quoted(w, python)+" emsdk.py activate latest") { return "emsdk activate latest не удался" }
+	let programs = chains.inside(w.m, dir, "upstream/emscripten")
+	if chains.program_in(w.m, programs, "emcc")=="" { return "после установки не найден emcc в "+programs }
+	w.say("Emscripten: "+dir)
+	return ""
+}
+
+fn _jdk(w: Work) -> str {
+	let kind = (_mac(w) ? "mac" : _windows(w) ? "windows" : "linux")
+	let arch = w.arm ? "aarch64" : "x64"
+	let to = _own(w, "jdk-17")
+	let url = "https://api.adoptium.net/v3/binary/latest/17/ga/"+kind+"/"+arch+"/jdk/hotspot/normal/eclipse"
+	let wrong = _fetch(w, url, "temurin-17-"+kind+"-"+arch+(_windows(w) ? ".zip" : ".tar.gz"), to, "jdk")
+	if wrong!="" { return wrong }
+	_runnable(w, chains.inside(w.m, to, "Contents/Home/bin"))
+	if !fs.exists(chains.inside(w.m, to, "release"))&&!fs.exists(chains.inside(w.m, to, "Contents/Home/release")) { return "JDK распакован, но не найден release-файл в "+to }
+	w.say("JDK 17: "+to)
+	return ""
+}
+
+fn _gradle(w: Work) -> str {
+	let to = _own(w, "gradle-"+_GRADLE)
+	let bin = chains.inside(w.m, to, "bin")
+	if chains.program_in(w.m, bin, "gradle")!="" {
+		w.say("Gradle уже установлен: "+to)
+		return ""
+	}
+	let file = "gradle-"+_GRADLE+"-bin.zip"
+	let wrong = _fetch(w, "https://services.gradle.org/distributions/"+file, file, to, "gradle")
+	if wrong!="" { return wrong }
+	return chains.program_in(w.m, bin, "gradle")=="" ? "Gradle распакован, но нет "+chains.inside(w.m, bin, "gradle") : ""
+}
+
+fn _android_tools(w: Work, sdk: str) -> str {
+	let to = chains.inside(w.m, sdk, "cmdline-tools/latest")
+	let bin = chains.inside(w.m, to, "bin")
+	if chains.program_in(w.m, bin, "sdkmanager")!="" { return "" }
+	let file = "commandlinetools-"+(_mac(w) ? "mac" : _windows(w) ? "win" : "linux")+"-"+_ANDROID_TOOLS+"_latest.zip"
+	let wrong = _fetch(w, "https://dl.google.com/android/repository/"+file, file, to, "android-cmdline-tools")
+	if wrong!="" { return wrong }
+	return chains.program_in(w.m, bin, "sdkmanager")=="" ? "не найден sdkmanager после распаковки в "+to : ""
+}
+
+fn _misses(st: chains.Status, id: str) -> bool = any(st.needs, n => n.id==id&&!n.found)
+
+// `only` is one of the parts of the SDK, or empty for all of them.
+fn _android(w: Work, only: str) -> str {
+	var st = chains.check("android", w.m)
+	if _misses(st, "jdk") {
+		let wrong = _jdk(w)
+		if wrong!="" { return wrong }
+		st = chains.check("android", w.m)
+	}
+	let java = chains.value(st, "JAVA_HOME")
+	if java=="" { return "нет JDK 17+" }
+	_set("JAVA_HOME", java)
+	let found = chains.value(st, "ANDROID_HOME")
+	let sdk = found=="" ? _own(w, "android-sdk") : found
+	let wrong = _android_tools(w, sdk)
+	if wrong!="" { return wrong }
+	// it asks about every licence: the answers come from a file, for sh and cmd alike
+	let yes = _own(w, "_downloads/yes.txt")
+	_make(chains.folder(w.m, yes))
+	var answer = ""
+	for _ in 0..100 { answer += "y\n" }
+	if let _ = fs.write(yes, answer) { }
+	let answers = " < "+_quoted(w, yes)
+	let manager = _quoted(w, chains.program_in(w.m, chains.inside(w.m, sdk, "cmdline-tools/latest/bin"), "sdkmanager"))+" --sdk_root="+_quoted(w, sdk)
+	if !_run(w, manager+" --licenses"+answers) { w.say("предупреждение: sdkmanager --licenses вернул ошибку") }
+	var parts = ""
+	if only!="android-ndk"&&only!="android-cmake"&&_misses(st, "android-sdk") { parts = " \"platform-tools\" \""+chains.PLATFORM+"\" \""+chains.BUILD_TOOLS+"\"" }
+	if (only==""||only=="android-ndk")&&_misses(st, "android-ndk") { parts += " \""+chains.NDK+"\"" }
+	if (only==""||only=="android-cmake")&&_misses(st, "android-cmake") { parts += " \""+chains.SDK_CMAKE+"\"" }
+	if parts!=""&&!_run(w, manager+" --install"+parts+answers) { return "sdkmanager --install не удался (см. журнал выше)" }
+	w.say("Android SDK: "+sdk)
+	return ""
+}
+
+fn _one(w: Work, id: str) -> str {
+	return match id {
+		"cmake"|"ninja" => _cmake(w)
+		"emsdk" => _emsdk(w)
+		"jdk" => _jdk(w)
+		"gradle" => _gradle(w)
+		"android-sdk"|"android-ndk"|"android-cmake" => _android(w, id)
+		_ => id=="xcode-clt"||id=="python3"&&_mac(w) ? _apple(w) : "«"+id+"» не устанавливается автоматически"
+	}
+}
+
+fn _apple(w: Work) -> str {
+	_run(w, "xcode-select --install")
+	return "запущен установщик Apple (Command Line Tools): завершите его и повторите сборку"
+}
+
+// ---- all of it
+
+fn _set(name, value: str) {
+	if let _ = process.set_env(name, value) { return }
+}
+
+// Folders that are there go before PATH, and the variables of a build are set, for this process and the programs it starts.
+fn apply(m: chains.Machine, bins, names, values: [str]) {
+	let mark = m.host=="windows" ? ";" : ":"
+	let path = process.env("PATH")??""
+	var before = ""
+	for dir in bins {
+		if fs.exists(dir)&&find(mark+path+mark, mark+dir+mark)<0 { before += dir+mark }
+	}
+	if before!="" { _set("PATH", before+path) }
+	for i in 0..len(names) { _set(names[i], values[i]) }
+}
+
+// `what` is a target or one thing. An empty text or what went wrong, a line for each.
+fn install(w: Work, what: str) -> str {
+	w.say("Каталог инструментов: "+chains.own_folder(w.m))
+	if !contains(["web", "android", "macos", "ios", "windows", "linux"], what) {
+		let wrong = _one(w, what)
+		if wrong=="" { w.say("установлено: "+what) }
+		return wrong
+	}
+	let first = chains.check(what, w.m)
+	if !first.supported { return first.note }
+	var errors = ""
+	let done: [str] = []
+	for n in first.needs {
+		if n.found||contains(done, n.id)||!n.required&&n.id!="ninja" { continue }
+		if !n.automatic {
+			errors += n.name+": установите вручную — "+n.manual+"\n"
+			continue
+		}
+		w.say("==> установка: "+n.name+(n.size=="" ? "" : " ("+n.size+")"))
+		let android = starts_with(n.id, "android-")
+		let wrong = android ? _android(w, "") : _one(w, n.id)
+		for id in android ? ["android-sdk", "android-ndk", "android-cmake", "jdk"] : n.id=="cmake" ? ["cmake", "ninja"] : [n.id] { push(done, id) }
+		if wrong!=""&&n.required {
+			errors += n.name+": "+wrong+"\n"
+		} else if wrong!="" {
+			w.say("предупреждение: "+n.name+": "+wrong)
+		}
+		// what comes next can use it
+		let now = chains.check(what, w.m)
+		apply(w.m, now.bins, now.names, now.values)
+	}
+	let gone = chains.missing(chains.check(what, w.m))
+	if errors==""&&len(gone)>0 { return "после установки всё ещё не хватает: "+what+": "+join(gone, ",") }
+	if errors=="" { w.say("Готово: всё для "+what+" установлено") }
+	return errors
+}
+
+test "texts" {
+	assert(size_text(1)=="1 КБ"&&size_text(1048575)=="1024 КБ"&&size_text(3000000)=="3 МБ")
+	assert(length_in("HTTP/1.1 302\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200\r\ncontent-length: 1234\r\n")==1234&&length_in("")==0)
+}

@@ -1,0 +1,144 @@
+// The cells of a map of the game (engine/game/MapGrid.cpp): who can be on them, how steep they are and how much room there is around each.
+use real
+
+const _GROUND = 1
+const _WATER = 2
+const _RAMP = 8
+const _ROCK = 16
+
+// Kinds of bodies, one bit each: on foot, in the air, on water, only on sand.
+const _AIR = 2
+const _SHIP = 4
+const _SAND = 8
+
+struct MapCells {
+	w: int
+	flags: [u8]
+	blocked: [u16] // how many things stand there
+	slope: [u16] // or nothing where the ground has no heights
+}
+
+// Can a body be there? `steep` is the most that it climbs. With `rock` even those in the air need open ground or water.
+fn free(m: MapCells, c, body, steep: int, rock: bool) -> bool {
+	let f = m.flags[c]
+	if body&_AIR!=0 { return !rock||f&(_GROUND|_WATER)!=0 }
+	if m.blocked[c]!=0 { return false }
+	if body&_SHIP!=0 {
+		if f&_WATER!=0 { return true }
+		if body&1==0 { return false }
+	}
+	if f&_GROUND==0||body&_SAND!=0&&f&(_ROCK|_RAMP)!=0 { return false }
+	return len(m.slope)==0||m.slope[c]<=steep
+}
+
+// Marks where a body can be and where ramps are: in rows y0 to y1, columns x0 to x1 of each, or in the cells of a list.
+fn look(m: MapCells, body, steep: int, rock: bool, x0, y0, x1, y1: int, cells: [int], open, ramp: [u8]) {
+	let sloped = len(m.slope)>0
+	let plain = body&(_AIR|_SHIP|_SAND)==0
+	for y in y0..y1+1 {
+		if plain&&sloped {
+			for c in y*m.w+x0..y*m.w+x1+1 { open[c] = m.flags[c]&_GROUND&int(m.blocked[c]==0)&int(m.slope[c]<=steep) }
+		} else if plain {
+			for c in y*m.w+x0..y*m.w+x1+1 { open[c] = m.flags[c]&_GROUND&int(m.blocked[c]==0) }
+		} else {
+			for c in y*m.w+x0..y*m.w+x1+1 { open[c] = int(free(m, c, body, steep, rock)) }
+		}
+		for c in y*m.w+x0..y*m.w+x1+1 { ramp[c] = m.flags[c]>>3&1 }
+	}
+	for c in cells {
+		open[c] = int(free(m, c, body, steep, rock))
+		ramp[c] = m.flags[c]>>3&1
+	}
+}
+
+const _MOST_ROOM = 3
+
+// The distance of each cell to the next one where nobody can walk, at most 3. `beside` has the eight neighbours of each cell on planets.
+fn room_round(m: MapCells, steep: int, beside: [int], room: [u8]) {
+	let queue: [int] = []
+	for c in 0..len(room) {
+		room[c] = free(m, c, 1, steep, false) ? _MOST_ROOM : 0
+		if room[c]==0 { push(queue, c) }
+	}
+	var i = 0
+	while i<len(queue) {
+		let c = queue[i]
+		i += 1
+		if room[c]+1>=_MOST_ROOM { continue }
+		for k in c*8..c*8+8 {
+			let to = beside[k]
+			if to<0 { continue }
+			if room[to]<=room[c]+1 { continue }
+			room[to] = room[c]+1
+			push(queue, to)
+		}
+	}
+}
+
+// The same on a flat map, whose edge counts as closed, in rows y0 to y1 and columns x0 to x1.
+fn room_in(m: MapCells, steep, x0, y0, x1, y1: int, room: [u8]) {
+	let w = m.w
+	let h = len(m.flags)/w
+	if x1<0||y1<0||x0>=w||y0>=h||x1<x0||y1<y0 { return }
+	// What is closed near enough, with a row and a column more on each side, and how far each cell is from it: first from above and the left, then from below.
+	let left = max(x0-2, 0)
+	let top = max(y0-2, 0)
+	let wide = min(x1+2, w-1)-left+1
+	let high = min(y1+2, h-1)-top+1
+	let row = wide+2
+	let near: [u8] = array(row*(high+2), _MOST_ROOM)
+	let open: [u8] = array(w, 0)
+	for y in 0..high {
+		let at = (y+top)*w+left
+		let to = (y+1)*row+1
+		if len(m.slope)>0 {
+			for x in 0..wide { open[x] = m.flags[at+x]&_GROUND&int(m.blocked[at+x]==0)&int(m.slope[at+x]<=steep) }
+		} else { for x in 0..wide { open[x] = m.flags[at+x]&_GROUND&int(m.blocked[at+x]==0) } }
+		for x in 0..wide { near[to+x] = min(open[x]*_MOST_ROOM, min(min(near[to+x-row-1], near[to+x-row]), near[to+x-row+1])+1) }
+		for x in 0..wide { near[to+x] = min(near[to+x], near[to+x-1]+1) }
+	}
+	for k in 0..high {
+		let to = (high-k)*row+1
+		for x in 0..wide { near[to+x] = min(near[to+x], min(min(near[to+x+row-1], near[to+x+row]), near[to+x+row+1])+1) }
+		for x in 0..wide { near[to+wide-1-x] = min(near[to+wide-1-x], near[to+wide-x]+1) }
+	}
+	for y in max(y0, 0)..min(y1, h-1)+1 {
+		let edge = min(y, h-1-y)+1
+		let from = (y-top+1)*row+1-left
+		for x in max(x0, 0)..min(x1, w-1)+1 { room[y*w+x] = min(near[from+x], min(edge, min(x, w-1-x)+1)) }
+	}
+}
+
+// How steep the cells between corners are, in 1/256, and how many steps of the height `step` they are up, 0 to 9. Corners are in 1/16.
+fn heights[T: real.Real](w, h: int, corner: [i16], step: T, slope: [u16], level: [i8]) {
+	let zero = real.whole(step, 0)
+	for y in 0..h {
+		for x in 0..w {
+			let i = y*(w+1)+x
+			let a = long(corner[i])
+			let b = long(corner[i+1])
+			let c = long(corner[i+w+1])
+			let d = long(corner[i+w+2])
+			// The gradient twice, or the steepest edge: a twisted cell has no gradient.
+			let gx = b-a+d-c
+			let gz = c-a+d-b
+			let edge = max(max(abs(b-a), abs(d-c)), max(abs(c-a), abs(d-b)))*16
+			slope[y*w+x] = int(min(max(long(sqrt(f64((gx*gx+gz*gz)*16384)))/16, edge), 65535))
+			level[y*w+x] = zero<step ? int(min(max(real.floored(real.from_steps(step, (a+b+c+d)*1024)/step), 0), 9)) : 0
+		}
+	}
+}
+
+test "room" {
+	let flags: [u8] = array(100, 1)
+	let blocked: [u16] = array(100, 0)
+	let slope: [u16] = []
+	flags[55] = 0
+	let m = MapCells { w: 10, flags, blocked, slope }
+	let room: [u8] = array(100, 9)
+	room_in(m, 0, 0, 0, 9, 9, room)
+	assert room[0]==1&&room[11]==2&&room[55]==0&&room[44]==1&&room[33]==2&&room[22]==3&&room[53]==2&&room[73]==2
+	let part: [u8] = array(100, 9)
+	room_in(m, 0, 3, 3, 6, 7, part)
+	for y in 0..10 { for x in 0..10 { assert part[y*10+x]==(x>=3&&x<=6&&y>=3&&y<=7 ? room[y*10+x] : 9) } }
+}

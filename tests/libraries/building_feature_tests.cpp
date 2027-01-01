@@ -47,17 +47,11 @@ int main(int argc,char** argv){
         std::set<std::string> signatures;
         for(const char* id:{"medieval-fantasy","dark-fantasy","steampunk","cyberpunk","scifi-space","alien-civilization","post-apocalypse","modern","ancient-civilizations","asian-historical","solarpunk","underwater"}){
             const auto style=readBuildingStyle(Json::parse(readFile(root+"/engine/assets/building-styles/"+id+".json")));
-            buildingStyleDetail::Mesher m(style.materials.size());
-            buildingInteriorDetail::Form f{m,0,0,0,1.4f,.8f,.8f};
-            buildingInteriorDetail::furniture(f,style,BuildingFurnitureKind::Desk,style.interior,style.shell,style.roof);
-            std::string signature;
-            for(const auto& v:m.v){for(float p:v.pos)signature+=std::to_string(p)+",";CHECK(v.pos[0]>=-.001f&&v.pos[0]<=1.401f&&v.pos[1]>=-.001f&&v.pos[1]<=.801f&&v.pos[2]>=-.001f&&v.pos[2]<=.801f);}
-            buildingInteriorDetail::Form fixture{m,0,0,0,.44f,.16f,.44f};
-            buildingInteriorDetail::fixture(fixture,style,style.shell,style.roof);
-            for(const auto& v:m.v)for(float p:v.pos)signature+=std::to_string(p)+",";
-            CHECK(signatures.insert(signature).second);
             const auto result=generateFunctionalBuilding(style,interior);
             CHECK(result&&result.graph.furniture.size()==16&&result.graph.furnitureSockets.size()==16);
+            std::string signature;
+            for(const auto& v:result.building.mesh.vertices)for(float p:v.pos)signature+=std::to_string(p)+",";
+            CHECK(signatures.insert(signature).second);
         }
         FunctionalBuildingRecipe lodRecipe;lodRecipe.width=24;lodRecipe.depth=24;lodRecipe.height=8;
         lodRecipe.roomsX=lodRecipe.roomsZ=2;lodRecipe.interiorProfile=BuildingInteriorProfile::Office;

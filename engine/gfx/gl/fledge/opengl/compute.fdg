@@ -1,0 +1,405 @@
+// Compute shaders of GLES 3.1: storage buffers, one uniform block, sampled 2D textures and at most one RGBA16F image that is only
+// written. Desktop OpenGL 3.3 and WebGL 2 have none.
+use gl
+use opengl/compute_text as text
+use opengl/state as s
+
+const SLOTS = 8
+
+struct Program {
+	live: bool
+	id: int
+	buffers: int // a bit for each slot
+	textures: int
+	x: int
+	y: int
+	uniforms: long
+	image: bool
+	minimum: [long] // of the buffer at each binding
+}
+
+struct Compute {
+	supported: bool
+	names: int // programs made so far, the ids of the engine
+	programs: [Program]
+	active: int
+	buffers: [int]
+	sizes: [long]
+	textures: [int]
+	image: int
+	uniforms: ptr
+	uniform_size: long
+	uniform_buffer: int
+	max_storage: long
+	max_buffers: int
+	max_textures: int
+	max_uniforms: long
+	max_invocations: long
+	max_outputs: int
+	images: bool
+	count: [int]
+	size: [int]
+	invalid: bool
+	done: bool // the last dispatch
+}
+
+fn none() -> Compute {
+	return Compute {
+		supported: false, names: 0, programs: [], active: 0, buffers: array(SLOTS, 0), sizes: array(SLOTS, 0), textures: array(SLOTS, 0),
+		image: 0, uniforms: gl.null(), uniform_size: 0, uniform_buffer: 0, max_storage: 0, max_buffers: 0, max_textures: 0, max_uniforms: 0,
+		max_invocations: 0, max_outputs: 0, images: false, count: [0, 0, 0], size: [0, 0, 0], invalid: false, done: false
+	}
+}
+
+fn _bits(mask: int) -> int {
+	var n = 0
+	for i in 0..32 { n += mask>>i&1 }
+	return n
+}
+
+fn open(d: s.Device, c: Compute) {
+	s.drain(d)
+	let major = s.query(d, gl.MAJOR_VERSION)
+	let minor = s.query(d, gl.MINOR_VERSION)
+	if gl.get_error()!=gl.NO_ERROR||major<3||major==3&&minor<1 { return }
+	for name in ["glDispatchCompute", "glMemoryBarrier", "glGetProgramInterfaceiv", "glGetProgramResourceiv"] {
+		if !gl.loaded(name) { return }
+	}
+	let bindings = s.query(d, gl.MAX_SHADER_STORAGE_BUFFER_BINDINGS)
+	let storage = s.query(d, gl.MAX_COMPUTE_SHADER_STORAGE_BLOCKS)
+	let combined = s.query(d, gl.MAX_COMBINED_SHADER_STORAGE_BLOCKS)
+	d.out_long[0] = 0
+	gl.get_integer64v(gl.MAX_SHADER_STORAGE_BLOCK_SIZE, d.out_long)
+	let size = d.out_long[0]
+	let textures = s.query(d, gl.MAX_COMPUTE_TEXTURE_IMAGE_UNITS)
+	let blocks = s.query(d, gl.MAX_COMPUTE_UNIFORM_BLOCKS)
+	let block_bindings = s.query(d, gl.MAX_UNIFORM_BUFFER_BINDINGS)
+	let block_size = s.query(d, gl.MAX_UNIFORM_BLOCK_SIZE)
+	let invocations = s.query(d, gl.MAX_COMPUTE_WORK_GROUP_INVOCATIONS)
+	for i in 0..3 {
+		gl.get_integeri_v(gl.MAX_COMPUTE_WORK_GROUP_COUNT, i, d.out)
+		c.count[i] = max(0, d.out[0])
+		gl.get_integeri_v(gl.MAX_COMPUTE_WORK_GROUP_SIZE, i, d.out)
+		c.size[i] = max(0, d.out[0])
+	}
+	if gl.get_error()!=gl.NO_ERROR||!d.healthy||size<=0||blocks<1||block_bindings<=text.UNIFORMS||block_size<4096||invocations<64 { return }
+	if c.size[0]<64||c.count[0]==0||c.count[1]==0||c.count[2]==0 { return }
+	c.max_buffers = max(0, min(min(bindings, storage), min(combined, SLOTS)))
+	c.max_textures = max(0, min(textures, SLOTS))
+	c.max_storage = size
+	c.max_uniforms = min(block_size, 4096)
+	c.max_invocations = invocations
+	c.supported = c.max_buffers>=1
+	c.uniforms = gl.alloc(4096)
+	let images = s.query(d, gl.MAX_COMPUTE_IMAGE_UNIFORMS)
+	let units = s.query(d, gl.MAX_IMAGE_UNITS)
+	let outputs = s.query(d, gl.MAX_COMBINED_SHADER_OUTPUT_RESOURCES)
+	if gl.get_error()==gl.NO_ERROR {
+		c.max_outputs = max(0, outputs)
+		c.images = gl.loaded("glBindImageTexture")&&images>=1&&units>=1&&outputs>=2
+	}
+}
+
+fn close(c: Compute) {
+	for p in c.programs {
+		if p.live { gl.delete_program(p.id) }
+	}
+	if c.uniform_buffer!=0 { gl.delete_buffer(c.uniform_buffer) }
+	gl.free_mem(c.uniforms)
+}
+
+fn supports(d: s.Device, c: Compute) -> bool { return c.supported&&d.healthy }
+
+fn supports_slots(d: s.Device, c: Compute, buffers, textures: long) -> bool {
+	return supports(d, c)&&buffers>0&&buffers<=c.max_buffers&&textures>=0&&textures<=c.max_textures
+}
+
+fn supports_image(d: s.Device, c: Compute, buffers: int) -> bool { return supports(d, c)&&c.images&&buffers<c.max_outputs }
+
+fn bindable(d: s.Device, c: Compute, bytes: long) -> bool { return supports(d, c)&&bytes>0&&bytes<=c.max_storage }
+
+// What compute wrote is seen by all that follows. It waits for nothing.
+fn barrier(c: Compute) {
+	if c.supported { gl.memory_barrier(s.ALL_BARRIERS) }
+}
+
+fn _check(d: s.Device, what: str) -> bool {
+	let e = gl.get_error()
+	if e==gl.NO_ERROR { return d.healthy }
+	if e==s.CONTEXT_LOST { s.fail_device(d) }
+	return s.refuse(d, $"GLES compute {what}: GL error {e}")
+}
+
+fn _compile(d: s.Device, source: str) -> int {
+	let shader = gl.create_shader(gl.COMPUTE_SHADER)
+	if shader==0 { return 0 }
+	gl.shader_source(shader, source)
+	gl.compile_shader(shader)
+	if gl.shader_value(shader, gl.COMPILE_STATUS)==0 {
+		d.host.fault("GLES compute compile: "+gl.shader_info_log(shader))
+		gl.delete_shader(shader)
+		return 0
+	}
+	let program = gl.create_program()
+	if program!=0 {
+		gl.attach_shader(program, shader)
+		gl.link_program(program)
+	}
+	gl.delete_shader(shader)
+	if program!=0&&gl.program_value(program, gl.LINK_STATUS)==0 {
+		d.host.fault("GLES compute link: "+gl.program_info_log(program))
+		gl.delete_program(program)
+		return 0
+	}
+	return program
+}
+
+// The storage blocks have the bindings 0, 1, 2... of the slots in use.
+fn _reflect_storage(d: s.Device, p: Program) -> bool {
+	let blocks = _bits(p.buffers)
+	gl.get_program_interfaceiv(p.id, gl.SHADER_STORAGE_BLOCK, gl.ACTIVE_RESOURCES, d.out)
+	if d.out[0]!=blocks { return s.refuse(d, "GLES compute SSBO count mismatch") }
+	let ask = [gl.BUFFER_BINDING, gl.BUFFER_DATA_SIZE]
+	let got = [0, 0]
+	let length = [0]
+	var seen = 0
+	for i in 0..blocks {
+		gl.get_program_resourceiv(p.id, gl.SHADER_STORAGE_BLOCK, i, 2, ask, 2, length, got)
+		if got[0]<0||got[0]>=blocks||got[1]<0||seen>>got[0]&1!=0 { return s.refuse(d, "GLES compute SSBO binding mismatch") }
+		seen |= 1<<got[0]
+		p.minimum[got[0]] = got[1]
+	}
+	return true
+}
+
+// Uniforms outside of blocks are the sampled textures, and the image. Those in the block have no place of their own.
+fn _reflect_textures(d: s.Device, p: Program) -> bool {
+	let expected = _bits(p.textures)
+	let name: [u8] = array(max(1, gl.program_value(p.id, gl.ACTIVE_UNIFORM_MAX_LENGTH)), 0)
+	let length = [0]
+	let count = [0]
+	let kind = [0]
+	var seen = 0
+	var image = false
+	for i in 0..gl.program_value(p.id, gl.ACTIVE_UNIFORMS) {
+		gl.get_active_uniform(p.id, i, len(name), length, count, kind, name)
+		let place = gl.get_uniform_location(p.id, str(name[..length[0]]))
+		if place<0 { continue }
+		d.out[0] = -1
+		gl.get_uniformiv(p.id, place, d.out)
+		let binding = d.out[0]
+		if kind[0]==gl.IMAGE_2D {
+			if !p.image||image||count[0]!=1||binding!=0 { return s.refuse(d, "GLES compute image ABI mismatch") }
+			image = true
+			continue
+		}
+		if kind[0]!=gl.SAMPLER_2D||count[0]!=1||binding<0||binding>=expected||seen>>binding&1!=0 {
+			return s.refuse(d, "GLES compute sampler ABI mismatch")
+		}
+		seen |= 1<<binding
+	}
+	return _bits(seen)==expected&&image==p.image
+}
+
+fn _reflect(d: s.Device, c: Compute, p: Program) -> bool {
+	let group = [0, 0, 0]
+	gl.get_programiv(p.id, gl.COMPUTE_WORK_GROUP_SIZE, group)
+	if group[0]!=p.x||group[1]!=p.y||group[2]!=1||gl.program_value(p.id, gl.ACTIVE_UNIFORM_BLOCKS)!=1 {
+		return s.refuse(d, "GLES compute group/UBO ABI mismatch")
+	}
+	gl.get_active_uniform_blockiv(p.id, 0, gl.UNIFORM_BLOCK_DATA_SIZE, d.out)
+	let bytes = d.out[0]
+	if bytes<=0||bytes>c.max_uniforms { return s.refuse(d, "GLES compute UBO extent unsupported") }
+	p.uniforms = bytes
+	gl.uniform_block_binding(p.id, 0, text.UNIFORMS)
+	return _reflect_storage(d, p)&&_reflect_textures(d, p)&&_check(d, "reflection")
+}
+
+// Row: mixed (textures and storage buffers), portable, size of a group x and y, masks of buffers and textures, image, size of a
+// table of textures.
+fn create(d: s.Device, c: Compute, row: ptr, source: str) -> int {
+	c.done = false
+	let mixed = s.flag_at(row, 0)
+	let x = s.at(row, 2)
+	let y = s.at(row, 3)
+	let buffers = s.int_at(row, 4)
+	let textures = s.int_at(row, 5)
+	let image = s.flag_at(row, 6)
+	let limits = "GLES compute descriptor or resource limits unsupported"
+	if c.active!=0||!s.flag_at(row, 1)||s.at(row, 7)!=0||!supports_slots(d, c, _bits(buffers), _bits(textures)) { return s.no(d, limits) }
+	if image&&(!mixed||!supports_image(d, c, _bits(buffers)))||x<=0||y<=0||x>c.size[0]||y>c.size[1]||x*y>c.max_invocations {
+		return s.no(d, limits)
+	}
+	let whole = text.make(source, mixed, buffers, textures, image)
+	if whole=="" { return s.no(d, "GLES portable compute source rejected") }
+	s.drain(d)
+	if !d.healthy { return 0 }
+	let id = _compile(d, whole)
+	if id==0 { return 0 }
+	let p = Program { live: true, id, buffers, textures, x: int(x), y: int(y), uniforms: 0, image, minimum: array(SLOTS, 0) }
+	if !_reflect(d, c, p) {
+		gl.delete_program(id)
+		return 0
+	}
+	push(c.programs, p)
+	return len(c.programs)
+}
+
+fn _has(c: Compute, id: int) -> bool { return id>0&&id<=len(c.programs)&&c.programs[id-1].live }
+
+fn destroy(c: Compute, id: int) {
+	if id==c.active {
+		c.invalid = true
+	} else if _has(c, id) {
+		c.programs[id-1].live = false
+		gl.delete_program(c.programs[id-1].id)
+	}
+}
+
+fn _clean(c: Compute) {
+	for i in 0..SLOTS {
+		c.buffers[i] = 0
+		c.textures[i] = 0
+	}
+	c.image = 0
+	c.uniform_size = 0
+	c.invalid = false
+}
+
+fn _activate(d: s.Device, c: Compute, id: int) {
+	c.active = id
+	s.show(d, s.SEEN_COMPUTE, id)
+}
+
+fn begin(d: s.Device, c: Compute, id: int) -> bool {
+	if !d.in_frame||d.pass.open||!d.healthy { return false }
+	c.done = false
+	if !c.supported||c.active!=0||!_has(c, id) { return false }
+	_activate(d, c, id)
+	_clean(c)
+	return true
+}
+
+fn set_buffer(d: s.Device, c: Compute, slot, id: int, size: long) {
+	if c.active==0 { return }
+	if slot<0||slot>=SLOTS||c.programs[c.active-1].buffers>>slot&1==0||id==0||!bindable(d, c, size) {
+		c.invalid = true
+	} else {
+		c.buffers[slot] = id
+		c.sizes[slot] = size
+	}
+}
+
+fn set_texture(d: s.Device, c: Compute, slot, id: int) {
+	if c.active==0 { return }
+	let usable = s.texture(d, id)&&!d.textures[id-1].renderbuffer&&!d.textures[id-1].compare&&d.textures[id-1].target==gl.TEXTURE_2D
+	if slot<0||slot>=SLOTS||c.programs[c.active-1].textures>>slot&1==0||!usable {
+		c.invalid = true
+	} else {
+		c.textures[slot] = d.textures[id-1].id
+	}
+}
+
+fn set_image(d: s.Device, c: Compute, slot, id: int) -> bool {
+	if c.active==0 { return false }
+	let ok = s.texture(d, id)&&slot==0&&c.programs[c.active-1].image
+	if ok {
+		let t = d.textures[id-1]
+		if t.storage&&t.format==s.RGBA16F&&t.target==gl.TEXTURE_2D&&t.levels==1&&t.samples==1 {
+			c.image = t.id
+			return true
+		}
+	}
+	c.invalid = true
+	return false
+}
+
+fn forget_buffer(c: Compute, id: int) {
+	if c.active!=0&&contains(c.buffers, id) { c.invalid = true }
+}
+
+fn forget_texture(c: Compute, id: int) {
+	if c.active!=0&&(c.image==id||contains(c.textures, id)) { c.invalid = true }
+}
+
+fn set_uniforms(c: Compute, data: ptr, size: long) {
+	if c.active==0 { return }
+	if gl.is_null(data)||size<c.programs[c.active-1].uniforms||size>c.max_uniforms {
+		c.invalid = true
+	} else {
+		gl.copy_mem(c.uniforms, data, size)
+		c.uniform_size = size
+	}
+}
+
+fn _ready(d: s.Device, c: Compute, p: Program) -> bool {
+	for i in 0..SLOTS {
+		if p.buffers>>i&1!=0 {
+			let id = c.buffers[i]
+			if id==0||!bindable(d, c, c.sizes[i])||c.sizes[i]<p.minimum[text.binding(p.buffers, i)] { return false }
+			for j in 0..i {
+				if c.buffers[j]==id { return false }
+			}
+		}
+		if p.textures>>i&1!=0&&c.textures[i]==0 { return false }
+	}
+	return !p.image||c.image!=0&&supports_image(d, c, _bits(p.buffers))&&!contains(c.textures, c.image)
+}
+
+fn _bind(c: Compute, p: Program) {
+	// A small buffer that is given up for every dispatch: those before keep their memory.
+	gl.bind_buffer(gl.UNIFORM_BUFFER, c.uniform_buffer)
+	gl.buffer_data(gl.UNIFORM_BUFFER, c.uniform_size, c.uniforms, gl.STREAM_DRAW)
+	gl.bind_buffer_base(gl.UNIFORM_BUFFER, text.UNIFORMS, c.uniform_buffer)
+	gl.use_program(p.id)
+	for i in 0..SLOTS {
+		if p.buffers>>i&1!=0 { gl.bind_buffer_base(gl.SHADER_STORAGE_BUFFER, text.binding(p.buffers, i), c.buffers[i]) }
+		if p.textures>>i&1!=0 {
+			let unit = text.binding(p.textures, i)
+			gl.active_texture(gl.TEXTURE0+unit)
+			gl.bind_sampler(unit, 0)
+			gl.bind_texture(gl.TEXTURE_2D, c.textures[i])
+		}
+	}
+	if p.image { gl.bind_image_texture(0, c.image, 0, false, 0, gl.WRITE_ONLY, gl.RGBA16F) }
+}
+
+// x and y in threads.
+fn dispatch(d: s.Device, c: Compute, x, y: long) -> bool {
+	if !d.in_frame||d.pass.open||!d.healthy { return false }
+	c.done = false
+	if c.active==0||!c.supported||c.invalid||x<=0||y<=0 { return false }
+	let p = c.programs[c.active-1]
+	if c.uniform_size<p.uniforms { return false }
+	let groups_x = (x+p.x-1)/p.x
+	let groups_y = (y+p.y-1)/p.y
+	if groups_x>c.count[0]||groups_y>c.count[1]||!_ready(d, c, p) { return false }
+	s.drain(d)
+	if !d.healthy { return false }
+	if c.uniform_buffer==0 { c.uniform_buffer = gl.create_buffer() }
+	if c.uniform_buffer==0 { return false }
+	_bind(c, p)
+	if !_check(d, "bindings") { return false }
+	gl.dispatch_compute(int(groups_x), int(groups_y), 1)
+	let sent = _check(d, "dispatch")
+	barrier(c)
+	if !_check(d, "barrier") {
+		s.fail_device(d)
+		return false
+	}
+	c.done = sent
+	return sent
+}
+
+fn end(d: s.Device, c: Compute) {
+	if c.active==0 { return }
+	let p = c.programs[c.active-1]
+	gl.use_program(0)
+	for i in 0.._bits(p.buffers) { gl.bind_buffer_base(gl.SHADER_STORAGE_BUFFER, i, 0) }
+	gl.bind_buffer_base(gl.UNIFORM_BUFFER, text.UNIFORMS, 0)
+	if p.image { gl.bind_image_texture(0, 0, 0, false, 0, gl.WRITE_ONLY, gl.RGBA16F) }
+	_activate(d, c, 0)
+	_clean(c)
+	d.pipeline = 0
+	s.forget(d)
+}

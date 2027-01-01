@@ -1,0 +1,178 @@
+// Splashes and wakes (engine/world/nereid/NereidInteractions.h, NereidWakeDirection.h, NereidSphereInteractions.h): at most one event of a body in a
+// step. Whoever shows or plays them reads the output after the step; its tick is that of the step.
+use game/archive
+use game/num
+use game/pools
+use game/vec
+
+const NONE = 0
+const ENTER = 1
+const EXIT = 2
+const SURFACE_WAKE = 3
+const SWITCH_BODY = 4
+
+@c value struct WaterInteractionComponent {
+	wake_spacing: num.Num // metres from one wake to the next
+	surface_wake_depth: num.Num // deeper bodies leave no wake
+	wake_radius: num.Num
+	splash_radius: num.Num
+	strength: num.Num // 0 to 16
+	emit_surface_wakes: bool
+	enabled: bool
+}
+
+struct WaterInteractionStateComponent {
+	initialized: bool
+	previously_submerged: bool
+	previous_body: pools.Entity
+	previous_surface_y: num.Num // of a sea around a planet: the radius of its surface
+	previous_position: vec.V3
+	wake_anchor: vec.V3
+}
+
+struct WaterInteractionOutputComponent {
+	kind: int
+	water: pools.Entity
+	position: vec.V3
+	radius: num.Num
+	strength: num.Num
+	tick: long
+}
+
+struct WaterWakeDirectionComponent {
+	direction: vec.V2 // along x and z, of length 1; 0 for one that stands
+	travelled: num.Num
+	sampled_tick: long
+}
+
+// The water that a body met.
+struct Met {
+	wet: bool
+	body: pools.Entity
+	surface: num.Num
+	depth: num.Num
+	there: vec.V3 // where a splash is
+	out: vec.V3 // where one is that leaves the water
+}
+
+fn new_water_interaction_component() -> WaterInteractionComponent {
+	return WaterInteractionComponent {
+		wake_spacing: num.of(2),
+		surface_wake_depth: num.of(1),
+		wake_radius: num.of(1),
+		splash_radius: num.of(2),
+		strength: num.of(1),
+		emit_surface_wakes: true,
+		enabled: true
+	}
+}
+fn new_interaction_state() -> WaterInteractionStateComponent = WaterInteractionStateComponent {
+	initialized: false, previously_submerged: false, previous_body: pools.nobody(), previous_surface_y: num.zero(), previous_position: vec.new_v3(), wake_anchor: vec.new_v3()
+}
+fn new_interaction_output() -> WaterInteractionOutputComponent = WaterInteractionOutputComponent {
+	kind: NONE, water: pools.nobody(), position: vec.new_v3(), radius: num.zero(), strength: num.zero(), tick: 0
+}
+fn new_wake_direction() -> WaterWakeDirectionComponent = WaterWakeDirectionComponent { direction: vec.new_v2(), travelled: num.zero(), sampled_tick: 0 }
+
+fn _in_reach(v: num.Num) -> bool = v>num.zero()&&v<=num.of(1000)
+
+fn _is_sound(c: WaterInteractionComponent) -> bool {
+	return c.enabled&&c.strength>num.zero()&&c.strength<=num.of(16)&&_in_reach(c.wake_spacing)&&_in_reach(c.surface_wake_depth)&&_in_reach(c.wake_radius)&&_in_reach(c.splash_radius)
+}
+
+fn _tell(o: WaterInteractionOutputComponent, s: WaterInteractionStateComponent, c: WaterInteractionComponent, kind: int, body: pools.Entity, at: vec.V3, radius: num.Num, probe: vec.V3) {
+	o.kind = kind
+	o.water = body
+	o.position = at
+	o.radius = radius
+	o.strength = c.strength
+	s.wake_anchor = probe
+}
+
+// A body that is made or loaded in the water makes no splash. `around`: the sea of a planet, where the way of a wake is measured in space and a dry body
+// begins its wake where it goes in.
+fn step(m: Met, probe: vec.V3, c: WaterInteractionComponent, s: WaterInteractionStateComponent, tick: long, around: bool) -> WaterInteractionOutputComponent {
+	let o = new_interaction_output()
+	o.tick = tick
+	if !_is_sound(c) {
+		s.initialized = false
+		s.previously_submerged = false
+		return o
+	}
+	if !s.initialized {
+		s.initialized = true
+		s.wake_anchor = probe
+	} else if m.wet&&!s.previously_submerged {
+		_tell(o, s, c, ENTER, m.body, m.there, c.splash_radius, probe)
+	} else if !m.wet&&s.previously_submerged {
+		_tell(o, s, c, EXIT, s.previous_body, m.out, c.splash_radius, probe)
+	} else if m.wet&&!(m.body==s.previous_body) {
+		_tell(o, s, c, SWITCH_BODY, m.body, m.there, c.splash_radius, probe)
+	} else if m.wet&&c.emit_surface_wakes&&m.depth<=c.surface_wake_depth {
+		let d = probe-s.wake_anchor
+		let way = around ? vec.square(d) : d.x*d.x+d.z*d.z
+		if way>=c.wake_spacing*c.wake_spacing { _tell(o, s, c, SURFACE_WAKE, m.body, m.there, c.wake_radius, probe) }
+	}
+	if around&&(!m.wet||!s.previously_submerged)&&o.kind==NONE { s.wake_anchor = probe }
+	s.previously_submerged = m.wet
+	s.previous_body = m.wet ? m.body : pools.nobody()
+	s.previous_surface_y = m.wet ? m.surface : num.zero()
+	s.previous_position = probe
+	return o
+}
+
+fn wake_direction(from, to: vec.V3, tick: long) -> WaterWakeDirectionComponent {
+	let d = vec.V2 { x: to.x-from.x, y: to.z-from.z }
+	let travelled = vec.length2(d)
+	return WaterWakeDirectionComponent { direction: travelled>num.zero() ? d/travelled : vec.new_v2(), travelled, sampled_tick: tick }
+}
+
+fn save_interaction(a: archive.Archive, c: WaterInteractionComponent) -> WaterInteractionComponent {
+	let wake_spacing = archive.number(a, c.wake_spacing)
+	let surface_wake_depth = archive.number(a, c.surface_wake_depth)
+	let wake_radius = archive.number(a, c.wake_radius)
+	let splash_radius = archive.number(a, c.splash_radius)
+	let strength = archive.number(a, c.strength)
+	let emit_surface_wakes = archive.flag(a, c.emit_surface_wakes)
+	return WaterInteractionComponent { wake_spacing, surface_wake_depth, wake_radius, splash_radius, strength, emit_surface_wakes, enabled: archive.flag(a, c.enabled) }
+}
+
+fn save_state(a: archive.Archive, s: WaterInteractionStateComponent) -> WaterInteractionStateComponent {
+	s.initialized = archive.flag(a, s.initialized)
+	s.previously_submerged = archive.flag(a, s.previously_submerged)
+	s.previous_body = archive.entity(a, s.previous_body)
+	s.previous_surface_y = archive.number(a, s.previous_surface_y)
+	s.previous_position = archive.point(a, s.previous_position)
+	s.wake_anchor = archive.point(a, s.wake_anchor)
+	return s
+}
+
+fn save_output(a: archive.Archive, o: WaterInteractionOutputComponent) -> WaterInteractionOutputComponent {
+	o.kind = archive.small(a, o.kind, 1)
+	o.water = archive.entity(a, o.water)
+	o.position = archive.point(a, o.position)
+	o.radius = archive.number(a, o.radius)
+	o.strength = archive.number(a, o.strength)
+	o.tick = archive.half(a, o.tick)
+	return o
+}
+
+fn save_wake(a: archive.Archive, w: WaterWakeDirectionComponent) -> WaterWakeDirectionComponent {
+	w.direction = archive.flat(a, w.direction)
+	w.travelled = archive.number(a, w.travelled)
+	w.sampled_tick = archive.half(a, w.sampled_tick)
+	return w
+}
+
+test "in, along and out of the water" {
+	let s = new_interaction_state()
+	let c = new_water_interaction_component()
+	let lake = pools.Entity { index: 4, gen: 0 }
+	let at: fn(int, bool) -> int = (x, wet) => step(Met { wet, body: lake, surface: num.one(), depth: num.ratio(1, 2), there: vec.new_v3(), out: vec.new_v3() }, vec.V3 { x: num.of(x), y: num.zero(), z: num.zero() }, c, s, 7, false).kind
+	assert at(0, false)==NONE
+	assert at(1, true)==ENTER
+	assert at(2, true)==NONE
+	assert at(3, true)==SURFACE_WAKE
+	assert at(4, false)==EXIT
+	assert at(5, false)==NONE
+}

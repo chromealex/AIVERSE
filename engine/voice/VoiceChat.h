@@ -14,6 +14,8 @@
 //
 // Presentation only: never touches the simulation, saves or replays. Settings persist through saveSettings()/
 // loadSettings() in the player's user data, next to the audio settings.
+//
+// The session is Fledge (engine/fledge/voice_chat.fdg); this class lends it the microphone, the link and the mixer.
 #pragma once
 #include "JitterBuffer.h"
 #include "VoiceLink.h"
@@ -73,13 +75,13 @@ public:
     audio::AudioCapture& capture() { return capture_; }   // capture().openSource() + push() in tests
     const std::string& captureError() const { return capture_.error(); }
 
-    void setTalkHeld(bool held) { tx_.setTalkHeld(held); }
+    void setTalkHeld(bool held);
     void setMode(TalkMode m);
-    TalkMode mode() const { return settings_.mode; }
+    TalkMode mode() const { return TalkMode(now_.mode); }
     void setChannel(uint8_t c);
-    uint8_t channel() const { return settings_.channel; }
+    uint8_t channel() const { return uint8_t(now_.channel); }
     void setWhisperTarget(uint32_t target);          // and switches to the Direct channel when target != 0
-    void setLocalId(uint32_t id) { localId_ = id; }
+    void setLocalId(uint32_t id);
 
     void setSpeakerPosition(uint32_t speaker, float x, float y, float z);
     void clearSpeakerPosition(uint32_t speaker);
@@ -89,14 +91,14 @@ public:
     void setSpeakerVolume(uint32_t speaker, float v);
     void setOutputVolume(float v);
     void apply(const VoiceChatSettings& s);
-    const VoiceChatSettings& settings() const { return settings_; }
+    VoiceChatSettings settings() const;
 
     void update(double dt, uint64_t nowMs);
     void setPaused(bool paused);                     // app in the background: stop capture and playback
 
-    bool talking() const { return tx_.talking(); }
-    bool micSpeech() const { return tx_.speech(); }
-    float micLevelDb() const { return tx_.levelDb(); }
+    bool talking() const { return now_.talking; }
+    bool micSpeech() const { return now_.speech; }
+    float micLevelDb() const { return now_.levelDb; }
     std::vector<SpeakerInfo> speakers() const;
     void setFrameSink(FrameSink sink) { sink_ = std::move(sink); }
 
@@ -104,40 +106,31 @@ public:
     bool loadSettings(const std::string& text);
 
     struct Stats { uint64_t framesCaptured = 0, packetsSent = 0, packetsReceived = 0, packetsDropped = 0; };
-    const Stats& stats() const { return stats_; }
+    const Stats& stats() const { return now_.stats; }
 
 private:
-    struct Speaker {
-        explicit Speaker(uint32_t id) : id(id), feed(std::make_shared<audio::PcmFeed>(kVoiceSampleRate, 8192)) {}
-        uint32_t id;
-        JitterBuffer jitter;
-        std::shared_ptr<audio::PcmFeed> feed;
-        audio::VoiceId voice = audio::kNoVoice;
-        bool positional = false, hasPos = false;
-        float x = 0, y = 0, z = 0;
-        uint8_t channel = 0;
+    struct Object;
+    // How things are; the object writes it (ChatNow in voice_chat.fdg).
+    struct Now {
+        Stats stats;
         float levelDb = -120.f;
-        double lastAudio = -1.0, lastPacket = -1.0;
+        int32_t mode = 0, channel = 0;
+        bool talking = false, speech = false;
     };
-    Speaker& speaker(uint32_t id);
-    void startVoice(Speaker& s);
-    void stopVoice(Speaker& s);
-    float gainOf(uint32_t id) const;
+    int64_t ask(int what, int64_t x, void* p);
+    int64_t start(uint32_t speaker, const float* how);
+    std::shared_ptr<audio::PcmFeed>& feed(uint32_t speaker);
+    void all(const VoiceChatSettings& s);
 
     audio::AudioEngine* engine_;
     VoiceLink link_;
-    VoiceChatSettings settings_;
-    uint32_t localId_;
+    std::string inputDevice_;
     audio::AudioCapture capture_;
-    VoiceTransmitter tx_;
-    std::map<uint32_t, std::unique_ptr<Speaker>> speakers_;
-    std::vector<float> pending_;           // captured samples not yet a whole frame
-    std::vector<float> frame_;
-    std::vector<std::vector<uint8_t>> out_;
+    std::map<uint32_t, std::shared_ptr<audio::PcmFeed>> feeds_;   // what the mixer plays of each speaker
+    std::vector<uint8_t> packet_;
     FrameSink sink_;
-    Stats stats_;
-    double time_ = 0, lastPose_ = -1;
-    bool paused_ = false;
+    Now now_;
+    std::unique_ptr<Object> object_;
 };
 
 } // namespace nemi::voice

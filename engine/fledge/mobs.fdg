@@ -1,0 +1,349 @@
+// How mobs behave (engine/mechanics/MobBehaviour.h): they wander around a place, hunt, flee, go home and keep apart from each other. It
+// gives the way that a mob wants to go and never moves it.
+//
+// A run of a game is played again from its inputs, so every operation keeps its order.
+use chances
+use combat
+use real
+
+// Rules, whole numbers.
+const C_DELAY = 0
+const C_LEG = 1
+const C_TRIES = 2
+const C_FLEE = 3 // health below which it flees, thousandths; 0 for never
+const C_BRAVE = 4 // and from which on it stops
+const C_FLEE_TICKS = 5
+const C_WANDER = 6
+const C_SPACING = 7 // of the two radii, thousandths
+const C_SHARE = 8 // the most that others change of the way, thousandths
+const C_NEAR = 9 // how many others count
+// Rules, numbers of the simulation.
+const N_SEE = 0
+const N_LOSE = 1
+const N_STOP = 2
+const N_SWITCH = 3
+const N_INNER = 4
+const N_OUTER = 5
+const N_ARRIVE = 6
+const N_LEASH = 7
+const N_FLEE = 8
+const N_AHEAD = 9
+
+// The mob, whole numbers and then numbers: its place, its home, the place around which it wanders, its radius.
+const M_ID = 0
+const M_HEALTH = 1
+const M_COMMITTED = 2
+const M_PRIORITY = 3
+const M_LOCKED = 4
+const X_HOME = 2
+const X_ANCHOR = 4
+const X_RADIUS = 6
+
+// Whom it sees: an id, a place, 1 for an enemy, 1 for one that can be a target. Others near it: an id, a place and a radius. Four numbers
+// of 64 bits each; the marks are the bytes of the last one.
+const SEEN = 4
+const B_ENEMY = 24
+const B_TARGET = 25
+const BYTES = 32
+
+// State, whole numbers and then numbers: where it goes, where its way began.
+const S_MODE = 0
+const S_TARGET = 1
+const S_UNTIL = 2
+const S_LAST = 3
+const S_BEGUN = 4
+const Y_FROM = 2
+
+const IDLE = 0
+const WANDER = 1
+const HUNT = 2
+const FLEE = 3
+const HOME = 4
+
+const LATEST = 4294967295
+
+fn _way[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, combat.FAR))
+
+fn sound[T: real.Real](c: [long], n: [T]) -> bool {
+	let ways = _way(n[N_SEE])&&_way(n[N_LOSE])&&!(n[N_LOSE]<n[N_SEE])&&_way(n[N_STOP])&&_way(n[N_SWITCH])&&_way(n[N_INNER])&&_way(n[N_OUTER])
+	let more = !(n[N_OUTER]<n[N_INNER])&&real.whole(n[0], 0)<n[N_ARRIVE]&&_way(n[N_LEASH])&&_way(n[N_FLEE])&&_way(n[N_AHEAD])
+	let ticks = c[C_DELAY]<=36000&&c[C_LEG]>0&&c[C_LEG]<=36000&&c[C_TRIES]>0&&c[C_TRIES]<=32&&c[C_FLEE_TICKS]<=36000
+	let shares = c[C_FLEE]>=0&&c[C_FLEE]<=1000&&c[C_BRAVE]>=c[C_FLEE]&&c[C_BRAVE]<=1000&&c[C_SPACING]>0&&c[C_SPACING]<=10000&&c[C_SHARE]>=0&&c[C_SHARE]<=1000
+	return ways&&more&&ticks&&shares&&c[C_NEAR]<=256
+}
+
+fn _placed[T: real.Real](x, y: T) -> bool {
+	let most = real.whole(x, combat.FAR)
+	let least = real.whole(x, -combat.FAR)
+	return real.in_range(x, least, most)&&real.in_range(y, least, most)
+}
+
+fn _wide[T: real.Real](r: T) -> bool = real.in_range(r, real.whole(r, 0), real.whole(r, combat.LARGEST))
+
+fn _sound_input[T: real.Real](m: [long], x: [T], ids: [long], places: [T], near_ids: [long], near: [T]) -> bool {
+	if m[M_ID]<=0||!_placed(x[0], x[1])||!_placed(x[X_HOME], x[X_HOME+1])||!_placed(x[X_ANCHOR], x[X_ANCHOR+1])||!_wide(x[X_RADIUS]) { return false }
+	if m[M_HEALTH]<0||m[M_HEALTH]>1000||m[M_COMMITTED]<0||m[M_PRIORITY]<0||len(ids)/SEEN>4096||len(near_ids)/SEEN>256 { return false }
+	var rising = true
+	var before: long = 0
+	for i in 0..len(ids)/SEEN {
+		let id = ids[SEEN*i]
+		if id<=0||!_placed(places[SEEN*i+1], places[SEEN*i+2]) { return false }
+		if id<=before { rising = false }
+		before = id
+	}
+	if !rising {
+		let sorted = array(len(ids)/SEEN, long(0))
+		for i in 0..len(sorted) { sorted[i] = ids[SEEN*i] }
+		sort(sorted)
+		for i in 1..len(sorted) { if sorted[i]==sorted[i-1] { return false } }
+	}
+	for i in 0..len(near_ids)/SEEN { if near_ids[SEEN*i]<=0||!_placed(near[SEEN*i+1], near[SEEN*i+2])||!_wide(near[SEEN*i+3]) { return false } }
+	return true
+}
+
+// The way (x, y) with what others near it change; `out` gets that change. Those on the same place part by their ids.
+fn apart[T: real.Real](c: [long], n: [T], id: long, at: [T], x, y: T, ids: [long], near, out: [T]) {
+	let zero = real.whole(x, 0)
+	let one = real.whole(x, 1)
+	out[0] = zero
+	out[1] = zero
+	let size = real.root(x*x+y*y)
+	if size==zero||c[C_NEAR]==0 { return }
+	let fx = x/size
+	let fy = y/size
+	let rx = fy
+	let ry = real.minus(fx)
+	// The nearest ones, nearest first.
+	let most = int(min(c[C_NEAR], len(ids)/SEEN))
+	let who = array(most, 0)
+	let squares = array(most, zero)
+	var held = 0
+	for i in 0..len(ids)/SEEN {
+		if ids[SEEN*i]==id { continue }
+		let dx = near[SEEN*i+1]-at[0]
+		let dy = near[SEEN*i+2]-at[1]
+		let square = dx*dx+dy*dy
+		if held==most&&!_before(square, ids[SEEN*i], squares[held-1], ids[SEEN*who[held-1]]) { continue }
+		if held<most { held += 1 }
+		var k = held-1
+		while k>0&&_before(square, ids[SEEN*i], squares[k-1], ids[SEEN*who[k-1]]) {
+			who[k] = who[k-1]
+			squares[k] = squares[k-1]
+			k -= 1
+		}
+		who[k] = i
+		squares[k] = square
+	}
+	var sx = zero
+	var sy = zero
+	let slant = real.ratio(zero, 70710678, 100000000)
+	for k in 0..held {
+		let o = SEEN*who[k]
+		let dx = at[0]-near[o+1]
+		let dy = at[1]-near[o+2]
+		let far = real.root(dx*dx+dy*dy)
+		let space = (at[X_RADIUS]+near[o+3])*real.ratio(zero, c[C_SPACING], 1000)
+		if !(zero<space) { continue }
+		if far==zero {
+			let way = slant*(id<ids[o] ? one : real.whole(zero, -1))
+			sx = sx+way
+			sy = sy+way
+			continue
+		}
+		if far<space {
+			let push = one-far/space
+			sx = sx+dx/far*push
+			sy = sy+dy/far*push
+		}
+		let ahead = real.minus(dx*fx+dy*fy)
+		let aside = dx*rx+dy*ry
+		let off = real.size(aside)
+		if zero<ahead&&ahead<space+n[N_AHEAD]&&off<space {
+			let side = space*real.ratio(zero, 1, 10)<off&&aside<zero ? real.whole(zero, -1) : one
+			let fade = zero<n[N_AHEAD] ? one-real.most(zero, ahead-space)/n[N_AHEAD] : one
+			let step = side*(one-off/space)*fade
+			sx = sx+rx*step
+			sy = sy+ry*step
+		}
+	}
+	let long_ = real.root(sx*sx+sy*sy)
+	if long_==zero { return }
+	let cut = real.most(one, long_)
+	let share = size*real.ratio(zero, c[C_SHARE], 1000)
+	out[0] = sx/cut*share
+	out[1] = sy/cut*share
+}
+
+fn _before[T: real.Real](a: T, a_id: long, b: T, b_id: long) -> bool = a<b||a==b&&a_id<b_id
+
+fn _square[T: real.Real](at: [T], x, y: T) -> T {
+	let dx = x-at[0]
+	let dy = y-at[1]
+	return dx*dx+dy*dy
+}
+
+// Whom a mob sees.
+struct Seen[T] {
+	ids: [long]
+	places: [T]
+	marks: [u8]
+}
+
+fn _target[T: real.Real](o: Seen[T], id: long) -> int {
+	if id==0 { return -1 }
+	for i in 0..len(o.ids)/SEEN { if o.ids[SEEN*i]==id&&o.marks[BYTES*i+B_ENEMY]!=0&&o.marks[BYTES*i+B_TARGET]!=0 { return i } }
+	return -1
+}
+
+// The nearest enemy within a way, the one with the smaller id of two; `any`: also one that can't be a target.
+fn _nearest[T: real.Real](o: Seen[T], x: [T], within: T, any: bool) -> int {
+	var best = -1
+	var least = within*within
+	for i in 0..len(o.ids)/SEEN {
+		if o.marks[BYTES*i+B_ENEMY]==0||!any&&o.marks[BYTES*i+B_TARGET]==0 { continue }
+		let square = _square(x, o.places[SEEN*i+1], o.places[SEEN*i+2])
+		if least<square||best>=0&&!(square<least)&&o.ids[SEEN*i]>=o.ids[SEEN*best] { continue }
+		best = i
+		least = square
+	}
+	return best
+}
+
+// One tick. `walks` says whether the mob can walk from its place to `point`. `out`: the way it wants to go and what others change of it.
+// Gives 0 if something is not sound, and then nothing changes; else 1, 2 more if it comes closer, 4 more if it has a new target.
+fn step[T: real.Real](c: [long], n: [T], s: [long], y: [T], tick: long, m: [long], x: [T], ids: [long], places: [T], marks: [u8], near_ids: [long], near: [T], chance: [long], point: [T], walks: fn() -> bool, out: [T]) -> int {
+	if !sound(c, n)||s[S_BEGUN]!=0&&tick<=s[S_LAST]||!_sound_input(m, x, ids, places, near_ids, near) { return 0 }
+	let o = Seen { ids, places, marks }
+	let zero = real.whole(n[0], 0)
+	let before = s[S_TARGET]
+	s[S_BEGUN] = 1
+	s[S_LAST] = tick
+	let rest = tick+c[C_DELAY]&LATEST
+	let committed = _target(o, m[M_COMMITTED])
+	if zero<n[N_LEASH]&&committed<0 {
+		let home = _square(x, x[X_HOME], x[X_HOME+1])
+		if s[S_MODE]==HOME||n[N_LEASH]*n[N_LEASH]<home { // home first; targets do not count until it is there
+			if !(n[N_ARRIVE]*n[N_ARRIVE]<home) {
+				s[S_MODE] = IDLE
+				s[S_UNTIL] = rest
+			} else {
+				s[S_MODE] = HOME
+				s[S_TARGET] = 0
+				y[0] = x[X_HOME]
+				y[1] = x[X_HOME+1]
+			}
+		}
+	}
+	if s[S_MODE]!=HOME {
+		if c[C_FLEE]>0&&committed<0 { _flee(c, n, s, y, tick, m, x, o) }
+		if s[S_MODE]!=FLEE { _hunt(n, s, y, rest, m, x, o, committed) }
+	}
+	if (s[S_MODE]==IDLE||s[S_MODE]==WANDER)&&c[C_WANDER]!=0 {
+		if s[S_MODE]==WANDER {
+			let gx = y[0]-x[0]
+			let gy = y[1]-x[1]
+			let passed = !(zero<gx*(y[0]-y[Y_FROM])+gy*(y[1]-y[Y_FROM+1]))
+			if !(n[N_ARRIVE]*n[N_ARRIVE]<gx*gx+gy*gy)||passed||tick>=s[S_UNTIL] {
+				s[S_MODE] = IDLE
+				s[S_UNTIL] = rest
+			}
+		}
+		if s[S_MODE]==IDLE&&tick>=s[S_UNTIL] { _wander(c, n, s, y, tick, x, chance, point, walks) }
+	} else if s[S_MODE]==IDLE {
+		s[S_TARGET] = 0
+	}
+	for k in 0..4 { out[k] = zero }
+	let target = s[S_MODE]==HUNT||s[S_MODE]==FLEE ? s[S_TARGET] : 0
+	let told = target!=before&&target!=0 ? 5 : 1
+	if s[S_MODE]==IDLE||m[M_LOCKED]!=0 { return told }
+	let dx = y[0]-x[0]
+	let dy = y[1]-x[1]
+	let far = real.root(dx*dx+dy*dy)
+	if s[S_MODE]==HUNT&&!(n[N_STOP]<far) { return told }
+	if zero<far {
+		out[0] = dx/far
+		out[1] = dy/far
+	}
+	apart(c, n, m[M_ID], x, out[0], out[1], near_ids, near, point)
+	out[2] = point[0]
+	out[3] = point[1]
+	let wx = out[0]+out[2]
+	let wy = out[1]+out[3]
+	let size = real.root(wx*wx+wy*wy)
+	let one = real.whole(zero, 1)
+	let cut = one<size ? one/size : one
+	out[0] = one<size ? wx*cut : wx
+	out[1] = one<size ? wy*cut : wy
+	return told+2
+}
+
+fn _flee[T: real.Real](c: [long], n: [T], s: [long], y: [T], tick: long, m: [long], x: [T], o: Seen[T]) {
+	let threat = _nearest(o, x, n[N_FLEE], true)
+	let begins = s[S_MODE]!=FLEE&&m[M_HEALTH]<=c[C_FLEE]&&threat>=0
+	let goes_on = s[S_MODE]==FLEE&&threat>=0&&m[M_HEALTH]<c[C_BRAVE]&&tick<s[S_UNTIL]
+	if begins||goes_on {
+		if begins {
+			s[S_MODE] = FLEE
+			s[S_UNTIL] = tick+c[C_FLEE_TICKS]&LATEST
+		}
+		s[S_TARGET] = o.ids[SEEN*threat]
+		let dx = x[0]-o.places[SEEN*threat+1]
+		let dy = x[1]-o.places[SEEN*threat+2]
+		let far = real.root(dx*dx+dy*dy)
+		let turn = real.ratio(far, m[M_ID]%360, 360)
+		let same = far==real.whole(far, 0)
+		y[0] = x[0]+(same ? real.sine(turn) : dx/far)*n[N_FLEE]
+		y[1] = x[1]+(same ? real.cosine(turn) : dy/far)*n[N_FLEE]
+	} else if s[S_MODE]==FLEE {
+		s[S_MODE] = IDLE
+		s[S_TARGET] = 0
+		s[S_UNTIL] = tick+c[C_DELAY]&LATEST
+	}
+}
+
+fn _hunt[T: real.Real](n: [T], s: [long], y: [T], rest: long, m: [long], x: [T], o: Seen[T], committed: int) {
+	var t = committed
+	if t<0 { t = _target(o, m[M_PRIORITY]) }
+	if t<0 {
+		t = _nearest(o, x, n[N_SEE], false)
+		let now = s[S_MODE]==HUNT ? _target(o, s[S_TARGET]) : -1
+		if now>=0 {
+			let square = _square(x, o.places[SEEN*now+1], o.places[SEEN*now+2])
+			if !(n[N_LOSE]*n[N_LOSE]<square) { // it stays, unless another one is clearly nearer
+				let margin = real.root(square)-n[N_SWITCH]
+				let nearer = t>=0&&t!=now&&real.whole(margin, 0)<margin&&_square(x, o.places[SEEN*t+1], o.places[SEEN*t+2])<margin*margin
+				if !nearer { t = now }
+			}
+		}
+	}
+	if t>=0 {
+		s[S_MODE] = HUNT
+		s[S_TARGET] = o.ids[SEEN*t]
+		y[0] = o.places[SEEN*t+1]
+		y[1] = o.places[SEEN*t+2]
+	} else if s[S_MODE]==HUNT {
+		s[S_MODE] = IDLE
+		s[S_TARGET] = 0
+		s[S_UNTIL] = rest
+	}
+}
+
+// A place in the ring around the anchor that it can walk to.
+fn _wander[T: real.Real](c: [long], n: [T], s: [long], y: [T], tick: long, x: [T], chance: [long], point: [T], walks: fn() -> bool) {
+	let inner = n[N_INNER]*n[N_INNER]
+	let outer = n[N_OUTER]*n[N_OUTER]
+	for _ in 0..int(c[C_TRIES]) {
+		let turn = chances.unit(chance, inner)
+		let far = real.root(inner+chances.unit(chance, inner)*(outer-inner))
+		point[0] = x[X_ANCHOR]+real.sine(turn)*far
+		point[1] = x[X_ANCHOR+1]+real.cosine(turn)*far
+		if !_placed(point[0], point[1])||!walks() { continue }
+		s[S_MODE] = WANDER
+		y[0] = point[0]
+		y[1] = point[1]
+		y[Y_FROM] = x[0]
+		y[Y_FROM+1] = x[1]
+		s[S_UNTIL] = tick+c[C_LEG]&LATEST
+		return
+	}
+}

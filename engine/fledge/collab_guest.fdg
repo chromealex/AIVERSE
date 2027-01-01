@@ -1,0 +1,563 @@
+// A participant of an edited document (docs/collab.md): what the host confirmed, and on top of it what this one did and the host did not say
+// yet. Undo takes back what this participant did, and leaves alone what somebody else changed after it.
+use collab_change as change
+use collab_document as doc
+use collab_line as wire
+use game_data as data
+
+enum GuestSay {
+	SEND // a message for the connection
+	CLOSE
+	LINE // for the host, to be handed back with SEND_LINE
+	TEXT // an answer
+}
+
+enum GuestDo {
+	HELLO // the first line, without a key
+	HEAR // a line, without a key
+	LOST // the connection, without a key
+	EDIT // operations as a list; `n` is 1 for the agent that works through this participant; the label is the other text
+	COMMIT // the same from a whole document
+	UNDO // says {"label", "applied", "skipped", "done"} and the line
+	REDO
+	PRESENCE
+	AGENT // its name
+	TAKE_CHANGED // whether the document changed since the last time
+	DOCUMENT
+	CONFIRMED
+	STATE
+	SAVE
+	IS_LARGE
+	WANTED // whether to dial now; `n` is the time in ms
+	OPEN // the connection is there; the text is the key
+	LINK_HEAR
+	LINK_LOST
+	SEND_LINE
+	STOP
+}
+
+const _UNDOS = 256
+const _RECENT = 64
+
+struct Step { forward, back: doc.Op }
+
+struct Entry { label: str, steps: [Step] }
+
+struct Recent { seq, actor: long, by, label: str }
+
+enum LinkState { OFFLINE, CONNECTING, JOINED }
+
+struct Link {
+	key: str
+	state: LinkState
+	challenge: str
+	reader: wire.Reader
+	stopped: bool
+	retry, wait: long
+	lost: int
+}
+
+struct Guest {
+	name, kind, color: str
+	limits: wire.Limits
+	joined, ever, changed: bool // `ever`: was welcome once, so there is a document
+	actor: int
+	token, error: str
+	seq, number: long
+	confirmed, visible: doc.Doc
+	pending: [change.Change]
+	undo, redo: [[Entry]] // of the person and of the agent
+	agent: str
+	state: data.Node
+	peers: [wire.Person] // by number
+	recent: [Recent]
+	link: Link
+	kept, spent: long
+	say: fn(GuestSay, int, str)
+	chance: fn(ptr, int)
+}
+
+fn new_guest(name, kind, color: str, limits: wire.Limits, say: fn(GuestSay, int, str), chance: fn(ptr, int)) -> Guest {
+	return Guest {
+		name: wire.first_of(name, limits.name)
+		kind: wire.known_kind(kind)
+		color: wire.known_color(color)
+		limits
+		joined: false
+		ever: false
+		changed: false
+		actor: 0
+		token: ""
+		error: ""
+		seq: 0
+		number: 0
+		confirmed: doc.Doc { root: data.nothing() }
+		visible: doc.Doc { root: data.nothing() }
+		pending: []
+		undo: [[], []]
+		redo: [[], []]
+		agent: "Agent"
+		state: data.new_object()
+		peers: []
+		recent: []
+		link: Link { key: "", state: LinkState.OFFLINE, challenge: "", reader: wire.new_reader(), stopped: false, retry: 0, wait: 250, lost: 0 }
+		kept: 0
+		spent: 0
+		say
+		chance
+	}
+}
+
+fn hello(g: Guest) -> str {
+	let h = wire.message("hello")
+	data.put(h, "protocol", data.number_of(wire.PROTOCOL))
+	data.put(h, "name", wire.text_node(g.name))
+	data.put(h, "kind", wire.text_node(g.kind))
+	if g.color!="" { data.put(h, "color", wire.text_node(g.color)) }
+	if g.token!="" { data.put(h, "resume", wire.text_node(g.token)) }
+	return data.write(h)
+}
+
+fn _change_line(g: Guest, c: change.Change) -> str {
+	c.base = g.seq
+	let m = wire.message("change")
+	data.put(m, "change", change.change_node(c))
+	return data.write(m)
+}
+
+fn _state_line(g: Guest) -> str {
+	let m = wire.message("presence")
+	data.put(m, "state", g.state)
+	return data.write(m)
+}
+
+fn _rebase(g: Guest) {
+	g.spent += g.kept*2
+	g.visible.root = doc.cloned(g.confirmed.root)
+	for c in g.pending {
+		for op in c.ops { doc.apply(g.visible, op) }
+	}
+	g.changed = true
+}
+
+fn _forget_peer(g: Guest, actor: long) {
+	g.peers = filter(g.peers, p => p.actor!=actor)
+}
+
+fn _put_peer(g: Guest, p: wire.Person) {
+	if p.actor==0||p.actor==g.actor { return }
+	_forget_peer(g, p.actor)
+	push(g.peers, p)
+	sort_by(g.peers, x => x.actor)
+}
+
+fn _welcome(g: Guest, m: data.Node, answer: fn(str)) {
+	if wire.count_in(m, "protocol", 0)!=wire.PROTOCOL {
+		g.error = "protocol mismatch"
+		return
+	}
+	g.actor = int(min(max(wire.count_in(m, "actor", 0), 0), 2147483647))
+	g.token = data.text_in(m, "resume", "")
+	g.seq = max(wire.count_in(m, "seq", 0), 0)
+	let known = wire.count_in(m, "acked", 0)
+	g.confirmed.root = data.member(m, "doc")
+	while len(g.pending)>0&&g.pending[0].number<=known { remove(g.pending, 0) }
+	g.peers = []
+	for p in data.member(m, "peers").items { _put_peer(g, wire.person_of(p, g.limits)) }
+	g.color = data.text_in(data.member(m, "self"), "color", g.color)
+	g.joined = true
+	g.ever = true
+	_rebase(g)
+	for c in g.pending { answer(_change_line(g, c)) }
+	if len(g.state.items)>0 { answer(_state_line(g)) }
+}
+
+fn _accepted(g: Guest, m: data.Node) {
+	match change.change_of(data.member(m, "change"), g.limits, 2147483647) {
+		ok(c) => {
+			g.seq = max(wire.count_in(m, "seq", 0), 0)
+			for op in c.ops { doc.apply(g.confirmed, op) }
+			push(g.recent, Recent { seq: g.seq, actor: c.actor, by: c.by, label: c.label })
+			if len(g.recent)>_RECENT { remove(g.recent, 0) }
+			if c.actor==g.actor&&len(g.pending)>0&&g.pending[0].number==c.number {
+				remove(g.pending, 0) // what is visible has it already
+			} else if len(g.pending)==0 {
+				for op in c.ops { doc.apply(g.visible, op) }
+				g.changed = true
+			} else {
+				_rebase(g)
+			}
+		}
+		err(why) => g.error = why
+	}
+}
+
+fn hear(g: Guest, line: str, answer: fn(str)) {
+	g.spent += long(len(line))*12+8192
+	let m = data.parse(line)??data.nothing()
+	let kind = data.text_in(m, "t", "")
+	if kind=="" {
+		g.error = "malformed message from host"
+	} else if kind=="welcome" {
+		g.kept = len(line)
+		_welcome(g, m, answer)
+	} else if kind=="error" {
+		g.error = data.text_in(m, "error", "host error")
+	} else if !g.ever {
+		g.error = "message before welcome"
+	} else if kind=="op" {
+		_accepted(g, m)
+	} else if kind=="reject" {
+		let number = wire.count_in(m, "cs", 0)
+		g.error = data.text_in(m, "error", "change rejected")
+		let left = filter(g.pending, c => c.number!=number)
+		if len(left)<len(g.pending) {
+			g.pending = left
+			_rebase(g)
+		}
+	} else if kind=="presence" {
+		_put_peer(g, wire.person_of(data.member(m, "p"), g.limits))
+	} else if kind=="leave" {
+		_forget_peer(g, wire.count_in(m, "actor", 0))
+	}
+}
+
+// Sends the steps as one change, and says its line if there is a connection.
+fn _send(g: Guest, label: str, steps: [Step], agent: int) {
+	g.number++
+	let c = change.Change { actor: g.actor, number: g.number, base: g.seq, label, by: agent==1 ? g.agent : "", ops: map(steps, s => s.forward) }
+	push(g.pending, c)
+	if g.joined { g.say(GuestSay.LINE, 0, _change_line(g, c)) }
+}
+
+fn _keep(list: [Entry], e: Entry) {
+	push(list, e)
+	if len(list)>_UNDOS { remove(list, 0) }
+}
+
+fn edit(g: Guest, ops: [doc.Op], label: str, agent: int) {
+	if !g.ever {
+		g.error = "not joined"
+		return
+	}
+	let e = Entry { label: wire.first_of(label, g.limits.label), steps: [] }
+	for op in ops {
+		if let back = doc.apply(g.visible, op) { push(e.steps, Step { forward: op, back }) }
+	}
+	if len(e.steps)==0 { return }
+	g.redo[agent] = []
+	_keep(g.undo[agent], e)
+	_send(g, e.label, e.steps, agent)
+}
+
+fn edit_node(g: Guest, list: data.Node, label: str, agent: int) {
+	let ops: [doc.Op] = []
+	for x in list.items {
+		match doc.op_of(x) {
+			ok(op) => push(ops, op)
+			err(why) => g.error = why
+		}
+	}
+	edit(g, ops, label, agent)
+}
+
+fn _take_back(g: Guest, from, to: [Entry], agent: int) {
+	let told = data.new_object()
+	if len(from)==0||!g.ever {
+		g.say(GuestSay.TEXT, 0, "{}")
+		return
+	}
+	let e = pop(from)
+	let back = Entry { label: e.label, steps: [] }
+	var done = 0
+	reverse(e.steps)
+	for s in e.steps {
+		if doc.holds(g.visible.root, s.forward) {
+			if let again = doc.apply(g.visible, s.back) { push(back.steps, Step { forward: s.back, back: again }) }
+			done++
+		}
+	}
+	data.put(told, "label", wire.text_node(e.label))
+	data.put(told, "applied", data.number_of(done))
+	data.put(told, "skipped", data.number_of(len(e.steps)-done))
+	data.put(told, "done", wire.flag_node(len(back.steps)>0))
+	g.say(GuestSay.TEXT, 0, data.write(told))
+	if len(back.steps)==0 { return }
+	_keep(to, back)
+	_send(g, e.label, back.steps, agent)
+}
+
+fn show(g: Guest, state: data.Node) {
+	let s = wire.known_state(state, g.limits)
+	if doc.same(s, g.state) { return }
+	g.state = s
+	if g.joined { g.say(GuestSay.LINE, 0, _state_line(g)) }
+}
+
+// ---- the connection
+
+fn wanted(g: Guest, now: long) -> bool = !g.link.stopped&&g.link.state==LinkState.OFFLINE&&now>=g.link.retry
+
+fn open(g: Guest, key: str) {
+	g.link.key = doc.own(key)
+	g.link.state = LinkState.CONNECTING
+}
+
+fn _offline(g: Guest) {
+	g.joined = false
+	g.link.challenge = ""
+	g.link.reader = wire.new_reader()
+	g.link.state = LinkState.OFFLINE
+}
+
+fn lost(g: Guest, now: long) {
+	_offline(g)
+	let l = g.link
+	l.retry = now+l.wait
+	l.wait = min(l.wait*2, 5000)
+	l.lost++
+}
+
+fn send_line(g: Guest, line: str) {
+	if line==""||g.link.challenge=="" { return }
+	g.spent += len(line)*3
+	wire.seal_line(g.link.key, wire.up(g.link.challenge), line, g.chance, m => g.say(GuestSay.SEND, 0, m))
+}
+
+fn _link_line(g: Guest, line: str) -> bool {
+	let l = g.link
+	if l.challenge=="" {
+		let m = data.parse(line)??data.nothing()
+		let c = data.text_in(m, "c", "")
+		if data.text_in(m, "t", "")!="challenge"||len(c)!=32 { return false }
+		l.challenge = c
+		send_line(g, hello(g))
+		return true
+	}
+	hear(g, line, x => send_line(g, x))
+	if g.joined&&l.state!=LinkState.JOINED {
+		l.state = LinkState.JOINED
+		l.wait = 250
+	}
+	return true
+}
+
+fn link_hear(g: Guest, now: long, message: str) {
+	let l = g.link
+	if l.state==LinkState.OFFLINE { return }
+	g.spent += len(message)*4
+	var good = true
+	match wire.read_frame(l.reader, l.key, l.challenge=="" ? wire.CHALLENGE : wire.down(l.challenge), message) {
+		ok(line) => {
+			if line!="" { good = _link_line(g, line) }
+		}
+		err(_) => good = false
+	}
+	if good { return }
+	g.say(GuestSay.CLOSE, 0, "")
+	lost(g, now)
+}
+
+fn _label(list: [Entry]) -> str = len(list)==0 ? "" : list[len(list)-1].label
+
+fn state(g: Guest) -> str {
+	let j = data.new_object()
+	data.put(j, "joined", wire.flag_node(g.joined))
+	data.put(j, "ever", wire.flag_node(g.ever))
+	data.put(j, "actor", data.number_of(g.actor))
+	data.put(j, "seq", wire.count_node(g.seq))
+	data.put(j, "error", wire.text_node(g.error))
+	data.put(j, "pending", data.number_of(len(g.pending)))
+	data.put(j, "canUndo", wire.flag_node(len(g.undo[0])>0))
+	data.put(j, "canRedo", wire.flag_node(len(g.redo[0])>0))
+	data.put(j, "undoLabel", wire.text_node(_label(g.undo[0])))
+	data.put(j, "agentCanUndo", wire.flag_node(len(g.undo[1])>0))
+	data.put(j, "agentCanRedo", wire.flag_node(len(g.redo[1])>0))
+	data.put(j, "agentUndoLabel", wire.text_node(_label(g.undo[1])))
+	data.put(j, "recent", _recent_node(g.recent))
+	let peers = data.new_list()
+	for p in g.peers { push(peers.items, wire.person_node(p)) }
+	data.put(j, "peers", peers)
+	data.put(j, "link", wire.text_node(lower(str(g.link.state))))
+	data.put(j, "reconnects", data.number_of(g.link.lost))
+	return data.write(j)
+}
+
+fn _recent_node(list: [Recent]) -> data.Node {
+	let out = data.new_list()
+	for r in list {
+		let x = data.new_object()
+		data.put(x, "seq", wire.count_node(r.seq))
+		data.put(x, "actor", wire.count_node(r.actor))
+		if r.by!="" { data.put(x, "by", wire.text_node(r.by)) }
+		data.put(x, "label", wire.text_node(r.label))
+		push(out.items, x)
+	}
+	return out
+}
+
+// ---- as with the host, the memory only grows until C makes a new participant of what this one writes down
+
+fn is_large(g: Guest) -> bool = g.spent>16777216+g.kept*8
+
+fn _entries_node(lists: [[Entry]]) -> data.Node {
+	let out = data.new_list()
+	for list in lists {
+		let entries = data.new_list()
+		for e in list {
+			let x = data.new_object()
+			data.put(x, "label", wire.text_node(e.label))
+			data.put(x, "forward", doc.ops_node(map(e.steps, s => s.forward)))
+			data.put(x, "back", doc.ops_node(map(e.steps, s => s.back)))
+			push(entries.items, x)
+		}
+		push(out.items, entries)
+	}
+	return out
+}
+
+fn _ops_of(list: data.Node) -> [doc.Op] {
+	let out: [doc.Op] = []
+	for x in list.items {
+		if let op = doc.op_of(x) { push(out, op) }
+	}
+	return out
+}
+
+fn _entries_of(j: data.Node) -> [[Entry]] {
+	let out: [[Entry]] = []
+	for list in j.items {
+		let entries: [Entry] = []
+		for x in list.items {
+			let e = Entry { label: data.text_in(x, "label", ""), steps: [] }
+			let forward = _ops_of(data.member(x, "forward"))
+			let back = _ops_of(data.member(x, "back"))
+			for i in 0..min(len(forward), len(back)) { push(e.steps, Step { forward: forward[i], back: back[i] }) }
+			push(entries, e)
+		}
+		push(out, entries)
+	}
+	return out
+}
+
+fn saved(g: Guest) -> str {
+	let j = data.new_object()
+	data.put(j, "name", wire.text_node(g.name))
+	data.put(j, "kind", wire.text_node(g.kind))
+	data.put(j, "color", wire.text_node(g.color))
+	data.put(j, "joined", wire.flag_node(g.joined))
+	data.put(j, "ever", wire.flag_node(g.ever))
+	data.put(j, "changed", wire.flag_node(g.changed))
+	data.put(j, "actor", data.number_of(g.actor))
+	data.put(j, "token", wire.text_node(g.token))
+	data.put(j, "error", wire.text_node(g.error))
+	data.put(j, "seq", wire.count_node(g.seq))
+	data.put(j, "number", wire.count_node(g.number))
+	data.put(j, "confirmed", g.confirmed.root)
+	data.put(j, "visible", g.visible.root)
+	let pending = data.new_list()
+	for c in g.pending { push(pending.items, change.change_node(c)) }
+	data.put(j, "pending", pending)
+	data.put(j, "undo", _entries_node(g.undo))
+	data.put(j, "redo", _entries_node(g.redo))
+	data.put(j, "agent", wire.text_node(g.agent))
+	data.put(j, "state", g.state)
+	let peers = data.new_list()
+	for p in g.peers { push(peers.items, wire.person_node(p)) }
+	data.put(j, "peers", peers)
+	data.put(j, "recent", _recent_node(g.recent))
+	let l = g.link
+	data.put(j, "key", wire.text_node(l.key))
+	data.put(j, "link", data.number_of(l.state==LinkState.OFFLINE ? 0 : l.state==LinkState.CONNECTING ? 1 : 2))
+	data.put(j, "challenge", wire.text_node(l.challenge))
+	data.put(j, "part", wire.text_node(join(l.reader.parts, "")))
+	data.put(j, "stopped", wire.flag_node(l.stopped))
+	data.put(j, "retry", wire.count_node(l.retry))
+	data.put(j, "wait", wire.count_node(l.wait))
+	data.put(j, "lost", data.number_of(l.lost))
+	return data.write(j)
+}
+
+fn guest_again(text: str, limits: wire.Limits, say: fn(GuestSay, int, str), chance: fn(ptr, int)) -> Guest {
+	let j = data.parse(text)??data.nothing() // it is always good: C hands back what `saved` wrote
+	let g = new_guest(data.text_in(j, "name", ""), data.text_in(j, "kind", ""), "", limits, say, chance)
+	g.color = data.text_in(j, "color", "")
+	g.joined = wire.is_true(j, "joined", false)
+	g.ever = wire.is_true(j, "ever", false)
+	g.changed = wire.is_true(j, "changed", false)
+	g.actor = int(wire.count_in(j, "actor", 0))
+	g.token = data.text_in(j, "token", "")
+	g.error = data.text_in(j, "error", "")
+	g.seq = wire.count_in(j, "seq", 0)
+	g.number = wire.count_in(j, "number", 0)
+	g.confirmed.root = data.member(j, "confirmed")
+	g.visible.root = data.member(j, "visible")
+	for x in data.member(j, "pending").items {
+		if let c = change.change_of(x, limits, 2147483647) { push(g.pending, c) }
+	}
+	g.undo = _entries_of(data.member(j, "undo"))
+	g.redo = _entries_of(data.member(j, "redo"))
+	g.agent = data.text_in(j, "agent", "")
+	g.state = data.member(j, "state")
+	for x in data.member(j, "peers").items { push(g.peers, wire.person_of(x, limits)) }
+	for x in data.member(j, "recent").items { push(g.recent, Recent { seq: wire.count_in(x, "seq", 0), actor: wire.count_in(x, "actor", 0), by: data.text_in(x, "by", ""), label: data.text_in(x, "label", "") }) }
+	let l = g.link
+	l.key = data.text_in(j, "key", "")
+	let at = wire.count_in(j, "link", 0)
+	l.state = at==0 ? LinkState.OFFLINE : at==1 ? LinkState.CONNECTING : LinkState.JOINED
+	l.challenge = data.text_in(j, "challenge", "")
+	let part = data.text_in(j, "part", "")
+	l.reader = wire.Reader { parts: [part], size: len(part) }
+	l.stopped = wire.is_true(j, "stopped", false)
+	l.retry = wire.count_in(j, "retry", 0)
+	l.wait = wire.count_in(j, "wait", 0)
+	l.lost = int(wire.count_in(j, "lost", 0))
+	g.kept = len(text)
+	return g
+}
+
+fn _take_changed(g: Guest) -> bool {
+	let out = g.changed
+	g.changed = false
+	return out
+}
+
+fn operate(g: Guest, what: GuestDo, n: long, text, label: str) -> bool {
+	let agent = n==1 ? 1 : 0
+	match what {
+		HELLO => g.say(GuestSay.TEXT, 0, hello(g))
+		HEAR => hear(g, text, x => g.say(GuestSay.LINE, 0, x))
+		LOST => g.joined = false
+		EDIT => {
+			g.spent += long(len(text))*16+8192
+			edit_node(g, data.parse(text)??data.nothing(), label, agent)
+		}
+		COMMIT => {
+			g.spent += long(len(text))*16+8192
+			edit(g, doc.diff(g.visible.root, data.parse(text)??data.nothing()), label, agent)
+		}
+		UNDO => _take_back(g, g.undo[agent], g.redo[agent], agent)
+		REDO => _take_back(g, g.redo[agent], g.undo[agent], agent)
+		PRESENCE => {
+			g.spent += long(len(text))*16+8192
+			show(g, data.parse(text)??data.nothing())
+		}
+		AGENT => g.agent = doc.own(text)
+		TAKE_CHANGED => return _take_changed(g)
+		DOCUMENT => g.say(GuestSay.TEXT, 0, data.write(g.visible.root))
+		CONFIRMED => g.say(GuestSay.TEXT, 0, data.write(g.confirmed.root))
+		STATE => g.say(GuestSay.TEXT, 0, state(g))
+		SAVE => g.say(GuestSay.TEXT, 0, saved(g))
+		IS_LARGE => return is_large(g)
+		WANTED => return wanted(g, n)
+		OPEN => open(g, text)
+		LINK_HEAR => link_hear(g, n, text)
+		LINK_LOST => lost(g, n)
+		SEND_LINE => send_line(g, text)
+		STOP => {
+			_offline(g)
+			g.link.stopped = true
+		}
+	}
+	return true
+}

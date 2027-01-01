@@ -1,0 +1,30 @@
+// What a window tells the program: the numbers of `EventType` in engine/platform/Platform.h and of engine/system/fledge/desktop.fdg.
+const MOUSE_DOWN = 0
+const MOUSE_UP = 1
+const MOUSE_MOVE = 2
+const MOUSE_WHEEL = 3
+const KEY_DOWN = 4
+const KEY_UP = 5
+const CHAR = 6
+const TOUCH_BEGIN = 7
+const TOUCH_MOVE = 8
+const TOUCH_END = 9
+const TOUCH_CANCEL = 10
+const RESIZED = 11
+const FOCUS_GAINED = 12
+const FOCUS_LOST = 13
+const QUIT = 14
+
+const SHIFT = 1
+const CONTROL = 2
+const ALT = 4
+const SUPER = 8
+const REPEAT = 0x100
+
+// Kind, place, two more numbers (the way of the pointer or the wheel), a code (button, key, letter, finger), modifiers
+fn simple(tell: fn(int, f32, f32, f32, f32, long, int), kind: int) { tell(kind, 0.0, 0.0, 0.0, 0.0, 0, 0) }
+
+// The modifiers of AppKit and UIKit are the same bits.
+fn modifiers(flags: long) -> int {
+	return (flags&0x20000!=0 ? SHIFT : 0)|(flags&0x40000!=0 ? CONTROL : 0)|(flags&0x80000!=0 ? ALT : 0)|(flags&0x100000!=0 ? SUPER : 0)
+}

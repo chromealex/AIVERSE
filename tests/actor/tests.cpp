@@ -12,7 +12,7 @@
 #include "engine/audio/Audio.h"
 #include <chrono>
 #include <thread>
-#include "engine/net/LatestChannel.h"
+#include "engine/net/Reliable.h"
 #include "engine/world/ChunkScene.h"
 #include "engine/world/NativeRestartState.h"
 #include "engine/net/Udp.h"
@@ -72,14 +72,16 @@ void cameraControls() {
     }
 }
 void latestChannel() {
-    net::LatestChannel sender,receiver;std::vector<net::Bytes> packets;
-    sender.queue(net::Bytes(2500,7));sender.flush(123,[&](const auto& b){packets.push_back(b);});
-    auto receive=[&](const net::Bytes& b){ByteReader r(b.data(),b.size());net::PacketKind kind;uint32_t token;CHECK(net::readPacketHeader(r,kind,token));CHECK(kind==net::PacketKind::Latest&&token==123);CHECK(receiver.receive(r));};
+    net::Channel sender,receiver;std::vector<net::Bytes> packets;
+    auto kindOf=[](std::span<const uint8_t> b){net::PacketKind kind{};uint32_t token=0;return net::readPacketHeader(b,kind,token)&&token==123&&kind==net::PacketKind::Latest;};
+    auto flush=[&]{packets.clear();sender.flush(1,123,[&](const auto& b){if(kindOf(b))packets.push_back(b);});};
+    sender.queueLatest(net::Bytes(2500,7));flush();
+    auto receive=[&](const net::Bytes& b){CHECK(receiver.onLatest(net::packetBody(b)));};
     CHECK(packets.size()==3);receive(packets[2]);receive(packets[0]);net::Bytes out;CHECK(!receiver.recv(out));
-    auto old=packets;packets.clear();sender.queue(net::Bytes(1500,9));sender.flush(123,[&](const auto& b){packets.push_back(b);});
+    auto old=packets;sender.queueLatest(net::Bytes(1500,9));flush();
     receive(packets[1]);receive(old[1]);CHECK(!receiver.recv(out));receive(packets[0]);CHECK(receiver.recv(out)&&out==net::Bytes(1500,9));
     receive(old[0]);receive(old[1]);receive(old[2]);CHECK(!receiver.recv(out));
-    for(size_t n=0;n<packets[0].size();++n){ByteReader r(packets[0].data(),n);net::PacketKind kind;uint32_t token;if(net::readPacketHeader(r,kind,token)){net::LatestChannel malformed;CHECK(!malformed.receive(r));}}
+    for(size_t n=0;n<packets[0].size();++n){const std::span<const uint8_t> cut(packets[0].data(),n);if(kindOf(cut)){net::Channel malformed;CHECK(!malformed.onLatest(net::packetBody(cut)));}}
 }
 void chunks() {
     world::ChunkScene scene;scene.configure(Json::parse(R"({"cellSize":256,"chunks":[{"cell":[0,0,0],"file":"a.json"},{"cell":[10,0,0],"file":"b.json"}]})"));

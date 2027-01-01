@@ -1,0 +1,124 @@
+// The bytes of a save, written and read by the same functions (engine/core/Archive.h): each gives back what it wrote or read.
+use game/num
+use game/pools
+use game/vec
+
+struct Archive {
+	writing: bool
+	widths: [u8]? // only for paused component inspection
+	data: [u8]
+	at: int // of the next byte to read
+	ok: bool
+	format_version: long // of the save; that of today without a header
+	module_hash_version: long
+	from_steps: bool // the numbers of the save are steps of a fixed point
+	native_timers: int // of native commands: 0 as today, 1 met, 2 absent in an old save
+	legacy_planet_v11: bool
+}
+
+fn writer() -> Archive = Archive { widths: none, writing: true, data: [], at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
+fn reader(data: [u8]) -> Archive = Archive { widths: none, writing: false, data: data, at: 0, ok: true, format_version: 4294967295, module_hash_version: 4294967295, from_steps: false, native_timers: 0, legacy_planet_v11: false }
+
+fn new_archive() -> Archive = writer()
+
+fn converted(a: Archive) -> bool = a.from_steps
+fn fail(a: Archive) { a.ok = false }
+fn left(a: Archive) -> int = a.writing ? 0 : len(a.data)-a.at
+
+fn wide(a: Archive, v: long, bytes: int) -> long {
+	if a.writing {
+		if let trace = a.widths { push(trace,bytes) }
+		var x = v
+		for _ in 0..bytes {
+			push(a.data, int(x&255))
+			x = x>>8
+		}
+		return v
+	}
+	if !a.ok||bytes>len(a.data)-a.at {
+		a.ok = false
+		return 0
+	}
+	var x = long(0)
+	for i in 0..bytes { x = x|unchecked(long(a.data[a.at+i])<<(8*i)) }
+	a.at += bytes
+	return x
+}
+
+fn flag(a: Archive, v: bool) -> bool = wide(a, v ? 1 : 0, 1)!=0
+fn small(a: Archive, v, bytes: int) -> int = int(wide(a, v, bytes))
+fn half(a: Archive, v: long) -> long = wide(a, v, 4)
+
+// A number with a sign in 1, 2 or 4 bytes.
+fn signed(a: Archive, v, bytes: int) -> int {
+	if a.writing {
+		wide(a, v, bytes)
+		return v
+	}
+	let x = wide(a, 0, bytes)
+	let top = long(1)<<(8*bytes-1)
+	return int(x>=top ? x-top-top : x)
+}
+
+fn unsigned(a: Archive, v: u64) -> u64 = unchecked(u64(wide(a, unchecked(long(v)), 8)))
+
+fn number(a: Archive, v: num.Num) -> num.Num {
+	let x = wide(a, a.writing ? unchecked(long(num.bits(v))) : long(0), 8)
+	if a.writing { return v }
+	return a.from_steps ? num.from_steps(x) : num.of_bits(unchecked(u64(x)))
+}
+
+fn entity(a: Archive, e: pools.Entity) -> pools.Entity {
+	let index = half(a, e.index)
+	return pools.Entity { index: index, gen: half(a, e.gen) }
+}
+
+fn flat(a: Archive, v: vec.V2) -> vec.V2 {
+	let x = number(a, v.x)
+	return vec.V2 { x: x, y: number(a, v.y) }
+}
+
+fn point(a: Archive, v: vec.V3) -> vec.V3 {
+	let x = number(a, v.x)
+	let y = number(a, v.y)
+	return vec.V3 { x: x, y: y, z: number(a, v.z) }
+}
+
+// How many follow; more than the bytes that are left can hold is a broken save.
+fn count(a: Archive, n, least: int) -> int {
+	let v = wide(a, n, 4)
+	if !a.writing&&(v>(len(a.data)-a.at)/(least==0 ? 1 : least)+1||v>0x7FFFFFFF) {
+		a.ok = false
+		return 0
+	}
+	return int(v)
+}
+
+fn text(a: Archive, s: str) -> str {
+	let n = count(a, len(s), 1)
+	if a.writing {
+		if let trace = a.widths { for _ in 0..n { push(trace,1) } }
+		for b in s { push(a.data, b) }
+		return s
+	}
+	if n>left(a) {
+		a.ok = false
+		return ""
+	}
+	a.at += n
+	return str(a.data[a.at-n..a.at])
+}
+
+test "what is written is read" {
+	let w = writer()
+	signed(w, -3, 2)
+	text(w, "zone")
+	point(w, vec.V3 { x: num.of(1), y: num.of(-2), z: num.of(3) })
+	let r = reader(w.data)
+	assert signed(r, 0, 2)==-3
+	assert text(r, "")=="zone"
+	assert num.cut(point(r, vec.new_v3()).y)==-2
+	assert r.ok&&left(r)==0
+	half(r, 0)
+	assert !r.ok
+}

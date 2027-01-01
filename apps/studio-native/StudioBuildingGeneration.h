@@ -4,6 +4,7 @@
 
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include "apps/editor/core/BrandingOps.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "apps/studio-native/StudioBuildingDependencies.h"
 #include "apps/studio-native/StudioBuildingTopology.h"
 #include "apps/studio-native/StudioContentDirectory.h"
@@ -35,18 +36,13 @@ namespace fs = std::filesystem;
 using namespace nemi::lib::systems;
 
 inline Json string(const std::string& v) { return Json::string(v); }
-inline bool safeId(const std::string& id) {
-    if(id.empty() || id.size()>48) return false;
-    for(unsigned char c:id)if(!((c>='a'&&c<='z')||(c>='0'&&c<='9')||c=='-'||c=='_'))return false;
-    return true;
+// Identifiers of styles; those of materials may have capital letters. Rules of requests: apps/editor/fledge/building_requests.fdg.
+inline bool named(const char* rule,const std::string& id){
+    Json params=Json::object();params.set("id",string(id));
+    return fledge::buildingStep(rule,params).boolean();
 }
-// Material IDs are catalog keys, not filesystem components. Existing styles
-// include hazardY/glassLit and project libraries allow capital letters.
-inline bool safeMaterialId(const std::string& id){
-    if(id.empty()||id.size()>64)return false;
-    for(unsigned char c:id)if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'))return false;
-    return true;
-}
+inline bool safeId(const std::string& id){return named("is_style",id);}
+inline bool safeMaterialId(const std::string& id){return named("is_material",id);}
 inline fs::path stylesDirectory(const fs::path& engine) {
     if(engine.empty())throw std::runtime_error("Engine content is not configured");
     const auto dir=engine/"engine"/"assets"/"building-styles";
@@ -81,17 +77,6 @@ inline FunctionalRoofProfile suggestedFunctionalRoof(const BuildingStyle& style)
       default:return FunctionalRoofProfile::Flat;
     }
 }
-inline std::string settingId(const std::string& style) {
-    // Older scifi-* and modern-* styles share the original editor family.
-    // All other settings are discovered by their authored style asset ID;
-    // new settings need no hardcoded Studio or genre registration.
-    // Sci-Fi / Space is a separate authored architecture, not a legacy variant.
-    if(style=="scifi-space")return style;
-    if(style=="scifi"||style.rfind("scifi-",0)==0)return "scifi";
-    if(style=="modern"||style.rfind("modern-",0)==0)return "modern";
-    return style;
-}
-
 struct Request {
     std::string style,kind;
     uint64_t seed=1;
@@ -108,111 +93,44 @@ struct Request {
     bool composeFeatures=false;
     FunctionalBuildingRecipe functionalRecipe{};
     std::map<std::string,std::string> materialBindings; // style material ID -> project library name
+    Json saved; // start of the recipe beside the building
 };
 inline Request request(const Json& params) {
-    if(!params.isObject())throw std::runtime_error("Building request must be an object");
+    const Json said=fledge::buildingStep("building",params);
     Request req;
-    req.style=params.getStr("style");
-    req.kind=params.getStr("function");
-    req.composeFeatures=params.getStr("mode")=="features";
-    if(!safeId(req.style)||(!req.composeFeatures&&!safeId(req.kind)))
-        throw std::runtime_error("Choose a valid style and building function");
-    const Json& seed=params["seed"];
-    if(!seed.isNumber())throw std::runtime_error("Building seed must be a nonnegative integer");
-    const double s=seed.toDouble(-1);
-    if(!std::isfinite(s)||s<0||s>2147483647.0||std::floor(s)!=s)
-        throw std::runtime_error("Building seed must be an integer from 0 to 2147483647");
-    req.seed=uint64_t(s);
-    if(params.has("textureResolution")){
-        const auto& value=params["textureResolution"];const double n=value.toDouble(-1);
-        if(!value.isNumber()||(n!=128&&n!=256&&n!=512))throw std::runtime_error("Texture resolution must be 128, 256 or 512");
-        req.textureResolution=int(n);
-    }
-    if(params.has("uniqueAtlas")){
-        if(params["uniqueAtlas"].type()!=Json::Type::Bool)throw std::runtime_error("uniqueAtlas must be boolean");
-        req.uniqueAtlas=params.getBool("uniqueAtlas");
-    }
-    if(params.has("detailMode")){
-        if(!params["detailMode"].isString())throw std::runtime_error("detailMode must be 'standard' or 'strata'");
-        const auto m=params.getStr("detailMode");
-        if(m=="standard")req.detailMode=BuildingDetailMode::Standard;
-        else if(m=="strata")req.detailMode=BuildingDetailMode::Strata;
-        else throw std::runtime_error("detailMode must be 'standard' or 'strata'");
-    }
-    if(params.has("targetTriangles")){
-        const auto& v=params["targetTriangles"];const double n=v.toDouble(-1);
-        if(!v.isNumber()||!std::isfinite(n)||n<0||n>2000000.0||std::floor(n)!=n)
-            throw std::runtime_error("targetTriangles must be an integer from 0 to 2000000");
-        req.targetTriangles=uint32_t(n);
-    }
-    if(params.has("footingDepth")){
-        const auto& v=params["footingDepth"];const double n=v.toDouble(-1);
-        if(!v.isNumber()||!std::isfinite(n)||n<0||n>8.0)
-            throw std::runtime_error("footingDepth must be between 0 and 8 metres");
-        req.footingDepth=float(n);
-    }
-    if(params.has("windowLighting")){
-        if(!params["windowLighting"].isString())
-            throw std::runtime_error("windowLighting must be 'day', 'evening' or 'all'");
-        const auto wl=params.getStr("windowLighting");
-        if(wl=="day")req.windowLighting=WindowLightingMode::Day;
-        else if(wl=="evening")req.windowLighting=WindowLightingMode::EveningZones;
-        else if(wl=="all")req.windowLighting=WindowLightingMode::AllLit;
-        else throw std::runtime_error("windowLighting must be 'day', 'evening' or 'all'");
-    }
-    if(params.has("facadeSign")){
-        if(!params["facadeSign"].isString())throw std::runtime_error("facadeSign must be a string");
-        const auto sign=params.getStr("facadeSign");
-        if(sign.size()>64)throw std::runtime_error("facadeSign must be at most 64 bytes");
-        for(unsigned char ch:sign)if(ch<0x20)throw std::runtime_error("facadeSign contains invalid control characters");
-        req.facadeSign=sign;
-    }
-    if(params.has("roofParapet")){
-        if(params["roofParapet"].type()!=Json::Type::Bool)throw std::runtime_error("roofParapet must be boolean");
-        req.roofParapet=params.getBool("roofParapet");
-    }
-    if(params.has("generateVisualLods")){
-        if(params["generateVisualLods"].type()!=Json::Type::Bool)throw std::runtime_error("generateVisualLods must be boolean");
-        req.generateVisualLods=params.getBool("generateVisualLods");
-    }
-    if(req.generateVisualLods&&req.uniqueAtlas)
-        throw std::runtime_error("Semantic LOD requires tiled textures (disable uniqueAtlas)");
-    if(req.generateVisualLods&&req.detailMode==BuildingDetailMode::Strata)
-        throw std::runtime_error("STRATA mode requires a single high-poly LOD0 mesh (disable generateVisualLods)");
-    const auto positive=[&](const char* field){
-        const Json& v=params[field];
-        if(!v.isNumber())throw std::runtime_error(std::string("Building ")+field+" must be a number in metres");
-        const double n=v.toDouble(-1);
-        if(!std::isfinite(n)||n<=0||n>160)
-            throw std::runtime_error(std::string("Building ")+field+" is outside supported limits");
-        return float(n);
-    };
-    req.dimensions={positive("width"),positive("height"),positive("depth")};
+    req.saved=said["saved"];
+    req.style=said.getStr("style");
+    req.kind=said.getStr("function");
+    req.composeFeatures=said.getBool("features");
+    req.seed=uint64_t(said["seed"].toDouble());
+    req.textureResolution=int(said.getInt("textureResolution",0));
+    req.uniqueAtlas=said.getBool("uniqueAtlas");
+    req.generateVisualLods=said.getBool("generateVisualLods");
+    if(said.getStr("detailMode")=="strata")req.detailMode=BuildingDetailMode::Strata;
+    req.targetTriangles=uint32_t(said.getInt("targetTriangles",0));
+    if(said.has("footingDepth"))req.footingDepth=float(said["footingDepth"].toDouble());
+    const auto light=said.getStr("windowLighting");
+    if(light=="evening")req.windowLighting=WindowLightingMode::EveningZones;
+    else if(light=="all")req.windowLighting=WindowLightingMode::AllLit;
+    req.facadeSign=said.getStr("facadeSign");
+    if(said.has("roofParapet"))req.roofParapet=said.getBool("roofParapet");
+    const auto metres=[&](const char* key){return float(said[key].toDouble());};
+    req.dimensions={metres("width"),metres("height"),metres("depth")};
     if(req.composeFeatures){
         req.functionalRecipe=readFunctionalBuildingRecipe(params,"building-recipe");
         if(req.footingDepth>0.f&&req.functionalRecipe.footingDepth<=0.f)
             req.functionalRecipe.footingDepth=req.footingDepth;
         if(!req.facadeSign.empty()&&req.functionalRecipe.facadeSign.empty())
             req.functionalRecipe.facadeSign=req.facadeSign;
-        if(params.has("roofParapet"))
+        if(said.has("roofParapet"))
             req.functionalRecipe.roofParapet=req.roofParapet;
         if(req.detailMode==BuildingDetailMode::Strata){
             req.functionalRecipe.detailMode=1;
             if(req.targetTriangles>0)req.functionalRecipe.targetTriangles=req.targetTriangles;
         }
     }
-    if(params.has("materialBindings")){
-        const Json& bindings=params["materialBindings"];
-        if(!bindings.isObject()||bindings.members().size()>64)
-            throw std::runtime_error("Material overrides must be an object of at most 64 slots");
-        for(const auto& [slot,name]:bindings.members()){
-            if(!safeMaterialId(slot)||!name.isString()||!safeMaterialId(name.str()))
-                throw std::runtime_error("Invalid style material slot or project material identifier");
-            req.materialBindings.emplace(slot,name.str());
-        }
-    }
-    if(params.has("setting") && params.getStr("setting")!=settingId(req.style))
-        throw std::runtime_error("Style does not belong to the selected setting");
+    if(said.has("materialBindings"))
+        for(const auto& [slot,name]:said["materialBindings"].members())req.materialBindings.emplace(slot,name.str());
     return req;
 }
 
@@ -234,93 +152,45 @@ inline void applyProjectMaterials(const fs::path& project,const Request& req,
     // paths back to stable GUIDs for the procedural GLB emitter.
     StudioAssetCatalog assetCatalog(project);
     assetCatalog.rebuild();
-    std::set<std::string> used;
-    for(auto& styleMaterial:generated.mesh.materials){
-        auto chosen=req.materialBindings.find(styleMaterial.id);
-        if(chosen==req.materialBindings.end())continue;
-        used.insert(styleMaterial.id);
-        const Json& material=library[chosen->second];
-        if(!material.isObject())
-            throw std::runtime_error("Unknown project material: "+chosen->second);
-        const auto number=[&](const char* name,float& target,float min,float max){
-            if(!material.has(name))return;
-            const Json& value=material[name];
-            if(!value.isNumber()||!std::isfinite(value.toDouble())||
-               value.toDouble()<min||value.toDouble()>max)
-                throw std::runtime_error("Invalid PBR "+std::string(name)+" on "+chosen->second);
-            target=float(value.toDouble());
-        };
-        number("metallic",styleMaterial.metallic,0.f,1.f);
-        number("roughness",styleMaterial.roughness,0.f,1.f);
-        number("emissiveStrength",styleMaterial.emissiveStrength,0.f,100.f);
-        number("normalScale",styleMaterial.normalScale,0.f,16.f);
-        number("occlusionStrength",styleMaterial.occlusionStrength,0.f,1.f);
-        const auto uvPair=[&](const char* key,std::array<float,2>& target){
-            if(!material.has(key))return;
-            const Json& value=material[key];
-            if(!value.isArray()||value.size()!=2)
-                throw std::runtime_error(std::string(key)+" must be [u,v]");
-            for(size_t i=0;i<2;++i){
-                const double n=value[i].toDouble(std::numeric_limits<double>::quiet_NaN());
-                if(!value[i].isNumber()||!std::isfinite(n)||std::abs(n)>1024.)
-                    throw std::runtime_error("Invalid material UV transform");
-                target[i]=float(n);
-            }
-        };
-        uvPair("uvScale",styleMaterial.uvScale);
-        uvPair("uvOffset",styleMaterial.uvOffset);
-        const auto color=[&](const char* name,StyleRgb& target){
-            if(!material.has(name))return;
-            const Json& value=material[name];
-            if(!value.isArray()||value.size()<3)
-                throw std::runtime_error("Invalid PBR colour array in "+chosen->second);
-            for(size_t i=0;i<3;++i){
-                if(!value[i].isNumber()||!std::isfinite(value[i].toDouble())||
-                   value[i].toDouble()<0||value[i].toDouble()>1)
-                    throw std::runtime_error("Invalid PBR colour channel in "+chosen->second);
-                target[i]=float(value[i].toDouble());
-            }
-        };
-        color("color",styleMaterial.color);
-        color("emissive",styleMaterial.emissive);
-        const auto guid=[&](const char* name,std::string& target){
-            if(!material.has(name))return;
-            if(!material[name].isString())
-                throw std::runtime_error("Texture must be an Assets GUID, not a path");
-            const auto value=material[name].str();
-            if(value.empty()){target.clear();return;}
-            if(value.size()==32&&std::all_of(value.begin(),value.end(),[](char ch){
-                return (ch>='0'&&ch<='9')||(ch>='a'&&ch<='f');
-            })){
-                auto entry=assetCatalog.byGuid(value);
-                if(!entry||entry->directory||entry->importer!="texture")
-                    throw std::runtime_error("Material texture GUID not found in Assets");
-                target=value;return;
-            }
-            // Existing material_set stores content-relative paths, not
-            // GUIDs. Resolve only safely normalized catalog entries.
-            const std::string prefix="content/";
-            if(value.rfind(prefix,0)!=0)
-                throw std::runtime_error("Material texture must be an Assets GUID or content path");
-            const std::string relative=value.substr(prefix.size());
-            if(relative.empty()||relative.find("..")!=std::string::npos||
-               relative[0]=='/'||relative.find('\\')!=std::string::npos)
-                throw std::runtime_error("Unsafe material texture reference");
-            const auto entry=assetCatalog.byPath(relative);
-            if(!entry||entry->directory||entry->importer!="texture")
-                throw std::runtime_error("Material texture missing from Assets");
-            target=entry->guid;
-        };
-        guid("texture",styleMaterial.textures.baseColor);
-        guid("metallicRoughnessMap",styleMaterial.textures.metallicRoughness);
-        guid("normalMap",styleMaterial.textures.normal);
-        guid("occlusionMap",styleMaterial.textures.occlusion);
-        guid("emissiveMap",styleMaterial.textures.emissive);
+    Json params=Json::object(),slots=Json::array(),bindings=Json::object(),bound=Json::object();
+    for(const auto& material:generated.mesh.materials)slots.push(string(material.id));
+    for(const auto& [slot,name]:req.materialBindings){
+        bindings.set(slot,string(name));
+        if(library.has(name))bound.set(name,library[name]);
     }
+    params.set("slots",std::move(slots));params.set("bindings",std::move(bindings));params.set("library",std::move(bound));
+    const auto texture=[&](const std::string& value)->std::string{
+        if(value.empty())return {};
+        const bool path=value.rfind("content/",0)==0;
+        const auto entry=path?assetCatalog.byPath(value.substr(8)):assetCatalog.byGuid(value);
+        if(!entry||entry->directory||entry->importer!="texture")
+            throw std::runtime_error(path?"Material texture missing from Assets":"Material texture GUID not found in Assets");
+        return path?entry->guid:value;
+    };
     // Shared material library may not author rotation yet. Style-local
     // rotation remains valid and is exported via KHR_texture_transform.
-    if(used.size()!=req.materialBindings.size())
-        throw std::runtime_error("Material binding references a missing architecture style slot");
+    const Json painted=fledge::buildingStep("paint",params);
+    for(const auto& row:painted.items()){
+        if(row.has("slot")){
+            auto& target=generated.mesh.materials[size_t(row.getInt("slot",0))];
+            const Json& set=row["set"];
+            const auto number=[&](const char* key,float& to){if(set.has(key))to=float(set[key].toDouble());};
+            number("metallic",target.metallic);number("roughness",target.roughness);
+            number("emissiveStrength",target.emissiveStrength);
+            number("normalScale",target.normalScale);number("occlusionStrength",target.occlusionStrength);
+            const auto numbers=[&](const char* key,auto& to){
+                if(set.has(key))for(size_t i=0;i<to.size();++i)to[i]=float(set[key][i].toDouble());
+            };
+            numbers("uvScale",target.uvScale);numbers("uvOffset",target.uvOffset);
+            numbers("color",target.color);numbers("emissive",target.emissive);
+            const std::pair<const char*,std::string*> maps[]={{"texture",&target.textures.baseColor},
+                {"metallicRoughnessMap",&target.textures.metallicRoughness},{"normalMap",&target.textures.normal},
+                {"occlusionMap",&target.textures.occlusion},{"emissiveMap",&target.textures.emissive}};
+            for(const auto& map:row["maps"].items())for(const auto& [key,to]:maps)
+                if(map[size_t(0)].str()==key)*to=texture(map[size_t(1)].str());
+        }
+        if(row.has("error"))throw std::runtime_error(row.getStr("error"));
+    }
     for(auto& lod:generated.visualLods)lod.mesh.materials=generated.mesh.materials;
 }
 
@@ -358,6 +228,16 @@ inline StyledStructure produce(const fs::path& engine,const Request& req) {
         throw std::runtime_error("Generated building exceeds the configured triangle asset budget");
     return generated;
 }
+// A request from the recipe on the disk: only the keys that a request may have.
+inline Json requestOf(const Json& recipe){
+    Json params=Json::object(),of=Json::object();
+    of.set("style",string(recipe.getStr("style")));
+    const Json known=fledge::buildingStep("recipe",of);
+    for(const auto& key:known["keys"].items())
+        if(recipe.has(key.str()))params.set(key.str(),recipe[key.str()]);
+    params.set("setting",known["setting"]);
+    return params;
+}
 } // namespace buildingStudioDetail
 
 // Pure CPU catalog and preview: no project mutation and no speculative GPU claims.
@@ -377,7 +257,7 @@ inline Json studioBuildingCatalog(const std::filesystem::path& engine) {
         // Functional property recipes work with *any* material style, even
         // a facade-only file with no legacy preset building roles.
         Json s=Json::object(),functions=Json::array();
-        s.set("id",string(style.id));s.set("name",string(style.name));s.set("setting",string(settingId(id)));
+        s.set("id",string(style.id));s.set("name",string(style.name));s.set("setting",string(""));
         for(const auto& k:style.structures){
             Json f=Json::object();f.set("id",string(k.id));f.set("name",string(k.id));
             f.set("width",Json::number(double(k.width)));
@@ -399,48 +279,14 @@ inline Json studioBuildingCatalog(const std::filesystem::path& engine) {
         s.set("surfaces",std::move(surfaces));
         s.set("functions",std::move(functions));styles.push(std::move(s));
     }
+    Json ids=Json::array(),params=Json::object();
+    for(const auto& s:styles.items())ids.push(s["id"]);
+    params.set("styles",std::move(ids));
+    const Json names=fledge::buildingStep("names",params);
+    for(size_t i=0;i<styles.size();++i)styles.at(i).set("setting",names["settings"][i]);
     out.set("styles",std::move(styles));
-    Json bridgeSchemes=Json::array();
-    constexpr std::pair<BridgeScheme,const char*> kSchemeLabels[]={
-        {BridgeScheme::Beam,"Beam (simply supported)"},
-        {BridgeScheme::ContinuousBeam,"Continuous beam (haunched)"},
-        {BridgeScheme::Cantilever,"Cantilever (Gerber)"},
-        {BridgeScheme::Frame,"Rigid frame (slanted legs)"},
-        {BridgeScheme::FrameSuspended,"Frame-suspended"},
-        {BridgeScheme::ArchUnder,"Arch under-deck (viaduct)"},
-        {BridgeScheme::ArchThrough,"Arch through / tied-arch"},
-        {BridgeScheme::TrussDeck,"Deck truss (under-deck)"},
-        {BridgeScheme::TrussThrough,"Through truss (over-deck)"},
-        {BridgeScheme::CableStayed,"Cable-stayed (pylons + fan)"},
-        {BridgeScheme::Suspension,"Suspension (catenary cables)"},
-        {BridgeScheme::Combined,"Combined (arch + truss + hangers)"},
-        {BridgeScheme::MovableBascule,"Movable bascule (double-leaf)"},
-        {BridgeScheme::MovableLift,"Movable vertical-lift"},
-        {BridgeScheme::MovableSwing,"Movable swing (central pivot)"},
-        {BridgeScheme::Pontoon,"Pontoon (floating NEREID)"}
-    };
-    for(const auto& [scheme,label]:kSchemeLabels){
-        Json row=Json::object();
-        row.set("id",string(bridgeSchemeName(scheme)));
-        row.set("name",string(label));
-        bridgeSchemes.push(std::move(row));
-    }
-    out.set("bridgeSchemes",std::move(bridgeSchemes));
-    Json bridgeMaterials=Json::array();
-    constexpr std::pair<BridgeMaterialSystem,const char*> kMaterialLabels[]={
-        {BridgeMaterialSystem::Steel,"Structural steel"},
-        {BridgeMaterialSystem::RcPrestressed,"Prestressed concrete box"},
-        {BridgeMaterialSystem::RcPrecast,"Precast RC beams"},
-        {BridgeMaterialSystem::StoneMasonry,"Stone masonry"},
-        {BridgeMaterialSystem::Timber,"Timber trestle"}
-    };
-    for(const auto& [mat,label]:kMaterialLabels){
-        Json row=Json::object();
-        row.set("id",string(bridgeMaterialName(mat)));
-        row.set("name",string(label));
-        bridgeMaterials.push(std::move(row));
-    }
-    out.set("bridgeMaterials",std::move(bridgeMaterials));
+    out.set("bridgeSchemes",names["bridgeSchemes"]);
+    out.set("bridgeMaterials",names["bridgeMaterials"]);
     return out;
 }
 // Read-only style surface preview. One validated material, four bounded
@@ -580,146 +426,11 @@ inline Json studioBuildingInspect(const std::filesystem::path& engine,const Json
     // not a browser-invented approximation of door positions.
     if(req.composeFeatures){
         const auto style=load(engine,req.style);
-        const auto detailed=generateFunctionalBuilding(style,req.functionalRecipe);
-        if(!detailed)throw std::runtime_error(detailed.error);
-        Json sockets=Json::array();
-        for(const auto& a:detailed.anchors){
-            Json socket=Json::object();
-            socket.set("socketId",string(a.socketId));
-            socket.set("kind",string(buildingFeatureName(a.kind)));
-            socket.set("side",string(buildingFeatureSideName(a.side)));
-            socket.set("featureIndex",Json::number(int64_t(a.featureIndex)));
-            socket.set("width",Json::number(double(a.width),3));
-            socket.set("height",Json::number(double(a.height),3));
-            socket.set("open",Json::number(double(a.open),3));
-            if(a.featureIndex<req.functionalRecipe.features.size()){
-                const auto& feature=req.functionalRecipe.features[a.featureIndex];
-                if(feature.kind==BuildingFeatureKind::Window||feature.kind==BuildingFeatureKind::PersonnelDoor||feature.kind==BuildingFeatureKind::LargeGate||feature.kind==BuildingFeatureKind::SmallGate)
-                    socket.set("floor",Json::number(int64_t(feature.floor)));
-            }
-            Json point=Json::array();
-            point.push(Json::number(a.outside.x.toDouble(),3));
-            point.push(Json::number(a.outside.y.toDouble(),3));
-            point.push(Json::number(a.outside.z.toDouble(),3));
-            socket.set("outside",std::move(point));
-            sockets.push(std::move(socket));
-        }
-        out.set("roofProfile",string(functionalRoofProfileName(req.functionalRecipe.roofProfile)));
-        out.set("roofRise",Json::number(double(req.functionalRecipe.roofRise),3));
-        Json roofSections=Json::array();
-        for(const auto& section:detailed.graph.roofSections){
-            Json row=Json::object();
-            row.set("x0",Json::number(double(section.x0),3));row.set("z0",Json::number(double(section.z0),3));
-            row.set("x1",Json::number(double(section.x1),3));row.set("z1",Json::number(double(section.z1),3));
-            row.set("base",Json::number(double(section.base),3));row.set("rise",Json::number(double(section.rise),3));
-            row.set("ridgeAlongX",Json::fromBool(section.ridgeAlongX));
-            roofSections.push(std::move(row));
-        }
-        out.set("roofSections",std::move(roofSections));
-        Json polygon=Json::array();for(const auto& p:detailed.graph.footprintPolygon){
-            Json point=Json::array();for(float v:p)point.push(Json::number(double(v),3));polygon.push(std::move(point));}
-        out.set("footprintPolygon",std::move(polygon));
-        out.set("floors",Json::number(int64_t(req.functionalRecipe.floors)));
-        out.set("roomsX",Json::number(int64_t(req.functionalRecipe.roomsX)));
-        out.set("roomsZ",Json::number(int64_t(req.functionalRecipe.roomsZ)));
-        Json footprint=Json::array();for(const auto& row:req.functionalRecipe.footprint)footprint.push(string(row));
-        out.set("footprint",std::move(footprint));
-        Json floorMasks=Json::array();for(const auto& mask:req.functionalRecipe.floorFootprints){
-            Json rows=Json::array();for(const auto& row:mask)rows.push(string(row));floorMasks.push(std::move(rows));}
-        out.set("floorFootprints",std::move(floorMasks));
-        Json terraces=Json::array(),access=Json::array();
-        for(const auto& deck:detailed.graph.terraces){
-            Json row=Json::object();row.set("floor",Json::number(int64_t(deck.floor)));
-            row.set("x",Json::number(int64_t(deck.x)));row.set("z",Json::number(int64_t(deck.z)));
-            row.set("height",Json::number(double(deck.y),3));terraces.push(std::move(row));
-        }
-        for(const auto& link:detailed.graph.terraceAccess){
-            Json row=Json::object();row.set("socketId",string(link.socketId));row.set("roomId",string(link.roomId));
-            row.set("floor",Json::number(int64_t(link.floor)));row.set("x",Json::number(int64_t(link.x)));
-            row.set("z",Json::number(int64_t(link.z)));access.push(std::move(row));
-        }
-        out.set("terraces",std::move(terraces));out.set("terraceAccess",std::move(access));
-        Json balconies=Json::array();for(const auto& deck:detailed.graph.balconies){
-            Json row=Json::object();row.set("socketId",string(deck.socketId));row.set("floor",Json::number(int64_t(deck.floor)));
-            row.set("x",Json::number(int64_t(deck.x)));row.set("z",Json::number(int64_t(deck.z)));
-            row.set("x0",Json::number(double(deck.x0),3));row.set("z0",Json::number(double(deck.z0),3));
-            row.set("x1",Json::number(double(deck.x1),3));row.set("z1",Json::number(double(deck.z1),3));
-            row.set("height",Json::number(double(deck.y),3));
-            row.set("support",string(deck.support==BuildingBalconySupport::Columns?"columns":"cantilever"));
-            balconies.push(std::move(row));
-        }
-        out.set("balconies",std::move(balconies));
-        Json roomUses=Json::array(),furniture=Json::array();
-        for(const auto& room:detailed.graph.roomUses){
-            Json row=Json::object();row.set("roomId",string(room.roomId));row.set("use",string(buildingRoomUseName(room.use)));roomUses.push(std::move(row));
-        }
-        for(const auto& item:detailed.graph.furniture){
-            Json row=Json::object();row.set("id",string(item.id));row.set("roomId",string(item.roomId));
-            row.set("floor",Json::number(int64_t(item.floor)));row.set("kind",string(buildingFurnitureName(item.kind)));
-            row.set("x0",Json::number(double(item.x0),3));row.set("z0",Json::number(double(item.z0),3));
-            row.set("x1",Json::number(double(item.x1),3));row.set("z1",Json::number(double(item.z1),3));
-            row.set("y0",Json::number(double(item.y0),3));row.set("y1",Json::number(double(item.y1),3));
-            furniture.push(std::move(row));
-        }
-        out.set("roomUses",std::move(roomUses));out.set("furniture",std::move(furniture));
-        Json damage=Json::array();for(const auto& item:detailed.graph.removedDamage){
-            Json row=Json::object(),lo=Json::array(),hi=Json::array();
-            row.set("zone",Json::number(int64_t(item.zone)));
-            row.set("kind",string(buildingDamageKindName(req.functionalRecipe.damageZones[item.zone].kind)));
-            for(float n:{item.solid.x0,item.solid.y0,item.solid.z0})lo.push(Json::number(double(n),3));
-            for(float n:{item.solid.x1,item.solid.y1,item.solid.z1})hi.push(Json::number(double(n),3));
-            row.set("minimum",std::move(lo));row.set("maximum",std::move(hi));damage.push(std::move(row));
-        }
-        out.set("removedDamage",std::move(damage));
-        Json interactionSockets=Json::array();for(const auto& item:detailed.graph.furnitureSockets){
-            Json row=Json::object();row.set("id",string(item.id));row.set("furnitureId",string(item.furnitureId));
-            row.set("roomId",string(item.roomId));row.set("floor",Json::number(int64_t(item.floor)));
-            row.set("action",string(buildingFurnitureActionName(item.action)));
-            row.set("x",Json::number(double(item.x),3));row.set("y",Json::number(double(item.y),3));row.set("z",Json::number(double(item.z),3));
-            interactionSockets.push(std::move(row));
-        }
-        out.set("furnitureSockets",std::move(interactionSockets));
-        Json lights=Json::array(),decor=Json::array();
-        for(const auto& item:detailed.graph.interiorLights){
-            Json row=Json::object();row.set("id",string(item.id));row.set("roomId",string(item.roomId));row.set("floor",Json::number(int64_t(item.floor)));
-            row.set("x",Json::number(double(item.x),3));row.set("z",Json::number(double(item.z),3));
-            row.set("y",Json::number(double(item.y),3));
-            row.set("intensity",Json::number(double(item.intensity),3));row.set("range",Json::number(double(item.range),3));lights.push(std::move(row));
-        }
-        for(const auto& item:detailed.graph.interiorDecor){
-            Json row=Json::object();row.set("id",string(item.id));row.set("roomId",string(item.roomId));row.set("floor",Json::number(int64_t(item.floor)));
-            row.set("x",Json::number(double((item.x0+item.x1)*.5f),3));row.set("z",Json::number(double((item.z0+item.z1)*.5f),3));decor.push(std::move(row));
-        }
-        out.set("interiorLights",std::move(lights));out.set("interiorDecor",std::move(decor));
-        out.set("sockets",std::move(sockets));
-        out.set("solids",Json::number(int64_t(detailed.graph.solids.size())));
-        out.set("connections",Json::number(int64_t(detailed.graph.connections.size())));
-        // Counts of authored geometry and generated preview AABBs only.
-        // Dynamic runtime owners can omit panels/platforms from static boxes.
-        Json geometry=Json::object(),parts=Json::object();
-        const std::pair<BuildingGraphPart,const char*> categories[]={
-            {BuildingGraphPart::Floor,"floor"},{BuildingGraphPart::Wall,"wall"},
-            {BuildingGraphPart::Trim,"trim"},{BuildingGraphPart::DoorLeaf,"door-leaf"},
-            {BuildingGraphPart::Roof,"roof"},{BuildingGraphPart::RoofPanel,"roof-panel"},
-            {BuildingGraphPart::WindowPane,"window-pane"},{BuildingGraphPart::Partition,"partition"},
-            {BuildingGraphPart::StairTread,"stair-tread"},{BuildingGraphPart::StairLanding,"stair-landing"},
-            {BuildingGraphPart::ElevatorPlatform,"elevator-platform"},{BuildingGraphPart::ElevatorGuide,"elevator-guide"}
-        };
-        size_t movable=0;
-        for(const auto& [kind,name]:categories){
-            const auto count=std::count_if(detailed.graph.solids.begin(),detailed.graph.solids.end(),[&](const auto& solid){return solid.part==kind;});
-            parts.set(name,Json::number(int64_t(count)));
-            if(kind==BuildingGraphPart::DoorLeaf||kind==BuildingGraphPart::RoofPanel||kind==BuildingGraphPart::ElevatorPlatform)
-                movable+=size_t(count);
-        }
-        geometry.set("version",Json::number(int64_t(1)));
-        geometry.set("parts",std::move(parts));
-        geometry.set("previewBoxes",Json::number(int64_t(detailed.building.boxes.size())));
-        geometry.set("movableParts",Json::number(int64_t(movable)));
-        geometry.set("staticParts",Json::number(int64_t(detailed.graph.solids.size()-movable)));
-        out.set("geometry",std::move(geometry));
-        out.set("topology",studioBuildingTopology(detailed.graph));
-        if(params.has("routeQuery"))out.set("route",studioBuildingRoute(detailed.graph,params["routeQuery"]));
+        const Json report=Json::parse(functionalBuildingReport(style,req.functionalRecipe,false));
+        for(const auto& [name,value]:report.members())out.set(name,value);
+        const auto graph=buildFunctionalStructureGraph(req.functionalRecipe);
+        out.set("topology",studioBuildingTopology(graph));
+        if(params.has("routeQuery"))out.set("route",studioBuildingRoute(graph,params["routeQuery"]));
     }
     if(!req.composeFeatures&&params.has("routeQuery"))throw std::runtime_error("Route requires functional building");
     return out;
@@ -860,31 +571,7 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
             throw std::runtime_error("Building GLB export produced an invalid file");
         // Persist a canonical generation recipe alongside the visual Asset.
         // Never copy arbitrary browser payload keys into project files.
-        Json saved=Json::object();
-        saved.set("schema",Json::number(int64_t(1)));
-        saved.set("style",string(req.style));
-        saved.set("mode",string(req.composeFeatures?"features":"preset"));
-        saved.set("function",string(req.composeFeatures?"":req.kind));
-        saved.set("seed",Json::number(int64_t(req.seed)));
-        if(req.detailMode==BuildingDetailMode::Strata)saved.set("detailMode",string("strata"));
-        if(req.targetTriangles)saved.set("targetTriangles",Json::number(int64_t(req.targetTriangles)));
-        if(req.footingDepth>0.f)saved.set("footingDepth",Json::number(double(req.footingDepth),3));
-        if(req.windowLighting==WindowLightingMode::EveningZones)saved.set("windowLighting",string("evening"));
-        else if(req.windowLighting==WindowLightingMode::AllLit)saved.set("windowLighting",string("all"));
-        const std::string savedSign=req.composeFeatures?req.functionalRecipe.facadeSign:req.facadeSign;
-        if(!savedSign.empty())saved.set("facadeSign",string(savedSign));
-        if(req.textureResolution)saved.set("textureResolution",Json::number(int64_t(req.textureResolution)));
-        if(req.uniqueAtlas)saved.set("uniqueAtlas",Json::fromBool(true));
-        if(req.generateVisualLods)saved.set("generateVisualLods",Json::fromBool(true));
-        if(!req.materialBindings.empty()){
-            Json bindings=Json::object();
-            for(const auto& [slot,name]:req.materialBindings)
-                bindings.set(slot,string(name));
-            saved.set("materialBindings",std::move(bindings));
-        }
-        saved.set("width",Json::number(double(req.dimensions.width),3));
-        saved.set("height",Json::number(double(req.dimensions.height),3));
-        saved.set("depth",Json::number(double(req.dimensions.depth),3));
+        Json saved=req.saved;
         if(materialDependencies.size()>0)
             saved.set("materialDependencies",std::move(materialDependencies));
         if(!textureDependencies.empty()){
@@ -900,152 +587,8 @@ inline Json studioBuildingGenerate(const std::filesystem::path& engine,
             // coordinates. Each closedBounds array is the authoritative
             // LOCAL generated aperture shape at origin (yaw=0). Runtime
             // scene owners transform it and allocate unique collision IDs.
-            const auto style=load(engine,req.style);
-            const auto geometry=generateFunctionalBuilding(
-                style,req.functionalRecipe);
-            if(!geometry)throw std::runtime_error(geometry.error);
-            Json sockets=Json::array();
-            const float W=req.functionalRecipe.width;
-            const float H=req.functionalRecipe.height;
-            const float D=req.functionalRecipe.depth;
-            for(const auto& aperture:geometry.graph.sockets){
-                if(aperture.kind==BuildingFeatureKind::Window ||
-                   aperture.kind==BuildingFeatureKind::Stairs ||
-                   aperture.kind==BuildingFeatureKind::Elevator ||
-                   aperture.kind==BuildingFeatureKind::FireEscape ||
-                   aperture.kind==BuildingFeatureKind::Ladder)continue;
-                float x0=0.f,y0=0.f,z0=0.f,x1=0.f,y1=0.f,z1=0.f;
-                if(aperture.kind==BuildingFeatureKind::SlidingRoof){
-                    x0=aperture.x-aperture.width*.5f;
-                    x1=aperture.x+aperture.width*.5f;
-                    z0=aperture.z-aperture.depth*.5f;
-                    z1=aperture.z+aperture.depth*.5f;
-                    y0=H-.28f;y1=H;
-                }else{
-                    y0=aperture.openingBottom;y1=y0+aperture.height;
-                    const float plane=buildingSocketWallPlane(aperture,W,D);
-                    switch(aperture.side){
-                        case BuildingFeatureSide::Front:
-                            x0=aperture.x-aperture.width*.5f;
-                            x1=aperture.x+aperture.width*.5f;
-                            z0=plane;z1=plane+.36f;break;
-                        case BuildingFeatureSide::Back:
-                            x0=aperture.x-aperture.width*.5f;
-                            x1=aperture.x+aperture.width*.5f;
-                            z0=plane-.36f;z1=plane;break;
-                        case BuildingFeatureSide::Left:
-                            x0=plane;x1=plane+.36f;
-                            z0=aperture.z-aperture.width*.5f;
-                            z1=aperture.z+aperture.width*.5f;break;
-                        case BuildingFeatureSide::Right:
-                            x0=plane-.36f;x1=plane;
-                            z0=aperture.z-aperture.width*.5f;
-                            z1=aperture.z+aperture.width*.5f;break;
-                    }
-                }
-                Json socket=Json::object(),minimum=Json::array(),
-                    maximum=Json::array();
-                for(float v:{x0,y0,z0})
-                    minimum.push(Json::number(double(v),4));
-                for(float v:{x1,y1,z1})
-                    maximum.push(Json::number(double(v),4));
-                socket.set("id",string(aperture.id));
-                socket.set("kind",string(buildingFeatureName(aperture.kind)));
-                socket.set("featureIndex",Json::number(int64_t(aperture.featureIndex)));
-                socket.set("initialOpen",Json::number(double(aperture.open),4));
-                socket.set("closedBoundsMin",std::move(minimum));
-                socket.set("closedBoundsMax",std::move(maximum));
-                sockets.push(std::move(socket));
-            }
-            saved.set("physicalSockets",std::move(sockets));
-        }
-        if(req.composeFeatures){
-            saved.set("roofProfile",string(functionalRoofProfileName(req.functionalRecipe.roofProfile)));
-            saved.set("roofRise",Json::number(double(req.functionalRecipe.roofRise),3));
-            saved.set("floors",Json::number(int64_t(req.functionalRecipe.floors)));
-            saved.set("roomsX",Json::number(int64_t(req.functionalRecipe.roomsX)));
-            saved.set("roomsZ",Json::number(int64_t(req.functionalRecipe.roomsZ)));
-            if(!req.functionalRecipe.damageZones.empty()){
-                Json zones=Json::array();for(const auto& zone:req.functionalRecipe.damageZones){
-                    Json row=Json::object(),lo=Json::array(),hi=Json::array();
-                    row.set("kind",string(buildingDamageKindName(zone.kind)));
-                    for(float v:zone.minimum)lo.push(Json::number(double(v),3));
-                    for(float v:zone.maximum)hi.push(Json::number(double(v),3));
-                    row.set("minimum",std::move(lo));row.set("maximum",std::move(hi));zones.push(std::move(row));
-                }
-                saved.set("damageZones",std::move(zones));
-            }
-            if(req.functionalRecipe.interiorProfile!=BuildingInteriorProfile::None){
-                saved.set("interiorProfile",string(buildingInteriorProfileName(req.functionalRecipe.interiorProfile)));
-                saved.set("furnitureDensity",Json::number(int64_t(req.functionalRecipe.furnitureDensity)));
-                saved.set("interiorLighting",Json::fromBool(req.functionalRecipe.interiorLighting));saved.set("interiorDecor",Json::fromBool(req.functionalRecipe.interiorDecor));
-                Json uses=Json::array();for(const auto& edit:req.functionalRecipe.roomUses){
-                    Json row=Json::object();row.set("floor",Json::number(int64_t(edit.floor)));
-                    row.set("x",Json::number(int64_t(edit.x)));row.set("z",Json::number(int64_t(edit.z)));
-                    if(edit.overrideUse)row.set("use",string(buildingRoomUseName(edit.use)));
-                    if(edit.furnitureDensity>=0)row.set("furnitureDensity",Json::number(int64_t(edit.furnitureDensity)));
-                    if(edit.lighting>=0)row.set("lighting",Json::fromBool(edit.lighting!=0));
-                    if(edit.decor>=0)row.set("decor",Json::fromBool(edit.decor!=0));
-                    uses.push(std::move(row));
-                }
-                saved.set("roomUses",std::move(uses));
-            }
-            if(req.functionalRecipe.walkableSetbacks)saved.set("walkableSetbacks",Json::fromBool(true));
-            if(std::any_of(req.functionalRecipe.cornerChamfers.begin(),req.functionalRecipe.cornerChamfers.end(),[](float c){return c>0.f;})){
-                Json cuts=Json::array();for(float c:req.functionalRecipe.cornerChamfers)cuts.push(Json::number(double(c),3));
-                saved.set("cornerChamfers",std::move(cuts));
-            }
-            if(!req.functionalRecipe.floorFootprints.empty()){
-                Json masks=Json::array();for(const auto& mask:req.functionalRecipe.floorFootprints){
-                    Json rows=Json::array();for(const auto& row:mask)rows.push(string(row));masks.push(std::move(rows));}
-                saved.set("floorFootprints",std::move(masks));
-            }
-            if(!req.functionalRecipe.footprint.empty()){
-                Json footprint=Json::array();for(const auto& row:req.functionalRecipe.footprint)footprint.push(string(row));
-                saved.set("footprint",std::move(footprint));
-            }
-        }
-        if(req.composeFeatures){
-            if(req.functionalRecipe.pgsExterior)saved.set("pgsExterior",Json::fromBool(true));
-            saved.set("roofParapet",Json::fromBool(req.functionalRecipe.roofParapet));
-            Json features=Json::array();
-            for(const auto& feature:req.functionalRecipe.features){
-                Json spec=Json::object();
-                spec.set("kind",string(buildingFeatureName(feature.kind)));
-                spec.set("side",string(buildingFeatureSideName(feature.side)));
-                if(feature.wallLine>=0)spec.set("wallLine",Json::number(int64_t(feature.wallLine)));
-                if(feature.balconyDepth>0.f){
-                    spec.set("balconyDepth",Json::number(double(feature.balconyDepth),3));
-                    spec.set("balconySupport",string(feature.balconySupport==BuildingBalconySupport::Columns?"columns":"cantilever"));
-                }
-                if(feature.kind==BuildingFeatureKind::Stairs){
-                    spec.set("stairKind",string(buildingStairKindName(feature.stairKind)));
-                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
-                    if(feature.landingDepth>0.f)spec.set("landingDepth",Json::number(double(feature.landingDepth),3));
-                }else if(feature.kind==BuildingFeatureKind::Elevator){
-                    spec.set("shaftKind",string(buildingElevatorShaftName(feature.shaftKind)));
-                }else if(feature.kind==BuildingFeatureKind::FireEscape){
-                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
-                    spec.set("roofAccess",Json::fromBool(feature.roofAccess));
-                }else if(feature.kind==BuildingFeatureKind::Ladder){
-                    spec.set("stairMaterial",string(buildingStairMaterialName(feature.stairMaterial)));
-                    spec.set("safetyCage",Json::fromBool(feature.safetyCage));
-                    spec.set("roofAccess",Json::fromBool(feature.roofAccess));
-                }
-                spec.set("count",Json::number(int64_t(feature.count)));
-                spec.set("width",Json::number(double(feature.width),3));
-                spec.set("height",Json::number(double(feature.height),3));
-                spec.set("depth",Json::number(double(feature.depth),3));
-                spec.set("open",Json::number(double(feature.open),3));
-                spec.set("position",Json::number(double(feature.position),3));
-                spec.set("positionZ",Json::number(double(feature.positionZ),3));
-                spec.set("spacing",Json::number(double(feature.spacing),3));
-                spec.set("floor",Json::number(int64_t(feature.floor)));
-                spec.set("sill",Json::number(double(feature.sill),3));
-                if(feature.operable)spec.set("operable",Json::fromBool(true));
-                features.push(std::move(spec));
-            }
-            saved.set("features",std::move(features));
+            const Json kept=Json::parse(functionalBuildingReport(load(engine,req.style),req.functionalRecipe,true));
+            for(const auto& [name,value]:kept.members())saved.set(name,value);
         }
         {
             std::ofstream stream(recipeTemp,std::ios::binary|std::ios::trunc);
@@ -1089,35 +632,15 @@ struct BridgeRequest {
 };
 
 inline BridgeRequest parseRequest(const Json& params) {
-    if(!params.isObject())throw std::runtime_error("Bridge request must be an object");
+    const Json said=fledge::buildingStep("bridge",params);
     BridgeRequest req;
-    req.style=params.has("style")?params.getStr("style"):std::string("modern");
-    if(!safeId(req.style))throw std::runtime_error("Invalid architectural style for bridge");
+    req.style=said.getStr("style");
     req.spec=readBridgeSpec(params,"studio-bridge");
-    if(params.has("seed")){
-        const auto& s=params["seed"];const double n=s.toDouble(-1);
-        if(!s.isNumber()||!std::isfinite(n)||n<0||n>2147483647.0||std::floor(n)!=n)
-            throw std::runtime_error("Bridge seed must be an integer from 0 to 2147483647");
-        req.spec.seed=uint64_t(n);
-    }
-    if(params.has("detailMode")){
-        if(!params["detailMode"].isString())throw std::runtime_error("detailMode must be 'standard' or 'strata'");
-        const auto m=params.getStr("detailMode");
-        if(m=="standard")req.spec.detail=BuildingDetailMode::Standard;
-        else if(m=="strata")req.spec.detail=BuildingDetailMode::Strata;
-        else throw std::runtime_error("detailMode must be 'standard' or 'strata'");
-    }
-    if(params.has("textureResolution")){
-        const auto& v=params["textureResolution"];const double n=v.toDouble(-1);
-        if(!v.isNumber()||(n!=128&&n!=256&&n!=512))
-            throw std::runtime_error("Texture resolution must be 128, 256 or 512");
-        req.textureResolution=int(n);
-    }
-    if(params.has("generateVisualLods")){
-        if(params["generateVisualLods"].type()!=Json::Type::Bool)
-            throw std::runtime_error("generateVisualLods must be boolean");
-        req.generateVisualLods=params.getBool("generateVisualLods");
-    }
+    if(said.has("seed"))req.spec.seed=uint64_t(said["seed"].toDouble());
+    if(said.has("detailMode"))
+        req.spec.detail=said.getStr("detailMode")=="strata"?BuildingDetailMode::Strata:BuildingDetailMode::Standard;
+    req.textureResolution=int(said.getInt("textureResolution",0));
+    req.generateVisualLods=said.getBool("generateVisualLods");
     if(req.generateVisualLods&&req.spec.detail==BuildingDetailMode::Strata)
         throw std::runtime_error("STRATA mode requires a single high-poly LOD0 mesh (disable generateVisualLods)");
     return req;

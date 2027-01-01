@@ -2,7 +2,6 @@
 // encoding. It deliberately does not pretend to execute Metal kernels.
 #include "engine/render/RtDeformCasterSource.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
-#include "engine/render/LumaRtDeformCasterSource.h"
 #include "engine/render/LumaMixedCasterRoster.h"
 #include "engine/render/GeometryClipmapLumaPublication.h"
 #include "engine/render/LumaMixedSceneOwners.h"
@@ -63,23 +62,18 @@ struct VisibilityDevice:FakeDevice {
     bool supports(gfx::PixelFormat f)const override{return f==gfx::PixelFormat::RGBA16F||FakeDevice::supports(f);}
     gfx::ShaderHandle createShader(const gfx::ShaderDesc&)override{return {next++};}
     gfx::ComputeHandle createCompute(const gfx::ComputeDesc& d)override{
-        const bool relief=d.msl&&std::string_view(d.msl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")!=std::string_view::npos;
-        if(relief){
+        // The kernels of LumaWeave for relief carry this label, and "status" when they read what the refit wrote.
+        const std::string_view label=d.label?d.label:"";
+        if(label.starts_with("Luma ALR2")){
             ++reliefPipelineCreates;
-            const bool status=std::string_view(d.msl).find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos;
-            if(status)++reliefStatusPipelineCreates;
-            if(failReliefPipeline)return {};
-            if(info_.backend==gfx::Backend::Vulkan&&status&&(!d.glsl||
-               std::string_view(d.glsl).find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")==std::string_view::npos))return {};
-            if(info_.backend==gfx::Backend::Vulkan&&(!d.glsl||
-               std::string_view(d.glsl).find("#define LUMAWEAVE_RELIEF_VISIBILITY 1")==std::string_view::npos))
-                return {};
+            if(label.find("status")!=std::string_view::npos)++reliefStatusPipelineCreates;
+            if(failReliefPipeline||!d.msl||!*d.msl||!d.glsl||!*d.glsl)return {};
         }
         return FakeDevice::createCompute(d);
     }
     bool vkPose=false,refuseGeometryRead=false;
     uint32_t geometryReads=0,statusCopies=0;
-    bool supportsBufferPushConstantCompute(uint32_t n)const override{return vkPose&&n<=6;}
+    bool supportsStorageUniformCompute(uint32_t)const override{return vkPose;}
     bool supportsStorageBufferCopy()const override{return vkPose;}
     bool supportsComputeGeometryRead()const override{return vkPose;}
     std::map<uint32_t,gfx::BufferType> bufferTypes;
@@ -95,12 +89,12 @@ struct VisibilityDevice:FakeDevice {
         return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||
                                           bufferTypes.at(h.id)==gfx::BufferType::Storage);
     }
-    bool bindComputeGeometryRead(int,gfx::BufferHandle h)override{
+    bool bindComputeGeometryRead(int,gfx::BufferHandle h,bool)override{
         if(!inCompute||refuseGeometryRead||!computeGeometryReadable(h))return false;
         ++geometryReads;return true;
     }
     bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t n,size_t so,size_t to)override{
-        if(!vkPose||!buffers.count(src.id)||!buffers.count(dst.id)||src==dst||
+        if((info_.backend==gfx::Backend::Vulkan&&!vkPose)||!buffers.count(src.id)||!buffers.count(dst.id)||src==dst||
            so>buffers.at(src.id).size()||n>buffers.at(src.id).size()-so||
            to>buffers.at(dst.id).size()||n>buffers.at(dst.id).size()-to)return false;
         std::memcpy(buffers.at(dst.id).data()+to,buffers.at(src.id).data()+so,n);++statusCopies;return true;
@@ -176,9 +170,6 @@ static void testVulkanPosePublication(){
     owner.releaseAll(dev);dev.destroyBuffer(m.vb);dev.destroyBuffer(m.ib);dev.destroyBuffer(custom);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);
     NEMI_TEST_CHECK(dev.buffers.empty()&&dev.textures.empty());
-    const std::string_view glsl=rtDeformVisibilityKernelGlsl();
-    NEMI_TEST_CHECK(glsl.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
-                       glsl.find("ji[q]>=u.e.y")<glsl.find("r0 += P[u.b.y + slot * 3u]"));
 }
 
 static void testCheckedViewDemand(){
@@ -1244,10 +1235,10 @@ static void testFixedMacroReliefRefit(bool vulkan){
     NEMI_TEST_CHECK(!fixed->matchesPrefix(changed)); // including ordinary prefix rows
     GiGpuCasterRefitTopology topology;NEMI_TEST_CHECK(makeGiGpuCasterRefitTopology(3,topology));
     GiGpuCasterStatusTail service{topology.nodes.size(),0};
-    if(vulkan)NEMI_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
-                                                     offsetof(GiGpuBvhNode,meta),service));
-    const auto expand=dev.createCompute({kGiGpuCasterExpandMsl,kGiGpuCasterExpandGlsl,"ALR2 refit expand"});
-    const auto refit=dev.createCompute({kGiGpuCasterRefitMsl,kGiGpuCasterRefitGlsl,"ALR2 refit bounds"});
+    NEMI_TEST_CHECK(giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                                          offsetof(GiGpuBvhNode,meta),service));
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"ALR2 refit expand");
+    const auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"ALR2 refit bounds");
     GiGpuCasterCandidateBuffers candidate{alloc(3*sizeof(GiGpuBvhTri),gfx::BufferType::Storage),
         alloc((service.physicalNodes+fixed->nodes().size())*sizeof(GiGpuBvhNode),gfx::BufferType::Storage),
         alloc(4,gfx::BufferType::Storage)};
@@ -1269,7 +1260,7 @@ static void testFixedMacroReliefRefit(bool vulkan){
         fixed->nodes().data(),fixed->nodes().size_bytes())==0);
     // Recording encoder does not execute kernels, so do not claim status
     // accepted. It must leave the exact same tail on both buffer layouts.
-    NEMI_TEST_CHECK(dev.statusCopies==size_t(vulkan));
+    NEMI_TEST_CHECK(dev.statusCopies==1);
     for(auto h:{candidate.triangles,candidate.nodes,candidate.status})dev.destroyBuffer(h);
     dev.destroyCompute(expand);dev.destroyCompute(refit);
     LumaWeaveScreenMetal producer;NEMI_TEST_CHECK(producer.initialize(dev));
@@ -1433,7 +1424,7 @@ int main(){
     m.meshes[0].primitives[0].jointPalette[0]=0;
     RtDeform deform(RtDeformPurpose::CheckedVisibility);
     NEMI_TEST_CHECK(deform.supported(dev)); // no hardware RT needed
-    const auto expand=dev.createCompute({kGiGpuCasterExpandMsl,nullptr,"caster expand"});
+    const auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"caster expand");
     const auto tris=buffer(3*sizeof(GiGpuBvhTri));const auto status=buffer(sizeof(uint32_t));
     const uint32_t zero=0;dev.beginFrame(1,1);
     NEMI_TEST_CHECK(dev.updateStorageBufferChecked(status,&zero,sizeof(zero),0));
@@ -1512,10 +1503,6 @@ int main(){
     NEMI_TEST_CHECK(deform.visibilityReleaseReady(dev));
     NEMI_TEST_CHECK(producer.shutdown());
     dev.endFrame();
-    const std::string_view shader=rtDeformVisibilityKernelMsl();
-    NEMI_TEST_CHECK(shader.find("#define RTD_CHECKED_VISIBILITY 1")!=std::string_view::npos&&
-        shader.find("ji[q]>=u.e.y")<shader.find("r0 += P[u.b.y + slot * 3u]"));
-    NEMI_TEST_CHECK(shader.find("!all(isfinite(p.xyz))")!=std::string_view::npos);
     deform.releaseAll(dev);dev.destroyCompute(expand);
     for(auto h:{m.vb,m.ib,override,tris,status,rigid.vb,rigid.ib,rd.vertexOverride})dev.destroyBuffer(h);
     dev.destroyTexture(m.morphTex);dev.destroyTexture(m.baked.tex);

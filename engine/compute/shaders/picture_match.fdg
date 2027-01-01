@@ -1,0 +1,96 @@
+// Does a model look like a picture? Its triangles as pixels, the picture as a mask, both compared
+// (libraries/include/nemilib/modeling/ImageMatch.h).
+
+struct Params {
+	info: uvec4 // draw: width, height, triangles; mask: pixels, 1 to look at alpha only, color of the background, square of how far a color
+	// may be from it; compare: width, height, width of the picture
+	extra: uvec4 // mask: the least alpha
+}
+
+fn none() -> u32 { return u32(4294967295) }
+fn side(a, b, p: vec2) -> float { return (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x) }
+
+// corners: three of each triangle, then its bounds. Gives the depth of the nearest one, infinity if there is none, and its number.
+@compute(64)
+fn draw(@builtin(global_invocation_id) id: uvec3, corners: [vec4], depths, triangles: [u32], params: Params) {
+	let i = id.x
+	let width = params.info.x
+	if i>=width*params.info.y { return }
+	let p = vec2(float(i%width)+0.5, float(i/width)+0.5)
+	var best = 0.0
+	var found = none()
+	for t in 0..int(params.info.z) {
+		let bounds = corners[t*4+3]
+		if p.x<bounds.x||p.x>bounds.z||p.y<bounds.y||p.y>bounds.w { continue }
+		let a = corners[t*4]
+		let b = corners[t*4+1]
+		let c = corners[t*4+2]
+		let e0 = side(a.xy, b.xy, p)
+		let e1 = side(b.xy, c.xy, p)
+		let e2 = side(c.xy, a.xy, p)
+		let area = e0+e1+e2
+		if area>0.0 {
+			if e0<0.0||e1<0.0||e2<0.0 { continue }
+		} else if area<0.0 {
+			if e0>0.0||e1>0.0||e2>0.0 { continue }
+		} else {
+			continue
+		}
+		let z = (e1*a.z+e2*b.z+e0*c.z)/area
+		if z<0.0||z>1.0 { continue }
+		if found==none()||z<best {
+			best = z
+			found = u32(t)
+		}
+	}
+	triangles[i] = found
+	if found==none() { depths[i] = 2139095040 } else { depths[i] = bitcast_u32(best) }
+}
+
+fn channel(c, shift: u32) -> int { return int((c>>shift)&255) }
+
+@compute(64)
+fn mask(@builtin(global_invocation_id) id: uvec3, pixels, out: [u32], params: Params) {
+	if id.x>=params.info.x { return }
+	let c = pixels[id.x]
+	let back = params.info.z
+	let r = channel(c, u32(0))-channel(back, u32(0))
+	let g = channel(c, u32(8))-channel(back, u32(8))
+	let b = channel(c, u32(16))-channel(back, u32(16))
+	let differs = params.info.y!=0||u32(r*r+g*g+b*b)>params.info.w
+	out[id.x] = select(u32(0), u32(1), (c>>24)>=params.extra.x&&differs)
+}
+
+// The first and the last one of a line, counted from 1.
+fn reach(ends: [u32], at, k: u32) {
+	atomic_min(ends[at], k)
+	atomic_max(ends[at+1], k)
+}
+
+// Classes: 0 none, 1 both, 2 the model only, 3 the picture only. columns, lines: the pixel of the picture or none(). ends: 4 numbers for
+// each line, 2 of the model and 2 of the picture.
+@compute(64)
+fn compare(@builtin(global_invocation_id) id: uvec3, model, picture, columns, lines, classes, counts, row_ends, column_ends: [u32], params: Params) {
+	let i = id.x
+	let width = params.info.x
+	if i>=width*params.info.y { return }
+	let x = i%width
+	let y = i/width
+	let in_model = model[i]!=0
+	var in_picture = false
+	if columns[x]!=none()&&lines[y]!=none() { in_picture = picture[lines[y]*params.info.z+columns[x]]!=0 }
+	var kind = u32(0)
+	if in_model {
+		kind = select(u32(2), u32(1), in_picture)
+		reach(row_ends, y*4, x+1)
+		reach(column_ends, x*4, y+1)
+	} else if in_picture {
+		kind = 3
+	}
+	if in_picture {
+		reach(row_ends, y*4+2, x+1)
+		reach(column_ends, x*4+2, y+1)
+	}
+	classes[i] = kind
+	atomic_add(counts[kind], 1)
+}

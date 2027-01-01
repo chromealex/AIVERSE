@@ -1,0 +1,310 @@
+// The city of a match at its start: its streets out of the roads or the tiles of the map, its crossings, lights, bus stops and lines, its places.
+use game/driving
+use game/game
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/map_roads
+use game/match_start as start
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/rule_book as book
+use game/traffic
+use game/traffic_city
+use game/traffic_commute
+use game/traffic_reader
+use game/traffic_roads
+use game/traffic_ways
+use game/vec
+use game_rows as doc
+use game_data as data
+use rule_reader
+use rules_doc
+use traffic as engine_traffic
+use traffic_map as streets
+use traffic_stops
+use traffic_walks
+
+const _LOD = 32
+const _BUCKET = 16
+const _DOOR = 6 // cells from a place to its sidewalk
+const _MOST_PLACES = 1000000
+
+fn _known(s: start.Start, name: str, list: [traffic.TrafficWeighted]) -> ! {
+	if len(list)==0 { return }
+	let cars = driving.driving_data(s.g)
+	let ids = start.names(s)
+	if cars==none||!pairs.the(cars).rules.enabled { fail("traffic."+name+": needs the 'driving' block (traffic cars are its vehicles)") }
+	for t in list {
+		if !any(pairs.the(cars).rules.vehicles, v => int(v.type_)==int(t.type_)) { fail("traffic."+name+".types: '"+ids[t.type_]+"' is not in driving.vehicles") }
+	}
+	return
+}
+
+// Is work far away to be done less often?
+fn _catches_up(s: start.Start) -> bool! {
+	let own = start.rule(s, "simulationLod")
+	if book.is_null(s.r, own) { return false }
+	if let d = doc.open(data.bytes_of(rules_doc.json(s.r.b, own))) { return rule_reader.read(d, !feature("float"), _LOD, "simulationLod", [])?[0]!=0 }
+	fail("simulationLod: broken document")
+}
+
+fn _point(s: start.Start, j: doc.At) -> vec.V2! = vec.V2 { x: start.number_at(s, j, 0)?, y: start.number_at(s, j, 1)? }
+
+// Bridges and tunnels of the map: they join the roads at their mouths.
+fn _decks(s: start.Start) -> [[vec.V2]]! {
+	let out: [[vec.V2]] = []
+	for d in rules_doc.items(s.r.b, start.part(s, "decks")) {
+		let path: [vec.V2] = []
+		for q in book.items(s.r, d, "path") {
+			if book.is_list(s.r, q)&&rules_doc.size(s.r.b, q)>=2 { push(path, _point(s, q)?) }
+		}
+		if len(path)>=2 { push(out, path) }
+	}
+	return out
+}
+
+fn build_traffic_net(wide, high: int, road: [u8], cfg: traffic.TrafficNetConfig) -> traffic.TrafficNet {
+	let n = traffic.new_traffic_net()
+	n.w = wide
+	n.h = high
+	n.cfg = traffic.clone_traffic_net_config(cfg)
+	if wide<=0||high<=0||long(wide)*high!=len(road) { return n }
+	pairs.assign(n.piece_at, len(road), 0)
+	pairs.assign(n.junction_at, len(road), 0)
+	let rows = engine_traffic.net(wide, high, road, cfg.lane_width, cfg.parking_lanes, cfg.max_road_width, n.piece_at, n.junction_at)
+	for i in 0..rows[0] {
+		let at = 2+i*engine_traffic.ROAD
+		let p = traffic.new_traffic_piece()
+		p.axis = traffic.traffic_axis_of(rows[at])
+		p.along0 = rows[at+1]
+		p.along1 = rows[at+2]
+		p.across0 = rows[at+3]
+		p.across1 = rows[at+4]
+		p.lanes = rows[at+5]
+		p.junction = [rows[at+6], rows[at+7]]
+		push(n.pieces, p)
+	}
+	for i in 0..rows[1] {
+		let at = 2+rows[0]*engine_traffic.ROAD+i*engine_traffic.JUNCTION
+		push(n.junctions, traffic.TrafficJunction { x0: rows[at], z0: rows[at+1], x1: rows[at+2], z1: rows[at+3], piece: rows[at+4..at+8], signal: rows[at+8]!=0 })
+	}
+	return n
+}
+
+// The streets as rows of numbers: what traffic_map.fdg and those around it read.
+fn rows_of(net: traffic.TrafficNet) -> traffic_ways.StreetRows {
+	let out = traffic_ways.new_street_rows()
+	for p in net.pieces {
+		pairs.append(out.roads, [traffic.ordinal_traffic_axis(p.axis)+(len(p.line)>0 ? 2 : 0), p.along0, p.along1, p.across0, p.across1, p.lanes, p.junction[0], p.junction[1]])
+		pairs.append(out.ends, [len(out.at), p.side[0], p.side[1], p.dir_lanes[0], p.dir_lanes[1]])
+		for q in p.line { pairs.append(out.points, [q.x, q.y]) }
+		pairs.append(out.at, p.at)
+		pairs.append(out.shape, [p.len_, p.lane_w, p.median])
+	}
+	for j in net.junctions { pairs.append(out.junctions, [j.x0, j.z0, j.x1, j.z1, j.piece[0], j.piece[1], j.piece[2], j.piece[3], j.signal ? 1 : 0]) }
+	out.links = streets.links_of(out.roads, out.junctions)
+	out.rings = array(len(net.junctions)*4, 0)
+	return out
+}
+
+fn _crossings(t: traffic.TrafficData, pavement: [u8]) {
+	t.rows = rows_of(t.net)
+	t.walk = pavement[..]
+	t.strip_at = array(len(pavement), -1)
+	let rows = traffic_walks.crossings(outside.traffic_streets(t), pavement, t.strip_at, t.walk)
+	t.strips = []
+	for i in 0..len(rows)/3 { push(t.strips, traffic.TrafficStrip { piece: rows[i*3], junction: rows[i*3+1], axis: rows[i*3+2] }) }
+}
+
+// Dead ends, how the lights are apart, the parts one can walk in, the ways round islands (`boxes`: junctions are boxes of cells).
+fn _known_streets(t: traffic.TrafficData, road: [u8], boxes: bool, rate: long) {
+	let many = len(t.net.junctions)
+	t.island = array(len(t.walk), 0)
+	t.dead_end = array(len(t.net.pieces)*2, 0)
+	t.offset = array(many, 0)
+	traffic_walks.dead_ends(t.rows.roads, t.rows.junctions, t.dead_end)
+	traffic_walks.light_offsets(t.rows.junctions, t.rules.offset_mode, max(traffic.cycle(t.rules.timing), 1), rate, t.offset)
+	if boxes { traffic_walks.rings(t.net.w, road, t.rows.junctions, t.rows.rings) }
+	t.main_island = traffic_walks.parts(t.net.w, t.net.h, t.walk, t.island)
+	t.ring = []
+	for i in 0..many {
+		let r = t.rows.rings[i*4..i*4+4]
+		let on = r[2]>r[0]
+		push(t.ring, traffic.TrafficRing { on, x0: num.ratio(on ? r[0] : 0, 2), z0: num.ratio(on ? r[1] : 0, 2), x1: num.ratio(on ? r[2] : 0, 2), z1: num.ratio(on ? r[3] : 0, 2) })
+	}
+}
+
+fn _list(rows, at: [int]) -> [int] {
+	let from = at[0]+1
+	at[0] = from+rows[at[0]]
+	return rows[from..at[0]]
+}
+
+fn _lines(t: traffic.TrafficData) {
+	let through: [num.Num] = []
+	for d in t.rules.line_defs {
+		for p in d.via { pairs.append(through, [p.x, p.y]) }
+	}
+	let counts = map(t.rules.line_defs, d => len(d.via))
+	let rows = traffic_stops.lines(outside.traffic_streets(t), through, counts, t.rules.auto_lines, map(t.stops, s => s.piece), map(t.stops, s => s.dir))
+	t.lines = []
+	let at = [0]
+	while at[0]<len(rows) {
+		let number = rows[at[0]]
+		at[0]++
+		let via = _list(rows, at)
+		let loop_ = _list(rows, at)
+		push(t.lines, traffic.TrafficBusLine {
+			id: len(counts)==0 ? str(number+1) : t.rules.line_defs[number].id
+			via
+			path: map(range(0, len(loop_)/3), k => traffic.Step { piece: loop_[k*3], dir: loop_[k*3+1], leg: loop_[k*3+2] })
+			stops: _list(rows, at)
+		})
+	}
+}
+
+struct _Found { index: long, e: pools.Entity, kind: int, p: vec.V2 }
+
+fn _kind_of(all: [traffic.TrafficPlaceKind], id: str) -> int {
+	var found = -1
+	for i in 0..len(all) { if all[i].id==id { found = i } }
+	return found
+}
+
+// Homes and works: objects of the listed types in the order of their entities, then "places" of the map. Each has its door on a sidewalk near it.
+fn _population(s: start.Start, t: traffic.TrafficData) -> ! {
+	let g = s.g
+	t.places = []
+	let own = t.rules.population
+	if own.count_<=0 { return }
+	let found: [_Found] = []
+	if len(own.objects)>0 {
+		for i in 0..len(g.unit.owner) {
+			let e = g.unit.owner[i]
+			let at = pools.row_at(g.transform, e.index)
+			if at<0 { continue }
+			// The first of the rows of this type, which are in order.
+			var k = 0
+			while k<len(own.objects)&&own.objects[k].a<int(g.unit.data[i].type_) { k++ }
+			if k==len(own.objects)||own.objects[k].a!=int(g.unit.data[i].type_) { continue }
+			let p = g.transform.data[at].pos
+			push(found, _Found { index: e.index, e, kind: own.objects[k].b, p: vec.V2 { x: p.x, y: p.z } })
+		}
+	}
+	pairs.sort_with(found, (a, b) => a.index<b.index)
+	let list = start.part(s, "places")
+	if book.is_list(s.r, list) {
+		for i in 0..rules_doc.size(s.r.b, list) {
+			let v = rules_doc.item(s.r.b, list, i)
+			let name = book.word(s.r, v, "kind", "")
+			let kind = _kind_of(own.kinds, name)
+			if kind<0 { fail($"map places[{i}]: unknown kind '{name}' (traffic.population.kinds)") }
+			let pos = book.at(s.r, v, "pos")
+			if rules_doc.size(s.r.b, pos)<2 { fail($"map places[{i}].pos: [x, z]") }
+			push(found, _Found { index: 0, e: pools.nobody(), kind, p: _point(s, pos)? })
+		}
+	}
+	for f in found {
+		let cell = traffic_commute.tr_sidewalk_near(t, f.p, _DOOR, true)
+		if cell<0||len(t.places)>=_MOST_PLACES { continue }
+		push(t.places, traffic.TrafficPlace { kind: f.kind, pos: f.p, cell, object: f.e, stop: -1, piece: -1, dir: 1, along: num.zero() })
+	}
+	traffic_commute.tr_setup_commute(t)
+	t.gang_targets = []
+	for i in 0..len(t.places) {
+		for x in t.rules.gangs.targets {
+			if x.a==t.places[i].kind&&t.places[i].piece>=0 { push(t.gang_targets, pairs.Pair { a: i, b: x.b }) }
+		}
+	}
+	return
+}
+
+fn _tiles(s: start.Start, t: traffic.TrafficData, road, side: [u8]) -> ! {
+	if t.rules.road_tiles=="" { fail("traffic: roads.network is on but the map has no roadNetwork") }
+	let given = book.at(s.r, start.part(s, "tiles"), "rows")
+	if !book.is_list(s.r, given) { fail("traffic: the map needs a tiles layer (tiles.rows) to find its roads") }
+	let grid = pairs.the(s.g.state).grid
+	let rows = start.rows_of(s, given)
+	let roads = data.bytes_of(t.rules.road_tiles)
+	let walks = data.bytes_of(t.rules.walk_tiles)
+	for y in 0..min(grid.h, len(rows)) {
+		let row = data.bytes_of(rows[y])
+		for x in 0..min(grid.w, len(row)) {
+			if contains(roads, row[x]) {
+				road[y*grid.w+x] = 1
+			} else if contains(walks, row[x]) {
+				side[y*grid.w+x] = 1
+			}
+		}
+	}
+	return
+}
+
+fn _store() -> traffic.TrafficStore = traffic.TrafficStore {
+	gone: [], lights: [], citizens: [], gang: traffic.new_traffic_gang(), exempt: [], next_gang: 0, gang_loot: 0, gang_robberies: 0, gang_caught: 0, citizen_cursor: 0,
+	bus_drivers: -1, buses: 0, incidents: [], next_incident: 1, happened: [], blows: [], patients: [], towed: 0, lit: [], placed: false, next_adopt: 0, next_emergency: 0
+}
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	g.traffic_config = none
+	let own = start.part(s, "traffic")
+	if rules_doc.is_truth(s.r.b, own)&&!rules_doc.as_flag(s.r.b, own, true) { return }
+	let t = traffic.new_traffic_data()
+	t.rules = traffic_reader.read(s.r, start.rule(s, "traffic"))?
+	if !traffic.traffic_active(t) { return }
+	g.traffic_config = traffic.TrafficConfig { data: t, scratch: traffic.new_traffic_scratch() }
+	t.cold_trip_catch_up = _catches_up(s)?
+	_known(s, "cars", t.rules.cars)?
+	_known(s, "buses", t.rules.buses)?
+	_known(s, "emergency", t.rules.emergency)?
+	for x in t.rules.services { _known(s, "services."+x.id, x.types)? }
+	if let cars = driving.driving_data(g) { if cars.rules.enabled { t.mpc = cars.rules.meters_per_cell } }
+	t.no_parking = []
+	for r in book.items(s.r, own, "noParking") {
+		if !book.is_list(s.r, r)||rules_doc.size(s.r.b, r)!=4 { fail("traffic.noParking: expected [x0, z0, x1, z1] rectangles") }
+		push(t.no_parking, [start.number_at(s, r, 0)?, start.number_at(s, r, 1)?, start.number_at(s, r, 2)?, start.number_at(s, r, 3)?])
+	}
+
+	let grid = pairs.the(g.state).grid
+	let many = grid.w*grid.h
+	let road: [u8] = array(many, 0)
+	let side: [u8] = array(many, 0)
+	let network = start.part(s, "roadNetwork")
+	let lines = book.is_object(s.r, network)&&rules_doc.size(s.r.b, book.at(s.r, network, "edges"))>0&&(t.rules.road_network||t.rules.road_tiles=="")
+	if lines {
+		let roads = map_roads.read(s.r.b, network, map_roads.kinds_of(s.r.b, start.rule(s, "roadTypes"))?, num.ratio(1, 2), num.of(4))?
+		t.net = traffic_roads.build_traffic_net_from_roads(grid.w, grid.h, roads.net, t.rules.net, side, _decks(s)?)
+		for i in 0..many { road[i] = t.net.piece_at[i]>=0||t.net.junction_at[i]>=0 ? 1 : 0 }
+	} else {
+		_tiles(s, t, road, side)?
+		t.net = build_traffic_net(grid.w, grid.h, road, t.rules.net)
+	}
+	if !t.rules.signals { for j in t.net.junctions { j.signal = false } }
+	_crossings(t, side)
+	// Not where props and buildings stand.
+	for i in 0..many {
+		if t.walk[i]!=0&&!map_grid.passable(grid, i%grid.w, i/grid.w, game_data.LAYER_GROUND) {
+			t.walk[i] = 0
+			side[i] = 0
+		}
+	}
+	t.side = side
+	t.bw = (grid.w+_BUCKET-1)/_BUCKET
+	t.bh = (grid.h+_BUCKET-1)/_BUCKET
+	t.jbucket = map(range(0, t.bw*t.bh), _ => [])
+	for i in 0..len(t.net.junctions) {
+		let j = t.net.junctions[i]
+		if j.signal { push(t.jbucket[(j.z0+j.z1)/2/_BUCKET*t.bw+(j.x0+j.x1)/2/_BUCKET], i) }
+	}
+	_known_streets(t, road, !lines, g.tick_rate)
+	traffic.tr_find_stops(g)
+	if len(t.rules.buses)>0&&t.rules.max_buses>0 { _lines(t) }
+	traffic_city.tr_setup_city(g)
+	_population(s, t)?
+	g.traffic_store = _store()
+	return
+}

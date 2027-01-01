@@ -1,0 +1,525 @@
+// A patch of grass as geometry (engine/render/TerraWeaveGrassRender.h): blades that are bent ribbons, thinner to the tip, stems with heads and the
+// low leaves around a root. A patch without a meadow has one kind of grass; one with a meadow has kinds, tufts and dry places (meadow.fdg).
+// Which blades there are does not depend on how much of the ground is covered, so growth does not move the ones that stay. Lengths in metres
+// from the corner of the patch, colours in light. For drawing only.
+//
+// GPU-TWIN: exempt. Once for each patch that is made or changed; the graphics card draws and moves the blades.
+use math
+use meadow
+use model_draft
+use plant_soil
+use trees
+use vectors
+
+value struct GrassWish {
+	source: int // how many blades the finest level has; 0: as many as this one
+	most: int // blades, 1 to 8192
+	patches: int // on the graphics card, 1 to 256
+	uploads: int // a frame, 1 to 8
+	segments: int // of a blade, 1 to 4
+	height: int // cm
+	half_width: int // cm
+	per_tuft: int
+	tuft_radius: int // cm
+	stride: int // a coarse level takes each n-th blade
+	vary: int // of the height, of 1000
+	crossed: bool // two ribbons for a blade
+	natural: bool // own colours, narrow at the root
+}
+
+fn good(q: GrassWish) -> bool {
+	return _in(q.most, 1, 8192)&&_in(q.patches, 1, 256)&&_in(q.uploads, 1, 8)&&_in(q.segments, 1, 4)&&_in(q.height, 4, 150)&&_in(q.half_width, 1, 12)&&
+		_in(q.per_tuft, 1, 32)&&_in(q.tuft_radius, 1, 100)&&_in(q.source, 0, 8192)&&_in(q.stride, 1, 8)&&_in(q.vary, 0, 600)
+}
+fn _in(v, low, high: int) -> bool = v>=low&&v<=high
+
+// How much a phone, an ordinary and a strong computer get.
+fn budget(tier: int, plain: GrassWish) -> GrassWish {
+	var q = plain
+	q.crossed = false
+	q.most = tier==0 ? 1024 : tier==1 ? 2560 : 4608
+	q.segments = tier==0 ? 2 : tier==1 ? 3 : 4
+	q.patches = tier==0 ? 48 : tier==1 ? 96 : 128
+	q.uploads = tier==0 ? 1 : tier==1 ? 2 : 4
+	return q
+}
+
+// Triangles of one blade of a meadow, with its head or its low leaves.
+fn blade_bound(segments: int) -> int = 2*segments-1+4
+fn _bound(q: GrassWish, mixed: bool) -> int = mixed ? blade_bound(q.segments) : (q.crossed ? 2 : 1)*(2*q.segments-1)
+fn triangles(q: GrassWish, mixed: bool) -> long = long(q.patches)*q.most*_bound(q, mixed)
+
+// The same grass for far away: a third or an eighth of the blades, wider and simpler.
+fn coarser(q: GrassWish, mixed: bool, maximum, part: int) -> GrassWish {
+	var t = q
+	t.stride = part
+	t.source = maximum
+	t.most = min(maximum, (maximum+q.per_tuft-1)/q.per_tuft*((q.per_tuft+part-1)/part))
+	if mixed { t.most = (maximum+part-1)/part }
+	t.segments = max(1, q.segments/(part==3 ? 2 : 3))
+	t.half_width = min(12, int(math.ceilf(f32(q.half_width)*sqrt(f32(part)))))
+	return t
+}
+// Pixels below which it is enough. A patch of a meadow covers hundreds of them while its leaves are less than one wide already.
+fn far_pixels(mixed: bool, part: int) -> f32 = mixed ? (part==3 ? 720.0 : 310.0) : (part==3 ? 220.0 : 90.0)
+
+// What the world tells of a place, in centimetres.
+struct GrassPlaces {
+	ground: fn(long, long) -> int // height, cm
+	allows: fn(long, long) -> bool
+	fire: fn(long, long) -> int // how much is burnt, of 1000, and from bit 16 on how much burns now
+	snow: fn(long, long) -> int // cm
+	masked, burns, snows: bool // which of the last three there are
+	sways: bool // in the wind: how much goes into alpha
+}
+
+value struct GrassStand {
+	area: plant_soil.GrassArea
+	key, seed: u64
+	light: int // of 1000
+	size: int
+	leaves: int
+}
+fn stand(area: plant_soil.GrassArea, care: plant_soil.PlantCare, key, seed: u64) -> GrassStand {
+	let look = plant_soil.look(care)
+	return GrassStand { area, key, seed, light: int(care.light), size: int(look.size), leaves: int(look.leaves) }
+}
+
+struct Mesh {
+	points: [model_draft.DraftVertex]
+	corners: [int]
+	glowing: [int] // the ones of blades that burn
+}
+
+const _BURNS = 140 // of 1000
+const _HIGHEST = 1000000 // cm
+
+fn _signed(v: u64, range: int) -> f32 = f32(int(v%u64(2*range+1))-range)/1000.0
+fn _whole(x: f32) -> f32 = x<0.0 ? f32(0.0) : x>1.0 ? f32(1.0) : x
+fn _rgb(r, g, b: int) -> long = long(0xff000000)|long(b)<<16|long(g)<<8|long(r)
+fn _channel(v: f32) -> int = max(1, min(255, int(math.roundf(v))))
+
+// What fire does to a blade.
+value struct _Burn {
+	charred, fire: int // of 1000
+	glows: bool
+	ash: int
+}
+
+fn _burn(p: GrassPlaces, x, z: long, edge, ash: u64) -> _Burn {
+	if !p.burns { return _Burn { charred: 0, fire: 0, glows: false, ash: 0 } }
+	let told = p.fire(x, z)
+	let c = min(told&0xffff, 1000)
+	let e = int(edge%200) // blades of one place do not burn down alike
+	let charred = c>e ? min(1000, (c-e)*1000/(1000-e)) : 0
+	let fire = min(told>>16&0xffff, 1000)
+	return _Burn { charred, fire, glows: fire>=_BURNS&&charred<950, ash: 26+int(ash%22) }
+}
+fn _burnt(height: f32, b: _Burn) -> f32 = height*(f32(1000-b.charred*82/100)/1000.0)
+
+fn _finished(p: GrassPlaces, b: _Burn, base: long, sway: f32) -> int {
+	var out = base
+	if p.burns {
+		let r = int(out&255)
+		let g = int(out>>8&255)
+		let l = int(out>>16&255)
+		out = _rgb(_mixed(r, b.ash+6, b.charred), _mixed(g, b.ash+2, b.charred), _mixed(l, b.ash, b.charred))
+		if b.glows {
+			let hot = min(255, 150+b.fire*105/1000)
+			out = _rgb(255, hot*2/3, hot/5)
+		}
+	}
+	if p.sways { out = out&0xffffff|long(math.roundf(_whole(sway)*255.0))<<24 }
+	return unchecked(int(out))
+}
+fn _mixed(from, to, share: int) -> int = (from*(1000-share)+to*share)/1000
+
+// A blade that snow surely covers is not made. The wind can lift it by a quarter of a metre.
+fn _buried(p: GrassPlaces, high: f32, x, z: long) -> bool {
+	if !p.snows { return false }
+	return buries(high, p.snow(x, z), p.sways)
+}
+fn buries(high: f32, depth: int, sways: bool) -> bool {
+	if !(high-high==0.0)||high<=0.0||depth<=0 { return false }
+	return f32(depth)*f32(0.01)>=high+(sways ? f32(0.25) : f32(0.0))
+}
+
+fn _soil(p: GrassPlaces, x, z: long) -> int! {
+	let y = p.ground(x, z)
+	if y<-_HIGHEST||y>_HIGHEST { fail("TerraWeave grass soil height") }
+	return y
+}
+
+fn _point(m: Mesh, at, normal: vectors.Vec, u, v: f32, colour: int) {
+	push(m.points, model_draft.DraftVertex {
+		x: at.x, y: at.y, z: at.z, nx: normal.x, ny: normal.y, nz: normal.z, u, v, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour, joints: 0, weights: 0
+	})
+}
+fn _face(to: [int], a, b, c: int) {
+	push(to, a)
+	push(to, b)
+	push(to, c)
+}
+
+// The number of a blade: the one of the whole patch that this one of `source` stands for.
+fn _grows(s: GrassStand, i, source: int) -> u64 {
+	let logical = long(i)*long(s.area.blades)/long(source)
+	return trees.mix(s.seed^s.key^u64(logical)*u64(0x9e3779b97f4a7c15))
+}
+
+// --- One kind of grass ------------------------------------------------------------------------------------------------------------------------
+
+fn plain(s: GrassStand, q: GrassWish, p: GrassPlaces) -> Mesh! {
+	let m = Mesh { points: [], corners: [], glowing: [] }
+	let wide = s.area.x1-s.area.x0
+	let deep = s.area.z1-s.area.z0
+	let candidates = min(q.most, int(s.area.blades))
+	let source = q.source>0 ? q.source : candidates
+	let keep = int(s.area.covered)*s.leaves/1000
+	let tuft = (q.per_tuft+q.stride-1)/q.stride
+	for slot in 0..candidates {
+		let i = q.per_tuft==1 ? slot*q.stride : slot/tuft*q.per_tuft+slot%tuft*q.stride
+		if i>=source { continue }
+		let h = _grows(s, i, source)
+		if int(h%1000)>=keep { continue }
+		var x = s.area.x0+long((h>>13)%u64(wide))
+		var z = s.area.z0+long((h>>35)%u64(deep))
+		if q.per_tuft>1 {
+			let middle = trees.mix(s.seed^s.key^u64(i/q.per_tuft)*u64(0x9e3779b97f4a7c15))
+			let radius = min(long(q.tuft_radius), min(wide, deep)/4)
+			x = s.area.x0+radius+long((middle>>13)%u64(max(long(1), wide-2*radius)))+long((h>>20)%u64(2*radius+1))-radius
+			z = s.area.z0+radius+long((middle>>35)%u64(max(long(1), deep-2*radius)))+long((h>>44)%u64(2*radius+1))-radius
+		}
+		if p.masked&&!p.allows(x, z) { continue }
+		let y = _soil(p, x, z)?
+		_ribbon(m, s, q, p, h, i, x, z, y)
+	}
+	return m
+}
+
+fn _ribbon(m: Mesh, s: GrassStand, q: GrassWish, p: GrassPlaces, h: u64, i: int, x, z: long, y: int) {
+	let size = max(1, s.size*(1000-q.vary+int((h>>20)%u64(2*q.vary+1)))/1000)
+	var height = f32(q.height)*f32(size)*f32(0.00001)
+	let burn = _burn(p, x, z, h>>40, h>>51)
+	if p.burns { height = _burnt(height, burn) }
+	if _buried(p, height, x, z) { return }
+	let to = burn.glows ? m.glowing : m.corners
+	let half = f32(q.half_width)*(f32(850)+f32(int((h>>46)%301)))/100000.0
+	let root = vectors.vec(f32(x-s.area.x0)*f32(0.01), f32(y)*f32(0.01), f32(z-s.area.z0)*f32(0.01))
+	let lean = f32(int((h>>48)%101)-50)*f32(0.0003)
+	let shade = max(70, min(255, s.light*220/1000+int((h>>29)%36)))
+	let flat = _rgb(shade, shade, max(1, shade*3/4))
+	let own = trees.mix(s.seed^s.key^u64(i/q.per_tuft)*u64(0xd6e8feb86659fd93))
+	let straw = q.natural&&own%100<8
+	let pigment = f32(0.82)+f32(int((own>>17)%301))*f32(0.001)
+	let widening = q.natural ? f32(0.55)+f32(int((h>>7)%551))*f32(0.001) : f32(1.0)
+	let sweep = q.natural ? f32(0.16)+f32(int((h>>33)%501))*f32(0.001) : f32(0.36)
+	let yaw = f32(int((h>>10)%62832))*f32(0.0001)
+	for plane in 0..(q.crossed ? 2 : 1) {
+		let a = yaw+f32(plane)*f32(1.5707964)
+		let side = vectors.vec(math.cosf(a)*half*widening, 0.0, math.sinf(a)*half*widening)
+		let bend = vectors.vec(-math.sinf(a)*height*sweep, 0.0, math.cosf(a)*height*sweep)
+		let across = vectors.unit(side)
+		let base = len(m.points)
+		for seg in 0..q.segments+1 {
+			let t = f32(seg)/f32(q.segments)
+			let centre = root+vectors.vec(lean*t, height*t, 0.0)+bend*(t*t)
+			let normal = vectors.unit(vectors.cross(side, vectors.vec(lean, height, 0.0)+bend*(f32(2.0)*t)))
+			let last = seg==q.segments
+			var colour = flat
+			if q.natural {
+				let bright = f32(shade)*pigment
+				let k = f32(0.42)+f32(0.58)*sqrt(t)
+				colour = straw ? _rgb(_channel(bright*(k*f32(1.23))), _channel(bright*(k*f32(0.91))), _channel(bright*(k*f32(0.65)))) : _rgb(
+					_channel(bright*(k*(f32(0.78)+f32(0.30)*t))), _channel(bright*k), _channel(bright*(k*(f32(0.55)+f32(0.22)*t)))
+				)
+			}
+			let painted = _finished(p, burn, colour, t)
+			// Narrow at the root, wide at the shoulder, then to a point. Folded normals catch light without more triangles.
+			let width = (f32(1.0)-t)*(q.natural ? f32(0.60)+f32(1.20)*t : f32(1.0))
+			for edge in 0..(last ? 1 : 2) {
+				let hand: f32 = edge==1 ? 1.0 : -1.0
+				let n = q.natural ? vectors.unit(normal+across*(edge==1 ? f32(0.24) : f32(-0.24))) : normal
+				_point(m, centre+side*(hand*width), n, last ? f32(0.5) : f32(edge), t, painted)
+			}
+			if !last { _step(to, base+seg*2, seg+1<q.segments, false) }
+		}
+	}
+}
+
+fn _step(to: [int], low: int, more, turned: bool) {
+	let high = low+2
+	if turned {
+		_face(to, low, high, low+1)
+		if more { _face(to, low+1, high, high+1) }
+	} else {
+		_face(to, low, low+1, high)
+		if more { _face(to, low+1, high+1, high) }
+	}
+}
+
+// --- Meadows ----------------------------------------------------------------------------------------------------------------------------------
+
+value struct _Light {
+	r, g, b: f32
+}
+fn _light(v: int) -> f32 {
+	let c = f32(v)/255.0
+	return c<=0.04045 ? c/12.92 : math.powf((c+f32(0.055))/f32(1.055), 2.4)
+}
+fn _colour(rgb: int) -> _Light = _Light { r: _light(rgb>>16&255), g: _light(rgb>>8&255), b: _light(rgb&255) }
+fn _between(a, b: _Light, t: f32) -> _Light = _Light { r: a.r+(b.r-a.r)*t, g: a.g+(b.g-a.g)*t, b: a.b+(b.b-a.b)*t }
+fn _packed(c: _Light) -> long = _rgb(_channel(c.r*255.0), _channel(c.g*255.0), _channel(c.b*255.0))
+
+const _NO_HEAD = 0
+const _PANICLE = 1
+const _FLOWER = 3
+
+// A kind of grass, read out of its row of numbers (`_NAMES` in meadow.fdg).
+struct _Kind {
+	n: [int]
+	root, mid, tip, dry, head: _Light
+}
+fn _kind(n: [int]) -> _Kind = _Kind { n, root: _colour(n[23]), mid: _colour(n[24]), tip: _colour(n[25]), dry: _colour(n[26]), head: _colour(n[27]) }
+
+const _HEIGHT = 1
+const _HEIGHT_VARY = 2
+const _HALF_WIDTH = 3
+const _WIDTH_VARY = 4
+const _CURVE = 5
+const _DROOP = 6
+const _LEAN = 7
+const _TWIST = 8
+const _TAPER = 9
+const _SHOULDER = 10
+const _SEGMENTS = 11
+const _BASAL = 12
+const _JITTER = 13
+const _DRY = 14
+const _HEAD = 15
+const _HEADS = 16
+const _STEM = 17
+const _HEAD_LENGTH = 18
+const _HEAD_HALF = 19
+const _FLEX = 22
+
+struct _Meadow {
+	mesh: Mesh
+	s: GrassStand
+	q: GrassWish
+	p: GrassPlaces
+	kinds: [_Kind]
+	light, size: f32
+	widen: f32 // a blade far away stands for several
+}
+
+// `numbers` has a row of meadow.NUMBERS for each kind.
+fn mixed(s: GrassStand, q: GrassWish, p: GrassPlaces, rules: meadow.MeadowRules, numbers: [int]) -> Mesh! {
+	let g = _Meadow {
+		mesh: Mesh { points: [], corners: [], glowing: [] }, s, q, p, kinds: [], light: f32(0.55)+f32(0.45)*f32(s.light)/1000.0, size: f32(s.size)/1000.0
+		widen: f32(q.stride)
+	}
+	let shares: [meadow.MeadowKind] = []
+	for k in 0..len(numbers)/meadow.NUMBERS {
+		let n = numbers[k*meadow.NUMBERS..(k+1)*meadow.NUMBERS]
+		push(g.kinds, _kind(n))
+		push(shares, meadow.MeadowKind { share: n[0], likes: n[20], bears: n[21] })
+	}
+	let candidates = min(q.most, int(s.area.blades))
+	let source = q.source>0 ? q.source : candidates
+	let keep = int(s.area.covered)*s.leaves/1000
+	let hashes: [u64] = []
+	for slot in 0..candidates {
+		if slot*q.stride>=source { break }
+		let h = _grows(s, slot*q.stride, source)
+		if int(h%1000)<keep { push(hashes, h) }
+	}
+	let area = meadow.MeadowArea { x0: s.area.x0, z0: s.area.z0, x1: s.area.x1, z1: s.area.z1 }
+	for h in hashes {
+		let at = meadow.blade(rules, shares, area, h)
+		if at.there==0||p.masked&&!p.allows(at.x, at.z) { continue }
+		let y = _soil(p, at.x, at.z)?
+		_blade(g, at, y, h)
+	}
+	return g.mesh
+}
+
+// The middle line of a blade: it rises, leans and bends outwards, and its tip droops.
+value struct _Line {
+	root, out: vectors.Vec
+	height, lean, curve, droop: f32
+}
+fn _along(l: _Line, t: f32) -> vectors.Vec {
+	let up = l.height*(t-l.droop*f32(0.55)*t*t*t)
+	let forward = l.height*(l.lean*t*f32(0.55)+l.curve*t*t*f32(0.6)+l.droop*f32(0.35)*t*t)
+	return l.root+vectors.up(up)+l.out*forward
+}
+fn _way(l: _Line, t: f32) -> vectors.Vec = vectors.unit(_along(l, min(f32(1.0), t+f32(0.02)))-_along(l, max(f32(0.0), t-f32(0.02))))
+
+value struct _Paint {
+	bright, hue, dry, dark: f32
+}
+fn _pigment(k: _Kind, c: _Paint, t: f32) -> _Light {
+	let fresh = t<0.5 ? _between(k.root, k.mid, t*2.0) : _between(k.mid, k.tip, (t-f32(0.5))*2.0)
+	let old = _between(_between(k.root, k.dry, 0.55), k.dry, t)
+	let base = _between(fresh, old, c.dry*(f32(0.35)+f32(0.65)*t))
+	let b = c.bright*(c.dark+(f32(1.0)-c.dark)*sqrt(t))
+	return _Light { r: base.r*b*(f32(1.0)+c.hue), g: base.g*b, b: base.b*b*(f32(1.0)-c.hue*f32(0.5)) }
+}
+
+fn _blade(g: _Meadow, at: meadow.MeadowBlade, y: int, h: u64) {
+	let k = g.kinds[at.kind]
+	let n = k.n
+	let p = g.p
+	let b = trees.mix(h^0x7368617065) // its shape
+	let flowers = n[_HEAD]!=_NO_HEAD&&int((b>>3)%1000)<n[_HEADS]
+	var height = f32(n[_HEIGHT])*f32(0.01)*g.size*f32(at.height)/f32(1000.0)*(f32(1.0)+_signed(b>>11, n[_HEIGHT_VARY]))
+	if flowers { height *= f32(n[_STEM])/1000.0 }
+	let burn = _burn(p, at.x, at.z, b>>40, b>>51)
+	if p.burns { height = _burnt(height, burn) }
+	height = max(height, f32(0.02))
+	// Roots stay in the soil itself, and the snow hides what it covers.
+	let head = flowers ? f32(2.0)*(f32(n[_HEAD_LENGTH])+f32(n[_HEAD_HALF])*sqrt(g.widen))*f32(0.001) : f32(0.0)
+	if _buried(p, height+head, at.x, at.z) { return }
+	let to = burn.glows ? g.mesh.glowing : g.mesh.corners
+	let flex = f32(n[_FLEX])/1000.0
+	var half = f32(n[_HALF_WIDTH])*f32(0.001)*(f32(1.0)+_signed(b>>23, n[_WIDTH_VARY]))*g.widen
+	if flowers { half = min(half, f32(0.0014)*g.widen) }
+	// Out of the middle of the tuft, so that tufts open like a fan.
+	let jitter = _signed(b>>31, 600)*f32(1.2)
+	let east = at.east*math.cosf(jitter)-at.south*math.sinf(jitter)
+	let south = at.east*math.sinf(jitter)+at.south*math.cosf(jitter)
+	let far = f32(at.out)/1000.0
+	let l = _Line {
+		root: vectors.vec(f32(at.x-g.s.area.x0)*f32(0.01), f32(y)*f32(0.01), f32(at.z-g.s.area.z0)*f32(0.01)), out: vectors.vec(east, 0.0, south), height
+		lean: f32(n[_LEAN])/1000.0*(f32(0.35)+f32(0.65)*far)*(flowers ? f32(0.4) : f32(1.0))*(f32(0.6)+f32(0.8)*f32(int((b>>41)%1001))/1000.0)
+		curve: f32(n[_CURVE])/1000.0*(flowers ? f32(0.35) : f32(1.0))*(f32(0.55)+f32(0.9)*f32(int((b>>47)%1001))/1000.0)
+		droop: f32(n[_DROOP])/1000.0*(flowers ? f32(0.2) : f32(1.0))*(f32(0.4)+f32(1.2)*f32(int((b>>53)%1001))/1000.0)
+	}
+	let twist = f32(n[_TWIST])/1000.0*f32(3.1415927)*_signed(b>>57, 1000)
+	let taper = f32(0.35)+f32(2.0)*f32(n[_TAPER])/1000.0
+	let shoulder = max(f32(0.02), f32(n[_SHOULDER])/1000.0)
+	let c = trees.mix(b^0x636f6c6f72) // its colour
+	let spread = f32(n[_JITTER])/1000.0
+	let dead = int((c>>32)%1000)<n[_DRY]
+	let paint = _Paint {
+		bright: (f32(1.0)+_signed(c, 1000)*spread)*g.light, hue: _signed(c>>16, 1000)*spread*f32(0.8)
+		dry: _whole(dead ? f32(0.85) : f32(at.dry)/1000.0*f32(0.75)), dark: at.tufted==1 ? f32(0.60)+f32(0.18)*far : f32(0.72)
+	}
+	let side = vectors.vec(south, 0.0, -east)
+	let segments = max(1, min(n[_SEGMENTS], g.q.segments))
+	let base = len(g.mesh.points)
+	for seg in 0..segments+1 {
+		let t = f32(seg)/f32(segments)
+		let at_t = _along(l, t)
+		let way = _way(l, t)
+		let angle = twist*t
+		let across = vectors.unit(side*math.cosf(angle)+vectors.unit(vectors.cross(way, side))*math.sinf(angle))
+		// One segment has no point at its shoulder: it is wide from the root on.
+		let profile = flowers||segments==1 ? f32(1.0) : (t<shoulder ? f32(0.45)+f32(0.55)*(t/shoulder) : f32(1.0))*math.powf(max(f32(0.0), f32(1.0)-t), taper*f32(0.5))
+		let w = half*profile
+		var normal = vectors.unit(vectors.cross(across, way))
+		// Both sides are drawn, and from behind the normal is turned over: the front has to be the side that it points to.
+		let turned = normal.y<0.0
+		if turned { normal = vectors.vec(-normal.x, -normal.y, -normal.z) }
+		let own = _pigment(k, paint, t)
+		let colour = _finished(p, burn, _packed(flowers ? _between(own, k.tip, 0.3) : own), t*flex)
+		let last = seg==segments
+		for edge in 0..(last ? 1 : 2) {
+			let hand: f32 = edge==1 ? 1.0 : -1.0
+			// Only a little upwards: from behind a strong lift would turn a blade black.
+			let lit = vectors.unit(normal+across*(edge==1 ? f32(0.3) : f32(-0.3))+vectors.up(0.2))
+			_point(g.mesh, last ? at_t : at_t+across*(hand*w), lit, last ? f32(0.5) : f32(edge), t, colour)
+		}
+		if !last { _step(to, base+seg*2, seg+1<segments, turned) }
+	}
+	if !flowers {
+		_rosette(g, k, l, paint, burn, to, side, jitter, half, flex, b)
+		return
+	}
+	let q = _Head {
+		tip: _along(l, 1.0), way: _way(l, 1.0), out: l.out, side
+		length: f32(n[_HEAD_LENGTH])*f32(0.001)*(f32(0.8)+f32(0.4)*f32(int((c>>44)%1001))/1000.0)
+		half: f32(n[_HEAD_HALF])*f32(0.001)*(f32(0.8)+f32(0.4)*f32(int((c>>52)%1001))/1000.0)*sqrt(g.widen)
+	}
+	let bright = (f32(1.0)+_signed(c>>8, 1000)*spread*f32(0.6))*g.light
+	_head(g, n[_HEAD], q, _finished(p, burn, _packed(_Light { r: k.head.r*bright, g: k.head.g*bright, b: k.head.b*bright }), flex), to)
+}
+
+// Short leaves around the root that fill the lower part of a tuft.
+fn _rosette(g: _Meadow, k: _Kind, l: _Line, paint: _Paint, burn: _Burn, to: [int], side: vectors.Vec, jitter, half, flex: f32, b: u64) {
+	for leaf in 0..k.n[_BASAL] {
+		let angle = f32(2.39996)*f32(leaf)+jitter
+		let away = l.out*math.cosf(angle)+side*math.sinf(angle)
+		let across = vectors.vec(away.z, 0.0, -away.x)
+		let scale = f32(0.54)+f32(0.28)*f32(int(b>>u64(leaf*8)&255))/255.0
+		let tip = l.root+(away*0.76+vectors.up(scale))*l.height
+		let normal = vectors.unit(vectors.up(1.0)-away*0.45)
+		let o = len(g.mesh.points)
+		let low = _finished(g.p, burn, _packed(_pigment(k, paint, 0.18)), 0.0)
+		let first = l.root+across*(-half)
+		let second = l.root+across*half
+		_point(g.mesh, first, normal, 0.0, 0.0, low)
+		_point(g.mesh, second, normal, 1.0, 0.0, low)
+		_point(g.mesh, tip, normal, 0.5, 1.0, _finished(g.p, burn, _packed(_pigment(k, paint, 0.82)), scale*flex))
+		let up = vectors.cross(second-first, tip-first).y>=0.0
+		_face(to, o, up ? o+1 : o+2, up ? o+2 : o+1)
+	}
+}
+
+value struct _Head {
+	tip, way, out, side: vectors.Vec
+	length, half: f32
+}
+
+// Two crossed diamonds at the tip of a stem, or one that lies flat for a flower.
+fn _head(g: _Meadow, kind: int, h: _Head, colour: int, to: [int]) {
+	if kind==_FLOWER {
+		_petals(g, h, vectors.unit(vectors.unit(h.side)), vectors.vec(h.out.x, 0.0, h.out.z), colour, to)
+		return
+	}
+	let start = h.tip-h.way*(h.length*f32(0.15))
+	// A loose one hangs further out and down.
+	let shift = kind==_PANICLE ? h.out*(h.length*f32(0.25))+vectors.vec(0.0, -h.length*f32(0.08), 0.0) : vectors.up(0.0)
+	let third = vectors.unit(vectors.cross(h.way, h.side))
+	_diamond(g, h, start, shift, vectors.unit(h.side), third, colour, to)
+	_diamond(g, h, start, shift, third, h.side, colour, to)
+}
+fn _diamond(g: _Meadow, h: _Head, start, shift, wide, face: vectors.Vec, colour: int, to: [int]) {
+	let o = len(g.mesh.points)
+	let n = vectors.unit(face+vectors.up(0.6))
+	let mid = start+h.way*(h.length*f32(0.45))+shift
+	_point(g.mesh, start, n, 0.5, 0.0, colour)
+	_point(g.mesh, mid+wide*(-h.half), n, 0.0, 0.5, colour)
+	_point(g.mesh, start+h.way*h.length+shift*1.6, n, 0.5, 1.0, colour)
+	_point(g.mesh, mid+wide*h.half, n, 1.0, 0.5, colour)
+	_face(to, o, o+1, o+2)
+	_face(to, o, o+2, o+3)
+}
+fn _petals(g: _Meadow, h: _Head, wide, third: vectors.Vec, colour: int, to: [int]) {
+	let o = len(g.mesh.points)
+	let n = vectors.unit(third+vectors.up(0.6))
+	_point(g.mesh, h.tip+wide*(-h.half), n, 0.0, 0.5, colour)
+	_point(g.mesh, h.tip+third*(h.half*f32(0.9)), n, 0.5, 0.0, colour)
+	_point(g.mesh, h.tip+wide*h.half, n, 1.0, 0.5, colour)
+	_point(g.mesh, h.tip-third*(h.half*f32(0.9))+vectors.up(h.half*f32(0.15)), n, 0.5, 1.0, colour)
+	_face(to, o, o+1, o+2)
+	_face(to, o, o+2, o+3)
+}
+
+test "the snow takes a blade only when it is all under it" {
+	assert buries(0.4, 41, false)&&!buries(0.4, 39, false)&&!buries(0.4, 40, true)&&!buries(0.0, 40, false)
+}
+
+test "a patch of plain grass has a point and an index for each blade that grows" {
+	let care = plant_soil.PlantCare { age: 0, ripe: 0, life: 0, light: 1000, water: 1000, food: 1000 }
+	let s = stand(plant_soil.GrassArea { x0: 0, z0: 0, x1: 400, z1: 400, blades: 300, covered: 500 }, care, 3, 5)
+	let q = GrassWish {
+		source: 0, most: 200, patches: 1, uploads: 1, segments: 3, height: 30, half_width: 1, per_tuft: 1, tuft_radius: 10, stride: 1, vary: 200, crossed: false
+		natural: true
+	}
+	let p = GrassPlaces { ground: (x, z) => 100, allows: (x, z) => true, fire: (x, z) => 0, snow: (x, z) => 0, masked: false, burns: false, snows: false, sways: true }
+	let m = plain(s, q, p)?
+	assert good(q)&&len(m.points)%7==0&&len(m.corners)==len(m.points)/7*15&&len(m.points)>350&&len(m.points)<1050
+	assert coarser(q, false, 200, 3).source==200&&coarser(q, true, 200, 8).most==25&&triangles(q, false)==1000
+}

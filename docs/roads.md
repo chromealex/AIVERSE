@@ -6,7 +6,7 @@ the heights of the spline points, branches that leave chosen lanes of another ro
 
 | Part | Where |
 |---|---|
-| Data, built-in types, shared geometry (Fixed math) | `engine/roads/RoadNet.{h,cpp}`, `engine/roads/RoadTypes.cpp` (target `NEMI::roads`, namespace `nemi::roads`) |
+| Data, built-in types, shared geometry (Fixed math) | `engine/roads/RoadNet.{h,cpp}`, `engine/fledge/road_types.fdg` and `road_data.fdg` (documents), `engine/roads/RoadModel.{h,cpp}` (meshes without a GPU), `engine/roads/RoadTypes.cpp` (target `NEMI::roads`, namespace `nemi::roads`) |
 | Look: meshes, paint decals, props, signals | `engine/roads/RoadView.{h,cpp}`, `engine/roads/RoadKit.{h,cpp}` (target `NEMI::roads_view`); every client draws it: the grid-map view and the metre-map client (`apps/actor/client.cpp`, with `setWorldShift` for its moving origin) |
 | Editor window «Дороги» (Мир) | `apps/editor/windows/RoadsWindow.cpp` |
 | Edit helpers + MCP | `apps/editor/core/RoadOps.{h,cpp}` |

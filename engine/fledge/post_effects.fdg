@@ -1,0 +1,636 @@
+// The effects that the picture of a camera can go through after the scene is drawn: their names, their numbers with range and usual value,
+// and ready lists of them. The texts in English go to agents, those in Russian to the editor (engine/render/PrismaData.h).
+use post_styles
+
+// What an effect costs.
+const CHEAP = 0
+const MIDDLING = 1
+const HEAVY = 2
+
+// Quality levels. An effect runs from its level up.
+const OFF = 0
+const LOW = 1
+const MEDIUM = 2
+const HIGH = 3
+
+// Kinds of fields.
+const NUMBER = 0
+const COLOUR = 1 // three numbers
+const FLAG = 2 // 0 or 1
+const TEXT = 3 // an effect has at most one
+
+const MOST = 64 // numbers of one effect
+
+struct Field {
+	key, help, label: str
+	usual: vec3
+	low, high: f32
+	kind: int
+}
+
+struct Effect {
+	key, label, help: str
+	fields: [Field]
+	kind, cost, least: int
+}
+
+fn _number(key: str, usual, low, high: f32, help, label: str) -> Field = Field { key, help, label, usual: vec3(usual, 0.0, 0.0), low, high, kind: NUMBER }
+
+fn _colour(key: str, usual: vec3, low, high: f32, help, label: str) -> Field = Field { key, help, label, usual, low, high, kind: COLOUR }
+
+fn _flag(key: str, usual: bool, help, label: str) -> Field {
+	let v: f32 = usual ? 1.0 : 0.0
+	return Field { key, help, label, usual: vec3(v, 0.0, 0.0), low: 0.0, high: 1.0, kind: FLAG }
+}
+
+fn _text(key, help, label: str) -> Field = Field { key, help, label, usual: vec3(0.0), low: 0.0, high: 0.0, kind: TEXT }
+
+fn _effect(kind: int, key, label, help: str, cost, least: int, fields: [Field]) -> Effect = Effect { key, label, help, fields, kind, cost, least }
+
+// How many numbers an effect has.
+fn numbers(e: Effect) -> int {
+	var n = 0
+	for f in e.fields { n += width(f) }
+	return n
+}
+
+// How many numbers a field has.
+fn width(f: Field) -> int = f.kind==COLOUR ? 3 : f.kind==TEXT ? 0 : 1
+
+// Where the numbers of a field begin among those of its effect, or -1.
+fn place(e: Effect, key: str) -> int {
+	var at = 0
+	for f in e.fields {
+		if f.key==key { return at }
+		at += width(f)
+	}
+	return -1
+}
+
+fn name_of(kind: int) -> str {
+	return match kind {
+		FXAA => "fxaa"
+		PIXELATE => "pixelate"
+		CHROMATIC_ABERRATION => "chromaticAberration"
+		SHARPEN => "sharpen"
+		TILT_SHIFT => "tiltShift"
+		BLOOM => "bloom"
+		SUN_SHAFTS => "sunShafts"
+		COLOR_GRADE => "colorGrade"
+		LUT => "lut"
+		POSTERIZE => "posterize"
+		VIGNETTE => "vignette"
+		GRAIN => "grain"
+		FADE => "fade"
+		LETTERBOX => "letterbox"
+		DEPTH_OF_FIELD => "depthOfField"
+		AUTO_EXPOSURE => "autoExposure"
+		MOTION_BLUR => "motionBlur"
+		TEMPORAL_RESOLVE => "temporalResolve"
+		LENS_WATER => "lensWater"
+		AMBIENT_OCCLUSION => "ambientOcclusion"
+		SCREEN_SPACE_REFLECTIONS => "screenSpaceReflections"
+		RAY_TRACED_REFLECTIONS => "rayTracedReflections"
+		LENS_FLARE => "lensFlare"
+		SMAA => "smaa"
+		LENS_DISTORTION => "lensDistortion"
+		ANAMORPHIC_STREAKS => "anamorphicStreaks"
+		HALATION => "halation"
+		HEAT_HAZE => "heatHaze"
+		FSR => "fsr"
+		DLSS => "dlss"
+		_ => "shaderGraph"
+	}
+}
+
+// The effect with a name, or -1.
+fn named(key: str) -> int {
+	for kind in 0..RAY_TRACED_REFLECTIONS+1 {
+		if name_of(kind)==key { return kind }
+	}
+	return -1
+}
+
+fn level_name(level: int) -> str {
+	return match level {
+		OFF => "off"
+		LOW => "low"
+		MEDIUM => "medium"
+		_ => "high"
+	}
+}
+
+// The level with a name, or -1.
+fn level(name: str) -> int = find(["off", "low", "medium", "high"], name)
+
+fn cost_name(cost: int) -> str = cost==CHEAP ? "cheap" : cost==MIDDLING ? "medium" : "heavy"
+
+// The numbers of an effect as they are if nobody says more.
+fn usual(e: Effect) -> [f32] {
+	let out: [f32] = []
+	for f in e.fields {
+		if f.kind==TEXT { continue }
+		push(out, f.usual.x)
+		if f.kind==COLOUR {
+			push(out, f.usual.y)
+			push(out, f.usual.z)
+		}
+	}
+	return out
+}
+
+fn _component(v: vec3, i: int) -> f32 = i==0 ? v.x : i==1 ? v.y : v.z
+
+// Makes the numbers of an effect, which begin at `from`, fit to be used: what is not finite becomes the usual value, everything else goes into its range.
+fn clean(e: Effect, values: [f32], from: int) {
+	var at = from
+	for f in e.fields {
+		for i in 0..width(f) {
+			let v = values[at]
+			if v-v!=0.0 {
+				values[at] = _component(f.usual, i)
+			} else if f.kind==FLAG {
+				values[at] = v>0.5 ? 1.0 : 0.0
+			} else { values[at] = v<f.low ? f.low : v>f.high ? f.high : v }
+			at++
+		}
+	}
+}
+
+// The number of an effect is that of PrismaType.
+const FXAA = 0
+const PIXELATE = 1
+const CHROMATIC_ABERRATION = 2
+const SHARPEN = 3
+const TILT_SHIFT = 4
+const BLOOM = 5
+const SUN_SHAFTS = 6
+const COLOR_GRADE = 7
+const LUT = 8
+const POSTERIZE = 9
+const VIGNETTE = 10
+const GRAIN = 11
+const FADE = 12
+const LETTERBOX = 13
+const SHADER_GRAPH = 14
+const DEPTH_OF_FIELD = 15
+const AUTO_EXPOSURE = 16
+const MOTION_BLUR = 17
+const TEMPORAL_RESOLVE = 18
+const LENS_WATER = 19
+const AMBIENT_OCCLUSION = 20
+const SCREEN_SPACE_REFLECTIONS = 21
+const LENS_FLARE = 22
+const SMAA = 23
+const LENS_DISTORTION = 24
+const ANAMORPHIC_STREAKS = 25
+const HALATION = 26
+const HEAT_HAZE = 27
+const FSR = 28
+const DLSS = 29
+const RAY_TRACED_REFLECTIONS = 30
+
+// The order in which the picture goes through them; the same as in every list of effects.
+fn order() -> [int] {
+	return [FXAA, PIXELATE, CHROMATIC_ABERRATION, SHARPEN, TILT_SHIFT, BLOOM, SUN_SHAFTS, COLOR_GRADE, LUT, POSTERIZE, VIGNETTE, GRAIN, FADE, LETTERBOX, DEPTH_OF_FIELD, AUTO_EXPOSURE, MOTION_BLUR, TEMPORAL_RESOLVE, LENS_WATER, AMBIENT_OCCLUSION, SCREEN_SPACE_REFLECTIONS, RAY_TRACED_REFLECTIONS, LENS_FLARE, SMAA, LENS_DISTORTION, ANAMORPHIC_STREAKS, HALATION, HEAT_HAZE, FSR, DLSS, SHADER_GRAPH]
+}
+
+fn effect(kind: int) -> Effect {
+	return match kind {
+		FXAA => _effect(FXAA, "fxaa", "Сглаживание FXAA", "Anti-aliasing of edges (FXAA) as a separate full-screen pass.", HEAVY, MEDIUM, _fxaa())
+		PIXELATE => _effect(PIXELATE, "pixelate", "Пикселизация", "Big square pixels (retro look).", CHEAP, LOW, _pixelate())
+		CHROMATIC_ABERRATION => _effect(CHROMATIC_ABERRATION, "chromaticAberration", "Хроматическая аберрация", "Colour fringes towards the screen edges (lens look).", MIDDLING, LOW, _chromatic_aberration())
+		SHARPEN => _effect(SHARPEN, "sharpen", "Резкость", "Sharpens the picture (helps on upscaled / blurry renders).", MIDDLING, MEDIUM, _sharpen())
+		TILT_SHIFT => _effect(TILT_SHIFT, "tiltShift", "Тилт-шифт (миниатюра)", "Blurs the top and bottom of the screen, keeps a sharp band: the 'miniature' top-down look.", MIDDLING, MEDIUM, _tilt_shift())
+		BLOOM => _effect(BLOOM, "bloom", "Свечение (bloom)", "Bright areas glow (fire, lights, sun on water).", HEAVY, MEDIUM, _bloom())
+		SUN_SHAFTS => _effect(SUN_SHAFTS, "sunShafts", "Лучи солнца", "Light shafts from the sun through bright areas (radial blur towards the sun on screen).", HEAVY, HIGH, _sun_shafts())
+		COLOR_GRADE => _effect(COLOR_GRADE, "colorGrade", "Цветокоррекция", "Exposure, contrast, saturation, white balance, lift / gamma / gain, colour filter.", CHEAP, LOW, _color_grade())
+		LUT => _effect(LUT, "lut", "LUT (таблица цвета)", "Colour lookup table from an image: a strip of N squares N x N (256x16, 1024x32), red left to right inside a square, green top to bottom, blue square by square (Unreal layout; flipY for Unity). Make one with postfx_lut_neutral and grade it in any image editor.", CHEAP, LOW, _lut())
+		POSTERIZE => _effect(POSTERIZE, "posterize", "Постеризация", "Fewer colour levels (comic / retro look).", CHEAP, LOW, _posterize())
+		VIGNETTE => _effect(VIGNETTE, "vignette", "Виньетка", "Darkens (or tints) the screen corners.", CHEAP, LOW, _vignette())
+		GRAIN => _effect(GRAIN, "grain", "Зерно плёнки", "Animated film grain.", CHEAP, LOW, _grain())
+		FADE => _effect(FADE, "fade", "Затемнение / заливка", "Blends the whole picture towards a colour (fade to black, flash, underwater tint).", CHEAP, LOW, _fade())
+		LETTERBOX => _effect(LETTERBOX, "letterbox", "Кинорамка", "Bars at the top and bottom (cinematic).", CHEAP, LOW, _letterbox())
+		DEPTH_OF_FIELD => _effect(DEPTH_OF_FIELD, "depthOfField", "Глубина резкости", "Depth-driven defocus. Default uses device depth [0,1]; opt-in metricFocus uses camera-linear distance with near/far projection metadata and depth-edge rejection.", HEAVY, HIGH, _depth_of_field())
+		AUTO_EXPOSURE => _effect(AUTO_EXPOSURE, "autoExposure", "Автоэкспозиция", "HDR-only GPU log-luminance measurement and temporal eye adaptation. Uses per-viewport exposure history.", HEAVY, HIGH, _auto_exposure())
+		MOTION_BLUR => _effect(MOTION_BLUR, "motionBlur", "Размытие движения", "Camera reprojection velocity and optional native object velocity texture; screen-space shutter blur.", HEAVY, HIGH, _motion_blur())
+		TEMPORAL_RESOLVE => _effect(TEMPORAL_RESOLVE, "temporalResolve", "Временная стабилизация", "HDR temporal color resolve with camera and object motion reprojection, neighborhood clipping, depth rejection and reactive coverage.", HEAVY, HIGH, _temporal_resolve())
+		LENS_WATER => _effect(LENS_WATER, "lensWater", "Вода на линзе", "Water on the camera lens: draining droplets with trails and glints after the camera exits water, and the split waterline when the camera is at the surface (underwater optics only below the line).", MIDDLING, MEDIUM, _lens_water())
+		AMBIENT_OCCLUSION => _effect(AMBIENT_OCCLUSION, "ambientOcclusion", "Затенение в углах (AO)", "Screen-space horizon ambient occlusion from the depth buffer (normals reconstructed from depth), depth-aware blur, darkens creases, corners and contact areas.", HEAVY, MEDIUM, _ambient_occlusion())
+		SCREEN_SPACE_REFLECTIONS => _effect(SCREEN_SPACE_REFLECTIONS, "screenSpaceReflections", "Отражения (SSR)", "Screen-space reflections ray-marched through the depth buffer. Surfaces are chosen by their reconstructed normal (minNormalY: floors, water, wet roads), Schlick fresnel, edge and distance fade.", HEAVY, HIGH, _screen_space_reflections())
+		RAY_TRACED_REFLECTIONS => _effect(RAY_TRACED_REFLECTIONS, "rayTracedReflections", "Отражения (трассировка лучей)", "Hardware ray-traced reflections (Vulkan ray query, Metal ray tracing): rays from the surface G-buffer through the scene TLAS (objects off screen too), hit materials and textures, sun / environment lighting at the hit. Replaces the environment specular of model surfaces up to maxRoughness. mode hybrid = SSR first, rays only where SSR misses; full = rays for every eligible pixel. Inactive (reported) on devices without ray tracing or bindless textures.", HEAVY, HIGH, _ray_traced_reflections())
+		LENS_FLARE => _effect(LENS_FLARE, "lensFlare", "Блики линзы и грязь", "Lens flare ghosts and halo from bright pixels (sun, lamps, explosions) with chromatic fringe, plus lens dirt that brightens flare and bloom (dirt texture or procedural smudges).", HEAVY, MEDIUM, _lens_flare())
+		SMAA => _effect(SMAA, "smaa", "Сглаживание SMAA", "SMAA 1x morphological anti-aliasing (luma edges, area-texture blending, corner rounding). Sharper than FXAA; runs on the final image, replaces FXAA when both are listed.", HEAVY, MEDIUM, _smaa())
+		LENS_DISTORTION => _effect(LENS_DISTORTION, "lensDistortion", "Искажение линзы", "Barrel / pincushion lens distortion and Panini projection (keeps verticals straight, reduces wide-FOV stretching at the edges).", CHEAP, LOW, _lens_distortion())
+		ANAMORPHIC_STREAKS => _effect(ANAMORPHIC_STREAKS, "anamorphicStreaks", "Анаморфные блики", "Long horizontal light streaks from bright pixels (anamorphic lens look).", HEAVY, MEDIUM, _anamorphic_streaks())
+		HALATION => _effect(HALATION, "halation", "Халация (плёнка)", "Film halation: a warm red-orange glow bleeding around bright edges.", MIDDLING, MEDIUM, _halation())
+		HEAT_HAZE => _effect(HEAT_HAZE, "heatHaze", "Марево и ударные волны", "Shimmering heat haze (animated refraction, optionally only in the lower part of the screen) and screen distortion of explosion shockwaves sent by the game (Prisma::setShockwaves).", MIDDLING, LOW, _heat_haze())
+		FSR => _effect(FSR, "fsr", "Апскейл FSR 1", "AMD FidelityFX Super Resolution 1: 3D renders at renderScale, EASU edge-adaptive upscale + RCAS sharpening to the output size. Spatial (no history); TemporalResolve upscaling takes priority when active.", MIDDLING, MEDIUM, _fsr())
+		DLSS => _effect(DLSS, "dlss", "Апскейл DLSS", "NVIDIA DLSS through an external upscaler registered by the host (Prisma::setExternalUpscaler; needs the NVIDIA NGX SDK, Windows + Vulkan, RTX GPU). Without it the effect reports why and FSR / TemporalResolve are used.", HEAVY, HIGH, _dlss())
+		_ => _effect(SHADER_GRAPH, "shaderGraph", "Shader Graph", "Custom bounded fragment graph.", MIDDLING, MEDIUM, [])
+	}
+}
+
+fn _fxaa() -> [Field] {
+	return [
+		_number("subpixel", 0.75, 0.0, 1.0, "how much thin details are softened", "Мелкие детали"),
+	]
+}
+
+fn _pixelate() -> [Field] {
+	return [
+		_number("size", 4.0, 1.0, 32.0, "pixel size in screen pixels", "Размер пикселя"),
+	]
+}
+
+fn _chromatic_aberration() -> [Field] {
+	return [
+		_number("intensity", 0.3, 0.0, 1.0, "fringe width", "Сила"),
+	]
+}
+
+fn _sharpen() -> [Field] {
+	return [
+		_number("amount", 0.5, 0.0, 2.0, "sharpening strength", "Сила"),
+	]
+}
+
+fn _tilt_shift() -> [Field] {
+	return [
+		_number("focus", 0.45, 0.0, 1.0, "height of the sharp band centre (0 bottom, 1 top)", "Центр резкости"),
+		_number("width", 0.3, 0.0, 1.0, "height of the sharp band (screen share); 0 + falloff 0 = whole screen blurred", "Ширина полосы"),
+		_number("falloff", 0.25, 0.0, 1.0, "soft transition from sharp to blurred", "Переход"),
+		_number("blur", 0.8, 0.0, 1.0, "blur radius", "Размытие"),
+	]
+}
+
+fn _bloom() -> [Field] {
+	return [
+		_number("threshold", 0.7, 0.0, 64.0, "brightness where glow starts (linear radiance in HDR; display brightness in LDR)", "Порог"),
+		_number("knee", 0.5, 0.0, 1.0, "soft start of the threshold", "Мягкость порога"),
+		_number("intensity", 0.8, 0.0, 4.0, "glow strength", "Сила"),
+		_number("radius", 0.6, 0.0, 1.0, "glow spread", "Радиус"),
+		_colour("tint", vec3(1.0, 1.0, 1.0), 0.0, 2.0, "glow colour multiplier", "Цвет"),
+	]
+}
+
+fn _sun_shafts() -> [Field] {
+	return [
+		_number("intensity", 0.6, 0.0, 3.0, "strength", "Сила"),
+		_number("threshold", 0.75, 0.0, 1.0, "brightness that casts shafts", "Порог"),
+		_number("length", 0.8, 0.0, 1.0, "shaft length", "Длина"),
+		_colour("color", vec3(1.0, 0.9, 0.7), 0.0, 2.0, "shaft colour", "Цвет"),
+	]
+}
+
+fn _color_grade() -> [Field] {
+	return [
+		_number("exposure", 0.0, -3.0, 3.0, "stops (+1 = twice as bright)", "Экспозиция"),
+		_number("contrast", 1.0, 0.0, 2.0, "1 = unchanged", "Контраст"),
+		_number("saturation", 1.0, 0.0, 2.0, "0 = black and white, 1 = unchanged", "Насыщенность"),
+		_number("temperature", 0.0, -1.0, 1.0, "white balance: - cold (blue), + warm (orange)", "Температура"),
+		_number("tint", 0.0, -1.0, 1.0, "white balance: - green, + magenta", "Оттенок"),
+		_colour("lift", vec3(0.0, 0.0, 0.0), -0.5, 0.5, "added to shadows", "Тени (lift)"),
+		_colour("gamma", vec3(1.0, 1.0, 1.0), 0.2, 3.0, "midtones (>1 brighter)", "Полутона (gamma)"),
+		_colour("gain", vec3(1.0, 1.0, 1.0), 0.0, 2.0, "highlights multiplier", "Света (gain)"),
+		_colour("filter", vec3(1.0, 1.0, 1.0), 0.0, 2.0, "colour multiplier", "Цветовой фильтр"),
+	]
+}
+
+fn _lut() -> [Field] {
+	return [
+		_text("texture", "image path in the game folder (PNG)", "Картинка"),
+		_number("intensity", 1.0, 0.0, 1.0, "blend with the original", "Сила"),
+		_flag("flipY", false, "green grows upwards (Unity LUT images)", "Зелёный снизу вверх (Unity)"),
+	]
+}
+
+fn _posterize() -> [Field] {
+	return [
+		_number("levels", 8.0, 2.0, 64.0, "levels per channel", "Уровней"),
+	]
+}
+
+fn _vignette() -> [Field] {
+	return [
+		_number("intensity", 0.35, 0.0, 1.0, "strength", "Сила"),
+		_number("softness", 0.5, 0.0, 1.0, "how far the darkening reaches inwards", "Мягкость"),
+		_colour("color", vec3(0.0, 0.0, 0.0), 0.0, 1.0, "corner colour", "Цвет"),
+	]
+}
+
+fn _grain() -> [Field] {
+	return [
+		_number("intensity", 0.08, 0.0, 1.0, "strength", "Сила"),
+		_number("size", 1.5, 1.0, 4.0, "grain size in pixels", "Размер"),
+		_flag("animated", true, "changes every frame", "Анимировано"),
+	]
+}
+
+fn _fade() -> [Field] {
+	return [
+		_colour("color", vec3(0.0, 0.0, 0.0), 0.0, 1.0, "colour", "Цвет"),
+		_number("amount", 0.5, 0.0, 1.0, "0 = none, 1 = only the colour", "Сила"),
+	]
+}
+
+fn _letterbox() -> [Field] {
+	return [
+		_number("amount", 0.12, 0.0, 0.5, "share of the screen height covered by both bars", "Высота полос"),
+		_colour("color", vec3(0.0, 0.0, 0.0), 0.0, 1.0, "bar colour", "Цвет"),
+	]
+}
+
+fn _depth_of_field() -> [Field] {
+	return [
+		_number("focusDepth", 0.5, 0.0, 1.0, "legacy focus point in device depth (0..1)", "Глубина фокуса (0..1)"),
+		_number("focusRange", 0.08, 0.001, 1.0, "legacy sharp interval in device depth", "Диапазон (0..1)"),
+		_number("maxBlur", 8.0, 0.0, 16.0, "maximum blur radius in internal render pixels", "Радиус размытия"),
+		_number("intensity", 1.0, 0.0, 1.0, "defocus blend strength", "Сила размытия"),
+		_flag("metricFocus", false, "enable camera-linear focus distance instead of legacy hardware depth", "Фокус по расстоянию (м)"),
+		_number("focusDistance", 12.0, 0.05, 2000.0, "focus plane along the camera view direction in world units (metres for metre-scaled worlds)", "Расстояние фокуса"),
+		_number("focusRangeMeters", 4.0, 0.01, 500.0, "sharp depth interval around the view-space focus plane", "Глубина резкости, м"),
+		_number("occlusionToleranceMeters", 0.35, 0.001, 20.0, "reject color samples across depth silhouette discontinuities", "Порог границ, м"),
+	]
+}
+
+fn _auto_exposure() -> [Field] {
+	return [
+		_number("keyValue", 0.18, 0.01, 1.0, "target middle-grey luminance in linear HDR", "Целевая яркость"),
+		_number("minEV", -6.0, -12.0, 0.0, "minimum automatic exposure in EV stops", "Минимум EV"),
+		_number("maxEV", 6.0, 0.0, 12.0, "maximum automatic exposure in EV stops", "Максимум EV"),
+		_number("speedUp", 3.0, 0.01, 20.0, "adaptation speed when exposure increases (1/seconds)", "Скорость осветления"),
+		_number("speedDown", 1.0, 0.01, 20.0, "adaptation speed when exposure decreases (1/seconds)", "Скорость затемнения"),
+		_number("compensation", 0.0, -5.0, 5.0, "exposure compensation in EV stops", "Коррекция EV"),
+		_number("centerWeight", 0.0, 0.0, 1.0, "0=uniform metering; 1=center-weighted", "Приоритет центра"),
+		_number("centerRadius", 0.35, 0.05, 1.0, "normalized center-metering radius", "Радиус замера"),
+		_number("minMeterLogL", -10.0, -16.0, 0.0, "lower log2 luminance clamp for metering", "Нижняя граница замера"),
+		_number("maxMeterLogL", 10.0, 0.0, 16.0, "upper log2 luminance clamp for metering", "Верхняя граница замера"),
+		_number("highlightRejection", 0.0, 0.0, 0.95, "fraction of contribution removed from bright outliers; zero preserves legacy metering", "Подавление ярких выбросов"),
+		_number("highlightStartEV", 3.0, -10.0, 16.0, "log2 luminance where bright samples begin to be downweighted", "Порог выбросов, EV"),
+		_number("highlightSoftnessEV", 2.0, 0.1, 8.0, "smooth log2 luminance transition before full highlight rejection", "Мягкость выбросов, EV"),
+		_number("meterInterval", 1.0, 1.0, 8.0, "measure scene luminance every N frames; between meters the last adapted exposure is reused", "Замер раз в N кадров"),
+		_flag("freezeExposure", false, "hold last valid per-camera exposure; initialize after camera cuts", "Зафиксировать экспозицию"),
+		_flag("meterRegionEnabled", false, "prefer a normalized screen-space circle for HDR luminance metering", "Замер по области кадра"),
+		_number("meterCenterX", 0.5, 0.0, 1.0, "meter region center horizontal [0,1] left to right", "Центр замера X"),
+		_number("meterCenterY", 0.5, 0.0, 1.0, "meter region center vertical [0,1] bottom to top", "Центр замера Y"),
+		_number("meterRadius", 0.25, 0.01, 1.0, "meter circle radius as fraction of frame height", "Радиус замера области"),
+		_number("meterFeather", 0.1, 0.001, 0.5, "soft edge width of the meter circle in frame-height units", "Переход по краю замера"),
+		_number("meterOutsideWeight", 0.05, 0.02, 1.0, "minimum weight outside the metering circle; never zero", "Вес вне области"),
+		_flag("manualExposure", false, "use a fixed camera exposure instead of GPU automatic metering; requires HDR", "Ручная экспозиция"),
+		_number("manualEV", 0.0, -12.0, 12.0, "fixed exposure multiplier in stops (2^EV), before tone mapping; no metering history", "Ручная экспозиция, EV"),
+		_flag("meterBox", false, "use a feathered rectangular metering region instead of the default circle", "Прямоугольная область замера"),
+		_number("meterHalfWidth", 0.25, 0.01, 0.5, "meter rectangle half width as a fraction of viewport width", "Полуширина области"),
+		_number("meterHalfHeight", 0.25, 0.01, 0.5, "meter rectangle half height as a fraction of viewport height", "Полувысота области"),
+		_flag("histogram", false, "meter with a 64-bin log-luminance histogram and average only between histogramLow and histogramHigh", "Замер по гистограмме"),
+		_number("histogramLow", 0.5, 0.0, 0.99, "fraction of darkest histogram weight ignored", "Отбросить тёмные (доля)"),
+		_number("histogramHigh", 0.95, 0.01, 1.0, "fraction of histogram weight below the bright cut (1 = keep the brightest)", "Верхняя граница (доля)"),
+		_number("darkAdaptation", 0.0, 0.0, 1.0, "share of the exposure increase above darkEV that is NOT applied (0 = full adaptation)", "Неполная адаптация к темноте"),
+		_number("darkEV", 0.0, -12.0, 12.0, "exposure in EV stops above which adaptation to the dark is partial", "Порог темновой адаптации, EV"),
+	]
+}
+
+fn _motion_blur() -> [Field] {
+	return [
+		_number("intensity", 0.65, 0.0, 1.0, "shutter blend strength", "Сила"),
+		_number("maxPixels", 20.0, 0.0, 64.0, "maximum motion displacement in screen pixels", "Максимальное смещение"),
+		_number("samples", 8.0, 2.0, 16.0, "blur sample count, rounded to integer", "Число проб"),
+		_number("shutterScale", 1.0, 0.0, 2.0, "velocity multiplier per frame, 1=one frame displacement", "Выдержка"),
+		_number("depthThreshold", 0.012, 0.0005, 0.05, "motion blur depth-edge rejection threshold in device-depth units", "Порог глубины"),
+		_number("reactiveStrength", 0.85, 0.0, 1.0, "reduce motion blur on uncertain translucent surfaces covered by a reactive mask", "Подавление на прозрачности"),
+		_number("velocityDilation", 1.0, 0.0, 2.0, "neighbor search radius in pixels for depth-matched velocity silhouettes, 0 disables", "Расширение векторов"),
+		_flag("linearDepth", false, "compare depth layers using camera-linearized view distance instead of device-depth", "Линейная глубина"),
+		_number("depthToleranceMeters", 0.35, 0.01, 10.0, "linear-depth rejection tolerance in world units/metres", "Порог глубины, м"),
+		_number("reactiveTapRejection", 0.0, 0.0, 1.0, "reject blur taps with differing translucent reactive coverage; 0 preserves legacy behavior", "Защита проб на прозрачных краях"),
+	]
+}
+
+fn _temporal_resolve() -> [Field] {
+	return [
+		_number("historyWeight", 0.86, 0.0, 0.98, "maximum history contribution on a stable receiver", "Вес истории"),
+		_number("depthThreshold", 0.0075, 0.0001, 0.05, "previous-frame hardware depth disocclusion tolerance", "Порог рассогласования глубины"),
+		_number("motionScale", 0.04, 0.0, 0.25, "history weight falloff per pixel of motion", "Подавление при движении"),
+		_number("reactiveStrength", 0.95, 0.0, 1.0, "reject history on translucent/particle reactive coverage", "Подавление на прозрачности"),
+		_number("jitterPixels", 0.5, 0.0, 0.5, "subpixel sample jitter amplitude; additionally requires NEMI_PRISMA_JITTER=1", "Субпиксельное смещение"),
+		_number("historyConfidence", 0.65, 0.0, 1.0, "reduce stale history near color/depth disagreements", "Проверка достоверности истории"),
+		_number("renderScale", 1.0, 0.5, 1.0, "fraction of output width/height used for 3D render; NEMI_PRISMA_UPSCALE=1 required", "Масштаб 3D-рендера"),
+		_number("reconstructionSharpness", 0.15, 0.0, 0.5, "mild HDR current-sample reconstruction before temporal confidence blending", "Резкость реконструкции"),
+		_flag("adaptiveResolution", false, "automatically adjust renderScale only from completed GPU frame timings; NEMI_PRISMA_ADAPTIVE=1 required", "Адаптивное разрешение"),
+		_number("targetGpuMs", 16.6, 4.0, 50.0, "target completed GPU frame milliseconds; whole frame, not viewport-only", "Целевое время GPU, мс"),
+		_number("minRenderScale", 0.5, 0.5, 1.0, "minimum adaptive internal render scale; never exceed authored renderScale", "Минимальный масштаб"),
+		_number("maxPrismaMemoryMiB", 256.0, 32.0, 4096.0, "known Prisma live + GPU-pending bytes pressure threshold, NOT actual total VRAM", "Бюджет Prisma, МиБ"),
+	]
+}
+
+fn _lens_water() -> [Field] {
+	return [
+		_number("amount", 0.75, 0.0, 1.0, "wet-lens strength; zero disables and clears wetness", "Сила"),
+		_number("dropSize", 16.0, 2.0, 64.0, "drop radius in output pixels", "Размер капель, пикс."),
+		_number("density", 0.55, 0.0, 1.0, "fraction of cells containing droplets", "Количество капель"),
+		_number("distortion", 12.0, 0.0, 48.0, "maximum refraction offset in pixels", "Искажение, пикс."),
+		_number("flowSpeed", 24.0, 0.0, 240.0, "downward lens drainage in pixels per second", "Скорость стекания"),
+		_number("dryTime", 7.0, 0.1, 30.0, "seconds to dry completely after leaving water", "Время высыхания, с"),
+		_number("film", 0.2, 0.0, 1.0, "strength of thin draining water film", "Водяная плёнка"),
+		_number("streaks", 0.5, 0.0, 1.0, "meandering rivulets with a head drop, left behind by the draining film", "Стекающие ручейки"),
+		_number("sheet", 0.9, 0.0, 1.0, "just-emerged lens: a refracting water film that drains down to the water level", "Плёнка после выныривания"),
+		_number("sheetTime", 2.8, 0.05, 8.0, "seconds for the water film to drain off the lens", "Время стекания плёнки, с"),
+		_number("glint", 0.5, 0.0, 1.0, "sun glints in droplets", "Блики в каплях"),
+		_flag("waterline", true, "camera at the water surface: frame split along a wavy waterline, underwater optics below it", "Линия воды"),
+		_number("meniscus", 6.0, 0.0, 32.0, "bright refracting meniscus band along the waterline, output pixels", "Мениск, пикс."),
+		_number("waveHeight", 0.06, 0.0, 0.5, "waterline wave amplitude at the lens, metres", "Высота волн, м"),
+		_number("waveLength", 0.8, 0.1, 10.0, "waterline wave length, metres", "Длина волн, м"),
+		_number("waveSpeed", 1.2, 0.0, 10.0, "waterline wave speed, metres per second", "Скорость волн, м/с"),
+		_number("lensDistance", 0.25, 0.02, 2.0, "distance from the camera to the lens surface the waterline is tested at, metres", "Расстояние до линзы, м"),
+	]
+}
+
+fn _ambient_occlusion() -> [Field] {
+	return [
+		_number("intensity", 1.0, 0.0, 4.0, "occlusion strength", "Сила"),
+		_number("radius", 1.0, 0.05, 20.0, "world-space sampling radius (metres in metre-scaled worlds)", "Радиус, м"),
+		_number("power", 1.5, 0.5, 4.0, "contrast of the occlusion curve", "Контраст"),
+		_number("bias", 0.03, 0.0, 0.5, "ignore nearly flat neighbours (removes self-occlusion acne)", "Смещение"),
+		_number("maxDistance", 300.0, 1.0, 10000.0, "fade AO out beyond this camera distance", "Дальность"),
+		_number("maxPixels", 48.0, 4.0, 128.0, "cap of the screen radius in pixels (close-up cost limit)", "Предел радиуса, пикс."),
+		_colour("color", vec3(0.0, 0.0, 0.0), 0.0, 1.0, "colour of occluded areas (0 = darken)", "Цвет тени"),
+	]
+}
+
+fn _screen_space_reflections() -> [Field] {
+	return [
+		_number("intensity", 0.6, 0.0, 1.0, "reflection strength", "Сила"),
+		_number("maxDistance", 40.0, 1.0, 1000.0, "maximum reflected ray length in world units", "Длина луча"),
+		_number("thickness", 0.6, 0.01, 20.0, "depth thickness assumed behind the depth buffer", "Толщина"),
+		_number("steps", 32.0, 8.0, 96.0, "ray-march steps (capped per quality tier)", "Шагов"),
+		_number("minNormalY", 0.6, -1.0, 1.0, "only surfaces whose world normal Y is at least this reflect (-1 = all)", "Мин. наклон (normal.y)"),
+		_number("fresnel", 0.8, 0.0, 1.0, "0 = uniform reflection, 1 = physical Schlick fresnel (grazing angles reflect more)", "Френель"),
+		_number("edgeFade", 0.12, 0.001, 0.5, "fade near screen edges, share of the screen", "Затухание у краёв"),
+		_number("roughness", 0.0, 0.0, 1.0, "blur of the reflection (cheap cone approximation)", "Шероховатость"),
+		_number("surfaceGBuffer", 1.0, 0.0, 1.0, "1 (default) = read normal, roughness and metallic of model surfaces from the shared surface G-buffer (requested from the opaque HDR model pass; model pixels the forward model SSR already reflected are left to it; other pixels keep the depth normal), 0 = depth normal only: one recipe material for every surface", "G-буфер поверхностей"),
+		_number("roughCutoff", 0.8, 0.05, 1.0, "with the G-buffer: no reflection above this roughness, fading in from 0.35 below it", "Порог шероховатости"),
+		_number("metallicBoost", 1.0, 0.0, 1.0, "with the G-buffer: metals reflect at full intensity regardless of fresnel", "Усиление металла"),
+	]
+}
+
+fn _ray_traced_reflections() -> [Field] {
+	return [
+		_number("intensity", 1.0, 0.0, 1.0, "share of the traced reflection (1 = physically replaces the environment specular)", "Сила"),
+		_text("mode", "hybrid (default: SSR first, rays where SSR missed) or full (rays for every pixel up to maxRoughness)", "Режим (hybrid / full)"),
+		_number("resolutionScale", 0.5, 0.25, 1.0, "reflection image size relative to the scene (0.5 = half width and height)", "Масштаб разрешения"),
+		_number("maxRoughness", 0.5, 0.05, 1.0, "surfaces rougher than this keep the raster environment (smooth fade below it)", "Макс. шероховатость"),
+		_number("rayDistance", 0.0, 0.0, 10000.0, "maximum ray length in world units; 0 = the ray tracing scene distance (Renderer3D::setRayTracingDistance)", "Длина луча (0 = как у сцены)"),
+		_flag("shadowRays", false, "trace a sun shadow ray at every hit (reflected shadows; one more ray per hit)", "Теневые лучи"),
+		_number("samplesPerPixel", 1.0, 1.0, 4.0, "rays per reflection pixel (GGX importance sampled, jittered per frame)", "Лучей на пиксель"),
+		_flag("temporal", true, "reproject and accumulate the previous frames (depth reprojection, neighbourhood clamp)", "Временное накопление"),
+		_number("ssrAccept", 0.9, 0.0, 1.0, "hybrid: SSR hits at or above this confidence are kept without a ray", "Порог SSR (hybrid)"),
+		_number("bounces", 1.0, 1.0, 4.0, "ray segments per path: 1 = the reflection only; more = reflections of reflections on smooth hit surfaces (mirror corridors); capped per quality tier (High 4, Medium 2, Low 1)", "Отскоков"),
+		_number("bounceMaxRoughness", 0.0, 0.0, 1.0, "a path continues only from hit surfaces at most this rough (0 = maxRoughness)", "Макс. шероховатость отскока"),
+		_flag("denoise", true, "reflection denoiser: temporal accumulation (surface + virtual-point reprojection, history rejection, variance clipping), a-trous filter sized by the GGX lobe, depth/normal-aware upsample; off = the minimal temporal clamp of `temporal`", "Шумодав"),
+		_number("denoiseIterations", 3.0, 0.0, 5.0, "a-trous passes (steps 1, 2, 4, ...); 0 = temporal only; capped per quality tier (High 5, Medium 3, Low 2)", "Итераций шумодава"),
+		_number("historyFrames", 32.0, 1.0, 128.0, "maximum accumulated frames per pixel (longer = smoother on rough surfaces, slower to react; mirrors keep at most 4)", "Кадров истории"),
+		_number("fireflyClamp", 4.0, 0.0, 64.0, "clamp a sample to this multiple of its neighbours' mean luminance before accumulation (0 = off)", "Ограничение светлячков"),
+		_flag("glass", false, "trace transparent (glass) objects on the reflected rays: up to glassLayers layers in front of the opaque hit, each with its colour, alpha and Fresnel reflection, then the opaque surface behind them", "Стекло в отражениях"),
+		_number("glassLayers", 4.0, 1.0, 4.0, "glass layers per ray (a solid glass object is two: front and back face)", "Слоёв стекла"),
+		_number("glassTint", 1.0, 0.0, 1.0, "light through glass is tinted by its colour (0 = alpha blending only, as raster)", "Тонировка стекла"),
+		_flag("hitAo", false, "ambient occlusion at ray hits: short rays through the scene darken reflected corners and contacts like screen-space AO darkens the raster image (use with ambientOcclusion)", "AO в отражениях"),
+		_number("hitAoRays", 1.0, 1.0, 2.0, "AO rays per hit", "Лучей AO"),
+		_number("hitAoRadius", 0.0, 0.0, 20.0, "AO ray length in world units; 0 = the ambientOcclusion effect's radius (1 without it)", "Радиус AO"),
+		_number("hitAoStrength", 0.5, 0.0, 4.0, "AO strength at hits (0.5 matches ambientOcclusion intensity 1 in a lamp-lit room)", "Сила AO"),
+		_flag("lumaLights", true, "with LumaWeave active: its clustered lights also light the ray hits", "Свет LumaWeave в отражениях"),
+		_flag("debugInstances", false, "diagnostics: reflected pixels show the debug colour of the TLAS row their ray hit (renderbench rayTracing.instanceList debugColor; no denoiser / history)", "Отладка: инстансы в отражениях"),
+		_number("quality", 0.0, 0.0, 4.0, "preset \"low\" | \"medium\" | \"high\" | \"ultra\" (JSON string; 0 custom, 1..4 in the editor): sets mode, resolution, roughness, samples, bounces, denoiser, shadow rays, glass and AO; keys written next to it win", "Качество (0 своё, 1-4)"),
+		_flag("adaptive", true, "quality governor: lowers bounces, denoiser, samples, resolution, roughness, shadow rays, then full -> hybrid -> SSR while the view's completed GPU time stays over gpuBudgetMs, and gives steps back slowly (hysteresis)", "Авто-качество"),
+		_number("gpuBudgetMs", 16.7, 1.0, 200.0, "GPU time budget of the view (ms) for the quality governor", "Бюджет GPU, мс"),
+	]
+}
+
+fn _lens_flare() -> [Field] {
+	return [
+		_number("intensity", 0.6, 0.0, 4.0, "flare strength", "Сила"),
+		_number("threshold", 1.0, 0.0, 64.0, "brightness that makes ghosts (HDR radiance; LDR display brightness)", "Порог"),
+		_number("ghosts", 4.0, 1.0, 8.0, "number of ghosts", "Призраков"),
+		_number("ghostSpacing", 0.35, 0.0, 1.0, "distance between ghosts", "Шаг призраков"),
+		_number("halo", 0.4, 0.0, 2.0, "halo ring strength", "Ореол"),
+		_number("haloWidth", 0.45, 0.0, 1.0, "halo ring radius", "Радиус ореола"),
+		_number("chromatic", 0.5, 0.0, 1.0, "colour fringe of ghosts", "Цветная кайма"),
+		_colour("tint", vec3(1.0, 0.95, 0.9), 0.0, 2.0, "flare colour", "Цвет"),
+		_number("dirt", 0.6, 0.0, 4.0, "lens dirt strength (multiplies flare and bloom)", "Грязь на линзе"),
+		_text("dirtTexture", "optional dirt image in the game folder (PNG); empty = procedural smudges", "Текстура грязи"),
+	]
+}
+
+fn _smaa() -> [Field] {
+	return [
+		_number("threshold", 0.1, 0.02, 0.5, "edge detection threshold (lower = more edges)", "Порог краёв"),
+		_number("searchSteps", 16.0, 4.0, 32.0, "maximum edge search steps (capped per tier)", "Шагов поиска"),
+		_number("cornerRounding", 0.25, 0.0, 1.0, "rounding of sharp corners", "Скругление углов"),
+	]
+}
+
+fn _lens_distortion() -> [Field] {
+	return [
+		_number("distortion", 0.0, -1.0, 1.0, "+ barrel, - pincushion", "Бочка / подушка"),
+		_number("panini", 0.0, 0.0, 1.0, "Panini projection amount (0 = rectilinear, 1 = full cylindrical)", "Panini"),
+		_number("scale", 1.0, 0.5, 2.0, "zoom to hide the black edges", "Масштаб"),
+		_number("chromatic", 0.0, 0.0, 1.0, "colour fringe that grows with distortion", "Цветная кайма"),
+		_flag("autoScale", false, "barrel distortion: zoom just enough to keep the frame corners inside the image (scale is the minimum)", "Авто-масштаб без чёрных углов"),
+	]
+}
+
+fn _anamorphic_streaks() -> [Field] {
+	return [
+		_number("intensity", 0.5, 0.0, 4.0, "streak strength", "Сила"),
+		_number("threshold", 1.0, 0.0, 64.0, "brightness that makes streaks", "Порог"),
+		_number("length", 0.6, 0.0, 1.0, "streak length", "Длина"),
+		_colour("tint", vec3(0.45, 0.65, 1.3), 0.0, 2.0, "streak colour", "Цвет"),
+	]
+}
+
+fn _halation() -> [Field] {
+	return [
+		_number("intensity", 0.4, 0.0, 2.0, "glow strength", "Сила"),
+		_number("threshold", 0.6, 0.0, 64.0, "brightness that halates", "Порог"),
+		_number("radius", 0.5, 0.0, 1.0, "glow radius", "Радиус"),
+		_colour("tint", vec3(1.0, 0.32, 0.12), 0.0, 2.0, "glow colour", "Цвет"),
+	]
+}
+
+fn _heat_haze() -> [Field] {
+	return [
+		_number("amplitude", 2.5, 0.0, 16.0, "haze displacement in output pixels (0 = only shockwaves)", "Амплитуда, пикс."),
+		_number("scale", 40.0, 1.0, 200.0, "haze ripple frequency across the screen", "Частота"),
+		_number("speed", 1.0, 0.0, 10.0, "haze animation speed", "Скорость"),
+		_number("screenTop", 1.0, 0.0, 1.0, "haze only below this screen height (1 = whole screen, 0.4 = lower 40%)", "Верх области"),
+		_number("shockwaveStrength", 1.0, 0.0, 4.0, "multiplier of shockwave distortion", "Сила ударных волн"),
+	]
+}
+
+fn _fsr() -> [Field] {
+	return [
+		_number("renderScale", 0.67, 0.5, 1.0, "internal 3D resolution share (0.67 = Quality, 0.59 = Balanced, 0.5 = Performance)", "Масштаб 3D-рендера"),
+		_number("sharpness", 0.8, 0.0, 1.0, "RCAS sharpening (1 = maximum)", "Резкость"),
+	]
+}
+
+fn _dlss() -> [Field] {
+	return [
+		_number("renderScale", 0.67, 0.33, 1.0, "internal 3D resolution share (0.67 Quality, 0.58 Balanced, 0.5 Performance, 0.33 Ultra Performance)", "Масштаб 3D-рендера"),
+		_number("sharpness", 0.0, 0.0, 1.0, "DLSS sharpening", "Резкость"),
+	]
+}
+
+// ---- ready lists
+
+struct Preset {
+	key, label, help: str
+	effects: str // JSON
+}
+
+fn presets() -> [Preset] {
+	let out = [
+		Preset { key: "cinematic", label: "Кино", help: "soft glow, slightly desaturated contrast, vignette, letterbox, light grain", effects: "[{\"type\":\"bloom\",\"intensity\":0.6,\"threshold\":0.72},{\"type\":\"colorGrade\",\"contrast\":1.12,\"saturation\":0.9,\"temperature\":0.06},{\"type\":\"vignette\",\"intensity\":0.35},{\"type\":\"letterbox\",\"amount\":0.1},{\"type\":\"grain\",\"intensity\":0.04}]" },
+		Preset { key: "vivid", label: "Сочный", help: "saturated and crisp: colour boost, a little glow and sharpening", effects: "[{\"type\":\"colorGrade\",\"saturation\":1.25,\"contrast\":1.08},{\"type\":\"bloom\",\"intensity\":0.45,\"threshold\":0.8},{\"type\":\"sharpen\",\"amount\":0.3}]" },
+		Preset { key: "mobile", label: "Лёгкий для телефонов", help: "cheap look for weak phones: colour grade + vignette only (one composite pass)", effects: "[{\"type\":\"colorGrade\",\"saturation\":1.12,\"contrast\":1.06},{\"type\":\"vignette\",\"intensity\":0.25}]" },
+		Preset { key: "noir", label: "Нуар", help: "black and white, hard contrast, heavy vignette, grain", effects: "[{\"type\":\"colorGrade\",\"saturation\":0,\"contrast\":1.3},{\"type\":\"vignette\",\"intensity\":0.55,\"softness\":0.6},{\"type\":\"grain\",\"intensity\":0.08}]" },
+		Preset { key: "retro", label: "Ретро", help: "big pixels and few colours", effects: "[{\"type\":\"pixelate\",\"size\":3},{\"type\":\"posterize\",\"levels\":12},{\"type\":\"vignette\",\"intensity\":0.2}]" },
+		Preset { key: "miniature", label: "Миниатюра", help: "tilt-shift: the battlefield looks like a tabletop model", effects: "[{\"type\":\"tiltShift\",\"focus\":0.45,\"width\":0.25,\"falloff\":0.3},{\"type\":\"colorGrade\",\"saturation\":1.3,\"contrast\":1.1}]" },
+		Preset { key: "sunset", label: "Закат", help: "warm light, sun shafts and glow", effects: "[{\"type\":\"colorGrade\",\"temperature\":0.35,\"tint\":0.05,\"contrast\":1.05},{\"type\":\"sunShafts\",\"intensity\":0.7},{\"type\":\"bloom\",\"intensity\":0.6},{\"type\":\"vignette\",\"intensity\":0.25}]" },
+		Preset { key: "winter", label: "Зима", help: "cold white balance, muted colours, soft glow", effects: "[{\"type\":\"colorGrade\",\"temperature\":-0.3,\"saturation\":0.85,\"exposure\":0.15},{\"type\":\"bloom\",\"intensity\":0.4,\"threshold\":0.8},{\"type\":\"vignette\",\"intensity\":0.2}]" },
+		Preset { key: "nightVision", label: "Ночное видение", help: "green monochrome, bright, noisy", effects: "[{\"type\":\"colorGrade\",\"saturation\":0,\"exposure\":0.8,\"filter\":[0.35,1.0,0.35]},{\"type\":\"grain\",\"intensity\":0.22},{\"type\":\"vignette\",\"intensity\":0.6,\"softness\":0.3}]" },
+		Preset { key: "clean", label: "Чистая картинка", help: "anti-aliasing and light sharpening", effects: "[{\"type\":\"fxaa\"},{\"type\":\"sharpen\",\"amount\":0.25}]" },
+		Preset { key: "lens", label: "Объектив", help: "cinematic lens: flare ghosts with lens dirt, anamorphic streaks, film halation, light barrel distortion", effects: "[{\"type\":\"bloom\",\"intensity\":0.6,\"threshold\":0.8},{\"type\":\"lensFlare\",\"intensity\":0.5,\"dirt\":0.8},{\"type\":\"anamorphicStreaks\",\"intensity\":0.35},{\"type\":\"halation\",\"intensity\":0.3},{\"type\":\"lensDistortion\",\"distortion\":0.08,\"scale\":1.04,\"chromatic\":0.3},{\"type\":\"vignette\",\"intensity\":0.3}]" },
+		Preset { key: "realistic", label: "Реализм", help: "screen-space AO and reflections, SMAA, soft bloom (desktop)", effects: "[{\"type\":\"ambientOcclusion\",\"intensity\":1.0},{\"type\":\"screenSpaceReflections\",\"intensity\":0.5},{\"type\":\"smaa\"},{\"type\":\"bloom\",\"intensity\":0.45,\"threshold\":0.9}]" },
+	]
+	for s in post_styles.all() { push(out, Preset { key: s.key, label: s.label, help: s.help, effects: s.effects }) }
+	return out
+}
+
+test "every number has a usual value in its range" {
+	for kind in order() {
+		let e = effect(kind)
+		assert e.kind==kind
+		assert named(e.key)==kind
+		let values = usual(e)
+		assert len(values)<=MOST
+		let same = copy(values)
+		clean(e, same, 0)
+		for i in 0..len(values) { assert same[i]==values[i] }
+	}
+}
+
+test "numbers that are not finite become the usual ones" {
+	let e = effect(BLOOM)
+	let v = usual(e)
+	let zero: f32 = 0.0
+	v[0] = zero/zero
+	v[1] = 1.0/zero
+	v[2] = 100.0
+	clean(e, v, 0)
+	assert v[0]==0.7
+	assert v[1]==0.5
+	assert v[2]==4.0
+}
+
+test "each effect has its name" {
+	for kind in order() { assert effect(kind).key==name_of(kind) }
+}

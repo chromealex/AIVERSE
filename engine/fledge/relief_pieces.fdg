@@ -1,0 +1,623 @@
+// Which triangles of a model rays through a relief can follow from frame to frame: flat pieces of one or two triangles, and patches of triangles
+// that each have a picture without shear, with their directions, sizes and normals. The triangles of a patch as a picture of numbers with a tree
+// of boxes, for the shader.
+// GPU-TWIN: exempt, the work is done once when a model is loaded; the shader reads the result. SIMD: exempt, few triangles
+use encoding
+use math
+use model_draft
+use relief_history as history
+use spatial
+use spatial/bvh
+
+const MOST_PIECES = 32
+const MOST_VISITS = 256
+const MOST_SOURCE_FACES = 2048
+const MOST_SOURCES = 4096 // triangles of all
+const MOST_PATCH_FACES = 128
+const _FARTHEST_UV: f32 = 4096.0
+
+// A triangle or two in one plane. u, v and n are of length 1; the picture grows by one along u in `tile.x` metres.
+value struct ReliefPiece {
+	origin, u, v, n: vec3
+	uv: vec2 // at the origin
+	tile: vec2
+	c0, c1, c2, c3, c4, c5: vec2 // the places of the corners in the picture
+	mesh, primitive: int
+	first, count: int // indices
+}
+
+// A triangle of a patch with the normals of its corners and its vertices.
+value struct ReliefFace {
+	piece: ReliefPiece
+	n0, n1, n2: vec3
+	a, b, c: int
+}
+
+// Triangles from..from+faces of a list of all.
+value struct ReliefPatch {
+	mesh, primitive, first, count: int
+	from, faces: int
+}
+
+// Triangles of one material that a model has.
+value struct PieceAsk {
+	mesh, primitive: int
+	first, count: int // indices
+	first_vertex, vertices: int
+	still: bool // no bones and no other shapes
+}
+
+fn no_piece() -> ReliefPiece {
+	let zero = vec3(0.0)
+	let none = vec2(0.0)
+	return ReliefPiece { origin: zero, u: zero, v: zero, n: zero, uv: none, tile: none, c0: none, c1: none, c2: none, c3: none, c4: none, c5: none, mesh: 0, primitive: 0, first: 0, count: 0 }
+}
+
+fn _at(v: model_draft.DraftVertex) -> vec3 = vec3(v.x, v.y, v.z)
+
+fn _normal(v: model_draft.DraftVertex) -> vec3 = vec3(v.nx, v.ny, v.nz)
+
+fn _uv(v: model_draft.DraftVertex) -> vec2 = vec2(v.u, v.v)
+
+fn unit(v: vec3) -> vec3 {
+	let l = length(v)
+	return l>0.00000001 ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}
+
+// Twice the area to the left of the line from a to b.
+fn side(a, b, p: vec2) -> f32 = (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x)
+
+fn corner(p: ReliefPiece, i: int) -> vec2 = i==0 ? p.c0 : i==1 ? p.c1 : i==2 ? p.c2 : i==3 ? p.c3 : i==4 ? p.c4 : p.c5
+
+fn _good_vertex(v: model_draft.DraftVertex) -> bool {
+	return history.finite3(_at(v))&&history.finite3(_normal(v))&&history.finite2(_uv(v))&&abs(v.u)<=_FARTHEST_UV&&abs(v.v)<=_FARTHEST_UV
+}
+
+fn _within(a: PieceAsk, vertices: [model_draft.DraftVertex], indices: [int]) -> bool {
+	return a.still&&a.vertices>=3&&a.first>=0&&a.count>=0&&a.first_vertex>=0&&long(a.first)+long(a.count)<=long(len(indices))&&
+		long(a.first_vertex)+long(a.vertices)<=long(len(vertices))
+}
+
+fn _known(a: PieceAsk, i: int) -> bool = i>=a.first_vertex&&long(i)<long(a.first_vertex)+long(a.vertices)
+
+// The plane of a triangle and how its picture lies in it. `count` is 0 if the picture is folded, sheared or of no useful size.
+fn _plane(v0, v1, v2: model_draft.DraftVertex, faint: f32) -> ReliefPiece {
+	let none = no_piece()
+	let e = _at(v1)-_at(v0)
+	let f = _at(v2)-_at(v0)
+	let du = v1.u-v0.u
+	let dv = v1.v-v0.v
+	let eu = v2.u-v0.u
+	let ev = v2.v-v0.v
+	let det: f32 = du*ev-dv*eu
+	if !history.finite(det)||abs(det)<0.00000001 { return none }
+	let k: f32 = f32(1.0)/det
+	let uu = (e*ev-f*dv)*k
+	let vv = (f*du-e*eu)*k
+	let lu = length(uu)
+	let lv = length(vv)
+	if !(lu>=0.000001&&lv>=0.000001&&lu<=1000.0&&lv<=1000.0) { return none }
+	let area = cross(e, f)
+	if !(length(area)>faint) { return none }
+	let u = uu*(f32(1.0)/lu)
+	let v = vv*(f32(1.0)/lv)
+	let n = unit(area)
+	if !(abs(dot(u, v))<=0.00001)||!(abs(dot(cross(u, v), n))>=0.99999) { return none }
+	var p = none
+	p.origin = _at(v0)
+	p.uv = _uv(v0)
+	p.u = u
+	p.v = v
+	p.n = n
+	p.tile = vec2(lu, lv)
+	p.count = 3
+	return p
+}
+
+value struct _Steps {
+	uu, vv: vec3
+	fit: f32 // metres that a corner may be off
+}
+
+fn _steps(v0, v1, v2: model_draft.DraftVertex, tile: vec2) -> _Steps {
+	let e = _at(v1)-_at(v0)
+	let f = _at(v2)-_at(v0)
+	let k: f32 = f32(1.0)/((v1.u-v0.u)*(v2.v-v0.v)-(v1.v-v0.v)*(v2.u-v0.u))
+	return _Steps { uu: (e*(v2.v-v0.v)-f*(v1.v-v0.v))*k, vv: (f*(v1.u-v0.u)-e*(v2.u-v0.u))*k, fit: min(0.000001, min(tile.x, tile.y)*0.00001) }
+}
+
+fn _fits(s: _Steps, v0, x: model_draft.DraftVertex) -> bool {
+	return length(_at(v0)+s.uu*(x.u-v0.u)+s.vv*(x.v-v0.v)-_at(x))<=s.fit
+}
+
+// One triangle, or two that share an edge and lie on both sides of it, in one plane with straight normals. `count` is 0 for others.
+fn piece_of(a: PieceAsk, vertices: [model_draft.DraftVertex], indices: [int]) -> ReliefPiece {
+	let none = no_piece()
+	if a.count!=3&&a.count!=6||a.vertices>6||!_within(a, vertices, indices) { return none }
+	for i in a.first..a.first+a.count { if !_known(a, indices[i])||!_good_vertex(vertices[indices[i]]) { return none } }
+	let v0 = vertices[indices[a.first]]
+	let v1 = vertices[indices[a.first+1]]
+	let v2 = vertices[indices[a.first+2]]
+	var p = _plane(v0, v1, v2, -1.0)
+	if p.count==0 { return none }
+	let s = _steps(v0, v1, v2, p.tile)
+	for i in 0..a.count {
+		let x = vertices[indices[a.first+i]]
+		let n = _normal(x)
+		if !_fits(s, v0, x)||!(abs(dot(n, n)-1.0)<=0.0001)||!(dot(n, p.n)>=0.99999) { return none }
+	}
+	for t in 0..a.count/3 {
+		let i = indices[a.first+3*t]
+		let j = indices[a.first+3*t+1]
+		let k = indices[a.first+3*t+2]
+		if i==j||i==k||j==k { return none }
+		let area = cross(_at(vertices[j])-_at(vertices[i]), _at(vertices[k])-_at(vertices[i]))
+		if !(length(area)>0.000000000001)||!(dot(unit(area), p.n)>=0.99999) { return none }
+	}
+	if a.count==6&&!_joined(a, vertices, indices) { return none }
+	p.c0 = _uv(v0)
+	p.c1 = _uv(v1)
+	p.c2 = _uv(v2)
+	if a.count==6 {
+		p.c3 = _uv(vertices[indices[a.first+3]])
+		p.c4 = _uv(vertices[indices[a.first+4]])
+		p.c5 = _uv(vertices[indices[a.first+5]])
+	}
+	p.mesh = a.mesh
+	p.primitive = a.primitive
+	p.first = a.first
+	p.count = a.count
+	return p
+}
+
+fn _joined(a: PieceAsk, vertices: [model_draft.DraftVertex], indices: [int]) -> bool {
+	var common = 0
+	var from = 0
+	var to = 0
+	var one = 0
+	for i in a.first..a.first+3 {
+		let x = indices[i]
+		if x==indices[a.first+3]||x==indices[a.first+4]||x==indices[a.first+5] {
+			if common>=2 { return false }
+			if common==0 { from = x } else { to = x }
+			common += 1
+		} else {
+			one = x
+		}
+	}
+	if common!=2 { return false }
+	var other = 0
+	for i in a.first+3..a.first+6 { if indices[i]!=from&&indices[i]!=to { other = indices[i] } }
+	let s = _uv(vertices[from])
+	let t = _uv(vertices[to])
+	let p = side(s, t, _uv(vertices[one]))
+	let q = side(s, t, _uv(vertices[other]))
+	return abs(p)>0.00000001&&abs(q)>0.00000001&&(p>0.0)!=(q>0.0)
+}
+
+fn _good_corner(v: model_draft.DraftVertex) -> bool = _good_vertex(v)&&abs(dot(_normal(v), _normal(v))-1.0)<=0.0001
+
+// All triangles of an ask as faces from `at` on. False, and nothing of worth is written, if one of them is not good or there are more than `most`.
+fn faces_of(a: PieceAsk, vertices: [model_draft.DraftVertex], indices: [int], most: int, out: [ReliefFace], at: int) -> bool {
+	if a.count<=0||a.count%3!=0||most<=0||most>MOST_SOURCE_FACES||a.count/3>most||!_within(a, vertices, indices) { return false }
+	for t in 0..a.count/3 {
+		let i = indices[a.first+3*t]
+		let j = indices[a.first+3*t+1]
+		let k = indices[a.first+3*t+2]
+		if !_known(a, i)||!_known(a, j)||!_known(a, k)||i==j||i==k||j==k { return false }
+		let v0 = vertices[i]
+		let v1 = vertices[j]
+		let v2 = vertices[k]
+		if !_good_corner(v0)||!_good_corner(v1)||!_good_corner(v2) { return false }
+		var p = _plane(v0, v1, v2, 0.000000000001)
+		if p.count==0 { return false }
+		let s = _steps(v0, v1, v2, p.tile)
+		// the normals stay as they are, also where they lean away from the plane; the shader looks at each pixel
+		if !_fits(s, v0, v0)||!_fits(s, v0, v1)||!_fits(s, v0, v2)||!(dot(_normal(v0), p.n)>0.0)||!(dot(_normal(v1), p.n)>0.0)||!(dot(_normal(v2), p.n)>0.0) { return false }
+		p.c0 = _uv(v0)
+		p.c1 = _uv(v1)
+		p.c2 = _uv(v2)
+		p.mesh = a.mesh
+		p.primitive = a.primitive
+		p.first = a.first+3*t
+		out[at+t] = ReliefFace { piece: p, n0: _normal(v0), n1: _normal(v1), n2: _normal(v2), a: i, b: j, c: k }
+	}
+	return true
+}
+
+// Whether the faces are all of the patch, one after another.
+fn complete(p: ReliefPatch, faces: [ReliefFace], most: int) -> bool {
+	if p.faces<=0||p.faces>most||p.count!=p.faces*3 { return false }
+	for i in 0..p.faces {
+		let c = faces[p.from+i].piece
+		if c.mesh!=p.mesh||c.primitive!=p.primitive||c.count!=3||long(c.first)!=long(p.first)+3*long(i) { return false }
+	}
+	return true
+}
+
+// What a model keeps
+
+value struct PieceWish {
+	most_faces, most_all: int // triangles of a patch and of all patches
+	patches, sources: bool // patches for the rays, and all triangles for the clusters of STRATA
+}
+
+value struct PiecesFound {
+	pieces, patches, faces, sources, source_faces: int
+}
+
+// Goes through the triangles of materials with a relief. The arrays have room for MOST_PIECES pieces, all patches and all their faces.
+fn collect(asks: [PieceAsk], vertices: [model_draft.DraftVertex], indices: [int], wish: PieceWish, pieces: [ReliefPiece], patches: [ReliefPatch], faces: [ReliefFace],
+	sources: [ReliefPatch], source_faces: [ReliefFace]) -> PiecesFound {
+	var n = PiecesFound { pieces: 0, patches: 0, faces: 0, sources: 0, source_faces: 0 }
+	for a in asks {
+		let count = a.count/3
+		if wish.sources&&count<=MOST_SOURCES-n.source_faces&&faces_of(a, vertices, indices, MOST_SOURCE_FACES, source_faces, n.source_faces) {
+			sources[n.sources] = ReliefPatch { mesh: a.mesh, primitive: a.primitive, first: a.first, count: a.count, from: n.source_faces, faces: count }
+			n.sources += 1
+			n.source_faces += count
+		}
+		if n.pieces<MOST_PIECES {
+			let p = piece_of(a, vertices, indices)
+			if p.count!=0 {
+				pieces[n.pieces] = p
+				n.pieces += 1
+				continue
+			}
+		}
+		if wish.patches&&count<=wish.most_all-n.faces&&faces_of(a, vertices, indices, wish.most_faces, faces, n.faces) {
+			patches[n.patches] = ReliefPatch { mesh: a.mesh, primitive: a.primitive, first: a.first, count: a.count, from: n.faces, faces: count }
+			n.patches += 1
+			n.faces += count
+		}
+	}
+	return n
+}
+
+// Whether a repeat of the picture is as large on the triangles as the relief says.
+fn same_tile(tile: vec2, u, v: f32) -> bool = abs(tile.x-u)<=u*0.00001&&abs(tile.y-v)<=v*0.00001
+
+// ---- the triangles of a cluster among those of the model
+
+// Three vertices, the lowest one first, in their order around the triangle.
+value struct SourceFace {
+	a, b, c: u32
+	face: int
+}
+
+fn _turned(a, b, c: u32, face: int) -> SourceFace {
+	if a<=b&&a<=c { return SourceFace { a, b, c, face } }
+	return b<=c ? SourceFace { a: b, b: c, c: a, face } : SourceFace { a: c, b: a, c: b, face }
+}
+
+fn _before(p, q: SourceFace) -> bool = p.a!=q.a ? p.a<q.a : p.b!=q.b ? p.b<q.b : p.c<q.c
+
+fn _equal(p, q: SourceFace) -> bool = p.a==q.a&&p.b==q.b&&p.c==q.c
+
+// Sorts the triangles, three vertices each, for find_faces. False if one comes twice or has a vertex twice.
+fn sort_faces(corners: [u32], out: [SourceFace]) -> bool {
+	let n = len(corners)/3
+	if n==0||n>MOST_SOURCE_FACES||len(corners)%3!=0||len(out)<n { return false }
+	let list: [SourceFace] = []
+	for i in 0..n {
+		let a = corners[3*i]
+		let b = corners[3*i+1]
+		let c = corners[3*i+2]
+		if a==b||b==c||c==a { return false }
+		push(list, _turned(a, b, c, i))
+	}
+	sort_by(list, (p, q) => _before(p, q))
+	for i in 1..n { if _equal(list[i-1], list[i]) { return false } }
+	for i in 0..n { out[i] = list[i] }
+	return true
+}
+
+// Which of the sorted triangles these are. The number of them, or 0 if one is not there or comes twice.
+fn find_faces(sorted: [SourceFace], corners: [u32], out: [int]) -> int {
+	let n = len(corners)/3
+	if len(sorted)==0||n==0||len(corners)%3!=0||n>MOST_PATCH_FACES { return 0 }
+	let seen: [u64] = array(MOST_SOURCE_FACES/64, 0) // bits
+	for i in 0..n {
+		let key = _turned(corners[3*i], corners[3*i+1], corners[3*i+2], 0)
+		var low = 0
+		var high = len(sorted)
+		while low<high {
+			let mid = (low+high)/2
+			if _before(sorted[mid], key) { low = mid+1 } else { high = mid }
+		}
+		if low>=len(sorted)||!_equal(sorted[low], key) { return 0 }
+		let face = sorted[low].face
+		let bit = u64(1)<<(face&63)
+		if seen[face>>6]&bit!=0 { return 0 }
+		seen[face>>6] = seen[face>>6]|bit
+		out[i] = face
+	}
+	return n
+}
+
+// The faces of a cluster for its own patch, whose indices begin at `first`. False if they do not make one.
+fn pick_faces(source: [ReliefFace], which: [int], count: int, first: long, out: [ReliefFace]) -> bool {
+	if count<=0||count>MOST_PATCH_FACES||first+3*long(count)>2147483647 { return false }
+	for i in 0..count {
+		if which[i]<0||which[i]>=len(source) { return false }
+		var f = source[which[i]]
+		f.piece.first = int(first+3*long(i))
+		out[i] = f
+	}
+	return true
+}
+
+// ---- a patch as a picture of numbers
+
+const MOST_NODES = 255
+const WIDE = 64 // of the picture
+const _PAD: f64 = 0.00005 // metres that a triangle grows
+
+value struct FlatBox {
+	low, high: vec3
+}
+
+value struct BoxNode {
+	box: FlatBox
+	skip: int // the node after all below this one
+	face: int // and 1, 0: the node has two below it
+}
+
+fn _good_box(b: FlatBox) -> bool {
+	return history.finite3(b.low)&&history.finite3(b.high)&&b.low.x<=b.high.x&&b.low.y<=b.high.y&&b.low.z<=b.high.z
+}
+
+value struct WidePoint {
+	x, y, z: f64
+}
+
+fn _wide(v: vec3) -> WidePoint = WidePoint { x: f64(v.x), y: f64(v.y), z: f64(v.z) }
+
+fn _finite(a: WidePoint) -> bool = a.x-a.x==0.0&&a.y-a.y==0.0&&a.z-a.z==0.0
+
+fn _cross(a, b: WidePoint) -> WidePoint = WidePoint { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+
+fn _dot(a, b: WidePoint) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _next(x: f32, up: bool) -> f32 {
+	if x==0.0 { return f32(encoding.f32_from_bits(up ? u64(1) : u64(2147483649))) }
+	let bits = encoding.f32_bits(f64(x))
+	return f32(encoding.f32_from_bits((x>0.0)==up ? bits+1 : bits-1))
+}
+
+fn _low(x: f64) -> f32 = _next(f32(x-0.000001), false)
+
+fn _high(x: f64) -> f32 = _next(f32(x+0.000001), true)
+
+// A triangle in the plane of u and v, its corners in metres along them.
+value struct BoxAsk {
+	origin, u, v, n: WidePoint
+	ax, ay, bx, by, cx, cy: f64
+}
+
+fn _axes(f: BoxAsk) -> bool {
+	return abs(_dot(f.u, f.u)-1.0)<=0.0001&&abs(_dot(f.v, f.v)-1.0)<=0.0001&&abs(_dot(f.n, f.n)-1.0)<=0.0001&&abs(_dot(f.u, f.v))<=0.0001&&
+		abs(_dot(f.u, f.n))<=0.0001&&abs(_dot(f.v, f.n))<=0.0001
+}
+
+value struct BoxMade {
+	box: FlatBox
+	good: bool
+}
+
+fn _no_box() -> BoxMade = BoxMade { box: FlatBox { low: vec3(0.0), high: vec3(0.0) }, good: false }
+
+fn _metre(x: f64) -> bool = x-x==0.0&&abs(x)<=1.0
+
+// The box of a triangle that has grown by _PAD on all sides. Only for triangles near the origin that are not too small or thin.
+fn grown_box(f: BoxAsk) -> BoxMade {
+	let origin = f.origin
+	if !_finite(origin)||_dot(origin, origin)>1.0||!_finite(f.u)||!_finite(f.v)||!_finite(f.n)||!_axes(f) { return _no_box() }
+	let du = _cross(f.v, f.n)
+	let dv = _cross(f.n, f.u)
+	let det = _dot(f.u, du)
+	if !(abs(det)>0.999)||!_metre(f.ax)||!_metre(f.ay)||!_metre(f.bx)||!_metre(f.by)||!_metre(f.cx)||!_metre(f.cy) { return _no_box() }
+	let area = abs((f.bx-f.ax)*(f.cy-f.ay)-(f.by-f.ay)*(f.cx-f.ax))
+	let ea = math.hypot(f.bx-f.cx, f.by-f.cy)
+	let eb = math.hypot(f.cx-f.ax, f.cy-f.ay)
+	let ec = math.hypot(f.ax-f.bx, f.ay-f.by)
+	let longest = max(max(ea, eb), ec)
+	if !(longest>0.0&&area/longest>=0.000001&&longest*longest/area<=64.0) { return _no_box() }
+	// a corner of the grown triangle is sum*corner - shift
+	let wa = _PAD*ea/area
+	let wb = _PAD*eb/area
+	let wc = _PAD*ec/area
+	let sum = 1.0+(wa+wb+wc)
+	let sx = wa*f.ax+wb*f.bx+wc*f.cx
+	let sy = wa*f.ay+wb*f.by+wc*f.cy
+	let a = _corner(origin, du, dv, det, sum*f.ax-sx, sum*f.ay-sy)
+	let b = _corner(origin, du, dv, det, sum*f.bx-sx, sum*f.by-sy)
+	let c = _corner(origin, du, dv, det, sum*f.cx-sx, sum*f.cy-sy)
+	let box = FlatBox {
+		low: vec3(_low(min(min(a.x, b.x), c.x)), _low(min(min(a.y, b.y), c.y)), _low(min(min(a.z, b.z), c.z)))
+		high: vec3(_high(max(max(a.x, b.x), c.x)), _high(max(max(a.y, b.y), c.y)), _high(max(max(a.z, b.z), c.z)))
+	}
+	return BoxMade { box, good: _good_box(box) }
+}
+
+fn _corner(o, du, dv: WidePoint, det, x, y: f64) -> WidePoint = WidePoint { x: o.x+(du.x*x+dv.x*y)/det, y: o.y+(du.y*x+dv.y*y)/det, z: o.z+(du.z*x+dv.z*y)/det }
+
+const _UNITS: f64 = 1099511627776.0 // of a metre, for the tree
+
+fn _low_point(v: vec3) -> spatial.Point = spatial.Point { x: long(floor(f64(v.x)*_UNITS)), y: long(floor(f64(v.y)*_UNITS)), z: long(floor(f64(v.z)*_UNITS)) }
+
+fn _high_point(v: vec3) -> spatial.Point = spatial.Point { x: -long(floor(f64(-v.x)*_UNITS)), y: -long(floor(f64(-v.y)*_UNITS)), z: -long(floor(f64(-v.z)*_UNITS)) }
+
+const _FARTHEST: f32 = 1000000.0 // metres
+
+fn _is_near(v: vec3) -> bool = abs(v.x)<=_FARTHEST&&abs(v.y)<=_FARTHEST&&abs(v.z)<=_FARTHEST
+
+// The tree of the boxes: a node before the two below it, one box in a leaf. The number of nodes, 0 if a box is not good.
+fn tree(boxes: [FlatBox], count: int, out: [BoxNode]) -> int {
+	if count<=0||count>MOST_PATCH_FACES { return 0 }
+	let items: [spatial.Item] = []
+	for i in 0..count {
+		let b = boxes[i]
+		if !_good_box(b)||!_is_near(b.low)||!_is_near(b.high) { return 0 }
+		push(items, spatial.Item { id: long(i), box: spatial.Box { low: _low_point(b.low), high: _high_point(b.high) } })
+	}
+	if let t = bvh.tree_with(items, bvh.Policy.Median, 1, 2) {
+		let n = len(t.nodes)
+		for k in 0..n {
+			let me = n-1-k
+			let node = t.nodes[me]
+			let below = node.end-node.first
+			let face = int(t.items[node.first].id)
+			if below==1 {
+				out[me] = BoxNode { box: boxes[face], skip: me+1, face: face+1 }
+				continue
+			}
+			let a = out[t.kids[node.kid]].box
+			let b = out[t.kids[node.kid+1]].box
+			out[me] = BoxNode { box: FlatBox { low: min(a.low, b.low), high: max(a.high, b.high) }, skip: me+2*below-1, face: 0 }
+		}
+		return n
+	}
+	return 0
+}
+
+// Whether a line may touch the box, which `slack` widens. Says yes if it does not know.
+fn may_hit(b: FlatBox, x, y, z, tx, ty, tz, slack: f64) -> bool {
+	let odd = x-x+(y-y)+(z-z)+(tx-tx)+(ty-ty)+(tz-tz)+(slack-slack)
+	if !_good_box(b)||!(odd==0.0)||!(slack>=0.0) { return true }
+	let low = _wide(b.low)
+	let high = _wide(b.high)
+	let d = WidePoint { x: (low.x+high.x)*0.5-x, y: (low.y+high.y)*0.5-y, z: (low.z+high.z)*0.5-z }
+	let half = WidePoint { x: (high.x-low.x)*0.5, y: (high.y-low.y)*0.5, z: (high.z-low.z)*0.5 }
+	let gap = _cross(d, WidePoint { x: tx, y: ty, z: tz })
+	return !(abs(gap.x)>half.y*abs(tz)+half.z*abs(ty)+slack||abs(gap.y)>half.z*abs(tx)+half.x*abs(tz)+slack||abs(gap.z)>half.x*abs(ty)+half.y*abs(tx)+slack)
+}
+
+fn _far_uv(v: vec2) -> bool = !history.finite2(v)||abs(v.x)>16.0||abs(v.y)>16.0
+
+fn _far_metres(at, from, tile: vec2) -> f64 = f64((abs(at.x)+abs(from.x))*tile.x+(abs(at.y)+abs(from.y))*tile.y)
+
+fn _metres(at, from: f32, tile: f32) -> f64 = f64((at-from)*tile)
+
+fn _put(out: [f32], at: int, v: vec3, w: f32) {
+	out[at] = v.x
+	out[at+1] = v.y
+	out[at+2] = v.z
+	out[at+3] = w
+}
+
+fn _put2(out: [f32], at: int, a, b: vec2) {
+	out[at] = a.x
+	out[at+1] = a.y
+	out[at+2] = b.x
+	out[at+3] = b.y
+}
+
+value struct PageMade {
+	nodes: int // 0: the patch has no picture
+	tall: int
+}
+
+const _HEAD = 2 // pixels
+const _FACE = 10
+
+// How many pixels of four numbers the picture of a patch may need.
+fn page_room(faces: int) -> int = (_HEAD+_FACE*faces+2*(2*faces-1)+WIDE-1)/WIDE*WIDE
+
+fn _unit_normal(n: vec3) -> bool = history.finite3(n)&&abs(dot(n, n)-1.0)<=0.0001
+
+// The triangles and their tree as a picture: two pixels about all, ten of each triangle, two of each node. It does not depend on the view.
+fn page(p: ReliefPatch, faces: [ReliefFace], out: [f32], nodes: [BoxNode]) -> PageMade {
+	let none = PageMade { nodes: 0, tall: 0 }
+	if p.faces<3||!complete(p, faces, MOST_PATCH_FACES) { return none }
+	let boxes: [FlatBox] = []
+	let first = faces[p.from].piece.n
+	var far = 0.0
+	var bent = 0.0
+	var wide = 0.0
+	for i in 0..p.faces {
+		let f = faces[p.from+i]
+		let c = f.piece
+		if !(c.tile.x>=0.000001&&c.tile.y>=0.000001&&c.tile.x<=1.0&&c.tile.y<=1.0)||_far_uv(c.uv)||_far_uv(c.c0)||_far_uv(c.c1)||_far_uv(c.c2)||
+			!_unit_normal(f.n0)||!_unit_normal(f.n1)||!_unit_normal(f.n2) { return none }
+		let o = _wide(c.origin)
+		far = max(far, sqrt(_dot(o, o)))
+		let d = WidePoint { x: f64(c.n.x)-f64(first.x), y: f64(c.n.y)-f64(first.y), z: f64(c.n.z)-f64(first.z) }
+		bent = max(bent, sqrt(_dot(d, d)))
+		wide = max(wide, max(max(_far_metres(c.c0, c.uv, c.tile), _far_metres(c.c1, c.uv, c.tile)), _far_metres(c.c2, c.uv, c.tile)))
+		let made = grown_box(BoxAsk {
+			origin: o, u: _wide(c.u), v: _wide(c.v), n: _wide(c.n)
+			ax: _metres(c.c0.x, c.uv.x, c.tile.x), ay: _metres(c.c0.y, c.uv.y, c.tile.y), bx: _metres(c.c1.x, c.uv.x, c.tile.x), by: _metres(c.c1.y, c.uv.y, c.tile.y)
+			cx: _metres(c.c2.x, c.uv.x, c.tile.x), cy: _metres(c.c2.y, c.uv.y, c.tile.y)
+		})
+		if !made.good { return none }
+		push(boxes, made.box)
+	}
+	let count = tree(boxes, p.faces, nodes)
+	if count==0 { return none }
+	_put(out, 0, vec3(f32(p.faces), f32(count), f32(far)+0.000001), f32(wide)+0.000001)
+	_put(out, 4, first, f32(bent)+0.00001)
+	for i in 0..p.faces { put_face(out, 4*(_HEAD+_FACE*i), faces[p.from+i]) }
+	for i in 0..count {
+		let at = 4*(_HEAD+_FACE*p.faces+2*i)
+		_put(out, at, nodes[i].box.low, f32(nodes[i].skip))
+		_put(out, at+4, nodes[i].box.high, f32(nodes[i].face))
+	}
+	return PageMade { nodes: count, tall: (_HEAD+_FACE*p.faces+2*count+WIDE-1)/WIDE }
+}
+
+// The 40 numbers of a triangle for the shaders.
+fn put_face(out: [f32], at: int, f: ReliefFace) {
+	let c = f.piece
+	put_plane(out, at, c)
+	_put(out, at+16, vec3(c.tile.x, c.tile.y, 0.0), 0.0)
+	_put2(out, at+20, c.c0, c.c1)
+	_put2(out, at+24, c.c2, vec2(0.0))
+	put_normals(out, at+28, f)
+}
+
+// Origin, u, v and n; w holds 1, the place of the origin in the picture and 0.
+fn put_plane(out: [f32], at: int, c: ReliefPiece) {
+	_put(out, at, c.origin, 1.0)
+	_put(out, at+4, c.u, c.uv.x)
+	_put(out, at+8, c.v, c.uv.y)
+	_put(out, at+12, c.n, 0.0)
+}
+
+fn put_normals(out: [f32], at: int, f: ReliefFace) {
+	_put(out, at, f.n0, 0.0)
+	_put(out, at+4, f.n1, 0.0)
+	_put(out, at+8, f.n2, 0.0)
+}
+
+fn _sample(x, y, z, u, v: f32) -> model_draft.DraftVertex {
+	return model_draft.DraftVertex { x, y, z, nx: 0.0, ny: 0.0, nz: 1.0, u, v, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: -1, joints: 0, weights: 0 }
+}
+
+test "two triangles make a piece, and a patch" {
+	let v = [_sample(0.0, 0.0, 0.0, 0.0, 0.0), _sample(0.1, 0.0, 0.0, 1.0, 0.0), _sample(0.1, 0.1, 0.0, 1.0, 1.0), _sample(0.0, 0.1, 0.0, 0.0, 1.0)]
+	let a = PieceAsk { mesh: 2, primitive: 1, first: 0, count: 6, first_vertex: 0, vertices: 4, still: true }
+	let p = piece_of(a, v, [0, 1, 2, 0, 2, 3])
+	assert p.count==6&&p.mesh==2&&abs(p.tile.x-0.1)<0.000001&&p.n.z==1.0&&p.c5.y==1.0
+	assert piece_of(a, v, [0, 1, 2, 0, 1, 2]).count==0
+	let faces: [ReliefFace] = array(2, ReliefFace { piece: no_piece(), n0: vec3(0.0), n1: vec3(0.0), n2: vec3(0.0), a: 0, b: 0, c: 0 })
+	assert faces_of(a, v, [0, 1, 2, 0, 2, 3], 16, faces, 0)&&faces[1].c==3
+	let sorted: [SourceFace] = array(2, SourceFace { a: 0, b: 0, c: 0, face: 0 })
+	let found = [0, 0]
+	let all: [u32] = [0, 1, 2, 0, 2, 3]
+	let asked: [u32] = [3, 0, 2, 1, 2, 0]
+	let turned: [u32] = [3, 2, 0]
+	assert sort_faces(all, sorted)&&find_faces(sorted, asked, found)==2&&found[0]==1&&found[1]==0
+	assert find_faces(sorted, turned, found)==0
+}
+
+test "every box is in the tree" {
+	let boxes: [FlatBox] = []
+	for i in 0..9 { push(boxes, FlatBox { low: vec3(f32(i*4%9)*0.1, 0.0, 0.0), high: vec3(f32(i*4%9)*0.1+0.05, 0.1, 0.0) }) }
+	let nodes: [BoxNode] = array(MOST_NODES, BoxNode { box: boxes[0], skip: 0, face: 0 })
+	assert tree(boxes, 9, nodes)==17&&nodes[0].skip==17&&nodes[0].face==0
+	var seen = 0
+	for i in 0..17 { if nodes[i].face!=0 { seen += 1<<(nodes[i].face-1) } }
+	assert seen==511&&nodes[0].box.high.x==boxes[2].high.x
+	assert may_hit(boxes[0], 0.02, 0.05, 1.0, 0.0, 0.0, 1.0, 0.0)&&!may_hit(boxes[0], 0.2, 0.05, 1.0, 0.0, 0.0, 1.0, 0.0)
+}

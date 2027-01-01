@@ -6,7 +6,7 @@ Modelle / Musik / Sounds des Nutzers, eine Karte mit hartem Tutorial, weiche Hin
 Meta-Spiel (Menüs, Upgrades, Shop, Tagesbelohnung, Profil, Einstellungen, Ergebnis), Käufe und Werbung auf Wunsch, Sprachen,
 Branding und eine Prüfung mit Bots. Alles, was er schreibt, sind gewöhnliche Spieldaten, die sich danach bearbeiten lassen.
 
-Code: `apps/editor/core/GameWizard*.cpp` (ohne UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code: `apps/editor/fledge/wizard_*.fdg` (ohne UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (die Hub-Seite). Laufzeit-Kit, das in jedes Spiel kopiert wird: `tools/wizard/kit/` (Lua + RmlUi, siehe dessen README).
 
 ## Antworten (`WizardSpec`, alles optional)
@@ -46,7 +46,7 @@ Antworten + Seed = gleiches Spiel.
   Panel und Pfeil zeichnet das View-Skript, die Ressourcen des Schritts werden aufgefüllt, damit man nicht steckenbleibt.
   Nicht für Straßenwirtschaften im Stil von Knights and Merchants (dort die allgemeine Form).
 - **Weiches Tutorial**: einmalige Hinweise (Kamera, untätige Arbeiter, zu wenig Ressourcen, Versorgungslimit, Armee,
-  Garnisonen, Angriff) aus `scripts/wizard/hints_config.lua`; gesehene Hinweise werden im Profil gespeichert, die
+  Garnisonen, Angriff) aus `scripts/wizard/hints.json`; gesehene Hinweise werden im Profil gespeichert, die
   Einstellungen schalten sie ab.
 - **Level**: `maps/wiz_level_N.json` = die Basiskarte + `generate` (das Preset der Vorlage, ein Seed pro Level, die
   Basiskarte als Vorlage); Schwierigkeit 0..2 nach der Kurve, jedes N-te Level ein Boss; Belohnungen, Erstsieg-Belohnungen und

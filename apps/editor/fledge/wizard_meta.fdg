@@ -1,0 +1,489 @@
+// The game around the matches that the game wizard writes: levels (generated maps of rising difficulty, every N-th a boss), what
+// the menus read (ui/wizard.json, profile, shop, screens), purchases and ads, the names an AI gave, languages, the report.
+
+use game_data as data
+use wizard_kit as kit
+use math
+
+// An amount of one or two currencies. One without a name, or 0 of it, is left out.
+fn _gift(a: str, x: long, b: str, y: long) -> data.Node {
+	let out = data.new_object()
+	if a!=""&&x!=0 { data.put(out, a, kit.count(x)) }
+	if b!=""&&y!=0 { data.put(out, b, kit.count(y)) }
+	return out
+}
+
+// The currency of rewards.
+fn _soft(g: kit.Game) -> str {
+	return len(g.currencies)>0 ? g.currencies[0] : "gold"
+}
+
+// That of the shop, or an empty text.
+fn _hard(g: kit.Game) -> str {
+	return len(g.currencies)>1 ? g.currencies[1] : ""
+}
+
+fn _is_boss(g: kit.Game, level: int) -> bool {
+	let every = kit.number(g, "bossEvery")
+	return every>0&&level%every==0
+}
+
+fn _difficulty(g: kit.Game, level: int) -> int {
+	if _is_boss(g, level) { return 2 }
+	let curve = kit.word(g, "difficultyCurve")
+	let first = curve=="easy" ? 3 : curve=="hard" ? 1 : 2
+	let second = curve=="easy" ? 7 : curve=="hard" ? 3 : 5
+	return level<=first ? 0 : level<=second ? 1 : 2
+}
+
+// The size of the levels when it is not that of the template's map.
+fn _size(g: kit.Game) -> data.Node {
+	let out = data.new_list()
+	let wanted = kit.word(g, "mapSize")
+	if wanted=="auto"||wanted=="medium" { return out }
+	for x in kit.items(g.map, "size") {
+		if len(out.items)==2 { break }
+		push(out.items, kit.count(math.clamp(kit.whole(x, 64)*(wanted=="small" ? 75 : 140)/100, 16, 1024)))
+	}
+	return out
+}
+
+fn levels(g: kit.Game) -> ! {
+	let maps = data.new_list()
+	let all = data.new_list()
+	let plan = data.member(g.given, "plan")
+	var preset = data.text_in(plan, "levelPreset", "")
+	if contains(preset, " ") { preset = "" } // "copies of the base map"
+	let given_seed = kit.whole_in(g.spec, "seed", 0)&0xFFFFFFFF
+	let seed = given_seed!=0 ? given_seed : kit.hash(kit.word(g, "title")+"|"+kit.word(g, "idea"))
+	let size = _size(g)
+	let players = max(2, len(data.member(g.map, "players").items))
+	let s = _soft(g)
+	let h = _hard(g)
+	// The levels go first: the editor opens the first map, where Play is an ordinary match with bots. Then the tutorial, which
+	// the menu starts by its place, then the maps of the template.
+	for i in 1..kit.number(g, "levels")+1 {
+		let boss = _is_boss(g, i)
+		let map = kit.pair("name", data.text_of(kit.ours(g, "Уровень ", "Level ")+str(i)))
+		if preset!="" {
+			let made = kit.doc("{'preset':'$0','seed':'$1','players':'$2','template':'$3'}", [
+				data.text_of(preset), kit.count(((seed+long(i)*7919)&0xFFFFFFFF)%1000000), kit.count(players),
+				data.text_of(data.text_in(g.given, "mapFile", ""))
+			])?
+			if len(size.items)>0 { data.put(made, "params", kit.pair("size", size)) }
+			data.put(map, "generate", made)
+		}
+		let file = $"maps/wiz_level_{i}.json"
+		data.put(g.maps, file, map)
+		let ru = (boss ? "Босс: " : "")+$"Уровень {i}"
+		let en = (boss ? "Boss: " : "")+$"Level {i}"
+		push(maps.items, kit.doc("{'file':'$0','title':'$1'}", [data.text_of(file), data.text_of(kit.ours(g, ru, en))])?)
+		kit.say(g, $"map.wiz_level_{i}.title", ru, en)
+		push(all.items, kit.doc("{'map':'$0','difficulty':'$1','boss':'$2','reward':'$3','firstReward':'$4','stars':['$5','$6']}", [
+			kit.count(len(maps.items)), kit.count(_difficulty(g, i)), kit.truth(boss),
+			_gift(s, 40+20*i, boss ? h : "", boss ? 3 : 0), _gift(s, 80+40*i, h, boss ? 10 : i%2), kit.count(240+30*i),
+			kit.count(480+60*i)
+			])?)
+	}
+	if kit.whole_in(g.given, "tutorialMap", 0)>0 {
+		push(maps.items, kit.doc("{'file':'maps/wiz_tutorial.json','title':'$0'}", [data.text_of(kit.ours(g, "Обучение", "Tutorial"))])?)
+		data.put(g.answer, "tutorialMap", kit.count(len(maps.items)))
+		kit.say(g, "map.wiz_tutorial.title", "Обучение", "Tutorial")
+	}
+	if kit.chosen(g, "keepTemplateMaps")||kit.number(g, "levels")==0 {
+		for x in kit.items(g.manifest, "maps") { push(maps.items, x) }
+	}
+	kit.set_manifest(g, "maps", maps)
+	data.put(g.answer, "levels", all)
+	let every = kit.number(g, "bossEvery")
+	let how = preset=="" ? " (копии карты шаблона)" : $" (генератор «{preset}»)"
+	kit.did(g, $"уровни: {kit.number(g, "levels")}{how}"+(every==0 ? "" : $", босс каждый {every}-й"))
+}
+
+fn _profile(g: kit.Game) -> ! {
+	let old = data.member(g.given, "profile")
+	let out = old.kind==data.OBJECT ? old : data.new_object()
+	let ready = kit.whole_in(g.given, "tutorialMap", 0)==0
+	let first = kit.doc("{'name':'','level':1,'xp':0}", [])?
+	for i in 0..len(g.currencies) {
+		if !data.has_name(first, g.currencies[i]) { data.put(first, g.currencies[i], kit.count(i==0 ? 100 : 5)) }
+	}
+	let rest = kit.doc("{'stats':{'matches':0,'wins':0},'tutorial':{'done':'$0'},'settings':{'hints':'$1'},'upgrades':{},'stars':{},'difficulty':1}",
+		[kit.truth(ready), kit.truth(kit.chosen(g, "hints"))])?
+	for part in [first, rest] {
+		for i in 0..len(part.names) {
+			if !data.has_name(out, part.names[i]) { data.put(out, part.names[i], part.items[i]) }
+		}
+	}
+	data.put(g.files, "ui/profile.json", out)
+}
+
+struct _Upgrades { g: kit.Game, shown, felt: data.Node }
+
+// `what` is that which a match feels, for scripts/wizard/meta_bonus.lua.
+fn _upgrade(all: _Upgrades, id, ru, en, more_ru, more_en: str, cost: int, what: data.Node) -> ! {
+	push(all.shown.items, kit.doc("{'id':'$0','name':'$1','description':'$2','cost':'$3','growth':'$4','max':5}", [
+		data.text_of(id), data.text_of("@wiz.up."+id), data.text_of($"@wiz.up.{id}.d"), _gift(_soft(all.g), cost, "", 0),
+		kit.count(cost*3/4)
+		])?)
+	kit.say(all.g, "wiz.up."+id, ru, en)
+	kit.say(all.g, $"wiz.up.{id}.d", more_ru, more_en)
+	data.put(what, "id", data.text_of(id))
+	push(all.felt.items, what)
+}
+
+fn _upgrades(g: kit.Game) -> data.Node! {
+	let all = _Upgrades { g: g, shown: data.new_list(), felt: data.new_list() }
+	if !kit.chosen(g, "upgrades") { return all.shown }
+	_upgrade(all, "hp", "Крепость", "Toughness", "+10% здоровья всем вашим войскам и зданиям за уровень",
+		"+10% health for all your units and buildings per level", 100, kit.doc("{'stat':'maxHp','percent':10}", [])?)?
+	if len(filter(g.types, t => t.can.combat))>0 {
+		_upgrade(all, "dmg", "Сила", "Strength", "+8% урона за уровень", "+8% damage per level", 120,
+			kit.doc("{'stat':'damage','percent':8}", [])?)?
+	}
+	if len(filter(g.types, t => t.can.mobile))>0 {
+		_upgrade(all, "speed", "Марш", "March", "+5% скорости войск за уровень", "+5% unit speed per level", 90,
+			kit.doc("{'stat':'speed','percent':5}", [])?)?
+	}
+	let resources = kit.names(g.rules, "resources")
+	if len(resources)>0 {
+		_upgrade(all, "start", "Запасы", "Supplies", "+50 к стартовому ресурсу за уровень", "+50 starting resource per level", 80,
+			kit.doc("{'resource':'$0','amount':50}", [data.text_of(resources[0])])?)?
+	}
+	let config = kit.doc("{'player':1,'upgrades':'$0'}", [all.felt])?
+	let head = "-- Meta upgrades in the match (game wizard; the menu's ui/wizard.json \"upgrades\" share the ids). Runtime: scripts/wizard/meta_bonus.lua"
+	data.put(g.files, "scripts/wizard/meta_config.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
+	let script = "scripts/wizard/meta_bonus.lua"
+	if !contains(kit.texts_in(g.rules, "scripts"), script) { kit.set_rule(g, "scripts", kit.longer(g.rules, "scripts", script)) }
+	return all.shown
+}
+
+fn _daily(g: kit.Game) -> data.Node! {
+	let rewards = data.new_list()
+	let amounts = [50, 75, 100, 125, 150, 200, 300]
+	for i in 0..7 { push(rewards.items, _gift(_soft(g), amounts[i], i==2||i==6 ? _hard(g) : "", i==6 ? 5 : 1)) }
+	return kit.doc("{'enabled':true,'rewards':'$0'}", [rewards])?
+}
+
+// Adds a thing of the shop and gives it back.
+fn _thing(g: kit.Game, to: data.Node, id, ru, en: str, price, give: data.Node) -> data.Node! {
+	let out = kit.doc("{'id':'$0','name':'$1'}", [data.text_of(id), data.text_of("@wiz.shop."+id)])?
+	if len(price.items)>0 { data.put(out, "price", price) }
+	data.put(out, "give", give)
+	push(to.items, out)
+	kit.say(g, "wiz.shop."+id, ru, en)
+	return out
+}
+
+fn _shop(g: kit.Game) -> ! {
+	let s = _soft(g)
+	let h = _hard(g)
+	let free = data.new_object()
+	let things = data.new_list()
+	let products = data.new_list()
+	let rewarded = data.new_list()
+	if h!="" {
+		_thing(g, things, "soft_small", "Мешок ресурсов", "A bag of riches", _gift(h, 10, "", 0), _gift(s, 500, "", 0))?
+		_thing(g, things, "soft_big", "Сундук ресурсов", "A chest of riches", _gift(h, 25, "", 0), _gift(s, 1500, "", 0))?
+	}
+	if kit.chosen(g, "purchases")&&h!="" {
+		_thing(g, products, "hard_small", "Горсть", "A handful", free, _gift(h, 50, "", 0))?
+		_thing(g, products, "hard_big", "Гора", "A mountain", free, _gift(h, 300, "", 0))?
+		if kit.chosen(g, "ads") {
+			let x = _thing(g, products, "no_ads", "Без рекламы", "No ads", free, kit.pair("no_ads", kit.truth(true)))?
+			data.put(x, "once", kit.truth(true))
+		}
+	}
+	if kit.chosen(g, "ads") {
+		let x = _thing(g, rewarded, "free_soft", "Бесплатно за рекламу", "Free for an ad", free, _gift(s, 100, "", 0))?
+		data.put(x, "cooldown", kit.count(600))
+	}
+	let out = kit.pair("items", things)
+	if len(products.items)>0 { data.put(out, "products", products) }
+	if len(rewarded.items)>0 { data.put(out, "rewarded", rewarded) }
+	data.put(g.files, "ui/shop.json", out)
+}
+
+fn _currency_names(g: kit.Game) {
+	for id in g.currencies {
+		match id {
+			"gold" => kit.say(g, "currency.gold", "Золото", "Gold")
+			"gems" => kit.say(g, "currency.gems", "Кристаллы", "Gems")
+			"coins" => kit.say(g, "currency.coins", "Монеты", "Coins")
+			"stars" => kit.say(g, "currency.stars", "Звёзды", "Stars")
+			_ => {
+				let name = id!=""&&id[0]>='a'&&id[0]<='z' ? chr(int(id[0])-32)+id[1..] : id
+				kit.say(g, "currency."+id, name, name)
+			}
+		}
+	}
+}
+
+// The first sentence of the idea.
+fn _tagline(g: kit.Game) {
+	let idea = data.text_in(g.given, "idea", "")
+	var n = 0
+	while n<len(idea)&&idea[n]!='.'&&idea[n]!='!'&&idea[n]!='\n' { n++ }
+	if kit.word(g, "idea")!=""&&n>3&&n<90 { kit.say(g, "wiz.tagline", idea[..n], idea[..n]) }
+}
+
+fn meta(g: kit.Game) -> ! {
+	let s = _soft(g)
+	_profile(g)?
+	let config = data.new_object() // engine/ui/fledge/wizard.fdg reads it
+	let currencies = data.new_list()
+	for id in g.currencies { push(currencies.items, kit.pair("id", data.text_of(id))) }
+	data.put(config, "currencies", currencies)
+	let tutorial = kit.whole_in(g.given, "tutorialMap", 0)
+	if tutorial>0 {
+		data.put(config, "tutorial", kit.doc("{'map':'$0','forced':'$1','reward':'$2'}", [
+			kit.count(tutorial), kit.truth(kit.chosen(g, "tutorialForced")), _gift(s, 150, _hard(g), 5)
+			])?)
+	}
+	data.put(config, "levels", data.member(g.given, "levels"))
+	data.put(config, "winReward", _gift(s, 50, "", 0))
+	data.put(config, "lossReward", _gift(s, 15, "", 0))
+	data.put(config, "xpWin", kit.count(50))
+	data.put(config, "xpLoss", kit.count(15))
+	data.put(config, "xpPerLevel", data.member(g.spec, "xpPerLevel"))
+	data.put(config, "hints", kit.truth(kit.chosen(g, "hints")))
+	data.put(config, "shop", kit.truth(kit.chosen(g, "shop")))
+	data.put(config, "upgrades", _upgrades(g)?)
+	if kit.chosen(g, "daily") { data.put(config, "daily", _daily(g)?) }
+	let ads = kit.chosen(g, "ads")
+	data.put(config, "ads", kit.doc("{'interstitialEvery':'$0','rewardedDouble':'$1'}", [
+		kit.count(ads ? kit.number(g, "interstitialEvery") : 0), kit.truth(ads)
+		])?)
+	data.put(g.files, "ui/wizard.json", config)
+	_shop(g)?
+	data.put(g.files, "ui/screens.json", kit.doc("{'start':'home','afterMatch':'result','screens':{'daily':{'popup':true},'dialog':{'popup':true}}}", [])?)
+	_currency_names(g)
+	_tagline(g)
+	kit.did(g, "мета: главное меню, уровни, "+(kit.chosen(g, "upgrades") ? "улучшения, " : "")+(kit.chosen(g, "shop") ? "магазин, " : "")+(kit.chosen(g, "daily") ? "награда дня, " : "")+"профиль, настройки, итоги матча")
+}
+
+// ---- purchases and ads
+
+fn _stores(g: kit.Game) -> [str] {
+	let chosen = kit.texts_in(g.spec, "stores")
+	if len(chosen)>0 { return chosen }
+	let platforms = kit.texts_in(g.spec, "platforms")
+	let out: [str] = []
+	if contains(platforms, "android") { push(out, "googleplay") }
+	if contains(platforms, "ios") { push(out, "appstore") }
+	if contains(platforms, "web") { push(out, "yandex-games") }
+	return out
+}
+
+fn _purchases(g: kit.Game, plugins: data.Node) -> ! {
+	let stores = _stores(g)
+	let by_platform = data.new_object()
+	let known = {"android": ["googleplay", "rustore"], "ios": ["appstore"], "web": ["yandex-games"], "desktop": ["steam"]}
+	for platform in ["android", "ios", "web", "desktop"] {
+		let own = filter(known[platform], id => contains(stores, id))
+		if len(own)>0 { data.put(by_platform, platform, kit.list(own)) }
+	}
+	if !data.has_name(by_platform, "desktop") { data.put(by_platform, "desktop", kit.list(["mock-store"])) }
+	for id in stores {
+		if !data.has_name(plugins, id) { data.put(plugins, id, data.new_object()) }
+	}
+	data.put(plugins, "mock-store", data.new_object())
+	let products = kit.doc("[{'id':'hard_small','type':'consumable'},{'id':'hard_big','type':'consumable'}]", [])?
+	if kit.chosen(g, "ads") { push(products.items, kit.doc("{'id':'no_ads','type':'nonConsumable'}", [])?) }
+	kit.set_manifest(g, "store", kit.doc("{'providers':'$0','products':'$1'}", [by_platform, products])?)
+	if contains(stores, "rustore") { kit.warn(g, "RuStore: впишите consoleAppId в game.json plugins.rustore") }
+	if contains(stores, "steam") { kit.warn(g, "Steam: впишите appId и items в game.json plugins.steam") }
+}
+
+fn _ads(g: kit.Game, plugins: data.Node) -> ! {
+	let platforms = kit.texts_in(g.spec, "platforms")
+	let by_platform = data.new_object()
+	if contains(platforms, "android") { data.put(by_platform, "android", kit.list(["yandex-ads"])) }
+	if contains(platforms, "ios") { data.put(by_platform, "ios", kit.list(["yandex-ads"])) }
+	if contains(platforms, "web") {
+		data.put(by_platform, "web", kit.list(["yandex-games"]))
+		data.put(plugins, "yandex-games", data.new_object())
+	}
+	data.put(by_platform, "desktop", kit.list(["mock-ads"]))
+	// the demo blocks of Yandex work in test builds
+	data.put(plugins, "yandex-ads",
+		kit.doc("{'interstitial':'demo-interstitial-yandex','rewarded':'demo-rewarded-yandex','banner':'demo-banner-yandex'}", [])?)
+	data.put(plugins, "mock-ads", data.new_object())
+	kit.set_manifest(g, "ads", kit.pair("providers", by_platform))
+	kit.warn(g, "реклама: стоят тестовые блоки Яндекса (demo-*) — замените на свои в game.json plugins.yandex-ads")
+}
+
+fn money(g: kit.Game) -> ! {
+	let ads = kit.chosen(g, "ads")
+	let purchases = kit.chosen(g, "purchases")
+	if !ads&&!purchases {
+		kit.did(g, "монетизация: нет")
+		return
+	}
+	let old = data.member(g.manifest, "plugins")
+	let plugins = old.kind==data.OBJECT ? old : data.new_object()
+	if purchases { _purchases(g, plugins)? }
+	if ads { _ads(g, plugins)? }
+	kit.set_manifest(g, "plugins", plugins)
+	kit.did(g, "монетизация: "+(purchases ? "покупки " : "")+(ads ? "реклама" : ""))
+}
+
+// ---- texts
+
+// Takes the texts that an AI wrote, for each language or one for the main language; 1 when there was one.
+fn _take(g: kit.Game, key: str, by: data.Node) -> int {
+	let texts = by.kind==data.TEXT ? kit.pair(g.lang, by) : by
+	var some = 0
+	for i in 0..len(texts.names) {
+		if texts.items[i].kind!=data.TEXT||texts.items[i].text=="" { continue }
+		if !has(g.texts, key) { g.texts[key] = {} }
+		g.texts[key][texts.names[i]] = texts.items[i].text
+		some = 1
+	}
+	return some
+}
+
+// Names of units and resources, before the tutorial, which has them in its texts.
+fn ai_names(g: kit.Game) {
+	let ai = data.member(g.spec, "ai")
+	if len(ai.names)==0 { return }
+	let for_other = data.text_in(ai, "template", "")
+	let template = data.text_in(g.given, "template", "")
+	if for_other!=""&&for_other!=template {
+		kit.warn(g, $"ИИ писал тексты для шаблона «{for_other}», а выбран «{template}»: имена юнитов пропущены")
+		return
+	}
+	var n = 0
+	let types = data.member(ai, "types")
+	for i in 0..len(types.names) {
+		if kit.type_at(g, types.names[i])>=0 { n += _take(g, "type."+types.names[i], types.items[i]) }
+	}
+	let resources = data.member(ai, "resources")
+	for i in 0..len(resources.names) {
+		if data.has_name(data.member(g.rules, "resources"), resources.names[i]) {
+			n += _take(g, "resource."+resources.names[i], resources.items[i])
+		}
+	}
+	if n>0 { kit.did(g, $"ИИ: {n} имён юнитов, зданий и ресурсов под идею") }
+}
+
+fn _level_name(g: kit.Game, level: int, by, maps: data.Node) -> int {
+	let key = $"map.wiz_level_{level}.title"
+	var n = 0
+	for i in 0..len(by.names) {
+		let lang = by.names[i]
+		if by.items[i].kind!=data.TEXT||by.items[i].text=="" { continue }
+		if !has(g.texts, key) { g.texts[key] = {} }
+		g.texts[key][lang] = (!_is_boss(g, level) ? "" : lang=="ru" ? "Босс: " : "Boss: ")+by.items[i].text
+		n++
+	}
+	if has(g.texts, key)&&has(g.texts[key], g.lang) {
+		for x in maps.items {
+			if data.text_in(x, "file", "")==$"maps/wiz_level_{level}.json" { data.put(x, "title", data.text_of(g.texts[key][g.lang])) }
+		}
+	}
+	return n
+}
+
+fn ai_texts(g: kit.Game) {
+	let ai = data.member(g.spec, "ai")
+	if len(ai.names)==0 { return }
+	var n = _take(g, "wiz.tagline", data.member(ai, "tagline"))
+	let currencies = data.member(ai, "currencies")
+	for i in 0..len(currencies.names) { n += _take(g, "currency."+currencies.names[i], currencies.items[i]) }
+	let upgrades = data.member(ai, "upgrades")
+	for i in 0..len(upgrades.names) {
+		if has(g.texts, "wiz.up."+upgrades.names[i]) { n += _take(g, "wiz.up."+upgrades.names[i], upgrades.items[i]) }
+	}
+	let intro = data.member(ai, "intro")
+	if has(g.texts, "wiz.tut.intro") {
+		for i in 0..len(intro.names) { // with the hint about the button
+			let lang = intro.names[i]
+			if intro.items[i].kind!=data.TEXT||intro.items[i].text=="" { continue }
+			g.texts["wiz.tut.intro"][lang] = intro.items[i].text+(lang=="ru" ? " Нажмите «Далее»." : " Press Next.")
+			n++
+		}
+	}
+	let maps = data.member(g.manifest, "maps")
+	let names = kit.items(ai, "levels")
+	for i in 0..min(len(names), kit.number(g, "levels")) { n += _level_name(g, i+1, names[i], maps) }
+	kit.set_manifest(g, "maps", maps)
+	if n>0 { kit.did(g, $"ИИ: {n} текстов игры (слоган, приветствие, валюты, улучшения, уровни)") }
+}
+
+fn _over(to, from: data.Node) {
+	for i in 0..len(from.names) { data.put(to, from.names[i], from.items[i]) }
+}
+
+// The files of texts: those of the template, over them the texts of the wizard's kit and of this game.
+fn languages(g: kit.Game) {
+	let all = kit.texts_in(g.spec, "languages")
+	let old = data.member(g.given, "langs")
+	let own = data.member(g.given, "kitLangs")
+	let ids = keys(g.texts)
+	sort(ids)
+	for lang in all {
+		let file = $"lang/{lang}.json"
+		let out = data.new_object()
+		let known = data.member(old, lang)
+		if known.kind==data.OBJECT {
+			_over(out, known)
+		} else { // a new language starts from English
+			_over(out, data.has_name(g.files, "lang/en.json") ? data.member(g.files, "lang/en.json") : data.member(old, "en"))
+			data.put(out, "@language", data.text_of(lang))
+		}
+		_over(out, data.member(own, lang).kind==data.OBJECT ? data.member(own, lang) : data.member(own, "en"))
+		for key in ids {
+			let by = g.texts[key]
+			let from = has(by, lang) ? lang : "en"
+			if has(by, from) { data.put(out, key, data.text_of(by[from])) }
+		}
+		data.put(out, "game.name", data.text_of(kit.word(g, "title")))
+		data.put(g.files, file, out)
+	}
+	kit.set_manifest(g, "name", data.text_of(kit.word(g, "title")))
+	kit.did(g, "языки: "+join(all, ", "))
+}
+
+// ---- the report
+
+fn report(g: kit.Game) {
+	let plan = data.member(g.given, "plan")
+	let template = data.text_in(g.given, "template", "")
+	let title = kit.word(g, "title")
+	let warning = data.text_in(plan, "warning", "")
+	let idea = kit.word(g, "idea")
+	let out = [
+		$"# {title}\n\nСделано мастером «Сделать игру» (Nemi). Шаблон: **{data.text_in(plan, "templateName", "")}** (`{template}`) — {data.text_in(plan, "reason", "")}.\n\n"
+	]
+	if warning!="" { push(out, $"> {warning}\n\n") }
+	push(out, "## Что сделано\n\n")
+	for s in kit.texts_in(g.given, "did") { push(out, $"- {s}\n") }
+	let content = kit.items(g.given, "assigned")
+	if len(content)>0 { push(out, "\n## Контент\n\n| Файл | Куда | Почему |\n|---|---|---|\n") }
+	for x in content { push(out, $"| {data.text_in(x, "file", "")} | {data.text_in(x, "to", "")} | {data.text_in(x, "why", "")} |\n") }
+	let warnings = kit.texts_in(g.given, "warned")
+	if len(warnings)>0 { push(out, "\n## Проверьте\n\n") }
+	for s in warnings { push(out, $"- {s}\n") }
+	push(out, @"
+## Где что лежит
+
+- Обучение: `maps/wiz_tutorial.json`, шаги `scripts/wizard/tutorial_steps.lua`, тексты `lang/*.json` (`wiz.tut.*`).
+- Подсказки в бою: `scripts/wizard/hints.json` (`wiz.hint.*`).
+- Уровни: `maps/wiz_level_*.json` (генератор карт, `generate`), награды и звёзды — `ui/wizard.json` → `levels`.
+- Мета: `ui/wizard.json` (валюты, награды, улучшения, награда дня, реклама), `ui/shop.json`, `ui/profile.json`, экраны `ui/screens/`.
+- Улучшения в матче: `scripts/wizard/meta_config.lua` + `scripts/wizard/meta_bonus.lua`.
+- Покупки и реклама: `game.json` → `plugins`, `store`, `ads` (docs/plugins.md).
+
+## Дальше
+
+1. Нажмите «Играть» в окне Game — начнётся обучение, потом уровни.
+2. Замените модели и звуки, которые мастер не смог назначить (таблица выше), в Инспекторе.
+3. Подключите агента (окно Agent) и дайте ему задачу, например:
+
+")
+	push(out, $"> Это игра «{title}», сделанная мастером из шаблона {template}. Прочитай WIZARD.md и docs/game-wizard.md. Идея игры: ")
+	push(out, idea=="" ? "(не задана)" : kit.start_of(idea, 400))
+	push(out, ". Доведи механики и баланс до идеи, проверь обучение (match_run на maps/wiz_tutorial.json) и экраны (ui_preview).\n")
+	data.put(g.files, "WIZARD.md", data.text_of(join(out, "")))
+}

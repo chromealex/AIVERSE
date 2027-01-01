@@ -1,0 +1,192 @@
+// Plants and the ground they stand in (engine/world/TerraWeaveVegetationSoil.h): how age, light, water and food show, how roots hold when the
+// ground goes away under them, and grass, which is counted for whole patches. Whole numbers only: 1000 is all of a share.
+//
+// GPU-TWIN: exempt. One plant at a time, when the ground under it or its care changes.
+use trees
+
+value struct PlantId {
+	key: u64
+	species: u32
+}
+
+// The order of fields is that of PlantEnvironment.
+value struct PlantCare {
+	age: u64 // ticks
+	ripe: u64 // age of full size; 0: grown from the start
+	life: u64 // 0: does not grow old
+	light, water, food: u32
+}
+
+value struct PlantLook {
+	size, leaves, vigour, ageing: u32
+}
+
+const LONGEST: u64 = 1000000000000 // ticks
+
+fn good_care(c: PlantCare) -> bool {
+	return c.light<=1000&&c.water<=1000&&c.food<=1000&&c.ripe<=LONGEST&&c.life<=LONGEST&&c.age<=LONGEST
+}
+
+// How a plant with good care looks. In the last quarter of its life it loses its leaves, not its size.
+fn look(c: PlantCare) -> PlantLook {
+	let grown = c.ripe==0 ? 1000 : int(min(u64(1000), c.age*1000/c.ripe))
+	let vigour = int(min(c.light, min(c.water, c.food)))
+	let old = c.life*3/4
+	let ageing = c.life==0||c.age<=old ? 0 : int(min(u64(1000), (c.age-old)*1000/max(u64(1), c.life/4)))
+	return PlantLook {
+		size: (250+750*grown/1000)*(500+500*vigour/1000)/1000
+		leaves: int(long(grown)*vigour*(1000-ageing)/1000000)
+		vigour
+		ageing
+	}
+}
+
+const TREE = 0
+const SHRUB = 1
+const GRASS = 2
+
+// The order of fields is that of RootProfile.
+value struct RootForm {
+	kind: int
+	radius, depth: int // cm
+	shows: int // roots are seen from this much lost ground on
+	falls: int // held by so much or less, the plant falls
+	parts: int // roots to draw
+}
+
+fn good_roots(r: RootForm) -> bool {
+	let within: fn(int, int) -> bool = (v, most) => v>=0&&v<=most
+	if !within(r.kind, GRASS)||!within(r.radius, 10000)||!within(r.depth, 10000)||!within(r.shows, 10000)||!within(r.falls, 1000)||!within(r.parts, 16) {
+		return false
+	}
+	return r.kind==GRASS ? r.radius==0&&r.depth==0&&r.parts==0 : r.radius>0&&r.depth>0&&r.parts>0
+}
+
+value struct RootHold {
+	lost: int // the most ground gone from under them, cm
+	holds: int
+	shown, falls: bool
+	x, z: int // where the ground is gone, thousandths
+}
+
+const NOWHERE = -2147483648 // the height where the ground is not known
+const FIELD: long = 1000000000 // cm from the middle of the world to its edge
+const _AROUND = 8
+
+// Direction k of eight, thousandths.
+fn east(k: int) -> int {
+	let q = k&7
+	return q==0 ? 1000 : q==4 ? -1000 : q==2||q==6 ? 0 : q==1||q==7 ? 707 : -707
+}
+
+fn south(k: int) -> int = east(k+6)
+
+// How roots hold that were planted at the height `planted`, by the ground at eight places around them.
+fn hold(x, z: long, planted: int, r: RootForm, ground: fn(long, long) -> int) -> RootHold {
+	let steady = RootHold { lost: 0, holds: 1000, shown: false, falls: false, x: 0, z: 0 }
+	if r.kind==GRASS { return steady }
+	var all: long = 0
+	var to_x: long = 0
+	var to_z: long = 0
+	var known = 0
+	var most = 0
+	for k in 0.._AROUND {
+		let px = x+long(r.radius)*east(k)/1000
+		let pz = z+long(r.radius)*south(k)/1000
+		if abs(px)>FIELD||abs(pz)>FIELD { continue }
+		let height = ground(px, pz)
+		if height==NOWHERE { continue }
+		let lost = int(min(max(long(planted)-height, 0), long(r.depth)))
+		most = max(most, lost)
+		all += lost
+		to_x += long(lost)*east(k)
+		to_z += long(lost)*south(k)
+		known += 1
+	}
+	// Too little is known to say that it falls.
+	if known<4 { return steady }
+	let holds = int(1000-all*1000/(long(r.depth)*known))
+	return RootHold {
+		lost: most, holds, shown: most>=r.shows&&most>0, falls: holds<=r.falls, x: all>0 ? int(to_x/all) : 0, z: all>0 ? int(to_z/all) : 0
+	}
+}
+
+// Where a plant falls when the ground went away evenly on all sides: one of the eight directions.
+fn falls_to(id: PlantId) -> int = int(trees.mix(id.key^u64(id.species)<<32)&7)
+
+value struct BareRoot {
+	x0, y0, z0, x1, y1, z1: int // cm from the plant
+	radius: u32
+}
+
+// The roots to draw where `lost` cm of ground are gone.
+fn bare(id: PlantId, r: RootForm, lost: int) -> [BareRoot] {
+	let deep = min(lost, r.depth)
+	return map(range(0, r.parts), i => _bare_root(id, r, deep, i))
+}
+
+fn _bare_root(id: PlantId, r: RootForm, deep, i: int) -> BareRoot {
+	let h = trees.mix(id.key^u64(id.species)<<32^u64(i)*u64(0x9e3779b97f4a7c15))
+	let x = int(h&0xffff)-32768
+	let z = int(h>>16&0xffff)-32768
+	let longest = max(1, max(abs(x), abs(z)))
+	let far = r.radius*(60+int((h>>32)%41))/100
+	return BareRoot {
+		x0: 0, y0: -deep/3, z0: 0, x1: int(long(x)*far/longest), y1: -deep, z1: int(long(z)*far/longest), radius: max(1, r.depth/20)
+	}
+}
+
+// Grass. A patch is a square of at most 64 m with up to 262144 blades, none of which is kept.
+value struct GrassArea {
+	x0, z0, x1, z1: long // cm
+	blades: u32
+	covered: u32
+}
+
+value struct GrassSpot {
+	x, z: long
+	age, light, size: u32
+}
+
+fn good_grass(g: GrassArea, c: PlantCare) -> bool {
+	return g.blades<=262144&&g.covered<=1000&&g.x0<g.x1&&g.z0<g.z1&&g.x0>=-FIELD&&g.z0>=-FIELD&&g.x1<=FIELD&&g.z1<=FIELD&&g.x1-g.x0<=6400&&g.z1-g.z0<=6400&&
+		good_care(c)
+}
+
+fn blades(g: GrassArea, c: PlantCare) -> int = int(u64(g.blades)*u64(g.covered)*u64(look(c).leaves)/1000000)
+
+fn all_good(areas: [GrassArea], cares: [PlantCare]) -> bool {
+	for i in 0..len(areas) { if !good_grass(areas[i], cares[i]) { return false } }
+	return true
+}
+
+fn blade(g: GrassArea, c: PlantCare, key, seed: u64, i: int) -> GrassSpot {
+	let h = trees.mix(seed^key^u64(i)*u64(0x9e3779b97f4a7c15))
+	return GrassSpot {
+		x: g.x0+long(h%u64(g.x1-g.x0))
+		z: g.z0+long((h>>21)%u64(g.z1-g.z0))
+		age: int((h>>40)%1001)
+		light: c.light
+		size: int(long(look(c).size)*(750+long((h>>20)%501))/1000)
+	}
+}
+
+test "a plant grows, starves and grows old" {
+	var c = PlantCare { age: 50, ripe: 100, life: 1000, light: 1000, water: 1000, food: 1000 }
+	assert look(c).size==625&&look(c).leaves==500
+	c.food = 0
+	assert look(c).leaves==0&&look(c).size==312
+	c.food = 1000
+	c.age = 875
+	assert look(c).ageing==500&&look(c).size==1000&&look(c).leaves==500
+}
+
+test "a tree at a cliff falls to its side" {
+	let r = RootForm { kind: TREE, radius: 180, depth: 120, shows: 10, falls: 500, parts: 6 }
+	let cliff: fn(long, long) -> int = (x, z) => x>=0 ? -500 : 0
+	let h = hold(0, 0, 0, r, cliff)
+	assert h.lost==120&&h.shown&&h.falls&&h.x>0&&h.z==0
+	let level: fn(long, long) -> int = (x, z) => 0
+	assert !hold(0, 0, 0, r, level).shown
+	assert len(bare(PlantId { key: 3, species: 1 }, r, 50))==6
+}

@@ -1,0 +1,152 @@
+use game/command
+use game/live_edits as edits
+use game/match_run as run
+use game/match_setup as setup
+use game/native
+use game/native_code as code
+use game/native_fields as wire
+use game/native_registry as reg
+use game/pairs
+use game/project_modules as mods
+use game_data as data
+
+const KEY = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const TWIN = "function tick(s) s.v.count = 300 end"
+
+fn _factory(x:reg.Context) -> native.Entry! {
+	let n = x.r.g.core.native
+	n.legacy_ticks[x.id] = true
+	let e = native.Entry {id:x.id,version:1,command:x.command,config:"{}",fields:{"count":1},
+		valid:(a,b)=>has(b,"count")&&len(b)==1}
+	let f = edits.Field {component:"Counter",name:"value",title:"Count",kind:edits.ValueKind.Whole}
+	reg.live_field(x,f,(entity,v)=>false,entity=>[e.fields["count"]])?
+	n.commands[x.id] = c=>_add(e.fields,c.param)
+	run.add(x.r,"native."+x.id,false,g=>_add(e.fields,1))
+	return e
+}
+fn _add(v:{str:long},n:long) { v["count"] += n }
+
+fn _match() -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""meter"",""command"":32768}]}"
+	let d = reg.Definition {id:"meter",version:1,create:_factory}
+	return setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,[d]))?.run
+}
+
+fn _swap(r:run.Run,key:str) -> run.EditResult =
+	run.apply_data(r,"code:meter",data.bytes_of("{\"code\":\""+key+"\"}"))
+
+fn _bad(v:code.Version,what:int) {
+	if what==0 { v.hooks = 1 }
+	if what==1 { v.fields[0].field.title = "Renamed" }
+	if what==2 { v.fields[0].field.kind = edits.ValueKind.Three }
+	if what==3 { pairs.the(v.access).stage = "other" }
+	if what==4 { pairs.the(v.access).structural = !pairs.the(v.access).structural }
+	if what==5 { v.fields = [] }
+	if what==6 { push(pairs.the(v.access).world_writes,"Unexpected") }
+	if what==7 { v.id = "other" }
+	if what==8 {
+		v.config = run.Owner {target:"native:meter",most:65536,save:()=>"{}",
+			fold:(before,payload)=>data.write(data.parse(payload)?),install:(state,live)=>false}
+	}
+}
+
+test "native code rejects incompatible declarations without touching the static registration" {
+	let r = _match()?
+	let before = run.checksum(r)
+	for i in 0..9 {
+		if let _ = code.offer(r,"meter",KEY,v=>_bad(v,i)) { assert false }
+		else why { assert contains(why,"changes tick access") }
+	}
+	if let _ = code.offer(r,"meter","ABC",v=>_bad(v,0)) { assert false }
+	else why { assert contains(why,"lowercase hex digits") }
+	assert _swap(r,KEY)==run.EditResult.Refused&&before==run.checksum(r)
+	assert r.g.core.native.live_fields[0].field.title=="Count"
+	assert run.step(r)&&r.g.core.native.entries[0].fields["count"]==2
+}
+
+fn _adopt(x:wire.Projection,accept:bool) -> bool {
+	x.fields["count"] += 5
+	x.arrays["extra"] = [42]
+	return accept
+}
+fn _new(v:code.Version,fields:{str:long},accept:bool) {
+	v.tick = g=>_add(fields,2)
+	v.command = c=>_add(fields,c.param*3)
+	v.fields[0].read = entity=>[long(99)]
+	v.adopt = x=>_adopt(x,accept)
+}
+fn _offer(r:run.Run) -> ! {
+	code.offer(r,"meter",KEY,v=>_new(v,r.g.core.native.entries[0].fields,true))?
+}
+
+test "native code adoption probes are isolated and a disk load does not migrate twice" {
+	let r = _match()?
+	let n = r.g.core.native
+	let f = n.entries[0].fields
+	let bad = join(array(64,"b"),"")
+	code.offer(r,"meter",bad,v=>_new(v,f,false))?
+	assert _swap(r,bad)==run.EditResult.Refused&&f["count"]==1&&len(n.legacy["meter"])==0
+	_offer(r)?
+	assert _swap(r,KEY)==run.EditResult.Ok&&f["count"]==6&&n.legacy["meter"]["extra"][0]==42
+	let c = command.new_command()
+	c.type_ = 32768
+	c.param = 2
+	native.command(n,c)
+	assert run.step(r)&&f["count"]==14
+	let e = r.g.unit.owner[0]
+	assert pairs.the(edits.value(r.g,e,"Counter","value"))[0]==99
+	let other = _match()?
+	_offer(other)?
+	assert run.read(other,run.write(r))==""&&run.checksum(other)==run.checksum(r)
+	assert run.step(other)&&other.g.core.native.entries[0].fields["count"]==16
+	assert _swap(r,"static")==run.EditResult.Ok
+	native.command(n,c)
+	assert pairs.the(edits.value(r.g,e,"Counter","value"))[0]==16
+}
+
+test "native code and live Lua are exclusive across record prefixes and restores" {
+	let r = _match()?
+	_offer(r)?
+	assert _swap(r,KEY)==run.EditResult.Ok
+	assert run.apply_data(r,"lua:meter",data.bytes_of(TWIN))==run.EditResult.Refused
+	assert run.apply_data(r,"lua:meter",data.bytes_of("static"))==run.EditResult.Ok
+	assert run.step(r)&&r.g.core.native.entries[0].fields["count"]==8
+	let other = _match()?
+	_offer(other)?
+	assert run.apply_data(other,"lua:meter",data.bytes_of(TWIN))==run.EditResult.Ok
+	let saved = run.write(r)
+	let original = run.checksum(other)
+	for c in other.executed { push(r.executed,c) }
+	assert run.read(other,run.write(r))=="invalid native configuration record"&&run.checksum(other)==original
+	assert run.read(other,saved)==""&&run.checksum(other)==run.checksum(r)
+	assert run.step(other)&&other.g.core.native.entries[0].fields["count"]==10
+}
+
+test "duplicate candidate rejection and revalidation precede any state adoption" {
+	let r = _match()?
+	let n = r.g.core.native
+	let why = "code version changes tick access, hooks, live edit fields or config reload support"
+	_offer(r)?
+	if let _ = code.offer(r,"meter",KEY,v=>_bad(v,1)) { assert false }
+	else error { assert error==why }
+	if let _ = _offer(r) { assert false }
+	else error { assert error=="code version already offered" }
+	assert run.check_data(r,"code:meter","{}")==@"payload: {""code"":""<sha256>|static""}"
+	let v = n.code["meter"].linked[KEY]
+	let adopt = v.adopt
+	let probes:{str:long} = {"count":0}
+	v.adopt = x=>_probe(probes)
+	v.fields[0].field.title = "Renamed"
+	assert run.check_data(r,"code:meter","{\"code\":\""+KEY+"\"}")==why
+	assert _swap(r,KEY)==run.EditResult.Refused&&probes["count"]==0
+	assert n.entries[0].fields["count"]==1&&native.active_code(n,"meter")=="static"
+	v.fields[0].field.title = "Count"
+	v.adopt = adopt
+	assert _swap(r,KEY)==run.EditResult.Ok&&n.entries[0].fields["count"]==6
+}
+
+fn _probe(calls:{str:long}) -> bool {
+	calls["count"] += 1
+	return true
+}

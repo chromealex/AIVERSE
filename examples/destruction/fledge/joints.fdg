@@ -1,0 +1,73 @@
+// Which parts of a building hold on to each other, and how much each joint bears
+use math
+use tower
+
+const _NEAR: f64 = 0.000001
+
+// First part, second part and square metres of every two parts that share a face. A panel of a frame holds on to the slab below it, to panels
+// of its own floor and to columns, never to the slab above: it carries nothing.
+fn touching(parts: [f64]) -> [f64] {
+	let out: [f64] = []
+	let n = len(parts)/tower.PART
+	for i in 0..n {
+		for j in i+1..n {
+			let area = _shared(parts, i*tower.PART, j*tower.PART)
+			if area<0.0||!_held(parts, i*tower.PART, j*tower.PART) { continue }
+			push(out, f64(i))
+			push(out, f64(j))
+			push(out, area)
+		}
+	}
+	return out
+}
+
+fn _shared(parts: [f64], a, b: int) -> f64 {
+	var flat = 0
+	var area: f64 = 1.0
+	for axis in 0..3 {
+		let over = min(parts[a+3+axis], parts[b+3+axis])-max(parts[a+axis], parts[b+axis])
+		if abs(over)<_NEAR {
+			flat += 1
+		} else {
+			if over<=0.05 { return -1.0 }
+			area *= over
+		}
+	}
+	return flat==1 ? area : -1.0
+}
+
+fn _kind(parts: [f64], a: int) -> int { return int(parts[a+9]) }
+
+fn _held(parts: [f64], a, b: int) -> bool {
+	if _kind(parts, a)!=tower.INFILL&&_kind(parts, b)!=tower.INFILL { return true }
+	let other = _kind(parts, a)==tower.INFILL ? b : a
+	let kind = _kind(parts, other)
+	return (kind!=tower.INFILL&&kind!=tower.SLAB)||parts[a+10]==parts[b+10]
+}
+
+// How sure a frame is: strength a square metre of a joint between slabs, how many times its load it and a joint of a column bear
+value struct WreckReserve { slab_metre, slab, column: f64 }
+
+// `touch`: what `touching` gave. `loads`: what each joint carries in the whole building
+fn strengths(parts, touch, loads: [f64], shares: bool, r: WreckReserve) -> [long] {
+	let out: [long] = []
+	for k in 0..len(loads) {
+		let a = _kind(parts, int(touch[3*k])*tower.PART)
+		let b = _kind(parts, int(touch[3*k+1])*tower.PART)
+		var metre: f64 = 900.0
+		var times: f64 = 1.7
+		if a==tower.INFILL||b==tower.INFILL {
+			// it hangs on the frame: mortar and ties for its own weight
+			metre = 250.0
+			times = 1.2
+		} else if shares {
+			// a column has more to spare than the slabs: without it the slab above shears off before the next columns give way,
+			// and does not hang on its neighbours for long
+			let slabs = a==tower.SLAB&&b==tower.SLAB
+			if slabs { metre = r.slab_metre }
+			if a==tower.COLUMN||b==tower.COLUMN { times = r.column } else if slabs { times = r.slab }
+		}
+		push(out, max(long(1), long(math.floor(touch[3*k+2]*metre+loads[k]*times+0.5))))
+	}
+	return out
+}

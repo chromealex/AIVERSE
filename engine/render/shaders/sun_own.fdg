@@ -1,0 +1,81 @@
+// Shadows of the sun from pages for a scene with shaders of its own (engine/render/SunVirtualShadows.h, docs/virtual-sun-shadows.md).
+// Places count from the eye, in the units and along the axes of that scene.
+
+use page_feedback
+use sun_pages
+
+struct Own { // SunVirtualShadowsUniforms
+	pages: sun_pages.Pages // right.w: metres in one unit of the scene
+	eye: vec4 // its place on the lattice of the pages, metres one pixel covers one metre away
+}
+
+// 1: the sun reaches the surface, 0: shadow, `fallback` where no page is ready: with -1 a shader looks into another shadow map only there.
+// Turn n towards the sun on leaves and grass.
+fn light(own: Own, place, n: vec3, fallback: float, picture: texture2d, table: texture2d_array) -> float {
+	if own.pages.range.w<0.5 { return fallback }
+	let p = place*own.pages.right.w
+	let lit = sun_pages.visible(own.pages, p+own.eye.xyz, n, 1000000000.0, length(p)*own.eye.w, 8, picture, table, false, picture, table)
+	return select(fallback, lit, lit>=0.0)
+}
+
+struct View { // SunVsmFeedbackUniforms
+	from_clip: mat4
+	eye: vec4 // of a scene of its own: metres in a unit, metres one pixel covers one metre away
+	right: vec4 // w of these three: where the eye is on them
+	up: vec4
+	sun: vec4
+	range: vec4
+	source: vec4 // size of the picture, 1: depths go from 0 to 1, 1: its first row is the upper one
+	near_levels: mat4
+	far_levels: mat4
+	grid: vec4 // size of the answer, which of the pixels in a cell of it
+}
+
+struct Shown {
+	place: vec4 // w 0: nothing is there
+	uv: vec2
+	depth: float
+}
+
+fn pages_of(view: View) -> sun_pages.Pages {
+	return sun_pages.Pages {
+		right: view.right,
+		up: view.up,
+		sun: view.sun,
+		range: view.range,
+		source: view.source,
+		layout: vec4(0.0),
+		near_levels: view.near_levels,
+		far_levels: view.far_levels
+	}
+}
+
+// The place that one pixel of the picture shows. Pixels are not mixed: `screen` only says which one.
+fn shown(view: View, screen: vec2, depths: texture2d) -> Shown {
+	let size = view.source.xy
+	let pixel = clamp(floor((screen+view.grid.zw/view.grid.xy)*size), vec2(0.0), size-1.0)
+	let uv = (pixel+0.5)/size
+	let depth = load(depths, ivec2(vec2(pixel.x, select(pixel.y, size.y-1.0-pixel.y, view.source.w>0.5)))).x
+	let nothing = Shown { place: vec4(0.0), uv: uv, depth: depth }
+	if !(depth>=0.0&&depth<1.0) { return nothing }
+	let h = sun_pages.from_screen(pages_of(view), view.from_clip, uv, depth)
+	if !sun_pages.are_finite(h)||h.w<=0.00000001 { return nothing }
+	return Shown { place: vec4(h.xyz/h.w, 1.0), uv: uv, depth: depth }
+}
+
+// The page for a place on the lattice, as a colour.
+fn page_for(view: View, q: vec3, distance, footprint: float) -> vec4 {
+	if !sun_pages.are_finite(vec4(q, footprint))||q.z<view.range.x||q.z>view.range.y { return vec4(0.0) }
+	let pages = pages_of(view)
+	let level = sun_pages.choose_level(pages, q.xy, distance, footprint)
+	if level<0 { return vec4(0.0) }
+	let page = ivec2(floor(q.xy/sun_pages.level_of(pages, level).z))
+	return page_feedback.encoded(page.x&127, page.y&127, 0, level)
+}
+
+// The page that light() reads at a place.
+fn wanted(view: View, place: vec3) -> vec4 {
+	let p = place*view.eye.x
+	let q = sun_pages.as_light(pages_of(view), p)+vec3(view.right.w, view.up.w, view.sun.w)
+	return page_for(view, q, 1000000000.0, length(p)*view.eye.y)
+}

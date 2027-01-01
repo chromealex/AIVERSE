@@ -1,0 +1,91 @@
+// What reading a scan of soft points gives (splat_files.fdg).
+use encoding
+use splat_cloud
+
+enum SplatKind { Unknown, Ply, Splat, Spz, Aspl, Gltf } // render::splat::SplatFormat
+
+// Where X, Y and Z of a file go: right or left, up or down, back or front. The engine has the first.
+enum SplatFrame { RUB, RDF, LUF, RUF }
+
+value struct SplatAsk {
+	most: int // points
+	degree: int // of the harmonics at most
+	convert: bool // to the axes of the engine
+	clean: bool // without points that show nothing
+}
+
+value struct SplatSize {
+	count, degree: int
+}
+
+struct Host {
+	has: fn(str) -> bool // reads a file next to the scan, for `text`
+	text: fn() -> str
+}
+
+struct Scan {
+	kind: SplatKind
+	frame: SplatFrame
+	declared: int // points in the file
+	degree: int // of the harmonics in the file
+	dropped: int
+	room: splat_cloud.Cloud? // lists of an engine for the points, if their number was known before
+	cloud: splat_cloud.Cloud?
+	chunks: [splat_cloud.SplatChunk] // if the points are in the order to draw them
+	warnings: [str]
+}
+
+fn scan(kind: SplatKind) -> Scan {
+	return Scan { kind: kind, frame: SplatFrame.RUB, declared: 0, degree: 0, dropped: 0, room: none, cloud: none, chunks: [], warnings: [] }
+}
+
+// A cloud for what the file has.
+fn cloud(s: Scan, count, degree: int) -> splat_cloud.Cloud! {
+	if let c = s.room {
+		if c.count==count&&c.degree==degree { return c }
+	}
+	return splat_cloud.cloud(count, degree)?
+}
+
+fn f32_at(data: [u8], at: int) -> f32 {
+	return f32(encoding.f32_from_bits(encoding.get_le(data, at, 4)))
+}
+
+// The bytes of a text as a list.
+fn listed(data: str) -> [u8] {
+	let out: [u8] = array(len(data), 0)
+	let words = len(data)/8
+	for i in 0..words { encoding.put_le(out, i*8, encoding.from_u64_le(data, i*8), 8) }
+	for i in words*8..len(data) { out[i] = data[i] }
+	return out
+}
+
+fn mirrors(f: SplatFrame) -> vec3 {
+	return match f {
+		RUB => vec3(1.0, 1.0, 1.0)
+		RDF => vec3(1.0, -1.0, -1.0)
+		LUF => vec3(-1.0, 1.0, -1.0)
+		RUF => vec3(1.0, 1.0, -1.0)
+	}
+}
+
+// Without the points that show nothing.
+fn clean(s: Scan, c: splat_cloud.Cloud) {
+	s.dropped = splat_cloud.drop_bad(c)
+	if s.dropped==0 { return }
+	s.chunks = [] // the order is another one now
+	push(s.warnings, $"{s.dropped} invalid splats removed")
+}
+
+fn finish(s: Scan, ask: SplatAsk) -> ! {
+	if let c = s.cloud {
+		if s.degree>ask.degree { splat_cloud.cut(c, ask.degree) }
+		splat_cloud.clean_turns(c)
+		if ask.convert {
+			splat_cloud.mirror(c, mirrors(s.frame))
+			splat_cloud.clean_turns(c)
+		}
+		if ask.clean { clean(s, c) }
+		if c.count==0 { fail("file has no usable splats") }
+	}
+}

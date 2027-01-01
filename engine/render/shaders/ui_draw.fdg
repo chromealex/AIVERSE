@@ -1,0 +1,80 @@
+// The interface (engine/ui/fledge/Renderer.cpp, UiLinear.cpp). Colours come with their alpha in them; `plain` takes it out again, because
+// the backends blend with src*a+dst*(1-a). `light` writes light into an sRGB target that the GPU blends as light: colours of corners
+// are decoded for each corner, so what lies between them is even, and pictures here unless the sampler did it. `over_scene` puts that
+// target over a copy of the scene, or without a copy gives it back as display values.
+// shaders.py: program plain = plain_vertex plain_fragment
+// shaders.py: program light = light_vertex light_fragment
+// shaders.py: program over_scene = screen_vertex over_scene_fragment
+use colour
+
+struct Layer {
+	place: mat4
+	move: vec4 // xy: pixels, z: 1 for display colours, 2 for straight-alpha startup images, w: it is upside down
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) tint: vec4
+}
+
+struct ScreenCorner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+fn turned(uv: vec2, down: float) -> vec2 { return vec2(uv.x, select(uv.y, 1.0-uv.y, down>0.5)) }
+
+fn without_alpha(c: vec4) -> vec3 {
+	if c.a<=0.0 { return vec3(0.0) }
+	return c.rgb/c.a
+}
+
+fn light_of(c: vec4) -> vec4 { return vec4(colour.from_srgb(clamp(without_alpha(c), 0.0, 1.0))*c.a, c.a) }
+
+fn to_srgb(light: vec3) -> vec3 {
+	let l = clamp(light, 0.0, 1.0)
+	return mix(l*12.92, 1.055*pow(l, vec3(1.0/2.4))-0.055, step(vec3(0.0031308), l))
+}
+
+@vertex
+fn plain_vertex(@location(0) at: vec2, @location(1) tint: vec4, @location(2) uv: vec2, layer: Layer) -> Corner {
+	return Corner { position: layer.place*vec4(at+layer.move.xy, 0.0, 1.0), uv: turned(uv, layer.move.w), tint: tint }
+}
+
+@fragment
+fn plain_fragment(corner: Corner, layer: Layer, picture: texture2d, pixels: sampler) -> vec4 {
+	let t = sample(picture, pixels, corner.uv)
+	var c = corner.tint*t
+	if layer.move.z>1.5 { c = corner.tint*vec4(t.rgb*t.a, t.a) }
+	return vec4(without_alpha(c), max(c.a, 0.0))
+}
+
+// The same for a target that mixes light instead of display values.
+@vertex
+fn light_vertex(@location(0) at: vec2, @location(1) tint: vec4, @location(2) uv: vec2, layer: Layer) -> Corner {
+	return Corner { position: layer.place*vec4(at+layer.move.xy, 0.0, 1.0), uv: turned(uv, layer.move.w), tint: light_of(tint) }
+}
+
+@fragment
+fn light_fragment(corner: Corner, layer: Layer, picture: texture2d, pixels: sampler) -> vec4 {
+	let t = sample(picture, pixels, corner.uv)
+	if layer.move.z>1.5 { return corner.tint*vec4(colour.from_srgb(t.rgb)*t.a, t.a) }
+	if layer.move.z>0.5 { return corner.tint*light_of(t) }
+	return corner.tint*t
+}
+
+// options: x: the targets are upside down, y: there is a scene.
+@vertex
+fn screen_vertex(@location(0) at: vec2, options: vec4) -> ScreenCorner {
+	return ScreenCorner { position: vec4(at, 0.0, 1.0), uv: turned(at*0.5+0.5, options.x) }
+}
+
+@fragment
+fn over_scene_fragment(corner: ScreenCorner, scene, layers: texture2d, scene_pixels, layers_pixels: sampler, options: vec4) -> vec4 {
+	let above = sample(layers, layers_pixels, corner.uv)
+	let below = sample(scene, scene_pixels, corner.uv)
+	if options.y>0.5 { return vec4(to_srgb(colour.from_srgb(below.rgb)*(1.0-above.a)+above.rgb), above.a+below.a*(1.0-above.a)) }
+	if above.a<=0.0 { return vec4(0.0) }
+	return vec4(to_srgb(above.rgb/above.a)*above.a, above.a)
+}

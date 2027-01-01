@@ -1,0 +1,81 @@
+// How far it is at least between two cells of a grid with links (engine/nav/GridLinks.h). The distance goes by the 8 directions,
+// `unit` for the cheapest cell, or by a straight line if unit is 0. A link may be a shorter way: `weigh` finds for each link what
+// is left behind it, from the last link of a way to the first, and `guess` takes the best.
+use links
+
+fn root(n: u32) -> u32 {
+	var left = n
+	var r = u32(0)
+	var bit = u32(1073741824)
+	while bit>left { bit = bit>>2 }
+	while bit!=0 {
+		if left>=r+bit {
+			left -= r+bit
+			r = (r>>1)+bit
+		} else {
+			r = r>>1
+		}
+		bit = bit>>2
+	}
+	return r
+}
+
+fn distance(width, unit, a, b: u32) -> u32 {
+	let dx = abs(int(a%width)-int(b%width))
+	let dy = abs(int(a/width)-int(b/width))
+	if unit==0 { return root(100*u32(dx*dx+dy*dy)) }
+	return (10*u32(max(dx, dy))+4*u32(min(dx, dy)))*unit
+}
+
+// `goal`: the cell where the way ends, or starts if `from_goal`. With no links `count` is 0. weights: `count` words from `at` on, and as
+// many marks of the finished ones.
+value struct Aim {
+	goal: u32
+	from_goal: bool
+	width: u32
+	unit: u32
+	table: u32
+	count: u32
+	at: u32
+}
+
+fn weigh(cost, weights: [u32], aim: Aim) {
+	let marks = aim.at+aim.count
+	for e in 0..int(aim.count) {
+		let link = links.row(cost, aim.table, u32(2), u32(e))
+		weights[aim.at+u32(e)] = links.sum(distance(aim.width, aim.unit, select(link.y, link.x, aim.from_goal), aim.goal), link.z)
+		weights[marks+u32(e)] = u32(0)
+	}
+	for turn in 0..int(aim.count) {
+		var best = aim.count
+		var least = links.none()
+		for e in 0..int(aim.count) {
+			if weights[marks+u32(e)]!=0 { continue }
+			let weight = weights[aim.at+u32(e)]
+			if weight<least {
+				least = weight
+				best = u32(e)
+			}
+		}
+		if best==aim.count { break }
+		weights[marks+best] = u32(1)
+		let done = links.row(cost, aim.table, u32(2), best)
+		for f in 0..int(aim.count) {
+			if weights[marks+u32(f)]!=0 { continue }
+			let link = links.row(cost, aim.table, u32(2), u32(f))
+			let between = distance(aim.width, aim.unit, select(link.y, link.x, aim.from_goal), select(done.x, done.y, aim.from_goal))
+			let sum = links.sum(links.sum(link.z, between), least)
+			if sum<weights[aim.at+u32(f)] { weights[aim.at+u32(f)] = sum }
+		}
+	}
+}
+
+fn guess(cost, weights: [u32], aim: Aim, cell: u32) -> u32 {
+	var best = distance(aim.width, aim.unit, cell, aim.goal)
+	for e in 0..int(aim.count) {
+		let link = links.row(cost, aim.table, u32(2), u32(e))
+		let near = distance(aim.width, aim.unit, cell, select(link.x, link.y, aim.from_goal))
+		best = min(best, links.sum(near, weights[aim.at+u32(e)]))
+	}
+	return best
+}

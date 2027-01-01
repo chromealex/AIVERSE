@@ -18,26 +18,24 @@
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
-#include "LumaWeaveMetalCommon.h"
-#include "LumaWeavePbrMetalShader.h"
+#include "engine/compute/shaders/generated/luma_light.h"
 #include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
-#include "RtReflectionShaders.h"   // rtBetween
+#include "RtReflectionShaders.h"
 
 #include <cstdint>
 #include <string>
 
 namespace nemi::render::rtrefl {
 
-// LumaWeave lights at hits: NEMI_MSL_LUMAWEAVE_COMMON (struct LumaLight, lumaLightPoint, directUnshadowed) and
-// the PBR-reflected lumaPbrReflected of the LumaWeave Metal PBR kernel (its text, without buffers / kernel).
+// LumaWeave lights at hits: the functions of its own kernels (engine/compute/shaders/luma_light.fdg).
 // WebGL2 cannot execute hardware ray-query compute. Keep source APIs empty.
 #if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
 inline std::string rtLumaMsl() { return {}; }
 inline std::string mslKernel(uint32_t) { return {}; }
 #else
 inline std::string rtLumaMsl() {
-    return "#define RT_LUMA 1\n" NEMI_MSL_LUMAWEAVE_COMMON NEMI_MSL_LUMAWEAVE_PBR_REFLECTED;
+    return std::string("#define RT_LUMA 1\n") + luma_light::kMetal;
 }
 
 inline std::string mslKernel(uint32_t textureCapacity) {
@@ -188,12 +186,13 @@ static float rtrHitAo(RTR_TRACE, constant RtrU& u, float3 P, float3 n, uint2 p, 
 }
 #ifdef RT_LUMA
 // LumaWeave lights at a hit, as the GLSL rtrLumaLights (same data words, buffer(5)).
+struct LumaLight { float4 place, colour, way, settings; uint4 identity; };
 static LumaLight rtrLumaLight(const device uint4* lumaData, uint i) {
     uint b = i * 5u;
     LumaLight l;
-    l.positionRadius = as_type<float4>(lumaData[b]);
-    l.colorIntensity = as_type<float4>(lumaData[b + 1u]);
-    l.directionCone = as_type<float4>(lumaData[b + 2u]);
+    l.place = as_type<float4>(lumaData[b]);
+    l.colour = as_type<float4>(lumaData[b + 1u]);
+    l.way = as_type<float4>(lumaData[b + 2u]);
     l.settings = as_type<float4>(lumaData[b + 3u]);
     l.identity = lumaData[b + 4u];
     return l;
@@ -224,10 +223,10 @@ static float3 rtrLumaLights(RTR_SCENE, constant RtrU& u, RtSurface s, float3 P, 
         uint id = scanAll ? j : lumaData[cellBase + cellCount + k / 4u][k % 4u];
         if (id >= lightCount) continue;
         LumaLight l = rtrLumaLight(lumaData, id);
-        float3 c = lumaPbrReflected(l, P, s.normal, V, s.base, s.metallic, s.roughness);
+        float3 c = luma_reflected(l.place, l.colour, l.way, l.settings, l.identity.z, P, s.normal, V, s.base, s.metallic, s.roughness);
         if (!(max(c.r, max(c.g, c.b)) > 0.0f)) continue;
         if (l.settings.z > 0.5f) {
-            float3 toLight = lumaLightPoint(l, P) - P;
+            float3 toLight = luma_point(l.place, l.way, l.identity.z, P) - P;
             float d = length(toLight);
             if (d > 0.05f) c *= rtrLightShadow(RTR_TRACE_ARGS, u, P + s.normal * 0.02f, toLight / d, d);
         }

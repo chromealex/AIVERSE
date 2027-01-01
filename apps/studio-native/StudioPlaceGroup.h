@@ -1,9 +1,9 @@
 #pragma once
+#include "apps/editor/fledge/PlaceSamples.h"
 #include "engine/data/Json.h"
 #include "apps/place/StudioNetwork.h"
 #include <algorithm>
 #include <cstdio>
-#include <sstream>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -177,85 +177,21 @@ public:
     // Optional numeric-only sample. Never forward raw control-file contents.
     std::optional<Json> network() const {
         if(state_!="ready" || !exit_)return {};
-        auto readSample=[&](const std::string& name)->std::string {
+        const auto sample=[&](const char* name)->std::string {
             const auto path=control_/name;
             std::error_code ec;
             if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(path,ec)))return {};
             std::ifstream input(path,std::ios::binary);
             char buffer[513];
             input.read(buffer,sizeof buffer);
-            if(!input.eof() || input.bad() || !input.gcount())return {};
-            std::string text(buffer,size_t(input.gcount()));
-            if(text.back()!='\n' || text.find_first_not_of("0123456789 \n")!=std::string::npos)return {};
-            return text;
+            if(!input.eof() || input.bad())return {};
+            return std::string(buffer,size_t(input.gcount()));
         };
-        std::istringstream in(readSample("network"));
-        // Keep counters exactly representable in the JavaScript status response.
-        constexpr int64_t maxCounter=9007199254740991LL;
-        in>>std::noskipws;
-        auto number=[&](int64_t& value,char separator=' '){
-            return (in>>value) && value<=maxCounter && in.get()==separator;
-        };
-        int64_t version,tick,micros,limited,count;
-        if(!number(version) || (version!=1 && version!=2) || !number(tick) || !number(micros) ||
-           !number(limited) || !number(count,'\n') || count>2)return {};
-        auto peers=Json::array();
-        int64_t previous=0;
-        for(int64_t i=0;i<count;++i){
-            int64_t slot;
-            if(!number(slot) || slot<=previous || slot>255)return {};
-            previous=slot;
-            auto peer=Json::object();
-            peer.set("slot",Json::number(slot));
-            for(auto key:{"snapshots","snapshotBytes","reliableBytes","starved","relevant"}){
-                int64_t value;
-                if(!number(value))return {};
-                peer.set(key,Json::number(value));
-            }
-            int64_t budget;
-            if(!number(budget,'\n'))return {};
-            peer.set("bytesPerSecond",Json::number(budget));
-            peers.push(std::move(peer));
-        }
-        auto status=Json::object();
-        auto readTraffic=[&](Json& row,char end)->bool {
-            int64_t profile,sent,dropped,delivered,duplicated;
-            if(!number(profile) || profile>=int64_t(place::studioProfiles.size()) || !number(sent) ||
-               !number(dropped) || !number(delivered) || !number(duplicated,end))return false;
-            auto simulation=Json::object();
-            simulation.set("profile",Json::string(std::string(place::studioProfiles[size_t(profile)])));
-            simulation.set("sent",Json::number(sent));
-            simulation.set("dropped",Json::number(dropped));
-            simulation.set("delivered",Json::number(delivered));
-            simulation.set("duplicated",Json::number(duplicated));
-            row.set("simulation",std::move(simulation));
-            return true;
-        };
-        if(version==2 && !readTraffic(status,'\n'))return {};
-        if(in.peek()!=std::char_traits<char>::eof())return {};
-        if(version==2){
-            auto clients=Json::array();
-            for(int i=1;i<=2;++i){
-                auto text=readSample("client"+std::to_string(i));
-                in.clear();
-                in.str(text);
-                auto row=Json::object();
-                row.set("client",Json::number(int64_t(i)));
-                int64_t pending,corrections,replays;
-                if(!readTraffic(row,' ') || !number(pending) || !number(corrections) || !number(replays,'\n') ||
-                   in.peek()!=std::char_traits<char>::eof())break;
-                row.set("pending",Json::number(pending));
-                row.set("corrections",Json::number(corrections));
-                row.set("replays",Json::number(replays));
-                clients.push(std::move(row));
-            }
-            if(clients.size()==2)status.set("clients",std::move(clients));
-        }
-        status.set("tick",Json::number(tick));
-        status.set("tickMs",Json::number(double(micros)/1000));
-        status.set("rpcRateLimited",Json::number(limited));
-        status.set("peers",std::move(peers));
-        return status;
+        const auto network=sample("network");
+        const bool clients=network.starts_with('2'); // the version that has them
+        const auto status=fledge::placeStatus(network,clients?sample("client1"):"",clients?sample("client2"):"",place::studioProfiles);
+        if(status.empty())return {};
+        return Json::parse(status);
     }
 
     const std::string& state() const { return state_; }

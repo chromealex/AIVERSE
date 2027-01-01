@@ -1,0 +1,348 @@
+// Where people of a match go and where they may stand: errands of bots (things to pick up, stairs and doors of buildings, the ring of the last
+// one standing), keys in the air, the free side of a building put over somebody, bodies and cars pushed apart. The numbers are those of the
+// simulation; places in lists are x, y, z. `ask` is the world of boxes.
+
+use real
+use space
+
+fn _at[T](n: [T], i: int) -> space.Three[T] = space.Three { x: n[i], y: n[i+1], z: n[i+2] }
+
+fn _put[T](n: [T], i: int, v: space.Three[T]) {
+	n[i] = v.x
+	n[i+1] = v.y
+	n[i+2] = v.z
+}
+
+fn _long[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+fn _level[T: real.Real](v: space.Three[T]) -> space.Three[T] = space.Three { x: v.x, y: real.whole(v.y, 0), z: v.z }
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	return l==real.whole(l, 0) ? v : space.over(v, l)
+}
+
+fn _wide[T: real.Real](v: space.Three[T]) -> T = real.root(v.x*v.x+v.z*v.z)
+
+// The turn that looks along x, z: 0 up to 1.
+fn turn_to[T: real.Real](x, z: T) -> T {
+	let yaw = real.bearing(x, z)
+	return yaw<real.whole(x, 0) ? yaw+real.whole(x, 1) : yaw
+}
+
+// ---- stairs
+
+const E_AT = 0 // the person
+const E_GOAL = 3
+const E_LOW = 6 // the building
+const E_HIGH = 9
+const E_YAW = 12 // answer: the way to walk
+const STAIR = 12 // numbers of a flight: its lower end, its upper end, the places in the halls below and above
+const S_LOW = 0
+const S_HIGH = 3
+const S_HALL_LOW = 6
+const S_HALL_HIGH = 9
+
+// Kinds of an answer.
+const AS_BEFORE = 0
+const WALK = 1 // straight ahead by E_YAW
+const OTHER_GOAL = 2 // E_GOAL is another place now
+
+fn _inside[T: real.Real](n: [T], p: space.Three[T]) -> bool {
+	let low = _at(n, E_LOW)
+	let high = _at(n, E_HIGH)
+	return !(p.x<low.x)&&!(high.x<p.x)&&!(p.z<low.z)&&!(high.z<p.z)&&!(p.y<low.y)&&!(high.y<p.y)
+}
+
+fn _walk[T: real.Real](n: [T], x, z: T) -> int {
+	n[E_YAW] = turn_to(x, z)
+	return WALK
+}
+
+// Somebody on a flight finishes it, towards the height of the goal.
+fn _finish[T: real.Real](n, stairs: [T]) -> int {
+	let at = _at(n, E_AT)
+	let some = real.ratio(at.x, 1, 10)
+	for k in 0..len(stairs)/STAIR {
+		let low = _at(stairs, STAIR*k+S_LOW)
+		let high = _at(stairs, STAIR*k+S_HIGH)
+		if at.y<low.y-some||high.y+some<at.y { continue }
+		let lane = _level(space.gap(high, low))
+		let t = space.dot(_level(space.gap(at, low)), lane)/space.dot(lane, lane)
+		if !(real.ratio(t, 1, 20)<t)||!(t<real.ratio(t, 19, 20)) { continue } // at an end: back on the ground of the floor
+		if real.ratio(t, 6, 10)<_long(_level(space.gap(space.plus(low, space.scaled(lane, t)), at))) { continue }
+		let to = space.gap(n[E_GOAL+1]<at.y ? low : high, at)
+		return _walk(n, to.x, to.z)
+	}
+	return AS_BEFORE
+}
+
+// The goal is on another floor: to the hall beside the stairs, from there straight to the first step and along the flight.
+fn _change_floor[T: real.Real](n, stairs: [T]) -> int {
+	let at = _at(n, E_AT)
+	let half = real.ratio(at.x, 1, 2)
+	let up = at.y<n[E_GOAL+1]
+	for k in 0..len(stairs)/STAIR {
+		let low = _at(stairs, STAIR*k+S_LOW)
+		let high = _at(stairs, STAIR*k+S_HIGH)
+		let from = up ? low : high
+		let to = up ? high : low
+		if half<real.size(from.y-at.y)&&!(low.y<at.y&&at.y<high.y) { continue }
+		let lane = _level(space.gap(to, from))
+		let square = space.dot(lane, lane)
+		let zero = real.whole(square, 0)
+		let one = real.whole(square, 1)
+		let t = real.steps(square)!=0 ? space.dot(_level(space.gap(at, from)), lane)/square : zero
+		let off = _long(_level(space.gap(space.plus(from, space.scaled(lane, real.within(t, zero, one))), at)))
+		let on = !(t<real.minus(real.ratio(t, 1, 10)))&&!(one<t)&&off<half
+		let hall = _at(stairs, STAIR*k+(up ? S_HALL_LOW : S_HALL_HIGH))
+		let left = _wide(space.gap(from, at))
+		let near = left<real.ratio(left, 3, 10)
+		if on||near||_wide(space.gap(hall, at))<half||left<_wide(space.gap(hall, from)) {
+			let way = space.gap(on||near ? to : from, at)
+			return _walk(n, way.x, way.z)
+		}
+		_put(n, E_GOAL, hall)
+		return OTHER_GOAL
+	}
+	return AS_BEFORE
+}
+
+// On the narrow strip at the end of a flight, next to the hole of the stairs: first into the hall of that end.
+fn _leave_strip[T: real.Real](n, stairs: [T]) -> int {
+	let at = _at(n, E_AT)
+	let near = real.ratio(at.x, 3, 10)
+	for k in 0..2*(len(stairs)/STAIR) {
+		let s = STAIR*(k/2)
+		let above = k%2==1
+		let end = _at(stairs, s+(above ? S_HIGH : S_LOW))
+		if near<real.size(end.y-at.y) { continue }
+		let out = _unit(_level(space.gap(end, _at(stairs, s+(above ? S_LOW : S_HIGH)))))
+		let from = _level(space.gap(at, end))
+		let along = space.dot(from, out)
+		let aside = from.x*out.z-from.z*out.x
+		if along<real.minus(real.ratio(along, 1, 2))||real.ratio(along, 12, 10)<along||real.ratio(along, 8, 10)<real.size(aside) { continue }
+		let way = _level(space.gap(_at(stairs, s+(above ? S_HALL_HIGH : S_HALL_LOW)), at))
+		if _long(way)<near { continue }
+		return _walk(n, way.x, way.z)
+	}
+	return AS_BEFORE
+}
+
+// The way of somebody in a building with stairs; `goal`: whether there is one.
+fn by_stairs[T: real.Real](n, stairs: [T], goal: bool) -> int {
+	var changed = AS_BEFORE
+	if goal {
+		if _finish(n, stairs)==WALK { return WALK }
+		if _inside(n, _at(n, E_GOAL))&&real.ratio(n[0], 1, 2)<real.size(n[E_GOAL+1]-n[E_AT+1]) {
+			changed = _change_floor(n, stairs)
+			if changed==WALK { return WALK }
+		}
+	}
+	return _leave_strip(n, stairs)==WALK ? WALK : changed
+}
+
+// ---- things to pick up
+
+// The nearest thing within 25 m that is of use to somebody with these guns (bits) and this armour, or -1. `better` asks whether a thing that is
+// worn is better than what is worn now.
+fn wanted[T: real.Real](places: [T], kinds: [int], x, y, z: T, guns, armor: int, better: fn(int) -> bool) -> int {
+	var found = -1
+	var best = real.whole(x, 625)
+	for i in 0..len(kinds) {
+		let dx = places[3*i]-x
+		let dy = places[3*i+1]-y
+		let dz = places[3*i+2]-z
+		let far = dx*dx+dy*dy+dz*dz
+		if best<far { continue }
+		let kind = kinds[i]
+		var use_it = false
+		if kind>=200 { use_it = better(i) }
+		else if kind>=100 { use_it = guns&1<<(kind-100&31)==0 }
+		else { use_it = kind==1||kind==9||kind==2&&armor<50 }
+		if use_it {
+			best = far
+			found = i
+		}
+	}
+	return found
+}
+
+// ---- the ring
+
+// A place in the next ring for person k, spread by the number: x and z into `out`.
+fn ring_place[T: real.Real](out: [T], x, z, radius: T, k: int) {
+	let turn = real.ratio(x, long(k)*37%100, 100)
+	let r = radius*real.ratio(x, long(k)%5+1, 8)
+	out[0] = x+real.sine(turn)*r
+	out[1] = z+real.cosine(turn)*r
+}
+
+// The turn towards the middle of the next ring for somebody who is not well inside it, or -1.
+fn ring_turn[T: real.Real](x, z, radius, at_x, at_z: T) -> T {
+	let r = radius*real.ratio(x, 9, 10)
+	let dx = at_x-x
+	let dz = at_z-z
+	if !(r*r<dx*dx+dz*dz) { return real.whole(x, -1) }
+	return turn_to(x-at_x, z-at_z)
+}
+
+// ---- in the air
+
+// Which way the keys steer somebody in the air: x and z into `out`, each -1 to 1.
+fn air_keys[T: real.Real](out: [T], yaw: T, ahead, aside: int) {
+	let one = real.whole(yaw, 1)
+	let f = real.ratio(yaw, ahead, 1000)
+	let r = real.ratio(yaw, aside, 1000)
+	let sine = real.sine(yaw)
+	let cosine = real.cosine(yaw)
+	out[0] = real.within(sine*f+cosine*r, real.minus(one), one)
+	out[1] = real.within(cosine*f+real.minus(sine)*r, real.minus(one), one)
+}
+
+// The way of a bot in the air to its place on the ground: x and z into `out`, nothing when it is above it.
+fn air_home[T: real.Real](out: [T], dx, dz: T) {
+	let zero = real.whole(dx, 0)
+	if !(real.whole(dx, 1)<dx*dx+dz*dz) { return }
+	let way = _unit(space.Three { x: dx, y: zero, z: dz })
+	out[0] = way.x
+	out[1] = way.z
+}
+
+// The height of what is below a place, 0 for nothing. Short pieces keep the part of the way precise. `ask(top)` leaves that part in out[0].
+fn ground[T: real.Real](out: [T], y, limit: T, ask: fn() -> bool) -> T {
+	let step = real.whole(y, 256)
+	var top = y+real.whole(y, 1)
+	for i in 0..1024 {
+		if !(real.minus(limit)<top) { break }
+		out[1] = top
+		if ask() { return top-step*out[0] }
+		top = top-step
+	}
+	return real.whole(y, 0)
+}
+
+// ---- pushed apart
+
+// The nearest free side of the boxes (their lower and upper corners) for a body that is inside of them: into `at`, true if it moves. `body` is
+// the box of the body. `blocked` looks whether the place that lies in `at` is taken.
+fn free_side[T: real.Real](at: [T], body, boxes: [T], radius: T, blocked: fn() -> bool) -> bool {
+	let from = _at(at, 0)
+	let low = _at(body, 0)
+	let high = _at(body, 3)
+	let skin = real.ratio(radius, 1, 1000)
+	let reach = radius+real.times(skin, 4)
+	var best = from
+	var far = real.whole(radius, 0)
+	var found = false
+	for i in 0..len(boxes)/6 {
+		let a = _at(boxes, 6*i)
+		let b = _at(boxes, 6*i+3)
+		// Touching a wall is not being inside it.
+		if !(a.x+skin<high.x)||!(low.x<b.x-skin)||!(a.z+skin<high.z)||!(low.z<b.z-skin)||!(low.y<b.y-skin) { continue }
+		for side in 0..4 {
+			let place = side==0 ? space.Three { x: a.x-reach, y: from.y, z: from.z } : side==1 ? space.Three { x: b.x+reach, y: from.y, z: from.z } :
+			side==2 ? space.Three { x: from.x, y: from.y, z: a.z-reach } : space.Three { x: from.x, y: from.y, z: b.z+reach }
+			let way = space.gap(place, from)
+			let d = space.dot(way, way)
+			if found&&!(d<far) { continue }
+			_put(at, 0, place)
+			if blocked() { continue }
+			found = true
+			best = place
+			far = d
+		}
+	}
+	_put(at, 0, best)
+	return found
+}
+
+const P_AT = 0 // the feet of the person; the answer
+const P_LOW = 3 // the box of the unit
+const P_HIGH = 6
+const P_ROUND = 9 // how far the unit reaches, the person, how tall the person is, the end of the world
+const P_REACH = 10
+const P_TALL = 11
+const P_LIMIT = 12
+const P_WAY = 13 // x and z of the push, for the question
+const P_PART = 15 // answer of it: the part of the way that is free
+
+// Moves a person out of a unit, up to the next wall. True if there was something to move.
+fn pushed[T: real.Real](n: [T], ask: fn() -> bool) -> bool {
+	let zero = real.whole(n[0], 0)
+	let skin = real.ratio(zero, 1, 1000)
+	let reach = n[P_REACH]+n[P_ROUND]
+	var x = n[P_AT]-real.part(n[P_LOW]+n[P_HIGH], 2)
+	var z = n[P_AT+2]-real.part(n[P_LOW+2]+n[P_HIGH+2], 2)
+	if !(real.size(x)<reach)||!(real.size(z)<reach)||!(n[P_AT+1]<n[P_HIGH+1])||!(n[P_LOW+1]<n[P_AT+1]+n[P_TALL]) { return false }
+	let far = real.root(x*x+z*z)
+	if !(far<reach) { return false }
+	x = zero<far ? x/far : real.whole(zero, 1)
+	z = zero<far ? z/far : zero
+	x = x*(reach-far)
+	z = z*(reach-far)
+	if x==zero&&z==zero { return false }
+	n[P_WAY] = x
+	n[P_WAY+1] = z
+	var part = real.whole(zero, 1)
+	if ask() {
+		let long = real.root(x*x+z*z)
+		part = real.most(zero, n[P_PART]-(zero<long ? skin/long : zero))
+	}
+	let end = n[P_LIMIT]
+	n[P_AT] = real.within(n[P_AT]+x*part, real.minus(end), end)
+	n[P_AT+2] = real.within(n[P_AT+2]+z*part, real.minus(end), end)
+	return true
+}
+
+const CAR = 6 // numbers of a car: x, y, z, its turn, half its width and what is left of half its length
+
+// Three circles along each of two cars: where they are deepest in each other. True if they are; `out` is then the way out for the first
+// one (x, z), as long as they are deep.
+fn cars_meet[T: real.Real](out, a, b: [T]) -> bool {
+	return car_contact(out,a[0],a[1],a[2],a[3],a[4],a[5],b[0],b[1],b[2],b[3],b[4],b[5])
+}
+
+// The standalone actor already has both controller poses. Do not pack
+// two temporary rows per pair just to unpack them in the narrow phase.
+fn car_contact[T: real.Real](out:[T],ax0,ay0,az0,yaw_a,radius_a,half_a,bx0,by0,bz0,yaw_b,radius_b,half_b:T) -> bool {
+	let zero = real.whole(ax0, 0)
+	let x = ax0-bx0
+	let z = az0-bz0
+	if real.whole(zero, 2)<real.size(ay0-by0) { return false }
+	let reach = half_a+radius_a+half_b+radius_b
+	if reach<real.size(x)||reach<real.size(z)||!(x*x+z*z<reach*reach) { return false }
+	let ax = real.sine(yaw_a)
+	let az = real.cosine(yaw_a)
+	let bx = real.sine(yaw_b)
+	let bz = real.cosine(yaw_b)
+	let least = radius_a+radius_b
+	var deepest = zero
+	for i in 0..9 {
+		let of_a = i/3==0 ? real.minus(half_a) : i/3==1 ? zero : half_a
+		let of_b = i%3==0 ? real.minus(half_b) : i%3==1 ? zero : half_b
+		let vx = x+ax*of_a-bx*of_b
+		let vz = z+az*of_a-bz*of_b
+		let far = real.root(vx*vx+vz*vz)
+		if !(far<least)||!(deepest<least-far) { continue }
+		deepest = least-far
+		out[0] = zero<far ? vx/far : real.minus(ax)
+		out[1] = zero<far ? vz/far : real.minus(az)
+	}
+	out[2] = deepest
+	return zero<deepest
+}
+
+// Who helped somebody up: the nearest of the same team who stands, or 0. A person is x, y, z in `places` and team and whether standing in `who`.
+fn helper[T: real.Real](places: [T], who: [int], k: int) -> int {
+	var found = 0
+	var best = real.whole(places[0], 0)
+	for i in 0..len(who)/2 {
+		if i==k-1||who[2*i]!=who[2*k-2]||who[2*i+1]==0 { continue }
+		let way = space.gap(_at(places, 3*i), _at(places, 3*k-3))
+		let far = space.dot(way, way)
+		if found!=0&&!(far<best) { continue }
+		found = i+1
+		best = far
+	}
+	return found
+}

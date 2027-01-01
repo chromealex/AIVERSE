@@ -1,0 +1,548 @@
+// The lobby of the server of matches: what each message of a client does, who comes, goes and comes back, and the rooms (match_fdg).
+// GPU-TWIN: exempt — a few messages for each player.
+// SIMD: exempt — the same.
+use match_bytes as bytes
+use match_guests
+use match_hosted
+use match_house as house
+use match_play
+use match_queue
+
+// Clients take a text that begins with @ for the key of a translation; one that a player typed gets a second @.
+fn _typed(t: [u8], most: int) -> [u8] {
+	let more = len(t)>0&&t[0]=='@' ? 1 : 0
+	let r: [u8] = array(min(len(t)+more, most), 0)
+	for i in 0..len(r) { r[i] = i<more ? '@' : t[i-more] }
+	return r
+}
+
+// The message in h.mail is from this person. After this the person may be gone.
+fn hear(h: house.House, p: house.Person) {
+	let m = h.mail
+	let kind = bytes.get_byte(m)
+	if !p.hello {
+		if kind==1 { _hello(h, p) }
+		return
+	}
+	let r = house.room(h, p.room)
+	if kind==2 { _list(h, p) }
+	else if kind==3 { _create(h, p) }
+	else if kind==4 { _join(h, p) }
+	else if kind==5 { leave(h, p) }
+	else if kind==6||kind==7 { _change(h, p, r, kind==6) }
+	else if kind==8 { _take_seat(h, p, r) }
+	else if kind==9 { _seat_kind(h, p, r) }
+	else if kind==10 { _ready(h, p, r) }
+	else if kind==11 { _start(h, p, r) }
+	else if kind==12 { _chat(h, p, r) }
+	else if kind==13 { match_guests.join(h, p) }
+	else if kind==14 {
+		house.leave_queue(p)
+		match_guests.tell(h, p, 0)
+	} else if kind==18 { _ping(h, p, r) }
+	else if kind==24 {
+		if h.voices&&m.b.n>1 { let _done = h.ask(house.ServerAsk.VOICE_PACKET, p.id, m.b.n, bytes.give(m.b)) }
+	} else if kind==25 { if h.voices { _voices(h, p, r) } }
+	else if let x = r { if let g = x.match_ { match_play.hear(h, p, x, g, kind) } }
+}
+
+// ---- who comes
+
+struct _Hello {
+	name: [u8]
+	game: [u8]
+	key: u64
+	token: u64
+	seed: u64
+	tick: long
+	good: bool
+}
+
+fn _read_hello(m: bytes.Mail) -> _Hello {
+	let known = bytes.get_word(m)==house.PROTOCOL
+	let name = bytes.get_text(m, 32)
+	let game = bytes.get_text(m, 128)
+	let key = bytes.get_wide(m)
+	let token = bytes.get_wide(m)
+	let seed = bytes.get_wide(m)
+	let tick = bytes.get_word(m)
+	return _Hello { name, game, key, token, seed, tick, good: known&&m.good }
+}
+
+fn _hello(h: house.House, p: house.Person) {
+	let hello = _read_hello(h.mail)
+	if !hello.good { _refuse(h, p, house.VERSION, "net.error.version") }
+	else if !h.lockstep { _refuse(h, p, house.NUMERIC_MODE, "net.error.numeric_mode") }
+	else if !match_hosted.hello(h, p, hello.seed, hello.tick)&&!_again(h, p, hello) {
+		p.hello = true
+		delete p.name
+		p.name = _typed(hello.name, 33)
+		delete p.game
+		p.game = bytes.slice(hello.game, 0, len(hello.game))
+		p.key = hello.key!=0 ? hello.key : house.random(h)
+		new_token(h, p)
+		house.welcome(h, p, false, true)
+		house.note(h, "client #% '~' game=~", p.id, 0, 0, 0, p.name, p.game, "", "", "")
+	}
+	delete hello.name
+	delete hello.game
+	delete hello
+}
+
+fn new_token(h: house.House, p: house.Person) {
+	p.token = house.random(h)
+	while p.token==0 { p.token = house.random(h) }
+}
+
+fn _refuse(h: house.House, p: house.Person, code: int, key: str) {
+	house.error(h, p, code, key)
+	house.closing(h, p)
+}
+
+// Somebody who was here takes his place again, with the new connection.
+fn _again(h: house.House, p: house.Person, hello: _Hello) -> bool {
+	if hello.token==0 { return false }
+	for old in h.people {
+		if old.id==p.id||old.token!=hello.token||!old.hello { continue }
+		take_over(h, old, p)
+		house.log(h, "client #% '~' resumed", old.id, 0, 0, old.name)
+		house.welcome(h, old, true, true)
+		if let r = house.room(h, old.room) {
+			house.write_room(h, r)
+			house.send(h, old)
+			if let g = r.match_ { match_play.resumed(h, r, g, old, hello.seed, hello.tick) }
+		}
+		forget(h, p)
+		return true
+	}
+	return false
+}
+
+fn take_over(h: house.House, old, p: house.Person) {
+	if old.on { house.hang_up(h, old) }
+	let _done = h.ask(house.ServerAsk.MOVE, old.id, p.id, bytes.give(h.out))
+	old.on = true
+	old.gone = 0
+	p.on = false
+}
+
+// Takes him out of the list.
+fn forget(h: house.House, p: house.Person) {
+	let at = house.place(h.people, p.id)
+	remove(h.people, at)
+	house.drop_person(p)
+}
+
+fn lost(h: house.House, p: house.Person) {
+	house.log(h, "client #% '~' disconnected", p.id, 0, 0, p.name)
+	let _done = h.ask(house.ServerAsk.FORGET, p.id, 0, bytes.give(h.out))
+	p.on = false
+	house.leave_queue(p)
+	match_guests.release(h, p.id)
+	if let r = house.room(h, p.room) {
+		if let m = r.match_ {
+			let at = house.seat_of(m, p.id)
+			if at>=0&&m.seats[at].slot!=0&&!m.seats[at].left {
+				p.gone = h.now!=0 ? h.now : 1
+				match_play.dropped(h, r, m, p.id, false)          // may come back
+				return
+			}
+		}
+	}
+	drop(h, p)
+}
+
+fn drop(h: house.House, p: house.Person) {
+	house.leave_queue(p)
+	leave(h, p)
+	if p.on { let _done = h.ask(house.ServerAsk.FORGET, p.id, 0, bytes.give(h.out)) }
+	forget(h, p)
+}
+
+// ---- rooms
+
+fn _list(h: house.House, p: house.Person) {
+	let m = h.mail
+	let n = bytes.pass_text(m)
+	let at = m.at-n
+	let o = house.start(h, 66)
+	bytes.word(o, 0)
+	var count = 0
+	for r in h.rooms {
+		if r.made||(n>0&&!_is(m.b.d, at, n, r.game)) { continue }
+		bytes.word(o, r.id)
+		bytes.text(o, r.name)
+		bytes.text(o, r.game)
+		bytes.text(o, r.chart.file)
+		bytes.text(o, r.chart.title)
+		bytes.wide(o, r.chart.hash)
+		var used = 0
+		for s in r.seats { if s.kind==house.HUMAN||s.kind==house.BOT { used++ } }
+		bytes.byte(o, used)
+		bytes.byte(o, len(r.chart.teams))
+		bytes.byte(o, r.phase)
+		count++
+		if count>=500 { break }
+	}
+	for i in 0..4 { o.d[1+i] = count>>8*i&255 }
+	house.send(h, p)
+}
+
+fn _is(d: [u8], at, n: int, t: [u8]) -> bool {
+	if len(t)!=n { return false }
+	for i in 0..n { if d[at+i]!=t[i] { return false } }
+	return true
+}
+
+fn new_seat() -> house.Seat {
+	return house.Seat { kind: house.OPEN, who: 0, name: [], ready: false }
+}
+
+// Takes name, game and map: they are the room's from now on.
+fn new_room(h: house.House, name, game: [u8], chart: house.Chart, rules: house.RoomRules) -> house.Room {
+	let r = house.Room {
+		id: h.next_room, name, game, host: 0, chart, rules, phase: house.LOBBY, made: false, queue: house.NOWHERE, seats: [], watchers: [], match_: none,
+		hosted: none, outside: []
+	}
+	h.next_room++
+	for _ in chart.teams { push(r.seats, new_seat()) }
+	push(h.rooms, r)
+	house.note(h, "room #% '~' map=~", r.id, 0, 0, 0, r.name, chart.file, "", "", "")
+	return r
+}
+
+fn _create(h: house.House, p: house.Person) {
+	let m = h.mail
+	let name = bytes.get_text(m, 65)
+	let chart = house.get_chart(m)
+	let rules = house.sane(house.get_rules(m))
+	if !m.good||len(chart.teams)==0 {
+		house.drop_chart(chart)
+		house.error(h, p, house.BAD_REQUEST, "net.error.bad_request")
+	} else {
+		house.leave_queue(p)
+		leave(h, p)
+		let r = new_room(h, len(name)==0 ? bytes.slice(p.name, 0, min(64, len(p.name))) : _typed(name, 64), bytes.slice(p.game, 0, len(p.game)), chart, rules)
+		r.host = p.id
+		enter(h, p, r, false)
+	}
+	delete name
+}
+
+fn _join(h: house.House, p: house.Person) {
+	let m = h.mail
+	let id = bytes.get_word(m)
+	let hash = bytes.get_wide(m)
+	let watch = bytes.get_byte(m)!=0
+	if let r = house.room(h, m.good ? id : 0) {
+		if !r.made {
+			if !bytes.same(r.game, p.game)||r.chart.hash!=hash { house.error(h, p, house.DATA_MISMATCH, "net.error.data_mismatch") }
+			else if r.phase==house.IN_MATCH&&!watch { house.error(h, p, house.IN_GAME, "net.error.in_game") }
+			else if watch&&!r.rules.watch { house.error(h, p, house.BAD_REQUEST, "net.error.no_spectators") }
+			else {
+				house.leave_queue(p)
+				if p.room!=id { leave(h, p) }
+				enter(h, p, r, watch)
+			}
+			return
+		}
+	}
+	house.error(h, p, house.NO_SUCH_ROOM, "net.error.no_such_room")
+}
+
+fn name_seat(s: house.Seat, name: [u8]) {
+	delete s.name
+	s.name = bytes.slice(name, 0, len(name))
+}
+
+fn _is_in(r: house.Room, who: long) -> bool {
+	for s in r.seats { if s.kind==house.HUMAN&&s.who==who { return true } }
+	for w in r.watchers { if w==who { return true } }
+	return false
+}
+
+fn enter(h: house.House, p: house.Person, r: house.Room, watch: bool) {
+	p.room = r.id
+	let plays = r.phase==house.IN_MATCH
+	if !_is_in(r, p.id) {
+		var seated = false
+		if !watch&&!plays {
+			for s in r.seats {
+				if s.kind!=house.OPEN { continue }
+				s.kind = house.HUMAN
+				s.who = p.id
+				name_seat(s, p.name)
+				seated = true
+				break
+			}
+		}
+		if !seated { push(r.watchers, p.id) }
+	}
+	house.tell_room(h, r)
+	if let m = r.match_ {     // one who comes late to watch gets all that happened, and follows some time behind
+		match_play.add_member(m, p.id, 0, 0)
+		match_play.tell_start(h, r, m, len(m.seats)-1, true)
+	}
+}
+
+fn unwatch(r: house.Room, who: long) {
+	var n = 0
+	for i in 0..len(r.watchers) {
+		if r.watchers[i]==who { continue }
+		r.watchers[n] = r.watchers[i]
+		n++
+	}
+	for _ in n..len(r.watchers) { let _last = pop(r.watchers) }
+}
+
+fn _open(s: house.Seat) {
+	s.kind = house.OPEN
+	s.who = 0
+	delete s.name
+	s.name = []
+	s.ready = false
+}
+
+fn leave(h: house.House, p: house.Person) {
+	let was = house.room(h, p.room)
+	p.room = 0
+	if let r = was {
+		if let m = r.match_ { match_play.dropped(h, r, m, p.id, true) }
+		for s in r.seats {
+			if s.kind!=house.HUMAN||s.who!=p.id { continue }
+			if r.hosted!=none { s.who = 0 } else { _open(s) }     // a hosted seat stays that of the ticket
+		}
+		unwatch(r, p.id)
+		if p.on {
+			house.write_no_room(h)
+			house.send(h, p)
+		}
+		if r.host==p.id {     // somebody who is still there gets the room
+			r.host = 0
+			for s in r.seats {
+				if s.kind==house.HUMAN {
+					r.host = s.who
+					break
+				}
+			}
+			if r.host==0&&len(r.watchers)>0 { r.host = r.watchers[0] }
+			if let m = r.match_ { match_play.share_bots(h, r, m) }
+		}
+		house.tell_room(h, r)
+	}
+}
+
+// Rooms go only here, never while a message is at work.
+fn sweep(h: house.House) {
+	if len(h.rooms)==0 { return }
+	house.clear(h.ids)
+	for r in h.rooms { push(h.ids, 0) }
+	for p in h.people {
+		let at = house.room_place(h, p.room)
+		if at>=0 { h.ids[at] = 1 }
+	}
+	var n = 0
+	for i in 0..len(h.rooms) {
+		let r = h.rooms[i]
+		var stays = h.ids[i]!=0
+		if let o = r.hosted { if !o.done { stays = true } }
+		if stays {
+			h.rooms[n] = r
+			n++
+		} else {
+			house.log(h, "room #% closed", r.id, 0, 0, r.name)
+			if r.phase==house.IN_MATCH { match_play.no_machine(h, r) }
+			house.drop_room(r)
+		}
+	}
+	for _ in n..len(h.rooms) { let _last = pop(h.rooms) }
+}
+
+// ---- what a player asks for in his room
+
+fn _rules_him(p: house.Person, r: house.Room?) -> bool {
+	if let x = r { return x.host==p.id&&x.phase==house.LOBBY }
+	return false
+}
+
+fn _made(r: house.Room?) -> bool {
+	if let x = r { return x.made }
+	return true
+}
+
+fn _change(h: house.House, p: house.Person, room: house.Room?, map: bool) {
+	if !_rules_him(p, room)||_made(room) {
+		house.error(h, p, house.NOT_HOST, "net.error.not_host")
+		return
+	}
+	let m = h.mail
+	if let r = room {
+		if map {
+			let chart = house.get_chart(m)
+			if !m.good||len(chart.teams)==0 {
+				house.drop_chart(chart)
+				return
+			}
+			house.drop_chart(r.chart)
+			r.chart = chart
+			_fit(r)
+		} else {
+			let rules = house.get_rules(m)
+			if !m.good { return }
+			r.rules = house.sane(rules)
+			for s in r.seats { s.ready = false }
+		}
+		house.tell_room(h, r)
+	}
+}
+
+// As many seats as the map has: people and bots keep their order, those without a seat watch.
+fn _fit(r: house.Room) {
+	let want = len(r.chart.teams)
+	var n = 0
+	for i in 0..len(r.seats) {
+		let s = r.seats[i]
+		if s.kind!=house.HUMAN&&s.kind!=house.BOT { continue }
+		if n<want {
+			let other = r.seats[n]
+			r.seats[n] = s
+			r.seats[i] = other
+			s.ready = false
+			n++
+		} else if s.kind==house.HUMAN { push(r.watchers, s.who) }
+	}
+	for i in n..len(r.seats) { _open(r.seats[i]) }
+	while len(r.seats)<want { push(r.seats, new_seat()) }
+	while len(r.seats)>want { house.drop_seat(pop(r.seats)) }
+}
+
+fn _take_seat(h: house.House, p: house.Person, room: house.Room?) {
+	let slot = bytes.get_byte(h.mail)
+	if let r = room {
+		if r.phase!=house.LOBBY||r.made { return }
+		if slot>len(r.seats)||(slot!=0&&r.seats[slot-1].kind!=house.OPEN) {
+			house.error(h, p, house.ROOM_FULL, "net.error.slot_taken")
+			return
+		}
+		for s in r.seats { if s.kind==house.HUMAN&&s.who==p.id { _open(s) } }
+		unwatch(r, p.id)
+		if slot!=0 {
+			let s = r.seats[slot-1]
+			s.kind = house.HUMAN
+			s.who = p.id
+			name_seat(s, p.name)
+			s.ready = false
+		} else { push(r.watchers, p.id) }
+		house.tell_room(h, r)
+	}
+}
+
+fn bot(s: house.Seat) {
+	s.kind = house.BOT
+	s.who = 0
+	delete s.name
+	s.name = bytes.letters("@net.bot")
+	s.ready = true
+}
+
+fn _seat_kind(h: house.House, p: house.Person, room: house.Room?) {
+	let slot = bytes.get_byte(h.mail)
+	let kind = bytes.get_byte(h.mail)&3
+	if !_rules_him(p, room)||_made(room) {
+		house.error(h, p, house.NOT_HOST, "net.error.not_host")
+		return
+	}
+	if let r = room {
+		if slot==0||slot>len(r.seats)||kind==house.HUMAN { return }
+		let s = r.seats[slot-1]
+		if s.kind==house.HUMAN { push(r.watchers, s.who) }
+		_open(s)
+		s.kind = kind
+		if kind==house.BOT { bot(s) }
+		house.tell_room(h, r)
+	}
+}
+
+fn _ready(h: house.House, p: house.Person, room: house.Room?) {
+	let ready = bytes.get_byte(h.mail)!=0
+	if let r = room {
+		if r.phase!=house.LOBBY { return }
+		for s in r.seats { if s.kind==house.HUMAN&&s.who==p.id { s.ready = ready } }
+		house.tell_room(h, r)
+	}
+}
+
+fn _start(h: house.House, p: house.Person, room: house.Room?) {
+	if !_rules_him(p, room) {
+		house.error(h, p, house.NOT_HOST, "net.error.not_host")
+		return
+	}
+	if let r = room {
+		var humans = 0
+		var ready = true
+		for s in r.seats {
+			if s.kind!=house.HUMAN { continue }
+			humans++
+			if !s.ready&&s.who!=p.id { ready = false }
+		}
+		if humans==0||!ready { house.error(h, p, house.NOT_READY, "net.error.not_ready") } else { match_play.start(h, r) }
+	}
+}
+
+fn _chat(h: house.House, p: house.Person, room: house.Room?) {
+	let m = h.mail
+	let _from = bytes.get_word(m)
+	let _name_size = bytes.pass_text(m)
+	let n = bytes.pass_text(m)
+	if !m.good { return }
+	if let r = room {
+		let o = house.start(h, 75)
+		bytes.word(o, p.id)
+		bytes.text(o, p.name)
+		bytes.word(o, min(n, 500))
+		bytes.add(o, m.b.d, m.at-n, min(n, 500))
+		house.to_room(h, r.id)
+	}
+}
+
+fn _ping(h: house.House, p: house.Person, room: house.Room?) {
+	let mark = bytes.get_wide(h.mail)
+	var tick: long = 0
+	if let r = room { if let m = r.match_ { tick = match_queue.tick_at(m.clock, h.now) } }
+	let o = house.start(h, 76)
+	bytes.wide(o, mark)
+	bytes.word(o, tick)
+	house.send(h, p)
+}
+
+// Muting for all is the right of the host of a room; the rest is between two people.
+fn _voices(h: house.House, p: house.Person, room: house.Room?) {
+	let m = h.mail
+	if bytes.get_byte(m)==MUTE_FOR_ALL {
+		let who = bytes.get_word(m)
+		let on = bytes.get_byte(m)
+		var rules = false
+		if let r = room { rules = r.host==p.id }
+		if !rules||who==p.id||!m.good||on>1||m.at<m.b.n { return }
+		house.note(h, "voice: host % ^ client %", p.id, who, 0, 0, p.name, p.name, on!=0 ? "muted" : "unmuted", "", "")
+	}
+	let _done = h.ask(house.ServerAsk.VOICE_WISH, p.id, m.b.n, bytes.give(m.b))
+}
+
+const MUTE_FOR_ALL = 7
+
+// Where everybody is, for the host that passes voices on.
+fn tell_voices(h: house.House) {
+	let at = bytes.give(h.out)
+	let _begun = h.ask(house.ServerAsk.VOICE_BEGIN, 0, 0, at)
+	for r in h.rooms {
+		for i in 0..len(r.seats) {
+			let s = r.seats[i]
+			if s.kind!=house.HUMAN||house.person(h, s.who)==none { continue }     // his seat may outlive him
+			let team = i<len(r.chart.teams) ? int(r.chart.teams[i]) : i+1&255
+			let _told = h.ask(house.ServerAsk.VOICE_HERE, s.who, r.id<<9|team<<1, at)
+		}
+		for w in r.watchers { if house.person(h, w)!=none { let _told = h.ask(house.ServerAsk.VOICE_HERE, w, r.id<<9|1, at) } }
+	}
+	let _ended = h.ask(house.ServerAsk.VOICE_END, 0, 0, at)
+}

@@ -24,15 +24,13 @@ public:
     const std::array<size_t,4>& counts()const{return counts_;}
     std::span<const float> timeSteps()const{return steps_;}
 private:
-    struct State {unsigned elapsed=0,level=0;bool initialized=false,force=false;};
+    struct State {int32_t elapsed=0,level=0;bool initialized=false,force=false;}; // ClothHang of cloth_lod.fdg
     LodSettings settings_;
     bool enabled_=true;
     unsigned minimumLevel_=0;
     uint64_t tick_=0;
     std::vector<State> states_;
     std::vector<float> steps_;
-    std::vector<unsigned> groupLevels_;
-    std::vector<uint8_t> groupForced_;
     std::array<size_t,4> counts_{};
 };
 }

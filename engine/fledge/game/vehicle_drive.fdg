@@ -1,0 +1,34 @@
+use game/num
+use game/vehicle_controllers
+use vehicle
+
+struct DriveScreenStick {
+	angle: num.Num
+	magnitude: num.Num
+	handbrake: bool
+}
+
+enum DriveStick { Tank, Steer }
+
+fn ordinal_drive_stick(x: DriveStick) -> int {
+	return match x {
+		Tank => 0
+		Steer => 1
+	}
+}
+
+fn drive_stick_of(n: int) -> DriveStick {
+	if n==1 { return DriveStick.Steer }
+	return DriveStick.Tank
+}
+
+fn vehicle_input_from_stick(mode: DriveStick, s: DriveScreenStick, car: vehicle_controllers.VehicleState) -> vehicle_controllers.VehicleInput {
+	let in_ = vehicle_controllers.new_vehicle_input()
+	in_.handbrake = s.handbrake
+	let pedals = array(3, num.zero())
+	vehicle.stick(pedals, mode==DriveStick.Tank, s.angle, s.magnitude, car.yaw, car.velocity.x, car.velocity.z)
+	in_.throttle = pedals[0]
+	in_.brake = pedals[1]
+	in_.steer = pedals[2]
+	return in_
+}

@@ -1,0 +1,174 @@
+// The picture of a flat map in the corner of the screen (engine/view/game/PlanarMinimap.h): the ground, fog, dots of things, marks and the frame
+// of the camera. A pixel is an int with red in its lowest byte.
+//
+// GPU-TWIN: exempt: a picture of at most 192 pixels a side; the loops over it take less time than sending a job to the card.
+// SIMD: exempt: the C compiler makes vectors of the rows; the rest are a few rectangles.
+use math
+
+const _GRASS = 0xff325c3c
+const _WATER = 0xff966432
+const _ROCK = 0xff646a6e
+const _DARK = 0xff120e0c
+const _WHITE: int = -1
+
+const _OPEN = 1 // bits of a cell: MapGrid.h
+const _WET = 2
+
+// The part of the map that the picture shows, in cells, and its pixels.
+struct Area {
+	left, top, right, bottom: f32
+	wide, high: int
+	columns, rows: int // cells of the map
+}
+
+fn _packed(c: long) -> int = unchecked(int(c))
+
+fn _colour(r, g, b: int) -> int = unchecked(255<<24)|b<<16|g<<8|r
+
+// The cell under each column or row of the picture.
+fn _cells(from, to: f32, pixels, cells: int) -> [int] {
+	return map(range(0, pixels), i => math.clamp(int(from+f32(i)/f32(pixels)*(to-from)), 0, cells-1))
+}
+
+fn _texels(from, to: f32, pixels, cells, texels: int) -> [int] {
+	return map(range(0, pixels), i => min(texels-1, int(max(f32(0.0), from+f32(i)/f32(pixels)*(to-from))/f32(cells)*f32(texels))))
+}
+
+// The ground: the kind of each cell, under the painted picture (RGBA, `sizes` its width and height) if there is one.
+fn ground(a: Area, cells, painted: [u8], sizes, out: [int]) {
+	let kinds = [_packed(_ROCK), _packed(_GRASS), _packed(_WATER), _packed(_GRASS)]
+	let xs = _cells(a.left, a.right, a.wide, a.columns)
+	let ys = _cells(a.top, a.bottom, a.high, a.rows)
+	for y in 0..a.high {
+		let row = ys[y]*a.columns
+		for x in 0..a.wide { out[y*a.wide+x] = kinds[cells[row+xs[x]]&(_OPEN|_WET)] }
+	}
+	if len(painted)==0 { return }
+	let us = _texels(a.left, a.right, a.wide, a.columns, sizes[0])
+	let vs = _texels(a.top, a.bottom, a.high, a.rows, sizes[1])
+	for y in 0..a.high {
+		for x in 0..a.wide {
+			let p = (vs[y]*sizes[0]+us[x])*4
+			let alpha = painted[p+3]
+			let c = out[y*a.wide+x]
+			let r = (painted[p]*alpha+(c&255)*(255-alpha)+127)/255
+			let g = (painted[p+1]*alpha+(c>>8&255)*(255-alpha)+127)/255
+			let b = (painted[p+2]*alpha+(c>>16&255)*(255-alpha)+127)/255
+			out[y*a.wide+x] = _colour(r, g, b)
+		}
+	}
+}
+
+// Fog over the ground: `seen` has 0 for a cell nobody saw, 1 for one seen before.
+fn fog(a: Area, seen: [u8], pixels: [int]) {
+	let xs = _cells(a.left, a.right, a.wide, a.columns)
+	let ys = _cells(a.top, a.bottom, a.high, a.rows)
+	for y in 0..a.high {
+		let row = ys[y]*a.columns
+		let at = y*a.wide
+		for x in 0..a.wide {
+			let s = seen[row+xs[x]]
+			if s==0 {
+				pixels[at+x] = _packed(_DARK)
+			} else if s==1 {
+				let c = pixels[at+x]
+				pixels[at+x] = _colour((c&255)*3/5, (c>>8&255)*3/5, (c>>16&255)*3/5)
+			}
+		}
+	}
+}
+
+fn _first(low, scale: f32, pixels: int) -> int = math.clamp(int(floor(low*scale)), 0, pixels-1)
+
+fn _last(low, high, scale: f32, pixels: int) -> int {
+	return math.clamp(max(int(floor(low*scale)), int(math.ceil(high*scale))-1), 0, pixels-1)
+}
+
+// Squares of one colour: `places` has x, z and half a side of each.
+fn dots(a: Area, places: [f32], colours, pixels: [int]) {
+	let sx = f32(a.wide)/(a.right-a.left)
+	let sy = f32(a.high)/(a.bottom-a.top)
+	for i in 0..len(colours) {
+		let r = places[i*3+2]
+		if !(places[i*3]+r>=a.left&&places[i*3]-r<a.right&&places[i*3+1]+r>=a.top&&places[i*3+1]-r<a.bottom) { continue }
+		let x = places[i*3]-a.left
+		let z = places[i*3+1]-a.top
+		let x0 = _first(x-r, sx, a.wide)
+		let x1 = _last(x-r, x+r, sx, a.wide)
+		for y in _first(z-r, sy, a.high).._last(z-r, z+r, sy, a.high)+1 {
+			for k in y*a.wide+x0..y*a.wide+x1+1 { pixels[k] = colours[i] }
+		}
+	}
+}
+
+fn _mixed(under, over: int, share: f32) -> int = int(f32(under&255)*(1.0-share)+f32(over&255)*share)
+
+// Rings and discs over the picture: `places` has x, z and the radius of each, the highest byte of a colour is how strong it is.
+fn marks(a: Area, places: [f32], colours: [int], rings: [u8], pixels: [int]) {
+	let sx = f32(a.wide)/(a.right-a.left)
+	let sy = f32(a.high)/(a.bottom-a.top)
+	for i in 0..len(colours) {
+		let c = colours[i]
+		let share = f32(c>>24&255)/255.0
+		let x = (places[i*3]-a.left)*sx
+		let y = (places[i*3+1]-a.top)*sy
+		let rx = max(f32(1.0), places[i*3+2]*sx)
+		let ry = max(f32(1.0), places[i*3+2]*sy)
+		let edge = 0.75/min(rx, ry)
+		for py in max(0, int(y-ry-1.0))..min(a.high-1, int(y+ry+1.0))+1 {
+			for px in max(0, int(x-rx-1.0))..min(a.wide-1, int(x+rx+1.0))+1 {
+				let d = math.hypot((f32(px)+0.5-x)/rx, (f32(py)+0.5-y)/ry)
+				if rings[i]!=0 ? abs(d-1.0)>edge : d>1.0 { continue }
+				let k = py*a.wide+px
+				let p = pixels[k]
+				pixels[k] = _colour(_mixed(p, c, share), _mixed(p>>8, c>>8, share), _mixed(p>>16, c>>16, share))
+			}
+		}
+	}
+}
+
+// What the camera sees: a white line through four places (x, z), or the rectangle around them. It is two pixels wide, as a screen that
+// shows the picture smaller would lose some of a thinner one.
+fn frame(a: Area, places: [f32], square: bool, pixels: [int]) {
+	var q = places
+	if square {
+		let xs = [places[0], places[2], places[4], places[6]]
+		let zs = [places[1], places[3], places[5], places[7]]
+		q = [min(xs), min(zs), max(xs), min(zs), max(xs), max(zs), min(xs), max(zs)]
+	}
+	let sx = f32(a.wide)/(a.right-a.left)
+	let sy = f32(a.high)/(a.bottom-a.top)
+	for i in 0..4 {
+		let ax = q[i*2]
+		let az = q[i*2+1]
+		let dx = q[(i+1)%4*2]-ax
+		let dz = q[(i+1)%4*2+1]-az
+		let steps = min(int(max(abs(dx)*sx, abs(dz)*sy)), 1000000)+1
+		for s in 0..steps+1 {
+			let t = f32(s)/f32(steps)
+			let x = int(floor((ax-a.left+dx*t)*sx))
+			let y = int(floor((az-a.top+dz*t)*sy))
+			if x<-1||y<-1||x>=a.wide||y>=a.high { continue }
+			for py in max(0, y)..min(a.high, y+2) {
+				for px in max(0, x)..min(a.wide, x+2) { pixels[py*a.wide+px] = _WHITE }
+			}
+		}
+	}
+}
+
+test "ground, fog, a dot and a mark" {
+	let a = Area { left: 0.0, top: 0.0, right: 4.0, bottom: 2.0, wide: 8, high: 4, columns: 4, rows: 2 }
+	let pixels = array(32, 0)
+	let cells: [u8] = [1, 2, 0, 3, 1, 1, 1, 1]
+	ground(a, cells, [], [], pixels)
+	assert pixels[0]==_packed(_GRASS)&&pixels[2]==_packed(_WATER)&&pixels[4]==_packed(_ROCK)&&pixels[7]==_packed(_GRASS)
+	let seen: [u8] = [0, 1, 2, 2, 2, 2, 2, 2]
+	fog(a, seen, pixels)
+	assert pixels[0]==_packed(_DARK)&&pixels[2]==_colour(30, 60, 90)&&pixels[4]==_packed(_ROCK)
+	dots(a, [3.0, 1.0, 0.5], [77], pixels)
+	assert count(pixels, p => p==77)==4
+	marks(a, [1.0, 1.5, 0.5], [_colour(255, 255, 255)], [0], pixels)
+	assert count(pixels, p => p==_WHITE)==4
+	frame(a, [-1.0, -1.0, 9.0, -1.0, 9.0, 9.0, -1.0, 9.0], false, pixels)
+	assert count(pixels, p => p==_WHITE)==4
+}

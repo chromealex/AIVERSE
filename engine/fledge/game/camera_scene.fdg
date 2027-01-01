@@ -1,0 +1,513 @@
+// CameraSceneAsset.h and CameraProjectLoader.h. Project data only, before presentation.
+// GPU-TWIN and SIMD exempt: ordered validation and structural ECS edits for up to 256 cameras.
+use camera_blocks
+use camera_order as order
+use data_fields as fields
+use ecs
+use ecs_world as world
+use fs
+use game/num
+use game/scene_hierarchy as tree
+use game_data as data
+use game_document as doc
+use world_cameras as cam
+
+const MAX_PIXELS: long = 67108864
+
+struct Name { id: long, name: str }
+struct Update { mode, every, rate: int }
+struct Drive { exposure, depth: bool, compensation, circle: f64 }
+
+struct Scene {
+	h: tree.Hierarchy
+	c: cam.Cameras
+	names: world.Pool[Name]
+	updates: world.Pool[Update]
+	drives: world.Pool[Drive]
+	reads: world.Pool[[u64]] // runtime texture keys, not part of cameras.json
+}
+
+fn _standing(h: tree.Hierarchy, e: ecs.Entity) -> cam.Standing? {
+	let i = world.row(h.place.rows,e)
+	if i<0 { return none }
+	let at = i*h.place.width
+	let v = h.place.values
+	return cam.Standing { at: cam._at(num.float(v[at]),num.float(v[at+1]),num.float(v[at+2])),
+		turn_x: num.float(v[at+3]), turn_y: num.float(v[at+4]), turn_z: num.float(v[at+5]), turn_w: num.float(v[at+6]) }
+}
+
+fn scene(h: tree.Hierarchy) -> Scene = Scene {
+	h, c: cam.cameras(h.w,e=>_standing(h,e)), names: world.member(h.w), updates: world.member(h.w),
+	drives: world.member(h.w), reads: world.member(h.w)
+}
+
+fn dependencies(s: Scene,e: ecs.Entity,keys: [u64]) -> bool {
+	if !world.alive(s.h.w.entities,e)||len(keys)>order.MOST_READS { return false }
+	world.put(s.reads,e,keys[..])
+	return true
+}
+
+fn _out() -> cam.CameraOutput = cam.CameraOutput { texture: 0, to_screen: true, width: 0, height: 0, hdr: false, depth: true }
+fn _update() -> Update = Update { mode: order.EVERY_FRAME, every: 1, rate: 30 }
+fn _drive() -> Drive = Drive { exposure: false, depth: false, compensation: 0.0, circle: 0.0 }
+
+// Append the read keys in the same order as the scheduler wishes.
+fn wish(s: Scene,e: ecs.Entity,keys: [u64]) -> order.CameraWish? {
+	let row = world.row(s.c.eyes,e)
+	if row<0||!s.c.eyes.data[row].on { return none }
+	let o = cam._of(s.c.outputs,e)??_out()
+	let u = cam._of(s.updates,e)??_update()
+	let reads: [u64] = cam._of(s.reads,e)??[]
+	for i in 0..order.MOST_READS { push(keys,i<len(reads) ? reads[i] : u64(0)) }
+	let part = cam._of(s.c.parts,e)
+	let stack = cam._of(s.c.stacks,e)
+	var layered = false
+	if let p = part { layered = p.on }
+	if let t = stack { layered = layered||t.overlay }
+	return order.CameraWish { entity: cam._key(e), target: o.texture, priority: s.c.eyes.data[row].priority, width: o.width, height: o.height,
+		every: u.every, rate: u.rate, reads: len(reads), kind: o.to_screen ? 0 : 1, mode: u.mode, hdr: o.hdr, depth: o.depth, layered }
+}
+
+fn _ratio(a,b: long) -> f64 = num.float(num.ratio(a,b))
+fn _real(j: data.Node,other: f64) -> f64! = num.float(fields.number(j,num.from_float(other))?)
+fn _n(j: data.Node,key: str,other: f64) -> f64! = _real(data.member(j,key),other)?
+fn _i(j: data.Node,key: str,other,low,high: long) -> int! = int(max(low,min(high,fields.whole_in(j,key,other)?)))
+
+fn _spot(j: data.Node,other: cam.Spot) -> cam.Spot! {
+	if j.kind!=data.LIST||len(j.items)!=3 { return other }
+	return cam._at(_real(j.items[0],other.x)?,_real(j.items[1],other.y)?,_real(j.items[2],other.z)?)
+}
+
+fn _local(j: data.Node) -> [num.Num]! {
+	let v = tree.identity()
+	let p = data.member(j,"position")
+	let q = data.member(j,"rotation")
+	if p.kind==data.LIST&&len(p.items)==3 { for i in 0..3 { v[i] = fields.number(p.items[i],v[i])? } }
+	if q.kind==data.LIST&&len(q.items)==4 { for i in 0..4 { v[3+i] = fields.number(q.items[i],v[3+i])? } }
+	return v
+}
+
+fn _decimal(n: f64) -> data.Node = doc.decimal(n,5)
+fn _put(j: data.Node,k: str,n: f64) { data.put(j,k,_decimal(n)) }
+fn _whole(j: data.Node,k: str,n: long) { data.put(j,k,doc.integer(n)) }
+fn _flag(j: data.Node,k: str,b: bool) { data.put(j,k,doc.flag(b)) }
+fn _word(j: data.Node,k,v: str) { data.put(j,k,data.text_of(v)) }
+fn _array(a: [f64]) -> data.Node {
+	let list = data.new_list()
+	for n in a { push(list.items,_decimal(n)) }
+	return list
+}
+fn _vec(p: cam.Spot) -> data.Node = _array([p.x,p.y,p.z])
+fn _block(j: data.Node,k: str) -> data.Node {
+	let x = data.new_object()
+	data.put(j,k,x)
+	return x
+}
+
+fn follow_default() -> cam.CameraFollow = cam.CameraFollow {
+	pitch:58.0,yaw:0.0,distance:20.0,nearest:10.0,farthest:40.0,smoothing:6.0,ahead_smoothing:3.0,speed_ahead:0.0,most_ahead:0.0,
+	speed_from:0.0,speed_to:0.0,speed_distance:0.0,speed_smoothing:1.5,fov:0.0,bounds:false,least_x:0.0,least_z:0.0,most_x:0.0,most_z:0.0,margin:0.0
+}
+fn shoulder_default() -> cam.CameraShoulder = cam.CameraShoulder {
+	nearest:_ratio(3,5),radius:0.25,least_pitch:-60.0,most_pitch:70.0,pitch:10.0,pull_in:40.0,push_out:4.0,turning:18.0,heading:0.0,
+	rest_after:2.5,rest:2.0,rests_moving:false,orbit_rate:0.25,pitch_rate:0.0,fov:0.0
+}
+
+fn follow(block: data.Node,f: cam.CameraFollow) -> ! {
+	if block.kind!=data.OBJECT { return }
+	var j = block
+	let preset = data.member(block,"preset")
+	if preset.kind==data.TEXT {
+		j = data.member(data.parse(camera_blocks.framings())?,preset.text)
+		if j.kind!=data.OBJECT { fail("camera: unknown preset '"+preset.text+"'") }
+		for i in 0..len(block.names) { data.put(j,block.names[i],block.items[i]) }
+	}
+	f.pitch = _n(j,"pitch",f.pitch)?
+	f.yaw = _n(j,"yaw",f.yaw)?
+	f.distance = _n(j,"distance",f.distance)?
+	f.nearest = _n(j,"minDistance",f.nearest)?
+	f.farthest = _n(j,"maxDistance",f.farthest)?
+	f.smoothing = _n(j,"smoothing",f.smoothing)?
+	f.ahead_smoothing = _n(j,"lookAheadSmoothing",f.ahead_smoothing)?
+	f.speed_ahead = _n(j,"velocityLookAhead",f.speed_ahead)?
+	f.most_ahead = _n(j,"maxLookAhead",f.most_ahead)?
+	f.fov = _n(j,"fov",f.fov)?
+	f.margin = _n(j,"margin",f.margin)?
+
+	let z = data.member(j,"speedZoom")
+	if z.kind==data.OBJECT {
+		f.speed_from = _n(z,"from",0.0)?
+		f.speed_to = _n(z,"to",0.0)?
+		f.speed_distance = _n(z,"distance",f.distance)?
+		f.speed_smoothing = _n(z,"smoothing",f.speed_smoothing)?
+	}
+	let b = data.member(j,"bounds")
+	f.bounds = b.kind==data.LIST&&len(b.items)==4
+	if f.bounds {
+		f.least_x = _real(b.items[0],0.0)?
+		f.least_z = _real(b.items[1],0.0)?
+		f.most_x = _real(b.items[2],0.0)?
+		f.most_z = _real(b.items[3],0.0)?
+		if f.most_x<f.least_x||f.most_z<f.least_z { fail("Invalid camera follow bounds") }
+	}
+	if f.distance<=0.0||any([f.nearest,f.farthest,f.smoothing,f.ahead_smoothing,f.speed_ahead,f.most_ahead,f.fov,f.speed_smoothing],x=>x<0.0) {
+		fail("Invalid camera follow values")
+	}
+	return
+}
+
+fn follow_json(f: cam.CameraFollow) -> data.Node {
+	let j = data.new_object()
+	_put(j,"pitch",f.pitch)
+	_put(j,"yaw",f.yaw)
+	_put(j,"distance",f.distance)
+	_put(j,"minDistance",f.nearest)
+	_put(j,"maxDistance",f.farthest)
+	_put(j,"smoothing",f.smoothing)
+	_put(j,"lookAheadSmoothing",f.ahead_smoothing)
+	_put(j,"velocityLookAhead",f.speed_ahead)
+	_put(j,"maxLookAhead",f.most_ahead)
+	_put(j,"fov",f.fov)
+	_put(j,"margin",f.margin)
+
+	if f.speed_to>f.speed_from {
+		let z = _block(j,"speedZoom")
+		_put(z,"from",f.speed_from)
+		_put(z,"to",f.speed_to)
+		_put(z,"distance",f.speed_distance)
+		_put(z,"smoothing",f.speed_smoothing)
+	}
+	if f.bounds { data.put(j,"bounds",_array([f.least_x,f.least_z,f.most_x,f.most_z])) }
+	return j
+}
+
+fn shoulder(j: data.Node,f: cam.CameraShoulder) -> ! {
+	if j.kind!=data.OBJECT { return }
+	f.nearest = _n(j,"minDistance",f.nearest)?
+	f.radius = _n(j,"radius",f.radius)?
+	f.least_pitch = _n(j,"minPitch",f.least_pitch)?
+	f.most_pitch = _n(j,"maxPitch",f.most_pitch)?
+	f.pitch = _n(j,"pitch",f.pitch)?
+	f.pull_in = _n(j,"pullIn",f.pull_in)?
+	f.push_out = _n(j,"pushOut",f.push_out)?
+	f.turning = _n(j,"angleResponse",f.turning)?
+	f.heading = _n(j,"headingResponse",f.heading)?
+	f.rest_after = _n(j,"recenterAfter",f.rest_after)?
+	f.rest = _n(j,"recenterResponse",f.rest)?
+	f.rests_moving = fields.flag_in(j,"returnWhileMoving",f.rests_moving)
+	f.orbit_rate = _n(j,"orbitSensitivity",f.orbit_rate)?
+	f.pitch_rate = _n(j,"pitchSensitivity",f.pitch_rate)?
+	f.fov = _n(j,"fov",f.fov)?
+
+	if f.nearest<=0.0||f.radius<0.0||f.least_pitch>=f.most_pitch||f.least_pitch<-89.0||f.most_pitch>89.0||
+		f.pull_in<=0.0||f.push_out<=0.0||f.turning<=0.0||f.heading<0.0||f.rest_after<0.0||f.rest<0.0||f.fov<0.0||f.fov>=179.0 {
+		fail("Invalid camera shoulder values")
+	}
+	return
+}
+
+fn shoulder_json(f: cam.CameraShoulder) -> data.Node {
+	let j = data.new_object()
+	_put(j,"minDistance",f.nearest)
+	_put(j,"radius",f.radius)
+	_put(j,"minPitch",f.least_pitch)
+	_put(j,"maxPitch",f.most_pitch)
+	_put(j,"pitch",f.pitch)
+	_put(j,"pullIn",f.pull_in)
+	_put(j,"pushOut",f.push_out)
+	_put(j,"angleResponse",f.turning)
+	_put(j,"headingResponse",f.heading)
+	_put(j,"recenterAfter",f.rest_after)
+	_put(j,"recenterResponse",f.rest)
+	_flag(j,"returnWhileMoving",f.rests_moving)
+	_put(j,"orbitSensitivity",f.orbit_rate)
+	_put(j,"pitchSensitivity",f.pitch_rate)
+	_put(j,"fov",f.fov)
+
+	return j
+}
+
+struct _Item {
+	name: Name
+	local: [num.Num]
+	eye: cam.CameraEye
+	output: cam.CameraOutput
+	update: Update
+	part: cam.CameraPart
+	stack: cam.CameraStack
+	rig: cam.CameraRig
+	glass: cam.CameraGlass
+	drive: Drive
+	follow: cam.CameraFollow?
+	shoulder: cam.CameraShoulder?
+	rail: cam.CameraRail?
+	shake: cam.CameraShake?
+}
+
+fn _rail(j: data.Node) -> cam.CameraRail! {
+	let list = data.member(j,"points")
+	if list.kind!=data.LIST||len(list.items)>8 { fail("Camera rail needs at most 8 points") }
+	let points: [cam.Spot] = []
+	for p in list.items {
+		if p.kind!=data.LIST||len(p.items)!=3 { fail("Invalid camera rail point") }
+		push(points,_spot(p,cam._at(0.0,0.0,0.0))?)
+	}
+	let seconds = _n(j,"duration",5.0)?
+	if seconds<=0.0 { fail("Camera rail duration must be positive") }
+	let kind = data.text_in(j,"interpolation","linear")
+	if kind!="linear"&&kind!="catmullRom" { fail("Unknown camera rail interpolation") }
+	let ease = data.text_in(j,"ease","none")
+	if ease!="none"&&ease!="inOut" { fail("Unknown camera rail ease") }
+	return cam.CameraRail { points, seconds, loop: fields.flag_in(j,"loop",false), even: fields.flag_in(j,"constantSpeed",false),
+		shape: kind=="linear" ? 0 : 1, ease: ease=="none" ? 0 : 1 }
+}
+
+fn _shake(j: data.Node) -> cam.CameraShake! {
+	let f = cam.CameraShake { place:_n(j,"positionAmplitude",0.0)?, turn:_n(j,"rotationAmplitude",0.0)?, rate:_n(j,"frequency",12.0)?,
+		start:_n(j,"startTime",0.0)?, seconds:_n(j,"duration",0.0)?, fade:_n(j,"fadeExponent",1.0)?, seed:0, style:0 }
+	let style = data.text_in(j,"style","sine")
+	if style!="sine"&&style!="noise" { fail("Unknown camera shake style") }
+	f.style = style=="noise" ? 1 : 0
+	f.seed = fields.whole_in(j,"seed",0)?
+	if f.seed<0||f.seed>4294967295 { fail("Invalid camera shake seed") }
+	if any([f.place,f.turn,f.rate,f.seconds,f.fade],x=>x<0.0) { fail("Invalid camera shake values") }
+	return f
+}
+
+struct _Seen { ids: {long: bool}, keys: {u64: bool}, remaining: long }
+
+fn _item(j: data.Node,seen: _Seen) -> _Item! {
+	if j.kind!=data.OBJECT { fail("Invalid camera object") }
+	let id = fields.whole_in(j,"id",0)?
+	if id<=0||has(seen.ids,id) { fail("Duplicate/invalid camera id") }
+	seen.ids[id] = true
+	let local = _local(j)?
+	let v = data.member(j,"camera")
+	if v.kind!=data.OBJECT { fail("Missing camera settings") }
+	let eye = cam.CameraEye { flat:data.text_in(v,"projection","")=="ortho",fov:_n(v,"fov",0.75)?,half_height:_n(v,"orthographicHalfHeight",10.0)?,
+		near_end:_n(v,"near",_ratio(1,10))?, far_end:_n(v,"far",1000.0)?, priority:_i(v,"priority",0,-10000,10000)?,
+		seen:fields.whole_in(v,"visibleMask",4294967295)?&4294967295,on:fields.flag_in(v,"enabled",true) }
+	if eye.fov<=0.0||eye.fov>=3.0||eye.half_height<=0.0||eye.near_end<=0.0||eye.far_end<=eye.near_end { fail("Invalid camera clip/projection") }
+	let o = data.member(j,"output")
+	let output = cam.CameraOutput { to_screen:data.text_in(o,"kind","")!="texture", texture:u64(max(long(0),fields.whole_in(o,"key",0)?)),
+		width:_i(o,"width",0,0,8192)?, height:_i(o,"height",0,0,8192)?, hdr:fields.flag_in(o,"hdr",false), depth:fields.flag_in(o,"depth",true) }
+	if !output.to_screen&&output.texture==0 { fail("Texture camera requires output key") }
+	if (output.width==0)!=(output.height==0) { fail("Camera output width and height must both be set or both be 0") }
+	if !output.to_screen {
+		if has(seen.keys,output.texture) { fail("Duplicate camera texture output key") }
+		seen.keys[output.texture] = true
+		seen.remaining -= long(output.width)*output.height
+		if seen.remaining<0 { fail("Camera texture outputs exceed the total pixel budget") }
+	}
+	let u = data.member(j,"update")
+	let update = Update { mode:_i(u,"mode",0,0,4)?, every:_i(u,"everyNFrames",1,1,65535)?, rate:_i(u,"rateHz",30,1,1000)? }
+	let p = data.member(j,"viewport")
+	let part = cam.CameraPart { x:_n(p,"x",0.0)?, y:_n(p,"y",0.0)?, width:_n(p,"width",1.0)?, height:_n(p,"height",1.0)?, on:fields.flag_in(p,"enabled",false) }
+	let t = data.member(j,"stack")
+	let stack = cam.CameraStack { order:_i(t,"order",0,-1000,1000)?, opacity:_n(t,"opacity",1.0)?, overlay:fields.flag_in(t,"overlay",false) }
+	let r = data.member(j,"rig")
+	let rig = cam.CameraRig { mode:_i(r,"mode",0,0,cam.SHOULDER)?, target:ecs.nobody(), offset:_spot(data.member(r,"offset"),cam._at(0.0,2.0,-5.0))?,
+		distance:_n(r,"distance",5.0)?, yaw:_n(r,"yaw",0.0)?, pitch:_n(r,"pitch",0.0)?, smoothing:_n(r,"smoothing",8.0)?,
+		looks:fields.flag_in(r,"trackTarget",true), on:fields.flag_in(r,"enabled",true) }
+	let l = data.member(j,"lens")
+	let glass = cam.CameraGlass { real_fov:fields.flag_in(l,"physicalFov",false), focal:_n(l,"focalLengthMm",50.0)?, sensor:_n(l,"sensorHeightMm",24.0)?,
+		stop:_n(l,"fNumber",_ratio(28,10))?, focus:_n(l,"focusDistance",10.0)?, shutter:_n(l,"shutterSeconds",_ratio(1,60))?, iso:_n(l,"iso",100.0)? }
+	let drive = Drive { exposure:fields.flag_in(l,"driveExposure",false), depth:fields.flag_in(l,"driveDepthOfField",false),
+		compensation:_n(l,"exposureCompensation",0.0)?, circle:_n(l,"circleOfConfusionMm",0.0)? }
+	if drive.circle<0.0 { fail("Invalid lens circle of confusion") }
+	let x = _Item { name:Name { id, name:data.text_in(j,"name","Camera") }, local, eye, output, update, part, stack, rig, glass, drive,
+		follow:none, shoulder:none, rail:none, shake:none }
+	let f = data.member(j,"follow")
+	if f.kind==data.OBJECT {
+		let a = follow_default()
+		follow(f,a)?
+		x.follow = a
+	}
+	let sh = data.member(j,"shoulder")
+	if sh.kind==data.OBJECT {
+		let a = shoulder_default()
+		shoulder(sh,a)?
+		x.shoulder = a
+	}
+	let path = data.member(j,"rail")
+	if path.kind==data.OBJECT { x.rail = _rail(path)? }
+	let shake = data.member(j,"shake")
+	if shake.kind==data.OBJECT { x.shake = _shake(shake)? }
+	return x
+}
+
+fn _publish(s: Scene,e: ecs.Entity,x: _Item) {
+	world.put(s.c.eyes,e,x.eye)
+	world.put(s.c.outputs,e,x.output)
+	world.put(s.updates,e,x.update)
+	world.put(s.names,e,x.name)
+	world.put(s.c.parts,e,x.part)
+	world.put(s.c.stacks,e,x.stack)
+	world.put(s.c.rigs,e,x.rig)
+	world.put(s.c.glasses,e,x.glass)
+	world.put(s.drives,e,x.drive)
+	if let v = x.follow { world.put(s.c.follows,e,v) }
+	if let v = x.shoulder { world.put(s.c.shoulders,e,v) }
+	if let v = x.rail { world.put(s.c.rails,e,v) }
+	if let v = x.shake { world.put(s.c.shakes,e,v) }
+}
+
+fn load(s: Scene,asset: data.Node,created: [ecs.Entity],budget: long) -> ! {
+	let list = data.member(asset,"cameras")
+	if asset.kind!=data.OBJECT||fields.whole_in(asset,"version",0)?!=1||list.kind!=data.LIST||len(list.items)>256 {
+		fail("Invalid Nemi camera scene version/count")
+	}
+	let seen = _Seen { ids:{}, keys:{}, remaining:budget }
+	let items: [_Item] = []
+	for j in list.items { push(items,_item(j,seen)?) }
+	// Finish validation before creating entities. Only report them once all attachments succeed.
+	let first = len(created)
+	for x in items {
+		let e = world.create(s.h.w.entities)
+		if !tree.attach(s.h,e,x.local) {
+			world.destroy(s.h.w,e)
+			while len(created)>first {
+				let lost = created[len(created)-1]
+				tree.detach(s.h,lost)
+				world.destroy(s.h.w,lost)
+				pop(created)
+			}
+			tree.update(s.h)
+			fail("Scene hierarchy rejected camera entity")
+		}
+		_publish(s,e,x)
+		push(created,e)
+	}
+	tree.update(s.h)
+	return
+}
+
+fn load_project(s: Scene,folder: str,created: [ecs.Entity]) -> ! {
+	let path = fs.join(folder,"cameras.json")
+	if let info = fs.info(path) {
+		if info.is_file {
+			load(s,data.parse(fs.read(path,0,info.size)?)?,created,MAX_PIXELS)?
+			return
+		}
+	}
+	fail("Camera asset not found: "+path)
+}
+
+fn _camera(s: Scene,e: ecs.Entity,v: cam.CameraEye) -> data.Node {
+	let j = data.new_object()
+	if let name = cam._of(s.names,e) {
+		_whole(j,"id",name.id)
+		_word(j,"name",name.name)
+	} else {
+		_whole(j,"id",unchecked(long(cam._key(e))))
+		_word(j,"name","Camera")
+	}
+	let row = world.row(s.h.local.rows,e)
+	if row>=0 {
+		let first = row*s.h.local.width
+		let local = s.h.local.values
+		data.put(j,"position",_array(map(range(0,3),i=>num.float(local[first+i]))))
+		data.put(j,"rotation",_array(map(range(3,7),i=>num.float(local[first+i]))))
+	}
+	let view = _block(j,"camera")
+	_word(view,"projection",v.flat ? "ortho" : "perspective")
+	_put(view,"fov",v.fov)
+	_put(view,"orthographicHalfHeight",v.half_height)
+	_put(view,"near",v.near_end)
+	_put(view,"far",v.far_end)
+	_whole(view,"priority",v.priority)
+	_whole(view,"visibleMask",v.seen)
+	_flag(view,"enabled",v.on)
+	if let o = cam._of(s.c.outputs,e) {
+		let b = _block(j,"output")
+		_word(b,"kind",o.to_screen ? "screen" : "texture")
+		_whole(b,"key",unchecked(long(o.texture)))
+		_whole(b,"width",o.width)
+		_whole(b,"height",o.height)
+		_flag(b,"hdr",o.hdr)
+		_flag(b,"depth",o.depth)
+	}
+	if let u = cam._of(s.updates,e) {
+		let b = _block(j,"update")
+		_whole(b,"mode",u.mode)
+		_whole(b,"everyNFrames",u.every)
+		_whole(b,"rateHz",u.rate)
+	}
+	if let p = cam._of(s.c.parts,e) {
+		let b = _block(j,"viewport")
+		_put(b,"x",p.x)
+		_put(b,"y",p.y)
+		_put(b,"width",p.width)
+		_put(b,"height",p.height)
+		_flag(b,"enabled",p.on)
+	}
+	if let t = cam._of(s.c.stacks,e) {
+		let b = _block(j,"stack")
+		_whole(b,"order",t.order)
+		_put(b,"opacity",t.opacity)
+		_flag(b,"overlay",t.overlay)
+	}
+	if let r = cam._of(s.c.rigs,e) {
+		let b = _block(j,"rig")
+		_whole(b,"mode",r.mode)
+		data.put(b,"offset",_vec(r.offset))
+		_put(b,"distance",r.distance)
+		_put(b,"yaw",r.yaw)
+		_put(b,"pitch",r.pitch)
+		_put(b,"smoothing",r.smoothing)
+		_flag(b,"trackTarget",r.looks)
+		_flag(b,"enabled",r.on)
+	}
+	if let l = cam._of(s.c.glasses,e) {
+		let d = cam._of(s.drives,e)??_drive()
+		let b = _block(j,"lens")
+		_flag(b,"physicalFov",l.real_fov)
+		_put(b,"focalLengthMm",l.focal)
+		_put(b,"sensorHeightMm",l.sensor)
+		_put(b,"fNumber",l.stop)
+		_put(b,"focusDistance",l.focus)
+		_put(b,"shutterSeconds",l.shutter)
+		_put(b,"iso",l.iso)
+		_flag(b,"driveExposure",d.exposure)
+		_flag(b,"driveDepthOfField",d.depth)
+		_put(b,"exposureCompensation",d.compensation)
+		_put(b,"circleOfConfusionMm",d.circle)
+	}
+	if let f = cam._of(s.c.follows,e) { data.put(j,"follow",follow_json(f)) }
+	if let a = cam._of(s.c.shoulders,e) { data.put(j,"shoulder",shoulder_json(a)) }
+	if let r = cam._of(s.c.rails,e) {
+		let b = _block(j,"rail")
+		let list = data.new_list()
+		for i in 0..min(8,len(r.points)) { push(list.items,_vec(r.points[i])) }
+		data.put(b,"points",list)
+		_put(b,"duration",r.seconds)
+		_flag(b,"loop",r.loop)
+		_word(b,"interpolation",r.shape==1 ? "catmullRom" : "linear")
+		_flag(b,"constantSpeed",r.even)
+		_word(b,"ease",r.ease==1 ? "inOut" : "none")
+	}
+	if let f = cam._of(s.c.shakes,e) {
+		let b = _block(j,"shake")
+		_put(b,"positionAmplitude",f.place)
+		_put(b,"rotationAmplitude",f.turn)
+		_put(b,"frequency",f.rate)
+		_put(b,"startTime",f.start)
+		_put(b,"duration",f.seconds)
+		_word(b,"style",f.style==1 ? "noise" : "sine")
+		_whole(b,"seed",f.seed)
+		_put(b,"fadeExponent",f.fade)
+	}
+	return j
+}
+
+fn to_json(s: Scene) -> data.Node {
+	let j = data.new_object()
+	_whole(j,"version",1)
+	let list = data.new_list()
+	for i in 0..len(s.c.eyes.owner) {
+		let e = s.c.eyes.owner[i]
+		if world.alive(s.h.w.entities,e) { push(list.items,_camera(s,e,s.c.eyes.data[i])) }
+	}
+	data.put(j,"cameras",list)
+	return j
+}

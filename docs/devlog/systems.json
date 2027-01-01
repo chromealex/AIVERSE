@@ -8474,6 +8474,15 @@
       ],
       "roadmap": [
         {
+          "id": "fledge-engine",
+          "status": "in-progress",
+          "target": "6.0.0",
+          "title": "Движок переходит на Fledge",
+          "titleEn": "The engine moves to Fledge",
+          "text": "Код движка модуль за модулем переписывается с C++ на язык Fledge, прежний код удаляется после сверки результатов. Уже переведены упрощение сеток для уровней детализации, STRATA и моделирования, развёртка для карт освещения, чтение шрифтов, булевы операции над телами и их разбиение на осколки, построение навигационной сетки, фаски и скругления рёбер, сварка, утолщение и выдавливание сеток, кривые и поверхности по ним, объёмный текст и логотипы вместе с чтением рисунков SVG, генераторы домов, лестниц, заборов, деревьев и камней, силуэты с картинок, простые формы с модификаторами моделей и формами столкновений, точная триангуляция Делоне для раскола предметов, поиск пути по навигационной сетке.",
+          "textEn": "The code of the engine is rewritten from C++ in the Fledge language, module by module; the old code goes once the results match. Done so far: making meshes coarser for levels of detail, STRATA and modeling, the unwrap for light maps, reading fonts, joining, cutting and breaking solid bodies, building navigation meshes, bevelling edges, welding, thickening and extruding meshes, curves with the surfaces along them, solid text and logos with the reading of SVG drawings, the generators of houses, stairs, fences, trees and rocks, silhouettes of pictures, plain shapes with the modifiers of models and their collision shapes, exact Delaunay triangulations for breaking things, and finding paths over a navigation mesh."
+        },
+        {
           "id": "msvc-ninja-ccache",
           "status": "done",
           "date": "2026-12-24",

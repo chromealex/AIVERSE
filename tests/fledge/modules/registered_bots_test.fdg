@@ -1,0 +1,173 @@
+use game/ai_controllers as ai
+use game/archive
+use game/chance
+use game/command
+use game/computer_player_host as bots
+use game/game
+use game/headless_restore as verify
+use game/headless_save as disk
+use game/match_run as run
+use game/match_setup as setup
+use game/outside
+use game/pools
+use game_data as data
+use headless_options as cli
+use match_bytes
+
+struct Counter { slot:int, ticks:long, start:u64 }
+
+fn _io(a:archive.Archive,c:Counter) -> bool {
+	if archive.small(a,c.slot,1)!=c.slot { return false }
+	c.ticks = archive.half(a,c.ticks)
+	c.start = archive.unsigned(a,c.start)
+	// A controller writer is allowed to modify its private copy.
+	if a.writing { c.ticks = 9999 }
+	return a.ok
+}
+
+fn _update(g:game.Game,c:Counter) {
+	c.ticks++
+	let e = outside.simulation_player_entity(g,c.slot)
+	pools.get(g.computer_player_state,e).next = g.tick+100
+}
+
+fn _seat(c:Counter) -> ai.Seat = ai.Seat {
+	continuation:none,
+	update:(g,t)=>_update(g,c), through:a=>_io(a,c),
+	copy:()=>_seat(Counter {slot:c.slot,ticks:c.ticks,start:c.start})
+}
+
+fn _factory() -> ai.Factory! = ai.Factory {create:(player,seed)=>_seat(Counter {slot:player,ticks:0,start:seed})}
+
+fn _match(kind:str) -> run.Run! {
+	let policy = ai.Policy {validate:none,kind:ai.AIControllerKind {name:kind,point_stats:true},load:(g,ai_,m)=>_factory()}
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[9,9]}]}")
+	let rules = data.parse(w.rules)?
+	let config = data.new_object()
+	data.put(config,"controller",data.text_of(kind))
+	data.put(rules,"ai",config)
+	data.put(rules,"victory",data.parse(@"{""mode"":""survive"",""seconds"":600}")?)
+	w.rules = data.write(rules)
+	return setup.begin_with_policies(w,[policy])?.run
+}
+
+fn _save(r:run.Run,p:int) -> str = bots.save_state(r.g,disk._bot(r,p))
+fn _load(r:run.Run,p:int,s:str) -> bool = bots.load_state(r.g,disk._bot(r,p),s)
+
+fn _advance(r:run.Run) {
+	run.before_write(r)
+	for p in [1,2] { run.update_bot(r,p,unchecked(long(r.seed))) }
+	assert run.step(r)
+}
+
+test "registered bots own the decision clock and restore only complete seat payloads" {
+	let r = _match("testPolicy")?
+	let blank = _save(r,1)
+	assert len(blank)>0&&_load(r,1,blank)
+	let seat = outside.simulation_player_entity(r.g,1)
+	let start = unchecked(u64(chance.state(pools.get(r.g.computer_player_state,seat).rng)))
+	for _ in 0..3 { _advance(r) }
+	let bytes = _save(r,1)
+	assert bytes==_save(r,1)&&len(bytes)==len(blank)+4+len("testPolicy")+13
+	let a = archive.reader(match_bytes.letters(bytes[len(bytes)-13..len(bytes)]))
+	assert archive.small(a,0,1)==1&&archive.half(a,0)==3&&archive.unsigned(a,0)==start
+	assert !_load(_match("other")?,1,bytes)
+	assert !_load(r,2,bytes)
+	assert !_load(r,1,bytes+"!")&&!_load(r,1,bytes[0..len(bytes)-1])
+	assert _save(r,1)==bytes
+	assert _load(r,1,blank)&&_save(r,1)==blank
+	assert _load(r,1,bytes)&&_save(r,1)==bytes
+}
+
+test "registered bots rollback keeps independent copies after row swaps and repeated writes" {
+	let r = _match("testPolicy")?
+	_advance(r)
+	let original = _save(r,1)
+	let m = run.share_moment(r)
+	run.before_write(r)
+	bots.release(r.g,disk._bot(r,1))
+	_advance(r)
+	for _ in 0..2 {
+		run.go_back(r,m)
+		assert _save(r,1)==original
+		_advance(r)
+		assert _save(r,1)!=original
+	}
+}
+
+test "registered bots verify snapshot disk and fresh disk continuations" {
+	let r = _match("testPolicy")?
+	let args = cli.parse(["--cow-snapshots","--verify-restore-at","0","--verify-restore-ticks","3"],"p")?
+	let check = verify.begin(args,r,()=>_match("testPolicy"))?
+	let lines:[str] = []
+	for _ in 0..3 {
+		verify.before(check,r)?
+		_advance(r)
+		if !verify.after(check,r,lines) { fail(join(lines," ")) }
+	}
+	assert len(lines)==3&&verify.finish(check,r).code==0
+	assert contains(disk._sidecar(r)?,"1")
+}
+
+fn _put(files:{str:[u8]},key:str,bytes:[u8]) -> bool {
+	files[key] = bytes
+	return true
+}
+
+test "registered bots resume both seats from a native layout disk sidecar" {
+	let r = _match("testPolicy")?
+	let fresh = _match("testPolicy")?
+	let files:{str:[u8]} = {}
+	for _ in 0..3 { _advance(r) }
+	disk.save(r,"match.sav",(key,bytes)=>_put(files,key,bytes))?
+	assert has(files,"match.sav.ai")
+	disk.load(fresh,"match.sav",key=>files[key])?
+	for _ in 0..3 {
+		assert run.checksum(fresh)==run.checksum(r)
+		assert disk._sidecar(fresh)?==disk._sidecar(r)?
+		_advance(r)
+		_advance(fresh)
+	}
+	let wrong = _match("other")?
+	if let _ = disk.load(wrong,"match.sav",key=>files[key]) { assert false }
+	else why { assert why=="Load failed: bot 1 state" }
+}
+
+fn _order(t:ai.Turn,seen:[long]) {
+	let c = command.new_command()
+	c.player = 1
+	push(seen,long(len(t.executed)))
+	push(seen,t.submit(c))
+}
+fn _sender(seen:[long]) -> ai.Seat = ai.Seat {
+	continuation:none,
+	update:(g,t)=>_order(t,seen),through:a=>true,copy:()=>_sender(seen)
+}
+
+test "registered bots submit once to the active delayed match and see executed history" {
+	let r = _match("testPolicy")?
+	let seen:[long] = []
+	r.g.core.ai_factory = ai.Factory {create:(p,s)=>_sender(seen)}
+	r.delay = 3
+	r.record = true
+	let at = r.g.tick+3
+	run.before_write(r)
+	run.update_bot(r,1,7)
+	assert seen[0]==0&&seen[1]==at&&len(r.g.sent)==0&&len(r.pending[at])==1
+	assert r.pending[at][0].seq==1
+	for _ in 0..4 { assert run.step(r) }
+	assert len(r.executed)==1&&r.executed[0].tick==at
+	run.update_bot(r,1,7)
+	assert seen[2]==1&&seen[3]==at+4&&r.pending[at+4][0].seq==2
+}
+
+test "registered bots replace in order and expose native registry names" {
+	let all:[ai.Policy] = []
+	for name in ["first","second","builtin","first"] {
+		let kind = ai.AIControllerKind {name,point_stats:len(all)==3}
+		ai.register_ai_controller(all,ai.Policy {validate:none,kind,load:(g,a,m)=>_factory()})
+	}
+	assert join(ai.names(all),",")=="builtin,scripted,first,second,builtin"
+	if let found = ai.find(all,"first") { assert found.kind.point_stats } else { assert false }
+	assert ai.find(all,"absent")==none
+}

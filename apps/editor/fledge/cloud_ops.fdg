@@ -1,0 +1,266 @@
+// Cloud builds of the open game on GitHub Actions in its own repository (docs/cloud-build.md): they use the minutes of that
+// repository or its own runners, Nemi has no servers. tools/cloudbuild/cloud_build.py does the work with the GitHub CLI and git.
+// Long steps go to the build log (build_status).
+use game_data as data
+use ops
+
+const _SCRIPT = "tools/cloudbuild/cloud_build.py"
+const _PLATFORMS = " windows linux android macos ios web "
+
+// The arguments of one action on the open game.
+fn _args(a: ops.Ask, action: str) -> data.Node! = ops.words([action, "--project", ops.project(a, "no game is open")?])
+
+fn _run(args: data.Node) -> data.Node = ops.tool(_SCRIPT, args)
+
+// Adds NAME VALUE where the request has `key`.
+fn _choice(a: ops.Ask, args: data.Node, key, name: str) {
+	if ops.has_param(a, key) { ops.add_words(args, [name, ops.text_param(a, key, "")]) }
+}
+
+fn _flag(a: ops.Ask, args: data.Node, key: str) {
+	if ops.flag_param(a, key) { ops.add_words(args, ["--"+key]) }
+}
+
+fn _run_id(a: ops.Ask) -> str! {
+	let id = ops.whole_param(a, "runId", 0)
+	if id<=0 { fail("runId is required (cloud_build_start / cloud_build_runs)") }
+	return str(id)
+}
+
+// Names of platforms from a text or a list of texts, as cloud_build.py takes them.
+fn platforms(of: data.Node) -> str! {
+	let words: [str] = []
+	for text in of.kind==data.LIST ? map(of.items, x => x.kind==data.TEXT ? x.text : "") : [of.kind==data.TEXT ? of.text : ""] {
+		for word in split(replace(replace(lower(text), ";", ","), " ", ","), ",") {
+			if word!="" { push(words, word) }
+		}
+	}
+	let out: [str] = []
+	for word in words {
+		if word=="all" { return "all" }
+		if !contains(_PLATFORMS, " "+word+" ") {
+			fail("unknown platform "+word+" (windows, linux, android, macos, ios, web or all)")
+		}
+		push(out, word)
+	}
+	return len(out)==0 ? "all" : join(out, ",")
+}
+
+fn _check(a: ops.Ask) -> data.Node! = _run(_args(a, "check")?)
+
+fn _setup(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "setup")?
+	_choice(a, args, "engineRef", "--engine-ref")
+	if ops.has_param(a, "runners") { ops.add_words(args, ["--runners", data.indented(data.member(a.params, "runners"), 0)]) }
+	_flag(a, args, "force")
+	return _run(args)
+}
+
+fn _push(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "push")?
+	_choice(a, args, "message", "--message")
+	return _run(args)
+}
+
+fn _start(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "start")?
+	ops.add_words(args, ["--platforms", platforms(data.member(a.params, "platforms"))?, "--config", ops.text_param(a, "config", "Release")])
+	_choice(a, args, "ref", "--ref")
+	_choice(a, args, "engineRef", "--engine-ref")
+	_flag(a, args, "protect")
+	_flag(a, args, "testflight")
+	return _run(args)
+}
+
+fn _runs(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "runs")?
+	ops.add_words(args, ["--limit", str(ops.whole_param(a, "limit", 10))])
+	return _run(args)
+}
+
+fn _of_run(a: ops.Ask, action: str) -> data.Node! {
+	let args = _args(a, action)?
+	ops.add_words(args, ["--run", _run_id(a)?])
+	return args
+}
+
+fn _status(a: ops.Ask) -> data.Node! = _run(_of_run(a, "status")?)
+
+fn _cancel(a: ops.Ask) -> data.Node! = _run(_of_run(a, "cancel")?)
+
+fn _download(a: ops.Ask) -> data.Node! {
+	let args = _of_run(a, "download")?
+	if ops.has_param(a, "platforms") { ops.add_words(args, ["--platforms", platforms(data.member(a.params, "platforms"))?]) }
+	let id = _run_id(a)?
+	let summary = "Скачивание облачной сборки "+id+" запущено (build_status — ход)"
+	return ops.background(_SCRIPT, args, "Downloading cloud build "+id, "cloud-download", summary)
+}
+
+// ---- signing
+
+fn _secrets(a: ops.Ask) -> data.Node! = _run(_args(a, "secrets")?)
+
+fn _secret_set(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "secret-set")?
+	ops.add_words(args, ["--name", ops.text_param(a, "name", "")])
+	if ops.has_param(a, "value")==ops.has_param(a, "file") { fail("give value or file") }
+	if ops.has_param(a, "file") {
+		_choice(a, args, "file", "--file")
+	} else {
+		ops.add_words(args, ["--value-file"])
+		push(args.items, ops.secret(ops.text_param(a, "value", "")))
+	}
+	return _run(args)
+}
+
+fn _keystore(a: ops.Ask) -> data.Node! {
+	let args = _args(a, "android-keystore")?
+	ops.add_words(args, ["--alias", ops.text_param(a, "alias", ""), "--password-file"])
+	push(args.items, ops.secret(ops.text_param(a, "password", "")))
+	_choice(a, args, "dname", "--dname")
+	return _run(args)
+}
+
+fn _login(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "token") {
+		let args = ops.words(["login", "--token-file"])
+		push(args.items, ops.secret(ops.text_param(a, "token", "")))
+		return _run(args)
+	}
+	let shown = "GitHub sign-in: enter the code below at https://github.com/login/device"
+	return ops.background(_SCRIPT, ops.words(["login"]), shown, "cloud-login", "Вход в GitHub: код в журнале сборки (build_status)")
+}
+
+fn _install_gh(a: ops.Ask) -> data.Node! {
+	let summary = "Установка GitHub CLI запущена (build_status)"
+	return ops.background(_SCRIPT, ops.words(["install-gh"]), "Installing the GitHub CLI", "cloud-install-gh", summary)
+}
+
+fn table() -> [ops.Op] {
+	let start = "platforms:list config:Release|Debug ref engineRef protect:boolean testflight:boolean"
+	return [
+		ops.Op {
+			name: "cloud_build_check",
+			about: "Cloud build readiness of the open game (GitHub Actions in the game's own repository; their minutes, no Nemi "+
+				"servers): GitHub CLI and sign-in, Git repository (owner/repo, branch, unpushed commits, uncommitted files), "+
+				"whether .github/workflows/nemi-build.yml is on the default branch, public/private (minutes), signing secrets per "+
+				"platform (names only) and problems to fix. Start here; see docs/cloud-build.md.",
+			schema: "",
+			needs: "",
+			run: _check,
+		},
+		ops.Op {
+			name: "cloud_build_setup",
+			about: "Write .github/workflows/nemi-build.yml (calls the engine's reusable game-build.yml) into the game's Git repository "+
+				"and add Builds/ to .gitignore. Does not commit: cloud_build_push does, after the user agrees. engineRef pins the "+
+				"engine workflow version (default v<engine version> when that tag has it, else main); runners maps a platform to "+
+				"runs-on of the user's own runner, e.g. {\"macos\": [\"self-hosted\", \"macOS\"]}.",
+			schema: "engineRef runners:object force:boolean",
+			needs: "",
+			run: _setup,
+		},
+		ops.Op {
+			name: "cloud_build_push",
+			about: "Commit ONLY .github/workflows/nemi-build.yml and .gitignore and push the current branch (refused when other files "+
+				"are staged). Pushes to the user's repository: ask first.",
+			schema: "message",
+			needs: "",
+			run: _push,
+		},
+		ops.Op {
+			name: "cloud_build_start",
+			about: "Start a cloud build of the pushed state of the current branch (or ref) on GitHub Actions: platforms (array or "+
+				"comma list of windows, linux, android, macos, ios, web; default all), config Release|Debug, engineRef (engine "+
+				"tag/commit; default the project's .nemi version), protect (Release-only protected build, game.json protection), "+
+				"testflight (upload the signed iOS build). Refused while local commits are unpushed. Returns runId and url; then "+
+				"poll cloud_build_status. macOS/iOS minutes count x10 on private repositories.",
+			schema: start,
+			needs: "",
+			run: _start,
+		},
+		ops.Op {
+			name: "cloud_build_runs",
+			about: "Recent cloud builds of the open game: runId, title, status, conclusion, branch, commit, url, platforms.",
+			schema: "limit:integer",
+			needs: "",
+			run: _runs,
+		},
+		ops.Op {
+			name: "cloud_build_status",
+			about: "Progress of a cloud build: per platform state (queued, running, success, failure, cancelled, skipped), current "+
+				"step, progress 0..1, job url, seconds, warnings (unsigned, debug key, ...) and errors; artifacts with sizes; "+
+				"runner minutes and what they would bill on a private repository; downloaded true once cloud_build_download saved "+
+				"it.",
+			schema: "runId!:integer",
+			needs: "",
+			run: _status,
+		},
+		ops.Op {
+			name: "cloud_build_cancel",
+			about: "Cancel a running cloud build.",
+			schema: "runId!:integer",
+			needs: "",
+			run: _cancel,
+		},
+		ops.Op {
+			name: "cloud_build_download",
+			about: "Download a finished cloud build's artifacts into <game>/Builds/cloud/<runId>/<platform>/ (apple = macOS and iOS) "+
+				"in the background; poll build_status. Protected online-key builds also get protected-keys/ (upload to the key "+
+				"server, never ship).",
+			schema: "runId!:integer platforms:list",
+			needs: "",
+			run: _download,
+		},
+		ops.Op {
+			name: "cloud_build_secrets",
+			about: "Signing secrets of the game's repository by name (values are never readable): per platform signed or what is "+
+				"missing and what the build is without them (debug-key APK, ad-hoc .app, unsigned .exe, iOS Simulator app instead "+
+				"of .ipa).",
+			schema: "",
+			needs: "",
+			run: _secrets,
+		},
+		ops.Op {
+			name: "cloud_build_secret_set",
+			about: "Set one signing secret of the game's repository (GitHub encrypts it; it is never shown again): name one of "+
+				"ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD, APPLE_TEAM_ID, "+
+				"ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8_BASE64, MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, WINDOWS_CERT_PFX_BASE64, "+
+				"WINDOWS_CERT_PASSWORD. value (text) or file (absolute path of a .p8/.p12/.pfx/.jks; base64-encoded for *_BASE64).",
+			schema: "name! value file",
+			needs: "",
+			run: _secret_set,
+		},
+		ops.Op {
+			name: "cloud_build_android_keystore",
+			about: "Create a new Android release keystore (RSA 2048, kept in ~/.nemi/keystores; back it up: Google Play needs the same "+
+				"key for every update) and set the four ANDROID_* secrets. password at least 6 characters; dname optional (CN=..., "+
+				"O=...).",
+			schema: "alias! password! dname",
+			needs: "",
+			run: _keystore,
+		},
+		ops.Op {
+			name: "cloud_build_login",
+			about: "Sign the GitHub CLI in: token (a personal access token with repo and workflow scopes) signs in at once; without it "+
+				"the browser flow runs in the background and the build log shows the one-time code to enter at "+
+				"github.com/login/device.",
+			schema: "token",
+			needs: "",
+			run: _login,
+		},
+		ops.Op {
+			name: "cloud_build_install_gh",
+			about: "Download the GitHub CLI into ~/.nemi/toolchains/gh in the background (build_status).",
+			schema: "",
+			needs: "",
+			run: _install_gh,
+		},
+	]
+}
+
+test "platforms" {
+	assert platforms(data.text_of("Windows; ios,,web"))??""=="windows,ios,web"
+	assert platforms(data.text_of("web all"))??""=="all"
+	assert platforms(data.new_list())??""=="all"
+	assert platforms(data.text_of("amiga"))??"no"=="no"
+}

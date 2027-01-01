@@ -2,15 +2,13 @@
 // The source Animator/MotionWeave state is authoritative for the rendered pose;
 // visual LOD remapping must never drive the source animation World or physics.
 #pragma once
-#include "engine/render/Animation.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <map>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <span>
@@ -87,14 +85,6 @@ inline bool compileNamedModelMorphRetarget(
            visualNames.size()!=visual.nodes.size() ||
            inOut.sourceNodeForVisual.size()!=visual.nodes.size())
             throw std::invalid_argument("morph name table / rig mapping size mismatch");
-        const auto count=[](const render::Model& model,size_t node) {
-            int result=0;
-            const int mesh=model.nodes[node].mesh;
-            if(mesh>=0 && size_t(mesh)<model.meshes.size())
-                for(const auto& primitive:model.meshes[size_t(mesh)].primitives)
-                    result=std::max(result,primitive.morphTargets);
-            return result;
-        };
         // Transactional: never corrupt the previously authored mapping.
         std::vector<std::array<int,render::kMaxMorphTargets>> compiled(
             visual.nodes.size());
@@ -106,29 +96,17 @@ inline bool compileNamedModelMorphRetarget(
                 throw std::invalid_argument("invalid mapped morph source node");
             if(sourceIndex<0)continue;
             const size_t src=size_t(sourceIndex);
-            const int sourceCount=count(source,src);
-            const int targetCount=count(visual,target);
+            const int sourceCount=fledge::shapesOf(source,src);
+            const int targetCount=fledge::shapesOf(visual,target);
             if(sourceCount<0 || targetCount<0 ||
                sourceCount>render::kMaxMorphTargets ||
                targetCount>render::kMaxMorphTargets ||
                sourceNames[src].size()!=size_t(sourceCount) ||
                visualNames[target].size()!=size_t(targetCount))
                 throw std::invalid_argument("incomplete morph names or channel count exceeds limit");
-            std::map<std::string,int> sourceChannel;
-            for(size_t k=0;k<sourceNames[src].size();++k) {
-                const auto& name=sourceNames[src][k];
-                if(name.empty() || !sourceChannel.emplace(name,int(k)).second)
-                    throw std::invalid_argument("empty or ambiguous source morph name");
-            }
-            std::set<std::string> seenTarget;
-            for(size_t k=0;k<visualNames[target].size();++k) {
-                const auto& name=visualNames[target][k];
-                if(name.empty() || !seenTarget.insert(name).second)
-                    throw std::invalid_argument("empty or ambiguous target morph name");
-                const auto found=sourceChannel.find(name);
-                if(found!=sourceChannel.end())
-                    compiled[target][k]=found->second;
-            }
+            if(!fledge::shapesByName(sourceNames[src],visualNames[target],
+                std::span(compiled[target]).first(visualNames[target].size())))
+                throw std::invalid_argument("empty or ambiguous morph name");
         }
         ModelPoseRetarget candidate=inOut;
         candidate.sourceMorphForVisual=std::move(compiled);
@@ -152,136 +130,15 @@ inline bool compileImportedModelMorphRetarget(
         importedModelMorphChannelNames(visual),inOut,error);
 }
 
+inline fledge::PoseMap poseMapOf(const ModelPoseRetarget& map) {
+    static_assert(sizeof(std::array<int,render::kMaxMorphTargets>)==render::kMaxMorphTargets*sizeof(int));
+    const int* bends=map.sourceMorphForVisual.empty()?nullptr:map.sourceMorphForVisual.front().data();
+    return {map.sourceNodeForVisual,{bends,map.sourceMorphForVisual.size()*render::kMaxMorphTargets},map.translationScale};
+}
 inline bool validModelPoseRetarget(const render::Model& source,
                                   const render::Model& visual,
                                   const ModelPoseRetarget& map) {
-    if(map.sourceNodeForVisual.size()!=visual.nodes.size() ||
-       (!map.sourceMorphForVisual.empty() &&
-        map.sourceMorphForVisual.size()!=visual.nodes.size()) ||
-       !std::isfinite(map.translationScale) ||
-       map.translationScale<0.f || map.translationScale>1000.f)
-        return false;
-    std::vector<bool> seen(source.nodes.size(),false);
-    size_t mapped=0;
-    for(size_t i=0;i<visual.nodes.size();++i) {
-        const int sourceId=map.sourceNodeForVisual[i];
-        if(sourceId< -1 || (sourceId>=0 && size_t(sourceId)>=source.nodes.size()))
-            return false;
-        if(sourceId>=0) {
-            if(seen[size_t(sourceId)])return false;
-            seen[size_t(sourceId)]=true;
-            ++mapped;
-        }
-        const auto& dst=visual.nodes[i];
-        if(dst.parent< -1 ||
-           (dst.parent>=0 && size_t(dst.parent)>=visual.nodes.size()))
-            return false;
-        // Model::nodes is stored in importer order, not necessarily
-        // parent-before-child. Validate cycles without assuming indices.
-        int parent=dst.parent;
-        for(size_t step=0;parent>=0;++step) {
-            if(step>=visual.nodes.size() || parent==int(i))return false;
-            parent=visual.nodes[size_t(parent)].parent;
-            if(parent< -1 ||
-               (parent>=0 && size_t(parent)>=visual.nodes.size()))
-                return false;
-        }
-        if(sourceId>=0) {
-            const auto& src=source.nodes[size_t(sourceId)];
-            // An explicitly mapped visual child must not attach to an
-            // unrelated source hierarchy. Unmapped target parents retain
-            // the bind pose, permitting authored lower-bone-count LODs.
-            if(dst.parent>=0) {
-                const int parentSource=map.sourceNodeForVisual[size_t(dst.parent)];
-                if(parentSource>=0) {
-                    int ancestor=src.parent;
-                    bool found=false;
-                    for(size_t steps=0;steps<source.nodes.size() && ancestor>=0;++steps) {
-                        if(ancestor==parentSource){found=true;break;}
-                        if(size_t(ancestor)>=source.nodes.size())return false;
-                        const int next=source.nodes[size_t(ancestor)].parent;
-                        if(next==ancestor)return false;
-                        ancestor=next;
-                    }
-                    if(!found)return false;
-                }
-            }
-        }
-        if(map.sourceMorphForVisual.empty())continue;
-        const auto& channels=map.sourceMorphForVisual[i];
-        int sourceMorphCount=0,visualMorphCount=0;
-        if(sourceId>=0) {
-            const int mesh=source.nodes[size_t(sourceId)].mesh;
-            if(mesh>=0 && size_t(mesh)<source.meshes.size())
-                for(const auto& prim:source.meshes[size_t(mesh)].primitives)
-                    sourceMorphCount=std::max(sourceMorphCount,prim.morphTargets);
-        }
-        if(dst.mesh>=0 && size_t(dst.mesh)<visual.meshes.size())
-            for(const auto& prim:visual.meshes[size_t(dst.mesh)].primitives)
-                visualMorphCount=std::max(visualMorphCount,prim.morphTargets);
-        for(size_t k=0;k<channels.size();++k) {
-            const int from=channels[k];
-            if(from< -1 || (from>=0 &&
-               (sourceId<0 || int(k)>=visualMorphCount ||
-                from>=sourceMorphCount)))
-                return false;
-        }
-    }
-    return mapped>0;
-}
-
-// Rebuilds a target-local pose using the authored target rest pose, applying
-// ONLY the per-bone source animation delta. This intentionally does not copy
-// source inverse-bind matrices or mesh-local morph slots. Source parents may
-// be omitted by coarse LODs; the target hierarchy controls the new world
-// matrices. Full rig retarget with twist constraints is a distinct feature.
-// On failure outputs are untouched, allowing a bind-pose fallback.
-inline bool retargetModelPose(const render::Model& source,
-                             const render::Model& visual,
-                             std::span<const render::NodePose> sourcePose,
-                             const ModelPoseRetarget& map,
-                             render::Pose& out,
-                             std::vector<render::mat4>& world) {
-    if(sourcePose.size()!=source.nodes.size() ||
-       !validModelPoseRetarget(source,visual,map))return false;
-    render::Pose next;
-    render::bindPose(visual,next);
-    const auto finite=[](float n){return std::isfinite(n);};
-    for(size_t i=0;i<visual.nodes.size();++i) {
-        const int sourceId=map.sourceNodeForVisual[i];
-        if(sourceId<0)continue;
-        const auto& s=source.nodes[size_t(sourceId)];
-        const auto& pose=sourcePose[size_t(sourceId)];
-        const auto& target=visual.nodes[i];
-        for(float f:{pose.t.x,pose.t.y,pose.t.z,pose.r.x,pose.r.y,
-                     pose.r.z,pose.r.w,pose.s.x,pose.s.y,pose.s.z,
-                     s.s.x,s.s.y,s.s.z})
-            if(!finite(f))return false;
-        if(std::abs(s.s.x)<1.e-6f || std::abs(s.s.y)<1.e-6f ||
-           std::abs(s.s.z)<1.e-6f)return false;
-        const render::quat bind=render::qnormalize(s.r);
-        const render::quat inverse{-bind.x,-bind.y,-bind.z,bind.w};
-        auto& dst=next[i];
-        dst.t=target.t+(pose.t-s.t)*map.translationScale;
-        dst.r=render::qnormalize(target.r*(inverse*pose.r));
-        dst.s={target.s.x*(pose.s.x/s.s.x),target.s.y*(pose.s.y/s.s.y),
-               target.s.z*(pose.s.z/s.s.z)};
-        for(float f:{dst.t.x,dst.t.y,dst.t.z,dst.s.x,dst.s.y,dst.s.z})
-            if(!finite(f))return false;
-        if(!map.sourceMorphForVisual.empty())
-            for(int k=0;k<render::kMaxMorphTargets;++k) {
-                const int from=map.sourceMorphForVisual[i][size_t(k)];
-                if(from<0)continue;
-                const float weight=pose.w[from];
-                if(!finite(weight))return false;
-                dst.w[k]=weight;
-            }
-    }
-    std::vector<render::mat4> matrices;
-    render::worldMatrices(visual,next,matrices);
-    out=std::move(next);
-    world=std::move(matrices);
-    return true;
+    return fledge::checkPoseMap(source,visual,poseMapOf(map)).fault==0;
 }
 
 // A validated, immutable plan for a particular pair of ASSET generations.
@@ -322,25 +179,13 @@ inline const char* compiledRetargetStatusName(
 }
 
 struct CompiledModelPoseRetarget final {
-    struct NodeStep {
-        struct MorphTransfer { int target=-1,source=-1; };
-        int source=-1;
-        render::float3 sourceBindT{},sourceBindS{1,1,1};
-        render::quat inverseSourceBind{};
-        render::float3 targetBindT{},targetBindS{1,1,1};
-        render::quat targetBindR{};
-        std::array<int,render::kMaxMorphTargets> morph{};
-        // Compiled sparse channel remap: no 0..kMaxMorphTargets scan per
-        // node, per actor, per draw for absent expressions.
-        std::array<MorphTransfer,render::kMaxMorphTargets> morphTransfers{};
-        size_t morphTransferCount=0;
-    };
     const render::Model* sourceModel=nullptr; // identity only, never dereference until generation check
     const render::Model* visualModel=nullptr;
     uint64_t sourceGeneration=0,visualGeneration=0;
     float translationScale=1.f;
     render::Pose visualBind;
-    std::vector<NodeStep> steps;
+    std::vector<fledge::PoseStep> steps;
+    std::vector<int> shapes; // pairs of the visual channel and the source one
     size_t mappedNodes=0;
     CompiledRetargetStatus status(const render::Model& source,
                  const render::Model& visual,uint64_t sourceGen,
@@ -374,57 +219,18 @@ compileModelPoseRetarget(const render::Model& source,
                          const ModelPoseRetarget& map,
                          uint64_t sourceGeneration,
                          uint64_t visualGeneration) {
-    if(sourceGeneration==0 || visualGeneration==0 ||
-       !validModelPoseRetarget(source,visual,map))return {};
-    // Fail once at publication for malformed bind transforms. A weak or
-    // zero-scale source bone must not force the same runtime rejection
-    // for every member of a large animated crowd.
-    const auto finite=[](float v){return std::isfinite(v);};
-    for(size_t i=0;i<visual.nodes.size();++i) {
-        const auto& dst=visual.nodes[i];
-        for(float v:{dst.t.x,dst.t.y,dst.t.z,dst.r.x,dst.r.y,
-                     dst.r.z,dst.r.w,dst.s.x,dst.s.y,dst.s.z})
-            if(!finite(v))return {};
-        const int sourceId=map.sourceNodeForVisual[i];
-        if(sourceId<0)continue;
-        const auto& src=source.nodes[size_t(sourceId)];
-        for(float v:{src.t.x,src.t.y,src.t.z,src.r.x,src.r.y,
-                     src.r.z,src.r.w,src.s.x,src.s.y,src.s.z})
-            if(!finite(v))return {};
-        if(std::abs(src.s.x)<1.e-6f || std::abs(src.s.y)<1.e-6f ||
-           std::abs(src.s.z)<1.e-6f)return {};
-    }
+    if(sourceGeneration==0 || visualGeneration==0)return {};
     auto compiled=std::make_shared<CompiledModelPoseRetarget>();
+    // Malformed bind transforms fail here once, not for every member of a crowd.
+    const auto report=fledge::makePoseSteps(source,visual,poseMapOf(map),compiled->steps,compiled->shapes);
+    if(report.fault!=0)return {};
     compiled->sourceModel=&source;
     compiled->visualModel=&visual;
     compiled->sourceGeneration=sourceGeneration;
     compiled->visualGeneration=visualGeneration;
     compiled->translationScale=map.translationScale;
     render::bindPose(visual,compiled->visualBind);
-    compiled->steps.resize(visual.nodes.size());
-    for(size_t i=0;i<visual.nodes.size();++i) {
-        auto& step=compiled->steps[i];
-        step.morph.fill(-1);
-        step.source=map.sourceNodeForVisual[i];
-        const auto& target=visual.nodes[i];
-        step.targetBindT=target.t;
-        step.targetBindR=render::qnormalize(target.r);
-        step.targetBindS=target.s;
-        if(step.source<0)continue;
-        const auto& src=source.nodes[size_t(step.source)];
-        step.sourceBindT=src.t;
-        step.sourceBindS=src.s;
-        const render::quat rotation=render::qnormalize(src.r);
-        step.inverseSourceBind={-rotation.x,-rotation.y,-rotation.z,rotation.w};
-        if(!map.sourceMorphForVisual.empty()) {
-            step.morph=map.sourceMorphForVisual[i];
-            for(size_t k=0;k<step.morph.size();++k)
-                if(step.morph[k]>=0)
-                    step.morphTransfers[step.morphTransferCount++]={
-                        int(k),step.morph[k]};
-        }
-        ++compiled->mappedNodes;
-    }
+    compiled->mappedNodes=size_t(report.mapped);
     return compiled;
 }
 
@@ -482,105 +288,11 @@ inline ModelPoseRetargetReport describeModelPoseRetarget(
         const render::Model& source,const render::Model& visual,
         const ModelPoseRetarget& map,uint64_t sourceGeneration,
         uint64_t visualGeneration) {
-    ModelPoseRetargetReport report;
-    const auto fail=[&](ModelPoseRetargetIssue issue,size_t node) {
-        report.issue=issue;
-        report.targetNode=node;
-        return report;
-    };
+    static_assert(int(ModelPoseRetargetIssue::Other)==13); // Fault in engine/fledge/pose_other.fdg
     if(!sourceGeneration || !visualGeneration)
-        return fail(ModelPoseRetargetIssue::MissingAssetGeneration,0);
-    if(map.sourceNodeForVisual.size()!=visual.nodes.size() ||
-       (!map.sourceMorphForVisual.empty() &&
-        map.sourceMorphForVisual.size()!=visual.nodes.size()))
-        return fail(ModelPoseRetargetIssue::InvalidMapShape,0);
-    if(!std::isfinite(map.translationScale) ||
-       map.translationScale<0.f || map.translationScale>1000.f)
-        return fail(ModelPoseRetargetIssue::InvalidTranslationScale,0);
-    std::vector<bool> visited(source.nodes.size(),false);
-    const auto finite=[](float value) {return std::isfinite(value);};
-    for(size_t i=0;i<visual.nodes.size();++i) {
-        const int srcIndex=map.sourceNodeForVisual[i];
-        const auto& dst=visual.nodes[i];
-        if(srcIndex< -1 ||
-           (srcIndex>=0 && size_t(srcIndex)>=source.nodes.size()))
-            return fail(ModelPoseRetargetIssue::InvalidSourceNode,i);
-        if(dst.parent< -1 ||
-           (dst.parent>=0 && size_t(dst.parent)>=visual.nodes.size()))
-            return fail(ModelPoseRetargetIssue::InvalidTargetParent,i);
-        int parent=dst.parent;
-        for(size_t step=0;parent>=0;++step) {
-            if(step>=visual.nodes.size() || parent==int(i))
-                return fail(ModelPoseRetargetIssue::TargetHierarchyCycle,i);
-            parent=visual.nodes[size_t(parent)].parent;
-            if(parent< -1 ||
-               (parent>=0 && size_t(parent)>=visual.nodes.size()))
-                return fail(ModelPoseRetargetIssue::InvalidTargetParent,i);
-        }
-        for(float value:{dst.t.x,dst.t.y,dst.t.z,
-                         dst.r.x,dst.r.y,dst.r.z,dst.r.w,
-                         dst.s.x,dst.s.y,dst.s.z})
-            if(!finite(value))
-                return fail(ModelPoseRetargetIssue::NonFiniteBindTransform,i);
-        if(srcIndex<0) {
-            ++report.unboundNodes;
-        }else {
-            if(visited[size_t(srcIndex)])
-                return fail(ModelPoseRetargetIssue::DuplicateSourceNode,i);
-            visited[size_t(srcIndex)]=true;
-            ++report.mappedNodes;
-            const auto& src=source.nodes[size_t(srcIndex)];
-            for(float value:{src.t.x,src.t.y,src.t.z,
-                             src.r.x,src.r.y,src.r.z,src.r.w,
-                             src.s.x,src.s.y,src.s.z})
-                if(!finite(value))
-                    return fail(ModelPoseRetargetIssue::NonFiniteBindTransform,i);
-            if(std::abs(src.s.x)<1.e-6f ||
-               std::abs(src.s.y)<1.e-6f ||
-               std::abs(src.s.z)<1.e-6f)
-                return fail(ModelPoseRetargetIssue::DegenerateSourceBindScale,i);
-            if(dst.parent>=0) {
-                const int sourceParent=map.sourceNodeForVisual[size_t(dst.parent)];
-                if(sourceParent>=0) {
-                    int ancestor=src.parent;
-                    bool found=false;
-                    for(size_t step=0;ancestor>=0 && step<source.nodes.size();++step) {
-                        if(ancestor==sourceParent){found=true;break;}
-                        if(size_t(ancestor)>=source.nodes.size())
-                            return fail(ModelPoseRetargetIssue::IncompatibleAncestry,i);
-                        const int next=source.nodes[size_t(ancestor)].parent;
-                        if(next==ancestor)break;
-                        ancestor=next;
-                    }
-                    if(!found)
-                        return fail(ModelPoseRetargetIssue::IncompatibleAncestry,i);
-                }
-            }
-        }
-        if(!map.sourceMorphForVisual.empty()) {
-            int srcMorphCount=0,dstMorphCount=0;
-            if(srcIndex>=0) {
-                const int mesh=source.nodes[size_t(srcIndex)].mesh;
-                if(mesh>=0 && size_t(mesh)<source.meshes.size())
-                    for(const auto& primitive:source.meshes[size_t(mesh)].primitives)
-                        srcMorphCount=std::max(srcMorphCount,primitive.morphTargets);
-            }
-            if(dst.mesh>=0 && size_t(dst.mesh)<visual.meshes.size())
-                for(const auto& primitive:visual.meshes[size_t(dst.mesh)].primitives)
-                    dstMorphCount=std::max(dstMorphCount,primitive.morphTargets);
-            for(size_t k=0;k<render::kMaxMorphTargets;++k) {
-                const int from=map.sourceMorphForVisual[i][k];
-                if(from< -1 || (from>=0 &&
-                   (srcIndex<0 || int(k)>=dstMorphCount || from>=srcMorphCount)))
-                    return fail(ModelPoseRetargetIssue::InvalidMorphChannel,i);
-            }
-        }
-    }
-    if(report.mappedNodes==0)
-        return fail(ModelPoseRetargetIssue::UnmappedRig,0);
-    if(!validModelPoseRetarget(source,visual,map))
-        return fail(ModelPoseRetargetIssue::Other,0);
-    return report;
+        return {ModelPoseRetargetIssue::MissingAssetGeneration,0,0,0};
+    const auto r=fledge::checkPoseMap(source,visual,poseMapOf(map));
+    return {ModelPoseRetargetIssue(r.fault),size_t(r.node),size_t(r.mapped),size_t(r.unbound)};
 }
 
 // O(visual nodes) transform only, with no per-instance map validation
@@ -595,50 +307,31 @@ inline bool retargetCompiledModelPose(
         render::Pose& out,std::vector<render::mat4>& world) {
     if(!plan.matches(source,visual,sourceGeneration,visualGeneration) ||
        sourcePose.size()!=source.nodes.size())return false;
-    // Validate dynamic input before overwriting any reusable output.
     // The plan's bind transforms, mapping bounds and morph channels were
-    // checked once at publication time.
-    for(const auto& step:plan.steps) {
-        if(step.source<0)continue;
-        if(size_t(step.source)>=sourcePose.size())return false;
-        const auto& pose=sourcePose[size_t(step.source)];
-        for(float f:{pose.t.x,pose.t.y,pose.t.z,
-                     pose.r.x,pose.r.y,pose.r.z,pose.r.w,
-                     pose.s.x,pose.s.y,pose.s.z})
-            if(!std::isfinite(f))return false;
-        for(size_t k=0;k<step.morphTransferCount;++k) {
-            const auto mapping=step.morphTransfers[k];
-            if(mapping.source<0 ||
-               mapping.source>=render::kMaxMorphTargets ||
-               !std::isfinite(pose.w[mapping.source]))return false;
-        }
-    }
-    // Assignment reuses the output's vector capacity from earlier draws.
-    // Renderer3D consumes it before the next synchronous submitModel.
-    out=plan.visualBind;
-    for(size_t i=0;i<plan.steps.size();++i) {
-        const auto& step=plan.steps[i];
-        if(step.source<0)continue;
-        const auto& pose=sourcePose[size_t(step.source)];
-        auto& dst=out[i];
-        dst.t=step.targetBindT +
-              (pose.t-step.sourceBindT)*plan.translationScale;
-        dst.r=render::qnormalize(step.targetBindR*
-                                (step.inverseSourceBind*pose.r));
-        dst.s={
-            step.targetBindS.x*(pose.s.x/step.sourceBindS.x),
-            step.targetBindS.y*(pose.s.y/step.sourceBindS.y),
-            step.targetBindS.z*(pose.s.z/step.sourceBindS.z)};
-        for(float f:{dst.t.x,dst.t.y,dst.t.z,dst.s.x,dst.s.y,dst.s.z})
-            if(!std::isfinite(f))return false;
-        for(size_t k=0;k<step.morphTransferCount;++k) {
-            const auto mapping=step.morphTransfers[k];
-            dst.w[mapping.target]=pose.w[mapping.source];
-        }
-    }
-    // worldMatrices resizes in place, preserving matrix capacity as well.
+    // checked once at publication time. Assignment reuses the output's vector
+    // capacity from earlier draws; Renderer3D consumes it before the next one.
+    thread_local render::Pose next;
+    next=plan.visualBind;
+    if(!fledge::followPose(plan.steps,plan.shapes,plan.translationScale,sourcePose,next))return false;
+    std::swap(out,next);
     render::worldMatrices(visual,out,world);
     return true;
+}
+
+// Rebuilds a target-local pose using the authored target rest pose, applying
+// ONLY the per-bone source animation delta. This intentionally does not copy
+// source inverse-bind matrices or mesh-local morph slots. Source parents may
+// be omitted by coarse LODs; the target hierarchy controls the new world
+// matrices. Full rig retarget with twist constraints is a distinct feature.
+// On failure outputs are untouched, allowing a bind-pose fallback.
+inline bool retargetModelPose(const render::Model& source,
+                             const render::Model& visual,
+                             std::span<const render::NodePose> sourcePose,
+                             const ModelPoseRetarget& map,
+                             render::Pose& out,
+                             std::vector<render::mat4>& world) {
+    const auto plan=compileModelPoseRetarget(source,visual,map,1,1);
+    return plan && retargetCompiledModelPose(source,visual,1,1,sourcePose,*plan,out,world);
 }
 
 } // namespace nemi::view

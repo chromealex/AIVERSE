@@ -10,6 +10,8 @@ Capability area C3 in `docs/capability-status.json`. Tests: `tests/libraries/pol
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.
 
+Rules in Fledge: `engine/fledge/city_politics.fdg`; the header is its C++ side.
+
 ## Use
 
 1. Zone lots with commands (`CityCommand::Zone` with a position); each tick `stepCity(config, data, state, tick, commands)`.

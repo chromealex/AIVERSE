@@ -1,0 +1,943 @@
+// The instance, the choice of the GPU, the device and its end.
+//
+// NEMI_VK_VALIDATION=1 turns the validation layer on. NEMI_VK_DEVICE: number of the GPU or part of its name. NEMI_VK_NO_BINDLESS=1: no
+// tables of textures. NEMI_VK_RAYTRACING=0: no ray tracing. NEMI_VK_ROBUST=1: reads out of a buffer give zeros, to look for faults.
+// NEMI_VK_NO_USCALED=1: byte inputs of vertices are scaled in the shader. NEMI_VK_GPU_TIMING=1: times of passes in the log.
+// NEMI_VK_GPU_WAIT_SECONDS: how long a frame may take (120).
+use c
+use fs
+use gpu_choice
+use vk
+use vulkan/compute
+use vulkan/frame
+use vulkan/memory
+use vulkan/rays
+use vulkan/reads
+use vulkan/state as s
+use vulkan/swapchain
+use vulkan/textures
+use vulkan/timing
+
+const NO_WINDOW = 0 // VulkanWindow::Kind; the others are in surface_kind
+const MOST_TABLE = 16384
+const LEAST_TABLE = 256
+const UNIFORM_RING = 1048576
+const CACHE_HEAD = 32 // bytes: size, version, vendor, device, UUID of the driver
+const MOST_CACHE = 536870912
+const SCRATCH_ALIGN = 1
+
+const VALIDATION = "VK_LAYER_KHRONOS_validation"
+const PORTABLE = "VK_KHR_portability_enumeration"
+const INDEXING = "VK_EXT_descriptor_indexing"
+
+extern fn copy_text(to: ptr, from: str, n: long) -> ptr = "memcpy"
+extern fn same_bytes(a: ptr, b: ptr, n: long) -> int = "memcmp"
+
+fn _on(name: str) -> bool {
+	let v = s.env(name)
+	return v!=""&&!starts_with(v, "0")
+}
+
+const ANDROID = 3
+
+fn _surface_kind(window: int) -> str {
+	return window==1 ? "xlib" : window==2 ? "win32" : ""
+}
+
+fn _surface_extensions(window: int) -> [str] {
+	if window==ANDROID { return [vk.KHR_SURFACE_EXTENSION_NAME, "VK_KHR_android_surface"] }
+	return vk.surface_extensions(_surface_kind(window))
+}
+
+fn _add(list: [str], name: str) {
+	if !contains(list, name) { push(list, name) }
+}
+
+// The names of a VkExtensionProperties array.
+fn _names(list: ptr, n: int) -> [str] {
+	let to: [str] = []
+	for i in 0..n { push(to, vk.text(vk.ExtensionProperties_extensionName(vk.at_ExtensionProperties(list, i)))) }
+	return to
+}
+
+fn _instance_extensions(m: ptr) -> [str] {
+	let n = vk.alloc(m, 4)
+	vk.EnumerateInstanceExtensionProperties(vk.null(), n, vk.null())
+	let list = vk.array_ExtensionProperties(m, int(vk.u32_at(n, 0))+1)
+	vk.EnumerateInstanceExtensionProperties(vk.null(), n, list)
+	return _names(list, int(vk.u32_at(n, 0)))
+}
+
+fn _device_extensions(m, gpu: ptr) -> [str] {
+	let n = vk.alloc(m, 4)
+	vk.EnumerateDeviceExtensionProperties(gpu, vk.null(), n, vk.null())
+	let list = vk.array_ExtensionProperties(m, int(vk.u32_at(n, 0))+1)
+	vk.EnumerateDeviceExtensionProperties(gpu, vk.null(), n, list)
+	return _names(list, int(vk.u32_at(n, 0)))
+}
+
+fn _has_layer(m: ptr, name: str) -> bool {
+	let n = vk.alloc(m, 4)
+	vk.EnumerateInstanceLayerProperties(n, vk.null())
+	let list = vk.array_LayerProperties(m, int(vk.u32_at(n, 0))+1)
+	vk.EnumerateInstanceLayerProperties(n, list)
+	for i in 0..int(vk.u32_at(n, 0)) {
+		if vk.text(vk.LayerProperties_layerName(vk.at_LayerProperties(list, i)))==name { return true }
+	}
+	return false
+}
+
+// ---- the instance. `asked`: names of extensions, by lines, that libraries of vendors want.
+
+fn _instance(d: s.Device, asked: str) -> str {
+	let m = s.scratch(d)
+	let there = _instance_extensions(m)
+	let want: [str] = []
+	if d.window!=NO_WINDOW {
+		let need = _surface_extensions(d.window)
+		for name in need {
+			if !contains(there, name) { return "Vulkan: no surface extension for this window system" }
+			_add(want, name)
+		}
+		if len(need)==0 { return "Vulkan: no surface extension for this window system" }
+		d.surface_instance = true
+	}
+	for name in split(asked, "\n") {
+		if contains(there, name) { _add(want, name) }
+	}
+	let validate = _on("NEMI_VK_VALIDATION")
+	let layer = validate&&_has_layer(m, VALIDATION)
+	if validate&&!layer { d.host.say($"[vulkan] NEMI_VK_VALIDATION: {VALIDATION} is not installed") }
+	if validate&&contains(there, vk.EXT_DEBUG_UTILS_EXTENSION_NAME) { _add(want, vk.EXT_DEBUG_UTILS_EXTENSION_NAME) }
+	let version = vk.alloc(m, 4)
+	vk.set_u32_at(version, 0, vk.API_VERSION_1_0)
+	if vk.loaded("vkEnumerateInstanceVersion") { vk.EnumerateInstanceVersion(version) }
+	let app = vk.new_ApplicationInfo(m)
+	vk.ApplicationInfo_pApplicationName(app, vk.cstr(m, "Nemi"))
+	vk.ApplicationInfo_pEngineName(app, vk.cstr(m, "Nemi"))
+	// 1.2 has the addresses of buffers that ray tracing needs; older devices work too
+	vk.ApplicationInfo_apiVersion(app, min(vk.u32_at(version, 0), vk.API_VERSION_1_2))
+	let i = vk.new_InstanceCreateInfo(m)
+	// drivers over another API, such as MoltenVK, are listed only with this
+	if contains(there, PORTABLE) {
+		_add(want, PORTABLE)
+		vk.InstanceCreateInfo_flags(i, vk.INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR)
+	}
+	vk.InstanceCreateInfo_pApplicationInfo(i, app)
+	vk.InstanceCreateInfo_enabledExtensionCount(i, long(len(want)))
+	vk.InstanceCreateInfo_ppEnabledExtensionNames(i, vk.cstrs(m, want))
+	vk.InstanceCreateInfo_enabledLayerCount(i, layer ? 1 : 0)
+	vk.InstanceCreateInfo_ppEnabledLayerNames(i, vk.cstrs(m, [VALIDATION]))
+	if vk.CreateInstance(i, vk.null(), d.w.out)!=vk.SUCCESS { return "Vulkan: vkCreateInstance failed" }
+	d.instance = vk.ptr_at(d.w.out, 0)
+	vk.load_instance(d.instance)
+	if layer { _messages(d) }
+	return ""
+}
+
+fn _tell(say: fn(str), data: ptr) -> bool {
+	say("[vulkan] "+vk.text(vk.get_DebugUtilsMessengerCallbackDataEXT_pMessage(data)))
+	return false
+}
+
+fn _messages(d: s.Device) {
+	if !vk.loaded("vkCreateDebugUtilsMessengerEXT") { return }
+	let i = vk.new_DebugUtilsMessengerCreateInfoEXT(d.m)
+	let severe = vk.DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT|vk.DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+	vk.DebugUtilsMessengerCreateInfoEXT_messageSeverity(i, severe)
+	let kinds = vk.DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT|vk.DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+	vk.DebugUtilsMessengerCreateInfoEXT_messageType(i, kinds)
+	let say = d.host.say
+	d.messages = (severity, types, data) => _tell(say, data)
+	vk.set_debug_callback(i, d.messages)
+	if vk.CreateDebugUtilsMessengerEXT(d.instance, i, vk.null(), d.w.out)==vk.SUCCESS { d.messenger = vk.ptr_at(d.w.out, 0) }
+}
+
+fn _android_surface(d: s.Device, window: ptr) -> ptr {
+	let i = vk.new_AndroidSurfaceCreateInfoKHR(s.scratch(d))
+	vk.AndroidSurfaceCreateInfoKHR_window(i, window)
+	return vk.CreateAndroidSurfaceKHR(d.instance, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+fn _surface(d: s.Device, display, window: ptr) -> bool {
+	if d.window==ANDROID {
+		d.surface = _android_surface(d, window)
+		return !vk.is_null(d.surface)
+	}
+	if let made = vk.create_surface(d.instance, _surface_kind(d.window), display, window) {
+		d.surface = made
+		return !vk.is_null(made)
+	}
+	return false
+}
+
+// ---- the GPU
+
+struct Choice {
+	usable: bool
+	kind: int // VkPhysicalDeviceType
+	bytes: long
+	family: long
+	compute: bool
+}
+
+// The first queue family that draws, and presents if there is a window; -1 without one.
+fn _family(d: s.Device, m, gpu: ptr, to: Choice) -> bool {
+	let n = vk.alloc(m, 4)
+	vk.GetPhysicalDeviceQueueFamilyProperties(gpu, n, vk.null())
+	let list = vk.array_QueueFamilyProperties(m, int(vk.u32_at(n, 0))+1)
+	vk.GetPhysicalDeviceQueueFamilyProperties(gpu, n, list)
+	for i in 0..int(vk.u32_at(n, 0)) {
+		let flags = vk.get_QueueFamilyProperties_queueFlags(vk.at_QueueFamilyProperties(list, i))
+		if flags&vk.QUEUE_GRAPHICS_BIT==0||!_presents(d, gpu, long(i)) { continue }
+		to.family = long(i)
+		to.compute = flags&vk.QUEUE_COMPUTE_BIT!=0
+		return true
+	}
+	return false
+}
+
+fn _presents(d: s.Device, gpu: ptr, family: long) -> bool {
+	if vk.is_null(d.surface) { return true }
+	vk.set_u32_at(d.w.out, 0, 0)
+	vk.GetPhysicalDeviceSurfaceSupportKHR(gpu, family, d.surface, d.w.out)
+	return vk.u32_at(d.w.out, 0)!=0
+}
+
+fn _own_bytes(m, gpu: ptr) -> long {
+	let p = vk.new_PhysicalDeviceMemoryProperties(m)
+	vk.GetPhysicalDeviceMemoryProperties(gpu, p)
+	var bytes: long = 0
+	for i in 0..int(vk.get_PhysicalDeviceMemoryProperties_memoryHeapCount(p)) {
+		let h = vk.at_MemoryHeap(vk.PhysicalDeviceMemoryProperties_memoryHeaps(p), i)
+		if vk.get_MemoryHeap_flags(h)&vk.MEMORY_HEAP_DEVICE_LOCAL_BIT!=0 { bytes += vk.get_MemoryHeap_size(h) }
+	}
+	return bytes
+}
+
+// `type`: VkPhysicalDeviceType.
+fn _kind(type: int) -> int {
+	if type==vk.PHYSICAL_DEVICE_TYPE_DISCRETE_GPU { return gpu_choice.DISCRETE }
+	if type==vk.PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU { return gpu_choice.INTEGRATED }
+	return type==vk.PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU ? gpu_choice.VIRTUAL : type==vk.PHYSICAL_DEVICE_TYPE_CPU ? gpu_choice.SOFTWARE : 0
+}
+
+fn _look(d: s.Device, gpu, props: ptr) -> Choice {
+	let m = s.scratch(d)
+	let to = Choice { usable: false, kind: _kind(vk.get_PhysicalDeviceProperties_deviceType(props)), bytes: 0, family: 0, compute: false }
+	if !_family(d, m, gpu, to) { return to }
+	if !vk.is_null(d.surface)&&!contains(_device_extensions(m, gpu), vk.KHR_SWAPCHAIN_EXTENSION_NAME) { return to }
+	to.bytes = _own_bytes(m, gpu)
+	to.usable = true
+	return to
+}
+
+fn _digits(t: str) -> bool {
+	for i in 0..len(t) {
+		if t[i]<'0'||t[i]>'9' { return false }
+	}
+	return true
+}
+
+// `asked`: the number of a GPU or a part of its name.
+fn _is_asked(asked: str, i: int, name: str) -> bool {
+	if asked=="" { return false }
+	if _digits(asked) { return asked==$"{i}" }
+	return contains(name, asked)
+}
+
+fn _choose(d: s.Device, power: int) -> bool {
+	let m = s.scratch(d)
+	let n = vk.alloc(m, 4)
+	vk.EnumeratePhysicalDevices(d.instance, n, vk.null())
+	let list = vk.alloc(m, vk.u32_at(n, 0)*8+8)
+	vk.EnumeratePhysicalDevices(d.instance, n, list)
+	let asked = s.env("NEMI_VK_DEVICE")
+	var best = -1
+	var named = -1
+	let seen: [Choice] = []
+	for i in 0..int(vk.u32_at(n, 0)) {
+		let gpu = vk.ptr_at(list, i)
+		let props = vk.new_PhysicalDeviceProperties(m)
+		vk.GetPhysicalDeviceProperties(gpu, props)
+		let one = _look(d, gpu, props)
+		push(seen, one)
+		if !one.usable { continue }
+		let name = vk.text(vk.PhysicalDeviceProperties_deviceName(props))
+		if named<0&&_is_asked(asked, i, name) { named = i }
+		if best<0||gpu_choice.is_better(one.kind, one.bytes, seen[best].kind, seen[best].bytes, power) { best = i }
+	}
+	if named>=0 { best = named }
+	if best<0 { return false }
+	d.gpu = vk.ptr_at(list, best)
+	d.family = seen[best].family
+	d.compute_queue = seen[best].compute
+	vk.GetPhysicalDeviceProperties(d.gpu, d.props)
+	d.limits = vk.PhysicalDeviceProperties_limits(d.props)
+	vk.GetPhysicalDeviceMemoryProperties(d.gpu, d.memory)
+	return true
+}
+
+// ---- features
+
+fn _core(d: s.Device, robust: bool) -> ptr {
+	let m = s.scratch(d)
+	let have = vk.new_PhysicalDeviceFeatures(m)
+	let on = vk.new_PhysicalDeviceFeatures(m)
+	vk.GetPhysicalDeviceFeatures(d.gpu, have)
+	d.draw_first_instance = vk.get_PhysicalDeviceFeatures_drawIndirectFirstInstance(have)
+	// a draw takes its transform by the first instance: without that several draws in a buffer are of no use
+	let several = vk.get_PhysicalDeviceFeatures_multiDrawIndirect(have)
+	d.multi_draw = several&&d.draw_first_instance
+	d.cube_array = vk.get_PhysicalDeviceFeatures_imageCubeArray(have)
+	d.anisotropy = vk.get_PhysicalDeviceFeatures_samplerAnisotropy(have)
+	vk.PhysicalDeviceFeatures_multiDrawIndirect(on, several)
+	vk.PhysicalDeviceFeatures_drawIndirectFirstInstance(on, d.draw_first_instance)
+	vk.PhysicalDeviceFeatures_imageCubeArray(on, d.cube_array)
+	vk.PhysicalDeviceFeatures_samplerAnisotropy(on, d.anisotropy)
+	vk.PhysicalDeviceFeatures_textureCompressionBC(on, vk.get_PhysicalDeviceFeatures_textureCompressionBC(have))
+	vk.PhysicalDeviceFeatures_textureCompressionETC2(on, vk.get_PhysicalDeviceFeatures_textureCompressionETC2(have))
+	vk.PhysicalDeviceFeatures_textureCompressionASTC_LDR(on, vk.get_PhysicalDeviceFeatures_textureCompressionASTC_LDR(have))
+	vk.PhysicalDeviceFeatures_robustBufferAccess(on, robust&&vk.get_PhysicalDeviceFeatures_robustBufferAccess(have))
+	return on
+}
+
+// Fills the feature structs from `chain` on.
+fn _ask(d: s.Device, chain: ptr) -> bool {
+	if !vk.loaded("vkGetPhysicalDeviceFeatures2") { return false }
+	let f = vk.new_PhysicalDeviceFeatures2(s.scratch(d))
+	vk.PhysicalDeviceFeatures2_pNext(f, chain)
+	vk.GetPhysicalDeviceFeatures2(d.gpu, f)
+	return true
+}
+
+// The features for tables of textures, or null.
+fn _indexing(d: s.Device, there: [str]) -> ptr {
+	let version = vk.get_PhysicalDeviceProperties_apiVersion(d.props)
+	if _on("NEMI_VK_NO_BINDLESS")||version<vk.API_VERSION_1_1||!contains(there, INDEXING) { return vk.null() }
+	let m = s.scratch(d)
+	let have = vk.new_PhysicalDeviceDescriptorIndexingFeatures(m)
+	if !_ask(d, have)||!vk.loaded("vkGetPhysicalDeviceProperties2") { return vk.null() }
+	let p = vk.new_PhysicalDeviceProperties2(m)
+	let limits = vk.new_PhysicalDeviceDescriptorIndexingProperties(m)
+	vk.PhysicalDeviceProperties2_pNext(p, limits)
+	vk.GetPhysicalDeviceProperties2(d.gpu, p)
+	let set = min(vk.get_PhysicalDeviceDescriptorIndexingProperties_maxDescriptorSetUpdateAfterBindSampledImages(limits),
+		vk.get_PhysicalDeviceDescriptorIndexingProperties_maxDescriptorSetUpdateAfterBindSamplers(limits))
+	let stage = min(vk.get_PhysicalDeviceDescriptorIndexingProperties_maxPerStageDescriptorUpdateAfterBindSampledImages(limits),
+		vk.get_PhysicalDeviceDescriptorIndexingProperties_maxPerStageDescriptorUpdateAfterBindSamplers(limits))
+	let most = min(long(MOST_TABLE), min(set, stage))
+	let ok = vk.get_PhysicalDeviceDescriptorIndexingFeatures_runtimeDescriptorArray(have)&&
+		vk.get_PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingPartiallyBound(have)&&
+		vk.get_PhysicalDeviceDescriptorIndexingFeatures_shaderSampledImageArrayNonUniformIndexing(have)&&
+		vk.get_PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingSampledImageUpdateAfterBind(have)&&
+		vk.get_PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingUpdateUnusedWhilePending(have)
+	if !ok||most<LEAST_TABLE { return vk.null() }
+	let on = vk.new_PhysicalDeviceDescriptorIndexingFeatures(m)
+	vk.PhysicalDeviceDescriptorIndexingFeatures_runtimeDescriptorArray(on, true)
+	vk.PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingPartiallyBound(on, true)
+	vk.PhysicalDeviceDescriptorIndexingFeatures_shaderSampledImageArrayNonUniformIndexing(on, true)
+	vk.PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingSampledImageUpdateAfterBind(on, true)
+	vk.PhysicalDeviceDescriptorIndexingFeatures_descriptorBindingUpdateUnusedWhilePending(on, true)
+	d.max_table = most
+	return on
+}
+
+// What ray queries need besides Vulkan 1.2.
+fn _ray_extensions() -> [str] {
+	return [
+		vk.KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME, vk.KHR_RAY_QUERY_EXTENSION_NAME, vk.KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
+		"VK_KHR_buffer_device_address", INDEXING, "VK_KHR_spirv_1_4", "VK_KHR_shader_float_controls"
+	]
+}
+
+// The three feature structs of ray queries, or null.
+fn _ray_features(d: s.Device, there: [str]) -> ptr {
+	if starts_with(s.env("NEMI_VK_RAYTRACING"), "0") {
+		d.host.say("[gfx] Vulkan ray tracing: disabled by NEMI_VK_RAYTRACING=0")
+		return vk.null()
+	}
+	if vk.get_PhysicalDeviceProperties_apiVersion(d.props)<vk.API_VERSION_1_2 { return vk.null() }
+	for name in _ray_extensions() {
+		if !contains(there, name) { return vk.null() }
+	}
+	let m = s.scratch(d)
+	let query = vk.new_PhysicalDeviceRayQueryFeaturesKHR(m)
+	let accel = vk.new_PhysicalDeviceAccelerationStructureFeaturesKHR(m)
+	let address = vk.new_PhysicalDeviceBufferDeviceAddressFeatures(m)
+	vk.PhysicalDeviceAccelerationStructureFeaturesKHR_pNext(accel, query)
+	vk.PhysicalDeviceBufferDeviceAddressFeatures_pNext(address, accel)
+	if !_ask(d, address) { return vk.null() }
+	let ok = vk.get_PhysicalDeviceRayQueryFeaturesKHR_rayQuery(query)&&
+		vk.get_PhysicalDeviceAccelerationStructureFeaturesKHR_accelerationStructure(accel)&&
+		vk.get_PhysicalDeviceBufferDeviceAddressFeatures_bufferDeviceAddress(address)
+	if !ok { return vk.null() }
+	// only what is used
+	let on_query = vk.new_PhysicalDeviceRayQueryFeaturesKHR(m)
+	let on_accel = vk.new_PhysicalDeviceAccelerationStructureFeaturesKHR(m)
+	let on_address = vk.new_PhysicalDeviceBufferDeviceAddressFeatures(m)
+	vk.PhysicalDeviceRayQueryFeaturesKHR_rayQuery(on_query, true)
+	vk.PhysicalDeviceAccelerationStructureFeaturesKHR_accelerationStructure(on_accel, true)
+	vk.PhysicalDeviceAccelerationStructureFeaturesKHR_pNext(on_accel, on_query)
+	vk.PhysicalDeviceBufferDeviceAddressFeatures_bufferDeviceAddress(on_address, true)
+	vk.PhysicalDeviceBufferDeviceAddressFeatures_pNext(on_address, on_accel)
+	return on_address
+}
+
+fn _robust(d: s.Device, there: [str]) -> ptr {
+	if !contains(there, vk.EXT_ROBUSTNESS_2_EXTENSION_NAME) { return vk.null() }
+	let m = s.scratch(d)
+	let have = vk.new_PhysicalDeviceRobustness2FeaturesEXT(m)
+	if !_ask(d, have)||!vk.get_PhysicalDeviceRobustness2FeaturesEXT_robustBufferAccess2(have) { return vk.null() }
+	let on = vk.new_PhysicalDeviceRobustness2FeaturesEXT(m)
+	vk.PhysicalDeviceRobustness2FeaturesEXT_robustBufferAccess2(on, true)
+	return on
+}
+
+// ---- the device
+
+// One chain: robustness, tables, ray tracing. Any of them may be null.
+fn _create(d: s.Device, names: [str], core, robust, tables, tracing: ptr) -> int {
+	let m = s.scratch(d)
+	let want = copy(names)
+	var chain = vk.null()
+	if !vk.is_null(tracing) {
+		for name in _ray_extensions() { _add(want, name) }
+		chain = tracing
+	}
+	if !vk.is_null(tables) {
+		_add(want, INDEXING)
+		vk.PhysicalDeviceDescriptorIndexingFeatures_pNext(tables, chain)
+		chain = tables
+	}
+	if !vk.is_null(robust) {
+		_add(want, vk.EXT_ROBUSTNESS_2_EXTENSION_NAME)
+		vk.PhysicalDeviceRobustness2FeaturesEXT_pNext(robust, chain)
+		chain = robust
+	}
+	let q = vk.new_DeviceQueueCreateInfo(m)
+	vk.DeviceQueueCreateInfo_queueFamilyIndex(q, d.family)
+	vk.DeviceQueueCreateInfo_queueCount(q, 1)
+	vk.DeviceQueueCreateInfo_pQueuePriorities(q, vk.f32s(m, [1.0]))
+	let i = vk.new_DeviceCreateInfo(m)
+	vk.DeviceCreateInfo_pNext(i, chain)
+	vk.DeviceCreateInfo_queueCreateInfoCount(i, 1)
+	vk.DeviceCreateInfo_pQueueCreateInfos(i, q)
+	vk.DeviceCreateInfo_pEnabledFeatures(i, core)
+	vk.DeviceCreateInfo_enabledExtensionCount(i, long(len(want)))
+	vk.DeviceCreateInfo_ppEnabledExtensionNames(i, vk.cstrs(m, want))
+	d.rays = !vk.is_null(tracing)
+	d.indexing = !vk.is_null(tables)
+	if !d.indexing { d.max_table = 0 }
+	let r = vk.CreateDevice(d.gpu, i, vk.null(), d.w.out)
+	if r==vk.SUCCESS { d.dev = vk.ptr_at(d.w.out, 0) }
+	return r
+}
+
+fn _device(d: s.Device, asked: str, first: bool) -> str {
+	let m = s.scratch(d)
+	let there = _device_extensions(m, d.gpu)
+	let names: [str] = []
+	// a device without a window has no swapchain; one with a window keeps it for later windows, as on Android
+	d.swapchain_ext = d.surface_instance&&contains(there, vk.KHR_SWAPCHAIN_EXTENSION_NAME)
+	if d.swapchain_ext { push(names, vk.KHR_SWAPCHAIN_EXTENSION_NAME) }
+	for name in split(asked, "\n") {
+		if contains(there, name) { _add(names, name) }
+	}
+	// the specification wants it on wherever it is listed
+	if contains(there, "VK_KHR_portability_subset") { _add(names, "VK_KHR_portability_subset") }
+	let hard = _on("NEMI_VK_ROBUST")
+	let core = _core(d, hard)
+	let robust = hard ? _robust(d, there) : vk.null()
+	if hard { d.host.say($"[gfx] Vulkan: robustBufferAccess2 {!vk.is_null(robust)}") }
+	let tables = _indexing(d, there)
+	let tracing = _ray_features(d, there)
+	var r = _create(d, names, core, robust, tables, tracing)
+	// a device is never lost because of what it can do without
+	if r!=vk.SUCCESS&&!vk.is_null(tracing) {
+		d.host.say($"[gfx] Vulkan: device creation with ray tracing failed ({r}), retrying without")
+		r = _create(d, names, core, vk.null(), tables, vk.null())
+	}
+	if r!=vk.SUCCESS&&!vk.is_null(tables) {
+		d.host.say($"[gfx] Vulkan: device creation with descriptor indexing failed ({r}), retrying without")
+		r = _create(d, names, core, vk.null(), vk.null(), vk.null())
+	}
+	if r!=vk.SUCCESS { return "Vulkan: vkCreateDevice failed" }
+	// the functions of one device can be called without the loader; a second one goes through the loader
+	if first { vk.load_device(d.dev) } else { vk.load_instance(d.instance) }
+	vk.GetDeviceQueue(d.dev, d.family, 0, d.w.out)
+	d.queue = vk.ptr_at(d.w.out, 0)
+	return _formats(d)
+}
+
+fn _formats(d: s.Device) -> str {
+	let samplers = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorSamplers(d.limits)
+	let images = vk.get_PhysicalDeviceLimits_maxPerStageDescriptorSampledImages(d.limits)
+	let set = vk.get_PhysicalDeviceLimits_maxDescriptorSetSamplers(d.limits)/2
+	d.texture_slots = int(min(long(s.TEXTURE_SLOTS), min(samplers, min(images, set))))
+	if vk.get_PhysicalDeviceLimits_maxDescriptorSetUniformBuffersDynamic(d.limits)<s.UNIFORM_SLOTS||d.texture_slots<8 {
+		return "Vulkan: descriptor limits too small"
+	}
+	d.uniform_align = max(16, vk.get_PhysicalDeviceLimits_minUniformBufferOffsetAlignment(d.limits))
+	let need = vk.FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT|vk.FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+	for f in [vk.FORMAT_D32_SFLOAT, vk.FORMAT_X8_D24_UNORM_PACK32, vk.FORMAT_D24_UNORM_S8_UINT, vk.FORMAT_D16_UNORM] {
+		let has = s.image_features(d, f)
+		if has&need!=need { continue }
+		let linear = has&vk.FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT!=0
+		if d.depth_format==vk.FORMAT_UNDEFINED||linear {
+			d.depth_format = f
+			d.depth_linear = linear
+		}
+		if linear { break }
+	}
+	if d.depth_format==vk.FORMAT_UNDEFINED { return "Vulkan: no sampled depth format" }
+	vk.GetPhysicalDeviceFormatProperties(d.gpu, vk.FORMAT_R8G8B8A8_USCALED, d.w.out)
+	d.uscaled = vk.get_FormatProperties_bufferFeatures(d.w.out)&vk.FORMAT_FEATURE_VERTEX_BUFFER_BIT!=0
+	if starts_with(s.env("NEMI_VK_NO_USCALED"), "1") { d.uscaled = false }
+	if !d.uscaled {
+		d.host.say("[gfx] Vulkan: R8G8B8A8_USCALED vertex attributes unsupported, UByte4 inputs are read as UNORM and rescaled in the vertex shader")
+	}
+	return ""
+}
+
+fn _finish_rays(d: s.Device) {
+	if !d.rays { return }
+	d.addresses = true
+	for name in [
+		"vkGetBufferDeviceAddress", "vkCreateAccelerationStructureKHR", "vkDestroyAccelerationStructureKHR",
+		"vkGetAccelerationStructureBuildSizesKHR", "vkCmdBuildAccelerationStructuresKHR", "vkGetAccelerationStructureDeviceAddressKHR",
+		"vkCmdWriteAccelerationStructuresPropertiesKHR", "vkCmdCopyAccelerationStructureKHR"
+	] {
+		if !vk.loaded(name) {
+			d.host.say("[gfx] Vulkan ray tracing: entry points missing, disabled")
+			d.rays = false
+			return
+		}
+	}
+	let p = vk.new_PhysicalDeviceProperties2(s.scratch(d))
+	vk.PhysicalDeviceProperties2_pNext(p, d.ray_props)
+	vk.GetPhysicalDeviceProperties2(d.gpu, p)
+	let align = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_minAccelerationStructureScratchOffsetAlignment(d.ray_props)
+	d.ray_align = max(SCRATCH_ALIGN, align)
+	let soft = vk.get_PhysicalDeviceProperties_deviceType(d.props)==vk.PHYSICAL_DEVICE_TYPE_CPU
+	let instances = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxInstanceCount(d.ray_props)
+	let triangles = vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxPrimitiveCount(d.ray_props)
+	let how = soft ? "software" : "hardware"
+	let name = vk.text(vk.PhysicalDeviceProperties_deviceName(d.props))
+	d.host.say($"[gfx] Vulkan ray tracing: VK_KHR_ray_query on {name} ({how}), max instances {instances}, max triangles/BLAS {triangles}")
+}
+
+// ---- the cache of pipelines: a file that only this driver of this GPU can use
+
+const HEX = "0123456789abcdef"
+
+fn _hex4(v: long) -> str {
+	var t = ""
+	var rest = v
+	while rest>0||len(t)<4 {
+		let at = int(rest&15)
+		t = HEX[at..at+1]+t
+		rest = rest>>4
+	}
+	return t
+}
+
+test "names of cache files" {
+	assert(_hex4(0x10de)=="10de")
+	assert(_hex4(5)=="0005")
+	assert(_hex4(0x10005)=="10005")
+}
+
+// The bytes of the file in memory of c, or null.
+fn _cached(d: s.Device, size: long) -> ptr {
+	let text = fs.read(d.cache_path, 0, size)??""
+	if long(len(text))!=size { return vk.null() }
+	let data = c.alloc(size)
+	copy_text(data, text, size)
+	let uuid = vk.PhysicalDeviceProperties_pipelineCacheUUID(d.props)
+	let ours = vk.u32_at(data, 0)>=CACHE_HEAD&&vk.u32_at(data, 1)==1&&
+		vk.u32_at(data, 2)==vk.get_PhysicalDeviceProperties_vendorID(d.props)&&
+		vk.u32_at(data, 3)==vk.get_PhysicalDeviceProperties_deviceID(d.props)&&same_bytes(c.offset(data, 16), uuid, long(vk.UUID_SIZE))==0
+	if ours { return data }
+	c.free(data)
+	d.host.say($"[gfx] Vulkan pipeline cache {d.cache_path}: other GPU or driver, rebuilt")
+	return vk.null()
+}
+
+fn _load_cache(d: s.Device, folder: str) {
+	var data = vk.null()
+	var size: long = 0
+	if folder!="" {
+		let vendor = _hex4(vk.get_PhysicalDeviceProperties_vendorID(d.props))
+		d.cache_path = $"{folder}/pipelines-{vendor}-{_hex4(vk.get_PhysicalDeviceProperties_deviceID(d.props))}.bin"
+		if let file = fs.info(d.cache_path) { size = file.size }
+		if size>CACHE_HEAD&&size<MOST_CACHE { data = _cached(d, size) }
+		if vk.is_null(data) { size = 0 }
+	}
+	let i = vk.new_PipelineCacheCreateInfo(s.scratch(d))
+	vk.PipelineCacheCreateInfo_initialDataSize(i, size)
+	vk.PipelineCacheCreateInfo_pInitialData(i, data)
+	var r = vk.CreatePipelineCache(d.dev, i, vk.null(), d.w.out)
+	if r!=vk.SUCCESS&&size>0 { // the driver does not take it
+		size = 0
+		vk.PipelineCacheCreateInfo_initialDataSize(i, 0)
+		vk.PipelineCacheCreateInfo_pInitialData(i, vk.null())
+		r = vk.CreatePipelineCache(d.dev, i, vk.null(), d.w.out)
+	}
+	if r==vk.SUCCESS { d.cache = vk.ptr_at(d.w.out, 0) }
+	if !vk.is_null(data) { c.free(data) }
+	s.see(d, s.SEEN_CACHE_BYTES, size)
+	if size>0 { d.host.say($"[gfx] Vulkan pipeline cache: {size/1024} KB from {d.cache_path}") }
+}
+
+extern fn open_file(path: str, mode: str) -> ptr = "fopen"
+extern fn write_items(from: ptr, size: long, n: long, file: ptr) -> long = "fwrite"
+extern fn close_file(file: ptr) -> int = "fclose"
+extern fn remove_file(path: str) -> int = "remove"
+extern fn rename_file(from: str, to: str) -> int = "rename"
+
+fn _save_cache(d: s.Device) {
+	if d.cache_path==""||vk.is_null(d.cache)||!d.healthy { return }
+	let size = vk.alloc(s.scratch(d), 8)
+	if vk.GetPipelineCacheData(d.dev, d.cache, size, vk.null())!=vk.SUCCESS||s.at(size, 0)<CACHE_HEAD { return }
+	let data = c.alloc(s.at(size, 0))
+	let part = d.cache_path+".tmp"
+	if vk.GetPipelineCacheData(d.dev, d.cache, size, data)==vk.SUCCESS {
+		let file = open_file(part, "wb")
+		if !vk.is_null(file) {
+			let whole = write_items(data, 1, s.at(size, 0), file)==s.at(size, 0)
+			let closed = close_file(file)==0
+			if whole&&closed {
+				remove_file(d.cache_path) // Windows does not rename over a file
+				rename_file(part, d.cache_path)
+			}
+			if fs.exists(part) { remove_file(part) }
+		}
+	}
+	c.free(data)
+}
+
+// ---- what every frame needs
+
+fn _wires(m: ptr) -> s.Wires {
+	let w = s.Wires {
+		out: vk.alloc(m, 64), image_barrier: vk.new_ImageMemoryBarrier(m), image_range: vk.null(), before: vk.new_MemoryBarrier(m),
+		copy: vk.new_BufferCopy(m), image_copy: vk.new_BufferImageCopy(m), needs: vk.new_MemoryRequirements(m),
+		buffer_info: vk.new_BufferCreateInfo(m), allocate: vk.new_MemoryAllocateInfo(m), address_flags: vk.new_MemoryAllocateFlagsInfo(m),
+		begin: vk.new_CommandBufferBeginInfo(m), viewport: vk.new_Viewport(m), scissor: vk.new_Rect2D(m),
+		pass_begin: vk.new_RenderPassBeginInfo(m), clears: vk.alloc(m, long(2*s.COLORS+1)*16),
+		set_info: vk.new_DescriptorSetAllocateInfo(m), set: vk.alloc(m, 8),
+		uniform_infos: vk.array_DescriptorBufferInfo(m, s.UNIFORM_SLOTS), image_infos: vk.array_DescriptorImageInfo(m, s.TEXTURE_SLOTS),
+		draw_writes: vk.array_WriteDescriptorSet(m, 2), offsets: vk.alloc(m, long(s.UNIFORM_SLOTS)*4), vertex: vk.alloc(m, 8),
+		vertex_offset: vk.alloc(m, 8), fence: vk.alloc(m, 8)
+	}
+	let b = w.image_barrier
+	vk.ImageMemoryBarrier_srcAccessMask(b, vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.ImageMemoryBarrier_dstAccessMask(b, vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.ImageMemoryBarrier_srcQueueFamilyIndex(b, vk.QUEUE_FAMILY_IGNORED)
+	vk.ImageMemoryBarrier_dstQueueFamilyIndex(b, vk.QUEUE_FAMILY_IGNORED)
+	w.image_range = vk.ImageMemoryBarrier_subresourceRange(b)
+	vk.CommandBufferBeginInfo_flags(w.begin, vk.COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT)
+	vk.MemoryAllocateFlagsInfo_flags(w.address_flags, vk.MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT)
+	vk.set_f32_at(w.viewport, 5, 1.0) // the far depth
+	vk.RenderPassBeginInfo_pClearValues(w.pass_begin, w.clears)
+	return w
+}
+
+// The set of a draw: uniforms by offset, then textures.
+fn _draw_layout(d: s.Device) {
+	let n = s.UNIFORM_SLOTS+d.texture_slots
+	let m = s.scratch(d)
+	let list = vk.array_DescriptorSetLayoutBinding(m, n)
+	for i in 0..n {
+		let b = vk.at_DescriptorSetLayoutBinding(list, i)
+		let block = i<s.UNIFORM_SLOTS
+		vk.DescriptorSetLayoutBinding_binding(b, long(block ? i : s.FIRST_TEXTURE+i-s.UNIFORM_SLOTS))
+		vk.DescriptorSetLayoutBinding_descriptorType(b, block ? vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC :
+			vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+		vk.DescriptorSetLayoutBinding_descriptorCount(b, 1)
+		vk.DescriptorSetLayoutBinding_stageFlags(b, vk.SHADER_STAGE_VERTEX_BIT|vk.SHADER_STAGE_FRAGMENT_BIT)
+	}
+	let i = vk.new_DescriptorSetLayoutCreateInfo(m)
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(i, long(n))
+	vk.DescriptorSetLayoutCreateInfo_pBindings(i, list)
+	if vk.CreateDescriptorSetLayout(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS { d.set_layout = vk.ptr_at(d.w.out, 0) }
+	let sets = vk.ptrs(d.m, [d.set_layout])
+	let l = vk.new_PipelineLayoutCreateInfo(m)
+	vk.PipelineLayoutCreateInfo_setLayoutCount(l, 1)
+	vk.PipelineLayoutCreateInfo_pSetLayouts(l, sets)
+	if vk.CreatePipelineLayout(d.dev, l, vk.null(), d.w.out)==vk.SUCCESS { d.layout = vk.ptr_at(d.w.out, 0) }
+	_draw_writes(d, sets)
+}
+
+// The parts of the writes of a draw that never change.
+fn _draw_writes(d: s.Device, sets: ptr) {
+	vk.DescriptorSetAllocateInfo_descriptorSetCount(d.w.set_info, 1)
+	vk.DescriptorSetAllocateInfo_pSetLayouts(d.w.set_info, sets)
+	for i in 0..s.UNIFORM_SLOTS {
+		vk.DescriptorBufferInfo_range(vk.at_DescriptorBufferInfo(d.w.uniform_infos, i), long(s.UNIFORM_RANGE))
+	}
+	for i in 0..d.texture_slots {
+		let x = vk.at_DescriptorImageInfo(d.w.image_infos, i)
+		vk.DescriptorImageInfo_imageLayout(x, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	}
+	let blocks = d.w.draw_writes
+	vk.WriteDescriptorSet_descriptorCount(blocks, long(s.UNIFORM_SLOTS))
+	vk.WriteDescriptorSet_descriptorType(blocks, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+	vk.WriteDescriptorSet_pBufferInfo(blocks, d.w.uniform_infos)
+	let images = vk.at_WriteDescriptorSet(blocks, 1)
+	vk.WriteDescriptorSet_dstBinding(images, long(s.FIRST_TEXTURE))
+	vk.WriteDescriptorSet_descriptorCount(images, long(d.texture_slots))
+	vk.WriteDescriptorSet_descriptorType(images, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	vk.WriteDescriptorSet_pImageInfo(images, d.w.image_infos)
+}
+
+fn _slot(d: s.Device) -> s.Slot {
+	let n = vk.null()
+	return s.Slot {
+		pool: n, pre: n, main: n, pre_open: false, fence: n, acquired: n, serial: 0, pools: [], pool_at: 0, uniforms: n,
+		uniform_mem: s.no_memory(), uniform_size: long(UNIFORM_RING), uniform_at: 0, timing: n, stamps: 0, labels: [], scopes: n,
+		scope_tags: array(s.SCOPES, 0), scope_ended: array(s.SCOPES, false), scope_count: 0, scope_open: false, scope_sent: false,
+		whole: n, whole_started: false, whole_sent: false, tags: array(timing.FRAME_TAGS, 0), tag_count: 0
+	}
+}
+
+fn _fill_slot(d: s.Device, f: s.Slot) -> bool {
+	let m = s.scratch(d)
+	let out = d.w.out
+	let p = vk.new_CommandPoolCreateInfo(m)
+	vk.CommandPoolCreateInfo_flags(p, vk.COMMAND_POOL_CREATE_TRANSIENT_BIT)
+	vk.CommandPoolCreateInfo_queueFamilyIndex(p, d.family)
+	if vk.CreateCommandPool(d.dev, p, vk.null(), out)!=vk.SUCCESS { return false }
+	f.pool = vk.ptr_at(out, 0)
+	let a = vk.new_CommandBufferAllocateInfo(m)
+	vk.CommandBufferAllocateInfo_commandPool(a, f.pool)
+	vk.CommandBufferAllocateInfo_level(a, vk.COMMAND_BUFFER_LEVEL_PRIMARY)
+	vk.CommandBufferAllocateInfo_commandBufferCount(a, 2)
+	if vk.AllocateCommandBuffers(d.dev, a, out)!=vk.SUCCESS { return false }
+	f.pre = vk.ptr_at(out, 0)
+	f.main = vk.ptr_at(out, 1)
+	let i = vk.new_FenceCreateInfo(m)
+	vk.FenceCreateInfo_flags(i, vk.FENCE_CREATE_SIGNALED_BIT)
+	if vk.CreateFence(d.dev, i, vk.null(), out)!=vk.SUCCESS { return false }
+	f.fence = vk.ptr_at(out, 0)
+	if vk.CreateSemaphore(d.dev, vk.new_SemaphoreCreateInfo(m), vk.null(), out)!=vk.SUCCESS { return false }
+	f.acquired = vk.ptr_at(out, 0)
+	if d.timing { timing.open_log(d, f) }
+	f.uniforms = memory.make_buffer(d, f.uniform_size, vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, f.uniform_mem)
+	return !vk.is_null(f.uniforms)
+}
+
+fn _open_timing(d: s.Device) {
+	d.timing = _on("NEMI_VK_GPU_TIMING")
+	let m = s.scratch(d)
+	let n = vk.alloc(m, 4)
+	vk.GetPhysicalDeviceQueueFamilyProperties(d.gpu, n, vk.null())
+	let list = vk.array_QueueFamilyProperties(m, int(vk.u32_at(n, 0))+1)
+	vk.GetPhysicalDeviceQueueFamilyProperties(d.gpu, n, list)
+	let bits = vk.get_QueueFamilyProperties_timestampValidBits(vk.at_QueueFamilyProperties(list, int(d.family)))
+	let ns = f64(vk.get_PhysicalDeviceLimits_timestampPeriod(d.limits))
+	if bits>=1&&bits<=64&&ns>0.0&&ns<1000000000.0 {
+		d.stamp_bits = int(bits)
+		d.stamp_ns = ns
+	} else {
+		d.timing = false
+	}
+	d.host.say($"[gfx] Vulkan gpuTiming={d.timing ? 1 : 0}")
+}
+
+// Textures of 1x1 for empty slots: black, and a depth that a shadow sampler may read.
+fn _dummies(d: s.Device) -> bool {
+	let row = vk.alloc(s.scratch(d), 20*8)
+	for place in [textures.WIDTH, textures.HEIGHT, textures.DEPTH, textures.LAYERS, textures.LEVELS, textures.SAMPLES] { s.put(row, place, 1) }
+	s.put(row, textures.DIMENSION, long(s.D2))
+	vk.set_ptr_at(row, textures.DATA, vk.u32s(s.scratch(d), [0xFF000000]))
+	if !textures.fill(d, row, d.dummy) { return false }
+	d.dummy.live = true
+	vk.set_ptr_at(row, textures.DATA, vk.null())
+	s.put(row, textures.FORMAT, long(s.DEPTH))
+	s.put(row, textures.TARGET, 1)
+	s.put(row, textures.COMPARE, 1)
+	d.dummy_depth.live = textures.fill(d, row, d.dummy_depth)
+	return d.dummy_depth.live
+}
+
+fn _start(d: s.Device, row: ptr, folder, asked, asked_device: str) -> str {
+	if !vk.open() { return "Vulkan: loader not found" }
+	let wrong = _instance(d, asked)
+	if wrong!="" { return wrong }
+	if d.window!=NO_WINDOW&&!_surface(d, vk.ptr_at(row, 1), vk.ptr_at(row, 2)) { return "Vulkan: surface creation failed" }
+	if !_choose(d, s.int_at(row, 4)) { return "Vulkan: no GPU with graphics and present support" }
+	let bad = _device(d, asked_device, s.flag_at(row, 5))
+	if bad!="" { return bad }
+	_finish_rays(d)
+	_load_cache(d, folder)
+	_draw_layout(d)
+	_open_timing(d)
+	for i in 0..s.FRAMES {
+		push(d.slots, _slot(d))
+		if !_fill_slot(d, d.slots[i]) { return "Vulkan: command buffers or uniforms of the frames failed" }
+	}
+	frame.prepare(d)
+	if !_dummies(d) { return "Vulkan: default textures failed" }
+	d.swap_dirty = true
+	return ""
+}
+
+fn _empty(host: s.Host, m, seen: ptr) -> s.Device {
+	let n = vk.null()
+	return s.Device {
+		host, m, scratch: vk.arena(), scratched: false, seen, w: _wires(m), instance: n, surface: n, messenger: n,
+		messages: (severity, types, data) => false, gpu: n, props: vk.new_PhysicalDeviceProperties(m), limits: vk.null(), dev: n,
+		queue: n, family: 0, window: 0, vsync: false, surface_instance: false, swapchain_ext: false, multi_draw: false,
+		draw_first_instance: false, cube_array: false, compute_queue: false, anisotropy: false, indexing: false, max_table: 0,
+		healthy: true, depth_format: vk.FORMAT_UNDEFINED, depth_linear: false, uscaled: false, texture_slots: s.TEXTURE_SLOTS,
+		uniform_align: 16, timeout: 0, cache: n, cache_path: "", set_layout: n, layout: n,
+		memory: vk.new_PhysicalDeviceMemoryProperties(m), addresses: false, blocks: [], serial: 1, completed: 0, recording: false,
+		offscreen: false, slots: [], slot: 0, fb_width: 0, fb_height: 0, trash: [], trash_count: 0, chunks: [], reads: [],
+		read_count: 0, fences: [], next_token: 1, buffers: [], textures: [], views: [], samplers: [], shaders: [], pipelines: [],
+		computes: [], tables: [], accels: [], free_buffers: [], free_textures: [], free_views: [], free_samplers: [],
+		free_shaders: [], free_pipelines: [], free_computes: [], free_tables: [], free_accels: [], dummy: s.no_texture(),
+		dummy_depth: s.no_texture(), back: s.no_texture(), back_depth: s.no_texture(), no_texture: s.no_texture(),
+		shared_samplers: [], passes: [], frames: [], frame_count: 0, configs: [], in_pass: false, skipped: false, hdr: false,
+		several: false, pass_colors: 1, pass_samples: 1, pass_resolve: 0, pass_width: 0, pass_height: 0,
+		pass_formats: array(s.COLORS, 0), pass_depth: 0, scoped_frame: n, scoped_views: array(2*s.COLORS+1, vk.null()),
+		scoped_count: 0, pipeline: 0, bound: false, vertices: 0, vertex_at: 0, indices: 0, index_at: 0, bound_textures: array(s.TEXTURE_SLOTS, 0),
+		bound_views: array(s.TEXTURE_SLOTS, 0), bound_samplers: array(s.TEXTURE_SLOTS, 0), dirty: true, has_set: false,
+		set_shadows: 0, computing: 0, compute_valid: false, compute_table: 0, compute_accel: 0, compute_images: array(4, 0),
+		compute_sampled: array(12, 0), compute_buffers: array(32, 0), compute_reads: array(32, 0),
+		compute_bytes: c.alloc(long(s.UNIFORM_RANGE)), compute_size: 0, timing: false, stamp_bits: 0, stamp_ns: 1.0, pass_index: 0,
+		times: [], timed_frames: 0, timed_ms: 0.0, scope_times: [], frame_times: [], swapchain: n, has_swapchain: false,
+		swap_format: 0, swap_width: 0, swap_height: 0, swap_transform: 0, caps_width: 0, caps_height: 0, swap_images: [],
+		swap_views: [], swap_done: [], swap_index: 0, swap_for_width: 0, swap_for_height: 0, acquired: false, swap_dirty: false,
+		rotate: 0, rotate_failed: false, rotate_code: n, rotate_bytes: 0, rotate_ready: false, rotate_set_layout: n,
+		rotate_layout: n, rotate_pipeline: n, rotate_pool: n, rotate_sets: [], rotate_sampler: n, rays: false,
+		ray_props: vk.new_PhysicalDeviceAccelerationStructurePropertiesKHR(m), ray_align: 1, scratch_buffer: n,
+		scratch_mem: s.no_memory(), scratch_bytes: 0, ray_counts: array(11, 0)
+	}
+}
+
+// Row: kind of the window, display, window, waits for the screen, GpuPreference, first device of the process, the numbers that C++
+// reads (s.SEEN places). The device works if SEEN_OPEN is set; else host.fault has told why and only `close` may be called.
+fn open(host: s.Host, row: ptr, folder, asked, asked_device: str) -> s.Device {
+	let m = vk.arena()
+	let d = _empty(host, m, vk.ptr_at(row, 6))
+	d.window = s.int_at(row, 0)
+	d.vsync = s.flag_at(row, 3)
+	let asked_wait = s.env("NEMI_VK_GPU_WAIT_SECONDS")
+	let seconds = is_int(asked_wait) ? int(asked_wait) : 0
+	d.timeout = long(seconds>0 ? seconds : 120)*1000000000
+	s.see(d, s.SEEN_SERIAL, d.serial)
+	s.see(d, s.SEEN_HEALTHY, 1)
+	let wrong = _start(d, row, folder, asked, asked_device)
+	if wrong!="" { s.fault(d, wrong) }
+	s.see(d, s.SEEN_OPEN, wrong=="" ? 1 : 0)
+	return d
+}
+
+// ---- the end
+
+fn _drop_objects(d: s.Device) {
+	for b in d.buffers {
+		if !b.live { continue }
+		for i in 0..b.count { memory.free_buffer(d, b.versions[i].buffer, b.versions[i].mem) }
+		if !vk.is_null(b.shadow) { c.free(b.shadow) }
+	}
+	for v in d.views {
+		if v.live { memory.destroy(d, s.T_VIEW, v.native) }
+	}
+	for t in d.textures {
+		if t.live { textures.free_image(d, t) }
+	}
+	for t in [d.dummy, d.dummy_depth, d.back, d.back_depth] { textures.free_image(d, t) }
+	for h in d.shaders {
+		if !h.live { continue }
+		memory.destroy(d, s.T_MODULE, h.vert)
+		memory.destroy(d, s.T_MODULE, h.frag)
+		for x in h.verts { memory.destroy(d, s.T_MODULE, x) }
+		for x in h.frags { memory.destroy(d, s.T_MODULE, x) }
+	}
+	for p in d.pipelines {
+		for i in 0..p.count { memory.destroy(d, s.T_PIPELINE, p.variants[i].pipeline) }
+	}
+	for k in d.shared_samplers { memory.destroy(d, s.T_SAMPLER, k.sampler) }
+	for x in d.samplers {
+		if x.live { memory.destroy(d, s.T_SAMPLER, x.native) }
+	}
+	for i in 0..d.frame_count { memory.destroy(d, s.T_FRAMEBUFFER, d.frames[i].frame) }
+	for p in d.passes { vk.DestroyRenderPass(d.dev, p.pass, vk.null()) }
+	for k in d.chunks { memory.free_buffer(d, k.buffer, k.mem) }
+}
+
+fn _drop_slot(d: s.Device, f: s.Slot) {
+	for p in f.pools { memory.destroy(d, s.T_POOL, p) }
+	memory.free_buffer(d, f.uniforms, f.uniform_mem)
+	for q in [f.timing, f.scopes, f.whole] { memory.destroy(d, s.T_QUERIES, q) }
+	if !vk.is_null(f.fence) { vk.DestroyFence(d.dev, f.fence, vk.null()) }
+	if !vk.is_null(f.acquired) { vk.DestroySemaphore(d.dev, f.acquired, vk.null()) }
+	if !vk.is_null(f.pool) { vk.DestroyCommandPool(d.dev, f.pool, vk.null()) }
+}
+
+fn _close_device(d: s.Device) {
+	vk.DeviceWaitIdle(d.dev)
+	reads.close(d)
+	swapchain.close(d)
+	swapchain.close_turn(d)
+	for p in d.computes { compute.drop(d, p) }
+	for t in d.tables {
+		if !t.live { continue }
+		memory.destroy(d, s.T_POOL, t.pool)
+		memory.destroy(d, s.T_SET_LAYOUT, t.layout)
+	}
+	for i in 0..len(d.accels) { rays.destroy(d, i+1) }
+	memory.free_buffer(d, d.scratch_buffer, d.scratch_mem)
+	d.completed = d.serial+1
+	memory.collect(d)
+	for f in d.fences { vk.DestroyFence(d.dev, f.fence, vk.null()) }
+	_drop_objects(d)
+	for f in d.slots { _drop_slot(d, f) }
+	memory.destroy(d, s.T_LAYOUT, d.layout)
+	memory.destroy(d, s.T_SET_LAYOUT, d.set_layout)
+	_save_cache(d)
+	if !vk.is_null(d.cache) { vk.DestroyPipelineCache(d.dev, d.cache, vk.null()) }
+	memory.free_blocks(d)
+	vk.DestroyDevice(d.dev, vk.null())
+	d.dev = vk.null()
+}
+
+fn close(d: s.Device) {
+	if !vk.is_null(d.dev) { _close_device(d) }
+	if !vk.is_null(d.instance) {
+		if !vk.is_null(d.surface) { vk.DestroySurfaceKHR(d.instance, d.surface, vk.null()) }
+		if !vk.is_null(d.messenger) { vk.DestroyDebugUtilsMessengerEXT(d.instance, d.messenger, vk.null()) }
+		vk.DestroyInstance(d.instance, vk.null())
+		d.instance = vk.null()
+	}
+	c.free(d.compute_bytes)
+	vk.drop(d.scratch)
+	vk.drop(d.m)
+}
+
+// Another window for the device, or none: Android takes the window away from an app in the background.
+fn set_window(d: s.Device, kind: int, display, window: ptr) -> bool {
+	vk.DeviceWaitIdle(d.dev)
+	swapchain.close(d)
+	if !vk.is_null(d.surface) {
+		vk.DestroySurfaceKHR(d.instance, d.surface, vk.null())
+		d.surface = vk.null()
+	}
+	if kind==NO_WINDOW { return true }
+	if !d.swapchain_ext { return false }
+	d.window = kind
+	if !_surface(d, display, window) {
+		d.surface = vk.null()
+		return false
+	}
+	if !_presents(d, d.gpu, d.family) {
+		vk.DestroySurfaceKHR(d.instance, d.surface, vk.null())
+		d.surface = vk.null()
+		return false
+	}
+	d.swap_dirty = true
+	return true
+}

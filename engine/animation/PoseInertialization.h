@@ -1,11 +1,13 @@
 // Per-bone inertialization: decaying positional/angular offsets with initial
 // relative velocity and zero residual/velocity at the end of the transition.
-// Presentation-only: host provides source/target pose and optional velocities.
+// The numbers are in engine/fledge/pose_change.fdg. Presentation-only: host provides source/target pose and optional velocities.
 #pragma once
-#include "engine/render/Animation.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <vector>
 
@@ -14,32 +16,6 @@ struct BonePoseVelocity {
     render::float3 translation{},angular{},scale{};
     std::array<float,render::kMaxMorphTargets> morph{};
 };
-inline render::float3 quaternionLog(render::quat q) {
-    q=render::qnormalize(q);
-    if (q.w<0) q={-q.x,-q.y,-q.z,-q.w};
-    render::float3 axis{q.x,q.y,q.z};
-    const float len=render::length(axis);
-    if (len<1.e-7f) return axis*2.f;
-    return axis*(2.f*std::atan2(len,q.w)/len);
-}
-inline render::quat quaternionExp(render::float3 r) {
-    const float angle=render::length(r);
-    if (angle<1.e-6f) return render::qnormalize({r.x*.5f,r.y*.5f,r.z*.5f,1.f});
-    const float scale=std::sin(angle*.5f)/angle;
-    return render::qnormalize({r.x*scale,r.y*scale,r.z*scale,std::cos(angle*.5f)});
-}
-inline float inertialResidual(float offset,float velocity,float t,float T) {
-    const float x=std::clamp(t/T,0.f,1.f);
-    // Hermite cubic: x(0)=offset, x'(0)=velocity, x(T)=x'(T)=0.
-    return offset*(1.f-3.f*x*x+2.f*x*x*x)
-         + velocity*T*(x-2.f*x*x+x*x*x);
-}
-inline render::float3 inertialResidual(render::float3 offset,
-                                    render::float3 velocity,float t,float T) {
-    return {inertialResidual(offset.x,velocity.x,t,T),
-            inertialResidual(offset.y,velocity.y,t,T),
-            inertialResidual(offset.z,velocity.z,t,T)};
-}
 struct PoseRecoveryState {
     struct Node {
         render::float3 translation{},vTranslation{},angular{},vAngular{},scale{},vScale{};
@@ -49,8 +25,13 @@ struct PoseRecoveryState {
     float duration_=0,time_=0;
 };
 
+static_assert(sizeof(PoseRecoveryState::Node)==fledge::kLeftNumbers*sizeof(float) && sizeof(BonePoseVelocity)==73*sizeof(float));
+
 class PoseInertializer {
     PoseRecoveryState playback_;
+    static std::span<const float> numbers(const std::vector<BonePoseVelocity>& list) {
+        return {reinterpret_cast<const float*>(list.data()),list.size()*(sizeof(BonePoseVelocity)/sizeof(float))};
+    }
 public:
     void begin(const render::Pose& outgoing,const render::Pose& incoming,float duration,
                const std::vector<BonePoseVelocity>& fromVelocity={},
@@ -73,27 +54,9 @@ public:
             (!fromVelocity.empty() && fromVelocity.size()!=outgoing.size()) ||
             (!toVelocity.empty() && toVelocity.size()!=outgoing.size()))
             throw std::invalid_argument("inertialization: invalid pose/velocity");
-        data.nodes_.clear();
-        data.nodes_.reserve(outgoing.size());
-        for (size_t i=0;i<outgoing.size();++i) {
-            const BonePoseVelocity prev=fromVelocity.empty()?BonePoseVelocity{}:fromVelocity[i];
-            const BonePoseVelocity next=toVelocity.empty()?BonePoseVelocity{}:toVelocity[i];
-            PoseRecoveryState::Node n;
-            n.translation=outgoing[i].t-incoming[i].t;
-            n.vTranslation=prev.translation-next.translation;
-            n.scale=outgoing[i].s-incoming[i].s;
-            n.vScale=prev.scale-next.scale;
-            const auto& a=outgoing[i].r;
-            const auto& b=incoming[i].r;
-            render::quat inverse{-b.x,-b.y,-b.z,b.w};
-            n.angular=quaternionLog(a*inverse);
-            n.vAngular=prev.angular-next.angular;
-            for(int k=0;k<render::kMaxMorphTargets;++k) {
-                n.morph[size_t(k)]=outgoing[i].w[k]-incoming[i].w[k];
-                n.vMorph[size_t(k)]=prev.morph[size_t(k)]-next.morph[size_t(k)];
-            }
-            data.nodes_.push_back(n);
-        }
+        data.nodes_.resize(outgoing.size());
+        fledge::leavePose(outgoing,incoming,numbers(fromVelocity),numbers(toVelocity),
+            {reinterpret_cast<float*>(data.nodes_.data()),data.nodes_.size()*fledge::kLeftNumbers});
         data.duration_=duration;data.time_=0;
     }
     static bool active(const PoseRecoveryState& data) {return !data.nodes_.empty() && data.time_<data.duration_;}
@@ -105,16 +68,8 @@ public:
     static void apply(const PoseRecoveryState& data, render::Pose& incoming) {
         if (data.nodes_.empty())return;
         if (incoming.size()!=data.nodes_.size())throw std::invalid_argument("inertialization: pose layout changed");
-        for (size_t i=0;i<data.nodes_.size();++i) {
-            const auto& n=data.nodes_[i];
-            auto& p=incoming[i];
-            p.t+=inertialResidual(n.translation,n.vTranslation,data.time_,data.duration_);
-            p.s+=inertialResidual(n.scale,n.vScale,data.time_,data.duration_);
-            p.r=render::qnormalize(quaternionExp(
-                inertialResidual(n.angular,n.vAngular,data.time_,data.duration_))*p.r);
-            for(int k=0;k<render::kMaxMorphTargets;++k)
-                p.w[k]+=inertialResidual(n.morph[size_t(k)],n.vMorph[size_t(k)],data.time_,data.duration_);
-        }
+        fledge::settlePose({reinterpret_cast<const float*>(data.nodes_.data()),data.nodes_.size()*fledge::kLeftNumbers},
+            data.time_,data.duration_,incoming);
     }
     static void reset(PoseRecoveryState& data){data.nodes_.clear();data.time_=data.duration_=0;}
 };

@@ -25,16 +25,8 @@ enum class RangeTargetKind : int {
 
 inline constexpr int kRangeTargetKindCount = static_cast<int>(RangeTargetKind::Count);
 
-inline const char* rangeTargetKindLabel(RangeTargetKind kind) noexcept {
-    switch (kind) {
-        case RangeTargetKind::HumanoidVivid:    return "Humanoid (VIVID)";
-        case RangeTargetKind::CombatMech:       return "Combat Mech";
-        case RangeTargetKind::SpiderArachnid:   return "8-Legged Spider";
-        case RangeTargetKind::GlassPaneProp:    return "Tempered Glass Pane";
-        case RangeTargetKind::ConcreteWallProp: return "Destructible Concrete Wall";
-        case RangeTargetKind::Count:            break;
-    }
-    return "Humanoid (VIVID)";
+inline std::string rangeTargetKindLabel(RangeTargetKind kind) {
+    return called::nameOf("targets", static_cast<int>(kind));
 }
 
 inline const char* rangeTargetKindCliName(RangeTargetKind kind) noexcept {

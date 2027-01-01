@@ -1,0 +1,258 @@
+// Cloth that hangs from its top edge (engine/cloth/Cloth.h): XPBD on a grid of points with links along the sides, across the cells and
+// over two cells for stiffness. Only for pictures: nothing of a simulation reads it. The GPU twin is engine/compute/shaders/cloth.fdg.
+// Lengths in metres, masses in kg, times in seconds. Places and speeds are three numbers each.
+use math
+
+struct Link {
+	a, b: u32
+	rest, softness: f32
+	over: bool // over two cells
+}
+
+struct Traits {
+	cells, substeps, rounds: int
+	width, height, mass, stretch, bend, damping, thickness: f32
+}
+
+struct Air {
+	pull_x, pull_y, pull_z: f32 // gravity and wind
+	pin_x, pin_y, pin_z: f32 // where the top edge is carried
+	floor: f32
+}
+
+const CAPSULE = 7 // numbers of a capsule: two ends and the radius
+const CAPSULES = 32
+
+// The points at rest, from the top left corner.
+fn points(t: Traits) -> [f32] {
+	let out: [f32] = []
+	for y in 0..t.cells+1 {
+		for x in 0..t.cells+1 {
+			push(out, t.width*f32(x)/f32(t.cells))
+			push(out, -t.height*f32(y)/f32(t.cells))
+			push(out, 0.0)
+		}
+	}
+	return out
+}
+
+fn links(t: Traits, rest: [f32]) -> [Link] {
+	let out: [Link] = []
+	let n = t.cells+1
+	for y in 0..n {
+		for x in 0..n {
+			let a = y*n+x
+			if x+1<n { _link(out, t, rest, a, a+1, false) }
+			if y+1<n { _link(out, t, rest, a, a+n, false) }
+			if x+1<n&&y+1<n {
+				_link(out, t, rest, a, a+n+1, false)
+				_link(out, t, rest, a+1, a+n, false)
+			}
+			// a cheap stand-in for bending: the length over two cells, not the angle between them
+			if x+2<n { _link(out, t, rest, a, a+2, true) }
+			if y+2<n { _link(out, t, rest, a, a+2*n, true) }
+		}
+	}
+	return out
+}
+
+fn _link(out: [Link], t: Traits, rest: [f32], a, b: int, over: bool) {
+	let x = rest[3*a]-rest[3*b]
+	let y = rest[3*a+1]-rest[3*b+1]
+	let z = rest[3*a+2]-rest[3*b+2]
+	push(out, Link { a, b, rest: math.sqrt(x*x+y*y+z*z), softness: over ? t.bend : t.stretch, over })
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+struct Shape {
+	ax, ay, az, bx, by, bz: f32 // one end and the way to the other
+	low_x, low_y, low_z, high_x, high_y, high_z: f32
+	per_square, radius: f32
+}
+
+// Capsules that make no sense are left out.
+fn _shapes(capsules: [f32], thickness: f32) -> [Shape] {
+	let out: [Shape] = []
+	for i in 0..len(capsules)/CAPSULE {
+		let c = capsules[CAPSULE*i..CAPSULE*(i+1)]
+		var fine = c[6]>0.0
+		for v in c { fine = fine&&_finite(v) }
+		if !fine { continue }
+		let x = c[3]-c[0]
+		let y = c[4]-c[1]
+		let z = c[5]-c[2]
+		let square = x*x+y*y+z*z
+		let r = c[6]+thickness
+		push(out, Shape {
+			ax: c[0], ay: c[1], az: c[2], bx: x, by: y, bz: z,
+			low_x: min(c[0], c[3])-r, low_y: min(c[1], c[4])-r, low_z: min(c[2], c[5])-r,
+			high_x: max(c[0], c[3])+r, high_y: max(c[1], c[4])+r, high_z: max(c[2], c[5])+r,
+			per_square: square>1e-12 ? 1.0/square : 0.0, radius: r
+		})
+	}
+	return out
+}
+
+// Moves the cloth by `seconds`, at most 0.1. `before` and `forces` (one of each link) are memory for the work; a weight is one over the
+// mass of a point, 0 of a point that is held. Returns the square of the highest speed.
+fn step(t: Traits, air: Air, capsules: [f32], links: [Link], rest, place, before, speed, forces, weights: [f32], seconds: f32) -> f32 {
+	// a scheduler that saves up time gets short steps all the same; far cloths then settle less exactly
+	let ticks = min(max(int(math.ceil(seconds*60.0-1e-5)), 1), 6)
+	let substeps = t.substeps*ticks
+	let rounds = ticks>1 ? min(t.rounds, max(2, t.rounds/2)) : t.rounds
+	let h: f32 = seconds/f32(substeps)
+	let per_square: f32 = 1.0/(h*h)
+	let calm: f32 = math.exp(-t.damping*h)
+	let shapes = _shapes(capsules, t.thickness)
+	let ground = air.floor+t.thickness
+	let many = len(weights)
+	var fastest: f32 = 0.0
+	for substep in 0..substeps {
+		for k in 0..len(forces) { forces[k] = 0.0 }
+		for i in 0..3*many { before[i] = place[i] }
+		for i in 0..many {
+			let at = 3*i
+			if weights[i]==0.0 {
+				place[at] = rest[at]+air.pin_x
+				place[at+1] = rest[at+1]+air.pin_y
+				place[at+2] = rest[at+2]+air.pin_z
+				continue
+			}
+			let x = speed[at]*calm+air.pull_x*h
+			let y = speed[at+1]*calm+air.pull_y*h
+			let z = speed[at+2]*calm+air.pull_z*h
+			speed[at] = x
+			speed[at+1] = y
+			speed[at+2] = z
+			place[at] = place[at]+x*h
+			place[at+1] = place[at+1]+y*h
+			place[at+2] = place[at+2]+z*h
+		}
+		for round in 0..rounds {
+			_pull(links, place, forces, weights, per_square)
+			for i in 0..many {
+				if weights[i]!=0.0 { _keep_out(shapes, place, 3*i, ground) }
+			}
+		}
+		let per: f32 = 1.0/h
+		for i in 0..many {
+			let at = 3*i
+			let held = weights[i]<=0.0
+			let x: f32 = held ? 0.0 : (place[at]-before[at])*per
+			let y: f32 = held ? 0.0 : (place[at+1]-before[at+1])*per
+			let z: f32 = held ? 0.0 : (place[at+2]-before[at+2])*per
+			speed[at] = x
+			speed[at+1] = y
+			speed[at+2] = z
+			let square = x*x+y*y+z*z
+			fastest = _finite(square) ? max(fastest, square) : INFINITE
+		}
+	}
+	return fastest
+}
+
+const INFINITE: f32 = 1.0/0.0
+
+// Brings each link nearer to its length, one after the other.
+fn _pull(links: [Link], place, forces, weights: [f32], per_square: f32) {
+	for k in 0..len(links) {
+		let link = links[k]
+		let a = int(link.a)
+		let b = int(link.b)
+		let wa = weights[a]
+		let wb = weights[b]
+		if wa+wb==0.0 { continue }
+		let x = place[3*a]-place[3*b]
+		let y = place[3*a+1]-place[3*b+1]
+		let z = place[3*a+2]-place[3*b+2]
+		let square = x*x+y*y+z*z
+		if square<1e-16 { continue }
+		let length: f32 = math.sqrt(square)
+		let soft = link.softness*per_square
+		let more = (-(length-link.rest)-soft*forces[k])/(wa+wb+soft)
+		forces[k] = forces[k]+more
+		let share = more/length
+		let dx = x*share
+		let dy = y*share
+		let dz = z*share
+		place[3*a] = place[3*a]+dx*wa
+		place[3*a+1] = place[3*a+1]+dy*wa
+		place[3*a+2] = place[3*a+2]+dz*wa
+		place[3*b] = place[3*b]-dx*wb
+		place[3*b+1] = place[3*b+1]-dy*wb
+		place[3*b+2] = place[3*b+2]-dz*wb
+	}
+}
+
+fn _keep_out(shapes: [Shape], place: [f32], at: int, ground: f32) {
+	var x = place[at]
+	var y = max(place[at+1], ground)
+	var z = place[at+2]
+	for s in shapes {
+		if x<s.low_x||y<s.low_y||z<s.low_z||x>s.high_x||y>s.high_y||z>s.high_z { continue }
+		let along: f32 = min(max(((x-s.ax)*s.bx+(y-s.ay)*s.by+(z-s.az)*s.bz)*s.per_square, 0.0), 1.0)
+		let cx = s.ax+s.bx*along
+		let cy = s.ay+s.by*along
+		let cz = s.az+s.bz*along
+		let dx = x-cx
+		let dy = y-cy
+		let dz = z-cz
+		let square = dx*dx+dy*dy+dz*dz
+		let r = s.radius
+		if square>=r*r { continue }
+		if square>1e-16 {
+			let out: f32 = r/math.sqrt(square)
+			x = cx+dx*out
+			y = cy+dy*out
+			z = cz+dz*out
+		} else {
+			x = cx
+			y = cy
+			z = cz+r
+		}
+	}
+	place[at] = x
+	place[at+1] = y
+	place[at+2] = z
+}
+
+// How much longer than at rest the worst link is, without those over two cells: 1 or more.
+fn stretch(links: [Link], place: [f32]) -> f32 {
+	var worst: f32 = 1.0
+	for link in links {
+		if link.over { continue }
+		let a = 3*int(link.a)
+		let b = 3*int(link.b)
+		let x = place[a]-place[b]
+		let y = place[a+1]-place[b+1]
+		let z = place[a+2]-place[b+2]
+		worst = max(worst, math.sqrt(x*x+y*y+z*z)/link.rest)
+	}
+	return worst
+}
+
+// Whether all points are numbers and within 100 km.
+fn healthy(place: [f32]) -> bool {
+	for i in 0..len(place)/3 {
+		let square = place[3*i]*place[3*i]+place[3*i+1]*place[3*i+1]+place[3*i+2]*place[3*i+2]
+		if !(square<=1e10) { return false }
+	}
+	return true
+}
+
+test "hangs from its edge" {
+	let t = Traits { cells: 4, substeps: 2, rounds: 4, width: 1.0, height: 1.0, mass: 0.3, stretch: 1e-7, bend: 0.002, damping: 1.5, thickness: 0.02 }
+	let rest = points(t)
+	let all = links(t, rest)
+	assert len(all)==4*5*2+16*2+3*5*2
+	let place = copy(rest)
+	let weights: [f32] = map(range(0, 25), i => i<5 ? 0.0 : 80.0)
+	let zeros: [f32] = array(75, 0.0)
+	let speed = copy(zeros)
+	let forces: [f32] = array(len(all), 0.0)
+	let air = Air { pull_x: 0.0, pull_y: -9.81, pull_z: 3.0, pin_x: 0.0, pin_y: 0.0, pin_z: 0.0, floor: -5.0 }
+	for i in 0..120 { step(t, air, [], all, rest, place, zeros, speed, forces, weights, 1.0/60.0) }
+	assert healthy(place)&&stretch(all, place)<1.1
+	assert place[0]==0.0&&place[74]>0.1
+}

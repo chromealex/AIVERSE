@@ -26,13 +26,12 @@
 #include "../gfx/Gfx.h"
 #include "Math3D.h"
 
-#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <span>
 #include <string>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi::render {
@@ -123,125 +122,74 @@ struct RtFences { uint64_t submitted = 0, completed = 0; };
 // Inclusive-exclusive element range [first, first + count).
 struct RtRange { uint32_t first = 0, count = 0; };
 
-// Stable slot allocator with deferred reuse and coalesced dirty ranges.
-class RtSlotAllocator {
-public:
-    uint32_t allocate(const RtFences& f);
-    void release(uint32_t slot, const RtFences& f);
-    void markDirty(uint32_t slot);
-    std::vector<RtRange> takeDirtyRanges();
-    uint32_t capacity() const { return capacity_; }     // high-water slot count
-    uint32_t live() const { return live_; }
-    size_t pendingFree() const { return deferred_.size(); }
-private:
-    std::vector<uint32_t> free_;
-    struct Deferred { uint32_t slot; uint64_t fence; };
-    std::vector<Deferred> deferred_;
-    std::vector<uint32_t> dirty_;
-    uint32_t capacity_ = 0, live_ = 0;
-};
-
-// Bindless texture slots: refcounted per texture handle, writes queued for writeTextureTable.
-class RtTextureTable {
-public:
-    uint32_t acquire(gfx::TextureHandle texture, const RtFences& f);   // kRtNoTexture for invalid
-    void release(uint32_t slot, const RtFences& f);
-    struct Write { uint32_t slot; gfx::TextureHandle texture; };
-    std::vector<Write> takeWrites() { return std::move(writes_); }
-    uint32_t capacity() const { return slots_.capacity(); }
-    uint32_t live() const { return slots_.live(); }
-private:
-    RtSlotAllocator slots_;
-    std::unordered_map<uint32_t, std::pair<uint32_t, uint32_t>> byTexture_;   // texture id -> slot, refs
-    std::vector<uint32_t> textureOfSlot_;
-    std::vector<Write> writes_;
-};
-
-// Material records keyed by (owner, index); refcounted by instances; rewritten only when changed.
-struct RtMaterialKey {
-    const void* owner = nullptr; int32_t index = -1;
-    bool operator==(const RtMaterialKey&) const = default;
-};
-struct RtMaterialKeyHash {
-    size_t operator()(const RtMaterialKey& k) const {
-        return std::hash<const void*>()(k.owner) ^ (std::hash<int32_t>()(k.index) * 0x9E3779B97F4A7C15ull);
-    }
-};
-class RtMaterialTable {
-public:
-    explicit RtMaterialTable(RtTextureTable& textures) : textures_(textures) {}
-    // Adds a reference; rewrites the record if its contents changed. Returns the material index.
-    uint32_t acquire(const RtMaterialKey& key, const RtMaterialSource& source, const RtFences& f);
-    void release(uint32_t index, const RtFences& f);
-    const std::vector<RtMaterialGpu>& records() const { return records_; }
-    std::vector<RtRange> takeDirtyRanges() { return slots_.takeDirtyRanges(); }
-    uint32_t live() const { return slots_.live(); }
-    uint32_t capacity() const { return slots_.capacity(); }
-    uint64_t rewrites() const { return rewrites_; }
-private:
-    struct Entry { RtMaterialKey key; RtMaterialSource source; uint32_t refs = 0; uint32_t tex[4]{}; };
-    void releaseTextures(Entry& e, const RtFences& f);
-    RtTextureTable& textures_;
-    RtSlotAllocator slots_;
-    std::unordered_map<RtMaterialKey, uint32_t, RtMaterialKeyHash> byKey_;
-    std::vector<Entry> entries_;
-    std::vector<RtMaterialGpu> records_;
-    uint64_t rewrites_ = 0;
-};
-
 struct RtUpdateStats {
     uint32_t instances = 0, added = 0, changed = 0, removed = 0, unchanged = 0, rejected = 0;
     uint32_t materials = 0, textures = 0;
-};
-
-// Instance records keyed by stable object id.
-class RtInstanceTable {
-public:
-    RtInstanceTable(RtMaterialTable& materials) : materials_(materials) {}
-    // Full frame list. Objects missing from `objects` are released (slots reused after the fence).
-    RtUpdateStats update(std::span<const RtDrawObject> objects, const RtFences& f,
-                         const RtGeometryResolver& geometry = {},
-                         const std::function<RtMaterialSource(const RtDrawObject&)>& source = {});
-    uint32_t slotOf(uint64_t objectId) const;
-    const std::vector<RtInstanceGpu>& records() const { return records_; }
-    std::vector<RtRange> takeDirtyRanges() { return slots_.takeDirtyRanges(); }
-    uint32_t live() const { return slots_.live() + externalLive_; }
-    uint32_t capacity() const { return std::max<uint32_t>(slots_.capacity(), uint32_t(records_.size())); }
-    // Rows at least `rows` long (RtScene table size): a TLAS row whose object has no record (rejected material,
-    // skipped draw object) reads an empty record (materialIndex kRtNoSlot), never memory past the uploaded table.
-    void reserveRows(uint32_t rows);
-private:
-    struct Entry { uint32_t slot = kRtNoSlot; uint32_t material = kRtNoSlot; uint64_t seen = 0; RtMaterialKey key; bool external = false; };
-    void vacate(uint32_t slot, uint64_t objectId);
-    RtMaterialTable& materials_;
-    RtSlotAllocator slots_;
-    std::vector<uint64_t> rowOwner_;          // object id writing each row (0 = empty)
-    uint32_t externalLive_ = 0;
-    int mode_ = 0;                            // 0 unknown, 1 RtScene rows, 2 table slots
-    std::unordered_map<uint64_t, Entry> byObject_;
-    std::vector<RtInstanceGpu> records_;
-    uint64_t generation_ = 0;
 };
 
 // Packs one instance (exposed for tests and RtScene).
 RtInstanceGpu packInstance(const RtDrawObject& object, uint32_t materialIndex, const RtMaterialGpu& material,
                            const RtGeometryAddress& address);
 
+// The rows and who uses them (ray_tables.fdg), one for each scene.
+class RtTableState;
+
+// Bindless texture slots: refcounted per texture handle, writes queued for writeTextureTable.
+class RtTextureTable {
+public:
+    struct Write { uint32_t slot; gfx::TextureHandle texture; };
+    std::vector<Write> takeWrites();
+    uint32_t capacity() const;
+    uint32_t live() const;
+private:
+    friend class RtSceneTables;
+    explicit RtTextureTable(RtTableState& s) : state_(s) {}
+    RtTableState& state_;
+};
+
+// Material records keyed by (owner, index); refcounted by instances; rewritten only when changed.
+class RtMaterialTable {
+public:
+    const std::vector<RtMaterialGpu>& records() const;
+    std::vector<RtRange> takeDirtyRanges();
+    uint32_t live() const;
+    uint32_t capacity() const { return uint32_t(records().size()); }
+    uint64_t rewrites() const;
+private:
+    friend class RtSceneTables;
+    explicit RtMaterialTable(RtTableState& s) : state_(s) {}
+    RtTableState& state_;
+};
+
+// Instance records keyed by stable object id. Slots of objects that are gone are reused after the fence.
+class RtInstanceTable {
+public:
+    uint32_t slotOf(uint64_t objectId) const;
+    const std::vector<RtInstanceGpu>& records() const;
+    std::vector<RtRange> takeDirtyRanges();
+    uint32_t live() const;
+    uint32_t capacity() const { return uint32_t(records().size()); }
+    // Rows at least `rows` long (RtScene table size): a TLAS row whose object has no record (rejected material,
+    // skipped draw object) reads an empty record (materialIndex kRtNoSlot), never memory past the uploaded table.
+    void reserveRows(uint32_t rows);
+private:
+    friend class RtSceneTables;
+    explicit RtInstanceTable(RtTableState& s) : state_(s) {}
+    RtTableState& state_;
+};
+
 // Material + instance + texture tables of one scene, with an optional GPU mirror.
 class RtSceneTables {
 public:
-    RtSceneTables() : materials_(textures_), instances_(materials_) {}
+    RtSceneTables();
     RtSceneTables(const RtSceneTables&) = delete;
     RtSceneTables& operator=(const RtSceneTables&) = delete;
     ~RtSceneTables();
 
+    // Full frame list. Objects missing from `objects` are released.
     RtUpdateStats update(std::span<const RtDrawObject> objects, const RtFences& f,
                          const RtGeometryResolver& geometry = {},
-                         const std::function<RtMaterialSource(const RtDrawObject&)>& source = {}) {
-        lastStats_ = instances_.update(objects, f, geometry, source);
-        lastStats_.textures = textures_.live();
-        return lastStats_;
-    }
+                         const std::function<RtMaterialSource(const RtDrawObject&)>& source = {});
     RtInstanceTable& instances() { return instances_; }
     const RtInstanceTable& instances() const { return instances_; }
     RtMaterialTable& materials() { return materials_; }
@@ -264,6 +212,7 @@ public:
 private:
     bool uploadTable(gfx::Device& dev, gfx::BufferHandle& buffer, size_t& capacityBytes, const void* data,
                      size_t recordBytes, size_t records, std::vector<RtRange> ranges, const char* label);
+    std::unique_ptr<RtTableState> state_;
     RtTextureTable textures_;
     RtMaterialTable materials_;
     RtInstanceTable instances_;

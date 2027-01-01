@@ -1,0 +1,229 @@
+// Trees of the package `spatial` as rows for kernels (loose_tree.fdg, swept_boxes.fdg, near_points.fdg).
+use math
+use spatial
+use spatial/bvh
+use spatial/kd
+use spatial/rtree
+
+// The number of nodes, of children and of entries of an R-tree. Then 12 numbers for each node, the first is the root:
+// its box with a 0 after each corner, its first entry, how many it has, its first child and how many there are. Then the
+// children. Then 12 numbers for each entry: its box in the same way, its id and three zeros. Nothing if a box or an id
+// does not fit 32 bits.
+fn boxes(items: [spatial.Item]) -> [int] {
+	let t = rtree.tree()
+	for i in items {
+		if i.id<0||i.id>4294967295||!rtree.put(t, i.id, i.box) { return [] }
+	}
+	let nodes: [int] = []
+	let children: [int] = []
+	let entries: [int] = []
+	if t.root>=0 {
+		let place = array(len(t.nodes), 0)
+		let order = [t.root]
+		var next = 0
+		while next<len(order) {
+			let n = t.nodes[order[next]]
+			next++
+			_add(nodes, n.box)
+			if n.leaf {
+				for v in [len(entries)/12, len(n.kids), 0, 0] { push(nodes, v) }
+				for k in n.kids {
+					let e = t.entries[k]
+					_add(entries, e.box)
+					for v in [int(e.id>2147483647 ? e.id-4294967296 : e.id), 0, 0, 0] { push(entries, v) }
+				}
+			} else {
+				for v in [0, 0, len(children), len(n.kids)] { push(nodes, v) }
+				for k in n.kids {
+					push(children, len(order))
+					push(order, k)
+				}
+			}
+		}
+	}
+	let out = [len(nodes)/12, len(children), len(entries)/12]
+	for row in [nodes, children, entries] {
+		for v in row { push(out, v) }
+	}
+	return out
+}
+
+fn _add(row: [int], b: spatial.Box) {
+	for v in [b.low.x, b.low.y, b.low.z, 0, b.high.x, b.high.y, b.high.z, 0] { push(row, int(v)) }
+}
+
+// The number of nodes of a kd-tree; ten numbers for each: its corners, its first point in the order, how many there are
+// and its two children or -1. Then the order of the points. Nothing if a point is not finite.
+fn points(all: [kd.Vec]) -> [f64] {
+	let out: [f64] = []
+	if let t = kd.tree(all) {
+		push(out, f64(len(t.nodes)))
+		for n in t.nodes {
+			for v in [n.low.x, n.low.y, n.low.z, n.high.x, n.high.y, n.high.z, f64(n.first), f64(n.count), f64(n.left), f64(n.right)] { push(out, v) }
+		}
+		for i in t.order { push(out, f64(i)) }
+	}
+	return out
+}
+
+// ---- Grids with larger and larger cells (level_grid.fdg) ----
+
+const _MOST = 64 // cells of one box; larger ones are looked at for each question
+
+// Each box is in the cells of the first grid whose cells are as long as the box.
+struct Levels {
+	levels: [int] // 12 numbers for each grid: its first and last cell with a 0 after each, the length of a cell, its first cell, how many, 0
+	cells: [int] // 8 numbers for each cell in the order of z, y, x: where it is, 0, its first box in `inside`, how many, 0, 0
+	inside: [int] // boxes by their place in `items`
+	others: [int]
+}
+
+value struct _Cell {
+	x, y, z, item: int
+}
+
+fn _at(x, size: long) -> int { return int(x>=0 ? x/size : (x+1)/size-1) }
+
+// `first` is the length of the smallest cells and `most` how many grids there are. None if a box does not fit 32 bits.
+fn levels(items: [spatial.Item], first: long, most: int) -> Levels? {
+	if first<1||most<1||!all(items, e => spatial.valid(e.box)&&_fits(e.box.low)&&_fits(e.box.high)) { return none }
+	let out = Levels { levels: [], cells: [], inside: [], others: [] }
+	let of_level: [[_Cell]] = map(range(0, most), i => [])
+	for i in 0..len(items) {
+		let b = items[i].box
+		let long_side = long(spatial.extent(b, spatial.longest(b)))
+		var size = first
+		var level = 0
+		while level<most&&size<long_side {
+			size *= 2
+			level++
+		}
+		if level==most||size>1073741824 {
+			push(out.others, i)
+			continue
+		}
+		let low = _Cell { x: _at(b.low.x, size), y: _at(b.low.y, size), z: _at(b.low.z, size), item: i }
+		let high = _Cell { x: _at(b.high.x, size), y: _at(b.high.y, size), z: _at(b.high.z, size), item: i }
+		if long(high.x-low.x+1)*long(high.y-low.y+1)*long(high.z-low.z+1)>_MOST {
+			push(out.others, i)
+			continue
+		}
+		for z in low.z..high.z+1 {
+			for y in low.y..high.y+1 {
+				for x in low.x..high.x+1 { push(of_level[level], _Cell { x: x, y: y, z: z, item: i }) }
+			}
+		}
+	}
+	var size = first
+	for all_cells in of_level {
+		if len(all_cells)>0 { _level(out, all_cells, int(size)) }
+		size *= 2
+	}
+	return out
+}
+
+fn _fits(p: spatial.Point) -> bool {
+	return min(p.x, min(p.y, p.z))>=-2147483648&&max(p.x, max(p.y, p.z))<=2147483647
+}
+
+fn _level(out: Levels, list: [_Cell], size: int) {
+	sort_by(list, (a, b) => a.z!=b.z ? a.z<b.z : a.y!=b.y ? a.y<b.y : a.x!=b.x ? a.x<b.x : a.item<b.item)
+	var low = list[0]
+	var high = low
+	let first = len(out.cells)/8
+	for i in 0..len(list) {
+		let c = list[i]
+		if i==0||c.x!=list[i-1].x||c.y!=list[i-1].y||c.z!=list[i-1].z {
+			for v in [c.x, c.y, c.z, 0, len(out.inside), 0, 0, 0] { push(out.cells, v) }
+			low = _Cell { x: min(low.x, c.x), y: min(low.y, c.y), z: min(low.z, c.z), item: 0 }
+			high = _Cell { x: max(high.x, c.x), y: max(high.y, c.y), z: max(high.z, c.z), item: 0 }
+		}
+		out.cells[len(out.cells)-3] += 1
+		push(out.inside, c.item)
+	}
+	for v in [low.x, low.y, low.z, 0, high.x, high.y, high.z, 0, size, first, len(out.cells)/8-first, 0] { push(out.levels, v) }
+}
+
+// ---- A tree without a stack (ray_boxes.fdg, shape_cast.fdg, wide_query.fdg) ----
+
+// Nodes in the order in which they are visited. The first `roots` rows are parts of the tree with few enough nodes for a kernel:
+// their first node and the end of their nodes.
+struct Forest {
+	roots: int
+	low, high: [spatial.Point] // of each node
+	info: [int] // 4 numbers for each: its first item and how many, 0 above the leaves; the node after it and those in it; 0
+}
+
+const _STEPS = 127 // nodes of a part at most
+
+// The items of the tree in its own order: t.items.
+fn forest(t: bvh.Tree) -> Forest {
+	let n = len(t.nodes)
+	let after = array(n, 0)
+	for i in 0..n {
+		let me = n-1-i
+		let node = t.nodes[me]
+		after[me] = node.count==0 ? me+1 : after[t.kids[node.kid+node.count-1]]
+	}
+	let parts: [int] = []
+	var at = 0
+	while at<n {
+		if after[at]-at<=_STEPS {
+			push(parts, at)
+			at = after[at]
+		} else {
+			at++
+		}
+	}
+	let r = len(parts)
+	let out = Forest { roots: r, low: [], high: [], info: [] }
+	for p in parts { _node(out, t.nodes[p].box, [r+p, 0, r+after[p], 0]) }
+	for i in 0..n {
+		let node = t.nodes[i]
+		_node(out, node.box, [node.count==0 ? node.first : 0, node.count==0 ? node.end-node.first : 0, r+after[i], 0])
+	}
+	return out
+}
+
+fn _node(out: Forest, b: spatial.Box, info: [int]) {
+	push(out.low, b.low)
+	push(out.high, b.high)
+	for v in info { push(out.info, v) }
+}
+
+// ---- Points on a sphere (sphere_index.fdg) ----
+
+// Groups of points close together: x, y, z and the radius of a ball around each, and which points it has:
+// order[first[i]..first[i+1]]. Coordinates are whole numbers of at most 2^20.
+struct Groups {
+	balls, first, order: [int]
+}
+
+fn groups(points: [kd.Vec]) -> Groups? {
+	let out = Groups { balls: [], first: [], order: [] }
+	for p in points {
+		if !(max(max(abs(p.x), abs(p.y)), abs(p.z))<=1048576.0) { return none }
+	}
+	if let t = kd.tree(points) {
+		for n in t.nodes {
+			if n.left>=0||n.count==0 { continue }
+			let center = kd.Vec { x: floor((n.low.x+n.high.x)*0.5), y: floor((n.low.y+n.high.y)*0.5), z: floor((n.low.z+n.high.z)*0.5) }
+			var far = 0.0
+			push(out.first, len(out.order))
+			for i in n.first..n.first+n.count {
+				far = max(far, kd.squared_distance(center, points[t.order[i]]))
+				push(out.order, t.order[i])
+			}
+			for v in [center.x, center.y, center.z, floor(math.sqrt(far))+2.0] { push(out.balls, int(v)) }
+		}
+		push(out.first, len(out.order))
+		return out
+	}
+	return none
+}
+
+// How long the straight line between two places is that are `turns` of a circle apart on a sphere with a radius of
+// 65536: never too short.
+fn chord(turns: f64) -> int {
+	return int(floor(131072.0*math.sin(math.PI*min(max(turns, 0.0), 0.5))))+2
+}

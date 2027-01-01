@@ -13,7 +13,7 @@ engine/
   net/authority/ authoritative network sessions for FPS
   world/     spatial structures and chunked world streaming
   gfx/       RHI + Metal, GL (ES3/WebGL2/GL3.3) and Vulkan (opt-in, docs/vulkan.md) backends, render to texture
-  render/    3D rendering: lighting, shadows (shadow map + PCF), fog, tone mapping; Dear ImGui over the RHI;
+  render/    3D rendering: lighting, shadows (shadow map + PCF), fog, tone mapping; windows and overlays (`FlatWindow`, `FlatDraw`) over the RHI;
              glTF/OBJ models, PBR materials, skeletal and procedural animation
   platform/  window/input/loop: macos, ios, android, web, windows, linux
   assets/    shared engine assets (Noto Sans font with Cyrillic, OFL)
@@ -142,7 +142,7 @@ mounts a pack on top (patch, DLC). Every build prints a size report and writes i
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -166,7 +166,7 @@ empty array disables every selectable module. The supported names are
 at runtime), `vulkan` (Windows, Linux, Android only), `spine` (Spine UI
 animation and its Lua API), `gamepad` (controller input and action bindings),
 `fx` (SpectraFX particles and the RTS effect bridge), `fbx` (runtime FBX
-import using ufbx), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
+import), `legacy-models` (runtime VOX/VXL, PLY/STL, 3DS,
 DAE, MDX/MDL, 3DO and W3D loaders), `obj` (runtime OBJ loader), `blp`
 (BLP1/BLP2 texture decoding), `city-client` (persistent city server client),
 and the simulation systems that run only when their data asks for them:
@@ -458,7 +458,7 @@ and longer — untranslated text and overflow are obvious). Plural forms follow 
 ## Game UI (RmlUi, HTML/CSS)
 
 The client's menu, HUD, command card, minimap and pause are RmlUi documents (`.rml` markup, `.rcss` styles),
-not code. The engine draws them through its RHI (GL/Metal); fonts go through stb_truetype (Latin + Cyrillic).
+not code. The engine draws them through its RHI (GL/Metal); fonts go through engine/fledge/Font.h (Latin + Cyrillic).
 
 - Default documents: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - A game overrides any file by putting `ui/<same name>` into its folder: for example, only `ui/theme.rcss` —
@@ -474,7 +474,7 @@ not code. The engine draws them through its RHI (GL/Metal); fonts go through stb
   `--size 540x960`.
 - Texts in documents are written as keys `@menu.play`: the translation is taken from `engine/assets/lang` (and the
   game's `lang/`) when the document loads; changing the language in the menu reloads the documents.
-- On-screen keyboard (`engine/ui/UiKeyboard.*`): built on RmlUi, opens when an input field gets focus on touch
+- On-screen keyboard (`engine/fledge/ui_keyboard.fdg`): built on RmlUi, opens when an input field gets focus on touch
   devices (on a PC — `NEMI_OSK=1`). Layouts (en, ru, symbols; Shift, Caps on double tap, language switch) are in
   `keyboard.json`, the look in `keyboard.rml` / `keyboard.rcss`; a game replaces any of these files in its `ui/`.
   If the cursor is at the bottom of the screen, the keyboard moves to the top.
@@ -605,7 +605,7 @@ A type is drawn from its `"view"` block: a built-in shape (`"shape"`) or a model
   points (smoke, fire, exhaust); clip events and `GameView::events()/effects()` for sound and particles.
 - **Stages**: scaffolding and construction stages, a damaged variant by health, dissolve on spawn and death, selection
   outline, a translucent ghost while placing a building, portraits.
-- **Formats**: also **FBX** (ufbx) and compressed **KTX2** textures (ETC2/BC/ASTC, staying compressed on the GPU);
+- **Formats**: also **FBX** and compressed **KTX2** textures (ETC2/BC/ASTC, staying compressed on the GPU);
   **Collada**, **3DS**, **PLY**, **STL**; **MagicaVoxel .vox** and **.vxl/.hva** voxels (Tiberian Sun, Red Alert 2);
   classic RTS models from the user's copy of the game: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**,
   **C&C Generals .w3d** (+ DDS). Everything else assimp reads (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…) is

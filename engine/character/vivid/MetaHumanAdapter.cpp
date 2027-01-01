@@ -2,114 +2,95 @@
 #include "engine/render/Animation.h"
 #include "Face.h"
 #include "HumanAppearance.h"
-#include "engine/spatial/CenterCellClusters.h"
-#include "engine/spatial/TriangleBvh.h"
+#include "engine/render/PoseCalls.h"
 #include <algorithm>
-#include <cctype>
-#include <regex>
 #include <set>
 #include <map>
-#include <tuple>
 #include <vector>
-#include <iterator>
 #include <cmath>
 #include <cstdint>
 
+// What names and pictures tell and what is done to meshes: engine/fledge/metahuman.fdg, dressed_body.fdg, skin_repair.fdg, card_ways.fdg, follow_rig.fdg.
 namespace nemi::vivid {
+using namespace fledge::detail;
 namespace {
-std::string lower(std::string s){for(auto& c:s)c=char(std::tolower((unsigned char)c));return s;}
-// glTF importers append "_<index>" / ".001" to duplicate node names.
-std::string bone(std::string n){const auto slash=n.rfind('/');if(slash!=std::string::npos)n=n.substr(slash+1);
-    static const std::regex suffix(R"((\.\d+|_\d+)$)");std::string prev;
-    while(prev!=n){prev=n;if(n.size()>2&&std::regex_search(n,suffix)&&!std::regex_match(n,std::regex(R"((spine|neck)_0\d)")))n=std::regex_replace(n,suffix,"");}
-    return n;}
-bool has(const std::string& s,const char* part){return s.find(part)!=std::string::npos;}
+std::string bone(const std::string& name) {
+    const SmallMemory memory;
+    return text(nemi_fdg_meta_bone(given(name)));
+}
+bool cardName(const std::string& name) {
+    const SmallMemory memory;
+    return nemi_fdg_meta_card(given(name));
+}
+int faceMesh(const std::string& name) { // 2 the face, 1 brows and lashes
+    const SmallMemory memory;
+    return nemi_fdg_meta_face_mesh(given(name));
+}
+const std::vector<std::uint8_t>* pixelsOf(const render::Model& m,int image) {
+    if(image<0||std::size_t(image)>=m.images.size())return nullptr;
+    const auto& im=m.images[std::size_t(image)];
+    const auto* px=!im.rgba.empty()?&im.rgba:im.sharedRgba.get();
+    return px&&px->size()<=kMost?px:nullptr;
+}
+Items vertices(const render::Model& m){return items(std::span(m.vertices));}
+Items corners(const render::Model& m){return items(std::span(m.indices));}
 }
 
 MetaHumanReport adaptMetaHuman(const render::Model& m) {
+    const ThreadMemory memory;
     MetaHumanReport r;
     std::set<std::string> bones;
     for(const auto& n:m.nodes){const auto b=bone(n.name);bones.insert(b);
         if(b.rfind("FACIAL_",0)==0)++r.facialJoints;
-        const auto l=lower(b);if(has(l,"corrective")||has(l,"_bulge")||has(l,"_half_")||has(l,"latissimus"))++r.correctiveJoints;}
+        if(nemi_fdg_meta_corrective(given(b)))++r.correctiveJoints;}
     r.skins=int(m.skins.size());
     const bool ue5=bones.contains("spine_05")&&bones.contains("neck_02")&&bones.contains("head")&&bones.contains("pelvis");
     if(ue5){r.score+=2;r.headBone="head";}
     if(r.facialJoints>50)++r.score;
     // Meshes: FaceMesh (head), groom cards, body / clothing.
     std::set<std::string> face;
-    int maxLod=0;static const std::regex lod(R"(_LOD(\d+)$)",std::regex::icase);
-    for(const auto& mesh:m.meshes){
-        std::smatch mm;if(std::regex_search(mesh.name,mm,lod))maxLod=std::max(maxLod,std::stoi(mm[1]));
-        const auto l=lower(mesh.name);
-        if(has(l,"facemesh")){face.insert(mesh.name);++r.score;}
-        else if(has(l,"eyebrows")||has(l,"eyelashes")||has(l,"lashes"))face.insert(mesh.name);
+    int maxLod=0;
+    for(const auto& mesh:m.meshes) {
+        maxLod=std::max(maxLod,nemi_fdg_meta_level(given(mesh.name)));
+        const int kind=faceMesh(mesh.name);
+        if(kind)face.insert(mesh.name);
+        if(kind==2)++r.score;
     }
     r.lodLevels=maxLod+1;
     r.faceMeshes.assign(face.begin(),face.end());
-    for(const auto& mat:m.materials){
-        const auto l=lower(mat.name);std::string role;
-        if(has(l,"head_shader")||has(l,"bodysynthesized")||has(l,"_body_")||has(l,"skin"))role="skin";
-        else if(has(l,"eyeleft")||has(l,"eyeright"))role="eyes";
-        else if(std::regex_search(l,std::regex(R"((^|_)eye[lr]_baked)"))) {
+    const auto known=[&](const char* key){return std::any_of(r.lookValues.begin(),r.lookValues.end(),[&](const auto& v){return v.first==key;});};
+    for(const auto& mat:m.materials) {
+        auto role=text(nemi_fdg_meta_role(given(mat.name)));
+        if(role=="hidden") {
+            r.hiddenMaterials.push_back(mat.name);
+            continue;
+        }
+        const auto* px=pixelsOf(m,mat.baseTex);
+        if(role=="eye_l"||role=="eye_r") {
             // Baked eye map (iris + sclera painted, iris centred in texture space): VIVID's eye BRDF
             // (corneal refraction, wet coat) over the painted texture.
-            role="eyes";
             r.lookValues.emplace_back("eyes.bakedIris",1.f);
             r.lookValues.emplace_back("eyes.roughness",.1f);   // smooth wet cornea: sharp light glints
             float radius=.16f;
-            if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
-                // Iris radius from the map: rings of mean luminance around the centre; the edge is where
-                // it first climbs half-way from the iris to the sclera.
+            if(px) {
                 const auto& im=m.images[std::size_t(mat.baseTex)];
-                const std::vector<std::uint8_t>* px=!im.rgba.empty()?&im.rgba:im.sharedRgba.get();
-                if(px&&im.width>16&&im.height>16&&px->size()>=std::size_t(im.width)*std::size_t(im.height)*4) {
-                    constexpr int bins=64;double sum[bins]={},cnt[bins]={};
-                    for(int y=0;y<im.height;y+=2)for(int x=0;x<im.width;x+=2) {
-                        const double u=(x+.5)/im.width-.5,v=(y+.5)/im.height-.5,d=std::sqrt(u*u+v*v);
-                        const int b=int(d/.5*bins);if(b<0||b>=bins)continue;
-                        const auto* q=&(*px)[(std::size_t(y)*std::size_t(im.width)+std::size_t(x))*4];
-                        sum[b]+=.2126*q[0]+.7152*q[1]+.0722*q[2];cnt[b]+=1;
-                    }
-                    auto ring=[&](double a,double b){double s2=0,c2=0;for(int k=int(a*2*bins);k<int(b*2*bins)&&k<bins;++k){s2+=sum[k];c2+=cnt[k];}return c2>0?s2/c2:0;};
-                    const double iris=ring(.06,.11),sclera=ring(.24,.30);
-                    if(sclera>iris+8)for(int k=int(.11*2*bins);k<int(.24*2*bins);++k)
-                        if(cnt[k]>0&&sum[k]/cnt[k]>(iris+sclera)*.5){radius=float((k+.5)/bins*.5);break;}
-                }
+                if(im.width>16&&im.height>16&&px->size()>=std::size_t(im.width)*std::size_t(im.height)*4)
+                    radius=nemi_fdg_meta_iris(items(std::span(*px)),im.width,im.height);
             }
             // The graph and the refraction mask work in the transformed UV, the map's own space.
             r.lookValues.emplace_back("eyes.irisUvScale",1.f);
             r.lookValues.emplace_back("eyes.irisSize",std::clamp(radius,.08f,.19f));
             r.lookValues.emplace_back("eyes.pupilSize",std::clamp(radius*.3f,.008f,.075f));
-            r.lookValues.emplace_back(std::regex_search(l,std::regex(R"((^|_)eyer_)"))?"eyes.rightU":"eyes.leftU",.5f);
+            r.lookValues.emplace_back(role=="eye_r"?"eyes.rightU":"eyes.leftU",.5f);
             r.lookValues.emplace_back("eyes.centerV",.5f);
+            role="eyes";
         }
-        else if(has(l,"eyelashes"))role="lashes";
-        else if(has(l,"eyeshell")||has(l,"eyeedge")||has(l,"saliva")||has(l,"cartilage")){r.hiddenMaterials.push_back(mat.name);continue;}
-        else if(has(l,"teeth"))role="teeth";
-        else if(has(l,"tongue")||has(l,"gums")||has(l,"gingiva"))role="oral";
-        else if((has(l,"hair")||strandRole(l)!="hair"||has(l,"fuzz"))&&!has(l,"coverage")) {
-            role=strandRole(mat.name);
-            // Baked card colour without any coverage (MetaHuman Creator 5 exports: opaque RGB atlas):
-            // VIVID cuts procedural strands into the cards instead of drawing solid sheets.
-            if(mat.baseTex>=0&&std::size_t(mat.baseTex)<m.images.size()) {
-                const auto& im=m.images[std::size_t(mat.baseTex)];
-                const std::vector<std::uint8_t>* px=!im.rgba.empty()?&im.rgba:im.sharedRgba.get();
-                if(px&&!px->empty()) {
-                    std::size_t transparent=0,n=0;
-                    for(std::size_t i=3;i<px->size();i+=4*61){++n;if((*px)[i]<200)++transparent;}
-                    if(n>0&&transparent*100<n&&std::none_of(r.lookValues.begin(),r.lookValues.end(),[](const auto& v){return v.first=="hair.strandCoverage";}))
-                        r.lookValues.emplace_back("hair.strandCoverage",1.f);
-                }
-            }
-        }
-        else if(has(l,"coverage"))continue; // companion coverage cores stay source
-        else if(has(l,"cinematic")||has(l,"shirt")||has(l,"pants")||has(l,"slacks")||has(l,"shoe")||has(l,"top_")||has(l,"btm_")||has(l,"shs_")||
-                has(l,"jacket")||has(l,"hoodie")||has(l,"coat")||has(l,"trouser")||has(l,"short")||has(l,"skirt")||has(l,"dress")||
-                has(l,"sock")||has(l,"boot")||has(l,"glove")||has(l,"outfit")||has(l,"techwear")||has(l,"tecwear")||l.rfind("mid_",0)==0)
-            role="cloth";   // MetaHuman Creator outfits (MID_*) and the classic cinematic garments
+        // Baked card colour without any coverage (MetaHuman Creator 5 exports: opaque RGB atlas):
+        // VIVID cuts procedural strands into the cards instead of drawing solid sheets.
+        if((role=="hair"||role=="brows"||role=="beard")&&px&&!px->empty()&&!known("hair.strandCoverage")&&nemi_fdg_meta_solid(items(std::span(*px))))
+            r.lookValues.emplace_back("hair.strandCoverage",1.f);
         if(!role.empty())r.materialRoles.emplace_back(mat.name,role);
-        if(has(l,"head_shader"))++r.score;
+        if(nemi_fdg_meta_head(given(mat.name)))++r.score;
     }
     // ARKit coverage over the face meshes' morph names.
     std::set<std::string> morphs;
@@ -201,24 +182,16 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
                 // sRGB image (the shared material path of tools/vivid-dna-import/bake_materials.cjs).
                 const auto& mask=m.images[std::size_t(mat.baseTex)];
                 const std::vector<std::uint8_t>* pixels=!mask.rgba.empty()?&mask.rgba:mask.sharedRgba.get();
-                if(pixels&&mask.width>0&&mask.height>0&&pixels->size()>=std::size_t(mask.width)*std::size_t(mask.height)*4) {
+                if(pixels&&pixels->size()<=kMost&&mask.width>0&&mask.height>0&&pixels->size()>=std::size_t(mask.width)*std::size_t(mask.height)*4) {
                     render::Image out;
                     out.name=mask.name+"#vivid-cloth";out.width=mask.width;out.height=mask.height;
                     out.repeat=mask.repeat;out.rgba.resize(pixels->size());
                     const float a[3]={float(c[0].toDouble()),float(c[1].toDouble()),float(c[2].toDouble())};
                     const float b[3]={float(c2[0].toDouble()),float(c2[1].toDouble()),float(c2[2].toDouble())};
-                    std::uint8_t table[3][256];
-                    for(int k=0;k<3;++k)for(int v=0;v<256;++v) {
-                        const float lin=std::clamp(a[k]+(b[k]-a[k])*float(v)/255.0f,0.0f,1.0f);
-                        const float srgb=lin<=0.0031308f?lin*12.92f:1.055f*std::pow(lin,1.0f/2.4f)-0.055f;
-                        table[k][v]=std::uint8_t(std::lround(std::clamp(srgb,0.0f,1.0f)*255.0f));
-                    }
                     // mix(colour 1, colour 2, mask[mask_channel]) on the raw mask byte, exactly as the
                     // validated offline baker (tools/vivid-dna-import/bake_materials.cjs) does.
-                    for(std::size_t i=0;i+3<pixels->size();i+=4) {
-                        const std::uint8_t f=(*pixels)[i+std::size_t(channel)];
-                        out.rgba[i]=table[0][f];out.rgba[i+1]=table[1][f];out.rgba[i+2]=table[2][f];out.rgba[i+3]=255;
-                    }
+                    const ThreadMemory memory;
+                    nemi_fdg_meta_dye(items(std::span(*pixels)),channel,view(a),view(b),items(std::span(out.rgba)));
                     m.images.push_back(std::move(out));
                     mat.baseTex=int(m.images.size())-1;mat.mrTex=-1;mat.baseColor={1,1,1,1};
                     mat.roughness=std::clamp(float(params["roughness"].toDouble(0.8)),0.02f,1.0f);
@@ -237,20 +210,12 @@ int applyMetaHumanMaterialSpec(render::Model& m,const Json& spec,HumanAppearance
     }
     return matched;
 }
-namespace {
-bool cardName(const std::string& name) {
-    const auto l=lower(name);
-    for(const char* k:{"cardsmesh","cardmesh","hair_","eyebrows","beard","mustache","goatee","eyelashes","peachfuzz","fuzz_"})
-        if(has(l,k))return true;
-    return false;
-}
-}
 int bindMetaHumanGrooms(render::Model& m) {
     // Head joint of the face skin: the skin used by a FaceMesh node, else any "head" joint.
     int head=-1;
     for(const auto& n:m.nodes) {
         if(n.mesh<0||n.skin<0||std::size_t(n.skin)>=m.skins.size()||std::size_t(n.mesh)>=m.meshes.size())continue;
-        if(!has(lower(m.meshes[std::size_t(n.mesh)].name),"facemesh"))continue;
+        if(faceMesh(m.meshes[std::size_t(n.mesh)].name)!=2)continue;
         for(int j:m.skins[std::size_t(n.skin)].joints)
             if(j>=0&&std::size_t(j)<m.nodes.size()&&bone(m.nodes[std::size_t(j)].name)=="head"){head=j;break;}
         if(head>=0)break;
@@ -268,318 +233,102 @@ int bindMetaHumanGrooms(render::Model& m) {
         const bool card=cardName(n.name)||(std::size_t(n.mesh)<m.meshes.size()&&cardName(m.meshes[std::size_t(n.mesh)].name));
         if(!card)continue;
         const render::mat4 local=inverseHead*m.bindWorld[i];
-        render::float3 sc{render::length(render::float3{local.at(0,0),local.at(1,0),local.at(2,0)}),
-                          render::length(render::float3{local.at(0,1),local.at(1,1),local.at(2,1)}),
-                          render::length(render::float3{local.at(0,2),local.at(1,2),local.at(2,2)})};
-        if(!(sc.x>1e-6f&&sc.y>1e-6f&&sc.z>1e-6f))continue;
-        render::mat4 rot=local;
-        for(int r=0;r<3;++r){rot.at(r,0)/=sc.x;rot.at(r,1)/=sc.y;rot.at(r,2)/=sc.z;}
-        rot.at(0,3)=rot.at(1,3)=rot.at(2,3)=0;
-        n.parent=head;n.t={local.at(0,3),local.at(1,3),local.at(2,3)};n.r=render::rotationOf(rot);n.s=sc;
+        float part[10];
+        if(!nemi_fdg_follow_apart(render::given(local),items(std::span(part))))continue;
+        n.parent=head;n.t={part[0],part[1],part[2]};n.r={part[3],part[4],part[5],part[6]};n.s={part[7],part[8],part[9]};
         ++attached;
     }
     if(attached)m.finalize();
     return attached;
 }
+namespace {
+// Where the joints of a part put it without a pose.
+void addMatrices(const render::Model& m,const render::Node& node,const render::Primitive& p,std::vector<render::mat4>& out) {
+    std::vector<render::mat4> palette;
+    render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
+    out.insert(out.end(),palette.begin(),palette.end());
+}
+bool whole(const render::Model& m,const render::Primitive& p) {
+    return std::size_t(p.firstIndex)+p.indexCount<=m.indices.size()&&std::size_t(p.firstVertex)+p.vertexCount<=m.vertices.size()&&
+           m.indices.size()<=kMost&&m.vertices.size()<=kMost;
+}
+}
 int cullMetaHumanBodyUnderClothing(render::Model& m,float radius,float visibleFraction) {
     if(!(radius>0)||m.bindWorld.size()!=m.nodes.size())return 0;
-    const auto skinMaterial=[&](int material,bool face){
-        if(material<0||std::size_t(material)>=m.materials.size())return false;
-        const auto l=lower(m.materials[std::size_t(material)].name);
-        return face?(has(l,"head_shader")||has(l,"face_skin")):(has(l,"bodysynthesized")||has(l,"body_baked"));
+    const ThreadMemory memory;
+    const auto skinMaterial=[&](int material,bool face) {
+        return material>=0&&std::size_t(material)<m.materials.size()&&nemi_fdg_meta_skin(given(m.materials[std::size_t(material)].name),face);
     };
-    struct Part{int node;bool face;};
-    std::vector<Part> bodies;std::vector<int> garments;
+    std::vector<DressPart> parts;
+    std::vector<render::mat4> spots;
+    std::vector<render::Primitive*> drawn;
+    bool skin=false,cloth=false;
     for(std::size_t i=0;i<m.nodes.size();++i) {
         const auto& n=m.nodes[i];
         if(n.mesh<0||n.skin<0||std::size_t(n.mesh)>=m.meshes.size()||std::size_t(n.skin)>=m.skins.size())continue;
-        const auto& mesh=m.meshes[std::size_t(n.mesh)];
+        auto& mesh=m.meshes[std::size_t(n.mesh)];
         if(mesh.primitives.empty()||cardName(n.name)||cardName(mesh.name))continue;
         // The face mesh reaches down the neck under collars and hoods: its skin is body too.
-        if(has(lower(mesh.name),"facemesh")){bodies.push_back({int(i),true});continue;}
-        bool body=true;
-        for(const auto& p:mesh.primitives)body=body&&skinMaterial(p.material,false);
-        if(body)bodies.push_back({int(i),false});else garments.push_back(int(i));
-    }
-    if(bodies.empty()||garments.empty())return 0;
-    // Bind-pose positions as the skinning produces them (model space): the node transform of a
-    // skinned mesh is not part of it.
-    std::vector<render::mat4> palette;
-    const auto skinned=[&](int node,const render::Primitive& p,std::uint32_t k,render::float3* normal) {
-        const auto& v=m.vertices[std::size_t(p.firstVertex+k)];
-        render::float3 pos{0,0,0},nrm{0,0,0};float total=0;
-        for(int e=0;e<4;++e) {
-            if(!v.weights[e]||v.joints[e]>=palette.size())continue;
-            const float w=float(v.weights[e]);total+=w;
-            pos=pos+palette[v.joints[e]].transformPoint(v.pos)*w;
-            nrm=nrm+palette[v.joints[e]].transformDir(v.nrm)*w;
-        }
-        if(total<=0){pos=m.bindWorld[std::size_t(node)].transformPoint(v.pos);nrm=m.bindWorld[std::size_t(node)].transformDir(v.nrm);total=1;}
-        if(normal)*normal=nrm*(1.0f/total);
-        return pos*(1.0f/total);
-    };
-    struct Point{render::float3 p,n;};
-    std::vector<Point> points;
-    // SPATIUM point bucket grid, cell = query radius (3x3x3 neighbourhood).
-    spatial::CenterCellClusters<3,float> grid(radius);
-    for(int g:garments) {
-        const auto& node=m.nodes[std::size_t(g)];
-        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
-            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
-            for(std::uint32_t k=0;k<p.vertexCount;++k) {
-                render::float3 n;const auto pos=skinned(g,p,k,&n);
-                const float ln=render::length(n);
-                if(!(ln>1e-6f))continue;
-                if(!grid.insert({pos.x,pos.y,pos.z},{pos.x,pos.y,pos.z},points.size()))continue;
-                points.push_back({pos,n*(1.0f/ln)});
-            }
+        const bool face=faceMesh(mesh.name)==2;
+        const bool body=face||std::all_of(mesh.primitives.begin(),mesh.primitives.end(),[&](const auto& p){return skinMaterial(p.material,false);});
+        (body?skin:cloth)=true;
+        for(auto& p:mesh.primitives) {
+            if((body&&!skinMaterial(p.material,face))||!whole(m,p))continue;
+            DressPart part{};
+            part.first=int(p.firstIndex);
+            part.count=int(p.indexCount);
+            part.first_vertex=int(p.firstVertex);
+            part.vertices=int(p.vertexCount);
+            part.spot=int(spots.size());
+            part.joints=int(p.jointPalette.size());
+            addMatrices(m,n,p,spots);
+            part.home=int(spots.size());
+            spots.push_back(m.bindWorld[i]);
+            part.skin=body;
+            part.like=-1;
+            for(std::size_t k=0;k<drawn.size();++k)if(body&&drawn[k]==&p)part.like=int(k); // a mesh of several nodes
+            parts.push_back(part);
+            drawn.push_back(&p);
         }
     }
-    // Garment triangles (skinned bind pose) for the visibility test.
-    // SPATIUM float triangle BVH (any-hit).
-    std::vector<spatial::TriangleBvhTri> garmentTris,skinTris;
-    for(int g:garments) {
-        const auto& node=m.nodes[std::size_t(g)];
-        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
-            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
-            std::vector<render::float3> local(p.vertexCount);
-            for(std::uint32_t k=0;k<p.vertexCount;++k)local[k]=skinned(g,p,k,nullptr);
-            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
-                const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
-                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
-                garmentTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::uint32_t(garmentTris.size())});
-            }
-        }
-    }
-    spatial::TriangleBvh bvh;
-    bvh.build(std::move(garmentTris));
-    // The skin itself occludes too (a hood opening is not a view onto the shoulders: the head and neck
-    // are in the way). Hits nearer than 1 cm are ignored (the skin's own curvature).
-    for(const auto& part:bodies) {
-        const auto& node=m.nodes[std::size_t(part.node)];
-        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
-            if(!skinMaterial(p.material,part.face))continue;
-            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
-            std::vector<render::float3> local(p.vertexCount);
-            for(std::uint32_t k=0;k<p.vertexCount;++k)local[k]=skinned(part.node,p,k,nullptr);
-            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
-                const std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
-                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
-                skinTris.push_back({local[a],local[b]-local[a],local[c]-local[a],std::uint32_t(skinTris.size())});
-            }
-        }
-    }
-    spatial::TriangleBvh skinBvh;
-    skinBvh.build(std::move(skinTris));
-    // Enclosed: of a dense ray set over the skin's outward hemisphere, cosine-weighted (projected area,
-    // as a viewer sees it), less than `visibleFraction` escapes the garments within 40 cm. An open
-    // collar, a hood opening, sleeve or hem openings let much of it escape: that skin stays (it can be
-    // seen). Skin under a garment leaks only grazing rays along the 1-2 cm gap towards a distant
-    // opening (no viewer sees it there), or rays that the body's own skin blocks (shoulders under a
-    // hood): it is hidden, so it cannot poke through in motion.
-    std::vector<render::float3> dirs;
-    {
-        const int rings=10,perRing=20;
-        for(int r=0;r<rings;++r)for(int k=0;k<perRing;++k) {
-            const float z=-1.f+(2.f*r+1.f)/float(rings),ph=6.2831853f*(float(k)+.5f*float(r&1))/float(perRing),rr=std::sqrt(std::max(0.f,1.f-z*z));
-            dirs.push_back({rr*std::cos(ph),z,rr*std::sin(ph)});
-        }
-    }
-    const auto enclosed=[&](render::float3 p,render::float3 n) {
-        const float ln=render::length(n);if(!(ln>1e-6f))return false;n=n*(1.f/ln);
-        const auto o=p+n*0.001f;
-        float total=0;for(const auto& d:dirs){const float c=render::dot(d,n);if(c>0)total+=c;}
-        const float allowed=visibleFraction*total;float escaped=0;
-        for(const auto& d:dirs) {
-            const float c=render::dot(d,n);
-            if(c<=0)continue;   // into the body
-            if(!bvh.occluded(o,d,0.40f,1e-4f)&&!skinBvh.occluded(o,d,0.40f,0.01f)){escaped+=c;if(escaped>allowed)return false;}
-        }
-        return true;
-    };
-    const auto covered=[&](render::float3 p) {
-        return grid.visitNeighborhood({p.x,p.y,p.z},[&](std::size_t i) {
-            const auto d=p-points[i].p;
-            if(render::dot(d,d)>radius*radius)return false;
-            const float along=render::dot(d,points[i].n);
-            if(along<0.002f)return true;                       // behind the garment surface
-            // Already poking out at bind (up to 1.5 cm in front) but right under this garment
-            // vertex (not beside a hem): it pokes through in motion too.
-            const auto side=d-points[i].n*along;
-            return along<0.015f&&render::dot(side,side)<0.012f*0.012f;
-        });
-    };
-    int hidden=0;
-    for(const auto& part:bodies) {
-        const auto& node=m.nodes[std::size_t(part.node)];
-        for(auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
-            if(!skinMaterial(p.material,part.face))continue;
-            render::paletteMatrices(m,m.skins[std::size_t(node.skin)],p,m.bindWorld,palette);
-            std::vector<std::uint32_t> keep;keep.reserve(p.indexCount);
-            std::map<std::uint32_t,bool> memo,coverMemo;
-            std::map<std::uint32_t,render::float3> posOf;
-            const auto isCovered=[&](std::uint32_t index){
-                const auto it=coverMemo.find(index);if(it!=coverMemo.end())return it->second;
-                const auto pos=skinned(part.node,p,index-p.firstVertex,nullptr);posOf[index]=pos;
-                const bool c=covered(pos);coverMemo[index]=c;return c;};
-            const auto test=[&](std::uint32_t index){
-                const auto it=memo.find(index);if(it!=memo.end())return it->second;
-                if(!isCovered(index)){memo[index]=false;return false;}
-                render::float3 nrm;const auto pos=skinned(part.node,p,index-p.firstVertex,&nrm);
-                // Margin: the skin 2.5 cm up and down *along the surface* must be enclosed too, so the
-                // cull stops short of collar, neckline, sleeve and hem openings (garments shift there in
-                // motion), and the face mesh is never cut above a garment's top edge. (Along the surface:
-                // straight up from a shoulder would leave the garment and count as an opening.)
-                bool c=enclosed(pos,nrm);
-                if(c) {
-                    const float ln=render::length(nrm);const auto n=ln>1e-6f?nrm*(1.f/ln):render::float3{0,1,0};
-                    auto tangent=render::float3{0,1,0}-n*n.y;const float tl=render::length(tangent);
-                    if(tl>0.2f){tangent=tangent*(0.025f/tl);c=enclosed(pos+tangent,nrm)&&enclosed(pos-tangent,nrm);}
-                }
-                memo[index]=c;return c;};
-            const std::uint32_t triCount=p.indexCount/3;
-            std::vector<char> state(triCount,0);   // 0 kept, 1 hidden, 2 kept-but-covered (island candidate)
-            for(std::uint32_t t=0;t<triCount;++t) {
-                const std::uint32_t* q=&m.indices[p.firstIndex+t*3];
-                if(test(q[0])&&test(q[1])&&test(q[2]))state[t]=1;
-                else if(isCovered(q[0])&&isCovered(q[1])&&isCovered(q[2]))state[t]=2;
-            }
-            // Islands: small patches of covered skin left by the ray test (noise in the visible fraction)
-            // that no path of kept triangles connects to uncovered skin: hidden as well. Connectivity over welded positions (split seams share a position).
-            {
-                std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t>,std::vector<std::uint32_t>> at;
-                const auto keyOf=[&](std::uint32_t index){const auto q=m.vertices[index].pos;
-                    return std::tuple<std::int64_t,std::int64_t,std::int64_t>{std::llround(q.x*1e5),std::llround(q.y*1e5),std::llround(q.z*1e5)};};
-                for(std::uint32_t t=0;t<triCount;++t)if(state[t]!=1)for(int e=0;e<3;++e)at[keyOf(m.indices[p.firstIndex+t*3+std::uint32_t(e)])].push_back(t);
-                std::vector<char> reached(triCount,0);std::vector<std::uint32_t> queue;
-                for(std::uint32_t t=0;t<triCount;++t)if(state[t]==0){reached[t]=1;queue.push_back(t);}
-                while(!queue.empty()){
-                    const auto t=queue.back();queue.pop_back();
-                    for(int e=0;e<3;++e)for(auto n:at[keyOf(m.indices[p.firstIndex+t*3+std::uint32_t(e)])])
-                        if(!reached[n]&&state[n]==2){reached[n]=1;queue.push_back(n);}
-                }
-                // Only small islands (speckle): a larger unreached covered region can still be a view
-                // through a cuff or neckline whose skin connects elsewhere (separate primitives).
-                for(std::uint32_t t0=0;t0<triCount;++t0) {
-                    if(state[t0]!=2||reached[t0])continue;
-                    std::vector<std::uint32_t> island{t0};reached[t0]=1;
-                    for(std::size_t i=0;i<island.size();++i)
-                        for(int e=0;e<3;++e)for(auto n:at[keyOf(m.indices[p.firstIndex+island[i]*3+std::uint32_t(e)])])
-                            if(!reached[n]&&state[n]==2){reached[n]=1;island.push_back(n);}
-                    if(island.size()<=48)for(auto t:island)state[t]=1;
-                }
-            }
-            for(std::uint32_t t=0;t<triCount;++t) {
-                const std::uint32_t* q=&m.indices[p.firstIndex+t*3];
-                if(state[t]==1){++hidden;continue;}
-                keep.insert(keep.end(),{q[0],q[1],q[2]});
-            }
-            if(keep.size()==p.indexCount)continue;
-            if(keep.empty()){const auto i0=m.indices[p.firstIndex];keep={i0,i0,i0};}   // never an empty draw
-            // Compact in place: the primitive keeps its index range start, with fewer triangles.
-            std::copy(keep.begin(),keep.end(),m.indices.begin()+std::ptrdiff_t(p.firstIndex));
-            for(std::size_t i=keep.size();i<p.indexCount;++i)m.indices[p.firstIndex+i]=keep.back();
-            p.indexCount=std::uint32_t(keep.size());
-        }
-    }
+    if(!skin||!cloth)return 0;
+    std::vector<std::int32_t> counts(parts.size());
+    const int hidden=nemi_fdg_dress_hide(vertices(m),corners(m),items(std::span(parts)),items(std::span(spots)),radius,visibleFraction,items(std::span(counts)));
+    for(std::size_t k=0;k<parts.size();++k)if(parts[k].skin)drawn[k]->indexCount=std::uint32_t(counts[k]);
     if(hidden)m.finalize();
     return hidden;
 }
 int repairMetaHumanSkinWeights(render::Model& m,int iterations) {
     // Per mesh (all primitives of one skinned mesh together: the 80-joint palette split cuts a garment
     // into several primitives, and a repair that stopped at their borders would open the seams it
-    // must close). Weights live in skin-joint space, sparse; positions are welded across primitives.
-    using Sparse=std::vector<std::pair<std::uint16_t,float>>;
+    // must close).
     int repaired=0;
     std::set<int> doneMesh;
+    const ThreadMemory memory;
     for(const auto& node:m.nodes) {
         if(node.mesh<0||node.skin<0||std::size_t(node.mesh)>=m.meshes.size()||!doneMesh.insert(node.mesh).second)continue;
-        auto& prims=m.meshes[std::size_t(node.mesh)].primitives;
-        struct Ref{std::size_t prim;std::uint32_t vertex;};
-        std::vector<Ref> refs;std::vector<std::size_t> primBase(prims.size(),0);
-        std::set<std::pair<std::uint32_t,std::uint32_t>> seen;std::vector<bool> use(prims.size(),false);
-        for(std::size_t pi=0;pi<prims.size();++pi){
-            const auto& p=prims[pi];
-            if(p.jointPalette.empty()||!seen.insert({p.firstVertex,p.firstIndex}).second)continue;
-            use[pi]=true;primBase[pi]=refs.size();
-            for(std::uint32_t k=0;k<p.vertexCount;++k)refs.push_back({pi,k});
-        }
-        const std::size_t V=refs.size();
-        if(V<16)continue;
-        std::vector<Sparse> w(V);
-        for(std::size_t g=0;g<V;++g){
-            const auto& p=prims[refs[g].prim];const auto& v=m.vertices[p.firstVertex+refs[g].vertex];float t=0;
-            for(int e=0;e<4;++e)if(v.weights[e]&&v.joints[e]<p.jointPalette.size()){
-                const std::uint16_t j=p.jointPalette[v.joints[e]];bool merged=false;
-                for(auto& x:w[g])if(x.first==j){x.second+=v.weights[e];merged=true;}
-                if(!merged)w[g].push_back({j,float(v.weights[e])});t+=v.weights[e];}
-            if(t>0)for(auto& x:w[g])x.second/=t;
-        }
-        // Weld by bind position (split normals/UVs and palette borders share a position).
-        std::map<std::tuple<std::int64_t,std::int64_t,std::int64_t>,std::uint32_t> weld;std::vector<std::uint32_t> id(V);
-        for(std::size_t g=0;g<V;++g){const auto q=m.vertices[prims[refs[g].prim].firstVertex+refs[g].vertex].pos;
-            id[g]=weld.emplace(std::tuple<std::int64_t,std::int64_t,std::int64_t>{std::llround(q.x*1e5),std::llround(q.y*1e5),std::llround(q.z*1e5)},std::uint32_t(g)).first->second;}
-        // Joints every primitive sharing a welded position can address (written weights must fit each palette).
-        std::vector<std::vector<std::uint16_t>> allowed(V);
-        std::vector<bool> init(V,false);
-        for(std::size_t g=0;g<V;++g){
-            const auto& pal=prims[refs[g].prim].jointPalette;std::vector<std::uint16_t> js(pal.begin(),pal.end());std::sort(js.begin(),js.end());
-            auto& a=allowed[id[g]];
-            if(!init[id[g]]){a=js;init[id[g]]=true;}
-            else{std::vector<std::uint16_t> r;std::set_intersection(a.begin(),a.end(),js.begin(),js.end(),std::back_inserter(r));a.swap(r);}
-        }
-        const auto distance=[](const Sparse& x,const Sparse& y){float d=0;
-            for(const auto& a:x){float o=0;for(const auto& b:y)if(b.first==a.first)o=b.second;d+=std::fabs(a.second-o);}
-            for(const auto& b:y){bool f=false;for(const auto& a:x)if(a.first==b.first)f=true;if(!f)d+=b.second;}
-            return d*.5f;};
-        std::vector<std::vector<std::uint32_t>> ring(V);
-        std::size_t edges=0,jumps=0;
-        for(std::size_t pi=0;pi<prims.size();++pi){
-            if(!use[pi])continue;const auto& p=prims[pi];
-            for(std::uint32_t t=0;t+2<p.indexCount;t+=3){
-                std::uint32_t a[3];bool ok=true;
-                for(int e=0;e<3;++e){const std::uint32_t i=m.indices[p.firstIndex+t+std::uint32_t(e)];if(i<p.firstVertex||i>=p.firstVertex+p.vertexCount){ok=false;break;}a[e]=id[primBase[pi]+(i-p.firstVertex)];}
-                if(!ok)continue;
-                for(int e=0;e<3;++e){const auto x=a[e],y=a[(e+1)%3];if(x==y)continue;ring[x].push_back(y);ring[y].push_back(x);++edges;if(distance(w[x],w[y])>.5f)++jumps;}
+        std::vector<SkinPiece> pieces;
+        std::vector<std::int32_t> firsts,counts,palettes;
+        std::set<std::pair<std::uint32_t,std::uint32_t>> seen;
+        int most=0;
+        for(const auto& p:m.meshes[std::size_t(node.mesh)].primitives) {
+            if(p.jointPalette.empty()||!whole(m,p)||!seen.insert({p.firstVertex,p.firstIndex}).second)continue;
+            SkinPiece piece{};
+            piece.first=int(p.firstIndex);
+            piece.count=int(p.indexCount);
+            piece.palette=int(palettes.size());
+            piece.joints=int(p.jointPalette.size());
+            pieces.push_back(piece);
+            firsts.push_back(int(p.firstVertex));
+            counts.push_back(int(p.vertexCount));
+            for(const auto j:p.jointPalette) {
+                palettes.push_back(j);
+                most=std::max(most,int(j)+1);
             }
         }
-        if(edges==0||jumps*100<edges*8)continue;   // clean weights: untouched
-        for(auto& r:ring){std::sort(r.begin(),r.end());r.erase(std::unique(r.begin(),r.end()),r.end());}
-        const auto accumulate=[](Sparse& acc,const Sparse& x,float f){
-            for(const auto& a:x){bool merged=false;for(auto& b:acc)if(b.first==a.first){b.second+=a.second*f;merged=true;break;}if(!merged)acc.push_back({a.first,a.second*f});}};
-        for(int it=0;it<iterations;++it){
-            std::vector<Sparse> next(V);
-            for(std::size_t g=0;g<V;++g){
-                if(id[g]!=g)continue;
-                if(ring[g].empty()){next[g]=w[g];continue;}
-                const float self=.4f,o=(1.f-self)/float(ring[g].size());
-                accumulate(next[g],w[g],self);for(auto r:ring[g])accumulate(next[g],w[r],o);
-                // keep the 8 strongest between iterations (bounded work)
-                std::sort(next[g].begin(),next[g].end(),[](const auto& a,const auto& b){return a.second>b.second;});
-                if(next[g].size()>8)next[g].resize(8);
-            }
-            w.swap(next);
-        }
-        for(std::size_t g=0;g<V;++g){
-            const std::uint32_t src=id[g];const auto& al=allowed[src];
-            auto& p=prims[refs[g].prim];auto& v=m.vertices[p.firstVertex+refs[g].vertex];
-            Sparse top;
-            for(const auto& x:w[src])if(x.second>1e-4f&&std::binary_search(al.begin(),al.end(),x.first))top.push_back(x);
-            std::sort(top.begin(),top.end(),[](const auto& a,const auto& b){return a.second>b.second||(a.second==b.second&&a.first<b.first);});
-            if(top.size()>4)top.resize(4);
-            float t=0;for(auto& x:top)t+=x.second;
-            if(top.empty()||!(t>0))continue;   // nothing addressable: keep the exported weights
-            int sum=0;
-            for(int e=0;e<4;++e){
-                if(std::size_t(e)<top.size()){
-                    const auto slot=std::find(p.jointPalette.begin(),p.jointPalette.end(),top[std::size_t(e)].first)-p.jointPalette.begin();
-                    v.joints[e]=std::uint8_t(slot);v.weights[e]=std::uint8_t(std::lround(top[std::size_t(e)].second/t*255.f));
-                } else {v.joints[e]=0;v.weights[e]=0;}
-                sum+=v.weights[e];
-            }
-            v.weights[0]=std::uint8_t(std::clamp(int(v.weights[0])+255-sum,0,255));
-        }
-        for(std::size_t pi=0;pi<prims.size();++pi)if(use[pi])++repaired;
+        if(nemi_fdg_skin_repair(vertices(m),corners(m),items(std::span(pieces)),items(std::span(firsts)),items(std::span(counts)),
+                                items(std::span(palettes)),most,iterations))
+            repaired+=int(pieces.size());
     }
     return repaired;
 }
@@ -613,12 +362,16 @@ int orientMetaHumanCardTangents(render::Model& m) {
     int cards=0;
     render::float3 headCentre{};
     {   // Head centre: the bound centre of the face meshes (bind pose), else the model's top.
-        render::float3 lo{1e30f,1e30f,1e30f},hi{-1e30f,-1e30f,-1e30f};bool any=false;
-        for(std::size_t i=0;i<m.nodes.size();++i){const auto& n=m.nodes[i];if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
-            const auto& mesh=m.meshes[std::size_t(n.mesh)];if(!has(lower(mesh.name),"facemesh"))continue;
-            for(const auto& p:mesh.primitives)for(std::uint32_t v=p.firstVertex;v<p.firstVertex+p.vertexCount&&v<m.vertices.size();++v){
-                const auto q=m.vertices[v].pos;lo={std::min(lo.x,q.x),std::min(lo.y,q.y),std::min(lo.z,q.z)};hi={std::max(hi.x,q.x),std::max(hi.y,q.y),std::max(hi.z,q.z)};any=true;}}
-        if(any)headCentre=(lo+hi)*.5f;else headCentre={0,m.boundsMax.y*.93f,0};
+        float box[6]={1e30f,1e30f,1e30f,-1e30f,-1e30f,-1e30f};
+        const SmallMemory memory;
+        for(const auto& n:m.nodes) {
+            if(n.mesh<0||std::size_t(n.mesh)>=m.meshes.size())continue;
+            const auto& mesh=m.meshes[std::size_t(n.mesh)];
+            if(faceMesh(mesh.name)!=2)continue;
+            for(const auto& p:mesh.primitives)
+                nemi_fdg_follow_widen(vertices(m),int(std::min<std::size_t>(p.firstVertex,kMost)),int(std::min<std::size_t>(p.vertexCount,kMost)),items(std::span(box)));
+        }
+        if(box[0]<=box[3])headCentre=render::float3{box[0]+box[3],box[1]+box[4],box[2]+box[5]}*.5f;else headCentre={0,m.boundsMax.y*.93f,0};
     }
     for(std::size_t i=0;i<m.nodes.size();++i) {
         const auto& n=m.nodes[i];
@@ -630,43 +383,9 @@ int orientMetaHumanCardTangents(render::Model& m) {
         const render::float3 centre=toMesh.transformPoint(headCentre);
         for(const auto& p:mesh.primitives) {
             if(!done.insert({p.firstIndex,p.indexCount}).second)continue;
-            if(p.firstIndex+p.indexCount>m.indices.size()||p.vertexCount==0)continue;
-            // Connected components over shared vertices (union-find on local vertex ids).
-            std::vector<std::uint32_t> parent(p.vertexCount);
-            for(std::uint32_t k=0;k<p.vertexCount;++k)parent[k]=k;
-            auto find=[&](std::uint32_t x){while(parent[x]!=x){parent[x]=parent[parent[x]];x=parent[x];}return x;};
-            for(std::uint32_t t=0;t+2<p.indexCount;t+=3) {
-                std::uint32_t a=m.indices[p.firstIndex+t]-p.firstVertex,b=m.indices[p.firstIndex+t+1]-p.firstVertex,c=m.indices[p.firstIndex+t+2]-p.firstVertex;
-                if(a>=p.vertexCount||b>=p.vertexCount||c>=p.vertexCount)continue;
-                parent[find(a)]=find(b);parent[find(b)]=find(c);
-            }
-            std::map<std::uint32_t,std::vector<std::uint32_t>> groups;
-            for(std::uint32_t k=0;k<p.vertexCount;++k)groups[find(k)].push_back(k);
-            for(const auto& [root,members]:groups) {
-                if(members.size()<3)continue;
-                render::float3 mean{};
-                for(auto k:members)mean=mean+m.vertices[p.firstVertex+k].pos;
-                mean=mean*(1.f/float(members.size()));
-                // Principal axis by power iteration on the 3x3 covariance.
-                double cov[3][3]={};
-                for(auto k:members){const auto d=m.vertices[p.firstVertex+k].pos-mean;const double v[3]={d.x,d.y,d.z};
-                    for(int r=0;r<3;++r)for(int c=0;c<3;++c)cov[r][c]+=v[r]*v[c];}
-                double axis[3]={1,1,1};
-                for(int it=0;it<24;++it){double nx[3]={};for(int r=0;r<3;++r)for(int c=0;c<3;++c)nx[r]+=cov[r][c]*axis[c];
-                    const double l=std::sqrt(nx[0]*nx[0]+nx[1]*nx[1]+nx[2]*nx[2]);if(l<1e-30)break;for(int r=0;r<3;++r)axis[r]=nx[r]/l;}
-                render::float3 dir{float(axis[0]),float(axis[1]),float(axis[2])};
-                if(render::length(dir)<.5f)continue;
-                // Root -> tip: away from the head centre (roots sit on the scalp).
-                if(render::dot(dir,mean-centre)<0)dir=dir*-1.f;
-                for(auto k:members) {
-                    auto& v=m.vertices[p.firstVertex+k];
-                    render::float3 t=dir-v.nrm*render::dot(v.nrm,dir);
-                    if(render::length(t)<1e-4f)t=dir;
-                    t=render::normalize(t);
-                    v.tangent={t.x,t.y,t.z,1};
-                }
-                ++cards;
-            }
+            if(p.vertexCount==0||!whole(m,p))continue;
+            const ThreadMemory memory;
+            cards+=nemi_fdg_card_comb(vertices(m),corners(m),int(p.firstIndex),int(p.indexCount),int(p.firstVertex),int(p.vertexCount),value(centre));
         }
     }
     return cards;
@@ -677,23 +396,15 @@ Json MetaHumanReport::face() const {
     j.set("meshes",meshes);j.set("values",Json::object());j.set("landmarks",Json::array());return j;
 }
 
-namespace {
-render::quat conj(render::quat q){return {-q.x,-q.y,-q.z,q.w};}
-// Twist of q about unit axis a (swing-twist decomposition).
-render::quat twistOf(render::quat q,render::float3 a){const float d=q.x*a.x+q.y*a.y+q.z*a.z;return render::qnormalize(render::quat{a.x*d,a.y*d,a.z*d,q.w});}
-render::quat power(render::quat q,float t){return render::slerp(render::quat{},q,t);}
-}
-
 MetaHumanRig buildMetaHumanRig(const render::Model& m) {
     MetaHumanRig r;
     std::map<std::string,int> byName;
     for(size_t i=0;i<m.nodes.size();++i)byName.emplace(bone(m.nodes[i].name),int(i));
     if(!byName.contains("spine_05")||!byName.contains("head"))return r; // not a MetaHuman skeleton
-    static const std::regex half(R"(^(.+)_half_([lr])$)"),twist(R"(^lowerarm_twist_0(\d)_([lr])$)");
-    // "<base>_correctiveRoot_<side>" (upperarm, lowerarm, thigh, calf): RigLogic turns these by part of the
-    // base joint's swing; left rigid under the base, garments weighted to their children (shoulder
-    // fronts, hips) tear when a limb swings far from the bind pose. Presentation stand-in: half.
-    static const std::regex corrective(R"(^(upperarm|lowerarm|thigh|calf)_correctiveRoot_([lr])$)");
+    // "<base>_half_<side>" and "<base>_correctiveRoot_<side>" (upperarm, lowerarm, thigh, calf) take half of the base joint's turn:
+    // RigLogic turns the latter by part of the base joint's swing; left rigid under the base, garments weighted to their children
+    // (shoulder fronts, hips) tear when a limb swings far from the bind pose. "lowerarm_twist_0N_<side>" take N/3 of the hand's roll.
+    const ThreadMemory memory;
     // Every duplicated skeleton (body, face, clothing skins) gets its own
     // drivers: the base joint is looked up next to the corrective joint.
     auto near=[&](int node,const std::string& want)->int{
@@ -702,29 +413,28 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
         for(int c:m.nodes[size_t(p)].children)if(c!=node&&bone(m.nodes[size_t(c)].name)==want)return c;
         return -1;};
     for(size_t i=0;i<m.nodes.size();++i) {
-        const auto name=bone(m.nodes[i].name);std::smatch mm;MetaHumanRig::Driver d;d.node=int(i);
-        if(std::regex_match(name,mm,half)) {
-            d.base=near(d.node,mm[1].str()+"_"+mm[2].str());if(d.base<0)continue;
-            d.factor=m.nodes[i].parent==d.base?-.5f:.5f;
-        } else if(std::regex_match(name,mm,corrective)) {
-            d.base=near(d.node,mm[1].str()+"_"+mm[2].str());if(d.base<0)continue;
-            d.factor=m.nodes[i].parent==d.base?-.5f:.5f;
-        } else if(std::regex_match(name,mm,twist)) {
-            d.base=near(d.node,"hand_"+mm[2].str());if(d.base<0)continue;
-            d.twist=true;d.factor=std::clamp(float(std::stoi(mm[1].str()))/3.f,0.f,1.f);
-        } else continue;
+        const auto base=text(nemi_fdg_meta_follow(given(m.nodes[i].name)));
+        if(base.empty())continue;
+        const int thirds=nemi_fdg_meta_rolls(given(m.nodes[i].name));
+        MetaHumanRig::Driver d;
+        d.node=int(i);
+        d.base=near(d.node,base);
+        if(d.base<0)continue;
+        d.twist=thirds>=0;
+        d.factor=d.twist?std::clamp(float(thirds)/3.f,0.f,1.f):m.nodes[i].parent==d.base?-.5f:.5f;
         d.bindNode=m.nodes[i].r;d.bindBase=m.nodes[size_t(d.base)].r;r.drivers.push_back(d);
     }
     // ARKit morph slots on face meshes, and whether they already move the
     // teeth / eyeballs (then the joints must not move them a second time).
+    const auto named=[](std::string name,const char* part){for(auto& c:name)c=char(std::tolower(static_cast<unsigned char>(c)));return name.find(part)!=std::string::npos;};
     auto movesMaterial=[&](const char* morph,const char* materialPart){
         for(const auto& n:m.nodes){if(n.mesh<0)continue;const auto& mesh=m.meshes[size_t(n.mesh)];
             const auto it=std::find(mesh.morphTargetNames.begin(),mesh.morphTargetNames.end(),morph);if(it==mesh.morphTargetNames.end())continue;
             const size_t t=size_t(it-mesh.morphTargetNames.begin());
             for(const auto& p:mesh.primitives){if(p.material<0||size_t(p.material)>=m.materials.size())continue;
-                if(lower(m.materials[size_t(p.material)].name).find(materialPart)==std::string::npos)continue;
+                if(!named(m.materials[size_t(p.material)].name,materialPart))continue;
                 if(p.morphDeltas.size()<(t+1)*p.vertexCount*6u)return true; // deltas released: assume baked (do not double-drive)
-                for(size_t v=0;v<p.vertexCount;++v){const float* d=&p.morphDeltas[(t*p.vertexCount+v)*6];if(std::fabs(d[0])+std::fabs(d[1])+std::fabs(d[2])>1e-4f)return true;}}}
+                if(nemi_fdg_follow_moves(view(p.morphDeltas),int(t*p.vertexCount),int(p.vertexCount)))return true;}}
         return false;};
     auto slots=[&](const char* morph){std::vector<std::pair<int,int>> out;
         for(size_t i=0;i<m.nodes.size();++i){const auto& n=m.nodes[i];if(n.mesh<0)continue;const auto& names=m.meshes[size_t(n.mesh)].morphTargetNames;
@@ -743,25 +453,22 @@ MetaHumanRig buildMetaHumanRig(const render::Model& m) {
 
 void applyMetaHumanRig(const MetaHumanRig& r,const render::Model& m,render::Pose& pose) {
     if(r.empty()||pose.size()!=m.nodes.size())return;
-    for(const auto& d:r.drivers) {
-        const auto delta=conj(d.bindBase)*pose[size_t(d.base)].r;
-        const auto part=d.twist?power(twistOf(delta,{1,0,0}),d.factor):power(d.factor<0?conj(delta):delta,std::fabs(d.factor));
-        pose[size_t(d.node)].r=render::qnormalize(d.bindNode*part);
-    }
+    const auto four=[](render::quat q){return ::vec4{q.x,q.y,q.z,q.w};};
+    std::vector<Follower> list;
+    list.reserve(r.drivers.size());
+    for(const auto& d:r.drivers)list.push_back({four(d.bindNode),four(d.bindBase),d.node,d.base,d.factor,d.twist});
+    const ThreadMemory memory;
+    nemi_fdg_follow_joints(render::rows(pose),items(std::span(list)));
     if(r.jaw<0&&r.eyeL<0&&r.eyeR<0)return;
-    auto weight=[&](const std::vector<std::pair<int,int>>& s){float w=0;for(const auto& [n,k]:s)w=std::max(w,pose[size_t(n)].w[k]);return w;};
-    std::vector<render::mat4> world;render::worldMatrices(m,pose,world);
-    // Rotate a joint by a WORLD-space rotation around its own pivot.
-    auto turn=[&](int node,render::quat worldTurn){
-        const int parent=m.nodes[size_t(node)].parent;
-        const auto parentRot=parent>=0?render::rotationOf(world[size_t(parent)]):render::quat{};
-        const auto own=render::rotationOf(world[size_t(node)]);
-        pose[size_t(node)].r=render::qnormalize(conj(parentRot)*worldTurn*own);};
-    if(r.jaw>=0)turn(r.jaw,render::quat::axisAngle({1,0,0},.32f*weight(r.jawOpen)));
-    auto eye=[&](int node,float yaw,float pitch){if(node<0)return;
-        turn(node,render::quat::axisAngle({0,1,0},yaw)*render::quat::axisAngle({1,0,0},pitch));};
-    eye(r.eyeL,.4f*(weight(r.lookOutL)-weight(r.lookInL)),-.35f*(weight(r.lookUpL)-weight(r.lookDownL)));
-    eye(r.eyeR,.4f*(weight(r.lookInR)-weight(r.lookOutR)),-.35f*(weight(r.lookUpR)-weight(r.lookDownR)));
+    std::vector<int> slots,parents;
+    int what=0;
+    for(const auto* said:{&r.jawOpen,&r.lookUpL,&r.lookDownL,&r.lookInL,&r.lookOutL,&r.lookUpR,&r.lookDownR,&r.lookInR,&r.lookOutR}) {
+        for(const auto& [node,slot]:*said)slots.insert(slots.end(),{what,node,slot});
+        ++what;
+    }
+    for(const auto& node:m.nodes)parents.push_back(node.parent);
+    std::vector<render::mat4> world(pose.size());
+    nemi_fdg_follow_face(render::rows(pose),render::numbers(pose),items(std::span(parents)),render::whole(m.order),items(std::span(slots)),r.jaw,r.eyeL,r.eyeR,items(std::span(world)));
 }
 
 Json MetaHumanRig::toJson() const {

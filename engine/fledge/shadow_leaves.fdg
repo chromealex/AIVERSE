@@ -1,0 +1,512 @@
+// What a STRATA model (strata_tree.fdg) throws into one page of a shadow map: only the leaves of its tree that lie there, never a coarser
+// cluster. That the leaves are the whole model, where each of them lies in a map, which ranges of indices a page draws, and which leaves
+// that are not in memory the picture would like to have (engine/render/SunShadowStrataLeaves.h, VirtualShadowLocalCasterPages.h).
+// GPU-TWIN: exempt, the answers are commands that the CPU gives to the graphics card. SIMD: exempt, a few leaves for a page
+
+use lamp_shadow
+use shadow_pages
+use strata_tree
+use sun_shadow
+
+const MOST = 4096 // leaves
+const MOST_INDICES = 3145728 // of a model that is checked
+const ASKED = 32 // pages of the picture that leaves are asked for
+const _UNSIGNED: long = 4294967295
+
+value struct ShadowLeaf {
+	first, count: int // indices, unsigned
+	low, high: vec3
+	node: int // in the tree, -1: none
+}
+
+value struct ShadowRange {
+	first, count: int // unsigned
+}
+
+value struct ShadowHit {
+	node: int
+	priority: f32
+}
+
+// The part of a map that a page shows. Level -1: a page of a lamp.
+value struct ShadowSquare {
+	low_x, low_y, high_x, high_y: f64
+}
+
+// A box of the tree of a page: `count` leaves from `first` in the order, or two more boxes.
+value struct ShadowTwig {
+	box: sun_shadow.ShadowRect
+	first, count, left, right: int
+}
+
+fn square(level, x, y: int) -> ShadowSquare {
+	if level<0 {
+		let n = f64(shadow_pages.SIDE)
+		return ShadowSquare { low_x: f64(x)/n, low_y: f64(y)/n, high_x: f64(x+1)/n, high_y: f64(y+1)/n }
+	}
+	let s = sun_shadow.span(level)
+	return ShadowSquare { low_x: f64(x)*s, low_y: f64(y)*s, high_x: f64(x+1)*s, high_y: f64(y+1)*s }
+}
+
+fn touch(r: sun_shadow.ShadowRect, s: ShadowSquare) -> bool {
+	return r.high_x>=s.low_x&&r.low_x<=s.high_x&&r.high_y>=s.low_y&&r.low_y<=s.high_y
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn good_rect(r: sun_shadow.ShadowRect) -> bool {
+	return _finite(r.low_x)&&_finite(r.low_y)&&_finite(r.high_x)&&_finite(r.high_y)&&r.low_x<=r.high_x&&r.low_y<=r.high_y
+}
+
+fn _u(x: int) -> long = long(x)&_UNSIGNED
+
+fn _low(x: long) -> int = int(x>2147483647 ? x-4294967296 : x)
+
+// Whole triangles, in the order of the indices, none of them twice.
+fn good(leaves: [ShadowLeaf]) -> bool {
+	if len(leaves)==0||len(leaves)>MOST { return false }
+	var end: long = 0
+	for l in leaves {
+		let first = _u(l.first)
+		let count = _u(l.count)
+		if count==0||count%3!=0||first<end||first+count>_UNSIGNED { return false }
+		end = first+count
+	}
+	return true
+}
+
+// ---- that the leaves are the whole model
+
+fn _less(a, b, c, x, y, z: int) -> bool = a<x||a==x&&(b<y||b==y&&c<z)
+
+// The corner from which a triangle reads the least; the way round stays.
+fn _start(a, b, c: int) -> int {
+	if _less(b, c, a, a, b, c) { return _less(c, a, b, b, c, a) ? 2 : 1 }
+	return _less(c, a, b, a, b, c) ? 2 : 0
+}
+
+fn _hash(a, b, c, mask: int) -> int {
+	var h = long(a)*73856093^long(b)*19349663^long(c)*83492791
+	h ^= h>>17
+	return int(h&long(mask))
+}
+
+// Whether both lists have the same triangles the same number of times.
+fn _same_triangles(a, b: [int]) -> bool {
+	let count = len(a)/3
+	var size = 1
+	while size<count*2 { size *= 2 }
+	let heads = array(size, -1)
+	let next = array(count, -1)
+	for t in 0..count {
+		let s = _start(a[3*t], a[3*t+1], a[3*t+2])
+		let h = _hash(a[3*t+s], a[3*t+(s+1)%3], a[3*t+(s+2)%3], size-1)
+		next[t] = heads[h]
+		heads[h] = t
+	}
+	for t in 0..count {
+		let s = _start(b[3*t], b[3*t+1], b[3*t+2])
+		let x = b[3*t+s]
+		let y = b[3*t+(s+1)%3]
+		let z = b[3*t+(s+2)%3]
+		let h = _hash(x, y, z, size-1)
+		var before = -1
+		var at = heads[h]
+		while at>=0 {
+			let r = _start(a[3*at], a[3*at+1], a[3*at+2])
+			if a[3*at+r]==x&&a[3*at+(r+1)%3]==y&&a[3*at+(r+2)%3]==z { break }
+			before = at
+			at = next[at]
+		}
+		if at<0 { return false }
+		if before<0 { heads[h] = next[at] } else { next[before] = next[at] }
+	}
+	return true
+}
+
+fn _inside(vertices: [f32], wide, vertex: int, low, high: vec3) -> bool {
+	if vertex<0||vertex>=len(vertices)/wide { return false }
+	let x = vertices[vertex*wide]
+	let y = vertices[vertex*wide+1]
+	let z = vertices[vertex*wide+2]
+	return x>=low.x&&y>=low.y&&z>=low.z&&x<=high.x&&y<=high.y&&z<=high.z
+}
+
+fn _corner(boxes: [f32], at: int) -> vec3 = vec3(boxes[at], boxes[at+1], boxes[at+2])
+
+// The leaves of a tree in the order of their indices if they are exactly the triangles of the model, else none. A vertex is `wide` numbers,
+// the place first. `nodes`, `numbers` and `boxes` as in strata_tree.fdg.
+fn build(nodes: [int], numbers: [f32], roots: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int) -> [ShadowLeaf] {
+	let none: [ShadowLeaf] = []
+	let count = len(nodes)/strata_tree.WIDTH
+	if len(model)==0||len(model)%3!=0||len(model)>MOST_INDICES||len(vertices)==0||len(indices)==0||count>8*MOST { return none }
+	if len(boxes)!=count*strata_tree.BOX||!strata_tree.valid(nodes, numbers, roots) { return none }
+	for v in model {
+		if v<0||v>=len(vertices)/wide { return none }
+	}
+	let leaves: [ShadowLeaf] = []
+	let mine: [int] = []
+	for n in 0..count {
+		let at = n*strata_tree.WIDTH
+		if nodes[at+1]!=0 { continue }
+		let first = nodes[at+2]
+		let many = nodes[at+3]
+		if nodes[at+6]&255==0||len(leaves)>=MOST||first<0||first>len(indices)||many>len(indices)-first||many>len(model)-len(mine) { return none }
+		let low = _corner(boxes, n*strata_tree.BOX)
+		let high = _corner(boxes, n*strata_tree.BOX+3)
+		if !sun_shadow.good_box(low, high) { return none }
+		for i in first..first+many {
+			if !_inside(vertices, wide, indices[i], low, high) { return none }
+			push(mine, indices[i])
+		}
+		push(leaves, ShadowLeaf { first, count: many, low, high, node: n })
+	}
+	if len(mine)!=len(model)||!_same_triangles(model, mine) { return none }
+	sort_by(leaves, l => l.first)
+	return good(leaves) ? leaves : none
+}
+
+value struct ShadowCoarse {
+	left: long // indices that may still be looked at
+	good: bool
+}
+
+// Whether the coarser clusters use only vertices of the model and lie in their boxes.
+fn coarse(nodes: [int], boxes: [f32], indices, model: [int], vertices: [f32], wide: int, budget: long) -> ShadowCoarse {
+	var left = budget
+	let known = array(len(vertices)/wide, false)
+	for v in model {
+		if v<0||v>=len(known) { return ShadowCoarse { left, good: false } }
+		known[v] = true
+	}
+	for n in 0..len(nodes)/strata_tree.WIDTH {
+		let at = n*strata_tree.WIDTH
+		if nodes[at+1]==0 { continue }
+		let first = nodes[at+2]
+		let many = nodes[at+3]
+		if many<=0||many%3!=0||long(many)>left||first<0||first>len(indices)||many>len(indices)-first { return ShadowCoarse { left, good: false } }
+		left -= long(many)
+		let low = _corner(boxes, n*strata_tree.BOX)
+		let high = _corner(boxes, n*strata_tree.BOX+3)
+		if !sun_shadow.good_box(low, high) { return ShadowCoarse { left, good: false } }
+		for i in first..first+many {
+			let v = indices[i]
+			if !_inside(vertices, wide, v, low, high)||!known[v] { return ShadowCoarse { left, good: false } }
+		}
+	}
+	return ShadowCoarse { left, good: true }
+}
+
+// ---- where the leaves lie in a map
+
+// In the map of the sun. False: one of them is not valid.
+fn sun_rects(leaves: [ShadowLeaf], world: mat4, a: sun_shadow.SunAxes, out: [sun_shadow.ShadowRect]) -> bool {
+	for i in 0..len(leaves) {
+		let l = leaves[i]
+		let b = sun_shadow.moved(l.low, l.high, world)
+		if !b.good { return false }
+		out[i] = sun_shadow.rect(a, b.low, b.high)
+		if !good_rect(out[i]) { return false }
+	}
+	return true
+}
+
+fn lamp_rects(leaves: [ShadowLeaf], world: mat4, v: lamp_shadow.LampView, out: [lamp_shadow.LampRect]) -> bool {
+	if !good(leaves) { return false }
+	for i in 0..len(leaves) {
+		let l = leaves[i]
+		let b = sun_shadow.moved(l.low, l.high, world)
+		if !b.good { return false }
+		out[i] = lamp_shadow.rect(v, b.low, b.high)
+		if out[i].how==lamp_shadow.WRONG { return false }
+	}
+	return true
+}
+
+// ---- what a page draws
+
+// One more leaf at the end of the ranges.
+fn _join(out: [ShadowRange], n: int, first: long, count: int) -> int {
+	if n>0&&_u(out[n-1].first)+_u(out[n-1].count)==first {
+		out[n-1].count = _low(_u(out[n-1].count)+_u(count))
+		return n
+	}
+	out[n] = ShadowRange { first: _low(first), count }
+	return n+1
+}
+
+// The ranges of the leaves that touch a page, -1 if a leaf is not valid.
+fn sun_ranges(leaves: [ShadowLeaf], rects: [sun_shadow.ShadowRect], s: ShadowSquare, out: [ShadowRange]) -> int {
+	if len(rects)!=len(leaves)||!good(leaves) { return -1 }
+	var n = 0
+	for i in 0..len(leaves) {
+		let l = leaves[i]
+		if !good_rect(rects[i]) { return -1 }
+		if touch(rects[i], s) { n = _join(out, n, _u(l.first), l.count) }
+	}
+	return n
+}
+
+fn lamp_ranges(leaves: [ShadowLeaf], rects: [lamp_shadow.LampRect], s: ShadowSquare, out: [ShadowRange]) -> int {
+	if len(rects)!=len(leaves)||!good(leaves) { return -1 }
+	var n = 0
+	for i in 0..len(leaves) {
+		let l = leaves[i]
+		let r = rects[i]
+		if r.how==lamp_shadow.OUTSIDE { continue }
+		if r.how!=lamp_shadow.INSIDE||!good_rect(r.rect) { return -1 }
+		if touch(r.rect, s) { n = _join(out, n, _u(l.first), l.count) }
+	}
+	return n
+}
+
+// Where the ranges lie in the memory of the graphics card now: from `base`, or where `held` says for each leaf (count 0: it is not there).
+// Returns how many, at most `most`; -1: something is missing.
+fn resolve(leaves: [ShadowLeaf], held: [ShadowRange], base: int, ranges, out: [ShadowRange], most: int) -> int {
+	var n = 0
+	for r in ranges {
+		let first = _u(r.first)
+		let count = _u(r.count)
+		let end = first+count
+		if count==0||count%3!=0||end>_UNSIGNED { return -1 }
+		if len(held)==0 {
+			n = _add(out, n, _u(base)+first, r.count, most)
+			if n<0 { return -1 }
+			continue
+		}
+		var i = _from(leaves, first)
+		var at = first
+		while at<end {
+			if i>=len(leaves)||_u(leaves[i].first)!=at||leaves[i].count==0||at+_u(leaves[i].count)>end||held[i].count!=leaves[i].count { return -1 }
+			n = _add(out, n, _u(held[i].first), held[i].count, most)
+			if n<0 { return -1 }
+			at += _u(leaves[i].count)
+			i++
+		}
+	}
+	return n
+}
+
+fn _add(out: [ShadowRange], n: int, first: long, count, most: int) -> int {
+	if _u(count)%3!=0||first+_u(count)>_UNSIGNED { return -1 }
+	let joins = n>0&&_u(out[n-1].first)+_u(out[n-1].count)==first
+	return joins||n<most ? _join(out, n, first, count) : -1
+}
+
+// The first leaf that does not start before `first`.
+fn _from(leaves: [ShadowLeaf], first: long) -> int {
+	var low = 0
+	var high = len(leaves)
+	while low<high {
+		let mid = (low+high)/2
+		if _u(leaves[mid].first)<first { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+// ---- which leaves the picture would like to have in memory
+
+// Each leaf that touches one of the first pages of a list, the first page the most. `left` is how often a leaf may still be held against a
+// page. None and left[1]==0: it was not enough, or a leaf is not valid.
+fn hits(leaves: [ShadowLeaf], rects: [sun_shadow.ShadowRect], windows: [long], pages: [sun_shadow.SunSpot], most: int, left: [long]) -> [ShadowHit] {
+	let none: [ShadowHit] = []
+	let out: [ShadowHit] = []
+	let count = min(len(pages), ASKED)
+	left[1] = 1
+	if count==0||most<=0 { return none }
+	left[1] = 0
+	let seen = array(count, false)
+	let squares = array(count, square(0, 0, 0))
+	for i in 0..count {
+		let p = pages[i]
+		if p.level<0 { continue }
+		let dx = long(p.x)-windows[2*p.level]
+		let dy = long(p.y)-windows[2*p.level+1]
+		seen[i] = dx>=0&&dy>=0&&dx<long(shadow_pages.SIDE)&&dy<long(shadow_pages.SIDE)
+		squares[i] = square(p.level, p.x, p.y)
+	}
+	for i in 0..len(leaves) {
+		let l = leaves[i]
+		if !good_rect(rects[i])||l.node==-1 { return none }
+		for j in 0..count {
+			if left[0]<=0 { return none }
+			left[0]--
+			if !seen[j]||!touch(rects[i], squares[j]) { continue }
+			push(out, ShadowHit { node: l.node, priority: f32(1.0)-f32(j)/f32(64.0) }) // under what cameras ask for, which is 2 or more
+			break
+		}
+	}
+	sort_by(out, (a, b) => a.priority>b.priority||a.priority==b.priority&&_u(a.node)<_u(b.node))
+	left[1] = 1
+	return len(out)>most ? out[0..most] : out
+}
+
+// ---- a tree over the leaves of a map, when many pages ask
+
+fn _middle(r: sun_shadow.ShadowRect, along_x: bool) -> f64 {
+	return along_x ? r.low_x*0.5+r.high_x*0.5 : r.low_y*0.5+r.high_y*0.5
+}
+
+// The half of order[first..end] that comes first along an axis goes before `mid`. keys[i]: where order[i] lies on the axis.
+fn _halve(order: [int], keys: [f64], first, end, mid: int) {
+	var low = first
+	var high = end-1
+	while low<high {
+		let p = order[(low+high)/2]
+		let key = keys[(low+high)/2]
+		var i = low
+		var j = high
+		while i<=j {
+			while keys[i]<key||keys[i]==key&&order[i]<p { i++ }
+			while keys[j]>key||keys[j]==key&&order[j]>p { j-- }
+			if i<=j {
+				let t = order[i]
+				order[i] = order[j]
+				order[j] = t
+				let k = keys[i]
+				keys[i] = keys[j]
+				keys[j] = k
+				i++
+				j--
+			}
+		}
+		if mid<=j { high = j } else if mid>=i { low = i } else { return }
+	}
+}
+
+fn _twig(rects: [sun_shadow.ShadowRect], twigs: [ShadowTwig], order: [int], keys: [f64], at, first, count: int) -> int {
+	var b = rects[order[first]]
+	for i in first+1..first+count {
+		let r = rects[order[i]]
+		b.low_x = r.low_x<b.low_x ? r.low_x : b.low_x
+		b.low_y = r.low_y<b.low_y ? r.low_y : b.low_y
+		b.high_x = r.high_x>b.high_x ? r.high_x : b.high_x
+		b.high_y = r.high_y>b.high_y ? r.high_y : b.high_y
+	}
+	if count<=4 {
+		twigs[at] = ShadowTwig { box: b, first, count, left: 0, right: 0 }
+		return at+1
+	}
+	let along_x = b.high_x-b.low_x>=b.high_y-b.low_y
+	for i in first..first+count { keys[i] = _middle(rects[order[i]], along_x) }
+	let half = count/2
+	_halve(order, keys, first, first+count, first+half)
+	let right = _twig(rects, twigs, order, keys, at+1, first, half)
+	let end = _twig(rects, twigs, order, keys, right, first+half, count-half)
+	twigs[at] = ShadowTwig { box: b, first: 0, count: 0, left: at+1, right }
+	return end
+}
+
+// Fills the tree: as many places in `order` as there are leaves, twice as many twigs. Returns the number of twigs, 0 if a leaf is not valid.
+fn grow(leaves: [ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [ShadowTwig], order: [int]) -> int {
+	if len(rects)!=len(leaves)||!good(leaves) { return 0 }
+	for i in 0..len(rects) {
+		let r = rects[i]
+		if !good_rect(r) { return 0 }
+		order[i] = i
+	}
+	return _twig(rects, twigs, order, array(len(leaves), 0.0), 0, 0, len(leaves))
+}
+
+// The same ranges as sun_ranges, -1 if more than `most` boxes would be looked at. visits[0]: how many were.
+fn tree_ranges(leaves: [ShadowLeaf], rects: [sun_shadow.ShadowRect], twigs: [ShadowTwig], order: [int], s: ShadowSquare, out: [ShadowRange], most: long, visits: [long]) -> int {
+	let stack = array(32, 0)
+	let found: [int] = []
+	var seen: long = 0
+	var pending = 1
+	while pending>0 {
+		if seen>=most {
+			visits[0] = seen
+			return -1
+		}
+		pending--
+		let t = twigs[stack[pending]]
+		seen++
+		if !touch(t.box, s) { continue }
+		if t.count==0 {
+			stack[pending] = t.left
+			stack[pending+1] = t.right
+			pending += 2
+			continue
+		}
+		for i in t.first..t.first+t.count {
+			if seen>=most {
+				visits[0] = seen
+				return -1
+			}
+			seen++
+			if touch(rects[order[i]], s) { push(found, order[i]) }
+		}
+	}
+	visits[0] = seen
+	sort(found)
+	var n = 0
+	for i in found { n = _join(out, n, _u(leaves[i].first), leaves[i].count) }
+	return n
+}
+
+fn _row() -> [ShadowLeaf] {
+	let out: [ShadowLeaf] = []
+	for i in 0..8 {
+		let x = f32(i)*10.0
+		push(out, ShadowLeaf { first: 6*i, count: 6, low: vec3(x, 0.0, 0.0), high: vec3(x+1.0, 1.0, 1.0), node: i+1 })
+	}
+	return out
+}
+
+fn _flat_rects(leaves: [ShadowLeaf]) -> [sun_shadow.ShadowRect] {
+	let out: [sun_shadow.ShadowRect] = []
+	for l in leaves { push(out, sun_shadow.ShadowRect { low_x: f64(l.low.x), low_y: 0.0, high_x: f64(l.high.x), high_y: 1.0 }) }
+	return out
+}
+
+test "the same triangles in any order and from any corner" {
+	assert _same_triangles([1, 2, 3, 4, 5, 6], [5, 6, 4, 3, 1, 2])
+	assert !_same_triangles([1, 2, 3], [1, 3, 2]) // seen from behind
+	assert !_same_triangles([1, 2, 3, 1, 2, 3, 4, 5, 6], [1, 2, 3, 4, 5, 6, 4, 5, 6])
+}
+
+test "a page draws the leaves that touch it, neighbours at once" {
+	let leaves = _row()
+	let rects = _flat_rects(leaves)
+	let out = array(8, ShadowRange { first: 0, count: 0 })
+	let s = ShadowSquare { low_x: 9.0, low_y: 0.0, high_x: 25.0, high_y: 5.0 }
+	assert sun_ranges(leaves, rects, s, out)==1
+	assert out[0].first==6
+	assert out[0].count==12
+	let twigs = array(16, ShadowTwig { box: rects[0], first: 0, count: 0, left: 0, right: 0 })
+	let order = array(8, 0)
+	assert grow(leaves, rects, twigs, order)>1
+	let visits: [long] = [0]
+	assert tree_ranges(leaves, rects, twigs, order, s, out, 100, visits)==1
+	assert out[0].first==6&&out[0].count==12
+	assert tree_ranges(leaves, rects, twigs, order, s, out, 2, visits)==-1
+}
+
+test "ranges where the graphics card has them" {
+	let leaves = _row()
+	let out = array(8, ShadowRange { first: 0, count: 0 })
+	let asked = [ShadowRange { first: 6, count: 12 }]
+	assert resolve(leaves, [], 100, asked, out, 8)==1
+	assert out[0].first==106
+	let held: [ShadowRange] = []
+	for l in leaves { push(held, ShadowRange { first: 500-l.first, count: 6 }) }
+	assert resolve(leaves, held, 100, asked, out, 8)==2
+	assert out[0].first==494&&out[1].first==488
+	held[2].count = 0
+	assert resolve(leaves, held, 100, asked, out, 8)==-1
+	assert resolve(leaves, [], 0, [ShadowRange { first: 0, count: 4 }], out, 8)==-1
+}
+
+test "the wish of the first page weighs the most" {
+	let leaves = _row()
+	let rects = _flat_rects(leaves)
+	let windows = array(16, long(0))
+	let left: [long] = [100, 0]
+	let list = hits(leaves, rects, windows, [sun_shadow.SunSpot { level: 0, x: 0, y: 0 }], 5, left)
+	assert left[1]==1
+	assert len(list)>0&&list[0].node==1&&list[0].priority==1.0
+	left[0] = 2
+	assert len(hits(leaves, rects, windows, [sun_shadow.SunSpot { level: 0, x: 0, y: 0 }], 5, left))==0
+	assert left[1]==0
+}

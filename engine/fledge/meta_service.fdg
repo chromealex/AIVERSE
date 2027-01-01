@@ -1,0 +1,349 @@
+// The server side of a game's services: one request of one player against the stored state, whole or not at all.
+// `answer` works on rows that the host hands out and takes back, so a request costs what it touches and not what all
+// players own. `Service` keeps the state in memory: for small games, tests and a server in one process.
+
+use json
+use meta_data as base
+use meta_boards as boards
+use meta_chats as chats
+use meta_contests as contests
+use meta_economy as purse
+use meta_live as live
+use meta_liveops as liveops
+use meta_people as people
+use meta_rewards as rewards
+
+// All parts of the services. A game picks some; `world` is for games with a world that runs on (docs/city-server.md).
+fn parts() -> [str] = ["economy", "social", "clans", "items", "backend", "tournaments", "progression", "loot", "albums", "research", "offline", "jobs", "quests", "events", "notifications", "referrals", "ads", "chains", "wars", "asyncPvp", "ratings", "matchmaking", "world"]
+
+fn _live_parts() -> [str] = ["loot", "albums", "research", "offline", "jobs", "quests", "events", "notifications", "referrals", "ads", "chains", "wars", "asyncPvp", "ratings", "matchmaking"]
+
+// Definitions of a part that the game has not picked are a mistake, not a silence.
+fn check_choice(all: json.Value, picked: [str]) -> !base.Refusal {
+	let x = all["extensions"]
+	let economy = all["economy"]
+	base.require(contains(picked, "economy"), "meta selection requires economy")?
+	base.require(contains(picked, "social")||base.size(all["boards"])+base.size(all["chats"])==0, "social configuration without library")?
+	base.require(contains(picked, "progression")||base.size(economy["tracks"])+base.size(economy["daily"])+base.size(economy["energy"])==0, "progression configuration without library")?
+	let needs = {"clans": "clans", "items": "items", "friends": "social", "tournaments": "tournaments", "entitlements": "backend"}
+	for k in keys(needs) { base.require(base.size(x[k])==0||contains(picked, needs[k]), k+" configuration without library")? }
+	for k in base.names(x["liveops"]) { base.require(base.size(x["liveops"][k])==0||contains(picked, k), "liveops configuration without library: "+k)? }
+}
+
+// ---------- the state as one JSON value ----------
+
+fn new_state() -> json.Value {
+	let s = base.nothing()
+	for k in ["version", "revision", "time"] { base.put(s, k, base.number(k=="version" ? 1 : 0)) }
+	for k in ["profiles", "extras", "friends", "requests", "blocks", "clans", "membership", "tournaments", "boards", "chats", "receipts", "events", "live"] { base.put(s, k, base.nothing()) }
+	return s
+}
+
+// Whether a stored state belongs to these definitions. One from before the live policies gets the empty part.
+fn check_state(all, s: json.Value) -> !base.Refusal {
+	if base.is_object(s)&&!base.has_field(s, "live") { base.put(s, "live", base.nothing()) }
+	base.only(s, keys(base.fields(new_state())))?
+	base.require(base.integer(s["version"], 1, 1)?+base.amount(s["revision"])?+base.amount(s["time"])?>0, "state version")?
+	for k in keys(base.fields(new_state())) {
+		if k!="version"&&k!="revision"&&k!="time" { base.require(base.is_object(s[k]), "state "+k)? }
+	}
+	for p in keys(base.fields(s["profiles"])) {
+		purse.check_profile(all["economy"], s["profiles"][p])?
+		base.require(base.text(s["profiles"][p], "player")==p, "profile identity")?
+	}
+}
+
+// The object that holds a section; made if `live` does not have it yet.
+fn section(s: json.Value, name: str) -> json.Value {
+	if starts_with(name, "live/") { return base.inner(base.inner(s, "live"), name[5..]) }
+	return base.inner(s, name)
+}
+
+// ---------- one request ----------
+
+fn context(d: base.Draft, all: json.Value, player: str, now: long) -> purse.Context {
+	let c = purse.context(now, player)
+	c.values = base.known_bundle(base.row(d, "profiles", player)["progress"])
+	let extra = base.row(d, "extras", player)
+	if base.has_field(extra, "created") { c.values["accountAge"] = max(0, now-base.whole(extra, "created")) }
+	let rights = extra["rights"]
+	for k in base.names(rights) {
+		let r = rights[k]
+		let tag = base.text(all["extensions"]["entitlements"][k], "tag")
+		if tag!=""&&!base.flag(r, "revoked")&&base.whole(r, "start")<=now&&(base.whole(r, "end")==0||now<base.whole(r, "end")) { c.tags[tag] = true }
+	}
+	return c
+}
+
+fn _create(all: json.Value, d: base.Draft, player: str, now: long, args: json.Value) -> base.Answer!base.Refusal {
+	base.only(args, [])?
+	if base.there(d, "profiles", player) { return base.Answer { code: base.Duplicate, detail: "", data: base.nothing() } }
+	let p = purse.new_profile(player)
+	let _ = purse.transact(all["economy"], p, "initial", {}, base.known_bundle(all["extensions"]["initial"]))?
+	base.save(d, "profiles", player, p)
+	base.put(base.open_row(d, "extras", player), "created", base.number(now))
+	return people.done()
+}
+
+fn _shop(all: json.Value, d: base.Draft, who: base.Caller, q: base.Request, now: long, operation: str) -> base.Answer!base.Refusal {
+	let a = q.arguments
+	let act = q.action
+	let economy = all["economy"]
+	let p = base.row(d, "profiles", who.player)
+	let c = context(d, all, who.player, now)
+	let data = base.nothing()
+	var out = base.Ok
+	if act=="buy"||act=="mail"||act=="reserve"||act=="daily"||act=="energy" {
+		base.only(a, ["id"])?
+		let name = base.id(a["id"])?
+		if act=="buy" { out = purse.buy(economy, p, name, c, operation)? }
+		if act=="mail" { out = purse.claim_mail(economy, p, name, now, operation)? }
+		if act=="daily" { out = purse.claim_daily(economy, p, name, now, operation)? }
+		if act=="energy" { out = purse.regenerate(economy, p, name, now)? }
+		if act=="reserve" {
+			out = purse.reserve_order(economy, p, name, c, operation)?
+			base.put(data, "order", json.Str(operation))
+		}
+	} else if act=="claim" {
+		base.only(a, ["id", "tier"])?
+		out = purse.claim(economy, p, base.id(a["id"])?, base.amount(a["tier"])?, c, operation)?
+	} else {
+		base.need(contains(["grant", "deliver", "event", "fulfill", "cancel"], act), base.Unsupported, act)?
+		base.need(who.trusted, base.Denied, "permission")?
+		if act=="grant" {
+			base.only(a, ["reward"])?
+			out = purse.transact(economy, p, operation, {}, base.bundle(a["reward"])?)?
+		} else if act=="deliver" {
+			base.only(a, ["id", "reward", "expires"])?
+			out = purse.deliver(economy, p, purse.Mail { id: base.id(a["id"])?, reward: base.bundle(a["reward"])?, expires: base.amount(a["expires"])?, metadata: base.nothing() })?
+		} else if act=="event" {
+			base.only(a, ["metric", "amount"])?
+			out = purse.record_event(economy, p, base.id(a["metric"])?, base.amount(a["amount"])?, c, operation)?
+		} else {
+			base.only(a, ["order", "token"])?
+			let order = base.text(a, "order")
+			base.require(order!=""&&len(order)<=512, "order ID")?
+			if act=="cancel" {
+				out = purse.cancel_order(p, order)?
+			} else {
+				let token = base.id(a["token"])?
+				let event = "payment:"+token
+				let owner = base.pair(who.player, order)
+				base.need(!base.there(d, "events", event)||json.str_of(base.row(d, "events", event))==owner, base.Conflict, "payment token used")?
+				out = purse.fulfill_order(economy, p, order, token)?
+				base.save(d, "events", event, json.Str(owner))
+			}
+		}
+	}
+	base.save(d, "profiles", who.player, p)
+	return base.Answer { code: out, detail: "", data }
+}
+
+fn _live(c: live.Call) -> json.Value!base.Refusal {
+	let s = c.service
+	if s=="loot" { return rewards.loot(c)? }
+	if s=="albums" { return rewards.albums(c)? }
+	if s=="research" { return rewards.research(c)? }
+	if s=="offline" { return rewards.offline(c)? }
+	if s=="jobs" { return rewards.jobs(c)? }
+	if s=="quests" { return rewards.quests(c)? }
+	if s=="events" { return rewards.events(c)? }
+	if s=="notifications" { return rewards.notifications(c)? }
+	if s=="referrals" { return rewards.referrals(c)? }
+	if s=="ads" { return rewards.ads(c)? }
+	if s=="chains" { return rewards.chains(c)? }
+	if s=="wars" { return contests.wars(c)? }
+	if s=="asyncPvp" { return contests.async_pvp(c)? }
+	if s=="ratings" { return contests.ratings(c)? }
+	return contests.matchmaking(c)?
+}
+
+fn _dispatch(all: json.Value, picked: [str], d: base.Draft, who: base.Caller, q: base.Request, now: long, draw: fn(long) -> long) -> base.Answer!base.Refusal {
+	let s = q.service
+	let a = q.arguments
+	base.require(base.is_object(a), "arguments")?
+	if s=="profile"&&q.action=="create" { return _create(all, d, who.player, now, a)? }
+	base.need(base.there(d, "profiles", who.player), base.Missing, "definition or object")?
+	let part_of = {"economy": "economy", "friends": "social", "board": "social", "chat": "social", "clan": "clans", "items": "items", "entitlement": "backend", "tournament": "tournaments", "world": "world"}
+	var part = get(part_of, s, s)
+	if s=="economy"&&contains(["daily", "energy", "claim", "event"], q.action) { part = "progression" }
+	base.need(contains(picked, part)&&(has(part_of, s)||contains(_live_parts(), s)), base.Unsupported, part=="progression" ? q.action : s)?
+	let x = all["extensions"]
+	let operation = base.pair(who.player, q.operation)
+	if !has(part_of, s) {
+		let name = base.id(a["id"])?
+		let mine = x["liveops"][s][name]
+		base.need(base.is_object(mine), base.Missing, $"liveops definition: {s}/{name}")?
+		let c = live.Call { economy: all["economy"], all: x["liveops"], rules: mine, d, who, service: s, action: q.action, id: name, operation, args: a, now, context: context(d, all, who.player, now), draw }
+		return base.answered(_live(c)?)
+	}
+	if s=="economy" { return _shop(all, d, who, q, now, operation)? }
+	let ask = people.Ask { d, economy: all["economy"], boards: all["boards"], chats: all["chats"], rules: x, who, service: s, action: q.action, args: a, now, operation }
+	if s=="friends" { return people.friends(ask)? }
+	if s=="clan" { return people.clan(ask)? }
+	if s=="items" { return people.items(ask)? }
+	if s=="entitlement" { return people.entitlement(ask)? }
+	if s=="board" { return people.board(ask)? }
+	if s=="chat" { return people.chat(ask)? }
+	if s=="world" { return people.world(ask, q.operation)? }
+	return people.tournament(ask)?
+}
+
+fn _answer(all: json.Value, picked: [str], d: base.Draft, revision, last: long, who: base.Caller, q: base.Request, now: long, draw: fn(long) -> long) -> base.Answer!base.Refusal {
+	base.require(base.is_id(who.player), "expected id (1..128 bytes)")?
+	base.require(now>=0&&now<=base.MOST, "time")?
+	if q.service=="meta"&&q.action=="view" { return base.answered(view(all, picked, d, revision, who.player, now)?) }
+	base.require(base.is_id(q.operation), "operation id")?
+	let body = json.write(json.Arr([json.Str(q.service), json.Str(q.action), base.canonical(q.arguments), json.Bool(who.trusted)]))
+	let receipt = base.pair(who.player, q.operation)
+	let old = base.row(d, "receipts", receipt)
+	if base.is_object(old) {
+		base.need(base.text(old, "body")==body, base.Conflict, "operation payload changed")?
+		return base.Answer { code: base.Duplicate, detail: "", data: old["data"] }
+	}
+	base.need(now>=last, base.Conflict, "clock rollback")?
+	base.need(revision<base.MOST, base.Limit, "revision")?
+	let out = _dispatch(all, picked, d, who, q, now, draw)?
+	base.save(d, "receipts", receipt, json.Obj({"body": json.Str(body), "data": out.data}))
+	return out
+}
+
+// Answers a request. `revision` and `last` are those of the stored state. After a good answer with rows in `d.changed`
+// the host stores them, the next revision and `now` together; after any other it forgets the draft.
+fn answer(all: json.Value, picked: [str], d: base.Draft, revision, last: long, who: base.Caller, q: base.Request, now: long, draw: fn(long) -> long) -> base.Answer {
+	if let out = _answer(all, picked, d, revision, last, who, q, now, draw) {
+		return out
+	} else e {
+		return base.refused(e)
+	}
+}
+
+// ---------- what a player sees ----------
+
+fn _view_people(all: json.Value, d: base.Draft, player: str, now: long, out: json.Value) {
+	base.put(out, "friends", base.row(d, "friends", player))
+	base.put(out, "requests", base.row(d, "requests", player))
+	let tables = base.nothing()
+	for k in base.names(all["boards"]) {
+		let list: [json.Value] = []
+		for r in boards.page(all["boards"][k], base.row(d, "boards", k), now, 0, 50, {}).entries { push(list, json.Obj({"player": json.Str(r.player), "score": base.number(r.score), "rank": base.number(long(r.rank))})) }
+		base.put(tables, k, json.Arr(list))
+	}
+	base.put(out, "boards", tables)
+	let channels = base.nothing()
+	for k in base.names(all["chats"]) {
+		let list: [json.Value] = []
+		for m in chats.history(all["chats"][k], base.row(d, "chats", k), player, now, 0, 50, (user, verb) => user==player&&verb=="read") { push(list, json.Obj({"sequence": base.number(m.sequence), "sender": json.Str(m.sender), "text": json.Str(m.text)})) }
+		base.put(channels, k, json.Arr(list))
+	}
+	base.put(out, "chats", channels)
+}
+
+fn _view_clans(d: base.Draft, player: str, now: long, out: json.Value) {
+	let mine = base.row(d, "membership", player)
+	base.put(out, "clanId", mine)
+	if base.is_text(mine) {
+		let clan = base.copy_of(base.row(d, "clans", json.str_of(mine)))
+		base.take(clan, "claimed")
+		base.put(out, "clan", clan)
+	}
+	base.put(out, "invites", base.words(filter(base.row_names(d, "clans"), k => base.whole(base.row(d, "clans", k)["invites"], player)>now)))
+}
+
+fn _view_tournaments(d: base.Draft, player: str, out: json.Value) {
+	let all = base.nothing()
+	for k in base.row_names(d, "tournaments") {
+		let t = base.row(d, "tournaments", k)
+		base.put(all, k, json.Obj({"entry": t["entrants"][player], "result": t["results"][player], "closed": json.Bool(base.flag(t, "closed"))}))
+	}
+	base.put(out, "tournaments", all)
+}
+
+// Everything that a player may know about themselves, for the screens of the game.
+fn view(all: json.Value, picked: [str], d: base.Draft, revision: long, player: str, now: long) -> json.Value!base.Refusal {
+	base.require(now>=0&&now<=base.MOST, "view time")?
+	base.require(base.there(d, "profiles", player), "unknown player")?
+	let out = base.nothing()
+	base.put(out, "revision", base.number(revision))
+	base.put(out, "player", json.Str(player))
+	let p = base.row(d, "profiles", player)
+	let shown = json.Obj(copy(base.fields(p)))
+	base.take(shown, "receipts")
+	base.take(shown, "orders")
+	base.put(out, "profile", shown)
+	base.put(out, "extras", base.row(d, "extras", player))
+	let c = context(d, all, player, now)
+	base.put(out, "offers", base.words(purse.visible_offers(all["economy"], p, c)))
+	let tags = keys(c.tags)
+	sort(tags)
+	base.put(out, "tags", base.words(tags))
+	let state = base.or_empty(base.row(d, "live/players", player))
+	base.put(out, "liveops", contains(picked, "notifications") ? rewards.notices(all["extensions"]["liveops"], state, now) : state)
+	if contains(picked, "social") { _view_people(all, d, player, now, out) }
+	if contains(picked, "clans") { _view_clans(d, player, now, out) }
+	if contains(picked, "tournaments") { _view_tournaments(d, player, out) }
+	return out
+}
+
+// ---------- a service in memory ----------
+
+struct Service {
+	all: json.Value
+	picked: [str]
+	// the state; change it only through `execute`
+	state: json.Value
+	// Called before a change counts, with the revision that it follows and the changed rows by section, Null for a row
+	// that goes: false keeps the old state. A store that several servers share compares the revision here.
+	commit: fn(long, json.Value) -> bool
+	draw: fn(long) -> long
+}
+
+fn service(all: json.Value, picked: [str], state: json.Value, commit: fn(long, json.Value) -> bool, draw: fn(long) -> long) -> Service!base.Refusal {
+	liveops.check(all)?
+	check_choice(all, picked)?
+	let s = base.is_null(state) ? new_state() : state
+	check_state(all, s)?
+	return Service { all, picked, state: s, commit, draw }
+}
+
+// A service without a store behind it. `draw` gives a number from 1 to n by chance.
+fn plain(all: json.Value, picked: [str], draw: fn(long) -> long) -> Service!base.Refusal = service(all, picked, json.Null, (revision, rows) => true, draw)
+
+// The same to read: nothing is made.
+fn _kept(s: json.Value, name: str) -> json.Value = starts_with(name, "live/") ? s["live"][name[5..]] : s[name]
+
+fn _draft(state: json.Value) -> base.Draft = base.draft((part, key) => base.copy_of(_kept(state, part)[key]), part => base.names(_kept(state, part)))
+
+// A file-backed service can project the same delta onto a candidate state
+// before accepting the commit. The live state advances only after success.
+fn apply_rows(state, rows: json.Value, revision, now: long) {
+	for part in keys(base.fields(rows)) {
+		let to = section(state, part)
+		for k in keys(base.fields(rows[part])) {
+			if base.is_null(rows[part][k]) {
+				base.take(to, k)
+			} else {
+				base.put(to, k, rows[part][k])
+			}
+		}
+	}
+	base.put(state, "revision", base.number(revision+1))
+	base.put(state, "time", base.number(now))
+}
+
+fn execute(s: Service, who: base.Caller, q: base.Request, now: long) -> base.Answer {
+	let d = _draft(s.state)
+	let revision = base.whole(s.state, "revision")
+	let out = answer(s.all, s.picked, d, revision, base.whole(s.state, "time"), who, q, now, s.draw)
+	if !base.good(out.code)||len(d.changed)==0 { return out }
+	let rows = base.nothing()
+	for place in keys(d.changed) {
+		let cut = find(place, "\n")
+		base.put(base.inner(rows, place[..cut]), place[cut+1..], d.rows[place])
+	}
+	if !s.commit(revision, rows) { return base.refused(base.Refused(base.Conflict, "storage CAS")) }
+	apply_rows(s.state, rows, revision, now)
+	return out
+}
+
+fn view_of(s: Service, player: str, now: long) -> json.Value!base.Refusal = view(s.all, s.picked, _draft(s.state), base.whole(s.state, "revision"), player, now)

@@ -7,54 +7,19 @@
 // entry) and reloads again. Nothing is written to disk: the agent records the source change separately
 // (livepatch_record_project_patch). Gameplay Lua is never accepted (only files the UI loads).
 #include "LivePatchSession.h"
+#include "engine/fledge/PatchPayloads.h"
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 
 namespace nemi::livepatch {
-inline constexpr std::size_t MaxUiText = 256u * 1024u;
 
 // "ui:<seg>[:<seg>...]" -> "ui/<seg>/<seg>". Segments: [A-Za-z0-9_-] plus dots, no "..", last one .rml/.rcss/.lua.
-inline std::optional<std::string> parseUiAddress(std::string_view s) {
-    if (!s.starts_with("ui:")) return {};
-    s.remove_prefix(3);
-    if (s.empty() || s.size() > 160) return {};
-    std::string path = "ui/";
-    std::size_t start = 0;
-    while (true) {
-        const auto colon = s.find(':', start);
-        const auto seg = s.substr(start, colon == std::string_view::npos ? std::string_view::npos : colon - start);
-        if (seg.empty() || seg.front() == '.' || seg.find("..") != std::string_view::npos) return {};
-        for (char c : seg)
-            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.'))
-                return {};
-        path.append(seg);
-        if (colon == std::string_view::npos) break;
-        path.push_back('/');
-        start = colon + 1;
-    }
-    const auto ends = [&](std::string_view ext) {
-        return path.size() > ext.size() + 3 && path.compare(path.size() - ext.size(), ext.size(), ext) == 0;
-    };
-    if (!ends(".rml") && !ends(".rcss") && !ends(".lua")) return {};
-    if (path == "ui/main.lua") return {};   // the UI entry script runs once per session; not reloadable in place
-    return path;
-}
+inline std::optional<std::string> parseUiAddress(std::string_view s) { return fledge::patchUiPath(s); }
 
 // Text only: no NUL, valid UTF-8, bounded.
-inline bool validUiText(std::span<const std::uint8_t> b) noexcept {
-    if (b.empty() || b.size() > MaxUiText) return false;
-    for (std::size_t i = 0; i < b.size();) {
-        const std::uint8_t c = b[i];
-        if (c == 0) return false;
-        std::size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
-        if (!n || i + n > b.size()) return false;
-        for (std::size_t k = 1; k < n; ++k) if ((b[i + k] >> 6) != 0x2) return false;
-        i += n;
-    }
-    return true;
-}
+inline bool validUiText(std::span<const std::uint8_t> b) { return fledge::patchUiText(b); }
 
 struct UiPatchHost {
     using Text = std::shared_ptr<const std::string>;

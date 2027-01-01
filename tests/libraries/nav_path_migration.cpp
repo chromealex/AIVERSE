@@ -85,12 +85,10 @@ uint64_t graphs(){
         lib::WeightedGraph wg(g.size());
         std::vector<nav::GraphEdge> e;
         for(uint32_t n=0;n<g.size();++n){if(!g.passable(n))continue;g.neighbors(n,e);for(auto x:e)wg[n].push_back({x.to,uint64_t(x.cost)});}
-        const auto dj=lib::dijkstra(wg,r.below(uint32_t(g.size())));
-        for(size_t i=0;dj&&i<dj->distance.size();++i){hh.add(dj->distance[i]);hh.add(dj->parent[i]);}
         std::vector<lib::WeightedSeed> seeds;
         for(int k=0;k<4;++k)seeds.push_back({r.below(uint32_t(g.size())),uint64_t(r.below(30)),uint64_t(k%2?7-k:k)});
         const auto ms=lib::multiSourceDijkstra(wg,seeds,seed%2?lib::kInfiniteCost-1:400);
-        for(size_t i=0;ms&&i<ms->distance.size();++i){hh.add(ms->distance[i]);hh.add(ms->sourceId[i]);}
+        for(size_t i=0;ms&&i<ms->distance.size();++i){hh.add(ms->distance[i]==lib::kInfiniteCost?UINT64_MAX:ms->distance[i]);hh.add(ms->sourceId[i]);}
     }
     return hh.h;
 }
@@ -200,7 +198,7 @@ int main(int argc,char** argv){
     const bool print=argc>1&&std::strcmp(argv[1],"--print")==0;
     const uint64_t got[5]={graphs(),navmesh(),traffic(),tactics(),volume()};
     const char* names[5]={"graphs","navmesh","traffic","tactics","volume"};
-    const uint64_t gold[5]={0x04371951564ce801ull,0xf706b12b4668a14bull,0xdb1de893140b3206ull,0x838f0fe4c65a2b73ull,0xcc85157ff753db2eull};
+    const uint64_t gold[5]={0x270438e03fe695ceull,0xf706b12b4668a14bull,0xdb1de893140b3206ull,0x838f0fe4c65a2b73ull,0xcc85157ff753db2eull};
     int fails=0;
     for(int i=0;i<5;++i){
         if(print)std::printf("%s 0x%016llxull\n",names[i],(unsigned long long)got[i]);

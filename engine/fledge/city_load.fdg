@@ -1,0 +1,117 @@
+// The players without a person that load a city server (apps/city), and what a run found out as text
+use places
+
+// A thumb on the stick: when it moves next, in milliseconds, its chance and what it holds now
+value struct CityThumb {
+	next: u64
+	chance: long
+	angle, mag: int
+	fire: bool
+}
+
+const _WORD: long = 4294967295
+
+fn _roll(t: [CityThumb], below: long) -> long {
+	var s: long = t[0].chance
+	s = s^(s<<13&_WORD)
+	s = s^(s>>17)
+	s = s^(s<<5&_WORD)
+	t[0].chance = s
+	return s%below
+}
+
+fn chance(seed: u64, who: int) -> long { return long((seed*2654435761+u64(who)*40503+1)&u64(_WORD)) }
+
+// It wanders: a new way every 0.5 to 2.5 seconds, stands a fifth of the time, shoots now and then. Is there something to send?
+fn wander(t: [CityThumb], now: u64) -> bool {
+	if now<t[0].next { return false }
+	t[0].next = now+u64(500+_roll(t, 2000))
+	let angle = int(_roll(t, 65536))
+	let mag = _roll(t, 5)!=0 ? 1000 : 0
+	let fire = _roll(t, 40)==0
+	if angle==t[0].angle&&mag==t[0].mag&&fire==t[0].fire { return false }
+	t[0].angle = angle
+	t[0].mag = mag
+	t[0].fire = fire
+	return true
+}
+
+// The mean of `ms`, the one that 1 in 100 is above, and the largest. `ms` gets sorted
+fn times(ms, out: [f64]) {
+	if len(ms)==0 { return }
+	sort(ms)
+	var sum = 0.0
+	for v in ms { sum += v }
+	out[0] = sum/f64(len(ms))
+	out[1] = ms[long(len(ms))*99/100]
+	out[2] = ms[len(ms)-1]
+}
+
+fn _per(a: f64, b: f64) -> f64 { return b>0.0 ? a/b : 0.0 }
+
+// A run in one process, as a line of JSON. `n`: players, radius, rate, seconds, ticks with the warm ones, rate of ticks, bytes in and out of the players,
+// snapshots that they got, snapshots and entities that the server sent, nanoseconds of sending, entities in sight and how often they were counted,
+// events of the simulation, premises told, events told, commands refused, cars, people, units.
+// `v`: milliseconds of the setup, of a step (mean, 1 in 100, largest), megabytes of memory
+fn run(replicate: str, n: [long], v: [f64]) -> str {
+	let players = f64(n[0])
+	let per_second: f64 = f64(n[5])/f64(n[4])/players
+	let sent = max(long(1), n[9]/n[0])
+	let what = $"\"players\": {n[0]}, \"replicate\": \"{replicate}\", \"radius\": {n[1]}, \"rate\": {n[2]}, \"seconds\": {n[3]}, \"setupMs\": {places.fixed(v[0], 0)}"
+	let steps = $"\"stepAvgMs\": {places.fixed(v[1], 3)}, \"stepP99Ms\": {places.fixed(v[2], 3)}, \"stepMaxMs\": {places.fixed(v[3], 3)}"
+	let share = $"\"broadcastAvgMs\": {places.fixed(f64(n[11])/1000000.0/f64(sent), 3)}, \"cpuShare\": {places.fixed(v[1]*f64(n[5])/1000.0, 3)}"
+	let bytes = $"\"downBytesPerSec\": {places.fixed(f64(n[6])*per_second, 0)}, \"upBytesPerSec\": {places.fixed(f64(n[7])*per_second, 0)}"
+	let seen = $"\"snapshotsPerSec\": {places.fixed(f64(n[8])*per_second, 1)}, \"entitiesPerSnapshot\": {places.fixed(_per(f64(n[10]), f64(n[9])), 1)}, \"inView\": {places.fixed(_per(f64(n[12]), f64(n[13])), 1)}"
+	let events = $"\"simEvents\": {n[14]}, \"premisesTold\": {n[15]}, \"events\": {n[16]}, \"rejected\": {n[17]}"
+	let world = $"\"trafficCars\": {n[18]}, \"trafficPeople\": {n[19]}, \"entities\": {n[20]}, \"rssMb\": {places.fixed(v[4], 0)}"
+	return $"{{{what}, {steps}, {share}, {bytes}, {seen}, {events}, {world}}}"
+}
+
+// The ten types with the most entries in snapshots; of two with as many the later one goes first
+fn top(names: [str], counts: [long], sent: long) -> str {
+	let used = array(len(names), false)
+	var line = "snapshot entries by type:"
+	for _place in 0..min(10, len(names)) {
+		var best = -1
+		for i in 0..len(names) {
+			if !used[i]&&(best<0||counts[i]>=counts[best]) { best = i }
+		}
+		used[best] = true
+		line += $" {names[best]} {places.fixed(100.0*f64(counts[best])/f64(max(long(1), sent)), 1)}%"
+	}
+	return line
+}
+
+// What a server tells every few seconds. `n`: seconds since the start, players now, steps that were late, bytes, entities and snapshots sent
+// since the last line, the most players. `v`: seconds since the last line, milliseconds of a step (mean, largest), megabytes of memory
+fn state(n: [long], v: [f64]) -> str {
+	let steps = $"step avg {places.fixed(v[1], 2)} ms max {places.fixed(v[2], 2)} ms late {n[2]}"
+	let down = $"down {places.fixed(f64(n[3])/v[0]/f64(max(long(1), n[6])), 0)} B/s per client, {places.fixed(_per(f64(n[4]), f64(n[5])), 1)} entities per snapshot"
+	return $"t={places.right(str(n[0]), 4)}s clients {places.right(str(n[1]), 3)} {steps} | {down} | rss {places.fixed(v[3], 0)} MB"
+}
+
+// Players over the network, as a line of JSON. `n`: how many, how many play, seconds, bytes in and out, snapshots, entities in sight and how
+// often they were counted
+fn far(n: [long]) -> str {
+	let each: f64 = 1.0/f64(n[2])/f64(max(long(1), n[1]))
+	let bytes = $"\"downBytesPerSec\": {places.fixed(f64(n[3])*each, 0)}, \"upBytesPerSec\": {places.fixed(f64(n[4])*each, 0)}"
+	return $"{{\"bots\": {n[0]}, \"ready\": {n[1]}, {bytes}, \"snapshotsPerSec\": {places.fixed(f64(n[5])*each, 1)}, \"inView\": {places.fixed(_per(f64(n[6]), f64(n[7])), 1)}}}"
+}
+
+test "a thumb" {
+	let t = [CityThumb { next: 0, chance: chance(1, 0), angle: 0, mag: 0, fire: false }]
+	assert wander(t, 0)&&t[0].next>=500&&t[0].next<2500
+	assert !wander(t, 499)
+}
+
+test "times" {
+	let out: [f64] = [0.0, 0.0, 0.0]
+	times([3.0, 1.0, 2.0], out)
+	assert out[0]==2.0&&out[1]==3.0&&out[2]==3.0
+}
+
+test "lines" {
+	assert top(["a", "b", "c"], [1, 3, 1], 5)=="snapshot entries by type: b 60.0% c 20.0% a 20.0%"
+	assert state([5, 12, 1, 1000, 30, 10, 2], [5.0, 0.5, 1.25, 80.0])=="t=   5s clients  12 step avg 0.50 ms max 1.25 ms late 1 | down 100 B/s per client, 3.0 entities per snapshot | rss 80 MB"
+	assert far([4, 2, 10, 2000, 200, 40, 9, 3])=="{\"bots\": 4, \"ready\": 2, \"downBytesPerSec\": 100, \"upBytesPerSec\": 10, \"snapshotsPerSec\": 2.0, \"inView\": 3.0}"
+}

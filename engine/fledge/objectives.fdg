@@ -1,0 +1,928 @@
+// Goals of a match (engine/mechanics/MatchObjectives.h): zones to take and to hold, a cart to push, lives and waves of respawns, ways out,
+// a bomb, gates in order, a clock with overtime, and whom one watches who is out. Who stands where, dies or passes a gate is told by the
+// owner; what comes of it goes to the score of the match (match_rounds.fdg).
+//
+// Rules and states are whole numbers that the caller lends, and a step changes the state in place. It gives its events, EVENT numbers
+// each, or [-1] if something is not sound, and then nothing changed.
+use real
+
+const MOST_TICKS: long = 10000000
+const MOST_PLAYERS = 4096
+const LATEST: long = 0xffffffff
+
+const EVENT = 4 // kind, team, whom or what it is about, a value
+const ZONE_CAPTURED = 0
+const ZONE_NEUTRALIZED = 1
+const ZONE_CONTESTED = 2
+const ZONE_HELD = 3
+const CART_CHECKPOINT = 4
+const CART_DELIVERED = 5
+const PLAYER_DIED = 6
+const PLAYER_OUT = 7
+const PLAYER_RESPAWNED = 8
+const TEAM_OUT = 9
+const LAST_TEAM = 10
+const EXTRACTED = 11
+const BOMB_PICKED_UP = 12
+const BOMB_DROPPED = 13
+const BOMB_PLANTED = 14
+const PLANT_INTERRUPTED = 15
+const BOMB_DEFUSED = 16
+const DEFUSE_INTERRUPTED = 17
+const BOMB_EXPLODED = 18
+const GATE_PASSED = 19
+const LAP_COMPLETED = 20
+const ROUTE_FINISHED = 21
+const OVERTIME_STARTED = 22
+const OVERTIME_ENDED = 23
+const TIME_EXPIRED = 24
+const WATCHES = 25
+
+fn _tell(out: [long], kind: int, team, subject, value: long) {
+	push(out, kind)
+	push(out, team)
+	push(out, subject)
+	push(out, value)
+}
+
+fn _unsound() -> [long] = [-1]
+fn _ticks(v: long) -> bool = v<=MOST_TICKS
+fn _is(v: long) -> bool = v!=0
+fn _flag(v: bool) -> long = v ? 1 : 0
+
+// Where a number is in a rising list, or -1.
+fn _find(list: [long], v: long) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle]<v { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&list[low]==v ? low : -1
+}
+
+fn _rising(list: [long]) -> bool {
+	for i in 1..len(list) { if list[i]<=list[i-1] { return false } }
+	return true
+}
+
+// ---- Zones. Rules: ticks to take it, decay in a tick, most of a team that count, 1 if the stronger team goes on while others are there
+// (else nobody does), 1 if it becomes nobody's first, ticks for which holding it scores (0: never), 1 if the owner has to be there for it.
+const Z_TICKS = 0
+const Z_DECAY = 1
+const Z_MOST = 2
+const Z_MAJORITY = 3
+const Z_NEUTRAL_FIRST = 4
+const Z_INTERVAL = 5
+const Z_PRESENT = 6
+
+// State: owner, who takes it, progress, ticks held, last tick, contested, begun.
+const Z_OWNER = 0
+const Z_TAKER = 1
+const Z_PROGRESS = 2
+const Z_HELD = 3
+const Z_LAST = 4
+const Z_CONTESTED = 5
+const Z_BEGUN = 6
+
+fn sound_zone_rules(c: [long]) -> bool =
+	c[Z_TICKS]>0&&_ticks(c[Z_TICKS])&&c[Z_DECAY]<=c[Z_TICKS]&&c[Z_MOST]>=1&&c[Z_MOST]<=64&&c[Z_MAJORITY]<=1&&_ticks(c[Z_INTERVAL])
+
+fn sound_zone(s: [long]) -> bool =
+	s[Z_OWNER]>=0&&s[Z_TAKER]>=0&&_ticks(s[Z_PROGRESS])&&_ticks(s[Z_HELD])&&(s[Z_TAKER]==0)==(s[Z_PROGRESS]==0)&&
+	(s[Z_TAKER]==0||s[Z_TAKER]!=s[Z_OWNER])&&(_is(s[Z_OWNER])||s[Z_HELD]==0)&&(_is(s[Z_BEGUN])||s[Z_CONTESTED]==0&&s[Z_LAST]==0)
+
+// `there`: a team and how many of it, for each, in rising order of the teams.
+fn step_zone(c, s: [long], zone: long, there: [long], tick: long) -> [long] {
+	if !sound_zone_rules(c)||!sound_zone(s)||s[Z_PROGRESS]>=c[Z_TICKS]||_is(c[Z_INTERVAL])&&s[Z_HELD]>=c[Z_INTERVAL]||c[Z_INTERVAL]==0&&_is(s[Z_HELD]) { return _unsound() }
+	if len(there)>400||_is(s[Z_BEGUN])&&tick<=s[Z_LAST] { return _unsound() }
+	var leader: long = 0
+	var best: long = 0
+	var second: long = 0
+	var teams: long = 0
+	for i in 0..len(there)/2 {
+		let many = there[2*i+1]
+		if there[2*i]<=0||many>100000 { return _unsound() }
+		if many==0 { continue }
+		teams += 1
+		if many>best {
+			second = best
+			best = many
+			leader = there[2*i]
+		} else if many==best {
+			second = best
+			leader = 0
+		} else {
+			second = max(second, many)
+		}
+	}
+	var team: long = 0
+	var rate: long = 0
+	if teams==1||teams>1&&_is(c[Z_MAJORITY])&&_is(leader)&&best>second {
+		team = leader
+		rate = min(teams==1 ? best : best-second, c[Z_MOST])
+	}
+	let out: [long] = []
+	if teams>1&&s[Z_CONTESTED]==0 { _tell(out, ZONE_CONTESTED, 0, zone, teams) }
+	s[Z_BEGUN] = 1
+	s[Z_LAST] = tick
+	s[Z_CONTESTED] = _flag(teams>1)
+	if team==0 {
+		if teams==0 { _fall(s, c[Z_DECAY]) }
+	} else if team==s[Z_OWNER] {
+		_fall(s, rate) // the owner takes back at its own rate
+	} else {
+		if _is(s[Z_TAKER])&&s[Z_TAKER]!=team {
+			let falls = min(rate, s[Z_PROGRESS])
+			_fall(s, falls)
+			rate -= falls
+		}
+		if rate>0 {
+			s[Z_TAKER] = team
+			s[Z_PROGRESS] += rate
+			if s[Z_PROGRESS]>=c[Z_TICKS] {
+				let before = s[Z_OWNER]
+				let falls = _is(before)&&_is(c[Z_NEUTRAL_FIRST])
+				s[Z_TAKER] = 0
+				s[Z_PROGRESS] = 0
+				s[Z_HELD] = 0
+				s[Z_OWNER] = falls ? 0 : team
+				_tell(out, falls ? ZONE_NEUTRALIZED : ZONE_CAPTURED, team, zone, before)
+			}
+		}
+	}
+	if _is(s[Z_OWNER])&&_is(c[Z_INTERVAL])&&(c[Z_PRESENT]==0||team==s[Z_OWNER]) {
+		s[Z_HELD] += 1
+		if s[Z_HELD]>=c[Z_INTERVAL] {
+			s[Z_HELD] = 0
+			_tell(out, ZONE_HELD, s[Z_OWNER], zone, c[Z_INTERVAL])
+		}
+	}
+	return out
+}
+
+fn _fall(s: [long], by: long) {
+	s[Z_PROGRESS] = max(0, s[Z_PROGRESS]-by)
+	if s[Z_PROGRESS]==0 { s[Z_TAKER] = 0 }
+}
+
+// Which of the zones is the one to hold now, or -1.
+fn hill(turn, many, start, tick: long) -> int =
+	many==0||many>64||tick<start ? -1 : turn==0 ? 0 : int((tick-start)/turn%many)
+
+// ---- A cart on a track of points (three numbers each), `ways` from point to point, `marks` checkpoints on it, `long_way` all of it.
+struct Track[T] {
+	points, ways, marks: [T]
+	long_way: T
+}
+
+fn sound_track[T: real.Real](t: Track[T]) -> bool {
+	let many = len(t.points)/3
+	if many<2||many>1024||len(t.ways)+1!=many||len(t.marks)>256 { return false }
+	let zero = real.whole(t.long_way, 0)
+	var sum = zero
+	for w in t.ways {
+		if !(zero<w) { return false }
+		sum = sum+w
+	}
+	return sum==t.long_way&&_sound_marks(t.marks, t.long_way)
+}
+
+fn _sound_marks[T: real.Real](marks: [T], long_way: T) -> bool {
+	var last = real.whole(long_way, 0)
+	for m in marks {
+		if !(last<m)||!(m<long_way) { return false }
+		last = m
+	}
+	return true
+}
+
+// The ways between the points and then the whole way; empty if the track is not sound.
+fn track[T: real.Real](points, marks: [T], like: T) -> [T] {
+	let out: [T] = []
+	let nothing: [T] = []
+	let many = len(points)/3
+	if many<2||many>1024||len(marks)>256 { return out }
+	let far = real.whole(like, 100000)
+	for v in points { if far<real.size(v) { return out } }
+	let zero = real.whole(like, 0)
+	var sum = zero
+	for i in 1..many {
+		let x = points[3*i]-points[3*i-3]
+		let y = points[3*i+1]-points[3*i-2]
+		let z = points[3*i+2]-points[3*i-1]
+		let way = real.root(x*x+y*y+z*z)
+		if !(zero<way) { return nothing }
+		push(out, way)
+		sum = sum+way
+	}
+	if !_sound_marks(marks, sum) { return nothing }
+	push(out, sum)
+	return out
+}
+
+// The place on the track; false if it is not sound.
+fn on_track[T: real.Real](t: Track[T], distance: T, out: [T]) -> bool {
+	if !sound_track(t) { return false }
+	var left = real.within(distance, real.whole(distance, 0), t.long_way)
+	for i in 0..len(t.ways) {
+		if !(t.ways[i]<left) {
+			let k = left/t.ways[i]
+			for axis in 0..3 { out[axis] = t.points[3*i+axis]+(t.points[3*i+3+axis]-t.points[3*i+axis])*k }
+			return true
+		}
+		left = left-t.ways[i]
+	}
+	for axis in 0..3 { out[axis] = t.points[len(t.points)-3+axis] }
+	return true
+}
+
+// Rules: way in a tick, share of it for each more who pushes, way back in a tick; then most who push, ticks before it rolls back, ticks
+// that a checkpoint gives, 1 if defenders stop it, 1 if it does not roll back over a checkpoint.
+const C_PUSH = 0
+const C_MORE = 1
+const C_BACK = 2
+const C_MOST = 0
+const C_DELAY = 1
+const C_BONUS = 2
+const C_BLOCKED = 3
+const C_LOCKS = 4
+
+// State: how far it is; team, checkpoints reached, last push, last tick, contested, delivered, begun.
+const C_TEAM = 0
+const C_REACHED = 1
+const C_PUSHED = 2
+const C_LAST = 3
+const C_CONTESTED = 4
+const C_DELIVERED = 5
+const C_BEGUN = 6
+
+fn _up_to[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
+
+fn sound_cart_rules[T: real.Real](n: [T], c: [long]) -> bool =
+	real.whole(n[C_PUSH], 0)<n[C_PUSH]&&_up_to(n[C_PUSH], 100)&&_up_to(n[C_MORE], 10)&&_up_to(n[C_BACK], 100)&&c[C_MOST]>=1&&c[C_MOST]<=64&&
+	_ticks(c[C_DELAY])&&_ticks(c[C_BONUS])
+
+fn sound_cart[T: real.Real](at: T, s: [long]) -> bool =
+	s[C_TEAM]>0&&_up_to(at, 1000000)&&s[C_REACHED]<=256&&
+	(_is(s[C_BEGUN]) ? s[C_PUSHED]<=s[C_LAST] : s[C_LAST]==0&&s[C_PUSHED]==0&&s[C_REACHED]==0&&s[C_DELIVERED]==0)
+
+fn step_cart[T: real.Real](n: [T], c: [long], t: Track[T], at: [T], s: [long], pushers, defenders, tick: long) -> [long] {
+	if !sound_cart_rules(n, c)||!sound_track(t)||!sound_cart(at[0], s)||t.long_way<at[0]||s[C_REACHED]>len(t.marks) { return _unsound() }
+	let reached = int(s[C_REACHED])
+	let locked = _is(c[C_LOCKS])&&reached>0
+	if locked&&at[0]<t.marks[reached-1]||pushers>100000||defenders>100000||_is(s[C_BEGUN])&&tick<=s[C_LAST] { return _unsound() }
+	if s[C_BEGUN]==0 { s[C_PUSHED] = tick }
+	s[C_BEGUN] = 1
+	s[C_LAST] = tick
+	s[C_CONTESTED] = _flag(pushers>0&&defenders>0)
+	let out: [long] = []
+	if _is(s[C_DELIVERED]) { return out }
+	let zero = real.whole(at[0], 0)
+	if pushers>0 {
+		if defenders==0||c[C_BLOCKED]==0 {
+			let more = real.times(n[C_MORE], min(pushers, c[C_MOST])-1)
+			at[0] = real.least(t.long_way, at[0]+n[C_PUSH]*(real.whole(zero, 1)+more))
+		}
+		s[C_PUSHED] = tick // a push that is stopped still holds the cart
+	} else if zero<n[C_BACK]&&tick-s[C_PUSHED]>=c[C_DELAY] {
+		at[0] = real.most(locked ? t.marks[reached-1] : zero, at[0]-n[C_BACK])
+	}
+	while s[C_REACHED]<len(t.marks)&&!(at[0]<t.marks[int(s[C_REACHED])]) {
+		s[C_REACHED] += 1
+		_tell(out, CART_CHECKPOINT, s[C_TEAM], s[C_REACHED], c[C_BONUS])
+	}
+	if !(at[0]<t.long_way) {
+		s[C_DELIVERED] = 1
+		_tell(out, CART_DELIVERED, s[C_TEAM], 0, 0)
+	}
+	return out
+}
+
+// ---- Lives. Rules: lives of each (0: no end of them), ticks until a respawn, ticks between waves (0: each on its own), 1 if a team is out
+// when all are dead at once.
+const L_LIVES = 0
+const L_DELAY = 1
+const L_WAVE = 2
+const L_WIPE = 3
+
+// State: first tick, last tick, the last team (0: not yet, -1: none), begun. Players in rising order of their number, PLAYER words each.
+const L_START = 0
+const L_LAST = 1
+const L_STANDS = 2
+const L_BEGUN = 3
+
+const PLAYER = 7
+const P_TEAM = 1
+const P_LIVES = 2
+const P_DIED = 3
+const P_RESPAWNS = 4
+const P_ALIVE = 5
+const P_OUT = 6
+
+fn sound_lives_rules(c: [long]) -> bool = c[L_LIVES]<=1000&&_ticks(c[L_DELAY])&&_ticks(c[L_WAVE])
+
+// All teams in rising order.
+fn _teams(players: [long]) -> [long] {
+	let all: [long] = []
+	var last: long = 0
+	for i in 0..len(players)/PLAYER {
+		let team = players[PLAYER*i+P_TEAM]
+		if team==last { continue }
+		last = team
+		var k = len(all)
+		while k>0&&all[k-1]>team { k -= 1 }
+		if k==0||all[k-1]!=team { insert(all, k, team) }
+	}
+	return all
+}
+
+// `gone`: the teams that are out, in rising order.
+fn _sound_players(s, players, gone: [long]) -> bool {
+	let many = len(players)/PLAYER
+	if many<2||many>MOST_PLAYERS||!_rising(gone)||s[L_STANDS]<-1 { return false }
+	if _is(s[L_BEGUN]) ? s[L_START]>s[L_LAST] : s[L_START]!=0||s[L_LAST]!=0 { return false }
+	for i in 0..many {
+		let p = PLAYER*i
+		if players[p]<=0||players[p+P_TEAM]<=0||players[p+P_LIVES]>1000||_is(players[p+P_ALIVE])&&_is(players[p+P_OUT]) { return false }
+		if players[p+P_ALIVE]==0&&players[p+P_DIED]>s[L_LAST] { return false }
+	}
+	return true
+}
+
+// Are the teams that the state names among those of the players?
+fn _sound_teams(s, teams, gone: [long]) -> bool {
+	if len(teams)<2 { return false }
+	for t in gone { if _find(teams, t)<0 { return false } }
+	return s[L_STANDS]<=0||_find(teams, s[L_STANDS])>=0
+}
+
+fn sound_lives(s, players, gone: [long]) -> bool = _sound_players(s, players, gone)&&_sound_teams(s, _teams(players), gone)
+
+fn _player(players: [long], id: long) -> int {
+	var low = 0
+	var high = len(players)/PLAYER
+	while low<high {
+		let middle = (low+high)/2
+		if players[PLAYER*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return PLAYER*low<len(players)&&players[PLAYER*low]==id ? PLAYER*low : -1
+}
+
+// The teams that are out now are in the events.
+fn step_lives(c, s, players, gone_before, deaths: [long], tick: long) -> [long] {
+	if !sound_lives_rules(c)||!_sound_players(s, players, gone_before)||_is(s[L_BEGUN])&&tick<=s[L_LAST]||len(deaths)>len(players)/PLAYER { return _unsound() }
+	let teams = _teams(players)
+	if !_sound_teams(s, teams, gone_before) { return _unsound() }
+	let died = deaths[0..len(deaths)]
+	sort(died)
+	if !_rising(died) { return _unsound() }
+	for id in died {
+		let p = _player(players, id)
+		if p<0||players[p+P_ALIVE]==0 { return _unsound() }
+	}
+	if s[L_BEGUN]==0 { s[L_START] = tick }
+	s[L_BEGUN] = 1
+	s[L_LAST] = tick
+	let start = s[L_START]
+	let out: [long] = []
+	for id in died {
+		let p = _player(players, id)
+		players[p+P_ALIVE] = 0
+		players[p+P_DIED] = tick
+		if _is(c[L_LIVES]) { players[p+P_LIVES] = players[p+P_LIVES]-1&LATEST }
+		_tell(out, PLAYER_DIED, players[p+P_TEAM], id, players[p+P_LIVES])
+		var at = tick+c[L_DELAY]
+		if _is(c[L_WAVE]) { at = start+(at-start+c[L_WAVE]-1)/c[L_WAVE]*c[L_WAVE] }
+		if _is(c[L_LIVES])&&players[p+P_LIVES]==0||at>LATEST {
+			players[p+P_OUT] = 1
+			_tell(out, PLAYER_OUT, players[p+P_TEAM], id, 0)
+		} else {
+			players[p+P_RESPAWNS] = at
+		}
+	}
+	let gone = gone_before[0..len(gone_before)]
+	let is_out = array(len(teams), false)
+	for t in 0..len(teams) { is_out[t] = _find(gone, teams[t])>=0 }
+	let left = array(len(teams), 0) // who are alive or come back
+	let alive = array(len(teams), 0)
+	var t = 0
+	for i in 0..len(players)/PLAYER {
+		let p = PLAYER*i
+		if teams[t]!=players[p+P_TEAM] { t = _find(teams, players[p+P_TEAM]) }
+		if players[p+P_ALIVE]==0&&players[p+P_OUT]==0&&players[p+P_RESPAWNS]<=tick&&!is_out[t] {
+			players[p+P_ALIVE] = 1
+			_tell(out, PLAYER_RESPAWNED, teams[t], players[p], 0)
+		}
+		if players[p+P_OUT]==0 { left[t] += 1 }
+		if _is(players[p+P_ALIVE]) { alive[t] += 1 }
+	}
+	for x in 0..len(teams) {
+		if left[x]>0&&(c[L_WIPE]==0||alive[x]>0)||is_out[x] { continue }
+		push(gone, teams[x])
+		sort(gone)
+		_tell(out, TEAM_OUT, teams[x], 0, 0)
+		for i in 0..len(players)/PLAYER {
+			let p = PLAYER*i
+			if players[p+P_TEAM]==teams[x] {
+				players[p+P_ALIVE] = 0
+				players[p+P_OUT] = 1
+			}
+		}
+	}
+	if s[L_STANDS]==0&&len(gone)+1>=len(teams) {
+		var stands: long = -1
+		for team in teams { if _find(gone, team)<0 { stands = team } }
+		s[L_STANDS] = stands
+		_tell(out, LAST_TEAM, max(0, stands), 0, 0)
+	}
+	return out
+}
+
+// ---- Ways out. Rules: ticks to hold, things to carry, ticks until it opens, 1 if others stop it, 1 if leaving starts it again.
+const E_HOLD = 0
+const E_THINGS = 1
+const E_OPENS = 2
+const E_BLOCKED = 3
+const E_RESETS = 4
+
+// State: first tick, last tick, begun. `progress`: a player and its ticks, for each; `gone`: who got out; both in rising order.
+const E_START = 0
+const E_LAST = 1
+const E_BEGUN = 2
+
+fn sound_exit_rules(c: [long]) -> bool = c[E_HOLD]>0&&_ticks(c[E_HOLD])&&c[E_THINGS]<=1000&&_ticks(c[E_OPENS])
+
+fn sound_exit(s, progress, gone: [long]) -> bool {
+	if len(progress)>2*MOST_PLAYERS||len(gone)>MOST_PLAYERS||!_rising(gone)||len(gone)>0&&gone[0]<=0 { return false }
+	if _is(s[E_BEGUN]) ? s[E_START]>s[E_LAST] : s[E_START]!=0||s[E_LAST]!=0||len(progress)>0 { return false }
+	for i in 0..len(progress)/2 {
+		if progress[2*i]<=0||progress[2*i+1]==0||!_ticks(progress[2*i+1])||_find(gone, progress[2*i])>=0 { return false }
+	}
+	return true
+}
+
+fn _progress(progress: [long], id: long) -> long {
+	var low = 0
+	var high = len(progress)/2
+	while low<high {
+		let middle = (low+high)/2
+		if progress[2*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return 2*low<len(progress)&&progress[2*low]==id ? progress[2*low+1] : 0
+}
+
+// `inside`: player, team and how many things it carries, for each. Gives first how many have progress now, then a player and its ticks for
+// each, then the events; who got out is in them.
+fn step_exit(c, s, progress, gone, inside: [long], tick: long) -> [long] {
+	let many = len(inside)/3
+	if !sound_exit_rules(c)||!sound_exit(s, progress, gone)||many>MOST_PLAYERS||_is(s[E_BEGUN])&&tick<=s[E_LAST] { return _unsound() }
+	let order = array(many, 0)
+	for i in 0..many { order[i] = 3*i }
+	sort_by(order, i => inside[i])
+	for i in 0..many {
+		let b = order[i]
+		if inside[b]<=0||inside[b+1]<=0||inside[b+2]>1000000||i>0&&inside[order[i-1]]==inside[b] { return _unsound() }
+	}
+	for i in 0..len(progress)/2 { if progress[2*i+1]>=c[E_HOLD] { return _unsound() } }
+	if s[E_BEGUN]==0 { s[E_START] = tick }
+	s[E_BEGUN] = 1
+	s[E_LAST] = tick
+	let out: [long] = [0]
+	if tick-s[E_START]<c[E_OPENS] {
+		for v in progress { push(out, v) }
+		out[0] = len(progress)/2
+		return out
+	}
+	var teams = 0
+	for i in 0..many { if inside[i*3+1]!=inside[1] { teams = 2 } }
+	let stopped = _is(c[E_BLOCKED])&&teams>1
+	let events: [long] = []
+	let out_now: [long] = []
+	for b in order {
+		if _find(gone, inside[b])>=0 { continue }
+		var ticks = _progress(progress, inside[b])
+		if inside[b+2]>=c[E_THINGS]&&!stopped {
+			ticks += 1
+			if ticks>=c[E_HOLD] {
+				push(out_now, inside[b])
+				_tell(events, EXTRACTED, inside[b+1], inside[b], inside[b+2])
+				continue
+			}
+		}
+		if ticks>0 {
+			push(out, inside[b])
+			push(out, ticks)
+		}
+	}
+	if c[E_RESETS]==0 {
+		let there = array(many, long(0))
+		for i in 0..many { there[i] = inside[order[i]] }
+		for i in 0..len(progress)/2 {
+			if _find(there, progress[2*i])<0 {
+				push(out, progress[2*i])
+				push(out, progress[2*i+1])
+			}
+		}
+	}
+	out[0] = len(out)/2
+	for v in events { push(out, v) }
+	return out
+}
+
+// ---- A bomb. Rules: ticks to plant, to defuse, to defuse with a kit, of the fuse, 1 if planting and if defusing starts again.
+const B_PLANT = 0
+const B_DEFUSE = 1
+const B_KIT = 2
+const B_FUSE = 3
+const B_PLANT_RESETS = 4
+const B_DEFUSE_RESETS = 5
+
+// State.
+const B_ATTACKERS = 0
+const B_DEFENDERS = 1
+const B_CARRIER = 2
+const B_SITE = 3
+const B_DEFUSER = 4
+const B_PHASE = 5
+const B_PLANTED = 6 // ticks
+const B_DEFUSED = 7
+const B_SINCE = 8
+const B_LAST = 9
+const B_BEGUN = 10
+
+const CARRIED = 0
+const DROPPED = 1
+const PLANTED = 2
+const EXPLODED = 3
+const DEFUSED = 4
+
+fn sound_bomb_rules(c: [long]) -> bool =
+	c[B_PLANT]>0&&_ticks(c[B_PLANT])&&c[B_DEFUSE]>0&&_ticks(c[B_DEFUSE])&&c[B_KIT]>0&&c[B_KIT]<=c[B_DEFUSE]&&c[B_FUSE]>0&&_ticks(c[B_FUSE])
+
+fn sound_bomb(s: [long]) -> bool {
+	let phase = s[B_PHASE]
+	if s[B_ATTACKERS]<=0||s[B_DEFENDERS]<=0||s[B_ATTACKERS]==s[B_DEFENDERS]||phase>DEFUSED||s[B_SITE]<0||s[B_DEFUSER]<0 { return false }
+	if !_ticks(s[B_PLANTED])||!_ticks(s[B_DEFUSED])||(phase==CARRIED)!=(s[B_CARRIER]>0)||s[B_CARRIER]<0 { return false }
+	let quiet = s[B_DEFUSER]==0&&s[B_DEFUSED]==0
+	if phase==CARRIED { return quiet&&(s[B_SITE]>0||s[B_PLANTED]==0) }
+	if phase==DROPPED { return quiet&&s[B_SITE]==0&&s[B_PLANTED]==0 }
+	return s[B_SITE]>0&&s[B_PLANTED]==0&&_is(s[B_BEGUN])&&s[B_SINCE]<=s[B_LAST]&&(phase!=EXPLODED||quiet)
+}
+
+fn _sound_hands(list: [long]) -> bool {
+	if len(list)>3*MOST_PLAYERS { return false }
+	let ids: [long] = []
+	for i in 0..len(list)/3 {
+		if list[3*i]<=0||list[3*i+1]<=0 { return false }
+		push(ids, list[3*i])
+	}
+	sort(ids)
+	return _rising(ids)
+}
+
+// The one with the smallest number of a team, or -1.
+fn _lowest(list: [long], team: long) -> int {
+	var found = -1
+	for i in 0..len(list)/3 {
+		if list[3*i+1]==team&&(found<0||list[3*i]<list[found]) { found = 3*i }
+	}
+	return found
+}
+
+// `site`: where the carrier plants or 0. `defusers`, `pickups`: player, team, 1 if it has a kit, for each.
+fn step_bomb(c, s: [long], tick, site: long, down: bool, defusers, pickups: [long]) -> [long] {
+	if !sound_bomb_rules(c)||!sound_bomb(s)||site<0||_is(s[B_BEGUN])&&tick<=s[B_LAST]||!_sound_hands(defusers)||!_sound_hands(pickups) { return _unsound() }
+	if s[B_PHASE]==PLANTED&&s[B_DEFUSED]>=c[B_DEFUSE] { return _unsound() }
+	s[B_BEGUN] = 1
+	s[B_LAST] = tick
+	let out: [long] = []
+	let attackers = s[B_ATTACKERS]
+	if s[B_PHASE]==CARRIED {
+		let stops = _is(s[B_PLANTED])&&(down||site!=s[B_SITE])
+		if stops { _tell(out, PLANT_INTERRUPTED, attackers, s[B_CARRIER], s[B_SITE]) }
+		if down {
+			_tell(out, BOMB_DROPPED, attackers, s[B_CARRIER], 0)
+			s[B_CARRIER] = 0
+			s[B_SITE] = 0
+			s[B_PLANTED] = 0
+			s[B_PHASE] = DROPPED
+		} else if site!=0 {
+			if s[B_SITE]!=site {
+				s[B_PLANTED] = 0
+				s[B_SITE] = site
+			}
+			s[B_PLANTED] += 1
+			if s[B_PLANTED]>=c[B_PLANT] {
+				s[B_PHASE] = PLANTED
+				s[B_SINCE] = tick
+				s[B_PLANTED] = 0
+				s[B_CARRIER] = 0
+				_tell(out, BOMB_PLANTED, attackers, site, tick+c[B_FUSE])
+			}
+		} else if stops&&_is(c[B_PLANT_RESETS]) {
+			s[B_PLANTED] = 0
+			s[B_SITE] = 0
+		}
+	} else if s[B_PHASE]==DROPPED {
+		let who = _lowest(pickups, attackers)
+		if who>=0 {
+			s[B_CARRIER] = pickups[who]
+			s[B_PHASE] = CARRIED
+			_tell(out, BOMB_PICKED_UP, attackers, s[B_CARRIER], 0)
+		}
+	} else if s[B_PHASE]==PLANTED {
+		if tick-s[B_SINCE]>=c[B_FUSE] {
+			// the fuse wins against one who gets ready in the same tick
+			s[B_PHASE] = EXPLODED
+			s[B_DEFUSER] = 0
+			s[B_DEFUSED] = 0
+			_tell(out, BOMB_EXPLODED, attackers, s[B_SITE], 0)
+			return out
+		}
+		// who defuses already goes on, else the one with the smallest number starts
+		let defenders = s[B_DEFENDERS]
+		var who = -1
+		if _is(s[B_DEFUSER]) {
+			for i in 0..len(defusers)/3 { if defusers[3*i]==s[B_DEFUSER]&&defusers[3*i+1]==defenders { who = 3*i } }
+			if who<0 {
+				if _is(s[B_DEFUSED]) { _tell(out, DEFUSE_INTERRUPTED, defenders, s[B_DEFUSER], s[B_SITE]) }
+				if _is(c[B_DEFUSE_RESETS]) { s[B_DEFUSED] = 0 }
+				s[B_DEFUSER] = 0
+			}
+		}
+		if who<0 { who = _lowest(defusers, defenders) }
+		if who>=0 {
+			s[B_DEFUSER] = defusers[who]
+			s[B_DEFUSED] += 1
+			if s[B_DEFUSED]>=(_is(defusers[who+2]) ? c[B_KIT] : c[B_DEFUSE]) {
+				s[B_PHASE] = DEFUSED
+				s[B_DEFUSED] = 0
+				_tell(out, BOMB_DEFUSED, defenders, s[B_DEFUSER], s[B_SITE])
+			}
+		}
+	}
+	return out
+}
+
+// ---- Gates in order. A gate stands from `g`: its middle, where it faces, its radius. Is it passed the way it faces from the place at `a`
+// to the one at `b`?
+fn passes[T: real.Real](gate: [T], g: int, from: [T], a: int, to: [T], b: int) -> bool {
+	let zero = real.whole(gate[g], 0)
+	let da = (from[a]-gate[g])*gate[g+3]+(from[a+1]-gate[g+1])*gate[g+4]+(from[a+2]-gate[g+2])*gate[g+5]
+	let db = (to[b]-gate[g])*gate[g+3]+(to[b+1]-gate[g+1])*gate[g+4]+(to[b+2]-gate[g+2])*gate[g+5]
+	if !(da<zero)||db<zero { return false }
+	let k = da/(da-db)
+	let x = from[a]+(to[b]-from[a])*k-gate[g]
+	let y = from[a+1]+(to[b+1]-from[a+1])*k-gate[g+1]
+	let z = from[a+2]+(to[b+2]-from[a+2])*k-gate[g+2]
+	return !(gate[g+6]*gate[g+6]<x*x+y*y+z*z)
+}
+
+// State: how many finished, last tick, begun. Racers in rising order of their number, RACER words each.
+const R_FINISHED = 0
+const R_LAST = 1
+const R_BEGUN = 2
+
+const RACER = 7
+const R_TEAM = 1
+const R_LAP = 2
+const R_GATE = 3
+const R_PASSED = 4
+const R_PLACE = 5
+const R_DONE = 6
+
+fn sound_route(s, racers: [long]) -> bool {
+	let many = len(racers)/RACER
+	if many==0||many>MOST_PLAYERS||s[R_FINISHED]>many { return false }
+	let places: [long] = []
+	for i in 0..many {
+		let r = RACER*i
+		if racers[r]<=0||racers[r+R_TEAM]<=0||racers[r+R_LAP]>1000||racers[r+R_GATE]>1024||racers[r+R_PASSED]>s[R_LAST] { return false }
+		if _is(racers[r+R_DONE])!=(racers[r+R_PLACE]>0) { return false }
+		if _is(racers[r+R_DONE]) { push(places, racers[r+R_PLACE]) }
+	}
+	if len(places)>1 { sort(places) }
+	for i in 0..len(places) { if places[i]!=i+1 { return false } }
+	return len(places)==s[R_FINISHED]
+}
+
+// Where a racer stands, or -1.
+fn racer(racers: [long], id: long) -> int {
+	var low = 0
+	var high = len(racers)/RACER
+	while low<high {
+		let middle = (low+high)/2
+		if racers[RACER*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return RACER*low<len(racers)&&racers[RACER*low]==id ? RACER*low : -1
+}
+
+// `passed`: a racer and a gate, for each. A gate that is not the next one does not count.
+fn step_route(gates, laps: long, s, racers, passed: [long], tick: long) -> [long] {
+	if gates<1||gates>1024||laps<1||laps>1000||!sound_route(s, racers)||len(passed)>2*65536||_is(s[R_BEGUN])&&tick<=s[R_LAST] { return _unsound() }
+	for i in 0..len(racers)/RACER {
+		let r = RACER*i
+		if racers[r+R_DONE]==0&&(racers[r+R_GATE]>=gates||racers[r+R_LAP]>=laps) { return _unsound() }
+	}
+	let order = array(len(passed)/2, 0)
+	for i in 0..len(order) {
+		order[i] = 2*i
+		if racer(racers, passed[2*i])<0||passed[2*i+1]>=gates { return _unsound() }
+	}
+	if len(order)>1 { sort_by(order, i => passed[i]) }
+	s[R_BEGUN] = 1
+	s[R_LAST] = tick
+	let out: [long] = []
+	for x in order {
+		let id = passed[x]
+		let r = racer(racers, id)
+		if _is(racers[r+R_DONE])||passed[x+1]!=racers[r+R_GATE] { continue }
+		let team = racers[r+R_TEAM]
+		racers[r+R_PASSED] = tick
+		_tell(out, GATE_PASSED, team, id, passed[x+1])
+		racers[r+R_GATE] += 1
+		if racers[r+R_GATE]<gates { continue }
+		racers[r+R_GATE] = 0
+		racers[r+R_LAP] += 1
+		_tell(out, LAP_COMPLETED, team, id, racers[r+R_LAP])
+		if racers[r+R_LAP]>=laps {
+			s[R_FINISHED] += 1
+			racers[r+R_DONE] = 1
+			racers[r+R_PLACE] = s[R_FINISHED]
+			_tell(out, ROUTE_FINISHED, team, id, s[R_FINISHED])
+		}
+	}
+	return out
+}
+
+// Who has less is before: who finished by place, then by lap and gate. The lowest 32 bits of the others are 0.
+fn rank(racers: [long], r: int) -> long =
+	_is(racers[r+R_DONE]) ? racers[r+R_PLACE] : ((500000-racers[r+R_LAP])*2048-racers[r+R_GATE])*(LATEST+1)
+
+// The racers in their order: who finished by place, then by lap, gate, who was there first, number.
+fn standings(racers: [long]) -> [long] {
+	let order = array(len(racers)/RACER, 0)
+	for i in 0..len(order) { order[i] = RACER*i }
+	sort_by(order, r => rank(racers, r)+(_is(racers[r+R_DONE]) ? 0 : racers[r+R_PASSED]))
+	let out: [long] = []
+	for r in order { push(out, racers[r]) }
+	return out
+}
+
+// ---- The clock. Rules: ticks, ticks that overtime goes on when nobody fights, most overtime (0: no end), latest end, 1 if there is one.
+const T_LIMIT = 0
+const T_GRACE = 1
+const T_MOST_OVER = 2
+const T_MOST_END = 3
+const T_OVER = 4
+
+// State.
+const T_START = 0
+const T_END = 1
+const T_LAST = 2
+const T_OVER_SINCE = 3
+const T_FOUGHT = 4
+const T_IN_OVER = 5
+const T_EXPIRED = 6
+const T_BEGUN = 7
+
+fn sound_clock_rules(c: [long]) -> bool =
+	c[T_LIMIT]>0&&_ticks(c[T_LIMIT])&&_ticks(c[T_GRACE])&&_ticks(c[T_MOST_OVER])&&c[T_MOST_END]>=c[T_LIMIT]&&c[T_MOST_END]<=MOST_TICKS*10
+
+fn sound_clock(s: [long]) -> bool {
+	let over = _is(s[T_IN_OVER])
+	if s[T_END]<s[T_START]||over&&_is(s[T_EXPIRED]) { return false }
+	if s[T_BEGUN]==0 { return true }
+	return s[T_LAST]>=s[T_START]&&(!over||s[T_OVER_SINCE]<=s[T_LAST]&&s[T_OVER_SINCE]>=s[T_END])&&s[T_FOUGHT]<=s[T_LAST]
+}
+
+fn start_clock(c, s: [long], tick: long) -> bool {
+	if !sound_clock_rules(c)||tick+c[T_LIMIT]>LATEST { return false }
+	s[T_START] = tick
+	s[T_END] = tick+c[T_LIMIT]
+	s[T_LAST] = tick
+	return true
+}
+
+fn extend(c, s: [long], ticks: long) -> bool {
+	let end = s[T_END]+ticks
+	if !sound_clock_rules(c)||!sound_clock(s)||_is(s[T_EXPIRED])||end-s[T_START]>c[T_MOST_END]||end>LATEST { return false }
+	s[T_END] = end
+	if end>s[T_LAST] { s[T_IN_OVER] = 0 }
+	return true
+}
+
+fn step_clock(c, s: [long], tick: long, fought: bool) -> [long] {
+	if !sound_clock_rules(c)||!sound_clock(s)||tick<s[T_START]||_is(s[T_BEGUN])&&tick<=s[T_LAST] { return _unsound() }
+	s[T_BEGUN] = 1
+	s[T_LAST] = tick
+	let out: [long] = []
+	if _is(s[T_EXPIRED]) { return out }
+	if fought { s[T_FOUGHT] = tick }
+	if s[T_IN_OVER]==0 {
+		if tick<s[T_END] { return out }
+		if _is(c[T_OVER])&&fought {
+			s[T_IN_OVER] = 1
+			s[T_OVER_SINCE] = tick
+			_tell(out, OVERTIME_STARTED, 0, 0, tick)
+			return out
+		}
+	} else {
+		let quiet = !fought&&tick-s[T_FOUGHT]>=c[T_GRACE]
+		if !quiet&&(c[T_MOST_OVER]==0||tick-s[T_OVER_SINCE]<c[T_MOST_OVER]) { return out }
+		s[T_IN_OVER] = 0
+		_tell(out, OVERTIME_ENDED, 0, 0, tick-s[T_OVER_SINCE])
+	}
+	s[T_EXPIRED] = 1
+	_tell(out, TIME_EXPIRED, 0, 0, tick)
+	return out
+}
+
+// ---- Whom one watches who is out. Rules: ticks on who killed it, 1 if it does that, 1 if it may watch other teams.
+const V_KILL_TICKS = 0
+const V_KILLER_FIRST = 1
+const V_ENEMIES = 2
+
+// State.
+const V_WHO = 0
+const V_TEAM = 1
+const V_TARGET = 2
+const V_KILLER = 3
+const V_MODE = 4
+const V_DIED = 5
+const V_LAST = 6
+const V_BEGUN = 7
+
+const ALIVE = 0
+const ON_KILLER = 1
+const FOLLOWS = 2
+const FREE = 3
+
+fn sound_watcher(s: [long]) -> bool =
+	s[V_WHO]>0&&s[V_TEAM]>0&&s[V_TARGET]>=0&&s[V_KILLER]>=0&&s[V_TARGET]!=s[V_WHO]&&s[V_MODE]<=FREE&&
+	(s[V_MODE]!=ALIVE||s[V_TARGET]==0&&s[V_KILLER]==0)&&(s[V_MODE]!=FREE||s[V_TARGET]==0)
+
+fn watcher_died(c, s: [long], killer, tick: long) -> bool {
+	if !_ticks(c[V_KILL_TICKS])||!sound_watcher(s)||s[V_MODE]!=ALIVE||killer<0||_is(s[V_BEGUN])&&tick<s[V_LAST] { return false }
+	s[V_KILLER] = killer==s[V_WHO] ? 0 : killer
+	s[V_DIED] = tick
+	s[V_MODE] = _is(c[V_KILLER_FIRST])&&_is(s[V_KILLER])&&_is(c[V_KILL_TICKS]) ? ON_KILLER : FOLLOWS
+	return true
+}
+
+// `others`: player, team, 1 if alive, for each. `turn`: 1 to the next, -1 to the one before: first the own team, then the others, each by
+// number, and around again.
+fn step_watcher(c, s: [long], tick: long, others: [long], turn: int) -> [long] {
+	let many = len(others)/3
+	if !_ticks(c[V_KILL_TICKS])||!sound_watcher(s)||turn<-1||turn>1||many>MOST_PLAYERS||_is(s[V_BEGUN])&&tick<=s[V_LAST]||s[V_MODE]!=ALIVE&&tick<s[V_DIED] { return _unsound() }
+	let by_id = array(many, 0)
+	for i in 0..many {
+		by_id[i] = 3*i
+		if others[3*i]<=0||others[3*i+1]<=0 { return _unsound() }
+	}
+	sort_by(by_id, x => others[x])
+	for i in 1..many { if others[by_id[i]]==others[by_id[i-1]] { return _unsound() } }
+	s[V_BEGUN] = 1
+	s[V_LAST] = tick
+	let out: [long] = []
+	if s[V_MODE]==ALIVE { return out }
+	let team = s[V_TEAM]
+	let before = s[V_TARGET]
+	let order: [int] = []
+	for x in by_id { if others[x+1]==team { push(order, x) } }
+	for x in by_id { if others[x+1]!=team { push(order, x) } }
+	if s[V_MODE]==ON_KILLER {
+		var lives = false
+		for x in order { if others[x]==s[V_KILLER] { lives = _is(others[x+2]) } }
+		if turn==0&&lives&&tick-s[V_DIED]<c[V_KILL_TICKS] { s[V_TARGET] = s[V_KILLER] } else { s[V_MODE] = FOLLOWS }
+	}
+	if s[V_MODE]!=ON_KILLER {
+		let fit: [int] = [] // places in `order`
+		var at = -1
+		for i in 0..many {
+			let x = order[i]
+			if _is(others[x+2])&&others[x]!=s[V_WHO]&&(others[x+1]==team||_is(c[V_ENEMIES])) { push(fit, i) }
+			if others[x]==s[V_TARGET] { at = i }
+		}
+		if len(fit)==0 {
+			s[V_MODE] = FREE
+			s[V_TARGET] = 0
+		} else {
+			var keeps = false
+			for i in fit { if i==at { keeps = turn==0&&s[V_MODE]==FOLLOWS } }
+			s[V_MODE] = FOLLOWS
+			if !keeps {
+				var next = turn<0 ? fit[len(fit)-1] : fit[0]
+				if turn<0 {
+					for i in fit { if i<at { next = i } }
+				} else {
+					for k in 0..len(fit) { if fit[len(fit)-1-k]>at { next = fit[len(fit)-1-k] } }
+				}
+				s[V_TARGET] = others[order[next]]
+			}
+		}
+	}
+	if s[V_TARGET]!=before { _tell(out, WATCHES, team, s[V_WHO], s[V_TARGET]) }
+	return out
+}

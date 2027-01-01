@@ -1,0 +1,90 @@
+// Which cascades of the sun's shadow does a box throw a shadow into (engine/fledge/sun_parts.fdg)?
+
+const FAR = 3.4e38
+
+struct Box {
+	low: vec4
+	high: vec4
+}
+
+struct Cascade {
+	light: vec4 // where the light goes; w: how far the cascade is along it
+	u: vec4 // across the light; w: how much a box may be off
+	v: vec4 // w: corners of the hull
+	hull: [vec4; 4] // two corners in each, against the clock
+}
+
+struct Params {
+	info: uvec4 // boxes, cascades
+}
+
+value struct Range {
+	low: float
+	high: float
+}
+
+fn along_hull(cascades: [Cascade], c, corners: u32, axis: vec2) -> Range {
+	var r = Range { low: FAR, high: -FAR }
+	for k in 0..int(corners) {
+		let two = cascades[c].hull[k>>1]
+		let s = dot(axis, select(two.xy, two.zw, (k&1)!=0))
+		r = Range { low: min(r.low, s), high: max(r.high, s) }
+	}
+	return r
+}
+
+@compute(64)
+fn casters(@builtin(global_invocation_id) id: uvec3, boxes: [Box], cascades: [Cascade], masks: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = boxes[i].low.xyz
+	let high = boxes[i].high.xyz
+	var mask = u32(0)
+	for n in 0..int(params.info.y) {
+		let c = u32(n)
+		let light = cascades[c].light
+		let u = cascades[c].u
+		let v = cascades[c].v
+		let slack = u.w
+		var points = array(8, vec2(0.0))
+		var nearest = FAR
+		for k in 0..8 {
+			let q = vec3(select(low.x, high.x, (k&1)!=0), select(low.y, high.y, (k&2)!=0), select(low.z, high.z, (k&4)!=0))
+			points[k] = vec2(dot(q, u.xyz), dot(q, v.xyz))
+			nearest = min(nearest, dot(q, light.xyz))
+		}
+		if nearest>light.w+slack { continue }
+		// Apart if an edge of the hull or of the box as the light sees it has them on two sides.
+		let corners = u32(v.w)
+		var apart = false
+		for e in 0..int(corners) {
+			let at = cascades[c].hull[e>>1]
+			let a = select(at.xy, at.zw, (e&1)!=0)
+			let next = (u32(e)+1)%corners
+			let to = cascades[c].hull[next>>1]
+			let b = select(to.xy, to.zw, (next&1)!=0)
+			let axis = vec2(b.y-a.y, a.x-b.x)
+			var box_low = FAR
+			for k in 0..8 { box_low = min(box_low, dot(axis, points[k])) }
+			if box_low>along_hull(cascades, c, corners, axis).high+slack*length(axis) {
+				apart = true
+				break
+			}
+		}
+		for a in 0..3 {
+			if apart { break }
+			let axis = vec2(v[a], -u[a])
+			let l = length(axis)
+			if l<1e-6 { continue }
+			let hull = along_hull(cascades, c, corners, axis)
+			var box = Range { low: FAR, high: -FAR }
+			for k in 0..8 {
+				let s = dot(axis, points[k])
+				box = Range { low: min(box.low, s), high: max(box.high, s) }
+			}
+			if box.low>hull.high+slack*l||hull.low>box.high+slack*l { apart = true }
+		}
+		if !apart { mask |= u32(1)<<c }
+	}
+	masks[i] = mask
+}

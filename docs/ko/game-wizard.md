@@ -5,7 +5,7 @@
 대전 중의 은근한 힌트, 생성된 레벨, 메타 게임(메뉴, 업그레이드, 상점, 일일 보상, 프로필, 설정, 결과 화면), 원하는 경우 결제와 광고,
 언어, 브랜딩, 그리고 봇을 이용한 검증까지 포함됩니다. 작성되는 것은 모두 일반 게임 데이터이므로 이후 자유롭게 편집할 수 있습니다.
 
-코드: `apps/editor/core/GameWizard*.cpp`(UI 없음), `apps/editor/core/WizardOps.cpp`(MCP), `apps/editor/EditorGameWizard.cpp`
+코드: `apps/editor/fledge/wizard_*.fdg`(UI 없음), `apps/editor/fledge/wizard_ops.fdg`(MCP), `apps/editor/core/GameWizard.cpp`
 (허브 페이지). 모든 게임에 복사되는 런타임 키트: `tools/wizard/kit/`(Lua + RmlUi, README 참고).
 
 ## 답변(`WizardSpec`, 모두 선택 사항)
@@ -39,7 +39,7 @@
   - *범용*: 군대 이동, 공격.
   해당 단계의 명령만 통과하고(`before_command`) 적은 대기합니다(단, 유닛은 방어합니다). 패널과 화살표는 뷰 스크립트가 그리며, 막히지 않도록
   단계에 필요한 자원은 보충됩니다. Knights and Merchants식 도로 경제에는 맞지 않습니다(그 경우 범용 형식).
-- **은근한 힌트**: `scripts/wizard/hints_config.lua`의 일회성 힌트(카메라, 놀고 있는 일꾼, 자원 부족, 인구 한도, 군대, 주둔, 공격받는 중).
+- **은근한 힌트**: `scripts/wizard/hints.json`의 일회성 힌트(카메라, 놀고 있는 일꾼, 자원 부족, 인구 한도, 군대, 주둔, 공격받는 중).
   이미 본 힌트는 프로필에 기록되며 설정에서 끌 수 있습니다.
 - **레벨**: `maps/wiz_level_N.json` = 기본 맵 + `generate`(템플릿 프리셋, 레벨별 seed, 기본 맵을 틀로 사용). 난이도는 곡선을 따라 0..2,
   N 레벨마다 보스. 보상, 첫 승리 보상, 별 획득 시간은 `ui/wizard.json`에 들어갑니다.

@@ -31,34 +31,6 @@ constexpr const char* kPlatform = "windows";
 constexpr const char* kPlatform = "linux";
 #endif
 
-bool isPlatformKey(const std::string& k) {
-    return k == "android" || k == "ios" || k == "web" || k == "macos" || k == "windows" || k == "linux" || k == "desktop" || k == "default";
-}
-
-// {"android": a, "ios": b, "default": c} → value for this platform ("desktop" covers windows/macos/linux).
-json::Value resolve(const json::Value& v, const std::string& platform) {
-    if (v.isObject() && !v.obj.empty()) {
-        bool allPlatform = true;
-        for (auto& [k, _] : v.obj) allPlatform = allPlatform && isPlatformKey(k);
-        if (allPlatform) {
-            if (const json::Value* p = v.find(platform)) return resolve(*p, platform);
-            bool desktop = platform == "windows" || platform == "macos" || platform == "linux";
-            if (const json::Value* d = desktop ? v.find("desktop") : nullptr) return resolve(*d, platform);
-            if (const json::Value* d = v.find("default")) return resolve(*d, platform);
-            return json::Value();
-        }
-        json::Value o = json::Value::object();
-        for (auto& [k, item] : v.obj) o.obj.emplace_back(k, resolve(item, platform));
-        return o;
-    }
-    if (v.isArray()) {
-        json::Value a = json::Value::array();
-        for (auto& item : v.arr) a.arr.push_back(resolve(item, platform));
-        return a;
-    }
-    return v;
-}
-
 // Desktop mocks (mock-store / mock-ads) exist only where they were asked for: listed in game.json
 // "plugins" or NEMI_MOCK_PLUGINS=1 in the environment. Packaged builds compile them out entirely
 // unless the game lists them (nemibuild → plugins.cmake → NEMI_MOCK_PLUGINS).
@@ -145,7 +117,7 @@ struct Bridge {
             if (method != "init" && !initSent[plugin]) {
                 needInit = true;
                 const json::Value* c = config.find(plugin);
-                initArgs = c ? json::dump(resolve(*c, kPlatform)) : "{}";
+                initArgs = c ? json::dump(*c, kPlatform) : "{}";
             }
         }
         const bool reachable = cpp || (be && be->available(plugin));
@@ -232,7 +204,7 @@ std::string gameSection(const std::string& key) {
     b.ensureConfig();
     std::lock_guard<std::mutex> l(b.m);
     const json::Value* v = b.gameJson.find(key);
-    return v ? json::dump(resolve(*v, kPlatform)) : "null";
+    return v ? json::dump(*v, kPlatform) : "null";
 }
 
 void configureGame(const std::string& gameJsonText) {
@@ -257,7 +229,7 @@ std::string configFor(const std::string& plugin) {
     b.ensureConfig();
     std::lock_guard<std::mutex> l(b.m);
     const json::Value* c = b.config.find(plugin);
-    return c ? json::dump(resolve(*c, kPlatform)) : "{}";
+    return c ? json::dump(*c, kPlatform) : "{}";
 }
 
 std::vector<std::string> configured() {
@@ -353,7 +325,7 @@ void completeCall(uint64_t callId, bool ok, const std::string& dataOrError) {
     Bridge::get().deliver(std::move(d));
 }
 std::string resolvePlatformValues(const std::string& text, const std::string& platformName) {
-    return json::dump(resolve(json::parseOr(text, json::Value()), platformName));
+    return json::dump(json::parseOr(text, json::Value()), platformName);
 }
 void broadcast(const std::string& method, const std::string& argsJson) {
     for (const std::string& p : configured())

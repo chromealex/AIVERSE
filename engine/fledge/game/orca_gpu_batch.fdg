@@ -1,0 +1,187 @@
+// How a crowd keeps clear, for all of it at once on a GPU: engine/nav/OrcaGpuBatch.h and GpuOrca.h. To the bit what crowd.keep_clear gives for the same
+// neighbours, so a caller may take either in any tick ("nav.orca" of compute_twins.fdg).
+use box_gpu
+use box_tests
+use compute_profile
+use compute_twins
+use game/gfx
+use game/num
+use game/vec
+use gpu
+use time
+
+const MOST_NEIGHBOURS = 32
+const BODY = 16 // numbers of a body: place, velocity, radius and speed, wish
+
+// One batch serves one device; its buffers grow to the largest crowd. `shutdown` before the device goes.
+struct OrcaGpuBatch {
+	owner: gfx.Device?
+	kernel: int
+	buffers: [int] // bodies, neighbours, lines, velocities
+	capacity: long
+	k: long
+}
+
+fn new_orca_gpu_batch() -> OrcaGpuBatch = OrcaGpuBatch { owner: none, kernel: 0, buffers: [0, 0, 0, 0], capacity: 0, k: 0 }
+
+// `resident`: the velocities come back some frames later (`submit`), as in the browser.
+fn supported(d: gfx.Device?, resident: bool) -> bool {
+	if let x = d { return box_gpu.supported(x.g, 4, resident) }
+	return false
+}
+
+fn _put(to: [u32], x: num.Num) {
+	let n = num.steps(x)
+	push(to, n&0xFFFFFFFF)
+	push(to, n>>32&0xFFFFFFFF)
+}
+
+fn _number(words: [u32], at: int) -> num.Num = num.from_steps(long(words[at])|long(words[at+1])<<32)
+
+fn _velocity(words: [u32], at: int) -> vec.V2 = vec.V2 { x: _number(words, at), y: _number(words, at+2) }
+
+fn pack(to: [u32], place, velocity: vec.V2, radius, speed: num.Num, wish: vec.V2) {
+	for x in [place.x, place.y, velocity.x, velocity.y, radius, speed, wish.x, wish.y] { _put(to, x) }
+}
+
+fn _drop_buffers(b: OrcaGpuBatch, g: gpu.Gpu) {
+	for i in 0..4 {
+		if b.buffers[i]!=0 { gpu.destroy_buffer(g, b.buffers[i]) }
+		b.buffers[i] = 0
+	}
+}
+
+fn shutdown(b: OrcaGpuBatch) {
+	if let d = b.owner {
+		_drop_buffers(b, d.g)
+		if b.kernel!=0 { gpu.destroy_compute(d.g, b.kernel) }
+	}
+	b.owner = none
+	b.kernel = 0
+	b.capacity = 0
+	b.k = 0
+}
+
+fn ready(b: OrcaGpuBatch, d: gfx.Device) -> bool = b.owner!=none&&gfx.same(b.owner, d)
+
+fn _own(b: OrcaGpuBatch, d: gfx.Device, resident: bool) -> bool {
+	if ready(b, d) { return true }
+	shutdown(b)
+	if !supported(d, resident) { return false }
+	b.kernel = gpu.create_kernel(d.g, d.orca, gpu.PLAIN, "SPATIUM GPU ORCA")
+	if b.kernel==0 { return false }
+	b.owner = d
+	return true
+}
+
+fn _reserve(b: OrcaGpuBatch, g: gpu.Gpu, n, k: long) -> bool {
+	if n<=b.capacity&&k<=b.k { return true }
+	let room = max(n, b.capacity+b.capacity/2)
+	let near = max(k, b.k)
+	_drop_buffers(b, g)
+	let bytes = [room*64, room*(near+1)*4, room*near*64, room*32]
+	for i in 0..4 { b.buffers[i] = gpu.create_buffer(g, gpu.STORAGE, max(bytes[i], 16), i<2 ? gpu.DYNAMIC : 0, "") }
+	b.capacity = room
+	b.k = near
+	return all(b.buffers, x => x!=0)
+}
+
+// A crowd: BODY numbers for each, and for each k+1: how many neighbours, then who, with 0x80000000 if they share the way out of it half and half.
+struct Crowd {
+	bodies: [u32]
+	neighbours: [u32]
+	k: long
+	per_ahead: num.Num // 1/seconds that they look ahead
+	per_step: num.Num // 1/seconds of a tick
+}
+
+fn _count(c: Crowd) -> long {
+	let n = long(len(c.bodies)/BODY)
+	return c.k>0&&c.k<=MOST_NEIGHBOURS&&n<=box_tests.MOST_BOXES&&len(c.bodies)%BODY==0&&len(c.neighbours)==n*(c.k+1) ? n : 0
+}
+
+// In an open frame.
+fn _record(b: OrcaGpuBatch, d: gfx.Device, p: compute_profile.Profiler?, c: Crowd, n: long, spent: [long]) -> bool {
+	let g = d.g
+	let up = 4*long(len(c.bodies))+4*long(len(c.neighbours))
+	gpu.update_words(g, b.buffers[0], c.bodies, len(c.bodies), 0)
+	gpu.update_words(g, b.buffers[1], c.neighbours, len(c.neighbours), 0)
+	let t = time.monotonic()
+	let twin = compute_twins.index("nav.orca")
+	let s = compute_profile.begin_gpu(p, d.timer, g)
+	if s.began>=0 { if let q = p { compute_profile.add_transfer(q, twin, up, n*32) } }
+	let numbers: [u32] = [n, c.k, 0, 0]
+	_put(numbers, c.per_ahead)
+	_put(numbers, c.per_step)
+	let ok = box_gpu.fit(g, b.buffers, [n*64, n*(c.k+1)*4, n*c.k*64, n*32])&&gpu.run(g, b.kernel, b.buffers, numbers, n, 1)
+	compute_profile.end_gpu(p, g, twin, s)
+	spent[0] = time.monotonic()-t
+	return ok
+}
+
+// At once, in a frame of its own: for a device that only calculates. False if it cannot, and `out` is not to be used then.
+fn run(b: OrcaGpuBatch, d: gfx.Device, p: compute_profile.Profiler?, c: Crowd, out: [vec.V2]) -> bool {
+	let n = _count(c)
+	if n==0||!_own(b, d, false)||!_reserve(b, d.g, n, c.k) { return false }
+	let t = time.monotonic()
+	let spent: [long] = [0]
+	gpu.begin_frame(d.g, 8, 8)
+	let ok = _record(b, d, p, c, n, spent)
+	gpu.end_frame(d.g)
+	if !ok||!gpu.wait_submitted(d.g)||!gpu.healthy(d.g) { return false }
+	let words: [u32] = array(int(n*8), 0)
+	if !gpu.now(d.g, b.buffers[3], words) { return false }
+	while len(out)>n { pop(out) }
+	for i in 0..int(n) {
+		let v = _velocity(words, 8*i)
+		if i<len(out) { out[i] = v } else { push(out, v) }
+	}
+	// the caller waited for all of this too
+	if let q = p { compute_profile.add_host_time(q, compute_twins.index("nav.orca"), compute_profile.GPU, time.monotonic()-t-spent[0]) }
+	return true
+}
+
+// Velocities under way.
+struct AsyncResult {
+	id: u64 // of the caller
+	ticket: long
+	count: long
+	done: bool
+	ok_: bool
+	velocities: [vec.V2]
+}
+
+// Into the frame that the host has open, outside of its passes. None if the device cannot take it now.
+fn submit(b: OrcaGpuBatch, d: gfx.Device, p: compute_profile.Profiler?, c: Crowd, id: u64) -> AsyncResult? {
+	let n = _count(c)
+	if n==0||!_own(b, d, true)||gpu.fence(d.g)==0||!_reserve(b, d.g, n, c.k) { return none }
+	if !_record(b, d, p, c, n, [0])||!gpu.healthy(d.g) { return none }
+	let ticket = gpu.read_buffer(d.g, b.buffers[3], 0, n*32)
+	if ticket==0 { return none }
+	return AsyncResult { id, ticket, count: n, done: false, ok_: false, velocities: [] }
+}
+
+// Whether they are there or have failed. In frames that follow, on the thread of the device.
+fn arrive(r: AsyncResult, d: gfx.Device) -> bool {
+	if r.done { return true }
+	let bytes = gpu.ready(d.g, r.ticket)
+	if bytes<0 { return false }
+	let words = gpu.take_words(d.g, r.ticket)
+	r.done = true
+	r.ok_ = bytes==r.count*32
+	if r.ok_ { r.velocities = map(range(0, int(r.count)), i => _velocity(words, 8*int(i))) }
+	return true
+}
+
+test "numbers in halves" {
+	let to: [u32] = []
+	for x in [num.of(-3), num.ratio(1, 2), num.of(70000)] { _put(to, x) }
+	assert to[0]==0xFFFD0000&&to[1]==0xFFFFFFFF&&to[2]==0x8000&&to[3]==0
+	assert _number(to, 0)==num.of(-3)&&_number(to, 2)==num.ratio(1, 2)&&_number(to, 4)==num.of(70000)
+	let z = num.zero()
+	let c = Crowd { bodies: [], neighbours: [0, 0], k: 1, per_ahead: z, per_step: z }
+	pack(c.bodies, vec.V2 { x: z, y: z }, vec.V2 { x: z, y: z }, z, z, vec.V2 { x: z, y: z })
+	assert _count(c)==1
+	c.k = 2
+	assert _count(c)==0
+}

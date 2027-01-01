@@ -162,13 +162,13 @@ bool GameClient::startMatchFile(MatchFile& file, bool replay, std::optional<size
 
 void GameClient::clearMatchView() {
     viewScripts_.clear();
-    scriptUiReset();
+    matchDocuments_.reset();
     canvas_.clear();
     groundCanvas_.clear();
 }
 
 void GameClient::startMatchView(const Json& rules, const Json& map, uint8_t slot) {
-    scriptUiReset();
+    matchDocuments_.reset();
     canvas_.clear();
     groundCanvas_.clear();
     if (std::getenv("NEMI_SCRIPT_LOG"))   // view scripts' log lines too ("[view]" / "[view error]")

@@ -1,0 +1,808 @@
+// Grids of light probes on the card (DDGI, LumaWeaveDdgi*Runtime.h of engine/render): the pictures of their light, what is known of each probe, moving a
+// grid along with the eye, the light at points of a picture, and which views have which grids. The numbers are in probe_grids.fdg.
+// GPU-TWIN: the kernels in probe_light.fdg of engine/compute/shaders. SIMD: exempt, a few numbers for each call of the card
+use gpu
+use gpu_draw
+use probe_grids
+
+const LIGHT = 0 // from rays into the picture of light
+const DISTANCES = 1 // the same for how far it is to the walls
+const BLEND = 2
+const MOVE = 3
+const ASK = 4
+const JOIN = 5 // two levels at the edge of the finer one
+const CHANGES = 6 // what is new for each point of the picture
+
+const LAST = 4294967295
+
+value struct ProbeBlend { // how much of the old light stays
+	keep, limit, fast, unknown: f32
+}
+
+fn usual_blend() -> ProbeBlend = ProbeBlend { keep: 0.95, limit: 0.25, fast: 0.7, unknown: 0.9 }
+
+value struct ProbeLook { // how a point asks for light
+	range, bias: f32
+	least, power: f32 // of the check for walls
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _low(x: u64) -> long = long(x%4294967296)
+
+fn _high(x: u64) -> long = long(x/4294967296)
+
+// The last frame that uses something: -1 nobody, 0 nobody knows.
+fn _mark(old, fence: long) -> long = old==0||fence==0 ? 0 : max(old, fence)
+
+fn _unused(g: gpu.Gpu, used: long) -> bool = used<0||used!=0&&gpu.done_fence(g)>=used
+
+fn _works(g: gpu.Gpu) -> bool {
+	let b = gpu.fact(g, gpu.BACKEND)
+	return gpu.can(g, gpu.COMPUTE)&&gpu.healthy(g)&&(b==gpu.METAL||b==gpu.VULKAN)
+}
+
+fn make(g: gpu.Gpu, kernel: fn(int) -> int, which: int) -> int = _works(g) ? kernel(which) : 0
+
+fn _apart(xs: [int]) -> bool {
+	for i in 0..len(xs) {
+		if xs[i]==0 { return false }
+		for j in 0..i {
+			if xs[i]==xs[j] { return false }
+		}
+	}
+	return true
+}
+
+// ---- the calls of the card
+
+// `image`: written, 0 if none.
+fn _run(g: gpu.Gpu, kernel, image: int, textures: [int], from: int, buffers: [int], numbers: [u32], n: long) -> bool {
+	if !gpu.begin_compute(g, kernel) { return false }
+	if image!=0&&!gpu.compute_image(g, 0, image) {
+		gpu.end_compute(g)
+		return false
+	}
+	for i in 0..len(textures) { gpu.compute_texture(g, from+i, textures[i]) }
+	for i in 0..len(buffers) { gpu.compute_buffer(g, i, buffers[i]) }
+	gpu.compute_words(g, numbers)
+	let ok = gpu.dispatch(g, n, 1)
+	gpu.end_compute(g)
+	return ok
+}
+
+// Where the first texture goes in a kernel that writes one.
+fn _after_image(g: gpu.Gpu) -> int = gpu.fact(g, gpu.BACKEND)==gpu.METAL ? 1 : 0
+
+fn _points(p: probe_grids.GridPicture) -> long = long(p.width)*p.height
+
+fn _picture(g: gpu.Gpu, p: probe_grids.GridPicture, budget: long, label: str) -> int {
+	if !probe_grids.good_picture(p)||p.bytes>budget||!gpu.healthy(g) { return 0 }
+	return gpu_draw.create_texture(g, gpu_draw.texture_desc(p.width, p.height, gpu_draw.RGBA16F, gpu_draw.IMAGE, label), [])
+}
+
+fn light_picture(g: gpu.Gpu, p: probe_grids.GridPicture, budget: long) -> int = _picture(g, p, budget, "DDGI irradiance atlas")
+
+fn depth_picture(g: gpu.Gpu, p: probe_grids.GridPicture, budget: long) -> int = _picture(g, p, budget, "DDGI visibility atlas")
+
+value struct ProbeRays { // `ray_room`, `found_room`: how many the buffers hold
+	rays, found: int
+	ray_room, found_room: long
+	most: long // points times rays
+}
+
+fn _gathers(p: probe_grids.GridPicture, t: probe_grids.GridTurn, r: ProbeRays, kernel, image: int) -> long {
+	let n = long(t.probes)*t.rays
+	if !probe_grids.good_picture(p)||kernel==0||image==0||r.rays==0||r.found==0||r.rays==r.found||n<=0||n>LAST/2||n>r.ray_room||n>r.found_room { return 0 }
+	if t.first<0||t.probes<0||long(t.first)+t.probes>p.probes { return 0 }
+	let points = long(t.probes)*p.stride*p.stride
+	return points>LAST||points>r.most/t.rays ? 0 : points
+}
+
+// The light that the rays of a turn found, into the fresh picture.
+fn gather_light(g: gpu.Gpu, kernel, image: int, p: probe_grids.GridPicture, t: probe_grids.GridTurn, r: ProbeRays) -> bool {
+	let n = _gathers(p, t, r, kernel, image)
+	if n==0||!gpu.healthy(g) { return false }
+	let u: [u32] = [p.side, p.stride, p.columns, p.probes, t.first, t.probes, t.rays, 0]
+	return _run(g, kernel, image, [], 0, [r.rays, r.found], u, n)
+}
+
+fn gather_depth(g: gpu.Gpu, kernel, image: int, p: probe_grids.GridPicture, t: probe_grids.GridTurn, r: ProbeRays, range, power: f32) -> bool {
+	let n = _gathers(p, t, r, kernel, image)
+	if n==0||!_finite(range)||range<=0.0||!_finite(power)||power<=0.0||power>128.0||!gpu.healthy(g) { return false }
+	let u: [u32] = [p.side, p.stride, p.columns, p.probes, t.first, t.probes, t.rays, 0, gpu.bits(range), gpu.bits(power), 0, 0]
+	return _run(g, kernel, image, [], 0, [r.rays, r.found], u, n)
+}
+
+// The old picture and the fresh one into a new one. `reset`: the old one says nothing.
+fn blend(g: gpu.Gpu, kernel, old, fresh, to: int, p: probe_grids.GridPicture, t: probe_grids.GridTurn, b: ProbeBlend, reset, depth: bool, most: long) -> bool {
+	if !probe_grids.good_picture(p)||kernel==0||!_apart([old, fresh, to])||t.first<0||t.probes<0||long(t.first)+t.probes>p.probes||!gpu.healthy(g) { return false }
+	let n = _points(p)
+	if n>most||n>LAST { return false }
+	for v in [b.keep, b.fast, b.unknown] {
+		if !(v>=0.0&&v<=1.0) { return false }
+	}
+	if !_finite(b.limit)||b.limit<0.0 { return false }
+	let u: [u32] = [
+		p.width, p.height, gpu.yes(reset), gpu.yes(depth), p.stride, p.columns, t.first, t.probes,
+		gpu.bits(b.keep), gpu.bits(b.limit), gpu.bits(b.fast), gpu.bits(b.unknown)
+	]
+	return _run(g, kernel, to, [old, fresh], _after_image(g), [], u, n)
+}
+
+fn move_picture(g: gpu.Gpu, kernel, from, to, before: int, p: probe_grids.GridPicture, room: int, most: long) -> bool {
+	if !probe_grids.good_picture(p)||kernel==0||!_apart([from, to])||before==0||room<p.probes||!gpu.healthy(g) { return false }
+	let n = _points(p)
+	if n>most||n>LAST { return false }
+	let u: [u32] = [p.width, p.height, 0, 0, p.stride, p.columns, p.probes, 0]
+	return _run(g, kernel, to, [from], _after_image(g), [before], u, n)
+}
+
+const QUESTION = 64 // bytes of a point that asks
+
+fn question_buffer(g: gpu.Gpu, n: long, questions: bool, budget: long) -> int {
+	let bytes = n*(questions ? QUESTION : 16)
+	if n<=0||bytes>budget||!gpu.healthy(g) { return 0 }
+	return gpu.create_buffer(g, gpu.STORAGE, bytes, gpu.DYNAMIC, questions ? "DDGI queries" : "DDGI sampled irradiance")
+}
+
+// The place of a grid as the kernels want it, none if it is not possible.
+fn _where(p: probe_grids.GridPlace) -> [u32]? {
+	let at = [f32(p.x), f32(p.y), f32(p.z), f32(p.spacing)]
+	if p.nx<2||p.ny<2||p.nz<2||!(at[3]>0.0) { return none }
+	let out: [u32] = array(4, 0)
+	for i in 0..4 {
+		if !_finite(at[i]) { return none }
+		out[i] = gpu.bits(at[i])
+	}
+	return out
+}
+
+value struct ProbeAsk { // `slot`: the number of the grid on the card
+	questions, answers: int
+	slot, n, room: long
+	most: long // probes that are read
+	look: ProbeLook
+}
+
+fn _good_look(l: ProbeLook) -> bool {
+	return _finite(l.range)&&_finite(l.bias)&&_finite(l.least)&&_finite(l.power)&&l.range>0.0&&l.bias>=0.0&&l.least>0.0&&l.least<=1.0&&l.power>0.0&&l.power<=128.0
+}
+
+// The light at `n` points from the eight probes around each.
+fn ask(g: gpu.Gpu, kernel, light, depth, table: int, r: ProbeRoom, a: ProbeAsk) -> bool {
+	let many = len(r.probes)
+	if kernel==0||!_apart([light, depth])||!_apart([table, a.questions, a.answers])||a.n<=0||a.n>a.room||a.n*8>a.most { return false }
+	if !probe_grids.good_picture(r.light)||!probe_grids.good_picture(r.depth)||r.light.probes!=many||r.depth.probes!=many||r.revision==0||!gpu.healthy(g) { return false }
+	if !_good_look(a.look) { return false }
+	if let at = _where(r.place) {
+		let p = r.place
+		let i = r.light
+		let v = r.depth
+		let u: [u32] = [
+			p.nx, p.ny, p.nz, a.n, i.side, i.stride, i.columns, i.probes, v.side, v.stride, v.columns, v.probes,
+			a.slot, _low(r.revision), _high(r.revision), 0, at[0], at[1], at[2], at[3],
+			gpu.bits(a.look.range), gpu.bits(a.look.bias), gpu.bits(a.look.least), gpu.bits(a.look.power)
+		]
+		return _run(g, kernel, 0, [light, depth], 0, [table, a.questions, a.answers], u, a.n)
+	}
+	return false
+}
+
+// Near the edge of the finer grid the coarser one takes over, within `fade` cells.
+fn join(g: gpu.Gpu, kernel, questions, fine, coarse, to: int, r: ProbeRoom, slot, n, room: long, fade: f32) -> bool {
+	if !_apart([questions, fine, coarse, to])||kernel==0||n<=0||n>room||r.revision==0||!_finite(fade)||fade<=0.0||!gpu.healthy(g) { return false }
+	if let at = _where(r.place) {
+		let p = r.place
+		let u: [u32] = [at[0], at[1], at[2], at[3], gpu.bits(fade), 0, 0, 0, p.nx, p.ny, p.nz, n, slot, _low(r.revision), _high(r.revision), 0]
+		return _run(g, kernel, 0, [], 0, [questions, fine, coarse, to], u, n)
+	}
+	return false
+}
+
+// What the light of the probes changes in the picture, next to the light `base` that is in it already.
+fn changes(g: gpu.Gpu, kernel, light, material, weight, base, to: int, w, h, room: long) -> bool {
+	let n = w*h
+	if kernel==0||to==0||n<=0||n>room||n>LAST||!gpu.healthy(g)||!_apart([light, material, weight, base]) { return false }
+	return _run(g, kernel, to, [], 0, [light, material, weight, base], [w, h, 0, 0], n)
+}
+
+// ---- one grid
+
+struct ProbeRoom {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	place: probe_grids.GridPlace
+	light, depth: probe_grids.GridPicture
+	probes: [probe_grids.GridProbe]
+	sent: [u32] // the probes as they are on the card
+	revision, moved: u64 // of the world, and of the places of the probes
+	pictures: [int] // light, light of the frame after, fresh light, the same of the depth; 0 none
+	mix, turn: int
+	pictures_on, good: bool // `good`: the picture of now is of this world and these lamps
+	of_world, of_lamps: u64
+	drawn: long // see _mark
+	table, before: int
+	table_on, table_good: bool
+	sent_world, sent_moved: u64
+	table_used: long
+	on: bool
+}
+
+fn _no_place() -> probe_grids.GridPlace = probe_grids.GridPlace { grid: 0, volume: 0, x: 0.0, y: 0.0, z: 0.0, spacing: 0.0, nx: 0, ny: 0, nz: 0, cascade: 0 }
+
+fn room(g: gpu.Gpu, kernel: fn(int) -> int) -> ProbeRoom {
+	return ProbeRoom {
+		g, kernel, place: _no_place(), light: probe_grids.no_picture(), depth: probe_grids.no_picture(), probes: [], sent: [], revision: 0, moved: 0, pictures: array(6, 0), mix: 0, turn: 0
+		pictures_on: false, good: false, of_world: 0, of_lamps: 0, drawn: -1, table: 0, before: 0, table_on: false, table_good: false, sent_world: 0, sent_moved: 0, table_used: -1, on: false
+	}
+}
+
+const _KNOWN = 36 // bytes on the card for a probe: itself and where it was
+
+fn start(r: ProbeRoom, l: probe_grids.GridLevel, memory, budget: long) -> bool {
+	let g = r.g
+	if r.on||!probe_grids.good_picture(l.light)||!probe_grids.good_picture(l.depth) { return false }
+	let n = l.light.probes
+	if n!=l.depth.probes||n>budget/_KNOWN { return false }
+	let left = budget-long(n)*_KNOWN
+	if l.light.bytes>left/3||l.depth.bytes>left/3-l.light.bytes||probe_grids.good_place(l.place)!=n||n>memory/probe_grids.PROBE { return false }
+	r.place = l.place
+	r.probes = array(n, probe_grids.no_probe())
+	r.revision = 0
+	r.moved = 0
+	if !gpu.healthy(g) { return false }
+	r.table = gpu.create_buffer(g, gpu.STORAGE, long(n)*probe_grids.PROBE, gpu.DYNAMIC, "DDGI probe metadata")
+	if r.table==0 { return false }
+	r.sent = array(n*_WORDS, 0)
+	r.table_on = true
+	r.light = l.light
+	r.depth = l.depth
+	r.pictures_on = true
+	r.mix = make(g, r.kernel, BLEND)
+	var ok = r.mix!=0
+	for i in 0..3 {
+		if ok {
+			r.pictures[i] = light_picture(g, l.light, l.light.bytes)
+			r.pictures[3+i] = depth_picture(g, l.depth, l.depth.bytes)
+			ok = r.pictures[i]!=0&&r.pictures[3+i]!=0
+		}
+	}
+	if !ok {
+		_drop_pictures(r)
+		_drop_table(r)
+		return false
+	}
+	r.on = true
+	return true
+}
+
+fn _drop_pictures(r: ProbeRoom) {
+	if !r.pictures_on { return }
+	for i in 0..3 {
+		for k in [i, 3+i] {
+			if r.pictures[k]!=0 { gpu_draw.destroy_texture(r.g, r.pictures[k]) }
+			r.pictures[k] = 0
+		}
+	}
+	if r.mix!=0 { gpu.destroy_compute(r.g, r.mix) }
+	r.mix = 0
+	r.pictures_on = false
+	r.good = false
+	r.turn = 0
+	r.of_world = 0
+	r.of_lamps = 0
+	r.drawn = -1
+}
+
+fn _drop_table(r: ProbeRoom) {
+	if !r.table_on { return }
+	if r.before!=0 { gpu.destroy_buffer(r.g, r.before) }
+	r.before = 0
+	gpu.destroy_buffer(r.g, r.table)
+	r.table = 0
+	r.sent = []
+	r.table_on = false
+	r.table_good = false
+	r.table_used = -1
+}
+
+// The card has done all that it was given.
+fn drop(r: ProbeRoom) {
+	_drop_pictures(r)
+	_drop_table(r)
+	r.on = false
+}
+
+// False while the card still reads some of it: ask again. The grid must not be used from then on.
+fn stop(r: ProbeRoom) -> bool {
+	if !r.on { return true }
+	if r.pictures_on&&!_unused(r.g, r.drawn) { return false }
+	_drop_pictures(r)
+	if r.table_on&&!_unused(r.g, r.table_used) { return false }
+	_drop_table(r)
+	r.on = false
+	return true
+}
+
+fn _draws(r: ProbeRoom) { r.drawn = _mark(r.drawn, gpu.fence(r.g)) }
+
+fn _reads(r: ProbeRoom) { r.table_used = _mark(r.table_used, gpu.fence(r.g)) }
+
+// The pictures into which the rays of a turn go.
+fn fresh_light(r: ProbeRoom) -> int {
+	if !r.pictures_on { return 0 }
+	_draws(r)
+	return r.pictures[2]
+}
+
+fn fresh_depth(r: ProbeRoom) -> int {
+	if !r.pictures_on { return 0 }
+	_draws(r)
+	return r.pictures[5]
+}
+
+fn _stale(r: ProbeRoom, world, lamps: u64) -> bool = !r.good||world!=r.of_world||lamps!=r.of_lamps
+
+fn invalidate(r: ProbeRoom) { r.good = false }
+
+fn _publish(r: ProbeRoom, world, lamps: u64, ok: bool) -> bool {
+	if world==0||lamps==0||!ok {
+		r.good = false
+		return false
+	}
+	r.of_world = world
+	r.of_lamps = lamps
+	r.turn = 1-r.turn
+	r.good = true
+	return true
+}
+
+// After both fresh pictures got the light of this turn.
+fn publish(r: ProbeRoom, t: probe_grids.GridTurn, b: ProbeBlend, lamps: u64, most: long) -> bool {
+	let world = r.revision
+	if !r.on||!r.pictures_on||world==0||lamps==0||t.probes<=0||t.first<0||long(t.first)+t.probes>r.light.probes { return false }
+	let a = _points(r.light)
+	let d = _points(r.depth)
+	if a>most||d>most-a { return false }
+	_draws(r)
+	let reset = _stale(r, world, lamps)
+	let now = r.turn
+	let next = 1-now
+	let x = r.pictures
+	let ok = blend(r.g, r.mix, x[now], x[2], x[next], r.light, t, b, reset, false, a)&&blend(r.g, r.mix, x[3+now], x[5], x[3+next], r.depth, t, b, reset, true, d)
+	return _publish(r, world, lamps, ok)
+}
+
+fn _move_pictures(r: ProbeRoom, kernel: int, world, lamps: u64, most: long) -> bool {
+	if !r.pictures_on||_stale(r, world, lamps)||len(r.probes)<r.light.probes { return false }
+	let a = _points(r.light)
+	let d = _points(r.depth)
+	if a>most||d>most-a { return false }
+	_draws(r)
+	let now = r.turn
+	let next = 1-now
+	let x = r.pictures
+	let many = len(r.probes)
+	let ok = move_picture(r.g, kernel, x[now], x[next], r.before, r.light, many, a)&&move_picture(r.g, kernel, x[3+now], x[3+next], r.before, r.depth, many, d)
+	return _publish(r, world, lamps, ok)
+}
+
+fn set_world(r: ProbeRoom, revision: u64) -> bool {
+	if revision==0||revision<r.revision { return false }
+	if revision!=r.revision { probe_grids.forget(r.probes) }
+	r.revision = revision
+	return true
+}
+
+// Puts a probe out of a wall.
+fn put_off(r: ProbeRoom, i: int, x, y, z: f64) -> bool {
+	if i<0||i>=len(r.probes) { return false }
+	let done = probe_grids.put_off(r.probes, i, r.place.spacing, x, y, z)
+	if done==2 { r.moved += 1 }
+	return done!=0
+}
+
+const _WORDS = 8 // of a probe
+
+extern fn _inside(a: [u32], bytes: long) -> ptr = "fdg_c_offset"
+
+fn _put(p: probe_grids.GridProbe, u: [u32], at: int) {
+	u[at] = gpu.bits(p.x)
+	u[at+1] = gpu.bits(p.y)
+	u[at+2] = gpu.bits(p.z)
+	u[at+3] = gpu.bits(p.trust)
+	u[at+4] = p.state
+	u[at+5] = p.last
+	u[at+6] = p.revision_low
+	u[at+7] = p.revision_high
+}
+
+fn _as_words(probes: [probe_grids.GridProbe]) -> [u32] {
+	let u: [u32] = array(len(probes)*_WORDS, 0)
+	for i in 0..len(probes) { _put(probes[i], u, i*_WORDS) }
+	return u
+}
+
+fn _send(r: ProbeRoom, now: [u32], first, end: int) -> bool {
+	let at = long(first)*probe_grids.PROBE
+	return gpu.update_storage_at(r.g, r.table, _inside(now, at), long(end-first)*probe_grids.PROBE, at)
+}
+
+fn _same_probe(a, b: [u32], i: int) -> bool {
+	for k in i*_WORDS..i*_WORDS+_WORDS {
+		if a[k]!=b[k] { return false }
+	}
+	return true
+}
+
+// Tells the card about the probes. False: not in this frame, and the grid cannot be asked.
+fn sync(r: ProbeRoom, revision: u64, most: long) -> bool {
+	if !r.on||!set_world(r, revision)||!r.table_on||!gpu.healthy(r.g) { return false }
+	if !r.table_good||r.sent_world!=r.revision||r.sent_moved!=r.moved { r.good = false }
+	if !_unused(r.g, r.table_used) { return false }
+	let n = len(r.probes)
+	let now = _as_words(r.probes)
+	var first = 0
+	var end = n
+	if r.table_good {
+		while first<n&&_same_probe(now, r.sent, first) { first += 1 }
+		while end>first&&_same_probe(now, r.sent, end-1) { end -= 1 }
+	}
+	if first<end {
+		if long(end-first)*probe_grids.PROBE>most { return false }
+		_reads(r)
+		if !_send(r, now, first, end) {
+			r.table_good = false
+			return false
+		}
+		r.sent = now
+	}
+	r.sent_world = r.revision
+	r.sent_moved = r.moved
+	r.table_good = true
+	return true
+}
+
+fn _table_now(r: ProbeRoom) -> bool = r.table_on&&r.table_good&&r.sent_world==r.revision&&r.sent_moved==r.moved
+
+// The probes on the card for a kernel of this frame, 0 if they are not those of now.
+fn table(r: ProbeRoom) -> int {
+	if !r.on||!_table_now(r) { return 0 }
+	_reads(r)
+	return r.table
+}
+
+// The grid goes to `next`, whole cells away: probes that were there keep their light.
+fn move(r: ProbeRoom, next: probe_grids.GridPlace, kernel: int, lamps: u64, bytes, points: long) -> bool {
+	let g = r.g
+	if !r.on||!_table_now(r)||!_unused(g, r.table_used) { return false }
+	let n = len(r.probes)
+	if n>bytes/4 { return false }
+	let before = array(n, 0)
+	let m = probe_grids.shift(r.place, next, before)
+	if !m.good { return false }
+	if m.x==0&&m.y==0&&m.z==0 { return true }
+	if long(n)*_KNOWN>bytes||!probe_grids.moves_to(r.place, next) { return false }
+	let out = array(n, probe_grids.no_probe())
+	if !probe_grids.carry(r.probes, before, out) { return false }
+	if r.before==0 {
+		r.before = gpu.create_buffer(g, gpu.STORAGE, long(n)*4, gpu.DYNAMIC, "DDGI scroll remap")
+		if r.before==0 { return false }
+	}
+	let now = _as_words(out)
+	_reads(r)
+	if !gpu.update_storage_at(g, r.before, gpu.inside_ints(before, 0), long(n)*4, 0) { return false }
+	if !_send(r, now, 0, n)||!_move_pictures(r, kernel, r.sent_world, lamps, points) {
+		r.table_good = false
+		r.good = false
+		return false
+	}
+	r.probes = out
+	r.place = next
+	r.moved += 1
+	r.sent = now
+	r.sent_moved = r.moved
+	return true
+}
+
+fn ask_room(r: ProbeRoom, kernel: int, a: ProbeAsk, lamps: u64) -> bool {
+	if !r.on||!r.pictures_on||_stale(r, r.revision, lamps) { return false }
+	_draws(r)
+	let t = table(r)
+	return t!=0&&ask(r.g, kernel, r.pictures[r.turn], r.pictures[3+r.turn], t, r, a)
+}
+
+// ---- grids in grids
+
+struct ProbeNest {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	rooms: [ProbeRoom]
+	ask, join, move: int
+	answers: [int]
+	most: long // points of a question
+	on: bool
+}
+
+const ANSWERS = 3
+
+fn nest(g: gpu.Gpu, kernel: fn(int) -> int) -> ProbeNest = ProbeNest { g, kernel, rooms: [], ask: 0, join: 0, move: 0, answers: array(ANSWERS, 0), most: 0, on: false }
+
+fn _memory(l: probe_grids.GridLevel) -> long = long(l.light.probes)*probe_grids.PROBE
+
+fn start_nest(o: ProbeNest, levels: [probe_grids.GridLevel], most, memory, budget: long) -> bool {
+	let g = o.g
+	if o.on||len(levels)==0||len(levels)>probe_grids.MOST_LEVELS||most<=0||most*48>budget { return false }
+	var left = budget-most*48
+	var free = memory
+	for i in 0..len(levels) {
+		let l = levels[i]
+		if l.place.grid!=levels[0].place.grid||l.place.cascade!=i||l.bytes>left||_memory(l)>free { return false }
+		if i>0&&l.place.spacing<=levels[i-1].place.spacing { return false }
+		left -= l.bytes
+		free -= _memory(l)
+	}
+	o.on = true
+	o.most = most
+	o.ask = make(g, o.kernel, ASK)
+	o.join = make(g, o.kernel, JOIN)
+	o.move = make(g, o.kernel, MOVE)
+	var ok = o.ask!=0&&o.join!=0&&o.move!=0
+	for i in 0..ANSWERS {
+		if ok {
+			o.answers[i] = question_buffer(g, most, false, most*16)
+			ok = o.answers[i]!=0
+		}
+	}
+	for l in levels {
+		if ok {
+			let r = room(g, o.kernel)
+			ok = start(r, l, _memory(l), l.bytes)
+			if ok { push(o.rooms, r) }
+		}
+	}
+	if !ok { drop_nest(o) }
+	return ok
+}
+
+fn drop_nest(o: ProbeNest) {
+	if !o.on { return }
+	for r in o.rooms { drop(r) }
+	o.rooms = []
+	for i in 0..ANSWERS {
+		if o.answers[i]!=0 { gpu.destroy_buffer(o.g, o.answers[i]) }
+		o.answers[i] = 0
+	}
+	for k in [o.ask, o.join, o.move] {
+		if k!=0 { gpu.destroy_compute(o.g, k) }
+	}
+	o.ask = 0
+	o.join = 0
+	o.move = 0
+	o.on = false
+	o.most = 0
+}
+
+fn move_level(o: ProbeNest, i: int, next: probe_grids.GridPlace, lamps: u64, bytes, points: long) -> bool = i>=0&&i<len(o.rooms)&&move(o.rooms[i], next, o.move, lamps, bytes, points)
+
+fn invalidate_nest(o: ProbeNest) {
+	for r in o.rooms { invalidate(r) }
+}
+
+value struct ProbeQuestion {
+	questions: int
+	slot, n, most: long
+	fade: f32
+	look: ProbeLook
+}
+
+// The light at each point from the finest grid that has it: the buffer with the answers, which is good until the next question, or 0.
+fn ask_nest(o: ProbeNest, q: ProbeQuestion, lamps: u64) -> int {
+	let n = len(o.rooms)
+	if !o.on||q.n<=0||q.n>o.most||n==0||q.n*8*n>q.most { return 0 }
+	for b in o.answers {
+		if b==q.questions { return 0 }
+	}
+	var now = 0
+	var next = 1
+	var i = n-1
+	while i>=0 {
+		let last = i==n-1
+		let r = o.rooms[i]
+		let to = o.answers[last ? now : 2]
+		if !ask_room(r, o.ask, ProbeAsk { questions: q.questions, answers: to, slot: q.slot, n: q.n, room: o.most, most: q.n*8, look: q.look }, lamps) { return 0 }
+		if !last {
+			if !join(o.g, o.join, q.questions, o.answers[2], o.answers[now], o.answers[next], r, q.slot, q.n, o.most, q.fade) { return 0 }
+			let old = now
+			now = next
+			next = old
+		}
+		i -= 1
+	}
+	return o.answers[now]
+}
+
+// ---- which views have which grids
+
+value struct ProbeKey { world, camera, grid, device: u64 }
+
+struct ProbeView {
+	key: ProbeKey
+	memory, bytes: long
+	nest: ProbeNest
+}
+
+struct ProbeHost {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	most_memory, most_bytes, memory, bytes: long
+	views: [ProbeView]
+	rays: probe_grids.RayBudget
+	changes: int
+	frame: long
+	on, open: bool
+}
+
+const MOST_VIEWS = 32
+
+fn host(g: gpu.Gpu, kernel: fn(int) -> int, least, most: u64) -> ProbeHost {
+	return ProbeHost {
+		g, kernel, most_memory: 0, most_bytes: 0, memory: 0, bytes: 0, views: [], rays: probe_grids.budget(least, most), changes: 0, frame: 0, on: false, open: false
+	}
+}
+
+fn start_host(h: ProbeHost, memory, bytes: long) -> bool {
+	if h.on||memory<=0||bytes<=0||!gpu.healthy(h.g) { return false }
+	h.changes = make(h.g, h.kernel, CHANGES)
+	if h.changes==0 { return false }
+	h.most_memory = memory
+	h.most_bytes = bytes
+	h.on = true
+	return true
+}
+
+fn drop_host(h: ProbeHost) {
+	if !h.on { return }
+	for v in h.views { drop_nest(v.nest) }
+	h.views = []
+	h.memory = 0
+	h.bytes = 0
+	if h.changes!=0 { gpu.destroy_compute(h.g, h.changes) }
+	h.changes = 0
+	h.on = false
+	h.open = false
+}
+
+fn begin_frame(h: ProbeHost, frame: long, ms, wanted: f64, hot: bool) -> bool {
+	if !h.on||h.open||!gpu.healthy(h.g) { return false }
+	h.frame = frame
+	h.rays = probe_grids.measured(h.rays, ms, wanted, hot)
+	h.open = true
+	return true
+}
+
+fn end_frame(h: ProbeHost) -> bool {
+	let was = h.open
+	h.open = false
+	return was
+}
+
+fn _same_key(a, b: ProbeKey) -> bool = a.world==b.world&&a.camera==b.camera&&a.grid==b.grid&&a.device==b.device
+
+fn find(h: ProbeHost, key: ProbeKey) -> ProbeNest? {
+	for v in h.views {
+		if _same_key(v.key, key) { return v.nest }
+	}
+	return none
+}
+
+fn _new_view(h: ProbeHost, key: ProbeKey, levels: [probe_grids.GridLevel], most: long) -> ProbeNest? {
+	if key.world==0||key.camera==0||key.grid==0||key.device==0||len(h.views)>=MOST_VIEWS||len(levels)==0||most<=0 { return none }
+	var memory: long = 0
+	var bytes = most*48
+	if bytes>h.most_bytes-h.bytes { return none }
+	for l in levels {
+		if l.place.grid!=key.grid||_memory(l)>h.most_memory-h.memory-memory||l.bytes>h.most_bytes-h.bytes-bytes { return none }
+		memory += _memory(l)
+		bytes += l.bytes
+		for v in h.views {
+			for r in v.nest.rooms {
+				if r.place.volume==l.place.volume { return none }
+			}
+		}
+	}
+	let o = nest(h.g, h.kernel)
+	if !start_nest(o, levels, most, memory, bytes) { return none }
+	push(h.views, ProbeView { key, memory, bytes, nest: o })
+	h.memory += memory
+	h.bytes += bytes
+	return o
+}
+
+// The grids of a view; they are made when it asks for the first time.
+fn view(h: ProbeHost, key: ProbeKey, levels: [probe_grids.GridLevel], most: long) -> ProbeNest? {
+	if !h.open { return none }
+	if let old = find(h, key) { return old }
+	return _new_view(h, key, levels, most)
+}
+
+// The card has done all that it was given.
+fn forget_view(h: ProbeHost, key: ProbeKey) -> bool {
+	if h.open { return false }
+	let left: [ProbeView] = []
+	var gone = false
+	for v in h.views {
+		if !gone&&_same_key(v.key, key) {
+			drop_nest(v.nest)
+			h.memory -= v.memory
+			h.bytes -= v.bytes
+			gone = true
+		} else { push(left, v) }
+	}
+	h.views = left
+	return gone
+}
+
+value struct ProbeGrant {
+	volume: u64
+	probes, rays: int
+}
+
+// How many probes each grid may update in this frame.
+fn schedule(h: ProbeHost, rays, most: int) -> [ProbeGrant] {
+	let out: [ProbeGrant] = []
+	if !h.open { return out }
+	let asks: [probe_grids.GridAsk] = []
+	for v in h.views {
+		for r in v.nest.rooms { push(asks, probe_grids.GridAsk { volume: r.place.volume, cascade: r.place.cascade, probes: len(r.probes), rays, most, fresh: probe_grids.fresh(r.probes), unused: 0 }) }
+	}
+	let given = array(len(asks), 0)
+	if !probe_grids.share(asks, h.rays.now, h.frame, given) { return out }
+	for i in 0..len(asks) { push(out, ProbeGrant { volume: asks[i].volume, probes: given[i], rays }) }
+	return out
+}
+
+value struct ProbePicture { // of a view: what its points are, and the light `base` that it has already
+	material, weight, base, to: int
+	w, h, room: long
+	whole: bool // `base` is exactly the light of the surroundings
+}
+
+// Puts the light of the probes into the difference picture of a view. `q.n` is not used: all points ask.
+fn resolve(h: ProbeHost, key: ProbeKey, q: ProbeQuestion, p: ProbePicture, lamps: u64) -> bool {
+	let n = p.w*p.h
+	if !h.open||!p.whole||n<=0||n>p.room||n>LAST { return false }
+	if let o = find(h, key) {
+		var all = q
+		all.n = n
+		let light = ask_nest(o, all, lamps)
+		return light!=0&&changes(h.g, h.changes, light, p.material, p.weight, p.base, p.to, p.w, p.h, p.room)
+	}
+	return false
+}
+
+test "a frame that nobody knows stays unknown" {
+	assert _mark(-1, 5)==5&&_mark(5, 3)==5&&_mark(5, 0)==0&&_mark(0, 9)==0
+	assert _apart([1, 2, 3])&&!_apart([1, 2, 1])&&!_apart([1, 0])
+	assert _low(u64(4294967297))==1&&_high(u64(4294967297))==1
+}
+
+test "numbers of a place" {
+	var p = _no_place()
+	if let u = _where(p) { assert false }
+	p.nx = 2
+	p.ny = 3
+	p.nz = 4
+	p.spacing = 0.5
+	p.x = 1.0
+	if let u = _where(p) { assert u[0]==1065353216&&u[3]==1056964608 } else { assert false }
+}
+
+test "a grid that was not started does nothing" {
+	let r = room(gpu.Gpu { door: gpu.nothing() }, i => 0)
+	assert fresh_light(r)==0&&table(r)==0&&stop(r)&&!put_off(r, 0, 0.0, 0.0, 0.0)
+	assert set_world(r, 4)&&!set_world(r, 3)&&!set_world(r, 0)
+	let h = host(r.g, i => 0, 1, 100)
+	assert !end_frame(h)&&len(schedule(h, 4, 4))==0
+}

@@ -1,0 +1,22 @@
+use game/library_startup as startup
+use game/library_demo as demo
+use game/native_fields as saved
+use game_data as data
+
+test "library startup keeps immutable version 8 records across restore" {
+	let s = startup.create(data.nothing())?
+	let x = saved.clone(demo.encode(s))
+	assert demo.decode(x,s)
+	assert x.fields["mechanics.narrative.cue"]==2&&x.fields["recipe_paid"]==1
+	assert len(x.arrays["bots.fps"])==65
+	x.arrays["mechanics.cinematic.scene"][8] += 1
+	assert !demo.decode(x,s)
+	assert s.arrays["mechanics.cinematic.scene"][8]!=x.arrays["mechanics.cinematic.scene"][8]
+}
+
+test "library startup rejects invalid settings before producing state" {
+	if let _ = startup.create(data.parse(@"{""schemaVersion"":1,""notAnOption"":1}")?) { assert false }
+	else why { assert starts_with(why,"library_demo: ") }
+	if let _ = startup.create(data.parse(@"{""schemaVersion"":1,""narrative"":{""meterInitial"":-1}}")?) { assert false }
+	else why { assert why=="action bots initialization failed" }
+}

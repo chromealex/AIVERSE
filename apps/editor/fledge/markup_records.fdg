@@ -1,0 +1,135 @@
+// Records of the MARKUP history on this computer: a comment that was looked at with its picture, or with the picture before and the one
+// after. The bytes and so the names of records that exist stay as they are. The host, apps/studio-native/StudioMarkupHistory.h, reads and
+// writes the files; the name of a record is the SHA-256 of its bytes.
+//
+//   "AIVMARK1" 'G' or 'S', size of the text, size of the picture (u32, low byte first), text, picture
+//   "AIVMARK2" 'G', the two sizes and that of the second picture, text, picture, second picture
+
+use encoding
+
+const MOST_TEXT = 262144
+const MOST_PICTURE = 8388608
+const _HEAD = 17
+const _PAIR_HEAD = 21
+const _WIDEST = 1280
+const _MOST_SUMMARY = 240
+
+// The parts of a record: 1 for a game and 0 for a scene, where the text begins, the sizes of the text and of both pictures.
+value struct Parts { game, at, text, picture, second: int }
+
+fn _low(s: [u8], at: int) -> long = long(encoding.get_le(s, at, 4))
+
+fn _high(s: [u8], at: int) -> long = long(encoding.get_be(s, at, 4))
+
+fn _is_at(s: [u8], at: int, word: [int]) -> bool {
+	for i in 0..len(word) {
+		if s[at+i]!=word[i] { return false }
+	}
+	return true
+}
+
+fn _is_side(n: long) -> bool = n>0&&n<=_WIDEST
+
+// Does a PNG of a right size begin at `at`, `size` bytes of it?
+fn _is_picture(s: [u8], at, size: int) -> bool {
+	if size<33||size>MOST_PICTURE { return false }
+	return _is_at(s, at, [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82])&&_is_side(_high(s, at+16))&&_is_side(_high(s, at+20))
+}
+
+fn _has_zero(s: [u8], from, to: int) -> bool {
+	for i in from..to {
+		if s[i]==0 { return true }
+	}
+	return false
+}
+
+fn _put_size(to: [u8], at, n: int) { encoding.put_le(to, at, u64(n), 4) }
+
+fn _put_all(to: [u8], at: int, from: [u8]) {
+	for i in 0..len(from) { to[at+i] = from[i] }
+}
+
+fn encode(surface: str, text, picture, second: [u8]) -> [u8]! {
+	let game = surface=="game"
+	let pair = len(second)>0
+	let right = (game||surface=="scene")&&len(text)>0&&len(text)<=MOST_TEXT&&!_has_zero(text, 0, len(text))&&_is_picture(picture, 0, len(picture))
+	if !right||pair&&!(game&&_is_picture(second, 0, len(second))) { fail("Invalid reviewed MARKUP record") }
+	let head = pair ? _PAIR_HEAD : _HEAD
+	let out: [u8] = array(head+len(text)+len(picture)+len(second), 0)
+	_put_all(out, 0, encoding.bytes(pair ? "AIVMARK2" : "AIVMARK1"))
+	out[8] = game ? 'G' : 'S'
+	_put_size(out, 9, len(text))
+	_put_size(out, 13, len(picture))
+	if pair { _put_size(out, 17, len(second)) }
+	_put_all(out, head, text)
+	_put_all(out, head+len(text), picture)
+	_put_all(out, head+len(text)+len(picture), second)
+	return out
+}
+
+fn decode(s: [u8]) -> Parts! {
+	let same = [65, 73, 86, 77, 65, 82, 75]
+	if len(s)<_HEAD||s[8]!='G'&&s[8]!='S'||!_is_at(s, 0, same)||s[7]!='1'&&s[7]!='2' { fail("Unsupported MARKUP record") }
+	let pair = s[7]=='2'
+	let head = pair ? _PAIR_HEAD : _HEAD
+	if pair&&(len(s)<head||s[8]!='G') { fail("Invalid MARKUP pair header") }
+	let text = _low(s, 9)
+	let picture = _low(s, 13)
+	let second = pair ? _low(s, 17) : 0
+	if text==0||text>MOST_TEXT||picture>MOST_PICTURE||second>MOST_PICTURE||pair&&second==0||long(len(s))!=head+text+picture+second {
+		fail("Invalid MARKUP record lengths")
+	}
+	let p = Parts { game: s[8]=='G' ? 1 : 0, at: head, text: int(text), picture: int(picture), second: int(second) }
+	let at = head+p.text
+	if _has_zero(s, head, at)||!_is_picture(s, at, p.picture)||pair&&!_is_picture(s, at+p.picture, p.second) { fail("Invalid MARKUP record data") }
+	return p
+}
+
+// The names of records: 64 small digits of a SHA-256.
+fn is_id(id: str) -> bool {
+	for c in id {
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false }
+	}
+	return len(id)==64
+}
+
+// What a list shows of a comment: the words of the developer, not cut inside of a letter.
+fn summary(text: str) -> str {
+	let marker = "Developer comment:\n"
+	let at = find(text, marker)
+	let from = at<0 ? 0 : at+len(marker)
+	var size = min(len(text)-from, _MOST_SUMMARY)
+	while from+size<len(text)&&size>0&&(text[from+size]&192)==128 { size-- }
+	return slice(text, from, from+size)
+}
+
+fn _many(s: str, times: int) -> str = join(array(times, s), "")
+
+fn _picture() -> [u8] {
+	let out: [u8] = array(33, 0)
+	let start = [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1]
+	for i in 0..len(start) { out[i] = start[i] }
+	return out
+}
+
+test "records" {
+	let text = encoding.bytes("Fix this")
+	let one = encode("scene", text, _picture(), [])??[]
+	let p = decode(one)??Parts { game: 9, at: 0, text: 0, picture: 0, second: 0 }
+	assert len(one)==17+8+33&&p.game==0&&p.at==17&&p.text==8&&p.picture==33&&p.second==0
+	let two = encode("game", text, _picture(), _picture())??[]
+	let q = decode(two)??Parts { game: 9, at: 0, text: 0, picture: 0, second: 0 }
+	assert q.game==1&&q.at==21&&q.second==33
+	assert len(encode("scene", text, _picture(), _picture())??[])==0
+	assert len(encode("game", [], _picture(), [])??[])==0
+	two[8] = 'S'
+	if let _ = decode(two) { assert false } else e { assert e=="Invalid MARKUP pair header" }
+	one[17] = 0
+	if let _ = decode(one) { assert false } else e { assert e=="Invalid MARKUP record data" }
+}
+
+test "words of a list" {
+	assert summary("Studio\nDeveloper comment:\nFix this")=="Fix this"
+	assert len(summary(_many("a", 239)+"é"))==239
+	assert is_id(_many("0f", 32))&&!is_id("0f")&&!is_id(_many("0F", 32))
+}

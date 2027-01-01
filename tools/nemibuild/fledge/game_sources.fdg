@@ -1,0 +1,65 @@
+// What a build takes as files: the sources of the engine for a project that is built elsewhere (iOS, Android, Windows without a compiler)
+// and the content beside a game.
+use build_settings as asks
+use fs
+use game_data as data
+use game_options as chosen
+use platforms
+use toolchains as chains
+
+// tests/build/export_configure_test.py and tests/libraries read both lists.
+let _always = ["engine", "third_party", "platform", "libraries", "apps/client", "tools/ecs/check_ecs.py", "CMakeLists.txt", "LICENSE"]
+// apps/actor is in the client of actor projects, tools/metal compiles shaders after the link; the CMakeLists.txt of the root asks for the rest.
+let _if_there = ["apps/actor", "tools/metal", "tools/migrate", "tools/speech/say.cpp"]
+
+const _VOXEL = "games/voxel-sandbox" // its native/ is the game code of voxel projects
+
+// What a project makes or keeps for the editor.
+let _own = ["Builds", "dist", "logs", "Logs", ".nemi", ".aiverse", "asset-licenses.json"]
+let _project_files = [".nemi", ".aiverse", ".rtsproj"]
+
+// A project without what it makes itself: `to` can be inside of it.
+fn _copy_project(w: platforms.Work, from, to: str) -> ! {
+	fs.make_dir(to)?
+	for name in fs.list(from)? {
+		let ending = fs.ext(name)
+		if !contains(_own, name)&&(ending==name||!contains(_project_files, ending)) { platforms.copy_to(w, fs.join(from, name), fs.join(to, name))? }
+	}
+}
+
+// All that a game is built from, so that the project needs no engine. An optional module that is a source stays also with packed content.
+fn copy_all(w: platforms.Work, to: str) -> ! {
+	let engine = w.facts["engine"]
+	for path in _always { platforms.copy_to(w, platforms.inside(w, engine, path), platforms.inside(w, to, path))? }
+	for path in _if_there {
+		let from = platforms.inside(w, engine, path)
+		if fs.exists(from) { platforms.copy_to(w, from, platforms.inside(w, to, path))? }
+	}
+	if data.text_in(platforms.game_doc(w), "module", "")=="voxel" {
+		let from = platforms.inside(w, engine, _VOXEL)
+		if !fs.exists(fs.join(from, "native/CMakeLists.txt")) { fail("проект модуля voxel: в папке движка нет "+_VOXEL) }
+		_copy_project(w, from, platforms.inside(w, to, _VOXEL))?
+	}
+	platforms.copy_to(w, platforms.inside(w, w.facts["temp"], "project-notices.txt"), platforms.inside(w, to, "project-notices.txt"))?
+	let native = platforms.inside(w, w.facts["project"], "native")
+	if fs.exists(fs.join(native, "CMakeLists.txt")) { platforms.copy_to(w, native, platforms.inside(w, to, "native"))? }
+}
+
+// The pack, or all files with --no-pack; those that a pack leaves out are not there either.
+fn place(w: platforms.Work, dir: str) -> ! {
+	if platforms.is_on(w, "pack") {
+		platforms.copy_to(w, w.ask("content pack", "", ""), platforms.inside(w, dir, "content.rpak"))?
+		return
+	}
+	_copy_project(w, w.ask("content", "", ""), dir)?
+	let out = [asks.WEBGPU_PACK]
+	if !chosen.is_scene(w) {
+		platforms.copy_to(w, platforms.inside(w, w.facts["engine"], "engine/assets"), platforms.inside(w, dir, "engine"))?
+		if !chosen.uses_materials(w) { push(out, "engine/materials") }
+		if !chosen.uses_fire(w) { push(out, "engine/fx/physis") }
+	}
+	for path in out {
+		let gone = platforms.inside(w, dir, path)
+		if fs.exists(gone) { fs.remove(gone)? }
+	}
+}

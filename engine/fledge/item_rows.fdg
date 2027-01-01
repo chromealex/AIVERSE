@@ -1,0 +1,108 @@
+// What the shader of models gets of each thing in the queue, the commands that draw many of them at once, and the colours of the views
+// that show how a picture is drawn.
+use drawn_model
+use model_queue
+
+const ROW = 36 // numbers of one of them: place 16, tint, team and flash, light, motion, detail
+const COMMAND = 5 // numbers of one command: indices, how many, the first index, the first vertex, the first one of them
+
+// Shadow, solid things, clear ones, lines around, and the depth of clear ones after their colour.
+enum Phase { Shadow, Solid, Clear, Outline, DepthAfter }
+
+struct View {
+	phase: Phase
+	mask: bool // lines only as a mask of what is selected
+	levels: bool // shows the level of detail
+	calls: bool // shows calls
+	call: vec4 // the colour of this one
+}
+
+let _LEVELS: [f32] = [0.10, 0.80, 0.20, 0.95, 0.85, 0.10, 1.00, 0.45, 0.05, 0.90, 0.08, 0.08, 0.75, 0.10, 0.85]
+
+fn _level(i: int) -> vec3 {
+	let r = f32(_LEVELS[i*3])
+	let g = f32(_LEVELS[i*3+1])
+	let b = f32(_LEVELS[i*3+2])
+	return vec3(r, g, b)
+}
+
+// Green, yellow, orange, red, magenta; between two levels a mix; grey below 0: there are none.
+fn level_colour(level: f32) -> vec3 {
+	if level<0.0 { return vec3(0.50, 0.50, 0.53) }
+	if level-level!=0.0||level<=0.0 { return _level(0) }
+	if level>=4.0 { return _level(4) }
+	let low = int(level)
+	let t: f32 = level-f32(low)
+	let a = _level(low)
+	return a+(_level(low+1)-a)*t
+}
+
+// Calls that follow each other have colours far apart.
+fn call_colour(call: int) -> vec4 {
+	let share: f32 = f32(call)*0.618034
+	let h: f32 = (share-floor(share))*6.0
+	let x: f32 = 0.76*(1.0-abs(h-2.0*floor(h*0.5)-1.0))
+	let c: vec3 = h<1.0 ? vec3(0.76, x, 0.0) : h<2.0 ? vec3(x, 0.76, 0.0) : h<3.0 ? vec3(0.0, 0.76, x) : h<4.0 ? vec3(0.0, x, 0.76) : h<5.0 ? vec3(x, 0.0, 0.76) : vec3(0.76, 0.0, x)
+	return vec4(c+vec3(0.17), 1.0)
+}
+
+// `extra`: a number of its own for the shader: which material of several, or where it was in the picture before.
+fn row(it: model_queue.Item, v: View, extra: u32, out: [f32], at: int) {
+	let n = it.n
+	for i in 0..4 {
+		let c = n.world[i]
+		out[at+i*4] = c.x
+		out[at+i*4+1] = c.y
+		out[at+i*4+2] = c.z
+		out[at+i*4+3] = c.w
+	}
+	let shown = v.phase==Phase.Solid||v.phase==Phase.Clear
+	var colour = n.tint.xyz
+	if shown&&v.levels { colour = level_colour(n.level) }
+	if shown&&v.calls { colour = v.call.xyz }
+	out[at+16] = colour.x
+	out[at+17] = colour.y
+	out[at+18] = colour.z
+	out[at+19] = v.phase==Phase.Shadow&&n.flags&drawn_model.KEEPS_SHADOW!=0 ? 1.0 : n.tint.w
+	let lines = v.phase==Phase.Outline
+	out[at+20] = lines ? n.outline.x : n.team.x
+	out[at+21] = lines ? n.outline.y : n.team.y
+	out[at+22] = lines ? n.outline.z : n.team.z
+	out[at+23] = lines ? 0.0 : n.flash
+	out[at+24] = it.look.takes_shadow&&n.flags&drawn_model.NOT_SHADED==0 ? 1.0 : 0.0
+	out[at+25] = n.burnt
+	out[at+26] = v.mask&&lines ? 0.0 : n.outline.w
+	out[at+27] = lines ? 0.0 : n.team_glow
+	out[at+28] = n.motion.x
+	out[at+29] = n.motion.y
+	out[at+30] = n.motion.z
+	out[at+31] = n.motion.w
+	out[at+32] = n.fade
+	out[at+33] = n.fades_out ? 1.0 : 0.0
+	out[at+34] = f32(extra)
+	out[at+35] = f32(n.flash_colour)
+}
+
+fn same_part(a, b: model_queue.Item) -> bool {
+	return a.model.id==b.model.id&&a.n.mesh==b.n.mesh&&a.n.part==b.n.part&&a.n.first==b.n.first&&a.n.count==b.n.count
+}
+
+// The commands for a row of things: neighbours of the same part become one. Gives the triangles of all.
+fn commands(items: [model_queue.Item], which: [int], out: [u32]) -> long {
+	while len(out)>0 { pop(out) }
+	var triangles: long = 0
+	var i = 0
+	while i<len(which) {
+		let it = items[which[i]]
+		var end = i+1
+		while end<len(which)&&same_part(items[which[end]], it) { end += 1 }
+		push(out, it.n.count)
+		push(out, u32(end-i))
+		push(out, it.n.first+it.model.first_index)
+		push(out, it.model.base_vertex)
+		push(out, u32(i))
+		triangles += long(it.n.count/3)*(end-i)
+		i = end
+	}
+	return triangles
+}

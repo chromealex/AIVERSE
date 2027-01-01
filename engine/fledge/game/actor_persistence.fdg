@@ -1,0 +1,78 @@
+// Session.cpp, portable authority worlds. ActorKeeper and WorldSession own
+// the checkpoint, journal, directory lock and recovery task. GPU-TWIN and
+// SIMD exempt for serial file ownership and publication barriers.
+use game/actor_keeper as keeper
+use game/actor_host as host
+use game/match_run as run
+use region_book as book
+use world_session as sessions
+
+enum Status { Idle, Loading, Ready, Cancelled, Failed, Busy }
+
+struct World {
+	k:keeper.Keeper
+	id:[u8]
+	finalized:long
+	loading,preparing:bool
+	content_error:str
+}
+
+fn world(m:run.Run,h:host.Host,content:u64,id:[u8],budget:long,async_io:bool) -> World {
+	var key="aiverse.actor.portable.v1:"+str(content)
+	var error=""
+	if let l=h.land {
+		key=l.identity
+		if key==""||l.walls==none { error="world: server content reader required" }
+		else { error=l.check_files() }
+	}
+	return World {k:keeper.keeper(m,h,key,budget,async_io),id:id[..],finalized:0,loading:false,preparing:h.land!=none,content_error:error}
+}
+
+fn start(w:World,dir:str,resume:bool) -> bool {
+	if w.content_error!="" { w.k.failed=true; return false }
+	let ok=resume ? keeper.open(w.k,dir,w.id) : keeper.create(w.k,dir,w.id)
+	if ok { w.finalized=w.k.r.g.tick } else { w.k.failed=true }
+	return ok
+}
+
+fn begin(w:World,dir:str) -> Status {
+	if w.content_error!="" { w.k.failed=true; return Status.Failed }
+	let result=keeper.begin_status(w.k,dir,w.id)
+	if result==sessions.SessionStep.Wait {
+		w.loading=true
+		return Status.Loading
+	}
+	w.k.failed=true
+	return result==sessions.SessionStep.Busy ? Status.Busy : Status.Failed
+}
+
+fn poll(w:World) -> Status {
+	if !w.loading { return Status.Idle }
+	let result=keeper.poll_open(w.k)
+	if result==sessions.SessionStep.Wait { return Status.Loading }
+	w.loading=false
+	if result==sessions.SessionStep.Ok {
+		w.finalized=w.k.r.g.tick
+		return Status.Ready
+	}
+	w.k.failed=true
+	return w.k.s.outcome==sessions.SessionPhase.Cancelled ? Status.Cancelled : Status.Failed
+}
+
+fn cancel(w:World) {
+	if w.loading { sessions.cancel(w.k.s) }
+}
+
+fn progress(w:World) -> sessions.SessionProgress = sessions.progress(w.k.s)
+fn pending(w:World) -> bool = w.k.writes||w.k.rests
+fn blocked(w:World) -> bool = w.loading||w.k.failed||w.preparing
+fn checkpoint(w:World,retain:u64) -> bool = keeper.checkpoint(w.k,retain,book.MOST)
+fn rested(w:World) -> bool = keeper.rested(w.k)
+
+fn advance(w:World) -> bool {
+	if keeper.step(w.k)!=keeper.KeptStep.Committed { return false }
+	w.finalized=w.k.r.g.tick
+	return true
+}
+
+fn close(w:World) { keeper.close(w.k) }

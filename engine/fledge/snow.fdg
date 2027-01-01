@@ -1,0 +1,191 @@
+// Snow that lies in layers (engine/physis/PhysisSnowpack.h). A column has its water and its depth in metres: new snow is loose, it packs
+// with time, melts above freezing and drifts in the wind. Water is never lost: what cannot move stays.
+use climate
+use real
+
+// Places in the rules, whole numbers.
+const RATE = 0 // ticks a second
+const FALLS = 1 // mm of water an hour in the heaviest snow
+const MELTS = 2 // mm an hour for each degree
+const PACKS = 3 // mm of depth an hour
+const DRIFTS = 4 // mm of water an hour in full wind
+const LOOSE = 5 // density of new snow, in thousandths of water
+const DENSE = 6 // of packed snow
+const CALM = 7 // m/s where it begins to drift
+const FULL = 8
+
+const COLUMN = 5 // water, depth, new snow, new snow that found no room, water that melted
+const REST = 4 // what the last tick left over of a step, of snowfall, melting, packing and drift
+
+fn most_water[T: real.Real](zero: T) -> T = real.whole(zero, 10)
+
+fn _hour(rules: [u32]) -> long = 3600000*long(rules[RATE])
+
+// Millimetres an hour as metres in this tick. What is less than a step of 1/65536 m is kept for the next.
+fn rate[T: real.Real](speed: long, factor: T, rest: [long], at: int, rules: [u32]) -> T {
+	let hour = _hour(rules)
+	let n = speed*real.steps(factor)+rest[at]
+	rest[at] = n%hour
+	return real.from_steps(factor, n/hour)
+}
+
+// How deep `water` lies at a density.
+fn depth[T: real.Real](water: T, density: long) -> T = real.from_steps(water, (real.steps(water)*1000+density-1)/density)
+
+fn _share[T: real.Real](value, piece, all: T) -> T {
+	let zero = real.whole(all, 0)
+	return zero<all ? real.from_steps(zero, real.steps(value)*real.steps(piece)/real.steps(all)) : zero
+}
+
+// a/b, 0 to 1.
+fn part_of[T: real.Real](a, b: T) -> T {
+	let zero = real.whole(a, 0)
+	if !(zero<b)||!(zero<a) { return zero }
+	if !(a<b) { return real.whole(a, 1) }
+	return real.from_steps(zero, real.steps(a)*65536/real.steps(b))
+}
+
+fn fitted[T: real.Real](water, deep: T, rules: [u32]) -> T = real.within(deep, depth(water, long(rules[DENSE])), depth(water, long(rules[LOOSE])))
+
+fn sound[T: real.Real](water, deep: T, rules: [u32]) -> bool {
+	let zero = real.whole(water, 0)
+	if water<zero||most_water(zero)<water { return false }
+	return !(deep<depth(water, long(rules[DENSE])))&&!(depth(water, long(rules[LOOSE]))<deep)
+}
+
+// Whether the columns that are `live` can be: numbers of `step` and nothing else.
+fn all_sound[T: real.Real](columns: [T], rest: [long], live: [u8], rules: [u32], zero: T) -> bool {
+	let hour = _hour(rules)
+	let most = most_water(zero)
+	let lost = real.whole(zero, 100)
+	for i in 0..len(live) {
+		if live[i]==0 { continue }
+		let c = COLUMN*i
+		if !sound(columns[c], columns[c+1], rules) { return false }
+		if !real.in_range(columns[c+2], zero, most)||!real.in_range(columns[c+3], zero, lost)||!real.in_range(columns[c+4], zero, most) { return false }
+		for k in 0..REST {
+			if rest[REST*i+k]<0||rest[REST*i+k]>=hour { return false }
+		}
+	}
+	return true
+}
+
+// How much of the drift happens, 0 to 1: more in strong wind and with loose snow. -1 if nothing moves.
+fn lift[T: real.Real](density, wind: T, rules: [u32]) -> T {
+	let zero = real.whole(wind, 0)
+	let slow = real.whole(zero, long(rules[CALM]))
+	let full = real.whole(zero, long(rules[FULL]))
+	let blows = part_of(real.within(wind, zero, full)-slow, full-slow)
+	let loose = real.ratio(zero, long(rules[LOOSE]), 1000)
+	let dense = real.ratio(zero, long(rules[DENSE]), 1000)
+	let light = part_of(dense-density, dense-loose)
+	return blows==zero||light==zero ? real.whole(zero, -1) : blows*light
+}
+
+// One tick of the column at `c` with its rests at `r`. `falls` is how hard it snows, `warm` the degrees above freezing. The answer is the
+// water that the wind can take.
+fn step[T: real.Real](columns: [T], c: int, rest: [long], r: int, falls, warm, wind: T, rules: [u32]) -> T {
+	let zero = real.whole(falls, 0)
+	let one = real.whole(zero, 1)
+	var water = columns[c]
+	var deep = columns[c+1]
+	let new = rate(long(rules[FALLS]), real.within(falls, zero, one), rest, r, rules)
+	let taken = real.least(new, most_water(zero)-water)
+	columns[c+2] = taken
+	columns[c+3] = new-taken
+	water = water+taken
+	deep = deep+depth(taken, long(rules[LOOSE]))
+
+	let heat = real.within(warm, zero, real.whole(zero, 80))
+	if zero<water&&zero<heat {
+		let melted = real.least(rate(long(rules[MELTS]), heat, rest, r+1, rules), water)
+		columns[c+4] = melted
+		deep = deep-_share(deep, melted, water)
+		water = water-melted
+	} else {
+		columns[c+4] = zero
+		rest[r+1] = 0
+	}
+
+	let packed = depth(water, long(rules[DENSE]))
+	if zero<water&&packed<deep { deep = real.most(packed, deep-rate(long(rules[PACKS]), one, rest, r+2, rules)) } else { rest[r+2] = 0 }
+	deep = fitted(water, deep, rules)
+	columns[c] = water
+	columns[c+1] = deep
+
+	// only cold snow drifts, the looser the easier
+	if !(zero<water)||zero<heat {
+		rest[r+3] = 0
+		if water==zero { rest[r+1] = 0 }
+		return zero
+	}
+	let strong = lift(part_of(water, deep), wind, rules)
+	if strong<zero {
+		rest[r+3] = 0
+		return zero
+	}
+	return real.least(water, rate(long(rules[DRIFTS]), strong, rest, r+3, rules))
+}
+
+// One tick of a grid of columns, the cells that are not `live` stand still and take nothing. The wind carries snow into the next cell
+// along its stronger axis, one cell in a tick, first come first served. False, and nothing done, if a column is not sound.
+fn tick[T: real.Real](columns: [T], rest: [long], live: [u8], air, freezing: [T], wide: int, rules: [u32], zero: T) -> bool {
+	let many = len(live)
+	if !all_sound(columns, rest, live, rules, zero) { return false }
+	let hot = real.whole(zero, 80)
+	let gale = real.whole(zero, 100)
+	let asked = array(many, zero)
+	let target = array(many, -1)
+	for i in 0..many {
+		if live[i]==0 { continue }
+		let a = climate.AIR*i
+		let x = real.within(air[a+3], real.minus(gale), gale)
+		let z = real.within(air[a+4], real.minus(gale), gale)
+		let along = !(real.size(x)<real.size(z))
+		let speed = along ? x : z
+		let warm = real.within(air[a], real.minus(hot), hot)-real.within(freezing[i], real.minus(hot), hot)
+		asked[i] = step(columns, COLUMN*i, rest, REST*i, air[a+6], warm, real.size(speed), rules)
+		if !(zero<asked[i])||speed==zero { continue }
+		let up = zero<speed
+		let place = along ? i%wide : i/wide
+		let last = (along ? wide : many/wide)-1
+		if up ? place<last : place>0 { target[i] = i+(up ? 1 : -1)*(along ? 1 : wide) }
+	}
+	let water = map(range(0, many), i => columns[COLUMN*i])
+	let deep = map(range(0, many), i => columns[COLUMN*i+1])
+	for i in 0..many {
+		let j = target[i]
+		if j<0||live[j]==0 { continue }
+		let room = most_water(zero)-columns[COLUMN*j]
+		let moved = real.within(asked[i], zero, real.least(water[i], room))
+		let height = _share(deep[i], moved, water[i])
+		columns[COLUMN*i] = columns[COLUMN*i]-moved
+		columns[COLUMN*j] = columns[COLUMN*j]+moved
+		columns[COLUMN*i+1] = columns[COLUMN*i+1]-height
+		columns[COLUMN*j+1] = columns[COLUMN*j+1]+height
+	}
+	for i in 0..many {
+		if live[i]!=0 { columns[COLUMN*i+1] = fitted(columns[COLUMN*i], columns[COLUMN*i+1], rules) }
+	}
+	return true
+}
+
+test "wind moves snow and loses none" {
+	let zero = real.Fix { raw: 0 }
+	let n: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	let rules: [u32] = [60, 8, 2, 1, 15000, 120, 600, 5, 20]
+	let columns = array(3*COLUMN, zero)
+	columns[0] = n(1)
+	columns[1] = depth(n(1), 120)
+	let air = array(3*climate.AIR, zero)
+	for i in 0..3 {
+		air[climate.AIR*i] = n(-5)
+		air[climate.AIR*i+3] = n(30)
+	}
+	let live: [u8] = [1, 1, 1]
+	let rest: [long] = map(range(0, 12), i => long(0))
+	for t in 0..100 { assert(tick(columns, rest, live, air, array(3, zero), 3, rules, zero)) }
+	assert(columns[0]<n(1)&&zero<columns[COLUMN]&&zero<columns[2*COLUMN])
+	assert(columns[0]+columns[COLUMN]+columns[2*COLUMN]==n(1))
+	for i in 0..3 { assert(sound(columns[COLUMN*i], columns[COLUMN*i+1], rules)) }
+}

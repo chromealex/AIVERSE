@@ -1,0 +1,306 @@
+// The light of lamps on the points of surfaces that the probes ask (the same without the graphics card: engine/fledge/lamp_light.fdg).
+// shaders.py: from_lamps = from_lamps
+// shaders.py: from_near_lamps = from_lamps: grid
+// shaders.py: shadow_rays = shadow_rays
+// shaders.py: before_shadows = before_shadows
+// shaders.py: shadows = shadows
+// shaders.py: sum_up = sum_up
+// shaders.py: add_sums = add_sums
+// shaders.py: publish = publish
+// shaders.py: surfaces_of = surfaces_of
+
+const GRID = feature("grid") // only the lamps of the cell of a point
+
+struct Surface {
+	place: vec4 // w: radius
+	normal, base, direct, glow: vec4
+}
+
+struct Lamp {
+	place: vec4 // w: how far it shines
+	way: vec4 // w: half the length of a tube
+	colour: vec4 // w: how bright
+	shape: vec4 // radius, cosines of the inner and the outer edge of a cone
+	kind: uvec4 // 1 a cone, 3 a tube; 1: casts shadows
+}
+
+struct Candidate {
+	from: vec4 // w: 1 if light can come
+	way: vec4 // w: how far
+	light: vec4 // w: 1 if it needs a ray
+}
+
+// {place, first} and {how many}
+struct Cell {
+	place: ivec4
+	count: uvec4
+}
+
+struct Params {
+	batch: uvec4 // first surface, how many, first lamp, how many
+	counts: uvec4 // with a grid: lamps, cells, indices that are for all points, indices
+	settings: vec4 // how far from the surface; with a grid the size of a cell comes first
+}
+
+struct Counts { counts: uvec4 }
+
+struct Ray {
+	from, way: vec4
+	source: uvec4
+}
+
+struct Found {
+	place, normal: vec4
+	source: uvec4
+}
+
+struct Scatter {
+	counts: uvec4 // candidates, most rays
+	settings: vec4 // how far the rays went
+}
+
+struct Query {
+	place, normal, out_way: vec4
+	who: uvec4
+}
+
+struct Lighting { base, direct, glow: vec4 }
+
+struct Lookup {
+	counts: uvec4 // queries, cells, indices, surfaces
+	who: uvec4 // grid, revision, most surfaces of a cell
+	settings: vec4 // size of a cell, least cosine
+}
+
+fn finite3(v: vec3) -> bool {
+	let e = u32(2139095040)
+	return (bitcast_u32(v.x)&e)!=e&&(bitcast_u32(v.y)&e)!=e&&(bitcast_u32(v.z)&e)!=e
+}
+
+fn before(a, b: ivec3) -> bool {
+	if a.x!=b.x { return a.x<b.x }
+	if a.y!=b.y { return a.y<b.y }
+	return a.z<b.z
+}
+
+// The cell of a point, -1 if it has none, -2 if the grid does not reach it.
+fn cell_of(cells: [Cell], p: vec3, size_: float, count: u32) -> int {
+	let q = floor(p/size_)
+	let edge = float(1048576.0)
+	if !(size_>0.0)||!(abs(q.x)<=edge&&abs(q.y)<=edge&&abs(q.z)<=edge)||count>2147483647 { return -2 }
+	let k = ivec3(q)
+	var low = u32(0)
+	var high = count
+	for i in 0..32 {
+		if low>=high { break }
+		let middle = low+(high-low)/2
+		let c = cells[middle].place.xyz
+		if c.x==k.x&&c.y==k.y&&c.z==k.z { return int(middle) }
+		if before(k, c) { high = middle } else { low = middle+1 }
+	}
+	return -1
+}
+
+// For each surface and lamp: the ray to the lamp and the light if nothing is in the way.
+@compute(64)
+fn from_lamps(@builtin(global_invocation_id) id: uvec3, surfaces: [Surface], lamps: [Lamp], out: [Candidate], cells: [Cell], indices: [u32], params: Params) {
+	let i = id.x
+	if i>=params.batch.y*params.batch.w { return }
+	let s = params.batch.x+i/params.batch.w
+	let j = params.batch.z+i%params.batch.w
+	let p = surfaces[s].place.xyz
+	let n = surfaces[s].normal.xyz
+	var lamp = j
+	var bias = params.settings.x
+	var right = true
+	if GRID {
+		bias = params.settings.y
+		lamp = ~u32(0)
+		let c = cell_of(cells, p, params.settings.x, params.counts.y)
+		if c==-2 {
+			lamp = j
+		} else if j<params.counts.z {
+			if j<params.counts.w { lamp = indices[j] }
+		} else if c>=0 {
+			let k = j-params.counts.z
+			let first = u32(cells[c].place.w)
+			if k<cells[c].count.x&&first<params.counts.w&&k<params.counts.w-first { lamp = indices[first+k] }
+		}
+		right = lamp<params.counts.x
+	}
+	var from = vec4(0.0)
+	var way = vec4(0.0)
+	var light = vec4(0.0)
+	if right {
+		let l = lamps[lamp]
+		var target = l.place.xyz
+		if l.kind.x==3 { target += l.way.xyz*clamp(dot(p-target, l.way.xyz), -l.way.w, l.way.w) }
+		let d = target-p
+		let long = length(d)
+		if long>2.0*bias&&long<l.place.w {
+			let to = d/long
+			let cosine = max(dot(n, to), 0.0)
+			let t = long/l.place.w
+			let a = 1.0-t*t
+			var share = a*a/max(long*long, max(l.shape.x*l.shape.x, 0.0001))
+			if l.kind.x==1 {
+				let c = clamp((-dot(to, l.way.xyz)-l.shape.z)/max(l.shape.y-l.shape.z, 0.00001), 0.0, 1.0)
+				share = share*(c*c*(3.0-2.0*c))
+			}
+			let start = p+n*bias
+			let ray = target-start
+			let far = length(ray)-bias
+			if cosine>0.0&&far>0.0&&share>0.0 {
+				from = vec4(start, 1.0)
+				way = vec4(normalize(ray), far)
+				light = vec4(l.colour.xyz*l.colour.w*share*cosine, select(0.0, 1.0, l.kind.y!=0))
+			}
+		}
+	}
+	out[i].from = from
+	out[i].way = way
+	out[i].light = light
+}
+
+// The candidates that need a ray. Counts also those that have no place. counts: candidates, most rays.
+@compute(64)
+fn shadow_rays(@builtin(global_invocation_id) id: uvec3, candidates: [Candidate], out: [Ray], count: [u32], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let c = candidates[i]
+	if !(c.from.w>0.0&&c.way.w>0.0&&c.light.w>0.0)||!(dot(c.light.xyz, c.light.xyz)>0.0) { return }
+	let place = atomic_add(count[0], 1)-1
+	if place>=params.counts.y { return }
+	out[place].from = c.from
+	out[place].way = c.way
+	out[place].source = uvec4(i, 0, 0, 0)
+}
+
+// 1: seen without a ray, -1: not known yet.
+@compute(64)
+fn before_shadows(@builtin(global_invocation_id) id: uvec3, candidates: [Candidate], out: [float], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let c = candidates[i]
+	out[i] = select(-1.0, 1.0, c.from.w<=0.0||c.light.w<=0.0||dot(c.light.xyz, c.light.xyz)<=0.0)
+}
+
+@compute(64)
+fn shadows(@builtin(global_invocation_id) id: uvec3, candidates: [Candidate], found: [Found], count: [u32], out: [float], params: Scatter) {
+	let i = id.x
+	if i>=min(count[0], params.counts.y) { return }
+	let j = found[i].source.x
+	if j>=params.counts.x { return }
+	let c = candidates[j]
+	if c.from.w<=0.0||c.light.w<=0.0 { return }
+	let state = found[i].place.y
+	var seen = float(-1.0)
+	if c.way.w>0.0&&params.settings.x>0.0 {
+		if state==1.0 { seen = 0.0 }
+		if state==2.0&&c.way.w<=params.settings.x { seen = 1.0 }
+	}
+	out[j] = seen
+}
+
+// {light, how much is known} and {how much there could be} of each surface. counts: surfaces, lamps of each.
+@compute(64)
+fn sum_up(@builtin(global_invocation_id) id: uvec3, candidates: [Candidate], seen: [float], out: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	var sum = vec3(0.0)
+	var known = float(0.0)
+	var total = float(0.0)
+	for j in 0..params.counts.y {
+		let k = i*params.counts.y+j
+		let c = candidates[k]
+		if c.from.w<=0.0 { continue }
+		let light = max(c.light.xyz, vec3(0.0))
+		let energy = dot(light, vec3(0.2126, 0.7152, 0.0722))
+		total += energy
+		let v = seen[k]
+		if v>=0.0&&v<=1.0 {
+			known += energy
+			sum += light*v
+		}
+	}
+	out[i*2] = vec4(sum, known)
+	out[i*2+1] = vec4(total, 0.0, 0.0, 0.0)
+}
+
+// counts: first surface, how many, 1: the first of the sums.
+@compute(64)
+fn add_sums(@builtin(global_invocation_id) id: uvec3, sums, out: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	let k = (params.counts.x+i)*2
+	let first = params.counts.z!=0
+	out[k] = select(out[k], vec4(0.0), first)+sums[i*2]
+	out[k+1] = select(out[k+1], vec4(0.0), first)+sums[i*2+1]
+}
+
+// The surfaces with their light. If a part of it is not known the surface does not count at all.
+@compute(64)
+fn publish(@builtin(global_invocation_id) id: uvec3, sums: [vec4], surfaces, out: [Surface], params: Counts) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	let j = params.counts.x+i
+	let s = surfaces[j]
+	let a = sums[j*2]
+	let total = sums[j*2+1].x
+	var sure = float(1.0)
+	if total>0.0 { sure = clamp(a.w/total, 0.0, 1.0) }
+	out[j].place = s.place
+	out[j].normal = s.normal
+	out[j].base = vec4(s.base.xyz, select(s.base.w, 0.0, sure<0.99999))
+	out[j].direct = vec4(a.xyz, sure)
+	out[j].glow = s.glow
+}
+
+// The surface nearest to each question, from a table of cells.
+@compute(64)
+fn surfaces_of(@builtin(global_invocation_id) id: uvec3, queries: [Query], cells: [Cell], indices: [u32], surfaces: [Surface], out: [Lighting], params: Lookup) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	var base = vec4(0.0)
+	var direct = vec4(0.0)
+	var glow = vec4(0.0)
+	let q = queries[i]
+	let f = floor(q.place.xyz/params.settings.x)
+	let edge = float(1048576.0)
+	if q.place.w>0.0&&q.normal.w>0.0&&q.who.y==params.who.x&&q.who.z==params.who.y&&q.who.w==params.who.z&&finite3(q.place.xyz)&&finite3(q.normal.xyz)&&
+		finite3(vec3(q.place.w, q.normal.w, 0.0))&&finite3(f)&&abs(f.x)<=edge&&abs(f.y)<=edge&&abs(f.z)<=edge {
+		let c = ivec3(f)
+		let h = (u32(c.x)*73856093)^(u32(c.y)*19349663)^(u32(c.z)*83492791)
+		let mask = params.counts.y-1
+		var slot = (h^(h>>16))&mask
+		for k in 0..32 {
+			let place = cells[slot].place
+			let count = cells[slot].count.x
+			slot = slot+1&mask
+			if count==0 { break }
+			if place.x!=c.x||place.y!=c.y||place.z!=c.z { continue }
+			let first = u32(place.w)
+			if first>params.counts.z||count>params.counts.z-first||count>params.who.w { break }
+			var best = float(0.0)
+			for j in 0..count {
+				let n = indices[first+j]
+				if n>=params.counts.w { continue }
+				let r = surfaces[n].place.w
+				let d = length(q.place.xyz-surfaces[n].place.xyz)
+				let facing = dot(q.normal.xyz, surfaces[n].normal.xyz)
+				if r<=0.0||d>=r||facing<=params.settings.y { continue }
+				let score = (1.0-d/r)*clamp((facing-params.settings.y)/(1.0-params.settings.y), 0.0, 1.0)*surfaces[n].normal.w*surfaces[n].base.w
+				if score>best {
+					best = score
+					base = vec4(surfaces[n].base.xyz, score)
+					direct = surfaces[n].direct
+					glow = surfaces[n].glow
+				}
+			}
+			break
+		}
+	}
+	out[i].base = base
+	out[i].direct = direct
+	out[i].glow = glow
+}

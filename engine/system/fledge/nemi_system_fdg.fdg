@@ -1,0 +1,615 @@
+// What the engine asks of the operating system itself: sockets, TLS, cameras, windows, pads. A library of its own: a page in a browser has
+// none of it. It never frees the memory of a function that gives something else than a number, so all functions here give numbers; they may
+// be called from any thread. An address of the network is the `sockaddr` of the system in 128 bytes, a socket its handle, -1 for none.
+// docs/fledge/media.md
+use activity
+use arcore
+use android_files
+use android_input
+use android_screen
+use android_start
+use camera_ndk
+use camera_v4l2
+use camera_apple
+use codecs_android
+use codecs_apple
+use frame_times
+use http_curl
+use http_java
+use http_text
+use http_windows
+use jni
+use native
+use pads
+use speech_linux
+use speech_windows
+use sockets
+use tls_apple
+use tls_java
+use tls_openssl
+use tls_schannel
+use desktop
+use vitals
+use window_win32
+use window_x11
+
+@export fn nemi_system_fdg_udp_open(port, family: int, loopback, broadcast: bool) -> long { return sockets.udp_open(port, family, loopback, broadcast) }
+
+@export fn nemi_system_fdg_udp_send(socket: long, v6: bool, to: [u8], data: ptr, size: int) -> bool { return sockets.udp_send(socket, v6, to, data, size) }
+
+@export fn nemi_system_fdg_udp_broadcast(socket: long, v6: bool, to: [u8], data: ptr, size: int) -> bool {
+	return sockets.udp_broadcast(socket, v6, to, data, size)
+}
+
+@export fn nemi_system_fdg_udp_recv(socket: long, from: [u8], data: ptr, size: int) -> int { return sockets.udp_recv(socket, from, data, size) }
+
+@export fn nemi_system_fdg_tcp_connect(to: [u8]) -> long { return sockets.tcp_connect(to) }
+
+@export fn nemi_system_fdg_tcp_state(socket: long) -> int { return sockets.tcp_state(socket) }
+
+@export fn nemi_system_fdg_tcp_send(socket: long, data: ptr, size: int) -> int { return sockets.tcp_send(socket, data, size) }
+
+@export fn nemi_system_fdg_tcp_recv(socket: long, data: ptr, size: int) -> int { return sockets.tcp_recv(socket, data, size) }
+
+@export fn nemi_system_fdg_tcp_listen(port: int, loopback: bool) -> long { return sockets.tcp_listen(port, loopback) }
+
+@export fn nemi_system_fdg_tcp_accept(listener: long, from: [u8]) -> long { return sockets.tcp_accept(listener, from) }
+
+@export fn nemi_system_fdg_close(socket: long) { sockets.close(socket) }
+
+@export fn nemi_system_fdg_port(socket: long) -> int { return sockets.local_port(socket) }
+
+// Whether it is a socket for IPv6
+@export fn nemi_system_fdg_is_v6(socket: long) -> bool { return sockets.is_v6(socket) }
+
+@export fn nemi_system_fdg_family(address: [u8]) -> int { return sockets.family(address) }
+
+// The bytes of its sockaddr, 0 for none
+@export fn nemi_system_fdg_size(address: [u8]) -> int { return sockets.size(sockets.family(address)) }
+
+@export fn nemi_system_fdg_text(address, out: [u8]) -> int { return sockets.text(address, out) }
+
+@export fn nemi_system_fdg_resolve(host: str, port: int, prefer_v4: bool, out: [u8]) -> int { return sockets.resolve(host, port, prefer_v4, out) }
+
+// ---------------------------------------------------------------- TLS of OpenSSL, for engine/grpc/TlsOpenSsl.cpp
+// `row`: the numbers of a connection (tls_openssl.CELLS), zeros at first. `told`: why it failed.
+@export fn nemi_system_fdg_ssl_available() -> bool { return tls_openssl.available() }
+
+@export fn nemi_system_fdg_ssl_client(row: [long], host: str, verify: bool, roots: str, protocols: [str], told: fn(str)) -> bool {
+	return tls_openssl.client(row, host, verify, roots, protocols, told)
+}
+
+@export fn nemi_system_fdg_ssl_server(row: [long], certificate, key: str, protocols: [str], kept: [u8], told: fn(str)) -> bool {
+	return tls_openssl.server(row, certificate, key, protocols, native.at_bytes(kept), len(kept), told)
+}
+
+@export fn nemi_system_fdg_ssl_close(row: [long]) { tls_openssl.close(row) }
+
+@export fn nemi_system_fdg_ssl_put(row: [long], data: ptr, size: int) { tls_openssl.put(row, data, size) }
+
+@export fn nemi_system_fdg_ssl_take(row: [long], room: ptr, size: int) -> int { return tls_openssl.take(row, room, size) }
+
+@export fn nemi_system_fdg_ssl_shake(row: [long], told, chosen: fn(str)) -> int { return tls_openssl.shake(row, told, chosen) }
+
+@export fn nemi_system_fdg_ssl_write(row: [long], data: ptr, size: long, told: fn(str)) -> int { return tls_openssl.write(row, data, size, told) }
+
+@export fn nemi_system_fdg_ssl_read(row: [long], room: ptr, size: int, told: fn(str)) -> int { return tls_openssl.read(row, room, size, told) }
+
+// ---------------------------------------------------------------- TLS of Windows, for engine/grpc/TlsWindows.cpp
+// `row`: the numbers of a connection, 12 zeros at first. `send` takes bytes for the network, `take` opened ones.
+@export fn nemi_system_fdg_schannel_client(row: [long], verify: bool, roots: str, told: fn(str)) -> bool {
+	return tls_schannel.client(row, verify, roots, told)
+}
+
+@export fn nemi_system_fdg_schannel_close(row: [long]) { tls_schannel.close(row) }
+
+@export fn nemi_system_fdg_schannel_shake(row: [long], host: str, protocols: [str], data: ptr, size: int, send: fn(ptr, int), told, chosen: fn(str)) -> int {
+	return tls_schannel.shake(row, host, protocols, native.at(data), size, send, told, chosen)
+}
+
+@export fn nemi_system_fdg_schannel_write(row: [long], data: ptr, size: int, send: fn(ptr, int), told: fn(str)) -> int {
+	return tls_schannel.write(row, native.at(data), size, send, told)
+}
+
+@export fn nemi_system_fdg_schannel_read(row: [long], host: str, data: ptr, size: int, take, send: fn(ptr, int), told, chosen: fn(str)) -> int {
+	return tls_schannel.read(row, host, native.at(data), size, take, send, told, chosen)
+}
+
+// ---------------------------------------------------------------- cameras of Linux, for engine/video/linux/CameraV4l2.cpp
+@export fn nemi_system_fdg_v4l2_list(found: fn(str, str), mode: fn(int, int, int, str)) { camera_v4l2.list(found, mode) }
+
+@export fn nemi_system_fdg_v4l2_start(row: [long], path: str, fps: int, mode: fn(int, int, int, str), choose: fn(int) -> int, told: fn(str)) -> bool {
+	return camera_v4l2.start(row, path, fps, mode, choose, told)
+}
+
+@export fn nemi_system_fdg_v4l2_next(row: [long], picture: fn(ptr, int, long), told: fn(str)) -> bool { return camera_v4l2.next(row, picture, told) }
+
+@export fn nemi_system_fdg_v4l2_stop(row: [long]) { camera_v4l2.stop(row) }
+
+@export fn nemi_system_fdg_x11_open(row: [long], wish: [int], title: str) -> bool { return window_x11.open(row, wish, title) }
+
+@export fn nemi_system_fdg_x11_close(row: [long]) -> int {
+	window_x11.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_x11_events(row: [long], tell: fn(int, f32, f32, f32, f32, long, int), typed: fn(str)) -> int {
+	window_x11.events(row, tell, typed)
+	return 0
+}
+
+@export fn nemi_system_fdg_x11_title(row: [long], title: str) -> int {
+	window_x11.title(row, title)
+	return 0
+}
+
+@export fn nemi_system_fdg_x11_fullscreen(row: [long], on: bool) -> int {
+	window_x11.fullscreen(row, on)
+	return 0
+}
+
+@export fn nemi_system_fdg_x11_lock(row: [long], on: bool) -> bool { return window_x11.lock(row, on) }
+
+@export fn nemi_system_fdg_x11_cursor(row: [long], rgba, bgra: [u8], width, height, x, y: int) -> bool {
+	return window_x11.cursor(row, rgba, bgra, width, height, x, y)
+}
+
+@export fn nemi_system_fdg_x11_gl_start(row: [long], whole: bool) -> bool { return window_x11.gl_start(row, whole) }
+
+@export fn nemi_system_fdg_x11_gl_show(row: [long]) -> int {
+	window_x11.gl_show(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_x11_gl_stop(row: [long]) -> int {
+	window_x11.gl_stop(row)
+	return 0
+}
+
+// Which event is which number: for the test that holds them against the program's own.
+@export fn nemi_system_fdg_window_kind(i: int) -> int {
+	let all: [int] = [desktop.MOUSE_DOWN, desktop.MOUSE_UP, desktop.MOUSE_MOVE, desktop.MOUSE_WHEEL, desktop.KEY_DOWN, desktop.KEY_UP, desktop.CHAR, desktop.TOUCH_BEGIN, desktop.TOUCH_MOVE, desktop.TOUCH_END, desktop.RESIZED, desktop.FOCUS_GAINED, desktop.FOCUS_LOST, desktop.QUIT, desktop.REPEAT]
+	return all[i]
+}
+
+@export fn nemi_system_fdg_win32_open(row: [long], wish: [int], title: str, messages: ptr, scaled: bool) -> bool { return window_win32.open(row, wish, title, native.at(messages), scaled) }
+
+@export fn nemi_system_fdg_win32_events(row: [long]) -> int { return window_win32.events(row) }
+
+@export fn nemi_system_fdg_win32_message(row: [long], own, kind, w, l: long, tell: fn(int, f32, f32, f32, f32, long, int), shape: fn(ptr, int, int, int)) -> long { return window_win32.message(row, own, kind, w, l, tell, shape) }
+
+@export fn nemi_system_fdg_win32_lock(row: [long], on: bool) -> bool { return window_win32.lock(row, on) }
+
+@export fn nemi_system_fdg_win32_cursor(row: [long], bgra: [u8], width, height, x, y: int) -> bool { return window_win32.cursor(row, bgra, width, height, x, y) }
+
+@export fn nemi_system_fdg_win32_copy_text(row: [long], text: str) -> bool { return window_win32.copy_text(row, text) }
+
+@export fn nemi_system_fdg_win32_copy_png(row: [long], file: [u8]) -> bool { return window_win32.copy_png(row, file) }
+
+@export fn nemi_system_fdg_win32_browse(url: str) -> bool { return window_win32.browse(url) }
+
+@export fn nemi_system_fdg_win32_show(row: [long], mode, presence: int) -> int {
+	window_win32.show(row, mode, presence)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_close(row: [long]) -> int {
+	window_win32.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_title(row: [long], text: str) -> int {
+	window_win32.title(row, text)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_wait(row: [long], milliseconds: int) -> int {
+	window_win32.wait(row, milliseconds)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_gl_show(row: [long]) -> int {
+	window_win32.gl_show(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_measure(row: [long]) -> int {
+	window_win32.measure(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_fullscreen(row: [long], on: bool) -> int {
+	window_win32.fullscreen(row, on)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_copied(row: [long], told: fn(str)) -> int {
+	window_win32.copied(row, told)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_complain(text: str) -> int {
+	window_win32.complain(text)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_variable(name: str, told: fn(str)) -> int {
+	window_win32.variable(name, told)
+	return 0
+}
+
+@export fn nemi_system_fdg_win32_content(told: fn(str)) -> int {
+	window_win32.content(told)
+	return 0
+}
+
+@export fn nemi_system_fdg_pads_find(row: [long], now: long, found: fn(int, str)) -> int {
+	pads.linux_find(row, now, found)
+	return 0
+}
+
+@export fn nemi_system_fdg_pads_read(row: [long], pad: int, buttons: [bool], axes: [f32]) -> bool { return pads.linux_read(row, pad, buttons, axes) }
+
+@export fn nemi_system_fdg_pads_motors(row: [long], pad: int, connected: bool) -> bool { return pads.linux_motors(row, pad, connected) }
+
+@export fn nemi_system_fdg_pads_shake(row: [long], pad: int, low, high: f32) -> int {
+	pads.linux_shake(row, pad, low, high)
+	return 0
+}
+
+@export fn nemi_system_fdg_xinput_poll(row: [long], known: int, now: long, buttons: [bool], axes: [f32]) -> int {
+	return pads.windows_poll(row, known, now, buttons, axes)
+}
+
+@export fn nemi_system_fdg_xinput_motors(row: [long]) -> bool { return pads.windows_motors(row) }
+
+@export fn nemi_system_fdg_xinput_shake(row: [long], pad: int, low, high: f32) -> int {
+	pads.windows_shake(row, pad, low, high)
+	return 0
+}
+
+// Memory in bytes, -1 for unknown: of this program, free, all
+@export fn nemi_system_fdg_memory(windows: bool, out: [long]) -> int {
+	if windows { vitals.windows_memory(out) } else { vitals.linux_memory(out) }
+	return 0
+}
+
+@export fn nemi_system_fdg_linux_release(told: fn(str)) -> int {
+	told(vitals.linux_release())
+	return 0
+}
+
+@export fn nemi_system_fdg_windows_version(told: fn(str)) -> int {
+	told(vitals.windows_version())
+	return 0
+}
+
+@export fn nemi_system_fdg_android_property(name: str, told: fn(str)) -> int {
+	told(vitals.android_property(name))
+	return 0
+}
+
+@export fn nemi_system_fdg_android_heat(row: [long]) -> int { return vitals.android_heat(row) }
+
+@export fn nemi_system_fdg_speech_there(path: str) -> bool { return speech_linux.there(path) }
+
+@export fn nemi_system_fdg_speech_say(running: [long], text, language: str, interrupt: bool) -> bool {
+	return speech_linux.say(running, text, language, interrupt)
+}
+
+@export fn nemi_system_fdg_speech_stop(running: [long]) -> int {
+	speech_linux.stop(running)
+	return 0
+}
+
+@export fn nemi_system_fdg_sapi_there(voice: [long]) -> bool { return speech_windows.there(voice) }
+
+@export fn nemi_system_fdg_sapi_say(voice: [long], text: str, interrupt: bool) -> bool { return speech_windows.say(voice, text, interrupt) }
+
+@export fn nemi_system_fdg_sapi_stop(voice: [long]) -> int {
+	speech_windows.stop(voice)
+	return 0
+}
+
+@export fn nemi_system_fdg_windows_reader() -> bool { return speech_windows.reader() }
+
+// ---------------------------------------------------------------- codecs of Android, for engine/video/android
+// `row`: the numbers of a codec (codecs_android.CELLS), zeros at first. `take` gets each result: codecs_android.fdg says what.
+@export fn nemi_system_fdg_media_close(row: [long]) -> int {
+	codecs_android.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_reset(row: [long]) -> int {
+	codecs_android.reset(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_open_pictures(row: [long], hevc: bool, width, height: int, first: ptr, first_size: int, second: ptr, second_size: int) -> bool {
+	return codecs_android.open_pictures(row, hevc, width, height, first, first_size, second, second_size)
+}
+
+@export fn nemi_system_fdg_media_open_sound(row: [long], rate, channels: int, config: ptr, size: int) -> bool {
+	return codecs_android.open_sound(row, rate, channels, config, size)
+}
+
+@export fn nemi_system_fdg_media_put(row: [long], data: ptr, size: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_android.put(row, data, size, time, take)
+}
+
+@export fn nemi_system_fdg_media_finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	codecs_android.finish(row, take)
+	return 0
+}
+
+@export fn nemi_system_fdg_media_start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	return codecs_android.start_pictures(row, width, height, frames, per, kilobits, keys)
+}
+
+@export fn nemi_system_fdg_media_start_sound(row: [long], rate, channels: int) -> int { return codecs_android.start_sound(row, rate, channels) }
+
+@export fn nemi_system_fdg_media_put_picture(row: [long], light, color: ptr, stride, color_stride, width, height: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_android.put_picture(row, light, color, stride, color_stride, width, height, time, take)
+}
+
+@export fn nemi_system_fdg_media_put_sound(row: [long], data: ptr, count: int, time: long, end: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	return codecs_android.put_sound(row, data, count, time, end, take)
+}
+
+@export fn nemi_system_fdg_media_results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_android.results(row, 0, take) }
+
+@export fn nemi_system_fdg_media_end(row: [long], asked: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_android.end(row, asked, take) }
+
+// ---------------------------------------------------------------- cameras of Android, for engine/video/android/CameraAndroid.cpp
+@export fn nemi_system_fdg_camera2_list(found: fn(str, int), mode: fn(int, int, int)) { camera_ndk.list(found, mode) }
+
+// `row`: 10 zeros that the host keeps for the camera; 8 and 9 become the width and the height.
+@export fn nemi_system_fdg_camera2_start(row: [long], id: str, fps: int, mode: fn(int, int, int), choose: fn(int) -> int, pictures, device, session: ptr) -> str {
+	return camera_ndk.start(row, id, fps, mode, choose, pictures, device, session)
+}
+
+@export fn nemi_system_fdg_camera2_stop(row: [long]) { camera_ndk.stop(row) }
+
+@export fn nemi_system_fdg_camera2_picture(reader: ptr, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) { camera_ndk.picture(reader, take) }
+
+// ---------------------------------------------------------------- Java and the TLS of Android, for engine/grpc/TlsAndroid.cpp
+@export fn nemi_system_fdg_java_machine() -> long { return jni.machine() }
+
+// `row`: the numbers of a connection, 22 zeros at first. `vm`: the virtual machine
+@export fn nemi_system_fdg_java_tls_client(row: [long], vm: long, host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	return tls_java.client(row, vm, host, roots, verify, protocols, told)
+}
+
+@export fn nemi_system_fdg_java_tls_close(row: [long], vm: long) { tls_java.close(row, vm) }
+
+@export fn nemi_system_fdg_java_tls_step(row: [long], vm: long, data: ptr, size: int, plain: ptr, plain_size: int, send, take: fn(ptr, int), told, chosen: fn(str)) {
+	tls_java.step(row, vm, native.at(data), size, native.at(plain), plain_size, send, take, told, chosen)
+}
+
+// ---------------------------------------------------------------- Android, for engine/platform
+// Calls a method of the activity (activity.fdg): the number it gives, -1 when it threw, -2 when there is none.
+@export fn nemi_system_fdg_activity_call(vm, game: long, known: [long], name, kind: str, texts: [str], numbers: [long], told: fn(str)) -> long {
+	return activity.call(vm, game, known, name, kind, texts, numbers, told)
+}
+
+@export fn nemi_system_fdg_activity_copy(vm, game: long, data: ptr, size: int) -> bool { return activity.copy_picture(vm, game, native.at(data), size) }
+
+// A text of Java that came as an argument
+@export fn nemi_system_fdg_java_text(vm: long, text: ptr, told: fn(str)) {
+	let e = jni.env(vm)
+	if e!=0 { told(jni.from_wide(e, native.at(text), "")) }
+}
+
+@export fn nemi_system_fdg_java_leave(vm: long) { jni.leave(vm) }
+
+// `row`: 24 zeros at first, `pads`: 4 rows of 22 numbers (android_input.fdg)
+@export fn nemi_system_fdg_android_event(row: [long], pad_rows: [f32], event: ptr, vm: long, scale: f32, known: fn(int) -> bool, tell: fn(int, f32, f32, f32, f32, long, int)) -> bool {
+	return android_input.event(row, pad_rows, native.at(event), vm, scale, known, tell)
+}
+
+@export fn nemi_system_fdg_android_wishes(give: fn(str)) { android_start.wishes(give) }
+
+@export fn nemi_system_fdg_android_fast_cores() { android_start.take_fast_cores() }
+
+@export fn nemi_system_fdg_android_say(kind: int, line: str) { android_start.say(kind, line) }
+
+@export fn nemi_system_fdg_android_density(assets: long) -> int { return android_screen.density(assets) }
+
+// How large the picture in the window is (android_screen.fdg). `size`: 3 numbers, zeros at first.
+@export fn nemi_system_fdg_android_fit(window: long, weak: bool, factor: f32, size: [int]) -> f32 { return android_screen.fit(window, weak, factor, size) }
+
+@export fn nemi_system_fdg_android_fit_asked() -> bool { return android_screen.asked() }
+
+@export fn nemi_system_fdg_android_window_size(window: long, size: [int]) {
+	size[0] = android_screen.width(window)
+	size[1] = android_screen.height(window)
+}
+
+// OpenGL ES in the window. `row`: 6 zeros at first.
+@export fn nemi_system_fdg_gles_begin(row: [long], gpu: fn(str)) -> bool { return android_screen.begin(row, gpu) }
+
+@export fn nemi_system_fdg_gles_open(row: [long], window: long) -> bool { return android_screen.open(row, window) }
+
+@export fn nemi_system_fdg_gles_size(row: [long], size: [int]) -> bool { return android_screen.size(row, size) }
+
+@export fn nemi_system_fdg_gles_show(row: [long]) -> bool { return android_screen.show(row) }
+
+@export fn nemi_system_fdg_gles_close(row: [long]) { android_screen.close(row) }
+
+@export fn nemi_system_fdg_gles_end(row: [long]) { android_screen.end(row) }
+
+// A file of the APK in `row` of 3 numbers (android_files.fdg)
+@export fn nemi_system_fdg_apk_open(row: [long], assets: long, path: str) -> bool { return android_files.open(row, assets, path) }
+
+@export fn nemi_system_fdg_apk_read(row: [long], from: long, to: ptr, bytes: long) -> bool { return android_files.read(row, from, native.at(to), bytes) }
+
+@export fn nemi_system_fdg_apk_close(row: [long]) { android_files.close(row) }
+
+@export fn nemi_system_fdg_apk_whole(assets: long, path: str, take: fn(ptr, long)) -> bool { return android_files.whole(assets, path, take) }
+
+@export fn nemi_system_fdg_android_catch_prints() -> int { return android_files.catch_prints() }
+
+@export fn nemi_system_fdg_android_next_prints(from: int, kept: [u8], held: [int]) -> bool { return android_files.next_prints(from, kept, held) }
+
+@export fn nemi_system_fdg_android_drain(queue: long, known: fn(int) -> bool) -> int { return android_files.drain(queue, known) }
+
+@export fn nemi_system_fdg_android_frame(row: [f64], wall, cpu: [f32], start, ms, window: f64, most: long, backend: str) -> bool {
+	return frame_times.frame(row, wall, cpu, start, ms, window, most, backend)
+}
+
+// ---------------------------------------------------------------- codecs of Apple, for engine/video/apple
+// `row`: 55 zeros at first (codecs_apple.fdg)
+@export fn nemi_system_fdg_apple_close(row: [long]) -> int {
+	codecs_apple.close(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_reset(row: [long]) -> int {
+	codecs_apple.reset(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_open_pictures(row: [long], hevc, full: bool, sets: ptr, sizes: [long], prefix: int) -> bool {
+	return codecs_apple.open_pictures(row, hevc, full, sets, sizes, prefix)
+}
+
+@export fn nemi_system_fdg_apple_put(row: [long], data: ptr, size: int, alone: bool, time, duration: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return codecs_apple.put(row, data, size, alone, time, duration, take)
+}
+
+@export fn nemi_system_fdg_apple_finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	codecs_apple.finish(row, take)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	return codecs_apple.start_pictures(row, width, height, frames, per, kilobits, keys)
+}
+
+@export fn nemi_system_fdg_apple_put_picture(row: [long], light, color: ptr, stride, color_stride: int, time: long) -> bool {
+	return codecs_apple.put_picture(row, light, color, stride, color_stride, time)
+}
+
+@export fn nemi_system_fdg_apple_waiting(row: [long]) -> int { return codecs_apple.waiting(row) }
+
+@export fn nemi_system_fdg_apple_end(row: [long]) -> int {
+	codecs_apple.end(row)
+	return 0
+}
+
+@export fn nemi_system_fdg_apple_results(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool { return codecs_apple.results(row, take) }
+
+@export fn nemi_system_fdg_apple_open_sound(row: [long], cookie: ptr, size, rate, channels, other_channels: int) -> bool {
+	return codecs_apple.open_sound(row, cookie, size, rate, channels, other_channels)
+}
+
+@export fn nemi_system_fdg_apple_put_sound(row: [long], data: ptr, size: int, take: fn(ptr, int)) -> bool { return codecs_apple.put_sound(row, data, size, take) }
+
+@export fn nemi_system_fdg_apple_start_sound(row: [long], rate, channels: int) -> int { return codecs_apple.start_sound(row, rate, channels) }
+
+@export fn nemi_system_fdg_apple_encode_sound(row: [long], data: ptr, count: int, end: bool, take: fn(ptr, int, long, long)) -> int {
+	return codecs_apple.encode_sound(row, data, count, end, take)
+}
+
+@export fn nemi_system_fdg_apple_tls_client(row: [long], host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	return tls_apple.client(row, host, roots, verify, protocols, told)
+}
+
+@export fn nemi_system_fdg_apple_tls_step(row: [long], data: ptr, size: int, plain: ptr, plain_size: int, room: ptr, take: fn(int), told, chosen: fn(str)) {
+	tls_apple.step(row, native.at(data), size, native.at(plain), plain_size, native.at(room), take, told, chosen)
+}
+
+@export fn nemi_system_fdg_apple_tls_close(row: [long]) { tls_apple.close(row) }
+
+@export fn nemi_system_fdg_apple_cameras(computer: bool, found: fn(str, str, int), mode: fn(int, int, int)) { camera_apple.list(computer, found, mode) }
+
+@export fn nemi_system_fdg_apple_camera_start(row: [long], computer: bool, id: str, width, height, fps: int, viewer: ptr) -> str {
+	return camera_apple.start(row, computer, id, width, height, fps, viewer)
+}
+
+@export fn nemi_system_fdg_apple_camera_stop(row: [long]) { camera_apple.stop(row) }
+
+@export fn nemi_system_fdg_apple_camera_picture(row: [long], sample: ptr, take: fn(ptr, ptr, int, int, int, int, int, long)) { camera_apple.picture(row, sample, take) }
+
+// ---------------------------------------------------------------- augmented reality of Android, for engine/xr/ArCoreBackend.cpp
+// `row`: 76 numbers that the host keeps for a session, zeros at first but for the time of the last frame, -1 (70), and the number of the next plane, 1
+// (71). `planes`: two for each plane that `arcore_update` asks room for. `anchors`: what `arcore_add` gave.
+@export fn nemi_system_fdg_arcore_find(row: [long], vm, game: long) -> str { return arcore.find(row, vm, game) }
+
+@export fn nemi_system_fdg_arcore_start(row, planes, anchors: [long], vm, game: long, horizontal, vertical, light, depth: bool) -> str {
+	return arcore.start(row, planes, anchors, vm, game, horizontal, vertical, light, depth)
+}
+
+@export fn nemi_system_fdg_arcore_stop(row, planes, anchors: [long]) { arcore.stop(row, planes, anchors) }
+
+@export fn nemi_system_fdg_arcore_display(row: [long], turn, width, height: int) { arcore.display(row, turn, width, height) }
+
+@export fn nemi_system_fdg_arcore_update(row: [long]) -> int { return arcore.update(row) }
+
+@export fn nemi_system_fdg_arcore_read(
+	row, planes, anchors: [long],
+	n: int,
+	numbers: [f32],
+	camera: fn(int),
+	plane: fn(long, int, int, int, long),
+	anchor: fn(int, int),
+	light: fn(f32, f32, f32, f32)
+) { arcore.read(row, planes, anchors, n, numbers, arcore.Tell { camera, plane, anchor, light }) }
+
+@export fn nemi_system_fdg_arcore_add(row, planes: [long], plane: long, pose: [f32]) -> long { return arcore.add(row, planes, plane, pose) }
+
+@export fn nemi_system_fdg_arcore_drop(row: [long], anchor: long) { arcore.drop(row, anchor) }
+
+@export fn nemi_system_fdg_arcore_picture(row: [long], six: [f32], take: fn(ptr, ptr, ptr, int, int, int, int, int)) { arcore.picture(row, six, take) }
+
+@export fn nemi_system_fdg_arcore_depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) { arcore.depth(row, six, take) }
+
+// ---------------------------------------------------------------- web requests, for engine/system/http/HttpNative.cpp
+// The answer is a number of http_java.fdg, 0 when all came; `why` gets the reason of others. Not for the host that wanted no more.
+@export fn nemi_system_fdg_java_http(
+	vm: long,
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	began: fn(int) -> bool,
+	header: fn(str, str),
+	took: fn(ptr, int) -> bool,
+	why: fn(str)
+) -> int {
+	return http_java.told(vm, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took }, why)
+}
+
+@export fn nemi_system_fdg_windows_http(
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	began: fn(int) -> bool,
+	header: fn(str, str),
+	took: fn(ptr, int) -> bool,
+	why: fn(str)
+) -> int {
+	return http_windows.request(http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_java.Host { began, header, took }, why)
+}
+
+// libcurl, ready for requests, or 0; asked once in a program
+@export fn nemi_system_fdg_curl_open() -> long { return http_curl.open() }
+
+// `line` and `part` are functions as curl wants them for headers and body; `of` is their last argument.
+@export fn nemi_system_fdg_curl_http(
+	curl: long,
+	address, method: str,
+	headers: [str],
+	body: ptr,
+	size, connect, read: int,
+	follow, alone: bool,
+	line, part, of: ptr,
+	why: fn(str)
+) -> int {
+	return http_curl.request(curl, http_java.Wish { address, method, headers, body, size, connect, read, follow, alone }, http_curl.Sink { line, part, of }, why)
+}
+
+@export fn nemi_system_fdg_http_headers(block: str, take: fn(str, str)) { http_text.headers(block, take) }

@@ -1,0 +1,563 @@
+// Textures in blocks of 4 x 4 pixels as graphics cards read them, unpacked to RGBA of 8 bits: ETC2 and EAC (Khronos Data
+// Format Specification), BC1 to BC5 and BC7 (D3D, BPTC). BC2 is only found in DDS and BLP files.
+use encoding
+
+enum Format { Plain, Etc2Rgb, Etc2Rgba, EacR11, Bc1, Bc3, Bc4, Bc7, Astc4, Astc6, Bc5, Bc6Unsigned, Bc6Signed, Bc2 } // render::BlockFormat, and BC2
+
+fn bytes_of(f: Format) -> int {
+	return match f {
+		Plain => 4 // of a pixel
+		Etc2Rgb|EacR11|Bc1|Bc4 => 8
+		_ => 16
+	}
+}
+
+fn edge(f: Format) -> int {
+	return match f {
+		Plain => 1
+		Astc6 => 6
+		_ => 4
+	}
+}
+
+// Bytes of a picture.
+fn size(f: Format, width, height: int) -> long {
+	if width<=0||height<=0 { return 0 }
+	let d = edge(f)
+	return long((width+d-1)/d)*long((height+d-1)/d)*long(bytes_of(f))
+}
+
+fn readable(f: Format) -> bool {
+	return match f {
+		Astc4|Astc6|Bc6Unsigned|Bc6Signed => false
+		_ => true
+	}
+}
+
+let ETC_STEPS: [int] = [2, 8, 5, 17, 9, 29, 13, 42, 18, 60, 24, 80, 33, 106, 47, 183]
+let ETC_FAR: [int] = [3, 6, 11, 16, 23, 32, 41, 64]
+let EAC_STEPS: [int] = [-3, -6, -9, -15, 2, 5, 8, 14, -3, -7, -10, -13, 2, 6, 9, 12, -2, -5, -8, -13, 1, 4, 7, 12, -2, -4, -6,
+	-13, 1, 3, 5, 12, -3, -6, -8, -12, 2, 5, 7, 11, -3, -7, -9, -11, 2, 6, 8, 10, -4, -7, -8, -11, 3, 6, 7, 10, -3, -5, -8, -11,
+	2, 4, 7, 10, -2, -6, -8, -10, 1, 5, 7, 9, -2, -5, -8, -10, 1, 4, 7, 9, -2, -4, -8, -10, 1, 3, 7, 9, -2, -5, -7, -10, 1, 4, 6,
+	9, -3, -4, -7, -10, 2, 3, 6, 9, -1, -2, -3, -10, 0, 1, 2, 9, -4, -6, -8, -9, 3, 5, 7, 8, -3, -5, -7, -9, 2, 4, 6, 8]
+
+let BLACK = 0xff000000
+
+// Memory that the blocks of a picture share.
+struct Work {
+	edge: [u8] // a block that is only in part in the picture
+	paint: [u32] // the colours of a block, red lowest: four, or four for each half
+	ends: [int] // BC7: [subset][end][rgba]
+	first: [int]
+	second: [int]
+}
+
+fn work() -> Work {
+	return Work { edge: array(64, 0), paint: array(8, 0), ends: array(24, 0), first: array(16, 0), second: array(16, 0) }
+}
+
+fn byte(v: int) -> int {
+	return v<0 ? 0 : v>255 ? 255 : v
+}
+
+fn _five(v: int) -> int {
+	return v<<3|v>>2
+}
+
+fn _six(v: int) -> int {
+	return v<<2|v>>4
+}
+
+fn _seven(v: int) -> int {
+	return v<<1|v>>6
+}
+
+fn _signed3(v: int) -> int {
+	return v>=4 ? v-8 : v
+}
+
+// 32 bits from byte `at` on, the first byte highest.
+fn _high_first(b: [u8], at: int) -> int {
+	return int(long(encoding.get_be(b, at, 4)<<32)>>32)
+}
+
+fn low_first(b: [u8], at: int) -> long {
+	return long(encoding.get_le(b, at, 4))
+}
+
+// Where the pixels of a block go: the first byte, and the bytes from one row to the next.
+value struct Place {
+	first: int
+	row: int
+}
+
+fn _rgba(r, g, b: int) -> long {
+	return long(r|g<<8|b<<16)|BLACK
+}
+
+// Two pixels from byte `at` on.
+fn _put(out: [u8], at: int, one, two: long) {
+	encoding.put_le(out, at, u64(one|two<<32), 8)
+}
+
+// Which of the colours the pixels of a row have: 2 bits for each, the first lowest.
+fn _paint(w: Work, out: [u8], at, picks: int) {
+	let c = w.paint
+	_put(out, at, c[picks&3], c[picks>>2&3])
+	_put(out, at+8, c[picks>>4&3], c[picks>>6&3])
+}
+
+// ETC has the picks in columns, the low and the high bits apart. `second` has a bit for each pixel, in the same order, that takes
+// the second four colours.
+fn _etc_paint(w: Work, out: [u8], t: Place, low, second: int) {
+	let c = w.paint
+	for y in 0..4 {
+		let at = t.first+y*t.row
+		let p = low>>y
+		let s = second>>y
+		_put(out, at, c[p&1|p>>15&2|s<<2&4], c[p>>4&1|p>>19&2|s>>2&4])
+		_put(out, at+8, c[p>>8&1|p>>23&2|s>>6&4], c[p>>12&1|p>>27&2|s>>10&4])
+	}
+}
+
+// One colour.
+fn _fill(out: [u8], t: Place, colour: long) {
+	for y in 0..4 {
+		_put(out, t.first+y*t.row, colour, colour)
+		_put(out, t.first+y*t.row+8, colour, colour)
+	}
+}
+
+// A colour with a step, the same in all channels.
+fn _step(r, g, b, s: int) -> long {
+	return _rgba(byte(r+s), byte(g+s), byte(b+s))
+}
+
+fn _etc_steps(w: Work, half, r, g, b, table: int) {
+	let near = ETC_STEPS[table*2]
+	let far = ETC_STEPS[table*2+1]
+	w.paint[half] = _step(r, g, b, near)
+	w.paint[half+1] = _step(r, g, b, far)
+	w.paint[half+2] = _step(r, g, b, -near)
+	w.paint[half+3] = _step(r, g, b, -far)
+}
+
+fn _etc2(w: Work, out: [u8], t: Place, b: [u8], at: int) {
+	let hi = _high_first(b, at)
+	let low = _high_first(b, at+4)
+	let one_table = hi>>5&7
+	let two_table = hi>>2&7
+	if (hi&2)==0 {
+		_etc_steps(w, 0, (hi>>28&15)*17, (hi>>20&15)*17, (hi>>12&15)*17, one_table)
+		_etc_steps(w, 4, (hi>>24&15)*17, (hi>>16&15)*17, (hi>>8&15)*17, two_table)
+	} else {
+		let r = hi>>27&31
+		let g = hi>>19&31
+		let bl = hi>>11&31
+		let r2 = r+_signed3(hi>>24&7)
+		let g2 = g+_signed3(hi>>16&7)
+		let b2 = bl+_signed3(hi>>8&7)
+		if r2<0||r2>31 {
+			_etc2_t(w, out, t, hi, low)
+			return
+		}
+		if g2<0||g2>31 {
+			_etc2_h(w, out, t, hi, low)
+			return
+		}
+		if b2<0||b2>31 {
+			_etc2_planar(out, t, hi, low)
+			return
+		}
+		_etc_steps(w, 0, _five(r), _five(g), _five(bl), one_table)
+		_etc_steps(w, 4, _five(r2), _five(g2), _five(b2), two_table)
+	}
+	_etc_paint(w, out, t, low, (hi&1)==1 ? 0xcccc : 0xff00) // the halves are above each other, or side by side
+}
+
+fn _etc2_t(w: Work, out: [u8], t: Place, hi, low: int) {
+	let d = ETC_FAR[(hi>>2&3)<<1|hi&1]
+	let r = (hi>>12&15)*17
+	let g = (hi>>8&15)*17
+	let b = (hi>>4&15)*17
+	let one = _rgba(((hi>>27&3)<<2|hi>>24&3)*17, (hi>>20&15)*17, (hi>>16&15)*17)
+	w.paint[0] = one
+	w.paint[1] = _step(r, g, b, d)
+	w.paint[2] = _step(r, g, b, 0)
+	w.paint[3] = _step(r, g, b, -d)
+	_etc_paint(w, out, t, low, 0)
+}
+
+fn _etc2_h(w: Work, out: [u8], t: Place, hi, low: int) {
+	let r = hi>>27&15
+	let g = (hi>>24&7)<<1|hi>>20&1
+	let b = (hi>>19&1)<<3|hi>>15&7
+	let r2 = hi>>11&15
+	let g2 = hi>>7&15
+	let b2 = hi>>3&15
+	let order = (r<<8|g<<4|b)>=(r2<<8|g2<<4|b2) ? 1 : 0
+	let d = ETC_FAR[(hi>>2&1)<<2|(hi&1)<<1|order]
+	w.paint[0] = _step(r*17, g*17, b*17, d)
+	w.paint[1] = _step(r*17, g*17, b*17, -d)
+	w.paint[2] = _step(r2*17, g2*17, b2*17, d)
+	w.paint[3] = _step(r2*17, g2*17, b2*17, -d)
+	_etc_paint(w, out, t, low, 0)
+}
+
+fn _plane(x, y, origin, across, down: int) -> int {
+	return byte((x*(across-origin)+y*(down-origin)+4*origin+2)>>2)
+}
+
+fn _etc2_planar(out: [u8], t: Place, hi, low: int) {
+	let r = _six(hi>>25&63)
+	let g = _seven((hi>>24&1)<<6|hi>>17&63)
+	let b = _six((hi>>16&1)<<5|(hi>>11&3)<<3|hi>>7&7)
+	let rh = _six((hi>>2&31)<<1|hi&1)
+	let gh = _seven(low>>25&127)
+	let bh = _six(low>>19&63)
+	let rv = _six(low>>13&63)
+	let gv = _seven(low>>6&127)
+	let bv = _six(low&63)
+	for y in 0..4 {
+		let at = t.first+y*t.row
+		for x in 0..4 {
+			encoding.put_le(out, at+x*4, u64(_rgba(_plane(x, y, r, rh, rv), _plane(x, y, g, gh, gv), _plane(x, y, b, bh, bv))), 4)
+		}
+	}
+}
+
+// One channel of a block from 8 values, the first lowest. `picks` has 3 bits for each pixel in the order of the rows.
+fn _channel(out: [u8], t: Place, channel: int, values: u64, picks: long) {
+	unchecked {
+		for y in 0..4 {
+			let at = t.first+y*t.row+channel
+			let row = int(picks>>(y*12)&0xfff)
+			for x in 0..4 { out[at+x*4] = int(values>>((row>>(x*3)&7)*8)&u64(255)) }
+		}
+	}
+}
+
+// EAC has the picks in columns, the first pixel highest.
+fn _eac_picks(b: [u8], at: int) -> long {
+	let bits = long(b[at+2]<<8|b[at+3])<<32|long(_high_first(b, at+4))&long(0xffffffff)
+	var out = long(0)
+	for y in 0..4 {
+		for x in 0..4 { out = out|(bits>>(45-3*(x*4+y))&7)<<(3*(y*4+x)) }
+	}
+	return out
+}
+
+fn _eac_alpha(out: [u8], t: Place, b: [u8], at: int) {
+	let base = b[at]
+	let by = b[at+1]>>4
+	let row = (b[at+1]&15)*8
+	var values = u64(0)
+	for i in 0..8 { values = values|u64(byte(base+EAC_STEPS[row+i]*by))<<(i*8) }
+	_channel(out, t, 3, values, _eac_picks(b, at))
+}
+
+fn _eac_red(out: [u8], t: Place, b: [u8], at: int) {
+	let base = b[at]*8+4
+	let by = b[at+1]>>4
+	let row = (b[at+1]&15)*8
+	var values = u64(0)
+	for i in 0..8 {
+		let step = EAC_STEPS[row+i]
+		let v = min(max(base+(by>0 ? step*by*8 : step), 0), 2047)
+		values = values|u64((v*255+1023)/2047)<<(i*8)
+	}
+	_fill(out, t, BLACK)
+	_channel(out, t, 0, values, _eac_picks(b, at))
+}
+
+// The colours of BC1, BC2 and BC3.
+fn _bc_colours(w: Work, out: [u8], t: Place, b: [u8], at: int, always_four: bool) {
+	let ends = long(encoding.get_le(b, at, 4))
+	let c0 = int(ends&0xffff)
+	let c1 = int(ends>>16)
+	let r0 = _five(c0>>11)
+	let g0 = _six(c0>>5&63)
+	let b0 = _five(c0&31)
+	let r1 = _five(c1>>11)
+	let g1 = _six(c1>>5&63)
+	let b1 = _five(c1&31)
+	let four = always_four||c0>c1
+	let near_first = four ? _rgba((2*r0+r1)/3, (2*g0+g1)/3, (2*b0+b1)/3) : _rgba((r0+r1)/2, (g0+g1)/2, (b0+b1)/2)
+	let near_last = four ? _rgba((r0+2*r1)/3, (g0+2*g1)/3, (b0+2*b1)/3) : 0
+	w.paint[0] = _rgba(r0, g0, b0)
+	w.paint[1] = _rgba(r1, g1, b1)
+	w.paint[2] = near_first
+	w.paint[3] = near_last
+	let picks = int(long(encoding.get_le(b, at+4, 4)<<32)>>32)
+	for y in 0..4 { _paint(w, out, t.first+y*t.row, picks>>(y*8)) }
+}
+
+fn _bc4(out: [u8], t: Place, b: [u8], at, channel: int) {
+	let a = b[at]
+	let z = b[at+1]
+	var values = u64(a|z<<8)
+	if a>z {
+		for i in 2..8 { values = values|u64(((8-i)*a+(i-1)*z)/7)<<(i*8) }
+	} else {
+		for i in 2..6 { values = values|u64(((6-i)*a+(i-1)*z)/5)<<(i*8) }
+		values = values|u64(255)<<56
+	}
+	_channel(out, t, channel, values, low_first(b, at+2)|long(b[at+6]|b[at+7]<<8)<<32)
+}
+
+fn _at(t: Place, x, y: int) -> int {
+	return t.first+y*t.row+x*4
+}
+
+// Red and green are the x and y of a normal; blue becomes its z.
+fn _normals(out: [u8], t: Place) {
+	for y in 0..4 {
+		for x in 0..4 {
+			let p = _at(t, x, y)
+			let nx = f32(out[p])/127.5-1.0
+			let ny = f32(out[p+1])/127.5-1.0
+			let left = 1.0-nx*nx-ny*ny
+			let nz = sqrt(left>0.0 ? left : f32(0.0))
+			out[p+2] = int((nz+1.0)*127.5+0.5)
+			out[p+3] = 255
+		}
+	}
+}
+
+// Of the BC7 specification: the subset of each pixel, 2 bits each, pixel 0 lowest; the pixels whose index has a bit less.
+let BC7_HALVES: [long] = [0x50505050, 0x40404040, 0x54545454, 0x54505040, 0x50404000, 0x55545450, 0x55545040, 0x54504000,
+	0x50400000, 0x55555450, 0x55544000, 0x54400000, 0x55555440, 0x55550000, 0x55555500, 0x55000000, 0x55150100, 0x00004054,
+	0x15010000, 0x00405054, 0x00004050, 0x15050100, 0x05010000, 0x40505054, 0x00404050, 0x05010100, 0x14141414, 0x05141450,
+	0x01155440, 0x00555500, 0x15014054, 0x05414150, 0x44444444, 0x55005500, 0x11441144, 0x05055050, 0x05500550, 0x11114444,
+	0x41144114, 0x44111144, 0x15055054, 0x01055040, 0x05041050, 0x05455150, 0x14414114, 0x50050550, 0x41411414, 0x00141400,
+	0x00041504, 0x00105410, 0x10541000, 0x04150400, 0x50410514, 0x41051450, 0x05415014, 0x14054150, 0x41050514, 0x41505014,
+	0x40011554, 0x54150140, 0x50505500, 0x00555050, 0x15151010, 0x54540404]
+let BC7_THIRDS: [long] = [0xaa685050, 0x6a5a5040, 0x5a5a4200, 0x5450a0a8, 0xa5a50000, 0xa0a05050, 0x5555a0a0, 0x5a5a5050,
+	0xaa550000, 0xaa555500, 0xaaaa5500, 0x90909090, 0x94949494, 0xa4a4a4a4, 0xa9a59450, 0x2a0a4250, 0xa5945040, 0x0a425054,
+	0xa5a5a500, 0x55a0a0a0, 0xa8a85454, 0x6a6a4040, 0xa4a45000, 0x1a1a0500, 0x0050a4a4, 0xaaa59090, 0x14696914, 0x69691400,
+	0xa08585a0, 0xaa821414, 0x50a4a450, 0x6a5a0200, 0xa9a58000, 0x5090a0a8, 0xa8a09050, 0x24242424, 0x00aa5500, 0x24924924,
+	0x24499224, 0x50a50a50, 0x500aa550, 0xaaaa4444, 0x66660000, 0xa5a0a5a0, 0x50a050a0, 0x69286928, 0x44aaaa44, 0x66666600,
+	0xaa444444, 0x54a854a8, 0x95809580, 0x96969600, 0xa85454a8, 0x80959580, 0xaa141414, 0x96960000, 0xaaaa1414, 0xa05050a0,
+	0xa0a5a5a0, 0x96000000, 0x40804080, 0xa9a8a9a8, 0xaaaaaa44, 0x2a4a5254]
+let BC7_HALF_SHORT: [int] = [15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 2, 8, 2, 2, 8, 8, 15, 2, 8, 2, 2,
+	8, 8, 2, 2, 15, 15, 6, 8, 2, 8, 15, 15, 2, 8, 2, 2, 2, 15, 15, 6, 6, 2, 6, 8, 15, 15, 2, 2, 15, 15, 15, 15, 15, 2, 2, 15]
+let BC7_THIRD_SHORT: [int] = [3, 3, 15, 15, 8, 3, 15, 15, 8, 8, 6, 6, 6, 5, 3, 3, 3, 3, 8, 15, 3, 3, 6, 10, 5, 8, 8, 6, 8, 5, 15,
+	15, 8, 15, 3, 5, 6, 10, 8, 15, 15, 3, 15, 5, 15, 15, 15, 15, 3, 15, 5, 5, 5, 8, 5, 10, 5, 10, 8, 13, 15, 12, 3, 3]
+let BC7_THIRD_SHORT2: [int] = [15, 8, 8, 3, 15, 15, 3, 8, 15, 15, 15, 15, 15, 15, 15, 8, 15, 8, 15, 3, 15, 8, 15, 8, 3, 15, 6, 10,
+	15, 15, 10, 8, 15, 3, 15, 10, 10, 8, 9, 10, 6, 15, 8, 15, 3, 6, 6, 8, 15, 3, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 3, 15, 15,
+	8]
+// How much of the second end an index takes, in 64ths: for 2, 3 and 4 bits, one list after the other.
+let BC7_SHARES: [int] = [0, 21, 43, 64, 0, 9, 18, 27, 37, 46, 55, 64, 0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
+
+value struct Mode {
+	subsets: int
+	partition: int // bits
+	rotation: int
+	choice: int
+	colour: int
+	alpha: int
+	own_bits: int // a lowest bit for each end
+	shared_bits: int // one for both ends of a subset
+	index: int
+	index2: int
+}
+
+let BC7_MODES: [Mode] = [
+	Mode { subsets: 3, partition: 4, rotation: 0, choice: 0, colour: 4, alpha: 0, own_bits: 1, shared_bits: 0, index: 3, index2: 0 },
+	Mode { subsets: 2, partition: 6, rotation: 0, choice: 0, colour: 6, alpha: 0, own_bits: 0, shared_bits: 1, index: 3, index2: 0 },
+	Mode { subsets: 3, partition: 6, rotation: 0, choice: 0, colour: 5, alpha: 0, own_bits: 0, shared_bits: 0, index: 2, index2: 0 },
+	Mode { subsets: 2, partition: 6, rotation: 0, choice: 0, colour: 7, alpha: 0, own_bits: 1, shared_bits: 0, index: 2, index2: 0 },
+	Mode { subsets: 1, partition: 0, rotation: 2, choice: 1, colour: 5, alpha: 6, own_bits: 0, shared_bits: 0, index: 2, index2: 3 },
+	Mode { subsets: 1, partition: 0, rotation: 2, choice: 0, colour: 7, alpha: 8, own_bits: 0, shared_bits: 0, index: 2, index2: 2 },
+	Mode { subsets: 1, partition: 0, rotation: 0, choice: 0, colour: 7, alpha: 7, own_bits: 1, shared_bits: 0, index: 4, index2: 0 },
+	Mode { subsets: 2, partition: 6, rotation: 0, choice: 0, colour: 5, alpha: 5, own_bits: 1, shared_bits: 0, index: 2, index2: 0 }
+]
+
+// The 128 bits of a block, lowest first.
+value struct Bits {
+	low: u64
+	high: u64
+	at: int
+}
+
+fn _bits_at(b: Bits, count: int) -> int {
+	let mask = (u64(1)<<count)-u64(1)
+	if b.at>=64 { return int(b.high>>(b.at-64)&mask) }
+	let v = b.low>>b.at
+	return int((b.at==0 ? v : v|b.high<<(64-b.at))&mask)
+}
+
+fn _bc7(w: Work, out: [u8], t: Place, b: [u8], at: int) {
+	var mode = 0
+	while mode<8&&(b[at]>>mode&1)==0 { mode++ }
+	if mode==8 { // reserved
+		_fill(out, t, 0)
+		return
+	}
+	let m = BC7_MODES[mode]
+	var bits = Bits {
+		low: u64(low_first(b, at))|u64(low_first(b, at+4))<<32
+		high: u64(low_first(b, at+8))|u64(low_first(b, at+12))<<32
+		at: mode+1
+	}
+	let partition = _bits_at(bits, m.partition)
+	bits.at += m.partition
+	let rotation = _bits_at(bits, m.rotation)
+	bits.at += m.rotation
+	let choice = _bits_at(bits, m.choice)
+	bits.at += m.choice
+	let ends = w.ends
+	for c in 0..3 {
+		for e in 0..m.subsets*2 {
+			ends[e*4+c] = _bits_at(bits, m.colour)
+			bits.at += m.colour
+		}
+	}
+	for e in 0..m.subsets*2 {
+		ends[e*4+3] = m.alpha>0 ? _bits_at(bits, m.alpha) : 255
+		bits.at += m.alpha
+	}
+	for e in 0..m.subsets*2 {
+		var lowest = 0
+		if m.own_bits==1 {
+			lowest = _bits_at(bits, 1)
+			bits.at += 1
+		} else if m.shared_bits==1 {
+			lowest = _bits_at(bits, 1)
+			bits.at += e%2
+		}
+		for c in 0..4 {
+			var n = c<3 ? m.colour : m.alpha
+			if n==0 { continue }
+			var v = ends[e*4+c]
+			if m.own_bits+m.shared_bits>0 {
+				v = v<<1|lowest
+				n++
+			}
+			v = v<<(8-n)
+			ends[e*4+c] = v|v>>n
+		}
+	}
+	var parts = long(0)
+	var short1 = 0
+	var short2 = 0
+	if m.subsets==2 {
+		parts = BC7_HALVES[partition]
+		short1 = BC7_HALF_SHORT[partition]
+	} else if m.subsets==3 {
+		parts = BC7_THIRDS[partition]
+		short1 = BC7_THIRD_SHORT[partition]
+		short2 = BC7_THIRD_SHORT2[partition]
+	}
+	for i in 0..16 {
+		let n = i==0||i==short1||i==short2 ? m.index-1 : m.index
+		w.first[i] = _bits_at(bits, n)
+		bits.at += n
+	}
+	if m.index2>0 {
+		for i in 0..16 {
+			let n = i==0 ? m.index2-1 : m.index2
+			w.second[i] = _bits_at(bits, n)
+			bits.at += n
+		}
+	}
+	// The second indices are those of alpha, or of the colour if the block says so.
+	let swapped = m.index2>0&&choice==1
+	let two = m.index2>0&&choice==0
+	let colour_shares = (1<<(swapped ? m.index2 : m.index))-4
+	let alpha_shares = (1<<(two ? m.index2 : m.index))-4
+	for i in 0..16 {
+		let e = int(parts>>(2*i)&3)*8
+		let s = BC7_SHARES[colour_shares+(swapped ? w.second[i] : w.first[i])]
+		let sa = BC7_SHARES[alpha_shares+(two ? w.second[i] : w.first[i])]
+		let r = ((64-s)*ends[e]+s*ends[e+4]+32)>>6
+		let g = ((64-s)*ends[e+1]+s*ends[e+5]+32)>>6
+		let bl = ((64-s)*ends[e+2]+s*ends[e+6]+32)>>6
+		let a = ((64-sa)*ends[e+3]+sa*ends[e+7]+32)>>6
+		let p = _at(t, i&3, i>>2)
+		unchecked {
+			out[p] = rotation==1 ? a : r
+			out[p+1] = rotation==2 ? a : g
+			out[p+2] = rotation==3 ? a : bl
+			out[p+3] = rotation==0 ? a : rotation==1 ? r : rotation==2 ? g : bl
+		}
+	}
+}
+
+// Unpacks the block at byte `at` of `b`. Formats that are not `readable` do nothing.
+fn block(w: Work, f: Format, b: [u8], at: int, out: [u8], t: Place) {
+	match f {
+		Etc2Rgb => _etc2(w, out, t, b, at)
+		Etc2Rgba => {
+			_etc2(w, out, t, b, at+8)
+			_eac_alpha(out, t, b, at)
+		}
+		EacR11 => _eac_red(out, t, b, at)
+		Bc1 => _bc_colours(w, out, t, b, at, false)
+		Bc2 => {
+			_bc_colours(w, out, t, b, at+8, true)
+			for i in 0..16 { out[_at(t, i&3, i>>2)+3] = (b[at+i/2]>>(i%2*4)&15)*17 }
+		}
+		Bc3 => {
+			_bc_colours(w, out, t, b, at+8, true)
+			_bc4(out, t, b, at, 3)
+		}
+		Bc4 => {
+			_fill(out, t, BLACK)
+			_bc4(out, t, b, at, 0)
+		}
+		Bc5 => {
+			_bc4(out, t, b, at, 0)
+			_bc4(out, t, b, at+8, 1)
+			_normals(out, t)
+		}
+		Bc7 => _bc7(w, out, t, b, at)
+		_ => {}
+	}
+}
+
+// Does a block of BC1 have pixels of the fourth colour, transparent black?
+fn _transparent(b: [u8], at: int) -> bool {
+	if (b[at]|b[at+1]<<8)>(b[at+2]|b[at+3]<<8) { return false }
+	for i in 4..8 {
+		let row = b[at+i]
+		if (row&row>>1&0x55)!=0 { return true }
+	}
+	return false
+}
+
+// Unpacks a picture from byte `from` of `b` on to `out`, from byte `to` on. `opaque` makes every pixel solid. True if a block
+// of BC1 has transparent pixels.
+fn picture(f: Format, b: [u8], from: int, width, height: int, opaque: bool, out: [u8], to: int) -> bool {
+	let w = work()
+	let each = bytes_of(f)
+	let wide = (width+3)/4
+	var clear = false
+	for by in 0..(height+3)/4 {
+		for bx in 0..wide {
+			let at = from+(by*wide+bx)*each
+			let first = to+(by*width+bx)*16
+			if f==Bc1&&!clear { clear = _transparent(b, at) }
+			if bx*4+4<=width&&by*4+4<=height {
+				block(w, f, b, at, out, Place { first: first, row: width*4 })
+				continue
+			}
+			block(w, f, b, at, w.edge, Place { first: 0, row: 16 })
+			for y in 0..min(4, height-by*4) {
+				for i in 0..min(4, width-bx*4)*4 { out[first+y*width*4+i] = w.edge[y*16+i] }
+			}
+		}
+	}
+	if opaque {
+		for i in 0..width*height { out[to+i*4+3] = 255 }
+	}
+	return clear
+}
+
+test "BC1 with three colours, BC4, a flat BC7" {
+	let out: [u8] = array(16, 0)
+	assert picture(Bc1, [0, 0, 255, 255, 0b1110, 0, 0, 0], 0, 2, 2, false, out, 0)
+	assert out[0]==127&&out[3]==255&&out[4]==0&&out[7]==0&&out[8]==0&&out[11]==255
+	assert !picture(Bc4, [10, 80, 0b111, 0, 0, 0, 0, 0], 0, 2, 2, false, out, 0)&&out[0]==255&&out[4]==10&&out[7]==255
+	assert !readable(Astc4)&&size(Astc6, 7, 6)==32
+}

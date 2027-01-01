@@ -1,0 +1,387 @@
+// Pages of a virtual texture in the slots of an atlas, and the table that tells a shader the slot of each tile. The arrays belong
+// to the caller, who only makes them long enough and clears them; nothing here grows them.
+
+const LEVEL_BITS = 5
+const LAYER_BITS = 16
+const TILE_BITS = 20
+
+// Places in Pages.head.
+const TILES_X = 0
+const TILES_Y = 1
+const LEVELS = 2
+const LAYERS = 3
+const CLOCK = 4
+const GENERATION = 5 // of the last page that got a slot; never starts again
+const EVICTIONS = 6
+const REVISION = 7 // of the last change of a mapping
+const OLDEST = 8 // no change up to this revision is known
+const HEAD = 9
+
+const CHANGES = 512 // that are remembered
+const FREE: long = -1
+
+value struct PageSlot {
+	key: long // FREE if it has no page
+	generation: long
+	used: long
+	ready: bool
+	pinned: bool
+}
+
+struct Pages {
+	head: [long]
+	slots: [PageSlot]
+	index: [int] // slot + 1 by the hash of its key, a power of two of places, at least twice as many as slots
+	changes: [long] // the key of each revision, at the place revision % CHANGES
+}
+
+struct Allocation {
+	slot: int // -1 if there is none
+	generation: long
+	ready: bool
+	upload: bool // the caller has to fill the slot and to call `complete`
+}
+
+fn key_of(level, x, y, layer: int) -> long {
+	return ((long(level)<<LAYER_BITS|long(layer))<<TILE_BITS|long(y))<<TILE_BITS|long(x)
+}
+
+fn level_of(key: long) -> int { return int(key>>(LAYER_BITS+2*TILE_BITS)) }
+
+fn layer_of(key: long) -> int { return int(key>>(2*TILE_BITS)&0xFFFF) }
+
+fn y_of(key: long) -> int { return int(key>>TILE_BITS&0xFFFFF) }
+
+fn x_of(key: long) -> int { return int(key&0xFFFFF) }
+
+// Tiles of a level that has `tiles` at level 0.
+fn tiles_at(tiles, level: int) -> int { return int((long(tiles)+(long(1)<<level)-1)>>level) }
+
+fn valid(h: [long], level, x, y, layer: int) -> bool {
+	return level>=0&&level<int(h[LEVELS])&&layer>=0&&layer<int(h[LAYERS])&&x>=0&&y>=0&&
+		x<tiles_at(int(h[TILES_X]), level)&&y<tiles_at(int(h[TILES_Y]), level)
+}
+
+// Empties everything but the generation and the revision, so that nothing from before can be taken for new.
+fn clear(p: Pages) {
+	for i in 0..len(p.slots) { p.slots[i] = PageSlot { key: FREE, generation: 0, used: 0, ready: false, pinned: false } }
+	for i in 0..len(p.index) { p.index[i] = 0 }
+	for i in [TILES_X, TILES_Y, LEVELS, LAYERS, CLOCK, EVICTIONS] { p.head[i] = 0 }
+	p.head[REVISION]++
+	p.head[OLDEST] = p.head[REVISION]
+}
+
+fn known(h: [long], key: long) -> bool { return key>=0&&valid(h, level_of(key), x_of(key), y_of(key), layer_of(key)) }
+
+fn _place(p: Pages, key: long) -> int { return _hashed(key, len(p.index)) }
+
+fn _hashed(key: long, places: int) -> int { return int((key^key>>29)*0x1E3779B97F4A7C15>>32&long(places-1)) }
+
+fn slot_of(p: Pages, key: long) -> int { return find(p.slots, p.index, key) }
+
+fn find(slots: [PageSlot], index: [int], key: long) -> int {
+	let n = len(index)
+	if n==0 { return -1 }
+	var at = _hashed(key, n)
+	while index[at]!=0 {
+		let slot = index[at]-1
+		if slots[slot].key==key { return slot }
+		at = at+1&n-1
+	}
+	return -1
+}
+
+fn _enter(p: Pages, key: long, slot: int) {
+	var at = _place(p, key)
+	while p.index[at]!=0 { at = at+1&len(p.index)-1 }
+	p.index[at] = slot+1
+}
+
+// Takes the slot out of the index; those behind it that would no longer be found move up.
+fn _leave(p: Pages, slot: int) {
+	let mask = len(p.index)-1
+	var at = _place(p, p.slots[slot].key)
+	while p.index[at]!=slot+1 { at = at+1&mask }
+	var next = at+1&mask
+	while p.index[next]!=0 {
+		let home = _place(p, p.slots[p.index[next]-1].key)
+		if (next-home&mask)>=(next-at&mask) {
+			p.index[at] = p.index[next]
+			at = next
+		}
+		next = next+1&mask
+	}
+	p.index[at] = 0
+}
+
+fn _changed(p: Pages, key: long) {
+	p.head[REVISION]++
+	p.changes[int(p.head[REVISION]%long(CHANGES))] = key
+}
+
+fn _now(p: Pages) -> long {
+	p.head[CLOCK]++
+	return p.head[CLOCK]
+}
+
+// A free slot, else the one that was used longest ago and holds a finished page that nobody pinned; -1 if there is none.
+fn _take(p: Pages) -> int {
+	var oldest = -1
+	var used: long = 0x7FFFFFFFFFFFFFFF
+	for i in 0..len(p.slots) {
+		let s = p.slots[i]
+		if s.key==FREE { return i }
+		if s.ready&&!s.pinned&&s.used<used {
+			used = s.used
+			oldest = i
+		}
+	}
+	return oldest
+}
+
+// A slot for the page: the one it has, or another whose page has to go.
+fn reserve(p: Pages, key: long, pin: bool) -> Allocation {
+	let has = slot_of(p, key)
+	if has>=0 {
+		let s = p.slots[has]
+		p.slots[has] = PageSlot { key, generation: s.generation, used: _now(p), ready: s.ready, pinned: s.pinned||pin }
+		return Allocation { slot: has, generation: s.generation, ready: s.ready, upload: false }
+	}
+	let slot = _take(p)
+	if slot<0 { return Allocation { slot, generation: 0, ready: false, upload: false } }
+	let old = p.slots[slot].key
+	if old!=FREE {
+		_leave(p, slot)
+		p.head[EVICTIONS]++
+		_changed(p, old)
+	}
+	p.head[GENERATION]++
+	let generation = p.head[GENERATION]
+	p.slots[slot] = PageSlot { key, generation, used: _now(p), ready: false, pinned: pin }
+	_enter(p, key, slot)
+	_changed(p, key)
+	return Allocation { slot, generation, ready: false, upload: true }
+}
+
+fn _drop(p: Pages, slot: int) {
+	_leave(p, slot)
+	p.slots[slot] = PageSlot { key: FREE, generation: 0, used: 0, ready: false, pinned: false }
+}
+
+// The upload of a reserved page has ended. A failed one gives its slot back. False if this is not the page that waits there.
+fn complete(p: Pages, key: long, slot: int, generation: long, ok: bool) -> bool {
+	if generation==0||slot<0||slot_of(p, key)!=slot { return false }
+	let s = p.slots[slot]
+	if s.ready||s.generation!=generation { return false }
+	if ok {
+		p.slots[slot] = PageSlot { key, generation, used: _now(p), ready: true, pinned: s.pinned }
+	} else {
+		_drop(p, slot)
+	}
+	_changed(p, key)
+	return true
+}
+
+fn touch(p: Pages, key: long) -> bool {
+	let slot = slot_of(p, key)
+	if slot<0||!p.slots[slot].ready { return false }
+	let s = p.slots[slot]
+	p.slots[slot] = PageSlot { key, generation: s.generation, used: _now(p), ready: true, pinned: s.pinned }
+	return true
+}
+
+fn pin(p: Pages, key: long, pinned: bool) -> bool {
+	let slot = slot_of(p, key)
+	if slot<0 { return false }
+	let s = p.slots[slot]
+	p.slots[slot] = PageSlot { key, generation: s.generation, used: s.used, ready: s.ready, pinned }
+	return true
+}
+
+fn evict(p: Pages, key: long) -> bool {
+	let slot = slot_of(p, key)
+	if slot<0||!p.slots[slot].ready||p.slots[slot].pinned { return false }
+	_drop(p, slot)
+	p.head[EVICTIONS]++
+	_changed(p, key)
+	return true
+}
+
+// The slot of the finished page, or -1.
+fn resolve(p: Pages, key: long) -> int { return resolve_in(p.slots, p.index, key) }
+
+fn resolve_in(slots: [PageSlot], index: [int], key: long) -> int {
+	let slot = find(slots, index, key)
+	return slot>=0&&slots[slot].ready ? slot : -1
+}
+
+// The same for any numbers: a place outside the texture has no page, so only what does not fit into a key has to be refused.
+fn resolve_one(slots: [PageSlot], index: [int], level, x, y, layer: int) -> int {
+	if (x|y)>>TILE_BITS!=0||layer>>LAYER_BITS!=0||level>>5!=0 { return -1 }
+	return resolve_in(slots, index, key_of(level, x, y, layer))
+}
+
+// The same, or that of the nearest coarser page over it.
+fn resolve_up(head: [long], slots: [PageSlot], index: [int], level, x, y, layer: int) -> int {
+	for l in level..int(head[LEVELS]) {
+		let slot = resolve_in(slots, index, key_of(l, x>>(l-level), y>>(l-level), layer))
+		if slot>=0 { return slot }
+	}
+	return -1
+}
+
+// How many mappings changed after `revision`, or -1 if they are not all known or more than `most`.
+fn changes_since(p: Pages, revision: long, most: int) -> int {
+	let now = p.head[REVISION]
+	if revision==now { return 0 }
+	let known = max(p.head[OLDEST], now-long(CHANGES))
+	if revision>now||revision<known||now-revision>long(most) { return -1 }
+	return int(now-revision)
+}
+
+// ---- the table
+
+struct Table {
+	cells: [int] // slot, level and 255 << 24 of the page that a tile is drawn from, or 0; as RGBA8 in memory
+	dirty: [bool] // rows to send to the GPU
+	width: int
+	height: int
+	selectors: int // how many levels can be asked for by themselves
+}
+
+fn _cell(slot, level: int) -> int {
+	return slot<0||slot>65535 ? 0 : -16777216|level<<16|slot
+}
+
+// Writes the tiles x0..x1 of one row in every level that can be asked for; how many cells changed. `near` has a place per column.
+fn _write_row(t: Table, p: Pages, near: [int], x0, x1, y, layer, levels: int) -> long {
+	for x in x0..x1 { near[x] = 0 }
+	var changed: long = 0
+	for back in 0..levels {
+		let level = levels-1-back
+		// a page of this level covers 1<<level tiles, and is nearer than all before it
+		for px in x0>>level..(x1-1>>level)+1 {
+			let slot = resolve(p, key_of(level, px, y>>level, layer))
+			if slot<0 { continue }
+			let cell = _cell(slot, level)
+			let from = max(long(px)<<level, long(x0))
+			let to = min(long(px)+1<<level, long(x1))
+			for x in int(from)..int(to) { near[x] = cell }
+		}
+		if level>=t.selectors { continue }
+		let row = (layer*t.selectors+level)*t.height+y
+		let start = row*t.width
+		var here = 0
+		for x in x0..x1 {
+			if t.cells[start+x]!=near[x] {
+				t.cells[start+x] = near[x]
+				here++
+			}
+		}
+		if here>0 { t.dirty[row] = true }
+		changed += long(here)
+	}
+	return changed
+}
+
+// Whether to write only the tiles under the pages that changed: not if they are more than half of all.
+fn _few(t: Table, p: Pages, since: long, count: int, all: long) -> bool {
+	var sum: long = 0
+	for i in 0..count {
+		let key = p.changes[int((since+1+long(i))%long(CHANGES))]
+		let level = level_of(key)
+		let w = min(long(x_of(key))+1<<level, long(t.width))-(long(x_of(key))<<level)
+		let h = min(long(y_of(key))+1<<level, long(t.height))-(long(y_of(key))<<level)
+		sum += w*h
+		if sum>all/2 { return false }
+	}
+	return true
+}
+
+// Brings the table up to date with the pages; how many cells changed. `since`: the revision that it shows, or -1 for none.
+fn rebuild(t: Table, p: Pages, since: long) -> long {
+	if since==p.head[REVISION] { return 0 }
+	let levels = int(p.head[LEVELS])
+	let layers = int(p.head[LAYERS])
+	let near = array(t.width, 0)
+	let count = since<0 ? -1 : changes_since(p, since, 128)
+	var changed: long = 0
+	if count>0&&_few(t, p, since, count, long(t.width)*long(t.height)*long(layers)) {
+		for i in 0..count {
+			let key = p.changes[int((since+1+long(i))%long(CHANGES))]
+			let level = level_of(key)
+			let x0 = int(long(x_of(key))<<level)
+			let x1 = int(min(long(x_of(key))+1<<level, long(t.width)))
+			let y0 = int(long(y_of(key))<<level)
+			let y1 = int(min(long(y_of(key))+1<<level, long(t.height)))
+			for y in y0..y1 { changed += _write_row(t, p, near, x0, x1, y, layer_of(key), levels) }
+		}
+		return changed
+	}
+	for layer in 0..layers {
+		for y in 0..t.height { changed += _write_row(t, p, near, 0, t.width, y, layer, levels) }
+	}
+	return changed
+}
+
+// ---- tests
+
+fn _pages(tiles_x, tiles_y, levels, layers, slots: int) -> Pages {
+	var places = 2
+	while places<2*slots { places *= 2 }
+	let empty = PageSlot { key: FREE, generation: 0, used: 0, ready: false, pinned: false }
+	let p = Pages { head: array(HEAD, long(0)), slots: array(slots, empty), index: array(places, 0), changes: array(CHANGES, long(0)) }
+	clear(p)
+	p.head[TILES_X] = long(tiles_x)
+	p.head[TILES_Y] = long(tiles_y)
+	p.head[LEVELS] = long(levels)
+	p.head[LAYERS] = long(layers)
+	return p
+}
+
+test "the page used longest ago goes first, but never a pinned or a waiting one" {
+	let p = _pages(8, 8, 4, 1, 2)
+	let root = key_of(3, 0, 0, 0)
+	let a = key_of(0, 1, 0, 0)
+	let r = reserve(p, root, true)
+	assert r.upload
+	assert !reserve(p, root, false).upload
+	assert complete(p, root, r.slot, r.generation, true)
+	let w = reserve(p, a, false)
+	assert w.slot==1
+	assert reserve(p, key_of(0, 2, 0, 0), false).slot<0 // one is pinned, one waits
+	assert complete(p, a, w.slot, w.generation, true)
+	assert !complete(p, a, w.slot, w.generation, true)
+	let b = reserve(p, key_of(0, 2, 0, 0), false)
+	assert b.slot==1&&resolve(p, a)<0&&p.head[EVICTIONS]==1
+	assert resolve_up(p.head, p.slots, p.index, 0, 1, 0, 0)==r.slot
+	assert !evict(p, root)
+}
+
+test "keys keep their parts" {
+	let k = key_of(29, 0xFFFFF, 0xFFFFE, 0xFFFD)
+	assert level_of(k)==29&&x_of(k)==0xFFFFF&&y_of(k)==0xFFFFE&&layer_of(k)==0xFFFD
+	assert tiles_at(35, 3)==5&&tiles_at(1, 29)==1
+}
+
+test "changes give the same table as writing all of it" {
+	let p = _pages(13, 9, 5, 2, 12)
+	let part = Table { cells: array(13*9*10, 0), dirty: array(9*10, false), width: 13, height: 9, selectors: 5 }
+	let whole = Table { cells: array(13*9*10, 0), dirty: array(9*10, false), width: 13, height: 9, selectors: 5 }
+	var seed = 7
+	var since: long = -1
+	for round in 0..400 {
+		seed = (seed*1103+12345)%65536
+		let level = seed%5
+		let x = seed/5%tiles_at(13, level)
+		let y = seed/80%tiles_at(9, level)
+		let key = key_of(level, x, y, seed/640%2)
+		if round%7==0 { evict(p, key) }
+		let a = reserve(p, key, false)
+		if a.upload { assert complete(p, key, a.slot, a.generation, round%5!=0) }
+		rebuild(part, p, since)
+		rebuild(whole, p, -1)
+		since = p.head[REVISION]
+		for i in 0..len(whole.cells) { assert part.cells[i]==whole.cells[i] }
+	}
+}

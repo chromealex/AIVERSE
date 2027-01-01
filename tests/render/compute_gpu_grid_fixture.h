@@ -5,6 +5,7 @@
 namespace nemi::computegpu::test {
 namespace gridf {
 using namespace nemi::lib;
+using namespace nemi::fledge;
 inline std::vector<uint8_t> blobs(size_t n,size_t w,uint64_t seed,int density){
     Rng r(seed);std::vector<uint8_t> m(n);
     for(auto& v:m)v=int(r.next()%1000)<density;
@@ -90,6 +91,7 @@ inline void volume(gfx::Device& d,GpuGridFields& g,GridVolume v,int density,uint
 
 inline void runGridFields(gfx::Device& d){
     using namespace nemi::lib;
+    using namespace nemi::fledge;
     if(!GpuGridFields::supported(d)){std::cout<<"COMPUTE GPU grid fields SKIP\n";return;}
     GpuGridFields g;require(g.initialize(d),"compile grid field kernels",d);
     gridf::edt(d,g,1,1,500,1);

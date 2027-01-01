@@ -1,0 +1,1010 @@
+// The elements that help a player as triangles and lines of the world, as pieces of the screen, and as a plan for the editor; what is so about a
+// cell of the map. The definitions are those of overlay_look.fdg, engine/view/game/GameOverlays.cpp says where each of them stands.
+use json_tree
+use math
+use overlay_look as look
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+// One element of a picture.
+value struct ShapeMark {
+	pos: vec3
+	to_x, to_z: f32
+	area_x, area_z, area_w, area_h: f32
+	radius: f32 // of its unit, without what the style adds
+	alpha, age: f32
+	screen_x, screen_y: f32
+	share: f32 // how full a bar is
+	text_w, text_h: f32
+	item: int // its definition
+	kin, owner: int // what its owner is for the player (a bit of OvRelation), and who it is
+	ok, popup, typed: int
+	structure: int
+	foot_w, foot_h: int // cells, 0: no building
+	from, count: int // its part of the way
+	reaches: int // there is a place where its line ends
+}
+
+value struct ShapeFrame {
+	right, up: vec3 // of the camera
+	time: f32
+	few: int // a weak GPU: half the corners of a ring
+	cells: int // the most of them for an element that is not built in
+	plan: int // for the editor: lines stay lines
+	ground: int // there is one
+}
+
+// What a game says about places for buildings.
+value struct PlaceRules {
+	reach: f32 // around own buildings, 0: everywhere
+	size: f32 // of the building that waits for a place
+	needs: int // it stands on: 0 anything, 1 rock, 2 creep
+	own_ground: int // only on cells of the player
+	player: int
+	slope: int // the steepest cell to build on, -1: slopes do not count
+	w, h: int // of the map
+}
+
+struct Cells {
+	rules: PlaceRules
+	flags: [u8]
+	blocked, slope: [u16]
+	field: [i16]
+	amount: [long]
+	creep, land: [u8]
+	region: [i16]
+	seen: [u8]
+	bases: [vec3] // x, z and how far they reach
+	kin: [u8] // of each owner
+}
+
+const _GROUND = 1
+const _WATER = 2
+const _NO_BUILDING = 4
+const _ROCK = 16
+const _ROAD = 32
+const _ENEMY = 4
+
+fn _inside(c: Cells, x, y: int) -> bool = x>=0&&y>=0&&x<c.rules.w&&y<c.rules.h
+
+// 0 never, 1 before, 2 now.
+fn _sight(c: Cells, i: int) -> int = len(c.seen)<=i ? 2 : int(c.seen[i])
+
+fn _field(c: Cells, i: int) -> bool = len(c.field)>i&&c.field[i]>=0&&c.amount[i]>0
+
+fn _land(c: Cells, i: int) -> int = len(c.land)>i ? int(c.land[i]) : 0
+
+fn _has_creep(c: Cells, i: int) -> bool = len(c.creep)>i&&c.creep[i]>0
+
+fn _in_reach(c: Cells, x, y: int) -> bool {
+	if c.rules.reach<=0.0 { return true }
+	let cx = f32(x)+0.5
+	let cz = f32(y)+0.5
+	for b in c.bases {
+		let dx = cx-b.x
+		let dz = cz-b.y
+		let r = b.z+c.rules.size
+		if dx*dx+dz*dz<=r*r { return true }
+	}
+	return false
+}
+
+fn _can_build(c: Cells, x, y, i: int) -> bool {
+	let flags = int(c.flags[i])
+	if c.blocked[i]>0||flags&_GROUND==0||flags&_NO_BUILDING!=0||_field(c, i) { return false }
+	if c.rules.slope>=0&&c.slope[i]>c.rules.slope { return false }
+	if _sight(c, i)<1 { return false }
+	if c.rules.needs==1&&flags&_ROCK==0||c.rules.needs==2&&!_has_creep(c, i) { return false }
+	if c.rules.own_ground!=0&&c.rules.player!=0&&len(c.land)>i&&_land(c, i)!=c.rules.player { return false }
+	return c.rules.reach<=0.0||len(c.bases)==0||_in_reach(c, x, y)
+}
+
+// `what`: OvPred.
+fn holds(c: Cells, what, x, y: int) -> bool {
+	if !_inside(c, x, y) { return false }
+	let i = y*c.rules.w+x
+	if what<=1 { return true }
+	if what==2 { return _can_build(c, x, y, i) }
+	if what==3 { return !_can_build(c, x, y, i) }
+	if what==4 { return _in_reach(c, x, y) }
+	if what==5 { return int(c.flags[i])&_GROUND!=0&&(len(c.blocked)<=i||c.blocked[i]==0) }
+	if what==6 { return int(c.flags[i])&_WATER!=0 }
+	if what==7 { return _field(c, i)&&_sight(c, i)>=1 }
+	if what==8 { return _has_creep(c, i) }
+	if what==9 { return int(c.flags[i])&_ROAD!=0 }
+	if what==10 { return len(c.region)>i&&c.region[i]>=0 }
+	let owner = _land(c, i)
+	let sight = _sight(c, i)
+	if what==11 { return c.rules.player!=0&&len(c.land)>i&&owner==c.rules.player&&sight>=1 }
+	if what==12 { return owner!=0&&int(c.kin[owner])&_ENEMY!=0&&sight>=1 }
+	if what==13||what==look.ON_EDGE { return owner!=0&&sight>=1 }
+	if what==15 { return sight==2 }
+	if what==16 { return sight>=1 }
+	return what==17 ? sight==1 : sight==0
+}
+
+// ---- Colours
+
+fn _byte(x: f32) -> int = x>0.0 ? (x<1.0 ? int(x*255.0+0.5) : 255) : 0
+
+fn _rgba(r, g, b, a: f32) -> int = unchecked(_byte(a)<<24)|_byte(b)<<16|_byte(g)<<8|_byte(r)
+
+fn _packed(c: look.OverlayTint) -> int = _rgba(c.r, c.g, c.b, c.a)
+
+fn _seen(colour: int) -> bool = colour&-16777216!=0
+
+fn _weaker(colour: int, k: f32) -> int {
+	let a = f32(colour>>24&255)*_within(k)
+	return colour&16777215|unchecked(int(a+0.5)<<24)
+}
+
+fn _within(k: f32) -> f32 = k<0.0 ? 0.0 : 1.0<k ? 1.0 : k
+
+struct Definitions {
+	rows: [look.OverlayRow]
+	style: [look.OverlayStyle]
+	event: [look.OverlayEvent]
+	players: [look.OverlayTint]
+}
+
+fn _of_player(d: Definitions, owner: int) -> look.OverlayTint = d.players[owner>=0&&owner<look.PLAYERS ? owner : 0]
+
+fn _beat(d: Definitions, item: int, alpha, time: f32) -> f32 {
+	let a = d.style[item].alpha*alpha
+	let pulse = d.style[item].pulse
+	if !(pulse>0.0) { return a }
+	let k = 0.5+0.5*math.sin(time*6.2831855*pulse)
+	let low = d.style[item].pulse_min
+	return a*(low+(1.0-low)*k)
+}
+
+fn _own_colour(s: [look.OverlayStyle], i, key: int) -> look.OverlayTint {
+	if key==0 { return s[i].good }
+	if key==1 { return s[i].bad }
+	if key==2 { return s[i].own }
+	if key==3 { return s[i].ally }
+	return key==4 ? s[i].enemy : s[i].neutral
+}
+
+// `holds`: 1 or 0 for what the predicate says, -1: there is none.
+fn _colour(d: Definitions, item, kin, owner, holds: int, beat: f32) -> look.OverlayTint {
+	let has = d.style[item].has_colour
+	var c = d.style[item].colour
+	if d.style[item].player_colour!=0 {
+		let p = _of_player(d, owner)
+		c = look.OverlayTint { r: p.r, g: p.g, b: p.b, a: c.a }
+	}
+	if has!=0 {
+		let key = kin==1 ? 2 : kin==2 ? 3 : kin==4 ? 4 : 5
+		if has>>key&1!=0 { c = _own_colour(d.style, item, key) }
+		if holds>=0&&has>>(1-holds)&1!=0 { c = _own_colour(d.style, item, 1-holds) }
+	}
+	c.a *= beat
+	return c
+}
+
+fn _with(c: look.OverlayTint, beat: f32) -> int = _rgba(c.r, c.g, c.b, c.a*beat)
+
+// ---- Shapes of the world
+
+// Three corners are a triangle, or a line if `u` of the last one is LINE. An icon of a plan and a mark of the minimap are one corner: x, size, z.
+value struct ShapeCorner {
+	x, y, z, u, v: f32
+	colour: int
+}
+
+const LINE = -1.0
+
+const _PI = 3.14159265358979
+
+struct _Painter {
+	d: Definitions
+	f: ShapeFrame
+	cells: Cells
+	height: fn(f32, f32) -> f32
+	out: [ShapeCorner] // of the caller: `take` gets what is in it when it is full and after each mark
+	full: int
+	mark: int
+	take: fn(int, int)
+	item: int
+	lift: f32
+	level: f32 // of the ground under the element
+	follow, flat, billboard: bool
+	thick: f32
+	alone: bool // additive or above all: it is drawn as triangles alone
+	ring: [vec3]
+	dash_on, dash_all, dash_first, dash_at: f32 // the line, with the gap after it, where a shape starts and where it is now; `dash_all` 0: no gaps
+}
+
+fn _v(x, y, z: f32) -> vec3 = vec3(x, y, z)
+
+fn _ground(p: _Painter, x, z: f32) -> f32 {
+	if p.follow {
+		let height = p.height
+		return p.f.ground!=0 ? height(x, z)+p.lift : p.lift
+	}
+	return p.flat ? p.level+p.lift : p.lift
+}
+
+fn _on(p: _Painter, x, z: f32) -> vec3 = _v(x, _ground(p, x, z), z)
+
+fn _corner(p: vec3, colour: int) -> ShapeCorner = ShapeCorner { x: p.x, y: p.y, z: p.z, u: 0.0, v: 0.0, colour }
+
+fn _room(p: _Painter, more: int) {
+	if p.full+more>len(p.out) { _give(p) }
+}
+
+fn _give(p: _Painter) {
+	let take = p.take
+	if p.full>0 { take(p.mark, p.full) }
+	p.full = 0
+}
+
+fn _triangle(p: _Painter, a, b, c: vec3, colour: int) {
+	if !_seen(colour) { return }
+	_room(p, 3)
+	let out = p.out
+	let at = p.full
+	out[at] = _corner(a, colour)
+	out[at+1] = _corner(b, colour)
+	out[at+2] = _corner(c, colour)
+	p.full = at+3
+}
+
+fn _cross(a, b: vec3) -> vec3 = _v(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _sized(a: vec3, k: f32) -> vec3 = _v(a.x*k, a.y*k, a.z*k)
+
+fn _length(a: vec3) -> f32 = math.sqrt(a.x*a.x+a.y*a.y+a.z*a.z)
+
+fn _unit(a: vec3) -> vec3 {
+	let l = _length(a)
+	return l>0.00000001 ? _sized(a, 1.0/l) : _v(0.0, 1.0, 0.0)
+}
+
+fn _between(a, b: vec3, t: f32) -> vec3 = a+_sized(b-a, t)
+
+fn _line(p: _Painter, a, b: vec3, colour: int) {
+	var w = p.thick
+	if w<=0.0 {
+		if p.f.plan!=0||!p.alone {
+			_room(p, 3)
+			let out = p.out
+			let at = p.full
+			out[at] = _corner(a, colour)
+			out[at+1] = _corner(b, colour)
+			out[at+2] = ShapeCorner { x: 0.0, y: 0.0, z: 0.0, u: LINE, v: 0.0, colour }
+			p.full = at+3
+			return
+		}
+		w = 0.035 // a thin ribbon
+	}
+	var n = _v(0.0, 0.0, 0.0)
+	if p.billboard { n = _unit(_cross(b-a, _cross(p.f.right, p.f.up))) } else {
+		let dx = b.x-a.x
+		let dz = b.z-a.z
+		let l: f32 = math.sqrt(dx*dx+dz*dz)
+		if l<0.00001 { return }
+		n = _v(-dz/l, 0.0, dx/l)
+	}
+	n = _sized(n, w*0.5)
+	_triangle(p, a-n, a+n, b+n, colour)
+	_triangle(p, a-n, b+n, b-n, colour)
+}
+
+fn _up(x: f32, low, high: int) -> int = x<=f32(low) ? low : x>=f32(high) ? high : _ceil(x)
+
+fn _ceil(x: f32) -> int {
+	let i = int(x)
+	return f32(i)<x ? i+1 : i
+}
+
+fn _floor(x: f32) -> int {
+	let i = int(x)
+	return f32(i)>x ? i-1 : i
+}
+
+// A part of a line from a to b; on the ground its heights are those of the ground.
+fn _stretch(p: _Painter, a, b: vec3, colour: int, ground: bool) {
+	if !_seen(colour) { return }
+	let far = b-a
+	let size: f32 = ground ? math.sqrt(far.x*far.x+far.z*far.z) : _length(far)
+	if size<0.000001 { return }
+	let steps = ground&&p.follow ? _up(size/0.5, 1, 256) : 1
+	if p.dash_all<=0.0 {
+		// Where one part ends the next one starts, so each height is asked for once.
+		var from = ground ? _on(p, a.x, a.z) : a
+		for step in 0..steps {
+			let next = _between(a, b, f32(step+1)/f32(steps))
+			let to = ground ? _on(p, next.x, next.z) : next
+			_line(p, from, to, colour)
+			from = to
+		}
+		return
+	}
+	for step in 0..steps {
+		let t0 = f32(step)/f32(steps)
+		let t1 = f32(step+1)/f32(steps)
+		let from = _between(a, b, t0)
+		let to = _between(a, b, t1)
+		let l = size*(t1-t0)
+		var done: f32 = 0.0
+		while done<l {
+			let phase = fmodf(p.dash_at+done, p.dash_all)
+			let left = phase<p.dash_on ? p.dash_on-phase : p.dash_all-phase
+			let take = min(left, l-done)
+			if phase<p.dash_on { _piece(p, _between(from, to, done/l), _between(from, to, (done+take)/l), colour, ground) }
+			done += max(take, 0.0001)
+		}
+		p.dash_at += l
+	}
+}
+
+fn _piece(p: _Painter, a, b: vec3, colour: int, ground: bool) {
+	if ground { _line(p, _on(p, a.x, a.z), _on(p, b.x, b.z), colour) } else { _line(p, a, b, colour) }
+}
+
+fn _edge(p: _Painter, x0, z0, x1, z1: f32, colour: int) {
+	p.dash_at = p.dash_first
+	_stretch(p, _v(x0, 0.0, z0), _v(x1, 0.0, z1), colour, true)
+}
+
+fn _ring_point(p: _Painter, ring: [vec3], at: vec3, i: int, k: f32) -> vec3 {
+	let q = ring[i]
+	if p.billboard { return at+_sized(q-at, k) }
+	return _on(p, at.x+(q.x-at.x)*k, at.z+(q.z-at.z)*k)
+}
+
+fn _ring(p: _Painter, m: ShapeMark, radius: f32, line, fill: int) {
+	if !(radius>0.0) { return }
+	var sides = p.d.style[p.item].segments
+	if p.d.rows[p.item].builtin==0&&p.f.few!=0 { sides = max(12, sides/2) }
+	let turn = p.f.time*p.d.style[p.item].rotate
+	let at: vec3 = p.billboard ? _v(m.pos.x, p.level+p.lift, m.pos.z) : m.pos
+	let corners = p.ring
+	while len(corners)<=sides { push(corners, at) }
+
+	for i in 0..sides+1 {
+		let a = f32(2.0*_PI)*f32(i)/f32(sides)+turn
+		let c: f32 = math.cos(a)
+		let s: f32 = math.sin(a)
+		corners[i] = (p.billboard ? at+_sized(p.f.right, c*radius)+_sized(p.f.up, s*radius) : _v(at.x+c*radius, 0.0, at.z+s*radius))
+	}
+	if _seen(fill) {
+		let bands = p.billboard||!p.follow ? 1 : _up(radius/1.5, 1, 8)
+		for b in 0..bands {
+			let k0 = f32(b)/f32(bands)
+			let k1 = f32(b+1)/f32(bands)
+			var inner = _ring_point(p, corners, at, 0, k0)
+			var outer = _ring_point(p, corners, at, 0, k1)
+			for i in 0..sides {
+				let next = b==0 ? inner : _ring_point(p, corners, at, i+1, k0)
+				let far = _ring_point(p, corners, at, i+1, k1)
+				_triangle(p, inner, outer, far, fill)
+				if b>0 { _triangle(p, inner, far, next, fill) }
+				inner = next
+				outer = far
+			}
+		}
+	}
+	if !_seen(line) { return }
+	p.dash_at = p.dash_first
+	for i in 0..sides { _stretch(p, corners[i], corners[i+1], line, !p.billboard) }
+}
+
+fn _rect(p: _Painter, m: ShapeMark, x0, z0, x1, z1: f32, line, fill: int) {
+	if p.billboard {
+		let c = _v(m.pos.x, p.level+p.lift, m.pos.z)
+		let w = _sized(p.f.right, (x1-x0)*0.5)
+		let h = _sized(p.f.up, (z1-z0)*0.5)
+		let q = [c-w-h, c+w-h, c+w+h, c-w+h]
+		_triangle(p, q[0], q[1], q[2], fill)
+		_triangle(p, q[0], q[2], q[3], fill)
+		p.dash_at = p.dash_first
+		for i in 0..4 { _stretch(p, q[i], q[i+1&3], line, false) }
+		return
+	}
+	if _seen(fill) {
+		if !p.follow {
+			let y = _ground(p, x0, z0)
+			_triangle(p, _v(x0, y, z0), _v(x0, y, z1), _v(x1, y, z1), fill)
+			_triangle(p, _v(x0, y, z0), _v(x1, y, z1), _v(x1, y, z0), fill)
+		} else {
+			let nx = _up(x1-x0, 1, 64)
+			let nz = _up(z1-z0, 1, 64)
+			for j in 0..nz {
+				let az = z0+(z1-z0)*f32(j)/f32(nz)
+				let bz = z0+(z1-z0)*f32(j+1)/f32(nz)
+				var near = _on(p, x0, az)
+				var far = _on(p, x0, bz)
+				for i in 0..nx {
+					let x = x0+(x1-x0)*f32(i+1)/f32(nx)
+					let next = _on(p, x, az)
+					let next_far = _on(p, x, bz)
+					_four(p, near, far, next_far, next, fill)
+					near = next
+					far = next_far
+				}
+			}
+		}
+	}
+	if !_seen(line) { return }
+	p.dash_at = p.dash_first
+	_stretch(p, _v(x0, 0.0, z0), _v(x1, 0.0, z0), line, true)
+	_stretch(p, _v(x1, 0.0, z0), _v(x1, 0.0, z1), line, true)
+	_stretch(p, _v(x1, 0.0, z1), _v(x0, 0.0, z1), line, true)
+	_stretch(p, _v(x0, 0.0, z1), _v(x0, 0.0, z0), line, true)
+}
+
+fn _four(p: _Painter, a, b, c, d: vec3, colour: int) {
+	_triangle(p, a, b, c, colour)
+	_triangle(p, a, c, d, colour)
+}
+
+fn _quad(p: _Painter, ax, az, bx, bz: f32, colour: int) {
+	_four(p, _on(p, ax, az), _on(p, ax, bz), _on(p, bx, bz), _on(p, bx, az), colour)
+}
+
+// The cells around a building that waits for a place, or around a point.
+value struct _Foot {
+	x, z, w, h, reach: int
+	radius: f32
+	square: bool
+}
+
+fn _far(t: _Foot, x, y: int) -> f32 {
+	let cx = f32(x)+0.5
+	let cz = f32(y)+0.5
+	let dx = max(0.0, max(f32(t.x)-cx, cx-f32(t.x+t.w)))
+	let dz = max(0.0, max(f32(t.z)-cz, cz-f32(t.z+t.h)))
+	return t.square ? max(dx, dz) : math.sqrt(dx*dx+dz*dz)
+}
+
+fn _under(t: _Foot, x, y: int) -> bool = x>=t.x&&x<t.x+t.w&&y>=t.z&&y<t.z+t.h
+
+fn _near(p: _Painter, t: _Foot, x, y: int) -> bool {
+	if x<t.x-t.reach||y<t.z-t.reach||x>=t.x+t.w+t.reach||y>=t.z+t.h+t.reach||!_inside(p.cells, x, y) { return false }
+	return _far(t, x, y)<=t.radius+(t.square ? 0.0 : 0.5)-0.0001||_under(t, x, y)
+}
+
+fn _round(x: f32) -> int = x<0.0 ? -int(0.5-x) : int(x+0.5)
+
+fn _most(p: _Painter) -> int = p.d.rows[p.item].builtin!=0 ? 2147483647 : p.f.cells
+
+const _GAP = 0.04 // between two cells
+
+fn _grid(p: _Painter, m: ShapeMark, radius, beat: f32) {
+	let o = p.d.rows[p.item]
+	let more = 2*_round(o.margin)
+	let w = (m.structure!=0 ? m.foot_w : 1)+more
+	let h = (m.structure!=0 ? m.foot_h : 1)+more
+	let reach = max(0.0, radius)
+	let t = _Foot { x: _floor(m.pos.x-f32(w)*0.5+0.01), z: _floor(m.pos.z-f32(h)*0.5+0.01), w, h, reach: _ceil(reach), radius: reach, square: o.square!=0 }
+	let has = p.d.style[p.item].has_colour
+	let fill = p.d.style[p.item].fill!=0
+	let falls = p.d.style[p.item].falloff!=0&&reach>0.0&&!t.square
+	let line = p.d.style[p.item].has_line!=0 ? _with(p.d.style[p.item].line_colour, beat) : 0
+	let outside = m.typed!=0 ? p.d.style[p.item].outer_alpha : 1.0
+	// The colour of a cell only depends on what the predicate says.
+	let tints = [_colour(p.d, p.item, m.kin, m.owner, 0, beat), _colour(p.d, p.item, m.kin, m.owner, 1, beat), _colour(p.d, p.item, m.kin, m.owner, -1, beat)]
+	var left = _most(p)
+	for y in t.z-t.reach..t.z+h+t.reach {
+		for x in t.x-t.reach..t.x+w+t.reach {
+			if !_near(p, t, x, y) { continue }
+			if left<=0 { return }
+			left--
+			var k: f32 = 1.0
+			if !(o.highlight!=0&&m.typed!=0&&_under(t, x, y)) {
+				k = outside
+				if falls {
+					let far = _far(t, x, y)/(reach+1.0)
+					k *= max(0.0, 1.0-far*far)
+				}
+			}
+			let says = o.pred==0 ? -1 : (o.pred==1 ? m.ok!=0 : holds(p.cells, o.pred, x, y)) ? 1 : 0
+			let fx = f32(x)
+			let fz = f32(y)
+			if fill&&(says<0||has>>(1-says)&1!=0||says==1&&has&3==0) {
+				let c = tints[says<0 ? 2 : says]
+				if c.a>0.0 { _quad(p, fx+_GAP, fz+_GAP, fx+1.0-_GAP, fz+1.0-_GAP, _rgba(c.r, c.g, c.b, c.a*k)) }
+			}
+			if _seen(line) {
+				let c = _weaker(line, k)
+				_edge(p, fx, fz, fx+1.0, fz, c)
+				_edge(p, fx, fz+1.0, fx, fz, c)
+				if !_near(p, t, x+1, y) { _edge(p, fx+1.0, fz, fx+1.0, fz+1.0, c) }
+				if !_near(p, t, x, y+1) { _edge(p, fx+1.0, fz+1.0, fx, fz+1.0, c) }
+			}
+		}
+	}
+}
+
+fn _kin_of(c: Cells, owner: int) -> int = len(c.kin)>owner ? int(c.kin[owner]) : 0
+
+fn _cells(p: _Painter, m: ShapeMark, asked, beat: f32) {
+	let radius = asked<=1.0 ? f32(24.0) : asked
+	let map = p.cells.rules
+	let cx = _floor(m.pos.x)
+	let cz = _floor(m.pos.z)
+	let reach = _ceil(radius)
+	let pred = p.d.rows[p.item].pred
+	let has = p.d.style[p.item].has_colour
+	let falls = p.d.style[p.item].falloff!=0
+	let of_owner = p.d.style[p.item].player_colour!=0
+	let fill = p.d.style[p.item].fill!=0
+	let outline = p.d.style[p.item].outline!=0
+	let gap = max(0.02, p.thick*0.5)
+	let tints = [_packed(_colour(p.d, p.item, m.kin, m.owner, 0, beat)), _packed(_colour(p.d, p.item, m.kin, m.owner, 1, beat))]
+	let by_owner = of_owner&&len(p.cells.land)>0
+	var left = _most(p)
+	for y in max(0, cz-reach)..min(map.h, cz+reach+1) {
+		var known = -1 // the cell whose left corners are `near` and `far` already
+		var near = _v(0.0, 0.0, 0.0)
+		var far_side = near
+		for x in max(0, cx-reach)..min(map.w, cx+reach+1) {
+			let fx = f32(x)
+			let fz = f32(y)
+			let dx = fx+0.5-m.pos.x
+			let dz = fz+0.5-m.pos.z
+			let far: f32 = math.sqrt(dx*dx+dz*dz)
+			if far>radius { continue }
+			let k = falls ? max(0.0, 1.0-far/radius*(far/radius)) : 1.0
+			let says = holds(p.cells, pred, x, y)
+			if pred==look.ON_EDGE {
+				if !says { continue }
+				let owner = _land(p.cells, y*map.w+x)
+				let c = _weaker(_packed(_colour(p.d, p.item, _kin_of(p.cells, owner), owner, -1, beat)), k)
+				// Inside of the owner's cell, so that the borders of two owners lie side by side.
+				for side in 0..4 {
+					let sx = side==1 ? 1 : side==3 ? -1 : 0
+					let sz = side==0 ? -1 : side==2 ? 1 : 0
+					if _inside(p.cells, x+sx, y+sz)&&_land(p.cells, (y+sz)*map.w+x+sx)==owner { continue }
+					if left<=0 { return }
+					left--
+					let ax = (side==1||side==2 ? fx+1.0 : fx)-f32(sx)*gap
+					let az = (side>=2 ? fz+1.0 : fz)-f32(sz)*gap
+					let bx = (side<=1 ? fx+1.0 : fx)-f32(sx)*gap
+					let bz = (side==1||side==2 ? fz+1.0 : fz)-f32(sz)*gap
+					_edge(p, ax, az, bx, bz, c)
+				}
+				continue
+			}
+			if !says&&has&2==0 { continue }
+			if left<=0 { return }
+			left--
+			var tint = tints[says ? 1 : 0]
+			if by_owner {
+				let owner = _land(p.cells, y*map.w+x)
+				tint = _packed(_colour(p.d, p.item, _kin_of(p.cells, owner), owner, says ? 1 : 0, beat))
+			}
+			let c = _weaker(tint, k)
+			if !_seen(c) { continue }
+			if fill {
+				if known!=x {
+					near = _on(p, fx, fz)
+					far_side = _on(p, fx, fz+1.0)
+				}
+				let next = _on(p, fx+1.0, fz)
+				let next_far = _on(p, fx+1.0, fz+1.0)
+				_four(p, near, far_side, next_far, next, c)
+				near = next
+				far_side = next_far
+				known = x+1
+			}
+			if outline {
+				p.dash_at = p.dash_first
+				_stretch(p, _v(fx, 0.0, fz), _v(fx+1.0, 0.0, fz), c, true)
+				_stretch(p, _v(fx+1.0, 0.0, fz), _v(fx+1.0, 0.0, fz+1.0), c, true)
+				_stretch(p, _v(fx+1.0, 0.0, fz+1.0), _v(fx, 0.0, fz+1.0), c, true)
+				_stretch(p, _v(fx, 0.0, fz+1.0), _v(fx, 0.0, fz), c, true)
+			}
+		}
+	}
+}
+
+fn _icon(p: _Painter, m: ShapeMark, size: f32, colour: int, uv: [f32]) {
+	if !_seen(colour) { return }
+	let half = size*0.5
+	let turn = p.f.time*p.d.style[p.item].rotate
+	let c: f32 = math.cos(turn)
+	let s: f32 = math.sin(turn)
+	let at: vec3 = p.billboard ? _v(m.pos.x, p.level+p.lift, m.pos.z) : m.pos
+	let across = p.billboard ? _sized(p.f.right, half) : _v(c*half, 0.0, s*half)
+	let along = p.billboard ? _sized(p.f.up, half) : _v(-s*half, 0.0, c*half)
+	let n = p.billboard||!p.follow ? 1 : _up(size/1.5, 1, 4)
+	let from = p.item*4
+	for j in 0..n {
+		for i in 0..n {
+			_room(p, 6)
+			for corner in 0..6 {
+				let a = i+(corner==1||corner==2||corner==4 ? 1 : 0)
+				let b = j+(corner==2||corner>=4 ? 1 : 0)
+				let u = f32(a)/f32(n)
+				let v = f32(b)/f32(n)
+				var q = at+_sized(across, u*2.0-1.0)+_sized(along, v*2.0-1.0)
+				if !p.billboard { q = _on(p, q.x, q.z) }
+				let down = p.billboard ? 1.0-v : v
+				p.out[p.full] = ShapeCorner {
+					x: q.x, y: q.y, z: q.z, u: uv[from]+(uv[from+2]-uv[from])*u, v: uv[from+1]+(uv[from+3]-uv[from+1])*down, colour
+				}
+				p.full++
+			}
+		}
+	}
+}
+
+fn _arrow(p: _Painter, a, b: vec3, colour: int) {
+	var dx = b.x-a.x
+	var dz = b.z-a.z
+	let l: f32 = math.sqrt(dx*dx+dz*dz)
+	if l<0.0001||!_seen(colour) { return }
+	dx /= l
+	dz /= l
+	let size = min(p.d.rows[p.item].head, l)
+	let half = size*0.55
+	let x = b.x-dx*size
+	let z = b.z-dz*size
+	let tip = _on(p, b.x, b.z)
+	let one = _on(p, x-dz*half, z+dx*half)
+	let two = _on(p, x+dz*half, z-dx*half)
+	if p.thick>0.0 { _triangle(p, tip, one, two, colour) } else {
+		_line(p, tip, one, colour)
+		_line(p, tip, two, colour)
+	}
+}
+
+fn _way(p: _Painter, points: [vec3], from, count: int, colour: int) {
+	p.dash_at = p.dash_first
+	for i in from..from+count-1 { _stretch(p, points[i], points[i+1], colour, true) }
+	if p.d.rows[p.item].shape==look.ARROW { _arrow(p, points[from+count-2], points[from+count-1], colour) }
+}
+
+fn _radius(d: Definitions, m: ShapeMark) -> f32 {
+	let r = m.radius*d.rows[m.item].radius_scale+d.rows[m.item].radius_add
+	return m.popup!=0 ? r+d.event[m.item].grow*m.age : r
+}
+
+fn _growth(d: Definitions, m: ShapeMark) -> f32 = m.popup!=0 ? d.event[m.item].grow*m.age : 0.0
+
+fn _set(p: _Painter, m: ShapeMark) {
+	let i = m.item
+	let ground = p.d.style[i].ground
+	p.item = i
+	p.lift = p.d.style[i].lift+(m.popup!=0 ? p.d.event[i].rise*m.age : 0.0)
+	p.follow = ground==0
+	p.flat = ground==1
+	p.billboard = p.d.style[i].space==1
+	p.thick = p.d.style[i].thickness
+	let on = p.d.style[i].dash_on
+	let off = p.d.style[i].dash_off
+	p.dash_all = on>0.0&&off>0.0 ? on+off : 0.0
+	p.dash_on = on
+	if p.dash_all>0.0 {
+		let at = -fmodf(p.f.time*p.d.style[i].scroll, on+off)
+		p.dash_first = at<0.0 ? at+(on+off) : at
+	}
+	p.alone = p.d.style[i].on_top!=0||p.d.style[i].additive!=0
+	let height = p.height
+	p.level = p.f.ground!=0&&(p.flat||p.billboard) ? height(m.pos.x, m.pos.z) : 0.0
+}
+
+fn _single(p: _Painter, m: ShapeMark, size: f32, colour: int) {
+	_room(p, 1)
+	p.out[p.full] = ShapeCorner { x: m.pos.x, y: size, z: m.pos.z, u: 0.0, v: 0.0, colour }
+	p.full++
+}
+
+fn _shape(p: _Painter, m: ShapeMark, points: [vec3], uv: [f32]) {
+	let d = p.d
+	let i = m.item
+	let o = d.rows[i]
+	let shape = o.shape
+	_set(p, m)
+	let beat = _beat(d, i, m.alpha, p.f.time)
+	if d.style[i].space!=look.MINIMAP {
+		if shape==look.GRID {
+			_grid(p, m, _radius(d, m), beat)
+			return
+		}
+		if shape==look.CELLS {
+			_cells(p, m, _radius(d, m), beat)
+			return
+		}
+	}
+	let says = o.pred==0||shape==look.GRID||shape==look.CELLS ? -1 : (o.pred==1 ? m.ok!=0 : holds(p.cells, o.pred, _floor(m.pos.x), _floor(m.pos.z))) ? 1 : 0
+	let colour = _packed(_colour(d, i, m.kin, m.owner, says, beat))
+	let outline = d.style[i].outline!=0
+	let filled = d.style[i].fill!=0
+	if d.style[i].space==look.MINIMAP {
+		_single(p, m, shape==look.RECT ? max(o.size_x, o.size_z)*0.5 : _radius(d, m), colour)
+		return
+	}
+	let line = d.style[i].has_line!=0 ? _with(d.style[i].line_colour, beat) : colour
+	let fill = !filled ? 0 : d.style[i].has_fill!=0 ? _with(d.style[i].fill_colour, beat) : outline&&shape!=look.CIRCLE ? _weaker(colour, 0.3) : colour
+	let edge = !outline ? 0 : filled ? line : colour
+	if shape==look.RING {
+		_ring(p, m, _radius(d, m), colour, fill)
+	} else if shape==look.CIRCLE {
+		_ring(p, m, _radius(d, m), outline ? line : 0, fill)
+	} else if shape==look.RECT {
+		if o.anchor==look.AREA { _rect(p, m, m.area_x, m.area_z, m.area_x+m.area_w, m.area_z+m.area_h, edge, fill) } else {
+			let more = _growth(d, m)
+			_rect(p, m, m.pos.x-o.size_x*0.5-more, m.pos.z-o.size_z*0.5-more, m.pos.x+o.size_x*0.5+more, m.pos.z+o.size_z*0.5+more, edge, fill)
+		}
+	} else if shape==look.FOOTPRINT {
+		if m.foot_w>0 {
+			let w = f32(m.foot_w)+2.0*o.margin
+			let h = f32(m.foot_h)+2.0*o.margin
+			let x = m.pos.x-w*0.5
+			let z = m.pos.z-h*0.5
+			_rect(p, m, x, z, x+w, z+h, edge, fill)
+		}
+	} else if shape==look.LINE||shape==look.ARROW||shape==look.PATH {
+		if m.count>=2 { _way(p, points, m.from, m.count, colour) } else if m.reaches!=0 { _way(p, [m.pos, _v(m.to_x, 0.0, m.to_z)], 0, 2, colour) }
+	} else if shape==look.ICON {
+		let size = o.size_x+_growth(d, m)
+		if p.f.plan!=0 { _single(p, m, size, colour) } else { _icon(p, m, size, colour, uv) }
+	}
+}
+
+// `take` gets the corners of the marks in turn, a part of `room` at a time (6 or more): of which mark, and how many. `uv`: four numbers for each
+// definition.
+fn world(d: Definitions, f: ShapeFrame, cells: Cells, marks: [ShapeMark], points: [vec3], uv: [f32], room: [ShapeCorner], take: fn(int, int), height: fn(f32, f32) -> f32) {
+	let p = _Painter {
+		d, f, cells, height, out: room, full: 0, mark: 0, take, item: 0, lift: 0.0, level: 0.0, follow: false, flat: false, billboard: false, thick: 0.0, alone: false, ring: [],
+		dash_on: 0.0, dash_all: 0.0, dash_first: 0.0, dash_at: 0.0
+	}
+	for i in 0..len(marks) {
+		p.mark = i
+		_shape(p, marks[i], points, uv)
+		_give(p)
+	}
+}
+
+// ---- Pieces of the screen
+
+const RECT = 0 // filled
+const FRAME = 1
+const DISC = 2 // around x0, y0 with the radius x1
+const CIRCLE = 3
+const LETTERS = 4 // at x0, y0
+const PICTURE = 5
+
+value struct ScreenPiece {
+	x0, y0, x1, y1, round, thick: f32
+	colour, kind, sides, mark: int
+}
+
+struct _Sheet {
+	d: Definitions
+	out: [ScreenPiece]
+	mark: int
+}
+
+fn _put(s: _Sheet, kind: int, x0, y0, x1, y1, round, thick: f32, colour, sides: int) {
+	push(s.out, ScreenPiece { x0, y0, x1, y1, round, thick, colour, kind, sides, mark: s.mark })
+}
+
+fn _behind(d: Definitions, m: ShapeMark) -> int {
+	let i = m.item
+	let own = d.style[i].background_player!=0
+	let b = own ? _of_player(d, m.owner) : d.style[i].background
+	let k = d.style[i].background_shade
+	return _rgba(b.r*k, b.g*k, b.b*k, (own ? f32(1.0) : b.a)*d.style[i].background_alpha*m.alpha)
+}
+
+fn _screen_colour(d: Definitions, m: ShapeMark, beat: f32) -> look.OverlayTint {
+	return _colour(d, m.item, m.kin, m.owner, d.rows[m.item].pred==1 ? (m.ok!=0 ? 1 : 0) : -1, beat)
+}
+
+fn _shadow(c: look.OverlayTint) -> int = _rgba(0.0, 0.0, 0.0, c.a*0.75)
+
+struct Stops {
+	list: [look.Stop]
+	from: [int] // for each definition where its stops begin, and one number more
+}
+
+fn _bar_colour(d: Definitions, t: Stops, m: ShapeMark, share, beat: f32) -> int {
+	let first = t.from[m.item]
+	let end = t.from[m.item+1]
+	if first==end { return _packed(_screen_colour(d, m, beat)) }
+	var at = first
+	while at<end-1&&share>t.list[at].from { at++ }
+	return _with(t.list[at].colour, beat)
+}
+
+fn _bar_width(d: Definitions, m: ShapeMark) -> f32 = m.structure!=0 ? d.rows[m.item].bar_structure : d.rows[m.item].bar
+
+fn _pen(d: Definitions, item: int) -> f32 = d.style[item].thickness>0.0 ? d.style[item].thickness : 1.5
+
+fn _fill_or(d: Definitions, item, colour: int) -> int = d.style[item].has_fill!=0 ? _packed(d.style[item].fill_colour) : colour
+
+fn _line_or(d: Definitions, item, colour: int) -> int = d.style[item].has_line!=0 ? _packed(d.style[item].line_colour) : colour
+
+// What to draw, in this order, for the marks that stand at screen_x, screen_y.
+fn screen(d: Definitions, time: f32, t: Stops, marks: [ShapeMark]) -> [ScreenPiece] {
+	let s = _Sheet { d, out: [], mark: 0 }
+	for n in 0..len(marks) {
+		let m = marks[n]
+		let i = m.item
+		let shape = d.rows[i].shape
+		let x = m.screen_x+d.style[i].offset_x
+		let y = m.screen_y+d.style[i].offset_y
+		let beat = _beat(d, i, m.alpha, time)
+		s.mark = n
+		if shape==look.BAR {
+			let half = _bar_width(d, m)*0.5
+			let high = d.rows[i].bar_height
+			let share = _within(m.share)
+			let edge = d.style[i].border
+			if d.style[i].has_background!=0 { _put(s, RECT, x-half-edge, y-edge, x+half+edge, y+high+edge, 0.0, 0.0, _behind(d, m), 0) }
+			_put(s, RECT, x-half, y, x-half+half*2.0*share, y+high, 0.0, 0.0, _bar_colour(d, t, m, share, beat), 0)
+			continue
+		}
+		let c = _screen_colour(d, m, beat)
+		let colour = _packed(c)
+		if shape==look.TEXT {
+			let px = d.style[i].pad_x
+			let py = d.style[i].pad_y
+			let w = m.text_w
+			let h = m.text_h
+			var left = x-w*0.5
+			var top = y-h*0.5
+			// A point of the screen is a corner of the box: from the right or from below if it is negative.
+			if d.rows[i].anchor==look.SCREEN_POINT {
+				left = d.rows[i].x<0.0 ? x-w-px : x+px
+				top = d.rows[i].z<0.0 ? y-h-py : y+py
+			}
+			if d.style[i].has_background!=0 { _put(s, RECT, left-px, top-py, left+w+px, top+h+py, d.style[i].rounding, 0.0, _behind(d, m), 0) }
+			if d.style[i].shadow!=0 { _put(s, LETTERS, left+1.0, top+1.0, 0.0, 0.0, 0.0, 0.0, _shadow(c), 0) }
+			_put(s, LETTERS, left, top, 0.0, 0.0, 0.0, 0.0, colour, 0)
+		} else if shape==look.ICON {
+			let half = (d.rows[i].size_x+_growth(d, m))*0.5
+			_put(s, PICTURE, x-half, y-half, x+half, y+half, 0.0, 0.0, colour, 0)
+		} else if shape==look.CIRCLE||shape==look.RING {
+			let r = _radius(d, m)
+			if r<=0.0 { continue }
+			let sides = d.style[i].segments
+			if shape==look.CIRCLE||d.style[i].fill!=0 { _put(s, DISC, x, y, r, 0.0, 0.0, 0.0, _fill_or(d, i, colour), sides) }
+			if shape==look.RING||d.style[i].outline!=0 { _put(s, CIRCLE, x, y, r, 0.0, 0.0, _pen(d, i), _line_or(d, i, colour), sides) }
+		} else if shape==look.RECT {
+			let more = _growth(d, m)
+			let w = d.rows[i].size_x*0.5+more
+			let h = d.rows[i].size_z*0.5+more
+			let round = d.style[i].rounding
+			if d.style[i].fill!=0 { _put(s, RECT, x-w, y-h, x+w, y+h, round, 0.0, _fill_or(d, i, colour), 0) }
+			if d.style[i].outline!=0 { _put(s, FRAME, x-w, y-h, x+w, y+h, round, _pen(d, i), _line_or(d, i, colour), 0) }
+		}
+	}
+	return s.out
+}
+
+// ---- The plan of the editor
+
+fn _number(x: f32) -> str = json_tree.places(f64(x), 3)
+
+fn _unsigned(colour: int) -> long = long(colour)&4294967295
+
+fn _member(name: str, has: bool, colour: int) -> str {
+	if !has { return "" }
+	return $",\"{name}\":{_unsigned(colour)}"
+}
+
+// The marks of the screen as a JSON list: what they are, and where on the map or on the screen ("hud").
+fn plan(d: Definitions, time: f32, t: Stops, marks: [ShapeMark], texts, images: [str]) -> str {
+	let out = ["["]
+	for n in 0..len(marks) {
+		let m = marks[n]
+		let what = _planned(d, time, t, m, texts[n], images[m.item])
+		if what=="" { continue }
+		let i = m.item
+		let hud = d.rows[i].anchor==look.SCREEN_POINT
+		if len(out)>1 { push(out, ",") }
+		push(out, $"{{\"dx\":{_number(d.style[i].offset_x)},\"dy\":{_number(d.style[i].offset_y)},\"rounding\":{_number(d.style[i].rounding)},{what},")
+		push(out, $"\"hud\":{hud},\"x\":{_number(hud ? m.screen_x : m.pos.x)},\"z\":{_number(hud ? m.screen_y : m.pos.z)}}}")
+	}
+	push(out, "]")
+	return join(out, "")
+}
+
+fn _planned(d: Definitions, time: f32, t: Stops, m: ShapeMark, words, image: str) -> str {
+	let i = m.item
+	let shape = d.rows[i].shape
+	let beat = _beat(d, i, m.alpha, time)
+	let c = _screen_colour(d, m, beat)
+	let colour = _packed(c)
+	let behind = _member("background", d.style[i].has_background!=0, _behind(d, m))
+	if shape==look.TEXT {
+		if words=="" { return "" }
+		let shadow = _member("shadow", d.style[i].shadow!=0, _shadow(c))
+		let said = json_tree.write(json_tree.text(words))
+		return $"\"shape\":\"text\",\"text\":{said},\"size\":{_number(d.rows[i].size_x)},\"color\":{_unsigned(colour)}{shadow}{behind},\"padX\":{_number(d.style[i].pad_x)},\"padY\":{_number(d.style[i].pad_y)}"
+	}
+	if shape==look.BAR {
+		let share = _within(m.share)
+		let bar = _unsigned(_bar_colour(d, t, m, share, beat))
+		return $"\"shape\":\"bar\",\"w\":{_number(_bar_width(d, m))},\"h\":{_number(d.rows[i].bar_height)},\"fraction\":{_number(share)},\"color\":{bar},\"border\":{_number(d.style[i].border)}{behind}"
+	}
+	if shape==look.ICON {
+		let name = json_tree.write(json_tree.text(image))
+		return $"\"shape\":\"icon\",\"image\":{name},\"color\":{_unsigned(colour)},\"size\":{_number(d.rows[i].size_x+_growth(d, m))}"
+	}
+	let round = shape==look.CIRCLE||shape==look.RING
+	if !round&&shape!=look.RECT { return "" }
+	let radius = _radius(d, m)
+	if round&&radius<=0.0 { return "" }
+	let fill = _member("fill", d.style[i].fill!=0||shape==look.CIRCLE, _fill_or(d, i, colour))
+	let line = _member("line", d.style[i].outline!=0||shape==look.RING, _line_or(d, i, colour))
+	let pen = $"{fill}{line},\"thickness\":{_number(_pen(d, i))}"
+	if round { return $"\"shape\":\"circle\",\"radius\":{_number(radius)},\"segments\":{d.style[i].segments}{pen}" }
+	let more = _growth(d, m)
+	return $"\"shape\":\"rect\",\"w\":{_number(d.rows[i].size_x+2.0*more)},\"h\":{_number(d.rows[i].size_z+2.0*more)}{pen}"
+}
+
+fn _mark() -> ShapeMark = ShapeMark {
+	pos: _v(1.5, 0.0, 1.5), to_x: 0.0, to_z: 0.0, area_x: 0.0, area_z: 0.0, area_w: 0.0, area_h: 0.0, radius: 1.0, alpha: 1.0, age: 0.0, screen_x: 100.0, screen_y: 50.0
+	share: 0.25, text_w: 0.0, text_h: 0.0, item: 0, kin: 1, owner: 1, ok: 1, popup: 0, typed: 0, structure: 0, foot_w: 0, foot_h: 0, from: 0, count: 0, reaches: 0
+}
+
+fn _one(shape, pred: int) -> Definitions {
+	let d = Definitions { rows: [look.plain_row()], style: [look.plain_style()], event: [look.plain_event()], players: [] }
+	d.rows[0].shape = shape
+	d.rows[0].pred = pred
+	for _ in 0..look.PLAYERS { push(d.players, look.OverlayTint { r: 1.0, g: 0.0, b: 0.0, a: 1.0 }) }
+	return d
+}
+
+// Three cells by three: the middle one belongs to player 1 and has something built on it, the last one is water that nobody has seen.
+fn _nine() -> Cells = Cells {
+	rules: PlaceRules { reach: 0.0, size: 0.0, needs: 0, own_ground: 0, player: 1, slope: -1, w: 3, h: 3 }
+	flags: [1, 1, 1, 1, 1, 1, 1, 1, 2], blocked: [0, 0, 0, 0, 1, 0, 0, 0, 0], slope: [], field: [], amount: [], creep: [], land: [0, 0, 0, 0, 1, 0, 0, 0, 0]
+	region: [], seen: [2, 2, 2, 2, 2, 2, 2, 2, 0], bases: [], kin: []
+}
+
+fn _slope(x, z: f32) -> f32 = x
+
+fn _drawn(d: Definitions, m: ShapeMark, plan: int) -> str {
+	let sizes: [str] = []
+	let room: [ShapeCorner] = []
+	for _ in 0..12 { push(room, _corner(_v(0.0, 0.0, 0.0), 0)) }
+	let f = ShapeFrame { right: _v(1.0, 0.0, 0.0), up: _v(0.0, 1.0, 0.0), time: 0.0, few: 0, cells: 600, plan, ground: 1 }
+	world(d, f, _nine(), [m], [], [0.0, 0.0, 1.0, 1.0], room, (mark, count) => push(sizes, str(count)), _slope)
+	push(sizes, str(int(room[0].y*100.0+0.5)))
+	return join(sizes, " ")
+}
+
+test "what a cell is" {
+	let c = _nine()
+	assert holds(c, 5, 0, 0)&&!holds(c, 5, 1, 1)&&!holds(c, 5, 3, 0)
+	assert holds(c, 2, 0, 0)&&!holds(c, 2, 1, 1)&&holds(c, 3, 2, 2)
+	assert holds(c, 6, 2, 2)&&holds(c, 18, 2, 2)&&!holds(c, 17, 2, 2)
+	assert holds(c, 11, 1, 1)&&!holds(c, 11, 0, 0)&&holds(c, look.ON_EDGE, 1, 1)
+}
+
+test "shapes come in parts" {
+	let ring = _one(look.RING, 0)
+	ring.style[0].segments = 4
+	ring.style[0].ground = 2
+	assert _drawn(ring, _mark(), 0)=="12 5" // four lines, all of them at the height of the style
+	ring.style[0].on_top = 1
+	assert _drawn(ring, _mark(), 0)=="12 12 5" // ribbons of two triangles
+	assert _drawn(ring, _mark(), 1)=="12 5"
+	let edges = _one(look.CELLS, look.ON_EDGE)
+	edges.style[0].player_colour = 1
+	edges.style[0].ground = 1
+	assert _drawn(edges, _mark(), 0)=="12 155" // the four sides of one cell, as high as the ground under the mark
+	let icon = _one(look.ICON, 0)
+	assert _drawn(icon, _mark(), 1)=="1 100"
+}
+
+test "a bar" {
+	let d = _one(look.BAR, 0)
+	d.style[0].has_background = 1
+	let t = Stops { list: [look.Stop { from: 0.3, colour: look.OverlayTint { r: 0.0, g: 1.0, b: 0.0, a: 1.0 } }, look.Stop { from: 1.0, colour: d.players[0] }], from: [0, 2] }
+	let out = screen(d, 0.0, t, [_mark()])
+	assert len(out)==2&&out[0].x0==86.0&&out[0].x1==114.0
+	assert out[1].x0==87.0&&out[1].x1==93.5&&out[1].y1==54.0&&out[1].colour==_rgba(0.0, 1.0, 0.0, 1.0)
+	let words = plan(d, 0.0, t, [_mark()], [""], [""])
+	assert starts_with(words, "[{\"dx\":0,\"dy\":0,\"rounding\":0,\"shape\":\"bar\",\"w\":26,\"h\":4,\"fraction\":0.25,\"color\":4278255360,\"border\":1,\"background\":0")
+	assert ends_with(words, "\"hud\":false,\"x\":1.5,\"z\":1.5}]")
+}

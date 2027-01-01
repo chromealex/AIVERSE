@@ -1,0 +1,522 @@
+// Content packs, .rpak: names, the table of contents read and written, what goes to which file of a split pack.
+// engine/pack/Pack.h describes the bytes. The host reads and writes files, compresses and encrypts; nothing here trusts what
+// was read: what does not fit is refused with a reason.
+
+use amounts
+use globs
+
+const HEAD = 64
+const ENTRY = 40
+const CHUNK_HEAD = 32
+const MAC = 16        // what sealing adds to the stored bytes
+const ZSTD_BLOCK: long = 131072
+
+const TOC_ZSTD = 1
+const ENCRYPTED = 4
+const TOC_ENCRYPTED = 8
+
+const STORED = 0
+const ZSTD = 1
+
+// The first 64 bytes. Numbers of 64 bits keep their bits, so a damaged file can give negative ones.
+value struct PackHead {
+	toc_at: long
+	toc_stored: long
+	toc_raw: long
+	toc_hash: long
+	content: long
+	chunk_table: long // where it begins in the table of contents, or 0
+	version: long
+	flags: long
+	count: long
+}
+
+value struct PackEntry {
+	offset: long // in the pack or in its chunk
+	stored: long
+	size: long
+	content: long // hash
+	path_at: int  // in the table of contents
+	path_size: int
+	codec: int
+	chunk: int // 0: in the pack itself
+}
+
+value struct PackChunk {
+	size: long
+	name_at: int // in the table of contents
+	name_size: int
+	digest_at: int
+}
+
+// A blob of the pack to write. `same` is the earlier blob with the same bytes, or -1.
+value struct PackBlob {
+	stored: long // with what sealing adds
+	same: int
+	chunk: int
+}
+
+fn _word(b: [u8], at: int) -> long {
+	return long(b[at])|long(b[at+1])<<8|long(b[at+2])<<16|long(b[at+3])<<24
+}
+
+fn _long(b: [u8], at: int) -> long {
+	return _word(b, at)|_word(b, at+4)<<32
+}
+
+fn _put(out: [u8], v: long, bytes: int) {
+	for i in 0..bytes { push(out, int(v>>8*i&255)) }
+}
+
+fn _text(out: [u8], s: str) {
+	for c in s { push(out, c) }
+}
+
+// A block of zstd takes at least three bytes, so `stored` bytes never give more than this.
+fn _can_hold(raw, stored: long) -> bool = raw>=0&&raw/ZSTD_BLOCK<=stored/3
+
+// "./a\b//c" is "a/b/c".
+fn plain_path(path: str) -> str {
+	return join(filter(split(replace(path, "\\", "/"), "/"), p => p!=""&&p!="."), "/")
+}
+
+fn _first_match(patterns: [str], path: str) -> int {
+	for i in 0..len(patterns) {
+		if globs.matches(patterns[i], path) { return i }
+	}
+	return -1
+}
+
+fn _tight_names() -> [str] {
+	return [
+		".png", ".jpg", ".jpeg", ".webp", ".gif", ".ogg", ".opus", ".mp3", ".m4a", ".aac", ".flac", ".mp4", ".webm", ".mkv",
+		".zip", ".gz", ".zst", ".7z", ".rpak", ".woff2", ".basis"
+	]
+}
+
+// Pictures, sound, movies and archives do not get smaller.
+fn is_tight(path: str) -> bool {
+	let name = lower(path)
+	return any(_tight_names(), e => ends_with(name, e))
+}
+
+// A line of .rpakignore as a pattern; "" for one that says nothing.
+fn ignore_pattern(line: str) -> str {
+	var from = 0
+	var to = len(line)
+	while to>from&&_is_space(line[to-1]) { to-- }
+	while from<to&&_is_space(line[from]) { from++ }
+	let p = replace(line[from..to], "\\", "/")
+	if p==""||p[0]=='#' { return "" }
+	return p[0]=='/' ? p[1..] : p
+}
+
+fn _is_space(c: int) -> bool = c==32||c>=9&&c<=13
+
+// A pattern with `/` is for the whole path, others for the name; one that ends with `/` for folders only.
+fn ignored(patterns: [str], path: str, folder: bool) -> bool {
+	var at = len(path)
+	while at>0&&path[at-1]!='/' { at-- }
+	let name = path[at..]
+	if starts_with(name, ".") { return true }
+	for p in patterns {
+		let only_folders = ends_with(p, "/")
+		if only_folders&&!folder { continue }
+		let q = only_folders ? p[..len(p)-1] : p
+		if globs.matches(q, contains(q, "/") ? path : name) { return true }
+	}
+	return false
+}
+
+// Reading
+
+// "" or why the first bytes of a file with `total` bytes are not those of a pack.
+fn read_head(b: [u8], total: long, out: [PackHead]) -> str {
+	if total<HEAD||len(b)<HEAD { return "file too small for a pack header" }
+	if b[0]!='R'||b[1]!='P'||b[2]!='A'||b[3]!='K' { return "not a .rpak file (bad magic)" }
+	let h = PackHead {
+		toc_at: _long(b, 16), toc_stored: _long(b, 24), toc_raw: _long(b, 32), toc_hash: _long(b, 40), content: _long(b, 48),
+		chunk_table: 0, version: _word(b, 4), flags: _word(b, 8), count: _word(b, 12)
+	}
+	if h.version!=1&&h.version!=2 { return $"unsupported pack version {h.version}" }
+	if h.toc_at<0||h.toc_at>total||h.toc_stored<0||h.toc_stored>total-h.toc_at { return "truncated pack (TOC out of range)" }
+	let sealed = h.flags&TOC_ENCRYPTED!=0
+	if sealed&&(h.flags&ENCRYPTED==0||h.toc_stored<MAC) { return "corrupt TOC (sealed TOC flags)" }
+	let inner = sealed ? h.toc_stored-MAC : h.toc_stored
+	if h.toc_raw<h.count*ENTRY||h.toc_raw>=0x7fffffff { return "corrupt TOC size" }
+	if h.flags&TOC_ZSTD!=0 ? !_can_hold(h.toc_raw, inner) : inner!=h.toc_raw { return "corrupt TOC size" }
+	out[0] = h
+	if h.version>=2 { out[0].chunk_table = _long(b, 56) }
+	return ""
+}
+
+// "" or why the table of contents `t` is not good for a pack of `total` bytes with the header `h`. Fills `entries`, one for
+// each file.
+fn read_entries(t: [u8], h: PackHead, total: long, entries: [PackEntry]) -> str {
+	let count = len(entries)
+	let names = count*ENTRY
+	let room = len(t)-names
+	if room<0 { return "corrupt TOC size" }
+	for i in 0..count {
+		let r = i*ENTRY
+		let path_at = _word(t, r+32)
+		let e = PackEntry {
+			offset: _long(t, r), stored: _long(t, r+8), size: _long(t, r+16), content: _long(t, r+24), path_at: 0,
+			path_size: t[r+36]|t[r+37]<<8, codec: t[r+38], chunk: h.version>=2 ? t[r+39] : 0
+		}
+		if path_at>room||e.path_size>room-path_at { return "corrupt TOC (path out of range)" }
+		if e.chunk==0&&(e.offset<0||e.offset>total||e.stored<0||e.stored>total-e.offset) {
+			return "truncated pack (entry data out of range)"
+		}
+		if e.codec!=STORED&&e.codec!=ZSTD { return $"unknown codec {e.codec}" }
+		let inner = h.flags&ENCRYPTED!=0 ? e.stored-MAC : e.stored
+		if inner<0||(e.codec==STORED ? inner!=e.size : !_can_hold(e.size, inner)) { return "corrupt entry size" }
+		entries[i] = e
+		entries[i].path_at = names+int(path_at)
+		if i>0&&!_before(t, entries[i-1], entries[i]) { return "corrupt TOC (paths not sorted)" }
+	}
+	let chunks: [PackChunk] = []
+	if h.chunk_table!=0 {
+		let reason = _read_chunks(t, h.chunk_table, chunks)
+		if reason!="" { return reason }
+	}
+	for e in entries {
+		if e.chunk==0 { continue }
+		if e.chunk>len(chunks) { return "corrupt TOC (entry in unknown chunk)" }
+		let size = chunks[e.chunk-1].size
+		if e.offset<CHUNK_HEAD||e.offset>size||e.stored>size-e.offset { return "corrupt TOC (entry outside its chunk)" }
+	}
+	return ""
+}
+
+fn _before(t: [u8], a, b: PackEntry) -> bool {
+	for i in 0..min(a.path_size, b.path_size) {
+		let x = t[a.path_at+i]
+		let y = t[b.path_at+i]
+		if x!=y { return x<y }
+	}
+	return a.path_size<b.path_size
+}
+
+fn _read_chunks(t: [u8], table: long, out: [PackChunk]) -> str {
+	let n = len(t)
+	if table<0||table>n||n-table<4 { return "corrupt chunk table" }
+	var at = int(table)+4
+	for _ in 0.._word(t, at-4) {
+		if n-at<42 { return "corrupt chunk table" }
+		let c = PackChunk { size: _long(t, at), name_at: at+42, name_size: t[at+40]|t[at+41]<<8, digest_at: at+8 }
+		at += 42
+		if c.name_size==0||c.name_size>n-at||c.size<0 { return "corrupt chunk table" }
+		at += c.name_size
+		for i in c.name_at..at {
+			if t[i]=='/'||t[i]=='\\'||t[i]==':'||t[i]=='.'&&i+1<at&&t[i+1]=='.' { return "corrupt chunk table (bad chunk name)" }
+		}
+		push(out, c)
+	}
+	return ""
+}
+
+// The files that a split pack is in besides its own. For a table that read_entries() took.
+fn read_chunks(t: [u8], table: long) -> [PackChunk] {
+	let out: [PackChunk] = []
+	if table!=0&&_read_chunks(t, table, out)!="" { return [] }
+	return out
+}
+
+// "" or why the first bytes of a file with `size` bytes are not those of chunk `index`, which has `wanted` bytes.
+fn check_chunk(b: [u8], size, wanted: long, index: int, content: long, name: str) -> str {
+	if size!=wanted { return $"{name}: wrong size {size} (expected {wanted})" }
+	if len(b)<CHUNK_HEAD||b[0]!='R'||b[1]!='P'||b[2]!='K'||b[3]!='C' { return name+": not a pack chunk" }
+	if _word(b, 4)!=1||_word(b, 8)!=index { return name+": wrong chunk index or version" }
+	if _long(b, 16)!=content { return name+": belongs to another build (content hash differs)" }
+	return ""
+}
+
+// Writing
+
+// The order in which files stand in a pack.
+fn order(paths: [str]) -> [int] {
+	let out = range(0, len(paths))
+	sort_by(out, i => paths[i])
+	return out
+}
+
+// Warnings about paths that some file systems take for one.
+fn alike(paths: [str]) -> [str] {
+	let seen: {str: int} = {}
+	let out: [str] = []
+	for i in 0..len(paths) {
+		let name = lower(paths[i])
+		if has(seen, name) {
+			push(out, $"paths differ only in case: {paths[seen[name]]} / {paths[i]}")
+		} else {
+			seen[name] = i
+		}
+	}
+	return out
+}
+
+// For each content the first one before it with the same bytes, or -1. A content that is too large to be given here is
+// empty while its size is not; it counts as different from all.
+fn same(contents: [str], sizes, hashes: [long]) -> [int] {
+	let known: {long: [int]} = {}
+	let out = array(len(contents), -1)
+	for i in 0..len(contents) {
+		if len(contents[i])!=sizes[i] { continue }
+		if !has(known, hashes[i]) { known[hashes[i]] = [] }
+		for j in known[hashes[i]] {
+			if contents[j]==contents[i] {
+				out[i] = j
+				break
+			}
+		}
+		if out[i]<0 { push(known[hashes[i]], i) }
+	}
+	return out
+}
+
+// How hard to compress each file: 0 not at all, else a level of zstd. The first rule that fits a path is its level.
+fn levels(paths: [str], sizes: [long], usual: int, rules: [str], rule_levels: [int]) -> [int] {
+	let out = array(len(paths), 0)
+	for i in 0..len(paths) {
+		if sizes[i]<64||is_tight(paths[i]) { continue } // decoding costs more than it saves
+		let rule = _first_match(rules, paths[i])
+		out[i] = rule<0 ? max(usual, 1) : max(rule_levels[rule], 0)
+	}
+	return out
+}
+
+fn _aligned(n: long) -> long = n+15&~long(15)
+
+struct _Rank {
+	blob: int
+	first: int // path that gives its place among equals
+	wish: int
+	must: bool
+}
+
+// Splits a pack: sets `chunk` of `blobs`, which stand in the order of `paths`. `must` are patterns of files that ship with
+// the game, `wishes` those that are loaded first. `most_base` 0 is without limit; `fill` puts into the pack itself all that
+// finds room there. Gives the error, or "", and then the warnings.
+fn place(paths: [str], blobs: [PackBlob], must, wishes: [str], chunk_size, most_base: long, fill: bool) -> [str] {
+	if chunk_size<1024 { return ["split: chunk size must be at least 1 KB"] }
+	let out = [""]
+	let ranks: [_Rank] = []
+	let rank_of = array(len(blobs), -1)
+	for i in 0..len(blobs) {
+		let owner = blobs[i].same<0 ? i : blobs[i].same
+		let needed = _first_match(must, paths[i])>=0
+		let match_at = _first_match(wishes, paths[i])
+		let wish = match_at<0 ? len(wishes) : match_at
+		if rank_of[owner]<0 {
+			rank_of[owner] = len(ranks)
+			push(ranks, _Rank { blob: owner, first: i, wish: wish, must: needed })
+		} else {
+			let r = ranks[rank_of[owner]]
+			r.must = r.must||needed
+			r.wish = min(r.wish, wish)
+		}
+	}
+	sort_by(ranks, (a, b) => a.must!=b.must ? a.must : a.wish!=b.wish ? a.wish<b.wish : a.first<b.first)
+	// An upper bound: the table of contents without compression, room for a chunk table of a few entries.
+	var base: long = HEAD+4+16*60
+	for p in paths { base += ENTRY+len(p) }
+	var open = fill
+	var filled: long = 0 // bytes in the last chunk
+	var chunks = 0
+	let needed: [_Rank] = []
+	for r in ranks {
+		let size = _aligned(blobs[r.blob].stored)
+		if r.must {
+			base += size
+			push(needed, r)
+			continue
+		}
+		if open&&(most_base==0||base+size<=most_base) {
+			base += size
+			continue
+		}
+		open = false // the order of loading stays: after the first one that is out, all are
+		if chunks==0||filled+size>chunk_size-CHUNK_HEAD {
+			if chunks>=255 {
+				out[0] = "split: more than 255 chunks — raise the chunk size"
+				return out
+			}
+			if size>chunk_size-CHUNK_HEAD {
+				push(out, $"{paths[r.first]} ({amounts.bytes_text(size)}) is larger than the chunk size: it gets a chunk of its own")
+			}
+			chunks++
+			filled = 0
+		}
+		filled += size
+		blobs[r.blob].chunk = chunks
+	}
+	if most_base!=0&&base>most_base {
+		sort_by(needed, (a, b) => _larger(blobs, paths, a, b))
+		let list = map(range(0, min(len(needed), 5)), i => $" {paths[needed[i].first]} ({amounts.bytes_text(_aligned(blobs[needed[i].blob].stored))})")
+		out[0] = $"split: the files that must ship with the build take {amounts.bytes_text(base)}, more than the limit {amounts.bytes_text(most_base)}; largest:"+
+			join(list, "")
+		return out
+	}
+	for i in 0..len(blobs) {
+		if blobs[i].same>=0 { blobs[i].chunk = blobs[blobs[i].same].chunk }
+	}
+	return out
+}
+
+fn _larger(blobs: [PackBlob], paths: [str], a, b: _Rank) -> bool {
+	let x = _aligned(blobs[a.blob].stored)
+	let y = _aligned(blobs[b.blob].stored)
+	return x!=y ? x>y : paths[a.first]>paths[b.first]
+}
+
+// Where each blob begins in its file, and after them the size of the pack without its table of contents and of each chunk.
+fn offsets(blobs: [PackBlob]) -> [long] {
+	var chunks = 0
+	for b in blobs { chunks = max(chunks, b.chunk) }
+	let ends: [long] = array(chunks+1, CHUNK_HEAD)
+	ends[0] = HEAD
+	let out: [long] = []
+	for b in blobs {
+		if b.same>=0 {
+			push(out, out[b.same])
+			continue
+		}
+		let at = _aligned(ends[b.chunk])
+		push(out, at)
+		ends[b.chunk] = at+b.stored
+	}
+	for e in ends { push(out, e) }
+	return out
+}
+
+// The table of contents up to the chunk table; `path_at` and `path_size` of `entries` do not matter.
+fn table(paths: [str], entries: [PackEntry]) -> [u8] {
+	let out: [u8] = []
+	var at: long = 0
+	for i in 0..len(entries) {
+		let e = entries[i]
+		_put(out, e.offset, 8)
+		_put(out, e.stored, 8)
+		_put(out, e.size, 8)
+		_put(out, e.content, 8)
+		_put(out, at, 4)
+		_put(out, len(paths[i]), 2)
+		push(out, e.codec)
+		push(out, e.chunk)
+		at += len(paths[i])
+	}
+	for p in paths { _text(out, p) }
+	return out
+}
+
+// What identifies the files of a pack: FNV-1a over size and bytes of each path and the hash of each content.
+fn content_hash(paths: [str], hashes: [long]) -> long {
+	var h: u64 = 14695981039346656037
+	for i in 0..len(paths) {
+		h = _hashed(h, len(paths[i]), 4)
+		for c in paths[i] { h = (h^u64(c))*1099511628211 }
+		h = _hashed(h, hashes[i], 8)
+	}
+	return long(h)
+}
+
+fn _hashed(from: u64, v: long, bytes: int) -> u64 {
+	var h = from
+	for i in 0..bytes { h = (h^u64(v>>8*i&255))*1099511628211 }
+	return h
+}
+
+fn safe_chunk_name(name:str) -> bool {
+	return name!=""&&name!="."&&!contains(name,"..")&&!contains(name,"/")&&!contains(name,"\\")&&!contains(name,":")&&!contains(name,chr(0))
+}
+
+fn chunk_name(prefix: str, index: int) -> str {
+	return $"{prefix}.{index<10 ? "00" : index<100 ? "0" : ""}{index}.rpkc"
+}
+
+fn chunk_head(index: int, content: long) -> [u8] {
+	let out: [u8] = []
+	_text(out, "RPKC")
+	_put(out, 1, 4)
+	_put(out, index, 4)
+	_put(out, 0, 4)
+	_put(out, content, 8)
+	_put(out, 0, 8)
+	return out
+}
+
+// `digests` has the 32 bytes of the SHA-256 of each chunk.
+fn chunk_table(names: [str], sizes: [long], digests: [u8]) -> [u8] {
+	let out: [u8] = []
+	_put(out, len(names), 4)
+	for i in 0..len(names) {
+		_put(out, sizes[i], 8)
+		for k in 0..32 { push(out, digests[i*32+k]) }
+		_put(out, len(names[i]), 2)
+		_text(out, names[i])
+	}
+	return out
+}
+
+fn head(h: PackHead) -> [u8] {
+	let out: [u8] = []
+	_text(out, "RPAK")
+	for v in [h.version, h.flags, h.count] { _put(out, v, 4) }
+	for v in [h.toc_at, h.toc_stored, h.toc_raw, h.toc_hash, h.content, h.chunk_table] { _put(out, v, 8) }
+	return out
+}
+
+// For people
+
+struct _Folder {
+	name: str
+	raw: long
+	stored: long
+}
+
+// What takes the room in a pack: totals, folders, the `top` largest files. `copies` says which files are there already.
+fn report(paths: [str], entries: [PackEntry], copies: [u8], packed: long, top: int) -> str {
+	var raw: long = 0
+	var split_pack = false
+	for e in entries {
+		raw += e.size
+		split_pack = split_pack||e.chunk!=0
+	}
+	let twins = count(copies, c => c!=0)
+	let part = raw>0 ? amounts.ratio(packed*100, raw, 1) : "100.0"
+	let target = split_pack ? "базовый пак" : "пак"
+	var out = $"файлов: {len(paths)}, исходный размер {amounts.bytes_text(raw)} -> {target} {amounts.bytes_text(packed)} ({part}%)"
+	if twins>0 { out += $", дубликатов: {twins}" }
+	out += "\n"
+	let folders: [_Folder] = []
+	let known: {str: int} = {}
+	let big: [int] = []
+	for i in 0..len(paths) {
+		let cut = find(paths[i], "/")
+		let name = cut<0 ? "(корень)" : paths[i][..cut+1]
+		if !has(known, name) {
+			known[name] = len(folders)
+			push(folders, _Folder { name: name, raw: 0, stored: 0 })
+		}
+		let f = folders[known[name]]
+		f.raw += entries[i].size
+		if copies[i]!=0 { continue }
+		f.stored += entries[i].stored
+		push(big, i)
+	}
+	if len(folders)>1 {
+		sort_by(folders, (a, b) => a.stored!=b.stored ? a.stored>b.stored : a.name<b.name)
+		out += "по папкам (в паке):\n"
+		for f in folders { out += $"  {amounts.bytes_text(f.stored)}\t{f.name}  (исходно {amounts.bytes_text(f.raw)})\n" }
+	}
+	sort_by(big, i => -entries[i].stored)
+	if top>0&&len(big)>0 {
+		out += "самые большие файлы (в паке):\n"
+		for i in 0..min(len(big), top) {
+			let e = entries[big[i]]
+			out += $"  {amounts.bytes_text(e.stored)}\t{paths[big[i]]}{e.codec==STORED ? "  [без сжатия]" : ""}\n"
+		}
+	}
+	return out
+}

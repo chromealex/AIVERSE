@@ -1,0 +1,245 @@
+use archive
+use ecs
+use ecs_world as world
+use field_changes as fields
+use game_data
+use game_rows as doc
+use hashes
+use nature_map
+use nature_parts as parts
+use real
+use rules_doc
+use world_saves as saves
+
+// tests/physis_field_runtime_test.cpp::setupMap, ordered by parseFieldAssets.
+const _MAP = "{\"physis\":{\"enabled\":true,\"grid\":{\"originX\":0,\"originZ\":0,\"width\":2,\"height\":2,\"cellSizeMeters\":128,\"seed\":9},\"climate\":{\"baseTemperature\":17,\"baseHumidity\":0.5},\"enableWindZones\":true,\"enableGravityFields\":true,\"enableStorms\":true,\"floodMode\":\"ExternalAuthority\",\"windZones\":[{\"id\":\"wind-a\",\"center\":[0,0,0],\"radiusMeters\":90,\"velocity\":[5,0,1]},{\"id\":\"wind-b\",\"center\":[100,0,50],\"radiusMeters\":80,\"velocity\":[0,0,3]}],\"storms\":[{\"id\":\"storm-c\",\"kind\":\"Tornado\",\"center\":[20,0,10],\"eyeRadiusMeters\":15,\"outerRadiusMeters\":180,\"heightMeters\":1000,\"driftPerTick\":[1,0,0]}],\"gravityFields\":[{\"id\":\"gravity-d\",\"mode\":\"Attract\",\"center\":[0,80,0],\"radiusMeters\":200,\"radialMagnitude\":12}]}}"
+const _ALL = "{\"physis\":{\"grid\":{\"originX\":-3,\"originZ\":-2,\"width\":8,\"height\":7,\"cellSizeMeters\":10,\"seed\":77},\"climate\":{\"baseTemperature\":-1.5,\"baseHumidity\":0.9},\"enableDisasters\":true,\"enableStorms\":true,\"enableWindZones\":true,\"enableGravityFields\":true,\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"windZones\":[{\"id\":\"a\",\"center\":[10,2,10],\"radiusMeters\":40,\"velocity\":[9,0,-3],\"gustAmplitude\":2}],\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[0,0,0],\"eyeRadiusMeters\":5,\"outerRadiusMeters\":60}],\"gravityFields\":[{\"id\":\"g\",\"mode\":\"Attract\",\"center\":[0,3,0],\"radiusMeters\":30,\"radialMagnitude\":4}],\"tornadoes\":[{\"id\":\"t\",\"center\":[20,20],\"path\":{\"mode\":\"wander\",\"speed\":3},\"fire\":{\"embersPerSecond\":20},\"debris\":true,\"erosion\":true}],\"ignitions\":[{\"center\":[20,20],\"radiusMeters\":12,\"strength\":0.9}],\"weather\":{\"air\":\"water\",\"banks\":[{\"id\":\"b\",\"kind\":\"Thunderstorm\",\"center\":[10,10],\"radiusMeters\":80,\"strikesPerMinute\":300}]}}}"
+
+fn _deaf(a, b: int, c, d: str) {}
+fn _book[T: real.Real](zero: T, source: str) -> rules_doc.Book[T] {
+	let d = doc.open(game_data.bytes_of(source))??doc.Doc { text: [], plain: [], rows: [] }
+	return rules_doc.Book { doc: d, one: zero, hears: false, tell: _deaf, given: len(d.rows) }
+}
+
+fn _save(part: saves.Part) -> [u8] {
+	let a = archive.writer()
+	part.go(a)
+	assert a.ok&&len(a.data)>0&&a.data[0]==1
+	return a.data
+}
+
+fn _read(part: saves.Part, bytes: [u8]) {
+	let r = archive.reader(bytes)
+	part.go(r)
+	assert r.ok&&archive.left(r)==0
+	let after = _save(part)
+	assert len(after)==len(bytes)
+	for i in 0..len(after) { assert after[i]==bytes[i] }
+}
+
+// FNV-1a of C++ Archive(registry), excluding the persistent resource presence flag.
+fn _check(part: saves.Part, size: int, sum: u64) {
+	let data = _save(part)
+	assert len(data)==size+1
+	assert hashes.fnv64_bytes(hashes.FNV64, data[1..len(data)])==sum
+}
+
+fn _exercise[T: real.Real](zero: T, words: [long], sums: [u64]) -> ! {
+	let n = parts.nature(world.world(), zero)
+	let m = parts.nature(world.world(), zero)
+	let book = _book(zero, _MAP)
+	let t = fields.tracked()
+	let i = fields.install_tracked(m, t, book, 20, (x,z) => zero)?
+	assert i.there&&i.tracked&&len(t.fields)==4
+	let ed = fields.editable()
+	assert fields.install_editable(n, ed, book, 20)?
+	let saved = fields.editable_part(ed)
+	let tracked = fields.tracked_part(t)
+	_check(saved, 530, sums[0])
+	_check(tracked, 84, 3894905678439367999)
+	let got = fields.encode_map(n, ed, book)?
+	assert len(got)==len(words)
+	for j in 0..len(got) { assert got[j]==words[j] }
+	let edit = fields.decode(zero, words)?
+	assert edit.expects==0&&len(edit.fields)==4
+	let w = edit.fields[2]
+	var gust = w.gust
+	gust.speed_x = real.bits(real.whole(zero, 19))
+	w.gust = gust
+	edit.fields[3].name = "wind-new"
+	fields.edit(n, ed, edit)?
+	fields.change(m, t, edit.fields)?
+	_check(saved, 534, sums[1])
+	_check(tracked, 86, 17105423415442972768)
+	edit.expects = 1
+	edit.fields[1] = nature_map.Field { name: "storm-c", kind: w.kind, gust: w.gust, storm: w.storm, pull: w.pull }
+	fields.edit(n, ed, edit)?
+	fields.change(m, t, edit.fields)?
+	_check(saved, 495, sums[2])
+	_check(tracked, 86, 12635956304733463142)
+	let copy_ed = fields.editable()
+	let copy_t = fields.tracked()
+	_read(fields.editable_part(copy_ed), _save(saved))
+	_read(fields.tracked_part(copy_t), _save(tracked))
+	assert copy_ed.there&&copy_t.there&&copy_ed.revision==2
+	for j in 0..4 {
+		let e = copy_ed.fields[j].entity
+		assert e.index==4+j&&e.gen==j%2&&ecs.same(e, copy_t.fields[j].entity)
+	}
+	let before = n.gust.data[0]
+	var live = before
+	live.speed_x = 0
+	n.gust.data[0] = live
+	edit.expects = 2
+	fields.edit(n, copy_ed, edit)?
+	assert copy_ed.revision==3&&n.gust.data[0].speed_x==0
+}
+
+test "field changes C++ fixed command words and two registries" {
+	_exercise(real.Fix { raw: 0 }, [438,1,17179869184,8530224955923628041,284104259630185,0,
+		20480,0,51200,0,0,0,
+		3072,7700876361728,7146488521970447104,85899346177,0,42949672960,
+		4294967296,0,0,64424509440,773094113280,4294967296000,
+		150323855360,8589934592,21474836480,1431633920,128849018880,0,
+		72057594037927936,7236837611052990470,24877,0,0,98956046499840,
+		5497558138880,0,1099511627776,0,16777216,0,
+		576460752303423488,8574853690614087680,421668351593,100,0,50,
+		80,0,0,3,281474976710656,0,
+		0,524288], [9071823006461026145,12775608639256958921,9108801635209320846])?
+}
+
+test "field changes C++ float command words and two registries" {
+	_exercise(real.Float { v: 0.0 }, [438,1,17179869184,8530224955923628041,284104259630185,0,
+		18106757486215168,0,18129847230398464,0,0,0,
+		18058378974593024,7700876361728,7146488521970447104,257,16436,0,
+		16420,16368,0,0,-9223372036854759378,4611686018427404390,
+		-9223372036854759281,16449,16384,6148914691236511764,16341,16446,
+		72057594037927936,7236837611052990470,24877,0,0,0,
+		4216448,4199424,0,4190208,16777216,0,
+		576460752303423488,8574853690614087680,421668351593,70750996267008,0,70682276790272,
+		70729521430528,0,0,70403103916032,281474976710656,0,
+		0,524288], [17743471927734635744,16771504443642261001,8875870659548879106])?
+}
+
+fn _failure(f: fn() -> !) -> str {
+	return match f() {
+		ok => ""
+		err(e) => str(e)
+	}
+}
+
+fn _apply(queue: fields.FieldQueue, n: parts.Nature[real.Fix], t: fields.Tracked, tick: u64) -> str {
+	return match fields.apply(n, t, queue, tick) {
+		ok(v) => str(v)
+		err(e) => str(e)
+	}
+}
+
+test "field changes tracked map keeps independent storm weather and ignition, replay owns the sets" {
+	let z = real.Fix { raw: 0 }
+	let n = parts.nature(world.world(), z)
+	let t = fields.tracked()
+	let h = fields.host()
+	let all = fields.install_tracked(n, t, _book(z, _ALL), 20, (x,z_) => z)?
+	assert all.there&&all.tracked&&len(all.fires)==1
+	assert t.there&&len(t.fields)==3&&len(n.track.data)==1&&len(n.storm.data)==2&&len(n.bank.data)==1
+	let outside = n.track.owner[0]
+	let keep = t.fields[0].entity
+	let s = fields.FieldSet { tick: 2, number: 10, fields: [all.fields[2],all.fields[0]] }
+	fields.submit(h, s)?
+	s.fields[0].name = "later"
+	s.number = 99
+	assert h.queue.waiting[0].fields[0].name=="s"&&h.journal[0].number==10
+	assert fields.host_tick(n, t, h, 1)?==0
+	assert _apply(h.queue, n, t, 3)=="PHYSIS late field command"
+	assert fields.host_tick(n, t, h, 2)?==1&&h.done==10
+	assert len(t.fields)==2&&ecs.same(t.fields[0].entity, keep)
+	let bytes = _save(fields.checkpoint(h))
+	assert len(bytes)==9&&bytes[1]==10
+	fields.submit(h, fields.FieldSet { tick: 4, number: 11, fields: [] })?
+	fields.submit(h, fields.FieldSet { tick: 4, number: 12, fields: [all.fields[0],all.fields[1]] })?
+	let saved = _save(fields.tracked_part(t))
+	h.queue.waiting[1].fields[0].name = "g"
+	assert _apply(h.queue, n, t, 4)=="PHYSIS duplicate authored field ID"
+	assert len(h.queue.waiting)==2&&h.done==10&&world.alive(n.w.entities, keep)
+	assert str(saved)==str(_save(fields.tracked_part(t)))
+	h.done = 12
+	_read(fields.checkpoint(h), bytes)
+	fields.restored(h)?
+	assert len(h.queue.waiting)==2&&h.queue.waiting[1].fields[0].name=="a"
+	assert fields.host_tick(n, t, h, 4)?==2&&h.done==12
+	assert !world.alive(n.w.entities, keep)&&len(n.storm.data)==1&&world.alive(n.w.entities, outside)
+	assert len(fields.again(h.journal, 0, 3)?.waiting)==1
+	assert _failure(() => fields.submit(h, fields.FieldSet { tick: 1, number: 13, fields: [] }))=="PHYSIS journal order violation"
+	assert len(h.journal)==3&&len(h.queue.waiting)==0
+}
+
+fn _send(out: [fields.FieldCommand], c: fields.FieldCommand) -> long {
+	push(out, c)
+	return 7
+}
+
+fn _route(t: fields.Editable, c: fields.FieldCommand, allowed: bool, out: [fields.FieldCommand], reject: bool) -> str {
+	return match fields.route(real.Fix { raw: 0 }, t, c, 53011, () => allowed, v => reject ? long(0) : _send(out, v)) {
+		ok(tick) => str(tick)
+		err(e) => str(e)
+	}
+}
+
+test "field changes server rejects metadata before permission, payload before revision, waits for authoritative tick" {
+	let z = real.Fix { raw: 0 }
+	let n = parts.nature(world.world(), z)
+	let t = fields.editable()
+	let book = _book(z, _MAP)
+	assert fields.install_editable(n, t, book, 20)?
+	let out: [fields.FieldCommand] = []
+	let c = fields.FieldCommand { kind: 53011, player: 0, flags: 0, bare: true, tick: 991, words: [] }
+	assert _route(t,c,false,out,false)=="PHYSIS untrusted field command has forbidden metadata"
+	c.player = 3
+	assert _route(t,c,false,out,false)=="PHYSIS field editing denied by server permissions"
+	assert _route(t,c,true,out,false)=="PHYSIS invalid edit command size"
+	c.words = [16,1]
+	assert _route(t,c,true,out,false)=="PHYSIS invalid edit command word count"
+	c.words = [16,2,0]
+	assert _route(t,c,true,out,false)=="PHYSIS invalid edit protocol or count"
+	c.words = [16,1,4294967296]
+	assert _route(t,c,true,out,false)=="PHYSIS edit command payload validation failed"
+	c.words = fields.encode(z, fields.FieldEdit { expects: 0, fields: [] })?
+	assert _route(t,c,true,out,true)=="PHYSIS authoritative command channel rejected request"
+	assert len(out)==0&&_route(t,c,true,out,false)=="7"
+	assert len(out)==1&&out[0].player==0&&out[0].tick==0&&out[0].flags==0
+	assert _failure(() => fields.obey(n,t,out[0],53011,7))=="PHYSIS unauthorized or mistimed field edit command"
+	_check(fields.editable_part(t), 530, 9071823006461026145)
+	out[0].tick = 7
+	fields.obey(n,t,out[0],53011,7)?
+	assert _route(t,c,true,out,false)=="PHYSIS remote edit has stale revision"
+	assert len(n.gust.data)==0&&len(t.fields)==0&&t.revision==1
+}
+
+test "field changes rejected batch preserves bindings and pool order and refuses competing setup" {
+	let z = real.Fix { raw: 0 }
+	let n = parts.nature(world.world(), z)
+	let t = fields.editable()
+	let book = _book(z, _MAP)
+	assert fields.install_editable(n, t, book, 20)?
+	match fields.install_tracked(n, fields.tracked(), book, 20, (x,y) => z) {
+		ok(_) => { assert false }
+		err(why) => { assert str(why)=="PHYSIS authored fields already installed" }
+	}
+	let e = fields.decode(z, fields.encode_map(n,t,book)?)?
+	let a = n.gust.owner[0]
+	let b = n.gust.owner[1]
+	e.fields[3].name = "wind-a"
+	assert _failure(() => fields.edit(n, t, e))=="PHYSIS field edit IDs must be unique and sorted"
+	e.fields[3].name = ""
+	assert _failure(() => fields.edit(n, t, e))=="PHYSIS field edit has invalid data"
+	e.expects = 1
+	assert _failure(() => fields.edit(n, t, e))=="PHYSIS stale field edit revision"
+	assert len(n.gust.owner)==2&&ecs.same(n.gust.owner[0], a)&&ecs.same(n.gust.owner[1], b)
+	_check(fields.editable_part(t), 530, 9071823006461026145)
+	e.fields = []
+	e.expects = 0
+	world.destroy(n.w, b)
+	assert _failure(() => fields.edit(n, t, e))=="PHYSIS field registry has stale Entity binding"
+	assert world.alive(n.w.entities, a)&&t.revision==0
+}

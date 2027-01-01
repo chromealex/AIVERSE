@@ -1,0 +1,305 @@
+// The journal of MARKUP about work given to agents: what a record may hold, how it is written, and what may be added to it or taken away.
+
+const _MOST = 8 // references, new pictures and verdicts of one run
+const _LONGEST_LINK = 256
+const _LARGEST = 4608 // bytes of a record
+
+const _BY_PERSON = "user-confirmed"
+const _FRESH = "native-fresh-capture"
+const _SEEN = "visual-user-confirmed"
+const _SEEN_FRESH = "visual-native-fresh"
+
+// One run of an agent. Lists are flat: `captures` hold a picture and its frame, `checks` a picture, the verdict and FRESH or nothing.
+struct Run {
+	id, feedback, client, state, code: str
+	references, captures, checks: [str]
+}
+
+fn _hex_from(s: str, from, size: int) -> bool {
+	if len(s)-from!=size { return false }
+	for i in from..len(s) {
+		let c = s[i]
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false }
+	}
+	return true
+}
+
+fn _hex(s: str, size: int) -> bool = _hex_from(s, 0, size)
+
+fn is_run(id: str) -> bool = _hex(id, 32)
+fn _is_record(id: str) -> bool = _hex(id, 64)
+fn is_verdict(v: str) -> bool = v=="pass"||v=="fail"||v=="unresolved"
+
+// Whether s[from..to] is a whole number as it is written without signs and extra zeros, not over `most`.
+fn _number(s: str, from, to: int, most: str) -> bool {
+	let size = to-from
+	if size<1||size>len(most)||size>1&&s[from]=='0' { return false }
+	for i in from..to { if s[i]<'0'||s[i]>'9' { return false } }
+	if size<len(most) { return true }
+	for i in 0..size { if s[from+i]!=most[i] { return s[from+i]<most[i] } }
+	return true
+}
+
+fn _code(s: str) -> bool = starts_with(s, "-") ? s!="-0"&&_number(s, 1, len(s), "2147483648") : _number(s, 0, len(s), "2147483647")
+
+// Letters, digits and '-', in names of repositories also '_' and '.'.
+fn _name(s: str, from, to, most: int, repository: bool) -> bool {
+	let size = to-from
+	if size<1||size>most { return false }
+	var dots = 0
+	for i in from..to {
+		let c = s[i]
+		if c=='.' { dots++ }
+		let plain = c>='A'&&c<='Z'||c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'
+		if !plain&&!(repository&&(c=='_'||c=='.')) { return false }
+	}
+	return dots!=size||size>2
+}
+
+fn _until(s: str, mark, from: int) -> int {
+	var i = from
+	while i<len(s)&&int(s[i])!=mark { i++ }
+	return i
+}
+
+fn _is_at(s: str, at: int, what: str) -> bool {
+	if at+len(what)>len(s) { return false }
+	for i in 0..len(what) { if s[at+i]!=what[i] { return false } }
+	return true
+}
+
+// "commit", "issue" or "pull" for the plain address of one on GitHub: no query, fragment, account, short hash or other site.
+fn link_kind(url: str) -> str {
+	if len(url)>_LONGEST_LINK||!_is_at(url, 0, "https://github.com/") { return "" }
+	let owner = 19
+	let repository = _until(url, '/', owner)+1
+	let kind = _until(url, '/', repository)+1
+	if !_name(url, owner, repository-1, 39, false)||!_name(url, repository, kind-1, 100, true) { return "" }
+	if _is_at(url, kind, "commit/") { return _hex_from(url, kind+7, 40) ? "commit" : "" }
+	let issue = _is_at(url, kind, "issues/")
+	if !issue&&!_is_at(url, kind, "pull/") { return "" }
+	let from = kind+(issue ? 7 : 5)
+	if !_number(url, from, len(url), "18446744073709551615")||url[from]=='0' { return "" }
+	return issue ? "issue" : "pull"
+}
+
+fn _same_link(a, b: str) -> bool = len(a)==len(b)&&lower(a)==lower(b)
+
+// The frame of a picture: "epoch:serial:width:height".
+fn is_frame(stamp: str) -> bool {
+	var from = 0
+	for i in 0..4 {
+		let to = _until(stamp, ':', from)
+		if (to==len(stamp))!=(i==3)||!_number(stamp, from, to, i<2 ? "18446744073709551615" : "16384")||stamp[from]=='0' { return false }
+		from = to+1
+	}
+	return true
+}
+
+// Where `id` stands in a flat list with `step` texts for each picture; -1 if nowhere.
+fn _place(list: [str], step: int, id: str) -> int {
+	var i = 0
+	while i<len(list) {
+		if list[i]==id { return i }
+		i += step
+	}
+	return -1
+}
+
+fn is_good(r: Run) -> bool {
+	let ended = r.state=="exited"
+	if !is_run(r.id)||!_is_record(r.feedback)||r.client!="codex"&&r.client!="claude-code" { return false }
+	if !ended&&(r.code!="0"||r.state!="prepared"&&r.state!="submitted"&&r.state!="refused") { return false }
+	if len(r.references)>_MOST||len(r.captures)>_MOST*2||len(r.checks)>_MOST*3 { return false }
+	if !ended&&(len(r.checks)>0||len(r.captures)>0||len(r.references)>0&&r.state!="submitted") { return false }
+	for i in 0..len(r.references) {
+		if link_kind(r.references[i])=="" { return false }
+		for j in 0..i { if _same_link(r.references[i], r.references[j]) { return false } }
+	}
+	for i in 0..len(r.captures)/2 {
+		let id = r.captures[i*2]
+		if !_is_record(id)||id==r.feedback||!is_frame(r.captures[i*2+1])||_place(r.captures, 2, id)!=i*2 { return false }
+	}
+	for i in 0..len(r.checks)/3 {
+		let id = r.checks[i*3]
+		if !_is_record(id)||id==r.feedback||!is_verdict(r.checks[i*3+1])||_place(r.checks, 3, id)!=i*3 { return false }
+		if (r.checks[i*3+2]!="")!=(_place(r.captures, 2, id)>=0) { return false }
+	}
+	return true
+}
+
+fn can_become(from, to: str) -> bool = from=="prepared"&&(to=="submitted"||to=="refused"||to=="exited")||from=="submitted"&&to=="exited"
+
+fn encode(r: Run) -> str! {
+	if !is_good(r) { fail("Invalid MARKUP agent run") }
+	let version = len(r.captures)>0 ? 4 : len(r.checks)>0 ? 3 : len(r.references)>0 ? 2 : 1
+	var out = $"AIVMARKRUN{version}\n{r.id}\n{r.feedback}\n{r.client}\n{r.state}\n{r.code}\n"
+	for x in r.references { out += $"{_BY_PERSON}\n{x}\n" }
+	for i in 0..len(r.captures)/2 { out += $"{_FRESH}\n{r.captures[i*2]}\n{r.captures[i*2+1]}\n" }
+	for i in 0..len(r.checks)/3 {
+		out += $"{r.checks[i*3+2]!="" ? _SEEN_FRESH : _SEEN}\n{r.checks[i*3]}\n{r.checks[i*3+1]}\n"
+	}
+	if len(out)>_LARGEST { fail("Invalid MARKUP run size") }
+	return out
+}
+
+fn _line(lines: [str], at: int) -> str! {
+	// What stands after the last end of a line is no line.
+	if at>=len(lines)-1 { fail("Invalid MARKUP run record") }
+	return lines[at]
+}
+
+fn decode(text: str) -> Run! {
+	if len(text)>_LARGEST { fail("Invalid MARKUP run size") }
+	let lines = split(text, "\n")
+	let head = _line(lines, 0)?
+	let version = head=="AIVMARKRUN1" ? 1 : head=="AIVMARKRUN2" ? 2 : head=="AIVMARKRUN3" ? 3 : head=="AIVMARKRUN4" ? 4 : 0
+	if version==0 { fail("Unknown MARKUP run format") }
+	let id = _line(lines, 1)?
+	let feedback = _line(lines, 2)?
+	let client = _line(lines, 3)?
+	let state = _line(lines, 4)?
+	if state!="prepared"&&state!="submitted"&&state!="refused"&&state!="exited" { fail("Invalid MARKUP run state") }
+	let code = _line(lines, 5)?
+	if !_code(code) { fail("Invalid MARKUP run record") }
+	let references: [str] = []
+	let captures: [str] = []
+	let checks: [str] = []
+	var at = 6
+	while version>1&&(at<len(lines)-1||lines[len(lines)-1]!="") {
+		let what = _line(lines, at)?
+		if what==_BY_PERSON&&len(captures)==0&&len(checks)==0&&len(references)<_MOST {
+			push(references, _line(lines, at+1)?)
+			at += 2
+		} else if version==4&&what==_FRESH&&len(checks)==0&&len(captures)<_MOST*2 {
+			let picture = _line(lines, at+1)?
+			let frame = _line(lines, at+2)?
+			if !is_frame(frame) { fail("Invalid MARKUP fresh frame stamp") }
+			push(captures, picture)
+			push(captures, frame)
+			at += 3
+		} else if version>2&&(what==_SEEN||version==4&&what==_SEEN_FRESH)&&len(checks)<_MOST*3 {
+			let picture = _line(lines, at+1)?
+			let verdict = _line(lines, at+2)?
+			if !is_verdict(verdict) { fail("Invalid MARKUP visual verdict") }
+			push(checks, picture)
+			push(checks, verdict)
+			push(checks, what==_SEEN_FRESH ? "fresh" : "")
+			at += 3
+		} else {
+			fail("Invalid MARKUP journal entry")
+		}
+	}
+	if version==2&&len(references)==0||version==3&&len(checks)==0||version==4&&len(captures)==0 { fail("Empty MARKUP journal extension") }
+	let r = Run { id, feedback, client, state, code, references, captures, checks }
+	if at<len(lines)-1||lines[len(lines)-1]!=""||!is_good(r) { fail("Invalid MARKUP run record") }
+	return r
+}
+
+enum Part { Link, Picture, Verdict }
+
+// Something to add: an address, or a picture `id` with its frame or verdict (`fresh`: a picture that Studio itself took).
+struct Addition {
+	part: Part
+	id, value, fresh: str
+}
+
+fn check_addition(feedback: str, a: Addition) -> ! {
+	match a.part {
+		Link => { if link_kind(a.id)==""||!_is_record(feedback) { fail("Invalid MARKUP GitHub reference") } }
+		Picture => {
+			if !_is_record(feedback)||!_is_record(a.id)||feedback==a.id||!is_frame(a.value) { fail("Invalid MARKUP fresh capture") }
+		}
+		Verdict => {
+			if !_is_record(feedback)||!_is_record(a.id)||feedback==a.id||!is_verdict(a.value) { fail("Invalid MARKUP visual recheck") }
+		}
+	}
+}
+
+// Adds to the lists of the run; no if it is there already.
+fn add(r: Run, feedback: str, a: Addition) -> bool! {
+	let ended = r.state=="exited"
+	match a.part {
+		Link => {
+			if r.feedback!=feedback||r.state!="submitted"&&!ended { fail("MARKUP reference run scope or state changed") }
+			for x in r.references { if _same_link(x, a.id) { return false } }
+			if len(r.references)>=_MOST { fail("MARKUP run reference limit reached") }
+			push(r.references, a.id)
+		}
+		Picture => {
+			if r.feedback!=feedback||!ended { fail("MARKUP fresh capture run scope or state changed") }
+			let at = _place(r.captures, 2, a.id)
+			if at>=0 {
+				if r.captures[at+1]==a.value { return false }
+				fail("This archive ID already has a native capture receipt")
+			}
+			if _place(r.checks, 3, a.id)>=0 { fail("This archive ID already has a manual verdict") }
+			if len(r.captures)>=_MOST*2 { fail("MARKUP fresh capture limit reached") }
+			push(r.captures, a.id)
+			push(r.captures, a.value)
+		}
+		Verdict => {
+			if r.feedback!=feedback||!ended||(a.fresh!="")!=(_place(r.captures, 2, a.id)>=0) {
+				fail("MARKUP recheck run scope, state or provenance changed")
+			}
+			let at = _place(r.checks, 3, a.id)
+			if at>=0 {
+				if r.checks[at+1]==a.value&&r.checks[at+2]==a.fresh { return false }
+				fail("This capture already has a verdict; save another reviewed capture")
+			}
+			if len(r.checks)>=_MOST*3 { fail("MARKUP run recheck limit reached") }
+			push(r.checks, a.id)
+			push(r.checks, a.value)
+			push(r.checks, a.fresh)
+		}
+	}
+	return true
+}
+
+fn _without(list: [str], at, count: int) -> [str] {
+	let out: [str] = []
+	for i in 0..len(list) { if i<at||i>=at+count { push(out, list[i]) } }
+	return out
+}
+
+// The run without one of its parts. Never takes a picture away from under a verdict.
+fn without(r: Run, part: Part, id: str) -> Run! {
+	var references = r.references
+	var captures = r.captures
+	var checks = r.checks
+	match part {
+		Link => {
+			let at = _place(references, 1, id)
+			if at<0 { fail("MARKUP reference changed") }
+			references = _without(references, at, 1)
+		}
+		Verdict => {
+			let at = _place(checks, 3, id)
+			if at<0 { fail("MARKUP verdict changed") }
+			checks = _without(checks, at, 3)
+		}
+		Picture => {
+			if _place(checks, 3, id)>=0 { fail("Remove the dependent visual verdict before removing its native receipt") }
+			let at = _place(captures, 2, id)
+			if at<0 { fail("MARKUP receipt changed") }
+			captures = _without(captures, at, 2)
+		}
+	}
+	let out = Run { id: r.id, feedback: r.feedback, client: r.client, state: r.state, code: r.code, references, captures, checks }
+	if !is_good(out) { fail("Invalid MARKUP retention candidate") }
+	return out
+}
+
+fn _id(c: str, n: int) -> str = join(map(range(0, n), i => c), "")
+
+test "a run holds a picture once and links that differ" {
+	let r = Run { id: _id("1", 32), feedback: _id("a", 64), client: "codex", state: "exited", code: "-3", references: ["https://github.com/a/b/pull/7"], captures: [_id("b", 64), "1:2:640:480"], checks: [_id("b", 64), "pass", "fresh"] }
+	assert(is_good(r)&&_code("-2147483648")&&!_code("2147483648")&&!_code("-0")&&!is_frame("1:02:3:4")&&!is_frame("1:2:3:16385"))
+	push(r.references, "https://github.com/A/b/pull/7")
+	assert(!is_good(r))
+}
+
+test "addresses of GitHub" {
+	assert(link_kind("https://github.com/a/b/issues/12")=="issue"&&link_kind("https://github.com/a/b/issues/012")=="")
+	assert(link_kind("https://github.com/a/b/pull/1?x")==""&&link_kind("https://github.com/a/../pull/1")=="")
+}

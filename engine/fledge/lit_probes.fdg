@@ -1,0 +1,374 @@
+// Light probes of a scene that are worked out when it loads: a grid of them, what the sun and the sky give to each, light that lamps throw
+// back from walls and up to four bounces between them (engine/render/ProbeEnvironment.h, ProbeTransport.h, StaticPointBounce.h).
+// GPU-TWIN: exempt, for loading only; the grid is read by the shaders of the lamps. SIMD: in ray_tree
+use lamp_frame
+use lit_scene
+use math
+
+const ROWS = 10 // of a probe: light of lamps, of the sun and of the sky (three colours each), how open it is to the sky
+const LAMPS = 0
+const SUN = 3
+const SKY = 6
+const OPEN = 9
+const PIXELS = 96 // six sides of 4*4
+const MOST = 20000
+const AWAY: f32 = 0.04 // from a surface
+
+value struct LitField {
+	origin: vec3
+	spacing: f32
+	x, y, z: int
+}
+
+// Light that goes from a surface to a probe: `direction` from the probe.
+value struct LitLink {
+	normal, direction, color: vec3
+	receiver, count: int
+}
+
+// Each link has eight places in the lists.
+struct LitLinks {
+	all: [LitLink]
+	sources: [int]
+	weights: [f32]
+}
+
+value struct LitBounce {
+	lamp: lamp_frame.PointLamp
+	normal: vec3
+	spare: u32 // C++ keeps 8 bytes together
+}
+
+fn _whole_up(x: f32) -> int = int(ceil(x))
+
+// What is wrong with a grid from `low` to `high`; empty if nothing.
+fn fault(low, high: vec3, spacing: f32) -> str {
+	if !(spacing>=0.5&&spacing<=4.0) { return "invalid probe spacing" }
+	let e = (high-low)*(f32(1.0)/spacing)
+	if !lit_scene.finite3(low)||!lit_scene.finite3(e) { return "invalid probe bounds" }
+	if e.x<0.0||e.y<0.0||e.z<0.0||e.x>100.0||e.y>100.0||e.z>100.0 { return "probe extent exceeds budget" }
+	let f = field(low, high, spacing)
+	return f.x*f.y*f.z>MOST ? "probe count exceeds budget" : ""
+}
+
+fn field(low, high: vec3, spacing: f32) -> LitField {
+	let e = (high-low)*(f32(1.0)/spacing)
+	return LitField { origin: low, spacing: spacing, x: _whole_up(e.x)+1, y: _whole_up(e.y)+1, z: _whole_up(e.z)+1 }
+}
+
+fn _place(f: LitField, x, y, z: int) -> vec3 = f.origin+vec3(f32(x)+0.5, f32(y)+0.5, f32(z)+0.5)*f.spacing
+
+fn _count(f: LitField) -> int = f.x*f.y*f.z
+
+fn _where(f: LitField, i: int) -> vec3 = _place(f, i%f.x, i/f.x%f.y, i/(f.x*f.y))
+
+// What each probe sees around it: PIXELS means for each.
+fn views(s: lit_scene.LitScene, f: LitField, distances, squares: [f32]) {
+	let ways = lit_scene.moment_ways(4, 4)
+	for i in 0.._count(f) { lit_scene.moments(s, _where(f, i), f.spacing*2.5, ways, 4, distances, squares, i*PIXELS) }
+}
+
+// The eight probes around a point with their parts, those behind a wall left out: a number of them, `sources` and `weights` from `first` on.
+fn _around(s: lit_scene.LitScene, f: LitField, place: vec3, sources: [int], weights: [f32], first: int) -> int {
+	let at = (place-f.origin)*(f32(1.0)/f.spacing)-vec3(0.5, 0.5, 0.5)
+	let bx = int(floor(at.x))
+	let by = int(floor(at.y))
+	let bz = int(floor(at.z))
+	let part = at-vec3(f32(bx), f32(by), f32(bz))
+	var n = 0
+	for i in 0..8 {
+		let x = i&1
+		let y = i>>1&1
+		let z = i>>2
+		let px = bx+x
+		let py = by+y
+		let pz = bz+z
+		if px<0||py<0||pz<0||px>=f.x||py>=f.y||pz>=f.z { continue }
+		let weight: f32 = _share(x, part.x)*_share(y, part.y)*_share(z, part.z)
+		if weight<f32(1e-6) { continue }
+		let way = _place(f, px, py, pz)-place
+		let d: f32 = sqrt(dot(way, way))
+		if d>f32(0.001)&&lit_scene.seen(s, place, way*(f32(1.0)/d), d).distance<d-0.03 { continue }
+		sources[first+n] = px+f.x*(py+f.y*pz)
+		weights[first+n] = weight
+		n += 1
+	}
+	return n
+}
+
+fn _share(one: int, part: f32) -> f32 = one==1 ? part : f32(1.0)-part
+
+// Room for the search of what is around a point.
+struct LitRoom {
+	sources: [int]
+	weights: [f32]
+	sky: [vec3]
+}
+
+fn room() -> LitRoom = LitRoom { sources: array(8, 0), weights: array(8, f32(0.0)), sky: lit_scene.sky(32) }
+
+// The light of a sky of 1 on a surface as the shaders of the lamps show it: the probes around it that it sees, and the upper half of their mix
+// of sky and ground. Outside of the grid the sky is asked with rays.
+fn shown_sky(s: lit_scene.LitScene, f: LitField, rows: [vec4], place, n: vec3, r: LitRoom) -> f32 {
+	let at = (place-f.origin)*(f32(1.0)/f.spacing)
+	if at.x<0.0||at.y<0.0||at.z<0.0||at.x>=f32(f.x)||at.y>=f32(f.y)||at.z>=f32(f.z) { return _sky_by_rays(s, place, n, r.sky, 1000.0) }
+	let count = _around(s, f, place, r.sources, r.weights, 0)
+	var total: f32 = 0.0
+	var visible: f32 = 0.0
+	for i in 0..count {
+		let o = rows[r.sources[i]*ROWS+OPEN]
+		let seen: f32 = (o.x+o.y*n.x+o.z*n.y+o.w*n.z)/lit_scene.high(0.1, 0.5+0.5*n.y)
+		visible += r.weights[i]*lit_scene.low(lit_scene.high(seen, 0.0), 1.0)
+		total += r.weights[i]
+	}
+	return total>f32(1e-6) ? visible/total*(f32(0.5)+f32(0.5)*n.y) : f32(0.0)
+}
+
+fn _sky_by_rays(s: lit_scene.LitScene, place, n: vec3, ways: [vec3], distance: f32) -> f32 {
+	var sky: f32 = 0.0
+	let share: f32 = 2.0/f32(len(ways))
+	for d in ways {
+		if lit_scene.open(s, place, d, distance) { sky += lit_scene.high(0.0, dot(n, d))*share }
+	}
+	return sky
+}
+
+fn _more(rows: [vec4], at: int, energy: f32, way: vec3) {
+	let old = rows[at]
+	rows[at] = vec4(old.x+energy, old.y+2.0*energy*way.x, old.z+2.0*energy*way.y, old.w+2.0*energy*way.z)
+}
+
+fn links() -> LitLinks = LitLinks { all: [], sources: [], weights: [] }
+
+// Adds the way of light from `place` to the probe `receiver`, if probes see that place.
+fn link(out: LitLinks, s: lit_scene.LitScene, f: LitField, receiver: int, place, n, way, color: vec3) {
+	let first = len(out.sources)
+	for _ in 0..8 {
+		push(out.sources, 0)
+		push(out.weights, 0.0)
+	}
+	let count = _around(s, f, place, out.sources, out.weights, first)
+	var total: f32 = 0.0
+	for i in 0..count { total += out.weights[first+i] }
+	if total<=f32(1e-6) {
+		for _ in 0..8 {
+			let _ = pop(out.sources)
+		}
+		for _ in 0..8 {
+			let _ = pop(out.weights)
+		}
+		return
+	}
+	for i in 0..count { out.weights[first+i] /= total }
+	push(out.all, LitLink { normal: n, direction: way, color: color, receiver: receiver, count: count })
+}
+
+// Light that goes on between the surfaces: each bounce takes only what the one before it brought.
+fn spread(rows: [vec4], l: LitLinks, samples, bounces: int) {
+	let probes = len(rows)/ROWS
+	var before = array(probes*6, vec4(0.0))
+	var now = array(probes*6, vec4(0.0))
+	for i in 0..probes {
+		for c in 0..6 { before[i*6+c] = rows[i*ROWS+SUN+c] }
+	}
+	for _ in 1..bounces {
+		for i in 0..len(now) { now[i] = vec4(0.0) }
+		for k in 0..len(l.all) {
+			let a = l.all[k]
+			let to = a.receiver*6
+			for c in 0..3 {
+				var sun: f32 = 0.0
+				var sky: f32 = 0.0
+				for i in k*8..k*8+a.count {
+					let from = l.sources[i]*6+c
+					sun += _toward(before[from], a.normal)*l.weights[i]
+					sky += _toward(before[from+3], a.normal)*l.weights[i]
+				}
+				let color = c==0 ? a.color.x : c==1 ? a.color.y : a.color.z
+				_more(now, to+c, sun*color/f32(samples), a.direction)
+				_more(now, to+3+c, sky*color/f32(samples), a.direction)
+			}
+		}
+		for i in 0..probes {
+			for c in 0..6 { rows[i*ROWS+SUN+c] = rows[i*ROWS+SUN+c]+now[i*6+c] }
+		}
+		let other = before
+		before = now
+		now = other
+	}
+}
+
+fn _toward(c: vec4, n: vec3) -> f32 = lit_scene.high(0.0, c.x+c.y*n.x+c.z*n.y+c.w*n.z)
+
+fn sun_fault(sun: vec3, samples: int, distance: f32, bounces: int) -> str {
+	if bounces<1||bounces>4||samples<16||samples>128||!(distance>0.0&&distance<=1000.0) { return "invalid environment probe settings" }
+	let l: f32 = dot(sun, sun)
+	return !lit_scene.finite(l)||l<f32(1e-6) ? "invalid probe sun direction" : ""
+}
+
+// What a sun of 1 and an even sky of 1 bring to each probe. With `shown` the sky at each surface is what the shaders show there, else it is
+// asked with more rays. Other colours of sun and sky need no new work, another way to the sun does.
+fn environment(s: lit_scene.LitScene, f: LitField, rows: [vec4], sun: vec3, samples: int, distance: f32, bounces: int, shown: bool) {
+	let to_sun = lit_scene.unit(sun)
+	let ways = lit_scene.ball(samples)
+	let sky_ways = lit_scene.sky(bounces>1 ? 32 : 4)
+	let r = room()
+	let l = links()
+	let share: f32 = f32(1.0)/f32(samples)
+	let whole: f32 = shown ? 1.0 : 3.1415927 // the light that comes from an even sky
+	for i in 0.._count(f) {
+		for c in SUN..ROWS { rows[i*ROWS+c] = vec4(0.0) }
+		if !shown { continue }
+		for way in ways {
+			if way.y>0.0&&lit_scene.open(s, _where(f, i), way, distance) { _more(rows, i*ROWS+OPEN, share, way) }
+		}
+	}
+	for i in 0.._count(f) {
+		let from = _where(f, i)
+		for way in ways {
+			let h = lit_scene.seen(s, from, way, distance)
+			if h.at<0 {
+				if way.y>0.0&&!shown { _more(rows, i*ROWS+OPEN, share, way) }
+				continue
+			}
+			if h.distance<0.05 { continue }
+			var n = lit_scene.normal(s, h.at)
+			let color = lit_scene.color(s, h.at)
+			if dot(n, way)>0.0 { n = -n }
+			let place = from+way*h.distance+n*AWAY
+			if bounces>1 { link(l, s, f, i, place, n, way, color) }
+			var sun_light: f32 = lit_scene.high(0.0, dot(n, to_sun))
+			if sun_light>0.0&&!lit_scene.open(s, place, to_sun, distance) { sun_light = 0.0 }
+			let sky_light = _sky_at(s, f, rows, place, n, r, sky_ways, distance, shown)
+			let first = i*ROWS+SUN
+			for c in 0..3 {
+				let k = c==0 ? color.x : c==1 ? color.y : color.z
+				_more(rows, first+c, k*sun_light/f32(samples), way)
+				_more(rows, first+3+c, k*sky_light*whole/f32(samples), way)
+			}
+		}
+	}
+	if bounces>1 { spread(rows, l, samples, bounces) }
+}
+
+fn _sky_at(s: lit_scene.LitScene, f: LitField, rows: [vec4], place, n: vec3, r: LitRoom, ways: [vec3], distance: f32, shown: bool) -> f32 {
+	if shown { return shown_sky(s, f, rows, place, n, r) }
+	return _sky_by_rays(s, place, n, ways, distance)
+}
+
+fn bounce_fault(lamps: [lamp_frame.PointLamp], samples: int, radius, strength: f32) -> str {
+	if samples<4||samples>32||!(radius>0.0&&radius<=20.0)||!(strength>=0.0&&strength<=2.0)||len(lamps)>32 { return "invalid static bounce settings" }
+	for l in lamps {
+		if l.outer>-1.5 { return "static bounce requires point sources" }
+	}
+	return ""
+}
+
+fn _as_light(c: f32) -> f32 = c<=0.04045 ? c/f32(12.92) : math.pow((c+f32(0.055))/f32(1.055), f32(2.4))
+
+fn _as_color(c: f32) -> f32 = c<=0.0031308 ? f32(12.92)*c : f32(1.055)*math.pow(c, f32(1.0)/f32(2.4))-f32(0.055)
+
+fn light(c: vec3) -> vec3 = vec3(_as_light(c.x), _as_light(c.y), _as_light(c.z))
+
+fn _color(c: vec3) -> vec3 = vec3(_as_color(c.x), _as_color(c.y), _as_color(c.z))
+
+// One bounce of the light of lamps: a small lamp where each of some even rays meets a surface. A picture of it, not a simulation.
+fn bounce(s: lit_scene.LitScene, lamps: [lamp_frame.PointLamp], blank: lamp_frame.PointLamp, samples: int, radius, strength: f32) -> [LitBounce] {
+	let out: [LitBounce] = []
+	let ways = lit_scene.ball(samples)
+	for l in lamps {
+		let light = light(l.color)
+		for way in ways {
+			let h = lit_scene.seen(s, l.place, way, l.radius)
+			if h.at<0||h.distance<0.05 { continue }
+			var n = lit_scene.normal(s, h.at)
+			let color = lit_scene.color(s, h.at)
+			if dot(n, way)>0.0 { n = -n }
+			let d = h.distance
+			let fall: f32 = 1.0-d*d/(l.radius*l.radius)
+			let energy: f32 = strength*l.power*(f32(4.0)/f32(samples))*fall*fall*d*d/(1.0+d*d)
+			let sent = vec3(light.x*color.x*energy, light.y*color.y*energy, light.z*color.z*energy)
+			let peak = lit_scene.high(lit_scene.high(sent.x, sent.y), sent.z)
+			if peak<f32(1e-6) { continue }
+			var b = blank
+			b.place = l.place+way*d+n*AWAY
+			b.radius = radius
+			b.power = peak
+			b.color = _color(vec3(sent.x/peak, sent.y/peak, sent.z/peak))
+			push(out, LitBounce { lamp: b, normal: n, spare: 0 })
+		}
+	}
+	return out
+}
+
+value struct LitSpan {
+	low, high: vec3
+}
+
+// The box around the light of all these lamps.
+fn span(lamps: [lamp_frame.PointLamp], bounces: [LitBounce]) -> LitSpan {
+	var s = LitSpan { low: vec3(1e9), high: vec3(-1e9) }
+	for l in lamps { s = _wider(s, l) }
+	for b in bounces { s = _wider(s, b.lamp) }
+	return s
+}
+
+fn _wider(s: LitSpan, l: lamp_frame.PointLamp) -> LitSpan {
+	let r = vec3(l.radius, l.radius, l.radius)
+	let a = l.place-r
+	let b = l.place+r
+	return LitSpan { low: vec3(lit_scene.low(s.low.x, a.x), lit_scene.low(s.low.y, a.y), lit_scene.low(s.low.z, a.z)), high: vec3(lit_scene.high(s.high.x, b.x), lit_scene.high(s.high.y, b.y), lit_scene.high(s.high.z, b.z)) }
+}
+
+// What the lamps of `bounce` bring to each probe.
+fn lit(s: lit_scene.LitScene, f: LitField, bounces: [LitBounce], rows: [vec4]) {
+	let lights = array(len(bounces), vec3(0.0))
+	for i in 0..len(bounces) { lights[i] = light(bounces[i].lamp.color) }
+	for i in 0.._count(f) {
+		let from = _where(f, i)
+		let first = i*ROWS+LAMPS
+		for k in 0..len(bounces) {
+			let place = bounces[k].lamp.place
+			let radius = bounces[k].lamp.radius
+			let way = place-from
+			let d2: f32 = dot(way, way)
+			if d2<0.01||d2>=radius*radius { continue }
+			let d: f32 = sqrt(d2)
+			let to = way*(f32(1.0)/d)
+			let sent: f32 = -dot(bounces[k].normal, to)
+			if sent<=0.0||!lit_scene.open(s, from, to, d-0.06) { continue }
+			let fall: f32 = 1.0-d2/(radius*radius)
+			let energy: f32 = bounces[k].lamp.power*sent*fall*fall/(1.0+d2)
+			_more(rows, first, lights[k].x*energy*0.25, to)
+			_more(rows, first+1, lights[k].y*energy*0.25, to)
+			_more(rows, first+2, lights[k].z*energy*0.25, to)
+		}
+	}
+}
+
+test "a grid of probes has its limits" {
+	assert fault(vec3(0.0), vec3(3.0, 1.0, 1.0), 1.0)==""
+	assert _count(field(vec3(0.0), vec3(3.0, 1.0, 1.0), 1.0))==16
+	assert fault(vec3(0.0), vec3(3.0, 1.0, 1.0), 0.1)!=""
+	assert fault(vec3(0.0), vec3(90.0, 90.0, 90.0), 1.0)!=""
+	assert fault(vec3(0.0), vec3(-1.0, 1.0, 1.0), 1.0)!=""
+}
+
+test "an open sky is half of the ball" {
+	let s = lit_scene.scene([], [], [], [])
+	let f = field(vec3(0.0), vec3(0.0), 1.0)
+	let rows = array(ROWS, vec4(0.0))
+	environment(s, f, rows, vec3(0.0, 1.0, 0.0), 128, 20.0, 3, false)
+	assert abs(rows[OPEN].x-0.5)<0.001
+	assert abs(rows[OPEN].z-0.5)<0.001
+	assert rows[SUN].x==0.0
+}
+
+test "each bounce brings light once" {
+	let rows = array(2*ROWS, vec4(0.0))
+	for c in 0..3 { rows[SUN+c] = vec4(1.0, 0.0, 0.0, 0.0) }
+	let l = LitLinks { all: array(16, LitLink { normal: vec3(0.0, 1.0, 0.0), direction: vec3(0.0, 0.0, 1.0), color: vec3(0.5, 0.25, 0.1), receiver: 1, count: 1 }), sources: array(128, 0), weights: array(128, f32(1.0)) }
+	spread(rows, l, 16, 3)
+	assert abs(rows[ROWS+SUN].x-0.5)<1e-6
+	assert rows[SUN].x==1.0
+}

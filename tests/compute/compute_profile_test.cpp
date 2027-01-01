@@ -42,7 +42,7 @@ int main() {
     CHECK(orca >= 0);
     CHECK(findComputeTwin("nav.orca")->switchableLive());
     CHECK(!findComputeTwin("bake.lightmap")->switchableLive());
-    CHECK(!findComputeTwin("grid.watershed")->hasGpu());
+    CHECK(!findComputeTwin("mods.resolve")->hasGpu());
     CHECK(computeTwinIndex("no.such") == -1);
     CHECK(twinCheckName(TwinCheck::Conservative) == "conservative");
 

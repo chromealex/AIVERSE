@@ -80,7 +80,7 @@ the game client by opening the run's replay.
   `Simulation::submit` (the player command stream, the same input a human player's UI sends; no internal shortcuts),
   per-player counters from events, script-error watch, replay with checksums, and the determinism check.
 - `nemi_headless --playtest` / `--playtest-report`, `tools/playtest/playtest.py` (reuses `tools/bots/sweep.py` map
-  discovery), `apps/editor/core/PlaytestOps.cpp` (`playtest_run`, `playtest_report_get`), Studio tool panel `playtest`.
+  discovery), `apps/editor/fledge/check_ops.fdg` with `apps/editor/core/CheckOps.cpp` (`playtest_run`, `playtest_report_get`), Studio tool panel `playtest`.
 
 Scope: projects on the GameCore host (grid and world-space maps through HostSystems). Stuck detection needs a module
 that publishes `playtest.intent`; projects of the separate `actor` module run their own headless path and are not

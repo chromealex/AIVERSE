@@ -14,17 +14,17 @@ void setUdpTestFaults(UdpTestFaults f);
 
 class UdpListener {
 public:
+    UdpListener();
     ~UdpListener();
     bool open(uint16_t port, bool loopbackOnly = false);
-    uint16_t port() const { return sock_.localPort(); }
+    uint16_t port() const;
     // Pump the socket; returns connections that completed the handshake since the last call.
     // The listener must outlive the connections it returns.
     std::vector<std::unique_ptr<Conn>> poll(uint64_t now);
 
-    struct Peer;
 private:
-    UdpSocket sock_;
-    std::vector<std::weak_ptr<Peer>> peers_;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
 };
 
 } // namespace nemi::net

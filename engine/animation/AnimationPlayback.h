@@ -1,7 +1,8 @@
 // Pure animation presentation policies: clip notifies and extract-only root motion.
+// The numbers are in engine/fledge/root_motion.fdg.
 // Never apply root deltas to authoritative gameplay transforms here.
 #pragma once
-#include "engine/render/Animation.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -32,38 +33,21 @@ struct AnimationNotifyEvent {
 inline std::optional<std::vector<AnimationNotifyEvent>> clipNotifies(
         std::span<const AnimationNotifyKey> keys, float duration,
         double from, double to, bool loop, size_t maxEvents=4096) {
-    if (!std::isfinite(duration) || duration<=0.f ||
-        !std::isfinite(from) || !std::isfinite(to) ||
-        std::abs(from)>1.0e8 || std::abs(to)>1.0e8 ||
-        maxEvents>1000000) return std::nullopt;
+    if (maxEvents>1000000) return std::nullopt;
+    thread_local std::vector<float> times;
+    thread_local std::vector<fledge::PassedMark> marks(16);
+    times.clear();
+    // A mark without a name counts as one at no time: the whole list is refused if time goes on.
+    for (const auto& key:keys)
+        times.push_back(key.name.empty()?std::numeric_limits<float>::quiet_NaN():key.time);
+    const int many=fledge::passedMarks(times,duration,from,to,loop,int(maxEvents),marks);
+    if (many<0) return std::nullopt;
     std::vector<AnimationNotifyEvent> events;
-    if (to<=from) return events; // seek/reverse: no forward notifies
-    for (size_t i=0;i<keys.size();++i) {
-        const auto& key=keys[i];
-        if (!std::isfinite(key.time) || key.time<0 ||
-            key.time>duration || (loop && key.time>=duration) ||
-            key.name.empty()) return std::nullopt;
-        if (!loop) {
-            if (double(key.time)>from && double(key.time)<=to) {
-                if (events.size()>=maxEvents) return std::nullopt;
-                events.push_back({key.name,double(key.time),0,i});
-            }
-            continue;
-        }
-        const double first=std::max(0.0,std::floor((from-double(key.time))/duration)+1.0);
-        const double last=std::floor((to-double(key.time))/duration);
-        if (last<first) continue;
-        if (last-first+1.0>double(maxEvents-events.size())) return std::nullopt;
-        for (int64_t cycle=int64_t(first); double(cycle)<=last; ++cycle) {
-            const double t=double(cycle)*double(duration)+double(key.time);
-            if (t>from && t<=to) events.push_back({key.name,t,cycle,i});
-        }
+    events.reserve(size_t(many));
+    for (int i=0;i<many;++i) {
+        const auto& m=marks[size_t(i)];
+        events.push_back({keys[size_t(m.key)].name,m.time,m.cycle,size_t(m.key)});
     }
-    std::stable_sort(events.begin(),events.end(),
-        [](const AnimationNotifyEvent& a,const AnimationNotifyEvent& b) {
-            return a.absoluteTime<b.absoluteTime ||
-                (a.absoluteTime==b.absoluteTime && a.keyIndex<b.keyIndex);
-        });
     return events;
 }
 
@@ -73,24 +57,16 @@ struct RootMotionTransform {
     render::float3 position{};
     render::quat rotation{};
 };
+inline RootMotionTransform fromSpot(const fledge::RootSpot& a) { return {a.place,a.turn}; }
 inline RootMotionTransform composeRoot(const RootMotionTransform& a,
                                        const RootMotionTransform& b) {
-    return {a.position+a.rotation.rotate(b.position),
-            render::qnormalize(a.rotation*b.rotation)};
+    return fromSpot(fledge::rootThen({a.position,a.rotation},{b.position,b.rotation}));
 }
 inline RootMotionTransform inverseRoot(const RootMotionTransform& a) {
-    const render::quat q=render::qnormalize(
-        {-a.rotation.x,-a.rotation.y,-a.rotation.z,a.rotation.w});
-    return {q.rotate(-a.position),q};
+    return fromSpot(fledge::rootUndone({a.position,a.rotation}));
 }
 inline RootMotionTransform rootPower(RootMotionTransform base,uint64_t n) {
-    RootMotionTransform result;
-    while (n>0) {
-        if (n&1u) result=composeRoot(result,base);
-        n>>=1u;
-        if (n) base=composeRoot(base,base);
-    }
-    return result;
+    return fromSpot(fledge::rootTimes({base.position,base.rotation},n));
 }
 inline std::optional<RootMotionTransform> sampleRootAt(
         const render::Model& model, const render::AnimClip& clip,
@@ -122,24 +98,22 @@ inline std::optional<RootMotionTransform> extractClipRootDelta(
         from<0 || to<0 || from>1.e8 || to>1.e8 ||
         !std::isfinite(clip.duration) || clip.duration<=0)
         return std::nullopt;
-    const auto begin=sampleRootAt(model,clip,rootNode,0.f);
-    const auto end=sampleRootAt(model,clip,rootNode,clip.duration);
-    if (!begin || !end) return std::nullopt;
-    const auto cycle=composeRoot(*end,inverseRoot(*begin));
-    auto absolute=[&](double t)->std::optional<RootMotionTransform> {
-        uint64_t k=0;
-        float local=0.f;
-        if (loop) {
-            k=uint64_t(std::floor(t/clip.duration));
-            local=float(t-double(k)*double(clip.duration));
-            local=std::clamp(local,0.f,clip.duration);
-        } else local=float(std::min(t,double(clip.duration)));
-        auto sampled=sampleRootAt(model,clip,rootNode,local);
-        if (!sampled) return std::nullopt;
-        return loop?composeRoot(rootPower(cycle,k),*sampled):*sampled;
+    const auto at=[&](double t,int64_t& rounds)->std::optional<fledge::RootSpot> {
+        rounds=loop?int64_t(std::floor(t/clip.duration)):0;
+        const float local=loop
+            ?std::clamp(float(t-double(rounds)*double(clip.duration)),0.f,clip.duration)
+            :float(std::min(t,double(clip.duration)));
+        const auto s=sampleRootAt(model,clip,rootNode,local);
+        if (!s) return std::nullopt;
+        return fledge::RootSpot{s->position,s->rotation};
     };
-    const auto a=absolute(from),b=absolute(to);
+    int64_t before=0,after=0,none=0;
+    const auto a=at(from,before),b=at(to,after);
     if (!a || !b) return std::nullopt;
-    return composeRoot(inverseRoot(*a),*b);
+    if (!loop) return fromSpot(fledge::rootThen(fledge::rootUndone(*a),*b));
+    const auto first=at(0,none);
+    const auto last=sampleRootAt(model,clip,rootNode,clip.duration);
+    if (!first || !last) return std::nullopt;
+    return fromSpot(fledge::rootMoved(*first,{last->position,last->rotation},before,*a,after,*b));
 }
 } // namespace nemi::lib::animation

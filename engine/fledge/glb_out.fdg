@@ -1,0 +1,233 @@
+// Writes glTF in its binary form (.glb): meshes with their materials, pictures inside the file and point lights.
+use json
+
+// 8 numbers for a vertex: place, normal and place in the picture. A mesh owns `points` vertices from `first_point` on and `parts` parts.
+value struct GlbMesh {
+	first_point, points, first_part, parts: int
+	levels: int // so many meshes behind it are drawn in its place when it is small; those have no node
+	node: bool
+	low, high: vec3
+	most: f32 // of a level: its largest height on the screen, in pixels
+}
+
+// Corners of triangles that share a look.
+value struct GlbPart {
+	look, first, count: int
+}
+
+// Pictures are indexes, or -1.
+value struct GlbLook {
+	color, glow: vec3
+	turn: vec4 // scale and offset of the place in the picture
+	angle, metallic, roughness, strength, normal_scale, hollow: f32
+	base, rough, normal, shade, light: int
+	early: bool // written before the meshes, not where a part first needs it
+}
+
+value struct GlbLight {
+	at, color: vec3
+	intensity, range: f32
+}
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+extern fn _copy_text(to: ptr, from: str, n: long) = "memcpy"
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+extern fn _floats_at(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _ints_at(a: [int], from: long) -> ptr = "fdg_c_offset"
+
+// Numbers and bytes as they lie in the file, from byte `at` of `to` on.
+fn lay_floats(to: [u8], at: int, all: [f32]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _floats_at(all, 0), long(len(all))*4) }
+}
+fn lay_ints(to: [u8], at: int, all: [int]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _ints_at(all, 0), long(len(all))*4) }
+}
+fn lay_bytes(to: [u8], at: int, all: [u8]) {
+	if len(all)>0 { _copy(_at(to, long(at)), _at(all, 0), long(len(all))) }
+}
+
+struct _Glb {
+	bytes: [u8] // has room for all; so many are written:
+	size: int
+	views, accessors, images, textures, materials: [str]
+	picture_at: [int] // place among `textures`, or -1
+	look_at: [int]
+	turned: bool
+}
+
+fn _align(g: _Glb) {
+	g.size = (g.size+3)/4*4
+}
+
+fn _view(g: _Glb, from: int, target: int) -> int {
+	push(g.views, "{\"buffer\":0,\"byteOffset\":"+str(from)+",\"byteLength\":"+str(g.size-from)+(target>0 ? ",\"target\":"+str(target) : "")+"}")
+	return len(g.views)-1
+}
+
+fn _accessor(g: _Glb, view, kind, count: int, type, more: str) -> int {
+	push(g.accessors, "{\"bufferView\":"+str(view)+",\"componentType\":"+str(kind)+",\"count\":"+str(count)+",\"type\":\""+type+"\""+more+"}")
+	return len(g.accessors)-1
+}
+
+fn _row(v: vec3) -> str = "["+str(v.x)+","+str(v.y)+","+str(v.z)+"]"
+
+// The index of a picture of the input among the textures of the file, which holds only those that something uses.
+fn _texture(g: _Glb, pictures: [str], i: int) -> int! {
+	if i<0 { return -1 }
+	if g.picture_at[i]>=0 { return g.picture_at[i] }
+	let p = pictures[i]
+	let n = len(p)
+	let png = n>=8&&p[0]==137&&p[1..6]=="PNG\r\n"&&p[6]==26&&p[7]==10
+	let jpeg = n>=4&&p[0]==255&&p[1]==216&&p[n-2]==255&&p[n-1]==217
+	if !png&&!jpeg||n>20*1024*1024 { fail("GLB texture must be valid PNG/JPEG up to 20 MiB") }
+	_align(g)
+	let from = g.size
+	_copy_text(_at(g.bytes, long(from)), p, long(n))
+	g.size += n
+	push(g.images, "{\"bufferView\":"+str(_view(g, from, 0))+",\"mimeType\":\"image/"+(png ? "png" : "jpeg")+"\"}")
+	push(g.textures, "{\"source\":"+str(len(g.images)-1)+"}")
+	g.picture_at[i] = len(g.textures)-1
+	return g.picture_at[i]
+}
+
+fn _use(g: _Glb, l: GlbLook, texture: int, more: str) -> str {
+	var out = "{\"index\":"+str(texture)
+	if l.turn.x!=1.0||l.turn.y!=1.0||l.turn.z!=0.0||l.turn.w!=0.0||l.angle!=0.0 {
+		g.turned = true
+		out += ",\"extensions\":{\"KHR_texture_transform\":{\"scale\":["+str(l.turn.x)+","+str(l.turn.y)+"],\"offset\":["+str(l.turn.z)+","+str(l.turn.w)+
+			"],\"rotation\":"+str(l.angle)+"}}"
+	}
+	return out+more+"}"
+}
+
+fn _look(g: _Glb, looks: [GlbLook], names, pictures: [str], i: int) -> int! {
+	if g.look_at[i]>=0 { return g.look_at[i] }
+	let l = looks[i]
+	let base = _texture(g, pictures, l.base)?
+	let rough = _texture(g, pictures, l.rough)?
+	let normal = _texture(g, pictures, l.normal)?
+	let shade = _texture(g, pictures, l.shade)?
+	let light = _texture(g, pictures, l.light)?
+	var out = "{\"name\":"+json.quote(names[i])+",\"pbrMetallicRoughness\":{\"baseColorFactor\":["+str(l.color.x)+","+str(l.color.y)+","+str(l.color.z)+
+		",1],\"metallicFactor\":"+str(l.metallic)+",\"roughnessFactor\":"+str(l.roughness)
+	if base>=0 { out += ",\"baseColorTexture\":"+_use(g, l, base, "") }
+	if rough>=0 { out += ",\"metallicRoughnessTexture\":"+_use(g, l, rough, "") }
+	out += "}"
+	if normal>=0 { out += ",\"normalTexture\":"+_use(g, l, normal, ",\"scale\":"+str(l.normal_scale)) }
+	if shade>=0 { out += ",\"occlusionTexture\":"+_use(g, l, shade, ",\"strength\":"+str(l.hollow)) }
+	if light>=0 { out += ",\"emissiveTexture\":"+_use(g, l, light, "") }
+	if l.glow.x+l.glow.y+l.glow.z>0.0||light>=0 {
+		out += ",\"emissiveFactor\":"+_row(l.glow)
+		if l.strength!=1.0 { out += ",\"extensions\":{\"KHR_materials_emissive_strength\":{\"emissiveStrength\":"+str(l.strength)+"}}" }
+	}
+	push(g.materials, out+"}")
+	g.look_at[i] = len(g.materials)-1
+	return g.look_at[i]
+}
+
+fn _floats(g: _Glb, rows: [f32], first, count, from, n: int) {
+	let some: [f32] = array(count*n, 0.0)
+	var at = first*8+from
+	for v in 0..count {
+		for k in 0..n { some[v*n+k] = rows[at+k] }
+		at += 8
+	}
+	_copy(_at(g.bytes, long(g.size)), _floats_at(some, 0), long(count*n*4))
+	g.size += count*n*4
+}
+
+fn write(
+	points: [f32], corners: [int], meshes: [GlbMesh], names: [str], parts: [GlbPart], looks: [GlbLook], look_names, pictures: [str], lights: [GlbLight],
+	light_names: [str]
+) -> [u8]! {
+	var room = len(points)*4+len(corners)*4+(len(meshes)*4+len(parts)+len(pictures)+1)*4
+	for t in pictures { room += len(t) }
+	let g = _Glb {
+		bytes: array(room, 0), size: 0, views: [], accessors: [], images: [], textures: [], materials: [], picture_at: array(len(pictures), -1), look_at: array(len(looks), -1),
+		turned: false
+	}
+	let nodes: [str] = []
+	let shapes: [str] = []
+	for i in 0..len(looks) {
+		if looks[i].early { _look(g, looks, look_names, pictures, i)? }
+	}
+	let places = [0, 3, 6]
+	let made = [0, 0, 0]
+	var known = -1 // whose points `made` are
+	for i in 0..len(meshes) {
+		let m = meshes[i]
+		for k in 0..m.first_point==known ? 0 : 3 {
+			_align(g)
+			let from = g.size
+			_floats(g, points, m.first_point, m.points, places[k], k==2 ? 2 : 3)
+			made[k] = _accessor(
+				g, _view(g, from, 34962), 5126, m.points, k==2 ? "VEC2" : "VEC3", k==0 ? ",\"min\":"+_row(m.low)+",\"max\":"+_row(m.high) : ""
+			)
+		}
+		known = m.first_point
+		var list = ""
+		for p in m.first_part..m.first_part+m.parts {
+			let part = parts[p]
+			if part.count==0 { continue }
+			if part.count%3!=0||part.look<0||part.look>=len(looks) { fail("Invalid GLB primitive") }
+			for c in part.first..part.first+part.count {
+				if corners[c]<0||corners[c]>=m.points { fail("GLB index out of range") }
+			}
+			let look = _look(g, looks, look_names, pictures, part.look)?
+			_align(g)
+			let from = g.size
+			_copy(_at(g.bytes, long(from)), _ints_at(corners, long(part.first)*4), long(part.count)*4)
+			g.size += part.count*4
+			let index = _accessor(g, _view(g, from, 34963), 5125, part.count, "SCALAR", "")
+			list += (list=="" ? "" : ",")+"{\"attributes\":{\"POSITION\":"+str(made[0])+",\"NORMAL\":"+str(made[1])+",\"TEXCOORD_0\":"+str(made[2])+
+				"},\"indices\":"+str(index)+",\"material\":"+str(look)+"}"
+		}
+		if list=="" { continue }
+		var more = ""
+		for k in 1..m.levels+1 { more += (k==1 ? "" : ",")+"{\"mesh\":"+str(len(shapes)+k)+",\"maxPixels\":"+str(meshes[i+k].most)+"}" }
+		if m.levels>0 { more = ",\"extras\":{\"aiverseLods\":["+more+"]}" }
+		if m.node { push(nodes, "{\"name\":"+json.quote(names[i])+",\"mesh\":"+str(len(shapes))+"}") }
+		push(shapes, "{\"name\":"+json.quote(names[i])+",\"primitives\":["+list+"]"+more+"}")
+	}
+	let lamps: [str] = []
+	for i in 0..len(lights) {
+		let l = lights[i]
+		let name = json.quote(light_names[i])
+		push(
+			lamps, "{\"name\":"+name+",\"type\":\"point\",\"color\":"+_row(l.color)+",\"intensity\":"+str(l.intensity)+",\"range\":"+str(l.range)+"}"
+		)
+		push(nodes, "{\"name\":"+name+",\"translation\":"+_row(l.at)+",\"extensions\":{\"KHR_lights_punctual\":{\"light\":"+str(i)+"}}}")
+	}
+	_align(g)
+	let all: [str] = []
+	for i in 0..len(nodes) { push(all, str(i)) }
+	let text = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"nemi_building_export\"},\"extensionsUsed\":[\"KHR_materials_emissive_strength\""+
+		(g.turned ? ",\"KHR_texture_transform\"" : "")+(len(lamps)>0 ? ",\"KHR_lights_punctual\"" : "")+"],"+
+		(len(lamps)>0 ? "\"extensions\":{\"KHR_lights_punctual\":{\"lights\":["+join(lamps, ",")+"]}}," : "")+"\"scene\":0,\"scenes\":[{\"nodes\":["+
+		join(all, ",")+"]}]"+_list("nodes", nodes)+_list("meshes", shapes)+_list("materials", g.materials)+_list("images", g.images)+
+		_list("textures", g.textures)+_list("accessors", g.accessors)+_list("bufferViews", g.views)+",\"buffers\":[{\"byteLength\":"+
+		str(g.size)+"}]}"
+	return packed(text, g.bytes, g.size)
+}
+
+fn _list(name: str, items: [str]) -> str = len(items)==0 ? "" : ",\""+name+"\":["+join(items, ",")+"]"
+
+// The JSON and the first `size` bytes of the data as one file.
+fn packed(text: str, data: [u8], size: int) -> [u8] {
+	let room = (len(text)+3)/4*4
+	let out: [u8] = array(28+room+size, 32)
+	_word(out, 0, 0x46546C67)
+	_word(out, 4, 2)
+	_word(out, 8, len(out))
+	_word(out, 12, room)
+	_word(out, 16, 0x4E4F534A)
+	_copy_text(_at(out, 20), text, long(len(text)))
+	_word(out, 20+room, size)
+	_word(out, 24+room, 0x004E4942)
+	_copy(_at(out, long(28+room)), _at(data, 0), long(size))
+	return out
+}
+
+fn _word(b: [u8], at, v: int) {
+	for i in 0..4 { b[at+i] = v>>(8*i)&255 }
+}

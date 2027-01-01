@@ -7,20 +7,20 @@ struct AnimationRigState { std::vector<AnimationContactState> contacts; std::vec
 class AnimationRig {
 public:
     enum class Kind { Transform, Copy, Aim, TwoBoneIK, Limit, FullBodyIK, AngularLimit, SurfaceLocomotion };
+    // What hosts ask about a unit: the solvers in it and the names of the parameters that move it.
     struct Unit {
         Kind kind = Kind::Transform;
         std::shared_ptr<const FullBodyIK> fullBody;
         std::shared_ptr<const SurfaceLocomotion> locomotion;
-        int bone=-1, source=-1, knee=-1, end=-1;
-        bool global=false, additive=false;
         float weight=1;
         std::string weightParameter, translation, rotation, scale, target, pole;
-        float3 t{}, r{}, s{1,1,1}, axis{0,0,1}, minimum{-1000000,-1000000,-1000000}, maximum{1000000,1000000,1000000};
     };
     static std::shared_ptr<const AnimationRig> compile(const Model&,const Json&,const AnimationParameters&);
     void execute(const Model&,const AnimationParameters&,Pose&,std::vector<mat4>& scratch, AnimationRigState* state=nullptr) const;
     const std::vector<Unit>& units() const {return units_;}
 private:
+    struct Moves;
     std::vector<Unit> units_;
+    std::shared_ptr<const Moves> moves_;
 };
 }

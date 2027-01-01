@@ -1,0 +1,337 @@
+// Builds a tree of boxes by joining neighbours along a Z curve that are cheap to join (the steps:
+// engine/fledge/ploc_rows.fdg). All costs are whole numbers, so that every device builds the same tree.
+//
+// work: sums for radix_sort, the nearest of each cluster, two lists of clusters, then the state: clusters left, nodes made, nodes
+// and trees of the flat forest, and for each round the first and the end of the nodes it made.
+use bounds
+use morton
+
+const TINY = 1.17549435e-38
+const RADIUS = 8 // of clusters to each side
+
+struct Node {
+	low: vec4
+	high: vec4
+	link: uvec4 // the two children (a leaf: its box), the parent, 1 if a box below is not valid and 2 for a leaf
+	cost: uvec4 // low and high on a grid of 32768, 16 bits each; w: leaves below
+	size: uvec4 // of the flat forest: nodes of this tree, nodes and trees below
+}
+
+struct Params {
+	low: vec4
+	key_scale: vec4
+	cost_scale: vec4
+	info: uvec4 // boxes, room for trees, the round, which list of clusters is read (or another choice of the entry)
+	at: uvec4 // where the nearest, the two lists and the state start in work
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// Without the numbers too small for some devices.
+fn flush(x: float) -> float { return select(x, 0.0, abs(x)<TINY) }
+fn on_grid(v, low, scale: float) -> float { return flush(flush(flush(v)-low)*scale) }
+
+fn valid(low, high: vec3) -> bool {
+	for k in 0..3 {
+		if (bitcast_u32(low[k])&2147483647)>2139095039||(bitcast_u32(high[k])&2147483647)>2139095039||!(abs(low[k])<=1e15&&abs(high[k])<=1e15&&low[k]<=high[k]) { return false }
+	}
+	return true
+}
+
+fn key_of(low, high, from, scale: float) -> u32 {
+	let center = flush(flush(flush(low)+flush(high))*0.5)
+	return u32(clamp(on_grid(center, from, scale), 0.0, 1023.0))
+}
+
+fn sides(low, high, from, scale: float) -> u32 {
+	let l = u32(clamp(floor(on_grid(low, from, scale)), 0.0, 32767.0))
+	let h = u32(clamp(ceil(on_grid(high, from, scale)), 0.0, 32767.0))
+	return l|h<<16
+}
+
+// Half the surface of the box around both.
+fn pair_cost(a, b: uvec4) -> u32 {
+	let x = max(a.x>>16, b.x>>16)-min(a.x&65535, b.x&65535)
+	let y = max(a.y>>16, b.y>>16)-min(a.y&65535, b.y&65535)
+	let z = max(a.z>>16, b.z>>16)-min(a.z&65535, b.z&65535)
+	return x*y+y*z+z*x
+}
+
+// The box of a node as its parent sees it: nothing for a leaf that is not valid.
+fn low_of(n: Node) -> vec3 { return select(n.low.xyz, vec3(1e30), (n.link.w&3)==3) }
+fn high_of(n: Node) -> vec3 { return select(n.high.xyz, vec3(-1e30), (n.link.w&3)==3) }
+
+fn parent_of(a, b: Node, ia, ib: u32) -> Node {
+	var cost = uvec4(0, 0, 0, a.cost.w+b.cost.w)
+	for k in 0..3 { cost[k] = min(a.cost[k]&65535, b.cost[k]&65535)|max(a.cost[k]>>16, b.cost[k]>>16)<<16 }
+	let size = select(1+a.size.x+b.size.x, u32(1), cost.w<=8)
+	let whole = size<=127
+	return Node {
+		low: vec4(min(low_of(a), low_of(b)), 0.0)
+		high: vec4(max(high_of(a), high_of(b)), 0.0)
+		link: uvec4(ia, ib, none(), (a.link.w|b.link.w)&1)
+		cost: cost
+		size: uvec4(size, select(a.size.y+b.size.y, size, whole), select(a.size.z+b.size.z, u32(1), whole), 0)
+	}
+}
+
+// {place on the curve, box}, to be sorted.
+@compute(64)
+fn keys(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], pairs: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let low = boxes[i].low.xyz
+	let high = boxes[i].high.xyz
+	var key = none()
+	if valid(low, high) {
+		let x = key_of(low.x, high.x, params.low.x, params.key_scale.x)
+		let y = key_of(low.y, high.y, params.low.y, params.key_scale.y)
+		let z = key_of(low.z, high.z, params.low.z, params.key_scale.z)
+		key = morton.code(x, y, z)
+	}
+	pairs[i] = uvec2(key, i)
+}
+
+// Each box becomes a leaf and a cluster.
+@compute(64)
+fn begin(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], pairs: [uvec2], nodes: [Node], work: [u32], params: Params) {
+	let i = id.x
+	let n = params.info.x
+	if i>=n { return }
+	var j = pairs[i].y
+	if j>=n { j = i }
+	let low = boxes[j].low
+	let high = boxes[j].high
+	let good = valid(low.xyz, high.xyz)
+	var cost = uvec4(2147418112, 2147418112, 2147418112, 1)
+	if good {
+		for k in 0..3 { cost[k] = sides(low[k], high[k], params.low[k], params.cost_scale[k]) }
+	}
+	nodes[i] = Node {
+		low: low
+		high: high
+		link: uvec4(j, none(), none(), select(u32(3), u32(2), good))
+		cost: cost
+		size: uvec4(1, 1, 1, 0)
+	}
+	work[params.at.y+i] = i
+	if i==0 {
+		let state = params.at.w
+		work[state] = n
+		work[state+1] = n
+		work[state+2] = u32(0)
+		work[state+3] = u32(0)
+	}
+}
+
+// The best cluster to join with among those up to 8 away. Of equal ones the nearer, then the one that starts at an even place,
+// then the first.
+@compute(64)
+fn find_nearest(@builtin(global_invocation_id) id: uvec3, nodes: [Node], work: [u32], params: Params) {
+	let i = id.x
+	let m = work[params.at.w]
+	if i>=m { return }
+	let clusters = select(params.at.z, params.at.y, params.info.w==0)
+	let mine = nodes[work[clusters+i]].cost
+	var best = none()
+	var best_tie = none()
+	var pick = i
+	let low = select(u32(0), i-RADIUS, i>RADIUS)
+	for k in int(low)..int(min(m-1, i+RADIUS))+1 {
+		let j = u32(k)
+		if j==i { continue }
+		let cost = pair_cost(mine, nodes[work[clusters+j]].cost)
+		let first = min(i, j)
+		let tie = (max(i, j)-first)<<22|(first&1)<<21|first
+		if cost<best||cost==best&&tie<best_tie {
+			best = cost
+			best_tie = tie
+			pick = j
+		}
+	}
+	work[params.at.x+i] = pick
+}
+
+// 1 for each cluster that stays, 0 for the second of a pair that picked each other. radix_sort sums them.
+@compute(64)
+fn flags(@builtin(global_invocation_id) id: uvec3, work: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	var keep = u32(0)
+	if i<work[params.at.w] {
+		let j = work[params.at.x+i]
+		keep = u32(1)
+		if i>j {
+			if work[params.at.x+j]==i { keep = u32(0) }
+		}
+	}
+	work[i] = keep
+}
+
+// The pairs become nodes; the clusters move to the other list in the same order.
+@compute(64)
+fn join(@builtin(global_invocation_id) id: uvec3, nodes: [Node], work: [u32], params: Params) {
+	let i = id.x
+	if i>=work[params.at.w] { return }
+	let from = select(params.at.z, params.at.y, params.info.w==0)
+	let to = select(params.at.y, params.at.z, params.info.w==0)
+	let j = work[params.at.x+i]
+	let both = j!=i&&work[params.at.x+j]==i
+	if both&&i>j { return }
+	let place = work[i]
+	let a = work[from+i]
+	if !both {
+		work[to+place] = a
+		return
+	}
+	let b = work[from+j]
+	let made = work[params.at.w+1]+(j-work[j])
+	nodes[made] = parent_of(nodes[a], nodes[b], a, b)
+	nodes[a].link.z = made
+	nodes[b].link.z = made
+	work[to+place] = made
+}
+
+// One invocation: the state after a round.
+@compute(64)
+fn count(@builtin(global_invocation_id) id: uvec3, work: [u32], params: Params) {
+	if id.x!=0 { return }
+	let state = params.at.w
+	let m = work[state]
+	let base = work[state+1]
+	var joined = u32(0)
+	if m>1 {
+		let last = m-1
+		let j = work[params.at.x+last]
+		let gone = last>j&&work[params.at.x+j]==last
+		let left = work[last]+select(u32(1), u32(0), gone)
+		joined = m-left
+		work[state] = left
+		work[state+1] = base+joined
+	}
+	work[state+4+4*params.info.z] = base
+	work[state+5+4*params.info.z] = base+joined
+}
+
+// One invocation: joins what is left in pairs until there is one root.
+@compute(64)
+fn finish(@builtin(global_invocation_id) id: uvec3, nodes: [Node], work: [u32], params: Params) {
+	if id.x!=0 { return }
+	let state = params.at.w
+	var m = work[state]
+	let start = work[state+1]
+	var next = start
+	let clusters = select(params.at.z, params.at.y, params.info.w==0)
+	for r in 0..32 {
+		if m<=1 { break }
+		for k in 0..int(m/2) {
+			let a = work[clusters+u32(k)*2]
+			let b = work[clusters+u32(k)*2+1]
+			nodes[next] = parent_of(nodes[a], nodes[b], a, b)
+			nodes[a].link.z = next
+			nodes[b].link.z = next
+			work[clusters+u32(k)] = next
+			next += 1
+		}
+		if m%2!=0 { work[clusters+m/2] = work[clusters+m-1] }
+		m = (m+1)/2
+	}
+	work[state] = m
+	work[state+1] = next
+	work[state+4+4*params.info.z] = start
+	work[state+5+4*params.info.z] = next
+}
+
+fn empty(info: uvec4) -> bounds.Item { return bounds.Item { low: vec4(0.0), high: vec4(0.0), info: info } }
+
+// The tree as a forest for wide_query.fdg and ray_boxes.fdg: trees of up to 127 nodes, up to 8 entries to a leaf. Each node finds
+// its place on the way up to the root.
+@compute(64)
+fn flatten(@builtin(global_invocation_id) id: uvec3, nodes: [Node], wide, entries: [bounds.Item], work: [u32], params: Params) {
+	let i = id.x
+	let n = params.info.x
+	let all = 2*n-1
+	let room = params.info.y
+	if i>=all { return }
+	let root = select(2*n-2, u32(0), n<=1)
+	let sizes = nodes[root].size
+	if i<room&&i>=sizes.z { wide[i] = empty(uvec4(0)) }
+	if i==root {
+		work[params.at.w+2] = room+sizes.y
+		work[params.at.w+3] = sizes.z
+	}
+	let node = nodes[i]
+	var top = i==root
+	var kept = node.size.x<=127
+	if !top {
+		let above = nodes[node.link.z]
+		top = above.size.x>127
+		kept = kept&&above.cost.w>8
+	}
+	if i>=n&&!kept { return }
+	var place = u32(0)
+	var entry = u32(0)
+	var tree = u32(0)
+	var c = i
+	for g in 0..int(all) {
+		if c==root { break }
+		let parent = nodes[c].link.z
+		if parent>=all { break }
+		if c==nodes[parent].link.y {
+			let left = nodes[parent].link.x
+			entry += nodes[left].cost.w
+			place += nodes[left].size.y
+			tree += nodes[left].size.z
+		}
+		if nodes[parent].size.x<=127 { place += 1 }
+		c = parent
+	}
+	if i<n { entries[entry] = bounds.Item { low: node.low, high: node.high, info: uvec4(node.link.x, 0, 0, 0) } }
+	if !kept { return }
+	let at = room+place
+	let flag = node.link.w&1
+	let leaf = node.cost.w<=8
+	let info = select(uvec4(0, 0, at+node.size.x, flag), uvec4(entry, node.cost.w, at+1, flag), leaf)
+	wide[at] = bounds.Item { low: node.low, high: node.high, info: info }
+	if top { wide[tree] = empty(uvec4(at, 0, at+node.size.x, 0)) }
+}
+
+// The boxes have moved: the same tree around them.
+@compute(64)
+fn update_leaves(@builtin(global_invocation_id) id: uvec3, boxes: [bounds.Bounds], nodes: [Node], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let j = nodes[i].link.x
+	if j>=params.info.x { return }
+	let low = boxes[j].low
+	let high = boxes[j].high
+	nodes[i].low = low
+	nodes[i].high = high
+	nodes[i].link.w = select(u32(3), u32(2), valid(low.xyz, high.xyz))
+}
+
+fn update(nodes: [Node], at: u32) {
+	let link = nodes[at].link
+	let a = nodes[link.x]
+	let b = nodes[link.y]
+	nodes[at].low = vec4(min(low_of(a), low_of(b)), 0.0)
+	nodes[at].high = vec4(max(high_of(a), high_of(b)), 0.0)
+	nodes[at].link.w = (a.link.w|b.link.w)&1
+}
+
+// The nodes of a round; those of `finish` hang on each other, so one invocation does them (info.w).
+@compute(64)
+fn update_round(@builtin(global_invocation_id) id: uvec3, nodes: [Node], work: [u32], params: Params) {
+	let i = id.x
+	let round = params.at.w+4+4*params.info.z
+	let first = work[round]
+	let end = work[round+1]
+	if end>2*params.info.x-1 { return }
+	if params.info.w!=0 {
+		if i==0 {
+			for k in int(first)..int(end) { update(nodes, u32(k)) }
+		}
+		return
+	}
+	if first+i<end { update(nodes, first+i) }
+}

@@ -1,7 +1,7 @@
-// U1: frame uniforms every lit shader of Renderer3D reads (Shaders.h), and their virtual shadow extension.
+// U1: frame uniforms every lit shader of Renderer3D reads (shaders/scene.fdg), and their virtual shadow extension.
 #pragma once
 #include "ReflectionProbes.h"
-#include "SunShadowSamplingShaders.h"
+#include "SunShadowSampling.h"
 #include <cstddef>
 
 namespace nemi::render::renderer3d_detail {
@@ -11,8 +11,8 @@ struct FrameUniforms {
     float lightViewProj[16];
     float invViewProj[16];
     float sunDir[4], sunColor[4], skyColor[4], groundColor[4], fog[4], camPos[4], shadow[4], quality[4];
-    float trace0[4], trace1[4], trace2[4], trace3[4];   // Shaders.h: traced terrain shadows + SSR
-    float sunFarViewProj[16], sunFar[4];   // Shaders.h: far sun cascade (setSunShadowCascade)
+    float trace0[4], trace1[4], trace2[4], trace3[4];   // traced terrain shadows + SSR
+    float sunFarViewProj[16], sunFar[4];   // far sun cascade (setSunShadowCascade)
     // Read only by model shaders built with NEMI_REFLECTION_PROBES (ReflectionProbeShaders.h).
     float reflectionProbe[reflection_probe::kUniformVec4 * 4];
 };

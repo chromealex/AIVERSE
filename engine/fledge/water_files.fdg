@@ -1,0 +1,622 @@
+// Water, waterfalls and mouths of rivers as the documents of a game describe them. A document becomes one row of numbers, in the order in
+// which the C++ side (engine/world/fledge/WaterFiles.cpp) takes them; NAN stands for what the document does not say.
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+use math
+use real
+use water
+
+const FAR = 100000 // metres; also the most of numbers without a limit of their own
+const MOST_ID = 2147483647
+const MOST_WATERS = 64
+const MOST_FALLS = 32
+const MOST_MOUTHS = 128
+
+const RIVER = -2
+const LAKE = -1 // a polygon
+const INFINITE = 0
+const BOX = 1
+const DISC = 2
+
+struct Reader[T] {
+	d: doc.Doc
+	some: T // tells the type of the numbers
+	out: [f64]
+	open: doc.Object // the object asked last, and its row
+	row: int
+	by: [T] // x, y and z by which the water in question is moved; empty: it stands where the document says
+}
+
+fn reader[T: real.Real](d: doc.Doc, some: T) -> Reader[T] {
+	return Reader { d, some, out: [], open: doc.Object { doc: d, names: [], values: [] }, row: -1, by: [] }
+}
+
+fn _at[T: real.Real](r: Reader[T], at: doc.At, name: str) -> doc.At {
+	if at.row!=r.row {
+		r.open = doc.object_of(r.d, at)
+		r.row = at.row
+	}
+	return doc.get(r.open, name)
+}
+
+fn _has(at: doc.At) -> bool = at.row>=0
+
+fn _put[T: real.Real](r: Reader[T], x: T) { push(r.out, real.float(x)) }
+
+fn _flag[T: real.Real](r: Reader[T], x: bool) { push(r.out, x ? 1.0 : 0.0) }
+
+fn _nothing[T: real.Real](r: Reader[T], times: int) { for _ in 0..times { push(r.out, math.NAN) } }
+
+// The places of a list of `count` values, if it is one.
+fn _list[T: real.Real](r: Reader[T], at: doc.At, count: int, wrong: str) -> [doc.At]! {
+	if doc.kind_of(r.d, at)!=data.LIST||doc.size_of(r.d, at)!=count { fail(wrong) }
+	return doc.list_of(r.d, at)
+}
+
+fn _number[T: real.Real](r: Reader[T], at: doc.At, field: str, most: int) -> T! {
+	if doc.kind_of(r.d, at)==data.NUMBER {
+		let x = fields.number_at(r.d, at, r.some)?
+		if !(x<real.whole(x, -most))&&!(real.whole(x, most)<x) { return x }
+	}
+	fail("nereidWater."+field+": invalid number")
+}
+
+// A coordinate; the water of an entity is written from where the entity stands. It counts to a millionth of a metre then.
+fn _place[T: real.Real](r: Reader[T], at: doc.At, field: str, side: int) -> T! {
+	if len(r.by)==0 { return _number(r, at, field, FAR) }
+	let x = _moved(r, at, side)?
+	if x<real.whole(x, -FAR)||real.whole(x, FAR)<x { fail("nereidWater."+field+": invalid number") }
+	return x
+}
+
+fn _moved[T: real.Real](r: Reader[T], at: doc.At, side: int) -> T! {
+	let zero = real.whole(r.some, 0)
+	let sum = fields.number_at(r.d, at, zero)?+r.by[side]
+	let millionths = real.float(sum)*1000000.0
+	if !(abs(millionths)<1.0e15) { return sum } // too far away in any case
+	let nearest: f64 = millionths<0.0 ? millionths-0.5 : millionths+0.5
+	let n = long(nearest)
+	let whole = real.whole(zero, abs(n)/1000000)+real.ratio(zero, abs(n)%1000000, 1000000)
+	return n<0 ? real.minus(whole) : whole
+}
+
+fn _above[T: real.Real](r: Reader[T], at: doc.At, field: str, most: int) -> T! {
+	let x = _number(r, at, field, most)?
+	if !(real.whole(x, 0)<x) { fail("nereidWater."+field+": must be positive") }
+	return x
+}
+
+// A number that only the picture uses.
+fn _shown[T: real.Real](r: Reader[T], at: doc.At, field: str, low, high: f32) -> f32! {
+	if doc.kind_of(r.d, at)!=data.NUMBER { fail("nereidWater."+field+": expected number") }
+	let x = f32(real.float(fields.number_at(r.d, at, r.some)?))
+	if !(x>=low&&x<=high) { fail("nereidWater."+field+": outside range") }
+	return x
+}
+
+fn _put_shown[T: real.Real](r: Reader[T], of: doc.At, name, field: str, low, high: f32) -> bool! {
+	let at = _at(r, of, name)
+	push(r.out, _has(at) ? f64(_shown(r, at, field, low, high)?) : math.NAN)
+	return true
+}
+
+fn _whole[T: real.Real](r: Reader[T], of: doc.At, name: str, other, low, high: long) -> long! {
+	let at = _at(r, of, name)
+	if !_has(at) { return other }
+	if doc.kind_of(r.d, at)==data.NUMBER&&(real.steps(fields.number_at(r.d, at, r.some)?)&65535)==0 {
+		let n = fields.whole_at(r.d, at, 0)?
+		if n>=low&&n<=high { return n }
+	}
+	fail("world."+name+": invalid integer")
+}
+
+fn _put_whole[T: real.Real](r: Reader[T], of: doc.At, name: str, other, low, high: long) -> bool! {
+	push(r.out, f64(_whole(r, of, name, other, low, high)?))
+	return true
+}
+
+fn _put_place[T: real.Real](r: Reader[T], at: doc.At, most: int) -> bool! {
+	for x in _list(r, at, 3, "world: expected vector")? {
+		if doc.kind_of(r.d, x)==data.NUMBER {
+			let n = fields.number_at(r.d, x, r.some)?
+			if !(n<real.whole(n, -most))&&!(real.whole(n, most)<n) {
+				_put(r, n)
+				continue
+			}
+		}
+		fail("world: coordinate out of range")
+	}
+	return true
+}
+
+fn _put_color[T: real.Real](r: Reader[T], of: doc.At, name: str) -> bool! {
+	let at = _at(r, of, name)
+	if !_has(at) {
+		_nothing(r, 3)
+		return true
+	}
+	for x in _list(r, at, 3, "nereidWater.color: expected RGB triple")? { push(r.out, f64(_shown(r, x, "color", 0.0, 1.0)?)) }
+	return true
+}
+
+fn _put_truth[T: real.Real](r: Reader[T], of: doc.At, name, wrong: str, other: f64) -> bool! {
+	let at = _at(r, of, name)
+	if _has(at)&&doc.kind_of(r.d, at)!=data.TRUTH { fail(wrong) }
+	push(r.out, _has(at) ? (doc.flag(r.d, at, false) ? 1.0 : 0.0) : other)
+	return true
+}
+
+fn _put_center[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	let given = doc.list_of(r.d, at)
+	for side in 0..3 {
+		let x = _moved(r, _has(at) ? given[side] : at, side)?
+		if x<real.whole(x, -FAR)||real.whole(x, FAR)<x { fail("world: coordinate out of range") }
+		_put(r, x)
+	}
+	return true
+}
+
+fn _pairs[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	for x in doc.list_of(r.d, at) { if doc.kind_of(r.d, x)!=data.LIST||doc.size_of(r.d, x)<2 { fail("NEREID local pair") } }
+	return true
+}
+
+// The water of an entity that stands at `pos` and is moved by `transform`: takes over from where it is.
+fn _stands[T: real.Real](r: Reader[T], transform, pos, at: doc.At) -> bool! {
+	let d = r.d
+	let zero = real.whole(r.some, 0)
+	let one = real.whole(r.some, 1)
+	if doc.kind_of(d, transform)!=data.OBJECT||!(fields.number_at(d, _at(r, transform, "yaw"), zero)?==zero)||
+		!(fields.number_at(d, _at(r, transform, "scale"), one)?==one) {
+		fail("NEREID entity supports translation only")
+	}
+	let place = doc.list_of(d, pos)
+	if len(place)!=2||doc.kind_of(d, place[0])!=data.NUMBER||doc.kind_of(d, place[1])!=data.NUMBER { fail("NEREID entity requires pos [x,z]") }
+	r.by = [fields.number_at(d, place[0], zero)?, fields.number_at(d, _at(r, transform, "y"), zero)?, fields.number_at(d, place[1], zero)?]
+	if doc.kind_of(d, at)!=data.OBJECT { fail("NEREID entity requires surface component") }
+	_pairs(r, _at(r, at, "points"))?
+	let center = _at(r, at, "center")
+	if _has(center)&&(doc.kind_of(d, center)!=data.LIST||doc.size_of(d, center)!=3) { fail("NEREID center") }
+	if doc.kind_of(d, _at(r, at, "surfaceY"))!=data.NUMBER||doc.kind_of(d, _at(r, at, "bottomY"))!=data.NUMBER { fail("NEREID entity water height") }
+	let origin = _at(r, _at(r, at, "grade"), "origin")
+	if doc.kind_of(d, origin)==data.LIST&&doc.size_of(d, origin)<2 { fail("NEREID local pair") }
+	_pairs(r, _at(r, at, "vortices"))?
+	return true
+}
+
+// The part of a water that the simulation knows: its id (0: none), kind, form, flags, heights, places, its points and currents. Gives the form.
+fn _contact[T: real.Real](r: Reader[T], at: doc.At) -> int! {
+	let d = r.d
+	if doc.kind_of(d, at)!=data.OBJECT { fail("nereidWater.surface: expected object") }
+	_put_whole(r, at, "id", 0, 1, MOST_ID)?
+	let kind = match doc.word(d, _at(r, at, "kind"), "lake") {
+		"ocean" => 0
+		"lake" => 1
+		"river" => 2
+		"pool" => 3
+		"puddle" => 4
+		_ => -1
+	}
+	if kind<0 { fail("nereidWater.kind: unknown value") }
+	let form = match doc.word(d, _at(r, at, "shape"), "box") {
+		"infinite" => INFINITE
+		"box" => BOX
+		"disc" => DISC
+		"polygon" => LAKE
+		"river" => RIVER
+		_ => 9
+	}
+	if form==9 { fail("nereidWater.shape: unknown value") }
+	push(r.out, f64(kind))
+	push(r.out, f64(form))
+	_flag(r, doc.flag(d, _at(r, at, "enabled"), true))
+	let top = _place(r, _at(r, at, "surfaceY"), "surfaceY", 1)?
+	let bottom = _place(r, _at(r, at, "bottomY"), "bottomY", 1)?
+	if !(bottom<top) { fail("nereidWater: surfaceY must exceed bottomY") }
+	_put(r, top)
+	_put(r, bottom)
+	let center = _at(r, at, "center")
+	if len(r.by)>0 { _put_center(r, center)? } else if _has(center) { _put_place(r, center, FAR)? } else { _nothing(r, 3) }
+	let flow = _at(r, at, "flow")
+	if _has(flow) { _put_place(r, flow, 1000)? } else { _nothing(r, 3) }
+	_put_whole(r, at, "priority", 0, -1000000, 1000000)?
+	if form==BOX {
+		for x in _list(r, _at(r, at, "halfExtents"), 2, "nereidWater.halfExtents: expected [x,z]")? { _put(r, _above(r, x, "halfExtents", FAR)?) }
+	} else {
+		_nothing(r, 2)
+	}
+	if form==DISC { _put(r, _above(r, _at(r, at, "radius"), "radius", FAR)?) } else { _nothing(r, 1) }
+	let nodes = _nodes(r, at, form)?
+	_current(r, _at(r, at, "currentField"), form, nodes)?
+	_eddies(r, _at(r, at, "vortices"))?
+	_grade(r, _at(r, at, "grade"), form)?
+	return form
+}
+
+fn _put_all[T: real.Real](r: Reader[T], numbers: [T], each: int) {
+	push(r.out, f64(len(numbers)/each))
+	for x in numbers { _put(r, x) }
+}
+
+fn _nodes[T: real.Real](r: Reader[T], at: doc.At, form: int) -> [T]! {
+	let out: [T] = []
+	if form<0 {
+		let points = _at(r, at, "points")
+		if doc.kind_of(r.d, points)!=data.LIST||doc.size_of(r.d, points)>water.MOST_NODES { fail("nereidWater.points: invalid array") }
+		for p in doc.list_of(r.d, points) {
+			let x = _list(r, p, form==LAKE ? 2 : 3, "nereidWater.points: expected [x,z] or [x,z,width]")?
+			push(out, _place(r, x[0], "point.x", 0)?)
+			push(out, _place(r, x[1], "point.z", 2)?)
+			push(out, form==LAKE ? real.whole(r.some, 0) : (_above(r, x[2], "point.width", FAR)?))
+		}
+		if !water.good_shape(out, form==RIVER) { fail("nereidWater.geometry: insufficient or invalid points") }
+	}
+	_put_all(r, out, 3)
+	return out
+}
+
+// 1 and the current, or 0
+fn _current[T: real.Real](r: Reader[T], at: doc.At, form: int, nodes: [T]) -> bool! {
+	_flag(r, _has(at))
+	if !_has(at) { return true }
+	if doc.kind_of(r.d, at)!=data.OBJECT||form!=RIVER { fail("nereidWater.currentField: expected river spline profile") }
+	let on = doc.flag(r.d, _at(r, at, "enabled"), true)
+	let fade = _at(r, at, "bankFade")
+	let faded = _has(fade) ? (_number(r, fade, "current.bankFade", 1)?) : real.ratio(r.some, 1, 4)
+	let out: [T] = []
+	for node in _list(r, _at(r, at, "nodes"), len(nodes)/3, "nereidWater.currentField.nodes: expected one [downstream,lateral,shear] per river point")? {
+		let x = _list(r, node, 3, "nereidWater.currentField.nodes: expected triple")?
+		push(out, _number(r, x[0], "current.downstream", 1000)?)
+		push(out, _number(r, x[1], "current.lateral", 1000)?)
+		push(out, _number(r, x[2], "current.shear", 1000)?)
+	}
+	if on&&!water.good_current(nodes, out, faded) { fail("nereidWater.currentField: invalid river current profile") }
+	_flag(r, on)
+	_put(r, faded)
+	_put_all(r, out, 3)
+	return true
+}
+
+// How many there are and five numbers for each; -1: the document does not speak of any.
+fn _eddies[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	if !_has(at) {
+		push(r.out, -1.0)
+		return true
+	}
+	if doc.kind_of(r.d, at)!=data.LIST||doc.size_of(r.d, at)>water.MOST_EDDIES { fail("nereidWater.vortices: expected at most 16 entries") }
+	let out: [T] = []
+	for one in doc.list_of(r.d, at) {
+		let x = _list(r, one, 5, "nereidWater.vortices: expected [x,z,radius,circulation,radial]")?
+		push(out, _place(r, x[0], "vortex.x", 0)?)
+		push(out, _place(r, x[1], "vortex.z", 2)?)
+		push(out, _above(r, x[2], "vortex.radius", 10000)?)
+		push(out, _number(r, x[3], "vortex.circulation", 1000)?)
+		push(out, _number(r, x[4], "vortex.radial", 1000)?)
+	}
+	if !water.good_eddies(out) { fail("nereidWater.vortices: invalid vortex field") }
+	_put_all(r, out, 5)
+	return true
+}
+
+// 1 and the slope of the river, or 0
+fn _grade[T: real.Real](r: Reader[T], at: doc.At, form: int) -> bool! {
+	_flag(r, _has(at))
+	if !_has(at) { return true }
+	if doc.kind_of(r.d, at)!=data.OBJECT||form!=RIVER { fail("nereidWater.grade requires river") }
+	let zero = real.whole(r.some, 0)
+	let g = [zero, zero, zero, zero, real.whole(zero, 5), real.whole(zero, 10)]
+	let origin = _at(r, at, "origin")
+	if doc.kind_of(r.d, origin)==data.LIST||len(r.by)==0&&_has(origin) {
+		let x = _list(r, origin, 2, "nereidWater.grade.origin")?
+		for i in 0..2 { g[i] = _place(r, x[i], "grade.origin", 2*i)? }
+	} else if len(r.by)>0 {
+		g[0] = _moved(r, origin, 0)?
+		g[1] = _moved(r, origin, 2)?
+	}
+	let rise = _at(r, at, "risePerMetre")
+	if _has(rise) {
+		let x = _list(r, rise, 2, "nereidWater.grade.risePerMetre")?
+		for i in 0..2 { g[2+i] = _number(r, x[i], "grade.rise", 1)? }
+	}
+	let degrees = _at(r, at, "slopeDegrees")
+	if _has(degrees) {
+		let around = real.whole(zero, 360)
+		let slope = _number(r, degrees, "grade.slopeDegrees", 20)?/around
+		let way = _at(r, at, "downhillHeadingDegrees")
+		let heading = (_has(way) ? (_number(r, way, "grade.heading", 360)?) : zero)/around
+		let steep = real.sine(slope)/real.cosine(slope)
+		g[2] = real.minus(real.sine(heading))*steep
+		g[3] = real.minus(real.cosine(heading))*steep
+	}
+	let automatic = doc.flag(r.d, _at(r, at, "automaticCurrent"), true)
+	let response = _at(r, at, "responseSeconds")
+	if _has(response) { g[4] = _above(r, response, "grade.response", 60)? }
+	let speed = _at(r, at, "maxSpeed")
+	if _has(speed) { g[5] = _above(r, speed, "grade.maxSpeed", 100)? }
+	if !water.good_slope(g) { fail("nereidWater.grade invalid") }
+	for x in g { _put(r, x) }
+	_flag(r, automatic)
+	return true
+}
+
+fn _level(name, wrong: str, names: [str]) -> int! {
+	for i in 0..len(names) { if names[i]==name { return i } }
+	fail(wrong)
+}
+
+// A water for the picture: the contact, then the numbers of its mesh, waves and colours. Tells whether it has waves of a spectrum.
+fn _surface[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	let d = r.d
+	let form = _contact(r, at)?
+	let lod = _at(r, at, "lod")
+	push(r.out, _has(lod) ? f64(_level(doc.word(d, lod, ""), "nereidWater.lod: unknown value", ["near", "medium", "far"])?) : math.NAN)
+	_put_truth(r, at, "autoLod", "nereidWater.autoLod: expected boolean", 0.0)?
+	let first = len(r.out)
+	_put_shown(r, at, "mediumDistance", "mediumDistance", 1.0, 1000000.0)?
+	_put_shown(r, at, "farDistance", "farDistance", 1.0, 1000000.0)?
+	_put_shown(r, at, "lodHysteresis", "lodHysteresis", 0.0, 100000.0)?
+	let usual = [120.0, 400.0, 12.0]
+	for i in 0..3 { if r.out[first+i]!=r.out[first+i] { r.out[first+i] = usual[i] } }
+	let medium = f32(r.out[first])
+	let far = f32(r.out[first+1])
+	let play = f32(r.out[first+2])
+	if far<=medium||play>=medium||2.0*play>=far-medium { fail("nereidWater: invalid LOD distances/hysteresis") }
+	_put_shown(r, at, "oceanPatchRadius", "oceanPatchRadius", 1.0, 100000.0)?
+	let rings = _at(r, at, "oceanLod")
+	push(r.out, _has(rings) ? f64(_level(doc.word(d, rings, ""), "nereidWater.oceanLod: expected \"patch\" or \"rings\"", ["patch", "rings"])?) : math.NAN)
+	_put_shown(r, at, "oceanInnerCell", "oceanInnerCell", 0.25, 10000.0)?
+	let cells = _whole(r, at, "oceanInnerCells", -1, 4, 64)?
+	if cells>=0&&cells%2==1 { fail("nereidWater.oceanInnerCells: expected an even count") }
+	push(r.out, cells<0 ? math.NAN : f64(cells))
+	_put_shown(r, at, "uvScale", "uvScale", 0.0001, 128.0)?
+	_put_shown(r, at, "foamWidth", "foamWidth", 0.0, 1000.0)?
+	_put_whole(r, at, "rippleTileGrid", 1, 1, 8)?
+	_put_whole(r, at, "maxVertices", 65536, 4, 65536)?
+	let spectral = _waves(r, _at(r, at, "waves"), form)?
+	_style(r, _at(r, at, "style"))?
+	return spectral
+}
+
+fn _waves[T: real.Real](r: Reader[T], at: doc.At, form: int) -> bool! {
+	var on = false
+	if _has(at) {
+		let mode = _at(r, at, "mode")
+		if doc.kind_of(r.d, at)!=data.OBJECT||doc.kind_of(r.d, mode)!=data.TEXT { fail("nereidWater.waves: expected object with \"mode\"") }
+		on = _level(doc.word(r.d, mode, ""), "nereidWater.waves.mode: expected \"sines\" or \"spectral\"", ["sines", "spectral"])?==1
+	}
+	_flag(r, on)
+	if !on { return false }
+	if form!=INFINITE { fail("nereidWater.waves: \"spectral\" needs an infinite body without geometry or grade") }
+	_put_shown(r, at, "wind", "waves.wind", 0.0, 40.0)?
+	_put_shown(r, at, "direction", "waves.direction", -360.0, 360.0)?
+	_put_shown(r, at, "swell", "waves.swell", 0.0, 2.0)?
+	_put_shown(r, at, "clarity", "waves.clarity", 0.0, 1.0)?
+	_put_shown(r, at, "gravity", "waves.gravity", 0.1, 40.0)?
+	_put_whole(r, at, "seed", 1, 0, 1000000)?
+	return true
+}
+
+fn _style[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	if _has(at)&&doc.kind_of(r.d, at)!=data.OBJECT { fail("nereidWater.style: expected object") }
+	_put_color(r, at, "deepColor")?
+	_put_color(r, at, "foamColor")?
+	_put_shown(r, at, "opacity", "opacity", 0.001, 0.98)?
+	_put_shown(r, at, "specular", "specular", 0.85, 1.0)?
+	_put_shown(r, at, "foamStrength", "foamStrength", 0.0, 1.0)?
+	_put_shown(r, at, "refractionStrength", "refractionStrength", 0.0, 1.0)?
+	_put_shown(r, at, "absorption", "absorption", 0.0, 4.0)?
+	_put_shown(r, at, "shoreFoamDepth", "shoreFoamDepth", 0.0, 20.0)?
+	_put_shown(r, at, "depthTint", "depthTint", 0.0, 1.0)?
+	_put_shown(r, at, "underwaterDistortion", "underwaterDistortion", 0.0, 1.0)?
+	_put_shown(r, at, "underwaterScattering", "underwaterScattering", 0.0, 1.0)?
+	_put_shown(r, at, "turbidity", "turbidity", 0.0, 1.0)?
+	_put_color(r, at, "siltColor")?
+	_put_shown(r, at, "rapidFoamStrength", "rapidFoamStrength", 0.0, 1.0)?
+	_put_shown(r, at, "rapidFlowThreshold", "rapidFlowThreshold", 0.0, 100.0)?
+	_put_shown(r, at, "rapidNoiseScale", "rapidNoiseScale", 0.1, 8.0)?
+	_put_color(r, at, "rapidFoamColor")?
+	let detail = _at(r, at, "rapidDetail")
+	if _has(detail)&&doc.kind_of(r.d, detail)!=data.TEXT { fail("nereidWater.rapidDetail: expected low, medium or high") }
+	push(r.out, _has(detail) ? f64(_level(doc.word(r.d, detail, ""), "nereidWater.rapidDetail: unknown quality", ["low", "medium", "high"])?) : math.NAN)
+	return true
+}
+
+// All waters. `roots`: the rows with the water of the map (-1: there is none), then with the transform, the place and the water of each
+// entity that has one. For the picture first how many uploads a frame, whether they are prepared beside the frame, how many bytes are
+// staged and uploaded, and how far waters are seen; then how many waters there are, and the waters. Nothing, if the map has no water.
+fn waters[T: real.Real](r: Reader[T], roots: [int], shown: bool) -> bool! {
+	let d = r.d
+	let at = doc.At { row: roots[0] }
+	let count = len(roots)/3
+	if _has(at)&&doc.kind_of(d, at)!=data.OBJECT { fail("nereidWater: expected object") }
+	let all = _at(r, at, "surfaces")
+	if _has(all)&&doc.kind_of(d, all)!=data.LIST { fail("NEREID surfaces must be array") }
+	if count==0&&doc.size_of(d, at)==0 { return true }
+	if shown {
+		_put_whole(r, at, "maxUploadsPerFrame", 2, 1, 16)?
+		_put_truth(r, at, "asyncPrepare", "nereidWater.asyncPrepare: expected boolean", 0.0)?
+		_put_whole(r, at, "maxStagingBytes", 16777216, 1024, 68719476736)?
+		_put_whole(r, at, "maxEstimatedUploadBytes", 8388608, 1024, 68719476736)?
+		_put_shown(r, at, "visibilityRange", "visibilityRange", 0.0, 1000000.0)?
+	}
+	let still = doc.size_of(d, all)
+	if !_has(all)&&count==0||still+count>MOST_WATERS { fail("nereidWater.surfaces: expected at most 64") }
+	push(r.out, f64(still+count))
+	let list = doc.list_of(d, all)
+	let ids: {long: bool} = {}
+	var twice = false
+	var spectra = 0
+	for i in 0..still+count {
+		let first = len(r.out)
+		var one = at
+		if i<still {
+			one = list[i]
+		} else {
+			let k = 3*(i-still)+1
+			one = doc.At { row: roots[k+2] }
+			_stands(r, doc.At { row: roots[k] }, doc.At { row: roots[k+1] }, one)?
+		}
+		if shown {
+			if _surface(r, one)? { spectra++ }
+		} else {
+			_contact(r, one)?
+		}
+		let id = long(r.out[first])
+		if id!=0&&has(ids, id) { twice = true }
+		ids[id] = true
+	}
+	if spectra>1 { fail("nereidWater.waves: one spectral sea per world") }
+	if twice { fail("nereidWater: duplicate surface id") }
+	return true
+}
+
+// The surfaces of a "nereidWater" that all are sound, as whoever steps the water needs them: of each the sixteen numbers with which `_contact` begins (id,
+// kind, form, enabled, surface, bottom, centre, flow, priority, halves, radius); one that is none keeps its usual value.
+fn stands[T: real.Real](d: doc.Doc, some: T, at: doc.At) -> [[f64]]! {
+	waters(reader(d, some), [at.row], true)?
+	let out: [[f64]] = []
+	for one in doc.list_of(d, doc.get(doc.object_of(d, at), "surfaces")) {
+		let r = reader(d, some)
+		_contact(r, one)?
+		push(out, r.out[0..16])
+	}
+	return out
+}
+
+// Waterfalls: how many uploads a frame, how many falls, and for each its ids, how it joins the waters, its flow, form, mesh and colours.
+fn falls[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	let d = r.d
+	if doc.kind_of(d, at)!=data.OBJECT { fail("nereidCascades: expected object") }
+	_put_whole(r, at, "maxUploadsPerFrame", 2, 1, 8)?
+	let all = _at(r, at, "sources")
+	if doc.kind_of(d, all)!=data.LIST||doc.size_of(d, all)>MOST_FALLS { fail("nereidCascades.sources: expected at most 32") }
+	push(r.out, f64(doc.size_of(d, all)))
+	for x in doc.list_of(d, all) {
+		if doc.kind_of(d, x)!=data.OBJECT { fail("nereidCascades: expected source object") }
+		_put_whole(r, x, "id", 0, 1, MOST_ID)?
+		_put_whole(r, x, "inletWaterId", 0, 1, MOST_ID)?
+		_put_whole(r, x, "outletWaterId", 0, 1, MOST_ID)?
+		_put_shown(r, x, "joinLength", "cascade.joinLength", 0.1, 50.0)?
+		_put_shown(r, x, "joinWidthBlend", "cascade.joinWidthBlend", 0.0, 1.0)?
+		_put_truth(r, x, "requireFootprint", "nereidCascades.requireFootprint: expected boolean", math.NAN)?
+		_fall_flow(r, _at(r, x, "flowContinuity"))?
+		_fall(r, x)?
+		_put_whole(r, x, "stepsPerSegment", 4, 1, 16)?
+		_put_whole(r, x, "maxVertices", 8192, 8, 65536)?
+		_put_shown(r, x, "uvScale", "cascade.uvScale", 0.001, 20.0)?
+		let style = _at(r, x, "style")
+		if _has(style)&&doc.kind_of(d, style)!=data.OBJECT { fail("nereidCascades.style: expected object") }
+		_put_color(r, style, "deepColor")?
+		_put_color(r, style, "foamColor")?
+		_put_shown(r, style, "turbidity", "cascade.turbidity", 0.0, 1.0)?
+		_put_color(r, style, "siltColor")?
+		_put_shown(r, style, "opacity", "cascade.opacity", 0.001, 0.98)?
+		_put_shown(r, style, "specular", "cascade.specular", 0.85, 1.0)?
+		_put_shown(r, style, "foamStrength", "cascade.foamStrength", 0.0, 1.0)?
+		_put_shown(r, style, "refractionStrength", "cascade.refractionStrength", 0.0, 1.0)?
+	}
+	return true
+}
+
+// How far a mouth reaches, how much it mixes, the most speed: 8 m, 3/4 and 30 m/s if the document does not say.
+fn _mouth[T: real.Real](r: Reader[T], at: doc.At, names: str) -> [T]! {
+	let radius = _at(r, at, "radius")
+	let blend = _at(r, at, "blend")
+	let speed = _at(r, at, "speedLimit")
+	let m: [T] = []
+	push(m, _has(radius) ? (_above(r, radius, names+".radius", 1000)?) : real.whole(r.some, 8))
+	push(m, _has(blend) ? (_number(r, blend, names+".blend", 1)?) : real.ratio(r.some, 3, 4))
+	push(m, _has(speed) ? (_above(r, speed, names+".speedLimit", 1000)?) : real.whole(r.some, 30))
+	return m
+}
+
+fn _good_mouth[T: real.Real](m: [T]) -> bool = !(m[0]<real.ratio(m[0], 1, 10))&&!(m[1]<real.whole(m[1], 0))
+
+// 1, whether it works, and its numbers; or 0
+fn _fall_flow[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	_flag(r, _has(at))
+	if !_has(at) { return true }
+	if doc.kind_of(r.d, at)!=data.OBJECT { fail("nereidCascades.flowContinuity: expected object") }
+	let on = doc.flag(r.d, _at(r, at, "enabled"), true)
+	let m = _mouth(r, at, "cascade.flow")?
+	if on&&!_good_mouth(m) { fail("nereidCascades.flowContinuity: invalid policy") }
+	_flag(r, on)
+	for x in m { _put(r, x) }
+	return true
+}
+
+fn _fall[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	let on = doc.flag(r.d, _at(r, at, "enabled"), true)
+	let foam = _at(r, at, "foam")
+	let foams = _has(foam) ? (_number(r, foam, "cascade.foam", 1)?) : real.ratio(r.some, 3, 5)
+	let speed = _at(r, at, "speed")
+	let speeds = _has(speed) ? (_number(r, speed, "cascade.speed", 1000)?) : real.whole(r.some, 6)
+	let axis = _at(r, at, "widthAxis")
+	let wide = [real.whole(r.some, 1), real.whole(r.some, 0)]
+	if _has(axis) {
+		let x = _list(r, axis, 2, "nereidCascades.widthAxis: expected [x,z]")?
+		wide[0] = _number(r, x[0], "widthAxis.x", 1000)?
+		wide[1] = _number(r, x[1], "widthAxis.z", 1000)?
+	}
+	let points = _at(r, at, "points")
+	if doc.kind_of(r.d, points)!=data.LIST||doc.size_of(r.d, points)>water.MOST_FALLS { fail("nereidCascades.points: invalid array") }
+	let out: [T] = []
+	for p in doc.list_of(r.d, points) {
+		let x = _list(r, p, 4, "nereidCascades.points: expected [x,y,z,halfWidth]")?
+		push(out, _number(r, x[0], "cascade.x", FAR)?)
+		push(out, _number(r, x[1], "cascade.y", FAR)?)
+		push(out, _number(r, x[2], "cascade.z", FAR)?)
+		push(out, _above(r, x[3], "cascade.halfWidth", 1000)?)
+	}
+	if on&&!water.good_fall(out, wide[0], wide[1], foams, speeds) { fail("nereidCascades: invalid descending cascade geometry") }
+	_flag(r, on)
+	_put(r, foams)
+	_put(r, speeds)
+	_put(r, wide[0])
+	_put(r, wide[1])
+	_put_all(r, out, 4)
+	return true
+}
+
+// Where rivers meet: how many places, and for each its id, whether it works, the water below, how many waters above, their ids, the place,
+// how far it reaches, how much it mixes and the most speed.
+fn mouths[T: real.Real](r: Reader[T], at: doc.At) -> bool! {
+	let d = r.d
+	if doc.kind_of(d, at)!=data.OBJECT { fail("nereidConfluences: expected object") }
+	let all = _at(r, at, "sources")
+	if doc.kind_of(d, all)!=data.LIST||doc.size_of(d, all)>MOST_MOUTHS { fail("nereidConfluences.sources: expected at most 128 entries") }
+	push(r.out, f64(doc.size_of(d, all)))
+	let used: {long: bool} = {}
+	for x in doc.list_of(d, all) {
+		if doc.kind_of(d, x)!=data.OBJECT { fail("nereidConfluences: expected source object") }
+		let id = _whole(r, x, "id", 0, 1, MOST_ID)?
+		if has(used, id) { fail("nereidConfluences: duplicate confluence ID") }
+		used[id] = true
+		push(r.out, f64(id))
+		_put_truth(r, x, "enabled", "nereidConfluences.enabled: expected boolean", 1.0)?
+		let above = _at(r, x, "inletWaterIds")
+		let count = doc.size_of(d, above)
+		if doc.kind_of(d, above)!=data.LIST||count<2||count>4 { fail("nereidConfluences.inletWaterIds: expected 2..4 IDs") }
+		let below = _whole(r, x, "outletWaterId", 0, 1, MOST_ID)?
+		push(r.out, f64(below))
+		push(r.out, f64(count))
+		let first = len(r.out)
+		for one in doc.list_of(d, above) {
+			if doc.kind_of(d, one)!=data.NUMBER { fail("nereidConfluences: water ID must be an integer") }
+			let steps = real.steps(fields.number_at(d, one, r.some)?)
+			if steps<65536||steps>65536*long(MOST_ID)||(steps&65535)!=0 { fail("nereidConfluences: water ID out of range") }
+			if steps/65536==below { fail("nereidConfluences: outlet cannot be an inlet") }
+			let name = f64(steps/65536)
+			for i in first..len(r.out) { if r.out[i]==name { fail("nereidConfluences: duplicate inlet water ID") } }
+			push(r.out, name)
+		}
+		let place = _at(r, x, "mouth")
+		_list(r, place, 3, "nereidConfluences.mouth: expected [x,y,z]")?
+		_put_place(r, place, FAR)?
+		let m = _mouth(r, x, "confluence")?
+		if !_good_mouth(m) { fail("nereidConfluences: invalid flow policy") }
+		for v in m { _put(r, v) }
+	}
+	return true
+}

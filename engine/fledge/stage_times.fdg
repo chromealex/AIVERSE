@@ -1,0 +1,105 @@
+// What the steps of drawing the models cost on the processor lately: the average, the middle and the slow end of the last
+// passes, and which steps stand out (engine/render/Renderer3DCpuBatches.h). Number 0 of the eight is the whole pass, the others its
+// steps. It only tells, nothing is drawn otherwise because of it.
+
+let WINDOW = 120
+let KINDS = 8
+
+// A step now and then takes much longer than on average.
+let LEAST_SAMPLES = 30
+let SPIKE_SLOW = 0.25
+let SPIKE_MORE = 0.15
+let SPIKE_TIMES = 1.8
+// A step always takes long and much of the pass.
+let STEADY_MIDDLE = 0.35
+let STEADY_SHARE = 0.15
+
+value struct StageTimes {
+	excess, middle, share: f64 // of the worst steps, milliseconds and a part of the pass
+	spikes, steady: int // a bit for each
+	spiking, lasting: int // how many steps
+	worst_spike, worst_steady: int // -1 for none
+	known: bool // enough passes for that
+}
+
+// The pass that ended, into the ring of the last ones.
+fn keep(ring: [f64], at: int, start, finish: [f64]) {
+	for i in 0..KINDS { ring[at*KINDS+i] = max(0.0, finish[i]-start[i]) }
+}
+
+// The average, the middle and the slow end of each go into the first, second and third eight numbers of `to`.
+fn summary(ring: [f64], count: int, to: [f64]) -> StageTimes {
+	var out = StageTimes { excess: 0.0, middle: 0.0, share: 0.0, spikes: 0, steady: 0, spiking: 0, lasting: 0, worst_spike: -1, worst_steady: -1, known: count>=LEAST_SAMPLES }
+	if count<=0 { return out }
+	let slow = (95*count+99)/100-1
+	let half = (50*count+99)/100-1
+	var row = array(count, 0.0)
+	for k in 0..KINDS {
+		var sum = 0.0
+		for i in 0..count {
+			row[i] = ring[i*KINDS+k]
+			sum += row[i]
+		}
+		sort(row)
+		to[k] = sum/f64(count)
+		to[KINDS+k] = row[half]
+		to[2*KINDS+k] = row[slow]
+	}
+	if !out.known { return out }
+	for k in 0..KINDS {
+		let end = to[2*KINDS+k]
+		let more = end-to[k]
+		let spike = end>=SPIKE_SLOW&&more>=SPIKE_MORE&&end>=to[k]*SPIKE_TIMES
+		if spike { out.spikes |= 1<<k }
+		if k==0 { continue }
+		if spike {
+			out.spiking += 1
+			if more>out.excess {
+				out.worst_spike = k
+				out.excess = more
+			}
+		}
+		if to[0]<=0.0 { continue }
+		let share = to[k]/to[0]
+		if to[KINDS+k]>=STEADY_MIDDLE&&share>=STEADY_SHARE {
+			out.steady |= 1<<k
+			out.lasting += 1
+			if to[KINDS+k]>out.middle {
+				out.worst_steady = k
+				out.middle = to[KINDS+k]
+				out.share = share
+			}
+		}
+	}
+	return out
+}
+
+fn _ring(count: int, value: fn(int, int) -> f64) -> [f64] {
+	var ring = array(WINDOW*KINDS, 0.0)
+	for i in 0..count {
+		for k in 0..KINDS { ring[i*KINDS+k] = value(i, k) }
+	}
+	return ring
+}
+
+test "a step that is slow at times is a spike, one that is slow always is steady" {
+	var to = array(3*KINDS, 0.0)
+	let s = summary(_ring(100, (i, k) => k==0 ? 2.0 : k==3 ? 1.0 : k==5&&i%10==0 ? 3.0 : 0.01), 100, to)
+	assert s.known&&s.worst_steady==3&&s.lasting==1&&s.steady==8
+	assert s.worst_spike==5&&s.spiking==1&&s.spikes==32
+	assert to[KINDS+5]==0.01&&to[2*KINDS+5]==3.0
+}
+
+test "a few passes tell the times and no more" {
+	var to = array(3*KINDS, 0.0)
+	let s = summary(_ring(LEAST_SAMPLES-1, (i, k) => f64(i)), LEAST_SAMPLES-1, to)
+	assert !s.known&&s.worst_spike==-1&&s.worst_steady==-1
+	assert to[0]==14.0&&to[KINDS]==14.0&&to[2*KINDS]==27.0
+	assert !summary([], 0, to).known
+}
+
+test "time does not run backwards" {
+	var ring = array(16, 9.0)
+	keep(ring, 1, array(8, 2.0), [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0])
+	assert ring[8]==0.0&&ring[10]==1.0&&ring[15]==6.0&&ring[7]==9.0
+}

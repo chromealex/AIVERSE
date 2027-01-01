@@ -27,9 +27,13 @@ inline Json editNereidFlow(const Json& root,const Json& input){
     (void)parseNereidWaterManifest(result);return result;
 }
 inline Json nereidFlowState(const Json& root){
-    auto result=nereidEntityManifest(root);if(!result.has("surfaces"))result.set("surfaces",Json::array());
-    for(size_t i=0;i<result["surfaces"].size();++i)for(const auto& e:root["entities"].items())if(e["components"]["NereidWater"].isObject()&&e["components"]["NereidWater"]["id"]==result["surfaces"][i]["id"])result.member("surfaces").at(i)=e["components"]["NereidWater"];
-    auto computed=Json::array();for(const auto& s:parseNereidWaterManifest(root).surfaces){
+    const auto waters=parseNereidWaterManifest(root).surfaces;
+    // The document as authored: the water of an entity stays in its local coordinates.
+    auto result=root["nereidWater"].isObject()?root["nereidWater"]:Json::object();
+    auto surfaces=result["surfaces"].isArray()?result["surfaces"]:Json::array();
+    for(const auto& e:root["entities"].items())if(e["components"].has("NereidWater"))surfaces.push(e["components"]["NereidWater"]);
+    result.set("surfaces",surfaces);
+    auto computed=Json::array();for(const auto& s:waters){
         const auto& g=s.mesh.grade;const Vec3 p{g.origin.x,{},g.origin.y};
         const auto body=lib::nereid::gradedWaterBody(s.body,s.mesh.useGrade?&g:nullptr,p,s.useGeometry?&s.geometry:nullptr);
         auto e=Json::object(),flow=Json::array();flow.push(Json::number(body.flow.x.toDouble()));flow.push(Json::number(body.flow.y.toDouble()));flow.push(Json::number(body.flow.z.toDouble()));e.set("id",Json::number(int64_t(s.id)));e.set("flow",flow);computed.push(e);

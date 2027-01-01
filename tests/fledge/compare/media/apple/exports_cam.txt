@@ -1,0 +1,10 @@
+
+@export fn nemi_system_fdg_apple_cameras(computer: bool, found: fn(str, str, int), mode: fn(int, int, int)) { camera_apple.list(computer, found, mode) }
+
+@export fn nemi_system_fdg_apple_camera_start(row: [long], computer: bool, id: str, width, height, fps: int, viewer: ptr) -> str {
+	return camera_apple.start(row, computer, id, width, height, fps, viewer)
+}
+
+@export fn nemi_system_fdg_apple_camera_stop(row: [long]) { camera_apple.stop(row) }
+
+@export fn nemi_system_fdg_apple_camera_picture(row: [long], sample: ptr, take: fn(ptr, ptr, int, int, int, int, int, long)) { camera_apple.picture(row, sample, take) }

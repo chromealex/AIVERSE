@@ -89,7 +89,7 @@
     "engine/view/game/DirectControls.cpp",
     "apps/client/ClientDirectControl.cpp",
     "apps/battle/UnitBattle.cpp",
-    "tools/nemibuild/SimModuleEvidence.h",
+    "tools/nemibuild/fledge/build_modules.fdg",
     "tools/citygen/add_arsenal.py",
     "tools/citygen/make_city.py",
     "docs/direct-control.md",

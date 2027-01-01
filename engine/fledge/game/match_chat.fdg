@@ -1,0 +1,65 @@
+use game/command
+use game/components
+use match_bytes
+
+const MAX_CHAT_BYTES: int = 256
+
+fn chat_command(text:str) -> command.Command {
+	let c = command.new_command()
+	c.type_ = components.CMD_CHAT
+	if valid_chat_text(text) {
+		c.param = len(text)
+		command.pack_bytes(c.args_,match_bytes.letters(text))
+	}
+	return c
+}
+
+fn chat_text(cmd: command.Command) -> str {
+	if cmd.param<=0||cmd.param>MAX_CHAT_BYTES||len(cmd.args_)!=(int(cmd.param)+7)/8 {
+		return ""
+	}
+	// The unused high bytes of the final word are ignored, as in chatText.
+	let bytes:[u8] = []
+	for i in 0..int(cmd.param) { push(bytes,int((cmd.args_[i/8]>>8*(i%8))&255)) }
+	let text = str(bytes)
+	return valid_chat_text(text) ? text : ""
+}
+
+fn valid_chat_text(text: str) -> bool {
+	if text==""||len(text)>MAX_CHAT_BYTES {
+		return false
+	}
+	var content = false
+	var i = 0
+	while i<len(text) {
+		let was = i
+		i += 1
+		let first = int(text[was])
+		if first<32||first==127 {
+			return false
+		}
+		content = content||first!=' '
+		if first<128 {
+			continue
+		}
+		if first<0xc2||first>0xf4 {
+			return false
+		}
+		let count_ = first<0xe0 ? 1 : (first<0xf0 ? 2 : 3)
+		if count_>len(text)-i {
+			return false
+		}
+		let second = int(text[i])
+		if first==0xe0&&second<0xa0||first==0xed&&second>=0xa0||first==0xf0&&second<0x90||first==0xf4&&second>=0x90 {
+			return false
+		}
+		for n in 0..count_ {
+			let was2 = i
+			i += 1
+			if (int(text[was2])&0xc0)!=0x80 {
+				return false
+			}
+		}
+	}
+	return content
+}

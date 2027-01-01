@@ -66,15 +66,7 @@ struct TreeTrunkColliderSettings {
     size_t maxPerQuery=8192;
 };
 
-inline void validateTreeTrunkColliderSettings(const TreeTrunkColliderSettings& s){
-    if(s.radiusPermille<100 || s.radiusPermille>4000 ||
-       s.minRadiusCm<1 || s.minRadiusCm>500 ||
-       s.heightPermille<50 || s.heightPermille>1500 ||
-       s.minHeightCm<0 || s.minHeightCm>10000 ||
-       s.sinkCm<0 || s.sinkCm>1000 ||
-       s.maxPerQuery<1 || s.maxPerQuery>100000)
-        throw std::invalid_argument("TerraWeave trunk collider settings");
-}
+void validateTreeTrunkColliderSettings(const TreeTrunkColliderSettings& s); // throws std::invalid_argument
 
 struct TreeTrunkCollider {
     ForestTreeIdentity tree{};
@@ -87,25 +79,10 @@ struct TreeTrunkCollider {
 
 using TreeTrunkShapes=std::map<uint32_t,TreeTrunkShape>;
 
-inline std::optional<TreeTrunkCollider> makeTreeTrunkCollider(
+// Made in engine/fledge/trunks.fdg; nothing for a tree that is too small to stop a body.
+std::optional<TreeTrunkCollider> makeTreeTrunkCollider(
         const FoliageInstance& tree,const TreeTrunkShape& shape,
-        const TreeTrunkColliderSettings& s){
-    if(tree.scalePermille==0 || tree.scalePermille>10000 ||
-       shape.radiusCm<=0 || shape.heightCm<=0)
-        return std::nullopt;
-    const int64_t height=int64_t(shape.heightCm)*tree.scalePermille/1000*s.heightPermille/1000;
-    if(height<s.minHeightCm || height<=0)return std::nullopt;
-    const int64_t radius=std::max<int64_t>(s.minRadiusCm,
-        int64_t(shape.radiusCm)*tree.scalePermille/1000*s.radiusPermille/1000);
-    TreeTrunkCollider c;
-    c.tree={tree.key,tree.speciesId};
-    c.xCm=tree.xCm; c.zCm=tree.zCm;
-    c.baseYCm=int32_t(std::clamp<int64_t>(int64_t(tree.heightCm)-s.sinkCm,
-                                          INT32_MIN/2,INT32_MAX/2));
-    c.radiusCm=int32_t(std::min<int64_t>(radius,100000));
-    c.heightCm=int32_t(std::min<int64_t>(height+s.sinkCm,1000000));
-    return c;
-}
+        const TreeTrunkColliderSettings& s);
 
 // Trunks of all presented (not removed / not hidden) resident trees whose
 // root lies in `region`, sorted by stable identity. Species without a

@@ -10,6 +10,8 @@ Capability area C2 in `docs/capability-status.json`. Tests: `tests/libraries/pol
 
 Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.
 
+Rules in Fledge: `engine/fledge/pipes.fdg`; the header is its C++ side.
+
 ## Use
 
 1. Fluid: `FluidNetwork` (nodes, pipes); each tick `stepFluid(network, state, tick)`; valves in `state.valves`; report has flow per pipe, delivered/shortfall per sink, spill.

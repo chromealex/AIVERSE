@@ -1,0 +1,304 @@
+// CommunityReports.h and the Intelligence channel in Community.h.
+// rumours owns intake, eviction, decay and assessment. The three workers
+// retain watermarks even after the corresponding evidence has expired.
+// GPU-TWIN and SIMD exempt for bounded ordered receipts and archive IO.
+use archive as ar
+use ecs
+use ecs_world as world
+use game/ai_policy_parts as policy
+use game/gather_module as gather
+use game/gather_society as social
+use game/persistent_ecs as kept
+use game/pools
+use mind_turns as turns
+use rumours
+use society
+
+const CREDITS = 65
+
+struct Intel {
+	small: [u16]
+	mid: [u32]
+	big: [u64]
+	reports: [rumours.MindReport]
+	status: int
+	result: [int]
+	work: long
+	claim, observed, evidence: u64
+	tick: long
+	topic: int
+	sampled: bool
+}
+struct Cursor { roots: [u64] }
+struct Runtime {
+	l: gather.Lab
+	s: social.Runtime
+	worker: fn(pools.Entity)->bool
+	intel: world.Pool[Intel]
+	cursors: world.Pool[Cursor]
+}
+
+fn _intel() -> Intel = Intel {
+	small:[32,25,1000], mid:[0,0,60,0,0,0,0,0,0], big:[0,0,0,0], reports:[],
+	status:0, result:[0,0,1000,0], work:0, claim:0, observed:0, evidence:0, tick:0, topic:0, sampled:false
+}
+fn _cursor() -> Cursor = Cursor { roots:[0,0,0] }
+
+fn valid(x: Intel) -> bool {
+	if !rumours.sound(x.small,x.mid,x.big,x.reports,len(x.reports)) { return false }
+	let a = x.result
+	if x.status>4||a[0]+a[1]+a[2]!=1000||a[3]>rumours.REPORTS||x.work>CREDITS||x.evidence>x.big[2]||x.topic>=64 { return false }
+	if x.sampled { return x.claim!=0&&x.status!=0 }
+	return x.claim==0&&x.observed==0&&x.evidence==0&&x.tick==0&&x.topic==0&&x.status==0&&x.work==0&&a[3]==0&&a[0]==0&&a[1]==0
+}
+
+// BehaviorIntelligenceEcs.h v1. The packed parameter arrays in rumours
+// have unused words which never appear in a native component.
+fn intel_part(a: ar.Archive, old: Intel) -> Intel {
+	let x = a.writing ? old : _intel()
+	for i in 0..3 { x.small[i] = ar.wide(a,x.small[i],2) }
+	x.mid[2] = ar.wide(a,x.mid[2],4)
+	x.big[2] = ar.unsigned(a,x.big[2])
+	x.big[3] = ar.unsigned(a,x.big[3])
+	x.mid[8] = ar.wide(a,x.mid[8],4)
+	let n = ar.count(a,len(x.reports),46)
+	if !a.ok||n>rumours.REPORTS||n>x.small[0] {
+		a.ok = false
+		return x
+	}
+	let empty = rumours.MindReport { receipt:0,claim:0,root:0,source:0,seen:0,heard:0,confidence:0,credibility:0,topic:0,against:0 }
+	for i in 0..n {
+		let row = a.writing ? x.reports[i] : empty
+		let receipt = ar.unsigned(a,row.receipt)
+		let claim = ar.unsigned(a,row.claim)
+		let root = ar.unsigned(a,row.root)
+		let source = ar.unsigned(a,row.source)
+		let seen = ar.wide(a,row.seen,4)
+		let heard = ar.wide(a,row.heard,4)
+		let confidence = ar.wide(a,row.confidence,2)
+		let credibility = ar.wide(a,row.credibility,2)
+		let topic = ar.wide(a,row.topic,1)
+		let against = ar.wide(a,row.against,1)
+		if !a.writing { push(x.reports, rumours.MindReport { receipt,claim,root,source,seen,heard,confidence,credibility,topic,against }) }
+	}
+	x.status = int(ar.wide(a,x.status,1))
+	for i in 0..4 { x.result[i] = int(ar.wide(a,x.result[i],2)) }
+	x.work = ar.wide(a,x.work,4)
+	x.claim = ar.unsigned(a,x.claim)
+	x.observed = ar.unsigned(a,x.observed)
+	x.evidence = ar.unsigned(a,x.evidence)
+	x.tick = ar.wide(a,x.tick,4)
+	x.topic = int(ar.wide(a,x.topic,1))
+	x.sampled = ar.flag(a,x.sampled)
+	if !valid(x) { a.ok = false }
+	return x
+}
+
+fn cursor_part(a: ar.Archive, old: Cursor) -> Cursor {
+	let x = a.writing ? old : _cursor()
+	for i in 0..3 {
+		let root = ar.unsigned(a,x.roots[i])
+		if root!=0&&(root<256||root%256!=u64(i)||root/256>4294967296) { a.ok = false }
+		x.roots[i] = root
+	}
+	return x
+}
+
+fn _origin(r: Runtime, e: rumours.MindReport) -> int {
+	if e.claim<1||e.claim>16||u64(e.topic)!=e.claim-1||e.against!=0 { return -1 }
+	for i in 0..3 {
+		if pools.packed(r.l.agents[i].actor)==e.source&&e.root==(u64(e.seen)+1)*256+u64(i) { return i }
+	}
+	return -1
+}
+
+fn _fault(r: Runtime) -> str {
+	for i in 0..3 {
+		let actor = pools.in_world(r.l.agents[i].actor)
+		if !world.alive(r.l.m.g.world.entities,actor) { continue }
+		let a = world.row(r.cursors,actor)
+		let b = world.row(r.intel,actor)
+		if a<0||b<0||!valid(r.intel.data[b])||r.cursors.data[a].roots[i]!=0 { return "Community report cursor missing or invalid" }
+		for e in r.intel.data[b].reports {
+			let origin = _origin(r,e)
+			if origin<0||origin!=i&&e.root>r.cursors.data[a].roots[origin] { return "Community report provenance invalid" }
+		}
+	}
+	return ""
+}
+
+fn install(l: gather.Lab, s: social.Runtime, worker: fn(pools.Entity)->bool) -> Runtime! {
+	if len(l.agents)!=3 { fail("Community demo requires three workers") }
+	let caps = l.planner.turns.budget.settings
+	if len(caps)<=2+turns.INTELLIGENCE||caps[2+turns.INTELLIGENCE]<CREDITS { fail("gatherLab.community: Intelligence cap >= 65 required") }
+	let g = l.m.g
+	let r = Runtime { l,s,worker,intel:world.member(g.world),cursors:world.member(g.world) }
+	policy.save_pool(g,l.m.parts,"ai.intelligence.evidence",r.intel,_intel(),intel_part)
+	policy.save_pool(g,l.m.parts,"demo.ai.community.report-cursor",r.cursors,_cursor(),cursor_part)
+	kept.validator(l.m.parts,"demo.ai.community.reports",()=>_fault(r))
+	for agent in l.agents {
+		let e = pools.in_world(agent.actor)
+		world.put(r.intel,e,_intel())
+		world.put(r.cursors,e,_cursor())
+	}
+	return r
+}
+
+fn _record(r: Runtime, actor: ecs.Entity, e: rumours.MindReport) -> bool {
+	let i = world.row(r.intel,actor)
+	if i<0||!valid(r.intel.data[i]) { return false }
+	world.changes(r.intel,i)
+	let x = r.intel.data[i]
+	let n = len(x.reports)
+	push(x.reports,e)
+	let result = rumours.hear(x.small,x.mid,x.big,x.reports,n,x.big[2],e,r.l.m.g.tick)
+	if result<=n||result>=rumours.KNOWN { pop(x.reports) }
+	return result!=rumours.INVALID
+}
+
+fn deposit(r: Runtime, actor: pools.Entity, key: long, receipt: u64) -> bool {
+	let now = r.l.m.g.tick
+	let worker = r.worker
+	if key<1||key>16||!worker(actor) { return false }
+	let e = rumours.MindReport {
+		receipt,claim:u64(key),root:receipt,source:pools.packed(actor),seen:now,heard:now,confidence:1000,credibility:1000,topic:key-1,against:0
+	}
+	return _origin(r,e)>=0&&_record(r,pools.in_world(actor),e)
+}
+
+fn _fresh(p: society.SocietyPerson, now: long) -> bool = p.on&&p.credibility<=1000&&p.acceptance<=1000000&&long(p.tick)==now
+
+struct Snapshot {
+	actor: ecs.Entity
+	eligible: bool
+	shares, takes: u64
+	credibility, acceptance: int
+	reports: [rumours.MindReport]
+}
+fn _snapshot(r: Runtime, agent: gather.Agent) -> Snapshot {
+	let actor = pools.in_world(agent.actor)
+	let p = world.row(r.s.people,actor)
+	let s = world.row(r.s.scopes,actor)
+	let i = world.row(r.intel,actor)
+	let worker = r.worker
+	if p>=0&&s>=0&&i>=0&&worker(agent.actor)&&_fresh(r.s.people.data[p],r.l.m.g.tick)&&valid(r.intel.data[i]) {
+		let person = r.s.people.data[p]
+		let scope = r.s.scopes.data[s]
+		return Snapshot {
+			actor,eligible:true,shares:person.knowledge&scope.shares,takes:person.knowledge&scope.takes,
+			credibility:int(person.credibility),acceptance:int(person.acceptance),reports:copy(r.intel.data[i].reports)
+		}
+	}
+	return Snapshot { actor,eligible:false,shares:0,takes:0,credibility:0,acceptance:0,reports:[] }
+}
+
+struct Candidate { report: rumours.MindReport, sender, origin: int }
+
+fn relay(r: Runtime) -> bool {
+	if len(r.s.contacts.data)>32768 { return false }
+	let now = r.l.m.g.tick
+	let people = map(r.l.agents, a=>_snapshot(r,a))
+	let worker = r.worker
+	for j in 0..3 {
+		let to = people[j]
+		if !to.eligible { continue }
+		let k = world.row(r.cursors,to.actor)
+		if k<0 { return false }
+		let roots = copy(r.cursors.data[k].roots)
+		let candidates: [Candidate] = []
+		for i in 0..3 {
+			let source = people[i]
+			if i==j||!source.eligible { continue }
+			let trust = social.trust(r.s,source.actor,to.actor)
+			if trust<=0||trust*source.credibility<to.acceptance { continue }
+			let allowed = source.shares&to.takes
+			for e in source.reports {
+				if e.heard>now||allowed>>e.topic&1==0 { continue }
+				let origin = _origin(r,e)
+				if origin<0||origin==j||e.root<=roots[origin] { continue }
+				let credibility = min(int(e.credibility),source.credibility)*trust/1000
+				if credibility==0 { continue }
+				let report = rumours.MindReport {
+					receipt:e.receipt,claim:e.claim,root:e.root,source:e.source,seen:e.seen,heard:now,
+					confidence:e.confidence,credibility,topic:e.topic,against:e.against
+				}
+				push(candidates,Candidate { report,sender:i,origin })
+			}
+		}
+		if len(candidates)>2*rumours.REPORTS { return false }
+		// 41 bits of root, ten of inverse credibility, two of sender index.
+		sort_by(candidates,c=>long(c.report.root)*4096+(1000-int(c.report.credibility))*4+c.sender)
+		var receipt = (u64(now)+1)*256+16
+		for c in candidates {
+			let e = c.report
+			if e.root<=roots[c.origin] { continue }
+			if !worker(r.l.agents[j].actor)||!worker(r.l.agents[c.sender].actor) { return false }
+			let report = rumours.MindReport {
+				receipt,claim:e.claim,root:e.root,source:e.source,seen:e.seen,heard:now,
+				confidence:e.confidence,credibility:e.credibility,topic:e.topic,against:e.against
+			}
+			if !_record(r,to.actor,report) { return false }
+			receipt += 1
+			roots[c.origin] = e.root
+		}
+		world.changes(r.cursors,k)
+		r.cursors.data[k].roots = roots
+	}
+	return true
+}
+
+// Observe the most recent known claim, consuming a grant even if the
+// receiver's disclosure scope subsequently denies authorization.
+fn assess(r: Runtime) {
+	let worker = r.worker
+	let now = r.l.m.g.tick
+	let t = r.l.planner.turns
+	for agent in r.l.agents {
+		let actor = pools.in_world(agent.actor)
+		let i = world.row(r.intel,actor)
+		let p = world.row(r.s.people,actor)
+		let k = turns.seen_now(t,actor,now)
+		if k<0||p<0||i<0||!worker(agent.actor)||!valid(r.intel.data[i]) { continue }
+		let person = r.s.people.data[p]
+		if !_fresh(person,now) { continue }
+		let x = r.intel.data[i]
+		var latest = -1
+		for j in 0..len(x.reports) {
+			let e = x.reports[j]
+			if person.knowledge>>e.topic&1!=0&&(latest<0||x.reports[latest].receipt<e.receipt) { latest = j }
+		}
+		if latest<0||!turns.use_turn(t,actor,now,turns.INTELLIGENCE,CREDITS) { continue }
+		let e = x.reports[latest]
+		let s = world.row(r.s.scopes,actor)
+		if s<0||r.s.scopes.data[s].takes>>e.topic&1==0||!worker(agent.actor) { continue }
+		let out = array(4,0)
+		let status = rumours.believe(x.small,x.mid,x.big,x.reports,e.claim,e.topic,person.knowledge,now,600,out)
+		if status==0 { continue }
+		world.changes(r.intel,i)
+		x.result = out
+		x.status = status
+		x.work = len(x.reports)+1
+		x.claim = e.claim
+		x.topic = e.topic
+		x.observed = t.thinkers.data[k].revision
+		x.evidence = x.big[2]
+		x.tick = now
+		x.sampled = true
+	}
+}
+
+fn utility(r: Runtime, actor: pools.Entity, key: long) -> int {
+	let now = r.l.m.g.tick
+	if now==0||key<1||key>16 { return 0 }
+	let e = pools.in_world(actor)
+	let i = world.row(r.intel,e)
+	let p = world.row(r.s.people,e)
+	let s = world.row(r.s.scopes,e)
+	if p<0||s<0||i<0||!valid(r.intel.data[i]) { return 0 }
+	let person = r.s.people.data[p]
+	if !_fresh(person,now-1) { return 0 }
+	let x = r.intel.data[i]
+	let out = array(4,0)
+	let status = rumours.believe(x.small,x.mid,x.big,x.reports,u64(key),int(key-1),person.knowledge&r.s.scopes.data[s].takes,now,600,out)
+	return status==2 ? (out[0]-600)*20/400 : 0
+}

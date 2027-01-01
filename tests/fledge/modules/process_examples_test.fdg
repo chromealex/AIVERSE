@@ -1,0 +1,35 @@
+use fs
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use process
+
+fn _examples() -> run.Run! {
+	let path = (process.env("CPATH")??"../..")+"/examples/native/world_processes/authoring-examples.json"
+	let authored = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+	let objects = data.member(authored,"entities")
+	assert len(objects.items)==29
+	for i in 0..len(objects.items) {
+		let entity = objects.items[i]
+		data.put(entity,"type",data.text_of("hall"))
+		data.put(entity,"owner",data.number_of(1+i%2))
+		data.put(entity,"pos",data.parse("["+str(3+i%6*4)+","+str(3+i/6*4)+"]")?)
+	}
+	let rows = join(array(28,"\"............................\""),",")
+	let p = setup.begin(setup.Wish {
+		rules:"{\"nativeModules\":[{\"id\":\"world_processes\",\"config\":{\"aetherStratification\":true,\"morphGravity\":true}}],\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[28,28],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":"+data.write(objects)+"}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	assert len(p.placed)==29
+	return p.run
+}
+
+test "world processes authoring examples resume with both spatial flags" {
+	let r = _examples()?
+	assert len(r.project_parts.all)==31
+	for i in 0..8 { assert run.step(r) }
+	let peer = _examples()?
+	assert run.read(peer,run.write(r))==""
+	for i in 0..8 { assert run.step(r)&&run.step(peer)&&run.checksum(peer)==run.checksum(r) }
+}

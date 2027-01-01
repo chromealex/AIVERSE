@@ -1,0 +1,14 @@
+// Points and directions in space, of numbers of either kind (real.fdg).
+
+use real
+
+struct Three[T] {
+	x, y, z: T
+}
+
+fn plus[T: real.Real](a, b: Three[T]) -> Three[T] = Three { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn gap[T: real.Real](a, b: Three[T]) -> Three[T] = Three { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn scaled[T: real.Real](a: Three[T], s: T) -> Three[T] = Three { x: a.x*s, y: a.y*s, z: a.z*s }
+fn over[T: real.Real](a: Three[T], s: T) -> Three[T] = Three { x: a.x/s, y: a.y/s, z: a.z/s }
+fn dot[T: real.Real](a, b: Three[T]) -> T = a.x*b.x+a.y*b.y+a.z*b.z
+fn cross[T: real.Real](a, b: Three[T]) -> Three[T] = Three { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }

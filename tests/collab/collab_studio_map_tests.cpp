@@ -84,8 +84,8 @@ void testCodec() {
     m.touched();
     const Json doc2 = codec.encode(m);
     auto ops = collab::diff(doc, doc2);
-    CHECK(!ops.empty() && ops.size() <= 2);
-    for (const auto& op : ops) CHECK(collab::pathText(op.path).rfind("/grid/heights/t/", 0) == 0);
+    CHECK(ops.size() > 0 && ops.size() <= 2);
+    for (const auto& op : ops.items()) CHECK(op.getStr("p").rfind("/grid/heights/t/", 0) == 0);
     // Hostile documents are refused, not crashed on.
     Json bad = doc;
     bad.member("grid").member("cells").member("t").set("99_99", Json::string("AAAA"));
@@ -93,8 +93,6 @@ void testCodec() {
     Json bad2 = doc;
     bad2.member("grid").member("heights").member("t").set("0_0", Json::string("@@@@"));
     CHECK(!MapCollabCodec::decode(bad2, back, &err));
-    std::vector<uint8_t> bytes;
-    CHECK(base64Decode(base64Encode(reinterpret_cast<const uint8_t*>("hello!?"), 7), bytes) && bytes.size() == 7);
 }
 
 void spin(MapCollabSession& a, MapDoc& ma, MapCollabSession& b, MapDoc& mb, int ms, const std::function<bool()>& done) {

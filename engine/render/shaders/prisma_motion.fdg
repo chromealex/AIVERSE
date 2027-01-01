@@ -1,0 +1,295 @@
+// What moves in a frame of PRISMA: velocity of the picture, the blur of an open shutter, and the history that smooths jittered frames.
+// shaders.py: program motion_vectors = screen_vertex motion_vectors
+// shaders.py: program motion_blur = screen_vertex motion_blur
+// shaders.py: program temporal = screen_vertex temporal
+
+use post
+
+struct Motion {
+	px: vec4
+	p0: vec4
+	sun: vec4
+	inv0: vec4
+	inv1: vec4
+	inv2: vec4
+	inv3: vec4
+	prev0: vec4
+	prev1: vec4
+	prev2: vec4
+	prev3: vec4
+}
+
+struct Shutter {
+	px: vec4
+	p0: vec4
+	sun: vec4
+	depth_info: vec4
+	tap_info: vec4
+}
+
+struct Temporal {
+	px: vec4
+	p0: vec4
+	sun: vec4
+	inv0: vec4
+	inv1: vec4
+	inv2: vec4
+	inv3: vec4
+	prev0: vec4
+	prev1: vec4
+	prev2: vec4
+	prev3: vec4
+	jitter: vec4
+	input_px: vec4
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+@fragment
+fn motion_vectors(
+	corner: post.Corner,
+	@slot(0) u: Motion,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depths: texture2d,
+	@slot(1) depths_sampler: sampler,
+	@slot(2) objects: texture2d,
+	@slot(2) objects_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let depth = sample_level(depths, depths_sampler, uv, 0.0).r
+	var velocity = vec2(0.0)
+	if depth<0.999999 {
+		let clip = vec4(s*2.0-vec2(1.0), select(depth*2.0-1.0, depth, u.p0.x>0.5), 1.0)
+		var world = u.inv0*clip.x+u.inv1*clip.y+u.inv2*clip.z+u.inv3*clip.w
+		world /= max(abs(world.w), 0.000001)*select(1.0, -1.0, world.w<0.0)
+		let previous = u.prev0*world.x+u.prev1*world.y+u.prev2*world.z+u.prev3*world.w
+		if previous.w>0.00001 {
+			let prev_uv = previous.xy/previous.w*0.5+0.5
+			velocity = clamp(s-prev_uv, vec2(-1.0), vec2(1.0))
+		}
+	}
+	if u.p0.y>0.5 {
+		let object_motion = sample_level(objects, objects_sampler, uv, 0.0)
+		if object_motion.b>0.5 { velocity = object_motion.rg }
+	}
+	return vec4(velocity, 0.0, 1.0)
+}
+
+fn metric(d: float, info: vec4) -> float {
+	if info.w<0.5 { return d }
+	let near_plane = info.x
+	let far_plane = info.y
+	if info.z>0.5 { return mix(near_plane, far_plane, d) }
+	let denominator = max(far_plane-d*(far_plane-near_plane), 0.0001)
+	return near_plane*far_plane/denominator
+}
+@fragment
+fn motion_blur(
+	corner: post.Corner,
+	@slot(0) u: Shutter,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) motion: texture2d,
+	@slot(1) motion_sampler: sampler,
+	@slot(2) depths: texture2d,
+	@slot(2) depths_sampler: sampler,
+	@slot(3) cover: texture2d,
+	@slot(3) cover_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let center_color = sample_level(picture, picture_sampler, uv, 0.0)
+	let center_depth = metric(sample_level(depths, depths_sampler, uv, 0.0).r, u.depth_info)
+	let center_reactive = select(0.0, clamp(sample_level(cover, cover_sampler, uv, 0.0).r, 0.0, 1.0), u.tap_info.x>0.001)
+	let depth_limit = select(max(u.sun.x, 0.0005), max(u.sun.w, 0.01), u.depth_info.w>0.5)
+	var velocity = sample_level(motion, motion_sampler, uv, 0.0).rg
+	// Depth-matched velocity dilation: preserve foreground motion along
+	// silhouettes without importing unrelated background velocity.
+	if u.sun.z>0.001 {
+		let delta = u.px.xy*u.sun.z
+		for i in 0..4 {
+			let axis = select(select(select(vec2(0.0, -delta.y), vec2(0.0, delta.y), i==2), vec2(-delta.x, 0.0), i==1), vec2(delta.x, 0.0), i==0)
+			let neighbor = post.turned(clamp(s+axis, vec2(0.0), vec2(1.0)), u.px.z)
+			let depth_difference = abs(metric(sample_level(depths, depths_sampler, neighbor, 0.0).r, u.depth_info)-center_depth)
+			let candidate = sample_level(motion, motion_sampler, neighbor, 0.0).rg
+			if depth_difference<depth_limit*0.25&&dot(candidate, candidate)>dot(velocity, velocity) { velocity = candidate }
+		}
+	}
+	velocity *= u.p0.x
+	let pixels = velocity/max(u.px.xy, vec2(0.000001))
+	let distance_px = length(pixels)
+	let scale = min(1.0, u.p0.y/max(distance_px, 0.0001))
+	velocity *= scale
+	let n = int(clamp(floor(u.p0.z+0.5), 2.0, 16.0))
+	// Scene depth is supplied as TEX2. Reject far-away samples where a
+	// near silhouette would otherwise smear their color over foreground.
+	// Optional linear-depth mode compares metric view distance instead of
+	// nonlinear hardware depth. The default legacy threshold is unchanged.
+	var accum = vec3(0.0)
+	var weight = float(0.0)
+	for i in 0..16 {
+		if i>=n { break }
+		let t = float(i)/float(n-1)-0.5
+		let q = clamp(s+velocity*t, vec2(0.0), vec2(1.0))
+		let sample_uv = post.turned(q, u.px.z)
+		let sample_depth = sample_level(depths, depths_sampler, sample_uv, 0.0).r
+		let depth_delta = abs(metric(sample_depth, u.depth_info)-center_depth)
+		let threshold = depth_limit
+		var keep = 1.0-smoothstep(threshold*0.125, threshold, depth_delta)
+		// Do not drag translucent/particle colors onto opaque neighbors
+		// (or vice versa) when their current-frame coverage differs.
+		// The mask is read only when its declared input was accepted.
+		if u.tap_info.x>0.001 {
+			let tap_reactive = clamp(sample_level(cover, cover_sampler, sample_uv, 0.0).r, 0.0, 1.0)
+			let mismatch = abs(tap_reactive-center_reactive)
+			keep *= 1.0-clamp(u.tap_info.x, 0.0, 1.0)*smoothstep(0.1, 0.8, mismatch)
+		}
+		accum += sample_level(picture, picture_sampler, sample_uv, 0.0).rgb*keep
+		weight += keep
+	}
+	let sharp = center_color.rgb
+	let blurred = select(sharp, accum/weight, weight>0.0001)
+	// tex3 is the reactive coverage mask: R=0 unchanged, R=1 fully
+	// suppresses blur for the pixel when the configured strength is 1.
+	// This mask is current-frame only and never participates in history.
+	let reactive = clamp(sample_level(cover, cover_sampler, uv, 0.0).r, 0.0, 1.0)
+	let strength = u.p0.w*(1.0-reactive*clamp(u.sun.y, 0.0, 1.0))
+	// Keep the incoming scene alpha intact; only HDR radiance is blurred.
+	// The canonical temporal resolve will separately write hardware depth
+	// to its own history alpha, so this does not change that contract.
+	return vec4(mix(sharp, blurred, strength), center_color.a)
+}
+
+fn compressed(light: vec3) -> vec3 {
+	let c = max(light, vec3(0.0))
+	return c/(1.0+post.luma(c))
+}
+fn expanded(c: vec3) -> vec3 {
+	return c/max(1.0-post.luma(c), 0.0001)
+}
+@fragment
+fn temporal(
+	corner: post.Corner,
+	@slot(0) u: Temporal,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) before: texture2d,
+	@slot(1) before_sampler: sampler,
+	@slot(2) motion: texture2d,
+	@slot(2) motion_sampler: sampler,
+	@slot(3) depths: texture2d,
+	@slot(3) depths_sampler: sampler,
+	@slot(4) cover: texture2d,
+	@slot(4) cover_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let sample_s = clamp(s+u.jitter.xy, u.px.xy*0.5, vec2(1.0)-u.px.xy*0.5)
+	let uv = post.turned(sample_s, u.px.z)
+	let jittered_frame = abs(u.jitter.x)+abs(u.jitter.y)+abs(u.jitter.z)+abs(u.jitter.w)>0.0
+	var current = compressed(sample_level(picture, picture_sampler, uv, 0.0).rgb)
+	let depth = sample_level(depths, depths_sampler, uv, 0.0).r
+	var lo = current
+	var hi = current
+	var neighborhood_sum = vec3(0.0)
+	var mean_luma = float(0.0)
+	var mean_luma_sq = float(0.0)
+	var near_depth = depth
+	var far_depth = depth
+	for y in -1..2 {
+		for x in -1..2 {
+			// Neighborhood classification is at NATIVE scene texel scale;
+			// history taps below are at OUTPUT pixel scale.
+			let q = post.turned(clamp(sample_s+vec2(float(x)*u.input_px.x, float(y)*u.input_px.y), u.input_px.xy*0.5, vec2(1.0)-u.input_px.xy*0.5), u.px.z)
+			let c = compressed(sample_level(picture, picture_sampler, q, 0.0).rgb)
+			lo = min(lo, c)
+			hi = max(hi, c)
+			neighborhood_sum += c
+			let luma = dot(c, vec3(0.2126, 0.7152, 0.0722))
+			mean_luma += luma
+			mean_luma_sq += luma*luma
+			let d = sample_level(depths, depths_sampler, q, 0.0).r
+			near_depth = min(near_depth, d)
+			far_depth = max(far_depth, d)
+		}
+	}
+	mean_luma *= 1.0/9.0
+	mean_luma_sq *= 1.0/9.0
+	let local_sigma = sqrt(max(mean_luma_sq-mean_luma*mean_luma, 0.0))
+	// Mild bounded spatial reconstruction of a bilinearly upsampled scene.
+	// Work in compressed HDR to avoid hot highlight ringing; the temporal
+	// history provides subpixel detail over successive jitter phases.
+	let neighborhood_mean = neighborhood_sum*(1.0/9.0)
+	current = clamp(current+(current-neighborhood_mean)*u.input_px.z, lo, hi)
+	var resolved = current
+	if u.p0.y>0.5&&depth<0.99999 {
+		let velocity = sample_level(motion, motion_sampler, uv, 0.0).rg
+		// Motion vectors are defined in jittered input projection space;
+		// subtract the previous frame jitter to address stable history UVs.
+		let previous_uv = sample_s-velocity-u.jitter.zw
+		if previous_uv.x>u.px.x*0.5&&previous_uv.y>u.px.y*0.5&&previous_uv.x<1.0-u.px.x*0.5&&previous_uv.y<1.0-u.px.y*0.5 {
+			let clip = vec4(sample_s*2.0-vec2(1.0), select(depth*2.0-1.0, depth, u.p0.x>0.5), 1.0)
+			var world = u.inv0*clip.x+u.inv1*clip.y+u.inv2*clip.z+u.inv3*clip.w
+			world = world/max(abs(world.w), 0.000001)*select(1.0, -1.0, world.w<0.0)
+			let prev = u.prev0*world.x+u.prev1*world.y+u.prev2*world.z+u.prev3*world.w
+			if prev.w>0.00001 {
+				let expected = select(prev.z/prev.w*0.5+0.5, prev.z/prev.w, u.p0.x>0.5)
+				let pixel = previous_uv/u.px.xy-vec2(0.5)
+				let base = floor(pixel)
+				let fraction = fract(pixel)
+				var old_sum = vec3(0.0)
+				var weight_sum = float(0.0)
+				// Nearest samples: validate EACH historical depth before
+				// bilinear reconstruction, never interpolate depth across edges.
+				for y in 0..2 {
+					for x in 0..2 {
+						let q = (base+vec2(float(x), float(y))+vec2(0.5))*u.px.xy
+						if min(q.x, q.y)<0.0||max(q.x, q.y)>1.0 { continue }
+						let previous = sample_level(before, before_sampler, post.turned(q, u.px.z), 0.0)
+						let err = abs(previous.a-expected)
+						var keep = 1.0-smoothstep(u.sun.x*0.5, u.sun.x, err)
+						// Jittered frames: a sub-pixel edge (LED strip, leaf, horizon) changes the
+						// receiver between phases. A history depth inside the current 3x3 depth range
+						// is the same surface set; the colour clamp below still rejects ghosts.
+						if jittered_frame&&u.input_px.w<0.5&&previous.a>=near_depth-u.sun.x*0.5&&previous.a<=far_depth+u.sun.x*0.5 {
+							keep = 1.0
+						}
+						if u.input_px.w>0.5&&(previous.a>=0.99999||expected<0.0||expected>=0.99999) { keep = 0.0 }
+						let wx = select(fraction.x, 1.0-fraction.x, x==0)
+						let wy = select(fraction.y, 1.0-fraction.y, y==0)
+						let w = keep*wx*wy
+						old_sum += compressed(previous.rgb)*w
+						weight_sum += w
+					}
+				}
+				if weight_sum>0.01 {
+					let old = clamp(old_sum/weight_sum, lo, hi)
+					let current_luma = dot(current, vec3(0.2126, 0.7152, 0.0722))
+					let old_luma = dot(old, vec3(0.2126, 0.7152, 0.0722))
+					let relative_delta = abs(old_luma-current_luma)/max(local_sigma, 0.015)
+					// Jittered frames legitimately differ from the history by up to the local
+					// contrast; the min/max clamp already rejects ghosts, so only large outliers
+					// lower the confidence (otherwise sub-pixel texture detail kept the noisy
+					// current frame and shimmered).
+					let color_confidence = 1.0-u.sun.w*select(smoothstep(0.75, 3.0, relative_delta), smoothstep(2.0, 5.0, relative_delta), jittered_frame)
+					// Filter out jitter-only movement when damping history.
+					let physical_velocity = velocity-(u.jitter.xy-u.jitter.zw)
+					let motion_pixels = length(physical_velocity/max(u.px.xy, vec2(0.000001)))
+					// Depth edges distrust history only under real motion when jittered: a still
+					// camera needs the history exactly at edges to average the jitter phases
+					// (otherwise edges, thin bright lines and the horizon follow the jitter).
+					let depth_edge = far_depth-near_depth
+					let edge_confidence = 1.0-u.sun.w*0.8*smoothstep(u.sun.x*0.5, u.sun.x*4.0, depth_edge)*select(1.0, clamp(motion_pixels-0.25, 0.0, 1.0), jittered_frame)
+					let reactive = select(0.0, clamp(sample_level(cover, cover_sampler, uv, 0.0).r, 0.0, 1.0), u.sun.z>0.5)
+					var history_weight = u.p0.z/(1.0+u.sun.y*motion_pixels)
+					history_weight *= 1.0-reactive*u.p0.w
+					history_weight *= clamp(weight_sum, 0.0, 1.0)*color_confidence*edge_confidence
+					resolved = mix(current, old, clamp(history_weight, 0.0, 0.98))
+				}
+			}
+		}
+	}
+	return vec4(expanded(resolved), depth)
+}

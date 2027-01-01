@@ -1,0 +1,362 @@
+// BuildingAgentNavigation.h. House rules choose actions. Only the host's
+// motor can move an actor and only its command queue can open a door.
+// CPU-ONLY, SIMD exempt: ordered calls into the authoritative game owner.
+use game/command
+use game/num
+use game/pairs
+use game/pools as ecs
+use game/vec
+use house_rider as ride
+use house_walker as walk
+
+struct Route {
+	scene:u64
+	room,goal,entrance,next_room:str
+	phase:int
+	path:[vec.V3]
+	waypoint,sequence,next_request:long
+	revision:u64
+	feature,from_floor,to_floor:long
+	approach,board,exit:vec.V3
+	error:str
+}
+
+fn blank() -> Route = Route {
+	scene:0,room:"",goal:"",entrance:"",next_room:"",phase:walk.IDLE,path:[],
+	waypoint:0,sequence:0,next_request:0,revision:0,feature:0,from_floor:0,to_floor:0,
+	approach:vec.new_v3(),board:vec.new_v3(),exit:vec.new_v3(),error:""
+}
+
+value struct Bounds { low,high:vec.V3 }
+struct Trip {
+	scene:u64
+	from_floor,to_floor:long
+	landing,cabin,outside,goal:vec.V3
+	phase:int
+	path:[vec.V3]
+	waypoint:long
+	revision,epoch:u64
+	crossing_from:Bounds
+	target_:vec.V3
+	crossing:bool
+	error:str
+}
+fn trip() -> Trip = Trip {
+	scene:0,from_floor:0,to_floor:0,landing:vec.new_v3(),cabin:vec.new_v3(),outside:vec.new_v3(),goal:vec.new_v3(),
+	phase:ride.GOES,path:[],waypoint:0,revision:0,epoch:0,crossing_from:Bounds {low:vec.new_v3(),high:vec.new_v3()},
+	target_:vec.new_v3(),crossing:false,error:""
+}
+
+struct Path { points:[vec.V3], revision:u64 }
+// The serial motor owns scalar scratch only. These arrays never retain an
+// entity, path, command or reference to the world across a restore.
+struct Motor {
+	here,there:[num.Num]
+	aside,up,near:num.Num
+	crossing:Crossing
+	frame:Frame
+	position:fn(ecs.Entity)->vec.V3?
+	move:fn(ecs.Entity,vec.V3,int)->int
+	stop:fn(ecs.Entity)
+}
+fn _crossing() -> Crossing = Crossing {
+	row:array(7,long(0)),body:Bounds {low:vec.new_v3(),high:vec.new_v3()},from:vec.new_v3(),sill:vec.new_v3(),busy:false
+}
+fn motor(position:fn(ecs.Entity)->vec.V3?,move:fn(ecs.Entity,vec.V3,int)->int,stop:fn(ecs.Entity)) -> Motor =
+	Motor {
+		here:array(3,num.zero()),there:array(3,num.zero()),
+		aside:num.ratio(1,5),up:num.ratio(3,10),near:num.ratio(5,1000),
+		crossing:_crossing(),frame:_frame(),position,move,stop
+	}
+
+struct World {
+	ready:fn()->bool
+	active:fn(u64)->bool
+	revision:fn(u64)->u64
+	path:fn(u64,vec.V3,vec.V3,Path)->bool
+}
+
+struct Entrance { outside,inside:vec.V3, room:str }
+struct Access { feature,from_floor,to_floor:long, approach,board,exit:vec.V3 }
+struct Leg {
+	connection,from_room,to_room:str
+	action:int
+	from,to:vec.V3?
+	corridor:[vec.V3]
+	anchored:bool
+}
+struct Plan { first:Leg?, revision:u64, error:str }
+struct House {
+	world:World
+	entrance:fn(u64,str)->Entrance?
+	traverse:fn(u64,str)->bool
+	open:fn(u64,str,ecs.Entity,int)->command.Command?
+	lift_order:fn(u64,long,long,ecs.Entity,int,int)->command.Command?
+	deliver:fn(command.Command)
+	passenger:fn(ecs.Entity,u64,long)->bool
+	boardable:fn(u64,long,long)->bool
+	plan:fn(u64,str,str)->Plan
+	lift:fn(u64,Leg)->Access?
+}
+
+// One frame per call. The planned leg and unsent command never enter a save.
+struct Frame { row:[long], order:command.Command?, leg:Leg?, busy:bool }
+fn _frame() -> Frame = Frame {row:array(7,long(0)),order:none,leg:none,busy:false}
+
+fn _target(r:Route,p:int) -> vec.V3 {
+	if p==walk.APPROACH { return r.approach }
+	if p==walk.BOARD { return r.board }
+	if p==walk.EXIT { return r.exit }
+	return r.path[p-walk.WAY]
+}
+
+// Only a planned corridor can have missing endpoints.
+fn _point(r:Route,f:Frame,p:int) -> vec.V3? {
+	if p==walk.FOOT { return pairs.the(f.leg).from }
+	if p==walk.END { return pairs.the(f.leg).to }
+	return _target(r,p)
+}
+
+fn _at(m:Motor,e:ecs.Entity,p:vec.V3,aside,up:num.Num) -> bool {
+	if let here = m.position(e) {
+		m.here[0] = here.x
+		m.here[1] = here.y
+		m.here[2] = here.z
+		m.there[0] = p.x
+		m.there[1] = p.y
+		m.there[2] = p.z
+		return walk.at(m.here,m.there,aside,up)
+	}
+	return false
+}
+
+fn _stands(m:Motor,e:ecs.Entity,p:vec.V3) -> bool = _at(m,e,p,m.aside,m.up)
+
+fn _ask(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,f:Frame,what,a,b:int) -> long {
+	let s = r.scene
+	if what==walk.STOP { m.stop(e); return 1 }
+	if what==walk.MOVE {
+		let p = _target(r,a)
+		if _stands(m,e,p) { m.stop(e); return 1 }
+		let result = m.move(e,p,b)
+		if result==walk.STUCK { return 2 }
+		if result!=walk.REACHED||!_stands(m,e,p) { return 0 }
+		m.stop(e)
+		return 1
+	}
+	if what==walk.DOOR {
+		if let door = h.entrance(s,r.entrance) {
+			r.approach = door.outside
+			r.board = door.inside
+			r.room = door.room
+			return 1
+		}
+		return 0
+	}
+	if what==walk.PASSES { return h.traverse(s,r.entrance) ? 1 : 0 }
+	if what==walk.MAKE {
+		if a==walk.O_DOOR { f.order = h.open(s,r.entrance,e,player) }
+		else { f.order = h.lift_order(s,r.feature,b!=0 ? r.to_floor : r.from_floor,e,player,a-walk.O_CALL) }
+		return f.order!=none ? 1 : 0
+	}
+	if what==walk.SEND {
+		let c = pairs.the(f.order)
+		c.seq = f.row[walk.SEQUENCE]
+		h.deliver(c)
+		return 1
+	}
+	if what==walk.RIDER { return h.passenger(e,s,r.feature) ? 1 : 0 }
+	if what==walk.READY { return h.boardable(s,r.feature,a!=0 ? r.to_floor : r.from_floor) ? 1 : 0 }
+	if what==walk.HOME { return r.room==r.goal ? 1 : 0 }
+	if what==walk.PLAN {
+		let plan = h.plan(s,r.room,r.goal)
+		if let leg = plan.first {
+			f.leg = leg
+			r.next_room = leg.to_room
+			r.error = ""
+			r.revision = plan.revision
+			return leg.action
+		}
+		r.error = len(plan.error)>256 ? plan.error[..256] : plan.error
+		return -1
+	}
+	if what==walk.LIFT {
+		if let x = h.lift(s,pairs.the(f.leg)) {
+			r.feature = x.feature
+			r.from_floor = x.from_floor
+			r.to_floor = x.to_floor
+			r.approach = x.approach
+			r.board = x.board
+			r.exit = x.exit
+			return 1
+		}
+		return 0
+	}
+	if what==walk.PATH {
+		if let to = _point(r,f,a) {
+			r.path = []
+			if let pos = m.position(e) {
+				let path = Path {points:r.path,revision:r.revision}
+				let ok = h.world.path(s,pos,to,path)
+				r.path = path.points
+				r.revision = path.revision
+				if ok&&len(r.path)<=walk.MOST { return len(r.path) }
+			}
+		}
+		return 0
+	}
+	if what==walk.STAIRS {
+		let step = pairs.the(f.leg)
+		return step.from!=none ? len(step.corridor) : 0
+	}
+	if what==walk.CLIMB {
+		for point in pairs.the(f.leg).corridor { push(r.path,point) }
+		return len(r.path)
+	}
+	if what==walk.SAME { return h.world.revision(s)==r.revision ? 1 : 0 }
+	if what==walk.INSIDE { r.room = r.next_room; return 1 }
+	return 0
+}
+
+fn walking(r:Route) -> bool = r.phase!=walk.IDLE&&r.phase!=walk.ARRIVED&&r.phase!=walk.BLOCKED
+
+fn advance(h:House,m:Motor,e:ecs.Entity,player:int,r:Route,tick:long) {
+	if player==0||!walking(r)||m.position(e)==none { return }
+	if !h.world.ready()||!h.world.active(r.scene) { m.stop(e); return }
+	let f = m.frame.busy ? _frame() : m.frame
+	f.busy = true
+	f.row[walk.PHASE] = r.phase
+	f.row[walk.AT] = r.waypoint
+	f.row[walk.PLACES] = len(r.path)
+	f.row[walk.SEQUENCE] = r.sequence
+	f.row[walk.NEXT] = r.next_request
+	f.row[walk.TICK] = tick
+	f.row[walk.FAULT] = 0
+	walk.step(f.row,(what,a,b)=>_ask(h,m,e,player,r,f,what,a,b))
+	f.order = none
+	f.leg = none
+	f.busy = false
+	r.phase = int(f.row[walk.PHASE])
+	r.waypoint = f.row[walk.AT]
+	r.sequence = f.row[walk.SEQUENCE]
+	r.next_request = f.row[walk.NEXT]
+	if f.row[walk.FAULT]!=0 { r.error = _fault(f.row[walk.FAULT]) }
+}
+
+// A rejected route stores one literal, never a table of all messages.
+fn _fault(why:long) -> str {
+	if why==walk.F_MOTOR { return "Physical actor motor blocked" }
+	if why==walk.F_NUMBERS { return "AI command sequence exhausted" }
+	if why==walk.F_DOOR { return "Unknown entry socket" }
+	if why==walk.F_LIFT { return "Invalid lift route" }
+	if why==walk.F_TO_LIFT { return "No native path to lift landing" }
+	if why==walk.F_TO_STAIRS { return "No path to stair landing" }
+	if why==walk.F_LONG { return "Stair waypoint budget" }
+	if why==walk.F_ROOM { return "No actual corridor to destination room" }
+	return "Lost lift passenger binding"
+}
+
+value struct Lease { id:long, generation:u64 }
+struct Authored {
+	world:World
+	epoch:fn()->u64
+	riding:fn(u64,ecs.Entity)->bool
+	ready:fn(u64,long)->bool
+	phase:fn(u64,ecs.Entity)->int
+	enqueue:fn(u64,ecs.Entity,long,long)
+	bounds:fn(u64,ecs.Entity)->Bounds?
+	fits:fn(u64,long,Bounds,Bounds,bool)->bool
+	board:fn(u64,ecs.Entity)->bool
+	request:fn(u64,ecs.Entity,long)
+	exit:fn(u64,ecs.Entity,long,Bounds,Lease)->bool
+}
+struct Crossing { row:[long], body:Bounds, from,sill:vec.V3, busy:bool }
+
+fn _place(r:Trip,p:int) -> vec.V3 {
+	if p==ride.LANDING { return r.landing }
+	if p==ride.CABIN { return r.cabin }
+	if p==ride.OUTSIDE { return r.outside }
+	if p==ride.GOAL { return r.goal }
+	if p==ride.SILL { return r.target_ }
+	return r.path[p-ride.WAY]
+}
+
+fn _over(f:Crossing,way:int) -> vec.V3 = vec.V3 {
+	x:way==1 ? f.from.x : f.sill.x, y:f.sill.y, z:way==2 ? f.from.z : f.sill.z
+}
+
+fn _ride(h:Authored,m:Motor,e:ecs.Entity,r:Trip,lease:fn(ecs.Entity)->Lease?,f:Crossing,what,a,b:int) -> long {
+	let s = r.scene
+	let near = m.near
+	if what==ride.STOP { m.stop(e); return 1 }
+	if what==ride.IS_AT { return _at(m,e,_place(r,a),near,near) ? 1 : 0 }
+	if what==ride.MOVE { return m.move(e,_place(r,a),b)!=walk.STUCK ? 1 : 0 }
+	if what==ride.PATH {
+		if let pos = m.position(e) {
+			let path = Path {points:[],revision:0}
+			if !h.world.path(s,pos,_place(r,a),path)||len(path.points)==0||len(path.points)>walk.MOST { return 0 }
+			r.path = path.points
+			f.row[ride.GROUND] = unchecked(long(path.revision))
+			return len(r.path)
+		}
+		return 0
+	}
+	if what==ride.SOIL { return unchecked(long(h.world.revision(s))) }
+	if what==ride.NOW { return unchecked(long(h.epoch())) }
+	if what==ride.RIDER { return h.riding(s,e) ? 1 : 0 }
+	if what==ride.READY { return h.ready(s,a!=0 ? r.to_floor : r.from_floor) ? 1 : 0 }
+	if what==ride.TRIP { return h.phase(s,e) }
+	if what==ride.ASK { h.enqueue(s,e,r.from_floor,r.to_floor); return 1 }
+	if what==ride.BODY {
+		let pos = m.position(e)
+		let box = h.bounds(s,e)
+		if pos==none||box==none { return 0 }
+		f.body = pairs.the(box)
+		f.from = pairs.the(pos)
+		let p = _place(r,a)
+		f.sill = vec.V3 {x:p.x,y:f.from.y,z:p.z}
+		return 1
+	}
+	if what==ride.FITS {
+		let d = _over(f,a)-f.from
+		let into = Bounds {low:f.body.low+d,high:f.body.high+d}
+		return h.fits(s,b!=0 ? r.from_floor : r.to_floor,f.body,into,b!=0) ? 1 : 0
+	}
+	if what==ride.NEAR { return near<num.size(a!=0 ? f.sill.z-f.from.z : f.sill.x-f.from.x) ? 0 : 1 }
+	if what==ride.CROSS { r.crossing_from = f.body; r.target_ = _over(f,a); return 1 }
+	if what==ride.BOARD { return h.board(s,e) ? 1 : 0 }
+	if what==ride.FLOOR { h.request(s,e,r.to_floor); return 1 }
+	if what==ride.EXIT {
+		if let key = lease(e) { return h.exit(s,e,r.to_floor,r.crossing_from,key) ? 1 : 0 }
+	}
+	return 0
+}
+
+fn travelling(r:Trip) -> bool = r.phase!=ride.ARRIVED&&r.phase!=ride.BLOCKED
+
+fn advance_trip(h:Authored,m:Motor,e:ecs.Entity,r:Trip,lease:fn(ecs.Entity)->Lease?) {
+	if !travelling(r) { return }
+	if !h.world.ready()||!h.world.active(r.scene) { m.stop(e); return }
+	let f = m.crossing.busy ? _crossing() : m.crossing
+	f.busy = true
+	let row = f.row
+	row[ride.PHASE] = r.phase
+	row[ride.AT] = r.waypoint
+	row[ride.PLACES] = len(r.path)
+	row[ride.GROUND] = unchecked(long(r.revision))
+	row[ride.TIME] = unchecked(long(r.epoch))
+	row[ride.CROSSES] = r.crossing ? 1 : 0
+	row[ride.FAULT] = 0
+	ride.step(row,(what,a,b)=>_ride(h,m,e,r,lease,f,what,a,b))
+	f.busy = false
+	r.phase = int(row[ride.PHASE])
+	r.waypoint = row[ride.AT]
+	r.revision = unchecked(u64(row[ride.GROUND]))
+	r.epoch = unchecked(u64(row[ride.TIME]))
+	r.crossing = row[ride.CROSSES]!=0
+	if row[ride.PLACES]==0&&len(r.path)>0 { r.path = [] }
+	if row[ride.FAULT]!=0 {
+		r.error = ["","Restore interrupted threshold traversal; motor reconciliation required","Restored rider binding missing",
+			"Lost authored rider binding","Missing rider before supported exit"][int(row[ride.FAULT])]
+	}
+}

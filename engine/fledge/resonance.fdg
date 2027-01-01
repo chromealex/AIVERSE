@@ -1,0 +1,127 @@
+// Bodies that swing with a tone (engine/mechanics/Resonance.h): how near the tone is to their own, the share that a joint hands on, and a pulse that
+// runs through the joints of a building (engine/world/ResonanceLinks.h).
+//
+// The twin for the graphics card is mechanic_gpu.fdg.
+use graphs
+use real
+
+fn _in[T: real.Real](low, x, high: T) -> bool = (low<x||low==x)&&(x<high||x==high)
+fn _unit[T: real.Real](x: T) -> bool = _in(real.whole(x, 0), x, real.whole(x, 1))
+
+// Tone, its strength; own tone, half width, damping and threshold of the body; its level.
+fn sound[T: real.Real](v: [T]) -> bool {
+	let zero = real.whole(v[0], 0)
+	let one = real.whole(v[0], 1)
+	let high = real.whole(v[0], 20000)
+	return _in(zero, v[0], high)&&(zero<v[0]||v[1]==zero)&&_unit(v[1])&&zero<v[2]&&_in(zero, v[2], high)&&_in(one, v[3], high)&&zero<v[4]&&_unit(v[4])&&zero<v[5]&&_unit(v[5])&&_unit(v[6])
+}
+
+// The next level into the last number. True when it passes the threshold upwards. Nothing changes when the numbers are not sound.
+fn swung[T: real.Real](v: [T]) -> bool {
+	if !sound(v) { return false }
+	let level = v[6]
+	let off = v[0]-v[2]
+	let band = v[3]*v[3]
+	let target = v[1]*(band/(band+off*off))
+	let gap = real.size(target-level)
+	// The last step always arrives, however weak the damping is.
+	let step = real.least(gap, real.most(gap*v[4], real.from_steps(gap, 1)))
+	let next = step==gap ? target : target<level ? level-step : level+step
+	v[6] = next
+	return level<v[5]&&!(next<v[5])
+}
+
+fn joint[T: real.Real](incoming, kept, whole_: T, children: long) -> bool = _unit(incoming)&&_unit(kept)&&_unit(whole_)&&children>0&&children<=65535
+
+// What a joint hands on of the energy that comes in, which its place shares with its children; 0 of numbers that are not sound.
+fn handed[T: real.Real](incoming, kept, whole_: T, children: long) -> T {
+	if !joint(incoming, kept, whole_, children) { return real.whole(incoming, 0) }
+	return incoming/real.whole(incoming, 1+children)*kept*whole_
+}
+
+value struct PulseLink {
+	a, b: int // members
+	strength, harm: long // what the joint bears and how much of that is gone
+}
+
+value struct PulseSeen {
+	member, hops: int
+}
+
+struct PulseEdge[T] {
+	from, to: int
+	share: T
+}
+
+// A pulse from a member along the joints to at most `most` steps away. `out` gets the energy at each member that it reaches; the list names them in the
+// order of their distance. Of several joints between two members the strongest counts.
+fn pulse[T: real.Real](count: int, links: [PulseLink], root, most: int, strength, kept: T, out: [T]) -> [PulseSeen] {
+	let zero = real.whole(strength, 0)
+	let edges: [PulseEdge[T]] = []
+	for l in links {
+		if l.strength<=0 { continue }
+		let share = real.ratio(strength, l.strength-l.harm, l.strength)
+		if !(zero<share) { continue }
+		push(edges, PulseEdge { from: l.a, to: l.b, share: share })
+		push(edges, PulseEdge { from: l.b, to: l.a, share: share })
+	}
+	sort_by(edges, (x, y) => x.from!=y.from ? x.from<y.from : x.to!=y.to ? x.to<y.to : y.share<x.share)
+	let ways: [[int]] = [] // of each member, to whom
+	let shares: [[T]] = []
+	var at = 0
+	for m in 0..count {
+		let to: [int] = []
+		let share: [T] = []
+		while at<len(edges)&&edges[at].from==m {
+			let e = edges[at]
+			if len(to)==0||to[len(to)-1]!=e.to { // the first is the strongest
+				push(to, e.to)
+				push(share, e.share)
+			}
+			at++
+		}
+		push(ways, to)
+		push(shares, share)
+	}
+	let seen: [PulseSeen] = []
+	if let found = graphs.bfs(ways, root) {
+		let children = map(range(0, count), _ => 0)
+		let layer: [PulseSeen] = []
+		for m in 0..count {
+			if found.distance[m]==graphs.INFINITE||found.distance[m]>most { continue }
+			push(layer, PulseSeen { member: m, hops: int(found.distance[m]) })
+			if m!=root { children[found.parent[m]] = children[found.parent[m]]+1 }
+		}
+		sort_by(layer, (x, y) => x.hops<y.hops)
+		let energy = map(range(0, count), _ => zero)
+		energy[root] = strength
+		for s in layer {
+			let m = s.member
+			if m!=root {
+				let from = found.parent[m]
+				energy[m] = handed(energy[from], kept, shares[from][_place(ways[from], m)], long(children[from]))
+			}
+			let own = energy[m]/real.whole(zero, 1+children[m])
+			if !(zero<own) { continue }
+			out[len(seen)] = own
+			push(seen, s)
+		}
+	}
+	return seen
+}
+
+fn _place(list: [int], what: int) -> int {
+	for i in 0..len(list) { if list[i]==what { return i } }
+	return 0
+}
+
+test "a pulse halves at each member" {
+	let one = real.Fix { raw: 65536 }
+	let out = [one, one, one]
+	let links = [PulseLink { a: 0, b: 1, strength: 4, harm: 0 }, PulseLink { a: 1, b: 2, strength: 4, harm: 2 }]
+	let seen = pulse(3, links, 0, 9, one, one, out)
+	assert len(seen)==3
+	assert out[0].raw==32768
+	assert out[1].raw==16384
+	assert out[2].raw==8192
+}

@@ -1,0 +1,621 @@
+// The Build window of Studio: which change of game.json a request means and whether it is allowed, what the window shows, and with which
+// options a build starts. The host, apps/studio-native/StudioSession.cpp, saves game.json, runs builds and reads the disk.
+// A request comes as {"method", "params", "game": game.json, "project": the folder, "busy": a build runs, "unsaved"}, and its answer is one of
+//   {"path", "value"}     put this into game.json; with "check" the host first checks the value: "window" or "address" of the key server
+//   {}                    nothing to save; "value" and "check" are there too if there is one
+//   {"run": [operation, parameters]}
+//   {"flags", "config", "estimate"}   of a build to start
+use game_data as data
+use ops
+
+const _MOST_BYTES = 9007199254740991.0 // the largest whole number of the page
+let _TARGETS = ["macos", "ios", "android", "web", "windows", "linux"]
+let _TITLES = ["macOS (.app)", "iOS", "Android", "Web (HTML5)", "Windows (.exe)", "Linux"]
+
+struct _Request { what: str, params, game: data.Node, project: str, busy, unsaved: bool }
+
+fn _flag(at: data.Node, key: str, otherwise: bool) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _value(at: data.Node) -> f64 = at.kind==data.NUMBER ? f64(at.text) : 0.0
+
+fn _whole(at: data.Node) -> bool = at.kind==data.NUMBER&&floor(f64(at.text))==f64(at.text)
+
+// An object to change; an empty one in place of something else.
+fn _object(at: data.Node) -> data.Node = at.kind==data.OBJECT ? at : data.new_object()
+
+// As the window has it: a section goes to the page as text, and comes back to say which state of it the user saw.
+fn _seen(at: data.Node) -> str = data.indented(at, 2)
+
+fn _known(target: str) -> bool {
+	for t in _TARGETS {
+		if t==target { return true }
+	}
+	return false
+}
+
+fn _extension(path: str) -> str {
+	let folders = split(path, "/")
+	let parts = split(folders[len(folders)-1], ".")
+	return len(parts)<2||len(parts)==2&&parts[0]=="" ? "" : lower(parts[len(parts)-1])
+}
+
+fn _put(path: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "path", data.text_of(path))
+	data.put(out, "value", value)
+	return out
+}
+
+// `was` is the section before the change, as text: nothing is saved without a difference.
+fn _changed(path: str, value: data.Node, was: str) -> data.Node {
+	return data.write(value)==was ? data.new_object() : _put(path, value)
+}
+
+fn _run(operation: str, params: data.Node) -> data.Node {
+	let both = data.new_list()
+	push(both.items, data.text_of(operation))
+	push(both.items, params)
+	let out = data.new_object()
+	data.put(out, "run", both)
+	return out
+}
+
+fn _asked(r: _Request, key: str) -> str = data.text_in(r.params, key, "")
+
+fn _elsewhere(r: _Request) -> bool = _asked(r, "project")!=r.project
+
+// What the page saw of a section must be what game.json has now.
+fn _fresh(r: _Request, seen, what: str) -> ! {
+	if r.busy||_elsewhere(r)||_asked(r, "revision")!=seen {
+		fail(what+" settings changed or a build is running. Reload the Build window.")
+	}
+}
+
+fn _packaging(r: _Request) -> data.Node = data.member(r.game, "packaging")
+
+fn _of_target(r: _Request, target: str) -> data.Node = data.member(data.member(_packaging(r), "targets"), target)
+
+// ---- rules for single files
+
+fn _new_rule(r: _Request, path: str, rule: data.Node) -> data.Node! {
+	data.put(rule, "match", data.text_of(path))
+	if r.what=="studio.buildFileTextureSize" {
+		if starts_with(path, "_atlas/") { fail("Choose a source image") }
+		match _extension(path) {
+			"png"|"jpg"|"jpeg"|"tga"|"bmp" => {}
+			_ => { fail("Choose a source image") }
+		}
+		let size = data.member(r.params, "size")
+		let x = _value(size)
+		let fits = x==0.25||x==0.5||x==256.0||x==512.0||x==1024.0||x==2048.0
+		if !data.has_name(r.params, "size")||size.kind!=data.NOTHING&&!fits { fail("Invalid texture size") }
+		let plain = data.without(data.without(rule, "maxSize"), "scale")
+		if size.kind!=data.NOTHING { data.put(plain, x<1.0 ? "scale" : "maxSize", size) }
+		return plain
+	}
+	if r.what=="studio.buildFileExclusion" {
+		if !_flag(r.params, "exclude", false) { return data.without(rule, "exclude") }
+		data.put(rule, "exclude", ops.truth(true))
+		return rule
+	}
+	let level = data.member(r.params, "level")
+	if level.kind==data.NOTHING { return data.without(rule, "level") }
+	data.put(rule, "level", level)
+	return rule
+}
+
+fn _file_rule(r: _Request) -> data.Node! {
+	let scope = _asked(r, "scope")
+	let target = _asked(r, "target")
+	if !_known(target)||scope!="project"&&scope!="target"||_elsewhere(r)||r.busy { fail("Build settings unavailable") }
+	let rules = data.member(scope=="project" ? _packaging(r) : _of_target(r, target), "files")
+	let next = data.new_list()
+	let at = scope=="project" ? "packaging.files" : "packaging.targets."+target+".files"
+	if r.what=="studio.buildRemoveFileRule" {
+		let index = ops.whole_of(data.member(r.params, "index"), -1)
+		if rules.kind!=data.LIST||index<0||index>=long(len(rules.items))||_seen(rules.items[int(index)])!=_asked(r, "original") {
+			fail("The file rule changed. Review the current rules.")
+		}
+		for i in 0..len(rules.items) {
+			if long(i)!=index { push(next.items, rules.items[i]) }
+		}
+		return _put(at, next)
+	}
+	let path = _asked(r, "path")
+	if path==""||contains(path, "*")||contains(path, "?") { fail("Expected an exact file path") }
+	if r.what=="studio.buildFileCompression" {
+		let level = data.member(r.params, "level")
+		if !data.has_name(r.params, "level")||level.kind!=data.NOTHING&&(!_whole(level)||_value(level)<0.0||_value(level)>22.0) {
+			fail("Invalid file compression rule")
+		}
+	}
+	if r.what=="studio.buildFileExclusion" {
+		let needed = path=="game.json"||starts_with(path, "engine/")||starts_with(path, "_atlas/")
+		if data.member(r.params, "exclude").kind!=data.TRUTH||_flag(r.params, "exclude", false)&&needed { fail("Invalid file exclusion") }
+	}
+	if rules.kind!=data.NOTHING&&rules.kind!=data.LIST { fail("Invalid file rule list") }
+	// The last rule for the file is the one of the window.
+	var index = -1
+	for i in 0..len(rules.items) {
+		if data.text_in(rules.items[i], "match", "")==path { index = i }
+	}
+	if (index<0 ? "" : _seen(rules.items[index]))!=_asked(r, "original") { fail("The file rule changed. Review the current rules.") }
+	let rule = _new_rule(r, path, index<0 ? data.new_object() : rules.items[index])?
+	for i in 0..len(rules.items) {
+		if i!=index { push(next.items, rules.items[i]) } else if len(rule.items)>1 { push(next.items, rule) }
+	}
+	if index<0&&len(rule.items)>1 { push(next.items, rule) }
+	return _put(at, next)
+}
+
+// Rules for pictures that do not fit into an atlas: exact sizes go before patterns, because the first size that fits a file is used. What
+// else a rule says about such a file stays, and so do all other rules.
+fn size_rules(rules, excluded: data.Node) -> data.Node! {
+	let out = data.new_list()
+	let sized: {str: bool} = {}
+	for item in excluded.items {
+		let path = data.text_in(item, "path", "")
+		let limit = ops.whole_of(data.member(item, "fixMaxSize"), 0)
+		if limit<=0 { continue }
+		sized[path] = false
+		if path=="" { continue }
+		var rule = data.new_object()
+		for old in rules.items {
+			if data.text_in(old, "match", "")==path {
+				rule = ops.with_all(data.new_object(), old)
+				break
+			}
+		}
+		data.put(rule, "match", data.text_of(path))
+		rule = data.without(rule, "scale")
+		data.put(rule, "maxSize", ops.whole_node(limit))
+		push(out.items, rule)
+	}
+	for old in rules.items {
+		let path = data.text_in(old, "match", "")
+		if has(sized, path)&&!sized[path] { sized[path] = true } else { push(out.items, old) }
+	}
+	return out
+}
+
+// ---- how a package is made
+
+fn _split_limit(r: _Request) -> data.Node! {
+	let target = _asked(r, "target")
+	let field = _asked(r, "field")
+	if !_known(target)||r.busy||_elsewhere(r)||field!="chunkSize"&&field!="baseSize" { fail("Build settings unavailable") }
+	let current = _of_target(r, target)
+	let now = data.write(data.member(current, field))
+	if !data.has_name(r.params, "original")||now!=data.write(data.member(r.params, "original")) {
+		fail("Package limit changed. Review the current value.")
+	}
+	let limit = data.member(r.params, "bytes")
+	let x = _value(limit)
+	let fits = _whole(limit)&&x>=0.0&&x<=_MOST_BYTES&&(field!="chunkSize"||x!=0.0)
+	if !data.has_name(r.params, "bytes")||limit.kind!=data.NOTHING&&!fits { fail("Invalid package size in bytes") }
+	return _in_target(target, current, field, limit, now)
+}
+
+fn _split_mode(r: _Request) -> data.Node! {
+	let target = _asked(r, "target")
+	if !_known(target)||r.busy||_elsewhere(r) { fail("Build settings unavailable") }
+	let current = _of_target(r, target)
+	let now = data.write(data.member(current, "split"))
+	if !data.has_name(r.params, "original")||now!=data.write(data.member(r.params, "original")) {
+		fail("Download settings changed. Review the current mode.")
+	}
+	let mode = data.member(r.params, "mode")
+	if !data.has_name(r.params, "mode")||mode.kind!=data.NOTHING&&mode.kind!=data.TRUTH { fail("Invalid download mode") }
+	return _in_target(target, current, "split", mode, now)
+}
+
+// null takes the setting away.
+fn _in_target(target: str, current: data.Node, field: str, value: data.Node, was: str) -> data.Node {
+	if data.write(value)==was { return data.new_object() }
+	let next = _object(current)
+	let at = "packaging.targets."+target
+	if value.kind==data.NOTHING { return _put(at, data.without(next, field)) }
+	data.put(next, field, value)
+	return _put(at, next)
+}
+
+fn _compression(r: _Request) -> data.Node! {
+	let now = f64(ops.whole_of(data.member(_packaging(r), "level"), 0))
+	let original = data.member(r.params, "original")
+	if r.busy||_elsewhere(r)||original.kind!=data.NUMBER||_value(original)!=now {
+		fail("Build settings changed. Review the current compression level.")
+	}
+	let level = data.member(r.params, "level")
+	let x = _value(level)
+	if !_whole(level)||x<0.0||x>22.0 { fail("Choose a compression level from 1 to 9, or 0 for automatic.") }
+	return x==now ? data.new_object() : _put("packaging.level", level)
+}
+
+// ---- the window of a game, MARKUP and protection
+
+fn _window_value(key: str, value: data.Node) -> ! {
+	match key {
+		"width"|"height"|"minWidth"|"minHeight" => {
+			let least = key=="width" ? 320.0 : key=="height" ? 240.0 : 0.0
+			if !_whole(value)||_value(value)<least||_value(value)>16384.0 { fail("Invalid window dimension: "+key) }
+		}
+		"mode" => { if value.kind!=data.TEXT { fail("Expected a window mode.") } }
+		"allowFullscreen"|"resizable"|"keepAspect" => {
+			if value.kind!=data.TRUTH { fail("Expected a boolean window setting.") }
+		}
+		_ => { fail("Unknown window setting: "+key) }
+	}
+}
+
+fn _window(r: _Request) -> data.Node! {
+	let original = data.member(r.game, "window")
+	let was = data.write(original)
+	let scope = _asked(r, "scope")
+	let desktop = scope=="desktop"
+	if r.busy||_elsewhere(r)||_asked(r, "revision")!=_seen(original)||!desktop&&scope!="macos"&&scope!="windows"&&scope!="linux" {
+		fail("Game window settings changed or unavailable. Reload the Build window.")
+	}
+	var next = _object(original)
+	if _flag(r.params, "reset", false) {
+		if desktop { fail("Choose a platform override to reset.") }
+		next = data.without(next, scope)
+	} else {
+		let changes = data.member(r.params, "changes")
+		if changes.kind!=data.OBJECT { fail("Expected window settings.") }
+		let part = desktop ? next : _object(data.member(next, scope))
+		for i in 0..len(changes.names) {
+			_window_value(changes.names[i], changes.items[i])?
+			data.put(part, changes.names[i], changes.items[i])
+		}
+		if !desktop { data.put(next, scope, part) }
+	}
+	let out = _changed("window", next, was)
+	data.put(out, "value", next)
+	data.put(out, "check", data.text_of("window"))
+	return out
+}
+
+// MARKUP in a Release build, for testers: docs/markup.md. A protected build has none.
+fn _markup(r: _Request) -> data.Node! {
+	let original = data.member(r.game, "markup")
+	let was = data.write(original)
+	_fresh(r, _seen(original), "MARKUP")?
+	if data.member(r.params, "release").kind!=data.TRUTH { fail("Expected release: true or false.") }
+	let release = _flag(r.params, "release", false)
+	if release&&_flag(data.member(r.game, "protection"), "encryptAssets", false) {
+		fail("Turn protection off first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.")
+	}
+	let next = _object(original)
+	data.put(next, "release", ops.truth(release))
+	return _changed("markup", next, was)
+}
+
+fn _protection_value(key: str, value: data.Node) -> ! {
+	match key {
+		"encryptAssets"|"stripSymbols"|"offlineAfterActivation"|"antiDebug"|"obfuscateCode" => {
+			if value.kind!=data.TRUTH { fail("Expected a boolean protection setting: "+key) }
+		}
+		"keySource" => {
+			if value.kind!=data.TEXT||value.text!="derived"&&value.text!="server" {
+				fail("Key source must be derived (offline) or server (online).")
+			}
+		}
+		"keyServer" => { if value.kind!=data.TEXT||len(value.text)>2048 { fail("Expected a key server address.") } }
+		_ => { fail("Unknown protection setting: "+key) }
+	}
+}
+
+fn _protection(r: _Request) -> data.Node! {
+	let original = data.member(r.game, "protection")
+	let was = data.write(original)
+	_fresh(r, _seen(original), "Protection")?
+	let changes = data.member(r.params, "changes")
+	if changes.kind!=data.OBJECT { fail("Expected protection settings.") }
+	let next = _object(original)
+	for i in 0..len(changes.names) {
+		_protection_value(changes.names[i], changes.items[i])?
+		data.put(next, changes.names[i], changes.items[i])
+	}
+	let secret = _flag(next, "encryptAssets", false)
+	if secret&&_flag(data.member(r.game, "markup"), "release", false) {
+		fail("Turn off MARKUP in Release first: a protected build cannot carry MARKUP, LivePatch and the Agent Bridge.")
+	}
+	let out = _changed("protection", next, was)
+	if secret&&data.text_in(next, "keySource", "derived")=="server" {
+		data.put(out, "value", next)
+		data.put(out, "check", data.text_of("address"))
+	}
+	return out
+}
+
+// ---- the size of what is shipped: docs/build-size.md
+
+fn _emulator(r: _Request) -> data.Node = data.member(_of_target(r, "android"), "abis")
+
+fn _seen_size(r: _Request) -> str {
+	let out = data.new_object()
+	data.put(out, "optimizeSize", data.member(_packaging(r), "optimizeSize"))
+	data.put(out, "engineModules", data.member(_packaging(r), "engineModules"))
+	data.put(out, "abis", _emulator(r))
+	return _seen(out)
+}
+
+// "auto", which is also for a missing list, "all", or "custom" for modules that the project names itself.
+fn _modules(at: data.Node) -> str {
+	if at.kind==data.NOTHING { return "auto" }
+	if at.kind!=data.LIST||len(at.items)!=1||at.items[0].kind!=data.TEXT { return "custom" }
+	let name = at.items[0].text
+	return name=="auto"||name=="all" ? name : "custom"
+}
+
+fn _with_part(at: data.Node, key: str, part: data.Node) -> data.Node {
+	if len(part.items)==0 { return data.without(at, key) }
+	data.put(at, key, part)
+	return at
+}
+
+fn _size_value(next: data.Node, key: str, on: bool) -> data.Node! {
+	match key {
+		"optimizeSize" => {
+			if on { return data.without(next, key) }
+			data.put(next, key, ops.truth(false))
+		}
+		"autoModules" => {
+			if _modules(data.member(next, "engineModules"))=="custom" {
+				fail("The project lists its engine modules itself; edit packaging.engineModules.")
+			}
+			if on { return data.without(next, "engineModules") }
+			data.put(next, "engineModules", ops.words(["all"]))
+		}
+		"androidEmulatorAbi" => {
+			let targets = _object(data.member(next, "targets"))
+			var android = _object(data.member(targets, "android"))
+			if on { android = data.without(android, "abis") } else { data.put(android, "abis", ops.words(["arm64-v8a", "armeabi-v7a"])) }
+			return _with_part(next, "targets", _with_part(targets, "android", android))
+		}
+		_ => { fail("Unknown size setting: "+key) }
+	}
+	return next
+}
+
+test "Android emulator toggle preserves both phone architectures and other target settings" {
+	let key = "androidEmulatorAbi"
+	let phones = _size_value(data.new_object(), key, false)?
+	assert data.write(phones)=="{\"targets\":{\"android\":{\"abis\":[\"arm64-v8a\",\"armeabi-v7a\"]}}}"
+	assert data.write(_size_value(phones, key, true)?)=="{}"
+	let custom = data.parse("{\"targets\":{\"android\":{\"optimizeSize\":false,\"abis\":[\"arm64-v8a\"]},\"web\":{}}}")?
+	assert data.write(_size_value(custom, key, true)?)=="{\"targets\":{\"android\":{\"optimizeSize\":false},\"web\":{}}}"
+}
+
+fn _size(r: _Request) -> data.Node! {
+	let was = data.write(_packaging(r))
+	_fresh(r, _seen_size(r), "Size")?
+	let changes = data.member(r.params, "changes")
+	if changes.kind!=data.OBJECT { fail("Expected size settings.") }
+	var next = _object(_packaging(r))
+	for i in 0..len(changes.names) {
+		let value = changes.items[i]
+		if value.kind!=data.TRUTH { fail("Expected a boolean size setting: "+changes.names[i]) }
+		next = _size_value(next, changes.names[i], value.text=="true")?
+	}
+	return _changed("packaging", next, was)
+}
+
+// ---- pictures of a game in atlases
+
+fn _atlas_enabled(r: _Request) -> bool = _flag(data.member(r.game, "atlas"), "enable", true)
+
+fn _atlas_switch(r: _Request) -> data.Node! {
+	let now = _atlas_enabled(r)
+	if _elsewhere(r)||r.busy||data.member(r.params, "original").kind!=data.TRUTH||_flag(r.params, "original", false)!=now {
+		fail("Atlas settings changed or a build is running.")
+	}
+	let on = data.member(r.params, "enabled")
+	if on.kind!=data.TRUTH { fail("Invalid atlas setting") }
+	return (on.text=="true")==now ? data.new_object() : _put("atlas.enable", on)
+}
+
+fn _atlas_page(r: _Request) -> data.Node! {
+	let pages = data.member(data.member(r.game, "atlas"), "maxPage")
+	if _elsewhere(r)||!data.has_name(r.params, "original")||data.write(data.member(r.params, "original"))!=data.write(pages) {
+		fail("Atlas settings changed. Refresh the Build panel.")
+	}
+	let target = _asked(r, "target")
+	if !_known(target)||r.busy { fail("Build settings unavailable") }
+	let size = data.member(r.params, "size")
+	let x = _value(size)
+	let fits = x==1024.0||x==2048.0||x==4096.0||x==8192.0
+	if !data.has_name(r.params, "size")||size.kind!=data.NOTHING&&!fits { fail("Invalid atlas page size") }
+	let next = _object(pages)
+	if pages.kind==data.NUMBER { data.put(next, "default", pages) }
+	if size.kind!=data.NOTHING {
+		data.put(next, target, size)
+		return _put("atlas.maxPage", next)
+	}
+	return data.has_name(next, target) ? _put("atlas.maxPage", data.without(next, target)) : data.new_object()
+}
+
+// ---- builds
+
+fn _through(r: _Request, section, what, operation: str, keys: [str]) -> data.Node! {
+	_fresh(r, _seen(data.member(r.game, section)), what)?
+	let params = data.new_object()
+	for k in keys { data.put(params, k, data.member(r.params, k)) }
+	return _run(operation, params)
+}
+
+fn _start(r: _Request) -> data.Node! {
+	let target = _asked(r, "target")
+	if !_known(target) { fail("Unknown build target") }
+	let config = data.text_in(r.params, "config", "Release")
+	if config!="Release"&&config!="Debug" { fail("Unknown build configuration") }
+	// A build packs the files on disk: nothing is saved from here.
+	if r.unsaved { fail("Save the project before building") }
+	var flags = ""
+	match data.text_in(r.params, "audio", "auto") {
+		"auto" => {}
+		"desktop"|"mobile"|"web"|"off" => { flags = "--audio "+_asked(r, "audio") }
+		_ => { fail("Unknown audio profile") }
+	}
+	let estimate = _flag(r.params, "estimate", false)
+	if estimate {
+		flags = "--estimate "+flags
+	} else {
+		// With both a connected phone pairs with the agent by itself: docs/agent-bridge.md, "Pairing without typing a code".
+		if _flag(r.params, "markup", false) {
+			if config!="Debug" { fail("MARKUP (Send to Agent) builds Debug only") }
+			flags += " --markup"
+		}
+		if _flag(r.params, "install", false) {
+			if target!="android" { fail("Install and run is for the Android target") }
+			flags += " --install"
+		}
+		if _flag(r.params, "installMissing", false) { flags += " --install-missing" }
+	}
+	let out = data.new_object()
+	data.put(out, "flags", data.text_of(flags))
+	data.put(out, "config", data.text_of(config))
+	data.put(out, "estimate", ops.truth(estimate))
+	return out
+}
+
+fn _tools(r: _Request) -> data.Node! {
+	if !_known(_asked(r, "target")) { fail("Unknown build target") }
+	if r.what=="studio.installBuildTools"&&_elsewhere(r) { fail("Build project changed") }
+	return data.new_object()
+}
+
+fn _request(q: data.Node) -> data.Node! {
+	let r = _Request {
+		what: data.text_in(q, "method", ""), params: data.member(q, "params"), game: data.member(q, "game"),
+		project: data.text_in(q, "project", ""), busy: _flag(q, "busy", false), unsaved: _flag(q, "unsaved", false),
+	}
+	match r.what {
+		"studio.buildRemoveFileRule"|"studio.buildFileTextureSize"|"studio.buildFileExclusion"|"studio.buildFileCompression" => {
+			return _file_rule(r)?
+		}
+		"studio.buildSplitLimit" => { return _split_limit(r)? }
+		"studio.buildSplitMode" => { return _split_mode(r)? }
+		"studio.buildCompression" => { return _compression(r)? }
+		"studio.buildGameWindow" => { return _window(r)? }
+		"studio.buildMarkup" => { return _markup(r)? }
+		"studio.buildProtection" => { return _protection(r)? }
+		"studio.buildSize" => { return _size(r)? }
+		"studio.buildWebGraphics" => { return _through(r, "graphics", "Web graphics", "web_graphics", ["mode"])? }
+		"studio.buildGpu" => { return _through(r, "gpu", "Graphics card", "gpu_preference", ["mode", "platform"])? }
+		"studio.buildAtlasEnabled" => { return _atlas_switch(r)? }
+		"studio.buildAtlasPage" => { return _atlas_page(r)? }
+		"studio.buildNativeProject" => {
+			if _elsewhere(r)||r.busy { fail("Project or build state changed") }
+			return data.new_object()
+		}
+		"studio.buildStart" => { return _start(r)? }
+		_ => { return _tools(r)? }
+	}
+}
+
+// ---- what the window shows
+
+fn _seen_rules(rules: data.Node) -> data.Node {
+	let out = data.new_list()
+	if rules.kind!=data.LIST { return out }
+	for rule in rules.items {
+		let row = data.new_object()
+		data.put(row, "rule", rule)
+		data.put(row, "original", data.text_of(_seen(rule)))
+		push(out.items, row)
+	}
+	return out
+}
+
+fn _show(out: data.Node, name: str, section: data.Node) {
+	data.put(out, name, section)
+	data.put(out, name+"Revision", data.text_of(_seen(section)))
+}
+
+fn _target_row(r: _Request, i: int, built: data.Node) -> data.Node {
+	let id = _TARGETS[i]
+	let own = _of_target(r, id)
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "name", data.text_of(_TITLES[i]))
+	data.put(out, "baseSize", data.member(own, "baseSize"))
+	data.put(out, "chunkSize", data.member(own, "chunkSize"))
+	data.put(out, "rules", _seen_rules(data.member(own, "files")))
+	data.put(out, "split", data.member(own, "split"))
+	var there = false
+	for x in built.items { there = there||x.text==id }
+	data.put(out, "built", ops.truth(there))
+	return out
+}
+
+fn _identity(game: data.Node) -> data.Node! {
+	let out = data.new_object()
+	for key in ["name", "id", "version"] { data.put(out, key, data.text_of(data.text_in(game, key, ""))) }
+	data.put(out, "build", ops.whole_node(ops.whole_of(data.member(game, "build"), 0)))
+	data.put(out, "orientation", data.text_of(data.text_in(game, "orientation", "")))
+	return out
+}
+
+// `q` has "game" and "project", the answers of operations "web", "gpu" and "native", each if there is one, "built": the folders of
+// finished builds, and "state": what only the host knows, for the end of the answer.
+fn _info(q: data.Node) -> data.Node! {
+	let game = data.member(q, "game")
+	let r = _Request { what: "", params: data.new_object(), game: game, project: "", busy: false, unsaved: false }
+	let pack = _packaging(r)
+	let out = data.new_object()
+	data.put(out, "gameWindow", data.member(game, "window"))
+	data.put(out, "windowRevision", data.text_of(_seen(data.member(game, "window"))))
+	_show(out, "protection", data.member(game, "protection"))
+	let size = data.new_object()
+	data.put(size, "optimizeSize", ops.truth(_flag(pack, "optimizeSize", true)))
+	data.put(size, "engineModules", data.text_of(_modules(data.member(pack, "engineModules"))))
+	data.put(size, "androidAbis", _emulator(r))
+	data.put(out, "size", size)
+	data.put(out, "sizeRevision", data.text_of(_seen_size(r)))
+	if data.has_name(q, "web") {
+		let web = data.new_object()
+		for k in ["mode", "webgpu", "pack", "packPath", "packBytes", "summary"] { data.put(web, k, data.member(data.member(q, "web"), k)) }
+		data.put(out, "webGraphics", web)
+		data.put(out, "webGraphicsRevision", data.text_of(_seen(data.member(game, "graphics"))))
+	}
+	if data.has_name(q, "gpu") {
+		data.put(out, "gpu", data.member(data.member(q, "gpu"), "modes"))
+		data.put(out, "gpuRevision", data.text_of(_seen(data.member(game, "gpu"))))
+	}
+	_show(out, "markup", data.member(game, "markup"))
+	if data.has_name(q, "native") { data.put(out, "nativeModules", data.member(q, "native")) }
+	data.put(out, "rules", _seen_rules(data.member(pack, "files")))
+	let targets = data.new_list()
+	for i in 0..len(_TARGETS) { push(targets.items, _target_row(r, i, data.member(q, "built"))) }
+	data.put(out, "project", data.member(q, "project"))
+	data.put(out, "baseSize", data.member(pack, "baseSize"))
+	data.put(out, "chunkSize", data.member(pack, "chunkSize"))
+	data.put(out, "splitDefault", ops.truth(_flag(pack, "split", false)))
+	data.put(out, "compression", ops.whole_node(ops.whole_of(data.member(pack, "level"), 0)))
+	data.put(out, "atlasEnabled", ops.truth(_atlas_enabled(r)))
+	data.put(out, "atlasPages", data.member(data.member(game, "atlas"), "maxPage"))
+	data.put(out, "targets", targets)
+	ops.with_all(out, data.member(q, "state"))
+	data.put(out, "identity", _identity(game)?)
+	return out
+}
+
+fn _list(at: data.Node, key: str) -> data.Node {
+	let x = data.member(at, key)
+	return x.kind==data.LIST ? x : data.new_list()
+}
+
+fn _size_rules(q: data.Node) -> data.Node! = size_rules(_list(q, "rules"), _list(q, "excluded"))
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [_part_of("request", _request), _part_of("info", _info), _part_of("size_rules", _size_rules)]
+}

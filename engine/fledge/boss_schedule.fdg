@@ -1,0 +1,288 @@
+// When bosses come (engine/mechanics/BossSchedule.h): windows of time that take one boss each, a request for each player or one for all,
+// a rest after a win. Who owns the game places the bosses and tells what became of them.
+use chances
+
+// Rules.
+const C_PERSONAL = 0
+const C_ROTATION = 1
+const C_ARCHETYPES = 2
+
+// A window.
+const W_ID = 0
+const W_START = 1
+const W_END = 2
+const W_REST = 3
+const W_NOT_LAST = 4 // not the boss of the window before
+const W_PAUSE = 5 // no waves while the boss lives
+const W_FIRST = 6 // of its bosses
+const W_MANY = 7
+const WINDOW = 8
+
+// A boss that a window can take. Archetype 0 is outside of the rotation.
+const V_BOSS = 0
+const V_WEIGHT = 1
+const V_ARCHETYPE = 2
+const VARIANT = 3
+
+// State.
+const S_NEXT = 0
+const S_LAST = 1
+const S_BEGUN = 2
+const S_SEEN = 3 // a bit for each archetype that was there
+const S_LATEST = 4 // archetype
+
+// A request: `words` of 64 bits, the same memory as `ticks` of 32 bits and `marks` of 8 bits.
+const R_WINDOW = 0
+const R_PLAYER = 1
+const R_BOSS = 2
+const R_ENTITY = 3
+const WORDS = 6
+const T_CAME = 8
+const T_REST = 9
+const TICKS = 12
+const M_CAME = 40
+const M_WON = 41
+const M_OFF = 42
+const MARKS = 48
+
+struct Requests {
+	words: [long]
+	ticks: [u32]
+	marks: [u8]
+}
+
+const LATEST = 4294967295
+
+const OPENED = 0
+const PENDING = 1
+const EXPIRED = 2
+
+struct Plan {
+	c, windows, variants: [long]
+}
+
+// The windows in the memory of the caller: 64 bits, 32 bits and 8 bits, how many numbers of 64 bits each has, where its marks begin.
+struct Windows {
+	words: [long]
+	ticks: [u32]
+	marks: [u8]
+	step, mark: int
+}
+
+const IN_REST = 4
+const IN_PAUSE = 1
+
+fn _place(w: Windows, id: long) -> int {
+	for i in 0..len(w.words)/w.step { if w.words[w.step*i]==id { return i } }
+	return -1
+}
+
+fn sound(p: Plan) -> bool {
+	let c = p.c
+	let w = p.windows
+	let v = p.variants
+	if len(w)/WINDOW>64||c[C_ROTATION]!=0&&(c[C_ARCHETYPES]==0||c[C_ARCHETYPES]>8) { return false }
+	var before: long = 0
+	for i in 0..len(w)/WINDOW {
+		let a = WINDOW*i
+		if w[a+W_ID]<=0||w[a+W_END]<=w[a+W_START]||w[a+W_START]<before||w[a+W_REST]>3600000||w[a+W_MANY]==0||w[a+W_MANY]>32 { return false }
+		for j in 0..i { if w[WINDOW*j+W_ID]==w[a+W_ID] { return false } }
+		for k in 0..int(w[a+W_MANY]) {
+			let b = VARIANT*(int(w[a+W_FIRST])+k)
+			if v[b+V_BOSS]<=0||v[b+V_WEIGHT]==0||v[b+V_WEIGHT]>1000000||v[b+V_ARCHETYPE]>8||c[C_ROTATION]!=0&&v[b+V_ARCHETYPE]>c[C_ARCHETYPES] { return false }
+		}
+		before = w[a+W_START]
+	}
+	return true
+}
+
+// The bits of all archetypes.
+fn _all(c: [long]) -> long = ((long(1)<<int(c[C_ARCHETYPES]&31))-1)&255
+
+fn allows(c: [long], seen, latest, archetype: long) -> bool {
+	if c[C_ROTATION]==0||archetype==0 { return true }
+	let all = _all(c)
+	return seen&all==all ? archetype!=latest : seen&_bit(archetype)==0
+}
+
+fn _bit(archetype: long) -> long = (long(1)<<int(archetype-1&31))&255
+
+// The bits of the archetypes that were there, after one more.
+fn recorded(c: [long], seen, archetype: long) -> long {
+	if c[C_ROTATION]==0||archetype==0 { return seen }
+	let all = _all(c)
+	return (seen&all==all ? 0 : seen)|_bit(archetype)
+}
+
+// The boss of a window by weight, 0 if none is allowed. `before`: the boss of the window before. Draws once at most.
+fn choose(p: Plan, window: int, s: [long], before: long, chance: [long]) -> long {
+	let w = p.windows
+	let v = p.variants
+	let a = WINDOW*window
+	let first = int(w[a+W_FIRST])
+	let many = int(w[a+W_MANY])
+	let other = p.c[C_ROTATION]==0&&w[a+W_NOT_LAST]!=0&&many>1
+	var total: long = 0
+	for k in first..first+many {
+		let b = VARIANT*k
+		if allows(p.c, s[S_SEEN], s[S_LATEST], v[b+V_ARCHETYPE])&&!(other&&v[b+V_BOSS]==before) { total += v[b+V_WEIGHT] }
+	}
+	if total==0 { return 0 }
+	var roll = total>1 ? chances.below(chance, total&LATEST) : 0
+	for k in first..first+many {
+		let b = VARIANT*k
+		if !allows(p.c, s[S_SEEN], s[S_LATEST], v[b+V_ARCHETYPE])||other&&v[b+V_BOSS]==before { continue }
+		if roll<v[b+V_WEIGHT] {
+			if p.c[C_ROTATION]!=0&&v[b+V_ARCHETYPE]!=0 {
+				s[S_SEEN] = recorded(p.c, s[S_SEEN], v[b+V_ARCHETYPE])
+				s[S_LATEST] = v[b+V_ARCHETYPE]
+			}
+			return v[b+V_BOSS]
+		}
+		roll -= v[b+V_WEIGHT]
+	}
+	return 0
+}
+
+fn _window(windows: [long], id: long) -> int {
+	for i in 0..len(windows)/WINDOW { if windows[WINDOW*i+W_ID]==id { return WINDOW*i } }
+	return -1
+}
+
+fn _among(rising: [long], id: long) -> bool {
+	var low = 0
+	var high = len(rising)
+	while low<high {
+		let middle = (low+high)/2
+		if rising[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(rising)&&rising[low]==id
+}
+
+fn _tell(out: [long], kind: int, window, player, boss: long) {
+	push(out, kind)
+	push(out, window)
+	push(out, player)
+	push(out, boss)
+}
+
+// One tick. `chosen`: the bosses of the windows until now, `players`: who still plays, rising. Gives how many windows opened and the boss of
+// each, how many requests are new and for each its window, player, boss and whether it is off already, then the events: kind, window, player
+// and boss. [-1] and nothing changes if something is not sound.
+fn step(p: Plan, s, chosen: [long], r: Requests, tick: long, players, chance: [long]) -> [long] {
+	let w = p.windows
+	let windows = len(w)/WINDOW
+	if !sound(p)||len(players)>64||s[S_BEGUN]!=0&&tick<=s[S_LAST]||s[S_NEXT]>windows||len(chosen)!=s[S_NEXT] { return [-1] }
+	for i in 0..len(players) { if players[i]<=0||i>0&&players[i]<=players[i-1] { return [-1] } }
+	s[S_BEGUN] = 1
+	s[S_LAST] = tick
+	let out: [long] = [0]
+	let told: [long] = []
+	let fresh: [long] = []
+	var next = int(s[S_NEXT])
+	var before = len(chosen)==0 ? 0 : chosen[len(chosen)-1]
+	while next<windows&&tick>=w[WINDOW*next+W_START] {
+		let a = WINDOW*next
+		let boss = tick<w[a+W_END] ? choose(p, next, s, before, chance) : 0
+		push(out, boss)
+		out[0] += 1
+		before = boss
+		next += 1
+		_tell(told, OPENED, w[a+W_ID], 0, boss)
+		if boss==0 { continue }
+		if p.c[C_PERSONAL]==0 {
+			_tell(fresh, 0, w[a+W_ID], 0, boss)
+		} else {
+			for one in players { _tell(fresh, 0, w[a+W_ID], one, boss) }
+		}
+	}
+	s[S_NEXT] = next
+	for i in 0..len(r.words)/WORDS {
+		if r.marks[MARKS*i+M_CAME]!=0||r.marks[MARKS*i+M_OFF]!=0 { continue }
+		let k = WORDS*i
+		if _ask(w, told, players, tick, r.words[k+R_WINDOW], r.words[k+R_PLAYER], r.words[k+R_BOSS]) { r.marks[MARKS*i+M_OFF] = 1 }
+	}
+	push(out, len(fresh)/4)
+	for i in 0..len(fresh)/4 {
+		let k = 4*i
+		let off = _ask(w, told, players, tick, fresh[k+1], fresh[k+2], fresh[k+3])
+		push(out, fresh[k+1])
+		push(out, fresh[k+2])
+		push(out, fresh[k+3])
+		push(out, off ? 1 : 0)
+	}
+	for v in told { push(out, v) }
+	return out
+}
+
+// Asks for a boss that is not there; whether it is too late for it.
+fn _ask(windows, told, players: [long], tick, window, player, boss: long) -> bool {
+	let a = _window(windows, window)
+	if a<0||tick>=windows[a+W_END] {
+		_tell(told, EXPIRED, window, player, boss)
+		return true
+	}
+	if player==0||_among(players, player) { _tell(told, PENDING, window, player, boss) }
+	return false
+}
+
+fn find(words: [long], window, player: long) -> int {
+	for i in 0..len(words)/WORDS { if words[WORDS*i+R_WINDOW]==window&&words[WORDS*i+R_PLAYER]==player { return i } }
+	return -1
+}
+
+fn came(r: Requests, window, player, entity, tick: long) -> bool {
+	let i = find(r.words, window, player)
+	if i<0||r.marks[MARKS*i+M_CAME]!=0||r.marks[MARKS*i+M_OFF]!=0||entity<=0 { return false }
+	r.marks[MARKS*i+M_CAME] = 1
+	r.words[WORDS*i+R_ENTITY] = entity
+	r.ticks[TICKS*i+T_CAME] = tick
+	return true
+}
+
+// A kill: the rest begins.
+fn won(windows: Windows, r: Requests, entity, tick: long) -> bool {
+	for i in 0..len(r.words)/WORDS {
+		let m = MARKS*i
+		if r.marks[m+M_CAME]==0||r.marks[m+M_WON]!=0||r.marks[m+M_OFF]!=0||r.words[WORDS*i+R_ENTITY]!=entity { continue }
+		let a = _place(windows, r.words[WORDS*i+R_WINDOW])
+		r.marks[m+M_WON] = 1
+		r.ticks[TICKS*i+T_REST] = min(tick+(a<0 ? 0 : long(windows.ticks[2*windows.step*a+IN_REST])), LATEST)
+		return true
+	}
+	return false
+}
+
+// The player left or the boss was taken away, which is no win. How many requests are off now.
+fn cancel(r: Requests, player: long) -> int {
+	var many = 0
+	for i in 0..len(r.words)/WORDS {
+		let m = MARKS*i
+		if r.words[WORDS*i+R_PLAYER]!=player||r.marks[m+M_WON]!=0||r.marks[m+M_OFF]!=0 { continue }
+		r.marks[m+M_OFF] = 1
+		many += 1
+	}
+	return many
+}
+
+// Whether a player gets the usual waves: not while a boss is on its way or lives, and not in the rest after it.
+fn waves(windows: Windows, r: Requests, tick, player: long) -> bool {
+	for i in 0..len(r.words)/WORDS {
+		let m = MARKS*i
+		let of = r.words[WORDS*i+R_PLAYER]
+		if of!=player&&of!=0||r.marks[m+M_OFF]!=0 { continue }
+		if r.marks[m+M_WON]!=0 {
+			if tick<long(r.ticks[TICKS*i+T_REST]) { return false }
+			continue
+		}
+		let a = _place(windows, r.words[WORDS*i+R_WINDOW])
+		if a<0||windows.marks[8*windows.step*a+windows.mark+IN_PAUSE]!=0 { return false }
+	}
+	return true
+}
+
+fn wins(r: Requests, player: long) -> int {
+	var many = 0
+	for i in 0..len(r.words)/WORDS { if r.words[WORDS*i+R_PLAYER]==player&&r.marks[MARKS*i+M_WON]!=0 { many += 1 } }
+	return many
+}

@@ -96,7 +96,7 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
 
 ### F6 (2026-12-12) surface rendering, NEREID hand-over
 
-- `engine/fluid/LiquaRender.{h,cpp}` + `LiquaShaders.h`, target `nemi_fluid_render` (`NEMI::fluid_render`).
+- `engine/fluid/LiquaRender.{h,cpp}` + `engine/render/shaders/liqua_draw.fdg`, target `nemi_fluid_render` (`NEMI::fluid_render`).
   Presentation only (float): render code, outside the compute twin catalog, checked by captured frames. One GLSL ES 3.00 body
   per stage plus MSL (entry points chosen by `#define` per shader). Passes: sphere-impostor depth splat into an
   RGBA16F target with a real depth buffer (linear depth, temperature, material, per-particle seed), additive
@@ -128,7 +128,7 @@ Metal and Android NOT RUN yet. Runners now compile `engine/core/Fixed.cpp`.
   come from the JSON literal (`Json::fx`) in the deterministic mode.
 - GameCore loads a map's `liqua` section (`GameCore::setupLiquids`): installs LIQUA only when the map has
   volumes, registers NEREID water persistence if no one did and installs the hand-over when a volume asks for it.
-- MCP (`apps/editor/core/LiquaOps.cpp`): `liqua_presets`, `liqua_list`, `liqua_get`, `liqua_set`, `liqua_delete`
+- MCP (`apps/editor/fledge/liqua_ops.fdg`, `apps/editor/core/LiquaOps.cpp`): `liqua_presets`, `liqua_list`, `liqua_get`, `liqua_set`, `liqua_delete`
   (map history, undoable), `liqua_preview` (read-only). Registry baseline in `tools/mcp/audit_registry.py`.
 - Studio: tool panel `liqua` ("Liquids", World group and workspace) over the same ops (`toolPanels.ts`,
   `StudioTools.h`). Skill `skills/world/nemi-liqua/SKILL.md`; user guide `docs/liqua.md`.

@@ -32,7 +32,7 @@
     "engine/fx/FxEffect.cpp",
     "engine/fx/FxEffect.h",
     "engine/gfx/Gfx.h",
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/metal/GfxMetal.mm",
     "engine/gfx/vulkan/VkDraw.cpp",
     "engine/render/MaterialBlend.h",
@@ -154,7 +154,7 @@
       "note": "Scoped macOS Debug/Rosetta acceptance: three480-frame scenes plus two720-frame linear/display loads (expected1024particles). Post-warmup CPU block means below16.67ms, sampled completed GPU frames below16.67ms and process peakRSS below512MiB. Allocation review records reusable particle buffers and recurring callback-list allocation; no zero-allocation, p95, leak or cross-device claim.",
       "evidence": [
         "docs/evidence/issues-material-performance-20261127/result.json",
-        "engine/fx/FxRender.cpp",
+        "engine/fledge/fx_show.fdg",
         "engine/render/Renderer3D.cpp"
       ]
     },
@@ -171,7 +171,6 @@
       "note": "Uses existing gfx blend state, Renderer3D, model/particle owners and PRISMA resolve. No package or competing rendering pipeline added.",
       "evidence": [
         "engine/render/MaterialBlend.h",
-        "engine/fx/FxRender.cpp",
         "engine/render/Renderer3D.cpp"
       ]
     },

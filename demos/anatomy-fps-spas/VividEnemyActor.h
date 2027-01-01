@@ -134,10 +134,7 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::HumanoidVivid;
         st.displayName = archetypeName();
-        st.stateTag = isObliterated() ? "OBLITERATED"
-            : (kin_.dead ? (isRagdollActive() ? "DEAD/RAGDOLL" : "DEAD")
-                : (isRagdollActive() ? "RAGDOLL"
-                    : (isFallen() ? "DOWNED" : (kin_.crawling ? "CRAWL" : "ALIVE"))));
+        st.stateTag = stateTag();
         st.woundOrShardCount = woundDeformer_.patchCount();
         st.locomotionMilli = kin_.lastLocomotionMilli;
         st.supportActive = (VividEnemyAiLocomotion::isLegLost(anatomy_, 11, 12) ? 0 : 1) +
@@ -150,6 +147,12 @@ public:
         st.isRagdoll = isRagdollActive();
         st.isDead = kin_.dead;
         return st;
+    }
+
+    // How it goes with them, in one word or two.
+    std::string stateTag() const {
+        return called::text(nemi_anatomy_state(0, int(kin_.dead) | int(isRagdollActive()) << 1 | int(isFallen()) << 2 |
+                                                     int(kin_.crawling) << 3 | int(isObliterated()) << 5));
     }
 
     OutcomeSummary applyAnatomyOutcome(const lib::mechanics::AnatomyProfileDef& profile,
@@ -177,13 +180,12 @@ public:
         return summary;
     }
 
-    template <typename SlideFn>
     void update(float dt,
                 const render::float3& playerPos,
                 EnemyBehaviorMode behavior,
                 EnemyReactionMode reactionMode,
                 SchismPhysicsWorld* physWorld,
-                SlideFn&& slideOnYard,
+                const SofArenaLevel& level,
                 std::vector<BloodPool>& bloodPools,
                 Random& visualRng) {
         kin_.animTime += dt;
@@ -194,7 +196,7 @@ public:
             dt, reactionMode, physWorld, bundle_.get(), ragdollSpecs_, anatomy_,
             bodyFrameMatrix(), modelWorldMatrix(), facePose_, ragdoll_, kin_, bloodPools, visualRng);
         VividEnemyAiLocomotion::stepStandingMovement(
-            dt, playerPos, behavior, bundle_.get(), kin_, std::forward<SlideFn>(slideOnYard));
+            dt, playerPos, behavior, bundle_.get(), kin_, level);
 
         kin_.locoBlend += (kin_.movingRatio - kin_.locoBlend) * std::min(1.0f, dt * 7.5f);
         if (kin_.locoBlend < 0.01f) {
@@ -306,8 +308,9 @@ private:
         try { walkClip_ = vivid::humanWalkPreviewClip(model, walkCfg); } catch (const std::exception&) { walkClip_ = {}; }
         try { idleClip_ = vivid::humanPreviewClip(model, 0, true); } catch (const std::exception&) { idleClip_ = {}; }
         render::bindPose(model, pose_);
-        rig_.bindFromModel(model);
-        ragdollSpecs_ = ArticulatedRagdoll::buildHumanoidSpecs(rig_);
+        rig_.bind(model, "person");
+        chestNode_ = model.findNode("spine_03");
+        ragdollSpecs_ = RagdollArchetypeSpecs::buildHumanoid(model);
         nodeMaterials_.assign(model.nodes.size(), -1);
         hasNodeMaterialOverrides_ = false;
         liveNodeMask_.assign(model.nodes.size(), 1u);
@@ -423,12 +426,12 @@ private:
         const mat4 bodyFrame = bodyFrameMatrix();
         if (overlays.armorVest && hasIntactChestArmor(profile)) {
             mat4 vestWorld = bodyFrame * mat4::translate({0.0f, 1.33f, 0.0f});
-            if (bundle_ && bundle_->asset.head && rig_.spine03 >= 0 &&
-                static_cast<std::size_t>(rig_.spine03) < facePose_.size() &&
-                static_cast<std::size_t>(rig_.spine03) < bundle_->asset.head->bindWorld.size()) {
+            if (bundle_ && bundle_->asset.head && chestNode_ >= 0 &&
+                static_cast<std::size_t>(chestNode_) < facePose_.size() &&
+                static_cast<std::size_t>(chestNode_) < bundle_->asset.head->bindWorld.size()) {
                 const mat4 m2b = modelToBodyMatrix();
-                vestWorld = bodyFrame * m2b * facePose_[static_cast<std::size_t>(rig_.spine03)] *
-                    bundle_->asset.head->bindWorld[static_cast<std::size_t>(rig_.spine03)].inverse() *
+                vestWorld = bodyFrame * m2b * facePose_[static_cast<std::size_t>(chestNode_)] *
+                    bundle_->asset.head->bindWorld[static_cast<std::size_t>(chestNode_)].inverse() *
                     m2b.inverse() * mat4::translate({0.0f, 1.33f, 0.0f});
             }
             renderer.drawMesh(*overlays.armorVest, vestWorld, {1.0f, 1.0f, 1.0f, 1.0f}, 0, 0.48f, 0.0f);
@@ -465,7 +468,8 @@ private:
     std::vector<int> nodeMaterials_;
     bool hasNodeMaterialOverrides_ = false;
     std::vector<uint8_t> liveNodeMask_;
-    VividRigHandles rig_;
+    JointRig rig_;
+    int chestNode_ = -1;
     VividWoundDeformer woundDeformer_;
     std::vector<RagdollPartSpec> ragdollSpecs_;
     ArticulatedRagdoll ragdoll_;

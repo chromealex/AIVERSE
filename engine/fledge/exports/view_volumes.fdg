@@ -1,0 +1,20 @@
+// C functions of gas on the GPU. `door` is that of the graphics device (engine/compute/fledge/DeviceDoor.h); `parts` and `now` are the rows of
+// gas_gpu.fdg, a box and a source those of volume_records.fdg. Texts say what went wrong.
+use gas_gpu
+use gpu
+
+@export(nemi_fdg_gas_gpu_bytes) fn gas_gpu_bytes(n: long) -> long = gas_gpu.bytes(n)
+@export(nemi_fdg_gas_gpu_make) fn gas_gpu_make(door: ptr, n: long, kernel: ptr, parts: [u32]) -> bool = gas_gpu.make(gpu.Gpu { door }, n, kernel, parts)
+@export(nemi_fdg_gas_gpu_destroy) fn gas_gpu_destroy(door: ptr, parts: [u32]) { gas_gpu.destroy(gpu.Gpu { door }, parts) }
+@export(nemi_fdg_gas_gpu_mark) fn gas_gpu_mark(door: ptr, now: [long]) { gas_gpu.mark(gpu.Gpu { door }, now) }
+
+// `once`: a source for this tick alone, for `seconds`; below 0 there is none.
+@export(nemi_fdg_gas_gpu_step) fn gas_gpu_step(door: ptr, parts: [u32], now: [long], walls: [u32], box: [f32], n, rounds: int, sources, once: [f32], seconds: f32) -> str {
+	return gas_gpu.step(gpu.Gpu { door }, parts, now, walls, gas_gpu.numbers(box, n, rounds, sources, once, seconds, now[gas_gpu.TICKS]), rounds)
+}
+@export(nemi_fdg_gas_gpu_clear) fn gas_gpu_clear(door: ptr, parts: [u32], now: [long], walls: [u32], box: [f32], n, rounds: int, sources, once: [f32], seconds: f32) -> str {
+	return gas_gpu.clear(gpu.Gpu { door }, parts, now, walls, gas_gpu.numbers(box, n, rounds, sources, once, seconds, now[gas_gpu.TICKS]))
+}
+@export(nemi_fdg_gas_gpu_give) fn gas_gpu_give(door: ptr, parts: [u32], now: [long], box: [f32], n, states: int, slots: long, smoke, heat, fuel: f32) -> str {
+	return gas_gpu.give(gpu.Gpu { door }, parts, now, box, n, states, slots, vec3(smoke, heat, fuel))
+}

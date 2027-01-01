@@ -1,0 +1,264 @@
+// A model drawn flat from one side into three pictures (colour and cover, normals, occlusion with roughness and metal), for the two or
+// six quads that stand for it far away.
+use math
+
+// ---- vectors
+
+value struct _V {
+	x, y, z: f32
+}
+
+fn _add(a, b: _V) -> _V = _V { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn _times(a: _V, s: f32) -> _V = _V { x: a.x*s, y: a.y*s, z: a.z*s }
+fn _dot(a, b: _V) -> f32 = a.x*b.x+a.y*b.y+a.z*b.z
+fn _cross(a, b: _V) -> _V = _V { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+
+fn _unit(a: _V) -> _V {
+	let l = sqrt(_dot(a, a))
+	return l>1e-8 ? _times(a, 1.0/l) : _V { x: 0.0, y: 1.0, z: 0.0 }
+}
+
+// ---- the source
+
+// `px` of a picture starts at `start`.
+value struct ProxyPicture {
+	start: long
+	w, h: int
+	repeat, nearest: int
+}
+
+// Pictures by number, -1: none.
+value struct ProxyLook {
+	r, g, b, a: f32 // linear
+	metallic, roughness, normal_scale, occlusion, cutoff: f32
+	turn, move_x, move_y, scale_x, scale_y: f32 // of the place in a picture
+	base, metal, normal, shade: int
+	masked, two_sided, colored: int
+}
+
+struct Source {
+	at: [f32] // SIZE numbers for each vertex, three vertices for each triangle
+	look: [int] // of each triangle
+	looks: [ProxyLook]
+	pictures: [ProxyPicture]
+	px: [u8]
+}
+
+// Position, normal, place in the picture, tangent and its side, colour from 0 to 1.
+const SIZE = 16
+
+value struct _Texel {
+	r, g, b, a: f32
+}
+
+fn _linear(v: f32) -> f32 = v<=0.04045 ? v/12.92 : math.powf((v+0.055)/1.055, 2.4)
+fn _srgb(v: f32) -> f32 = v<=0.0031308 ? v*12.92 : 1.055*math.powf(v, 1.0/2.4)-0.055
+fn _byte(v: f32) -> int = int(math.roundf(min(max(v, 0.0), 1.0)*255.0))
+fn _inside(v, n: int, repeat: bool) -> int = repeat ? (v%n+n)%n : min(max(v, 0), n-1)
+
+fn _texel(s: Source, p: ProxyPicture, x, y: int, color: bool) -> _Texel {
+	let k = p.start+long(_inside(y, p.h, p.repeat!=0)*p.w+_inside(x, p.w, p.repeat!=0))*4
+	let r = f32(s.px[k])/255.0
+	let g = f32(s.px[k+1])/255.0
+	let b = f32(s.px[k+2])/255.0
+	let a = f32(s.px[k+3])/255.0
+	return color ? _Texel { r: _linear(r), g: _linear(g), b: _linear(b), a: a } : _Texel { r: r, g: g, b: b, a: a }
+}
+
+fn _sample(s: Source, picture: int, u0, v0: f32, color: bool) -> _Texel {
+	if picture<0 { return _Texel { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }
+	let p = s.pictures[picture]
+	let u = p.repeat!=0 ? u0-floor(u0) : min(max(u0, 0.0), 1.0)
+	let v = p.repeat!=0 ? v0-floor(v0) : min(max(v0, 0.0), 1.0)
+	let x = u*f32(p.w)-0.5
+	let y = v*f32(p.h)-0.5
+	if p.nearest!=0 { return _texel(s, p, int(floor(x+0.5)), int(floor(y+0.5)), color) }
+	let ix = int(floor(x))
+	let iy = int(floor(y))
+	let fx = x-f32(ix)
+	let fy = y-f32(iy)
+	var c = _Texel { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	for j in 0..2 {
+		for i in 0..2 {
+			let t = _texel(s, p, ix+i, iy+j, color)
+			let w = (i==1 ? fx : 1.0-fx)*(j==1 ? fy : 1.0-fy)
+			c = _Texel { r: c.r+t.r*w, g: c.g+t.g*w, b: c.b+t.b*w, a: c.a+t.a*w }
+		}
+	}
+	return c
+}
+
+// ---- one side
+
+// Looks against `n`; u to the right and v up are across, from low to high.
+value struct ProxySide {
+	ux, uy, uz, vx, vy, vz, nx, ny, nz: f32
+	low_u, high_u, low_v, high_v: f32
+}
+
+// Three pictures of the same size with a tile for each side.
+struct Sheet {
+	w: int
+	color, normal, packed: [u8]
+}
+
+const MOST_WORK: long = 100000000
+
+fn _edge(ax, ay, bx, by, cx, cy: f32) -> f32 = (bx-ax)*(cy-ay)-(by-ay)*(cx-ax)
+fn _least(a, b, c: f32, size: int) -> int = min(max(int(floor(min(min(a, b), c))), 0), size-1)
+fn _most(a, b, c: f32, size: int) -> int = min(max(int(math.ceil(max(max(a, b), c))), 0), size-1)
+
+// Draws into size by size pixels at left, top. `depth`: how far out along n each pixel is, -infinity before. Returns `work` and what
+// it added; fails when that is too much.
+fn draw(s: Source, side: ProxySide, sheet: Sheet, left, top, size: int, depth: [f32], work: long) -> long! {
+	let u_way = _V { x: side.ux, y: side.uy, z: side.uz }
+	let v_way = _V { x: side.vx, y: side.vy, z: side.vz }
+	let out = _V { x: side.nx, y: side.ny, z: side.nz }
+	var done = work
+	let q = array(6, f32(0.0))
+	let w = array(3, f32(0.0))
+	for t in 0..len(s.look) {
+		let first = t*3*SIZE
+		for k in 0..3 {
+			let i = first+k*SIZE
+			let p = _V { x: s.at[i], y: s.at[i+1], z: s.at[i+2] }
+			q[2*k] = (_dot(p, u_way)-side.low_u)/(side.high_u-side.low_u)*f32(size)
+			q[2*k+1] = (_dot(p, v_way)-side.low_v)/(side.high_v-side.low_v)*f32(size)
+		}
+		let area = _edge(q[0], q[1], q[2], q[3], q[4], q[5])
+		let look = s.looks[s.look[t]]
+		if abs(area)<1e-9||look.two_sided==0&&area<=0.0 { continue }
+		let x0 = _least(q[0], q[2], q[4], size)
+		let x1 = _most(q[0], q[2], q[4], size)
+		let y0 = _least(q[1], q[3], q[5], size)
+		let y1 = _most(q[1], q[3], q[5], size)
+		done += long(x1-x0+1)*long(y1-y0+1)
+		if done>MOST_WORK { fail("modeling: surface proxy: raster budget exceeded; lower resolution or split source") }
+		let cosine = math.cosf(look.turn)
+		let sine = math.sinf(look.turn)
+		for y in y0..y1+1 {
+			for x in x0..x1+1 {
+				let px = f32(x)+0.5
+				let py = f32(y)+0.5
+				w[0] = _edge(q[2], q[3], q[4], q[5], px, py)/area
+				w[1] = _edge(q[4], q[5], q[0], q[1], px, py)/area
+				w[2] = _edge(q[0], q[1], q[2], q[3], px, py)/area
+				if w[0]<-1e-6||w[1]<-1e-6||w[2]<-1e-6 { continue }
+				var d: f32 = 0.0
+				for k in 0..3 {
+					let i = first+k*SIZE
+					d += _dot(_V { x: s.at[i], y: s.at[i+1], z: s.at[i+2] }, out)*w[k]
+				}
+				if d<=depth[y*size+x] { continue }
+				var u: f32 = 0.0
+				var v: f32 = 0.0
+				var hand: f32 = 0.0
+				var n = _V { x: 0.0, y: 0.0, z: 0.0 }
+				var along = n
+				var tint = _Texel { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+				for k in 0..3 {
+					let i = first+k*SIZE
+					n = _add(n, _times(_V { x: s.at[i+3], y: s.at[i+4], z: s.at[i+5] }, w[k]))
+					u += s.at[i+6]*w[k]
+					v += s.at[i+7]*w[k]
+					along = _add(along, _times(_V { x: s.at[i+8], y: s.at[i+9], z: s.at[i+10] }, w[k]))
+					hand += s.at[i+11]*w[k]
+					tint = _Texel {
+						r: tint.r+s.at[i+12]*w[k], g: tint.g+s.at[i+13]*w[k],
+						b: tint.b+s.at[i+14]*w[k], a: tint.a+s.at[i+15]*w[k],
+					}
+				}
+				let su = u*look.scale_x
+				let sv = v*look.scale_y
+				u = look.move_x+cosine*su-sine*sv
+				v = look.move_y+sine*su+cosine*sv
+				var c = _sample(s, look.base, u, v, true)
+				c = _Texel { r: c.r*look.r, g: c.g*look.g, b: c.b*look.b, a: c.a*look.a }
+				if look.colored!=0 { c = _Texel { r: c.r*tint.r, g: c.g*tint.g, b: c.b*tint.b, a: c.a*tint.a } }
+				if look.masked!=0&&c.a<look.cutoff { continue }
+				depth[y*size+x] = d
+				n = _unit(n)
+				along = _unit(_add(along, _times(_times(n, _dot(along, n)), -1.0)))
+				if look.normal>=0 {
+					let t = _sample(s, look.normal, u, v, false)
+					let across = _times(_cross(n, along), hand<0.0 ? -1.0 : 1.0)
+					let bent = _add(_times(along, (t.r*2.0-1.0)*look.normal_scale), _times(across, (t.g*2.0-1.0)*look.normal_scale))
+					n = _unit(_add(bent, _times(n, t.b*2.0-1.0)))
+				}
+				if area<0.0 { n = _times(n, -1.0) }
+				let metal = _sample(s, look.metal, u, v, false)
+				let shade = _sample(s, look.shade, u, v, false)
+				let at = ((top+y)*sheet.w+left+x)*4
+				sheet.color[at] = _byte(_srgb(c.r))
+				sheet.color[at+1] = _byte(_srgb(c.g))
+				sheet.color[at+2] = _byte(_srgb(c.b))
+				sheet.color[at+3] = 255
+				sheet.normal[at] = _byte(_dot(n, u_way)*0.5+0.5)
+				sheet.normal[at+1] = _byte(_dot(n, v_way)*0.5+0.5)
+				sheet.normal[at+2] = _byte(_dot(n, out)*0.5+0.5)
+				sheet.normal[at+3] = 255
+				sheet.packed[at] = _byte(1.0-look.occlusion+look.occlusion*shade.r)
+				sheet.packed[at+1] = _byte(metal.g*look.roughness)
+				sheet.packed[at+2] = _byte(metal.b*look.metallic)
+				sheet.packed[at+3] = 255
+			}
+		}
+	}
+	return done
+}
+
+// Gives the pixels around what is drawn the colour of a neighbour, `steps` pixels far, in a tile of size by size pixels at left, top.
+// Alpha of the colour stays, so holes stay open.
+fn grow(sheet: Sheet, left, top, size, steps: int) {
+	var full = array(size*size, false)
+	for y in 0..size { for x in 0..size { full[y*size+x] = sheet.color[((top+y)*sheet.w+left+x)*4+3]!=0 } }
+	for step in 0..steps {
+		let next = copy(full)
+		for y in 0..size {
+			for x in 0..size {
+				if full[y*size+x] { continue }
+				for side in 0..4 {
+					let nx = x+(side==0 ? -1 : side==1 ? 1 : 0)
+					let ny = y+(side==2 ? -1 : side==3 ? 1 : 0)
+					if nx<0||nx>=size||ny<0||ny>=size||!full[ny*size+nx] { continue }
+					let to = ((top+y)*sheet.w+left+x)*4
+					let from = ((top+ny)*sheet.w+left+nx)*4
+					for c in 0..3 {
+						sheet.color[to+c] = sheet.color[from+c]
+						sheet.normal[to+c] = sheet.normal[from+c]
+						sheet.packed[to+c] = sheet.packed[from+c]
+					}
+					next[y*size+x] = true
+					break
+				}
+			}
+		}
+		full = next
+	}
+}
+
+test "a square is seen from its front only" {
+	let s = Source { at: [], look: [0, 0], looks: [], pictures: [], px: [] }
+	push(s.looks, ProxyLook {
+		r: 1.0, g: 0.0, b: 0.0, a: 1.0, metallic: 0.0, roughness: 1.0, normal_scale: 1.0, occlusion: 1.0, cutoff: 0.5,
+		turn: 0.0, move_x: 0.0, move_y: 0.0, scale_x: 1.0, scale_y: 1.0, base: -1, metal: -1, normal: -1, shade: -1,
+		masked: 0, two_sided: 0, colored: 0,
+	})
+	let corners = [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1]
+	for i in 0..6 {
+		push(s.at, f32(corners[2*i]))
+		push(s.at, f32(corners[2*i+1]))
+		for v in [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 1.0] { push(s.at, f32(v)) }
+	}
+	let side = ProxySide {
+		ux: 1.0, uy: 0.0, uz: 0.0, vx: 0.0, vy: 1.0, vz: 0.0, nx: 0.0, ny: 0.0, nz: 1.0,
+		low_u: 0.0, high_u: 2.0, low_v: 0.0, high_v: 1.0,
+	}
+	let none: f32 = -1.0/0.0
+	let sheet = Sheet { w: 4, color: array(64, 0), normal: array(64, 0), packed: array(64, 0) }
+	draw(s, side, sheet, 0, 0, 4, array(16, none), 0)?
+	assert sheet.color[0]==255&&sheet.color[3]==255&&sheet.color[12+3]==0
+	assert sheet.normal[2]==255&&sheet.packed[1]==255&&sheet.packed[2]==0
+	grow(sheet, 0, 0, 4, 1)
+	assert sheet.color[8]==255&&sheet.color[8+3]==0&&sheet.color[12]==0
+}

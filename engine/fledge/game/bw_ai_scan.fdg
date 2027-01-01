@@ -1,0 +1,60 @@
+// Bishop's delayed decisions use observations from the previous scan.
+// Preserve them outside the version 2 C++ bot archive. GPU-TWIN and SIMD
+// exempt for sequential archive IO.
+use bishop as planner
+use game/archive as ar
+use game/bw_ai_bots as bots
+use game/bw_ai_state as bw
+use game/game
+use game/num
+use game/pools
+
+fn through(g:game.Game,s:bw.State,x:bots.Scratch,a:ar.Archive) -> bool {
+	if a.writing&&len(x.scans)==0 { return true }
+	if ar.half(a,1)!=1||ar.small(a,s.player,1)!=s.player||ar.half(a,s.last_tick)!=s.last_tick { return false }
+	let points = len(filter(pools.by_index(g.garrison),e=>pools.has(g.unit,e)))
+	let n = ar.count(a,len(x.scans),116)
+	if !a.ok||n==0||n>points { return false }
+	let z = num.zero()
+	var previous = -1
+	for i in 0..n {
+		if !a.writing {
+			push(x.scans,planner.BwScan {damage:z,defense:z,near_defense:z,near_damage:z,units:z,holds:z,attacked:z,wave:z})
+			push(x.outlook,planner.BwOutlook {damage:z,defense:z,enemies:z,allies:z,point:0,mine:0,own:0,spare:0})
+			push(x.reserved,0)
+		}
+		let v = x.scans[i]
+		v.damage = ar.number(a,v.damage)
+		v.defense = ar.number(a,v.defense)
+		v.near_defense = ar.number(a,v.near_defense)
+		v.near_damage = ar.number(a,v.near_damage)
+		v.units = ar.number(a,v.units)
+		v.holds = ar.number(a,v.holds)
+		v.attacked = ar.number(a,v.attacked)
+		v.wave = ar.number(a,v.wave)
+		let o = x.outlook[i]
+		o.damage = ar.number(a,o.damage)
+		o.defense = ar.number(a,o.defense)
+		o.enemies = ar.number(a,o.enemies)
+		o.allies = ar.number(a,o.allies)
+		o.point = ar.signed(a,o.point,4)
+		o.mine = ar.signed(a,o.mine,4)
+		o.own = ar.signed(a,o.own,4)
+		o.spare = ar.signed(a,o.spare,4)
+		x.reserved[i] = ar.signed(a,x.reserved[i],4)
+		if !a.ok||o.point<=previous||o.point>=points||o.mine<0||o.mine>1||o.own<0||o.own>1||o.spare!=0||x.reserved[i]<0 { return false }
+		previous = o.point
+	}
+	x.clusters = bw._ints(a,x.clusters)
+	var at = 0
+	while at<len(x.clusters) {
+		let k = x.clusters[at]
+		if k<=0||k>n||k>len(x.clusters)-at-1 { return false }
+		for i in 0..k {
+			let row = x.clusters[at+1+i]
+			if row<0||row>=n||x.outlook[row].own==0 { return false }
+		}
+		at += k+1
+	}
+	return a.ok
+}

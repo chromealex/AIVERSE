@@ -1,0 +1,359 @@
+// C functions of the parts that belong to the graphics interfaces Vulkan, GLES, Metal and WebGPU.
+use compute_policy
+use compute_report
+use feedback_object
+use gles_compute
+use glsl_text
+use gpu
+use gpu_budget
+use gpu_check
+use gpu_choice
+use gpu_sort
+use gpu_times
+use page_files
+use page_mips
+use page_store
+use stream_object
+use texture_residency
+use texture_stream
+use twin_report
+use virtual_pages
+use virtual_prefetch
+
+// Shaders as text for Vulkan and WebGPU (engine/gfx/vulkan/VkGlslText.h). `shadow` has one place.
+@export(nemi_fdg_glsl_translated) fn glsl_translated(body, head: str, vertex: bool, shadow: [long]) -> str {
+	return glsl_text.translated(body, head, vertex, shadow)
+}
+
+@export(nemi_fdg_glsl_scaled_bytes) fn glsl_scaled_bytes(body: str, places: long) -> str {
+	return glsl_text.scaled_bytes(body, places)
+}
+
+// Compute shaders for GLES 3.1 (engine/gfx/GlesComputeSource.h).
+@export(nemi_fdg_gles_compute) fn gles_compute_text(source: str, mixed: bool, buffers, textures: int, image: bool) -> str {
+	return gles_compute.make(source, mixed, buffers, textures, image)
+}
+
+@export(nemi_fdg_glsl_hash) fn glsl_hash(text: [u8]) -> u64 {
+	return glsl_text.hash_of(text)
+}
+
+// ---- pages of virtual textures (engine/gfx/VirtualTexturePages.h, VirtualTexturePageTable.h)
+
+@export(nemi_fdg_pages_clear) fn pages_clear(head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long]) {
+	virtual_pages.clear(virtual_pages.Pages { head, slots, index, changes })
+}
+
+@export(nemi_fdg_pages_reserve) fn pages_reserve(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer: int,
+	pin: bool
+) -> virtual_pages.Allocation {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	if !virtual_pages.valid(head, level, x, y, layer) { return virtual_pages.Allocation { slot: -1, generation: 0, ready: false, upload: false } }
+	return virtual_pages.reserve(p, virtual_pages.key_of(level, x, y, layer), pin)
+}
+
+@export(nemi_fdg_pages_complete) fn pages_complete(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer, slot: int,
+	generation: long,
+	ok: bool
+) -> bool {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	return virtual_pages.valid(head, level, x, y, layer)&&virtual_pages.complete(p, virtual_pages.key_of(level, x, y, layer), slot, generation, ok)
+}
+
+// What to do with a page: 0 touch, 1 pin, 2 unpin, 3 evict.
+@export(nemi_fdg_pages_mark) fn pages_mark(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	level, x, y, layer, what: int
+) -> bool {
+	let p = virtual_pages.Pages { head, slots, index, changes }
+	if !virtual_pages.valid(head, level, x, y, layer) { return false }
+	let key = virtual_pages.key_of(level, x, y, layer)
+	if what==0 { return virtual_pages.touch(p, key) }
+	return what==3 ? virtual_pages.evict(p, key) : virtual_pages.pin(p, key, what==1)
+}
+
+// The slot of a finished page or -1; with `up` also that of a coarser one.
+@export(nemi_fdg_pages_resolve) fn pages_resolve(
+	slots: [virtual_pages.PageSlot], index: [int],
+	level, x, y, layer: int
+) -> int {
+	return virtual_pages.resolve_one(slots, index, level, x, y, layer)
+}
+
+@export(nemi_fdg_pages_resolve_up) fn pages_resolve_up(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int],
+	level, x, y, layer: int
+) -> int {
+	if !virtual_pages.valid(head, level, x, y, layer) { return -1 }
+	return virtual_pages.resolve_up(head, slots, index, level, x, y, layer)
+}
+
+@export(nemi_fdg_pages_changes) fn pages_changes(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	revision: long,
+	most: int
+) -> int {
+	return virtual_pages.changes_since(virtual_pages.Pages { head, slots, index, changes }, revision, most)
+}
+
+@export(nemi_fdg_pages_table) fn pages_table(
+	head: [long], slots: [virtual_pages.PageSlot], index: [int], changes: [long],
+	cells: [int],
+	dirty: [bool],
+	width, height, selectors: int,
+	since: long
+) -> long {
+	let table = virtual_pages.Table { cells, dirty, width, height, selectors }
+	return virtual_pages.rebuild(table, virtual_pages.Pages { head, slots, index, changes }, since)
+}
+
+@export(nemi_fdg_page_mip_bytes) fn page_mip_bytes(side, levels: int) -> long { return page_mips.chain_bytes(side, levels) }
+
+@export(nemi_fdg_page_mips) fn page_mips_build(out: [u8], side, levels: int, srgb: bool) { page_mips.build(out, 0, side, levels, srgb) }
+
+// ---- what to load (engine/gfx/VirtualTexturePrefetch.h, VirtualTextureFeedback.h, VirtualTexturePrefetchWrap.h)
+
+@export(nemi_fdg_prefetch_plan) fn prefetch_plan(
+	regions: [virtual_prefetch.Region],
+	tiles_x, tiles_y, levels, layers, most_regions, candidates, examined, requests: int,
+	pin_coarsest: bool,
+	resident: fn(long) -> bool,
+	numbers: [long]
+) -> [virtual_prefetch.Request] {
+	let limits = virtual_prefetch.Limits { tiles_x, tiles_y, levels, layers, regions: most_regions, candidates, examined, requests, pin_coarsest }
+	return virtual_prefetch.plan(virtual_prefetch.planner(), regions, limits, resident, numbers)
+}
+
+@export(nemi_fdg_feedback_decode) fn feedback_decode(
+	texels: [int],
+	tiles_x, tiles_y, levels, layers, unique, most: int,
+	numbers: [long]
+) -> [virtual_prefetch.Region] {
+	let limits = virtual_prefetch.Limits { tiles_x, tiles_y, levels, layers, regions: 0, candidates: 0, examined: 0, requests: 0, pin_coarsest: false }
+	return virtual_prefetch.decode(texels, limits, unique, most, numbers)
+}
+
+@export(nemi_fdg_feedback_page_at) fn feedback_page_at(u, v: f64, level, layer, tiles_x, tiles_y, mode_u, mode_v: int) -> long {
+	return virtual_prefetch.page_at(u, v, level, layer, tiles_x, tiles_y, mode_u, mode_v)
+}
+
+// The regions inside 0..1, or one of the layer -1 if that is not possible.
+@export(nemi_fdg_prefetch_wrapped) fn prefetch_wrapped(regions: [virtual_prefetch.Region], mode_u, mode_v, most: int) -> [virtual_prefetch.Region] {
+	let out: [virtual_prefetch.Region] = []
+	if virtual_prefetch.wrapped(regions, mode_u, mode_v, most, out) { return out }
+	return [virtual_prefetch.Region { u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0, layer: -1, level: 0, priority: 0 }]
+}
+
+// ---- levels of streamed textures (engine/gfx/TextureMipResidency.h)
+
+@export(nemi_fdg_residency_next) fn residency_next(states: [u8], levels, layers: int) -> int {
+	return texture_residency.next(states, levels, layers)
+}
+
+@export(nemi_fdg_residency_whole) fn residency_whole(states: [u8], level, layers: int) -> bool {
+	return texture_residency.whole(states, level, layers)
+}
+
+@export(nemi_fdg_residency_finest) fn residency_finest(states: [u8], levels, layers: int) -> int {
+	return texture_residency.finest(states, levels, layers)
+}
+
+// ---- pictures as pages (engine/gfx/VirtualTexturePageArchiveWriter.h)
+
+// `a` holds the numbers of page_store.fdg; the answers are what went wrong. `image` gives the bytes of a layer.
+@export(nemi_fdg_page_store_pack) fn page_store_pack(root: str, a, sizes, limits: [long], image: fn(int) -> ptr) -> str {
+	return page_store.pack(root, a, sizes, limits, image)
+}
+
+@export(nemi_fdg_page_store_load) fn page_store_load(dir: str, a, limits: [long]) -> str { return page_store.load(dir, a, limits) }
+
+@export(nemi_fdg_page_store_check) fn page_store_check(manifest, dir: str, a, limits: [long]) -> str {
+	return page_store.check(manifest, dir, a, limits)
+}
+
+// ---- where algorithms of the compute catalogue run (engine/compute/ComputePolicy.h, ComputeProfile.h, ComputeRuntime.h)
+
+@export(nemi_fdg_compute_apply) fn compute_apply(rows: [compute_policy.ComputeTwin], log: [compute_policy.ComputeSwitch], counts: [long], at: int) {
+	compute_policy.apply(rows, compute_policy.Log { log, counts }, at)
+}
+
+@export(nemi_fdg_compute_frame) fn compute_frame(
+	rows: [compute_policy.ComputeTwin], log: [compute_policy.ComputeSwitch], counts: [long],
+	seen, late: [compute_policy.ComputeStats],
+	cpu_ms, gpu_ms: f64,
+	throttled: bool
+) {
+	compute_policy.frame(rows, compute_policy.Log { log, counts }, seen, late, compute_policy.Load { cpu: cpu_ms, gpu: gpu_ms, throttled })
+}
+
+@export(nemi_fdg_compute_averages) fn compute_averages(seen: [compute_policy.ComputeStats], ran: [bool], all: [f64], sums: [f32]) {
+	compute_policy.averages(seen, ran, all, sums)
+}
+
+@export(nemi_fdg_compute_add) fn compute_add(sum, one: [compute_policy.ComputeStats]) { compute_policy.add(sum, one) }
+
+@export(nemi_fdg_compute_report) fn compute_report_text(
+	state: [compute_report.ComputeState],
+	device: str,
+	rows: [compute_report.ComputeRow], texts: [str], history: [f32], switches: [compute_policy.ComputeSwitch]
+) -> str {
+	return compute_report.document(state[0], device, rows, texts, history, switches)
+}
+
+@export(nemi_fdg_compute_refused) fn compute_refused(action, twin, mode: str, known: bool, frames: long) -> str {
+	return compute_report.refused(action, twin, mode, known, frames)
+}
+
+@export(nemi_fdg_compute_mode) fn compute_mode(name: str) -> int = compute_report.mode_named(name)
+
+// ---- a graphics device for code in Fledge (gpu.fdg, engine/compute/fledge/DeviceDoor.h); `door` is that of the device
+
+// engine/spatial/GpuRadixSort.h. `most`: pairs that a buffer may have.
+@export(nemi_fdg_gpu_sort) fn gpu_sort_pairs(door: ptr, kernels: [u32], a, b, scratch: int, count: long, bits: int, most: long) -> int {
+	return gpu_sort.sort_pairs(gpu.Gpu { door }, kernels, a, b, scratch, count, bits, most)
+}
+
+@export(nemi_fdg_gpu_sort_plan) fn gpu_sort_plan(count, most: long, starts, sizes: [int]) -> gpu_sort.SortPlan {
+	return gpu_sort.plan(count, most, starts, sizes)
+}
+
+// For tests/fledge/gpu_door.cpp: every operation once, a picture, many draws.
+@export(nemi_fdg_gpu_calls) fn gpu_calls(door, kernel: ptr) -> str {
+	return gpu_check.calls(gpu.Gpu { door }, kernel)
+}
+
+@export(nemi_fdg_gpu_picture) fn gpu_picture(door: ptr, size: int) -> long {
+	return gpu_check.draw_picture(gpu.Gpu { door }, size)
+}
+
+@export(nemi_fdg_gpu_read) fn gpu_read(door: ptr, ticket: long, to: [u32]) -> long {
+	return gpu_check.read_into(gpu.Gpu { door }, ticket, to)
+}
+
+@export(nemi_fdg_gpu_steps) fn gpu_steps(door: ptr, rows: [long]) -> int {
+	return gpu_check.steps(gpu.Gpu { door }, rows)
+}
+
+@export(nemi_fdg_gpu_draws) fn gpu_draws(door: ptr, n: int) -> long {
+	return gpu_check.many_draws(gpu.Gpu { door }, n)
+}
+
+// ---- what the users of a device share (engine/gfx/GpuAllocationBudget.h, GpuBackgroundWorkBudget.h, GpuPresentationWorkBudget.h)
+
+@export(nemi_fdg_gpu_reserve) fn gpu_reserve(s: [long], bytes, most: long) -> bool { return gpu_budget.reserve(s, bytes, most) }
+
+@export(nemi_fdg_gpu_retire) fn gpu_retire(s, held: [long], bytes, fence: long) -> bool { return gpu_budget.retire(s, held, bytes, fence) }
+
+@export(nemi_fdg_gpu_collect) fn gpu_collect(s, held: [long], done: long) { gpu_budget.collect(s, held, done) }
+
+@export(nemi_fdg_gpu_background) fn gpu_background(s: [long], frame, fence, done, work, bytes: long) -> int {
+	return gpu_budget.background(s, frame, fence, done, work, bytes)
+}
+
+@export(nemi_fdg_gpu_picture_work) fn gpu_picture_work(s: [long], frame, fence, done, items, slots, nodes, pairs: long) -> int {
+	return gpu_budget.picture(s, frame, fence, done, items, slots, nodes, pairs)
+}
+
+// ---- times of the GPU (engine/gfx/GpuTimingRouter.h)
+
+@export(nemi_fdg_times_subscribe) fn times_subscribe(h: [long]) -> long { return gpu_times.subscribe(h) }
+
+@export(nemi_fdg_times_unsubscribe) fn times_unsubscribe(h: [long], tags: [gpu_times.FrameTag], times: [gpu_times.GpuTime], client: long) {
+	gpu_times.unsubscribe(h, tags, times, client)
+}
+
+@export(nemi_fdg_times_cancel) fn times_cancel(h: [long], tags: [gpu_times.FrameTag], client, tag: long) { gpu_times.cancel(h, tags, client, tag) }
+
+@export(nemi_fdg_times_ask) fn times_ask(h: [long], tags: [gpu_times.FrameTag], client, tag: long) -> long {
+	return gpu_times.ask(h, tags, client, tag)
+}
+
+@export(nemi_fdg_times_arrive) fn times_arrive(
+	h: [long], tags: [gpu_times.FrameTag], times: [gpu_times.GpuTime],
+	raw: long,
+	ms: f64,
+	valid: bool
+) { gpu_times.arrive(h, tags, times, raw, ms, valid) }
+
+@export(nemi_fdg_times_take) fn times_take(h: [long], times, to: [gpu_times.GpuTime], client: long) -> int {
+	return gpu_times.take(h, times, to, client)
+}
+
+@export(nemi_fdg_scope_begin) fn scope_begin(h: [long], parts: [gpu_times.ScopeTag], fence: long) -> long { return gpu_times.scope(h, parts, fence) }
+
+@export(nemi_fdg_scope_drop) fn scope_drop(h: [long], parts: [gpu_times.ScopeTag], raw: long) { gpu_times.drop_scope(h, parts, raw) }
+
+@export(nemi_fdg_scope_arrive) fn scope_arrive(
+	h: [long], parts: [gpu_times.ScopeTag], old: [gpu_times.GpuTime],
+	raw: long,
+	ms: f64,
+	valid: bool
+) { gpu_times.scope_arrive(h, parts, old, raw, ms, valid) }
+
+@export(nemi_fdg_scope_expire) fn scope_expire(h: [long], parts: [gpu_times.ScopeTag], done: long) { gpu_times.scope_expire(h, parts, done) }
+
+@export(nemi_fdg_scope_take) fn scope_take(h: [long], parts: [gpu_times.ScopeTag], to: [gpu_times.GpuTime], raw: long) -> bool {
+	return gpu_times.scope_take(h, parts, to, raw)
+}
+
+@export(nemi_fdg_scope_old) fn scope_old(h: [long], old, to: [gpu_times.GpuTime]) -> int { return gpu_times.take_old(h, old, to) }
+
+// ---- streamed textures and the pages of virtual textures (engine/gfx/fledge/TextureStreams.cpp)
+
+// Objects with a memory of their own: call what this gives for every operation. `limits`: bytes of all textures, bytes that wait, bytes and
+// parts that one drain sends.
+@export(nemi_fdg_streams_open) fn streams_open(
+	door: ptr,
+	limits: [long],
+	said: fn(str),
+	accepts: fn(long, ptr, long) -> bool,
+	read: fn(long, long),
+	next: fn() -> long,
+	take: fn(long, ptr),
+	where: fn(ptr, ptr),
+	pages: fn([long], [virtual_pages.PageSlot], [int], [int]),
+	regions: fn() -> [virtual_prefetch.Region],
+	tickets: fn([long]),
+	names: fn([long], [long], [long], [texture_stream.Sent], [long])
+) -> fn(stream_object.StreamOp, long, long, ptr) -> long {
+	return stream_object.open(door, limits, stream_object.Host { said, accepts, files: page_files.Files { read, next, take }, where, pages, regions, tickets, names })
+}
+
+// ---- pictures to draw into, and what the GPU says about the pages of virtual textures (engine/gfx/fledge/PageFeedback.cpp)
+
+@export(nemi_fdg_feedback_open) fn feedback_open(
+	door: ptr,
+	said: fn(str),
+	give: fn([virtual_prefetch.Region]),
+	where: fn(ptr, ptr)
+) -> fn(feedback_object.FeedbackOp, long, long) -> bool {
+	return feedback_object.open(door, feedback_object.Host { said, give, where })
+}
+
+// ---- the choice of a GPU (engine/gfx/GpuPreference.h) and what its name says (GpuTier.h)
+
+@export(nemi_fdg_gpu_choose) fn gpu_choose(kinds: [int], bytes: [long], usable: [bool], preference: int) -> int {
+	return gpu_choice.choose(kinds, bytes, usable, preference)
+}
+
+@export(nemi_fdg_gpu_weak) fn gpu_weak(name: str) -> bool = gpu_choice.is_weak(name)
+
+@export(nemi_fdg_gpu_mobile) fn gpu_mobile(name: str) -> bool = gpu_choice.is_mobile(name)
+
+@export(nemi_fdg_gpu_ray_tier) fn gpu_ray_tier(name: str, traces, tables: bool) -> int = gpu_choice.ray_tier(name, traces, tables)
+
+// ---- the twin bench (engine/compute/TwinBench.h)
+
+@export(nemi_fdg_twin_summary) fn twin_summary(times: [f64]) -> twin_report.TwinSample = twin_report.summary(times)
+
+@export(nemi_fdg_twin_report) fn twin_report_text(rows: [twin_report.TwinRow], texts: [str], backend, device: str, software, table: bool) -> str {
+	return table ? twin_report.table(rows, texts, backend, device, software) : twin_report.document(rows, texts, backend, device, software)
+}
+
+@export(nemi_fdg_twin_software) fn twin_software(device: str) -> bool = twin_report.is_software(device)
+
+@export(nemi_fdg_twin_passed) fn twin_passed(rows: [twin_report.TwinRow], same: bool) -> bool = twin_report.passed(rows, same)

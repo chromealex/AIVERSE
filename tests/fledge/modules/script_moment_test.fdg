@@ -1,0 +1,92 @@
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/rule_scripts as script
+use game/tables
+
+fn _match(s:script.Scripts) -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules:@"{""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600}}",
+		map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "script moment restores start, disabled flags, area rows and same-tick timer order" {
+	let s = script.scripts()
+	let saved = s.state
+	script.on(s,"start",(g,e)=>tables.add_whole(saved,"starts",1))
+	script.action(s,"add",(g,c)=>tables.set_whole(saved,"digits",10*tables.whole(saved,"digits")+tables.as_whole(c.arg,0)))
+	let r = _match(s)?
+	let inside = s.inside[0]
+	let timers = s.timers
+	push(inside,u64(18446744073709551614))
+	script.after(r.g,num.one(),"later",tables.Text("hello"))
+	script.after(r.g,num.zero(),"add",tables.Whole(2))
+	script.after(r.g,num.zero(),"add",tables.Whole(1))
+	let initial = run.checksum(r)
+	let point = run.moment(r)
+	assert run.step(r)&&run.step(r)
+	assert s.started&&tables.whole(saved,"starts")==1&&tables.whole(saved,"digits")==21
+	let after = run.checksum(r)
+	s.disabled[0] = 1
+	script.run(r.g,s,"missing",script.new_call(r.g))
+	pop(inside)
+	script.after(r.g,num.zero(),"extra",tables.Nothing)
+	run.go_back(r,point)
+	assert run.checksum(r)==initial&&!s.started&&s.disabled[0]==0&&len(s.unknown)==0
+	assert len(inside)==1&&inside[0]==18446744073709551614
+	assert s.next_seq==3&&len(timers)==3&&timers[0].seq==1&&timers[1].seq==2&&timers[2].seq==0
+	assert run.step(r)&&run.step(r)&&run.checksum(r)==after
+	assert tables.whole(s.state,"digits")==21&&tables.whole(saved,"starts")==1
+}
+
+test "script moment keeps nested table and entity references through reordered pool rows" {
+	let s = script.scripts()
+	script.on(s,"start",(g,e)=>tables.set_flag(s.state,"start",true))
+	let r = _match(s)?
+	let root = tables.group_at(tables.group(s.state,"scores"),-5)
+	tables.set_number(root,"n",num.ratio(1,3))
+	let a = r.g.transform.owner[0]
+	let b = r.g.transform.owner[1]
+	tables.set_unit(script.data(r.g,a),"other",b)
+	let held = script.data(r.g,b)
+	tables.set_text(held,"x","before")
+	let initial = run.checksum(r)
+	let first = run.share_moment(r)
+	let second = run.share_moment(r)
+	run.before_write(r)
+	script.clear_data(r.g,a)
+	tables.set_text(held,"x","after")
+	tables.set_flag(root,"new",true)
+	tables.set_number(root,"n",num.zero())
+	run.take_moment(r,first)
+	let changed = run.checksum(r)
+	run.go_back(r,second)
+	assert run.checksum(r)==initial&&s.data.owner[0]==a&&s.data.owner[1]==b
+	assert tables.unit(script.data(r.g,a),"other")==b&&tables.text(held,"x")=="before"
+	assert tables.number(root,"n")==num.ratio(1,3)&&!tables.holds(root,"new")
+	tables.set_flag(held,"held",true)
+	assert script.has_data(r.g,b,"held")
+	run.go_back(r,first)
+	assert run.checksum(r)==changed&&!pools.has(s.data,a)&&tables.text(held,"x")=="after"
+	run.go_back(r,second)
+	assert run.checksum(r)==initial
+}
+
+test "script moment restores entity data even without user handlers" {
+	let s = script.scripts()
+	let r = _match(s)?
+	let a = r.g.transform.owner[0]
+	let b = r.g.transform.owner[1]
+	tables.set_whole(script.data(r.g,a),"count",31)
+	let before = run.checksum(r)
+	let point = run.moment(r)
+	script.clear_data(r.g,a)
+	tables.set_whole(script.data(r.g,b),"count",99)
+	run.go_back(r,point)
+	assert len(s.data.owner)==1&&s.data.owner[0]==a
+	assert tables.whole(script.data(r.g,a),"count")==31&&run.checksum(r)==before
+}

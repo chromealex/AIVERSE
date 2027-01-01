@@ -1,0 +1,70 @@
+// Which line of a dialogue somebody says (engine/fledge/Minds.h). The lines and what they give away belong to the game; this only chooses. The memory of C++ in
+// place. Who listens: 64 bit numbers 0 conversation, 1 turn, 2 the listener, 3 the topics that the speaker knows, 4 those it may talk about; 16 bit ones 20 trust, 21 affinity, 22
+// fear. A line, 72 bytes: 64 bit numbers 0 its id, 1 the topics it needs, 2 those it gives away; 32 bit ones 6 the topic of the memory that matters, 8 its
+// priority; 16 bit ones 14 the least trust, 15 the least confidence of the memory, 18 to 21 the weights of trust, affinity, fear and memory, 22 to 27 those of the
+// traits, 28 to 31 those of the feelings; byte 64 whether it may be said, byte 65 whether hearsay is enough.
+use memories
+use temper
+
+const LINE = 9
+const INVALID = 0
+const TOO_MUCH = 1
+const NOTHING = 2
+const CHOSEN = 3
+
+// `person`: whether there is a character, `recalls`: whether there is a memory. `out`: the place of the line, its score, the work.
+fn choose(big: [u64], small: [u16], person: bool, traits: [u16], own: [u64], recalls: bool, head: [u64], limits: [u32], episodes: [memories.MindEpisode], ids: [u64], words: [int], topics: [u32], weights: [i16], now: u64, budget: long, out: [long]) -> int {
+	let many = len(ids)/LINE
+	out[0] = -1
+	out[1] = 0
+	out[2] = 0
+	if big[0]==0||big[1]==0||big[2]==0||small[20]>1000||small[21]>1000||small[22]>1000||many>128||budget==0||budget>131072 { return INVALID }
+	if recalls&&(!memories.sound(head, limits, episodes, len(episodes))||now<head[4]) { return INVALID }
+	let mood: [u16] = [0, 0, 0, 0]
+	if person&&!temper.feelings(traits, own, now, mood) { return INVALID }
+	out[2] = 1+many*(11+len(episodes))
+	if out[2]>budget { return TOO_MUCH }
+	var last: u64 = 0
+	for i in 0..many {
+		let q = LINE*i
+		let h = 4*q
+		let id = ids[q]
+		let topic: long = topics[2*q+6]
+		let first = words[2*q+8]
+		if id<=last||id>9223372036854775807||weights[h+14]<0||weights[h+14]>1000||weights[h+15]<0||weights[h+15]>1000||first<-1000000||first>1000000||topic==0&&(weights[h+15]!=0||weights[h+21]!=0) {
+			out[0] = -1
+			return INVALID
+		}
+		for k in h+18..h+32 {
+			if weights[k]<-1000||weights[k]>1000 {
+				out[0] = -1
+				return INVALID
+			}
+		}
+		last = id
+		// To know something is not to be allowed to say it.
+		let gives = ids[q+2]
+		if weights[h+32]&255==0||small[20]<weights[h+14]||(ids[q+1]|gives)&~big[3]!=0||gives&~big[4]!=0 { continue }
+		var sure: long = 0
+		if topic!=0 {
+			let hearsay = weights[h+32]>>8&255!=0
+			for e in episodes {
+				if e.subject!=big[2]||e.topic!=topic||!hearsay&&e.origin==memories.REPORTED { continue }
+				sure = max(sure, memories.confidence(e, long(limits[1]), limits[2]&65535, now))
+			}
+			if sure==0 { continue }
+		}
+		if sure<weights[h+15] { continue }
+		var score: long = first+small[20]*weights[h+18]/1000+small[21]*weights[h+19]/1000+small[22]*weights[h+20]/1000
+		score += sure*weights[h+21]/1000
+		if person {
+			for k in 0..temper.TRAITS { score += (traits[k]-500)*weights[h+22+k]/500 }
+			for k in 0..temper.FEELINGS { score += mood[k]*weights[h+28+k]/1000 }
+		}
+		if out[0]<0||score>out[1] {
+			out[0] = i
+			out[1] = score
+		}
+	}
+	return out[0]<0 ? NOTHING : CHOSEN
+}

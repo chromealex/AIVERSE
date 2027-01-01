@@ -1,0 +1,249 @@
+// Reads a profile of a body in layers (anatomy.fdg). It comes back as numbers in a row in the order in which the functions read them; the name of a zone
+// is its length and its bytes. The first thing that is wrong ends in an error that says where.
+use combat
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use real
+
+fn _kinds() -> [str] = ["slash", "blunt", "pierce", "ballistic", "explosive", "thermal", "acid", "custom0", "custom1", "custom2", "custom3"]
+fn _layers() -> [str] = ["armor", "skin", "flesh", "bone", "internal", "shell", "mechanical"]
+fn _roles() -> [str] = ["none", "leg", "wheel", "wing", "thruster", "arm"]
+fn _styles() -> [str] = ["none", "plane_cut", "voronoi_3d", "radial_glass"]
+
+const _TAG = 1000000 // the largest id of a slot, a cue, a kind of wound
+
+fn _object(r: kit.Reader, v: doc.At, path: str, known: [str]) -> kit.Place {
+	let p = kit.place(r, v, path, [])
+	for row in p.o.names { if !any(known, k => doc.says(r.doc, row, k)) { kit.say(r, path+"."+doc.text_of(r.doc, row)+": unknown key") } }
+	return p
+}
+
+// A whole number that is written as one.
+fn _whole(r: kit.Reader, v: doc.At, path: fn() -> str, low, high: long) -> long {
+	if !kit.is_number(r, v) {
+		kit.say(r, path()+": expected integer")
+		return low
+	}
+	let x = r.doc.rows[v.row]
+	for i in x.from..x.to {
+		let c = r.doc.text[i]
+		if c=='.'||c=='e'||c=='E' {
+			kit.say(r, path()+": fractional or exponent value not allowed")
+			return low
+		}
+	}
+	let n = doc.number(r.doc, v)
+	if !(n>=f64(low)&&n<=f64(high)) {
+		kit.say(r, path()+$": value out of range [{low}..{high}]")
+		return low
+	}
+	return long(n)
+}
+
+fn _int(r: kit.Reader, p: kit.Place, key: str, other, low, high: long) -> long {
+	let v = kit.at(p, key)
+	return v.row<0 ? other : _whole(r, v, () => p.path+"."+key, low, high)
+}
+
+fn _needed(r: kit.Reader, p: kit.Place, key: str, low, high: long) -> long {
+	if !kit.has(p, key) { kit.say(r, p.path+"."+key+": required integer") }
+	return _int(r, p, key, low, low, high)
+}
+
+fn _flag(r: kit.Reader, p: kit.Place, key: str, other: bool) -> long = kit.flag(r, p, key, other) ? 1 : 0
+
+fn _word(r: kit.Reader, p: kit.Place, key: str, needed: bool) -> str {
+	let v = kit.at(p, key)
+	if v.row<0 {
+		if needed { kit.say(r, p.path+"."+key+": required string") }
+		return ""
+	}
+	if !kit.is_text(r, v) { kit.say(r, p.path+"."+key+": expected string") }
+	return kit.word(r, v)
+}
+
+fn _which(r: kit.Reader, words: [str], name, path, what: str) -> int {
+	let at = find(words, name)
+	if at<0 { kit.say(r, path+": unknown "+what+" '"+name+"'") }
+	return max(at, 0)
+}
+
+fn _milli(n: long) -> long = real.ratio(real.Fix { raw: 0 }, n, 1000).raw
+
+fn _vec(r: kit.Reader, p: kit.Place, key: str) -> [long] {
+	let v = kit.at(p, key)
+	let list = doc.list_of(r.doc, v)
+	if len(list)!=3 {
+		kit.say(r, p.path+"."+key+": expected 3-element milli-unit integer array")
+		return [0, 0, 0]
+	}
+	let out: [long] = [0, 0, 0]
+	for i in 0..3 { out[i] = _milli(_whole(r, list[i], () => p.path+$".{key}[{i}]", -100000000, 100000000)) }
+	return out
+}
+
+fn _add(out, more: [long]) { for x in more { push(out, x) } }
+
+fn _damage(r: kit.Reader, j: kit.Place, out: [long]) {
+	if !kit.has(j, "damageConfig") {
+		_add(out, [1, 1, 1, 1, 1000, 1000, 1000, 0])
+		return
+	}
+	let p = _object(r, kit.at(j, "damageConfig"), j.path+".damageConfig", ["allowDismemberment", "allowGibbing", "allowExitWounds", "allowCavityWounds", "severThresholdScaleMilli", "gibThresholdScaleMilli", "woundRadiusScaleMilli", "maxGibChunksPerZone"])
+	for key in ["allowDismemberment", "allowGibbing", "allowExitWounds", "allowCavityWounds"] { push(out, _flag(r, p, key, true)) }
+	push(out, _int(r, p, "severThresholdScaleMilli", 1000, 0, 10000))
+	push(out, _int(r, p, "gibThresholdScaleMilli", 1000, 0, 10000))
+	push(out, _int(r, p, "woundRadiusScaleMilli", 1000, 100, 5000))
+	push(out, _int(r, p, "maxGibChunksPerZone", 0, 0, 8))
+}
+
+fn _rules(r: kit.Reader, j: kit.Place, out: [long]) {
+	if !kit.has(j, "rules") {
+		_add(out, [0, 450, 0, 300, 250, 400, 0])
+		return
+	}
+	let p = _object(r, kit.at(j, "rules"), j.path+".rules", ["crawlSlotId", "crawlThresholdMilli", "knockdownSlotId", "knockdownDropMilli", "disarmSlotIds", "disarmThresholdMilli", "staggerTraumaThresholdMilli"])
+	push(out, _int(r, p, "crawlSlotId", 0, 0, _TAG))
+	push(out, _int(r, p, "crawlThresholdMilli", 450, 0, 1000))
+	push(out, _int(r, p, "knockdownSlotId", 0, 0, _TAG))
+	push(out, _int(r, p, "knockdownDropMilli", 300, 0, 1000))
+	push(out, _int(r, p, "disarmThresholdMilli", 250, 0, 1000))
+	push(out, _int(r, p, "staggerTraumaThresholdMilli", 400, 0, 10000000))
+	let list = _few(r, p, "disarmSlotIds", "expected bounded integer array")
+	push(out, len(list))
+	for i in 0..len(list) { push(out, _whole(r, list[i], () => p.path+$".disarmSlotIds[{i}]", 1, _TAG)) }
+}
+
+// A list that may be missing, with 32 items at most.
+fn _few(r: kit.Reader, p: kit.Place, key, fault: str) -> [doc.At] {
+	let v = kit.at(p, key)
+	if v.row<0 { return [] }
+	if kit.kind(r, v)==data.LIST&&doc.size_of(r.doc, v)<=32 { return doc.list_of(r.doc, v) }
+	kit.say(r, p.path+"."+key+": "+fault)
+	return []
+}
+
+// What a layer does with each kind of harm.
+fn _harms(r: kit.Reader, p: kit.Place, key: str, other, most: long, out: [long]) {
+	let first = len(out)
+	for _ in 0..11 { push(out, other) }
+	if !kit.has(p, key) { return }
+	let o = kit.place(r, kit.at(p, key), p.path+"."+key, [])
+	for i in 0..len(o.o.names) {
+		let name = doc.text_of(r.doc, o.o.names[i])
+		let which = _which(r, _kinds(), name, o.path+"."+name, "damage type")
+		out[first+which] = _whole(r, o.o.values[i], () => o.path+"."+name, 0, most)
+	}
+}
+
+fn _layer(r: kit.Reader, v: doc.At, path: str, out: [long]) {
+	let p = _object(r, v, path, ["id", "kind", "maxIntegrity", "surfaceCueTag", "repairable", "damageMultMilli", "passThroughMilli"])
+	push(out, _needed(r, p, "id", 1, _TAG))
+	push(out, _which(r, _layers(), _word(r, p, "kind", true), path+".kind", "layer kind"))
+	push(out, _needed(r, p, "maxIntegrity", 1, 10000000))
+	push(out, _int(r, p, "surfaceCueTag", 0, 0, _TAG))
+	push(out, _flag(r, p, "repairable", true))
+	_harms(r, p, "damageMultMilli", 1000, 10000, out)
+	_harms(r, p, "passThroughMilli", 0, 1000, out)
+}
+
+// Kind, a, b, half, radius, yaw.
+fn _shape(r: kit.Reader, v: doc.At, path: str) -> [long] {
+	let any_ = kit.place(r, v, path, [])
+	let kind = find(["sphere", "capsule", "box"], _word(r, any_, "kind", true))
+	if kind<0 {
+		kit.say(r, path+".kind: expected sphere, capsule or box")
+		return array(12, long(0))
+	}
+	let p = _object(r, v, path, kind==0 ? ["kind", "aMilli", "radiusMilli"] : kind==1 ? ["kind", "aMilli", "bMilli", "radiusMilli"] : ["kind", "aMilli", "halfMilli", "yawMilliTurns"])
+	let out: [long] = [kind]
+	_add(out, _vec(r, p, "aMilli"))
+	_add(out, kind==combat.CAPSULE ? _vec(r, p, "bMilli") : [0, 0, 0])
+	_add(out, kind==combat.BOX ? _vec(r, p, "halfMilli") : [0, 0, 0])
+	push(out, kind==combat.BOX ? 0 : _milli(_needed(r, p, "radiusMilli", 1, _TAG)))
+	push(out, kind==combat.BOX ? _milli(_int(r, p, "yawMilliTurns", 0, -1000, 1000)) : 0)
+	if !combat.sound_shape(map(out, x => real.Fix { raw: x }), 0, kind) { kit.say(r, path+": invalid CombatShape geometry") }
+	return out
+}
+
+fn _zone(r: kit.Reader, v: doc.At, path: str, out: [long]) -> long {
+	let p = _object(r, v, path, [
+		"id", "parentId", "name", "visualBoneId", "stumpCapId", "massMilli", "vital", "severable", "gibable", "regrowable", "bodyDamageScaleMilli",
+		"fractureBoneRatioMilli", "severIntegrityThresholdMilli", "gibOverkillMultiplierMilli", "localBoneAxisMilli", "cutAngleCosMaxMilli",
+		"severAngleBonusMilli", "shape", "layers", "capabilities", "cutWoundType", "fractureWoundType", "severWoundType", "supportRole",
+		"fractureStyle", "capSurfaceTag"
+	])
+	let id = _needed(r, p, "id", 1, 1000000000)
+	push(out, id)
+	push(out, _int(r, p, "parentId", 0, 0, 1000000000))
+	let name = _word(r, p, "name", false)
+	push(out, len(name))
+	for i in 0..len(name) { push(out, int(name[i])) }
+	push(out, _int(r, p, "visualBoneId", 0, 0, _TAG))
+	push(out, _int(r, p, "stumpCapId", 0, 0, _TAG))
+	push(out, _int(r, p, "massMilli", 1000, 1, 100000000))
+	push(out, _flag(r, p, "vital", false))
+	push(out, _flag(r, p, "severable", true))
+	push(out, _flag(r, p, "gibable", true))
+	push(out, _flag(r, p, "regrowable", false))
+	push(out, _int(r, p, "bodyDamageScaleMilli", 1000, 0, 10000))
+	push(out, _int(r, p, "fractureBoneRatioMilli", 350, 0, 1000))
+	push(out, _int(r, p, "severIntegrityThresholdMilli", 0, 0, 1000))
+	push(out, _int(r, p, "gibOverkillMultiplierMilli", 2000, 0, 10000))
+	_add(out, kit.has(p, "localBoneAxisMilli") ? _vec(r, p, "localBoneAxisMilli") : [0, 65536, 0])
+	push(out, _int(r, p, "cutAngleCosMaxMilli", 450, 0, 1000))
+	push(out, _int(r, p, "severAngleBonusMilli", 500, 0, 10000))
+	push(out, kit.has(p, "shape") ? 1 : 0)
+	if kit.has(p, "shape") { _add(out, _shape(r, kit.at(p, "shape"), path+".shape")) }
+
+	if kit.kind(r, kit.at(p, "layers"))!=data.LIST { kit.say(r, path+".layers: expected non-empty array") }
+	let layers = doc.list_of(r.doc, kit.at(p, "layers"))
+	if len(layers)<1||len(layers)>8 { kit.say(r, path+".layers: must contain 1..8 layers") }
+	push(out, len(layers))
+	for i in 0..len(layers) { _layer(r, layers[i], path+$".layers[{i}]", out) }
+
+	let parts = _few(r, p, "capabilities", "expected bounded array")
+	push(out, len(parts))
+	for i in 0..len(parts) {
+		let c = _object(r, parts[i], path+$".capabilities[{i}]", ["slotId", "intactMilli", "fracturedMilli", "severedMilli"])
+		push(out, _needed(r, c, "slotId", 1, _TAG))
+		push(out, _needed(r, c, "intactMilli", 0, 1000))
+		push(out, _int(r, c, "fracturedMilli", 0, 0, 1000))
+		push(out, _int(r, c, "severedMilli", 0, 0, 1000))
+	}
+	push(out, _int(r, p, "cutWoundType", 0, 0, _TAG))
+	push(out, _int(r, p, "fractureWoundType", 0, 0, _TAG))
+	push(out, _int(r, p, "severWoundType", 0, 0, _TAG))
+	push(out, kit.has(p, "supportRole") ? _which(r, _roles(), _word(r, p, "supportRole", true), path+".supportRole", "support role") : 0)
+	push(out, kit.has(p, "fractureStyle") ? _which(r, _styles(), _word(r, p, "fractureStyle", true), path+".fractureStyle", "fracture style") : 0)
+	push(out, _int(r, p, "capSurfaceTag", 0, 0, _TAG))
+	return id
+}
+
+fn read(d: doc.Doc, path: str) -> [long]! {
+	let r = kit.reader(d, true)
+	let j = _object(r, doc.At { row: 0 }, path, ["id", "version", "maxActiveFragments", "maxGibsPerSever", "maxPersistentWounds", "damageConfig", "rules", "zones"])
+	let out: [long] = []
+	push(out, _needed(r, j, "id", 1, 1000000000))
+	push(out, _int(r, j, "version", 1, 1, 1000000))
+	push(out, _int(r, j, "maxActiveFragments", 32, 1, 64))
+	push(out, _int(r, j, "maxGibsPerSever", 4, 1, 8))
+	push(out, _int(r, j, "maxPersistentWounds", 0, 0, 64))
+	_damage(r, j, out)
+	_rules(r, j, out)
+	if kit.kind(r, kit.at(j, "zones"))!=data.LIST { kit.say(r, path+".zones: expected non-empty array") }
+	let zones = doc.list_of(r.doc, kit.at(j, "zones"))
+	if len(zones)<1||len(zones)>64 { kit.say(r, path+".zones: must contain 1..64 zones") }
+	if r.wrong!="" { fail(r.wrong) }
+	push(out, len(zones))
+	let ids: [long] = []
+	for i in 0..len(zones) {
+		let there = path+$".zones[{i}]"
+		let id = _zone(r, zones[i], there, out)
+		if contains(ids, id) { kit.say(r, there+".id: duplicate zone id") }
+		push(ids, id)
+		if r.wrong!="" { fail(r.wrong) }
+	}
+	return out
+}

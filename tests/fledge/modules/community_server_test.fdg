@@ -1,0 +1,52 @@
+use game/community_server as extension
+use game/gather_lab
+use game/server_data
+use game_data as data
+use match_host as relay
+use match_house as house
+use map_info
+
+fn _random(b:[u8]) {}
+fn _read(name:str) -> str! { fail("unexpected file read") }
+fn _player(slot,kind:int) -> relay.MachinePlayer = relay.MachinePlayer {slot,kind,team:slot,who:0,name:""}
+fn _room() -> relay.MachineCase = relay.MachineCase {
+	room:9,seed:3,game:extension.GAME,rules:relay.usual_rules(),
+	map:map_info.MapInfo {file:extension.MAP,title:"Gather",sum:42,teams:[1,2]},
+	players:[_player(1,house.HUMAN),_player(2,house.BOT)]
+}
+
+test "community server requires one game replay directory and private spool" {
+	let cfg = relay.usual(_random)
+	let doc = data.parse(@"{""spoolParent"":""sandbox""}")?
+	if let _ = extension.configure(doc,cfg,_read,p=>true) { assert false }
+	else why { assert contains(why,"exclusive") }
+	cfg.replays = "demos"
+	if let _ = extension.configure(doc,cfg,_read,p=>true) { assert false }
+	else why { assert contains(why,"dedicated") }
+	cfg.games[extension.GAME] = "gather"
+	if let _ = extension.configure(doc,cfg,_read,p=>false) { assert false }
+	else why { assert contains(why,"private existing") }
+	let e = extension.configure(doc,cfg,_read,p=>p=="sandbox")?
+	if let machine = cfg.machines { assert machine.kind==gather_lab.REPLY } else { assert false }
+	if let _ = extension.configure(doc,cfg,_read,p=>true) { assert false }
+	else why { assert contains(why,"exclusive") }
+	e.close()
+	e.close()
+}
+
+test "community server rejects swapped seats changed rates foreign content and absent advice" {
+	let c = _room()
+	assert extension.accepts(c)
+	c.players[0].kind = house.BOT
+	assert !extension.accepts(c)
+	c.players[0].kind = house.HUMAN
+	c.rules.ticks = 30
+	assert !extension.accepts(c)
+	c.rules.ticks = 20
+	let d = server_data.MatchData {manifest:data.new_object(),rules:data.new_object(),map_:data.new_object(),module:"game",sum:41,asset:_read}
+	if let _ = extension.reference(d,c) { assert false } else why { assert contains(why,"room") }
+	d.sum = 42
+	if let _ = extension.reference(d,c) { assert false } else why { assert contains(why,"modules") }
+	d.rules = data.parse(@"{""nativeModules"":[{""id"":""ai_gather_lab""}]}")?
+	if let _ = extension.reference(d,c) { assert false } else why { assert contains(why,"not enabled") }
+}

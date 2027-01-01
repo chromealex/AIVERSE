@@ -1,0 +1,833 @@
+// What a map says about the weather of PHYSIS (engine/physis/Physis*Assets.h, PhysisProjectConfig.h): the grid, zones of wind, storms,
+// fields of gravity, tornadoes with their ways, banks of fog and thunder, and places that catch fire. Every reader gives a list of numbers in
+// the order in which the C++ side takes them. The first thing that is wrong ends the reading, and its text says what and where.
+use climate
+use game_rows as doc
+use packet
+use real
+use rules_doc
+use space
+use weather
+
+const TICKS: long = 2147483647
+const RANGE = 1000000 // metres
+const _NAMED = 0 // which words the errors start with
+const _TORNADO = 1
+
+struct Source[T] {
+	book: rules_doc.Book[T]
+	block: doc.At // "physis" of the map
+	rate: long // ticks in a second
+	style: int
+}
+
+fn source[T: real.Real](book: rules_doc.Book[T], row: int, rate: long, style: int) -> Source[T] {
+	return Source { book, block: doc.At { row: row }, rate: max(rate, long(1)), style }
+}
+
+fn _bad(style: int, id, what: str) -> str = (style==_NAMED ? "PHYSIS field '" : "PHYSIS tornado '")+id+"': "+what
+
+fn _whole[T: real.Real](s: Source[T], n: long) -> T = real.whole(s.book.one, n)
+fn _ratio[T: real.Real](s: Source[T], n, d: long) -> T = real.ratio(s.book.one, n, d)
+fn _off[T: real.Real](s: Source[T], v: doc.At) -> bool = rules_doc.is_null(s.book, v)
+fn _least[T: real.Real](a, b: T) -> T = b<a ? b : a
+
+fn _exact(text: str, below: bool) -> bool {
+	for i in 0..len(text) {
+		if text[i]=='.'||text[i]=='e'||text[i]=='E'||!below&&text[i]=='-' { return false }
+	}
+	return true
+}
+
+fn _literal[T: real.Real](s: Source[T], v: doc.At) -> str = doc.text_of(s.book.doc, v.row)
+
+// ---- one value of an object ----
+
+fn number[T: real.Real](s: Source[T], o: doc.At, key: str, other, low, high: T, id: str) -> T! {
+	let v = rules_doc.at(s.book, o, key)
+	if rules_doc.is_null(s.book, v) { return other }
+	if !rules_doc.is_number(s.book, v) { fail(_bad(s.style, id, s.style==_NAMED ? "number required" : key+" must be a number")) }
+	let x = rules_doc.as_real(s.book, v, other)?
+	if x<low||high<x { fail(_bad(s.style, id, s.style==_NAMED ? "numeric value out of range" : key+" out of range")) }
+	return x
+}
+
+fn whole[T: real.Real](s: Source[T], o: doc.At, key: str, other, high: long, id: str) -> long! {
+	let v = rules_doc.at(s.book, o, key)
+	if rules_doc.is_null(s.book, v) { return other }
+	if !rules_doc.is_number(s.book, v)||!_exact(_literal(s, v), s.style==_NAMED) {
+		fail(_bad(s.style, id, s.style==_NAMED ? "integer required" : key+" must be a non-negative integer"))
+	}
+	let n = rules_doc.as_whole(s.book, v, -1)?
+	if n<0||n>high { fail(_bad(s.style, id, s.style==_NAMED ? "integer out of range" : key+" out of range")) }
+	return n
+}
+
+fn flag[T: real.Real](s: Source[T], o: doc.At, key: str, other: bool, id: str) -> bool! {
+	let v = rules_doc.at(s.book, o, key)
+	if rules_doc.is_null(s.book, v) { return other }
+	if !rules_doc.is_truth(s.book, v) { fail(_bad(s.style, id, s.style==_NAMED ? "boolean required" : key+" must be boolean")) }
+	return rules_doc.as_flag(s.book, v, other)
+}
+
+fn _zero[T: real.Real](s: Source[T]) -> space.Three[T] = space.Three { x: _whole(s, 0), y: _whole(s, 0), z: _whole(s, 0) }
+
+// Three numbers within `most` of 0.
+fn _arrow[T: real.Real](s: Source[T], o: doc.At, key: str, most: long, needed: bool, id: str) -> space.Three[T]! {
+	let v = rules_doc.at(s.book, o, key)
+	if rules_doc.is_null(s.book, v)&&!needed { return _zero(s) }
+	if !rules_doc.is_list(s.book, v)||rules_doc.size(s.book, v)!=3 { fail(_bad(s.style, id, "3D vector required")) }
+	let list: [T] = []
+	for i in rules_doc.items(s.book, v) {
+		if !rules_doc.is_number(s.book, i) { fail(_bad(s.style, id, "3D vector contains a non-number")) }
+		let x = rules_doc.as_real(s.book, i, s.book.one)?
+		if _whole(s, most)<real.size(x) { fail(_bad(s.style, id, "vector component out of range")) }
+		push(list, x)
+	}
+	return space.Three { x: list[0], y: list[1], z: list[2] }
+}
+
+// [x, z] or [x, y, z].
+fn _point[T: real.Real](s: Source[T], v: doc.At, id, what: str) -> space.Three[T]! {
+	let n = rules_doc.is_list(s.book, v) ? rules_doc.size(s.book, v) : 0
+	if n!=2&&n!=3 { fail(_bad(s.style, id, what+" must be [x, z] or [x, y, z]")) }
+	let list = rules_doc.items(s.book, v)
+	for i in list {
+		if !rules_doc.is_number(s.book, i) { fail(_bad(s.style, id, what+" contains a non-number")) }
+	}
+	let x = rules_doc.as_real(s.book, list[0], s.book.one)?
+	let y = n==2 ? _whole(s, 0) : rules_doc.as_real(s.book, list[1], s.book.one)?
+	let z = rules_doc.as_real(s.book, list[n-1], s.book.one)?
+	let most = _whole(s, RANGE)
+	if most<real.size(x)||most<real.size(y)||most<real.size(z) { fail(_bad(s.style, id, what+" outside +-1000000 m")) }
+	return space.Three { x, y, z }
+}
+
+// Metres a second, at most 100 along each axis, as metres a tick.
+fn _pace[T: real.Real](s: Source[T], v: doc.At, id, what, wrong: str) -> space.Three[T]! {
+	let p = _point(s, v, id, what)?
+	let most = _whole(s, 100)
+	if most<real.size(p.x)||most<real.size(p.y)||most<real.size(p.z) { fail(_bad(s.style, id, wrong)) }
+	return space.Three { x: _tick(s, p.x), y: _tick(s, p.y), z: _tick(s, p.z) }
+}
+
+// Of something in a second the part of one tick.
+fn _tick[T: real.Real](s: Source[T], v: T) -> T = real.part(v, s.rate)
+
+// A time that is given in ticks or in seconds.
+fn _time[T: real.Real](s: Source[T], o: doc.At, tick_key, second_key: str, other: long, id: str) -> long! {
+	let in_ticks = !rules_doc.is_null(s.book, rules_doc.at(s.book, o, tick_key))
+	let in_seconds = !rules_doc.is_null(s.book, rules_doc.at(s.book, o, second_key))
+	if in_ticks&&in_seconds { fail(_bad(s.style, id, tick_key+" and "+second_key+" are exclusive")) }
+	if in_ticks { return whole(s, o, tick_key, other, TICKS, id)? }
+	if !in_seconds { return other }
+	let v = number(s, o, second_key, _whole(s, 0), _whole(s, 0), _whole(s, 10000000), id)?
+	return real.floored(real.times(v, s.rate)+_ratio(s, 1, 2))
+}
+
+fn _short(ticks: long) -> long = min(ticks, TICKS)
+
+fn _name[T: real.Real](s: Source[T], o: doc.At) -> str! {
+	let v = rules_doc.at(s.book, o, "id")
+	if !rules_doc.is_text(s.book, v) { fail(_bad(s.style, "", s.style==_NAMED ? "stable string ID required" : "stable string id required")) }
+	let name = rules_doc.as_text(s.book, v, "")
+	if len(name)==0||len(name)>64 { fail(_bad(s.style, name, s.style==_NAMED ? "ID must have 1..64 characters" : "id must have 1..64 characters")) }
+	if !plain_name(name) { fail(_bad(s.style, name, s.style==_NAMED ? "ID accepts only ASCII letters, numbers, underscore, dash, dot" : "id accepts only ASCII letters, digits, '_', '-', '.'")) }
+	return name
+}
+
+fn plain_name(name: str) -> bool {
+	for i in 0..len(name) {
+		let c = int(name[i])
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.') { return false }
+	}
+	return true
+}
+
+// ---- packets ----
+
+fn _out[T: real.Real](p: packet.Packet, v: T) { packet.put(p, real.bits(v)) }
+fn _out3[T: real.Real](p: packet.Packet, v: space.Three[T]) {
+	_out(p, v.x)
+	_out(p, v.y)
+	_out(p, v.z)
+}
+
+struct Named {
+	name: str
+	numbers: [long]
+}
+
+// By name, as C++ sorts texts. `what` starts the text for two of a name.
+fn _in_order(list: [Named], what: str) -> [Named]! {
+	let out = copy(list)
+	sort_by(out, (a, b) => before(a.name, b.name))
+	for i in 1..len(out) {
+		if out[i-1].name==out[i].name { fail(what+out[i].name) }
+	}
+	return out
+}
+
+// As C++ sorts texts.
+fn before(a, b: str) -> bool {
+	for i in 0..min(len(a), len(b)) {
+		if a[i]!=b[i] { return a[i]<b[i] }
+	}
+	return len(a)<len(b)
+}
+
+fn _send(p: packet.Packet, list: [Named]) {
+	packet.put(p, len(list))
+	for x in list {
+		packet.text(p, x.name)
+		for n in x.numbers { packet.put(p, n) }
+	}
+}
+
+// ---- wind, storms, gravity ----
+
+const WIND = 0
+const STORM = 1
+const GRAVITY = 2
+
+// A list of names, and for each its kind and numbers. `on`: whether the map allows wind, storms and gravity.
+fn fields[T: real.Real](s: Source[T], on: [bool]) -> [long]! {
+	let out = packet.new_packet()
+	_send(out, zones(s, on)?)
+	return out.n
+}
+
+// The same one by one, by name.
+fn zones[T: real.Real](s: Source[T], on: [bool]) -> [Named]! {
+	if !rules_doc.is_object(s.book, s.block) { fail("PHYSIS block must be object") }
+	let list: [Named] = []
+	let keys = ["windZones", "storms", "gravityFields"]
+	for kind in 0..3 {
+		let v = rules_doc.at(s.book, s.block, keys[kind])
+		if rules_doc.is_null(s.book, v) { continue }
+		if !rules_doc.is_list(s.book, v) { fail("PHYSIS "+keys[kind]+" must be array") }
+		let many = rules_doc.size(s.book, v)
+		if many>0&&!on[kind] { fail("PHYSIS "+keys[kind]+" requires enable flag") }
+		if len(list)+many>2048 { fail("PHYSIS field count exceeds 2048") }
+		for o in rules_doc.items(s.book, v) {
+			if !rules_doc.is_object(s.book, o) { fail("PHYSIS field must be object") }
+			let p = packet.new_packet()
+			let name = _name(s, o)?
+			packet.put(p, kind)
+			if kind==WIND { _wind(s, o, name, p)? }
+			if kind==STORM { _storm(s, o, name, p)? }
+			if kind==GRAVITY { _gravity(s, o, name, p)? }
+			push(list, Named { name, numbers: p.n })
+		}
+	}
+	return _in_order(list, "PHYSIS duplicate field id: ")
+}
+
+fn _wind[T: real.Real](s: Source[T], o: doc.At, id: str, p: packet.Packet) -> int! {
+	_out3(p, _arrow(s, o, "center", RANGE, true, id)?)
+	_out(p, number(s, o, "radiusMeters", _whole(s, 100), _whole(s, 1), _whole(s, 100000), id)?)
+	_out3(p, _arrow(s, o, "velocity", 200, true, id)?)
+	_out(p, number(s, o, "gustAmplitude", _whole(s, 0), _whole(s, 0), _whole(s, 100), id)?)
+	packet.put(p, whole(s, o, "seed", 1, TICKS, id)?)
+	packet.put(p, whole(s, o, "startTick", 0, TICKS, id)?)
+	packet.put(p, whole(s, o, "durationTicks", 0, TICKS, id)?)
+	packet.put(p, whole(s, o, "gustPeriodTicks", 8, TICKS, id)?)
+	return 0
+}
+
+// One of some words, or -1.
+fn _word[T: real.Real](s: Source[T], v: doc.At, words: [str]) -> int {
+	let word = rules_doc.as_text(s.book, v, "")
+	for i in 0..len(words) {
+		if words[i]==word { return i }
+	}
+	return -1
+}
+
+fn _storm[T: real.Real](s: Source[T], o: doc.At, id: str, p: packet.Packet) -> int! {
+	let zero = _whole(s, 0)
+	let one = _whole(s, 1)
+	let center = _arrow(s, o, "center", RANGE, true, id)?
+	let v = rules_doc.at(s.book, o, "kind")
+	if !rules_doc.is_text(s.book, v) { fail(_bad(s.style, id, "kind required (Hurricane, MeasuredHurricane or Tornado)")) }
+	let kind = _word(s, v, ["Hurricane", "Tornado", "MeasuredHurricane"])
+	if kind<0 { fail(_bad(s.style, id, "invalid storm kind")) }
+	let eye = number(s, o, "eyeRadiusMeters", _whole(s, 200), one, _whole(s, 100000), id)?
+	let rim = number(s, o, "outerRadiusMeters", _whole(s, 2000), one, _whole(s, 100000), id)?
+	if !(eye<rim) { fail(_bad(s.style, id, "outer radius must exceed eye radius")) }
+	let height = number(s, o, "heightMeters", _whole(s, 5000), one, _whole(s, 100000), id)?
+	_out3(p, center)
+	_out3(p, _arrow(s, o, "driftPerTick", 1000, false, id)?)
+	_out(p, eye)
+	_out(p, rim)
+	_out(p, height)
+	_out(p, number(s, o, "tangentialWind", _whole(s, 35), zero, _whole(s, 200), id)?)
+	_out(p, number(s, o, "radialInflow", _whole(s, 2), zero, _whole(s, 100), id)?)
+	_out(p, number(s, o, "updraft", _whole(s, 5), zero, _whole(s, 150), id)?)
+	_out(p, number(s, o, "precipitationBoost", _ratio(s, 1, 3), zero, one, id)?)
+	_out(p, number(s, o, "pressureDrop", _whole(s, 30), zero, _whole(s, 150), id)?)
+	packet.put(p, whole(s, o, "startTick", 0, TICKS, id)?)
+	packet.put(p, whole(s, o, "durationTicks", 0, TICKS, id)?)
+	packet.put(p, kind)
+	packet.flag(p, flag(s, o, "clockwise", false, id)?)
+	packet.flag(p, flag(s, o, "enabled", true, id)?)
+	return 0
+}
+
+fn _gravity[T: real.Real](s: Source[T], o: doc.At, id: str, p: packet.Packet) -> int! {
+	let zero = _whole(s, 0)
+	let center = _arrow(s, o, "center", RANGE, true, id)?
+	let v = rules_doc.at(s.book, o, "mode")
+	if !rules_doc.is_text(s.book, v) { fail(_bad(s.style, id, "mode required (Uniform, Attract, Repel)")) }
+	let mode = _word(s, v, ["Uniform", "Attract", "Repel"])
+	if mode<0 { fail(_bad(s.style, id, "invalid gravity mode")) }
+	packet.put(p, mode)
+	_out3(p, center)
+	_out(p, number(s, o, "radiusMeters", zero, mode==0 ? zero : _whole(s, 1), _whole(s, 100000), id)?)
+	_out3(p, _arrow(s, o, "acceleration", 200, false, id)?)
+	_out(p, number(s, o, "radialMagnitude", _whole(s, 10), zero, _whole(s, 200), id)?)
+	packet.put(p, whole(s, o, "priority", 0, 1000000, id)?)
+	packet.flag(p, flag(s, o, "overrideBaseline", false, id)?)
+	packet.flag(p, flag(s, o, "enabled", true, id)?)
+	return 0
+}
+
+// ---- the weather ----
+
+fn _known[T: real.Real](s: Source[T], o: doc.At, keys: [str], place: str) -> int! {
+	for m in rules_doc.members(s.book, o) {
+		if !any(keys, k => k==m.name) { fail("PHYSIS "+place+": unknown field "+m.name) }
+	}
+	return 0
+}
+
+// The air: 0 or 1 for a map without or with a weather, kind, 12 numbers, whether mist rises by itself; then the banks.
+fn weathers[T: real.Real](s: Source[T]) -> [long]! {
+	let p = packet.new_packet()
+	let w = rules_doc.is_object(s.book, s.block) ? rules_doc.at(s.book, s.block, "weather") : rules_doc.nowhere()
+	if rules_doc.is_null(s.book, w) {
+		packet.put(p, 0)
+		return p.n
+	}
+	if !rules_doc.is_object(s.book, w) { fail("PHYSIS weather must be an object") }
+	_known(s, w, ["air", "gravity", "airDensity", "viscosity", "soundSpeed", "dropMillimetres", "dropDensity", "dropSkin", "downpourMmPerHour", "rainFloorMeters", "dustWind", "naturalFog", "banks"], "weather")?
+	let v = rules_doc.at(s.book, w, "air")
+	if !rules_doc.is_null(s.book, v)&&!rules_doc.is_text(s.book, v) { fail("PHYSIS weather.air must be a string") }
+	let name = rules_doc.text(s.book, w, "air", "water")
+	let kind = _air(name)
+	if kind<0 { fail("PHYSIS weather.air must be water, methane, acid, dust or none") }
+	let air = weather.preset(kind, s.book.one)
+	let keys = ["gravity", "airDensity", "viscosity", "soundSpeed", "dropMillimetres", "dropDensity", "dropSkin", "downpourMmPerHour", "rainFloorMeters", "dustWind"]
+	let low = [_ratio(s, 1, 100), _ratio(s, 1, 1000), _whole(s, 1), _whole(s, 10), _ratio(s, 1, 100), _whole(s, 1), _whole(s, 1), _whole(s, 0), _whole(s, -1000000), _whole(s, 1)]
+	let high = [300, 1000, 1000, 10000, 20, 20000, 1000, 1000, 1000000, 200]
+	for i in 0..10 { air[i] = number(s, w, keys[i], air[i], low[i], _whole(s, high[i]), "weather")? }
+	let misty = flag(s, w, "naturalFog", kind==weather.NONE||kind==weather.WATER, "weather")?
+	if !weather.prepare(air, kind) { fail("invalid PHYSIS weather air") }
+	packet.put(p, 1)
+	packet.put(p, kind)
+	for i in 0..12 { _out(p, air[i]) }
+	packet.flag(p, misty)
+
+	let b = rules_doc.at(s.book, w, "banks")
+	let list: [Named] = []
+	if !rules_doc.is_null(s.book, b) {
+		if !rules_doc.is_list(s.book, b)||rules_doc.size(s.book, b)>64 { fail("PHYSIS weather.banks must be an array (<=64)") }
+		for o in rules_doc.items(s.book, b) { push(list, _bank(s, o)?) }
+	}
+	_send(p, _in_order(list, "PHYSIS duplicate weather bank id: ")?)
+	return p.n
+}
+
+fn _air(name: str) -> int {
+	if name=="water" { return weather.WATER }
+	if name=="methane" { return weather.METHANE }
+	if name=="acid" { return weather.ACID }
+	if name=="dust" { return weather.DUST }
+	return name=="none" ? weather.NONE : -1
+}
+
+fn _bank[T: real.Real](s: Source[T], o: doc.At) -> Named! {
+	if !rules_doc.is_object(s.book, o) { fail("PHYSIS weather bank must be an object") }
+	let id = _name(s, o)?
+	_known(s, o, ["id", "kind", "center", "drift", "radiusMeters", "heightMeters", "strength", "startTick", "startSeconds", "durationTicks", "durationSeconds", "rampTicks", "rampSeconds", "cloudBaseMeters", "strikesPerMinute", "igniteChance", "enabled"], "weather bank '"+id+"'")?
+	let kind = _word(s, rules_doc.at(s.book, o, "kind"), ["Fog", "Dust", "Thunderstorm", "DustFront"])
+	if kind<0 { fail(_bad(s.style, id, "weather kind must be Fog, Dust, Thunderstorm or DustFront")) }
+	let zero = _whole(s, 0)
+	let one = _whole(s, 1)
+	let at = _point(s, rules_doc.at(s.book, o, "center"), id, "center")?
+	let d = rules_doc.at(s.book, o, "drift")
+	let drift = rules_doc.is_null(s.book, d) ? _zero(s) : _pace(s, d, id, "drift", "drift must be within +-100 m/s")?
+	let radius = number(s, o, "radiusMeters", _whole(s, [500, 500, 5000, 20000][kind]), one, _whole(s, 1000000), id)?
+	let height = number(s, o, "heightMeters", _whole(s, [60, 1000, 10000, 1500][kind]), one, _whole(s, 30000), id)?
+	let strength = number(s, o, "strength", one, zero, one, id)?
+	let base = number(s, o, "cloudBaseMeters", _whole(s, 900), one, _whole(s, 20000), id)?
+	let strokes = number(s, o, "strikesPerMinute", _whole(s, 6), zero, _whole(s, 600), id)?
+	let fire = number(s, o, "igniteChance", _ratio(s, 1, 10), zero, one, id)?
+	let start = _time(s, o, "startTick", "startSeconds", 0, id)?
+	let lasts = _short(_time(s, o, "durationTicks", "durationSeconds", 0, id)?)
+	let gathers = _short(_time(s, o, "rampTicks", "rampSeconds", s.rate*3, id)?)
+	let on = flag(s, o, "enabled", true, id)?
+	if !weather.sound_bank(weather.Bank { at, drift, radius, height, strength, base, strokes, fire, kind, start: u64(start), lasts, gathers, on }) {
+		fail(_bad(s.style, id, kind==weather.FRONT ? "a DustFront needs a drift along the ground and radiusMeters of at least four heights" : "cloudBaseMeters must lie under heightMeters"))
+	}
+	let p = packet.new_packet()
+	packet.put(p, kind)
+	_out3(p, at)
+	_out3(p, drift)
+	for x in [radius, height, strength, base, strokes, fire] { _out(p, x) }
+	packet.put(p, start)
+	packet.put(p, lasts)
+	packet.put(p, gathers)
+	packet.flag(p, on)
+	return Named { name: id, numbers: p.n }
+}
+
+// ---- tornadoes ----
+
+const DRIFTS = 0
+const WANDERS = 1
+const ON_POINTS = 2
+
+struct Way[T] {
+	mode: int
+	speed, heading, turn: T
+	low, high, drift: space.Three[T]
+	random: u64
+	loop: bool
+	points: [space.Three[T]]
+}
+
+fn tornadoes[T: real.Real](s: Source[T]) -> [long]! {
+	let p = packet.new_packet()
+	let list: [Named] = []
+	let v = rules_doc.is_object(s.book, s.block) ? rules_doc.at(s.book, s.block, "tornadoes") : rules_doc.nowhere()
+	if !rules_doc.is_null(s.book, v) {
+		if !rules_doc.is_list(s.book, v) { fail("PHYSIS tornadoes must be an array") }
+		if rules_doc.size(s.book, v)>64 { fail("PHYSIS tornadoes: at most 64") }
+		for o in rules_doc.items(s.book, v) {
+			if !rules_doc.is_object(s.book, o) { fail("PHYSIS tornado must be an object") }
+			push(list, _tornado(s, o, len(list))?)
+		}
+	}
+	_send(p, _in_order(list, "PHYSIS duplicate tornado id: ")?)
+	return p.n
+}
+
+fn _tornado[T: real.Real](s: Source[T], o: doc.At, index: int) -> Named! {
+	let zero = _whole(s, 0)
+	let one = _whole(s, 1)
+	let id = _name(s, o)?
+	let at = _point(s, rules_doc.at(s.book, o, "center"), id, "center")?
+	let eye = number(s, o, "coreRadiusMeters", _whole(s, 4), _ratio(s, 1, 4), _whole(s, 2000), id)?
+	let rim = number(s, o, "outerRadiusMeters", real.times(eye, 5), _ratio(s, 1, 2), _whole(s, 20000), id)?
+	if !(eye<rim) { fail(_bad(s.style, id, "outerRadiusMeters must exceed coreRadiusMeters")) }
+	let height = number(s, o, "heightMeters", _whole(s, 80), one, _whole(s, 20000), id)?
+	let around = number(s, o, "tangentialWind", _whole(s, 45), zero, _whole(s, 150), id)?
+	let upwards = number(s, o, "updraft", _whole(s, 15), zero, _whole(s, 100), id)?
+	let inwards = number(s, o, "radialInflow", _whole(s, 5), zero, _whole(s, 100), id)?
+	let rain = number(s, o, "precipitationBoost", _ratio(s, 1, 4), zero, one, id)?
+	let pressure = number(s, o, "pressureDrop", _whole(s, 20), zero, _whole(s, 150), id)?
+	let clockwise = flag(s, o, "clockwise", false, id)?
+	let on = flag(s, o, "enabled", true, id)?
+	let start = _time(s, o, "startTick", "startSeconds", 0, id)?
+	let lasts = _short(_time(s, o, "durationTicks", "durationSeconds", 0, id)?)
+	let ramp = _short(_time(s, o, "rampTicks", "rampSeconds", s.rate*3, id)?)
+	let way = _way(s, rules_doc.at(s.book, o, "path"), id)?
+
+	let p = packet.new_packet()
+	_out3(p, at)
+	_out3(p, way.drift)
+	for x in [eye, rim, height, around, inwards, upwards, rain, pressure] { _out(p, x) }
+	packet.put(p, start)
+	packet.put(p, lasts)
+	packet.flag(p, clockwise)
+	packet.flag(p, on)
+
+	for x in [way.speed, way.heading, way.turn] { _out(p, x) }
+	_out3(p, way.low)
+	_out3(p, way.high)
+	_harm(s, o, id, p)?
+	packet.put_mask(p, way.random)
+	packet.put(p, ramp)
+	packet.put(p, way.mode)
+	packet.flag(p, way.loop)
+	packet.put(p, len(way.points))
+	for x in way.points { _out3(p, x) }
+	_nature(s, o, id, index, p)?
+	return Named { name: id, numbers: p.n }
+}
+
+fn _way[T: real.Real](s: Source[T], o: doc.At, id: str) -> Way[T]! {
+	let zero = _whole(s, 0)
+	let w = Way { mode: DRIFTS, speed: zero, heading: zero, turn: zero, low: _zero(s), high: _zero(s), drift: _zero(s), random: 1, loop: false, points: [] }
+	if rules_doc.is_null(s.book, o) { return w }
+	if !rules_doc.is_object(s.book, o) { fail(_bad(s.style, id, "path must be an object")) }
+	let mode = rules_doc.text(s.book, o, "mode", "drift")
+	let speed = number(s, o, "speed", _whole(s, 2), zero, _whole(s, 100), id)?
+	if mode=="wander" {
+		w.mode = WANDERS
+		w.speed = _tick(s, speed)
+		w.turn = _tick(s, real.part(number(s, o, "turnDegreesPerSecond", _whole(s, 30), zero, _whole(s, 720), id)?, 360))
+		w.heading = real.part(number(s, o, "heading", zero, zero, _whole(s, 360), id)?, 360)
+		w.random = climate.mix(u64(whole(s, o, "seed", 1, TICKS, id)?)^u64(0x544f524e41444f))
+		let b = rules_doc.at(s.book, o, "bounds")
+		if !rules_doc.is_null(s.book, b) {
+			if !rules_doc.is_list(s.book, b)||rules_doc.size(s.book, b)!=4 { fail(_bad(s.style, id, "bounds must be [minX, minZ, maxX, maxZ]")) }
+			let edges: [T] = []
+			for i in rules_doc.items(s.book, b) {
+				if !rules_doc.is_number(s.book, i) { fail(_bad(s.style, id, "bounds contains a non-number")) }
+			}
+			for i in rules_doc.items(s.book, b) { push(edges, rules_doc.as_real(s.book, i, zero)?) }
+			w.low = space.Three { x: edges[0], y: zero, z: edges[1] }
+			w.high = space.Three { x: edges[2], y: zero, z: edges[3] }
+			if !(w.low.x<w.high.x&&w.low.z<w.high.z) { fail(_bad(s.style, id, "bounds must have max > min")) }
+		}
+		return w
+	}
+	if mode=="waypoints" {
+		w.mode = ON_POINTS
+		w.speed = _tick(s, speed)
+		w.loop = flag(s, o, "loop", false, id)?
+		let v = rules_doc.at(s.book, o, "points")
+		if !rules_doc.is_list(s.book, v)||rules_doc.size(s.book, v)==0||rules_doc.size(s.book, v)>256 { fail(_bad(s.style, id, "waypoints need 1..256 points")) }
+		for i in rules_doc.items(s.book, v) { push(w.points, _point(s, i, id, "waypoint")?) }
+		return w
+	}
+	if mode!="drift" { fail(_bad(s.style, id, "path.mode must be drift, wander or waypoints")) }
+	let v = rules_doc.at(s.book, o, "velocity")
+	if !rules_doc.is_null(s.book, v) { w.drift = _pace(s, v, id, "velocity", "velocity components must be within +-100 m/s")? }
+	return w
+}
+
+// What it does to things: damage, fire, and what it tears up.
+fn _harm[T: real.Real](s: Source[T], o: doc.At, id: str, p: packet.Packet) -> int! {
+	let zero = _whole(s, 0)
+	let one = _whole(s, 1)
+	_out(p, _tick(s, number(s, o, "damagePerSecond", zero, zero, _whole(s, 100000), id)?))
+	_out(p, number(s, o, "damageRadiusMeters", zero, zero, _whole(s, 20000), id)?)
+	let f = rules_doc.at(s.book, o, "fire")
+	var puts_out = zero
+	var fans = zero
+	if !rules_doc.is_null(s.book, f) {
+		if !rules_doc.is_object(s.book, f) { fail(_bad(s.style, id, "fire must be an object")) }
+		puts_out = _least(one, _tick(s, number(s, f, "suppression", zero, zero, _whole(s, 20), id)?))
+		fans = _least(one, _tick(s, number(s, f, "fanning", zero, zero, _whole(s, 20), id)?))
+	}
+	let d = rules_doc.at(s.book, o, "debris")
+	var most: long = 0
+	var each = zero
+	var mass = _ratio(s, 1, 2)
+	var area = _ratio(s, 1, 20)
+	var life: long = 400
+	if rules_doc.is_truth(s.book, d) {
+		if rules_doc.as_flag(s.book, d, false) {
+			most = 32
+			each = _tick(s, _whole(s, 6))
+		}
+	} else if !rules_doc.is_null(s.book, d) {
+		if !rules_doc.is_object(s.book, d) { fail(_bad(s.style, id, "debris must be an object or boolean")) }
+		most = whole(s, d, "max", 32, 512, id)?
+		each = _tick(s, number(s, d, "perSecond", _whole(s, 6), zero, _whole(s, 1000), id)?)
+		mass = number(s, d, "massKg", mass, _ratio(s, 1, 100), _whole(s, 1000), id)?
+		area = number(s, d, "areaSqMeters", area, _ratio(s, 1, 1000), _whole(s, 100), id)?
+		life = min(max(_time(s, d, "lifeTicks", "lifeSeconds", s.rate*20, id)?, long(1)), long(1000000))
+	}
+	for x in [puts_out, fans, each, mass, area] { _out(p, x) }
+	packet.put(p, most)
+	packet.put(p, life)
+	return 0
+}
+
+// Something in a second that may be left out, as a part of a tick.
+fn _rate_of[T: real.Real](s: Source[T], o: doc.At, key: str, other: T, id: str) -> T! {
+	if rules_doc.is_null(s.book, rules_doc.at(s.book, o, key)) { return other }
+	return _tick(s, number(s, o, key, _whole(s, 0), _whole(s, 0), _whole(s, 100), id)?)
+}
+
+// What a tornado is over water and ground, and its fire.
+struct Nature[T] {
+	shallow, dries, recovers, spout, lands: T // water: depth that counts, lost over it, won back, wind of a waterspout, lost over land
+	intake, cools, quench, half, ignite, strength, embers, chance, hurts: T // fire
+	scour, deep, drops, holds: T // soil
+	most, life: long // embers, and ticks they live
+	kind: int
+	burns: bool
+}
+
+fn nature[T: real.Real](s: Source[T]) -> Nature[T] {
+	return Nature {
+		shallow: _ratio(s, 1, 5), dries: _tick(s, _ratio(s, 2, 25)), recovers: _tick(s, _ratio(s, 1, 10)), spout: _ratio(s, 11, 20), lands: _tick(s, _ratio(s, 3, 5)),
+		intake: _tick(s, _ratio(s, 1, 2)), cools: _tick(s, _ratio(s, 1, 5)), quench: _tick(s, _ratio(s, 3, 2)), half: _whole(s, 60), ignite: _tick(s, _ratio(s, 2, 5)),
+		strength: _ratio(s, 3, 5), embers: _tick(s, _whole(s, 6)), chance: _ratio(s, 1, 2), hurts: _tick(s, _whole(s, 4)),
+		scour: _tick(s, _ratio(s, 1, 25)), deep: _ratio(s, 3, 5), drops: _tick(s, _ratio(s, 1, 4)), holds: _whole(s, 40),
+		most: 48, life: 8*s.rate, kind: 0, burns: true
+	}
+}
+
+fn nature_out[T: real.Real](p: packet.Packet, n: Nature[T], random: u64) {
+	for x in [n.shallow, n.dries, n.recovers, n.spout, n.lands, n.intake, n.cools, n.quench, n.half, n.ignite, n.strength, n.embers, n.chance, n.hurts, n.scour, n.deep, n.drops, n.holds] { _out(p, x) }
+	packet.put_mask(p, random)
+	packet.put(p, n.most)
+	packet.put(p, n.life)
+	packet.put(p, n.kind)
+	packet.flag(p, n.burns)
+}
+
+fn _nature[T: real.Real](s: Source[T], o: doc.At, id: str, index: int, p: packet.Packet) -> int! {
+	let zero = _whole(s, 0)
+	let one = _whole(s, 1)
+	let n = nature(s)
+	var random = climate.mix(u64(index)^u64(0x46495245))
+	for i in 0..len(id) { random = climate.mix(random^u64(int(id[i]))) }
+	let f = rules_doc.at(s.book, o, "fire")
+	if rules_doc.is_object(s.book, f) {
+		n.burns = flag(s, f, "whirl", true, id)?
+		n.intake = _least(one, _rate_of(s, f, "intake", n.intake, id)?)
+		n.cools = _rate_of(s, f, "decay", n.cools, id)?
+		n.quench = _rate_of(s, f, "quench", n.quench, id)?
+		n.ignite = _rate_of(s, f, "ignite", n.ignite, id)?
+		n.embers = _rate_of(s, f, "embersPerSecond", n.embers, id)?
+		n.half = number(s, f, "halfHeat", n.half, _ratio(s, 1, 10), _whole(s, 1000000), id)?
+		n.strength = number(s, f, "igniteStrength", n.strength, zero, one, id)?
+		n.chance = number(s, f, "emberIgnite", n.chance, zero, one, id)?
+		n.most = whole(s, f, "maxEmbers", n.most, 512, id)?
+		n.life = min(max(_time(s, f, "emberLifeTicks", "emberLifeSeconds", n.life, id)?, long(1)), long(100000))
+		n.hurts = _tick(s, number(s, f, "heatDamagePerSecond", real.times(n.hurts, s.rate), zero, _whole(s, 100000), id)?)
+	}
+	let w = rules_doc.at(s.book, o, "surface")
+	if rules_doc.is_text(s.book, w) {
+		n.kind = _surface(rules_doc.as_text(s.book, w, ""))
+		if n.kind<0 { fail(_bad(s.style, id, "surface kind must be auto, land or water")) }
+	} else if rules_doc.is_object(s.book, w) {
+		let k = rules_doc.at(s.book, w, "kind")
+		if !rules_doc.is_null(s.book, k)&&!rules_doc.is_text(s.book, k) { fail(_bad(s.style, id, "surface.kind must be a string")) }
+		n.kind = _surface(rules_doc.text(s.book, w, "kind", "auto"))
+		if n.kind<0 { fail(_bad(s.style, id, "surface kind must be auto, land or water")) }
+		n.shallow = number(s, w, "waterThresholdMeters", n.shallow, _ratio(s, 1, 100), _whole(s, 100), id)?
+		n.dries = _rate_of(s, w, "waterDecay", n.dries, id)?
+		n.recovers = _rate_of(s, w, "recover", n.recovers, id)?
+		n.lands = _rate_of(s, w, "spoutLandDecay", n.lands, id)?
+		n.spout = number(s, w, "spoutStrength", n.spout, _ratio(s, 1, 100), one, id)?
+	} else if !rules_doc.is_null(s.book, w) {
+		fail(_bad(s.style, id, "surface must be a string or an object"))
+	}
+	let e = rules_doc.at(s.book, o, "erosion")
+	if rules_doc.is_truth(s.book, e) {
+		if !rules_doc.as_flag(s.book, e, false) {
+			n.scour = zero
+			n.drops = zero
+		}
+	} else if rules_doc.is_object(s.book, e) {
+		n.scour = _tick(s, number(s, e, "rate", real.times(n.scour, s.rate), zero, _whole(s, 10), id)?)
+		n.deep = number(s, e, "maxDepthMeters", n.deep, _ratio(s, 1, 100), _whole(s, 50), id)?
+		n.drops = _least(one, _tick(s, number(s, e, "deposit", real.times(n.drops, s.rate), zero, _whole(s, 100), id)?))
+		n.holds = number(s, e, "capacityCubicMeters", n.holds, zero, _whole(s, 1000000), id)?
+	} else if !rules_doc.is_null(s.book, e) {
+		fail(_bad(s.style, id, "erosion must be an object or boolean"))
+	}
+	nature_out(p, n, random)
+	return 0
+}
+
+fn _surface(word: str) -> int = word=="auto" ? 0 : word=="land" ? 1 : word=="water" ? 2 : -1
+
+// ---- places that catch fire ----
+
+// Middle, radius, strength and tick of each, by tick.
+fn ignitions[T: real.Real](s: Source[T]) -> [long]! {
+	let p = packet.new_packet()
+	let v = rules_doc.is_object(s.book, s.block) ? rules_doc.at(s.book, s.block, "ignitions") : rules_doc.nowhere()
+	if rules_doc.is_null(s.book, v) {
+		packet.put(p, 0)
+		return p.n
+	}
+	if !rules_doc.is_list(s.book, v)||rules_doc.size(s.book, v)>256 { fail("PHYSIS ignitions must be an array (<=256)") }
+	let list: [Fire[T]] = []
+	for o in rules_doc.items(s.book, v) {
+		if !rules_doc.is_object(s.book, o) { fail("PHYSIS ignition must be an object") }
+		let id = "ignition"
+		let at = _point(s, rules_doc.at(s.book, o, "center"), id, "center")?
+		let radius = number(s, o, "radiusMeters", _whole(s, 2), _whole(s, 0), _whole(s, 100000), id)?
+		let strength = number(s, o, "strength", _whole(s, 1), _ratio(s, 1, 100), _whole(s, 1), id)?
+		push(list, Fire { at, radius, strength, tick: max(long(1), _time(s, o, "startTick", "startSeconds", 1, id)?) })
+	}
+	sort_by(list, f => f.tick)
+	packet.put(p, len(list))
+	for f in list {
+		_out3(p, f.at)
+		_out(p, f.radius)
+		_out(p, f.strength)
+		packet.put(p, f.tick)
+	}
+	return p.n
+}
+
+struct Fire[T] {
+	at: space.Three[T]
+	radius, strength: T
+	tick: long
+}
+
+// ---- how PHYSIS is set up ----
+
+// A whole number that must be there.
+fn _must[T: real.Real](s: Source[T], o: doc.At, key: str, low, high: long) -> long! {
+	let v = rules_doc.at(s.book, o, key)
+	if !rules_doc.is_number(s.book, v)||!_exact(_literal(s, v), true) { fail("PHYSIS integer required: "+key) }
+	let n = rules_doc.as_whole(s.book, v, 0)?
+	if n<low||n>high { fail("PHYSIS grid bounds: "+key) }
+	return n
+}
+
+fn _warmth[T: real.Real](s: Source[T], o: doc.At, key: str, low, high: long) -> T! {
+	let v = rules_doc.at(s.book, o, key)
+	if !rules_doc.is_number(s.book, v) { fail("PHYSIS climate number required: "+key) }
+	let x = rules_doc.as_real(s.book, v, s.book.one)?
+	if x<_whole(s, low)||_whole(s, high)<x { fail("PHYSIS climate bounds: "+key) }
+	return x
+}
+
+fn _switch[T: real.Real](s: Source[T], key: str) -> bool! {
+	let v = rules_doc.at(s.book, s.block, key)
+	if !_off(s, v)&&!rules_doc.is_truth(s.book, v) { fail("PHYSIS flag must be bool: "+key) }
+	return rules_doc.as_flag(s.book, v, false)
+}
+
+// The document is the whole map. 0 alone if it has no PHYSIS.
+fn options[T: real.Real](book: rules_doc.Book[T]) -> [long]! {
+	let p = packet.new_packet()
+	let block = rules_doc.at(book, doc.At { row: 0 }, "physis")
+	let s = source(book, block.row, 20, _TORNADO)
+	if !_off(s, block)&&!rules_doc.is_object(book, block) { fail("PHYSIS map 'physis' must be an object") }
+	if _off(s, block) {
+		packet.put(p, 0)
+		return p.n
+	}
+	let on = rules_doc.at(book, block, "enabled")
+	if !_off(s, on)&&!rules_doc.is_truth(book, on) { fail("PHYSIS enabled must be boolean") }
+	if !rules_doc.flag(book, block, "enabled", true) {
+		packet.put(p, 0)
+		return p.n
+	}
+	packet.put(p, 1)
+	let grid = rules_doc.at(book, block, "grid")
+	let air = rules_doc.at(book, block, "climate")
+	if !rules_doc.is_object(book, grid)||!rules_doc.is_object(book, air) { fail("PHYSIS grid and climate objects required") }
+	packet.put(p, _must(s, grid, "originX", -1000000, 1000000)?)
+	packet.put(p, _must(s, grid, "originZ", -1000000, 1000000)?)
+	let wide = _must(s, grid, "width", 1, 1024)?
+	let deep = _must(s, grid, "height", 1, 1024)?
+	packet.put(p, wide)
+	packet.put(p, deep)
+	packet.put(p, _must(s, grid, "cellSizeMeters", 1, 100000)?)
+	packet.put(p, _must(s, grid, "seed", 0, TICKS)?)
+	_out(p, _warmth(s, air, "baseTemperature", -80, 80)?)
+	_out(p, _warmth(s, air, "baseHumidity", 0, 1)?)
+	packet.flag(p, _switch(s, "enableDisasters")?)
+	let storms = _switch(s, "enableStorms")?
+	packet.flag(p, _switch(s, "enableWindZones")?)
+	packet.flag(p, _switch(s, "enableGravityFields")?)
+	packet.flag(p, _switch(s, "enableForces")?)
+	_snow(s, p, wide*deep)?
+
+	let twisters = rules_doc.at(book, block, "tornadoes")
+	if !_off(s, twisters)&&!rules_doc.is_list(book, twisters) { fail("PHYSIS tornadoes must be an array") }
+	let some = rules_doc.is_list(book, twisters)&&rules_doc.size(book, twisters)>0
+	packet.flag(p, storms||some)
+	packet.flag(p, some)
+	let w = weathers(s)?
+	packet.put(p, len(w))
+	for n in w { packet.put(p, n) }
+	_dangers(s, p)?
+
+	let scour = rules_doc.at(book, block, "scourCellMeters")
+	packet.put(p, _off(s, scour) ? 1 : _must(s, block, "scourCellMeters", 1, 64)?)
+	_streaming(s, p)?
+	let threads = rules_doc.at(book, block, "workerThreads")
+	packet.put(p, _off(s, threads) ? 1 : _must(s, block, "workerThreads", 0, 16)?)
+	let ice = rules_doc.at(book, block, "snowIce")
+	let ice_word = rules_doc.as_text(book, ice, "")
+	if !_off(s, ice)&&ice_word!="external"&&ice_word!="physis" { fail("PHYSIS snowIce must be \"physis\" or \"external\"") }
+	packet.flag(p, ice_word=="external")
+	let flood = rules_doc.at(book, block, "floodMode")
+	if !_off(s, flood)&&!rules_doc.is_text(book, flood) { fail("PHYSIS floodMode must be a string") }
+	let mode = rules_doc.text(book, block, "floodMode", "LocalShallow")
+	if mode!="LocalShallow"&&mode!="ExternalAuthority" { fail("PHYSIS invalid floodMode") }
+	packet.flag(p, mode=="ExternalAuthority")
+	return p.n
+}
+
+// 0, or 1 and the eight rules of the snow.
+fn _snow[T: real.Real](s: Source[T], p: packet.Packet, cells: long) -> int! {
+	let o = rules_doc.at(s.book, s.block, "snowpack")
+	if _off(s, o) {
+		packet.put(p, 0)
+		return 0
+	}
+	let bodies = rules_doc.at(s.book, rules_doc.at(s.book, doc.At { row: 0 }, "world"), "bodies")
+	if !rules_doc.is_object(s.book, o)||rules_doc.as_text(s.book, rules_doc.at(s.book, o, "topology"), "")!="plane"||rules_doc.size(s.book, bodies)!=0 {
+		fail("PHYSIS snowpack currently requires explicit planar topology")
+	}
+	let keys = ["snowfallMmPerHour", "meltMmPerHourPerC", "compactMmPerHour", "driftMmPerHour", "freshDensityPermille", "packedDensityPermille", "windStartMps", "windFullMps"]
+	for m in rules_doc.members(s.book, o) {
+		if m.name!="topology"&&!any(keys, k => k==m.name) { fail("PHYSIS unknown snowpack field "+m.name) }
+	}
+	let usual = [8, 2, 1, 15, 120, 600, 5, 20]
+	let low = [0, 0, 0, 0, 50, 51, 0, 1]
+	let high = [100000, 100000, 100000, 100000, 899, 900, 99, 100]
+	let v = array(8, long(0))
+	for i in 0..8 { v[i] = rules_doc.has(s.book, o, keys[i]) ? _must(s, o, keys[i], low[i], high[i])? : long(usual[i]) }
+	if v[4]>=v[5]||v[6]>=v[7]||cells>262144 { fail("PHYSIS snowpack invalid density, wind or grid budget") }
+	packet.put(p, 1)
+	for n in v { packet.put(p, n) }
+	return 0
+}
+
+// Rates of fire, for a tick.
+fn _dangers[T: real.Real](s: Source[T], p: packet.Packet) -> int! {
+	let o = rules_doc.at(s.book, s.block, "disasterConfig")
+	if !_off(s, o)&&!rules_doc.is_object(s.book, o) { fail("PHYSIS disasterConfig must be an object") }
+	let keys = ["fireSpreadRate", "fireGrowthRate", "fuelConsumptionRate", "rainSuppressionRate", "wetnessSuppressionRate"]
+	let usual = [16, 64, 128, 8, 64]
+	for i in 0..5 {
+		let v = rules_doc.at(s.book, o, keys[i])
+		if _off(s, v) {
+			_out(p, _ratio(s, 1, usual[i]))
+			continue
+		}
+		let wrong = "PHYSIS disasterConfig 0..1 number: "+keys[i]
+		if !rules_doc.is_number(s.book, v) { fail(wrong) }
+		let x = rules_doc.as_real(s.book, v, s.book.one)?
+		if x<_whole(s, 0)||_whole(s, 1)<x { fail(wrong) }
+		_out(p, x)
+	}
+	return 0
+}
+
+// Cells on a side of a chunk (0: all is awake), and the anchors.
+fn _streaming[T: real.Real](s: Source[T], p: packet.Packet) -> int! {
+	let o = rules_doc.at(s.book, s.block, "streaming")
+	if !_off(s, o)&&!rules_doc.is_object(s.book, o) { fail("PHYSIS streaming must be an object") }
+	let size = _off(s, o) ? 0 : _must(s, o, "chunkCells", 4, 1024)?
+	packet.put(p, size)
+	let v = rules_doc.at(s.book, s.block, "anchors")
+	if _off(s, v) {
+		packet.put(p, 0)
+		return 0
+	}
+	if !rules_doc.is_list(s.book, v)||rules_doc.size(s.book, v)>256 { fail("PHYSIS anchors must be an array (<=256)") }
+	if size==0 { fail("PHYSIS anchors require streaming.chunkCells") }
+	packet.put(p, rules_doc.size(s.book, v))
+	for a in rules_doc.items(s.book, v) {
+		for key in ["x", "z", "radiusMeters"] {
+			let n = rules_doc.at(s.book, a, key)
+			if !rules_doc.is_number(s.book, n) { fail("PHYSIS anchor needs x, z, radiusMeters") }
+		}
+		let x = rules_doc.as_real(s.book, rules_doc.at(s.book, a, "x"), s.book.one)?
+		let z = rules_doc.as_real(s.book, rules_doc.at(s.book, a, "z"), s.book.one)?
+		let r = rules_doc.as_real(s.book, rules_doc.at(s.book, a, "radiusMeters"), s.book.one)?
+		if !(_whole(s, 0)<r)||_whole(s, 1000000)<r||_whole(s, 100000000)<real.size(x)||_whole(s, 100000000)<real.size(z) { fail("PHYSIS anchor bounds") }
+		for n in [x, z, r] { _out(p, n) }
+	}
+	return 0
+}

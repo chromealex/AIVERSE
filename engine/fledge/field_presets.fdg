@@ -1,0 +1,227 @@
+// Fields of fire and smoke to begin with, as documents (volume_records.fdg, FIELD).
+use json_tree as jt
+use math
+
+const _GOLDEN = 2.39996323 // radians between seeds of a sunflower: no two in line
+const _TURN = 6.28318530718
+
+
+fn _n(x: f64) -> jt.Tree = jt.literal(str(f32(x)))
+
+fn _object() -> jt.Tree = jt.object([], [])
+
+fn _add(t: jt.Tree, name: str, value: jt.Tree) {
+	push(t.names, name)
+	push(t.items, value)
+}
+
+fn _numbers(t: jt.Tree, names: [str], values: [f64]) -> jt.Tree {
+	for i in 0..len(values) { _add(t, names[i], _n(values[i])) }
+	return t
+}
+
+// `line` has names with their numbers: one for a number, three for a point, four for a curve.
+fn _set(t: jt.Tree, line: str, values: [f64]) {
+	var at = 0
+	for name in split(line, " ") {
+		let count = contains(["center", "radius", "drift", "emission"], name) ? 3 : contains(["strength", "size"], name) ? 4 : 1
+		let mine = slice(values, at, at+count)
+		at += count
+		_add(t, name, count==1 ? _n(mine[0]) : count==3 ? jt.list(map(mine, _n)) : _numbers(_object(), ["begin", "peak", "end", "peakAt"], mine))
+	}
+	assert at==len(values)
+}
+
+fn _part(shape: str, seed, least: int) -> jt.Tree = jt.object(["shape", "seed", "minDetail"], [jt.text(shape), jt.literal(str(seed)), jt.literal(str(least))])
+
+fn _sheet(part: jt.Tree, names: [str], values: [f64]) { _add(part, "sheet", _numbers(_object(), names, values)) }
+
+fn _field(wind: [f64], parts: [jt.Tree]) -> jt.Tree = jt.object(["transport", "parts"], [_numbers(_object(), ["amplitude", "frequency", "rise", "coupling", "transitionHeight", "transitionWidth", "sootYield", "sootAbsorption"], wind), jt.list(parts)])
+
+let _roots: [f64] = [-0.20, 0.105, -0.08, 0.16, 0.14, 0.10, 0.01, 0.095, -0.18, 0.02, 0.16, 0.17]
+
+// Small hot places at the ground, each with its own time.
+fn _cores(parts: [jt.Tree]) {
+	for i in 0..4 {
+		let k = f64(i)
+		let p = _part("ellipsoid", 17+i*23, 0)
+		_set(p, "center radius start duration period strength size density temperature thermalKelvin thermalGain rootFade reactionContrast noise warp edgePower", [
+			_roots[3*i], _roots[3*i+1], _roots[3*i+2], 0.12+0.015*f64(i%2), 0.075+0.018*k, 0.105, 0.04*k, 0.83+0.21*k, 0.83+0.21*k,
+			0.23, 1.0, 0.23, 0.27, 0.82, 1.0, 0.82, 0.42, 0.19, 8.0, 1830.0, 0.85, 0.75, 0.45, 0.8, 0.64, 1.1,
+		])
+		push(parts, p)
+	}
+}
+
+fn _tongues(parts: [jt.Tree]) {
+	for i in 0..12 {
+		let k = f64(i)
+		let three = f64(i%3)
+		let four = f64(i%4)
+		let angle = k*_GOLDEN
+		let root = 3*(i%4)
+		let height = 0.25+0.065*f64(i*3%7)+0.045*f64(i/4)
+		let away = 0.035+0.018*three
+		let width = 0.095+0.032*f64((i+2)%4)
+		let lasts = 0.68+f64(i%5)*0.11
+		let p = _part(i%3==0 ? "sheet" : "branchSheet", 43+i*37, i>=9 ? 1 : 0)
+		_sheet(p, ["yaw", "thickness", "folds", "breakup", "rise", "twist"], [
+			angle-_TURN*math.round(angle/_TURN), 0.21+0.035*three, 0.46+0.06*three, 1.0, 4.0+0.35*four, (i%2==1 ? 1.0 : -1.0)*(0.75+0.36*four),
+		])
+		_set(p, "center radius warp rootFade taper edgePower cooling start duration period strength size temperature density thermalKelvin thermalGain reactionContrast noise frequency", [
+			_roots[root]+away*math.cos(angle), _roots[root+1]+height*0.92, _roots[root+2]+away*math.sin(angle), width, height, width,
+			0.28+0.10*three, 0.80, 0.65+0.055*four, 0.85, 0.50+0.06*three, k*0.041, lasts, lasts, 0.15, 1.0, 0.15, 0.23+0.07*three,
+			0.86, 1.04, 0.86, 0.47, 8.0, 0.18, 2160.0+100.0*three, 35.0+6.0*three, 0.48, 0.85, 3.5,
+		])
+		push(parts, p)
+	}
+}
+
+// Thin fronts instead of tongues.
+fn _fronts(parts: [jt.Tree], net: f64) {
+	for i in 0..5 {
+		let k = f64(i)
+		let two = f64(i%2)
+		let three = f64(i%3)
+		let angle = k*_GOLDEN
+		let height = 0.30+0.115*three
+		let away = i==0 ? 0.0 : 0.23
+		let p = _part("isoFront", 113+i*59, 0)
+		_sheet(p, ["thickness", "folds", "breakup", "rise"], [0.16+0.02*three, 0.68, 0.78, 3.5+0.31*k])
+		_set(p, "center radius start duration period strength size taper bend warp density temperature thermalKelvin thermalGain reactionContrast rootFade cooling edgePower isoNetwork", [
+			away*math.cos(angle), height+0.06, away*math.sin(angle), 0.18+0.055*two, height, 0.16+0.045*two, 0.063*k, 0.86+0.12*k, 0.86+0.12*k,
+			0.22, 1.0, 0.22, 0.33, 0.88, 1.08, 0.88, 0.40, 0.59+0.07*three, 0.55+0.13*three, 0.92, 0.17, 8.0, 2250.0+70.0*three, 19.0+5.0*three,
+			0.44, 0.74, 0.46, 0.85, net,
+		])
+		push(parts, p)
+	}
+}
+
+// Wide glowing gas between them.
+fn _glow(parts: [jt.Tree]) {
+	for i in 0..2 {
+		let k = f64(i)
+		let p = _part("plume", 89+i*51, 0)
+		_sheet(p, ["rise"], [2.4])
+		_set(p, "center radius start duration period strength taper bend warp density temperature thermalKelvin thermalGain cooling rootFade reactionContrast edgePower", [
+			i==1 ? 0.11 : -0.13, 0.39, i==1 ? 0.06 : -0.05, 0.20, 0.38, 0.19, 0.07*k, 0.91+0.19*k, 0.91+0.19*k, 0.15, 1.0, 0.15, 0.34,
+			0.20, 0.72, 1.0, 0.19, 7.0, 1930.0, 8.5, 0.68, 0.90, 0.62, 1.5,
+		])
+		push(parts, p)
+	}
+}
+
+fn _smoke(parts: [jt.Tree], always: bool) {
+	for i in 0..2 {
+		let k = f64(i)
+		let p = _part("plume", 213+i*107, i==1&&!always ? 1 : 0)
+		_sheet(p, ["rise", "twist"], [1.1+0.24*k, i==1 ? -1.7 : 2.1])
+		_set(p, "center radius start duration period strength taper bend warp plumeEdge density temperature edgePower", [
+			i==1 ? 0.10 : 0.04, 1.30, i==1 ? 0.13 : -0.12, 0.46, 1.12, 0.40, 0.12*k, 4.2+0.47*k, 4.2+0.47*k, 0.8, 1.0, 0.8, 0.42,
+			0.78, 1.15, 1.0, 0.95, 1.8, 0.4, 0.85,
+		])
+		push(parts, p)
+	}
+}
+
+// Nothing of a fire is below the ground.
+fn _on_ground(field: jt.Tree) -> jt.Tree {
+	let ground = jt.object(["shape"], [jt.text("box")])
+	_set(ground, "center radius feather", [0.0, 4.0, 0.0, 8.0, 4.0, 8.0, 0.005])
+	_add(field, "masks", jt.list([ground]))
+	_add(field, "globalMaskBits", jt.literal("1"))
+	return field
+}
+
+fn _fire(net: f64, fronts: bool) -> jt.Tree {
+	let parts: [jt.Tree] = []
+	_cores(parts)
+	if !fronts { _tongues(parts) }
+	_glow(parts)
+	_smoke(parts, false)
+	if fronts { _fronts(parts, net) }
+	return _on_ground(_field([0.19, 3.8, 2.4, 0.78, 0.66, 0.49, 0.65, 0.72], parts))
+}
+
+fn _only_smoke() -> jt.Tree {
+	let parts: [jt.Tree] = []
+	_smoke(parts, true)
+	return _on_ground(_field([0.19, 3.8, 2.4, 0.0, 0.66, 0.49, 0.0, 0.25], parts))
+}
+
+fn _explosion() -> jt.Tree {
+	let parts: [jt.Tree] = []
+	for i in 0..10 {
+		let k = f64(i)
+		let three = f64(i%3)
+		let angle = k*_GOLDEN
+		for smokes in [false, true] {
+			let p = _part("ellipsoid", 55+i*31+(smokes ? 911 : 0), 0)
+			let slow = smokes ? 0.6 : 1.0
+			_set(p, "center radius drift warp noise cooling reactionContrast edgePower", [
+				0.12*math.cos(angle), 0.28+0.03*three, 0.12*math.sin(angle), 0.45, 0.42, 0.45,
+				0.9*math.cos(angle)*slow, (0.5+0.15*three)*slow, 0.9*math.sin(angle)*slow, 0.95, 0.8, 0.5, 0.5, 1.0,
+			])
+			let own = smokes ? [0.12+0.015*k, 2.0, 0.0, 0.9, 0.0, 0.28, 0.4, 1.8, 2.5, 0.7, 1.1, 0.5, 0.0, 0.0] : [0.015*k, 1.2+0.1*three, 0.35, 1.0, 0.0, 0.14, 0.28, 1.8, 2.2, 0.65, 0.45, 8.0, 2500.0, 15.0]
+			_set(p, "start duration strength size density temperature thermalKelvin thermalGain", own)
+			push(parts, p)
+		}
+	}
+	let field = _field([0.28, 2.7, 1.7, 0.45, 0.8, 0.8, 0.5, 0.5], parts)
+	_set(field, "envelopeDuration strength", [2.2, 0.25, 1.0, 0.0, 0.10])
+	return field
+}
+
+fn _fog() -> jt.Tree {
+	let parts: [jt.Tree] = []
+	for i in 0..5 {
+		let p = _part("ellipsoid", 27+i*61, 0)
+		_set(p, "center radius duration period strength density warp noise edgePower", [f64(i-2)*0.7, 0.35, 0.0, 1.5, 0.5, 1.4, 12.0, 12.0, 0.7, 1.0, 0.7, 0.5, 0.65, 0.65, 0.45, 1.2])
+		push(parts, p)
+	}
+	return _field([0.15, 1.2, 0.35, 0.0, 0.7, 0.35, 0.0, 0.0], parts)
+}
+
+fn _cloud() -> jt.Tree {
+	let parts: [jt.Tree] = []
+	for i in 0..9 {
+		let angle = f64(i)*_GOLDEN
+		let p = _part("ellipsoid", 211+i*43, 0)
+		_set(p, "center radius duration period strength density warp noise edgePower", [
+			0.95*math.cos(angle), 0.8+0.17*f64(i%3), 0.65*math.sin(angle), 0.95, 0.6+0.1*f64(i%2), 0.85, 24.0, 24.0, 0.85, 1.0, 0.85, 0.5, 1.2, 0.8, 0.35, 0.85,
+		])
+		push(parts, p)
+	}
+	return _field([0.12, 1.1, 0.25, 0.0, 0.7, 0.35, 0.0, 0.0], parts)
+}
+
+fn _magic() -> jt.Tree {
+	let parts: [jt.Tree] = []
+	for i in 0..7 {
+		let angle = f64(i)*_GOLDEN
+		let p = _part("isoFront", 87+i*47, 0)
+		_sheet(p, ["thickness", "rise"], [0.21, 2.1])
+		_set(p, "center radius isoNetwork warp bend duration period start strength density emission edgePower", [
+			0.28*math.cos(angle), 0.55, 0.28*math.sin(angle), 0.22, 0.55, 0.22, 0.65, 0.8, 0.4, 2.4, 2.4, 0.09*f64(i), 0.3, 1.0, 0.3, 0.5, 0.12, 0.32, 2.4, 6.0, 1.0,
+		])
+		push(parts, p)
+	}
+	return _field([0.2, 3.8, 1.6, 0.0, 0.7, 0.35, 0.0, 0.0], parts)
+}
+
+// The document of a preset, or nothing if there is none of this name.
+fn preset(name: str) -> jt.Tree? {
+	let field = match name {
+		"fire" => _fire(0.65, true)
+		"fire_fronts" => _fire(0.0, true)
+		"fire_tongues" => _fire(0.0, false)
+		"smoke" => _only_smoke()
+		"explosion" => _explosion()
+		"fog" => _fog()
+		"cloud" => _cloud()
+		"magic" => _magic()
+		_ => jt.nothing()
+	}
+	if field.kind==jt.NOTHING { return none }
+	return jt.object(["definition"], [field])
+}

@@ -1,16 +1,16 @@
 #pragma once
-// 5-Weapon Schism Armory controller:
+// 5-Weapon Schism Armory controller (how the weapons work and are held is in fledge/armoury.fdg):
 //   - Independent per-weapon ammo pools (30-rd 5.56 mag, 8-shell 12ga tube, 6 M67 grenades, unlimited Slicer)
 //   - Articulated multi-node PBR viewmodels (real sliding SPAS-12 pump forend, reciprocating Carbine bolt &
 //     dropping mag, animated M67 pull-pin, rotating twin-prong Schism Slicer head)
 //   - Live worldMuzzlePosition() computed from exact current camera + weaponLocal transform
 //   - Ejected 12ga red/green hulls & 5.56 brass casings + translucent 3D laser cut-plane preview.
 
+#include "Called.h"
 #include "SpasArmoryTypes.h"
 #include "WeaponMeshFactory.h"
-#include <algorithm>
-#include <array>
 #include <cmath>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -28,9 +28,9 @@ public:
         if (preferExternalSpas && !externalSpasPath.empty()) {
             externalSpas_ = WeaponMeshFactory::tryLoadExternalGlb(device, externalSpasPath);
         }
-        flashMesh_ = WeaponMeshFactory::buildMuzzleFlashMesh(device);
-        shellMesh_ = WeaponMeshFactory::buildShellCasingMesh(device);
-        slicerBeamMesh_ = WeaponMeshFactory::buildSlicerLaserRibbonMesh(device);
+        flashMesh_ = drawn::marks(device, "flash");
+        shellMesh_ = drawn::marks(device, "casing");
+        slicerBeamMesh_ = drawn::marks(device, "beam");
         resetAmmo();
     }
 
@@ -58,10 +58,10 @@ public:
     }
 
     void resetAmmo() noexcept {
-        ammoPools_[0] = 30; // 5.56 Carbine STANAG magazine
-        ammoPools_[1] = 8;  // SPAS-12 12ga tubular magazine
-        ammoPools_[2] = 6;  // M67 Frag Grenades
-        ammoPools_[3] = 0;  // Schism Slicer (unlimited)
+        const AnatomyGun full = nemi_anatomy_gun();
+        gun_.carbine = full.carbine;
+        gun_.shells = full.shells;
+        gun_.grenades = full.grenades;
     }
 
     bool hasPbrModels() const noexcept {
@@ -79,51 +79,29 @@ public:
 
     bool hasExternalSpas() const noexcept { return externalSpas_.model != nullptr; }
 
-    ArmoryWeaponKind activeWeapon() const noexcept { return activeWeapon_; }
+    ArmoryWeaponKind activeWeapon() const noexcept { return static_cast<ArmoryWeaponKind>(gun_.weapon); }
 
     bool selectWeapon(ArmoryWeaponKind next) noexcept {
-        if (next == ArmoryWeaponKind::Count || next == activeWeapon_) {
-            return false;
-        }
-        activeWeapon_ = next;
-        cooldown_ = 0.0f;
-        reloadTimer_ = 0.0f;
-        pumpDelayTimer_ = 0.0f;
-        pumpTimer_ = 0.0f;
-        adsWeight_ = 0.0f;
-        adsActive_ = false;
-        equipTimer_ = 0.22f;
-        return true;
+        const auto before = gun_.weapon;
+        gun_ = nemi_anatomy_gun_take(gun_, static_cast<int>(next));
+        return gun_.weapon != before;
     }
 
     void cycleWeapon(int delta) noexcept {
-        if (delta == 0) return;
-        int idx = (static_cast<int>(activeWeapon_) + delta) % kArmoryWeaponCount;
-        if (idx < 0) idx += kArmoryWeaponCount;
-        (void)selectWeapon(static_cast<ArmoryWeaponKind>(idx));
+        const int idx = (static_cast<int>(gun_.weapon) + delta) % kArmoryWeaponCount;
+        (void)selectWeapon(static_cast<ArmoryWeaponKind>(idx < 0 ? idx + kArmoryWeaponCount : idx));
     }
 
-    void setAdsActive(bool active) noexcept {
-        const auto& spec = armoryWeaponSpec(activeWeapon_);
-        adsActive_ = spec.supportsAds && active && reloadTimer_ <= 0.0f;
-    }
+    void setAdsActive(bool active) noexcept { gun_ = nemi_anatomy_gun_aim(gun_, active); }
 
-    bool adsActive() const noexcept { return adsActive_; }
-    float adsWeight() const noexcept { return adsWeight_; }
+    bool adsActive() const noexcept { return gun_.aims; }
+    float adsWeight() const noexcept { return gun_.aim; }
 
-    void rotateSlicerAngleDeg(float deltaDeg) noexcept {
-        slicerRollDeg_ = std::fmod(slicerRollDeg_ + deltaDeg, 180.0f);
-        if (slicerRollDeg_ < 0.0f) slicerRollDeg_ += 180.0f;
-    }
+    void rotateSlicerAngleDeg(float deltaDeg) noexcept { gun_ = nemi_anatomy_gun_turn(gun_, deltaDeg); }
+    void snapSlicerAngle45() noexcept { gun_ = nemi_anatomy_gun_turn_on(gun_); }
 
-    void snapSlicerAngle45() noexcept {
-        // Cycles cleanly through 0° (horizontal), 45° (diagonal), 90° (vertical), 135° (counter-diagonal).
-        const int step = (static_cast<int>(std::round(slicerRollDeg_ / 45.0f)) + 1) % 4;
-        slicerRollDeg_ = float(step) * 45.0f;
-    }
-
-    float slicerRollDeg() const noexcept { return slicerRollDeg_; }
-    float slicerRollRad() const noexcept { return slicerRollDeg_ * (WeaponMeshFactory::kPi / 180.0f); }
+    float slicerRollDeg() const noexcept { return gun_.roll; }
+    float slicerRollRad() const noexcept { return gun_.roll * (WeaponMeshFactory::kPi / 180.0f); }
 
     SlicerPlaneQuery buildSlicerQuery(const render::float3& eyePos,
                                       const render::quat& camRot) const noexcept {
@@ -132,96 +110,41 @@ public:
         const float3 fwd = normalize(camRot.rotate({0.0f, 0.0f, -1.0f}));
         const float3 right = normalize(camRot.rotate({1.0f, 0.0f, 0.0f}));
         const float3 up = normalize(camRot.rotate({0.0f, 1.0f, 0.0f}));
-        const float c = std::cos(roll);
-        const float s = std::sin(roll);
+        const fl_arr_f32 made = nemi_anatomy_slice(right.x, right.y, right.z, up.x, up.y, up.z, roll);
         SlicerPlaneQuery q;
         q.origin = eyePos;
         q.aimDir = fwd;
-        q.planeTangent = normalize(right * c + up * s);
-        q.planeNormal = normalize(up * c - right * s);
+        q.planeTangent = called::vec(made.ptr);
+        q.planeNormal = called::vec(made.ptr + 3);
         q.rollRad = roll;
         q.maxRangeMeters = 18.0f;
         q.impulseScale = 2.6f;
         return q;
     }
 
-    void forceReadyForSmoke(ArmoryWeaponKind weapon) noexcept {
-        activeWeapon_ = weapon;
-        cooldown_ = 0.0f;
-        reloadTimer_ = 0.0f;
-        pumpDelayTimer_ = 0.0f;
-        pumpTimer_ = 0.0f;
-        equipTimer_ = 0.0f;
-        const auto& spec = armoryWeaponSpec(weapon);
-        if (spec.magCapacity > 0 && ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)] <= 0) {
-            ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)] = spec.magCapacity;
-        }
-    }
+    void forceReadyForSmoke(ArmoryWeaponKind weapon) noexcept { gun_ = nemi_anatomy_gun_ready(gun_, static_cast<int>(weapon)); }
 
-    int currentAmmo() const noexcept {
-        const auto& spec = armoryWeaponSpec(activeWeapon_);
-        if (spec.magCapacity <= 0) return -1; // unlimited
-        return ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)];
-    }
-
-    int currentMagCapacity() const noexcept {
-        return armoryWeaponSpec(activeWeapon_).magCapacity;
-    }
-
-    bool reloading() const noexcept { return reloadTimer_ > 0.0f; }
+    int currentAmmo() const noexcept { return static_cast<int>(nemi_anatomy_gun_left(gun_, gun_.weapon)); } // -1: unlimited
+    int currentMagCapacity() const noexcept { return static_cast<int>(nemi_anatomy_gun_holds(gun_.weapon)); }
+    bool reloading() const noexcept { return gun_.load > 0.0f; }
 
     bool canFire(ArmoryWeaponKind weapon, bool infiniteAmmo) const noexcept {
-        const auto& spec = armoryWeaponSpec(weapon);
-        const bool hasRound = infiniteAmmo || spec.magCapacity <= 0 ||
-                              ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)] > 0;
-        return hasRound && cooldown_ <= 0.0f && reloadTimer_ <= 0.0f;
+        return nemi_anatomy_gun_can_shoot(gun_, static_cast<int>(weapon), infiniteAmmo);
     }
 
     bool tryFire(ArmoryWeaponKind weapon,
                  bool infiniteAmmo,
                  const render::float3& cameraPos,
                  const render::quat& cameraRot) {
-        if (!canFire(weapon, infiniteAmmo)) {
-            return false;
-        }
-        const auto& spec = armoryWeaponSpec(weapon);
-        if (!infiniteAmmo && spec.magCapacity > 0) {
-            auto& pool = ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)];
-            if (pool > 0) --pool;
-        }
-        cooldown_ = spec.fireCooldownSec;
-        recoilKick_ = spec.recoilKick;
-        boltKick_ = 1.0f;
-        if (spec.isPlaneSlicer) {
-            slicerFlashTimer_ = 0.14f;
-        } else if (spec.isThrowable) {
-            pinPullTimer_ = 0.24f;
-        } else {
-            muzzleFlashTimer_ = (weapon == ArmoryWeaponKind::TacticalCarbine) ? 0.045f : 0.068f;
-            if (spec.hasPumpRack) {
-                pumpDelayTimer_ = 0.13f;
-                pumpTimer_ = 0.0f;
-                pendingEjectKind_ = (weapon == ArmoryWeaponKind::SpasSlug) ? 1u : 0u;
-            } else if (weapon == ArmoryWeaponKind::TacticalCarbine) {
-                spawnEjectedShell(cameraPos, cameraRot, 2u);
-            }
-        }
+        if (!canFire(weapon, infiniteAmmo)) return false;
+        gun_ = nemi_anatomy_gun_shoot(gun_, static_cast<int>(weapon), infiniteAmmo);
+        if (weapon == ArmoryWeaponKind::TacticalCarbine) spawnEjectedShell(cameraPos, cameraRot, 2u, gun_);
         return true;
     }
 
     bool startReload() noexcept {
-        const auto& spec = armoryWeaponSpec(activeWeapon_);
-        if (spec.magCapacity <= 0 || reloadTimer_ > 0.0f) {
-            return false;
-        }
-        const int cur = ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)];
-        if (cur >= spec.magCapacity) {
-            return false;
-        }
-        reloadDuration_ = spec.reloadSec;
-        reloadTimer_ = spec.reloadSec;
-        reloadSoundTimer_ = 0.16f;
-        adsActive_ = false;
+        if (!nemi_anatomy_gun_can_load(gun_)) return false;
+        gun_ = nemi_anatomy_gun_load(gun_);
         return true;
     }
 
@@ -229,90 +152,35 @@ public:
                            float walkSpeedRatio,
                            const render::float3& cameraPos,
                            const render::quat& cameraRot) {
+        const AnatomyGun before = gun_;
+        gun_ = nemi_anatomy_gun_go(gun_, dt, walkSpeedRatio);
+        const auto events = gun_.events;
+        if (events & 8) spawnEjectedShell(cameraPos, cameraRot, static_cast<uint8_t>(gun_.case_kind), nemi_anatomy_gun_step(before, dt));
         ArmoryAudioCues cues;
-        const auto& spec = armoryWeaponSpec(activeWeapon_);
+        cues.playPumpRack = (events & 1) != 0;
+        cues.playReloadShell = (events & 2) != 0;
+        cues.playMagReload = (events & 4) != 0;
 
-        cooldown_ = std::max(0.0f, cooldown_ - dt);
-        equipTimer_ = std::max(0.0f, equipTimer_ - dt);
-        muzzleFlashTimer_ = std::max(0.0f, muzzleFlashTimer_ - dt);
-        slicerFlashTimer_ = std::max(0.0f, slicerFlashTimer_ - dt);
-        pinPullTimer_ = std::max(0.0f, pinPullTimer_ - dt);
-        recoilKick_ = std::max(0.0f, recoilKick_ - dt * (activeWeapon_ == ArmoryWeaponKind::TacticalCarbine ? 6.8f : 4.2f));
-        boltKick_ = std::max(0.0f, boltKick_ - dt * 9.5f);
-
-        const float adsTarget = adsActive_ ? 1.0f : 0.0f;
-        adsWeight_ += (adsTarget - adsWeight_) * std::min(1.0f, dt * 12.0f);
-
-        if (pumpDelayTimer_ > 0.0f) {
-            pumpDelayTimer_ -= dt;
-            if (pumpDelayTimer_ <= 0.0f) {
-                pumpDelayTimer_ = 0.0f;
-                pumpTimer_ = 0.24f;
-                cues.playPumpRack = true;
-                spawnEjectedShell(cameraPos, cameraRot, pendingEjectKind_);
-            }
-        }
-        if (pumpTimer_ > 0.0f) {
-            pumpTimer_ = std::max(0.0f, pumpTimer_ - dt);
-        }
-
-        if (reloadTimer_ > 0.0f) {
-            reloadTimer_ -= dt;
-            reloadSoundTimer_ -= dt;
-            if (spec.shellByShellReload && reloadSoundTimer_ <= 0.0f && reloadTimer_ > 0.20f) {
-                reloadSoundTimer_ = 0.24f;
-                cues.playReloadShell = true;
-            }
-            if (reloadTimer_ <= 0.0f) {
-                reloadTimer_ = 0.0f;
-                ammoPools_[static_cast<std::size_t>(spec.ammoPoolIndex)] = spec.magCapacity;
-                if (spec.hasPumpRack) {
-                    pumpTimer_ = 0.22f;
-                    cues.playPumpRack = true;
-                } else {
-                    cues.playMagReload = true;
-                }
-            }
-        }
-
-        bobPhase_ += dt * (2.2f + walkSpeedRatio * 7.2f);
-        bobAmp_ = (0.003f + walkSpeedRatio * 0.010f) * (1.0f - adsWeight_ * 0.72f);
-
-        // Integrate live ejected hulls / casings with simple floor bounce.
-        for (auto& sh : ejectedShells_) {
-            sh.age += dt;
-            sh.vel.y -= 9.8f * dt;
-            sh.pos += sh.vel * dt;
-            sh.rot += sh.angVel * dt;
-            if (sh.pos.y < 0.014f) {
-                sh.pos.y = 0.014f;
-                sh.vel.y = -sh.vel.y * 0.28f;
-                sh.vel.x *= 0.62f;
-                sh.vel.z *= 0.62f;
-                sh.angVel = sh.angVel * 0.55f;
-            }
-        }
+        static_assert(offsetof(EjectedShellVisual, age) == 12 * sizeof(float));
+        if (!ejectedShells_.empty()) nemi_anatomy_cases(called::rows(ejectedShells_), called::kNumbers<EjectedShellVisual>, dt);
         std::erase_if(ejectedShells_, [](const EjectedShellVisual& s) { return s.age >= s.maxAge; });
         return cues;
     }
 
     float muzzleLightStrength() const noexcept {
-        if (slicerFlashTimer_ > 0.0f) {
-            return std::clamp(slicerFlashTimer_ / 0.14f, 0.0f, 1.0f) * 0.75f;
-        }
-        return std::clamp(muzzleFlashTimer_ / 0.068f, 0.0f, 1.0f);
+        return nemi_anatomy_gun_hold(gun_).light;
     }
 
     render::float3 worldMuzzlePosition(const render::float3& cameraPos,
                                        const render::quat& cameraRot) const noexcept {
         using namespace render;
         const mat4 camWorld = mat4::translate(cameraPos) * mat4::rotate(cameraRot);
-        const mat4 wLocal = computeWeaponLocalMatrix(activeWeapon_);
+        const mat4 wLocal = weaponLocalMatrix(nemi_anatomy_gun_hold(gun_));
         return (camWorld * wLocal).transformPoint(activeMuzzleLocal());
     }
 
     float fovMultiplier() const noexcept {
-        return 1.0f - adsWeight_ * 0.22f;
+        return 1.0f - gun_.aim * 0.22f;
     }
 
     void draw(render::Renderer3D& renderer,
@@ -320,35 +188,30 @@ public:
               const render::quat& cameraRot) const {
         using namespace render;
         const mat4 camWorld = mat4::translate(cameraPos) * mat4::rotate(cameraRot);
-        const mat4 weaponLocal = computeWeaponLocalMatrix(activeWeapon_);
-        const mat4 weaponWorld = camWorld * weaponLocal;
+        const AnatomyHold held = nemi_anatomy_gun_hold(gun_);
+        const ArmoryWeaponKind activeWeapon_ = activeWeapon();
+        const mat4 weaponWorld = camWorld * weaponLocalMatrix(held);
 
         if (activeWeapon_ == ArmoryWeaponKind::TacticalCarbine && carbine_.model) {
-            const float magDrop = reloadTimer_ > 0.0f
-                ? std::sin(std::clamp(reloadTimer_ / std::max(0.1f, reloadDuration_), 0.0f, 1.0f) * WeaponMeshFactory::kPi) * 0.14f
-                : 0.0f;
             drawNodeWorld_.assign(carbine_.model->nodes.size(), mat4::identity());
-            drawNodeWorld_[static_cast<std::size_t>(carbine_.boltNode)] = mat4::translate({0.0f, 0.0f, boltKick_ * 0.052f});
-            drawNodeWorld_[static_cast<std::size_t>(carbine_.magNode)] = mat4::translate({0.0f, -magDrop, 0.0f});
+            drawNodeWorld_[static_cast<std::size_t>(carbine_.boltNode)] = mat4::translate({0.0f, 0.0f, gun_.bolt * 0.052f});
+            drawNodeWorld_[static_cast<std::size_t>(carbine_.magNode)] = mat4::translate({0.0f, -held.drop, 0.0f});
             ModelDraw md;
             md.model = carbine_.model.get();
             md.world = weaponWorld;
             md.nodeWorld = &drawNodeWorld_;
             renderer.drawModel(md);
         } else if ((activeWeapon_ == ArmoryWeaponKind::SpasBuckshot || activeWeapon_ == ArmoryWeaponKind::SpasSlug)) {
-            const float pumpPhase = pumpTimer_ > 0.0f
-                ? std::sin((pumpTimer_ / 0.24f) * WeaponMeshFactory::kPi)
-                : 0.0f;
             if (externalSpas_.model) {
                 ModelDraw md;
                 md.model = externalSpas_.model.get();
-                md.world = weaponWorld * mat4::rotateZ(-pumpPhase * 0.06f) * externalSpas_.normalizeXf;
+                md.world = weaponWorld * mat4::rotateZ(-held.pump * 0.06f) * externalSpas_.normalizeXf;
                 renderer.drawModel(md);
             } else if (spas_.model) {
                 // Real independently sliding forend + bolt + mode-colored chambered shell!
                 drawNodeWorld_.assign(spas_.model->nodes.size(), mat4::identity());
-                drawNodeWorld_[static_cast<std::size_t>(spas_.forendNode)] = mat4::translate({0.0f, 0.0f, pumpPhase * 0.095f});
-                drawNodeWorld_[static_cast<std::size_t>(spas_.boltNode)] = mat4::translate({0.0f, 0.0f, pumpPhase * 0.058f});
+                drawNodeWorld_[static_cast<std::size_t>(spas_.forendNode)] = mat4::translate({0.0f, 0.0f, held.pump * 0.095f});
+                drawNodeWorld_[static_cast<std::size_t>(spas_.boltNode)] = mat4::translate({0.0f, 0.0f, held.pump * 0.058f});
                 drawNodeMask_.assign(spas_.model->nodes.size(), 1u);
                 const bool isSlug = (activeWeapon_ == ArmoryWeaponKind::SpasSlug);
                 drawNodeMask_[static_cast<std::size_t>(spas_.buckShellNode)] = isSlug ? 0u : 1u;
@@ -361,12 +224,9 @@ public:
                 renderer.drawModel(md);
             }
         } else if (activeWeapon_ == ArmoryWeaponKind::FragGrenade && grenade_.model) {
-            const float pull = pinPullTimer_ > 0.0f
-                ? std::sin((pinPullTimer_ / 0.24f) * WeaponMeshFactory::kPi)
-                : 0.0f;
             drawNodeWorld_.assign(grenade_.model->nodes.size(), mat4::identity());
             drawNodeWorld_[static_cast<std::size_t>(grenade_.pinNode)] =
-                mat4::translate({-pull * 0.06f, pull * 0.018f, 0.0f}) * mat4::rotateZ(pull * 0.6f);
+                mat4::translate({-held.pull * 0.06f, held.pull * 0.018f, 0.0f}) * mat4::rotateZ(held.pull * 0.6f);
             ModelDraw md;
             md.model = grenade_.model.get();
             md.world = weaponWorld;
@@ -387,7 +247,7 @@ public:
             renderer.drawModel(md);
 
             // Live 3D laser cut-plane preview ribbon aligned to center aim axis & current roll angle.
-            const float pulse = slicerFlashTimer_ > 0.0f ? 4.8f : 1.65f;
+            const float pulse = gun_.cut_flash > 0.0f ? 4.8f : 1.65f;
             const mat4 beamWorld = camWorld *
                 mat4::translate({0.0f, -0.02f, -0.35f}) *
                 mat4::rotateZ(roll);
@@ -395,7 +255,7 @@ public:
                               kDrawTransparent | kDrawUnlit, 0.0f, pulse);
         }
 
-        if (muzzleFlashTimer_ > 0.0f && activeWeapon_ != ArmoryWeaponKind::FragGrenade &&
+        if (gun_.flash > 0.0f && activeWeapon_ != ArmoryWeaponKind::FragGrenade &&
             activeWeapon_ != ArmoryWeaponKind::SchismSlicer) {
             const float flashScale = (activeWeapon_ == ArmoryWeaponKind::TacticalCarbine) ? 0.72f : 1.0f;
             const mat4 flashXf = weaponWorld *
@@ -426,60 +286,25 @@ public:
 
 private:
     render::float3 activeMuzzleLocal() const noexcept {
-        if (activeWeapon_ == ArmoryWeaponKind::TacticalCarbine) return carbine_.muzzleLocal;
-        if (activeWeapon_ == ArmoryWeaponKind::SchismSlicer) return slicer_.muzzleLocal;
+        if (activeWeapon() == ArmoryWeaponKind::TacticalCarbine) return carbine_.muzzleLocal;
+        if (activeWeapon() == ArmoryWeaponKind::SchismSlicer) return slicer_.muzzleLocal;
         if (externalSpas_.model) return externalSpas_.muzzleLocal;
         return spas_.muzzleLocal;
     }
 
-    render::mat4 computeWeaponLocalMatrix(ArmoryWeaponKind weapon) const noexcept {
+    static render::mat4 weaponLocalMatrix(const AnatomyHold& held) noexcept {
         using namespace render;
-        const auto& spec = armoryWeaponSpec(weapon);
-        const float bobX = std::cos(bobPhase_) * bobAmp_;
-        const float bobY = std::abs(std::sin(bobPhase_)) * bobAmp_;
-        const float equipDip = (equipTimer_ / 0.22f) * 0.16f;
-        const float reloadDip = reloadTimer_ > 0.0f
-            ? std::sin(std::clamp(reloadTimer_ / std::max(0.1f, reloadDuration_), 0.0f, 1.0f) * WeaponMeshFactory::kPi) * 0.10f
-            : 0.0f;
-
-        float3 hipPos{0.205f, -0.215f, -0.44f};
-        float3 adsPos{0.0f,   -0.068f, -0.34f};
-        float toeYaw = 0.032f;
-
-        if (weapon == ArmoryWeaponKind::TacticalCarbine) {
-            hipPos = {0.195f, -0.205f, -0.42f};
-            adsPos = {0.0f,   -0.066f, -0.30f};
-            toeYaw = 0.025f;
-        } else if (weapon == ArmoryWeaponKind::FragGrenade) {
-            hipPos = {0.19f, -0.175f, -0.36f};
-            adsPos = hipPos;
-            toeYaw = 0.08f;
-        } else if (weapon == ArmoryWeaponKind::SchismSlicer) {
-            hipPos = {0.20f, -0.195f, -0.39f};
-            adsPos = hipPos;
-            toeYaw = 0.02f;
-        }
-
-        const float3 basePos = hipPos * (1.0f - adsWeight_) + adsPos * adsWeight_;
-        // Strictly clamp Z rearward offset so no part of any viewmodel ever crosses cam.zNear (0.08m).
-        const float clampedZ = std::min(-0.28f, basePos.z + recoilKick_ * 0.065f);
-        const float3 offset{
-            basePos.x + bobX,
-            basePos.y - bobY - reloadDip - equipDip,
-            clampedZ
-        };
-        const float pitch = recoilKick_ * spec.recoilPitchRad - reloadDip * 0.85f - equipDip * 1.4f;
-        const float yaw = toeYaw * (1.0f - adsWeight_);
-        return mat4::translate(offset) * mat4::rotateY(yaw) * mat4::rotateX(pitch);
+        return mat4::translate({held.x, held.y, held.z}) * mat4::rotateY(held.yaw) * mat4::rotateX(held.pitch);
     }
 
     void spawnEjectedShell(const render::float3& cameraPos,
                            const render::quat& cameraRot,
-                           uint8_t shellKind) {
+                           uint8_t shellKind,
+                           const AnatomyGun& gun) {
         using namespace render;
         const mat4 camWorld = mat4::translate(cameraPos) * mat4::rotate(cameraRot);
-        const mat4 wWorld = camWorld * computeWeaponLocalMatrix(activeWeapon_);
-        const float3 portLocal = (activeWeapon_ == ArmoryWeaponKind::TacticalCarbine)
+        const mat4 wWorld = camWorld * weaponLocalMatrix(nemi_anatomy_gun_hold(gun));
+        const float3 portLocal = (activeWeapon() == ArmoryWeaponKind::TacticalCarbine)
             ? carbine_.ejectionLocal
             : spas_.ejectionLocal;
         EjectedShellVisual sh;
@@ -509,26 +334,7 @@ private:
     mutable std::vector<render::mat4> drawNodeWorld_;
     mutable std::vector<uint8_t> drawNodeMask_;
 
-    ArmoryWeaponKind activeWeapon_ = ArmoryWeaponKind::SpasBuckshot;
-    std::array<int, 4> ammoPools_{{30, 8, 6, 0}};
-    float cooldown_ = 0.0f;
-    float equipTimer_ = 0.0f;
-    float reloadTimer_ = 0.0f;
-    float reloadDuration_ = 1.05f;
-    float reloadSoundTimer_ = 0.0f;
-    float recoilKick_ = 0.0f;
-    float boltKick_ = 0.0f;
-    float muzzleFlashTimer_ = 0.0f;
-    float slicerFlashTimer_ = 0.0f;
-    float pinPullTimer_ = 0.0f;
-    float pumpDelayTimer_ = 0.0f;
-    float pumpTimer_ = 0.0f;
-    uint8_t pendingEjectKind_ = 0u;
-    bool adsActive_ = false;
-    float adsWeight_ = 0.0f;
-    float slicerRollDeg_ = 0.0f;
-    float bobPhase_ = 0.0f;
-    float bobAmp_ = 0.0f;
+    AnatomyGun gun_ = nemi_anatomy_gun();
 };
 
 } // namespace nemi::demo::anatomy_fps

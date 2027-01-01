@@ -39,7 +39,7 @@
     "docs/evidence/render-seven-verified-main-mac.log.txt",
     "docs/features/cpu-renderer.json",
     "engine/gfx/Gfx.h",
-    "engine/gfx/cpu/GfxCpu.cpp",
+    "engine/gfx/cpu/fledge/CpuDevice.cpp",
     "engine/render/graph/GraphGpuProfile.h",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/render/cpu_device.cpp",
@@ -58,7 +58,7 @@
       "status": "pass",
       "note": "Clip-space indexed triangles, per-pixel depth, textures and framebuffer readback exercised through the Device API.",
       "evidence": [
-        "engine/gfx/cpu/GfxCpu.cpp",
+        "engine/gfx/cpu/fledge/CpuDevice.cpp",
         "docs/evidence/cpu-renderer-desktop-final.json"
       ]
     },
@@ -66,7 +66,7 @@
       "status": "pass",
       "note": "Process-owned gfx::Device implements the common render interface. Model capture shares the model loader and thumbnail path across devices.",
       "evidence": [
-        "engine/gfx/cpu/GfxCpu.cpp",
+        "engine/gfx/cpu/fledge/CpuDevice.cpp",
         "apps/modelview/HeadlessModelCapture.cpp"
       ]
     },
@@ -74,7 +74,7 @@
       "status": "pass",
       "note": "Device creation, indexed geometry, sampled textures, capture and resource updates exercised through the public C++ interface. Compatibility review for issues #210–224: Shared BlendMode appends AdditiveUnweighted without renumbering existing modes. CPU createPipeline retains its explicit Opaque/Alpha-only rejection contract; no new CPU additive support is claimed. Current render_cpu_device passed.\n2026-12-02 integration: Checked compute bindings and draw methods have default false implementations. CPU device and textured-model frame passed unchanged.\nSTRATA grouped rendering review. CPU devices inherit unsupported mesh queries and a no-op draw returning false. Software rasterization keeps indexed submissions. Rebuild native consumers with the updated headers.\n2026-12-04 STRATA vertex fetch. CPU ignores the optional layout. Existing CPU device and textured model fixtures exercise unchanged defaults. Rebuild C++ consumers against the updated headers.",
       "evidence": [
-        "engine/gfx/cpu/GfxCpu.cpp",
+        "engine/gfx/cpu/fledge/CpuDevice.cpp",
         "docs/evidence/cpu-renderer-desktop-final.json",
         "docs/evidence/issues-mac-quick-final-retained-20261127.json",
         "docs/agent-handoffs/issues-20261127-verification.md",
@@ -136,7 +136,7 @@
       "note": "The CPU rasterizer uses the existing model and PNG code and the C++ standard library.",
       "evidence": [
         "CMakeLists.txt",
-        "engine/gfx/cpu/GfxCpu.cpp"
+        "engine/gfx/cpu/fledge/CpuDevice.cpp"
       ]
     },
     "headless": {

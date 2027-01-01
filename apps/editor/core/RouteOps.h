@@ -3,12 +3,15 @@
 // Scene view draws the route lines (routePreviewLines) with the exact geometry the simulation walks.
 #pragma once
 #include <array>
+#include <optional>
 #include <vector>
 #include "Workspace.h"
 
 namespace nemi::editor {
 
-void registerRouteOps(Workspace& ws);
+// The answer to a question "route..." of the operations in apps/editor/fledge/route_ops.fdg; nothing for other questions.
+std::optional<Json> routeAnswer(const Workspace& ws, const std::string& what, const Json& with);
+Json mapEntities(const Workspace& ws); // for those operations: id, x, z and whether it is a garrison
 
 struct RoutePreviewLine { int route = 0, line = 0; std::vector<std::array<float, 2>> pts; };
 // Lines of every valid route of the open map (routes with bad data are skipped).

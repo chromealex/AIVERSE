@@ -1,0 +1,356 @@
+// What the screen reader says about an element of the interface (engine/ui/UiScreenReader.h).
+use ui_tree as tree
+
+let _roles = ["button", "link", "checkbox", "radio", "slider", "textbox", "combobox", "option", "heading", "image", "tab", "menuitem", "dialog", "progressbar", "switch"]
+let _english = ["button", "link", "checkbox", "radio button", "slider", "edit text", "list", "option", "heading", "image", "tab", "menu item", "dialog", "progress", "switch"]
+let _russian = ["кнопка", "ссылка", "флажок", "переключатель", "ползунок", "поле ввода", "список", "вариант", "заголовок", "изображение", "вкладка", "пункт меню", "окно", "индикатор", "выключатель"]
+
+struct Element {
+	role, name, value, about: str
+	level: int // of a heading
+	checkable, checked, disabled, password: bool
+}
+
+fn _russian_in(language: str) -> bool = starts_with(language, "ru")
+
+fn role_word(role, language: str) -> str {
+	let i = find(_roles, role)
+	if i<0 { return "" }
+	return _russian_in(language) ? _russian[i] : _english[i]
+}
+
+fn describe(e: Element, language: str) -> str {
+	let ru = _russian_in(language)
+	let level = e.role=="heading"&&e.level>0 ? " "+str(e.level) : ""
+	let parts = [e.name, role_word(e.role, language)+level]
+	if e.checkable { push(parts, e.checked ? (ru ? "отмечен" : "checked") : ru ? "не отмечен" : "not checked") }
+	if e.password {
+		if e.value!="" { push(parts, ru ? "скрытый текст" : "hidden text") }
+	} else if e.value!=e.name {
+		push(parts, e.value)
+	}
+	if e.disabled { push(parts, ru ? "недоступно" : "unavailable") }
+	push(parts, e.about)
+	return join(filter(parts, p => p!=""), ", ")
+}
+
+// Words with one space between them, none at the ends.
+fn collapse(text: str) -> str = join(filter(split(replace(replace(replace(text, "\n", " "), "\t", " "), "\r", " "), " "), w => w!=""), " ")
+
+// ---- what is on the screen
+
+fn is_hidden(t: ptr, e: long) -> bool {
+	var p = e
+	while p!=0 {
+		if tree.attribute(t, p, "aria-hidden")=="true" { return true }
+		p = tree.parent(t, p)
+	}
+	return false
+}
+
+fn _collect(t: ptr, e: long, words: [str]) {
+	if tree.attribute(t, e, "aria-hidden")=="true" { return }
+	if tree.is_text(t, e) {
+		push(words, tree.words(t, e))
+		return
+	}
+	let alt = tree.tag(t, e)=="img" ? tree.attribute(t, e, "alt") : ""
+	if alt!="" {
+		push(words, alt)
+		return
+	}
+	for i in 0..tree.children(t, e) { _collect(t, tree.child(t, e, i), words) }
+}
+
+// All that is seen in an element.
+fn text_of(t: ptr, e: long) -> str {
+	let words: [str] = []
+	if !is_hidden(t, e) { _collect(t, e, words) }
+	return collapse(join(words, " "))
+}
+
+fn role_of(t: ptr, e: long) -> str {
+	let given = tree.attribute(t, e, "role")
+	if given!="" { return given }
+	let tag = tree.tag(t, e)
+	match tag {
+		"button" => { return "button" }
+		"a" => { return "link" }
+		"img" => { return "image" }
+		"select" => { return "combobox" }
+		"option" => { return "option" }
+		"progress" => { return "progressbar" }
+		"progressbar" => { return "progressbar" }
+		"textarea" => { return "textbox" }
+		"input" => {
+			match tree.attribute(t, e, "type") {
+				"checkbox" => { return "checkbox" }
+				"radio" => { return "radio" }
+				"range" => { return "slider" }
+				"button" => { return "button" }
+				"submit" => { return "button" }
+				_ => { return "textbox" }
+			}
+		}
+		_ => {}
+	}
+	if len(tag)==2&&tag[0]=='h'&&tag[1]>='1'&&tag[1]<='6' { return "heading" }
+	return tree.has(t, e, "onclick")||tree.has(t, e, "data-event-click") ? "button" : "text"
+}
+
+fn _number(s: str) -> int {
+	var n = 0
+	for i in 0..min(len(s), 6) {
+		if s[i]<'0'||s[i]>'9' { break }
+		n = 10*n+s[i]-'0'
+	}
+	return n
+}
+
+// The element that an attribute names.
+fn _named(t: ptr, e: long, attribute: str) -> long {
+	let id = tree.attribute(t, e, attribute)
+	return id=="" ? long(0) : tree.by_id(t, tree.owner(t, e), id)
+}
+
+fn element(t: ptr, e: long) -> Element {
+	let role = role_of(t, e)
+	let is_field = find(["textbox", "slider", "combobox", "checkbox", "radio"], role)>=0
+	var name = collapse(tree.attribute(t, e, "aria-label"))
+	if name=="" {
+		let by = _named(t, e, "aria-labelledby")
+		if by!=0 { name = text_of(t, by) }
+	}
+	if name=="" { name = collapse(tree.attribute(t, e, "alt")) }
+	if name=="" { name = collapse(tree.attribute(t, e, "title")) }
+	if name=="" { name = is_field ? collapse(tree.attribute(t, e, "placeholder")) : text_of(t, e) }
+	var about = ""
+	let other = _named(t, e, "aria-describedby")
+	if other!=0 {
+		about = text_of(t, other)
+		var n = len(about)
+		while n>0&&(about[n-1]==':'||about[n-1]==' ') { n -= 1 }
+		about = slice(about, 0, n)
+	}
+	let tag = tree.tag(t, e)
+	let level = role!="heading" ? 0 : len(tag)==2 ? int(tag[1])-'0' : _number(tree.attribute(t, e, "aria-level"))
+	let form = tree.form(t, e)
+	if form==0 {
+		let checked = tree.attribute(t, e, "aria-checked")
+		let now = tree.attribute(t, e, "aria-valuenow")
+		let said = tree.attribute(t, e, "aria-valuetext")
+		return Element { role, name, value: now==""||said=="" ? now : said, about, level, checkable: checked!="", checked: checked=="true", disabled: tree.has(t, e, "disabled")||tree.attribute(t, e, "aria-disabled")=="true", password: false }
+	}
+	let checkable = role=="checkbox"||role=="radio"
+	var value = ""
+	var password = false
+	if form==2&&!checkable {
+		let chosen = tree.chosen(t, e)
+		if chosen!=0 { value = text_of(t, chosen) }
+	} else if role=="slider" {
+		value = tree.amount(t, e)
+	} else if !checkable {
+		value = collapse(tree.value(t, e))
+		password = tree.attribute(t, e, "type")=="password"
+	}
+	return Element { role, name, value, about, level, checkable, checked: checkable&&tree.has(t, e, "checked"), disabled: tree.is_off(t, e), password }
+}
+
+// ---- the reader. What an operation makes is freed when it ends, so a text that stays lies in an array of the reader.
+
+struct Reader {
+	enabled, hover, live, russian, primed: bool
+	on: long // the element with the focus
+	under: long // and the one under the pointer
+	said: long // of the first: what was said of it
+	text: [u8] // the element read last
+	size, wants: int // `wants`: it had no room for so many
+	seen, words: [long] // live places and what they said
+	new_seen, new_words: [long]
+	places: int
+}
+
+fn reader() -> Reader = Reader { enabled: false, hover: true, live: true, russian: false, primed: false, on: 0, under: 0, said: 0, text: array(256, 0), size: 0, wants: 0, seen: [], words: [], new_seen: [], new_words: [], places: 0 }
+
+fn _language(r: Reader) -> str = r.russian ? "ru" : "en"
+
+fn _sum(s: str) -> long {
+	var h = unchecked(long(0x4BF29CE484222325))
+	for i in 0..len(s) { h = unchecked((h^long(s[i]))*0x100000001B3) }
+	return s=="" ? long(0) : h|1
+}
+
+fn _keep(r: Reader, s: str) {
+	if len(s)>len(r.text) {
+		r.wants = len(s)
+		return
+	}
+	for i in 0..len(s) { r.text[i] = s[i] }
+	r.size = len(s)
+}
+
+fn _read_out(r: Reader, t: ptr, s: str, interrupts: bool) {
+	_keep(r, s)
+	tree.say(t, s, interrupts)
+}
+
+fn _focus(r: Reader, t: ptr) -> long {
+	var e = tree.focus(t)
+	if e!=0&&(e==tree.owner(t, e)||is_hidden(t, e)) { e = 0 } // a document is nothing to use
+	let s = e!=0 ? describe(element(t, e), _language(r)) : ""
+	let moved = e!=r.on
+	if !moved&&(e==0||_sum(s)==r.said) { return 0 }
+	r.on = e
+	r.said = _sum(s)
+	// A new value of the same slider is read after what is being said. Typing is not repeated.
+	if s==""||!moved&&role_of(t, e)=="textbox" { return 0 }
+	_read_out(r, t, s, moved)
+	return e
+}
+
+// The nearest around the pointer that can be used or has a name of its own.
+fn _pointed(r: Reader, t: ptr) -> long {
+	var p = r.hover ? tree.hover(t) : long(0)
+	while p!=0&&p!=tree.owner(t, p) {
+		if is_hidden(t, p) { return 0 }
+		if role_of(t, p)!="text"||tree.has(t, p, "aria-label")||tree.has(t, p, "title") { return p }
+		p = tree.parent(t, p)
+	}
+	return 0
+}
+
+fn _hover(r: Reader, t: ptr) -> long {
+	let e = _pointed(r, t)
+	if e==r.under { return 0 }
+	r.under = e
+	if e==0||e==r.on { return 0 }
+	let s = describe(element(t, e), _language(r))
+	if s=="" { return 0 }
+	_read_out(r, t, s, true)
+	return e
+}
+
+fn _live_in(t: ptr, i: int) -> [long] {
+	let d = tree.document(t, i)
+	return d!=0&&tree.is_shown(t, d, false) ? tree.find_all(t, d, "[aria-live]") : []
+}
+
+fn _live_count(t: ptr) -> int {
+	var n = 0
+	for i in 0..tree.documents(t) { n += len(_live_in(t, i)) }
+	return n
+}
+
+fn _words_before(r: Reader, e: long) -> long {
+	for i in 0..r.places { if r.seen[i]==e { return r.words[i] } }
+	return -1
+}
+
+fn _live(r: Reader, t: ptr) {
+	var n = 0
+	for d in 0..tree.documents(t) {
+		let all = _live_in(t, d)
+		for i in 0..len(all) {
+			let e = all[i]
+			let mode = tree.attribute(t, e, "aria-live")
+			if mode=="off"||n==len(r.new_seen)||is_hidden(t, e) { continue }
+			let s = text_of(t, e)
+			let sum = _sum(s)
+			if r.primed&&s!=""&&_words_before(r, e)!=sum { tree.say(t, s, mode=="assertive") }
+			r.new_seen[n] = e
+			r.new_words[n] = sum
+			n += 1
+		}
+	}
+	for i in 0..n {
+		r.seen[i] = r.new_seen[i]
+		r.words[i] = r.new_words[i]
+	}
+	r.places = n
+	r.primed = true // the first time only looks
+}
+
+fn _again(r: Reader, t: ptr, e: long) { _keep(r, describe(element(t, e), _language(r))) }
+
+fn _screen(t: ptr) {
+	let all: [str] = []
+	let n = tree.documents(t)
+	for i in 0..n {
+		let d = tree.document(t, n-1-i)
+		if d==0||!tree.is_shown(t, d, false) { continue }
+		let s = text_of(t, d)
+		if s!="" { push(all, s) }
+	}
+	tree.say(t, join(all, ". "), true)
+}
+
+fn _forget_all(r: Reader) {
+	r.on = 0
+	r.under = 0
+	r.places = 0
+	r.primed = false
+}
+
+// Once in a frame.
+fn _update(r: Reader, t: ptr) {
+	for turn in 0..2 {
+		var e: long = 0
+		for _ in 0..1 { e = turn==0 ? _focus(r, t) : _hover(r, t) }
+		if e!=0&&r.wants>0 {
+			r.text = array(r.wants+r.wants/2, 0)
+			r.wants = 0
+			for _ in 0..1 { _again(r, t, e) }
+		}
+	}
+	if !r.live { return }
+	var n = 0
+	for _ in 0..1 { n = _live_count(t) }
+	if n>len(r.seen) {
+		let seen: [long] = array(2*n, 0)
+		let words: [long] = array(2*n, 0)
+		for i in 0..r.places {
+			seen[i] = r.seen[i]
+			words[i] = r.words[i]
+		}
+		r.seen = seen
+		r.words = words
+		r.new_seen = array(2*n, 0)
+		r.new_words = array(2*n, 0)
+	}
+	for _ in 0..1 { _live(r, t) }
+}
+
+enum ReaderDo { SET, UPDATE, AGAIN, SCREEN, FORGET, RESET }
+
+// SET takes marks: 1 on, 2 reads what the pointer is over, 4 reads live places, 8 speaks Russian.
+fn call(r: Reader, t: ptr, op: ReaderDo, a: long) {
+	match op {
+		SET => {
+			let turned_on = a&1!=0&&!r.enabled
+			r.enabled = a&1!=0
+			r.hover = a&2!=0
+			r.live = a&4!=0
+			r.russian = a&8!=0
+			if turned_on {
+				r.primed = false
+				tree.say(t, r.russian ? "Экранный диктор включён" : "Screen reader on", true)
+			}
+		}
+		UPDATE => { if r.enabled { _update(r, t) } }
+		AGAIN => { if r.enabled&&r.size>0 { for _ in 0..1 { tree.say(t, str(slice(r.text, 0, r.size)), true) } } }
+		SCREEN => { if r.enabled { for _ in 0..1 { _screen(t) } } }
+		FORGET => {
+			if a==r.on { r.on = 0 }
+			if a==r.under { r.under = 0 }
+			for i in 0..r.places { if r.seen[i]==a { r.seen[i] = 0 } }
+		}
+		RESET => { _forget_all(r) }
+	}
+}
+
+test "elements in two languages" {
+	let e = Element { role: "checkbox", name: "Звук", value: "", about: "", level: 0, checkable: true, checked: false, disabled: true, password: false }
+	assert describe(e, "ru-RU")=="Звук, флажок, не отмечен, недоступно"
+	assert describe(e, "en")=="Звук, checkbox, not checked, unavailable"
+	assert collapse(" a \n\t b ")=="a b"&&collapse(" \n")==""
+}

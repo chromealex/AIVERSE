@@ -1,0 +1,29 @@
+// The nodes of a tree of boxes, made by engine/fledge/float_tree.fdg.
+
+struct Node {
+	low: vec4
+	high: vec4
+	info: uvec4 // a leaf: its first item, how many, none(); otherwise z and w are the nodes below
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// The square of the distance to the box, 0 inside.
+fn to_box(n: Node, p: vec3) -> float {
+	let d = p-clamp(p, n.low.xyz, n.high.xyz)
+	return d.x*d.x+d.y*d.y+d.z*d.z
+}
+
+fn _not_zero(a: float) -> float { return select(1e-12, a, abs(a)>1e-12) }
+
+// For `crossed`.
+fn inverse(way: vec3) -> vec3 { return vec3(1.0/_not_zero(way.x), 1.0/_not_zero(way.y), 1.0/_not_zero(way.z)) }
+
+// Does a ray go through a box nearer than `far`? With some room for rounding.
+fn crossed(low, high, from, inverse_way: vec3, far: float) -> bool {
+	let a = (low-from)*inverse_way
+	let b = (high-from)*inverse_way
+	let near = min(a, b)
+	let end = max(a, b)*1.0000004
+	return max(max(max(0.0, near.x), near.y), near.z)<=min(min(min(far, end.x), end.y), end.z)
+}

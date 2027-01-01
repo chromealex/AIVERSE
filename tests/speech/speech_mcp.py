@@ -1,4 +1,4 @@
-"""VOCE speech over MCP (apps/editor/core/SpeechOps.cpp): voices, preview (synth, inline, baked), voice_set with the
+"""VOCE speech over MCP (apps/editor/fledge/voice_ops.fdg): voices, preview (synth, inline, baked), voice_set with the
 engine's checks, baked lines (speech_lines / speech_bake through tools/speech/bake_lines.py and a fake provider)."""
 import base64
 import os

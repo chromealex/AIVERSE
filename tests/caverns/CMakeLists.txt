@@ -24,8 +24,12 @@ foreach(cave_test IN ITEMS
     target_include_directories(nemi_${cave_test} PRIVATE
         ${PROJECT_SOURCE_DIR})
     target_compile_features(nemi_${cave_test} PRIVATE cxx_std_20)
-    target_link_libraries(nemi_${cave_test} PRIVATE Threads::Threads)
+    target_link_libraries(nemi_${cave_test} PRIVATE nemi_fledge Threads::Threads)
     nemi_keep_test_asserts(nemi_${cave_test})
     add_test(NAME ${cave_test} COMMAND nemi_${cave_test})
     set_tests_properties(${cave_test} PROPERTIES LABELS "TerraWeave;Caverns;CPU")
 endforeach()
+
+# makeEntranceShaftSurface pulls in CavePlanets.cpp, which still queries the game surface.
+target_sources(nemi_terraweave_caverns_streaming_test PRIVATE
+    ${PROJECT_SOURCE_DIR}/engine/game/Surface.cpp)

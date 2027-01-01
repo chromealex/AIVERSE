@@ -1,0 +1,44 @@
+// Splats as squares that face the screen, the farthest first (engine/render/splat/SplatRenderer.h). The texture has what
+// engine/compute/shaders/splat_view.fdg found, two pixels for a splat.
+use colour
+
+struct View {
+	projection: mat4
+	viewport: vec4 // xy: pixels, zw: focal length in pixels
+	info: vec4 // splats in a row of the texture, splats, the least alpha that is drawn
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) offset: vec2 // in pixels from the center
+	@location(1) ellipse: vec3
+	@location(2) tint: vec4
+}
+
+@vertex
+fn vs_main(@location(0) corner: vec2, @builtin(instance_index) splat: int, view: View, splats: texture2d) -> Corner {
+	let row = int(view.info.x)
+	let at = ivec2(2*(splat%row), splat/row)
+	let a = load(splats, at)
+	let b = load(splats, at+ivec2(1, 0))
+	let radius = b.z
+	if splat>=int(view.info.y)||!(radius>0.0) { return Corner { position: vec4(2.0, 2.0, 2.0, 1.0), offset: vec2(0.0), ellipse: vec3(0.0), tint: vec4(0.0) } }
+	let place = vec3((a.xy-view.viewport.xy*0.5)*b.y/view.viewport.zw, -b.y)
+	let clip = view.projection*vec4(place, 1.0)
+	let offset = corner*radius
+	let c = bitcast_u32(b.w)
+	let tint = vec4(float(c&255), float((c>>8)&255), float((c>>16)&255), float(c>>24))/255.0
+	return Corner { position: vec4(clip.xy+offset*2.0/view.viewport.xy*clip.w, clip.zw), offset: offset, ellipse: vec3(a.zw, b.x), tint: tint }
+}
+
+@fragment
+fn fs_main(corner: Corner, view: View) -> vec4 {
+	let p = corner.offset
+	let e = corner.ellipse
+	let power = -0.5*(e.x*p.x*p.x+e.z*p.y*p.y)-e.y*p.x*p.y
+	let alpha = min(0.99, corner.tint.a*exp(power))
+	if power>0.0||alpha<max(1.0/255.0, view.info.z) { discard() }
+	var rgb = corner.tint.rgb
+	if colour.HDR { rgb = colour.from_srgb(rgb) }
+	return vec4(rgb*alpha, alpha)
+}

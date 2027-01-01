@@ -1,0 +1,84 @@
+// Keys of the keyboard: which one a code of the system means, and the names that files and menus use (Key in engine/platform/Platform.h).
+use input_file as file
+
+// The names from a code on, in the order of the codes; - for a key that the engine does not have.
+let _mac = ["0 A S D F H G Z X C V - B Q W E R Y T Num1 Num2 Num3 Num4 Num6 Num5 Equal Num9 Num7 Minus Num8 Num0 RightBracket O U LeftBracket I P Enter L J Apostrophe K Semicolon Backslash Comma Slash N M Period Tab Space GraveAccent Backspace - Escape RightSuper LeftSuper LeftShift - LeftAlt LeftCtrl RightShift RightAlt RightCtrl", "96 F5 F6 F7 F3 F8 F9 - F11 - - - - - F10 - F12", "115 Home PageUp Delete F4 End F2 PageDown F1 Left Right Down Up"]
+
+// The numbers of USB keyboards: iOS.
+let _usb = ["4 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z Num1 Num2 Num3 Num4 Num5 Num6 Num7 Num8 Num9 Num0 Enter Escape Backspace Tab Space Minus Equal LeftBracket RightBracket Backslash - Semicolon Apostrophe GraveAccent Comma Period Slash - F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12 - - - Insert Home PageUp Delete End PageDown Right Left Down Up", "88 Enter", "224 LeftCtrl LeftShift LeftAlt LeftSuper RightCtrl RightShift RightAlt RightSuper"]
+
+// 16 to 18 are shift, control and alt of either side: the host knows which one it is.
+let _windows = ["8 Backspace Tab", "13 Enter", "16 LeftShift LeftCtrl LeftAlt", "27 Escape", "32 Space PageUp PageDown End Home Left Up Right Down", "45 Insert Delete", "48 Num0 Num1 Num2 Num3 Num4 Num5 Num6 Num7 Num8 Num9", "65 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z LeftSuper RightSuper", "112 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12", "186 Semicolon Equal Comma Minus Period Slash"]
+
+// The key back pauses the game or leaves a menu, as Escape does.
+let _android = ["4 Escape", "7 Num0 Num1 Num2 Num3 Num4 Num5 Num6 Num7 Num8 Num9", "19 Up Down Left Right", "29 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z Comma Period LeftAlt RightAlt LeftShift RightShift Tab Space", "66 Enter Backspace GraveAccent Minus Equal LeftBracket RightBracket Backslash Semicolon Apostrophe Slash", "92 PageUp PageDown", "111 Escape Delete LeftCtrl RightCtrl - - LeftSuper RightSuper", "122 Home End Insert", "131 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12", "160 Enter"]
+
+// X11: signs have their own codes below 256; 65280 to 65535 are 256 to 511 here.
+let _x11 = ["32 Space", "44 Comma Minus Period Slash Num0 Num1 Num2 Num3 Num4 Num5 Num6 Num7 Num8 Num9 - Semicolon - Equal", "65 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", "97 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z", "264 Backspace Tab", "269 Enter", "283 Escape", "336 Home Left Up Right Down PageUp PageDown End", "355 Insert", "446 F1 F2 F3 F4 F5 F6 F7 F8 F9 F10 F11 F12", "481 LeftShift RightShift LeftCtrl RightCtrl", "489 LeftAlt RightAlt LeftSuper RightSuper", "511 Delete"]
+
+const _KEYS = 512
+
+// What a page calls a key that is not a letter or a digit, and its name here.
+let _page = ["Escape Escape", "Enter Enter", "Tab Tab", "Backspace Backspace", "Delete Delete", "ArrowLeft Left", "ArrowRight Right", "ArrowUp Up", "ArrowDown Down", "Home Home", "End End", "PageUp PageUp", "PageDown PageDown", "- Minus", "= Equal", "[ LeftBracket", "] RightBracket", "; Semicolon", "' Apostrophe", ", Comma", ". Period", "/ Slash", "\\ Backslash", "` GraveAccent"]
+
+// The key that a page names by what it writes; 0 for others.
+fn of_page(key: str) -> int {
+	if len(key)==1 {
+		let c = int(key[0])
+		if c>='a'&&c<='z' { return file.code_of(0, chr(c-32)) }
+		if c>='A'&&c<='Z' { return file.code_of(0, key) }
+		if c>='0'&&c<='9' { return file.code_of(0, "Num"+key) }
+		if c==' ' { return file.code_of(0, "Space") }
+	}
+	for line in _page {
+		let words = split(line, " ")
+		if words[0]==key { return file.code_of(0, words[1]) }
+	}
+	return 0
+}
+
+fn _row(lines: [str]) -> [int] {
+	let row = array(_KEYS, 0)
+	for line in lines {
+		let words = split(line, " ")
+		let from = int(words[0])
+		for i in 1..len(words) { if words[i]!="-" { row[from+i-1] = file.code_of(0, words[i]) } }
+	}
+	return row
+}
+
+// The key of each code from 0 to 511; 0: none. System 0 macOS, 1 iOS, 2 Windows, 3 Android, 4 X11.
+fn table(system: int) -> [int] {
+	if system==0 { return _row(_mac[0..len(_mac)]) }
+	if system==1 { return _row(_usb[0..len(_usb)]) }
+	if system==2 { return _row(_windows[0..len(_windows)]) }
+	return _row(system==3 ? _android[0..len(_android)] : _x11[0..len(_x11)])
+}
+
+// The names of browsers that are not those of the engine, each before its key.
+let _browser = ["ArrowLeft", "Left", "ArrowRight", "Right", "ArrowUp", "Up", "ArrowDown", "Down", "ShiftLeft", "LeftShift", "ShiftRight", "RightShift", "ControlLeft", "LeftCtrl", "ControlRight", "RightCtrl", "AltLeft", "LeftAlt", "AltRight", "RightAlt", "MetaLeft", "LeftSuper", "MetaRight", "RightSuper"]
+
+let _both = ["Escape", "Enter", "Tab", "Backspace", "Delete", "Insert", "Space", "Home", "End", "PageUp", "PageDown", "F1", "F2", "F3", "F4", "F5", "F6", "F7", "F8", "F9", "F10", "F11", "F12", "Minus", "Equal", "Comma", "Period", "Slash"]
+
+fn _known(name: str) -> int = max(file.code_of(0, name), 0)
+
+// The key behind `code` of a KeyboardEvent; 0: none.
+fn of_browser(code: str) -> int {
+	if len(code)==4&&code[0..3]=="Key"&&code[3]>='A'&&code[3]<='Z' { return code[3]-'A'+1 }
+	if len(code)==6&&code[0..5]=="Digit"&&code[5]>='0'&&code[5]<='9' { return code[5]-'0'+27 }
+	for i in 0..len(_both) { if _both[i]==code { return _known(code) } }
+	for i in 0..len(_browser)/2 { if _browser[i*2]==code { return _known(_browser[i*2+1]) } }
+	return 0
+}
+
+// The exact name, and the short ones that authors write: a small letter, a digit, and Shift, Ctrl, Alt or Super for the left one.
+fn of_name(name: str) -> int {
+	if len(name)==1 {
+		let c = name[0]
+		if c>='a'&&c<='z' { return c-'a'+1 }
+		if c>='A'&&c<='Z' { return c-'A'+1 }
+		return c>='0'&&c<='9' ? c-'0'+27 : 0
+	}
+	if name=="Shift"||name=="Ctrl"||name=="Alt"||name=="Super" { return _known("Left"+name) }
+	return _known(name)
+}

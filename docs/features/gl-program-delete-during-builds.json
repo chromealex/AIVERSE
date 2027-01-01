@@ -3,7 +3,7 @@
   "id": "gl-program-delete-during-builds",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/PendingProgramBind.h",
     "tests/tests_view.cpp"
   ],

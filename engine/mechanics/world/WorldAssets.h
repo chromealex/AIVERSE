@@ -1,6 +1,7 @@
 #pragma once
 #include "AsyncChunkStream.h"
 #include "engine/data/Json.h"
+#include <map>
 
 namespace nemi::world {
 using AssetReader=std::function<bool(const std::string&,std::string&)>;

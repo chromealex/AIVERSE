@@ -1,0 +1,1751 @@
+use game/ability_data
+use game/arsenal
+use game/attack_timing
+use game/chance
+use game/clones
+use game/common_components
+use game/components
+use game/damage
+use game/deformation_collision
+use game/dungeon
+use game/ecs_kinematic_projectile_systems
+use game/ecs_ordered_impact_systems
+use game/effects
+use game/encounters
+use game/events
+use game/fidelity
+use game/field_ops
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_tactics
+use game/mech_units
+use game/multi_target_selection
+use game/num
+use game/originals
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/progression
+use game/projectile_events
+use game/projectile_programs
+use game/script
+use game/sensors
+use game/shared_match
+use game/sides
+use game/simulation
+use game/skill_objects
+use game/skills
+use game/surface
+use game/traffic
+use game/units
+use game/vec
+use game/weapon_cadence
+
+struct Hooks {
+	critical: bool
+}
+
+struct Leftover {
+	type_: int
+	pos: vec.V3
+	res: int
+	amount: num.Num
+	owner: int
+}
+
+struct AuraHit {
+	target_: pools.Entity
+	buff: components.Buff
+}
+
+struct Cast {
+	caster: pools.Entity
+	index: int
+	target_: pools.Entity
+	point: vec.V3
+}
+
+struct OnHit {
+	payload: int
+	caster: pools.Entity
+	target_: pools.Entity
+	owner: int
+	type_: int
+	at: vec.V3
+}
+
+struct Shot {
+	pr: components.Projectile
+	start: vec.V3
+}
+
+struct SysWeaponsOnHit {
+	payload: int
+	caster: pools.Entity
+	target_: pools.Entity
+	owner: int
+	type_: int
+	at: vec.V3
+}
+
+struct Seeker {
+	e: pools.Entity
+	combat: components.Combat?
+	type_: int
+	owner: int
+	pos: vec.V3
+	sight: num.Num
+	own_sight: num.Num
+	level: int
+}
+
+struct Summon_ {
+	type_: int
+	count_: int
+	expire: long
+}
+
+fn new_leftover() -> Leftover {
+	return Leftover {
+		type_: 0,
+		pos: vec.new_v3(),
+		res: 0,
+		amount: num.zero(),
+		owner: 0
+	}
+}
+
+fn new_hooks() -> Hooks {
+	return Hooks {
+		critical: false
+	}
+}
+
+fn clone_seeker(x: Seeker) -> Seeker = Seeker { e: x.e, combat: x.combat, type_: x.type_, owner: x.owner, pos: x.pos, sight: x.sight, own_sight: x.own_sight, level: x.level }
+
+fn become_seeker(x, from: Seeker) {
+	x.e = from.e
+	x.combat = from.combat
+	x.type_ = from.type_
+	x.owner = from.owner
+	x.pos = from.pos
+	x.sight = from.sight
+	x.own_sight = from.own_sight
+	x.level = from.level
+}
+
+fn leftover_with(type_: int, pos: vec.V3, res: int, amount: num.Num) -> Leftover {
+	let it = new_leftover()
+	it.type_ = type_
+	it.pos = pos
+	it.res = res
+	it.amount = amount
+	return it
+}
+
+fn hit(g: game.Game, me: Hooks, t: pools.Entity, s: pools.Entity, fin: num.Num) {
+	if (pairs.the(g.core.rules).mech.veterancy||pairs.the(g.core.rules).mech.infection||pairs.the(g.core.rules).mech.morale)&&pools.alive(g.living, s) {
+		mech_units.mech_on_hit(g, t, s, fin)
+	}
+	// agent-mech: last hitter, morale
+}
+
+fn finish(g: game.Game, me: Hooks, t: pools.Entity, s: pools.Entity, owner: int, type_: int, from_fin: num.Num) -> num.Num {
+	var fin = from_fin
+	if progression.progression_config(g)!=none {
+		let at_critical = [me.critical]
+		fin = progression.progression_damage(g, t, s, fin, at_critical)
+		me.critical = at_critical[0]
+	}
+	// perks: crits, incoming damage
+	if g.core.script!=none&&(outside.script_hooks(pairs.the(g.core.script))&script.HOOK_DAMAGE)!=0 {
+		fin = outside.script_engine_before_damage(g, pairs.the(g.core.script), t, s, owner, fin, type_)
+	}
+	// before_damage (G12)
+	return fin
+}
+
+fn grant_kill(g: game.Game, victim: pools.Entity, killer: int) {
+	let gs = game_core.state(g)
+	let vu = pools.row(g.unit, victim)
+	let vt = pairs.the(g.core.rules).types[g.unit.data[vu].type_]
+	let vp = g.transform.data[pools.row(g.transform, victim)].pos
+	let victim_owner = g.owner.data[pools.row(g.owner, victim)].player
+	if victim_owner==0&&arsenal.arsenal_rules(g)!=none {
+		arsenal.arsenal_neutral_kill(g, victim, killer)
+		return
+	}
+	// parked cars (rules arsenal.payNeutral)
+	if killer==0||killer==game_data.HOSTILE_NEUTRAL||!game_core.hostile(g, killer, victim_owner) {
+		return
+	}
+	// bounty
+	game_core.pay_unit_bounty(g, victim, killer)
+	if pairs.the(g.core.rules).originals {
+		originals.gain_on(g, killer, it => it.gain_kill, num.one())
+	}
+	// score (lane battlers, arcade modes)
+	let team = game_core.team_of(g, killer)
+	if team<len(gs.score) {
+		gs.score[team] += vt.score
+	}
+	// hero experience, shared by the killer's heroes nearby
+	let heroes: [pools.Entity] = []
+	for i in 0..len(g.hero.owner) {
+		if i>=len(g.hero.owner) { break }
+		let e = g.hero.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.owner.data[o].player==killer&&helpers.dist2_d(g.transform.data[t].pos, vp)<=num.of(12) {
+			push(heroes, e)
+		}
+	}
+	if len(heroes)==0 {
+		return
+	}
+	let share = num.part(vt.xp_value, len(heroes))
+	for h in heroes {
+		add_hero_xp(g, h, share, killer)
+	}
+}
+
+fn after_hit(g: game.Game, me: Hooks, t: pools.Entity, s: pools.Entity, wd: game_data.WeaponDef?, killed: bool) {
+	if pairs.the(g.core.rules).originals {
+		originals.after_hit(g, t, s, wd, killed)
+	}
+}
+
+fn mitigate(g: game.Game, me: Hooks, t: pools.Entity, raw: num.Num, wd: game_data.WeaponDef?, type_: int) -> num.Num {
+	return originals.mitigate(g, t, raw, wd, type_)
+}
+
+fn sys_death(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dead: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		if g.unit.data[i].hp>num.zero() {
+			continue
+		}
+		let t = rules.types[g.unit.data[i].type_]
+		if t.invulnerable&&t.resource_node<0&&(g.unit.data[i].flags&components.UNIT_SILENT)==0 {
+			g.unit.data[i].hp = t.max_hp
+			continue
+		}
+		push(dead, e)
+	}
+	let soul_traps: [pairs.Pair[pools.Entity, num.Num]] = []
+	// areas that turn the dead into units for their owner
+	if rules.advanced_effects&&len(dead)>0 {
+		for i in 0..len(g.area.owner) {
+			if i>=len(g.area.owner) { break }
+			let a = g.area.owner[i]
+			let ar = pools.at(g.area, i)
+			let c = pools.row_at(g.transform, a.index)
+			if c<0 { continue }
+			if ar.eff_list>=0&&rules.payloads[ar.eff_list][ar.eff_index].delivery.death_spawn!=game_data.NO_TYPE&&g.tick>=ar.fire_at {
+				push(soul_traps, pairs.Pair { a: a, b: ar.radius })
+			}
+		}
+	}
+	let leftovers: [Leftover] = []
+	let wreck_type = game_data.find_type(rules, "wreck")
+	for e in dead {
+		// Death handlers below can spawn units and move the Unit pool: never keep a Unit& across them.
+		let u = pools.row(g.unit, e)
+		let t = rules.types[g.unit.data[u].type_]
+		let owner = g.owner.data[pools.row(g.owner, e)].player
+		let pos = g.transform.data[pools.row(g.transform, e)].pos
+		let silent = (g.unit.data[u].flags&components.UNIT_SILENT)!=0
+		let f = pools.row(g.footprint, e)
+		if f>=0 {
+			map_grid.block(gs.grid, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h, -1)
+		}
+		if game_core.mech_on(g) {
+			mech.mech_on_death(g, e)
+		}
+		// agent-mech: passengers, veterancy
+		if traffic.traffic_data(g)!=none {
+			traffic.traffic_unit_died(g, e)
+		}
+		// a traffic car's call is dropped on its next tick
+		let type_ = g.unit.data[pools.row(g.unit, e)].type_
+		if owner<sides.slots(g)&&len(sides.of(g, g.player_economy, owner).type_count_all)>0&&sides.of(g, g.player_economy, owner).type_count_all[type_]>0 {
+			sides.of(g, g.player_economy, owner).type_count_all[type_] -= 1
+		}
+		let ex = pools.row(g.extractor, e)
+		if ex>=0 {
+			// a destroyed refinery gives the geyser back with what was left in it
+			let rs = pools.row(g.resource_stock, e)
+			push(leftovers, leftover_with(g.extractor.data[ex].node_type, pos, rs>=0 ? g.resource_stock.data[rs].res : -1, rs>=0 ? g.resource_stock.data[rs].amount : num.zero()))
+		}
+		if !silent {
+			for row in soul_traps {
+				let ao = g.owner.data[pools.row(g.owner, row.a)].player
+				if t.structure||!game_core.hostile(g, ao, owner)||helpers.dist2_d(g.transform.data[pools.row(g.transform, row.a)].pos, pos)>row.b {
+					continue
+				}
+				let ar = pools.get(g.area, row.a)
+				push(leftovers, Leftover { type_: rules.payloads[ar.eff_list][ar.eff_index].delivery.death_spawn, pos: pos, res: -1, amount: num.zero(), owner: ao })
+				break
+			}
+			if rules.advanced_effects {
+				skill_objects.note_death_in_areas(g, e, pos)
+			}
+			// onDeath areas (SkillObjects.cpp)
+			if rules.any_death_gain {
+				skill_objects.pay_death_gain(g, e, owner)
+			}
+			grant_kill(g, e, g.unit.data[pools.row(g.unit, e)].last_attacker)
+			if len(t.wreck)>0&&wreck_type>=0 {
+				push(leftovers, leftover_with(wreck_type, pos, t.wreck[0].res, t.wreck[0].value_))
+			}
+			let now = pools.row(g.unit, e)
+			let death = simulation.sim_event_with(components.EV_DIED, owner, e, g.unit.data[now].last_hit_by, g.unit.data[now].type_, pos)
+			death.subject_type = g.unit.data[now].type_
+			death.subject_owner = owner
+			death.subject_key = pools.packed(e)
+			events.emit(g, death)
+		} else {
+			events.emit(g, simulation.sim_event_with(components.EV_REMOVED, owner, e, pools.nobody(), g.unit.data[pools.row(g.unit, e)].type_, pos))
+			// ECS-only E4.2 (was kHookDeath)
+		}
+		if rules.originals {
+			originals.on_death_originals(g, e, owner, pos, silent)
+		}
+		// explosions, infection, dead heroes
+		if rules.fidelity&&!silent {
+			fidelity.death_fidelity(g, e)
+		}
+		// the foundation goes with the structure
+		game.destroy_later(g, e)
+	}
+	if len(dead)>0 {
+		game.flush(g)
+	}
+	// free footprints/ids before leftovers are placed
+	for l in leftovers {
+		let n = game_core.spawn_(g, l.type_, l.owner, l.pos, false)
+		let rs = pools.row(g.resource_stock, n)
+		if rs>=0&&l.res>=0 {
+			g.resource_stock.data[rs].res = l.res
+			g.resource_stock.data[rs].amount = l.amount
+			g.resource_stock.data[rs].infinite = l.amount<num.zero()
+		}
+	}
+	if rules.originals {
+		originals.flush_death_spawns(g)
+	}
+	skill_objects.flush_area_deaths(g)
+}
+
+fn _step(g: game.Game, tr: int, a: ability_data.AbilityDef, rules: game_data.Rules, ef: ability_data.EffectDef, o: int, hits: [AuraHit], tick: long, u: int, s: pools.Entity) {
+	if !pools.has(g.unit, s)||helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, g.transform.data[tr].pos)>a.aura_radius {
+		return
+	}
+	if !game_data.target_tags_match(rules.types[g.unit.data[pools.row(g.unit, s)].type_].tags, ef.filter_.tags, ef.filter_.ignore_tags) {
+		return
+	}
+	let so = g.owner.data[pools.row(g.owner, s)].player
+	let enemy = game_core.hostile(g, g.owner.data[o].player, so)
+	let ally = so==g.owner.data[o].player||so!=0&&so!=game_data.HOSTILE_NEUTRAL&&g.owner.data[o].player!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, so, g.owner.data[o].player)
+	if enemy&&ef.enemies||ally&&ef.allies {
+		push(hits, AuraHit { target_: s, buff: components.Buff { stat: ef.mod.stat, add: ef.mod.add, mul: ef.mod.mul, until: tick+15, source_type: g.unit.data[u].type_, stacking_group: ef.mod.stacking_group } })
+	}
+}
+
+fn _step_sys_abilities(g: game.Game, o: int, rules: game_data.Rules, tr: int, a: ability_data.AbilityDef, best_frac: [num.Num], best: [pools.Entity], s: pools.Entity) {
+	let su = pools.row(g.unit, s)
+	if su<0||g.unit.data[su].hp<=num.zero()||g.owner.data[pools.row(g.owner, s)].player!=g.owner.data[o].player {
+		return
+	}
+	if rules.types[g.unit.data[su].type_].structure||helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, g.transform.data[tr].pos)>a.range_ {
+		return
+	}
+	let frac = g.unit.data[su].hp/num.most(game_core.stat(g, s, game_data.Stat.MaxHp), num.one())
+	if frac<best_frac[0] {
+		best_frac[0] = frac
+		best[0] = s
+	}
+}
+
+fn sys_abilities(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let tick = g.tick
+	// expire buffs and summons
+	if tick%5==0 {
+		for i in 0..len(g.buffs.owner) {
+			if i>=len(g.buffs.owner) { break }
+			let b = pools.at(g.buffs, i)
+			if len(b.list)>0 { pairs.drop_where(b.list, x => x.until<=tick) }
+		}
+		for i in 0..len(g.summon.owner) {
+			if i>=len(g.summon.owner) { break }
+			let e = g.summon.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			if g.summon.data[i].expire!=0&&g.summon.data[i].expire<=tick {
+				g.unit.data[u].hp = num.zero()
+				g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+			}
+		}
+	}
+	// Buffs and summons can outlive their caster. The remaining passes only visit casters.
+	if len(g.ability_state.owner)==0 { return }
+	// auras: refreshed buffs around their owner
+	if tick%10==0 {
+		let hits: [AuraHit] = []
+		for i in 0..len(g.ability_state.owner) {
+			if i>=len(g.ability_state.owner) { break }
+			let e = g.ability_state.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+				continue
+			}
+			let t = rules.types[g.unit.data[u].type_]
+			for ai in 0..len(t.abilities) {
+				let a = rules.heroes.skills&&pools.has(g.hero, e)&&rules.advanced_effects ? effects.ability_for(g, e, ai) : t.abilities[ai]
+				if !a.aura {
+					continue
+				}
+				let h = pools.find(g.hero, e)
+				if h!=none&&pairs.the(h).level<a.required_level {
+					continue
+				}
+				if rules.heroes.skills&&pools.has(g.hero, e)&&!originals.skill_learned(g, e, ai) {
+					continue
+				}
+				for ef in a.effects {
+					if ef.kind!=ability_data.EffectKind.Buff {
+						continue
+					}
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, a.aura_radius, p1 => _step(g, tr, a, rules, ef, o, hits, tick, u, p1))
+				}
+			}
+		}
+		for h in hits {
+			let b = pools.find(g.buffs, h.target_)
+			if b!=none {
+				components.upsert_timed_buff(pairs.the(b), h.buff)
+			}
+		}
+	}
+	// charges regenerate one per cooldown
+	if rules.advanced_effects {
+		for i in 0..len(g.ability_state.owner) {
+			if i>=len(g.ability_state.owner) { break }
+			let e = g.ability_state.owner[i]
+			let st = pools.at(g.ability_state, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let t = rules.types[g.unit.data[u].type_]
+			var i2 = 0
+			while i2<len(t.abilities)&&i2<8 {
+				let a = t.abilities[i2]
+				if a.charges_max<=0||st.charges[i2]>=a.charges_max||tick<st.charge_at[i2] {
+					i2 += 1
+					continue
+				}
+				st.charges[i2] += 1
+				st.charge_at[i2] = tick+num.cut(num.times(a.cooldown, outside.simulation_tick_rate(g)))
+				i2 += 1
+			}
+		}
+	}
+	// autocast (also what makes AI heroes and casters use their spells)
+	if tick%8==0 {
+		let casts: [Cast] = []
+		for i in 0..len(g.ability_state.owner) {
+			if i>=len(g.ability_state.owner) { break }
+			let e = g.ability_state.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let t = rules.types[g.unit.data[u].type_]
+			let c = pools.find(g.combat, e)
+			let enemy = c!=none&&pools.alive(g.living, pairs.the(c).target_) ? pairs.the(c).target_ : pools.nobody()
+			let ord = pools.find(g.orders, e)
+			if ord!=none&&len(pairs.the(ord).queue)>0&&pairs.the(ord).queue[0].type_==components.OrderType.Cast {
+				continue
+			}
+			var i2 = 0
+			while i2<len(t.abilities)&&i2<8 {
+				let a = rules.advanced_effects ? effects.ability_for(g, e, i2) : t.abilities[i2]
+				if !a.autocast||a.aura||!can_cast(g, e, i2) {
+					i2 += 1
+					continue
+				}
+				if rules.advanced_effects&&(a.smart!=ability_data.SmartRule.Auto||ability_data.ordinal_target_kind(a.target_)>ability_data.ordinal_target_kind(ability_data.TargetKind.Point)) {
+					let pt: [vec.V3] = [vec.new_v3()]
+					let tg: [pools.Entity] = [pools.new_entity()]
+					if g.owner.data[o].player!=0&&skills.smart_target(g, g.owner.data[o].player, a.payload, a.target_, a.smart, pt, tg, g.transform.data[tr].pos, a.range_) {
+						if a.target_==ability_data.TargetKind.Unit&&!(tg[0].index!=4294967295) {
+							i2 += 1
+							continue
+						}
+						push(casts, Cast { caster: e, index: i2, target_: tg[0], point: pt[0] })
+						break
+					}
+					i2 += 1
+					continue
+				}
+				let heal = len(a.effects)>0&&a.effects[0].kind==ability_data.EffectKind.Heal
+				let helpful = len(a.effects)>0&&(heal||a.effects[0].kind==ability_data.EffectKind.Buff&&!a.effects[0].enemies)
+				if heal {
+					// most wounded ally in range
+					let best: [pools.Entity] = [pools.new_entity()]
+					let best_frac: [num.Num] = [num.ratio(7, 10)]
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, a.range_, p1 => _step_sys_abilities(g, o, rules, tr, a, best_frac, best, p1))
+					if best[0].index!=4294967295 {
+						push(casts, Cast { caster: e, index: i2, target_: best[0], point: g.transform.data[pools.row(g.transform, best[0])].pos })
+						break
+					}
+					i2 += 1
+					continue
+				}
+				if !(enemy.index!=4294967295) {
+					i2 += 1
+					continue
+				}
+				let ep = g.transform.data[pools.row(g.transform, enemy)].pos
+				if a.target_==ability_data.TargetKind.None||a.target_==ability_data.TargetKind.Self {
+					if helpful||helpers.dist2_d(ep, g.transform.data[tr].pos)<=num.most(a.range_, num.of(4)) {
+						push(casts, Cast { caster: e, index: i2, target_: e, point: g.transform.data[tr].pos })
+						break
+					}
+					i2 += 1
+					continue
+				}
+				if helpers.dist2_d(ep, g.transform.data[tr].pos)>a.range_ {
+					i2 += 1
+					continue
+				}
+				push(casts, Cast { caster: e, index: i2, target_: a.target_==ability_data.TargetKind.Unit ? enemy : pools.nobody(), point: ep })
+				break
+				i2 += 1
+			}
+		}
+		for c in casts {
+			if pools.alive(g.living, c.caster) {
+				cast_ability(g, c.caster, c.index, c.target_, c.point)
+			}
+		}
+	}
+}
+
+fn _step_sys_projectiles(g: game.Game, hit2: [pools.Entity], pr: components.Projectile, gs: game_state.GameState, tr: int, rules: game_data.Rules, e: ability_data.EffectDef, s: pools.Entity) {
+	if hit2[0].index!=4294967295||s==pr.source||!pools.has(g.unit, s) {
+		return
+	}
+	let center = g.transform.data[pools.row(g.transform, s)].pos
+	if gs.grid.surf!=none&&surface.body_at(pairs.the(gs.grid.surf), g.transform.data[tr].pos)!=surface.body_at(pairs.the(gs.grid.surf), center) {
+		return
+	}
+	let contact = deformation_collision.deformation_contact(g, rules, s, gs.grid.surf)
+	let toward = gs.grid.surf!=none ? surface.tangent(pairs.the(gs.grid.surf), center, g.transform.data[tr].pos-center) : helpers.flat(g.transform.data[tr].pos-center)
+	let r = deformation_collision.radius(contact, toward, rules.types[g.unit.data[pools.row(g.unit, s)].type_].radius)+num.ratio(1, 4)
+	if (gs.grid.surf!=none ? vec.length(g.transform.data[tr].pos-center) : vec.length(toward))<=r&&effects.filter_ok(g, e.filter_, s, pr.owner, pr.source) {
+		hit2[0] = s
+	}
+}
+
+fn _step_sys_projectiles2(g: game.Game, pr: components.Projectile, pwd: game_data.WeaponDef?, target_: pools.Entity) {
+	if pools.alive(g.living, target_)&&pools.has(g.unit, target_) {
+		deal_damage(g, target_, pr.damage, pr.damage_type, pr.source, pr.owner, pwd)
+	}
+}
+
+fn _step_sys_projectiles3(g: game.Game, pr: components.Projectile, on_hits: [OnHit], target_: pools.Entity) {
+	if pr.on_hit>=0&&pools.alive(g.living, target_) {
+		push(on_hits, OnHit { payload: pr.on_hit, caster: pr.source, target_: target_, owner: pr.owner, type_: pr.source_type, at: pr.aim })
+	}
+}
+
+fn _step_sys_projectiles5(g: game.Game, visitor: fn(pools.Entity), candidate: pools.Entity) {
+	visitor(candidate)
+}
+
+fn _step_sys_projectiles4(g: game.Game, gs: game_state.GameState, center: vec.V3, radius: num.Num, visitor: fn(pools.Entity)) {
+	map_grid.query(g, gs.hash_, center, radius, p1 => _step_sys_projectiles5(g, visitor, p1))
+}
+
+fn _step_sys_projectiles6(g: game.Game, pr: components.Projectile, pwd: game_data.WeaponDef?, target_: pools.Entity) {
+	deal_damage(g, target_, pr.damage, pr.damage_type, pr.source, pr.owner, pwd)
+}
+
+fn sys_projectiles(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dt = g.dt
+	let impacts: [pools.Entity] = []
+	let programs: [pools.Entity] = []
+	let on_hits: [OnHit] = []
+	for i in 0..len(g.projectile.owner) {
+		if i>=len(g.projectile.owner) { break }
+		let p = g.projectile.owner[i]
+		let pr = pools.at(g.projectile, i)
+		let tr = pools.row_at(g.transform, p.index)
+		if tr<0 { continue }
+		if pr.program.enabled {
+			push(programs, p)
+			continue
+		}
+		g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+		if pr.eff_list>=0 {
+			// ability projectile: homing / ballistic arc / hits the first enemy on its way
+			let e = rules.payloads[pr.eff_list][pr.eff_index]
+			if pools.alive(g.living, pr.target_)&&pools.has(g.unit, pr.target_) {
+				pr.aim = helpers.flat(g.transform.data[pools.row(g.transform, pr.target_)].pos)
+			}
+			let step = pr.speed*dt
+			if e.delivery.collide {
+				let hit2: [pools.Entity] = [pools.new_entity()]
+				map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.one(), num.ratio(1, 4)), p1 => _step_sys_projectiles(g, hit2, pr, gs, tr, rules, e, p1))
+				if hit2[0].index!=4294967295 {
+					pr.target_ = hit2[0]
+					push(impacts, p)
+					continue
+				}
+			}
+			if e.delivery.arc&&pr.total>num.zero() {
+				pr.travel += step
+				let t = num.least(num.one(), pr.travel/pr.total)
+				let flat_pos = pr.start+(pr.aim-pr.start)*t
+				g.transform.data[tr].pos = planets.lift(g, flat_pos, num.ratio(4, 10)+num.times(e.delivery.arc_height, 4)*t*(num.one()-t))
+				if t>=num.one() {
+					push(impacts, p)
+				}
+				continue
+			}
+			let aim = planets.lift(g, pr.aim, num.ratio(4, 10))
+			let at_pos = [g.transform.data[tr].pos]
+			let so = ecs_kinematic_projectile_systems.advance_kinematic_pursuit(at_pos, aim, step)
+			g.transform.data[tr].pos = at_pos[0]
+			if so {
+				push(impacts, p)
+			}
+			continue
+		}
+		if pools.alive(g.living, pr.target_)&&pools.has(g.unit, pr.target_) {
+			pr.aim = planets.lift(g, g.transform.data[pools.row(g.transform, pr.target_)].pos, num.ratio(4, 10))
+		}
+		let at_pos = [g.transform.data[tr].pos]
+		let so = !ecs_kinematic_projectile_systems.advance_kinematic_pursuit(at_pos, pr.aim, pr.speed*dt)
+		g.transform.data[tr].pos = at_pos[0]
+		if so {
+			continue
+		}
+		let pwd = projectile_programs.projectile_weapon(g, pr)
+		// Shared ECS impact dispatch retains the old per-projectile ordering:
+		// direct damage, queued on-hit payload, then in-order splash damage.
+		// unit-specific armor, shields, factions and callbacks remain policies.
+		ecs_ordered_impact_systems.resolve_ordered_projectile_impact(g, ecs_ordered_impact_systems.OrderedProjectileImpact { projectile: p, source: pr.source, target_: pr.target_, point: pr.aim, damage: pr.damage, splash_radius: pr.splash }, p1 => _step_sys_projectiles2(g, pr, pwd, p1), p1 => _step_sys_projectiles3(g, pr, on_hits, p1), (p1, p2, p3) => _step_sys_projectiles4(g, gs, p1, p2, p3), candidate => pools.has(g.unit, candidate)&&game_core.hostile(g, pr.owner, g.owner.data[pools.row(g.owner, candidate)].player)&&helpers.dist2_d(g.transform.data[pools.row(g.transform, candidate)].pos, pr.aim)<=pr.splash, p1 => _step_sys_projectiles6(g, pr, pwd, p1))
+		events.emit(g, projectile_events.projectile_finished_event(p, pr, g.transform.data[tr].pos))
+		game.destroy_later(g, p)
+	}
+	projectile_programs.sys_projectile_programs(g, programs)
+	for p in impacts {
+		effects.impact_projectile(g, p)
+	}
+	for h in on_hits {
+		if !pools.alive(g.living, h.target_) {
+			continue
+		}
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = h.caster
+		ctx.owner = h.owner
+		ctx.source_type = h.type_
+		ctx.target_ = h.target_
+		ctx.point = helpers.flat(h.at)
+		ctx.origin = ctx.point
+		effects.apply_payload(g, h.payload, ctx)
+	}
+}
+
+fn _status_on_hit(g: game.Game, rules: game_data.Rules, e: pools.Entity) -> int {
+	// first status of the attacker that enchants its weapons
+	if !rules.advanced_effects {
+		return -1
+	}
+	let st = pools.find(g.statuses, e)
+	if st!=none {
+		for in_ in pairs.the(st).list {
+			if rules.statuses[in_.def].on_hit>=0 {
+				return rules.statuses[in_.def].on_hit
+			}
+		}
+	}
+	return -1
+}
+
+fn _consider(g: game.Game, e: pools.Entity, c: components.Combat, o: int, rules: game_data.Rules, wd: game_data.WeaponDef, gs: game_state.GameState, tr: int, u: int, i3: int, t: game_data.UnitType, secondary: multi_target_selection.NearestWeaponTargets, candidate: pools.Entity) {
+	if candidate==e||candidate==c.target_||!pools.alive(g.living, candidate) {
+		return
+	}
+	let cu = pools.row(g.unit, candidate)
+	let co = pools.row(g.owner, candidate)
+	let ct = pools.row(g.transform, candidate)
+	if cu<0||co<0||ct<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0||!game_core.hostile(g, g.owner.data[o].player, g.owner.data[co].player) {
+		return
+	}
+	let target_type = rules.types[g.unit.data[cu].type_]
+	if target_type.invulnerable||!game_data.weapon_target_matches(wd, target_type.layer, target_type.tags)||!game_data.target_tags_match(target_type.tags, wd.extra_target_tags, wd.extra_ignore_tags) {
+		return
+	}
+	if gs.grid.surf!=none&&surface.body_at(pairs.the(gs.grid.surf), g.transform.data[tr].pos)!=surface.body_at(pairs.the(gs.grid.surf), g.transform.data[ct].pos) {
+		return
+	}
+	if !sensors.weapon_hits_target(g, g.unit.data[u].type_, i3, g.unit.data[cu].type_) {
+		return
+	}
+	if rules.advanced_effects {
+		let flags = effects.status_flags(g, candidate)
+		if (flags&ability_data.ST_UNTARGETABLE)!=0 {
+			return
+		}
+		if (flags&ability_data.ST_INVISIBLE)!=0&&(flags&ability_data.ST_REVEALED)==0&&!(rules.mech.detection&&mech_units.detected(g, candidate, g.owner.data[o].player)) {
+			return
+		}
+	}
+	let d = game_core.contact_distance(g, e, candidate)
+	let h = (t.layer&game_data.LAYER_AIR)!=0||(target_type.layer&game_data.LAYER_AIR)!=0 ? num.zero() : game_core.height_advantage(g, g.transform.data[tr].pos, g.transform.data[ct].pos)
+	let reach = wd.range_+game_core.stat(g, e, game_data.Stat.Range)+(h>num.zero() ? rules.heights.range_per_level*h : num.zero())
+	if d>reach||d<wd.min_range {
+		return
+	}
+	if wd.range_aspect!=num.one()&&!helpers.in_range_ellipse(g.transform.data[tr].pos, g.transform.data[ct].pos, reach, wd.range_aspect) {
+		return
+	}
+	if rules.heights.block_vision&&(target_type.layer&game_data.LAYER_AIR)==0&&(gs.grid.hf||game_core.level_at(g, g.transform.data[ct].pos)>game_core.level_at(g, g.transform.data[tr].pos))&&!game_core.is_visible(g, g.owner.data[o].player, g.transform.data[ct].pos) {
+		return
+	}
+	multi_target_selection.consider(secondary, candidate, d)
+}
+
+fn _step_sys_weapons(g: game.Game, victim: pools.Entity, o: int, victim_pos: vec.V3, wd: game_data.WeaponDef, dmg: [num.Num], dtype: [int], e: pools.Entity, s: pools.Entity) {
+	if s==victim||!pools.has(g.unit, s) {
+		return
+	}
+	if !game_core.hostile(g, g.owner.data[o].player, g.owner.data[pools.row(g.owner, s)].player) {
+		return
+	}
+	if helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, victim_pos)<=wd.splash {
+		deal_damage(g, s, dmg[0], dtype[0], e, g.owner.data[o].player, wd)
+	}
+}
+
+fn _fire_at(g: game.Game, rules: game_data.Rules, o: int, e: pools.Entity, wd: game_data.WeaponDef, i3: int, on_hits: [SysWeaponsOnHit], u: int, gs: game_state.GameState, tr: int, shots: [Shot], victim: pools.Entity, victim_pos: vec.V3, victim_adv: num.Num, victim_mult: num.Num, victim_face: vec.V3, bullet_count: int) {
+	// shooting uphill can miss; the roll uses the shared deterministic RNG
+	// (a full level or more below: the whole chance; less on a heightfield slope: proportionally less)
+	if victim_adv<num.zero()&&rules.heights.miss_uphill>num.zero()&&chance.unit(g.chance)<rules.heights.miss_uphill*num.least(num.one(), -victim_adv) {
+		events.emit(g, simulation.sim_event_with(components.EV_MISS, g.owner.data[o].player, e, victim, 0, victim_pos))
+		return
+	}
+	let dmg: [num.Num] = [wd.damage*victim_mult]
+	let dtype: [int] = [wd.damage_type]
+	if rules.armor.model==game_data.ArmorModel.Classes {
+		originals.class_damage(g, e, i3, victim, dmg, dtype)
+	}
+	// class attacks
+	let enchant = _status_on_hit(g, rules, e)
+	let proc = wd.on_hit>=0&&(wd.on_hit_chance>=num.one()||chance.unit(g.chance)<wd.on_hit_chance)
+	if wd.projectile_speed<=num.zero() {
+		var k = 1
+		while k<bullet_count&&pools.alive(g.living, victim) {
+			deal_damage(g, victim, dmg[0], dtype[0], e, g.owner.data[o].player, wd)
+			k += 1
+		}
+		// extra bullets
+		deal_damage(g, victim, dmg[0], dtype[0], e, g.owner.data[o].player, wd)
+		if proc {
+			push(on_hits, SysWeaponsOnHit { payload: wd.on_hit, caster: e, target_: victim, owner: g.owner.data[o].player, type_: g.unit.data[u].type_, at: victim_pos })
+		}
+		if progression.progression_config(g)!=none {
+			let ph = progression.progression_hit_payload(g, e)
+			if ph>=0 {
+				push(on_hits, SysWeaponsOnHit { payload: ph, caster: e, target_: victim, owner: g.owner.data[o].player, type_: g.unit.data[u].type_, at: victim_pos })
+			}
+		}
+		// perk on-hit (burn, stun)
+		if enchant>=0 {
+			push(on_hits, SysWeaponsOnHit { payload: enchant, caster: e, target_: victim, owner: g.owner.data[o].player, type_: g.unit.data[u].type_, at: victim_pos })
+		}
+		if wd.splash>num.zero() {
+			map_grid.query(g, gs.hash_, victim_pos, wd.splash, p1 => _step_sys_weapons(g, victim, o, victim_pos, wd, dmg, dtype, e, p1))
+		}
+	} else {
+		let pr = components.new_projectile()
+		pr.target_ = victim
+		pr.source = e
+		pr.aim = victim_pos
+		pr.speed = wd.projectile_speed
+		pr.damage = dmg[0]
+		pr.splash = wd.splash
+		pr.damage_type = dtype[0]
+		pr.owner = g.owner.data[o].player
+		pr.layers = wd.targets
+		pr.on_hit = proc ? wd.on_hit : enchant
+		pr.source_type = g.unit.data[u].type_
+		pr.weapon = i3
+		if proc&&enchant>=0 {
+			push(on_hits, SysWeaponsOnHit { payload: enchant, caster: e, target_: victim, owner: g.owner.data[o].player, type_: g.unit.data[u].type_, at: victim_pos })
+		}
+		let start = planets.lift(g, g.transform.data[tr].pos, num.ratio(6, 10))
+		push(shots, Shot { pr: components.clone_projectile(pr), start: start })
+		if bullet_count>1 {
+			// fireCount: parallel bullets, a quarter cell apart across the line of fire
+			let side = vec.length(victim_face)>num.zero() ? vec.V3 { x: -victim_face.z, y: num.zero(), z: victim_face.x }/vec.length(victim_face) : vec.V3 { x: num.one(), y: num.zero(), z: num.zero() }
+			for k in 1..bullet_count {
+				let off = num.times(num.ratio((k+1)/2, 4), (k&1)!=0 ? 1 : -1)
+				push(shots, Shot { pr: components.clone_projectile(pr), start: start+side*off })
+			}
+		}
+	}
+}
+
+fn _try_fire(g: game.Game, u: int, e: pools.Entity, rules: game_data.Rules, c: components.Combat, t: game_data.UnitType, tr: int, o: int, keep_windup: [bool], phase_time: [num.Num], elapsed: num.Num, gs: game_state.GameState, extent_ready: [bool], max_target_extent: [num.Num], on_hits: [SysWeaponsOnHit], shots: [Shot]) {
+	if (g.unit.data[u].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_IN_HAND))!=0 {
+		return
+	}
+	let b = pools.find(g.buffs, e)
+	if b!=none&&pairs.the(b).stun_until>g.tick {
+		return
+	}
+	if rules.advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_DISARM))!=0 {
+		return
+	}
+	if !pools.alive(g.living, c.target_)||!pools.has(g.unit, c.target_)||(g.unit.data[pools.row(g.unit, c.target_)].flags&components.UNIT_OFF_MAP)!=0 {
+		c.target_ = pools.nobody()
+		return
+	}
+	let tu = pools.row(g.unit, c.target_)
+	let tt = rules.types[g.unit.data[tu].type_]
+	if g.unit.data[tu].hp<=num.zero()||!dungeon.campaign_guard_can_target(g, e, c.target_) {
+		return
+	}
+	if any(t.weapons, wd => wd.target_tags!=0||wd.ignore_tags!=0)&&!any(t.weapons, wd => game_data.weapon_target_matches(wd, tt.layer, tt.tags)) {
+		c.target_ = pools.nobody()
+		return
+	}
+	let ord = pools.find(g.orders, e)
+	let m = pools.find(g.mobile, e)
+	let dist = game_core.contact_distance(g, e, c.target_)
+	let tp = g.transform.data[pools.row(g.transform, c.target_)].pos
+	// height advantage in levels: whole cliff levels, or height difference / levelHeight on heightfields
+	let adv = (t.layer&game_data.LAYER_AIR)!=0||(tt.layer&game_data.LAYER_AIR)!=0 ? num.zero() : game_core.height_advantage(g, g.transform.data[tr].pos, tp)
+	let range_bonus = game_core.stat(g, e, game_data.Stat.Range)+(adv>num.zero() ? rules.heights.range_per_level*adv : num.zero())
+	var range_ = helpers.max_weapon_range(t)+range_bonus
+	let covered = !shared_match.character_in_sight(g, g.transform.data[tr].pos, c.target_)
+	// shared match: a character behind a wall
+	if covered {
+		range_ = num.zero()
+	}
+	// walk closer instead of shooting the wall
+	// idle units with an automatic target chase it (unless holding / guarding a structure)
+	if c.auto_target&&ord!=none&&len(pairs.the(ord).queue)==0&&m!=none&&(g.unit.data[u].flags&(components.UNIT_HOLD|components.UNIT_IN_CARGO))==0&&dist>range_ {
+		if dist>game_core.stat(g, e, game_data.Stat.Sight)+num.of(2) {
+			c.target_ = pools.nobody()
+			return
+		}
+		if game_core.mech_on(g)&&!mech.mech_may_chase(g, e, tp) {
+			c.target_ = pools.nobody()
+			return
+		}
+		// defensive stance
+		if !pairs.the(m).moving||(g.tick+e.index)%20==0 {
+			units.move_to(g, e, tp, range_)
+		}
+		return
+	}
+	// in range: stop and shoot; top-down squad followers keep walking to their slot while they fire (DirectControl.cpp)
+	if c.auto_target&&ord!=none&&len(pairs.the(ord).queue)==0&&m!=none&&pairs.the(m).moving&&dist<=range_&&(g.unit.data[u].flags&components.UNIT_FOLLOWER)==0 {
+		units.stop_moving(g, e)
+	}
+	if covered {
+		return
+	}
+	let face = helpers.flat(tp-g.transform.data[tr].pos)
+	if vec.length(face)>num.zero() {
+		g.unit.data[u].facing = face/vec.length(face)
+	}
+	// damage scaling: techs/buffs, squad members alive, height advantage
+	var base_mult = game_core.stat(g, e, game_data.Stat.Damage)
+	if t.members>1 {
+		base_mult = num.part(num.times(base_mult, game_core.members_alive(g, e)), t.members)
+	}
+	var mult = base_mult
+	if adv>num.zero() {
+		mult = mult*(num.one()+rules.heights.damage_per_level*adv)
+	}
+	var i3 = 0
+	while i3<len(t.weapons)&&i3<4 {
+		let wd = t.weapons[i3]
+		if !game_data.weapon_target_matches(wd, tt.layer, tt.tags)||c.cooldown[i3]>num.zero()||dist>wd.range_+range_bonus||dist<wd.min_range {
+			i3 += 1
+			continue
+		}
+		if !sensors.weapon_hits_target(g, g.unit.data[u].type_, i3, g.unit.data[tu].type_) {
+			i3 += 1
+			continue
+		}
+		// underwater: torpedoes only
+		if wd.range_aspect!=num.one()&&!helpers.in_range_ellipse(g.transform.data[tr].pos, tp, wd.range_+range_bonus, wd.range_aspect) {
+			i3 += 1
+			continue
+		}
+		if m!=none&&pairs.the(m).moving&&ord!=none&&len(pairs.the(ord).queue)>0&&pairs.the(ord).queue[0].type_==components.OrderType.Move {
+			i3 += 1
+			continue
+		}
+		let phase = c.attack_timing[i3]
+		if phase.phase==attack_timing.WeaponAttackPhase.Recovery {
+			i3 += 1
+			continue
+		}
+		if phase.phase==attack_timing.WeaponAttackPhase.Windup&&(!game_data.has_attack_timing(wd)||phase.target_!=c.target_) {
+			let previous = phase.target_
+			attack_timing.cancel_attack_windup(phase)
+			events.emit(g, simulation.sim_event_with(components.EV_ATTACK_CANCELLED, g.owner.data[o].player, e, previous, i3, g.transform.data[tr].pos))
+			i3 += 1
+			continue
+		}
+		let phased = game_data.has_attack_timing(wd)
+		let precise_phases = phased&&wd.precise_cooldown&&wd.charge_time<=num.zero()
+		let budget: long = wd.precise_cooldown&&wd.charge_time<=num.zero() ? weapon_cadence.MAX_CADENCE_SHOTS_PER_TICK : long(1)
+		var shot: long = 0
+		while shot<budget&&weapon_cadence.cadence_ready(c.cooldown[i3]) {
+			if phased&&g.unit.data[u].hp<=num.zero() {
+				break
+			}
+			if (phased||wd.precise_cooldown)&&(!pools.alive(g.living, c.target_)||g.unit.data[tu].hp<=num.zero()) {
+				break
+			}
+			if wd.charge_time>num.zero()&&phase.phase!=attack_timing.WeaponAttackPhase.Windup {
+				// charging shot: the weapon has to stay on the same target for chargeTime
+				if c.charge_target!=c.target_ {
+					c.charge_target = c.target_
+					c.charge_start = g.tick
+				}
+				if (g.tick-c.charge_start&4294967295)<num.cut(num.times(wd.charge_time, outside.simulation_tick_rate(g))) {
+					break
+				}
+				c.charge_start = g.tick
+			}
+			if wd.windup>num.zero() {
+				if phase.phase!=attack_timing.WeaponAttackPhase.Windup {
+					attack_timing.begin_attack_windup(phase, c.target_, wd.windup)
+					keep_windup[i3] = true
+					events.emit(g, simulation.sim_event_with2(components.EV_ATTACK, g.owner.data[o].player, e, c.target_, i3, g.transform.data[tr].pos, components.ATTACK_STARTS_WINDUP))
+					events.emit(g, simulation.sim_event_with(components.EV_ATTACK_WINDUP, g.owner.data[o].player, e, c.target_, i3, g.transform.data[tr].pos))
+					if !precise_phases {
+						break
+					}
+				}
+				let progress = attack_timing.consume_attack_phase(phase, precise_phases ? phase_time[i3] : elapsed)
+				if precise_phases {
+					phase_time[i3] = progress.unused
+				}
+				if !progress.complete {
+					keep_windup[i3] = true
+					break
+				}
+			}
+			keep_windup[i3] = false
+			if game_core.mech_on(g)&&!mech_tactics.mech_on_fire(g, e, i3, c.target_) {
+				break
+			}
+			// acceptance, including ammo, only at release
+			c.cooldown[i3] = weapon_cadence.accept_cadence_shot(c.cooldown[i3], wd.cooldown, !phased&&wd.precise_cooldown&&wd.charge_time<=num.zero())
+			if phased {
+				phase.target_ = c.target_
+				attack_timing.commit_attack_release(phase, wd.backswing)
+			}
+			events.emit(g, simulation.sim_event_with(wd.windup>num.zero() ? components.EV_ATTACK_RELEASED : components.EV_ATTACK, g.owner.data[o].player, e, c.target_, i3, g.transform.data[tr].pos))
+			if rules.possession.first_person&&pools.has(g.possessed, e) {
+				pools.get(g.campaign_fight, e).shot_noise_pending = true
+			}
+			if phased&&wd.backswing==num.zero() {
+				events.emit(g, simulation.sim_event_with(components.EV_ATTACK_RECOVERY_END, g.owner.data[o].player, e, c.target_, i3, g.transform.data[tr].pos))
+			}
+			let prog = progression.progression_config(g)!=none
+			if prog {
+				progression.progression_on_shot(g, e)
+			}
+			// perks that fire on every Nth shot (Progression.cpp)
+			let volley = prog ? progression.progression_fire_count(g, e) : 1
+			// fireCount stat: bullets per shot
+			// Select secondary targets before damage mutates the world.
+			// Rank by contact distance, then stable entity handle; the primary
+			// is never reselected and a volley spends cooldown/ammo only once.
+			let secondary = multi_target_selection.make_nearest_weapon_targets(wd.extra_targets)
+			if wd.extra_targets!=0 {
+				if rules.heights.range_per_level!=num.zero() {
+					// Height-dependent range has no fixed local upper bound.
+					for i4 in 0..len(g.unit.owner) {
+						if i4>=len(g.unit.owner) { break }
+						let candidate = g.unit.owner[i4]
+						_consider(g, e, c, o, rules, wd, gs, tr, u, i3, t, secondary, candidate)
+					}
+				} else {
+					if !extent_ready[0] {
+						for type_ in rules.types {
+							max_target_extent[0] = num.most(max_target_extent[0], type_.radius)
+							if type_.structure {
+								max_target_extent[0] = num.most(max_target_extent[0], num.of(type_.footprint_w+type_.footprint_h))
+							}
+						}
+						extent_ready[0] = true
+					}
+					let query_range = num.most(num.zero(), wd.range_+game_core.stat(g, e, game_data.Stat.Range))+t.radius+max_target_extent[0]
+					map_grid.query(g, gs.hash_, g.transform.data[tr].pos, query_range, p1 => _consider(g, e, c, o, rules, wd, gs, tr, u, i3, t, secondary, p1))
+				}
+			}
+			// shooting uphill can miss; the roll uses the shared deterministic RNG
+			// (a full level or more below: the whole chance; less on a heightfield slope: proportionally less)
+			// class attacks
+			// extra bullets
+			// perk on-hit (burn, stun)
+			// fireCount: parallel bullets, a quarter cell apart across the line of fire
+			_fire_at(g, rules, o, e, wd, i3, on_hits, u, gs, tr, shots, c.target_, tp, adv, mult, face, volley)
+			for entry in secondary.ranking.items[..secondary.ranking.count_] {
+				let victim = entry.entity
+				if !pools.alive(g.living, victim)||!pools.has(g.unit, victim)||g.unit.data[pools.row(g.unit, victim)].hp<=num.zero() {
+					continue
+				}
+				let target_type = rules.types[g.unit.data[pools.row(g.unit, victim)].type_]
+				let victim_pos = g.transform.data[pools.row(g.transform, victim)].pos
+				let victim_adv = (t.layer&game_data.LAYER_AIR)!=0||(target_type.layer&game_data.LAYER_AIR)!=0 ? num.zero() : game_core.height_advantage(g, g.transform.data[tr].pos, victim_pos)
+				var victim_mult = base_mult
+				if victim_adv>num.zero() {
+					victim_mult = victim_mult*(num.one()+rules.heights.damage_per_level*victim_adv)
+				}
+				_fire_at(g, rules, o, e, wd, i3, on_hits, u, gs, tr, shots, victim, victim_pos, victim_adv, victim_mult, helpers.flat(victim_pos-g.transform.data[tr].pos), 1)
+			}
+			if precise_phases {
+				let previous = phase.target_
+				let at_cooldown_i3 = [c.cooldown[i3]]
+				let rest = attack_timing.consume_attack_rest(phase, at_cooldown_i3, phase_time[i3])
+				c.cooldown[i3] = at_cooldown_i3[0]
+				phase_time[i3] = rest.available
+				if rest.recovery_completed {
+					events.emit(g, simulation.sim_event_with(components.EV_ATTACK_RECOVERY_END, g.owner.data[o].player, e, previous, i3, g.transform.data[tr].pos))
+				}
+				if phase_time[i3]<=num.zero()||phase.phase==attack_timing.WeaponAttackPhase.Recovery {
+					break
+				}
+			}
+			shot += 1
+		}
+		i3 += 1
+	}
+}
+
+fn sys_weapons(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	// These four slots are scratch for one attacker at a time.
+	let keep_windup = array(4, false)
+	let phase_time = array(4, num.zero())
+	let shots: [Shot] = []
+	let on_hits: [SysWeaponsOnHit] = []
+	// Conservative extent of authored targets for contact-distance broadphase.
+	// Computed only on the first opt-in multishot attack this tick.
+	let max_target_extent: [num.Num] = [num.zero()]
+	let extent_ready: [bool] = [false]
+	// first status of the attacker that enchants its weapons
+	for i in 0..len(g.combat.owner) {
+		if i>=len(g.combat.owner) { break }
+		let e = g.combat.owner[i]
+		let c = pools.at(g.combat, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		// Precise weapons already advanced before movement. Only a legacy
+		// timer or an unfinished non-precise phase needs a new speed sample.
+		var elapsed = num.zero()
+		var sampled = false
+		for i3 in 0..4 {
+			keep_windup[i3] = false
+			phase_time[i3] = num.zero()
+			let phase = c.attack_timing[i3]
+			if i3<len(t.weapons)&&t.weapons[i3].precise_cooldown&&game_data.has_attack_timing(t.weapons[i3])&&t.weapons[i3].charge_time<=num.zero() {
+				phase_time[i3] = num.most(num.zero(), -c.cooldown[i3])
+				c.cooldown[i3] = num.most(num.zero(), c.cooldown[i3])
+				continue
+				// rest already advanced by the shared pre-movement stage
+			}
+			let legacy = i3<len(t.weapons)&&!t.weapons[i3].precise_cooldown
+			if !sampled&&(legacy&&c.cooldown[i3]>num.zero()||phase.phase!=attack_timing.WeaponAttackPhase.Idle) {
+				elapsed = g.dt*num.most(game_core.stat(g, e, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+				sampled = true
+			}
+			if legacy { c.cooldown[i3] = weapon_cadence.advance_weapon_cadence(c.cooldown[i3], elapsed, false) }
+			if phase.phase==attack_timing.WeaponAttackPhase.Recovery&&attack_timing.advance_attack_phase(phase, elapsed) {
+				events.emit(g, simulation.sim_event_with(components.EV_ATTACK_RECOVERY_END, g.owner.data[o].player, e, phase.target_, i3, g.transform.data[tr].pos))
+				attack_timing.become_attack_timing_state(phase, attack_timing.new_attack_timing_state())
+			}
+		}
+		// height advantage in levels: whole cliff levels, or height difference / levelHeight on heightfields
+		// shared match: a character behind a wall
+		// walk closer instead of shooting the wall
+		// idle units with an automatic target chase it (unless holding / guarding a structure)
+		// defensive stance
+		// in range: stop and shoot; top-down squad followers keep walking to their slot while they fire (DirectControl.cpp)
+		// damage scaling: techs/buffs, squad members alive, height advantage
+		// underwater: torpedoes only
+		// charging shot: the weapon has to stay on the same target for chargeTime
+		// acceptance, including ammo, only at release
+		// perks that fire on every Nth shot (Progression.cpp)
+		// fireCount stat: bullets per shot
+		// Select secondary targets before damage mutates the world.
+		// Rank by contact distance, then stable entity handle; the primary
+		// is never reselected and a volley spends cooldown/ammo only once.
+		// Height-dependent range has no fixed local upper bound.
+		// shooting uphill can miss; the roll uses the shared deterministic RNG
+		// (a full level or more below: the whole chance; less on a heightfield slope: proportionally less)
+		// class attacks
+		// extra bullets
+		// perk on-hit (burn, stun)
+		// fireCount: parallel bullets, a quarter cell apart across the line of fire
+		_try_fire(g, u, e, rules, c, t, tr, o, keep_windup, phase_time, elapsed, gs, extent_ready, max_target_extent, on_hits, shots)
+		// Invalid range, target, status, movement, rejected release, etc.
+		// An interrupted windup is never allowed to survive an ineligible tick.
+		for i3 in 0..4 {
+			let phase = c.attack_timing[i3]
+			if !keep_windup[i3]&&phase.phase==attack_timing.WeaponAttackPhase.Windup {
+				let previous = phase.target_
+				attack_timing.cancel_attack_windup(phase)
+				events.emit(g, simulation.sim_event_with(components.EV_ATTACK_CANCELLED, g.owner.data[o].player, e, previous, i3, g.transform.data[tr].pos))
+			}
+		}
+		// Also discard unused credit after an early return or rejected shot.
+		for k in 0..len(c.cooldown) {
+			c.cooldown[k] = weapon_cadence.finish_weapon_cadence(c.cooldown[k])
+		}
+	}
+	for s in shots {
+		// created after the loop: adding components may reallocate pools
+		let p = game.create(g)
+		pools.put(g.transform, p, common_components.Transform { pos: s.start, prev_pos: s.start, yaw: num.zero() })
+		let perks_ = progression.progression_config(g)!=none
+		if perks_ {
+			progression.progression_before_shot(g, s.pr)
+		}
+		// bullet perks (split / ricochet / fly-through), splash, on-hit
+		projectile_programs.init_projectile_program(g, s.pr, s.start)
+		if perks_ {
+			progression.progression_after_shot(g, s.pr)
+		}
+		pools.place(g.projectile, p, components.clone_projectile(s.pr))
+		pools.put(g.owner, p, common_components.Owner { player: s.pr.owner })
+	}
+	for h in on_hits {
+		if !pools.alive(g.living, h.target_) {
+			continue
+		}
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = h.caster
+		ctx.owner = h.owner
+		ctx.source_type = h.type_
+		ctx.target_ = h.target_
+		ctx.point = h.at
+		ctx.origin = pools.alive(g.living, h.caster) ? g.transform.data[pools.row(g.transform, h.caster)].pos : h.at
+		effects.apply_payload(g, h.payload, ctx)
+	}
+}
+
+fn _doomed(g: game.Game, rules: game_data.Rules, incoming: {long: num.Num}, t: pools.Entity) -> bool {
+	if !rules.overkill {
+		return false
+	}
+	let it = t.index
+	if !has(incoming, it) {
+		return false
+	}
+	let tu = pools.row(g.unit, t)
+	var left = g.unit.data[tu].hp
+	let sh = pools.row(g.shield, t)
+	if sh>=0 {
+		left += g.shield.data[sh].value_
+	}
+	return incoming[it]>=left
+}
+
+fn _step_sys_targeting(g: game.Game, e: pools.Entity, rules: game_data.Rules, t: game_data.UnitType, sensors_on: bool, seeker: Seeker, owner: int, pos: vec.V3, sight: num.Num, radar_acq: bool, own_sight: num.Num, aspect: num.Num, hf: bool, my_level: int, incoming: {long: num.Num}, gs: game_state.GameState, best: [pools.Entity], best_scan_key: [pairs.Pair[bool, pairs.Pair[int, u64]]], best_d: [num.Num], cand: pools.Entity) {
+	if cand==e||!dungeon.campaign_guard_can_target(g, e, cand) {
+		return
+	}
+	let cu = pools.row(g.unit, cand)
+	if cu<0||g.unit.data[cu].hp<=num.zero() {
+		return
+	}
+	let ct = rules.types[g.unit.data[cu].type_]
+	if ct.invulnerable||!any(t.weapons, wd => game_data.weapon_target_matches(wd, ct.layer, ct.tags)) {
+		return
+	}
+	if sensors_on&&!sensors.any_weapon_hits_target(g, seeker.type_, g.unit.data[cu].type_) {
+		return
+	}
+	// underwater: torpedoes only
+	if !game_core.hostile(g, owner, g.owner.data[pools.row(g.owner, cand)].player) {
+		return
+	}
+	if rules.advanced_effects {
+		let fl = effects.status_flags(g, cand)
+		if (fl&ability_data.ST_UNTARGETABLE)!=0 {
+			return
+		}
+		if (fl&ability_data.ST_INVISIBLE)!=0&&(fl&ability_data.ST_REVEALED)==0&&!(rules.mech.detection&&mech_units.detected(g, cand, owner)) {
+			return
+		}
+	}
+	let cp = g.transform.data[pools.row(g.transform, cand)].pos
+	var d = helpers.dist2_d(cp, pos)
+	if d>sight {
+		return
+	}
+	if radar_acq&&d>own_sight&&!sensors.radar_tracked(g, cand, owner) {
+		return
+	}
+	if aspect!=num.one()&&!helpers.in_range_ellipse(pos, cp, sight, aspect) {
+		return
+	}
+	// high ground hides units from those below unless revealed (any ally vision of that cell)
+	// (heightfield: vision already follows line of sight, so the target must simply be in sight)
+	if rules.heights.block_vision&&(ct.layer&game_data.LAYER_AIR)==0&&(hf||game_core.level_at(g, cp)>my_level)&&!game_core.is_visible(g, owner, cp)&&!(radar_acq&&sensors.radar_tracked(g, cand, owner)) {
+		return
+	}
+	if _doomed(g, rules, incoming, cand) {
+		return
+	}
+	// targeting.overkill: shots in flight already kill it
+	if rules.acquisition_order==game_data.AcquisitionOrder.RowMajor {
+		// Compare map cells, independent of spatial-hash bucket size and traversal.
+		let cell = map_grid.cell_of(gs.grid, cp)
+		let key = pairs.Pair { a: len(ct.weapons)==0, b: pairs.Pair { a: cell<0 ? 2147483647 : cell, b: pools.packed(cand) } }
+		if !(best[0].index!=4294967295)||clones.before_pair_bool_pair_int_u64(key, best_scan_key[0]) {
+			best[0] = cand
+			best_scan_key[0] = clones.clone_pair_bool_pair_int_u64(key)
+		}
+		return
+	}
+	if len(ct.weapons)==0 {
+		d += num.of(4)
+	}
+	// prefer things that can shoot back
+	if !(best[0].index!=4294967295)||d<best_d[0] {
+		best[0] = cand
+		best_d[0] = d
+	}
+}
+
+fn _search(g: game.Game, rules: game_data.Rules, gs: game_state.GameState, sensors_on: bool, radar_acq: bool, incoming: {long: num.Num}, seeker: Seeker) -> pools.Entity {
+	let e = seeker.e
+	let t = rules.types[seeker.type_]
+	let owner = seeker.owner
+	let pos = seeker.pos
+	let sight = seeker.sight
+	let own_sight = seeker.own_sight
+	let my_level = seeker.level
+	let hf = gs.grid.hf
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_d: [num.Num] = [num.zero()]
+	let best_scan_key: [pairs.Pair[bool, pairs.Pair[int, u64]]] = [pairs.Pair { a: false, b: pairs.Pair { a: 0, b: 0 } }]
+	// elliptical range (weapon rangeAspect): the sight ellipse squashed along z
+	let aspect = len(t.weapons)==0 ? num.one() : t.weapons[0].range_aspect
+	map_grid.query(g, gs.hash_, pos, sight, p1 => _step_sys_targeting(g, e, rules, t, sensors_on, seeker, owner, pos, sight, radar_acq, own_sight, aspect, hf, my_level, incoming, gs, best, best_scan_key, best_d, p1))
+	// underwater: torpedoes only
+	// high ground hides units from those below unless revealed (any ally vision of that cell)
+	// (heightfield: vision already follows line of sight, so the target must simply be in sight)
+	// targeting.overkill: shots in flight already kill it
+	// Compare map cells, independent of spatial-hash bucket size and traversal.
+	// prefer things that can shoot back
+	return best[0]
+}
+
+fn _step_sys_targeting2(g: game.Game, found: [pools.Entity], rules: game_data.Rules, gs: game_state.GameState, sensors_on: bool, radar_acq: bool, incoming: {long: num.Num}, seekers: [Seeker], from: int, to: int) {
+	for i in from..to {
+		found[i] = _search(g, rules, gs, sensors_on, radar_acq, incoming, seekers[i])
+	}
+}
+
+fn sys_targeting(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	// targeting.overkill: damage already flying at each unit (projectiles in flight, by entity index)
+	let incoming: {long: num.Num} = {}
+	if rules.overkill {
+		for i in 0..len(g.projectile.owner) {
+			if i>=len(g.projectile.owner) { break }
+			let p = pools.at(g.projectile, i)
+			if p.target_.index!=4294967295&&p.eff_list<0 {
+				incoming[p.target_.index] = get(incoming, p.target_.index, num.zero())+p.damage
+			}
+		}
+	}
+	// radar targeting (rules radar.targeting, Sensors.cpp): acquire up to weapon range what the side sees or tracks
+	let sensors_on = sensors.sensor_rules(g)!=none
+	let radar_acq = sensors.radar_targeting(g)
+	if radar_acq {
+		sensors.begin_radar_targeting(g)
+	}
+	// The best target around one unit: reads only the world, so searches that do not depend on each other's choice run
+	// on the simulation's workers.
+	// elliptical range (weapon rangeAspect): the sight ellipse squashed along z
+	// underwater: torpedoes only
+	// high ground hides units from those below unless revealed (any ally vision of that cell)
+	// (heightfield: vision already follows line of sight, so the target must simply be in sight)
+	// targeting.overkill: shots in flight already kill it
+	// Compare map cells, independent of spatial-hash bucket size and traversal.
+	// prefer things that can shoot back
+	// Together only without rules that couple the choices (overkill: shots already spoken for) or that run mechanics
+	// and sensor code inside the search.
+	let together = outside.simulation_workers(g)!=none&&outside.worker_pool_worker_pool_lanes(pairs.the(outside.simulation_workers(g)))>1&&!rules.overkill&&!sensors_on&&!radar_acq&&!game_core.mech_on(g)&&!rules.mech.detection
+	let seekers: [Seeker] = []
+	for i in 0..len(g.combat.owner) {
+		if i>=len(g.combat.owner) { break }
+		let e = g.combat.owner[i]
+		let c = pools.at(g.combat, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player==0||(g.unit.data[u].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED|components.UNIT_IN_HAND|components.UNIT_POSSESSED))!=0 {
+			continue
+		}
+		if game_core.mech_on(g)&&!mech.mech_can_acquire(g, e) {
+			if c.auto_target&&pools.alive(g.living, c.target_) {
+				c.target_ = pools.nobody()
+				if !pools.has(g.orders, e)||len(pools.get(g.orders, e).queue)==0 {
+					units.stop_moving(g, e)
+				}
+			}
+			continue
+		}
+		// agent-mech
+		if pools.alive(g.living, c.target_)&&!dungeon.campaign_guard_can_target(g, e, c.target_) {
+			c.target_ = pools.nobody()
+		}
+		c.acquire_timer += 1
+		if c.acquire_timer<4 {
+			continue
+		}
+		if rules.advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_BLIND|ability_data.ST_STUN|ability_data.ST_DISARM))!=0 {
+			continue
+		}
+		c.acquire_timer = 0
+		let t = rules.types[g.unit.data[u].type_]
+		let ord = pools.find(g.orders, e)
+		if ord!=none&&len(pairs.the(ord).queue)>0 {
+			let ot = pairs.the(ord).queue[0].type_
+			if ot!=components.OrderType.AttackMove&&ot!=components.OrderType.Patrol {
+				continue
+			}
+		}
+		let gd = pools.row(g.guard, e)
+		if gd>=0&&g.guard.data[gd].returning {
+			continue
+		}
+		if pools.alive(g.living, c.target_)&&pools.has(g.unit, c.target_) {
+			if !c.auto_target {
+				continue
+			}
+			let keep = radar_acq ? num.most(game_core.stat(g, e, game_data.Stat.Sight), helpers.max_weapon_range(rules.types[g.unit.data[u].type_])+game_core.stat(g, e, game_data.Stat.Range)) : game_core.stat(g, e, game_data.Stat.Sight)
+			if helpers.dist2_d(g.transform.data[pools.row(g.transform, c.target_)].pos, g.transform.data[tr].pos)<=keep+num.one()&&!_doomed(g, rules, incoming, c.target_) {
+				if rules.overkill&&len(t.weapons)>0 {
+					incoming[c.target_.index] = get(incoming, c.target_.index, num.zero())+t.weapons[0].damage
+				}
+				// its next shot is spoken for
+				continue
+			}
+		}
+		var sight = game_core.stat(g, e, game_data.Stat.Sight)
+		let own_sight = sight
+		if radar_acq {
+			sight = num.most(sight, helpers.max_weapon_range(t)+game_core.stat(g, e, game_data.Stat.Range))
+		}
+		// beyond sight: seen by allies or on radar
+		let my_level = game_core.level_at(g, g.transform.data[tr].pos)
+		let seeker = Seeker { e: e, combat: c, type_: g.unit.data[u].type_, owner: g.owner.data[o].player, pos: g.transform.data[tr].pos, sight: sight, own_sight: own_sight, level: my_level }
+		if together {
+			push(seekers, clone_seeker(seeker))
+			continue
+		}
+		let best = _search(g, rules, gs, sensors_on, radar_acq, incoming, seeker)
+		c.target_ = best
+		c.auto_target = true
+		if rules.overkill&&best.index!=4294967295&&len(t.weapons)>0 {
+			incoming[best.index] = get(incoming, best.index, num.zero())+t.weapons[0].damage
+		}
+		// later choosers this pass see it
+	}
+	let found = array(len(seekers), pools.new_entity())
+	outside.worker_pool_for_ranges4(g, len(seekers)>=64 ? outside.simulation_workers(g) : none, len(seekers), 16, (p1, p2) => _step_sys_targeting2(g, found, rules, gs, sensors_on, radar_acq, incoming, seekers, p1, p2))
+	for i in 0..len(seekers) {
+		pairs.the(seekers[i].combat).target_ = found[i]
+		pairs.the(seekers[i].combat).auto_target = true
+	}
+}
+
+fn status_flags(g: game.Game, me: Hooks, t: pools.Entity) -> long {
+	return effects.status_flags(g, t)
+}
+
+fn add_hero_xp(g: game.Game, h: pools.Entity, xp: num.Num, player: int) {
+	let hr = pools.find(g.hero, h)
+	if hr==none {
+		return
+	}
+	let hu = pools.row(g.unit, h)
+	let ht = pairs.the(g.core.rules).types[g.unit.data[hu].type_]
+	let it = pairs.the(hr)
+	it.xp += xp
+	while pairs.the(hr).level-1<len(ht.xp_levels)&&pairs.the(hr).xp>=num.of(ht.xp_levels[pairs.the(hr).level-1]) {
+		let before = game_core.stat(g, h, game_data.Stat.MaxHp)
+		pairs.the(hr).level += 1
+		if pairs.the(g.core.rules).heroes.skills {
+			pairs.the(hr).points += 1
+		}
+		let after = game_core.stat(g, h, game_data.Stat.MaxHp)
+		g.unit.data[hu].hp += after-before
+		events.emit(g, simulation.sim_event_with(components.EV_LEVEL_UP, player, h, pools.nobody(), pairs.the(hr).level, g.transform.data[pools.row(g.transform, h)].pos))
+	}
+}
+
+fn _step_apply_effects(g: game.Game, point: vec.V3, ef: ability_data.EffectDef, owner: int, hits: [pools.Entity], s: pools.Entity) {
+	let su = pools.row(g.unit, s)
+	if su<0||g.unit.data[su].hp<=num.zero()||(g.unit.data[su].flags&components.UNIT_OFF_MAP)!=0||helpers.dist2_d(g.transform.data[pools.row(g.transform, s)].pos, point)>ef.radius {
+		return
+	}
+	if !game_data.target_tags_match(pairs.the(g.core.rules).types[g.unit.data[su].type_].tags, ef.filter_.tags, ef.filter_.ignore_tags) {
+		return
+	}
+	let so = g.owner.data[pools.row(g.owner, s)].player
+	let enemy = game_core.hostile(g, owner, so)
+	let ally = so==owner||so!=0&&so!=game_data.HOSTILE_NEUTRAL&&owner!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, so, owner)
+	if enemy&&ef.enemies||ally&&ef.allies {
+		push(hits, s)
+	}
+}
+
+// Shared by unit abilities and player abilities (caster may be null: nukes, air strikes).
+fn apply_effects(g: game.Game, caster: pools.Entity, owner: int, caster_type: int, effects_: [ability_data.EffectDef], target_: pools.Entity, point: vec.V3) {
+	let ticks = outside.simulation_tick_rate(g)
+	let summons_: [Summon_] = []
+	for ef in effects_ {
+		// collect affected entities
+		let hits: [pools.Entity] = []
+		if ef.radius>num.zero() {
+			map_grid.query(g, game_core.state(g).hash_, point, ef.radius, p1 => _step_apply_effects(g, point, ef, owner, hits, p1))
+			pairs.sort_with(hits, (x, y) => pools.packed(x)<pools.packed(y))
+		} else if pools.alive(g.living, target_)&&pools.has(g.unit, target_) {
+			if game_data.target_tags_match(pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, target_)].type_].tags, ef.filter_.tags, ef.filter_.ignore_tags) {
+				push(hits, target_)
+			}
+		}
+		let until = g.tick+num.cut(num.times(ef.duration, ticks))
+		var amount = ef.amount
+		if ef.use_weapon_damage {
+			let damage_ = game_core.current_weapon_damage(g, caster, ef.weapon_index)
+			if damage_==none {
+				continue
+			}
+			amount = pairs.the(damage_)*ef.weapon_damage
+			if amount<=num.zero() {
+				continue
+			}
+		}
+		if ef.kind==ability_data.EffectKind.Damage {
+			for h in hits {
+				deal_damage(g, h, amount, ef.damage_type, caster, owner, none)
+			}
+		} else if ef.kind==ability_data.EffectKind.Heal {
+			for h in hits {
+				let hu = pools.row(g.unit, h)
+				g.unit.data[hu].hp = num.least(game_core.stat(g, h, game_data.Stat.MaxHp), g.unit.data[hu].hp+amount)
+			}
+		} else if ef.kind==ability_data.EffectKind.Stun {
+			for h in hits {
+				let b = pools.find(g.buffs, h)
+				if b!=none {
+					pairs.the(b).stun_until = max(pairs.the(b).stun_until, until)
+				}
+			}
+		} else if ef.kind==ability_data.EffectKind.Buff {
+			for h in hits {
+				let b = pools.find(g.buffs, h)
+				if b!=none {
+					components.upsert_timed_buff(pairs.the(b), components.Buff { stat: ef.mod.stat, add: ef.mod.add, mul: ef.mod.mul, until: until, source_type: caster_type, stacking_group: ef.mod.stacking_group })
+				}
+			}
+		} else if ef.kind==ability_data.EffectKind.Spawn {
+			push(summons_, Summon_ { type_: ef.spawn_type, count_: ef.count_, expire: ef.duration>num.zero() ? until : long(0) })
+		} else if ef.kind==ability_data.EffectKind.Blink {
+			if !pools.alive(g.living, caster) {
+			} else {
+				let g_ = game_core.state(g).grid
+				let x: [int] = [0]
+				let y: [int] = [0]
+				map_grid.cell_xy(g_, point, x, y)
+				let ct = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, caster)].type_]
+				if map_grid.passable(g_, x[0], y[0], ct.path_layer) {
+					let tr = pools.row(g.transform, caster)
+					g.transform.data[tr].pos = helpers.flat(point)
+					g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+					units.stop_moving(g, caster)
+				}
+			}
+		} else {
+		}
+		// the effect engine (Effects.cpp) handles everything else
+	}
+	for s in summons_ {
+		for k in 0..s.count_ {
+			let p = point+vec.V3 { x: num.ratio(k%3-1, 1), y: num.zero(), z: num.ratio(k/3%3-1, 1) }
+			let n = game_core.spawn_(g, s.type_, owner, p, false)
+			if s.expire!=0 {
+				pools.put(g.summon, n, components.summon_with(s.expire))
+			}
+		}
+	}
+}
+
+fn can_cast(g: game.Game, caster: pools.Entity, index: int) -> bool {
+	let u = pools.row(g.unit, caster)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0 {
+		return false
+	}
+	let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+	if index<0||index>=len(t.abilities)||index>=8 {
+		return false
+	}
+	let a = pairs.the(g.core.rules).advanced_effects ? effects.ability_for(g, caster, index) : t.abilities[index]
+	if a.aura {
+		return false
+	}
+	let b = pools.find(g.buffs, caster)
+	if b!=none&&pairs.the(b).stun_until>g.tick {
+		return false
+	}
+	let h = pools.find(g.hero, caster)
+	if h!=none&&pairs.the(h).level<a.required_level {
+		return false
+	}
+	if pairs.the(g.core.rules).heroes.skills&&pools.has(g.hero, caster)&&!originals.skill_learned(g, caster, index) {
+		return false
+	}
+	if g.unit.data[u].energy<a.energy_cost {
+		return false
+	}
+	let st = pools.find(g.ability_state, caster)
+	if pairs.the(g.core.rules).advanced_effects {
+		if (effects.status_flags(g, caster)&(ability_data.ST_STUN|ability_data.ST_SILENCE))!=0 {
+			return false
+		}
+		let owner = g.owner.data[pools.row(g.owner, caster)].player
+		for rq in a.requires {
+			if !game_core.requirements_met(g, owner, clones.clone_list_requirement([game_data.Requirement { tech: (rq&0x8000)!=0, index: rq&0x7FFF }])) {
+				return false
+			}
+		}
+		if !game_core.can_afford(g, owner, a.cost, num.zero(), []) {
+			return false
+		}
+		if st!=none&&pairs.the(st).busy_until>g.tick {
+			return false
+		}
+		if st!=none&&a.charges_max>0 {
+			return pairs.the(st).charges[index]>0
+		}
+	}
+	if field_ops.field_ops_rules(g)!=none&&!field_ops.field_ops_cast_ready(g, caster, index) {
+		return false
+	}
+	// stockpile charge (FieldOps.cpp)
+	return st==none||pairs.the(st).ready_at[index]<=g.tick
+}
+
+fn cast_ability(g: game.Game, caster: pools.Entity, index: int, from_target: pools.Entity, from_point: vec.V3) {
+	var target_ = from_target
+	var point = from_point
+	if !can_cast(g, caster, index) {
+		return
+	}
+	if g.core.script!=none&&(outside.script_hooks(pairs.the(g.core.script))&script.HOOK_CAST)!=0&&!outside.script_engine_allow_cast(g, pairs.the(g.core.script), caster, index, target_, point) {
+		return
+	}
+	// can_cast (G12)
+	if field_ops.field_ops_rules(g)!=none {
+		field_ops.field_ops_on_cast(g, caster, index)
+	}
+	// uses a stockpile charge
+	let u = pools.row(g.unit, caster)
+	let caster_type = g.unit.data[u].type_
+	let a = pairs.the(g.core.rules).types[caster_type].abilities[index]
+	// copy: spawning may move vectors? (rules are stable, but be safe)
+	let owner = g.owner.data[pools.row(g.owner, caster)].player
+	g.unit.data[u].energy -= a.energy_cost
+	let st = pools.find(g.ability_state, caster)
+	if st!=none {
+		pairs.the(st).ready_at[index] = g.tick+num.cut(num.times(a.cooldown, outside.simulation_tick_rate(g)))
+	}
+	if a.target_==ability_data.TargetKind.Self||a.target_==ability_data.TargetKind.None {
+		target_ = caster
+		point = g.transform.data[pools.row(g.transform, caster)].pos
+	}
+	if pools.alive(g.living, target_)&&pools.has(g.transform, target_) {
+		point = g.transform.data[pools.row(g.transform, target_)].pos
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_ABILITY, owner, caster, target_, index, point))
+	if encounters.encounter_config(g)!=none {
+		encounters.enc_on_ability(g, caster, index, target_, point)
+	}
+	// telegraphed attacks bound to the ability
+	if pairs.the(g.core.rules).mech.toggles&&mech_units.mech_toggle(g, caster, index) {
+		return
+	}
+	// agent-mech: cloak / burrow / siege mode
+	if !pairs.the(g.core.rules).advanced_effects {
+		apply_effects(g, caster, owner, caster_type, a.effects, target_, point)
+		return
+	}
+	let al = effects.ability_for(g, caster, index)
+	game_core.pay(g, owner, al.cost, num.zero(), false)
+	let st2 = pools.find(g.ability_state, caster)
+	if st2!=none {
+		let rate = num.most(game_core.stat(g, caster, game_data.Stat.CooldownRate), num.ratio(1, 10))
+		pairs.the(st2).ready_at[index] = g.tick+num.cut(num.times(al.cooldown/rate, outside.simulation_tick_rate(g)))
+		if al.charges_max>0 {
+			if pairs.the(st2).charges[index]==al.charges_max {
+				pairs.the(st2).charge_at[index] = pairs.the(st2).ready_at[index]
+			}
+			if pairs.the(st2).charges[index]>0 {
+				pairs.the(st2).charges[index] -= 1
+			}
+		}
+		pairs.the(st2).busy_until = g.tick+num.cut(num.times(al.backswing, outside.simulation_tick_rate(g)))
+	}
+	if al.channel {
+		var ch = components.new_channel()
+		ch.payload = al.payload
+		ch.target_ = pools.alive(g.living, target_)&&target_!=caster ? target_ : pools.nobody()
+		ch.point = point
+		ch.start_pos = g.transform.data[pools.row(g.transform, caster)].pos
+		ch.next_at = g.tick
+		ch.ability = index
+		ch.interval = al.channel_interval
+		ch.end_at = g.tick+num.cut(num.times(al.channel_time, outside.simulation_tick_rate(g)))
+		if pools.has(g.channel, caster) {
+			g.channel.data[pools.row(g.channel, caster)] = ch
+		} else {
+			pools.put(g.channel, caster, ch)
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_CHANNEL_START, owner, caster, ch.target_, index, point))
+		return
+	}
+	let ctx = game_state.new_effect_ctx()
+	ctx.caster = caster
+	ctx.owner = owner
+	ctx.source_type = caster_type
+	ctx.target_ = pools.alive(g.living, target_) ? target_ : pools.nobody()
+	ctx.point = point
+	ctx.origin = g.transform.data[pools.row(g.transform, caster)].pos
+	if pools.alive(g.living, target_) {
+		let gt = pools.row(g.group_tag, target_)
+		if gt>=0 {
+			ctx.group = g.group_tag.data[gt].id
+		}
+	}
+	effects.apply_payload(g, al.payload, ctx)
+}
+
+fn deal_damage(g: game.Game, target_: pools.Entity, dmg: num.Num, dmg_type: int, source: pools.Entity, source_owner: int, wd: game_data.WeaponDef?) {
+	// DamageTaken written by game code (docs/native-modules.md)
+	// ECS-only E4.2 (was kHookDamage)
+	// bonuses, shields, armor model (Originals.cpp)
+	// agent-mech (retreat, cover, armor arcs)
+	// perks: crits, incoming damage
+	// before_damage (G12)
+	// agent-mech: last hitter, morale
+	// crews, infection, eaters
+	damage.apply_damage(g, pairs.the(g.core.rules), target_, dmg, dmg_type, source, source_owner, wd, new_hooks())
+}
+
+fn stat(g: game.Game, me: Hooks, e: pools.Entity, s: game_data.Stat) -> num.Num {
+	return game_core.stat(g, e, s)
+}
+
+fn taken(g: game.Game, me: Hooks, t: pools.Entity, s: pools.Entity, fin: num.Num) -> num.Num {
+	return game_core.mech_on(g) ? fin*mech.mech_damage_taken(g, t, s) : fin
+}
+
+fn before(g: game.Game, me: Hooks, t: pools.Entity, unused: pools.Entity, d: [num.Num]) -> bool {
+	// DamageTaken written by game code (docs/native-modules.md)
+	let taken2 = pools.row(g.damage_taken, t)
+	if taken2>=0 {
+		// ECS-only E4.2 (was kHookDamage)
+		d[0] = d[0]*g.damage_taken.data[taken2].mul
+		if d[0]<=num.zero() {
+			return false
+		}
+	}
+	return true
+}
+
+// Open water for PHYSIS tornadoes (waterspouts, weakening over water): map cells that are water and not ground
+// ('~' deep water: 2 m, '=' shallow ford: 0.3 m). World units are map cells (PHYSIS metres in the samples).
+fn environment_water_depth(g: game.Game, x: num.Num, z: num.Num) -> num.Num {
+	let gs = g.state
+	if gs==none||map_grid.sphere(pairs.the(gs).grid)||len(pairs.the(gs).grid.flags)==0 {
+		return num.zero()
+	}
+	let cx: [int] = [0]
+	let cy: [int] = [0]
+	map_grid.cell_xy(pairs.the(gs).grid, vec.V3 { x: x, y: num.zero(), z: z }, cx, cy)
+	if !map_grid.inside(pairs.the(gs).grid, cx[0], cy[0]) {
+		return num.zero()
+	}
+	let f = pairs.the(gs).grid.flags[map_grid.index(pairs.the(gs).grid, cx[0], cy[0])]
+	if (f&map_grid.CELL_WATER)==0 {
+		return num.zero()
+	}
+	return (f&map_grid.CELL_GROUND)!=0 ? num.ratio(3, 10) : num.of(2)
+}
+
+// Damage from game-independent engine hazards (PHYSIS tornadoes call it through GameModule::environmentDamage).
+// Units off the map (carried, in cargo) are not reached; invulnerable types (trees) are skipped by dealDamage.
+fn environment_damage(g: game.Game, target_: pools.Entity, amount: num.Num, unused: pools.Entity) {
+	if !g.core.grid {
+		return
+	}
+	let u = pools.row(g.unit, target_)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||amount<=num.zero() {
+		return
+	}
+	deal_damage(g, target_, amount, game_data.DAMAGE_PURE, pools.nobody(), 0, none)
+}

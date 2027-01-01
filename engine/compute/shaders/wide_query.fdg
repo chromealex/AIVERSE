@@ -1,0 +1,144 @@
+// Which of many boxes are seen, through a forest of trees with up to 8 children to a node (engine/spatial/GpuWideBvhQuery.h).
+// The nodes are stored whole, in 3 words of 4, or packed, in 2: 16 bits for each side within the box of the root.
+use bounds
+
+struct Params {
+	low: vec4
+	high: vec4
+	planes: [vec4; 6]
+	info: uvec4 // boxes, 0 for the box low to high or 1 for planes, how many planes
+	tree: uvec4 // nodes, roots, 1 for packed nodes in w
+}
+
+fn root_of(nodes: [uvec4], at: u32, packed: bool) -> bounds.Item {
+	if packed {
+		let a = nodes[at*2]
+		let b = nodes[at*2+1]
+		return bounds.Item {
+			low: vec4(bitcast_float(a.x), bitcast_float(a.y), bitcast_float(a.z), 0.0)
+			high: vec4(bitcast_float(a.w), bitcast_float(b.x), bitcast_float(b.y), 0.0)
+			info: uvec4(b.z, 0, b.w, 0)
+		}
+	}
+	return whole(nodes, at)
+}
+
+fn floats(v: uvec4) -> vec4 { return vec4(bitcast_float(v.x), bitcast_float(v.y), bitcast_float(v.z), bitcast_float(v.w)) }
+
+fn whole(nodes: [uvec4], at: u32) -> bounds.Item {
+	return bounds.Item { low: floats(nodes[at*3]), high: floats(nodes[at*3+1]), info: nodes[at*3+2] }
+}
+
+// A node: the first entry, how many entries (0 for a node with children), the node after this one and those in it, 1 to go in
+// without a test. A packed box is a little larger than the true one.
+fn node_of(nodes: [uvec4], at: u32, packed: bool, frame_low, frame_high: vec4) -> bounds.Item {
+	if !packed { return whole(nodes, at) }
+	let sides = nodes[at*2]
+	var node = bounds.Item { low: vec4(0.0), high: vec4(0.0), info: nodes[at*2+1] }
+	if node.info.w!=0 { return node }
+	if !bounds.valid(frame_low.xyz, frame_high.xyz) {
+		node.info.w = u32(1)
+		return node
+	}
+	for a in 0..3 {
+		let l = sides[a]&65535
+		let h = sides[a]>>16
+		if l>h {
+			node.info.w = u32(1)
+			return node
+		}
+		let low = frame_low[a]
+		let high = frame_high[a]
+		let size = high-low
+		let pad = (abs(low)+abs(high)+abs(size))*2e-6+1e-30
+		node.low[a] = low+size*(float(l)*(1.0/65535.0))-pad
+		node.high[a] = low+size*(float(h)*(1.0/65535.0))+pad
+	}
+	return node
+}
+
+fn right_root(root, tree: uvec4) -> bool {
+	return root.x>=tree.y&&root.x<root.z&&root.z<=tree.x&&root.z-root.x<=127&&root.y==0&&root.w==0
+}
+
+fn right(node: uvec4, at, end, entries: u32) -> bool {
+	if node.w>1||node.z<=at||node.z>end { return false }
+	if node.y==0 { return node.x==0&&node.z-at>=3 }
+	return node.y<=64&&node.x<=entries&&node.y<=entries-node.x&&node.z==at+1
+}
+
+// counters: how many are seen, how many are not valid, 1 if the tree is wrong, tested entries.
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, nodes: [uvec4], entries: [bounds.Item], seen, counters: [u32], params: Params) {
+	let r = id.x
+	if r>=params.tree.y { return }
+	let packed = params.tree.w!=0
+	let root = root_of(nodes, r, packed)
+	if !right_root(root.info, params.tree) {
+		atomic_or(counters[2], u32(1))
+		return
+	}
+	var at = root.info.x
+	let end = root.info.z
+	for step in 0..127 {
+		if at>=end { break }
+		let node = node_of(nodes, at, packed, root.low, root.high)
+		if !right(node.info, at, end, params.info.x) {
+			atomic_or(counters[2], u32(1))
+			return
+		}
+		var inside = true
+		if node.info.w==0&&bounds.valid(node.low.xyz, node.high.xyz) {
+			if params.info.y==0 {
+				inside = bounds.meet(node.low.xyz, node.high.xyz, params.low.xyz, params.high.xyz)
+			} else {
+				for k in 0..int(params.info.z) {
+					if bounds.all_behind(node.low.xyz, node.high.xyz, params.planes[k]) {
+						inside = false
+						break
+					}
+				}
+			}
+		}
+		if !inside {
+			at = node.info.z
+			continue
+		}
+		if node.info.y==0 {
+			at += 1
+			continue
+		}
+		atomic_add(counters[3], node.info.y)
+		for j in int(node.info.x)..int(node.info.x+node.info.y) {
+			let index = entries[j].info.x
+			if index>=params.info.x {
+				atomic_or(counters[2], u32(1))
+				continue
+			}
+			let low = entries[j].low.xyz
+			let high = entries[j].high.xyz
+			var emit = true
+			if !bounds.valid(low, high) {
+				atomic_add(counters[1], u32(1))
+			} else if params.info.y==0 {
+				emit = bounds.meet(low, high, params.low.xyz, params.high.xyz)
+			} else {
+				for k in 0..int(params.info.z) {
+					if bounds.behind(low, high, params.planes[k]) {
+						emit = false
+						break
+					}
+				}
+			}
+			if !emit { continue }
+			let slot = atomic_add(counters[0], u32(1))-1
+			if slot<params.info.x {
+				seen[slot] = index
+			} else {
+				atomic_or(counters[2], u32(1))
+			}
+		}
+		at = node.info.z
+	}
+	if at!=end { atomic_or(counters[2], u32(1)) }
+}

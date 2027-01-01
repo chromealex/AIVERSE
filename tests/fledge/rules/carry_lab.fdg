@@ -1,0 +1,70 @@
+// What a match leaves for the next one, without any C++: python3 tools/fledge/run.py tests/fledge/rules/carry_lab.fdg RULES MAP SECONDS SPEC
+// The rules need the careers "gang" and "police", the map premises "a", "b" (shop) and "c" (office). Each line is a document or a checksum.
+use bake_files
+use fs
+use game/career
+use game/carrying_over as carrying
+use game/commerce
+use game/computer_player_host
+use game/game
+use game/match_run
+use game/match_setup
+use game/num
+use json_tree as tree
+
+fn _file(path: str) -> str! = str(fs.read(path, 0, fs.info(path)?.size)?)
+
+fn _sum(r: match_run.Run) -> str = bake_files.hex(unchecked(u64(match_run.checksum(r))))
+
+fn _act(g: game.Game, op: commerce.CommerceOp, at: int, value: long) { commerce.commerce_act(g, 1, op, at, value) }
+
+fn main() {
+	let a = args()
+	let w = match_setup.Wish {
+		rules: _file(a[0])?, map_: _file(a[1])?, seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline
+	}
+	let m = match_setup.begin(w)?
+	let g = m.g
+	for _ in 0..int(a[2])*20 {
+		for x in match_run.seats(m.run) { computer_player_host.computer_player_update(g, x.slot, 1) }
+		match_run.step(m.run)
+	}
+	let say: fn(str) = what => print($"CARRY {what} {_sum(m.run)}")
+	say("0")
+	let had = carrying.collect(g, tree.read(a[3])?, 1)
+	print("CARRY "+tree.write(had))
+	carrying.restore(g, had, 2)
+	say("restored")
+	carrying.restore(g, had, 1)
+	say("again")
+	career.career_join(g, 1, 0)
+	career.career_join(g, 1, 1)
+	career.career_add(g, 1, 1, num.ratio(37, 3))
+	say("careers")
+	let ladder = carrying.save_careers(g, 1)
+	print("CARRY "+tree.write(ladder))
+	carrying.load_careers(g, 2, ladder)?
+	say("careers 2")
+	let act: fn(commerce.CommerceOp, int, long) = (op, at, value) => _act(g, op, at, value)
+	act(commerce.CommerceOp.Borrow, 0, 500)
+	act(commerce.CommerceOp.Buy, 0, 0)
+	act(commerce.CommerceOp.Rent, 1, 0)
+	act(commerce.CommerceOp.Buy, 2, 0)
+	act(commerce.CommerceOp.Open, 0, 0)
+	act(commerce.CommerceOp.Open, 1, 0)
+	act(commerce.CommerceOp.Hire, 0, 0)
+	act(commerce.CommerceOp.Hire, 1, 0)
+	act(commerce.CommerceOp.Hire, 1, 0)
+	act(commerce.CommerceOp.Manager, 1, 0)
+	act(commerce.CommerceOp.Stash, 0, 11)
+	say("commerce")
+	for _ in 0..90 { match_run.step(m.run) }
+	say("days")
+	let account = carrying.save_account(g, 1)
+	print("CARRY "+tree.write(account))
+	commerce.commerce_sell_out(g, 1)
+	say("sold")
+	print($"CARRY {carrying.load_account(g, 77, account)? ? 1 : 0}")
+	say("account")
+	print("CARRY "+tree.write(carrying.save_account(g, 77)))
+}

@@ -1,0 +1,129 @@
+// What is wrong with the objects and players of a map. A finding is "E" (error) or "W" (warning), the number of the object or -1, a space
+// and the text for the person.
+
+const STRUCTURE = 1
+const NAVAL = 2
+const AIR = 4
+const FIXED = 8 // never moves, but is no building: scenery, markers
+
+struct Objects {
+	x, z: [f32]
+	owner: [int]
+	kind: [int] // the bits above; -1: the rules have no such type
+	ids, types: [str]
+}
+
+struct Ground {
+	cells: [u8]
+	wide, tall: int
+	planet: bool // places of objects are checked elsewhere
+	roads: bool // only roads count, not cells
+}
+
+struct Players {
+	names, factions: [str]
+	flags: [int] // 1: only waves, 2: has a start point, 4: the rules have its faction
+	scripted: bool // scripts of the rules may create its army
+}
+
+fn _is_wrong(at: int, text: str) -> str = $"E{at} {text}"
+
+fn _name(o: Objects, i: int) -> str = o.ids[i]=="" ? o.types[i] : o.ids[i]
+
+fn _cell(g: Ground, x, z: f32) -> int {
+	let cx = int(floor(x))
+	let cz = int(floor(z))
+	return cx>=0&&cz>=0&&cx<g.wide&&cz<g.tall ? int(g.cells[cz*g.wide+cx]) : '#'
+}
+
+fn objects(o: Objects, g: Ground, players: int) -> [str] {
+	let out: [str] = []
+	let seen: {str: bool} = {}
+	for i in 0..len(o.x) {
+		let kind = o.kind[i]
+		if kind<0 {
+			push(out, _is_wrong(i, _name(o, i)+": неизвестный тип"))
+			continue
+		}
+		if o.ids[i]!="" {
+			if has(seen, o.ids[i]) { push(out, _is_wrong(i, "Повторяющийся id: "+o.ids[i])) }
+			seen[o.ids[i]] = true
+		}
+		let owner = o.owner[i]
+		if owner!=255&&(owner<-1||owner>players) { push(out, _is_wrong(i, _name(o, i)+": владелец вне диапазона")) }
+		if g.planet { continue }
+		if o.x[i]<0.0||o.z[i]<0.0||o.x[i]>f32(g.wide)||o.z[i]>f32(g.tall) { push(out, _is_wrong(i, _name(o, i)+": за пределами карты")) }
+		// What never moves stands wherever it is placed, as the loader allows.
+		if g.roads||(kind&(AIR|FIXED))!=0 { continue }
+		let c = _cell(g, o.x[i], o.z[i])
+		if (kind&NAVAL)!=0 ? c!='~'&&c!='=' : c=='~'||c=='#' { push(out, _is_wrong(i, _name(o, i)+": стоит на непроходимой клетке")) }
+	}
+	return out
+}
+
+// A player without objects or a start is only a warning: an empty side is a fine way to try a map out.
+fn players(p: Players, owner: [int]) -> [str] {
+	let own = map(range(0, len(p.names)), i => (p.flags[i]&2)!=0)
+	for x in owner { if x>=1&&x<=len(own) { own[x-1] = true } }
+	let out: [str] = []
+	for i in 0..len(p.names) {
+		if (p.flags[i]&1)!=0 { continue }
+		if !own[i] {
+			let hope = p.scripted ? " (их должны создать скрипты)" : ""
+			push(out, $"W-1 У игрока {p.names[i]} нет стартовых объектов или стартовой точки{hope}")
+		}
+		if p.factions[i]!=""&&(p.flags[i]&4)==0 {
+			push(out, _is_wrong(-1, $"Игрок {p.names[i]}: неизвестная фракция {p.factions[i]}"))
+		}
+	}
+	return out
+}
+
+// Pairs of buildings that stand in each other; `wide` and `tall` are the cells they take.
+fn overlaps(o: Objects, wide, tall: [int]) -> [str] {
+	var size = 1
+	var last: f32 = 0.0
+	for i in 0..len(o.x) {
+		if o.kind[i]<0||(o.kind[i]&STRUCTURE)==0 { continue }
+		size = max(size, wide[i])
+		last = max(last, o.x[i])
+	}
+	// Strips of the map as wide as the widest building and a little more: only neighbours can touch.
+	let step = f32(size+1)
+	let strips = int(min(last/step, 4096.0))+1
+	let strip = map(o.x, x => int(max(0.0, min(x/step, f32(strips-1)))))
+	let first = array(strips, -1)
+	let after = array(len(o.x), -1)
+	for back in 0..len(o.x) {
+		let i = len(o.x)-1-back
+		if o.kind[i]<0||(o.kind[i]&STRUCTURE)==0 { continue }
+		after[i] = first[strip[i]]
+		first[strip[i]] = i
+	}
+	let out: [str] = []
+	for i in 0..len(o.x) {
+		if o.kind[i]<0||(o.kind[i]&STRUCTURE)==0 { continue }
+		let touched: [int] = []
+		for s in max(0, strip[i]-1)..min(strips, strip[i]+2) {
+			var k = first[s]
+			while k>=0 {
+				let near = abs(o.x[i]-o.x[k])*2.0<f32(wide[i]+wide[k])&&abs(o.z[i]-o.z[k])*2.0<f32(tall[i]+tall[k])
+				if k>i&&near { push(touched, k) }
+				k = after[k]
+			}
+		}
+		sort(touched)
+		for k in touched { push(out, $"W{i} {o.types[i]} и {o.types[k]} перекрываются") }
+	}
+	return out
+}
+
+test "objects and players" {
+	let o = Objects { x: [1.5, 1.0, 9.0], z: [0.5, 0.5, 0.5], owner: [1, 3, -1], kind: [STRUCTURE, STRUCTURE, 0], ids: ["a", "a", ""], types: ["x", "y", "z"] }
+	let g = Ground { cells: [46, 46, 46, 46], wide: 4, tall: 1, planet: false, roads: false }
+	let found = objects(o, g, 2)
+	assert(join(found, "|")=="E1 Повторяющийся id: a|E1 a: владелец вне диапазона|E2 z: за пределами карты|E2 z: стоит на непроходимой клетке")
+	assert(overlaps(o, [1, 1, 1], [1, 1, 1])[0]=="W0 x и y перекрываются")
+	let p = Players { names: ["Red", "Blue"], factions: ["", "q"], flags: [0, 2], scripted: true }
+	assert(join(players(p, o.owner), "|")=="E-1 Игрок Blue: неизвестная фракция q")
+}

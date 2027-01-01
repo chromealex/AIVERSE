@@ -1,0 +1,15 @@
+// PhysisGravity.h. A map without PHYSIS retains the standard baseline.
+// No separate field cache across rollbacks or the creation of new fields.
+use game/game
+use game/num
+use game/vec
+use nature_air
+use space
+
+fn at(g: game.Game,p: vec.V3) -> vec.V3 {
+	if let n = g.nature {
+		let acceleration = nature_air.pull_at(n,nature_air.pulls(n),space.Three {x:p.x,y:p.y,z:p.z})
+		return vec.V3 {x:acceleration.x,y:acceleration.y,z:acceleration.z}
+	}
+	return vec.V3 {x:num.zero(),y:num.ratio(-981,100),z:num.zero()}
+}

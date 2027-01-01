@@ -1,0 +1,347 @@
+// Documents of rules and maps as the C++ `Json` answers for them: a value that is missing or of another kind gives what the reader proposes. For
+// tools that tell which keys a reader knows (rules_lint, rules_schema) it also remembers what was asked.
+use game_data as data
+use game_rows as doc
+use packet
+use real
+
+struct Book[T] {
+	doc: doc.Doc
+	one: T // any number of the simulation: its type is what counts
+	hears: bool
+	tell: fn(int, int, str, str) // gets that: _KEY, _WALK or _USUAL, the row of the object, the key, and what holds without it
+	given: int // rows of the document itself; those behind them were made by `merged` and `with`
+}
+
+const _KEY = 0 // an object was asked for a key
+const _WALK = 1 // its members were gone through
+const _USUAL = 2 // it was asked for a key and this is what holds without it
+
+fn nowhere() -> doc.At = doc.At { row: -1 }
+
+fn open[T: real.Real](texts: [u8], rows: [data.TextSpot], one: T, hears: bool, tell: fn(int, int, str, str)) -> Book[T] {
+	return Book { doc: doc.Doc { text: texts, plain: texts, rows: rows }, one, hears, tell, given: len(rows) }
+}
+
+fn _hear[T: real.Real](b: Book[T], what: int, j: doc.At, key, value: str) {
+	if b.hears&&doc.kind_of(b.doc, j)==data.OBJECT { b.tell(what, j.row, key, value) }
+}
+
+fn kind[T: real.Real](b: Book[T], j: doc.At) -> int = doc.kind_of(b.doc, j)
+
+fn at[T: real.Real](b: Book[T], j: doc.At, key: str) -> doc.At {
+	if b.hears { _hear(b, _KEY, j, key, "") }
+	return doc.value_of(b.doc, j, key)
+}
+
+fn has[T: real.Real](b: Book[T], j: doc.At, key: str) -> bool = at(b, j, key).row>=0
+
+fn is_object[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.OBJECT
+fn is_list[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.LIST
+fn is_number[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.NUMBER
+fn is_text[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.TEXT
+fn is_truth[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.TRUTH
+
+fn is_null[T: real.Real](b: Book[T], j: doc.At) -> bool = kind(b, j)==data.NOTHING
+
+fn items[T: real.Real](b: Book[T], j: doc.At) -> [doc.At] = doc.list_of(b.doc, j)
+
+// As many as `Json::size` says: an object has places too, but nothing is at them.
+fn places[T: real.Real](b: Book[T], j: doc.At) -> [doc.At] {
+	return is_object(b, j) ? array(doc.size_of(b.doc, j), nowhere()) : items(b, j)
+}
+
+// The i-th item of a list; nothing behind its end.
+fn item[T: real.Real](b: Book[T], j: doc.At, i: int) -> doc.At {
+	if i<0||i>=doc._count(b.doc, j, data.LIST) { return nowhere() }
+	var row = j.row+1
+	for _ in 0..i { row = doc.after(b.doc, row) }
+	return doc.At { row: row }
+}
+
+fn size[T: real.Real](b: Book[T], j: doc.At) -> int = doc.size_of(b.doc, j)
+
+struct Member {
+	name: str
+	value: doc.At
+}
+
+fn members[T: real.Real](b: Book[T], j: doc.At) -> [Member] {
+	_hear(b, _WALK, j, "", "")
+	let o = doc.object_of(b.doc, j)
+	let out: [Member] = []
+	for i in 0..len(o.names) { push(out, Member { name: doc.text_of(b.doc, o.names[i]), value: o.values[i] }) }
+	return out
+}
+
+fn as_text[T: real.Real](b: Book[T], j: doc.At, other: str) -> str = doc.word(b.doc, j, other)
+
+fn as_flag[T: real.Real](b: Book[T], j: doc.At, other: bool) -> bool = doc.flag(b.doc, j, other)
+
+fn as_real[T: real.Real](b: Book[T], j: doc.At, other: T) -> T! {
+	if !is_number(b, j) { return other }
+	let x = b.doc.rows[j.row]
+	if let v = real.read(b.one, b.doc.text, x.from, x.to) { return v }
+	fail("number '"+doc.text_of(b.doc, j.row)+"' is not a plain decimal (exponents are not allowed in game data)")
+}
+
+fn as_whole[T: real.Real](b: Book[T], j: doc.At, other: long) -> long! {
+	if !is_number(b, j) { return other }
+	let x = b.doc.rows[j.row]
+	let text = b.doc.text
+	let below = x.from<x.to&&text[x.from]=='-'
+	let first = below ? x.from+1 : x.from
+	// Whole numbers are read exactly: those of 64 bits do not fit into a number of the simulation.
+	var plain = first<x.to
+	var fits = true
+	var v: long = 0 // below zero, where there is room for one more
+	for i in first..x.to {
+		let c = int(text[i])-'0'
+		if c<0||c>9 {
+			plain = false
+			break
+		}
+		if v<(-9223372036854775807-1+c)/10 {
+			fits = false
+		} else {
+			v = v*10-c
+		}
+	}
+	if !plain { return real.cut(as_real(b, j, b.one)?) }
+	if !fits||!below&&v<-9223372036854775807 { fail("integer '"+doc.text_of(b.doc, j.row)+"' is out of range") }
+	return below ? v : -v
+}
+
+// ---- a member of an object ----
+
+fn text[T: real.Real](b: Book[T], j: doc.At, key, other: str) -> str {
+	if b.hears { _hear(b, _USUAL, j, key, "s"+other) }
+	return as_text(b, at(b, j, key), other)
+}
+
+fn flag[T: real.Real](b: Book[T], j: doc.At, key: str, other: bool) -> bool {
+	if b.hears { _hear(b, _USUAL, j, key, other ? "b1" : "b0") }
+	return as_flag(b, at(b, j, key), other)
+}
+
+fn number[T: real.Real](b: Book[T], j: doc.At, key: str, other: T) -> T! {
+	if b.hears { _hear(b, _USUAL, j, key, "n"+str(real.steps(other))) }
+	return as_real(b, at(b, j, key), other)?
+}
+
+fn whole[T: real.Real](b: Book[T], j: doc.At, key: str, other: long) -> long! {
+	if b.hears { _hear(b, _USUAL, j, key, "i"+str(other)) }
+	return as_whole(b, at(b, j, key), other)?
+}
+
+// ---- numbers of the readers ----
+
+fn above_zero[T: real.Real](x: T) -> bool = real.whole(x, 0)<x
+
+// The low 32 bits, as C++ cuts a number.
+fn int_of(n: long) -> int = unchecked(int(n))
+
+// The whole number that a text starts with, as `atoi` reads it.
+fn leading(s: str) -> int {
+	var at = 0
+	while at<len(s)&&(s[at]==' '||s[at]>=9&&s[at]<=13) { at++ }
+	let below = at<len(s)&&s[at]=='-'
+	if at<len(s)&&(s[at]=='-'||s[at]=='+') { at++ }
+	var n: long = 0
+	while at<len(s)&&s[at]>='0'&&s[at]<='9' {
+		n = min(n*10+long(int(s[at])-'0'), 2147483648)
+		at++
+	}
+	return int_of(below ? -n : n)
+}
+
+// ---- values made of others ----
+
+fn _own[T: real.Real](b: Book[T]) {
+	if len(b.doc.rows)==b.given { b.doc.rows = copy(b.doc.rows) }
+}
+
+fn _add_copy[T: real.Real](b: Book[T], j: doc.At) {
+	let rows = b.doc.rows
+	if j.row<0 {
+		push(rows, data.TextSpot { kind: data.NOTHING, from: 0, to: 0, count: 0 })
+		return
+	}
+	let end = doc.after(b.doc, j.row)
+	let step = len(rows)-j.row
+	for i in j.row..end {
+		let x = rows[i]
+		push(rows, x.kind>=data.LIST&&x.kind<=data.OBJECT&&x.to>0 ? data.TextSpot { kind: x.kind, from: x.from, to: x.to+step, count: x.count } : x)
+	}
+}
+
+fn _open[T: real.Real](b: Book[T], kind: int) -> int {
+	push(b.doc.rows, data.TextSpot { kind: kind, from: 0, to: 0, count: 0 })
+	return len(b.doc.rows)-1
+}
+
+fn _close[T: real.Real](b: Book[T], at, kind, count: int) {
+	b.doc.rows[at] = data.TextSpot { kind: kind, from: 0, to: len(b.doc.rows), count: count }
+}
+
+// Objects of levels merge key by key, lists of the same size item by item, anything else replaces.
+fn _add_merged[T: real.Real](b: Book[T], base, over: doc.At) {
+	if is_object(b, base)&&is_object(b, over) {
+		let old = doc.object_of(b.doc, base)
+		let new = members(b, over)
+		let start = _open(b, data.OBJECT)
+		var count = len(old.names)
+		for i in 0..count {
+			push(b.doc.rows, b.doc.rows[old.names[i]])
+			let v = doc.value_of(b.doc, over, doc.text_of(b.doc, old.names[i]))
+			if v.row<0 { _add_copy(b, old.values[i]) } else { _add_merged(b, old.values[i], v) }
+		}
+		let names = doc.object_of(b.doc, over)
+		for i in 0..len(new) {
+			if at(b, base, new[i].name).row>=0 { continue }
+			push(b.doc.rows, b.doc.rows[names.names[i]])
+			_add_copy(b, new[i].value)
+			count++
+		}
+		_close(b, start, data.OBJECT, count)
+		return
+	}
+	if is_list(b, base)&&is_list(b, over)&&size(b, base)==size(b, over) {
+		let old = items(b, base)
+		let new = items(b, over)
+		let start = _open(b, data.LIST)
+		for i in 0..len(old) { _add_merged(b, old[i], new[i]) }
+		_close(b, start, data.LIST, len(old))
+		return
+	}
+	_add_copy(b, over)
+}
+
+fn merged[T: real.Real](b: Book[T], base, over: doc.At) -> doc.At {
+	_own(b)
+	let start = len(b.doc.rows)
+	_add_merged(b, base, over)
+	return doc.At { row: start }
+}
+
+// An object without members.
+fn empty[T: real.Real](b: Book[T]) -> doc.At {
+	_own(b)
+	let at = _open(b, data.OBJECT)
+	_close(b, at, data.OBJECT, 0)
+	return doc.At { row: at }
+}
+
+// An object of names that stand in the document, and their values.
+fn object_of[T: real.Real](b: Book[T], names: [int], values: [doc.At]) -> doc.At {
+	_own(b)
+	let at = _open(b, data.OBJECT)
+	for i in 0..len(names) {
+		push(b.doc.rows, b.doc.rows[names[i]])
+		_add_copy(b, values[i])
+	}
+	_close(b, at, data.OBJECT, len(names))
+	return doc.At { row: at }
+}
+
+// The object with members of another one in place of its own.
+fn with_all[T: real.Real](b: Book[T], j, over: doc.At) -> doc.At {
+	_own(b)
+	let start = _open(b, data.OBJECT)
+	let old = doc.object_of(b.doc, j)
+	let new = doc.object_of(b.doc, over)
+	var count = len(old.names)
+	for i in 0..count {
+		push(b.doc.rows, b.doc.rows[old.names[i]])
+		let v = doc.value_of(b.doc, over, doc.text_of(b.doc, old.names[i]))
+		_add_copy(b, v.row<0 ? old.values[i] : v)
+	}
+	for i in 0..len(new.names) {
+		if doc.value_of(b.doc, j, doc.text_of(b.doc, new.names[i])).row>=0 { continue }
+		push(b.doc.rows, b.doc.rows[new.names[i]])
+		_add_copy(b, new.values[i])
+		count++
+	}
+	_close(b, start, data.OBJECT, count)
+	return doc.At { row: start }
+}
+
+// The object with one member more; `name` is one that stands in the document.
+fn with[T: real.Real](b: Book[T], j: doc.At, name: int, value: doc.At) -> doc.At {
+	_own(b)
+	let over = _open(b, data.OBJECT)
+	push(b.doc.rows, b.doc.rows[name])
+	_add_copy(b, value)
+	_close(b, over, data.OBJECT, 1)
+	return with_all(b, j, doc.At { row: over })
+}
+
+// ---- values on their way to C++ ----
+
+fn json[T: real.Real](b: Book[T], j: doc.At) -> str {
+	return match kind(b, j) {
+		data.LIST => "["+join(map(items(b, j), x => json(b, x)), ",")+"]"
+		data.OBJECT => _json_object(b, j)
+		data.TEXT => data.quoted(doc.text_of(b.doc, j.row))
+		data.NOTHING => "null"
+		_ => doc.text_of(b.doc, j.row)
+	}
+}
+
+fn _json_object[T: real.Real](b: Book[T], j: doc.At) -> str {
+	let o = doc.object_of(b.doc, j)
+	return "{"+join(map(range(0, len(o.names)), i => data.quoted(doc.text_of(b.doc, o.names[i]))+":"+json(b, o.values[i])), ",")+"}"
+}
+
+// The row of a value of the document, -1 for nothing, or -2 and the text of a value that was made here.
+fn send[T: real.Real](b: Book[T], p: packet.Packet, j: doc.At) {
+	if j.row<b.given {
+		packet.put(p, j.row)
+		return
+	}
+	packet.put(p, -2)
+	packet.text(p, json(b, j))
+}
+
+fn sent(row: int) -> doc.At = doc.At { row: row }
+
+fn _book(text: str, heard: [str]) -> Book[real.Fix] {
+	let d = doc.open(data.bytes_of(text))??fail_open()
+	return Book { doc: d, one: real.Fix { raw: 0 }, hears: true, tell: (what, row, key, value) => push(heard, key+value), given: len(d.rows) }
+}
+
+fn fail_open() -> doc.Doc = doc.Doc { text: [], plain: [], rows: [] }
+
+fn _whole_of(text: str) -> str {
+	return match as_whole(_book(text, []), doc.At { row: 0 }, 7) {
+		ok(v) => str(v)
+		err(e) => e
+	}
+}
+
+test "whole numbers" {
+	assert _whole_of("12")=="12"&&_whole_of("-3.7")=="-3"&&_whole_of("true")=="7"
+	assert _whole_of("9223372036854775807")=="9223372036854775807"&&_whole_of("-9223372036854775808")=="-9223372036854775808"
+	assert _whole_of("9223372036854775808")=="integer '9223372036854775808' is out of range"
+	assert _whole_of("1e2")=="number '1e2' is not a plain decimal (exponents are not allowed in game data)"
+}
+
+test "members" {
+	let heard: [str] = []
+	let b = _book("{\"a\":1.5,\"b\":\"x\",\"c\":[1,2]}", heard)
+	let j = doc.At { row: 0 }
+	assert text(b, j, "b", "")=="x"&&text(b, j, "a", "no")=="no"&&len(places(b, at(b, j, "c")))==2&&len(members(b, j))==3
+	let a = number(b, j, "a", b.one)??b.one
+	assert a.raw==98304
+	assert join(heard, " ")=="bs b asno a c  an0 a"
+}
+
+test "values made of others" {
+	let b = _book("{\"a\":{\"x\":1,\"y\":[1,{\"z\":2}]},\"b\":{\"y\":[3,{\"w\":\"t\"}],\"q\":null},\"c\":{\"x\":[7]}}", [])
+	let j = doc.At { row: 0 }
+	let one = merged(b, at(b, j, "a"), at(b, j, "b"))
+	assert json(b, one)=="{\"x\":1,\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
+	assert json(b, with_all(b, one, at(b, j, "c")))=="{\"x\":[7],\"y\":[3,{\"z\":2,\"w\":\"t\"}],\"q\":null}"
+	assert json(b, with(b, at(b, j, "c"), 1, item(b, at(b, one, "y"), 1)))=="{\"x\":[7],\"a\":{\"z\":2,\"w\":\"t\"}}"
+	assert item(b, one, 0).row<0&&leading(" -12a")==-12&&leading("x")==0
+}

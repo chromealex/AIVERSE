@@ -1,0 +1,759 @@
+// How a solid object vibrates: its natural frequencies and the motion of each, from a small analysis with finite elements
+// (engine/audio/contact/ModalShape.h). The longest extent, the density and the stiffness are 1, so one analysis serves every
+// size and material of the same proportions. A shape becomes a grid of bricks; the lowest vibrations of the grid come from inverse
+// iteration with a band Cholesky decomposition.
+use math
+
+const MODES = 32         // of a result, at most
+const FINEST = 14        // cells along the longest extent
+const CELLS = 420        // of a whole grid, about
+const SHIFT = 0.001      // added to the stiffness, so that free flight has a solution too
+const PI = 3.14159265358979323846
+
+enum ContactKind { Box, Sphere, Capsule, Cylinder, Mesh }
+
+// Metres. `wall` over 0: hollow, with walls that thick. The axis of a capsule and a cylinder is y; `height` of a capsule is that
+// between the centres of its caps.
+value struct ContactShape {
+	x: f32
+	y: f32
+	z: f32
+	radius: f32
+	height: f32
+	wall: f32
+	kind: ContactKind
+}
+
+enum ContactProblem { None, Empty, NothingSolid, Failed, Silent }
+
+value struct ContactModel {
+	nx: int // cells
+	ny: int
+	nz: int
+	hx: f32 // extents of a cell
+	hy: f32
+	hz: f32
+	modes: int
+	problem: ContactProblem
+}
+
+struct Solid {
+	s: ContactShape
+	points: [f32]
+	corners: [u32]
+}
+
+// The bounding box of the vertices: three least and three greatest values.
+fn _bounds(points: [f32]) -> [f32] {
+	let b: [f32] = array(6, 0.0)
+	if len(points)<3 { return b }
+	for i in 0..3 {
+		b[i] = points[i]
+		b[i+3] = points[i]
+	}
+	for v in 1..len(points)/3 {
+		for i in 0..3 {
+			b[i] = min(b[i], points[v*3+i])
+			b[i+3] = max(b[i+3], points[v*3+i])
+		}
+	}
+	return b
+}
+
+fn extents(s: ContactShape, points: [f32]) -> [f32] {
+	let across = 2.0*s.radius
+	match s.kind {
+		Box => return [s.x, s.y, s.z]
+		Sphere => return [across, across, across]
+		Capsule => return [across, s.height+2.0*s.radius, across]
+		Cylinder => return [across, s.height, across]
+		Mesh => {
+			let b = _bounds(points)
+			return [b[3]-b[0], b[4]-b[1], b[5]-b[2]]
+		}
+	}
+}
+
+// Of the bounding box.
+fn centre(s: ContactShape, points: [f32]) -> [f32] {
+	if s.kind!=Mesh { return [0.0, 0.0, 0.0] }
+	let b = _bounds(points)
+	return [(b[0]+b[3])/2.0, (b[1]+b[4])/2.0, (b[2]+b[5])/2.0]
+}
+
+fn _length(x, y, z: f64) -> f64 {
+	let most = max(max(abs(x), abs(y)), abs(z))
+	if most==0.0 { return 0.0 }
+	let a = x/most
+	let b = y/most
+	let c = z/most
+	return most*math.sqrt(a*a+b*b+c*c)
+}
+
+// The outer surface.
+fn area(s: ContactShape, points: [f32], corners: [u32]) -> f32 {
+	let pi = f32(PI)
+	let r = s.radius
+	match s.kind {
+		Box => return 2.0*(s.x*s.y+s.y*s.z+s.z*s.x)
+		Sphere => return 4.0*pi*r*r
+		Capsule => return 4.0*pi*r*r+2.0*pi*r*s.height
+		Cylinder => return 2.0*pi*r*(r+s.height)
+		Mesh => {
+			var total = 0.0
+			for t in 0..len(corners)/3 {
+				let a = int(corners[t*3])*3
+				let b = int(corners[t*3+1])*3
+				let c = int(corners[t*3+2])*3
+				let ux = f64(points[b]-points[a])
+				let uy = f64(points[b+1]-points[a+1])
+				let uz = f64(points[b+2]-points[a+2])
+				let vx = f64(points[c]-points[a])
+				let vy = f64(points[c+1]-points[a+1])
+				let vz = f64(points[c+2]-points[a+2])
+				total += 0.5*_length(uy*vz-uz*vy, uz*vx-ux*vz, ux*vy-uy*vx)
+			}
+			return f32(total)
+		}
+	}
+}
+
+fn _full(s: ContactShape, points: [f32], corners: [u32]) -> f32 {
+	let pi = f32(PI)
+	let r = s.radius
+	let ball: f32 = f32(4.0)/3.0
+	match s.kind {
+		Box => return s.x*s.y*s.z
+		Sphere => return ball*pi*r*r*r
+		Capsule => return pi*r*r*(ball*r+s.height)
+		Cylinder => return pi*r*r*s.height
+		Mesh => {
+			var total = 0.0
+			for t in 0..len(corners)/3 {
+				let a = int(corners[t*3])*3
+				let b = int(corners[t*3+1])*3
+				let c = int(corners[t*3+2])*3
+				let bx = f64(points[b])
+				let by = f64(points[b+1])
+				let bz = f64(points[b+2])
+				let cx = f64(points[c])
+				let cy = f64(points[c+1])
+				let cz = f64(points[c+2])
+				total += f64(points[a])*(by*cz-bz*cy)+f64(points[a+1])*(bz*cx-bx*cz)+f64(points[a+2])*(bx*cy-by*cx)
+			}
+			return f32(abs(total)/6.0)
+		}
+	}
+}
+
+// Of the material: only the walls when it is hollow.
+fn volume(s: ContactShape, points: [f32], corners: [u32]) -> f32 {
+	let full = _full(s, points, corners)
+	return s.wall>0.0 ? min(full, area(s, points, corners)*s.wall) : full
+}
+
+// y[at+i] += w*x[from+i]. The one loop where the analysis spends its time: the C compiler makes SIMD of it.
+fn _add(y: [f64], at: int, w: f64, x: [f64], from, n: int) {
+	for i in 0..n { y[at+i] += w*x[from+i] }
+}
+
+fn _scale(y: [f64], at: int, w: f64, n: int) {
+	for i in 0..n { y[at+i] *= w }
+}
+
+// The stiffness of a brick a x b x c with eight corners, 24 x 24. Nine bending modes inside it (Wilson) are taken out again
+// at the end: without them a brick is far too stiff in bending, and thin plates would ring several octaves too high.
+fn _brick(a, b, c, squeeze: f64) -> [f64] {
+	let lame = squeeze/((1.0+squeeze)*(1.0-2.0*squeeze))
+	let shear = 0.5/(1.0+squeeze)
+	let k = array(33*33, 0.0)
+	let half = [a/2.0, b/2.0, c/2.0]
+	let g = 1.0/math.sqrt(3.0)
+	let part = half[0]*half[1]*half[2]
+	let d = array(33, 0.0) // slopes of the functions of 8 corners and of 3 inside
+	for q in 0..8 {
+		let r = [(q&1)!=0 ? g : -g, (q&2)!=0 ? g : -g, (q&4)!=0 ? g : -g]
+		for n in 0..8 {
+			let s = [(n&1)!=0 ? 1.0 : -1.0, (n&2)!=0 ? 1.0 : -1.0, (n&4)!=0 ? 1.0 : -1.0]
+			for i in 0..3 {
+				var v = s[i]/8.0/half[i]
+				for j in 0..3 {
+					if j!=i { v *= 1.0+s[j]*r[j] }
+				}
+				d[n*3+i] = v
+			}
+		}
+		for i in 0..3 {
+			for j in 0..3 { d[(8+i)*3+j] = i==j ? -2.0*r[i]/half[i] : 0.0 }
+		}
+		for m in 0..11 {
+			for n in 0..11 {
+				let along = d[m*3]*d[n*3]+d[m*3+1]*d[n*3+1]+d[m*3+2]*d[n*3+2]
+				for i in 0..3 {
+					for j in 0..3 {
+						k[(m*3+i)*33+n*3+j] += part*(lame*d[m*3+i]*d[n*3+j]+shear*d[m*3+j]*d[n*3+i]+(i==j ? shear*along : 0.0))
+					}
+				}
+			}
+		}
+	}
+	for down in 0..9 {
+		let p = 32-down
+		for i in 0..p {
+			let f = k[i*33+p]/k[p*33+p]
+			for j in 0..p { k[i*33+j] -= f*k[p*33+j] }
+		}
+	}
+	let out = array(24*24, 0.0)
+	for i in 0..24 {
+		for j in 0..24 { out[i*24+j] = 0.5*(k[i*33+j]+k[j*33+i]) }
+	}
+	return out
+}
+
+struct Grid {
+	n: [int]
+	h: [f64]
+	solid: [bool]
+}
+
+fn _cell(g: Grid, x, y, z: int) -> int {
+	return x+g.n[0]*(y+g.n[1]*z)
+}
+
+fn _is_solid(g: Grid, x, y, z: int) -> bool {
+	return x>=0&&y>=0&&z>=0&&x<g.n[0]&&y<g.n[1]&&z<g.n[2]&&g.solid[_cell(g, x, y, z)]
+}
+
+// Does a line from the point along x go out of the mesh an odd number of times?
+fn _inside_mesh(b: Solid, middle: [f32], x, y, z: f64) -> bool {
+	var inside = false
+	let v = array(9, 0.0)
+	for t in 0..len(b.corners)/3 {
+		for c in 0..3 {
+			let at = int(b.corners[t*3+c])*3
+			for a in 0..3 { v[c*3+a] = f64(b.points[at+a])-f64(middle[a]) }
+		}
+		let one = _side(v, 1, 2, y, z)
+		let two = _side(v, 2, 0, y, z)
+		let three = _side(v, 0, 1, y, z)
+		let total = one+two+three
+		if total==0.0||!(one>=0.0&&two>=0.0&&three>=0.0||one<=0.0&&two<=0.0&&three<=0.0) { continue }
+		if (one*v[0]+two*v[3]+three*v[6])/total>x { inside = !inside }
+	}
+	return inside
+}
+
+fn _side(v: [f64], p, q: int, y, z: f64) -> f64 {
+	return (v[q*3+1]-v[p*3+1])*(z-v[p*3+2])-(v[q*3+2]-v[p*3+2])*(y-v[p*3+1])
+}
+
+fn _inside(b: Solid, middle: [f32], x, y, z: f64) -> bool {
+	let r = f64(b.s.radius)
+	return match b.s.kind {
+		Box => true
+		Sphere => x*x+y*y+z*z<=r*r
+		Capsule => _inside_capsule(b.s, x, y, z)
+		Cylinder => x*x+z*z<=r*r
+		Mesh => _inside_mesh(b, middle, x, y, z)
+	}
+}
+
+fn _inside_capsule(s: ContactShape, x, y, z: f64) -> bool {
+	let d = max(0.0, abs(y)-f64(s.height)/2.0)
+	let r = f64(s.radius)
+	return x*x+d*d+z*z<=r*r
+}
+
+// A long rod is a square bar with the same radius of bending: a few square cells cannot follow a circle.
+fn _bar(b: Solid) -> Solid {
+	let s = b.s
+	if s.kind!=Cylinder&&s.kind!=Capsule||s.wall>0.0||s.height<3.0*s.radius { return b }
+	let side = math.sqrt(f32(3.0))*s.radius
+	let more: f32 = s.kind==Capsule ? f32(4.0)/3.0*s.radius : 0.0
+	return Solid { s: ContactShape { x: side, y: s.height+more, z: side, radius: 0.5, height: 1.0, wall: 0.0, kind: Box }, points: [], corners: [] }
+}
+
+fn _longest(e: [f32]) -> f32 {
+	return max(max(e[0], e[1]), e[2])
+}
+
+// The grid, with cells as fine as their number allows; none are solid when the shape is empty.
+fn _fill(b: Solid) -> Grid {
+	let e = extents(b.s, b.points)
+	let middle = centre(b.s, b.points)
+	let longest = f64(_longest(e))
+	let box = b.s.kind==Box
+	let hollow = b.s.wall>0.0
+	let g = Grid { n: [0, 0, 0], h: [0.0, 0.0, 0.0], solid: [] }
+	for coarser in 0..9 {
+		let most = FINEST-coarser
+		for i in 0..3 {
+			let part = max(f64(e[i])/longest, 0.001)
+			g.n[i] = int(math.clamp(int(math.round(part*f64(most))), hollow ? 3 : box ? 1 : 2, most))
+			g.h[i] = part/f64(g.n[i])
+		}
+		if g.n[0]*g.n[1]*g.n[2]<=CELLS { break }
+	}
+	// A thick box in one element cannot shear freely; two are enough.
+	for i in 0..3 {
+		if box&&!hollow&&g.n[i]==1&&f64(e[i])/longest>0.08 {
+			g.n[i] = 2
+			g.h[i] /= 2.0
+		}
+	}
+	let count = g.n[0]*g.n[1]*g.n[2]
+	g.solid = array(count, false)
+	let p = array(3, 0.0)
+	for at in 0..count {
+		let c = [at%g.n[0], at/g.n[0]%g.n[1], at/(g.n[0]*g.n[1])]
+		var hits = 0
+		for q in 0..8 {
+			for i in 0..3 {
+				let along = (f64(c[i])+((q>>i)&1==1 ? 0.77 : 0.23))/f64(g.n[i])-0.5
+				p[i] = along*f64(e[i])+0.0000001*f64(e[i])
+			}
+			if _inside(b, middle, p[0], p[1], p[2]) { hits++ }
+		}
+		g.solid[at] = hits>=4 // half of the points tried
+	}
+	return g
+}
+
+// Keeps the outer layer of cells.
+fn _hollow_out(g: Grid) {
+	let filled = Grid { n: g.n, h: g.h, solid: copy(g.solid) }
+	for z in 0..g.n[2] {
+		for y in 0..g.n[1] {
+			for x in 0..g.n[0] {
+				if _is_deep(filled, x, y, z) { g.solid[_cell(g, x, y, z)] = false }
+			}
+		}
+	}
+}
+
+fn _is_deep(g: Grid, x, y, z: int) -> bool {
+	for d in 0..27 {
+		if !_is_solid(g, x+d%3-1, y+d/3%3-1, z+d/9-1) { return false }
+	}
+	return true
+}
+
+// Cyclic Jacobi for a small symmetric matrix; the columns of `v` are the vectors.
+fn _jacobi(a, v: [f64], n: int) {
+	for i in 0..n*n { v[i] = i%(n+1)==0 ? 1.0 : 0.0 }
+	for _ in 0..40 {
+		var off = 0.0
+		var all = 0.0
+		for i in 0..n {
+			for j in 0..n {
+				let x = a[i*n+j]
+				all += x*x
+				if i!=j { off += x*x }
+			}
+		}
+		if off<=1.0e-24*all { return }
+		for p in 0..n {
+			for q in p+1..n {
+				let apq = a[p*n+q]
+				if apq==0.0 { continue }
+				let t0 = (a[q*n+q]-a[p*n+p])/(2.0*apq)
+				let t = (t0>=0.0 ? 1.0 : -1.0)/(abs(t0)+math.sqrt(t0*t0+1.0))
+				let c = 1.0/math.sqrt(t*t+1.0)
+				let s = t*c
+				_turn(a, p, q, n, n, c, s)
+				_turn(a, p*n, q*n, 1, n, c, s)
+				_turn(v, p, q, n, n, c, s)
+			}
+		}
+	}
+}
+
+fn _turn(a: [f64], p, q, step, n: int, c, s: f64) {
+	for k in 0..n {
+		let u = a[k*step+p]
+		let w = a[k*step+q]
+		a[k*step+p] = c*u-s*w
+		a[k*step+q] = s*u+c*w
+	}
+}
+
+// The numbers of the grid's corners, -1 where nothing is solid. They run along the longest axis last: that keeps the band narrow.
+fn _nodes(g: Grid, node: [int]) -> int {
+	let cx = g.n[0]+1
+	let cy = g.n[1]+1
+	let used = array(cx*cy*(g.n[2]+1), false)
+	for z in 0..g.n[2] {
+		for y in 0..g.n[1] {
+			for x in 0..g.n[0] {
+				if !g.solid[_cell(g, x, y, z)] { continue }
+				for q in 0..8 { used[x+(q&1)+cx*(y+((q>>1)&1)+cy*(z+(q>>2)))] = true }
+			}
+		}
+	}
+	let order = [0, 1, 2]
+	sort_by(order, i => g.n[i])
+	let step = [1, cx, cx*cy]
+	var count = 0
+	for i in 0..len(used) { node[i] = -1 }
+	for c in 0..g.n[order[2]]+1 {
+		for b in 0..g.n[order[1]]+1 {
+			for a in 0..g.n[order[0]]+1 {
+				let at = a*step[order[0]]+b*step[order[1]]+c*step[order[2]]
+				if used[at] {
+					node[at] = count
+					count++
+				}
+			}
+		}
+	}
+	return count
+}
+
+// The eight nodes of every solid cell.
+fn _elements(g: Grid, node: [int]) -> [int] {
+	let cx = g.n[0]+1
+	let cy = g.n[1]+1
+	let out: [int] = []
+	for z in 0..g.n[2] {
+		for y in 0..g.n[1] {
+			for x in 0..g.n[0] {
+				if !g.solid[_cell(g, x, y, z)] { continue }
+				for q in 0..8 { push(out, node[x+(q&1)+cx*(y+((q>>1)&1)+cy*(z+(q>>2)))]) }
+			}
+		}
+	}
+	return out
+}
+
+// A symmetric matrix of which only the lower band is kept, row by row: the value in row i and column j is at
+// i*width+j-i+width-1.
+struct Band {
+	a: [f64]
+	n: int
+	width: int
+}
+
+fn _first(m: Band, i: int) -> int {
+	return max(0, i-m.width+1)
+}
+
+fn _at(m: Band, i, j: int) -> int {
+	return i*m.width+j-i+m.width-1
+}
+
+// m = L*L^T in place; false when m has a direction without stiffness.
+fn _decompose(m: Band) -> bool {
+	let a = m.a
+	let column = array(m.width, 0.0)
+	for j in 0..m.n {
+		let s = a[_at(m, j, j)]
+		if !(s>0.0) { return false }
+		let shrink = 1.0/math.sqrt(s)
+		a[_at(m, j, j)] = math.sqrt(s)
+		for k in 1..min(m.width, m.n-j) {
+			let at = _at(m, j+k, j)
+			a[at] *= shrink
+			column[k] = a[at]
+			_add(a, at+1, -a[at], column, 1, k)
+		}
+	}
+	return true
+}
+
+// Many vectors at once: row i of `x` has place i of each of them.
+struct Rows {
+	x: [f64]
+	n: int
+	p: int // vectors
+}
+
+// Solves L*L^T*x = x.
+fn _solve(m: Band, r: Rows) {
+	let x = r.x
+	let p = r.p
+	for i in 0..m.n {
+		let at = _at(m, i, 0)
+		for j in _first(m, i)..i { _add(x, i*p, -m.a[at+j], x, j*p, p) }
+		_scale(x, i*p, 1.0/m.a[at+i], p)
+	}
+	for up in 0..m.n {
+		let i = m.n-1-up
+		let at = _at(m, i, 0)
+		_scale(x, i*p, 1.0/m.a[at+i], p)
+		for j in _first(m, i)..i { _add(x, j*p, -m.a[at+j], x, i*p, p) }
+	}
+}
+
+// y = m*x. Most of the band is 0.
+fn _multiply(m: Band, r, y: Rows) {
+	let p = r.p
+	for i in 0..len(y.x) { y.x[i] = 0.0 }
+	for i in 0..m.n {
+		let at = _at(m, i, 0)
+		for j in _first(m, i)..i {
+			let w = m.a[at+j]
+			if w==0.0 { continue }
+			_add(y.x, i*p, w, r.x, j*p, p)
+			_add(y.x, j*p, w, r.x, i*p, p)
+		}
+		_add(y.x, i*p, m.a[at+i], r.x, i*p, p)
+	}
+}
+
+// Gram and Schmidt, twice for the sake of rounding.
+fn _make_orthonormal(r: Rows) {
+	let x = r.x
+	let p = r.p
+	let shared = array(p, 0.0)
+	for turn in 0..2*p {
+		let c = turn%p
+		for d in c..p { shared[d] = 0.0 }
+		for i in 0..r.n { _add(shared, c, x[i*p+c], x, i*p+c, p-c) }
+		let whole = max(shared[c], 1.0e-300)
+		let shrink = 1.0/math.sqrt(whole)
+		for i in 0..r.n {
+			let w = x[i*p+c]
+			x[i*p+c] = w*shrink
+			_add(x, i*p+c+1, -w/whole, shared, c+1, p-c-1)
+		}
+	}
+}
+
+// The lowest vibrations: their values, ascending, and their vectors.
+struct Waves {
+	value: [f64]
+	shape: Rows
+}
+
+fn _lowest(plain, factor: Band) -> Waves {
+	let n = plain.n
+	let want = min(MODES+6, n)
+	let p = min(n, want+10)
+	var x = Rows { x: array(n*p, 0.0), n, p }
+	var y = Rows { x: array(n*p, 0.0), n, p }
+	let value = array(p, 0.0)
+	let s = array(p*p, 0.0)
+	let v = array(p*p, 0.0)
+	let turned = array(p*p, 0.0)
+	var dice: long = 0x9E3779B9
+	for c in 0..p {
+		for i in 0..n {
+			dice ^= (dice<<13)&0xFFFFFFFF
+			dice ^= dice>>17
+			dice ^= (dice<<5)&0xFFFFFFFF
+			x.x[i*p+c] = f64(dice)/4294967296.0-0.5
+		}
+	}
+	for round in 0..24 {
+		_make_orthonormal(x)
+		// The best vectors among all sums of these (Rayleigh and Ritz).
+		_multiply(plain, x, y)
+		for i in 0..p*p { s[i] = 0.0 }
+		for i in 0..n {
+			for c in 0..p { _add(s, c*p, y.x[i*p+c], x.x, i*p, c+1) }
+		}
+		for c in 0..p {
+			for d in 0..c { s[d*p+c] = s[c*p+d] }
+		}
+		_jacobi(s, v, p)
+		let rank = range(0, p)
+		sort_by(rank, i => s[i*p+i])
+		for d in 0..p {
+			for c in 0..p { turned[d*p+c] = v[d*p+rank[c]] }
+		}
+		for i in 0..n*p { y.x[i] = 0.0 }
+		for i in 0..n {
+			for d in 0..p { _add(y.x, i*p, x.x[i*p+d], turned, d*p, p) }
+		}
+		var change = 0.0
+		for c in 0..p {
+			let l = s[rank[c]*p+rank[c]]
+			if c<want { change = max(change, abs(l-value[c])/max(abs(l), SHIFT)) }
+			value[c] = l
+		}
+		let old = x
+		x = y
+		y = old
+		if change<0.001||round==23 { break } // 0.05 % of the frequency
+		_solve(factor, x)
+	}
+	return Waves { value, shape: x }
+}
+
+// An outer side of a cell, to tell how well a mode moves the air.
+struct Face {
+	nodes: [int]
+	axis: int
+	area: f64
+}
+
+fn _faces(g: Grid, node: [int]) -> [Face] {
+	let cx = g.n[0]+1
+	let cy = g.n[1]+1
+	let cell = g.h[0]*g.h[1]*g.h[2]
+	let out: [Face] = []
+	for z in 0..g.n[2] {
+		for y in 0..g.n[1] {
+			for x in 0..g.n[0] {
+				if !g.solid[_cell(g, x, y, z)] { continue }
+				for axis in 0..3 {
+					for side in 0..2 {
+						let step = side*2-1
+						if _is_solid(g, x+(axis==0 ? step : 0), y+(axis==1 ? step : 0), z+(axis==2 ? step : 0)) { continue }
+						let nodes: [int] = []
+						for q in 0..8 {
+							if ((q>>axis)&1)==side { push(nodes, node[x+(q&1)+cx*(y+((q>>1)&1)+cy*(z+(q>>2)))]) }
+						}
+						push(out, Face { nodes, axis, area: cell/g.h[axis] })
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// The motion of every node in every mode, three numbers each. `model`, `omega`, `radiate` and `node` get the rest; the last has room
+// for (FINEST+1)^3 corners.
+fn analyse(shape: ContactShape, points: [f32], corners: [u32], poisson: f32, model: [ContactModel], omega, radiate: [f32], node: [int]) -> [f32] {
+	let given = Solid { s: shape, points, corners }
+	let b = _bar(given)
+	let outer = extents(b.s, points)
+	let longest = _longest(outer)
+	model[0].modes = 0
+	model[0].problem = Empty
+	if !(longest>0.0)||longest>3.4e38 { return [] }
+	let g = _fill(b)
+	model[0].problem = NothingSolid
+	if !any(g.solid, s => s) { return [] }
+	let hollow = b.s.wall>0.0
+	if hollow { _hollow_out(g) }
+	model[0].nx = g.n[0]
+	model[0].ny = g.n[1]
+	model[0].nz = g.n[2]
+	let n = _nodes(g, node)*3
+	let elements = _elements(g, node)
+	let e = f64(longest)
+	let cell = g.h[0]*g.h[1]*g.h[2]
+	// The cells weigh as much as the real object: a staircase around a sphere is a little too big or too small, and walls are
+	// much thinner than a cell. The frequency at which a wall bends goes with its thickness.
+	let whole = f64(volume(b.s, b.points, b.corners))/(e*e*e)
+	let filled = f64(len(elements)/8)*cell
+	let thin = hollow ? min(1.0, whole/filled) : 1.0
+	let density = hollow ? 1.0 : whole>0.0 ? whole/filled : 1.0
+
+	let brick = _brick(g.h[0], g.h[1], g.h[2], math.clamp(f64(poisson), 0.0, 0.45))
+	let mass = array(n, 0.0)
+	var band = 0
+	for t in 0..len(elements)/8 {
+		var low = elements[t*8]
+		var high = low
+		for q in 0..8 {
+			let v = elements[t*8+q]
+			low = min(low, v)
+			high = max(high, v)
+			for a in 0..3 { mass[v*3+a] += density*cell/8.0 }
+		}
+		band = max(band, (high-low)*3+2)
+	}
+	let plain = Band { a: array(n*(band+1), 0.0), n, width: band+1 }
+	let scale = array(n, 0.0)
+	for i in 0..n { scale[i] = 1.0/math.sqrt(mass[i]) }
+	for t in 0..len(elements)/8 {
+		for p in 0..24 {
+			let i = elements[t*8+p/3]*3+p%3
+			for q in 0..24 {
+				let j = elements[t*8+q/3]*3+q%3
+				if j<=i { plain.a[_at(plain, i, j)] += brick[p*24+q]*scale[i]*scale[j] }
+			}
+		}
+	}
+	let factor = Band { a: copy(plain.a), n, width: band+1 }
+	for i in 0..n { factor.a[_at(factor, i, i)] += SHIFT }
+	model[0].problem = Failed
+	if !_decompose(factor) { return [] }
+	let waves = _lowest(plain, factor)
+
+	let faces = _faces(g, node)
+	var surface = 0.0
+	for f in faces { surface += f.area }
+	// The longest extent of what was asked for is 1: the bar of a capsule is a little shorter.
+	let unit = e/f64(_longest(extents(shape, points)))
+	model[0].hx = f32(g.h[0])*f32(unit)
+	model[0].hy = f32(g.h[1])*f32(unit)
+	model[0].hz = f32(g.h[2])*f32(unit)
+	let more = 1.0/math.sqrt(thin*unit*unit*unit) // thin walls weigh less, so they move more
+	let motion: [f32] = []
+	var modes = 0
+	for c in 0..len(waves.value) {
+		if modes==MODES { break }
+		if waves.value[c]<0.000001 { continue } // free flight, not vibration
+		let from = len(motion)
+		for i in 0..n { push(motion, f32(waves.shape.x[i*waves.shape.p+c]*scale[i]*more)) }
+		var moved = 0.0
+		for f in faces {
+			var u = 0.0
+			for k in f.nodes { u += f64(motion[from+k*3+f.axis]/4.0) }
+			moved += f.area*u*u
+		}
+		omega[modes] = f32(math.sqrt(waves.value[c])*thin/unit)
+		radiate[modes] = f32(math.sqrt(moved/surface))
+		modes++
+	}
+	model[0].modes = modes
+	model[0].problem = modes>0 ? None : Silent
+	if modes>0&&shape.kind==Sphere&&!hollow {
+		// The exact lowest vibration of a ball (Lamb): 2.501 times the speed of shear waves over the radius.
+		let exact = 5.002*math.sqrt(0.5/(1.0+math.clamp(poisson, 0.0, 0.45)))
+		let fit = exact/omega[0]
+		for k in 0..modes { omega[k] *= fit }
+	}
+	return motion
+}
+
+// How far mode `k` moves along (dx, dy, dz) at a point, in longest extents from the centre.
+fn motion_at(m: ContactModel, node: [int], motion: [f32], k: int, x, y, z, dx, dy, dz: f32) -> f32 {
+	let cells = [m.nx, m.ny, m.nz]
+	let size = [m.hx, m.hy, m.hz]
+	let p = [x, y, z]
+	let base = [0, 0, 0]
+	let f: [f32] = [0.0, 0.0, 0.0]
+	for i in 0..3 {
+		let g = math.clamp(p[i]/size[i]+f32(cells[i])/2.0, 0.0, f32(cells[i]))
+		base[i] = min(int(g), cells[i]-1)
+		f[i] = g-f32(base[i])
+	}
+	let from = k*(len(motion)/max(1, m.modes))
+	let cx = m.nx+1
+	let cy = m.ny+1
+	var total: f32 = 0.0
+	var weight: f32 = 0.0
+	for q in 0..8 {
+		let w = ((q&1)!=0 ? f[0] : 1.0-f[0])*((q&2)!=0 ? f[1] : 1.0-f[1])*((q&4)!=0 ? f[2] : 1.0-f[2])
+		let n = node[base[0]+(q&1)+cx*(base[1]+((q>>1)&1)+cy*(base[2]+(q>>2)))]
+		if n<0||w<=0.0 { continue }
+		total += w*_along(motion, from+n*3, dx, dy, dz)
+		weight += w
+	}
+	if weight>0.0001 { return total/weight }
+	// Outside the cells, as at the corner of a round shape: the nearest node.
+	var best: f32 = 1.0e30
+	var nearest = -1
+	for at in 0..cx*cy*(m.nz+1) {
+		if node[at]<0 { continue }
+		let ax = f32(at%cx)-f32(base[0])-f[0]
+		let ay = f32(at/cx%cy)-f32(base[1])-f[1]
+		let az = f32(at/(cx*cy))-f32(base[2])-f[2]
+		let d = ax*ax+ay*ay+az*az
+		if d<best {
+			best = d
+			nearest = node[at]
+		}
+	}
+	return nearest<0 ? 0.0 : _along(motion, from+nearest*3, dx, dy, dz)
+}
+
+fn _along(motion: [f32], at: int, dx, dy, dz: f32) -> f32 {
+	return motion[at]*dx+motion[at+1]*dy+motion[at+2]*dz
+}

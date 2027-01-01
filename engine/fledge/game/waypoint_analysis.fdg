@@ -1,0 +1,220 @@
+// RouteAnalysis.h. The caller verifies the current actor, lane and accepted
+// move receipt. Only the canonical next action is a forecast candidate.
+use archive as ar
+use ecs
+use ecs_world as world
+use forecast
+use game/ai_policy_parts as policy
+use game/match_run as run
+use mind_turns as turns
+
+struct Prediction { tick: long, revision: u64, status, work: long, sampled: bool, ranked: [long] }
+struct Reflection {
+	small: [u16]
+	mid: [u32]
+	big: [u64]
+	pending: bool
+	decision, past, summaries: [long]
+	context, model, observed, history: u64
+	tick: long
+	sampled: bool
+}
+struct Runtime {
+	t: turns.Turns
+	predictions: world.Pool[Prediction]
+	reflections: world.Pool[Reflection]
+}
+
+fn _prediction() -> Prediction = Prediction { tick: 0, revision: 0, status: 0, work: 0, sampled: false, ranked: [] }
+fn _reflection() -> Reflection = Reflection {
+	small: [8], mid: [0, 600, 0, 0, 0, 0, 0], big: [0, 0, 0], pending: false,
+	decision: array(14, long(0)), past: [], summaries: [], context: 0, model: 0, observed: 0, history: 0, tick: 0, sampled: false
+}
+
+// forecast uses the low halves of its native 64-bit rows as unsigned IDs.
+fn _words(rows: [long]) -> [u32] {
+	let words: [u32] = array(2*len(rows), 0)
+	for i in 0..len(rows) { words[2*i] = rows[i]&4294967295 }
+	return words
+}
+
+fn _rank(a: ar.Archive, x: [long], at: int) {
+	for i in 0..5 { x[at+i] = ar.wide(a, x[at+i], i==0||i==4 ? 4 : 8) }
+}
+
+fn _prediction_part(a: ar.Archive, old: Prediction) -> Prediction {
+	let x = a.writing ? old : _prediction()
+	x.tick = ar.wide(a, x.tick, 4)
+	x.revision = ar.unsigned(a, x.revision)
+	x.status = ar.wide(a, x.status, 1)
+	x.work = ar.wide(a, x.work, 4)
+	x.sampled = ar.flag(a, x.sampled)
+	let n = ar.wide(a, len(x.ranked)/5, 4)
+	if n>32||x.status>forecast.COMPLETE||x.work>131072||!x.sampled&&(x.tick!=0||x.revision!=0||x.work!=0||x.status!=0)||x.status!=forecast.COMPLETE&&n!=0 {
+		a.ok = false
+		return x
+	}
+	if !a.writing { x.ranked = array(int(n)*5, long(0)) }
+	let ids = _words(x.ranked)
+	for i in 0..int(n) {
+		let j = 5*i
+		_rank(a, x.ranked, j)
+		ids[2*j] = x.ranked[j]
+		ids[2*j+8] = x.ranked[j+4]
+		if !forecast._sound_rank(x.ranked, ids, j) { a.ok = false }
+		if i>0&&(x.ranked[j-2]<x.ranked[j+3]||x.ranked[j-2]==x.ranked[j+3]&&x.ranked[j-5]>=x.ranked[j]) { a.ok = false }
+		for k in 0..i { if x.ranked[5*k]==x.ranked[j] { a.ok = false } }
+	}
+	return x
+}
+
+fn _decision(a: ar.Archive, d: [long], at: int) {
+	for i in 0..4 { d[at+i] = ar.wide(a, d[at+i], i==3 ? 4 : 8) }
+	_rank(a, d, at+4)
+	_rank(a, d, at+9)
+}
+
+fn _reflection_part(a: ar.Archive, old: Reflection) -> Reflection {
+	let x = a.writing ? old : _reflection()
+	x.small[0] = ar.wide(a, x.small[0], 2)
+	x.mid[1] = ar.wide(a, x.mid[1], 4)
+	x.big[1] = ar.unsigned(a, x.big[1])
+	x.big[2] = ar.unsigned(a, x.big[2])
+	x.mid[6] = ar.wide(a, x.mid[6], 4)
+	x.pending = ar.flag(a, x.pending)
+	if x.pending { _decision(a, x.decision, 0) }
+	let n = ar.wide(a, len(x.past)/16, 4)
+	if !a.ok||n>16||n>x.small[0] {
+		a.ok = false
+		return x
+	}
+	if !a.writing { x.past = array(16*int(n), long(0)) }
+	for i in 0..int(n) {
+		let j = 16*i
+		_decision(a, x.past, j)
+		x.past[j+14] = ar.wide(a, x.past[j+14], 4)
+		x.past[j+15] = ar.wide(a, x.past[j+15], 8)
+	}
+	x.context = ar.unsigned(a, x.context)
+	x.model = ar.unsigned(a, x.model)
+	x.observed = ar.unsigned(a, x.observed)
+	x.history = ar.unsigned(a, x.history)
+	x.tick = ar.wide(a, x.tick, 4)
+	x.sampled = ar.flag(a, x.sampled)
+	let count = ar.wide(a, len(x.summaries)/7, 4)
+	if count>16||x.history>x.big[1]||!forecast.sound(x.small, x.mid, x.big, x.pending, x.decision, _words(x.decision), x.past, _words(x.past)) {
+		a.ok = false
+		return x
+	}
+	if x.sampled {
+		if x.context==0||x.model==0 { a.ok = false }
+	} else if x.context!=0||x.model!=0||x.observed!=0||x.history!=0||x.tick!=0||count!=0 { a.ok = false }
+	if !a.writing { x.summaries = array(7*int(count), long(0)) }
+	let s = x.summaries
+	var total: long = 0
+	let limit = forecast.MOST
+	for i in 0..int(count) {
+		let j = 7*i
+		for k in 0..7 { s[j+k] = ar.wide(a, s[j+k], k<3 ? 4 : 8) }
+		if s[j]==0||i>0&&s[j]<=s[j-7]||s[j+1]==0||s[j+2]>s[j+1]||s[j+3]<-limit||s[j+3]>limit||s[j+4]<-2*limit||s[j+4]>2*limit||s[j+5]<0||s[j+5]>2*limit||s[j+6]<0||s[j+6]>2*limit||s[j+2]==0&&s[j+6]!=0 { a.ok = false }
+		total += s[j+1]
+	}
+	if total>16 { a.ok = false }
+	return x
+}
+
+fn install(m: run.Run, t: turns.Turns) -> Runtime! {
+	let c = t.budget.settings
+	if c[2+turns.PREDICTION]<128||c[2+turns.COUNTERFACTUAL]<512 {
+		fail("waypoints.decisionAnalysis: prediction >= 128 and counterfactual >= 512 required")
+	}
+	let r = Runtime { t, predictions: world.member(m.g.world), reflections: world.member(m.g.world) }
+	policy.save_pool(m.g, m.parts, "ai.prediction", r.predictions, _prediction(), _prediction_part)
+	policy.save_pool(m.g, m.parts, "ai.counterfactual", r.reflections, _reflection(), _reflection_part)
+	return r
+}
+
+fn channels() -> long = (long(1)<<turns.PREDICTION)|(long(1)<<turns.COUNTERFACTUAL)
+
+fn attach(r: Runtime, e: ecs.Entity) {
+	world.put(r.predictions, e, _prediction())
+	world.put(r.reflections, e, _reflection())
+}
+
+fn needs_summary(r: Runtime, e: ecs.Entity) -> bool {
+	let i = world.row(r.reflections, e)
+	if i<0 { return false }
+	let x = r.reflections.data[i]
+	return len(x.past)>0&&(!x.sampled||x.history!=x.big[1])
+}
+
+// desired=0 means no verified idle lane this tick. Expiration still runs.
+fn observe(r: Runtime, e: ecs.Entity, now: long, desired: int, arrived: bool) {
+	let i = world.row(r.reflections, e)
+	if i<0 { return }
+	let x = r.reflections.data[i]
+	if !x.pending { return }
+	world.changes(r.reflections, i)
+	let d = x.decision
+	let worth: long = arrived ? 1000000 : -500000
+	if d[1]==1&&d[2]==1&&d[4]==desired&&forecast.finish(x.small, x.mid, x.big, true, d, _words(d), x.past, _words(x.past), x.big[1], u64(d[0]), now, worth) {
+		if len(x.past)==16*x.small[0] { x.past = x.past[16..] }
+		for v in d { push(x.past, v) }
+		push(x.past, now)
+		push(x.past, worth)
+		x.pending = false
+	} else if forecast.expire(x.small, x.mid, x.big, true, d, _words(d), x.past, _words(x.past), x.big[1], now) { x.pending = false }
+}
+
+fn _success(x: Reflection, desired: int) -> long {
+	var successes: long = 4
+	var total: long = 5
+	for i in 0..len(x.past)/16 {
+		let j = 16*i
+		if x.past[j+1]!=1||x.past[j+2]!=1||x.past[j+4]!=desired { continue }
+		total += 1
+		if x.past[j+15]==1000000 { successes += 1 }
+	}
+	return successes*1000/total
+}
+
+fn prepare(r: Runtime, e: ecs.Entity, now: long, revision: u64, desired: int, initial: u64, risk: int) {
+	let i = world.row(r.reflections, e)
+	let k = turns.seen_now(r.t, e, now)
+	if i<0||k<0||r.t.thinkers.data[k].revision!=revision { return }
+	let x = r.reflections.data[i]
+	if needs_summary(r, e)&&turns.use_turn(r.t, e, now, turns.COUNTERFACTUAL, 512) {
+		let rows = forecast.summary(x.small, x.mid, x.big, x.pending, x.decision, _words(x.decision), x.past, _words(x.past), 1, 1, 512)
+		if len(rows)!=1 {
+			world.changes(r.reflections, i)
+			x.summaries = rows
+			x.context = 1
+			x.model = 1
+			x.observed = revision
+			x.history = x.big[1]
+			x.tick = now
+			x.sampled = true
+		}
+	}
+	if desired<1||desired>2||x.pending||!world.has(r.predictions, e)||!turns.use_turn(r.t, e, now, turns.PREDICTION, 128) { return }
+	let success = _success(x, desired)
+	let given: [u64] = [u64(desired), 1, initial, 0, 0, 0, 1, 2, 1, u64(success), 1001, 0, 2, u64(1000-success), unchecked(u64(-499)), 0]
+	let told: [long] = [0, 0]
+	let ranked = forecast.rate(initial, given, [], 1, risk, 0, 128, told)
+	world.put(r.predictions, e, Prediction { tick: now, revision, status: told[0], work: told[1], sampled: true, ranked })
+}
+
+// Only a successful move receipt may reach this stage.
+fn capture(r: Runtime, e: ecs.Entity, now: long, revision: u64, action: int) {
+	let i = world.row(r.reflections, e)
+	let j = world.row(r.predictions, e)
+	if i<0||j<0||!turns.thought(r.t, e, now, turns.PREDICTION) { return }
+	let p = r.predictions.data[j]
+	if !p.sampled||p.tick!=now||p.revision!=revision||p.status!=forecast.COMPLETE||len(p.ranked)!=5||p.ranked[0]!=action { return }
+	let x = r.reflections.data[i]
+	world.changes(r.reflections, i)
+	if forecast.begin(x.small, x.mid, x.big, x.pending, x.decision, _words(x.decision), x.past, _words(x.past), x.big[1], revision, 1, 1, now, action, p.ranked, _words(p.ranked)) {
+		x.decision[3] = now
+		x.pending = true
+	}
+}

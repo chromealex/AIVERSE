@@ -1,0 +1,95 @@
+// What the player of a Place group writes about its network, as status for Studio. Only numbers get through: no text of a control file.
+
+const _LONGEST = 512 // bytes of a sample
+
+struct _Reader { text: str, at: int, good: bool }
+
+fn _open(text: str) -> _Reader {
+	let good = len(text)>0&&len(text)<=_LONGEST&&ends_with(text, "\n")
+	for c in text { if !(c>='0'&&c<='9'||c==' '||c=='\n') { return _Reader { text: "", at: 0, good: false } } }
+	return _Reader { text, at: 0, good }
+}
+
+// The next number and what stands after it. JavaScript holds counters up to 2^53-1 exactly.
+fn _next(r: _Reader, end: str) -> str {
+	let from = r.at
+	while r.at<len(r.text)&&r.text[r.at]>='0'&&r.text[r.at]<='9' { r.at++ }
+	var first = from
+	while first<r.at-1&&r.text[first]=='0' { first++ }
+	let number = r.text[first..r.at]
+	let most = "9007199254740991"
+	if number==""||r.at>=len(r.text)||r.text[r.at..r.at+1]!=end||len(number)>len(most)||len(number)==len(most)&&number>most {
+		r.good = false
+		return "0"
+	}
+	r.at++
+	return number
+}
+
+fn _small(r: _Reader, end: str, most: int) -> int {
+	var n = 0
+	for c in _next(r, end) { n = min(n*10+int(c)-'0', 100000) }
+	if n>most { r.good = false }
+	return r.good ? n : 0
+}
+
+fn _traffic(r: _Reader, profiles: [str], end: str) -> str {
+	let name = profiles[_small(r, " ", len(profiles)-1)]
+	let sent = _next(r, " ")
+	let dropped = _next(r, " ")
+	let delivered = _next(r, " ")
+	return $"\"simulation\":{{\"profile\":\"{name}\",\"sent\":{sent},\"dropped\":{dropped},\"delivered\":{delivered},\"duplicated\":{_next(r, end)}}}"
+}
+
+fn _done(r: _Reader) -> bool = r.good&&r.at==len(r.text)
+
+fn _thousandth(n: str) -> str {
+	let whole = len(n)>3 ? n[..len(n)-3] : "0"
+	var rest = len(n)>3 ? n[len(n)-3..] : ("000"+n)[len(n)..]
+	while ends_with(rest, "0") { rest = rest[..len(rest)-1] }
+	return rest=="" ? whole : whole+"."+rest
+}
+
+// JSON of the sample of the server and of its two clients; nothing if the first is not whole.
+fn status(network, first, second: str, profiles: [str]) -> str {
+	let r = _open(network)
+	let version = _small(r, " ", 2)
+	let tick = _next(r, " ")
+	let micros = _next(r, " ")
+	let limited = _next(r, " ")
+	let count = _small(r, "\n", 2)
+	var peers = ""
+	var before = 0
+	for i in 0..count {
+		let slot = _small(r, " ", 255)
+		if slot<=before { return "" }
+		before = slot
+		peers += $"{i==0 ? "" : ","}{{\"slot\":{slot}"
+		for name in ["snapshots", "snapshotBytes", "reliableBytes", "starved", "relevant"] { peers += $",\"{name}\":{_next(r, " ")}" }
+		peers += $",\"bytesPerSecond\":{_next(r, "\n")}}}"
+	}
+	var out = "{"
+	if version==2 { out += _traffic(r, profiles, "\n")+"," }
+	if version==0||!_done(r) { return "" }
+	if version==2 {
+		let one = _client(first, 1, profiles)
+		let two = _client(second, 2, profiles)
+		if one!=""&&two!="" { out += $"\"clients\":[{one},{two}]," }
+	}
+	return out+$"\"tick\":{tick},\"tickMs\":{_thousandth(micros)},\"rpcRateLimited\":{limited},\"peers\":[{peers}]}}"
+}
+
+fn _client(sample: str, number: int, profiles: [str]) -> str {
+	let r = _open(sample)
+	let traffic = _traffic(r, profiles, " ")
+	let pending = _next(r, " ")
+	let corrections = _next(r, " ")
+	let replays = _next(r, "\n")
+	if !_done(r) { return "" }
+	return $"{{\"client\":{number},{traffic},\"pending\":{pending},\"corrections\":{corrections},\"replays\":{replays}}}"
+}
+
+test "a sample of a server without clients" {
+	assert(status("1 7 1500 0 0\n", "", "", ["off"])=="{\"tick\":7,\"tickMs\":1.5,\"rpcRateLimited\":0,\"peers\":[]}")
+	assert(status("1 7 1500 0 0", "", "", ["off"])==""&&status("3 7 1 0 0\n", "", "", ["off"])==""&&_thousandth("7")=="0.007")
+}

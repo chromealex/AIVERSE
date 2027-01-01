@@ -123,7 +123,7 @@ zstd で圧縮され、同一ファイルは 1 回だけ保存され、既に圧
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -287,7 +287,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
 ## ゲームの UI（RmlUi、HTML/CSS）
 
 クライアントのメニュー、HUD、コマンドカード、ミニマップ、ポーズは、コードではなく RmlUi のドキュメント（マークアップ `.rml`、スタイル
-`.rcss`）です。エンジンは独自の RHI（GL/Metal）でそれを描画し、フォントは stb_truetype（ラテン文字 + キリル文字）で描きます。
+`.rcss`）です。エンジンは独自の RHI（GL/Metal）でそれを描画し、フォントは engine/fledge/Font.h（ラテン文字 + キリル文字）で描きます。
 
 - 既定のドキュメント：`engine/assets/ui/`（`menu.rml`、`hud.rml`、`theme.rcss`）。
 - ゲームは自分のフォルダに `ui/<同じ名前>` を置けば任意のファイルを上書きできます。たとえば `ui/theme.rcss` だけを置けば、既定のマークアップの
@@ -301,7 +301,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
   （`@media (orientation: portrait)`）はエンジンのテーマにあり、PC では `--size 540x960` で確認できます。
 - ドキュメント内のテキストはキー `@menu.play` として書きます。翻訳はドキュメントの読み込み時に `engine/assets/lang`（とゲームの `lang/`）から
   取られ、メニューで言語を切り替えるとドキュメントが再読み込みされます。
-- 画面キーボード（`engine/ui/UiKeyboard.*`）：RmlUi で作られており、タッチデバイスで入力欄にフォーカスすると開きます（PC では
+- 画面キーボード（`engine/fledge/ui_keyboard.fdg`）：RmlUi で作られており、タッチデバイスで入力欄にフォーカスすると開きます（PC では
   `NEMI_OSK=1`）。配列（en、ru、記号。Shift、ダブルタップで Caps、言語切り替え）は `keyboard.json`、見た目は `keyboard.rml` /
   `keyboard.rcss` にあり、ゲームは自分の `ui/` でどれでも差し替えられます。カーソルが画面下部にあるとキーボードは上に出ます。
 - マルチプレイ（`lobby.rml`、`apps/client/Lobby.cpp`）：サーバーアドレスと名前、サーバーのキューによるクイック対戦、ルーム一覧（参加 / 観戦）、
@@ -421,7 +421,7 @@ docker build -f apps/server/Dockerfile -t nemi-server .             # server in 
 - **ソケット**：手に持つ武器、背中の荷物（運んでいる資源に応じて）、弾の発射点、エフェクトの位置（煙、炎、排気）。クリップのイベントと
   `GameView::events()/effects()` を音とパーティクルに使います。
 - **段階**：足場と建設段階、体力に応じた損傷版、出現時と死亡時のディゾルブ、選択時の輪郭線、建物を置くときの半透明のゴースト、ポートレート。
-- **形式**：さらに **FBX**（ufbx）と圧縮テクスチャ **KTX2**（ETC2/BC/ASTC、GPU 上でも圧縮のまま）。**Collada**、**3DS**、**PLY**、
+- **形式**：さらに **FBX**と圧縮テクスチャ **KTX2**（ETC2/BC/ASTC、GPU 上でも圧縮のまま）。**Collada**、**3DS**、**PLY**、
   **STL**。ボクセル **MagicaVoxel .vox** と **.vxl/.hva**（Tiberian Sun、Red Alert 2）。ユーザーが持つゲームのコピーからのクラシック RTS の
   モデル：**Warcraft III .mdx/.mdl**（+ BLP）、**Total Annihilation .3do**、**C&C Generals .w3d**（+ DDS）。assimp が読めるその他の形式
   （.blend、.lwo、.x、.ms3d、.md2/.md3、.smd、.b3d…）はユーティリティ **modelconv** が glTF に変換します。エディターは開くときと保存するときに

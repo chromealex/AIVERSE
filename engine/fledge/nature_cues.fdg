@@ -1,0 +1,411 @@
+// Which effects and sounds stand for the fires, winds and tornadoes of a picture (engine/world/PhysisNatureCues.h, PhysisTornadoCues.h). What
+// runs already is given as a list of cues by layer and key; the answer is what to do, then what runs from now on, marked KEPT.
+//
+// GPU-TWIN: exempt. At most a few hundred cues a picture, each compared with what ran before.
+use encoding
+use math
+use nature_view
+
+const START = 0
+const CHANGE = 1 // move an effect, set the volume of a sound
+const STOP = 2
+const KEPT = 3
+
+value struct Cue {
+	key: u64
+	what: int
+	layer: int
+	level: int // whole steps of strength; another one starts the effect again
+	x, y, z: f32
+	scale: f32 // the volume of a sound
+	r, g, b, a: f32 // of a sound: the pitch, then whether it has a place
+}
+
+// No longer than half a second, so that nothing leaps after a pause.
+fn _time(seconds: f32) -> f32 = _finite(seconds) ? _between(seconds, 0.0, 0.5) : f32(0.0)
+
+fn _finite(v: f32) -> bool = abs(v)<=f32(3.4028235e38)
+fn _between(v, low, high: f32) -> f32 = min(max(v, low), high)
+fn _before(a, b: Cue) -> bool = a.layer!=b.layer ? a.layer<b.layer : a.key<b.key
+
+fn _find(all: [Cue], layer: int, key: u64) -> int {
+	var low = 0
+	var high = len(all)
+	while low<high {
+		let mid = (low+high)/2
+		if all[mid].layer<layer||all[mid].layer==layer&&all[mid].key<key { low = mid+1 } else { high = mid }
+	}
+	return low<len(all)&&all[low].layer==layer&&all[low].key==key ? low : -1
+}
+
+fn _stop(layer: int, key: u64) -> Cue = Cue {
+	key, what: STOP, layer, level: 0, x: 0.0, y: 0.0, z: 0.0, scale: 1.0, r: 1.0, g: 1.0, b: 1.0, a: 1.0
+}
+
+fn stop_all(old: [Cue]) -> [Cue] = map(old, c => _stop(c.layer, c.key))
+
+fn _with(c: Cue, what: int) -> Cue {
+	var out = c
+	out.what = what
+	return out
+}
+
+// Starts what is new, starts again what has another strength, and moves what has moved. `at`: the place of the cue in `old`, or -1.
+fn _send(out, now, old: [Cue], at: int, c: Cue, moved: bool, scaled: bool) {
+	push(now, c)
+	if at<0 {
+		push(out, c)
+	} else if old[at].level!=c.level||scaled&&old[at].scale!=c.scale {
+		push(out, _stop(c.layer, c.key))
+		push(out, c)
+	} else if moved {
+		push(out, _with(c, CHANGE))
+	}
+}
+
+fn _in_order(all: [Cue]) -> bool {
+	for i in 1..len(all) { if _before(all[i], all[i-1]) { return false } }
+	return true
+}
+
+// Their numbers by layer and key, equal ones in their order.
+fn _sorted(all: [Cue]) -> [int] {
+	if _in_order(all) { return range(0, len(all)) }
+	let ranks: [u128] = []
+	for i in 0..len(all) { push(ranks, u128(all[i].layer)<<96|u128(all[i].key)<<32|u128(i)) }
+	sort(ranks)
+	let out: [int] = []
+	for r in ranks { push(out, int(r&u128(0x7fffffff))) }
+	return out
+}
+
+// Stops what is gone and adds what runs, in order and each once: the last of equal keys counts.
+fn _close(out, now, old: [Cue]) {
+	let order = _sorted(now)
+	var k = 0
+	for i in 0..len(old) {
+		while k<len(order)&&_before(now[order[k]], old[i]) { k += 1 }
+		if k==len(order)||_before(old[i], now[order[k]]) { push(out, _stop(old[i].layer, old[i].key)) }
+	}
+	_keep(out, now, order)
+}
+fn _keep(out, now: [Cue], order: [int]) {
+	for i in 0..len(order) {
+		if i+1==len(order)||_before(now[order[i]], now[order[i+1]]) { push(out, _with(now[order[i]], KEPT)) }
+	}
+}
+
+// Whole steps from 1 to `levels`.
+fn _level(v: f32, levels: int) -> int {
+	let n = max(1, levels)
+	return min(max(int(math.ceilf(v*f32(n))), 1), n)
+}
+
+const FLAME = 0
+const SMOKE = 1
+
+value struct FireRules {
+	flames, smokes: int
+	levels: int
+	flame_least, flame_most, smoke_least, smoke_most: f32 // scales
+	every: f32 // flames to a column of smoke
+}
+
+fn _strongest(points: [nature_view.FlamePoint], all: [int], most: int, smoke: bool) {
+	if len(all)<=most { return }
+	sort_by(all, (i, k) => _stronger(points[i], points[k], smoke))
+	while len(all)>most { pop(all) }
+}
+fn _stronger(a, b: nature_view.FlamePoint, smoke: bool) -> bool {
+	let x = smoke ? a.smoke : a.flame
+	let y = smoke ? b.smoke : b.flame
+	return x!=y ? x>y : a.key<b.key
+}
+
+// `spacing`: metres between flames; close ones are smaller.
+fn fires(points: [nature_view.FlamePoint], spacing: f32, r: FireRules, old: [Cue]) -> [Cue] {
+	let lit: [int] = []
+	let smoky: [int] = []
+	let every = u64(max(1, int(r.every)))
+	for i in 0..len(points) {
+		if points[i].flame>f32(0.0) { push(lit, i) }
+		if points[i].smoke>f32(0.05)&&points[i].key%every==u64(0) { push(smoky, i) }
+	}
+	_strongest(points, lit, r.flames, false)
+	_strongest(points, smoky, r.smokes, true)
+	let small = spacing>f32(0.0) ? min(f32(1.0), spacing/f32(1.5)) : f32(1.0)
+	let steps = f32(max(1, r.levels))
+	let out: [Cue] = []
+	let now: [Cue] = []
+	for i in lit {
+		let p = points[i]
+		let level = _level(p.flame, r.levels)
+		let scale = small*(r.flame_least+(r.flame_most-r.flame_least)*(f32(level)/steps))
+		_place(out, now, old, Cue { key: p.key, what: START, layer: FLAME, level, x: p.x, y: p.y, z: p.z, scale, r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+	}
+	for i in smoky {
+		let p = points[i]
+		let level = _level(p.smoke, r.levels)
+		let scale = small*(r.smoke_least+(r.smoke_most-r.smoke_least)*(f32(level)/steps))
+		// Dark grey over dry grass, pale over wet or dying fire.
+		let pale = _between(f32(0.35)+f32(0.65)*p.wetness+(p.flame<=f32(0.0) ? f32(0.25) : f32(0.0)), 0.0, 1.0)
+		let grey = f32(0.55)+f32(0.9)*pale
+		_place(out, now, old, Cue { key: p.key, what: START, layer: SMOKE, level, x: p.x, y: p.y, z: p.z, scale, r: grey, g: grey, b: grey, a: 1.0 })
+	}
+	_close(out, now, old)
+	return out
+}
+
+fn _place(out, now, old: [Cue], c: Cue) {
+	let at = _find(old, c.layer, c.key)
+	let far = f32(0.05)
+	let moved = at>=0&&(abs(old[at].y-c.y)>far||abs(old[at].x-c.x)>far||abs(old[at].z-c.z)>far)
+	_send(out, now, old, at, c, moved, true)
+}
+
+// Moves with every picture.
+fn _fly(out, now, old: [Cue], c: Cue) { _send(out, now, old, _find(old, c.layer, c.key), c, true, false) }
+
+const FUNNEL = 0
+const DEBRIS = 1
+const FIRE_FUNNEL = 2
+const SPRAY = 3
+const EMBER = 4
+const SCAR = 5
+
+value struct Whirl {
+	key: u64
+	x, y, z: f32
+	core, outer, high: f32 // metres
+	strength: f32 // 0 to 1
+	wind, updraft: f32 // metres in a second
+	move_x, move_z: f32 // metres in a tick
+	fire, spray, soil: f32
+	backward, waterspout, over_water: int
+}
+
+value struct Thrown {
+	key: u64
+	x, y, z, vx, vy, vz: f32
+	size: f32
+	flying: int
+}
+
+value struct WhirlRules {
+	funnels, debris, embers, scars: int
+	levels, fire_levels, spray_levels: int
+	least_fire, least_spray, least_scar: f32
+	scale: f32 // of a funnel with a core of one metre
+	smallest, largest: f32
+}
+
+fn _share(v: f32, levels: int, least: f32) -> int = !_finite(v)||v<least ? 0 : _level(v, levels)
+
+// Numbers of at most `most` blocks, the deepest first, equal ones in their order.
+fn _deepest(scars: [nature_view.ScourBlock], least: f32, most: int) -> [int] {
+	let all: [u64] = []
+	for i in 0..len(scars) {
+		// The bits of a number above 0 are in the order of the numbers.
+		if scars[i].deep>=least { push(all, u64(0xffffffff-encoding.f32_bits(max(0.0, f64(scars[i].deep))))<<32|u64(i)) }
+	}
+	sort(all)
+	let out: [int] = []
+	for i in 0..min(len(all), most) { push(out, int(all[i]&u64(0x7fffffff))) }
+	return out
+}
+
+// `late`: seconds since the tick of the picture; everything glides on with its last speed. A funnel turns from dust into fire or spray by
+// whole steps, the old effect fades while the new one starts.
+fn whirls(
+	all: [Whirl], debris, embers: [Thrown], scars: [nature_view.ScourBlock], g: nature_view.FieldGrid, cells: [nature_view.FieldCell], late: f32,
+	tick: f64, r: WhirlRules, old: [Cue]
+) -> [Cue] {
+	let since = _time(late)
+	let k = since/f32(max(0.001, tick))
+	let out: [Cue] = []
+	let now: [Cue] = []
+	for i in 0..min(len(all), r.funnels) {
+		let t = all[i]
+			let x = t.x+t.move_x*k
+		let z = t.z+t.move_z*k
+		let level = _level(t.strength, r.levels)
+		let strong = f32(0.45)+f32(0.55)*f32(level)/f32(max(1, r.levels))
+		let scale = _between(t.core*r.scale*strong, r.smallest, r.largest)
+		let burning = _share(t.fire, r.fire_levels, r.least_fire)
+		let wet = _share(t.spray, r.spray_levels, r.least_spray)
+		let fire = f32(burning)/f32(max(1, r.fire_levels))
+		let spray = f32(wet)/f32(max(1, r.spray_levels))
+		let dust = _between(f32(1.0)-f32(0.85)*fire-f32(0.8)*spray, 0.0, 1.0)
+		if dust>f32(0.08) { _fly(out, now, old, _at(t.key, FUNNEL, level*1000+burning*10+wet, x, t.y, z, scale, dust)) }
+		if burning>0 { _fly(out, now, old, _at(t.key, FIRE_FUNNEL, level*100+burning, x, t.y, z, scale, fire)) }
+		if wet>0 { _fly(out, now, old, _at(t.key, SPRAY, level*100+wet, x, t.y, z, scale, spray)) }
+	}
+	var n = 0
+	for d in debris {
+		if d.flying==0 { continue }
+		if n>=r.debris { break }
+		n += 1
+		_fly(out, now, old, _glide(d, DEBRIS, since, _between(d.size, 0.1, 2.0)))
+	}
+	for i in 0..min(len(embers), r.embers) { _fly(out, now, old, _glide(embers[i], EMBER, since, 1.0)) }
+	// The deepest ones.
+	for i in _deepest(scars, r.least_scar, r.scars) {
+		let s = scars[i]
+		let level = min(max(int(math.ceilf(s.deep/f32(0.12))), 1), 5)
+		let y = nature_view.height(g, cells, s.x, s.z)+f32(0.03)
+		let c = _at(s.key, SCAR, level, s.x, y, s.z, max(f32(0.5), s.size), f32(0.35)+f32(0.13)*f32(level))
+		let at = _find(old, SCAR, c.key)
+		_send(out, now, old, at, c, at>=0&&(abs(old[at].x-c.x)>f32(0.01)||abs(old[at].z-c.z)>f32(0.01)), false)
+	}
+	_close(out, now, old)
+	return out
+}
+
+fn _at(key: u64, layer, level: int, x, y, z, scale, a: f32) -> Cue = Cue { key, what: START, layer, level, x, y, z, scale, r: 1.0, g: 1.0, b: 1.0, a }
+fn _glide(d: Thrown, layer: int, since, scale: f32) -> Cue {
+	return _at(d.key, layer, 1, d.x+d.vx*since, max(f32(0.0), d.y+d.vy*since), d.z+d.vz*since, scale, 1.0)
+}
+
+// Sounds of the first planner.
+const FIRE_SOUND = 0
+const WIND_SOUND = 1
+
+value struct FireSoundRules {
+	voices: int
+	far: f32 // metres
+	keep: f32 // a voice stays with its fire unless another is so much stronger
+	calm, storm: f32 // metres in a second: no wind is heard, all of it
+	slew: f32 // volume in a second
+}
+
+const _UNHEARD = 2 // the level of a wind that has a volume and no voice
+
+value struct _Heard {
+	at: int
+	score, loud: f32
+}
+
+fn _sound(key: u64, layer, what: int, x, y, z, volume, pitch: f32, placed: bool) -> Cue = Cue {
+	key, what, layer, level: 0, x, y, z, scale: volume, r: pitch, g: placed ? 1.0 : 0.0, b: 1.0, a: 1.0
+}
+
+// The volume after a step of `slew` from what is heard now; a new sound starts low.
+fn _toward(old: [Cue], at: int, loud, first, slew: f32) -> f32 = at<0 ? min(loud, first) : old[at].scale+_between(loud-old[at].scale, -slew, slew)
+
+fn _silent(layer: int, key: u64) -> Cue = _sound(key, layer, STOP, 0.0, 0.0, 0.0, 0.0, 1.0, true)
+
+fn _end(out, now, old: [Cue], layer: int) {
+	for c in old { if c.layer==layer&&!any(now, n => n.layer==layer&&n.key==c.key) { push(out, _silent(layer, c.key)) } }
+}
+
+fn silence(old: [Cue]) -> [Cue] = map(filter(old, c => c.level!=_UNHEARD), c => _silent(c.layer, c.key))
+
+// `speed`: of the wind at the ear at x, y, z.
+fn fire_sounds(all: [nature_view.FlameGroup], x, y, z, seconds, speed: f32, r: FireSoundRules, old: [Cue]) -> [Cue] {
+	let slew = r.slew*_time(seconds)
+	let heard: [_Heard] = []
+	for i in 0..len(all) {
+		let c = all[i]
+		let far = sqrt((c.x-x)*(c.x-x)+(c.y-y)*(c.y-y)+(c.z-z)*(c.z-z))
+		if far>r.far { continue }
+		let loud = _between(c.flame*_between(sqrt(c.area)/f32(12.0), 0.25, 1.0), 0.0, 1.0)
+		let score = loud*(f32(0.2)+f32(0.8)*(f32(1.0)-far/r.far))
+		push(heard, _Heard { at: i, score: _find(old, FIRE_SOUND, c.key)>=0 ? score*r.keep : score, loud })
+	}
+	sort_by(heard, (a, b) => a.score!=b.score ? a.score>b.score : all[a.at].key<all[b.at].key)
+	let out: [Cue] = []
+	let now: [Cue] = []
+	for i in 0..min(len(heard), r.voices) {
+		let c = all[heard[i].at]
+		let at = _find(old, FIRE_SOUND, c.key)
+		let volume = _toward(old, at, heard[i].loud, 0.15, slew)
+		push(out, _sound(c.key, FIRE_SOUND, at<0 ? START : CHANGE, c.x, c.y, c.z, volume, f32(0.9)+f32(0.25)*c.flame, true))
+		push(now, out[len(out)-1])
+	}
+	_end(out, now, old, FIRE_SOUND)
+	// The wind is all around. Its volume stays in the list while nobody hears it.
+	let part = _between((speed-r.calm)/max(f32(0.1), r.storm-r.calm), 0.0, 1.0)
+	let t = part*part*(f32(3.0)-f32(2.0)*part)
+	let at = _find(old, WIND_SOUND, 1)
+	let on = at>=0&&old[at].level==1
+	let was = at>=0 ? old[at].scale : f32(0.0)
+	let volume = was+_between(t*f32(0.8)-was, -slew, slew)
+	let blows = volume>f32(0.01)||t>f32(0.0)
+	if blows {
+		push(out, _sound(1, WIND_SOUND, on ? CHANGE : START, 0.0, 0.0, 0.0, volume, f32(0.8)+f32(0.5)*t, false))
+	} else if on {
+		push(out, _silent(WIND_SOUND, 1))
+	}
+	var wind = _sound(1, WIND_SOUND, KEPT, 0.0, 0.0, 0.0, volume, 1.0, false)
+	wind.level = blows ? 1 : _UNHEARD
+	push(now, wind)
+	_keep(out, now, _sorted(now))
+	return out
+}
+
+// Sounds of the second planner.
+const ROAR = 0
+const FIRE_ROAR = 1
+
+fn whirl_sounds(all: [Whirl], x, y, z, seconds: f32, voices: int, reach, speed: f32, old: [Cue]) -> [Cue] {
+	let slew = speed*_time(seconds)
+	let heard: [_Heard] = []
+	for i in 0..len(all) {
+		let t = all[i]
+		let far = sqrt((t.x-x)*(t.x-x)+(t.y-y)*(t.y-y)+(t.z-z)*(t.z-z))
+		if far<=reach+t.outer { push(heard, _Heard { at: i, score: far, loud: 0.0 }) }
+	}
+	sort_by(heard, (a, b) => a.score!=b.score ? a.score<b.score : all[a.at].key<all[b.at].key)
+	while len(heard)>voices { pop(heard) }
+	let out: [Cue] = []
+	let now: [Cue] = []
+	for h in heard {
+		let t = all[h.at]
+		let at = _find(old, ROAR, t.key)
+		let volume = _toward(old, at, _between(f32(0.35)+f32(0.65)*t.strength, 0.0, 1.0), 0.2, slew)
+		let pitch = f32(0.75)+f32(0.35)*_between(t.wind/f32(60.0), 0.0, 1.0)
+		push(out, _sound(t.key, ROAR, at<0 ? START : CHANGE, t.x, t.y+t.core*f32(2.0), t.z, volume, pitch, true))
+		push(now, out[len(out)-1])
+	}
+	_end(out, now, old, ROAR)
+	// The flames of a whirl of fire are a second voice.
+	for h in heard {
+		let t = all[h.at]
+		if !(t.fire>=f32(0.05)) { continue }
+		let at = _find(old, FIRE_ROAR, t.key)
+		let loud = _between(f32(0.1)+f32(0.9)*t.fire, 0.0, 1.0)*_between(f32(0.4)+f32(0.6)*t.strength, 0.0, 1.0)
+		let pitch = f32(0.85)+f32(0.3)*_between(t.fire, 0.0, 1.0)
+		push(out, _sound(t.key, FIRE_ROAR, at<0 ? START : CHANGE, t.x, t.y+t.core, t.z, _toward(old, at, loud, 0.15, slew), pitch, true))
+		push(now, out[len(out)-1])
+	}
+	_end(out, now, old, FIRE_ROAR)
+	_keep(out, now, _sorted(now))
+	return out
+}
+
+fn _kept(all: [Cue]) -> [Cue] = filter(all, c => c.what==KEPT)
+fn _done(all: [Cue], what: int) -> int = len(filter(all, c => c.what==what))
+
+test "a fire starts, moves, grows and ends" {
+	let r = FireRules { flames: 2, smokes: 2, levels: 4, flame_least: 0.45, flame_most: 1.6, smoke_least: 0.7, smoke_most: 2.2, every: 2.0 }
+	let p = map(range(1, 5), i => nature_view.FlamePoint { key: u64(i), x: f32(i), y: 0.0, z: 0.0, flame: f32(i)/f32(8.0), smoke: 0.5, wetness: 0.0 })
+	let one = fires(p, 0.0, r, [])
+	assert _done(one, START)==4&&_done(one, KEPT)==4&&one[0].key==u64(4)
+	assert _done(fires(p, 0.0, r, _kept(one)), START)==0
+	p[3].y = 1.0
+	p[2].flame = 0.1
+	let two = fires(p, 0.0, r, _kept(one))
+	assert _done(two, CHANGE)==2&&_done(two, STOP)==1&&_done(two, START)==1
+	assert len(fires([], 0.0, r, _kept(two)))==4&&len(stop_all(_kept(two)))==4
+}
+
+test "sounds rise slowly" {
+	let r = FireSoundRules { voices: 1, far: 140.0, keep: 1.25, calm: 2.0, storm: 18.0, slew: 1.5 }
+	let g = [nature_view.FlameGroup { key: 5, x: 1.0, y: 0.0, z: 0.0, flame: 1.0, area: 200.0, flames: 5 }]
+	let one = fire_sounds(g, 0.0, 0.0, 0.0, 0.1, 0.0, r, [])
+	assert _done(one, START)==1&&one[0].scale==f32(0.15)
+	let two = fire_sounds(g, 0.0, 0.0, 0.0, 0.1, 18.0, r, _kept(one))
+	assert abs(two[0].scale-f32(0.3))<f32(1e-6)&&_done(two, START)==1&&_done(two, CHANGE)==1
+	let three = fire_sounds([], 0.0, 0.0, 0.0, 0.1, 0.0, r, _kept(two))
+	assert _done(three, STOP)==2&&_done(silence(_kept(two)), STOP)==2
+}

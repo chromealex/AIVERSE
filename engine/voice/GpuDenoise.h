@@ -1,5 +1,5 @@
 // GPU twin `voice.denoise` (Vulkan, GLES 3.1, Metal from one body) of the noise suppressor's per-bin update
-// denoiseBinUpdate() (VoiceDsp.h): minimum-statistics noise tracking plus the decision-directed Wiener gain.
+// denoiseHops() (VoiceDsp.h): minimum-statistics noise tracking plus the decision-directed Wiener gain.
 //
 // One thread owns one (stream, bin) pair and runs `hops` consecutive hops of it in order, so the recursive state
 // (noise floor, smoothed power, previous gain and a posteriori SNR) stays on the thread exactly as on the CPU. The
@@ -14,11 +14,12 @@
 // max relative state error <= 1e-3 (division is correctly rounded on lavapipe; Metal/mobile may differ by ulps).
 #pragma once
 #include "VoiceDsp.h"
+#include "engine/compute/shaders/generated/voice_noise.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 #include <cmath>
 #include <optional>
-#include <string>
+#include <span>
 #include <vector>
 
 namespace nemi::voice {
@@ -54,41 +55,12 @@ inline DenoiseBin fromGpuState(const GpuDenoiseState& s) { return {s.noise, s.sm
 // CPU reference with the GPU layout: power[h*count+i], gains written the same way, state updated in place.
 inline void denoiseBatchReference(std::vector<GpuDenoiseState>& state, const std::vector<float>& power,
                                   std::vector<float>& gain, uint32_t hops, const DenoiseParams& p) {
-    const size_t n = state.size();
-    gain.assign(n * hops, 0.f);
-    for (size_t i = 0; i < n; ++i) {
-        DenoiseBin b = fromGpuState(state[i]);
-        for (uint32_t h = 0; h < hops; ++h) gain[h * n + i] = denoiseBinUpdate(b, power[h * n + i], p);
-        state[i] = toGpuState(b);
-    }
+    std::vector<DenoiseBin> bins;
+    for (const auto& one : state) bins.push_back(fromGpuState(one));
+    gain.assign(state.size() * hops, 0.f);
+    denoiseHops(bins, std::span(power).first(gain.size()), gain, p);
+    for (size_t i = 0; i < state.size(); ++i) state[i] = toGpuState(bins[i]);
 }
-
-namespace gpu_denoise_detail {
-inline constexpr char kParams[] = "vec4 shape; vec4 shape2; uvec4 info;";
-// Same operation order as denoiseBinUpdate(); std::max/min map to max/min.
-inline constexpr char kBody[] = R"S(
-    uint n=p.info.x;
-    if(i>=n)return;
-    vec4 s=st[i];
-    float noise=s.x,smoothed=s.y,prevGain=s.z,prevGamma=s.w;
-    for(uint h=0u;h<p.info.y;++h){
-        float power=pw[h*n+i];
-        smoothed=p.shape.z*smoothed+(1.0-p.shape.z)*power;
-        if(smoothed<noise)noise=smoothed; else noise=noise*p.shape.w;
-        float nz=max(noise*p.shape2.x,1e-12);
-        float gamma=min(power/nz,1e4);
-        float xi=p.shape.y*prevGain*prevGain*prevGamma+(1.0-p.shape.y)*max(gamma-1.0,0.0);
-        float g=max(xi/(1.0+xi),p.shape.x);
-        prevGain=g;prevGamma=gamma;
-        gn[h*n+i]=g;
-    }
-    st[i]=vec4(noise,smoothed,prevGain,prevGamma);
-)S";
-inline std::string source(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"vec4", "st", false}, {"float", "pw"}, {"float", "gn", false}}, kParams, "",
-                                    kBody);
-}
-} // namespace gpu_denoise_detail
 
 // state: GpuDenoiseState per (stream, bin), read and written; power: count*hops floats; gain: count*hops floats.
 class GpuDenoise {
@@ -97,8 +69,7 @@ public:
     static bool supported(const gfx::Device& d) { return spatial::gpuKernelSupported(d, 3); }
     bool initialize(gfx::Device& d) {
         if (!supported(d)) return false;
-        return set_.initialize(d, {{gpu_denoise_detail::source(true), gpu_denoise_detail::source(false), 3}},
-                               "GPU voice denoise");
+        return set_.initialize(d, {compute::voice_noise::gains()}, "GPU voice denoise");
     }
     bool dispatch(gfx::Device& d, gfx::BufferHandle state, gfx::BufferHandle power, gfx::BufferHandle gain,
                   const GpuDenoiseParams& p) {

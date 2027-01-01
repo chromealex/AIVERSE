@@ -1,0 +1,595 @@
+// Paths through a volume of bricks over the crossings between them (engine/fledge/SpaceWays.h). A brick that is stored has its
+// crossings in `volume` and the costs between them in `costs`; one that is not stored is free, and its crossings follow from its shape.
+use brick_volume
+use heap
+use links
+use volume_steps
+
+struct Params {
+	info: uvec4 // queries or bricks, words of `scratch` and places of `items` for each invocation, places of `path` or the first brick
+	parts: uvec4 // where the bricks with crossings, the ends of the links and the links start in `volume`; 1 if there are links
+	bricks: uvec4 // how many bricks and crossings there are
+	caps: uvec4 // cells and places of their table for each query, crossings of a brick (`costs_within`: invocations for each brick)
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// Where the parts on bricks with crossings start: the places of the bricks, the first crossing of each, what it is (1 free, 2 with
+// walls), its first cost, the crossings (cell in the low 9 bits, 1+the end of a link above), the first way over of each, the ways
+// {cell, cost}.
+value struct Parts {
+	count: u32
+	keys: u32
+	first: u32
+	kinds: u32
+	costs: u32
+	nodes: u32
+	overs: u32
+	ways: u32
+}
+
+fn parts(params: Params) -> Parts {
+	let count = params.bricks.x
+	let keys = params.parts.x+3
+	let first = keys+3*count
+	let kinds = first+count+1
+	let nodes = kinds+2*count
+	let overs = nodes+params.bricks.y
+	return Parts { count: count, keys: keys, first: first, kinds: kinds, costs: kinds+count, nodes: nodes, overs: overs, ways: overs+params.bricks.y+1 }
+}
+
+fn cell_of(brick: ivec3, place: u32) -> ivec3 { return ivec3(brick.x*8+int(place&7), brick.y*8+int((place>>3)&7), brick.z*8+int(place>>6)) }
+
+// The costs from a cell to all cells of its brick, or from them to it, from `at` on. With `on` false it does nothing, but on the same
+// way through the code: with llvmpipe no invocation may go around the buffers that others use. Returns 2 if `items` was full.
+fn spread(volume, scratch: [u32], items: [uvec4], brick: ivec3, start: u32, back: bool, at, base, room: u32, on: bool) -> u32 {
+	var n = u32(0)
+	var state = u32(0)
+	for c in 0..select(0, 512, on) { scratch[at+u32(c)] = none() }
+	if on {
+		scratch[at+start] = u32(0)
+		n = heap.offer(items, base, room, n, uvec4(0, start, 0, 0))
+	}
+	while n>0 {
+		let top = heap.pop(items, base, n)
+		n -= 1
+		if top.x!=scratch[at+top.y] { continue }
+		let cell = cell_of(brick, top.y)
+		for k in 0..26 {
+			let d = volume_steps.way(k)
+			let next = cell+select(d, -d, back)
+			if !brick_volume.same(brick_volume.brick(next), brick) { continue }
+			let from = select(cell, next, back)
+			if brick_volume.solid(volume, from) { continue }
+			if !brick_volume.may_step(volume, from, d) { continue }
+			let place = brick_volume.place(next)
+			let cost = top.x+volume_steps.length(d)
+			if cost>=scratch[at+place] { continue }
+			scratch[at+place] = cost
+			let m = heap.offer(items, base, room, n, uvec4(cost, place, 0, 0))
+			if m==n { state = u32(2) }
+			n = m
+		}
+	}
+	return state
+}
+
+// The costs between the crossings of one brick: each of its invocations takes every caps.z-th crossing.
+@compute(64)
+fn costs_within(@builtin(global_invocation_id) id: uvec3, volume, costs, scratch: [u32], items: [uvec4], params: Params) {
+	let i = id.x
+	let share = max(params.caps.z, 1)
+	if i/share>=params.info.x { return }
+	let number = i/share+params.info.w
+	let p = parts(params)
+	if number>=p.count { return }
+	let brick = brick_volume.corner(volume, p.keys+3*number)
+	let first = volume[p.first+number]
+	let count = volume[p.first+number+1]-first
+	let walls = volume[p.kinds+number]==2
+	let at = i*params.info.y
+	let base = i*params.info.z
+	scratch[at] = volume[0] // every buffer is used before the first branch: see `spread`
+	items[base] = uvec4(0, 0, 0, 0)
+	var a = i%share
+	while a<count {
+		let start = volume[p.nodes+first+a]&511
+		spread(volume, scratch, items, brick, start, false, at, base, params.info.z, walls)
+		let cell = cell_of(brick, start)
+		for b in 0..int(count) {
+			let place = volume[p.nodes+first+u32(b)]&511
+			var cost = volume_steps.distance(cell, cell_of(brick, place))
+			if walls { cost = scratch[at+place] }
+			costs[volume[p.costs+number]+a*count+u32(b)] = cost
+		}
+		a += share
+	}
+}
+
+fn overlap(low, high, key: int) -> bool { return max(low, key*8)<min(high, key*8+8) }
+
+// Is a brick that is not stored free, and is some of it in the volume?
+fn is_free(volume: [u32], key: ivec3) -> bool {
+	if volume[6]!=0 { return false }
+	let low = brick_volume.corner(volume, u32(0))
+	let high = brick_volume.corner(volume, u32(3))
+	return overlap(low.x, high.x, key.x)&&overlap(low.y, high.y, key.y)&&overlap(low.z, high.z, key.z)
+}
+
+// Where the crossing to the side `way` of an axis is: on the side, or in the middle for 0.
+fn entrance(low, high, key, way: int) -> int {
+	if way>0 { return key*8+7 }
+	if way<0 { return key*8 }
+	return (max(low, key*8)+min(high, key*8+8)-1)>>1
+}
+
+// The crossings of a brick that is not stored: how many, then {cell, number of the step over}, by the cell, then by the step.
+fn list_crossings(volume, scratch: [u32], brick: ivec3, at: u32) {
+	let low = brick_volume.corner(volume, u32(0))
+	let high = brick_volume.corner(volume, u32(3))
+	var n = u32(0)
+	for k in 0..26 {
+		let d = volume_steps.way(k)
+		var open = true
+		for z in min(0, d.z)..max(0, d.z)+1 {
+			for y in min(0, d.y)..max(0, d.y)+1 {
+				for x in min(0, d.x)..max(0, d.x)+1 {
+					if !is_free(volume, brick+ivec3(x, y, z)) { open = false }
+				}
+			}
+		}
+		if !open { continue }
+		let cell = ivec3(entrance(low.x, high.x, brick.x, d.x), entrance(low.y, high.y, brick.y, d.y), entrance(low.z, high.z, brick.z, d.z))
+		let place = brick_volume.place(cell)
+		var to = at+1+2*n
+		while to>at+1 {
+			let other = scratch[to-2]
+			if place>other||place==other&&!brick_volume.before(d, volume_steps.way(int(scratch[to-1]))) { break }
+			scratch[to] = other
+			scratch[to+1] = scratch[to-1]
+			to -= 2
+		}
+		scratch[to] = place
+		scratch[to+1] = u32(k)
+		n += 1
+	}
+	scratch[at] = n
+}
+
+// The number of the crossing at a cell of a brick, or none(). `list`: the crossings if the brick is not stored.
+fn crossing(volume, scratch: [u32], p: Parts, number: int, list, place: u32) -> u32 {
+	if number>=0 {
+		let first = volume[p.first+u32(number)]
+		let count = volume[p.first+u32(number)+1]-first
+		var low = u32(0)
+		var high = count
+		while low<high {
+			let m = (low+high)/2
+			if (volume[p.nodes+first+m]&511)<place {
+				low = m+1
+			} else {
+				high = m
+			}
+		}
+		if low<count {
+			if (volume[p.nodes+first+low]&511)==place { return low }
+		}
+		return none()
+	}
+	var last = none()
+	var n = u32(0)
+	for t in 0..int(scratch[list]) {
+		let other = scratch[list+1+2*u32(t)]
+		if other==last { continue }
+		if other==place { return n }
+		last = other
+		n += 1
+	}
+	return none()
+}
+
+// What one query needs over and over. A cell seen has 7 words from `cells` on: x, y, z, its cost, the number of the one before, 1+the
+// link that leads there, the guess.
+value struct Query {
+	cells: u32
+	room: u32
+	table: u32 // 1+the number of a cell, by its hash
+	places: u32
+	items: u32
+	items_room: u32
+	links: u32
+	ends: u32
+	edges: u32
+	weights: u32
+	goal: ivec3
+	hurry: u32 // the guess counts more by its part 1/2^hurry; 0: not
+}
+
+fn hash(cell: ivec3, places: u32) -> u32 {
+	return ((u32(cell.x)*73856093)^(u32(cell.y)*19349663)^(u32(cell.z)*83492791))%places
+}
+
+fn rank(q: Query, cost, h: u32) -> u32 {
+	if q.hurry==0 { return cost+h }
+	return cost+h+(h>>q.hurry)
+}
+
+fn cell_at(scratch: [u32], q: Query, number: u32) -> ivec3 { return brick_volume.corner(scratch, q.cells+7*number) }
+
+// What is left behind each link, as in grid_links.fdg.
+fn weigh(volume, scratch: [u32], q: Query) {
+	for e in 0..int(q.edges) {
+		let link = links.row(volume, q.links, u32(2), u32(e))
+		scratch[q.weights+u32(e)] = links.sum(link.z, volume_steps.distance(brick_volume.corner(volume, q.ends+3*link.y), q.goal))
+		scratch[q.weights+q.edges+u32(e)] = u32(0)
+	}
+	for turn in 0..int(q.edges) {
+		var best = q.edges
+		var least = none()
+		for e in 0..int(q.edges) {
+			if scratch[q.weights+q.edges+u32(e)]!=0||scratch[q.weights+u32(e)]>=least { continue }
+			least = scratch[q.weights+u32(e)]
+			best = u32(e)
+		}
+		if best==q.edges { break }
+		scratch[q.weights+q.edges+best] = u32(1)
+		let start = brick_volume.corner(volume, q.ends+3*links.row(volume, q.links, u32(2), best).x)
+		for f in 0..int(q.edges) {
+			if scratch[q.weights+q.edges+u32(f)]!=0 { continue }
+			let link = links.row(volume, q.links, u32(2), u32(f))
+			let between = volume_steps.distance(brick_volume.corner(volume, q.ends+3*link.y), start)
+			let sum = links.sum(links.sum(link.z, between), least)
+			if sum<scratch[q.weights+u32(f)] { scratch[q.weights+u32(f)] = sum }
+		}
+	}
+}
+
+fn guess(volume, scratch: [u32], q: Query, cell: ivec3) -> u32 {
+	var best = volume_steps.distance(cell, q.goal)
+	for e in 0..int(q.edges) {
+		let start = brick_volume.corner(volume, q.ends+3*links.row(volume, q.links, u32(2), u32(e)).x)
+		best = min(best, links.sum(volume_steps.distance(cell, start), scratch[q.weights+u32(e)]))
+	}
+	return best
+}
+
+value struct Seen {
+	cells: u32
+	items: u32
+	state: u32 // 2 `items` was full, 4 `path` was full, 8 an end is solid, 16 the table was full, 32 too many crossings
+}
+
+// Goes from a cell to another one if this is cheaper than before.
+fn go(volume, scratch: [u32], items: [uvec4], q: Query, seen: Seen, from, cost: u32, to: ivec3, more, link: u32) -> Seen {
+	let next = links.sum(cost, more)
+	if next==none() { return seen }
+	var place = hash(to, q.places)
+	var number = none()
+	for turn in 0..int(q.places) {
+		let there = scratch[q.table+place]
+		if there==0 { break }
+		if brick_volume.same(cell_at(scratch, q, there-1), to) {
+			number = there-1
+			break
+		}
+		place += 1
+		if place==q.places { place = u32(0) }
+	}
+	var cells = seen.cells
+	if number==none() {
+		if cells>=q.room||scratch[q.table+place]!=0 { return Seen { cells: cells, items: seen.items, state: seen.state|16 } }
+		number = cells
+		cells += 1
+		scratch[q.table+place] = cells
+		let at = q.cells+7*number
+		scratch[at] = u32(to.x)
+		scratch[at+1] = u32(to.y)
+		scratch[at+2] = u32(to.z)
+		scratch[at+3] = none()
+		scratch[at+6] = guess(volume, scratch, q, to)
+	}
+	let at = q.cells+7*number
+	if next>=scratch[at+3] { return Seen { cells: cells, items: seen.items, state: seen.state } }
+	scratch[at+3] = next
+	scratch[at+4] = from
+	scratch[at+5] = link
+	let h = scratch[at+6]
+	let n = heap.offer(items, q.items, q.items_room, seen.items, uvec4(rank(q, next, h), h, number, 0))
+	return Seen { cells: cells, items: n, state: seen.state|select(u32(0), u32(2), n==seen.items) }
+}
+
+// The cheapest path within a brick: the costs from `at` on, the cells before from `before` on.
+fn walk(volume, scratch: [u32], items: [uvec4], brick, a, b: ivec3, at, before, base, room: u32) -> u32 {
+	for c in 0..512 {
+		scratch[at+u32(c)] = none()
+		scratch[before+u32(c)] = none()
+	}
+	var state = u32(0)
+	let start = brick_volume.place(a)
+	let goal = brick_volume.place(b)
+	let first = volume_steps.distance(a, b)
+	scratch[at+start] = u32(0)
+	var n = heap.offer(items, base, room, u32(0), uvec4(first, first, start, 0))
+	while n>0 {
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let here = scratch[at+u]
+		if top.x!=here+top.y { continue }
+		if u==goal { break }
+		let cell = cell_of(brick, u)
+		if brick_volume.solid(volume, cell) { continue }
+		for k in 0..26 {
+			let d = volume_steps.way(k)
+			let next = cell+d
+			if !brick_volume.same(brick_volume.brick(next), brick) { continue }
+			if !brick_volume.may_step(volume, cell, d) { continue }
+			let place = brick_volume.place(next)
+			let cost = here+volume_steps.length(d)
+			if cost>=scratch[at+place] { continue }
+			scratch[at+place] = cost
+			scratch[before+place] = u
+			let h = volume_steps.distance(next, b)
+			let m = heap.offer(items, base, room, n, uvec4(cost+h, h, place, 0))
+			if m==n { state = u32(2) }
+			n = m
+		}
+	}
+	return state
+}
+
+fn words(cell: ivec3, last: u32) -> uvec4 { return uvec4(u32(cell.x), u32(cell.y), u32(cell.z), last) }
+
+// A query is {start, settle at most}, {goal, hurry}. A result is {1 if found, settled, cells of the path, state}, {cost, crossings of the
+// path, cells seen, 0}. A cell of the path has 1+the number of the link that led there, or 0. scratch: the cells seen and their table,
+// the costs from the start and to the goal within their bricks, a brick for `spread` and `walk`, three lists of crossings, the weights of
+// the links, the crossings of the path.
+@compute(64)
+fn search(@builtin(global_invocation_id) id: uvec3, volume, costs: [u32], queries: [uvec4], scratch: [u32], items, results, path: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let p = parts(params)
+	let own = i*params.info.y
+	let table = own+7*params.caps.x
+	let from_start = table+params.caps.y
+	let to_goal = from_start+params.caps.z+1
+	let within = to_goal+params.caps.z
+	let before = within+512
+	let lists = before+512
+	let weights = lists+192
+	let base = i*params.info.z
+	let items_room = params.info.z
+	let at = i*params.info.w
+	let room = params.info.w
+	let first = queries[2*i]
+	let second = queries[2*i+1]
+	// Every buffer is used before the first branch: with llvmpipe a buffer that comes first in a loop was read with no invocation on.
+	scratch[own] = volume[0]^costs[0]^first.x
+	items[base] = second
+	results[2*i] = uvec4(0, 0, 0, 0)
+	path[at] = first
+	var edges = u32(0)
+	if params.parts.w!=0 { edges = volume[params.parts.z] }
+	let chain = weights+2*edges
+	let start = ivec3(int(first.x), int(first.y), int(first.z))
+	let goal = ivec3(int(second.x), int(second.y), int(second.z))
+	if brick_volume.solid(volume, start)||brick_volume.solid(volume, goal) {
+		results[2*i] = uvec4(0, 0, 0, 8)
+		results[2*i+1] = uvec4(0, 0, 0, 0)
+		return
+	}
+	if brick_volume.same(start, goal) {
+		path[at] = words(start, u32(0))
+		results[2*i] = uvec4(1, 0, 1, 0)
+		results[2*i+1] = uvec4(0, 1, 0, 0)
+		return
+	}
+	let q = Query {
+		cells: own, room: params.caps.x, table: table, places: params.caps.y, items: base, items_room: items_room,
+		links: params.parts.z, ends: params.parts.y, edges: edges, weights: weights, goal: goal, hurry: second.w,
+	}
+	for c in 0..int(q.places) { scratch[table+u32(c)] = u32(0) }
+	let start_brick = brick_volume.brick(start)
+	let goal_brick = brick_volume.brick(goal)
+	let start_number = brick_volume.find(volume, p.keys, p.count, start_brick)
+	let goal_number = brick_volume.find(volume, p.keys, p.count, goal_brick)
+	var start_walls = false
+	var goal_walls = false
+	if start_number<0 { list_crossings(volume, scratch, start_brick, lists) } else { start_walls = volume[p.kinds+u32(start_number)]==2 }
+	if goal_number<0 { list_crossings(volume, scratch, goal_brick, lists+64) } else { goal_walls = volume[p.kinds+u32(goal_number)]==2 }
+	let goal_crosses = crossing(volume, scratch, p, goal_number, lists+64, brick_volume.place(goal))!=none()
+	var state = u32(0)
+	if start_walls {
+		state = state|spread(volume, scratch, items, start_brick, brick_volume.place(start), false, within, base, items_room, true)
+		let node = volume[p.first+u32(start_number)]
+		let count = volume[p.first+u32(start_number)+1]-node
+		if count>params.caps.z {
+			state = state|32
+		} else {
+			for j in 0..int(count) { scratch[from_start+u32(j)] = scratch[within+(volume[p.nodes+node+u32(j)]&511)] }
+		}
+		scratch[from_start+params.caps.z] = none()
+		if brick_volume.same(start_brick, goal_brick) { scratch[from_start+params.caps.z] = scratch[within+brick_volume.place(goal)] }
+	}
+	if goal_walls {
+		state = state|spread(volume, scratch, items, goal_brick, brick_volume.place(goal), true, within, base, items_room, true)
+		let node = volume[p.first+u32(goal_number)]
+		let count = volume[p.first+u32(goal_number)+1]-node
+		if count>params.caps.z {
+			state = state|32
+		} else {
+			for j in 0..int(count) { scratch[to_goal+u32(j)] = scratch[within+(volume[p.nodes+node+u32(j)]&511)] }
+		}
+	}
+	weigh(volume, scratch, q)
+	var seen = Seen { cells: u32(0), items: u32(0), state: state }
+	if state==0 {
+		let h = guess(volume, scratch, q, start)
+		scratch[table+hash(start, q.places)] = u32(1)
+		scratch[own] = first.x
+		scratch[own+1] = first.y
+		scratch[own+2] = first.z
+		scratch[own+3] = u32(0)
+		scratch[own+4] = none()
+		scratch[own+5] = u32(0)
+		scratch[own+6] = h
+		seen = Seen { cells: u32(1), items: heap.offer(items, base, items_room, u32(0), uvec4(rank(q, u32(0), h), h, 0, 0)), state: u32(0) }
+	}
+	var settled = u32(0)
+	var end = none()
+	while seen.items>0 {
+		let top = heap.pop(items, base, seen.items)
+		seen = Seen { cells: seen.cells, items: seen.items-1, state: seen.state }
+		let u = top.z
+		let here = scratch[own+7*u+3]
+		if top.x!=rank(q, here, top.y) { continue }
+		let cell = cell_at(scratch, q, u)
+		if brick_volume.same(cell, goal) {
+			end = u
+			break
+		}
+		settled += 1
+		if settled>first.w { break }
+		let brick = brick_volume.brick(cell)
+		let number = brick_volume.find(volume, p.keys, p.count, brick)
+		var list = lists+128
+		if number<0 {
+			if brick_volume.same(brick, start_brick) {
+				list = lists
+			} else if brick_volume.same(brick, goal_brick) {
+				list = lists+64
+			} else {
+				list_crossings(volume, scratch, brick, list)
+			}
+		}
+		let place = brick_volume.place(cell)
+		let own_crossing = crossing(volume, scratch, p, number, list, place)
+		if u!=0&&own_crossing==none() { continue }
+		if number>=0 {
+			let node = volume[p.first+u32(number)]
+			let count = volume[p.first+u32(number)+1]-node
+			for j in 0..int(count) {
+				if u32(j)==own_crossing { continue }
+				let to = cell_of(brick, volume[p.nodes+node+u32(j)]&511)
+				var cost = u32(0)
+				if u!=0 {
+					cost = costs[volume[p.costs+u32(number)]+own_crossing*count+u32(j)]
+				} else if start_walls {
+					cost = scratch[from_start+u32(j)]
+				} else {
+					cost = volume_steps.distance(start, to)
+				}
+				seen = go(volume, scratch, items, q, seen, u, here, to, cost, u32(0))
+			}
+		} else {
+			var last = none()
+			var n = u32(0)
+			for t in 0..int(scratch[list]) {
+				let other = scratch[list+1+2*u32(t)]
+				if other==last { continue }
+				last = other
+				if n!=own_crossing {
+					let to = cell_of(brick, other)
+					seen = go(volume, scratch, items, q, seen, u, here, to, volume_steps.distance(cell, to), u32(0))
+				}
+				n += 1
+			}
+		}
+		if !goal_crosses&&brick_volume.same(brick, goal_brick) {
+			var cost = volume_steps.distance(cell, goal)
+			if u==0 {
+				if start_walls { cost = scratch[from_start+params.caps.z] }
+			} else if goal_walls {
+				cost = scratch[to_goal+own_crossing]
+			}
+			seen = go(volume, scratch, items, q, seen, u, here, goal, cost, u32(0))
+		}
+		if own_crossing==none() { continue }
+		if number>=0 {
+			let node = volume[p.first+u32(number)]+own_crossing
+			for w in int(volume[p.overs+node])..int(volume[p.overs+node+1]) {
+				let way = p.ways+4*u32(w)
+				seen = go(volume, scratch, items, q, seen, u, here, brick_volume.corner(volume, way), volume[way+3], u32(0))
+			}
+			let ends = volume[p.nodes+node]>>9
+			if edges!=0&&ends!=0 {
+				for j in int(links.first(volume, q.links, u32(0), ends-1))..int(edges) {
+					let link = links.row(volume, q.links, u32(0), u32(j))
+					if link.x!=ends-1 { break }
+					if (link.w&links.flag())!=0 { continue }
+					let to = brick_volume.corner(volume, q.ends+3*link.y)
+					if brick_volume.solid(volume, to) { continue }
+					let which = links.row(volume, q.links, u32(2), link.w&2147483647).w
+					seen = go(volume, scratch, items, q, seen, u, here, to, link.z, which+1)
+				}
+			}
+		} else {
+			for t in 0..int(scratch[list]) {
+				if scratch[list+1+2*u32(t)]!=place { continue }
+				let d = volume_steps.way(int(scratch[list+2+2*u32(t)]))
+				seen = go(volume, scratch, items, q, seen, u, here, cell+d, volume_steps.length(d), u32(0))
+			}
+		}
+	}
+	state = seen.state
+	if end==none() {
+		results[2*i] = uvec4(0, settled, 0, state)
+		results[2*i+1] = uvec4(0, 0, seen.cells, 0)
+		return
+	}
+	// The crossings from the goal back, then all cells between them from the start on.
+	var crossings = u32(0)
+	var c = end
+	while c!=none() {
+		scratch[chain+crossings] = c
+		crossings += 1
+		c = scratch[own+7*c+4]
+	}
+	path[at] = words(start, u32(0))
+	var length = u32(1)
+	var t = crossings-1
+	while t>0 {
+		var cell = cell_at(scratch, q, scratch[chain+t])
+		let next = scratch[chain+t-1]
+		let to = cell_at(scratch, q, next)
+		let link = scratch[own+7*next+5]
+		t -= 1
+		let brick = brick_volume.brick(cell)
+		if link!=0||!brick_volume.same(brick_volume.brick(to), brick) {
+			if length<room { path[at+length] = words(to, link) }
+			length += 1
+			continue
+		}
+		let number = brick_volume.find(volume, p.keys, p.count, brick)
+		var walls = false
+		if number>=0 { walls = volume[p.kinds+u32(number)]!=1 }
+		if !walls {
+			while !brick_volume.same(cell, to) {
+				cell += clamp(to-cell, ivec3(-1), ivec3(1))
+				if length<room { path[at+length] = words(cell, u32(0)) }
+				length += 1
+			}
+			continue
+		}
+		state = state|walk(volume, scratch, items, brick, cell, to, within, before, base, items_room)
+		let first_place = brick_volume.place(cell)
+		let last_place = brick_volume.place(to)
+		var count = u32(0)
+		var w = last_place
+		while w!=first_place&&w!=none() {
+			count += 1
+			w = scratch[before+w]
+		}
+		length += count
+		var k = length
+		w = last_place
+		while w!=first_place&&w!=none() {
+			k -= 1
+			if k<room { path[at+k] = words(cell_of(brick, w), u32(0)) }
+			w = scratch[before+w]
+		}
+	}
+	if length>room { state = state|4 }
+	results[2*i] = uvec4(1, settled, length, state)
+	results[2*i+1] = uvec4(scratch[own+7*end+3], crossings, seen.cells, 0)
+}

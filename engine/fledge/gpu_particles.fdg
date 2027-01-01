@@ -1,0 +1,215 @@
+// Emitters on the GPU: which particles are born in a step, and the step of their particles on the CPU where there are no compute shaders
+// (engine/fx/SpectraFxGpuParticles.cpp). The particles move by the module of the shader.
+//
+// GPU-TWIN: engine/compute/shaders/particles.fdg. SIMD: exempt: few are born in a step, and the CPU moves them only where the GPU cannot.
+use emitter_files as files
+use fx_world as fw
+use math
+use particle_move as move
+use vectors
+
+extern fn cbrtf(x: f32) -> f32
+
+// How an emitter gives birth, in the order of SpectraFxGpuSpawnSettings.
+value struct GpuBirths {
+	rate, per_metre: f32
+	burst: u32
+	life, speed, spread: f32
+	seed, most: u32
+	shape: int // of emitter_files.fdg
+	radius: f32
+}
+
+// What is kept between two steps: the parts of particles that are due, and the wishes of this step, more than `most` too.
+value struct GpuBirthRun {
+	by_time, by_way, wished: f64
+	x, y, z: f32 // the last place
+	chance, started: int
+}
+
+value struct GpuBorn { x, y, z, vx, vy, vz: f32 }
+
+// Whether the numbers of a spawner are in range.
+fn is_births(b: GpuBirths) -> bool {
+	return files.is_births(b.shape, b.radius, b.rate, b.per_metre, b.life, b.speed, b.spread)&&b.most>0&&b.most<=65536
+}
+
+value struct _Chance { n: int, x: f32 }
+
+fn _chance(n: int) -> _Chance {
+	let next = fw.following(n)
+	return _Chance { n: next, x: f32(next&0xffffff)*(1.0/16777216.0) }
+}
+
+fn _is_finite(v: vectors.Vec) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+// A number of particles as whole ones, 65536 at most, and the part of the next one.
+value struct _Due { rest: f64, whole: int }
+
+fn _due(x: f64) -> _Due {
+	if x>=65536.0 { return _Due { rest: x-floor(x), whole: 65536 } }
+	let n = int(x)
+	return _Due { rest: x-f64(n), whole: n }
+}
+
+// The births of a step of `dt` seconds in `out`, which has room for `most`. Gives how many, or -1 for wrong numbers. `share`: how many of the
+// wished ones the quality and the distance leave.
+fn births(set: [GpuBirths], run: [GpuBirthRun], dt: f32, here, way: vectors.Vec, share: f32, out: [GpuBorn]) -> int {
+	if !(dt>=0.0&&dt<=0.1)||!_is_finite(here)||!_is_finite(way)||!(share>=0.0&&share<=1.0) { return -1 }
+	let s = set[0]
+	var r = run[0]
+	let first = r.started==0
+	let from = first ? here : vectors.vec(r.x, r.y, r.z)
+	r.x = here.x
+	r.y = here.y
+	r.z = here.z
+	r.started = 1
+	run[0] = r
+	let gone = first ? vectors.up(0.0) : here-from
+	let distance = math.sqrt(vectors.dot(gone, gone))
+	if distance-distance!=0.0 { return -1 }
+	let timed = _due(r.by_time+f64(dt)*f64(s.rate)*f64(share))
+	let on_way = _due(r.by_way+f64(distance)*f64(s.per_metre)*f64(share))
+	r.by_time = timed.rest
+	r.by_way = on_way.rest
+	// The first ones come only with the first step, so no jump to the place of the start counts as a way.
+	let burst: f64 = first ? floor(f64(s.burst)*f64(share)) : 0.0
+	r.wished = burst+f64(timed.whole)+f64(on_way.whole)
+	let n = int(min(r.wished, f64(s.most)))
+	if n>0 { r.chance = _born(s, r.chance, n, burst+f64(timed.whole), on_way.whole, from, here, way, out) }
+	run[0] = r
+	return n
+}
+
+// Gives the next number of chance. The ones after `at_place` stand on the way.
+fn _born(s: GpuBirths, chance, n: int, at_place: f64, on_way: int, from, here, way: vectors.Vec, out: [GpuBorn]) -> int {
+	let long_way = vectors.dot(way, way)
+	let ahead = long_way>1.0e-12 ? way*(1.0/math.sqrt(long_way)) : vectors.up(1.0)
+	let around = s.shape==files.DISC||s.shape==files.RING ? fw.sides(ahead) : fw.Sides { side: ahead, front: ahead }
+	let gone = here-from
+	let still = at_place>=f64(n) ? n : int(at_place)
+	var c = _Chance { n: chance, x: 0.0 }
+	for i in 0..n {
+		var at = here
+		if i>=still {
+			let t = (f32(i-still)+0.5)/f32(on_way)
+			at = from+gone*t
+		}
+		if s.shape!=files.POINT {
+			c = _chance(c.n)
+			let angle = 6.2831855*c.x
+			let x = math.cos(angle)
+			let z = math.sin(angle)
+			if s.shape==files.SPHERE {
+				c = _chance(c.n)
+				let y = 2.0*c.x-1.0
+				let ring = math.sqrt(max(0.0, 1.0-y*y))
+				c = _chance(c.n)
+				at = at+vectors.vec(x*ring, y, z*ring)*(s.radius*cbrtf(c.x))
+			} else {
+				var r = s.radius
+				if s.shape==files.DISC {
+					c = _chance(c.n)
+					r = s.radius*math.sqrt(c.x)
+				}
+				at = at+(around.side*x+around.front*z)*r
+			}
+		}
+		let a = _chance(c.n)
+		let b = _chance(a.n)
+		c = _chance(b.n)
+		out[i] = GpuBorn {
+			x: at.x, y: at.y, z: at.z,
+			vx: s.speed*(ahead.x+s.spread*(a.x*2.0-1.0)), vy: s.speed*(ahead.y+s.spread*(b.x*2.0-1.0)), vz: s.speed*(ahead.z+s.spread*(c.x*2.0-1.0))
+		}
+	}
+	return c.n
+}
+
+// Four numbers of each: a place and the age, a speed and the life.
+fn _four(a: [f32], i: int) -> vec4 = vec4(a[i*4], a[i*4+1], a[i*4+2], a[i*4+3])
+
+fn _keep(a: [f32], i: int, v: vec4) {
+	a[i*4] = v.x
+	a[i*4+1] = v.y
+	a[i*4+2] = v.z
+	a[i*4+3] = v.w
+}
+
+// Moves the particles. `hits` gets the numbers of the first ones that hit the ground, as many as it has room for; gives how many those are.
+fn step(places, speeds: [f32], dt, keep: f32, pull, ground: vec4, hits: [u32]) -> int {
+	let room = len(hits)
+	var count = 0
+	for i in 0..len(places)/4 {
+		let at = _four(places, i)
+		let speed = _four(speeds, i)
+		if !move.is_live(at, speed) { continue }
+		let next = move.moved(at, speed, dt, keep, pull, ground)
+		_keep(places, i, next.at)
+		_keep(speeds, i, next.speed)
+		if next.hit>0.0&&count<room {
+			hits[count] = u32(i)
+			count++
+		}
+	}
+	return count
+}
+
+value struct _Turn { key: f32, i: int }
+
+// The places of the living ones, each with how much of its life is left, for a picture; `order` gets their numbers. The farthest from `eye`
+// comes first, or without `ahead` the one with the lowest number. Gives how many.
+fn drawn(places, speeds: [f32], eye, ahead: vectors.Vec, order: [u32], to: [f32]) -> int {
+	let size = math.sqrt(vectors.dot(ahead, ahead))
+	if size>0.000001 { return _far_first(places, speeds, eye, ahead*(1.0/size), order, to) }
+	var n = 0
+	for i in 0..len(places)/4 {
+		let left = _left(_four(places, i), _four(speeds, i))
+		if left>0.0 {
+			_put(_four(places, i), left, i, n, order, to)
+			n++
+		}
+	}
+	return n
+}
+
+fn _left(at, speed: vec4) -> f32 = move.is_live(at, speed) ? move.life_left(at, speed) : 0.0
+
+fn _put(at: vec4, left: f32, i, n: int, order: [u32], to: [f32]) {
+	order[n] = u32(i)
+	_keep(to, n, vec4(at.x, at.y, at.z, left))
+}
+
+fn _far_first(places, speeds: [f32], eye, ahead: vectors.Vec, order: [u32], to: [f32]) -> int {
+	let turns: [_Turn] = []
+	for i in 0..len(places)/4 {
+		let at = _four(places, i)
+		if _left(at, _four(speeds, i))>0.0 { push(turns, _Turn { key: -vectors.dot(vectors.vec(at.x, at.y, at.z)-eye, ahead), i }) }
+	}
+	sort_by(turns, t => t.key)
+	for n in 0..len(turns) {
+		let i = turns[n].i
+		_put(_four(places, i), _left(_four(places, i), _four(speeds, i)), i, n, order, to)
+	}
+	return len(turns)
+}
+
+test "births by time, way and a first burst" {
+	let set = [GpuBirths { rate: 100.0, per_metre: 10.0, burst: 5, life: 1.0, speed: 2.0, spread: 0.0, seed: 1, most: 256, shape: files.POINT, radius: 0.0 }]
+	let run = [GpuBirthRun { by_time: 0.0, by_way: 0.0, wished: 0.0, x: 0.0, y: 0.0, z: 0.0, chance: 1, started: 0 }]
+	let out = array(256, GpuBorn { x: 0.0, y: 0.0, z: 0.0, vx: 0.0, vy: 0.0, vz: 0.0 })
+	assert is_births(set[0])&&births(set, run, 0.05, vectors.up(0.0), vectors.up(3.0), 1.0, out)==10&&out[3].vy==2.0
+	assert births(set, run, 0.0, vectors.up(1.0), vectors.up(3.0), 1.0, out)==10&&abs(out[0].y-0.05)<0.0001&&abs(out[9].y-0.95)<0.0001
+	assert births(set, run, 0.2, vectors.up(1.0), vectors.up(3.0), 1.0, out)==-1
+}
+
+test "a particle bounces, and the far one is drawn first" {
+	let places: [f32] = [0.0, 0.1, 0.0, 0.0, 0.0, 5.0, -9.0, 0.5, 0.0, 0.0, 0.0, 0.0]
+	let speeds: [f32] = [1.0, -4.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+	let hits: [u32] = [9]
+	assert step(places, speeds, 0.1, 1.0, vec4(0.0), vec4(0.0, 0.5, 0.5, 1.0), hits)==1&&hits[0]==0&&speeds[1]==2.0&&speeds[0]==0.5
+	let order: [u32] = array(3, 0)
+	let to: [f32] = array(12, 0.0)
+	assert drawn(places, speeds, vectors.up(0.0), vectors.vec(0.0, 0.0, -1.0), order, to)==2&&order[0]==1&&abs(to[7]-0.9)<0.0001
+	assert drawn(places, speeds, vectors.up(0.0), vectors.up(0.0), order, to)==2&&order[0]==0
+}

@@ -17,15 +17,16 @@ The top-level folders of `engine/` are ordered too (`tools/layers/engine_tiers.j
 
 | Tier | Folders |
 |---|---|
-| foundation | core, pulse, data, strategy |
+| foundation | core, pulse, data, strategy, fledge |
 | formats | meta, pack, i18n, mods |
-| device | gfx, platform, services, compute, atlas, splash |
-| simulation-core | spatial, geometry, sim, physis, markup, neural, playtest |
+| device | gfx, platform, system, services, compute, atlas, splash |
+| simulation-core | spatial, sim, physis, markup, neural, playtest |
 | simulation | nav, physics, mechanics, bots, toolkit, actor, vehicles, gameplay, scene |
 | presentation | render, bake, fx, animation, character, audio, roads, buildings, world, cables, cloth, spine, ui, video, xr, destruction, fluid |
 | host | game, net, voice, view, livepatch, grpc, agent_bridge, collab |
 
-A folder includes only its own tier or a lower one. A new top-level engine folder must be added to a tier. The check began with
+A folder includes only its own tier or a lower one. The C++ side of a part in Fledge that needs a header of a higher tier lies in
+`engine/<folder>/fledge` of the folder that owns the header, not in `engine/fledge`. A new top-level engine folder must be added to a tier. The check began with
 72 inversions on 2026-12-12. All 72 are closed. Both the computed edge set and the debt list must stay empty.
 The checker rejects new edges even when run with `--update`.
 Changing a folder's tier requires a separate design agreement.

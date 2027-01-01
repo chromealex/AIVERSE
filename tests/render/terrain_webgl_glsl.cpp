@@ -1,21 +1,18 @@
 // GLSL of every terrain shader variant exactly as the GL / WebGL2 backend
-// compiles it (GfxGL.cpp compileStart: #version + precision line, host
-// prelude, colorShaderPrefix, then the variant #defines of
-// GameTerrainRender::pipeline / stageFrame and kTerrainVS / kTerrainFS),
-// plus the TerraWeave clipmap fragments that share the stochastic tiling
-// kernel.
+// compiles it (opengl/shaders.fdg: #version + precision line, host
+// prelude, colorShaderPrefix, then the texts of terrainProgram),
+// plus every variant of the ground of large worlds (land.fdg).
 //
 //   nemi_terrain_webgl_glsl            CPU check, no compiler needed: no
 //       GLSL ES 3.00 reserved word is used as an identifier and no "__"
 //       identifier exists (ANGLE / SwiftShader / WebGL2 reject the program;
-//       2026-12-05 "patch" in StochasticTileSampling.h failed every tier).
+//       2026-12-05 "patch" in the shared tiling text failed every tier).
 //   nemi_terrain_webgl_glsl --dump DIR writes <variant>.vert / .frag and
 //       manifest.txt (one "<variant> <stages>" line) for
 //       check_terrain_webgl_glsl.py, which compiles and links each pair with
 //       glslangValidator (ES 300 and desktop 330).
 #include "engine/gfx/ColorSpace.h"
-#include "engine/render/GeometryClipmapPbrShaders.h"
-#include "engine/render/GeometryClipmapVirtualShaders.h"
+#include "tests/render/LandVariants.h"
 #include "tests/render/TerrainGlslVariants.h"
 #include <cctype>
 #include <cstdio>
@@ -33,29 +30,25 @@ struct Variant {
 };
 
 std::string versionLine(bool es) {
-    // Same text as GfxGL.cpp compileStart.
+    // Same text as opengl/shaders.fdg.
     return es ? "#version 300 es\nprecision highp float;\nprecision highp int;\n" : "#version 330 core\n";
 }
 
 std::vector<Variant> variants() {
     std::vector<Variant> out;
     using nemi::gfx::colorShaderPrefix;
-    namespace rs = nemi::render::shaders;
     for (const TerrainGlslBody& b : terrainGlslBodies(TerrainGlslTarget::GLES3))
         out.push_back({"es300-" + b.name, versionLine(true) + colorShaderPrefix(false, b.linear) + b.vertex,
                        versionLine(true) + colorShaderPrefix(false, b.linear) + b.fragment});
     for (const TerrainGlslBody& b : terrainGlslBodies(TerrainGlslTarget::GL33))
         out.push_back({"gl330-" + b.name, versionLine(false) + colorShaderPrefix(false, b.linear) + b.vertex,
                        versionLine(false) + colorShaderPrefix(false, b.linear) + b.fragment});
-    for (int es = 0; es < 2; ++es)
-    for (int transition = 0; transition < 2; ++transition) {
-        const std::string head = versionLine(es) + colorShaderPrefix(false, false);
-        const std::string suffix = std::string(es ? "es300" : "gl330") + (transition ? "-transition" : "");
-        out.push_back({suffix + "-clipmap-pbr", "", head + rs::geometryClipmapPbrShaderSource(transition).fragment});
-        out.push_back({suffix + "-clipmap-virtual", "", head + rs::geometryClipmapVirtualShaderSource(transition).fragment});
-        out.push_back({suffix + "-clipmap-feedback", "",
-                       head + rs::geometryClipmapVirtualShaderSource(transition, true).fragment});
-    }
+    for (const bool es : {true, false})
+        for (const auto& [name, variant] : nemi::test::landVariants()) {
+            const std::string head = versionLine(es) + colorShaderPrefix(false, false);
+            const auto texts = nemi::render::landTexts(variant);
+            out.push_back({(es ? "es300-" : "gl330-") + name, head + texts.vertex, head + texts.fragment});
+        }
     return out;
 }
 

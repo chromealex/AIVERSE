@@ -7,7 +7,7 @@ add_subdirectory(${PROJECT_SOURCE_DIR}/third_party/box3d ${CMAKE_CURRENT_BINARY_
 if(NEMI_BUILD_MEDICAL_SDK AND NOT NEMI_ENABLE_PHYSICS AND NOT NEMI_BUILD_ANATOMY_FPS_DEMO)
     return()
 endif()
-add_library(nemi_physics STATIC World.cpp Scene.cpp Character.cpp)
+add_library(nemi_physics STATIC World.cpp Scene.cpp SceneFile.cpp SceneSweep.cpp Character.cpp)
 target_link_libraries(nemi_physics PUBLIC nemi_engine box3d::box3d)
 target_include_directories(nemi_physics PUBLIC ${PROJECT_SOURCE_DIR})
 if(NOT MSVC)

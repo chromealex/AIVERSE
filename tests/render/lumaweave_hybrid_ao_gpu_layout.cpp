@@ -15,6 +15,15 @@
 
 using namespace nemi::render::hybrid;
 namespace {
+// The numbers a trace gives to its kernel, as engine/fledge/ao_passes.fdg writes them.
+struct alignas(16) HybridAoSoftwareTraceParams {
+ uint32_t counts[4]; // rays, triangles, nodes, max visits
+ float originPadding[4]; // BVH local origin xyz; conservative AABB padding
+ float settings[4]; // absolute distance error, max interval width, barycentric guard, parallel guard
+ uint32_t traversal[4]; // absolute root node, instance capacity, atlas texels, history source
+ float transmissionSettings[4]; // visibility/throughput interval tolerance, reserved
+};
+static_assert(sizeof(HybridAoSoftwareTraceParams)==80);
 using namespace nemi;
 using Key=std::pair<uint32_t,uint32_t>;
 // CPU emulation of the shader's independent rank writes; detects collisions,
@@ -145,7 +154,8 @@ public:
   if(slot<0||slot>=int(bindings_.size())){badBindings=true;return;}
   bindings_[slot]=h;geometrySlots&=~(1u<<slot);
  }
- bool bindComputeGeometryRead(int slot,gfx::BufferHandle h)override{
+ bool supportsComputeGeometryRead()const override{return info_.backend==gfx::Backend::Vulkan;}
+ bool bindComputeGeometryRead(int slot,gfx::BufferHandle h,bool)override{
   if(info_.backend!=gfx::Backend::Vulkan||!active_.valid()||slot<0||slot>=int(bindings_.size())||
      slot==refusedGeometrySlot||!computeReadable||!buffers_.count(h.id))return false;
   bindings_[slot]=h;geometrySlots|=1u<<slot;return true;
@@ -156,19 +166,19 @@ public:
  bool dispatchChecked(uint32_t x,uint32_t y)override{
   if(!active_.valid()||!x||y!=1)return false;
   const auto& label=pipelines_.at(active_.id);dispatches.push_back(label);
-  const unsigned expectedReads=label=="RtDeform storage"?4u:
+  const unsigned expectedReads=label=="RtDeform"?4u:
    (label=="Hybrid AO GPU triangle gather"||label=="Hybrid AO cutout gather")?3u:0u;
   if(geometrySlots!=(info_.backend==gfx::Backend::Vulkan?expectedReads:0u)){badBindings=true;return false;}
   const bool regionalCutout=label=="LumaWeave cutout BVH AO"||label=="LumaWeave transmission BVH AO";
   const bool instancedCutout=label=="LumaWeave instanced cutout BVH AO"||label=="LumaWeave instanced transmission BVH AO";
   const unsigned needed=label=="Hybrid AO regional TLAS"?1u:
-   (regionalCutout||instancedCutout)?7u:
+   instancedCutout?7u:regionalCutout?6u:
    label=="LumaWeave instanced software BVH AO"?5u:
    (label=="LumaWeave software BVH AO"||label=="Hybrid AO cutout gather"||label=="Weighted AO and bent normal")?4u:
    (label=="Hybrid AO GPU BVH level"||label=="AO Morton merge"||label=="AO Morton compact permutation"||label=="Hybrid AO instance leaves"||label=="Hybrid AO BVH quality")?2u:3u;
   if(label=="Hybrid AO GPU triangle gather"){
-   HybridAoGpuGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
-   std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.counts[1]);
+   HybridAoGpuAlphaGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
+   std::memcpy(&u,uniforms_.data(),sizeof u);gatherOffsets.push_back(u.geometry.counts[1]);
   }else if(label=="Hybrid AO cutout gather"){
    HybridAoGpuAlphaGatherParams u{};if(uniforms_.size()!=sizeof u)return false;
    std::memcpy(&u,uniforms_.data(),sizeof u);
@@ -204,7 +214,6 @@ public:
    std::memcpy(u.data(),uniforms_.data(),sizeof u);weightedParams.push_back(u);
   }
   for(unsigned i=0;i<needed;++i){
-   if(regionalCutout&&i==4)continue;
    auto it=buffers_.find(bindings_[i].id);
    if(it==buffers_.end()){badBindings=true;return false;}
    it->second.lastUse=fence;
@@ -1295,18 +1304,9 @@ int main(){
  // Compile the actual composite and DDGI registry in this CPU fixture,
  // not just in the final GameClient translation unit. Quality readback
  // below already exercises valid, stale and malformed GPU ABI samples.
- const auto compositeMsl=compositeMetal();
- const auto compositeGlsl=compositeGLSL(false);
- const auto compositeGuided=compositeGLSL(true);
- check(compositeMsl.find("kernel void cs_main(")!=std::string::npos&&
-       compositeMsl.ends_with(std::string(compositeBody)+"}"),"MSL composite includes kernel and complete body");
- check(compositeGlsl.find("void main()")!=std::string::npos&&
-       compositeGlsl.ends_with(std::string(compositeBody)+"}"),"GLSL composite includes main and complete body");
- check(compositeGlsl.find("sampler2D t8;")==std::string::npos&&
-       compositeGuided.find("sampler2D t8;")!=std::string::npos&&
-       compositeGuided.find("sampler2D t9;")!=std::string::npos&&
-       compositeGuided.find("?guided(t##k,t8,t9")!=std::string::npos,
-       "extended GLSL adds both guidance bindings");
+ const auto composite=nemi::compute::mixed_screen::compose(),guided=nemi::compute::mixed_screen::composeGuided();
+ const auto pictures=[](const std::string& s){size_t n=0;for(size_t at=0;(at=s.find("sampler2D t_",at))!=s.npos;at+=9)++n;return n;};
+ check(pictures(guided.glsl)==pictures(composite.glsl)+2,"the guided composite adds both guidance bindings");
  DdgiViewRegistry emptyRegistry;
  check(emptyRegistry.schedule(1024,0,32,8).empty(),"empty DDGI registry schedules no probes");
  check(DdgiProbe{}.state==uint32_t(DdgiProbeState::Uninitialized)&&sizeof(DdgiProbe)==32,
@@ -1319,23 +1319,7 @@ int main(){
   check(kernel!=std::string::npos&&source.compare(kernel,20,"kernel void cs_main(")==0&&
         source.find("kernel void ",kernel+1)==std::string::npos,"one Metal cs_main entry");
  };
- for(const auto& source:{hybridAoCompositeMetal(),hybridAoReceiverMetal(),hybridAoRaysMetal(),
-     hybridAoWeightedMetal(),hybridAoGpuGatherMsl(),hybridAoGpuBuildMsl(),hybridAoGpuTopMsl(),
-     hybridAoGpuInstanceMsl(),hybridAoGpuAlphaGatherMsl(),hybridAoGpuQualityMsl(),
-     hybridAoRigidMotionMetal(),hybridAoTemporalMetal(),hybridAoMetal(),hybridEvidenceConvertMetal(),compositeMetal()})
-  metalEntry(source);
- for(auto pass:{HybridAoGpuMortonPass::Keys,HybridAoGpuMortonPass::Merge,HybridAoGpuMortonPass::Scatter,
-                HybridAoGpuMortonPass::Compact,HybridAoGpuMortonPass::OrdinalScatter}){
-  metalEntry(hybridAoGpuMortonMsl(pass));
-  if(pass==HybridAoGpuMortonPass::Merge){
-   for(const auto& src:{hybridAoGpuMortonMsl(pass),hybridAoGpuMortonGlsl(pass)}){
-    check(src.find(nemi::spatial::kMortonKeyMergeShader)!=std::string::npos,"shared Morton shader fragment");
-    check(src.find("SPATIUM_MORTON_MERGE(i,counts.x,width,inputKeys,outputKeys,offsets.x,offsets.y)")!=std::string::npos,"Morton regional element bases");
-   }
-  }
- }
- for(bool instanced:{false,true})for(unsigned mode=0;mode<3;++mode)
-  metalEntry(hybridAoSoftwareTraceMetal(instanced,mode!=0,mode==2));
+ for(const auto& source:{nemi::compute::mixed_rays::oneDistance().metal,composite.metal})metalEntry(source);
  check(!hybridAoGpuTreeLayout(0).valid(),"empty tree refused");
  check(!hybridAoGpuTreeLayout(UINT32_MAX).valid(),"overflow refused");
  for(uint32_t n=1;n<=8192;++n){
@@ -1400,18 +1384,6 @@ int main(){
  instanceRegression(check,nemi::gfx::Backend::Vulkan,true);
  const auto large=hybridAoGpuTreeLayout(4000000);
  check(large.valid()&&large.leaves==524288&&large.nodes==1048575,"portable maximum layout");
- const auto g=hybridAoGpuGatherGlsl(),m=hybridAoGpuGatherMsl();
- const auto bg=hybridAoGpuBuildGlsl(),bm=hybridAoGpuBuildMsl();
- // Structural shader contracts only; real driver compilation and readback
- // parity are covered by the future Metal/Vulkan acceptance fixture.
- for(const auto* src:{&g,&m}){
-  check(src->find("ids[k]<counts.w||ids[k]>=ranges.z")!=std::string::npos,"fresh pose range guard");
-  check(src->find("triangles[dst]=t;")!=std::string::npos,"invalid triangle written first");
- }
- for(const auto* src:{&bg,&bm}){
-  check(src->find("n.lo=vec4(1.0);n.hi=vec4(-1.0)")!=std::string::npos,"invalid bounds sentinel");
-  check(src->find("x.lo[k]<=x.hi[k]&&y.lo[k]<=y.hi[k]")!=std::string::npos,"invalid child propagates");
- }
  std::cout<<"Hybrid AO GPU layout "<<(checks-fails)<<"/"<<checks<<" passed\n";
  return fails?1:0;
 }

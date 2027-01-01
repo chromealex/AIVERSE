@@ -23,6 +23,7 @@
 #pragma once
 #include "PhysisStorm.h"
 #include "engine/core/Archive.h"
+#include "engine/fledge/Tornado.h"
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -34,12 +35,8 @@ namespace nemi::physis {
 enum class TornadoSurfaceKind : std::uint8_t { Auto = 0, Land = 1, Water = 2 };
 
 struct TornadoNature {
+    // The numbers come first, in the order of tornado.fdg.
     // ---- surface / water
-    TornadoSurfaceKind kind = TornadoSurfaceKind::Auto;
-    bool classified = false;          // type decided
-    bool waterspout = false;          // resolved type
-    bool overWater = false;           // last tick
-    bool dissipated = false;          // vigor ran out: the vortex is gone
     Real vigor = Real::fromInt(1);  // 0..1 surface factor on the wind
     Real waterThresholdMeters = Real::fromRatio(1, 5);
     Real waterDecayPerTick{};        // land tornado over water, vigor/tick
@@ -47,9 +44,7 @@ struct TornadoNature {
     Real spoutStrength = Real::fromRatio(11, 20); // waterspout wind scale
     Real spoutLandDecayPerTick{};    // waterspout over land, vigor/tick
     Real spray{};                    // 0..1 published (waterspout / over water)
-    std::uint32_t surfaceTicks = 0;   // ticks on the current surface
     // ---- fire
-    bool fire = true;
     Real heat{};                     // accumulated drawn fire, burning m^2
     Real fireness{};                 // 0..1 = heat / (heat + halfHeat)
     Real absorbed{};                 // fire drawn on the last tick, burning m^2
@@ -62,36 +57,28 @@ struct TornadoNature {
     Real emberPerTick{};             // embers thrown per tick at fireness 1
     Real emberAccumulator{};
     Real emberIgnite = Real::fromRatio(1, 2); // chance a landing ember ignites
-    std::uint32_t maxEmbers = 48;
-    std::uint32_t emberLifeTicks = 160;
     Real heatDamagePerTick{};        // at fireness 1 in the core
-    std::uint64_t rng = 0x46495245ull;
     // ---- soil
     Real scourPerTick{};             // metres removed per tick at intensity 1
     Real maxScourMeters = Real::fromRatio(3, 5);
     Real depositPerTick{};           // share of carried soil dropped per tick
     Real soilCapacity = Real::fromInt(40); // m^3
     Real soil{};                     // m^3 carried
+
+    std::uint64_t rng = 0x46495245ull;
+    std::uint32_t surfaceTicks = 0;   // ticks on the current surface
+    std::uint32_t maxEmbers = 48;
+    std::uint32_t emberLifeTicks = 160;
+    TornadoSurfaceKind kind = TornadoSurfaceKind::Auto;
+    bool classified = false;          // type decided
+    bool waterspout = false;          // resolved type
+    bool overWater = false;           // last tick
+    bool dissipated = false;          // vigor ran out: the vortex is gone
+    bool fire = true;
 };
 
 // Reasonable defaults for a tick rate (all authored values are per second).
-inline TornadoNature defaultTornadoNature(std::uint32_t ticksPerSecond = 20) {
-    const std::int64_t r = std::max<std::int64_t>(1, ticksPerSecond);
-    TornadoNature n;
-    n.waterDecayPerTick = Real::fromRatio(2, 25) / r;      // ~12 s over water
-    n.recoverPerTick = Real::fromRatio(1, 10) / r;
-    n.spoutLandDecayPerTick = Real::fromRatio(3, 5) / r;   // ~2 s over land
-    n.intakePerTick = Real::fromRatio(1, 2) / r;
-    n.heatDecayPerTick = Real::fromRatio(1, 5) / r;
-    n.quenchPerTick = Real::fromRatio(3, 2) / r;
-    n.ignitePerTick = Real::fromRatio(2, 5) / r;
-    n.emberPerTick = Real::fromInt(6) / r;
-    n.emberLifeTicks = std::uint32_t(8 * r);
-    n.heatDamagePerTick = Real::fromInt(4) / r;
-    n.scourPerTick = Real::fromRatio(1, 25) / r;           // 4 cm/s
-    n.depositPerTick = Real::fromRatio(1, 4) / r;
-    return n;
-}
+TornadoNature defaultTornadoNature(std::uint32_t ticksPerSecond = 20);
 
 inline void io(Archive& a, TornadoNature& v) {
     a(v.kind, v.classified, v.waterspout, v.overWater, v.dissipated, v.vigor,
@@ -106,9 +93,9 @@ inline void io(Archive& a, TornadoNature& v) {
 
 // Burning embers thrown by fire whirls (same point-mass model as debris).
 struct TornadoEmber {
+    Vec3 position{}, velocity{};
     std::uint32_t id = 0;
     Entity owner{};
-    Vec3 position{}, velocity{};
     std::uint32_t ageTicks = 0, lifeTicks = 160;
 };
 struct TornadoEmberField {
@@ -138,73 +125,19 @@ struct GroundScourField {
 inline void io(Archive& a, GroundScourCell& v) { a(v.x, v.z, v.delta); }
 inline void io(Archive& a, GroundScourField& v) { a(v.cellMeters, v.cells, v.revision); }
 
-namespace scour_detail {
-inline bool less(const GroundScourCell& c, std::int32_t x, std::int32_t z) {
-    return c.z != z ? c.z < z : c.x < x;
-}
-inline std::int64_t floorDivFixed(Real v, std::int32_t cell) {
-    const std::int64_t i = v.floorInt();
-    std::int64_t q = i / cell;
-    if ((i % cell) != 0 && i < 0) --q;
-    return q;
-}
-} // namespace scour_detail
-
 inline const GroundScourCell* findScour(const GroundScourField& f, std::int32_t x, std::int32_t z) {
-    const auto it = std::lower_bound(f.cells.begin(), f.cells.end(), 0,
-        [&](const GroundScourCell& c, int) { return scour_detail::less(c, x, z); });
-    return it != f.cells.end() && it->x == x && it->z == z ? &*it : nullptr;
+    const auto i = fledge::findGround({reinterpret_cast<const std::int32_t*>(f.cells.data()), f.cells.size() * 4}, x, z);
+    return i < 0 ? nullptr : &f.cells[std::size_t(i)];
 }
 
 // Ground change at a point in metres (0 where no tornado touched the ground).
 inline Real groundScourAt(const World& world, Real x, Real z) {
     const auto* f = world.resourceConst<GroundScourField>();
     if (!f || f->cellMeters <= 0) return Real{};
-    const auto gx = scour_detail::floorDivFixed(x, f->cellMeters);
-    const auto gz = scour_detail::floorDivFixed(z, f->cellMeters);
+    const auto gx = floorDiv(x.floorInt(), f->cellMeters);
+    const auto gz = floorDiv(z.floorInt(), f->cellMeters);
     const auto* c = findScour(*f, std::int32_t(gx), std::int32_t(gz));
     return c ? c->delta : Real{};
-}
-
-// Adds `change` to cells (any order, duplicates summed), clamping each cell to
-// [-limit, +limit]. Returns the volume actually applied (sum of applied deltas
-// times cell area). New cells beyond kMaxCells are dropped.
-struct ScourChange { std::int32_t x = 0, z = 0; Real change{}; };
-inline Real applyScour(GroundScourField& f, std::vector<ScourChange> changes, Real limit) {
-    if (changes.empty()) return Real{};
-    std::sort(changes.begin(), changes.end(), [](const ScourChange& a, const ScourChange& b) {
-        return a.z != b.z ? a.z < b.z : a.x < b.x;
-    });
-    const Real area = Real::fromInt(std::int64_t(f.cellMeters) * f.cellMeters);
-    Real applied{};
-    std::vector<GroundScourCell> fresh;
-    for (std::size_t i = 0; i < changes.size();) {
-        ScourChange c = changes[i++];
-        while (i < changes.size() && changes[i].x == c.x && changes[i].z == c.z) c.change += changes[i++].change;
-        if (c.change == Real{}) continue;
-        auto it = std::lower_bound(f.cells.begin(), f.cells.end(), 0,
-            [&](const GroundScourCell& g, int) { return scour_detail::less(g, c.x, c.z); });
-        Real before{};
-        GroundScourCell* cell = nullptr;
-        if (it != f.cells.end() && it->x == c.x && it->z == c.z) { cell = &*it; before = it->delta; }
-        const Real after = fxClamp(before + c.change, -limit, limit);
-        if (after == before) continue;
-        applied += (after - before) * area;
-        if (cell) cell->delta = after;
-        else if (f.cells.size() + fresh.size() < GroundScourField::kMaxCells)
-            fresh.push_back({c.x, c.z, after});
-        else applied -= (after - before) * area;
-    }
-    if (!fresh.empty()) {
-        const auto mid = f.cells.size();
-        f.cells.insert(f.cells.end(), fresh.begin(), fresh.end());   // fresh is sorted
-        std::inplace_merge(f.cells.begin(), f.cells.begin() + std::ptrdiff_t(mid), f.cells.end(),
-            [](const GroundScourCell& a, const GroundScourCell& b) {
-                return a.z != b.z ? a.z < b.z : a.x < b.x;
-            });
-    }
-    ++f.revision;
-    return applied;
 }
 
 } // namespace nemi::physis

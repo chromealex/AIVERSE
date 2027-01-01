@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <stdexcept>
@@ -47,69 +48,9 @@ struct TerrainPatch {
     uint8_t snowFineEdges=0;
 };
 
-inline TerrainPatch bakeEarthworksTerrainPatch(
-        const EarthworksLayer& earth,world::Cell cell,
-        int32_t cellSizeMetres,uint32_t resolution) {
-    if(cell.y!=0 || resolution<2 || resolution>129 ||
-       cellSizeMetres<16 || cellSizeMetres>4096)
-        throw std::invalid_argument("TerraWeave terrain tile extent");
-    const int64_t spanCm=int64_t(cellSizeMetres)*100;
-    const int64_t ox=int64_t(cell.x)*spanCm;
-    const int64_t oz=int64_t(cell.z)*spanCm;
-    // SpatialWorld's Fixed triangle cast supports at most +/-1e6m,
-    // narrower than the procedural Earth's +/-1e7m region.
-    constexpr int64_t kCollisionLimitCm=100000000;
-    if(ox< -kCollisionLimitCm || oz< -kCollisionLimitCm ||
-       ox>kCollisionLimitCm-spanCm || oz>kCollisionLimitCm-spanCm)
-        throw std::out_of_range("TerraWeave tile outside collision world");
-    TerrainPatch out;
-    out.cell=cell;
-    out.resolution=resolution;
-    out.cellSizeMetres=cellSizeMetres;
-    out.sourceRevision=earth.revision();
-    const size_t count=size_t(resolution)*resolution;
-    out.heightsCm.reserve(count);
-    const int64_t denominator=int64_t(resolution)-1;
-    for(uint32_t z=0;z<resolution;++z)
-        for(uint32_t x=0;x<resolution;++x) {
-            // Fixed x/z are exactly those used by WorldAssets.cpp.
-            const Real xFixed=Real::fromRatio(
-                int64_t(x)*cellSizeMetres,denominator);
-            const Real zFixed=Real::fromRatio(
-                int64_t(z)*cellSizeMetres,denominator);
-            const auto quantizeCm=[](Real v)->int64_t {
-                const int64_t numerator=q16(v)*100;
-                return numerator>=0 ?
-                    (numerator+kQ16One/2)/kQ16One :
-                    (numerator-kQ16One/2)/kQ16One;
-            };
-            const int64_t sx=ox+quantizeCm(xFixed);
-            const int64_t sz=oz+quantizeCm(zFixed);
-            const int32_t h=earth.sampleHeightCm(sx,sz);
-            // readChunkCollision restricts terrain heights to +/-10000m.
-            if(h< -1000000 || h>1000000)
-                throw std::out_of_range("TerraWeave collision terrain height");
-            out.heightsCm.push_back(h);
-        }
-    out.collision.reserve(size_t(resolution-1u)*(resolution-1u)*2u);
-    const Vec3 origin{Real::fromInt(int64_t(cell.x)*cellSizeMetres),
-                      {},Real::fromInt(int64_t(cell.z)*cellSizeMetres)};
-    const auto point=[&](uint32_t x,uint32_t z)->Vec3 {
-        const size_t idx=size_t(z)*resolution+x;
-        return origin+Vec3{
-            Real::fromRatio(int64_t(x)*cellSizeMetres,denominator),
-            Real::fromRatio(out.heightsCm[idx],100),
-            Real::fromRatio(int64_t(z)*cellSizeMetres,denominator)};
-    };
-    for(uint32_t z=0;z+1u<resolution;++z)
-        for(uint32_t x=0;x+1u<resolution;++x){
-            const Vec3 a=point(x,z),b=point(x+1u,z),
-                       c=point(x+1u,z+1u),d=point(x,z+1u);
-            out.collision.push_back({a,c,b});
-            out.collision.push_back({a,d,c});
-        }
-    return out;
-}
+// Heights and triangles in Fledge: engine/fledge/terrain_patch.fdg, TerrainPatch.cpp.
+TerrainPatch bakeEarthworksTerrainPatch(const EarthworksLayer& earth,world::Cell cell,
+                                        int32_t cellSizeMetres,uint32_t resolution);
 
 inline bool validTerrainPatchTopology(const TerrainPatch& patch) {
     if(patch.resolution<2||patch.resolution>129)return false;
@@ -134,59 +75,9 @@ inline bool validTerrainPatchTopology(const TerrainPatch& patch) {
 // The substrate is never edited. Exactly the same heights and diagonal
 // become the render model and the native collision triangles. A clipped
 // patch has a different topology owner and cannot enter this path.
-template<class Offset>
-inline TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch,uint64_t epoch,
-                                               Offset&& offsetCm,bool snowAppearance=false,
-                                               uint32_t snowBase=0,uint8_t snowEdges=0){
-    if(!epoch||patch.surfaceEpoch||patch.clippedSurface||patch.presentationOnly||
-       !validTerrainPatchTopology(patch)||
-       patch.heightsCm.size()!=size_t(patch.resolution)*patch.resolution||
-       patch.cell.y!=0||patch.cellSizeMetres<16||patch.cellSizeMetres>4096)
-        throw std::invalid_argument("TerraWeave height overlay needs a full substrate patch");
-    if((snowBase&&(!snowAppearance||!validSnowNestedGrid(snowBase,patch.resolution,snowEdges)))||
-       (!snowBase&&snowEdges))
-        throw std::invalid_argument("TerraWeave invalid nested snow topology");
-    const int64_t span=int64_t(patch.cellSizeMetres)*100;
-    const int64_t ox=int64_t(patch.cell.x)*span,oz=int64_t(patch.cell.z)*span;
-    if(ox< -100000000||oz< -100000000||ox>100000000-span||oz>100000000-span)
-        throw std::out_of_range("TerraWeave height overlay collision extent");
-    const auto n=patch.resolution;
-    const auto denom=int64_t(n)-1;
-    const auto local=[&](uint32_t i){return Real::fromRatio(int64_t(i)*patch.cellSizeMetres,denom);};
-    const auto cm=[](Real v){return (q16(v)*100+kQ16One/2)/kQ16One;};
-    if(snowAppearance)patch.snowDepthCm.resize(size_t(n)*n);
-    for(uint32_t z=0;z<n;++z)for(uint32_t x=0;x<n;++x){
-        const size_t i=size_t(z)*n+x;
-        const int64_t offset=offsetCm(ox+cm(local(x)),oz+cm(local(z)));
-        if(snowAppearance){
-            if(offset<0||offset>20000)throw std::out_of_range("TerraWeave snow appearance depth");
-            patch.snowDepthCm[i]=uint16_t(offset);
-        }
-        const int64_t h=int64_t(patch.heightsCm[i])+offset;
-        if(h< -1000000||h>1000000)throw std::out_of_range("TerraWeave derived terrain height");
-        patch.heightsCm[i]=int32_t(h);
-    }
-    const Vec3 origin{Real::fromInt(int64_t(patch.cell.x)*patch.cellSizeMetres),{},
-                      Real::fromInt(int64_t(patch.cell.z)*patch.cellSizeMetres)};
-    const auto p=[&](uint32_t x,uint32_t z){return origin+Vec3{
-        local(x),Real::fromRatio(patch.heightsCm[size_t(z)*n+x],100),local(z)};};
-    if(snowBase){
-        patch.collision.clear();
-        patch.collision.reserve(snowNestedTriangleCount(snowBase,n,snowEdges));
-        const auto point=[&](uint32_t i){return p(i%n,i/n);};
-        if(!visitSnowNestedTriangles(snowBase,n,snowEdges,[&](SnowGridTriangle t){
-            patch.collision.push_back({point(t.a),point(t.b),point(t.c)});
-        }))throw std::logic_error("TerraWeave nested snow topology construction failed");
-        patch.snowBaseResolution=snowBase;patch.snowFineEdges=snowEdges;
-    }else{
-        size_t i=0;
-        for(uint32_t z=0;z+1<n;++z)for(uint32_t x=0;x+1<n;++x){
-            const auto a=p(x,z),b=p(x+1,z),c=p(x+1,z+1),d=p(x,z+1);
-            patch.collision[i++]={a,c,b};patch.collision[i++]={a,d,c};
-        }
-    }
-    patch.surfaceEpoch=epoch;return patch;
-}
+TerrainPatch composeTerrainHeightOverlay(TerrainPatch patch,uint64_t epoch,
+                                         const std::function<int32_t(int64_t,int64_t)>& offsetCm,bool snowAppearance=false,
+                                         uint32_t snowBase=0,uint8_t snowEdges=0);
 
 struct TerrainCollisionRange {
     world::Cell cell{};

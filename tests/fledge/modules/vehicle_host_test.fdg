@@ -1,0 +1,193 @@
+// Reference output from tests/fledge/compare/old_sums/vehicle_host.cpp.
+use game/archive
+use game/digest
+use game/driving
+use game/game
+use game/num
+use game/outside
+use game/persistence
+use game/pools
+use game/vec
+use game/vehicle_controllers as vc
+use game/vehicle_drive
+use game/vehicle_host as host
+use game/vehicle_seats
+use game/vehicle_step
+use game/vehicle_systems
+use game/vehicles as v
+
+fn _type() -> v.VehicleType = v.VehicleType {
+	type_:0,length:num.one(),width:num.ratio(1,2),def:vc.usual_vehicle(),
+	seats:vehicle_seats.VehicleSeatsDef {seats:[],max_enter_speed:num.of(2),max_exit_speed:num.of(3)}
+}
+
+fn _log(calls:[long],id:long,answer:bool)->bool {
+	push(calls,id)
+	return answer
+}
+
+fn _throttle(calls:[long],e:pools.Entity,input:vc.VehicleInput)->bool {
+	input.throttle=num.one()
+	return _log(calls,30+e.index,true)
+}
+
+fn _sweep(e,a,c,sleeping:pools.Entity,hit:fn(v.VehicleSweep)) {
+	if e==a {
+		hit(v.VehicleSweep {hit:true,impact:num.of(7),hits:[
+			v.VehicleHit {kind:v.CRASH,victim:c,speed:num.of(6)},
+			v.VehicleHit {kind:v.RUN_OVER,victim:sleeping,speed:num.of(6)}]})
+	}
+}
+
+fn _damage(g:game.Game,calls:[long],c,e:pools.Entity,amount:num.Num,by:pools.Entity,owner:int) {
+	push(calls,40+e.index)
+	push(calls,owner)
+	push(calls,num.cut(amount))
+	if e==c {
+		pools.drop(g.vehicle_drive,c)
+		pools.get(g.vehicle_drive,by).player=9
+	}
+}
+
+fn _placed(calls:[long],e:pools.Entity,d:v.VehicleDrive) {
+	push(calls,60+e.index)
+	d.deck=2
+}
+
+test "vehicle host preserves order and attribution after the first damage removes a car" {
+	let g=game.new_game()
+	let a=game.create(g)
+	let b=game.create(g)
+	let c=game.create(g)
+	let sleeping=game.create(g)
+	let driver=game.create(g)
+	let config=driving.new_driving_data()
+	let rules=config.rules
+	push(rules.vehicles,_type())
+	for e in [sleeping,c,b,a] { v.add_vehicle(g,e,rules.vehicles[0],vec.new_v3(),num.zero()) }
+	let d=pools.get(g.vehicle_drive,a)
+	pools.get(g.vehicle_drive,sleeping).controller.initialized=true
+	let pilot=vc.new_vehicle_input()
+	pilot.throttle=num.one()
+	assert v.set_autopilot(g,a,pilot)&&v.set_locked(g,a,true)
+	pilot.throttle=num.of(2)
+	assert !v.set_autopilot(g,a,pilot)&&d.pilot.throttle==num.one()&&v.is_locked(g,a)
+	v.seat_driver(g,a,d,driver,4,91)
+	let frames=pools.pool(()=>v.new_vehicle_frame())
+	let stale=pools.Entity {index:0,gen:1}
+	pools.place(frames,stale,v.new_vehicle_frame()).input.steer=num.one()
+	pools.place(frames,b,v.new_vehicle_frame()).input.brake=num.one()
+	let calls:[long]=[]
+	let on=vehicle_systems.binding(g,driving.Tick {config})
+	on.active=(e,x)=>_log(calls,10+e.index,true)
+	on.bot_pedals=(e,x,input)=>_log(calls,20+e.index,false)
+	on.driver_pedals=(e,x,input)=>_throttle(calls,e,input)
+	on.ground=(e,x)=>vc.new_vehicle_contacts()
+	on.sweep=(e,x,step,hit)=>_sweep(e,a,c,sleeping,hit)
+	on.damage=(e,amount,by,owner)=>_damage(g,calls,c,e,amount,by,owner)
+	on.stepped=(e,x,step)=>push(calls,50+e.index)
+	on.placed=(e,x)=>_placed(calls,e,x)
+	host.step_vehicles(g,on,rules,7,num.ratio(1,20),frames,none)
+	let expected:[long]=[10,30,42,4,4,43,4,30,40,0,8,50,60,11,51,61,13,23]
+	assert len(calls)==len(expected)
+	for i in 0..len(expected) { assert calls[i]==expected[i] }
+	let o=pools.get(g.vehicle_occupant,driver)
+	assert o.deck==2&&o.speed==v.speed_of(g,a)&&v.vehicle_of(g,driver)==a
+	assert !pools.has(frames,stale)&&pools.get(frames,a).input.throttle==num.one()
+	assert pools.get(frames,b).input.brake==num.one()&&!pools.has(frames,sleeping)
+	let out=archive.writer()
+	for e in v.vehicle_entities(g) {
+		let drive=pools.get(g.vehicle_drive,e)
+		assert outside.vehicles_valid(drive)
+		persistence.io_drive(out,drive)
+	}
+	persistence.io_occupant(out,o)
+	assert out.ok&&len(out.data)==832
+	let h=digest.new_hasher()
+	let fixed= !num.FLOAT
+	outside.vehicles_hash_vehicles(g,h,false)
+	assert h.at==(fixed ? -5246562782582532744 : 3221220470363607243)
+	outside.vehicles_hash_vehicles(g,h,true)
+	assert h.at==(fixed ? 4239230506567170129 : -7759169461955334071)
+	for b_ in out.data { digest.narrow(h,long(b_)) }
+	assert h.at==(fixed ? 3311458247254735877 : 5408833141368096106)
+	let q=pools.get(g.vehicle_drive,b)
+	q.seats.occupants[7]=21
+	q.seats.occupants[1]=22
+	q.seats.team=2
+	q.seats.last_request=67
+	q.seats.last_tick=4
+	q.seats.initialized=true
+	q.seats.locked=true
+	q.pilot.pitch=num.one()
+	assert outside.vehicles_valid(q)
+	let occupied=archive.writer()
+	persistence.io_drive(occupied,q)
+	assert occupied.ok&&len(occupied.data)==290
+	let restored=v.new_vehicle_drive()
+	let read=archive.reader(occupied.data)
+	persistence.io_drive(read,restored)
+	assert read.ok&&archive.left(read)==0&&restored.seats.occupants[7]==21&&restored.seats.occupants[1]==22
+	let again=archive.writer()
+	persistence.io_drive(again,restored)
+	assert str(again.data)==str(occupied.data)
+	outside.vehicles_hash_vehicles(g,h,true)
+	for x in occupied.data { digest.narrow(h,long(x)) }
+	assert h.at==(fixed ? 9108649636486965910 : -8547416874868554021)
+	restored.seats.occupants[1]=21
+	assert !outside.vehicles_valid(restored)
+	q.deck= -2
+	assert !outside.vehicles_valid(q)
+	v.unseat_driver(g,d,driver,97)
+	assert d.door_until==97&&v.vehicle_of(g,driver)==pools.nobody()
+	assert host.own_pedals(g,on,a,d).throttle==num.one()
+	assert v.clear_autopilot(g,a)&&host.own_pedals(g,on,a,d).handbrake
+	assert !v.clear_autopilot(g,c)&&!v.set_locked(g,c,true)
+}
+
+test "vehicle occupant query and seat replacement materialize a borrowed row before access" {
+	let g=game.new_game()
+	let car=game.create(g)
+	let driver=game.create(g)
+	let d=v.add_vehicle(g,car,_type(),vec.new_v3(),num.zero())
+	let p=g.vehicle_occupant
+	pools.put(p,driver,v.new_vehicle_occupant())
+	pop(p.data)
+	p.whole=false
+	p.native=false
+	assert v.vehicle_of(g,driver)==pools.nobody()&&p.here[0]==1
+	p.here[0]=0
+	v.seat_driver(g,car,d,driver,4,91)
+	assert p.here[0]==1&&v.vehicle_of(g,driver)==car
+	p.here[0]=0
+	d.deck=3
+	vehicle_step.pose(g,0,car,d)
+	assert p.here[0]==1&&p.data[0].deck==3
+}
+
+
+// Native sin on ±7/16 turns differs on the two Mac architectures.
+// See the C++ fixture's NEMI_STICK_ONLY entry.
+if target.os=="macos"&&target.arch=="arm64" {
+	const _STICK:long=5175599024955851897
+} else {
+	const _STICK:long= -5937161619026951915
+}
+
+test "vehicle stick controls match both native mappings" {
+	let rules=v.new_drive_rules()
+	let state=vc.new_vehicle_state()
+	let h=digest.new_hasher()
+	for mode in [v.DriveControls.Tank,v.DriveControls.Stick] {
+		rules.controls=mode
+		for i in 0..17 {
+			let stick=vehicle_drive.DriveScreenStick {angle:num.ratio(i-8,16),magnitude:num.ratio(3,4),handbrake:true}
+			let input=v.stick_pedals(rules,stick,state)
+			digest.number(h,input.throttle)
+			digest.number(h,input.brake)
+			digest.number(h,input.steer)
+			assert input.handbrake
+		}
+	}
+	assert h.at==(num.FLOAT ? _STICK : -9200620903914715668)
+}

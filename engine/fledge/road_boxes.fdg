@@ -1,0 +1,522 @@
+// Where the roads of a map meet: the surface of a junction, the corners of its sidewalks, the seams to roads without asphalt,
+// wheel tracks, wear and puddles, and the wedge at a bend between two roads. The lists and measures are those of road_mesh.fdg.
+
+use math
+use real
+use road_marks
+use road_mesh
+use vectors
+use road_net
+use road_wear
+
+struct _Box {
+	m: road_mesh.Mesh
+	j: road_net.Junction[f32]
+	on_ground: bool
+	mat: int
+	tile: f32 // of its surface
+}
+
+fn _high(b: _Box, x, z, high: f32) -> f32 {
+	let m = b.m
+	return (b.on_ground ? road_mesh.ground(m, x, z) : b.j.y*m.metre)+road_mesh.LIFT+high*m.metre
+}
+
+fn _on(b: _Box, x, z, high: f32) -> vectors.Vec = vectors.vec(x, _high(b, x, z, high), z)
+
+fn _over(b: _Box, p: real.Flat[f32], high: f32) -> vectors.Vec = _on(b, p.x, p.y, high)
+
+fn _is_dirt(mat: int) -> bool = mat==road_mesh.DIRT||mat==road_mesh.GRAVEL
+
+fn _kind(b: _Box, arm: int) -> road_mesh.Kind {
+	return b.m.kinds[b.m.roads[b.j.arms[arm]].kind]
+}
+
+// The side of an arm at its right (1) or left (-1) as seen from the junction.
+fn _side(b: _Box, arm, dir: int) -> road_mesh.Side {
+	let away = b.j.ends[arm]==0 ? 1 : -1
+	return road_mesh.side(_kind(b, arm), dir*away*b.m.roads[b.j.arms[arm]].dir)
+}
+
+fn junction(m: road_mesh.Mesh, j: road_net.Junction[f32]) {
+	let o = j.outline
+	if len(o)<3 { return }
+	let on_ground = !m.has_ground||abs(j.y-road_mesh.ground(m, j.centre.x, j.centre.y)*m.cell)<0.1
+	// the surface of the widest road
+	var mat = road_mesh.ASPHALT
+	var widest: f32 = -1.0
+	for a in j.arms {
+		let k = m.kinds[m.roads[a].kind]
+		if k.driven&&road_mesh.wide(k)>widest {
+			widest = road_mesh.wide(k)
+			mat = k.surface
+		}
+	}
+	let tile: f32 = mat==road_mesh.ASPHALT ? m.tile*0.25 : m.tile
+	let b = _Box { m: m, j: j, on_ground: on_ground, mat: mat, tile: tile }
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	for p in o {
+		x += p.x
+		z += p.y
+	}
+	let mid = _on(b, x/f32(len(o)), z/f32(len(o)), 0.0)
+	for i in 0..len(o) {
+		let p = _over(b, o[i], 0.0)
+		let q = _over(b, o[(i+1)%len(o)], 0.0)
+		road_mesh.triangle(m, mat, mid, p, q, road_mesh.laid(m, mid, tile), road_mesh.laid(m, p, tile), road_mesh.laid(m, q, tile), vectors.up(1.0))
+		road_mesh.wet(m, mid, p, q, q, _is_dirt(mat))
+	}
+	_puddles(b, mid)
+	if mat<=road_mesh.CONCRETE { _wear(b, mid) }
+	for c in j.corners { _corner(b, c) }
+	for i in 0..len(j.arms) { _seam(b, i) }
+	_tracks(b)
+}
+
+// Corners.
+
+fn _corner(b: _Box, c: road_net.Corner[f32]) {
+	let m = b.m
+	let first = _side(b, c.arm, 1)
+	let next = _side(b, c.next, -1)
+	if road_mesh.soft(first)&&road_mesh.soft(next) {
+		_corner_verge(b, c.strip, road_mesh.verge_mat(_kind(b, c.arm), first))
+		return
+	}
+	let high = max(first.high, next.high)
+	let top: f32 = high>0.0 ? road_mesh.curb_top(m) : 0.0
+	let s = c.strip
+	let up = vectors.up(1.0)
+	var along: f32 = 0.0
+	var i = 0
+	while i+3<len(s) {
+		let out0 = vectors.unit(vectors.vec(s[i+1].x-s[i].x, 0.0, s[i+1].y-s[i].y))
+		let out1 = vectors.unit(vectors.vec(s[i+3].x-s[i+2].x, 0.0, s[i+3].y-s[i+2].y))
+		let a = _over(b, s[i], high)
+		let d = _over(b, s[i+2], high)
+		let a1 = a+out0*top // the paving starts behind the stone
+		let d1 = d+out1*top
+		road_mesh.laid_quad(m, road_mesh.PAVING, a1, _over(b, s[i+1], high), _over(b, s[i+3], high), d1)
+		let long = road_mesh.flat_length(d.x-a.x, d.z-a.z)
+		if high>0.0 {
+			road_mesh.laid_quad(m, road_mesh.CURB, a, a1, d1, d)
+			let v = high*m.metre
+			let t0 = road_mesh.curb_uv(m, along, 0.0)
+			let t1 = road_mesh.curb_uv(m, along, v)
+			let t2 = road_mesh.curb_uv(m, along+long, v)
+			let t3 = road_mesh.curb_uv(m, along+long, 0.0)
+			road_mesh.quad(m, road_mesh.CURB, _over(b, s[i], 0.0), a, d, _over(b, s[i+2], 0.0), t0, t1, t2, t3, out0*(-1.0))
+		}
+		along += long
+		i += 2
+	}
+}
+
+// A verge that goes round a corner.
+fn _corner_verge(b: _Box, s: [real.Flat[f32]], mat: int) {
+	let m = b.m
+	let slot = mat==road_mesh.GRASS ? 1 : mat==road_mesh.DIRT ? 2 : 0
+	let long = road_mesh.VERGE_LONG*m.metre
+	let white: long = 0xffffffff
+	var along: f32 = 0.0
+	var i = 0
+	while i+3<len(s) {
+		let start = math.floor(along/long)
+		let near = along/long-start
+		along += road_mesh.flat_length(s[i+2].x-s[i].x, s[i+2].y-s[i].y)
+		let bl = _verge_edge(b, s[i+2], s[i+3], false)
+		let br = _verge_edge(b, s[i+2], s[i+3], true)
+		let ar = _verge_edge(b, s[i], s[i+1], true)
+		let al = _verge_edge(b, s[i], s[i+1], false)
+		road_mesh.slot_ribbon(m, slot, bl, br, ar, al, 0.003, along/long-start, near, white, white)
+		i += 2
+	}
+}
+
+fn _verge_edge(b: _Box, inner, outer: real.Flat[f32], far: bool) -> vectors.Vec {
+	let metre = b.m.metre
+	let x = outer.x-inner.x
+	let z = outer.y-inner.y
+	let long = road_mesh.flat_length(x, z)
+	let off = far ? max(long*0.6, 0.3*metre)+0.9*metre : -0.12*metre
+	let k = long>0.00001 ? off/long : 0.0
+	return _on(b, inner.x+x*k, inner.y+z*k, 0.0)
+}
+
+// Wear and puddles.
+
+fn _wear(b: _Box, mid: vectors.Vec) {
+	let m = b.m
+	let metre = m.metre
+	var wear: f32 = 0.0
+	for i in 0..len(b.j.arms) { wear = max(wear, _kind(b, i).wear) }
+	if wear<=0.0 { return }
+	let id = road_mesh.seed(b.j.node, -1640531535, 17)
+	var room: f32 = 1e9
+	for p in b.j.outline { room = min(room, road_mesh.flat_length(p.x-mid.x, p.y-mid.z)) }
+	room = room*0.8
+	for w in 0..int(road_mesh.chance(id, 1)*2.5*min(wear, 2.0)) {
+		let from = road_wear.TURN*road_mesh.chance(id, 10+w)
+		let far = room*road_mesh.chance(id, 20+w)
+		var x = mid.x+math.cos(from)*far
+		var z = mid.z+math.sin(from)*far
+		var angle = road_wear.TURN*road_mesh.chance(id, 30+w)
+		let points = [_on(b, x, z, 0.0)]
+		for i in 0..5 {
+			angle += (road_mesh.chance(id*3+u64(w), i)-0.5)*1.6
+			let long = (0.3+0.4*road_mesh.chance(id*5+u64(w), i))*metre
+			x += math.cos(angle)*long
+			z += math.sin(angle)*long
+			if road_mesh.flat_length(x-mid.x, z-mid.z)>room { break }
+			push(points, _on(b, x, z, 0.0))
+		}
+		road_wear.crack(m, points, 0.06*metre, 0.8*road_mesh.chance(id, 40+w))
+	}
+	if road_mesh.chance(id, 50)>=0.3*wear { return }
+	// a patch, square to the first road
+	let r = m.roads[b.j.arms[0]]
+	let p = road_mesh.sample(m, r, b.j.ends[0]==0 ? 0.0 : r.long)
+	let c = mid+p.t*((road_mesh.chance(id, 60)-0.5)*room)+p.n*((road_mesh.chance(id, 70)-0.5)*room)
+	let along = p.t*((0.6+road_mesh.chance(id, 80))*metre)
+	let aside = p.n*((0.5+0.6*road_mesh.chance(id, 90))*metre)
+	let corners = [c+along-aside, c+along+aside, c-along+aside, c-along-aside]
+	let q = map(corners, v => _on(b, v.x, v.z, 0.0))
+	road_wear.patch(m, q[0], q[1], q[2], q[3], 0.9)
+}
+
+fn _puddles(b: _Box, mid: vectors.Vec) {
+	let m = b.m
+	let metre = m.metre
+	let id = road_mesh.seed(b.j.node, 104729, 7)
+	if _is_dirt(b.mat) { // one or two broad ones near the middle
+		for k in 0..1+int(road_mesh.chance(id, 1)*2.0) {
+			let a = road_wear.TURN*road_mesh.chance(id, 10+k)
+			let far = (0.5+1.5*road_mesh.chance(id, 20+k))*metre
+			let c = _on(b, mid.x+math.cos(a)*far, mid.z+math.sin(a)*far, 0.0)
+			let long = (2.5+2.0*road_mesh.chance(id, 30+k))*metre
+			let wide = (1.4+0.8*road_mesh.chance(id, 40+k))*metre
+			road_wear.puddle(m, c, math.cos(a+1.2), math.sin(a+1.2), long, wide, 0.6*road_mesh.chance(id, 50+k), true)
+		}
+		return
+	}
+	for i in 0..len(b.j.corners) { // in the gutter where a curb turns
+		let s = b.j.corners[i].strip
+		if len(s)<6||road_mesh.chance(id, 100+i)<0.35 { continue }
+		let q = len(s)/4*2
+		let x = s[q+2].x-s[q-2].x
+		let z = s[q+2].y-s[q-2].y
+		let long = road_mesh.flat_length(x, z)
+		let inner_x = s[q].x-mid.x
+		let inner_z = s[q].y-mid.z
+		let far = road_mesh.flat_length(inner_x, inner_z)
+		if long<0.0001||far<0.0001 { continue }
+		let wide = (1.6+road_mesh.chance(id, 200+i))*metre
+		let back = (wide*0.5+0.15*metre)/far
+		let c = _on(b, s[q].x-inner_x*back, s[q].y-inner_z*back, 0.0)
+		road_wear.puddle(m, c, x/long, z/long, (3.5+3.0*road_mesh.chance(id, 300+i))*metre, wide, 0.65*road_mesh.chance(id, 400+i), false)
+	}
+}
+
+// Seams.
+
+// How far the ruts of a road without asphalt go out of the junction, in metres.
+const _SEAM: f32 = 1.2
+
+// Between the junction and a road of dirt or gravel no line is seen: asphalt runs on over the dirt and breaks up there, dirt
+// blends into dirt.
+fn _seam(b: _Box, arm: int) {
+	let m = b.m
+	let metre = m.metre
+	let r = m.roads[b.j.arms[arm]]
+	let k = m.kinds[r.kind]
+	if !road_mesh.unpaved(k)||!k.driven { return }
+	let paved = !_is_dirt(b.mat)
+	let left = -road_mesh.reach(k, -1)-0.1*metre
+	let right = road_mesh.reach(k, 1)+0.1*metre
+	let wide = right-left
+	let first = b.j.ends[arm]==0
+	let start = first ? r.trims[0] : r.long-r.trims[1]
+	let away: f32 = first ? 1.0 : -1.0
+	let inside: f32 = paved ? 0.0 : 2.5*metre
+	let outside = paved ? 4.0*metre : _SEAM*metre
+	let tint: long = k.surface==road_mesh.GRAVEL ? 0xd8d8d8 : 0xe6e6e6
+	for i in 0..12 {
+		let da = (inside+outside)*f32(i)/12.0-inside
+		let db = (inside+outside)*f32(i+1)/12.0-inside
+		let pa = road_mesh.sample(m, r, math.clamp(start+away*da, 0.0, r.long))
+		let pb = road_mesh.sample(m, r, math.clamp(start+away*db, 0.0, r.long))
+		var q = [road_mesh.at(m, pb, left, 0.0), road_mesh.at(m, pb, right, 0.0), road_mesh.at(m, pa, right, 0.0), road_mesh.at(m, pa, left, 0.0)]
+		for c in 0..4 {
+			if (c<2 ? db : da)<0.0 { q[c] = _on(b, q[c].x, q[c].z, 0.0) }
+		}
+		if paved {
+			let e = map(q, v => vectors.vec(v.x, v.y+0.004, v.z))
+			let ta = road_mesh.laid(m, e[3], b.tile)
+			let tb = road_mesh.laid(m, e[2], b.tile)
+			let tc = road_mesh.laid(m, e[1], b.tile)
+			let td = road_mesh.laid(m, e[0], b.tile)
+			road_mesh.quad(m, b.mat, e[3], e[2], e[1], e[0], ta, tb, tc, td, vectors.up(1.0))
+			let far = 0.02+0.978*_breaks(db/outside)
+			let near = 0.02+0.978*_breaks(da/outside)
+			let white: long = 0xffffffff
+			road_mesh.slot_ribbon(m, road_mesh.SLOT_WEAR, q[0], q[1], q[2], q[3], 0.011, far, near, white, white)
+		} else {
+			let far = 0.01+(db+inside)/wide*0.98
+			let near = 0.01+(da+inside)/wide*0.98
+			let color_b = road_mesh.faded(tint, _seam_alpha(db, inside, outside))
+			let color_a = road_mesh.faded(tint, _seam_alpha(da, inside, outside))
+			road_mesh.slot_ribbon(m, road_mesh.SLOT_DIRT, q[0], q[1], q[2], q[3], 0.011, far, near, color_b, color_a)
+		}
+	}
+	if !paved { return }
+	// the end of the asphalt lies under some of the road's own surface
+	let from = outside-metre
+	let to = outside+1.5*metre
+	for i in 0..8 {
+		let da = from+(to-from)*f32(i)/8.0
+		let db = from+(to-from)*f32(i+1)/8.0
+		let pa = road_mesh.sample(m, r, math.clamp(start+away*da, 0.0, r.long))
+		let pb = road_mesh.sample(m, r, math.clamp(start+away*db, 0.0, r.long))
+		let color_b = road_mesh.faded(tint, _hill(db, from, outside, to))
+		let color_a = road_mesh.faded(tint, _hill(da, from, outside, to))
+		let bl = road_mesh.at(m, pb, left, 0.0)
+		let br = road_mesh.at(m, pb, right, 0.0)
+		let ar = road_mesh.at(m, pa, right, 0.0)
+		let al = road_mesh.at(m, pa, left, 0.0)
+		let far = 0.01+(db-from)/wide*0.98
+		let near = 0.01+(da-from)/wide*0.98
+		road_mesh.slot_ribbon(m, road_mesh.SLOT_DIRT, bl, br, ar, al, 0.012, far, near, color_b, color_a)
+	}
+}
+
+fn _breaks(x: f32) -> f32 {
+	let u = road_mesh.within(x)
+	return 0.6*road_mesh.ease(u)+0.4*u
+}
+
+fn _seam_alpha(d, inside, outside: f32) -> f32 {
+	return road_mesh.step(d<0.0 ? 1.0+d/inside : 1.0-d/outside)
+}
+
+fn _hill(d, from, top, to: f32) -> f32 {
+	return road_mesh.step(d<top ? (d-from)/(top-from) : 1.0-(d-top)/(to-top))
+}
+
+// Wheel tracks across a junction.
+
+// The middle of a lane where its road meets the junction, and the way cars go there.
+value struct _Lane {
+	p, dir: vectors.Vec
+}
+
+// `scale` is the width of its tracks for those of a lane of 3.5 metres.
+struct _Arm {
+	into, out: [_Lane] // as seen by the junction
+	leave: vectors.Vec
+	scale: f32
+	dirt: bool
+}
+
+fn _arm(b: _Box, i: int) -> _Arm {
+	let m = b.m
+	let into: [_Lane] = []
+	let out: [_Lane] = []
+	let r = m.roads[b.j.arms[i]]
+	let k = m.kinds[r.kind]
+	if !k.driven { return _Arm { into: into, out: out, leave: vectors.up(0.0), scale: 0.0, dirt: false } }
+	let first = b.j.ends[i]==0
+	let away: f32 = first ? 1.0 : -1.0
+	let start = first ? r.trims[0] : r.long-r.trims[1]
+	let p = road_mesh.sample(m, r, start)
+	let leave = p.t*away
+	let lane = road_mesh.main_lanes(k)[0].width
+	if road_mesh.unpaved(k) { // one pair of ruts for both ways, from a little way out on the road
+		let c = road_mesh.sample(m, r, start+away*_SEAM*m.metre).c
+		push(out, _Lane { p: c, dir: leave })
+		push(into, _Lane { p: c, dir: leave*(-1.0) })
+		return _Arm { into: into, out: out, leave: leave, scale: 0.8*lane/3.0/0.82, dirt: true }
+	}
+	let right = p.n*away
+	let dir = first ? r.dir : -r.dir
+	for way in [1, -1] {
+		let sign = f32(way)
+		var off = k.median*0.5
+		for l in road_mesh.lanes(k, dir*way) {
+			let c = off+l.width*0.5
+			off += l.width
+			if road_marks.runs(l) { push(way>0 ? out : into, _Lane { p: p.c+right*(sign*c), dir: leave*sign }) }
+		}
+	}
+	return _Arm { into: into, out: out, leave: leave, scale: lane/3.5, dirt: false }
+}
+
+fn _on_curve(a, b, c, d: vectors.Vec, u: f32) -> vectors.Vec {
+	let v = 1.0-u
+	return a*(v*v*v)+b*(3.0*v*v*u)+c*(3.0*v*u*u)+d*(u*u*u)
+}
+
+// Both tracks from one lane to another. `dirt` is 1 at an end that is in ruts.
+fn _path(b: _Box, from, to: _Lane, alpha, scale0, scale1, dirt0, dirt1: f32) {
+	let m = b.m
+	let long = road_mesh.flat_length(to.p.x-from.p.x, to.p.z-from.p.z)
+	if long<0.001 { return }
+	let p1 = from.p+from.dir*(long*0.4)
+	let p2 = to.p-to.dir*(long*0.4)
+	let n = max(2, int(math.ceil(long/0.12)))
+	let places: [vectors.Vec] = []
+	let asides: [vectors.Vec] = []
+	for i in 0..n+1 {
+		let u = f32(i)/f32(n)
+		push(places, _on_curve(from.p, p1, p2, to.p, u))
+		let d = _on_curve(from.p, p1, p2, to.p, min(1.0, u+0.001))-_on_curve(from.p, p1, p2, to.p, max(0.0, u-0.001))
+		let t = vectors.unit(vectors.vec(d.x, 0.0, d.z))
+		push(asides, vectors.vec(-t.z, 0.0, t.x))
+	}
+	let period = road_mesh.PAINT_LONG/3.0*m.metre
+	let fade = _SEAM*m.metre
+	for wheel in [-0.82, 0.82] {
+		var along: f32 = 0.0
+		for i in 0..n {
+			let step = road_mesh.flat_length(places[i+1].x-places[i].x, places[i+1].z-places[i].z)
+			let mid = (f32(i)+0.5)/f32(n)
+			let scale = scale0+(scale1-scale0)*mid
+			let dirt = dirt0+(dirt1-dirt0)*mid
+			var strong: f32 = 1.0 // ruts appear where those of the road end
+			if dirt0>0.5 { strong = min(strong, (along+0.5*step)/fade) }
+			if dirt1>0.5 { strong = min(strong, (long-along)/fade) }
+			let color = road_marks.track_color(dirt, alpha*(1.0+0.35*dirt)*road_mesh.within(strong))
+			let inner = f32(wheel)*scale-0.64*scale
+			let outer = f32(wheel)*scale+0.64*scale
+			let bl = places[i+1]+asides[i+1]*inner
+			let br = places[i+1]+asides[i+1]*outer
+			let ar = places[i]+asides[i]*outer
+			let al = places[i]+asides[i]*inner
+			let near = along/period
+			along += step
+			road_mesh.slot_ribbon(
+				m, road_mesh.SLOT_TRACK, _on(b, bl.x, bl.z, 0.0), _on(b, br.x, br.z, 0.0), _on(b, ar.x, ar.z, 0.0), _on(b, al.x, al.z, 0.0), 0.014,
+				along/period, near, color, color
+			)
+		}
+	}
+}
+
+// Straight on from every lane, round turns only from the lane at that side to the lane at that side.
+fn _tracks(b: _Box) {
+	let arms: [_Arm] = []
+	for i in 0..len(b.j.arms) { push(arms, _arm(b, i)) }
+	for i in 0..len(arms) {
+		let a = arms[i]
+		if len(a.into)==0 { continue }
+		for k in 0..len(arms) {
+			let c = arms[k]
+			if k==i||len(c.out)==0||(a.dirt&&c.dirt&&k<i) { continue }
+			let dir = a.into[0].dir
+			let straight = vectors.dot(dir, c.leave)
+			let right = dir.x*c.leave.z-dir.z*c.leave.x>0.0
+			let ahead = straight>0.6||len(arms)==2
+			if !ahead&&straight<=-0.6 { continue }
+			let dirt = a.dirt||c.dirt
+			let alpha = ahead ? road_marks.TRACK : dirt ? road_marks.TRACK*0.6 : road_marks.TRACK*0.7
+			let scale = dirt ? c.scale : a.scale
+			let d0: f32 = a.dirt ? 1.0 : 0.0
+			let d1: f32 = c.dirt ? 1.0 : 0.0
+			let last_in = len(a.into)-1
+			let last_out = len(c.out)-1
+			if !ahead { _path(b, a.into[right ? last_in : 0], c.out[right ? last_out : 0], alpha, a.scale, scale, d0, d1) } else {
+				let n = a.dirt ? last_out : last_in
+				for l in 0..n+1 { _path(b, a.into[min(l, last_in)], c.out[min(l, last_out)], alpha, a.scale, scale, d0, d1) }
+			}
+		}
+	}
+}
+
+// Bends.
+
+// The end of a road as seen from the node, where it already is as wide as the one it goes on as.
+struct _End {
+	edge: int
+	p: road_mesh.Point
+	sign: f32 // from a distance to the right of those who leave to one to the right of the road
+	left, right: road_mesh.Side
+	fades: bool
+}
+
+fn _end(m: road_mesh.Mesh, edge, end: int) -> _End {
+	let r = m.roads[edge]
+	let fades = r.into[end]>=0
+	let k = fades ? m.kinds[r.into[end]] : m.kinds[r.kind]
+	let right = (end==0 ? 1 : -1)*(fades ? 1 : r.dir)
+	return _End {
+		edge: edge, p: road_mesh.sample(m, r, end==0 ? 0.0 : r.long), sign: end==0 ? 1.0 : -1.0, left: road_mesh.side(k, -right), right: road_mesh.side(k, right),
+		fades: fades
+	}
+}
+
+// Two roads that meet at an angle leave a wedge open on the outside of the bend.
+fn bends(m: road_mesh.Mesh) {
+	let at: [[int]] = []
+	for _ in m.at_node { push(at, []) }
+	for i in 0..len(m.roads) {
+		push(at[m.roads[i].a], i*2)
+		push(at[m.roads[i].b], i*2+1)
+	}
+	for i in 0..len(at) {
+		if len(at[i])!=2||m.at_node[i]>=0 { continue }
+		let first = _end(m, at[i][0]/2, at[i][0]%2)
+		let second = _end(m, at[i][1]/2, at[i][1]%2)
+		let mat = m.kinds[m.roads[first.edge].kind].surface
+		_wedge(m, first, second, mat)
+		_wedge(m, second, first, mat)
+	}
+}
+
+// Between the right side of one end and the left side of the other.
+fn _wedge(m: road_mesh.Mesh, a, b: _End, mat: int) {
+	let c = road_mesh.at(m, a.p, 0.0, 0.0)
+	let a0 = road_mesh.at(m, a.p, a.sign*a.right.steps[2], 0.0)
+	let b0 = road_mesh.at(m, b.p, -b.sign*b.left.steps[2], 0.0)
+	let ahead = a.p.t*a.sign
+	if (b0.x-c.x)*ahead.x+(b0.z-c.z)*ahead.z>-0.0001 { return }
+	let up = vectors.up(1.0)
+	// the picture of the road that does not change here goes on, without lines
+	let own = b.fades ? a : b
+	let r = m.roads[own.edge]
+	let painted = own.fades ? -1 : road_mesh.paint(m, r.kind, 4|8)
+	if painted>=0 {
+		let k = m.kinds[r.kind]
+		let left = road_mesh.reach(k, -1)+k.margin
+		let wide = max(0.01, road_mesh.wide(k)+2.0*k.margin)
+		let t = map([c, a0, b0], q => _picture(m, own.p, q, f32(r.dir), left, wide))
+		road_mesh.triangle(m, painted, c, a0, b0, t[0], t[1], t[2], up)
+	} else {
+		let tile: f32 = mat==road_mesh.ASPHALT ? m.tile*0.25 : m.tile
+		road_mesh.triangle(m, mat, c, a0, b0, road_mesh.laid(m, c, tile), road_mesh.laid(m, a0, tile), road_mesh.laid(m, b0, tile), up)
+	}
+	let s = a.right
+	let o = b.left
+	if road_mesh.soft(s)||road_mesh.soft(o)||s.steps[3]<=s.steps[2]+0.001||o.steps[3]<=o.steps[2]+0.001 { return }
+	let high = min(s.high, o.high)
+	let a1 = road_mesh.at(m, a.p, a.sign*s.steps[2], high)
+	let b1 = road_mesh.at(m, b.p, -b.sign*o.steps[2], high)
+	let a2 = road_mesh.at(m, a.p, a.sign*s.steps[3], high)
+	let b2 = road_mesh.at(m, b.p, -b.sign*o.steps[3], high)
+	road_mesh.laid_quad(m, s.walk>0.0 ? s.walk_mat : s.shoulder_mat, a1, a2, b2, b1)
+	if high<=0.0 { return }
+	let out = vectors.unit((a0+b0)*0.5-c)
+	let long = road_mesh.flat_length(b0.x-a0.x, b0.z-a0.z)
+	let v = high*m.metre
+	let t0 = road_mesh.curb_uv(m, 0.0, 0.0)
+	let t1 = road_mesh.curb_uv(m, 0.0, v)
+	let t2 = road_mesh.curb_uv(m, long, v)
+	let t3 = road_mesh.curb_uv(m, long, 0.0)
+	road_mesh.quad(m, road_mesh.CURB, a0, a1, b1, b0, t0, t1, t2, t3, out*(-1.0))
+}
+
+fn _picture(m: road_mesh.Mesh, p: road_mesh.Point, q: vectors.Vec, dir, left, wide: f32) -> vectors.Uv {
+	let d = q-p.c
+	let off = d.x*p.n.x+d.z*p.n.z
+	let along = d.x*p.t.x+d.z*p.t.z
+	return vectors.uv(road_mesh.within((dir*off+left)/wide), (p.s+along)*m.cell/road_mesh.PAINT_LONG)
+}

@@ -1,0 +1,282 @@
+// Clouds of soft points (splat_cloud.fdg) as a camera sees them, on the CPU: the reference for the shaders of
+// engine/compute/shaders/splat_view.fdg and splats.fdg, and the pictures that Studio shows of a scan.
+// GPU-TWIN: engine/compute/shaders/splat_view.fdg
+use splat_cloud
+use vector
+
+const RECORD = 16 // numbers of a point for the shaders: place and cover, size, turn, colour, each 4 numbers
+const SEEN = 8 // numbers of a point in the picture: middle, two numbers of its ellipse; the third, depth, radius, colour in 4 bytes
+const HIDDEN = 65535 // the key of a point that does not show
+const _NEAREST = 65534
+const _BLUR: f32 = 0.3 // a pixel's own
+const _FAINT: f32 = 0.003921568859368563
+const _PAST: f32 = 1.3 // how far past the edge the picture is still bent as at the place itself
+
+// What the shaders get about the camera.
+value struct SplatLook {
+	right, up, back, origin: vec4 // columns of the matrix from the cloud to the camera
+	eye: vec4 // in the cloud
+	focal: vec4 // in pixels, then the size of the picture
+	depth: vec4 // the nearest that shows, where the keys begin, 1/their length, points of a chunk for a pixel or 0 for all
+	count, degree, more, flags: int // 1: made for sizes near a pixel, 2: chunks follow the points
+}
+
+// The numbers of the points for the shaders; with an order the points in it, then a record for each chunk: its ball as a turn, and as size the
+// number of its points.
+fn records(c: splat_cloud.Cloud, order: [int], chunks: [splat_cloud.SplatChunk], out: [f32]) {
+	let places = c.places
+	let sizes = c.sizes
+	let turns = c.turns
+	let covers = c.covers
+	let colours = c.colours
+	let size = splat_cloud.size_at(c, 0)
+	let turn = splat_cloud.turn_at(c, 0)
+	let cover = splat_cloud.cover_at(c, 0)
+	let colour = splat_cloud.colour_at(c, 0)
+	if len(order)==0 {
+		for i in 0..c.count {
+			out[i*RECORD] = places[i*3]
+			out[i*RECORD+1] = places[i*3+1]
+			out[i*RECORD+2] = places[i*3+2]
+			out[i*RECORD+3] = covers[cover+i]
+			out[i*RECORD+4] = sizes[size+i*3]
+			out[i*RECORD+5] = sizes[size+i*3+1]
+			out[i*RECORD+6] = sizes[size+i*3+2]
+			out[i*RECORD+7] = 0.0
+			out[i*RECORD+8] = turns[turn+i*4]
+			out[i*RECORD+9] = turns[turn+i*4+1]
+			out[i*RECORD+10] = turns[turn+i*4+2]
+			out[i*RECORD+11] = turns[turn+i*4+3]
+			out[i*RECORD+12] = colours[colour+i*3]
+			out[i*RECORD+13] = colours[colour+i*3+1]
+			out[i*RECORD+14] = colours[colour+i*3+2]
+			out[i*RECORD+15] = 0.0
+		}
+	} else {
+		for i in 0..c.count {
+			let from = order[i]
+			let at = from*3
+			let first = turn+from*4
+			out[i*RECORD] = places[at]
+			out[i*RECORD+1] = places[at+1]
+			out[i*RECORD+2] = places[at+2]
+			out[i*RECORD+3] = covers[cover+from]
+			out[i*RECORD+4] = sizes[size+at]
+			out[i*RECORD+5] = sizes[size+at+1]
+			out[i*RECORD+6] = sizes[size+at+2]
+			out[i*RECORD+7] = 0.0
+			out[i*RECORD+8] = turns[first]
+			out[i*RECORD+9] = turns[first+1]
+			out[i*RECORD+10] = turns[first+2]
+			out[i*RECORD+11] = turns[first+3]
+			out[i*RECORD+12] = colours[colour+at]
+			out[i*RECORD+13] = colours[colour+at+1]
+			out[i*RECORD+14] = colours[colour+at+2]
+			out[i*RECORD+15] = 0.0
+		}
+	}
+	for i in 0..len(chunks) {
+		let to = (c.count+i)*RECORD
+		let chunk = chunks[i]
+		for k in to..to+RECORD { out[k] = 0.0 }
+		out[to+4] = f32(chunk.count)
+		out[to+8] = chunk.x
+		out[to+9] = chunk.y
+		out[to+10] = chunk.z
+		out[to+11] = chunk.radius
+	}
+}
+
+// The harmonics of the points in an order.
+fn ordered_more(c: splat_cloud.Cloud, order: [int], out: [f32]) {
+	let width = splat_cloud.more_of(c.degree)*3
+	let more = c.more
+	for i in 0..len(order) {
+		let from = splat_cloud.more_at(c, order[i])
+		let to = i*width
+		for k in 0..width { out[to+k] = more[from+k] }
+	}
+}
+
+// What the shaders need. `look` has the matrix, the camera, the picture and the nearest depth; the keys are for the box of the cloud.
+fn looking(look: SplatLook, low, high: vec3) -> SplatLook {
+	var near: f32 = 1e30
+	var far: f32 = -1e30
+	for i in 0..8 {
+		let x = i&1!=0 ? high.x : low.x
+		let y = i&2!=0 ? high.y : low.y
+		let z = i&4!=0 ? high.z : low.z
+		let d = -(look.right.z*x+look.up.z*y+look.back.z*z+look.origin.z)
+		near = min(near, d)
+		far = max(far, d)
+	}
+	near = max(near, look.depth.x)
+	far = max(far, near+0.001)
+	var out = look
+	out.depth = vec4(look.depth.x, near, 1.0/(far-near), 0.0)
+	return out
+}
+
+fn _in_view(p: SplatLook, x, y, z: f32) -> vec3 {
+	return vec3(p.right.x*x+p.up.x*y+p.back.x*z+p.origin.x, p.right.y*x+p.up.y*y+p.back.y*z+p.origin.y, p.right.z*x+p.up.z*y+p.back.z*z+p.origin.z)
+}
+
+fn _long(v: vec4) -> f32 {
+	return sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+}
+
+// How many of the first points of a chunk are enough for its size in the picture, 0 if it is outside.
+fn _wanted(n: [f32], at: int, p: SplatLook) -> f32 {
+	let count = n[at+4]
+	let c = _in_view(p, n[at+8], n[at+9], n[at+10])
+	let d = -c.z
+	let r = n[at+11]*max(_long(p.right), max(_long(p.up), _long(p.back)))
+	if d+r<=p.depth.x { return 0.0 }
+	let x: f32 = 0.5*p.focal.z/p.focal.x
+	let y: f32 = 0.5*p.focal.w/p.focal.y
+	let wide = r*sqrt(1.0+x*x)
+	let high = r*sqrt(1.0+y*y)
+	if c.x-x*d>wide||-c.x-x*d>wide||c.y-y*d>high||-c.y-y*d>high { return 0.0 }
+	if p.depth.w<=0.0 { return count }
+	let pixels = r*p.focal.y/max(d-r, p.depth.x)
+	return min(max(ceil(p.depth.w*pixels*pixels), 16.0), count)
+}
+
+fn _byte(v: f32) -> int {
+	return int(floor(min(max(v, 0.0), 1.0)*255.0+0.5))
+}
+
+// Each point in the picture, into `seen`, and its key: the nearest have 65534, those that do not show 65535. `colours` is `seen` as whole
+// numbers: 4 bytes of colour as a float could be no number, whose bits do not last. How many show.
+fn project(n, more: [f32], p: SplatLook, seen: [f32], colours, keys: [int]) -> int {
+	let basis: [f32] = array(15, 0.0)
+	var wanted: f32 = 256.0
+	var shown = 0
+	for i in 0..len(keys) {
+		if p.flags&2!=0&&i&255==0 { wanted = _wanted(n, (p.count+(i>>8))*RECORD, p) }
+		keys[i] = HIDDEN
+		let to = i*SEEN
+		for k in to..to+SEEN { seen[k] = 0.0 }
+		if p.flags&2!=0&&f32(i&255)>=wanted { continue }
+		let at = i*RECORD
+		if _one(n, at, more, i*p.more, p, basis, seen, colours, keys, i) { shown++ }
+	}
+	return shown
+}
+
+fn _one(n: [f32], at: int, more: [f32], first: int, p: SplatLook, basis, seen: [f32], colours, keys: [int], i: int) -> bool {
+	let x = n[at]
+	let y = n[at+1]
+	let z = n[at+2]
+	let t = _in_view(p, x, y, z)
+	let d = -t.z
+	if !(d>p.depth.x) { return false }
+	// The spread of the point: its turn with scaled columns, times itself.
+	let a = n[at+8]
+	let b = n[at+9]
+	let c = n[at+10]
+	let w = n[at+11]
+	let size = vec3(n[at+4], n[at+5], n[at+6])
+	let m0 = vec3(1.0-2.0*(b*b+c*c), 2.0*(a*b-w*c), 2.0*(a*c+w*b))*size
+	let m1 = vec3(2.0*(a*b+w*c), 1.0-2.0*(a*a+c*c), 2.0*(b*c-w*a))*size
+	let m2 = vec3(2.0*(a*c-w*b), 2.0*(b*c+w*a), 1.0-2.0*(a*a+b*b))*size
+	let xx = dot(m0, m0)
+	let xy = dot(m0, m1)
+	let xz = dot(m0, m2)
+	let yy = dot(m1, m1)
+	let yz = dot(m1, m2)
+	let zz = dot(m2, m2)
+	// How a pixel moves with the place.
+	let fx = p.focal.x
+	let fy = p.focal.y
+	let wide = p.focal.z
+	let high = p.focal.w
+	let most_x = _PAST*0.5*wide/fx
+	let most_y = _PAST*0.5*high/fy
+	let cx = min(max(t.x/d, -most_x), most_x)*d
+	let cy = min(max(t.y/d, -most_y), most_y)*d
+	let j0 = fx/d
+	let j1 = fx*cx/(d*d)
+	let k0 = fy/d
+	let k1 = fy*cy/(d*d)
+	let u = vec3(j0*p.right.x+j1*p.right.z, j0*p.up.x+j1*p.up.z, j0*p.back.x+j1*p.back.z)
+	let v = vec3(k0*p.right.y+k1*p.right.z, k0*p.up.y+k1*p.up.z, k0*p.back.y+k1*p.back.z)
+	let us = vec3(u.x*xx+u.y*xy+u.z*xz, u.x*xy+u.y*yy+u.z*yz, u.x*xz+u.y*yz+u.z*zz)
+	let vs = vec3(v.x*xx+v.y*xy+v.z*xz, v.x*xy+v.y*yy+v.z*yz, v.x*xz+v.y*yz+v.z*zz)
+	let ea = dot(us, u)
+	let eb = dot(us, v)
+	let ec = dot(vs, v)
+	let own = ea*ec-eb*eb
+	let ga = ea+_BLUR
+	let gc = ec+_BLUR
+	let area = ga*gc-eb*eb
+	if !(area>0.0) { return false }
+	let inverse = 1.0/area
+	let middle = 0.5*(ga+gc)
+	let radius = ceil(3.0*sqrt(middle+sqrt(max(0.1, middle*middle-area))))
+	let sx = fx*t.x/d+0.5*wide
+	let sy = fy*t.y/d+0.5*high
+	if sx+radius<0.0||sx-radius>wide||sy+radius<0.0||sy-radius>high { return false }
+	var cover = n[at+3]
+	if p.flags&1!=0 { cover *= sqrt(max(own*inverse, 0.0)) }
+	if cover<_FAINT { return false }
+	// The colour from this side.
+	var red = splat_cloud.COLOUR*n[at+12]
+	var green = splat_cloud.COLOUR*n[at+13]
+	var blue = splat_cloud.COLOUR*n[at+14]
+	if p.degree>0 {
+		let far = vec3(x-p.eye.x, y-p.eye.y, z-p.eye.z)
+		let length = sqrt(dot(far, far))
+		let by_length: f32 = length>0.0 ? 1.0/length : 0.0
+		splat_cloud.harmonics(far*by_length, p.degree, basis)
+		for k in 0..splat_cloud.more_of(p.degree) {
+			let by = basis[k]
+			red += by*more[first+k*3]
+			green += by*more[first+k*3+1]
+			blue += by*more[first+k*3+2]
+		}
+	}
+	let near = min(max((d-p.depth.y)*p.depth.z, 0.0), 1.0)
+	keys[i] = _NEAREST-int(floor(near*65534.0+0.5))
+	let to = i*SEEN
+	seen[to] = sx
+	seen[to+1] = sy
+	seen[to+2] = gc*inverse
+	seen[to+3] = -eb*inverse
+	seen[to+4] = ga*inverse
+	seen[to+5] = d
+	seen[to+6] = radius
+	colours[to+7] = _byte(max(red+0.5, 0.0))|_byte(max(green+0.5, 0.0))<<8|_byte(max(blue+0.5, 0.0))<<16|_byte(cover)<<24
+	return true
+}
+
+// Pairs of a key and a point, from the farthest to the nearest and then the hidden ones; equal keys keep the order of the points.
+fn sort(keys, pairs: [int]) {
+	let count = len(keys)
+	let low: [int] = array(257, 0)
+	let high: [int] = array(257, 0)
+	for i in 0..count {
+		let key = keys[i]
+		low[(key&255)+1] += 1
+		high[(key>>8&255)+1] += 1
+	}
+	for i in 1..257 {
+		low[i] += low[i-1]
+		high[i] += high[i-1]
+	}
+	let half: [int] = array(count, 0)
+	for i in 0..count {
+		let by = keys[i]&255
+		half[low[by]] = i
+		low[by] += 1
+	}
+	for i in 0..count {
+		let point = half[i]
+		let key = keys[point]
+		let by = key>>8&255
+		let to = high[by]*2
+		pairs[to] = key
+		pairs[to+1] = point
+		high[by] += 1
+	}
+}

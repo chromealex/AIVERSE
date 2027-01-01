@@ -51,7 +51,7 @@ Authority: `docs/terrain.md` (contract and branches), `docs/game-format.md` (key
    pause go through Kind Object / target `types` spawn. Heightfield-simulation maps: paint only on pause.
 4. Heightmaps: `heightmap_export` / `heightmap_import` (16-bit PNG; `detail: true` for the detail grid).
 5. Planets: the same tools with `body` and `face` (`apps/editor/core/PlanetDetailOps.cpp`,
-   `engine/view/game/GamePlanetDetail.cpp`); planet bodies themselves - `skills/world/nemi-planets`.
+   `engine/fledge/view_planet.fdg`); planet bodies themselves - `skills/world/nemi-planets`.
 6. Check: `map_validate` (slopes, visual surface vs simulated ground on walkable cells), `view_screenshot`,
    a bot match (`match_run`); 2D tile games must look unchanged (`~/.nemi/packages/templates/tiles2d`, `~/.nemi/packages/templates/km2d`).
 

@@ -1,0 +1,157 @@
+// One tile of a large ground (engine/world/TerraWeaveTerrainPatch.h): its heights in whole centimetres from the heights that were dug, snow on top
+// of them, and the triangles that things stand on, which are those of the picture. It is part of the state of the simulation: the same numbers on
+// each device.
+use real
+use snow_grid
+
+value struct PatchPlace {
+	x, z: int // tiles from the middle of the world
+	metres: int // side of the tile
+	count: int // corners along a side, 2 to 129
+}
+
+const MOST_HEIGHT = 1000000 // cm
+
+// Where the corners are along one side of the tile, in metres from its first one, and in centimetres.
+fn _steps[T: real.Real](like: T, p: PatchPlace) -> [T] = map(range(0, p.count), i => real.ratio(like, long(i)*p.metres, p.count-1))
+fn _cm[T: real.Real](v: T) -> long = (real.steps(v)*100+32768)/65536
+
+// The heights that were dug lie on a grid of its own, `spacing` centimetres wide. Tells where the corners of the tile are in it, from west to east
+// or, with `north`, from south to north: the lines of the grid that are needed to `lines`, two for each corner at most, which of them is before a
+// corner, and how far that is behind it. Gives how many lines.
+fn lines[T: real.Real](like: T, p: PatchPlace, spacing: int, north: bool, lines: [long], line, beyond: [int]) -> int {
+	let from = long(north ? p.z : p.x)*p.metres*100
+	let steps = _steps(like, p)
+	var n = 0
+	for i in 0..p.count {
+		let at = from+_cm(steps[i])
+		let k = at/spacing-(at%spacing<0 ? 1 : 0)
+		if n==0||lines[n-1]<k {
+			lines[n] = k
+			n++
+		}
+		if lines[n-1]==k {
+			lines[n] = k+1
+			n++
+		}
+		line[i] = n-2
+		beyond[i] = int(at-k*spacing)
+	}
+	return n
+}
+
+// The heights of the corners from those on the lines, `known`, row by row: a blend of four. False if one is too high or too low for a tile.
+fn heights(count, spacing, wide: int, known, column, across, row, along: [int], out: [int]) -> bool {
+	let w = long(spacing)
+	let all = w*w
+	for z in 0..count {
+		let a = row[z]*wide
+		let v = long(along[z])
+		for x in 0..count {
+			let i = a+column[x]
+			let u = long(across[x])
+			let sum = (known[i]*(w-u)+known[i+1]*u)*(w-v)+(known[i+wide]*(w-u)+known[i+wide+1]*u)*v
+			let h = (sum>=0 ? sum+all/2 : sum-all/2)/all
+			if h< -MOST_HEIGHT||h>MOST_HEIGHT { return false }
+			out[z*count+x] = int(h)
+		}
+	}
+	return true
+}
+
+const RAISED = 0
+const BAD_SNOW = 1
+const BAD_HEIGHT = 2
+
+// Puts a layer on the heights: `ask` gives how thick it is at a place in centimetres. For snow it also goes to `snow`, and must be 0 to 200 metres.
+fn raise[T: real.Real](like: T, p: PatchPlace, ask: fn(long, long) -> int, heights: [int], snow: [u16]) -> int {
+	let n = p.count
+	let steps = map(_steps(like, p), v => _cm(v))
+	let side = long(p.metres)*100
+	for z in 0..n {
+		for x in 0..n {
+			let i = z*n+x
+			let more = ask(p.x*side+steps[x], p.z*side+steps[z])
+			if len(snow)>0 {
+				if more<0||more>20000 { return BAD_SNOW }
+				snow[i] = more
+			}
+			let h = long(heights[i])+more
+			if h< -MOST_HEIGHT||h>MOST_HEIGHT { return BAD_HEIGHT }
+			heights[i] = int(h)
+		}
+	}
+	return RAISED
+}
+
+// The triangles of the tile to `out`: nine numbers each, in metres in the world. With `base` it is a fine tile among those with `base` corners
+// (snow_grid.fdg), else each cell is two triangles with the corner before both and the one behind both in them.
+fn triangles[T: real.Real](like: T, p: PatchPlace, heights: [int], base, edges: int, out: [T]) -> bool {
+	let n = p.count
+	let steps = _steps(like, p)
+	let x0 = real.whole(like, long(p.x)*p.metres)
+	let z0 = real.whole(like, long(p.z)*p.metres)
+	let xs = map(steps, v => x0+v)
+	let zs = map(steps, v => z0+v)
+	let ys = map(heights, h => real.ratio(like, h, 100))
+	if base>0 {
+		let corners = array(2*(n-1)*(n-1), snow_grid.GridTriangle { a: 0, b: 0, c: 0 })
+		let many = snow_grid.triangles(base, n, edges, 8, corners)
+		if many==0||len(out)!=9*many { return false }
+		for i in 0..many {
+			_put(out, 9*i, xs, ys, zs, n, int(corners[i].a))
+			_put(out, 9*i+3, xs, ys, zs, n, int(corners[i].b))
+			_put(out, 9*i+6, xs, ys, zs, n, int(corners[i].c))
+		}
+		return true
+	}
+	if len(out)!=18*(n-1)*(n-1) { return false }
+	var k = 0
+	for z in 0..n-1 {
+		for x in 0..n-1 {
+			let a = z*n+x
+			_put(out, k, xs, ys, zs, n, a)
+			_put(out, k+3, xs, ys, zs, n, a+n+1)
+			_put(out, k+6, xs, ys, zs, n, a+1)
+			_put(out, k+9, xs, ys, zs, n, a)
+			_put(out, k+12, xs, ys, zs, n, a+n)
+			_put(out, k+15, xs, ys, zs, n, a+n+1)
+			k += 18
+		}
+	}
+	return true
+}
+
+fn _put[T](out: [T], k: int, xs, ys, zs: [T], n, corner: int) {
+	let z = corner/n
+	out[k] = xs[corner-z*n]
+	out[k+1] = ys[corner]
+	out[k+2] = zs[z]
+}
+
+test "a tile from dug heights" {
+	let like = real.Fix { raw: 0 }
+	let p = PatchPlace { x: -1, z: 2, metres: 16, count: 3 }
+	let h = array(9, 0)
+	let columns: [long] = array(6, 0)
+	let rows: [long] = array(6, 0)
+	let column = array(3, 0)
+	let row = array(3, 0)
+	let across = array(3, 0)
+	let along = array(3, 0)
+	let wide = lines(like, p, 300, false, columns, column, across)
+	let deep = lines(like, p, 300, true, rows, row, along)
+	let known: [int] = []
+	for z in 0..deep {
+		for x in 0..wide { push(known, int(columns[x]*3+rows[z])) }
+	}
+	assert heights(3, 300, wide, known, column, across, row, along, h)
+	let right = [-5, 3, 11, -3, 5, 13, 0, 8, 16] // a metre for a metre to the east, and one for three to the north
+	for i in 0..9 { assert h[i]==right[i] }
+	let out = array(72, like)
+	assert triangles(like, p, h, 0, 0, out)
+	assert out[0].raw== -16*65536&&out[3].raw== -8*65536&&out[5].raw==40*65536&&out[4].raw==3277
+	let snow: [u16] = array(9, 0)
+	assert raise(like, p, (x, z) => 7, h, snow)==RAISED&&h[0]==2&&snow[8]==7
+	assert raise(like, p, (x, z) => -1, h, snow)==BAD_SNOW
+}

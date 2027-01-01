@@ -10,7 +10,7 @@
   "scripts/bounty.lua"
  ],
  "viewScripts": [
-  "scripts/view/lab.lua"
+  "scripts/view/lab.fdg"
  ],
  "supplyCap": 100,
  "maxQueue": 5,

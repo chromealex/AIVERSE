@@ -12,7 +12,7 @@
     }
   },
   "viewScripts": [
-    "scripts/view/speech.lua"
+    "scripts/view/speech.fdg"
   ],
   "victory": {
     "mode": "survive",

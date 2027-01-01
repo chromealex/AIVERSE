@@ -1,0 +1,111 @@
+// The way that a guided character goes (engine/animation/director/MotionPath.h): lines or a smooth curve through points, by how far one has gone.
+use model_draft
+
+const STEPS = 16 // places between two points where the length is measured
+
+struct Way {
+	points: [vec3]
+	far: [f32] // how far each place is from the start: STEPS for each piece and one more; empty for a way that is not usable
+	smooth, closed: bool
+}
+
+// The pieces of a way of n points.
+fn pieces(n: int, closed: bool) -> int = n<2 ? 0 : (closed ? n : n-1)
+
+fn long(w: Way) -> f32 = len(w.far)>0 ? w.far[len(w.far)-1] : 0.0
+
+fn _size(v: vec3) -> f32 = sqrt(dot(v, v))
+
+// The four points that say how a piece goes, and how much of it.
+value struct _Piece {
+	before, from, to, after: vec3
+	t: f32
+}
+
+fn _find(points: [vec3], closed: bool, at: f32) -> _Piece {
+	let n = len(points)
+	let all = pieces(n, closed)
+	let u = min(max(at, 0.0), f32(all))
+	let i = min(int(u), all-1)
+	let to = i+1<n ? i+1 : 0
+	// a way that is not closed goes on straight at its ends
+	let before: vec3 = i>0 ? points[i-1] : (closed ? points[n-1] : points[0]*2.0-points[1])
+	let after: vec3 = i+2<n ? points[i+2] : (closed ? points[i+2-n] : points[n-1]*2.0-points[n-2])
+	return _Piece { before, from: points[i], to: points[to], after, t: u-f32(i) }
+}
+
+fn _place(p: _Piece, smooth: bool) -> vec3 {
+	let t = p.t
+	let a: vec3 = p.from
+	let b: vec3 = p.to
+	if !smooth { return a+(b-a)*t }
+	let t2 = t*t
+	let t3 = t2*t
+	return a*(t3*2.0-t2*3.0+1.0)+(b-p.before)*0.5*(t3-t2*2.0+t)+b*(t2*3.0-t3*2.0)+(p.after-a)*0.5*(t3-t2)
+}
+
+fn _direction(p: _Piece, smooth: bool) -> vec3 {
+	let t = p.t
+	let a: vec3 = p.from
+	let b: vec3 = p.to
+	if smooth {
+		let t2 = t*t
+		let curve = a*(t2*6.0-t*6.0)+(b-p.before)*0.5*(t2*3.0-t*4.0+1.0)+b*(t*6.0-t2*6.0)+(p.after-a)*0.5*(t2*3.0-t*2.0)
+		if _size(curve)>=0.000001 { return model_draft.unit(curve) }
+	}
+	return model_draft.unit(b-a)
+}
+
+// The place at u: the number of a piece and how much of it.
+fn place(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	if len(points)<2 { return len(points)==1 ? points[0] : vec3(0.0) }
+	return _place(_find(points, closed, u), smooth)
+}
+
+fn direction(points: [vec3], smooth, closed: bool, u: f32) -> vec3 {
+	if len(points)<2 { return vec3(0.0, 0.0, 1.0) }
+	return _direction(_find(points, closed, u), smooth)
+}
+
+// Both after a distance.
+value struct WaySpot {
+	place, direction: vec3
+}
+
+fn spot(w: Way, distance: f32) -> WaySpot {
+	if len(w.points)<2 { return WaySpot { place: place(w.points, w.smooth, w.closed, 0.0), direction: vec3(0.0, 0.0, 1.0) } }
+	let p = _find(w.points, w.closed, after(w.far, pieces(len(w.points), w.closed), distance))
+	return WaySpot { place: _place(p, w.smooth), direction: _direction(p, w.smooth) }
+}
+
+// Measures a way of `pieces`*STEPS+1 places. False: it has no length.
+fn measure(points: [vec3], smooth, closed: bool, to: [f32]) -> bool {
+	to[0] = 0.0
+	var last = place(points, smooth, closed, 0.0)
+	var all: f32 = 0.0
+	for i in 1..len(to) {
+		let p = _place(_find(points, closed, f32(i)/f32(STEPS)), smooth)
+		all += _size(p-last)
+		to[i] = all
+		last = p
+	}
+	return all>0.000001
+}
+
+// Where one is after a distance, as u of `place`.
+fn after(far: [f32], pieces: int, distance: f32) -> f32 {
+	let n = len(far)
+	if n<2||!(distance>0.0)||!(far[n-1]>0.0) { return 0.0 }
+	let all = f32(pieces)
+	if !(distance<far[n-1]) { return all }
+	// the first place that is not before the distance; without a choice of ways, as nobody can guess it
+	var low = 0
+	var rest = n
+	while rest>1 {
+		let half = rest>>1
+		low += far[low+half-1]<distance ? half : 0
+		rest -= half
+	}
+	let t = (distance-far[low-1])/(far[low]-far[low-1])
+	return (f32(low-1)+t)/f32(n-1)*all
+}

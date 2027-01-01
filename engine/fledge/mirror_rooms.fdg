@@ -1,0 +1,195 @@
+// Reflections of rooms: a picture taken at a point inside of a box stands for what is seen from anywhere in that box
+// (engine/render/ReflectionProbes.h). Which rooms count in a frame, how much each counts at a point, and where to look in its picture.
+// GPU-TWIN: engine/render/ReflectionProbeShaders.h does `share` and `look` for each pixel. SIMD: exempt, at most 15 rooms a frame
+
+const ROOMS = 15 // of a scene
+const SHOWN = 8 // in a frame
+const TILE_WIDTH = 130 // texels of a room in the common picture
+const TILE_HEIGHT = 264
+
+value struct MirrorRoom {
+	at, low, high: vec3 // where the picture was taken; the box
+	fade: f32 // m outside of the box
+	strength: f32
+	side: int // texels
+	on: bool
+}
+
+value struct RoomShare {
+	room: int
+	share: f32
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+fn _above(x: f32) -> f32 = x>0.0 ? x : 0.0
+
+fn columns(rooms: int) -> int = min(max(rooms, 1), ROOMS)
+
+fn rows(rooms: int) -> int = (max(rooms, 1)+ROOMS-1)/ROOMS
+
+fn volume(r: MirrorRoom) -> f32 {
+	let e = r.high-r.low
+	return _above(e.x)*_above(e.y)*_above(e.z)
+}
+
+fn inside(r: MirrorRoom, p: vec3) -> bool = p.x>=r.low.x&&p.y>=r.low.y&&p.z>=r.low.z&&p.x<=r.high.x&&p.y<=r.high.y&&p.z<=r.high.z
+
+// How much a room counts: 1 in it and on its faces, less and less outside.
+fn share(r: MirrorRoom, p: vec3) -> f32 {
+	let far = vec3(_above(max(r.low.x-p.x, p.x-r.high.x)), _above(max(r.low.y-p.y, p.y-r.high.y)), _above(max(r.low.z-p.z, p.z-r.high.z)))
+	let d = length(far)
+	if d<=0.0 { return 1.0 }
+	if r.fade<=0.0 { return 0.0 }
+	return _above(1.0-d/r.fade)
+}
+
+fn _over(x: f32) -> f32 {
+	let least: f32 = 0.000001
+	let safe = abs(x)<least ? (x<0.0 ? -least : least) : x
+	return 1.0/safe
+}
+
+fn _exit(low, high, at, over: f32) -> f32 = max((high-at)*over, (low-at)*over)
+
+// Where to look in the picture of a room for what a ray from `p` along `way` meets. Rough surfaces look more along the ray itself.
+fn look(r: MirrorRoom, p, way: vec3, rough: f32) -> vec3 {
+	let x = _exit(r.low.x, r.high.x, p.x, _over(way.x))
+	let y = _exit(r.low.y, r.high.y, p.y, _over(way.y))
+	let z = _exit(r.low.z, r.high.z, p.z, _over(way.z))
+	let to = p+way*_above(min(min(x, y), z))-r.at
+	let far = length(to)
+	let least: f32 = 0.00001
+	let d: vec3 = far>least ? to*(1.0/far) : way
+	let zero: f32 = 0.0
+	let one: f32 = 1.0
+	let a = min(max(rough, zero), one)
+	let m = d+(way-d)*(a*a)
+	let long_ = length(m)
+	let tiny: f32 = 0.000001
+	return long_>tiny ? m*(1.0/long_) : way
+}
+
+// The rooms of `shown` that count at a point, at most 8 into `out`: the first ones hide the later ones. How many.
+fn shares(rooms: [MirrorRoom], shown: [int], p: vec3, out: [RoomShare]) -> int {
+	var n = 0
+	var all: f32 = 0.0
+	for i in shown {
+		if n>=SHOWN||all>=1.0 { break }
+		if i<0||i>=len(rooms) { continue }
+		let s = share(rooms[i], p)*(1.0-all)
+		if s<=0.0 { continue }
+		out[n] = RoomShare { room: i, share: s }
+		n += 1
+		all += s
+	}
+	return n
+}
+
+fn _apart(r: MirrorRoom, p: vec3) -> f32 = length(p-min(max(p, r.low), r.high))
+
+// The 8 rooms next to the eye of those that `seen` tells, the smallest first: a room in a hall wins over the hall. How many are in `out`.
+fn choose(rooms: [MirrorRoom], seen: [bool], eye: vec3, out: [int]) -> int {
+	let far = array(SHOWN, f32(0.0))
+	var n = 0
+	for i in 0..len(rooms) {
+		if !seen[i]||!rooms[i].on { continue }
+		let d = _apart(rooms[i], eye)
+		var k = n
+		while k>0&&d<far[k-1] { k -= 1 }
+		if k>=SHOWN { continue }
+		if n<SHOWN { n += 1 }
+		var j = n-1
+		while j>k {
+			far[j] = far[j-1]
+			out[j] = out[j-1]
+			j -= 1
+		}
+		far[k] = d
+		out[k] = i
+	}
+	for i in 1..n {
+		let room = out[i]
+		let v = volume(rooms[room])
+		var k = i
+		while k>0 {
+			let w = volume(rooms[out[k-1]])
+			if w<v||w==v&&out[k-1]<room { break }
+			out[k] = out[k-1]
+			k -= 1
+		}
+		out[k] = room
+	}
+	return n
+}
+
+// The numbers for the shaders: how many rooms and the size of the common picture, then 12 numbers for each room; `tiles`: its place there.
+fn write(rooms: [MirrorRoom], shown, tiles: [int], all: int, out: [f32]) {
+	for i in 0..len(out) { out[i] = 0.0 }
+	var n = 0
+	for i in shown {
+		if n>=SHOWN||i<0||i>=len(rooms)||i>=len(tiles) { continue }
+		let r = rooms[i]
+		let k = 4+12*n
+		_three(out, k, r.low, r.strength)
+		_three(out, k+4, r.high, r.fade)
+		_three(out, k+8, r.at, f32(tiles[i]))
+		n += 1
+	}
+	out[0] = f32(n)
+	out[1] = f32(columns(all))
+	out[2] = 1.0/f32(columns(all)*TILE_WIDTH)
+	out[3] = 1.0/f32(rows(all)*TILE_HEIGHT)
+}
+
+fn _three(out: [f32], k: int, v: vec3, w: f32) {
+	out[k] = v.x
+	out[k+1] = v.y
+	out[k+2] = v.z
+	out[k+3] = w
+}
+
+// What is wrong with a room, or nothing.
+fn wrong(r: MirrorRoom) -> str {
+	if !_finite3(r.at)||!_finite3(r.low)||!_finite3(r.high) { return "position/box not finite" }
+	let e = r.high-r.low
+	let least: f32 = 0.05
+	if !(e.x>=least&&e.y>=least&&e.z>=least) { return "boxMax must exceed boxMin by >= 0.05 m on every axis" }
+	if e.x>100000.0||e.y>100000.0||e.z>100000.0 { return "box larger than 100 km" }
+	if !inside(r, r.at) { return "position must lie inside the box" }
+	if !(r.fade>=0.0&&r.fade<=10.0) { return "blendDistance must be 0..10 m" }
+	if r.side<16||r.side>512 { return "resolution must be 16..512" }
+	if !(r.strength>=0.0&&r.strength<=8.0) { return "intensity must be 0..8" }
+	return ""
+}
+
+fn _room(x, wide: f32) -> MirrorRoom {
+	return MirrorRoom { at: vec3(x, 1.0, 0.0), low: vec3(x-wide, 0.0, -wide), high: vec3(x+wide, 3.0, wide), fade: 0.5, strength: 1.0, side: 128, on: true }
+}
+
+test "a small room wins over the hall around it" {
+	let rooms = [_room(0.0, 10.0), _room(0.0, 1.0)]
+	let shown = array(8, 0)
+	assert(choose(rooms, [true, true], vec3(0.0, 1.0, 0.0), shown)==2&&shown[0]==1&&shown[1]==0)
+	let out = array(8, RoomShare { room: 0, share: 0.0 })
+	assert(shares(rooms, shown[0..2], vec3(0.0, 1.0, 0.0), out)==1&&out[0].room==1)
+	assert(shares(rooms, shown[0..2], vec3(1.25, 1.0, 0.0), out)==2&&abs(out[0].share-0.5)<0.0001&&abs(out[1].share-0.5)<0.0001)
+	assert(shares(rooms, shown[0..2], vec3(30.0, 1.0, 0.0), out)==0)
+}
+
+test "a mirror shows the wall that the ray meets" {
+	let r = _room(0.0, 5.0)
+	let d = look(r, vec3(0.0, 1.0, 0.0), vec3(1.0, 0.0, 0.0), 0.0)
+	assert(abs(d.x-1.0)<0.0001)
+	let e = look(r, vec3(0.0, 1.0, 4.0), vec3(1.0, 0.0, 0.0), 0.0)
+	assert(e.z>0.5&&abs(length(e)-1.0)<0.0001)
+}
+
+test "a room must hold its picture" {
+	var r = _room(0.0, 5.0)
+	assert(wrong(r)=="")
+	r.at = vec3(9.0, 1.0, 0.0)
+	assert(wrong(r)=="position must lie inside the box")
+}

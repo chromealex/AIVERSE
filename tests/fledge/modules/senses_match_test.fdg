@@ -1,0 +1,192 @@
+// Public query and search sequence in compare/old_sums/senses_match.cpp.
+use game/archive
+use game/num
+use game/pairs
+use game/saved_parts as parts
+use game/senses as s
+use game/vec
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _record(h:[u64],state:s.SensesState) {
+	assert s.valid_state(state)
+	let a=archive.writer()
+	archive.half(a,1)
+	archive.small(a,48,2)
+	parts._senses(a,state)
+	assert a.ok
+	for x in a.data { _word(h,x) }
+}
+fn _pos(x,z:int)->vec.V3 = vec.V3 {x:num.of(x),y:num.zero(),z:num.of(z)}
+fn _goal(id:long,x:int)->s.SearchCandidate = s.SearchCandidate {id,position:_pos(x,0),spot:0}
+fn _alert(deliver_at,to,from,target_:long)->s.PendingAlert =
+	s.PendingAlert {deliver_at,sent_at:22,to,from,target_,position:vec.new_v3()}
+fn _marker(id,owner,strength_milli:long)->s.TrailMarker =
+	s.TrailMarker {id,owner,team:2,position:vec.new_v3(),placed_at:4,strength_milli}
+
+fn _zone(z:s.SightZone)->int {
+	return match z { None=>0, Near=>1, Focus=>2, Peripheral=>3 }
+}
+
+test "campaign senses retain the native cone, hearing, search, events and all saved guard memories" {
+	let h:[u64]=[14695981039346656037]
+	let c=s.new_config()
+	let guard=s.sense_agent_with(1,1,vec.new_v3(),num.zero())
+	guard.eye_height=num.of(2)
+	let t=s.new_sense_target()
+	t.id=10
+	t.team=2
+	for x in -5..6 {
+		for z in -3..23 {
+			t.position=vec.V3 {x:num.of(x),y:num.of(2),z:num.of(z)}
+			t.light_milli=(x+5)*200
+			t.cover_milli=800
+			let sight=s.sample_sight(c.sight,guard,t)
+			_word(h,_zone(sight.zone))
+			_word(h,unchecked(long(num.bits(sight.distance))))
+			_word(h,sight.base_milli)
+			_word(h,sight.strength)
+			let n=s.NoiseEvent {id:1,source:10,team:2,position:t.position,radius:num.of(12),loudness_milli:950}
+			_word(h,s.noise_strength(n,s.eye_of(guard)))
+			_word(h,s.ordinal_awareness(s.awareness(c.suspicion,sight.strength)))
+		}
+	}
+	guard.eye_height=num.zero()
+	let input=s.new_senses_input()
+	input.observers=[guard]
+	input.candidates=[_goal(2,1),_goal(4,-3),_goal(5,3),_goal(9,50)]
+	c.search.max_points=3
+	c.search.give_up_ticks=20
+	for goal in s.plan_search(c.search,vec.new_v3(),input.candidates) { _word(h,goal.candidate) }
+	let state=s.new_senses_state()
+	let d=s.SenseDefinitions {disguises:{},spots:{}}
+	for tick in 0..24 {
+		input.noises=[]
+		if tick<2 { input.noises=[s.NoiseEvent {id:tick+1,source:0,team:0,position:vec.new_v3(),radius:num.of(10),loudness_milli:1000}] }
+		if tick==4 { guard.position=_pos(1,0) }
+		let r=pairs.the(s.step_senses_open(c,d,state,tick,input))
+		for e in r.events {
+			_word(h,s.ordinal_sense_event_kind(e.kind))
+			_word(h,e.observer)
+			_word(h,e.target_)
+			_word(h,e.value_)
+			_word(h,e.extra)
+		}
+		if let goal=s.search_goal(state,1) {
+			_word(h,goal.candidate)
+			goal.candidate=99
+			assert pairs.the(s.search_goal(state,1)).candidate!=99
+		} else { _word(h,-1) }
+		_record(h,state)
+	}
+	d.disguises[7]=s.DisguiseDef {id:7,factions:[1],zones:[5],blown_by:[8],scale_milli:200,trespass_scale_milli:900}
+	state.disguises[10]=s.DisguiseState {disguise:7,since:3,blown:false}
+	for team in [1,2] { for zone in [4,5] { _word(h,s.disguise_scale(d,state,10,team,zone)) } }
+	state.hiding[10]=s.HidingState {spot:2,entered_at:3,revealed_to:[1]}
+	state.hiding[20]=s.HidingState {spot:3,entered_at:3,revealed_to:[1,10,30]}
+	state.observers[10]=s.new_observer_state()
+	let o=state.observers[1]
+	o.targets[10]=s.new_awareness_record()
+	o.search.active=true
+	o.search.target_=10
+	o.search.points=[s.new_search_point()]
+	o.search.deadline=100
+	state.alerts=[_alert(24,10,1,20),_alert(25,1,10,20),_alert(26,20,1,10),_alert(27,20,1,30)]
+	state.markers=[_marker(1,10,900),_marker(2,20,800)]
+	state.next_marker=3
+	for tick in [3,4,300,604] { _word(h,s.trail_strength(c.trail,state.markers[0],tick)) }
+	_record(h,state)
+	s.remove_agent(state,10)
+	assert s.search_goal(state,1)==none&&!s.hidden(state,10)&&s.hidden(state,20)
+	assert s.awareness_record(state,1,10)==none&&len(state.alerts)==1&&len(state.markers)==1
+	assert len(state.hiding[20].revealed_to)==2&&state.hiding[20].revealed_to[1]==30
+	_record(h,state)
+	assert h[0]==(num.FLOAT ? 908707129972834162 : 8191064044734957202)
+}
+
+test "campaign senses validate standalone components with the native last tick bound" {
+	let c=s.new_config()
+	assert s.config_error(c)==""
+	c.sight.near_range=num.of(21)
+	assert s.config_error(c)=="sight.nearRange: must be in 0..range (range <= 100000)"
+	let d=s.SenseDefinitions {disguises:{},spots:{}}
+	assert s.valid_definitions(d)
+	d.spots[2]=s.HidingSpot {id:1,position:vec.new_v3(),capacity:1}
+	assert !s.valid_definitions(d)
+	let o=s.new_observer_state()
+	let r=s.new_awareness_record()
+	r.last_known_tick=0xffffffff
+	r.last_stimulus=0xffffffff
+	o.targets[0]=r
+	assert s.valid_observer(o)&&s.valid_record(r)&&s.valid_search(o.search)
+	r.last_stimulus=1
+	assert !s.valid_observer(o)&&!s.valid_record(r)
+	o.search.active=true
+	assert !s.valid_search(o.search)
+	let wear=s.DisguiseState {disguise:3,since:0xffffffff,blown:true}
+	assert s.valid_disguise(wear)
+	wear.disguise=0
+	assert !s.valid_disguise(wear)
+	let hide=s.HidingState {spot:3,entered_at:3,revealed_to:[1,2]}
+	assert s.valid_hiding(hide)
+	push(hide.revealed_to,1)
+	assert !s.valid_hiding(hide)
+}
+
+fn _guard(id:long,z:int)->s.SenseAgent {
+	let o=s.sense_agent_with(id,1,_pos(0,z),num.zero())
+	o.eye_height=num.zero()
+	return o
+}
+
+fn _target(id,team:long,z:int)->s.SenseTarget {
+	let t=s.new_sense_target()
+	t.id=id
+	t.team=team
+	t.position=_pos(0,z)
+	return t
+}
+
+fn _noise(id,source,loudness_milli:long)->s.NoiseEvent =
+	s.NoiseEvent {id,source,team:0,position:_pos(5,0),radius:num.of(10),loudness_milli}
+
+fn _los(calls:[long],o:s.SenseAgent,t:s.SenseTarget)->bool {
+	push(calls,o.id*100+t.id)
+	return t.id!=20
+}
+
+fn _heard(calls:[long],o:s.SenseAgent,n:s.NoiseEvent)->long {
+	push(calls,o.id*100+n.id)
+	return o.id==1 ? 500 : 0
+}
+
+// tests/libraries/action_bots_tests.cpp, losOrder and hearing.
+test "campaign senses preserve callback identities, hearing budgets and atomic refusal" {
+	let c=s.new_config()
+	let d=s.SenseDefinitions {disguises:{},spots:{}}
+	let state=s.new_senses_state()
+	let input=s.new_senses_input()
+	input.observers=[_guard(3,0),_guard(1,0)]
+	input.targets=[_target(20,2,1),_target(10,2,1),_target(30,1,1),_target(40,2,50)]
+	let calls:[long]=[]
+	let r=pairs.the(s.step_senses(c,d,state,0,input,(o,t)=>_los(calls,o,t),(o,n)=>_heard(calls,o,n)))
+	assert len(calls)==4&&calls[0]==110&&calls[1]==120&&calls[2]==310&&calls[3]==320
+	assert r.los_queries==4&&r.los_skipped==0&&len(r.perceived)==2
+	assert r.perceived[0].observer==1&&r.perceived[1].observer==3
+	let before:[u64]=[0]
+	let after:[u64]=[0]
+	_record(before,state)
+	assert s.step_senses(c,d,state,0,input,(o,t)=>_los(calls,o,t),(o,n)=>_heard(calls,o,n))==none
+	_record(after,state)
+	assert len(calls)==4&&before[0]==after[0]
+	pairs.clear(calls)
+	input.observers=[_guard(1,0),_guard(2,-1)]
+	input.targets=[]
+	input.noises=[_noise(7,10,500),_noise(8,11,900)]
+	c.hearing.max_noises=1
+	let b=pairs.the(s.step_senses(c,d,s.new_senses_state(),0,input,(o,t)=>_los(calls,o,t),(o,n)=>_heard(calls,o,n)))
+	assert b.noises_dropped==1&&len(calls)==2&&calls[0]==108&&calls[1]==208
+	assert len(b.perceived)==1&&b.perceived[0].strength_now==225&&b.perceived[0].suspicion==67
+	c.hearing.max_queries=1
+	let a=pairs.the(s.step_senses(c,d,s.new_senses_state(),0,input,(o,t)=>_los(calls,o,t),(o,n)=>_heard(calls,o,n)))
+	assert a.occlusion_queries==1&&a.occlusion_skipped==1&&len(calls)==3
+}

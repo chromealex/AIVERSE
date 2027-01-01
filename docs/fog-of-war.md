@@ -67,7 +67,7 @@ A preset fills every key; explicit keys override it (`fog_preset` in MCP and the
 look keys and keep the game keys `mode`, `shareAllies`, `lineOfSight`, `rockHeight`, `ellipse`, `memory`, `show`).
 
 Renderers: the draped Fog Sheet of flat maps (`engine/view/VisibilityField.cpp`), heightfield terrain
-(`GameTerrainShaders.h`) and planets (`GamePlanetShaders.h`) all call `nemiFogCover` / `nemiFogGrade` from
+(`engine/render/shaders/terrain.fdg`) and planets (`engine/render/shaders/planet.fdg`) all call `covered` and `graded` of `fog_of_war.fdg`, or the same `nemiFogCover` / `nemiFogGrade` from
 `engine/view/FogStyle.h` (GLSL for Vulkan / GL / WebGL, MSL for Metal), packed by `packFogStyle` into seven vec4.
 Terrain and planets grade the remembered ground for real (desaturate, tint, darken); the sheet is an alpha overlay
 and cannot read the colour under it, so it washes remembered ground with the memory tint instead. Weak GPUs drop
@@ -128,7 +128,7 @@ Fog of war has no end. The flat sheet and both 3D styles run `kFogOfWarMargin` (
 `engine/view/VisibilityField.h`) past every map edge, so the fog never breaks off where the map stops. Everything out
 there reads as never explored: the field falls to "unexplored" over 1.5 cells past the edge (hard-cell styles stop
 at the last cell), and the grid lines stay on the map. The 3D layer keeps the edge's floor height past the map. In
-`LocalFog`, any field mask behaves the same way past its rect (`fogFieldOut` in `engine/render/LocalFogShaders.h`).
+`LocalFog`, any field mask behaves the same way past its rect (`over_field` in `engine/render/shaders/local_fog.fdg`).
 Nothing to configure.
 
 ## Studio and MCP

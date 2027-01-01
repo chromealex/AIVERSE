@@ -1,0 +1,69 @@
+use game/headless_cli as cli
+use game/num
+use game/twin_tick as vm
+use match_bytes as bytes
+
+const MAP=@"{""size"":[18,18],""players"":[{""team"":2},{""team"":1}],
+""entities"":[{""type"":""hall"",""pos"":[8,8],""owner"":1},{""type"":""hall"",""pos"":[14,14],""owner"":2}],
+""triggers"":[{""id"":""later"",""event"":{""type"":""time"",""seconds"":9.5},
+""actions"":[{""type"":""message"",""text"":""done""}]}]}"
+const RULES=@"{""scripts"":[""scripts/game.lua""],""resources"":{""gold"":{""start"":10}},
+""types"":{""hall"":{""tags"":[""building""],""structure"":{""footprint"":[2,2]},""health"":{""max"":500}},
+""scout"":{""tags"":[""human""],""health"":{""max"":40},""move"":{""speed"":3}}},
+""triggers"":[
+{""id"":""gate"",""once"":true,""forEachPlayer"":true,""event"":{""type"":""enterArea"",""area"":[1,2,6,7],""unit"":""scout"",""tags"":[""human""],""kind"":""unit"",""player"":2},
+""conditions"":[{""type"":""resource"",""resource"":""gold"",""player"":""allies"","">"":0.5,""not"":true}],
+""actions"":[{""type"":""spawn"",""unit"":""scout"",""player"":1,""count"":3,""at"":[5,8],""attackMove"":true},
+{""type"":""disableTrigger"",""trigger"":""gate""}]}]}"
+const SOURCE=@"function on_start()
+  local defs=core.trigger_defs()
+  local d=defs[1]
+  local c=d.conditions[1]
+  local a=d.actions[1]
+  local e=d.actions[2]
+  local b=defs[2]
+  local areas=core.trigger_areas()
+  local r=areas[1]
+  local f=core.type_flags()
+  game.log('def',#defs,d.id,d.event,tostring(d.once),tostring(d.for_each_player),d.area,d.player.rel,d.player.slot,d.index,d.seconds,d.cmp,d.value)
+  game.log('filter',d.filter.type,d.filter.tags,tostring(d.filter.structures),tostring(d.filter.units),b.filter.type)
+  game.log('cond',#d.conditions,c.kind,c.player.rel,c.index,c.cmp,c.value,tostring(c.negate))
+  game.log('action',#d.actions,a.kind,a.type,a.player.slot,tostring(a.has_at),a.at_x,a.at_z,tostring(a.attack_move),a.count,a.trigger)
+  game.log('action2',e.kind,e.name,e.type,e.trigger,tostring(e.triggering_unit),e.amount,e.duration,e.stat,e.add,e.mul)
+  game.log('map',b.id,b.seconds,b.actions[1].text,#areas,r.x,r.z,r.w,r.h)
+  game.log('types',#f.tags,#f.structure,f.tags[1],f.tags[2],tostring(f.structure[1]),tostring(f.structure[2]))
+  a.player.slot=88
+  f.tags[1]=100
+  r.w=fx(0)
+  local other=core.trigger_defs()
+  game.log('again',other[1].actions[1].player.slot,core.type_flags().tags[1],core.trigger_areas()[1].w)
+  game.log('init',select('#',core.trig_init()),tostring(core.trig_enabled(1)),tostring(core.trig_enabled('1')),tostring(core.trig_enabled(4294967297)))
+  game.log('toggle',tostring(core.trig_enabled(1,nil)),tostring(core.trig_enabled(1)),tostring(core.trig_enabled(1,0)))
+  game.log('fired',tostring(core.trig_fired(1,255,1)),tostring(core.trig_fired(1,256,true)),tostring(core.trig_fired(1,-1,true)),tostring(core.trig_fired(1,'7',true)))
+  game.log('edge',tostring(core.trig_edge(2,0,'')),tostring(core.trig_edge(2,0,nil)),tostring(core.trig_edge(2,0)),tostring(core.trig_edge(0,0,true)))
+  core.trig_init()
+  game.log('again',tostring(core.trig_fired(1,255)),tostring(core.trig_fired(1,0)),tostring(core.trig_fired(1,7)),tostring(core.trig_edge(2,255,true)))
+end"
+
+test "core definitions project reads detached records and writes handler flags like ScriptStd" {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(RULES),"p/a.json":bytes.letters(MAP),"p/scripts/game.lua":bytes.letters(SOURCE)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	let expected=["def 2 gate enterArea true true 0 4 2 -1 0 >= 0","filter 1 2 false true nil","cond 1 resource 3 0 > 0.5 true",
+		"action 2 spawn 1 1 true 5 8 true 3 -1","action2 disableTrigger gate nil 0 false 0 0 2 0 1",
+		"map later 9.5 done 1 1 2 6 7","types 2 2 1 2 true false","again 1 1 6","init 0 true false false",
+		"toggle false false true","fired true false false true","edge true false false false","again true true false true"]
+	let rows=split(reply.out,"[script t=0] ")
+	if len(rows)!=len(expected)+1 { fail(reply.out[..min(len(reply.out),1000)]) }
+	for i in 0..len(expected) {
+		if !starts_with(rows[i+1],expected[i]+"\n") { fail(rows[i+1]) }
+	}
+	if !contains(reply.out,num.FLOAT ? "0ec8e094622b8661" : "c04e2128fc10b6aa") { fail(reply.out) }
+}
+
+test "core definitions project access stays unavailable to native twins" {
+	for method in ["trigger_defs","trigger_areas","type_flags","trig_init","trig_enabled","trig_fired","trig_edge"] {
+		if let _=vm.prepare_module("function tick(s) core."+method+"() end","test",{}) { fail(method) }
+	}
+}

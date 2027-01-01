@@ -1,0 +1,82 @@
+// The light in the water of the NEREID sea, for its own pictures and for what swims in it.
+
+use sea_lens
+use sea_waves
+
+// How the waves gather the light at a depth dw under a place of the surface; foot: size of a pixel there. Light bent by a slope lands a quarter of
+// the depth times that slope aside.
+// A short wave brings its light together a little way under itself; below that its rays have crossed and lie even. So the deeper the bed, the
+// longer the shortest wave that still draws on it: with all of them the place on the surface a ray came through is no longer one, and the net
+// tears into bright sheets with hard folds.
+fn caustic(waves: [vec4], slopes: texture2d_array, slopes_sampler: sampler, q: vec2, dw, foot: float) -> float {
+	let bend = 0.25*min(dw, 40.0)*waves[2].x
+	let wide = max(foot, dw*0.03)
+	let lod = vec2(log2(max(wide*waves[5].z, 1.0)), log2(max(wide*waves[6].z, 1.0)))
+	var c = q
+	for pass in 0..3 { // where on the surface the light of this place came through
+		c = q+bend*(sample_level(slopes, slopes_sampler, sea_waves.sheet_uv(waves, c, 2), 2, lod.x).xy+sample_level(slopes, slopes_sampler, sea_waves.sheet_uv(waves, c, 3), 3, lod.y).xy)
+	}
+	var east = vec2(1.0, 0.0)
+	var north = vec2(0.0, 1.0)
+	for band in 2..4 {
+		let l = select(lod.y, lod.x, band==2)
+		let e = select(9.31, 58.7, band==2)/170.0*exp2(l)
+		let at = sample_level(slopes, slopes_sampler, sea_waves.sheet_uv(waves, c, band), band, l).xy
+		let b = sample_level(slopes, slopes_sampler, sea_waves.sheet_uv(waves, c+vec2(e, 0.0), band), band, l).xy
+		let d = sample_level(slopes, slopes_sampler, sea_waves.sheet_uv(waves, c+vec2(0.0, e), band), band, l).xy
+		east -= (b-at)*(bend/e)
+		north -= (d-at)*(bend/e)
+	}
+	return 0.42+0.62*min(1.0/(max(foot*2.0, 0.0)+abs(east.x*north.y-east.y*north.x)+0.13), 4.0)
+}
+
+// The star's light under water, from the body: bent towards the vertical.
+fn sun_under(lens: sea_lens.Lens, up: vec3) -> vec3 {
+	let mu = dot(up, lens.sun.xyz)
+	let s = (lens.sun.xyz-up*mu)*0.75
+	return normalize(s+up*sqrt(max(1.0-dot(s, s), 0.05)))
+}
+
+// The light that comes down on the water. sun: of the star, sky: of the whole sky on level ground, mu: sine of the star's height.
+fn daylight(sun, sky: vec3, mu: float) -> vec3 { return sun*max(mu, 0.0)*0.95+sky }
+
+// Light the water throws to an eye in it, along a ray: closed form, for daylight that fades with depth. depth: of the water over the eye.
+// Up it is far brighter than down, as light under water is: a third more or less for every ten degrees near the horizon.
+fn glow(lens: sea_lens.Lens, d: vec3, t, depth: float, up, day: vec3) -> vec3 {
+	let light = day*exp(-lens.down.xyz*depth)
+	let e = max(lens.lost.xyz-lens.down.xyz*dot(d, up), lens.lost.xyz*0.12)
+	let b = lens.lost.xyz*lens.tint.xyz*exp(1.25*dot(d, up)/(1.0+max(dot(d, up), 0.0)))
+	let g = float(0.86)
+	let k = 1.0+g*g-2.0*g*dot(d, sun_under(lens, up))
+	let beam = 0.78*exp(-depth*0.018)*smoothstep(0.02, 0.3, dot(up, lens.sun.xyz))
+	return light*b*(1.0+beam*(1.0-g*g)/(k*sqrt(k))*0.24)*(1.0-exp(-e*t))/e*0.0796
+}
+
+// Of the light of what an eye under water sees there is this much left: it was lost on the way down to it and on the way to the eye. uv: of the view.
+fn left(lens: sea_lens.Lens, waves: [vec4], slopes: texture2d_array, slopes_sampler: sampler, depth: texture2d, uv: vec2) -> vec3 {
+	let d = sea_lens.ray(lens, uv)
+	let t = min(sea_lens.ground_far(lens, depth, sea_lens.rows(lens, uv), d), 10000.0)
+	let p = d*t
+	let up = lens.up.xyz
+	let z = max(lens.down.w-dot(p, up), 0.0)
+	let foot = t*lens.b.w
+	let s = sun_under(lens, up)
+	var n = cross(dpdx(p), dpdy(p))
+	n *= select(1.0, -1.0, dot(n, d)>0.0)/max(length(n), 0.000000001)
+	var net = float(1.0)
+	if z>0.05&&z<60.0&&t<200.0 {
+		// The light net lies on what looks up and to the light, not on the underside of a boat or the far wall of a berg.
+		let gathered = caustic(waves, slopes, slopes_sampler, sea_waves.place(waves, p+s*(z/max(dot(s, up), 0.35))), z, foot)
+		net = mix(1.0, gathered, smoothstep(0.0, 0.4, z)*exp(-z*(0.03+0.15*lens.lost.y))*smoothstep(0.6, 0.15, foot)*smoothstep(0.02, 0.2, lens.sun.w)*smoothstep(-0.2, 0.3, dot(n, up))*smoothstep(0.0, 0.25, dot(n, s)))
+	}
+	return exp(-lens.lost.xyz*t-lens.down.xyz*z)*net
+}
+
+// The picture of the sky for the mirror of the water: which way a point of it looks, y up, and where the star is there.
+fn sky_way(uv: vec2) -> vec3 {
+	let turn = uv.x*3.1415927
+	let high = uv.y*uv.y*1.5707963
+	return vec3(cos(high)*cos(turn), sin(high), cos(high)*sin(turn))
+}
+
+fn sky_star(mu: float) -> vec3 { return vec3(sqrt(max(0.0, 1.0-mu*mu)), mu, 0.0) }

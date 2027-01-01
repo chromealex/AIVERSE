@@ -1,5 +1,4 @@
 #include "Renderer3D.h"
-#include "ModelShaders.h"
 #include "GiMainCpuBridge.h"
 #include "GiMainGpuBridge.h"
 #include "GiTextureBudget.h"

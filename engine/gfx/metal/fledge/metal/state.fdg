@@ -1,0 +1,805 @@
+// What the Metal backend keeps (macOS, iOS). The C++ class (MetalDevice.cpp) calls it through one function value, see calls.fdg.
+// Objects in the lists are used again and changed in place: memory of long-lived data that is replaced stays until the device ends.
+// Completed work is found by asking the command buffers in the order of the queue, without callbacks of the driver's threads.
+use c
+use metal/api as m
+use objc
+
+const FLIGHT = 3 // frames that the GPU may still work on
+const UNITS = 32 // textures of a pass
+const SAMPLERS = 16
+const COLORS = 4 // kMaxRenderTargetColors
+const ATTRIBUTES = 8
+const UNIFORM_SLOTS = 8
+const UNIFORM_MOST: long = 32768
+const TABLE_SLOT = 10 // kTextureTableMetalBufferSlot
+
+// PixelFormat of Gfx.h
+const RGBA8 = 0
+const R8 = 1
+const DEPTH = 2
+const RGBA32F = 3
+const ETC2_RGB8 = 4
+const ETC2_RGBA8 = 5
+const BC1 = 6
+const BC3 = 7
+const BC7 = 8
+const ASTC_FOUR = 9
+const ASTC_SIX = 10
+const RGBA8_SRGB = 11
+const RGBA16F = 12
+const BC4 = 13
+const BC5 = 14
+const EAC_R11 = 15
+const RG8 = 16
+const R16F = 17
+const RG16F = 18
+const R32F = 19
+const RG32F = 20
+const BC6H_UFLOAT = 21
+const BC6H_SFLOAT = 22
+const BC1_SRGB = 23
+const BC3_SRGB = 24
+const BC7_SRGB = 25
+const ETC2_RGB8_SRGB = 26
+const ETC2_RGBA8_SRGB = 27
+const ASTC_FOUR_SRGB = 28
+const ASTC_SIX_SRGB = 29
+
+// TextureDimension
+const D1 = 0
+const D2 = 1
+const D3 = 2
+const D2_ARRAY = 3
+const CUBE = 4
+const CUBE_ARRAY = 5
+
+// BufferType
+const VERTEX = 0
+const INDEX = 1
+const STORAGE = 2
+const INDIRECT = 3
+
+// Places in the row of numbers that C++ reads without a call.
+const SEEN_HEALTHY = 0
+const SEEN_FRAME = 1 // a command buffer records
+const SEEN_IN_PASS = 2
+const SEEN_COMPUTING = 3
+const SEEN_SERIAL = 4
+const SEEN_DISPATCHED = 5
+const SEEN_CAPTURED = 6 // the last frame whose picture was copied
+const SEEN_TRACING = 7
+const SEEN = 8
+
+// Kinds of reads.
+const READ_BUFFERS = 0
+const READ_DEPTH = 1
+const READ_COLOR = 2
+const READ_TEXTURES = 3
+const READ_CAPTURES = 4
+const READ_SCREEN = 5
+
+// What the text of a shader defines.
+const HAS_GPU_INSTANCES: long = 1
+const HAS_SSR: long = 2
+const HAS_RECEIVER: long = 4
+const HAS_HEIGHT: long = 8
+const HAS_GBUFFER: long = 16
+const HAS_GI: long = 32
+const HAS_VT: long = 64
+const HAS_ENVIRONMENT: long = 128
+const HAS_GRAPH: long = 256
+const HAS_REFLECTIONS: long = 512
+const HAS_UNFIT: long = 1024 // something that a variant for indirect commands does not know
+const HAS_ALPHA: long = 2048
+const HAS_PALETTE: long = 4096
+const HAS_SAMPLES: long = 8192
+
+// The row of a pipeline from C++.
+const P_SHADER = 0
+const P_STRIDE = 1
+const P_LINES = 2
+const P_INDEX = 3
+const P_CULL = 4
+const P_BLEND = 5
+const P_DEPTH_TEST = 6
+const P_DEPTH_WRITE = 7
+const P_COLOR_WRITE = 8
+const P_DEPTH_ONLY = 9
+const P_BIAS = 10
+const P_SLOPE = 11
+const P_SAMPLES = 12
+const P_COLORS = 13
+const P_FORMATS = 14 // 4
+const P_PER_INSTANCE = 18
+const P_EQUAL = 19
+const P_ALWAYS = 20
+const P_ATTRIBUTES = 21
+const P_ATTRIBUTE = 22 // location, format, offset of each of 8
+const P_ROW: long = 368 // bytes
+
+struct Host {
+	say: fn(str) // a line for stderr
+	fault: fn(str) // the text of Device::lastError
+	text: fn(str) // the text that an operation gives
+	// Room in C++ for bytes that came from the GPU: ticket of the callback, width, height, bytes. 0 bytes: it failed.
+	room: fn(long, long, long, long) -> ptr
+	packed: fn(str, ptr) -> long // the size of a file that the game ships, 0 without it; its address goes to the place
+	timed: fn(bool) // the wait for a drawable begins, ends
+}
+
+// Shaders and pipelines that were compiled before the game ran (assets.fdg).
+struct Assets {
+	ships: bool // looks for them
+	capture: str // where the text of every shader is written, or ""
+	output: str // where the archive of all pipelines is written at the end, or ""
+	archive: objc.id // nil without one
+	libraries: {str: objc.id} // by the digest of the text; nil ones were looked for
+	hits: int
+	misses: int
+	pipelines: int
+	failures: int
+	kept: str // the archive that this computer keeps, or ""
+	loaded: bool
+	queue: objc.id // that adds to it
+	work: objc.id // a block that adds one of `waiting`
+	waiting: mutex[[long]] // descriptors, lent to the queue
+}
+
+struct Settings {
+	strict: bool // only libraries that were compiled before
+	wait: f64 // seconds until a wait for the GPU gives up
+	clip: bool // records a film: every picture is read
+	late: bool // the drawable is taken at the first pass on the screen
+	encoded: bool // NEMI_GPU_ENCODED_ICB
+	experimental: bool // NEMI_EXPERIMENTAL_METAL_ICB
+	trace: bool // NEMI_ICB_TRACE
+	dirty: bool // NEMI_METAL_ICB_DIRTY_UPDATES
+	labels: bool // NEMI_METAL_LABELS
+	diagnose: bool // times of scopes that are wrong are told
+	salt: str // a line before every shader, so that no cache of the system has it
+	phone: bool // iOS
+	simulator: bool
+}
+
+// Copies of an indirect buffer for the submissions of one frame slot; `valid` bytes of each are written.
+struct Snapshots {
+	buffers: [objc.id]
+	sizes: [long]
+	valid: [long]
+}
+
+struct Buffer {
+	live: bool
+	kind: int
+	size: long
+	count: int // 1, or FLIGHT for one that changes: a copy for each frame that the GPU may still read
+	storage: bool
+	snapshot: bool
+	discard: bool // a write at 0 replaces all
+	bufs: [objc.id]
+	mapped: [ptr] // where they are in memory
+	updated: long // the frame of the last write
+	cursor: int // of the snapshots of this frame
+	snapshots: [Snapshots]
+	counted: bool
+	updates: long
+	requested: long
+	written: long
+	preserved: long
+	compared: long
+	skipped: long
+	allocations: long
+	reused: long
+}
+
+struct Texture {
+	live: bool
+	tex: objc.id
+	sampler: objc.id
+	format: int
+	dimension: int
+	native: long // MTLPixelFormat
+	w: int
+	h: int
+	depth: int
+	layers: int
+	levels: int
+	samples: int
+	usage: long
+	mips: bool // made anew after a write
+	storage: bool
+	repeat: bool
+	linear: bool
+	compare: bool
+}
+
+struct View {
+	live: bool
+	tex: objc.id
+	parent: int
+}
+
+struct Sampler {
+	live: bool
+	state: objc.id
+}
+
+struct Table {
+	live: bool
+	buffer: objc.id
+	textures: [objc.id]
+	capacity: int
+}
+
+struct Compute {
+	live: bool
+	state: objc.id
+	table: int // entries of the texture table it declares, 0: none
+}
+
+struct Shader {
+	live: bool
+	vertex: objc.id
+	fragment: objc.id // nil: only depth
+	source: str
+	linear: bool
+	marks: long // HAS_*, what its text defines
+	macro: int // the MACRO mode it is made for, -1: not one
+	icb_macro: int // the same for commands that the GPU writes
+	graph: int // textures of a graph
+	rows: int // instances of a rigid mesh, 0: not one
+}
+
+// A text that Metal compiles, for one or more shaders.
+struct Compile {
+	key: str
+	job: ptr // null: done
+	wrong: str
+	shader: Shader
+}
+
+struct ShaderJob {
+	compile: int
+	shader: int // made when it was first asked for
+}
+
+struct PipelineJob {
+	job: ptr
+	about: objc.id // MTLRenderPipelineDescriptor
+	row: ptr
+	plain: bool // the second try, without commands of the GPU
+	pipeline: int
+	wrong: str
+}
+
+struct Pipeline {
+	live: bool
+	state: objc.id
+	depth: objc.id
+	row: ptr // what C++ gave, a copy: P_*
+	shader: int
+	lines: bool
+	index: long // bytes of an index, 0: none
+	cull: long // MTLCullMode
+	depth_only: bool
+	colors: int
+	bias: f32
+	slope: f32
+	samples: int
+	same_formats: bool // of all colours
+	format: int
+	indirect: bool // state takes indirect command buffers
+	icb_state: objc.id // the variant for commands of the GPU or a list: its textures are in an argument buffer. nil: none
+	icb_encoder: objc.id
+	mesh_state: objc.id
+	mesh_tried: bool
+	mesh_rows: int
+	hdr: int // the variant for RGBA16F, and its shader
+	hdr_shader: int
+	hdr_failed: bool
+	hdr_shader_job: int
+	hdr_job: int
+}
+
+// The fragment function of a shader with its textures in an argument buffer, nil if there is none.
+struct Variant {
+	key: str
+	fragment: objc.id
+}
+
+// Bytes on their way from the GPU, in rows of `pitch`.
+struct Read {
+	command: objc.id
+	buffer: objc.id
+	kind: int // READ_*, each has its own limit
+	ticket: long
+	w: long
+	h: long // 0: bytes without rows, w of them
+	pitch: long
+	bytes: long // of a row
+	swap: bool // BGRA
+	opaque: bool // alpha becomes 1
+}
+
+// A command buffer that has been committed.
+struct Sent {
+	command: objc.id
+	serial: long
+	shown: bool // its time is the time of a frame
+}
+
+struct Page {
+	buffer: objc.id
+	mapped: ptr
+	used: long
+	fence: long
+}
+
+struct Marker {
+	token: long
+	command: objc.id
+}
+
+struct TimedFrame {
+	tag: long
+	command: objc.id
+}
+
+struct Scope {
+	tag: long
+	command: objc.id
+	samples: objc.id
+	processor: long // both clocks when it began
+	gpu: long
+	ended: bool
+}
+
+// The encoders of a frame.
+struct Line {
+	command: objc.id
+	samples: objc.id
+	labels: [long] // texts of C++ that stay, 0: none
+	computes: [bool]
+	processor: long
+	gpu: long
+	frame: long
+	dropped: int
+}
+
+struct ModelTimes {
+	frame: long
+	command: objc.id
+	samples: objc.id
+	whole: bool
+}
+
+struct Times {
+	frames: [TimedFrame]
+	scopes: [Scope]
+	in_scope: bool
+	scope_known: bool
+	scope_set: objc.id
+	scope_mode: int
+	scope_pool: [objc.id] // counters are few, so they are used again
+	marker: objc.id
+	told: int
+	label: long // of the encoders that follow
+	line_on: bool
+	line_open: bool // the last of lines is of the frame that records
+	line_set: objc.id
+	lines: [Line]
+	line_pool: [objc.id]
+	model_on: bool
+	model_set: objc.id
+	model_samples: objc.id
+	model_marks: int
+	models: [ModelTimes]
+}
+
+// ---- acceleration structures
+
+const ACCEL_EMPTY = 0 // AccelState
+const ACCEL_ENCODED = 1
+const ACCEL_BUILT = 2
+const ACCEL_COMPACTED = 3
+const ACCEL_FAILED = 4
+
+struct Ring {
+	buffer: objc.id
+	size: long
+	serial: long
+}
+
+struct Accel {
+	live: bool
+	made: objc.id
+	top: bool
+	state: int
+	flags: long
+	bytes: long
+	uncompacted: long
+	scratch_bytes: long
+	primitives: long
+	serial: long // the frame of the build
+	limit: long // most bytes of the only build, 0: none
+	first_bytes: long
+	attempted: bool
+	compact_size: objc.id // the GPU writes the size of a compacted copy into it
+	capacity: long
+	scratch: objc.id
+	rings: [Ring]
+	last: [objc.id] // the bottom levels of the last build, each once
+	last_ids: [int]
+	built: bool
+	stamp: long // of the build that has seen this bottom level, and its place there
+	place: int
+}
+
+struct Retired {
+	object: objc.id
+	serial: long
+}
+
+// Places in ray_counts, the order of RayTracingStats.
+const LIVE_BOTTOM = 0
+const LIVE_TOP = 1
+const BOTTOM_BUILDS = 2
+const COMPACTIONS = 3
+const TOP_BUILDS = 4
+const TOP_REFITS = 5
+const BOTTOM_REFITS = 6
+const REFUSED = 7
+const ACCEL_BYTES = 8
+const SCRATCH_BYTES = 9
+const INSTANCE_BYTES = 10
+const RAY_COUNTS = 11
+
+// ---- indirect commands
+
+// What one submission of commands that the CPU writes uses; it comes back with its frame slot.
+struct Icb {
+	commands: objc.id
+	capacity: long
+	uniforms: [objc.id]
+	uniform_room: [long]
+	table: objc.id // textures and samplers
+}
+
+// Places in the lists of a Material.
+const ATLAS = 0
+const PAGES = 1
+const COVERAGE = 2
+const FIRST_MAP = 3 // 6 of them
+const FIRST_GRAPH = 9 // 4
+const MAPS = 13
+
+// The textures of one command that the GPU writes. They are held, and looked at again before the draw.
+struct Material {
+	vt: bool
+	pbr: bool
+	graph: int
+	ids: [int] // 0: none
+	textures: [objc.id]
+	samplers: [objc.id]
+}
+
+struct GpuIcb {
+	commands: objc.id
+	capacity: long
+	count: long
+	frame: long
+	container: objc.id
+	table: objc.id
+	slots: objc.id
+	instances: objc.id
+	instance_bytes: long // what is in it
+	uniforms: [objc.id]
+	materials: [Material] // used again
+	many: int // materials of this list, 0: that of the pass
+	owners: long
+	executed: bool
+	guarded: bool
+}
+
+struct Ordered {
+	commands: objc.id
+	capacity: long
+	container: objc.id
+	ranges: objc.id
+	source: objc.id // of the commands and the instances
+	indices: objc.id
+	tables: [objc.id] // of the materials of each page
+	pages: [long] // first | count<<32
+	many: int // pages of this list
+	used: long // bits: the table of a page is taken
+	at: long
+	count: long
+	ticket: long
+	frame: long
+}
+
+// Reversible experiments of the environment, each off by default.
+struct Trials {
+	inherit: bool // NEMI_METAL_CPU_MDI_INHERIT_PIPELINE
+	tail: int // NEMI_METAL_CPU_MDI_EMPTY_TAIL: 0 or 128 empty commands are run too, -1: none are made
+	depth_uniforms: int // NEMI_METAL_CPU_MDI_SKIP_DEPTH_FRAGMENT_UNIFORMS: 0 or 1, -1: unset
+	command_vt: bool // NEMI_EXPERIMENTAL_ICB_PER_COMMAND_VT
+	command_pbr: bool // NEMI_EXPERIMENTAL_ICB_PER_COMMAND_PBR
+	profile: bool // NEMI_ICB_PROFILE
+	every: int // NEMI_ICB_PROFILE_REPORT_EVERY
+	slow: bool // NEMI_ICB_SLOW_TRACE
+	slow_ms: f64
+	slow_from: long
+	slow_place: int
+	told_tail: bool
+	told_depth: bool
+	told_slow: int
+	submissions: int
+	commands: long
+	totals: [f64]
+}
+
+struct Device {
+	assets: Assets
+	times: Times
+	tries: Trials
+	host: Host
+	set: Settings
+	seen: ptr
+	cell: ptr // 4 KB for the arguments of one call
+	device: objc.id
+	queue: objc.id
+	layer: objc.id
+	cmd: objc.id
+	enc: objc.id
+	computing: objc.id
+	icb_blit: objc.id
+	recording: bool
+	in_pass: bool
+	in_compute: bool
+	in_icb: bool
+	healthy: bool
+	frame: long
+	completed: long
+	last: Sent // the last frame that was committed
+	sent: [Sent] // up to FLIGHT frames, the oldest first
+	frame_ms: f64
+	fb_w: int
+	fb_h: int
+	drawable: objc.id
+	drawable_texture: objc.id
+	pending: bool // the drawable has not been asked for
+	depth: objc.id
+	depth_w: int
+	depth_h: int
+	readable: bool
+	first_pass: bool
+	tier2: bool // argument buffers
+	resource_ids: bool // macOS 13, iOS 16
+	apple2: bool
+	bc: bool
+	buffers: [Buffer]
+	free_buffers: [int]
+	textures: [Texture]
+	free_textures: [int]
+	views: [View]
+	free_views: [int]
+	samplers: [Sampler]
+	free_samplers: [int]
+	tables: [Table]
+	free_tables: [int]
+	computes: [Compute]
+	free_computes: [int]
+	shaders: [Shader]
+	free_shaders: [int]
+	pipelines: [Pipeline]
+	free_pipelines: [int]
+	compiles: [Compile]
+	compile_of: {str: int} // the text with its kind -> place
+	shader_jobs: [ShaderJob]
+	pipeline_jobs: [PipelineJob]
+	variants: [Variant]
+	// the pass and what is set in it
+	pass_w: int
+	pass_h: int
+	pass_samples: int // of begin_targets, 0: a simple pass
+	pass_colors: int // the same, -1
+	pass_format: int
+	hdr: bool // its colour is linear
+	pipeline: int
+	mesh_bound: bool // the encoder has the mesh form of the pipeline
+	vertices: int
+	vertices_at: long
+	indices: int
+	indices_at: long
+	cached: bool // what is bound already is not bound again
+	textures_set: [objc.id] // of the fragments, UNITS
+	samplers_set: [objc.id]
+	textures_bound: [long] // their addresses, 0: unknown
+	samplers_bound: [long]
+	vertices_bound: long
+	vertices_bound_at: long
+	uniforms: [[Page]] // for each frame that may be in flight
+	uniform_page: int
+	keeps_uniforms: bool // for indirect commands
+	uniform_buffers: bool // the GPU writes commands: uniforms are always in buffers
+	uniform_bytes: [ptr] // the last of each slot, UNIFORM_SLOTS of UNIFORM_MOST
+	uniform_sizes: [long]
+	rows_buffer: objc.id // where the uniforms of slot 0 are, if they are in a buffer
+	rows_at: long
+	rows_bytes: long
+	mesh_vertices: long
+	mesh_vertices_at: long
+	mesh_indices: long
+	mesh_indices_at: long
+	mesh_range: [int]
+	mesh_draws: long
+	mesh_tables: long
+	meshes: bool // mesh shaders may be used
+	stages: bool // macOS 13, iOS 16: resources are declared for their stages
+	background: bool // HDR variants are compiled while other things are drawn
+	multi: bool // a list of draws goes as one command
+	prefix: str // before every shader
+	linear_prefix: str // the same for targets with linear colours
+	reads: [Read]
+	markers: [Marker]
+	next_marker: long
+	staging: [Page] // of writes into storage buffers, one for each frame that may be in flight
+	compute: int // the pipeline that is set
+	math_mode: bool // macOS 15, iOS 18
+	presenting: bool // the frame is shown
+	capture: long // the ticket of a picture of the screen, 0: none
+	capture_wait: int // frames until a drawable can be read
+	trace_frame: long // of a capture for Xcode, 0: none
+	trace_path: str
+	tracing: bool
+	compute_table: int
+	rays: bool
+	fast_rays: bool // by hardware
+	words: [u64] // the result of a message, 3
+	accels: [Accel]
+	free_accels: [int]
+	retired: [Retired]
+	ray_counts: [long]
+	ray_stamp: long
+	icbs: [[Icb]] // for each frame that may be in flight
+	icb_next: int
+	icb_about: objc.id
+	gpu_icbs: [[GpuIcb]]
+	gpu_icb_next: int
+	gpu_icb_state: objc.id
+	gpu_icb_encoder: objc.id // of its argument buffer
+	icb_bytes: long // of instances that were written in this frame
+	ordered: [[Ordered]]
+	ordered_next: int
+	ordered_serial: long
+	ordered_state: objc.id
+	ordered_encoder: objc.id
+}
+
+fn show(d: Device, place: int, v: long) { m.put(d.seen, place, v) }
+
+fn clear_bindings(d: Device) {
+	for i in 0..UNITS {
+		d.textures_bound[i] = 0
+		d.samplers_bound[i] = 0
+	}
+	d.vertices_bound = 0
+	d.rows_buffer = objc.nil()
+	d.rows_bytes = 0
+	d.mesh_vertices = 0
+	d.mesh_indices = 0
+}
+
+fn enter(d: Device, encoder: objc.id) {
+	d.enc = encoder
+	d.in_pass = !objc.is_nil(encoder)
+	show(d, SEEN_IN_PASS, shown(d.in_pass))
+}
+
+fn shown(v: bool) -> long { return v ? 1 : 0 }
+
+fn fail_device(d: Device) {
+	d.healthy = false
+	show(d, SEEN_HEALTHY, 0)
+}
+
+// ---- rows of 8-byte values from C++
+
+fn at(row: ptr, i: int) -> long { return m.get(row, i) }
+
+fn int_at(row: ptr, i: int) -> int { return int(m.get(row, i)) }
+
+fn flag_at(row: ptr, i: int) -> bool { return m.get(row, i)!=0 }
+
+fn float_at(row: ptr, i: int) -> f32 { return m.get_float(row, 2*i) }
+
+fn put(row: ptr, i: int, v: long) { m.put(row, i, v) }
+
+// ---- the parts of the frame that is open: an encoder ends when another one or the frame needs the command buffer
+
+fn busy(d: Device) -> bool { return d.in_pass||d.in_compute||d.in_icb }
+
+// Between the encoders of a frame, where copies may be written down.
+fn between(d: Device) -> bool { return d.recording&&!busy(d) }
+
+fn slot(d: Device) -> int { return int(d.frame%FLIGHT) }
+
+fn blit(d: Device) -> objc.id { return m.blit_encoder(d.cmd) }
+
+// A command buffer for work outside of frames, or that of the frame.
+fn commands(d: Device) -> objc.id { return d.recording ? d.cmd : m.command_buffer(d.queue) }
+
+fn new_shared(d: Device, size: long) -> objc.id { return m.new_buffer(d.device, size, m.STORAGE_SHARED) }
+
+fn error_text(e: ptr, none: str) -> str {
+	let error = objc.take(c.ptr_at(e, 0))
+	return objc.is_nil(error) ? none : objc.text(m.description(error))
+}
+
+// The place for an NSError, empty.
+fn no_error(d: Device) -> ptr {
+	let e = c.offset(d.cell, 4088)
+	m.put(e, 0, 0)
+	return e
+}
+
+// ---- waiting and what is done
+
+const DONE = 4 // MTLCommandBufferStatusCompleted
+const BROKEN = 5 // MTLCommandBufferStatusError
+
+fn _ended(d: Device, s: Sent, status: long) {
+	if status==BROKEN {
+		d.host.say("[metal] command buffer failed: "+(objc.is_nil(m.error(s.command)) ? "unknown" : objc.text(m.description(m.error(s.command)))))
+		fail_device(d)
+		return
+	}
+	d.completed = max(d.completed, s.serial)
+	if s.shown { d.frame_ms = (m.gpu_end(s.command)-m.gpu_start(s.command))*1000.0 }
+}
+
+// Looks which of the committed frames are done.
+fn poll(d: Device) {
+	while len(d.sent)>0 {
+		let s = d.sent[0]
+		let status = m.status(s.command)
+		if status<DONE { return }
+		_ended(d, s, status)
+		remove(d.sent, 0)
+	}
+}
+
+fn fence(d: Device) -> long {
+	poll(d)
+	return d.healthy ? d.completed : 0
+}
+
+// Waits for a committed command buffer, but not forever: a GPU that hangs would keep the program.
+fn wait(d: Device, command: objc.id, what: str) -> bool {
+	if objc.is_nil(command) { return false }
+	let start = m.seconds()
+	while true {
+		let status = m.status(command)
+		if status==DONE { return true }
+		if status==BROKEN { return false }
+		let waited = m.seconds()-start
+		if waited>d.set.wait {
+			d.host.say($"[metal] GPU wait timed out after {int(d.set.wait)} s ({what}): command buffer status {status}")
+			return false
+		}
+		m.pause(waited<0.01 ? 50 : 1000)
+	}
+	return false
+}
+
+// Empties a list without a new one, whose memory would stay.
+fn clear_ids(list: [objc.id]) {
+	while len(list)>0 { pop(list) }
+}
+
+// A buffer of at least `size` bytes: the one there is, or a new one.
+fn at_least(d: Device, old: objc.id, size: long) -> objc.id {
+	return !objc.is_nil(old)&&m.length(old)>=size ? old : new_shared(d, size)
+}

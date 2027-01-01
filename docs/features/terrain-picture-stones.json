@@ -27,7 +27,7 @@
     "engine/view/game/GameTerrain.cpp",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
-    "engine/view/game/GameTerrainShaders.h",
+    "engine/render/shaders/terrain.fdg",
     "engine/view/game/GameView.cpp",
     "examples/world/picture-stones/README.md",
     "examples/world/picture-stones/game.json",

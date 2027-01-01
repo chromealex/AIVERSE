@@ -1,0 +1,373 @@
+// H.264, HEVC and AAC through the codecs of Android: AMediaCodec of libmediandk. `row`: the numbers of one codec that the host keeps,
+// CELLS zeros at first. GPU-TWIN: exempt - input and output of the codecs of the system.
+use native
+
+const CODEC = 0
+const KIND = 1
+const ENDED = 2
+const WIDTH = 3
+const HEIGHT = 4
+const STRIDE = 5
+const SLICE = 6 // lines of the light plane with those that are not shown
+const COLOR = 7
+const LEFT = 8
+const TOP = 9
+const RIGHT = 10
+const BOTTOM = 11
+const RATE = 12
+const CHANNELS = 13
+const ROOM = 14 // size of a buffer
+const INFO = 15 // AMediaCodecBufferInfo: offset and size, time, flags
+const FUNCTIONS = 18
+const CELLS = 32
+
+const PICTURES = 1
+const SOUND = 2
+const ENCODER = 3
+
+// Functions that every sample needs, in their places behind FUNCTIONS
+const TAKE_INPUT = 0
+const INPUT = 1
+const SEND = 2
+const TAKE_OUTPUT = 3
+const OUTPUT = 4
+const GIVE_BACK = 5
+let _often = ["dequeueInputBuffer", "getInputBuffer", "queueInputBuffer", "dequeueOutputBuffer", "getOutputBuffer", "releaseOutputBuffer"]
+
+const PLANAR = 19 // COLOR_FormatYUV420Planar: three planes
+const NV12 = 21
+const PACKED_NV12 = 39
+const FLEXIBLE = 0x7f420888
+const QUALCOMM = 0x7fa30c00 // NV12 with their distances
+
+const WHOLE = 1 // flags of a buffer
+const CONFIG = 2
+const END = 4
+
+// What the host gets for every result (`take`). A picture: its planes, the bytes from line to line of light and color, width, height, and nothing for
+// v when the color is in pairs. Sound: its data, the rate, the channels. From an encoder: the data. Then size, flags and time.
+
+fn _library() -> long { return native.library(["libmediandk.so"]) }
+
+fn _say(name: str, a, b, c, d, e: long) -> long {
+	let f = native.symbol(_library(), name)
+	return f==0 ? 0 : native.call(f, a, b, c, d, e)
+}
+
+fn _codec(row: [long], name: str) -> int { return native.small(_say($"AMediaCodec_{name}", row[CODEC], 0, 0, 0, 0)) }
+
+fn _put(format: long, key: str, v: int) {
+	let name = native.text(key)
+	_say("AMediaFormat_setInt32", format, native.at_bytes(name), v, 0, 0)
+}
+
+fn _put_bytes(format: long, key: str, data: ptr, size: int) {
+	let name = native.text(key)
+	_say("AMediaFormat_setBuffer", format, native.at_bytes(name), native.at(data), size, 0)
+}
+
+fn _number(format: long, key: str, other: long) -> long {
+	if format==0 { return other }
+	let name = native.text(key)
+	let out: [int] = [0]
+	return _say("AMediaFormat_getInt32", format, native.at_bytes(name), native.at_ints(out), 0, 0)&0xff!=0 ? out[0] : other
+}
+
+fn _format(kind: str) -> long {
+	let format = _say("AMediaFormat_new", 0, 0, 0, 0, 0)
+	let key = native.text("mime")
+	let value = native.text(kind)
+	_say("AMediaFormat_setString", format, native.at_bytes(key), native.at_bytes(value), 0, 0)
+	return format
+}
+
+fn close(row: [long]) {
+	if row[CODEC]!=0 {
+		_codec(row, "stop")
+		_codec(row, "delete")
+	}
+	row[CODEC] = 0
+}
+
+fn _start(row: [long], kind: str, format: long, encoder: bool) -> bool {
+	close(row)
+	row[ENDED] = 0
+	let name = native.text(kind)
+	row[CODEC] = _say(encoder ? "AMediaCodec_createEncoderByType" : "AMediaCodec_createDecoderByType", native.at_bytes(name), 0, 0, 0, 0)
+	var ok = row[CODEC]!=0
+	if ok {
+		let library = _library()
+		for i in 0..len(_often) { row[FUNCTIONS+i] = native.symbol(library, $"AMediaCodec_{_often[i]}") }
+		ok = native.small(_say("AMediaCodec_configure", row[CODEC], format, 0, 0, encoder ? 1 : 0))==0&&_codec(row, "start")==0
+	}
+	_say("AMediaFormat_delete", format, 0, 0, 0, 0)
+	if !ok { close(row) }
+	return ok
+}
+
+// `first` and `second`: the parameter sets; HEVC has them all in the first.
+fn open_pictures(row: [long], hevc: bool, width, height: int, first: ptr, first_size: int, second: ptr, second_size: int) -> bool {
+	let kind = hevc ? "video/hevc" : "video/avc"
+	let format = _format(kind)
+	_put(format, "width", width)
+	_put(format, "height", height)
+	_put(format, "color-format", FLEXIBLE)
+	_put_bytes(format, "csd-0", first, first_size)
+	if !hevc { _put_bytes(format, "csd-1", second, second_size) }
+	row[KIND] = PICTURES
+	row[WIDTH] = width
+	row[HEIGHT] = height
+	row[COLOR] = NV12
+	row[RIGHT] = -1 // no picture before the format is known
+	row[BOTTOM] = -1
+	return _start(row, kind, format, false)
+}
+
+fn open_sound(row: [long], rate, channels: int, config: ptr, size: int) -> bool {
+	let format = _format("audio/mp4a-latm")
+	_put(format, "sample-rate", rate)
+	_put(format, "channel-count", channels)
+	_put(format, "is-adts", 0)
+	_put_bytes(format, "csd-0", config, size)
+	row[KIND] = SOUND
+	row[RATE] = rate
+	row[CHANNELS] = channels
+	return _start(row, "audio/mp4a-latm", format, false)
+}
+
+// H.264 from NV12: `frames` pictures in `per` seconds, a whole one after `keys`.
+fn start_pictures(row: [long], width, height, frames, per, kilobits, keys: int) -> bool {
+	let format = _format("video/avc")
+	_put(format, "width", width)
+	_put(format, "height", height)
+	_put(format, "color-format", NV12)
+	_put(format, "bitrate", max(100, kilobits)*1000)
+	let rate = max(1, frames/max(1, per))
+	_put(format, "frame-rate", rate)
+	_put(format, "i-frame-interval", max(1, (keys+rate/2)/rate))
+	_put(format, "color-standard", 1) // COLOR_STANDARD_BT709
+	_put(format, "color-range", 2) // COLOR_RANGE_LIMITED
+	_put(format, "color-transfer", 3) // COLOR_TRANSFER_SDR_VIDEO
+	_put(format, "max-bframes", 0)
+	_put(format, "priority", 0) // real time
+	row[KIND] = ENCODER
+	if !_start(row, "video/avc", format, true) { return false }
+	// Android 9 and later tell how they want the lines; older ones take them packed.
+	let wanted = _say("AMediaCodec_getInputFormat", row[CODEC], 0, 0, 0, 0)
+	row[STRIDE] = max(long(width), _number(wanted, "stride", width))
+	row[SLICE] = max(long(height), _number(wanted, "slice-height", height))
+	if wanted!=0 { _say("AMediaFormat_delete", wanted, 0, 0, 0, 0) }
+	return true
+}
+
+// AAC from 16-bit sound. Gives how many frames of silence come first, -1 when there is no encoder.
+fn start_sound(row: [long], rate, channels: int) -> int {
+	let format = _format("audio/mp4a-latm")
+	_put(format, "sample-rate", rate)
+	_put(format, "channel-count", channels)
+	_put(format, "aac-profile", 2) // LC
+	_put(format, "bitrate", channels>1 ? 160000 : 96000)
+	_put(format, "max-input-size", 8192*channels)
+	row[KIND] = ENCODER
+	row[CHANNELS] = channels
+	return _start(row, "audio/mp4a-latm", format, true) ? _silence(row) : -1
+}
+
+fn _silence(row: [long]) -> int {
+	let format = _say("AMediaCodec_getOutputFormat", row[CODEC], 0, 0, 0, 0)
+	let told = _number(format, "encoder-delay", -1)
+	if format!=0 { _say("AMediaFormat_delete", format, 0, 0, 0, 0) }
+	if told>=0 { return int(told) }
+	// The encoder of Android itself puts two units of 1024 frames in front and does not say so. Others may not: ask who it is (Android 9).
+	let library = _library()
+	let ask = native.symbol(library, "AMediaCodec_getName")
+	let give = native.symbol(library, "AMediaCodec_releaseName")
+	let out: [long] = [0]
+	if ask==0||give==0||native.small(native.call(ask, row[CODEC], native.at_longs(out), 0, 0, 0))!=0||out[0]==0 { return 0 }
+	let own = native.from_text(out[0], 64)=="c2.android.aac.encoder"
+	native.call(give, row[CODEC], out[0], 0, 0, 0)
+	return own ? 2048 : 0
+}
+
+// After a jump the next sample stands alone.
+fn reset(row: [long]) {
+	_codec(row, "flush")
+	row[ENDED] = 0
+}
+
+// A processor with registers of 32 bits passes a time in two of them, the first one with an even number.
+fn _take_input(row: [long], wait: long) -> int {
+	let f = row[FUNCTIONS+TAKE_INPUT]
+	if native.cell()==8 { return native.small(native.call(f, row[CODEC], wait, 0, 0, 0)) }
+	return native.small(native.call(f, row[CODEC], 0, wait, wait>>32, 0))
+}
+
+fn _take_output(row: [long], wait: long) -> int {
+	let info = native.at_longs(row)+INFO*8
+	return native.small(native.call(row[FUNCTIONS+TAKE_OUTPUT], row[CODEC], info, wait, native.cell()==8 ? 0 : wait>>32, 0))
+}
+
+fn _send(row: [long], number: int, size, time: long, flags: int) -> bool {
+	let f = row[FUNCTIONS+SEND]
+	let t = max(time, long(0))
+	let c = row[CODEC]
+	return native.small(native.call_many(f, native.cell()==8 ? [c, number, 0, size, t, flags] : [c, number, 0, size, t, t>>32, flags]))==0
+}
+
+// The number of a free buffer; results are taken while there is none. -1: none came, or an error
+fn _free(row: [long], tries: int, wait: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	for i in 0..tries {
+		let number = _take_input(row, wait)
+		if number>=0 { return number }
+		if number!=-1||!results(row, 0, take) { return -1 }
+	}
+	return -1
+}
+
+fn _buffer(row: [long], f, number: int) -> long {
+	row[ROOM] = 0
+	return native.call(row[FUNCTIONS+f], row[CODEC], number, native.at_longs(row)+ROOM*8, 0, 0)
+}
+
+// Gives a sample to a decoder and takes what is ready.
+fn put(row: [long], data: ptr, size: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	return _put_all(row, data, size, time, 0, take)&&results(row, 0, take)
+}
+
+fn _put_all(row: [long], data: ptr, size: int, time: long, flags: int, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let number = _free(row, 100, 10000, take)
+	if number<0 { return false }
+	let to = _buffer(row, INPUT, number)
+	if to==0||row[ROOM]<size { return false }
+	if size>0 { native.copy(to, native.at(data), size) }
+	return _send(row, number, size, time, flags)
+}
+
+// The last pictures of a decoder
+fn finish(row: [long], take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) {
+	if !_put_all(row, native.pointer(0), 0, 0, END, take) { return }
+	for i in 0..200 {
+		if row[ENDED]!=0||!results(row, 20000, take) { return }
+	}
+}
+
+fn put_picture(row: [long], light, color: ptr, stride, color_stride, width, height: int, time: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let number = _free(row, 200, 5000, take)
+	if number<0 { return false }
+	let to = _buffer(row, INPUT, number)
+	let line = row[STRIDE]
+	let size = line*(row[SLICE]+height/2)
+	if to==0||row[ROOM]<size { return false }
+	for y in 0..height { native.copy(to+line*y, native.at(light)+long(stride)*y, width) }
+	let below = to+line*row[SLICE]
+	for y in 0..height/2 { native.copy(below+line*y, native.at(color)+long(color_stride)*y, width) }
+	return _send(row, number, size, time, 0)&&results(row, 0, take)
+}
+
+// Gives as many of the 16-bit numbers as a buffer holds, whole frames only, the last ones with `end`. How many they were, -1 after an error
+fn put_sound(row: [long], data: ptr, count: int, time: long, end: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> int {
+	let number = _free(row, 200, 5000, take)
+	if number<0 { return -1 }
+	let to = _buffer(row, INPUT, number)
+	if to==0 { return -1 }
+	let channels = end ? 1 : int(row[CHANNELS])
+	let n = int(min(long(count/channels), row[ROOM]/(2*channels)))*channels
+	native.copy(to, native.at(data), long(n)*2)
+	return _send(row, number, long(n)*2, time, end ? END : 0) ? n : -1
+}
+
+// The last samples of an encoder. `asked`: the end went with the last sound
+fn end(row: [long], asked: bool, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	if !asked {
+		let number = _free(row, 200, 5000, take)
+		if number<0||_buffer(row, INPUT, number)==0||!_send(row, number, 0, 0, END) { return false }
+	}
+	for i in 0..250 {
+		if row[ENDED]!=0 { return true }
+		if !results(row, 20000, take) { return false }
+	}
+	return row[ENDED]!=0
+}
+
+fn _read_format(row: [long]) {
+	let format = _say("AMediaCodec_getOutputFormat", row[CODEC], 0, 0, 0, 0)
+	if format==0 { return }
+	if row[KIND]==SOUND {
+		row[RATE] = _number(format, "sample-rate", row[RATE])
+		row[CHANNELS] = _number(format, "channel-count", row[CHANNELS])&0xffff
+	} else {
+		let width = _number(format, "width", row[WIDTH])
+		let height = _number(format, "height", row[HEIGHT])
+		row[WIDTH] = width
+		row[HEIGHT] = height
+		row[STRIDE] = max(width, _number(format, "stride", width))
+		row[SLICE] = max(height, _number(format, "slice-height", height))
+		row[COLOR] = _number(format, "color-format", NV12)
+		row[LEFT] = _number(format, "crop-left", 0)
+		row[TOP] = _number(format, "crop-top", 0)
+		row[RIGHT] = _number(format, "crop-right", width-1)
+		row[BOTTOM] = _number(format, "crop-bottom", height-1)
+	}
+	_say("AMediaFormat_delete", format, 0, 0, 0, 0)
+}
+
+// Takes all results that are ready and waits up to `wait` microseconds for the first. False after an error.
+fn results(row: [long], wait: long, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let encoder = row[KIND]==ENCODER
+	var left = wait
+	while true {
+		row[INFO] = 0
+		row[INFO+1] = 0
+		row[INFO+2] = 0
+		let number = _take_output(row, left)
+		if number==-1 { return true }
+		if !encoder { left = 0 }
+		if number==-2&&!encoder { _read_format(row) }
+		if number==-2||number==-3 { continue }
+		if number<0 { return false }
+		let flags = int(row[INFO+2]&0xffffffff)
+		if flags&END!=0 { row[ENDED] = 1 }
+		let from = _buffer(row, OUTPUT, number)
+		let start = native.small(row[INFO])
+		let size = int(row[INFO]>>32)
+		var ok = true
+		if from!=0&&size>0&&start>=0&&long(start)+size<=row[ROOM] { ok = _give(row, from+start, size, flags, take) }
+		native.call(row[FUNCTIONS+GIVE_BACK], row[CODEC], number, 0, 0, 0)
+		if !ok { return false }
+		if encoder&&flags&END!=0 { return true }
+		left = 0
+	}
+	return true
+}
+
+fn _give(row: [long], data: long, size, flags: int, take: fn(ptr, ptr, ptr, int, int, int, int, int, int, long)) -> bool {
+	let time = row[INFO+1]
+	let nothing = native.pointer(0)
+	if row[KIND]!=PICTURES {
+		if row[KIND]==ENCODER||row[CHANNELS]!=0 { take(native.pointer(data), nothing, nothing, int(row[RATE]), int(row[CHANNELS]), 0, 0, size, flags, time) }
+		return true
+	}
+	if row[STRIDE]==0 { _read_format(row) }
+	let left = row[LEFT]
+	let top = row[TOP]
+	let width = row[RIGHT]-left+1
+	let height = row[BOTTOM]-top+1
+	if width<=0||height<=0||left<0||top<0 { return false }
+	let stride = row[STRIDE]
+	let whole = stride*row[SLICE]
+	let light = data+top*stride+left
+	let color = row[COLOR]
+	if color==PLANAR {
+		let half = stride/2
+		let plane = half*((row[SLICE]+1)/2)
+		if whole+2*plane>size { return false }
+		let u = data+whole+top/2*half+left/2
+		take(native.pointer(light), native.pointer(u), native.pointer(u+plane), int(stride), int(half), int(width), int(height), size, flags, time)
+		return true
+	}
+	// Others are the tiles of a maker, which nobody can read here.
+	if color!=NV12&&color!=PACKED_NV12&&color!=FLEXIBLE&&color!=QUALCOMM||whole+stride*((height+1)/2)>size { return false }
+	let pairs = data+whole+top/2*stride+left/2*2
+	take(native.pointer(light), native.pointer(pairs), nothing, int(stride), int(stride), int(width), int(height), size, flags, time)
+	return true
+}

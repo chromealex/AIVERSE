@@ -1,0 +1,212 @@
+// Documents of a game without a tree: maps are large, and only a few of their values count.
+use game_data as data
+use number_prefix as prefix
+
+struct Doc {
+	text, plain: [u8]
+	rows: [data.TextSpot]
+}
+
+// The first row of a value.
+value struct At { row: int } // -1: there is none
+
+fn open(text: [u8]) -> Doc? {
+	if let d = read(text) { return d } else _ { return none }
+}
+
+// The same, and what is wrong with the text.
+fn read(text: [u8]) -> Doc! {
+	let d = Doc { text: text, plain: array(len(text), 0), rows: array(data.most_rows(len(text)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 }) }
+	let wrong = data.scan(text, d.rows, d.plain)
+	if wrong!="" { fail(wrong) }
+	return d
+}
+
+fn kind_of(d: Doc, at: At) -> int = at.row<0 ? data.NOTHING : d.rows[at.row].kind
+
+fn says(d: Doc, row: int, what: str) -> bool {
+	let x = d.rows[row]
+	if x.to-x.from!=len(what) { return false }
+	let from = x.count>0 ? d.plain : d.text
+	for i in 0..len(what) { if from[x.from+i]!=what[i] { return false } }
+	return true
+}
+
+fn text_of(d: Doc, row: int) -> str {
+	let x = d.rows[row]
+	return str(slice(x.count>0 ? d.plain : d.text, x.from, x.to))
+}
+
+// The row after a value.
+fn after(d: Doc, row: int) -> int {
+	let rows = d.rows
+	let first = rows[row]
+	if first.kind<data.LIST { return row+1 }
+	if first.to>row { return first.to }
+	var at = row
+	var left = 1
+	while left>0 {
+		let x = rows[at]
+		at++
+		if x.kind==data.NAME { continue }
+		left--
+		if x.kind>=data.LIST { left += x.count }
+	}
+	return at
+}
+
+fn _count(d: Doc, at: At, kind: int) -> int = kind_of(d, at)==kind ? d.rows[at.row].count : 0
+
+fn list_of(d: Doc, at: At) -> [At] {
+	let out = array(_count(d, at, data.LIST), at)
+	var row = at.row+1
+	for i in 0..len(out) {
+		out[i] = At { row: row }
+		row = after(d, row)
+	}
+	return out
+}
+
+// An object with the places of its values.
+struct Object { doc: Doc, names: [int], values: [At] }
+
+fn object_of(d: Doc, at: At) -> Object {
+	let count = _count(d, at, data.OBJECT)
+	let names = array(count, 0)
+	let values = array(count, at)
+	var row = at.row+1
+	for i in 0..count {
+		names[i] = row
+		values[i] = At { row: row+1 }
+		row = after(d, row+1)
+	}
+	return Object { doc: d, names: names, values: values }
+}
+
+fn get(o: Object, name: str) -> At {
+	let rows = o.doc.rows
+	let size = len(name)
+	for i in 0..len(o.names) {
+		let x = rows[o.names[i]]
+		if x.to-x.from==size&&(size==0||(x.count>0 ? o.doc.plain : o.doc.text)[x.from]==name[0])&&says(o.doc, o.names[i], name) { return o.values[i] }
+	}
+	return At { row: -1 }
+}
+
+// One value of an object without its places; for objects that are asked a few times.
+fn value_of(d: Doc, at: At, name: str) -> At {
+	if kind_of(d, at)!=data.OBJECT { return At { row: -1 } }
+	let rows = d.rows
+	let size = len(name)
+	let head = size>0 ? int(name[0]) : 0
+	let text = d.text
+	var row = at.row+1
+	for _ in 0..rows[at.row].count {
+		let x = rows[row]
+		if x.to-x.from==size&&(size==0||x.count>0||int(text[x.from])==head)&&says(d, row, name) { return At { row: row+1 } }
+		let v = rows[row+1]
+		row = v.kind<data.LIST ? row+2 : v.to>row ? v.to : after(d, row+1)
+	}
+	return At { row: -1 }
+}
+
+// Something else than null.
+fn any_of(o: Object, name: str) -> bool = kind_of(o.doc, get(o, name))!=data.NOTHING
+
+fn below(o: Object, name: str) -> Object = object_of(o.doc, get(o, name))
+
+// The values of an object under the names that a reader knows, for many objects of one kind.
+struct Fields {
+	doc: Doc
+	names: [str]
+	rows: [int] // of the value under each name, -1: there is none
+}
+
+fn fields(d: Doc, names: [str]) -> Fields = Fields { doc: d, names, rows: array(len(names), -1) }
+
+fn fill(f: Fields, at: At) {
+	let d = f.doc
+	let rows = d.rows
+	let places = f.rows
+	let names = f.names
+	let known = len(names)
+	for i in 0..known { places[i] = -1 }
+	if kind_of(d, at)!=data.OBJECT { return }
+	var row = at.row+1
+	var guess = 0 // members mostly come in the order of the names
+	for _ in 0..rows[at.row].count {
+		let x = rows[row]
+		for _ in 0..known {
+			let name = names[guess]
+			let here = guess
+			guess = guess+1<known ? guess+1 : 0
+			if x.to-x.from==len(name)&&says(d, row, name) {
+				if places[here]<0 { places[here] = row+1 }
+				break
+			}
+		}
+		row = rows[row+1].kind<data.LIST ? row+2 : after(d, row+1)
+	}
+}
+
+fn field(f: Fields, name: int) -> At = At { row: f.rows[name] }
+
+fn size_of(d: Doc, at: At) -> int = kind_of(d, at)>=data.LIST ? d.rows[at.row].count : 0
+
+fn word(d: Doc, at: At, other: str) -> str = kind_of(d, at)==data.TEXT ? text_of(d, at.row) : other
+
+fn flag(d: Doc, at: At, other: bool) -> bool {
+	return kind_of(d, at)==data.TRUTH ? d.text[d.rows[at.row].from]=='t' : other
+}
+
+const _TENS = 1e15
+
+// A number as strtod reads it; 0 for something else.
+fn number(d: Doc, at: At) -> f64 {
+	if kind_of(d, at)!=data.NUMBER { return 0.0 }
+	let x = d.rows[at.row]
+	let text = d.text
+	// Up to 15 digits, and a power of ten: both are exact, so one division rounds as it should.
+	if x.to-x.from<=16 {
+		var digits: long = 0
+		var scale = 0.0
+		var plain = true
+		for i in x.from..x.to {
+			let c = int(text[i])
+			if c>='0'&&c<='9' {
+				digits = digits*10+(c-'0')
+				scale *= 10.0
+			} else if c=='.'&&scale==0.0 {
+				scale = 1.0
+			} else if c!='-' {
+				plain = false
+			}
+		}
+		if plain&&scale<=_TENS {
+			let size = scale>1.0 ? f64(digits)/scale : f64(digits)
+			return text[x.from]=='-' ? -size : size
+		}
+	}
+	return prefix.decimal(text_of(d, at.row),0).value
+}
+
+test "numbers of a document" {
+	let text = data.bytes_of("[12, -0.05, 1e3, 0.1234567, 0.123456789012, 12345.678901, -0, \"7\", 12345678901234567890, 9.95]")
+	if let d = open(text) {
+		let list = list_of(d, At { row: 0 })
+		let right = [12.0, -0.05, 1000.0, 0.1234567, 0.123456789012, 12345.678901, 0.0, 0.0, 12345678901234567890.0, 9.95]
+		for i in 0..len(right) { assert number(d, list[i])==right[i] }
+	} else {
+		assert false
+	}
+}
+
+test "known names of objects" {
+	if let d = open(data.bytes_of("{\"z\":[1,{\"b\":0}],\"b\":true,\"no\":{\"a\":9},\"a\":\"x\",\"b\":false}")) {
+		let f = fields(d, ["a", "b", "c", "z"])
+		fill(f, At { row: 0 })
+		assert word(d, field(f, 0), "")=="x"&&flag(d, field(f, 1), false)&&f.rows[2]==-1&&size_of(d, field(f, 3))==2
+	} else {
+		assert false
+	}
+}

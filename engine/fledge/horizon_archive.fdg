@@ -1,0 +1,218 @@
+// What was drawn of the land near the horizon (horizon.fdg) as the bytes of a file, "TWH8": numbers with the lowest byte first, a number that
+// names the land and its settings, and a check sum. The game keeps the bytes, no file is opened here.
+use c as std_c
+use encoding
+use far_ground
+use horizon
+
+extern fn _move(to, from: ptr, n: long) = "memcpy"
+extern fn _place(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const MAGIC: u64 = 0x38485754
+const VERSION: u64 = 8
+const HEAD = 24 // magic, version, name of the land, check sum
+const FACTS = 96 // the numbers after it, and the five counts
+const MOST = 20*1024*1024
+const FAR: long = 1000000000 // the end of the world, cm
+
+value struct ArchiveFacts {
+	x, z, eye_x, eye_z: long // cm
+	side, begin, skirt, lip: int // cm
+	quads: int // of the ground on each side
+	most_cut, most_slope, blend: int
+	picture: int // pixels on each side
+	points, cards, owned, boxes, seams: int
+	flat: bool // the near ground was too steep to join
+}
+
+fn _far(x: long) -> bool = x< -FAR||x>FAR
+fn _steep(x: int) -> bool = x< -1000000||x>1000000
+
+fn _checked(f: ArchiveFacts, picture: [u8], points: [far_ground.FarPoint], cards: [horizon.HorizonCard], owned: [u8], boxes: [far_ground.FarBox], seams: [far_ground.FarSeam]) -> bool! {
+	if f.picture<=0||f.picture>2048||len(picture)!=f.picture*f.picture*4||f.quads<0||f.quads>96||f.side<=0||f.side>FAR||f.begin<0||f.begin>FAR||
+		f.skirt<0||f.skirt>5000||f.lip<0||f.lip>200||f.most_cut<0||f.most_cut>8192||f.most_slope<0||f.most_slope>8000||f.blend<0||f.blend>100||
+		f.flat&&len(seams)>0||len(boxes)>1024||len(seams)>4096||len(owned)>0&&(f.quads==0||len(owned)!=f.quads*f.quads)||
+		_far(f.x)||_far(f.z)||_far(f.eye_x)||_far(f.eye_z)||len(points)>10000||len(cards)>2048 {
+		fail("TerraWeave Horizon archive bounds")
+	}
+	for s in seams {
+		if s.x< -FAR*65536||s.x>FAR*65536||s.z< -FAR*65536||s.z>FAR*65536||_far(s.height)||s.sloped&&(_steep(s.slope_x)||_steep(s.slope_z)) {
+			fail("TerraWeave Horizon archive bounds")
+		}
+	}
+	for b in boxes { if b.x0>=b.x1||b.z0>=b.z1||b.x0< -FAR||b.x1>FAR||b.z0< -FAR||b.z1>FAR { fail("TerraWeave Horizon archive bounds") } }
+	for v in owned { if v>1 { fail("TerraWeave Horizon archive bounds") } }
+	if len(points)>0&&(f.quads==0||len(points)!=(f.quads+1)*(f.quads+1)) { fail("TerraWeave Horizon archive terrain grid") }
+	for p in points { if _far(p.x)||_far(p.z)||_far(p.height)||_steep(p.slope_x)||_steep(p.slope_z) { fail("TerraWeave Horizon archive terrain vertex") } }
+	for c in cards {
+		let room = f.picture-c.pixels
+		if _far(c.x)||_far(c.z)||c.size<=0||c.size>400000||c.bottom>=c.top||c.pixels<=0||c.pixels>64||room<0||c.left<0||c.left>room||c.high<0||c.high>room||
+			c.left2<0||c.left2>room||c.high2<0||c.high2>room {
+			fail("TerraWeave Horizon archive cluster")
+		}
+	}
+	return true
+}
+
+fn _sum(bytes: [u8]) -> u64 {
+	var h: u64 = 14695981039346656037
+	for i in HEAD..len(bytes) { h = (h^u64(bytes[i]))*1099511628211 }
+	return h
+}
+
+// The number that names the land and its settings; `words` are those numbers. Never 0.
+fn name(words: [long]) -> u64 {
+	var h: u64 = (14695981039346656037^VERSION)*1099511628211
+	for w in words { h = (h^u64(w))*1099511628211 }
+	return h!=0 ? h : u64(1)
+}
+
+fn _put(to: [u8], at, x: int) -> int {
+	encoding.put_le(to, at, u64(long(x)&0xffffffff), 4)
+	return at+4
+}
+fn _put_long(to: [u8], at: int, x: long) -> int {
+	encoding.put_le(to, at, u64(x), 8)
+	return at+8
+}
+
+fn _copy(to: [u8], at: int, from: [u8], first, n: int) {
+	assert at>=0&&first>=0&&n>=0&&at+n<=len(to)&&first+n<=len(from)
+	if n>0 { _move(_place(to, at), _place(from, first), n) }
+}
+
+fn _get(from: [u8], at: int) -> int = int(long(encoding.get_le(from, at, 4)<<32)>>32)
+fn _get_long(from: [u8], at: int) -> long = long(encoding.get_le(from, at, 8))
+
+// Bytes of the file.
+fn size(f: ArchiveFacts) -> long =
+	long(HEAD+FACTS)+long(f.picture)*f.picture*4+f.points*32+f.cards*52+f.owned+f.boxes*32+f.seams*32
+
+// Fills `out`, which has size(f) bytes; it is empty if they are too many.
+fn write(
+	f: ArchiveFacts, named: u64, picture: [u8], points: [far_ground.FarPoint], cards: [horizon.HorizonCard], owned: [u8], boxes: [far_ground.FarBox],
+	seams: [far_ground.FarSeam], out: [u8]
+) -> bool! {
+	let _ = _checked(f, picture, points, cards, owned, boxes, seams)?
+	if named==0 { fail("TerraWeave Horizon archive fingerprint") }
+	if size(f)>MOST { fail("TerraWeave Horizon archive exceeds budget") }
+	encoding.put_le(out, 0, MAGIC, 4)
+	encoding.put_le(out, 4, VERSION, 4)
+	encoding.put_le(out, 8, named, 8)
+	var at = _put_long(out, HEAD, f.x)
+	at = _put_long(out, at, f.z)
+	for n in [f.side, f.quads, f.begin, f.skirt, f.lip, f.most_cut, f.most_slope, f.blend, int(f.flat)] { at = _put(out, at, n) }
+	at = _put_long(out, at, f.eye_x)
+	at = _put_long(out, at, f.eye_z)
+	for n in [f.picture, f.picture, f.points, f.cards, f.owned, f.boxes, f.seams] { at = _put(out, at, n) }
+	_copy(out, at, picture, 0, len(picture))
+	at += len(picture)
+	for p in points {
+		at = _put_long(out, at, p.x)
+		at = _put_long(out, at, p.z)
+		at = _put(out, at, p.height)
+		at = _put(out, at, p.colour)
+		at = _put(out, at, p.slope_x)
+		at = _put(out, at, p.slope_z)
+	}
+	for c in cards {
+		at = _put_long(out, at, c.x)
+		at = _put_long(out, at, c.z)
+		at = _put(out, at, c.size)
+		at = _put(out, at, c.bottom)
+		at = _put(out, at, c.top)
+		at = _put(out, at, c.left)
+		at = _put(out, at, c.high)
+		at = _put(out, at, c.left2)
+		at = _put(out, at, c.high2)
+		at = _put(out, at, c.pixels)
+		at = _put(out, at, c.cover)
+	}
+	_copy(out, at, owned, 0, len(owned))
+	at += len(owned)
+	for b in boxes {
+		at = _put_long(out, at, b.x0)
+		at = _put_long(out, at, b.z0)
+		at = _put_long(out, at, b.x1)
+		at = _put_long(out, at, b.z1)
+	}
+	for s in seams {
+		at = _put_long(out, at, s.x)
+		at = _put_long(out, at, s.z)
+		at = _put(out, at, s.height)
+		at = _put(out, at, s.slope_x)
+		at = _put(out, at, s.slope_z)
+		at = _put(out, at, int(s.sloped))
+	}
+	assert at==len(out)
+	encoding.put_le(out, 16, _sum(out), 8)
+	return true
+}
+
+// The numbers of a file whose bytes are whole and that is of the land `named`; the counts say how much room read() needs.
+fn open(bytes: [u8], named: u64) -> ArchiveFacts! {
+	if len(bytes)<HEAD||len(bytes)>MOST { fail("TerraWeave Horizon archive byte count") }
+	if encoding.get_le(bytes, 0, 4)!=MAGIC||encoding.get_le(bytes, 4, 4)!=VERSION { fail("TerraWeave Horizon archive format/version") }
+	if named==0||encoding.get_le(bytes, 8, 8)!=named { fail("TerraWeave Horizon archive stale fingerprint") }
+	if encoding.get_le(bytes, 16, 8)!=_sum(bytes) { fail("TerraWeave Horizon archive checksum") }
+	if len(bytes)<HEAD+FACTS { fail("TerraWeave Horizon archive truncated") }
+	let at = HEAD+16
+	let flat = _get(bytes, at+32)
+	if flat!=0&&flat!=1 { fail("TerraWeave Horizon slope fallback flag") }
+	let f = ArchiveFacts {
+		x: _get_long(bytes, HEAD), z: _get_long(bytes, HEAD+8), eye_x: _get_long(bytes, at+36), eye_z: _get_long(bytes, at+44)
+		side: _get(bytes, at), quads: _get(bytes, at+4), begin: _get(bytes, at+8), skirt: _get(bytes, at+12), lip: _get(bytes, at+16)
+		most_cut: _get(bytes, at+20), most_slope: _get(bytes, at+24), blend: _get(bytes, at+28), flat: flat==1
+		picture: _get(bytes, at+52), points: _get(bytes, at+60), cards: _get(bytes, at+64), owned: _get(bytes, at+68), boxes: _get(bytes, at+72)
+		seams: _get(bytes, at+76)
+	}
+	if f.picture<=0||f.picture!=_get(bytes, at+56)||f.picture>2048||f.points<0||f.points>10000||f.cards<0||f.cards>2048||f.boxes<0||f.boxes>1024||
+		f.seams<0||f.seams>4096||f.owned<0||f.owned>0&&(f.quads<=0||f.quads>96||f.owned!=f.quads*f.quads) {
+		fail("TerraWeave Horizon archive declared sizes")
+	}
+	if size(f)!=len(bytes) { fail(size(f)>len(bytes) ? "TerraWeave Horizon archive truncated" : "TerraWeave Horizon archive trailing bytes") }
+	return f
+}
+
+// Fills arrays of the sizes that open() gave.
+fn read(
+	bytes: [u8], f: ArchiveFacts, picture: [u8], points: [far_ground.FarPoint], cards: [horizon.HorizonCard], owned: [u8], boxes: [far_ground.FarBox],
+	seams: [far_ground.FarSeam]
+) -> bool! {
+	var at = HEAD+FACTS
+	_copy(picture, 0, bytes, at, len(picture))
+	at += len(picture)
+	for i in 0..len(points) {
+		points[i] = far_ground.FarPoint {
+			x: _get_long(bytes, at), z: _get_long(bytes, at+8), height: _get(bytes, at+16), colour: _get(bytes, at+20), slope_x: _get(bytes, at+24)
+			slope_z: _get(bytes, at+28)
+		}
+		at += 32
+	}
+	for i in 0..len(cards) {
+		let cover = _get(bytes, at+48)
+		if cover<0||cover>255 { fail("TerraWeave Horizon archive coverage") }
+		cards[i] = horizon.HorizonCard {
+			x: _get_long(bytes, at), z: _get_long(bytes, at+8), size: _get(bytes, at+16), bottom: _get(bytes, at+20), top: _get(bytes, at+24)
+			left: _get(bytes, at+28), high: _get(bytes, at+32), left2: _get(bytes, at+36), high2: _get(bytes, at+40), pixels: _get(bytes, at+44)
+			cover, drawn: 0, seen: 0, middle: 0
+		}
+		at += 52
+	}
+	_copy(owned, 0, bytes, at, len(owned))
+	at += len(owned)
+	for i in 0..len(boxes) {
+		boxes[i] = far_ground.FarBox { x0: _get_long(bytes, at), z0: _get_long(bytes, at+8), x1: _get_long(bytes, at+16), z1: _get_long(bytes, at+24) }
+		at += 32
+	}
+	for i in 0..len(seams) {
+		let sloped = _get(bytes, at+28)
+		if sloped!=0&&sloped!=1 { fail("TerraWeave Horizon near normal flag") }
+		seams[i] = far_ground.FarSeam {
+			x: _get_long(bytes, at), z: _get_long(bytes, at+8), height: _get(bytes, at+16), slope_x: _get(bytes, at+20), slope_z: _get(bytes, at+24)
+			sloped: sloped==1
+		}
+		at += 32
+	}
+	return _checked(f, picture, points, cards, owned, boxes, seams)
+}

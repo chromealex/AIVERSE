@@ -1,0 +1,168 @@
+use game/num
+use game/vec
+use game/vehicles
+use game/vehicle_controllers as cars
+use race as engine_race
+use game/digest
+use game/game
+use game/pairs
+use game/pools
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/vehicle_persistence
+
+struct VehicleRace {
+	config: race_session.RaceSessionConfig
+	course: race_course.RaceCourse
+	line: race_bot.RaceLine?
+	map_grid: bool
+	crash_damage: bool
+	bots: [bool]
+}
+
+struct RaceState {
+	started: bool
+	racers: [pools.Entity]
+	grid: [race_course.RaceGridSlot]
+	session: race_session.RaceSessionState
+	winner_team: int
+}
+
+// Both map readers supply a newly parsed course and settings.
+fn install(g:game.Game, config:race_session.RaceSessionConfig, course:race_course.RaceCourse,
+	line:race_bot.RaceLine?, map_grid,crash_damage:bool, laps:long, drive:vehicles.DriveRules, bots:[bool])->VehicleRace! {
+	if laps!=0 { course.laps=laps }
+	if len(drive.vehicles)>0&&drive.vehicles[0].def.wheeled.max_steer>num.zero() {
+		config.bot.max_steer=drive.vehicles[0].def.wheeled.max_steer
+	}
+	if !race_session.valid(config) { fail("race: invalid race settings") }
+	g.race_state=new_race_state()
+	return VehicleRace {config,course,line,map_grid,crash_damage,bots}
+}
+
+// A read-only view over the immutable checkpoints and the actual starting slots.
+fn _course(me:VehicleRace,rs:RaceState)->race_course.RaceCourse =
+	race_course.RaceCourse {checkpoints:me.course.checkpoints,laps:me.course.laps,grid:rs.grid}
+
+fn view(g: game.Game, me: VehicleRace, racer: long, tick: long) -> race_session.RaceView {
+	if let rs=state(g) {
+		if len(rs.racers)>0 {
+			let id = racer>=1&&racer<=len(rs.racers) ? racer : long(0)
+			return race_session.race_view(_course(me,rs),rs.session,id,tick)
+		}
+	}
+	return race_session.new_race_view()
+}
+
+fn racer_of(g:game.Game,car:pools.Entity)->long {
+	if let rs=state(g) {
+		let i=pairs.place_where(rs.racers,e=>e==car)
+		if i<len(rs.racers) { return long(i)+1 }
+	}
+	return 0
+}
+
+fn possible_respawn_positions(g:game.Game,me:VehicleRace)->[vec.V3] =
+	imminent_respawn_positions(g,me,num.zero())
+
+// Only the next checkpoint can be dropped. A changed controller position
+// invalidates the last sample, so its possible crossing must still be covered.
+fn _may_pass(g:game.Game,e:pools.Entity,history:race_course.RaceRacerState,gate:race_course.RaceCheckpoint,far:num.Num)->bool {
+	if far<=num.zero()||!history.seen { return true }
+	if let d=vehicles.drive_of2(g,e) {
+		let c=d.controller
+		if c.position==history.last&&cars.sound_state(c) {
+			let reach=far+gate.gate.radius
+			return vec.square(c.position-gate.gate.center)<=reach*reach
+		}
+	}
+	return true
+}
+
+fn _before(a,b:vec.V3)->bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
+
+fn imminent_respawn_positions(g:game.Game,me:VehicleRace,far:num.Num)->[vec.V3] {
+	let out:[vec.V3]=[]
+	if g.race_state==none { return out }
+	let rs=pairs.the(g.race_state)
+	if !rs.started||len(rs.racers)==0 { return out }
+	let c=_course(me,rs)
+	let race=rs.session.race
+	let packed=race_course.rows(race)
+	if packed==none||!race_course.valid3(c) { return out }
+	let rows=pairs.the(packed)
+	if !race_course._sound(rows,race.last_tick) { return out }
+	for i in 0..len(rs.racers) {
+		let id=long(i)+1
+		if !has(race.route.racers,id)||race.route.racers[id].finished { continue }
+		let from=engine_race.again(rows.racers,id,len(c.checkpoints),len(c.grid))
+		if from[0]>=len(c.checkpoints) { return [] }
+		push(out,from[0]<0 ? vec.new_v3() : race_course.respawn(c,id,from[0],from[1]).position)
+		let next=race.route.racers[id].next_gate
+		if next>=len(c.checkpoints) { continue }
+		let gate=c.checkpoints[int(next)]
+		if _may_pass(g,rs.racers[i],race.racers[id],gate,far) { push(out,gate.respawn) }
+	}
+	if len(out)>1 {
+		sort_by(out,(a,b)=>_before(a,b))
+		var keep=1
+		for i in 1..len(out) {
+			if out[i]!=out[keep-1] {
+				out[keep]=out[i]
+				keep++
+			}
+		}
+		while len(out)>keep { pop(out) }
+	}
+	return out
+}
+
+fn state(g: game.Game) -> RaceState? {
+	return g.race_state
+}
+
+fn vehicle_race_state(g: game.Game) -> RaceState? {
+	return g.race_state
+}
+
+fn crash_hurts(g: game.Game, me: VehicleRace, car: pools.Entity) -> bool {
+	return me.crash_damage||!holds(g, me, car)
+}
+
+fn holds(g: game.Game, me: VehicleRace, car: pools.Entity) -> bool {
+	let rs = state(g)
+	if rs==none||!pairs.the(rs).started||pairs.the(rs).session.phase==race_session.RacePhase.Finished {
+		return false
+	}
+	return racer_of(g,car)!=0
+}
+
+fn started(g: game.Game, me: VehicleRace) -> bool {
+	let s = state(g)
+	return s!=none&&pairs.the(s).started
+}
+
+fn new_race_state() -> RaceState {
+	return RaceState {
+		started: false,
+		racers: [],
+		grid: [],
+		session: race_session.new_race_session_state(),
+		winner_team: -1
+	}
+}
+
+fn vehicle_race_hash(g: game.Game, me: VehicleRace, h: digest.Hasher) {
+	let rs = state(g)
+	if rs==none {
+		return
+	}
+	digest.narrow(h, pairs.the(rs).started ? 1 : 0)
+	digest.signed_narrow(h, pairs.the(rs).winner_team)
+	for e in pairs.the(rs).racers {
+		digest.entity(h, e)
+	}
+	digest.wide(h, unchecked(long(vehicle_persistence.vehicle_hash(pairs.the(rs).grid))))
+	digest.wide(h, unchecked(long(vehicle_persistence.vehicle_hash2(pairs.the(rs).session))))
+}

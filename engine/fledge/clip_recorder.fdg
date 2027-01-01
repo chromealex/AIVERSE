@@ -1,0 +1,459 @@
+// Recording of a clip (engine/video/ClipRecorder.h): from pictures and sound to the samples of a file, or the last seconds in memory. The host has
+// the encoders, the writer of the file and the bytes; samples of each track wait there in the order in which they came, and this side says
+// what happens to the first ones. It lives in a memory of its own and belongs to one thread.
+// GPU-TWIN: exempt — control of one recording. SIMD: exempt — some numbers for each picture.
+use clip
+
+// What the host does. 0 is no, or what the line says.
+enum ClipAsk {
+	START_PICTURES // width, height: the encoder begins
+	PLAIN_PICTURES // width, height: another encoder, the built-in one
+	PLAIN_SOUND    // the same for the sound
+	REOPEN         // the file begins again under the name of a movie of QuickTime
+	TO_RGBA        // the picture at hand
+	HALVE
+	CROP           // width, height
+	NEAREST        // width, height
+	ENCODE_PICTURE // its time, its duration: 1, 0 the encoder failed, -1 the colours did
+	COLLECT_PICTURES
+	END_PICTURES
+	KEEP_SOUND     // the sound at hand goes behind what is kept
+	KEPT_SOUND     // how many samples to leave out: what is kept becomes the sound at hand; how many samples it has
+	ENCODE_SOUND   // how many samples
+	ENCODE_SILENCE // how many frames
+	SILENCE        // frames of it become the sound at hand
+	COLLECT_SOUND
+	END_SOUND
+	NEXT_PICTURE   // a new sample goes behind the waiting ones, and its numbers into the piece
+	NEXT_SOUND     // those with bytes only
+	BUSY           // does an encoder still work?
+	SOUND_KIND     // of its codec: 0 other, 1 plain, 2 AAC
+	SOUND_HEAD     // frames that the encoder puts first
+	CODECS_KNOWN   // can the tracks be described?
+	ADD_TRACKS
+	WRITE_PICTURE  // the first waiting one: time, duration, shift
+	WRITE_SOUND    // time, duration
+	DROP_PICTURES  // how many of the first waiting ones: how many bytes that were
+	DROP_SOUNDS
+	PLACE          // size of the file
+	END_FILE
+	CLOSE_FILE
+	REMOVE_FILE
+	SAVE_BEGIN     // a file for the kept seconds with its picture track
+	SAVE_TRACK     // the sound track: frames that a player leaves out
+	SAVE_PICTURE   // which waiting one, time, duration, shift
+	SAVE_SOUND     // which waiting one, time, duration, first frame or -1 for all of it
+	SAVE_END       // pictures, microseconds
+	SAVE_FAIL      // ClipFault. When another line of these says no, the host knows why
+	FAIL           // ClipFault, size of the clip: the first one ends the recording
+}
+
+enum ClipFault {
+	MUX
+	CLIP_FILE
+	TOO_SMALL
+	PICTURE_SIZE
+	PICTURE_ENCODER
+	PICTURE_COLOURS
+	PICTURE_END
+	SOUND_ENCODER
+	SOUND_PLAIN
+	SOUND_END
+	NO_PICTURE
+	FILE_ERROR
+	NOTHING_YET
+	REPLAY_SOUND
+}
+
+enum ClipOp {
+	SEE    // width, height, time, 1 for RGBA
+	HEAR   // samples
+	SAVE
+	FINISH // end of the last picture that had to go, clip.NEVER: none. 1 when all is written
+}
+
+// A sample that an encoder gave, microseconds.
+value struct ClipPiece {
+	dts: long
+	pts: long
+	lasting: long
+	bytes: long
+	sync: bool
+}
+
+value struct ClipFacts {
+	frames: long
+	bytes: long
+	lasting: long
+	width: int
+	height: int
+}
+
+struct Recorder {
+	ask: fn(ClipAsk, long, long, long, long) -> long
+	piece: [ClipPiece]
+	facts: [ClipFacts]
+	fps, most_w, most_h, rate, channels: int
+	seconds: f64 // of an instant replay
+	replay, sounds: bool
+	begun, tracks, failed, finishing, done, pending: bool
+	from_w, from_h, halvings, width, height: int
+	first, written, last_end, heard, sound_at, held: long // first: time of the first picture, -1; written: dts of the sample that waits for the next one
+	shift: long
+	early: [ClipPiece] // before the tracks
+	early_sounds: [ClipPiece]
+	pictures: [clip.ClipPicture] // kept for a replay
+	pieces: [clip.ClipSound]
+	shown, played: [clip.ClipEntry]
+}
+
+fn _do(r: Recorder, what: ClipAsk) -> long = r.ask(what, 0, 0, 0, 0)
+
+fn _with(r: Recorder, what: ClipAsk, x, y: long) -> long = r.ask(what, x, y, 0, 0)
+
+fn _fault(f: ClipFault) -> long {
+	match f {
+		MUX => return 0
+		CLIP_FILE => return 1
+		TOO_SMALL => return 2
+		PICTURE_SIZE => return 3
+		PICTURE_ENCODER => return 4
+		PICTURE_COLOURS => return 5
+		PICTURE_END => return 6
+		SOUND_ENCODER => return 7
+		SOUND_PLAIN => return 8
+		SOUND_END => return 9
+		NO_PICTURE => return 10
+		FILE_ERROR => return 11
+		NOTHING_YET => return 12
+		REPLAY_SOUND => return 13
+	}
+}
+
+fn _fail(r: Recorder, why: ClipFault) {
+	if r.failed { return }
+	r.failed = true
+	r.ask(FAIL, _fault(why), r.width, r.height, 0)
+}
+
+fn _publish(r: Recorder) {
+	if r.replay { return } // `_trim` tells of a replay
+	r.facts[0].width = r.width
+	r.facts[0].height = r.height
+	r.facts[0].bytes = _do(r, PLACE)
+	r.facts[0].lasting = r.last_end
+}
+
+// Only the head of the file is written so far.
+fn _reopen(r: Recorder) -> bool {
+	if r.replay { return true }
+	if _do(r, REOPEN)!=0 { return true }
+	_fail(r, CLIP_FILE)
+	return false
+}
+
+fn _add_tracks(r: Recorder) -> bool {
+	if r.tracks { return true }
+	if _do(r, CODECS_KNOWN)==0 { return false }
+	if !r.replay&&_do(r, ADD_TRACKS)==0 {
+		_fail(r, MUX)
+		return false
+	}
+	r.tracks = true
+	return true
+}
+
+fn _drop[T](list: [T], n: int) {
+	if n<=0 { return }
+	for i in n..len(list) { list[i-n] = list[i] }
+	for _ in 0..n { pop(list) }
+}
+
+// Keeps what a replay of the wanted length needs.
+fn _trim(r: Recorder) {
+	if len(r.pictures)==0 { return }
+	let cut = clip.trim(r.pictures, r.pieces, r.seconds, r.rate, r.fps)
+	if cut.pictures>0 { r.held -= _with(r, DROP_PICTURES, cut.pictures, 0) }
+	if cut.sounds>0 { r.held -= _with(r, DROP_SOUNDS, cut.sounds, 0) }
+	_drop(r.pictures, cut.pictures)
+	_drop(r.pieces, cut.sounds)
+	r.facts[0] = ClipFacts { frames: len(r.pictures), bytes: r.held, lasting: cut.lasting, width: r.width, height: r.height }
+}
+
+fn _picture_out(r: Recorder, p: ClipPiece) {
+	var dts = clip.ticks(p.dts)
+	if r.replay {
+		if len(r.pictures)>0 { dts = max(dts, r.pictures[len(r.pictures)-1].dts+1) }
+		r.held += p.bytes
+		push(r.pictures, clip.ClipPicture { dts, shift: clip.ticks(p.pts)-dts, sync: p.sync })
+		r.last_end = max(r.last_end, p.pts+max(p.lasting, long(1000000/r.fps)))
+		_trim(r)
+		return
+	}
+	// One behind: the next one says how long this one stays.
+	if r.pending {
+		if r.ask(WRITE_PICTURE, r.written, max(dts-r.written, long(1)), r.shift, 0)==0 {
+			_fail(r, MUX)
+			return
+		}
+		r.facts[0].frames++
+	}
+	r.written = max(dts, r.pending ? r.written+1 : long(0))
+	r.shift = clip.ticks(p.pts)-r.written
+	r.pending = true
+	r.last_end = max(r.last_end, p.pts+max(p.lasting, long(0)))
+}
+
+fn _sound_out(r: Recorder, p: ClipPiece) {
+	let kind = _do(r, SOUND_KIND)
+	var frames = kind==1 ? p.bytes/(r.channels*2) : kind==2 ? long(1024) : (p.lasting*r.rate+500000)/1000000
+	if frames<=0 { frames = 1024 }
+	if r.replay {
+		r.held += p.bytes
+		push(r.pieces, clip.ClipSound { start: r.sound_at, frames })
+		r.sound_at += frames
+		_trim(r)
+		return
+	}
+	if _with(r, WRITE_SOUND, r.sound_at, frames)==0 {
+		_fail(r, MUX)
+		return
+	}
+	r.sound_at += frames
+}
+
+fn _clear(list: [ClipPiece]) {
+	while len(list)>0 { pop(list) }
+}
+
+fn _pictures_out(r: Recorder) {
+	while _do(r, NEXT_PICTURE)!=0 {
+		if r.failed { return }
+		if r.tracks { _picture_out(r, r.piece[0]) } else { push(r.early, r.piece[0]) }
+	}
+	if r.tracks||len(r.early)==0||!_add_tracks(r) { return }
+	for p in r.early {
+		if !r.failed { _picture_out(r, p) }
+	}
+	_clear(r.early)
+	for p in r.early_sounds {
+		if !r.failed { _sound_out(r, p) }
+	}
+	_clear(r.early_sounds)
+}
+
+fn _sounds_out(r: Recorder) {
+	while _do(r, NEXT_SOUND)!=0 {
+		if r.failed { return }
+		if r.tracks { _sound_out(r, r.piece[0]) } else { push(r.early_sounds, r.piece[0]) }
+	}
+}
+
+// An encoder of the system that fails before anything was written, such as a browser without AAC: plain sound then. What the encoder took
+// already becomes silence of the same length, so pictures and sound stay together.
+fn _plain_sound(r: Recorder) -> bool {
+	if !r.sounds||r.tracks||_do(r, PLAIN_SOUND)==0 { return false }
+	_with(r, DROP_SOUNDS, len(r.early_sounds), 0)
+	_clear(r.early_sounds)
+	if !_reopen(r) { return true }
+	if r.heard>0 {
+		if _with(r, ENCODE_SILENCE, r.heard, 0)==0 { _fail(r, SOUND_PLAIN) } else { _sounds_out(r) }
+	}
+	return true
+}
+
+fn _hear(r: Recorder, samples: long) {
+	if !r.sounds||r.failed||samples<=0 { return }
+	if !r.begun {
+		_do(r, KEEP_SOUND)
+		return
+	}
+	let whole = samples-samples%r.channels
+	if _with(r, ENCODE_SOUND, whole, 0)==0 {
+		if !_plain_sound(r) {
+			_fail(r, SOUND_ENCODER)
+			return
+		}
+		if r.failed||_with(r, ENCODE_SOUND, whole, 0)==0 {
+			_fail(r, SOUND_PLAIN)
+			return
+		}
+	}
+	r.heard += whole/r.channels
+	_do(r, COLLECT_SOUND)
+	_sounds_out(r)
+}
+
+fn _sized(r: Recorder, s: clip.ClipSize) {
+	r.width = s.width
+	r.height = s.height
+	r.halvings = s.halvings
+}
+
+// The encoder of the system refuses the size or the settings: the built-in one takes smaller pictures.
+fn _plain_pictures(r: Recorder) -> bool {
+	let s = clip.size(r.from_w, r.from_h, min(r.most_w, 1280), min(r.most_h, 720))
+	if s.width==0||_with(r, PLAIN_PICTURES, s.width, s.height)==0 { return false }
+	_sized(r, s)
+	return _reopen(r)
+}
+
+fn _begin(r: Recorder, w, h: int, us: long) -> bool {
+	r.first = us
+	r.from_w = w
+	r.from_h = h
+	_sized(r, clip.size(w, h, r.most_w, r.most_h))
+	if r.width==0 {
+		_fail(r, TOO_SMALL)
+		return false
+	}
+	if _with(r, START_PICTURES, r.width, r.height)==0&&!_plain_pictures(r) {
+		_fail(r, PICTURE_SIZE)
+		return false
+	}
+	r.begun = true
+	// The sound before the first picture is no part of the clip.
+	_hear(r, _with(r, KEPT_SOUND, max(us, long(0))*r.rate/1000000*r.channels, 0))
+	return true
+}
+
+fn _fit(r: Recorder, w, h: int, rgba: bool) {
+	let same = w==r.width&&h==r.height&&r.halvings==0
+	if !rgba&&(same||_do(r, TO_RGBA)==0) { return }
+	if w!=r.from_w||h!=r.from_h { // the window has another size since
+		_with(r, NEAREST, r.width, r.height)
+		return
+	}
+	var width = w
+	var height = h
+	for _ in 0..r.halvings {
+		_do(r, HALVE)
+		width = width/2+width%2
+		height = height/2+height%2
+	}
+	if width!=r.width||height!=r.height { _with(r, CROP, r.width, r.height) }
+}
+
+fn _see(r: Recorder, w, h: int, us: long, rgba: bool) {
+	if r.failed||r.first<0&&!_begin(r, w, h, us) { return }
+	_fit(r, w, h, rgba)
+	let ok = _with(r, ENCODE_PICTURE, us-r.first, 1000000/r.fps)
+	if ok<=0 {
+		_fail(r, ok==0 ? PICTURE_ENCODER : PICTURE_COLOURS)
+		return
+	}
+	_do(r, COLLECT_PICTURES)
+	_pictures_out(r)
+	_publish(r)
+}
+
+// What the encoders have by now.
+fn _collect(r: Recorder) {
+	if r.failed { return }
+	if r.begun {
+		_do(r, COLLECT_PICTURES)
+		_pictures_out(r)
+	}
+	if r.sounds&&!r.failed {
+		_do(r, COLLECT_SOUND)
+		_sounds_out(r)
+	}
+}
+
+// The kept seconds become a file.
+fn _save(r: Recorder) {
+	_collect(r)
+	if len(r.pictures)==0||!r.tracks {
+		_with(r, SAVE_FAIL, _fault(NOTHING_YET), 0)
+		return
+	}
+	if _do(r, SAVE_BEGIN)==0 { return }
+	while len(r.shown)<len(r.pictures) { push(r.shown, clip.ClipEntry { skip: 0, dts: 0, duration: 0, piece: 0 }) }
+	while len(r.played)<len(r.pieces) { push(r.played, clip.ClipEntry { skip: 0, dts: 0, duration: 0, piece: 0 }) }
+	let kind = r.sounds ? _do(r, SOUND_KIND) : long(0)
+	let plain = kind==1
+	let head = kind==2 ? _do(r, SOUND_HEAD) : long(-1)
+	let p = clip.plan(r.pictures, r.pieces, r.rate, r.fps, head, plain, r.sounds, r.shown, r.played)
+	if r.sounds&&len(r.pieces)>0 {
+		// The packet at the cut stays, with what the decoder of AAC needs to begin: the player leaves out `priming` frames.
+		if p.priming<0||p.priming>2147483647 {
+			_with(r, SAVE_FAIL, _fault(REPLAY_SOUND), 0)
+			return
+		}
+		if _with(r, SAVE_TRACK, p.priming, 0)==0 { return }
+	}
+	for i in 0..p.pictures {
+		let e = r.shown[i]
+		if r.ask(SAVE_PICTURE, i, e.dts, e.duration, r.pictures[i].shift)==0 { return }
+	}
+	for i in 0..p.sounds {
+		let e = r.played[i]
+		if r.ask(SAVE_SOUND, e.piece, e.dts, e.duration, plain ? e.skip : long(-1))==0 { return }
+	}
+	_with(r, SAVE_END, p.pictures, p.lasting*1000000/clip.TICKS)
+}
+
+// The encoders give what they still have, and the sound becomes as long as the pictures (no device, a quiet start).
+fn _drain(r: Recorder) {
+	if _do(r, END_PICTURES)==0 { _fail(r, PICTURE_END) }
+	_pictures_out(r)
+	if !r.sounds { return }
+	let wanted = max(r.last_end, long(0))*r.rate/1000000
+	if r.heard<wanted { _hear(r, _with(r, SILENCE, wanted-r.heard, 0)) }
+	if _do(r, END_SOUND)==0&&(!_plain_sound(r)||!r.failed&&_do(r, END_SOUND)==0) { _fail(r, SOUND_END) }
+	_sounds_out(r)
+}
+
+// Encoders that work on their own may need several calls: true when all is written.
+fn _finish(r: Recorder, lost_end: long) -> bool {
+	if r.done { return true }
+	if !r.finishing {
+		r.finishing = true
+		// The last picture stays on the screen while pictures had to go, and until the sound ends.
+		if lost_end!=clip.NEVER&&r.first>=0 { r.last_end = max(r.last_end, lost_end-r.first) }
+		if r.sounds { r.last_end = max(r.last_end, r.heard*1000000/r.rate) }
+		if !r.failed&&r.begun { _drain(r) }
+	}
+	if !r.failed&&r.begun {
+		_collect(r)
+		if _do(r, BUSY)!=0 { return false }
+		if !r.tracks&&len(r.early)>0 { _add_tracks(r) }
+		if r.pending&&r.tracks {
+			if r.ask(WRITE_PICTURE, r.written, max(clip.ticks(r.last_end)-r.written, long(1)), r.shift, 0)==0 { _fail(r, MUX) } else { r.facts[0].frames++ }
+			r.pending = false
+		}
+	}
+	r.done = true
+	if r.replay { return true } // its files are written
+	if !r.begun { _fail(r, NO_PICTURE) }
+	if r.tracks&&_do(r, END_FILE)==0 { _fail(r, MUX) }
+	_publish(r)
+	if _do(r, CLOSE_FILE)==0 { _fail(r, FILE_ERROR) }
+	if !r.tracks { // nothing in it
+		_do(r, REMOVE_FILE)
+		r.facts[0].bytes = 0
+	}
+	return true
+}
+
+fn _call(r: Recorder, op: ClipOp, x, y, z, w: long) -> long {
+	match op {
+		SEE => _see(r, int(x), int(y), z, w!=0)
+		HEAR => _hear(r, x)
+		SAVE => _save(r)
+		FINISH => return _finish(r, x) ? 1 : 0
+	}
+	return 0
+}
+
+// seconds: how much an instant replay keeps, 0: all goes into a file, which is open. sounds: there is an encoder for it.
+fn open(ask: fn(ClipAsk, long, long, long, long) -> long, piece: [ClipPiece], facts: [ClipFacts], fps, most_w, most_h, rate, channels: int, seconds: f64, sounds: bool) -> fn(ClipOp, long, long, long, long) -> long {
+	let r = Recorder {
+		ask, piece, facts, fps, most_w, most_h, rate, channels, seconds, replay: seconds>0.0, sounds,
+		begun: false, tracks: false, failed: false, finishing: false, done: false, pending: false,
+		from_w: 0, from_h: 0, halvings: 0, width: 0, height: 0,
+		first: -1, written: 0, last_end: 0, heard: 0, sound_at: 0, held: 0, shift: 0,
+		early: [], early_sounds: [], pictures: [], pieces: [], shown: [], played: [],
+	}
+	return (op, x, y, z, w) => _call(r, op, x, y, z, w)
+}

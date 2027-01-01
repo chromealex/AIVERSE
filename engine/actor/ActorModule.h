@@ -264,27 +264,22 @@ private:
     // Parked regions within `ring` regions of an observer (character or
     // projectile), in Cell order. Read-only; shared by the selector and the
     // pre-tick collision residency request.
-    std::set<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
+    std::vector<world::Cell> residencyWakeCells(const Simulation&,uint64_t ring)const;
     static world::Bounds residencyCellBounds(world::Cell);
     bool residencyCollisionReady(world::Cell)const;
     void tick(Simulation&);
-    void shoot(Simulation&,CharacterRef);
     void spawnProjectile(Simulation&,Projectile);   // caller checks kMaxProjectiles
     void spawnLoot(Simulation&,Loot);               // caller checks kMaxLoot
     Entity spawnVehicle(Simulation&,Vehicle);
     void clearProjectiles(Simulation&);
     void resetLootAndVehicles(Simulation&);         // round reset: initial loot, initial vehicle values
     void equipInitial(CharacterSnapshot&) const;
+    Loot lootOf(int64_t type,int32_t count,Vec3 at) const;   // without an id
     void setupSystems(Simulation&,const Json&);
     void tickOrdinaryProjectiles(Simulation&);
-    bool stepOrdinaryProjectile(Simulation&,Projectile&);
-    void tickSystems(Simulation&);
     void tickProjectilePrograms(Simulation&);
     bool stepProgrammedProjectile(Simulation&,Projectile&,std::vector<Projectile>&,std::size_t liveCount);
-    void actorSystems(Simulation&,CharacterRef,Input&);
     std::vector<HitPose> livePoses(Simulation&) const;
-    // rewind = lag-compensated poses, nullptr = the live characters at the time of the call
-    bool traceShot(Simulation&,uint8_t,Vec3,Vec3,int32_t,const WeaponConfig&,const std::vector<HitPose>* rewind,Projectile* projectile=nullptr);
     void damage(Simulation&,uint8_t,CharacterRef,int32_t,bool head=false);
     void damageVehicle(Simulation&,uint8_t source,uint32_t vehicleId,int32_t amount);
     // Shared match (ActorGridBodies.cpp): buildings as colliders, units as bodies; no-ops in any other match.
@@ -295,16 +290,19 @@ private:
     void separateFromUnits(const Simulation&,CharacterRef);
     void hitGrid(Simulation&,uint8_t source,Entity target,int32_t amount,int weapon=-1);
     static bool isGridCollider(uint32_t id){return id>=kGridColliderBase&&id<kGridColliderEnd;}
-    static bool validMeleeTargets(const std::vector<int64_t>&,size_t characters);
-    void action(Simulation&,CharacterRef,Action,uint32_t);
-    void tickMelee(Simulation&,CharacterRef,const Input&);
-    void finishRound(Simulation&,int32_t);
     void setupLastStanding(Simulation&,const Json&);
     bool skydive(Simulation&,CharacterRef);
     void tickLastStanding(Simulation&);
     void settleLastStanding(Simulation&);
     void steerLastStandingBot(Simulation&,CharacterRef);
     Real groundBelow(Vec3) const;
+    // What people do in a tick is Fledge (match_people.fdg); ActorPeople.cpp lends it the rows and answers for the world.
+    friend struct ActorPeople;
+    void readPeopleRules(const Simulation&);
+    void tickRounds(Simulation&);
+    void tickPeople(Simulation&);
+    void endPeople(Simulation&);
+    std::shared_ptr<const struct PeopleRules> peopleRules_;
     std::vector<Loot> buildMapBuildings(const Json& map);
     void setupVehicles(Simulation&,const Json&);
     // race: the race session's pedals this tick (countdown, race bots: vehicles::VehicleRace::pedals).

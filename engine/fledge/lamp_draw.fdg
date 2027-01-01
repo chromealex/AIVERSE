@@ -1,0 +1,356 @@
+// The lamps of lamp_frame.fdg on the graphics card: what they need there, their map of the ground, the pictures into which others draw (the map of
+// the spot that casts a shadow, what water mirrors) and glows, beams and dark spots (engine/render/Lights.cpp, which keeps the lists and the numbers
+// of `own`, and lets go of textures when the card is done with them).
+use gpu
+use gpu_draw as draw
+use lamp_frame
+
+// Places in `own`.
+const GROUND = 0 // shader, pipeline and corners of the map
+const GROUND_PIPE = 1
+const GROUND_CORNERS = 2
+const GLOW = 3
+const GLOW_PIPE = 4
+const GLOW_CORNERS = 5
+const DARK = 6
+const DARK_PIPE = 7
+const DARK_CORNERS = 8
+const BEAM = 9
+const BEAM_PIPE = 10
+const BEAM_CORNERS = 11
+const PAGES = 12 // shader and pipeline of the map with pages of shadows
+const PAGES_PIPE = 13
+const BLACK = 14 // textures, a picture and then its depth
+const MAP = 15
+const MAP_DEPTH = 16
+const CONE = 17 // depth of the spot
+const MIRROR = 18
+const MIRROR_DEPTH = 19
+const SECOND = 20 // the other mirror, while one takes the place of the other
+const SECOND_DEPTH = 21
+const GRID = 22 // lamps that stay where they are
+const CURSORS = 23 // where the next corners go in the buffers of the map, glows, dark spots and beams
+const OWN = 27
+
+const _CORNER = 80 // bytes in the map
+const _MAP_ROOM = 983040 // 1024 lamps, twice
+const _GLOW = 36
+const _GLOW_ROOM = 442368 // 2048 squares
+const _GRID_WIDTH = 2048
+const _GRID_ROW = 32768
+
+fn _shader(g: gpu.Gpu, texts: [str], at: int, label: str, textures: int) -> int {
+	return draw.create_shader(g, draw.shader_desc(texts[at], texts[at+1], texts[at+2], label, textures, 1))
+}
+
+fn _ground_pipeline(g: gpu.Gpu, shader: int, label: str) -> int {
+	let d = draw.pipeline_desc(shader, [
+		draw.Attribute { location: 0, format: draw.FLOAT2, at: 0 },
+		draw.Attribute { location: 1, format: draw.FLOAT2, at: 8 },
+		draw.Attribute { location: 2, format: draw.FLOAT4, at: 16 },
+		draw.Attribute { location: 3, format: draw.FLOAT4, at: 32 },
+		draw.Attribute { location: 4, format: draw.FLOAT4, at: 48 },
+		draw.Attribute { location: 5, format: draw.FLOAT4, at: 64 },
+		], _CORNER, label)
+	d.indices = draw.NO_INDICES
+	d.cull = draw.CULL_NONE
+	d.blend = draw.ADDITIVE
+	d.depth_test = false
+	d.depth_write = false
+	return draw.create_pipeline(g, d)
+}
+
+fn _glow_pipeline(g: gpu.Gpu, shader, blend: int, label: str) -> int {
+	let d = draw.pipeline_desc(shader, [
+		draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 },
+		draw.Attribute { location: 1, format: draw.FLOAT2, at: 12 },
+		draw.Attribute { location: 2, format: draw.FLOAT4, at: 20 },
+		], _GLOW, label)
+	d.indices = draw.NO_INDICES
+	d.cull = draw.CULL_NONE
+	d.blend = blend
+	d.depth_write = false
+	return draw.create_pipeline(g, d)
+}
+
+// `texts`: vertex, fragment and Metal of the shaders of the map, glows, dark spots and beams. False when a shader fails.
+fn make(g: gpu.Gpu, own: [u32], texts: [str]) -> bool {
+	own[GROUND] = _shader(g, texts, 0, "lightmap", 1)
+	if own[GROUND]==0 { return false }
+	own[GROUND_PIPE] = _ground_pipeline(g, int(own[GROUND]), "lightmap")
+	own[GROUND_CORNERS] = gpu.create_buffer(g, gpu.VERTEX, _MAP_ROOM, gpu.DYNAMIC, "lightmap")
+	let one = draw.texture_desc(1, 1, draw.RGBA8, draw.LINEAR, "nolight")
+	let zero: [u8] = array(4, 0)
+	own[BLACK] = draw.create_texture(g, one, zero)
+	own[GLOW] = _shader(g, texts, 3, "halo", 0)
+	if own[GLOW]==0 { return false }
+	own[GLOW_PIPE] = _glow_pipeline(g, int(own[GLOW]), draw.ADDITIVE, "halo")
+	own[GLOW_CORNERS] = gpu.create_buffer(g, gpu.VERTEX, _GLOW_ROOM, gpu.DYNAMIC, "halos")
+	own[DARK] = _shader(g, texts, 6, "contact shadow", 0)
+	if own[DARK]==0 { return false }
+	own[DARK_PIPE] = _glow_pipeline(g, int(own[DARK]), draw.ALPHA, "contact shadow")
+	own[BEAM] = _shader(g, texts, 9, "light shaft", 0)
+	if own[BEAM]==0 { return false }
+	own[BEAM_PIPE] = _glow_pipeline(g, int(own[BEAM]), draw.ADDITIVE, "light shaft")
+	own[BEAM_CORNERS] = gpu.create_buffer(g, gpu.VERTEX, _GLOW_ROOM, gpu.DYNAMIC, "light shafts")
+	own[DARK_CORNERS] = gpu.create_buffer(g, gpu.VERTEX, _GLOW_ROOM, gpu.DYNAMIC, "contact shadows")
+	return true
+}
+
+// Everything is there that lamps cannot be drawn without.
+fn whole(own: [u32], map: bool) -> bool {
+	for i in GROUND..PAGES {
+		if own[i]==0 { return false }
+	}
+	return own[BLACK]!=0&&own[CONE]!=0&&(!map||own[MAP]!=0&&own[MAP_DEPTH]!=0)
+}
+
+// After the pictures were taken away with `replace` and `take`.
+fn drop(g: gpu.Gpu, own: [u32]) {
+	if own[BLACK]!=0 { draw.destroy_texture(g, int(own[BLACK])) }
+	for i in [GROUND_CORNERS, GLOW_CORNERS, DARK_CORNERS, BEAM_CORNERS] {
+		if own[i]!=0 { gpu.destroy_buffer(g, int(own[i])) }
+	}
+	for i in [DARK_PIPE, BEAM_PIPE, PAGES_PIPE] {
+		if own[i]!=0 { draw.destroy_pipeline(g, int(own[i])) }
+	}
+	if own[PAGES]!=0 { draw.destroy_shader(g, int(own[PAGES])) }
+	for i in [GROUND_PIPE, GLOW_PIPE] {
+		if own[i]!=0 { draw.destroy_pipeline(g, int(own[i])) }
+	}
+	for i in [DARK, BEAM, GROUND, GLOW] {
+		if own[i]!=0 { draw.destroy_shader(g, int(own[i])) }
+	}
+	for i in 0..OWN { own[i] = 0 }
+}
+
+// ---- pictures
+
+// What the owner lets go of, a picture and its depth, 0 for none. `done`: the new ones are in their places.
+value struct LampOld {
+	color: int
+	depth: int
+	done: bool
+}
+
+fn take(own: [u32], at: int) -> LampOld {
+	let old = LampOld { color: int(own[at]), depth: int(own[at+1]), done: true }
+	own[at] = 0
+	own[at+1] = 0
+	return old
+}
+
+fn _target(g: gpu.Gpu, w, h, format, flags: int, label: str) -> int {
+	return draw.create_texture(g, draw.texture_desc(w, h, format, flags|draw.TARGET, label), [])
+}
+
+// A picture with a depth, since Metal wants one with every pipeline. If one of the two cannot be made, the old ones stay.
+fn replace(g: gpu.Gpu, own: [u32], at, w, h: int, bright: bool, label, depth_label: str) -> LampOld {
+	let color = _target(g, w, h, bright ? draw.RGBA16F : draw.RGBA8, draw.LINEAR, label)
+	let depth = color!=0 ? _target(g, w, h, draw.DEPTH, 0, depth_label) : 0
+	if color==0||depth==0 { return LampOld { color, depth, done: false } }
+	let old = take(own, at)
+	own[at] = color
+	own[at+1] = depth
+	return old
+}
+
+// The depth of the spot, compared while it is read.
+fn cone(g: gpu.Gpu, own: [u32], size: int) -> LampOld {
+	let made = _target(g, size, size, draw.DEPTH, draw.LINEAR|draw.COMPARE, "spot shadow")
+	if made==0 { return LampOld { color: 0, depth: 0, done: false } }
+	let old = int(own[CONE])
+	own[CONE] = made
+	return LampOld { color: old, depth: 0, done: true }
+}
+
+fn swap_mirrors(own: [u32]) {
+	for i in 0..2 {
+		let other = own[SECOND+i]
+		own[SECOND+i] = own[MIRROR+i]
+		own[MIRROR+i] = other
+	}
+}
+
+fn begin_mirror(g: gpu.Gpu, own: [u32], w, h: int, clear: vec3) {
+	let p = draw.pass_desc(int(own[MIRROR]), int(own[MIRROR_DEPTH]))
+	p.r = clear.x
+	p.g = clear.y
+	p.b = clear.z
+	draw.begin_pass(g, p)
+	draw.viewport(g, 0, 0, w, h)
+}
+
+// ---- lamps that stay where they are
+
+// `at`: where the rows of the grid lie in memory.
+fn grid(g: gpu.Gpu, own: [u32], at: ptr, rows: int) -> LampOld {
+	let d = draw.texture_desc(_GRID_WIDTH, rows, draw.RGBA32F, 0, "static point light grid")
+	let made = draw.create_texture_at(g, d, at, long(rows)*_GRID_ROW)
+	if made==0 { return LampOld { color: 0, depth: 0, done: false } }
+	let old = int(own[GRID])
+	own[GRID] = made
+	return LampOld { color: old, depth: 0, done: true }
+}
+
+const NOTHING = 0 // the changed places are not in the grid
+const CHANGED = 1
+const AGAIN = 2 // the device does not take rows
+
+fn change(g: gpu.Gpu, own, changed: [u32], at: ptr, rows: int) -> int {
+	if let runs = lamp_frame.rows(changed, rows*_GRID_WIDTH, _GRID_WIDTH) {
+		for i in 0..len(runs)/2 {
+			let first = runs[i*2]
+			let n = runs[i*2+1]
+			let r = draw.Region { level: 0, layer: 0, x: 0, y: first, z: 0, w: _GRID_WIDTH, h: n, depth: 1, pitch: _GRID_ROW, slice: 0, quick: false }
+			if !draw.update_region_at(g, int(own[GRID]), r, gpu.pointer(gpu.address(at)+long(first)*_GRID_ROW), long(n)*_GRID_ROW) { return AGAIN }
+		}
+		return CHANGED
+	}
+	return NOTHING
+}
+
+// ---- the map
+
+// Corners go one after another through a buffer: a card may keep one copy of it for a frame, and two uploads to the same place in a frame, for
+// what water mirrors and for the picture, would write over each other. A frame uploads less than the room, so what is behind is no longer read.
+// More than the room starts at 0 and makes the buffer longer.
+fn _stream(g: gpu.Gpu, own: [u32], buffer, cursor: int, room: long, data: ptr, bytes: long) -> long {
+	var at = (long(own[cursor])+15)&0xfffffff0
+	if at+bytes>room { at = 0 }
+	gpu.data_at(g.door, gpu.UPDATE_BUFFER, int(own[buffer]), at, data, bytes)
+	own[cursor] = at+bytes
+	return at
+}
+
+fn pages(g: gpu.Gpu, own: [u32], texts: [str]) -> bool {
+	let d = draw.shader_desc(texts[0], texts[1], texts[2], "legacy local VSM ground light map", 3, 1)
+	d.linked = true
+	own[PAGES] = draw.create_shader(g, d)
+	if own[PAGES]==0 { return false }
+	own[PAGES_PIPE] = _ground_pipeline(g, int(own[PAGES]), "legacy local VSM ground light map")
+	return own[PAGES_PIPE]!=0
+}
+
+value struct GroundSheet {
+	view: mat4 // of the spot
+	size: int
+	cone_size: int
+	atlas: int // pages of shadows and their table, 0 for none
+	table: int
+}
+
+const _PAGE_ROW = 112 // floats of an entry in the list of lamps with pages, the last 104 are for the shader
+const _PAGE_AT = 8
+
+fn _numbers(g: gpu.Gpu, m: GroundSheet) -> [f32] {
+	let u: [f32] = []
+	for i in 0..4 {
+		let c = m.view[i]
+		push(u, c.x)
+		push(u, c.y)
+		push(u, c.z)
+		push(u, c.w)
+	}
+	let whole = gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0
+	push(u, whole ? 1.0 : 0.5)
+	push(u, whole ? 0.0 : 0.5)
+	push(u, gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0)
+	push(u, f32(1.0)/f32(max(m.cone_size, 1)))
+	return u
+}
+
+fn _plain(g: gpu.Gpu, own: [u32], u: [f32], base: long, first, count: int) {
+	draw.set_pipeline(g, int(own[GROUND_PIPE]))
+	draw.set_floats(g, 0, u)
+	draw.set_texture(g, 0, int(own[CONE]))
+	draw.set_vertices(g, int(own[GROUND_CORNERS]), base+long(first)*6*_CORNER)
+	draw.draw(g, count*6, 0)
+}
+
+// The squares of lamp_frame.squares, which lie at `corners`. `drawn` has the entry of a lamp in `entries`, or -1. Gives how many lamps were drawn
+// with pages of shadows, or -1 if there are entries and the card cannot take them.
+fn map(g: gpu.Gpu, own: [u32], m: GroundSheet, corners: ptr, squares: int, drawn: [int], entries: [f32]) -> int {
+	let p = draw.pass_desc(int(own[MAP]), int(own[MAP_DEPTH]))
+	p.r = 0.0
+	p.g = 0.0
+	p.b = 0.0
+	p.a = 0.0
+	draw.begin_pass(g, p)
+	draw.viewport(g, 0, 0, m.size, m.size)
+	let u = _numbers(g, m)
+	let base = _stream(g, own, GROUND_CORNERS, CURSORS, _MAP_ROOM, corners, long(squares)*6*_CORNER)
+	var done = 0
+	if len(entries)==0||!draw.set_pipeline_checked(g, int(own[PAGES_PIPE])) {
+		_plain(g, own, u, base, 0, squares)
+		if len(entries)>0 { done = -1 }
+	} else {
+		// In the order of the lamps: one with pages takes a draw of its own, those between two of them are one draw.
+		var first = 0
+		while first<squares {
+			if drawn[first]<0 {
+				var end = first+1
+				while end<squares&&drawn[end]<0 { end += 1 }
+				_plain(g, own, u, base, first, end-first)
+				first = end
+				continue
+			}
+			if draw.set_pipeline_checked(g, int(own[PAGES_PIPE])) {
+				let all = copy(u)
+				let at = drawn[first]*_PAGE_ROW
+				for i in at+_PAGE_AT..at+_PAGE_ROW { push(all, entries[i]) }
+				draw.set_floats(g, 0, all)
+				draw.set_texture(g, 0, int(own[CONE]))
+				draw.set_texture(g, 1, m.atlas)
+				draw.set_texture(g, 2, m.table)
+				draw.set_vertices(g, int(own[GROUND_CORNERS]), base+long(first)*6*_CORNER)
+				draw.draw(g, 6, 0)
+				done += 1
+			} else {
+				_plain(g, own, u, base, first, 1)
+			}
+			first += 1
+		}
+	}
+	draw.end_pass(g)
+	return done
+}
+
+// ---- glows
+
+fn _squares(g: gpu.Gpu, own: [u32], kind, cursor: int, view: [f32], at: ptr, squares: int) {
+	if squares==0||own[kind+1]==0 { return }
+	draw.set_pipeline(g, int(own[kind+1]))
+	draw.set_floats(g, 0, view)
+	let from = _stream(g, own, kind+2, CURSORS+cursor, _GLOW_ROOM, at, long(squares)*6*_GLOW)
+	draw.set_vertices(g, int(own[kind+2]), from)
+	draw.draw(g, squares*6, 0)
+}
+
+// `out` lies at `at` and has room for all.
+fn dark_spots(g: gpu.Gpu, own: [u32], spots: [lamp_frame.DarkSpot], view: [f32], out: [lamp_frame.GlowCorner], at: ptr) {
+	lamp_frame.dark_spots(spots, out)
+	_squares(g, own, DARK, 2, view, at, len(spots))
+}
+
+value struct LampGlows {
+	beams: int
+	glows: int
+}
+
+// Beams of `lamps`, then their glows and those of `more`, which give no light.
+fn glows(g: gpu.Gpu, own: [u32], lamps, more: [lamp_frame.PointLamp], right, up: vec3, view: [f32], out: [lamp_frame.GlowCorner], at: ptr) -> LampGlows {
+	let beams = lamp_frame.beams(lamps, right, up, out)
+	_squares(g, own, BEAM, 3, view, at, beams)
+	let first = lamp_frame.glows(lamps, right, up, out, 0)
+	let all = lamp_frame.glows(more, right, up, out, first)
+	_squares(g, own, GLOW, 1, view, at, all)
+	return LampGlows { beams, glows: all }
+}
+
+// The block of numbers, the light of the ground and what water mirrors for a shader; `mirror_slot` -1 for a shader without water.
+fn bind(g: gpu.Gpu, own: [u32], block: [f32], block_slot, light, light_slot, mirror_slot: int, mirrored: bool) {
+	draw.set_floats(g, block_slot, block)
+	draw.set_texture(g, light_slot, light)
+	if mirror_slot>=0 { draw.set_texture(g, mirror_slot, int(own[mirrored ? MIRROR : BLACK])) }
+}

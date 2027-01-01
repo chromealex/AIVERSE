@@ -1,0 +1,233 @@
+// How much memory of the graphics card an owner has, counted from what the device says of its pictures and buffers, each once; and things that
+// wait until the card is done with them.
+use gpu
+use gpu_draw as draw
+
+struct OwnedMemory {
+	texture_bytes, buffer_bytes: long
+	textures, buffers: int
+	unknown_textures, unknown_buffers: int
+	many_versions: int // buffers with a copy for each frame
+}
+
+const _MOST: long = 9223372036854775807
+
+fn sum(a, b: long) -> long = a>_MOST-b ? _MOST : a+b
+
+// 0 for packed formats, whose size depends on their levels.
+fn pixel_bytes(format: int) -> int {
+	return match format {
+		draw.R8 => 1
+		draw.RG32F|draw.RGBA16F => 8
+		draw.RGBA32F => 16
+		draw.R32F|draw.RGBA8|draw.RGBA8_SRGB|draw.DEPTH => 4
+		_ => 0
+	}
+}
+
+// Puts the ids in order.
+fn owned(g: gpu.Gpu, textures, buffers: [int]) -> OwnedMemory {
+	var out = OwnedMemory { texture_bytes: 0, buffer_bytes: 0, textures: 0, buffers: 0, unknown_textures: 0, unknown_buffers: 0, many_versions: 0 }
+	var last = 0
+	sort(textures)
+	for t in textures {
+		if t==last { continue }
+		last = t
+		out.textures += 1
+		var bytes: long = 0
+		if let i = draw.texture_info(g, t) {
+			if i.width>0&&i.height>0 { bytes = long(i.width)*i.height*pixel_bytes(i.format) }
+		}
+		if bytes==0 { out.unknown_textures += 1 }
+		out.texture_bytes = sum(out.texture_bytes, bytes)
+	}
+	last = 0
+	sort(buffers)
+	for b in buffers {
+		if b==last { continue }
+		last = b
+		out.buffers += 1
+		var bytes: long = 0
+		if let i = gpu.buffer_info(g, b) {
+			bytes = i.bytes
+			if bytes>0&&i.versions>1 { out.many_versions += 1 }
+		}
+		if bytes==0 { out.unknown_buffers += 1 }
+		out.buffer_bytes = sum(out.buffer_bytes, bytes)
+	}
+	return out
+}
+
+// ---- things that wait for the card
+// A row of five for each: the device, the number of the work after which it may go (0: only when all is idle), the kind, the id, bytes if known.
+
+const _ROW = 5
+const _KIND = 2
+
+// The kinds in the order they go: a pipeline needs its shaders. A bundle is an owner with things of its own, which C++ ends.
+const PIPELINE = 0
+const COMPUTE = 1
+const BUFFER = 2
+const TEXTURE = 3
+const SHADER = 4
+const BUNDLE = 5
+
+// What of a device may go now. Destroys it, but for bundles, and gives the places of all in `out`, in the order they go.
+fn release_ready(g: gpu.Gpu, rows: [long], device, done: long, idle: bool, out: [int]) -> int {
+	var n = 0
+	for kind in 0..BUNDLE+1 {
+		for i in 0..len(rows)/_ROW {
+			let r = i*_ROW
+			if rows[r+_KIND]!=kind||rows[r]!=device||!idle&&(rows[r+1]==0||rows[r+1]>done) { continue }
+			out[n] = i
+			n += 1
+			let id = int(rows[r+3])
+			match kind {
+				PIPELINE => { draw.destroy_pipeline(g, id) }
+				COMPUTE => { gpu.destroy_compute(g, id) }
+				BUFFER => { gpu.destroy_buffer(g, id) }
+				TEXTURE => { draw.destroy_texture(g, id) }
+				SHADER => { draw.destroy_shader(g, id) }
+				_ => {}
+			}
+		}
+	}
+	return n
+}
+
+// Bytes of something that begins to wait, 0 if nobody knows. Packed formats count as four bytes for a pixel.
+fn waiting_bytes(g: gpu.Gpu, kind, id: int) -> long {
+	if kind==BUFFER {
+		if let i = gpu.buffer_info(g, id) { return i.bytes }
+	}
+	if kind==TEXTURE {
+		if let i = draw.texture_info(g, id) {
+			if i.width<=0||i.height<=0 { return 0 }
+			return long(i.width)*i.height*(i.format==draw.R8 ? 1 : i.format==draw.RGBA16F ? 8 : i.format==draw.RGBA32F ? 16 : 4)
+		}
+	}
+	return 0
+}
+
+// How many of each kind wait, how many with a number of work and without, bytes that are known, and how many buffers, textures and bundles
+// whose bytes are not.
+fn count_waiting(rows: [long], device: long, out: [long]) {
+	for i in 0..12 { out[i] = 0 }
+	for i in 0..len(rows)/_ROW {
+		let r = i*_ROW
+		if rows[r]!=device { continue }
+		let kind = int(rows[r+_KIND])
+		out[kind] += 1
+		out[rows[r+1]!=0 ? 6 : 7] += 1
+		out[8] += rows[r+4]
+		if rows[r+4]==0 {
+			match kind {
+				BUFFER => { out[9] += 1 }
+				TEXTURE => { out[10] += 1 }
+				BUNDLE => { out[11] += 1 }
+				_ => {}
+			}
+		}
+	}
+}
+
+// The same for owners in Fledge. A bundle ends with a call, only when nothing that the card still does can use it.
+struct Waiting {
+	rows: [long]
+	ends: [fn()]
+	lost, lost_bundles: int // given up with their device
+}
+
+fn _nothing() {}
+
+fn new_waiting() -> Waiting = Waiting { rows: [], ends: [], lost: 0, lost_bundles: 0 }
+
+fn _device(g: gpu.Gpu) -> long = gpu.address(g.door)
+
+// Lets go of something: it is destroyed when the card is done with all work up to now. 0 is nothing.
+fn retire(w: Waiting, g: gpu.Gpu, kind, id: int) {
+	if id==0 { return }
+	_add(w, g, kind, id, waiting_bytes(g, kind, id), _nothing)
+}
+
+fn retire_bundle(w: Waiting, g: gpu.Gpu, bytes: long, end: fn()) { _add(w, g, BUNDLE, 0, bytes, end) }
+
+fn _add(w: Waiting, g: gpu.Gpu, kind, id: int, bytes: long, end: fn()) {
+	for x in [_device(g), gpu.fence(g), long(kind), long(id), bytes] { push(w.rows, x) }
+	push(w.ends, end)
+}
+
+fn _release(w: Waiting, g: gpu.Gpu, done: long, idle: bool) -> int {
+	if len(w.ends)==0 { return 0 }
+	let out = array(len(w.ends), 0)
+	let n = release_ready(g, w.rows, _device(g), done, idle, out)
+	if n==0 { return 0 }
+	let last: [fn()] = []
+	let gone = array(len(w.ends), false)
+	for i in out[..n] {
+		gone[i] = true
+		if w.rows[i*_ROW+_KIND]==BUNDLE { push(last, w.ends[i]) }
+	}
+	_keep(w, gone)
+	for end in last { end() } // they may let go of more
+	return n
+}
+
+fn _keep(w: Waiting, gone: [bool]) {
+	let rows: [long] = []
+	let ends: [fn()] = []
+	for i in 0..len(gone) {
+		if gone[i] { continue }
+		for k in 0.._ROW { push(rows, w.rows[i*_ROW+k]) }
+		push(ends, w.ends[i])
+	}
+	w.rows = rows
+	w.ends = ends
+}
+
+// Destroys what the card is done with. If the device is lost its things are only forgotten.
+fn collect(w: Waiting, g: gpu.Gpu) -> int {
+	if !gpu.healthy(g) {
+		abandon(w, g)
+		return 0
+	}
+	let done = gpu.done_fence(g)
+	return done==0 ? 0 : _release(w, g, done, false)
+}
+
+// Only when all work that uses these things is known to be done, outside of a pass.
+fn drain(w: Waiting, g: gpu.Gpu) -> int {
+	if !gpu.healthy(g) {
+		abandon(w, g)
+		return 0
+	}
+	return _release(w, g, 0, true)
+}
+
+fn abandon(w: Waiting, g: gpu.Gpu) -> int {
+	let gone = array(len(w.ends), false)
+	var n = 0
+	for i in 0..len(gone) {
+		if w.rows[i*_ROW]!=_device(g) { continue }
+		gone[i] = true
+		n += 1
+		if w.rows[i*_ROW+_KIND]==BUNDLE { w.lost_bundles += 1 } else { w.lost += 1 }
+	}
+	_keep(w, gone)
+	return n
+}
+
+// See `count_waiting`.
+fn waiting(w: Waiting, g: gpu.Gpu) -> [long] {
+	let out: [long] = array(12, 0)
+	count_waiting(w.rows, _device(g), out)
+	return out
+}
+
+test "sums" {
+	assert sum(3, 4)==7
+	assert sum(_MOST, 1)==_MOST
+	let out: [long] = array(12, 0)
+	count_waiting([1, 5, BUFFER, 3, 0, 1, 0, TEXTURE, 4, 100, 2, 5, BUFFER, 9, 1], 1, out)
+	assert out[BUFFER]==1&&out[TEXTURE]==1&&out[6]==1&&out[7]==1&&out[8]==100&&out[9]==1&&out[10]==0
+}

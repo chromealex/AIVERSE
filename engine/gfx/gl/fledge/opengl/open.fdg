@@ -1,0 +1,167 @@
+// Finds out what the context can do. It is current on this thread already: the platforms make it.
+use gl
+use opengl/build_threads
+use opengl/compute
+use opengl/frame
+use opengl/reads
+use opengl/shaders
+use opengl/state as s
+use opengl/timing
+
+const UNMASKED_RENDERER = 0x9246
+
+struct Backend {
+	d: s.Device
+	compute: compute.Compute
+	times: timing.Times
+}
+
+fn _extensions(desktop: bool) -> str {
+	if !desktop { return gl.get_string(gl.EXTENSIONS) }
+	let names: [str] = []
+	for i in 0..gl.integer(gl.NUM_EXTENSIONS) { push(names, gl.get_stringi(gl.EXTENSIONS, i)) }
+	return join(names, " ")
+}
+
+fn _has(host: s.Host, system: int, desktop: bool) -> s.Has {
+	let all = _extensions(desktop)
+	let web = system==s.WEB
+	// A context that came back has its extensions off, even if it still names them.
+	let anisotropy = contains(all, "texture_filter_anisotropic")&&(!web||host.enable("EXT_texture_filter_anisotropic"))
+	let khr = contains(all, "parallel_shader_compile")&&(!web||host.enable("KHR_parallel_shader_compile"))
+	return s.Has {
+		// Part of GLES 3, but not of desktop OpenGL 3.3, and a browser may lack it.
+		etc: web ? contains(all, "compressed_texture_etc") : !desktop||contains(all, "ES3_compatibility"),
+		// A core profile may hide its list; every desktop GPU has these.
+		s3tc: contains(all, "texture_compression_s3tc")||contains(all, "compressed_texture_s3tc")||desktop&&all=="",
+		s3tc_srgb: desktop||contains(all, "s3tc_srgb"),
+		bptc: contains(all, "texture_compression_bptc"),
+		astc: contains(all, "texture_compression_astc"),
+		rgtc: desktop||contains(all, "texture_compression_rgtc"),
+		hdr: desktop||contains(all, "EXT_color_buffer_float")||contains(all, "EXT_color_buffer_half_float"),
+		anisotropy,
+		max_anisotropy: anisotropy ? max(1.0, gl.number(gl.MAX_TEXTURE_MAX_ANISOTROPY_EXT)) : 1.0,
+		parallel: khr,
+		khr,
+		base_vertex: false,
+		extensions: all
+	}
+}
+
+// OpenGL 3.2 and GLES 3.2 have it, an extension may; the library can name commands that the context does not have.
+fn _base_vertex(d: s.Device) -> bool {
+	if d.system==s.WEB { return false }
+	let one = "glDrawElementsBaseVertex"
+	let many = "glDrawElementsInstancedBaseVertex"
+	let version = s.query(d, gl.MAJOR_VERSION)*10+s.query(d, gl.MINOR_VERSION)
+	s.drain(d)
+	if d.desktop||version>=32 { return gl.loaded(one)&&gl.loaded(many) }
+	for end in ["EXT", "OES"] {
+		if contains(d.has.extensions, $"GL_{end}_draw_elements_base_vertex") {
+			return gl.load_as(one, one+end)&&gl.load_as(many, many+end)
+		}
+	}
+	return false
+}
+
+fn _known() -> s.Known {
+	return s.Known {
+		raster: false, program: 0, cull: 0, depth_test: 0, depth_write: 0, color_write: 0, offset: 0, blend: 0, slope: 0.0, bias: 0.0, unit: -1,
+		units: array(s.UNITS, false), targets: array(s.UNITS, 0), textures: array(s.UNITS, 0), element: false, element_buffer: 0, layout: false,
+		enabled: 0, kind: 0, look: 0,
+		buffer: 0, base: 0
+	}
+}
+
+fn _store(on, each: bool, driver: str) -> s.Store {
+	return s.Store {
+		on: on&&gl.integer(gl.NUM_PROGRAM_BINARY_FORMATS)>0, threads: false, each, driver, compiled: 0, compiled_time: 0.0,
+		loaded: 0, loaded_time: 0.0, stored: 0, missing: 0, rejected: 0, told: 0
+	}
+}
+
+fn _uniform_buffers(d: s.Device) {
+	for _ in 0..s.UNIFORM_SLOTS {
+		push(d.uniforms, gl.null())
+		push(d.uniform_sizes, 0)
+		push(d.uniform_rooms, 0)
+	}
+	if d.system==s.WEB||d.system==s.APPLE {
+		for _ in 0..s.UNIFORM_SLOTS { push(d.slots, gl.create_buffer()) }
+		return
+	}
+	d.ring = gl.create_buffer()
+	gl.bind_buffer(gl.UNIFORM_BUFFER, d.ring)
+	gl.buffer_data(gl.UNIFORM_BUFFER, s.UNIFORM_RING, gl.null(), gl.STREAM_DRAW)
+	for _ in 0..s.POOLS { push(d.pools, s.Pool { buffers: [], sizes: [], next: 0, fence: gl.null() }) }
+}
+
+fn _name(d: s.Device, renderer: str) {
+	let version = gl.get_string(gl.VERSION)
+	d.host.text($"{d.desktop ? "GL33" : "GLES3"} {renderer=="" ? "?" : renderer} / {version=="" ? "?" : version}")
+}
+
+// Row: system, desktop, numbers for C++ (SEEN_*), ask for errors always, uniforms from pools, the ring is mapped, binds wait for their
+// programs, base vertex may be used, times of the GPU on GLES, programs can be kept and built by threads, a line for each program, Android, cores of the processor.
+// The texts: what all shaders begin with, and the colour functions for targets with colours for the screen and with linear ones.
+// The text that it gives is the name of the GPU.
+fn open(host: s.Host, row: ptr, prelude, color_prelude, linear_prelude: str) -> Backend {
+	let system = s.int_at(row, 0)
+	let desktop = s.flag_at(row, 1)
+	let loaded = gl.load()
+	let renderer = gl.get_string(gl.RENDERER)
+	let shown = system==s.WEB&&host.enable("WEBGL_debug_renderer_info") ? gl.get_string(UNMASKED_RENDERER) : "" // browsers hide the name
+	let threads = build_threads.threads(s.flag_at(row, 9), s.flag_at(row, 11) ? 1 : 0, s.int_at(row, 12))
+	let d = s.Device {
+		host, seen: gl.ptr_at(row, 2), system, desktop, android: s.flag_at(row, 11), ask: s.flag_at(row, 3), has: _has(host, system, desktop),
+		out: [0, 0, 0, 0], out_long: [0], in_frame: false, healthy: loaded, stale: false, w: 0, h: 0, serial: 0, token: 1, completed: 0,
+		fence_tokens: [], fences: [], retired: [], next_retired: 0, vertex_array: gl.create_vertex_array(), align: 256, ring: 0, ring_at: 0,
+		ring_mapped: s.flag_at(row, 5), slots: [], pools: [], pooled: s.flag_at(row, 4)&&system!=s.WEB&&system!=s.APPLE, pool: 0, uniforms: [],
+		uniform_sizes: [], uniform_rooms: [], max_colors: 0, kinds: {}, looks: {}, layouts: {}, buffers: [], free_buffers: [], textures: [], free_textures: [],
+		views: [], free_views: [], samplers: [], free_samplers: [], shaders: [], free_shaders: [], pipelines: [], free_pipelines: [],
+		framebuffers: [], reads: [], pixels: [], storage_reads: [], known: _known(),
+		pass: s.Pass {
+			open: false, hdr: false, strict: false, w: 0, h: 0, samples: 0, colors: -1, formats: array(s.COLORS, 0), framebuffer: 0, resolves: []
+		},
+		srgb: false, pipeline: 0, asked: 0, asked_program: 0, vertices: 0, vertex_at: 0, indices: 0, index_at: 0, dirty: true, prelude, color_prelude, linear_prelude,
+		deferred: false, blocking: s.flag_at(row, 6), budgeted: false, budget: 0,
+		store: _store(threads.folder!="", s.flag_at(row, 10), $"{renderer}|{gl.get_string(gl.VERSION)}"), threads, no_programs: []
+	}
+	gl.bind_vertex_array(d.vertex_array)
+	let align = s.query(d, gl.UNIFORM_BUFFER_OFFSET_ALIGNMENT)
+	if align>0 { d.align = align }
+	_uniform_buffers(d)
+	if s.flag_at(row, 7) { d.has.base_vertex = _base_vertex(d) }
+	let c = compute.none()
+	if system==s.GLES&&!desktop { compute.open(d, c) }
+	let times = timing.none()
+	timing.open(d, times, s.flag_at(row, 8))
+	s.show(d, s.SEEN_HEALTHY, d.healthy ? 1 : 0)
+	s.show(d, s.SEEN_TOKEN, d.token)
+	s.show(d, s.SEEN_BASE_VERTEX, d.has.base_vertex ? 1 : 0)
+	if !d.has.khr&&build_threads.start(threads) {
+		d.store.threads = true
+		d.has.parallel = true
+		host.log($"[gfx] {threads.live} program build threads")
+	}
+	_name(d, shown=="" ? renderer : shown)
+	return Backend { d, compute: c, times }
+}
+
+fn close(b: Backend) {
+	let d = b.d
+	timing.close(d, b.times)
+	reads.close(d)
+	frame.close(d)
+	shaders.delete_old(d, true)
+	compute.close(b.compute)
+	for id in d.slots { gl.delete_buffer(id) }
+	if d.ring!=0 { gl.delete_buffer(d.ring) }
+	for p in d.pools {
+		for id in p.buffers { gl.delete_buffer(id) }
+		if !gl.is_null(p.fence) { gl.delete_sync(p.fence) }
+	}
+	for u in d.uniforms { gl.free_mem(u) }
+	build_threads.stop(d.threads)
+	gl.delete_vertex_array(d.vertex_array)
+}

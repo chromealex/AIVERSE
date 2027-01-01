@@ -428,7 +428,7 @@ End-to-end renderer changes remain pending. The existing 8-target `render::Model
 **Source committed, native build/GPU execution NOT RUN.** This is an *opt-in* RHI adapter, not an integrated renderer/character pipeline.
 
 - `engine/character/vivid/GpuMorph.h/.cpp` adds `GpuMorphDeformer::initialize(gfx::Device&, SparseMorphLibrary, baseVertices)`, `dispatch(weights)`, `outputBuffer()`, `download()` (diagnostic-only between frames), `release()`. Six RHI storage buffers: 48B GPU-packed base vertices, 64B deltas, uint CSR offsets, 8B links, float weights and a 48B packed output stream. A 32B aligned uniform block supplies counts and normalization mode.
-- `VividComputeShaders.h` supplies paired Metal/GLSL compute shaders. Each GPU invocation gathers every sparse morph contribution for one vertex, using the CSR table with no floating-point atomics. Position, normal and tangent are accumulated; normal/tangent normalization is optional. It runs over the existing RHI compute interface; Metal has a concrete compute implementation. GL/Vulkan support depends on actual backend capability and has **not** been proven by simply supplying GLSL source.
+- `engine/compute/shaders/vivid.fdg` has the compute shaders in Fledge. Each GPU invocation gathers every sparse morph contribution for one vertex, using the CSR table with no floating-point atomics. Position, normal and tangent are accumulated; normal/tangent normalization is optional. It runs over the existing RHI compute interface; Metal has a concrete compute implementation. GL/Vulkan support depends on actual backend capability and has **not** been proven by simply supplying GLSL source.
 - Independent link target `NEMI::vivid_gpu`, linked to `nemi_vivid` + `nemi_engine`. `vivid_gpu_contract` CTest uses a fake gfx device to verify buffer allocations, uniforms, dispatch/bindings and failure cleanup. **The fake device does not execute GPU code or validate MSL compilation.**
 - `GpuMorphDeformer` memory allocation is capped to 512 MiB and rejects nonfinite vertices/weights, invalid counts and unsupported compute backends. GPU resources own their device lifetime; do not destroy device before VIVID deformer. `initialize` and `release` are device-thread-only, `dispatch` must run inside a GPU frame but outside render passes.
 - **Missing before production**: actual Apple Metal GPU dispatch/readback numerical parity, GPU-to-Model skinning integration, output vertex format use in existing render passes, buffer synchronization across frame slots, tested GLES/GL/Vulkan fallback, complex-body/facial corrective graph and LOD.
@@ -487,7 +487,7 @@ The user's earlier **7/7 native tests Passed** on the pre-Stage-4D merged source
 
 New `tests/vivid/metal_rhi.mm` calls the engine's actual `nemi::gfx::createMetalDevice` using a headless CAMetalLayer and drives `GpuMorphDeformer::initialize/dispatch/download/release`, using `gfx::Device::beginFrame/endFrame` between multiple submissions. It constructs **160 sparse morph targets / 79 vertices**, reads the actual output RHI storage buffer and compares all position/normal/tangent components to `SparseMorphLibrary::evaluateGather` with 0.0005 absolute tolerance. Four consecutive GPU frames vary morph weights and normalization and verify that deformation never accidentally accumulates across frames.
 
-The macOS-only `nemi_vivid_metal_rhi_tests` binary links `engine/gfx/metal/GfxMetal.mm` in the standalone test rather than linking all of `nemi_runtime`; a minimal `platform::readContentFile` stub replaces the runtime's optional shader-archive content hook for this test only. CMake target uses Objective-C++20, ARC, Foundation, QuartzCore and Metal frameworks. CTest entry is `vivid_metal_rhi` with return code 77 treated as Skipped only if no physical Metal device exists; shader/RHI failures must fail.
+The macOS-only `nemi_vivid_metal_rhi_tests` binary links `engine/gfx/metal/fledge/MetalDevice.mm` in the standalone test rather than linking all of `nemi_runtime`; a minimal `platform::readContentFile` stub replaces the runtime's optional shader-archive content hook for this test only. CMake target uses Objective-C++20, ARC, Foundation, QuartzCore and Metal frameworks. CTest entry is `vivid_metal_rhi` with return code 77 treated as Skipped only if no physical Metal device exists; shader/RHI failures must fail.
 
 This does **not** yet connect the GPU-computed 48B `GpuMorphVertex` stream to `ModelVertex` drawing/skin vertex buffers or the final MotionWeave skinned pose. Render integration will require careful frame ownership, barriers, LOD and shadow parity.
 
@@ -714,7 +714,7 @@ New `HumanRig` binds the DNA-named root/head/jaw/eye joints to any existing `ren
 
 ## Stage 6C — standalone VIVID Creator UI (2026-11-19)
 
-The project now has a standalone, interactive C++20/ImGui **`nemi_vivid_creator`** built against the existing Nemi `Renderer3D`, `gfx::Device`, `render::Model` and MotionWeave libraries, instead of introducing a parallel engine. Its DNA panels cover head/jaw/nose/cheek/eye/lip proportions, skin pigment and scattering, iris/limbus/cornea/tear film, hair colour/guide count/segments/length/curl/clumping/stiffness/damping/gravity/wind, facial controls (jaw/blink/smile), model/groom LOD, camera and animation. A `HumanCreatorSession` owns validated transactional changes with undo/redo and versioned recipe JSON save/load. GUI font uses the engine's native asset path. The program is not embedded as a tab in the main editor; it is a standalone character-creation tool with ordinary public native C++ APIs.
+The project now has a standalone, interactive C++20 **`nemi_vivid_creator`** built against the existing Nemi `Renderer3D`, `gfx::Device`, `render::Model` and MotionWeave libraries, instead of introducing a parallel engine. Its DNA panels cover head/jaw/nose/cheek/eye/lip proportions, skin pigment and scattering, iris/limbus/cornea/tear film, hair colour/guide count/segments/length/curl/clumping/stiffness/damping/gravity/wind, facial controls (jaw/blink/smile), model/groom LOD, camera and animation. A `HumanCreatorSession` owns validated transactional changes with undo/redo and versioned recipe JSON save/load. GUI font uses the engine's native asset path. The program is not embedded as a tab in the main editor; it is a standalone character-creation tool with ordinary public native C++ APIs.
 
 The Creator renders a real editable head via VIVID GPU compute streams with MotionWeave's skeletal/node pose, layer-separated cornea/iris/sclera/PBR skin and a deformable hair-card mesh. During preview, card vertices can be updated through `gfx::Usage::Dynamic`. `--smoke` creates a real GPU capture from a GUI Metal session and checks both shadow and colour submissions and nonempty PPM output. The script `tools/vivid-validate.sh` builds the creator and runs `nemi_vivid_creator --smoke`, saving `vivid-creator.ppm` and diagnostics. It also keeps the previous single/12-actor facial preview tests.
 
@@ -722,7 +722,7 @@ The Creator renders a real editable head via VIVID GPU compute streams with Moti
 
 ## Stage 6D — opt-in human BRDF skin/eye/hair shading (2026-11-19)
 
-The existing `render::Material::shading` enum now adds explicit `Skin`, `Eye` and `Hair` modes while leaving legacy `Pbr` and `Unlit` values intact. `humanProfile` provides two surface-specific float parameters; `GpuMaterialState.h` includes them in exact batching equivalence/hashes, so different skin/eye/hair shaders cannot be merged accidentally. `Renderer3DModels.cpp` passes the opt-in shading mode/profile through the existing U2 material layout without changing shader ABI size. Paired MSL and GLSL `ModelShaders.h` fragment branches add approximate skin wrapped/transmitted diffuse, tear-film/cornea highlights and tangent-directed hair glints. The shared `HumanMaterials` layer creates the matching graphs and maps DNA fields into these PBR profiles.
+The existing `render::Material::shading` enum now adds explicit `Skin`, `Eye` and `Hair` modes while leaving legacy `Pbr` and `Unlit` values intact. `humanProfile` provides two surface-specific float parameters; `GpuMaterialState.h` includes them in exact batching equivalence/hashes, so different skin/eye/hair shaders cannot be merged accidentally. `Renderer3DModels.cpp` passes the opt-in shading mode/profile through the existing U2 material layout without changing shader ABI size. Paired MSL and GLSL `model_draw.fdg` fragment branches add approximate skin wrapped/transmitted diffuse, tear-film/cornea highlights and tangent-directed hair glints. The shared `HumanMaterials` layer creates the matching graphs and maps DNA fields into these PBR profiles.
 
 This is an **efficient physically inspired approximation**, not measured multi-layer skin diffusion, a spectral eye refraction model or physically accurate Marschner strand scattering. It runs through ordinary Nemi colour/shadow/material pipelines and does not change legacy PBR unless `HumanSurface` opts in. The renderer, new BRDF shader permutations and eye/hair screenshots **are not yet compiled or GPU-tested** on Mac after these changes.
 
@@ -1020,7 +1020,7 @@ This is bounded current-frame capsule collision, not swept continuous time-of-im
 
 ## Stage 7X — reusable segment broadphase workspace (2026-11-20)
 
-The VIVID hair segment-collision solver now uses a reusable contiguous broadphase rather than allocating a per-cell tree map and per-pair ordered set on every substep. Cell entries are sorted once and unordered segment pairs are deterministically deduplicated before distance evaluation. Each `HumanGroomRuntime` owns a `GroomSegmentWorkspace` retaining capacity for the next substep/frame; the old standalone `GroomSegmentCollision::resolve(guides,config,stats)` API remains available via temporary scratch for tests/tools.
+The VIVID hair segment-collision solver now uses a reusable contiguous broadphase rather than allocating a per-cell tree map and per-pair ordered set on every substep. Cell entries are sorted once and unordered segment pairs are deterministically deduplicated before distance evaluation. Each `HumanGroomRuntime` owns a `GroomPoints` retaining capacity for the next substep/frame; the old standalone `GroomSegmentCollision::resolve(guides,config,stats)` API remains available via temporary scratch for tests/tools.
 
 The broadphase is bounded by 16,384 guide segments, 524,288 cell memberships and a provisional 1,000,000 raw-pair safety guard before sorting. When this optional pass would exceed the memory budget, it skips without writing any positions, reports `budgetHit` and allows the base Verlet/point/scalp collision path to proceed. This is a performance/allocations-oriented source change, **not an observed speedup**: no native compiler, CTest, GPU preview, hardware benchmark or profiler run has been executed. Regression source checks reuse/capacity, deterministic results and preserved pinned roots. Exact commits and handoff are in `docs/agent-handoffs/vivid.md` Stage 7X.
 
@@ -1438,7 +1438,7 @@ Stage 7AS source mesh/primitive/LOD/override provenance passes,
 `SculptGpuVertexSource.h` builds only original source vertex
 indices, triangle ordinal IDs, immutable local-to-skin influence
 resolution and the current MotionWeave joint matrices. The
-Metal compute kernel `kSculptGpuSourceExpandMSL` reads the
+Metal compute kernel `sculpt_corners` of `vivid.fdg` reads the
 **same current-frame GPU `ModelVertex` buffer** that Renderer3D
 will draw, gathers the already-morphed positions at the exact
 60-byte ABI stride, applies rigid source world or the current
@@ -1537,7 +1537,7 @@ semantic integration and real hardware tests. See
 
 The Stage 7AT/7AU Metal GPU ID kernels now use the **same 3-row × 4-float
 skinning matrix semantics and operation order** as the native
-`ModelShaders.h` `SKINNED` vertex deformation. Instead of first
+`model_draw.fdg` `SKINNED` vertex deformation. Instead of first
 multiplying each skin matrix by the selected model-world transform
 and then blending transformed positions, VIVID now builds
 `nodeWorld[joint] * inverseBind[joint]` in *model space*, converts

@@ -1,0 +1,342 @@
+// Cuts the skin of a person into the 14 zones of their body, and each zone into three along its longest side, so that parts can come off.
+use math
+use shapes
+
+const FAR: f32 = 3.4e38
+const ZONES = 14
+const PIECES = 3
+
+// The zone of a joint by its name, 0 when the name says nothing
+fn zone_of(name: str) -> int {
+	let s = lower(name)
+	return match s {
+		"pelvis"|"hips"|"root" => 1
+		"spine_01"|"spine_02"|"spine"|"spine1" => 2
+		"spine_03"|"spine_04"|"spine_05"|"spine2"|"chest"|"clavicle_l"|"clavicle_r"|"leftshoulder"|"rightshoulder" => 3
+		"head"|"neck_01"|"neck_02"|"neck"|"jaw" => 4
+		"upperarm_l"|"leftarm" => 5
+		"lowerarm_l"|"leftforearm" => 6
+		"lefthand" => 7
+		"upperarm_r"|"rightarm" => 8
+		"lowerarm_r"|"rightforearm" => 9
+		"righthand" => 10
+		"thigh_l"|"leftupleg" => 11
+		"calf_l"|"foot_l"|"leftleg"|"leftfoot"|"lefttoebase" => 12
+		"thigh_r"|"rightupleg" => 13
+		"calf_r"|"foot_r"|"rightleg"|"rightfoot"|"righttoebase" => 14
+		_ => _by_part(s)
+	}
+}
+
+fn _by_part(s: str) -> int {
+	if starts_with(s, "vivideye")||starts_with(s, "vividlock")||starts_with(s, "facial_") { return 4 }
+	if contains(s, "hand_l") { return 7 }
+	return contains(s, "hand_r") ? 10 : 0
+}
+
+// The zones of `joints`: their own or that of the next joint above them that has one, else `other`. `names` has a line for each node
+fn zones(names: str, parents, joints: [int], other: int) -> [int] {
+	let own: [int] = []
+	for name in split(names, "\n") { push(own, zone_of(name)) }
+	let out: [int] = array(len(joints), other)
+	for i in 0..len(joints) {
+		var at = joints[i]
+		while at>=0&&at<len(parents) {
+			if own[at]>0 {
+				out[i] = own[at]
+				break
+			}
+			at = parents[at]
+		}
+	}
+	return out
+}
+
+// What the name of a node says about the body: the zones that it can belong to, the first that there is counts; "" when it says nothing
+fn _part_of(name: str) -> str {
+	for word in ["cheek", "ear", "Lip", "eye", "Eye", "iris", "cornea", "lid", "brow"] {
+		if contains(name, word) { return "head" }
+	}
+	return match name {
+		"head"|"jaw"|"nose"|"neck"|"teeth"|"tongue" => "head"
+		"body.deltoid.L"|"body.upperarm.L" => "upperarm_l"
+		"body.forearm.L" => "lowerarm_l"
+		"body.hand.L" => "hand_l|lowerarm_l"
+		"body.deltoid.R"|"body.upperarm.R" => "upperarm_r"
+		"body.forearm.R" => "lowerarm_r"
+		"body.hand.R" => "hand_r|lowerarm_r"
+		"body.thigh.L" => "thigh_l"
+		"body.shin.L"|"body.shoe.L" => "calf_l"
+		"body.thigh.R" => "thigh_r"
+		"body.shin.R"|"body.shoe.R" => "calf_r"
+		"body.chest"|"body.yoke" => "spine_03"
+		"body.belly" => "spine_01|spine_03"
+		"body.hips" => "pelvis"
+		_ => ""
+	}
+}
+
+fn _named(zones: {str: int}, name: str) -> int {
+	if has(zones, name) { return zones[name] }
+	for part in split(_part_of(name), "|") {
+		if has(zones, part) { return zones[part] }
+	}
+	return -1
+}
+
+// For each node which of `zones` (their names, a line each) it belongs to: by its own name or that of the next above it that says one;
+// else -1
+fn by_name(nodes: str, parents: [int], zones: str) -> [int] {
+	let known: {str: int} = {}
+	var k = 0
+	for name in split(zones, "\n") {
+		if name!="" { known[name] = k }
+		k++
+	}
+	let own: [int] = []
+	for name in split(nodes, "\n") { push(own, _named(known, name)) }
+	let out: [int] = array(len(parents), -1)
+	for i in 0..len(parents) {
+		var at = i
+		while at>=0&&at<len(own) {
+			if own[at]>=0 {
+				out[i] = own[at]
+				break
+			}
+			at = parents[at]
+		}
+	}
+	return out
+}
+
+test "nodes and the zones they belong to" {
+	let made = by_name("root\nbody.hand.L\nfinger\nhead", [-1, 0, 1, 0], "head\nlowerarm_l")
+	assert(made[0]==-1&&made[1]==1&&made[2]==1&&made[3]==0)
+}
+
+// The zones of the 256 joints that a corner can name. `palette` from `first` on: which of `zones` a joint of the corners is, when `count` is
+// not 0
+fn _table(palette: [int], first, count: int, zones: [int]) -> [int] {
+	let out: [int] = array(256, 1)
+	for j in 0..256 {
+		let joint: int = count==0 ? j : j<count ? palette[first+j] : 0
+		if joint<len(zones) { out[j] = zones[joint]>0&&zones[joint]<=ZONES ? zones[joint] : 0 }
+	}
+	return out
+}
+
+// The zone that has most of the weight of a triangle's corners, the last of several; `sums` has 16 places
+fn _zone(corners: [shapes.AnatomyCorner], indices: [int], at: int, table, sums: [int]) -> int {
+	for z in 0..16 { sums[z] = 0 }
+	for i in at..at+3 {
+		let c = corners[indices[i]]
+		sums[table[c.joints&0xFF]&15] += c.weights&0xFF
+		sums[table[c.joints>>8&0xFF]&15] += c.weights>>8&0xFF
+		sums[table[c.joints>>16&0xFF]&15] += c.weights>>16&0xFF
+		sums[table[c.joints>>24&0xFF]&15] += c.weights>>24&0xFF
+	}
+	sums[0] = 0
+	var best = 0
+	for z in 0..16 { best = max(best, sums[z]*16+z) }
+	return best<16 ? 1 : best&15
+}
+
+fn _middle(corners: [shapes.AnatomyCorner], indices: [int], at: int) -> vec3 {
+	let a = corners[indices[at]]
+	let b = corners[indices[at+1]]
+	let c = corners[indices[at+2]]
+	return (vec3(a.x, a.y, a.z)+vec3(b.x, b.y, b.z)+vec3(c.x, c.y, c.z))*(1.0/3.0)
+}
+
+struct _Room {
+	low, high: vec3
+}
+
+// The longest side: 1 for y when it is as long as the others, else x before z
+fn _side(r: _Room) -> int {
+	let e = r.high-r.low
+	if e.y>=e.x&&e.y>=e.z { return 1 }
+	return e.x>=e.z ? 0 : 2
+}
+
+fn _along(v: vec3, side: int) -> f32 { return side==0 ? v.x : side==1 ? v.y : v.z }
+
+const PART = 4 // numbers of a part of the mesh: its first index, how many, the first place of its joints in `palette`, how many
+const ROW = 4  // numbers of a row of the result
+const LISTS = (ZONES+1)*(PIECES+1) // of a part: for each zone the whole of it, then its pieces
+
+// The triangles of the parts of a mesh anew: for each part and zone the whole of it, then its pieces. Gives the indices of all rows one
+// after another, then the rows (part, zone, piece or -1 for the whole, how many indices), and last how many rows there are. `middles` gets
+// 4 numbers for each piece of each zone from 1 on: the sum of the middles of its triangles, and how many they are
+fn cut(corners: [shapes.AnatomyCorner], indices, parts, palette, zones: [int], middles: [f32]) -> [int] {
+	let count = len(parts)/PART
+	var most = 0
+	for p in 0..count { most += parts[p*PART+1]/3 }
+	let of: [int] = array(most, -1) // the zone of each triangle, then its list
+	let x: [f32] = array(most, 0.0)
+	let y: [f32] = array(most, 0.0)
+	let z: [f32] = array(most, 0.0)
+	let sums: [int] = array(16, 0)
+	let far = vec3(FAR, FAR, FAR)
+	let rooms: [_Room] = []
+	for _ in 0..ZONES+1 { push(rooms, _Room { low: far, high: -far }) }
+	var t = 0
+	for p in 0..count {
+		let table = _table(palette, parts[p*PART+2], parts[p*PART+3], zones)
+		for i in 0..parts[p*PART+1]/3 {
+			let at = parts[p*PART]+i*3
+			if _inside(indices, at, len(corners)) {
+				let zone = _zone(corners, indices, at, table, sums)
+				let m = _middle(corners, indices, at)
+				of[t] = zone
+				x[t] = m.x
+				y[t] = m.y
+				z[t] = m.z
+				let r = rooms[zone]
+				r.low = min(r.low, m)
+				r.high = max(r.high, m)
+			}
+			t += 1
+		}
+	}
+	let sizes: [int] = array(count*LISTS, 0)
+	t = 0
+	for p in 0..count {
+		for _ in 0..parts[p*PART+1]/3 {
+			let zone = of[t]
+			if zone>=0 {
+				let side = _side(rooms[zone])
+				let low = _along(rooms[zone].low, side)
+				let long = max(0.0001, _along(rooms[zone].high, side)-low)
+				let m = vec3(x[t], y[t], z[t])
+				let piece = min(max(int((_along(m, side)-low)/long*f32(PIECES)), 0), PIECES-1)
+				let k = ((zone-1)*PIECES+piece)*4
+				middles[k] += m.x
+				middles[k+1] += m.y
+				middles[k+2] += m.z
+				middles[k+3] += 1.0
+				let list = (p*(ZONES+1)+zone)*(PIECES+1)
+				sizes[list] += 3
+				sizes[list+1+piece] += 3
+				of[t] = list+1+piece
+			}
+			t += 1
+		}
+	}
+	let ends: [int] = array(len(sizes), 0) // where the next triangle of each list goes
+	var all = 0
+	for i in 0..len(sizes) {
+		ends[i] = all
+		all += sizes[i]
+	}
+	let out: [int] = array(all, 0)
+	t = 0
+	for p in 0..count {
+		for i in 0..parts[p*PART+1]/3 {
+			let at = parts[p*PART]+i*3
+			let list = of[t]
+			if list>=0 {
+				_copy(indices, at, out, ends, list)
+				_copy(indices, at, out, ends, list-list%(PIECES+1))
+			}
+			t += 1
+		}
+	}
+	var rows = 0
+	for i in 0..len(sizes) {
+		if sizes[i]==0 { continue }
+		push(out, i/LISTS)
+		push(out, i%LISTS/(PIECES+1))
+		push(out, i%(PIECES+1)-1)
+		push(out, sizes[i])
+		rows += 1
+	}
+	push(out, rows)
+	return out
+}
+
+fn _copy(indices: [int], at: int, out, ends: [int], list: int) {
+	let to = ends[list]
+	out[to] = indices[at]
+	out[to+1] = indices[at+1]
+	out[to+2] = indices[at+2]
+	ends[list] = to+3
+}
+
+fn _inside(indices: [int], at, corners: int) -> bool {
+	return at+2<len(indices)&&indices[at]<corners&&indices[at+1]<corners&&indices[at+2]<corners
+}
+
+const SHOE = 1 // bits of `kinds`
+const CLOTH = 2
+
+// Takes the upper half of the shoes in, towards the middle of the trouser legs, so that they do not stick out of them. `corners` has 15
+// numbers for each corner, its place first
+fn fit_shoes(corners: [f32], kinds: [u8]) {
+	var low = FAR
+	var high = -FAR
+	var cloth = false
+	for i in 0..len(kinds) {
+		if kinds[i]&CLOTH!=0 { cloth = true }
+		if kinds[i]&SHOE==0 { continue }
+		low = min(low, corners[i*15+1])
+		high = max(high, corners[i*15+1])
+	}
+	if !cloth||high-low<0.04 { return }
+	let cuff = low+(high-low)*0.5
+	let x: [f32] = [0.0, 0.0] // of the left leg and the right one
+	let z: [f32] = [0.0, 0.0]
+	let n: [f32] = [0.0, 0.0]
+	for i in 0..len(kinds) {
+		let y = corners[i*15+1]
+		if kinds[i]&CLOTH==0||y<cuff-0.02||y>high+0.06 { continue }
+		let leg: int = corners[i*15]>=0.0 ? 0 : 1
+		x[leg] += corners[i*15]
+		z[leg] += corners[i*15+2]
+		n[leg] += 1.0
+	}
+	for leg in 0..2 {
+		let one: f32 = n[leg]>0.0 ? 1.0/n[leg] : 0.0
+		x[leg] *= one
+		z[leg] *= one
+	}
+	let tall = max(0.02, high-cuff)
+	for i in 0..len(kinds) {
+		let y = corners[i*15+1]
+		if kinds[i]&SHOE==0||y<=cuff { continue }
+		let leg: int = corners[i*15]>=0.0 ? 0 : 1
+		let dx = corners[i*15]-x[leg]
+		let dz = corners[i*15+2]-z[leg]
+		let far = math.hypot(dx, dz)
+		if n[leg]<16.0||far<=0.015 { continue }
+		let high_up: f32 = min(1.0, (y-cuff)/tall)
+		let by = min(far*0.22, 0.015)*high_up
+		corners[i*15] -= dx/far*by
+		corners[i*15+2] -= dz/far*by
+	}
+}
+
+fn _corner(x, y: f32, joints, weights: int) -> shapes.AnatomyCorner {
+	return shapes.AnatomyCorner { x: x, y: y, z: 0.0, nx: 0.0, ny: 0.0, nz: 1.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: shapes.WHITE, joints: joints, weights: weights }
+}
+
+test "names of joints" {
+	assert(zone_of("Pelvis")==1&&zone_of("index_01_hand_l")==7&&zone_of("VividEye_l")==4&&zone_of("lefttoebase")==12&&zone_of("ball_l")==0)
+	let z = zones("root\nthigh_l\nball_l\nx", [-1, 0, 1, -1], [2, 0, 3], 3)
+	assert(z[0]==11&&z[1]==1&&z[2]==3)
+}
+
+test "a leg is cut in three" {
+	let corners: [shapes.AnatomyCorner] = []
+	let indices: [int] = []
+	for i in 0..9 {
+		push(corners, _corner(0.0, f32(i), 0, 255))
+		push(corners, _corner(1.0, f32(i), 1, 255))
+		push(corners, _corner(0.0, f32(i)+0.5, 0, 255))
+		for k in 0..3 { push(indices, i*3+k) }
+	}
+	let m: [f32] = array(ZONES*PIECES*4, 0.0)
+	let made = cut(corners, indices, [0, 27, 0, 0], [], [11, 12], m)
+	assert(made[70]==4&&made[54+2]==-1&&made[54+3]==27&&made[58+3]==9&&len(made)==54+16+1)
+	assert(m[(10*3+1)*4+3]==3.0&&m[0]==0.0)
+}

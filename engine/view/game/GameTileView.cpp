@@ -70,15 +70,17 @@ void Rts2DView::buildTiles(gfx::Device& dev, const MapGrid& grid, float lh) {
         if (x >= 0 && y >= 0 && x < grid.w && y < grid.h)
             covered[size_t(grid.index(x, y))] = 1;
     }
+    const int wide = std::min(grid.w, shown.w), high = std::min(grid.h, shown.h);   // no tiles outside of the layer
+    const std::vector<CellTiles> tiles = resolveCells(ts, shown, 0, 0, wide, high);
     std::vector<SpriteVertex> verts;
     verts.reserve(size_t(grid.w * grid.h) * 4);
     for (int y = 0; y < grid.h; ++y)
         for (int x = 0; x < grid.w; ++x) {
             size_t i = size_t(grid.index(x, y));
-            if (covered[i]) continue;
+            if (covered[i] || x >= wide || y >= high) continue;
             float gy = float(grid.level[i]) * lh + float(grid.height[i]) / 16.0f;
             const float3 c[4] = {{float(x), gy, float(y)}, {float(x + 1), gy, float(y)}, {float(x + 1), gy, float(y + 1)}, {float(x), gy, float(y + 1)}};
-            CellTiles ct = resolveCell(ts, shown, x, y);
+            const CellTiles ct = tiles[size_t(y) * size_t(wide) + size_t(x)];
             if (ct.under >= 0) SpriteBatch::appendQuad(verts, nextAtlas, c, uvOf(ct.under), 0xffffffffu);
             if (ct.top >= 0) SpriteBatch::appendQuad(verts, nextAtlas, c, uvOf(ct.top), 0xffffffffu);
         }

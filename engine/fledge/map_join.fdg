@@ -1,0 +1,281 @@
+// Ways between the bases of maps made from a seed (engine/game/gen): which cells hang together on foot, the cheapest way where they do not, and the
+// bridges, passes, ramps and roads along it, the same for every player. Whole numbers only.
+//
+// GPU-TWIN: exempt. Made once when a match starts, from cell to cell.
+use collections
+use map_ground
+use map_shape
+use soft_ground
+
+const RAMP = 47 // /
+const _FAR: long = 9223372036854775807
+
+// What decides where a body can walk.
+value struct MapFooting {
+	smooth: bool // slopes count, not levels
+	steepest: int // 1/256 of a step of the world for each cell
+	digs: bool // what can be dug is a way
+}
+
+// A map as cells to walk on. `letters` are those of ground to be dug; the rest have a letter for each cell, and heights for each corner.
+struct MapLand {
+	fold: map_ground.MapFold
+	foot: MapFooting
+	letters, cells, levels: [u8]
+	heights: [int]
+	open: [bool] // a body can be there
+	loose: [bool] // can be dug
+	slope: [int] // on smooth maps
+}
+
+fn land(fold: map_ground.MapFold, foot: MapFooting, letters, cells, levels: [u8], heights: [int]) -> MapLand {
+	let n = fold.wide*fold.high
+	let l = MapLand { fold, foot, letters, cells, levels, heights, open: array(n, false), loose: array(n, false), slope: foot.smooth ? array(n, 0) : [] }
+	renew(l)
+	return l
+}
+
+// After changes of cells or heights.
+fn renew(l: MapLand) {
+	if l.foot.smooth { _slopes(l) }
+	for i in 0..len(l.cells) {
+		let c = l.cells[i]
+		l.loose[i] = contains(l.letters, c)
+		l.open[i] = !l.loose[i]&&c!=map_shape.WATER&&c!=map_shape.WALL&&(!l.foot.smooth||l.slope[i]<=l.foot.steepest)
+	}
+}
+
+// The gradient of each cell or its steepest edge, whichever is more.
+fn _slopes(l: MapLand) {
+	let row = l.fold.wide+1
+	let h = map(l.heights, v => long(min(max(v/256, -32000), 32000)))
+	for y in 0..l.fold.high {
+		for x in 0..l.fold.wide {
+			let i = y*row+x
+			let north = h[i+1]-h[i]
+			let south = h[i+row+1]-h[i+row]
+			let west = h[i+row]-h[i]
+			let east = h[i+row+1]-h[i+1]
+			let gx = north+south
+			let gz = west+east
+			let edge = max(max(abs(north), abs(south)), max(abs(west), abs(east)))
+			l.slope[y*l.fold.wide+x] = int(min(max(soft_ground.root((gx*gx+gz*gz)*16384)/16, edge*16), 65535))
+		}
+	}
+}
+
+fn inside(l: MapLand, x, y: int) -> bool = x>=0&&y>=0&&x<l.fold.wide&&y<l.fold.high
+
+// From a cell to one beside it. Other levels are reached one at a time over a ramp.
+fn _steps(l: MapLand, a, b: int) -> bool {
+	if l.foot.digs&&l.loose[b] { return true }
+	if !l.open[b] { return false }
+	if l.foot.smooth||l.levels[a]==l.levels[b] { return true }
+	return abs(int(l.levels[a])-int(l.levels[b]))==1&&(l.cells[a]==RAMP||l.cells[b]==RAMP)
+}
+
+// The cell beside i in a direction 0 to 3, or -1.
+fn _beside(l: MapLand, i, way: int) -> int {
+	let w = l.fold.wide
+	if way<2 {
+		let x = i%w
+		return way==0 ? (x+1<w ? i+1 : -1) : (x>0 ? i-1 : -1)
+	}
+	return way==2 ? (i+w<len(l.cells) ? i+w : -1) : i-w>=0 ? i-w : -1
+}
+
+// The cells that are reached on foot from one; none from outside of the map.
+fn reached(l: MapLand, x, y: int) -> [bool] {
+	let seen = array(len(l.cells), false)
+	if !inside(l, x, y) { return seen }
+	let start = y*l.fold.wide+x
+	let open = [start]
+	seen[start] = true
+	while len(open)>0 {
+		let i = pop(open)
+		if l.foot.digs&&!l.loose[i]&&!l.open[i]&&i!=start { continue }
+		for way in 0..4 {
+			let j = _beside(l, i, way)
+			if j<0||seen[j]||!_steps(l, i, j) { continue }
+			seen[j] = true
+			push(open, j)
+		}
+	}
+	return seen
+}
+
+// The cheapest way between two cells, both included; none if there is none. Where nobody can walk a step costs more. Without `things` it keeps off
+// the border and says what has to be changed; with them, 1 on cells of objects that may go and 2 of those that stay, it says which objects are in the way.
+fn cheapest(l: MapLand, from, to: int, things: [u8]) -> [int] {
+	let n = len(l.cells)
+	let w = l.fold.wide
+	let cost: [long] = array(n, _FAR)
+	let by = array(n, -1)
+	let open: collections.Heap[long] = collections.heap()
+	cost[from] = 0
+	collections.heap_push(open, long(from))
+	while collections.heap_len(open)>0 {
+		let e = collections.heap_pop(open) ?? 0
+		let i = int(e&0x7fffffff)
+		let d = e>>31
+		if d!=cost[i] { continue }
+		if i==to { return _back(by, to) }
+		for way in 0..4 {
+			let j = _beside(l, i, way)
+			if j<0||len(things)==0&&_border(l, j%w, j/w) { continue }
+			let c = d+_toll(l, i, j, things)
+			if c>=cost[j] { continue }
+			cost[j] = c
+			by[j] = i
+			collections.heap_push(open, c<<31|long(j))
+		}
+	}
+	return []
+}
+
+fn _border(l: MapLand, x, y: int) -> bool = x==0||y==0||x==l.fold.wide-1||y==l.fold.high-1
+
+fn _toll(l: MapLand, i, j: int, things: [u8]) -> long {
+	if !_steps(l, i, j) { return len(things)>0 ? 1000000 : (l.cells[j]==map_shape.WATER ? 60 : 90) }
+	if len(things)==0||things[j]==0 { return 10 }
+	return things[j]==2 ? 5000 : 25
+}
+
+fn _back(by: [int], to: int) -> [int] {
+	let way: [int] = []
+	var i = to
+	while i>=0 {
+		push(way, i)
+		i = by[i]
+	}
+	reverse(way)
+	return way
+}
+
+// The cells like this one, its own among them.
+fn alike(m: map_ground.MapFold, x, y: int) -> [int] {
+	if m.kind==map_ground.NONE { return [y*m.wide+x] }
+	let own = map_ground.fold_cell(m,x,y).point
+	return map(range(0, m.n), k => _at(map_ground.image_cell(m,k,int(own.x),int(own.y)), m.wide))
+}
+
+fn _alike_corners(m: map_ground.MapFold, x, y: int) -> [int] {
+	if m.kind==map_ground.NONE { return [y*(m.wide+1)+x] }
+	let own = map_ground.fold_corner(m,x,y)
+	return map(range(0, m.n), k => _at(map_ground.nearest(m, map_ground.image(m, k, map_ground.corner(int(own.x), int(own.y)))), m.wide+1))
+}
+
+fn _at(p: map_ground.MapPlace, row: int) -> int = int(p.y)*row+int(p.x)
+
+// How to change a map where bases do not hang together.
+value struct MapRepair {
+	fords: bool // water becomes a ford, not dry land
+	rock_bases: bool // walls become rock
+	climb: int // of a road in heights, 4096 is one step of the world
+	sea: int
+}
+
+// Joins all starts, cells by index. Gives how often the map was changed, -1 if they still do not hang together, then the cells
+// that have to stay free.
+fn join(l: MapLand, starts: [int], r: MapRepair) -> [int] {
+	let out = [-1]
+	for round in 0..12 {
+		renew(l)
+		let seen = reached(l, starts[0]%l.fold.wide, starts[0]/l.fold.wide)
+		let lost = filter(starts, s => !seen[s])
+		if len(lost)==0 {
+			out[0] = round
+			for k in 1..len(starts) { _keep(out, cheapest(l, starts[k-1], starts[k], [])) }
+			return out
+		}
+		let way = cheapest(l, starts[0], lost[0], [])
+		if len(way)==0 { return out }
+		_keep(out, way)
+		if l.foot.smooth { _road(l, way, r) } else { _pass(l, way, r) }
+	}
+	return out
+}
+
+fn _keep(out, way: [int]) { for i in way { push(out, i) } }
+
+// A road with even climbs, one cell wide and as much on each side.
+fn _road(l: MapLand, way: [int], r: MapRepair) {
+	let w = l.fold.wide
+	let g = map_ground.MapGround { wide: w+1, high: l.fold.high+1, h: l.heights }
+	let low = map(way, i => long(max(map_ground.cell_height(g, i%w, i/w), r.sea+1024)))
+	let t = map(range(0, len(way)), k => _mean(low, max(k-4, 0), min(k+5, len(low))))
+	for k in 1..len(t) { t[k] = min(max(t[k], t[k-1]-r.climb), t[k-1]+r.climb) }
+	for b in 1..len(t) {
+		let k = len(t)-1-b
+		t[k] = min(max(t[k], t[k+1]-r.climb), t[k+1]+r.climb)
+	}
+	for k in 0..len(way) {
+		let x = way[k]%w
+		let y = way[k]/w
+		for cy in max(y-1, 0)..min(y+3, l.fold.high+1) {
+			for cx in max(x-1, 0)..min(x+3, w+1) {
+				for i in _alike_corners(l.fold, cx, cy) { l.heights[i] = t[k] }
+			}
+		}
+		for i in alike(l.fold, x, y) {
+			let c = l.cells[i]
+			if c==map_shape.WATER||c==map_shape.WALL||c==map_shape.FORD { l.cells[i] = map_shape.OPEN }
+		}
+	}
+}
+
+fn _mean(a: [long], from, to: int) -> int {
+	var sum: long = 0
+	for i in from..to { sum += a[i] }
+	return int(sum/(to-from))
+}
+
+// Opens each step of the way that nobody can take: fords or dams, gaps in walls, ramps from level to level.
+fn _pass(l: MapLand, way: [int], r: MapRepair) {
+	let w = l.fold.wide
+	var level = int(l.levels[way[0]])
+	let free = map(range(0, len(way)), k => k==0||_steps(l, way[k-1], way[k]))
+	for k in 1..len(way) {
+		let i = way[k]
+		if free[k] {
+			level = l.levels[i]
+			continue
+		}
+		let like = alike(l.fold, i%w, i/w)
+		for j in like {
+			if l.cells[j]==map_shape.WATER {
+				l.cells[j] = r.fords ? map_shape.FORD : map_shape.OPEN
+			} else if l.cells[j]==map_shape.WALL { l.cells[j] = r.rock_bases ? map_shape.STONE : map_shape.OPEN }
+		}
+		let to = int(l.levels[i])
+		if to==level { continue }
+		level += to>level ? 1 : -1
+		for j in like {
+			l.levels[j] = level
+			l.cells[j] = RAMP
+		}
+		for j in alike(l.fold, way[k-1]%w, way[k-1]/w) { if l.cells[j]!=map_shape.WATER { l.cells[j] = RAMP } }
+	}
+}
+
+test "bases are joined" {
+	let fold = map_ground.MapFold { kind: map_ground.POINT, n: 2, wide: 20, high: 16, exact: true }
+	let cells: [u8] = map(range(0, 320), i => i%20==8||i%20==11 ? map_shape.WALL : (i%20==5||i%20==14 ? map_shape.WATER : map_shape.OPEN))
+	let levels: [u8] = map(range(0, 320), i => i%20<9||i%20>10 ? 0 : 1)
+	let l = land(fold, MapFooting { smooth: false, steepest: 0, digs: false }, [], cells, levels, [])
+	assert !reached(l, 2, 7)[8*20+17]
+	let made = join(l, [7*20+2, 8*20+17], MapRepair { fords: true, rock_bases: false, climb: 0, sea: 0 })
+	assert made[0]>0
+	assert reached(l, 2, 7)[8*20+17]
+	assert all(range(0, 320), i => l.cells[i]==l.cells[319-i]&&l.levels[i]==l.levels[319-i])
+}
+
+test "a road goes over a ridge" {
+	let fold = map_ground.MapFold { kind: map_ground.MIRROR_X, n: 2, wide: 24, high: 8, exact: true }
+	let cells: [u8] = array(192, map_shape.OPEN)
+	let levels: [u8] = array(192, 0)
+	let heights = map(range(0, 225), i => i%25>=11&&i%25<=13 ? 40000 : 0)
+	let l = land(fold, MapFooting { smooth: true, steepest: 300, digs: false }, [], cells, levels, heights)
+	assert !reached(l, 2, 4)[4*24+21]
+	assert join(l, [4*24+2, 4*24+21], MapRepair { fords: false, rock_bases: false, climb: 1000, sea: -1000000 })[0]>0
+}

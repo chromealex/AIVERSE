@@ -1,11 +1,12 @@
 // REEL codec registry and the built-in Motion-JPEG / PCM backend. See VideoCodec.h.
+// Plain sound is Fledge (engine/fledge/video_play.fdg); JPEG pictures are the C library stb.
 #include "VideoCodec.h"
 #include "VideoCodecPlatform.h"
 
+#include "engine/fledge/Call.h"
+
 #include <algorithm>
-#include <cmath>
 #include <cstring>
-#include <limits>
 
 #if defined(__GNUC__)
 #pragma GCC diagnostic push
@@ -38,6 +39,7 @@
 #endif
 
 namespace nemi::video {
+using namespace fledge::detail;
 
 bool VideoFrame::makeRgba() {
     if (layout == PixelLayout::Rgba8) return rgba.size() >= size_t(width) * size_t(height);
@@ -58,7 +60,7 @@ class MjpegDecoder final : public VideoDecoder {
 public:
     std::string_view backend() const override { return "builtin"; }
     bool decode(std::span<const uint8_t> sample, int64_t ptsUs, int64_t durationUs, std::vector<VideoFrame>& out) override {
-        if (sample.empty() || sample.size() > size_t(std::numeric_limits<int>::max())) return false;
+        if (sample.empty() || sample.size() > kMost) return false;
         int w = 0, h = 0, comp = 0;
         stbi_uc* px = stbi_load_from_memory(sample.data(), int(sample.size()), &w, &h, &comp, 4);
         if (!px) return false;
@@ -84,14 +86,21 @@ public:
         return true;
     }
     bool encode(const VideoFrame& in, std::vector<EncodedSample>& out) override {
-        VideoFrame f = in;
-        if (!f.makeRgba() || f.width != c_.width || f.height != c_.height) return false;
+        VideoFrame converted;
+        const VideoFrame* f = &in;
+        if (in.layout != PixelLayout::Rgba8) {
+            converted = in;
+            if (!converted.makeRgba()) return false;
+            f = &converted;
+        }
+        const size_t pixels = size_t(c_.width) * size_t(c_.height);
+        if (f->width != c_.width || f->height != c_.height || f->rgba.size() < pixels || pixels * 4 > kMost) return false;
         EncodedSample s;
         auto sink = [](void* ctx, void* data, int size) {
             auto* v = static_cast<std::vector<uint8_t>*>(ctx);
             v->insert(v->end(), static_cast<uint8_t*>(data), static_cast<uint8_t*>(data) + size);
         };
-        if (!stbi_write_jpg_to_func(sink, &s.data, f.width, f.height, 4, f.rgba.data(), std::clamp(c_.quality, 1, 100))) return false;
+        if (!stbi_write_jpg_to_func(sink, &s.data, f->width, f->height, 4, f->rgba.data(), std::clamp(c_.quality, 1, 100))) return false;
         const int64_t fpsNum = c_.fpsNum, fpsDen = c_.fpsDen;
         s.ptsUs = s.dtsUs = in.ptsUs;
         s.durationUs = in.durationUs > 0 ? in.durationUs : (1000000 * fpsDen) / fpsNum;
@@ -115,20 +124,8 @@ public:
     bool decode(std::span<const uint8_t> s, int64_t ptsUs, std::vector<AudioBlock>& out) override {
         AudioBlock b;
         b.ptsUs = ptsUs; b.sampleRate = rate_; b.channels = channels_;
-        if (codec_ == Codec::PcmF32LE) {
-            b.samples.resize(s.size() / 4);
-            for (size_t i = 0; i < b.samples.size(); ++i) {
-                const uint32_t v = uint32_t(s[i * 4]) | uint32_t(s[i * 4 + 1]) << 8 | uint32_t(s[i * 4 + 2]) << 16 | uint32_t(s[i * 4 + 3]) << 24;
-                std::memcpy(&b.samples[i], &v, 4);
-            }
-        } else {
-            const bool be = codec_ == Codec::PcmS16BE;
-            b.samples.resize(s.size() / 2);
-            for (size_t i = 0; i < b.samples.size(); ++i) {
-                const uint16_t u = be ? uint16_t(s[i * 2] << 8 | s[i * 2 + 1]) : uint16_t(s[i * 2 + 1] << 8 | s[i * 2]);
-                b.samples[i] = float(int16_t(u)) / 32768.0f;
-            }
-        }
+        b.samples.resize(s.size() / (codec_ == Codec::PcmF32LE ? 4 : 2));
+        nemi_fdg_media_samples(items(s), codec_ == Codec::PcmF32LE ? 0 : codec_ == Codec::PcmS16BE ? 2 : 1, view(b.samples));
         out.push_back(std::move(b));
         return true;
     }
@@ -151,12 +148,7 @@ public:
         if (in.empty()) return true;
         EncodedSample s;
         s.data.resize(in.size() * 2);
-        for (size_t i = 0; i < in.size(); ++i) {
-            const float v = std::isfinite(in[i]) ? std::clamp(in[i], -1.0f, 1.0f) : 0.0f;
-            const int16_t q = int16_t(std::lround(v * 32767.0f));
-            s.data[i * 2] = uint8_t(uint16_t(q) & 255u);
-            s.data[i * 2 + 1] = uint8_t(uint16_t(q) >> 8);
-        }
+        nemi_fdg_media_shorts(view(in), {reinterpret_cast<int16_t*>(s.data.data()), int64_t(in.size())});   // every host is little-endian
         const int64_t frames = int64_t(in.size() / channels_);
         s.dtsUs = s.ptsUs = frames_ * 1000000 / rate_;
         s.durationUs = frames * 1000000 / rate_;

@@ -34,8 +34,8 @@ Nemi Engine сам запекает глобальное освещение: о�
 - Модели со вторым набором UV используют его: glTF `TEXCOORD_1`, второй набор UV в FBX (UV2 в Unity; значения в
   [0, 1]). Только примитивы без скиннинга; хранится в `ModelVertex::joints` как два unorm16
   (`engine/render/LightmapUv.h`), поэтому раскладка вершин не меняется.
-- Иначе запекатель разворачивает меш с помощью **xatlas** (MIT, `third_party/xatlas`, зафиксированная версия
-  f700c7790aaa030e794b52ba7791a05c085faf0c) и записывает `<model>.lmuv` рядом с моделью; `loadModel`
+- Иначе запекатель разворачивает меш с помощью `engine/fledge/MeshUnwrap.h` (перенос xatlas на
+  Fledge, [fledge-in-engine.md](../fledge-in-engine.md)) и записывает `<model>.lmuv` рядом с моделью; `loadModel`
   применяет его в дальнейшем (он проверяет хеш исходной геометрии, устаревший дополнительный файл игнорируется с
   предупреждением). Коммитьте файлы `.lmuv` вместе с моделями.
 - У каждого меша своё пространство [0, 1]; каждый размещённый узел получает область размером `texelsPerUnit` × его мировая
@@ -90,9 +90,8 @@ float16 сохраняют папку маленькой и удобной дл�
 
 ## Хуки для других рендереров
 
-- Модели: автоматически (`Renderer3D::drawModel`, варианты `ModelShaders.h` `LIGHTMAP` / `PROBES`).
-- Рельеф и другие собственные освещённые шейдеры: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) и `Renderer3D::bindBakedTerrain(uniformSlot,
+- Модели: автоматически (`Renderer3D::drawModel`, варианты `model_draw.fdg` `LIGHTMAP` / `PROBES`).
+- Рельеф и другие собственные освещённые шейдеры: блок запечённого света и две его текстуры, как они объявлены в `terrain.fdg`, и `Renderer3D::bindBakedTerrain(uniformSlot,
   lightmapSlot, maskSlot)`; плоский рельеф (`RtsTerrainShaders.h`) использует U3 + tex19 / tex20. Рельеф
   запекателя покрывает [0, w] × [0, h] карты.
 

@@ -1,0 +1,776 @@
+// What the readers of model files make: vertices, triangles, meshes, nodes, materials and movements. exports/render.fdg gives it
+// to the engine, which keeps it as render::Model. Here are also the calculations that several readers share.
+use encoding
+use math
+use number_prefix as prefix
+use subsurface
+use texture_pack
+
+// The 60 bytes of render::ModelVertex.
+value struct DraftVertex {
+	x, y, z: f32
+	nx, ny, nz: f32
+	u, v: f32
+	tx, ty, tz, tw: f32
+	colour: int // RGBA, light, red lowest
+	joints: int // four of 8 bits
+	weights: int
+}
+
+// Triangles of one material. The vertices of a part follow one another.
+value struct DraftPart {
+	first_index: int
+	indices: int
+	first_vertex: int
+	vertices: int
+	material: int
+	baked: bool // its vertices have the place in a page of baked light in `joints`
+}
+
+// The shapes a part can be bent to: for each of them and each vertex how far the place and the normal move, 6 numbers.
+struct Bends {
+	count: int
+	moves: [f32]
+}
+
+// A simpler mesh for when this one is small.
+struct Simpler {
+	mesh: int
+	pixels: f32 // at most as large
+	bends: [int] // for each of its shapes the number of the same one here
+}
+
+struct Mesh {
+	name: str
+	parts: [DraftPart]
+	joints: [[int]] // for each part the joints that its vertices count from 0; empty if nothing bends
+	looks: [[int]] // for each part the material of each variant, or -1; may be shorter than `parts`
+	bends: [Bends] // for each part; may be shorter than `parts`
+	bend_names: [str]
+	bent: [f32] // how far each shape is used
+	simpler: [Simpler]
+}
+
+enum Shine { Point, Cone, Sun }
+
+struct Light {
+	name: str
+	kind: Shine
+	colour: vec3
+	strength: f32
+	reach: f32 // 0: without end
+	inner, outer: f32 // angles of a cone
+}
+
+struct Node {
+	name: str
+	parent: int
+	mesh: int // or -1
+	skin: int
+	at: vec3
+	turn: vec4 // quaternion
+	size: vec3
+	light: int
+	bent: [f32] // how far each shape of its mesh is used
+}
+
+// Grains of another material among those of this one.
+struct Mix {
+	material: int
+	seed: long
+	part: f32
+	cell: f32 // metres
+	by_alpha: bool
+}
+
+struct Eye {
+	cornea: vec4
+	bends_light, tears: f32
+}
+
+enum Alpha { Opaque, Mask, Blend, Add, AddPlain } // render::AlphaMode
+
+enum Team { None, Tint, Mask, BaseAlpha, VertexAlpha } // render::TeamMode
+
+struct Material {
+	name: str
+	colour: vec4
+	metal: f32
+	rough: f32
+	glow: vec3
+	glow_strength: f32
+	team: Team
+	alpha: Alpha
+	cutoff: f32
+	both_sides: bool
+	unlit: bool
+	shadow: bool
+	vertex_colours: bool
+	picture: int // number of the picture, or -1
+	normals: int
+	glow_picture: int
+	metal_picture: int
+	occlusion_picture: int
+	team_picture: int
+	uv_at: vec2
+	uv_size: vec2
+	uv_turn: f32
+	bumps: f32 // the strength of `normals`
+	occlusion: f32
+	shadow_spread: f32
+	through: f32 // the part of the light that goes through
+	eye: Eye?
+	mix: Mix?
+	scatter: subsurface.Block? // light inside of it
+}
+
+enum Path { Place, Turn, Size, Bend } // render::AnimChannel::Path
+
+// Each value stays until the next, straight lines, or curves: then a key is the tangent before it, the value and the tangent after it.
+enum Join { Steps, Lines, Curves }
+
+struct Channel {
+	node: int
+	path: Path
+	join: Join
+	times: [f32]
+	values: [f32]
+}
+
+struct Clip {
+	name: str
+	length: f32
+	begin: f32 // of the times in the file
+	rate: f32 // frames in a second there, or 0
+	speed: f32 // of the way over the ground that was taken out of it, metres a second, or 0
+	channels: [Channel]
+}
+
+struct Skin {
+	name: str
+	nodes: [int]
+	back: [mat4] // from the model to the space of each joint
+}
+
+fn clip(name: str, length: f32) -> Clip = Clip { name: name, length: length, begin: 0.0, rate: 0.0, speed: 0.0, channels: [] }
+
+// What can be seen from where in a map: render::BspVisibility.
+struct Sight {
+	planes: [f32] // 4 of each
+	branches: [int] // 3 of each: the plane and what is before and behind it; below 0 a leaf
+	leaves: [int] // the cluster of each
+	clusters: [[int]] // of each part
+	rows: str // a bit for each cluster that can be seen, a row for each cluster
+	row_bytes: long
+	light: [int] // for each part the picture with its baked light, or -1
+}
+
+struct Draft {
+	vertices: [DraftVertex]
+	indices: [int]
+	meshes: [Mesh]
+	nodes: [Node]
+	materials: [Material]
+	skins: [Skin]
+	clips: [Clip]
+	sight: Sight?
+	lights: [Light]
+	variants: [str]
+}
+
+// A picture and how it is used. It comes from what `embedded` got for `source`, or from the file at `path`.
+struct Texture {
+	source: int
+	inside: bool
+	path: str
+	name, suffix: str
+	near, repeats: bool // no steps between pixels; beyond the edges
+	last: bool // nothing else uses `source`
+}
+
+// The engine around a reader. `picture` gives the number of a picture in the model, or -1.
+struct Host {
+	path: str
+	room: [DraftVertex] // the engine's own memory for the vertices, if their number was known before; or empty
+	warn: fn(str)
+	picture: fn(str, bool) -> int // true: only this file, false: also by other names next to the model
+	exact: fn(str, str) -> int // the number of the picture in exactly that file, with a name, or -1
+	has: fn(str) -> bool // reads a file next to the model, for `text`
+	text: fn() -> str
+	decode: fn(str, bool) -> int // the number of the picture in that file, with a name; true: it repeats
+	width: fn(int) -> int // of a picture
+	pixels: fn(int) -> str // its RGBA
+	paint: fn(int, str) // changes them
+	embedded: fn(int, str, str) // a file of a picture in the model, for `texture`: a number, its name and its bytes
+	texture: fn(Texture) -> int // the number of the picture, or -1
+	alias: fn(str, int) // another name of a picture
+	dress: fn(int, Material, str, [int]) -> int // see model_gltf.fdg
+	draw: fn(str, int, bool, str) -> int // a new picture: its name, its width, whether it repeats, its pixels
+}
+
+fn draft() -> Draft {
+	return Draft { vertices: [], indices: [], meshes: [], nodes: [], materials: [], skins: [], clips: [], sight: none, lights: [], variants: [] }
+}
+
+fn sight() -> Sight {
+	return Sight { planes: [], branches: [], leaves: [], clusters: [], rows: "", row_bytes: 0, light: [] }
+}
+
+fn vertex(at, normal: vec3) -> DraftVertex {
+	return DraftVertex { x: at.x, y: at.y, z: at.z, nx: normal.x, ny: normal.y, nz: normal.z, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0,
+		colour: -1, joints: 0, weights: 0 }
+}
+
+fn node(name: str, parent, mesh: int) -> Node {
+	return Node { name: name, parent: parent, mesh: mesh, skin: -1, at: vec3(0.0), turn: no_turn(), size: vec3(1.0), light: -1, bent: [] }
+}
+
+fn mesh(name: str) -> Mesh {
+	return Mesh { name: name, parts: [], joints: [], looks: [], bends: [], bend_names: [], bent: [], simpler: [] }
+}
+
+fn material(name: str) -> Material {
+	return Material { name: name, colour: vec4(1.0), metal: 0.0, rough: 0.8, glow: vec3(0.0), glow_strength: 1.0, team: Team.None, alpha: Alpha.Opaque, cutoff: 0.5, both_sides: false, unlit: false, shadow: true, vertex_colours: true,
+		picture: -1, normals: -1, glow_picture: -1, metal_picture: -1, occlusion_picture: -1, team_picture: -1, uv_at: vec2(0.0), uv_size: vec2(1.0), uv_turn: 0.0, bumps: 1.0, occlusion: 1.0, shadow_spread: 0.0, through: 0.0,
+		eye: none, mix: none, scatter: none }
+}
+
+// Another one with the same values, to be changed.
+fn twin(m: Material) -> Material {
+	return Material { name: m.name, colour: m.colour, metal: m.metal, rough: m.rough, glow: m.glow, glow_strength: m.glow_strength, team: m.team, alpha: m.alpha, cutoff: m.cutoff, both_sides: m.both_sides, unlit: m.unlit,
+		shadow: m.shadow, vertex_colours: m.vertex_colours, picture: m.picture, normals: m.normals, glow_picture: m.glow_picture, metal_picture: m.metal_picture, occlusion_picture: m.occlusion_picture,
+		team_picture: m.team_picture, uv_at: m.uv_at, uv_size: m.uv_size, uv_turn: m.uv_turn, bumps: m.bumps, occlusion: m.occlusion, shadow_spread: m.shadow_spread, through: m.through, eye: m.eye, mix: m.mix,
+		scatter: m.scatter }
+}
+
+// The part of what came after `first_index` and `first_vertex`.
+fn part_from(d: Draft, first_index, first_vertex, material: int) -> DraftPart {
+	return DraftPart { first_index: first_index, indices: len(d.indices)-first_index, first_vertex: first_vertex, vertices: len(d.vertices)-first_vertex,
+		material: material, baked: false }
+}
+
+fn place(v: DraftVertex) -> vec3 {
+	return vec3(v.x, v.y, v.z)
+}
+
+fn normal(v: DraftVertex) -> vec3 {
+	return vec3(v.nx, v.ny, v.nz)
+}
+
+fn set_place(vs: [DraftVertex], i: int, p: vec3) {
+	vs[i].x = p.x
+	vs[i].y = p.y
+	vs[i].z = p.z
+}
+
+fn set_normal(vs: [DraftVertex], i: int, n: vec3) {
+	vs[i].nx = n.x
+	vs[i].ny = n.y
+	vs[i].nz = n.z
+}
+
+// Length 1; upwards if there is no direction.
+fn unit(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>0.00000001 ? v*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn face(a, b, c: vec3) -> vec3 {
+	return unit(cross(b-a, c-a))
+}
+
+// From formats whose third axis goes up.
+fn upright(p: vec3) -> vec3 {
+	return vec3(p.x, p.z, -p.y)
+}
+
+fn finite(x: f32) -> bool {
+	return x-x==0.0
+}
+
+// Normals of the vertices of the indices `from` to `to`, larger triangles count more.
+fn smooth(vs: [DraftVertex], indices: [int], from, to: int) {
+	for i in from..to { set_normal(vs, indices[i], vec3(0.0)) }
+	var i = from
+	while i+2<to {
+		let a = indices[i]
+		let b = indices[i+1]
+		let c = indices[i+2]
+		let p = place(vs[a])
+		let n = cross(place(vs[b])-p, place(vs[c])-p)
+		set_normal(vs, a, normal(vs[a])+n)
+		set_normal(vs, b, normal(vs[b])+n)
+		set_normal(vs, c, normal(vs[c])+n)
+		i += 3
+	}
+	for i in from..to { set_normal(vs, indices[i], unit(normal(vs[indices[i]]))) }
+}
+
+// Tangents from the texture coordinates, for pictures with normals.
+fn tangents(vs: [DraftVertex], indices: [int], from, count: int) {
+	let along: [vec3] = array(len(vs), vec3(0.0))
+	let across: [vec3] = array(len(vs), vec3(0.0))
+	var i = from
+	while i+2<from+count {
+		let a = vs[indices[i]]
+		let b = vs[indices[i+1]]
+		let c = vs[indices[i+2]]
+		let e1 = place(b)-place(a)
+		let e2 = place(c)-place(a)
+		let u1 = b.u-a.u
+		let v1 = b.v-a.v
+		let u2 = c.u-a.u
+		let v2 = c.v-a.v
+		let d = u1*v2-u2*v1
+		if !(abs(d)<0.000000000001) {
+			let k = f32(1.0)/d
+			let t = (e1*v2-e2*v1)*k
+			let s = (e2*u1-e1*u2)*k
+			for j in 0..3 {
+				along[indices[i+j]] += t
+				across[indices[i+j]] += s
+			}
+		}
+		i += 3
+	}
+	for j in from..from+count {
+		let k = indices[j]
+		let n = normal(vs[k])
+		var t = along[k]-n*dot(n, along[k])
+		if dot(t, t)<0.000000000001 { t = abs(n.x)<0.9 ? cross(n, vec3(1.0, 0.0, 0.0)) : cross(n, vec3(0.0, 1.0, 0.0)) }
+		t = unit(t)
+		vs[k].tx = t.x
+		vs[k].ty = t.y
+		vs[k].tz = t.z
+		vs[k].tw = dot(cross(n, t), across[k])<0.0 ? -1.0 : 1.0
+	}
+}
+
+// Colours
+
+fn _byte(x: f32) -> long {
+	return long(math.round(min(max(finite(x) ? x : 0.0, 0.0), 1.0)*255.0))
+}
+
+fn colour(r, g, b, a: f32) -> int {
+	unchecked { return int(_byte(r)|_byte(g)<<8|_byte(b)<<16|_byte(a)<<24) }
+}
+
+fn _of_16_bits(x: f32) -> long {
+	return x<=0.0 ? 0 : x>=1.0 ? 65535 : long(x*65535.0+0.5)
+}
+
+// The place of a vertex in a page of baked light, for its `joints` (setLightmapUv in engine/render/LightmapUv.h).
+fn place_in_light(u, v: f32) -> int {
+	let both = _of_16_bits(u)|_of_16_bits(v)<<16
+	return unchecked(int(both))
+}
+
+// Four numbers of 8 bits.
+fn four(v: ivec4) -> int {
+	let long_one = long(v.x)|long(v.y)<<8|long(v.z)<<16|long(v.w)<<24
+	return unchecked(int(long_one))
+}
+
+fn light(v: f32) -> f32 {
+	return texture_pack.to_light(v)
+}
+
+// From the exponent of a highlight.
+fn roughness(shine: f32) -> f32 {
+	return min(max(sqrt(2.0/(max(shine, 0.0)+2.0)), 0.04), 1.0)
+}
+
+// Quaternions and matrices as in engine/render/Math3D.h: the same results to the last bit.
+
+fn no_turn() -> vec4 {
+	return vec4(0.0, 0.0, 0.0, 1.0)
+}
+
+fn turned_by(a, b: vec4) -> vec4 {
+	return vec4(a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y, a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x, a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w,
+		a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z)
+}
+
+fn turn(axis: vec3, angle: f32) -> vec4 {
+	let n = unit(axis)
+	let s: f32 = math.sin(angle*0.5)
+	let c: f32 = math.cos(angle*0.5)
+	return vec4(n.x*s, n.y*s, n.z*s, c)
+}
+
+// The matrix from the world to a camera at `eye` that looks at `to`.
+fn view(eye, to, up: vec3) -> mat4 {
+	let f = unit(to-eye)
+	let s = unit(cross(f, up))
+	let u = cross(s, f)
+	return mat4(vec4(s.x, u.x, -f.x, 0.0), vec4(s.y, u.y, -f.y, 0.0), vec4(s.z, u.z, -f.z, 0.0), vec4(-dot(s, eye), -dot(u, eye), dot(f, eye), 1.0))
+}
+
+fn unit_turn(q: vec4) -> vec4 {
+	let l = sqrt(dot(q, q))
+	return l>0.00000001 ? q/l : no_turn()
+}
+
+fn between(a, b: vec4, t: f32) -> vec4 {
+	var to = b
+	var d = dot(a, b)
+	if d<0.0 {
+		to = -b
+		d = -d
+	}
+	if d>0.9995 { return unit_turn(a+(to-a)*t) }
+	let angle = math.acos(d)
+	let s: f32 = math.sin(angle)
+	let wa: f32 = math.sin((1.0-t)*angle)/s
+	let wb: f32 = math.sin(t*angle)/s
+	return a*wa+to*wb
+}
+
+fn turned(q: vec4, v: vec3) -> vec3 {
+	let t = cross(q.xyz, v)*2.0
+	return v+t*q.w+cross(q.xyz, t)
+}
+
+// Puts what has length 1 at `at`, turned.
+fn placed(at: vec3, q: vec4) -> mat4 {
+	let xx = q.x*q.x
+	let yy = q.y*q.y
+	let zz = q.z*q.z
+	let xy = q.x*q.y
+	let xz = q.x*q.z
+	let yz = q.y*q.z
+	let wx = q.w*q.x
+	let wy = q.w*q.y
+	let wz = q.w*q.z
+	return mat4(vec4(1.0-2.0*(yy+zz), 2.0*(xy+wz), 2.0*(xz-wy), 0.0), vec4(2.0*(xy-wz), 1.0-2.0*(xx+zz), 2.0*(yz+wx), 0.0),
+		vec4(2.0*(xz+wy), 2.0*(yz-wx), 1.0-2.0*(xx+yy), 0.0), vec4(at, 1.0))
+}
+
+fn same() -> mat4 {
+	return mat4(1.0)
+}
+
+fn moved(by: vec3) -> mat4 {
+	var m = mat4(1.0)
+	m[3] = vec4(by, 1.0)
+	return m
+}
+
+fn sized(by: vec3) -> mat4 {
+	return mat4(vec4(by.x, 0.0, 0.0, 0.0), vec4(0.0, by.y, 0.0, 0.0), vec4(0.0, 0.0, by.z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn point(m: mat4, p: vec3) -> vec3 {
+	return (m*vec4(p, 1.0)).xyz
+}
+
+fn direction(m: mat4, v: vec3) -> vec3 {
+	return (m*vec4(v, 0.0)).xyz
+}
+
+// The turn that brings the axes there.
+fn turn_of(x, y, z: vec3) -> vec4 {
+	let sum = x.x+y.y+z.z
+	if sum>0.0 {
+		let s = sqrt(sum+1.0)*2.0
+		return unit_turn(vec4((y.z-z.y)/s, (z.x-x.z)/s, (x.y-y.x)/s, 0.25*s))
+	}
+	if x.x>y.y&&x.x>z.z {
+		let s = sqrt(1.0+x.x-y.y-z.z)*2.0
+		return unit_turn(vec4(0.25*s, (y.x+x.y)/s, (z.x+x.z)/s, (y.z-z.y)/s))
+	}
+	if y.y>z.z {
+		let s = sqrt(1.0+y.y-x.x-z.z)*2.0
+		return unit_turn(vec4((y.x+x.y)/s, 0.25*s, (z.y+y.z)/s, (z.x-x.z)/s))
+	}
+	let s = sqrt(1.0+z.z-x.x-y.y)*2.0
+	return unit_turn(vec4((z.x+x.z)/s, (z.y+y.z)/s, 0.25*s, (x.y-y.x)/s))
+}
+
+// Puts a node where `m` puts its things. What mirrors gets a size below 0 along X.
+fn put(n: Node, m: mat4) {
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	n.at = m[3].xyz
+	n.size = vec3(sqrt(dot(x, x)), sqrt(dot(y, y)), sqrt(dot(z, z)))
+	if dot(cross(x, y), z)<0.0 { n.size.x = -n.size.x }
+	n.turn = turn_of(abs(n.size.x)>0.000000000001 ? x/n.size.x : vec3(1.0, 0.0, 0.0), abs(n.size.y)>0.000000000001 ? y/n.size.y : vec3(0.0, 1.0, 0.0),
+		abs(n.size.z)>0.000000000001 ? z/n.size.z : vec3(0.0, 0.0, 1.0))
+}
+
+// Channels that put a node where a matrix for each time puts it.
+fn follow(clip: Clip, number: int, times: [f32], places: [mat4]) {
+	let channels = map([Path.Place, Path.Turn, Path.Size], p => Channel { node: number, path: p, join: Join.Steps, times: copy(times), values: [] })
+	let n = node("", -1, -1)
+	for m in places {
+		put(n, m)
+		for v in [n.at.x, n.at.y, n.at.z] { push(channels[0].values, v) }
+		for v in [n.turn.x, n.turn.y, n.turn.z, n.turn.w] { push(channels[1].values, v) }
+		for v in [n.size.x, n.size.y, n.size.z] { push(channels[2].values, v) }
+	}
+	for c in channels { push(clip.channels, c) }
+}
+
+// The determinant of the first three rows and columns: below 0 if it mirrors.
+fn volume(m: mat4) -> f32 {
+	return m[0].x*(m[1].y*m[2].z-m[2].y*m[1].z)-m[1].x*(m[0].y*m[2].z-m[2].y*m[0].z)+m[2].x*(m[0].y*m[1].z-m[1].y*m[0].z)
+}
+
+// `same()` if there is none.
+fn inverse(m: mat4) -> mat4 {
+	let a = m[0]
+	let b = m[1]
+	let c = m[2]
+	let d = m[3]
+	// four determinants at once: the columns that are left when one is taken away, `u` with the sign of each
+	let ux = vec4(b.x, -a.x, a.x, -a.x)
+	let uy = vec4(b.y, -a.y, a.y, -a.y)
+	let uz = vec4(b.z, -a.z, a.z, -a.z)
+	let uw = vec4(b.w, -a.w, a.w, -a.w)
+	let vx = vec4(c.x, c.x, b.x, b.x)
+	let vy = vec4(c.y, c.y, b.y, b.y)
+	let vz = vec4(c.z, c.z, b.z, b.z)
+	let vw = vec4(c.w, c.w, b.w, b.w)
+	let wx = vec4(d.x, d.x, d.x, c.x)
+	let wy = vec4(d.y, d.y, d.y, c.y)
+	let wz = vec4(d.z, d.z, d.z, c.z)
+	let ww = vec4(d.w, d.w, d.w, c.w)
+	let i = uy*vz*ww-uy*vw*wz-vy*uz*ww+vy*uw*wz+wy*uz*vw-wy*uw*vz
+	let j = -ux*vz*ww+ux*vw*wz+vx*uz*ww-vx*uw*wz-wx*uz*vw+wx*uw*vz
+	let k = ux*vy*ww-ux*vw*wy-vx*uy*ww+vx*uw*wy+wx*uy*vw-wx*uw*vy
+	let l = -ux*vy*wz+ux*vz*wy+vx*uy*wz-vx*uz*wy-wx*uy*vz+wx*uz*vy
+	let whole = a.x*i.x+a.y*j.x+a.z*k.x+a.w*l.x
+	if abs(whole)<0.000000000001 { return same() }
+	let part = f32(1.0)/whole
+	return mat4(i*part, j*part, k*part, l*part)
+}
+
+// For normals of what `m` moves.
+fn for_normals(m: mat4) -> mat4 {
+	let i = inverse(m)
+	return mat4(vec4(i[0].x, i[1].x, i[2].x, 0.0), vec4(i[0].y, i[1].y, i[2].y, 0.0), vec4(i[0].z, i[1].z, i[2].z, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+// Names
+
+// The place of the last / or \, or -1.
+fn _slash(path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/'&&path[i]!='\\' { i-- }
+	return i
+}
+
+fn folder(path: str) -> str {
+	return path[..(_slash(path)+1)]
+}
+
+// The name of a file without its folder and what is behind the last dot.
+fn stem(path: str) -> str {
+	let name = path[(_slash(path)+1)..]
+	var i = len(name)-1
+	while i>=0&&name[i]!='.' { i-- }
+	return i<0 ? name : name[..i]
+}
+
+// A path without what is behind the last dot of its name.
+fn bare(path: str) -> str {
+	return folder(path)+stem(path)
+}
+
+fn _hex(c: int) -> int {
+	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+// The name in a URL.
+fn decoded(s: str) -> str {
+	if !contains(s, "%") { return s }
+	var out = ""
+	var i = 0
+	while i<len(s) {
+		if s[i]=='%'&&i+2<len(s)&&_hex(s[i+1])>=0&&_hex(s[i+2])>=0 {
+			out += chr(_hex(s[i+1])*16+_hex(s[i+2]))
+			i += 3
+		} else {
+			out += chr(s[i])
+			i++
+		}
+	}
+	return out
+}
+
+// The number of a clip as render::Model::findClip gives it, or -1: "Attack" also finds "Attack - 1" and "Attack_01".
+fn find_clip(d: Draft, name: str) -> int {
+	let small = lower(name)
+	var close = -1
+	var numbered = -1
+	for i in 0..len(d.clips) {
+		if d.clips[i].name==name { return i }
+		let other = lower(d.clips[i].name)
+		if close<0&&other==small { close = i }
+		if numbered<0&&len(other)>len(small)&&starts_with(other, small)&&_only_number(other, len(small)) { numbered = i }
+	}
+	return close>=0 ? close : numbered
+}
+
+fn _only_number(s: str, from: int) -> bool {
+	for i in from..len(s) {
+		let c = s[i]
+		if !(c>='0'&&c<='9'||c==' '||c=='-'||c=='_') { return false }
+	}
+	return true
+}
+
+// Reads numbers and text of a file with bytes. Every reader checks its end.
+struct Bytes {
+	data: str
+	at: int
+	end: int
+}
+
+fn bytes(data: str, from, to: int) -> Bytes {
+	return Bytes { data: data, at: from, end: min(to, len(data)) }
+}
+
+const _SHORT = "unexpected end of file"
+
+fn left(b: Bytes) -> int {
+	return max(0, b.end-b.at)
+}
+
+fn need(b: Bytes, n: long) -> ! {
+	if n>left(b) { fail(_SHORT) }
+}
+
+fn skip(b: Bytes, n: int) -> ! {
+	need(b, n)?
+	b.at += n
+}
+
+fn u8_of(b: Bytes) -> int! {
+	if b.at>=b.end { fail(_SHORT) }
+	b.at++
+	return b.data[b.at-1]
+}
+
+fn u16_of(b: Bytes) -> int! {
+	need(b, 2)?
+	let i = b.at
+	b.at += 2
+	return b.data[i]|b.data[i+1]<<8
+}
+
+fn i16_of(b: Bytes) -> int! {
+	let v = u16_of(b)?
+	return v>=32768 ? v-65536 : v
+}
+
+fn u32_of(b: Bytes) -> long! {
+	need(b, 4)?
+	let i = b.at
+	b.at += 4
+	return long(b.data[i]|b.data[i+1]<<8|b.data[i+2]<<16)|long(b.data[i+3])<<24
+}
+
+fn f32_of(b: Bytes) -> f32! {
+	return f32_from(u32_of(b)?)
+}
+
+fn f32_from(bits: long) -> f32 {
+	return f32(encoding.f32_from_bits(u64(bits)))
+}
+
+fn vec3_of(b: Bytes) -> vec3! {
+	need(b, 12)?
+	b.at += 12
+	return vec3_at(b.data, b.at-12)
+}
+
+// Numbers at a place that is known to be inside: without a result, which takes memory for each number.
+fn f32_at(data: str, at: int) -> f32 {
+	return f32(encoding.from_f32_le(data, at))
+}
+
+fn vec3_at(data: str, at: int) -> vec3 {
+	return vec3(f32_at(data, at), f32_at(data, at+4), f32_at(data, at+8))
+}
+
+// Text up to a zero byte.
+fn text_of(b: Bytes) -> str! {
+	var i = b.at
+	while i<b.end&&b.data[i]!=0 { i++ }
+	if i>=b.end { fail("unterminated string") }
+	let s = b.data[b.at..i]
+	b.at = i+1
+	return s
+}
+
+// Numbers in text
+
+// The words of a line.
+fn words(s: str) -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(s) {
+		while i<len(s)&&is_space(s[i]) { i++ }
+		let from = i
+		while i<len(s)&&!is_space(s[i]) { i++ }
+		if i>from { push(out, s[from..i]) }
+	}
+	return out
+}
+
+fn special(word: str) -> f64? = prefix.special(word)
+fn is_space(c: int) -> bool = prefix.is_space(c)
+
+struct Text {
+	data: str
+	at: int
+	value: f64
+}
+
+fn text(data: str, at: int) -> Text {
+	return Text { data: data, at: at, value: 0.0 }
+}
+
+fn number(t: Text) -> bool {
+	let p = prefix.decimal(t.data,t.at)
+	if p.end==t.at { return false }
+	t.at = p.end
+	t.value = p.value
+	return true
+}
+
+fn no_host(path: str) -> Host {
+	return Host { path: path, room: [], warn: s => _nothing(s), picture: (s, only) => -1, exact: (path, name) => -1, has: s => false, text: () => "", decode: (name, repeats) => -1, width: i => 0,
+		pixels: i => "", paint: (i, pixels) => _nothing(pixels), embedded: (i, name, bytes) => _nothing(bytes), texture: t => -1, alias: (name, i) => _nothing(name),
+		dress: (i, m, document, pictures) => m.normals, draw: (name, width, repeats, pixels) => -1 }
+}
+
+fn _nothing(s: str) {}
+
+test "numbers in text" {
+	let t = text("12.5 -3e2x .5 1e999 -", 0)
+	assert number(t)&&t.value==12.5&&t.at==4
+	t.at = 5
+	assert number(t)&&t.value==-300.0&&t.at==9
+	t.at = 11
+	assert number(t)&&t.value==0.5
+	t.at = 14
+	assert number(t)&&t.value==math.INF
+	t.at = 20
+	assert !number(t)&&t.at==20
+	let long_one = text("0.1234567890123456789", 0)
+	assert number(long_one)&&long_one.value==0.1234567890123456789
+}
+
+test "names and turns" {
+	assert folder("a/b\\c.x")=="a/b\\"&&stem("a/b.c/d.e.f")=="d.e"&&stem("x")=="x"&&folder("x")==""
+	let q = turn(vec3(0.0, 0.0, 2.0), 1.0)
+	assert abs(dot(q, q)-1.0)<0.00001
+	let m = inverse(moved(vec3(1.0, 2.0, 3.0)))
+	assert point(m, vec3(1.0, 2.0, 3.0)).x==0.0
+	assert volume(sized(vec3(-1.0, 2.0, 1.0)))==-2.0
+	assert colour(1.0, 0.0, 0.0, 1.0)==unchecked(int(long(0xff0000ff)))
+}

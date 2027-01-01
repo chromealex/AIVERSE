@@ -1,10 +1,9 @@
 // Native tile-period capture: renders a perspective ground (camera 1.6 m above
 // a plane, 25 degrees down, 60 degree vertical FOV) through the PRODUCTION
-// terrain material function terrainControlSampleMaterial (TerraWeave clipmap
-// PBR) with a periodic 0.5 m gravel map, in three modes:
+// materials of the ground (land_layers.direct, drawn by ground_probe.fdg) with a periodic 0.5 m gravel map, in three modes:
 //   plain      noDetile = true            (the map repeats as authored)
 //   legacy     4-tile detile               (main before this feature)
-//   stochastic slot stochasticTiling = on  (StochasticTileSampling.h)
+//   stochastic slot stochasticTiling = on  (loose_tiles.fdg)
 // The colour is albedo times a fixed sun on the sampled tangent normal, so the
 // frame carries both the colour and the normal response. Readback pixels are
 // reprojected to the ground and correlated at a one-tile lag along X and Z in
@@ -13,7 +12,7 @@
 #include "engine/platform/Platform.h"
 #include "engine/gfx/Gfx.h"
 #include "engine/render/CameraPng.h"
-#include "engine/render/TerrainControlSamplingShaders.h"
+#include "engine/render/shaders/generated/ground_probe.h"
 #include "tests/render/TilePeriodMetric.h"
 #include <cmath>
 #include <cstdio>
@@ -28,55 +27,7 @@ namespace {
 constexpr int kW=1280,kH=720;
 constexpr float kEye=1.6f,kPitch=-25.f*3.14159265f/180.f,kTanHalf=0.57735027f,kPeriod=0.5f;
 
-const std::string kVS=R"GLSL(
-layout(location = 0) in vec2 a_pos;
-layout(std140) uniform U0 { vec4 u_params; vec4 u_camera; };
-out vec2 v_uv;
-void main() { v_uv = a_pos * 0.5 + 0.5; gl_Position = vec4(a_pos, 0.0, 1.0); }
-)GLSL";
-const std::string kFS=std::string(R"GLSL(
-layout(std140) uniform U0 { vec4 u_params; vec4 u_camera; };
-uniform highp sampler2DArray tex0;
-uniform highp sampler2DArray tex1;
-in vec2 v_uv;
-out vec4 o_color;
-)GLSL")+render::shaders::kTerrainControlGLSL+R"GLSL(
-void main() {
-    float sx=(2.0*v_uv.x-1.0)*u_params.w*u_camera.w,sy=(2.0*v_uv.y-1.0)*u_camera.w;
-    vec3 d=vec3(0.0,u_camera.y,u_camera.z)+vec3(sx,0.0,0.0)+sy*vec3(0.0,u_camera.z,-u_camera.y);
-    float t=d.y<-1e-4?-u_camera.x/d.y:1e6;
-    vec2 uv=(t*d.xz)/u_params.z;
-    vec2 dx=dFdx(uv),dy=dFdy(uv);
-    if(t>400.0){o_color=vec4(0.0,0.0,1.0,1.0);return;}
-    int mode=int(u_params.y+0.5);
-    TerrainControlSurface s=terrainControlSampleMaterial(tex0,tex1,tex1,vec3(0.0),ivec2(0),uv,dx,dy,0u,mode==0,mode==2);
-    float sun=0.35+0.65*max(dot(s.normal,normalize(vec3(0.55,0.35,0.76))),0.0);
-    o_color=vec4(clamp(s.base*sun,0.0,1.0),1.0);
-}
-)GLSL";
-const std::string kMSL=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+render::shaders::kTerrainControlMSL+R"MSL(
-struct U0 { float4 params; float4 camera; };
-struct VIn { float2 pos [[attribute(0)]]; };
-struct VOut { float4 pos [[position]]; float2 uv; };
-vertex VOut vs_main(VIn in [[stage_in]], constant U0& u [[buffer(1)]]) {
-    VOut o; o.uv = in.pos * 0.5 + 0.5; o.pos = float4(in.pos, 0.0, 1.0); return o;
-}
-fragment float4 fs_main(VOut in [[stage_in]], constant U0& u [[buffer(1)]],
-                        texture2d_array<float> tex0 [[texture(0)]], texture2d_array<float> tex1 [[texture(1)]]) {
-    constexpr sampler repeatSampler(address::repeat,filter::linear,mip_filter::linear);
-    float sx=(2.0*in.uv.x-1.0)*u.params.w*u.camera.w,sy=(2.0*in.uv.y-1.0)*u.camera.w;
-    float3 d=float3(0.0,u.camera.y,u.camera.z)+float3(sx,0.0,0.0)+sy*float3(0.0,u.camera.z,-u.camera.y);
-    float t=d.y<-1e-4?-u.camera.x/d.y:1e6;
-    float2 uv=(t*d.xz)/u.params.z;
-    float2 dx=dfdx(uv),dy=dfdy(uv);
-    if(t>400.0)return float4(0.0,0.0,1.0,1.0);
-    int mode=int(u.params.y+0.5);
-    TerrainControlSurface s=terrainControlSampleMaterial(tex0,tex1,tex1,repeatSampler,float3(0.0),int2(0),uv,dx,dy,0u,mode==0,mode==2);
-    float sun=0.35+0.65*max(dot(s.normal,normalize(float3(0.55,0.35,0.76))),0.0);
-    return float4(clamp(s.base*sun,0.0,1.0),1.0);
-}
-)MSL";
-
+namespace probe=render::ground_probe::tiles;
 struct Uniforms { float params[4]; float camera[4]; };
 
 // Same camera as the shaders; row 0 = top of the image.
@@ -116,7 +67,7 @@ int nemiMain(int,char**) {
         device=&gpu;
         try{
             require(gpu.supportsTextureDimension(gfx::TextureDimension::Texture2DArray),"2D arrays");
-            gfx::ShaderDesc sd;sd.glslVertex=kVS.c_str();sd.glslFragment=kFS.c_str();sd.msl=kMSL.c_str();
+            gfx::ShaderDesc sd;sd.glslVertex=probe::kVertex;sd.glslFragment=probe::kFragment;sd.msl=probe::kMetal;
             sd.textureSlots=2;sd.uniformSlots=1;sd.label="stochastic tile frame";sd.requireLinkedProgram=true;
             shader=gpu.createShader(sd);require(shader.valid(),"shader compile");
             gfx::PipelineDesc p;p.shader=shader;p.attrs[0]={0,gfx::VertexFormat::Float2,0};p.attrCount=1;p.stride=8;

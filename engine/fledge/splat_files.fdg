@@ -1,0 +1,522 @@
+// Readers of scans made of soft points (splat_cloud.fdg): .ply, .splat, .spz, .aspl and glTF.
+use encoding
+use inflate
+use math
+use model_draft
+use ply
+use radiance
+use splat_aspl
+use splat_cloud
+use splat_gltf
+use splat_scan
+use zstd
+
+// What a file is by what is in it, and only then by its name. A PLY file of a model is none of them.
+fn kind_of(name: str, file: [u8]) -> splat_scan.SplatKind {
+	let head = _head(file, 20)
+	if starts_with(head, "ASPL") { return splat_scan.SplatKind.Aspl }
+	if starts_with(head, "NGSP") { return splat_scan.SplatKind.Spz }
+	if starts_with(head, "ply") { return is_scan(file) ? splat_scan.SplatKind.Ply : splat_scan.SplatKind.Unknown }
+	if len(head)>1&&head[0]==0x1f&&head[1]==0x8b { return splat_scan.SplatKind.Spz }
+	let small = lower(name)
+	let binary = starts_with(head, "glTF")
+	if len(file)>=4&&(ends_with(small, ".gltf")||ends_with(small, ".glb")||binary) {
+		// The numbers of a .glb may have any text in them.
+		let from = binary&&len(file)>=20 ? 20 : 0
+		let end = from==0 ? len(file) : from+int(min(encoding.from_u32_le(head, 12), long(len(file)-from)))
+		return contains(str(file[from..end]), "\"KHR_gaussian_splatting\"") ? splat_scan.SplatKind.Gltf : splat_scan.SplatKind.Unknown
+	}
+	if ends_with(small, ".splat")&&len(file)>0&&len(file)%32==0 { return splat_scan.SplatKind.Splat }
+	return ends_with(small, ".spz") ? splat_scan.SplatKind.Spz : splat_scan.SplatKind.Unknown
+}
+
+fn _head(file: [u8], most: int) -> str {
+	return str(file[..min(len(file), most)])
+}
+
+// Whether a PLY file has soft points and not the corners of a model.
+fn is_scan(file: [u8]) -> bool {
+	if let f = ply.open(_head(file, 1048576)) {
+		for e in f.head.elements {
+			if e.name!="vertex" { continue }
+			let at = _names(e)
+			return has(at, "f_dc_0")||has(at, "scale_0")&&has(at, "rot_0")&&has(at, "opacity")
+		}
+	}
+	return false
+}
+
+// Reads a file into `s`; what is found before an error stays there. With `s.kind` Unknown it finds out itself, and makes of the points what
+// the engine takes: its axes, good turns, no points that show nothing.
+fn read(s: splat_scan.Scan, name: str, bytes: [u8], ask: splat_scan.SplatAsk, host: splat_scan.Host) -> ! {
+	let finish = s.kind==splat_scan.SplatKind.Unknown
+	if finish { s.kind = kind_of(name, bytes) }
+	match s.kind {
+		Ply => _ply(s, str(bytes), ask)?
+		Splat => _splat(s, bytes, ask)?
+		Spz => _spz(s, bytes, ask)?
+		Aspl => splat_aspl.read(s, bytes, ask)?
+		Gltf => splat_gltf.read(s, str(bytes), ask, host)?
+		Unknown => fail(ends_with(lower(name), ".ply") ? "this .ply has no Gaussian splat properties (is it a mesh?)" : "unknown splat format")
+	}
+	if finish { splat_scan.finish(s, ask)? }
+}
+
+// How many points a file has and the degree of their harmonics, as far as its first bytes tell: then an engine has lists ready for them.
+fn size(kind: splat_scan.SplatKind, name: str, file: [u8], ask: splat_scan.SplatAsk) -> splat_scan.SplatSize {
+	let known = kind==splat_scan.SplatKind.Unknown ? kind_of(name, file) : kind
+	let none_known = splat_scan.SplatSize { count: 0, degree: 0 }
+	var count = long(0)
+	var degree = 0
+	var most = long(0) // points that can be in that many bytes
+	match known {
+		Splat => {
+			count = len(file)/32
+			most = count
+		}
+		Ply => {
+			if let f = ply.open(_head(file, 1048576)) {
+				for e in f.head.elements {
+					if e.name!="vertex" { continue }
+					count = e.count
+					degree = splat_cloud.degree_of(_rest(_names(e))/3)
+					most = long(len(file))/max(f.head.order==ply.TEXT ? long(len(e.properties)*2) : _row(e), long(1))
+					break
+				}
+			}
+		}
+		Spz => {
+			var head = _head(file, 16)
+			if !starts_with(head, "NGSP") {
+				if let z = inflate.open(inflate.Format.Gzip, 0) {
+					inflate.feed(z, _head(file, 4096), false)
+					head = inflate.next(z)??""
+					inflate.close(z)
+				}
+			}
+			if let p = _spz_head(head, ask) {
+				count = p.count
+				degree = min(p.degree, splat_cloud.MOST_DEGREE)
+			}
+			most = long(len(file))*64
+		}
+		Aspl => {
+			let head = _head(file, 20)
+			if len(head)==20 {
+				count = encoding.from_u32_le(head, 8)
+				degree = min(head[16], ask.degree)
+				most = long(len(file))*64
+			}
+		}
+		_ => {}
+	}
+	if count<=0||count>most||count>ask.most { return none_known }
+	return splat_scan.SplatSize { count: int(count), degree: degree }
+}
+
+// PLY
+
+// Where each property is among those of an element.
+fn _names(e: ply.Element) -> {str: int} {
+	let at: {str: int} = {}
+	for i in 0..len(e.properties) {
+		if !has(at, e.properties[i].name) { at[e.properties[i].name] = i }
+	}
+	return at
+}
+
+// The numbers of the harmonics.
+fn _rest(at: {str: int}) -> int {
+	var n = 0
+	while has(at, "f_rest_"+str(n)) { n++ }
+	return n
+}
+
+fn _all(at: {str: int}, name: str, count: int) -> bool {
+	for i in 0..count { if !has(at, name+str(i)) { return false } }
+	return true
+}
+
+// Where the numbers of a property go: to `out[to]` for the first point, `step` further for each next.
+struct _Column {
+	kind: ply.Kind
+	from: int // bytes before it in a row
+	out: [f32]
+	to, step: int // no step: nobody wants it
+}
+
+const _BLOCK = 256
+
+fn _row(e: ply.Element) -> long {
+	var size = long(0)
+	for p in e.properties { size += ply.bytes_of(p.kind) }
+	return size
+}
+
+fn _skip(b: ply.Body, e: ply.Element) -> ! {
+	if len(e.properties)==0 { return }
+	if b.order!=ply.TEXT&&!any(e.properties, p => p.list) {
+		let row = _row(e)
+		if e.count>model_draft.left(b.bytes)/row { fail("too short") }
+		b.bytes.at += int(e.count*row)
+		return
+	}
+	var i = long(0)
+	while i<e.count {
+		for p in e.properties {
+			var times = 1
+			if p.list {
+				let n = ply.value(b, p.count)?
+				if !(n>=0.0&&n<=1e7) { fail("a list is too long") }
+				times = int(n)
+			}
+			for _ in 0..times { ply.value(b, p.kind)? }
+		}
+		i++
+	}
+}
+
+let _TURN = [3, 0, 1, 2] // rot_0 is w
+let _RGB = ["red", "green", "blue"]
+
+fn _ply(s: splat_scan.Scan, file: str, ask: splat_scan.SplatAsk) -> ! {
+	s.frame = splat_scan.SplatFrame.RDF
+	let opened = ply.open(file)?
+	let body = ply.Body { bytes: model_draft.bytes(file, opened.from, len(file)), order: opened.head.order, text: model_draft.text(file, opened.from) }
+	var points: ply.Element? = none
+	for e in opened.head.elements {
+		if e.name=="vertex" {
+			points = e
+			break
+		}
+		if e.name=="chunk" { fail("compressed PLY (chunked, SuperSplat style) is not supported yet; export uncompressed .ply or .spz") }
+		if let _ = _skip(body, e) {} else x { fail($"truncated PLY element {e.name}") }
+	}
+	if let e = points { _points(s, body, e, ask)? } else { fail("PLY has no vertex element") }
+}
+
+fn _points(s: splat_scan.Scan, body: ply.Body, e: ply.Element, ask: splat_scan.SplatAsk) -> ! {
+	if e.count<0||e.count>ask.most { fail("PLY declares too many splats") }
+	let count = int(e.count)
+	let at = _names(e)
+	if !has(at, "x")||!has(at, "y")||!has(at, "z")||!has(at, "opacity")||!_all(at, "scale_", 3)||!_all(at, "rot_", 4) {
+		fail("PLY vertex lacks Gaussian properties (x y z opacity scale_0..2 rot_0..3)")
+	}
+	let coded = _all(at, "f_dc_", 3)
+	if !coded&&!all(_RGB, name => has(at, name)) { fail("PLY vertex has no colour (f_dc_0..2 or red/green/blue)") }
+	let rest = _rest(at)
+	let each = rest/3
+	let degree = splat_cloud.degree_of(each)
+	let more = splat_cloud.more_of(degree)
+	if rest!=more*3 { push(s.warnings, $"f_rest count {rest} is not a full SH degree; extra bands ignored") }
+	s.degree = degree
+	if any(e.properties, p => p.list) { fail("list property in PLY vertex is not supported") }
+	let row = _row(e)
+	let short = "PLY vertex data is truncated"
+	let written = body.order==ply.TEXT
+	// Two bytes at least for a number in text: a wrong count must not ask for memory without end.
+	if long(model_draft.left(body.bytes)+1)/(written ? long(len(e.properties)*2) : row)<count { fail(short) }
+	if !written&&model_draft.left(body.bytes)/row<count { fail(short) }
+	s.declared = count
+	let c = splat_scan.cloud(s, count, degree)?
+	let columns: [_Column] = []
+	var from = 0
+	for p in e.properties {
+		push(columns, _Column { kind: p.kind, from: from, out: [], to: 0, step: 0 })
+		from += ply.bytes_of(p.kind)
+	}
+	let sizes = splat_cloud.size_at(c, 0)
+	let colours = splat_cloud.colour_at(c, 0)
+	let covers = splat_cloud.cover_at(c, 0)
+	_send(columns, at, "x", c.places, 0, 3)
+	_send(columns, at, "y", c.places, 1, 3)
+	_send(columns, at, "z", c.places, 2, 3)
+	_send(columns, at, "opacity", c.covers, covers, 1)
+	for k in 0..3 {
+		_send(columns, at, "scale_"+str(k), c.sizes, sizes+k, 3)
+		_send(columns, at, coded ? "f_dc_"+str(k) : _RGB[k], c.colours, colours+k, 3)
+		// The file has all numbers of red first.
+		for j in 0..more { _send(columns, at, "f_rest_"+str(k*each+j), c.more, splat_cloud.more_at(c, 0)+j*3+k, more*3) }
+	}
+	for k in 0..4 { _send(columns, at, "rot_"+str(k), c.turns, splat_cloud.turn_at(c, 0)+_TURN[k], 4) }
+	if written {
+		for i in 0..count {
+			for w in columns {
+				if let v = ply.value(body, w.kind) {
+					if w.step>0 { w.out[w.to+i*w.step] = f32(v) }
+				} else x {
+					fail(short)
+				}
+			}
+		}
+	} else {
+		// Some rows at a time, so that they stay near.
+		var first = 0
+		while first<count {
+			let end = min(first+_BLOCK, count)
+			for w in columns { if w.step>0 { _column(body, w, int(row), first, end) } }
+			first = end
+		}
+	}
+	for i in sizes..sizes+count*3 { c.sizes[i] = math.exp(c.sizes[i]) }
+	for i in covers..covers+count { c.covers[i] = 1.0/(1.0+math.exp(-c.covers[i])) }
+	if !coded {
+		for k in 0..3 {
+			let by: f32 = ply.bytes_of(columns[at[_RGB[k]]].kind)==1 ? 1.0/255.0 : 1.0
+			for i in 0..count { c.colours[colours+i*3+k] = (c.colours[colours+i*3+k]*by-0.5)/splat_cloud.COLOUR }
+		}
+	}
+	s.cloud = c
+}
+
+fn _send(columns: [_Column], names: {str: int}, name: str, out: [f32], to, step: int) {
+	let w = columns[names[name]]
+	w.out = out
+	w.to = to
+	w.step = step
+}
+
+fn _column(b: ply.Body, w: _Column, row, first, end: int) {
+	let n = w.out
+	let data = b.bytes.data
+	var at = b.bytes.at+first*row+w.from
+	var to = w.to+first*w.step
+	let step = w.step
+	if w.kind==ply.Kind.F32&&b.order==ply.LOW_FIRST {
+		for _ in first..end {
+			n[to] = f32(encoding.from_f32_le(data, at))
+			at += row
+			to += step
+		}
+		return
+	}
+	for _ in first..end {
+		n[to] = f32(ply.number_at(data, at, w.kind, b.order))
+		at += row
+		to += step
+	}
+}
+
+// .splat: 32 bytes for a point
+
+fn _splat(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
+	s.frame = splat_scan.SplatFrame.RDF
+	if len(file)==0||len(file)%32!=0 { fail(".splat size is not a multiple of 32 bytes") }
+	let count = len(file)/32
+	if count>ask.most { fail(".splat has too many splats") }
+	s.declared = count
+	let c = splat_scan.cloud(s, count, 0)?
+	let places = c.places
+	let parts = _values(0.0, 255.0)
+	let turned = _values(128.0, 128.0)
+	let sizes = splat_cloud.size_at(c, 0)
+	let turns = splat_cloud.turn_at(c, 0)
+	let covers = splat_cloud.cover_at(c, 0)
+	let colours = splat_cloud.colour_at(c, 0)
+	let shades: [f32] = array(256, 0.0)
+	for b in 0..256 { shades[b] = (parts[b]-0.5)/splat_cloud.COLOUR }
+	let sized = c.sizes
+	let coloured = c.colours
+	let covered = c.covers
+	let way = c.turns
+	for i in 0..count {
+		let at = i*32
+		let low = encoding.get_le(file, at, 8)
+		let middle = encoding.get_le(file, at+8, 8)
+		let high = encoding.get_le(file, at+16, 8)
+		let rest = encoding.get_le(file, at+24, 8)
+		let to = i*3
+		places[to] = f32(encoding.f32_from_bits(low))
+		places[to+1] = f32(encoding.f32_from_bits(low>>32))
+		places[to+2] = f32(encoding.f32_from_bits(middle))
+		sized[sizes+to] = f32(encoding.f32_from_bits(middle>>32))
+		sized[sizes+to+1] = f32(encoding.f32_from_bits(high))
+		sized[sizes+to+2] = f32(encoding.f32_from_bits(high>>32))
+		coloured[colours+to] = shades[int(rest&255)]
+		coloured[colours+to+1] = shades[int(rest>>8&255)]
+		coloured[colours+to+2] = shades[int(rest>>16&255)]
+		covered[covers+i] = parts[int(rest>>24&255)]
+		let turn = turns+i*4
+		way[turn] = turned[int(rest>>40&255)]
+		way[turn+1] = turned[int(rest>>48&255)]
+		way[turn+2] = turned[int(rest>>56)]
+		way[turn+3] = turned[int(rest>>32&255)]
+	}
+	s.cloud = c
+}
+
+// What a byte stands for: (byte-less)/by.
+fn _values(less, by: f32) -> [f32] {
+	let out: [f32] = array(256, 0.0)
+	for b in 0..256 { out[b] = (f32(b)-less)/by }
+	return out
+}
+
+// .spz (https://github.com/nianticlabs/spz): up to version 3 all in one piece of gzip, in version 4 a piece of zstd for each kind of numbers
+
+struct _Part {
+	data: [u8]
+	at: int
+}
+
+struct _Packed {
+	version, count, degree, bits, flags: int
+	parts: [_Part] // places, covers, colours, sizes, turns, harmonics
+}
+
+fn _more_in(degree: int) -> int {
+	return degree==4 ? 24 : splat_cloud.more_of(degree)
+}
+
+fn _part_sizes(p: _Packed) -> [long] {
+	let n = long(p.count)
+	return [n*3*(p.version==1 ? 2 : 3), n, n*3, n*3, n*(p.version>=3 ? 4 : 3), n*_more_in(p.degree)*3]
+}
+
+fn _spz_head(data: str, ask: splat_scan.SplatAsk) -> _Packed! {
+	if len(data)<16 { fail("SPZ header is truncated") }
+	let version = encoding.from_u32_le(data, 4)
+	let count = encoding.from_u32_le(data, 8)
+	if version<1||version>4 { fail($"unsupported SPZ version {version}") }
+	if data[12]>4 { fail("unsupported SPZ SH degree") }
+	if count==0||count>ask.most { fail("bad SPZ point count") }
+	return _Packed { version: int(version), count: int(count), degree: data[12], bits: data[13], flags: data[14], parts: [] }
+}
+
+fn _spz_old(file: str, ask: splat_scan.SplatAsk) -> _Packed! {
+	var data = ""
+	// No more than the most points can have.
+	let limit = min(long(ask.most)*92+16, long(2147483000))
+	if let s = inflate.all(file, inflate.Format.Gzip, limit) { data = s } else e { fail($"gzip inflate failed: {e}") }
+	if len(data)<16||!starts_with(data, "NGSP") { fail("SPZ header not found") }
+	let p = _spz_head(data, ask)?
+	let all = splat_scan.listed(data)
+	if p.version>3 { fail($"unsupported legacy SPZ version {p.version}") }
+	var at = long(16)
+	for size in _part_sizes(p) {
+		if at+size>len(data) { fail("SPZ data is truncated") }
+		push(p.parts, _Part { data: all, at: int(at) })
+		at += size
+	}
+	return p
+}
+
+fn _spz_new(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> _Packed! {
+	if len(file)<32 { fail("SPZ header is truncated") }
+	let head = _head(file, 32)
+	let p = _spz_head(head, ask)?
+	if p.version!=4 { fail($"unsupported SPZ version {p.version}") }
+	let streams = head[15]
+	let table = encoding.from_u32_le(head, 16)
+	if table<32||table>len(file)||(len(file)-table)/16<streams { fail("bad SPZ table of contents") }
+	if (p.flags&2)!=0 { push(s.warnings, "SPZ extensions are ignored (data is read as RUB)") }
+	let sizes = _part_sizes(p)
+	if streams!=(p.degree>0 ? 6 : 5) { fail("SPZ stream count mismatch") }
+	var at = table+streams*16
+	for i in 0..streams {
+		let row = int(table)+i*16
+		let packed = long(encoding.get_le(file, row, 8))
+		if long(encoding.get_le(file, row+8, 8))!=sizes[i] { fail("SPZ stream size mismatch") }
+		if at>len(file)||packed<0||packed>len(file)-at { fail("SPZ stream is truncated") }
+		var data: [u8] = []
+		if let d = zstd.bytes(str(file[int(at)..int(at+packed)]), sizes[i]) { data = d } else e { fail("SPZ zstd stream failed to decode") }
+		if len(data)!=sizes[i] { fail("SPZ zstd stream failed to decode") }
+		push(p.parts, _Part { data: data, at: 0 })
+		at += packed
+	}
+	if streams==5 { push(p.parts, _Part { data: [], at: 0 }) }
+	return p
+}
+
+fn _two(power: int) -> f32 {
+	return power>=0 ? f32(1<<power) : 1.0/f32(1<<(-power))
+}
+
+const _ROOT: f32 = 0.70710677
+
+fn _spz(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
+	let p = _head(file, 4)=="NGSP" ? (_spz_new(s, file, ask)?) : (_spz_old(str(file), ask)?)
+	s.declared = p.count
+	s.degree = p.degree
+	let degree = min(p.degree, splat_cloud.MOST_DEGREE)
+	if p.degree>degree { push(s.warnings, "SH degree 4 cut to 3") }
+	let c = splat_scan.cloud(s, p.count, degree)?
+	c.smoothed = (p.flags&1)!=0
+	let n = c.places
+	let count = p.count
+	let places = p.parts[0]
+	if p.version==1 {
+		for j in 0..count*3 { n[j] = radiance.open_half(places.data[places.at+j*2]|places.data[places.at+j*2+1]<<8) }
+	} else {
+		let by = 1.0/_two(min(p.bits, 30))
+		let data = places.data
+		for i in 0..count {
+			let at = places.at+i*9
+			let two = encoding.get_le(data, at, 8)
+			let to = i*3
+			n[to] = f32(int(two&0xffffff)<<8>>8)*by
+			n[to+1] = f32(int(two>>24&0xffffff)<<8>>8)*by
+			n[to+2] = f32((int(two>>48)|data[at+8]<<16)<<8>>8)*by
+		}
+	}
+	_spread(c.covers, splat_cloud.cover_at(c, 0), p.parts[1], count, 0.0, 255.0)
+	let colours = splat_cloud.colour_at(c, 0)
+	_spread(c.colours, colours, p.parts[2], count*3, 0.0, 255.0)
+	for j in colours..colours+count*3 { c.colours[j] = (c.colours[j]-0.5)/0.15 }
+	let sizes = splat_cloud.size_at(c, 0)
+	let sized: [f32] = array(256, 0.0) // a byte has only so many values
+	for b in 0..256 { sized[b] = math.exp(f32(b)/16.0-10.0) }
+	let steps = p.parts[3].data
+	let first = p.parts[3].at
+	for j in 0..count*3 { c.sizes[sizes+j] = sized[steps[first+j]] }
+	let turns = p.parts[4]
+	if p.version>=3 { _smallest(c, turns, count) }
+	for i in 0..(p.version>=3 ? 0 : count) {
+		let at = turns.at+i*3
+		let x = f32(turns.data[at])/127.5-1.0
+		let y = f32(turns.data[at+1])/127.5-1.0
+		let z = f32(turns.data[at+2])/127.5-1.0
+		splat_cloud.set_turn(c, i, vec4(x, y, z, sqrt(max(f32(0.0), 1.0-(x*x+y*y+z*z)))))
+	}
+	let more = splat_cloud.more_of(degree)*3
+	let in_file = _more_in(p.degree)*3
+	if more==in_file {
+		_spread(c.more, splat_cloud.more_at(c, 0), p.parts[5], count*more, 128.0, 128.0)
+	} else {
+		for i in 0..count { _spread(c.more, splat_cloud.more_at(c, i), _Part { data: p.parts[5].data, at: p.parts[5].at+i*in_file }, more, 128.0, 128.0) }
+	}
+	s.cloud = c
+}
+
+// Writes (byte-less)/by for each byte.
+fn _spread(n: [f32], to: int, p: _Part, count: int, less, by: f32) {
+	let data = p.data
+	let at = p.at
+	for j in 0..count { n[to+j] = (f32(data[at+j])-less)/by }
+}
+
+// Where the three numbers of a turn go that has its largest at 0, 1, 2 or 3, and that one.
+let _PLACES = [3, 2, 1, 0, 3, 2, 0, 1, 3, 1, 0, 2, 2, 1, 0, 3]
+
+// Turns in 4 bytes: which number is the largest, and the others in 10 bits each. The largest follows from them.
+fn _smallest(c: splat_cloud.Cloud, p: _Part, count: int) {
+	let values: [f32] = array(1024, 0.0)
+	for k in 0..512 {
+		values[k] = _ROOT*f32(k)/511.0
+		values[k+512] = -values[k]
+	}
+	let n = c.turns
+	let data = p.data
+	for i in 0..count {
+		let at = splat_cloud.turn_at(c, i)
+		let packed = int(long(encoding.get_le(data, p.at+i*4, 4))<<32>>32)
+		let which = (packed>>30&3)*4
+		let a = values[packed&1023]
+		let b = values[packed>>10&1023]
+		let d = values[packed>>20&1023]
+		n[at+_PLACES[which]] = a
+		n[at+_PLACES[which+1]] = b
+		n[at+_PLACES[which+2]] = d
+		n[at+_PLACES[which+3]] = sqrt(max(f32(0.0), 1.0-(a*a+b*b+d*d)))
+	}
+}

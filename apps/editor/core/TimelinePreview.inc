@@ -1,20 +1,9 @@
-// Workspace adapter for the same tick boundary used by the native replay API.
-uint32_t timelineIndex(const Json& value, uint32_t maximum) {
-    const double n = value.toDouble(-1);
-    if (!value.isNumber() || !(n >= 0 && n <= maximum) || std::floor(n) != n)
-        throw std::runtime_error("Invalid timeline index or tick");
-    return uint32_t(n);
-}
-
-Json timelinePreview(Workspace& ws, const Json& p) {
-    if (ws.project.dir.empty()) throw std::runtime_error("Open a project first");
+// Workspace adapter for the same tick boundary used by the native replay API. scenario_ops.fdg has checked all numbers.
+Json timelinePreview(const Workspace& ws, const Json& p) {
+    const auto tickOf = [](const Json& n) { return uint32_t(n.toDouble()); };
     const Json& plan = p["plan"];
-    const auto end = timelineIndex(plan["ticks"], 600);
-    const auto& specs = plan["branches"];
-    if (!end || !specs.isArray() || !specs.size() || specs.size() > 4 || plan.dump(-1).size() > 131072)
-        throw std::runtime_error("Expected 1–600 ticks, 1–4 branches and at most 128 KiB");
-    const auto selected = p.has("branch") ? timelineIndex(p["branch"], uint32_t(specs.size()-1)) : 0;
-    const auto cursor = p.has("tick") ? timelineIndex(p["tick"], end) : end;
+    const auto &specs = plan["branches"];
+    const auto end = tickOf(p["ticks"]), selected = tickOf(p["branch"]), cursor = tickOf(p["tick"]);
     const auto map = mapForSim(ws.map.toJson(), ws.project.dir);
     const auto rules = ws.project.simRules(map);
     Hasher hash;
@@ -34,21 +23,12 @@ Json timelinePreview(Workspace& ws, const Json& p) {
     Json out = Json::object(), rows = Json::array();
     for (const auto& spec : specs.items()) {
         const auto name = spec.getStr("name");
-        if (std::any_of(runs.begin(),runs.end(),[&](auto& b){ return b.name()==name; }))
-            throw std::runtime_error("Duplicate branch name");
-        const auto start = spec.has("fork") ? timelineIndex(spec["fork"], end) : 0;
-        if (runs.empty() && start) throw std::runtime_error("Original must start at zero");
+        const auto start = spec.has("fork") ? tickOf(spec["fork"]) : 0;
         runs.push_back(runs.empty() ? timeline::Branch(factory,options,name) : runs.front().fork(start,name));
         auto& run = runs.back();
-        for (auto key : {"commands","notes"})
-            if (spec.has(key) && (!spec[key].isArray() || spec[key].size()>256))
-                throw std::runtime_error("Expected up to 256 commands or notes");
         lib::app::Scenario scenario;
         for (const auto& c : spec["commands"].items()) {
-            const auto t = timelineIndex(c["tick"],end-1);
-            if (t<start) throw std::runtime_error("Command before branch fork");
-            if (c.has("player")) (void)timelineIndex(c["player"],255);
-            scenario.steps.push_back({t,c.getStr("command"),c.dump(-1)});
+            scenario.steps.push_back({tickOf(c["tick"]),c.getStr("command"),c.dump(-1)});
         }
         lib::app::ScenarioRunner runner;
         for (uint32_t t=start;t<end;++t) {
@@ -66,11 +46,7 @@ Json timelinePreview(Workspace& ws, const Json& p) {
                 throw std::runtime_error(runner.error);
             if (!run.step(std::move(inputs))) throw std::runtime_error("Simulation not ready");
         }
-        for (const auto& n : spec["notes"].items()) {
-            if (n.has("bookmark") && n["bookmark"].type()!=Json::Type::Bool)
-                throw std::runtime_error("Expected boolean bookmark");
-            run.note(timelineIndex(n["tick"],end),n.getStr("text"),n.getBool("bookmark"));
-        }
+        for (const auto& n : spec["notes"].items()) run.note(tickOf(n["tick"]), n.getStr("text"), n.getBool("bookmark"));
         Json row=Json::object(), sums=Json::array(), journal=Json::array(), frames=Json::array();
         for (auto [tick,sum] : run.recording().checksums) {
             hash.u64(sum);

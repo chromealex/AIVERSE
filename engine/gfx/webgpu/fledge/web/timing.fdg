@@ -1,0 +1,125 @@
+// Times of the passes on the GPU, where somebody asks for them: each pass writes a stamp when it begins and ends, the stamps of a frame
+// are read a few frames later. Browsers round them (Chrome to 100 us without its developer setting), so a short pass may take 0.
+use c
+use js
+use web/reads
+use web/state as s
+use webgpu as gpu
+
+const PASSES = 192 // of a frame
+const FLYING = 4 // frames whose stamps are on their way
+const KEPT = 64 // frames that wait to be taken
+
+// Names of passes; C++ has more, behind these.
+const SCREEN = 0
+const TARGET = 1
+const DEPTH = 2
+const BLIT = 3
+const FRAME = 4
+
+const HEAD = 5 // of a taken frame: frame, passes left out, command lists, passes, nanoseconds; then name, nanoseconds, start of each
+
+struct Times {
+	on: bool
+	queries: ptr
+	name: int // of the next pass
+	passes: [int] // names of those of this frame
+	dropped: int
+	flying: int
+	out: [ptr] // taken frames in C memory
+}
+
+fn none() -> Times { return Times { on: false, queries: c.null(), name: FRAME, passes: [], dropped: 0, flying: 0, out: [] } }
+
+fn enable(d: s.Device, t: Times, on: bool) -> bool {
+	t.on = on&&d.stamps&&!d.lost
+	if t.on&&c.is_null(t.queries) {
+		let how = gpu.query_set_descriptor("timestamp", PASSES*2)
+		t.queries = gpu.device_create_query_set(d.gpu, how)
+		js.release(how)
+	}
+	return t.on==on
+}
+
+// Adds the stamps to the description of a pass. False: it has none.
+fn mark(d: s.Device, t: Times, pass: ptr) -> bool {
+	if !t.on||c.is_null(d.encoder)||t.flying>=FLYING { return false }
+	if len(t.passes)>=PASSES {
+		t.dropped += 1
+		return false
+	}
+	let first = len(t.passes)*2
+	push(t.passes, t.name)
+	let how = s.made($"{{'beginningOfPassWriteIndex':{first},'endOfPassWriteIndex':{first+1}}}")
+	js.set(how, "querySet", t.queries)
+	s.give(pass, "timestampWrites", how)
+	return true
+}
+
+// Before the commands of the frame are closed.
+fn resolve(d: s.Device, t: Times, all: reads.Reads) {
+	let count = len(t.passes)*2
+	let dropped = t.dropped
+	t.dropped = 0
+	t.name = FRAME
+	if count==0 { return }
+	let bytes = long(count)*8
+	let result = s.make_buffer(d, bytes, s.QUERY_RESOLVE|s.BUFFER_COPY_SRC, c.null())
+	gpu.command_encoder_resolve_query_set(d.encoder, t.queries, 0, count, result, 0)
+	let r = reads.begin(d, all, bytes)
+	gpu.command_encoder_copy_buffer_to_buffer_source_offset_all(d.encoder, result, 0, r.buffer, 0, bytes)
+	js.release(result)
+	r.ticket = reads.STAMPS
+	r.w = dropped
+	r.frame = d.frame
+	while len(t.passes)>0 { push(r.names, pop(t.passes)) }
+	t.flying += 1
+}
+
+// `stamps`: where they are, or null if the read failed.
+fn arrived(t: Times, r: reads.Read, stamps: ptr) {
+	t.flying -= 1
+	let count = len(r.names)
+	reverse(r.names)
+	if !c.is_null(stamps)&&len(t.out)<KEPT { _keep(t, r, stamps, count) }
+	while len(r.names)>0 { pop(r.names) }
+}
+
+fn _keep(t: Times, r: reads.Read, stamps: ptr, count: int) {
+	var first: long = 0
+	var last: long = 0
+	for i in 0..count {
+		let a = c.u64_at(stamps, 2*i)
+		let b = c.u64_at(stamps, 2*i+1)
+		if a==0||b<a { continue }
+		if first==0||a<first { first = a }
+		last = max(last, b)
+	}
+	if first==0 { return }
+	let row = c.alloc(8*long(HEAD+3*count))
+	var n = 0
+	for i in 0..count {
+		let a = c.u64_at(stamps, 2*i)
+		let b = c.u64_at(stamps, 2*i+1)
+		if a==0||b<a { continue }
+		s.put(row, HEAD+3*n, r.names[i])
+		s.put(row, HEAD+3*n+1, b-a)
+		s.put(row, HEAD+3*n+2, a-first)
+		n += 1
+	}
+	s.put(row, 0, r.frame)
+	s.put(row, 1, r.w)
+	s.put(row, 2, count)
+	s.put(row, 3, n)
+	s.put(row, 4, last-first)
+	push(t.out, row)
+}
+
+// The oldest frame, into a row with room for PASSES of them.
+fn take(t: Times, to: ptr) -> bool {
+	if len(t.out)==0 { return false }
+	let row = remove(t.out, 0)
+	c.copy_mem(to, row, 8*long(HEAD+3*s.int_at(row, 3)))
+	c.free(row)
+	return true
+}

@@ -70,7 +70,7 @@ void modelTests() {
     check(!parseModelPacket(packet(ModelPacketMagic, R"({"format":"obj","bytes":37})", kObj)), "length mismatch");
     check(!parseModelPacket(packet(ModelPacketMagic, R"({"format":"obj","bytes":38,"path":"x"})", kObj)), "extra header key");
     check(!parseModelPacket(packet(ModelPacketMagic, R"({"format":"glb","bytes":38})", kObj)), "glb magic");
-    check(!parseModelPacket(packet(SoundPacketMagic, R"({"format":"obj","bytes":38})", kObj)), "wrong magic");
+    check(!parseModelPacket(packet("LPSND1\n", R"({"format":"obj","bytes":38})", kObj)), "wrong magic");
 
     // Fake view owner: override map + reload counter; validator is the real engine importer.
     std::map<std::string, std::shared_ptr<const std::string>> overrides;
@@ -146,11 +146,11 @@ void modelTests() {
 void soundTests() {
     check(parseSoundAddress("sound:shot.big") == std::string("shot.big") && !parseSoundAddress("sound:"), "sound address");
     const std::string a = makeWav(22050, 1, 0.1f), b = makeWav(44100, 2, 0.05f);
-    const auto two = packet(SoundPacketMagic, "{\"clips\":[" + std::to_string(a.size()) + "," + std::to_string(b.size()) + "]}", a + b);
+    const auto two = packet("LPSND1\n", "{\"clips\":[" + std::to_string(a.size()) + "," + std::to_string(b.size()) + "]}", a + b);
     check(parseSoundPacket(two) && parseSoundPacket(two)->size() == 2, "two clips");
-    check(!parseSoundPacket(packet(SoundPacketMagic, "{\"clips\":[" + std::to_string(a.size()) + "]}", a + b)), "trailing bytes");
-    check(!parseSoundPacket(packet(SoundPacketMagic, R"({"clips":[16]})", "not audio data!!")), "unknown container");
-    check(!parseSoundPacket(packet(SoundPacketMagic, R"({"clips":[]})", "")), "empty");
+    check(!parseSoundPacket(packet("LPSND1\n", "{\"clips\":[" + std::to_string(a.size()) + "]}", a + b)), "trailing bytes");
+    check(!parseSoundPacket(packet("LPSND1\n", R"({"clips":[16]})", "not audio data!!")), "unknown container");
+    check(!parseSoundPacket(packet("LPSND1\n", R"({"clips":[]})", "")), "empty");
 
     audio::AudioEngine engine;
     audio::AudioConfig c; c.openDevice = false; c.sampleRate = 48000;

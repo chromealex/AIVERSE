@@ -1,0 +1,275 @@
+// Random caves and those who look for ways in them, with the sums that the code in C++ gave before (engine/world/TerraWeaveCavernsGraphSolvers.h,
+// ...NavigationRegionCache.h, ...PathRouter.h, ...NativeNavMeshCache.h, ...MultiNav.h, CavePathQueryCache.h).
+use cave_field
+use cave_index
+use cave_plan
+use cave_walk
+use cave_ways
+use game/cave_floors
+use game/nav_mesh
+use game/num
+
+struct Trial {
+	h, draws: u64
+	made: long
+	found: int
+}
+
+fn _add(t: Trial, v: long) {
+	t.h = unchecked((t.h^u64(v))*1099511628211)
+	t.h = t.h^t.h>>29
+}
+
+fn _below(t: Trial, n: int) -> long {
+	var x = t.draws
+	x = unchecked(x^x<<13)
+	x = x^x>>7
+	x = unchecked(x^x<<17)
+	t.draws = x
+	return long((x>>11&0xffffffff)%u64(n))
+}
+
+fn _way(t: Trial, w: cave_ways.Way?) {
+	if let way = w {
+		t.found += 1
+		_add(t, 1)
+		_add(t, way.cost)
+		_add(t, len(way.points))
+		for p in way.points { for v in [p.x, p.y, p.z] { _add(t, v) } }
+	} else {
+		_add(t, 0)
+	}
+}
+
+fn _put(out: [long], at: int, v: num.Num) {
+	out[at] = feature("float") ? unchecked(long(num.bits(v))) : num.steps(v)
+}
+fn _up(p: cave_field.CavePoint, turn: long, out: [long]) -> bool {
+	let k = (p.x/80+turn)%24
+	let down = 65536+k*k*64
+	_put(out, 0, num.ratio(4096*k, down))
+	_put(out, 1, num.ratio(65536-k*k*64, down))
+	_put(out, 2, num.zero())
+	return true
+}
+
+fn _knows(mask: int, turn: long, some: bool) -> cave_ways.Knows {
+	let k = cave_ways.nothing()
+	if some { k.is_there = (a, b) => a.x>-2800&&b.x<2700&&b.y<2000 }
+	if mask&1!=0 { k.is_wet = p => p.y<-1500 }
+	if mask&2!=0 { k.can_climb = (p, q) => ((p.x>>8)+q.y)%5!=0 }
+	if mask&4!=0 { k.cost = (p, way) => ((p.x^p.z)>>7&15)*(1+way) }
+	if mask&8!=0 { k.link = (a, b, body) => (a.x+b.z)%5!=0 }
+	if mask&16!=0 { k.area = p => p.x>>9&7 }
+	if mask&32!=0 { k.holds = p => (p.z>>8)%13!=0 }
+	if mask&64!=0 { k.up = (p, out) => _up(p, turn, out) }
+	return k
+}
+
+fn _moment(t: Trial, c: cave_ways.Cave, balls: [cave_field.CaveBall], revision, weather: u64) -> cave_ways.Cave {
+	t.made += 1
+	return cave_ways.Cave {
+		form: c.form, shafts: c.shafts, balls: balls, index: cave_index.build(c.shafts, balls, c.form.cell), knows: c.knows, is_float: feature("float"),
+		revision: revision, weather: weather, scope: c.scope, made: t.made
+	}
+}
+
+fn _cave(t: Trial, seed: int) -> cave_ways.Cave {
+	let cell = 1200+int(_below(t, 600))
+	let tunnel = 300+int(_below(t, 150))
+	let chamber = 400+int(_below(t, 150))
+	let form = cave_field.CaveForm { seed: u64(seed*77), bottom: -8000, top: -100, cell: cell, tunnel: tunnel, chamber: chamber, tunnels: 1000, chambers: 600 }
+	let balls: [cave_field.CaveBall] = []
+	for i in 0..30 {
+		let x = _below(t, 6000)-3000
+		let y = _below(t, 4000)-4000
+		let z = _below(t, 6000)-3000
+		push(balls, cave_field.CaveBall { id: u64(i+1), x: x, y: y, z: z, radius: 100+int(_below(t, 500)), fill: i%3==0 })
+	}
+	let shafts: [cave_field.CaveShaft] = []
+	for i in 0..4 {
+		let x = _below(t, 6000)-3000
+		let z = _below(t, 6000)-3000
+		let floor = -1000-_below(t, 3000)
+		push(shafts, cave_field.CaveShaft { id: u64(i+1), x: x, z: z, top: 100, floor: floor, radius: 150+int(_below(t, 200)) })
+	}
+	cave_plan.settle(shafts, balls)
+	var mask = seed*37%128
+	if seed%4==0 { mask |= 64 } else { mask &= 63 }
+	if seed%3==0 { mask = 0 }
+	let turn = _below(t, 20)
+	let first = cave_ways.Cave {
+		form: form, shafts: shafts, balls: balls, index: [], knows: _knows(mask, turn, seed%4==2), is_float: false, revision: 0, weather: 0,
+		scope: u64(seed%5), made: 0
+	}
+	return _moment(t, first, balls, 5, 2)
+}
+
+// Somebody, where they look for ways and what they keep.
+struct Seeker {
+	body: cave_walk.CaveWalker
+	cells: cave_ways.Cells
+	floors: cave_floors.Floors
+	finders: cave_ways.Finders
+	memory: cave_ways.Memory
+}
+
+fn _seeker(t: Trial, seed, b: int) -> Seeker {
+	let radius = int(_below(t, 40))
+	let high = 60+int(_below(t, 120))
+	let step = 100+int(_below(t, 60))
+	let probe = 100+int(_below(t, 100))
+	let apart = 20+int(_below(t, 40))
+	let areas: u32 = b==1 ? u32(0xffffffff) : u32(0xff^(1<<int(_below(t, 8))))
+	let body = cave_walk.CaveWalker { way: b==0 ? 0 : seed%2==1 ? b : 3, radius: radius, high: high, step: step, probe: probe, apart: apart, areas: areas }
+	let cells = cave_ways.usual()
+	cells.size = 90+int(_below(t, 60))
+	cells.most = 6000
+	cells.block = 4+int(_below(t, 5))
+	cells.many = 1500
+	cells.margin = int(_below(t, 3))
+	let f = cave_floors.usual()
+	f.wide = 14
+	f.deep = 14
+	f.x = -900
+	f.z = -800
+	f.cell = 80+int(_below(t, 60))
+	f.low = -4000
+	f.step = 20+int(_below(t, 60))
+	f.climb = 100
+	f.most = b==1 ? 8 : 24
+	f.tile = 8+int(_below(t, 9))
+	let finders = cave_ways.usual_finders(cells)
+	assert cave_ways.teach(finders, "navmesh", cave_floors.finder(cave_floors.meshes(f, 2)))
+	assert !cave_ways.teach(finders, "navmesh", cave_floors.finder(cave_floors.meshes(f, 2)))
+	return Seeker { body: body, cells: cells, floors: f, finders: finders, memory: cave_ways.memory(12, 1500) }
+}
+
+// The first place of some where the body may be, or the last one.
+fn _open(t: Trial, c: cave_ways.Cave, s: Seeker, tries: int, x, y, z: long, wide, high: int) -> cave_field.CavePoint {
+	var p = cave_walk.place(0, 0, 0)
+	for i in 0..tries {
+		let u = x+_below(t, wide)
+		let v = y+_below(t, high)
+		p = cave_walk.place(u, v, z+_below(t, wide))
+		if cave_walk.look(cave_ways.walk(c, s.body, p), p)&cave_walk.OPEN!=0 { break }
+	}
+	return p
+}
+fn _near(t: Trial, c: cave_ways.Cave, s: Seeker, p: cave_field.CavePoint) -> cave_field.CavePoint {
+	return _open(t, c, s, 40, p.x-600, p.y-250, p.z-600, 1200, 500)
+}
+fn _query(c: cave_ways.Cave, s: Seeker, start, goal: cave_field.CavePoint, most: int) -> cave_ways.Query {
+	return cave_ways.Query { start: start, goal: goal, body: s.body, revision: c.revision, most: most }
+}
+
+fn _names() -> [str] = ["astar", "hpa", "flow", "hybrid", "navmesh", "none"]
+
+// Gives where the first one starts.
+fn _ask(t: Trial, c: cave_ways.Cave, s: Seeker) -> cave_field.CavePoint {
+	let asked: [cave_ways.Query] = []
+	for k in 0..5 {
+		let start = _open(t, c, s, 80, -2000, -3000, -2000, 4000, 3000)
+		let q = _query(c, s, start, _near(t, c, s, start), k%4==3 ? 200 : 9000)
+		push(asked, q)
+		for name in _names() { _way(t, cave_ways.find(s.finders, name, c, q)) }
+	}
+	for k in 0..16 {
+		let start = _open(t, c, s, 60, -900, -3000, -800, 1100, 3000)
+		let goal = _open(t, c, s, 60, -900, -3000, -800, 1100, 3000)
+		let q = _query(c, s, start, cave_walk.place(goal.x, k%2==1 ? start.y : goal.y, goal.z), k%8==7 ? 3 : 9000)
+		_way(t, cave_ways.find(s.finders, "navmesh", c, q))
+	}
+	for k in 0..20 {
+		let q = asked[int(_below(t, 5))]
+		let name = _names()[int(_below(t, 3))]
+		_way(t, cave_ways.remembered(s.memory, name, q, c.weather, () => cave_ways.find(s.finders, name, c, q)))
+	}
+	let m = s.memory
+	for v in [m.hits, m.misses, m.dropped, long(len(m.known)), long(m.points)] { _add(t, v) }
+	return asked[0].start
+}
+
+fn _look(t: Trial, c: cave_ways.Cave, s: Seeker, r: cave_ways.Region, middle: cave_field.CavePoint) {
+	for k in 0..10 {
+		let start = k%2==1 ? _near(t, c, s, middle) : middle
+		_way(t, cave_ways.in_region(r, _query(c, s, start, _near(t, c, s, middle), k%5==4 ? 150 : 9000), k%4, 1000))
+	}
+	for v in [r.kept.changed, r.kept.regrouped, r.kept.made, r.kept.found] { _add(t, v) }
+}
+
+fn _play(t: Trial, first: cave_ways.Cave, s: Seeker) -> cave_ways.Cave {
+	var c = first
+	let m = _ask(t, c, s)
+	let size = s.cells.size
+	let cells = cave_walk.CaveCells { x: m.x-6*size, y: m.y-4*size, z: m.z-6*size, wide: 12, high: 8, deep: 12, size: size }
+	let kept = cave_ways.region(c, cells, s.body, s.cells.block, 3)
+	assert kept!=none
+	if let r = kept {
+		let news = cave_ways.news()
+		let heard = [0]
+		cave_ways.listen(news, (cave, change) => _hear(r, heard, cave, change))
+		_look(t, c, s, r, m)
+		for k in 0..3 {
+			var change = cave_ways.Change { box: cave_plan.CaveBox { low: cave_walk.place(0, 0, 0), high: cave_walk.place(1, 1, 1) }, all: false }
+			if k==1 {
+				c = _moment(t, c, c.balls, c.revision, c.weather+1)
+			} else {
+				let x = m.x+_below(t, 600)-300
+				let y = m.y+_below(t, 400)-200
+				let z = m.z+_below(t, 600)-300
+				let radius = 80+int(_below(t, 200))
+				let balls = copy(c.balls)
+				push(balls, cave_field.CaveBall { id: 100+c.revision, x: x, y: y, z: z, radius: radius, fill: k>0 })
+				let far = radius+500
+				change.box = cave_plan.CaveBox { low: cave_walk.place(x-far, y-far, z-far), high: cave_walk.place(x+far, y+far, z+far) }
+				c = _moment(t, c, balls, c.revision+1, c.weather)
+			}
+			// The first time it is not heard.
+			assert !cave_ways.tell(news, c, change)&&cave_ways.is_waiting(news)
+			assert cave_ways.tell_again(news)&&!cave_ways.is_waiting(news)
+			_look(t, c, s, r, m)
+		}
+	}
+	cave_ways.forget(s.memory)
+	_ask(t, c, s)
+	_below_land(t, c, s)
+	return c
+}
+fn _hear(r: cave_ways.Region, heard: [int], c: cave_ways.Cave, change: cave_ways.Change) -> bool {
+	heard[0] += 1
+	if heard[0]%2==1 { return false }
+	cave_ways.renew(r, c, change)
+	return true
+}
+
+fn _below_land(t: Trial, c: cave_ways.Cave, s: Seeker) {
+	if let from = cave_floors.open_source(c, s.floors, 180, 700, (x, z) => (x>>3)-(z>>4)-200) {
+		if let m = cave_floors.mesh(from, s.floors) {
+			_add(t, 1)
+			_add(t, unchecked(long(nav_mesh.digest(m))))
+			return
+		}
+	}
+	_add(t, 0)
+}
+
+fn _trial(seed: int) -> u64 {
+	let t = Trial { h: 1469598103934665603, draws: unchecked(u64(seed)*0x9e3779b97f4a7c15+1), made: 0, found: 0 }
+	var c = _cave(t, seed)
+	for b in 0..3 { c = _play(t, c, _seeker(t, seed, b)) }
+	assert t.found>10
+	return t.h
+}
+
+fn _all(seed: int, fixed, float: u64) -> bool = _trial(seed)==(feature("float") ? float : fixed)
+
+test "ways through caves as before" {
+	assert _all(1, 18104175770985572197, 13979946198126007857)
+	assert _all(3, 7696549396883134369, 9004565174115438150)
+}
+
+test "ways where up is not up and only a part is loaded as before" {
+	assert _all(4, 13730236934757884068, 13921712920048948084)
+	assert _all(2, 4499166252973289388, 439754809891286404)
+}

@@ -8,6 +8,10 @@
 // results do not depend on iteration order. Outputs: blood loss, pain, speed/work penalty, death and events.
 // Survival.h's body model stays the owner of temperature and food; feed `bloodMilli`/`painMilli` into it. Record kind 208.
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/fledge/Harm.h"
+#include "engine/fledge/Perks.h"
+#include <bit>
+#include <cstddef>
 namespace nemi::lib::mechanics {
 enum TreatmentBits:uint32_t {TreatBandage=1,TreatSplint=2,TreatDisinfect=4,TreatSurgery=8};
 struct WoundTypeDef {int64_t id=0;int64_t bleedPerTickMilli=0,painPerSeverity=1;uint32_t healTicksPerSeverity=60;uint32_t stopsBleeding=TreatBandage,needsToHeal=0;
@@ -28,55 +32,65 @@ struct HealthEvent {HealthEventKind kind{};int64_t body=0,id=0;};
 struct BodyStatus {int64_t body=0,bloodMilli=0,painMilli=0,penaltyMilli=0;bool bleeding=false,dead=false;};
 struct HealthReport {std::vector<BodyStatus> bodies;std::vector<HealthEvent> events;};
 
-inline bool valid(const HealthData& d){for(auto& [id,w]:d.wounds)if(id!=w.id||id<=0||w.bleedPerTickMilli<0||w.infectionPerTickMicro<0||w.infectionPerTickMicro>1000000||(w.disease&&!d.diseases.contains(w.disease)))return false;
-    for(auto& [id,x]:d.diseases)if(id!=x.id||id<=0||x.sickTicks==0||x.contagionPerContactMicro<0||x.contagionPerContactMicro>1000000||x.penaltyMilli<0||x.penaltyMilli>1000)return false;return true;}
-inline bool roll(const HealthData& d,uint32_t tick,int64_t body,int64_t what,int64_t chanceMicro){
-    if(chanceMicro<=0)return false;Hasher h;h.u64(d.seed);h.u32(tick);h.i64(body);h.i64(what);return int64_t(h.value()%1000000)<chanceMicro;}
-inline void contract(const HealthData& d,BodyHealth& b,int64_t body,int64_t disease,uint32_t tick,std::vector<HealthEvent>& ev){
-    if(b.dead||b.diseases.contains(disease))return;auto im=b.immuneUntil.find(disease);if(im!=b.immuneUntil.end()&&tick<im->second)return;
-    b.diseases[disease]={DiseasePhase::Incubating,tick};ev.push_back({HealthEventKind::Contracted,body,disease});(void)d;}
+// Fledge reads these in place.
+static_assert(sizeof(NewWound)==32&&offsetof(NewWound,severity)==24&&sizeof(Contact)==16);
+namespace healthDetail {
+// Kinds of wounds and illnesses as wounds.fdg takes them.
+struct Rules {
+    std::vector<int64_t> &kinds,&illnesses;uint64_t seed;bool named=true;
+    Rules(fledge::PerkRoom& room,const HealthData& d):kinds(room.row()),illnesses(room.row()),seed(d.seed){
+        for(const auto& [id,w]:d.wounds){named&=id==w.id;fledge::put(kinds,id,w.bleedPerTickMilli,w.painPerSeverity,w.healTicksPerSeverity,w.stopsBleeding,w.needsToHeal,w.infectionPerTickMicro,w.preventsInfection,w.disease);}
+        for(const auto& [id,x]:d.diseases){named&=id==x.id;fledge::put(illnesses,id,x.incubationTicks,x.sickTicks,x.immunityTicks,x.contagionPerContactMicro,x.damagePerTickMilli,x.penaltyMilli,x.painMilli,x.curedBy);}
+    }
+    operator fledge::WoundRules()const{return {kinds,illnesses,seed};}
+};
+inline void write(std::vector<int64_t>& to,const std::map<int64_t,BodyHealth>& bodies){
+    for(const auto& [id,b]:bodies){
+        fledge::put(to,id,b.bloodMilli,b.nextWound,b.dead,b.wounds.size(),b.diseases.size(),b.immuneUntil.size());
+        for(const auto& [k,w]:b.wounds)fledge::put(to,k,w.type,w.part,w.severity,w.treated,w.since,w.bleeding,w.infected);
+        for(const auto& [k,c]:b.diseases)fledge::put(to,k,c.phase,c.since);
+        for(const auto& [k,until]:b.immuneUntil)fledge::put(to,k,until);
+    }
+}
+// Puts `n` items from a row that rises by id into a map: those that are there are changed, others come or go.
+template<class V,class Make> const int64_t* read(std::map<int64_t,V>& to,const int64_t* at,int64_t n,int step,Make make){
+    auto it=to.begin();
+    for(;n>0;--n,at+=step){
+        while(it!=to.end()&&it->first<at[0])it=to.erase(it);
+        if(it==to.end()||it->first!=at[0])it=to.emplace_hint(it,at[0],V{});
+        make(it->second,at);++it;
+    }
+    to.erase(it,to.end());return at;
+}
+}
+inline bool valid(const HealthData& d){fledge::PerkRoom room;const healthDetail::Rules rules(room,d);return rules.named&&fledge::soundWounds(rules);}
+inline bool roll(const HealthData& d,uint32_t tick,int64_t body,int64_t what,int64_t chanceMicro){return fledge::healthChance(d.seed,tick,body,what,chanceMicro);}
 
 inline std::optional<HealthReport> stepHealth(const HealthData& d,HealthState& state,uint32_t tick,std::span<const NewWound> wounds,std::span<const Treatment> treatments,
     std::span<const Contact> contacts){
-    if(!valid(d)||!policyTickOk(state.initialized,state.lastTick,tick)||wounds.size()>kPolicyMaxCommands||treatments.size()>kPolicyMaxCommands||contacts.size()>kPolicyMaxObjects*4)return std::nullopt;
-    for(auto& w:wounds)if(w.body<=0||!d.wounds.contains(w.type)||w.severity<1||w.severity>1000)return std::nullopt;
-    for(auto& t:treatments)if(!state.bodies.contains(t.body)||(t.cure&&!d.diseases.contains(t.cure)))return std::nullopt;
-    for(auto& c:contacts)if(c.a<=0||c.b<=0||c.a==c.b)return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;HealthReport r;auto& ev=r.events;
-    for(auto& w:wounds){auto& b=s.bodies[w.body];if(b.dead)continue;auto id=b.nextWound++;b.wounds[id]={w.type,w.part,w.severity,0,tick,d.wounds.at(w.type).bleedPerTickMilli>0,false};ev.push_back({HealthEventKind::Wounded,w.body,id});}
-    for(auto& t:treatments){auto& b=s.bodies.at(t.body);
-        for(auto& [id,w]:b.wounds)if(!t.wound||t.wound==id){w.treated|=t.bits;if(w.treated&d.wounds.at(w.type).stopsBleeding)w.bleeding=false;}
-        if(t.cure){auto& dd=d.diseases.at(t.cure);if(b.diseases.contains(t.cure)&&dd.curedBy&&(t.bits&dd.curedBy)==dd.curedBy){b.diseases.erase(t.cure);b.immuneUntil[t.cure]=tick+dd.immunityTicks;ev.push_back({HealthEventKind::Cured,t.body,t.cure});}}}
-    // Contagion: decide from the bodies' state at the start of the tick (order independent).
-    std::vector<std::pair<int64_t,int64_t>> infect;
-    auto sickWith=[&](int64_t body){std::vector<int64_t> v;auto it=s.bodies.find(body);if(it==s.bodies.end()||it->second.dead)return v;for(auto& [id,c]:it->second.diseases)if(c.phase==DiseasePhase::Sick)v.push_back(id);return v;};
-    for(auto& c:contacts){for(int k=0;k<2;++k){int64_t from=k?c.b:c.a,to=k?c.a:c.b;
-        for(auto dis:sickWith(from))if(roll(d,tick,to,dis*1000003+from,d.diseases.at(dis).contagionPerContactMicro))infect.push_back({to,dis});}}
-    std::sort(infect.begin(),infect.end());infect.erase(std::unique(infect.begin(),infect.end()),infect.end());
-    for(auto [body,dis]:infect)contract(d,s.bodies[body],body,dis,tick,ev);
-    for(auto& [id,b]:s.bodies){
-        BodyStatus st{id};if(b.dead){st.dead=true;r.bodies.push_back(st);continue;}
-        std::vector<int64_t> healed;
-        for(auto& [wid,w]:b.wounds){const auto& def=d.wounds.at(w.type);
-            if(w.bleeding){b.bloodMilli-=def.bleedPerTickMilli*w.severity/100;st.bleeding=true;}
-            st.painMilli+=def.painPerSeverity*w.severity;
-            if(!w.infected&&!(w.treated&def.preventsInfection)&&roll(d,tick,id,wid,def.infectionPerTickMicro)){w.infected=true;ev.push_back({HealthEventKind::Infected,id,wid});
-                if(def.disease)contract(d,b,id,def.disease,tick,ev);}
-            bool canHeal=!w.bleeding&&(w.treated&def.needsToHeal)==def.needsToHeal&&!w.infected;
-            if(canHeal&&def.healTicksPerSeverity&&(tick-w.since)%def.healTicksPerSeverity==0&&tick!=w.since){if(--w.severity<=0)healed.push_back(wid);}
-        }
-        for(auto wid:healed){b.wounds.erase(wid);ev.push_back({HealthEventKind::Healed,id,wid});}
-        std::vector<int64_t> recovered;
-        for(auto& [dis,c]:b.diseases){const auto& def=d.diseases.at(dis);
-            if(c.phase==DiseasePhase::Incubating&&tick-c.since>=def.incubationTicks){c.phase=DiseasePhase::Sick;c.since=tick;ev.push_back({HealthEventKind::FellSick,id,dis});}
-            if(c.phase==DiseasePhase::Sick){b.bloodMilli-=def.damagePerTickMilli;st.penaltyMilli+=def.penaltyMilli;st.painMilli+=def.painMilli;if(tick-c.since>=def.sickTicks)recovered.push_back(dis);}}
-        for(auto dis:recovered){b.diseases.erase(dis);b.immuneUntil[dis]=tick+d.diseases.at(dis).immunityTicks;ev.push_back({HealthEventKind::Recovered,id,dis});}
-        std::erase_if(b.immuneUntil,[&](auto& e){return e.second<=tick;});
-        st.painMilli=std::min<int64_t>(st.painMilli,1000);st.penaltyMilli=std::min<int64_t>(1000,st.penaltyMilli+st.painMilli/2);
-        if(b.bloodMilli<=0){b.bloodMilli=0;b.dead=true;st.dead=true;ev.push_back({HealthEventKind::Died,id,0});}
-        st.bloodMilli=b.bloodMilli;r.bodies.push_back(st);
+    std::optional<HealthReport> out;
+    if(!policyTickOk(state.initialized,state.lastTick,tick))return out;
+    fledge::PerkRoom room;const healthDetail::Rules rules(room,d);if(!rules.named)return out;
+    auto &bodies=room.row(),&helps=room.row(),&told=room.row();healthDetail::write(bodies,state.bodies);
+    for(const auto& t:treatments)fledge::put(helps,t.body,t.wound,t.bits,t.cure);
+    fledge::stepWounds(rules,bodies,tick,fledge::memoryOf(wounds),helps,fledge::memoryOf(contacts),told);
+    if(told.empty())return out;
+    auto& r=out.emplace();const int64_t* at=told.data()+2;
+    r.bodies.reserve(std::size_t(told[0]));r.events.reserve(std::size_t(told[1]));
+    for(auto n=told[0];n>0;--n,at+=6)r.bodies.push_back({at[0],at[1],at[2],at[3],at[4]!=0,at[5]!=0});
+    for(auto n=told[1];n>0;--n,at+=3)r.events.push_back({HealthEventKind(at[0]),at[1],at[2]});
+    // the bodies that are there stay, new ones come between them
+    auto it=state.bodies.begin();
+    for(auto n=told[0];n>0;--n,++it){
+        const int64_t* b=at;
+        while(it!=state.bodies.end()&&it->first<b[0])++it;
+        if(it==state.bodies.end()||it->first!=b[0])it=state.bodies.emplace_hint(it,b[0],BodyHealth{});
+        auto& to=it->second;to.bloodMilli=b[1];to.nextWound=b[2];to.dead=b[3]!=0;
+        at=healthDetail::read(to.wounds,b+7,b[4],8,[](Wound& w,const int64_t* v){w={v[1],v[2],v[3],uint32_t(v[4]),uint32_t(v[5]),v[6]!=0,v[7]!=0};});
+        at=healthDetail::read(to.diseases,at,b[5],3,[](DiseaseCase& c,const int64_t* v){c={DiseasePhase(v[1]),uint32_t(v[2])};});
+        at=healthDetail::read(to.immuneUntil,at,b[6],2,[](uint32_t& until,const int64_t* v){until=uint32_t(v[1]);});
     }
-    state=std::move(s);return r;
+    state.initialized=true;state.lastTick=tick;return out;
 }
 inline void io(Archive& a,Wound& w){a(w.type,w.part,w.severity,w.treated,w.since,w.bleeding,w.infected);}
 inline void io(Archive& a,DiseaseCase& c){a(c.phase,c.since);}

@@ -1,0 +1,638 @@
+// The rays that a pixel of a relief had in two frames, for flat pieces and patches of triangles (relief_pieces.fdg): the place on the triangle under
+// a pixel, and whether both rays end at one point of the relief. What the shader of the history gets for that.
+// GPU-TWIN: macro_history.fdg does check() and check_face() for the pixels that relief_budget.asks() names. SIMD: exempt, a pixel at a time
+use relief_budget
+use relief_graph
+use relief_history as history
+use relief_pieces as pieces
+
+const _LEAST_COSINE: f32 = 0.8 // between the ray and the normal: below it the relief is not drawn by rays alone
+const _GRAPHS = 3 // the mode of a surface that rays draw
+
+// How a frame was seen, in the place of the model.
+value struct PixelView {
+	projection, back: mat4
+	ray: vec3 // the eye, or the direction to it if all rays are parallel
+	width, height: int
+	parallel, zero_to_one, good: bool
+}
+
+fn _no_view() -> PixelView {
+	return PixelView { projection: mat4(1.0), back: mat4(1.0), ray: vec3(0.0), width: 0, height: 0, parallel: false, zero_to_one: true, good: false }
+}
+
+fn _drawn(r: history.ReliefReceiver) -> bool {
+	return r.graph_only&&!r.remembers&&!r.brief&&r.mode==_GRAPHS&&r.entity!=0&&r.space!=0&&r.owner!=0&&history.proven(r)&&r.program!=0&&r.program_own
+}
+
+fn _named(r: history.ReliefReceiver, mesh, primitive, first, count: int) -> bool {
+	return u32(mesh)==r.mesh&&u32(primitive)==r.primitive&&u32(first)==r.key_first&&u32(count)==r.key_count&&u32(r.count)==r.key_count
+}
+
+// Whether a receiver is this piece, seen with rays. `finest` belongs to the steps of its relief.
+fn is_piece(r: history.ReliefReceiver, p: pieces.ReliefPiece, finest: f32) -> bool {
+	return _drawn(r)&&r.chart!=0&&_named(r, p.mesh, p.primitive, p.first, p.count)&&r.feature==finest&&history.rigid(r.world)
+}
+
+value struct ReliefScale {
+	finest, tile_u, tile_v: f32 // of the steps
+}
+
+fn is_patch(r: history.ReliefReceiver, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], relief: ReliefScale) -> bool {
+	if r.cluster!=r.paired||r.paired&&!r.patch_named||!_drawn(r)||r.chart!=0||r.patch==0||!_named(r, p.mesh, p.primitive, p.first, p.count)||r.feature!=relief.finest||
+		!history.rigid(r.world)||!pieces.complete(p, faces, pieces.MOST_PATCH_FACES) { return false }
+	for i in 0..p.faces { if !pieces.same_tile(faces[p.from+i].piece.tile, relief.tile_u, relief.tile_v) { return false } }
+	return true
+}
+
+// Whether two receivers that are pieces, or patches, are one in two frames.
+fn _same_frames(a, b: history.ReliefReceiver) -> bool {
+	return history.same_key(a, b)&&a.revision==b.revision&&history.same_relief(a, b)&&a.program==b.program&&a.width==b.width&&a.height==b.height&&
+		a.zero_to_one==b.zero_to_one&&a.parallel==b.parallel&&a.jittered==b.jittered
+}
+
+fn same_piece(before, now: history.ReliefReceiver, p: pieces.ReliefPiece, finest: f32) -> bool {
+	return before.chart==now.chart&&_same_frames(before, now)&&is_piece(before, p, finest)&&is_piece(now, p, finest)
+}
+
+fn same_patch(before, now: history.ReliefReceiver, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], relief: ReliefScale) -> bool {
+	return before.patch==now.patch&&_same_frames(before, now)&&is_patch(before, p, faces, relief)&&is_patch(now, p, faces, relief)
+}
+
+fn view_of(r: history.ReliefReceiver) -> PixelView {
+	let from_world = history.back(r.world)
+	let projection = r.projection*r.world
+	let back = history.back(projection)
+	if !from_world.good||!back.good { return _no_view() }
+	let moved: f32 = r.parallel ? 0.0 : 1.0
+	let placed = from_world.m*vec4(r.ray, moved)
+	var ray = placed.xyz
+	if !history.finite3(ray) { return _no_view() }
+	if r.parallel {
+		let l = length(ray)
+		if !(l>0.9999&&l<1.0001) { return _no_view() }
+		ray = ray*(f32(1.0)/l)
+	}
+	return PixelView { projection, back: back.m, ray, width: r.width, height: r.height, parallel: r.parallel, zero_to_one: r.zero_to_one, good: true }
+}
+
+fn middle(x, y, width, height: int) -> vec2 = vec2((f32(x)+0.5)*(f32(1.0)/f32(width)), (f32(y)+0.5)*(f32(1.0)/f32(height)))
+
+value struct _Seen {
+	uv: vec2
+	depth: f32
+	good: bool
+}
+
+fn _project(v: PixelView, p: vec3) -> _Seen {
+	let none = _Seen { uv: vec2(0.0), depth: 1.0, good: false }
+	let clip = v.projection*vec4(p, 1.0)
+	if !(clip.w>0.000001)||!history.finite4(clip) { return none }
+	let uv = vec2(clip.x/clip.w*0.5+0.5, clip.y/clip.w*0.5+0.5)
+	let depth: f32 = v.zero_to_one ? clip.z/clip.w : clip.z/clip.w*0.5+0.5
+	return _Seen { uv, depth, good: history.finite2(uv)&&depth>=0.0&&depth<1.0 }
+}
+
+// The ray of a pixel: a place on it and the direction to the eye.
+value struct _Ray {
+	place, toward: vec3
+	unsure: f32
+	good: bool
+}
+
+fn _ray(v: PixelView, uv: vec2) -> _Ray {
+	let none = _Ray { place: vec3(0.0), toward: vec3(0.0), unsure: 0.0, good: false }
+	let p = history.unproject_surely(v.back, uv, 0.5, v.zero_to_one)
+	if !p.good { return none }
+	var toward = v.ray
+	if !v.parallel {
+		let d = v.ray-p.at
+		let far = length(d)
+		if !(far>0.000001&&history.finite(far)) { return none }
+		toward = d*(f32(1.0)/far)
+	}
+	return _Ray { place: p.at, toward, unsure: p.unsure, good: true }
+}
+
+// Metres by which rounding may move the place where a ray meets the plane.
+fn _reserve(v: PixelView, r: _Ray, base, origin: vec3) -> f32 {
+	return 4.0*r.unsure+0.000002*(length(r.place)+length(base)+length(origin)+(v.parallel ? f32(0.0) : length(v.ray)))
+}
+
+fn _limit(finest: f32) -> f32 = min(history.NEAR_ENOUGH, finest*0.015625)
+
+fn _lands(v: PixelView, base: vec3, uv: vec2) -> bool {
+	let s = _project(v, base)
+	return s.good&&abs(s.uv.x-uv.x)*f32(v.width)<=0.002&&abs(s.uv.y-uv.y)*f32(v.height)<=0.002
+}
+
+fn _place_in(p: pieces.ReliefPiece, at: vec3) -> vec2 {
+	let d = at-p.origin
+	return vec2(p.uv.x+dot(d, p.u)/p.tile.x, p.uv.y+dot(d, p.v)/p.tile.y)
+}
+
+value struct _Base {
+	at, toward: vec3
+	uv: vec2
+	most, reserve: f32
+	good: bool
+}
+
+fn _no_base() -> _Base = _Base { at: vec3(0.0), toward: vec3(0.0), uv: vec2(0.0), most: 0.0, reserve: 0.0, good: false }
+
+fn _base(v: PixelView, p: pieces.ReliefPiece, finest: f32, x, y: int) -> _Base {
+	if !v.good||x<0||y<0||x>=v.width||y>=v.height { return _no_base() }
+	let uv = middle(x, y, v.width, v.height)
+	let r = _ray(v, uv)
+	if !r.good { return _no_base() }
+	let cosine = dot(r.toward, p.n)
+	if !(cosine>=_LEAST_COSINE) { return _no_base() }
+	let at = r.place-r.toward*(dot(r.place-p.origin, p.n)/cosine)
+	if !history.finite3(at) { return _no_base() }
+	let place = _place_in(p, at)
+	if !history.finite2(place) { return _no_base() }
+	let most: f32 = v.parallel ? f32(1000000.0) : length(v.ray-at)
+	let reserve = _reserve(v, r, at, p.origin)
+	if !(most>0.0&&history.finite(most)&&reserve>=0.0&&reserve<_limit(finest)*0.25)||!_lands(v, at, uv) { return _no_base() }
+	return _Base { at, toward: r.toward, uv: place, most, reserve, good: true }
+}
+
+fn _metres(p: pieces.ReliefPiece, uv: vec2) -> vec2 = vec2((uv.x-p.uv.x)*p.tile.x, (uv.y-p.uv.y)*p.tile.y)
+
+fn _inside_edge(a, b, p: vec2, sign, margin: f32) -> bool {
+	let dx = b.x-a.x
+	let dy = b.y-a.y
+	let l = sqrt(dx*dx+dy*dy)
+	return l>0.0&&sign*pieces.side(a, b, p)>margin*l
+}
+
+// Whether a place of the picture is in a triangle of the piece, `margin` metres from its edges.
+fn inside(p: pieces.ReliefPiece, triangle: int, uv: vec2, margin: f32) -> bool {
+	if triangle>=p.count/3 { return false }
+	let at = _metres(p, uv)
+	let a = _metres(p, pieces.corner(p, 3*triangle))
+	let b = _metres(p, pieces.corner(p, 3*triangle+1))
+	let c = _metres(p, pieces.corner(p, 3*triangle+2))
+	let area = pieces.side(a, b, c)
+	if !history.finite(area)||area==0.0 { return false }
+	let sign: f32 = area>0.0 ? 1.0 : -1.0
+	return _inside_edge(a, b, at, sign, margin)&&_inside_edge(b, c, at, sign, margin)&&_inside_edge(c, a, at, sign, margin)
+}
+
+// A ray of a pixel in the picture of a relief.
+value struct PixelRay {
+	ray: relief_graph.GraphRay
+	base, toward: vec3
+	reserve: f32
+	face: int
+	good: bool
+}
+
+fn _no_ray() -> PixelRay {
+	let ray = relief_graph.GraphRay { u: 0.0, v: 0.0, foot: 0.0, most: 0.0, x: 0.0, y: 0.0, z: 1.0, w: 0.0 }
+	return PixelRay { ray, base: vec3(0.0), toward: vec3(0.0), reserve: 0.0, face: 0, good: false }
+}
+
+fn _apart(a, b: _Base) -> f32 = length(a.at-b.at)+a.reserve+b.reserve
+
+fn room() -> [_Base] = array(9, _no_base())
+
+// The ray and how wide the pixel is on the piece, from the pixels around it. All nine have to lie in one triangle.
+fn ray_at(v: PixelView, p: pieces.ReliefPiece, g: relief_graph.ReliefGraph, x, y: int, around: [_Base]) -> PixelRay {
+	let none = _no_ray()
+	if !v.good||x<=0||y<=0||x+1>=v.width||y+1>=v.height { return none }
+	for k in 0..9 {
+		let b = _base(v, p, g.finest, x+k%3-1, y+k/3-1)
+		if !b.good { return none }
+		around[k] = b
+	}
+	var found = false
+	for t in 0..p.count/3 {
+		var all_in = true
+		for k in 0..9 { if all_in&&!inside(p, t, around[k].uv, around[k].reserve+0.0000001) { all_in = false } }
+		if all_in { found = true }
+	}
+	if !found { return none }
+	var foot: f32 = 0.0
+	for k in 0..9 {
+		if k%3<2 { foot = max(foot, _apart(around[k], around[k+1])) }
+		if k<6 { foot = max(foot, _apart(around[k], around[k+3])) }
+	}
+	let c = around[4]
+	let ray = relief_graph.GraphRay { u: c.uv.x, v: c.uv.y, foot, most: c.most, x: dot(c.toward, p.u), y: dot(c.toward, p.v), z: dot(c.toward, p.n), w: 0.0 }
+	if !relief_graph.good_ray(g, ray)||!relief_graph.fine(g, ray) { return none }
+	return PixelRay { ray, base: c.at, toward: c.toward, reserve: c.reserve, face: 0, good: true }
+}
+
+value struct PixelDepth {
+	depth: f32
+	good: bool
+}
+
+// The depth of the relief where a ray found it.
+fn depth_of(v: PixelView, g: relief_graph.ReliefGraph, q: PixelRay, hit: relief_graph.GraphHit) -> PixelDepth {
+	if !v.good||!relief_graph.sure(g, hit) { return PixelDepth { depth: 1.0, good: false } }
+	let s = _project(v, q.base+q.toward*hit.at)
+	return PixelDepth { depth: s.depth, good: s.good }
+}
+
+// ---- two frames
+
+// A pixel of the picture of receivers and the depth of the picture itself.
+value struct PixelSample {
+	pixel: vec4
+	depth: f32
+	x, y: int
+}
+
+// Whether the pixel shows this receiver.
+fn shows(r: history.ReliefReceiver, s: PixelSample) -> bool {
+	return s.x>=0&&s.y>=0&&s.x<r.width&&s.y<r.height&&s.pixel.w==(r.jittered ? 4.0 : 3.0)&&history.owner_at(s.pixel, s.depth)==r.owner&&history.fits_route(r, s.pixel.w)
+}
+
+// The pixel of the frame before with the point that a pixel shows now.
+fn pixel_before(now, before: history.ReliefReceiver, s: PixelSample) -> history.PointBefore {
+	if !shows(now, s) { return history.no_pixel() }
+	let m = history.point_map(before, now, before.world, now.world)
+	let back = history.back(now.projection)
+	if !m.good||!back.good { return history.no_pixel() }
+	return history.candidate(back.m, m.mapped, middle(s.x, s.y, now.width, now.height), s.depth, now.zero_to_one, now.width, now.height)
+}
+
+value struct PixelCheck {
+	pair: relief_graph.GraphPair
+	face: int
+	good: bool
+}
+
+fn _unknown() -> PixelCheck {
+	let none = relief_graph.GraphHit { at: 0.0, status: 0.0, parts: 0.0, left: 0.0, x: 0.0, y: 0.0, z: 1.0, span: 0.0 }
+	return PixelCheck { pair: relief_graph.GraphPair { now: none, before: none, status: 0.0, apart: 0.0, reserve: 0.0, limit: 0.0 }, face: 0, good: false }
+}
+
+fn _expected(before: history.ReliefReceiver, c: history.PointBefore, then: PixelSample) -> bool = c.good&&c.x==then.x&&c.y==then.y&&shows(before, then)
+
+// The two rays end at one point, also when what is not known about them is counted.
+fn _meet(g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], a, b: PixelRay) -> PixelCheck {
+	var r = _unknown()
+	let pair = relief_graph.trace_both(g, steps, a.ray, b.ray, array(24, vec2(0.0)), array(relief_graph.MOST_STEPS, vec2(0.0)))
+	if pair.status!=f32(relief_graph.PAIR_SAME) { return r }
+	r.pair = pair
+	r.pair.reserve = pair.reserve+(a.reserve+b.reserve)
+	r.good = r.pair.apart+r.pair.reserve<=r.pair.limit
+	return r.good ? r : _unknown()
+}
+
+// Whether two pixels of two frames show one point of the relief of a piece: both rays are followed again and have to give the depths of the
+// pictures.
+fn check(now, before: history.ReliefReceiver, p: pieces.ReliefPiece, g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep], s, then: PixelSample) -> PixelCheck {
+	if !same_piece(before, now, p, g.finest)||!_expected(before, pixel_before(now, before, s), then) { return _unknown() }
+	let va = view_of(now)
+	let vb = view_of(before)
+	let around = room()
+	let a = ray_at(va, p, g, s.x, s.y, around)
+	if !a.good { return _unknown() }
+	let b = ray_at(vb, p, g, then.x, then.y, around)
+	if !b.good { return _unknown() }
+	let r = _meet(g, steps, a, b)
+	if !r.good { return r }
+	let da = depth_of(va, g, a, r.pair.now)
+	let db = depth_of(vb, g, b, r.pair.before)
+	return da.good&&db.good&&history.same_depth(da.depth, s.depth)&&history.same_depth(db.depth, then.depth) ? r : _unknown()
+}
+
+// ---- patches
+
+// The normal between those of the corners fits the plane, as the shader wants it.
+fn _fits_normal(f: pieces.ReliefFace, uv: vec2) -> bool {
+	let c = f.piece
+	let area = pieces.side(c.c0, c.c1, c.c2)
+	if !(history.finite(area)&&abs(area)>0.00000001) { return false }
+	let a: f32 = pieces.side(c.c1, c.c2, uv)/area
+	let b: f32 = pieces.side(c.c2, c.c0, uv)/area
+	let d: f32 = 1.0-a-b
+	if !(a>=0.0&&b>=0.0&&d>=0.0&&a<=1.0&&b<=1.0&&d<=1.0) { return false }
+	let n = f.n0*a+f.n1*b+f.n2*d
+	let l = length(n)
+	return l>0.000001&&history.finite(l)&&dot(c.n, n*(f32(1.0)/l))>=0.995
+}
+
+value struct FaceFound {
+	face: int // -1: none, or it is not sure
+	reserve: f32
+}
+
+// The one triangle of the patch that a pixel shows. If another one is so near that it might be that one, there is no answer, even if it lies
+// behind or shows its back.
+fn face_at(v: PixelView, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], finest: f32, x, y: int) -> FaceFound {
+	let none = FaceFound { face: -1, reserve: 0.0 }
+	if !v.good||x<0||y<0||x>=v.width||y>=v.height { return none }
+	let uv = middle(x, y, v.width, v.height)
+	let r = _ray(v, uv)
+	if !r.good { return none }
+	var found = none
+	for i in 0..p.faces {
+		let f = faces[p.from+i]
+		let c = f.piece
+		let cosine = dot(r.toward, c.n)
+		if !(abs(cosine)>0.00001) { return none }
+		let at = r.place-r.toward*(dot(r.place-c.origin, c.n)/cosine)
+		if !history.finite3(at) { return none }
+		let place = _place_in(c, at)
+		let reserve: f32 = _reserve(v, r, at, c.origin)/min(1.0, abs(cosine))
+		if !history.finite2(place)||!history.finite(reserve)||reserve<0.0 { return none }
+		let margin: f32 = reserve+0.0000001
+		if !inside(c, 0, place, -margin) { continue }
+		if found.face>=0||!(reserve<_limit(finest)*0.25&&cosine>=_LEAST_COSINE)||!inside(c, 0, place, margin)||!_fits_normal(f, place)||!_lands(v, at, uv) { return none }
+		found = FaceFound { face: i, reserve }
+	}
+	return found
+}
+
+fn patch_ray(v: PixelView, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], g: relief_graph.ReliefGraph, x, y: int, around: [_Base]) -> PixelRay {
+	let none = _no_ray()
+	if x<=0||y<=0||x+1>=v.width||y+1>=v.height { return none }
+	let f = face_at(v, p, faces, g.finest, x, y)
+	if f.face<0 { return none }
+	var most: f32 = f.reserve
+	for k in 0..9 {
+		if k==4 { continue }
+		let other = face_at(v, p, faces, g.finest, x+k%3-1, y+k/3-1)
+		if other.face!=f.face { return none }
+		most = max(most, other.reserve)
+	}
+	var q = ray_at(v, faces[p.from+f.face].piece, g, x, y, around)
+	if !q.good { return none }
+	q.reserve = max(q.reserve, f.reserve)
+	q.ray.foot = q.ray.foot+2.0*most
+	q.face = f.face
+	return relief_graph.good_ray(g, q.ray)&&relief_graph.fine(g, q.ray) ? q : none
+}
+
+// The point must lie in the triangle too: the next one has another relief.
+fn patch_depth(v: PixelView, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], g: relief_graph.ReliefGraph, q: PixelRay, hit: relief_graph.GraphHit, x, y: int) -> PixelDepth {
+	let none = PixelDepth { depth: 1.0, good: false }
+	if q.face<0||q.face>=p.faces||x<0||y<0||x>=v.width||y>=v.height||!v.good||!relief_graph.sure(g, hit) { return none }
+	let at = vec2(q.ray.u+q.ray.x*hit.at/g.tile_u, q.ray.v+q.ray.y*hit.at/g.tile_v)
+	if !history.finite2(at)||!inside(faces[p.from+q.face].piece, 0, at, q.reserve+hit.span+0.0000001) { return none }
+	let uv = middle(x, y, v.width, v.height)
+	let s = _project(v, q.base+q.toward*hit.at)
+	return PixelDepth { depth: s.depth, good: s.good&&abs(s.uv.x-uv.x)*f32(v.width)<=0.002&&abs(s.uv.y-uv.y)*f32(v.height)<=0.002 }
+}
+
+fn check_face(now, before: history.ReliefReceiver, p: pieces.ReliefPatch, faces: [pieces.ReliefFace], g: relief_graph.ReliefGraph, steps: [relief_graph.ReliefStep],
+	s, then: PixelSample) -> PixelCheck {
+	let relief = ReliefScale { finest: g.finest, tile_u: g.tile_u, tile_v: g.tile_v }
+	if !same_patch(before, now, p, faces, relief)||!_expected(before, pixel_before(now, before, s), then) { return _unknown() }
+	let va = view_of(now)
+	let vb = view_of(before)
+	let around = room()
+	let a = patch_ray(va, p, faces, g, s.x, s.y, around)
+	if !a.good { return _unknown() }
+	let b = patch_ray(vb, p, faces, g, then.x, then.y, around)
+	if !b.good||a.face!=b.face { return _unknown() }
+	var r = _meet(g, steps, a, b)
+	if !r.good { return r }
+	let da = patch_depth(va, p, faces, g, a, r.pair.now, s.x, s.y)
+	let db = patch_depth(vb, p, faces, g, b, r.pair.before, then.x, then.y)
+	if !da.good||!db.good||!history.same_depth(da.depth, s.depth)||!history.same_depth(db.depth, then.depth) { return _unknown() }
+	r.face = a.face
+	return r
+}
+
+// ---- what the shader gets
+
+fn _span(a, b: f32, pixels: int) -> int {
+	let from = floor(clamp(a, 0.0, 1.0)*f32(pixels))
+	return int(max(0.0, ceil(clamp(b, 0.0, 1.0)*f32(pixels))-from))
+}
+
+// About how many pixels the piece covers, all of them if a corner is not in front of the eye. Only to choose between pieces.
+fn covers(v: PixelView, p: pieces.ReliefPiece) -> int {
+	if !v.good||v.width<=0||v.height<=0||long(v.width)*long(v.height)>long(relief_budget.MOST_PIXELS)||p.count!=3&&p.count!=6 { return 0 }
+	var low = vec2(1.0, 1.0)
+	var high = vec2(0.0, 0.0)
+	for i in 0..p.count {
+		let uv = pieces.corner(p, i)
+		let s = _project(v, p.origin+p.u*((uv.x-p.uv.x)*p.tile.x)+p.v*((uv.y-p.uv.y)*p.tile.y))
+		if !s.good { return v.width*v.height }
+		low = min(low, s.uv)
+		high = max(high, s.uv)
+	}
+	return _span(low.x, high.x, v.width)*_span(low.y, high.y, v.height)
+}
+
+// What a row of the table (relief_history.rows) was made from.
+value struct _RowPair {
+	now, before: int // places in the list of receivers, -1 if the row does not look for a point
+}
+
+fn _is_owner(x: f32) -> bool = x>=1.0&&x<=f32(history.MOST_RECEIVERS)&&floor(x)==x
+
+fn _row_pair(all: [history.ReliefReceiver], split: int, rows: [f32], row: int) -> _RowPair {
+	let at = row*history.ROW
+	let none = _RowPair { now: -1, before: -1 }
+	if !_is_owner(rows[at])||rows[at+1]!=0.0||!_is_owner(-rows[at+2])||!(rows[at+3]<0.0) { return none }
+	var r = none
+	for i in 0..split { if r.now<0&&all[i].owner==u32(int(rows[at])) { r.now = i } }
+	for i in split..len(all) { if r.before<0&&all[i].owner==u32(int(-rows[at+2])) { r.before = i } }
+	return r.now>=0&&r.before>=0 ? r : none
+}
+
+fn _holds(rows: [f32], at: int, m: mat4) -> bool {
+	for i in 0..4 { if !(rows[at+4*i]==m[i].x&&rows[at+4*i+1]==m[i].y&&rows[at+4*i+2]==m[i].z&&rows[at+4*i+3]==m[i].w) { return false } }
+	return true
+}
+
+// Whether the row and the one after it are what these receivers give now, not left from another frame.
+fn _row_fits(rows: [f32], row: int, before, now: history.ReliefReceiver) -> bool {
+	let at = row*history.ROW
+	let m = history.point_map(before, now, before.world, now.world)
+	if !m.good||rows[at+3]!=-m.reach { return false }
+	for k in 0..4 { if rows[at+history.ROW+k]!=0.0 { return false } }
+	return _holds(rows, at+4, m.motion)&&_holds(rows, at+history.ROW+4, m.back)
+}
+
+const PLAN = 108 // numbers for the shader
+
+value struct PixelPlan {
+	receiver: int // the place in the list, -1: none
+	stride, sites: int
+	covers: int // pixels
+}
+
+fn _no_plan() -> PixelPlan = PixelPlan { receiver: -1, stride: 0, sites: 0, covers: 0 }
+
+fn _put(out: [f32], at: int, a, b, c, d: f32) {
+	out[at] = a
+	out[at+1] = b
+	out[at+2] = c
+	out[at+3] = d
+}
+
+fn _put_matrix(out: [f32], at: int, m: mat4) { for i in 0..4 { _put(out, at+4*i, m[i].x, m[i].y, m[i].z, m[i].w) } }
+
+fn _put_plan(out: [f32], rows: [f32], row: int, p: pieces.ReliefPiece, triangles: int, a, b: PixelView, stride: int, jittered: bool) {
+	let at = row*history.ROW
+	_put(out, 0, rows[at], -rows[at+2], f32(stride), f32(a.width))
+	pieces.put_plane(out, 4, p)
+	out[7] = f32(triangles)
+	_put(out, 20, p.tile.x, p.tile.y, jittered ? 4.0 : 3.0, f32(a.height))
+	for i in 0..3 {
+		let c = pieces.corner(p, 2*i)
+		let d = pieces.corner(p, 2*i+1)
+		_put(out, 24+4*i, c.x, c.y, d.x, d.y)
+	}
+	_put(out, 36, a.ray.x, a.ray.y, a.ray.z, a.parallel ? 1.0 : 0.0)
+	_put(out, 40, b.ray.x, b.ray.y, b.ray.z, b.parallel ? 1.0 : 0.0)
+	_put_matrix(out, 44, a.projection)
+	_put_matrix(out, 60, a.back)
+	_put_matrix(out, 76, b.projection)
+	_put_matrix(out, 92, b.back)
+}
+
+fn _good_lists(all: [history.ReliefReceiver], split: int) -> bool = history.good_table(all, 0, split, true)&&history.good_table(all, split, len(all), true)
+
+// The piece whose pixels look again for their point in the frame before: the first one that can, or the one that covers the most pixels.
+// `list` holds the pieces that `chart` of a receiver counts from 1, `finest` the finest feature that `program` has. `out` has PLAN numbers.
+fn plan(all: [history.ReliefReceiver], split: int, rows: [f32], width, height: int, list: [pieces.ReliefPiece], finest: [f32], skip: int, largest: bool, out: [f32]) -> PixelPlan {
+	var best = _no_plan()
+	let s = relief_budget.sites(u64(u32(width)), u64(u32(height)), u64(relief_budget.USUAL_SITES), 0, false)
+	if s.stride==0||!_good_lists(all, split) { return best }
+	for row in 0..len(rows)/history.ROW-1 {
+		let k = _row_pair(all, split, rows, row)
+		if k.now<0||skip!=0&&rows[row*history.ROW]==f32(skip) { continue }
+		let now = all[k.now]
+		let before = all[k.before]
+		if now.chart==0||now.program==0||now.width!=width||now.height!=height { continue }
+		let p = list[now.chart-1]
+		if !same_piece(before, now, p, finest[now.program-1])||p.count!=3&&p.count!=6 { continue }
+		let a = view_of(now)
+		let b = view_of(before)
+		if !a.good||!b.good||!_row_fits(rows, row, before, now) { continue }
+		let many = covers(a, p)
+		let better = best.receiver<0||many>best.covers||many==best.covers&&now.owner<all[best.receiver].owner
+		if !better { continue }
+		best = PixelPlan { receiver: k.now, stride: s.stride, sites: s.sites, covers: many }
+		_put_plan(out, rows, row, p, p.count/3, a, b, s.stride, now.jittered)
+		if !largest { return best }
+	}
+	return best
+}
+
+const EXTRA = 52 // numbers more for a patch of one or two triangles
+
+// The same for the first patch with up to `most` triangles. `patches` holds those that `patch` of a receiver counts from 1; one without faces
+// is not used.
+fn patch_plan(all: [history.ReliefReceiver], split: int, rows: [f32], width, height: int, patches: [pieces.ReliefPatch], faces: [pieces.ReliefFace], reliefs: [ReliefScale],
+	most: int, out, extra: [f32]) -> PixelPlan {
+	let none = _no_plan()
+	let s = relief_budget.sites(u64(u32(width)), u64(u32(height)), u64(relief_budget.USUAL_SITES), 0, false)
+	if most<=0||most>pieces.MOST_PATCH_FACES||s.stride==0||!_good_lists(all, split) { return none }
+	for row in 0..len(rows)/history.ROW-1 {
+		let k = _row_pair(all, split, rows, row)
+		if k.now<0 { continue }
+		let now = all[k.now]
+		let before = all[k.before]
+		if now.patch==0||now.program==0||now.width!=width||now.height!=height { continue }
+		let p = patches[now.patch-1]
+		if p.faces>most||!same_patch(before, now, p, faces, reliefs[now.program-1]) { continue }
+		let a = view_of(now)
+		let b = view_of(before)
+		if !a.good||!b.good||!_row_fits(rows, row, before, now) { continue }
+		let first = faces[p.from]
+		_put_plan(out, rows, row, first.piece, 1, a, b, s.stride, now.jittered)
+		pieces.put_normals(extra, 0, first)
+		extra[3] = f32(p.faces)
+		if p.faces==2 { pieces.put_face(extra, 12, faces[p.from+1]) }
+		var many = 0
+		for i in 0..p.faces { many = min(width*height, many+covers(a, faces[p.from+i].piece)) }
+		return PixelPlan { receiver: k.now, stride: s.stride, sites: s.sites, covers: many }
+	}
+	return none
+}
+
+// All triangles of a patch of 3 to 16 for the shader, 40 numbers each, after 4 with their number.
+fn put_patch(p: pieces.ReliefPatch, faces: [pieces.ReliefFace], out: [f32]) -> bool {
+	if p.faces<3||p.faces>16||!pieces.complete(p, faces, pieces.MOST_PATCH_FACES) { return false }
+	out[0] = f32(p.faces)
+	for i in 0..p.faces { pieces.put_face(out, 4+40*i, faces[p.from+i]) }
+	return true
+}
+
+// ---- rows that must not be used
+
+fn _clear(rows: [f32], row: int) { for i in row*history.ROW..(row+2)*history.ROW { rows[i] = 0.0 } }
+
+// Takes the row of a plan away whose shader is not there: the usual way to look for a point would not be good enough. `owner` and `before` are
+// the first two numbers of the plan.
+fn drop_row(rows: [f32], owner, before: f32) -> bool {
+	for row in 0..len(rows)/history.ROW-1 {
+		let at = row*history.ROW
+		if rows[at]==owner&&rows[at+1]==0.0&&rows[at+2]==-before&&rows[at+3]<0.0 {
+			_clear(rows, row)
+			return true
+		}
+	}
+	return false
+}
+
+// Keeps only the rows of points that one of two plans looks after; an owner of 0 is no plan. How many went.
+fn keep_planned(rows: [f32], owner_a, before_a, owner_b, before_b: f32) -> int {
+	var gone = 0
+	var row = 0
+	while row+1<len(rows)/history.ROW {
+		let at = row*history.ROW
+		row += 1
+		if !(rows[at]>=1.0&&rows[at+1]==0.0&&rows[at+2]<=-1.0&&rows[at+3]<0.0) { continue }
+		let a = owner_a!=0.0&&rows[at]==owner_a&&rows[at+2]==-before_a
+		let b = owner_b!=0.0&&rows[at]==owner_b&&rows[at+2]==-before_b
+		if !a&&!b {
+			_clear(rows, row-1)
+			gone += 1
+		}
+		row += 1
+	}
+	return gone
+}
+
+// The same only for clusters of STRATA, which are never matched by the usual way. `owners` are theirs.
+fn keep_clusters(rows: [f32], owners: [u32], owner, before: f32) -> int {
+	var gone = 0
+	var row = 0
+	while row+1<len(rows)/history.ROW {
+		let at = row*history.ROW
+		row += 1
+		if !(rows[at]>=1.0&&rows[at]<=f32(history.MOST_RECEIVERS)&&rows[at+1]==0.0&&rows[at+2]<=-1.0&&rows[at+3]<0.0) { continue }
+		let planned = owner!=0.0&&rows[at]==owner&&rows[at+2]==-before
+		if !planned&&any(owners, o => o==u32(int(rows[at]))) {
+			_clear(rows, row-1)
+			gone += 1
+		}
+		row += 1
+	}
+	return gone
+}
+
+test "a pixel sees its piece" {
+	var r = history.nobody()
+	r.projection = mat4(vec4(20.0, 0.0, 0.0, 0.0), vec4(0.0, 20.0, 0.0, 0.0), vec4(0.0, 0.0, -5.0, 0.0), vec4(0.0, 0.0, 0.5, 1.0))
+	r.ray = vec3(0.0, 0.0, 1.0)
+	r.width = 64
+	r.height = 64
+	r.parallel = true
+	let v = view_of(r)
+	assert v.good
+	var p = pieces.no_piece()
+	p.origin = vec3(-0.04, -0.04, 0.0)
+	p.u = vec3(1.0, 0.0, 0.0)
+	p.v = vec3(0.0, 1.0, 0.0)
+	p.n = vec3(0.0, 0.0, 1.0)
+	p.tile = vec2(0.1, 0.1)
+	p.c1 = vec2(0.8, 0.0)
+	p.c2 = vec2(0.8, 0.8)
+	p.count = 3
+	assert covers(v, p)==52*52
+	let b = _base(v, p, 0.01, 40, 30)
+	assert b.good&&abs(b.uv.x-0.5328125)<0.00001&&inside(p, 0, b.uv, 0.001)&&!_base(v, p, 0.01, 64, 0).good
+}

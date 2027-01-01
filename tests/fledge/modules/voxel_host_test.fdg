@@ -1,0 +1,99 @@
+use game/archive as ar
+use game/game
+use game/num as n
+use game/pools
+use game/vec
+use game/voxel_actions as actions
+use game/voxel_content as content
+use game/voxel_match as host
+use game/voxel_player as motor
+use game/voxel_roster as roster
+use game/voxel_stream as stream
+use game/voxel_turns as turns
+use game/voxel_world as world
+use game_data as data
+
+fn _fixture() -> host.Host! {
+	let c = content.read(data.parse(@"{""blocks"":[{""name"":""stone""}],""voxelGen"":{""stone"":""stone"",""biomes"":[{""surface"":""stone"",""filler"":""stone""}]},""voxelGame"":{""world"":{""minChunkY"":0,""maxChunkY"":0},""tickRate"":10,""simRadius"":2,""maxMobs"":0}}")?)?
+	let w = world.world(0,0,2)?
+	for x in -2..3 { for z in -2..3 {
+		if x*x+z*z<=4 { assert world.insert(w,world.empty(x,0,z)) }
+	} }
+	let r = roster.start(c,vec.V3 {x:n.of(5),y:n.of(6),z:n.of(7)},1)
+	r.players[0].active = true
+	return host.Host { s:stream.stream(c),w,r,q:turns.state() }
+}
+
+test "Voxel host clock uses the incremented world time and configured motor rate" {
+	let h = _fixture()?
+	let p = h.r.players[0]
+	let g = game.new_game()
+	g.tick = 2
+	g.dt = n.ratio(1,20)
+	h.r.time = 40
+	p.health = 0
+	p.respawn_at = 41
+	p.input.forward = 1000
+	host._tick(h,g)
+	assert h.r.time==41&&p.health==20&&p.body.pos==h.r.spawn
+	host._tick(h,g)
+	let dt = n.ratio(1,10)
+	assert p.body.velocity.y== -n.of(28)*dt
+	assert p.body.pos.z==n.of(7)+n.ratio(43,10)*dt
+	assert h.q.last==42&&g.tick==2
+}
+
+test "Voxel host clock keeps action deadlines unsigned and archives the public player" {
+	let h = _fixture()?
+	let p = h.r.players[0]
+	h.r.time = 9223372036854775808
+	p.health = 0
+	p.respawn_at = 4294967295
+	host._tick(h,game.new_game())
+	assert p.health==20
+	let a = ar.writer()
+	p.input.sequence = 2147483647
+	p.hotbar[1].block = 1
+	p.hotbar[1].count = 63
+	roster.io_player(a,p)
+	let q = roster.player(h.s.c,vec.new_v3(),2)
+	let read = ar.reader(a.data)
+	roster.io_player(read,q)
+	assert read.ok&&q.slot==1&&q.body.pos==h.r.spawn&&q.input.sequence==2147483647&&q.hotbar[1].count==63
+}
+
+test "Voxel host clock exposes native input ownership, collision heights and daylight" {
+	let h = _fixture()?
+	let p = h.r.players[0]
+	let c = motor.encode(1,p.input)
+	assert motor.owns(c)
+	c.target_ = pools.Entity { index:0, gen:1 }
+	assert !motor.owns(c)&&motor.decode(c)!=none
+	c.target_ = pools.nobody()
+	push(c.units,pools.Entity { index:1,gen:0 })
+	assert !motor.owns(c)
+	assert actions.player_box(p.body.pos).high.y==n.of(6)+n.ratio(18,10)
+	assert actions.mob_box(p.body.pos).high.y==n.of(6)+n.ratio(19,10)
+	assert motor.daylight(3000,12000)==f32(1.0)
+	assert motor.daylight(9000,12000)==f32(1.0)-f32(0.8)
+	assert motor.daylight(6000,12000)==f32(1.0)-f32(4.0)/f32(11.0)
+}
+
+test "Voxel host clock restores saved bounds and lights a complete column before its neighbour" {
+	let h = _fixture()?
+	h.w = world.world(-1,1,2)?
+	h.w.edge = 3
+	let a = ar.writer()
+	assert host._through(h,a)
+	let fresh = _fixture()?
+	assert host._through(fresh,ar.reader(a.data))
+	assert fresh.w.low== -1&&fresh.w.high==1&&fresh.w.edge==3
+	assert !world.insert(fresh.w,world.empty(3,0,0))
+	for z in 0..2 { for y in -1..2 { assert world.insert(h.w,world.empty(0,y,z)) } }
+	let seen:[int] = []
+	let restored = world.load_columns(world.save(h.w),2,world.empty,(w,p)=>push(seen,len(w.chunks)*10+p.y))?
+	assert len(restored.chunks)==6
+	let expected = [31,30,29,61,60,59]
+	assert len(seen)==6
+	for i in 0..6 { assert seen[i]==expected[i] }
+}

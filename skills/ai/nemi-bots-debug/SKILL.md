@@ -22,7 +22,7 @@ description: Diagnose why a Nemi bot does not play (no commands, stuck waves, ne
 
 A mechanic is done only when the AI can use it at least basically.
 1. Own branch (`agent-mech-<code>`), merge `main` before every stage (`skills/workflow/nemi-agent-branch`).
-2. Code in its own file next to `engine/game/MechAI.cpp` (or `ComputerPlayer<Mechanic>.cpp`); only a hook in `ComputerPlayer.cpp`. Patterns: `ComputerPlayer.h`, `ComputerPlayerTactics.cpp`, `ComputerPlayerFidelity.cpp`.
+2. Code in a module of its own in `engine/fledge/game/`; only a hook in `computer_player.fdg` there.
 3. Ordinary commands via `sim.submit`; integer/Fixed; the bot's own RNG; new state goes into `ComputerPlayer::saveState` with a version bump and old saves still load.
 4. Active only when the mechanic is in the game's data - old games keep their checksums.
 5. Proof: `scenario_run` with bots and pass/fail (mechanic used within N s), a test in `tests/tests.cpp`, a prototype game built through MCP only (its own project, outside the engine repo).

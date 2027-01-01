@@ -1,0 +1,25 @@
+use game/rule_scripts as rules
+use game/script_event_names as catalog
+
+test "named Lua events round trip through both public views" {
+	let names = catalog.by_type()
+	let rows = catalog.entries()
+	assert len(names)==117&&len(rows)==109
+	for row in rows {
+		assert row.name!=""&&names[row.type_]==row.name
+		assert rules.event_type(row.name)==row.type_
+		assert rules.event_name(row.type_)==row.name
+	}
+	assert names[4]=="damage"&&names[54]=="trigger_fired"&&names[116]=="removed"
+}
+
+test "internal events retain the generic fallback without a script binding" {
+	let names = catalog.by_type()
+	for i in [0,76,101,102,103,104,105,106] {
+		assert names[i]==""&&rules.event_name(i)=="event"
+	}
+	assert rules.event_name(65535)=="event"&&rules.event_name(-1)=="event"
+	for invalid in ["","event","Damage","damage\0","attack_released"] {
+		assert rules.event_type(invalid)==-1
+	}
+}

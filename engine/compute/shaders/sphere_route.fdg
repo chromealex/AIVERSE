@@ -1,0 +1,143 @@
+// shaders.py: exact
+// Smooth ways over a planet, made of arcs and rounded corners (package `navigation/sphere_route`).
+use number
+use plane
+use cube_sphere
+use geodesic_sphere
+use sphere_steps
+
+const WORDS = 36 // of a piece
+const ROUND = 1 // kinds of pieces: a rounded corner; 2 is a turn on the spot
+
+struct Params {
+	info: uvec4 // samples and pieces; or ways, the word where they start, the shortest step, samples for each step
+	extra: uvec4 // the length of the way; or cells along the side of a cube or all cells
+}
+
+fn at(route: [u32], word: u32) -> number.Number { return plane.of(route[word], route[word+1]) }
+fn three_at(route: [u32], word: u32) -> number.Three { return number.three(at(route, word), at(route, word+2), at(route, word+4)) }
+
+value struct Piece {
+	a: number.Three
+	b: number.Three
+	c: number.Three
+	weight: number.Number
+	kind: u32
+}
+
+fn piece(route: [u32], word: u32) -> Piece {
+	return Piece { a: three_at(route, word), b: three_at(route, word+6), c: three_at(route, word+12), weight: at(route, word+24), kind: route[word+34] }
+}
+
+fn point(p: Piece, t: number.Number) -> number.Three {
+	let rest = number.whole(1)-t
+	if p.kind!=ROUND { return p.a*rest+p.c*t }
+	let middle = t*rest*p.weight
+	return p.a*(rest*rest)+p.b*(middle+middle)+p.c*(t*t)
+}
+
+// Of length 1, or 0.
+fn unit(a: number.Three) -> number.Three {
+	let l = number.root(number.dot3(a, a))
+	let zero = number.whole(0)
+	if plane.same(l, zero) { return number.three(zero, zero, zero) }
+	return number.three(a.x/l, a.y/l, a.z/l)
+}
+
+fn cross(a, b: number.Three) -> number.Three { return number.three(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x) }
+
+// Places on one way at distances from its start: {x, y}, {z, x of the heading}, {y, z}, {piece, 1 at the end and twice its kind}.
+@compute(64)
+fn places(@builtin(global_invocation_id) id: uvec3, route: [u32], distances, results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let one = number.whole(1)
+	let total = plane.of(params.extra.x, params.extra.y)
+	var s = plane.of(distances[i].x, distances[i].y)
+	if s<number.whole(0) { s = number.whole(0) }
+	if total<s { s = total }
+	var low = u32(0)
+	var high = params.info.y-1
+	while low<high {
+		let middle = (low+high+1)/2
+		if s<at(route, middle*WORDS+30) { high = middle-1 } else { low = middle }
+	}
+	let word = low*WORDS
+	let p = piece(route, word)
+	let first = at(route, word+26)
+	let length = at(route, word+32)
+	var part = number.whole(0)
+	if !plane.same(length, part) { part = (s-at(route, word+30))/length }
+	if one<part { part = one }
+	let t = first+(at(route, word+28)-first)*part
+	let d = unit(point(p, t))
+	var h = d
+	if p.kind==ROUND {
+		// Along the curve: its derivative without the part away from the ground, 256 times as long to keep digits.
+		let k = number.whole(256)
+		let q = p.b*(p.weight*k)
+		let e = (q-p.a*k)*(one-t)+(p.c*k-q)*t
+		h = e-d*number.dot3(d, e)
+	} else {
+		h = cross(three_at(route, word+18), d)
+	}
+	h = unit(h)
+	results[i*4] = uvec4(d.x.low, d.x.high, d.y.low, d.y.high)
+	results[i*4+1] = uvec4(d.z.low, d.z.high, h.x.low, h.x.high)
+	results[i*4+2] = uvec4(h.y.low, h.y.high, h.z.low, h.z.high)
+	results[i*4+3] = uvec4(low, select(u32(1), u32(0), s<total)|(p.kind<<1), u32(0), u32(0))
+}
+
+fn samples(route: [u32], word: u32, info: uvec4) -> u32 { return route[word+32]*info.w/info.z+1 }
+
+// Sample k of n of the piece at `word`.
+fn on_piece(route: [u32], word, k, n: u32) -> number.Three {
+	let first = at(route, word+26)
+	let part = (at(route, word+28)-first)*number.whole(int(k))/number.whole(int(n))
+	return point(piece(route, word), first+part)
+}
+
+// Can ways be walked? One is its first piece, how many, its first and its last cell. Results are those of sphere_lines.
+@compute(64)
+fn walk_cube(@builtin(global_invocation_id) id: uvec3, route, steps: [u32], warp: [uvec2], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let way = params.info.y+i*4
+	var w = sphere_steps.walk(route[way+2])
+	var piece = u32(0)
+	while w.clear&&piece<route[way+1] {
+		let word = (route[way]+piece)*WORDS
+		piece += 1
+		if route[word+34]==2 { continue }
+		let n = samples(route, word, params.info)
+		var k = u32(1)
+		while w.clear&&k<=n {
+			w = sphere_steps.enter(steps, w, cube_sphere.cell_of(warp, int(params.extra.x), on_piece(route, word, k, n)))
+			k += 1
+		}
+	}
+	results[i] = sphere_steps.result(w, route[way+3])
+}
+
+@compute(64)
+fn walk_geodesic(@builtin(global_invocation_id) id: uvec3, centres: [uvec4], route, steps: [u32], faces: [uvec4], first, neighbours: [u32], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let way = params.info.y+i*4
+	var w = sphere_steps.walk(route[way+2])
+	var piece = u32(0)
+	while w.clear&&piece<route[way+1] {
+		let word = (route[way]+piece)*WORDS
+		piece += 1
+		if route[word+34]==2 { continue }
+		let n = samples(route, word, params.info)
+		var k = u32(1)
+		while w.clear&&k<=n {
+			let p = on_piece(route, word, k, n)
+			let cell = geodesic_sphere.cell_of(centres, faces, first, neighbours, params.extra.x, uvec4(p.x.low, p.x.high, p.y.low, p.y.high), uvec4(p.z.low, p.z.high, u32(0), u32(0)))
+			w = sphere_steps.enter(steps, w, cell)
+			k += 1
+		}
+	}
+	results[i] = sphere_steps.result(w, route[way+3])
+}

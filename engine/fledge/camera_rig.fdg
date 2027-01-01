@@ -1,0 +1,163 @@
+// Where the camera of a rig stands and how it is turned (engine/render/CameraRig.h, CameraBehavior.h, CameraDirector.h). The camera looks along
+// its own -Z, +Y is up. GPU-TWIN: exempt, one camera a frame. SIMD: exempt, the same
+use math
+use model_draft
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const LOOK_AT = 1
+const FOLLOW = 2
+const ORBIT = 3
+const CHASE = 5
+const FIRST_PERSON = 6
+
+const _TAU: f32 = 6.28318530718
+const _PI: f32 = 3.14159265358979
+
+value struct RigPose {
+	turn: vec4
+	place: vec3
+}
+
+value struct RigAsk {
+	turn, target_turn: vec4 // as it is, and of what it looks at
+	place, target, offset: vec3
+	yaw, pitch, distance: f32 // radians
+	mode: u8
+	looks: bool // at the target
+}
+
+value struct ChaseLook {
+	to: vec3
+	yaw: f32
+}
+
+value struct RigSettled {
+	kept, shown: RigPose // for the next frame; with the shaking
+}
+
+value struct RigShot {
+	turn: vec4
+	eye: vec3
+	fov, half_height, near_end, far_end: f32
+}
+
+fn look_from(from, to: vec3) -> vec4 {
+	let d = to-from
+	let flat = sqrt(d.x*d.x+d.z*d.z)
+	if flat<0.000001&&abs(d.y)<0.000001 { return model_draft.no_turn() }
+	let yaw: f32 = math.atan2(-d.x, -d.z)
+	let pitch: f32 = math.atan2(d.y, flat)
+	// Around Y, then around X.
+	let a = vec4(0.0, sin(yaw*0.5), 0.0, cos(yaw*0.5))
+	let b = vec4(sin(pitch*0.5), 0.0, 0.0, cos(pitch*0.5))
+	return model_draft.unit_turn(model_draft.turned_by(a, b))
+}
+
+fn _off(yaw, pitch, distance: f32) -> vec3 {
+	let c: f32 = cos(pitch)
+	return vec3(sin(yaw)*c, sin(pitch), cos(yaw)*c)*distance
+}
+
+// Behind and above a heading in turns: 0 looks along +Z, a quarter along +X.
+fn chase(place: vec3, turns, lead, height: f32) -> ChaseLook {
+	let a: f32 = turns*_TAU
+	return ChaseLook { to: place+vec3(sin(a), 0.0, cos(a))*lead+vec3(0.0, height, 0.0), yaw: a+_TAU*0.5 }
+}
+
+// The place and the turn that the rig asks for.
+fn pose(a: RigAsk) -> RigPose {
+	let t = a.target
+	if a.mode==FOLLOW {
+		let p = t+a.offset
+		return RigPose { turn: a.looks ? look_from(p, t) : a.turn, place: p }
+	}
+	if a.mode==ORBIT {
+		let p = t+_off(a.yaw, a.pitch, a.distance)
+		return RigPose { turn: look_from(p, t), place: p }
+	}
+	if a.mode==CHASE {
+		let f = model_draft.turned(a.target_turn, vec3(0.0, 0.0, 1.0))
+		let turns: f32 = math.atan2(f.x, f.z)/_TAU+a.yaw/_TAU
+		let c = chase(t, turns, a.offset.z, a.offset.y)
+		let p = c.to+_off(c.yaw, a.pitch, a.distance)
+		return RigPose { turn: look_from(p, c.to), place: p }
+	}
+	if a.mode==FIRST_PERSON {
+		let around = model_draft.turn(vec3(0.0, 1.0, 0.0), _PI+a.yaw)
+		let turn = model_draft.turned_by(model_draft.turned_by(a.target_turn, around), model_draft.turn(vec3(1.0, 0.0, 0.0), a.pitch))
+		return RigPose { turn: model_draft.unit_turn(turn), place: t+model_draft.turned(a.target_turn, a.offset) }
+	}
+	return RigPose { turn: look_from(a.place, t), place: a.place }
+}
+
+// Nearer to the pose that the rig asks for, and the shaking on top.
+fn settle(was: RigPose, to: RigPose, smoothing, dt: f32, known: bool, shakes: bool, move, turn: vec3) -> RigSettled {
+	var now = to
+	if known {
+		let k: f32 = smoothing<=0.0 ? 1.0 : 1.0-exp(-smoothing*dt)
+		now = RigPose { turn: model_draft.between(was.turn, to.turn, k), place: was.place+(to.place-was.place)*k }
+	}
+	if !shakes { return RigSettled { kept: now, shown: now } }
+	let a = model_draft.turned_by(now.turn, model_draft.turn(vec3(0.0, 1.0, 0.0), turn.y))
+	let b = model_draft.turned_by(a, model_draft.turn(vec3(1.0, 0.0, 0.0), turn.x))
+	let c = model_draft.turned_by(b, model_draft.turn(vec3(0.0, 0.0, 1.0), turn.z))
+	return RigSettled { kept: now, shown: RigPose { turn: model_draft.unit_turn(c), place: now.place+move } }
+}
+
+// From one camera to another: 0 the first, 1 the second.
+fn blend(a, b: RigShot, share: f32) -> RigShot {
+	let t: f32 = share*share*(3.0-2.0*share)
+	return RigShot {
+		turn: model_draft.between(a.turn, b.turn, t), eye: a.eye+(b.eye-a.eye)*t, fov: a.fov+(b.fov-a.fov)*t,
+		half_height: a.half_height+(b.half_height-a.half_height)*t, near_end: a.near_end+(b.near_end-a.near_end)*t, far_end: a.far_end+(b.far_end-a.far_end)*t
+	}
+}
+
+// From one heading to another in turns, the short way.
+fn between_turns(a, b, t: f32) -> f32 = a+(fmodf(b-a+1.5, 1.0)-0.5)*t
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// The eyes after the mouse moved: yaw and pitch in turns. Right on the screen is -X when the eyes look along +Z.
+fn look(now: vec2, dx, dy, rate, limit: f32, upside_down: bool) -> vec2 {
+	if !_finite(dx)||!_finite(dy)||!_finite(rate)||rate<0.0 { return now }
+	let yaw: f32 = fmodf(now.x-dx*rate, 1.0)
+	let pitch: f32 = now.y+(upside_down ? dy : -dy)*rate
+	let x: f32 = yaw<0.0 ? yaw+1.0 : yaw
+	let y: f32 = pitch<-limit ? -limit : limit<pitch ? limit : pitch
+	return vec2(x, y)
+}
+
+fn ahead(yaw, pitch: f32) -> vec3 {
+	let c: f32 = cos(pitch*_TAU)
+	return vec3(sin(yaw*_TAU)*c, sin(pitch*_TAU), cos(yaw*_TAU)*c)
+}
+
+fn _ask(mode: int) -> RigAsk = RigAsk {
+	turn: model_draft.no_turn(), target_turn: model_draft.no_turn(), place: vec3(0.0), target: vec3(10.0, 2.0, 5.0), offset: vec3(0.0, 2.0, 5.0), yaw: 0.0,
+	pitch: 0.3, distance: 8.0, mode: mode, looks: true
+}
+
+test "every rig that looks at its target has it ahead" {
+	for mode in [FOLLOW, ORBIT, LOOK_AT] {
+		let a = _ask(mode)
+		let p = pose(a)
+		let d = a.target-p.place
+		assert(dot(model_draft.turned(p.turn, vec3(0.0, 0.0, -1.0)), d)>0.9999*sqrt(dot(d, d)))
+	}
+}
+
+test "a rig comes nearer little by little" {
+	let from = RigPose { turn: model_draft.no_turn(), place: vec3(0.0) }
+	let to = pose(_ask(ORBIT))
+	let still = settle(from, to, 8.0, 0.0, true, false, vec3(0.0), vec3(0.0))
+	assert(still.kept.place.x==0.0)
+	assert(settle(from, to, 8.0, 0.1, false, false, vec3(0.0), vec3(0.0)).shown.place.x==to.place.x)
+}
+
+test "the eyes stop at the limit" {
+	assert(look(vec2(0.0, 0.0), 0.0, -10000.0, 0.001, 0.248, false).y==0.248)
+	assert(look(vec2(0.0, 0.0), 10.0, 0.0, 0.001, 0.248, false).x>0.9)
+	assert(abs(between_turns(0.9, 0.1, 0.5)-1.0)<0.000001)
+}

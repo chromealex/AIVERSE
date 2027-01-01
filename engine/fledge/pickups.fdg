@@ -1,0 +1,261 @@
+// Points that lie on the ground until somebody takes them (engine/mechanics/XpPickups.h): they land, live for a while, fly to who is near,
+// and add up when there are too many.
+//
+// They are read and changed where they lie in the memory of the owner, ORB words of 8 bytes each, seen as whole numbers, as numbers of
+// the simulation and as halves of 4 bytes.
+use real
+
+const ORB = 9 // number, owner or 0, value, place, two ticks, target or 0, speed
+const O_OWNER = 1
+const O_VALUE = 2
+const O_PLACE = 3
+const O_FROM = 12 // halves: since when, and from when it can be taken
+const O_READY = 13
+const O_TARGET = 7
+const O_SPEED = 8
+
+const TAKER = 6 // number, place, radius or 0, magnet and there: bytes
+const T_PLACE = 1
+const T_RADIUS = 4
+const T_MAGNET = 40
+const T_THERE = 41
+
+const DROP = 5 // owner, value, place
+
+// Rules, as numbers and as whole numbers.
+const TAKES = 0 // from how far
+const MAGNET = 1
+const GRABS = 2
+const SPEED = 3 // 0: taken at once
+const FASTER = 4
+const MOST_SPEED = 5
+const LIFE = 0
+const LANDS = 1
+const MOST = 2
+
+const MOST_VALUE = 1000000000000
+const MOST_ORBS = 65536
+const FAR = 100000
+
+const EVENT = 4 // kind, orb, player, value
+const DROPPED = 0
+const MERGED = 1
+const PUSHED_OUT = 2
+const EXPIRED = 3
+const DRAWN = 4
+const LET_GO = 5
+const TAKEN = 6
+
+fn rules_wrong[T: real.Real](n: [T], c: [long]) -> str {
+	let zero = real.whole(n[0], 0)
+	for i in 0..3 { if n[i]<zero||real.whole(zero, FAR)<n[i] { return "pickups: radii must be 0..100000" } }
+	if n[SPEED]<zero||n[FASTER]<zero||n[MOST_SPEED]<n[SPEED]||real.whole(zero, 1000)<n[MOST_SPEED] { return "pickups.attractSpeed: speeds must be 0..maxSpeed (maxSpeed <= 1000)" }
+	if zero<n[SPEED]&&!(zero<n[GRABS]) { return "pickups.grabRadius: must be positive with attraction" }
+	if c[LIFE]>10000000||c[LANDS]>10000000 { return "pickups.lifetime: ticks must be 0..10000000" }
+	if c[MOST]<1||c[MOST]>MOST_ORBS { return "pickups.maxOrbs: must be 1..65536" }
+	return ""
+}
+
+fn _near[T: real.Real](v: [T], at: int, low, far: T) -> bool =
+	!(v[at]<low||far<v[at]||v[at+1]<low||far<v[at+1]||v[at+2]<low||far<v[at+2])
+
+fn _sound_orb[T: real.Real](w: [long], n: [T], h: [u32], o: int, last, next: long, low, far: T) -> bool =
+	w[o]>last&&w[o]<next&&w[o+O_OWNER]>=0&&w[o+O_VALUE]>=1&&w[o+O_VALUE]<=MOST_VALUE&&_near(n, o+O_PLACE, low, far)&&h[2*o+O_READY]>=h[2*o+O_FROM]&&
+		w[o+O_TARGET]>=0&&!(n[o+O_SPEED]<far-far)
+
+fn sound[T: real.Real](w: [long], n: [T], h: [u32], many: int, next: long) -> bool {
+	if many>MOST_ORBS||next<1 { return false }
+	if many==0 { return true }
+	let far = real.whole(n[0], FAR)
+	let low = real.minus(far)
+	var last: long = 0
+	for i in 0..many {
+		if !_sound_orb(w, n, h, ORB*i, last, next, low, far) { return false }
+		last = w[ORB*i]
+	}
+	return true
+}
+
+// Squared, over the ground.
+fn _gap[T: real.Real](a: [T], i: int, b: [T], k: int) -> T {
+	let x = a[i]-b[k]
+	let z = a[i+2]-b[k+2]
+	return x*x+z*z
+}
+
+fn _tell(out: [long], kind: int, orb, player, value: long) {
+	push(out, kind)
+	push(out, orb)
+	push(out, player)
+	push(out, value)
+}
+
+// An orb goes to another place of the list. Who keeps the numbers in lists of their own moves them there too.
+fn move_words(w: [long], from, to: int) {
+	if from==to { return }
+	for k in 0..ORB { w[to+k] = w[from+k] }
+}
+
+// One tick. The orbs have room for as many more as `drops`; `next` is the number of the next. Takers are read as whole numbers, numbers
+// and bytes. Gives how many orbs there are, the next number, how many players got something, each and what, then the events; nothing if
+// something is not sound, and then the orbs are spoiled: the caller keeps its own.
+fn step[T: real.Real](n: [T], c: [long], w: [long], o: [T], h: [u32], before: int, given: long, drops: [long], places: [T], takers: [long], spots: [T], marks: [u8], tick: long, move: fn(int, int)) -> [long] {
+	let players = len(takers)/TAKER
+	let more = len(drops)/DROP
+	if more>MOST_ORBS||players>64||rules_wrong(n, c)!="" { return [] }
+	let zero = real.whole(n[0], 0)
+	let far = real.whole(zero, FAR)
+	let low = real.minus(far)
+	for i in 0..more {
+		let d = DROP*i
+		if drops[d]<0||drops[d+1]<1||drops[d+1]>MOST_VALUE||!_near(places, d+2, low, far) { return [] }
+	}
+	let order = array(players, 0)
+	for i in 0..players {
+		order[i] = TAKER*i
+		if takers[TAKER*i]<=0||!_near(spots, TAKER*i+T_PLACE, low, far)||spots[TAKER*i+T_RADIUS]<zero||far<spots[TAKER*i+T_RADIUS] { return [] }
+	}
+	sort_by(order, x => takers[x])
+	for i in 1..players { if takers[order[i]]==takers[order[i-1]] { return [] } }
+	let out: [long] = []
+	var many = before
+	var next = given
+	for i in 0..more {
+		let d = DROP*i
+		if many>=c[MOST] {
+			// it adds to the nearest of the same owner that nobody draws, else the first one goes
+			var best = -1
+			var nearest = zero
+			for k in 0..many {
+				let at = ORB*k
+				if w[at+O_OWNER]!=drops[d]||w[at+O_TARGET]!=0 { continue }
+				let gap = _gap(o, at+O_PLACE, places, d+2)
+				if best>=0&&!(gap<nearest) { continue }
+				best = at
+				nearest = gap
+			}
+			if best>=0 {
+				w[best+O_VALUE] = min(MOST_VALUE, w[best+O_VALUE]+drops[d+1])
+				_tell(out, MERGED, w[best], 0, drops[d+1])
+				continue
+			}
+			_tell(out, PUSHED_OUT, w[0], 0, w[O_VALUE])
+			many -= 1
+			for k in 0..many { move(ORB*k+ORB, ORB*k) }
+		}
+		if next==9223372036854775807 { return [] }
+		let at = ORB*many
+		many += 1
+		w[at] = next
+		w[at+O_OWNER] = drops[d]
+		w[at+O_VALUE] = drops[d+1]
+		for k in 0..3 { o[at+O_PLACE+k] = places[d+2+k] }
+		h[2*at+O_FROM] = tick
+		h[2*at+O_READY] = tick+c[LANDS]&0xffffffff
+		w[at+O_TARGET] = 0
+		o[at+O_SPEED] = zero
+		_tell(out, DROPPED, next, drops[d], drops[d+1])
+		next += 1
+	}
+	// Those who are there: place in `order`, number, and where they are on the ground with how far they take, squared.
+	let near: [int] = []
+	let ids: [long] = []
+	let reach: [T] = []
+	for k in 0..players {
+		let x = order[k]
+		if marks[8*x+T_THERE]==0 { continue }
+		let radius = zero<spots[x+T_RADIUS] ? spots[x+T_RADIUS] : n[TAKES]
+		push(near, k)
+		push(ids, takers[x])
+		push(reach, spots[x+T_PLACE])
+		push(reach, spots[x+T_PLACE+2])
+		push(reach, marks[8*x+T_MAGNET]!=0 ? real.most(radius*radius, n[MAGNET]*n[MAGNET]) : radius*radius)
+	}
+	let got = array(players, long(-1)) // -1: nothing
+	var kept = 0
+	var last: long = 0
+	for i in 0..many {
+		let at = ORB*i
+		let id = w[at]
+		let worth = w[at+O_VALUE]
+		if c[LIFE]!=0&&w[at+O_TARGET]==0&&(tick-long(h[2*at+O_FROM])&0xffffffff)>=c[LIFE] {
+			_tell(out, EXPIRED, id, 0, worth)
+			continue
+		}
+		if tick>=long(h[2*at+O_READY]) {
+			var who = -1
+			if w[at+O_TARGET]!=0 {
+				for k in 0..len(ids) { if ids[k]==w[at+O_TARGET] { who = near[k] } }
+				if who<0 {
+					_tell(out, LET_GO, id, w[at+O_TARGET], worth)
+					w[at+O_TARGET] = 0
+					o[at+O_SPEED] = zero
+				}
+			}
+			if who<0 {
+				// the nearest that it is near enough to
+				let owner = w[at+O_OWNER]
+				let ox = o[at+O_PLACE]
+				let oz = o[at+O_PLACE+2]
+				var nearest = zero
+				for k in 0..len(ids) {
+					let x = ox-reach[3*k]
+					let z = oz-reach[3*k+1]
+					let gap = x*x+z*z
+					if reach[3*k+2]<gap||who>=0&&!(gap<nearest)||owner!=0&&owner!=ids[k] { continue }
+					who = near[k]
+					nearest = gap
+				}
+				if who>=0 {
+					if !(zero<n[SPEED]) {
+						_tell(out, TAKEN, id, takers[order[who]], worth)
+						got[who] = min(MOST_VALUE, max(0, got[who])+worth)
+						continue
+					}
+					w[at+O_TARGET] = takers[order[who]]
+					o[at+O_SPEED] = n[SPEED]
+					_tell(out, DRAWN, id, w[at+O_TARGET], worth)
+				}
+			} else {
+				o[at+O_SPEED] = real.least(o[at+O_SPEED]+n[FASTER], n[MOST_SPEED])
+			}
+			if who>=0 {
+				_toward(o, at+O_PLACE, spots, order[who]+T_PLACE, o[at+O_SPEED])
+				if !(n[GRABS]*n[GRABS]<_gap(o, at+O_PLACE, spots, order[who]+T_PLACE)) {
+					_tell(out, TAKEN, id, w[at+O_TARGET], worth)
+					got[who] = min(MOST_VALUE, max(0, got[who])+worth)
+					continue
+				}
+			}
+		}
+		if !_sound_orb(w, o, h, at, last, next, low, far) { return [] }
+		last = id
+		move(at, ORB*kept)
+		kept += 1
+	}
+	if kept>MOST_ORBS||next<1 { return [] }
+	let told: [long] = [kept, next, 0]
+	for k in 0..players {
+		if got[k]<0 { continue }
+		told[2] += 1
+		push(told, takers[order[k]])
+		push(told, got[k])
+	}
+	for v in out { push(told, v) }
+	return told
+}
+
+fn _toward[T: real.Real](a: [T], i: int, b: [T], k: int, step: T) {
+	let x = b[k]-a[i]
+	let y = b[k+1]-a[i+1]
+	let z = b[k+2]-a[i+2]
+	let way = real.root(x*x+y*y+z*z)
+	if !(step<way)||way==real.whole(way, 0) {
+		for c in 0..3 { a[i+c] = b[k+c] }
+		return
+	}
+	let part = step/way
+	a[i] = a[i]+x*part
+	a[i+1] = a[i+1]+y*part
+	a[i+2] = a[i+2]+z*part
+}

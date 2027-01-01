@@ -13,7 +13,9 @@
 #include <cstring>
 #include <ctime>
 #include <fstream>
+#include <map>
 #include <thread>
+#include "engine/fledge/CityLoad.h"
 #include "engine/net/HeroInput.h"
 #include "engine/net/Udp.h"
 #include "engine/meta/Modules.h"
@@ -28,6 +30,8 @@
 
 using namespace nemi;
 namespace city = nemi::net::city;
+namespace load_text = nemi::fledge::city_load;
+using load_text::Thumb;
 
 namespace {
 struct Args {
@@ -79,20 +83,13 @@ double rssMb() {
     while (std::getline(f, line)) if (line.rfind("VmRSS:", 0) == 0) return std::atof(line.c_str() + 6) / 1024.0;
     return 0;
 }
-struct Thumbs { uint64_t next = 0; uint32_t rng = 1; direct_control::Input in; };
-uint32_t roll(uint32_t& s) { s ^= s << 13; s ^= s >> 17; s ^= s << 5; return s; }
-// A wandering player: a new direction every 0.5-2.5 s, stands a fifth of the time, shoots now and then.
-bool wander(Thumbs& t, uint64_t now, uint8_t slot, Command& out) {
-    if (now < t.next) return false;
-    t.next = now + 500 + roll(t.rng) % 2000;
+// A wandering player: is there a command to send?
+bool wander(Thumb& t, uint64_t now, uint8_t slot, Command& out) {
+    if (!load_text::wander(t, now)) return false;
     direct_control::Input in;
-    in.moveAngle = int32_t(roll(t.rng) & 0xFFFF);
-    in.moveMag = roll(t.rng) % 5 ? 1000 : 0;
-    in.aimAngle = in.moveAngle;
-    in.fire = roll(t.rng) % 40 == 0;
-    in.aim = in.fire;
-    if (in == t.in) return false;
-    t.in = in;
+    in.moveAngle = in.aimAngle = t.angle;
+    in.moveMag = t.mag;
+    in.fire = in.aim = t.fire;
     out = net::heroInputCommand(slot, in);
     return true;
 }
@@ -109,12 +106,12 @@ int runLoad(const Args& a) {
     const auto seats = server.seats();
     if (seats.size() < size_t(a.players)) { std::fprintf(stderr, "only %zu seats\n", seats.size()); return 1; }
     std::vector<std::unique_ptr<city::Client>> clients;
-    std::vector<Thumbs> thumbs(size_t(a.players));
+    std::vector<Thumb> thumbs(size_t(a.players));
     for (int i = 0; i < a.players; ++i) {
         auto pair = net::makeLoopbackPair();
         if (!server.attach(seats[size_t(i)], std::move(pair.first), "bot-" + std::to_string(i + 1))) { std::fprintf(stderr, "attach %d failed\n", i); return 1; }
         clients.push_back(std::make_unique<city::Client>(std::move(pair.second), server.content()));
-        thumbs[size_t(i)].rng = uint32_t(a.seed * 2654435761u + uint32_t(i) * 40503u + 1);
+        thumbs[size_t(i)].chance = load_text::chance(a.seed, size_t(i));
     }
     Simulation& sim = server.simulation();
     const uint32_t rate = sim.tickRate(), ticks = uint32_t(a.seconds) * rate, warm = 2 * rate;
@@ -145,33 +142,21 @@ int runLoad(const Args& a) {
         if (t >= warm && t % rate == 0) for (auto& c : clients) { inView += c->entities().size(); ++samples; }
     }
     for (auto& c : clients) c->poll(uint64_t(ticks + warm) * 1000 / rate);
-    std::sort(stepMs.begin(), stepMs.end());
-    double sum = 0;
-    for (double v : stepMs) sum += v;
-    const double avg = sum / double(stepMs.size()), p99 = stepMs[stepMs.size() * 99 / 100], worst = stepMs.back();
+    const auto [avg, p99, worst] = load_text::times(stepMs);
     uint64_t in = gone[0], out = gone[1], snaps = gone[2];
     for (auto& c : clients) { in += c->bytesIn(); out += c->bytesOut(); snaps += c->snapshots(); }
-    const double secs = double(ticks + warm) / rate, n = double(a.players);
     if (rejoined) std::fprintf(stderr, "rejoined %llu times\n", (unsigned long long)rejoined);
     const city::Stats& s = server.stats();
     size_t cars = 0, people = 0, units = 0;
     sim.world().each<game::Unit, Transform>([&](Entity, game::Unit&, Transform&) { ++units; });
     if (game::trafficData(sim.world())) if (game::trafficStore(sim)) { cars = sim.world().countExisting<game::TrafficCar>(); people = sim.world().countExisting<game::TrafficPerson>(); }
-    std::printf("{\"players\": %d, \"replicate\": \"%s\", \"radius\": %d, \"rate\": %d, \"seconds\": %d, \"setupMs\": %.0f, "
-                "\"stepAvgMs\": %.3f, \"stepP99Ms\": %.3f, \"stepMaxMs\": %.3f, \"broadcastAvgMs\": %.3f, \"cpuShare\": %.3f, "
-                "\"downBytesPerSec\": %.0f, \"upBytesPerSec\": %.0f, \"snapshotsPerSec\": %.1f, \"entitiesPerSnapshot\": %.1f, \"inView\": %.1f, "
-                "\"simEvents\": %llu, \"premisesTold\": %llu, \"events\": %llu, \"rejected\": %llu, \"trafficCars\": %zu, \"trafficPeople\": %zu, \"entities\": %zu, \"rssMb\": %.0f}\n",
-                a.players, a.replicate.c_str(), a.radius, a.rate, a.seconds, setupMs, avg, p99, worst,
-                double(s.broadcastNs) / 1e6 / double(std::max<uint64_t>(1, s.snapshots / uint64_t(a.players))), avg * rate / 1000.0,
-                double(in) / secs / n, double(out) / secs / n, double(snaps) / secs / n,
-                s.snapshots ? double(s.entities) / double(s.snapshots) : 0.0, samples ? double(inView) / double(samples) : 0.0,
-                (unsigned long long)s.simEvents, (unsigned long long)s.premisesTold, (unsigned long long)s.events, (unsigned long long)s.rejected, cars, people, units, rssMb());
-    std::vector<std::pair<uint64_t, uint16_t>> top;
-    for (auto& [type, count] : s.byType) top.push_back({count, type});
-    std::sort(top.rbegin(), top.rend());
-    std::fprintf(stderr, "snapshot entries by type:");
-    for (size_t i = 0; i < top.size() && i < 10; ++i) std::fprintf(stderr, " %s %.1f%%", server.module().rules().types[top[i].second].id.c_str(), 100.0 * double(top[i].first) / double(std::max<uint64_t>(1, s.entities)));
-    std::fprintf(stderr, "\n");
+    std::printf("%s\n", load_text::run(a.replicate, {a.players, a.radius, a.rate, a.seconds, int64_t(ticks + warm), int64_t(rate), int64_t(in), int64_t(out), int64_t(snaps),
+        int64_t(s.snapshots), int64_t(s.entities), int64_t(s.broadcastNs), int64_t(inView), int64_t(samples), int64_t(s.simEvents), int64_t(s.premisesTold), int64_t(s.events),
+        int64_t(s.rejected), int64_t(cars), int64_t(people), int64_t(units)}, {setupMs, avg, p99, worst, rssMb()}).c_str());
+    std::vector<std::string> names;
+    std::vector<int64_t> counts;
+    for (auto& [type, count] : std::map(s.byType.begin(), s.byType.end())) { names.push_back(server.module().rules().types[type].id); counts.push_back(int64_t(count)); }
+    std::fprintf(stderr, "%s\n", load_text::top(names, counts, s.entities).c_str());
     return 0;
 }
 
@@ -244,11 +229,9 @@ int runServe(const Args& a) {
         } else std::this_thread::sleep_for(std::chrono::milliseconds(1));
         if (now - lastReport >= 5000) {
             const city::Stats& s = server.stats();
-            const double secs = double(now - lastReport) / 1000.0, n = double(std::max<size_t>(1, peak));
-            std::printf("t=%4llus clients %3zu step avg %.2f ms max %.2f ms late %llu | down %.0f B/s per client, %.1f entities per snapshot | rss %.0f MB\n",
-                        (unsigned long long)((now - start) / 1000), server.clients(), steps ? stepSum / steps : 0.0, stepMax, (unsigned long long)late,
-                        double(s.snapshotBytes + s.reliableBytes - before.snapshotBytes - before.reliableBytes) / secs / n,
-                        s.snapshots > before.snapshots ? double(s.entities - before.entities) / double(s.snapshots - before.snapshots) : 0.0, rssMb());
+            std::printf("%s\n", load_text::state({int64_t((now - start) / 1000), int64_t(server.clients()), int64_t(late),
+                int64_t(s.snapshotBytes + s.reliableBytes - before.snapshotBytes - before.reliableBytes), int64_t(s.entities - before.entities),
+                int64_t(s.snapshots - before.snapshots), int64_t(peak)}, {double(now - lastReport) / 1000.0, steps ? stepSum / steps : 0.0, stepMax, rssMb()}).c_str());
             std::fflush(stdout);
             before = s; lastReport = now; stepSum = 0; stepMax = 0; steps = 0; late = 0; peak = server.clients();
         }
@@ -268,13 +251,13 @@ int runBots(const Args& a) {
     const std::string host = a.connect.substr(0, colon);
     const uint16_t port = uint16_t(std::atoi(a.connect.c_str() + colon + 1));
     std::vector<std::unique_ptr<city::Client>> clients;
-    std::vector<Thumbs> thumbs(size_t(a.players));
+    std::vector<Thumb> thumbs(size_t(a.players));
     for (int i = 0; i < a.players; ++i) {
         auto conn = net::connectUdp(host, port);
         if (!conn) { std::fprintf(stderr, "cannot connect\n"); return 1; }
         const std::string name = "bot-" + std::to_string(i + 1);
         clients.push_back(std::make_unique<city::Client>(std::move(conn), content, name, a.key.empty() ? std::vector<uint8_t>{} : city::ticket(city::fromHex(a.key), name, int64_t(std::time(nullptr)) + 3600)));
-        thumbs[size_t(i)].rng = uint32_t(a.seed * 2654435761u + uint32_t(i) * 40503u + 1);
+        thumbs[size_t(i)].chance = load_text::chance(a.seed, size_t(i));
     }
     std::unique_ptr<Simulation> local;
     std::unique_ptr<city::Mirror> mirror;
@@ -300,9 +283,7 @@ int runBots(const Args& a) {
     size_t ready = 0;
     uint64_t in = 0, out = 0, snaps = 0;
     for (auto& c : clients) { ready += c->ready(); in += c->bytesIn(); out += c->bytesOut(); snaps += c->snapshots(); }
-    const double secs = double(a.seconds), n = double(std::max<size_t>(1, ready));
-    std::printf("{\"bots\": %d, \"ready\": %zu, \"downBytesPerSec\": %.0f, \"upBytesPerSec\": %.0f, \"snapshotsPerSec\": %.1f, \"inView\": %.1f}\n",
-                a.players, ready, double(in) / secs / n, double(out) / secs / n, double(snaps) / secs / n, samples ? double(inView) / double(samples) : 0.0);
+    std::printf("%s\n", load_text::far({a.players, int64_t(ready), a.seconds, int64_t(in), int64_t(out), int64_t(snaps), int64_t(inView), int64_t(samples)}).c_str());
     if (mirror) {
         size_t units = 0, moving = 0;
         local->world().each<game::Unit, Transform>([&](Entity e, game::Unit& u, Transform& t) {

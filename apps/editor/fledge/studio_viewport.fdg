@@ -1,0 +1,160 @@
+// What a page may send for the scene window of Studio: keys, pointer, camera. A page helps its person, but the check here is the one that
+// counts. The host is StudioHost::viewportInput in apps/studio-native/StudioHost.cpp.
+// GPU-TWIN: exempt — checks of single values.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+
+fn _number(at: data.Node, name: str) -> f64 { // of what is no number: infinite, so no bounds let it through
+	let v = data.member(at, name)
+	return v.kind==data.NUMBER&&is_f64(v.text) ? f64(v.text) : 1.0e308*10.0
+}
+
+fn _within(at: data.Node, names: str, most: f64) -> bool {
+	for name in split(names, " ") { if !(abs(_number(at, name))<=most) { return false } }
+	return true
+}
+
+fn _need(right: bool, wrong: str) -> ! {
+	if !right { fail(wrong) }
+}
+
+fn _truths(at: data.Node, names, wrong: str) -> ! {
+	for name in split(names, " ") { if data.member(at, name).kind!=data.TRUTH { fail(wrong) } }
+}
+
+// A mask of buttons, or one button: a whole number from 0.
+fn _whole(at: data.Node, name: str, most: int, wrong: str) -> int! {
+	let x = _number(at, name)
+	if !(x>=0.0&&x<=f64(most))||floor(x)!=x { fail(wrong) }
+	return int(x)
+}
+
+// Letters are 0 to 25, then the names below in their order.
+const _NAMES = "home arrowleft arrowright arrowup arrowdown escape delete bracketleft bracketright backspace [ ]"
+
+fn _place(key: str) -> int {
+	if len(key)==1&&key[0]>='a'&&key[0]<='z' { return int(key[0])-'a' }
+	let names = split(_NAMES, " ")
+	for i in 0..len(names) { if names[i]==key { return 26+i } }
+	return -1
+}
+
+fn _key(a: data.Node) -> data.Node! {
+	_truths(a, "shift ctrl alt command down repeat", "Invalid Scene key modifiers")?
+	var key = _place(data.text_in(a, "key", ""))
+	if key<0 { fail("Unknown Scene physical key") }
+	if key>=35 { key -= 3 } // other names of delete and the brackets
+	_whole(a, "buttons", 7, "Invalid Scene key buttons")?
+	return data.number_of(key)
+}
+
+fn _pointer(a: data.Node) -> data.Node! {
+	let phases = ["down", "move", "up"]
+	var phase = -1
+	for i in 0..3 { if data.text_in(a, "phase", "")==phases[i] { phase = i } }
+	let button = _number(a, "button")
+	if phase<0||!(button>=0.0&&button<=2.0)||floor(button)!=button { fail("Invalid Scene pointer phase/button") }
+	_need(_within(a, "x y", 40000.0), "Invalid Scene pointer location")?
+	_need(_within(a, "dx dy", 1000.0), "Invalid Scene pointer delta")?
+	_need(_within(a, "width height", 20000.0), "Invalid Scene pointer extent")?
+	let x = _number(a, "x")
+	let y = _number(a, "y")
+	let w = _number(a, "width")
+	let h = _number(a, "height")
+	if w<2.0||h<2.0||phase==0&&(x<0.0||y<0.0||x>w||y>h) { fail("Invalid Scene pointer bounds") }
+	_truths(a, "shift ctrl alt command", "Invalid Scene pointer modifiers")?
+	return data.number_of(phase)
+}
+
+// The hand that flies the camera; gives the places of its keys.
+fn _camera_hand(a: data.Node) -> data.Node! {
+	_whole(a, "buttons", 7, "Invalid Scene physical buttons")?
+	_truths(a, "alt command ctrl shift", "Invalid Scene physical modifiers")?
+	let device = data.text_in(a, "device", "")
+	let out = data.new_list()
+	if device=="pointer" {
+		_need(_within(a, "dx dy", 1000.0), "Invalid Scene physical motion")?
+	} else if device=="wheel" {
+		_need(_within(a, "wheel", 8192.0), "Invalid Scene wheel")?
+	} else if device=="keyboard" {
+		let keys = data.member(a, "keys")
+		let time = _number(a, "elapsedMs")
+		if keys.kind!=data.LIST||len(keys.items)>16||!(time>=0.0&&time<=100.0) { fail("Invalid Scene keyboard sample") }
+		for k in keys.items {
+			if k.kind!=data.TEXT { fail("Invalid Scene key") }
+			let place = _place(k.text)
+			if place<0||place>30 { fail("Unknown Scene key") }
+			push(out.items, data.number_of(place))
+		}
+	} else { fail("Unknown Scene physical device") }
+	return out
+}
+
+fn _extent(a: data.Node, wrong: str) -> ! {
+	if !_within(a, "x y", 1.0e308)||!_within(a, "width height", 20000.0) { fail(wrong) }
+	if _number(a, "width")<2.0||_number(a, "height")<2.0 { fail(wrong) }
+}
+
+// A stored camera; what is no number counts as 0 there.
+fn _bookmark(set: data.Node) -> ! {
+	if set.kind!=data.OBJECT { return }
+	for name in ["x", "y", "z", "distance", "yaw", "pitch"] {
+		if data.member(set, name).kind==data.NUMBER&&!_within(set, name, 1000000.0) { fail("Invalid camera") }
+	}
+	if !data.has_name(set, "fov") { return }
+	let fov = _number(set, "fov")
+	if !(fov>0.0&&fov<3.141592653589793) { fail("Invalid camera field of view") }
+}
+
+// The request itself, with its "kind".
+fn _check(a: ops.Ask) -> data.Node! {
+	let q = a.params
+	let kind = data.text_in(q, "kind", "")
+	if kind=="sceneKey" { return _key(q) }
+	if kind=="scenePointer" { return _pointer(q) }
+	if kind=="cameraPhysical" { return _camera_hand(q) }
+	if kind=="orbit"||kind=="look"||kind=="pan" {
+		_need(_within(q, "dx dy", 1000.0), "Invalid "+kind+" delta")?
+	} else if kind=="move" {
+		_need(_within(q, "right up forward", 50.0), "Invalid camera movement")?
+	} else if kind=="view" {
+		_need(_within(q, "yaw", 100.0)&&_within(q, "pitch", 1.5708), "Invalid camera orientation")?
+	} else if kind=="areaGesture"||kind=="handle" {
+		_extent(q, "Invalid move coordinates")?
+	} else if kind=="hover" {
+		_need(len(data.text_in(q, "id", ""))<=256, "Invalid hover id")?
+	} else if kind=="camera" {
+		_bookmark(data.member(q, "set"))?
+	} else if kind=="zoom" {
+		_need(_within(q, "amount", 1000.0), "Invalid zoom delta")?
+	} else if kind=="pick"||kind=="placeAsset" {
+		let wrong = "Invalid pick coordinates"
+		_extent(q, wrong)?
+		let x = _number(q, "x")
+		let y = _number(q, "y")
+		if x<0.0||y<0.0||x>_number(q, "width")||y>_number(q, "height") { fail(wrong) }
+	}
+	return data.nothing()
+}
+
+fn table() -> [ops.Op] = [ops.Op { name: "check", about: "", schema: "", needs: "", run: a => ops.result(_check(a)?) }]
+
+fn _said(text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = _check(ops.Ask { params: params, around: data.nothing(), file: [] }) { return data.write(out) } else e { return e }
+}
+
+test "the scene window" {
+	let hand = ",'shift':false,'ctrl':false,'alt':false,'command':true"
+	let key = "{'kind':'sceneKey','buttons':0,'down':true,'repeat':false"+hand+",'key':"
+	assert _said(key+"'b'}")=="1"&&_said(key+"'home'}")=="26"&&_said(key+"'delete'}")=="32"&&_said(key+"'backspace'}")=="32"
+	assert _said(key+"'['}")=="33"&&_said(key+"']'}")=="34"&&_said(key+"'bracketright'}")=="34"&&_said(key+"'f1'}")=="Unknown Scene physical key"
+	let pointer = "{'kind':'scenePointer','button':1,'x':5,'y':5,'dx':0,'dy':0,'width':10,'height':10"+hand+",'phase':"
+	assert _said(pointer+"'up'}")=="2"&&_said(replace(pointer, "'x':5", "'x':11")+"'down'}")=="Invalid Scene pointer bounds"
+	let fly = "{'kind':'cameraPhysical','buttons':7,'device':'keyboard','elapsedMs':16"+hand+",'keys':"
+	assert _said(fly+"['a','home','arrowdown']}")=="[0,26,30]"&&_said(fly+"['escape']}")=="Unknown Scene key"
+	assert _said("{'kind':'view','yaw':1,'pitch':1.6}")=="Invalid camera orientation"&&_said("{'kind':'pan','dx':1}")=="Invalid pan delta"
+	assert _said("{'kind':'pick','x':3,'y':3,'width':2,'height':9}")=="Invalid pick coordinates"&&_said("{'kind':'focus'}")=="null"
+	assert _said("{'kind':'camera','set':{'x':1,'fov':4}}")=="Invalid camera field of view"
+}

@@ -1,0 +1,156 @@
+// Pictures of clouds of soft points on the CPU: the reference for what the graphics card draws, and the picture that Studio shows of a scan.
+use math
+use model_draft
+use splat_cloud
+use splat_view
+use vector
+
+const _FAINT: f32 = 0.003921568859368563
+const _RAD: f32 = 3.14159265
+
+// The points in their order, for drawing. Numbers are copied as bits.
+fn gather(seen, pairs, out: [int]) {
+	let count = min(len(seen)/splat_view.SEEN, len(pairs)/2)
+	for i in 0..count {
+		let from = pairs[i*2+1]*splat_view.SEEN
+		let to = i*splat_view.SEEN
+		if from<len(seen) { for k in 0..splat_view.SEEN { out[to+k] = seen[from+k] } }
+	}
+}
+
+// The pixels that a point can touch.
+value struct _Box {
+	left, right, bottom, top: int
+}
+
+fn _box(n: [f32], at, wide, high: int) -> _Box {
+	let radius = n[at+6]
+	return _Box { left: max(0, int(ceil(n[at]-radius-0.5))), right: min(wide-1, int(floor(n[at]+radius-0.5))),
+		bottom: max(0, int(ceil(n[at+1]-radius-0.5))), top: min(high-1, int(floor(n[at+1]+radius-0.5))) }
+}
+
+// Points one over another, from the far ones on. Red, green, blue and cover of each pixel, colours times cover, the lowest row first.
+// `colours` is `n` as whole numbers.
+fn paint(n: [f32], colours: [int], count, wide, high: int, out: [f32]) {
+	for i in 0..count {
+		let at = i*splat_view.SEEN
+		if !(n[at+6]>0.0) { continue }
+		let bytes = colours[at+7]
+		let red = f32(bytes&255)/255.0
+		let green = f32(bytes>>8&255)/255.0
+		let blue = f32(bytes>>16&255)/255.0
+		let cover = f32(bytes>>24&255)/255.0
+		let box = _box(n, at, wide, high)
+		let a = n[at+2]
+		let b = n[at+3]
+		let c = n[at+4]
+		for y in box.bottom..box.top+1 {
+			let dy = f32(y)+0.5-n[at+1]
+			for x in box.left..box.right+1 {
+				let dx = f32(x)+0.5-n[at]
+				let power = -0.5*(a*dx*dx+c*dy*dy)-b*dx*dy
+				if power>0.0 { continue }
+				let alpha = min(0.99, cover*math.exp(power))
+				if alpha<_FAINT { continue }
+				let to = (y*wide+x)*4
+				let left = 1.0-alpha
+				out[to] = red*alpha+out[to]*left
+				out[to+1] = green*alpha+out[to+1]*left
+				out[to+2] = blue*alpha+out[to+2]*left
+				out[to+3] = alpha+out[to+3]*left
+			}
+		}
+	}
+}
+
+// How far the nearest point is that covers a pixel by itself at least as much as `cut`; infinite where there is none.
+fn depths(n: [f32], colours: [int], count, wide, high: int, cut: f32, out: [f32]) {
+	let least = max(cut, _FAINT)
+	for i in 0..len(out) { out[i] = math.INF }
+	for i in 0..count {
+		let at = i*splat_view.SEEN
+		if !(n[at+6]>0.0) { continue }
+		let cover = f32(colours[at+7]>>24&255)/255.0
+		let box = _box(n, at, wide, high)
+		for y in box.bottom..box.top+1 {
+			let dy = f32(y)+0.5-n[at+1]
+			for x in box.left..box.right+1 {
+				let dx = f32(x)+0.5-n[at]
+				let power = -0.5*(n[at+2]*dx*dx+n[at+4]*dy*dy)-n[at+3]*dx*dy
+				if power>0.0||min(0.99, cover*math.exp(power))<least { continue }
+				let to = y*wide+x
+				out[to] = min(out[to], n[at+5])
+			}
+		}
+	}
+}
+
+// From where a picture is taken: around the middle of the cloud, in degrees, and as far as `far` times its size.
+value struct SplatShot {
+	wide, high: int
+	yaw, pitch, far, open: f32 // open: how much of the world there is from the bottom to the top, in degrees
+	ground: int // the colour behind, red in the lowest byte
+}
+
+// Room for the points of a picture: what is seen of each, and the same memory as whole numbers.
+struct Room {
+	seen, ordered: [f32]
+	colours, ordered_colours: [int]
+}
+
+// The picture, 4 bytes for a pixel, the highest row first. How many points show.
+fn preview(c: splat_cloud.Cloud, s: SplatShot, room: Room, out: [u8]) -> int {
+	let box = splat_cloud.bounds(c)
+	let some = c.count>0
+	var middle = vec3(0.0)
+	var radius: f32 = 1.0
+	if some {
+		middle = 0.5*(box.low+box.high)
+		let d = box.high-box.low
+		radius = max(0.001, 0.5*sqrt(dot(d, d)))
+	}
+	let yaw = s.yaw*_RAD/180.0
+	let pitch = s.pitch*_RAD/180.0
+	let half: f32 = math.tan(0.5*s.open*_RAD/180.0)
+	let far = max(0.05, s.far)*radius/half*0.5+radius
+	let cp: f32 = math.cos(pitch)
+	let sp: f32 = math.sin(pitch)
+	let cy: f32 = math.cos(yaw)
+	let sy: f32 = math.sin(yaw)
+	let eye = vec3(middle.x+far*cp*sy, middle.y+far*sp, middle.z+far*cp*cy)
+	let m = model_draft.view(eye, middle, vec3(0.0, 1.0, 0.0))
+	let focal = 0.5*f32(s.high)/half
+	let look = splat_view.looking(splat_view.SplatLook { right: m[0], up: m[1], back: m[2], origin: m[3], eye: vec4(eye, 0.0),
+		focal: vec4(focal, focal, f32(s.wide), f32(s.high)), depth: vec4(0.01*radius, 0.0, 0.0, 0.0), count: c.count, degree: c.degree,
+		more: splat_cloud.more_of(c.degree)*3, flags: c.smoothed ? 1 : 0 }, some ? box.low : vec3(1e30), some ? box.high : vec3(-1e30))
+	let n: [f32] = array(c.count*splat_view.RECORD, 0.0)
+	splat_view.records(c, [], [], n)
+	let keys: [int] = array(c.count, 0)
+	let pairs: [int] = array(c.count*2, 0)
+	let shown = splat_view.project(n, c.more, look, room.seen, room.colours, keys)
+	splat_view.sort(keys, pairs)
+	gather(room.colours, pairs, room.ordered_colours)
+	let pixels: [f32] = array(s.wide*s.high*4, 0.0)
+	paint(room.ordered, room.ordered_colours, c.count, s.wide, s.high, pixels)
+	let red = f32(s.ground&255)/255.0
+	let green = f32(s.ground>>8&255)/255.0
+	let blue = f32(s.ground>>16&255)/255.0
+	for y in 0..s.high {
+		var from = (s.high-1-y)*s.wide*4
+		var to = y*s.wide*4
+		for _ in 0..s.wide {
+			let left = 1.0-min(max(pixels[from+3], 0.0), 1.0)
+			out[to] = _byte(pixels[from]+red*left)
+			out[to+1] = _byte(pixels[from+1]+green*left)
+			out[to+2] = _byte(pixels[from+2]+blue*left)
+			out[to+3] = 255
+			from += 4
+			to += 4
+		}
+	}
+	return shown
+}
+
+fn _byte(v: f32) -> int {
+	return int(floor(f64(min(max(v, 0.0), 1.0)*255.0)+0.5))
+}

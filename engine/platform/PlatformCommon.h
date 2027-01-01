@@ -1,6 +1,7 @@
 // Internal helpers shared by platform implementations.
 #pragma once
 #include "Platform.h"
+#include "HostRules.h"
 #include "engine/pack/Chunks.h"
 #include "engine/pack/Pack.h"
 #include <cstdio>
@@ -84,20 +85,18 @@ void applyFullscreen(bool on);
 // screenshots show the same moment of the match on every platform regardless of GPU speed.
 class FrameClock {
 public:
-    static constexpr double kMaxDt = 0.25;
     explicit FrameClock(bool fixedStep = false) : fixed_(fixedStep) {}
     double tick(double nowSeconds) {
         pollContent();   // pack chunk downloads progress between frames
         pluginFrame();   // native plugin replies/events reach the game thread
-        double dt = started_ ? nowSeconds - last_ : 1.0 / 60.0;
-        last_ = nowSeconds; started_ = true;
-        if (fixed_) return 1.0 / 60.0;
-        return dt < 0 ? 0 : dt > kMaxDt ? kMaxDt : dt;
+        const double dt = frameTime(nowSeconds, last_, fixed_);
+        last_ = nowSeconds;
+        return dt;
     }
-    void reset() { started_ = false; } // call when rendering resumes after a pause
+    void reset() { last_ = -1; } // call when rendering resumes after a pause
 private:
-    double last_ = 0;
-    bool started_ = false, fixed_ = false;
+    double last_ = -1;   // below 0: no frame yet
+    bool fixed_ = false;
 };
 
 // NEMI_SCREENSHOT=out.ppm NEMI_EXIT_AFTER_FRAMES=N: render N frames, save the last one, quit.
@@ -107,15 +106,7 @@ struct CaptureRequest {
     bool active() const { return frames > 0; }
 };
 CaptureRequest captureRequestFromEnv();
-// rgba: bottom-up rows (as glReadPixels returns them); written as a top-down binary PPM.
-bool writePPM(const std::string& path, int w, int h, const unsigned char* rgba);
-
-// Map an ASCII letter/digit to Key.
-inline Key keyFromAscii(int c) {
-    if (c >= 'a' && c <= 'z') c -= 32;
-    if (c >= 'A' && c <= 'Z') return Key(int(Key::A) + (c - 'A'));
-    if (c >= '0' && c <= '9') return Key(int(Key::Num0) + (c - '0'));
-    return Key::Unknown;
-}
+// rgba: bottom-up rows (as glReadPixels returns them) or top-down ones (Vulkan, Metal); written as a binary PPM.
+bool writePPM(const std::string& path, int w, int h, const unsigned char* rgba, bool bottomUp = true);
 
 } // namespace nemi::platform::detail

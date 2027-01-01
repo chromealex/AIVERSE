@@ -1,0 +1,42 @@
+use game/clones
+use game/game_core as core
+use game/game_state
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/vision
+
+fn _match(shared:bool) -> setup.Played! {
+	let players:[str]=[]
+	let units:[str]=[]
+	for i in 0..12 { push(players,"{\"team\":"+str(1+i%3)+"}") }
+	for i in 0..72 {
+		push(units,"{\"type\":\"pilot\",\"owner\":"+str(1+i%12)+",\"pos\":["+str(1+2*(i%12))+","+str(1+2*(i/12))+"]}")
+	}
+	let w=setup._small("{\"size\":[28,18],\"players\":["+join(players,",")+"],\"entities\":["+join(units,",")+"]}")
+	w.rules=@"{""types"":{""pilot"":{""sight"":4,""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true,""shareAllies"":"+(shared ? "true" : "false")+"}}"
+	return setup.begin(w)?
+}
+
+test "city vision keeps per-seat cell order through movement, overlap and exploration" {
+	for shared in [false,true] {
+		let fast=_match(shared)?
+		let slow=_match(shared)?
+		vision.set_vision_reference(slow.run.g,true)
+		let a=fast.run.g
+		let b=slow.run.g
+		for i in 0..6 {
+			for p in [fast,slow] {
+				let g=p.run.g
+				g.transform.data[pools.row(g.transform,p.placed[i])].pos.x=num.of(18+i)
+				vision.vision_pass(g,core.rules(g))
+			}
+			let order=game_state.gather_sides2(a,it=>it.cells)
+			assert len(order)==13&&len(order[1])>0
+			assert clones.same_list_list_int(order,game_state.gather_sides2(b,it=>it.cells))
+			assert clones.same_list_list_u8(game_state.gather_sides(a,it=>it.cells),game_state.gather_sides(b,it=>it.cells))
+			assert (len(order[1])==len(order[4]))||!shared
+		}
+	}
+}

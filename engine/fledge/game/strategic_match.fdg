@@ -1,0 +1,84 @@
+// Strategic.cpp:: simulate. The turn host resumes its original order with
+// survivors from a regular two-seat match.
+use campaign
+use game/command
+use game/components
+use game/game
+use game/game_core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/vec
+use game_data as data
+
+fn _seat(g: game.Game, e: pools.Entity) -> int {
+	if pools.get(g.unit, e).hp>num.zero() {
+		if let owner = pools.find(g.owner, e) { return owner.player }
+	}
+	return 0
+}
+
+fn _alive(g: game.Game, side: int) -> bool {
+	for e in g.unit.owner { if _seat(g, e)==side { return true } }
+	return false
+}
+
+fn _attack(r: run.Run, side: int) {
+	let g = r.g
+	let foes: [vec.V3] = []
+	for e in g.unit.owner {
+		let seat = _seat(g, e)
+		if seat==0||seat==side { continue }
+		if let t = pools.find(g.transform, e) { push(foes, t.pos) }
+	}
+	if len(foes)==0 { return }
+	for e in g.unit.owner {
+		if _seat(g, e)!=side||!pools.has(g.transform, e) { continue }
+		if let orders = pools.find(g.orders, e) { if len(orders.queue)>0 { continue } }
+		if let combat = pools.find(g.combat, e) { if pools.alive(g.living, combat.target_) { continue } }
+		let here = pools.get(g.transform, e).pos
+		var best = foes[0]
+		for target_ in foes {
+			if vec.square2(vec.ground(target_-here))<vec.square2(vec.ground(best-here)) { best = target_ }
+		}
+		let c = command.new_command()
+		c.player = side
+		c.type_ = components.CMD_ATTACK
+		c.units = [e]
+		c.point = best
+		run.submit(r, c)
+	}
+}
+
+fn _survivors(g: game.Game, side: int) -> [campaign.Stack] {
+	let left: [campaign.Stack] = []
+	for e in g.unit.owner {
+		if _seat(g, e)!=side { continue }
+		let kind = game_core.rules(g).types[pools.get(g.unit, e).type_].id
+		var found = false
+		for stack in left { if stack.kind==kind { stack.count += 1
+			found = true
+			break } }
+		if !found { push(left, campaign.Stack {kind, count: 1}) }
+	}
+	return left
+}
+
+fn simulate(rules, map_: data.Node, seed: long, turn, province, seconds: int) -> [[campaign.Stack]]! {
+	let book = data.twin(rules)
+	data.put(book,"victory", data.parse(@"{""mode"":""score"",""seconds"":100000,""keyLoses"":false}")?)
+	let wish = setup.Wish {
+		rules: data.write(book), map_: data.write(map_), seed: unchecked(u64(seed)^u64(turn)*1000003^u64(province)*7919),
+		rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	}
+	let m = setup.begin(wish)?
+	let rate = int(m.g.tick_rate)
+	for i in 0..seconds*rate {
+		if !_alive(m.g, 1)||!_alive(m.g, 2) { break }
+		if i%rate==0 { _attack(m.run, 1)
+			_attack(m.run, 2) }
+		if !run.step(m.run) { fail("strategic battle: match stalled") }
+	}
+	return [_survivors(m.g, 1), _survivors(m.g, 2)]
+}

@@ -1,0 +1,105 @@
+// How small the pictures of a model must be to fit into the memory for textures (engine/render/ModelTextureBudget.h): the largest are halved first,
+// all to the same longest side. Pictures in blocks, with measured light or already on the graphics device stay as they are.
+// GPU-TWIN: exempt, once for each picture before it goes to the graphics device.
+
+const _LEAST = 64 // pixels, no smaller than that
+
+enum BudgetReason { Fits, Earlier, Reduced, TooMuch }
+
+value struct TextureUse {
+	stored: long // bytes of a picture in blocks, -1 for others
+	width, height: int
+	texel: int // bytes of a pixel
+	levels: bool // with all smaller sizes
+	kept: bool // cannot be made smaller
+}
+
+value struct TextureBudget {
+	before, after: long
+	longest: int // the side that nothing is above, 0 if it was not needed
+	reduced: int
+	reason: BudgetReason
+}
+
+fn bytes(p: TextureUse) -> long {
+	if p.stored>=0 { return p.stored }
+	if p.width<=0||p.height<=0 { return 0 }
+	let own = long(p.width)*long(p.height)*long(p.texel)
+	return p.levels ? own+own/3 : own
+}
+
+fn _longer(p: TextureUse) -> int = max(p.width, p.height)
+
+// Halves all that are above `most`; what that saves.
+fn _lower(list: [TextureUse], most: int) -> long {
+	var saved: long = 0
+	for i in 0..len(list) {
+		if list[i].kept||_longer(list[i])<=most { continue }
+		saved += bytes(list[i])
+		while _longer(list[i])>most {
+			list[i].width = max(1, (list[i].width+1)/2)
+			list[i].height = max(1, (list[i].height+1)/2)
+		}
+		saved -= bytes(list[i])
+	}
+	return saved
+}
+
+// Changes the sizes in `list` so that all fit into `room` bytes (0: only measured), but first to `start` pixels if that is not 0. The first of
+// `largest` become the numbers of those that need most, -1 after the last.
+fn plan(list: [TextureUse], room: long, start: int, largest: [int]) -> TextureBudget {
+	var out = TextureBudget { before: 0, after: 0, longest: 0, reduced: 0, reason: BudgetReason.Fits }
+	let was: [int] = map(list, p => p.width)
+	let high: [int] = map(list, p => p.height)
+	for p in list { out.before += bytes(p) }
+	out.after = out.before
+	if start>0 {
+		out.after -= _lower(list, start)
+		out.longest = start
+		if room==0||out.after<=room { out.reason = BudgetReason.Earlier }
+	}
+	if room>0&&out.after>room {
+		var most = 1
+		for p in list { if !p.kept { most = max(most, _longer(p)) } }
+		if start>0 { most = min(most, start) }
+		while out.after>room&&most>_LEAST {
+			most = max(_LEAST, most/2)
+			out.after -= _lower(list, most)
+			out.longest = most
+		}
+		out.reason = out.after>room ? BudgetReason.TooMuch : BudgetReason.Reduced
+	}
+	for i in 0..len(list) { if list[i].width!=was[i]||list[i].height!=high[i] { out.reduced += 1 } }
+	_first(list, largest)
+	return out
+}
+
+// Of two that need the same, the one that comes first.
+fn _first(list: [TextureUse], largest: [int]) {
+	let need: [long] = map(list, bytes)
+	for k in 0..len(largest) {
+		var best = -1
+		for i in 0..len(need) { if need[i]>=0&&(best<0||need[i]>need[best]) { best = i } }
+		largest[k] = best
+		if best>=0 { need[best] = -1 }
+	}
+}
+
+// MiB for a page in a browser that says how much memory (GiB, rounded, 8 at most) its device has; 0 is no limit.
+fn automatic(memory: f64, touch: bool) -> long {
+	if memory>0.0 { return memory<=2.0 ? 128 : memory<=4.0 ? 256 : 0 }
+	return touch ? 256 : 0
+}
+
+test "large pictures shrink first" {
+	let big = TextureUse { stored: -1, width: 2048, height: 2048, texel: 4, levels: true, kept: false }
+	let small = TextureUse { stored: -1, width: 64, height: 65, texel: 4, levels: true, kept: false }
+	let list = [small, big]
+	let largest = array(3, 0)
+	let p = plan(list, 8388608, 0, largest)
+	assert p.longest==1024&&p.reduced==1&&p.reason==BudgetReason.Reduced
+	assert list[1].width==1024&&list[0].height==65
+	assert largest[0]==1&&largest[1]==0&&largest[2]==-1
+	let q = plan(list, 1, 0, largest)
+	assert q.longest==64&&q.reason==BudgetReason.TooMuch&&list[0].width==32&&list[0].height==33
+}

@@ -1,0 +1,918 @@
+use game/ability_data
+use game/chance
+use game/clones
+use game/command
+use game/components
+use game/dungeon
+use game/effects
+use game/events
+use game/fidelity
+use game/field_ops
+use game/fixed_regeneration
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/hypnosis
+use game/lanes
+use game/map_grid
+use game/mech_society
+use game/mech_units
+use game/num
+use game/originals
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/routes
+use game/settlers
+use game/sides
+use game/simulation
+use game/skill_objects
+use game/vec
+
+struct Release {
+	from: pools.Entity
+	target_: pools.Entity
+	unit: int
+	owner: int
+	radius: num.Num
+	group: long
+}
+
+struct Done {
+	producer: pools.Entity
+	item: int
+	owner: int
+	upgrade: bool
+}
+
+struct ReleaseUnitRelease {
+	from: pools.Entity
+	target_: pools.Entity
+	unit: int
+	owner: int
+	radius: num.Num
+	group: long
+}
+
+fn ensure_type_components(g: game.Game, e: pools.Entity, t: game_data.UnitType) {
+	if len(t.weapons)>0&&!pools.has(g.combat, e) {
+		pools.place(g.combat, e, components.new_combat())
+	}
+	if (len(t.produces)>0||len(t.researches)>0||len(t.upgrades)>0)&&!pools.has(g.production, e) {
+		pools.place(g.production, e, components.new_production())
+	}
+	if (t.garrison_max>0||t.spawn_unit!=game_data.NO_TYPE)&&!pools.has(g.garrison, e) {
+		pools.put(g.garrison, e, components.new_garrison())
+	}
+	if len(t.abilities)>0&&!pools.has(g.ability_state, e) {
+		pools.place(g.ability_state, e, components.new_ability_state())
+	}
+}
+
+// Progressive cost: pay `cost * step` now. When short of a resource the step
+// shrinks to what can be afforded. Returns the step actually achieved.
+fn pay_progressive(rules: game_data.Rules, eco: game_state.PlayerEconomy, cost: [game_data.Amount], step: num.Num) -> num.Num {
+	if step<=num.zero() {
+		return num.zero()
+	}
+	var ratio = num.one()
+	for c in cost {
+		if rules.resources[c.res].kind==game_data.ResourceKind.Capacity||c.value_<=num.zero() {
+			continue
+		}
+		let need = c.value_*step
+		if need<=num.zero() {
+			continue
+		}
+		if eco.stock[c.res]<need {
+			ratio = num.least(ratio, num.most(num.zero(), eco.stock[c.res])/need)
+		}
+	}
+	if ratio<=num.zero() {
+		return num.zero()
+	}
+	for c in cost {
+		if rules.resources[c.res].kind!=game_data.ResourceKind.Capacity {
+			eco.stock[c.res] -= c.value_*step*ratio
+		}
+	}
+	return step*ratio
+}
+
+fn sys_fields(g: game.Game) {
+	let k_every: long = 10
+	if g.tick%k_every!=0 {
+		return
+	}
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let g_ = gs.grid
+	let dt = num.times(g.dt, k_every)
+	// regrowth of existing fields (ore, spice blooms)
+	var any_regrow = false
+	for rd in rules.resources {
+		if rd.field&&rd.field_regrow>num.zero() {
+			any_regrow = true
+		}
+	}
+	if any_regrow {
+		for i in 0..len(g_.field_res) {
+			let r = g_.field_res[i]
+			if r<0 {
+				continue
+			}
+			let rd = rules.resources[r]
+			if rd.field_regrow<=num.zero()||g_.field_amt[i]>=rd.field_cell_max||g_.blocked[i]!=0 {
+				continue
+			}
+			g_.field_amt[i] = num.least(rd.field_cell_max, g_.field_amt[i]+rd.field_regrow*dt)
+			gs.fields_dirty = true
+		}
+	}
+	// spawners grow new field cells around them (ore mines)
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		if t.field_spawn_res<0||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let rd = rules.resources[t.field_spawn_res]
+		let r = t.field_spawn_radius
+		let cx: [int] = [0]
+		let cy: [int] = [0]
+		map_grid.cell_xy(g_, g.transform.data[tr].pos, cx, cy)
+		let x = cx[0]+chance.between(g.chance, -r, r)
+		let y = cy[0]+chance.between(g.chance, -r, r)
+		if !map_grid.inside(g_, x, y) {
+			continue
+		}
+		let i2 = map_grid.index(g_, x, y)
+		if (g_.flags[i2]&map_grid.CELL_GROUND)==0||g_.blocked[i2]!=0||g_.field_res[i2]>=0&&g_.field_res[i2]!=t.field_spawn_res {
+			continue
+		}
+		g_.field_res[i2] = t.field_spawn_res
+		g_.field_amt[i2] = num.least(rd.field_cell_max, g_.field_amt[i2]+t.field_spawn_rate*dt)
+		gs.fields_dirty = true
+	}
+}
+
+// Group tag of a unit sent from a garrison; contagious statuses (plague) travel with it.
+fn tag_released(g: game.Game, n: pools.Entity, group: long, from: pools.Entity, to: pools.Entity) {
+	if !pairs.the(g.core.rules).advanced_effects {
+		return
+	}
+	pools.put(g.group_tag, n, components.GroupTag { id: group, from: from, to: to })
+	let st = pools.find(g.statuses, from)
+	if st!=none {
+		let carry: [components.StatusInst] = []
+		for in_ in pairs.the(st).list {
+			if (pairs.the(g.core.rules).statuses[in_.def].flags&ability_data.ST_SPREADS)!=0 {
+				push(carry, components.clone_status_inst(in_))
+			}
+		}
+		for in_ in carry {
+			let ctx = game_state.new_effect_ctx()
+			ctx.owner = in_.owner
+			ctx.caster = in_.source
+			ctx.source_type = in_.source_type
+			let left = in_.until==4294967295 ? num.zero() : num.part(num.of(in_.until-g.tick&4294967295), outside.simulation_tick_rate(g))
+			effects.add_status(g, n, in_.def, left, ctx)
+		}
+	}
+	skill_objects.on_unit_released(g, from, n)
+	// onSpawn payloads, hypnosis (SkillObjects.cpp)
+}
+
+fn sys_garrison(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	if len(g.garrison.owner)>0 { _garrisons(g, rules) }
+	// A stale route group can outlive the last garrison.
+	if rules.routes.groups { routes.sys_send_groups(g) }
+}
+
+const _COLLECTOR_SLOTS = 256
+
+fn _garrisons(g: game.Game, rules: game_data.Rules) {
+	let dt = g.dt
+	let releases: [Release] = []
+	let adv = rules.advanced_effects
+	// `collect` statuses: one receiver per player, the newest; the others hand their pool over
+	var collector: [pairs.Pair[pools.Entity, components.StatusInst?]] = []
+	if adv&&rules.any_collect {
+		let all_: [pairs.Pair[pools.Entity, components.StatusInst?]] = []
+		for i in 0..len(g.statuses.owner) {
+			if i>=len(g.statuses.owner) { break }
+			let e = g.statuses.owner[i]
+			let st = pools.at(g.statuses, i)
+			let c = pools.row_at(g.garrison, e.index)
+			if c<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			for in_ in st.list {
+				if rules.statuses[in_.def].collect&&in_.owner==g.owner.data[o].player&&in_.owner<_COLLECTOR_SLOTS {
+					push(all_, pairs.Pair { a: e, b: in_ })
+				}
+			}
+		}
+		// Slots are replaced as a whole. All unused slots can share the same empty pair.
+		if len(all_)>0 { collector = array(_COLLECTOR_SLOTS, pairs.Pair { a: pools.nobody(), b: none }) }
+		for c in all_ {
+			// entity order is deterministic; the newest (latest `until`, then highest id) wins
+			let at = pairs.the(c.b).owner
+			if collector[at].b==none||pairs.the(c.b).until>pairs.the(collector[at].b).until||pairs.the(c.b).until==pairs.the(collector[at].b).until&&c.a.index>collector[at].a.index {
+				collector[at] = c
+			}
+		}
+		for c in all_ {
+			if !clones.one_status_inst(collector[pairs.the(c.b).owner].b, c.b) {
+				let it = pairs.the(collector[pairs.the(c.b).owner].b)
+				it.acc += pairs.the(c.b).acc
+				pairs.the(c.b).acc = num.zero()
+				pairs.the(c.b).until = g.tick
+			}
+		}
+	}
+	// GarrisonGrowthMod written by game code (ECS-only E4.2, was kNativeHookGarrison): rate / cap per garrison
+	for i in 0..len(g.garrison.owner) {
+		if i>=len(g.garrison.owner) { break }
+		let e = g.garrison.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		let growth_mod = pools.row(g.garrison_growth_mod, e)
+		let native_growth = growth_mod!=-1
+		if (g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		// multiscreen: points off the screen do not grow
+		let grows = !routes.routes_data2(g).screen.enabled||routes.on_screen(g, g.transform.data[pools.row(g.transform, e)].pos)
+		if !grows {
+		} else if g.owner.data[o].player==0&&native_growth&&t.spawn_interval>num.zero() {
+			// neutral garrisons do not grow by themselves: game code may give them a rate and a maximum
+			let rate = g.garrison_growth_mod.data[growth_mod].rate
+			let mx = g.garrison_growth_mod.data[growth_mod].cap>=0 ? g.garrison_growth_mod.data[growth_mod].cap : t.garrison_max
+			if rate>num.zero() {
+				if g.garrison.data[i].count_<mx {
+					g.garrison.data[i].growth += dt*rate/t.spawn_interval
+					while g.garrison.data[i].growth>=num.one()&&g.garrison.data[i].count_<mx {
+						g.garrison.data[i].count_ += 1
+						g.garrison.data[i].growth -= num.one()
+					}
+					if g.garrison.data[i].count_>=mx {
+						g.garrison.data[i].growth = num.zero()
+					}
+				} else {
+					g.garrison.data[i].growth = num.zero()
+				}
+			}
+		} else if adv&&g.owner.data[o].player!=0&&t.spawn_interval>num.zero() {
+			// effects: lock stops production, production speed / cap stats, redirect sends the growth elsewhere
+			if (effects.status_flags(g, e)&ability_data.ST_LOCK)!=0 {
+				continue
+			}
+			var cap = int(num.floored(game_core.stat(g, e, game_data.Stat.GarrisonCap)))
+			let native_rate = native_growth ? g.garrison_growth_mod.data[growth_mod].rate : num.one()
+			if native_growth&&g.garrison_growth_mod.data[growth_mod].cap>=0 {
+				cap = g.garrison_growth_mod.data[growth_mod].cap
+			}
+			if g.owner.data[o].player<len(collector)&&collector[g.owner.data[o].player].b!=none&&collector[g.owner.data[o].player].a!=e {
+				// the normal delta goes to the pool; a growing house adds addUnitsPerSecond instead
+				let pool = pairs.the(collector[g.owner.data[o].player].b)
+				var rate = game_core.stat(g, e, game_data.Stat.ProductionSpeed)/t.spawn_interval
+				rate = rate*native_rate
+				let delta = g.garrison.data[i].count_<cap ? dt*rate : num.zero()
+				// HouseModule: 0 when it cannot grow
+				pool.acc += delta
+				if delta>num.zero() {
+					g.garrison.data[i].growth += dt*rules.statuses[pool.def].collect_add
+					while g.garrison.data[i].growth>=num.one() {
+						g.garrison.data[i].count_ += 1
+						g.garrison.data[i].growth -= num.one()
+					}
+				} else if g.garrison.data[i].count_>cap {
+					g.garrison.data[i].growth -= dt*t.garrison_decay
+					while g.garrison.data[i].growth<=-num.one()&&g.garrison.data[i].count_>cap {
+						g.garrison.data[i].count_ -= 1
+						g.garrison.data[i].growth += num.one()
+					}
+				}
+			} else {
+				if g.owner.data[o].player<len(collector)&&collector[g.owner.data[o].player].a==e {
+					// ReceiveUnits: the pool joins the receiver's own production (no cap)
+					let pool = pairs.the(collector[g.owner.data[o].player].b)
+					g.garrison.data[i].growth += pool.acc
+					pool.acc = num.zero()
+					while g.garrison.data[i].growth>=num.one() {
+						g.garrison.data[i].count_ += 1
+						g.garrison.data[i].growth -= num.one()
+					}
+				}
+				var into = i
+				let st = pools.find(g.statuses, e)
+				if st!=none {
+					for in_ in pairs.the(st).list {
+						if in_.def==rules.st_redirect&&pools.alive(g.living, in_.link_)&&pools.has(g.garrison, in_.link_) {
+							into = pools.row(g.garrison, in_.link_)
+						}
+					}
+				}
+				if g.garrison.data[into].count_<cap||into!=i {
+					g.garrison.data[i].growth += native_growth ? dt*game_core.stat(g, e, game_data.Stat.ProductionSpeed)/t.spawn_interval*native_rate : dt*game_core.stat(g, e, game_data.Stat.ProductionSpeed)/t.spawn_interval
+					var made = 0
+					while g.garrison.data[i].growth>=num.one()&&(into!=i||g.garrison.data[into].count_<cap) {
+						g.garrison.data[into].count_ += 1
+						g.garrison.data[i].growth -= num.one()
+						made += 1
+					}
+					if made!=0 {
+						hypnosis.note_point_produced(g, e, made)
+					}
+					// per point produced units (match stats)
+					if into==i&&g.garrison.data[i].count_>=cap {
+						g.garrison.data[i].growth = num.zero()
+					}
+				} else if g.garrison.data[i].count_>cap {
+					g.garrison.data[i].growth -= dt*t.garrison_decay
+					while g.garrison.data[i].growth<=-num.one()&&g.garrison.data[i].count_>cap {
+						g.garrison.data[i].count_ -= 1
+						g.garrison.data[i].growth += num.one()
+					}
+				} else {
+					g.garrison.data[i].growth = num.zero()
+				}
+			}
+		} else if g.owner.data[o].player!=0&&t.spawn_interval>num.zero() {
+			let cap = native_growth&&g.garrison_growth_mod.data[growth_mod].cap>=0 ? g.garrison_growth_mod.data[growth_mod].cap : t.garrison_max
+			let native_rate = native_growth ? g.garrison_growth_mod.data[growth_mod].rate : num.one()
+			if g.garrison.data[i].count_<cap {
+				g.garrison.data[i].growth += native_growth ? dt/t.spawn_interval*native_rate : dt/t.spawn_interval
+				var made = 0
+				while g.garrison.data[i].growth>=num.one()&&g.garrison.data[i].count_<cap {
+					g.garrison.data[i].count_ += 1
+					g.garrison.data[i].growth -= num.one()
+					made += 1
+				}
+				if made!=0 {
+					hypnosis.note_point_produced(g, e, made)
+				}
+				if g.garrison.data[i].count_>=cap {
+					g.garrison.data[i].growth = num.zero()
+				}
+			} else if g.garrison.data[i].count_>cap {
+				g.garrison.data[i].growth -= dt*t.garrison_decay
+				while g.garrison.data[i].growth<=-num.one()&&g.garrison.data[i].count_>cap {
+					g.garrison.data[i].count_ -= 1
+					g.garrison.data[i].growth += num.one()
+				}
+			} else {
+				g.garrison.data[i].growth = num.zero()
+			}
+		}
+		// release sent units, a few per tick so they stream out
+		var k = 0
+		while k<2&&g.garrison.data[i].pending_out>0 {
+			if !pools.alive(g.living, g.garrison.data[i].pending_target)||t.spawn_unit==game_data.NO_TYPE {
+				g.garrison.data[i].count_ += g.garrison.data[i].pending_out
+				g.garrison.data[i].pending_out = 0
+				break
+			}
+			g.garrison.data[i].pending_out -= 1
+			push(releases, Release { from: e, target_: g.garrison.data[i].pending_target, unit: t.spawn_unit, owner: g.owner.data[o].player, radius: t.radius, group: g.garrison.data[i].pending_group })
+			k += 1
+		}
+	}
+	for r in releases {
+		release_unit(g, r.from, r.target_, r.unit, r.owner, r.group)
+	}
+}
+
+fn _each_orders(g: game.Game, rules: game_data.Rules, power: [pairs.Pair[u64, num.Num]], b: pools.Entity, ord: components.Orders, bu: int) {
+	if len(ord.queue)==0 {
+		return
+	}
+	let o = ord.queue[0]
+	if o.type_!=components.OrderType.Build||o.state!=2||!pools.alive(g.living, o.target_) {
+		return
+	}
+	if game_core.contact_distance(g, b, o.target_)>num.ratio(8, 10) {
+		return
+	}
+	let pw = rules.types[g.unit.data[bu].type_].build_power
+	for pr in power {
+		if u64(pr.a)==pools.packed(o.target_) {
+			pr.b += pw
+			return
+		}
+	}
+	push(power, pairs.Pair { a: pools.packed(o.target_), b: pw })
+}
+
+fn sys_construction(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let dt = g.dt
+	// builder power per construction site (Walk mode; several builders add up)
+	let power: [pairs.Pair[u64, num.Num]] = []
+	for i in 0..len(g.orders.owner) {
+		if i>=len(g.orders.owner) { break }
+		let b = g.orders.owner[i]
+		let ord = pools.at(g.orders, i)
+		let bu = pools.row_at(g.unit, b.index)
+		if bu<0 { continue }
+		_each_orders(g, rules, power, b, ord, bu)
+	}
+	let finished: [pools.Entity] = []
+	for i in 0..len(g.construction.owner) {
+		if i>=len(g.construction.owner) { break }
+		let e = g.construction.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		var pw = g.construction.data[i].self_build ? num.one() : num.zero()
+		for pr in power {
+			if u64(pr.a)==pools.packed(e) {
+				pw += pr.b
+			}
+		}
+		if pw<=num.zero() {
+			continue
+		}
+		let mult = g.owner.data[o].player<sides.slots(g) ? sides.of(g, g.player_economy, g.owner.data[o].player).production_mult : num.one()
+		var step = dt*pw*mult/num.most(t.build_time, num.ratio(1, 10))
+		step = num.least(step, num.one()-g.construction.data[i].progress)
+		let inv = pools.find(g.inventory, e)
+		if inv!=none&&rules.building_storage {
+			// settlers: progress can't outrun the delivered materials
+			var frac = num.one()
+			for a in t.cost {
+				if settlers.is_good(g, a.res)&&a.value_>num.zero() {
+					frac = num.least(frac, pairs.the(inv).have[a.res]/a.value_)
+				}
+			}
+			step = num.least(step, frac-g.construction.data[i].progress)
+			if step<=num.zero() {
+				continue
+			}
+		}
+		if rules.cost_model==game_data.CostModel.Progressive&&g.owner.data[o].player!=0&&g.owner.data[o].player<sides.slots(g) {
+			let want = num.least(step, num.one()-g.construction.data[i].paid)
+			let got = pay_progressive(rules, sides.of(g, g.player_economy, g.owner.data[o].player), t.cost, want)
+			g.construction.data[i].paid += got
+			step = num.least(step, g.construction.data[i].paid-g.construction.data[i].progress)
+			if step<=num.zero() {
+				continue
+			}
+		}
+		g.construction.data[i].progress += step
+		g.unit.data[u].hp = num.least(t.max_hp, g.unit.data[u].hp+t.max_hp*step*num.ratio(9, 10))
+		if g.construction.data[i].progress>=num.one() {
+			push(finished, e)
+		}
+	}
+	for e in finished {
+		let u = pools.row(g.unit, e)
+		g.unit.data[u].flags = g.unit.data[u].flags&components.k_keep_flags(~components.UNIT_UNDER_CONSTRUCTION)
+		pools.drop(g.construction, e)
+		let inv = pools.find(g.inventory, e)
+		if inv!=none {
+			// materials are used up
+			let t = rules.types[g.unit.data[u].type_]
+			if t.store_capacity>num.zero()||t.recipe.enabled {
+				let it = pairs.the(inv)
+				for at_x in 0..len(it.have) {
+					it.have[at_x] = num.zero()
+				}
+			} else {
+				pools.drop(g.inventory, e)
+			}
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_BUILD_DONE, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), g.unit.data[u].type_, g.transform.data[pools.row(g.transform, e)].pos))
+		if rules.fidelity {
+			fidelity.built_fidelity(g, e)
+		}
+		// slabs pave, the foundation caps hp (Fidelity.cpp)
+	}
+}
+
+fn sys_production(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dt = g.dt
+	// Spawning and component changes may reallocate pools: collect, then apply after the loop.
+	let done: [Done] = []
+	for i in 0..len(g.production.owner) {
+		if i>=len(g.production.owner) { break }
+		let e = g.production.owner[i]
+		let p = pools.at(g.production, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = rules.types[g.unit.data[u].type_]
+		if (g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		// larva: charges regenerate up to the maximum
+		if t.charges_max>0&&p.charges+len(p.queue)<t.charges_max {
+			p.charge_timer += dt
+			if p.charge_timer>=t.charge_interval {
+				p.charge_timer = num.zero()
+				p.charges += 1
+			}
+		}
+		if len(p.queue)==0||(g.unit.data[u].flags&components.UNIT_DISABLED)!=0||g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g) {
+			continue
+		}
+		let eco = sides.of(g, g.player_economy, g.owner.data[o].player)
+		let parallel_ = t.charges_max>0
+		let n = parallel_ ? len(p.queue) : min(len(p.queue), t.queue_slots)
+		for k in 0..n {
+			let it = p.queue[k]
+			let is_tech = it.item<0
+			if !is_tech&&!it.upgrade&&rules.types[it.item].structure&&p.ready!=game_data.NO_TYPE {
+				continue
+			}
+			// place first
+			var time = is_tech ? rules.techs[~it.item].time : rules.types[it.item].build_time
+			if it.upgrade&&rules.advanced_effects {
+				time = time*game_core.stat(g, e, game_data.Stat.UpgradeCost)
+			}
+			time = time*it.time_mult
+			// hero revive
+			let cost = is_tech ? dungeon.tech_cost(g, g.owner.data[o].player, ~it.item) : clones.clone_list_amount(rules.types[it.item].cost)
+			var step = dt*eco.production_mult*game_core.stat(g, e, game_data.Stat.ProductionSpeed)/num.most(time, num.ratio(1, 10))
+			if field_ops.field_ops_rules(g)!=none {
+				step = step*field_ops.field_ops_assist_mult(g, e)
+			}
+			// builders assisting the factory
+			if rules.cost_model==game_data.CostModel.Progressive {
+				step = num.least(step, num.one()-it.paid)
+				step = pay_progressive(rules, eco, cost, step)
+				it.paid += step
+			}
+			it.progress += step
+			if it.progress>=num.one() {
+				push(done, Done { producer: e, item: it.item, owner: g.owner.data[o].player, upgrade: it.upgrade })
+			}
+		}
+	}
+	for d in done {
+		if !pools.alive(g.living, d.producer) {
+			continue
+		}
+		let p = pools.get(g.production, d.producer)
+		// remove the finished item (first match with full progress)
+		var k = 0
+		while k<len(p.queue) {
+			if p.queue[k].item==d.item&&p.queue[k].progress>=num.one() {
+				remove(p.queue, k)
+				break
+			}
+			k += 1
+		}
+		let eco = sides.of(g, g.player_economy, d.owner)
+		if d.item<0 {
+			let k2 = ~d.item
+			if eco.researched[k2]<255 {
+				eco.researched[k2] += 1
+			}
+			eco.researching[k2] = 0
+			game_core.recompute_mods(g, d.owner)
+			events.emit(g, simulation.sim_event_with(components.EV_RESEARCHED, d.owner, d.producer, pools.nobody(), k2, g.transform.data[pools.row(g.transform, d.producer)].pos))
+			continue
+		}
+		let type_ = d.item
+		let nt = rules.types[type_]
+		if d.upgrade {
+			let u = pools.row(g.unit, d.producer)
+			let ot = rules.types[g.unit.data[u].type_]
+			let frac = g.unit.data[u].hp/num.most(ot.max_hp, num.one())
+			eco.type_count_all[g.unit.data[u].type_] -= 1
+			eco.type_count_all[type_] += 1
+			let f = pools.row(g.footprint, d.producer)
+			if f>=0&&(g.footprint.data[f].w!=nt.footprint_w||g.footprint.data[f].h!=nt.footprint_h) {
+				map_grid.block(gs.grid, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h, -1)
+				let c = g.transform.data[pools.row(g.transform, d.producer)].pos
+				let at_x = [g.footprint.data[f].x]
+				let at_y = [g.footprint.data[f].y]
+				game_core.footprint_at(g, nt, c, at_x, at_y, none)
+				g.footprint.data[f].x = at_x[0]
+				g.footprint.data[f].y = at_y[0]
+				g.footprint.data[f].w = nt.footprint_w
+				g.footprint.data[f].h = nt.footprint_h
+				map_grid.block(gs.grid, g.footprint.data[f].x, g.footprint.data[f].y, g.footprint.data[f].w, g.footprint.data[f].h, 1)
+			}
+			g.unit.data[u].type_ = type_
+			g.unit.data[u].hp = nt.max_hp*frac
+			ensure_type_components(g, d.producer, nt)
+			events.emit(g, simulation.sim_event_with(components.EV_UPGRADED, d.owner, d.producer, pools.nobody(), type_, g.transform.data[pools.row(g.transform, d.producer)].pos))
+			if rules.originals {
+				originals.gain_on(g, d.owner, it => it.gain_upgrade, num.one())
+			}
+			continue
+		}
+		if nt.structure {
+			// sidebar construction: the structure waits to be placed
+			p.ready = type_
+			eco.type_count_all[type_] -= 1
+			// counted again by core.spawn() when placed
+			events.emit(g, simulation.sim_event_with(components.EV_READY_TO_PLACE, d.owner, d.producer, pools.nobody(), type_, g.transform.data[pools.row(g.transform, d.producer)].pos))
+			continue
+		}
+		let pr = pools.get(g.production, d.producer)
+		var rally_at = pools.alive(g.living, pr.rally_target) ? g.transform.data[pools.row(g.transform, pr.rally_target)].pos : pr.rally
+		var one_of: [vec.V3] = []
+		if pr.has_rally&&planets.surface2(g)==none {
+			let at_rally_at = [rally_at]
+			one_of = at_rally_at
+			rally_at = at_rally_at[0]
+		} else {
+			one_of = []
+		}
+		let spot = game_core.free_spot_near(g, d.producer, nt.path_layer, one_of)
+		eco.type_count_all[type_] -= 1
+		// counted while queued; core.spawn() counts the unit itself
+		let n = game_core.spawn_(g, type_, d.owner, spot, false)
+		events.emit(g, simulation.sim_event_with(components.EV_TRAIN_DONE, d.owner, n, d.producer, type_, spot))
+		let pp = pools.get(g.production, d.producer)
+		if pp.has_rally&&pools.has(g.orders, n) {
+			let c = command.new_command()
+			c.player = d.owner
+			c.type_ = components.CMD_SMART
+			c.units = [n][..]
+			c.point = pp.rally
+			c.target_ = pools.alive(g.living, pp.rally_target) ? pp.rally_target : pools.nobody()
+			game_core.apply_command(g, c)
+		}
+		if pools.has(g.rally_path, d.producer) {
+			mech_units.mech_on_spawn(g, n, d.producer)
+		}
+		// agent-mech: rally waypoints
+	}
+	// squad reinforcement: one member at a time
+	for i in 0..len(g.squad.owner) {
+		if i>=len(g.squad.owner) { break }
+		let e = g.squad.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let c = pools.row_at(g.owner, e.index)
+		if c<0 { continue }
+		if !g.squad.data[i].reinforcing {
+			continue
+		}
+		g.squad.data[i].reinforce_timer -= dt
+		if g.squad.data[i].reinforce_timer>num.zero() {
+			continue
+		}
+		let t = rules.types[g.unit.data[u].type_]
+		let per = num.part(game_core.stat(g, e, game_data.Stat.MaxHp), t.members)
+		let alive = game_core.members_alive(g, e)
+		g.unit.data[u].hp = num.least(game_core.stat(g, e, game_data.Stat.MaxHp), num.times(per, alive+1))
+		g.squad.data[i].reinforcing = false
+	}
+}
+
+fn sys_economy(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let dt = g.dt
+	let nr = len(rules.resources)
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		pairs.fill(p.income, num.zero())
+		pairs.fill(p.cap_provided, num.zero())
+		pairs.fill(p.cap_used, num.zero())
+		pairs.fill(p.type_count, 0)
+		for r in 0..nr {
+			p.cap[r] = rules.resources[r].storage
+		}
+		p.supply_used = num.zero()
+		p.supply_cap = num.zero()
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = rules.types[g.unit.data[i].type_]
+		let building = (g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0
+		if !building&&g.unit.data[i].hp>num.zero() {
+			if t.regen>num.zero()&&g.unit.data[i].hp<t.max_hp {
+				g.unit.data[i].hp = fixed_regeneration.step_fixed_resource_regeneration(g.unit.data[i].hp, game_core.stat(g, e, game_data.Stat.MaxHp), t.regen, dt)
+			}
+			if t.max_energy>num.zero() {
+				g.unit.data[i].energy = fixed_regeneration.step_fixed_resource_regeneration(g.unit.data[i].energy, t.max_energy, t.energy_regen*(rules.advanced_effects ? game_core.stat(g, e, game_data.Stat.EnergyRegen) : num.one()), dt)
+			}
+		}
+		if g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g) {
+			continue
+		}
+		let p = sides.of(g, g.player_economy, g.owner.data[o].player)
+		p.supply_used += t.supply_used
+		let prod = pools.find(g.production, e)
+		if prod!=none {
+			for it in pairs.the(prod).queue {
+				if it.item>=0&&!it.upgrade {
+					p.supply_used += rules.types[it.item].supply_used
+				}
+			}
+		}
+		if building {
+			continue
+		}
+		p.type_count[g.unit.data[i].type_] += 1
+		// power deficits switch off tagged objects (defences, radar, factories)
+		let off = (t.tags&p.disabled_tags)!=0||game_core.mech_on(g)&&mech_society.mech_switched_off(g, e)
+		// + agent-mech: unpowered / unstaffed
+		if off {
+			g.unit.data[i].flags = g.unit.data[i].flags|components.UNIT_DISABLED
+		} else {
+			g.unit.data[i].flags = g.unit.data[i].flags&components.k_keep_flags(~components.UNIT_DISABLED)
+		}
+		p.supply_cap += t.supply_provided
+		for a in t.storage {
+			p.cap[a.res] += a.value_
+		}
+		for a in t.provides {
+			p.cap_provided[a.res] += a.value_
+		}
+		for a in t.consumes {
+			p.cap_used[a.res] += a.value_
+		}
+		if !off {
+			for a in t.income {
+				p.income[a.res] += game_core.mech_on(g) ? a.value_*mech_society.mech_income_mult(g, e) : a.value_
+			}
+		}
+	}
+	if rules.dungeon {
+		dungeon.room_economy(g)
+	}
+	// painted rooms add supply, storage, capacity and income per cell
+	if field_ops.field_ops_rules(g)!=none {
+		field_ops.field_ops_economy(g)
+	}
+	// ambient income: wind, tide (FieldOps.cpp)
+	if rules.originals {
+		originals.economy_originals(g)
+	}
+	// power fields, upkeep per resource / on income, territory income
+	for pi in 1..sides.slots(g) {
+		let p = sides.of(g, g.player_economy, pi)
+		p.supply_cap = num.least(p.supply_cap, rules.supply_cap)
+		// upkeep: gathering yields less with a large army
+		p.gather_mult = num.one()
+		for tier in rules.upkeep {
+			if p.supply_used>=tier.supply {
+				p.gather_mult = tier.gather_mult
+			}
+		}
+		// capacity (power): shortage slows production and disables tagged objects
+		var mult = num.one()
+		var disabled: u64 = 0
+		for r in 0..nr {
+			let rd = rules.resources[r]
+			if rd.kind==game_data.ResourceKind.Capacity {
+				p.stock[r] = p.cap_provided[r]-p.cap_used[r]
+				if p.cap_used[r]>p.cap_provided[r] {
+					mult = num.least(mult, rd.deficit_production_mult)
+					disabled |= rd.deficit_disable_tags
+				}
+				continue
+			}
+			if settlers.is_good(g, r) {
+				continue
+			}
+			// goods: income goes through the storehouses (syncStorehouses)
+			if rules.advanced_effects {
+				// player regen (mana, morale) and income multipliers from player statuses (freeze regen, blessings)
+				let regen = (p.status_flags&ability_data.ST_FREEZE_REGEN)!=0 ? num.zero() : rd.regen
+				var mult2 = num.one()
+				for in_ in p.statuses {
+					for a in rules.statuses[in_.def].income_mult {
+						if a.res==r {
+							mult2 = mult2*a.value_
+						}
+					}
+				}
+				p.income[r] = (p.income[r]+regen)*mult2
+			}
+			p.stock[r] = num.most(num.zero(), p.stock[r]+p.income[r]*dt)
+			// a drained flow resource (TA energy stall) also slows everything down
+			if rd.kind==game_data.ResourceKind.Flow&&p.stock[r]==num.zero()&&p.income[r]<num.zero() {
+				mult = num.least(mult, rd.deficit_production_mult)
+				disabled |= rd.deficit_disable_tags
+			}
+			let capped = rd.kind==game_data.ResourceKind.Flow||rd.capped
+			if capped&&p.cap[r]>num.zero() {
+				p.stock[r] = num.least(p.stock[r], p.cap[r])
+			}
+		}
+		if rules.regions.production_per_region>num.zero()&&len(gs.regions)>0 {
+			p.regions = game_state.regions_owned(g, pi)
+			mult = mult*(num.one()+num.times(rules.regions.production_per_region, max(p.regions-1, 0)))
+		}
+		if (mult<num.one() ? 1 : 0)!=(p.production_mult<num.one() ? 1 : 0)&&mult<num.one() {
+			events.emit(g, simulation.sim_event_with(components.EV_LOW_POWER, pi, pools.nobody(), pools.nobody(), 0, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+		}
+		p.production_mult = mult
+		p.disabled_tags = disabled
+	}
+	if rules.building_storage {
+		settlers.sync_storehouses(g)
+	}
+}
+
+fn _tag_group(g: game.Game, n: pools.Entity, r2: ReleaseUnitRelease) {
+	tag_released(g, n, r2.group, r2.from, r2.target_)
+}
+
+fn release_unit(g: game.Game, from: pools.Entity, target_: pools.Entity, unit: int, owner: int, group: long) -> pools.Entity {
+	let gs = game_core.state(g)
+	let r = ReleaseUnitRelease { from: from, target_: target_, unit: unit, owner: owner, radius: pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, from)].type_].radius, group: group }
+	if true {
+		let from2 = g.transform.data[pools.row(g.transform, r.from)].pos
+		let to = g.transform.data[pools.row(g.transform, r.target_)].pos
+		if pairs.the(g.core.rules).lanes.enabled {
+			// lanes: spread over the generated lanes round-robin, follow the lane strictly
+			// authored routes: the open route's lines, or a flying route from a flying garrison (Routes.cpp)
+			let authored = len(routes.routes_data2(g).defs)>0
+			let lanes_ = !authored ? lanes.lanes_between(g, r.from, r.target_) : (pairs.the(g.core.rules).advanced_effects&&(effects.status_flags(g, r.from)&ability_data.ST_FLYING)!=0 ? routes.flying_lanes(g, r.from, r.target_) : routes.route_lanes(g, r.from, r.target_, false))
+			if len(lanes_)>0 {
+				if len(game_state.lane_network(g).lane_round_robin)<=r.from.index {
+					pairs.resize(game_state.lane_network(g).lane_round_robin, int(r.from.index+1), 0)
+				}
+				let it = game_state.lane_network(g)
+				let at = r.from.index
+				// order: main, then alternating outwards (0, -1, +1, -2, +2 ...) is the sorted list
+				let was = it.lane_round_robin[at]
+				it.lane_round_robin[at] += 1
+				let lane = lanes_[was%len(lanes_)]
+				let l = game_state.lane_network(g).lanes[lane]
+				let reverse_ = l.a!=r.from
+				// start at the first lane point outside the source footprint
+				var pos = 0
+				let f = pools.row(g.footprint, r.from)
+				while !authored&&pos+1<len(l.points) {
+					// authored routes start at the point itself
+					let p = l.points[reverse_ ? len(l.points)-1-pos : pos]
+					let cx: [int] = [0]
+					let cy: [int] = [0]
+					map_grid.cell_xy(gs.grid, p, cx, cy)
+					if cx[0]<g.footprint.data[f].x||cy[0]<g.footprint.data[f].y||cx[0]>=g.footprint.data[f].x+g.footprint.data[f].w||cy[0]>=g.footprint.data[f].y+g.footprint.data[f].h {
+						break
+					}
+					pos += 1
+				}
+				let start = l.points[reverse_ ? len(l.points)-1-pos : pos]
+				let n = game_core.spawn_(g, r.unit, r.owner, start, false)
+				if !pools.has(g.orders, n) {
+					return n
+				}
+				pools.put(g.lane_walker, n, components.LaneWalker { lane: lane, pos: pos, reverse_: reverse_ })
+				routes.start_route_walk(g, n, lane)
+				_tag_group(g, n, r)
+				let ord = components.new_order()
+				ord.type_ = components.OrderType.Enter
+				ord.target_ = r.target_
+				ord.point = helpers.flat(to)
+				ord.state = 3
+				// 3 = lane walk
+				game_core.issue(g, n, ord, false)
+				return n
+			}
+		}
+		let d = helpers.flat(to-from2)
+		let len_ = vec.length(d)
+		let start = len_>num.zero() ? from2+d*((r.radius+num.ratio(3, 10))/len_) : from2
+		let n = game_core.spawn_(g, r.unit, r.owner, start, false)
+		_tag_group(g, n, r)
+		let m = pools.find(g.mobile, n)
+		if m==none {
+			return n
+		}
+		let a = map_grid.node_of(game_state.settler_roads(g).roads, r.from)
+		let b = map_grid.node_of(game_state.settler_roads(g).roads, r.target_)
+		if a>=0&&b>=0 {
+			pairs.the(m).road_path = map_grid.path(g, game_state.settler_roads(g).roads, a, b)
+		}
+		let ord = components.new_order()
+		ord.type_ = components.OrderType.Enter
+		ord.target_ = r.target_
+		ord.point = helpers.flat(to)
+		ord.state = len(pairs.the(m).road_path)==0 ? 0 : 2
+		// 2 = road route prepared
+		game_core.issue(g, n, ord, false)
+		pools.get(g.orders, n).queue[0].state = ord.state
+		return n
+	}
+}

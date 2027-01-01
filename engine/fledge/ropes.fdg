@@ -1,0 +1,245 @@
+// Ropes and chains (nemilib/mechanics/Ropes.h): beads in a row that pull at each other when their distance grows, solved from end to end a fixed number of
+// times in each tick (XPBD). A rope only resists being stretched. An end is free, stands, follows a body, or carries a load.
+use handling as hands
+use real
+use space
+
+const TIED = 13
+const LOOSE = 14
+const TORN = 15
+
+const FREE = 0
+const POINT = 1
+const BODY = 2
+const LOAD = 3
+
+// A rope: id, segments, what its ends are, their bodies, 1 if it calls itself otherwise; length, mass of a bead, how much it gives, force that tears it,
+// place and load of its ends.
+const ROPE = 7
+const ROPE_NUMBERS = 12
+
+// How it hangs: id, what its ends are, their bodies, 1 for torn, first bead, end of its beads, 1 if something about it is wrong; place and load of its
+// ends, the pull.
+const HANGS = 9
+const HANGS_NUMBERS = 9
+
+// What changes: rope, which end, 1 to let go, what the end is, its body; place and load.
+const CHANGE = 5
+const CHANGE_NUMBERS = 4
+
+// What is told of a rope: pull, both ends, the forces on both ends.
+const SHOWN = 13
+
+struct Ropes[T] {
+	words: [long]
+	numbers: [T]
+}
+
+struct Beads[T] {
+	at, speed: [T]
+}
+
+fn _sound_end[T: real.Real](kind, body: long, n: [T], a: int) -> bool {
+	if kind<0||kind>LOAD||!hands.limited(n, a, hands.FAR)||kind==BODY&&body<=0 { return false }
+	return kind!=LOAD||real.whole(n[a], 0)<n[a+3]&&!(real.whole(n[a], hands.HEAVIEST)<n[a+3])
+}
+
+fn sound_rope[T: real.Real](d: Ropes[T], i: int) -> bool {
+	let a = ROPE*i
+	let n = ROPE_NUMBERS*i
+	let v = d.numbers
+	let zero = real.whole(v[n], 0)
+	if d.words[a]<=0||d.words[a+6]!=0||d.words[a+1]<1||d.words[a+1]>64 { return false }
+	if !(zero<v[n])||real.whole(zero, hands.WIDEST)<v[n]||!real.in_range(v[n+1], real.ratio(zero, 1, 1000), real.whole(zero, hands.HEAVIEST))||!real.in_range(v[n+2], zero, real.whole(zero, 1)) { return false }
+	if !real.in_range(v[n+3], zero, real.whole(zero, hands.STRONGEST)) { return false }
+	return _sound_end(d.words[a+2], d.words[a+4], v, n+4)&&_sound_end(d.words[a+3], d.words[a+5], v, n+8)
+}
+
+fn sound_ropes[T: real.Real](d: Ropes[T]) -> bool {
+	if len(d.words)>ROPE*hands.MANY { return false }
+	for i in 0..len(d.words)/ROPE { if !sound_rope(d, i) { return false } }
+	return true
+}
+
+fn sound[T: real.Real](s: Ropes[T], b: Beads[T], d: Ropes[T]) -> bool {
+	if len(s.words)>HANGS*hands.MANY { return false }
+	for i in 0..len(s.words)/HANGS {
+		let a = HANGS*i
+		let n = HANGS_NUMBERS*i
+		let k = hands.find(d.words, ROPE, s.words[a])
+		if k<0||s.words[a+8]!=0||s.words[a+7]-s.words[a+6]!=d.words[ROPE*k+1]+1||s.numbers[n+8]<real.whole(s.numbers[n+8], 0) { return false }
+		if !_sound_end(s.words[a+1], s.words[a+3], s.numbers, n)||!_sound_end(s.words[a+2], s.words[a+4], s.numbers, n+4) { return false }
+		for j in int(s.words[a+6])..int(s.words[a+7]) { if !hands.limited(b.at, 3*j, hands.FAR)||!hands.limited(b.speed, 3*j, hands.FASTEST) { return false } }
+	}
+	return true
+}
+
+// The beads of a new rope between two places. False if something is wrong.
+fn hang[T: real.Real](d: Ropes[T], ends, beads: [T]) -> bool {
+	if !sound_rope(d, 0)||!hands.limited(ends, 0, hands.FAR)||!hands.limited(ends, 3, hands.FAR) { return false }
+	let a = d.words[2]==POINT ? hands.at(d.numbers, 4) : hands.at(ends, 0)
+	let b = d.words[3]==POINT ? hands.at(d.numbers, 8) : hands.at(ends, 3)
+	for i in 0..int(d.words[1])+1 { hands.put(beads, 3*i, space.plus(a, space.scaled(space.gap(b, a), real.ratio(a.x, i, d.words[1])))) }
+	return true
+}
+
+fn _lightness[T: real.Real](kind: long, load, bead: T) -> T = kind==POINT||kind==BODY ? real.whole(bead, 0) : real.whole(bead, 1)/(kind==LOAD ? load : bead)
+
+fn _pin[T: real.Real](kind, body: long, n: [T], a: int, who: Ropes[T], beads: [T], bead: int) {
+	if kind==POINT { hands.put(beads, 3*bead, hands.at(n, a)) } else if kind==BODY {
+		let k = hands.find(who.words, 1, body)
+		if k>=0 { hands.put(beads, 3*bead, hands.at(who.numbers, 3*k)) }
+	}
+}
+
+fn _pull[T: real.Real](beads: [T], from, to: int, force, second: T) -> space.Three[T] {
+	let way = space.gap(hands.at(beads, 3*to), hands.at(beads, 3*from))
+	return hands.still(way) ? hands.nothing(force) : space.scaled(space.scaled(hands.heading(way), real.whole(force, 0)-force), second)
+}
+
+// One tick, in place: the changes, rising by rope and end, then each rope that is whole. `who` are the bodies, rising by id, and where they are. Gives
+// false, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](n: [T], c: [long], d, s: Ropes[T], b: Beads[T], dt: T, who, change: Ropes[T], shown: [T], told: hands.Told[T]) -> bool {
+	if !hands.sound(n, c)||!hands.sound_time(dt)||dt<real.ratio(dt, 1, 1000)||!sound_ropes(d)||!sound(s, b, d)||len(who.words)>hands.MANY||len(change.words)>CHANGE*hands.MANY { return false }
+	for i in 0..len(who.words) { if who.words[i]<=0||i>0&&who.words[i]==who.words[i-1]||!hands.limited(who.numbers, 3*i, hands.FAR) { return false } }
+	for i in 0..len(change.words)/CHANGE {
+		let a = CHANGE*i
+		let w = change.words
+		if hands.find(s.words, HANGS, w[a])<0||w[a+1]<0||w[a+1]>1||w[a+2]<0||w[a+2]>1||w[a+2]==0&&(w[a+3]==FREE||!_sound_end(w[a+3], w[a+4], change.numbers, CHANGE_NUMBERS*i)) { return false }
+	}
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	for i in 0..len(change.words)/CHANGE {
+		let a = CHANGE*i
+		let w = change.words
+		let k = hands.find(s.words, HANGS, w[a])
+		let r = HANGS*k
+		let end = int(w[a+1])
+		if s.words[r+5]!=0 { continue }
+		let bead = int(end==0 ? s.words[r+6] : s.words[r+7]-1)
+		let at = HANGS_NUMBERS*k+4*end
+		if w[a+2]!=0 {
+			if s.words[r+1+end]!=FREE {
+				s.words[r+3+end] = 0
+				s.words[r+1+end] = FREE
+				s.numbers[at+3] = zero
+				hands.put(s.numbers, at, hands.nothing(dt))
+				hands.tell(told, LOOSE, w[a], w[a+1], 0, 0, hands.at(b.at, 3*bead))
+			}
+			continue
+		}
+		s.words[r+3+end] = w[a+4]
+		s.words[r+1+end] = w[a+3]
+		s.numbers[at+3] = change.numbers[CHANGE_NUMBERS*i+3]
+		hands.put(s.numbers, at, hands.at(change.numbers, CHANGE_NUMBERS*i))
+		_pin(w[a+3], w[a+4], s.numbers, at, who, b.at, bead)
+		hands.put(b.speed, 3*bead, hands.nothing(dt))
+		hands.tell(told, TIED, w[a], w[a+4], w[a+3], 0, hands.at(b.at, 3*bead))
+	}
+	let faster = one/dt
+	let second = faster*faster
+	let kept = one-real.ratio(dt, c[hands.DAMPING], 1000)
+	let old: [T] = array(3*65, zero)
+	let light: [T] = array(65, zero)
+	let pulls: [T] = array(65, zero)
+	for i in 0..len(s.words)/HANGS {
+		let r = HANGS*i
+		let q = HANGS_NUMBERS*i
+		let first = int(s.words[r+6])
+		let many = int(s.words[r+7])-first
+		let last = first+many-1
+		if s.words[r+5]!=0 {
+			_show(shown, SHOWN*i, zero, b.at, first, last)
+			continue
+		}
+		let k = hands.find(d.words, ROPE, s.words[r])
+		let e = ROPE_NUMBERS*k
+		let bead = one/d.numbers[e+1]
+		for j in 0..many { light[j] = bead }
+		light[0] = _lightness(s.words[r+1], s.numbers[q+3], d.numbers[e+1])
+		light[many-1] = _lightness(s.words[r+2], s.numbers[q+7], d.numbers[e+1])
+		let fall = n[hands.GRAVITY]*dt
+		for j in 0..many {
+			let p = 3*(first+j)
+			let was = hands.at(b.at, p)
+			hands.put(old, 3*j, was)
+			if light[j]==zero {
+				hands.put(b.speed, p, hands.nothing(dt))
+				continue
+			}
+			let v = hands.at(b.speed, p)
+			let u = hands.slowed(space.scaled(space.Three { x: v.x, y: v.y-fall, z: v.z }, kept))
+			hands.put(b.speed, p, u)
+			hands.put(b.at, p, hands.in_world(space.plus(was, space.scaled(u, dt))))
+		}
+		_pin(s.words[r+1], s.words[r+3], s.numbers, q, who, b.at, first)
+		_pin(s.words[r+2], s.words[r+4], s.numbers, q+4, who, b.at, last)
+		let rest = real.part(d.numbers[e], d.words[ROPE*k+1])
+		let gives = d.numbers[e+2]*second
+		for j in 0..many { pulls[j] = zero }
+		_solve(b.at, 3*first, light, pulls, many, rest, gives, int(c[hands.ROUNDS]))
+		var pull = zero
+		for j in 0..many-1 { pull = real.most(pull, (zero-pulls[j])*second) }
+		for j in 0..many { if real.steps(light[j])!=0 { hands.put(b.speed, 3*(first+j), hands.slowed(space.scaled(space.gap(hands.at(b.at, 3*(first+j)), hands.at(old, 3*j)), faster))) } }
+		s.numbers[q+8] = pull
+		_show(shown, SHOWN*i, pull, b.at, first, last)
+		hands.put(shown, SHOWN*i+10, _pull(b.at, last, last-1, pulls[many-2], second))
+		hands.put(shown, SHOWN*i+7, _pull(b.at, first, first+1, pulls[0], second))
+		if real.steps(d.numbers[e+3])!=0&&d.numbers[e+3]<pull {
+			s.words[r+5] = 1
+			hands.tell(told, TORN, s.words[r], 0, hands.thousandths(pull), 0, hands.at(b.at, 3*(first+many/2)))
+		}
+	}
+	return true
+}
+
+fn _show[T: real.Real](shown: [T], a: int, pull: T, beads: [T], first, last: int) {
+	hands.put(shown, a+10, hands.nothing(pull))
+	hands.put(shown, a+7, hands.nothing(pull))
+	hands.put(shown, a+4, hands.at(beads, 3*last))
+	hands.put(shown, a+1, hands.at(beads, 3*first))
+	shown[a] = pull
+}
+
+fn _solve[T: real.Real](beads: [T], from: int, light, pulls: [T], many: int, rest, gives: T, rounds: int) {
+	let zero = real.whole(rest, 0)
+	for _ in 0..rounds {
+		var x = beads[from]
+		var y = beads[from+1]
+		var z = beads[from+2]
+		for j in 0..many-1 {
+			let p = from+3*j+3
+			let nx = beads[p]
+			let ny = beads[p+1]
+			let nz = beads[p+2]
+			let dx = nx-x
+			let dy = ny-y
+			let dz = nz-z
+			let far = real.root(dx*dx+dy*dy+dz*dz)
+			let over = far-rest
+			let sum = light[j]+light[j+1]+gives
+			if !(zero<over)||far==zero||sum==zero {
+				x = nx
+				y = ny
+				z = nz
+				continue
+			}
+			let more = (zero-over-gives*pulls[j])/sum
+			pulls[j] = pulls[j]+more
+			let ux = dx/far
+			let uy = dy/far
+			let uz = dz/far
+			let back = light[j]*more
+			let ahead = light[j+1]*more
+			beads[p-1] = z-uz*back
+			beads[p-2] = y-uy*back
+			beads[p-3] = x-ux*back
+			x = nx+ux*ahead
+			y = ny+uy*ahead
+			z = nz+uz*ahead
+			beads[p+2] = z
+			beads[p+1] = y
+			beads[p] = x
+		}
+	}
+}

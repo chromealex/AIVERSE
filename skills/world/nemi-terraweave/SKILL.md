@@ -1442,7 +1442,7 @@ for rocks. Cache a bounded prototype pool; ordinary Renderer3D owns 1280/320/80
 triangle LOD and GPU resources. Integer placement accepts an immutable authored
 height snapshot and a road/water exclusion callback. Nine-point support is a
 conservative visual approximation, not collision or authority. Native source
-uses no new renderer. `nemi_terraweave_rocks` exports the same generated models
+uses no new renderer. `tools/terrain/rock_files.fdg` exports the same generated models
 with existing glTF rtsLods and four shared PBR maps, refusing existing output dirs.
 Test `terraweave_rocks` and inspect real captures before visual acceptance.
 
@@ -1667,7 +1667,7 @@ TerrainControlMapRhi.h and TerrainControlAtlasPool.h provide dedicated
 linear RGBA8 nearest one-mip toroidal windows and fence/lease-safe partial
 uploads. On missing/failed publication keep an explicit material fallback.
 Resolve existing terrain-pbr assets using TerrainControlMaterial.h, not a
-second asset registry; use TerrainControlSamplingShaders.h for direct-array
+second asset registry; use land_layers.fdg for direct-array
 height blend/detiling and rebased gradients. Production Clipmap PBR/VT
 binding, phase table, Studio/MCP and actual persistence remain pending.
 Native terrain_control_map CTest authored, NOT RUN. See
@@ -1761,7 +1761,7 @@ TerrainControlMacroProfiles.h adapts existing macro::MaterialProfile and
 NormalHeightTile at asset time, never create a second normal solver or
 profile. Optional TerrainControlPbrAssets::macroPalette and per-view
 detail cap publish 32 canonical appearance records in U5. Use
-GeometryClipmapMacroShaders.h's canonical macroRefineAlbedo injection
+land.fdg's canonical macroRefineAlbedo injection
 for direct/VT/near/far/seam color; original depth/feedback unchanged.
 TerrainControlMacroSampling.h uses actual selected triangle references,
 canonical ScreenGrid / sampleProjectedTriangle / makeScreenPoint,
@@ -1791,7 +1791,7 @@ acceptance NOT RUN; see docs/terrain/geometry-clipmap.md.
 ## Stage 6c2a — terrain grain shader source contract
 
 Reuse TerrainControlMacroGrains.h (32 canonical AnalyticGpuParams in U6)
-and GeometryClipmapMacroGrainShaders.h (main/native-centre/base/candidate)
+and land_relief.fdg (main/native-centre/base/candidate)
 with the existing U5 fixed chart. Never bind an analytic replay mode
 unless the actual main native mode was selected. Per-fragment near
 single-slot, flat, neutral, non-detiled chart admission and categorical
@@ -1829,7 +1829,7 @@ allocates/unpublished-upload/publishes macroRelief and retains/marks
 actual resource usage; no per-frame bake or second texture owner.
 The relief-capable U6 retains 32 canonical records; nonzero keys.w is
 one-based layer and shape.xy logical dimensions. Grain-only keys.w=0.
-GeometryClipmapMacroReliefShaders.h adapts only array fetch/dimensions
+land_relief.fdg adapts only array fetch/dimensions
 in canonical height traversal, using actual terrain phase UV/gradients.
 Single near non-detiled neutral-scale detailed charts only, rotation
 and mild metric slopes allowed; complete actual hits certify candidates.
@@ -1844,7 +1844,7 @@ scratch host are pending; native/Metal acceptance NOT RUN. See 6c3a handoff.
 
 ## Stage 6c3b — certified combined relief
 
-Use GeometryClipmapMacroCombinedReliefShaders.h with the canonical
+Use land_relief.fdg with the canonical
 height array/phase table and terrainVirtualTap hash, quarter turns and
 smoothstep weights. Actual mixed relief uses terrainControlHeightBlend;
 retain fixed explicit gradients at the final hit. No averaging of
@@ -1902,7 +1902,7 @@ to prepareGeometryClipmapDisplacement (optional; uncertified unchanged).
 The existing R32F atlas optionally retains ONE extra original finest
 height slice (plan.count), charged to the same budget/fence/slot.
 No new mesh or texture slot; ordinary displaced fallback if unavailable.
-GeometryClipmapMacroResidualShaders.h uses the canonical periodic
+land_relief.fdg uses the canonical periodic
 height anchor and unchanged vertex/clip position. Interpolate original
 Y and grid; subtract actual displacement D and affine gradD in the
 bounded ray equation fade*strength*H - fade*D - (riseBase+fade*gradD*d)*t.
@@ -2038,7 +2038,7 @@ See `docs/agent-handoffs/terraweave-geometry-clipmap-stage6c6b.md`.
 ## Stage 6c7a — explicit material/surface receiver diagnostic
 
 Use GeometryClipmapGpuRenderer::prepareReceivers before suppressing terrain
-tiles. GeometryClipmapReceiverShaders.h derives ordinary linear dielectric
+tiles. land.fdg derives ordinary linear dielectric
 base/metallic and signed world normal/roughness RGBA16F outputs from the exact
 PBR material prefix and vertex source. Same mask/seam ranges and displacement
 atlas; no additional geometry or target owner. Existing Renderer3D custom
@@ -2381,7 +2381,7 @@ dispatched posed vertices per packet. Duplicate copied captures and multiple
 deformation owners refuse. Deform -> immediate indexed expansion repeats
 before the one shared root refit and status-gated PBR pass. No vertex/index
 readback, new mesh, second animation kernel or hard RtDeform link dependency
-in header-only Luma users. Optional captureLumaRtDeformCasters wraps the
+in header-only Luma users. Fledge `cast_roster.hear_posed` captures the
 explicit disjoint ModelDraw owners once. Host must keep source/owner resources
 alive and release RtDeform only after actual GPU completion. No automatic
 whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,

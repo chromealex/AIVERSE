@@ -1,0 +1,104 @@
+// How a program begins on Android: the fastest cores for the thread of the game, and arguments and settings that a developer gives over adb.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+use vitals
+
+const INFO = 4 // ANDROID_LOG_*
+
+// A line in the log of the phone
+fn say(kind: int, line: str) {
+	let tag = native.text("Nemi")
+	let text = native.text(line)
+	let write = native.symbol(native.library(["liblog.so"]), "__android_log_write")
+	if write!=0 { native.call(write, kind, native.at_bytes(tag), native.at_bytes(text), 0, 0) }
+}
+
+// A setting of this program, "" for none
+fn setting(name: str) -> str {
+	let n = native.text(name)
+	return native.from_text(native.system("getenv", native.at_bytes(n), 0, 0), 4096)
+}
+
+// The number that a text begins with, 0 for none, as C reads it
+fn number(s: str) -> f64 {
+	let t = trim(s)
+	for n in 0..len(t) {
+		if is_f64(t[..len(t)-n]) { return f64(t[..len(t)-n]) }
+	}
+	return 0.0
+}
+
+// A number with so many digits behind its point
+fn digits(x: f64, places: int) -> str {
+	var step: f64 = 1.0
+	for i in 0..places { step *= 10.0 }
+	let many = abs(x)*step
+	var whole = long(floor(many+0.5))
+	if f64(whole)-many==0.5&&whole%2==1 { whole -= 1 } // a half goes to the even one
+	var out = str(whole)
+	for i in len(out)..places+1 { out = $"0{out}" }
+	let sign = x<0.0 ? "-" : ""
+	return $"{sign}{out[..len(out)-places]}.{out[len(out)-places..]}"
+}
+
+fn _property(name: str) -> str {
+	let n = native.text(name)
+	let out: [u8] = array(92, 0) // PROP_VALUE_MAX
+	native.system("__system_property_get", native.at_bytes(n), native.at_bytes(out), 0)
+	return native.from_text(native.at_bytes(out), 91)
+}
+
+// Only the shell of the device can set these properties, so a program is tried without a new build:
+//   adb shell setprop debug.nemi.args "--map 0 --spectate --gfx vulkan"
+//   adb shell setprop debug.nemi.env0 "NEMI_PERF_LOG=5"   (env0 to env15, one NEMI_NAME=value each)
+// `give` gets the arguments. Codes and tokens never go to the log.
+fn wishes(give: fn(str)) {
+	let all = _property("debug.nemi.args")
+	var some = false
+	for one in split(all, " ") {
+		if one!="" {
+			give(one)
+			some = true
+		}
+	}
+	for i in 0..16 {
+		let wish = _property($"debug.nemi.env{i}")
+		let eq = find(wish, "=")
+		if eq<0||!starts_with(wish, "NEMI_") { continue }
+		let key = wish[..eq]
+		let k = native.text(key)
+		let v = native.text(wish[eq+1..])
+		native.system("setenv", native.at_bytes(k), native.at_bytes(v), 1)
+		let secret = contains(key, "CODE")||contains(key, "TOKEN")||contains(key, "SECRET")
+		let shown = secret ? key : wish
+		let hidden = secret ? "=<redacted>" : ""
+		say(INFO, $"[adb] {shown}{hidden}")
+	}
+	if some { say(INFO, $"[adb] args: {all}") }
+}
+
+// Android often leaves a busy thread on a slow core for long. NEMI_BIG_CORES=0 leaves the choice to it.
+fn take_fast_cores() {
+	if starts_with(setting("NEMI_BIG_CORES"), "0") { return }
+	var speeds: [long] = []
+	while len(speeds)<64 {
+		let speed = vitals.file($"/sys/devices/system/cpu/cpu{len(speeds)}/cpufreq/cpuinfo_max_freq")
+		if speed=="" { break }
+		push(speeds, max(vitals.number(speed, 0), long(0)))
+	}
+	let n = len(speeds)
+	let best = n>0 ? max(speeds) : 0
+	if n<2||best<=0 { return }
+	let set: [long] = [0]
+	var count = 0
+	for i in 0..n {
+		if speeds[i]==best {
+			set[0] |= long(1)<<i
+			count += 1
+		}
+	}
+	if count==n { return }
+	let ok = native.small(native.system("sched_setaffinity", 0, 8, native.at_longs(set)))==0
+	let end = ok ? "" : " - refused"
+	say(INFO, $"[cpu] game thread on {count} of {n} cores (max {best} kHz){end}")
+}

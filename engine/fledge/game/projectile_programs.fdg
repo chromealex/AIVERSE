@@ -1,0 +1,741 @@
+use game/arsenal
+use game/combat
+use game/common_components
+use game/components
+use game/deformation_collision
+use game/ecs_ordered_impact_systems
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/projectile_data
+use game/projectile_events
+use game/projectile_program
+use game/projectile_walls
+use game/simulation
+use game/surface
+use game/vec
+
+struct Spawn {
+	p: components.Projectile
+	at: vec.V3
+}
+
+struct Hit {
+	distance: num.Num
+	target_: pools.Entity
+}
+
+fn clone_hit(x: Hit) -> Hit = Hit { distance: x.distance, target_: x.target_ }
+
+fn become_hit(x, from: Hit) {
+	x.distance = from.distance
+	x.target_ = from.target_
+}
+
+fn wall_hit(g_: map_grid.MapGrid, from: vec.V3, dir: vec.V3, length: num.Num, radius: num.Num) -> num.Num? {
+	var best: num.Num? = none
+	// At most one world unit per broad-phase slice; no bounding rectangle quadratic in travel.
+	var offset = num.zero()
+	while offset<length {
+		let part = num.least(num.one(), length-offset)
+		let a = from+dir*offset
+		let delta = dir*part
+		let b = a+delta
+		let x0 = int(num.floored(num.least(a.x, b.x)-radius))
+		let x1 = int(num.floored(num.most(a.x, b.x)+radius))
+		let z0 = int(num.floored(num.least(a.z, b.z)-radius))
+		let z1 = int(num.floored(num.most(a.z, b.z)+radius))
+		for z in z0..z1+1 {
+			for x in x0..x1+1 {
+				var solid = !map_grid.inside(g_, x, z)
+				if !solid {
+					let i = map_grid.index(g_, x, z)
+					solid = (g_.flags[i]&(map_grid.CELL_GROUND|map_grid.CELL_WATER))==0||len(g_.dig)>0&&g_.dig[i]!=0
+				}
+				if !solid {
+					continue
+				}
+				let t = box_hit(a, delta, x, z, radius)
+				if t!=none {
+					let d = offset+part*pairs.the(t)
+					if best==none||d<pairs.the(best) {
+						best = d
+					}
+				}
+			}
+		}
+		if best!=none {
+			return best
+		}
+		offset += part
+	}
+	return best
+}
+
+fn _axis(radius: num.Num, enter: [num.Num], leave: [num.Num], p: num.Num, d: num.Num, cell: int) -> bool {
+	let lo = num.of(cell)-radius
+	let hi = num.of(cell+1)+radius
+	if num.steps(d)==0 {
+		return p>=lo&&p<=hi
+	}
+	var a = (lo-p)/d
+	var b = (hi-p)/d
+	if a>b {
+		let kept = a
+		a = b
+		b = kept
+	}
+	enter[0] = num.most(enter[0], a)
+	leave[0] = num.least(leave[0], b)
+	return enter[0]<=leave[0]
+}
+
+// Slab test against an expanded terrain cell; conservative square footprint at corners.
+fn box_hit(from: vec.V3, delta: vec.V3, x: int, z: int, radius: num.Num) -> num.Num? {
+	let enter: [num.Num] = [num.zero()]
+	let leave: [num.Num] = [num.one()]
+	if !_axis(radius, enter, leave, from.x, delta.x, x)||!_axis(radius, enter, leave, from.z, delta.z, z) {
+		return none
+	}
+	return enter[0]
+}
+
+// Distance along a swept disk, including contacts whose centres are beyond the endpoint.
+fn disk_hit(from: vec.V3, dir: vec.V3, length: num.Num, centre: vec.V3, radius: num.Num, spatial: bool) -> num.Num? {
+	let offset = spatial ? centre-from : helpers.flat(centre-from)
+	let along = vec.dot(offset, dir)
+	let square = vec.dot(offset, offset)
+	let rr = radius*radius
+	if square<=rr {
+		return num.zero()
+	}
+	let perpendicular = num.most(num.zero(), square-along*along)
+	if perpendicular>rr {
+		return none
+	}
+	let enter = along-num.root(rr-perpendicular)
+	if enter<num.zero()||enter>length {
+		return none
+	}
+	return enter
+}
+
+fn direction(from_v: vec.V3) -> vec.V3 {
+	var v = from_v
+	v.y = num.zero()
+	return outside.fixed_math_fx_normalize(v)
+}
+
+fn _up(g: game.Game, surface_: surface.Surface?, at: vec.V3) -> vec.V3 {
+	return surface_!=none ? surface.up(pairs.the(surface_), at) : vec.V3 { x: num.zero(), y: num.of(1), z: num.zero() }
+}
+
+fn _toward(g: game.Game, surface_: surface.Surface?, at: vec.V3, to: vec.V3) -> vec.V3 {
+	return surface_!=none ? outside.fixed_math_fx_normalize(surface.tangent(pairs.the(surface_), at, to-at)) : direction(to-at)
+}
+
+fn _distance(g: game.Game, surface_: surface.Surface?, a: vec.V3, b: vec.V3) -> num.Num {
+	return surface_!=none ? surface.ground_dist(pairs.the(surface_), a, b) : helpers.dist2_d(a, b)
+}
+
+fn _centre_of(g: game.Game, e: pools.Entity) -> vec.V3 {
+	return planets.lift(g, g.transform.data[pools.row(g.transform, e)].pos, num.ratio(6, 10))
+}
+
+fn _endpoint(g: game.Game, fitted: bool, arc: projectile_program.FittedArc, s: projectile_program.State, p: components.Projectile, surface_: surface.Surface?, at: vec.V3, dt: num.Num) -> vec.V3 {
+	if fitted {
+		if dt>=arc.duration-s.age {
+			return p.aim
+		}
+		let step = projectile_program.target_arc_step(projectile_program.clone_fitted_arc(arc), s.age, dt)
+		var next = at+(p.aim-at)*step.fraction
+		if surface_!=none {
+			let body = surface.body_at(pairs.the(surface_), at)
+			let altitude = surface.altitude(pairs.the(surface_), at)+(surface.altitude(pairs.the(surface_), p.aim)-surface.altitude(pairs.the(surface_), at))*step.fraction+step.height_correction
+			next = surface.to_shell(pairs.the(surface_), next, pairs.the(surface_).bodies[body].radius+altitude)
+		} else {
+			next.y += step.height_correction
+		}
+		return next
+	}
+	var next = at+projectile_program.displacement(s, p.speed, _up(g, surface_, at), dt)
+	if surface_!=none {
+		let body = surface.body_at(pairs.the(surface_), at)
+		let altitude = surface.altitude(pairs.the(surface_), at)+s.vertical_speed*dt-num.part(s.gravity*dt*dt, 2)
+		next = surface.to_shell(pairs.the(surface_), next, pairs.the(surface_).bodies[body].radius+altitude)
+	}
+	return next
+}
+
+fn _transport(g: game.Game, s: projectile_program.State, surface_: surface.Surface?, at: vec.V3, dt: num.Num) {
+	s.vertical_speed -= s.gravity*dt
+	if surface_!=none {
+		s.direction = outside.fixed_math_fx_normalize(surface.tangent(pairs.the(surface_), at, s.direction))
+	}
+}
+
+fn _blocked(g: game.Game, surface_: surface.Surface?, previous: vec.V3, gs: game_state.GameState, s: projectile_program.State, q: vec.V3) -> bool {
+	if surface_!=none {
+		if surface.body_at(pairs.the(surface_), q)!=surface.body_at(pairs.the(surface_), previous) {
+			return true
+		}
+		let c = surface.cell_at(pairs.the(surface_), q)
+		if c<0 {
+			return true
+		}
+		if (gs.grid.flags[c]&(map_grid.CELL_GROUND|map_grid.CELL_WATER))==0||len(gs.grid.dig)>0&&gs.grid.dig[c]!=0 {
+			return true
+		}
+		return surface.altitude(pairs.the(surface_), q)-s.radius<=surface.height_at(pairs.the(surface_), q)
+	}
+	return q.y<=s.radius+(gs.grid.hf ? map_grid.surface_height(gs.grid, q.x, q.z) : num.zero())
+}
+
+fn _terrain(g: game.Game, f: projectile_data.ProjectileFlight, surface_: surface.Surface?, s: projectile_program.State, gs: game_state.GameState, previous: vec.V3, at: vec.V3, dir: vec.V3, length: num.Num) -> num.Num? {
+	if !f.block_terrain {
+		return none
+	}
+	if surface_==none&&!s.ballistic {
+		return wall_hit(gs.grid, at, dir, length, s.radius)
+	}
+	let wall: num.Num? = surface_!=none ? none : wall_hit(gs.grid, at, dir, length, s.radius)
+	if _blocked(g, surface_, previous, gs, s, at) {
+		return num.zero()
+	}
+	if !_blocked(g, surface_, previous, gs, s, at+dir*length) {
+		return wall
+	}
+	var lo = num.zero()
+	var hi = length
+	var n = 0
+	while n<16&&num.steps(hi)-num.steps(lo)>1 {
+		let mid = num.part(lo+hi, 2)
+		if _blocked(g, surface_, previous, gs, s, at+dir*mid) {
+			hi = mid
+		} else {
+			lo = mid
+		}
+		n += 1
+	}
+	return wall!=none ? num.least(pairs.the(wall), hi) : hi
+}
+
+fn _eligible(g: game.Game, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, target_: pools.Entity) -> bool {
+	if target_==p.source||!pools.alive(g.living, target_)||!pools.has(g.unit, target_)||!pools.has(g.transform, target_)||!pools.has(g.owner, target_)||projectile_program.seen(s, target_) {
+		return false
+	}
+	if surface_!=none&&surface.body_at(pairs.the(surface_), g.transform.data[pools.row(g.transform, target_)].pos)!=surface.body_at(pairs.the(surface_), position) {
+		return false
+	}
+	let u = pools.row(g.unit, target_)
+	if g.unit.data[u].hp<=num.zero()||f.arc&&(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return false
+	}
+	if p.eff_list>=0 {
+		return effects.filter_ok(g, rules.payloads[p.eff_list][p.eff_index].filter_, target_, p.owner, p.source)
+	}
+	let owner = g.owner.data[pools.row(g.owner, target_)].player
+	// kLayerHitsNeutral (arsenal free fire): passive neutral bodies (parked cars) stop the shot too
+	let foe = game_core.hostile(g, p.owner, owner)||(p.layers&arsenal.LAYER_HITS_NEUTRAL)!=0&&owner==0&&!rules.types[g.unit.data[u].type_].invulnerable
+	let tt = rules.types[g.unit.data[u].type_]
+	let wd = projectile_weapon(g, p)
+	return foe&&game_data.layer_hit(p.layers, tt.layer)&&(wd==none||game_data.target_tags_match(tt.tags, pairs.the(wd).target_tags, pairs.the(wd).ignore_tags))
+}
+
+fn _step(g: game.Game, p: components.Projectile, at: vec.V3, f: projectile_data.ProjectileFlight, spawns: [Spawn], branch: projectile_program.Branch) {
+	let child = components.clone_projectile(p)
+	child.program = branch.state
+	child.speed = branch.speed
+	child.target_ = pools.nobody()
+	child.start = at
+	child.aim = at+child.program.direction*child.program.distance_left
+	if f.arc {
+		child.total = num.zero()
+		child.travel = num.zero()
+	}
+	push(spawns, Spawn { p: child, at: at })
+}
+
+fn _split(g: game.Game, s: projectile_program.State, p: components.Projectile, f: projectile_data.ProjectileFlight, surface_: surface.Surface?, spawns: [Spawn], i: int, at: vec.V3) {
+	projectile_program.split_(s, p.speed, f, i, _up(g, surface_, at), p1 => _step(g, p, at, f, spawns, p1))
+}
+
+fn _step_sys_projectile_programs(g: game.Game, s: projectile_program.State, p: components.Projectile, f: projectile_data.ProjectileFlight, surface_: surface.Surface?, spawns: [Spawn], at: vec.V3, i: int) {
+	_split(g, s, p, f, surface_, spawns, i, at)
+}
+
+fn _step_sys_projectile_programs3(g: game.Game, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, at: vec.V3, radius: num.Num, spatial: bool, gs: game_state.GameState, previous: vec.V3, next: [pools.Entity], best: [num.Num], candidate: pools.Entity) {
+	if !_eligible(g, p, s, surface_, position, f, rules, candidate) {
+		return
+	}
+	let d = _distance(g, surface_, at, g.transform.data[pools.row(g.transform, candidate)].pos)
+	if d>radius {
+		return
+	}
+	// Curved shots may clear intervening terrain; actual sweeps remain authoritative.
+	if !spatial&&_terrain(g, f, surface_, s, gs, previous, at, _toward(g, surface_, at, _centre_of(g, candidate)), d)!=none {
+		return
+	}
+	if !(next[0].index!=4294967295)||d<best[0]||d==best[0]&&candidate.index<next[0].index {
+		next[0] = candidate
+		best[0] = d
+	}
+}
+
+fn _step_sys_projectile_programs2(g: game.Game, gs: game_state.GameState, at: vec.V3, max_radius: num.Num, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, spatial: bool, previous: vec.V3, radius: num.Num) -> projectile_program.Target? {
+	let next: [pools.Entity] = [pools.new_entity()]
+	let best: [num.Num] = [radius]
+	map_grid.query(g, gs.hash_, at, radius+max_radius, p1 => _step_sys_projectile_programs3(g, p, s, surface_, position, f, rules, at, radius, spatial, gs, previous, next, best, p1))
+	// Curved shots may clear intervening terrain; actual sweeps remain authoritative.
+	if !(next[0].index!=4294967295) {
+		return none
+	}
+	return projectile_program.Target { id: next[0], direction: _toward(g, surface_, at, _centre_of(g, next[0])) }
+}
+
+fn _contact(g: game.Game, s: projectile_program.State, p: components.Projectile, f: projectile_data.ProjectileFlight, surface_: surface.Surface?, spawns: [Spawn], gs: game_state.GameState, max_radius: num.Num, position: vec.V3, rules: game_data.Rules, spatial: bool, previous: vec.V3, at: vec.V3) -> bool {
+	let at_speed = [p.speed]
+	let branch = projectile_program.contact(g, s, at_speed, f, p1 => _step_sys_projectile_programs(g, s, p, f, surface_, spawns, at, p1), p1 => _step_sys_projectile_programs2(g, gs, at, max_radius, p, s, surface_, position, f, rules, spatial, previous, p1))
+	p.speed = at_speed[0]
+	// Curved shots may clear intervening terrain; actual sweeps remain authoritative.
+	if branch==none {
+		return false
+	}
+	let child = components.clone_projectile(p)
+	child.program = pairs.the(branch).state
+	child.speed = pairs.the(branch).speed
+	child.target_ = pairs.the(branch).target_
+	child.start = at
+	child.aim = _centre_of(g, child.target_)
+	if f.arc {
+		child.total = num.zero()
+		child.travel = num.zero()
+	}
+	push(spawns, Spawn { p: child, at: at })
+	return true
+}
+
+fn _step_sys_projectile_programs4(g: game.Game, damage_: num.Num, shot: components.Projectile, wd: game_data.WeaponDef?, victim: pools.Entity) {
+	combat.deal_damage(g, victim, damage_, shot.damage_type, shot.source, shot.owner, wd)
+}
+
+fn _step_sys_projectile_programs5(g: game.Game, shot: components.Projectile, at: vec.V3, ps: projectile_program.State, victim: pools.Entity) {
+	if shot.on_hit>=0&&pools.alive(g.living, victim) {
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = shot.source
+		ctx.owner = shot.owner
+		ctx.source_type = shot.source_type
+		ctx.target_ = victim
+		ctx.point = helpers.flat(at)
+		ctx.origin = shot.start
+		ctx.scale = ps.damage_scale
+		effects.apply_payload(g, shot.on_hit, ctx)
+	}
+}
+
+fn _step_sys_projectile_programs7(g: game.Game, target_: pools.Entity, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, centre: vec.V3, radius: num.Num, splash: [pools.Entity], candidate: pools.Entity) {
+	if candidate!=target_&&_eligible(g, p, s, surface_, position, f, rules, candidate)&&_distance(g, surface_, centre, g.transform.data[pools.row(g.transform, candidate)].pos)<=radius {
+		push(splash, candidate)
+	}
+}
+
+fn _step_sys_projectile_programs6(g: game.Game, gs: game_state.GameState, target_: pools.Entity, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, centre: vec.V3, radius: num.Num, visit: fn(pools.Entity)) {
+	let splash: [pools.Entity] = []
+	map_grid.query(g, gs.hash_, centre, radius, p1 => _step_sys_projectile_programs7(g, target_, p, s, surface_, position, f, rules, centre, radius, splash, p1))
+	pairs.sort_with(splash, (a, b) => a.index<b.index)
+	for candidate in splash {
+		visit(candidate)
+	}
+}
+
+fn _step_sys_projectile_programs8(g: game.Game, damage_: num.Num, shot: components.Projectile, wd: game_data.WeaponDef?, victim: pools.Entity) {
+	// query already applied unit filters
+	combat.deal_damage(g, victim, damage_, shot.damage_type, shot.source, shot.owner, wd)
+}
+
+fn _impact(g: game.Game, rules: game_data.Rules, entity: pools.Entity, gs: game_state.GameState, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, shot: components.Projectile, target_: pools.Entity, at: vec.V3) {
+	let ps = shot.program
+	if shot.eff_list>=0 {
+		let e = rules.payloads[shot.eff_list][shot.eff_index]
+		let ctx = game_state.new_effect_ctx()
+		ctx.caster = shot.source
+		ctx.owner = shot.owner
+		ctx.source_type = shot.source_type
+		ctx.target_ = target_
+		ctx.point = helpers.flat(at)
+		ctx.origin = shot.start
+		ctx.scale = shot.scale*ps.damage_scale
+		events.emit(g, simulation.sim_event_with(components.EV_IMPACT, shot.owner, target_, shot.source, e.payload, at))
+		effects.apply_payload(g, e.payload, ctx)
+	} else {
+		// Programmed weapon impacts share the same ordered resolver as
+		// standard unit shots. Preserve the program's *immediate* on-hit
+		// payload and index-sorted splash (not the ordinary shot's
+		// deferred payload or spatial-query iteration order).
+		let wd = projectile_weapon(g, shot)
+		let damage_ = shot.damage*ps.damage_scale
+		ecs_ordered_impact_systems.resolve_ordered_projectile_impact(g, ecs_ordered_impact_systems.OrderedProjectileImpact { projectile: entity, source: shot.source, target_: target_, point: at, damage: damage_, splash_radius: shot.splash }, p1 => _step_sys_projectile_programs4(g, damage_, shot, wd, p1), p1 => _step_sys_projectile_programs5(g, shot, at, ps, p1), (p1, p2, p3) => _step_sys_projectile_programs6(g, gs, target_, p, s, surface_, position, f, rules, p1, p2, p3), unused => true, p1 => _step_sys_projectile_programs8(g, damage_, shot, wd, p1))
+		// query already applied unit filters
+	}
+}
+
+fn _land_arc(g: game.Game, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, entity: pools.Entity, gs: game_state.GameState, arc_landed: [bool], alive: [bool]) {
+	// A fitted endpoint is reached only if the sweep was not blocked.
+	// A non-homing target that has moved away is not magically hit.
+	var victim = pools.nobody()
+	if _eligible(g, p, s, surface_, position, f, rules, p.target_)&&projectile_program.magnitude(_centre_of(g, p.target_)-position)<=s.radius+num.most(num.ratio(6, 10), rules.types[g.unit.data[pools.row(g.unit, p.target_)].type_].radius) {
+		victim = p.target_
+	}
+	if victim.index!=4294967295&&len(s.hit)<256 {
+		push(s.hit, victim)
+	}
+	_impact(g, rules, entity, gs, p, s, surface_, position, f, p, victim, position)
+	arc_landed[0] = true
+	alive[0] = false
+}
+
+fn _step_sys_projectile_programs9(g: game.Game, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, spatial: bool, heading: vec.V3, length: num.Num, wall: num.Num?, hits: [Hit], t: pools.Entity) {
+	if !_eligible(g, p, s, surface_, position, f, rules, t) {
+		return
+	}
+	let origin = spatial ? _centre_of(g, t) : g.transform.data[pools.row(g.transform, t)].pos
+	let contact = deformation_collision.deformation_contact(g, rules, t, surface_)
+	let base = num.most(spatial ? num.ratio(6, 10) : num.zero(), rules.types[g.unit.data[pools.row(g.unit, t)].type_].radius)
+	var d: num.Num? = disk_hit(position, heading, length, origin, s.radius+(deformation_collision.deformed_contact_op_x(contact) ? num.times(base, 2) : base), spatial)
+	if d!=none&&deformation_collision.deformed_contact_op_x(contact) {
+		d = deformation_collision.swept_deformation(contact, spatial ? position-origin : helpers.flat(position-origin), heading, length, base, s.radius, pairs.the(d))
+	}
+	if d!=none&&(wall==none||pairs.the(d)<pairs.the(wall)) {
+		push(hits, Hit { distance: pairs.the(d), target_: t })
+	}
+	// wall wins an exact tie
+}
+
+fn _step_sys_projectile_programs10(g: game.Game, p: components.Projectile, s: projectile_program.State, surface_: surface.Surface?, position: vec.V3, f: projectile_data.ProjectileFlight, rules: game_data.Rules, splash: [pools.Entity], t: pools.Entity) {
+	if _eligible(g, p, s, surface_, position, f, rules, t)&&_distance(g, surface_, position, g.transform.data[pools.row(g.transform, t)].pos)<=p.splash {
+		push(splash, t)
+	}
+}
+
+fn sys_projectile_programs(g: game.Game, projectiles: [pools.Entity]) {
+	if len(projectiles)==0 {
+		return
+	}
+	let gs = pairs.the(g.state)
+	let rules = pairs.the(g.core.rules)
+	let spawns: [Spawn] = []
+	let surface_ = gs.grid.surf
+	var max_radius = num.ratio(6, 10)
+	for t in rules.types {
+		max_radius = num.most(max_radius, t.radius)
+	}
+	for entity in projectiles {
+		if !pools.alive(g.living, entity)||!pools.has(g.projectile, entity) {
+			continue
+		}
+		let p = components.clone_projectile(pools.get(g.projectile, entity))
+		// effects/spawns may reallocate every component pool
+		let def = projectile_flight(g, p)
+		if def==none||!pairs.the(def).enabled||len(p.program.remaining)!=len(pairs.the(def).modifiers) {
+			game.destroy_later(g, entity)
+			continue
+		}
+		let f = pairs.the(def)
+		let s = p.program
+		var position = g.transform.data[pools.row(g.transform, entity)].pos
+		let previous = position
+		let spatial = surface_!=none||s.ballistic
+		var fitted = f.arc&&p.total>num.zero()
+		let arc = projectile_program.FittedArc { duration: p.total, peak: p.travel }
+		let alive: [bool] = [true]
+		if s.lifetime_left<=num.zero()||s.distance_left<=num.zero()||!fitted&&vec.square(s.direction)==num.zero() {
+			alive[0] = false
+		}
+		if fitted&&surface_!=none&&surface.body_at(pairs.the(surface_), position)!=surface.body_at(pairs.the(surface_), p.aim) {
+			alive[0] = false
+		}
+		// kLayerHitsNeutral (arsenal free fire): passive neutral bodies (parked cars) stop the shot too
+		// Split preserves the source prefix; only children activate the remaining suffix.
+		// Curved shots may clear intervening terrain; actual sweeps remain authoritative.
+		// Programmed weapon impacts share the same ordered resolver as
+		// standard unit shots. Preserve the program's *immediate* on-hit
+		// payload and index-sorted splash (not the ordinary shot's
+		// deferred payload or spatial-query iteration order).
+		// query already applied unit filters
+		var spent = false
+		// the flight ended at a wall or at its range without a direct hit
+		let arc_landed: [bool] = [false]
+		// A fitted endpoint is reached only if the sweep was not blocked.
+		// A non-homing target that has moved away is not magically hit.
+		var time_left = num.least(g.dt, s.lifetime_left)
+		while alive[0]&&time_left>num.zero() {
+			// Stop exactly at the next timed Split so children start at its actual location.
+			if fitted&&s.age>=arc.duration {
+				_land_arc(g, p, s, surface_, position, f, rules, entity, gs, arc_landed, alive)
+				break
+			}
+			var slice_ = projectile_program.slice_time(s, p.speed, time_left, spatial)
+			if fitted {
+				slice_ = num.least(slice_, arc.duration-s.age)
+			}
+			if surface_!=none {
+				slice_ = num.least(slice_, num.most(num.from_steps(1), num.part(surface.cell_size(pairs.the(surface_), surface.body_at(pairs.the(surface_), position)), 4)/(p.speed+num.size(s.vertical_speed)+num.of(1))))
+			}
+			for i in 0..s.cursor {
+				let m = f.modifiers[i]
+				if m.kind!=projectile_data.ProjectileModKind.Split||!m.timed||(s.consumed&(1<<i&4294967295))!=0 {
+					continue
+				}
+				if s.age>=m.after {
+					_split(g, s, p, f, surface_, spawns, i, position)
+				} else {
+					slice_ = num.least(slice_, m.after-s.age)
+				}
+			}
+			if f.homing&&_eligible(g, p, s, surface_, position, f, rules, p.target_) {
+				let aim = _centre_of(g, p.target_)
+				let heading = _toward(g, surface_, position, aim)
+				if vec.square(heading)>num.zero() {
+					s.direction = heading
+				}
+				if fitted {
+					p.aim = aim
+				}
+			}
+			if fitted {
+				// A moving target can require a larger horizontal velocity.
+				// Use bounded chords even during catch-up guidance.
+				let left = arc.duration-s.age
+				let speed = _distance(g, surface_, position, p.aim)/left
+				slice_ = num.least(slice_, projectile_program.slice_time(s, num.most(p.speed, speed), slice_, true))
+				// Endpoint guidance also changes altitude; bound the actual
+				// chord, not just the horizontal speed estimate.
+				var n = 0
+				while n<16&&num.steps(slice_)>1&&projectile_program.magnitude(_endpoint(g, fitted, arc, s, p, surface_, position, slice_)-position)>num.ratio(1, 4) {
+					slice_ = num.most(num.from_steps(1), num.part(slice_, 2))
+					n += 1
+				}
+			}
+			let delta = _endpoint(g, fitted, arc, s, p, surface_, position, slice_)-position
+			let full_length = spatial ? projectile_program.magnitude(delta) : p.speed*slice_
+			let length = num.least(s.distance_left, full_length)
+			if length<=num.zero() {
+				position += delta
+				_transport(g, s, surface_, position, slice_)
+				s.lifetime_left = num.most(num.zero(), s.lifetime_left-slice_)
+				s.age += slice_
+				time_left -= slice_
+				if fitted&&s.age>=arc.duration {
+					position = p.aim
+					_land_arc(g, p, s, surface_, position, f, rules, entity, gs, arc_landed, alive)
+				} else if s.lifetime_left<=num.zero() {
+					alive[0] = false
+				}
+				continue
+			}
+			let heading = spatial ? projectile_program.unit(delta) : s.direction
+			var wall = _terrain(g, f, surface_, s, gs, previous, position, heading, length)
+			let shot_weapon = projectile_weapon(g, p)
+			var building = shot_weapon!=none&&pairs.the(shot_weapon).hits_walls ? projectile_walls.projectile_wall(g, rules, position, heading, length, s.radius) : projectile_walls.WallContact { distance: none, entity: pools.new_entity() }
+			if building.distance!=none&&(wall==none||pairs.the(building.distance)<=pairs.the(wall)) {
+				wall = building.distance
+			} else {
+				building = projectile_walls.WallContact { distance: none, entity: pools.new_entity() }
+			}
+			let hits: [Hit] = []
+			let centre = position+heading*num.part(length, 2)
+			map_grid.query(g, gs.hash_, centre, num.part(length, 2)+s.radius+deformation_collision.contact_span(g, max_radius, num.zero()), p1 => _step_sys_projectile_programs9(g, p, s, surface_, position, f, rules, spatial, heading, length, wall, hits, p1))
+			// wall wins an exact tie
+			pairs.sort_with(hits, (a, b) => a.distance!=b.distance ? a.distance<b.distance : a.target_.index<b.target_.index)
+			// Resolve only the first contact, then re-query: a suffix may change radius/speed,
+			// and an impact payload may teleport, spawn or kill another candidate.
+			if len(hits)>0 {
+				let hit = clone_hit(hits[0])
+				let elapsed = num.least(slice_, slice_*(hit.distance/full_length))
+				position += heading*hit.distance
+				_transport(g, s, surface_, position, elapsed)
+				s.distance_left = num.most(num.zero(), s.distance_left-hit.distance)
+				s.lifetime_left = num.most(num.zero(), s.lifetime_left-elapsed)
+				s.age += elapsed
+				time_left -= elapsed
+				if len(s.hit)>=256 {
+					alive[0] = false
+					break
+				}
+				push(s.hit, hit.target_)
+				let shot = components.clone_projectile(p)
+				let replaced = _contact(g, s, p, f, surface_, spawns, gs, max_radius, position, rules, spatial, previous, position)
+				if shot_weapon!=none&&!(pairs.the(shot_weapon).wrecks_tag=="")&&pools.has(g.unit, hit.target_)&&(rules.types[g.unit.data[pools.row(g.unit, hit.target_)].type_].tags&game_data.tag_mask(rules, pairs.the(shot_weapon).wrecks_tag))!=0 {
+					shot.damage = num.most(shot.damage, num.times(g.unit.data[pools.row(g.unit, hit.target_)].hp, 100)+num.of(1000))
+				}
+				_impact(g, rules, entity, gs, p, s, surface_, position, f, shot, hit.target_, position)
+				if replaced {
+					alive[0] = false
+					break
+				}
+				let pass = projectile_program.pass(s, f)
+				if !pass||s.distance_left<=num.zero()||s.lifetime_left<=num.zero() {
+					alive[0] = false
+					break
+				}
+				if fitted {
+					fitted = false
+					p.total = num.zero()
+					p.travel = num.zero()
+				}
+				continue
+			}
+			if building.distance!=none {
+				let key = "building_rocket_"+str(pools.packed(building.entity))+"_"
+				game_state.trigger_state(g).vars[key+"pending"] = num.one()
+				game_state.trigger_state(g).vars[key+"x"] = position.x+heading.x*pairs.the(building.distance)
+				game_state.trigger_state(g).vars[key+"z"] = position.z+heading.z*pairs.the(building.distance)
+			}
+			let finish = wall!=none ? pairs.the(wall) : length
+			position += wall==none&&finish==full_length ? delta : heading*finish
+			_transport(g, s, surface_, position, slice_)
+			s.distance_left = num.most(num.zero(), s.distance_left-finish)
+			s.lifetime_left = num.most(num.zero(), s.lifetime_left-slice_)
+			s.age += slice_
+			time_left -= slice_
+			if fitted&&wall==none&&finish==full_length&&s.age>=arc.duration {
+				position = p.aim
+				_land_arc(g, p, s, surface_, position, f, rules, entity, gs, arc_landed, alive)
+			} else if wall!=none||s.distance_left<=num.zero()||s.lifetime_left<=num.zero() {
+				alive[0] = false
+				spent = true
+			}
+			if alive[0] {
+				for i in 0..s.cursor {
+					let m = f.modifiers[i]
+					if m.kind==projectile_data.ProjectileModKind.Split&&m.timed&&(s.consumed&(1<<i&4294967295))==0&&s.age>=m.after {
+						_split(g, s, p, f, surface_, spawns, i, position)
+					}
+				}
+			}
+		}
+		// free fire (arsenal, kLayerFreeFire): a splash weapon goes off where its flight ends (a rocket into a wall)
+		if !arc_landed[0]&&spent&&p.eff_list<0&&p.splash>num.zero()&&(p.layers&arsenal.LAYER_FREE_FIRE)!=0&&p.source_type<len(rules.types)&&p.weapon>=0 {
+			let wd = rules.types[p.source_type].weapons[p.weapon]
+			let splash: [pools.Entity] = []
+			map_grid.query(g, gs.hash_, position, p.splash+max_radius, p1 => _step_sys_projectile_programs10(g, p, s, surface_, position, f, rules, splash, p1))
+			pairs.sort_with(splash, (a, b) => a.index<b.index)
+			for t in splash {
+				combat.deal_damage(g, t, p.damage*s.damage_scale, p.damage_type, p.source, p.owner, wd)
+			}
+		}
+		if !alive[0]&&(arc_landed[0]||spent||p.splash>num.zero())&&p.eff_list<0&&(p.layers&arsenal.LAYER_FREE_FIRE)!=0&&p.weapon>=0 {
+			events.emit(g, simulation.sim_event_with(components.EV_SHOT_END, p.owner, p.source, pools.nobody(), p.weapon, position))
+		}
+		// sparks at the wall, the rocket's blast (fx / audio "end")
+		if pools.alive(g.living, entity)&&pools.has(g.projectile, entity) {
+			components.become_projectile(pools.get(g.projectile, entity), p)
+			let tr = pools.row(g.transform, entity)
+			g.transform.data[tr].prev_pos = previous
+			g.transform.data[tr].pos = position
+			if !alive[0] {
+				events.emit(g, projectile_events.projectile_finished_event(entity, pools.get(g.projectile, entity), position))
+				game.destroy_later(g, entity)
+			}
+		}
+	}
+	// New projectiles never get a second movement update in their birth tick.
+	for spawn_ in spawns {
+		let e = game.create(g)
+		pools.put(g.transform, e, common_components.Transform { pos: spawn_.at, prev_pos: spawn_.at, yaw: num.zero() })
+		pools.put(g.owner, e, common_components.Owner { player: spawn_.p.owner })
+		pools.place(g.projectile, e, spawn_.p)
+		let p = pools.get(g.projectile, e)
+		events.emit(g, simulation.sim_event_with(components.EV_PROJECTILE_LAUNCH, p.owner, e, p.source, p.eff_list, spawn_.at))
+	}
+}
+
+fn bake_projectile_program(g: game.Game, p: components.Projectile, f: projectile_data.ProjectileFlight) {
+	let at_speed = [p.speed]
+	projectile_program.bake(p.program, at_speed, f)
+	p.speed = at_speed[0]
+}
+
+fn projectile_weapon(g: game.Game, p: components.Projectile) -> game_data.WeaponDef? {
+	if p.source_type>=len(pairs.the(g.core.rules).types) {
+		return none
+	}
+	var weapon = p.weapon
+	if weapon<=-2 {
+		let pg = pairs.the(g.core.rules).progression
+		let v = -2-weapon
+		if pg==none||v>=len(pairs.the(pg).variants) {
+			return none
+		}
+		weapon = pairs.the(pg).variants[v].weapon
+	}
+	let ws = pairs.the(g.core.rules).types[p.source_type].weapons
+	return weapon>=0&&weapon<len(ws) ? ws[weapon] : none
+}
+
+fn projectile_flight(g: game.Game, p: components.Projectile) -> projectile_data.ProjectileFlight? {
+	if p.eff_list>=0 {
+		if p.eff_list>=len(pairs.the(g.core.rules).payloads)||p.eff_index<0||p.eff_index>=len(pairs.the(g.core.rules).payloads[p.eff_list]) {
+			return none
+		}
+		return pairs.the(g.core.rules).payloads[p.eff_list][p.eff_index].delivery.flight
+	}
+	if p.weapon<=-2 {
+		// bullet perks (rules "progression"): the weapon's program + the shooter's bullet modifiers
+		let pg = pairs.the(g.core.rules).progression
+		let v = -2-p.weapon
+		if pg==none||v>=len(pairs.the(pg).variants)||pairs.the(pg).variants[v].type_!=p.source_type {
+			return none
+		}
+		return pairs.the(pg).variants[v].flight
+	}
+	if p.source_type>=len(pairs.the(g.core.rules).types)||p.weapon<0||p.weapon>=len(pairs.the(g.core.rules).types[p.source_type].weapons) {
+		return none
+	}
+	return pairs.the(g.core.rules).types[p.source_type].weapons[p.weapon].flight
+}
+
+fn init_projectile_program(g: game.Game, p: components.Projectile, start: vec.V3) {
+	p.start = start
+	let f = projectile_flight(g, p)
+	if f==none||!pairs.the(f).enabled {
+		return
+	}
+	let surface_ = pairs.the(g.state).grid.surf
+	let toward = surface_!=none ? outside.fixed_math_fx_normalize(surface.tangent(pairs.the(surface_), start, p.aim-start)) : direction(p.aim-start)
+	let at_speed = [p.speed]
+	projectile_program.initialize(p.program, at_speed, pairs.the(f), toward)
+	p.speed = at_speed[0]
+	if pairs.the(f).arc {
+		let target_transform = pools.row(g.transform, p.target_)
+		if pools.alive(g.living, p.target_)&&pools.has(g.unit, p.target_)&&target_transform>=0 {
+			p.aim = planets.lift(g, g.transform.data[target_transform].pos, num.ratio(6, 10))
+		} else {
+			p.aim = planets.lift(g, p.aim, num.ratio(6, 10))
+		}
+		let distance = surface_!=none ? surface.ground_dist(pairs.the(surface_), start, p.aim) : helpers.dist2_d(start, p.aim)
+		let arc = projectile_program.fit_target_arc(pairs.the(f), distance, p.speed)
+		p.total = arc.duration
+		p.travel = arc.peak
+		projectile_program.initialize_arc_ballistic_fallback(p.program, projectile_program.clone_fitted_arc(arc), num.zero())
+	} else if p.eff_list>=0 {
+		let d = pairs.the(g.core.rules).payloads[p.eff_list][p.eff_index].delivery
+		if d.arc {
+			let distance = surface_!=none ? surface.ground_dist(pairs.the(surface_), start, p.aim) : helpers.dist2_d(start, p.aim)
+			let duration = num.most(num.ratio(1, 10), distance/p.speed)
+			p.program.gravity = num.of(8)*d.arc_height/(duration*duration)
+			p.program.vertical_speed = num.of(4)*d.arc_height/duration
+			p.program.ballistic = true
+		}
+	}
+}

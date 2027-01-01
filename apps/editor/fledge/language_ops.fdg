@@ -1,0 +1,267 @@
+// Languages of a game for agents and the "Локализация" window: what is not translated yet, translations in batches and back, fonts that lack
+// characters, texts that do not fit. Tables and fonts are read by the host, see apps/editor/core/LocalizationOps.cpp.
+use game_data as data
+use ops
+
+fn _scope(a: ops.Ask) -> str! {
+	let scope = ops.text_param(a, "scope", "game")
+	if scope!="game"&&scope!="engine" { fail(@"scope is ""game"" or ""engine""") }
+	if scope=="game" { let _ = ops.project(a, "no game is open: call open_game first")? }
+	return scope
+}
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "i18n."+what, with)
+
+// For the tables of `scope`, with the parameters.
+fn _of(a: ops.Ask, what, scope: str) -> data.Node {
+	let with = ops.with_all(data.new_object(), a.params)
+	data.put(with, "scope", data.text_of(scope))
+	return _ask(what, with)
+}
+
+fn _whole(at: data.Node, key: str) -> int = int(ops.whole_of(data.member(at, key), 0))
+
+fn _summed(out: data.Node, line: str) -> data.Node {
+	data.put(out, "summary", data.text_of(line))
+	return ops.result(out)
+}
+
+fn _status(a: ops.Ask) -> data.Node! {
+	let scope = _scope(a)?
+	if let found = ops.answer(a) {
+		var left = 0
+		let languages = data.member(found, "languages")
+		for l in languages.items { left += _whole(l, "todo")+_whole(l, "missing") }
+		let out = data.new_object()
+		data.put(out, "scope", data.text_of(scope))
+		return _summed(ops.with_all(out, found), $"Языков: {len(languages.items)}, строк без перевода: {left}")
+	}
+	return _of(a, "status", scope)
+}
+
+fn _add_once(list: [str], x: str) -> bool {
+	if contains(list, x) { return false }
+	push(list, x)
+	return true
+}
+
+fn _add(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open: call open_game first")?
+	let got = ops.answers(a)
+	if len(got)==0 { return _of(a, "game", "game") }
+	let source = data.text_in(got[0], "source", "")
+	let tags: [str] = []
+	let asked = data.member(a.params, "languages").items
+	for i in 0..len(asked) {
+		for tag in data.member(got[0], "tags").items[i].items {
+			if tag.text=="" { fail("bad language tag '"+asked[i].text+"'") }
+			push(tags, tag.text)
+		}
+	}
+	if len(tags)==0 { fail("languages is empty") }
+	if len(got)==1 { return _ask("extract", ops.words(tags)) }
+	let languages: [str] = []
+	for l in data.member(got[0], "available").items { push(languages, l.text) }
+	if len(languages)==0 { push(languages, source) }
+	let added: [str] = []
+	for tag in tags {
+		if _add_once(languages, tag) { push(added, tag) }
+	}
+	let paths: [str] = []
+	let texts: [str] = []
+	let tables = data.new_list()
+	for table in got[1].items {
+		let tag = data.text_in(table, "language", "")
+		if tag==source { continue }
+		push(paths, "lang/"+tag+".json")
+		push(texts, data.text_in(table, "text", ""))
+		push(tables.items, data.without(table, "text"))
+	}
+	let out = data.new_object()
+	data.put(out, "added", ops.words(added))
+	data.put(out, "tables", tables)
+	data.put(out, "summary", data.text_of($"Добавлено языков: {len(added)}; таблицы обновлены: {len(paths)}"))
+	let step = ops.publish(paths, texts, "", out)
+	if len(added)==0 { return step }
+	let known = data.has_name(a.around, "manifest.sourceLanguage")&&data.member(a.around, "manifest.sourceLanguage").kind!=data.NOTHING
+	let both = data.new_list()
+	push(both.items, ops.words(languages))
+	push(both.items, data.text_of(source))
+	data.put(step, "save", known ? data.text_of("languages") : ops.words(["languages", "sourceLanguage"]))
+	data.put(step, "value", known ? both.items[0] : both)
+	data.put(step, "history", data.text_of("Языки игры"))
+	return step
+}
+
+fn _pending(a: ops.Ask) -> data.Node! {
+	let scope = _scope(a)?
+	if let found = ops.answer(a) {
+		let left = _whole(found, "count")+_whole(found, "remaining")
+		return _summed(found, data.text_in(found, "language", "")+$": к переводу {left}")
+	}
+	return _of(a, "pending", scope)
+}
+
+fn _apply(a: ops.Ask) -> data.Node! {
+	let scope = _scope(a)?
+	if let found = ops.answer(a) {
+		var refused = 0
+		for x in data.member(found, "issues").items { refused += data.text_in(x, "severity", "")=="error" ? 1 : 0 }
+		let applied = len(data.member(found, "applied").items)
+		let left = _whole(found, "remaining")
+		let line = data.text_in(found, "language", "")+$": записано {applied}, отклонено {refused}, осталось {left}"
+		return _summed(data.without(found, "language"), line)
+	}
+	return _of(a, "apply", scope)
+}
+
+fn _fonts(a: ops.Ask) -> data.Node! {
+	let scope = _scope(a)?
+	if let found = ops.answer(a) {
+		var bad = 0
+		for l in found.items { bad += _whole(l, "missingCount")>0 ? 1 : 0 }
+		let out = data.new_object()
+		data.put(out, "languages", found)
+		return _summed(out, bad>0 ? ($"Нет глифов в шрифтах для языков: {bad}") : "Шрифты покрывают все языки")
+	}
+	return _of(a, "fonts", scope)
+}
+
+fn _estimate(a: ops.Ask) -> data.Node! {
+	let scope = _scope(a)?
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "wide", found)
+		return _summed(out, $"Заметно длиннее исходника: {len(found.items)}")
+	}
+	return _of(a, "estimate", scope)
+}
+
+fn _texts(x: data.Node) -> [str] {
+	let out: [str] = []
+	for y in x.items { push(out, y.text) }
+	return out
+}
+
+// One start of the game for each language and screen.
+fn _fit(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open: call open_game first")?
+	let got = ops.answers(a)
+	if len(got)==0 { return _of(a, "game", "game") }
+	var languages = _texts(data.member(a.params, "langs"))
+	if len(languages)==0 {
+		languages = _texts(data.member(got[0], "languages"))
+		push(languages, "qps")
+	}
+	var screens = _texts(data.member(a.params, "screens"))
+	if len(screens)==0 { screens = [""] }
+	let at = len(got)-1
+	if at<len(languages)*len(screens) {
+		let screen = screens[at%len(screens)]
+		let with = data.new_object()
+		data.put(with, "lang", data.text_of(languages[at/len(screens)]))
+		data.put(with, "device", data.text_of(ops.text_param(a, "device", "iphone-se")))
+		if ops.has_param(a, "landscape") { data.put(with, "landscape", ops.truth(ops.flag_param(a, "landscape"))) }
+		if screen!="" { data.put(with, "screen", data.text_of(screen)) }
+		data.put(with, "frames", ops.whole_node(ops.whole_param(a, "frames", 40)))
+		data.put(with, "screenshots", ops.truth(ops.flag_param(a, "screenshots")))
+		return _ask("fit", with)
+	}
+	let runs = data.new_list()
+	var problems = 0
+	for i in 0..at {
+		let screen = screens[i%len(screens)]
+		let run = data.new_object()
+		data.put(run, "language", data.text_of(languages[i/len(screens)]))
+		data.put(run, "screen", data.text_of(screen=="" ? "start" : screen))
+		push(runs.items, ops.with_all(run, got[i+1]))
+		problems += len(data.member(got[i+1], "overflows").items)
+	}
+	let out = data.new_object()
+	data.put(out, "runs", runs)
+	data.put(out, "problems", data.number_of(problems))
+	return _summed(out, problems>0 ? ($"Текст не влезает: {problems} мест") : "Весь текст влезает")
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "i18n_status",
+			about: "Localization overview: languages of the game (or of the engine tables with scope \"engine\"), per language "+
+				"translated / TODO / missing strings, direction (rtl for ar, he, fa...), characters no UI font can draw, the 9 "+
+				"site languages. Start here, then i18n_languages_add, i18n_pending + i18n_apply, i18n_fonts, i18n_fit_check.",
+			schema: @"{""properties"":{""scope"":{""type"":""string"",""enum"":[""game"",""engine""],""description"":""game tables "+
+				@"(default) or engine/assets/lang""}}}",
+			needs: "",
+			run: _status,
+		},
+		ops.Op {
+			name: "i18n_languages_add",
+			about: "Add languages to the game: game.json \"languages\" (one Undo step) and lang/<tag>.json for each with every "+
+				"translatable key (missing ones are copies of the source marked // TODO). \"site\" adds the 9 site languages (en,"+
+				" ru, zh-CN, ja, ko, es, pt-BR, de, fr). Then translate with i18n_pending / i18n_apply.",
+			schema: @"{""properties"":{""languages"":{""type"":""array"",""items"":{""type"":""string""},""description"":""BCP 47 "+
+				@"tags (de, pt-BR, zh-CN, ar) or \""site\""""}},""required"":[""languages""]}",
+			needs: "manifest.sourceLanguage",
+			run: _add,
+		},
+		ops.Op {
+			name: "i18n_pending",
+			about: "Strings of one language that still need a translation, as a batch for the agent: language, direction, plural "+
+				"forms the language needs, rules (keep {placeholders}, short UI text), and strings [{key, source, placeholders, "+
+				"forms}]. Translate them yourself and send {key: text | {one, few, many, other}} to i18n_apply. 'limit' returns "+
+				"a chunk (\"remaining\" tells how many are left).",
+			schema: @"{""properties"":{""lang"":{""type"":""string""},""limit"":{""type"":""integer""},""scope"":{""type"":""string"","+
+				@"""enum"":[""game"",""engine""],""description"":""game tables (default) or engine/assets/lang""}},"+
+				@"""required"":[""lang""]}",
+			needs: "",
+			run: _pending,
+		},
+		ops.Op {
+			name: "i18n_apply",
+			about: "Write translations into lang/<lang>.json (or engine/assets/lang with scope \"engine\"). Every answer is "+
+				"checked: the key exists in the source, {placeholders} are the same, plural keys have every form the language "+
+				"needs, text is not empty. Accepted answers are written in place (comments and other keys kept, // TODO "+
+				"removed); refused ones come back in 'issues' to fix and resend.",
+			schema: @"{""properties"":{""lang"":{""type"":""string""},""translations"":{""type"":""object"",""description"":""{key: "+
+				@"text} or {key: {one: .., other: ..}}""},""scope"":{""type"":""string"",""enum"":[""game"",""engine""],"+
+				@"""description"":""game tables (default) or engine/assets/lang""}},""required"":[""lang"",""translations""]}",
+			needs: "",
+			run: _apply,
+		},
+		ops.Op {
+			name: "i18n_fonts",
+			about: "Characters of each language that no UI font can draw (they would show as empty boxes): CJK, Arabic, Hebrew, "+
+				"Thai... Fonts checked: the game's fonts/ui.ttf, the engine UI font (Noto Sans: Latin, Cyrillic, Greek), "+
+				"fonts/title.ttf and the language's \"@font\" fallback fonts. Fix: add a font file to the game (e.g. Noto Sans "+
+				"SC) and \"@font\": \"fonts/<file>\" to lang/<tag>.json.",
+			schema: @"{""properties"":{""lang"":{""type"":""string""},""scope"":{""type"":""string"",""enum"":[""game"",""engine""],"+
+				@"""description"":""game tables (default) or engine/assets/lang""}}}",
+			needs: "",
+			run: _fonts,
+		},
+		ops.Op {
+			name: "i18n_fit_estimate",
+			about: "Quick width check without running the game: translations wider than the source by more than 'ratio' (default "+
+				"1.5) at the UI size, measured with the real fonts, widest first. Candidates for shorter wording; confirm on "+
+				"screens with i18n_fit_check.",
+			schema: @"{""properties"":{""lang"":{""type"":""string""},""ratio"":{""type"":""number""},""scope"":{""type"":""string"","+
+				@"""enum"":[""game"",""engine""],""description"":""game tables (default) or engine/assets/lang""}}}",
+			needs: "",
+			run: _estimate,
+		},
+		ops.Op {
+			name: "i18n_fit_check",
+			about: "Does the translated text fit? Runs the real game client per language on a screen and device (like ui_preview) "+
+				"and reports every text that overflows its box or is cut by a clipping parent or the screen edge, after the real "+
+				"layout with the real fonts. 'langs' (default: every language of the game plus \"qps\", the pseudo-locale that "+
+				"makes text ~35% longer), 'screens' (default: the start screen), 'device' (default iphone-se, a small phone), "+
+				"'landscape'. 'screenshots': true adds a PNG of each run that has problems. Needs a display (desktop).",
+			schema: @"{""properties"":{""langs"":{""type"":""array"",""items"":{""type"":""string""}},""screens"":{""type"":""array"","+
+				@"""items"":{""type"":""string""}},""device"":{""type"":""string""},""landscape"":{""type"":""boolean""},"+
+				@"""screenshots"":{""type"":""boolean""},""frames"":{""type"":""integer""}}}",
+			needs: "",
+			run: _fit,
+		},
+	]
+}

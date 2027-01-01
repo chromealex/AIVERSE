@@ -1,0 +1,973 @@
+// Which effects of the GPU play: of what they hang on by a key, or once for a time; each with an emitter of its own (fx_emitter.fdg) or in a pool that
+// alike ones share (fx_arena.fdg). Bounds of all, what goes on when the GPU fails, and what has to wait until the GPU is done with it.
+// C++ side: engine/fx/fledge/HybridPlayback.cpp, which owns the emitters and pools, names and settings.
+//
+// GPU-TWIN: exempt: it decides who calls the GPU. SIMD: exempt: at most 64 effects, each with calls of its own.
+use fx_backend as fb
+use gpu
+use vectors
+
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+const MOST = 64 // effects
+const _ROOM = 72
+const MOST_POOLS = 8
+const MOST_SLOTS = 65536 // particles of the GPU, of all
+const _IDLE = 5.0 // seconds until an empty pool goes
+
+// What C++ is asked (AskDoor.h). `owner` is a number that C++ gave to an emitter or a pool, from 0 on.
+const ASK_LOAD = 0 // the settings of the effect of this call: 0 there are none; its row
+const ASK_LIKENESS = 1 // the look and the surroundings of these settings
+const ASK_KEEP = 2 // these settings, for the source `a` of a pool
+const ASK_RENDERER = 3 // makes the common drawing
+const ASK_START = 4 // an emitter with flags `a`, of the source `b` or of this call for -1; at a place: owner+1, or 0
+const ASK_STATE = 5 // bits
+const ASK_SLOTS = 6 // of the GPU that it holds
+const ASK_BYTES = 7
+const ASK_QUALITY = 8
+const ASK_COLLECT = 9
+const ASK_SCALE = 10
+const ASK_PULL = 11 // the field where it is
+const ASK_UPDATE = 12
+const ASK_MOVE = 13
+const ASK_LOOK = 14 // from the camera of this call
+const ASK_SEE = 15 // orders it for the camera of this call
+const ASK_SHOW = 16
+const ASK_FORGET = 17 // its hits
+const ASK_STOP_EFFECT = 18
+const ASK_STOP = 19 // and there is no such owner any more
+const ASK_HITS = 20
+const ASK_POOL = 21 // a pool of `a` particles with flags `b`: owner+1, or 0
+const ASK_POOL_ADD = 22
+const ASK_POOL_MOVE = 23
+const ASK_POOL_REMOVE = 24 // the ticket `b>>1`, at once if odd
+const ASK_POOL_UPDATE = 25
+const ASK_POOL_EMITTERS = 26
+const ASK_POOL_ALIVE = 27
+const ASK_POOL_SCALE = 28
+const ASK_POOL_QUALITY = 29
+const ASK_POOL_BYTES = 30
+const ASK_POOL_SHOW = 31
+const ASK_POOL_LOOKS = 32 // whether its looks are ready
+const ASK_POOL_PREPARE = 33
+const ASK_POOL_STOP = 34
+const ASK_SHARE = 35 // of births that the time of a frame leaves
+const ASK_BEFORE = 36 // whether the name `a` comes before the name `b`
+
+// Flags of a start.
+const USE_CPU = 1
+const USE_TWIN = 2
+const USE_EFFECT = 4
+const LEND_MOVE = 8
+const LEND_SORT = 16
+const LEND_PACK = 32
+
+// Bits of ASK_STATE.
+const HOLDS = 1 // memory of the GPU
+const HAS_SLOTS = 2
+const ON_GPU = 4
+const IS_TWIN = 8
+const IS_EFFECT = 16
+const HALTED = 32
+
+enum PlaybackDo {
+	FACTS, PLAY, MOVE, STOP, KILL, QUALITY, FORCE_TWIN, FIELD, UPDATE, SEE, SHOW, TELL_HITS, PLAY_HITS, CLEAR, RESET, LIVE, PREPARE, LOOKS_READY, SNAPSHOT, USED,
+	FREE_KERNELS
+}
+
+// The numbers that C reads in place; the first ones are SpectraFxHybridPlayback::Stats.
+const PLAYED = 0
+const MOVED = 1
+const STOPPED = 2
+const KILLED = 3
+const MISSING = 4
+const REFUSED = 5
+const FAILED = 6
+const ONCE = 7
+const RETIRED = 8
+const HITS = 9
+const HITS_LOST = 10
+const HIT_EFFECTS = 11
+const POOLED = 12
+const NOT_POOLED = 13
+const POOLED_RETIRED = 14
+const POOLED_FAILED = 15
+const OVER_TO_CPU = 16
+const OVER_REFUSED = 17
+const UNUSED_POOLS = 18
+const MOVE_KERNELS = 19
+const NO_MOVE_KERNELS = 20
+const SORT_KERNELS = 21
+const PACK_KERNELS = 22
+const NO_METAL_KERNELS = 23
+const TURNED = 24
+const COLLECTED = 25
+const RECOVERED = 26
+const NOT_RECOVERED = 27
+const FAULTS = 28
+const POOLS_RETIRED = 29
+const POOLS_FREED = 30
+const EMITTERS_RETIRED = 31
+const EMITTERS_FREED = 32 // the next 6 are times that C++ takes
+const MOVE_KERNEL = 40
+const SORT_KERNEL = 41
+const PACK_KERNEL = 42
+const KEYED = 43 // how many of each
+const SHOTS = 44
+const POOLED_KEYED = 45
+const POOLED_SHOTS = 46
+const POOLS = 47
+const WAITING = 48
+const POOL_SLOTS = 49
+const WAITING_SLOTS = 50
+const _TICKET = 51
+const _QUALITY = 52
+const _TWIN_ONLY = 53
+const _HAS_FIELD = 54
+const _TRIED = 55 // bits: drawing, moving, sorting, packing
+const SHOT = 56 // 9 numbers of SNAPSHOT
+const _FACTS = 72
+
+// A row of settings.
+const _PREFERS = 0
+const _NEEDS = 1
+const _PARTICLES = 2
+const _FALLS_BACK = 3
+const _HAS_EFFECT = 4
+const _TO_EFFECT = 5
+const _SORTS = 6
+const _PACKS = 7
+const _BEARS = 8
+const _HIT_EFFECT = 9
+const _ADDS = 10
+const _TELLS = 11
+const _SETTINGS = 12
+
+const _LOOK = 14
+const _LIKENESS = 23 // a look and surroundings
+
+// What plays, in the order in which it began.
+struct Line {
+	count: [int] // one number
+	keys: [long]
+	owners: [int] // or sources, for pooled ones
+	ages, lives: [f32]
+}
+
+struct Playback {
+	host: ptr
+	kernels: [ptr] // to move, sort and pack
+	now: [long]
+	settings, route: [long]
+	likeness: [f32]
+	keyed, shots, pooled, pooled_shots: Line
+	// Sources of pools
+	taken: [bool]
+	of_pool: [int]
+	tickets: [long]
+	poses: [f32] // place and direction
+	falls_back: [bool]
+	// Pools by name
+	order: [int]
+	names: [long]
+	owners: [int]
+	slots: [int]
+	packs, ready, failed: [bool]
+	idle: [f32]
+	likes: [f32]
+	// What the GPU may still read
+	waiting: [[long]] // one list; 4 numbers each: owner, whether it is a pool, slots, frame
+}
+
+fn _line() -> Line = Line { count: [0], keys: array(_ROOM, 0), owners: array(_ROOM, 0), ages: array(_ROOM, 0.0), lives: array(_ROOM, 0.0) }
+
+fn playback(host, move_kernel, sort_kernel, pack_kernel: ptr) -> Playback {
+	return Playback {
+		host, kernels: [move_kernel, sort_kernel, pack_kernel], now: array(_FACTS, 0), settings: array(_SETTINGS, 0), route: array(_ROUTE, 0),
+		likeness: array(_LIKENESS, 0.0), keyed: _line(), shots: _line(), pooled: _line(), pooled_shots: _line(),
+		taken: array(_ROOM, false), of_pool: array(_ROOM, 0), tickets: array(_ROOM, 0), poses: array(_ROOM*6, 0.0), falls_back: array(_ROOM, false),
+		order: array(MOST_POOLS, 0), names: array(MOST_POOLS, 0), owners: array(MOST_POOLS, -1), slots: array(MOST_POOLS, 0),
+		packs: array(MOST_POOLS, false), ready: array(MOST_POOLS, false), failed: array(MOST_POOLS, false), idle: array(MOST_POOLS, 0.0),
+		likes: array(MOST_POOLS*_LIKENESS, 0.0), waiting: [array(4*2*_ROOM, 0)]
+	}
+}
+
+fn _ask(s: Playback, what: int, a, b: long) -> long = gpu.ask(s.host, what, a, b)
+
+fn _count(s: Playback, what: int) {
+	s.now[what] += 1
+}
+
+fn _add(l: Line, key: long, owner: int, age, life: f32) {
+	let n = l.count[0]
+	l.keys[n] = key
+	l.owners[n] = owner
+	l.ages[n] = age
+	l.lives[n] = life
+	l.count[0] = n+1
+}
+
+// Takes one out; the others stay in their order.
+fn _take(l: Line, at: int) -> int {
+	let owner = l.owners[at]
+	let last = l.count[0]-1
+	for i in at..last {
+		l.keys[i] = l.keys[i+1]
+		l.owners[i] = l.owners[i+1]
+		l.ages[i] = l.ages[i+1]
+		l.lives[i] = l.lives[i+1]
+	}
+	l.count[0] = last
+	return owner
+}
+
+fn _find(l: Line, key: long) -> int {
+	for i in 0..l.count[0] {
+		if l.keys[i]==key { return i }
+	}
+	return -1
+}
+
+fn _all(s: Playback) -> int = s.keyed.count[0]+s.shots.count[0]+s.pooled.count[0]+s.pooled_shots.count[0]
+
+fn _tell_counts(s: Playback) {
+	s.now[KEYED] = s.keyed.count[0]
+	s.now[SHOTS] = s.shots.count[0]
+	s.now[POOLED_KEYED] = s.pooled.count[0]
+	s.now[POOLED_SHOTS] = s.pooled_shots.count[0]
+}
+
+fn _bits(x: f32) -> long = long(bitcast_u32(x))
+
+fn _at(row: [f32], from: int) -> vectors.Vec = vectors.vec(row[from], row[from+1], row[from+2])
+
+// ---- the end of emitters and pools
+
+fn _wait(s: Playback, owner: int, is_pool: bool, slots, frame: long) {
+	let list = s.waiting[0]
+	let n = int(s.now[WAITING])*4
+	list[n] = owner
+	list[n+1] = gpu.yes(is_pool)
+	list[n+2] = slots
+	list[n+3] = frame
+	s.now[WAITING] += 1
+	s.now[WAITING_SLOTS] += slots
+}
+
+// For all that one operation can retire; before the round that frees what it makes.
+fn _make_room(s: Playback) {
+	let had = s.waiting[0]
+	let n = int(s.now[WAITING])*4
+	if n+4*2*_ROOM<=len(had) { return }
+	let list: [long] = array(2*len(had)+4*2*_ROOM, 0)
+	for i in 0..n { list[i] = had[i] }
+	s.waiting[0] = list
+}
+
+fn _retire(g: gpu.Gpu, s: Playback, owner: int, kills: bool) {
+	let state = _ask(s, ASK_STATE, owner, 0)
+	if state&HOLDS==0 {
+		_ask(s, ASK_STOP, owner, gpu.yes(kills))
+		return
+	}
+	// It tells nothing more while its memory waits for the GPU.
+	_ask(s, ASK_FORGET, owner, 0)
+	if state&IS_EFFECT!=0 { _ask(s, ASK_STOP_EFFECT, owner, gpu.yes(kills)) }
+	_wait(s, owner, false, _ask(s, ASK_SLOTS, owner, 0), gpu.frame(g))
+	_count(s, EMITTERS_RETIRED)
+}
+
+fn _retire_pool(g: gpu.Gpu, s: Playback, p: int) {
+	s.now[POOL_SLOTS] -= s.slots[p]
+	_wait(s, s.owners[p], true, s.slots[p], gpu.frame(g))
+	_count(s, POOLS_RETIRED)
+}
+
+// A pool leaves the table; its owner is somewhere else by now.
+fn _drop_pool(s: Playback, at: int) {
+	let p = s.order[at]
+	let last = int(s.now[POOLS])-1
+	for i in at..last { s.order[i] = s.order[i+1] }
+	s.owners[p] = -1
+	s.now[POOLS] = last
+}
+
+// Frees what the GPU is done with; a device that does not say so keeps all until the reset.
+fn _collect(g: gpu.Gpu, s: Playback) {
+	if !gpu.can_update_shared(g) { return }
+	let done = gpu.done_frame(g)
+	if done==0 { return }
+	let list = s.waiting[0]
+	var kept = 0
+	for pools in 0..2 {
+		// Pools first.
+		for i in 0..int(s.now[WAITING]) {
+			let k = i*4
+			if list[k+1]!=1-pools||list[k+3]==0||done<list[k+3] { continue }
+			_ask(s, pools==0 ? ASK_POOL_STOP : ASK_STOP, list[k], 1)
+			s.now[WAITING_SLOTS] -= list[k+2]
+			_count(s, pools==0 ? POOLS_FREED : EMITTERS_FREED)
+			list[k+3] = -1
+		}
+	}
+	for i in 0..int(s.now[WAITING]) {
+		let k = i*4
+		if list[k+3]<0 { continue }
+		for j in 0..4 { list[kept*4+j] = list[k+j] }
+		kept += 1
+	}
+	s.now[WAITING] = kept
+}
+
+// ---- how much there is
+
+fn used_slots(s: Playback) -> long {
+	var n = s.now[POOL_SLOTS]+s.now[WAITING_SLOTS]
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] {
+			n += _ask(s, ASK_SLOTS, l.owners[i], 0)
+		}
+	}
+	return n
+}
+
+fn _snapshot(s: Playback) {
+	let v = s.now
+	for i in 0..9 { v[SHOT+i] = 0 }
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] {
+			let owner = l.owners[i]
+			let state = _ask(s, ASK_STATE, owner, 0)
+			if state&ON_GPU!=0 {
+				v[SHOT] += 1
+				if state&HALTED!=0 { v[SHOT+2] += 1 }
+			} else if state&IS_TWIN!=0 { v[SHOT+3] += 1 } else if state&IS_EFFECT!=0 { v[SHOT+1] += 1 }
+			v[SHOT+6] += _ask(s, ASK_SLOTS, owner, 0)
+			v[SHOT+8] += _ask(s, ASK_BYTES, owner, 0)
+		}
+	}
+	v[SHOT+4] = s.pooled.count[0]+s.pooled_shots.count[0]
+	v[SHOT+5] = v[POOLS]
+	v[SHOT+6] += v[POOL_SLOTS]
+	v[SHOT+7] = v[WAITING_SLOTS]
+	for i in 0..int(v[POOLS]) { v[SHOT+8] += _ask(s, ASK_POOL_BYTES, s.owners[s.order[i]], 0) }
+	let list = s.waiting[0]
+	for i in 0..int(v[WAITING]) { v[SHOT+8] += _ask(s, list[i*4+1]!=0 ? ASK_POOL_BYTES : ASK_BYTES, list[i*4], 0) }
+}
+
+// ---- kernels that all share: each is tried once
+
+const _DRAWING = 1
+const _MOVING = 2
+const _SORTING = 4
+const _PACKING = 8
+
+fn _kernel(g: gpu.Gpu, s: Playback, bit, k: int, label: str, made, failed: int) -> int {
+	if s.now[_TRIED]&bit==0 {
+		s.now[_TRIED] = s.now[_TRIED]|bit
+		s.now[MOVE_KERNEL+k] = gpu.create_kernel(g, s.kernels[k], gpu.PLAIN, label)
+		_count(s, s.now[MOVE_KERNEL+k]!=0 ? made : failed)
+	}
+	return int(s.now[MOVE_KERNEL+k])
+}
+
+// Flags of a start for the kernels that it needs.
+fn _lend(g: gpu.Gpu, s: Playback, sorts, packs: bool) -> int {
+	let kind = gpu.fact(g, gpu.BACKEND)
+	// OpenGL ES compiles a program of its own for each emitter.
+	var flags = kind!=gpu.GLES&&_kernel(g, s, _MOVING, 0, "SpectraFX shared GPU evolution", MOVE_KERNELS, NO_MOVE_KERNELS)!=0 ? LEND_MOVE : 0
+	if kind!=gpu.METAL { return flags }
+	if sorts&&_kernel(g, s, _SORTING, 1, "SpectraFX shared GPU alpha sort", SORT_KERNELS, NO_METAL_KERNELS)!=0 { flags = flags|LEND_SORT }
+	if packs&&_kernel(g, s, _PACKING, 2, "SpectraFX shared live-slot compact", PACK_KERNELS, NO_METAL_KERNELS)!=0 { flags = flags|LEND_PACK }
+	return flags
+}
+
+fn _free_kernels(g: gpu.Gpu, s: Playback) {
+	for k in 0..3 {
+		let kernel = int(s.now[PACK_KERNEL-k])
+		if kernel!=0 { gpu.destroy_compute(g, kernel) }
+		s.now[PACK_KERNEL-k] = 0
+	}
+}
+
+// ---- pools
+
+fn _pool_named(s: Playback, name: long) -> int {
+	for i in 0..int(s.now[POOLS]) {
+		if s.names[s.order[i]]==name { return s.order[i] }
+	}
+	return -1
+}
+
+fn _is_alike(s: Playback, p: int) -> bool {
+	let from = p*_LIKENESS
+	for i in 0..6 {
+		if s.likes[from+i]!=s.likeness[i] { return false }
+	}
+	// What only crystals have
+	if s.likeness[5]!=0.0 {
+		for i in 6.._LOOK {
+			if s.likes[from+i]!=s.likeness[i] { return false }
+		}
+	}
+	for i in _LOOK.._LIKENESS {
+		if s.likes[from+i]!=s.likeness[i] { return false }
+	}
+	return true
+}
+
+fn _chooses_gpu(g: gpu.Gpu, s: Playback, prefers: int) -> bool = fb.is_gpu(fb.choose(g, prefers, s.settings[_NEEDS], s.settings[_PARTICLES]))
+
+// A row of what is played.
+const _KNOWN = 0 // there is an open route with a good name
+const _SECONDS = 1
+const _POOL = 2 // number of its name, 0 for none
+const _POOL_NAMED = 3 // whether the name may be one
+const _CAPACITY = 4
+const _POSE = 5
+const _ROUTE = 11
+
+// The source that now has particles in a pool, or -1: then it needs an emitter of its own.
+fn _start_pooled(g: gpu.Gpu, s: Playback) -> int {
+	let w = s.settings
+	let capacity = s.route[_CAPACITY]
+	if s.route[_POOL_NAMED]==0||capacity<=0||capacity>MOST_SLOTS||w[_BEARS]==0||w[_HIT_EFFECT]!=0||w[_ADDS]==0||w[_TELLS]!=0||!_chooses_gpu(g, s, int(w[_PREFERS])) {
+		return -1
+	}
+	gpu.data_at(s.host, ASK_LIKENESS, 0, 0, _float_at(s.likeness, 0), 4*_LIKENESS)
+	var p = _pool_named(s, s.route[_POOL])
+	let is_new = p<0
+	if is_new {
+		if s.now[POOLS]>=MOST_POOLS||capacity>MOST_SLOTS-s.now[POOL_SLOTS]||used_slots(s)+capacity>MOST_SLOTS { return -1 }
+		let owner = int(_ask(s, ASK_POOL, capacity, _lend(g, s, false, w[_PACKS]!=0)))-1
+		if owner<0 {
+			_count(s, POOLED_FAILED)
+			return -1
+		}
+		_ask(s, ASK_POOL_QUALITY, owner, s.now[_QUALITY])
+		p = _open_pool(s, owner, int(capacity))
+	} else if s.failed[p]||s.slots[p]!=capacity||s.packs[p]!=(w[_PACKS]!=0)||!_is_alike(s, p) { return -1 }
+	s.now[_TICKET] += 1
+	let ticket = s.now[_TICKET]
+	let source = _free_source(s)
+	for i in 0..6 { s.poses[source*6+i] = gpu.number(s.route[_POSE+i]) }
+	if gpu.data_at(s.host, ASK_POOL_ADD, s.owners[p], ticket, _float_at(s.poses, 24*long(source)), 24)==0 {
+		_count(s, POOLED_FAILED)
+		if is_new {
+			_ask(s, ASK_POOL_STOP, s.owners[p], 0)
+			s.now[POOL_SLOTS] -= s.slots[p]
+			_drop_pool(s, _order_of(s, p))
+		}
+		return -1
+	}
+	s.taken[source] = true
+	s.of_pool[source] = p
+	s.tickets[source] = ticket
+	s.falls_back[source] = w[_FALLS_BACK]!=0&&(w[_TO_EFFECT]==0||w[_HAS_EFFECT]!=0)
+	_ask(s, ASK_KEEP, source, 0)
+	return source
+}
+
+fn _order_of(s: Playback, p: int) -> int {
+	for i in 0..int(s.now[POOLS]) {
+		if s.order[i]==p { return i }
+	}
+	return -1
+}
+
+fn _free_source(s: Playback) -> int {
+	for i in 0.._ROOM {
+		if !s.taken[i] { return i }
+	}
+	assert false
+	return 0
+}
+
+fn _open_pool(s: Playback, owner, capacity: int) -> int {
+	var p = 0
+	for i in 0..MOST_POOLS {
+		if s.owners[i]<0 {
+			p = i
+			break
+		}
+	}
+	let name = s.route[_POOL]
+	var at = int(s.now[POOLS])
+	for _ in 0..int(s.now[POOLS]) {
+		if _ask(s, ASK_BEFORE, name, s.names[s.order[at-1]])==0 { break }
+		s.order[at] = s.order[at-1]
+		at -= 1
+	}
+	s.order[at] = p
+	s.names[p] = name
+	s.owners[p] = owner
+	s.slots[p] = capacity
+	s.packs[p] = s.settings[_PACKS]!=0
+	s.ready[p] = false
+	s.failed[p] = false
+	s.idle[p] = 0.0
+	for i in 0.._LIKENESS { s.likes[p*_LIKENESS+i] = s.likeness[i] }
+	s.now[POOLS] += 1
+	s.now[POOL_SLOTS] += capacity
+	return p
+}
+
+fn _leave_pool(s: Playback, source: int, kills: bool) -> bool {
+	return _ask(s, ASK_POOL_REMOVE, s.owners[s.of_pool[source]], s.tickets[source]<<1|gpu.yes(kills))!=0
+}
+
+// The particles of a pool are lost: its sources go on with the processor where they were last, or end.
+fn _recover(s: Playback, p: int) {
+	var i = 0
+	for _ in 0..s.pooled.count[0] {
+		if s.of_pool[s.pooled.owners[i]]!=p {
+			i += 1
+			continue
+		}
+		let key = s.pooled.keys[i]
+		let owner = _recovered(s, _take(s.pooled, i))
+		if owner>=0 { _add(s.keyed, key, owner, 0.0, 0.0) }
+	}
+	i = 0
+	for _ in 0..s.pooled_shots.count[0] {
+		if s.of_pool[s.pooled_shots.owners[i]]!=p {
+			i += 1
+			continue
+		}
+		let age = s.pooled_shots.ages[i]
+		let life = s.pooled_shots.lives[i]
+		let owner = _recovered(s, _take(s.pooled_shots, i))
+		if owner>=0 { _add(s.shots, 0, owner, age, life) }
+	}
+}
+
+fn _recovered(s: Playback, source: int) -> int {
+	s.taken[source] = false
+	let owner = s.falls_back[source] ? int(_start(s, USE_CPU, source, 24*long(source)))-1 : -1
+	_count(s, owner>=0 ? RECOVERED : NOT_RECOVERED)
+	return owner
+}
+
+fn _start(s: Playback, flags, source: int, pose_at: long) -> long = gpu.data_at(s.host, ASK_START, flags, source, _float_at(s.poses, pose_at), 24)
+
+// ---- what is called for
+
+// Ends what has this key, after something new has begun for it.
+fn _end_key(g: gpu.Gpu, s: Playback, key: long) -> bool {
+	let at = _find(s.pooled, key)
+	if at>=0 {
+		if !_leave_pool(s, s.pooled.owners[at], true) { return false }
+		s.taken[_take(s.pooled, at)] = false
+	}
+	let own = _find(s.keyed, key)
+	if own>=0 { _retire(g, s, _take(s.keyed, own), true) }
+	return true
+}
+
+fn _play(g: gpu.Gpu, s: Playback, key: long) -> bool {
+	if s.route[_KNOWN]==0 {
+		_count(s, MISSING)
+		return false
+	}
+	let once = key==0
+	let seconds = gpu.number(s.route[_SECONDS])
+	if once&&!(seconds>0.0&&seconds<=60.0)||_all(s)>=MOST&&(once||_find(s.keyed, key)<0&&_find(s.pooled, key)<0) {
+		_count(s, REFUSED)
+		return false
+	}
+	let w = s.settings
+	if gpu.answer(s.host, ASK_LOAD, 0, 0, w, 8*_SETTINGS)==0 {
+		_count(s, FAILED)
+		return false
+	}
+	let twin_only = s.now[_TWIN_ONLY]!=0
+	if s.route[_POOL]!=0&&!twin_only&&s.now[_HAS_FIELD]==0 {
+		let source = _start_pooled(g, s)
+		if source>=0 {
+			if !once&&!_end_key(g, s, key) {
+				_leave_pool(s, source, true)
+				s.taken[source] = false
+				_count(s, FAILED)
+				return false
+			}
+			if once { _count(s, ONCE) }
+			_add(once ? s.pooled_shots : s.pooled, key, source, 0.0, seconds)
+			_count(s, PLAYED)
+			_count(s, POOLED)
+			return true
+		}
+		_count(s, NOT_POOLED)
+	}
+	return _play_alone(g, s, key, seconds, twin_only)
+}
+
+fn _play_alone(g: gpu.Gpu, s: Playback, key: long, seconds: f32, twin_only: bool) -> bool {
+	let w = s.settings
+	var flags = twin_only ? USE_CPU|USE_TWIN : 0
+	// Nothing new goes where a pool has just failed.
+	if s.route[_POOL]!=0 {
+		let p = _pool_named(s, s.route[_POOL])
+		if p>=0&&s.failed[p] {
+			if w[_FALLS_BACK]==0||!twin_only&&w[_TO_EFFECT]!=0&&w[_HAS_EFFECT]==0 {
+				_count(s, OVER_REFUSED)
+				return false
+			}
+			flags = flags|USE_CPU
+		}
+	}
+	var on_gpu = _chooses_gpu(g, s, flags&USE_CPU!=0 ? fb.CPU : int(w[_PREFERS]))
+	if on_gpu&&used_slots(s)+w[_PARTICLES]>MOST_SLOTS {
+		// The bound is one of the twin too: only an effect of the processor can take its place.
+		if w[_FALLS_BACK]==0||w[_HAS_EFFECT]==0 {
+			_count(s, OVER_REFUSED)
+			return false
+		}
+		flags = USE_CPU|USE_EFFECT
+		_count(s, OVER_TO_CPU)
+		on_gpu = false
+	}
+	if s.now[_TRIED]&_DRAWING==0 {
+		s.now[_TRIED] = s.now[_TRIED]|_DRAWING
+		_ask(s, ASK_RENDERER, 0, 0)
+	}
+	if on_gpu { flags = flags|_lend(g, s, w[_SORTS]!=0, w[_PACKS]!=0) }
+	let last = _ROOM-1
+	for i in 0..6 { s.poses[last*6+i] = gpu.number(s.route[_POSE+i]) }
+	let owner = int(_start(s, flags, -1, 24*long(last)))-1
+	if owner<0 {
+		_count(s, FAILED)
+		return false
+	}
+	_ask(s, ASK_QUALITY, owner, s.now[_QUALITY])
+	if key==0 {
+		_add(s.shots, 0, owner, 0.0, seconds)
+		_count(s, ONCE)
+	} else {
+		if !_end_key(g, s, key) {
+			_ask(s, ASK_STOP, owner, 1)
+			_count(s, FAILED)
+			return false
+		}
+		_add(s.keyed, key, owner, 0.0, 0.0)
+	}
+	_count(s, PLAYED)
+	return true
+}
+
+// MOVE, STOP or KILL of what has a key. `pose`: where to.
+fn _change(g: gpu.Gpu, s: Playback, what: PlaybackDo, key: long, pose: ptr) -> bool {
+	if key==0 {
+		_count(s, REFUSED)
+		return false
+	}
+	let moves = what==MOVE
+	let kills = what==KILL
+	let done = moves ? MOVED : kills ? KILLED : STOPPED
+	let at = _find(s.pooled, key)
+	if at>=0 {
+		let source = s.pooled.owners[at]
+		let p = s.of_pool[source]
+		let broken = s.failed[p]||!gpu.healthy(g)
+		if moves {
+			let to: [f32] = array(6, 0.0)
+			_bring(_float_at(to, 0), pose, 24)
+			// A broken pool gets nothing more; the effect that follows it starts there.
+			if broken&&!(fb.is_finite(_at(to, 0))&&fb.is_finite(_at(to, 3))) { return false }
+			if !broken&&gpu.data_at(s.host, ASK_POOL_MOVE, s.owners[p], s.tickets[source], pose, 24)==0 {
+				_count(s, FAILED)
+				return false
+			}
+			for i in 0..6 { s.poses[source*6+i] = to[i] }
+		} else {
+			if !broken&&!_leave_pool(s, source, kills) {
+				_count(s, FAILED)
+				return false
+			}
+			s.taken[_take(s.pooled, at)] = false
+		}
+		_count(s, done)
+		return true
+	}
+	let own = _find(s.keyed, key)
+	if own<0 {
+		_count(s, MISSING)
+		return false
+	}
+	if moves { gpu.data_at(s.host, ASK_MOVE, s.keyed.owners[own], 0, pose, 24) } else { _retire(g, s, _take(s.keyed, own), kills) }
+	_count(s, done)
+	return true
+}
+
+// ---- a frame
+
+fn _advance(s: Playback, owner: int, share: long, dt: f32) {
+	if _ask(s, ASK_COLLECT, owner, 0)!=0 { _count(s, COLLECTED) }
+	_ask(s, ASK_SCALE, owner, share)
+	_ask(s, ASK_PULL, owner, 0)
+	if !_is_shown(s, owner) { return }
+	let ok = _ask(s, ASK_UPDATE, owner, _bits(dt))!=0
+	if _ask(s, ASK_STATE, owner, 0)&IS_EFFECT!=0 { _count(s, TURNED) }
+	if !ok { _count(s, FAILED) }
+}
+
+fn _is_shown(s: Playback, owner: int) -> bool = _ask(s, ASK_STATE, owner, 0)&(HAS_SLOTS|HALTED)==HAS_SLOTS
+
+// In a frame, outside of its passes.
+fn _update(g: gpu.Gpu, s: Playback, dt: f32, has_camera: bool) {
+	if has_camera {
+		for l in [s.keyed, s.shots] {
+			for i in 0..l.count[0] { _ask(s, ASK_LOOK, l.owners[i], 0) }
+		}
+	}
+	if !(dt>=0.0&&dt<=0.1) {
+		_count(s, FAILED)
+		return
+	}
+	let share = _ask(s, ASK_SHARE, _bits(dt), 0)
+	for i in 0..s.keyed.count[0] { _advance(s, s.keyed.owners[i], share, dt) }
+	var i = 0
+	for _ in 0..s.shots.count[0] {
+		if s.shots.ages[i]+dt>=s.shots.lives[i] {
+			_retire(g, s, _take(s.shots, i), true)
+			_count(s, RETIRED)
+			continue
+		}
+		_advance(s, s.shots.owners[i], share, dt)
+		s.shots.ages[i] += dt
+		i += 1
+	}
+	i = 0
+	let l = s.pooled_shots
+	for _ in 0..l.count[0] {
+		if l.ages[i]+dt>=l.lives[i] {
+			if _leave_pool(s, l.owners[i], true) {
+				s.taken[_take(l, i)] = false
+				_count(s, RETIRED)
+				_count(s, POOLED_RETIRED)
+				continue
+			}
+			_count(s, POOLED_FAILED) // once more in the next frame
+		} else { l.ages[i] += dt }
+		i += 1
+	}
+	_collect(g, s)
+	i = 0
+	for _ in 0..int(s.now[POOLS]) {
+		if _update_pool(g, s, s.order[i], share, dt) { i += 1 } else { _drop_pool(s, i) }
+	}
+}
+
+// Whether the pool stays.
+fn _update_pool(g: gpu.Gpu, s: Playback, p: int, share: long, dt: f32) -> bool {
+	let owner = s.owners[p]
+	_ask(s, ASK_POOL_SCALE, owner, share)
+	var broken = s.failed[p]||!gpu.healthy(g)
+	if !broken {
+		if _ask(s, ASK_POOL_EMITTERS, owner, 0)==0&&_ask(s, ASK_POOL_ALIVE, owner, 0)==0 {
+			s.ready[p] = false
+			s.idle[p] += dt
+			if s.idle[p]<_IDLE { return true }
+			_retire_pool(g, s, p)
+			_count(s, UNUSED_POOLS)
+			return false
+		}
+		s.idle[p] = 0.0
+		s.ready[p] = _ask(s, ASK_POOL_UPDATE, owner, _bits(dt))!=0
+		if s.ready[p] { return true }
+		_count(s, POOLED_FAILED)
+	}
+	_recover(s, p)
+	_retire_pool(g, s, p)
+	return false
+}
+
+// For another camera, outside of passes; no time goes by.
+fn _see(s: Playback) -> bool {
+	var ok = true
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] {
+			if _ask(s, ASK_SEE, l.owners[i], 0)==0 {
+				_count(s, FAILED)
+				ok = false
+			}
+		}
+	}
+	return ok
+}
+
+// In a pass. A pool that cannot be drawn is replaced in the next update: nothing may be freed here.
+fn _show(s: Playback) {
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] {
+			if _is_shown(s, l.owners[i])&&_ask(s, ASK_SHOW, l.owners[i], 0)==0 { _count(s, FAILED) }
+		}
+	}
+	for i in 0..int(s.now[POOLS]) {
+		let p = s.order[i]
+		let owner = s.owners[p]
+		if !s.ready[p]||s.failed[p]||_ask(s, ASK_POOL_ALIVE, owner, 0)==0||_ask(s, ASK_POOL_LOOKS, owner, 0)==0 { continue }
+		if _ask(s, ASK_POOL_SHOW, owner, 0)!=0||_ask(s, ASK_POOL_LOOKS, owner, 0)==0 { continue }
+		s.ready[p] = false
+		s.failed[p] = true
+		_count(s, FAULTS)
+		_count(s, POOLED_FAILED)
+	}
+}
+
+// Hits on the ground, at most so many: told to a router, or played as effects of the processor.
+fn _hits(s: Playback, most: long, plays: bool) {
+	var left = most
+	let row: [long] = [0, 0]
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] {
+			if left<=0 { return }
+			row[0] = l.keys[i]
+			row[1] = left
+			let told = gpu.answer(s.host, ASK_HITS, l.owners[i], gpu.yes(plays), row, 16)
+			let good = told&0xffffffff
+			s.now[plays ? HIT_EFFECTS : HITS] += good
+			s.now[HITS_LOST] += told>>32
+			left -= good+(told>>32)
+		}
+	}
+}
+
+// ---- the end
+
+// Nothing of before is drawn any more; the GPU may still read it. Outside of encoders; false changes nothing.
+fn _clear(g: gpu.Gpu, s: Playback) -> bool {
+	if !gpu.can_update_shared(g) { return false }
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] { _retire(g, s, l.owners[i], true) }
+	}
+	for i in 0..int(s.now[POOLS]) {
+		_retire_pool(g, s, s.order[i])
+		s.owners[s.order[i]] = -1
+	}
+	_forget_all(s)
+	return true
+}
+
+fn _forget_all(s: Playback) {
+	for l in [s.keyed, s.shots, s.pooled, s.pooled_shots] { l.count[0] = 0 }
+	for i in 0.._ROOM { s.taken[i] = false }
+	s.now[POOLS] = 0
+}
+
+// When the device draws nothing more.
+fn _reset(s: Playback) {
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] { _ask(s, ASK_STOP, l.owners[i], 1) }
+	}
+	for i in 0..int(s.now[POOLS]) {
+		_ask(s, ASK_POOL_STOP, s.owners[s.order[i]], 0)
+		s.owners[s.order[i]] = -1
+	}
+	_forget_all(s)
+	let list = s.waiting[0]
+	for i in 0..int(s.now[WAITING]) { _ask(s, list[i*4+1]!=0 ? ASK_POOL_STOP : ASK_STOP, list[i*4], 1) }
+	s.now[WAITING] = 0
+	s.now[WAITING_SLOTS] = 0
+	s.now[POOL_SLOTS] = 0
+}
+
+fn _set_quality(s: Playback, quality: long) {
+	s.now[_QUALITY] = quality
+	for l in [s.keyed, s.shots] {
+		for i in 0..l.count[0] { _ask(s, ASK_QUALITY, l.owners[i], quality) }
+	}
+	for i in 0..int(s.now[POOLS]) { _ask(s, ASK_POOL_QUALITY, s.owners[s.order[i]], quality) }
+}
+
+// The owner number `i` of what an editor may change: of emitters, then with 1<<32 of pools that are drawn; -1 after the last.
+fn _live(s: Playback, at: long) -> long {
+	var i = int(at)
+	for l in [s.keyed, s.shots] {
+		if i<l.count[0] { return l.owners[i] }
+		i -= l.count[0]
+	}
+	for k in 0..int(s.now[POOLS]) {
+		let p = s.order[k]
+		if !s.ready[p]||s.failed[p] { continue }
+		if i==0 { return long(1)<<32|long(s.owners[p]) }
+		i -= 1
+	}
+	return -1
+}
+
+fn _all_looks(s: Playback, what: int) -> bool {
+	var ok = true
+	for i in 0..int(s.now[POOLS]) {
+		let p = s.order[i]
+		if s.ready[p]&&!s.failed[p]&&_ask(s, what, s.owners[p], 0)==0 { ok = false }
+	}
+	return ok
+}
+
+fn operate(s: Playback, what: PlaybackDo, door: ptr, a, b: long, at: ptr) -> long {
+	if what==FACTS { return gpu.address(_long_at(s.now, 0)) }
+	_make_room(s)
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, what, gpu.Gpu { door }, a, b, at) }
+	return r
+}
+
+fn _work(s: Playback, what: PlaybackDo, g: gpu.Gpu, a, b: long, at: ptr) -> long {
+	var r: long = 1
+	match what {
+		FACTS => {}
+		PLAY => {
+			_bring(_long_at(s.route, 0), at, 8*_ROUTE)
+			r = gpu.yes(_play(g, s, a))
+		}
+		MOVE|STOP|KILL => { r = gpu.yes(_change(g, s, what, a, at)) }
+		QUALITY => { _set_quality(s, a) }
+		FORCE_TWIN => { s.now[_TWIN_ONLY] = a }
+		FIELD => { s.now[_HAS_FIELD] = a }
+		UPDATE => { _update(g, s, gpu.number(a), b!=0) }
+		SEE => { r = gpu.yes(_see(s)) }
+		SHOW => { _show(s) }
+		TELL_HITS|PLAY_HITS => { _hits(s, a, what==PLAY_HITS) }
+		CLEAR => { r = gpu.yes(_clear(g, s)) }
+		RESET => { _reset(s) }
+		LIVE => { return _live(s, a) }
+		PREPARE => { return gpu.yes(_all_looks(s, ASK_POOL_PREPARE)) }
+		LOOKS_READY => { return gpu.yes(_all_looks(s, ASK_POOL_LOOKS)) }
+		SNAPSHOT => { _snapshot(s) }
+		USED => { return used_slots(s) }
+		FREE_KERNELS => { _free_kernels(g, s) }
+	}
+	_tell_counts(s)
+	return r
+}
+
+test "a line keeps its order" {
+	let l = _line()
+	for i in 0..4 { _add(l, long(10+i), i, 0.0, 1.0) }
+	assert _take(l, 1)==1&&l.count[0]==3&&_find(l, 12)==1&&_find(l, 11)==-1&&_find(l, 13)==2&&l.owners[2]==3
+}
+
+test "room for what waits grows and keeps it" {
+	let s = playback(gpu.nothing(), gpu.nothing(), gpu.nothing(), gpu.nothing())
+	for i in 0..500 {
+		_make_room(s)
+		_wait(s, i, i%2==0, 3, long(i))
+	}
+	let list = s.waiting[0]
+	assert s.now[WAITING]==500&&s.now[WAITING_SLOTS]==1500&&list[4*499]==499&&list[4*100+1]==1&&list[4*101+3]==101
+}
+
+test "only crystals have to be alike in what crystals have" {
+	let s = playback(gpu.nothing(), gpu.nothing(), gpu.nothing(), gpu.nothing())
+	s.likeness[8] = 2.0
+	assert _is_alike(s, 0)
+	s.likeness[5] = 1.0
+	s.likes[5] = 1.0
+	assert !_is_alike(s, 0)
+	s.likes[8] = 2.0
+	assert _is_alike(s, 0)
+	s.likeness[15] = 1.0
+	assert !_is_alike(s, 0)
+}

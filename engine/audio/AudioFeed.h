@@ -11,6 +11,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace nemi::audio {
@@ -44,6 +45,16 @@ public:
         underruns_.fetch_add(n - got, std::memory_order_relaxed);
         std::fill(x + got, x + n, 0.f);
         return got;
+    }
+    // Reader only: what waits, in place; took() then says how many samples of it are used and how many were not there.
+    struct Waiting { std::span<const float> samples; size_t head = 0, count = 0; };
+    Waiting waiting() const {
+        const size_t r = r_.load(std::memory_order_relaxed);
+        return {buf_, r, w_.load(std::memory_order_acquire) - r};
+    }
+    void took(size_t n, size_t missed) {
+        r_.store(r_.load(std::memory_order_relaxed) + n, std::memory_order_release);
+        underruns_.fetch_add(missed, std::memory_order_relaxed);
     }
     // Reader only: discard everything queued (a talk spurt ended; start fresh).
     void drain() { r_.store(w_.load(std::memory_order_acquire), std::memory_order_release); }

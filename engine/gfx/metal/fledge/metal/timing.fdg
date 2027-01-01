@@ -1,0 +1,393 @@
+// Times of the GPU: whole frames, parts of a frame between two marks, every encoder, and the shadow and opaque draws of models.
+use c
+use metal/api as m
+use metal/state as s
+use objc
+
+const ERROR: long = -1 // MTLCounterErrorValue, all bits
+
+fn _fine(v: long) -> bool { return v!=0&&v!=ERROR }
+
+// The place for two clocks, read together: of the processor and of the GPU.
+fn _clocks(d: s.Device) -> ptr {
+	let p = c.offset(d.cell, 4064)
+	m.put(p, 0, 0)
+	m.put(p, 1, 0)
+	m.timestamps_of(d.device, p, c.offset(p, 8))
+	return p
+}
+
+// The counters of time if they can be read at `point`, else nil.
+fn _counters(d: s.Device, point: long) -> objc.id {
+	let name = objc.take(m.timestamps())
+	if objc.is_nil(name)||!m.supports_counters(d.device, point) { return objc.nil() }
+	let sets = m.counter_sets(d.device)
+	for i in 0..int(m.count(sets)) {
+		let one = m.object_at(sets, i)
+		if m.equals(m.name(one), name) { return one }
+	}
+	return objc.nil()
+}
+
+fn _new_samples(d: s.Device, set: objc.id, count: long, label: str) -> objc.id {
+	let about = objc.new("MTLCounterSampleBufferDescriptor")
+	m.set_counter_set(about, set)
+	m.set_count(about, count)
+	m.set_storage_mode(about, m.STORAGE_MODE_SHARED)
+	m.set_label(about, objc.nsstr(label))
+	return m.new_samples(d.device, about, s.no_error(d))
+}
+
+fn _over(command: objc.id) -> bool { return m.status(command)>=m.STATUS_COMPLETED }
+
+fn _fine_end(command: objc.id) -> bool { return m.status(command)==m.STATUS_COMPLETED }
+
+// ---- whole frames
+
+const MOST = 64 // that wait for the GPU
+
+fn time_frame(d: s.Device, tag: long) -> bool {
+	if !d.recording||len(d.times.frames)>=MOST { return false }
+	push(d.times.frames, s.TimedFrame { tag, command: d.cmd })
+	return true
+}
+
+// Rows of three: tag, milliseconds, whether they are right. Gives how many, up to `room`.
+fn take_frames(d: s.Device, to: ptr, room: int) -> int {
+	var n = 0
+	var i = 0
+	while i<len(d.times.frames)&&n<room {
+		let t = d.times.frames[i]
+		if !_over(t.command) {
+			i++
+			continue
+		}
+		let start = m.gpu_start(t.command)
+		let end = m.gpu_end(t.command)
+		s.put(to, 3*n, t.tag)
+		m.put_double(to, 3*n+1, (end-start)*1000.0)
+		s.put(to, 3*n+2, s.shown(_fine_end(t.command)&&start>0.0&&end>=start))
+		n++
+		remove(d.times.frames, i)
+	}
+	return n
+}
+
+// ---- parts of a frame
+
+const BY_COMMAND = 1 // a blit encoder takes the time
+const BY_ENCODER = 2 // the time is where an encoder begins or ends
+const MARKER: long = 256 // bytes that a mark writes, as an empty encoder may be left out
+
+fn _mark(d: s.Device, samples: objc.id, index: int) -> bool {
+	let t = d.times
+	if !s.between(d)||objc.is_nil(samples) { return false }
+	if objc.is_nil(t.marker) {
+		t.marker = m.new_buffer(d.device, MARKER, m.STORAGE_PRIVATE)
+		if objc.is_nil(t.marker) { return false }
+	}
+	if t.scope_mode==BY_COMMAND {
+		let blit = s.blit(d)
+		if objc.is_nil(blit) { return false }
+		if index==0 { m.fill_buffer(blit, t.marker, 0, MARKER, 0) }
+		m.sample(blit, samples, index, true)
+		if index!=0 { m.fill_buffer(blit, t.marker, 0, MARKER, 1) }
+		m.end_encoding(blit)
+		return true
+	}
+	let about = m.blit_pass(objc.cls("MTLBlitPassDescriptor"))
+	let a = m.at_index(m.sample_attachments(about), 0)
+	m.set_samples(a, samples)
+	m.set_encoder_start(a, index==0 ? ERROR : long(index)) // ERROR is also MTLCounterDontSample
+	m.set_encoder_end(a, index==0 ? long(index) : ERROR)
+	let blit = m.blit_encoder_with(d.cmd, about)
+	if objc.is_nil(blit) { return false }
+	m.fill_buffer(blit, t.marker, 0, MARKER, index)
+	m.end_encoding(blit)
+	return true
+}
+
+fn begin_scope(d: s.Device, tag: long) -> bool {
+	let t = d.times
+	if !s.between(d)||t.in_scope||len(t.scopes)>=MOST||!d.healthy { return false }
+	if !t.scope_known {
+		t.scope_known = true
+		t.scope_set = _counters(d, m.AT_BLIT)
+		t.scope_mode = BY_COMMAND
+		if objc.is_nil(t.scope_set) {
+			t.scope_set = _counters(d, m.AT_STAGE)
+			t.scope_mode = BY_ENCODER
+		}
+	}
+	if objc.is_nil(t.scope_set) { return false }
+	let samples = len(t.scope_pool)>0 ? pop(t.scope_pool) : _new_samples(d, t.scope_set, 2, "Nemi scoped GPU timestamps")
+	if objc.is_nil(samples) { return false }
+	let clocks = _clocks(d)
+	let processor = m.get(clocks, 0)
+	let gpu = m.get(clocks, 1)
+	if processor==0||gpu==0||!_mark(d, samples, 0) { return false }
+	push(t.scopes, s.Scope { tag, command: d.cmd, samples, processor, gpu, ended: false })
+	t.in_scope = true
+	return true
+}
+
+fn end_scope(d: s.Device) {
+	let t = d.times
+	if !t.in_scope { return }
+	t.in_scope = false
+	if len(t.scopes)==0 { return }
+	let last = t.scopes[len(t.scopes)-1]
+	last.ended = _mark(d, last.samples, 1)
+}
+
+// Milliseconds, or less than 0. The clock of the GPU may change its speed, so two looks at both clocks give the length of its tick.
+fn _scope_time(d: s.Device, x: s.Scope) -> f64 {
+	if !x.ended||!_fine_end(x.command) { return -1.0 }
+	let data = m.resolve(x.samples, 0, 2)
+	if objc.is_nil(data)||m.length(data)<16 { return -1.0 }
+	let first = m.get(m.bytes(data), 0)
+	let last = m.get(m.bytes(data), 1)
+	let clocks = _clocks(d)
+	let processor = m.get(clocks, 0)-x.processor
+	let gpu = m.get(clocks, 1)-x.gpu
+	if !_fine(first)||!_fine(last)||last<=first||processor<=0||gpu<=0 { return -1.0 }
+	let ms = f64(last-first)*f64(processor)/f64(gpu)/1000000.0
+	return ms>0.0&&ms<=250.0 ? ms : -1.0
+}
+
+// The same rows as take_frames.
+fn take_scopes(d: s.Device, to: ptr, room: int) -> int {
+	let t = d.times
+	var n = 0
+	var i = 0
+	while i<len(t.scopes)&&n<room {
+		let x = t.scopes[i]
+		if !_over(x.command) {
+			i++
+			continue
+		}
+		let ms = _scope_time(d, x)
+		if ms<0.0&&d.set.diagnose&&t.told<8 {
+			t.told++
+			d.host.say($"[metal-scope] invalid mode={t.scope_mode} status={m.status(x.command)} ended={x.ended} cpu={x.processor} gpu={x.gpu}")
+		}
+		s.put(to, 3*n, x.tag)
+		m.put_double(to, 3*n+1, max(ms, 0.0))
+		s.put(to, 3*n+2, s.shown(ms>=0.0))
+		n++
+		if x.ended&&_fine_end(x.command) { push(t.scope_pool, x.samples) }
+		remove(t.scopes, i)
+	}
+	return n
+}
+
+// ---- every encoder of a frame
+
+const ENCODERS = 192
+const LINES = 8 // frames at once
+
+fn enable_line(d: s.Device, on: bool) -> bool {
+	let t = d.times
+	t.line_on = false
+	if !on { return true }
+	t.line_set = _counters(d, m.AT_STAGE)
+	t.line_on = !objc.is_nil(t.line_set)
+	return t.line_on
+}
+
+fn begin_line(d: s.Device) {
+	let t = d.times
+	t.line_open = false
+	t.label = 0
+	if !t.line_on||len(t.lines)>=LINES { return }
+	let samples = len(t.line_pool)>0 ? pop(t.line_pool) : _new_samples(d, t.line_set, 4*ENCODERS, "Nemi GPU pass timeline")
+	if objc.is_nil(samples) { return }
+	let clocks = _clocks(d)
+	push(t.lines, s.Line {
+		command: d.cmd, samples, labels: [], computes: [], processor: m.get(clocks, 0), gpu: m.get(clocks, 1), frame: d.frame, dropped: 0
+	})
+	t.line_open = true
+}
+
+// The first of four samples for the next encoder, or -1.
+fn _samples(d: s.Device, computes: bool) -> int {
+	let t = d.times
+	if !t.line_open { return -1 }
+	let line = t.lines[len(t.lines)-1]
+	if len(line.labels)>=ENCODERS {
+		line.dropped++
+		return -1
+	}
+	push(line.labels, t.label)
+	push(line.computes, computes)
+	return 4*(len(line.labels)-1)
+}
+
+fn attach_pass(d: s.Device, about: objc.id) {
+	if !objc.is_nil(d.times.model_samples) { return } // they have the first place of the pass
+	let first = _samples(d, false)
+	if first<0 { return }
+	let a = m.at_index(m.sample_attachments(about), 0)
+	m.set_samples(a, d.times.lines[len(d.times.lines)-1].samples)
+	m.set_vertex_start(a, first)
+	m.set_vertex_end(a, first+1)
+	m.set_fragment_start(a, first+2)
+	m.set_fragment_end(a, first+3)
+}
+
+// Names for Xcode and Instruments, only when someone looks: each is a new text.
+fn label(d: s.Device, encoder: objc.id) {
+	let t = d.times
+	if !d.set.labels&&!t.line_open||objc.is_nil(encoder) { return }
+	m.set_label(encoder, objc.nsstr(t.label==0 ? "frame" : c.text(m.pointer(t.label))))
+}
+
+fn compute_encoder(d: s.Device) -> objc.id {
+	let first = _samples(d, true)
+	var encoder = objc.nil()
+	if first<0 { encoder = m.compute_encoder(d.cmd) } else {
+		let about = m.compute_pass(objc.cls("MTLComputePassDescriptor"))
+		m.set_dispatch_type(about, m.DISPATCH_SERIAL)
+		let a = m.at_index(m.sample_attachments(about), 0)
+		m.set_samples(a, d.times.lines[len(d.times.lines)-1].samples)
+		m.set_encoder_start(a, first)
+		m.set_encoder_end(a, first+1)
+		encoder = m.compute_encoder_with(d.cmd, about)
+	}
+	label(d, encoder)
+	return encoder
+}
+
+// Writes the times of one frame: frame, dropped encoders, encoders, milliseconds of the frame, how many follow, then of each encoder its
+// name (the pointer of C++, 0: "frame"), its milliseconds and when it began. false: nothing is right in it.
+fn _line_times(d: s.Device, line: s.Line, to: ptr) -> bool {
+	let count = len(line.labels)
+	if !_fine_end(line.command)||count==0 { return false }
+	let data = m.resolve(line.samples, 0, 4*count)
+	let clocks = _clocks(d)
+	let processor = m.get(clocks, 0)-line.processor
+	let gpu = m.get(clocks, 1)-line.gpu
+	if objc.is_nil(data)||m.length(data)<32*count||processor<=0||gpu<=0 { return false }
+	let tick = f64(processor)/f64(gpu)/1000000.0
+	let v = m.bytes(data)
+	let starts: [long] = array(count, 0)
+	let ends: [long] = array(count, 0)
+	var first: long = 0
+	var last: long = 0
+	for e in 0..count {
+		for k in 0..(line.computes[e] ? 2 : 4) {
+			let x = m.get(v, 4*e+k)
+			if !_fine(x) { continue }
+			if k&1==0 { starts[e] = starts[e]==0 ? x : min(starts[e], x) } else { ends[e] = max(ends[e], x) }
+		}
+		if starts[e]==0||ends[e]<=starts[e] {
+			ends[e] = 0
+			continue
+		}
+		first = first==0 ? starts[e] : min(first, starts[e])
+		last = max(last, ends[e])
+	}
+	var n = 0
+	for e in 0..count {
+		let ms = f64(ends[e]-starts[e])*tick
+		if ends[e]==0||ms>=1000.0 { continue }
+		s.put(to, 5+3*n, line.labels[e])
+		m.put_double(to, 6+3*n, ms)
+		m.put_double(to, 7+3*n, f64(starts[e]-first)*tick)
+		n++
+	}
+	s.put(to, 0, line.frame)
+	s.put(to, 1, line.dropped)
+	s.put(to, 2, count)
+	m.put_double(to, 3, f64(last-first)*tick)
+	s.put(to, 4, n)
+	return true
+}
+
+// One frame that is over, with room for 5+3*ENCODERS values; false: there is none.
+fn take_line(d: s.Device, to: ptr) -> bool {
+	let t = d.times
+	var i = 0
+	while i<len(t.lines) {
+		let line = t.lines[i]
+		let open = t.line_open&&i==len(t.lines)-1
+		if open||!_over(line.command) {
+			i++
+			continue
+		}
+		let fine = _line_times(d, line, to)
+		push(t.line_pool, line.samples)
+		remove(t.lines, i)
+		if fine { return true }
+	}
+	return false
+}
+
+// ---- draws of models: shadows and opaque ones, a start and an end of each
+
+fn enable_models(d: s.Device, on: bool) -> bool {
+	let t = d.times
+	t.model_on = false
+	t.model_samples = objc.nil()
+	if !on { return true }
+	t.model_set = _counters(d, m.AT_DRAW)
+	t.model_on = !objc.is_nil(t.model_set)
+	return t.model_on
+}
+
+fn begin_models(d: s.Device) {
+	let t = d.times
+	t.model_marks = 0
+	t.model_samples = t.model_on ? _new_samples(d, t.model_set, 4, "Nemi model times") : objc.nil()
+}
+
+fn sample_pass(d: s.Device, about: objc.id) {
+	let samples = d.times.model_samples
+	if !objc.is_nil(samples) { m.set_samples(m.at_index(m.sample_attachments(about), 0), samples) }
+}
+
+fn sample_model(d: s.Device, phase: int, start: bool) -> bool {
+	let t = d.times
+	if objc.is_nil(t.model_samples)||!d.in_pass||phase!=0&&phase!=1 { return false }
+	let index = 2*phase+(start ? 0 : 1)
+	if t.model_marks&(1<<index)!=0 { return false }
+	m.sample(d.enc, t.model_samples, index, false) // a barrier would change what is measured
+	t.model_marks |= 1<<index
+	return true
+}
+
+fn end_models(d: s.Device) {
+	let t = d.times
+	if objc.is_nil(t.model_samples) { return }
+	push(t.models, s.ModelTimes { frame: d.frame, command: d.cmd, samples: t.model_samples, whole: t.model_marks==15 })
+	t.model_samples = objc.nil()
+}
+
+// Rows of four: frame, ticks of the shadows and of the opaque draws, whether they are right.
+fn take_models(d: s.Device, to: ptr, room: int) -> int {
+	let list = d.times.models
+	var n = 0
+	while n<room&&len(list)>0&&_over(list[0].command) {
+		let x = list[0]
+		var shadows: long = 0
+		var opaque: long = 0
+		if x.whole&&_fine_end(x.command) {
+			let data = m.resolve(x.samples, 0, 4)
+			if !objc.is_nil(data)&&m.length(data)>=32 {
+				let v = m.bytes(data)
+				let right = _fine(m.get(v, 0))&&_fine(m.get(v, 1))&&_fine(m.get(v, 2))&&_fine(m.get(v, 3))
+				if right&&m.get(v, 1)>m.get(v, 0)&&m.get(v, 3)>m.get(v, 2) {
+					shadows = m.get(v, 1)-m.get(v, 0)
+					opaque = m.get(v, 3)-m.get(v, 2)
+				}
+			}
+		}
+		s.put(to, 4*n, x.frame)
+		s.put(to, 4*n+1, shadows)
+		s.put(to, 4*n+2, opaque)
+		s.put(to, 4*n+3, s.shown(shadows>0))
+		n++
+		remove(list, 0)
+	}
+	return n
+}

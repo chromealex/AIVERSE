@@ -1,0 +1,453 @@
+// The collar between a hole in the ground and the shaft below it (engine/world/TerraWeaveCavernsRimTransition.h): the walls of the shaft end at a flat cut,
+// and triangles go from there to the edge of the hole, corner to corner, so that nothing is open. Triangles are lists of nine numbers in metres; corners
+// of rings are three numbers in 1/65536 of a metre.
+use cave_field
+use cave_hole
+use edge_set
+use math
+use real
+use solid_triangle
+
+const GOOD = 0
+const NOT_VALID = 1 // a triangle is a line, too large or flat on the cut
+const NOT_CLOSED = 2 // edges do not form what they should
+const NO_RING = 3 // a ring does not go around the shaft
+const TOO_MANY = 4
+
+fn _push3[T](out: [T], x, y, z: T) {
+	push(out, x)
+	push(out, y)
+	push(out, z)
+}
+fn _part(a, b: long, t: f64) -> long = a+long(math.round(f64(b-a)*t))
+
+// What is not above a plane; `state` gets what went wrong.
+fn trim[T: real.Real](tris: [T], plane: T, state: [int]) -> [T] {
+	let out: [T] = []
+	for t in 0..len(tris)/9 {
+		if !trim_one(out, tris, t*9, plane) {
+			state[0] = NOT_VALID
+			return []
+		}
+	}
+	return out
+}
+// The same for one triangle, false if it is not valid or flat on the plane.
+fn trim_one[T: real.Real](out, tris: [T], i: int, plane: T) -> bool {
+	if !_is_valid(tris, i)||(tris[i+1]==plane&&tris[i+4]==plane&&tris[i+7]==plane) { return false }
+	if !(plane<tris[i+1]||plane<tris[i+4]||plane<tris[i+7]) {
+		for k in 0..9 { push(out, tris[i+k]) }
+		return true
+	}
+	if !(tris[i+1]<plane||tris[i+4]<plane||tris[i+7]<plane) { return true }
+	let level = real.steps(plane)
+	let poly: [T] = []
+	for k in 0..3 {
+		let a = i+k*3
+		let b = i+(k+1)%3*3
+		if !(plane<tris[a+1]) { _corner(poly, tris[a], tris[a+1], tris[a+2]) }
+		if (tris[a+1]<plane&&plane<tris[b+1])||(tris[b+1]<plane&&plane<tris[a+1]) {
+			let turned = _is_before(tris, b, a)
+			let from = turned ? b : a
+			let to = turned ? a : b
+			let low = real.steps(tris[from+1])
+			let at = f64(level-low)/f64(real.steps(tris[to+1])-low)
+			_corner(
+				poly, real.from_steps(plane, _part(real.steps(tris[from]), real.steps(tris[to]), at)), plane,
+				real.from_steps(plane, _part(real.steps(tris[from+2]), real.steps(tris[to+2]), at))
+			)
+		}
+	}
+	_open_end(poly)
+	return _fan(out, poly)
+}
+fn _is_valid[T: real.Real](t: [T], i: int) -> bool {
+	return solid_triangle.is_valid(
+		real.steps(t[i]), real.steps(t[i+1]), real.steps(t[i+2]), real.steps(t[i+3]), real.steps(t[i+4]), real.steps(t[i+5]), real.steps(t[i+6]),
+		real.steps(t[i+7]), real.steps(t[i+8])
+	)
+}
+fn _is_before[T: real.Real](t: [T], a, b: int) -> bool {
+	return edge_set.before(real.steps(t[a]), real.steps(t[a+1]), real.steps(t[a+2]), real.steps(t[b]), real.steps(t[b+1]), real.steps(t[b+2]))
+}
+fn _is_same[T: real.Real](t: [T], a: int, x, y, z: T) -> bool = real.steps(t[a])==real.steps(x)&&real.steps(t[a+1])==real.steps(y)&&real.steps(t[a+2])==real.steps(z)
+fn _corner[T: real.Real](poly: [T], x, y, z: T) { if len(poly)==0||!_is_same(poly, len(poly)-3, x, y, z) { _push3(poly, x, y, z) } }
+fn _open_end[T: real.Real](poly: [T]) {
+	let n = len(poly)
+	if n>3&&_is_same(poly, 0, poly[n-3], poly[n-2], poly[n-1]) { for _ in 0..3 { pop(poly) } }
+}
+// False if one of the triangles is not valid.
+fn _fan[T: real.Real](out, poly: [T]) -> bool {
+	for k in 1..len(poly)/3-1 {
+		let n = len(out)
+		for c in [0, k, k+1] { _push3(out, poly[c*3], poly[c*3+1], poly[c*3+2]) }
+		if !_is_valid(out, n) { return false }
+	}
+	return true
+}
+
+struct _Ring {
+	spots: [long]
+	angles: [f64]
+}
+fn _angle(p: [long], i: int, s: cave_field.CaveShaft) -> f64 {
+	return math.atan2(f64(p[i+2])/65536.0-f64(s.z)/100.0, f64(p[i])/65536.0-f64(s.x)/100.0)
+}
+
+// Corners of edges in order of their angle around the shaft, or nothing if they are not one ring around it.
+fn _around(e: edge_set.Edges, s: cave_field.CaveShaft) -> _Ring? {
+	let n = len(e.uses)
+	if n<3||n>8192 { return none }
+	let ends = range(0, n*2)
+	sort_by(ends, (a, b) => edge_set.before(e.ends[a*3], e.ends[a*3+1], e.ends[a*3+2], e.ends[b*3], e.ends[b*3+1], e.ends[b*3+2]))
+	let one: [int] = []
+	for i in 0..n*2 {
+		let a = ends[i]*3
+		let is_new = i==0||e.ends[ends[i-1]*3]!=e.ends[a]||e.ends[ends[i-1]*3+1]!=e.ends[a+1]||e.ends[ends[i-1]*3+2]!=e.ends[a+2]
+		if is_new!=(i%2==0) { return none }
+		if is_new { push(one, a) }
+	}
+	let radius = f64(s.radius)/100.0
+	let angles = map(one, a => _angle(e.ends, a, s))
+	let order = range(0, n)
+	sort_by(order, (a, b) => angles[a]<angles[b])
+	let r = _Ring { spots: [], angles: [] }
+	for i in 0..n {
+		let a = one[order[i]]
+		let b = one[order[(i+1)%n]]
+		let far = math.hypot(f64(e.ends[a])/65536.0-f64(s.x)/100.0, f64(e.ends[a+2])/65536.0-f64(s.z)/100.0)
+		if far<radius*0.5||far>radius*1.5 { return none }
+		var gap = angles[order[(i+1)%n]]-angles[order[i]]
+		if i+1==n { gap += 2.0*math.PI }
+		if gap<=0.000000001||gap>=2.0*math.PI/4.0 { return none }
+		if edge_set.find(e, e.ends[a], e.ends[a+1], e.ends[a+2], e.ends[b], e.ends[b+1], e.ends[b+2])<0 { return none }
+		_push3(r.spots, e.ends[a], e.ends[a+1], e.ends[a+2])
+		push(r.angles, angles[order[i]])
+	}
+	return r
+}
+
+// The open edge of the walls at the plane.
+fn _open_edge(walls: [long], plane: long, state: [int]) -> edge_set.Edges {
+	let e = edge_set.edges()
+	for t in 0..len(walls)/9 {
+		let i = t*9
+		if !solid_triangle.is_valid_at(walls, i)||walls[i+1]>plane||walls[i+4]>plane||walls[i+7]>plane||(walls[i+1]==plane&&walls[i+4]==plane&&walls[i+7]==plane) {
+			state[0] = NOT_VALID
+			return e
+		}
+		for k in 0..3 {
+			let a = i+k*3
+			let b = i+(k+1)%3*3
+			if walls[a+1]!=plane||walls[b+1]!=plane { continue }
+			if walls[a]==walls[b]&&walls[a+2]==walls[b+2] { e.fits = false } else {
+				edge_set.use_edge(e, walls[a], walls[a+1], walls[a+2], walls[b], walls[b+1], walls[b+2])
+			}
+		}
+	}
+	if !e.fits { state[0] = NOT_CLOSED }
+	let open = edge_set.edges()
+	for k in 0..len(e.uses) {
+		if e.uses[k]!=1 { continue }
+		let a = k*6+(e.back[k] ? 3 : 0)
+		let b = k*6+(e.back[k] ? 0 : 3)
+		edge_set.use_edge(open, e.ends[a], e.ends[a+1], e.ends[a+2], e.ends[b], e.ends[b+1], e.ends[b+2])
+	}
+	return open
+}
+
+// Triangles between the edge of a hole and the walls that end at a plane. The answer: what went wrong, how many corners the edge of the walls has, these
+// corners, and then the triangles.
+fn collar(ring: [long], s: cave_field.CaveShaft, walls: [long], plane: long) -> [long] {
+	let state = [GOOD]
+	let top = edge_set.edges()
+	let n = len(ring)/3
+	for i in 0..n {
+		let a = i*3
+		let b = (i+1)%n*3
+		if ring[a+1]<=plane { return [NOT_CLOSED] }
+		edge_set.use_edge(top, ring[a], ring[a+1], ring[a+2], ring[b], ring[b+1], ring[b+2])
+	}
+	if len(top.uses)!=n { return [NOT_CLOSED] }
+	let open = _open_edge(walls, plane, state)
+	if state[0]!=GOOD { return [state[0]] }
+	if let upper = _around(top, s) { if let lower = _around(open, s) { return _zip(top, open, upper, lower) } }
+	return [NO_RING]
+}
+fn _zip(top, open: edge_set.Edges, upper, lower: _Ring) -> [long] {
+	let u = upper.spots
+	let l = lower.spots
+	let n = len(l)/3
+	// Walls and collar use an edge in opposite directions.
+	var flip = false
+	for i in 0..n {
+		let a = i*3
+		let b = (i+1)%n*3
+		let k = edge_set.find(open, l[a], l[a+1], l[a+2], l[b], l[b+1], l[b+2])
+		let forward = open.back[k]!=edge_set.before(l[a], l[a+1], l[a+2], l[b], l[b+1], l[b+2])
+		if i==0 { flip = !forward } else if flip==forward { return [NOT_CLOSED] }
+	}
+	let out: [long] = [GOOD, n]
+	for x in l { push(out, x) }
+	let uses = edge_set.edges()
+	var i = 0
+	var j = 0
+	var a = len(u)-3
+	var b = len(l)-3
+	while i<len(u)||j<len(l) {
+		let from_top = i<len(u) ? upper.angles[i/3] : 2.0*math.PI
+		let from_low = j<len(l) ? lower.angles[j/3] : 2.0*math.PI
+		let at = len(out)
+		_push3(out, u[a], u[a+1], u[a+2])
+		let next: [long] = from_top<=from_low ? u[i..i+3] : l[j..j+3]
+		if !flip { for x in next { push(out, x) } }
+		_push3(out, l[b], l[b+1], l[b+2])
+		if flip { for x in next { push(out, x) } }
+		if !solid_triangle.is_valid_at(out, at) { return [NOT_VALID] }
+		for k in 0..3 {
+			let p = at+k*3
+			let q = at+(k+1)%3*3
+			if uses.uses[edge_set.use_edge(uses, out[p], out[p+1], out[p+2], out[q], out[q+1], out[q+2])]>2 { return [NOT_CLOSED] }
+		}
+		if from_top<=from_low {
+			a = i
+			i += 3
+		} else {
+			b = j
+			j += 3
+		}
+	}
+	var once = 0
+	for k in 0..len(uses.uses) {
+		if uses.uses[k]!=1 { continue }
+		once += 1
+		if edge_set.find_same(top, uses, k)<0&&edge_set.find_same(open, uses, k)<0 { return [NOT_CLOSED] }
+	}
+	return once==len(top.uses)+len(open.uses) ? out : [NOT_CLOSED]
+}
+
+// Corners where edges of rings go from one block of caves to the next one.
+struct _Splits {
+	edges: edge_set.Edges
+	spots: [[long]] // on each edge, from its smaller end
+	used: [int]
+	wrong: int
+	boxes: [long] // of each ring: the smallest x and z, the largest x and z
+}
+fn _splits(rings: [long], first: [int], grid: long, out: [long]) -> _Splits {
+	let s = _Splits { edges: edge_set.edges(), spots: [], used: [], wrong: GOOD, boxes: [] }
+	var many = 0
+	push(out, GOOD)
+	for r in 0..len(first)-1 {
+		let head = len(out)
+		push(out, 0)
+		let n = first[r+1]-first[r]
+		let box = len(s.boxes)
+		for x in [_NOWHERE, _NOWHERE, -_NOWHERE, -_NOWHERE] { push(s.boxes, x) }
+		for i in 0..n {
+			let a = (first[r]+i)*3
+			for d in 0..2 {
+				s.boxes[box+d] = min(s.boxes[box+d], rings[a+d*2])
+				s.boxes[box+2+d] = max(s.boxes[box+2+d], rings[a+d*2])
+			}
+			let b = (first[r]+(i+1)%n)*3
+			let back = edge_set.before(rings[b], rings[b+1], rings[b+2], rings[a], rings[a+1], rings[a+2])
+			let all = _crossings(rings, back ? b : a, back ? a : b, grid)
+			_push3(out, rings[a], rings[a+1], rings[a+2])
+			if len(all)==0 { continue }
+			let m = len(all)/3
+			many += m
+			if all[0]==_NOWHERE||many>32768 {
+				s.wrong = TOO_MANY
+				return s
+			}
+			let k = len(s.used)
+			if edge_set.use_edge(s.edges, rings[a], rings[a+1], rings[a+2], rings[b], rings[b+1], rings[b+2])!=k {
+				s.wrong = NOT_CLOSED
+				return s
+			}
+			push(s.spots, all)
+			push(s.used, 0)
+			for j in 0..m {
+				let at = (back ? m-1-j : j)*3
+				_push3(out, all[at], all[at+1], all[at+2])
+			}
+		}
+		out[head] = (len(out)-head-1)/3
+		if out[head]>8192 { s.wrong = TOO_MANY }
+	}
+	return s
+}
+const _NOWHERE: long = 9223372036854775807
+
+// In order from a to b.
+fn _crossings(p: [long], a, b: int, grid: long) -> [long] {
+	let found: [[long]] = []
+	for axis in 0..3 {
+		let low = min(p[a+axis], p[b+axis])
+		let high = max(p[a+axis], p[b+axis])
+		if low==high { continue }
+		let first = cave_field.floor_of(low, grid)+1
+		let last = cave_field.floor_of(high-1, grid)
+		if last-first>64 { return [_NOWHERE] }
+		for k in 0..int(last-first+1) {
+			let plane = (first+k)*grid
+			let t = f64(plane-p[a+axis])/f64(p[b+axis]-p[a+axis])
+			let c: [long] = [_part(p[a], p[b], t), _part(p[a+1], p[b+1], t), _part(p[a+2], p[b+2], t)]
+			c[axis] = plane
+			push(found, c)
+		}
+	}
+	sort_by(found, (x, y) => edge_set.before(x[0], x[1], x[2], y[0], y[1], y[2]))
+	let out: [long] = []
+	for c in found {
+		let n = len(out)
+		if n>0&&out[n-3]==c[0]&&out[n-2]==c[1]&&out[n-1]==c[2] { continue }
+		if !edge_set.before(p[a], p[a+1], p[a+2], c[0], c[1], c[2])||!edge_set.before(c[0], c[1], c[2], p[b], p[b+1], p[b+2]) { return [_NOWHERE] }
+		_push3(out, c[0], c[1], c[2])
+	}
+	return out
+}
+
+// Rings with a corner wherever they go into another block; `first` has the first corner of each ring and the number of all. The answer: what went wrong, then
+// for each ring how many corners it has and the corners.
+fn split_rings(rings: [long], first: [int], grid: long) -> [long] {
+	let out: [long] = []
+	let s = _splits(rings, first, grid, out)
+	return s.wrong==GOOD ? out : [s.wrong]
+}
+
+// The ground around these rings with the same new corners. `tiles` has the first triangle of each tile and the number of all, and gets the same for the answer;
+// `state` gets what went wrong.
+fn split_ground[T: real.Real](tris: [T], tiles: [int], rings: [long], first: [int], grid: long, state: [int]) -> [T] {
+	let s = _splits(rings, first, grid, [])
+	let out: [T] = []
+	state[0] = s.wrong
+	if s.wrong!=GOOD { return out }
+	for tile in 0..len(tiles)-1 {
+		let from = tiles[tile]
+		tiles[tile] = len(out)/9
+		for t in from..tiles[tile+1] {
+			if !_split_one(out, tris, t*9, s) {
+				state[0] = NOT_VALID
+				return []
+			}
+		}
+		if len(out)/9-tiles[tile]>65534||len(out)/9>1000000 {
+			state[0] = TOO_MANY
+			return []
+		}
+	}
+	tiles[len(tiles)-1] = len(out)/9
+	for n in s.used { if n!=1 { state[0] = NOT_CLOSED } }
+	return out
+}
+fn _find_edge[T: real.Real](s: _Splits, t: [T], a, b: int) -> int {
+	return edge_set.find(
+		s.edges, real.steps(t[a]), real.steps(t[a+1]), real.steps(t[a+2]), real.steps(t[b]), real.steps(t[b+1]), real.steps(t[b+2])
+	)
+}
+fn _is_near[T: real.Real](t: [T], i: int, boxes: [long]) -> bool {
+	let ax = real.steps(t[i])
+	let az = real.steps(t[i+2])
+	let bx = real.steps(t[i+3])
+	let bz = real.steps(t[i+5])
+	let cx = real.steps(t[i+6])
+	let cz = real.steps(t[i+8])
+	for b in 0..len(boxes)/4 {
+		if max(ax, max(bx, cx))>=boxes[b*4]&&max(az, max(bz, cz))>=boxes[b*4+1]&&min(ax, min(bx, cx))<=boxes[b*4+2]&&min(az, min(bz, cz))<=boxes[b*4+3] { return true }
+	}
+	return false
+}
+fn _split_one[T: real.Real](out, tris: [T], i: int, s: _Splits) -> bool {
+	let start = len(out)
+	for k in 0..9 { push(out, tris[i+k]) }
+	if !_is_near(tris, i, s.boxes) { return true }
+	for side in 0..3 {
+		let e = _find_edge(s, tris, i+side*3, i+(side+1)%3*3)
+		if e<0 { continue }
+		// One of the pieces so far has this edge.
+		var at = -1
+		var turn = 0
+		for j in 0..(len(out)-start)/9 {
+			for k in 0..3 {
+				let p = start+j*9
+				if at<0&&_find_edge(s, out, p+k*3, p+(k+1)%3*3)==e {
+					at = p
+					turn = k
+				}
+			}
+		}
+		if at<0 { return false }
+		s.used[e] += 1
+		if !_split_edge(out, at, turn, s, e) { return false }
+	}
+	return true
+}
+fn _split_edge[T: real.Real](out: [T], at, turn: int, s: _Splits, e: int) -> bool {
+	let spots = s.spots[e]
+	let m = len(spots)/3
+	let own = out[at..at+9]
+	let a = turn*3
+	let b = (turn+1)%3*3
+	let c = (turn+2)%3*3
+	let back = real.steps(own[a])!=s.edges.ends[e*6]||real.steps(own[a+1])!=s.edges.ends[e*6+1]||real.steps(own[a+2])!=s.edges.ends[e*6+2]
+	var x = own[a]
+	var y = own[a+1]
+	var z = own[a+2]
+	for j in 0..m+1 {
+		let q = (back ? m-1-j : j)*3
+		let nx = j==m ? own[b] : real.from_steps(x, spots[q])
+		let ny = j==m ? own[b+1] : real.from_steps(x, spots[q+1])
+		let nz = j==m ? own[b+2] : real.from_steps(x, spots[q+2])
+		let piece = [x, y, z, nx, ny, nz, own[c], own[c+1], own[c+2]]
+		if !_is_valid(piece, 0) { return false }
+		if j==0 { for k in 0..9 { out[at+k] = piece[k] } } else { for v in piece { push(out, v) } }
+		x = nx
+		y = ny
+		z = nz
+	}
+	return true
+}
+
+fn _tube(sides: int, r, low, high: f64) -> [real.Fix] {
+	let out: [real.Fix] = []
+	for i in 0..sides {
+		for c in [[0, 0], [1, 1], [1, 0], [0, 0], [0, 1], [1, 1]] {
+			let a = 2.0*math.PI*f64((i+c[0])%sides)/f64(sides)
+			for x in [r*math.cos(a), c[1]==0 ? low : high, r*math.sin(a)] { push(out, real.Fix { raw: long(math.round(x*65536.0)) }) }
+		}
+	}
+	return out
+}
+
+test "a collar closes what is between a hole and a shaft" {
+	let s = cave_field.CaveShaft { id: 1, x: 0, z: 0, top: 200, floor: -200, radius: 100 }
+	let state = [GOOD]
+	let walls = trim(_tube(12, 1.0, -1.0, 1.5), real.Fix { raw: 0 }, state)
+	assert state[0]==GOOD&&len(walls)==12*3*9
+	let ring: [long] = []
+	for i in 0..7 {
+		let a = 2.0*math.PI*(f64(i)+0.3)/7.0
+		_push3(ring, long(70000.0*math.cos(a)), 65536*2, long(70000.0*math.sin(a)))
+	}
+	let steps = map(walls, x => x.raw)
+	let c = collar(ring, s, steps, 0)
+	assert c[0]==GOOD&&len(c)==2+int(c[1])*3+(7+int(c[1]))*9
+	assert collar(ring, s, steps, 65536*2)[0]!=GOOD&&collar(ring[0..18], s, steps[9..len(steps)], 0)[0]==NO_RING
+	assert collar(ring, cave_field.CaveShaft { id: 1, x: 300, z: 0, top: 200, floor: -200, radius: 100 }, steps, 0)[0]==NO_RING
+}
+
+test "rings and the ground around them get the same corners" {
+	let one: long = 65536
+	let ring = [one/2, 0, one/2, one*5/2, 100, one/2, one/2, 300, one*5/2]
+	let r = split_rings(ring, [0, 3], one)
+	assert r[0]==GOOD&&r[1]==9 // two more on each side: the long one has them in the same places
+	let state = [GOOD]
+	let tiles = [0, 1]
+	let ground = split_ground(map(ring, x => real.Fix { raw: x }), tiles, ring, [0, 3], one, state)
+	assert state[0]==GOOD&&tiles[1]==7&&len(ground)==7*9
+	assert split_rings(ring, [0, 3], 100)[0]==TOO_MANY
+	split_ground(ground, [0, 7], [0, 0, 0, one*2, 0, 0, 0, 0, one*2], [0, 3], one, state)
+	assert state[0]==NOT_CLOSED
+}

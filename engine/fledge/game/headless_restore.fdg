@@ -1,0 +1,103 @@
+// apps/headless/main.cpp verifyRestore. GPU-TWIN and SIMD exempt for serial replay and comparison.
+use game/headless_script_log as script_log
+use game/command
+use game/computer_player_host as host
+use game/headless_save as disk
+use game/match_run as run
+use game/rule_scripts
+use headless_options as options
+
+struct Check {
+	enabled, cow, started, done: bool
+	at, ticks, initial: long
+	fresh: fn() -> run.Run!
+	snapshot: run.Moment
+	bytes: [u8]
+	players: [int]
+	saved, extra: [str]
+	expected: [long]
+}
+struct End { code: int, error: str }
+
+fn begin(a: options.Args, r: run.Run, fresh: fn() -> run.Run!) -> Check! {
+	options.validate_restore(a, r.g.tick_rate, r.g.tick)?
+	return Check { enabled: a.verify_restore, cow: a.cow_snapshots, started:false, done:false, at:a.restore_at*r.g.tick_rate, ticks:a.restore_ticks, initial:0, fresh, snapshot:run.new_moment(), bytes:[], players:map(run.seats(r), p=>p.slot), saved:[], extra:[], expected:[] }
+}
+
+fn _memory(r:run.Run, player:int) -> str = host.save_state(r.g,disk._bot(r,player))
+
+fn before(c:Check,r:run.Run) -> ! {
+	if !c.enabled||c.started||r.g.tick!=c.at { return }
+	if c.cow { c.snapshot = run.share_moment(r) } else { run.take_moment(r, c.snapshot) }
+	c.bytes=run.write(r)
+	c.initial=run.checksum(r)
+	c.saved=map(c.players,p=>_memory(r,p))
+	if any(c.saved,x=>x=="") { fail("Restore failed: cannot archive bot state") }
+	for p in c.players { push(c.extra,host.continuation(r.g,disk._bot(r,p))?) }
+	c.started=true
+}
+
+fn _errors(r:run.Run) -> bool {
+	// ScriptEngine::errorCount survives eviction from the bounded diagnostic log.
+	if let s=rule_scripts.of(r.g) { return s.errors>0 }
+	return false
+}
+
+fn _verify(c:Check, r:run.Run, name:str, commands:[command.Command], final_bots,final_extra,lines:[str]) -> ! {
+	let failure=$"Restore FAILED ({name}): "
+	let desync=$"Restore DESYNC ({name})"
+	var target=r
+	if name=="snapshot" { run.go_back(r,c.snapshot) }
+	else {
+		if name=="fresh serialized" {
+			if let other=c.fresh() { target=other; script_log.attach(target,true,lines) } else why { fail(failure+why) }
+		}
+		let why=run.read(target,c.bytes)
+		if why!="" { fail(failure+why) }
+		for i in 0..len(c.players) {
+			let p=c.players[i]
+			if !host.load_with_continuation(target.g,disk._bot(target,p),c.saved[i],c.extra[i]) { fail(failure+$"bot {p} state") }
+		}
+	}
+	if run.checksum(target)!=c.initial { fail(failure+"initial checksum") }
+	for sum in c.expected {
+		for p in c.players { run.update_bot(target,p,unchecked(long(target.seed))) }
+		if !run.step(target)||run.checksum(target)!=sum { fail(desync+$" at tick {target.g.tick}") }
+	}
+	if len(target.executed)!=len(commands) { fail(desync+": command stream") }
+	for i in 0..len(commands) {
+		let a=target.executed[i]
+		let b=commands[i]
+		if a.tick!=b.tick||a.seq!=b.seq||!run._same_edit(a,b) { fail(desync+": command stream") }
+	}
+	for i in 0..len(c.players) {
+		let p=c.players[i]
+		if _memory(target,p)!=final_bots[i]||host.continuation(target.g,disk._bot(target,p))?!=final_extra[i] { fail(desync+$": bot {p} state") }
+	}
+	if _errors(target) { fail(failure+"script errors") }
+}
+
+fn after(c:Check,r:run.Run,lines:[str]) -> bool {
+	if !c.started||c.done { return true }
+	push(c.expected,run.checksum(r))
+	if len(c.expected)<c.ticks&&run.result(r)==0 { return true }
+	let commands=map(r.executed,x=>command.clone_command(x))
+	let final_bots=map(c.players,p=>_memory(r,p))
+	let final_extra=map(c.players,p=>host.continuation(r.g,disk._bot(r,p))??"")
+	for name in ["snapshot","serialized","fresh serialized"] {
+		if let _=_verify(c,r,name,commands,final_bots,final_extra,lines) {
+			push(lines,$"Restore OK ({name}): {len(c.expected)} per-tick checks, from tick {c.at}")
+		} else why {
+			push(lines,why)
+			return false
+		}
+	}
+	c.done=true
+	return true
+}
+
+fn finish(c:Check,r:run.Run) -> End {
+	if c.enabled&&!c.done { return End{code:2,error:"restore verification interval was not reached"} }
+	if c.enabled&&_errors(r) { return End{code:1,error:"restore verification encountered script errors"} }
+	return End{code:0,error:""}
+}

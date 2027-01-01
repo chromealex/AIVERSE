@@ -1,0 +1,4537 @@
+use game/archive
+use game/chance
+use game/clones
+use game/components
+use game/digest
+use game/direct_control
+use game/driving
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/service_custody
+use game/sides
+use game/through
+use game/traffic_city
+use game/traffic_commute
+use game/traffic_gangs
+use game/traffic_population
+use game/traffic_priority
+use game/traffic_routes
+use game/traffic_ways
+use game/units
+use game/vec
+use game/vehicle_controllers
+use game/vehicles
+use traffic as engine_traffic
+
+fn unit__traffic() -> num.Num = num.of(1)
+const TASK_NONE = 0
+const TASK_TRIP = 6
+const LEG_WALK = 0
+const COMMUTE_CAR = 1
+const COMMUTE_BUS = 2
+const LEG_DRIVE = 4
+const LEG_RIDE = 3
+const TRAFFIC_BUS = 1
+const TRAFFIC_EMERGENCY = 2
+const TASK_GANG = 7
+const INCIDENT_INJURED = 0
+const TASK_CREW_OUT = 2
+const TASK_WORKING = 3
+const TASK_HOME = 5
+const INCIDENT_CRIME = 1
+const TASK_GOING = 1
+const TASK_CREW_BACK = 4
+const INCIDENT_FIRE = 2
+const INCIDENT_WRECK = 3
+const CITIZEN_DEAD = 5
+const CITIZEN_GANG = 6
+const CITIZEN_JAIL = 7
+const CITIZEN_HOME = 0
+const CITIZEN_TO_WORK = 1
+const CITIZEN_TO_HOME = 3
+const CITIZEN_HOSPITAL = 4
+const CITIZEN_WORK = 2
+const LEG_TO_STOP = 1
+const LEG_AT_STOP = 2
+const COMMUTE_WALK = 0
+const TRAFFIC_WEST: int = 0
+const TRAFFIC_EAST: int = 1
+const TRAFFIC_NORTH: int = 2
+const TRAFFIC_SOUTH: int = 3
+const GANG_NONE = 0
+const GANG_DRIVE = 2
+const GANG_UNSEEN = 1
+const GANG_FLEE = 6
+const GANG_OUT = 3
+const GANG_ROB = 4
+const GANG_BACK = 5
+const TRAFFIC_CAR = 0
+const INCIDENT_KINDS = 4
+
+struct TrafficCar {
+	e: pools.Entity
+	kind: int
+	last_stop: int
+	dwell_until: long
+	line: int
+	line_leg: int
+	service: int
+	task: int
+	call: long
+	task_until: long
+	dest_piece: int
+	home_piece: int
+	dest_along: num.Num
+	home_along: num.Num
+	citizen: int
+	crew: [pools.Entity]
+	route: [TrafficWaypoint]
+	wp: int
+	tail_piece: int
+	tail_dir: int
+	tail_lane: int
+	cruise: num.Num
+	stopped: long
+	blocker: pools.Entity
+	ignore: pools.Entity
+	reverse_until: long
+	ignore_until: long
+	lost_since: long
+	anchor: vec.V2
+	anchor_tick: long
+	input: vehicle_controllers.VehicleInput
+}
+
+struct TrafficStore {
+	gone: [TrafficCar]
+	lights: [TrafficLightProp]
+	citizens: [TrafficCitizen]
+	gang: TrafficGang
+	exempt: [pools.Entity]
+	next_gang: long
+	gang_loot: long
+	gang_robberies: long
+	gang_caught: long
+	citizen_cursor: long
+	bus_drivers: int
+	buses: int
+	incidents: [TrafficIncident]
+	next_incident: long
+	happened: [TrafficEvent]
+	blows: [TrafficBlow]
+	patients: [TrafficPatient]
+	towed: long
+	lit: [int]
+	placed: bool
+	next_adopt: long
+	next_emergency: long
+}
+
+struct TrafficIncident {
+	id: long
+	kind: int
+	state: int
+	pos: vec.V2
+	subject: pools.Entity
+	offender: pools.Entity
+	born: long
+	assigned: long
+	responder: pools.Entity
+	victim: int
+	citizen: int
+	fatal: bool
+}
+
+struct TrafficPerson {
+	e: pools.Entity
+	state: PedState
+	path: [int]
+	idx: int
+	leg_end: int
+	leg: [vec.V3]
+	leg_pt: int
+	until: long
+	moved: long
+	side: num.Num
+	hp: num.Num
+	last_pos: vec.V3
+	panic: bool
+	citizen: int
+	goal: int
+}
+
+struct TrafficNetConfig {
+	lane_width: num.Num
+	parking_lanes: int
+	max_road_width: int
+	left_hand: bool
+}
+
+struct TrafficNet {
+	w: int
+	h: int
+	cfg: TrafficNetConfig
+	pieces: [TrafficPiece]
+	junctions: [TrafficJunction]
+	piece_at: [int]
+	junction_at: [int]
+}
+
+struct TrafficPiece {
+	axis: TrafficAxis
+	along0: int
+	along1: int
+	across0: int
+	across1: int
+	lanes: int
+	junction: [int]
+	line: [vec.V2]
+	at: [num.Num]
+	len_: num.Num
+	lane_w: num.Num
+	median: num.Num
+	side: [i8]
+	dir_lanes: [i8]
+}
+
+struct TrafficJunction {
+	x0: int
+	z0: int
+	x1: int
+	z1: int
+	piece: [int]
+	signal: bool
+}
+
+enum TrafficAxis { X, Z }
+
+fn ordinal_traffic_axis(x: TrafficAxis) -> int {
+	return match x {
+		X => 0
+		Z => 1
+	}
+}
+
+fn traffic_axis_of(n: int) -> TrafficAxis {
+	if n==1 { return TrafficAxis.Z }
+	return TrafficAxis.X
+}
+
+struct TrafficWalkSearch {
+	seen: [int]
+	g_: [int]
+	parent: [int]
+	stamp: int
+}
+
+enum TrafficLight { Green, Yellow, Red }
+
+fn ordinal_traffic_light(x: TrafficLight) -> int {
+	return match x {
+		Green => 0
+		Yellow => 1
+		Red => 2
+	}
+}
+
+fn traffic_light_of(n: int) -> TrafficLight {
+	if n==1 { return TrafficLight.Yellow }
+	if n==2 { return TrafficLight.Red }
+	return TrafficLight.Green
+}
+
+struct RoadLine {
+	line: [vec.V2]
+	at: [num.Num]
+	size: num.Num
+}
+
+struct TrafficData {
+	rules: TrafficRules
+	cold_trip_catch_up: bool
+	base: bool
+	base_limits: [int]
+	net: TrafficNet
+	rows: traffic_ways.StreetRows
+	no_parking: [[num.Num]]
+	offset: [u32]
+	walk: [u8]
+	strip_at: [int]
+	strips: [TrafficStrip]
+	side: [u8]
+	stops: [TrafficBusStop]
+	jbucket: [[int]]
+	bw: int
+	bh: int
+	places: [TrafficPlace]
+	stations: [[TrafficStation]]
+	lots: [vec.V2]
+	ring: [TrafficRing]
+	dead_end: [u8]
+	mpc: num.Num
+	main_island: int
+	island: [int]
+	lines: [TrafficBusLine]
+	gang_targets: [pairs.Pair[int, int]]
+	stop_cell: [int]
+}
+
+struct TrafficCitizen {
+	type_: int
+	home: int
+	work: int
+	shift: int
+	state: int
+	e: pools.Entity
+	from: vec.V2
+	left: long
+	eta: long
+	commute: int
+	leg: int
+	car_type: int
+	car: pools.Entity
+	stop_a: int
+	stop_b: int
+	line: int
+	school: int
+	via: int
+	held: bool
+	off: bool
+	journey: int
+}
+
+enum PedState { Pause, Walk, Wait }
+
+fn ordinal_ped_state(x: PedState) -> int {
+	return match x {
+		Pause => 0
+		Walk => 1
+		Wait => 2
+	}
+}
+
+fn ped_state_of(n: int) -> PedState {
+	if n==1 { return PedState.Walk }
+	if n==2 { return PedState.Wait }
+	return PedState.Pause
+}
+
+struct TrafficWaypoint {
+	p: vec.V2
+	junction: int
+	axis: int
+	turn: int
+}
+
+struct Step {
+	piece: int
+	dir: int
+	leg: int
+}
+
+struct TrafficStation {
+	piece: int
+	dir: int
+	along: num.Num
+	pos: vec.V2
+}
+
+struct TrafficPatient {
+	type_: int
+	at: vec.V2
+	release: long
+	citizen: int
+}
+
+struct TrafficPopulationRules {
+	count_: int
+	day_ticks: long
+	start_minute: int
+	kinds: [TrafficPlaceKind]
+	objects: [pairs.Pair[int, int]]
+	types: [TrafficWeighted]
+	walk: num.Num
+	update_period_ticks: long
+	max_updates_per_tick: long
+	live: int
+	car_share: int
+	bus_share: int
+	parents: int
+	car_types: [TrafficWeighted]
+	drive: num.Num
+	ride: num.Num
+	parked: int
+	stop_range: num.Num
+}
+
+struct Obstacle {
+	pos: vec.V2
+	axis: vec.V2
+	length: num.Num
+	width: num.Num
+}
+
+struct TrafficDriverParams {
+	steer_gain: num.Num
+	throttle_gain: num.Num
+	brake_gain: num.Num
+	deadband: num.Num
+}
+
+struct DriverDoes {
+	steer: num.Num
+	throttle: num.Num
+	brake: num.Num
+}
+
+struct DriverHow {
+	steer: num.Num
+	throttle: num.Num
+	brake: num.Num
+	dead: num.Num
+}
+
+struct TrafficRules {
+	enabled: bool
+	road_tiles: str
+	road_network: bool
+	net: TrafficNetConfig
+	cars: [TrafficWeighted]
+	max_cars: int
+	car_owner: int
+	spawn_min: num.Num
+	spawn_max: num.Num
+	despawn: num.Num
+	speed_min: num.Num
+	speed_max: num.Num
+	turn_speed: num.Num
+	decel: num.Num
+	gap: num.Num
+	straight: int
+	turn: int
+	driver: TrafficDriverParams
+	buses: [TrafficWeighted]
+	max_buses: int
+	stop_types: [u16]
+	auto_stops: int
+	bus_min: num.Num
+	bus_max: num.Num
+	dwell_min: num.Num
+	dwell_max: num.Num
+	passengers: int
+	line_defs: [LineDef]
+	auto_lines: int
+	bus_depot: bool
+	bus_depots: [vec.V2]
+	bus_crew: str
+	emergency: [TrafficWeighted]
+	wide_road_types: [u16]
+	max_emergency: int
+	em_min: num.Num
+	em_max: num.Num
+	em_interval_min: num.Num
+	em_interval_max: num.Num
+	yield_radius: num.Num
+	signals: bool
+	timing: TrafficSignalTiming
+	green_s: num.Num
+	yellow_s: num.Num
+	all_red_s: num.Num
+	walk_s: num.Num
+	offset_mode: int
+	light: [u16]
+	place_lights: bool
+	light_radius: num.Num
+	walk_tiles: str
+	people: [TrafficWeighted]
+	max_people: int
+	people_owner: int
+	people_min: num.Num
+	people_max: num.Num
+	people_despawn: num.Num
+	people_grace: long
+	route_min: int
+	route_max: int
+	pause_min: num.Num
+	pause_max: num.Num
+	side: num.Num
+	panic_radius: num.Num
+	panic_seconds: num.Num
+	panic_speed: num.Num
+	population: TrafficPopulationRules
+	gangs: TrafficGangRules
+	services: [TrafficService]
+	incidents: TrafficIncidentRules
+	driver_person: int
+}
+
+struct TrafficLightProp {
+	e: pools.Entity
+	junction: int
+	axis: int
+	shown: int
+}
+
+struct TrafficWeighted {
+	type_: int
+	weight: int
+}
+
+struct Fast {
+	p: vec.V2
+	v: vec.V2
+}
+
+struct Coming {
+	p: vec.V2
+	dir: vec.V2
+	speed: num.Num
+	half: num.Num
+}
+
+struct TrafficBusStop {
+	piece: int
+	dir: int
+	along: num.Num
+	kerb: vec.V2
+}
+
+struct TrafficPlace {
+	kind: int
+	pos: vec.V2
+	cell: int
+	object: pools.Entity
+	stop: int
+	piece: int
+	dir: int
+	along: num.Num
+}
+
+struct TrafficIncidentRules {
+	body: int
+	wreck: int
+	fire: int
+	body_ticks: long
+	wreck_ticks: long
+	burn_ticks: long
+	crime_ticks: long
+	timeout_ticks: long
+	fire_damage: num.Num
+	fire_radius: num.Num
+	lethal: num.Num
+	treat_ticks: long
+	abandon_ticks: long
+	witness: num.Num
+	bodies: [pairs.Pair[int, int]]
+	patient: int
+	unarmed: [str]
+	lots: [u16]
+}
+
+@c value struct TrafficUsedCar {
+	since: u32
+}
+
+struct TrafficGang {
+	state: int
+	leader: int
+	target_: int
+	loot: int
+	members: [int]
+	car: pools.Entity
+	crew: [pools.Entity]
+	until: long
+	call: long
+	held: int
+}
+
+struct TrafficOccupied {
+	junction: int
+	count_: int
+	long_one: bool
+}
+
+struct TrafficSiren {
+	pos: vec.V2
+	fwd: vec.V2
+}
+
+struct TrafficScratch {
+	occupied: [TrafficOccupied]
+	sirens: [TrafficSiren]
+	search: TrafficWalkSearch
+}
+
+struct TrafficSignalTiming {
+	green: long
+	yellow: long
+	all_red: long
+	walk: long
+}
+
+struct TrafficBlow {
+	e: pools.Entity
+	damage: num.Num
+	tick: long
+}
+
+struct TrafficEvent {
+	type_: int
+	unit_type: int
+	pos: vec.V3
+	a: pools.Entity
+	b: pools.Entity
+	blow: num.Num
+}
+
+struct TrafficStrip {
+	piece: int
+	junction: int
+	axis: int
+}
+
+struct TrafficRing {
+	on: bool
+	x0: num.Num
+	z0: num.Num
+	x1: num.Num
+	z1: num.Num
+}
+
+struct TrafficBusLine {
+	id: str
+	via: [int]
+	path: [Step]
+	stops: [int]
+}
+
+struct TrafficPlaceKind {
+	id: str
+	lives: int
+	jobs: int
+	children: int
+	live_within: int
+	shifts: [pairs.Pair[int, int]]
+}
+
+struct LineDef {
+	id: str
+	via: [vec.V2]
+}
+
+struct TrafficGangRules {
+	on: bool
+	every_min: long
+	every_max: long
+	size_min: int
+	size_max: int
+	targets: [pairs.Pair[int, int]]
+	rob_ticks: long
+	jail_ticks: long
+	catch_chance: int
+	crew: int
+	owner: int
+}
+
+struct TrafficService {
+	id: str
+	answers: int
+	types: [TrafficWeighted]
+	stations: [u16]
+	range_: num.Num
+	crew: int
+	crew_count: int
+	custody: bool
+	officers: [u16]
+	wards: [u16]
+	carry: bool
+	work_ticks: long
+	max_work_ticks: long
+	max_: int
+	speed_min: num.Num
+	speed_max: num.Num
+	siren: bool
+	owner: int
+}
+
+fn new_traffic_incident() -> TrafficIncident {
+	return TrafficIncident {
+		id: 0,
+		kind: INCIDENT_INJURED,
+		state: 0,
+		pos: vec.V2 { x: num.zero(), y: num.zero() },
+		subject: pools.nobody(),
+		offender: pools.nobody(),
+		born: 0,
+		assigned: 0,
+		responder: pools.nobody(),
+		victim: 65535,
+		citizen: -1,
+		fatal: false
+	}
+}
+
+fn new_traffic_scratch() -> TrafficScratch {
+	return TrafficScratch {
+		occupied: [],
+		sirens: [],
+		search: new_traffic_walk_search()
+	}
+}
+
+fn new_traffic_net() -> TrafficNet {
+	return TrafficNet {
+		w: 0,
+		h: 0,
+		cfg: new_traffic_net_config(),
+		pieces: [],
+		junctions: [],
+		piece_at: [],
+		junction_at: []
+	}
+}
+
+fn new_traffic_gang() -> TrafficGang {
+	return TrafficGang {
+		state: GANG_NONE,
+		leader: -1,
+		target_: -1,
+		loot: 0,
+		members: [],
+		car: pools.nobody(),
+		crew: [],
+		until: 0,
+		call: 0,
+		held: 0
+	}
+}
+
+fn new_traffic_car() -> TrafficCar {
+	return TrafficCar {
+		e: pools.nobody(),
+		kind: TRAFFIC_CAR,
+		last_stop: -1,
+		dwell_until: 0,
+		line: -1,
+		line_leg: 0,
+		service: -1,
+		task: 0,
+		call: 0,
+		task_until: 0,
+		dest_piece: -1,
+		home_piece: -1,
+		dest_along: num.zero(),
+		home_along: num.zero(),
+		citizen: -1,
+		crew: [],
+		route: [],
+		wp: 0,
+		tail_piece: -1,
+		tail_dir: 1,
+		tail_lane: 0,
+		cruise: num.zero(),
+		stopped: 0,
+		blocker: pools.nobody(),
+		ignore: pools.nobody(),
+		reverse_until: 0,
+		ignore_until: 0,
+		lost_since: 0,
+		anchor: vec.V2 { x: num.zero(), y: num.zero() },
+		anchor_tick: 0,
+		input: vehicle_controllers.new_vehicle_input()
+	}
+}
+
+fn new_traffic_citizen() -> TrafficCitizen {
+	return TrafficCitizen {
+		type_: 65535,
+		home: -1,
+		work: -1,
+		shift: 0,
+		state: CITIZEN_HOME,
+		e: pools.nobody(),
+		from: vec.V2 { x: num.zero(), y: num.zero() },
+		left: 0,
+		eta: 0,
+		commute: COMMUTE_WALK,
+		leg: LEG_WALK,
+		car_type: 65535,
+		car: pools.nobody(),
+		stop_a: -1,
+		stop_b: -1,
+		line: -1,
+		school: -1,
+		via: 0,
+		held: false,
+		off: false,
+		journey: 0
+	}
+}
+
+fn new_driver_does() -> DriverDoes {
+	return DriverDoes {
+		steer: num.zero(),
+		throttle: num.zero(),
+		brake: num.zero()
+	}
+}
+
+fn new_traffic_person() -> TrafficPerson {
+	return TrafficPerson {
+		e: pools.nobody(),
+		state: PedState.Pause,
+		path: [],
+		idx: 0,
+		leg_end: 0,
+		leg: [],
+		leg_pt: 0,
+		until: 0,
+		moved: 0,
+		side: num.zero(),
+		hp: num.zero(),
+		last_pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		panic: false,
+		citizen: -1,
+		goal: -1
+	}
+}
+
+fn new_traffic_station() -> TrafficStation {
+	return TrafficStation {
+		piece: -1,
+		dir: 1,
+		along: num.zero(),
+		pos: vec.V2 { x: num.zero(), y: num.zero() }
+	}
+}
+
+fn new_traffic_piece() -> TrafficPiece {
+	return TrafficPiece {
+		axis: TrafficAxis.X,
+		along0: 0,
+		along1: 0,
+		across0: 0,
+		across1: 0,
+		lanes: 0,
+		junction: [-1, -1],
+		line: [],
+		at: [],
+		len_: num.zero(),
+		lane_w: num.zero(),
+		median: num.zero(),
+		side: [-1, -1],
+		dir_lanes: [-1, -1]
+	}
+}
+
+fn new_traffic_junction() -> TrafficJunction {
+	return TrafficJunction {
+		x0: 0,
+		z0: 0,
+		x1: 0,
+		z1: 0,
+		piece: [-1, -1, -1, -1],
+		signal: false
+	}
+}
+
+fn new_traffic_data() -> TrafficData {
+	return TrafficData {
+		rules: new_traffic_rules(),
+		cold_trip_catch_up: false,
+		base: false,
+		base_limits: [0, 0, 0, 0],
+		net: new_traffic_net(),
+		rows: traffic_ways.new_street_rows(),
+		no_parking: [],
+		offset: [],
+		walk: [],
+		strip_at: [],
+		strips: [],
+		side: [],
+		stops: [],
+		jbucket: [],
+		bw: 0,
+		bh: 0,
+		places: [],
+		stations: [],
+		lots: [],
+		ring: [],
+		dead_end: [],
+		mpc: num.of(4),
+		main_island: -1,
+		island: [],
+		lines: [],
+		gang_targets: [],
+		stop_cell: []
+	}
+}
+
+fn clone_traffic_incident(x: TrafficIncident) -> TrafficIncident = TrafficIncident { id: x.id, kind: x.kind, state: x.state, pos: x.pos, subject: x.subject, offender: x.offender, born: x.born, assigned: x.assigned, responder: x.responder, victim: x.victim, citizen: x.citizen, fatal: x.fatal }
+
+fn become_traffic_incident(x, from: TrafficIncident) {
+	x.id = from.id
+	x.kind = from.kind
+	x.state = from.state
+	x.pos = from.pos
+	x.subject = from.subject
+	x.offender = from.offender
+	x.born = from.born
+	x.assigned = from.assigned
+	x.responder = from.responder
+	x.victim = from.victim
+	x.citizen = from.citizen
+	x.fatal = from.fatal
+}
+
+fn clone_traffic_net_config(x: TrafficNetConfig) -> TrafficNetConfig = TrafficNetConfig { lane_width: x.lane_width, parking_lanes: x.parking_lanes, max_road_width: x.max_road_width, left_hand: x.left_hand }
+
+fn become_traffic_net_config(x, from: TrafficNetConfig) {
+	x.lane_width = from.lane_width
+	x.parking_lanes = from.parking_lanes
+	x.max_road_width = from.max_road_width
+	x.left_hand = from.left_hand
+}
+
+fn clone_traffic_gang(x: TrafficGang) -> TrafficGang = TrafficGang { state: x.state, leader: x.leader, target_: x.target_, loot: x.loot, members: x.members[..], car: x.car, crew: x.crew[..], until: x.until, call: x.call, held: x.held }
+
+fn become_traffic_gang(x, from: TrafficGang) {
+	x.state = from.state
+	x.leader = from.leader
+	x.target_ = from.target_
+	x.loot = from.loot
+	x.members = from.members[..]
+	x.car = from.car
+	x.crew = from.crew[..]
+	x.until = from.until
+	x.call = from.call
+	x.held = from.held
+}
+
+fn clone_traffic_car(x: TrafficCar) -> TrafficCar = TrafficCar { e: x.e, kind: x.kind, last_stop: x.last_stop, dwell_until: x.dwell_until, line: x.line, line_leg: x.line_leg, service: x.service, task: x.task, call: x.call, task_until: x.task_until, dest_piece: x.dest_piece, home_piece: x.home_piece, dest_along: x.dest_along, home_along: x.home_along, citizen: x.citizen, crew: x.crew[..], route: clones.clone_list_traffic_waypoint(x.route), wp: x.wp, tail_piece: x.tail_piece, tail_dir: x.tail_dir, tail_lane: x.tail_lane, cruise: x.cruise, stopped: x.stopped, blocker: x.blocker, ignore: x.ignore, reverse_until: x.reverse_until, ignore_until: x.ignore_until, lost_since: x.lost_since, anchor: x.anchor, anchor_tick: x.anchor_tick, input: vehicle_controllers.clone_vehicle_input(x.input) }
+
+fn become_traffic_car(x, from: TrafficCar) {
+	x.e = from.e
+	x.kind = from.kind
+	x.last_stop = from.last_stop
+	x.dwell_until = from.dwell_until
+	x.line = from.line
+	x.line_leg = from.line_leg
+	x.service = from.service
+	x.task = from.task
+	x.call = from.call
+	x.task_until = from.task_until
+	x.dest_piece = from.dest_piece
+	x.home_piece = from.home_piece
+	x.dest_along = from.dest_along
+	x.home_along = from.home_along
+	x.citizen = from.citizen
+	x.crew = from.crew[..]
+	x.route = clones.clone_list_traffic_waypoint(from.route)
+	x.wp = from.wp
+	x.tail_piece = from.tail_piece
+	x.tail_dir = from.tail_dir
+	x.tail_lane = from.tail_lane
+	x.cruise = from.cruise
+	x.stopped = from.stopped
+	x.blocker = from.blocker
+	x.ignore = from.ignore
+	x.reverse_until = from.reverse_until
+	x.ignore_until = from.ignore_until
+	x.lost_since = from.lost_since
+	x.anchor = from.anchor
+	x.anchor_tick = from.anchor_tick
+	x.input = vehicle_controllers.clone_vehicle_input(from.input)
+}
+
+fn clone_traffic_citizen(x: TrafficCitizen) -> TrafficCitizen = TrafficCitizen { type_: x.type_, home: x.home, work: x.work, shift: x.shift, state: x.state, e: x.e, from: x.from, left: x.left, eta: x.eta, commute: x.commute, leg: x.leg, car_type: x.car_type, car: x.car, stop_a: x.stop_a, stop_b: x.stop_b, line: x.line, school: x.school, via: x.via, held: x.held, off: x.off, journey: x.journey }
+
+fn become_traffic_citizen(x, from: TrafficCitizen) {
+	x.type_ = from.type_
+	x.home = from.home
+	x.work = from.work
+	x.shift = from.shift
+	x.state = from.state
+	x.e = from.e
+	x.from = from.from
+	x.left = from.left
+	x.eta = from.eta
+	x.commute = from.commute
+	x.leg = from.leg
+	x.car_type = from.car_type
+	x.car = from.car
+	x.stop_a = from.stop_a
+	x.stop_b = from.stop_b
+	x.line = from.line
+	x.school = from.school
+	x.via = from.via
+	x.held = from.held
+	x.off = from.off
+	x.journey = from.journey
+}
+
+fn clone_traffic_person(x: TrafficPerson) -> TrafficPerson = TrafficPerson { e: x.e, state: x.state, path: x.path[..], idx: x.idx, leg_end: x.leg_end, leg: x.leg[..], leg_pt: x.leg_pt, until: x.until, moved: x.moved, side: x.side, hp: x.hp, last_pos: x.last_pos, panic: x.panic, citizen: x.citizen, goal: x.goal }
+
+fn become_traffic_person(x, from: TrafficPerson) {
+	x.e = from.e
+	x.state = from.state
+	x.path = from.path[..]
+	x.idx = from.idx
+	x.leg_end = from.leg_end
+	x.leg = from.leg[..]
+	x.leg_pt = from.leg_pt
+	x.until = from.until
+	x.moved = from.moved
+	x.side = from.side
+	x.hp = from.hp
+	x.last_pos = from.last_pos
+	x.panic = from.panic
+	x.citizen = from.citizen
+	x.goal = from.goal
+}
+
+fn clone_traffic_station(x: TrafficStation) -> TrafficStation = TrafficStation { piece: x.piece, dir: x.dir, along: x.along, pos: x.pos }
+
+fn become_traffic_station(x, from: TrafficStation) {
+	x.piece = from.piece
+	x.dir = from.dir
+	x.along = from.along
+	x.pos = from.pos
+}
+
+fn traffic_gang_with(members: [int], crew: [pools.Entity]) -> TrafficGang {
+	let it = new_traffic_gang()
+	it.members = members
+	it.crew = crew
+	return it
+}
+
+fn new_traffic_walk_search() -> TrafficWalkSearch {
+	return TrafficWalkSearch {
+		seen: [],
+		g_: [],
+		parent: [],
+		stamp: 0
+	}
+}
+
+fn new_traffic_net_config() -> TrafficNetConfig {
+	return TrafficNetConfig {
+		lane_width: num.of(1),
+		parking_lanes: 0,
+		max_road_width: 6,
+		left_hand: false
+	}
+}
+
+fn new_traffic_rules() -> TrafficRules {
+	return TrafficRules {
+		enabled: false,
+		road_tiles: "",
+		road_network: false,
+		net: new_traffic_net_config(),
+		cars: [],
+		max_cars: 16,
+		car_owner: 0,
+		spawn_min: num.of(14),
+		spawn_max: num.of(26),
+		despawn: num.of(34),
+		speed_min: num.of(8),
+		speed_max: num.of(12),
+		turn_speed: num.of(5),
+		decel: num.of(5),
+		gap: num.ratio(1, 2),
+		straight: 3,
+		turn: 2,
+		driver: new_traffic_driver_params(),
+		buses: [],
+		max_buses: 0,
+		stop_types: [],
+		auto_stops: 0,
+		bus_min: num.of(6),
+		bus_max: num.of(8),
+		dwell_min: num.of(3),
+		dwell_max: num.of(6),
+		passengers: 2,
+		line_defs: [],
+		auto_lines: 4,
+		bus_depot: false,
+		bus_depots: [],
+		bus_crew: "",
+		emergency: [],
+		wide_road_types: [],
+		max_emergency: 0,
+		em_min: num.of(13),
+		em_max: num.of(16),
+		em_interval_min: num.of(20),
+		em_interval_max: num.of(60),
+		yield_radius: num.of(7),
+		signals: true,
+		timing: new_traffic_signal_timing(),
+		green_s: num.of(9),
+		yellow_s: num.of(3),
+		all_red_s: num.of(1),
+		walk_s: num.of(6),
+		offset_mode: 0,
+		light: [65535, 65535, 65535],
+		place_lights: true,
+		light_radius: num.zero(),
+		walk_tiles: "",
+		people: [],
+		max_people: 24,
+		people_owner: 0,
+		people_min: num.of(12),
+		people_max: num.of(22),
+		people_despawn: num.of(30),
+		people_grace: 0,
+		route_min: 6,
+		route_max: 30,
+		pause_min: num.of(1),
+		pause_max: num.of(6),
+		side: num.ratio(3, 10),
+		panic_radius: num.of(6),
+		panic_seconds: num.of(8),
+		panic_speed: num.ratio(9, 5),
+		population: new_traffic_population_rules(),
+		gangs: new_traffic_gang_rules(),
+		services: [],
+		incidents: new_traffic_incident_rules(),
+		driver_person: 65535
+	}
+}
+
+fn clone_traffic_waypoint(x: TrafficWaypoint) -> TrafficWaypoint = TrafficWaypoint { p: x.p, junction: x.junction, axis: x.axis, turn: x.turn }
+
+fn become_traffic_waypoint(x, from: TrafficWaypoint) {
+	x.p = from.p
+	x.junction = from.junction
+	x.axis = from.axis
+	x.turn = from.turn
+}
+
+fn new_traffic_driver_params() -> TrafficDriverParams {
+	return TrafficDriverParams {
+		steer_gain: num.of(5),
+		throttle_gain: num.ratio(1, 2),
+		brake_gain: num.ratio(1, 3),
+		deadband: num.ratio(3, 10)
+	}
+}
+
+fn new_traffic_signal_timing() -> TrafficSignalTiming {
+	return TrafficSignalTiming {
+		green: 200,
+		yellow: 60,
+		all_red: 20,
+		walk: 140
+	}
+}
+
+fn new_traffic_population_rules() -> TrafficPopulationRules {
+	return TrafficPopulationRules {
+		count_: 0,
+		day_ticks: 24000,
+		start_minute: 8*60,
+		kinds: [],
+		objects: [],
+		types: [],
+		walk: num.ratio(2, 5),
+		update_period_ticks: 0,
+		max_updates_per_tick: 0,
+		live: 60,
+		car_share: 0,
+		bus_share: 0,
+		parents: 0,
+		car_types: [],
+		drive: num.ratio(5, 2),
+		ride: num.ratio(3, 2),
+		parked: 16,
+		stop_range: num.of(30)
+	}
+}
+
+fn new_traffic_incident_rules() -> TrafficIncidentRules {
+	return TrafficIncidentRules {
+		body: 65535,
+		wreck: 65535,
+		fire: 65535,
+		body_ticks: 1800,
+		wreck_ticks: 6000,
+		burn_ticks: 900,
+		crime_ticks: 1200,
+		timeout_ticks: 3000,
+		fire_damage: num.of(6),
+		fire_radius: num.ratio(6, 5),
+		lethal: num.of(2),
+		treat_ticks: 1200,
+		abandon_ticks: 0,
+		witness: num.of(7),
+		bodies: [],
+		patient: 65535,
+		unarmed: [],
+		lots: []
+	}
+}
+
+fn new_traffic_gang_rules() -> TrafficGangRules {
+	return TrafficGangRules {
+		on: false,
+		every_min: 0,
+		every_max: 0,
+		size_min: 2,
+		size_max: 4,
+		targets: [],
+		rob_ticks: 0,
+		jail_ticks: 0,
+		catch_chance: 40,
+		crew: 65535,
+		owner: 0
+	}
+}
+
+struct TrafficConfig {
+	data: TrafficData?
+	scratch: TrafficScratch?
+}
+
+fn new_traffic_used_car() -> TrafficUsedCar {
+	return TrafficUsedCar {
+		since: 0
+	}
+}
+
+fn nearest_sq(foci: [vec.V2], p: vec.V2) -> num.Num {
+	var best = num.of(1<<20)
+	for f in foci {
+		best = num.least(best, vec.square2(f-p))
+	}
+	return best
+}
+
+fn silent_remove(g: game.Game, e: pools.Entity) {
+	if !pools.alive(g.living, e) {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	g.unit.data[u].hp = num.zero()
+}
+
+fn person_pinned(g: game.Game, store: TrafficStore, person: TrafficPerson) -> bool {
+	let service = pools.row(g.service_passenger, person.e)
+	return service>=0&&g.service_passenger.data[service].claim!=0||citizen_holds_body(store, person.citizen, person.e)
+}
+
+fn citizen_holds_body(store: TrafficStore, id: int, entity: pools.Entity) -> bool {
+	if id<0||id>=len(store.citizens) {
+		return false
+	}
+	let citizen = store.citizens[id]
+	return citizen.held&&citizen.e==entity
+}
+
+// traffic records are components on their own entity (ECS-only E2.5)
+// A type change for light props: no kEvUpgraded (the view swaps the look; nothing was upgraded)
+fn show_type(g: game.Game, e: pools.Entity, type_: int) {
+	let u = pools.row(g.unit, e)
+	if g.unit.data[u].type_==type_ {
+		return
+	}
+	let owner = g.owner.data[pools.row(g.owner, e)].player
+	if owner<sides.slots(g)&&len(sides.of(g, g.player_economy, owner).type_count_all)>0 {
+		if sides.of(g, g.player_economy, owner).type_count_all[g.unit.data[u].type_]>0 {
+			sides.of(g, g.player_economy, owner).type_count_all[g.unit.data[u].type_] -= 1
+		}
+		sides.of(g, g.player_economy, owner).type_count_all[type_] += 1
+	}
+	g.unit.data[u].type_ = type_
+}
+
+// The axles of a car on wheels: traffic steers by the rear one, the way a long vehicle follows a line, and plans its turns no tighter than
+// the car can drive them, so long vehicles do not swing out of their lane after a corner.
+fn axles_of(vt: vehicles.VehicleType?, mpc: num.Num) -> traffic_ways.CarAxles {
+	if vt==none||pairs.the(vt).def.kind!=vehicle_controllers.VehicleKind.Wheeled {
+		return traffic_ways.new_car_axles()
+	}
+	let wc = pairs.the(vt).def.wheeled
+	let along: [num.Num] = []
+	for w in wc.wheels {
+		push(along, w.offset.z)
+	}
+	return outside.traffic_ways_car_axles(along, mpc, wc.max_steer, wc.steer_falloff_speed)
+}
+
+fn seg_dist_sq(p: vec.V2, a: vec.V2, b: vec.V2) -> num.Num {
+	let ab = b-a
+	let l2 = vec.square2(ab)
+	var t = l2>num.zero() ? vec.dot2(p-a, ab)/l2 : num.zero()
+	t = num.within(t, num.zero(), unit__traffic())
+	return vec.square2(p-(a+ab*t))
+}
+
+fn right_on_screen(d: vec.V2) -> vec.V2 {
+	return vec.V2 { x: -d.y, y: d.x }
+}
+
+fn v2(p: vec.V3) -> vec.V2 {
+	return vec.V2 { x: p.x, y: p.z }
+}
+
+fn ticks_of__traffic(seconds: num.Num, rate: long) -> long {
+	return max(num.cut(num.times(seconds, rate)), 0)
+}
+
+fn traffic_walk_route(w: int, h: int, walk: [u8], start: int, goal: int, s: TrafficWalkSearch, out: [int], max_nodes: int) -> bool {
+	pairs.clear(out)
+	if w<=0||h<=0||long(w)*h!=len(walk) { return false }
+	let n = len(walk)
+	if start<0||goal<0||start>=n||goal>=n||walk[start]==0||walk[goal]==0 {
+		return false
+	}
+	if start==goal {
+		return true
+	}
+	if len(s.seen)!=n||s.stamp==2147483647 {
+		pairs.assign(s.seen, n, 0)
+		pairs.assign(s.g_, n, 0)
+		pairs.assign(s.parent, n, -1)
+		s.stamp = 0
+	}
+	s.stamp += 1
+	pairs.become(out, outside.traffic_walk_way(w, h, walk, start, goal, s.seen, s.stamp, s.g_, s.parent, max_nodes))
+	return len(out)>0
+}
+
+fn tr_update_lights(g: game.Game, st: TrafficStore) {
+	let t = traffic_data_of(g)
+	for l in st.lights {
+		if !pools.alive(g.living, l.e)||g.unit.data[pools.row(g.unit, l.e)].hp<=num.zero() {
+			continue
+		}
+		let s = ordinal_traffic_light(traffic_light(g, l.junction, traffic_axis_of(l.axis)))
+		if s==l.shown {
+			continue
+		}
+		l.shown = s
+		if t.rules.light[s]!=65535 {
+			show_type(g, l.e, t.rules.light[s])
+		}
+	}
+}
+
+fn at(p: TrafficPiece, along: num.Num, across: num.Num) -> vec.V2 {
+	if curved(p) {
+		return outside.traffic_road_place(line(p), along, across)
+	}
+	return p.axis==TrafficAxis.X ? vec.V2 { x: along, y: across } : vec.V2 { x: across, y: along }
+}
+
+// curved pieces: point and unit tangent at an along value
+fn line(p: TrafficPiece) -> RoadLine {
+	return RoadLine { line: p.line, at: p.at, size: p.len_ }
+}
+
+fn curved(me: TrafficPiece) -> bool {
+	return len(me.line)>0
+}
+
+fn traffic_across_of(p: TrafficPiece, q: vec.V2) -> num.Num {
+	if curved(p) {
+		return outside.traffic_nearest_on_road(line(p), q).y
+	}
+	return p.axis==TrafficAxis.X ? q.y : q.x
+}
+
+fn centre(me: TrafficPiece) -> num.Num {
+	return curved(me) ? num.zero() : num.ratio(me.across0+me.across1+1, 2)
+}
+
+// Across coordinate of lane k (0 = next to the centre line) for traffic moving `dir` (+1 / -1) along the piece.
+fn traffic_lane_across(n: TrafficNet, p: TrafficPiece, dir: int, k: int) -> num.Num {
+	if curved(p) {
+		let lw = p.lane_w>num.zero() ? p.lane_w : n.cfg.lane_width
+		let off = num.part(p.median, 2)+num.times(lw, k)+num.part(lw, 2)
+		return n.cfg.left_hand ? num.times(-off, dir) : num.times(off, dir)
+	}
+	let off = num.times(n.cfg.lane_width, k)+num.part(n.cfg.lane_width, 2)
+	var s = p.axis==TrafficAxis.X ? dir : -dir
+	// right of +x is +z, right of +z is -x (z grows down the screen)
+	if n.cfg.left_hand {
+		s = -s
+	}
+	return centre(p)+num.times(off, s)
+}
+
+// Driving lanes going `dir` (+1 / -1 along).
+fn traffic_lanes(p: TrafficPiece, dir: int) -> int {
+	let v = p.dir_lanes[dir>0 ? 1 : 0]
+	return v>=0 ? v : p.lanes
+}
+
+// Direction of travel `dir` (+1 / -1 along) on the piece at `along` (grid pieces: the axis).
+fn traffic_dir(p: TrafficPiece, along: num.Num, dir: int) -> vec.V2 {
+	if !curved(p) {
+		return axis_dir(p.axis, dir)
+	}
+	let t = curve_tangent(p, along)
+	return dir>0 ? t : vec.V2 { x: -t.x, y: -t.y }
+}
+
+fn curve_tangent(p: TrafficPiece, along: num.Num) -> vec.V2 {
+	return outside.traffic_road_heading(line(p), along)
+}
+
+fn axis_dir(a: TrafficAxis, dir: int) -> vec.V2 {
+	let s = num.of(dir)
+	return a==TrafficAxis.X ? vec.V2 { x: s, y: num.zero() } : vec.V2 { x: num.zero(), y: s }
+}
+
+fn traffic_along_of(p: TrafficPiece, q: vec.V2) -> num.Num {
+	if curved(p) {
+		return outside.traffic_nearest_on_road(line(p), q).x
+	}
+	return p.axis==TrafficAxis.X ? q.x : q.y
+}
+
+// Light props exist only at the junctions within signals.radius of a hero (the signal phases themselves are a pure
+// function of the tick, so nothing is lost while a junction has no props): a city of any size costs the same.
+fn tr_sync_lights(g: game.Game, st: TrafficStore, foci: [vec.V2]) {
+	let t = traffic_data_of(g)
+	if !t.rules.place_lights||t.rules.light[0]==65535||len(foci)==0 {
+		return
+	}
+	let r = t.rules.light_radius
+	let out = r+num.of(4)
+	// too far from every hero: remove (with some slack, so a hero pacing at the edge does not churn them)
+	var i = 0
+	while i<len(st.lit) {
+		if nearest_sq(foci, traffic_junction_centre(t.net.junctions[st.lit[i]]))<=out*out {
+			i += 1
+			continue
+		}
+		let j = st.lit[i]
+		var k = 0
+		while k<len(st.lights) {
+			if st.lights[k].junction!=j {
+				k += 1
+				continue
+			}
+			silent_remove(g, st.lights[k].e)
+			remove(st.lights, k)
+		}
+		remove(st.lit, i)
+	}
+	for f in foci {
+		let bx0 = max(int(num.floored(f.x-r))/16, 0)
+		let bx1 = min(t.bw-1, int(num.floored(f.x+r))/16)
+		let bz0 = max(int(num.floored(f.y-r))/16, 0)
+		let bz1 = min(t.bh-1, int(num.floored(f.y+r))/16)
+		for bz in bz0..bz1+1 {
+			for bx in bx0..bx1+1 {
+				for j in t.jbucket[bz*t.bw+bx] {
+					if vec.square2(traffic_junction_centre(t.net.junctions[j])-f)>r*r {
+						continue
+					}
+					let it = pairs.first_not_below(st.lit, j)
+					if !(it==len(st.lit))&&st.lit[it]==j {
+						continue
+					}
+					insert(st.lit, it, j)
+					tr_place_lights_at(g, st, j)
+				}
+			}
+		}
+	}
+}
+
+fn traffic_arms(j: TrafficJunction) -> int {
+	var count_ = 0
+	for id in j.piece { if id>=0 { count_++ } }
+	return count_
+}
+
+fn traffic_side_of(p: TrafficPiece, end: int) -> int {
+	if curved(p) { return p.side[end] }
+	if p.axis==TrafficAxis.X { return end==0 ? TRAFFIC_EAST : TRAFFIC_WEST }
+	return end==0 ? TRAFFIC_SOUTH : TRAFFIC_NORTH
+}
+
+fn traffic_junction_centre(me: TrafficJunction) -> vec.V2 {
+	return vec.V2 { x: num.ratio(me.x0+me.x1+1, 2), y: num.ratio(me.z0+me.z1+1, 2) }
+}
+
+fn tr_strip_at_end(t: TrafficData, p: TrafficPiece, end: int) -> bool {
+	if curved(p) {
+		// spline roads: a strip of this piece next to that junction
+		let j = p.junction[end]
+		for st in t.strips {
+			if st.junction==j&&st.piece<len(t.net.pieces)&&clones.one_traffic_piece(t.net.pieces[st.piece], p) {
+				return true
+			}
+		}
+		return false
+	}
+	let a = end==0 ? p.along0 : p.along1
+	let cell = p.axis==TrafficAxis.X ? p.across0*t.net.w+a : a*t.net.w+p.across0
+	return traffic_strip_at(t, cell)>=0
+}
+
+fn _centre(g: game.Game, w: int, cell: int) -> vec.V3 {
+	return vec.V3 { x: num.of(cell%w)+helpers.half(), y: num.zero(), z: num.of(cell/w)+helpers.half() }
+}
+
+// Hands the next leg of the walk to the movement system: sidewalk cells up to the next crossing, or the crossing and
+// the first sidewalk cell beyond it.
+fn tr_start_leg(g: game.Game, p: TrafficPerson) {
+	let t = traffic_data_of(g)
+	let w = t.net.w
+	var end = p.idx
+	let crossing = traffic_strip_at(t, p.path[p.idx])>=0
+	while end<len(p.path)&&(traffic_strip_at(t, p.path[end])>=0 ? 1 : 0)==(crossing ? 1 : 0) {
+		end += 1
+	}
+	if crossing&&end<len(p.path) {
+		end += 1
+	}
+	let pts: [vec.V3] = []
+	var prev = g.transform.data[pools.row(g.transform, p.e)].pos
+	for i in p.idx..end {
+		let c = _centre(g, w, p.path[i])
+		let nxt = i+1<len(p.path) ? _centre(g, w, p.path[i+1]) : c
+		var d = normalised(v2(nxt-c))
+		let din = normalised(v2(c-prev))
+		if vec.square2(d)==num.zero() {
+			d = din
+		}
+		// straight on: skip the cell (one waypoint per run)
+		if i+1<end&&i>p.idx&&d==din {
+			prev = c
+			continue
+		}
+		let r = right_on_screen(normalised(d+din))*(t.rules.net.left_hand ? -p.side : p.side)
+		push(pts, c+v3(r))
+		prev = c
+	}
+	p.leg_end = end
+	p.leg = pts
+	p.leg_pt = 0
+	if len(p.leg)==0 {
+		return
+	}
+	let o = pools.find(g.orders, p.e)
+	if o!=none {
+		pairs.clear(pairs.the(o).queue)
+	}
+	p.state = PedState.Walk
+	p.moved = g.tick
+	tr_next_point(g, p)
+}
+
+fn normalised(v: vec.V2) -> vec.V2 {
+	let l = vec.length2(v)
+	return l>num.zero() ? v/l : vec.V2 { x: num.zero(), y: num.zero() }
+}
+
+// Signal axis of traffic arriving at junction end `end` of the piece (grid: the piece axis; curved: the arm's side).
+fn traffic_approach_axis(p: TrafficPiece, end: int) -> TrafficAxis {
+	if !curved(p) {
+		return p.axis
+	}
+	return p.side[end]>=0&&p.side[end]<2 ? TrafficAxis.X : TrafficAxis.Z
+}
+
+fn traffic_piece_start(p: TrafficPiece, dir: int) -> num.Num = traffic_piece_end(p, dir>0 ? -1 : 1)
+fn traffic_piece_length(p: TrafficPiece) -> num.Num = curved(p) ? p.len_ : num.of(length(p))
+
+fn traffic_kerb_across(n: TrafficNet, p: TrafficPiece, side: int) -> num.Num {
+	let half = num.ratio(1,2)
+	if !curved(p) { return side>0 ? num.of(p.across1+1)+half : num.of(p.across0)-half }
+	let lane = p.lane_w>num.zero() ? p.lane_w : n.cfg.lane_width
+	let dir = (side>0)!=n.cfg.left_hand ? 1 : -1
+	let edge = num.part(p.median,2)+num.times(lane,traffic_lanes(p,dir))+half
+	return side>0 ? edge : -edge
+}
+
+fn traffic_kerb_point(n: TrafficNet, p: TrafficPiece, along: num.Num, side: int) -> vec.V2 =
+	at(p,along,traffic_kerb_across(n,p,side))
+
+fn traffic_piece_end(p: TrafficPiece, dir: int) -> num.Num {
+	if curved(p) {
+		return dir>0 ? p.len_ : num.zero()
+	}
+	return num.of(dir>0 ? p.along1+1 : p.along0)
+}
+
+// The same from `from` to the end of the piece, for a route to follow the curve (the lanes of grid pieces are straight).
+fn traffic_lane_curve(n: TrafficNet, p: TrafficPiece, dir: int, k: int, from: num.Num) -> [vec.V2] {
+	return traffic_lane_between(n, p, dir, k, from, dir>0 ? p.len_ : num.zero())
+}
+
+// Points of lane (dir, k) strictly between along `from` and `to` (travelling dir), about one cell apart and at least
+// half a cell from both ends; empty for grid pieces. For a route that stops part way along a curved piece.
+fn traffic_lane_between(n: TrafficNet, p: TrafficPiece, dir: int, k: int, from: num.Num, to: num.Num) -> [vec.V2] {
+	if !curved(p) {
+		return []
+	}
+	return outside.traffic_lane_line(line(p), traffic_lane_across(n, p, dir, k), from, to, dir)
+}
+
+fn cross(a: vec.V2, b: vec.V2) -> num.Num {
+	return a.x*b.y-a.y*b.x
+}
+
+// Point of lane (dir, k) at `along`.
+fn traffic_lane_point(n: TrafficNet, p: TrafficPiece, dir: int, k: int, along: num.Num) -> vec.V2 {
+	return at(p, along, traffic_lane_across(n, p, dir, k))
+}
+
+fn _step(g: game.Game, pos: vec.V2, clear: [bool], o: pools.Entity) {
+	let ou = pools.row(g.unit, o)
+	if ou>=0&&g.unit.data[ou].hp>num.zero()&&(g.unit.data[ou].flags&components.UNIT_OFF_MAP)==0&&vec.length(helpers.flat(g.transform.data[pools.row(g.transform, o)].pos)-v3(pos))<num.ratio(1, 2) {
+		clear[0] = false
+	}
+}
+
+fn tr_spawn_person(g: game.Game, unused: TrafficStore, foci: [vec.V2], min_dist: num.Num) -> bool {
+	let t = traffic_data_of(g)
+	let gs = game_core.state(g)
+	let w = t.net.w
+	let r = int(num.cut(t.rules.people_max))+1
+	for attempt in 0..12 {
+		var cx = 0
+		var cz = 0
+		// a random sidewalk cell of the square around a hero
+		if len(foci)>0 {
+			let f = foci[chance.below(g.chance, len(foci))]
+			let fx = int(num.floored(f.x))
+			let fz = int(num.floored(f.y))
+			// the square around the hero, cut to the map
+			cx = chance.between(g.chance, max(fx-r, 0), max(min(t.net.w-1, fx+r), 0))
+			cz = chance.between(g.chance, max(fz-r, 0), max(min(t.net.h-1, fz+r), 0))
+		} else {
+			cx = int(chance.below(g.chance, w))
+			cz = int(chance.below(g.chance, t.net.h))
+		}
+		if cx<0||cz<0||cx>=w||cz>=t.net.h||t.side[cz*w+cx]==0 {
+			continue
+		}
+		let cell = cz*w+cx
+		let pos = vec.V2 { x: num.of(cell%w)+num.ratio(int(chance.below(g.chance, 9))+1, 10), y: num.of(cell/w)+num.ratio(int(chance.below(g.chance, 9))+1, 10) }
+		if len(foci)>0 {
+			let d2 = nearest_sq(foci, pos)
+			if d2<min_dist*min_dist||d2>t.rules.people_max*t.rules.people_max {
+				continue
+			}
+		}
+		let clear: [bool] = [true]
+		map_grid.query(g, gs.hash_, v3(pos), num.ratio(1, 2), p1 => _step(g, pos, clear, p1))
+		if !clear[0] {
+			continue
+		}
+		let type_ = tr_pick(g, t.rules.people)
+		if type_==65535 {
+			return false
+		}
+		let e = game_core.spawn_(g, type_, t.rules.people_owner, v3(pos), false)
+		if !(e.index!=4294967295) {
+			return false
+		}
+		let p = new_traffic_person()
+		p.e = e
+		p.hp = g.unit.data[pools.row(g.unit, e)].hp
+		p.last_pos = v3(pos)
+		p.side = num.ratio(int(chance.below(g.chance, 21))-10, 10)*t.rules.side
+		p.until = g.tick
+		insert_sorted(g, clone_traffic_person(p))
+		return true
+	}
+	return false
+}
+
+// traffic records are components on their own entity (ECS-only E2.5)
+fn insert_sorted(g: game.Game, x: TrafficPerson) {
+	let e = x.e
+	pools.place(g.traffic_person, e, x)
+}
+
+// A random cell of the square around a hero that is a lane of a driven road, in the spawn ring: the cost does not
+// depend on the size of the city.
+fn tr_spawn_car(g: game.Game, unused: TrafficStore, foci: [vec.V2], min_dist: num.Num, kind: int, service: int, out: [pools.Entity]) -> bool {
+	let t = traffic_data_of(g)
+	let fleet = service>=0 ? t.rules.services[service].types : (kind==TRAFFIC_BUS ? t.rules.buses : (kind==TRAFFIC_EMERGENCY ? t.rules.emergency : t.rules.cars))
+	if len(fleet)==0 {
+		return false
+	}
+	let gs = game_core.state(g)
+	let r = int(num.cut(t.rules.spawn_max))+1
+	for attempt in 0..10 {
+		var cx = 0
+		var cz = 0
+		if len(foci)>0 {
+			let f = foci[chance.below(g.chance, len(foci))]
+			let fx = int(num.floored(f.x))
+			let fz = int(num.floored(f.y))
+			// the square around the hero, cut to the map
+			cx = chance.between(g.chance, max(fx-r, 0), max(min(t.net.w-1, fx+r), 0))
+			cz = chance.between(g.chance, max(fz-r, 0), max(min(t.net.h-1, fz+r), 0))
+		} else {
+			cx = int(chance.below(g.chance, t.net.w))
+			cz = int(chance.below(g.chance, t.net.h))
+		}
+		// a bus of a line: somewhere on the line that is shortest of buses (lines take turns to be tried first)
+		var on_line: Step? = none
+		var line2 = -1
+		if kind==TRAFFIC_BUS&&service<0&&len(t.lines)>0 {
+			var best_count = 0
+			let turn = int(g.tick/20)
+			for n in 0..len(t.lines) {
+				let li = (n+turn)%len(t.lines)
+				var count_ = 0
+				for at_o in pools.by_index(g.traffic_car) {
+					let o = pools.get(g.traffic_car, at_o)
+					count_ += o.kind==TRAFFIC_BUS&&o.line==li ? 1 : 0
+				}
+				if line2<0||count_<best_count {
+					line2 = li
+					best_count = count_
+				}
+			}
+			let path = t.lines[line2].path
+			on_line = t.rules.bus_depot ? tr_depot_step(t, line2) : path[chance.below(g.chance, len(path))]
+			if on_line==none {
+				on_line = path[chance.below(g.chance, len(path))]
+			}
+			let lp = t.net.pieces[pairs.the(on_line).piece]
+			if length(lp)<3 {
+				continue
+			}
+			let a = chance.between(g.chance, lp.along0+1, lp.along1-1)
+			if curved(lp) {
+				let q = curve_point(lp, num.of(a))
+				cx = int(num.floored(q.x))
+				cz = int(num.floored(q.y))
+			} else {
+				cx = lp.axis==TrafficAxis.X ? a : lp.across0
+				cz = lp.axis==TrafficAxis.X ? lp.across0 : a
+			}
+		}
+		if cx<0||cz<0||cx>=t.net.w||cz>=t.net.h {
+			continue
+		}
+		let pi = t.net.piece_at[cz*t.net.w+cx]
+		if pi<0 {
+			continue
+		}
+		let p = t.net.pieces[pi]
+		let cell_mid = vec.V2 { x: num.of(cx)+helpers.half(), y: num.of(cz)+helpers.half() }
+		// spline roads: the along of the cell on the centre line (whole cells, as the grid has them)
+		let ac = curved(p) ? int(num.floored(traffic_along_of(p, cell_mid))) : (p.axis==TrafficAxis.X ? cx : cz)
+		if p.lanes<=0||length(p)<3||ac<=p.along0||ac>=p.along1 {
+			continue
+		}
+		// keep away from the junctions
+		var s = chance.below(g.chance, 2)!=0 ? 1 : -1
+		if len(foci)>0 {
+			// heading toward the hero rather than out of the simulated area
+			var near = foci[0]
+			let here = vec.V2 { x: num.of(cx)+helpers.half(), y: num.of(cz)+helpers.half() }
+			for f in foci {
+				if vec.square2(f-here)<vec.square2(near-here) {
+					near = f
+				}
+			}
+			let toward = vec.dot2(traffic_dir(p, num.of(ac), 1), near-here)
+			if num.size(toward)>num.of(3) {
+				s = toward>num.zero() ? 1 : -1
+			}
+		}
+		if on_line!=none {
+			s = pairs.the(on_line).dir
+		}
+		if traffic_lanes(p, s)<=0 {
+			if on_line!=none {
+				continue
+			}
+			s = -s
+		}
+		// one-way roads
+		let line_leg = on_line!=none ? pairs.the(on_line).leg : 0
+		let nl = traffic_lanes(p, s)
+		let k = kind==TRAFFIC_BUS ? nl-1 : int(chance.below(g.chance, nl))
+		// buses keep to the kerb
+		let along = num.of(ac)+num.ratio(int(chance.below(g.chance, 8)), 8)
+		let pos = traffic_lane_point(t.net, p, s, k, along)
+		if len(foci)>0&&!(on_line!=none&&t.rules.bus_depot) {
+			// a depot's bus comes out at the depot, seen or not
+			let d2 = nearest_sq(foci, pos)
+			if d2<min_dist*min_dist||d2>t.rules.spawn_max*t.rules.spawn_max {
+				continue
+			}
+		}
+		if !map_grid.passable_at(gs.grid, v3(pos), game_data.LAYER_GROUND) {
+			continue
+		}
+		// the lane must be free a few cells around the spot (parked cars at the curb next to it are fine)
+		let dir = traffic_dir(p, along, s)
+		let clear: [bool] = [true]
+		let type_ = tr_pick(g, fleet)
+		if type_==65535 {
+			return false
+		}
+		let body = game_core.rules(g).types[type_].radius
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let o = g.unit.owner[i]
+			let c = pools.row_at(g.transform, o.index)
+			if c<0 { continue }
+			// current-tick occupancy
+			let ou = pools.row(g.unit, o)
+			if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0||game_core.rules(g).types[g.unit.data[ou].type_].structure {
+				continue
+			}
+			let rel = v2(g.transform.data[pools.row(g.transform, o)].pos)-pos
+			if num.size(cross(dir, rel))<num.ratio(7, 10)&&num.size(vec.dot2(rel, dir))<num.of(3)+body+game_core.rules(g).types[g.unit.data[ou].type_].radius {
+				clear[0] = false
+			}
+		}
+		if !clear[0] {
+			continue
+		}
+		let e = game_core.spawn_(g, type_, service>=0 ? t.rules.services[service].owner : t.rules.car_owner, v3(pos), false)
+		if !(e.index!=4294967295) {
+			return false
+		}
+		g.unit.data[pools.row(g.unit, e)].facing = v3(dir)
+		let c = new_traffic_car()
+		c.e = e
+		c.kind = kind
+		let lo = service>=0 ? t.rules.services[service].speed_min : (kind==TRAFFIC_BUS ? t.rules.bus_min : (kind==TRAFFIC_EMERGENCY ? t.rules.em_min : t.rules.speed_min))
+		let hi = service>=0 ? t.rules.services[service].speed_max : (kind==TRAFFIC_BUS ? t.rules.bus_max : (kind==TRAFFIC_EMERGENCY ? t.rules.em_max : t.rules.speed_max))
+		c.service = service
+		c.line = line2
+		c.line_leg = line_leg
+		if len(out)>0 {
+			out[0] = e
+		}
+		c.cruise = lo+(hi-lo)*chance.unit(g.chance)
+		c.tail_piece = pi
+		c.tail_dir = s
+		c.tail_lane = k
+		push(c.route, TrafficWaypoint { p: pos, junction: -1, axis: 0, turn: 0 })
+		for q in traffic_lane_curve(t.net, p, s, k, along) {
+			push(c.route, TrafficWaypoint { p: q, junction: -1, axis: 0, turn: 0 })
+		}
+		push(c.route, TrafficWaypoint { p: traffic_lane_point(t.net, p, s, k, traffic_piece_end(p, s)), junction: p.junction[s>0 ? 1 : 0], axis: ordinal_traffic_axis(traffic_approach_axis(p, s>0 ? 1 : 0)), turn: 0 })
+		c.wp = 1
+		driving.driving_adopt(g, e, c.cruise*num.ratio(3, 4))
+		insert_sorted2(g, c)
+		return true
+	}
+	return false
+}
+
+// traffic records are components on their own entity (ECS-only E2.5)
+fn insert_sorted2(g: game.Game, x: TrafficCar) {
+	let e = x.e
+	pools.place(g.traffic_car, e, x)
+}
+
+fn curve_point(p: TrafficPiece, along: num.Num) -> vec.V2 {
+	return outside.traffic_road_middle(line(p), along)
+}
+
+fn length(me: TrafficPiece) -> int {
+	return me.along1-me.along0+1
+}
+
+// New route from where the car is (pushed off its lane, just adopted): the lane of the piece under it that runs most
+// like its heading, or the arm of the junction it is in that it faces.
+fn tr_reroute(g: game.Game, c: TrafficCar, pos: vec.V2, fwd: vec.V2) -> bool {
+	let tail = traffic_ways.route_tail_with(c.tail_piece, c.tail_dir, c.tail_lane)
+	c.wp = 0
+	if !outside.traffic_ways_rejoin_route(traffic_data_of(g), c.route, tail, pos, fwd) {
+		return false
+	}
+	c.tail_piece = tail.road
+	c.tail_dir = tail.way
+	c.tail_lane = tail.lane
+	return true
+}
+
+fn _step_tr_plan(g: game.Game, drv: driving.DrivingData?, c: TrafficCar) -> vehicles.VehicleType? {
+	for t2 in pairs.the(drv).rules.vehicles {
+		if t2.type_==g.unit.data[pools.row(g.unit, c.e)].type_ {
+			return t2
+		}
+	}
+	return none
+}
+
+fn _step_tr_plan2(g: game.Game, c: TrafficCar, t: TrafficData, pos: vec.V2, dir_ref: vec.V2, range2: num.Num, drv: driving.DrivingData?, half_wid: num.Num, fwd: vec.V2, half_len: num.Num, v: num.Num, want: [num.Num], pts: [vec.V2], fire_response: bool, best_gap: [num.Num], blocker: [pools.Entity], o: pools.Entity) {
+	if o==c.e {
+		return
+	}
+	// Never disable physical obstacle awareness to break a deadlock.
+	let ou = pools.row(g.unit, o)
+	if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let ot = game_core.rules(g).types[g.unit.data[ou].type_]
+	if ot.structure||(ot.layer&game_data.LAYER_AIR)!=0 {
+		return
+	}
+	let op = v2(g.transform.data[pools.row(g.transform, o)].pos)
+	if !traffic_on_road(t, op) {
+		return
+	}
+	// lamp posts, light props, people on the sidewalk
+	let rel = op-pos
+	let ahead = vec.dot2(rel, dir_ref)
+	let lat = num.size(cross(dir_ref, rel))
+	if ahead<=num.zero()||ahead>range2+num.of(1) {
+		return
+	}
+	var orad = ot.radius
+	var olen = ot.radius
+	var ofwd = vec.V2 { x: num.zero(), y: num.zero() }
+	let oc = driving.driving_car(g, o)
+	if oc!=none {
+		for t2 in pairs.the(drv).rules.vehicles {
+			if t2.type_==g.unit.data[ou].type_ {
+				orad = num.part(t2.width, 2)
+				olen = num.part(t2.length, 2)
+			}
+		}
+		// Emergency vehicles also retain obstacle awareness.
+		ofwd = vec.V2 { x: num.sine(pairs.the(oc).controller.yaw), y: num.cosine(pairs.the(oc).controller.yaw) }
+		// oncoming cars in their own lane pass by
+		if vec.dot2(ofwd, dir_ref)<-helpers.half()&&lat>half_wid+orad {
+			return
+		}
+	}
+	// A tight rejoin may point across a car we are already moving away from.
+	// Let the chassis clear it at walking pace before turning; never disable
+	// front obstacles or pedestrians, and retain the physical collision sweep.
+	if vec.square2(ofwd)>num.zero()&&vec.dot2(rel, fwd)<num.part(-half_len, 2)&&vec.dot2(fwd, dir_ref)>num.zero()&&v>=num.zero() {
+		want[0] = num.least(want[0], num.ratio(3, 2))
+		return
+	}
+	// people get a wide berth: they step into the lane from the side (crossings, a turn across a crossing)
+	let walker = vec.square2(ofwd)==num.zero()&&ot.speed>num.zero()
+	let margin = walker ? num.ratio(3, 5) : num.ratio(15, 100)
+	let across = vec.square2(ofwd)>num.zero() ? num.size(vec.dot2(ofwd, dir_ref))*orad+num.size(cross(ofwd, dir_ref))*olen : orad
+	if lat>half_wid+across+margin {
+		return
+	}
+	// off the path the car follows (it drifted toward a parked car at the curb and is steering back): not ahead
+	var path_d2 = seg_dist_sq(op, pts[0], pts[1])
+	var i3 = 1
+	while i3+1<len(pts)&&i3<4 {
+		path_d2 = num.least(path_d2, seg_dist_sq(op, pts[i3], pts[i3+1]))
+		i3 += 1
+	}
+	let clearance = half_wid+across+(walker ? num.ratio(3, 5) : num.ratio(1, 10))
+	if (c.kind!=TRAFFIC_EMERGENCY||fire_response)&&ahead>half_len+olen+helpers.half()&&path_d2>clearance*clearance {
+		return
+	}
+	// the other body's extent along our direction
+	let along = vec.square2(ofwd)>num.zero() ? num.size(vec.dot2(ofwd, dir_ref))*olen+num.size(cross(ofwd, dir_ref))*orad : orad
+	let gap = ahead-half_len-along
+	if gap<best_gap[0]||gap==best_gap[0]&&(!(blocker[0].index!=4294967295)||o.index<blocker[0].index) {
+		best_gap[0] = gap
+		blocker[0] = o
+	}
+}
+
+fn _step_tr_plan3(g: game.Game, c: TrafficCar, drv: driving.DrivingData?, obstacles: [Obstacle], e: pools.Entity) {
+	if e==c.e {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	let tr = pools.row(g.transform, e)
+	if u<0||tr<0||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let car = driving.driving_car(g, e)
+	if car!=none {
+		for type_ in pairs.the(drv).rules.vehicles {
+			if type_.type_==g.unit.data[u].type_ {
+				push(obstacles, Obstacle { pos: v2(g.transform.data[tr].pos), axis: vec.V2 { x: num.sine(pairs.the(car).controller.yaw), y: num.cosine(pairs.the(car).controller.yaw) }, length: num.part(type_.length, 2), width: num.part(type_.width, 2) })
+				break
+			}
+		}
+	} else {
+		let type_ = game_core.rules(g).types[g.unit.data[u].type_]
+		if g.unit.data[u].hp>num.zero()&&(type_.layer&game_data.LAYER_AIR)==0 {
+			let r = type_.radius+(type_.speed>num.zero() ? num.ratio(3, 5) : num.zero())
+			push(obstacles, Obstacle { pos: v2(g.transform.data[tr].pos), axis: vec.V2 { x: unit__traffic(), y: num.zero() }, length: r, width: r })
+		}
+	}
+}
+
+fn _clear(g: game.Game, radius: num.Num, t: TrafficData, gs: game_state.GameState, obstacles: [Obstacle], q: vec.V2) -> bool {
+	for x in [-1, 1] {
+		for z in [-1, 1] {
+			let sample = q+vec.V2 { x: num.times(radius, x), y: num.times(radius, z) }
+			if !traffic_on_road(t, sample)||!map_grid.passable_at(gs.grid, v3(sample), game_data.LAYER_GROUND) {
+				return false
+			}
+		}
+	}
+	for o in obstacles {
+		let delta = q-o.pos
+		let along = num.most(num.size(vec.dot2(delta, o.axis))-o.length, num.zero())
+		let across = num.most(num.size(cross(delta, o.axis))-o.width, num.zero())
+		if along*along+across*across<radius*radius {
+			return false
+		}
+	}
+	return true
+}
+
+fn _step_tr_plan4(g: game.Game, c: TrafficCar, drv: driving.DrivingData?, fwd: vec.V2, pos: vec.V2, half_len: num.Num, half_wid: num.Num, clear: [bool], e: pools.Entity) {
+	if e==c.e {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	let tr = pools.row(g.transform, e)
+	if u<0||tr<0||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	var along = game_core.rules(g).types[g.unit.data[u].type_].radius
+	var across = along
+	let other = driving.driving_car(g, e)
+	if other!=none {
+		for type_ in pairs.the(drv).rules.vehicles {
+			if type_.type_==g.unit.data[u].type_ {
+				let axis = vec.V2 { x: num.sine(pairs.the(other).controller.yaw), y: num.cosine(pairs.the(other).controller.yaw) }
+				let dot = num.size(vec.dot2(axis, fwd))
+				let cross2 = num.size(cross(axis, fwd))
+				along = num.part(dot*type_.length, 2)+num.part(cross2*type_.width, 2)
+				across = num.part(dot*type_.width, 2)+num.part(cross2*type_.length, 2)
+				// The other body's axes matter too: two diagonal boxes can have
+				// overlapping forward/side projections while remaining disjoint.
+				let sweep = num.ratio(35, 100)
+				let margin = num.ratio(1, 20)
+				let separation = v2(g.transform.data[tr].pos)-(pos-fwd*num.part(sweep, 2))
+				if num.size(vec.dot2(separation, axis))>(half_len+num.part(sweep, 2))*dot+(half_wid+margin)*cross2+num.part(type_.length, 2)||num.size(cross(separation, axis))>(half_len+num.part(sweep, 2))*cross2+(half_wid+margin)*dot+num.part(type_.width, 2) {
+					return
+				}
+			}
+		}
+	}
+	let rel = v2(g.transform.data[tr].pos)-pos
+	if vec.dot2(rel, fwd)<num.zero()&&vec.dot2(rel, fwd)>-half_len-along-num.ratio(35, 100)&&num.size(cross(fwd, rel))<half_wid+across+num.ratio(1, 20) {
+		clear[0] = false
+	}
+}
+
+fn _step_tr_plan5(g: game.Game, c: TrafficCar, pos: vec.V2, fwd: vec.V2, half_len: num.Num, half_wid: num.Num, safe: [bool], e: pools.Entity) {
+	if e==c.e||driving.driving_car(g, e)!=none {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	let tr = pools.row(g.transform, e)
+	if u<0||tr<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let type_ = game_core.rules(g).types[g.unit.data[u].type_]
+	if type_.structure||(type_.layer&game_data.LAYER_AIR)!=0 {
+		return
+	}
+	let d = v2(g.transform.data[tr].pos)-pos
+	let along = vec.dot2(d, fwd)
+	let side = num.size(cross(d, fwd))
+	let dx = num.most(num.most(-half_len-along, along-half_len-num.ratio(1, 4)), num.zero())
+	let dy = num.most(side-half_wid, num.zero())
+	let margin = type_.radius+num.ratio(1, 5)
+	if dx*dx+dy*dy<margin*margin {
+		safe[0] = false
+	}
+}
+
+// The bot driver: route upkeep, the speed it may go (cruise, turns, stop lines, whatever is ahead) and the pedals.
+fn tr_plan(g: game.Game, st: TrafficStore, c: TrafficCar) {
+	let t = traffic_data_of(g)
+	let ts = traffic_scratch_of(g)
+	let response_priority = traffic_priority.beacon_enabled(g, c.e)
+	let fire_response = c.kind==TRAFFIC_EMERGENCY&&wide_roads(t.rules, g.unit.data[pools.row(g.unit, c.e)].type_)||response_priority&&c.ignore.index!=4294967295&&g.tick<c.ignore_until&&c.wp<len(c.route)&&c.route[c.wp].junction==-2
+	let drv = driving.driving_data(g)
+	let dc = driving.driving_car(g, c.e)
+	if dc==none {
+		c.input = vehicle_controllers.new_vehicle_input()
+		c.input.handbrake = true
+		return
+	}
+	if c.task==TASK_CREW_OUT||c.task==TASK_WORKING||c.task==TASK_CREW_BACK {
+		// at the scene
+		c.input = vehicle_controllers.new_vehicle_input()
+		c.input.handbrake = true
+		c.stopped = 0
+		c.blocker = pools.nobody()
+		return
+	}
+	let pos = v2(g.transform.data[pools.row(g.transform, c.e)].pos)
+	let yaw = pairs.the(dc).controller.yaw
+	let fwd = vec.V2 { x: num.sine(yaw), y: num.cosine(yaw) }
+	let v = vehicle_controllers.vehicle_forward_speed(pairs.the(dc).controller)
+	let vt = _step_tr_plan(g, drv, c)
+	let half_len = vt!=none ? num.part(pairs.the(vt).length, 2) : helpers.half()
+	let half_wid = vt!=none ? num.part(pairs.the(vt).width, 2) : num.ratio(1, 4)
+	// advance along the route
+	while c.wp<len(c.route) {
+		let q = c.route[c.wp].p
+		if vec.square2(q-pos)<(fire_response&&c.ignore.index!=4294967295&&g.tick<c.ignore_until ? num.ratio(1, 25) : num.ratio(9, 25)) {
+			c.wp += 1
+			continue
+		}
+		if c.wp>0&&vec.dot2(pos-q, q-c.route[c.wp-1].p)>num.zero() {
+			c.wp += 1
+			continue
+		}
+		// passed it
+		break
+	}
+	if c.wp>8 {
+		pairs.cut(c.route, 0, c.wp-1)
+		c.wp = 1
+	}
+	if fire_response&&c.ignore.index!=4294967295&&c.wp<len(c.route)&&c.route[c.wp].junction!=-2 {
+		c.ignore = pools.nobody()
+		c.ignore_until = 0
+	}
+	tr_extend_route(g, c)
+	// pushed off the route (hit by the hero, a crash): find the road again
+	let from = c.wp>0 ? c.route[c.wp-1].p : pos
+	let off = c.wp>=len(c.route)||seg_dist_sq(pos, from, c.route[c.wp].p)>num.ratio(9, 4)
+	if off {
+		if tr_reroute(g, c, pos, fwd) {
+			c.lost_since = 0
+			tr_extend_route(g, c)
+		} else if c.lost_since==0 {
+			c.lost_since = max(g.tick, 1)
+		}
+	}
+	if c.wp>=len(c.route) {
+		c.input = vehicle_controllers.new_vehicle_input()
+		c.input.handbrake = true
+		return
+	}
+	let pts: [vec.V2] = []
+	// the last point passed, then the ones ahead
+	push(pts, c.wp>0 ? c.route[c.wp-1].p : pos)
+	var i = c.wp
+	while i<len(c.route)&&len(pts)<9 {
+		push(pts, c.route[i].p)
+		i += 1
+	}
+	// a wide vehicle (a lorry, a bus) in a narrow lane of a spline road keeps to the right of it, wheels near the kerb,
+	// so two of them meeting pass each other instead of brushing mirrors over the centre line
+	if vt!=none&&!fire_response {
+		let hc = map_grid.cell_of(game_core.state(g).grid, v3(pos))
+		let pi = hc>=0&&hc<len(t.net.piece_at) ? t.net.piece_at[hc] : -1
+		if pi>=0&&curved(t.net.pieces[pi]) {
+			let lw = t.net.pieces[pi].lane_w
+			if lw>num.zero()&&num.times(pairs.the(vt).width, 4)>num.times(lw, 3) {
+				let bias = num.least(num.most(num.part(lw-pairs.the(vt).width, 2), num.zero())+num.ratio(1, 10), num.ratio(1, 5))
+				var i2 = 0
+				while i2+1<len(pts) {
+					let d = normalised(pts[i2+1]-pts[i2])
+					if num.steps(vec.square2(d))!=0 {
+						pts[i2] = pts[i2]+right_on_screen(d)*bias
+					}
+					i2 += 1
+				}
+				if len(pts)>=2 {
+					let d = normalised(pts[len(pts)-1]-pts[len(pts)-2])
+					if num.steps(vec.square2(d))!=0 {
+						pts[len(pts)-1] = pts[len(pts)-1]+right_on_screen(d)*bias
+					}
+				}
+			}
+		}
+	}
+	let vc = num.most(v, num.zero())/t.mpc
+	// cells/s
+	let look = fire_response&&c.ignore.index!=4294967295&&g.tick<c.ignore_until ? num.ratio(3, 5) : (fire_response ? num.most(num.ratio(6, 5), num.times(half_len, 3)) : num.ratio(6, 5))+vc*num.ratio(1, 5)
+	var target_ = traffic_pursuit(pos, pts, look)
+	let target0 = target_
+	// what follows may move it (sirens, the kerb, round a parked car)
+	var dir_ref = normalised(target_-pos)
+	if vec.square2(dir_ref)==num.zero() {
+		dir_ref = fwd
+	}
+	// sirens: an emergency vehicle rides the centre line. Whoever drives the same way ahead of it keeps going, close
+	// to the kerb and through red lights (a queue that stops would trap it); everybody else near it keeps to the
+	// kerb side of its lane and waits at the next junction instead of driving into it.
+	let priority_car = traffic_priority.beacon_enabled(g, c.e)
+	var yielding = false
+	var escort = false
+	var shift = num.zero()
+	if priority_car {
+		shift = -num.ratio(35, 100)
+	} else {
+		for sr in ts.sirens {
+			let rel = pos-sr.pos
+			if vec.square2(rel)>t.rules.yield_radius*t.rules.yield_radius||vec.dot2(rel, sr.fwd)<=-unit__traffic() {
+				continue
+			}
+			if vec.dot2(fwd, sr.fwd)>helpers.half()&&vec.dot2(rel, sr.fwd)>num.zero() {
+				escort = true
+				shift = num.ratio(3, 10)
+			} else {
+				yielding = true
+				shift = num.ratio(3, 10)
+			}
+			break
+		}
+	}
+	if shift==num.zero() {
+		shift = traffic_commute.tr_trip_shift(g, c, pos, fwd, target_)
+	}
+	// pulling in to the kerb at his address
+	if shift!=num.zero() {
+		let rv = right_on_screen(dir_ref)*(t.rules.net.left_hand ? -shift : shift)
+		target_ += rv
+		let d2 = normalised(target_-pos)
+		if vec.square2(d2)>num.zero() {
+			dir_ref = d2
+		}
+	}
+	let want: [num.Num] = [c.cruise]
+	let gs0 = game_core.state(g).grid
+	// long vehicles swing wide: they take bends at walking pace (slower than anything that would run a person over)
+	let turn_speed = half_len>num.ratio(4, 5) ? num.least(t.rules.turn_speed, num.ratio(5, 2)) : t.rules.turn_speed
+	// turns and signals ahead, by distance along the route
+	var held_by_signal = false
+	var dist = vec.length2(c.route[c.wp].p-pos)
+	var i2 = c.wp
+	while i2<len(c.route)&&dist<num.of(24) {
+		let q = c.route[i2]
+		if q.turn!=0 {
+			want[0] = num.least(want[0], traffic_stop_speed(num.most(dist-helpers.half(), num.zero())*t.mpc, t.rules.decel)+turn_speed)
+		}
+		var left_yield = false
+		if q.junction>=0&&!priority_car {
+			let junction = t.net.junctions[q.junction]
+			let centre2 = vec.V2 { x: num.ratio(junction.x0+junction.x1+1, 2), y: num.ratio(junction.z0+junction.z1+1, 2) }
+			var incoming = axis_dir(traffic_axis_of(q.axis), 1)
+			if vec.dot2(incoming, centre2-pos)<num.zero() {
+				incoming = incoming*num.of(-1)
+			}
+			let right = right_on_screen(incoming)
+			var outgoing = incoming
+			for n in i2+1..len(c.route) {
+				if c.route[n].turn==0 {
+					outgoing = normalised(c.route[n].p-centre2)
+					break
+				}
+			}
+			if vec.dot2(outgoing, right)<-helpers.half()&&vec.dot2(pos-centre2, incoming)<num.zero() {
+				if pairs.the(drv).rules.enabled {
+					for oe in vehicles.vehicle_entities(g) {
+						let other = pairs.the(vehicles.drive_of(g, oe))
+						if oe==c.e {
+							continue
+						}
+						let unit = pools.row(g.unit, oe)
+						if unit<0||g.unit.data[unit].hp<=num.zero()||(g.unit.data[unit].flags&components.UNIT_OFF_MAP)!=0 {
+							continue
+						}
+						let rel = v2(g.transform.data[pools.row(g.transform, oe)].pos)-centre2
+						let heading = vec.V2 { x: num.sine(other.controller.yaw), y: num.cosine(other.controller.yaw) }
+						let speed = vehicle_controllers.vehicle_forward_speed(other.controller)
+						// Only an approaching car on the right. Parked/departing cars
+						// and traffic held by its red signal cannot deadlock this turn.
+						if vec.dot2(rel, right)<=helpers.half()||vec.square2(rel)>num.of(64)||vec.dot2(heading, right)>-helpers.half()||speed<num.ratio(1, 5) {
+							continue
+						}
+						let axis = traffic_axis_of(q.axis==0 ? 1 : 0)
+						if junction.signal&&traffic_light(g, q.junction, axis)==TrafficLight.Red&&!traffic_priority.beacon_enabled(g, oe) {
+							continue
+						}
+						left_yield = true
+						break
+					}
+				}
+			}
+		}
+		if q.junction>=0&&(left_yield||yielding||t.net.junctions[q.junction].signal||t.ring[q.junction].on) {
+			let l = traffic_light(g, q.junction, traffic_axis_of(q.axis))
+			// green without a signal
+			// the nose stops at the line; the line is before the pedestrian crossing when there is one
+			let back = i2>0 ? normalised(c.route[i2-1].p-q.p)*helpers.half() : vec.V2 { x: num.zero(), y: num.zero() }
+			let line_cell = map_grid.cell_of(gs0, v3(q.p+back))
+			let strip = line_cell>=0&&traffic_strip_at(t, line_cell)>=0 ? unit__traffic() : num.zero()
+			let stop_at = dist-half_len-num.ratio(1, 5)-strip
+			var stop = l==TrafficLight.Red&&!escort||yielding||left_yield
+			// don't block the box: a car that has not reached the line waits there while the lane it leaves the
+			// junction by is held up just past it (a queue, a breakdown), so the cross traffic still gets through
+			if !stop&&!priority_car&&stop_at>-half_len&&tr_exit_blocked(g, c, i2, half_len) {
+				stop = true
+			}
+			if l==TrafficLight.Yellow {
+				// stop when it comfortably can, else go through
+				let need = v*v/num.times(t.rules.decel, 2)/t.mpc
+				stop = stop_at>need&&!escort||yielding||left_yield
+			}
+			// the lane round an island is tight: nobody joins a long vehicle on it, and a long vehicle waits for it to
+			// be empty (a bus and a car side by side in the bend wedge each other)
+			if t.ring[q.junction].on&&!priority_car {
+				let it = pairs.lower_by(ts.occupied, q.junction, (o, j) => o.junction<j)
+				if !(it==len(ts.occupied))&&ts.occupied[it].junction==q.junction&&(ts.occupied[it].long_one||half_len>unit__traffic()) {
+					stop = true
+				}
+			}
+			if stop&&priority_car {
+				// through the red light, carefully
+				want[0] = num.least(want[0], traffic_stop_speed(num.most(stop_at, num.zero())*t.mpc, t.rules.decel)+t.rules.turn_speed)
+			} else if stop&&stop_at>-half_len {
+				let vs = stop_at>num.zero() ? traffic_stop_speed(stop_at*t.mpc, t.rules.decel) : num.zero()
+				if vs<want[0] {
+					want[0] = vs
+					held_by_signal = true
+				}
+			}
+			break
+			// only the next signal matters
+		}
+		if i2+1<len(c.route) {
+			dist = dist+vec.length2(c.route[i2+1].p-q.p)
+		}
+		i2 += 1
+	}
+	// what is ahead: cars, people, the hero, parked cars; a corridor along the pursuit direction
+	let gs = game_core.state(g)
+	let here_cell = map_grid.cell_of(gs.grid, v3(pos))
+	let in_map = here_cell>=0&&here_cell<len(t.net.piece_at)
+	if (c.task==TASK_GOING||c.task==TASK_HOME||c.task==TASK_TRIP||c.task==250||c.task==TASK_GANG)&&in_map&&t.net.piece_at[here_cell]==c.dest_piece&&c.dest_piece>=0 {
+		let p = t.net.pieces[c.dest_piece]
+		// pull up at the address
+		let s = vec.dot2(traffic_dir(p, traffic_along_of(p, pos), 1), fwd)>=num.zero() ? 1 : -1
+		let d = num.times(c.dest_along-traffic_along_of(p, pos), s)
+		if d>-helpers.half() {
+			want[0] = num.least(want[0], traffic_stop_speed(num.most(d-num.ratio(1, 10), num.zero())*t.mpc, t.rules.decel))
+			if d<num.of(3) {
+				held_by_signal = true
+			}
+		}
+	}
+	if c.kind==TRAFFIC_BUS {
+		if g.tick<c.dwell_until {
+			want[0] = num.zero()
+			held_by_signal = true
+		} else {
+			let pi = in_map ? t.net.piece_at[here_cell] : -1
+			if pi>=0 {
+				let p = t.net.pieces[pi]
+				let a = traffic_along_of(p, pos)
+				let s = vec.dot2(traffic_dir(p, a, 1), fwd)>=num.zero() ? 1 : -1
+				var it = pairs.lower_by(t.stops, pi, (b, q) => b.piece<q)
+				while !(it==len(t.stops))&&t.stops[it].piece==pi {
+					let idx = it-0
+					let d = num.times(t.stops[it].along-a, s)
+					if t.stops[it].dir!=s||idx==c.last_stop||d<-helpers.half() {
+						it += 1
+						continue
+					}
+					if d<num.ratio(35, 100)&&v<num.ratio(3, 5) {
+						// at the stop: doors
+						c.last_stop = idx
+						c.dwell_until = g.tick+max(ticks_of__traffic(t.rules.dwell_min+(t.rules.dwell_max-t.rules.dwell_min)*chance.unit(g.chance), outside.simulation_tick_rate(g)), 1)
+						tr_passengers(g, st, t.stops[it], c)
+						want[0] = num.zero()
+					} else {
+						want[0] = num.least(want[0], traffic_stop_speed(num.most(d-num.ratio(15, 100), num.zero())*t.mpc, t.rules.decel))
+					}
+					// pulling in to the stop is no standstill; standing short of it (wedged against a parked car) is
+					if d<num.of(3)&&(v>num.ratio(1, 5)||d<num.ratio(35, 100)) {
+						held_by_signal = true
+					}
+					break
+					it += 1
+				}
+			}
+		}
+	}
+	let range2 = num.of(3)+vc*num.ratio(3, 2)
+	let blocker: [pools.Entity] = [pools.nobody()]
+	let best_gap: [num.Num] = [range2]
+	map_grid.query(g, gs.hash_, v3(pos), range2+num.of(1), p1 => _step_tr_plan2(g, c, t, pos, dir_ref, range2, drv, half_wid, fwd, half_len, v, want, pts, fire_response, best_gap, blocker, p1))
+	// Never disable physical obstacle awareness to break a deadlock.
+	// lamp posts, light props, people on the sidewalk
+	// Emergency vehicles also retain obstacle awareness.
+	// oncoming cars in their own lane pass by
+	// A tight rejoin may point across a car we are already moving away from.
+	// Let the chassis clear it at walking pace before turning; never disable
+	// front obstacles or pedestrians, and retain the physical collision sweep.
+	// people get a wide berth: they step into the lane from the side (crossings, a turn across a crossing)
+	// off the path the car follows (it drifted toward a parked car at the curb and is steering back): not ahead
+	// the other body's extent along our direction
+	if blocker[0].index!=4294967295 {
+		var lead = num.zero()
+		let oc = driving.driving_car(g, blocker[0])
+		if oc!=none {
+			lead = num.most(vec.dot2(vec.V2 { x: pairs.the(oc).controller.velocity.x, y: pairs.the(oc).controller.velocity.z }, dir_ref), num.zero())
+		}
+		let room = num.most(best_gap[0]-t.rules.gap, num.zero())
+		let vf = traffic_stop_speed(room*t.mpc, t.rules.decel)+num.part(lead, 2)
+		want[0] = num.least(want[0], room>num.zero() ? vf : num.zero())
+	}
+	// waiting: deadlock breaks and detours
+	let standing = v<num.ratio(1, 2)&&(!held_by_signal||(fire_response||response_priority)&&blocker[0].index!=4294967295)
+	c.stopped = standing ? c.stopped+1 : long(0)
+	if c.anchor_tick==0||vec.square2(pos-c.anchor)>num.ratio(9, 4)||g.tick<c.dwell_until {
+		c.anchor = pos
+		c.anchor_tick = g.tick
+	}
+	c.blocker = standing ? blocker[0] : pools.nobody()
+	if standing&&blocker[0].index!=4294967295&&c.stopped>(outside.simulation_tick_rate(g)*2&4294967295) {
+		let other = pools.find(g.traffic_car, blocker[0])
+		let person = tr_is_person_type(t, g.unit.data[pools.row(g.unit, blocker[0])].type_)||driving.driving_car(g, blocker[0])==none
+		if !(fire_response||response_priority)&&person&&other==none&&game_core.rules(g).types[g.unit.data[pools.row(g.unit, blocker[0])].type_].speed>num.zero() {
+			if c.kind!=TRAFFIC_EMERGENCY||(fire_response||response_priority) {
+				if c.stopped>(outside.simulation_tick_rate(g)*4&4294967295) {
+					c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+					c.stopped = 0
+				}
+			} else {
+				if c.stopped>(outside.simulation_tick_rate(g)*3&4294967295) {
+					c.ignore = blocker[0]
+					c.ignore_until = g.tick+(outside.simulation_tick_rate(g)*3&4294967295)/2
+				}
+			}
+			// creep on: people step aside
+		} else if !(fire_response||response_priority)&&c.kind==TRAFFIC_EMERGENCY&&(pools.has(g.carry_car, c.e)&&g.carry_car.data[pools.row(g.carry_car, c.e)].owned)&&c.stopped>(outside.simulation_tick_rate(g)*4&4294967295) {
+			c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+			c.stopped = 0
+		} else if c.kind==TRAFFIC_EMERGENCY&&!(fire_response||response_priority) {
+			c.ignore = c.e
+			c.ignore_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+		} else if !(fire_response||response_priority)&&other!=none&&pairs.the(other).blocker==c.e&&c.e.index<blocker[0].index {
+			// they wait for each other: the lower index goes
+			c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+			c.stopped = 0
+			// lower ID backs out, with rear clearance below
+		} else if (fire_response||response_priority||other==none||pairs.the(other).task==TASK_NONE&&pairs.the(other).cruise==num.zero())&&c.stopped>(outside.simulation_tick_rate(g)*4&4294967295) {
+			let oc = driving.driving_car(g, blocker[0])
+			let parked = oc!=none ? !(pairs.the(oc).driver.index!=4294967295) : game_core.rules(g).types[g.unit.data[pools.row(g.unit, blocker[0])].type_].speed==num.zero()
+			var straight = t.net.junction_at[map_grid.cell_of(gs.grid, v3(pos))]<0
+			var i3 = c.wp
+			while i3<len(c.route)&&i3<c.wp+2 {
+				straight = straight&&c.route[i3].turn==0
+				i3 += 1
+			}
+			// a wreck or a prop is gone round anywhere, a junction included (it will not move); a parked car only on a straight
+			let wreck = oc==none&&game_core.rules(g).types[g.unit.data[pools.row(g.unit, blocker[0])].type_].speed==num.zero()
+			if (parked||(fire_response||response_priority))&&(straight||wreck||(fire_response||response_priority)) {
+				// a parked car, a wreck, a prop in the lane: drive round it on the side of the centre line
+				let bp = v2(g.transform.data[pools.row(g.transform, blocker[0])].pos)
+				var left = right_on_screen(dir_ref)*-unit__traffic()
+				if t.rules.net.left_hand {
+					left = left*-unit__traffic()
+				}
+				let shift2 = t.rules.net.lane_width*num.ratio(11, 10)
+				if c.kind==TRAFFIC_EMERGENCY&&!(fire_response||response_priority) {
+					let a = pos+dir_ref*num.ratio(4, 5)+left*shift2
+					let b = bp+dir_ref*num.ratio(8, 5)+left*shift2
+					pairs.put_in(c.route, c.wp, [TrafficWaypoint { p: a, junction: -1, axis: 0, turn: 0 }, TrafficWaypoint { p: b, junction: -1, axis: 0, turn: 0 }])
+					c.ignore = blocker[0]
+					c.ignore_until = g.tick+(outside.simulation_tick_rate(g)*5&4294967295)
+					c.stopped = 0
+				} else {
+					if fire_response||response_priority {
+						let obstacles: [Obstacle] = []
+						map_grid.query(g, gs.hash_, v3(pos), num.of(10), p1 => _step_tr_plan3(g, c, drv, obstacles, p1))
+						var axis = fwd
+						let cell = map_grid.cell_of(gs.grid, v3(pos))
+						let piece = cell>=0 ? t.net.piece_at[cell] : -1
+						if piece>=0 {
+							let rp = t.net.pieces[piece]
+							let road_axis = traffic_dir(rp, traffic_along_of(rp, pos), 1)
+							axis = road_axis*(vec.dot2(road_axis, fwd)>=num.zero() ? unit__traffic() : -unit__traffic())
+						}
+						let radius = half_wid+num.ratio(1, 10)
+						let points = traffic_routes.traffic_local_detour(pos, bp+axis*num.of(3), p1 => _clear(g, radius, t, gs, obstacles, p1), traffic_routes.new_traffic_detour_config())
+						if len(points)>1 {
+							let active = c.ignore.index!=4294967295&&g.tick<c.ignore_until
+							let end = points[len(points)-1]
+							while c.wp<len(c.route)&&vec.dot2(c.route[c.wp].p-end, axis)<num.zero() {
+								c.wp += 1
+							}
+							let route: [TrafficWaypoint] = []
+							for p in points {
+								push(route, TrafficWaypoint { p: p, junction: -2, axis: 0, turn: 0 })
+							}
+							pairs.put_in(c.route, c.wp, route)
+							c.ignore = blocker[0]
+							c.ignore_until = g.tick+(outside.simulation_tick_rate(g)*60&4294967295)
+							if !active {
+								c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+							}
+						} else {
+							c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+						}
+						c.stopped = 0
+					} else {
+						var found = false
+						for side in [1, -1] {
+							let a = pos+dir_ref*num.ratio(4, 5)+left*num.times(shift2, side)
+							let b = bp+dir_ref*num.ratio(8, 5)+left*num.times(shift2, side)
+							var clear = true
+							for point in [a, b] {
+								for edge in [-1, 0, 1] {
+									let probe = point+left*num.times(half_wid+num.ratio(1, 10), edge)
+									if !traffic_on_road(t, probe)||!map_grid.passable_at(gs.grid, v3(probe), game_data.LAYER_GROUND) {
+										clear = false
+									}
+								}
+							}
+							if !clear {
+								continue
+							}
+							pairs.put_in(c.route, c.wp, [TrafficWaypoint { p: a, junction: -1, axis: 0, turn: 0 }, TrafficWaypoint { p: b, junction: -1, axis: 0, turn: 0 }])
+							found = true
+							break
+						}
+						if !found {
+							c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+						}
+						c.stopped = 0
+					}
+				}
+			} else if c.stopped>(outside.simulation_tick_rate(g)*8&4294967295) {
+				// no way round (a car shoved into a junction): nudge it aside
+				c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+				c.stopped = 0
+			}
+		}
+	}
+	// creeping past a person it stopped for: walking pace (never fast enough to run anybody over)
+	if c.ignore.index!=4294967295&&c.ignore!=c.e&&g.tick<c.ignore_until&&pools.alive(g.living, c.ignore)&&driving.driving_car(g, c.ignore)==none {
+		want[0] = num.least(want[0], num.of(2))
+	}
+	// wedged (full throttle, nothing ahead, not moving): back off a little and try again
+	if standing&&!(blocker[0].index!=4294967295)&&want[0]>num.of(1)&&c.stopped>(outside.simulation_tick_rate(g)*4&4294967295) {
+		tr_reroute(g, c, pos, fwd)
+		c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*3&4294967295)
+		c.stopped = 0
+	}
+	if g.tick<c.reverse_until {
+		let clear: [bool] = [true]
+		let rear = pos-fwd*(half_len+num.ratio(35, 100))
+		if !traffic_on_road(t, rear)||!map_grid.passable_at(gs.grid, v3(rear), game_data.LAYER_GROUND) {
+			clear[0] = false
+		}
+		map_grid.query(g, gs.hash_, v3(pos), half_len+num.of(3), p1 => _step_tr_plan4(g, c, drv, fwd, pos, half_len, half_wid, clear, p1))
+		// The other body's axes matter too: two diagonal boxes can have
+		// overlapping forward/side projections while remaining disjoint.
+		c.input = vehicle_controllers.new_vehicle_input()
+		if clear[0] {
+			c.input.steer = fire_response ? num.zero() : -traffic_driver_input(t.rules.driver, yaw, v, pos, target_, want[0]).steer
+			if v>-num.of(1) {
+				c.input.brake = num.ratio(3, 10)
+			}
+		} else {
+			c.input.handbrake = true
+			c.reverse_until = 0
+			if !fire_response {
+				tr_reroute(g, c, pos, fwd)
+			}
+		}
+		return
+	}
+	if vec.dot2(fwd, dir_ref)<-helpers.half()&&v<num.ratio(1, 2)&&want[0]>num.zero() {
+		tr_reroute(g, c, pos, fwd)
+		c.reverse_until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+		c.input = vehicle_controllers.new_vehicle_input()
+		c.input.handbrake = true
+		return
+	}
+	if vec.dot2(fwd, dir_ref)<-helpers.half() {
+		want[0] = num.zero()
+	}
+	// A checked detour can creep out of the broad pedestrian comfort zone.
+	// Keep a swept chassis margin against every nearby person before moving.
+	// Driving still performs its normal swept-body collision checks.
+	if fire_response&&c.ignore.index!=4294967295&&g.tick<c.ignore_until {
+		want[0] = num.least(want[0], num.ratio(5, 2))
+		if blocker[0].index!=4294967295 {
+			let safe: [bool] = [true]
+			map_grid.query(g, gs.hash_, v3(pos), half_len+num.of(2), p1 => _step_tr_plan5(g, c, pos, fwd, half_len, half_wid, safe, p1))
+			if safe[0] {
+				want[0] = num.most(want[0], num.ratio(1, 2))
+			}
+		}
+	}
+	c.input = traffic_driver_input(t.rules.driver, yaw, v, pos, target_, want[0])
+	// a wheeled car steers by its rear axle (pure pursuit): the point `ld` ahead of the rear axle on the route sets
+	// the curvature, the steering angle for it is atan(2 * wheelbase * sin(alpha) / ld). Pointing the middle of a
+	// long body at a point close ahead cuts corners and then overshoots out of the lane.
+	let ax = axles_of(vt, t.mpc)
+	// (only following its route at speed: pulling round a parked car, to the kerb or out of the way of a siren, at a
+	// crawl, it steers straight at its point as before)
+	if ax.base>num.zero()&&v>num.ratio(4, 5)&&target_==target0&&!(fire_response&&c.ignore.index!=4294967295&&g.tick<c.ignore_until) {
+		let rear_p = pos+fwd*ax.rear
+		let ld = num.most(look-ax.rear, ax.base*num.ratio(8, 5))
+		let tgt = traffic_pursuit(rear_p, pts, ld)
+		c.input.steer = outside.traffic_ways_steer_to(ax, yaw, v, tgt-rear_p, c.input.steer)
+	}
+}
+
+// Pedals and steering that bring the car (yaw in library turns, forward speed m/s, position in cells) toward the
+// pursuit point `target` at `targetSpeed` m/s. Below 0.5 m/s it never touches the brake pedal (the wheeled automatic
+// would select reverse): it holds the handbrake or pulls away.
+fn traffic_driver_input(prm: TrafficDriverParams, yaw: num.Num, speed: num.Num, pos: vec.V2, target_: vec.V2, target_speed: num.Num) -> vehicle_controllers.VehicleInput {
+	let does = new_driver_does()
+	let in_ = vehicle_controllers.new_vehicle_input()
+	in_.handbrake = outside.traffic_drive_to(does, DriverHow { steer: prm.steer_gain, throttle: prm.throttle_gain, brake: prm.brake_gain, dead: prm.deadband }, yaw, speed, pos, target_, target_speed)
+	in_.steer = does.steer
+	in_.throttle = does.throttle
+	in_.brake = does.brake
+	return in_
+}
+
+// Highest speed (m/s) from which the car still stops within `metres` at `decel` m/s^2.
+fn traffic_stop_speed(metres: num.Num, decel: num.Num) -> num.Num {
+	return metres<=num.zero() ? num.zero() : num.root(num.times(metres*decel, 2))
+}
+
+// Pure pursuit point: `pos` projected onto the polyline pts[0] -> pts[1] -> ... (pts[0] = the last point passed),
+// then `ahead` cells further along it (the last point if the polyline is shorter). A car beside its lane is pulled
+// back onto it within about `ahead` cells.
+fn traffic_pursuit(pos: vec.V2, pts: [vec.V2], ahead: num.Num) -> vec.V2 {
+	return outside.traffic_pursue(pos, pts, ahead)
+}
+
+// Append the bend without discarding the route already built by the caller.
+fn traffic_curve(a, b, c: vec.V2, steps: int, out: [vec.V2]) {
+	let xy = engine_traffic.bend(outside._flat(a),outside._flat(b),outside._flat(c),steps)
+	for i in 0..len(xy)/2 { push(out,vec.V2 { x: xy[2*i], y: xy[2*i+1] }) }
+}
+
+fn wide_roads(me: TrafficRules, type_: int) -> bool {
+	for t in me.wide_road_types {
+		if t==type_ {
+			return true
+		}
+	}
+	return false
+}
+
+fn tr_place_lights_at(g: game.Game, st: TrafficStore, junction: int) {
+	let t = traffic_data_of(g)
+	let ji = junction
+	if true {
+		let jn = t.net.junctions[ji]
+		for sd in 0..4 {
+			let pi = jn.piece[sd]
+			if pi<0||t.net.pieces[pi].lanes<=0 {
+				continue
+			}
+			let p = t.net.pieces[pi]
+			let out = traffic_exit_dir_at(t.net, ji, sd)
+			let in_ = -out
+			// traffic of this arm drives `in` into the box
+			if traffic_lanes(p, in_)<=0 {
+				continue
+			}
+			// a one-way arm leaving the box
+			let edge = traffic_piece_end(p, in_)
+			// stop line
+			// the curb on the right of the incoming traffic, just outside the band, a little before the stop line
+			let lane_outer = traffic_lane_across(t.net, p, in_, 0)-centre(p)
+			let sign = lane_outer>=num.zero() ? unit__traffic() : -unit__traffic()
+			let across = centre(p)+sign*(num.part(num.of(width(p)), 2)+num.ratio(3, 10))
+			let back = tr_strip_at_end(t, p, in_>0 ? 1 : 0) ? num.ratio(13, 10) : num.ratio(3, 10)
+			// before the crossing
+			let along = edge-num.of(in_)*back
+			let pos = at(p, along, across)
+			let e = game_core.spawn_(g, t.rules.light[0], 0, v3(pos), false)
+			if !(e.index!=4294967295) {
+				continue
+			}
+			let face = traffic_dir(p, along, out)
+			// looks at the incoming traffic
+			g.unit.data[pools.row(g.unit, e)].facing = v3(face)
+			push(st.lights, TrafficLightProp { e: e, junction: ji, axis: ordinal_traffic_axis(traffic_approach_axis(p, in_>0 ? 1 : 0)), shown: 255 })
+		}
+	}
+}
+
+fn width(me: TrafficPiece) -> int {
+	return me.across1-me.across0+1
+}
+
+// Direction leaving junction j through `side` along the piece attached there (+1 / -1 along it).
+fn traffic_exit_dir_at(n: TrafficNet, j: int, side: int) -> int {
+	let q = j>=0&&j<len(n.junctions) ? n.junctions[j].piece[side] : -1
+	if q<0||!curved(n.pieces[q]) {
+		return traffic_exit_dir(side)
+	}
+	let p = n.pieces[q]
+	return p.junction[0]==j&&p.side[0]==side ? 1 : -1
+}
+
+// Direction (+1 / -1 along the piece axis) of traffic leaving a junction through `side`.
+fn traffic_exit_dir(side: int) -> int {
+	return side==TRAFFIC_EAST||side==TRAFFIC_SOUTH ? 1 : -1
+}
+
+fn tr_pick(g: game.Game, list: [TrafficWeighted]) -> int {
+	var total = 0
+	for t in list {
+		total += t.weight
+	}
+	if total<=0 {
+		return 65535
+	}
+	var r = int(chance.below(g.chance, total))
+	for t in list {
+		if r<t.weight {
+			return t.type_
+		}
+		r -= t.weight
+	}
+	return list[len(list)-1].type_
+}
+
+fn _claimed(g: game.Game, e: pools.Entity) -> bool {
+	let sp = pools.row(g.service_passenger, e)
+	return sp>=0&&g.service_passenger.data[sp].claim!=0
+}
+
+fn tr_people(g: game.Game, st: TrafficStore, foci: [vec.V2]) {
+	let t = traffic_data_of(g)
+	if len(t.rules.people)==0&&len(st.citizens)==0 {
+		return
+	}
+	// People taken over by a service or a script (ServicePassenger, ServiceState.h) keep their citizen record and
+	// the standard sidewalk / signal walker, which answers their walk requests.
+	if g.tick>=st.next_adopt {
+		tr_adopt_people(g, st)
+		st.next_adopt = g.tick+outside.simulation_tick_rate(g)
+	}
+	for e in pools.by_index(g.traffic_person) {
+		if !(g.unit.data[pools.row(g.unit, e)].hp>num.zero()&&((g.unit.data[pools.row(g.unit, e)].flags&components.UNIT_OFF_MAP)==0||_claimed(g, e))) {
+			pools.drop(g.traffic_person, e)
+		}
+	}
+	for at_p in pools.by_index(g.traffic_person) {
+		let p = pools.get(g.traffic_person, at_p)
+		let sp = pools.row(g.service_passenger, p.e)
+		let held = sp>=0&&g.service_passenger.data[sp].claim!=0
+		let was_held = sp>=0&&g.service_passenger.data[sp].seen
+		let unit = pools.row(g.unit, p.e)
+		if held&&g.service_passenger.data[sp].aboard {
+			g.unit.data[unit].flags = g.unit.data[unit].flags|components.UNIT_IN_CARGO
+		} else if was_held||held {
+			g.unit.data[unit].flags = g.unit.data[unit].flags&~components.UNIT_IN_CARGO
+		}
+		if !held&&was_held {
+			let orders = pools.find(g.orders, p.e)
+			if orders!=none {
+				pairs.clear(pairs.the(orders).queue)
+			}
+			units.stop_moving(g, p.e)
+			pairs.clear(p.path)
+			pairs.clear(p.leg)
+			p.leg_pt = 0
+			p.leg_end = p.leg_pt
+			p.idx = p.leg_end
+			p.state = PedState.Pause
+			p.until = g.tick
+			p.panic = false
+			if p.citizen>=0&&p.citizen<len(st.citizens) {
+				let citizen = st.citizens[p.citizen]
+				citizen.leg = LEG_WALK
+				citizen.stop_b = -1
+				citizen.stop_a = citizen.stop_b
+				let dest = citizen.via!=0&&citizen.school>=0 ? citizen.school : (citizen.state==CITIZEN_TO_WORK ? citizen.work : citizen.home)
+				p.goal = dest>=0 ? t.places[dest].cell : -1
+			}
+		}
+		if sp>=0 {
+			g.service_passenger.data[sp].seen = held
+		}
+		if !held {
+			if sp>=0&&!was_held {
+				pools.drop(g.service_passenger, p.e)
+			}
+			continue
+		}
+		// released and reset: gone
+		let request = g.service_passenger.data[sp].walk_request
+		if request>0&&abs(g.service_passenger.data[sp].walk_result)!=request {
+			let orders = pools.find(g.orders, p.e)
+			if orders!=none {
+				pairs.clear(pairs.the(orders).queue)
+			}
+			units.stop_moving(g, p.e)
+			pairs.clear(p.path)
+			pairs.clear(p.leg)
+			p.leg_pt = 0
+			p.leg_end = p.leg_pt
+			p.idx = p.leg_end
+			p.state = PedState.Pause
+			p.panic = false
+			let goal = vec.V2 { x: g.service_passenger.data[sp].walk_x, y: g.service_passenger.data[sp].walk_z }
+			let cell = traffic_commute.tr_sidewalk_near(t, goal, 3, false)
+			var ok_ = traffic_commute.tr_walk_to(g, p, cell)
+			if !ok_&&cell>=0&&map_grid.cell_of(game_core.state(g).grid, g.transform.data[pools.row(g.transform, p.e)].pos)==cell {
+				ok_ = true
+			}
+			g.service_passenger.data[sp].walk_result = ok_ ? request : -request
+			g.service_passenger.data[sp].walk_done = 0
+			if ok_&&len(p.path)>0 {
+				if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
+					p.state = PedState.Wait
+				} else {
+					tr_start_leg(g, p)
+				}
+			}
+		}
+		if p.state==PedState.Pause&&p.idx>=len(p.path)&&g.service_passenger.data[sp].walk_result==request {
+			g.service_passenger.data[sp].walk_done = request
+		}
+	}
+	if len(foci)>0 {
+		for at_p in pools.by_index(g.traffic_person) {
+			let p = pools.get(g.traffic_person, at_p)
+			if !person_pinned(g, st, p)&&nearest_sq(foci, v2(g.transform.data[pools.row(g.transform, p.e)].pos))>t.rules.people_despawn*t.rules.people_despawn {
+				traffic_commute.tr_citizen_unseen(g, st, p, v2(g.transform.data[pools.row(g.transform, p.e)].pos))
+				// a citizen goes on unseen, from where he is
+				silent_remove(g, p.e)
+			}
+		}
+	}
+	for e in pools.by_index(g.traffic_person) {
+		if g.unit.data[pools.row(g.unit, e)].hp<=num.zero() {
+			pools.drop(g.traffic_person, e)
+		}
+	}
+	let min_dist = st.placed ? t.rules.people_min : num.of(3)
+	var budget = st.placed ? (t.base ? max((t.rules.max_people-len(g.traffic_person.owner))/10, 1) : 1) : t.rules.max_people*3
+	// the first tick fills the streets (a failed try is just a bad spot)
+	if !st.placed||g.tick%4==0 {
+		while true {
+			let was = budget
+			budget -= 1
+			let more = was>0&&len(g.traffic_person.owner)<t.rules.max_people
+			if !more { break }
+			tr_spawn_person(g, st, foci, min_dist)
+		}
+	}
+	// threats this tick: shots, hits, deaths; fast cars driven by heroes
+	let threats: [vec.V2] = []
+	for ev in st.happened {
+		push(threats, v2(ev.pos))
+	}
+	// fast: driven by a hero (people run from them); coming: anything that rolls (people in its way jump aside)
+	let fast: [Fast] = []
+	let coming: [Coming] = []
+	let drv = driving.driving_data(g)
+	if drv!=none&&pairs.the(drv).rules.enabled {
+		for ce in vehicles.vehicle_entities(g) {
+			let c = pairs.the(vehicles.drive_of(g, ce))
+			let cp = vec.V2 { x: c.controller.position.x/t.mpc, y: c.controller.position.z/t.mpc }
+			let cv = vec.V2 { x: c.controller.velocity.x/t.mpc, y: c.controller.velocity.z/t.mpc }
+			if c.driver.index!=4294967295&&num.size(vehicle_controllers.vehicle_forward_speed(c.controller))>num.of(6) {
+				push(fast, Fast { p: cp, v: cv })
+			}
+			let sp = vec.length2(cv)
+			if sp*t.mpc<num.of(3)||!pools.alive(g.living, ce) {
+				continue
+			}
+			var half = num.ratio(1, 4)
+			for t2 in pairs.the(drv).rules.vehicles {
+				if t2.type_==g.unit.data[pools.row(g.unit, ce)].type_ {
+					half = num.part(t2.width, 2)
+				}
+			}
+			push(coming, Coming { p: cp, dir: cv/sp, speed: sp, half: half })
+		}
+	}
+	let r2 = t.rules.panic_radius*t.rules.panic_radius
+	for at_p in pools.by_index(g.traffic_person) {
+		let p = pools.get(g.traffic_person, at_p)
+		let u = pools.row(g.unit, p.e)
+		let pos3 = g.transform.data[pools.row(g.transform, p.e)].pos
+		let pos = v2(pos3)
+		if _claimed(g, p.e) {
+			p.hp = g.unit.data[u].hp
+			if (g.unit.data[u].flags&components.UNIT_IN_CARGO)!=0 {
+				continue
+			}
+		}
+		// panic triggers
+		var threat: [vec.V2] = []
+		var hurt_at = pos-vec.V2 { x: num.ratio(1, 10), y: num.zero() }
+		let hurt = g.unit.data[u].hp<p.hp
+		if hurt {
+			let at_hurt_at = [hurt_at]
+			threat = at_hurt_at
+			hurt_at = at_hurt_at[0]
+		}
+		for each_t2 in threats {
+			var t2 = each_t2
+			if len(threat)==0&&vec.square2(t2-pos)<=r2 {
+				let at_t2 = [t2]
+				threat = at_t2
+				t2 = at_t2[0]
+			}
+		}
+		for f in fast {
+			if len(threat)>0 {
+				break
+			}
+			let rel = pos-f.p
+			if vec.square2(rel)<num.of(9)&&vec.dot2(rel, f.v)>num.zero() {
+				let at_p2 = [f.p]
+				threat = at_p2
+				f.p = at_p2[0]
+			}
+		}
+		p.hp = g.unit.data[u].hp
+		// a car about to hit him: a jump to the side, out of its way (wherever that is; back to the sidewalk afterwards)
+		let dodging = p.state==PedState.Walk&&len(p.path)==0
+		if !_claimed(g, p.e)&&!dodging&&g.unit.data[u].hp>num.zero() {
+			for cm in coming {
+				let rel = pos-cm.p
+				let ahead = vec.dot2(rel, cm.dir)
+				let lat = cross(cm.dir, rel)
+				if ahead<=num.zero()||ahead>cm.speed*num.ratio(6, 5)+unit__traffic()||num.size(lat)>cm.half+num.ratio(2, 5) {
+					continue
+				}
+				// to the side he is already on (dead centre: by his entity index), as far as there is room
+				let neg = lat!=num.zero() ? lat<num.zero() : (p.e.index&1)!=0
+				var perp = vec.V2 { x: -cm.dir.y, y: cm.dir.x }
+				// cross(dir, perp) > 0
+				if neg {
+					perp = perp*-unit__traffic()
+				}
+				// tenths of a cell: his side first, then the other
+				for stp in [12, 8, -12, -8] {
+					let to = v3(pos+perp*num.ratio(stp, 10))
+					if !map_grid.passable_at(game_core.state(g).grid, to, game_data.LAYER_GROUND) {
+						continue
+					}
+					let o = pools.find(g.orders, p.e)
+					if o!=none {
+						pairs.clear(pairs.the(o).queue)
+					}
+					pairs.clear(p.path)
+					p.idx = 0
+					p.leg_end = 0
+					pairs.assign(p.leg, 1, to)
+					p.leg_pt = 0
+					p.state = PedState.Walk
+					p.moved = g.tick
+					p.last_pos = pos3
+					if !p.panic {
+						let b = pools.find(g.buffs, p.e)
+						if b!=none {
+							push(pairs.the(b).list, components.buff_with(game_data.Stat.Speed, num.zero(), num.times(t.rules.panic_speed, 2), g.tick+outside.simulation_tick_rate(g), game_data.NO_TYPE))
+						}
+					}
+					tr_next_point(g, p)
+					break
+				}
+				break
+			}
+		}
+		let finishing_dodge = p.state==PedState.Walk&&len(p.path)==0&&!hurt
+		if !finishing_dodge&&!_claimed(g, p.e)&&len(threat)>0&&(!p.panic||hurt) {
+			tr_panic(g, p, threat[0])
+			continue
+		}
+		if len(threat)>0&&p.panic {
+			p.until = max(p.until, g.tick+ticks_of__traffic(t.rules.panic_seconds, outside.simulation_tick_rate(g))/2)
+		}
+		let mb = pools.find(g.mobile, p.e)
+		let ord = pools.find(g.orders, p.e)
+		if mb==none {
+			continue
+		}
+		if p.state==PedState.Pause {
+			if person_pinned(g, st, p) {
+			} else {
+				if g.tick<p.until {
+				} else {
+					if p.citizen>=0&&p.citizen>=len(st.citizens) {
+						p.citizen = -1
+					}
+					if p.citizen>=0&&!p.panic {
+						// on his way to an address: the next stretch, the bus stop, the door
+						if !traffic_commute.tr_citizen_step(g, st, p, pos) {
+						} else {
+							if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
+								p.state = PedState.Wait
+							} else {
+								// starts at the kerb
+								tr_start_leg(g, p)
+							}
+						}
+					} else {
+						if !tr_new_walk(g, p, [], -1) {
+							p.until = g.tick+(outside.simulation_tick_rate(g)*2&4294967295)
+						} else {
+							if traffic_strip_at(t, p.path[0])>=0&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[0])) {
+								p.state = PedState.Wait
+							} else {
+								tr_start_leg(g, p)
+							}
+						}
+					}
+				}
+			}
+		} else if p.state==PedState.Wait {
+			if p.idx>=len(p.path) {
+				p.state = PedState.Pause
+			} else {
+				if p.panic||traffic_walk_allowed(g, traffic_strip_at(t, p.path[p.idx])) {
+					tr_start_leg(g, p)
+				}
+			}
+		} else if p.state==PedState.Walk {
+			// someone else gave it orders (a script, the computer player): the walk is over
+			if ord!=none&&len(pairs.the(ord).queue)>0 {
+				p.state = PedState.Pause
+				p.until = g.tick+(outside.simulation_tick_rate(g)*5&4294967295)
+			} else {
+				if vec.square(pos3-p.last_pos)>num.ratio(1, 400) {
+					p.moved = g.tick
+					p.last_pos = pos3
+				}
+				if pairs.the(mb).moving&&(g.tick-p.moved&4294967295)<(outside.simulation_tick_rate(g)*4&4294967295) {
+				} else {
+					if pairs.the(mb).moving {
+						units.stop_moving(g, p.e)
+						p.state = PedState.Pause
+						p.until = g.tick+outside.simulation_tick_rate(g)
+					} else {
+						// stuck
+						if p.leg_pt<len(p.leg) {
+							tr_next_point(g, p)
+						} else {
+							p.idx = p.leg_end
+							if p.idx>=len(p.path) {
+								var so = p.panic&&g.tick<p.until
+								if so {
+									let at_hurt_at = [hurt_at]
+									so = tr_new_walk(g, p, at_hurt_at, -1)
+									hurt_at = at_hurt_at[0]
+								}
+								if so {
+									tr_start_leg(g, p)
+								} else {
+									// keep running
+									p.panic = false
+									p.state = PedState.Pause
+									if p.citizen>=0 {
+										p.until = g.tick
+									} else {
+										// no strolling: the next stretch at once
+										p.until = g.tick+ticks_of__traffic(t.rules.pause_min+(t.rules.pause_max-t.rules.pause_min)*chance.unit(g.chance), outside.simulation_tick_rate(g))
+									}
+								}
+							} else {
+								if traffic_strip_at(t, p.path[p.idx])>=0&&!p.panic&&!traffic_walk_allowed(g, traffic_strip_at(t, p.path[p.idx])) {
+									p.state = PedState.Wait
+								} else {
+									tr_start_leg(g, p)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// People near the stop who are standing about get on, others get off onto the sidewalk next to it.
+fn tr_passengers(g: game.Game, st: TrafficStore, stop: TrafficBusStop, bus: TrafficCar) {
+	let t = traffic_data_of(g)
+	if t.rules.passengers<=0||len(t.rules.people)==0 {
+		return
+	}
+	let stop_index = pairs.place_where(t.stops, it => clones.one_traffic_bus_stop(it, stop))
+	var on = int(chance.below(g.chance, t.rules.passengers+1))
+	for at_p in pools.by_index(g.traffic_person) {
+		let p = pools.get(g.traffic_person, at_p)
+		if person_pinned(g, st, p) {
+			continue
+		}
+		if p.citizen>=0 {
+			traffic_commute.tr_bus_citizen(g, st, stop_index, p, bus)
+			continue
+		}
+		// citizens take the bus at their own stop only
+		if on<=0 {
+			continue
+		}
+		if p.panic||p.state!=PedState.Pause||!pools.alive(g.living, p.e)||g.unit.data[pools.row(g.unit, p.e)].hp<=num.zero() {
+			continue
+		}
+		if vec.square2(v2(g.transform.data[pools.row(g.transform, p.e)].pos)-stop.kerb)>num.of(4) {
+			continue
+		}
+		silent_remove(g, p.e)
+		on -= 1
+	}
+	traffic_commute.tr_bus_citizen(g, st, stop_index, none, bus)
+	let off = int(chance.below(g.chance, t.rules.passengers+1))
+	let cx = int(num.floored(stop.kerb.x))
+	let cz = int(num.floored(stop.kerb.y))
+	var cell = -1
+	var r = 0
+	while r<=2&&cell<0 {
+		var dz = -r
+		while dz<=r&&cell<0 {
+			for dx in -r..r+1 {
+				let x = cx+dx
+				let z = cz+dz
+				if x<0||z<0||x>=t.net.w||z>=t.net.h||t.side[z*t.net.w+x]==0 {
+					continue
+				}
+				cell = z*t.net.w+x
+				break
+			}
+			dz += 1
+		}
+		r += 1
+	}
+	if cell<0 {
+		return
+	}
+	var i = 0
+	while i<off&&len(g.traffic_person.owner)<t.rules.max_people+t.rules.passengers {
+		let pos = vec.V3 { x: num.of(cell%t.net.w)+num.ratio(int(chance.below(g.chance, 7))+2, 10), y: num.zero(), z: num.of(cell/t.net.w)+num.ratio(int(chance.below(g.chance, 7))+2, 10) }
+		let type_ = tr_pick(g, t.rules.people)
+		let e = type_==65535 ? pools.nobody() : game_core.spawn_(g, type_, t.rules.people_owner, pos, false)
+		if !(e.index!=4294967295) {
+			return
+		}
+		let p = new_traffic_person()
+		p.e = e
+		p.hp = g.unit.data[pools.row(g.unit, e)].hp
+		p.last_pos = pos
+		p.side = num.ratio(int(chance.below(g.chance, 21))-10, 10)*t.rules.side
+		p.until = g.tick+(i*outside.simulation_tick_rate(g)&4294967295)/2
+		insert_sorted(g, clone_traffic_person(p))
+		i += 1
+	}
+}
+
+fn tr_panic(g: game.Game, p: TrafficPerson, from_threat: vec.V2) {
+	var threat = from_threat
+	let t = traffic_data_of(g)
+	let was = p.panic
+	let at_threat = [threat]
+	let so = !tr_new_walk(g, p, at_threat, -1)
+	threat = at_threat[0]
+	if so {
+		return
+	}
+	p.panic = true
+	p.until = g.tick+ticks_of__traffic(t.rules.panic_seconds, outside.simulation_tick_rate(g))
+	if !was {
+		let b = pools.find(g.buffs, p.e)
+		if b!=none {
+			push(pairs.the(b).list, components.buff_with(game_data.Stat.Speed, num.zero(), t.rules.panic_speed, p.until, game_data.NO_TYPE))
+		}
+	}
+	tr_start_leg(g, p)
+}
+
+// One point at a time: when the walker is blocked the movement system re-paths only to the next corner of the
+// sidewalk, never across the road to the end of the leg.
+fn tr_next_point(g: game.Game, p: TrafficPerson) {
+	if p.leg_pt>=len(p.leg) {
+		return
+	}
+	let mb = pools.find(g.mobile, p.e)
+	if mb!=none {
+		let was = p.leg_pt
+		p.leg_pt += 1
+		let q = p.leg[was]
+		pairs.assign(pairs.the(mb).path, 1, q)
+		pairs.the(mb).path_pos = 0
+		pairs.the(mb).goal = q
+		pairs.the(mb).goal_radius = num.ratio(1, 10)
+		pairs.the(mb).moving = true
+		pairs.the(mb).stuck = num.zero()
+		pairs.the(mb).flow = false
+		pairs.clear(pairs.the(mb).road_path)
+	}
+}
+
+fn _global(g: game.Game, z0: int, lw: int, w: int, x0: int, local: int) -> int {
+	return (z0+local/lw)*w+x0+local%lw
+}
+
+fn tr_new_walk(g: game.Game, p: TrafficPerson, threat: [vec.V2], goal_cell: int) -> bool {
+	let t = traffic_data_of(g)
+	let g_ = game_core.state(g).grid
+	let pos = g.transform.data[pools.row(g.transform, p.e)].pos
+	var start = map_grid.cell_of(g_, pos)
+	let w = t.net.w
+	if start<0||start>=len(t.walk) {
+		return false
+	}
+	if t.walk[start]==0 {
+		// off the sidewalk (thrown out of a car, pushed): the nearest walk cell
+		let cx = start%w
+		let cz = start/w
+		var best = -1
+		var r = 1
+		while r<=6&&best<0 {
+			var dz = -r
+			while dz<=r&&best<0 {
+				for dx in -r..r+1 {
+					let x = cx+dx
+					let z = cz+dz
+					if x<0||z<0||x>=w||z>=t.net.h {
+						continue
+					}
+					if t.walk[z*w+x]!=0&&traffic_strip_at(t, z*w+x)<0 {
+						best = z*w+x
+						break
+					}
+				}
+				dz += 1
+			}
+			r += 1
+		}
+		if best<0 {
+			return false
+		}
+		start = best
+	}
+	// the search runs in a window around the walker (any city size costs the same)
+	let r = t.rules.route_max+8
+	let sx = start%w
+	let sz = start/w
+	let x0 = max(sx-r, 0)
+	let z0 = max(sz-r, 0)
+	let x1 = min(w-1, sx+r)
+	let z1 = min(t.net.h-1, sz+r)
+	let lw = x1-x0+1
+	let lh = z1-z0+1
+	let mask: [u8] = array(lw*lh, 0)
+	for z in 0..lh {
+		for x in 0..lw {
+			mask[z*lw+x] = t.walk[(z0+z)*w+x0+x]
+		}
+	}
+	let dist: [int] = []
+	let parent: [int] = []
+	traffic_walk_field(lw, lh, mask, (sz-z0)*lw+sx-x0, dist, parent, t.rules.route_max+8)
+	var goal = -1
+	if len(threat)>0 {
+		// the reachable cell farthest from the threat (ties: the lower cell index)
+		var best = num.zero()
+		for i in 0..len(dist) {
+			let gc = _global(g, z0, lw, w, x0, i)
+			if dist[i]<4||traffic_strip_at(t, gc)>=0 {
+				continue
+			}
+			let c = vec.V2 { x: num.of(gc%w)+helpers.half(), y: num.of(gc/w)+helpers.half() }
+			let d = vec.square2(c-threat[0])
+			if goal<0||d>best {
+				best = d
+				goal = i
+			}
+		}
+	} else if goal_cell>=0 {
+		// toward an address: the reachable cell of the window nearest to it
+		let to = vec.V2 { x: num.of(goal_cell%w)+helpers.half(), y: num.of(goal_cell/w)+helpers.half() }
+		var best = num.zero()
+		for i in 0..len(dist) {
+			let gc = _global(g, z0, lw, w, x0, i)
+			if dist[i]<1||traffic_strip_at(t, gc)>=0&&gc!=goal_cell {
+				continue
+			}
+			let c = vec.V2 { x: num.of(gc%w)+helpers.half(), y: num.of(gc/w)+helpers.half() }
+			let d = vec.square2(c-to)
+			if goal<0||d<best {
+				best = d
+				goal = i
+			}
+		}
+		// no cell of the window is nearer than where he stands: he is as near as the sidewalks get
+		let here = vec.V2 { x: num.of(sx)+helpers.half(), y: num.of(sz)+helpers.half() }
+		if goal>=0&&best>=vec.square2(here-to) {
+			goal = -1
+		}
+	} else {
+		var seen: long = 0
+		for i in 0..len(dist) {
+			if dist[i]<t.rules.route_min||dist[i]>t.rules.route_max||traffic_strip_at(t, _global(g, z0, lw, w, x0, i))>=0 {
+				continue
+			}
+			seen += 1
+			if chance.below(g.chance, seen)==0 {
+				goal = i
+			}
+			// reservoir: uniform over the candidates
+		}
+	}
+	if goal<0 {
+		return false
+	}
+	p.path = traffic_walk_path(parent, dist, goal)
+	for at_c in 0..len(p.path) {
+		p.path[at_c] = _global(g, z0, lw, w, x0, p.path[at_c])
+	}
+	if start!=map_grid.cell_of(g_, pos) {
+		insert(p.path, 0, start)
+	}
+	p.idx = 0
+	p.leg_end = 0
+	return len(p.path)>0
+}
+
+// Cells from the start (excluded) to `goal` (included) through `parent`; empty when unreachable.
+fn traffic_walk_path(parent: [int], dist: [int], goal: int) -> [int] {
+	let out: [int] = []
+	if goal<0||goal>=len(dist)||dist[goal]<=0 {
+		return out
+	}
+	var c = goal
+	while c>=0&&dist[c]>0 {
+		push(out, c)
+		c = parent[c]
+	}
+	reverse(out)
+	return out
+}
+
+// Breadth-first distances (steps, -1 unreachable) over walkable cells from `start`, 4 neighbours in the fixed
+// order west, east, north, south; `parent` gets the previous cell on a shortest path.
+fn traffic_walk_field(w: int, h: int, walk: [u8], start: int, dist: [int], parent: [int], max_steps: int) {
+	let n = w*h
+	pairs.assign(dist, n, -1)
+	pairs.assign(parent, n, -1)
+	if len(walk)==n {
+		outside.traffic_walk_field(w, h, walk, start, dist, parent, max_steps)
+	}
+}
+
+fn tr_is_person_type(t: TrafficData, t2: int) -> bool {
+	for p in t.rules.people {
+		if p.type_==t2 {
+			return true
+		}
+	}
+	for p in t.rules.population.types {
+		if p.type_==t2 {
+			return true
+		}
+	}
+	return false
+}
+
+fn body_for(me: TrafficIncidentRules, type_: int) -> int {
+	let it = pairs.lower_by(me.bodies, pairs.Pair { a: type_, b: 0 }, (a, b) => clones.before_pair_int_int(a, b))
+	return !(it==len(me.bodies))&&me.bodies[it].a==type_ ? me.bodies[it].b : 65535
+}
+
+fn is_body(me: TrafficIncidentRules, type_: int) -> bool {
+	for b in me.bodies {
+		if b.b==type_ {
+			return true
+		}
+	}
+	return false
+}
+
+fn tr_focus(g: game.Game, out: [vec.V2]) {
+	pairs.clear(out)
+	let td = direct_control.direct_control_rules(g)
+	let ts: direct_control.DirectControlStore? = td!=none ? direct_control.direct_control_store(g) : none
+	if ts==none {
+		return
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		if p.hero.index!=4294967295&&pools.alive(g.living, p.hero) {
+			push(out, v2(g.transform.data[pools.row(g.transform, p.hero)].pos))
+		}
+	}
+}
+
+// Bus stops: map objects of the stop types (shelters, signs) within 3 cells of a driven road. The bus calls on the
+// side of the road the object stands on.
+fn tr_find_stops(g: game.Game) {
+	let t = traffic_data_of(g)
+	pairs.clear(t.stops)
+	if len(t.rules.buses)==0 {
+		return
+	}
+	let found: [pairs.Pair[long, vec.V2]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let t2 = pools.row_at(g.transform, e.index)
+		if t2<0 { continue }
+		if pairs.in_order(t.rules.stop_types, g.unit.data[i].type_) {
+			push(found, pairs.Pair { a: e.index, b: v2(g.transform.data[t2].pos) })
+		}
+	}
+	pairs.sort_with(found, (a, b) => a.a<b.a)
+	let signs: [vec.V2] = []
+	for f in found {
+		push(signs, f.b)
+	}
+	outside.traffic_ways_traffic_stops(t, signs)
+}
+
+fn tr_extend_route(g: game.Game, c: TrafficCar) {
+	let t = traffic_data_of(g)
+	// how tight a turn this car can follow at turning speed (with a margin for its slow steering rack)
+	var need_r = num.zero()
+	let drv = driving.driving_data(g)
+	if drv!=none&&pools.alive(g.living, c.e)&&pools.has(g.unit, c.e) {
+		let ty = g.unit.data[pools.row(g.unit, c.e)].type_
+		for t2 in pairs.the(drv).rules.vehicles {
+			if t2.type_==ty {
+				let ax = axles_of(t2, t.mpc)
+				if ax.base>num.zero() {
+					let ts = num.part(t2.length, 2)>num.ratio(4, 5) ? num.least(t.rules.turn_speed, num.ratio(5, 2)) : t.rules.turn_speed
+					need_r = outside.traffic_ways_turn_radius(ax, ts)*num.ratio(5, 4)
+				}
+				break
+			}
+		}
+	}
+	let wish = traffic_ways.new_route_wish()
+	wish.radius = need_r
+	if c.dest_piece>=0&&(c.task==TASK_GOING||c.task==TASK_HOME||c.task==TASK_TRIP||c.task==250||c.task==TASK_GANG) {
+		// on call, a citizen's trip: the way to the address
+		wish.to = c.dest_piece
+		wish.by_wide = c.kind==TRAFFIC_EMERGENCY&&wide_roads(t.rules, g.unit.data[pools.row(g.unit, c.e)].type_)
+	} else if c.kind==TRAFFIC_BUS&&c.line>=0&&c.line<len(t.lines) {
+		wish.loop = t.lines[c.line].via
+	}
+	// the line: on to its next point
+	let tail = traffic_ways.RouteTail { road: c.tail_piece, way: c.tail_dir, lane: c.tail_lane, next: c.line_leg }
+	outside.traffic_ways_extend_route(t, c.route, c.wp, tail, wish, g.chance)
+	c.tail_piece = tail.road
+	c.tail_dir = tail.way
+	c.tail_lane = tail.lane
+	c.line_leg = tail.next
+}
+
+// Is the lane a car takes out of the junction at route point `i` held up just past the box: a car (driven or
+// parked, not this one) standing or crawling within its own length plus one cell of the first lane point after the
+// turn, in that lane (not the kerb lane beside it)?
+fn tr_exit_blocked(g: game.Game, c: TrafficCar, i: int, half_len: num.Num) -> bool {
+	var n = i+1
+	while n<len(c.route)&&c.route[n].turn!=0 {
+		n += 1
+	}
+	if n+1>=len(c.route) {
+		return false
+	}
+	let e = c.route[n].p
+	let dir = normalised(c.route[n+1].p-e)
+	if vec.square2(dir)<=num.zero() {
+		return false
+	}
+	let drv = driving.driving_data(g)
+	if drv==none||!pairs.the(drv).rules.enabled {
+		return false
+	}
+	for oe in vehicles.vehicle_entities(g) {
+		let o = pairs.the(vehicles.drive_of(g, oe))
+		if oe==c.e {
+			continue
+		}
+		let u = pools.row(g.unit, oe)
+		if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		let rel = v2(g.transform.data[pools.row(g.transform, oe)].pos)-e
+		let ahead = vec.dot2(rel, dir)
+		let side = cross(dir, rel)
+		if ahead<-helpers.half()||ahead>num.times(half_len, 2)+unit__traffic()||num.size(side)>num.ratio(2, 5) {
+			continue
+		}
+		if num.size(vehicle_controllers.vehicle_forward_speed(o.controller))<num.of(1) {
+			return true
+		}
+	}
+	return false
+}
+
+fn tr_dest_of(c: TrafficCitizen) -> int {
+	return c.via!=0&&c.school>=0 ? c.school : (c.state==CITIZEN_TO_WORK ? c.work : c.home)
+}
+
+fn tr_depot_step(t: TrafficData, line2: int) -> Step? {
+	if !t.rules.bus_depot||line2<0||line2>=len(t.lines) {
+		return none
+	}
+	var best: Step? = none
+	var best_d = num.zero()
+	for s in t.lines[line2].path {
+		let p = t.net.pieces[s.piece]
+		if length(p)<3 {
+			continue
+		}
+		let mid = traffic_lane_point(t.net, p, s.dir, 0, num.part(num.of(p.along0)+num.of(p.along1), 2))
+		var d = num.zero()
+		var first = true
+		for dp in t.rules.bus_depots {
+			let q = vec.square2(mid-dp)
+			if first||q<d {
+				d = q
+				first = false
+			}
+		}
+		if best==none||d<best_d {
+			best = s
+			best_d = d
+		}
+	}
+	return best
+}
+
+fn _draw(g: game.Game, t: TrafficData) -> long {
+	return g.tick+max(ticks_of__traffic(t.rules.em_interval_min+(t.rules.em_interval_max-t.rules.em_interval_min)*chance.unit(g.chance), outside.simulation_tick_rate(g)), 1)
+}
+
+fn tr_cars(g: game.Game, st: TrafficStore, foci: [vec.V2]) {
+	let t = traffic_data_of(g)
+	let ts = traffic_scratch_of(g)
+	let drv = driving.driving_data(g)
+	if drv==none||!pairs.the(drv).rules.enabled {
+		return
+	}
+	// gone, wrecked or taken by a hero: no longer traffic
+	// cars destroyed since the last tick (their component went with them): their calls are dropped
+	for g_ in st.gone {
+		traffic_city.tr_drop_call(g, st, g_)
+	}
+	pairs.clear(st.gone)
+	for ce in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, ce)
+		let dc: vehicles.VehicleDrive? = g.unit.data[pools.row(g.unit, c.e)].hp>num.zero() ? driving.driving_car(g, c.e) : none
+		if dc!=none&&!(pairs.the(dc).driver.index!=4294967295) {
+			continue
+		}
+		if dc!=none&&pairs.the(dc).driver.index!=4294967295&&(t.rules.driver_person!=65535||c.citizen>=0) {
+			// hijacked: the driver gets out on the far side
+			let cp = g.transform.data[pools.row(g.transform, c.e)].pos
+			let hp = g.transform.data[pools.row(g.transform, pairs.the(dc).driver)].pos
+			var away = helpers.flat(cp-hp)
+			let l = vec.length(away)
+			away = l>num.zero() ? away/l : vec.V3 { x: unit__traffic(), y: num.zero(), z: num.zero() }
+			var spot = cp+away*num.ratio(4, 5)
+			if !map_grid.passable_at(game_core.state(g).grid, spot, game_data.LAYER_GROUND) {
+				spot = cp-away*num.ratio(4, 5)
+			}
+			let room = map_grid.passable_at(game_core.state(g).grid, spot, game_data.LAYER_GROUND)
+			if c.citizen>=0 {
+				// a citizen on his way: he is on the street now and goes on on foot
+				let pe = traffic_commute.tr_trip_driver_out(g, st, c, spot, room)
+				if pe.index!=4294967295 {
+					tr_panic(g, pools.get(g.traffic_person, pe), v2(hp))
+				}
+			} else if room {
+				let pe = game_core.spawn_(g, t.rules.driver_person, t.rules.people_owner, spot, false)
+				if pe.index!=4294967295 {
+					let p = new_traffic_person()
+					p.e = pe
+					p.hp = g.unit.data[pools.row(g.unit, pe)].hp
+					p.last_pos = spot
+					p.side = num.ratio(int(chance.below(g.chance, 21))-10, 10)*t.rules.side
+					insert_sorted(g, clone_traffic_person(p))
+					tr_panic(g, pools.get(g.traffic_person, pe), v2(hp))
+				}
+			}
+		}
+		let gc = pools.get(g.traffic_car, ce)
+		// the people spawned above may have moved the pools: fetch again
+		if gc.kind==TRAFFIC_BUS {
+			traffic_commute.tr_bus_gone(g, st, ce)
+		}
+		// taken by a hero or wrecked: everybody out (unseen)
+		traffic_city.tr_drop_call(g, st, gc)
+		pools.drop(g.traffic_car, ce)
+	}
+	// too far from every hero: gone (when nobody watches)
+	if len(foci)>0 {
+		for at_c in pools.by_index(g.traffic_car) {
+			let c = pools.get(g.traffic_car, at_c)
+			if c.task!=TASK_NONE&&c.task!=TASK_TRIP {
+				continue
+			}
+			// on call: it gets there wherever the heroes are
+			let depot_bus = t.rules.bus_depot&&c.kind==TRAFFIC_BUS&&c.service<0
+			// depot buses run citywide
+			let p = v2(g.transform.data[pools.row(g.transform, c.e)].pos)
+			let d2 = nearest_sq(foci, p)
+			let stuck_away = c.stopped>(outside.simulation_tick_rate(g)*30&4294967295)&&d2>t.rules.spawn_min*t.rules.spawn_min
+			let lost_away = c.lost_since!=0&&(g.tick-c.lost_since&4294967295)>(outside.simulation_tick_rate(g)*5&4294967295)&&d2>t.rules.spawn_min*t.rules.spawn_min
+			// a depot bus wedged or off the road out of sight is towed in: its driver brings the next one out of the depot
+			if !depot_bus&&d2>t.rules.despawn*t.rules.despawn||stuck_away||lost_away {
+				if traffic_commute.tr_has_live_passengers(g, c.e)||citizen_holds_body(st, c.citizen, c.e) {
+					continue
+				}
+				traffic_commute.tr_trip_gone(g, st, c)
+				if c.kind==TRAFFIC_BUS {
+					traffic_commute.tr_bus_gone(g, st, c.e)
+				}
+				silent_remove(g, c.e)
+			}
+		}
+	}
+	for ce in pools.by_index(g.traffic_car) {
+		if g.unit.data[pools.row(g.unit, ce)].hp<=num.zero() {
+			traffic_city.tr_drop_call(g, st, pools.get(g.traffic_car, ce))
+			pools.drop(g.traffic_car, ce)
+		}
+	}
+	traffic_city.tr_responders(g, st)
+	traffic_commute.tr_trips(g, st)
+	for ce in pools.by_index(g.traffic_car) {
+		// drove into its station
+		if g.unit.data[pools.row(g.unit, ce)].hp<=num.zero() {
+			pools.drop(g.traffic_car, ce)
+		}
+	}
+	// top up: the first tick fills the whole area, later ones only out of sight; a couple per tick at most
+	let min_dist = st.placed ? t.rules.spawn_min : num.of(4)
+	let count_ = [0, 0, 0]
+	for at_c in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, at_c)
+		if c.service<0 {
+			count_[c.kind] += 1
+		}
+	}
+	var budget = st.placed ? (t.base ? max((t.rules.max_cars-count_[TRAFFIC_CAR])/10, 1) : 1) : t.rules.max_cars*3
+	// the first tick fills the streets; scaled limits (a server) catch up fast
+	if !st.placed||g.tick%5==0 {
+		while true {
+			let was = budget
+			budget -= 1
+			let more = was>0&&count_[TRAFFIC_CAR]<t.rules.max_cars
+			if !more { break }
+			if tr_spawn_car(g, st, foci, min_dist, TRAFFIC_CAR, -1, []) {
+				count_[TRAFFIC_CAR] += 1
+			}
+		}
+	}
+	var bus_limit = t.rules.max_buses
+	if t.rules.bus_depot {
+		let drivers = tr_bus_drivers(t, st)
+		if drivers>=0 {
+			bus_limit = min(bus_limit, drivers)
+		}
+		st.bus_drivers = drivers
+		st.buses = count_[TRAFFIC_BUS]
+		// a driver's shift is over: the first bus past the depot goes in (its riders get off there)
+		if count_[TRAFFIC_BUS]>bus_limit&&g.tick%20==0 {
+			for ce in pools.by_index(g.traffic_car) {
+				let c = pools.get(g.traffic_car, ce)
+				if c.kind!=TRAFFIC_BUS||c.service>=0||c.line<0 {
+					continue
+				}
+				let ds = tr_depot_step(t, c.line)
+				if ds==none {
+					continue
+				}
+				let p = t.net.pieces[pairs.the(ds).piece]
+				let at2 = v2(g.transform.data[pools.row(g.transform, c.e)].pos)
+				let reach = num.of(length(p)/2+2)
+				let mid = traffic_lane_point(t.net, p, pairs.the(ds).dir, 0, num.part(num.of(p.along0)+num.of(p.along1), 2))
+				if vec.square2(at2-mid)>reach*reach||traffic_commute.tr_has_live_passengers(g, c.e) {
+					continue
+				}
+				traffic_commute.tr_trip_gone(g, st, c)
+				traffic_commute.tr_bus_gone(g, st, ce)
+				silent_remove(g, ce)
+				pools.drop(g.traffic_car, ce)
+				count_[TRAFFIC_BUS] -= 1
+				break
+			}
+		}
+	}
+	if (!st.placed||g.tick%20==0)&&count_[TRAFFIC_BUS]<bus_limit {
+		tr_spawn_car(g, st, foci, min_dist, TRAFFIC_BUS, -1, [])
+	}
+	if t.rules.max_emergency>0&&len(t.rules.emergency)>0 {
+		// a call-out now and then
+		if st.next_emergency==0 {
+			st.next_emergency = _draw(g, t)
+		} else if g.tick>=st.next_emergency {
+			if count_[TRAFFIC_EMERGENCY]<t.rules.max_emergency {
+				tr_spawn_car(g, st, foci, t.rules.spawn_min, TRAFFIC_EMERGENCY, -1, [])
+			}
+			st.next_emergency = _draw(g, t)
+		}
+	}
+	pairs.clear(ts.occupied)
+	for at_c in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, at_c)
+		let cell = map_grid.cell_of(game_core.state(g).grid, g.transform.data[pools.row(g.transform, c.e)].pos)
+		let j = cell>=0&&cell<len(t.net.junction_at) ? t.net.junction_at[cell] : -1
+		if j<0||!t.ring[j].on {
+			continue
+		}
+		var long_one = false
+		for t2 in pairs.the(drv).rules.vehicles {
+			if t2.type_==g.unit.data[pools.row(g.unit, c.e)].type_ {
+				long_one = t2.length>num.of(2)
+			}
+		}
+		var it = pairs.lower_by(ts.occupied, j, (o, q) => o.junction<q)
+		if it==len(ts.occupied)||ts.occupied[it].junction!=j {
+			let at2 = it
+			insert(ts.occupied, at2, TrafficOccupied { junction: j, count_: 0, long_one: false })
+			it = at2
+		}
+		ts.occupied[it].count_ += 1
+		ts.occupied[it].long_one = ts.occupied[it].long_one||long_one
+	}
+	pairs.clear(ts.sirens)
+	if pairs.the(drv).rules.enabled {
+		for ce in vehicles.vehicle_entities(g) {
+			let car = pairs.the(vehicles.drive_of(g, ce))
+			if traffic_priority.beacon_enabled(g, ce) {
+				push(ts.sirens, TrafficSiren { pos: v2(g.transform.data[pools.row(g.transform, ce)].pos), fwd: vec.V2 { x: num.sine(car.controller.yaw), y: num.cosine(car.controller.yaw) } })
+			}
+		}
+	}
+	for at_c in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, at_c)
+		tr_plan(g, st, c)
+	}
+}
+
+fn tr_bus_drivers(t: TrafficData, st: TrafficStore) -> int {
+	if t.rules.bus_crew=="" {
+		return -1
+	}
+	var kind = -1
+	for k in 0..len(t.rules.population.kinds) {
+		if t.rules.population.kinds[k].id==t.rules.bus_crew {
+			kind = k
+		}
+	}
+	if kind<0 {
+		return -1
+	}
+	var n = 0
+	for c in st.citizens {
+		if c.state==CITIZEN_WORK&&c.work>=0&&c.work<len(t.places)&&t.places[c.work].kind==kind {
+			n += 1
+		}
+	}
+	return n
+}
+
+fn tr_adopt_people(g: game.Game, st: TrafficStore) {
+	let t = traffic_data_of(g)
+	let fresh: [pools.Entity] = []
+	pairs.drop_where(st.exempt, e => !pools.alive(g.living, e)||g.unit.data[pools.row(g.unit, e)].hp<=num.zero())
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let c = pools.row_at(g.transform, e.index)
+		if c<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||!tr_is_person_type(t, g.unit.data[i].type_)||!pools.has(g.mobile, e) {
+			continue
+		}
+		if pairs.in_order_by(st.exempt, e, (a, b) => a.index<b.index) {
+			continue
+		}
+		if !pools.has(g.traffic_person, e) {
+			push(fresh, e)
+		}
+	}
+	pairs.sort_with(fresh, (a, b) => a.index<b.index)
+	for e in fresh {
+		let p = new_traffic_person()
+		p.e = e
+		p.hp = g.unit.data[pools.row(g.unit, e)].hp
+		p.last_pos = g.transform.data[pools.row(g.transform, e)].pos
+		p.side = num.ratio(int(chance.below(g.chance, 21))-10, 10)*t.rules.side
+		p.until = g.tick+chance.below(g.chance, (outside.simulation_tick_rate(g)*3&4294967295)+1)
+		insert_sorted(g, clone_traffic_person(p))
+	}
+}
+
+fn traffic_scratch_of(g: game.Game) -> TrafficScratch {
+	let c = g.traffic_config
+	return c!=none&&pairs.the(c).scratch!=none ? pairs.the(pairs.the(c).scratch) : new_traffic_scratch()
+}
+
+fn traffic_data_of(g: game.Game) -> TrafficData {
+	// no traffic: queries see an empty city (never written)
+	let c = g.traffic_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(pairs.the(c).data) : new_traffic_data()
+}
+
+fn traffic_walk_allowed(g: game.Game, strip: int) -> bool {
+	let t = traffic_data_of(g)
+	if strip<0||strip>=len(t.strips) {
+		return true
+	}
+	let s = t.strips[strip]
+	if !t.net.junctions[s.junction].signal {
+		return true
+	}
+	// no new start in the last moments of the window: the walker would reach the road after it closed
+	return traffic_walk(t.rules.timing, t.offset[s.junction], g.tick, traffic_axis_of(s.axis), (outside.simulation_tick_rate(g)*3&4294967295)/2)
+}
+
+// May a pedestrian start crossing a road of axis `roadAxis` at this junction now? (the traffic across it is green,
+// its own traffic red, and at least `margin` ticks of the walk window of that green are left)
+fn traffic_walk(t: TrafficSignalTiming, offset: long, tick: long, road_axis: TrafficAxis, margin: long) -> bool {
+	let other = road_axis==TrafficAxis.X ? TrafficAxis.Z : TrafficAxis.X
+	let window = min(t.walk, t.green)
+	return ((traffic_phase_time(t, offset, tick, other)+margin)&0xffffffff)<window
+}
+
+// Phase time of `axis` in its own half-cycle: [0, green) green, then yellow, then red until its next green.
+fn traffic_phase_time(t: TrafficSignalTiming, offset: long, tick: long, axis: TrafficAxis) -> long {
+	let c = max(cycle(t), 1)
+	var ph = ((tick&0xffffffff)+(offset&0xffffffff))%c
+	if axis==TrafficAxis.Z {
+		ph = (ph+c-(t.green+t.yellow+t.all_red)&4294967295)%c
+	}
+	return ph
+}
+
+fn traffic_until_green(t: TrafficSignalTiming, offset, tick: long, axis: TrafficAxis) -> long {
+	let ph = traffic_phase_time(t,offset,tick,axis)
+	return ph<t.green ? 0 : cycle(t)-ph
+}
+
+fn cycle(me: TrafficSignalTiming) -> long {
+	return 2*(me.green+me.yellow+me.all_red)&4294967295
+}
+
+// The death system, before a unit leaves the world: a traffic car's record goes with its component, so it is kept
+// until the next traffic tick drops its call there (its crew, the incident it answered).
+fn traffic_unit_died(g: game.Game, e: pools.Entity) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	let c = pools.look(g.traffic_car, e)
+	if c!=none {
+		push(pairs.the(st).gone, clone_traffic_car(pairs.the(c)))
+	}
+}
+
+fn traffic_strip_at(t: TrafficData, cell: int) -> int {
+	return cell>=0&&cell<len(t.strip_at) ? t.strip_at[cell] : -1
+}
+
+fn traffic_store(g: game.Game) -> TrafficStore? {
+	let t = traffic_data_of(g)
+	return traffic_active(t) ? g.traffic_store : none
+}
+
+fn _scaled(percent: int, v: int) -> int {
+	return int(v*percent/100)
+}
+
+fn traffic_scale_limits(t: TrafficData, from_percent: int) {
+	var percent = from_percent
+	if !t.base {
+		t.base = true
+		t.base_limits[0] = t.rules.max_cars
+		t.base_limits[1] = t.rules.max_people
+		t.base_limits[2] = t.rules.population.live
+		t.base_limits[3] = t.rules.population.parked
+	}
+	percent = min(max(percent, 100), 5000)
+	t.rules.max_cars = _scaled(percent, t.base_limits[0])
+	t.rules.max_people = _scaled(percent, t.base_limits[1])
+	t.rules.population.live = _scaled(percent, t.base_limits[2])
+	t.rules.population.parked = _scaled(percent, t.base_limits[3])
+}
+
+fn traffic_scale_limits2(g: game.Game, percent: int) {
+	if traffic_data(g)!=none {
+		traffic_scale_limits(traffic_data_of(g), percent)
+	}
+}
+
+fn traffic_rules(t: TrafficData) -> TrafficRules {
+	return t.rules
+}
+
+fn traffic_project_sidewalk(t: TrafficData, p: vec.V2) -> bool {
+	let x = int(num.floored(p.x))
+	let z = int(num.floored(p.y))
+	return x>=0&&z>=0&&x<t.net.w&&z<t.net.h&&t.side[z*t.net.w+x]!=0
+}
+
+// Project-owned jobs reuse the authoritative lane planner and citizen scheduler.
+fn traffic_project_route(g: game.Game, c: TrafficCar, goal: vec.V2, pos: vec.V2, fwd: vec.V2) -> bool {
+	let t = traffic_data_of(g)
+	let at_dest_piece = [c.dest_piece]
+	let at_dest_along = [c.dest_along]
+	let so = !traffic_city.tr_road_spot(t, goal, 10, at_dest_piece, at_dest_along)
+	c.dest_piece = at_dest_piece[0]
+	c.dest_along = at_dest_along[0]
+	if so {
+		return false
+	}
+	c.task = 250
+	return tr_reroute(g, c, pos, fwd)
+}
+
+fn traffic_project_return_car(g: game.Game, st: TrafficStore, id: int, car: pools.Entity) -> bool {
+	let c = st.citizens[id]
+	c.state = CITIZEN_TO_HOME
+	c.via = 0
+	c.line = -1
+	c.stop_b = -1
+	c.stop_a = c.stop_b
+	if !traffic_commute.tr_start_trip(g, st, id, car) {
+		return false
+	}
+	let p = g.transform.data[pools.row(g.transform, car)].pos
+	traffic_commute.tr_travel(g, c, LEG_DRIVE, vec.V2 { x: p.x, y: p.z })
+	c.e = car
+	c.car = pools.nobody()
+	return true
+}
+
+fn traffic_project_on_shift(t: TrafficData, c: TrafficCitizen, minute: int) -> bool {
+	return traffic_population.tr_on_shift(t, c, minute, 0)
+}
+
+fn traffic_project_home(g: game.Game, st: TrafficStore, id: int) {
+	traffic_commute.tr_depart(g, st, id, CITIZEN_TO_HOME)
+}
+
+fn traffic_places(t: TrafficData) -> [TrafficPlace] {
+	return t.places
+}
+
+fn traffic_on_road(t: TrafficData, p: vec.V2) -> bool {
+	let x = int(num.floored(p.x))
+	let z = int(num.floored(p.y))
+	if x<0||z<0||x>=t.net.w||z>=t.net.h {
+		return false
+	}
+	let i = z*t.net.w+x
+	return t.net.piece_at[i]>=0||t.net.junction_at[i]>=0
+}
+
+fn traffic_offset(t: TrafficData, junction: int) -> long {
+	return junction>=0&&junction<len(t.offset) ? t.offset[junction] : long(0)
+}
+
+fn traffic_net2(t: TrafficData) -> TrafficNet {
+	return t.net
+}
+
+fn traffic_line_stops(t: TrafficData, line2: int) -> [int] {
+	return t.lines[line2].stops
+}
+
+fn traffic_line_id(t: TrafficData, line2: int) -> str {
+	return line2>=0&&line2<len(t.lines) ? t.lines[line2].id : ""
+}
+
+fn traffic_line_count(t: TrafficData) -> int {
+	return len(t.lines)
+}
+
+fn traffic_kind_of(g: game.Game, vehicle_: pools.Entity) -> int {
+	let st = traffic_store(g)
+	if st==none {
+		return -1
+	}
+	let c = pools.look(g.traffic_car, vehicle_)
+	return c!=none ? pairs.the(c).kind : -1
+}
+
+fn traffic_junction_at(t: TrafficData, x: num.Num, z: num.Num) -> int {
+	let cx = int(num.floored(x))
+	let cz = int(num.floored(z))
+	var best = -1
+	var bd: long = 0
+	for i in 0..len(t.net.junctions) {
+		let jn = t.net.junctions[i]
+		let dx = cx<jn.x0 ? jn.x0-cx : (cx>jn.x1 ? cx-jn.x1 : 0)
+		let dz = cz<jn.z0 ? jn.z0-cz : (cz>jn.z1 ? cz-jn.z1 : 0)
+		let d = long(dx)*dx+long(dz)*dz
+		if d>9 {
+			continue
+		}
+		if best<0||d<bd {
+			best = i
+			bd = d
+		}
+	}
+	return best
+}
+
+fn traffic_ai_input(g: game.Game, vehicle_: pools.Entity, out: vehicle_controllers.VehicleInput) -> bool {
+	let st = traffic_store(g)
+	if st==none {
+		return false
+	}
+	let c = pools.look(g.traffic_car, vehicle_)
+	if c==none {
+		return false
+	}
+	vehicle_controllers.become_vehicle_input(out, vehicle_controllers.clone_vehicle_input(pairs.the(c).input))
+	return true
+}
+
+// former inline accessors of the class (ECS-only E3)
+fn traffic_active(t: TrafficData) -> bool {
+	return t.rules.enabled
+}
+
+fn tick_traffic_collect(g: game.Game) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	pairs.drop_where(pairs.the(st).blows, b => b.tick+3<g.tick)
+	for ev in outside.simulation_events(g) {
+		let cue = components.weapon_cue_event_type(ev.type_, ev.flags)
+		if cue!=components.EV_ATTACK&&ev.type_!=components.EV_HIT&&ev.type_!=components.EV_DIED {
+			continue
+		}
+		var blow = num.zero()
+		if ev.type_==components.EV_HIT&&len(pairs.the(st).blows)<1024 {
+			push(pairs.the(st).blows, TrafficBlow { e: ev.a, damage: num.from_steps(ev.value_), tick: g.tick })
+		}
+		if ev.type_==components.EV_DIED {
+			for b in pairs.the(st).blows {
+				if b.e==ev.a {
+					blow = num.most(blow, b.damage)
+				}
+			}
+		}
+		if len(pairs.the(st).happened)<4096 {
+			push(pairs.the(st).happened, TrafficEvent { type_: cue, unit_type: ev.type_==components.EV_DIED ? int(ev.value_) : 0, pos: ev.pos, a: ev.a, b: ev.b, blow: blow })
+		}
+	}
+}
+
+fn tick_traffic(g: game.Game) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	service_custody.custody_guard(g)
+	// ServiceCustody.h
+	let foci: [vec.V2] = []
+	tr_focus(g, foci)
+	if !pairs.the(st).placed||g.tick%10==0 {
+		tr_sync_lights(g, pairs.the(st), foci)
+	}
+	tr_update_lights(g, pairs.the(st))
+	if !pairs.the(st).placed {
+		traffic_population.tr_populate(g, pairs.the(st))
+	}
+	traffic_city.tr_incidents(g, pairs.the(st))
+	tr_cars(g, pairs.the(st), foci)
+	traffic_population.tr_population(g, pairs.the(st), foci)
+	traffic_gangs.tr_gangs(g, pairs.the(st), foci)
+	tr_people(g, pairs.the(st), foci)
+	pairs.clear(pairs.the(st).happened)
+	pairs.the(st).placed = true
+}
+
+fn traffic_data(g: game.Game) -> TrafficData? {
+	let c = g.traffic_config
+	return c!=none&&pairs.the(c).data!=none ? pairs.the(c).data : none
+}
+
+fn traffic_light(g: game.Game, j: int, axis: TrafficAxis) -> TrafficLight {
+	let t = traffic_data_of(g)
+	if j<0||j>=len(t.net.junctions)||!t.net.junctions[j].signal {
+		return TrafficLight.Green
+	}
+	return traffic_light2(t.rules.timing, t.offset[j], g.tick, axis)
+}
+
+fn traffic_light2(t: TrafficSignalTiming, offset: long, tick: long, axis: TrafficAxis) -> TrafficLight {
+	let ph = traffic_phase_time(t, offset, tick, axis)
+	return ph<t.green ? TrafficLight.Green : (ph<((t.green+t.yellow)&0xffffffff) ? TrafficLight.Yellow : TrafficLight.Red)
+}
+
+fn v3(p: vec.V2) -> vec.V3 {
+	return vec.V3 { x: p.x, y: num.zero(), z: p.y }
+}
+
+fn new_traffic_waypoint() -> TrafficWaypoint {
+	return TrafficWaypoint {
+		p: vec.V2 { x: num.zero(), y: num.zero() },
+		junction: -1,
+		axis: 0,
+		turn: 0
+	}
+}
+
+fn new_traffic_blow() -> TrafficBlow {
+	return TrafficBlow {
+		e: pools.nobody(),
+		damage: num.zero(),
+		tick: 0
+	}
+}
+
+fn new_traffic_patient() -> TrafficPatient {
+	return TrafficPatient {
+		type_: 65535,
+		at: vec.V2 { x: num.zero(), y: num.zero() },
+		release: 0,
+		citizen: -1
+	}
+}
+
+fn new_traffic_event() -> TrafficEvent {
+	return TrafficEvent {
+		type_: 0,
+		unit_type: 0,
+		pos: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		a: pools.nobody(),
+		b: pools.nobody(),
+		blow: num.zero()
+	}
+}
+
+fn new_traffic_light_prop() -> TrafficLightProp {
+	return TrafficLightProp {
+		e: pools.nobody(),
+		junction: -1,
+		axis: 0,
+		shown: 255
+	}
+}
+
+fn io_traffic(g: game.Game, a: archive.Archive) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	// cars, people and used cars are components (ECS-only E2.5); the stream keeps the former sorted lists
+	var cars = game_state.gather_by_index(g)
+	var people = game_state.gather_by_index2(g)
+	through.through_list_traffic_car(a, cars)
+	through.through_list_traffic_person(a, people)
+	through.through_list_traffic_light_prop(a, pairs.the(st).lights)
+	through.through_list_int(a, pairs.the(st).lit)
+	pairs.the(st).placed = archive.flag(a, pairs.the(st).placed)
+	pairs.the(st).next_adopt = archive.half(a, pairs.the(st).next_adopt)
+	pairs.the(st).next_emergency = archive.half(a, pairs.the(st).next_emergency)
+	if true {
+		let list = pools.by_index(g.traffic_used_car)
+		let n = archive.count(a, len(list), 12)
+		let used: [pairs.Pair[pools.Entity, long]] = []
+		if a.writing {
+			for e in list {
+				push(used, pairs.Pair { a: e, b: g.traffic_used_car.data[pools.row(g.traffic_used_car, e)].since })
+			}
+		} else {
+			pairs.resize_with(used, int(n), () => pairs.Pair { a: pools.new_entity(), b: 0 })
+		}
+		for row in used {
+			if !a.ok {
+				return
+			}
+			row.a = archive.entity(a, row.a)
+			row.b = archive.half(a, row.b)
+		}
+		if !a.writing&&a.ok {
+			for e in list {
+				pools.drop(g.traffic_used_car, e)
+			}
+			for i in 0..len(used) {
+				if !pools.alive(g.living, used[i].a)||i!=0&&used[i-1].a.index>=used[i].a.index {
+					archive.fail(a)
+					return
+				}
+				pools.put(g.traffic_used_car, used[i].a, TrafficUsedCar { since: used[i].b })
+			}
+		}
+	}
+	through.through_list_traffic_incident(a, pairs.the(st).incidents)
+	pairs.the(st).next_incident = archive.half(a, pairs.the(st).next_incident)
+	pairs.the(st).towed = archive.half(a, pairs.the(st).towed)
+	through.through_list_traffic_patient(a, pairs.the(st).patients)
+	through.through_list_traffic_event(a, pairs.the(st).happened)
+	through.through_list_traffic_blow(a, pairs.the(st).blows)
+	through.through_list_traffic_citizen(a, pairs.the(st).citizens)
+	pairs.the(st).citizen_cursor = archive.half(a, pairs.the(st).citizen_cursor)
+	through.through_list_traffic_car(a, pairs.the(st).gone)
+	if !a.writing&&a.ok&&(!game_state.scatter_by_index(g, cars)||!game_state.scatter_by_index2(g, people)) {
+		archive.fail(a)
+		return
+	}
+	if true {
+		let g_ = pairs.the(st).gang
+		g_.state = archive.small(a, g_.state, 1)
+		g_.leader = archive.signed(a, g_.leader, 4)
+		g_.target_ = archive.signed(a, g_.target_, 4)
+		g_.loot = archive.signed(a, g_.loot, 4)
+		through.through_list_int(a, g_.members)
+		g_.car = archive.entity(a, g_.car)
+		through.through_list_entity(a, g_.crew)
+		g_.until = archive.half(a, g_.until)
+		g_.call = archive.half(a, g_.call)
+		g_.held = archive.small(a, g_.held, 1)
+		through.through_list_entity(a, pairs.the(st).exempt)
+		pairs.the(st).next_gang = archive.half(a, pairs.the(st).next_gang)
+		pairs.the(st).gang_loot = archive.wide(a, pairs.the(st).gang_loot, 8)
+		pairs.the(st).gang_robberies = archive.half(a, pairs.the(st).gang_robberies)
+		pairs.the(st).gang_caught = archive.half(a, pairs.the(st).gang_caught)
+	}
+	if !a.writing {
+		for at_c in pools.by_index(g.traffic_car) {
+			let c = pools.get(g.traffic_car, at_c)
+			c.input = vehicle_controllers.new_vehicle_input()
+		}
+	}
+}
+
+fn hash_traffic(g: game.Game, h: digest.Hasher) {
+	let st = traffic_store(g)
+	if st==none {
+		return
+	}
+	let cars = game_state.gather_by_index(g)
+	let people = game_state.gather_by_index2(g)
+	digest.narrow(h, len(cars))
+	for c in cars {
+		digest.entity(h, c.e)
+		digest.narrow(h, c.kind)
+		digest.signed_narrow(h, c.last_stop)
+		digest.narrow(h, c.dwell_until)
+		digest.signed_narrow(h, c.line)
+		digest.narrow(h, c.line_leg)
+		digest.signed_narrow(h, c.service)
+		digest.signed_narrow(h, c.citizen)
+		digest.narrow(h, c.task)
+		digest.narrow(h, c.call)
+		digest.narrow(h, c.task_until)
+		digest.signed_narrow(h, c.dest_piece)
+		digest.signed_narrow(h, c.home_piece)
+		digest.number(h, c.dest_along)
+		digest.number(h, c.home_along)
+		digest.narrow(h, len(c.crew))
+		for cm in c.crew {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, c.wp)
+		digest.signed_narrow(h, c.tail_piece)
+		digest.signed_narrow(h, c.tail_dir)
+		digest.narrow(h, c.tail_lane)
+		digest.number(h, c.cruise)
+		digest.narrow(h, c.stopped)
+		digest.entity(h, c.blocker)
+		digest.entity(h, c.ignore)
+		digest.narrow(h, c.ignore_until)
+		digest.narrow(h, c.reverse_until)
+		digest.narrow(h, c.lost_since)
+		digest.number(h, c.anchor.x)
+		digest.number(h, c.anchor.y)
+		digest.narrow(h, c.anchor_tick)
+		digest.narrow(h, len(c.route))
+		for p in c.route {
+			digest.number(h, p.p.x)
+			digest.number(h, p.p.y)
+			digest.signed_narrow(h, p.junction)
+			digest.narrow(h, p.axis|(p.turn<<8&4294967295))
+		}
+	}
+	digest.narrow(h, len(people))
+	for p in people {
+		digest.entity(h, p.e)
+		digest.narrow(h, ordinal_ped_state(p.state)|((p.panic ? 1 : 0)<<8&4294967295))
+		digest.narrow(h, p.idx)
+		digest.narrow(h, p.leg_end)
+		digest.narrow(h, p.until)
+		digest.narrow(h, p.moved)
+		digest.signed_narrow(h, p.citizen)
+		digest.signed_narrow(h, p.goal)
+		digest.number(h, p.side)
+		digest.number(h, p.hp)
+		digest.point(h, p.last_pos)
+		digest.narrow(h, p.leg_pt)
+		digest.narrow(h, len(p.leg))
+		for q in p.leg {
+			digest.point(h, q)
+		}
+		digest.narrow(h, len(p.path))
+		for c in p.path {
+			digest.signed_narrow(h, c)
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).lights))
+	for l in pairs.the(st).lights {
+		digest.entity(h, l.e)
+		digest.signed_narrow(h, l.junction)
+		digest.narrow(h, l.axis|(l.shown<<8&4294967295))
+	}
+	digest.narrow(h, len(pairs.the(st).incidents))
+	for i in pairs.the(st).incidents {
+		digest.narrow(h, i.id)
+		digest.narrow(h, i.kind|(i.state<<8&4294967295))
+		digest.number(h, i.pos.x)
+		digest.number(h, i.pos.y)
+		digest.entity(h, i.subject)
+		digest.entity(h, i.offender)
+		digest.narrow(h, i.born)
+		digest.narrow(h, i.assigned)
+		digest.entity(h, i.responder)
+		digest.narrow(h, i.victim)
+		digest.narrow(h, i.fatal ? 1 : 0)
+		digest.signed_narrow(h, i.citizen)
+	}
+	digest.narrow(h, len(pairs.the(st).patients))
+	for q in pairs.the(st).patients {
+		digest.narrow(h, q.type_)
+		digest.number(h, q.at.x)
+		digest.number(h, q.at.y)
+		digest.narrow(h, q.release)
+		digest.signed_narrow(h, q.citizen)
+	}
+	digest.narrow(h, len(pairs.the(st).citizens))
+	digest.narrow(h, pairs.the(st).citizen_cursor)
+	for c in pairs.the(st).citizens {
+		if c.held||c.off||c.journey!=0 {
+			digest.narrow(h, c.held ? 1 : 0)
+			digest.narrow(h, c.off ? 1 : 0)
+			digest.narrow(h, c.journey)
+		}
+	}
+	if true {
+		let g_ = pairs.the(st).gang
+		digest.narrow(h, g_.state)
+		digest.signed_narrow(h, g_.leader)
+		digest.signed_narrow(h, g_.target_)
+		digest.signed_narrow(h, g_.loot)
+		digest.entity(h, g_.car)
+		digest.narrow(h, g_.until)
+		digest.narrow(h, g_.call)
+		digest.narrow(h, g_.held)
+		digest.narrow(h, len(g_.members))
+		for cm in g_.members {
+			digest.signed_narrow(h, cm)
+		}
+		digest.narrow(h, len(g_.crew))
+		for cm in g_.crew {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, len(pairs.the(st).exempt))
+		for cm in pairs.the(st).exempt {
+			digest.entity(h, cm)
+		}
+		digest.narrow(h, pairs.the(st).next_gang)
+		digest.wide(h, unchecked(long(u64(pairs.the(st).gang_loot))))
+		digest.narrow(h, pairs.the(st).gang_robberies)
+		digest.narrow(h, pairs.the(st).gang_caught)
+	}
+	for c in pairs.the(st).citizens {
+		digest.narrow(h, c.type_|(c.shift<<16&4294967295)|(c.state<<24&4294967295))
+		digest.signed_narrow(h, c.home)
+		digest.signed_narrow(h, c.work)
+		digest.entity(h, c.e)
+		digest.number(h, c.from.x)
+		digest.number(h, c.from.y)
+		digest.narrow(h, c.left)
+		digest.narrow(h, c.eta)
+		digest.narrow(h, c.commute|(c.leg<<8&4294967295)|(c.car_type<<16&4294967295))
+		digest.entity(h, c.car)
+		digest.signed_narrow(h, c.stop_a)
+		digest.signed_narrow(h, c.stop_b)
+		digest.signed_narrow(h, c.line)
+		digest.signed_narrow(h, c.school)
+		digest.narrow(h, c.via)
+	}
+	digest.narrow(h, len(pairs.the(st).blows))
+	for b in pairs.the(st).blows {
+		digest.entity(h, b.e)
+		digest.number(h, b.damage)
+		digest.narrow(h, b.tick)
+	}
+	digest.narrow(h, len(pairs.the(st).happened))
+	for e in pairs.the(st).happened {
+		digest.narrow(h, e.type_|(e.unit_type<<16&4294967295))
+		digest.point(h, e.pos)
+		digest.entity(h, e.a)
+		digest.entity(h, e.b)
+		digest.number(h, e.blow)
+	}
+	digest.narrow(h, pairs.the(st).next_incident)
+	digest.narrow(h, pairs.the(st).towed)
+	let used = pools.by_index(g.traffic_used_car)
+	digest.narrow(h, len(used))
+	for e in used {
+		digest.entity(h, e)
+		digest.narrow(h, g.traffic_used_car.data[pools.row(g.traffic_used_car, e)].since)
+	}
+	digest.narrow(h, len(pairs.the(st).gone))
+	for c in pairs.the(st).gone {
+		digest.entity(h, c.e)
+		digest.narrow(h, c.call)
+		digest.narrow(h, len(c.crew))
+		for cm in c.crew {
+			digest.entity(h, cm)
+		}
+	}
+	digest.narrow(h, len(pairs.the(st).lit))
+	for j in pairs.the(st).lit {
+		digest.signed_narrow(h, j)
+	}
+	digest.narrow(h, pairs.the(st).placed ? 1 : 0)
+	digest.narrow(h, pairs.the(st).next_adopt)
+	digest.narrow(h, pairs.the(st).next_emergency)
+}
+
+fn io3(a: archive.Archive, l: TrafficLightProp) {
+	l.e = archive.entity(a, l.e)
+	l.junction = archive.signed(a, l.junction, 4)
+	l.axis = archive.small(a, l.axis, 1)
+	l.shown = archive.small(a, l.shown, 1)
+}
+
+fn io6(a: archive.Archive, e: TrafficEvent) {
+	e.type_ = archive.small(a, e.type_, 2)
+	e.unit_type = archive.small(a, e.unit_type, 2)
+	e.pos = archive.point(a, e.pos)
+	e.a = archive.entity(a, e.a)
+	e.b = archive.entity(a, e.b)
+	e.blow = archive.number(a, e.blow)
+}
+
+fn io7(a: archive.Archive, b: TrafficBlow) {
+	b.e = archive.entity(a, b.e)
+	b.damage = archive.number(a, b.damage)
+	b.tick = archive.half(a, b.tick)
+}
+
+fn io5(a: archive.Archive, q: TrafficPatient) {
+	q.type_ = archive.small(a, q.type_, 2)
+	q.at.x = archive.number(a, q.at.x)
+	q.at.y = archive.number(a, q.at.y)
+	q.release = archive.half(a, q.release)
+	q.citizen = archive.signed(a, q.citizen, 4)
+}
+
+fn io4(a: archive.Archive, i: TrafficIncident) {
+	i.id = archive.half(a, i.id)
+	i.kind = archive.small(a, i.kind, 1)
+	i.state = archive.small(a, i.state, 1)
+	i.pos.x = archive.number(a, i.pos.x)
+	i.pos.y = archive.number(a, i.pos.y)
+	i.subject = archive.entity(a, i.subject)
+	i.offender = archive.entity(a, i.offender)
+	i.born = archive.half(a, i.born)
+	i.assigned = archive.half(a, i.assigned)
+	i.responder = archive.entity(a, i.responder)
+	i.victim = archive.small(a, i.victim, 2)
+	i.fatal = archive.flag(a, i.fatal)
+	i.citizen = archive.signed(a, i.citizen, 4)
+}
+
+fn io8(a: archive.Archive, c: TrafficCitizen) {
+	c.type_ = archive.small(a, c.type_, 2)
+	c.home = archive.signed(a, c.home, 4)
+	c.work = archive.signed(a, c.work, 4)
+	c.shift = archive.small(a, c.shift, 1)
+	c.state = archive.small(a, c.state, 1)
+	c.e = archive.entity(a, c.e)
+	c.from.x = archive.number(a, c.from.x)
+	c.from.y = archive.number(a, c.from.y)
+	c.left = archive.half(a, c.left)
+	c.eta = archive.half(a, c.eta)
+	c.commute = archive.small(a, c.commute, 1)
+	c.leg = archive.small(a, c.leg, 1)
+	c.car_type = archive.small(a, c.car_type, 2)
+	c.car = archive.entity(a, c.car)
+	c.stop_a = archive.signed(a, c.stop_a, 4)
+	c.stop_b = archive.signed(a, c.stop_b, 4)
+	c.line = archive.signed(a, c.line, 2)
+	c.school = archive.signed(a, c.school, 4)
+	c.via = archive.small(a, c.via, 1)
+	c.held = archive.flag(a, c.held)
+	c.off = archive.flag(a, c.off)
+	c.journey = archive.small(a, c.journey, 1)
+}
+
+fn io2(a: archive.Archive, p: TrafficPerson) {
+	p.e = archive.entity(a, p.e)
+	p.state = ped_state_of(archive.small(a, ordinal_ped_state(p.state), 1))
+	through.through_list_int(a, p.path)
+	p.idx = archive.small(a, p.idx, 2)
+	p.leg_end = archive.small(a, p.leg_end, 2)
+	through.through_list_v3(a, p.leg)
+	p.leg_pt = archive.small(a, p.leg_pt, 2)
+	p.until = archive.half(a, p.until)
+	p.moved = archive.half(a, p.moved)
+	p.side = archive.number(a, p.side)
+	p.hp = archive.number(a, p.hp)
+	p.last_pos = archive.point(a, p.last_pos)
+	p.panic = archive.flag(a, p.panic)
+	p.citizen = archive.signed(a, p.citizen, 4)
+	p.goal = archive.signed(a, p.goal, 4)
+}
+
+fn io(a: archive.Archive, c: TrafficCar) {
+	c.service = archive.signed(a, c.service, 1)
+	c.task = archive.small(a, c.task, 1)
+	c.call = archive.half(a, c.call)
+	c.task_until = archive.half(a, c.task_until)
+	c.dest_piece = archive.signed(a, c.dest_piece, 4)
+	c.home_piece = archive.signed(a, c.home_piece, 4)
+	c.dest_along = archive.number(a, c.dest_along)
+	c.home_along = archive.number(a, c.home_along)
+	through.through_list_entity(a, c.crew)
+	c.citizen = archive.signed(a, c.citizen, 4)
+	c.line = archive.signed(a, c.line, 2)
+	c.line_leg = archive.small(a, c.line_leg, 2)
+	c.e = archive.entity(a, c.e)
+	c.kind = archive.small(a, c.kind, 1)
+	c.last_stop = archive.signed(a, c.last_stop, 4)
+	c.dwell_until = archive.half(a, c.dwell_until)
+	through.through_list_traffic_waypoint(a, c.route)
+	c.wp = archive.small(a, c.wp, 2)
+	c.tail_piece = archive.signed(a, c.tail_piece, 4)
+	c.tail_dir = archive.signed(a, c.tail_dir, 1)
+	c.tail_lane = archive.small(a, c.tail_lane, 1)
+	c.cruise = archive.number(a, c.cruise)
+	c.stopped = archive.half(a, c.stopped)
+	c.blocker = archive.entity(a, c.blocker)
+	c.ignore = archive.entity(a, c.ignore)
+	c.ignore_until = archive.half(a, c.ignore_until)
+	c.reverse_until = archive.half(a, c.reverse_until)
+	c.lost_since = archive.half(a, c.lost_since)
+	c.anchor.x = archive.number(a, c.anchor.x)
+	c.anchor.y = archive.number(a, c.anchor.y)
+	c.anchor_tick = archive.half(a, c.anchor_tick)
+}
+
+fn io9(a: archive.Archive, p: TrafficWaypoint) {
+	p.p.x = archive.number(a, p.p.x)
+	p.p.y = archive.number(a, p.p.y)
+	p.junction = archive.signed(a, p.junction, 4)
+	p.axis = archive.small(a, p.axis, 1)
+	p.turn = archive.small(a, p.turn, 1)
+}

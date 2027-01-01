@@ -77,7 +77,7 @@ All new or changed interactive camera, viewport, gameplay, SDK, plugin and tool 
 
 ## Canonical InputFlow API
 
-For native CMake projects link `NEMI::InputFlow` (or `NEMI::lib_inputflow`), both aliases of the original header-only `nemi_lib_input` target. `NEMI::lib_input` is retained for older projects.
+For native CMake projects link `NEMI::InputFlow` (or `NEMI::lib_inputflow`), both aliases of `nemi_lib_input`: it brings the engine, or without it the small library `nemi_input_flow`. The rules are Fledge: `engine/fledge/input_flow.fdg` and its neighbours. `NEMI::lib_input` is retained for older projects.
 
 For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `nemi::lib::gameplay::inputflow::InputFlow` with `InputAction`, `InputContext`, `InputValue` and the other re-exported types. For platform hosts include `engine/platform/InputFlow.h`, using `platform::InputFlowAdapter`, `platform::InputFlowUsers`, `platform::InputFlowUserProfiles`, `platform::inputflow_config` and `platform::inputflow_presets`. Keep `EnhancedInput.h`, `enhanced::InputSystem`, `NEMI::lib_input`, `input/actions.json` and existing user profiles working for older games. Do not rename an authored asset or a serialized gameplay command to achieve branding.
 
@@ -97,7 +97,7 @@ For new C++ games include `"engine/platform/input/InputFlowCore.h"` and use `nem
   pointer cancellation and forward the host's resolved select, drag and cancel gestures. The
   browser-only preview uses the platform drag-and-drop widget lifecycle.
 - A client without touch controls of its own: `ui::TouchControls` (`engine/ui/TouchControls.h`) draws a move stick, buttons, pedals and drag-to-look and presses the bindings of actions (`InputFlowAdapter::pressAction`, `setVirtualAxis`). Actor and voxel projects have it already; tune it with game.json `touchControls`. See `docs/enhanced-input.md` § On-screen controls.
-- Game UI (RmlUi) scroll boxes: `UiLayer` already pans any `overflow: auto | scroll` box with a finger and flings it on release (`engine/ui/UiTouchScroll.h`, InputFlow context `UI.TouchScroll`). Make a list scroll by giving it a size and `overflow-y: auto`; do not add Lua or C++ drag handlers for it. See `docs/enhanced-input.md` § Touch scrolling in game UI.
+- Game UI (RmlUi) scroll boxes: `UiLayer` already pans any `overflow: auto | scroll` box with a finger and flings it on release (`engine/fledge/ui_touch.fdg`, InputFlow context `UI.TouchScroll`). Make a list scroll by giving it a size and `overflow-y: auto`; do not add Lua or C++ drag handlers for it. See `docs/enhanced-input.md` § Touch scrolling in game UI.
 - 2D Studio Web panels and package panels (plans, schematics, site maps): `createPanelInput` from `studio-ui` forwards DOM samples to `studio.panelInput`; `apps/studio-native/StudioPanelInput.h` resolves select/drag/pan/zoom/hover/rotate/delete/cancel. See `docs/enhanced-input.md` § 2D Studio Web panels. Do not attach raw pointer handlers that decide actions.
 
 ## Implementation workflow

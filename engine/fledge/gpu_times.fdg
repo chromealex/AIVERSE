@@ -1,0 +1,279 @@
+// How long the GPU took, for many users of one device: a device gives every time once, with the tag it was asked with, so all of them ask here
+// and each gets its own. The arrays belong to the caller, start with zeros, and are used on the thread of the device only.
+
+const SEQUENCE = 281474976710655 // of the tags given out here, below 16 bits that say whose they are
+const FRAMES = -11910 // 0xD17A, times of whole frames
+const SCOPES = -11909 // 0xD17B, times of parts of a frame
+
+const CLIENTS = 32
+const WAITING = 64
+const KEPT = 64 // times of one client that are kept for it, the last ones
+const OLD = 128 // times of tags that were not given out here
+
+value struct FrameTag {
+	raw: long
+	client: long
+	tag: long // what the client calls it
+}
+
+value struct GpuTime {
+	tag: long
+	ms: f64
+	client: long
+	valid: bool
+}
+
+value struct ScopeTag {
+	raw: long
+	fence: long // that was next when it began
+	ms: f64
+	state: int // WAITS, BAD or GOOD
+}
+
+const WAITS = 0
+const BAD = 1
+const GOOD = 2
+
+// ---- whole frames. Places in the head:
+
+const LAST_CLIENT = 0
+const LAST_TAG = 1
+const TAGS = 2 // how many
+const TIMES = 3
+const STRANGE = 4 // times whose tag nobody waits for
+const DROPPED = 5 // times that a client did not take soon enough
+const COUNT = 6 // clients, whose numbers follow
+const HEAD = 39
+
+fn _client(h: [long], client: long) -> int {
+	for i in 0..int(h[COUNT]) {
+		if h[COUNT+1+i]==client { return i }
+	}
+	return -1
+}
+
+// A number for a new client, 0 if there are too many.
+fn subscribe(h: [long]) -> long {
+	if h[COUNT]>=CLIENTS { return 0 }
+	for _ in 0..CLIENTS+2 {
+		h[LAST_CLIENT] = h[LAST_CLIENT]+1&0xFFFFFFFF
+		if h[LAST_CLIENT]!=0&&_client(h, h[LAST_CLIENT])<0 { break }
+	}
+	h[COUNT] += 1
+	h[COUNT+int(h[COUNT])] = h[LAST_CLIENT]
+	return h[LAST_CLIENT]
+}
+
+fn unsubscribe(h: [long], tags: [FrameTag], times: [GpuTime], client: long) {
+	let at = _client(h, client)
+	if at<0 { return }
+	h[COUNT+1+at] = h[COUNT+int(h[COUNT])]
+	h[COUNT] -= 1
+	_forget(h, tags, client, 0, true)
+	var n = 0
+	for i in 0..int(h[TIMES]) {
+		if times[i].client==client { continue }
+		times[n] = times[i]
+		n += 1
+	}
+	h[TIMES] = n
+}
+
+// The client does not wait for this one any more.
+fn cancel(h: [long], tags: [FrameTag], client, tag: long) { _forget(h, tags, client, tag, false) }
+
+fn _forget(h: [long], tags: [FrameTag], client, tag: long, all: bool) {
+	var n = 0
+	for i in 0..int(h[TAGS]) {
+		if tags[i].client==client&&(all||tags[i].tag==tag) { continue }
+		tags[n] = tags[i]
+		n += 1
+	}
+	h[TAGS] = n
+}
+
+// The tag to ask the device with, 0 if there are too many. It waits once the caller has added 1 to the TAGS of the head, which it does if the
+// device agrees.
+fn ask(h: [long], tags: [FrameTag], client, tag: long) -> long {
+	let n = int(h[TAGS])
+	if n>=WAITING||_client(h, client)<0 { return 0 }
+	var raw: long = 0
+	for _ in 0..n+1 {
+		h[LAST_TAG] = h[LAST_TAG]+1&SEQUENCE
+		raw = long(FRAMES)<<48|h[LAST_TAG]
+		if _tagged(h, tags, raw)<0 { break }
+	}
+	tags[n] = FrameTag { raw, client, tag }
+	return raw
+}
+
+fn _tagged(h: [long], tags: [FrameTag], raw: long) -> int {
+	for i in 0..int(h[TAGS]) {
+		if tags[i].raw==raw { return i }
+	}
+	return -1
+}
+
+// From the device. There has to be a free place in `times`.
+fn arrive(h: [long], tags: [FrameTag], times: [GpuTime], raw: long, ms: f64, valid: bool) {
+	let at = _tagged(h, tags, raw)
+	if at<0 {
+		h[STRANGE] += 1
+		return
+	}
+	let t = tags[at]
+	h[TAGS] -= 1
+	tags[at] = tags[int(h[TAGS])]
+	let n = int(h[TIMES])
+	var first = -1
+	var kept = 0
+	for i in 0..n {
+		if times[i].client!=t.client { continue }
+		if kept==0 { first = i }
+		kept += 1
+	}
+	if kept>=KEPT {
+		for i in first+1..n { times[i-1] = times[i] }
+		h[TIMES] -= 1
+		h[DROPPED] += 1
+	}
+	times[int(h[TIMES])] = GpuTime { tag: t.tag, ms, client: t.client, valid }
+	h[TIMES] += 1
+}
+
+// The times of one client in the order they came, at most KEPT -> how many.
+fn take(h: [long], times, to: [GpuTime], client: long) -> int {
+	var n = 0
+	var others = 0
+	for i in 0..int(h[TIMES]) {
+		let t = times[i]
+		if t.client==client {
+			to[n] = t
+			n += 1
+		} else {
+			times[others] = t
+			others += 1
+		}
+	}
+	h[TIMES] = others
+	return n
+}
+
+// ---- parts of a frame. Places in the head:
+
+const LAST_SCOPE = 0
+const PARTS = 1 // that wait, or have a time that nobody took
+const OLD_FIRST = 2 // in `old`, a ring
+const OLD_COUNT = 3
+const SCOPE_HEAD = 4
+
+const PATIENCE = 240 // fences after its own until a part is given up
+
+// The tag to begin a part with, 0 if that cannot be. It waits once the caller has added 1 to PARTS, as with `ask`.
+fn scope(h: [long], parts: [ScopeTag], fence: long) -> long {
+	let n = int(h[PARTS])
+	if n>=WAITING||h[LAST_SCOPE]==SEQUENCE||fence==0 { return 0 }
+	h[LAST_SCOPE] += 1
+	let raw = long(SCOPES)<<48|h[LAST_SCOPE]
+	parts[n] = ScopeTag { raw, fence, ms: 0.0, state: WAITS }
+	return raw
+}
+
+fn _part(h: [long], parts: [ScopeTag], raw: long) -> int {
+	for i in 0..int(h[PARTS]) {
+		if parts[i].raw==raw { return i }
+	}
+	return -1
+}
+
+fn _end(h: [long], parts: [ScopeTag], at: int) {
+	h[PARTS] -= 1
+	parts[at] = parts[int(h[PARTS])]
+}
+
+fn drop_scope(h: [long], parts: [ScopeTag], raw: long) {
+	let at = _part(h, parts, raw)
+	if at>=0 { _end(h, parts, at) }
+}
+
+// Only the first time of a tag counts. Those that others asked the device for itself go into `old`, the last ones.
+fn scope_arrive(h: [long], parts: [ScopeTag], old: [GpuTime], raw: long, ms: f64, valid: bool) {
+	if raw>>48==SCOPES {
+		let at = _part(h, parts, raw)
+		if at<0||parts[at].state!=WAITS { return }
+		var p = parts[at]
+		p.ms = ms
+		p.state = valid ? GOOD : BAD
+		parts[at] = p
+		return
+	}
+	if h[OLD_COUNT]>=OLD {
+		h[OLD_FIRST] = (h[OLD_FIRST]+1)%OLD
+		h[OLD_COUNT] -= 1
+	}
+	old[int((h[OLD_FIRST]+h[OLD_COUNT])%OLD)] = GpuTime { tag: raw, ms, client: 0, valid }
+	h[OLD_COUNT] += 1
+}
+
+// Those of clients that are gone may not keep their places.
+fn scope_expire(h: [long], parts: [ScopeTag], done: long) {
+	var i = 0
+	while i<int(h[PARTS]) {
+		if done-parts[i].fence>PATIENCE { _end(h, parts, i) }
+		else { i += 1 }
+	}
+}
+
+// Whether there is a time, which is in to[0] then and not here any more.
+fn scope_take(h: [long], parts: [ScopeTag], to: [GpuTime], raw: long) -> bool {
+	let at = _part(h, parts, raw)
+	if at<0||parts[at].state==WAITS { return false }
+	to[0] = GpuTime { tag: raw, ms: parts[at].ms, client: 0, valid: parts[at].state==GOOD }
+	_end(h, parts, at)
+	return true
+}
+
+fn take_old(h: [long], old, to: [GpuTime]) -> int {
+	let n = int(h[OLD_COUNT])
+	for i in 0..n { to[i] = old[(int(h[OLD_FIRST])+i)%OLD] }
+	h[OLD_FIRST] = 0
+	h[OLD_COUNT] = 0
+	return n
+}
+
+test "every client gets its own times" {
+	let h: [long] = array(HEAD, 0)
+	let tags = array(WAITING, FrameTag { raw: 0, client: 0, tag: 0 })
+	let times = array(8, GpuTime { tag: 0, ms: 0.0, client: 0, valid: false })
+	let a = subscribe(h)
+	let b = subscribe(h)
+	let first = ask(h, tags, a, 7)
+	h[TAGS] += 1
+	let second = ask(h, tags, b, 7)
+	h[TAGS] += 1
+	assert first!=second&&ask(h, tags, 9, 7)==0
+	arrive(h, tags, times, second, 2.0, true)
+	arrive(h, tags, times, first, 1.0, false)
+	arrive(h, tags, times, first, 1.0, false)
+	assert h[STRANGE]==1&&h[TIMES]==2&&h[TAGS]==0
+	let to = array(KEPT, times[0])
+	assert take(h, times, to, a)==1&&to[0].tag==7&&!to[0].valid
+	assert take(h, times, to, a)==0&&take(h, times, to, b)==1&&to[0].ms==2.0
+}
+
+test "a part of a frame is given up after a while" {
+	let h: [long] = array(SCOPE_HEAD, 0)
+	let parts = array(WAITING, ScopeTag { raw: 0, fence: 0, ms: 0.0, state: 0 })
+	let old = array(OLD, GpuTime { tag: 0, ms: 0.0, client: 0, valid: false })
+	let a = scope(h, parts, 5)
+	h[PARTS] += 1
+	let b = scope(h, parts, 6)
+	h[PARTS] += 1
+	scope_arrive(h, parts, old, b, 3.0, true)
+	scope_arrive(h, parts, old, 12, 4.0, true)
+	scope_expire(h, parts, 246)
+	assert h[PARTS]==1&&!scope_take(h, parts, old, a)
+	let to = [old[0]]
+	assert scope_take(h, parts, to, b)&&to[0].ms==3.0&&h[PARTS]==0
+	assert take_old(h, old, to)==1&&to[0].tag==12
+}

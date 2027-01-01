@@ -1,0 +1,68 @@
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use game/twin_tick as twin
+
+fn _run(body:str) -> twin.Hook! {
+	let h = twin.prepare_module("function tick(s) "+body+" end","meter",{})?
+	twin.tick(h,game.new_game())
+	return h
+}
+
+test "twin array copy validates mixed entries at writeback and keeps the previous state" {
+	let h = _run("s.a.x={5,6,7} s.a.x[1]=99 s.v.first=s.a.x[1] local a=s.a.x local b=a a[2]='x' b[0]=42 b[11]=9 s.v.low=a[0] s.v.high=a[11] s.v.old=s.a.x[2] s.a.y={11} s.a.y=b")?
+	assert h.errors==1&&h.last=="tick: meter.twin.lua:1: s.a.y[2]: integer expected (fx values raw: fx.rawof(x))"
+	assert h.fields["first"]==5&&h.fields["high"]==9&&h.fields["low"]==42&&h.fields["old"]==6
+	assert len(h.arrays["y"])==1&&h.arrays["y"][0]==11
+}
+
+test "twin array copy restores integers through an alias and iterates a changed row" {
+	let h = _run("s.a.x={5,6,7} local a=s.a.x local b=a a[2]=true b[2]=12 a[0]=88 a.note=7 s.a.y=b s.v.size=#b s.v.note=b.note")?
+	assert h.errors==0&&h.fields["note"]==7&&h.fields["size"]==3
+	let y = h.arrays["y"]
+	assert len(y)==3&&y[0]==5&&y[1]==12&&y[2]==7
+	let loop = _run("s.a.x={1,2,3} local a=s.a.x for i,t in ipairs(a) do if i==1 then a[2]='ok' end if t=='ok' then s.v.seen=i end end")?
+	assert loop.errors==0&&loop.fields["seen"]==2&&loop.arrays["x"][1]==2
+}
+
+test "twin array copy evaluates the index before reporting the missing field" {
+	let sources = [
+		"local a=s.a.none[1]",
+		"local a=#s.a.none",
+		"local k='none' local a=s.a[k][1]",
+		"s.a.none[1]=2",
+		"local function get() s.v.ran=1 return 2 end local x=s.a.none[get()]"
+	]
+	for i in 0..len(sources) {
+		let h = _run(sources[i])?
+		let label = i==2 ? "?" : "none"
+		let action = i==1 ? "get length of" : "index"
+		assert h.errors==1&&h.last=="tick: meter.twin.lua:1: attempt to "+action+" a nil value (field '"+label+"')"
+		if i==4 { assert h.fields["ran"]==1 }
+		assert len(h.arrays)==0
+	}
+}
+
+fn _match() -> run.Run! {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income""}]}")?
+	let source = "function tick(s) s.a.x={5,6,7} local a=s.a.x local b=a a[2]=true b[2]=12 a[0]=88 a.note=7 s.a.y=b s.v.size=#b s.v.note=b.note end"
+	data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source))
+	w.rules = data.write(rules)
+	return setup.begin(w)?.run
+}
+
+test "twin array copy keeps only published integers on disk and shared rollback" {
+	let r = _match()?
+	let snap = run.share_moment(r)
+	assert run.step(r)
+	let hash = run.checksum(r)
+	let restored = _match()?
+	assert run.read(restored,run.write(r))==""&&run.checksum(restored)==hash
+	let arrays = restored.g.core.native.legacy["income"]
+	assert arrays["x"][1]==6&&arrays["y"][1]==12&&len(arrays["y"])==3
+	run.go_back(r,snap)
+	assert len(r.g.core.native.legacy["income"])==0
+	assert run.step(r)&&run.checksum(r)==hash
+}

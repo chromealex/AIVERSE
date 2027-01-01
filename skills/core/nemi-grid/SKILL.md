@@ -1,6 +1,6 @@
 ---
 name: nemi-grid
-description: Use Nemi C++ grid capabilities for four-neighbor multi-source distance fields, including native modules of external game projects.
+description: Use Nemi C++ grid capabilities for distance fields, connected parts and spreading values in 2D and 3D, including native modules of external game projects.
 ---
 
 # Nemi grid
@@ -10,10 +10,10 @@ Resolve paths relative to the engine root. Read `libraries/catalog.json`,
 
 ## Select and integrate
 
-- Layer: **simulation**. Current coverage: Four-neighbor multi-source distance fields.
-- Read `libraries/include/nemilib/Grid.h` as the current API authority. No Lua implementation is required.
-- Use row-major IDs. False/nil cells are blocked. Bound work and cache under NativeState. Test borders and unreachable cells.
-- Call `nemi_native_module(...)` in the external game native/CMakeLists.txt, then `target_link_libraries(nemi_native_<id> PRIVATE NEMI::libraries)`. Include `<nemilib/Grid.h>`. The engine defines the target before loading game modules; do not add a second libraries subdirectory.
+- Layer: **simulation**. Current coverage: distance fields, connected parts and spreading values in 2D and 3D.
+- The functions are the Fledge package [grid](https://github.com/chromealex/fledge/tree/main/packages/grid): Fledge code uses `grid` and `grid/volume` directly. C++ calls some of them through `engine/fledge/Grid.h`, which is the authority for that API. No Lua implementation is required.
+- Use row-major IDs. Cells that are 0 are blocked. Bound work and cache under NativeState. Test borders and unreachable cells.
+- Call `nemi_native_module(...)` in the external game native/CMakeLists.txt, then `target_link_libraries(nemi_native_<id> PRIVATE NEMI::libraries)`. Include `engine/fledge/Grid.h` and link `nemi_fledge`. The engine defines the target before loading game modules; do not add a second libraries subdirectory.
 - Use `examples/native/libraries` as a compiling project-local example.
 - Pin with `python3 tools/libraries/catalog.py pin grid --project /absolute/game` for C++ foundation entries; verify with the same command using `verify` before upgrading.
 - Do not copy algorithms into the game. Extend the common library if a reusable operation is missing.
@@ -41,10 +41,7 @@ Build selection: `NEMI::lib_grid`; native OBJECT modules call
 `nemi_native_use_libraries(target grid)`. Only this header library and its
 declared dependencies are selected. See `skills/catalog.json` for dependency and responsibility routing.
 
-Grid.h now provides gridFloodFill, gridComponents (minimum row-major ID labels), gridMorphology (dilate/erode, outside treated as zero), gridBoundary. Four/eight connectivity, bounded dimensions and iterations. No build/tests yet.
+Only in the package, without a C++ wrapper: `distance` from seeds, `flood_fill`, `morphology`, `boundary`, `watershed`.
+Limits: 262144 cells in 2D, 1048576 in 3D, 256 steps. Test: `fledge_grid`.
 
-GridFields.h adds exact integer squared Euclidean distance, signed squared distance (not linear SDF; infinity sentinel for absent class), and bounded max propagation with attenuation. No build/tests yet.
-
-GridVolume.h: 6/18/26 connectivity, volumeDistance (hop distance), volumeFloodFill, volumeComponents, cap 1048576 voxels. GridWatershed.h: seeded priority flood with fixed seeds and deterministic lexicographic relaxation; not physical hydrology. No tests yet.
-
-GPU twin (package 0.4.0): `<nemilib/algorithms/GpuGridFields.h>` (`GpuGridFields`, needs the repository root on the include path and a `gfx::Device`). `squaredDistance` / `signedSquaredDistance` run the same separable lower envelope per row and per column; `propagate` runs the same Jacobi passes; `volumeBegin` + `volumeStep` relax BFS distances or component labels until a pass reports no change in its `flags` slot (use it for `volumeDistance`, `volumeFloodFill` via `gpuVolumeFloodCells`, `volumeComponents`, and `gridComponents` as a volume of depth 1). Results are bit-identical to the CPU functions. `gridWatershed` has no GPU twin: its key is not monotone under extension, so only the CPU priority order defines the result. Tests `compute_gpu_vulkan`, `compute_gpu_gles`, `compute_gpu_metal`; see docs/compute-gpu.md.
+GPU twin (package 0.4.0): `<nemilib/algorithms/GpuGridFields.h>` (`GpuGridFields`, needs the repository root on the include path and a `gfx::Device`). `squaredDistance` / `signedSquaredDistance` run the same separable lower envelope per row and per column; `propagate` runs the same Jacobi passes; `volumeBegin` + `volumeStep` relax BFS distances or component labels until a pass reports no change in its `flags` slot (use it for `volumeDistance`, `volumeFloodFill` via `gpuVolumeFloodCells`, `volumeComponents`, and `gridComponents` as a volume of depth 1). Results are bit-identical to the CPU functions. Tests `compute_gpu_vulkan`, `compute_gpu_gles`, `compute_gpu_metal`; see docs/compute-gpu.md.

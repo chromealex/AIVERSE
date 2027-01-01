@@ -42,7 +42,7 @@ public:
 
 private:
     SocketHandle s_ = SocketHandle(-1);
-    int family_ = 0;
+    bool v6_ = false; // takes both families
 };
 
 class TcpSocket {

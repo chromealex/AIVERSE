@@ -1,4 +1,7 @@
+// Calls engine/fledge/mesh_merge.fdg for the lists of vertices and indices.
 #include "ModelMerge.h"
+#include "ModelRows.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -6,18 +9,27 @@
 
 namespace nemi::render {
 namespace {
-struct Range { uint32_t first = 0, count = 0, minVertex = 0, maxVertex = 0; };
-Range rangeOf(const Model& m, const Primitive& p) {
-    Range r{p.firstIndex, p.indexCount, ~0u, 0};
-    for (uint32_t i = 0; i < p.indexCount; ++i) { const uint32_t v = m.indices.at(p.firstIndex + i); r.minVertex = std::min(r.minVertex, v); r.maxVertex = std::max(r.maxVertex, v); }
-    if (!p.indexCount) r.minVertex = r.maxVertex = 0;
-    return r;
+using namespace fledge::detail;
+static_assert(sizeof(ModelVertex) == 60 && sizeof(mat4) == sizeof(::mat4));
+fl_arr_u32 words(std::span<const ModelVertex> list) { return {reinterpret_cast<uint32_t*>(const_cast<ModelVertex*>(list.data())), int64_t(list.size() * 15)}; }
+fl_arr_f32 numbers(std::span<const ModelVertex> list) { return {reinterpret_cast<float*>(const_cast<ModelVertex*>(list.data())), int64_t(list.size() * 15)}; }
+::mat4 given(const mat4& m) {
+    ::mat4 out;
+    std::memcpy(&out, m.m, sizeof out);
+    return out;
+}
+// The vertices that a part uses, from the lowest to the highest one.
+struct Used { uint32_t first = 0, count = 0; };
+Used usedBy(const Model& m, const Primitive& p) {
+    if (size_t(p.firstIndex) + p.indexCount > m.indices.size()) throw std::out_of_range("model merge: indices of a part");
+    const VertexRange r = nemi_fdg_merge_range(view(m.indices), int32_t(p.firstIndex), int32_t(p.indexCount));
+    if (r.high >= int64_t(m.vertices.size()) || r.low < 0) throw std::out_of_range("model merge: vertex of a part");
+    return {uint32_t(r.low), uint32_t(r.high - r.low + 1)};
 }
 float det3(const mat4& w) {
     return w.at(0,0) * (w.at(1,1) * w.at(2,2) - w.at(1,2) * w.at(2,1)) - w.at(0,1) * (w.at(1,0) * w.at(2,2) - w.at(1,2) * w.at(2,0)) +
            w.at(0,2) * (w.at(1,0) * w.at(2,1) - w.at(1,1) * w.at(2,0));
 }
-float3 safeNormalize(float3 v, float3 fallback) { const float l = length(v); return l > 1e-12f ? v * (1.0f / l) : fallback; }
 }
 
 namespace {
@@ -64,9 +76,8 @@ size_t prepareMaterialBatches(Model& m) {
         for (const auto& p : mesh.primitives)
             if (!p.jointPalette.empty() || p.morphTargets || !p.variantMaterial.empty()) return 0;
     }
-    std::map<std::pair<uint32_t, int>, uint32_t> remap;
-    std::vector<int> owners(m.vertices.size(), -1);
-    size_t covered = 0;
+    std::vector<uint32_t> parts; // of all batches: first index, indices, material
+    size_t covered = 0, added = 0;
     for (auto& mesh : m.meshes) {
         std::vector<MaterialBatch> groups;
         for (size_t i = 0; i < mesh.primitives.size(); ++i) {
@@ -84,31 +95,33 @@ size_t prepareMaterialBatches(Model& m) {
         for (auto& group : groups) {
             if (group.parts.size() < 2) continue;
             auto& batch = group.primitive;
-            batch.firstIndex = uint32_t(m.indices.size()); batch.indexCount = 0;
+            batch.firstIndex = uint32_t(m.indices.size() + added); batch.indexCount = 0;
             batch.firstVertex = 0; batch.vertexCount = 0; batch.shadowBatched = false;
             for (size_t i : group.parts) {
                 const auto& p = mesh.primitives[i];
                 batch.boundsMin = min3(batch.boundsMin, p.boundsMin); batch.boundsMax = max3(batch.boundsMax, p.boundsMax);
-                for (uint32_t j = 0; j < p.indexCount; ++j) {
-                    const uint32_t src = m.indices.at(p.firstIndex + j);
-                    const auto key = std::make_pair(src, p.material);
-                    auto it = remap.find(key);
-                    if (it == remap.end()) {
-                        uint32_t dst = src;
-                        if (owners.at(src) >= 0 && owners[src] != p.material) {
-                            dst = uint32_t(m.vertices.size());
-                            const ModelVertex copy = m.vertices.at(src); m.vertices.push_back(copy);
-                        } else owners[src] = p.material;
-                        m.vertices[dst].weights[0] = uint8_t(p.material);
-                        it = remap.emplace(key, dst).first;
-                    }
-                    m.indices.push_back(it->second);
-                }
+                if (size_t(p.firstIndex) + p.indexCount > m.indices.size()) throw std::out_of_range("material batches: indices of a part");
+                parts.insert(parts.end(), {p.firstIndex, p.indexCount, uint32_t(p.material)});
                 batch.indexCount += p.indexCount;
             }
+            added += batch.indexCount;
             covered += group.parts.size(); mesh.materialBatches.push_back(std::move(group));
         }
     }
+    if (parts.empty()) return 0;
+    const ThreadMemory memory;
+    const fl_arr_int all = nemi_fdg_merge_materials(words(m.vertices), view(m.indices), view(parts));
+    if (all.len < 1) throw std::out_of_range(std::string("material batches: ") + nemi_fdg_error());
+    const auto* copies = reinterpret_cast<const uint32_t*>(all.ptr) + 1;
+    const size_t vertices = m.vertices.size(), twice = size_t(all.ptr[0]);
+    m.vertices.resize(vertices + twice);
+    for (size_t i = 0; i < twice; ++i) m.vertices[vertices + i] = m.vertices[copies[i]];
+    // A copy has the material of the part that needed it.
+    size_t at = 0;
+    m.indices.insert(m.indices.end(), copies + twice, reinterpret_cast<const uint32_t*>(all.ptr) + all.len);
+    for (size_t part = 0; part < parts.size(); part += 3)
+        for (uint32_t i = 0; i < parts[part + 1]; ++i, ++at)
+            if (const uint32_t v = copies[twice + at]; v >= vertices) m.vertices[v].weights[0] = uint8_t(parts[part + 2]);
     return covered;
 }
 
@@ -195,20 +208,14 @@ ModelMergeResult mergeStaticPrimitives(Model& m, const ModelMergeOptions& o) {
     }
     // A protected node also protects its descendants. This is necessary for
     // articulated/detachable pieces, editor gizmos and authored transform pivots.
-    std::vector<bool> protectedNodes(m.nodes.size(), false);
-    for (size_t n = 0; n < m.nodes.size(); ++n) {
-        int current = int(n);
-        for (size_t hops = 0; current >= 0 && size_t(current) < m.nodes.size() && hops < m.nodes.size(); ++hops) {
-            const Node& ancestor = m.nodes[size_t(current)];
-            if (ancestor.runtimeMutable ||
-                std::find(o.keepNodes.begin(), o.keepNodes.end(), ancestor.name) != o.keepNodes.end()) {
-                protectedNodes[n] = true;
-                break;
-            }
-            current = ancestor.parent;
-        }
+    std::vector<int> parents;
+    std::vector<uint8_t> protectedNodes;
+    for (const Node& n : m.nodes) {
+        parents.push_back(n.parent);
+        protectedNodes.push_back(n.runtimeMutable || std::find(o.keepNodes.begin(), o.keepNodes.end(), n.name) != o.keepNodes.end());
     }
-    auto kept = [&](size_t index) { return protectedNodes[index]; };
+    markKeptNodes(parents, protectedNodes);
+    auto kept = [&](size_t index) { return protectedNodes[index] != 0; };
     auto mergeable = [&](const Primitive& p) {
         const auto& mt = m.materials.at(size_t(p.material));
         return !alphaBlended(mt.alpha) && !mt.transparent;   // blended parts keep their own depth sort
@@ -242,6 +249,7 @@ ModelMergeResult mergeStaticPrimitives(Model& m, const ModelMergeOptions& o) {
     for (const auto& [material, items] : groups) if (!items.empty()) ++after;
     if (after >= r.primitivesBefore) return skip("merging does not reduce the draw count");
 
+    const ThreadMemory memory;
     std::vector<ModelVertex> vertices;std::vector<uint32_t> indices;std::vector<MeshDef> meshes;
     std::vector<int> meshRemap(m.meshes.size(), -1);
     // 1) meshes still used by nodes that keep them: copied with their vertex ranges.
@@ -251,11 +259,12 @@ ModelMergeResult mergeStaticPrimitives(Model& m, const ModelMergeOptions& o) {
         if (meshRemap[size_t(src)] >= 0) continue;
         MeshDef mesh = m.meshes[size_t(src)];
         for (auto& p : mesh.primitives) {
-            const Range rg = rangeOf(m, p);
-            const uint32_t base = uint32_t(vertices.size());
-            vertices.insert(vertices.end(), m.vertices.begin() + rg.minVertex, m.vertices.begin() + (p.indexCount ? rg.maxVertex + 1 : rg.minVertex));
+            const Used from = usedBy(m, p);
+            const uint32_t base = uint32_t(vertices.size()), first = p.firstIndex;
+            vertices.insert(vertices.end(), m.vertices.begin() + from.first, m.vertices.begin() + from.first + from.count);
             p.firstIndex = uint32_t(indices.size());
-            for (uint32_t i = 0; i < rg.count; ++i) indices.push_back(m.indices[rg.first + i] - rg.minVertex + base);
+            indices.resize(indices.size() + p.indexCount);
+            nemi_fdg_merge_indices(view(m.indices), int32_t(first), int32_t(p.indexCount), int32_t(base - from.first), false, view(indices), int32_t(p.firstIndex));
             p.firstVertex = base; p.vertexCount = uint32_t(vertices.size()) - base;
         }
         meshRemap[size_t(src)] = int(meshes.size());
@@ -284,26 +293,14 @@ ModelMergeResult mergeStaticPrimitives(Model& m, const ModelMergeOptions& o) {
             const mat4 inv = w.inverse();
             const bool mirrored = det3(w) < 0;
             const Primitive& p = m.meshes[size_t(m.nodes[size_t(n)].mesh)].primitives[size_t(pi)];
-            const Range rg = rangeOf(m, p);
-            const uint32_t base = uint32_t(vertices.size());
-            for (uint32_t v = rg.minVertex; p.indexCount && v <= rg.maxVertex; ++v) {
-                ModelVertex x = m.vertices[v];
-                x.pos = w.transformPoint(x.pos);
-                // normals use the inverse transpose (non-uniform scale)
-                const float3 nn{inv.at(0,0) * x.nrm.x + inv.at(1,0) * x.nrm.y + inv.at(2,0) * x.nrm.z,
-                                inv.at(0,1) * x.nrm.x + inv.at(1,1) * x.nrm.y + inv.at(2,1) * x.nrm.z,
-                                inv.at(0,2) * x.nrm.x + inv.at(1,2) * x.nrm.y + inv.at(2,2) * x.nrm.z};
-                x.nrm = safeNormalize(nn, x.nrm);
-                const float3 t = safeNormalize(w.transformDir({x.tangent.x, x.tangent.y, x.tangent.z}), {1, 0, 0});
-                x.tangent = {t.x, t.y, t.z, mirrored ? -x.tangent.w : x.tangent.w};
-                vertices.push_back(x);
-            }
-            for (uint32_t i = 0; i + 3 <= rg.count; i += 3) {
-                uint32_t a = m.indices[rg.first + i] - rg.minVertex + base, b = m.indices[rg.first + i + 1] - rg.minVertex + base,
-                         c = m.indices[rg.first + i + 2] - rg.minVertex + base;
-                if (mirrored) std::swap(b, c);   // keep front faces front after a mirroring transform
-                indices.push_back(a); indices.push_back(b); indices.push_back(c);
-            }
+            const Used from = usedBy(m, p);
+            const uint32_t base = uint32_t(vertices.size()), start = uint32_t(indices.size()), whole = p.indexCount / 3 * 3;
+            vertices.resize(vertices.size() + from.count);
+            nemi_fdg_merge_vertices(words(m.vertices), numbers(m.vertices), int32_t(from.first), int32_t(from.count), given(w), given(inv), mirrored,
+                                    words(vertices), numbers(vertices), int32_t(base));
+            indices.resize(indices.size() + whole);
+            // Front faces stay front after a mirroring transform.
+            nemi_fdg_merge_indices(view(m.indices), int32_t(p.firstIndex), int32_t(whole), int32_t(base - from.first), mirrored, view(indices), int32_t(start));
         }
         out.indexCount = uint32_t(indices.size()) - out.firstIndex;
         out.vertexCount = uint32_t(vertices.size()) - out.firstVertex;

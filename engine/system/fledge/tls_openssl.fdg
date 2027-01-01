@@ -1,0 +1,284 @@
+// TLS with the OpenSSL of the system (3 or 1.1), which is found while the program runs: a build needs nothing of it, and a computer
+// without it only has no TLS. The connection reads and writes memory, so one loop over sockets serves every system.
+// GPU-TWIN: exempt - calls of a library.
+use native
+
+// The functions, in the order of _NAMES. The first ones are in libssl, the others in libcrypto.
+const TLS_client_method = 0
+const TLS_server_method = 1
+const SSL_CTX_new = 2
+const SSL_CTX_free = 3
+const SSL_CTX_ctrl = 4
+const SSL_CTX_set_verify = 5
+const SSL_CTX_set_default_verify_paths = 6
+const SSL_CTX_get_cert_store = 7
+const SSL_CTX_use_certificate = 8
+const SSL_CTX_use_PrivateKey = 9
+const SSL_CTX_set_alpn_select_cb = 10
+const SSL_new = 11
+const SSL_free = 12
+const SSL_set_bio = 13
+const SSL_set_connect_state = 14
+const SSL_set_accept_state = 15
+const SSL_do_handshake = 16
+const SSL_read = 17
+const SSL_write = 18
+const SSL_get_error = 19
+const SSL_ctrl = 20
+const SSL_set1_host = 21
+const SSL_set_alpn_protos = 22
+const SSL_get0_alpn_selected = 23
+const SSL_get_verify_result = 24
+const BIO_new = 25
+const BIO_s_mem = 26
+const BIO_new_mem_buf = 27
+const BIO_free = 28
+const BIO_read = 29
+const BIO_write = 30
+const BIO_ctrl = 31
+const PEM_read_bio_X509 = 32
+const PEM_read_bio_PrivateKey = 33
+const X509_free = 34
+const EVP_PKEY_free = 35
+const X509_STORE_add_cert = 36
+const X509_verify_cert_error_string = 37
+const ERR_get_error = 38
+const ERR_error_string_n = 39
+const ERR_clear_error = 40
+const IN_CRYPTO = BIO_new
+let _NAMES = [
+	"TLS_client_method", "TLS_server_method", "SSL_CTX_new", "SSL_CTX_free", "SSL_CTX_ctrl", "SSL_CTX_set_verify",
+	"SSL_CTX_set_default_verify_paths", "SSL_CTX_get_cert_store", "SSL_CTX_use_certificate", "SSL_CTX_use_PrivateKey",
+	"SSL_CTX_set_alpn_select_cb", "SSL_new", "SSL_free", "SSL_set_bio", "SSL_set_connect_state", "SSL_set_accept_state",
+	"SSL_do_handshake", "SSL_read", "SSL_write", "SSL_get_error", "SSL_ctrl", "SSL_set1_host", "SSL_set_alpn_protos",
+	"SSL_get0_alpn_selected", "SSL_get_verify_result", "BIO_new", "BIO_s_mem", "BIO_new_mem_buf", "BIO_free", "BIO_read",
+	"BIO_write", "BIO_ctrl", "PEM_read_bio_X509", "PEM_read_bio_PrivateKey", "X509_free", "EVP_PKEY_free", "X509_STORE_add_cert",
+	"X509_verify_cert_error_string", "ERR_get_error", "ERR_error_string_n", "ERR_clear_error",
+]
+
+// The address of each function, or nothing when one is missing
+let _functions = _find()
+
+// Operations and answers of OpenSSL
+const WANT_READ = 2
+const WANT_WRITE = 3
+const ZERO_RETURN = 6
+const SET_HOST_NAME = 55
+const SET_MIN_VERSION = 123
+const TLS_1_2 = 0x0303
+const VERIFY_PEER = 1
+const SET_EMPTY_RESULT = 130
+
+// The numbers that the host keeps for a connection: addresses, but for the state
+const CONTEXT = 0
+const LINK = 1 // SSL
+const COMING = 2 // BIO of what the network brought
+const GOING = 3 // BIO of what it shall take
+const STATE = 4
+const CELLS = 5
+
+const HANDSHAKE = 0 // states, as TlsEngine::State
+const OPEN = 1
+const CLOSED = 2
+const FAILED = 3
+
+const MOST = 1<<30 // bytes in one call
+
+fn _find() -> [long] {
+	let crypto = native.library(["libcrypto.so.3", "libcrypto.so.1.1", "libcrypto.so"])
+	let ssl = native.library(["libssl.so.3", "libssl.so.1.1", "libssl.so"])
+	var out: [long] = []
+	if crypto==0||ssl==0 { return out }
+	for i in 0..len(_NAMES) {
+		let f = native.symbol(i<IN_CRYPTO ? ssl : crypto, _NAMES[i])
+		if f==0 { return [] }
+		push(out, f)
+	}
+	return out
+}
+
+fn available() -> bool { return len(_functions)>0 }
+
+fn _call(f: int, a, b, c, d: long) -> long { return native.call(_functions[f], a, b, c, d, 0) }
+
+fn _int(f: int, a, b, c, d: long) -> int { return native.small(native.call(_functions[f], a, b, c, d, 0)) }
+
+fn _last_error() -> str {
+	var out = ""
+	var e = _call(ERR_get_error, 0, 0, 0, 0)
+	while e!=0 {
+		let room: [u8] = array(256, 0)
+		_call(ERR_error_string_n, e, native.at_bytes(room), len(room), 0)
+		let one = native.from_text(native.at_bytes(room), len(room))
+		out = out=="" ? one : $"{out}; {one}"
+		e = _call(ERR_get_error, 0, 0, 0, 0)
+	}
+	return out=="" ? "unknown TLS error" : out
+}
+
+fn _fail(row: [long], told: fn(str), why: str) -> bool {
+	told(why)
+	row[STATE] = FAILED
+	return false
+}
+
+// Names of protocols, each behind its length
+fn _wire(protocols: [str]) -> [u8] {
+	var out: [u8] = []
+	for p in protocols {
+		push(out, len(p)&255)
+		for i in 0..len(p) { push(out, p[i]) }
+	}
+	return out
+}
+
+fn _start(row: [long], method: int, told: fn(str)) -> bool {
+	if !available() { return _fail(row, told, "OpenSSL (libssl.so.3 / libssl.so.1.1) not found") }
+	row[CONTEXT] = _call(SSL_CTX_new, _call(method, 0, 0, 0, 0), 0, 0, 0)
+	return row[CONTEXT]!=0||_fail(row, told, _last_error())
+}
+
+fn _link(row: [long], told: fn(str)) -> bool {
+	row[LINK] = _call(SSL_new, row[CONTEXT], 0, 0, 0)
+	row[COMING] = _call(BIO_new, _call(BIO_s_mem, 0, 0, 0, 0), 0, 0, 0)
+	row[GOING] = _call(BIO_new, _call(BIO_s_mem, 0, 0, 0, 0), 0, 0, 0)
+	if row[LINK]==0||row[COMING]==0||row[GOING]==0 { return _fail(row, told, _last_error()) }
+	_call(BIO_ctrl, row[COMING], SET_EMPTY_RESULT, -1, 0) // nothing there is no end: more may come
+	_call(SSL_set_bio, row[LINK], row[COMING], row[GOING], 0)
+	return true
+}
+
+fn _add_roots(row: [long], pem: str) -> bool {
+	let text = native.text(pem)
+	let from = _call(BIO_new_mem_buf, native.at_bytes(text), len(pem), 0, 0)
+	let store = _call(SSL_CTX_get_cert_store, row[CONTEXT], 0, 0, 0)
+	var added = 0
+	var one = _call(PEM_read_bio_X509, from, 0, 0, 0)
+	while one!=0 {
+		_call(X509_STORE_add_cert, store, one, 0, 0)
+		_call(X509_free, one, 0, 0, 0)
+		added += 1
+		one = _call(PEM_read_bio_X509, from, 0, 0, 0)
+	}
+	_call(BIO_free, from, 0, 0, 0)
+	_call(ERR_clear_error, 0, 0, 0, 0) // the end of the text leaves an error behind
+	return added>0
+}
+
+fn _is_number(host: str) -> bool {
+	var plain = true
+	for i in 0..len(host) {
+		if host[i]==':' { return true }
+		if host[i]!='.'&&(host[i]<'0'||host[i]>'9') { plain = false }
+	}
+	return plain
+}
+
+// `told` gets the reason when it fails. `roots`: certificates to trust besides those of the system.
+fn client(row: [long], host: str, verify: bool, roots: str, protocols: [str], told: fn(str)) -> bool {
+	if !_start(row, TLS_client_method, told) { return false }
+	_call(SSL_CTX_ctrl, row[CONTEXT], SET_MIN_VERSION, TLS_1_2, 0)
+	if verify {
+		_call(SSL_CTX_set_verify, row[CONTEXT], VERIFY_PEER, 0, 0)
+		_call(SSL_CTX_set_default_verify_paths, row[CONTEXT], 0, 0, 0)
+		if roots!=""&&!_add_roots(row, roots) { return _fail(row, told, "TlsConfig::caPem holds no certificate") }
+	}
+	if !_link(row, told) { return false }
+	_call(SSL_set_connect_state, row[LINK], 0, 0, 0)
+	let name = native.text(host)
+	if !_is_number(host) { _call(SSL_ctrl, row[LINK], SET_HOST_NAME, 0, native.at_bytes(name)) }
+	if verify&&_int(SSL_set1_host, row[LINK], native.at_bytes(name), 0, 0)!=1 { return _fail(row, told, "cannot set expected host name") }
+	if len(protocols)>0 {
+		let wire = _wire(protocols)
+		_call(SSL_set_alpn_protos, row[LINK], native.at_bytes(wire), len(wire), 0)
+	}
+	return true
+}
+
+// `kept`: memory of the host that stays as long as the connection, for the names of the protocols
+fn server(row: [long], certificate, key: str, protocols: [str], kept: long, room: int, told: fn(str)) -> bool {
+	if !_start(row, TLS_server_method, told) { return false }
+	let first = native.text(certificate)
+	let second = native.text(key)
+	var from = _call(BIO_new_mem_buf, native.at_bytes(first), len(certificate), 0, 0)
+	let cert = _call(PEM_read_bio_X509, from, 0, 0, 0)
+	_call(BIO_free, from, 0, 0, 0)
+	from = _call(BIO_new_mem_buf, native.at_bytes(second), len(key), 0, 0)
+	let secret = _call(PEM_read_bio_PrivateKey, from, 0, 0, 0)
+	_call(BIO_free, from, 0, 0, 0)
+	let ok = cert!=0&&secret!=0&&_int(SSL_CTX_use_certificate, row[CONTEXT], cert, 0, 0)==1&&_int(SSL_CTX_use_PrivateKey, row[CONTEXT], secret, 0, 0)==1
+	if cert!=0 { _call(X509_free, cert, 0, 0, 0) }
+	if secret!=0 { _call(EVP_PKEY_free, secret, 0, 0, 0) }
+	if !ok { return _fail(row, told, $"bad server certificate/key: {_last_error()}") }
+	let wire = _wire(protocols)
+	if len(wire)>0&&len(wire)+4<=room {
+		let size: [int] = [len(wire)]
+		native.copy(kept, native.at_ints(size), 4)
+		native.copy(kept+4, native.at_bytes(wire), len(wire))
+		_call(SSL_CTX_set_alpn_select_cb, row[CONTEXT], native.picker(), kept, 0)
+	}
+	if !_link(row, told) { return false }
+	_call(SSL_set_accept_state, row[LINK], 0, 0, 0)
+	return true
+}
+
+fn close(row: [long]) {
+	if row[LINK]!=0 { _call(SSL_free, row[LINK], 0, 0, 0) } // and what it reads and writes
+	if row[CONTEXT]!=0 { _call(SSL_CTX_free, row[CONTEXT], 0, 0, 0) }
+	row[LINK] = 0
+	row[CONTEXT] = 0
+}
+
+// Bytes from the network
+fn put(row: [long], data: ptr, size: int) { if size>0 { _call(BIO_write, row[COMING], native.at(data), size, 0) } }
+
+// Bytes for the network into `room`; gives how many, 0 when nothing is left.
+fn take(row: [long], room: ptr, size: int) -> int {
+	let n = _int(BIO_read, row[GOING], native.at(room), size, 0)
+	return n>0 ? n : 0
+}
+
+fn _wants_more(row: [long], result: int) -> bool {
+	let e = _int(SSL_get_error, row[LINK], result, 0, 0)
+	return e==WANT_READ||e==WANT_WRITE
+}
+
+// The handshake, as far as it gets. `told` gets the reason of a failure, `chosen` the protocol once it is open.
+fn shake(row: [long], told, chosen: fn(str)) -> int {
+	_call(ERR_clear_error, 0, 0, 0, 0)
+	let r = _int(SSL_do_handshake, row[LINK], 0, 0, 0)
+	if r!=1 {
+		if _wants_more(row, r) { return HANDSHAKE }
+		let v = _call(SSL_get_verify_result, row[LINK], 0, 0, 0)
+		if v!=0 {
+			let why = native.from_text(_call(X509_verify_cert_error_string, v, 0, 0, 0), 512)
+			_fail(row, told, $"certificate verification failed: {why}")
+		} else { _fail(row, told, $"handshake failed: {_last_error()}") }
+		return FAILED
+	}
+	row[STATE] = OPEN
+	let found: [long] = [0, 0] // an address and an unsigned int
+	_call(SSL_get0_alpn_selected, row[LINK], native.at_longs(found), native.at_longs(found)+8, 0)
+	let n = native.small(found[1])
+	if found[0]!=0&&n>0 { chosen(native.from_text(found[0], n)) }
+	return OPEN
+}
+
+// Gives how many bytes of `data` are sealed now
+fn write(row: [long], data: ptr, size: long, told: fn(str)) -> int {
+	_call(ERR_clear_error, 0, 0, 0, 0)
+	let n = _int(SSL_write, row[LINK], native.at(data), size>MOST ? MOST : size, 0)
+	if n>0 { return n }
+	if !_wants_more(row, n) { _fail(row, told, $"write failed: {_last_error()}") }
+	return 0
+}
+
+// Opened bytes into `room`; gives how many, 0 when nothing is left.
+fn read(row: [long], room: ptr, size: int, told: fn(str)) -> int {
+	_call(ERR_clear_error, 0, 0, 0, 0)
+	let n = _int(SSL_read, row[LINK], native.at(room), size, 0)
+	if n>0 { return n }
+	let e = _int(SSL_get_error, row[LINK], n, 0, 0)
+	if e==ZERO_RETURN { row[STATE] = CLOSED } else if e!=WANT_READ&&e!=WANT_WRITE { _fail(row, told, $"read failed: {_last_error()}") }
+	return 0
+}

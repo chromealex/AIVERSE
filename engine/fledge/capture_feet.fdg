@@ -1,0 +1,385 @@
+// The ground under a person in a track, when each foot stands on it, the way of a body that is only known from its hips, and feet that do not slide
+// (engine/animation/capture/FootContacts.h).
+use capture_track as track
+use model_draft
+use pose
+use vector
+
+value struct FeetRules {
+	low, high: f32 // a foot comes down below the first and leaves above the second, in metres
+	slow, fast: f32 // the same for its speed over the ground
+	frames: int // shorter times are not counted
+	ankle: f32 // height of an ankle over the ground when neither heel nor toe is known
+	ease: f32 // seconds before and after
+	least: f32 // less sure than this is absent
+}
+
+const _NONE: f32 = 1e30
+
+fn _hip(side: int) -> int = side==0 ? track.LEFT_HIP : track.RIGHT_HIP
+
+// The lowest point of a foot, or _NONE.
+fn _lowest(t: track.Track, i, side: int, r: FeetRules) -> f32 {
+	let n = t.n
+	let heel = _hip(side)+3
+	let sure = track.FRAME*i+track.SURE+heel
+	let up = track.FRAME*i+track.PLACES+3*heel+1
+	let a: f32 = n[sure]>=r.least ? n[up] : _NONE
+	let b: f32 = n[sure+1]>=r.least ? n[up+3] : _NONE
+	let out = min(a, b)
+	return out==_NONE&&n[sure-1]>=r.least ? n[up-3]-r.ankle : out
+}
+
+fn _ankle(t: track.Track, i, side: int) -> vec3 = track.at(t, i, _hip(side)+2)
+
+fn _flat(v: vec3) -> vec3 = vec3(v.x, 0.0, v.z)
+
+// The lowest point of each frame.
+fn _lows(t: track.Track, r: FeetRules, x, y, z: [f64]) -> int {
+	var many = 0
+	for i in 0..t.many {
+		var found = false
+		var best = vec3(0.0)
+		for side in 0..2 {
+			let ankle = _hip(side)+2
+			let foot = track.sure(t, i, ankle+1)>=r.least||track.sure(t, i, ankle+2)>=r.least
+			for k in 1..4 {
+				let j = k==3 ? ankle : ankle+k
+				if track.sure(t, i, j)<r.least||k==3&&foot { continue }
+				let y: f32 = t.n[track.FRAME*i+track.PLACES+3*j+1]-(k==3 ? r.ankle : 0.0)
+				if !found||y<best.y {
+					best = track.at(t, i, j)
+					best.y = y
+					found = true
+				}
+			}
+		}
+		if found {
+			x[many] = f64(best.x)
+			y[many] = f64(best.y)
+			z[many] = f64(best.z)
+			many += 1
+		}
+	}
+	return many
+}
+
+fn _det(a, b, c, d, e, f, g, h, i: f64) -> f64 = a*(e*i-f*h)-b*(d*i-f*g)+c*(d*h-e*g)
+
+// A plane through the lowest points, three times again without those that are more than 3 cm above it. Tells its direction and height, and gives how many points
+// are on it, or -1 if there are too few.
+fn ground(t: track.Track, r: FeetRules, to: [f32]) -> int {
+	let x = array(t.many, f64(0))
+	let y = array(t.many, f64(0))
+	let z = array(t.many, f64(0))
+	let many = _lows(t, r, x, y, z)
+	if many<3 { return -1 }
+	let on = array(many, true)
+	var a: f64 = 0.0
+	var b: f64 = 0.0
+	var c: f64 = 0.0
+	var out = 0
+	for _ in 0..4 {
+		var xx: f64 = 0.0
+		var xz: f64 = 0.0
+		var sx: f64 = 0.0
+		var zz: f64 = 0.0
+		var sz: f64 = 0.0
+		var xy: f64 = 0.0
+		var zy: f64 = 0.0
+		var sy: f64 = 0.0
+		var n = 0
+		for i in 0..many {
+			if !on[i] { continue }
+			xx += x[i]*x[i]
+			xz += x[i]*z[i]
+			sx += x[i]
+			zz += z[i]*z[i]
+			sz += z[i]
+			xy += x[i]*y[i]
+			zy += z[i]*y[i]
+			sy += y[i]
+			n += 1
+		}
+		if n<3 { break }
+		// a straight walk says nothing of the slope across it
+		let all = f64(n)
+		xx += 0.001*all
+		zz += 0.001*all
+		let d = _det(xx, xz, sx, xz, zz, sz, sx, sz, all)
+		if abs(d)<0.000000000001 { break }
+		a = _det(xy, xz, sx, zy, zz, sz, sy, sz, all)/d
+		b = _det(xx, xy, sx, xz, zy, sz, sx, sy, all)/d
+		c = _det(xx, xz, xy, xz, zz, zy, sx, sz, sy)/d
+		out = 0
+		for i in 0..many {
+			on[i] = y[i]-(a*x[i]+b*z[i]+c)<0.03
+			out += on[i] ? 1 : 0
+		}
+	}
+	let up = model_draft.unit(vec3(f32(-a), 1.0, f32(-b)))
+	to[0] = up.x
+	to[1] = up.y
+	to[2] = up.z
+	to[3] = f32(c)*up.y
+	return out
+}
+
+// Turns and moves a track so that the ground is flat and at 0.
+fn level(t: track.Track, up: vec3, height: f32) {
+	let along = dot(up, vec3(0.0, 1.0, 0.0))
+	var turn = vec4(0.0, 0.0, 0.0, 1.0)
+	if along<=0.999999 { turn = pose.turn_between(up, vec3(0.0, 1.0, 0.0)) }
+	let place = up*height
+	let n = t.n
+	for i in 0..t.many {
+		let first = track.FRAME*i+track.PLACES
+		for j in 0..track.JOINTS {
+			let a = first+3*j
+			let p = vector.rotate(turn, vec3(n[a]-place.x, n[a+1]-place.y, n[a+2]-place.z))
+			n[a] = p.x
+			n[a+1] = p.y
+			n[a+2] = p.z
+		}
+	}
+}
+
+fn _speed(t: track.Track, i, side: int) -> vec3 {
+	let a = max(i-1, 0)
+	let b = min(i+1, t.many-1)
+	if b<=a { return vec3(0.0) }
+	return _flat(_ankle(t, b, side)-_ankle(t, a, side))*(1.0/max(0.000001, track.time(t, b)-track.time(t, a)))
+}
+
+fn _turn_short(on: [u8], value, frames: int) {
+	var i = 0
+	while i<len(on) {
+		if int(on[i])!=value {
+			i += 1
+			continue
+		}
+		var end = i
+		while end<len(on)&&int(on[end])==value { end += 1 }
+		if end-i<frames&&(value==1||i>0&&end<len(on)) { for k in i..end { on[k] = 1-value } }
+		i = end
+	}
+}
+
+// First short gaps go, then short times on the ground.
+fn _clean(on: [u8], frames: int) {
+	_turn_short(on, 0, frames)
+	_turn_short(on, 1, frames)
+}
+
+// When a foot stands, on a track whose ground is flat at 0.
+fn stands(t: track.Track, side: int, r: FeetRules, on: [u8]) {
+	var now = false
+	for i in 0..t.many {
+		let low = _lowest(t, i, side, r)
+		if low==_NONE||track.sure(t, i, _hip(side)+2)<r.least { now = false } else {
+			let v = track.size(_speed(t, i, side))
+			now = now ? low<=r.high&&v<=r.fast : low<r.low&&v<r.slow
+		}
+		on[i] = now ? 1 : 0
+	}
+	_clean(on, r.frames)
+}
+
+// The same when all is relative to the hips: the lower foot stands if it is near the ground, and the other one if it moves with it.
+fn stands_by_hips(t: track.Track, r: FeetRules, left, right: [u8]) {
+	for i in 0..t.many {
+		left[i] = 0
+		right[i] = 0
+		let a = _lowest(t, i, 0, r)
+		let b = _lowest(t, i, 1, r)
+		let low = b==_NONE||a!=_NONE&&a<=b ? 0 : 1
+		if min(a, b)>r.high { continue }
+		let both = max(a, b)<r.low&&track.size(_speed(t, i, 1-low)-_speed(t, i, low))<r.slow
+		left[i] = low==0||both ? 1 : 0
+		right[i] = low==1||both ? 1 : 0
+	}
+	_clean(left, r.frames)
+	_clean(right, r.frames)
+}
+
+// Moves the body so that feet that stand stay where they are; in the air it goes on as before.
+fn _travel(t: track.Track, left, right: [u8]) {
+	if t.many<2 { return }
+	let place = array(t.many, vec3(0.0))
+	var speed = vec3(0.0)
+	for i in 1..t.many {
+		var sum = vec3(0.0)
+		var many = 0
+		for side in 0..2 {
+			let on = side==0 ? left : right
+			if on[i]==0||on[i-1]==0 { continue }
+			sum = sum+_flat(_ankle(t, i-1, side)-_ankle(t, i, side))
+			many += 1
+		}
+		let dt = max(0.000001, track.time(t, i)-track.time(t, i-1))
+		var step = speed*dt
+		if many>0 {
+			step = sum*(1.0/f32(many))
+			speed = step*(1.0/dt)
+		}
+		place[i] = place[i-1]+step
+	}
+	let n = t.n
+	for i in 1..t.many {
+		let first = track.FRAME*i+track.PLACES
+		let way = place[i]
+		for j in 0..track.JOINTS {
+			let a = first+3*j
+			n[a] += way.x
+			n[a+1] += way.y
+			n[a+2] += way.z
+		}
+	}
+}
+
+// The usual speed of feet that should stand.
+fn slide(t: track.Track, left, right: [u8]) -> f32 {
+	var sum: f64 = 0.0
+	var many = 0
+	for side in 0..2 {
+		let on = side==0 ? left : right
+		for i in 1..t.many {
+			if on[i]==0||on[i-1]==0 { continue }
+			let far = track.size(_flat(_ankle(t, i, side)-_ankle(t, i-1, side)))
+			sum += f64(far/max(0.000001, track.time(t, i)-track.time(t, i-1)))
+			many += 1
+		}
+	}
+	return many>0 ? f32(sum/f64(many)) : 0.0
+}
+
+struct Leg {
+	knee, ankle: vec3
+}
+
+// A knee so that a leg of the same bones reaches a place.
+fn reach(hip, knee, ankle, target: vec3) -> Leg {
+	let a = track.size(knee-hip)
+	let b = track.size(ankle-knee)
+	let far = track.size(target-hip)
+	if min(far, min(a, b))<0.000001 { return Leg { knee, ankle } }
+	let d = min(max(far, abs(a-b)*1.0001), (a+b)*0.9999)
+	let way = model_draft.unit(target-hip)
+	var side = (knee-hip)-way*dot(knee-hip, way)
+	if track.size(side)<0.000001 { side = cross(way, vec3(1.0, 0.0, 0.0)) }
+	side = model_draft.unit(side)
+	let along = (a*a-b*b+d*d)/(2.0*d)
+	return Leg { knee: hip+way*along+side*sqrt(max(0.0, a*a-along*along)), ankle: hip+way*d }
+}
+
+// Where a foot is held in each frame, and how much: at the middle place of each time on the ground, with ease before and after. For each frame three numbers of
+// a place and one of 0 to 1, `step` numbers apart from `first`.
+fn holds(t: track.Track, side: int, on: [u8], ease: f32, first, step: int, to: [f32]) {
+	for i in 0..t.many { for k in 0..4 { to[step*i+first+k] = 0.0 } }
+	var sorted = true
+	for i in 1..t.many { if track.time(t, i)<track.time(t, i-1) { sorted = false } }
+	var i = 0
+	while i<t.many {
+		if on[i]==0 {
+			i += 1
+			continue
+		}
+		var end = i
+		var middle = vec3(0.0)
+		while end<t.many&&on[end]!=0 {
+			middle = middle+_ankle(t, end, side)
+			end += 1
+		}
+		middle = middle*(1.0/f32(end-i))
+		let start = track.time(t, i)
+		let last = track.time(t, end-1)
+		var low = i
+		var high = end
+		while low>0&&(!sorted||start-track.time(t, low-1)<ease) { low -= 1 }
+		while high<t.many&&(!sorted||track.time(t, high)-last<ease) { high += 1 }
+		for k in low..high {
+			let now = track.time(t, k)
+			var part: f32 = 0.0
+			if k>=i&&k<end { part = 1.0 } else if now<start&&start-now<ease { part = 1.0-(start-now)/ease } else if now>last&&now-last<ease { part = 1.0-(now-last)/ease }
+			part = part*part*(3.0-2.0*part)
+			let a = step*k+first
+			if part>to[a+3] {
+				to[a] = middle.x
+				to[a+1] = middle.y
+				to[a+2] = middle.z
+				to[a+3] = part
+			}
+		}
+		i = end
+	}
+}
+
+// Holds a foot of one frame at a place, and no part of it below the ground.
+fn _hold(t: track.Track, i, side: int, place: vec3, part: f32, r: FeetRules) {
+	let hip = _hip(side)
+	if min(track.sure(t, i, hip), min(track.sure(t, i, hip+1), track.sure(t, i, hip+2)))<r.least { return }
+	let ankle = track.at(t, i, hip+2)
+	var goal = ankle
+	if part>0.0 { goal = ankle+(place-ankle)*part }
+	let below = _lowest(t, i, side, r)+(goal.y-ankle.y)
+	if below<0.0 { goal = vec3(goal.x, goal.y-below, goal.z) }
+	if track.size(goal-ankle)<0.0000001 { return }
+	let leg = reach(track.at(t, i, hip), track.at(t, i, hip+1), ankle, goal)
+	track.put(t, i, hip+1, leg.knee)
+	track.put(t, i, hip+2, leg.ankle)
+	let way = leg.ankle-ankle
+	for j in hip+3..hip+5 { if track.sure(t, i, j)>=r.least { track.put(t, i, j, track.at(t, i, j)+way) } }
+}
+
+fn hold(t: track.Track, left, right: [u8], r: FeetRules) {
+	let held: [f32] = array(4*t.many, 0.0)
+	for side in 0..2 {
+		holds(t, side, side==0 ? left : right, r.ease, 0, 4, held)
+		for i in 0..t.many {
+			let place = vec3(held[4*i], held[4*i+1], held[4*i+2])
+			_hold(t, i, side, place, held[4*i+3], r)
+		}
+	}
+}
+
+const HELD = 1 // the feet are held
+const LEVEL = 2 // the ground is made flat
+const HIPS = 4 // places are relative to the hips
+
+// All of it. `plane`: direction and height of the ground, then the sliding before and after, the deepest point below the ground; `counts`: points on
+// the ground or -1, how often a foot came down, 1 if holding the feet made it worse and was taken back.
+fn all(t: track.Track, r: FeetRules, wish: int, left, right: [u8], plane: [f32], counts: [int]) {
+	plane[0] = 0.0
+	plane[1] = 1.0
+	plane[2] = 0.0
+	plane[3] = 0.0
+	counts[0] = ground(t, r, plane)
+	if wish&LEVEL!=0&&counts[0]>=0 { level(t, vec3(plane[0], plane[1], plane[2]), plane[3]) }
+	if wish&HIPS!=0 {
+		stands_by_hips(t, r, left, right)
+		_travel(t, left, right)
+	}
+	stands(t, 0, r, left)
+	stands(t, 1, r, right)
+	plane[4] = slide(t, left, right)
+	plane[5] = plane[4]
+	counts[2] = 0
+	if wish&HELD!=0 {
+		let before = copy(t.n)
+		hold(t, left, right, r)
+		plane[5] = slide(t, left, right)
+		if plane[5]>plane[4]+0.0001 {
+			for i in 0..len(before) { t.n[i] = before[i] }
+			plane[5] = plane[4]
+			counts[2] = 1
+		}
+	}
+	counts[1] = 0
+	var deep: f32 = 0.0
+	for i in 0..t.many {
+		counts[1] += left[i]!=0&&(i==0||left[i-1]==0) ? 1 : 0
+		counts[1] += right[i]!=0&&(i==0||right[i-1]==0) ? 1 : 0
+		deep = max(deep, max(-_lowest(t, i, 0, r), -_lowest(t, i, 1, r)))
+	}
+	plane[6] = deep
+}

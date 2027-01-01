@@ -63,6 +63,13 @@ struct GpuMorphLink {
 };
 static_assert(sizeof(GpuMorphLink) == 8);
 
+// A place on triangle `triangle` of a mesh: the shares of its corners and the square of the distance to what lies there.
+struct MorphSpot {
+    std::uint32_t triangle = 0;
+    float a = 1, b = 0, c = 0, distanceSquared = 0;
+};
+
+// The work is done in Fledge: engine/fledge/face_shapes.fdg.
 class SparseMorphLibrary {
 public:
     // Validates names/vertices/finite deltas, canonicalizes each target to
@@ -105,7 +112,26 @@ public:
                         std::span<MorphVertex> output,
                         bool normalizeDirections = true) const noexcept;
 
+    // The same shapes for other vertices; what is out of range throws like compile().
+    // Each vertex is a copy of one of these.
+    SparseMorphLibrary copied(std::span<const std::uint32_t> source) const;
+    // Each vertex lies on a triangle of these.
+    SparseMorphLibrary spread(std::span<const std::uint32_t> triangles, std::span<const MorphSpot> spots) const;
+    // New vertices behind these that move like old ones: pairs of an old and a new vertex.
+    SparseMorphLibrary doubled(std::span<const std::uint32_t> pairs, std::size_t vertexCount) const;
+    // Sets of the same shapes as one; `ids` has the vertex of the whole model for each vertex of each set.
+    static SparseMorphLibrary merged(std::span<const SparseMorphLibrary* const> sets, std::span<const std::uint32_t> ids, std::size_t vertexCount);
+    // One stroke of a brush around source[center]: the offsets of a shape with what the brush adds, smooth towards its edge;
+    // with mirrorX the other side of x = 0 gets the same. Empty when the brush touches nothing.
+    static std::vector<MorphDelta> stroke(std::span<const MorphDelta> deltas, std::span<const MorphVec3> source, std::uint32_t center,
+                                          float radius, MorphVec3 offset, bool mirrorX);
+    // Moves places only (three numbers for each vertex); false when a weight or a result is not usable.
+    bool movePlaces(std::span<const float> weights, std::span<float> places) const noexcept;
+
 private:
+    static SparseMorphLibrary assemble(std::size_t vertexCount, std::vector<std::string> names, std::vector<GpuMorphDelta> deltas,
+                                       std::span<const std::int32_t> counts);
+    std::vector<std::int32_t> counts() const;
     std::size_t vertices_ = 0;
     std::vector<std::string> names_;
     std::vector<GpuMorphRange> ranges_;

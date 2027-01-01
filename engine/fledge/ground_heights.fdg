@@ -1,0 +1,328 @@
+// Heights of ground kept in pages of 16 x 16 points of one step, the longest unused given up first, and which points of the squares around the eye
+// have to go to the graphics card (engine/render/GeometryClipmapHeightCache.h).
+// GPU-TWIN: exempt, asks the world for heights point by point and keeps them. SIMD: exempt, the same
+use ground_rings
+
+const EMPTY = -2147483648 // a point that was not asked for
+const STOPPED: long = -9223372036854775807 // what the world gives when it can't answer
+
+const FINE = 0
+const STOP = 1 // the world did not answer
+const AWAY = 2 // a point outside of the world or between the points of a step
+const STEEP = 3 // a height that the ground can't have
+
+// How the pages lie in one row of numbers: 8 about all, then each page, then the first page of every slot.
+const COUNT = 0 // pages in use
+const NEWEST = 1
+const OLDEST = 2
+const FREE = 3 // the first page that was given up
+const USED = 4 // pages that ever were in use
+const MOST = 5
+const SLOTS = 6 // a power of two
+const HEAD = 8
+
+const PAGE = 262 // numbers of a page:
+const NEWER = 0
+const OLDER = 1
+const NEXT = 2 // of the same slot
+const STEP = 3
+const X = 4
+const Z = 5
+const HEIGHTS = 6
+
+struct Ground {
+	ask: fn(long, long, long) -> long
+	pages: [int]
+	most: int // pages; 0: ask for every point
+	limit: long
+	step, x, z: long // the page of the last answer
+	page: int
+	wrong: int
+}
+
+fn ground(ask: fn(long, long, long) -> long, pages: [int], limit: long) -> Ground {
+	return Ground { ask: ask, pages: pages, most: len(pages)>0 ? pages[MOST] : 0, limit: limit, step: 0, x: 0, z: 0, page: 0, wrong: FINE }
+}
+
+fn _slots(most: int) -> int {
+	var n = 1
+	while n<2*most { n *= 2 }
+	return n
+}
+
+// Numbers for `most` pages.
+fn room(most: int) -> int = HEAD+PAGE*most+_slots(most)
+
+// Forgets all pages.
+fn clear(m: [int], most: int) {
+	let slots = _slots(most)
+	m[COUNT] = 0
+	m[NEWEST] = -1
+	m[OLDEST] = -1
+	m[FREE] = -1
+	m[USED] = 0
+	m[MOST] = most
+	m[SLOTS] = slots
+	for i in HEAD+PAGE*most..HEAD+PAGE*most+slots { m[i] = -1 }
+}
+
+// Pages are named by where they begin.
+fn _slot(m: [int], step, x, z: long) -> int {
+	let h = (x*73856093)^(z*19349663)^(step*83492791)
+	return HEAD+PAGE*m[MOST]+(int((h^(h>>17))&1048575)&(m[SLOTS]-1))
+}
+
+fn _unlink(m: [int], p: int) {
+	let newer = m[p+NEWER]
+	let older = m[p+OLDER]
+	if newer<0 { m[NEWEST] = older } else { m[newer+OLDER] = older }
+	if older<0 { m[OLDEST] = newer } else { m[older+NEWER] = newer }
+}
+
+fn _to_front(m: [int], p: int) {
+	let first = m[NEWEST]
+	m[p+NEWER] = -1
+	m[p+OLDER] = first
+	if first<0 { m[OLDEST] = p } else { m[first+NEWER] = p }
+	m[NEWEST] = p
+}
+
+// Takes a page out of its slot and out of the row.
+fn _drop(m: [int], p: int) {
+	let slot = _slot(m, m[p+STEP], m[p+X], m[p+Z])
+	if m[slot]==p { m[slot] = m[p+NEXT] } else {
+		var at = m[slot]
+		while m[at+NEXT]!=p { at = m[at+NEXT] }
+		m[at+NEXT] = m[p+NEXT]
+	}
+	_unlink(m, p)
+	m[p+NEXT] = m[FREE]
+	m[FREE] = p
+	m[COUNT] -= 1
+}
+
+// Gives up the pages that touch any of the rectangles (x0, z0, x1, z1, cm).
+fn forget(m: [int], rects: [long]) {
+	var p = m[NEWEST]
+	while p>=0 {
+		let older = m[p+OLDER]
+		let step = long(m[p+STEP])
+		let x = m[p+X]*16*step
+		let z = m[p+Z]*16*step
+		for i in 0..len(rects)/4 {
+			if rects[4*i]<=x+15*step&&rects[4*i+2]>=x&&rects[4*i+1]<=z+15*step&&rects[4*i+3]>=z {
+				_drop(m, p)
+				break
+			}
+		}
+		p = older
+	}
+}
+
+fn _is(m: [int], p: int, step, x, z: long) -> bool = m[p+X]==x&&m[p+Z]==z&&m[p+STEP]==step
+
+// The page of a place, the newest from now on.
+fn _page(m: [int], step, x, z: long) -> int {
+	let slot = _slot(m, step, x, z)
+	var p = m[slot]
+	while p>=0 {
+		if _is(m, p, step, x, z) {
+			if m[NEWEST]!=p {
+				_unlink(m, p)
+				_to_front(m, p)
+			}
+			return p
+		}
+		p = m[p+NEXT]
+	}
+	if m[COUNT]==m[MOST] { _drop(m, m[OLDEST]) }
+	p = m[FREE]
+	if p>=0 { m[FREE] = m[p+NEXT] } else {
+		p = HEAD+PAGE*m[USED]
+		m[USED] += 1
+	}
+	m[COUNT] += 1
+	m[p+STEP] = int(step)
+	m[p+X] = int(x)
+	m[p+Z] = int(z)
+	m[p+NEXT] = m[slot]
+	m[slot] = p
+	_to_front(m, p)
+	for i in p+HEIGHTS..p+PAGE { m[i] = EMPTY }
+	return p
+}
+
+fn _asked(g: Ground, step, x, z: long) -> long {
+	if g.wrong==STOP { return 0 }
+	let h = g.ask(step, x, z)
+	if h==STOPPED {
+		g.wrong = STOP
+		return 0
+	}
+	return h
+}
+
+// The height at a point, cm. What went wrong stays in `wrong`.
+fn at(g: Ground, step, x, z: long) -> long {
+	if g.most==0 { return _asked(g, step, x, z) }
+	if step<=0||step>ground_rings.LIMIT||x<-g.limit||x>g.limit||z<-g.limit||z>g.limit||x%step!=0||z%step!=0 {
+		if g.wrong==FINE { g.wrong = AWAY }
+		return 0
+	}
+	let ix = x/step
+	let iz = z/step
+	if g.step!=step||g.x!=ix>>4||g.z!=iz>>4 {
+		g.page = _page(g.pages, step, ix>>4, iz>>4)
+		g.step = step
+		g.x = ix>>4
+		g.z = iz>>4
+	}
+	let i = g.page+HEIGHTS+int((iz&15)*16+(ix&15))
+	if g.pages[i]!=EMPTY { return g.pages[i] }
+	let h = _asked(g, step, x, z)
+	if g.wrong!=STOP { g.pages[i] = int(h) }
+	return h
+}
+
+// One height for the engine. When it is not known the engine calls `keep` with it. EMPTY: not known, STOPPED+1: outside.
+fn known(m: [int], limit, step, x, z: long) -> long {
+	if step<=0||step>ground_rings.LIMIT||x<-limit||x>limit||z<-limit||z>limit { return STOPPED+1 }
+	let ix = x/step
+	let iz = z/step
+	if ix*step!=x||iz*step!=z { return STOPPED+1 }
+	// The newest page is that of the last call.
+	var p = m[NEWEST]
+	if p<0||!_is(m, p, step, ix>>4, iz>>4) { p = _page(m, step, ix>>4, iz>>4) }
+	return m[p+HEIGHTS+int((iz&15)*16+(ix&15))]
+}
+
+fn keep(m: [int], step, x, z: long, height: int) {
+	m[m[NEWEST]+HEIGHTS+int((z/step&15)*16+(x/step&15))] = height
+}
+
+// Points to send: a rectangle of the picture of a square. `first` counts the points of those before.
+value struct HeightPatch {
+	first: long
+	layer, x, z, wide, tall: int
+}
+
+// The points of the squares that the picture does not have: all of them without `before`, else those that came in and those in `dirty`
+// rectangles (x0, z0, x1, z1, cm). When they are more than `most`, one patch with first = -1.
+fn patches(rings, before: [ground_rings.Ring], q: int, dirty: [long], most: long) -> [HeightPatch] {
+	let n = 4*q+1
+	var out: [HeightPatch] = []
+	var total: long = 0
+	let mask: [u8] = array(n*n, 0)
+	let wx: [long] = array(n, 0)
+	let wz: [long] = array(n, 0)
+	let in_x: [u8] = array(n, 0)
+	for i in 0..len(rings) {
+		let r = rings[i]
+		let known = i<len(before)&&before[i].step==r.step
+		if known&&before[i].x==r.x&&before[i].z==r.z&&len(dirty)==0 { continue }
+		places(r.x, r.step, n, wx)
+		places(r.z, r.step, n, wz)
+		var changed = n*n
+		if known {
+			let b = before[i]
+			for x in 0..n { in_x[x] = wx[x]>=b.x&&wx[x]<=b.x+b.size ? 0 : 1 }
+			for z in 0..n {
+				let row = z*n
+				if wz[z]>=b.z&&wz[z]<=b.z+b.size {
+					for x in 0..n { mask[row+x] = in_x[x] }
+				} else {
+					for x in 0..n { mask[row+x] = 1 }
+				}
+			}
+			for d in 0..len(dirty)/4 {
+				if dirty[4*d]>r.x+r.size||dirty[4*d+2]<r.x||dirty[4*d+1]>r.z+r.size||dirty[4*d+3]<r.z { continue }
+				for x in 0..n { in_x[x] = wx[x]>=dirty[4*d]&&wx[x]<=dirty[4*d+2] ? 1 : 0 }
+				for z in 0..n {
+					if wz[z]<dirty[4*d+1]||wz[z]>dirty[4*d+3] { continue }
+					let row = z*n
+					for x in 0..n { mask[row+x] |= in_x[x] }
+				}
+			}
+			changed = 0
+			for k in 0..n*n { changed += mask[k] }
+		}
+		if long(changed)>most-total { return [HeightPatch { first: -1, layer: 0, x: 0, z: 0, wide: 0, tall: 0 }] }
+		if changed==n*n {
+			push(out, HeightPatch { first: total, layer: i, x: 0, z: 0, wide: n, tall: n })
+			total += long(changed)
+			continue
+		}
+		// Rectangles of what is marked: a strip that goes over the edge of the picture becomes two, not the whole.
+		var left = changed
+		for z in 0..n {
+			if left==0 { break }
+			let row = z*n
+			for x in 0..n {
+				if mask[row+x]==0 { continue }
+				var w = 1
+				while x+w<n&&mask[row+x+w]!=0 { w += 1 }
+				var h = 1
+				while z+h<n&&_marked(mask, (z+h)*n+x, w) { h += 1 }
+				for k in 0..h {
+					let from = (z+k)*n+x
+					for j in from..from+w { mask[j] = 0 }
+				}
+				push(out, HeightPatch { first: total, layer: i, x: x, z: z, wide: w, tall: h })
+				total += long(w)*long(h)
+				left -= w*h
+			}
+		}
+	}
+	return out
+}
+
+fn _marked(mask: [u8], first, count: int) -> bool {
+	for i in first..first+count {
+		if mask[i]==0 { return false }
+	}
+	return true
+}
+
+// The place of every column of the picture of a square, cm.
+fn places(start, step: long, n: int, out: [long]) {
+	let s = start/step
+	for i in 0..n { out[i] = (s+ground_rings.over(long(i)-s, n))*step }
+}
+
+// The heights of the patches, m. False when the world did not answer.
+fn fill(g: Ground, rings: [ground_rings.Ring], q: int, list: [HeightPatch], out: [f32]) -> bool {
+	let n = 4*q+1
+	let wx: [long] = array(n, 0)
+	let wz: [long] = array(n, 0)
+	var layer = -1
+	var i = 0
+	for p in list {
+		let r = rings[p.layer]
+		if p.layer!=layer {
+			places(r.x, r.step, n, wx)
+			places(r.z, r.step, n, wz)
+			layer = p.layer
+		}
+		for z in p.z..p.z+p.tall {
+			for x in p.x..p.x+p.wide {
+				out[i] = f32(at(g, r.step, wx[x], wz[z]))*0.01
+				i += 1
+			}
+			if g.wrong!=FINE { return false }
+		}
+	}
+	return true
+}
+
+// Whether patches are inside of the pictures and have just the heights that are given.
+fn check_patches(list: [HeightPatch], squares, q: int, count: long) -> ! {
+	let n = 4*q+1
+	var total: long = 0
+	for p in list {
+		if p.layer<0||p.layer>=squares||p.wide<1||p.tall<1||p.wide>n||p.tall>n||p.x<0||p.z<0||p.x>n-p.wide||p.z>n-p.tall||p.first!=total||long(p.wide)*long(p.tall)>count-total {
+			fail("GeometryClipmap malformed height batch")
+		}
+		total += long(p.wide)*long(p.tall)
+	}
+	if total!=count { fail("GeometryClipmap malformed height payload") }
+}

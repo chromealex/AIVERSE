@@ -1,8 +1,7 @@
 // Payload encryption for resource packs (protected builds, docs/protected-build.md).
 //
 // Neutral primitive used by the pack writer (seal) and reader (open): XChaCha20-Poly1305 AEAD
-// (Monocypher underneath, the same library the battle transport uses — shared via nemi_crypto,
-// never a second copy). This is host/packaging code; it never touches the simulation or ECS.
+// (engine/fledge/Secrets.h, which the battle transport uses too). This is host/packaging code; it never touches the simulation or ECS.
 //
 // A pack carries no key and no salt. The nonce is derived deterministically from the pack's content
 // hash and the blob's location (chunk + offset), which is unique per distinct blob within a build and

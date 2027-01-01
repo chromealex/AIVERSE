@@ -1,0 +1,24 @@
+// The steps from cell to cell of a planet with their costs (package `navigation/sphere`): where the steps of each cell start,
+// then {cell, cost} for each step.
+
+value struct Walk {
+	cell: u32
+	cost: u32
+	entered: u32
+	clear: bool
+}
+
+fn walk(cell: u32) -> Walk { return Walk { cell: cell, cost: u32(0), entered: u32(0), clear: true } }
+
+// Goes on to `cell`, or is not clear any more if no step leads there.
+fn enter(steps: [u32], w: Walk, cell: u32) -> Walk {
+	if cell==w.cell { return w }
+	var k = steps[w.cell]
+	while k<steps[w.cell+1] {
+		if steps[k]==cell { return Walk { cell: cell, cost: w.cost+steps[k+1], entered: w.entered+1, clear: true } }
+		k += 2
+	}
+	return Walk { cell: w.cell, cost: w.cost, entered: w.entered, clear: false }
+}
+
+fn result(w: Walk, goal: u32) -> uvec4 { return uvec4(select(u32(0), u32(1), w.clear&&w.cell==goal), w.cell, w.cost, w.entered) }

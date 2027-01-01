@@ -137,10 +137,7 @@ inline GiGpuClusterCasterBatch GpuCasterFrontier::clusterCasterBatch()const{
         return batch;
     }catch(const std::exception&){return {};}
 }
-// Preserve the previous standalone diagnostic API and shader aliases.
-// Live Luma consumes the same generic batch and fixed pipelines.
-inline constexpr const char* kGpuCasterFrontierScanMsl=kGiGpuClusterCasterScanMsl;
-inline constexpr const char* kGpuCasterFrontierExpandMsl=kGiGpuClusterCasterExpandMsl;
+// The standalone diagnostic API. Live Luma consumes the same generic batch and fixed pipelines.
 inline bool encodeGpuCasterFrontierMetal(gfx::Device& dev,gfx::ComputeHandle scan,
         gfx::ComputeHandle expand,const GpuCasterFrontier& frontier,uint64_t sceneToken,
         uint64_t revision,gfx::BufferHandle triangles,gfx::BufferHandle status,

@@ -1,0 +1,83 @@
+use game/components
+use game/game
+use game/game_core as core
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/rule_api as api
+use game/script_build as build
+use game/sides
+
+fn _match() -> game.Game! {
+	let w = setup._small(@"{""size"":[18,18],""players"":[{},{}],
+		""entities"":[{""type"":""hall"",""owner"":1,""pos"":[8,8]}]}")
+	w.rules = @"{""resources"":{""gold"":{""kind"":""stock"",""start"":10}},
+		""types"":{""hall"":{""structure"":{""footprint"":[2,2]},""health"":{""max"":500},""cost"":{""gold"":8}},
+		""scout"":{""sellable"":true,""health"":{""max"":40}}},
+		""autoBuild"":{""pool"":[""hall""],""cost"":{""gold"":6},""growth"":0.25},""buildRadius"":6,""sellRefund"":0.75}"
+	return setup.begin(w)?.run.g
+}
+
+test "script build detached rule tables, ratio and counters" {
+	let g = _match()?
+	let hall = api.unit_type(g,"hall")
+	let scout = api.unit_type(g,"scout")
+	let a = build.auto_build_rules(g)
+	assert len(a.pool)==1&&a.pool[0]==hall&&a.growth==build.ratio(1,4)?
+	assert build.ratio(3,-2)?==num.ratio(-3,2)
+	if let _ = build.ratio(1,0) { assert false } else why { assert why=="non-zero integer expected" }
+	a.pool[0] = scout
+	let cost = pairs.the(a.cost)
+	assert cost[0].value_==num.of(6)
+	cost[0].value_ = num.zero()
+	let again = build.auto_build_rules(g)
+	assert again.pool[0]==hall&&pairs.the(again.cost)[0].value_==num.of(6)
+	core.rules(g).auto_build_cost = []
+	assert build.auto_build_rules(g).cost==none
+	assert len(pairs.the(build.type_cost(g,scout)))==0
+	assert build.type_cost(g,-1)==none&&build.type_cost(g,4294967296)==none
+	let sale = build.sell_rules(g)
+	assert sale.refund==num.ratio(3,4)&&sale.types[hall].sellable&&!sale.types[scout].sellable
+	assert sale.types[hall].max_hp==num.of(500)
+	assert build.auto_built(g,1,4294967303)==7&&build.auto_built(g,257,2)==0
+	assert build.auto_built(g,-1,2)==0&&build.auto_built(g,1,none)==7
+	assert sides.of(g,g.side_auto_built,1).count_==7
+}
+
+test "script build payment refusal and refund share the player economy" {
+	let g = _match()?
+	let gold = api.resource(g,"gold")
+	let hall = api.unit_type(g,"hall")
+	let cost = pairs.the(build.type_cost(g,hall))
+	assert cost[0].res==gold&&cost[0].value_==num.of(8)
+	cost[0].value_ = num.of(6)
+	cost[0].res += 65536
+	assert pairs.the(build.type_cost(g,hall))[0].value_==num.of(8)
+	assert build.pay(g,1,none)&&build.pay(g,4294967297,cost)&&api.stock(g,1,gold)==num.of(4)
+	let n = len(g.events)
+	assert !build.pay(g,1,cost)&&len(g.events)==n+1
+	assert g.events[n].type_==components.EV_NOT_ENOUGH&&g.events[n].value_==gold&&g.events[n].player==1
+	build.refund(g,257,cost,build.ratio(1,2)?)
+	assert api.stock(g,1,gold)==num.of(7)&&cost[0].res==gold+65536
+	cost[0].res = -1
+	assert !build.pay(g,1,cost)
+	build.refund(g,1,cost,num.one())
+	assert api.stock(g,1,gold)==num.of(7)
+}
+
+test "script build placement uses anchors, construction and live unit handles" {
+	let g = _match()?
+	let t = api.unit_type(g,"hall")
+	assert build.can_train(g,257,t+65536)
+	assert build.find_auto_spot(g,2,t)==none
+	let at = pairs.the(build.find_auto_spot(g,257,t+65536))
+	let e = build.place_structure(g,257,t+65536,at,false)
+	assert pairs.the(build.unit_type(g,e))==t&&build.unit_type(g,pools.nobody())==none
+	assert build.unit_type(g,pools.Entity {index:e.index,gen:e.gen+1})==none
+	assert pools.get(g.construction,e).self_build&&pools.get(g.construction,e).builder.index==pools.NONE
+	assert g.events[len(g.events)-1].type_==components.EV_BUILD_PLACED
+	let done = build.place_structure(g,1,t,pairs.the(build.find_auto_spot(g,1,t)),true)
+	assert !pools.has(g.construction,done)&&g.events[len(g.events)-1].type_==components.EV_BUILD_DONE
+	assert !build.can_train(g,1,-1)&&build.find_auto_spot(g,1,-1)==none
+}

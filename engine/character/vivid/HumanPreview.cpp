@@ -1,8 +1,10 @@
+// The shapes of the person are in engine/fledge/people_doll.fdg.
 #include "HumanPreview.h"
 #include "VividPresentationSettings.h"
+#include "engine/fledge/Call.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
-#include <map>
+#include <cstring>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -14,44 +16,24 @@
 namespace nemi::vivid {
 namespace {
 using namespace render;
-struct Builder {
-    std::vector<std::unique_ptr<MeshBuilder>> geometries;
-    std::vector<ModelPart> parts;
+using namespace fledge::detail;
+static_assert(sizeof(HumanAnatomy)==sizeof(DollBuild)&&offsetof(HumanAnatomy,bodyBuild)==offsetof(DollBuild,build)&&offsetof(HumanAnatomy,eyeSpacing)==offsetof(DollBuild,eye_spacing));
 
-    void sphere(const std::string& name,float3 position,float3 scale,
-                const Material& material,int rings=16,int slices=24) {
-        auto mesh=std::make_unique<MeshBuilder>();
-        mesh->sphere({0,0,0},1.0f,rings,slices);
-        parts.push_back({name,mesh.get(),material,
-            mat4::translate(position)*mat4::scale(scale)});
-        geometries.push_back(std::move(mesh));
+// A flat round with a middle, for an iris.
+std::unique_ptr<MeshBuilder> disc(float radius,int sides) {
+    auto mesh=std::make_unique<MeshBuilder>();
+    mesh->addVertex({0,0,0},{0,0,1},0xffffffffu);
+    for(int i=0;i<sides;++i) {
+        const float a=float(i)*6.283185307179586f/float(sides);
+        mesh->addVertex({radius*std::cos(a),radius*std::sin(a),0},{0,0,1},0xffffffffu);
     }
-    void iris(const std::string& name,float3 centre,float radius,
-              const Material& material) {
-        auto mesh=std::make_unique<MeshBuilder>();
-        mesh->addVertex({0,0,0},{0,0,1},0xffffffffu);
-        constexpr int sides=64;
-        for(int i=0;i<sides;++i) {
-            const float a=float(i)*6.283185307179586f/float(sides);
-            mesh->addVertex({radius*std::cos(a),radius*std::sin(a),0},
-                            {0,0,1},0xffffffffu);
-        }
-        for(int i=0;i<sides;++i)
-            mesh->addTriangle(0,std::uint32_t(i+1),
-                              std::uint32_t((i+1)%sides+1));
-        parts.push_back({name,mesh.get(),material,mat4::translate(centre)});
-        geometries.push_back(std::move(mesh));
-    }
-};
-// Mesh-local offset for a world-space displacement of a part whose world
-// linear map is diag(scale) (procedural parts are unrotated T*S).
-float3 localDelta(float3 world,float3 scale) {
-    return {world.x/scale.x,world.y/scale.y,world.z/scale.z};
+    for(int i=0;i<sides;++i)mesh->addTriangle(0,std::uint32_t(i+1),std::uint32_t((i+1)%sides+1));
+    return mesh;
 }
-float smooth01(float x) {x=std::clamp(x,0.0f,1.0f);return x*x*(3.0f-2.0f*x);}
-
-struct FigureJoint {const char* name;const char* parent;float3 world;};
-struct FigurePart {const char* name;const char* joint;};
+Material cloth(const char* name,float3 color,float roughness) {
+    Material m;m.name=name;m.baseColor={color.x,color.y,color.z,1};m.roughness=roughness;m.metallic=0;return m;
+}
+float3 place(vec3 v) {return {v.x,v.y,v.z};}
 
 HumanPreviewAsset generate(const HumanDNA& dna,GroomQuality quality,
                            HumanMaterialQuality materialQuality,
@@ -61,149 +43,44 @@ HumanPreviewAsset generate(const HumanDNA& dna,GroomQuality quality,
         throw std::invalid_argument("VIVID figure: invalid outfit colours/roughness");
     HumanPreviewAsset result;
     const auto mat=humanMaterials(dna,materialQuality);
-    const auto& a=dna.anatomy;
-    const float hs=a.headScale;
-    const float eyeSpacing=0.27f+0.16f*a.eyeSpacing;
-    const float eyeRadius=0.145f*a.eyeScale*hs;
-    const float eyeY=(0.12f+0.08f*a.browHeight)*hs;
-    const float eyeZ=0.75f*hs;
-    const float jawY=(-0.55f-0.08f*(a.jawLength-1.0f))*hs;
-    Builder b;
-    std::map<std::string,float3> partScale;   // world scale of every part
-    const auto sphere=[&](const std::string& name,float3 position,float3 scale,
-                          const Material& material,int rings=16,int slices=24) {
-        b.sphere(name,position,scale,material,rings,slices);
-        partScale[name]=scale;
-    };
-
-    const float bodyHeight=a.heightMeters/1.74f;
-    std::vector<FigureJoint> joints;
-    std::vector<FigurePart> bodyParts;
-    if(!figure) {
-        // Reference bust under the head: anatomical controls now influence
-        // neck and shoulders without coupling them to jaw/head animation.
-        sphere("neck",{0,-1.04f*hs,0.0f},
-            {0.21f*hs,0.35f*hs,0.20f*hs},mat.skin,16,24);
-        sphere("shoulder.L",{-0.68f*a.shoulderWidth*hs,-1.42f*hs,0},
-            {0.35f*hs,0.27f*hs,0.35f*hs},mat.skin,16,24);
-        sphere("shoulder.R",{0.68f*a.shoulderWidth*hs,-1.42f*hs,0},
-            {0.35f*hs,0.27f*hs,0.35f*hs},mat.skin,16,24);
-        sphere("torso",{0,-1.84f*hs,0},
-            {0.76f*a.shoulderWidth*hs,
-             0.75f*bodyHeight*hs,0.42f*(0.70f+0.60f*a.bodyBuild)*hs},
-            mat.skin,20,32);
-    } else {
-        // Stature S (head units) from the floor; anthropometric fractions of
-        // stature (Drillis & Contini) place the joints, the head keeps its size.
-        const float S=7.4f*1.8f*hs*bodyHeight;
-        const float floorY=0.9f*hs-S;
-        const float sw=0.8f+0.4f*a.shoulderWidth, g=0.78f+0.44f*a.bodyBuild;
-        const auto at=[&](float x,float f,float z){return float3{x*S,floorY+f*S,z*S};};
-        auto cloth=[](const char* name,float3 color,float roughness) {
-            Material m;m.name=name;m.baseColor={color.x,color.y,color.z,1};
-            m.roughness=roughness;m.metallic=0;return m;
-        };
-        const Material top=cloth("vivid.figure.top",figure->top,figure->topRoughness);
-        const Material bottom=cloth("vivid.figure.bottom",figure->bottom,figure->bottomRoughness);
-        const Material shoes=cloth("vivid.figure.shoes",figure->shoes,figure->shoesRoughness);
-        joints={{"pelvis","root",at(0,.560f,0)},{"spine_01","pelvis",at(0,.610f,0)},
-                {"spine_02","spine_01",at(0,.680f,0)},{"spine_03","spine_02",at(0,.745f,0)},
-                {"neck_01","spine_03",at(0,.835f,-.006f)}};
-        for(int side=0;side<2;++side) {
-            const float x=side==0?1.0f:-1.0f;   // _l = +X (the figure faces +Z)
-            const bool l=side==0;
-            joints.push_back({l?"clavicle_l":"clavicle_r","spine_03",at(x*.030f*sw,.805f,-.004f)});
-            joints.push_back({l?"upperarm_l":"upperarm_r",l?"clavicle_l":"clavicle_r",at(x*.128f*sw,.812f,-.004f)});
-            joints.push_back({l?"lowerarm_l":"lowerarm_r",l?"upperarm_l":"upperarm_r",at(x*.140f*sw,.628f,-.012f)});
-            joints.push_back({l?"hand_l":"hand_r",l?"lowerarm_l":"lowerarm_r",at(x*.146f*sw,.485f,.004f)});
-            joints.push_back({l?"thigh_l":"thigh_r","pelvis",at(x*.052f,.530f,0)});
-            joints.push_back({l?"calf_l":"calf_r",l?"thigh_l":"thigh_r",at(x*.054f,.285f,.004f)});
-            joints.push_back({l?"foot_l":"foot_r",l?"calf_l":"calf_r",at(x*.056f,.040f,-.004f)});
-        }
-        const auto jointAt=[&](const char* name){
-            for(const auto& j:joints)if(std::string(name)==j.name)return j.world;
-            throw std::logic_error("VIVID figure joint missing");
-        };
-        const auto between=[&](const char* x,const char* y){return (jointAt(x)+jointAt(y))*0.5f;};
-        const auto half=[&](const char* x,const char* y){return length(jointAt(x)-jointAt(y))*0.5f;};
-        const auto part=[&](const char* name,const char* joint,float3 centre,float3 radii,
-                            const Material& m,int rings=16,int slices=24) {
-            sphere(name,centre,radii,m,rings,slices);bodyParts.push_back({name,joint});
-        };
-        part("neck","neck_01",at(0,.845f,-.004f),float3{.030f,.042f,.032f}*S,mat.skin);
-        part("body.chest","spine_03",at(0,.765f,.002f),float3{.098f*sw,.072f,.060f*g}*S,top,20,32);
-        part("body.yoke","spine_03",at(0,.800f,-.008f),float3{.112f*sw,.030f,.048f*g}*S,top);
-        part("body.belly","spine_01",at(0,.655f,.004f),float3{.084f*g,.070f,.056f*g}*S,top,20,32);
-        part("body.hips","pelvis",at(0,.545f,-.002f),float3{.093f*g,.058f,.064f*g}*S,bottom,20,32);
-        for(int side=0;side<2;++side) {
-            const bool l=side==0;
-            const char* sh=l?"upperarm_l":"upperarm_r";const char* el=l?"lowerarm_l":"lowerarm_r";
-            const char* wr=l?"hand_l":"hand_r";const char* hip=l?"thigh_l":"thigh_r";
-            const char* kn=l?"calf_l":"calf_r";const char* an=l?"foot_l":"foot_r";
-            const std::string s=l?".L":".R";
-            const float x=l?1.0f:-1.0f;
-            part(l?"body.deltoid.L":"body.deltoid.R",sh,jointAt(sh)+float3{-x*.004f*S,-.010f*S,0},float3{.040f,.040f,.041f}*S,top);
-            part(l?"body.upperarm.L":"body.upperarm.R",sh,between(sh,el),{.030f*g*S,half(sh,el)*1.06f,.032f*g*S},top);
-            part(l?"body.forearm.L":"body.forearm.R",el,between(el,wr),{.025f*S,half(el,wr)*1.06f,.027f*S},top);
-            part(l?"body.hand.L":"body.hand.R",wr,jointAt(wr)+float3{0,-.045f*S,.004f*S},float3{.016f,.048f,.029f}*S,mat.skin);
-            part(l?"body.thigh.L":"body.thigh.R",hip,between(hip,kn)+float3{0,.010f*S,0},{.057f*g*S,half(hip,kn)*1.10f,.059f*g*S},bottom,16,24);
-            part(l?"body.shin.L":"body.shin.R",kn,between(kn,an),{.040f*S,half(kn,an)*1.05f,.043f*S},bottom);
-            part(l?"body.shoe.L":"body.shoe.R",an,float3{jointAt(an).x,floorY+.022f*S,jointAt(an).z+.036f*S},float3{.033f,.024f,.077f}*S,shoes);
+    DollBuild build;
+    std::memcpy(&build,&dna.anatomy,sizeof build);
+    std::vector<std::string> names,jointNames,shapeNames;
+    std::vector<DollPart> shapes;
+    std::vector<DollJoint> joints;
+    {
+        const ThreadMemory memory;
+        names=texts(nemi_fdg_doll_names(figure!=nullptr));
+        shapeNames=texts(nemi_fdg_doll_shape_names());
+        const auto all=nemi_fdg_doll_parts(build,figure!=nullptr);
+        shapes.assign(all.ptr,all.ptr+all.len);
+        if(figure) {
+            jointNames=texts(nemi_fdg_doll_joint_names());
+            const auto places=nemi_fdg_doll_joints(build);
+            joints.assign(places.ptr,places.ptr+places.len);
         }
     }
-    sphere("head",{0,0,0},
-        {0.72f*a.headWidth*hs,0.9f*hs,0.75f*hs},mat.skin,32,48);
-    sphere("jaw",{0,jawY,0.25f*hs},
-        {0.50f*a.jawWidth*hs,0.27f*hs,0.49f*hs},mat.skin);
-    sphere("cheek.L",{-0.43f*a.headWidth*hs,-0.10f*hs,0.50f*hs},
-        {0.22f+0.13f*a.cheekFullness,0.27f,0.23f},mat.skin);
-    sphere("cheek.R",{0.43f*a.headWidth*hs,-0.10f*hs,0.50f*hs},
-        {0.22f+0.13f*a.cheekFullness,0.27f,0.23f},mat.skin);
-    sphere("nose",{0,0.005f*hs,0.78f*hs},
-        {(0.1f+0.10f*a.noseWidth)*hs,(0.16f+0.10f*a.noseLength)*hs,
-         (0.14f+0.16f*a.noseLength)*hs},mat.skin);
-    sphere("ear.L",{-0.71f*a.headWidth*hs,-0.05f*hs,-0.05f*hs},
-        {0.15f*a.earScale*hs,0.30f*a.earScale*hs,0.10f*hs},mat.skin);
-    sphere("ear.R",{0.71f*a.headWidth*hs,-0.05f*hs,-0.05f*hs},
-        {0.15f*a.earScale*hs,0.30f*a.earScale*hs,0.10f*hs},mat.skin);
-    sphere("upperLip",{0,-0.37f*hs,0.77f*hs},
-        {(0.27f+0.11f*a.mouthWidth)*hs,
-         (0.035f+0.02f*a.lipFullness)*hs,0.045f*hs},mat.skin);
-    sphere("lowerLip",{0,-0.43f*hs,0.76f*hs},
-        {(0.27f+0.11f*a.mouthWidth)*hs,
-         (0.04f+0.035f*a.lipFullness)*hs,0.045f*hs},mat.skin);
-    sphere("teeth",{0,-0.41f*hs,0.745f*hs},
-        {0.26f*hs,0.055f*hs,0.04f*hs},mat.teeth);
-
-    const float irisRadius=eyeRadius*0.61f;
-    float3 lidCentre[2],browCentre[2];
-    for(int side=0;side<2;++side) {
-        const bool left=side==0;
-        const char* suffix=left?".L":".R";
-        const float x=(left?-1.0f:1.0f)*eyeSpacing*hs;
-        const float3 centre{x,eyeY,eyeZ};
-        sphere(std::string("eye")+suffix,centre,
-                 {eyeRadius,eyeRadius,eyeRadius},mat.sclera,24,32);
-        b.iris(std::string("iris")+suffix,
-               // Keep the pupil in front of the opaque sclera, inside
-               // the transparent corneal shell; 0.97 buried its centre.
-               {x,eyeY,eyeZ+eyeRadius*1.005f},
-               irisRadius,mat.iris);
-        partScale[std::string("iris")+suffix]={1,1,1};
-        sphere(std::string("cornea")+suffix,
-                 {x,eyeY,eyeZ+eyeRadius*0.03f},
-                 {eyeRadius*1.018f,eyeRadius*1.018f,eyeRadius*1.018f},
-                 mat.cornea,24,32);
-        lidCentre[side]={x,eyeY+eyeRadius*0.86f,eyeZ+eyeRadius*0.13f};
-        sphere(std::string("lid")+suffix,lidCentre[side],
-                 {eyeRadius*1.08f,eyeRadius*0.19f,eyeRadius*0.18f},
-                 mat.skin,12,20);
-        browCentre[side]={x,eyeY+eyeRadius*1.47f,eyeZ+eyeRadius*0.11f};
-        sphere(std::string("brow")+suffix,browCentre[side],
-                 {eyeRadius*1.17f,eyeRadius*0.19f,eyeRadius*0.20f},
-                 mat.hair,12,20);
+    const float irisRadius=nemi_fdg_doll_iris(build);
+    std::vector<Material> looks(size_t(DollSkin_Shoes)+1);
+    looks[DollSkin_Skin]=mat.skin;looks[DollSkin_Teeth]=mat.teeth;looks[DollSkin_Sclera]=mat.sclera;
+    looks[DollSkin_Iris]=mat.iris;looks[DollSkin_Cornea]=mat.cornea;looks[DollSkin_Hair]=mat.hair;
+    if(figure) {
+        looks[DollSkin_Top]=cloth("vivid.figure.top",figure->top,figure->topRoughness);
+        looks[DollSkin_Bottom]=cloth("vivid.figure.bottom",figure->bottom,figure->bottomRoughness);
+        looks[DollSkin_Shoes]=cloth("vivid.figure.shoes",figure->shoes,figure->shoesRoughness);
     }
-    result.head=modelFromParts("vivid-human-"+dna.id,b.parts);
+    std::vector<std::unique_ptr<MeshBuilder>> meshes;
+    std::vector<ModelPart> parts;
+    for(std::size_t i=0;i<shapes.size();++i) {
+        const auto& part=shapes[i];
+        if(part.rings==0)meshes.push_back(disc(irisRadius,part.slices));
+        else {
+            meshes.push_back(std::make_unique<MeshBuilder>());
+            meshes.back()->sphere({0,0,0},1.0f,part.rings,part.slices);
+        }
+        parts.push_back({names[i],meshes.back().get(),looks[size_t(part.skin)],mat4::translate(place(part.place))*mat4::scale(place(part.size))});
+    }
+    result.head=modelFromParts("vivid-human-"+dna.id,parts);
     if(!result.head||result.head->vertices.empty())
         throw std::runtime_error("VIVID procedural human head generation failed");
     auto& model=*result.head;
@@ -217,11 +94,8 @@ HumanPreviewAsset generate(const HumanDNA& dna,GroomQuality quality,
     // parenting facial parts to the scaled head node (pure T*S here).
     const auto headScale=model.nodes[std::size_t(headIndex)].s;
     const auto headTranslation=model.nodes[std::size_t(headIndex)].t;
-    const auto isBodyPart=[&](const std::string& name) {
-        if(!figure)return name=="neck"||name=="shoulder.L"||name=="shoulder.R"||name=="torso";
-        for(const auto& p:bodyParts)if(name==p.name)return true;
-        return false;
-    };
+    const auto partOf=[&](const std::string& name) {return std::size_t(std::find(names.begin(),names.end(),name)-names.begin());};
+    const auto isBodyPart=[&](const std::string& name) {return figure?partOf(name)<shapes.size()&&shapes[partOf(name)].joint>=0:partOf(name)<4;};
     for(std::size_t i=1;i<model.nodes.size();++i) {
         if(int(i)==headIndex)continue;
         const auto& name=model.nodes[i].name;
@@ -253,23 +127,19 @@ HumanPreviewAsset generate(const HumanDNA& dna,GroomQuality quality,
     }
     if(figure) {
         // Unrotated joint nodes; parts and the head hang under their joint.
-        std::map<std::string,std::pair<int,float3>> index{{"root",{0,float3{0,0,0}}}};
-        for(const auto& j:joints) {
-            const auto parent=index.at(j.parent);
-            Node node;node.name=j.name;node.parent=parent.first;
-            node.t=j.world-parent.second;
-            index[j.name]={int(model.nodes.size()),j.world};
+        const int root=int(model.nodes.size());
+        for(std::size_t i=0;i<joints.size();++i) {
+            const auto& joint=joints[i];
+            Node node;node.name=jointNames[i];node.parent=joint.parent<0?0:root+joint.parent;
+            node.t=place(joint.place)-(joint.parent<0?float3{0,0,0}:place(joints[size_t(joint.parent)].place));
             model.nodes.push_back(std::move(node));
         }
-        for(const auto& p:bodyParts) {
-            const int n=model.findNode(p.name);
-            const auto joint=index.at(p.joint);
-            auto& node=model.nodes[std::size_t(n)];
-            node.parent=joint.first;node.t=node.t-joint.second;
-        }
-        const auto neck=index.at("neck_01");
-        auto& head=model.nodes[std::size_t(headIndex)];
-        head.parent=neck.first;head.t=head.t-neck.second;
+        const auto hang=[&](int node,int joint) {
+            auto& n=model.nodes[std::size_t(node)];
+            n.parent=root+joint;n.t=n.t-place(joints[size_t(joint)].place);
+        };
+        for(std::size_t i=0;i<shapes.size();++i)if(shapes[i].joint>=0)hang(model.findNode(names[i]),shapes[i].joint);
+        hang(headIndex,4);   // neck_01
     }
     // shader graph for iris uses radial 0..1 UV, not the generic planar UV
     // generated by modelFromParts for ordinary procedural primitives.
@@ -289,60 +159,18 @@ HumanPreviewAsset generate(const HumanDNA& dna,GroomQuality quality,
     // only AFTER those immutable model-relative vertex IDs are finalized.
     render::prepareModelUpload(model);
 
-    // Source-independent sparse corrective morph targets, intentionally
-    // separate from the renderer's legacy eight-target shader limit.
-    // Deltas are authored as world displacements of the reference parts and
-    // stored mesh-local (vertices are unit spheres scaled by their node).
-    const float R=eyeRadius;
-    const auto lip=[&](const char* mesh){return mesh==std::string("upperLip")||mesh==std::string("lowerLip");};
+    // Shapes of the face apart from the few the renderer has room for.
     std::vector<MorphTargetInput> targets;
-    for(auto label:{"jawOpen","eyeBlinkLeft","eyeBlinkRight",
-                    "mouthSmileLeft","mouthSmileRight",
-                    "mouthFrownLeft","mouthFrownRight","browInnerUp",
-                    "browDownLeft","browDownRight","eyeWideLeft","eyeWideRight"}) {
+    for(std::size_t shape=0;shape<shapeNames.size();++shape) {
         MorphTargetInput m;
-        m.name=label;
-        const std::string target=label;
+        m.name=shapeNames[shape];
         for(const auto& mesh:model.meshes) {
-            if(mesh.primitives.empty())continue;
-            const auto found=partScale.find(mesh.name);
-            if(found==partScale.end())continue;
-            const float3 scale=found->second;
+            if(mesh.primitives.empty()||partOf(mesh.name)>=shapes.size())continue;
             const auto& p=mesh.primitives[0];
-            for(std::uint32_t k=0;k<p.vertexCount;++k) {
-                const auto index=p.firstVertex+k;
-                const auto& v=model.vertices[std::size_t(index)];
-                float3 world{0,0,0};
-                const float left=smooth01(-v.pos.x),right=smooth01(v.pos.x);
-                if(target=="jawOpen") {
-                    if(mesh.name=="jaw")world={0,-0.10f*hs,0.02f*hs};
-                    else if(mesh.name=="lowerLip")world={0,-0.15f*hs,0.025f*hs};
-                    else if(mesh.name=="teeth")world={0,-0.05f*hs*smooth01(-v.pos.y+0.2f),0};
-                } else if(target=="eyeBlinkLeft"||target=="eyeBlinkRight") {
-                    const int side=target=="eyeBlinkLeft"?0:1;
-                    if(mesh.name==(side==0?"lid.L":"lid.R")) {
-                        // The thin upper lid becomes a skin shell over the eyeball.
-                        const float3 cover{lidCentre[side].x,eyeY+0.05f*R,eyeZ+0.06f*R};
-                        const float3 coverRadii{1.06f*R,1.02f*R,1.0f*R};
-                        world=cover-lidCentre[side]+
-                              float3{v.pos.x*(coverRadii.x-scale.x),v.pos.y*(coverRadii.y-scale.y),
-                                     v.pos.z*(coverRadii.z-scale.z)};
-                    }
-                } else if(target=="eyeWideLeft"&&mesh.name=="lid.L")world={0,0.22f*R,-0.02f*R};
-                else if(target=="eyeWideRight"&&mesh.name=="lid.R")world={0,0.22f*R,-0.02f*R};
-                else if(target=="mouthSmileLeft"&&lip(mesh.name.c_str()))world=float3{-0.03f*hs,0.04f*hs,-0.01f*hs}*left;
-                else if(target=="mouthSmileRight"&&lip(mesh.name.c_str()))world=float3{0.03f*hs,0.04f*hs,-0.01f*hs}*right;
-                else if(target=="mouthFrownLeft"&&lip(mesh.name.c_str()))world=float3{-0.01f*hs,-0.045f*hs,0}*left;
-                else if(target=="mouthFrownRight"&&lip(mesh.name.c_str()))world=float3{0.01f*hs,-0.045f*hs,0}*right;
-                else if(target=="browInnerUp"&&(mesh.name=="brow.L"||mesh.name=="brow.R")) {
-                    // Inner ends (towards the nose) rise; the outer ends stay.
-                    const float inner=mesh.name=="brow.L"?smooth01(v.pos.x*0.5f+0.5f):smooth01(-v.pos.x*0.5f+0.5f);
-                    world={0,0.45f*R*inner,0.03f*R*inner};
-                } else if(target=="browDownLeft"&&mesh.name=="brow.L")world={0.04f*R,-0.30f*R,0.06f*R};
-                else if(target=="browDownRight"&&mesh.name=="brow.R")world={-0.04f*R,-0.30f*R,0.06f*R};
-                if(world.x==0&&world.y==0&&world.z==0)continue;
-                const float3 local=localDelta(world,scale);
-                MorphDelta d;d.vertex=index;d.position={local.x,local.y,local.z};
+            const ThreadMemory memory;
+            const auto moves=nemi_fdg_doll_moves(build,int(shape),given(mesh.name),shapes[partOf(mesh.name)],items(std::span(model.vertices)),int(p.firstVertex),int(p.vertexCount));
+            for(std::int64_t k=0;k<moves.len;++k) {
+                MorphDelta d;d.vertex=std::uint32_t(moves.ptr[k].vertex);d.position={moves.ptr[k].by.x,moves.ptr[k].by.y,moves.ptr[k].by.z};
                 m.deltas.push_back(d);
             }
         }

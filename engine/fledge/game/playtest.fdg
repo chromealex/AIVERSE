@@ -1,0 +1,510 @@
+// A match that bots play and somebody watches (docs/playtest.md): who gets stuck, who has nothing left to do, where the world stands still, the pictures
+// of it, and whether the same commands give the same match again.
+// GPU-TWIN: exempt — it only reads the match, once a second.
+use amounts
+use game/components
+use game/computer_player
+use game/computer_player_host
+use game/game
+use game/game_core
+use game/game_data as units
+use game/map_grid
+use game/match_run
+use game/match_setup
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/replay
+use game/rule_scripts
+use game/simulation
+use game_data as data
+use image
+use playtest_run as record
+use playtest_frame as frame
+use playtest_watch as watch
+
+enum Kind { Crash, ScriptError, Stuck, DeadEnd, Idle, Frozen, Timeout, Nondeterministic }
+
+fn _kind_index(k: Kind) -> int = match k {
+	Crash => 0
+	ScriptError => 1
+	Stuck => 2
+	DeadEnd => 3
+	Idle => 4
+	Frozen => 5
+	Timeout => 6
+	Nondeterministic => 7
+}
+
+fn kind_name(k: Kind) -> str = watch.kind_names()[_kind_index(k)]
+fn is_failure(k: Kind) -> bool = watch.failure(_kind_index(k))
+
+// Seconds and units of the world.
+struct Limits {
+	sample_ticks: long // 0: once a second
+	stuck_seconds, stuck_distance: f64 // a mover that stays that near for that long is stuck
+	stuck_cell: f64 // stuck ones in one cell of this size are one incident
+	arrived: f64 // so near to its goal it only waits
+	dead_end_seconds, idle_seconds, frozen_seconds: f64
+	passive: [int] // seats that may never give a command: waves, monsters
+	incidents: int
+	pictures: bool
+	picture_size, most_pictures: int
+	timeline_seconds: f64 // a picture each so many seconds, 0: none
+}
+
+fn usual() -> Limits = Limits {
+	sample_ticks: 0, stuck_seconds: 30.0, stuck_distance: 1.0, stuck_cell: 8.0, arrived: 2.0, dead_end_seconds: 180.0, idle_seconds: 240.0, frozen_seconds: 90.0
+	passive: [], incidents: 64, pictures: true, picture_size: 384, most_pictures: 24, timeline_seconds: 120.0
+}
+
+struct Incident {
+	kind: Kind
+	tick: long
+	player: int // 0: the world
+	entity: u64 // the first object of it, 0: none
+	count, repeats: long
+	at: watch.PlaytestStuck?
+	goal_x, goal_z: f64
+	detail: str
+	picture: int // -1: none
+}
+
+struct Picture { tick: long, label: str, png: [u8] }
+
+struct Player {
+	slot, team: int
+	name: str
+	passive, alive: bool
+	commands, events: long
+	most, last: int // objects
+	counts: {str: long} // built, lost, gathered and so on
+	seen: watch.PlaytestWatch
+}
+
+struct Watcher {
+	limits: Limits
+	every, rate: long
+	bounds: [f64] // of the world, or nothing
+	rock: [str] // blocked ground, `wide` letters each
+	wide: int
+	incidents: [Incident]
+	pictures: [Picture]
+	players: [Player]
+	movers: [watch.PlaytestMover]
+	cells: [watch.PlaytestCell] // of the stuck: which incident
+	commands: int // seen of those that were done
+	active, next_picture: long
+	frozen, finished: bool
+	dropped, end: long
+	result: int
+}
+
+// ---- what the match shows
+
+fn _ground(w: Watcher, g: game.Game) {
+	let state = g.state
+	if state==none { return }
+	let m = pairs.the(state).grid
+	if m.surf!=none||m.w<=0||m.h<=0 { return }
+	w.bounds = [0.0, 0.0, f64(m.w), f64(m.h)]
+	let step = max(1, (max(m.w, m.h)+159)/160) // at most some 160 cells each way
+	let wide = (m.w+step-1)/step
+	var any_rock = false
+	let rows: [str] = []
+	for y in 0..(m.h+step-1)/step {
+		let row: [u8] = array(wide, 46)
+		for x in 0..wide {
+			if !map_grid.passable(m, min(m.w-1, x*step+step/2), min(m.h-1, y*step+step/2), units.LAYER_GROUND) {
+				row[x] = '#'
+				any_rock = true
+			}
+		}
+		push(rows, str(row))
+	}
+	if any_rock {
+		w.rock = rows
+		w.wide = wide
+	}
+}
+
+fn begin(limits: Limits, r: match_run.Run) -> Watcher {
+	let g = r.g
+	let rate = max(long(1), g.tick_rate)
+	let w = Watcher {
+		limits, every: limits.sample_ticks>0 ? limits.sample_ticks : rate, rate, bounds: [], rock: [], wide: 0, incidents: [], pictures: [], players: []
+		movers: [], cells: [], commands: len(r.executed), active: g.tick, next_picture: -1, frozen: false, finished: false, dropped: 0, end: 0, result: 0
+	}
+	if limits.timeline_seconds>0.0 { w.next_picture = g.tick+long(limits.timeline_seconds*f64(rate)) }
+	for p in match_run.seats(r) {
+		push(w.players, Player {
+			slot: p.slot, team: p.team, name: p.name, alive: p.alive, passive: any(limits.passive, x => x==p.slot), commands: 0, events: 0, most: 0, last: 0
+			counts: {}, seen: watch.PlaytestWatch { progress: g.tick, command: g.tick, objects: 0, dead_end: false, idle: false, found: 0 }
+		})
+	}
+	_ground(w, g)
+	return w
+}
+
+fn player_of(w: Watcher, slot: int) -> Player? {
+	for p in w.players { if p.slot==slot { return p } }
+	return none
+}
+
+// After each step.
+fn after_step(w: Watcher, r: match_run.Run) {
+	let g = r.g
+	if len(g.events)>0 { w.active = g.tick }
+	for ev in g.events {
+		if ev.player==0 { continue }
+		if let p = player_of(w, ev.player) {
+			p.events += 1
+			p.seen.progress = g.tick
+		}
+	}
+	while w.commands<len(r.executed) {
+		if let p = player_of(w, r.executed[w.commands].player) {
+			p.commands += 1
+			p.seen.command = g.tick
+		}
+		w.commands += 1
+	}
+	if g.tick%w.every==0 { _sample(w, r) }
+	if w.limits.pictures&&w.next_picture>=0&&g.tick>=w.next_picture {
+		_take(w, g, $"timeline-{g.tick/w.rate}s", none)
+		w.next_picture = g.tick+long(w.limits.timeline_seconds*f64(w.rate))
+	}
+}
+
+fn _owner(g: game.Game, e: pools.Entity) -> int {
+	let i = pools.row(g.owner, e)
+	return i<0 ? 0 : g.owner.data[i].player
+}
+
+fn _sample(w: Watcher, r: match_run.Run) {
+	let g = r.g
+	let tick = g.tick
+	let owned: {int: int} = {}
+	for i in 0..len(g.transform.data) {
+		if g.transform.data[i].pos!=g.transform.data[i].prev_pos { w.active = tick }
+		let who = _owner(g, g.transform.owner[i])
+		if who!=0 { owned[who] = get(owned, who, 0)+1 }
+	}
+	let now = match_run.seats(r)
+	for p in w.players {
+		for s in now { if s.slot==p.slot { p.alive = s.alive } }
+		p.last = get(owned, p.slot, 0)
+		p.most = max(p.most, p.last)
+		p.seen = watch.look(p.seen, p.last, tick, f64(w.rate), w.limits.dead_end_seconds, w.limits.idle_seconds, p.alive&&!p.passive)
+		if (p.seen.found&watch.DEAD_END)!=0 { _tell(w, g, Kind.DeadEnd, p.slot, watch.dead_end_text(p.name, f64(tick-p.seen.progress)/f64(w.rate), p.seen.objects)) }
+		if (p.seen.found&watch.IDLE)!=0 { _tell(w, g, Kind.Idle, p.slot, watch.idle_text(p.name, f64(tick-p.seen.command)/f64(w.rate))) }
+	}
+	_sample_stuck(w, g)
+	let freeze = watch.freeze(tick,w.active,w.rate,w.limits.frozen_seconds,w.frozen,match_run.result(r)!=0)
+	w.frozen = freeze.reported
+	if freeze.tell { _tell(w,g,Kind.Frozen,0,watch.frozen_text(freeze.quiet)) }
+}
+
+// As the old intents gave them: with two places behind the point.
+fn _short(x: num.Num) -> f64 = f64(amounts.short(num.float(x), 2))
+
+fn _sample_stuck(w: Watcher, g: game.Game) {
+	let ids: [long] = []
+	let rows: [f64] = []
+	for i in 0..len(g.mobile.data) {
+		let e = g.mobile.owner[i]
+		let at = pools.row(g.transform, e)
+		if !g.mobile.data[i].moving||at<0 { continue }
+		push(ids, unchecked(long(pools.packed(e))))
+		let p = g.transform.data[at].pos
+		let to = g.mobile.data[i].goal
+		pairs.append(rows, [_short(p.x), _short(p.z), _short(to.x), _short(to.z)])
+	}
+	let stuck: [u8] = array(len(ids), 0)
+	let limits = watch.PlaytestLimits { ticks: long(w.limits.stuck_seconds*f64(w.rate)), distance: w.limits.stuck_distance, arrived: w.limits.arrived }
+	w.movers = watch.follow(w.movers, ids, rows, g.tick, limits, stuck)
+	for group in watch.episodes(ids,rows,stuck,w.limits.stuck_cell,w.cells) {
+		if group.incident>=0 {
+			let old = w.incidents[group.incident]
+			old.count += group.count
+			old.repeats += 1
+			old.detail = _stuck_text(w, old)
+			continue
+		}
+		let id = unchecked(u64(group.entity))
+		let it = _incident(Kind.Stuck, _owner(g, pools.unpacked(id)), "")
+		it.entity = id
+		it.count = group.count
+		it.at = watch.PlaytestStuck { cell_x:group.cell_x, cell_z:group.cell_z, first:group.first, count:group.count, x:group.x, z:group.z }
+		it.goal_x = group.goal_x
+		it.goal_z = group.goal_z
+		it.detail = _stuck_text(w, it)
+		let before = len(w.incidents)
+		add(w, g, it)
+		if len(w.incidents)>before { push(w.cells,watch.PlaytestCell {x:group.cell_x,z:group.cell_z,incident:before}) }
+	}
+}
+
+fn _stuck_text(w: Watcher, i: Incident) -> str {
+	let at = pairs.the(i.at)
+	return watch.stuck_text(i.count, i.repeats, at.x, at.z, w.limits.stuck_seconds, i.goal_x, i.goal_z)
+}
+
+// ---- incidents and pictures
+
+fn _incident(kind: Kind, player: int, detail: str) -> Incident = Incident {
+	kind, tick: 0, player, entity: 0, count: 1, repeats: 1, at: none, goal_x: 0.0, goal_z: 0.0, detail, picture: -1
+}
+
+fn _tell(w: Watcher, g: game.Game, kind: Kind, player: int, detail: str) { add(w, g, _incident(kind, player, detail)) }
+
+fn note(w: Watcher, g: game.Game, kind: Kind, what: str) { _tell(w, g, kind, 0, what) }
+
+fn add(w: Watcher, g: game.Game, i: Incident) {
+	if len(w.incidents)>=w.limits.incidents {
+		w.dropped += 1
+		return
+	}
+	if i.tick==0 { i.tick = g.tick }
+	if w.limits.pictures&&len(w.pictures)<w.limits.most_pictures { i.picture = _take(w, g, $"incident-{len(w.incidents)+1}", i) }
+	push(w.incidents, i)
+}
+
+// The last picture is taken even when there are enough.
+fn _take(w: Watcher, g: game.Game, label: str, about: Incident?) -> int {
+	if label!="final"&&len(w.pictures)>=w.limits.most_pictures { return -1 }
+	let spots: [f64] = []
+	let owners: [u8] = []
+	for i in 0..len(g.transform.data) {
+		let p = g.transform.data[i].pos
+		pairs.append(spots, [num.float(p.x), num.float(p.z)])
+		push(owners, _owner(g, g.transform.owner[i]))
+	}
+	let view = frame.view(w.bounds, spots, w.limits.picture_size)
+	var focus = frame.PlaytestFocus { given: false, placed: false, aimed: false, x: 0.0, z: 0.0, goal_x: 0.0, goal_z: 0.0 }
+	if let i = about {
+		focus.given = true
+		if let at = i.at {
+			focus = frame.PlaytestFocus { given: true, placed: true, aimed: true, x: at.x, z: at.z, goal_x: i.goal_x, goal_z: i.goal_z }
+		}
+	}
+	let picture = image.new(view.width, view.height, 0)
+	frame.draw(picture.pixels, view, w.rock, w.wide, spots, owners, focus)
+	let png: [u8] = []
+	if let bytes = image.encode(picture, "png", 0) { pairs.append(png, bytes) } else why { return -1 }
+	push(w.pictures, Picture { tick: g.tick, label, png })
+	return len(w.pictures)-1
+}
+
+// `limit`: the time was over and nobody had won.
+fn finish(w: Watcher, r: match_run.Run, limit: bool) {
+	if w.finished { return }
+	w.finished = true
+	w.end = r.g.tick
+	w.result = match_run.result(r)
+	for s in match_run.seats(r) { if let p = player_of(w, s.slot) { p.alive = s.alive } }
+	if limit&&w.result==0 { _tell(w, r.g, Kind.Timeout, 0, watch.timeout_text(f64(w.end)/f64(w.rate))) }
+	if w.limits.pictures { _take(w, r.g, "final", none) }
+}
+
+// ---- the run as JSON, schema "aiverse.playtest.run/1"
+
+fn _whole(n: long) -> data.Node = record._whole(n)
+fn _truth(on: bool) -> data.Node = record._truth(on)
+
+fn told(w: Watcher, g: game.Game, folder: str) -> data.Node {
+	let seats: [record.PlaytestSeat] = []
+	let names: [str] = []
+	let counts: [long] = []
+	for p in w.players {
+		push(seats, record.PlaytestSeat { commands:p.commands, events:p.events, most:p.most, last:p.last,
+			slot:p.slot, team:p.team, counters:len(p.counts), alive:p.alive, passive:p.passive })
+		let sorted = keys(p.counts)
+		sort(sorted)
+		for key in sorted { push(names,key); push(counts,p.counts[key]) }
+	}
+	let issues: [record.PlaytestFinding] = []
+	for i in w.incidents {
+		var x = 0.0
+		var z = 0.0
+		if let at = i.at { x = at.x; z = at.z }
+		push(issues, record.PlaytestFinding { tick:i.tick, entity:unchecked(long(i.entity)), count:i.count, repeats:i.repeats,
+			x,z,goal_x:i.goal_x,goal_z:i.goal_z,player:i.player,picture:i.picture,placed:i.at!=none,aimed:i.at!=none,failure:is_failure(i.kind) })
+	}
+	return record.document(w.finished ? w.end : g.tick,w.rate,w.dropped,w.result,true,folder,
+		seats,map(w.players,p=>p.name),names,counts,issues,map(w.incidents,i=>kind_name(i.kind)),map(w.incidents,i=>i.detail),
+		map(w.pictures,p=>p.tick),map(w.pictures,p=>p.label))
+}
+
+// ---- a whole run
+
+// Seats of a map that never command: waves and monsters.
+fn passive_seats(map_: data.Node) -> [int] {
+	let out: [int] = []
+	let all = data.member(map_, "players")
+	if all.kind!=data.LIST { return out }
+	for i in 0..len(all.items) {
+		if all.items[i].kind!=data.OBJECT { continue }
+		if _is_on(data.member(all.items[i], "waves"))||_is_on(data.member(all.items[i], "monsters")) { push(out, (i+1)&255) }
+	}
+	return out
+}
+
+fn _is_on(x: data.Node) -> bool = x.kind!=data.NOTHING&&!(x.kind==data.TRUTH&&x.text!="true")
+
+struct Test {
+	wish: match_setup.Wish
+	scripts: fn() -> rule_scripts.Scripts // the rules of the game's own, new for each match
+	limits: Limits
+	seconds: f64
+	level: int // of the bots: 0 slow, 1, 2 quick
+	twice: bool // play the commands again and compare
+	folder: str // stands before the names of pictures
+	names: replay.Replay // module, files and data of the game for the replay
+	each_second: fn(match_run.Run, replay.Replay)
+}
+
+struct Outcome { run: data.Node, pictures: [Picture], replay: replay.Replay }
+
+fn _seat_bots(g: game.Game, seats: [simulation.PlayerInfo], seed: long, level: int) {
+	for s in seats {
+		let seat = outside.simulation_player_entity(g, s.slot)
+		if seat.index==4294967295||pools.look(g.computer_player_state, seat)!=none { continue }
+		let c = computer_player.new_ai_config()
+		c.think_ticks = level<=0 ? 20 : level>=2 ? 6 : 10
+		computer_player_host.install(g, seat, computer_player.make_computer_player_state(s.slot, unchecked(u64(seed)), c))
+	}
+}
+
+fn _count(p: Player, what: str) { p.counts[what] = get(p.counts, what, long(0))+1 }
+
+fn _count_events(w: Watcher, g: game.Game) {
+	if !game_core.has_grid(g) { return }
+	let types = game_core.rules(g).types
+	for ev in g.events {
+		let who = player_of(w, ev.player)
+		if ev.player==0||who==none { continue }
+		let p = pairs.the(who)
+		let what = _counted(ev.type_)
+		if what=="" { continue }
+		_count(p, what)
+		if what=="gathered"||what=="researched" { continue }
+		if ev.value_>=0&&ev.value_<len(types)&&types[int(ev.value_)].id!="" { _count(p, what+":"+types[int(ev.value_)].id) }
+	}
+}
+
+fn _counted(type_: int) -> str {
+	if type_==components.EV_TRAIN_DONE { return "trained" }
+	if type_==components.EV_BUILD_DONE { return "built" }
+	if type_==components.EV_DIED { return "lost" }
+	if type_==components.EV_GATHERED { return "gathered" }
+	return type_==components.EV_RESEARCHED ? "researched" : ""
+}
+
+// Match PlaytestHost.cpp: compare lifetime totals, then inspect the
+// bounded log only on a new failure. It may have rolled over this tick.
+fn _last_mistake(s: rule_scripts.Scripts) -> str {
+	var i=len(s.said)
+	while i>0 {
+		i--
+		if s.said[i].wrong { return s.said[i].text }
+	}
+	return "script error"
+}
+
+fn _again(t: Test, rep: replay.Replay, sum: long, workers: int, start: fn(match_setup.Wish) -> match_run.Run!) -> bool! {
+	t.wish.script = t.scripts()
+	let twin = start(t.wish)?
+	match_run.set_path_workers(twin, workers)
+	for c in rep.commands { match_run.inject(twin, c) }
+	while twin.g.tick<rep.end { if !match_run.step(twin) { fail("cannot step twin match") } }
+	return match_run.checksum(twin)==sum
+}
+
+fn play(t: Test) -> Outcome! = play_with_workers(t, 0)
+
+fn play_with_workers(t: Test, workers: int) -> Outcome! = observe(t, workers, wish => match_setup.begin(wish)?.run)
+
+fn observe(t: Test, workers: int, start: fn(match_setup.Wish) -> match_run.Run!) -> Outcome! {
+	let scripts = t.scripts()
+	t.wish.script = scripts
+	let r = start(t.wish)?
+	return observe_started(t,workers,start,r,scripts)?
+}
+
+// A CLI host can validate the actual match before opening output files.
+fn observe_started(t: Test, workers: int, start: fn(match_setup.Wish) -> match_run.Run!,
+	r: match_run.Run, scripts: rule_scripts.Scripts) -> Outcome! {
+	match_run.set_path_workers(r, workers)
+	let g = r.g
+	let rep = t.names
+	rep.seed = t.wish.seed
+	rep.tick_rate = g.tick_rate
+	rep.delay = t.wish.delay
+	let seed = unchecked(long(t.wish.seed))
+	let seats = match_run.seats(r)
+	_seat_bots(g, seats, seed, t.level)
+	let w = begin(t.limits, r)
+	var mistakes = scripts.errors
+	var crashed = false
+	let limit = long(max(0.0, t.seconds)*f64(g.tick_rate))
+	while g.tick<limit&&match_run.result(r)==0 {
+		for s in seats { computer_player_host.computer_player_update(g, s.slot, seed) }
+		// An offline runner has no external peer to unblock a refused step.
+		if !match_run.step(r) {
+			crashed = true
+			note(w,g,Kind.Crash,"exception: cannot step match")
+			break
+		}
+		_count_events(w, g)
+		if scripts.errors>mistakes {
+			mistakes = scripts.errors
+			note(w, g, Kind.ScriptError, _last_mistake(scripts))
+		}
+		after_step(w, r)
+		if g.tick%rep.sums_every==0 { push(rep.sums, replay.Sum { tick: g.tick, value: match_run.checksum(r) }) }
+		if g.tick%g.tick_rate==0 {
+			rep.commands = r.executed
+			rep.end = g.tick
+			rep.last_sum = match_run.checksum(r)
+			let hear = t.each_second
+			hear(r, rep)
+		}
+	}
+	finish(w, r, !crashed&&g.tick>=limit)
+	rep.end = g.tick
+	rep.commands = r.executed
+	rep.last_sum = match_run.checksum(r)
+	var same = true
+	let check=t.twice&&!crashed
+	if check {
+		if let ok_ = _again(t, rep, rep.last_sum, workers, start) {
+			same = ok_
+			if !same { note(w, g, Kind.Nondeterministic, "re-simulating the recorded commands in a fresh simulation ended with a different checksum (tools/determinism/diff.py)") }
+		} else why {
+			same = false
+			note(w, g, Kind.Nondeterministic, "replay re-simulation threw: "+why)
+		}
+	}
+	let out = told(w, g, t.folder)
+	data.put(out, "seed", _whole(seed))
+	data.put(out, "winner", data.text_of(crashed ? "none (crash)" : _winner(r, w.result)))
+	data.put(out, "checksum", data.text_of(_hex(unchecked(u64(rep.last_sum)))))
+	data.put(out, "commands", _whole(len(rep.commands)))
+	if check { data.put(out, "deterministic", _truth(same)) }
+	return Outcome { run: out, pictures: w.pictures, replay: rep }
+}
+
+fn _winner(r: match_run.Run, result: int) -> str {
+	if result==0 { return "none (time limit)" }
+	if result<0 { return "draw" }
+	for p in match_run.seats(r) { if p.team==result&&p.alive { return p.name } }
+	return "?"
+}
+
+fn _hex(x: u64) -> str {
+	let out: [u8] = []
+	for i in 0..16 { push(out, "0123456789abcdef"[int(x>>4*(15-i)&15)]) }
+	return str(out)
+}

@@ -1,0 +1,152 @@
+// Things that break (nemilib/mechanics/Breakables.h): health with a share and a threshold for each kind of damage, steps on the way down, and what falls off.
+use handling as hands
+
+const DAMAGED = 29
+const IGNORED = 30
+const REACHED = 31
+const BROKEN = 32
+
+const DOUBLE = 10
+const GONE = 11
+const TOO_LITTLE = 12
+const IMMUNE = 13
+
+const HEALTHIEST: long = 1000000000000
+
+// A thing: id, health, share of a kind without a rule in thousandths, 1 if it calls itself otherwise, first and end of its rules, steps and pieces.
+const THING = 10
+const RULE = 3 // kind, share, threshold; rising by kind
+const STEP = 4 // name, health, first and end of its pieces
+const PIECE = 2 // kind, how many
+const STATE = 5 // id, health, step, last damage, 1 for broken
+const BLOW = 5 // id, thing, kind, how much, 1 if its place is out of the world. Rising by thing, then by id.
+const EVENT = 3 // kind, blow, value
+const FALLS = 5 // blow, step, kind, how many, a number for chance
+
+struct Things {
+	things, rules, steps, pieces: [long]
+}
+
+fn _sound_pieces(t: Things, from, to: long) -> bool {
+	if to-from>16 { return false }
+	for i in int(from)..int(to) { if t.pieces[PIECE*i]<=0||t.pieces[PIECE*i+1]<1||t.pieces[PIECE*i+1]>1000 { return false } }
+	return true
+}
+
+fn sound_thing(t: Things, i: int) -> bool {
+	let a = THING*i
+	let w = t.things
+	if w[a]<=0||w[a+3]!=0||w[a+1]<1||w[a+1]>HEALTHIEST||w[a+2]<0||w[a+2]>1000000||w[a+5]-w[a+4]>64||w[a+7]-w[a+6]>16 { return false }
+	for j in int(w[a+4])..int(w[a+5]) {
+		let r = RULE*j
+		if t.rules[r]<=0||j>int(w[a+4])&&t.rules[r-RULE]>=t.rules[r]||t.rules[r+1]<0||t.rules[r+1]>1000000||t.rules[r+2]<0||t.rules[r+2]>HEALTHIEST { return false }
+	}
+	for j in int(w[a+6])..int(w[a+7]) {
+		let s = STEP*j
+		if t.steps[s]<=0||t.steps[s+1]<=0||t.steps[s+1]>=w[a+1]||j>int(w[a+6])&&(t.steps[s-STEP]>=t.steps[s]||t.steps[s-STEP+1]<=t.steps[s+1])||!_sound_pieces(t, t.steps[s+2], t.steps[s+3]) { return false }
+	}
+	return _sound_pieces(t, w[a+8], w[a+9])
+}
+
+fn sound_things(t: Things) -> bool {
+	if len(t.things)>THING*hands.MANY { return false }
+	for i in 0..len(t.things)/THING { if !sound_thing(t, i) { return false } }
+	return true
+}
+
+fn sound(s, things: [long]) -> bool {
+	if len(s)>STATE*hands.MANY { return false }
+	for i in 0..len(s)/STATE {
+		let a = STATE*i
+		let k = hands.find_near(things, THING, s[a], i)
+		if k<0||s[a+1]<0||s[a+1]>things[THING*k+1]||s[a+2]<0||s[a+3]<0||(s[a+4]!=0)!=(s[a+1]==0) { return false }
+	}
+	return true
+}
+
+fn _rule(t: Things, thing: int, kind: long) -> int {
+	for j in int(t.things[THING*thing+4])..int(t.things[THING*thing+5]) { if t.rules[RULE*j]>=kind { return t.rules[RULE*j]==kind ? j : -1 } }
+	return -1
+}
+
+fn scaled(t: Things, thing: int, kind, amount: long) -> long {
+	let r = _rule(t, thing, kind)
+	return amount*(r<0 ? t.things[THING*thing+2] : t.rules[RULE*r+1])/1000
+}
+
+fn threshold(t: Things, thing: int, kind: long) -> long {
+	let r = _rule(t, thing, kind)
+	return r<0 ? 0 : t.rules[RULE*r+2]
+}
+
+// FNV-1a over the eight bytes of a number.
+fn _fed(from: u64, v: long) -> u64 {
+	var h = from
+	let word = unchecked(u64(v))
+	for i in 0..8 { h = (h^(word>>8*i&255))*1099511628211 }
+	return h
+}
+
+fn _tell(events: [long], kind, blow, value: long) {
+	push(events, kind)
+	push(events, blow)
+	push(events, value)
+}
+
+fn _fall(t: Things, thing, name, from, to: long, blow: int, id: long, falls: [long]) {
+	for i in int(from)..int(to) {
+		let kind = t.pieces[PIECE*i]
+		push(falls, blow)
+		push(falls, name)
+		push(falls, kind)
+		push(falls, t.pieces[PIECE*i+1])
+		push(falls, unchecked(long(_fed(_fed(_fed(_fed(14695981039346656037, thing), name), id), kind))))
+	}
+}
+
+// One tick, in place. Gives false, and nothing is to be kept, if something is wrong.
+fn step(t: Things, s, blows, events, falls: [long]) -> bool {
+	if !sound_things(t)||!sound(s, t.things)||len(blows)>BLOW*hands.MANY { return false }
+	var row = 0
+	for i in 0..len(blows)/BLOW {
+		let b = BLOW*i
+		if blows[b]<=0||blows[b+2]<=0||blows[b+3]<0||blows[b+3]>HEALTHIEST||blows[b+4]!=0 { return false }
+		if row<0||row*STATE>=len(s)||s[STATE*row]!=blows[b+1] { row = hands.find_near(s, STATE, blows[b+1], row+1) }
+		if row<0 { return false }
+	}
+	row = 0
+	var k = 0
+	for i in 0..len(blows)/BLOW {
+		let b = BLOW*i
+		let id = blows[b+1]
+		if s[STATE*row]!=id { row = hands.find_near(s, STATE, id, row+1) }
+		let a = STATE*row
+		if s[a+4]!=0||blows[b]<=s[a+3] {
+			_tell(events, IGNORED, i, s[a+4]!=0 ? GONE : DOUBLE)
+			continue
+		}
+		s[a+3] = blows[b]
+		if t.things[THING*k]!=id { k = hands.find_near(t.things, THING, id, row) }
+		let harm = scaled(t, k, blows[b+2], blows[b+3])
+		if harm<=0||harm<threshold(t, k, blows[b+2]) {
+			_tell(events, IGNORED, i, harm<=0 ? IMMUNE : TOO_LITTLE)
+			continue
+		}
+		let taken = min(harm, s[a+1])
+		s[a+1] = s[a+1]-taken
+		_tell(events, DAMAGED, i, taken)
+		for j in int(t.things[THING*k+6])..int(t.things[THING*k+7]) {
+			let name = t.steps[STEP*j]
+			if name<=s[a+2]||s[a+1]>t.steps[STEP*j+1] { continue }
+			s[a+2] = name
+			_tell(events, REACHED, i, name)
+			_fall(t, id, name, t.steps[STEP*j+2], t.steps[STEP*j+3], i, blows[b], falls)
+		}
+		if s[a+1]==0 {
+			s[a+4] = 1
+			_tell(events, BROKEN, i, 0)
+			_fall(t, id, 0, t.things[THING*k+8], t.things[THING*k+9], i, blows[b], falls)
+		}
+	}
+	return true
+}

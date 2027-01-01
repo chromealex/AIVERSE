@@ -1,0 +1,351 @@
+// A sheet of pictures for the UI of a game from a short recipe: a whole kit with controls and resources, or one control of it (ui_controls.fdg).
+// Whoever asks has the artwork of painted kits and gives the pictures that a plan names. tools/art2d says more.
+use app_icons
+use encoding
+use game_data as data
+use pictures
+use ui_art
+use ui_controls
+use ui_sheet
+use ui_tiles as ui
+
+struct Recipe {
+	style, accent: str // no accent: that of the style
+	scale: int
+	seed: long // -1: none
+	variant: int // of a painted kit, 1 to 100; 0: the seed decides
+	expanded: bool // all resources
+	control: data.Node // NOTHING: the whole kit
+}
+
+// The sheets of artwork: buttons of four families, 5 rows of 5; frames, a row for each kind and a column for each family; resources, 5 rows of 10.
+const FRAMES = 4
+const RESOURCES = 5
+const SHEET = 100
+
+struct Plan {
+	recipe: Recipe
+	palette: ui.Palette
+	painted: bool
+	seed: long
+	variant: int
+	w, h: int
+	art: [int] // for each place its sheet times SHEET and the number there, -1 if it is drawn without; a control has first a frame, then a button
+	manifest: data.Node
+	styles: str // of a whole kit
+}
+
+fn sheet_names() -> [str] = ["kingdoms", "depths", "stations", "alien", "frames", "resources"]
+
+fn sheet_columns(sheet: int) -> int = sheet==FRAMES ? 4 : sheet==RESOURCES ? 10 : 5
+
+// The recipe as a document has it; without a style it is a candy kit.
+fn recipe(at: data.Node) -> Recipe! {
+	let seed = data.member(at, "seed")
+	let scale = data.member(at, "scale")
+	let variant = data.member(at, "variant")
+	return Recipe {
+		style: data.text_in(at, "style", "candy"), accent: data.text_in(at, "accent", ""), scale: scale.kind==data.NUMBER ? int(scale.text) : 1,
+		seed: seed.kind==data.NUMBER ? long(seed.text) : -1, variant: variant.kind==data.NUMBER ? int(variant.text) : 0,
+		expanded: data.member(at, "expanded").text=="true", control: data.member(at, "component")
+	}
+}
+
+fn _whole(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+fn _yes() -> data.Node = data.Node { kind: data.TRUTH, text: "true", names: [], items: [] }
+
+fn _art_of(name: str, resource, variant: int) -> int {
+	let family = (variant-1)/25
+	let at = (variant-1)%25
+	if resource>=0 { return RESOURCES*SHEET+resource }
+	return name=="panel"||name=="slot"||name=="selected" ? FRAMES*SHEET+at/5*4+family : family*SHEET+at
+}
+
+// `chance` is a number from 0 to 4294967295 for a recipe that leaves the seed open.
+fn plan(r: Recipe, chance: long) -> Plan! {
+	let painted = r.style=="illustrated"
+	let made = painted||r.style=="auto"
+	if !made&&r.seed>=0 { fail("Seed requires auto or illustrated") }
+	if r.variant<0||r.variant>100||!painted&&r.variant!=0 { fail("Variants 1..100 require illustrated style") }
+	let seed = r.seed>=0 ? r.seed : made ? chance : 0
+	var palette = ui.generated(seed)
+	if !made { palette = ui.named(r.style)? }
+	if r.accent!="" {
+		if let c = ui_controls.colour(r.accent) { palette.accent = c } else { fail("Accent must be #RRGGBB") }
+	}
+	if r.scale!=1&&r.scale!=2 { fail("Scale must be 1 or 2") }
+	let variant = r.variant!=0 ? r.variant : 1+int(seed%100)
+	let m = data.new_object()
+	data.put(m, "version", data.number_of(1))
+	data.put(m, "style", data.text_of(r.style))
+	if made {
+		data.put(m, "seed", _whole(seed))
+		if painted { data.put(m, "variant", data.number_of(variant)) } else { data.put(m, "design", data.parse(ui_sheet.design(palette))?) }
+	}
+	data.put(m, "accent", data.text_of(app_icons.hex(palette.accent)))
+	data.put(m, "scale", data.number_of(r.scale))
+	data.put(m, "image", data.text_of("sprites.png"))
+	let p = Plan { recipe: r, palette, painted, seed, variant, w: 0, h: 0, art: [], manifest: m, styles: "" }
+	if r.control.kind!=data.NOTHING {
+		let size = ui_controls.size(r.control, _source(p, _no_picture(), _no_picture()), r.scale)?
+		p.w = size[0]
+		p.h = size[1]
+		for name in ["slot", "button"] { push(p.art, painted ? _art_of(name, -1, variant) : -1) }
+		return p
+	}
+	p.w = ui_sheet.WIDTH*r.scale
+	p.h = ui_sheet.height(r.expanded)*r.scale
+	for at in ui_sheet.places(r.expanded) { push(p.art, painted ? _art_of(at.name, at.resource, variant) : -1) }
+	p.styles = ui_sheet.styles(r.expanded, r.scale)
+	if r.expanded { data.put(m, "expanded", _yes()) }
+	data.put(m, "sprites", data.parse(ui_sheet.sprites(r.expanded, r.scale))?)
+	return p
+}
+
+fn _no_picture() -> pictures.Picture = pictures.Picture { w: 0, h: 0, px: [] }
+
+fn _source(p: Plan, frame, button: pictures.Picture) -> ui_controls.Source {
+	return ui_controls.Source { frame, button, accent: p.palette.accent, base: p.palette.base, trim: p.palette.trim, painted: p.painted, flat: p.recipe.style=="flat" }
+}
+
+// Draws place `i` of a whole kit. `art`: the picture that the plan names for it.
+fn draw(p: Plan, i: int, art, to: pictures.Picture) {
+	let at = ui_sheet.places(p.recipe.expanded)[i]
+	if !p.painted {
+		ui_sheet.draw(to, p.palette, at, p.recipe.scale)
+		return
+	}
+	let s = p.recipe.scale
+	pictures.blit(to, pictures.Picture { w: at.w*s, h: at.h*s, px: ui_sheet.painted(art, at.name, at.resource>=0, at.w, at.h, s, _cool(p.variant), p.palette.accent) }, at.x*s, at.y*s, 1.0)
+}
+
+fn _cool(variant: int) -> bool = variant>50
+
+fn _part(p: Plan, art: pictures.Picture, name: str, w, h: int) -> pictures.Picture {
+	if p.painted { return pictures.Picture { w: 2*w, h: 2*h, px: ui_sheet.painted(art, name, false, w, h, 2, _cool(p.variant), p.palette.accent) } }
+	let t = ui.tile(p.palette, w, h, 2)
+	ui.control(t, name)
+	return pictures.Picture { w: 2*w, h: 2*h, px: ui.finished(t, 2) }
+}
+
+// Draws the control on an empty picture as large as the plan says and completes the manifest.
+fn control(p: Plan, frame, button, to: pictures.Picture) -> ui_controls.Sheet! {
+	let from = _source(p, _part(p, frame, "slot", 128, 128), _part(p, button, "button", 160, 64))
+	let made = ui_controls.sheet(p.recipe.control, from, p.recipe.scale, to)?
+	let m = p.manifest
+	if len(made.patch)>0 { data.put(m, "patch", data.text_of("patch.png")) }
+	data.put(m, "component", p.recipe.control)
+	data.put(m, "width", data.number_of(p.w))
+	data.put(m, "height", data.number_of(p.h))
+	data.put(m, "sprites", made.sprites)
+	data.put(m, "parts", made.places)
+	return made
+}
+
+// All variants of a painted button, 5 in a row.
+const GALLERY_WIDTH = 800
+const GALLERY_HEIGHT = 1280
+const VARIANTS = 100
+
+fn gallery_art(i: int) -> int = _art_of("button", -1, i+1)
+
+fn draw_in_gallery(i: int, art, to: pictures.Picture) {
+	let px = ui_sheet.painted(art, "button", false, 160, 64, 1, _cool(i+1), ui.generated(long(i+1)).accent)
+	pictures.blit(to, pictures.Picture { w: 160, h: 64, px }, i%5*160, i/5*64, 1.0)
+}
+
+// What a host needs to know of a plan, as a document.
+fn written(p: Plan) -> str {
+	let out = data.new_object()
+	data.put(out, "seed", data.member(p.manifest, "seed"))
+	data.put(out, "w", data.number_of(p.w))
+	data.put(out, "h", data.number_of(p.h))
+	data.put(out, "art", data.Node { kind: data.LIST, text: "", names: [], items: map(p.art, i => data.number_of(i)) })
+	data.put(out, "styles", data.text_of(p.styles))
+	data.put(out, "manifest", p.manifest)
+	return data.write(out)
+}
+
+// The words after the name of the program nemi_ui_sprites, as {"recipe", "folder"}. Nothing: too few or too many of them.
+const USAGE = "Usage: nemi_ui_sprites auto|illustrated|modern|flat|candy|pixel|relic|neon NEW_DIRECTORY [1|2] [#RRGGBB|-] [SEED] [VARIANT] [--expanded] [--component JSON]"
+
+fn _number(s: str, most: long) -> long {
+	if s==""||len(s)>10 { return -1 }
+	for i in 0..len(s) { if s[i]<'0'||s[i]>'9' { return -1 } }
+	let n = long(s)
+	return n>most ? -1 : n
+}
+
+fn from_words(given: [str]) -> data.Node! {
+	var words = copy(given)
+	let r = data.new_object()
+	var control = ""
+	let with_control = len(words)>=4&&words[len(words)-2]=="--component"
+	if with_control {
+		control = words[len(words)-1]
+		words = words[..len(words)-2]
+	}
+	if len(words)>0&&words[len(words)-1]=="--expanded" {
+		data.put(r, "expanded", _yes())
+		words = words[..len(words)-1]
+	}
+	if len(words)<2||len(words)>6 { return data.nothing() }
+	data.put(r, "style", data.text_of(words[0]))
+	if len(words)>2 {
+		if words[2]!="1"&&words[2]!="2" { fail("Scale must be 1 or 2") }
+		data.put(r, "scale", data.number_of(int(words[2])))
+	}
+	if len(words)>3&&words[3]!="-" { data.put(r, "accent", data.text_of(words[3])) }
+	if len(words)>4 {
+		let seed = _number(words[4], 4294967295)
+		if seed<0 { fail("Seed must be an unsigned 32-bit integer") }
+		data.put(r, "seed", _whole(seed))
+	}
+	if len(words)>5 {
+		let variant = _number(words[5], 100)
+		if variant<1 { fail("Variant must be 1..100") }
+		data.put(r, "variant", data.number_of(int(variant)))
+	}
+	if with_control {
+		let c = data.parse(control)?
+		if c.kind!=data.OBJECT { fail("Expected a control object") }
+		data.put(r, "component", c)
+	}
+	let out = data.new_object()
+	data.put(out, "recipe", r)
+	data.put(out, "folder", data.text_of(words[1]))
+	return out
+}
+
+fn _asked(text: str) -> Recipe! = recipe(data.parse(text)?)?
+
+test "recipes that are refused" {
+	for bad in [
+		"{\"style\":\"other\"}", "{\"style\":\"pixel\",\"accent\":\"blue\"}", "{\"style\":\"relic\",\"scale\":3}", "{\"style\":\"candy\",\"seed\":0}",
+		"{\"style\":\"illustrated\",\"seed\":0,\"variant\":101}", "{\"style\":\"auto\",\"seed\":0,\"variant\":7}"
+	] {
+		if let _ = plan(_asked(bad)?, 5) { assert false }
+	}
+}
+
+test "a plan names the artwork" {
+	let p = plan(_asked("{\"style\":\"illustrated\",\"variant\":63,\"scale\":2}")?, 4294967295)?
+	assert p.seed==4294967295&&p.w==1280&&p.h==448&&len(p.art)==19&&p.art[0]==212&&p.art[4]==410&&p.art[9]==500
+	assert data.text_in(p.manifest, "variant", "")==""&&data.member(p.manifest, "variant").text=="63"
+	let q = plan(_asked("{\"style\":\"auto\",\"seed\":7,\"component\":{\"kind\":\"switch\",\"width\":40,\"height\":20}}")?, 1)?
+	assert q.art[0]==-1&&len(q.art)==2&&q.w==40
+	let made = control(q, _no_picture(), _no_picture(), pictures.Picture { w: q.w, h: q.h, px: array(q.w*q.h*4, 0) })?
+	assert made.styles!=""&&data.has_name(q.manifest, "parts")
+}
+
+struct _Digest { value: long }
+
+fn _add(to: _Digest, bytes: [u8]) {
+	var h = long(to.value)
+	for b in bytes { h = (h^long(b))*16777619&0xffffffff }
+	to.value = h
+}
+
+fn _add_int(to: _Digest, n: int) { _add_long(to, long(n)) }
+
+fn _add_long(to: _Digest, n: long) { _add(to, [n&255, n>>8&255, n>>16&255, n>>24&255]) }
+
+fn _add_colour(to: _Digest, c: pictures.Color) { for v in [c.r, c.g, c.b, c.a] { _add_long(to, long(encoding.f32_bits(f64(v)))) } }
+
+fn _add_text(to: _Digest, s: str) { _add(to, data.bytes_of(s)) }
+
+// Every colour, light and dark, with some pixels that are not there
+fn _colours(w, h: int) -> pictures.Picture {
+	let px: [u8] = []
+	for y in 0..h {
+		for x in 0..w {
+			for c in [x*3+y, y*5, x*y, (x+y)%7!=0 ? 255 : 0] { push(px, c&255) }
+		}
+	}
+	return pictures.Picture { w, h, px }
+}
+
+fn _ink(r, g, b: f32) -> pictures.Color = pictures.Color { r, g, b, a: 1.0 }
+
+// Both numbers were recorded when whole kits were equal to those of the C++ before. Shapes with curves are not in it, because their sines
+// come from the C library; the CTest ui_sprites looks at whole kits.
+test "designs, dyes and plates" {
+	let h = _Digest { value: 2166136261 }
+	for seed in 0..3000 {
+		let d = ui.generated(long(seed)*1431655&0xffffffff)
+		for n in [d.contour, d.surface, d.ornament, d.radius, d.stroke, d.lift, d.relief, d.rays, d.crown, d.pixel] { _add_int(h, n) }
+		for c in [d.accent, d.trim, d.base, d.rim] { _add_colour(h, c) }
+	}
+	let red = _ink(0.9, 0.1, 0.2)
+	let blue = _ink(0.1, 0.3, 1.0)
+	let gold = _ink(1.0, 0.8, 0.2)
+	for kind in 0..8 {
+		let p = _colours(320, 128)
+		ui_art.dye(p, ui_art.Dyes {
+			border: red, surface: blue, ornament: gold, has_border: kind&1, has_surface: 1, has_ornament: kind&4!=0 ? 1 : 0, panel: kind&2!=0 ? 1 : 0,
+			painted: kind&4!=0 ? 1 : 0, flat: kind==3 ? 1 : 0
+		})
+		_add(h, p.px)
+	}
+	for name in ["normal", "hover", "pressed", "disabled"] {
+		let p = _colours(90, 90)
+		ui_art.state(p.px, name)
+		_add(h, p.px)
+		let plate = ui_art.plate(100, 37, 2, false, red, gold)
+		ui_art.state(plate, name)
+		_add(h, plate)
+	}
+	let art = _colours(200, 90)
+	for name in ["button", "hover", "pressed", "disabled", "selected", "panel", "track", "fill"] {
+		for resource in [false, true] { _add(h, ui_sheet.painted(art, name, resource, 160, 64, resource ? 2 : 1, resource, resource ? gold : blue)) }
+	}
+	for expanded in [false, true] {
+		for scale in 1..3 {
+			_add_text(h, ui_sheet.styles(expanded, scale))
+			_add_text(h, ui_sheet.sprites(expanded, scale))
+		}
+	}
+	_add_text(h, ui_sheet.design(ui.generated(7)))
+	assert h.value==0x25d84e90
+}
+
+test "controls" {
+	let h = _Digest { value: 2166136261 }
+	var parts = 0
+	for asked in [
+		"{\"kind\":\"frame\",\"border\":\"#ff8800\",\"centerMode\":\"round\"}",
+		"{\"kind\":\"frame\",\"width\":77,\"height\":300,\"transparent\":true,\"state\":\"hover\"}",
+		"{\"kind\":\"button\",\"horizontal\":\"repeat\",\"mark\":\"#102030\"}", "{\"kind\":\"checkbox\",\"checked\":false,\"surface\":\"#00FF7f\"}",
+		"{\"kind\":\"switch\",\"state\":\"disabled\"}", "{\"kind\":\"slider\",\"value\":30}", "{\"kind\":\"progress\",\"width\":20,\"height\":90,\"value\":0}"
+	] {
+		for look in 0..3 {
+			let from = ui_controls.Source {
+				frame: _colours(256, 256), button: _colours(320, 128), accent: _ink(0.9, 0.1, 0.2), base: _ink(0.1, 0.3, 1.0), trim: _ink(1.0, 0.8, 0.2),
+				painted: look==1, flat: look==2
+			}
+			let q = data.parse(asked)?
+			let scale = 1+look%2
+			let size = ui_controls.size(q, from, scale)?
+			let made = ui_controls.sheet(q, from, scale, pictures.Picture { w: size[0], h: size[1], px: array(size[0]*size[1]*4, 0) })?
+			_add_text(h, made.styles)
+			let places = data.new_object()
+			data.put(places, "sprites", made.sprites)
+			data.put(places, "parts", made.places)
+			_add_text(h, data.write(places))
+			_add(h, made.image.px)
+			for p in made.parts { _add(h, p.px) }
+			for p in made.patch { _add(h, p.px) }
+			parts += len(made.parts)+len(made.patch)
+		}
+	}
+	assert h.value==0xfaf87110
+}
+
+test "words of the program" {
+	let q = from_words(["illustrated", "out", "2", "-", "7", "63", "--expanded", "--component", "{\"kind\":\"buttons\"}"])?
+	assert data.write(q)=="{\"recipe\":{\"expanded\":true,\"style\":\"illustrated\",\"scale\":2,\"seed\":7,\"variant\":63,\"component\":{\"kind\":\"buttons\"}},\"folder\":\"out\"}"
+	assert from_words(["modern"])?.kind==data.NOTHING
+	for bad in [["modern", "o", "3"], ["auto", "o", "1", "-", "4294967296"], ["auto", "o", "1", "-", "1", "0"], ["auto", "o", "--component", "[]"]] {
+		if let _ = from_words(bad) { assert false }
+	}
+}

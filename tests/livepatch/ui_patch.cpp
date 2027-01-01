@@ -23,7 +23,7 @@ int main() {
     check(!validUiText(bytes("\xC3")), "truncated UTF-8 refused");
     check(!validUiText(bytes("\xFF")), "invalid byte refused");
     check(!validUiText({}), "empty refused");
-    check(!validUiText(std::vector<std::uint8_t>(MaxUiText + 1, 'a')), "oversize refused");
+    check(!validUiText(std::vector<std::uint8_t>(256 * 1024 + 1, 'a')), "oversize refused");
 
     // Fake UI owner: files on disk, an overlay, a reload that fails when the HUD text says so.
     std::map<std::string, std::string> disk{{"ui/hud.rml", "<rml>v1</rml>"}};

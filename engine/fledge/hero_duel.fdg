@@ -1,0 +1,288 @@
+// The duel that tests the network of battles (apps/battle/HeroDuel.h): heroes walk, shoot where they aim and dash; the first team with
+// enough kills wins, or the one with the most when the time is up. The host keeps heroes and bullets.
+use chances
+use hero_input
+use math
+use real
+
+// Places of the numbers of a hero.
+const X = 0
+const Z = 1
+const HOME_X = 2
+const HOME_Z = 3
+const PLACES = 4
+
+const SLOT = 0
+const TEAM = 1
+const HP = 2
+const MOST = 3 // hp
+const HARM = 4
+const COOL = 5
+const AWAY = 6 // ticks until it is back
+const DASH = 7 // ticks until it can dash
+const KILLS = 8
+const DEATHS = 9
+const STICK = 10 // way, length, way of the aim, 1 aim + 2 fire
+const FACTS = 14
+
+// Of a bullet: x, z and its way in a tick; owner, team, ticks left, the slot that it killed or -1.
+const OWNER = 0
+const LEFT = 2
+const KILLED = 3
+const SHOT = 4
+
+value struct DuelRules {
+	size: int
+	kills: int
+	ticks: u32
+	rate: u32 // ticks in a second
+}
+
+fn _inside[T: real.Real](x, most: T) -> T {
+	let low = real.whole(x, 0)
+	return x<low ? low : most<x ? most : x
+}
+
+// Where the hero i of n begins.
+fn home[T: real.Real](out: [T], i, n: int, size: long) {
+	let side = real.whole(out[0], size)
+	let turn = real.ratio(side, long(i), long(n))
+	out[0] = real.part(side, 2)+real.cosine(turn)*real.part(side, 3)
+	out[1] = real.part(side, 2)+real.sine(turn)*real.part(side, 3)
+}
+
+// Whether a hero before the hero i is of this team.
+fn _known(f: [int], i, team: int) -> bool {
+	for j in 0..i { if f[j*FACTS+TEAM]==team { return true } }
+	return false
+}
+
+// The team that has won, -1 for a draw, 0 while it goes on.
+fn verdict(f: [int], r: DuelRules, tick: long) -> int {
+	var best = 0
+	var top = -1
+	var tie = false
+	for i in 0..len(f)/FACTS {
+		let team = f[i*FACTS+TEAM]
+		if _known(f, i, team) { continue }
+		var kills = 0
+		for j in i..len(f)/FACTS { if f[j*FACTS+TEAM]==team { kills += f[j*FACTS+KILLS] } }
+		if kills>top {
+			top = kills
+			best = team
+			tie = false
+		} else if kills==top { tie = true }
+	}
+	if top>=r.kills&&!tie { return best }
+	return tick>=r.ticks ? tie ? -1 : best : 0
+}
+
+fn _go[T: real.Real](at: [T], i: int, x, z, size: T) {
+	at[i*PLACES+X] = _inside(at[i*PLACES+X]+x, size)
+	at[i*PLACES+Z] = _inside(at[i*PLACES+Z]+z, size)
+}
+
+// The player moves the sticks of the hero. It runs at full speed or stands.
+fn steer(f: [int], said: long) {
+	let s = hero_input.unpack(said)
+	let length = hero_input.level(long(s.length), 1, 50)
+	f[STICK] = length>0 ? hero_input.sector(long(s.way), 45) : 0
+	f[STICK+1] = length
+	f[STICK+2] = s.aim_way
+	f[STICK+3] = (s.aim ? 1 : 0)|(s.fire ? 2 : 0)
+}
+
+// The first button is the dash.
+fn press[T: real.Real](at: [T], f: [int], said: long, r: DuelRules) {
+	let b = hero_input.button(said)
+	if b.which!=0||b.touch!=0&&b.touch!=2||f[AWAY]!=0||f[DASH]!=0 { return }
+	let none = real.whole(at[0], 0)
+	var x = none
+	var z = none
+	if b.way>=0 {
+		x = hero_input.way_x(b.way, none)
+		z = hero_input.way_z(b.way, none)
+	} else if f[STICK+1]>0 {
+		let part = real.ratio(none, long(f[STICK+1]), 1000)
+		x = hero_input.way_x(f[STICK], none)*part
+		z = hero_input.way_z(f[STICK], none)*part
+	}
+	_go(at, 0, real.times(x, 3), real.times(z, 3), real.whole(none, long(r.size)))
+	f[DASH] = int(r.rate)
+}
+
+fn _hit[T: real.Real](at: [T], f: [int], x, z, reach: T, team: int) -> int {
+	for i in 0..len(f)/FACTS {
+		if f[i*FACTS+TEAM]==team||f[i*FACTS+AWAY]!=0 { continue }
+		let dx = at[i*PLACES+X]-x
+		let dz = at[i*PLACES+Z]-z
+		if !(reach<dx*dx+dz*dz) { return i }
+	}
+	return -1
+}
+
+fn _of(f: [int], slot: int) -> int {
+	for i in 0..len(f)/FACTS { if f[i*FACTS+SLOT]==slot { return i } }
+	return -1
+}
+
+// One tick. `shots` holds `flying` bullets and has room for one more of each hero; gives how many are new, -1 when the duel is over: then
+// nothing moves, so that all players report the same. A bullet without ticks left is gone.
+fn step[T: real.Real](at: [T], f: [int], shots: [T], g: [int], flying: int, r: DuelRules, tick: long) -> int {
+	if verdict(f, r, tick)!=0 { return -1 }
+	let rate = int(r.rate)
+	let size = real.whole(at[0], long(r.size))
+	let speed = real.ratio(size, 6, long(rate))
+	let fast = real.ratio(size, 18, long(rate))
+	var fresh = 0
+	for i in 0..len(f)/FACTS {
+		let h = i*FACTS
+		if f[h+DASH]!=0 { f[h+DASH] -= 1 }
+		if f[h+COOL]!=0 { f[h+COOL] -= 1 }
+		if f[h+AWAY]!=0 {
+			f[h+AWAY] -= 1
+			if f[h+AWAY]==0 {
+				at[i*PLACES+X] = at[i*PLACES+HOME_X]
+				at[i*PLACES+Z] = at[i*PLACES+HOME_Z]
+				f[h+HP] = f[h+MOST]
+			}
+			continue
+		}
+		if f[h+STICK+1]>0 {
+			let part = real.ratio(size, long(f[h+STICK+1]), 1000)
+			_go(at, i, hero_input.way_x(f[h+STICK], size)*part*speed, hero_input.way_z(f[h+STICK], size)*part*speed, size)
+		}
+		if f[h+STICK+3]!=3||f[h+COOL]!=0 { continue }
+		let b = (flying+fresh)*SHOT
+		shots[b] = at[i*PLACES+X]
+		shots[b+1] = at[i*PLACES+Z]
+		shots[b+2] = hero_input.way_x(f[h+STICK+2], size)*fast
+		shots[b+3] = hero_input.way_z(f[h+STICK+2], size)*fast
+		g[b+OWNER] = f[h+SLOT]
+		g[b+1] = f[h+TEAM]
+		g[b+LEFT] = rate
+		g[b+KILLED] = -1
+		f[h+COOL] = rate/5
+		fresh += 1
+	}
+	let reach = real.whole(size, 1)
+	for i in 0..flying {
+		let b = i*SHOT
+		shots[b] = shots[b]+shots[b+2]
+		shots[b+1] = shots[b+1]+shots[b+3]
+		g[b+LEFT] -= 1
+		g[b+KILLED] = -1
+		if g[b+LEFT]<=0 { continue }
+		let hit = _hit(at, f, shots[b], shots[b+1], reach, g[b+1])
+		if hit<0 { continue }
+		g[b+LEFT] = 0
+		let h = hit*FACTS
+		let shooter = _of(f, g[b+OWNER])
+		f[h+HP] -= shooter>=0 ? f[shooter*FACTS+HARM] : 10
+		if f[h+HP]>0 { continue }
+		f[h+HP] = 0
+		f[h+DEATHS] += 1
+		f[h+AWAY] = rate*2
+		if shooter>=0 { f[shooter*FACTS+KILLS] += 1 }
+		g[b+KILLED] = f[h+SLOT]
+	}
+	return fresh
+}
+
+fn map(players, ticks, kills: int) -> str {
+	let teams: [str] = []
+	for i in 0..players { push(teams, $"{{\"team\":{i%2+1}}}") }
+	return "{\"players\":["+join(teams, ",")+$"],\"heroDuel\":{{\"size\":30,\"hp\":100,\"killsToWin\":{kills},\"ticks\":{ticks}}}}}"
+}
+
+// The thumbs of a player without a person.
+value struct DuelThumbs {
+	next_turn: u64 // ms
+	next_input: u64
+	last: long // stick that it sent, -1 before the first
+	x: f32
+	z: f32
+}
+
+const PRESSED = 1
+const STEERED = 2
+
+// Wanders, aims at the nearest hero of the others, fires when it is near and dashes now and then. Gives what it did; the stick is in `last`.
+fn think[T: real.Real](t: [DuelThumbs], chance: [long], slot: int, now: u64, at: [T], f: [int]) -> int {
+	var out = 0
+	if now>=t[0].next_turn {
+		let a = f32(chances.below(chance, 3600))/3600.0*6.2831855
+		let stop = chances.below(chance, 5)==0
+		t[0].x = stop ? 0.0 : math.cosf(a)
+		t[0].z = stop ? 0.0 : math.sinf(a)
+		t[0].next_turn = now+300+u64(chances.below(chance, 1200))
+		if chances.below(chance, 6)==0 { out = PRESSED }
+	}
+	if now<t[0].next_input { return out }
+	t[0].next_input = now+50
+	var x: f32 = 0.0
+	var z: f32 = 0.0
+	var best: f32 = 1000000000.0
+	let me = _of(f, slot)
+	if me>=0 {
+		for i in 0..len(f)/FACTS {
+			if f[i*FACTS+TEAM]==f[me*FACTS+TEAM]||f[i*FACTS+AWAY]!=0 { continue }
+			let dx = f32(real.float(at[i*PLACES+X]-at[me*PLACES+X]))
+			let dz = f32(real.float(at[i*PLACES+Z]-at[me*PLACES+Z]))
+			let far = dx*dx+dz*dz
+			if far<best {
+				best = far
+				x = dx
+				z = dz
+			}
+		}
+	}
+	let said = hero_input.pack(hero_input.stick(t[0].x, t[0].z, x, z, best<144.0, 45, 1, 0.05))
+	if said==t[0].last { return out }
+	t[0].last = said
+	return out|STEERED
+}
+
+fn _two() -> [int] = [1, 1, 100, 100, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 100, 100, 12, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+
+fn _number(v: f64) -> real.Float = real.Float { v }
+
+test "two shots kill, and the hero comes back" {
+	let r = DuelRules { size: 30, kills: 2, ticks: 1000, rate: 20 }
+	let f = _two()
+	let at = [_number(5.0), _number(5.0), _number(5.0), _number(5.0), _number(5.0), _number(10.0), _number(5.0), _number(20.0)]
+	let shots: [real.Float] = []
+	let g: [int] = []
+	for _ in 0..400 {
+		push(shots, _number(0.0))
+		push(g, 0)
+	}
+	steer(f, hero_input.pack(hero_input.stick(0.0, 0.0, 0.0, 1.0, true, 45, 1, 0.05)))
+	var flying = 0
+	var killed = 0
+	for tick in 0..60 {
+		let fresh = step(at, f, shots, g, flying, r, long(tick))
+		for i in 0..flying { if g[i*SHOT+KILLED]==2 { killed = tick } }
+		if killed>0 { break }
+		flying += fresh
+	}
+	assert killed>0&&f[KILLS]==1&&f[FACTS+DEATHS]==1&&f[FACTS+AWAY]==40
+	for tick in 0..40 { step(at, f, shots, g, 0, r, long(100+tick)) }
+	assert f[FACTS+HP]==100&&at[PLACES+Z].v==20.0
+}
+
+test "who has won" {
+	let r = DuelRules { size: 30, kills: 2, ticks: 10, rate: 20 }
+	let f = _two()
+	assert verdict(f, r, 9)==0&&verdict(f, r, 10)==-1
+	f[FACTS+KILLS] = 1
+	assert verdict(f, r, 9)==0&&verdict(f, r, 10)==2
+	f[FACTS+KILLS] = 2
+	assert verdict(f, r, 0)==2
+	f[KILLS] = 2
+	assert verdict(f, r, 0)==0
+}
+
+test "a map" {
+	assert map(2, 40, 3)=="{\"players\":[{\"team\":1},{\"team\":2}],\"heroDuel\":{\"size\":30,\"hp\":100,\"killsToWin\":3,\"ticks\":40}}"
+}

@@ -1,0 +1,266 @@
+// The loading screen at a time: which pictures it shows where (engine/splash/SplashData.h), and the play of the engine's own mark.
+//
+// SIMD: exempt: a few layers in a frame. GPU-TWIN: exempt: it tells the GPU what to draw.
+use math
+use splash_file as file
+
+const _PI: f32 = 3.1415927
+
+// What the engine's mark takes at most: the sign, the letters (three bars in the E), the line below.
+const ENGINE_ITEMS = 16
+
+// A picture: its middle and size in pixels, its turn, how much of it covers, and which part of the texture it shows.
+value struct SplashItem { layer, frame: int, x, y, wide, high, turn, opacity, u0, v0, u1, v1: f32 }
+
+fn _within(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+fn _eased(way: int, x: f32) -> f32 {
+	let k = _within(x)
+	return match way {
+		file.IN => k*k
+		file.OUT => 1.0-(1.0-k)*(1.0-k)
+		file.IN_OUT => k<0.5 ? 2.0*k*k : 1.0-2.0*(1.0-k)*(1.0-k)
+		_ => k
+	}
+}
+
+fn _of(k: file.SplashKey, p: int) -> f32 {
+	return match p {
+		file.OPACITY => k.opacity
+		file.SCALE => k.scale
+		file.X => k.x
+		file.Y => k.y
+		_ => k.turn
+	}
+}
+
+// A value between the keys that set it.
+fn _keyed(keys: [file.SplashKey], first, count, p: int, t, usual: f32) -> f32 {
+	var before = -1
+	var after = -1
+	for i in first..first+count {
+		if (keys[i].has>>p&1)==0 { continue }
+		if keys[i].t>t {
+			after = i
+			break
+		}
+		before = i
+	}
+	if before<0 { return after<0 ? usual : _of(keys[after], p) }
+	let a = _of(keys[before], p)
+	if after<0 { return a }
+	let span = keys[after].t-keys[before].t
+	let k = span>0.0 ? _eased(keys[after].ease, (t-keys[before].t)/span) : 1.0
+	return a+(_of(keys[after], p)-a)*k
+}
+
+value struct SplashState { opacity, scale, x, y, turn: f32 }
+
+// The values of a layer `t` seconds after its start.
+fn state(l: file.SplashLayer, keys: [file.SplashKey], first: int, t: f32) -> SplashState {
+	var s = SplashState { opacity: 1.0, scale: 1.0, x: 0.0, y: 0.0, turn: 0.0 }
+	if l.keys>0 {
+		s.opacity = _keyed(keys, first, l.keys, file.OPACITY, t, 1.0)
+		s.scale = _keyed(keys, first, l.keys, file.SCALE, t, 1.0)
+		s.x = _keyed(keys, first, l.keys, file.X, t, 0.0)
+		s.y = _keyed(keys, first, l.keys, file.Y, t, 0.0)
+		s.turn = _keyed(keys, first, l.keys, file.TURN, t, 0.0)
+	}
+	if l.fade_in>0.0 { s.opacity *= _within(t/l.fade_in) }
+	if l.fade_out>0.0&&l.duration>0.0 { s.opacity *= _within((l.duration-t)/l.fade_out) }
+	if l.pulse!=0.0 { s.scale *= 1.0+l.pulse*math.sin(2.0*_PI*t/l.period) }
+	s.turn += l.spin*t
+	if l.slide>0.0 {
+		let k = 1.0-_eased(file.OUT, t/l.slide)
+		s.x += l.from_x*k
+		s.y += l.from_y*k
+	}
+	if l.zoom_time>0.0 { s.scale *= l.zoom+(1.0-l.zoom)*_eased(file.OUT, t/l.zoom_time) }
+	return s
+}
+
+// What is shown at `t` on a screen of `wide`*`high` pixels. `sizes`: width and height of a frame of each layer, 0 while it is not there; `dots`:
+// pixels of the screen for one of a picture that is not fitted. `out` has room for one item for each layer and ENGINE_ITEMS for the engine's
+// mark. Gives how many there are.
+fn items(layers: [file.SplashLayer], keys: [file.SplashKey], sizes: [int], t, wide, high, dots: f32, out: [SplashItem]) -> int {
+	var n = 0
+	var next = 0
+	for i in 0..min(len(layers), len(sizes)/2) {
+		let l = layers[i]
+		let first = next
+		next += l.keys
+		let own = t-l.start
+		if own<0.0||l.duration>0.0&&own>=l.duration||sizes[2*i]<=0||sizes[2*i+1]<=0 { continue }
+		if l.is_engine!=0 {
+			n = _engine(_Sheet { out, layer: i, wide, high, fit: _engine_fit(wide, high) }, own, n)
+			continue
+		}
+		let s = state(l, keys, first, own)
+		let opacity = _within(s.opacity)
+		if opacity<=0.001||s.scale<=0.0 { continue }
+		let w = f32(sizes[2*i])
+		let h = f32(sizes[2*i+1])
+		let kx = l.fit==file.CENTER ? dots : l.fit==file.CONTAIN ? min(wide/w, high/h) : max(wide/w, high/h)
+		let of_w = l.fit==file.STRETCH ? wide : w*kx
+		let of_h = l.fit==file.STRETCH ? high : h*kx
+		let count = l.is_sheet!=0 ? l.count : l.images
+		var frame = 0
+		if count>1 {
+			let f = int(floor(own*l.fps))
+			frame = l.loops!=0 ? f%count : min(f, count-1)
+		}
+		out[n] = SplashItem {
+			layer: i, frame, x: (l.anchor_x+s.x)*wide, y: (l.anchor_y+s.y)*high, wide: of_w*l.scale*s.scale, high: of_h*l.scale*s.scale,
+			turn: s.turn*_PI/180.0, opacity, u0: 0.0, v0: 0.0, u1: 1.0, v1: 1.0
+		}
+		n++
+	}
+	return n
+}
+
+// ---- the mark of the engine. Its texture and these places come from tools/branding/logo/engine_intro.py; it is made for 1920*1080.
+
+struct _Sheet { out: [SplashItem], layer: int, wide, high, fit: f32 }
+
+// All of it stays on a tall screen too, and keeps its form.
+fn _engine_fit(wide, high: f32) -> f32 = min(min(wide/1040.0, high/720.0), max(wide/1920.0, high/1080.0))
+
+fn _phase(t, start, duration: f32) -> f32 = _within((t-start)/duration)
+
+fn _smooth(t, start, duration: f32) -> f32 {
+	let u = _phase(t, start, duration)
+	return u*u*u*(10.0+u*(6.0*u-15.0))
+}
+
+fn _rest(t, start, duration: f32) -> f32 {
+	let u = 1.0-_phase(t, start, duration)
+	return u*u*u*u
+}
+
+// Part u, v, w, h of the texture around x, y. Gives the place of the next one.
+fn _piece(s: _Sheet, n: int, x, y, scale, turn, opacity, u, v, w, h: f32) -> int {
+	if opacity<=0.001||scale<=0.0||w<=0.0 { return n }
+	s.out[n] = SplashItem {
+		layer: s.layer, frame: 0, x: s.wide*0.5+(x-960.0)*s.fit, y: s.high*0.5+(y-540.0)*s.fit, wide: w*scale*s.fit, high: h*scale*s.fit, turn, opacity,
+		u0: u/1536.0, v0: v/512.0, u1: (u+w)/1536.0, v1: (v+h)/512.0
+	}
+	return n+1
+}
+
+fn _engine(s: _Sheet, t: f32, start: int) -> int {
+	var n = start
+	let third: f32 = 1.0/3.0
+	let shift = _smooth(t, 0.78, 0.81)
+	let x = 960.0-324.0*shift
+	let y = 555.0+5.0*shift
+	let z = 0.49-0.03*shift
+	for i in 0..3 {
+		let from = 0.18+f32(i)*0.084
+		let r = _rest(t, from, 0.69)
+		let turn = (f32(120*i)-25.0*r)*0.01745329252
+		let radius = (160.0+145.0*r)*z
+		n = _piece(s, n, x+math.sin(turn)*radius, y-math.cos(turn)*radius, z, turn, _smooth(t, from, 0.36), 1040.0, 246.0, 160.0, 220.0)
+	}
+	let turn = _rest(t, 0.02, 0.46)
+	let pulse = t<3.75 ? 0.085*(_smooth(t, 0.43, 0.26)-_smooth(t, 0.69, 0.35)) : 0.035*math.sin((t-3.75)*3.926990817)
+	n = _piece(s, n, x, y, z*(1.0-turn+pulse), -1.570796327*turn, _smooth(t, 0.0, 0.21), 1256.0, 284.0, 168.0, 168.0)
+	// Each line is one piece once it stands: no seams between the letters on small screens.
+	if t>=2.59 {
+		n = _piece(s, n, 794.0+199.6*1.5, 507.0, 0.6, 0.0, 1.0, 11.0, 6.0, 1008.0, 270.0)
+		return _piece(s, n, 797.0+137.5, 630.0, third, 0.0, 1.0, 14.0, 280.0, 861.0, 148.0)
+	}
+	for i in 0..6 { n = _letter(s, n, t, i) }
+	let r = _rest(t, 1.93, 0.58)
+	for i in 0..6 {
+		let a = _cut(i)
+		let b = _cut(i+1)
+		n = _piece(s, n, 797.0+(a+b)*0.5+(f32(i)-2.5)*9.0*r, 630.0+14.0*r, third, 0.0, _smooth(t, 1.97+0.05*f32(i), 0.37), 32.0+3.0*a, 280.0, 3.0*(b-a), 148.0)
+	}
+	return n
+}
+
+// Between which places the letters of the line below stand.
+fn _cut(i: int) -> f32 {
+	return match i {
+		0 => -6.0
+		1 => 40.0
+		2 => 94.0
+		3 => 153.0
+		4 => 179.0
+		5 => 235.0
+		_ => 281.0
+	}
+}
+
+// N, the three bars of E, M and I grow from the left.
+fn _letter(s: _Sheet, n: int, t: f32, which: int) -> int {
+	let bar = which>=1&&which<=3 ? which-1 : 0
+	let i = which<=0 ? 0 : which<=3 ? 1 : which-2
+	let x: f32 = i==0 ? -2.0 : i==1 ? 109.5 : i==2 ? 222.0 : 363.5
+	let after: f32 = i==0 ? 109.5 : i==1 ? 222.0 : i==2 ? 363.5 : 401.0
+	let top: f32 = bar==0 ? -4.0 : bar==1 ? 30.0 : 70.0
+	let bottom: f32 = i!=1||bar==2 ? 104.0 : bar==0 ? 30.0 : 70.0
+	let from = 1.29+f32(i)*0.17+f32(bar)*0.055
+	let wide = (after-x)*_smooth(t, from, 0.46)
+	return _piece(s, n, 794.0+(x+wide*0.5+18.0*_rest(t, from, 0.52))*1.5, 432.0+(top+bottom)*0.75, 0.6, 0.0, _smooth(t, from, 0.24), 16.0+2.5*x, 16.0+2.5*top, 2.5*wide, 2.5*(bottom-top))
+}
+
+// ---- times
+
+// How long it stays at least: `least` seconds, or below 0 until the last layer with an end has played; `spans` has the start and the length of
+// each layer. `most` 0 is no limit.
+fn least(spans: [f32], least, most: f32) -> f32 {
+	var time = least
+	if time<0.0 {
+		time = 0.0
+		for i in 0..len(spans)/2 { if spans[2*i+1]>0.0 { time = max(time, spans[2*i]+spans[2*i+1]) } }
+	}
+	return most>0.0 ? min(time, most) : time
+}
+
+// The time after a step; a play that repeats starts again at its end.
+fn later(time, step, end: f32, repeats: bool) -> f32 {
+	let t = time+step
+	return repeats&&end>0.0&&t>=end ? f32(f64(t)-f64(end)*floor(f64(t)/f64(end))) : t
+}
+
+// The bar: x, y, width and height in pixels. `edge`: how far from the top or the bottom; `place` 0 is below, 1 above, 2 in the middle.
+fn bar(wide, high, dots, share, size, edge: f32, place: int, to: [f32]) {
+	let w = math.round(wide*share)
+	let h = max(1.0, math.round(size*dots))
+	to[0] = math.round((wide-w)*0.5)
+	to[1] = match place {
+		1 => math.round(high*edge)
+		2 => math.round(high*0.5-h*0.5)
+		_ => math.round(high*(1.0-edge)-h)
+	}
+	to[2] = w
+	to[3] = h
+}
+
+fn _plain() -> file.SplashLayer = file.SplashLayer {
+	images: 1, keys: 0, frame_wide: 0, frame_high: 0, count: 0, fit: file.CONTAIN, is_sheet: 0, loops: 1, is_engine: 0,
+	fps: 12.0, scale: 0.5, anchor_x: 0.5, anchor_y: 0.5, start: 1.0, duration: 2.0,
+	fade_in: 0.0, fade_out: 0.0, pulse: 0.0, period: 1.0, spin: 0.0, from_x: 0.0, from_y: 0.0, slide: 0.0, zoom: 1.0, zoom_time: 0.0
+}
+
+test "a layer between its keys" {
+	var l = _plain()
+	l.keys = 2
+	let keys = [
+		file.SplashKey { t: 0.0, opacity: 0.0, scale: 1.0, x: 0.0, y: 0.0, turn: 0.0, has: 1, ease: 0 },
+		file.SplashKey { t: 1.0, opacity: 1.0, scale: 3.0, x: 0.0, y: 0.0, turn: 0.0, has: 3, ease: 0 }
+	]
+	let out = array(16, SplashItem { layer: 0, frame: 0, x: 0.0, y: 0.0, wide: 0.0, high: 0.0, turn: 0.0, opacity: 0.0, u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0 })
+	assert items([l], keys, [100, 50], 1.25, 200.0, 200.0, 1.0, out)==1&&out[0].opacity==0.25&&out[0].wide==300.0&&out[0].x==100.0
+	assert items([l], keys, [100, 50], 3.0, 200.0, 200.0, 1.0, out)==0&&least([1.0, 2.0], -1.0, 0.0)==3.0&&least([1.0, 2.0], -1.0, 2.0)==2.0&&later(2.5, 1.0, 3.0, true)==0.5
+	l.is_engine = 1
+	l.duration = 0.0
+	assert items([l], keys, [1536, 512], 3.5, 1920.0, 1080.0, 1.0, out)==16
+}
+
+test "the bar" {
+	let to: [f32] = [0.0, 0.0, 0.0, 0.0]
+	bar(1000.0, 500.0, 2.0, 0.5, 4.0, 0.1, 0, to)
+	assert to[0]==250.0&&to[1]==442.0&&to[2]==500.0&&to[3]==8.0
+}

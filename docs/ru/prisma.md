@@ -8,7 +8,7 @@ PRISMA владеет **постобработкой итогового изоб
 
 SpectraFX владеет **мировыми визуальными эффектами до постобработки**: эмиттеры/частицы, дым, огонь, взрывы, ribbons, trail-потоки, CPU/GPU particle simulation, авторинг VFX graph и события ECS. SpectraFX генерирует HDR вклад сцены, PRISMA затем может применить Bloom ко всей сцене. Системы не дублируют друг друга, не зависят от жанра и не включаются в deterministic gameplay state.
 
-Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Устаревшие заголовки PostFx перенаправляют на PRISMA, устаревшие .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
+Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Устаревшие заголовки PostFx перенаправляют на PRISMA, устаревшие .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
 
 ## Текущее устройство
 - Основной C++ API: `#include "engine/render/Prisma.h"`; класс `nemi::render::Prisma`.
@@ -906,7 +906,7 @@ attachment. Провайдер должен держать все заимств
 
 Встроенные реактивные pipeline теперь используют смешивание Screen для накопления
 нескольких перекрывающихся масок. Fallback для жёстких объектов также воспроизводит
-правило покрытия с попиксельным дизерингом из `ModelShaders` для LOD
+правило покрытия с попиксельным дизерингом из `model_draw.fdg` для LOD
 crossfade с дизерингом: эти пиксели помечают себя реактивными, а не
 ошибочно получают обычные скорости жёстких объектов. Это
 подавление размытия с учётом покрытия, **а не** полная реконструкция
@@ -1134,7 +1134,7 @@ uint64_t completed = dev.gpuCompletedFence();  // GPU-confirmed completion only
 устройства возвращают ноль. Все значения относятся к конкретному устройству; никогда не сравнивайте значения
 разных устройств, контекстов или очередей GPU.
 
-**Metal:** `GfxMetal.mm` использует токен кадра текущего командного буфера
+**Metal:** `MetalDevice.mm` использует токен кадра текущего командного буфера
 и обновляет атомарный счётчик завершения в своём
 `addCompletedHandler` **только** для
 `MTLCommandBufferStatusCompleted`. Он не превращает
@@ -2276,7 +2276,7 @@ GPU на GL33, smoke-тесты Metal/GLES/Vulkan/WebGL, бюджет кадра
 
 **Реализация GPU scope на Metal:** `gfx::Device::beginGpuScope`,
 `endGpuScope` и `takeGpuScopeTimings` теперь имеют настоящий опциональный
-backend `engine/gfx/metal/GfxMetal.mm` для совместимых устройств. Он
+backend `engine/gfx/metal/fledge/MetalDevice.mm` для совместимых устройств. Он
 проверяет доступные `MTLDevice.counterSets` на наличие счётчиков timestamp и
 требует поддержки сэмплирования счётчиков на границах blit или стадий.
 Он использует **две** выборки на scope viewport в
@@ -2968,8 +2968,8 @@ parity. Корректность сигнальных backend tokens в реал
 В `Prisma.cpp` план используется одновременно при создании
 `ShaderDesc.textureSlots`, формировании masks для GLSL/MSL
 `TEX0..TEX9` и фактическом `Device::setTexture`.
-`PrismaShaders.h` выбирает `TEX9` только с
-`PF_AUTO_EXPOSURE_SLOT9`, иначе сохраняет `TEX8`.
+`shaders/prisma_composite.fdg` всегда читает экспозицию из слота 9
+и глубину сцены из слота 14.
 Ключ кэша composite остаётся `effectMask + ShaderGraph JSON`:
 этого достаточно, поскольку layout однозначно определяется самим
 графом. При ошибке построения expanded pipeline PRISMA сохраняет
@@ -3612,7 +3612,7 @@ owners не введено. Рендер поддерживает текущие
 fence-retirement контракты Stage 54.
 
 **Фактическая проверка:** GitHub readback
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` и
 `PrismaMotionTextureInput.h`,
@@ -3748,7 +3748,7 @@ HDR color history или ownership Reactives. Reactive mask остаётся
 Основной water/transparent/mesh pipeline оставлен без изменений.
 
 Шейдер повторяет фрагментные условия обычного
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 опциональную vertex alpha (с исключением
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3789,7 +3789,7 @@ rigid-путём.
 отсутствии previous pose. **Dissolve у
 анимированных объектов консервативный** —
 маска может покрывать фрагменты, которые
-основной ModelShaders отбрасывает по
+основной model_draw.fdg отбрасывает по
 object-space noise. Точный анимированный
 alpha-cutout/actor aperture требует нового
 current-object-space varying или отдельного
@@ -3841,8 +3841,8 @@ Stage 54 не изменялись.
 
 **Фактически выполнено:** GitHub readback
 `Renderer3D.{h,cpp}`,
-`Renderer3DReactiveShaders.h`,
-`ModelShaders.h` и `Model.h`;
+`shaders/object_cover.fdg`,
+`model_draw.fdg` и `Model.h`;
 **51/51 static source-presence, binding и
 ownership checks**, статический баланс
 C++ и shader header brace scopes.
@@ -3868,25 +3868,12 @@ Stage 63: animated skin/morph/baked reactive coverage раньше
 
 ### Reactive-only vertex stage
 
-`Renderer3DReactiveShaders.h` теперь предоставляет две
-проверяемые функции генерации:
-`reactive_shaders::animatedVertexGlsl(source,baked)` и
-`reactive_shaders::animatedMsl(source,baked)`.
-Они принимают существующие `kDeformedVS/kDeformedMSL`
-или `kBakedVS/kBakedMSL`, подставляют UV
-(`ModelVertex` атрибут 2), vertex color/alpha
-(атрибут 4) и **current deformed object-space pose**,
-сохраняя прежние skin/morph/baked источники
-(атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
-Результирующие локальные текстовые варианты
-передаются в `createShader`; оригинальные
-motion shaders и velocity output остаются прежними.
-Если ожидаемый source anchor отсутствует, генератор
-возвращает пустую строку, а Renderer3D не
-создаёт невалидную реактивную pipeline.
+Программы `posed` и `clip` в `shaders/object_cover.fdg` получают позу, UV
+(`ModelVertex` атрибут 2) и alpha вершины (атрибут 4) текущего кадра.
+Скелет, morph и baked clips они берут из `shaders/model_pose.fdg`, как и
+программы `shaders/object_motion.fdg` (атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
 
-`kAnimatedFS` (GLSL) и создаваемый MSL fragment
-используют новый `ReactiveAnimatedU1`, 160 bytes:
+Их fragment shader использует новый `ReactiveAnimatedU1`, 160 bytes:
 `lod[4],uv0[4],uv1[4],maskInfo[4],world[16],
 reveal[4],revealAxis[4]`. Он занимает
 обычный uniform slot 1 (Metal buffer 2), не

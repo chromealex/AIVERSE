@@ -1,0 +1,224 @@
+// Rules of things that people push, carry, open, ride and break (nemilib/mechanics/InteractionData.h).
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _FAR: long = 100000000
+const _HEALTH: long = 1000000000000
+const _TICKS: long = 1000000
+const _TRUTH = "expected boolean"
+
+fn _spot(s: rows.Sheet, p: kit.Place, key: str, low, high: long) -> [long] = rows.spot(s, kit.at(p, key), p.path+"."+key, 3, low, high, "expected [x,y,z] in milli-units")
+
+fn _where(s: rows.Sheet, p: kit.Place, key: str) -> [long] = _spot(s, p, key, -_FAR, _FAR)
+
+fn _id(s: rows.Sheet, p: kit.Place, seen: {long: bool}) {
+	let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+	if has(seen, id) { rows.say(s, p.path+$".id: duplicate id {id}") }
+	seen[id] = true
+}
+
+fn _shape(s: rows.Sheet, p: kit.Place) {
+	rows.num_or(s, p, "collider", 0, 4294967295, 0)
+}
+
+fn _carried(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "collider", "massMilli", "halfMilli", "throwable"])
+	rows.need(s, p, ["id", "massMilli", "halfMilli"])
+	_id(s, p, seen)
+	_shape(s, p)
+	rows.num(s, p, "massMilli", 1, _FAR)
+	_spot(s, p, "halfMilli", 1, 1000000)
+	rows.flag(s, p, "throwable", _TRUTH)
+}
+
+fn _pushed(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "collider", "massMilli", "halfMilli", "frictionMilli", "grid", "cellMilli", "pullable"])
+	rows.need(s, p, ["id", "massMilli", "halfMilli"])
+	_id(s, p, seen)
+	_shape(s, p)
+	rows.num(s, p, "massMilli", 1, _FAR)
+	_spot(s, p, "halfMilli", 1, 1000000)
+	rows.maybe(s, p, "frictionMilli", 0, 10000)
+	let grid = rows.flag(s, p, "grid", _TRUTH)
+	rows.flag(s, p, "pullable", _TRUTH)
+	if kit.has(p, "cellMilli")&&grid!=1 { rows.say(s, path+".cellMilli: only for grid pushables") }
+	rows.maybe(s, p, "cellMilli", 1, 1000000)
+}
+
+// One end of a rope: how it hangs, where, on what, how heavy.
+fn _rope_end(s: rows.Sheet, v: doc.At, path: str) -> [long] {
+	let p = rows.place(s, v, path, ["anchor", "position", "body", "massMilli"])
+	rows.need(s, p, ["anchor"])
+	let kind = rows.word(s, p, "anchor", ["free", "point", "body", "load"], "expected free, point, body or load")
+	let out = [long(kind), 0, 0, 0]
+	if kind==1 {
+		rows.need(s, p, ["position"])
+		let at = _where(s, p, "position")
+		for i in 0..3 { out[i+1] = at[i] }
+	} else {
+		if kit.has(p, "position") { rows.say(s, path+".position: only for point anchors") }
+		rows.no_spot(s, 3)
+	}
+	if kind==2 {
+		rows.need(s, p, ["body"])
+		rows.num(s, p, "body", 1, rules.HIGHEST)
+	} else {
+		if kit.has(p, "body") { rows.say(s, path+".body: only for body anchors") }
+		rows.put(s, rows.ABSENT)
+	}
+	if kind==3 {
+		rows.need(s, p, ["massMilli"])
+		rows.num(s, p, "massMilli", 1, _FAR)
+	} else {
+		if kit.has(p, "massMilli") { rows.say(s, path+".massMilli: only for load anchors") }
+		rows.put(s, rows.ABSENT)
+	}
+	return out
+}
+
+fn _rope(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "lengthMilli", "segments", "particleMassMilli", "complianceMicro", "breakForceMilli", "a", "b"])
+	rows.need(s, p, ["id", "lengthMilli", "a", "b"])
+	_id(s, p, seen)
+	rows.num(s, p, "lengthMilli", 1, 1000000)
+	rows.maybes(s, p, ["segments", "particleMassMilli", "complianceMicro", "breakForceMilli"], [1, 64, 1, _FAR, 0, 1000000, 0, 10000000000])
+	let a = _rope_end(s, kit.at(p, "a"), path+".a")
+	let b = _rope_end(s, kit.at(p, "b"), path+".b")
+	if a[0]==1&&b[0]==1&&a[1]==b[1]&&a[2]==b[2]&&a[3]==b[3] { rows.say(s, path+".b.position: must differ from a.position") }
+}
+
+fn _door(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "collider", "kind", "panelMin", "panelMax", "pivot", "openAngleMilli", "slideMilli", "openTicks", "closeTicks", "autoCloseTicks", "locked", "key", "oneWay", "autoReverse"])
+	rows.need(s, p, ["id", "kind", "panelMin", "panelMax"])
+	_id(s, p, seen)
+	_shape(s, p)
+	let kind = rows.word(s, p, "kind", ["hinged", "sliding"], "expected hinged or sliding")
+	let low = _where(s, p, "panelMin")
+	let high = _where(s, p, "panelMax")
+	if low[0]>=high[0]||low[1]>=high[1]||low[2]>=high[2] { rows.say(s, path+".panelMax: must exceed panelMin on every axis") }
+	if kind==0 {
+		if kit.has(p, "slideMilli") { rows.say(s, path+".slideMilli: only for sliding doors") }
+		rows.need(s, p, ["pivot"])
+		_where(s, p, "pivot")
+		rows.no_spot(s, 3)
+		rows.maybe(s, p, "openAngleMilli", -500, 500)
+	} else {
+		if kit.has(p, "pivot")||kit.has(p, "openAngleMilli") { rows.say(s, path+".pivot: only for hinged doors") }
+		rows.no_spot(s, 3)
+		rows.need(s, p, ["slideMilli"])
+		let way = _spot(s, p, "slideMilli", -1000000, 1000000)
+		if way[0]==0&&way[1]==0&&way[2]==0 { rows.say(s, path+".slideMilli: must not be zero") }
+		rows.put(s, rows.ABSENT)
+	}
+	rows.maybes(s, p, ["openTicks", "closeTicks", "autoCloseTicks"], [1, 3600, 1, 3600, 0, _TICKS])
+	let locked = rows.flag(s, p, "locked", _TRUTH)
+	rows.flag(s, p, "autoReverse", _TRUTH)
+	let key = rows.num_or(s, p, "key", 0, rules.HIGHEST, 0)
+	rows.maybe(s, p, "oneWay", -1, 1)
+	if locked==1&&key==0 { rows.say(s, path+".key: a locked door needs a key id (or unlock it from script)") }
+}
+
+fn _same(a, b: [long]) -> bool = a[0]==b[0]&&a[1]==b[1]&&a[2]==b[2]
+
+fn _platform(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "collider", "halfMilli", "waypoints", "mode", "speedMilli", "waitTicks", "startActive"])
+	rows.need(s, p, ["id", "halfMilli", "waypoints", "speedMilli"])
+	_id(s, p, seen)
+	_shape(s, p)
+	_spot(s, p, "halfMilli", 1, 1000000)
+	let way = doc.list_of(s.r.doc, kit.at(p, "waypoints"))
+	if len(way)<2||len(way)>256 { rows.say(s, path+".waypoints: expected 2..256 points") }
+	rows.put(s, long(len(way)))
+	var first: [long] = [rows.ABSENT, 0, 0]
+	var last = first
+	for k in 0..len(way) {
+		let at = path+$".waypoints[{k}]"
+		let now = rows.spot(s, way[k], at, 3, -_FAR, _FAR, "expected [x,y,z] in milli-units")
+		if _same(now, last) { rows.say(s, at+": repeats the previous waypoint") }
+		if k==0 { first = now }
+		last = now
+	}
+	let mode = rows.word_or(s, p, "mode", ["loop", "pingpong", "once"], 1, "expected loop, pingpong or once")
+	if mode==0&&_same(first, last) { rows.say(s, path+".waypoints: a loop must not repeat the first point at the end") }
+	rows.num(s, p, "speedMilli", 1, 100000)
+	if kit.has(p, "waitTicks") {
+		let v = kit.at(p, "waitTicks")
+		if kit.kind(s.r, v)==data.LIST {
+			let all = doc.list_of(s.r.doc, v)
+			if len(all)!=len(way) { rows.say(s, path+".waitTicks: expected one value or one per waypoint") }
+			rows.put(s, long(len(all)))
+			for k in 0..len(all) { rows.num_at(s, all[k], path, $".waitTicks[{k}]", 0, _TICKS) }
+		} else {
+			rows.put(s, 1)
+			rows.num(s, p, "waitTicks", 0, _TICKS)
+		}
+	} else { rows.put(s, rows.ABSENT) }
+	rows.flag(s, p, "startActive", _TRUTH)
+}
+
+fn _debris(s: rows.Sheet, p: kit.Place, key: str) {
+	let path = p.path+"."+key
+	let all = rows.items_if(s, kit.at(p, key), 16, path+": expected an array of at most 16 debris entries")
+	rows.put(s, long(len(all)))
+	for i in 0..len(all) {
+		let q = rows.place(s, all[i], path+$"[{i}]", ["kind", "count"])
+		rows.need(s, q, ["kind"])
+		rows.num(s, q, "kind", 1, rules.HIGHEST)
+		rows.num_or(s, q, "count", 1, 1000, 1)
+	}
+}
+
+fn _broken(s: rows.Sheet, v: doc.At, path: str, seen: {long: bool}) {
+	let p = rows.place(s, v, path, ["id", "health", "defaultScaleMilli", "damage", "stages", "brokenDebris"])
+	rows.need(s, p, ["id", "health"])
+	_id(s, p, seen)
+	let health = rows.num(s, p, "health", 1, _HEALTH)
+	rows.maybe(s, p, "defaultScaleMilli", 0, 1000000)
+	let harms = rows.items_if(s, kit.at(p, "damage"), 64, path+".damage: expected an array of at most 64 rules")
+	rows.put(s, long(len(harms)))
+	let kinds: [long] = []
+	for k in 0..len(harms) {
+		let q = rows.place(s, harms[k], path+$".damage[{k}]", ["type", "scaleMilli", "threshold"])
+		rows.need(s, q, ["type"])
+		let kind = rows.num(s, q, "type", 1, rules.HIGHEST)
+		if contains(kinds, kind) { rows.say(s, q.path+$".type: duplicate damage type {kind}") }
+		push(kinds, kind)
+		rows.num_or(s, q, "scaleMilli", 0, 1000000, 1000)
+		rows.num_or(s, q, "threshold", 0, _HEALTH, 0)
+	}
+	let steps = rows.items_if(s, kit.at(p, "stages"), 16, path+".stages: expected an array of at most 16 stages")
+	rows.put(s, long(len(steps)))
+	var last: long = 0
+	var left = health
+	for k in 0..len(steps) {
+		let q = rows.place(s, steps[k], path+$".stages[{k}]", ["stage", "health", "debris"])
+		rows.need(s, q, ["stage", "health"])
+		let id = rows.num(s, q, "stage", 1, rules.HIGHEST)
+		let now = rows.num(s, q, "health", 1, max(health-1, 1))
+		if now>=health { rows.say(s, q.path+".health: must be below the object's health") }
+		if id<=last { rows.say(s, q.path+".stage: stage ids must increase") }
+		if now>=left { rows.say(s, q.path+".health: must decrease from stage to stage") }
+		last = id
+		left = now
+		_debris(s, q, "debris")
+	}
+	_debris(s, p, "brokenDebris")
+}
+
+fn read(s: rows.Sheet, file: doc.At) {
+	let kinds = ["carryables", "pushables", "ropes", "doors", "platforms", "breakables"]
+	let p = rows.place(s, file, "interaction", kinds)
+	for kind in 0..len(kinds) {
+		let path = "interaction."+kinds[kind]
+		let all = rows.items_if(s, kit.at(p, kinds[kind]), 4096, path+": expected an array of at most 4096 entries")
+		rows.put(s, long(len(all)))
+		let seen: {long: bool} = {}
+		for i in 0..len(all) {
+			let at = path+$"[{i}]"
+			if kind==0 { _carried(s, all[i], at, seen) } else if kind==1 { _pushed(s, all[i], at, seen) } else if kind==2 { _rope(s, all[i], at, seen) } else if kind==3 { _door(s, all[i], at, seen) } else if kind==4 { _platform(s, all[i], at, seen) } else { _broken(s, all[i], at, seen) }
+		}
+	}
+}

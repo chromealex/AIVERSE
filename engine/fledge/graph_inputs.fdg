@@ -1,0 +1,136 @@
+// Numbers that a playing effect of a graph gets from the game: up to eight, each with a name, a slot and limits (`instanceParameters`),
+// and where the game takes them from by itself (`dataInterfaces`).
+use json_tree as jt
+
+value struct Input { slot: int, initial, low, high: f32 }
+
+// Where a number comes from: what the source gives, times `scale`, plus `offset`. `other` is for when there is nothing.
+value struct Source { scale, offset, other: f32, needed: bool }
+
+const _MOST = 8
+const _FAR = 10000000.0
+
+fn is_name(name: str) -> bool = name!=""&&len(name)<=64&&all(range(0, len(name)), i => name[i]>='a'&&name[i]<='z'||name[i]>='A'&&name[i]<='Z'||name[i]>='0'&&name[i]<='9'||name[i]=='_')
+
+fn _one_of(t: jt.Tree, known: [str]) -> str? {
+	for name in t.names {
+		if !contains(known, name) { return name }
+	}
+	return none
+}
+
+// A number under a name, `other` without one, or nothing if it is wrong.
+fn _number(t: jt.Tree, name: str, other: f32) -> f32? {
+	let i = jt.place(t, name)
+	if i<0 { return other }
+	let v = t.items[i]
+	if v.kind!=jt.NUMBER||!is_f64(v.text)||!(abs(f64(v.text))<=_FAR) { return none }
+	return f32(f64(v.text))
+}
+
+// In the order of the document.
+fn inputs(t: jt.Tree) -> [Input]! {
+	if t.kind==jt.NOTHING { return [] }
+	if t.kind!=jt.OBJECT||len(t.items)>_MOST { fail("SpectraFX instanceParameters must be an object with at most 8 entries") }
+	let out: [Input] = []
+	for i in 0..len(t.items) {
+		let name = t.names[i]
+		let v = t.items[i]
+		if !is_name(name)||!jt.is_plain(jt.part(v, "slot")) { fail($"invalid instance parameter declaration '{name}'") }
+		if let other = _one_of(v, ["slot", "default", "min", "max"]) { fail($"unknown instance parameter setting '{name}.{other}'") }
+		let slot = jt.whole_of(v, "slot", -1)
+		if slot<0||slot>=_MOST||any(out, x => x.slot==slot) { fail($"invalid or duplicate instance parameter slot '{name}'") }
+		if let row = _input(v, slot) { push(out, row) } else { fail($"invalid range/default for instance parameter '{name}'") }
+	}
+	return out
+}
+
+fn _input(v: jt.Tree, slot: int) -> Input? {
+	let initial = _number(v, "default", 0.0)?
+	let low = _number(v, "min", f32(-_FAR))?
+	let high = _number(v, "max", f32(_FAR))?
+	return low<=high&&initial>=low&&initial<=high ? Input { slot, initial, low, high } : none
+}
+
+// `known` are the inputs with these names.
+fn sources(t: jt.Tree, names: [str], known: [Input]) -> [Source]! {
+	if t.kind==jt.NOTHING { return [] }
+	if t.kind!=jt.OBJECT||len(t.items)>_MOST { fail("SpectraFX dataInterfaces must be a map with at most 8 bindings") }
+	let out: [Source] = []
+	for i in 0..len(t.items) {
+		let name = t.names[i]
+		let v = t.items[i]
+		let at = find(names, name)
+		if at<0||v.kind!=jt.OBJECT { fail($"SpectraFX dataInterfaces: unknown instance parameter or invalid binding '{name}'") }
+		if let other = _one_of(v, ["provider", "channel", "scale", "offset", "fallback", "required"]) { fail($"SpectraFX dataInterfaces: unknown field '{name}.{other}'") }
+		if !is_name(jt.text_of(v, "provider", ""))||!is_name(jt.text_of(v, "channel", "")) { fail("SpectraFX dataInterfaces: provider/channel must be safe nonempty identifiers") }
+		let needed = jt.part(v, "required")
+		if let row = _source(v, known[at]) {
+			if jt.has_name(v, "required")&&needed.kind!=jt.FLAG { fail("SpectraFX dataInterfaces: required must be boolean") }
+			push(out, Source { scale: row.scale, offset: row.offset, other: row.other, needed: needed.text!="" })
+		} else {
+			fail($"SpectraFX dataInterfaces: invalid numeric range at '{name}'")
+		}
+	}
+	return out
+}
+
+fn _source(v: jt.Tree, of: Input) -> Source? {
+	let scale = _number(v, "scale", 1.0)?
+	let offset = _number(v, "offset", 0.0)?
+	let other = _number(v, "fallback", of.initial)?
+	return abs(scale)<=1000.0&&other>=of.low&&other<=of.high ? Source { scale, offset, other, needed: false } : none
+}
+
+// Seven numbers for a source in use.
+const TAKE = 7 // slot, lowest, highest, scale, offset, the usual number, whether it is needed
+
+// What the sources give goes into the slots of `next`; `given` is no number (NaN) where there is nothing. `counts` gets how many gave something, how
+// many had to take the usual number, and how many are missing. The first one that is needed and missing, or -1; `next` is not to be used then.
+fn take(rows, given, next: [f32], counts: [int]) -> int {
+	for i in 0..3 { counts[i] = 0 }
+	for i in 0..len(rows)/TAKE {
+		let r = i*TAKE
+		let x = f64(given[i])*f64(rows[r+3])+f64(rows[r+4])
+		if x>=f64(rows[r+1])&&x<=f64(rows[r+2])&&abs(x)<=_FAR {
+			counts[0] += 1
+			next[int(rows[r])] = f32(x)
+		} else if rows[r+6]!=0.0 {
+			counts[2] += 1
+			return i
+		} else {
+			counts[1] += 1
+			next[int(rows[r])] = rows[r+5]
+		}
+	}
+	return -1
+}
+
+fn is_inside(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// Whether what plays can go on with other inputs. `old` has slot, lowest, highest and the new slot (or -1), lowest and highest for each input that
+// it has; `new` has slot, first number, lowest, highest and whether it is new. The numbers of new inputs go into `values`.
+fn go_on(old, new, values: [f32]) -> bool {
+	for i in 0..len(old)/6 {
+		let r = i*6
+		if !(old[r]>=0.0&&old[r]<f32(_MOST)) { return false }
+		let x = values[int(old[r])]
+		if !is_inside(x, old[r+1], old[r+2])||old[r+3]!=old[r]||old[r+4]>old[r+1]||old[r+5]<old[r+2]||!is_inside(x, old[r+4], old[r+5]) { return false }
+	}
+	var used = 0
+	for i in 0..len(new)/5 {
+		let r = i*5
+		if !(new[r]>=0.0&&new[r]<f32(_MOST))||used>>int(new[r])&1!=0||!is_inside(new[r+1], new[r+2], new[r+3]) { return false }
+		used = used|1<<int(new[r])
+	}
+	for i in 0..len(new)/5 { if new[i*5+4]!=0.0 { values[int(new[i*5])] = new[i*5+1] } }
+	return true
+}
+
+test "limits of inputs" {
+	let good = inputs(jt.read("{\"lift\":{\"slot\":3,\"default\":2,\"min\":0,\"max\":25}}")?)?
+	assert len(good)==1&&good[0].slot==3&&good[0].high==25.0
+	for wrong in ["[]", "{\"a b\":{\"slot\":0}}", "{\"a\":{\"slot\":0.0}}", "{\"a\":{\"slot\":8}}", "{\"a\":{\"slot\":0,\"min\":1}}", "{\"a\":{\"slot\":0},\"b\":{\"slot\":0}}"] {
+		if let _r = inputs(jt.read(wrong)?) { assert false }
+	}
+}

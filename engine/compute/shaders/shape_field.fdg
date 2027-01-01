@@ -1,0 +1,184 @@
+// The value of a body made of simple shapes at each point of a grid, positive inside (libraries/include/nemilib/modeling/SdfField.h).
+use noise as n
+use wide
+
+struct Params {
+	origin: vec4
+	step: vec4
+	size: uvec4 // points along x, y, z, points of this dispatch
+	program: uvec4 // operations, the first point, 1 to have nothing outside
+}
+
+// An operation has 12 places in `program`: {kind, two operations before it or -1, side of its volume}, {seed, axes with a mirror, 1 if it is
+// turned, where its volume is}, then floats: {centre, radius}, {size, second radius}, {how fine and strong the noise is, level, how soft},
+// rows of its turn with {twist}, {bend}, {step of the volume}, {step of repeats}, {how many}, {origin of the volume}.
+fn real3(a: uvec4) -> vec3 { return vec3(bitcast_float(a.x), bitcast_float(a.y), bitcast_float(a.z)) }
+fn real(a: uvec4) -> vec4 { return vec4(real3(a), bitcast_float(a.w)) }
+
+fn repeated(a, step: float, count: u32) -> float {
+	if step<=0.0||int(count)<=1 { return a }
+	let last = float(int(count)-1)
+	let from = a+step*last*0.5
+	let k = from/step
+	var near = floor(abs(k)+0.5)
+	if k<0.0 { near = -near }
+	return from-step*clamp(near, 0.0, last)
+}
+
+fn mirrored(a: float, yes: bool) -> float { return select(a, abs(a), yes) }
+
+// The point as the shape sees it.
+fn local_point(program: [uvec4], op: u32, point: vec3) -> vec3 {
+	let flags = program[op+1]
+	let p = vec3(mirrored(point.x, (flags.y&1)!=0), mirrored(point.y, (flags.y&2)!=0), mirrored(point.z, (flags.y&4)!=0))
+	var q = p-real3(program[op+2])
+	let r0 = real(program[op+5])
+	let r1 = real(program[op+6])
+	if flags.z!=0 { q = r0.xyz*q.x+r1.xyz*q.y+real3(program[op+7])*q.z }
+	let step = real3(program[op+8])
+	let count = program[op+9]
+	q = vec3(repeated(q.x, step.x, count.x), repeated(q.y, step.y, count.y), repeated(q.z, step.z, count.z))
+	if r0.w!=0.0 {
+		let c = cos(r0.w*q.y)
+		let s = sin(r0.w*q.y)
+		q = vec3(c*q.x+s*q.z, q.y, -s*q.x+c*q.z)
+	}
+	if r1.w!=0.0 {
+		let c = cos(r1.w*q.x)
+		let s = sin(r1.w*q.x)
+		q = vec3(c*q.x+s*q.y, -s*q.x+c*q.y, q.z)
+	}
+	return q
+}
+
+fn rounded_box(q, size: vec3, radius: float) -> float {
+	let d = abs(q)-(size*0.5-vec3(radius))
+	return length(max(d, vec3(0.0)))+min(max(max(d.x, d.y), d.z), 0.0)-radius
+}
+
+fn cone(q: vec3, height, low, high: float) -> float {
+	let h = 0.5*height
+	let p = vec2(length(q.xz), q.y)
+	var own = high
+	if p.y<0.0 { own = low }
+	let flat = vec2(p.x-min(p.x, own), abs(p.y)-h)
+	let along = vec2(high-low, 2.0*h)
+	let t = clamp(((high-p.x)*along.x+(h-p.y)*along.y)/dot(along, along), 0.0, 1.0)
+	let side = vec2(p.x-high+along.x*t, p.y-h+along.y*t)
+	let d = sqrt(min(dot(flat, flat), dot(side, side)))
+	if side.x<0.0&&flat.y<0.0 { return -d }
+	return d
+}
+
+fn ellipsoid(q, size: vec3) -> float {
+	let r = size*0.5
+	let a = length(q/r)
+	let b = length(q/(r*r))
+	if b>0.0 { return a*(a-1.0)/b }
+	return -min(min(r.x, r.y), r.z)
+}
+
+// Distances to shapes, negative inside: 8 a box with round edges, 9 a capsule, 10 a ring, 11 a cone, 12 an ellipsoid, 13 a plane.
+fn shape(kind: u32, q: vec3, a, b: vec4) -> float {
+	if kind==8 { return rounded_box(q, b.xyz, a.w) }
+	if kind==9 { return length(vec3(q.x, q.y-clamp(q.y, -0.5*b.y, 0.5*b.y), q.z))-a.w }
+	if kind==10 { return length(vec2(length(q.xz)-a.w, q.y))-b.w }
+	if kind==11 { return cone(q, b.y, a.w, b.w) }
+	if kind==12 { return ellipsoid(q, b.xyz) }
+	return q.y
+}
+
+fn soft_min(a, b, soft: float) -> float {
+	let h = max(soft-abs(a-b), 0.0)/soft
+	return min(a, b)-h*h*soft*0.25
+}
+
+fn row_at(volume: [float], at: u32, t: float) -> float { return volume[at]+(volume[at+1]-volume[at])*t }
+
+// Between the points of a volume.
+fn between(volume: [float], from: u32, side: int, at: vec3) -> float {
+	let p = clamp(at, vec3(0.0), vec3(float(side-1)))
+	let x = min(int(p.x), side-2)
+	let y = min(int(p.y), side-2)
+	let z = min(int(p.z), side-2)
+	let t = p-vec3(float(x), float(y), float(z))
+	let s = u32(side)
+	let i = from+(u32(z)*s+u32(y))*s+u32(x)
+	let a = row_at(volume, i, t.x)
+	let b = row_at(volume, i+s, t.x)
+	let c = row_at(volume, i+s*s, t.x)
+	let d = row_at(volume, i+s*s+s, t.x)
+	let low = a+(b-a)*t.y
+	return low+(c+(d-c)*t.y-low)*t.z
+}
+
+// values: room for the result of each operation. A result is {the bits of the value, 1 if no noise was out of range}.
+@compute(64)
+fn values_at(@builtin(global_invocation_id) id: uvec3, program: [uvec4], volumes, values: [float], out: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.size.w { return }
+	let node = i+params.program.y
+	let cell = uvec3(node%params.size.x, node/params.size.x%params.size.y, node/(params.size.x*params.size.y))
+	let point = params.origin.xyz+vec3(cell)*params.step.xyz
+	let on_side = cell.x==0||cell.y==0||cell.z==0||cell.x+1==params.size.x||cell.y+1==params.size.y||cell.z+1==params.size.z
+	let count = params.program.x
+	let row = i*count
+	var ok = true
+	var v = 0.0
+	for j in 0..int(count) {
+		let op = u32(j)*12
+		let head = program[op]
+		let kind = head.x
+		let a = real(program[op+2])
+		let b = real(program[op+3])
+		let c = real(program[op+4])
+		var left = 0.0
+		var right = 0.0
+		if int(head.y)>=0 { left = values[row+head.y] }
+		if int(head.z)>=0 { right = values[row+head.z] }
+		var q = point-a.xyz
+		if kind<3||kind>=8&&kind<=14 { q = local_point(program, op, point) }
+		if kind==0 {
+			v = a.w-length(q)
+		} else if kind==1 {
+			let d = b.xyz*0.5-abs(q)
+			v = min(min(d.x, d.y), d.z)
+		} else if kind==2 {
+			v = min(a.w-length(q.xz), 0.5*b.y-abs(q.y))
+		} else if kind==3 {
+			let at = q/b.xyz+vec3(0.5)
+			let to_side = min(min(min(at.x, at.y), min(at.z, 1.0-at.x)), min(1.0-at.y, 1.0-at.z))
+			v = min(to_side, between(volumes, program[op+1].w, int(head.w), at*float(int(head.w)-1))/255.0-c.z)
+		} else if kind==4 {
+			let r = n.rough(q*c.x, wide.wide(int(program[op+1].x)), 1)
+			ok = ok&&r.ok
+			v = left+c.y*r.value
+		} else if kind==5 {
+			v = max(left, right)
+		} else if kind==6 {
+			v = min(left, -right)
+		} else if kind==7 {
+			v = min(left, right)
+		} else if kind<14 {
+			v = -shape(kind, q, a, b)
+		} else if kind==14 {
+			let step = bitcast_float(program[op+7].w)
+			let origin = real3(program[op+10])
+			let d = between(volumes, program[op+1].w, int(head.w), (q-origin)/step)
+			v = -(d+length(q-clamp(q, origin, origin+vec3(step*float(int(head.w)-1)))))
+		} else if kind==15 {
+			v = -soft_min(-left, -right, c.w)
+		} else if kind==16 {
+			v = soft_min(left, -right, c.w)
+		} else if kind==17 {
+			v = soft_min(left, right, c.w)
+		} else if kind==18 {
+			v = 0.5*b.w-abs(left)
+		} else if kind==19 {
+			v = left+a.w
+		}
+		values[row+u32(j)] = v
+	}
+	if params.program.z!=0&&on_side { v = min(0.0, v) }
+	out[i] = uvec2(bitcast_u32(v), select(u32(0), u32(1), ok))
+}

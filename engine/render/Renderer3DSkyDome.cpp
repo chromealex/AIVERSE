@@ -2,7 +2,7 @@
 // pass, behind all geometry, instead of the flat clear colour. Rendering only: no simulation state.
 // It is a presentation shader (a per-pixel colour gradient), not a computational algorithm: no GPU-twin row.
 #include "Renderer3D.h"
-#include "SkyDomeShaders.h"
+#include "shaders/generated/sky_dome.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

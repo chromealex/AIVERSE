@@ -1,0 +1,219 @@
+// Strategic.cpp. Campaign rules run on a temporary view. Only a successful
+// answer updates the world, even if an order asks for several matches.
+use campaign as turn
+use campaign_treaties as treaties
+use ecs
+use ecs_world as world
+use game/actor_rules as books
+use game/digest
+use game/num
+use game/strategic_match as battle
+use game_data as data
+use game_rows as doc
+use json_out as json
+use packet
+
+struct Faction { slot: int, name: str, money: [num.Num] }
+struct Province {
+	index: int, id, name: str, near: [ecs.Entity], owner: int, income: [turn.Price[num.Num]],
+	x, y: num.Num, terrain: data.Node
+}
+struct Army { order: long, id, owner, moves: int, at: ecs.Entity, units: [turn.Stack] }
+struct Game {
+	w: world.World
+	factions: world.Pool[Faction]
+	lands: world.Pool[Province]
+	armies: world.Pool[Army]
+	sequence: [ecs.Entity]
+	rules: data.Node
+	seed: long
+	turn, current, winner, next_army, moves, players: int
+	next_order: long
+	mode: str
+	seconds, wide, high: int
+	goods: [str]
+	costs: [turn.Cost[num.Num]]
+	power: {str: num.Num}
+	kinds: [str]
+	pacts: [long]
+	battles: [turn.Battle]
+}
+
+fn _apply(g: Game, c: turn.Campaign[num.Num]) {
+	g.turn = c.turn
+	g.current = c.current
+	g.winner = c.winner
+	g.next_army = c.next_army
+	g.next_order = c.next_order
+	if len(c.pacts)>0 { g.pacts = c.pacts }
+	for report in c.battles { push(g.battles, report) }
+	let width = len(g.goods)
+	for f in g.factions.data { f.money = c.money[f.slot*width..(f.slot+1)*width] }
+	for p in g.lands.data { p.owner = c.lands[p.index].owner }
+	// Dense pool order changes on removal. Keep stable sequence and reuse
+	// the original entity for every surviving army.
+	let next: [ecs.Entity] = []
+	var i = 0
+	for a in c.armies {
+		while i<len(g.sequence)&&g.armies.data[world.row(g.armies, g.sequence[i])].order<a.order {
+			world.destroy(g.w, g.sequence[i])
+			i++
+		}
+		var e = ecs.nobody()
+		if i<len(g.sequence)&&g.armies.data[world.row(g.armies, g.sequence[i])].order==a.order {
+			e = g.sequence[i]
+			i++
+		} else { e = world.create(g.w.entities) }
+		world.put(g.armies, e, Army {order: a.order, id: a.id, owner: a.owner, moves: a.moves, at: g.lands.owner[a.at], units: a.units})
+		push(next, e)
+	}
+	for j in i..len(g.sequence) { world.destroy(g.w, g.sequence[j]) }
+	g.sequence = next
+}
+
+fn create(def, rules: data.Node, seed: u64) -> Game! {
+	let b = books.book("["+data.write(def)+","+data.write(rules)+"]")?
+	let both = books.books(b, doc.list_of(b.doc, doc.At {row: 0}))?
+	let c = turn._take_all(packet.opened(turn.read(both, unchecked(long(seed)))?), num.one())
+	let w = world.world()
+	let g = Game {
+		w, factions: world.member(w), lands: world.member(w), armies: world.member(w), sequence: [],
+		rules: data.twin(rules), seed: c.seed, turn: 1, current: 1, winner: 0, next_army: 1, moves: c.moves, players: c.players,
+		next_order: 1, mode: c.mode, seconds: c.seconds, wide: c.wide, high: c.high, goods: c.goods, costs: c.costs,
+		power: c.power, kinds: c.kinds, pacts: [], battles: []
+	}
+	for i in 1..c.players+1 { world.put(g.factions, world.create(w.entities), Faction {slot: i, name: c.names[i], money: []}) }
+	let lands = data.member(def,"provinces")
+	for i in 0..len(c.lands) {
+		let p = c.lands[i]
+		world.put(g.lands, world.create(w.entities), Province {index: i, id: p.id, name: p.name, near: [], owner: 0,
+			income: p.income, x: p.x, y: p.y, terrain: data.twin(data.member(lands.items[i],"terrain"))})
+	}
+	for p in g.lands.data { p.near = map(c.lands[p.index].near, i=>g.lands.owner[i]) }
+	_apply(g, c)
+	return g
+}
+
+fn restore(saved, rules: data.Node) -> Game! = create(saved, rules, 1)?
+
+fn find(g: Game, id: str) -> int {
+	for p in g.lands.data { if p.id==id { return p.index } }
+	return -1
+}
+
+fn treasury(g: Game, player, res: int) -> num.Num {
+	if player<1||player>g.players||res<0||res>=len(g.goods) { return num.zero() }
+	return g.factions.data[player-1].money[res]
+}
+
+fn provinces(g: Game) -> [turn.Province[num.Num]] {
+	let out: [turn.Province[num.Num]] = []
+	for p in g.lands.data {
+		push(out, turn.Province {id: p.id, name: p.name, near: map(p.near, e=>world.row(g.lands, e)), owner: p.owner,
+			income: map(p.income, x=>turn.Price {res: x.res, much: x.much}), x: p.x, y: p.y, terrain: p.index})
+	}
+	return out
+}
+
+fn armies(g: Game) -> [turn.Army] {
+	let out: [turn.Army] = []
+	for e in g.sequence {
+		let a = g.armies.data[world.row(g.armies, e)]
+		push(out, turn.Army {order: a.order, id: a.id, owner: a.owner, at: world.row(g.lands, a.at), moves: a.moves, units: turn._copied(a.units)})
+	}
+	return out
+}
+
+fn _packed(g: Game, history: bool) -> [long] {
+	let names = [""]
+	let money = array(len(g.goods), num.zero())
+	for f in g.factions.data {
+		push(names, f.name)
+		for x in f.money { push(money, x) }
+	}
+	let c = turn.Campaign {
+		seed: g.seed, turn: g.turn, current: g.current, winner: g.winner, next_army: g.next_army, moves: g.moves,
+		players: g.players, next_order: g.next_order, mode: g.mode, seconds: g.seconds, wide: g.wide, high: g.high,
+		goods: g.goods, names, money, lands: provinces(g), armies: armies(g), costs: g.costs, power: g.power, kinds: g.kinds,
+		pacts: g.pacts, battles: history ? g.battles : [], results: [], used: 0, duel: none, one: num.one()
+	}
+	let p = packet.new_packet()
+	turn._put_all(p, c)
+	return p.n
+}
+
+fn save(g: Game) -> data.Node {
+	let out = json.tree(turn.write(_packed(g, true), num.one()))
+	let lands = data.member(out,"provinces")
+	for p in g.lands.data {
+		if p.terrain.kind!=data.NOTHING { data.put(lands.items[p.index],"terrain", data.twin(p.terrain)) }
+	}
+	return out
+}
+
+fn checksum(g: Game) -> u64 {
+	let h = digest.new_hasher()
+	h.at = 1469598103934665603
+	digest.raw(h, data.bytes_of(data.indented(save(g), 0)))
+	return unchecked(u64(h.at))
+}
+
+fn entry(g: Game, player, place: int) -> int = turn.entry(_packed(g, false), player, place, num.one())
+fn may_enter(g: Game, player, place: int) -> bool = entry(g, player, place)>0
+fn may_conquer(g: Game, player, place: int) -> bool = entry(g, player, place)==2
+fn can_bot_play(g: Game, player: int) -> bool = len(g.pacts)==0||treaties.machine(g.pacts, player)
+fn diplomacy(g: Game) -> data.Node = json.tree(turn.view(_packed(g, false), num.one()))
+
+fn _map(g: Game, n, sides: [long], place: int) -> data.Node {
+	let out = json.tree(turn.battle_map(n, sides, num.one()))
+	if place>=0&&place<len(g.lands.data) {
+		let t = g.lands.data[place].terrain
+		if t.kind==data.OBJECT { data.put(out,"terrain", data.twin(t)) }
+	}
+	return out
+}
+
+fn battle_map(g: Game, a, d: turn.Army, place: int) -> data.Node {
+	let sides = packet.new_packet()
+	for side in [a, d] {
+		packet.put(sides, side.owner)
+		turn._put_stacks(sides, side.units)
+	}
+	return _map(g, _packed(g, false), sides.n, place)
+}
+
+fn _answer(g: Game, p: packet.Packet) {
+	let c = turn._new(num.one())
+	c.lands = provinces(g)
+	turn._take_changing(p, c, num.one())
+	_apply(g, c)
+}
+
+fn _give(g: Game, what, player, a, b: int, kind: str) -> ! {
+	let n = _packed(g, false)
+	let results = packet.new_packet()
+	while true {
+		let p = packet.opened(turn.act(n, what, player, a, b, kind, results.n, num.one()))
+		let reply = packet.number(p)
+		if reply==turn._REFUSED { fail(packet.word(p)) }
+		if reply==turn._DONE {
+			_answer(g, p)
+			return
+		}
+		let place = packet.number(p)
+		let m = _map(g, n, p.n[p.at..], place)
+		let left = battle.simulate(g.rules, m, g.seed, g.turn, place, g.seconds)?
+		for side in left { turn._put_stacks(results, side) }
+	}
+}
+
+fn diplomatic_order(g: Game, player: int, wish: data.Node) -> ! {
+	let p = packet.opened(turn.request(_packed(g, false), player, doc.read(data.bytes_of(data.write(wish)))?, num.one())?)
+	if packet.number(p)==turn._REFUSED { fail(packet.word(p)) }
+	_answer(g, p)
+}
+
+fn move(g: Game, player, army, to: int) -> ! { _give(g, turn._MOVE, player, army, to,"")? }
+fn recruit(g: Game, player, place: int, kind: str, count: int) -> ! { _give(g, turn._RECRUIT, player, place, count, kind)? }
+fn end_turn(g: Game, player: int) -> ! { _give(g, turn._END_TURN, player, 0, 0,"")? }
+fn bot_turn(g: Game, player: int) -> ! { _give(g, turn._BOT_TURN, player, 0, 0,"")? }

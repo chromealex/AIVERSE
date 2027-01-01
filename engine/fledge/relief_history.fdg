@@ -1,0 +1,563 @@
+// The rays of reliefs in the frame before: whether a rigid surface was drawn by the same rays, moved by whole pixels, or where a point of it was
+// then and how surely it is the same one. And the table of the receivers of a frame, whose rows the shader uses for its history
+// (engine/render/shaders/macro_history.fdg).
+// GPU-TWIN: macro_history.fdg does for all pixels what candidate(), same_point(), pack() and unpack() do for one. SIMD: exempt, at most 32 rows
+use encoding
+use math
+use model_draft
+
+const MOST_RECEIVERS = 32
+const MOST_SIDE = 32768 // of a picture
+const ROW = 20 // numbers of a receiver for the shader: 4 of owners, a matrix
+const NEAR_ENOUGH: f32 = 0.00005 // metres between two points that count as one
+
+fn finite(x: f32) -> bool = x-x==0.0
+
+fn finite2(v: vec2) -> bool = finite(v.x)&&finite(v.y)
+
+fn finite3(v: vec3) -> bool = finite(v.x)&&finite(v.y)&&finite(v.z)
+
+fn finite4(v: vec4) -> bool = finite(v.x)&&finite(v.y)&&finite(v.z)&&finite(v.w)
+
+fn finite_matrix(m: mat4) -> bool = finite4(m[0])&&finite4(m[1])&&finite4(m[2])&&finite4(m[3])
+
+fn _same4(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+fn same_matrix(a, b: mat4) -> bool = _same4(a[0], b[0])&&_same4(a[1], b[1])&&_same4(a[2], b[2])&&_same4(a[3], b[3])
+
+// Only turned and moved, so that the metres of a pattern stay metres.
+fn rigid(m: mat4) -> bool {
+	if !finite_matrix(m)||m[0].w!=0.0||m[1].w!=0.0||m[2].w!=0.0||m[3].w!=1.0 { return false }
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	let e: f32 = 0.0001
+	return abs(dot(x, x)-1.0)<=e&&abs(dot(y, y)-1.0)<=e&&abs(dot(z, z)-1.0)<=e&&abs(dot(x, y))<=e&&abs(dot(x, z))<=e&&abs(dot(y, z))<=e&&
+		abs(dot(cross(x, y), z)-1.0)<=e
+}
+
+value struct GoodMatrix {
+	m: mat4
+	good: bool
+}
+
+fn _bad() -> GoodMatrix = GoodMatrix { m: mat4(1.0), good: false }
+
+// From the place on the screen now to the one in the frame before, for a surface that moved from `before` to `now`.
+fn carried(view: mat4, before, now: mat4) -> GoodMatrix {
+	if !rigid(before)||!rigid(now)||!finite_matrix(view) { return _bad() }
+	let m = view*before*model_draft.inverse(now)
+	return finite_matrix(m) ? GoodMatrix { m, good: true } : _bad()
+}
+
+fn _product(a: vec4, b0, b1, b2, b3: f32) -> f64 = f64(a.x)*f64(b0)+f64(a.y)*f64(b1)+f64(a.z)*f64(b2)+f64(a.w)*f64(b3)
+
+fn _row(m: mat4, i: int) -> vec4 {
+	return i==0 ? vec4(m[0].x, m[1].x, m[2].x, m[3].x) : i==1 ? vec4(m[0].y, m[1].y, m[2].y, m[3].y) :
+	i==2 ? vec4(m[0].z, m[1].z, m[2].z, m[3].z) : vec4(m[0].w, m[1].w, m[2].w, m[3].w)
+}
+
+fn _undoes(a, b: mat4) -> bool {
+	for i in 0..4 {
+		let r = _row(a, i)
+		for k in 0..4 {
+			let c = b[k]
+			let wanted = i==k ? 1.0 : 0.0
+			if !(abs(_product(r, c.x, c.y, c.z, c.w)-wanted)<=0.0001) { return false }
+		}
+	}
+	return true
+}
+
+// Not good if the numbers are too far apart for a matrix back.
+fn back(m: mat4) -> GoodMatrix {
+	if !finite_matrix(m) { return _bad() }
+	let i = model_draft.inverse(m)
+	return finite_matrix(i)&&_undoes(m, i)&&_undoes(i, m) ? GoodMatrix { m: i, good: true } : _bad()
+}
+
+// What `mapped` adds to a place on the screen, given `back` from there. Calculated as f64 without the place itself, so that tiny motions are not
+// rounded away.
+fn motion(mapped, back: mat4) -> mat4 {
+	let r0 = _row(mapped, 0)
+	let r1 = _row(mapped, 1)
+	let r2 = _row(mapped, 2)
+	let r3 = _row(mapped, 3)
+	return mat4(_motion(r0, r1, r2, r3, back[0], 0), _motion(r0, r1, r2, r3, back[1], 1), _motion(r0, r1, r2, r3, back[2], 2), _motion(r0, r1, r2, r3, back[3], 3))
+}
+
+fn _less(start: f64, a, b: vec4) -> f32 = f32(start+f64(a.x)*f64(b.x)+f64(a.y)*f64(b.y)+f64(a.z)*f64(b.z)+f64(a.w)*f64(b.w))
+
+fn _motion(r0, r1, r2, r3, c: vec4, column: int) -> vec4 {
+	return vec4(_less(column==0 ? -1.0 : 0.0, r0, c), _less(column==1 ? -1.0 : 0.0, r1, c), _less(column==2 ? -1.0 : 0.0, r2, c),
+		_less(column==3 ? -1.0 : 0.0, r3, c))
+}
+
+// ---- receivers
+
+// A surface that was drawn into the picture of receivers, and the rays that it was drawn with. Numbers of what C++ owns are only equal or not.
+value struct ReliefReceiver {
+	world, projection: mat4
+	entity, space, revision, geometry, material: u64
+	ray: vec3 // the eye, or the direction to it if all rays are parallel
+	feature: f32 // metres of the finest feature of the relief
+	jitter: vec2 // of the picture
+	vertices, indices: u32 // memory on the graphics card, 0 none
+	first, count, start: int // indices of the proof; `start` is the vertex that they count from
+	width, height: int
+	graph: int // which relief, 0 none
+	chart, patch, program: int // which flat piece, triangles and steps, 0 none
+	owner: u32
+	node, mesh, primitive, key_first, key_count: u32
+	mode: int
+	brief: bool // known only in this frame
+	cluster: bool // of a STRATA cluster
+	patch_named: bool // `space` is the number of the patch
+	program_own: bool // the program belongs to the relief
+	remembers: bool // may use the usual history
+	graph_only: bool // drawn by rays
+	parallel, zero_to_one, jittered, paired: bool
+}
+
+// A receiver of nothing, to fill in.
+fn nobody() -> ReliefReceiver {
+	return ReliefReceiver {
+		world: mat4(1.0), projection: mat4(1.0), entity: 0, space: 0, revision: 0, geometry: 0, material: 0, ray: vec3(0.0), feature: 0.0, jitter: vec2(0.0)
+		vertices: 0, indices: 0, first: 0, count: 0, start: 0, width: 0, height: 0, graph: 0, chart: 0, patch: 0, program: 0, owner: 0, node: 0, mesh: 0, primitive: 0
+		key_first: 0, key_count: 0, mode: 0, brief: false, cluster: false, patch_named: false, program_own: false, remembers: false, graph_only: false, parallel: false
+		zero_to_one: true, jittered: false, paired: false
+	}
+}
+
+fn good_jitter(jitter: vec2, width, height: int) -> bool {
+	return width!=0&&height!=0&&finite2(jitter)&&(jitter.x!=0.0||jitter.y!=0.0)&&abs(f64(jitter.x)*_size(width))<0.499&&abs(f64(jitter.y)*_size(height))<0.499
+}
+
+fn _size(x: int) -> f64 = f64(u32(x))
+
+fn on_grid(r: ReliefReceiver, jittered: bool, jitter: vec2) -> bool {
+	return r.jittered==jittered&&r.jitter.x==jitter.x&&r.jitter.y==jitter.y&&(jittered ? good_jitter(jitter, r.width, r.height) : jitter.x==0.0&&jitter.y==0.0)
+}
+
+// Whether the rays of a receiver are fully described.
+fn proven(r: ReliefReceiver) -> bool {
+	return r.graph!=0&&(!r.paired||r.chart==0&&r.patch!=0&&r.program!=0)&&r.vertices!=0&&r.indices!=0&&r.start>=0&&r.count!=0&&r.count%3==0&&
+		r.width>0&&r.height>0&&r.width<=MOST_SIDE&&r.height<=MOST_SIDE&&finite(r.feature)&&r.feature>=0.0&&on_grid(r, r.jittered, r.jitter)&&
+		finite_matrix(r.projection)&&finite3(r.ray)&&(!r.parallel||abs(dot(r.ray, r.ray)-1.0)<=0.0001)
+}
+
+// The same relief on the same triangles. Those of a cluster may lie at another place of the memory if it is the very same patch.
+fn same_relief(a, b: ReliefReceiver) -> bool {
+	let place = a.paired==b.paired&&(a.paired ? a.patch!=0&&a.patch==b.patch : a.indices==b.indices&&a.first==b.first)
+	return a.graph!=0&&a.graph==b.graph&&a.vertices==b.vertices&&place&&a.geometry==b.geometry&&a.material==b.material&&a.count==b.count&&a.start==b.start&&
+		a.feature==b.feature
+}
+
+value struct ReliefShift {
+	pixels: vec2
+	good: bool
+}
+
+fn _no_shift() -> ReliefShift = ReliefShift { pixels: vec2(0.0), good: false }
+
+fn _same3(a, b: vec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _delta(a, b: f32, linear: vec3, x, y, z: f64) -> f64 = f64(a)-f64(b)+f64(linear.x)*x+f64(linear.y)*y+f64(linear.z)*z
+
+fn _line(m: mat4, i: int) -> vec3 = _row(m, i).xyz
+
+// Whether the rays go through the same places of the relief as in the frame before, only so many pixels aside. Nothing may be turned or grown.
+fn shift(before, now: ReliefReceiver, world_before, world: mat4) -> ReliefShift {
+	if before.paired||now.paired||!proven(before)||!proven(now)||!same_relief(before, now)||before.width!=now.width||before.height!=now.height||
+		before.jittered||now.jittered||before.parallel!=now.parallel||before.zero_to_one!=now.zero_to_one||!rigid(world_before)||!rigid(world) { return _no_shift() }
+	let a = before.projection
+	let b = now.projection
+	for i in 0..3 { if !_same3(world_before[i], world[i])||!_same4(a[i], b[i]) { return _no_shift() } }
+	let x = f64(world_before[3].x)-f64(world[3].x)
+	let y = f64(world_before[3].y)-f64(world[3].y)
+	let z = f64(world_before[3].z)-f64(world[3].z)
+	let from = before.ray
+	let to = now.ray
+	if now.parallel {
+		if from.x!=to.x||from.y!=to.y||from.z!=to.z||a[0].w!=0.0||a[1].w!=0.0||a[2].w!=0.0||a[3].w!=1.0||b[3].w!=1.0 { return _no_shift() }
+	} else if f64(from.x)-f64(to.x)!=x||f64(from.y)-f64(to.y)!=y||f64(from.z)-f64(to.z)!=z {
+		return _no_shift()
+	}
+	if _delta(a[3].z, b[3].z, _line(a, 2), x, y, z)!=0.0||_delta(a[3].w, b[3].w, _line(a, 3), x, y, z)!=0.0 { return _no_shift() }
+	let across = _delta(a[3].x, b[3].x, _line(a, 0), x, y, z)
+	let up = _delta(a[3].y, b[3].y, _line(a, 1), x, y, z)
+	if !now.parallel { return ReliefShift { pixels: vec2(0.0), good: across==0.0&&up==0.0 } }
+	let px = across*f64(now.width)*0.5
+	let py = up*f64(now.height)*0.5
+	let ix = math.round(px)
+	let iy = math.round(py)
+	if abs(px-ix)>0.0001||abs(py-iy)>0.0001||abs(ix)>=f64(now.width)||abs(iy)>=f64(now.height) { return _no_shift() }
+	return ReliefShift { pixels: vec2(f32(ix), f32(iy)), good: true }
+}
+
+value struct PointMap {
+	mapped: mat4 // from the world now to the screen before
+	back: mat4
+	motion: mat4 // on the screen
+	reach: f32 // metres that a point may be off
+	good: bool
+}
+
+fn _no_map() -> PointMap = PointMap { mapped: mat4(1.0), back: mat4(1.0), motion: mat4(1.0), reach: 0.0, good: false }
+
+fn _may_map(before, now: ReliefReceiver, world_before, world: mat4) -> bool {
+	return proven(before)&&proven(now)&&same_relief(before, now)&&before.jittered==now.jittered&&before.width==now.width&&before.height==now.height&&
+		before.parallel==now.parallel&&before.zero_to_one==now.zero_to_one&&now.feature>0.0&&rigid(world_before)&&rigid(world)
+}
+
+fn point_map(before, now: ReliefReceiver, world_before, world: mat4) -> PointMap {
+	if !_may_map(before, now, world_before, world) { return _no_map() }
+	let from_screen = back(now.projection)
+	let from_world = back(world)
+	if !from_screen.good||!from_world.good { return _no_map() }
+	let mapped = before.projection*world_before*from_world.m
+	let undone = back(mapped)
+	let near = min(NEAR_ENOUGH, now.feature/64.0)
+	if !undone.good||!(near>0.0) { return _no_map() }
+	return PointMap { mapped, back: undone.m, motion: motion(mapped, from_screen.m), reach: near, good: true }
+}
+
+value struct WorldPoint {
+	at: vec3
+	unsure: f32 // metres that rounding may have moved it, below 0: not known
+	good: bool
+}
+
+fn _no_point() -> WorldPoint = WorldPoint { at: vec3(0.0), unsure: 0.0, good: false }
+
+fn _clip(uv: vec2, depth: f32, zero_to_one: bool) -> vec4 {
+	let z: f32 = zero_to_one ? depth : depth*2.0-1.0
+	return vec4(uv.x*2.0-1.0, uv.y*2.0-1.0, z, 1.0)
+}
+
+fn _largest(v: vec3) -> f32 = max(max(abs(v.x), abs(v.y)), abs(v.z))
+
+fn _sum(m: mat4, c: vec4, i: int) -> f32 {
+	let r = _row(m, i)
+	return abs(r.x*c.x)+abs(r.y*c.y)+abs(r.z*c.z)+abs(r.w*c.w)
+}
+
+const _ROUNDING: f32 = 0.000001
+
+// The place in the world that a pixel shows. `unsure` counts how much the products of the matrix cancel each other.
+fn unproject(back: mat4, uv: vec2, depth: f32, zero_to_one: bool) -> WorldPoint {
+	let clip = _clip(uv, depth, zero_to_one)
+	let q = back*clip
+	if !(q.w>0.000001)||!finite4(q) { return _no_point() }
+	let at = vec3(q.x/q.w, q.y/q.w, q.z/q.w)
+	if !finite3(at) { return _no_point() }
+	let last = _sum(back, clip, 3)
+	let left = q.w-_ROUNDING*last
+	if !(left>0.000001) { return WorldPoint { at, unsure: -1.0, good: true } }
+	let most = max(max(_sum(back, clip, 0), _sum(back, clip, 1)), _sum(back, clip, 2))
+	let unsure: f32 = 2.0*_ROUNDING*(most+_largest(at)*last)/left
+	return WorldPoint { at, unsure: finite(unsure)&&unsure>=0.0 ? unsure : -1.0, good: true }
+}
+
+// Good only if it is also known how unsure it is.
+fn unproject_surely(back: mat4, uv: vec2, depth: f32, zero_to_one: bool) -> WorldPoint {
+	let p = unproject(back, uv, depth, zero_to_one)
+	return p.good&&p.unsure>=0.0 ? p : _no_point()
+}
+
+value struct PointBefore {
+	uv: vec2 // the middle of the pixel
+	depth: f32 // that the point had
+	x, y: int
+	good: bool
+}
+
+fn no_pixel() -> PointBefore = PointBefore { uv: vec2(0.0), depth: 1.0, x: 0, y: 0, good: false }
+
+fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// The pixel of the frame before that shows the point of a pixel now.
+fn candidate(back, mapped: mat4, uv: vec2, depth: f32, zero_to_one: bool, width, height: int) -> PointBefore {
+	if width<=0||height<=0||width>MOST_SIDE||height>MOST_SIDE||!_within(uv.x, 0.0, 1.0)||!_within(uv.y, 0.0, 1.0)||!(depth>=0.0&&depth<1.0)||
+		!unproject(back, uv, depth, zero_to_one).good { return no_pixel() }
+	let clip = _clip(uv, depth, zero_to_one)
+	let moved = motion(mapped, back)*clip
+	let p = vec4(clip.x+moved.x, clip.y+moved.y, clip.z+moved.z, 1.0+moved.w)
+	if !(p.w>0.00001)||!finite4(p) { return no_pixel() }
+	let texel = vec2(1.0/f32(width), 1.0/f32(height))
+	let then = vec2(p.x/p.w*0.5+0.5, p.y/p.w*0.5+0.5)
+	let z: f32 = clip.z+(moved.z-clip.z*moved.w)/p.w
+	let d: f32 = zero_to_one ? z : z*0.5+0.5
+	if !(d>=0.0&&d<1.0&&then.x>texel.x*0.5&&then.y>texel.y*0.5&&then.x<1.0-texel.x*0.5&&then.y<1.0-texel.y*0.5) { return no_pixel() }
+	let x = floor((then.x/texel.x-0.5)+0.5)
+	let y = floor((then.y/texel.y-0.5)+0.5)
+	if !(x>=0.0&&x<f32(width)&&y>=0.0&&y<f32(height)) { return no_pixel() }
+	return PointBefore { uv: vec2((x+0.5)*texel.x, (y+0.5)*texel.y), depth: d, x: int(x), y: int(y), good: true }
+}
+
+const _ONE_BITS = 1065353216
+
+fn _bits(d: f32) -> int = int(encoding.f32_bits(f64(d+0.0))) // -0 as 0
+
+fn _number(bits: int) -> f32 = f32(encoding.f32_from_bits(u64(bits)))
+
+// The depths 2 steps of an f32 before and after this one. y is not below 1 if there is none.
+fn around(d: f32) -> vec2 {
+	if !(d>=0.0&&d<1.0) { return vec2(0.0, 1.0) }
+	let bits = _bits(d)
+	return vec2(_number(max(bits-2, 0)), _number(min(bits+2, _ONE_BITS)))
+}
+
+// Whether two pixels of two frames show the same point, `near` metres apart at most, whatever the depth and the matrices were rounded to.
+fn same_point(back_now, back_then: mat4, uv, uv_then: vec2, depth, depth_then: f32, zero_to_one: bool, near: f32) -> bool {
+	if !(near>0.0&&finite(near)) { return false }
+	let a = around(depth)
+	let b = around(depth_then)
+	if !(a.y<1.0)||!(b.y<1.0) { return false }
+	let c = unproject_surely(back_now, uv, depth, zero_to_one)
+	let o = unproject_surely(back_then, uv_then, depth_then, zero_to_one)
+	let c0 = unproject_surely(back_now, uv, a.x, zero_to_one)
+	let c1 = unproject_surely(back_now, uv, a.y, zero_to_one)
+	let o0 = unproject_surely(back_then, uv_then, b.x, zero_to_one)
+	let o1 = unproject_surely(back_then, uv_then, b.y, zero_to_one)
+	if !c.good||!o.good||!c0.good||!c1.good||!o0.good||!o1.good { return false }
+	let depths: f32 = max(length(c0.at-c.at), length(c1.at-c.at))+max(length(o0.at-o.at), length(o1.at-o.at))
+	let rounding: f32 = max(_largest(c.at), _largest(o.at))*_ROUNDING+2.0*(c.unsure+o.unsure)+max(c0.unsure, c1.unsure)+max(o0.unsure, o1.unsure)
+	return length(c.at-o.at)+depths+rounding<=near
+}
+
+// ---- the table
+
+fn same_key(a, b: ReliefReceiver) -> bool {
+	return a.entity==b.entity&&a.space==b.space&&a.node==b.node&&a.mesh==b.mesh&&a.primitive==b.primitive&&a.key_first==b.key_first&&
+		a.key_count==b.key_count&&a.brief==b.brief&&a.cluster==b.cluster
+}
+
+fn _good_receiver(r: ReliefReceiver) -> bool {
+	if r.owner==0||r.entity==0||r.space==0||r.key_count==0||r.mode>4||r.brief&&r.remembers||r.cluster!=r.paired { return false }
+	if r.cluster&&(r.graph==0||r.brief||r.remembers||!r.graph_only||!r.patch_named) { return false }
+	if r.graph_only&&(r.remembers||r.mode!=3) { return false }
+	return !(r.graph!=0&&(!r.graph_only||r.brief||!proven(r)))&&rigid(r.world)
+}
+
+// The receivers from..to are complete and no two of them are the same. `small`: their owners are numbers up to 32.
+fn good_table(all: [ReliefReceiver], from, to: int, small: bool) -> bool {
+	if to<=from||to-from>MOST_RECEIVERS { return false }
+	for i in from..to {
+		let r = all[i]
+		if !_good_receiver(r)||small&&r.owner>u32(MOST_RECEIVERS) { return false }
+		for k in from..i { if r.owner==all[k].owner||same_key(r, all[k]) { return false } }
+	}
+	return true
+}
+
+// Whether all reliefs of a frame were drawn with one projection, size and jitter, and there is one.
+fn one_jitter(all: [ReliefReceiver], projection: mat4, width, height: int, jitter: vec2) -> bool {
+	if !good_jitter(jitter, width, height) { return false }
+	var found = false
+	for r in all {
+		if r.graph==0 { continue }
+		if !r.graph_only||!proven(r)||r.width!=width||r.height!=height||!same_matrix(r.projection, projection)||!on_grid(r, true, jitter) { return false }
+		found = true
+	}
+	return found
+}
+
+// What a view allows.
+value struct HistoryView {
+	projection: mat4 // of now
+	before: mat4
+	jitter, jitter_before: vec2
+	width, height: int
+	graphs: bool // reliefs may use the history
+	points: bool // also by looking for their points
+	jittered: bool
+}
+
+value struct RowsMade {
+	all, graphs, points: int
+}
+
+fn _drawn_here(r: ReliefReceiver, v: HistoryView) -> bool {
+	return r.owner<=u32(MOST_RECEIVERS)&&proven(r)&&r.width==v.width&&r.height==v.height&&same_matrix(r.projection, v.projection)&&on_grid(r, v.jittered, v.jitter)
+}
+
+fn _was_there(old, r: ReliefReceiver, v: HistoryView) -> bool {
+	return old.graph_only&&old.owner<=u32(MOST_RECEIVERS)&&same_key(old, r)&&old.revision==r.revision&&old.mode==r.mode&&
+		same_matrix(old.projection, v.before)&&on_grid(old, v.jittered, v.jitter_before)
+}
+
+fn _put_matrix(out: [f32], at: int, m: mat4) {
+	for i in 0..4 {
+		out[at+4*i] = m[i].x
+		out[at+4*i+1] = m[i].y
+		out[at+4*i+2] = m[i].z
+		out[at+4*i+3] = m[i].w
+	}
+}
+
+// Which receiver of the frame before is this one, -1 if none. For surfaces that are not drawn by rays.
+fn before_of(r: ReliefReceiver, all: [ReliefReceiver], from: int) -> int {
+	if !r.remembers||r.brief||r.graph_only { return -1 }
+	for i in from..len(all) {
+		let s = all[i]
+		if s.remembers&&!s.brief&&!s.graph_only&&same_key(s, r)&&s.revision==r.revision&&s.mode==r.mode { return i }
+	}
+	return -1
+}
+
+// Rows of 20 numbers for the shader: owner now (2 parts of 16 bits), owner before, and the matrix to the frame before. A relief has the
+// negative owner before: with its shift in pixels, or with -near at the fourth place, the motion on the screen, and the matrix back in a row
+// of its own. `all` holds the receivers of now up to `split` and then those of the frame before; `out` has 32 rows of zeros.
+fn rows(all: [ReliefReceiver], split: int, v: HistoryView, out: [f32]) -> RowsMade {
+	var n = RowsMade { all: 0, graphs: 0, points: 0 }
+	if !good_table(all, 0, split, false)||!good_table(all, split, len(all), false) { return n }
+	for i in 0..split {
+		let r = all[i]
+		let at = n.all*ROW
+		if r.graph_only {
+			if !v.graphs||!_drawn_here(r, v) { continue }
+			for k in split..len(all) {
+				let old = all[k]
+				if !_was_there(old, r, v) { continue }
+				let s = shift(old, r, old.world, r.world)
+				if !s.good { continue }
+				out[at] = f32(r.owner)
+				out[at+2] = -f32(old.owner)
+				out[at+4] = s.pixels.x
+				out[at+5] = s.pixels.y
+				out[at+7] = 1.0
+				n.all += 1
+				n.graphs += 1
+				break
+			}
+			continue
+		}
+		let k = before_of(r, all, split)
+		if k<0 { continue }
+		let m = carried(v.before, all[k].world, r.world)
+		if !m.good { continue }
+		out[at] = f32(int(r.owner&65535))
+		out[at+1] = f32(int(r.owner>>16))
+		out[at+2] = f32(int(all[k].owner&65535))
+		out[at+3] = f32(int(all[k].owner>>16))
+		_put_matrix(out, at+4, m.m)
+		n.all += 1
+	}
+	if !v.graphs||!v.points { return n }
+	var used = n.all
+	for i in 0..split {
+		if used+1>=MOST_RECEIVERS { break }
+		let r = all[i]
+		if !r.graph_only||!_drawn_here(r, v) { continue }
+		var known = false
+		for k in 0..used { if out[k*ROW]==f32(r.owner)&&out[k*ROW+1]==0.0 { known = true } }
+		if known { continue }
+		for k in split..len(all) {
+			let old = all[k]
+			if !_was_there(old, r, v) { continue }
+			let p = point_map(old, r, old.world, r.world)
+			if !p.good { continue }
+			let at = used*ROW
+			out[at] = f32(r.owner)
+			out[at+2] = -f32(old.owner)
+			out[at+3] = -p.reach
+			_put_matrix(out, at+4, p.motion)
+			_put_matrix(out, at+ROW+4, p.back)
+			used += 2
+			n.all += 1
+			n.graphs += 1
+			n.points += 1
+			break
+		}
+	}
+	return n
+}
+
+// ---- pixels of the picture of receivers
+
+// Two depths that differ by rounding only, by 2 steps of an f32 at most.
+fn same_depth(a, b: f32) -> bool {
+	if !_within(a, 0.0, 1.0)||!_within(b, 0.0, 1.0)||(a==1.0)!=(b==1.0) { return false }
+	return abs(_bits(a)-_bits(b))<=2
+}
+
+fn _whole(x, most: f32) -> bool = x>=0.0&&x<=most&&floor(x)==x
+
+// The owner that a pixel names, 0 if its depth is not the one of the picture.
+fn owner_at(pixel: vec4, depth: f32) -> u32 {
+	if !same_depth(pixel.x, depth)||depth==1.0||!_whole(pixel.y, 65535.0)||!_whole(pixel.z, 65535.0) { return 0 }
+	return u32(int(pixel.y))|(u32(int(pixel.z))<<16)
+}
+
+fn fits_route(r: ReliefReceiver, route: f32) -> bool {
+	if route==3.0||route==4.0 { return r.graph_only&&proven(r)&&r.jittered==(route==4.0) }
+	return route==(r.mode>=2 ? 2.0 : 1.0)
+}
+
+// Depth, owner and route as whole numbers that a picture of half floats keeps: the bits of the depth in parts of 11, 11 and 10. All 0 if
+// that is not possible.
+fn pack(raw: vec4) -> vec4 {
+	if !(raw.x>=0.0&&raw.x<1.0&&raw.y>=1.0&&_whole(raw.y, 32.0)&&raw.z==0.0&&(raw.w==1.0||raw.w==2.0||raw.w==3.0||raw.w==4.0)) { return vec4(0.0) }
+	let bits = _bits(raw.x)
+	let tag: f32 = raw.w==4.0 ? 192.0+raw.y : raw.w==3.0 ? 128.0+raw.y : raw.y*2.0+raw.w-1.0
+	return vec4(f32(bits&2047), f32((bits>>11)&2047), f32(bits>>22), tag)
+}
+
+// w is 0 if the pixel holds nothing.
+fn unpack(p: vec4) -> vec4 {
+	let none = vec4(1.0, 0.0, 0.0, 0.0)
+	if !_whole(p.x, 2047.0)||!_whole(p.y, 2047.0)||!_whole(p.z, 1023.0)||!_whole(p.w, 224.0)||p.w<2.0||p.w>65.0&&p.w<129.0||p.w>160.0&&p.w<193.0 { return none }
+	if p.z>=512.0 { return none }
+	let d = _number(int(p.x)|(int(p.y)<<11)|(int(p.z)<<22))
+	if !(d>=0.0&&d<1.0) { return none }
+	let tag = int(p.w)
+	return tag>=193 ? vec4(d, f32(tag-192), 0.0, 4.0) : tag>=129 ? vec4(d, f32(tag-128), 0.0, 3.0) : vec4(d, f32(tag>>1), 0.0, f32(1+tag%2))
+}
+
+// Drawing receivers again stops while the measured frames of a view take too long.
+value struct ReceiverLoad {
+	seen: u64
+	high, low: u8
+	stopped: bool
+}
+
+fn load(before: ReceiverLoad, number: u64, ms, wish: f64, fresh: bool) -> ReceiverLoad {
+	if !fresh||number==0||number<=before.seen||!(ms-ms==0.0)||ms<=0.0||!(wish-wish==0.0)||wish<=0.0 { return before }
+	var s = before
+	s.seen = number
+	if !s.stopped {
+		s.low = 0
+		s.high = ms>=wish*1.25 ? s.high+1 : 0
+		if s.high>=2 {
+			s.stopped = true
+			s.high = 0
+		}
+	} else {
+		s.high = 0
+		s.low = ms<=wish*0.8 ? s.low+1 : 0
+		if s.low>=4 {
+			s.stopped = false
+			s.low = 0
+		}
+	}
+	return s
+}
+
+test "half floats keep a receiver" {
+	for route in 1..5 { for owner in 1..33 {
+		let raw = vec4(0.7312345, f32(owner), 0.0, f32(route))
+		let p = pack(raw)
+		assert p.w!=0.0&&_same4(unpack(p), raw)
+		} }
+	assert unpack(vec4(0.0, 0.0, 0.0, 100.0)).w==0.0&&pack(vec4(1.0, 1.0, 0.0, 1.0)).w==0.0
+	assert same_depth(0.5, 0.50000006)&&!same_depth(0.5, 0.5001)&&owner_at(vec4(0.5, 3.0, 1.0, 1.0), 0.5)==65539
+}
+
+test "a point is found again where it was" {
+	let b = back(mat4(1.0))
+	assert b.good
+	let c = candidate(b.m, mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.02, 0.0, 0.0, 1.0)), vec2(0.505, 0.505), 0.5, true, 100, 100)
+	assert c.good&&c.x==51&&c.y==50
+	assert same_point(b.m, b.m, vec2(0.5, 0.5), vec2(0.5, 0.5), 0.5, 0.5, true, 0.00005)&&!same_point(b.m, b.m, vec2(0.5, 0.5), vec2(0.5, 0.6), 0.5, 0.5, true, 0.00005)
+}

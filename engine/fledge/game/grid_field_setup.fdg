@@ -1,0 +1,113 @@
+// Rules "gridFields" at the start of a match: fire, water, gas on the cells of the map.
+use field_start
+use game/grid_field_data as kinds
+use game/grid_fields as fields
+use game/map_grid
+use game/match_start as start
+use game/num
+use game/outside
+use game/pairs
+use game/rule_book as book
+use game/rules_match
+use game/sides
+use game_rows as doc
+use rules_data
+use rules_fields
+
+const _PARTS = 65536
+
+fn _defs(s: start.Start) -> [rules_data.GridFieldDef[num.Num]]! {
+	// The views in s.read refer to the resolved rules book. Only map
+	// overrides may supply a row in s.r.b, the combined match document.
+	let out = map(s.read.grid_fields, d => rules_data.copy_grid_field_def(d))
+	for d in out { d.view = doc.At {row:-1} }
+	rules_fields.apply_map_grid_fields(s.r.b, out, s.map_, s.read)?
+	return out
+}
+
+// What a field holds when the match starts.
+fn initial(s: start.Start, d: kinds.GridFieldDef, own: doc.At, wide, high, layers: int) -> [int]! {
+	let of = field_start.Start { id: d.id, fixed: d.fixed, resolution: d.resolution, usual: d.def, least: d.min_, most: d.max_, layers }
+	return field_start.values(s.r.b, of, own, wide, high)
+}
+
+fn _burns(fuel: kinds.FieldFuelDef, terrain, painted: [str], x, y: int) -> bool {
+	let own = start.letter(terrain, x, y, int('.'))
+	if any(range(0, len(fuel.terrain)), k => int(fuel.terrain[k])==own) { return true }
+	let paint = start.letter(painted, x, y, int(' '))-int('0')
+	return paint>=0&&paint<=9&&any(fuel.materials, m => int(m)==paint)
+}
+
+// Cells whose ground feeds a field: by the letter of the terrain, or by the material painted on it.
+fn _fuel(d: fields.GridFieldsData, f: kinds.GridFieldDef, fuel: kinds.FieldFuelDef, terrain, painted: [str]) -> [u8] {
+	if len(fuel.materials)==0&&fuel.terrain=="" { return [] }
+	let res = f.resolution
+	let w = (d.map_w+res-1)/res
+	let h = (d.map_h+res-1)/res
+	return map(range(0, w*h), i => _burns(fuel, terrain, painted, min(d.map_w-1, i%w*res+res/2), min(d.map_h-1, i/w*res+res/2)) ? 1 : 0)
+}
+
+fn _ground(g: map_grid.MapGrid, d: fields.GridFieldsData, res: int, per_height: num.Num, units: long) -> [long] {
+	let w = (d.map_w+res-1)/res
+	let h = (d.map_h+res-1)/res
+	let half = num.ratio(res, 2)
+	let out: [long] = []
+	for y in range(0, h) {
+		for x in range(0, w) {
+			let high = g.hf ? map_grid.surface_height(g, num.of(x*res)+half, num.of(y*res)+half) : num.times(per_height, map_grid.level_at(g, min(d.map_w-1, x*res), min(d.map_h-1, y*res)))
+			push(out, num.steps(high)*units>>16)
+		}
+	}
+	return out
+}
+
+// The first one that is so, or -1.
+fn _place(all: [bool]) -> int {
+	for i in 0..len(all) { if all[i] { return i } }
+	return -1
+}
+
+fn _rows(s: start.Start, j: doc.At) -> [str] = start.rows_of(s, book.is_object(s.r, j) ? book.at(s.r, j, "rows") : j)
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	g.grid_fields_config = none
+	let read = _defs(s)?
+	if len(read)==0 { return }
+	let d = fields.new_grid_fields_data()
+	d.defs = map(read, x => rules_match.grid_field_def(s.r.b, x))
+	let original = start.rules_of(s).grid_fields
+	for i in 0..len(original) {
+		if read[i].view.row<0 { d.defs[i].view = original[i].view }
+	}
+	g.grid_fields_config = fields.GridFieldsConfig { data: d, scratch: fields.new_grid_fields_scratch() }
+	let grid = pairs.the(g.state).grid
+	d.map_w = grid.w
+	d.map_h = grid.h
+	d.layer_count = map(d.defs, f => f.per_player ? sides.slots(g) : 1)
+	d.block_effect = map(d.defs, f => _place(map(f.effects, e => e.kind==kinds.FieldEffectKind.BlockMove)))
+	d.hooks_of = map(d.defs, _ => [])
+	d.blocks_vision = any(d.defs, f => any(f.effects, e => e.kind==kinds.FieldEffectKind.BlockVision))
+	d.has_speed = any(d.defs, f => any(f.effects, e => e.kind==kinds.FieldEffectKind.Speed))
+	// By type of unit, with fields of the rules only: their numbers stay when a map adds more.
+	let rules_ = start.rules_of(s)
+	d.emitters = map(rules_.types, t => map(t.field_emit, e => fields.GridFieldEmitter { def: e }))
+	for t in rules_.types { for e in t.field_emit { if !contains(d.emit_periods, e.period) { push(d.emit_periods, e.period) } } }
+	sort(d.emit_periods)
+	let terrain = start.rows_of(s, book.at(s.r, start.part(s, "terrain"), "rows"))
+	let painted = _rows(s, start.part(s, "terrainMaterial"))
+	d.fuel_mask = map(d.defs, f => map(f.kernels, k => _fuel(d, f, k.fuel, terrain, painted)))
+	for f in d.defs {
+		let k = _place(map(f.kernels, k => k.kind==kinds.FieldKernelKind.Flow))
+		push(d.ground, k<0 ? [] : _ground(grid, d, f.resolution, rules_.level_height, f.kernels[k].units_per_height))
+	}
+	fields.field_init_store(g)
+	let store = pairs.the(g.grid_field_store)
+	for i in 0..len(read) {
+		if !book.is_object(s.r, read[i].initial) { continue }
+		let values = initial(s, d.defs[i], read[i].initial, d.map_w, d.map_h, store.fields[i].layers)?
+		fields.field_change(g, i, b => outside.map_fields_field_take(b, values))
+	}
+	store.crossings = []
+	return
+}

@@ -4,7 +4,7 @@
   "owner": "build",
   "changed_paths": [
     "CMakeLists.txt",
-    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/fledge/package_ops.fdg",
     "apps/editor/core/StudioPlugin.cpp",
     "apps/editor/core/StudioPlugin.h",
     "apps/studio-native/CMakeLists.txt",
@@ -199,7 +199,7 @@
       "status": "pass",
       "note": "Read-only plugin status. No project-provided URLs or installation commands.",
       "evidence": [
-        "apps/editor/core/PackageOps.cpp",
+        "apps/editor/fledge/package_ops.fdg",
         "docs/evidence/studio-plugin-manager-mac.log.txt"
       ]
     },

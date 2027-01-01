@@ -8,58 +8,43 @@
 //
 // GPU-TWIN: exempt — control code (one clock per playing video), no bulk computation.
 #pragma once
-#include <algorithm>
 #include <cstdint>
 #include <span>
 
 namespace nemi::video {
 
+// The rules are Fledge: engine/fledge/video_play.fdg.
 class MediaClock {
-    int64_t duration_ = 0, position_ = 0;
-    int32_t rate_ = 1000;
-    uint32_t loops_ = 0;
-    bool playing_ = false, loop_ = false, ended_ = false;
-
-    void wrap() {
-        if (duration_ <= 0) { position_ = std::max<int64_t>(0, position_); return; }
-        if (position_ >= duration_) {
-            if (loop_) { loops_ += uint32_t(position_ / duration_); position_ %= duration_; }
-            else { position_ = duration_; ended_ = true; playing_ = false; }
-        }
-        if (position_ < 0) position_ = 0;
-    }
+    struct Time {   // MediaTime of the rules
+        int64_t duration = 0, position = 0;
+        int32_t rate = 1000;
+        uint32_t loops = 0;
+        bool playing = false, loop = false, ended = false;
+    } t_;
+    friend struct MediaClockRows;
+    friend class VideoPlayer;
 
 public:
-    void setDuration(int64_t us) { duration_ = std::max<int64_t>(0, us); wrap(); }
-    void setLoop(bool on) { loop_ = on; }
-    void setRate(int32_t permille) { rate_ = std::clamp<int32_t>(permille, 0, 16000); }
-    void play() { if (ended_) { position_ = 0; ended_ = false; } playing_ = true; }
-    void pause() { playing_ = false; }
-    void seek(int64_t us) { position_ = std::clamp<int64_t>(us, 0, duration_ > 0 ? duration_ : us); ended_ = false; wrap(); }
+    void setDuration(int64_t us);
+    void setLoop(bool on) { t_.loop = on; }
+    void setRate(int32_t permille);
+    void play();
+    void pause() { t_.playing = false; }
+    void seek(int64_t us);
 
     // Game-time master.
-    void advance(int64_t dtUs) {
-        if (!playing_ || dtUs <= 0) return;
-        position_ += dtUs * rate_ / 1000;
-        wrap();
-    }
+    void advance(int64_t dtUs);
     // Audio master: the clip time of the sound the device has played, counted across loops (monotonic while
     // playing: loop n of a clip of length D covers [n*D, (n+1)*D)).
-    void syncToAudio(int64_t heardUs) {
-        if (!playing_) return;
-        heardUs = std::max<int64_t>(0, heardUs);
-        if (loop_ && duration_ > 0) { loops_ = uint32_t(heardUs / duration_); position_ = heardUs % duration_; return; }
-        position_ = heardUs;
-        wrap();
-    }
+    void syncToAudio(int64_t heardUs);
 
-    int64_t position() const { return position_; }
-    int64_t duration() const { return duration_; }
-    int32_t rate() const { return rate_; }
-    uint32_t loops() const { return loops_; }
-    bool playing() const { return playing_; }
-    bool ended() const { return ended_; }
-    bool looping() const { return loop_; }
+    int64_t position() const { return t_.position; }
+    int64_t duration() const { return t_.duration; }
+    int32_t rate() const { return t_.rate; }
+    uint32_t loops() const { return t_.loops; }
+    bool playing() const { return t_.playing; }
+    bool ended() const { return t_.ended; }
+    bool looping() const { return t_.loop; }
 };
 
 // Choice of the frame to show from a decode-ahead queue whose presentation times are ascending.
@@ -69,15 +54,17 @@ struct FramePick {
     bool starving = false;   // the chosen frame is the last queued one: decode more
 };
 
-inline FramePick pickFrame(std::span<const int64_t> queuedPtsUs, int64_t mediaUs) {
-    FramePick p;
-    for (size_t i = 0; i < queuedPtsUs.size(); ++i) {
-        if (queuedPtsUs[i] > mediaUs) break;
-        p.index = int(i);
-    }
-    if (p.index >= 0) { p.dropped = p.index; p.starving = size_t(p.index) + 1 == queuedPtsUs.size(); }
-    else p.starving = queuedPtsUs.empty();
-    return p;
-}
+FramePick pickFrame(std::span<const int64_t> queuedPtsUs, int64_t mediaUs);
+
+// What the clock hears of the mixer's voice that plays the sound of a video.
+struct VoiceClock {
+    int64_t stallUs = 0;       // game time the voice's time has stood still
+    int64_t heardUs = -1;      // for VideoPlayer::update; -1 = game time drives
+    float time = 0;
+    uint32_t loops = 0;
+    bool seekPending = false;  // the mixer reports the old voice time until it applies a seek
+    // voiceSeconds: the time of a voice that plays. leads = false: game time drives in any case.
+    void hear(float voiceSeconds, int64_t dtUs, int64_t durationUs, bool leads);
+};
 
 } // namespace nemi::video

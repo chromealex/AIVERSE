@@ -1,63 +1,33 @@
-// Linux: speech-dispatcher through its `spd-say` client when installed (the voice Orca uses). No shell: the text is
-// one argv entry. The Orca state is not queried (systemScreenReaderActive() == false).
+// Linux: speech-dispatcher through its program `spd-say` when it is installed (the voice Orca uses), in Fledge
+// (engine/system/fledge/speech_linux.fdg). The Orca state is not queried (systemScreenReaderActive() == false).
 #include "engine/platform/SystemSpeech.h"
-
-#include <spawn.h>
-#include <sys/wait.h>
-#include <unistd.h>
+#include "engine/system/fledge/Glue.h"
 
 #include <cstdlib>
-#include <string>
-#include <vector>
-
-extern char** environ;
 
 namespace nemi::platform {
-namespace {
-bool findSpdSay() {
-    static const bool found = [] {
-        const char* path = std::getenv("PATH");
-        std::string p = path ? path : "/usr/bin:/bin";
-        size_t a = 0;
-        while (a <= p.size()) {
-            const size_t b = p.find(':', a);
-            const std::string dir = p.substr(a, b == std::string::npos ? std::string::npos : b - a);
-            if (!dir.empty() && access((dir + "/spd-say").c_str(), X_OK) == 0) return true;
-            if (b == std::string::npos) break;
-            a = b + 1;
-        }
-        return false;
-    }();
-    return found;
-}
-bool run(std::vector<std::string> args, bool wait = false) {
-    std::vector<char*> argv;
-    for (auto& s : args) argv.push_back(s.data());
-    argv.push_back(nullptr);
-    // spd-say hands the text to the daemon and exits at once; only our own children are reaped (never waitpid(-1)).
-    static std::vector<pid_t> running;
-    for (auto it = running.begin(); it != running.end();) {
-        int status = 0;
-        if (waitpid(*it, &status, WNOHANG) != 0) it = running.erase(it); else ++it;
-    }
-    pid_t pid = 0;
-    if (posix_spawnp(&pid, "spd-say", nullptr, nullptr, argv.data(), environ) != 0) return false;
-    if (wait) { int status = 0; waitpid(pid, &status, 0); return true; }   // a cancel must land before the next line
-    running.push_back(pid);
-    return true;
-}
-} // namespace
+using namespace native;
 
-bool systemSpeechAvailable() { return findSpdSay(); }
-bool systemSpeak(const std::string& text, const std::string& lang, bool interrupt) {
-    if (!findSpdSay() || text.empty()) return false;
-    if (interrupt) run({"spd-say", "-C"}, true);
-    std::vector<std::string> args{"spd-say"};
-    if (!lang.empty()) { args.push_back("-l"); args.push_back(lang.substr(0, 2)); }
-    args.push_back("--");
-    args.push_back(text);
-    return run(std::move(args));
+namespace {
+int64_t g_running[16];   // programs that were started and may not have ended
 }
-void systemSpeechStop() { if (findSpdSay()) run({"spd-say", "-C"}); }
+
+bool systemSpeechAvailable() {
+    static const bool there = [] {
+        const Memory memory;
+        const char* path = std::getenv("PATH");
+        return nemi_system_fdg_speech_there(given(std::string(path ? path : "/usr/bin:/bin")));
+    }();
+    return there;
+}
+bool systemSpeak(const std::string& text, const std::string& lang, bool interrupt) {
+    if (!systemSpeechAvailable() || text.empty()) return false;
+    const Memory memory;
+    return nemi_system_fdg_speech_say({g_running, 16}, given(text), given(lang.substr(0, 2)), interrupt);
+}
+void systemSpeechStop() {
+    const Memory memory;
+    if (systemSpeechAvailable()) nemi_system_fdg_speech_stop({g_running, 16});
+}
 bool systemScreenReaderActive() { return false; }
 } // namespace nemi::platform

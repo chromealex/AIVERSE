@@ -1,0 +1,440 @@
+// The parts of a game that a save keeps by their names (persistent_ecs.fdg): each function writes a component or reads into it and gives it back.
+use game/archive
+use game/campaign_fight
+use game/components
+use game/deformation_motion
+use game/driving
+use game/encounter_pacing
+use game/game
+use game/host_systems
+use game/num
+use game/object_deformation
+use game/pairs
+use game/persistent_ecs
+use game/planet_sea_volume
+use game/pools
+use game/senses
+use game/service_state
+use game/wounds_disease
+
+// Services of the traffic.
+fn traffic(r: persistent_ecs.Registry, g: game.Game) {
+	let l = g.living
+	persistent_ecs.component(r, l, g.custody_car, "traffic.custody_car", 1, (a, x) => _custody_car(a, x))
+	persistent_ecs.component(r, l, g.in_custody, "traffic.in_custody", 1, (a, x) => _in_custody(a, x))
+	persistent_ecs.component(r, l, g.stand_in, "traffic.stand_in", 1, (a, x) => _stand_in(a, x))
+	persistent_ecs.component(r, l, g.service_passenger, "traffic.passenger", 1, (a, x) => _passenger(a, x))
+	persistent_ecs.component(r, l, g.carry_car, "traffic.carry_car", 1, (a, x) => _carry_car(a, x))
+	persistent_ecs.component(r, l, g.vehicle_signals, "traffic.vehicle_signals", 1, (a, x) => _signals(a, x))
+	persistent_ecs.component(r, l, g.vehicle_door, "traffic.vehicle_door", 1, (a, x) => _door(a, x))
+	persistent_ecs.component(r, l, g.service_hold, "traffic.service_hold", 1, (a, x) => _hold(a, x))
+	persistent_ecs.component(r, l, g.service_crew, "traffic.service_crew", 1, (a, x) => _crew(a, x))
+	persistent_ecs.component(r, l, g.crossing_wait, "traffic.crossing_wait", 1, (a, x) => _crossing_wait(a, x))
+	persistent_ecs.component(r, l, g.custody_player, "traffic.custody_player", 1, (a, x) => _custody_player(a, x))
+	persistent_ecs.resource(r, "traffic.service_ledger", 2, () => g.service_ledger, x => _set_ledger(g, x), () => service_state.new_service_ledger(), (a, x) => _ledger(a, x))
+}
+
+fn dents(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.object_deformation, "game.deformation", 1, (a, x) => _deformation(a, x)) }
+
+// Of bodies that physics carries: for a host with physics, if a type of the rules has such a recipe (deformation_motion.carried).
+fn carried_dents(r: persistent_ecs.Registry, g: game.Game) {
+	let id = "game.deformation.motion"
+	// Host motion has no crossing pool. Preserve its schema in rollback moments.
+	r.world_parts[id] = true
+	persistent_ecs.component(r, g.living, g.deformation_motion, id, 3, (a, x) => deformation_motion.save(a, x))
+	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 2, (a, x) => deformation_motion.save_2(a, x))
+	persistent_ecs.older_component(r, g.living, g.deformation_motion, id, 1, (a, x) => deformation_motion.save_1(a, x))
+}
+
+fn poses(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.authored_pose, "game.authored_pose", 1, (a, x) => _pose(a, x)) }
+fn campaign_fights(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.campaign_fight, "game.campaign_fight", 1, (a, x) => _fight(a, x)) }
+fn wave_pacing(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.resource(r, "game.encounter.wave-pacing", 1, () => g.wave_pacing_state, x => _set_pacing(g, x), () => _no_rests(), (a, x) => _pacing(a, x)) }
+fn planet_seas(r: persistent_ecs.Registry, g: game.Game) { persistent_ecs.component(r, g.living, g.planet_sea_volume_component, "nereid.planet_sea_volume", 1, (a, x) => _sea(a, x)) }
+
+// Who stands for a character on the grid, and the grid as the characters meet it.
+fn characters(r: persistent_ecs.Registry, g: game.Game) {
+	persistent_ecs.component(r, g.living, g.character_unit, "game.characterUnit", 1, (a, x) => components.CharacterUnit { slot: archive.small(a, x.slot, 1) })
+	persistent_ecs.component(r, g.living, g.grid_body, "game.gridBody", 1, (a, x) => _grid_body(a, x))
+}
+
+fn _grid_body(a: archive.Archive, x: host_systems.GridBody) -> host_systems.GridBody {
+	let team = archive.small(a, x.team, 1)
+	let structure = archive.flag(a, x.structure)
+	let radius = archive.number(a, x.radius)
+	let min_ = archive.point(a, x.min_)
+	return host_systems.GridBody { team, structure, radius, min_, max_: archive.point(a, x.max_) }
+}
+
+fn _set_ledger(g: game.Game, x: service_state.ServiceLedger?) { g.service_ledger = x }
+fn _set_pacing(g: game.Game, x: encounter_pacing.WavePacingState?) { g.wave_pacing_state = x }
+
+fn _custody_car(a: archive.Archive, c: service_state.CustodyCar) -> service_state.CustodyCar {
+	c.prisoner = archive.entity(a, c.prisoner)
+	c.owned = archive.flag(a, c.owned)
+	c.phase = archive.small(a, c.phase, 1)
+	c.since = archive.half(a, c.since)
+	c.was_disabled = archive.flag(a, c.was_disabled)
+	c.was_possessed = archive.flag(a, c.was_possessed)
+	c.door_open = archive.flag(a, c.door_open)
+	c.door_x = archive.number(a, c.door_x)
+	c.door_z = archive.number(a, c.door_z)
+	c.entry_x = archive.number(a, c.entry_x)
+	c.entry_z = archive.number(a, c.entry_z)
+	let n = archive.count(a, len(c.crew_held), 1)
+	if !a.writing { c.crew_held = [] }
+	for i in 0..n {
+		if !a.ok { break }
+		if a.writing {
+			archive.entity(a, c.crew_held[i].a)
+			archive.small(a, c.crew_held[i].b, 1)
+		} else {
+			let e = archive.entity(a, pools.nobody())
+			push(c.crew_held, pairs.Pair { a: e, b: archive.small(a, 0, 1) })
+		}
+	}
+	return c
+}
+
+fn _in_custody(a: archive.Archive, x: service_state.InCustody) -> service_state.InCustody = service_state.InCustody { car: archive.entity(a, x.car) }
+
+fn _stand_in(a: archive.Archive, x: service_state.StandIn) -> service_state.StandIn {
+	let victim = archive.entity(a, x.victim)
+	return service_state.StandIn { victim: victim, original: archive.small(a, x.original, 2) }
+}
+
+fn _passenger(a: archive.Archive, x: service_state.ServicePassenger) -> service_state.ServicePassenger {
+	var p = x
+	p.claim = archive.small(a, x.claim, 1)
+	p.aboard = archive.flag(a, x.aboard)
+	p.seen = archive.flag(a, x.seen)
+	p.walk_request = archive.signed(a, x.walk_request, 4)
+	p.walk_result = archive.signed(a, x.walk_result, 4)
+	p.walk_done = archive.signed(a, x.walk_done, 4)
+	p.walk_x = archive.number(a, x.walk_x)
+	p.walk_z = archive.number(a, x.walk_z)
+	return p
+}
+
+fn _carry_car(a: archive.Archive, x: service_state.CarryCar) -> service_state.CarryCar {
+	var c = x
+	c.patient = archive.entity(a, x.patient)
+	c.owned = archive.flag(a, x.owned)
+	c.phase = archive.small(a, x.phase, 1)
+	c.since = u32(archive.half(a, x.since))
+	c.carried_x = archive.number(a, x.carried_x)
+	c.carried_z = archive.number(a, x.carried_z)
+	c.facing_x = archive.number(a, x.facing_x)
+	c.facing_z = archive.number(a, x.facing_z)
+	c.entrance_x = archive.number(a, x.entrance_x)
+	c.entrance_z = archive.number(a, x.entrance_z)
+	c.destination_x = archive.number(a, x.destination_x)
+	c.destination_z = archive.number(a, x.destination_z)
+	c.ward_found = archive.flag(a, x.ward_found)
+	return c
+}
+
+fn _signals(a: archive.Archive, x: service_state.VehicleSignals) -> service_state.VehicleSignals {
+	let beacon = archive.signed(a, x.beacon, 1)
+	return service_state.VehicleSignals { beacon: beacon, siren: archive.signed(a, x.siren, 1) }
+}
+
+fn _door(a: archive.Archive, x: service_state.VehicleDoor) -> service_state.VehicleDoor = service_state.VehicleDoor { open: archive.signed(a, x.open, 1) }
+fn _hold(a: archive.Archive, x: service_state.ServiceHold) -> service_state.ServiceHold = service_state.ServiceHold { by: archive.small(a, x.by, 1) }
+
+fn _crew(a: archive.Archive, x: service_state.ServiceCrew) -> service_state.ServiceCrew {
+	let car = archive.entity(a, x.car)
+	return service_state.ServiceCrew { car: car, since: u32(archive.half(a, x.since)) }
+}
+
+fn _crossing_wait(a: archive.Archive, x: driving.CrossingWait) -> driving.CrossingWait {
+	var c = x
+	c.reason = archive.small(a, x.reason, 1)
+	c.peeked = archive.flag(a, x.peeked)
+	c.clear_until = u32(archive.half(a, x.clear_until))
+	c.peek_until = u32(archive.half(a, x.peek_until))
+	return c
+}
+
+fn _custody_player(a: archive.Archive, x: service_state.CustodyPlayer) -> service_state.CustodyPlayer {
+	var p = x
+	p.phase = archive.small(a, x.phase, 1)
+	p.car = archive.entity(a, x.car)
+	p.deliveries = u32(archive.half(a, x.deliveries))
+	return p
+}
+
+fn _ledger(a: archive.Archive, l: service_state.ServiceLedger) -> service_state.ServiceLedger {
+	l.custody_delivered = archive.half(a, l.custody_delivered)
+	l.carry_delivered = archive.half(a, l.carry_delivered)
+	l.dispatch_reused = archive.half(a, l.dispatch_reused)
+	let n = archive.count(a, len(l.carried), 1)
+	if !a.writing { l.carried = [] }
+	for i in 0..n {
+		if !a.ok { break }
+		if !a.writing { push(l.carried, service_state.CarryResult { car: pools.nobody(), patient: pools.nobody(), delivered: false, exit_x: num.zero(), exit_z: num.zero(), tick: 0 }) }
+		let c = l.carried[i]
+		c.car = archive.entity(a, c.car)
+		c.patient = archive.entity(a, c.patient)
+		c.delivered = archive.flag(a, c.delivered)
+		c.exit_x = archive.number(a, c.exit_x)
+		c.exit_z = archive.number(a, c.exit_z)
+		c.tick = archive.half(a, c.tick)
+	}
+	return l
+}
+
+fn _pose(a: archive.Archive, x: components.AuthoredPose) -> components.AuthoredPose {
+	var p = x
+	p.has_y = archive.flag(a, x.has_y)
+	p.y = archive.number(a, x.y)
+	p.rot_x = archive.number(a, x.rot_x)
+	p.rot_z = archive.number(a, x.rot_z)
+	p.scale = archive.point(a, x.scale)
+	return p
+}
+
+// A dent that no surface could have is a broken save.
+fn is_sound(s: object_deformation.DeformationShape) -> bool = object_deformation.valid(s, false)
+
+fn _deformation(a: archive.Archive, x: object_deformation.ObjectDeformation) -> object_deformation.ObjectDeformation {
+	var s = object_deformation.DeformationShape { columns: 12, rows: 8, by_health: false, points: [] }
+	if a.writing { if let there = x.shape { s = there } }
+	s.columns = archive.signed(a, s.columns, 4)
+	s.rows = archive.signed(a, s.rows, 4)
+	s.by_health = archive.flag(a, s.by_health)
+	let n = archive.count(a, len(s.points), 1)
+	for i in 0..n {
+		if !a.ok { break }
+		if !a.writing { push(s.points, object_deformation.DeformationPoint { x: num.zero(), y: num.zero(), z: num.zero(), radius: num.zero(), dx: num.zero(), dy: num.zero(), dz: num.zero(), strength: num.zero() }) }
+		let p = s.points[i]
+		p.x = archive.number(a, p.x)
+		p.y = archive.number(a, p.y)
+		p.z = archive.number(a, p.z)
+		p.radius = archive.number(a, p.radius)
+		p.dx = archive.number(a, p.dx)
+		p.dy = archive.number(a, p.dy)
+		p.dz = archive.number(a, p.dz)
+		p.strength = archive.number(a, p.strength)
+	}
+	if !a.ok||!is_sound(s) { archive.fail(a) } else if !a.writing { x.shape = s }
+	return x
+}
+
+fn _no_rests() -> encounter_pacing.WavePacingState {
+	let rests: [encounter_pacing.WaveRestWindow] = []
+	for _ in 0..256 { push(rests, encounter_pacing.WaveRestWindow { start: 0, until: 0 }) }
+	return encounter_pacing.WavePacingState { max_rest_ticks: 0, rests: rests }
+}
+
+fn _pacing(a: archive.Archive, s: encounter_pacing.WavePacingState) -> encounter_pacing.WavePacingState {
+	s.max_rest_ticks = archive.half(a, s.max_rest_ticks)
+	for r in s.rests {
+		r.start = archive.half(a, r.start)
+		r.until = archive.half(a, r.until)
+	}
+	if !encounter_pacing.valid_wave_pacing(s) { archive.fail(a) }
+	return s
+}
+
+fn _sea(a: archive.Archive, v: planet_sea_volume.PlanetSeaVolumeComponent) -> planet_sea_volume.PlanetSeaVolumeComponent {
+	let target = archive.unsigned(a, v.target_cm3)
+	let rest = archive.unsigned(a, v.unresolved_cm3)
+	if target==0||target>30000000000000000||rest>target { archive.fail(a) }
+	return planet_sea_volume.PlanetSeaVolumeComponent { target_cm3: target, unresolved_cm3: rest }
+}
+
+fn _fight(a: archive.Archive, x: campaign_fight.CampaignFight) -> campaign_fight.CampaignFight {
+	_senses(a, x.senses)
+	_health(a, x.health)
+	x.last_hp = archive.number(a, x.last_hp)
+	x.penalty_milli = archive.wide(a, x.penalty_milli, 8)
+	x.crouching = archive.flag(a, x.crouching)
+	x.aim_yaw = archive.number(a, x.aim_yaw)
+	x.previous_position = archive.point(a, x.previous_position)
+	x.shot_noise_pending = archive.flag(a, x.shot_noise_pending)
+	return x
+}
+
+// By their numbers in order; of two with the same number the first stays.
+fn _by_number[T](a: archive.Archive, all: {long: T}, fresh: fn() -> T, io: fn(archive.Archive, T) -> T) {
+	let n = archive.count(a, len(all), 1)
+	if a.writing {
+		for k in pairs.in_order_of_keys(all) {
+			archive.wide(a, k, 8)
+			io(a, all[k])
+		}
+		return
+	}
+	pairs.clear_map(all)
+	for _ in 0..n {
+		if !a.ok { return }
+		let k = archive.wide(a, 0, 8)
+		let v = io(a, fresh())
+		if !has(all, k) { all[k] = v }
+	}
+}
+
+fn _some[T](a: archive.Archive, all: [T], fresh: fn() -> T, io: fn(archive.Archive, T) -> T) {
+	let n = archive.count(a, len(all), 1)
+	if !a.writing { pairs.clear(all) }
+	for i in 0..n {
+		if !a.ok { return }
+		if !a.writing { push(all, fresh()) }
+		io(a, all[i])
+	}
+}
+
+fn _senses(a: archive.Archive, s: senses.SensesState) {
+	_by_number(a, s.observers, () => senses.new_observer_state(), (a, o) => _observer(a, o))
+	_some(a, s.markers, () => senses.new_trail_marker(), (a, m) => _marker(a, m))
+	s.next_marker = archive.wide(a, s.next_marker, 8)
+	_some(a, s.alerts, () => senses.new_pending_alert(), (a, p) => _alert(a, p))
+	_by_number(a, s.disguises, () => senses.new_disguise_state(), (a, d) => _disguise(a, d))
+	_by_number(a, s.hiding, () => senses.new_hiding_state(), (a, h) => _hiding(a, h))
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn _observer(a: archive.Archive, o: senses.ObserverState) -> senses.ObserverState {
+	_by_number(a, o.targets, () => senses.new_awareness_record(), (a, r) => _awareness(a, r))
+	let s = o.search
+	s.active = archive.flag(a, s.active)
+	s.target_ = archive.wide(a, s.target_, 8)
+	s.last_known = archive.point(a, s.last_known)
+	_some(a, s.points, () => senses.new_search_point(), (a, p) => _search_point(a, p))
+	s.next = archive.half(a, s.next)
+	s.started_at = archive.half(a, s.started_at)
+	s.deadline = archive.half(a, s.deadline)
+	return o
+}
+
+fn _awareness(a: archive.Archive, r: senses.AwarenessRecord) -> senses.AwarenessRecord {
+	r.meter = archive.wide(a, r.meter, 8)
+	r.level = senses.awareness_of(archive.small(a, senses.ordinal_awareness(r.level), 1))
+	r.last_known = archive.point(a, r.last_known)
+	r.last_known_tick = archive.half(a, r.last_known_tick)
+	r.last_stimulus = archive.half(a, r.last_stimulus)
+	r.last_sense = senses.sense_kind_of(archive.small(a, senses.ordinal_sense_kind(r.last_sense), 1))
+	return r
+}
+
+fn _search_point(a: archive.Archive, p: senses.SearchPoint) -> senses.SearchPoint {
+	p.candidate = archive.wide(a, p.candidate, 8)
+	p.spot = archive.wide(a, p.spot, 8)
+	p.position = archive.point(a, p.position)
+	return p
+}
+
+fn _marker(a: archive.Archive, m: senses.TrailMarker) -> senses.TrailMarker {
+	m.id = archive.wide(a, m.id, 8)
+	m.owner = archive.wide(a, m.owner, 8)
+	m.team = archive.wide(a, m.team, 8)
+	m.position = archive.point(a, m.position)
+	m.placed_at = archive.half(a, m.placed_at)
+	m.strength_milli = archive.wide(a, m.strength_milli, 8)
+	return m
+}
+
+fn _alert(a: archive.Archive, p: senses.PendingAlert) -> senses.PendingAlert {
+	p.deliver_at = archive.half(a, p.deliver_at)
+	p.sent_at = archive.half(a, p.sent_at)
+	p.to = archive.wide(a, p.to, 8)
+	p.from = archive.wide(a, p.from, 8)
+	p.target_ = archive.wide(a, p.target_, 8)
+	p.position = archive.point(a, p.position)
+	return p
+}
+
+fn _disguise(a: archive.Archive, d: senses.DisguiseState) -> senses.DisguiseState {
+	d.disguise = archive.wide(a, d.disguise, 8)
+	d.since = archive.half(a, d.since)
+	d.blown = archive.flag(a, d.blown)
+	return d
+}
+
+fn _hiding(a: archive.Archive, h: senses.HidingState) -> senses.HidingState {
+	h.spot = archive.wide(a, h.spot, 8)
+	h.entered_at = archive.half(a, h.entered_at)
+	let n = archive.count(a, len(h.revealed_to), 1)
+	if !a.writing { pairs.clear(h.revealed_to) }
+	for i in 0..n {
+		if !a.ok { break }
+		if a.writing { archive.wide(a, h.revealed_to[i], 8) } else { push(h.revealed_to, archive.wide(a, 0, 8)) }
+	}
+	return h
+}
+
+fn _health(a: archive.Archive, s: wounds_disease.HealthState) {
+	_by_number(a, s.bodies, () => wounds_disease.new_body_health(), (a, b) => _body(a, b))
+	s.last_tick = archive.half(a, s.last_tick)
+	s.initialized = archive.flag(a, s.initialized)
+}
+
+fn _body(a: archive.Archive, b: wounds_disease.BodyHealth) -> wounds_disease.BodyHealth {
+	_by_number(a, b.wounds, () => _new_wound(), (a, w) => _wound(a, w))
+	_by_number(a, b.diseases, () => wounds_disease.DiseaseCase { phase: wounds_disease.DiseasePhase.Incubating, since: 0 }, (a, c) => _disease(a, c))
+	_by_number(a, b.immune_until, () => long(0), (a, t) => archive.half(a, t))
+	b.blood_milli = archive.wide(a, b.blood_milli, 8)
+	b.next_wound = archive.wide(a, b.next_wound, 8)
+	b.dead = archive.flag(a, b.dead)
+	return b
+}
+
+fn _new_wound() -> wounds_disease.Wound = wounds_disease.Wound { type_: 0, part: 0, severity: 100, treated: 0, since: 0, bleeding: true, infected: false }
+
+fn _wound(a: archive.Archive, w: wounds_disease.Wound) -> wounds_disease.Wound {
+	w.type_ = archive.wide(a, w.type_, 8)
+	w.part = archive.wide(a, w.part, 8)
+	w.severity = archive.wide(a, w.severity, 8)
+	w.treated = archive.half(a, w.treated)
+	w.since = archive.half(a, w.since)
+	w.bleeding = archive.flag(a, w.bleeding)
+	w.infected = archive.flag(a, w.infected)
+	return w
+}
+
+fn _disease(a: archive.Archive, c: wounds_disease.DiseaseCase) -> wounds_disease.DiseaseCase {
+	c.phase = wounds_disease.disease_phase_of(archive.small(a, wounds_disease.ordinal_disease_phase(c.phase), 1))
+	c.since = archive.half(a, c.since)
+	return c
+}
+
+test "parts of a game go through a save" {
+	let g = game.new_game()
+	let r = persistent_ecs.registry()
+	traffic(r, g)
+	campaign_fights(r, g)
+	wave_pacing(r, g)
+	dents(r, g)
+	poses(r, g)
+	let e = pools.born(g.living)
+	pools.put(g.vehicle_signals, e, service_state.VehicleSignals { beacon: -1, siren: 1 })
+	let car = service_state.new_custody_car()
+	car.crew_held = [pairs.Pair { a: e, b: 2 }]
+	pools.put(g.custody_car, e, car)
+	let f = campaign_fight.new_campaign_fight()
+	f.senses.observers[7] = senses.new_observer_state()
+	f.senses.observers[7].targets[-2] = senses.new_awareness_record()
+	f.health.bodies[3] = wounds_disease.new_body_health()
+	f.health.bodies[3].immune_until[9] = 40
+	pools.put(g.campaign_fight, e, f)
+	let rests = _no_rests()
+	rests.max_rest_ticks = 5
+	g.wave_pacing_state = rests
+	let w = archive.writer()
+	assert persistent_ecs.through(r, w, none)==""
+	pools.drop(g.vehicle_signals, e)
+	pools.drop(g.custody_car, e)
+	pools.drop(g.campaign_fight, e)
+	g.wave_pacing_state = none
+	let b = archive.reader(w.data)
+	assert persistent_ecs.through(r, b, none)==""&&archive.left(b)==0
+	assert pools.get(g.vehicle_signals, e).beacon==-1
+	assert pools.get(g.custody_car, e).crew_held[0].b==2
+	let back = pools.get(g.campaign_fight, e)
+	assert has(back.senses.observers[7].targets, -2)&&back.health.bodies[3].immune_until[9]==40
+	assert g.wave_pacing_state!=none
+	let twice = archive.writer()
+	assert persistent_ecs.through(r, twice, none)==""&&len(twice.data)==len(w.data)
+	for i in 0..len(w.data) { assert twice.data[i]==w.data[i] }
+}

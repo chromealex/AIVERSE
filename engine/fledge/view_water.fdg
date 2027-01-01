@@ -1,0 +1,216 @@
+// Where the water of a map is drawn: which cells belong to one lake, how high it stands, and its surface (docs/terrain.md). A lake stands just below
+// the lowest cell of its shore, so that lakes on high ground keep their own height.
+//
+// GPU-TWIN: exempt, made once when a map changes.
+use encoding
+use math
+use view_ground as grounds
+
+const UP = 0 // the map decides, and shallows alone get no surface
+const SHEET = 1 // one surface under all of the map
+const BODIES = 2
+
+// `floods`: how far the water may rise above its height later; the banks below that belong to its surface.
+value struct WaterLook {
+	mode: int
+	offset, floods: f32
+	has_corners, has_fine: bool // heights at the corners of the map; several samples for a cell
+}
+
+fn is_sheet(l: WaterLook) -> bool = l.mode==SHEET||(l.mode==UP&&!l.has_corners)
+
+fn has_deep(flags: [u8]) -> bool {
+	for f in flags { if int(f)&(grounds.WATER|grounds.WALK)==grounds.WATER { return true } }
+	return false
+}
+
+fn _bits(x: f32) -> int = unchecked(int(encoding.f32_bits(f64(x))))
+
+// For each lake: the bits of its height, how many cells of water it has and how many its surface has, then those cells; the latter are in order.
+// `ground` tells the height of a place, `corner` that of a corner of the grid.
+fn lakes(w, h: int, flags: [u8], l: WaterLook, ground: fn(f32, f32) -> f32, corner: fn(int, int) -> f32) -> [int] {
+	let out: [int] = []
+	let seen: [bool] = array(w*h, false)
+	let taken = array(w*h, 0) // the number of the last surface that took the cell
+	var id = 0
+	for first in 0..w*h {
+		if int(flags[first])&grounds.WATER==0||seen[first] { continue }
+		let cells: [int] = []
+		let open = [first]
+		seen[first] = true
+		var deep = false
+		var rim: f32 = 1e9
+		while len(open)>0 {
+			let i = pop(open)
+			push(cells, i)
+			let x = i%w
+			let y = i/w
+			if int(flags[i])&grounds.WALK==0 { deep = true }
+			for d in 0..4 {
+				let nx = x+_side(d)
+				let ny = y+_ahead(d)
+				if nx<0||ny<0||nx>=w||ny>=h { continue }
+				let n = ny*w+nx
+				if int(flags[n])&grounds.WATER==0 { // the middle of the cell: its corners lie in the lake
+					rim = min(rim, ground(f32(nx)+0.5, f32(ny)+0.5))
+				} else if !seen[n] {
+					seen[n] = true
+					push(open, n)
+				}
+			}
+		}
+		if !deep&&l.mode==UP&&!l.has_corners { continue }
+		id += 1
+		let level = (rim<1e8 ? rim : _highest(cells, w, corner))+l.offset
+		push(out, _bits(level))
+		push(out, len(cells))
+		let size = len(out)
+		push(out, 0)
+		for c in cells { push(out, c) }
+		for c in cells { taken[c] = id }
+		if l.has_fine { _under_the_shore(cells, taken, id, w, h) }
+		if l.floods>0.0 { _over_the_banks(cells, taken, id, w, h, level+l.floods, l, ground, corner) }
+		sort(cells)
+		out[size] = len(cells)
+		for c in cells { push(out, c) }
+	}
+	return out
+}
+
+// East, west, south, north, then the four corners between them.
+fn _side(d: int) -> int = d==0||d==4||d==6 ? 1 : d==1||d==5||d==7 ? -1 : 0
+fn _ahead(d: int) -> int = d==2||d==4||d==7 ? 1 : d==3||d==5||d==6 ? -1 : 0
+
+fn _highest(cells: [int], w: int, corner: fn(int, int) -> f32) -> f32 {
+	var top: f32 = -1e9
+	for i in cells {
+		for k in 0..4 { top = max(top, corner(i%w+(k&1), i/w+(k>>1))) }
+	}
+	return top
+}
+
+// With fine ground the water goes on for one cell below the shore, and the smooth bank cuts its outline.
+fn _under_the_shore(cells, taken: [int], id, w, h: int) {
+	for i in 0..len(cells) {
+		let c = cells[i]
+		for d in 0..8 {
+			let nx = c%w+_side(d)
+			let ny = c/w+_ahead(d)
+			if nx<0||ny<0||nx>=w||ny>=h||taken[ny*w+nx]==id { continue }
+			taken[ny*w+nx] = id
+			push(cells, ny*w+nx)
+		}
+	}
+}
+
+// The cells that lie below `peak`, as far as the water gets. A cell with a dry middle ends it, but is itself taken if an edge to the water is lower.
+fn _over_the_banks(cells, taken: [int], id, w, h: int, peak: f32, l: WaterLook, ground: fn(f32, f32) -> f32, corner: fn(int, int) -> f32) {
+	let open = copy(cells)
+	while len(open)>0 {
+		let c = pop(open)
+		let x = c%w
+		let y = c/w
+		for d in 0..4 {
+			let nx = x+_side(d)
+			let ny = y+_ahead(d)
+			if nx<0||ny<0||nx>=w||ny>=h||taken[ny*w+nx]==id { continue }
+			let wet = ground(f32(nx)+0.5, f32(ny)+0.5)<peak
+			if !wet {
+				if !l.has_corners&&!l.has_fine { continue }
+				let ex = max(x, nx)
+				let ey = max(y, ny)
+				let fx = d>=2 ? ex+1 : ex
+				let fy = d<2 ? ey+1 : ey
+				if l.has_fine {
+					if ground(f32(ex), f32(ey))>=peak&&ground(f32(fx), f32(fy))>=peak { continue }
+				} else if corner(ex, ey)>=peak&&corner(fx, fy)>=peak { continue }
+			}
+			taken[ny*w+nx] = id
+			push(cells, ny*w+nx)
+			if wet { push(open, ny*w+nx) }
+		}
+	}
+}
+
+value struct WaterPoint {
+	x, y, z, nx, ny, nz: f32
+	rgba: u32
+}
+
+// The surface of a lake: two triangles for each of its cells, darker away from the shore. `tints` keeps the colour of each corner of the map that was asked
+// for, 0 before. Gives four points for each cell.
+fn surface(w, h: int, flags: [u8], cells: [int], level: f32, tints: [u32], points: [WaterPoint], corners: [u32]) {
+	var n = 0
+	var m = 0
+	for c in cells {
+		let x = c%w
+		let y = c/w
+		_point(points, n, x, y, level, _tint(w, h, flags, tints, x, y))
+		_point(points, n+1, x, y+1, level, _tint(w, h, flags, tints, x, y+1))
+		_point(points, n+2, x+1, y+1, level, _tint(w, h, flags, tints, x+1, y+1))
+		_point(points, n+3, x+1, y, level, _tint(w, h, flags, tints, x+1, y))
+		corners[m] = n
+		corners[m+1] = n+1
+		corners[m+2] = n+2
+		corners[m+3] = n
+		corners[m+4] = n+2
+		corners[m+5] = n+3
+		n += 4
+		m += 6
+	}
+}
+
+fn _point(points: [WaterPoint], n, x, z: int, y: f32, rgba: long) {
+	points[n] = WaterPoint { x: f32(x), y: y, z: f32(z), nx: 0.0, ny: 1.0, nz: 0.0, rgba: rgba }
+}
+
+fn _tint(w, h: int, flags: [u8], tints: [u32], x, y: int) -> long {
+	let at = y*(w+1)+x
+	if tints[at]!=0 { return long(tints[at]) }
+	// The nearest middle of a cell on land, in quarters of a square: at most 3 cells away.
+	var near = 36
+	for nz in max(y-3, 0)..min(y+3, h) {
+		for nx in max(x-3, 0)..min(x+3, w) {
+			if int(flags[nz*w+nx])&grounds.WATER!=0 { continue }
+			let dx = 2*(nx-x)+1
+			let dz = 2*(nz-y)+1
+			near = min(near, dx*dx+dz*dz)
+		}
+	}
+	let deep = min(max((math.sqrt(f32(near)*0.25)-0.7)/2.3, 0.0), 1.0)
+	let rgba = long(int(255.0-85.0*deep)|int(255.0-40.0*deep)<<8|int(255.0-24.0*deep)<<16)|0xff000000
+	tints[at] = rgba
+	return rgba
+}
+
+fn _look(floods: f32) -> WaterLook = WaterLook { mode: BODIES, offset: 0.0, floods: floods, has_corners: true, has_fine: false }
+
+test "a lake stands at its shore, and a flood goes up to the ridge" {
+	let flags: [u8] = [2, 2, 1, 1, 1, 1]
+	let high: [f32] = [-1.0, -1.0, 0.1, 0.3, 0.6, 0.2]
+	let ground: fn(f32, f32) -> f32 = (x, z) => high[int(x)]
+	let corner: fn(int, int) -> f32 = (x, z) => high[min(x, 5)]
+	let dry = lakes(6, 1, flags, _look(0.0), ground, corner)
+	assert dry[1]==2&&dry[2]==2&&dry[0]==_bits(0.1)
+	let wet = lakes(6, 1, flags, _look(0.45), ground, corner)
+	assert wet[1]==2&&wet[2]==4&&wet[5]==0&&wet[6]==1&&wet[7]==2&&wet[8]==3
+}
+
+test "shallows alone get no surface of their own on a map of levels" {
+	let flags: [u8] = [3, 1]
+	let flat: fn(f32, f32) -> f32 = (x, z) => 0.0
+	let corner: fn(int, int) -> f32 = (x, z) => 0.0
+	let l = WaterLook { mode: UP, offset: 0.0, floods: 0.0, has_corners: false, has_fine: false }
+	assert is_sheet(l)&&!has_deep(flags)
+	assert len(lakes(2, 1, flags, l, flat, corner))==0
+}
+
+test "water is lightest at the shore" {
+	let flags: [u8] = [1, 2, 2, 2, 2, 2]
+	let none = WaterPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0 }
+	let points: [WaterPoint] = array(20, none)
+	let corners: [u32] = array(30, 0)
+	surface(6, 1, flags, [1, 2, 3, 4, 5], 0.5, array(14, 0), points, corners)
+	assert int(points[0].rgba&255)==254||int(points[0].rgba&255)==255
+	assert int(points[18].rgba&255)==170
+}

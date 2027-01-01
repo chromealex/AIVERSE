@@ -1,0 +1,548 @@
+// The lamps of a scene (engine/render/Lights.h): the ones near the camera, a map of the light on the ground, a grid that keeps the lamps
+// and the light they bounce for scenes that do not change, shadows of clouds, and rooms.
+//
+// `lamps` is the uniform block of slot 2 as rows, for functions cannot take a struct with arrays:
+//   0 the light map: its corner, 1/size, 1: there is one     1 lamps for each pixel, range of the map (4: the block is bound), 1: y is turned, glow at night
+//   2 clouds: how they went, scale, how many     3 shade of clouds, reflection of water, 1/size of the screen     4 1: reflections from the light map, colour of the day
+//   5-12 lamps: place, radius     13-20 their light, cosine of the inner angle     21 grid: corner, 1/cell     22 its cells, width of the texture
+//   23-25 light of lamps, sun and sky in the grid; 23.w 0: none, 1: phones, 2: all     26-33 direction, cosine of the outer angle, -2: shines everywhere
+//   34 number of rooms     35-82 rooms, 4 rows for each: middle and how open; half size and width of the edge; door and its reach; turn, light on the ground
+// `light_map` has the light on the ground, or the grid as numbers.
+
+const NO_GRID = feature("no_light_grid")
+
+const MAP = 0
+const INFO = 1
+const CLOUDS = 2
+const SKY = 3
+const TINT = 4
+const PLACES = 5
+const COLOURS = 13
+const GRID = 21
+const CELLS = 22
+const LAMP_LIGHT = 23
+const SUN_LIGHT = 24
+const SKY_LIGHT = 25
+const SPOTS = 26
+const ROOMS = 34
+
+// shaders.py: open is_phone = defined(NEMI_MOBILE_SINGLE_COMPARE)
+fn is_phone() -> bool { return true }
+
+struct Lit {
+	diffuse: vec3
+	shine: vec3
+	open: float // how much of the light from everywhere arrives
+}
+
+fn has_grid(lamps: [vec4]) -> bool {
+	if NO_GRID { return false }
+	if is_phone() { return false }
+	return lamps[CELLS].x>0.0
+}
+
+fn number(light_map: texture2d, width: int, i: int) -> vec4 { return load(light_map, ivec2(i%width, i/width)) }
+
+// Of a flag in the last number of a cell.
+fn flag(flags: float, bit: int) -> bool { return int(flags)/bit%2==1 }
+
+// The side of a cube that a way goes through (x) and where, -1 to 1.
+fn cube_side(v: vec3) -> vec3 {
+	let a = abs(v)
+	if a.x>=a.y&&a.x>=a.z { return vec3(select(1.0, 0.0, v.x>0.0), vec2(select(v.z, -v.z, v.x>0.0), v.y)/a.x) }
+	if a.y>=a.z { return vec3(select(3.0, 2.0, v.y>0.0), vec2(v.x, select(v.z, -v.z, v.y>0.0))/a.y) }
+	return vec3(select(5.0, 4.0, v.z>0.0), vec2(select(-v.x, v.x, v.z>0.0), v.y)/a.z)
+}
+
+fn cube_way(side: int, c: vec2) -> vec3 {
+	if side==0 { return vec3(1.0, c.y, -c.x) }
+	if side==1 { return vec3(-1.0, c.y, c.x) }
+	if side==2 { return vec3(c.x, 1.0, -c.y) }
+	if side==3 { return vec3(c.x, -1.0, c.y) }
+	if side==4 { return vec3(c.x, c.y, 1.0) }
+	return vec3(-c.x, c.y, -1.0)
+}
+
+struct Shadow {
+	offset: int
+	side: int
+	texel: ivec2
+	resolution: int
+	way: vec3
+	n: vec3
+	distance: float
+	bias: float
+}
+
+// Side and texel of a cube shadow. One past an edge goes on in the next side.
+fn cube_texel(resolution: int, side: int, texel: ivec2) -> ivec3 {
+	if texel.x>=0&&texel.y>=0&&texel.x<resolution&&texel.y<resolution { return ivec3(side, texel) }
+	let at = cube_side(cube_way(side, (vec2(texel)+0.5)*2.0/float(resolution)-1.0))
+	return ivec3(int(at.x), clamp(ivec2(floor((at.yz*0.5+0.5)*float(resolution))), ivec2(0), ivec2(resolution-1)))
+}
+
+fn cube_place(s: Shadow, at: ivec3) -> int { return s.offset+1+at.x*s.resolution*s.resolution+at.z*s.resolution+at.y }
+
+// One texel against the surface. The plane that was hit goes on to the ray of the surface only when both are parallel: over an edge it
+// gave steps of shadow on the side of a box.
+fn cube_lit(light_map: texture2d, width: int, s: Shadow, by: ivec2) -> float {
+	let at = cube_texel(s.resolution, s.side, s.texel+by)
+	let hit = number(light_map, width, cube_place(s, at))
+	let ray = normalize(cube_way(at.x, (vec2(at.yz)+0.5)*2.0/float(s.resolution)-1.0))
+	let here = dot(hit.yzw, s.way)
+	let there = dot(hit.yzw, ray)
+	var depth = hit.x
+	if abs(dot(hit.yzw, s.n))>0.8&&abs(here)>0.01&&here*there>0.0 { depth = depth*clamp(there/here, 0.5, 2.0) }
+	return select(0.0, 1.0, s.distance-s.bias<=depth)
+}
+
+fn cube_smooth(light_map: texture2d, width: int, s: Shadow, by: ivec2, f: vec2) -> float {
+	return mix(mix(cube_lit(light_map, width, s, by), cube_lit(light_map, width, s, by+ivec2(1, 0)), f.x),
+		mix(cube_lit(light_map, width, s, by+ivec2(0, 1)), cube_lit(light_map, width, s, by+ivec2(1, 1)), f.x), f.y)
+}
+
+fn spline(x: float) -> float {
+	let a = abs(x)
+	if a<1.0 { return 2.0/3.0-a*a+0.5*a*a*a }
+	return select(0.0, (2.0-a)*(2.0-a)*(2.0-a)/6.0, a<2.0)
+}
+
+// How much of a lamp a place sees, `from` the lamp, in a shadow that was made before. The place goes off the surface by about a texel.
+// `most` 6 and more: 6x6 texels, smooth, wider where what casts the shadow is far away; up to 5: 4x4; 1: 2x2.
+fn cube_shadow(light_map: texture2d, width: int, offset: int, from: vec3, n: vec3, facing: float, most: int) -> float {
+	if offset<=0 { return 1.0 }
+	let head = number(light_map, width, offset)
+	let resolution = int(head.x)
+	let texel = 2.0*length(from)/float(resolution)
+	let p = from+n*(texel*(0.5+1.5*sqrt(max(1.0-facing*facing, 0.0))))
+	let distance = length(p)
+	let way = p/max(distance, 0.000001)
+	var taps = most
+	if head.y<0.0 { taps = min(taps, 4) }
+	let at = cube_side(way)
+	let t = (at.yz*0.5+0.5)*float(resolution)-0.5
+	let f = t-floor(t)
+	let base = ivec2(floor(t))
+	let s = Shadow { offset: offset, side: int(at.x), texel: base, resolution: resolution, way: way, n: n, distance: distance, bias: abs(head.y)+texel*0.5*(1.0-facing) }
+	if taps<=1 { return cube_smooth(light_map, width, s, ivec2(0), f) }
+	var lit = 0.0
+	if taps<6 {
+		for j in 0..4 {
+			let y = select(select(1.0, f.y, j==3), 1.0-f.y, j==0)
+			for i in 0..4 {
+				let x = select(select(1.0, f.x, i==3), 1.0-f.x, i==0)
+				lit += x*y*cube_lit(light_map, width, s, ivec2(i-1, j-1))
+			}
+		}
+		return lit/9.0
+	}
+	var spread = 1.0
+	let source = fract(head.x) // radius of the lamp
+	if source>0.0 {
+		var before = vec2(0.0)
+		for j in -1..3 {
+			for i in -1..3 {
+				let d = number(light_map, width, cube_place(s, cube_texel(resolution, s.side, base+ivec2(i, j)))).x
+				if d<distance-s.bias { before += vec2(d, 1.0) }
+			}
+		}
+		// Not more than 2: wider, the rows of the filter would show as copies of the edge.
+		if before.y>0.0 {
+			let caster = before.x/before.y
+			spread = clamp(source*(distance-caster)/max(caster, 0.001)/max(texel*1.5, 0.000001), 1.0, 2.0)
+		}
+	}
+	var sum = vec2(0.0)
+	for k in 0..6 { sum += vec2(spline((float(k-2)-f.x)/1.5), spline((float(k-2)-f.y)/1.5)) }
+	for j in 0..6 {
+		// No `continue` in this loop: with one, Chrome on Windows needs 30 s for each program.
+		let y = spline((float(j-2)-f.y)/1.5)
+		for i in 0..6 {
+			let x = spline((float(i-2)-f.x)/1.5)
+			if y>0.0&&x>0.0 {
+				if spread<=1.0 {
+					lit += x*y*cube_lit(light_map, width, s, ivec2(i-2, j-2))
+				} else {
+					let q = t+(vec2(float(i-2), float(j-2))-f)*spread
+					lit += x*y*cube_smooth(light_map, width, s, ivec2(floor(q))-base, q-floor(q))
+				}
+			}
+		}
+	}
+	return lit/max(sum.x*sum.y, 0.000001)
+}
+
+// Does a probe see a place `q` from it, `distance` away, when one of its rays met this plane?
+fn probe_sees(plane: vec4, q: vec3, distance: float) -> float {
+	let square = dot(plane.yzw, plane.yzw)
+	let ratio = dot(plane.yzw, q)
+	// A place in the plane itself is seen, also far from where the ray met it.
+	if ratio>0.0&&ratio*ratio>0.0001*square*distance*distance { return select(0.0, 1.0, ratio<=1.0+0.03*sqrt(square)) }
+	return select(0.0, 1.0, distance-0.03<=plane.x)
+}
+
+fn probe_shadow(light_map: texture2d, width: int, offset: int, q: vec3, distance: float, moments: bool) -> float {
+	let at = cube_side(q)
+	let texel = (at.yz*0.5+0.5)*4.0-0.5
+	let f = fract(texel)
+	var plain = 0.0
+	var both = vec2(0.0)
+	for i in 0..4 {
+		let corner = vec2(float(i%2), float(i/2))
+		let p = ivec2(clamp(floor(texel)+corner, vec2(0.0), vec2(3.0)))
+		let w = mix(1.0-f, f, corner)
+		let hit = number(light_map, width, offset+4+int(at.x)*16+p.y*4+p.x)
+		if moments { both += hit.xy*(w.x*w.y) } else { plain += w.x*w.y*probe_sees(hit, q, distance) }
+	}
+	if !moments { return plain }
+	if distance<=both.x { return 1.0 }
+	let spread = max(both.y-both.x*both.x, 0.0001)
+	let more = distance-both.x
+	let part = spread/(spread+more*more)
+	return part*part*part
+}
+
+fn axis(i: int) -> vec3 { return vec3(select(0.0, 1.0, i==0), select(0.0, 1.0, i==1), select(0.0, 1.0, i==2)) }
+
+fn three_dots(light_map: texture2d, width: int, i: int, n: vec4) -> vec3 {
+	return vec3(dot(number(light_map, width, i), n), dot(number(light_map, width, i+1), n), dot(number(light_map, width, i+2), n))
+}
+
+fn inside_grid(cell: vec3, cells: vec3) -> bool {
+	return cell.x>=0.0&&cell.y>=0.0&&cell.z>=0.0&&cell.x<cells.x&&cell.y<cells.y&&cell.z<cells.z
+}
+
+fn cell_number(cell: vec3, cells: vec3) -> int { return int(cell.x+cells.x*(cell.y+cells.y*cell.z)) }
+
+// Light that bounced, from the probes around a place, and in w how much of the light from everywhere arrives there.
+fn bounced(lamps: [vec4], light_map: texture2d, place: vec3, n: vec3) -> vec4 {
+	let width = int(lamps[CELLS].w)
+	if lamps[LAMP_LIGHT].w<0.5||number(light_map, width, 0).z<=0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+	let grid = lamps[GRID]
+	let cells = lamps[CELLS].xyz
+	let at = (place-grid.xyz)*grid.w-0.5
+	let f = fract(at)
+	let phone = lamps[LAMP_LIGHT].w<1.5
+	// Phones take the 4 probes of a tetrahedron, in the order of the largest part, and 4 more only if they saw too little.
+	let first = select(select(2, 1, f.y>=f.z), select(2, 0, f.x>=f.z), f.x>=f.y)
+	var last = select(select(2, 1, f.y<=f.z), select(2, 0, f.x<=f.z), f.x<=f.y)
+	if first==last { last = (first+2)%3 }
+	let middle = 3-first-last
+	let one = axis(first)
+	let two = axis(middle)
+	let three = axis(last)
+	let parts = vec3(dot(f, one), dot(f, two), dot(f, three))
+	var sum = vec4(0.0) // the light, and how much of the sky is seen
+	var total = 0.0
+	var all = vec4(0.0)
+	var all_total = 0.0
+	for i in 0..8 {
+		if phone&&i==4&&total>=0.05 { break }
+		var corner = vec3(float(i%2), float((i/2)%2), float(i/4))
+		var weight = 0.0
+		if phone {
+			if i==0 { corner = vec3(0.0); weight = 1.0-parts.x }
+			if i==1 { corner = one; weight = parts.x-parts.y }
+			if i==2 { corner = one+two; weight = parts.y-parts.z }
+			if i==3 { corner = one+two+three; weight = parts.z }
+			if i==4 { corner = three }
+			if i==5 { corner = two }
+			if i==6 { corner = one+three }
+			if i==7 { corner = two+three }
+		}
+		let cell = floor(at)+corner
+		let w = mix(1.0-f, f, corner)
+		var space = w.x*w.y*w.z
+		if !phone { weight = space }
+		if !inside_grid(cell, cells)||max(weight, space)<=0.000001 { continue }
+		let head = number(light_map, width, cell_number(cell, cells))
+		let offset = int(head.z)
+		if offset<=0 { continue }
+		let delta = place-(grid.xyz+(cell+0.5)/grid.w)
+		let distance = length(delta)
+		var seen = 1.0
+		if flag(head.w, 16) {
+			// These probes know how far they see on average: go off the surface, fade smoothly behind it, and make little light less.
+			let to_probe = select(n, -delta/max(distance, 0.00001), distance>0.00001)
+			let facing = 0.5*dot(to_probe, n)+0.5
+			let off = delta+n*(0.24/grid.w)
+			let reach = length(off)
+			var v = 1.0
+			if reach>0.00001 { v = max(probe_shadow(light_map, width, offset, off, reach, true), 0.05) }
+			if v<0.2 { v = v*v*v*25.0 }
+			seen = (facing*facing+0.2)*v
+		} else if distance>0.00001 {
+			seen = probe_shadow(light_map, width, offset, delta, distance, false)
+		}
+		weight = weight*seen
+		space = space*seen
+		if max(weight, space)<=0.0 { continue }
+		let side = vec4(1.0, n)
+		var value = vec3(0.0)
+		if flag(head.w, 1) { value = three_dots(light_map, width, offset, side)*lamps[LAMP_LIGHT].rgb }
+		if flag(head.w, 2)&&dot(lamps[SUN_LIGHT].rgb, lamps[SUN_LIGHT].rgb)>0.0 { value += three_dots(light_map, width, offset+100, side)*lamps[SUN_LIGHT].rgb }
+		if flag(head.w, 4)&&dot(lamps[SKY_LIGHT].rgb, lamps[SKY_LIGHT].rgb)>0.0 { value += three_dots(light_map, width, offset+103, side)*lamps[SKY_LIGHT].rgb }
+		var sky = 0.0
+		if flag(head.w, 8) { sky = clamp(dot(number(light_map, width, offset+106), side)/max(0.1, 0.5+0.5*n.y), 0.0, 1.0) }
+		let light = vec4(max(value, vec3(0.0)), sky)
+		sum += light*weight
+		total += weight
+		if phone { all += light*space; all_total += space }
+	}
+	var result = vec4(0.0)
+	if total>0.00001 { result = sum/total }
+	if phone&&total<0.05 {
+		var other = vec4(0.0)
+		if all_total>0.00001 { other = all/all_total }
+		result = mix(other, result, smoothstep(0.005, 0.05, total))
+	}
+	let known = flag(number(light_map, width, 0).w, 8)&&inside_grid((place-grid.xyz)*grid.w, cells)
+	return vec4(result.rgb, select(1.0, result.w, known))
+}
+
+// The light of lamp i of a cell without the angle of the surface, and the way to it. `inside`: shadow also for a surface that looks away.
+struct GridLamp {
+	light: vec3
+	way: vec3
+	facing: float
+	shines: float // 0: no highlights
+}
+
+fn grid_lamp(lamps: [vec4], light_map: texture2d, width: int, at: int, place: vec3, n: vec3, inside: bool, taps: int) -> GridLamp {
+	var lamp = GridLamp { light: vec3(0.0), way: n, facing: 0.0, shines: 1.0 }
+	let source = number(light_map, width, at)
+	let delta = source.xyz-place
+	let square = dot(delta, delta)
+	if square>=source.w*source.w { return lamp }
+	let way = delta*(1.0/sqrt(max(square, 0.000001)))
+	let facing = dot(n, way)
+	if !inside&&facing<=0.0 { return lamp }
+	let fade = 1.0-square/(source.w*source.w)
+	let energy = number(light_map, width, at+1)
+	var emits = 1.0
+	if energy.w>0.0 {
+		let head = number(light_map, width, int(energy.w))
+		if head.z>0.5 { // it shines from a surface, to one side
+			lamp.shines = 0.0
+			emits = max(dot(number(light_map, width, int(head.w)).xyz, -way), 0.0)
+		}
+	}
+	if emits<=0.0 { return lamp }
+	let seen = cube_shadow(light_map, width, int(energy.w), -delta, select(n, -n, facing<0.0), select(facing, max(abs(facing), 0.05), inside), taps)
+	lamp.light = energy.rgb*lamps[LAMP_LIGHT].rgb*(fade*fade/(1.0+square))*seen*emits
+	lamp.way = way
+	lamp.facing = facing
+	return lamp
+}
+
+// `rough` is that of the surface. `bounce` is how much of the light that bounced arrives.
+fn grid_light(lamps: [vec4], light_map: texture2d, place: vec3, n: vec3, eye: vec3, rough: float, bounce: float) -> Lit {
+	if NO_GRID { return Lit { diffuse: vec3(0.0), shine: vec3(0.0), open: 1.0 } }
+	let from_probes = bounced(lamps, light_map, place, n)
+	var lit = Lit { diffuse: from_probes.rgb*bounce, shine: vec3(0.0), open: from_probes.w }
+	let cell = floor((place-lamps[GRID].xyz)*lamps[GRID].w)
+	if !inside_grid(cell, lamps[CELLS].xyz) { return lit }
+	let width = int(lamps[CELLS].w)
+	let head = number(light_map, width, cell_number(cell, lamps[CELLS].xyz))
+	let power = mix(8.0, 256.0, (1.0-rough)*(1.0-rough))
+	for i in 0..int(head.y) {
+		let lamp = grid_lamp(lamps, light_map, width, int(head.x)+i*2, place, n, false, 6)
+		if lamp.facing<=0.0 { continue }
+		let between = lamp.way+eye
+		let half = between*(1.0/sqrt(max(dot(between, between), 0.000001)))
+		lit.diffuse = lit.diffuse+lamp.light*lamp.facing
+		lit.shine = lit.shine+lamp.light*(lamp.facing*pow(max(dot(n, half), 0.0), power)*(power+8.0)*0.04)*lamp.shines
+	}
+	return lit
+}
+
+fn night_glow(lamps: [vec4]) -> float { return lamps[INFO].w }
+
+// Pictures without light of their own take the tint of the day and the light map; without this block they stay as they are.
+fn are_bound(lamps: [vec4]) -> bool { return abs(lamps[INFO].y-4.0)<0.01 }
+fn tint_of_day(lamps: [vec4]) -> vec3 { return select(vec3(1.0), lamps[TINT].yzw, are_bound(lamps)) }
+
+fn map_uv(lamps: [vec4], place: vec2) -> vec2 {
+	let uv = (place-lamps[MAP].xy)*lamps[MAP].z
+	return vec2(uv.x, select(uv.y, 1.0-uv.y, lamps[INFO].z>0.5))
+}
+
+// The light on the ground at a place, less near the edge of the map.
+fn map_fade(uv: vec2) -> float {
+	let edge = min(uv, 1.0-uv)
+	return clamp(min(edge.x, edge.y)*7.0, 0.0, 1.0)
+}
+
+fn ground_light(lamps: [vec4], light_map: texture2d, light_sampler: sampler, place: vec3) -> vec3 {
+	if !are_bound(lamps)||lamps[MAP].w<0.5 { return vec3(0.0) }
+	let uv = map_uv(lamps, place.xz)
+	return sample_level(light_map, light_sampler, uv, 0.0).rgb*(lamps[INFO].y*map_fade(uv))
+}
+
+// What clouds leave of the sun: a few waves that go over the ground.
+fn cloud_shade(lamps: [vec4], place: vec3) -> float {
+	let much = lamps[SKY].x
+	if much<=0.0 { return 1.0 }
+	let clouds = lamps[CLOUDS]
+	let q = place.xz*clouds.z+clouds.xy
+	let v = (sin(q.x)*sin(q.y*1.31)+0.6*sin(q.x*2.13+q.y*1.71+1.7)*sin(q.y*2.37-q.x*0.93))*0.4+0.5
+	return 1.0-smoothstep(1.0-clouds.w, 1.25-clouds.w, v)*much
+}
+
+struct Near {
+	way: vec3
+	fade: float
+	distance: float
+}
+
+fn near_lamp(lamps: [vec4], i: int, place: vec3) -> Near {
+	let to = lamps[PLACES+i].xyz-place
+	let square = dot(to, to)
+	let radius = lamps[PLACES+i].w
+	let left = clamp(1.0-square/(radius*radius), 0.0, 1.0)
+	var fade = left*left
+	let way = to*(1.0/sqrt(max(square, 0.000001)))
+	let spot = lamps[SPOTS+i]
+	if spot.w>-1.5 {
+		let cone = smoothstep(spot.w, lamps[COLOURS+i].w, dot(-way, spot.xyz))
+		fade = fade*cone*cone
+	}
+	return Near { way: way, fade: fade, distance: sqrt(square) }
+}
+
+// Light of all lamps on a surface with a simple shine. Water (shine over 0.6) glitters in the light on the ground.
+fn simple_light(lamps: [vec4], light_map: texture2d, light_sampler: sampler, place: vec3, n: vec3, eye: vec3, shine: float) -> vec3 {
+	if has_grid(lamps) {
+		let lit = grid_light(lamps, light_map, place, n, eye, 0.5, 1.0)
+		return lit.diffuse+lit.shine*shine
+	}
+	var c = vec3(0.0)
+	if lamps[MAP].w>0.5 {
+		let uv = map_uv(lamps, place.xz)
+		let m = sample_level(light_map, light_sampler, uv, 0.0).rgb*(lamps[INFO].y*map_fade(uv))
+		c = m*(0.4+0.3*max(n.y, 0.0))
+		if shine>0.6 {
+			let clouds = lamps[CLOUDS]
+			let wave = sin(place.x*3.1+clouds.x*9.0)*sin(place.z*2.7-clouds.y*7.0)+0.6*sin((place.x+place.z)*4.7-clouds.x*13.0)
+			c += m*(shine*(0.25+0.35*wave*wave))
+		}
+	}
+	for i in 0..min(int(lamps[INFO].x), 8) {
+		let lamp = near_lamp(lamps, i, place)
+		let part = (max(dot(n, lamp.way), 0.0)-0.5)*0.6 // the map has the rest
+		c += lamps[COLOURS+i].rgb*(lamp.fade*(part+pow(max(dot(n, normalize(lamp.way+eye)), 0.0), 40.0)*shine))
+	}
+	return max(c, vec3(0.0))
+}
+
+fn room_distance(lamps: [vec4], row: int, place: vec3) -> float {
+	let turn = lamps[row+3]
+	let q = place-lamps[row].xyz
+	return length(max(abs(vec3(q.x*turn.x+q.z*turn.y, q.y, q.z*turn.x-q.x*turn.y))-lamps[row+1].xyz, vec3(0.0)))
+}
+
+// How much of the light from everywhere arrives in a room (engine/render/InteriorVolumes.h); near a door more, 1 outside.
+fn room_open(lamps: [vec4], place: vec3, n: vec3) -> float {
+	var open = float(1.0)
+	for i in 0..min(int(lamps[ROOMS].x), 12) {
+		let row = ROOMS+1+i*4
+		let w = 1.0-smoothstep(0.0, max(lamps[row+1].w, 0.001), room_distance(lamps, row, place))
+		if w<=0.0 { continue }
+		var inside = lamps[row].w
+		let door = lamps[row+2]
+		if door.w>0.0 {
+			let way = door.xyz-place
+			let r = length(way)
+			let near = 1.0-smoothstep(0.0, door.w, r)
+			let facing = 0.5+0.5*select(1.0, dot(n, way)/max(r, 0.0001), r>0.0001)
+			inside += (1.0-inside)*near*near*facing
+		}
+		open = min(open, mix(1.0, inside, w))
+	}
+	return open
+}
+
+// The least light from everywhere: the sky that reaches the soil under grass, where the grid sees none.
+fn room_least(lamps: [vec4], place: vec3) -> float {
+	var least = float(0.0)
+	for i in 0..min(int(lamps[ROOMS].x), 12) {
+		let row = ROOMS+1+i*4
+		let much = lamps[row+3].z
+		if much>0.0 { least = max(least, much*(1.0-smoothstep(0.0, max(lamps[row+1].w, 0.001), room_distance(lamps, row, place)))) }
+	}
+	return least
+}
+
+// Light of all lamps on a surface with this shine, and in w how much of the light from everywhere arrives.
+fn simple_light_and_sky(lamps: [vec4], light_map: texture2d, light_sampler: sampler, place: vec3, n: vec3, eye: vec3, shine: float) -> vec4 {
+	let open = room_open(lamps, place, n)
+	if has_grid(lamps) {
+		let lit = grid_light(lamps, light_map, place, n, eye, 0.5, 1.0)
+		return vec4(lit.diffuse+lit.shine*shine, max(open*lit.open, room_least(lamps, place)))
+	}
+	return vec4(simple_light(lamps, light_map, light_sampler, place, n, eye, shine), max(open, room_least(lamps, place)))
+}
+
+// The same for materials, where a metal tints what shines apart from the rest.
+fn material_light(lamps: [vec4], light_map: texture2d, light_sampler: sampler, place: vec3, n: vec3, eye: vec3, rough: float, bounce: float) -> Lit {
+	let open = room_open(lamps, place, n)
+	let least = room_least(lamps, place)
+	if has_grid(lamps) {
+		var from_grid = grid_light(lamps, light_map, place, n, eye, rough, bounce)
+		from_grid.open = max(from_grid.open*open, least)
+		return from_grid
+	}
+	var lit = Lit { diffuse: vec3(0.0), shine: vec3(0.0), open: max(open, least) }
+	let gloss = 1.0-rough
+	if lamps[MAP].w>0.5 {
+		let uv = map_uv(lamps, place.xz)
+		let fade = lamps[INFO].y*map_fade(uv)
+		lit.diffuse = sample_level(light_map, light_sampler, uv, 0.0).rgb*fade*(0.4+0.3*max(n.y, 0.0))
+		if lamps[TINT].x>0.5&&gloss>0.35 { // the ground along the way that a ray goes on
+			let r = reflect(-eye, n)
+			lit.shine = sample_level(light_map, light_sampler, map_uv(lamps, place.xz+r.xz*(1.0+2.0*max(r.y, 0.0))), 0.0).rgb*(fade*(gloss-0.35)*1.6)
+		}
+	}
+	let power = mix(8.0, 256.0, gloss*gloss)
+	for i in 0..min(int(lamps[INFO].x), 8) {
+		let lamp = near_lamp(lamps, i, place)
+		let facing = max(dot(n, lamp.way), 0.0)
+		lit.diffuse = lit.diffuse+lamps[COLOURS+i].rgb*(lamp.fade*(facing-0.5)*0.6)
+		lit.shine = lit.shine+lamps[COLOURS+i].rgb*(lamp.fade*(facing*pow(max(dot(n, normalize(lamp.way+eye)), 0.0), power)*(power+8.0)*0.04))
+	}
+	lit.diffuse = max(lit.diffuse, vec3(0.0))
+	return lit
+}
+
+struct Key {
+	light: vec3
+	way: vec3
+}
+
+// All lamps as one: their light without the angle of the surface, and the way to them, each with the weight of its light. Skin and hair
+// need a way, and light from behind them too.
+fn key_light(lamps: [vec4], light_map: texture2d, place: vec3, n: vec3) -> Key {
+	let bright = vec3(0.2126, 0.7152, 0.0722)
+	var sum = vec3(0.0)
+	var way = vec3(0.0)
+	if has_grid(lamps) {
+		let cell = floor((place-lamps[GRID].xyz)*lamps[GRID].w)
+		if !inside_grid(cell, lamps[CELLS].xyz) { return Key { light: sum, way: n } }
+		let width = int(lamps[CELLS].w)
+		let head = number(light_map, width, cell_number(cell, lamps[CELLS].xyz))
+		for i in 0..int(head.y) {
+			let lamp = grid_lamp(lamps, light_map, width, int(head.x)+i*2, place, n, true, 4)
+			sum += lamp.light
+			way += lamp.way*dot(lamp.light, bright)
+		}
+	} else {
+		for i in 0..min(int(lamps[INFO].x), 8) {
+			let lamp = near_lamp(lamps, i, place)
+			let light = lamps[COLOURS+i].rgb*lamp.fade
+			sum += light
+			way += lamp.way*dot(light, bright)
+		}
+	}
+	let some = dot(way, way)>0.000000000001
+	return Key { light: sum, way: select(n, way/sqrt(max(dot(way, way), 0.000000000001)), some) }
+}

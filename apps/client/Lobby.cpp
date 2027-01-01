@@ -19,6 +19,7 @@
 #include "engine/view/game/GameView.h"
 #include "engine/core/Hash.h"
 #include "engine/data/JsonCompose.h"
+#include "engine/fledge/Lobby.h"
 #include "engine/game/Tiles.h"
 #include "engine/game/LiveRules.h"
 #include <RmlUi/Core/Input.h>
@@ -29,12 +30,6 @@ using i18n::Args;
 
 namespace {
 
-std::string clockText(int64_t seconds) {
-    char b[32];
-    std::snprintf(b, sizeof b, "%lld:%02lld", (long long)(seconds / 60), (long long)(seconds % 60));
-    return b;
-}
-
 std::string netFile() { return platform::userDataDir() + "/net.txt"; }
 
 } // namespace
@@ -43,12 +38,10 @@ std::string netFile() { return platform::userDataDir() + "/net.txt"; }
 
 void GameClient::loadNetSettings() {
     std::ifstream f(netFile());
-    std::string key, name, address;
-    if (f && std::getline(f, key) && std::getline(f, name) && std::getline(f, address)) {
-        netKey_ = std::strtoull(key.c_str(), nullptr, 16);
-        netName_ = name;
-        if (!address.empty()) netAddress_ = address;
-    }
+    const auto own = fledge::lobby::install(std::string(std::istreambuf_iterator<char>(f), {}));
+    if (own.key) netKey_ = own.key;
+    if (!own.name.empty()) netName_ = own.name;
+    if (!own.address.empty()) netAddress_ = own.address;
     if (!netKey_) {
         std::random_device rd; // only identifies this install for matchmaking ratings
         netKey_ = (uint64_t(rd()) << 32) ^ rd();
@@ -58,9 +51,7 @@ void GameClient::loadNetSettings() {
 
 void GameClient::saveNetSettings() const {
     std::ofstream f(netFile());
-    char key[32];
-    std::snprintf(key, sizeof key, "%llx", (unsigned long long)netKey_);
-    f << key << "\n" << netName_ << "\n" << netAddress_ << "\n";
+    f << fledge::lobby::installed({netKey_, netName_, netAddress_});
 }
 
 // Same identity as net::describeMap(), but through the content reader so packed and mobile builds
@@ -529,19 +520,18 @@ void GameClient::buildLobby(UiState& s) {
     const auto& room = net_->room();
     if (!room) {
         s.lobby = "browse";
-        net::QueueStatusMsg qs = net_->queueStatus();
-        if (qs.state == 2 && !net_->inMatch()) qs.state = 0; // "found" is stale once that match is over
-        s.searching = qs.state != 0;
+        const net::QueueStatusMsg qs = net_->queueStatus();
+        const int state = fledge::lobby::queueState(qs.state, net_->inMatch());
+        s.searching = state != fledge::lobby::kIdle;
         for (auto& q : net_->queues()) {
             UiAction a;
             a.label = loc_.text(q.title);   // server config titles may be "@net.queue.x" keys
-            const bool mine = qs.state != 0 && qs.queueId == q.id;
-            a.active = mine;
-            if (mine) a.cost = qs.state == 2 ? tr("lobby.found")
-                                             : tr("lobby.searching", Args().str("time", clockText(qs.waitedSec)).num("count", qs.inQueue));
+            a.active = s.searching && qs.queueId == q.id;
+            if (const auto note = fledge::lobby::queueNote(state, a.active); !note.empty())
+                a.cost = tr(note, Args().str("time", fledge::lobby::clock(qs.waitedSec)).num("count", qs.inQueue));
             const std::string id = q.id;
-            a.id = addAction([this, id] { net_->joinQueue(id, netMaps_); }, qs.state == 0);
-            a.enabled = qs.state == 0;
+            a.id = addAction([this, id] { net_->joinQueue(id, netMaps_); }, !s.searching);
+            a.enabled = !s.searching;
             s.queues.push_back(a);
         }
         for (auto& r : net_->rooms()) {
@@ -552,10 +542,11 @@ void GameClient::buildLobby(UiState& s) {
             a.cost = tr("lobby.room_line", Args().str("map", mapTitle(r.mapFile, r.mapTitle)).num("occupied", r.occupied).num("slots", r.slots));
             if (r.phase != net::RoomPhase::Lobby) a.tip = tr("lobby.in_game");
             const uint32_t id = r.id;
-            a.enabled = hash != 0 && r.phase == net::RoomPhase::Lobby && r.occupied < r.slots;
+            const auto doors = fledge::lobby::doors(int(r.phase), r.occupied, r.slots, hash != 0);
+            a.enabled = doors.enter;
             a.id = addAction([this, id, hash] { net_->joinRoom(id, hash, false); }, a.enabled);
             a.altLabel = tr("lobby.watch");
-            a.alt = addAction([this, id, hash] { net_->joinRoom(id, hash, true); }, hash != 0);
+            a.alt = addAction([this, id, hash] { net_->joinRoom(id, hash, true); }, doors.watch);
             s.rooms.push_back(a);
         }
         for (size_t i = 0; i < netMaps_.size(); ++i) {
@@ -572,38 +563,31 @@ void GameClient::buildLobby(UiState& s) {
     s.isHost = net_->isHost();
     s.roomTitle = loc_.text(room->name);
     s.roomInfo = mapTitle(room->map.file, room->map.title);
-    bool allReady = true, anyHuman = false;
+    std::vector<fledge::lobby::Seat> seats;
+    for (const auto& sl : room->slots) seats.push_back({sl.clientId, int(sl.kind), sl.ready, !sl.name.empty()});
+    const auto rows = fledge::lobby::room(net_->clientId(), room->hostId, s.isHost, seats);
     for (size_t i = 0; i < room->slots.size(); ++i) {
-        const net::SlotEntry& sl = room->slots[i];
+        const auto& row = rows.rows[i];
         const uint8_t slot = uint8_t(i + 1);
         UiAction a;
-        const bool mine = sl.clientId != 0 && sl.clientId == net_->clientId();
-        a.active = mine;
-        a.label = sl.kind == net::SlotKind::Human ? net::displayName(loc_, sl.name, slot)
-                : sl.kind == net::SlotKind::Bot ? (sl.name.empty() ? tr("lobby.slot_bot") : net::displayName(loc_, sl.name, slot))
-                : sl.kind == net::SlotKind::Closed ? tr("lobby.slot_closed") : tr("lobby.slot_open");
-        if (sl.kind == net::SlotKind::Human && sl.clientId == room->hostId) a.hotkey = tr("lobby.host");
+        a.active = row.mine;
+        a.label = row.title.empty() ? net::displayName(loc_, room->slots[i].name, slot) : tr(row.title);
+        if (row.host) a.hotkey = tr("lobby.host");
         a.cost = tr("lobby.team", Args().num("team", i < room->map.slotTeams.size() ? room->map.slotTeams[i] : int64_t(i + 1)));
-        if (sl.kind == net::SlotKind::Human && sl.ready) a.tip = tr("lobby.is_ready");
-        if (sl.kind == net::SlotKind::Human) {
-            anyHuman = true;
-            if (!sl.ready && sl.clientId != room->hostId) allReady = false;
-        }
-        a.enabled = sl.kind == net::SlotKind::Open;
+        if (row.ready) a.tip = tr("lobby.is_ready");
+        a.enabled = row.free;
         a.id = addAction([this, slot] { net_->takeSlot(slot); }, a.enabled);
-        if (s.isHost && sl.kind != net::SlotKind::Human) { // host cycles open -> bot -> closed -> open
-            const net::SlotKind next = sl.kind == net::SlotKind::Open ? net::SlotKind::Bot
-                                     : sl.kind == net::SlotKind::Bot ? net::SlotKind::Closed : net::SlotKind::Open;
-            a.altLabel = tr(next == net::SlotKind::Bot ? "lobby.make_bot" : next == net::SlotKind::Closed ? "lobby.make_closed" : "lobby.make_open");
-            a.alt = addAction([this, slot, next] { net_->setSlotKind(slot, next); });
+        if (!row.button.empty()) {
+            a.altLabel = tr(row.button);
+            a.alt = addAction([this, slot, next = net::SlotKind(row.next)] { net_->setSlotKind(slot, next); });
         }
-        if (mine) s.myReady = sl.ready;
         s.slots.push_back(a);
     }
+    s.myReady = rows.ready;
     std::string specs;
     for (auto& sp : room->spectators) specs += (specs.empty() ? "" : ", ") + net::displayName(loc_, sp.name, 0);
     if (!specs.empty()) s.spectators = tr("lobby.spectators", Args().str("list", specs));
-    s.canStart = s.isHost && anyHuman && allReady;
+    s.canStart = rows.canStart;
     if (!s.canStart) s.waitHint = tr("lobby.waiting");
 }
 

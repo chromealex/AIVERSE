@@ -1,0 +1,49 @@
+// What a window tells the program: the numbers of `EventType` in engine/platform/Platform.h (tests/fledge/windows.cpp holds them together).
+// An event is its kind, the place x and y, two more numbers (the way of the wheel or of a locked pointer), a code (the button, the key of
+// the system or the finger) and the modifiers.
+const MOUSE_DOWN = 0
+const MOUSE_UP = 1
+const MOUSE_MOVE = 2
+const MOUSE_WHEEL = 3
+const KEY_DOWN = 4
+const KEY_UP = 5
+const CHAR = 6
+const TOUCH_BEGIN = 7
+const TOUCH_MOVE = 8
+const TOUCH_END = 9
+const TOUCH_CANCEL = 10
+const RESIZED = 11
+const FOCUS_GAINED = 12
+const FOCUS_LOST = 13
+const QUIT = 14
+
+const SHIFT = 1
+const CONTROL = 2
+const ALT = 4
+const SUPER = 8
+const REPEAT = 0x100 // a key that is held down
+const SYSTEM = 0x200 // a key together with Alt, for the system first (Windows)
+const RIGHT = 0x400 // the right one of two keys with the same number (Windows)
+
+// How a program appears: `WindowPresence`
+const FOREGROUND = 0
+const BACKGROUND = 2
+
+const WINDOWED = 0
+const MAXIMIZED = 1
+const FULLSCREEN = 2
+
+// The wishes of a program for its window, as the host gives them
+const W_WIDTH = 0
+const W_HEIGHT = 1
+const W_LEAST_WIDTH = 2
+const W_LEAST_HEIGHT = 3
+const W_RESIZABLE = 4
+const W_KEEP_ASPECT = 5
+const W_MODE = 6
+const W_PRESENCE = 7
+const W_TOUCH = 8 // the left button is a finger
+const W_COLOR = 9 // of the empty window: 0xBBGGRR
+
+// An event that is nothing but its kind
+fn simple(tell: fn(int, f32, f32, f32, f32, long, int), kind: int) { tell(kind, 0.0, 0.0, 0.0, 0.0, 0, 0) }

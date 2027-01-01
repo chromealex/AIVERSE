@@ -22,7 +22,7 @@
     "docs/runtime-flags.md",
     "engine/platform/WindowPresence.h",
     "engine/platform/linux/PlatformLinux.cpp",
-    "engine/platform/macos/PlatformMac.mm",
+    "engine/platform/macos/PlatformMac.cpp",
     "engine/platform/windows/PlatformWin32.cpp",
     "run-tests.sh",
     "skills/verification/nemi-visual-qa/SKILL.md",
@@ -46,7 +46,7 @@
       "note": "WindowPresence.h parses NEMI_NO_FOCUS / NEMI_BACKGROUND / --no-focus; the macOS, Windows and Linux platform layers and the macOS, Windows and Linux Studio shells show their window without activation in no-focus mode.",
       "evidence": [
         "engine/platform/WindowPresence.h",
-        "engine/platform/macos/PlatformMac.mm",
+        "engine/platform/macos/PlatformMac.cpp",
         "engine/platform/windows/PlatformWin32.cpp",
         "engine/platform/linux/PlatformLinux.cpp",
         "apps/studio-native/mac/Main.mm",
@@ -105,7 +105,7 @@
       "note": "Launch-time window flags only (one environment read cached per process); nothing runs per frame and nothing allocates in hot paths.",
       "evidence": [
         "engine/platform/WindowPresence.h",
-        "engine/platform/macos/PlatformMac.mm"
+        "engine/platform/macos/PlatformMac.cpp"
       ]
     },
     "platforms": {

@@ -1,11 +1,11 @@
-// Sectioned overlay animation, reusable across any game and cinematics.
+// Sectioned overlay animation, reusable across any game and cinematics. The rules are in engine/fledge/montage.fdg.
 // Local animation tracks only: never authoritatively commits damage/movement.
 #pragma once
 #include "AnimationPlayback.h"
+#include "engine/animation/fledge/Sections.h"
 #include <algorithm>
 #include <cmath>
 #include <memory>
-#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -25,27 +25,29 @@ struct MontageDefinition {
     float blendIn=0.1f, blendOut=0.1f;
     std::vector<MontageSection> sections;
     std::vector<uint8_t> mask;
+    std::vector<fledge::MontagePart> parts; // what compile() makes of the sections, with the times of all notifies
+    std::vector<float> times;
 
     static std::shared_ptr<const MontageDefinition> compile(MontageDefinition d) {
-        if (!d.model || d.slot.empty() || d.slot.size()>128 ||
-            d.sections.empty() || d.sections.size()>128 ||
-            d.blendIn<0 || d.blendOut<0 ||
-            !std::isfinite(d.blendIn) || !std::isfinite(d.blendOut))
+        if (!d.model || !fledge::montagePossible(d.slot,d.sections.size(),d.blendIn,d.blendOut))
             throw std::invalid_argument("montage: invalid definition");
-        std::set<std::string> names;
+        std::vector<std::string> names;
+        std::vector<float> clips;
+        std::vector<uint8_t> named;
+        d.parts.clear();
+        d.times.clear();
         for (const auto& sec:d.sections) {
-            if (sec.name.empty() || !names.insert(sec.name).second ||
-                sec.clip<0 || size_t(sec.clip)>=d.model->clips.size() ||
-                !std::isfinite(sec.begin) || !std::isfinite(sec.end) ||
-                sec.begin<0 || sec.end<=sec.begin ||
-                sec.end>d.model->clips[size_t(sec.clip)].duration ||
-                sec.next < -1 || sec.next>=int(d.sections.size()))
-                throw std::invalid_argument("montage: invalid section");
-            for (const auto& key:sec.notifies)
-                if (key.name.empty() || !std::isfinite(key.time) ||
-                    key.time<sec.begin || key.time>sec.end)
-                    throw std::invalid_argument("montage: invalid notify");
+            const bool known=sec.clip>=0 && size_t(sec.clip)<d.model->clips.size();
+            names.push_back(sec.name);
+            clips.push_back(known?d.model->clips[size_t(sec.clip)].duration:-1.f);
+            d.parts.push_back({sec.begin,sec.end,clips.back(),sec.next,int(d.times.size()),int(sec.notifies.size())});
+            for (const auto& key:sec.notifies) {
+                d.times.push_back(key.time);
+                named.push_back(!key.name.empty());
+            }
         }
+        if (const auto fault=fledge::montageFault(names,d.parts,clips,d.times,named); !fault.empty())
+            throw std::invalid_argument(fault);
         if (d.maskRoot>=int(d.model->nodes.size()))
             throw std::invalid_argument("montage: invalid bone mask");
         if (d.maskRoot>=0) d.mask=render::subtreeMask(*d.model,d.maskRoot);
@@ -81,7 +83,7 @@ public:
     static bool play(MontagePlayback& data, std::shared_ptr<const MontageDefinition> definition,
               int section=0, float speed=1.f) {
         if (!definition || section<0 ||
-            section>=int(definition->sections.size()) ||
+            section>=int(definition->parts.size()) ||
             !(speed>0) || !std::isfinite(speed)) return false;
         data.definition_=std::move(definition);
         data.section_=section;
@@ -105,30 +107,22 @@ public:
     static const std::vector<AnimationNotifyEvent>& events(const MontagePlayback& data) {return data.events_;}
     static void update(MontagePlayback& data, float dt) {
         data.events_.clear();
-        if (!data.active_ || !std::isfinite(dt) || dt<=0) return;
-        float remaining=dt*data.speed_;
-        if (!std::isfinite(remaining)) { stop(data); data.error_="invalid playback time"; return; }
-        for (int transitions=0;data.active_ && remaining>0; ++transitions) {
-            if (transitions>=64) {
-                stop(data);data.error_="section transition budget exceeded";return;
-            }
-            const auto& sec=data.definition_->sections[size_t(data.section_)];
-            const float step=std::min(remaining,std::max(0.f,sec.end-data.time_));
-            const float from=data.enter_?std::nextafter(data.time_,-INFINITY):data.time_;
-            const auto crossings=clipNotifies(sec.notifies,
-                data.definition_->model->clips[size_t(sec.clip)].duration,
-                from,double(data.time_+step),false,4096-data.events_.size());
-            if (!crossings) {stop(data);data.error_="notify overflow";return;}
-            for (const auto& ev:*crossings) data.events_.push_back(ev);
-            data.enter_=false;
-            data.time_+=step;
-            remaining-=step;
-            if (data.time_+1.e-6f<sec.end) break;
-            if (sec.next<0) {data.active_=false; break;}
-            data.section_=sec.next;
-            data.time_=data.definition_->sections[size_t(data.section_)].begin;
-            data.enter_=true;
+        if (!data.active_) return;
+        const auto& d=*data.definition_;
+        thread_local std::vector<fledge::MontageMark> passed;
+        fledge::MontageNow now{data.section_,data.time_,data.speed_,data.enter_,data.active_};
+        switch (fledge::goMontage(d.parts,d.times,now,dt,passed)) {
+            case fledge::MontageFault::NoTime: data.error_="invalid playback time"; break;
+            case fledge::MontageFault::TooFar: data.error_="section transition budget exceeded"; break;
+            case fledge::MontageFault::TooMany: data.error_="notify overflow"; break;
+            default: break;
         }
+        for (const auto& m:passed)
+            data.events_.push_back({d.sections[size_t(m.section)].notifies[size_t(m.key)].name,m.time,m.cycle,size_t(m.key)});
+        data.section_=now.section;
+        data.time_=now.time;
+        data.enter_=now.enters;
+        data.active_=now.active;
     }
     // Override blending of the played clip's channels into the graph pose.
     // Skipped if clip finished/asset incompatible. Must execute after graph
@@ -137,12 +131,7 @@ public:
         if (!data.active_ || !data.definition_ || data.definition_->model!=&model ||
             pose.size()!=model.nodes.size()) return false;
         const auto& sec=data.definition_->sections[size_t(data.section_)];
-        float weight=1.f;
-        if (data.definition_->blendIn>0)
-            weight=std::min(weight,(data.time_-sec.begin)/data.definition_->blendIn);
-        if (sec.next<0 && data.definition_->blendOut>0)
-            weight=std::min(weight,(sec.end-data.time_)/data.definition_->blendOut);
-        weight=std::clamp(weight,0.f,1.f);
+        const float weight=fledge::montageWeight(data.definition_->parts[size_t(data.section_)],data.time_,data.definition_->blendIn,data.definition_->blendOut);
         if (weight<=0) return false;
         const auto* mask=data.definition_->mask.empty()?nullptr:&data.definition_->mask;
         render::sampleClip(model.clips[size_t(sec.clip)],data.time_,pose,weight,mask);

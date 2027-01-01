@@ -3,18 +3,15 @@
 // in five bands of wavelength from 2.3 km to 1 cm. Every band moves all the time; a band shows as soon as its waves are wider
 // than a pixel, until then the light sees it as roughness. So coming closer only adds, on a plane and on a planet.
 //
-// A shader that needs the surface takes SeaWaves::glsl(first): two array sheets in slots `first` and `first`+1, the block U1.
-//   vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open,float rise)   the way a point of the still sea goes: east, north, up, metres
-//   vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam)  slopes that can be seen, variance of those that can not
-//   vec4 seaSurf(vec2 q,float dc,float d)                   surf: height, foam, share, growth towards deeper water
-// q: metres east and north of the eye (seaQ); d: depth, dc: depth without the small forms of the bed; pix: size of a pixel;
-// open: the share of an open sea's waves that comes here, y: of its surf.
+// A shader that needs the surface uses engine/render/shaders/sea_waves.fdg, with the two array sheets and the block U1 that bind() gives.
+// The transform is engine/render/shaders/sea_transform.fdg.
 //
 // The RHI draws into RGBA16F only, so every band is scaled to a few units before the transform and back after it: a half
 // float then keeps slopes to a thousandth. The levels of the sheets are drawn, the RHI makes none for RGBA16F.
 // GPU-TWIN: the transform runs on the GPU only; the CPU sums the largest of the same waves (NereidSeaHeight.h).
 #include "NereidSeaGpu.h"
 #include "NereidSeaSpectrum.h"
+#include "engine/render/shaders/generated/sea_transform.h"
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -41,19 +38,10 @@ struct SeaModel {
     bool operator==(const SeaModel&)const=default;
 };
 
-inline constexpr const char* kNoiseGlsl=R"(
-uint hsh(ivec3 p,uint s){ uvec3 q=uvec3(p); uint h=s*0x9E3779B1u; h=(h^q.x)*0x85EBCA77u; h^=h>>15; h=(h^q.y)*0xC2B2AE3Du; h^=h>>13; h=(h^q.z)*0x27D4EB2Fu; h^=h>>16; return h*0x165667B1u^(h>>11); }
-vec3 h3(uint h){ return vec3(h&1023u,(h>>10)&1023u,(h>>20)&1023u)/1023.; }
-// Gradient noise; b: lattice cell, f: position from it.
-float noisy(ivec3 b,vec3 f,uint s){ vec3 fl=floor(f); ivec3 i=b+ivec3(fl); vec3 w=f-fl, u=w*w*w*(w*(w*6.-15.)+10.); float v=0.;
-  for(int k=0;k<8;k++){ ivec3 c=ivec3(k&1,k>>1&1,k>>2); vec3 m=mix(1.-u,u,vec3(c)); v+=m.x*m.y*m.z*dot(h3(hsh(i+c,s))*2.-1.,w-vec3(c)); } return v*1.5; }
-)";
-
 class SeaWaves {
 public:
     static constexpr int kBands=kSeaBands,kTextures=2;
     static constexpr const double (&kLong)[kBands]=kSeaLong,(&kTurn)[kBands]=kSeaTurn;
-    static constexpr double kShoal[kBands]={3.2,1.3,.35,.10,.03};
     static constexpr double kLoop=kSeaLoop;
     static constexpr double kBeach=.035;                // slope of a beach, for the pace of the surf: a gentler one packs the fronts too close on the usual sand
 
@@ -76,11 +64,10 @@ public:
         }
         gfx::SamplerDesc s;s.addressU=s.addressV=gfx::SamplerAddressMode::Repeat;s.maxAnisotropy=n_>128?8.f:4.f;sampler_=dev.createSampler(s);
         const std::vector<gfx::PixelFormat> two(2,gfx::PixelFormat::RGBA16F),four(4,gfx::PixelFormat::RGBA16F);
-        const std::string n="#define SIDE "+std::to_string(n_)+"\n";
-        return step_[3].valid()&&flat_[3].valid()&&small_[1].valid()&&sheet_[1].valid()&&moment_.init(dev,"sea moment",{n+kMoment,1,1,two})&&
-               turn_.init(dev,"sea transform",{n+kStep,2,1,two})&&band_.init(dev,"sea band",{n+kBand,3,1,two})&&
-               level_.init(dev,"sea levels",{n+kLevel+kLevelTwo,2,1,four})&&last_level_.init(dev,"sea level",{n+kLevel+kLevelOne,2,1,two})&&
-               shrink_.init(dev,"sea bands, an eighth",{n+kLevel+kShrink,2,1,two});
+        return step_[3].valid()&&flat_[3].valid()&&small_[1].valid()&&sheet_[1].valid()&&moment_.init(dev,"sea moment",{NEMI_SEA_TEXT(sea_transform::moment),1,1,two})&&
+               turn_.init(dev,"sea transform",{NEMI_SEA_TEXT(sea_transform::turn),2,1,two})&&band_.init(dev,"sea band",{NEMI_SEA_TEXT(sea_transform::band),3,1,two})&&
+               level_.init(dev,"sea levels",{NEMI_SEA_TEXT(sea_transform::level_two),2,1,four})&&last_level_.init(dev,"sea level",{NEMI_SEA_TEXT(sea_transform::level_one),2,1,two})&&
+               shrink_.init(dev,"sea bands, an eighth",{NEMI_SEA_TEXT(sea_transform::shrink),2,1,two});
     }
     /// Other wind or swell over the same sea comes as another belt of wind does (settle()); another sea is there at once.
     void set(const SeaModel& m) {
@@ -102,13 +89,13 @@ public:
         const Vec up=model_.up(eye);
         if(!stale_&&length(at_)>.5&&dot(up,at_)>.985){next_.stop();return;}
         const SeaWind wind=windAt(up);whole|=key_<0;
-        if(key_<0||differs(wind,wind_)) {
+        if(key_<0||windsDiffer(wind,wind_)) {
             // A wind that goes on changing does not begin the work anew, or it would never come to an end.
-            if(!next_.busy()||(whole&&differs(wind,next_.wind())))next_.begin(wind,n_);
+            if(!next_.busy()||(whole&&windsDiffer(wind,next_.wind())))next_.begin(wind,n_);
             if(!next_.step(whole))return;
             take(dev);
         }
-        next_.stop();place(up);stale_=differs(wind,wind_);
+        next_.stop();place(up);stale_=windsDiffer(wind,wind_);
     }
     /// The waves of another wind are being worked out.
     bool settling()const{return next_.busy();}
@@ -134,19 +121,9 @@ public:
     double height(Vec place,double depth,double open=1,double* aside=nullptr)const {
         if(aside)*aside=0;
         if(!windy()||depth<=0)return 0;
-        const double e=dot(place,east_),n=dot(place,north_),t=std::fmod(last_,kLoop);
-        double qe=e,qn=n,up=0;
-        for(int pass=0;pass<3;++pass) {                 // the point of the still sea that has come to stand here
-            double de=0,dn=0;up=0;
-            for(size_t b=0;b<big_.size();++b) {
-                const double shoal=(1-std::exp(-depth/kShoal[b]))*open;
-                const WaveSum s=sumWaves(big_[b],pass<2?big_[b].near:big_[b].size(),qe,qn,t);
-                de+=s.east*shoal;dn+=s.north*shoal;up+=s.up*shoal;
-            }
-            if(pass<2){qe=e-de;qn=n-dn;}
-            else if(aside)*aside=std::hypot(de,dn);
-        }
-        return up;
+        const WaveSum s=standingWaves(big_,dot(place,east_),dot(place,north_),std::fmod(last_,kLoop),depth,open);
+        if(aside)*aside=s.east;
+        return s.up;
     }
     Vec origin()const{return at_;}                      // unit; east() and north() are the level axes there
     Vec east()const{return east_;}
@@ -163,24 +140,11 @@ public:
         for(Program* p:{&moment_,&turn_,&band_,&level_,&last_level_,&shrink_})p->shutdown(dev);
         next_={};key_=-1;at_={};fresh_=stale_=true;settled_=false;
     }
-    static std::string glsl(int first) {
-        const auto t=[&](int i){return "tex"+std::to_string(first+i);};
-        return std::string(kNoiseGlsl)+"uniform highp sampler2DArray "+t(0)+","+t(1)+";\n#define SEA_MOVE "+t(0)+"\n#define SEA_SLOPE "+t(1)+"\n"+kSurface;
-    }
 
 private:
     SeaWind windAt(Vec up)const {
-        double blow=model_.heading;
-        if(!model_.ownWind) {                           // trade winds, westerlies, polar winds
-            const double lat=std::asin(std::clamp(up.y,-1.0,1.0)),a=std::fabs(lat)*180/kPi,side=lat<0?-1:1;
-            const bool west=model_.locked||model_.dayHours>200||a<30||a>62;
-            blow=(west?kPi:0)+side*(west?.45:.4);
-        }
+        const double blow=model_.ownWind?model_.heading:beltHeading(up.y,model_.locked||model_.dayHours>200);
         return {model_.gravity,model_.windMS,model_.swell,blow,model_.seed};
-    }
-    static bool differs(SeaWind a,const SeaWind& b) {
-        const double turn=a.heading-b.heading;a.heading=b.heading;
-        return !(a==b)||std::fabs(std::atan2(std::sin(turn),std::cos(turn)))>.3;
     }
     void place(Vec up){at_=up;east_=normalize(std::fabs(up.y)>.9999?Vec{0,0,1}:cross({0,1,0},up));north_=cross(up,east_);}
     void take(gfx::Device& dev) {
@@ -228,17 +192,8 @@ private:
 
     void fill(Vec eye,double t) {
         const double e=dot(eye,east_),n=dot(eye,north_);
-        const auto part=[](double x){return float(x-std::floor(x));};
         u_.east=pack(east_,t);u_.north=pack(north_,model_.gravity);u_.state={windy()?1.f:0.f,float(rest_),float(kBeach),0};
-        for(int i=0;i<kBands;++i) {
-            const double c=std::cos(kTurn[i]),s=std::sin(kTurn[i]),l=kLong[i];
-            u_.turn[i]={float(c/l),float(s/l),float(n_/l),float(kShoal[i])};u_.from[i]={part((c*e+s*n)/l),part((c*n-s*e)/l),0,0};
-        }
-        constexpr double wide[8][2]={{1900,900},{430,270},{137,137},{41,41},{71,71},{19,19},{12,12},{6,6}};
-        for(int i=0;i<8;++i) {
-            const double a=e/wide[i][0],b=n/wide[i][1];
-            u_.cell[i][0]=int32_t(std::floor(a));u_.cell[i][1]=int32_t(std::floor(b));u_.cell[i][2]=u_.cell[i][3]=0;u_.at[i]={part(a),part(b),0,0};
-        }
+        seaSheets(e,n,n_,&u_.turn[0].x);
     }
 
     static constexpr int kSmallLevel=3,kSmall=1<<kSmallLevel;
@@ -249,93 +204,7 @@ private:
     std::array<gfx::TextureHandle,4> step_{},flat_{};std::array<gfx::TextureHandle,2> sheet_{},small_{};gfx::TextureHandle start_;
     std::array<gfx::TextureViewHandle,2> view_{};gfx::SamplerHandle sampler_;
     Program moment_,turn_,band_,level_,last_level_,shrink_;
-    struct {float4 east,north,state,turn[kBands],from[kBands],at[8];int32_t cell[8][4];} u_{};
-
-    static constexpr const char* kSurface=R"(
-layout(std140) uniform U1 { vec4 wEast,wNorth,wState,wTurn[5],wFrom[5],wAt[8]; ivec4 wCell[8]; };   // east.w: seconds, north.w: gravity; state: wind, rest of the slopes, beach
-vec2 seaQ(vec3 p){ return vec2(dot(p,wEast.xyz),dot(p,wNorth.xyz)); }
-vec2 seaUv(vec2 q,int i){ vec4 r=wTurn[i]; return wFrom[i].xy+vec2(r.x*q.x+r.y*q.y,r.x*q.y-r.y*q.x); }
-float seaNoise(vec2 q,int i,float wx,float wy,float t,uint s){ return noisy(ivec3(wCell[i].xy,0),vec3(wAt[i].xy+q/vec2(wx,wy),t),s); }     // fixed to the planet
-float seaShoal(int i,float d,float open){ return (1.-exp(-max(d,0.)/wTurn[i].w))*(i>2?mix(.4,1.,open):open); }     // ripples need no run
-// A wind is never even.
-float seaGust(vec2 q,float pix){ float a=smoothstep(400.,130.,pix), b=smoothstep(90.,30.,pix), g=0.; if(a>0.) g+=.30*a*seaNoise(q,0,1900.,900.,wEast.w*.004,401u); if(b>0.) g+=.35*b*seaNoise(q,1,430.,270.,wEast.w*.012,402u); return clamp(1.+g,.5,1.5); }
-// All of it follows the smooth bed: the cells of the sharp one are metres wide, and an aslant shore would cut the fronts into teeth.
-// wide: the part of a wave its front takes. A mesh gives it three of its points at least; what is thinner stands up in single triangles.
-vec4 seaFront(vec2 q,float dc,float wide){
-  float in1=smoothstep(8.,3.,dc)*smoothstep(-.35,.05,dc)*wState.x; if(in1<=0.) return vec4(0.);
-  float n=seaNoise(q,2,137.,137.,.5,411u)+.4*seaNoise(q,3,41.,41.,.5,413u);
-  float ph=(wEast.w+2.*sqrt(max(dc,0.)/wNorth.w)/wState.z)/8.98246+n*.55, u=fract(ph), low=max(dc,0.);
-  float set=clamp(.80+1.15*seaNoise(q,4,71.,71.,ph*.61,412u)+.6*seaNoise(q,5,19.,19.,ph*.83,414u),.06,1.4);     // no two waves alike, none the same along the beach
-  float H=min(.42*low+.10,.80)*set*in1, face=smoothstep(1.-wide,1.,u), back=exp(-u*4.6), br=smoothstep(2.3,1.,low)*smoothstep(.2,.6,set);
-  float e=clamp((u-1.+wide)/wide,0.,1.), grow=dc>.02?H*(6.*e*(1.-e)/wide-4.6*back)/(sqrt(wNorth.w*dc)*wState.z*8.98246):0.;
-  float wash=smoothstep(.55,.12,dc)*(.30+.62*exp(-u*2.6));     // the strip of white water a wave leaves along the sand
-  return vec4(H*(face+back-.22),in1*max(br*min(set*1.25,1.2)*(max(face*face,exp(-u*6.5))+.05),wash*1.1),in1*max(br,wash*8.),grow); }
-// How high a beach is washed over the still sea, on average, metres. b: slope of the sand. Some five metres of the way on any beach, none up a wall.
-float seaReach(float b,float surf){ return surf*wState.x*clamp(4.5*b,.08,.42)*smoothstep(.6,.3,b); }
-// The wave's last way, up the sand and back. Where a front comes to the edge of the still sea, the water goes on as a stone thrown uphill does:
-// fast up, slower back, and it ends as the next one comes. z: height of the sand over the still sea, rise: slope of the smooth bed.
-// Gives metres of water on the sand, foam, wet sand, its gloss; slip: metres the water has gone, for what floats on it.
-vec4 seaSwash(vec2 q,float z,vec2 rise,float surf,float pix,out vec2 slip){ slip=vec2(0.); float b=length(rise), reach=seaReach(b,surf); if(reach<.004||z>reach*2.2) return vec4(0.);
-  float n=seaNoise(q,2,137.,137.,.5,411u)+.4*seaNoise(q,3,41.,41.,.5,413u), ph=wEast.w/8.98246+n*.55, near=smoothstep(2.,.5,pix);
-  float set=clamp(.85+.55*seaNoise(q,4,71.,71.,ph*.61,412u)+.3*seaNoise(q,5,19.,19.,ph*.83,414u),.35,1.45);                     // the wave that was in the surf
-  if(near>0.){ ph+=.05*near*seaNoise(q,6,12.,12.,ph*.3,415u); set*=1.+near*(.20*seaNoise(q,6,12.,12.,ph*.4,416u)+.13*seaNoise(q,7,6.,6.,ph*.6,417u)); }       // tongues
-  float u=fract(ph), x=pow(min(u/.93,1.),.65), P=4.*x*(1.-x), up=smoothstep(0.,.05,u)*(1.-smoothstep(.22,.42,u)), Z=reach*set*(P*1.06-.06), s=(Z-z)/max(b,.02);
-  float wall=max(pix*.7,.03), in1=smoothstep(-wall,wall,s), film=max(Z-z,0.)*mix(.22,.5,up);
-  float foam=in1*(mix(.42,1.05,up)*exp(-max(s,0.)/mix(.22,1.1,up))+mix(.16,.62,up)*(1.-.45*u)*exp(-max(s,0.)/7.));
-  float edge=reach*(1.28+.18*seaNoise(q,5,19.,19.,.5,418u)), wet=smoothstep(edge*1.12,edge*.9,z);                                 // what the last waves reached stays wet
-  slip=rise/max(b,1e-3)*(reach/max(b,.05)*P); return vec4(film,foam,max(wet,in1),max(in1,wet*mix(.8,.3,up)*exp(-2.5*max(z-max(Z,0.),0.)/reach))); }
-vec4 seaSurf(vec2 q,float dc,float d){ return seaFront(q,dc,.12); }
-// spacing: of the points that are moved. rise: slope of the smooth bed.
-vec3 seaMove(vec2 q,float d,float dc,float spacing,vec2 open,float rise){ vec3 m=vec3(0.); float g=seaGust(q,spacing);
-  for(int i=0;i<5;i++){ float lod=log2(max(spacing*wTurn[i].z,1e-3))+1.5; if(lod>7.) continue; m+=textureLod(SEA_MOVE,vec3(seaUv(q,i),float(i)),max(lod,0.)).xyz*seaShoal(i,d,open.x)*(i>2?g:1.); }
-  m*=wState.x; if(spacing<8.&&dc<14.){ float wide=max(.12,3.*spacing*rise/(sqrt(wNorth.w*max(dc,.05))*wState.z*8.98246)); m.z+=seaFront(q,dc,min(wide,.6)).x*open.y*smoothstep(8.,2.5,spacing)*smoothstep(.9,.4,wide); }
-  m.z=max(m.z,-.6*max(d,0.)); return m; }                // a trough does not lay the bed bare
-#ifdef SEA_FRAGMENT
-vec4 seaSlope(vec2 q,float d,float pix,float open,out float foam){ vec2 s=vec2(0.), v=vec2(wState.y); foam=0.; float g=seaGust(q,pix);
-  for(int i=0;i<5;i++){ float a=seaShoal(i,d,open)*(i>2?g:1.); vec2 u=seaUv(q,i); vec4 t=texture(SEA_SLOPE,vec3(u,float(i)));
-    // The coarsest level still has a pattern: repeated a thousand times in a pixel it weaves a cloth over a far sea. Its middle is the mean.
-    float mean=smoothstep(24.,64.,pix*wTurn[i].z); t=mix(t,vec4(0.,0.,textureLod(SEA_SLOPE,vec3(.5,.5,float(i)),16.).zw),mean);
-    s+=t.xy*a; v+=max(t.zw-t.xy*t.xy,0.)*a*a; if(i<3) foam+=mix(texture(SEA_MOVE,vec3(u,float(i))).w,textureLod(SEA_MOVE,vec3(.5,.5,float(i)),16.).w,mean)*a*a*g; }
-  return vec4(s*wState.x,v*wState.x+2e-5); }
-#endif
-)";
-    // The spectrum at a moment: height, the sideways way of the water and their slopes, two real fields in a complex one.
-    static constexpr const char* kMoment=R"(
-layout(std140) uniform U0 { vec4 uBand[5],uMore[5],uAt; };
-uniform highp sampler2D tex0; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-vec2 im(vec2 v){ return vec2(-v.y,v.x); }
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int i=p.x/SIDE; ivec2 c=ivec2(p.x%SIDE,p.y); vec4 g=uBand[i]; vec2 n=vec2(c.x<SIDE/2?c.x:c.x-SIDE,c.y<SIDE/2?c.y:c.y-SIDE)*6.2831853/g.x, k=vec2(g.y*n.x-g.z*n.y,g.z*n.x+g.y*n.y);
-  float l=length(k); vec4 h=texelFetch(tex0,p,0); if(l<=0.){ a=b=vec4(0.); return; }
-  float w=sqrt(uAt.y*l*(1.+l*l/(uAt.z*uAt.z))); w=floor(w/6.13592315e-3+.5); w=6.2831853*fract(w*(uAt.x/1024.)); float cs=cos(w), sn=sin(w), f=uMore[i].x;
-  vec2 z=vec2(h.x*cs+h.y*sn,h.y*cs-h.x*sn)+vec2(h.z*cs-h.w*sn,h.w*cs+h.z*sn), iz=im(z);
-  a=vec4(z+im(iz*k.x/l),iz*k.y/l+im(iz*k.x*f)); b=vec4(iz*k.y+im(-z*k.x*k.x/l),-z*k.y*k.y/l+im(-z*k.x*k.y/l))*f; }
-)";
-    // One step of the transform (Stockham) by two or by four, all bands side by side.
-    static constexpr const char* kStep=R"(
-layout(std140) uniform U0 { ivec4 uAt; };   // points done, down, by
-uniform highp sampler2D tex0,tex1; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-vec4 turn(vec4 v,vec2 w){ return vec4(v.x*w.x-v.y*w.y,v.x*w.y+v.y*w.x,v.z*w.x-v.w*w.y,v.z*w.y+v.w*w.x); }
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int h=uAt.x, n=uAt.z*h, x=uAt.y>0?p.y:p.x%SIDE, base=p.x-p.x%SIDE, j=(x/n)*h+x%h; float g=6.2831853*float(x%n)/float(n); a=b=vec4(0.);
-  for(int r=0;r<uAt.z;r++){ int i=j+r*(SIDE/uAt.z); ivec2 s=uAt.y>0?ivec2(p.x,i):ivec2(base+i,p.y); vec2 w=vec2(cos(g*float(r)),sin(g*float(r))); a+=turn(texelFetch(tex0,s,0),w); b+=turn(texelFetch(tex1,s,0),w); } }
-)";
-    // A band by itself: the way of the water and foam; slopes and their squares, whose mean over a pixel says how rough it is.
-    static constexpr const char* kBand=R"(
-layout(std140) uniform U0 { vec4 uBand[5],uMore[5],uAt; };
-uniform highp sampler2D tex0,tex1,tex2; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-void main(){ ivec2 p=ivec2(gl_FragCoord.xy); int i=p.x/SIDE; float k=1./uBand[i].w, f=k/uMore[i].x; vec4 A=texelFetch(tex0,p,0)*vec4(k,k,k,f), B=texelFetch(tex1,p,0)*f; float xx=1.+B.y, yy=1.+B.z, J=xx*yy-B.w*B.w;
-  float fold=i==0?.62:i==1?.50:i==2?.38:-9., fo=clamp((fold-J)*2.6,0.,1.), old=texelFetch(tex2,p,0).w; a=vec4(A.y,A.z,A.x,max(fo,old*exp(-uAt.w/(i==0?5.:i==1?3.2:1.2))));
-  vec2 s=vec2(A.w/max(xx,.35),B.x/max(yy,.35)); b=vec4(s,s*s); }
-)";
-    // A level of the sheets: the mean of what lies under its point. Two bands in a pass, the last one alone.
-    static constexpr const char* kLevel=R"(
-layout(std140) uniform U0 { ivec4 uAt; };   // two bands, level, how much smaller the source is
-uniform highp sampler2D tex0,tex1; layout(location=0) out vec4 a; layout(location=1) out vec4 b;
-void mean(int band,out vec4 x,out vec4 y){ ivec2 p=ivec2(gl_FragCoord.xy), o=ivec2(band*(SIDE>>uAt.w),0); if(uAt.z==0){ x=texelFetch(tex0,p+o,0); y=texelFetch(tex1,p+o,0); return; }
-  int k=1<<uAt.z>>1; x=y=vec4(0.); vec2 z=1./vec2(float(SIDE>>uAt.w)*5.,float(SIDE>>uAt.w)); for(int j=0;j<k;j++) for(int i=0;i<k;i++){ vec2 u=(vec2((p<<uAt.z)+o+ivec2(i,j)*2)+1.)*z; x+=textureLod(tex0,u,0.); y+=textureLod(tex1,u,0.); } x/=float(k*k); y/=float(k*k); }
-)";
-    static constexpr const char* kLevelTwo="layout(location=2) out vec4 c; layout(location=3) out vec4 d;\nvoid main(){ mean(uAt.x,a,b); mean(uAt.y,c,d); }\n";
-    static constexpr const char* kShrink="void main(){ mean(0,a,b); }\n";
-    static constexpr const char* kLevelOne="void main(){ mean(uAt.x,a,b); }\n";
+    struct {float4 east,north,state,turn[kBands],from[kBands],at[8],cell[8];} u_{};       // the rows of sea_waves.fdg
 };
 
 } // namespace nemi::render::nereidsea

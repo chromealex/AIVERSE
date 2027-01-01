@@ -1,0 +1,48 @@
+// ProjectMechanics.h. Bind the actual map units once, before the match
+// seals project persistence. GPU-TWIN and SIMD exempt for map registration.
+use game/command
+use game/match_run as run
+use game/pools
+use game/rule_scripts as scripts
+use game/workshop_actions as dispatch
+use game/workshop_fields as fields
+use game/workshop_physics as physics
+use game/workshop_rules as rules
+use game/workshop_time as timing
+use game_data as data
+
+const ID = "project_mechanics"
+
+struct Runtime { time: timing.Runtime, physical: physics.Runtime, logic: rules.Runtime }
+
+fn _act(r: Runtime, id: str, c: command.Command) -> bool {
+	let group = dispatch.group(id)
+	if group==dispatch.TIME { return timing.action(r.time,id,c) }
+	if group==dispatch.PHYSICS { return physics.action(r.physical,id,c) }
+	if group==dispatch.RULES { return rules.action(r.logic,id,c) }
+	return false
+}
+
+fn install(m: run.Run, s: scripts.Scripts, cfg, map_: data.Node, placed: [pools.Entity]) -> ! {
+	if cfg.kind!=data.OBJECT||len(cfg.names)!=0 { fail("Configure project_mechanics on map entities") }
+	let rows = fields.read(map_,placed,e=>pools.alive(m.g.living,e))?
+	s.native_orders[ID] = (d,c)=>false
+	if len(rows)==0 { return }
+	let time = timing.install(m,rows)?
+	let physical = physics.install(m,rows)?
+	let logic = rules.install(m,rows,s)?
+	let groups = [false,false,false,false]
+	for d in s.commands {
+		if d.native!=ID { continue }
+		let group = dispatch.group(d.id)
+		if group==0 { fail("Unknown mechanics command group: "+d.id) }
+		groups[group] = true
+	}
+	if !any(groups,x=>x) { return }
+	let cursors = dispatch.install(m)
+	if groups[dispatch.TIME] { timing.actions(time,rows)? }
+	if groups[dispatch.PHYSICS] { physics.actions(physical,rows)? }
+	if groups[dispatch.RULES] { rules.actions(logic,rows)? }
+	let r = Runtime { time,physical,logic }
+	s.native_orders[ID] = (d,c)=>dispatch.admit(m.g,cursors,d,c,(id,action)=>_act(r,id,action))
+}

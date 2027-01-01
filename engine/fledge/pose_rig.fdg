@@ -1,0 +1,105 @@
+// Moves of single bones by rule: set, copied from another one, looking somewhere, reaching, or kept in limits.
+use model_draft
+use pose
+use reach_body as whole
+use touch
+use vector
+
+enum Move { Set, Copy, Look, Reach, Limit, Body, LimitTurn, Walk } // Body and Walk: reach_body.fdg and surface_walk.fdg
+
+value struct RigMove {
+	place, angles, size: vec3
+	axis: vec3 // what looks
+	low, high: vec3
+	target, pole: vec3
+	move: Move
+	bone: int
+	source: int // of Copy
+	middle, end: int // of Reach
+	weight: f32
+	model_space: bool // not relative to the parent
+	added: bool // to what the bone has
+}
+
+value struct _Seat {
+	place, size: vec3
+	turn: vec4
+}
+
+fn _apart(m: mat4) -> _Seat {
+	let size = vec3(touch.size_of(m[0].xyz), touch.size_of(m[1].xyz), touch.size_of(m[2].xyz))
+	return _Seat { place: m[3].xyz, size: size, turn: pose.turn_of(m) }
+}
+
+fn _within(v, low, high: vec3) -> vec3 {
+	return vec3(min(max(v.x, low.x), high.x), min(max(v.y, low.y), high.y), min(max(v.z, low.z), high.z))
+}
+
+// The angles of a turn as turn_of_angles takes them.
+fn _angles(turn: vec4) -> vec3 {
+	let q = model_draft.unit_turn(turn)
+	return vec3(atan2(2.0*(q.w*q.x+q.y*q.z), 1.0-2.0*(q.x*q.x+q.y*q.y)), asin(min(max(2.0*(q.w*q.y-q.z*q.x), -1.0), 1.0)),
+		atan2(2.0*(q.w*q.z+q.x*q.y), 1.0-2.0*(q.y*q.y+q.z*q.z)))
+}
+
+// The turn from one direction to another.
+fn _turn_to(a, b: vec3) -> vec4 {
+	let from = pose.direction(a)
+	let to = pose.direction(b)
+	let along = dot(from, to)
+	if along<-0.99999 {
+		let side: vec3 = abs(from.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+		return pose.around(pose.direction(cross(from, side)), 3.1415927)
+	}
+	return model_draft.unit_turn(vec4(cross(from, to), 1.0+along))
+}
+
+fn _seat(m: RigMove, l: pose.Limb) -> _Seat {
+	let row = l.rows[m.bone]
+	var out = _Seat { place: row.place, size: row.size, turn: row.turn }
+	let up = l.parents[m.bone]
+	let above: mat4 = up<0 ? mat4(1.0) : l.world[up]
+	match m.move {
+		Look => {
+			let now = pose.turn_of(l.world[m.bone])
+			let by = _turn_to(model_draft.turned(now, m.axis), m.target-l.world[m.bone][3].xyz)
+			out.turn = whole.times(whole.times(whole.back(pose.turn_of(above)), by), now)
+		}
+		Copy => {
+			if m.model_space { return _apart(model_draft.inverse(above)*l.world[m.source]) }
+			let from = l.rows[m.source]
+			return _Seat { place: from.place, size: from.size, turn: from.turn }
+		}
+		LimitTurn => { out.turn = whole.turn_of_angles(_within(_angles(row.turn), m.low, m.high)) }
+		Limit => { out.place = _within(row.place, m.low, m.high) }
+		_ => {
+			let turn = whole.turn_of_angles(m.angles)
+			if m.model_space {
+				var to = pose.local(m.place, turn, m.size)
+				if m.added { to = to*l.world[m.bone] }
+				return _apart(model_draft.inverse(above)*to)
+			}
+			if !m.added { return _Seat { place: m.place, size: m.size, turn: turn } }
+			return _Seat { place: row.place+m.place, size: row.size*m.size, turn: whole.times(row.turn, turn) }
+		}
+	}
+	return out
+}
+
+// Does the moves in their order. `world` is room for the joints.
+fn move_all(moves: [RigMove], l: pose.Limb) {
+	pose.place(l.rows, l.parents, l.order, l.world)
+	for m in moves {
+		if m.move==Move.Reach {
+			pose.reach(l, m.bone, m.middle, m.end, m.target, m.pole, m.weight)
+			continue
+		}
+		if m.move==Move.Look&&touch.size_of(m.target-l.world[m.bone][3].xyz)<0.000001 { continue }
+		let to = _seat(m, l)
+		let row = l.rows[m.bone]
+		l.rows[m.bone].place = row.place+(to.place-row.place)*m.weight
+		l.rows[m.bone].turn = pose.between(row.turn, to.turn, m.weight)
+		l.rows[m.bone].size = row.size+(to.size-row.size)*m.weight
+		pose.refresh(l, m.bone)
+	}
+}

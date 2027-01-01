@@ -14,4 +14,4 @@ Reference: `docs/contact-sound.md`. Code: `engine/audio/contact/ContactSound.h`,
 5. Many bodies: keep `impactsPerTick` and `streams` small, the loudest win. Check `stats().computed` against `cached`.
 6. Check: CTest `contact_sound`, `contact_sound_demo`; record the mix for the result a player hears (`nemi-audio`).
 
-Rules: presentation only, never let the sound change the simulation. Resonators run through `resonatorBank` (SIMD, bit-exact with the scalar reference). Do not add a second impact synthesiser; explosions, voices and ambience belong to `nemi-audio` and `nemi-speech`.
+Rules: presentation only, never let the sound change the simulation. The resonators are in `engine/fledge/contact_sound.fdg`. Do not add a second impact synthesiser; explosions, voices and ambience belong to `nemi-audio` and `nemi-speech`.

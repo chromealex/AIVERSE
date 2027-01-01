@@ -1,0 +1,180 @@
+// Hints of the game wizard (tools/wizard/kit): each is shown once to a player during ordinary matches. What to say and when is data:
+// scripts/wizard/hints.json, which the wizard writes from the rules of the game. The menus remember which hints a player has seen, and
+// a player can turn them off in the settings. This script only shows, it changes nothing in the match.
+//   {"id": "workers", "text": "wiz.hint.workers", "when": "idle", "type": ["peasant"], "after": 12}
+//   when: "start" (after `delay` seconds) | "event" (`event`, `owner` me or enemy, `type`) | "idle" (units of `type` without work for
+//         `after` seconds) | "supply" (no room for more units) | "resource" (less than `below` of `resource`)
+use game
+use json
+use state
+use ui
+use view
+
+struct Hint {
+	id: str
+	text: str
+	title: str
+	when: str
+	event: str
+	owner: str
+	types: [str]
+	// seconds: until it shows, without work before it shows, and on the screen
+	delay: f64
+	after: f64
+	duration: f64
+	resource: str
+	below: f64
+	// seconds without work so far
+	idle: f64
+	done: bool
+}
+
+struct State {
+	hints: [Hint]
+	waiting: [Hint]
+	shows: bool
+	left: f64
+	clock: f64
+	enabled: bool
+	match_state: state.Values
+}
+
+fn text_in(v: json.Value, key, other: str) -> str {
+	return match v[key] {
+		json.Str(s) => s
+		_ => other
+	}
+}
+
+fn number_in(v: json.Value, key: str, other: f64) -> f64 {
+	return match v[key] {
+		json.Num(n) => n
+		_ => other
+	}
+}
+
+fn types_in(v: json.Value) -> [str] {
+	return match v["type"] {
+		json.Str(s) => [s]
+		json.Arr(items) => map(items, x => json.str_of(x))
+		_ => []
+	}
+}
+
+fn start() -> State {
+	let given = json.parse(view.data("wizard/hints"))??json.Null
+	let usual = number_in(given, "duration", 7.0)
+	let hints: [Hint] = []
+	for h in json.items(given["hints"]) {
+		push(hints, Hint { id: text_in(h, "id", ""), text: text_in(h, "text", ""), title: text_in(h, "title", "wiz.hint.title"), when: text_in(h, "when", ""), event: text_in(h, "event", ""), owner: text_in(h, "owner", "me"), types: types_in(h), delay: number_in(h, "delay", 3.0), after: number_in(h, "after", 10.0), duration: number_in(h, "duration", usual), resource: text_in(h, "resource", ""), below: number_in(h, "below", 50.0), idle: 0.0, done: false })
+	}
+	for h in hints { if h.when=="event" { view.listen(h.event) } }
+	view.listen("frame")
+	view.listen("ui.wiz_hint_close")
+	view.listen("ui.wiz_hints_off")
+	say("", "")
+	return State { hints: hints, waiting: [], shows: false, left: 0.0, clock: 0.0, enabled: view.menu("wizard.hints_on", "[]")!="false", match_state: state.values() }
+}
+
+fn say(title, text: str) {
+	ui.data("hint", $"{{\"title\":{json.quote(title)},\"text\":{json.quote(text)}}}")
+}
+
+fn words(key: str) -> str {
+	let text = view.translate(key)
+	return text=="" ? key : text
+}
+
+// Whether the player has not seen it yet
+fn new_one(s: State, h: Hint) -> bool {
+	if !s.enabled||h.done { return false }
+	h.done = view.menu("wizard.hint_seen", $"[{json.quote(h.id)}]")=="true"
+	return !h.done
+}
+
+fn show(s: State, h: Hint) {
+	if !new_one(s, h) { return }
+	h.done = true
+	push(s.waiting, h)
+}
+
+fn concerns(h: Hint) -> bool {
+	let owner = int(view.number("owner"))
+	let me = view.player()
+	if h.owner=="me"&&owner!=me||h.owner=="enemy"&&(owner==me||owner==0) { return false }
+	return len(h.types)==0||contains(h.types, view.text("unit_type"))
+}
+
+fn without_work(h: Hint, me: int) -> bool {
+	for t in h.types {
+		for unit in game.units(me, t) { if game.idle(unit) { return true } }
+	}
+	return false
+}
+
+// Once a second
+fn look(s: State, me: int) {
+	for h in s.hints {
+		match h.when {
+			"start" => { if s.clock>=h.delay { show(s, h) } }
+			"idle" => {
+				if new_one(s, h) {
+					h.idle = without_work(h, me) ? h.idle+1.0 : 0.0
+					if h.idle>=h.after { show(s, h) }
+				}
+			}
+			"supply" => {
+				if let room = game.supply(me) { if room.cap>0.0&&room.used>=room.cap { show(s, h) } }
+			}
+			"resource" => { if h.resource!=""&&s.clock>60.0&&game.resource(me, h.resource)<h.below { show(s, h) } }
+			_ => {}
+		}
+	}
+}
+
+fn in_tutorial(s: State) -> bool {
+	return match state.value(s.match_state, "wiz_tut") {
+		json.Null => false
+		json.Bool(b) => b
+		_ => true
+	}
+}
+
+fn frame(s: State) {
+	let me = view.player()
+	if me==0||view.screen()!="playing"||in_tutorial(s) { return }
+	let before = s.clock
+	s.clock += view.frame_time()
+	if s.shows {
+		s.left -= view.frame_time()
+		if s.left<=0.0 {
+			ui.close("wiz_hint")
+			s.shows = false
+		}
+	} else if len(s.waiting)>0 {
+		let h = remove(s.waiting, 0)
+		let _ = view.menu("wizard.hint_shown", $"[{json.quote(h.id)}]")
+		say(words(h.title), words(h.text))
+		ui.open("wiz_hint")
+		s.shows = true
+		s.left = h.duration
+	}
+	if floor(s.clock)!=floor(before) { look(s, me) }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	match event {
+		"frame" => frame(s)
+		"ui.wiz_hint_close" => { s.left = 0.0 }
+		"ui.wiz_hints_off" => {
+			let _ = view.menu("wizard.hints_set", "[false]")
+			s.enabled = false
+			s.waiting = []
+			s.left = 0.0
+		}
+		_ => {
+			for h in s.hints { if h.when=="event"&&h.event==event&&concerns(h) { show(s, h) } }
+		}
+	}
+	return false
+}

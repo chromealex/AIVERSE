@@ -11,26 +11,24 @@ validator = shutil.which('glslangValidator')
 if not validator:
     raise SystemExit('glslangValidator is required')
 source = r'''
-#include "engine/render/ModelShaders.h"
+#include "engine/render/ModelProgram.h"
 #include "engine/gfx/ColorSpace.h"
 #include <fstream>
 #include <string>
-using namespace nemi::render::shaders;
+using namespace nemi::render;
 int main(){for(int es=0;es<2;++es)for(int shadow=0;shadow<2;++shadow)for(int mask=0;mask<2;++mask)for(int skin=0;skin<4;++skin){
  std::string name="shader_"+std::to_string(es)+std::to_string(shadow)+std::to_string(mask)+std::to_string(skin);
- std::string defs=es?"#version 300 es\nprecision highp float;\nprecision highp int;\n":"#version 330 core\n";
- defs+=nemi::gfx::colorShaderPrefix(false,false);
- defs+="#define NEMI_INST 28\n#define NEMI_Q 2\n#define LODFADE 1\n";
- if(mask)defs+="#define ALPHAMASK 1\n";
- if(skin)defs+=skin==1?"#define SKINNED 1\n":skin==2?"#define BAKED 1\n":"#define MORPH 1\n";
- std::ofstream(name+".vert")<<defs<<(shadow?kModelShadowVS:kModelVS);
- std::ofstream(name+".frag")<<defs<<(shadow?kModelShadowFS:kModelFS);
+ const std::string prefix=std::string(es?"#version 300 es\nprecision highp float;\nprecision highp int;\n":"#version 330 core\n")+nemi::gfx::colorShaderPrefix(false,false);
+ ModelVariant v;v.instances=28;v.lodFade=true;v.shadow=shadow;v.mask=mask;v.skinned=skin==1;v.baked=skin==2;v.morph=skin==3;
+ const auto texts=modelTexts(v,false);
+ std::ofstream(name+".vert")<<prefix<<texts.vertex;
+ std::ofstream(name+".frag")<<prefix<<texts.fragment;
 }}
 '''
 with tempfile.TemporaryDirectory(prefix='model-lod-shaders-') as directory:
     tmp = Path(directory)
     (tmp/'generate.cpp').write_text(source)
-    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-I', str(root), str(tmp/'generate.cpp'), '-o', str(tmp/'generate')], check=True)
+    subprocess.run([os.environ.get('CXX', 'c++'), '-std=c++20', '-I', str(root), str(tmp/'generate.cpp'), *[str(root/'engine'/file) for file in ('render/graph/ShaderGraph.cpp', 'data/Json.cpp', 'core/Fixed.cpp', 'render/TextureGen.cpp')], '-o', str(tmp/'generate')], check=True)
     subprocess.run([str(tmp/'generate')], cwd=tmp, check=True)
     variants = sorted(tmp.glob('*.vert'))
     for vertex in variants:

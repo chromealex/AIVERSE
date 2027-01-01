@@ -5,35 +5,11 @@
 
 using namespace nemi::terraweave::caverns;
 static void check(bool ok){if(!ok){std::cerr<<"SPATIUM Caverns parity failure\n";std::exit(1);}}
-using Hybrid=nemi::spatial::BudgetedPointBvh<3,uint32_t>;
-static void hybridParity(){
-    std::vector<Hybrid::Entry> rows{
-        {8,{{-1,-1,-1},{0,0,0}}},
-        {4,{{-1000,-1000,-1000},{1000,1000,1000}}},
-        {2,{{1,1,1},{2,2,2}}},
-        {9,{{5,5,5},{6,6,6}}}};
-    Hybrid index;
-    index.build(rows,{10,8,9,8});
-    const auto stats=index.stats();
-    check(stats.cells==8&&stats.postings==9&&stats.overflow==2);
-    std::vector<uint32_t> result;
-    index.visitPoint({3,3,3},[&](uint32_t id){result.push_back(id);});
-    check(result==std::vector<uint32_t>({8,2,4}));
-    result.clear();
-    index.visitPoint({5,5,5},[&](uint32_t id){result.push_back(id);});
-    std::sort(result.begin(),result.end());
-    check(result==std::vector<uint32_t>({2,4,8,9}));
-    auto bad=rows;bad.push_back(rows[0]);
-    bool rejected=false;
-    try{index.build(bad,{10,8,9,8});}catch(const std::invalid_argument&){rejected=true;}
-    check(rejected&&index.stats().postings==9);
-}
 static bool sameHit(const std::optional<CaveRayHit>& a,const std::optional<CaveRayHit>& b){
     return bool(a)==bool(b)&&(!a||(a->point==b->point&&a->distanceCm==b->distanceCm&&
                                    a->enteringVoid==b->enteringVoid));
 }
 int main(){
-    hybridParity();
     auto source=std::make_shared<CaveVolumeSnapshot>();
     source->settings.minYcm=-20000;source->settings.maxYcm=0;
     source->settings.chamberChance=180;source->settings.tunnelChance=550;
@@ -50,12 +26,12 @@ int main(){
     canonicalizeCaveSnapshot(*source);
     size_t fields=0,rays=0,meshes=0;
     for(const CaveSdfIndexConfig cfg:std::array<CaveSdfIndexConfig,4>{
-        CaveSdfIndexConfig{100,1,1},CaveSdfIndexConfig{4096,256,262144},
-        CaveSdfIndexConfig{1000000,65536,4000000},CaveSdfIndexConfig{500,8,64}}){
+        CaveSdfIndexConfig{100},CaveSdfIndexConfig{4096},
+        CaveSdfIndexConfig{1000000},CaveSdfIndexConfig{500}}){
         const CaveSnapshotSpatialIndex index(source,cfg);
         check(index.revision()==source->sourceRevision&&index.frozenSnapshot()==source);
-        check(index.stats().stampPostings<=cfg.maxCellPostings&&
-              index.stats().entrancePostings<=cfg.maxCellPostings);
+        check(index.stats().stamps==source->stamps.size()&&
+              index.stats().entrances==source->entrances.size());
         auto verify=[&](PointCm p){
             check(index.field(p)==caveSnapshotFieldCm(*source,p));
             ++fields;

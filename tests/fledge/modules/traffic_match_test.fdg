@@ -1,0 +1,162 @@
+// Public road and signal calls in compare/old_sums/traffic_match.cpp.
+use game/num
+use game/traffic as t
+use game/traffic_setup as setup
+use game/vec
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _number(h:[u64],n:num.Num) { _word(h,unchecked(long(num.bits(n)))) }
+fn _point(h:[u64],p:vec.V2) {
+	_number(h,p.x)
+	_number(h,p.y)
+}
+fn _xy(x,y:int)->vec.V2 = vec.V2 {x:num.of(x),y:num.of(y)}
+fn _coords(h:[u64],path:[vec.V2]) {
+	_word(h,len(path))
+	for p in path { _point(h,p) }
+}
+fn _cells(h:[u64],path:[int]) {
+	_word(h,len(path))
+	for i in path { _word(h,i) }
+}
+fn _timing(green,yellow,all_red,walk:long)->t.TrafficSignalTiming =
+	t.TrafficSignalTiming {green,yellow,all_red,walk}
+
+test "traffic match reproduces native grid, asymmetric kerbs, routes, signals and driver output" {
+	let h:[u64]=[14695981039346656037]
+	let road:[u8]=array(441,0)
+	for i in 0..441 { if i%21>=9&&i%21<=11||i/21>=9&&i/21<=11 { road[i]=1 } }
+	let n=setup.build_traffic_net(21,21,road,t.new_traffic_net_config())
+	_cells(h,n.piece_at)
+	_cells(h,n.junction_at)
+	for j in n.junctions {
+		_word(h,t.traffic_arms(j))
+		_point(h,t.traffic_junction_centre(j))
+		_word(h,j.signal ? 1 : 0)
+		for a in j.piece { _word(h,a) }
+	}
+	let bend=t.new_traffic_piece()
+	bend.line=[_xy(0,0),_xy(3,4),_xy(3,10)]
+	bend.at=[num.zero(),num.of(5),num.of(11)]
+	bend.len_=num.of(11)
+	bend.lane_w=num.ratio(3,2)
+	bend.median=num.one()
+	bend.dir_lanes=[2,1]
+	bend.side=[2,0]
+	push(n.pieces,bend)
+	for left in [false,true] {
+		n.cfg.left_hand=left
+		for p in n.pieces {
+			_number(h,t.traffic_piece_length(p))
+			for dir in [-1,1] {
+				let end=dir>0 ? 1 : 0
+				_word(h,t.traffic_side_of(p,end))
+				_word(h,t.ordinal_traffic_axis(t.traffic_approach_axis(p,end)))
+				_word(h,t.traffic_lanes(p,dir))
+				_number(h,t.traffic_piece_start(p,dir))
+				_number(h,t.traffic_piece_end(p,dir))
+				_number(h,t.traffic_kerb_across(n,p,dir))
+				_point(h,t.traffic_kerb_point(n,p,num.of(4),dir))
+				_point(h,t.traffic_dir(p,num.of(4),dir))
+				_point(h,t.traffic_lane_point(n,p,dir,0,num.of(4)))
+				_coords(h,t.traffic_lane_curve(n,p,dir,0,t.traffic_piece_start(p,dir)))
+				_number(h,t.traffic_along_of(p,_xy(3,6)))
+				_number(h,t.traffic_across_of(p,_xy(3,6)))
+			}
+		}
+	}
+	let route=[_xy(2,1)]
+	t.traffic_curve(route[0],_xy(1,3),_xy(4,5),7,route)
+	_coords(h,route)
+	for i in 0..10 {
+		let pos=_xy(i,0)
+		let target_=t.traffic_pursuit(pos,route,num.of(2))
+		let pedals=t.traffic_driver_input(t.new_traffic_driver_params(),num.ratio(i,10),num.of(i),pos,target_,num.of(5))
+		_point(h,target_)
+		_number(h,pedals.steer)
+		_number(h,pedals.throttle)
+		_number(h,pedals.brake)
+		_word(h,pedals.handbrake ? 1 : 0)
+		_number(h,t.traffic_stop_speed(num.of(i-2),num.of(4)))
+	}
+	let last:long=0xffffffff
+	let ticks:[long]=[0,1,2,3,4,139,199,200,260,280,last]
+	for timing in [t.new_traffic_signal_timing(),_timing(0,0,0,0),_timing(3,last,1,3),_timing(0,1,last-1,4)] {
+		for axis in [t.TrafficAxis.X,t.TrafficAxis.Z] {
+			for tick in ticks {
+				_word(h,t.traffic_phase_time(timing,0,tick,axis))
+				_word(h,t.ordinal_traffic_light(t.traffic_light2(timing,0,tick,axis)))
+				_word(h,t.traffic_until_green(timing,0,tick,axis))
+				_word(h,t.traffic_walk(timing,0,tick,axis,last) ? 1 : 0)
+				_word(h,t.traffic_phase_time(timing,last,tick,axis))
+			}
+		}
+	}
+	let s=t.new_traffic_walk_search()
+	s.stamp=2147483647
+	let dist:[int]=[]
+	let parent:[int]=[]
+	let path:[int]=[]
+	for limit in [1,20,200] {
+		t.traffic_walk_field(21,21,road,10,dist,parent,limit)
+		_cells(h,t.traffic_walk_path(parent,dist,430))
+		_word(h,t.traffic_walk_route(21,21,road,10,430,s,path,limit) ? 1 : 0)
+		_cells(h,path)
+	}
+	let want:u64 = num.FLOAT ? 10202009884536205702 : 443803838624548163
+	assert h[0]==want
+}
+
+test "traffic match invalid extents leave the net unbuilt and clear a stale path" {
+	let cfg=t.new_traffic_net_config()
+	let road:[u8]=[1,1,1,1]
+	let n=setup.build_traffic_net(3,2,road,cfg)
+	cfg.left_hand=true
+	assert n.w==3&&n.h==2&&!n.cfg.left_hand
+	assert len(n.pieces)==0&&len(n.junctions)==0&&len(n.piece_at)==0&&len(n.junction_at)==0
+	assert len(setup.build_traffic_net(65536,65536,road,cfg).piece_at)==0
+	let s=t.new_traffic_walk_search()
+	let path=[1,3]
+	assert !t.traffic_walk_route(65536,65536,road,0,3,s,path,100)&&len(path)==0
+	assert t.traffic_walk_route(2,2,road,0,3,s,path,100)
+	s.stamp=2147483647
+	assert t.traffic_walk_route(2,2,road,3,0,s,path,100)&&s.stamp==1
+}
+
+// tests/tests_traffic.inc, traffic_network_lanes_and_signal_phases.
+test "traffic match parking lanes and the five signal junctions of the native city" {
+	let road:[u8]=[]
+	for z in 0..28 {
+		for x in 0..28 { push(road,x%12<4||z%12<4 ? 1 : 0) }
+	}
+	let cfg=t.new_traffic_net_config()
+	let n=setup.build_traffic_net(28,28,road,cfg)
+	assert len(n.junctions)==9&&len(n.pieces)==12
+	assert len(filter(n.junctions,j=>j.signal))==5&&len(filter(n.junctions,j=>t.traffic_arms(j)==4))==1
+	for p in n.pieces {
+		assert p.lanes==2&&t.width(p)==4&&t.length(p)==8
+		for end in 0..2 {
+			let side=t.traffic_side_of(p,end)
+			assert t.traffic_exit_dir_at(n,p.junction[end],side)==(end==0 ? 1 : -1)
+		}
+	}
+	let id=n.piece_at[13*28+18]
+	let p=n.pieces[id]
+	assert p.axis==t.TrafficAxis.X&&p.along0==16&&p.along1==23&&p.junction[0]>=0&&p.junction[1]>=0
+	assert t.traffic_lane_across(n,p,1,0)==num.ratio(29,2)&&t.traffic_lane_across(n,p,-1,1)==num.ratio(25,2)
+	cfg.left_hand=true
+	cfg.parking_lanes=1
+	let m=setup.build_traffic_net(28,28,road,cfg)
+	assert m.pieces[id].lanes==1&&t.traffic_lane_across(m,m.pieces[id],1,0)==num.ratio(27,2)
+	let clock=_timing(10,3,2,6)
+	let x=t.TrafficAxis.X
+	let z=t.TrafficAxis.Z
+	assert t.traffic_light2(clock,0,0,x)==t.TrafficLight.Green&&t.traffic_light2(clock,0,0,z)==t.TrafficLight.Red
+	assert t.traffic_light2(clock,0,11,x)==t.TrafficLight.Yellow&&t.traffic_light2(clock,0,14,x)==t.TrafficLight.Red
+	assert t.traffic_light2(clock,0,16,z)==t.TrafficLight.Green&&t.traffic_light2(clock,0,16,x)==t.TrafficLight.Red
+	assert t.traffic_light2(clock,15,1,z)==t.TrafficLight.Green
+	assert t.traffic_walk(clock,0,2,z,0)&&!t.traffic_walk(clock,0,8,z,0)&&!t.traffic_walk(clock,0,2,x,0)
+	assert t.traffic_until_green(clock,0,0,z)==15&&t.traffic_until_green(clock,0,3,x)==0
+	let aim=t.traffic_pursuit(_xy(2,1),[_xy(0,0),_xy(10,0)],num.one())
+	assert num.size(aim.x-num.of(3))<num.ratio(1,100)&&aim.y==num.zero()
+}

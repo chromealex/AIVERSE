@@ -1,0 +1,348 @@
+// How far are two convex bodies from each other, or how deep are they in each other (geometry/convex of the Fledge
+// package on the CPU)? GJK, then EPA on a body of at most 48 corners and 96 faces.
+
+const CORNERS = 48
+const FAR = 3.4e38
+const FACES = 96
+
+struct Result {
+	info: uvec4 // 1 apart, 2 in each other, 3 not found; steps of GJK and of EPA
+	a: vec4 // the nearest point of the first body and the distance; or the way out and how deep
+	b: vec4 // the nearest point of the second body
+}
+
+struct Params {
+	info: uvec4 // pairs, corners, steps at most of GJK and of EPA
+	tolerance: vec4 // of GJK, of EPA
+}
+
+// The corner that is farthest along d.
+fn farthest(corners: [vec4], first, count: u32, d: vec3) -> vec3 {
+	var best = corners[first].xyz
+	var far = dot(best, d)
+	for j in 1..int(count) {
+		let q = corners[first+u32(j)].xyz
+		let s = dot(q, d)
+		if s>far {
+			best = q
+			far = s
+		}
+	}
+	return best
+}
+
+value struct Near {
+	at: vec3
+	parts: vec3 // of each corner
+}
+
+// The point of a triangle that is nearest to 0.
+fn nearest(a, b, c: vec3) -> Near {
+	let ab = b-a
+	let ac = c-a
+	let ap = -a
+	let d1 = dot(ab, ap)
+	let d2 = dot(ac, ap)
+	if d1<=0.0&&d2<=0.0 { return Near { at: a, parts: vec3(1.0, 0.0, 0.0) } }
+	let bp = -b
+	let d3 = dot(ab, bp)
+	let d4 = dot(ac, bp)
+	if d3>=0.0&&d4<=d3 { return Near { at: b, parts: vec3(0.0, 1.0, 0.0) } }
+	let vc = d1*d4-d3*d2
+	if vc<=0.0&&d1>=0.0&&d3<=0.0 {
+		let v = d1/(d1-d3)
+		return Near { at: a+ab*v, parts: vec3(1.0-v, v, 0.0) }
+	}
+	let cp = -c
+	let d5 = dot(ab, cp)
+	let d6 = dot(ac, cp)
+	if d6>=0.0&&d5<=d6 { return Near { at: c, parts: vec3(0.0, 0.0, 1.0) } }
+	let vb = d5*d2-d1*d6
+	if vb<=0.0&&d2>=0.0&&d6<=0.0 {
+		let v = d2/(d2-d6)
+		return Near { at: a+ac*v, parts: vec3(1.0-v, 0.0, v) }
+	}
+	let va = d3*d6-d5*d4
+	if va<=0.0&&d4-d3>=0.0&&d5-d6>=0.0 {
+		let v = (d4-d3)/(d4-d3+(d5-d6))
+		return Near { at: b+(c-b)*v, parts: vec3(0.0, 1.0-v, v) }
+	}
+	let all = 1.0/(va+vb+vc)
+	let v = vb*all
+	let u = vc*all
+	return Near { at: a+ab*v+ac*u, parts: vec3(1.0-v-u, v, u) }
+}
+
+value struct Corner {
+	at: vec3 // a-b
+	a: vec3 // the corners of the two bodies
+	b: vec3
+	part: float
+}
+
+fn bit(k: int, on: bool) -> int { return select(0, 1<<k, on) }
+
+value struct Face {
+	corners: uvec3
+	plane: vec4 // points away from 0
+	there: bool
+}
+
+fn no_face() -> Face { return Face { corners: uvec3(0), plane: vec4(0.0), there: false } }
+
+// The face through corners x, y, z at a, b, c. Not `there` if it has no area or 0 lies on it.
+fn face(x, y, z: u32, a, b, c: vec3) -> Face {
+	let n = cross(b-a, c-a)
+	let l = length(n)
+	if l==0.0 { return no_face() }
+	let normal = n/l
+	let d = dot(normal, a)
+	if d<0.0 { return Face { corners: uvec3(x, z, y), plane: vec4(-normal, -d), there: true } }
+	return Face { corners: uvec3(x, y, z), plane: vec4(normal, d), there: d>0.0 }
+}
+
+// A pair is the first corner and the number of corners of each body.
+@compute(64)
+fn pairs(@builtin(global_invocation_id) id: uvec3, corners: [vec4], bodies: [uvec4], results: [Result], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let first_a = bodies[i].x
+	let count_a = bodies[i].y
+	let first_b = bodies[i].z
+	let count_b = bodies[i].w
+	var status = u32(0)
+	var out_a = vec4(0.0)
+	var out_b = vec4(0.0)
+	var steps = u32(0)
+	var depth_steps = u32(0)
+	if count_a>0&&count_b>0&&first_a+count_a<=params.info.y&&first_b+count_b<=params.info.y&&count_a<=4096&&count_b<=4096 {
+		let tolerance = params.tolerance.x
+		// GJK: up to four corners of a-b around the point that is nearest to 0.
+		let a0 = farthest(corners, first_a, count_a, vec3(1.0, 0.0, 0.0))
+		let b0 = farthest(corners, first_b, count_b, vec3(-1.0, 0.0, 0.0))
+		var s = array(4, Corner { at: a0-b0, a: a0, b: b0, part: 1.0 })
+		var n = 1
+		var v = a0-b0
+		var around = false
+		status = u32(3)
+		for step in 0..int(params.info.z) {
+			steps = u32(step)+1
+			let vv = dot(v, v)
+			if vv<=tolerance*tolerance {
+				status = u32(2)
+				break
+			}
+			let qa = farthest(corners, first_a, count_a, -v)
+			let qb = farthest(corners, first_b, count_b, v)
+			let q = qa-qb
+			var again = vv-dot(v, q)<=tolerance*sqrt(vv)
+			for j in 0..n {
+				if s[j].at.x==q.x&&s[j].at.y==q.y&&s[j].at.z==q.z { again = true }
+			}
+			var best = FAR
+			var point = vec3(0.0)
+			var keep = 0
+			var parts = vec4(0.0)
+			let had = n
+			if !again {
+				s[n] = Corner { at: q, a: qa, b: qb, part: 0.0 }
+				n += 1
+				if n==4 {
+					// Is 0 inside of the four?
+					let x = s[0].at
+					let u = s[1].at-x
+					let r = s[2].at-x
+					let w = s[3].at-x
+					let det = dot(u, cross(r, w))
+					if det!=0.0 {
+						let o = -x
+						let bi = dot(o, cross(r, w))/det
+						let bj = dot(u, cross(o, w))/det
+						let bk = dot(u, cross(r, o))/det
+						if bi>=0.0&&bj>=0.0&&bk>=0.0&&bi+bj+bk<=1.0 {
+							status = u32(2)
+							around = bi>0.0&&bj>0.0&&bk>0.0&&bi+bj+bk<1.0
+							break
+						}
+					}
+				}
+				// The nearest of all corners, edges and triangles.
+				for a in 0..n {
+					let c = dot(s[a].at, s[a].at)
+					if c<best {
+						best = c
+						point = s[a].at
+						keep = 1<<a
+						parts = vec4(0.0)
+						parts[a] = 1.0
+					}
+				}
+				for a in 0..n {
+					for b in a+1..n {
+						let e = s[b].at-s[a].at
+						let ee = dot(e, e)
+						var t = 0.0
+						if ee>0.0 { t = clamp(-dot(s[a].at, e)/ee, 0.0, 1.0) }
+						let c = s[a].at+e*t
+						let far = dot(c, c)
+						if far<best {
+							best = far
+							point = c
+							parts = vec4(0.0)
+							parts[a] = 1.0-t
+							parts[b] = t
+							keep = bit(a, t<1.0)|bit(b, t>0.0)
+						}
+					}
+				}
+				for a in 0..n {
+					for b in a+1..n {
+						for c in b+1..n {
+							let near = nearest(s[a].at, s[b].at, s[c].at)
+							let far = dot(near.at, near.at)
+							if far<best {
+								best = far
+								point = near.at
+								parts = vec4(0.0)
+								parts[a] = near.parts.x
+								parts[b] = near.parts.y
+								parts[c] = near.parts.z
+								keep = bit(a, near.parts.x>0.0)|bit(b, near.parts.y>0.0)|bit(c, near.parts.z>0.0)
+							}
+						}
+					}
+				}
+			}
+			if again||!(best<vv) {
+				// No nearer: v is the way from one body to the other.
+				var wa = vec3(0.0)
+				var wb = vec3(0.0)
+				for j in 0..had {
+					wa = wa+s[j].a*s[j].part
+					wb = wb+s[j].b*s[j].part
+				}
+				status = u32(1)
+				out_a = vec4(wa, sqrt(vv))
+				out_b = vec4(wb, 0.0)
+				break
+			}
+			if keep==0 { keep = 1 }
+			var m = 0
+			for j in 0..n {
+				if (keep>>j&1)!=0 {
+					s[m] = Corner { at: s[j].at, a: s[j].a, b: s[j].b, part: parts[j] }
+					m += 1
+				}
+			}
+			n = m
+			v = point
+		}
+		if status==2 {
+			// EPA: a body of faces around 0 grows until its nearest face is one of a-b.
+			status = u32(3)
+			let near = params.tolerance.y
+			var points = array(48, vec3(0.0))
+			var faces = array(96, no_face())
+			var edges = array(48, uvec2(0))
+			var point_count = 4
+			var face_count = 4
+			var ok = around
+			for j in 0..4 { points[j] = s[j].at }
+			for j in 0..4 {
+				if !ok { break }
+				var t = uvec4(0, 1, 2, 3)
+				if j==1 { t = uvec4(0, 3, 1, 2) }
+				if j==2 { t = uvec4(0, 2, 3, 1) }
+				if j==3 { t = uvec4(1, 3, 2, 0) }
+				let f = face(t.x, t.y, t.z, points[t.x], points[t.y], points[t.z])
+				faces[j] = f
+				if !f.there||dot(f.plane.xyz, points[t.w])>=f.plane.w { ok = false }
+			}
+			for step in 0..int(params.info.w) {
+				if !ok { break }
+				depth_steps = u32(step)+1
+				var nearest_face = -1
+				var d = FAR
+				for j in 0..face_count {
+					if faces[j].there&&faces[j].plane.w<d {
+						d = faces[j].plane.w
+						nearest_face = j
+					}
+				}
+				if nearest_face<0 { break }
+				let normal = faces[nearest_face].plane.xyz
+				let q = farthest(corners, first_a, count_a, normal)-farthest(corners, first_b, count_b, -normal)
+				let gap = dot(q, normal)-d
+				if gap<-near { break }
+				if gap<=near {
+					status = u32(2)
+					out_a = vec4(normal, d)
+					break
+				}
+				var known = false
+				for j in 0..point_count {
+					let e = points[j]-q
+					if dot(e, e)<=near*near { known = true }
+				}
+				if known||point_count>=CORNERS { break }
+				// Take away the faces that see q; the edges around the hole are left.
+				var edge_count = 0
+				var over = false
+				for j in 0..face_count {
+					if over { break }
+					let f = faces[j]
+					if !f.there||dot(f.plane.xyz, q)-f.plane.w<=0.0 { continue }
+					faces[j] = Face { corners: f.corners, plane: f.plane, there: false }
+					for e in 0..3 {
+						let from = f.corners[e]
+						let to = f.corners[(e+1)%3]
+						var found = -1
+						for h in 0..edge_count {
+							if edges[h].x==to&&edges[h].y==from { found = h }
+						}
+						if found>=0 {
+							edges[found] = edges[edge_count-1]
+							edge_count -= 1
+						} else if edge_count<CORNERS {
+							edges[edge_count] = uvec2(from, to)
+							edge_count += 1
+						} else {
+							over = true
+						}
+					}
+				}
+				if over||edge_count==0 { break }
+				// A face from each of them to q.
+				let added = u32(point_count)
+				points[point_count] = q
+				point_count += 1
+				for h in 0..edge_count {
+					var place = -1
+					for j in 0..face_count {
+						if !faces[j].there {
+							place = j
+							break
+						}
+					}
+					if place<0 {
+						if face_count>=FACES {
+							ok = false
+							break
+						}
+						place = face_count
+						face_count += 1
+					}
+					let f = face(edges[h].x, edges[h].y, added, points[edges[h].x], points[edges[h].y], q)
+					if !f.there {
+						ok = false
+						break
+					}
+					faces[place] = f
+				}
+			}
+		}
+	}
+	results[i].info = uvec4(status, steps, depth_steps, u32(0))
+	results[i].a = out_a
+	results[i].b = out_b
+}

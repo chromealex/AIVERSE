@@ -56,7 +56,7 @@ other bulk per-element computation.
   is the deterministic mode; do not add new hard-wired `Fixed` to shared algorithms where the scalar can be used,
   and do not mass-convert existing areas outside the staged migration plan.
 - **Twin check per mode.** In the deterministic mode a result that feeds simulation state is compared CPU vs GPU bit
-  for bit ("close enough" is a failure), using the fixed-point shader helpers (`engine/spatial/GpuFixedPoint.h`). In
+  for bit ("close enough" is a failure), using the fixed-point shader helpers (`engine/compute/shaders/number.fdg`). In
   the float mode the same twin is compared by a stated tolerance (maximum absolute / relative error), with the
   threshold written in the fixture and the area doc. A simulation algorithm ships fixtures for both modes once the
   switch exists.
@@ -125,8 +125,8 @@ its libraries and tools, shaders, plugins, mods, tests and the logic and UI of g
 that gameplay is C++ and UI logic is Lua. From 6.0.0 the engine itself has no C++.
 
 - **Use what Fledge has.** Look in its standard library and `packages/` first. Do not write such code again here.
-- **Where.** The engine builds Fledge code only in the port to 6.0.0, not yet on `main`: branch
-  `claude/project-thread-85kgdi`, guide `docs/fledge-in-engine.md` there. Start new features from that branch.
+- **Where.** `engine/fledge` for the CPU, `engine/render/shaders` and `engine/compute/shaders` for the GPU. How to build and
+  check them: [Fledge in the engine](../../fledge-in-engine.md).
 - **Existing C++ and Lua.** A fix may stay in the language of its file. Do not grow such files with new features, and do
   not port a part on the side: the port has its own order in the guide.
 - **Bridges.** Where the engine cannot call Fledge yet (registration of native modules, scripts of UI documents, APIs of a
@@ -316,7 +316,7 @@ the *engine* add mechanics generically — never a special case for one game.
 | `engine/nav` | genre-independent navigation mesh: walkability source -> rectangles + portals, A* + funnel, tile refresh (docs/nav.md) | deterministic; no genre types |
 | `engine/gfx` | RHI `Gfx.h`; backends `gl/` (GLES3, WebGL2, GL 3.3), `metal/` and `vulkan/` (Windows, Linux, Android on request; the GLSL compiled to SPIR-V, docs/vulkan.md) | never call GL/Metal/Vulkan outside |
 | `engine/fx` | particles: effect data (`FxEffect`), `ParticleSystem` (CPU sim, RHI draw, quality tiers), own GLSL + MSL shaders; textures via `render::TextureCache` (docs/particles.md) | float OK, presentation only |
-| `engine/render` | Renderer3D (forward, shadows, PCF tiers), shaders (GLSL + MSL in `Shaders.h`, `ModelShaders.h`), models (glTF/OBJ, `Model.h`), animation (`Animation.h`), ImGui layer, camera math | float OK; format: docs/models.md |
+| `engine/render` | Renderer3D (forward, shadows, PCF tiers), shaders (Fledge in `shaders/*.fdg`), models (glTF/OBJ, `Model.h`), animation (`Animation.h`), small windows of tools (`FlatWindow.h`), camera math | float OK; format: docs/models.md |
 | `engine/platform` | Cocoa, UIKit, Android NativeActivity, Emscripten, Win32, X11 | `Platform.h` is the only API |
 | `engine/services`, `plugins/` | store / ads / analytics / privacy APIs over native plugins (Java, Obj-C, JS, C++); ready plugins: App Store, Google Play, RuStore, Yandex Games, Steam, Yandex Ads, AdMob, AppLovin MAX, ironSource LevelPlay, GameAnalytics, Facebook, AppMetrica, ATT; a build carries only the plugins the game selects (CI: check-plugin-isolation.py) | docs/plugins.md |
 | `engine/assets` | fonts, default assets copied into every build | data only (no code: it is bundled) |

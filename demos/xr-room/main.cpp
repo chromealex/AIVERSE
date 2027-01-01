@@ -2,6 +2,7 @@
 // XR rig, grab and throw, teleport, an in-world UI panel (X6b). In a browser with WebXR (built with NEMI_WEB_XR)
 // "Enter VR" / "Enter AR" start a session and each eye is presented into the XR layer; without a headset the page
 // plays scripted controllers (pick up a cube, lift it, press a panel button, aim a teleport) and shows the head's view.
+#include "demos/shared/fledge/generated/nemi_demos_fdg.h"
 #include "engine/gfx/gl/GlExternalBlit.h"
 #include "engine/platform/InputFlow.h"
 #include "engine/platform/Platform.h"
@@ -72,26 +73,8 @@ bool arPreview = false;
 xr::ArCameraImage syntheticCameraImage() {
     xr::ArCameraImage img;
     const int w = 320, h = 240;
-    std::vector<std::uint8_t> rgb(std::size_t(w) * h * 3);
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            std::uint8_t* p = &rgb[(std::size_t(y) * w + x) * 3];
-            const bool stripe = y >= h / 2 - 6 && y < h / 2 + 6;
-            const std::uint8_t warm[3] = {200, 70, 40}, cool[3] = {40, 90, 200}, white[3] = {235, 235, 235};
-            const std::uint8_t* c = stripe ? white : y < h / 2 ? warm : cool;
-            p[0] = c[0]; p[1] = c[1]; p[2] = c[2];
-        }
-    std::vector<std::uint8_t> y(std::size_t(w) * h), cbcr(std::size_t(w / 2) * (h / 2) * 2);
-    for (int r = 0; r < h; ++r)
-        for (int c = 0; c < w; ++c) {
-            const std::uint8_t* p = &rgb[(std::size_t(r) * w + c) * 3];
-            y[std::size_t(r) * w + c] = std::uint8_t(std::lround(0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2]));
-            if ((r & 1) || (c & 1)) continue;
-            const std::size_t i = (std::size_t(r / 2) * (w / 2) + std::size_t(c / 2)) * 2;
-            cbcr[i] = std::uint8_t(std::clamp(std::lround(128 - 0.168736 * p[0] - 0.331264 * p[1] + 0.5 * p[2]), 0L, 255L));
-            cbcr[i + 1] = std::uint8_t(std::clamp(std::lround(128 + 0.5 * p[0] - 0.418688 * p[1] - 0.081312 * p[2]), 0L, 255L));
-        }
-    xr::arPackYuv420(img, w, h, y.data(), w, cbcr.data(), cbcr.data() + 1, w, 2);
+    const fl_arr_u8 y = nemi_demos_xr_brightness(w, h), tones = nemi_demos_xr_tones(w, h);
+    xr::arPackYuv420(img, w, h, y.ptr, w, tones.ptr, tones.ptr + 1, w, 2);
     return img;
 }
 // Depth occlusion preview (?ar-preview&ar-occlusion, X8f): the left half of the view is a "real" surface 0.3 m from
@@ -100,9 +83,8 @@ xr::ArCameraImage syntheticCameraImage() {
 xr::ArDepthImage syntheticDepthImage() {
     xr::ArDepthImage d;
     d.width = 64; d.height = 48;
-    d.metres.assign(std::size_t(d.width) * d.height, 0.0f);
-    for (int y = 0; y < d.height; ++y)
-        for (int x = 0; x < d.width / 2; ++x) d.metres[std::size_t(y) * d.width + x] = 0.3f;
+    const fl_arr_f32 metres = nemi_demos_xr_distances(d.width, d.height);
+    d.metres.assign(metres.ptr, metres.ptr + metres.len);
     return d;
 }
 xr::XrWorldUiDriver worldUi;
@@ -110,37 +92,6 @@ std::array<xr::XrLaser, 2> lasers{};
 int clicks = 0;
 Rml::Element* clicksText = nullptr;
 std::vector<render::float3> cubeHome;
-constexpr const char* kPanelDocument = R"(<rml><head><style>
-body { width: 100%; height: 100%; font-family: ui; color: #E9E4DA; background-color: #12151B; }
-h1 { display: block; font-size: 30dp; padding: 22dp 26dp 6dp 26dp; color: #E9C3A4; }
-p { display: block; font-size: 17dp; padding: 0dp 26dp 14dp 26dp; color: #A7ADB8; }
-button { display: block; margin: 10dp 26dp; padding: 14dp 18dp; font-size: 22dp; background-color: #232A35;
-         border-width: 2dp; border-color: #3B4656; border-radius: 10dp; }
-button:hover { background-color: #2E3A4C; border-color: #8CCBFF; }
-button:active { background-color: #E9C3A4; color: #141210; }
-#clicks { font-size: 18dp; color: #8CCBFF; }
-</style></head><body>
-<h1>XR room</h1>
-<p>Point and pull the trigger.</p>
-<button id="reset">Reset cubes</button>
-<p id="clicks">Presses: 0</p>
-</body></rml>)";
-
-constexpr const char* kInfoDocument = R"(<rml><head><style>
-body { width: 100%; height: 100%; font-family: ui; color: #E9E4DA; background-color: #161B14; }
-h1 { display: block; font-size: 30dp; padding: 22dp 26dp 6dp 26dp; color: #B7E3A0; }
-p { display: block; font-size: 18dp; padding: 0dp 26dp 12dp 26dp; color: #A7ADB8; }
-button { display: block; margin: 10dp 26dp; padding: 14dp 18dp; font-size: 22dp; background-color: #24301F;
-         border-width: 2dp; border-color: #3E5236; border-radius: 10dp; }
-button:hover { background-color: #2F4128; border-color: #B7E3A0; }
-button:active { background-color: #B7E3A0; color: #141210; }
-</style></head><body>
-<h1>Second panel</h1>
-<p id="held">Held cubes: 0</p>
-<button id="ping">Ping</button>
-<p id="pings">Pings: 0</p>
-</body></rml>)";
-
 struct PingListener final : Rml::EventListener {
     void ProcessEvent(Rml::Event&) override {
         ++pings;
@@ -211,27 +162,11 @@ void buildScene() {
     info.document = "ui/xr-info.rml";
 }
 
-// Orientation whose −Z points along `d` (yaw about +Y, then pitch), as an XR aim pose wants.
-ei::XrQuat lookAlong(ei::XrVec3 d) {
-    const float yaw = std::atan2(-d.x, -d.z), pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z));
-    const ei::XrQuat qy{0, std::sin(yaw * 0.5f), 0, std::cos(yaw * 0.5f)};
-    const ei::XrQuat qx{std::sin(pitch * 0.5f), 0, 0, std::cos(pitch * 0.5f)};
-    return {qy.w * qx.x, qy.y * qx.w, -qy.y * qx.x, qy.w * qx.w};
-}
-
 // Ray against the floor (y = 0, inside the room) and the table top, for the teleport arc.
 std::optional<xr::XrArcHit> roomRay(const ei::XrVec3& a, const ei::XrVec3& b) {
-    if (a.y > 0.8f && b.y <= 0.8f) {
-        const float t = (a.y - 0.8f) / (a.y - b.y);
-        const ei::XrVec3 p{a.x + (b.x - a.x) * t, 0.8f, a.z + (b.z - a.z) * t};
-        if (std::abs(p.x) < 0.6f && std::abs(p.z + 0.9f) < 0.35f) return xr::XrArcHit{p, {0, 1, 0}, false};  // table: not standable
-    }
-    if (a.y > 0 && b.y <= 0) {
-        const float t = a.y / (a.y - b.y);
-        const ei::XrVec3 p{a.x + (b.x - a.x) * t, 0, a.z + (b.z - a.z) * t};
-        if (std::abs(p.x) < 3 && std::abs(p.z) < 3) return xr::XrArcHit{p, {0, 1, 0}, true};
-    }
-    return std::nullopt;
+    const DemosXrHit hit = nemi_demos_xr_ray(a.x, a.y, a.z, b.x, b.y, b.z);
+    if (!hit.kind) return std::nullopt;
+    return xr::XrArcHit{{hit.x, hit.y, hit.z}, {0, 1, 0}, hit.kind == 2};  // nobody can stand on the table
 }
 
 // Desktop / capture: a scripted right controller reaches for the middle cube, grabs it, lifts it, then aims a
@@ -239,46 +174,24 @@ std::optional<xr::XrArcHit> roomRay(const ei::XrVec3& a, const ei::XrVec3& b) {
 ei::XrFrame scriptedFrame() {
     ei::XrFrame f;
     f.time = clock;
-    const float s = float(scriptFrame);
     f.head = {{0, 1.6f, 0}, {-0.17f, 0, 0, 0.985f}, true};  // looking slightly down at the table
-    auto& c = f.controllers[1];
-    c.active = true;
-    const float reach = std::min(1.0f, s / 60.0f), lift = std::clamp((s - 80) / 60.0f, 0.0f, 1.0f);
-    const ei::XrVec3 start{0.25f, 1.1f, -0.35f}, cube{0.0f, 0.86f, -0.9f};
-    ei::XrVec3 p{start.x + (cube.x - start.x) * reach, start.y + (cube.y - start.y) * reach, start.z + (cube.z - start.z) * reach};
-    p.y += 0.35f * lift;
-    p.z += 0.25f * lift;
-    c.grip = c.aim = {p, {0, 0, 0, 1}, true};
-    if (s >= 215) c.aim.orientation = {-0.1677f, -0.2549f, -0.0449f, 0.9513f};  // 30° right, 20° down: at the floor
-    const bool grip = s >= 62 && s < 270;
-    c.button(ei::XrButton::Grip) = c.axis(ei::XrAxis::Grip) = grip ? 1.0f : 0.0f;
-    auto& l = f.controllers[0];
-    l.active = true;
-    l.grip = l.aim = {{-0.25f, 1.1f, -0.3f}, {-0.38f, 0, 0, 0.92f}, true};
-    if (s >= 88 && s < 140) {
-        // Point the left controller at the second panel's button (u 0.5, v 0.36) and pull the trigger once.
-        const auto pf = xr::panelFrame(infoPanel, world.get<Transform>(infoPanel), world.get<xr::XrWorldPanel>(infoPanel));
-        const float du = 0, dv = (0.5f - 0.36f) * 2 * pf.halfHeight;
-        const ei::XrVec3 target{pf.centre.x + pf.right.x * du + pf.up.x * dv, pf.centre.y + pf.right.y * du + pf.up.y * dv,
-                                pf.centre.z + pf.right.z * du + pf.up.z * dv};
-        const ei::XrVec3 from{-0.2f, 1.2f, -0.35f};
-        l.grip = l.aim = {from, lookAlong({target.x - from.x, target.y - from.y, target.z - from.z}), true};
-        const bool pull = s >= 112 && s < 122;
-        l.button(ei::XrButton::Trigger) = l.axis(ei::XrAxis::Trigger) = pull ? 1.0f : 0.0f;
-    }
-    if (s >= 150 && s < 210) {
-        // Point the left controller at the panel's button (u 0.5, v 0.36 of the face) and pull the trigger.
-        const auto pf = xr::panelFrame(panel, world.get<Transform>(panel), world.get<xr::XrWorldPanel>(panel));
-        const float du = (0.5f - 0.5f) * 2 * pf.halfWidth, dv = (0.5f - 0.36f) * 2 * pf.halfHeight;
-        const ei::XrVec3 target{pf.centre.x + pf.right.x * du + pf.up.x * dv, pf.centre.y + pf.right.y * du + pf.up.y * dv,
-                                pf.centre.z + pf.right.z * du + pf.up.z * dv};
-        const ei::XrVec3 from{-0.2f, 1.2f, -0.35f};
-        l.grip = l.aim = {from, lookAlong({target.x - from.x, target.y - from.y, target.z - from.z}), true};
-        const bool pull = s >= 172 && s < 182;
-        l.button(ei::XrButton::Trigger) = l.axis(ei::XrAxis::Trigger) = pull ? 1.0f : 0.0f;
-    }
-    l.axis(ei::XrAxis::ThumbstickY) = 0;
-    f.controllers[1].axis(ei::XrAxis::ThumbstickY) = (s >= 220 && s < 270) ? 1.0f : 0.0f;  // aim teleport
+    const auto button = [](Entity on) {  // u 0.5, v 0.36 of the face
+        const auto pf = xr::panelFrame(on, world.get<Transform>(on), world.get<xr::XrWorldPanel>(on));
+        const float up = (0.5f - 0.36f) * 2 * pf.halfHeight;
+        return ei::XrVec3{pf.centre.x + pf.up.x * up, pf.centre.y + pf.up.y * up, pf.centre.z + pf.up.z * up};
+    };
+    const auto info = button(infoPanel), menu = button(panel);
+    const vec4* row = nemi_demos_xr_hands(float(scriptFrame), info.x, info.y, info.z, menu.x, menu.y, menu.z).ptr;
+    auto& right = f.controllers[1];
+    right.active = true;
+    right.grip = right.aim = {{row[0].x, row[0].y, row[0].z}, {0, 0, 0, 1}, true};
+    right.aim.orientation = {row[1].x, row[1].y, row[1].z, row[1].w};
+    right.button(ei::XrButton::Grip) = right.axis(ei::XrAxis::Grip) = row[0].w;
+    right.axis(ei::XrAxis::ThumbstickY) = row[4].x;  // aim teleport
+    auto& left = f.controllers[0];
+    left.active = true;
+    left.grip = left.aim = {{row[2].x, row[2].y, row[2].z}, {row[3].x, row[3].y, row[3].z, row[3].w}, true};
+    left.button(ei::XrButton::Trigger) = left.axis(ei::XrAxis::Trigger) = row[2].w;
     return f;
 }
 
@@ -436,8 +349,11 @@ int nemiMain(int, char**) {
         teleportDriver = std::make_unique<xr::XrTeleportDriver>(rig);
         // The panel document is embedded; the font comes from the engine assets packed with the demo.
         uiLayer.init(dev, "fonts/ui.ttf", [](const std::string& path, std::string& out) {
-            if (path == "ui/xr-menu.rml") { out = kPanelDocument; return true; }
-            if (path == "ui/xr-info.rml") { out = kInfoDocument; return true; }   // the second layer reads through this one
+            if (path == "ui/xr-menu.rml" || path == "ui/xr-info.rml") {   // the second layer reads through this one
+                const fl_str text = nemi_demos_xr_panel(path == "ui/xr-info.rml");
+                out.assign(text.ptr, std::size_t(text.len));
+                return true;
+            }
             // build.sh packs the engine font and the engine UI documents (the on-screen keyboard) under /xr.
             std::string file;
             if (path == "fonts/ui.ttf" || path == "engine/fonts/ui.ttf") file = "/xr/ui.ttf";

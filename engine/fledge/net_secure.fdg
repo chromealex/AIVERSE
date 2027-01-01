@@ -1,0 +1,294 @@
+// Packets and tickets of the encrypted way to a battle server (engine/net/SecureUdp.h, MatchTicket.h). Keys pass through here only
+// in memory of the host, which locks, opens and wipes. Numbers go with the lowest byte first.
+use encoding
+
+const PING = 0xA0
+const REQUEST = 0xA1
+const CHALLENGE = 0xA2
+const PONG = 0xA5
+const WIRE = 1
+const HEAD = 13              // kind, session, number of the packet
+const CHALLENGE_HEAD = 5
+const KEY_MESSAGE = 23
+const REQUEST_SIZE = 1000    // padded: a request with a false sender never gets a longer answer
+const PING_SIZE = 32
+const PONG_SIZE = 10
+const PONG_LATE: u64 = 60000
+const WINDOW: u64 = 256      // numbers back from the highest that may still arrive
+
+const TICKET = 0x54564941    // "AIVT"
+const TICKET_VERSION = 1
+const TICKET_HEAD = 32
+const NONCE = 24
+const MAC = 16
+const KEYS = 64              // to the server, then to the client
+const MOST_PLAYER = 64
+const MOST_SEALED = 512
+const MOST_SERVER = 256
+
+// Which of the last 256 numbers came already: bit 0 of `last0` is the highest.
+value struct SecureWindow {
+	highest: u64
+	last0: u64
+	last1: u64
+	last2: u64
+	last3: u64
+	any: bool
+}
+
+// What a ticket says in the open.
+value struct SecureTicket {
+	game: u64
+	until: u64   // in ms since 1970
+	build: u64   // digest of build and map
+	server: int  // places and sizes in the text of a ticket
+	server_size: int
+	player: int
+	player_size: int
+	keys: int
+	sealed: int
+	sealed_size: int
+	slot: int
+	good: bool
+}
+
+fn _copy(from: [u8], out: [u8], at: int) {
+	for i in 0..len(from) { out[at+i] = from[i] }
+}
+
+fn _word(w: SecureWindow, i: int) -> u64 {
+	return match i {
+		0 => w.last0
+		1 => w.last1
+		2 => w.last2
+		_ => w.last3
+	}
+}
+
+// Has this number not come yet, as far back as can be told?
+fn fresh(window: [SecureWindow], number: u64) -> bool {
+	let w = window[0]
+	if !w.any||number>w.highest { return true }
+	let back = w.highest-number
+	if back>=WINDOW { return false }
+	return ((_word(w, int(back/64))>>int(back%64))&1)==0
+}
+
+fn _moved(w: SecureWindow, i, words, bits: int) -> u64 {
+	let from = i-words
+	if from<0 { return 0 }
+	let high = _word(w, from)<<bits
+	return bits==0||from==0 ? high : high|_word(w, from-1)>>(64-bits)
+}
+
+fn mark(window: [SecureWindow], number: u64) {
+	let w = window[0]
+	if !w.any||number>w.highest {
+		let step = w.any ? number-w.highest : WINDOW
+		var next = SecureWindow{highest: number, last0: 0, last1: 0, last2: 0, last3: 0, any: true}
+		if step<WINDOW {
+			let words = int(step/64)
+			let bits = int(step%64)
+			next.last0 = _moved(w, 0, words, bits)
+			next.last1 = _moved(w, 1, words, bits)
+			next.last2 = _moved(w, 2, words, bits)
+			next.last3 = _moved(w, 3, words, bits)
+		}
+		next.last0 = next.last0|1
+		window[0] = next
+		return
+	}
+	let back = w.highest-number
+	if back>=WINDOW { return }
+	let bit = u64(1)<<int(back%64)
+	let word = int(back/64)
+	if word==0 { window[0].last0 = w.last0|bit }
+	if word==1 { window[0].last1 = w.last1|bit }
+	if word==2 { window[0].last2 = w.last2|bit }
+	if word==3 { window[0].last3 = w.last3|bit }
+}
+
+fn _nonce(kind: int, session: long, number: u64, nonce: [u8]) {
+	for i in 0..NONCE { nonce[i] = 0 }
+	encoding.put_le(nonce, 0, number, 8)
+	encoding.put_le(nonce, 8, u64(session), 4)
+	nonce[12] = kind
+}
+
+// The open part of an encrypted packet, and the number that its lock takes once only.
+fn head(kind: int, session: long, number: u64, head, nonce: [u8]) {
+	head[0] = kind
+	encoding.put_le(head, 1, u64(session), 4)
+	encoding.put_le(head, 5, number, 8)
+	_nonce(kind, session, number, nonce)
+}
+
+// The session of a packet, or -1 if it is too short; `number` gets its number.
+fn session_of(d: [u8], number: [u64]) -> long {
+	if len(d)<HEAD { return -1 }
+	number[0] = encoding.get_le(d, 5, 8)
+	return long(encoding.get_le(d, 1, 4))
+}
+
+// Is the number of this packet new? Then `nonce` gets what its lock took.
+fn meet(window: [SecureWindow], d, nonce: [u8]) -> bool {
+	let number = encoding.get_le(d, 5, 8)
+	if !fresh(window, number) { return false }
+	_nonce(int(d[0]), long(encoding.get_le(d, 1, 4)), number, nonce)
+	return true
+}
+
+// What the key of a ticket signs to make a new key for each session: numbers of packets then never come twice under one key, even
+// if the same ticket connects many times.
+fn key_message(to_server: bool, session: long, salt, out: [u8]) {
+	out[0] = to_server ? 'c' : 's'
+	out[1] = '2'
+	out[2] = to_server ? 's' : 'c'
+	encoding.put_le(out, 3, u64(session), 4)
+	_copy(salt, out, 7)
+}
+
+// False if the ticket does not fit.
+fn request(sealed, out: [u8]) -> bool {
+	if len(sealed)==0||len(sealed)>REQUEST_SIZE-4||len(out)!=REQUEST_SIZE { return false }
+	for i in 0..REQUEST_SIZE { out[i] = 0 }
+	out[0] = REQUEST
+	out[1] = WIRE
+	encoding.put_le(out, 2, u64(len(sealed)), 2)
+	_copy(sealed, out, 4)
+	return true
+}
+
+// Size of the ticket that begins at byte 4 of a request, or -1.
+fn requested(d: [u8]) -> int {
+	if len(d)!=REQUEST_SIZE||d[1]!=WIRE { return -1 }
+	let size = int(encoding.get_le(d, 2, 2))
+	return size+4>REQUEST_SIZE ? -1 : size
+}
+
+fn challenge_head(session: long, out: [u8]) {
+	out[0] = CHALLENGE
+	encoding.put_le(out, 1, u64(session), 4)
+}
+
+fn ping(now: u64, out: [u8]) {
+	for i in 0..PING_SIZE { out[i] = 0 }
+	out[0] = PING
+	encoding.put_le(out, 1, now, 8)
+}
+
+fn pong(d: [u8], load: int, out: [u8]) -> bool {
+	if len(d)!=PING_SIZE { return false }
+	out[0] = PONG
+	for i in 1..9 { out[i] = d[i] }
+	out[9] = load
+	return true
+}
+
+// Time there and back in ms, or -1; byte 9 is the load of the server.
+fn answered(d: [u8], now: u64) -> int {
+	if len(d)!=PONG_SIZE||d[0]!=PONG { return -1 }
+	let sent = encoding.get_le(d, 1, 8)
+	return sent>now||now-sent>PONG_LATE ? -1 : int(now-sent)
+}
+
+// ---- tickets ----
+
+fn ticket_head(game, until, build: u64, out: [u8]) {
+	encoding.put_le(out, 0, u64(TICKET), 4)
+	encoding.put_le(out, 4, u64(TICKET_VERSION), 4)
+	encoding.put_le(out, 8, game, 8)
+	encoding.put_le(out, 16, until, 8)
+	encoding.put_le(out, 24, build, 8)
+}
+
+fn _no_ticket() -> SecureTicket {
+	return SecureTicket{game: 0, until: 0, build: 0, server: 0, server_size: 0, player: 0, player_size: 0, keys: 0, sealed: 0, sealed_size: 0, slot: 0, good: false}
+}
+
+// The open part of a sealed ticket. Not good: damaged, or its time is over.
+fn ticket_open(d: [u8], now: u64) -> SecureTicket {
+	var t = _no_ticket()
+	if len(d)<TICKET_HEAD+NONCE+MAC||len(d)>MOST_SEALED { return t }
+	if encoding.get_le(d, 0, 4)!=u64(TICKET)||encoding.get_le(d, 4, 4)!=u64(TICKET_VERSION) { return t }
+	t.game = encoding.get_le(d, 8, 8)
+	t.until = encoding.get_le(d, 16, 8)
+	t.build = encoding.get_le(d, 24, 8)
+	t.good = now<t.until
+	return t
+}
+
+// The secret part: player, slot, keys. Gives its size.
+fn ticket_secret(player: [u8], slot: int, keys, out: [u8]) -> int {
+	let size = min(len(player), MOST_PLAYER)
+	encoding.put_le(out, 0, u64(size), 4)
+	for i in 0..size { out[4+i] = player[i] }
+	out[4+size] = slot
+	_copy(keys, out, 5+size)
+	return 5+size+len(keys)
+}
+
+fn ticket_read_secret(d: [u8]) -> SecureTicket {
+	var t = _no_ticket()
+	if len(d)<5+KEYS { return t }
+	let size = encoding.get_le(d, 0, 4)
+	if size==0||size>u64(MOST_PLAYER)||int(size)+5+KEYS!=len(d) { return t }
+	t.player = 4
+	t.player_size = int(size)
+	t.slot = int(d[4+t.player_size])
+	t.keys = 5+t.player_size
+	t.good = t.slot!=0
+	return t
+}
+
+// The whole ticket as the client gets it.
+fn ticket_size(server, player, sealed: int) -> int {
+	return 4+4+server+8+4+player+1+16+KEYS+4+sealed
+}
+
+fn _bytes(out: [u8], at: int, from: [u8]) -> int {
+	encoding.put_le(out, at, u64(len(from)), 4)
+	_copy(from, out, at+4)
+	return at+4+len(from)
+}
+
+fn ticket_pack(t: SecureTicket, server, player, keys, sealed, out: [u8]) {
+	encoding.put_le(out, 0, u64(TICKET_VERSION), 4)
+	var at = _bytes(out, 4, server)
+	encoding.put_le(out, at, t.game, 8)
+	at = _bytes(out, at+8, player)
+	out[at] = t.slot
+	encoding.put_le(out, at+1, t.build, 8)
+	encoding.put_le(out, at+9, t.until, 8)
+	_copy(keys, out, at+17)
+	let _ = _bytes(out, at+17+KEYS, sealed)
+}
+
+fn _size_at(d: [u8], at, rest, most: int) -> int {
+	if at<0||at+4+rest>len(d) { return -1 }
+	let size = encoding.get_le(d, at, 4)
+	return size>u64(most)||int(size)>len(d)-at-4-rest ? -1 : int(size)
+}
+
+fn ticket_unpack(d: [u8]) -> SecureTicket {
+	let none = _no_ticket()
+	var t = none
+	if len(d)<4||encoding.get_le(d, 0, 4)!=u64(TICKET_VERSION) { return none }
+	t.server = 8
+	t.server_size = _size_at(d, 4, 12, MOST_SERVER)
+	if t.server_size<0 { return none }
+	var at = 8+t.server_size
+	t.game = encoding.get_le(d, at, 8)
+	t.player = at+12
+	t.player_size = _size_at(d, at+8, 17+KEYS+4, len(d))
+	if t.player_size<0 { return none }
+	at = t.player+t.player_size
+	t.slot = int(d[at])
+	t.build = encoding.get_le(d, at+1, 8)
+	t.until = encoding.get_le(d, at+9, 8)
+	t.keys = at+17
+	t.sealed = t.keys+KEYS+4
+	t.sealed_size = _size_at(d, t.keys+KEYS, 0, MOST_SEALED)
+	t.good = t.sealed_size>=0&&t.sealed+t.sealed_size==len(d)
+	return t.good ? t : none
+}

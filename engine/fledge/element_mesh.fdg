@@ -1,0 +1,157 @@
+// Boxes, tubes and leaves as triangles, for the lists of elements that a model is made of
+// (libraries/include/nemilib/modeling/Generators.h).
+// GPU-TWIN: the kernel of libraries/include/nemilib/modeling/GpuGenerators.h, compared in tests/render/compute_gpu_modeling_fixture.h.
+use math
+
+const BOX = 0
+const TUBE = 1
+const LEAVES = 2
+
+value struct ElementPoint {
+	at, normal: vec3
+	uv: vec2
+}
+
+// The corners of each face of a box of size 2, counterclockwise from outside: +x, -x, +y, -y, +z, -z. Three bits each: 1 if x is 1,
+// 2 if y is, 4 if z is.
+let _CORNERS = [5, 1, 3, 7, 0, 4, 6, 2, 6, 7, 3, 2, 0, 1, 5, 4, 4, 5, 7, 6, 1, 0, 2, 3]
+
+fn unit(v: vec3) -> vec3 {
+	let long: f32 = math.sqrt(dot(v, v))
+	return long>1e-12 ? vec3(v.x/long, v.y/long, v.z/long) : vec3(0.0, 1.0, 0.0)
+}
+
+// A way across `a`, which has the length 1; the other one is cross(a, across(a)).
+fn across(a: vec3) -> vec3 {
+	let up: vec3 = abs(a.y)<0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	return unit(cross(up, a))
+}
+
+// Around x, then y, then z.
+fn turned(r, v: vec3) -> vec3 {
+	let cx = math.cosf(r.x)
+	let sx = math.sinf(r.x)
+	let cy = math.cosf(r.y)
+	let sy = math.sinf(r.y)
+	let cz = math.cosf(r.z)
+	let sz = math.sinf(r.z)
+	let y: f32 = cx*v.y-sx*v.z
+	let z: f32 = sx*v.y+cx*v.z
+	let x: f32 = cy*v.x+sy*z
+	return vec3(cz*x-sz*y, sz*x+cz*y, cy*z-sy*v.x)
+}
+
+// e: middle, size, turn, how wide the top is by x and z, how far it is moved by x and z.
+fn _corner(e: [f32], from, c: int) -> vec3 {
+	let bits = _CORNERS[c]
+	var x: f32 = bits&1!=0 ? 1.0 : -1.0
+	let y: f32 = bits&2!=0 ? 1.0 : -1.0
+	var z: f32 = bits&4!=0 ? 1.0 : -1.0
+	if y>0.0 {
+		x = x*e[from+9]+e[from+11]
+		z = z*e[from+10]+e[from+12]
+	}
+	return vec3(x*e[from+3]*0.5, y*e[from+4]*0.5, z*e[from+5]*0.5)
+}
+
+fn _uv(c: int) -> vec2 = vec2(f32(c==1||c==2 ? 1.0 : 0.0), f32(c>=2 ? 1.0 : 0.0))
+
+// Corner k of 24.
+fn box(e: [f32], from, k: int) -> ElementPoint {
+	let first = k/4*4
+	let turn = vec3(e[from+6], e[from+7], e[from+8])
+	let p: vec3 = turned(turn, _corner(e, from, k))
+	var n = cross(_corner(e, from, first+2)-_corner(e, from, first), _corner(e, from, first+3)-_corner(e, from, first+1))
+	if !(n.x*n.x+n.y*n.y+n.z*n.z>1e-20) {
+		// a face without an area: where it would face
+		let way: f32 = k/4&1!=0 ? -1.0 : 1.0
+		n = k<8 ? vec3(way, 0.0, 0.0) : k<16 ? vec3(0.0, way, 0.0) : vec3(0.0, 0.0, way)
+	}
+	return ElementPoint { at: vec3(e[from]+p.x, e[from+1]+p.y, e[from+2]+p.z), normal: unit(turned(turn, n)), uv: _uv(k%4) }
+}
+
+// Point k of 2*(sides+1), first those at `a`. The normals lean to the thin end.
+fn tube(a, b: vec3, thick_a, thick_b: f32, sides, k: int) -> ElementPoint {
+	let d = b-a
+	let long: f32 = math.sqrt(d.x*d.x+d.y*d.y+d.z*d.z)
+	let way = unit(d)
+	let u = across(way)
+	let v = cross(way, u)
+	let j = k%(sides+1)
+	let end = k>sides
+	let turn: f32 = f32(6.2831853)*f32(j)/f32(sides)
+	let c = math.cosf(turn)
+	let s = math.sinf(turn)
+	let o = vec3(u.x*c+v.x*s, u.y*c+v.y*s, u.z*c+v.z*s)
+	let r: f32 = end ? thick_b : thick_a
+	let base: vec3 = end ? b : a
+	let far: f32 = end ? long : 0.0
+	let slope: f32 = long>1e-12 ? (thick_a-thick_b)/long : 0.0
+	return ElementPoint {
+		at: vec3(base.x+o.x*r, base.y+o.y*r, base.z+o.z*r), normal: unit(vec3(o.x+way.x*slope, o.y+way.y*slope, o.z+way.z*slope))
+		uv: vec2(f32(j)/f32(sides), far)
+	}
+}
+
+// Corner k of 24: three cards around an axis, each seen from both sides. e: middle, axis, size, turn.
+fn leaves(e: [f32], from, k: int) -> ElementPoint {
+	let way = unit(vec3(e[from+3], e[from+4], e[from+5]))
+	let u = across(way)
+	let v = cross(way, u)
+	let c = k%4
+	let turn: f32 = e[from+7]+1.0471976*f32(k/8)
+	let ca = math.cosf(turn)
+	let sa = math.sinf(turn)
+	var t = vec3(u.x*ca+v.x*sa, u.y*ca+v.y*sa, u.z*ca+v.z*sa)
+	if k/4%2!=0 { t = vec3(-t.x, -t.y, -t.z) }
+	let h: f32 = e[from+6]*0.5
+	let x: f32 = c==1||c==2 ? h : -h
+	let y: f32 = c>=2 ? h : -h
+	return ElementPoint {
+		at: vec3(e[from]+t.x*x+way.x*y, e[from+1]+t.y*x+way.y*y, e[from+2]+t.z*x+way.z*y), normal: unit(cross(t, way)), uv: _uv(c)
+	}
+}
+
+// All points of a list of elements of one kind. A box has 13 numbers, the others 8.
+fn points(kind: int, e: [f32], sides: int, out: [ElementPoint]) {
+	let width = kind==BOX ? 13 : 8
+	let each = kind==TUBE ? 2*(sides+1) : 24
+	for i in 0..len(e)/width {
+		let from = i*width
+		for k in 0..each {
+			if kind==BOX { out[i*each+k] = box(e, from, k) } else if kind==LEAVES { out[i*each+k] = leaves(e, from, k) } else {
+				out[i*each+k] = tube(vec3(e[from], e[from+1], e[from+2]), vec3(e[from+3], e[from+4], e[from+5]), e[from+6], e[from+7], sides, k)
+			}
+		}
+	}
+}
+
+// The triangles between them; the first point is `base`.
+fn corners(kind, count, sides, base: int, out: [int]) {
+	var n = 0
+	if kind==TUBE {
+		for i in 0..count {
+			for j in 0..sides {
+				let a = base+i*2*(sides+1)+j
+				let d = a+sides+1
+				_quad(out, n, a, a+1, d+1, d)
+				n += 6
+			}
+		}
+		return
+	}
+	for q in 0..6*count {
+		let a = base+4*q
+		_quad(out, n, a, a+1, a+2, a+3)
+		n += 6
+	}
+}
+
+fn _quad(out: [int], n, a, b, c, d: int) {
+	out[n] = a
+	out[n+1] = b
+	out[n+2] = c
+	out[n+3] = a
+	out[n+4] = c
+	out[n+5] = d
+}

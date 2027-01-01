@@ -1,0 +1,26 @@
+use game/match_transfer as transfer
+use c as std_c
+
+extern fn _at(a:[long], offset:long) -> ptr = "fdg_c_offset"
+
+fn compare(s:transfer.Saved) {
+	let old:[long] = [len(s.words),len(s.cuts)]
+	for c in s.cuts { push(old,c) }
+	for w in s.words { push(old,w) }
+	for v in s.commands { push(old,v) }
+	assert transfer.size(s)==len(old)
+	let dest = array(len(old)+2,long(-7))
+	transfer.write(s,_at(dest,8),len(old))
+	assert dest[0]==-7 && dest[len(old)+1]==-7
+	for i in 0..len(old) { assert dest[i+1]==old[i] }
+}
+
+test "empty sections and pending commands preserve the native match layout" {
+	assert std_c.is_null(std_c.null())
+	compare(transfer.Saved { words:[], cuts:[], commands:[] })
+	compare(transfer.Saved { words:[], cuts:[0,0], commands:[-2,0,8] })
+	let words:[long] = []
+	for i in 0..65537 { push(words,long(i)*4294967297) }
+	compare(transfer.Saved { words:words, cuts:[0,1,1,65537], commands:[-1,2,-3] })
+	compare(transfer.Saved { words:words, cuts:[65537], commands:[] })
+}

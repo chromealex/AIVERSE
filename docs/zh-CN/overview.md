@@ -114,7 +114,7 @@ nemibuild --project ... --target web --install-missing   # install and build rig
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -267,7 +267,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
 ## 游戏界面（RmlUi，HTML/CSS）
 
 客户端的菜单、HUD、指令卡、小地图和暂停界面都是 RmlUi 文档（`.rml` 标记、`.rcss` 样式），而不是代码。引擎通过自己的 RHI（GL/Metal）绘制它们；
-字体通过 stb_truetype 渲染（拉丁字母 + 西里尔字母）。
+字体通过 engine/fledge/Font.h 渲染（拉丁字母 + 西里尔字母）。
 
 - 默认文档：`engine/assets/ui/`（`menu.rml`、`hud.rml`、`theme.rcss`）。
 - 游戏只需在自己的文件夹中放入 `ui/<同名文件>` 即可覆盖任意文件：例如只放 `ui/theme.rcss` —— 用默认标记、换自己的配色。游戏字体是
@@ -279,7 +279,7 @@ nemibuild --project ~/NemiGames/dune2 --target macos
   `title`）。`templates/` 中的每个原型都有自己的皮肤。竖屏布局（`@media (orientation: portrait)`）在引擎主题中；在 PC 上用
   `--size 540x960` 检查。
 - 文档中的文本写成键 `@menu.play`：加载文档时从 `engine/assets/lang`（以及游戏的 `lang/`）取翻译；在菜单中切换语言会重新加载文档。
-- 屏幕键盘（`engine/ui/UiKeyboard.*`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `NEMI_OSK=1`）。布局（en、ru、
+- 屏幕键盘（`engine/fledge/ui_keyboard.fdg`）：基于 RmlUi 实现，在触屏设备上输入框获得焦点时弹出（PC 上用 `NEMI_OSK=1`）。布局（en、ru、
   符号；Shift、双击开启大写锁定、切换语言）在 `keyboard.json` 中，外观在 `keyboard.rml` / `keyboard.rcss` 中；游戏可以在自己的 `ui/` 中
   替换其中任意文件。如果光标在屏幕底部，键盘会移到上方。
 - 多人游戏（`lobby.rml`、`apps/client/Lobby.cpp`）：服务器地址和名称、通过服务器队列快速匹配、房间列表（加入 / 观战）、自建房间（位置、
@@ -389,7 +389,7 @@ audio.json 一节；简要示例：
 - **高级动画**：走/跑混合空间、叠加片段（呼吸、后坐）、地形上的脚部 IK、头部转向目标、载具随坡度倾斜、GPU 上的变形目标（blend shapes）。
 - **挂点**：手中的武器、背上的货物（按携带的资源）、弹体发射点、特效点（烟、火、尾气）；片段事件和 `GameView::events()/effects()` 用于音效和粒子。
 - **阶段**：脚手架和建造阶段、按生命值显示的损坏版本、出现和死亡时的溶解效果、选中描边、放置建筑时的半透明虚影、头像。
-- **格式**：还支持 **FBX**（ufbx）和压缩纹理 **KTX2**（ETC2/BC/ASTC，在 GPU 上保持压缩）；**Collada**、**3DS**、**PLY**、**STL**；
+- **格式**：还支持 **FBX**和压缩纹理 **KTX2**（ETC2/BC/ASTC，在 GPU 上保持压缩）；**Collada**、**3DS**、**PLY**、**STL**；
   体素 **MagicaVoxel .vox** 和 **.vxl/.hva**（Tiberian Sun、Red Alert 2）；来自用户游戏副本的经典 RTS 模型：**Warcraft III .mdx/.mdl**
   （+ BLP）、**Total Annihilation .3do**、**C&C Generals .w3d**（+ DDS）。assimp 能读取的其他格式（.blend、.lwo、.x、.ms3d、
   .md2/.md3、.smd、.b3d……）由 **modelconv** 工具转换为 glTF：编辑器在打开和保存时自动完成，打包工具只把结果放进包里。

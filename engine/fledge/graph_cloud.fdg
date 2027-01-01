@@ -1,0 +1,2104 @@
+// The particles of a graph on the GPU: births, steps, deaths and drawing by the kernels of engine/compute/shaders/emitter.fdg. Either the
+// processor gives the places of the particles and knows when each one ends, or the GPU does it all ("owned") and only guesses are here.
+// Then the room for particles can grow and shrink. What C asks often stands in `now` and `stats`.
+use gpu
+use gpu_draw as draw
+use math
+use model_draft
+use vectors
+
+const PAGE = 64
+const FIRST_ROOM = 256 // particles that an owned cloud has room for at first
+const REST = 120 // steps without births until the room may shrink
+const NARROW = 16384 // most quads with indices of 16 bits
+const TINTS = 16
+const QUEUE = 256 // of sources to kill
+const SIDE = 64 // of the depth that particles hit
+const UNKNOWN: long = -1 // a fence that nobody can wait for
+
+// Places in `now`.
+const IS_READY = 0
+const ROOM = 1 // places for particles
+const LIMIT = 2 // most
+const OWNED = 3
+const GROWS = 4
+const INDIRECT = 5 // the GPU writes the numbers of the draw
+const RECORDS = 6 // one row for a particle instead of four corners
+const MATERIAL = 7 // drawn with the shader of a graph
+const TOKENS = 8 // the processor tells the GPU whose the particles are
+const EXPANDED = 9 // corners know that too
+const DRAWN = 10
+const FRESH = 11 // there is something to draw for this view
+const BROKEN = 12 // a step or reset went halfway: only a whole reset helps
+const UNSENT = 13 // data for a step did not all go: the next one sends it all again
+const SORTED = 14
+const SUBMITTED = 15 // births went to the GPU since the last reset
+const EMPTY = 16 // the GPU said that nothing lives
+const REVISION = 17
+const BIRTHS = 18 // that wait
+const KILLS = 19 // places that wait
+const SOURCE_KILLS = 20
+const HELD = 21 // killed places that a frame may still draw
+const FREE = 22
+const EPOCH = 23 // of births: an answer from before is worth nothing
+const CHARGE = 24 // bytes in the ledger
+const CHARGE_FENCE = 25
+const PICTURE_CHARGE = 26
+const PICTURE_FENCE = 27
+const SORT_CHARGE = 28
+const SORT_FENCE = 29
+const SORT_ROOM = 30
+const REST_STEPS = 31
+const PACK_TO = 32 // fewer places that are enough
+const CULLED = 33 // the draw is for one view only
+const SEEDED = 34
+const SEED = 35
+const ORDINAL = 36
+const PARAMS_WAIT = 37
+const TOKENS_WAIT = 38
+const DEPTH_FENCE = 39
+const HITS_READY = 40
+const HITS_FRAME = 41
+const VIEWED = 42
+const SAID = 43 // a number for cloud_text, SAID_NOTHING to leave the last one
+const GUESSED = 44 // births that may still live
+const SHARED = 45 // the buffer of sources belongs to somebody else
+const OFFSET = 46 // where the distances stand in it, in words
+const AGES_AT = 47 // addresses for C
+const FREE_AT = 48
+const TOKENS_AT = 49
+const LIST_AT = 50 // of what AUDIT found
+const LIST = 51
+const LOST = 52 // grows when a copy of the state that somebody took must be forgotten
+const STATES = 53 // buffers from here
+const SEEDS = 54
+const SLOTS = 55
+const OWNERS = 56
+const LIVING = 57
+const NEXT = 58
+const GROUPS = 59 // of a dispatch over the living
+const KILL_LIST = 60
+const STACK = 61 // of free places, or of living ones
+const COUNTERS = 62
+const COMMAND = 63
+const SEED_PARAMS = 64
+const PARAMS = 65
+const PROGRAM = 66
+const SOURCES = 67
+const ERRORS = 68
+const ATTRIBUTES = 69
+const CORNERS = 70
+const INDICES = 71
+const SORT_KEYS = 72
+const SORT_ROWS = 73
+const SPOT = 74 // textures from here
+const VOLUME = 75
+const BRICKS = 76
+const SHADER = 77
+const PIPELINE = 78
+const SORTS = 79 // may draw volumes, the farthest first
+const GRAINS = 80 // draws volumes
+const HAS_DEPTH = 81 // reads the depth behind them
+const NOW = 82
+
+// Places in `stats`, in the order of ComputeStats.
+const ALIVE = 0
+const DROPPED = 1
+const DISPATCHES = 2
+const DRAWS = 3
+const IS_OWNED = 4
+const REQUESTS = 5
+const RESERVATIONS = 6
+const LIST_DISPATCHES = 7
+const VISITS = 8
+const PAGES = 9
+const SUBMITTED_SLOTS = 10
+const KILLED = 20
+const RECLAIMED = 21
+const UNHEALTHY = 22
+const KILL_FAILURES = 23
+const UPLOAD_FAILURES = 24
+const BEGIN_FAILURES = 25
+const PASS_FAILURES = 26
+const RESET_FAILURES = 27
+const KILL_DISPATCHES = 28
+const KILL_BYTES = 29
+const KILLS_HELD = 30
+const COMPACTS = 32
+const INDIRECT_DRAWS = 33
+const ERRORS_KNOWN = 35
+const BYTES = 36
+const UPLOADED = 37
+const GROWTHS = 41
+const GROWTH_FAILURES = 42
+const SHRINKS = 43
+const SHRINK_FAILURES = 44
+const PROOFS = 45
+const PACKS = 46
+const DENIED = 47
+const BIRTHS_CUT = 48
+const GIVEN_BACK = 49
+const COPIED = 50
+const STATS = 51
+
+// Places in the numbers of how it is to be.
+const W_GRAVITY = 0
+const W_DRAG = 1
+const W_SIZE = 2
+const W_BURST = 3
+const W_CENTER = 4 // three
+const W_RADIUS = 7
+const W_BOUNCE = 8
+const W_DAMPEN = 9
+const W_SCALE = 10
+const W_SDF = 11 // whether there are distances
+const W_DEPTH = 12 // hits the depth of the last frame
+const W_HITS = 13 // tells its hits
+const W_CURVES = 14 // 1 size, 2 color, 4 drag
+const W_FAR = 15 // where few particles are left, 0 if all are drawn
+const W_BOUND = 16 // of a volume, in sizes
+const W_SEEDED = 17
+const W_FRAMES = 18 // of a volume's picture
+const W_SIDE = 19
+const W_LOOK = 20 // how volumes look: LOOKS numbers, in the order of VolumetricParticleMaterial
+const LOOKS = 22
+const WISH = 42
+
+const L_DENSITY = 0
+const L_EMISSION = 1
+const L_STEPS = 2
+const L_SHAPE = 3
+const L_AXES = 4
+const L_NOISE = 7 // how fine, how strong, octaves
+const L_LOD = 10
+const L_LEAST_STEPS = 11
+const L_SMALL = 12
+const L_FULL = 13
+const L_SORTS = 14
+const L_DEPTH = 15
+const L_SHADOW_STEPS = 16
+const L_SHADOW = 17
+const L_BENDS = 18
+const L_AMBIENT = 19
+const L_DIRECT = 20
+
+// Places in the whole numbers of how it is to be.
+const M_LIMIT = 0
+const M_OWNED = 1
+const M_INDIRECT = 2
+const M_RECORDS = 3
+const M_MATERIAL = 4
+const M_EXPANDED = 5
+const M_TOKENS = 6
+const M_GRAINS = 7
+const M_SHARES = 8 // the distances may come from a buffer of others
+const M_SEED = 9
+const M_KERNELS = 10 // address of KERNELS addresses of compute::Kernel
+const M_PROGRAM = 11 // address, bytes
+const M_SOURCES = 13 // address, words
+const M_TEXTURES = 15 // of the shader
+const M_PICTURE = 16 // address, width, height, depth, bytes; 0 for none
+const M_MAP = 21 // address, width, height, bytes; 0 if the picture is not of bricks
+const M_BRICKS = 25 // bricks along a side of the map, and of the picture
+const MAKING = 29
+
+// The kernels, as M_KERNELS lists them.
+const K_ADMIT = 0
+const K_GIVE = 1
+const K_BIRTH = 2
+const K_MOVE = 3
+const K_GATHER = 4
+const K_KILL = 5
+const K_KILL_SOURCE = 6
+const K_GROW = 7
+const K_COMMAND = 8
+const K_DRAW = 9
+const K_PACK_ROWS = 10
+const K_PACK_LISTS = 11
+const K_DRAG = 12
+const K_SORT = 13
+const KERNELS = 14
+
+// What C is asked while an operation runs.
+// What C is asked, through a door as in gpu.c, so that an operation can free what it makes. engine/fx/fledge/GraphParticles.cpp has the same list.
+const ASK_LEDGER = 0
+const ASK_RESERVE = 1
+const ASK_RETIRE = 2
+const ASK_SHARE = 3
+const ASK_SHARE_OFFSET = 4
+const ASK_SHARE_READY = 5
+const ASK_PROVE = 6
+
+enum CloudDo { FACTS, CLOSE, CLEAR, SHUFFLE, SEED_BIRTHS, BURST, PARAMETER, KILL_OF, VIEW, DEPTH, DRAG, STEP, SORT, LIGHT, DRAW, MARK, OBSERVED, AUDIT, RESTORE, BREAK, BEHIND }
+
+// A step gives 2 if the device is unwell, 3 if it did something.
+const UNWELL = 2
+const MOVED = 3
+
+const VIEW = 28 // matrix, eye, right, up, width, height, whether there is a view at all
+const EYE = 16
+const RIGHT = 19
+const UP = 22
+const WIDTH = 25
+const HAS_VIEW = 27
+const STATE = 16 // numbers of a particle: place and age, speed and life, tint, size and chance
+const U = 92 // words that the kernels get
+
+struct Cloud {
+	now, stats: [long]
+	g: gpu.Gpu
+	host: ptr // answers the questions ASK_…
+	kernels: [long] // addresses
+	made: [int]
+	wish, params, cache: [f32]
+	tail: long // bytes of sources and hits
+	ages: [f32] // seconds left, below 0 for a free place
+	pages: [int] // how many live in each PAGE places
+	tokens: [long]
+	free, living, kills, held: [u32]
+	held_frames: [long]
+	births, birth_params: [f32]
+	birth_slots: [u32]
+	birth_owners, source_kills: [long]
+	ends: [f64] // of births that the GPU admitted
+	counts: [long]
+	ended: int // of `ends`
+	clock: f64
+	view, depth, light, bricks: [f32]
+	u: [u32]
+	list: [long]
+	begun, denied: bool
+}
+
+extern fn _copy(to, from: ptr, bytes: long) = "memcpy"
+extern fn _word(a: [u32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _number(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _long(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// ---- what is said
+
+const SAID_NOTHING: long = 0
+const FINE: long = 1
+
+// With the last error of the device behind it from 100 on.
+fn cloud_text(code: int) -> str {
+	return match code {
+		2 => "SpectraFX GPU reset incomplete; retry checked reset"
+		3 => "GPU source kill queue full"
+		4 => "SpectraFX GPU step must be before the render pass"
+		5 => "SpectraFX packed SDF upload rejected; retry before simulation"
+		6 => "Metal compute encoder unavailable after checked staging; retry input uploads before rendering"
+		7 => "GPU dispatch rejected; checked reset required"
+		8 => "GPU physical capacity growth rejected; pending births retained"
+		9 => "GPU allocator VM counter upload rejected"
+		10 => "GPU allocator birth upload rejected"
+		11 => "GPU allocator compute begin rejected"
+		12 => "GPU alive-list dispatch rejected; checked reset required"
+		13 => "Volume sort requires published compact records and an open prepass frame"
+		14 => "Volume sort shader unavailable"
+		15 => "Volume sort budget exhausted"
+		16 => "Volume sort allocation failed"
+		17 => "Volume sort dispatch rejected; draw suppressed"
+		18 => "Depth-aware volume draw requires detached opaque depth"
+		19 => "Volume sort not prepared for this view"
+		20 => "SpectraFX GPU-authored indirect draw was rejected by RHI"
+		21 => "Checkpoint restore upload failed; checked reset required"
+		22 => "GPU-owned checkpoint restore upload failed; checked reset required"
+		23 => "SpectraFX checked GPU reset requires healthy device, open graphics frame and no active render/compute encoder"
+		24 => "Volume coupling shader unavailable"
+		25 => "Volume coupling encoder unavailable"
+		26 => "Volume coupling frame incomplete; checked reset required"
+		27 => "GPU-owned allocation requires GPU indirect drawing"
+		28 => "GPU allocation budget conflicts with canonical Device ledger"
+		29 => "SpectraFX physical GPU allocation budget exhausted"
+		30 => "SpectraFX shared SDF admission failed"
+		31 => "Native 3D textures unavailable"
+		32 => "Particle volume texture budget exhausted"
+		33 => "Sparse particle volume map allocation failed"
+		34 => "Particle volume texture allocation failed"
+		35 => "GPU-owned slot order is nondeterministic"
+		36 => "Volume depth draw requires matching detached opaque depth"
+		37 => "Invalid volume depth projection"
+		100 => ""
+		101 => "GPU resource/pipeline allocation failed: "
+		102 => "SpectraFX checked GPU reset rejected; previous slot ownership retained; retry reset before any new GPU frame: "
+		103 => "SpectraFX GPU kill-index upload rejected: "
+		104 => "SpectraFX checked GPU staging rejected (VM error counter): "
+		105 => "SpectraFX checked GPU staging rejected (live VM parameters): "
+		106 => "SpectraFX checked GPU staging rejected (spawn state): "
+		107 => "SpectraFX checked GPU staging rejected (spawn slot IDs): "
+		108 => "SpectraFX checked GPU staging rejected (spawn VM parameters): "
+		109 => "SpectraFX checked GPU staging rejected (host source owner tokens): "
+		110 => "SpectraFX checked GPU staging rejected (live gather slot IDs): "
+		_ => ""
+	}
+}
+
+fn _fail(s: Cloud, code: long) -> bool {
+	s.now[SAID] = code
+	return false
+}
+
+// Nothing to draw until a step goes well.
+fn _dark(s: Cloud) {
+	s.now[FRESH] = 0
+	s.now[DRAWN] = 0
+	s.stats[SUBMITTED_SLOTS] = 0
+}
+
+fn _lose(s: Cloud) {
+	s.now[REVISION] += 1
+	s.now[LOST] += 1
+}
+
+fn _set(row: [long], from, to: int, v: long) {
+	for i in from..to { row[i] = v }
+}
+
+// ---- sizes
+
+fn first_room(limit: long) -> long = min(limit, FIRST_ROOM)
+
+// Room for `needed`: twice as much until it fits. 0 if it cannot.
+fn next_room(room, needed, limit: long) -> long {
+	if room<=0||room>limit||needed>limit { return 0 }
+	var r = room
+	while r<needed { r = r>limit/2 ? limit : r*2 }
+	return r
+}
+
+fn _corner_bytes(now: [long]) -> long = now[EXPANDED]!=0 ? 56 : 40
+
+fn _is_wide(now: [long]) -> bool = now[RECORDS]==0&&now[LIMIT]>NARROW
+
+// What the ledger is told, no measurement.
+fn _charge(s: Cloud, room: long) -> long {
+	let now = s.now
+	return room*(now[RECORDS]!=0 ? 384 : 512)+65536+(now[EXPANDED]!=0 ? room*64 : 0)+(now[TOKENS]!=0 ? room*8 : 0)+s.tail
+}
+
+fn _later(a, fence: long) -> long = fence==0||a==UNKNOWN ? UNKNOWN : max(a, fence)
+
+fn _mark(s: Cloud) {
+	if s.now[CHARGE]!=0 { s.now[CHARGE_FENCE] = _later(s.now[CHARGE_FENCE], gpu.fence(s.g)) }
+}
+
+fn _retire(s: Cloud, bytes, fence: long) {
+	if bytes!=0 { gpu.ask(s.host, ASK_RETIRE, bytes, fence) }
+}
+
+// ---- making
+
+fn _label(k: int) -> str {
+	return match k {
+		K_ADMIT => "SpectraFX particles admit births"
+		K_GIVE => "SpectraFX particles places of births"
+		K_BIRTH => "SpectraFX particles birth"
+		K_MOVE => "SpectraFX particles step"
+		K_GATHER => "SpectraFX particles list of living"
+		K_KILL => "SpectraFX particles kill"
+		K_KILL_SOURCE => "SpectraFX particles kill a source"
+		K_GROW => "SpectraFX particles more room"
+		K_COMMAND => "SpectraFX particles draw command"
+		K_DRAW => "SpectraFX particles vertices"
+		K_PACK_ROWS => "SpectraFX particles pack"
+		K_PACK_LISTS => "SpectraFX particles pack lists"
+		K_DRAG => "SpectraFX particle gas drag"
+		_ => "SpectraFX volume centre depth sort"
+	}
+}
+
+fn _kernel(s: Cloud, k: int) -> int {
+	if s.made[k]==0 { s.made[k] = int(gpu.make(s.g.door, gpu.CREATE_KERNEL, s.kernels[k], [long(gpu.PLAIN)], gpu.nothing(), 0, _label(k))) }
+	return s.made[k]
+}
+
+fn _storage(s: Cloud, bytes: long, label: str) -> long = gpu.create_buffer(s.g, gpu.STORAGE, bytes, 0, label)
+
+fn _words(s: Cloud, data: [u32], label: str) -> long = gpu.create_words(s.g, gpu.STORAGE, data, 0, label)
+
+fn _dead(room: long) -> [f32] {
+	let rows: [f32] = array(int(room)*STATE, 0.0)
+	for i in 0..int(room) {
+		rows[i*STATE+3] = -1.0
+		rows[i*STATE+7] = 1.0
+	}
+	return rows
+}
+
+// The last place first, so that the first is taken first.
+fn _all_free(room: long) -> [u32] {
+	let rows: [u32] = array(int(room), 0)
+	for i in 0..int(room) { rows[i] = room-1-i }
+	return rows
+}
+
+// Two triangles for each four corners.
+fn _indices(s: Cloud, quads: long, label: str) -> long {
+	let wide = _is_wide(s.now)
+	let rows: [u32] = array(int(quads)*(wide ? 6 : 3), 0)
+	for n in 0..int(quads) {
+		let i = long(n)*4
+		if wide {
+			let at = n*6
+			rows[at] = i
+			rows[at+1] = i+1
+			rows[at+2] = i+2
+			rows[at+3] = i
+			rows[at+4] = i+2
+			rows[at+5] = i+3
+		} else {
+			rows[n*3] = i|(i+1)<<16
+			rows[n*3+1] = i+2|i<<16
+			rows[n*3+2] = i+2|(i+3)<<16
+		}
+	}
+	return gpu.create_words(s.g, gpu.INDEX, rows, 0, label)
+}
+
+fn _soft_spot(g: gpu.Gpu) -> long {
+	let pixels: [u8] = array(32*32*4, 255)
+	for y in 0..32 {
+		for x in 0..32 {
+			let dx = (f32(x)+0.5-16.0)/16.0
+			let dy = (f32(y)+0.5-16.0)/16.0
+			let alpha = min(max((1.0-sqrt(dx*dx+dy*dy))*2.0, 0.0), 1.0)
+			pixels[(y*32+x)*4+3] = int(floor(f64(alpha*255.0)+0.5))
+		}
+	}
+	return draw.create_texture(g, draw.texture_desc(32, 32, draw.RGBA8, draw.LINEAR, "SpectraFX GPU soft sprite"), pixels)
+}
+
+fn _first_view() -> [f32] {
+	let v: [f32] = array(VIEW, 0.0)
+	v[RIGHT] = 1.0
+	v[UP+1] = 1.0
+	v[WIDTH] = 1.0
+	v[WIDTH+1] = 1.0
+	return v
+}
+
+// How the cloud is to be: MAKING whole numbers and WISH others. If it cannot be made `now[IS_READY]` is 0, and it still has to be closed.
+fn cloud(g: gpu.Gpu, m: [long], wish: [f32], vertex, fragment, metal: str, host: ptr) -> Cloud {
+	let kernels: [long] = array(KERNELS, 0)
+	_copy(_long(kernels, 0), gpu.pointer(m[M_KERNELS]), KERNELS*8)
+	let limit = int(m[M_LIMIT])
+	let here = m[M_OWNED]==0 ? limit : 0
+	let own: [f32] = array(WISH, 0.0)
+	for i in 0..WISH { own[i] = wish[i] }
+	let s = Cloud {
+		now: array(NOW, 0), stats: array(STATS, 0), g, host, kernels, made: array(KERNELS, 0), wish: own, params: array(8, 0.0), cache: array(here*8, 0.0),
+		tail: (m[M_SHARES]!=0 ? 0 : (m[M_SOURCES+1]-4)*4)+(wish[W_HITS]!=0.0 ? HIT_BYTES-4 : 0),
+		ages: array(here, -1.0), pages: array((here+PAGE-1)/PAGE, 0), tokens: array(here, 0), free: array(here, 0), living: array(here, 0), kills: array(here, 0),
+		held: array(here, 0), held_frames: array(here, 0), births: [], birth_params: [], birth_slots: [], birth_owners: [], source_kills: array(QUEUE, 0),
+		ends: [], counts: [], ended: 0, clock: 0.0, view: _first_view(), depth: array(38, 0.0), light: [0.0, 1.0, 0.0, 1.0, 1.0, 1.0], bricks: array(4, 0.0),
+		u: array(U, 0), list: [], begun: false, denied: false
+	}
+	let now = s.now
+	now[LIMIT] = limit
+	now[EXPANDED] = m[M_EXPANDED]
+	now[RECORDS] = m[M_RECORDS]
+	now[MATERIAL] = m[M_MATERIAL]
+	now[GRAINS] = m[M_GRAINS]
+	now[SORTS] = gpu.yes(m[M_GRAINS]!=0&&wish[W_LOOK+L_SORTS]!=0.0)
+	now[HAS_DEPTH] = gpu.yes(m[M_GRAINS]!=0&&wish[W_LOOK+L_DEPTH]!=0.0)
+	now[SEEDED] = gpu.yes(wish[W_SEEDED]!=0.0)
+	now[SEED] = m[M_SEED]
+	now[SAID] = FINE
+	now[AGES_AT] = gpu.address(_number(s.ages, 0))
+	now[FREE_AT] = gpu.address(_word(s.free, 0))
+	now[TOKENS_AT] = gpu.address(_long(s.tokens, 0))
+	for _ in 0..1 {
+		if _make(s, m, vertex, fragment, metal) { now[IS_READY] = 1 }
+	}
+	return s
+}
+
+const HIT_BYTES = 2056 // two counts and 64 hits of 8 numbers
+
+fn _make(s: Cloud, m: [long], vertex, fragment, metal: str) -> bool {
+	let now = s.now
+	let g = s.g
+	now[INDIRECT] = gpu.yes(m[M_INDIRECT]!=0&&gpu.can(g, gpu.GPU_DRAWS))
+	now[OWNED] = gpu.yes(m[M_OWNED]!=0&&now[INDIRECT]!=0)
+	let owned = now[OWNED]!=0
+	if m[M_OWNED]!=0&&!owned { return _fail(s, 27) }
+	s.stats[IS_OWNED] = now[OWNED]
+	now[GROWS] = gpu.yes(owned&&gpu.can(g, gpu.STORAGE_COPY))
+	now[TOKENS] = gpu.yes(m[M_TOKENS]!=0&&!owned&&m[M_GRAINS]==0)
+	now[TOKENS_WAIT] = now[TOKENS]
+	now[ROOM] = now[GROWS]!=0 ? first_room(now[LIMIT]) : now[LIMIT]
+	let room = now[ROOM]
+	if gpu.ask(s.host, ASK_LEDGER, 0, 0)==0 { return _fail(s, 28) }
+	let charge = _charge(s, room)
+	if gpu.ask(s.host, ASK_RESERVE, charge, 1)==0 {
+		s.stats[DENIED] += 1
+		return _fail(s, 29)
+	}
+	now[CHARGE] = charge
+	// Private memory first: then a page that is too large can still be a buffer of its own within what is left.
+	if m[M_SHARES]!=0 {
+		now[SOURCES] = gpu.ask(s.host, ASK_SHARE, 0, 0)
+		if now[SOURCES]==0 {
+			s.stats[DENIED] += 1
+			return _fail(s, 30)
+		}
+		now[SHARED] = 1
+		now[OFFSET] = gpu.ask(s.host, ASK_SHARE_OFFSET, 0, 0)
+	}
+	let first: [int] = [K_ADMIT, K_GIVE, K_BIRTH, K_MOVE, K_GATHER, K_DRAW, K_COMMAND]
+	for k in first {
+		if !owned&&(k==K_ADMIT||k==K_GIVE||k==K_GATHER) { continue }
+		if _kernel(s, k)==0 { return _fail(s, 100) }
+	}
+	now[STATES] = gpu.create_floats(g, gpu.STORAGE, _dead(room), 0, "SpectraFX GPU particle states")
+	now[SEEDS] = _storage(s, room*64, "SpectraFX GPU particle spawn queue")
+	now[SLOTS] = _storage(s, room*(now[TOKENS]!=0 ? 12 : owned ? 8 : 4), "SpectraFX GPU spawn slots")
+	if owned { now[OWNERS] = _storage(s, room*8, "SpectraFX GPU physical source owners") }
+	now[KILL_LIST] = _storage(s, room*4, "SpectraFX GPU kill indices")
+	let none_yet: [f32] = array(int(room)*8, 0.0)
+	now[SEED_PARAMS] = _storage(s, room*32, "SpectraFX GPU VM spawn parameters")
+	now[PARAMS] = gpu.create_floats(g, gpu.STORAGE, none_yet, 0, "SpectraFX GPU VM live parameters")
+	now[PROGRAM] = gpu.create_buffer_at(g, gpu.STORAGE, gpu.pointer(m[M_PROGRAM]), m[M_PROGRAM+1], 0, "SpectraFX GPU VM validated program")
+	now[ATTRIBUTES] = gpu.create_floats(g, gpu.STORAGE, none_yet, 0, "SpectraFX GPU VM particle custom attributes")
+	now[STACK] = owned ? _words(s, _all_free(room), "SpectraFX persistent GPU free stack") : _storage(s, room*4, "SpectraFX GPU live-slot gather map")
+	if now[SHARED]==0 {
+		now[SOURCES] = gpu.create_buffer_at(g, gpu.STORAGE, gpu.pointer(m[M_SOURCES]), m[M_SOURCES+1]*4, 0, "SpectraFX immutable material and SDF sources")
+	}
+	if owned {
+		now[LIVING] = _storage(s, room*4, "SpectraFX GPU alive list A")
+		now[NEXT] = _storage(s, room*4, "SpectraFX GPU alive list B")
+		now[GROUPS] = _words(s, [1, 1, 1], "SpectraFX GPU compute dispatch arguments")
+	}
+	let counters: [u32] = array(owned ? 8 : 1, 0)
+	if owned { counters[1] = room }
+	now[COUNTERS] = _words(s, counters, "SpectraFX GPU atomic alive count")
+	let hits: [u32] = array(s.wish[W_HITS]!=0.0 ? HIT_BYTES/4 : 1, 0)
+	now[ERRORS] = _words(s, hits, "SpectraFX GPU diagnostics and collision events")
+	now[COMMAND] = _words(s, [0, 1, 0, 0, 0], "SpectraFX GPU authored draw args")
+	let records = now[RECORDS]!=0
+	now[CORNERS] = _storage(s, room*(records ? 1 : 4)*_corner_bytes(now), records ? "SpectraFX compact billboard records" : "SpectraFX GPU quad vertices")
+	now[INDICES] = _indices(s, records ? 1 : room, "SpectraFX GPU billboard indices")
+	now[SPOT] = _soft_spot(g)
+	if !_make_picture(s, m)||!_make_pipeline(s, m, vertex, fragment, metal) { return false }
+	for i in 0..len(s.free) { s.free[i] = room-1-i }
+	now[FREE] = len(s.free)
+	s.stats[BYTES] = room*140+(records ? room*40+12 : room*(160+6*(_is_wide(now) ? 4 : 2)))+32*32*4+4+4*long(len(hits))+20+room*64+m[M_PROGRAM+1]+room*32+
+		(now[SHARED]!=0 ? 0 : m[M_SOURCES+1]*4)+(owned ? room*20+40 : 0)+(now[TOKENS]!=0 ? room*8 : 0)+(now[EXPANDED]!=0 ? room*64 : 0)
+	return true
+}
+
+fn _make_picture(s: Cloud, m: [long]) -> bool {
+	if m[M_GRAINS]==0 { return true }
+	let g = s.g
+	let now = s.now
+	if m[M_PICTURE]==0 {
+		// The one shader of all volumes always takes a texture.
+		let d = draw.texture_desc(1, 1, draw.R8, draw.LINEAR, "SpectraFX particle volume without a texture")
+		d.depth = 2
+		d.dimension = draw.D3
+		now[VOLUME] = draw.create_texture(g, d, [255, 255])
+		return now[VOLUME]!=0||_fail(s, 31)
+	}
+	if !gpu.can_with(g, gpu.DIMENSION, draw.D3, 0) { return _fail(s, 31) }
+	let charge = m[M_PICTURE+4]+m[M_MAP+3]
+	if gpu.ask(s.host, ASK_RESERVE, charge, 0)==0 { return _fail(s, 32) }
+	now[PICTURE_CHARGE] = charge
+	if m[M_MAP]!=0 {
+		let d = draw.texture_desc(int(m[M_MAP+1]), int(m[M_MAP+2]), draw.RGBA8, 0, "SpectraFX sparse volume brick indirection")
+		now[BRICKS] = draw.create_texture_at(g, d, gpu.pointer(m[M_MAP]), m[M_MAP+3])
+		if now[BRICKS]==0 { return _fail(s, 33) }
+		for i in 0..4 { s.bricks[i] = f32(m[M_BRICKS+i]) }
+	}
+	let d = draw.texture_desc(int(m[M_PICTURE+1]), int(m[M_PICTURE+2]), draw.R8, draw.LINEAR, "SpectraFX particle volume density animation")
+	d.depth = int(m[M_PICTURE+3])
+	d.dimension = draw.D3
+	now[VOLUME] = draw.create_texture_at(g, d, gpu.pointer(m[M_PICTURE]), m[M_PICTURE+4])
+	return now[VOLUME]!=0||_fail(s, 34)
+}
+
+fn _make_pipeline(s: Cloud, m: [long], vertex, fragment, metal: str) -> bool {
+	let g = s.g
+	let now = s.now
+	let grains = now[GRAINS]!=0
+	let material = now[MATERIAL]!=0
+	let expanded = now[EXPANDED]!=0
+	let label = material ? "SpectraFX GPU particle material" : "SpectraFX GPU billboard"
+	now[SHADER] = draw.create_shader(g, draw.shader_desc(vertex, fragment, metal, label, int(m[M_TEXTURES]), 1))
+	if now[SHADER]!=0 {
+		let a = [draw.Attribute { location: 0, format: draw.FLOAT3, at: 0 }, draw.Attribute { location: 1, format: draw.FLOAT2, at: 12 }, draw.Attribute { location: 2, format: draw.UBYTE4N, at: 20 }]
+		if material||expanded||now[RECORDS]!=0&&!grains { push(a, draw.Attribute { location: 3, format: draw.FLOAT4, at: 24 }) }
+		// A material always reads the source; without expanded ones no source has a tint, so any four floats do.
+		if expanded||material { push(a, draw.Attribute { location: 4, format: draw.FLOAT4, at: expanded ? 40 : 24 }) }
+		let d = draw.pipeline_desc(int(now[SHADER]), a, int(_corner_bytes(now)), "SpectraFX GPU additive")
+		d.per_instance = now[RECORDS]!=0
+		d.indices = _is_wide(now) ? draw.UINT32 : draw.UINT16
+		d.cull = draw.CULL_NONE
+		d.blend = grains ? draw.PREMULTIPLIED : draw.ADDITIVE
+		d.depth_test = now[HAS_DEPTH]==0
+		d.depth_write = false
+		now[PIPELINE] = draw.create_pipeline(g, d)
+	}
+	for i in STATES..SORT_KEYS {
+		if now[i]==0&&(now[OWNED]!=0||i<OWNERS||i>GROUPS) { return _fail(s, 101) }
+	}
+	return now[SPOT]!=0&&now[SHADER]!=0&&now[PIPELINE]!=0||_fail(s, 101)
+}
+
+fn close(s: Cloud) {
+	let g = s.g
+	let now = s.now
+	if now[PIPELINE]!=0 { draw.destroy_pipeline(g, int(now[PIPELINE])) }
+	if now[SHADER]!=0 { draw.destroy_shader(g, int(now[SHADER])) }
+	for k in s.made {
+		if k!=0 { gpu.destroy_compute(g, k) }
+	}
+	for i in STATES..SPOT {
+		if now[i]!=0&&!(i==SOURCES&&now[SHARED]!=0) { gpu.destroy_buffer(g, int(now[i])) }
+	}
+	for i in SPOT..SHADER {
+		if now[i]!=0 { draw.destroy_texture(g, int(now[i])) }
+	}
+	_retire(s, now[CHARGE], now[CHARGE_FENCE])
+	_retire(s, now[PICTURE_CHARGE], now[PICTURE_FENCE])
+	_retire(s, now[SORT_CHARGE], now[SORT_FENCE])
+	_set(now, 0, NOW, 0)
+}
+
+// ---- births and deaths before a step
+
+fn _room_for(s: Cloud, n: int) {
+	if n*STATE<=len(s.births) { return }
+	let most = max(n, 2*len(s.births)/STATE)
+	while len(s.births)<most*STATE { push(s.births, 0.0) }
+	while len(s.birth_params)<most*8 { push(s.birth_params, 0.0) }
+	while len(s.birth_slots)<most*2 { push(s.birth_slots, 0) }
+	while len(s.birth_owners)<most { push(s.birth_owners, 0) }
+}
+
+// `v`: a place, a direction of length 1, a tint, life, speed, and the 8 numbers for the program.
+fn burst(s: Cloud, v: [f32], owner: long) -> bool {
+	let now = s.now
+	let n = int(s.wish[W_BURST])
+	if now[BROKEN]!=0 { return _fail(s, 2) }
+	let owned = now[OWNED]!=0
+	if owned ? now[BIRTHS]+n>now[LIMIT] : now[FREE]<n {
+		s.stats[DROPPED] += n
+		return false
+	}
+	let from = int(now[BIRTHS])
+	_room_for(s, from+n)
+	for i in from..from+n {
+		if !owned {
+			now[FREE] -= 1
+			let slot = int(s.free[int(now[FREE])])
+			s.ages[slot] = v[10]
+			s.pages[slot/PAGE] += 1
+			if now[TOKENS]!=0&&s.tokens[slot]!=owner { now[TOKENS_WAIT] = 1 }
+			s.tokens[slot] = owner
+			for k in 0..8 { s.cache[slot*8+k] = v[12+k] }
+			s.birth_slots[i] = slot
+		}
+		s.birth_owners[i] = owner
+		let b = s.births
+		let at = i*STATE
+		for k in 0..3 {
+			b[at+k] = v[k]
+			b[at+4+k] = v[3+k]*v[11]
+		}
+		b[at+3] = 0.0
+		b[at+7] = v[10]
+		for k in 0..4 { b[at+8+k] = v[6+k] }
+		b[at+12] = s.wish[W_SIZE]
+		b[at+13] = 0.0
+		b[at+14] = 0.0
+		b[at+15] = 0.0
+		if now[SEEDED]!=0 {
+			// Halves of 16 bits, which a float holds exactly.
+			b[at+13] = f32(now[SEED]&0xFFFF)
+			b[at+14] = f32(now[SEED]>>16)
+			b[at+15] = f32(now[ORDINAL]&0xFFFFFF)
+			now[ORDINAL] = now[ORDINAL]+1&0xFFFFFFFF
+		}
+		for k in 0..8 { s.birth_params[i*8+k] = v[12+k] }
+	}
+	now[BIRTHS] = from+n
+	if !owned { s.stats[ALIVE] = now[LIMIT]-now[FREE] }
+	return true
+}
+
+// One of the 8 numbers is another one: for births to come, or also for all that live.
+fn _parameter(s: Cloud, k: int, v: f32, now_too: bool) {
+	if !now_too {
+		s.now[REVISION] += 1
+		return
+	}
+	for i in 0..len(s.ages) {
+		if s.ages[i]>0.0 { s.cache[i*8+k] = v }
+	}
+	for i in 0..int(s.now[BIRTHS]) { s.birth_params[i*8+k] = v }
+	s.now[PARAMS_WAIT] = 1
+}
+
+// Births that wait move together over those that `keep` does not name.
+fn _move_birth(s: Cloud, to, from: int) {
+	if to==from { return }
+	for k in 0..STATE { s.births[to*STATE+k] = s.births[from*STATE+k] }
+	for k in 0..8 { s.birth_params[to*8+k] = s.birth_params[from*8+k] }
+	s.birth_owners[to] = s.birth_owners[from]
+	s.birth_slots[to] = s.birth_slots[from]
+}
+
+fn _drop_births(s: Cloud, owner: long) {
+	var n = 0
+	for i in 0..int(s.now[BIRTHS]) {
+		if s.birth_owners[i]==owner { continue }
+		_move_birth(s, n, i)
+		n++
+	}
+	s.now[BIRTHS] = n
+}
+
+// All that a source gave. Places that the GPU has seen stay taken until a frame with the kill is over.
+fn kill_of(s: Cloud, owner: long) -> bool {
+	let now = s.now
+	if !gpu.healthy(s.g)||now[BROKEN]!=0||!gpu.can_update_shared(s.g) { return false }
+	if now[OWNED]!=0 {
+		if now[SOURCE_KILLS]>=QUEUE { return _fail(s, 3) }
+		var known = false
+		for i in 0..int(now[SOURCE_KILLS]) {
+			if s.source_kills[i]==owner { known = true }
+		}
+		if !known {
+			s.source_kills[int(now[SOURCE_KILLS])] = owner
+			now[SOURCE_KILLS] += 1
+		}
+		_drop_births(s, owner)
+		now[FRESH] = 0
+		return true
+	}
+	let n = int(now[BIRTHS])
+	for k in 0..n {
+		let i = n-1-k
+		if s.birth_owners[i]!=owner { continue }
+		let slot = int(s.birth_slots[i])
+		_end(s, slot)
+		_give_back(s, slot)
+		s.stats[KILLED] += 1
+	}
+	_drop_births(s, owner)
+	for i in 0..len(s.ages) {
+		if s.ages[i]<=0.0||s.tokens[i]!=owner { continue }
+		_end(s, i)
+		s.kills[int(now[KILLS])] = i
+		now[KILLS] += 1
+		s.stats[KILLED] += 1
+	}
+	s.stats[ALIVE] = len(s.ages)-now[FREE]-now[KILLS]-now[HELD]
+	now[FRESH] = 0
+	return true
+}
+
+fn _end(s: Cloud, slot: int) {
+	if s.now[TOKENS]!=0&&s.tokens[slot]!=0 { s.now[TOKENS_WAIT] = 1 }
+	s.tokens[slot] = 0
+	s.ages[slot] = -1.0
+	s.pages[slot/PAGE] -= 1
+}
+
+fn _give_back(s: Cloud, slot: int) {
+	s.free[int(s.now[FREE])] = slot
+	s.now[FREE] += 1
+}
+
+// ---- reset
+
+fn clear(s: Cloud) -> bool {
+	let now = s.now
+	let g = s.g
+	now[HITS_READY] = 0
+	now[DEPTH_FENCE] = 0
+	if !gpu.healthy(g)||!gpu.can_update_shared(g) {
+		s.stats[RESET_FAILURES] += 1
+		return _fail(s, 23)
+	}
+	_mark(s)
+	// Until all of it went, no step and no birth.
+	now[BROKEN] = 1
+	now[EPOCH] += 1
+	now[EMPTY] = 0
+	now[REST_STEPS] = 0
+	now[PACK_TO] = 0
+	_dark(s)
+	_lose(s)
+	let room = now[ROOM]
+	let zeros: [f32] = array(int(room)*8, 0.0)
+	let states = _dead(room)
+	var ok = gpu.update_storage_at(g, int(now[STATES]), _number(states, 0), room*64, 0)&&gpu.update_storage_at(g, int(now[PARAMS]), _number(zeros, 0), room*32, 0)&&
+		gpu.update_storage_at(g, int(now[ATTRIBUTES]), _number(zeros, 0), room*32, 0)
+	if ok&&now[OWNED]!=0 {
+		ok = _send(s, STACK, _all_free(room))&&_send(s, COUNTERS, [0, room, 0, 0, 0, 0, 0, 0])&&_send(s, GROUPS, [1, 1, 1])
+	}
+	if !ok {
+		s.stats[RESET_FAILURES] += 1
+		return _fail(s, 102)
+	}
+	_forget_guesses(s)
+	now[SUBMITTED] = 0
+	now[BIRTHS] = 0
+	now[KILLS] = 0
+	now[SOURCE_KILLS] = 0
+	now[HELD] = 0
+	for i in 0..len(s.ages) {
+		s.ages[i] = -1.0
+		s.tokens[i] = 0
+		s.free[i] = len(s.ages)-1-i
+	}
+	for i in 0..len(s.pages) { s.pages[i] = 0 }
+	for i in 0..len(s.cache) { s.cache[i] = 0.0 }
+	now[FREE] = len(s.free)
+	now[TOKENS_WAIT] = now[TOKENS]
+	now[PARAMS_WAIT] = 0
+	s.stats[ALIVE] = 0
+	s.stats[KILLS_HELD] = 0
+	s.stats[ERRORS_KNOWN] = 0
+	now[BROKEN] = 0
+	now[UNSENT] = 0
+	// The reset is done, also if less room cannot be had now.
+	if now[GROWS]!=0 {
+		now[EMPTY] = 1
+		_shrink(s)
+	}
+	now[SAID] = FINE
+	return true
+}
+
+fn _send(s: Cloud, buffer: int, data: [u32]) -> bool = gpu.update_storage(s.g, int(s.now[buffer]), data, len(data), 0)
+
+// The order of the free places from a seed. Only that: chance in the shaders has a seed of its own.
+fn shuffle(s: Cloud, seed: long) -> bool {
+	if s.now[OWNED]!=0 { return _fail(s, 35) }
+	if !clear(s) { return false }
+	var x = seed==0 ? 0x9E3779B9 : seed
+	var i = len(s.free)
+	while i>1 {
+		x = (x^x<<13)&0xFFFFFFFF
+		x = x^x>>17
+		x = (x^x<<5)&0xFFFFFFFF
+		let j = int(x%i)
+		let kept = s.free[i-1]
+		s.free[i-1] = s.free[j]
+		s.free[j] = kept
+		i--
+	}
+	return true
+}
+
+// ---- views
+
+fn _differs(a, b: [f32], from, n: int) -> bool {
+	for i in from..from+n {
+		if a[i]!=b[i] { return true }
+	}
+	return false
+}
+
+fn _same_bits(a, b: [f32], n: int) -> bool {
+	for i in 0..n {
+		if bitcast_u32(a[i])!=bitcast_u32(b[i]) { return false }
+	}
+	return true
+}
+
+fn look(s: Cloud, v: [f32]) {
+	let now = s.now
+	let same = _same_bits(s.view, v, 16)
+	if v[HAS_VIEW]==0.0||!same { now[SORTED] = 0 }
+	now[VIEWED] = gpu.yes(v[HAS_VIEW]!=0.0)
+	if now[VIEWED]==0 { return }
+	// What was made to be seen from there is not for here.
+	if now[CULLED]!=0&&(!same||_differs(s.view, v, RIGHT, 6)||s.wish[W_FAR]!=0.0&&(_differs(s.view, v, EYE, 3)||_differs(s.view, v, WIDTH, 2))) { now[FRESH] = 0 }
+	for i in 0..VIEW { s.view[i] = v[i] }
+}
+
+// The depth of the frame before, for one step: two matrices, whether depth is from 0 and goes down, the largest edge, the eye.
+fn depth_of(s: Cloud, buffer: int, fence: long, v: [f32]) -> bool {
+	let g = s.g
+	s.now[DEPTH_FENCE] = 0
+	if !gpu.healthy(g)||!gpu.can_update_shared(g) { return false }
+	let current = gpu.fence(g)
+	if current==0||fence==0||fence>=current||current-fence>2 { return false }
+	if let i = gpu.buffer_info(g, buffer) {
+		if i.bytes!=SIDE*SIDE*4 { return false }
+	} else { return false }
+	if !gpu.copy_storage(g, buffer, int(s.now[SOURCES]), SIDE*SIDE*4, 0, 16) { return false }
+	for i in 0..38 { s.depth[i] = v[i] }
+	s.now[DEPTH_FENCE] = fence
+	return true
+}
+
+// ---- one kernel after another
+
+fn _put(s: Cloud, at: int, v: f32) { s.u[at] = bitcast_u32(v) }
+
+const MODE = 12 // in the words of the kernels: what to do, places, two counts
+
+fn _frame(s: Cloud, dt: f32) {
+	let w = s.wish
+	let now = s.now
+	for i in 0..U { s.u[i] = 0 }
+	_put(s, 0, w[W_GRAVITY])
+	_put(s, 1, dt)
+	_put(s, 2, w[W_DRAG])
+	_put(s, 3, now[RECORDS]!=0 ? 1.0 : 0.0)
+	for i in 0..3 {
+		_put(s, 4+i, s.view[RIGHT+i])
+		_put(s, 8+i, s.view[UP+i])
+		_put(s, 40+i, w[W_CENTER+i])
+		_put(s, 44+i, w[W_BOUNCE+i])
+	}
+	_put(s, 7, w[W_SIZE])
+	_put(s, 43, w[W_RADIUS])
+	_put(s, 47, w[W_SDF]!=0.0 ? f32(1+now[OFFSET]) : 0.0)
+	if w[W_DEPTH]!=0.0&&now[DEPTH_FENCE]!=0 {
+		let age = gpu.fence(s.g)-now[DEPTH_FENCE]
+		if age>0&&age<=2 {
+			for i in 0..32 { _put(s, 48+i, s.depth[i]) }
+			_put(s, 80, 1.0)
+			for i in 0..3 {
+				_put(s, 81+i, s.depth[32+i])
+				_put(s, 84+i, s.depth[35+i])
+			}
+		}
+		now[DEPTH_FENCE] = 0 // to be given again for each step
+	}
+	_put(s, 87, w[W_HITS]!=0.0 ? 1.0 : 0.0)
+	s.u[88] = int(w[W_CURVES])
+	s.u[89] = now[OWNED]!=0||now[TOKENS]!=0 ? 1 : 0
+	s.u[90] = now[OWNED]!=0 ? 0 : now[LIMIT]
+	s.u[91] = _corner_bytes(now)/4
+}
+
+fn _begin(s: Cloud, k: int, buffers: [long], numbers: [u32]) -> bool {
+	let kernel = _kernel(s, k)
+	if kernel==0||!gpu.begin_compute(s.g, kernel) { return false }
+	s.begun = true
+	for i in 0..len(buffers) { gpu.compute_buffer(s.g, i, int(buffers[i])) }
+	gpu.compute_words(s.g, numbers)
+	return true
+}
+
+fn _end_step(s: Cloud, ok: bool) -> bool {
+	gpu.end_compute(s.g)
+	if ok { s.stats[DISPATCHES] += 1 }
+	return ok
+}
+
+fn _run(s: Cloud, k: int, buffers: [long], numbers: [u32], threads: long) -> bool {
+	return _begin(s, k, buffers, numbers)&&_end_step(s, gpu.dispatch(s.g, threads, 1))
+}
+
+fn _step(s: Cloud, k: int, mode: int, buffers: [long], threads: long) -> bool {
+	s.u[MODE] = mode
+	return _run(s, k, buffers, s.u, threads)
+}
+
+// Over the living that the GPU has listed, where it can say how many they are.
+fn _step_list(s: Cloud, k: int, mode: int, buffers: [long], threads: long) -> bool {
+	s.u[MODE] = mode
+	if !gpu.can(s.g, gpu.COMPUTE_INDIRECT) { return _run(s, k, buffers, s.u, threads) }
+	if !_begin(s, k, buffers, s.u)||!_end_step(s, gpu.dispatch_indirect(s.g, int(s.now[GROUPS]), 0)) { return false }
+	s.stats[LIST_DISPATCHES] += 1
+	return true
+}
+
+fn _command(s: Cloud, mode: int) -> bool = _step(s, K_COMMAND, mode, [s.now[COUNTERS], s.now[COMMAND]], 1)
+
+fn _birth(s: Cloud, mode: int, n: long) -> bool {
+	let now = s.now
+	return _step(s, K_BIRTH, mode, [now[STATES], now[SEEDS], now[SLOTS], now[SEED_PARAMS], now[PARAMS], now[ATTRIBUTES], now[PROGRAM], now[ERRORS]], n)
+}
+
+fn _corners(s: Cloud, list: int) -> [long] {
+	let now = s.now
+	return [now[STATES], now[PARAMS], now[ATTRIBUTES], now[SOURCES], now[list], now[OWNED]!=0 ? now[OWNERS] : now[SLOTS], now[COUNTERS], now[CORNERS]]
+}
+
+fn _movers(s: Cloud, list: int) -> [long] {
+	let now = s.now
+	return [now[STATES], now[PARAMS], now[ATTRIBUTES], now[PROGRAM], now[ERRORS], now[SOURCES], now[list], now[COUNTERS]]
+}
+
+fn _clear_errors(s: Cloud) -> bool = _send(s, ERRORS, s.wish[W_HITS]!=0.0 ? [0, 0] : [0])
+
+// ---- a step
+
+fn step(s: Cloud, seconds: f32) -> long {
+	let now = s.now
+	let g = s.g
+	now[HITS_READY] = 0
+	now[SORTED] = 0
+	if !_finite(seconds)||seconds<0.0 { return 0 }
+	let dt = min(seconds, 0.1)
+	if now[BROKEN]!=0 {
+		_dark(s)
+		_fail(s, 2)
+		return 0
+	}
+	if !gpu.healthy(g) {
+		s.stats[UNHEALTHY] += 1
+		return UNWELL
+	}
+	if !gpu.can_update_shared(g) {
+		s.stats[PASS_FAILURES] += 1
+		_dark(s)
+		_fail(s, 4)
+		return 0
+	}
+	if now[SHARED]!=0&&gpu.ask(s.host, ASK_SHARE_READY, 0, 0)==0 {
+		s.stats[UPLOAD_FAILURES] += 1
+		_dark(s)
+		_fail(s, 5)
+		return 0
+	}
+	_mark(s)
+	return now[OWNED]!=0 ? _step_owned(s, dt) : _step_here(s, dt)
+}
+
+fn _unsent(s: Cloud, code: long) -> long {
+	s.stats[UPLOAD_FAILURES] += 1
+	s.now[UNSENT] = 1
+	_lose(s)
+	_dark(s)
+	_fail(s, code)
+	return 0
+}
+
+fn _send_at(s: Cloud, buffer: int, data: ptr, bytes, at: long) -> bool {
+	if !gpu.update_storage_at(s.g, int(s.now[buffer]), data, bytes, at) { return false }
+	s.stats[UPLOADED] += bytes
+	return true
+}
+
+fn _step_here(s: Cloud, dt: f32) -> long {
+	let now = s.now
+	let g = s.g
+	let stats = s.stats
+	// Only a frame that is over gives killed places back.
+	let done = gpu.done_frame(g)
+	if done!=0 {
+		var n = 0
+		for i in 0..int(now[HELD]) {
+			if s.held_frames[i]>done {
+				s.held[n] = s.held[i]
+				s.held_frames[n] = s.held_frames[i]
+				n++
+			} else {
+				_give_back(s, int(s.held[i]))
+				stats[RECLAIMED] += 1
+			}
+		}
+		now[HELD] = n
+	}
+	stats[KILLS_HELD] = now[HELD]
+	let births = now[BIRTHS]
+	stats[ERRORS_KNOWN] = 0
+	var last: long = 0
+	var alive: long = 0
+	var visits: long = 0
+	var pages: long = 0
+	for p in 0..len(s.pages) {
+		if s.pages[p]==0 { continue }
+		pages += 1
+		visits += s.pages[p]
+		for i in p*PAGE..min((p+1)*PAGE, len(s.ages)) {
+			if s.ages[i]<=0.0 { continue }
+			last = i+1
+			if s.ages[i]>dt {
+				s.living[int(alive)] = i
+				alive += 1
+			}
+		}
+	}
+	stats[VISITS] = visits
+	stats[PAGES] = pages
+	let kills = now[KILLS]
+	let again = now[UNSENT]!=0
+	if last==0&&births==0&&kills==0&&!again&&now[PARAMS_WAIT]==0 {
+		now[DRAWN] = 0
+		stats[SUBMITTED_SLOTS] = 0
+		stats[ALIVE] = 0
+		now[FRESH] = 1
+		now[SAID] = FINE
+		return 1
+	}
+	// Without time a picture may still turn to the camera, but nothing about the particles changes then.
+	let moves = dt>0.0||births>0||kills>0||now[PARAMS_WAIT]!=0||again
+	if kills>0 {
+		if !gpu.update_storage_at(g, int(now[KILL_LIST]), _word(s.kills, 0), kills*4, 0) {
+			stats[KILL_FAILURES] += 1
+			_dark(s)
+			_fail(s, 103)
+			return 0
+		}
+		stats[KILL_BYTES] += kills*4
+	}
+	// What was sent before a refusal stays sent: all births wait on, and the next step sends everything again.
+	if !_clear_errors(s) { return _unsent(s, 104) }
+	if (now[PARAMS_WAIT]!=0||again)&&!_send_at(s, PARAMS, _number(s.cache, 0), 4*long(len(s.cache)), 0) { return _unsent(s, 105) }
+	if births>0 {
+		if !gpu.update_storage_at(g, int(now[SEEDS]), _number(s.births, 0), births*64, 0) { return _unsent(s, 106) }
+		if !gpu.update_storage_at(g, int(now[SLOTS]), _word(s.birth_slots, 0), births*4, 0) { return _unsent(s, 107) }
+		if !gpu.update_storage_at(g, int(now[SEED_PARAMS]), _number(s.birth_params, 0), births*32, 0) { return _unsent(s, 108) }
+		stats[UPLOADED] += births*100
+	}
+	// Whose they are stands behind the places of the births in the same buffer: low word first, as the numbers lie in memory.
+	if now[TOKENS]!=0&&(now[TOKENS_WAIT]!=0||again)&&!_send_at(s, SLOTS, _long(s.tokens, 0), 8*long(len(s.tokens)), now[LIMIT]*4) { return _unsent(s, 109) }
+	let indirect = now[INDIRECT]!=0
+	if alive>0&&!indirect&&!_send_at(s, STACK, _word(s.living, 0), alive*4, 0) { return _unsent(s, 110) }
+	_frame(s, dt)
+	s.u[MODE+1] = now[LIMIT]
+	s.u[MODE+2] = births
+	s.u[MODE+3] = alive
+	s.begun = false
+	var ok = true
+	if kills>0 {
+		s.u[MODE+2] = kills
+		ok = _run(s, K_KILL, [now[STATES], now[KILL_LIST]], s.u, kills)
+		if ok { stats[KILL_DISPATCHES] += 1 }
+		s.u[MODE+2] = births
+	}
+	ok = ok&&(!indirect||_command(s, 0))&&(births==0||_birth(s, 1, births))&&(last==0||!moves||_step(s, K_MOVE, 0, _movers(s, STACK), last))
+	if indirect {
+		if ok&&last>0 {
+			ok = _step(s, K_DRAW, 1, _corners(s, STACK), last)
+			if ok { stats[COMPACTS] += 1 }
+		}
+		ok = ok&&_command(s, 1)
+	} else if alive>0 { ok = ok&&_step(s, K_DRAW, 0, _corners(s, STACK), alive) }
+	if !ok&&!s.begun {
+		stats[BEGIN_FAILURES] += 1
+		now[UNSENT] = 1
+		_lose(s)
+		_dark(s)
+		_fail(s, 6)
+		return 0
+	}
+	if !ok {
+		now[BROKEN] = 1
+		_dark(s)
+		_fail(s, 7)
+		return 0
+	}
+	now[UNSENT] = 0
+	now[PARAMS_WAIT] = 0
+	now[TOKENS_WAIT] = 0
+	if moves { now[REVISION] += 1 }
+	now[BIRTHS] = 0
+	let frame = gpu.frame(g)
+	for i in 0..int(kills) {
+		s.held[int(now[HELD])] = s.kills[i]
+		s.held_frames[int(now[HELD])] = frame
+		now[HELD] += 1
+	}
+	now[KILLS] = 0
+	stats[KILLS_HELD] = now[HELD]
+	// The processor lets them grow older only now that the GPU did.
+	for p in 0..len(s.pages) {
+		if s.pages[p]==0 { continue }
+		stats[VISITS] += s.pages[p]
+		for i in p*PAGE..min((p+1)*PAGE, len(s.ages)) {
+			if s.ages[i]<=0.0 { continue }
+			s.ages[i] -= dt
+			if s.ages[i]<=0.0 {
+				_end(s, i)
+				_give_back(s, i)
+			}
+		}
+	}
+	stats[ALIVE] = alive
+	now[DRAWN] = alive
+	stats[SUBMITTED_SLOTS] = alive
+	return _done(s, dt)
+}
+
+fn _done(s: Cloud, dt: f32) -> long {
+	let now = s.now
+	now[FRESH] = 1
+	now[HITS_READY] = gpu.yes(s.wish[W_HITS]!=0.0&&dt>0.0)
+	now[HITS_FRAME] = gpu.frame(s.g)
+	now[SAID] = FINE
+	return MOVED
+}
+
+// ---- where the GPU gives the places
+
+fn _forget_guesses(s: Cloud) {
+	delete s.ends
+	delete s.counts
+	s.ends = []
+	s.counts = []
+	s.ended = 0
+	s.clock = 0.0
+	s.now[GUESSED] = 0
+}
+
+// All births of a step count until the last of them must have ended.
+fn _guess(s: Cloud, end: f64, n: long) {
+	push(s.ends, end)
+	push(s.counts, n)
+	var i = len(s.ends)-1
+	while i>s.ended&&s.ends[i-1]>end {
+		s.ends[i] = s.ends[i-1]
+		s.counts[i] = s.counts[i-1]
+		i--
+	}
+	s.ends[i] = end
+	s.counts[i] = n
+	s.now[GUESSED] += n
+}
+
+fn _pass_time(s: Cloud, dt: f32) {
+	s.clock += f64(dt)
+	while s.ended<len(s.ends)&&s.ends[s.ended]<=s.clock {
+		s.now[GUESSED] -= s.counts[s.ended]
+		s.ended += 1
+	}
+	if s.ended<64||s.ended*2<len(s.ends) { return }
+	let left = len(s.ends)-s.ended
+	for i in 0..left {
+		s.ends[i] = s.ends[s.ended+i]
+		s.counts[i] = s.counts[s.ended+i]
+	}
+	while len(s.ends)>left {
+		pop(s.ends)
+		pop(s.counts)
+	}
+	s.ended = 0
+}
+
+const SWAPS = 12
+const TO_STATES = 0
+const TO_OWNERS = 3
+const TO_PARAMS = 6
+const TO_ATTRIBUTES = 7
+const TO_STACK = 8
+const TO_LIVING = 9
+
+// Moves everything into buffers with another number of places: more, or fewer if nothing lives, or if the living are packed on the way.
+fn _replace(s: Cloud, room: long, empty, packs: bool) -> bool {
+	let now = s.now
+	let g = s.g
+	let old = now[ROOM]
+	let less = empty||packs
+	if now[GROWS]==0||!gpu.healthy(g)||!gpu.can_update_shared(g)||room<=0||room>now[LIMIT]||(less ? room>=old : room<=old) { return false }
+	// The whole of the new one is in the ledger before it is made; the old one stays there until the GPU is done with it.
+	let charge = _charge(s, room)
+	if gpu.ask(s.host, ASK_RESERVE, charge, 1)==0 {
+		s.stats[DENIED] += 1
+		if less { s.stats[SHRINK_FAILURES] += 1 } else {
+			s.stats[GROWTH_FAILURES] += 1
+			s.denied = true
+		}
+		return false
+	}
+	let records = now[RECORDS]!=0
+	let which = [STATES, SEEDS, SLOTS, OWNERS, KILL_LIST, SEED_PARAMS, PARAMS, ATTRIBUTES, STACK, LIVING, NEXT, CORNERS]
+	let sizes: [long] = [64, 64, 8, 8, 4, 32, 32, 32, 4, 4, 4, _corner_bytes(now)*(records ? 1 : 4)]
+	let keeps = [true, false, false, true, false, false, true, true, true, true, false, false] // the others are made anew in each frame
+	let labels = ["SpectraFX grown states", "SpectraFX grown spawn queue", "SpectraFX grown spawn owners", "SpectraFX grown physical owners",
+		"SpectraFX grown kill indices", "SpectraFX grown seed params", "SpectraFX grown state params", "SpectraFX grown attributes",
+		"SpectraFX grown free stack", "SpectraFX grown current alive", "SpectraFX grown next alive", "SpectraFX grown geometry"]
+	let fresh: [long] = array(SWAPS+2, 0) // and the counters, and the indices
+	var ok = true
+	for i in 0..SWAPS {
+		fresh[i] = empty&&i==TO_STACK ? _words(s, _all_free(room), labels[i]) : _storage(s, room*sizes[i], labels[i])
+		if fresh[i]==0 { return _discard(s, fresh, charge, 0, less) }
+	}
+	let label = "SpectraFX replacement allocator counters"
+	fresh[SWAPS] = empty ? _words(s, [0, room, 0, 0, 0, 0, 0, 0], label) : _storage(s, 32, label)
+	if fresh[SWAPS]==0 { return _discard(s, fresh, charge, 0, less) }
+	if !records {
+		fresh[SWAPS+1] = _indices(s, room, "SpectraFX grown billboard indices")
+		if fresh[SWAPS+1]==0 { return _discard(s, fresh, charge, 0, less) }
+	}
+	var copied: long = 0
+	var fence: long = 0
+	if !empty {
+		// Also half a copy may keep them in use.
+		fence = _later(0, gpu.fence(g))
+		_mark(s)
+	}
+	if packs {
+		let rows = [TO_STATES, TO_PARAMS, TO_ATTRIBUTES, TO_OWNERS]
+		for i in rows {
+			ok = ok&&_run(s, K_PACK_ROWS, [now[which[i]], fresh[i], now[LIVING], now[COUNTERS]], [old, room, sizes[i]/4, 0], room)
+		}
+		ok = ok&&_run(s, K_PACK_LISTS, [now[COUNTERS], fresh[TO_LIVING], fresh[TO_STACK], fresh[SWAPS]], [old, room, 0, 0], room)
+	} else if !empty {
+		copied = 32
+		for i in 0..SWAPS {
+			if !keeps[i] { continue }
+			if !gpu.copy_storage(g, int(now[which[i]]), int(fresh[i]), old*sizes[i], 0, 0) { return _discard(s, fresh, charge, fence, less) }
+			copied += old*sizes[i]
+		}
+		if !gpu.copy_storage(g, int(now[COUNTERS]), int(fresh[SWAPS]), 32, 0, 0) { return _discard(s, fresh, charge, fence, less) }
+		// Only the new counters and free places change: if a kernel is refused, the old ones still hold.
+		for i in 0..U { s.u[i] = 0 }
+		s.u[MODE+1] = room
+		s.u[MODE+2] = old
+		ok = _step(s, K_GROW, 0, [fresh[SWAPS], fresh[TO_STACK]], room-old)&&_step(s, K_GROW, 1, [fresh[SWAPS], fresh[TO_STACK]], 1)
+	}
+	if !ok { return _discard(s, fresh, charge, fence, less) }
+	var each: long = records ? 0 : _is_wide(now) ? 24 : 12
+	for i in 0..SWAPS {
+		gpu.destroy_buffer(g, int(now[which[i]]))
+		now[which[i]] = fresh[i]
+		each += sizes[i]
+	}
+	gpu.destroy_buffer(g, int(now[COUNTERS]))
+	now[COUNTERS] = fresh[SWAPS]
+	if !records {
+		gpu.destroy_buffer(g, int(now[INDICES]))
+		now[INDICES] = fresh[SWAPS+1]
+	}
+	s.stats[BYTES] += (room-old)*each
+	if less {
+		if packs { s.stats[PACKS] += 1 }
+		s.stats[GIVEN_BACK] += (old-room)*each
+		s.stats[SHRINKS] += 1
+	} else {
+		s.stats[COPIED] += copied
+		s.stats[GROWTHS] += 1
+	}
+	_retire(s, now[CHARGE], now[CHARGE_FENCE])
+	now[CHARGE] = charge
+	now[CHARGE_FENCE] = fence
+	now[ROOM] = room
+	now[REVISION] += 1
+	now[FRESH] = 0
+	return true
+}
+
+fn _discard(s: Cloud, fresh: [long], charge, fence: long, less: bool) -> bool {
+	for b in fresh {
+		if b!=0 { gpu.destroy_buffer(s.g, int(b)) }
+	}
+	_retire(s, charge, fence)
+	s.stats[less ? SHRINK_FAILURES : GROWTH_FAILURES] += 1
+	return false
+}
+
+fn _shrink(s: Cloud) -> bool {
+	let now = s.now
+	if now[GROWS]==0||now[EMPTY]==0||now[BROKEN]!=0||now[UNSENT]!=0||now[BIRTHS]!=0||now[SOURCE_KILLS]!=0 { return false }
+	let to = first_room(now[LIMIT])
+	return now[ROOM]<=to||_replace(s, to, true, false)
+}
+
+// Gives room back that nobody needs. The GPU is asked how many live only after some rest, and the answer counts only without births since.
+fn _rest(s: Cloud) {
+	let now = s.now
+	if now[GROWS]==0 { return }
+	if now[BIRTHS]!=0||now[SOURCE_KILLS]!=0 {
+		now[REST_STEPS] = 0
+		if now[BIRTHS]!=0 {
+			now[EMPTY] = 0
+			now[PACK_TO] = 0
+		}
+		return
+	}
+	let least = first_room(now[LIMIT])
+	if now[EMPTY]!=0 {
+		now[SUBMITTED] = 0
+		let clock = s.clock
+		_forget_guesses(s)
+		s.clock = clock
+		if now[ROOM]>least {
+			now[REST_STEPS] += 1
+			if now[REST_STEPS]>=REST {
+				now[REST_STEPS] = 0
+				_shrink(s)
+			}
+		}
+		return
+	}
+	if now[PACK_TO]!=0 {
+		let to = now[PACK_TO]
+		now[PACK_TO] = 0
+		now[REST_STEPS] = 0
+		if to<now[ROOM]&&now[BROKEN]==0&&now[UNSENT]==0 { _replace(s, to, false, true) }
+		return
+	}
+	if now[SUBMITTED]==0||now[GUESSED]!=0&&now[ROOM]<=least {
+		now[REST_STEPS] = 0
+		return
+	}
+	now[REST_STEPS] += 1
+	if now[REST_STEPS]<REST { return }
+	now[REST_STEPS] = 0
+	if gpu.ask(s.host, ASK_PROVE, now[EPOCH], 0)!=0 { s.stats[PROOFS] += 1 }
+}
+
+// The answer to PROVE: how many live and how many places are free. `only_empty`: C asked for itself and wants to know whether all is over.
+fn observed(s: Cloud, epoch, alive, free: long, only_empty: bool) {
+	let now = s.now
+	if epoch!=now[EPOCH]||now[BROKEN]!=0||now[UNSENT]!=0||alive>now[ROOM]||free!=now[ROOM]-alive { return }
+	if only_empty {
+		if alive==0&&now[BIRTHS]==0&&now[SOURCE_KILLS]==0 { now[EMPTY] = 1 }
+		return
+	}
+	let least = first_room(now[LIMIT])
+	if alive==0 {
+		now[EMPTY] = 1
+		now[REST_STEPS] = REST-1
+	} else if now[ROOM]>least&&alive<=now[ROOM]/4 { now[PACK_TO] = next_room(least, alive*2, now[LIMIT]) }
+}
+
+fn _refused(s: Cloud, code: long) -> long {
+	s.stats[UPLOAD_FAILURES] += 1
+	s.now[UNSENT] = 1
+	s.now[FRESH] = 0
+	s.now[DRAWN] = 0
+	_fail(s, code)
+	return 0
+}
+
+fn _step_owned(s: Cloud, dt: f32) -> long {
+	let now = s.now
+	let g = s.g
+	let stats = s.stats
+	stats[VISITS] = 0
+	stats[PAGES] = 0
+	_rest(s)
+	if now[SUBMITTED]==0&&now[BIRTHS]==0&&now[SOURCE_KILLS]==0 {
+		now[DRAWN] = 0
+		now[FRESH] = 1
+		stats[ALIVE] = 0
+		stats[SUBMITTED_SLOTS] = 0
+		return 1
+	}
+	if now[BIRTHS]!=0&&now[GROWS]!=0 {
+		let needed = min(now[LIMIT], now[GUESSED]+now[BIRTHS])
+		s.denied = false
+		if needed>now[ROOM]&&!_replace(s, next_room(now[ROOM], needed, now[LIMIT]), false, false) {
+			if !s.denied {
+				_dark(s)
+				_fail(s, 8)
+				return 0
+			}
+			// A full ledger is no failure of the device: those that live go on, and births are cut to the room that is there.
+			let kept = min(now[BIRTHS], now[ROOM])
+			stats[BIRTHS_CUT] += now[BIRTHS]-kept
+			stats[DROPPED] += now[BIRTHS]-kept
+			now[BIRTHS] = kept
+		}
+	}
+	let births = now[BIRTHS]
+	_mark(s) // there may be a new charge
+	let room = now[ROOM]
+	if !_clear_errors(s) { return _refused(s, 9) }
+	if births>0 {
+		if !gpu.update_storage_at(g, int(now[SEEDS]), _number(s.births, 0), births*64, 0)||!gpu.update_storage_at(g, int(now[SLOTS]), _long(s.birth_owners, 0), births*8, 0)||
+			!gpu.update_storage_at(g, int(now[SEED_PARAMS]), _number(s.birth_params, 0), births*32, 0) { return _refused(s, 10) }
+		stats[UPLOADED] += births*104
+	}
+	_frame(s, dt)
+	let moves = dt>0.0||births>0
+	_put(s, 11, moves ? 1.0 : 0.0)
+	s.u[MODE+1] = room
+	let culls = _cull(s)
+	s.begun = false
+	var ok = true
+	for i in 0..int(now[SOURCE_KILLS]) {
+		s.u[MODE+2] = s.source_kills[i]&0xFFFFFFFF
+		s.u[MODE+3] = s.source_kills[i]>>32&0xFFFFFFFF
+		ok = ok&&_step_list(s, K_KILL_SOURCE, 0, [now[STATES], now[LIVING], now[COUNTERS], now[OWNERS]], room)
+	}
+	s.u[MODE+2] = births
+	s.u[MODE+3] = 0
+	if ok {
+		ok = _step(s, K_ADMIT, 0, [now[COUNTERS], now[GROUPS]], 1)
+		if ok { stats[RESERVATIONS] += 1 }
+	}
+	if births>0 { ok = ok&&_step(s, K_GIVE, 0, [now[COUNTERS], now[STACK], now[SLOTS], now[OWNERS], now[LIVING]], births)&&_birth(s, 2, births) }
+	if moves { ok = ok&&_step_list(s, K_MOVE, 1, _movers(s, LIVING), room) }
+	if ok {
+		ok = _step_list(s, K_GATHER, 0, [now[STATES], now[COUNTERS], now[LIVING], now[NEXT], now[STACK], now[OWNERS], now[ERRORS]], room)
+		if ok { stats[COMPACTS] += 1 }
+	}
+	ok = ok&&_step(s, K_ADMIT, 1, [now[COUNTERS], now[GROUPS]], 1)&&_step_list(s, K_DRAW, 2, _corners(s, NEXT), room)&&_command(s, 2)
+	if !ok&&!s.begun { return _refused(s, 11) }
+	if !ok {
+		now[BROKEN] = 1
+		_dark(s)
+		_fail(s, 12)
+		return 0
+	}
+	let listed = now[LIVING]
+	now[LIVING] = now[NEXT]
+	now[NEXT] = listed
+	now[CULLED] = gpu.yes(culls)
+	if births>0 {
+		now[SUBMITTED] = 1
+		now[EPOCH] += 1
+		now[EMPTY] = 0
+		now[REST_STEPS] = 0
+		now[PACK_TO] = 0
+		var longest: f32 = 0.0
+		for i in 0..int(births) { longest = max(longest, s.births[i*STATE+7]) }
+		_guess(s, s.clock+f64(longest), births)
+		stats[REQUESTS] += births
+	}
+	_pass_time(s, dt)
+	if moves||now[SOURCE_KILLS]!=0 { now[REVISION] += 1 }
+	now[BIRTHS] = 0
+	now[SOURCE_KILLS] = 0
+	now[UNSENT] = 0
+	stats[ERRORS_KNOWN] = 0
+	stats[ALIVE] = min(room, now[GUESSED])
+	stats[SUBMITTED_SLOTS] = stats[ALIVE]
+	now[DRAWN] = now[SUBMITTED]!=0 ? room : 0
+	return _done(s, dt)
+}
+
+// Only what the view sees is drawn, and from far fewer of them.
+fn _cull(s: Cloud) -> bool {
+	if s.now[VIEWED]==0 { return false }
+	for i in 0..16 {
+		if s.view[i]-s.view[i]!=0.0 { return false }
+	}
+	for i in 0..16 { _put(s, 16+i, s.view[i]) }
+	_put(s, 32, 1.0)
+	_put(s, 33, s.view[WIDTH])
+	_put(s, 34, s.view[WIDTH+1])
+	let far = s.wish[W_FAR]
+	if s.now[GRAINS]!=0 {
+		_put(s, 32, 2.0)
+		_put(s, 39, s.wish[W_BOUND])
+	} else if far!=0.0 {
+		_put(s, 35, far)
+		for i in 0..3 { _put(s, 36+i, s.view[EYE+i]) }
+		_put(s, 39, far*0.25)
+	}
+	return true
+}
+
+// Gas takes the particles along before a step: where it is and its size of a cell, its buffers and cells along a side, and how strong it is for how long.
+fn drag(s: Cloud, cells, solid: int, side: long, v: [f32]) -> bool {
+	let g = s.g
+	let now = s.now
+	let kernel = _kernel(s, K_DRAG)
+	if kernel==0 { return _fail(s, 24) }
+	let w: [u32] = array(12, 0)
+	for i in 0..4 { w[i] = bitcast_u32(v[i]) }
+	let share: f32 = 1.0-math.exp(-v[4]*min(v[5], 0.1))
+	w[4] = bitcast_u32(share)
+	w[9] = side
+	w[10] = now[ROOM]
+	if !gpu.begin_compute(g, kernel) { return _fail(s, 25) }
+	_mark(s)
+	gpu.compute_buffer(g, 0, int(now[STATES]))
+	gpu.compute_buffer(g, 1, cells)
+	gpu.compute_buffer(g, 2, solid)
+	gpu.compute_words(g, w)
+	if _end_step(s, gpu.dispatch(g, now[ROOM], 1)) { return true }
+	broke(s)
+	return false
+}
+
+// The gas took them along but the step did not follow: it must not happen twice.
+fn broke(s: Cloud) {
+	s.now[BROKEN] = 1
+	_dark(s)
+	_lose(s)
+	_fail(s, 26)
+}
+
+// ---- drawing
+
+// Volumes of a cloud, the farthest first. After a step or when the view changed, before a pass.
+fn sort_far(s: Cloud) -> bool {
+	let now = s.now
+	let g = s.g
+	now[SORTED] = 0
+	if now[SORTS]==0||now[RECORDS]==0||now[VIEWED]==0||now[FRESH]==0||now[BROKEN]!=0||!gpu.can_update_shared(g)||gpu.fence(g)==0 { return _fail(s, 13) }
+	if now[DRAWN]==0 {
+		now[SORTED] = 1
+		return true
+	}
+	let count = now[INDIRECT]!=0 ? now[ROOM] : min(now[ROOM], now[DRAWN])
+	var n: long = 1
+	while n<count { n *= 2 }
+	let kernel = _kernel(s, K_SORT)
+	if kernel==0 { return _fail(s, 14) }
+	if now[SORT_ROOM]<n {
+		let charge = n*48
+		if gpu.ask(s.host, ASK_RESERVE, charge, 0)==0 { return _fail(s, 15) }
+		let keys = _storage(s, n*8, "SpectraFX volume sort keys")
+		let rows = _storage(s, n*40, "SpectraFX sorted volume records")
+		if keys==0||rows==0 {
+			if keys!=0 { gpu.destroy_buffer(g, int(keys)) }
+			if rows!=0 { gpu.destroy_buffer(g, int(rows)) }
+			_retire(s, charge, 0)
+			return _fail(s, 16)
+		}
+		if now[SORT_KEYS]!=0 { gpu.destroy_buffer(g, int(now[SORT_KEYS])) }
+		if now[SORT_ROWS]!=0 { gpu.destroy_buffer(g, int(now[SORT_ROWS])) }
+		_retire(s, now[SORT_CHARGE], now[SORT_FENCE])
+		s.stats[BYTES] += charge-now[SORT_CHARGE]
+		now[SORT_CHARGE] = charge
+		now[SORT_ROOM] = n
+		now[SORT_FENCE] = 0
+		now[SORT_KEYS] = keys
+		now[SORT_ROWS] = rows
+	}
+	let w: [u32] = array(24, 0)
+	for i in 0..16 { w[i] = bitcast_u32(s.view[i]) }
+	w[17] = n
+	w[20] = count
+	w[21] = now[INDIRECT]!=0 ? 1 : 0
+	w[22] = now[DRAWN]
+	var ok = _order(s, kernel, w, 0, 0, 0)
+	var width: long = 2
+	while ok&&width<=n {
+		var stride = width/2
+		while ok&&stride>0 {
+			ok = _order(s, kernel, w, 1, width, stride)
+			stride /= 2
+		}
+		width *= 2
+	}
+	ok = ok&&_order(s, kernel, w, 2, 0, 0)
+	now[SORTED] = gpu.yes(ok)
+	return ok||_fail(s, 17)
+}
+
+fn _order(s: Cloud, kernel: int, w: [u32], mode, width, stride: long) -> bool {
+	let g = s.g
+	let now = s.now
+	if !gpu.begin_compute(g, kernel) { return false }
+	_mark(s)
+	if now[SORT_FENCE]!=UNKNOWN { now[SORT_FENCE] = max(now[SORT_FENCE], gpu.fence(g)) }
+	gpu.compute_buffer(g, 0, int(now[CORNERS]))
+	gpu.compute_buffer(g, 1, int(now[SORT_KEYS]))
+	gpu.compute_buffer(g, 2, int(now[SORT_ROWS]))
+	gpu.compute_buffer(g, 3, int(now[COMMAND]))
+	w[16] = mode
+	w[18] = width
+	w[19] = stride
+	gpu.compute_words(g, w)
+	return _end_step(s, gpu.dispatch(g, w[17], 1))
+}
+
+const HEAD = 36 // matrix, fog, eye, four numbers, right, up
+
+fn _four(to: [f32], at: int, a, b, c, d: f32) {
+	to[at] = a
+	to[at+1] = b
+	to[at+2] = c
+	to[at+3] = d
+}
+
+// `v`: the fog, a tint, and keys and tints of `tints` sources. `one`: the tint is for all. `depth` is the picture of what stands behind, or 0.
+fn show(s: Cloud, v: [f32], tints: int, one: bool, depth: int) -> bool {
+	let now = s.now
+	let g = s.g
+	if now[BROKEN]!=0||now[FRESH]==0||now[DRAWN]==0 { return false }
+	let grains = now[GRAINS]!=0
+	if now[HAS_DEPTH]!=0&&depth==0 { return _fail(s, 18) }
+	_mark(s)
+	let sourced = !grains&&(now[RECORDS]!=0||now[EXPANDED]!=0||now[MATERIAL]!=0)
+	let to: [f32] = array(grains ? HEAD+44 : sourced ? HEAD+TINTS*8 : HEAD, 0.0)
+	for i in 0..16 { to[i] = s.view[i] }
+	for i in 0..4 { to[16+i] = v[i] }
+	for i in 0..3 {
+		to[20+i] = s.view[EYE+i]
+		to[28+i] = s.view[RIGHT+i]
+		to[32+i] = s.view[UP+i]
+	}
+	to[23] = 1.0
+	to[24] = 1.0
+	let sorted = now[SORTS]!=0
+	draw.set_pipeline(g, int(now[PIPELINE]))
+	if sorted {
+		if now[SORTED]==0 { return _fail(s, 19) }
+		now[SORT_FENCE] = _later(now[SORT_FENCE], gpu.fence(g))
+	}
+	draw.set_vertices(g, int(now[sorted ? SORT_ROWS : CORNERS]), 0)
+	draw.set_indices(g, int(now[INDICES]), 0)
+	let spot = int(now[SPOT])
+	if grains {
+		_volume_numbers(s, v, to)
+		draw.set_floats(g, 0, to)
+		now[PICTURE_FENCE] = _later(now[PICTURE_FENCE], gpu.fence(g))
+		draw.set_texture(g, 0, int(now[VOLUME]))
+		draw.set_texture(g, 1, now[HAS_DEPTH]!=0 ? depth : spot)
+		draw.set_texture(g, 2, now[BRICKS]!=0 ? int(now[BRICKS]) : spot)
+	} else {
+		if sourced {
+			// Below 0: one tint for all, no table of sources.
+			to[27] = one ? -1.0 : f32(tints)
+			for i in 0..TINTS*8 { to[HEAD+i] = v[8+i] }
+			if one {
+				for i in 0..4 { to[HEAD+TINTS*4+i] = v[4+i] }
+			}
+		}
+		draw.set_floats(g, 0, to)
+		draw.set_texture(g, 0, spot)
+		// The shader of a material has places for four more.
+		if now[MATERIAL]!=0 {
+			for i in 1..5 { draw.set_texture(g, i, spot) }
+		}
+	}
+	if now[INDIRECT]!=0 {
+		// What the processor knows is a guess, so there is no other way to draw.
+		if !draw.draw_gpu(g, int(now[COMMAND]), 0) { return _fail(s, 20) }
+		s.stats[INDIRECT_DRAWS] += 1
+	} else if now[RECORDS]!=0 { draw.draw_indexed(g, 6, 0, 0, now[DRAWN]) } else { draw.draw_indexed(g, now[DRAWN]*6, 0, 0, 1) }
+	s.stats[DRAWS] = 1
+	return true
+}
+
+// Whether `depth` can stand behind the volumes: the depth of the whole view, and a matrix that can be turned around.
+fn _is_behind(s: Cloud, depth: int) -> bool {
+	var fits = false
+	if s.now[VIEWED]!=0&&s.now[HAS_DEPTH]!=0&&depth!=0 {
+		if let i = draw.texture_info(s.g, depth) { fits = i.format==draw.DEPTH&&f32(i.width)==s.view[WIDTH]&&f32(i.height)==s.view[WIDTH+1] }
+	}
+	if !fits { return _fail(s, 36) }
+	let m = mat4(_column(s.view, 0), _column(s.view, 1), _column(s.view, 2), _column(s.view, 3))
+	let one = m*model_draft.inverse(m)
+	for c in 0..4 {
+		for r in 0..4 {
+			let x = one[c][r]
+			if !_finite(x)||abs(x-(r==c ? f32(1.0) : f32(0.0)))>0.02 { return _fail(s, 37) }
+		}
+	}
+	return true
+}
+
+fn _volume_numbers(s: Cloud, v, to: [f32]) {
+	let g = s.g
+	let l = s.wish
+	let at = W_LOOK
+	_four(to, 24, l[at+L_DENSITY], l[at+L_EMISSION], l[at+L_STEPS], l[at+L_SHAPE])
+	for i in 0..3 {
+		to[28+i] = l[at+L_AXES+i]
+		to[32+i] = l[at+L_NOISE+i]
+	}
+	if s.wish[W_SIDE]!=0.0 {
+		to[31] = s.wish[W_SIDE]
+		to[23] = s.wish[W_FRAMES]
+	}
+	_four(to, HEAD, s.light[0], s.light[1], s.light[2], l[at+L_DIRECT])
+	_four(to, HEAD+4, s.light[3], s.light[4], s.light[5], l[at+L_AMBIENT])
+	_four(to, HEAD+8, l[at+L_SHADOW_STEPS], l[at+L_SHADOW], l[at+L_BENDS], l[at+L_DEPTH]!=0.0 ? 1.0 : 0.0)
+	let back = model_draft.inverse(mat4(_column(s.view, 0), _column(s.view, 1), _column(s.view, 2), _column(s.view, 3)))
+	for c in 0..4 {
+		for r in 0..4 { to[HEAD+12+c*4+r] = back[c][r] }
+	}
+	_four(to, HEAD+28, s.view[WIDTH], s.view[WIDTH+1], gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0 ? 1.0 : 2.0, gpu.fact(g, gpu.TARGET_FLIPS)!=0 ? 1.0 : 0.0)
+	_four(to, HEAD+32, l[at+L_LOD]!=0.0 ? 1.0 : 0.0, l[at+L_LEAST_STEPS], l[at+L_SMALL], l[at+L_FULL])
+	for i in 0..4 {
+		to[HEAD+36+i] = s.bricks[i]
+		to[HEAD+40+i] = v[4+i]
+	}
+}
+
+fn _column(m: [f32], i: int) -> vec4 = vec4(m[i*4], m[i*4+1], m[i*4+2], m[i*4+3])
+
+// ---- looking into it, between frames
+
+const AUDIT = 13 // room, alive, free, first and count of the last births, seen, left out for distance, errors, the five numbers of the draw
+
+// Waits for the GPU. False if the places are not each once alive or free. The owners of the living are in `list`.
+fn audit(s: Cloud, to: ptr) -> bool {
+	let now = s.now
+	let g = s.g
+	if now[OWNED]==0||!gpu.healthy(g)||now[BROKEN]!=0||now[UNSENT]!=0||!gpu.can_update_shared(g) { return false }
+	let room = now[ROOM]
+	let raw: [u32] = array(8, 0)
+	let command: [u32] = array(5, 0)
+	let errors: [u32] = array(1, 0)
+	if !gpu.now(g, int(now[COUNTERS]), raw)||!gpu.now(g, int(now[COMMAND]), command)||!gpu.now(g, int(now[ERRORS]), errors)||!is_split(raw, room) { return false }
+	let seen = long(raw[6])
+	let records = now[RECORDS]!=0
+	// After a reset the numbers of the last draw may still stand there.
+	if now[SUBMITTED]!=0&&(long(command[0])!=(records ? 6 : seen*6)||long(command[1])!=(records ? seen : 1)||command[2]!=0||command[3]!=0||command[4]!=0) { return false }
+	let alive: [u32] = array(int(raw[0]), 0)
+	let free: [u32] = array(int(raw[1]), 0)
+	let owners: [u32] = array(int(room)*2, 0)
+	if len(alive)>0&&!gpu.now(g, int(now[LIVING]), alive)||len(free)>0&&!gpu.now(g, int(now[STACK]), free)||len(alive)>0&&!gpu.now(g, int(now[OWNERS]), owners) { return false }
+	if !_each_once(alive, free, int(room)) { return false }
+	while len(s.list)<len(alive) { push(s.list, 0) }
+	for i in 0..len(alive) {
+		let at = int(alive[i])*2
+		s.list[i] = gpu.pair(owners[at], owners[at+1])
+	}
+	now[LIST_AT] = gpu.address(_long(s.list, 0))
+	now[LIST] = len(alive)
+	let row: [long] = [room, raw[0], raw[1], raw[2], raw[3], raw[6], raw[7], errors[0], command[0], command[1], command[2], command[3], command[4]]
+	_copy(to, _long(row, 0), AUDIT*8)
+	return true
+}
+
+// Whether the counters of the GPU can be true.
+fn is_split(raw: [u32], room: long) -> bool {
+	let alive = long(raw[0])
+	return alive<=room&&long(raw[1])==room-alive&&long(raw[6])<=alive&&long(raw[7])<=alive-raw[6]&&long(raw[2])<=room&&long(raw[3])<=room-raw[2]
+}
+
+fn _each_once(alive, free: [u32], room: int) -> bool {
+	let seen: [u8] = array(room, 0)
+	for i in alive {
+		if long(i)>=room||seen[int(i)]!=0 { return false }
+		seen[int(i)] = 1
+	}
+	for i in free {
+		if long(i)>=room||seen[int(i)]!=0 { return false }
+		seen[int(i)] = 1
+	}
+	return true
+}
+
+// ---- the state of all particles, taken out and put back
+
+const SLOT = 32 // numbers of a particle: STATE, 8 for its program, 8 of its program
+
+// From three buffers of the GPU into rows of SLOT.
+fn weave(states, params, attributes, to: [f32]) {
+	for i in 0..len(to)/SLOT {
+		for k in 0..STATE { to[i*SLOT+k] = states[i*STATE+k] }
+		for k in 0..8 {
+			to[i*SLOT+STATE+k] = params[i*8+k]
+			to[i*SLOT+STATE+8+k] = attributes[i*8+k]
+		}
+	}
+}
+
+// Of an owned cloud: seconds left and owners by place, from the lists of the GPU. Free places become empty rows. False if the lists cannot be true.
+fn weave_owned(slots: [f32], raw, owners, free, alive: [u32], left: [f32], tokens: [long]) -> bool {
+	let n = len(slots)/SLOT
+	if long(raw[0])>n||long(raw[1])!=n-long(raw[0])||raw[6]>raw[0]||long(raw[7])>long(raw[0])-raw[6]||long(len(alive))!=long(raw[0])||long(len(free))!=long(raw[1]) { return false }
+	if !_each_once(alive, free, n) { return false }
+	for i in 0..n {
+		left[i] = -1.0
+		tokens[i] = 0
+	}
+	for f in free {
+		let at = int(f)*SLOT
+		for k in 0..SLOT { slots[at+k] = 0.0 }
+		slots[at+3] = -1.0
+	}
+	for a in alive {
+		let i = int(a)
+		tokens[i] = gpu.pair(owners[i*2], owners[i*2+1])
+		left[i] = slots[i*SLOT+7]-slots[i*SLOT+3]
+	}
+	return true
+}
+
+// Addresses and counts of what comes back.
+const R_SLOTS = 0
+const R_LEFT = 1
+const R_FREE = 2 // and how many
+const R_ALIVE = 4 // and how many
+const R_TOKENS = 6
+const R_COUNT = 7
+const R_SEED = 8
+const R_ORDINAL = 9
+const R_SEEDED = 10
+const RESTORES = 11
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _numbers(address, n: long) -> [f32] {
+	let a: [f32] = array(int(n), 0.0)
+	if n>0 { _copy(_number(a, 0), gpu.pointer(address), n*4) }
+	return a
+}
+
+fn _wholes(address, n: long) -> [u32] {
+	let a: [u32] = array(int(n), 0)
+	if n>0 { _copy(_word(a, 0), gpu.pointer(address), n*4) }
+	return a
+}
+
+fn restore(s: Cloud, r: [long]) -> bool {
+	let now = s.now
+	let g = s.g
+	now[HITS_READY] = 0
+	if !gpu.healthy(g)||!gpu.can_update_shared(g)||now[BROKEN]!=0||now[UNSENT]!=0||now[PARAMS_WAIT]!=0||now[BIRTHS]!=0||now[KILLS]!=0||now[HELD]!=0||now[SOURCE_KILLS]!=0 { return false }
+	let n = r[R_COUNT]
+	let slots = _numbers(r[R_SLOTS], n*SLOT)
+	let left = _numbers(r[R_LEFT], n)
+	let free = _wholes(r[R_FREE], r[R_FREE+1])
+	let tokens: [long] = array(int(n), 0)
+	_copy(_long(tokens, 0), gpu.pointer(r[R_TOKENS]), n*8)
+	let owned = now[OWNED]!=0
+	let alive = _wholes(r[R_ALIVE], owned ? r[R_ALIVE+1] : 0)
+	if owned {
+		if n>now[LIMIT] { return false }
+		if n!=now[ROOM] {
+			if now[GROWS]==0||next_room(first_room(now[LIMIT]), n, now[LIMIT])!=n||!_replace(s, n, n<now[ROOM], false) { return false }
+		}
+	} else {
+		if n!=len(s.ages)||len(free)>n { return false }
+		let is_free: [u8] = array(int(n), 0)
+		for f in free {
+			if long(f)>=n||is_free[int(f)]!=0 { return false }
+			is_free[int(f)] = 1
+		}
+		for i in 0..int(n) {
+			if !_finite(left[i])||(is_free[i]!=0)!=(left[i]<=0.0) { return false }
+		}
+		for x in slots {
+			if !_finite(x) { return false }
+		}
+	}
+	let states: [f32] = array(int(n)*STATE, 0.0)
+	let params: [f32] = array(int(n)*8, 0.0)
+	let attributes: [f32] = array(int(n)*8, 0.0)
+	for i in 0..int(n) {
+		if owned&&left[i]<=0.0 {
+			states[i*STATE+3] = -1.0
+			continue
+		}
+		for k in 0..STATE { states[i*STATE+k] = slots[i*SLOT+k] }
+		for k in 0..8 {
+			params[i*8+k] = slots[i*SLOT+STATE+k]
+			attributes[i*8+k] = slots[i*SLOT+STATE+8+k]
+		}
+	}
+	_mark(s)
+	now[BROKEN] = 1
+	_dark(s)
+	_lose(s)
+	if owned {
+		now[EPOCH] += 1
+		now[PACK_TO] = 0
+		now[REST_STEPS] = 0
+		now[EMPTY] = 0
+	}
+	if !gpu.update_storage_at(g, int(now[STATES]), _number(states, 0), n*64, 0)||!gpu.update_storage_at(g, int(now[PARAMS]), _number(params, 0), n*32, 0)||
+		!gpu.update_storage_at(g, int(now[ATTRIBUTES]), _number(attributes, 0), n*32, 0) { return _fail(s, owned ? 22 : 21) }
+	if owned {
+		for i in 0..int(n) {
+			if left[i]<=0.0 { tokens[i] = 0 }
+		}
+		let lives: long = len(alive)
+		if !gpu.update_storage_at(g, int(now[OWNERS]), _long(tokens, 0), n*8, 0)||(len(free)>0&&!_send(s, STACK, free))||(lives>0&&!_send(s, LIVING, alive))||
+			!_send(s, COUNTERS, [lives, n-lives, 0, 0, lives, lives, 0, 0])||!_send(s, GROUPS, [(max(1, (lives+63)/64)), 1, 1])||
+			!_send(s, COMMAND, [0, 1, 0, 0, 0]) { return _fail(s, 22) }
+		_forget_guesses(s)
+		for x in left {
+			if x>0.0 { push(s.ends, f64(x)) }
+		}
+		sort(s.ends)
+		for _ in s.ends { push(s.counts, 1) }
+		now[GUESSED] = lives
+		now[SUBMITTED] = gpu.yes(lives!=0)
+		now[EMPTY] = gpu.yes(lives==0)
+		s.stats[ALIVE] = lives
+		s.stats[ERRORS_KNOWN] = 0
+	} else {
+		for i in 0..len(s.pages) { s.pages[i] = 0 }
+		for i in 0..int(n) {
+			s.ages[i] = left[i]
+			s.tokens[i] = tokens[i]
+			if left[i]>0.0 { s.pages[i/PAGE] += 1 }
+		}
+		for i in 0..len(free) { s.free[i] = free[i] }
+		for i in 0..len(params) { s.cache[i] = params[i] }
+		now[FREE] = len(free)
+		now[TOKENS_WAIT] = now[TOKENS]
+		s.stats[ALIVE] = n-now[FREE]
+	}
+	now[SEED] = r[R_SEED]
+	now[ORDINAL] = r[R_ORDINAL]
+	now[SEEDED] = r[R_SEEDED]
+	now[BROKEN] = 0
+	now[UNSENT] = 0
+	now[SAID] = FINE
+	return true
+}
+
+// ---- for C
+
+// `at` has the numbers that an operation wants, `a` and `b` whole ones.
+fn operate(s: Cloud, what: CloudDo, door: ptr, a, b: long, at: ptr) -> long {
+	if what==CloudDo.FACTS { return gpu.address(_long(a==0 ? s.now : s.stats, 0)) }
+	// An answer of the device may come in the middle of another operation.
+	let before = s.g.door
+	s.g.door = door
+	var r: long = 0
+	s.now[SAID] = SAID_NOTHING
+	for _ in 0..1 { r = _work(s, what, a, b, at) }
+	s.g.door = before
+	return r
+}
+
+fn _given(at: ptr, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	_copy(_number(v, 0), at, 4*long(n))
+	return v
+}
+
+fn _work(s: Cloud, what: CloudDo, a, b: long, at: ptr) -> long {
+	match what {
+		FACTS => {}
+		CLOSE => { close(s) }
+		CLEAR => { return gpu.yes(clear(s)) }
+		SHUFFLE => { return gpu.yes(shuffle(s, a)) }
+		SEED_BIRTHS => {
+			if !clear(s) { return 0 }
+			s.now[SEED] = a
+			s.now[ORDINAL] = 0
+			s.now[SEEDED] = 1
+			return 1
+		}
+		BURST => { return gpu.yes(burst(s, _given(at, 20), a)) }
+		PARAMETER => { _parameter(s, int(a), _given(at, 1)[0], b!=0) }
+		KILL_OF => { return gpu.yes(kill_of(s, a)) }
+		VIEW => { look(s, _given(at, VIEW)) }
+		DEPTH => { return gpu.yes(depth_of(s, int(a), b, _given(at, 38))) }
+		DRAG => { return gpu.yes(drag(s, int(a&0xFFFFFFFF), int(a>>32), b, _given(at, 6))) }
+		STEP => { return step(s, _given(at, 1)[0]) }
+		SORT => { return gpu.yes(sort_far(s)) }
+		LIGHT => {
+			let v = _given(at, 6)
+			for i in 0..6 { s.light[i] = v[i] }
+		}
+		DRAW => { return gpu.yes(show(s, _given(at, 8+TINTS*8), int(a&0xFFFF), a>>16!=0, int(b))) }
+		MARK => { _mark(s) }
+		OBSERVED => {
+			let v: [long] = array(3, 0)
+			_copy(_long(v, 0), at, 24)
+			observed(s, v[0], v[1], v[2], a!=0)
+		}
+		AUDIT => { return gpu.yes(audit(s, at)) }
+		RESTORE => {
+			let r: [long] = array(RESTORES, 0)
+			_copy(_long(r, 0), at, RESTORES*8)
+			return gpu.yes(restore(s, r))
+		}
+		BREAK => { broke(s) }
+		BEHIND => { return gpu.yes(_is_behind(s, int(a))) }
+	}
+	return 1
+}
+
+test "room grows by doubling" {
+	assert first_room(100)==100&&first_room(4000)==256
+	assert next_room(256, 300, 4000)==512&&next_room(256, 3000, 4000)==4000&&next_room(256, 5000, 4000)==0&&next_room(0, 1, 5)==0
+}
+
+test "counters that can be true" {
+	assert is_split([3, 5, 0, 8, 0, 0, 2, 1], 8)&&!is_split([3, 5, 1, 8, 0, 0, 2, 1], 8)&&!is_split([3, 5, 0, 0, 0, 0, 2, 2], 8)&&!is_split([9, 0, 0, 0, 0, 0, 0, 0], 8)
+	assert _each_once([2, 0], [1], 3)&&!_each_once([2, 0], [2], 3)&&!_each_once([3], [], 3)
+}
+
+test "what is said" {
+	assert cloud_text(2)=="SpectraFX GPU reset incomplete; retry checked reset"&&cloud_text(1)==""
+}

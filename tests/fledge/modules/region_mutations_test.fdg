@@ -1,0 +1,129 @@
+// Reference tests/fledge/compare/old_sums/region_mutations.cpp.
+use archive
+use hashes
+use region_book as book
+use region_ledger as ledger
+use region_mutations as m
+use region_owners as owners
+
+fn _row(id:u64,x:int)->book.Owned = book.Owned {id,x,y:x+1,z:-x-2,revision:0,live:0}
+fn _save(b:owners.Book,n:int,expected:u64)->[u8] {
+	let a = archive.writer()
+	ledger.bytes(a,b)
+	assert a.ok&&len(a.data)==n&&hashes.fnv64_bytes(hashes.FNV64,a.data)==expected
+	return a.data
+}
+fn _trace(rows:[book.Owned],initial:u64,ids:[u64],xs:[int]) {
+	assert len(rows)==len(ids)&&len(rows)==len(xs)
+	for i in 0..len(rows) {
+		let row = rows[i]
+		assert row.id==ids[i]&&row.revision==initial+u64(i)+1
+		assert row.x==xs[i]&&row.y==xs[i]+1&&row.z== -xs[i]-2
+		assert (row.live==0)==(row.revision==6)
+	}
+}
+fn _move(w:m.Writer) {
+	let group = [_row(30,1),_row(10,4)]
+	assert m.transfer(w,group,7,8,-9,false)
+	assert group[0].id==30&&group[1].id==10
+	assert m.despawn(w,_row(20,1))
+}
+fn _reject(w:m.Writer)->bool! {
+	_move(w)
+	assert m.spawn_id(w,_row(40,7))
+	assert m.transfer(w,[_row(10,7)],1,2,-3,false)
+	assert m.transfer(w,[_row(10,1)],4,5,-6,false)
+	assert m.compact(w,6,1)==0
+	return false
+}
+fn _accept(w:m.Writer)->bool! {
+	_move(w)
+	return m.transfer(w,[_row(10,7)],1,2,-3,false)
+}
+fn _abort(w:m.Writer)->bool! {
+	_move(w)
+	fail("rejected by owner")
+}
+fn _deliver(v:book.Owned)->bool! { return v.id!=20 }
+fn _all(v:book.Owned)->bool! { return true }
+fn _stop(v:book.Owned)->bool! {
+	if v.id==20 { fail("retry") }
+	return true
+}
+fn _run()->bool! {
+	let b = ledger.empty()
+	let w = m.writer(b,m.lane())
+	let observer = m.capture(w,ledger.MOST_CHANGES)
+	assert m.spawn_id(w,_row(30,1))&&m.spawn_id(w,_row(10,4))&&m.spawn_id(w,_row(20,1))
+	_save(b,119,5220529606686647944)
+	let tx = m.transaction(w,true,_reject)?
+	assert !tx.committed&&tx.initial==3&&len(observer.records)==3
+	_trace(tx.mutations,3,[10,30,20,40,10,10],[7,7,1,7,1,4])
+	_save(b,119,5220529606686647944)
+	if let _ = m.transaction(w,true,_abort) { return false } else why { assert why=="rejected by owner" }
+	_save(b,119,5220529606686647944)
+	let committed = m.transaction(w,true,_accept)?
+	assert committed.committed&&observer.ok
+	_trace(observer.records,0,[30,10,20,10,30,20,10],[1,4,1,7,7,1,1])
+	assert m.compact(w,6,1)==0
+	m.stop(w)
+	let current = _save(b,119,12833827373887385710)
+	let p = m.page(b,0,2)
+	assert p.more&&p.next==6&&!p.reset
+	_trace(p.changes,4,[30,20],[7,1])
+	let c = m.Cursor {last:0}
+	assert !m.consume(c,b,3,_deliver)?&&c.last==5
+	assert m.consume(c,b,2,_all)?&&c.last==7
+	c.last = 0
+	if let _ = m.consume(c,b,3,_stop) { return false } else why { assert why=="retry" }
+	assert c.last==5&&m.tombstones(b)==1
+	assert m.compact(w,8,1)==0&&m.compact(w,6,1)==1
+	assert m.retired(b,15)&&!m.retired(b,10)&&!m.spawn_id(w,_row(15,1))
+	assert m.page(b,5,1).reset&&m.page(b,8,1).reset&&!m.consume(c,b,1,_all)?
+	assert m.next_identity(b)==31&&m.active_in(b,1,2,-3)[0]==10
+	if let _ = m.since(b,5) { return false } else why { assert why=="region history compacted: bootstrap required" }
+	assert len(m.since(b,6)?)==1&&len(m.since(b,8)?)==0
+	_save(b,90,310715034329157174)
+	for i in 0..len(current) {
+		let a = archive.reader(current[..i])
+		ledger.bytes(a,b)
+		assert !a.ok
+	}
+	_save(b,90,310715034329157174)
+	let duplicate = current[..]
+	for i in 0..8 { duplicate[61+i] = current[32+i] }
+	let bad = archive.reader(duplicate)
+	ledger.bytes(bad,b)
+	assert !bad.ok
+	_save(b,90,310715034329157174)
+	let previous = ledger.copied(b)
+	let legacy = current[..12]
+	legacy[0] = 1
+	for i in 28..len(current) { push(legacy,current[i]) }
+	let old = archive.reader(legacy)
+	ledger.bytes(old,previous)
+	assert old.ok&&previous.book[book.HISTORY]==0&&previous.book[book.RETIRED]==0
+	_save(previous,119,12833827373887385710)
+	let small = m.capture(w,1)
+	let nested = m.capture(w,1)
+	assert !nested.ok&&m.spawn_id(w,_row(50,7))&&m.despawn(w,_row(50,7))
+	assert !small.ok&&len(small.records)==1&&small.records[0].id==50&&small.records[0].revision==8
+	m.stop(w)
+	return true
+}
+test "region mutations follow C++ transaction rollback capture paging and compacted history" {
+	if let ok = _run() { assert ok } else why { assert why=="" }
+}
+test "region mutations compact notes while preserving the ordered observer stream" {
+	let b = ledger.empty()
+	let w = m.writer(b,m.lane())
+	let watch = m.capture(w,200)
+	assert m.spawn_id(w,_row(1,1))
+	for i in 1..160 { assert m.transfer(w,[_row(1,i)],i+1,i+2,-i-3,true) }
+	assert len(watch.records)==160&&b.book[book.NOTES]<67
+	let p = m.page(b,0,1)
+	assert len(p.changes)==1&&p.next==160&&!p.more&&p.changes[0].x==160
+	assert !m.transfer(w,[_row(1,160),_row(1,160)],0,0,0,true)
+	m.stop(w)
+	assert m.spawn_id(w,_row(0xffffffffffffffff,4))&&m.next_identity(b)==0
+}

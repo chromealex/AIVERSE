@@ -1,0 +1,69 @@
+use game/components
+use game/events
+use game/game
+use game/game_core
+use game/map_zone
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/simulation
+use game/triggers
+use game/vec
+
+fn campaign_action(g: game.Game, a: triggers.TrigAction, players: [u8], unit: pools.Entity, at: vec.V3) {
+	let gs = game_core.state(g)
+	let m = gs.mech
+	gs.mech_active = true
+	let who = len(players)==0 ? 0 : players[0]
+	if a.kind==triggers.OBJECTIVE {
+		var it = pairs.place_where(m.objectives, o => o.id==a.name)
+		if a.op=="add" {
+			if it==len(m.objectives) {
+				push(m.objectives, mech.Objective { id: a.name, text: a.text, state: 0, player: who, primary: a.flag })
+				it = len(m.objectives)-1
+			} else {
+				m.objectives[it].state = 0
+				if !(a.text=="") {
+					m.objectives[it].text = a.text
+				}
+			}
+		} else {
+			if it==len(m.objectives) {
+				push(m.objectives, mech.Objective { id: a.name, text: a.text, state: 0, player: who, primary: a.flag })
+				it = len(m.objectives)-1
+			}
+			m.objectives[it].state = a.op=="done" ? 1 : 2
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_OBJECTIVE, who, pools.nobody(), pools.nobody(), (it-0)|(m.objectives[it].state<<16), at))
+	} else if a.kind==triggers.DIALOG {
+		push(m.dialogs, mech.Dialog { speaker: a.speaker, portrait: a.portrait, voice: a.voice, text: a.text, duration: a.duration })
+		events.emit(g, simulation.sim_event_with(components.EV_DIALOG, a.player.rel==1 ? 0 : who, unit, pools.nobody(), len(m.dialogs)-1, at))
+	} else if a.kind==triggers.CAMERA {
+		var p = a.has_at ? a.at : at
+		if a.area>=0 {
+			let ar = map_zone.map_zone2(g, a.area).bounds
+			p = vec.V3 { x: ar.x+num.part(ar.w, 2), y: num.zero(), z: ar.z+num.part(ar.h, 2) }
+		}
+		let ms = num.floored(num.times(a.duration, 1000))
+		events.emit(g, simulation.sim_event_with(components.EV_CAMERA, who, pools.nobody(), pools.nobody(), min(ms, 0x7FFFFFFF)|(a.flag ? long(1<<31) : long(0)), p))
+	} else if a.kind==triggers.END_MISSION {
+		let won = a.op=="victory"
+		m.mission_result = won ? 1 : -1
+		m.next_mission = a.name
+		if won {
+			gs.winner_team = who!=0 ? game_core.team_of(g, who) : 1
+		} else {
+			for p in players {
+				let pi = outside.simulation_player(g, p)
+				if pi!=none&&pairs.the(pi).alive {
+					pairs.the(pi).alive = false
+					events.emit(g, simulation.sim_event_with(components.EV_PLAYER_DEFEATED, p, pools.nobody(), pools.nobody(), 0, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }))
+				}
+			}
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_MISSION_END, who, pools.nobody(), pools.nobody(), won ? 1 : 0, at))
+	} else {
+	}
+}

@@ -1,0 +1,400 @@
+// The pose of a rig from a track of a person (engine/animation/capture/PoseSolver.h, FingerSolver.h): hips, chest and head by lines across the body, arms and legs
+// by their directions and the plane in which they bend, fingers by the directions of their bones. Each bone turns as much as the person does from the pose at rest.
+use capture_track as track
+use model_draft
+use pose
+use vector
+
+const HIPS = 0
+const SPINE = 1
+const CHEST = 2
+const UPPER_CHEST = 3
+const NECK = 4
+const HEAD = 5
+const LEFT_HAND = 9
+const RIGHT_HAND = 13
+
+let ROLE_NAMES: [str] = ["Hips", "Spine", "Chest", "UpperChest", "Neck", "Head", "LeftShoulder", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightShoulder",
+	"RightUpperArm", "RightLowerArm", "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "LeftToes", "RightUpperLeg", "RightLowerLeg", "RightFoot",
+	"RightToes"]
+const ROLES = 22
+let _NEEDED: [int] = [0, 14, 18, 7, 11]
+
+// Of each arm and leg: the roles of its upper and lower bone, its end and its tip, then the joints of the track.
+let LIMBS: [int] = [7, 8, 9, -1, 13, 14, 15, 16, 11, 12, 13, -1, 17, 18, 19, 20, 14, 15, 16, 17, 3, 4, 5, 7, 18, 19, 20, 21, 8, 9, 10, 12]
+
+// A node by its name, or by its way from the root as in "root/hips/spine".
+fn _find(names: [str], parents: [int], wanted: str) -> int {
+	for i in 0..len(names) { if names[i]==wanted { return i } }
+	if !contains(wanted, "/") { return -1 }
+	for i in 0..len(names) { if ends_with(wanted, "/"+names[i])&&_way(names, parents, i)==wanted { return i } }
+	return -1
+}
+
+fn _way(names: [str], parents: [int], node: int) -> str {
+	var out = names[node]
+	var n = parents[node]
+	var left = len(names)
+	while n>=0&&left>0 {
+		out = names[n]+"/"+out
+		n = parents[n]
+		left -= 1
+	}
+	return out
+}
+
+// The node of each role by what the host calls it, "" for one that it does not know; -1 for a role without a node. Says what is wrong.
+fn find_roles(names: [str], parents: [int], wanted: [str], nodes: [int]) -> str {
+	for r in 0..ROLES { nodes[r] = wanted[r]=="" ? -1 : _find(names, parents, wanted[r]) }
+	for r in _NEEDED { if nodes[r]<0 { return $"rig has no '{ROLE_NAMES[r]}' role" } }
+	return ""
+}
+
+struct Skeleton {
+	rest: [pose.Row] // relative to the parents
+	parents, order: [int]
+	nodes: [int] // of each role, or -1
+	world: [mat4] // at rest
+	turns: [vec4] // the same as turns
+	body: [vec4] // the frames of hips and chest at rest
+}
+
+fn _still() -> vec4 = vec4(0.0, 0.0, 0.0, 1.0)
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn _spot(s: Skeleton, role: int) -> vec3 = s.world[s.nodes[role]][3].xyz
+
+value struct _Turn {
+	known: bool
+	turn: vec4
+}
+
+fn _nothing() -> _Turn = _Turn { known: false, turn: _still() }
+
+// A frame with `a` as its first direction and `b` as near to its second as can be. For a body: to its left, and up.
+fn _frame(a, b: vec3) -> _Turn {
+	let la = track.size(a)
+	if la<0.000001 { return _nothing() }
+	let x = a*(1.0/la)
+	let across = b-x*dot(x, b)
+	let lb = track.size(across)
+	if lb<0.000001 { return _nothing() }
+	let y = across*(1.0/lb)
+	return _Turn { known: true, turn: pose.turn_of_axes(x, y, cross(x, y)) }
+}
+
+// Fills world, turns and body, and tells how long a leg is. False for a rig without a width.
+fn rest(s: Skeleton, leg: [f32]) -> bool {
+	pose.place(s.rest, s.parents, s.order, s.world)
+	for i in 0..len(s.world) { s.turns[i] = pose.turn_of(s.world[i]) }
+	let left = _spot(s, LIMBS[16])
+	let right = _spot(s, LIMBS[24])
+	let arm = _spot(s, LIMBS[0])
+	let other = _spot(s, LIMBS[8])
+	let up = (arm+other)*0.5-(left+right)*0.5
+	let hips = _frame(left-right, up)
+	let chest = _frame(arm-other, up)
+	if !hips.known||!chest.known { return false }
+	s.body[0] = hips.turn
+	s.body[1] = chest.turn
+	leg[0] = 0.0
+	for side in 0..2 {
+		let a = LIMBS[16+8*side]
+		if s.nodes[a+1]<0||s.nodes[a+2]<0 { continue }
+		leg[0] += 0.5*(track.size(_spot(s, a+1)-_spot(s, a))+track.size(_spot(s, a+2)-_spot(s, a+1)))
+	}
+	return true
+}
+
+struct _Solve {
+	s: Skeleton
+	t: track.Track
+	least: f32
+	known: [bool] // nodes whose turn the track tells
+	turns: [vec4]
+}
+
+fn _ok(w: _Solve, i, j: int) -> bool = track.sure(w.t, i, j)>=w.least
+
+fn _line(w: _Solve, i, to, from: int) -> vec3 = track.at(w.t, i, to)-track.at(w.t, i, from)
+
+fn _turn(w: _Solve, role: int, by: vec4) {
+	let n = w.s.nodes[role]
+	if n<0 { return }
+	w.known[n] = true
+	w.turns[n] = model_draft.unit_turn(vector.quat_mul(by, w.s.turns[n]))
+}
+
+// How far the hips, the chest and the head have turned.
+fn _body(w: _Solve, i: int, hips, chest: _Turn) {
+	var head = chest
+	if _ok(w, i, track.LEFT_EAR)&&_ok(w, i, track.RIGHT_EAR)&&_ok(w, i, track.NOSE)&&_ok(w, i, track.HEAD) {
+		let left = _line(w, i, track.LEFT_EAR, track.RIGHT_EAR)
+		let f = _frame(left, cross(_line(w, i, track.NOSE, track.HEAD), left))
+		if f.known { head = _Turn { known: true, turn: vector.quat_mul(f.turn, _back(w.s.body[1])) } }
+	}
+	if !hips.known { return }
+	_turn(w, HIPS, hips.turn)
+	_turn(w, SPINE, vector.slerp(hips.turn, chest.turn, 0.5))
+	_turn(w, CHEST, w.s.nodes[UPPER_CHEST]>=0 ? vector.slerp(hips.turn, chest.turn, 0.8) : chest.turn)
+	_turn(w, UPPER_CHEST, chest.turn)
+	_turn(w, NECK, vector.slerp(chest.turn, head.turn, 0.5))
+	_turn(w, HEAD, head.turn)
+}
+
+fn _across_body(w: _Solve, i, left, right: int, rest: vec4) -> _Turn {
+	if !_ok(w, i, left)||!_ok(w, i, right)||!_ok(w, i, track.NECK)||!_ok(w, i, track.PELVIS) { return _nothing() }
+	let f = _frame(_line(w, i, left, right), _line(w, i, track.NECK, track.PELVIS))
+	return f.known ? _Turn { known: true, turn: vector.quat_mul(f.turn, _back(rest)) } : f
+}
+
+fn _align(w: _Solve, role: int, to, from, bend, bend_rest: vec3) {
+	let a = _frame(to, bend)
+	let b = _frame(from, bend_rest)
+	if a.known&&b.known { _turn(w, role, vector.quat_mul(a.turn, _back(b.turn))) }
+}
+
+fn _part(v: f32) -> f32 = min(max(v, 0.0), 1.0)
+
+// An arm or a leg. Elbows bend forward and knees back; a straight limb takes that from the body.
+fn _limb(w: _Solve, i, at: int, by: vec4) {
+	let s = w.s
+	let upper = LIMBS[at]
+	let lower = LIMBS[at+1]
+	let end = LIMBS[at+2]
+	let tip = LIMBS[at+3]
+	let a = LIMBS[at+4]
+	let b = LIMBS[at+5]
+	let c = LIMBS[at+6]
+	let d = LIMBS[at+7]
+	if min(s.nodes[upper], min(s.nodes[lower], s.nodes[end]))<0||!_ok(w, i, a)||!_ok(w, i, b)||!_ok(w, i, c) { return }
+	let arm = at<16
+	let body = s.body[arm ? 1 : 0]
+	let ahead: vec3 = arm ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 0.0, -1.0)
+	let upper_rest = _spot(s, lower)-_spot(s, upper)
+	let lower_rest = _spot(s, end)-_spot(s, lower)
+	let to_upper = _line(w, i, b, a)
+	let to_lower = _line(w, i, c, b)
+	var bend_rest = cross(upper_rest, lower_rest)
+	if track.size(bend_rest)/max(0.000001, track.size(upper_rest)*track.size(lower_rest))<=0.25 { bend_rest = cross(upper_rest, vector.rotate(body, ahead)) }
+	bend_rest = model_draft.unit(bend_rest)
+	let usual = cross(to_upper, vector.rotate(vector.quat_mul(by, body), ahead))
+	let k = _part((track.size(usual)/max(0.000001, track.size(to_upper))-0.2)/0.3)
+	let straight = model_draft.unit(model_draft.unit(usual)*k+vector.rotate(by, bend_rest)*(1.0-k))
+	let own = cross(to_upper, to_lower)
+	let bent = _part((track.size(own)/max(0.000001, track.size(to_upper)*track.size(to_lower))-0.05)/0.2)
+	let bend = model_draft.unit(straight*(1.0-bent)+model_draft.unit(own)*bent)
+	_align(w, upper, to_upper, upper_rest, bend, bend_rest)
+	_align(w, lower, to_lower, lower_rest, bend, bend_rest)
+	if !_ok(w, i, d) { return }
+	// a hand goes on from its arm
+	let tip_rest: vec3 = arm ? lower_rest : s.nodes[tip]>=0 ? _spot(s, tip)-_spot(s, end) : vec3(0.0)
+	if track.size(tip_rest)>0.000001 { _align(w, end, _line(w, i, d, c), tip_rest, bend, bend_rest) }
+}
+
+const FREE = 0
+const IN_PLACE = 1
+
+// All frames. For each as many turns relative to the parent as there are nodes, then the place of the hips, with 1 as its fourth number if it moves.
+fn solve(s: Skeleton, t: track.Track, scale, least: f32, origin: vec3, way: int, to: [vec4]) {
+	let many = len(s.parents)
+	let w = _Solve { s, t, least, known: array(many, false), turns: array(many, _still()) }
+	let hips_parent = s.parents[s.nodes[HIPS]]
+	var seat = _still()
+	var size = vec3(1.0)
+	var place = vec3(0.0)
+	if hips_parent>=0 {
+		let m = s.world[hips_parent]
+		seat = _back(s.turns[hips_parent])
+		size = vec3(max(track.size(m[0].xyz), 0.000001), max(track.size(m[1].xyz), 0.000001), max(track.size(m[2].xyz), 0.000001))
+		place = m[3].xyz
+	}
+	for i in 0..t.many {
+		for n in 0..many { w.known[n] = false }
+		let hips = _across_body(w, i, track.LEFT_HIP, track.RIGHT_HIP, s.body[0])
+		var chest = _across_body(w, i, track.LEFT_SHOULDER, track.RIGHT_SHOULDER, s.body[1])
+		if !chest.known { chest = hips }
+		_body(w, i, hips, chest)
+		_limb(w, i, 0, chest.turn)
+		_limb(w, i, 8, chest.turn)
+		_limb(w, i, 16, hips.turn)
+		_limb(w, i, 24, hips.turn)
+		let at = i*(many+1)
+		for n in s.order {
+			let p = s.parents[n]
+			let up: vec4 = p>=0 ? w.turns[p] : _still()
+			if w.known[n] { to[at+n] = model_draft.unit_turn(vector.quat_mul(_back(up), w.turns[n])) } else {
+				to[at+n] = s.rest[n].turn
+				w.turns[n] = model_draft.unit_turn(vector.quat_mul(up, s.rest[n].turn))
+			}
+		}
+		to[at+many] = vec4(0.0)
+		if way>IN_PLACE||!_ok(w, i, track.PELVIS) { continue }
+		var d = (track.at(t, i, track.PELVIS)-origin)*scale
+		if way==IN_PLACE { d = vec3(0.0, d.y, 0.0) }
+		let goal = _spot(s, HIPS)+d
+		let own: vec3 = hips_parent>=0 ? vector.rotate(seat, goal-place)/size : goal
+		to[at+many] = vec4(own, 1.0)
+	}
+}
+
+// How long a leg of the track is.
+fn leg(t: track.Track, least: f32) -> f32 {
+	let list = array(2*t.many, f32(0))
+	var many = 0
+	for i in 0..t.many {
+		for hip in [track.LEFT_HIP, track.RIGHT_HIP] {
+			if min(track.sure(t, i, hip), min(track.sure(t, i, hip+1), track.sure(t, i, hip+2)))<least { continue }
+			let knee = track.at(t, i, hip+1)
+			list[many] = track.size(knee-track.at(t, i, hip))+track.size(track.at(t, i, hip+2)-knee)
+			many += 1
+		}
+	}
+	return track.median(list, many)
+}
+
+// Fingers
+
+const FINGERS = 5
+const _HAND = 21 // points of a hand: the wrist, then four of each finger from the thumb on
+let _KEYS: [str] = ["thumb", "thumb", "index", "pointer", "middle", "mid", "ring", "ring", "pinky", "little"]
+
+// The nodes of the fingers of a hand, three for each, -1 for none: by their names, or else in their order. `firsts` and `children`: the children of each node.
+fn find_fingers(names: [str], firsts, children: [int], hand: int, to: [int]) {
+	for k in 0..3*FINGERS { to[k] = -1 }
+	if hand<0||hand>=len(names) { return }
+	let chains: [int] = []
+	var named = false
+	for c in firsts[hand]..firsts[hand+1] {
+		let first = children[c]
+		if firsts[first]==firsts[first+1] { continue } // not a finger
+		let second = children[firsts[first]]
+		let third = firsts[second]==firsts[second+1] ? -1 : children[firsts[second]]
+		push(chains, first)
+		push(chains, second)
+		push(chains, third)
+		let name = lower(names[first])
+		for f in 0..FINGERS {
+			if !contains(name, _KEYS[2*f])&&!contains(name, _KEYS[2*f+1]) { continue }
+			named = true
+			if to[3*f]<0 { for k in 0..3 { to[3*f+k] = chains[len(chains)-3+k] } }
+			break
+		}
+	}
+	if !named { for k in 0..min(len(chains), 3*FINGERS) { to[k] = chains[k] } }
+}
+
+struct _Hand {
+	rows: [pose.Row]
+	parents: [int]
+	rest, world: [mat4]
+	chain: [int]
+}
+
+fn _place(m: [mat4], n: int) -> vec3 = m[n][3].xyz
+
+// Places a node again and what is between it and `from`.
+fn _refresh(h: _Hand, from, n: int) {
+	let up = h.parents[n]
+	if up<0 { return }
+	if n!=from { _refresh(h, from, up) }
+	h.world[n] = h.world[up]*pose.local(h.rows[n].place, h.rows[n].turn, h.rows[n].size)
+}
+
+fn _swing(from, to: vec3) -> vec4 {
+	let a = model_draft.unit(from)
+	let b = model_draft.unit(to)
+	return dot(a, b)<0.99999 ? pose.turn_between(a, b) : _still()
+}
+
+fn _finger(h: _Hand, points: [f32], at, hand, f: int, turn: vec4) {
+	for k in 0..3 {
+		let node = h.chain[3*f+k]
+		if node<0 { return }
+		let next = k<2 ? h.chain[3*f+k+1] : -1
+		let own = _place(h.rest, node)
+		let rest: vec3 = next>=0 ? _place(h.rest, next)-own : own-_place(h.rest, k>0 ? h.chain[3*f+k-1] : hand)
+		let a = at+4*f+k+1
+		let to = vector.rotate(turn, _point(points, a+1)-_point(points, a))
+		let p = h.parents[node]
+		var up = _still()
+		var by = _still()
+		if p>=0 {
+			up = pose.turn_of(h.world[p])
+			by = vector.quat_mul(up, _back(pose.turn_of(h.rest[p])))
+		}
+		let still = pose.turn_of(h.rest[node])
+		let now = vector.quat_mul(by, still)
+		let ahead = vector.rotate(vector.quat_mul(now, _back(still)), rest)
+		h.rows[node].turn = model_draft.unit_turn(vector.quat_mul(_back(up), model_draft.unit_turn(vector.quat_mul(_swing(ahead, to), now))))
+		if next>=0 { _refresh(h, node, next) }
+	}
+}
+
+// Points of hands are counted in threes; each hand has as many numbers after them that say how sure they are.
+fn _point(points: [f32], a: int) -> vec3 {
+	let at = 4*_HAND*(a/_HAND)+3*(a%_HAND)
+	return vec3(points[at], points[at+1], points[at+2])
+}
+
+// Turns the fingers of a pose whose hands are already turned. `rest`: the nodes at rest. `hands`: the nodes of both, `chains`: from find_fingers for both, `seen`: 0 for a
+// hand that the track does not have.
+fn fingers(rows: [pose.Row], parents, order: [int], rest: [mat4], hands, chains, seen: [int], points: [f32]) {
+	let world = array(len(parents), mat4(1.0))
+	pose.place(rows, parents, order, world)
+	for side in 0..2 {
+		let hand = hands[side]
+		let chain = chains[3*FINGERS*side..3*FINGERS*side+3*FINGERS]
+		if hand<0||seen[side]==0||min(chain[3], min(chain[6], chain[12]))<0 { continue }
+		let at = _HAND*side
+		let a = _frame(_point(points, at+9)-_point(points, at), _point(points, at+5)-_point(points, at+17))
+		let b = _frame(_place(rest, chain[6])-_place(rest, hand), _place(rest, chain[3])-_place(rest, chain[12]))
+		if !a.known||!b.known { continue }
+		let by = vector.quat_mul(pose.turn_of(world[hand]), _back(pose.turn_of(rest[hand])))
+		let turn = vector.quat_mul(vector.quat_mul(by, b.turn), _back(a.turn))
+		let h = _Hand { rows, parents, rest, world, chain }
+		for f in 0..FINGERS { _finger(h, points, at, hand, f, turn) }
+	}
+}
+
+// Whether every bone of the fingers of a hand has a direction.
+fn usable(points: [f32], side: int, least: f32) -> bool {
+	for k in 0.._HAND { if points[4*_HAND*side+3*_HAND+k]<least { return false } }
+	for f in 0..FINGERS {
+		for k in 1..4 {
+			let a = _HAND*side+4*f+k
+			let l = track.size(_point(points, a+1)-_point(points, a))
+			if !(l>=0.000001)||l-l!=0.0 { return false }
+		}
+	}
+	return true
+}
+
+// What the graphics card needs of the fingers at rest: 64 rows for each hand, as in engine/compute/shaders/motion_capture.fdg.
+fn finger_rows(parents: [int], rest: [mat4], hands, chains: [int], to: [vec4]) {
+	for side in 0..2 {
+		let hand = hands[side]
+		let c = 3*FINGERS*side
+		if hand<0||hand>=len(rest)||min(chains[c+3], min(chains[c+6], chains[c+12]))<0 { continue }
+		let f = _frame(_place(rest, chains[c+6])-_place(rest, hand), _place(rest, chains[c+3])-_place(rest, chains[c+12]))
+		if !f.known { continue }
+		let at = 64*side
+		to[at] = f.turn
+		to[at+1] = pose.turn_of(rest[hand])
+		to[at+2] = vec4(f32(hand), 1.0, 0.0, 0.0)
+		for k in 0..3*FINGERS {
+			let node = chains[c+k]
+			if node<0||k%3>0&&chains[c+k-1]<0 { continue }
+			let next = k%3<2 ? chains[c+k+1] : -1
+			let own = _place(rest, node)
+			let way: vec3 = next>=0 ? _place(rest, next)-own : own-_place(rest, k%3>0 ? chains[c+k-1] : hand)
+			let row = at+3+4*k
+			let p = parents[node]
+			to[row] = vec4(f32(node), f32(p), 1.0, 0.0)
+			to[row+1] = vec4(way, 0.0)
+			to[row+2] = pose.turn_of(rest[node])
+			to[row+3] = p>=0 ? pose.turn_of(rest[p]) : _still()
+		}
+	}
+}

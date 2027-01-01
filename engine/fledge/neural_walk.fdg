@@ -1,0 +1,117 @@
+// Walking by a network (engine/animation/director/NeuralLocomotionProvider.h): the note beside its file, what goes in and comes out for a pose.
+// GPU-TWIN: exempt — once for each frame of a clip that is made; the network has its own kernels.
+// SIMD: exempt — once for each frame of a clip that is made.
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use math
+use model_draft
+use pose
+use vector
+
+struct Walk {
+	turned, moved: [str] // joints whose turns and places come out, in this order
+	scale: f32
+}
+
+fn _names(d: doc.Doc, name: str) -> [str] = map(doc.list_of(d, doc.value_of(d, doc.At { row: 0 }, name)), x => doc.word(d, x, ""))
+
+fn read(d: doc.Doc) -> Walk! {
+	let scale = doc.value_of(d, doc.At { row: 0 }, "speedScale")
+	let w = Walk { turned: _names(d, "joints"), moved: _names(d, "translationJoints"), scale: doc.kind_of(d, scale)==data.NUMBER ? f32(doc.number(d, scale)) : 4.0 }
+	if len(w.turned)==0||w.scale<=0.0 { fail("sidecar needs joints and a positive speedScale") }
+	return w
+}
+
+fn write(w: Walk) -> str {
+	return jt.write(jt.object(["joints", "translationJoints", "speedScale"], [jt.list(map(w.turned, x => jt.text(x))), jt.list(map(w.moved, x => jt.text(x))), jt.decimals(f64(w.scale), 6)]))
+}
+
+// Where the joints are among the nodes of a figure: first those that turn, then those that move.
+fn joints(w: Walk, nodes: [str]) -> [int]! {
+	let at: {str: int} = {}
+	for i in 0..len(nodes) { if !has(at, nodes[i]) { at[nodes[i]] = i } }
+	let out: [int] = []
+	for name in w.turned {
+		if !has(at, name) { fail("joint '"+name+"' not found in the skeleton") }
+		push(out, at[name])
+	}
+	for name in w.moved {
+		if !has(at, name) { fail("translation joint '"+name+"' not found in the skeleton") }
+		push(out, at[name])
+	}
+	return out
+}
+
+const _AROUND: f32 = 6.2831855
+
+fn ask(speed, scale, phase: f32, to: [f32]) {
+	to[0] = speed/scale
+	to[1] = sin(_AROUND*phase)
+	to[2] = cos(_AROUND*phase)
+}
+
+// The pose `p` as a network should give it. `list` as `joints` has it, `turned` of them turn. `seconds` is how long a round of the clip lasts.
+fn example(p, still: [pose.Row], list: [int], turned: int, seconds: f32, to: [f32]) {
+	var o = 0
+	for i in 0..len(list) {
+		let k = list[i]
+		if i<turned {
+			var q: vec4 = model_draft.unit_turn(p[k].turn)
+			if dot(q, still[k].turn)<0.0 { q = -q } // on one side
+			to[o] = q.x
+			to[o+1] = q.y
+			to[o+2] = q.z
+			to[o+3] = q.w
+			o += 4
+		} else {
+			let at = p[k].place
+			to[o] = at.x
+			to[o+1] = at.y
+			to[o+2] = at.z
+			o += 3
+		}
+	}
+	to[o] = 1.0/seconds
+}
+
+// Puts what a network gave into a pose; gives how many rounds a second it walks.
+fn take(from: [f32], list: [int], turned: int, p: [pose.Row]) -> f32 {
+	var o = 0
+	for i in 0..len(list) {
+		let k = list[i]
+		if i<turned {
+			p[k].turn = model_draft.unit_turn(vec4(from[o], from[o+1], from[o+2], from[o+3]))
+			o += 4
+		} else {
+			p[k].place = vec3(from[o], from[o+1], from[o+2])
+			o += 3
+		}
+	}
+	return max(0.0, from[o])
+}
+
+// The root goes along its way: `yaw` in radians around y. Its height stays the one of the network.
+fn lead(p, still: [pose.Row], bone: int, place: vec3, yaw: f32) {
+	let own = p[bone]
+	let rest = still[bone].place
+	p[bone].place = vec3(rest.x+place.x, own.place.y+place.y, rest.z+place.z)
+	p[bone].turn = model_draft.unit_turn(vector.quat_mul(vec4(0.0, sin(yaw*0.5), 0.0, cos(yaw*0.5)), own.turn))
+}
+
+// The part of a round after `seconds` more.
+fn on(phase, rate, seconds: f32) -> f32 {
+	let x: f32 = phase+rate*seconds
+	return x-floor(x)
+}
+
+test "the note beside a network" {
+	let d = doc.open(data.bytes_of("{\"joints\":[\"Hips\",\"Leg\"],\"translationJoints\":[\"Hips\"]}"))??doc.Doc { text: [], plain: [], rows: [] }
+	let w = read(d)?
+	assert w.scale==4.0
+	let list = joints(w, ["Leg", "Hips"])?
+	assert len(list)==3&&list[0]==1&&list[1]==0&&list[2]==1
+	assert write(w)=="{\"joints\":[\"Hips\",\"Leg\"],\"translationJoints\":[\"Hips\"],\"speedScale\":4}"
+	if let _ = joints(w, ["Hips"]) { assert false } else e { assert e=="joint 'Leg' not found in the skeleton" }
+	assert abs(on(0.75, 1.0, 0.5)-0.25)<0.00001
+}

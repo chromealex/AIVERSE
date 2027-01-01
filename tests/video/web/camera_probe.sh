@@ -10,7 +10,12 @@ command -v em++ >/dev/null || { echo "skip: em++ not found"; exit 77; }
 command -v node >/dev/null || { echo "skip: node not found"; exit 77; }
 mkdir -p "$out"
 v="$root/engine/video"
-em++ -std=c++20 -O1 -I"$root" "$root/tests/video/web/camera_probe.cpp" "$v/web/CameraWeb.cpp" "$v/CameraCapture.cpp" "$v/VideoCodec.cpp" \
-    "$v/CodecConfig.cpp" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" "$v/VideoPlayer.cpp" -sALLOW_MEMORY_GROWTH -o "$out/index.html"
+# The engine's Fledge code.
+CC=emcc NEMI_FLEDGE_OPT=-O1 bash "$root/tools/fledge/object.sh" "$out/nemi_fdg.o"
+CC=emcc bash "$root/tools/fledge/object.sh" "$out/nemi_web_fdg.o" web
+web="$root/engine/platform/web/fledge"
+fledge=("$web/Web.cpp" "$out/nemi_web_fdg.o" --js-library "$web/generated/nemi_web_fdg.js" "$v/VideoColor.cpp" "$root/engine/video/fledge/VideoCodecConfig.cpp" "$root/engine/video/fledge/MovieFile.cpp" "$out/nemi_fdg.o")
+em++ -std=c++20 -O1 -I"$root" "$root/tests/video/web/camera_probe.cpp" "$v/web/CameraWeb.cpp" "$v/CameraCapture.cpp" "$v/VideoCodec.cpp" "$v/VideoPlanes.cpp" \
+    "${fledge[@]}" "$v/Mp4.cpp" "$v/VideoFrameReader.cpp" "$v/VideoPlayer.cpp" -sALLOW_MEMORY_GROWTH -o "$out/index.html"
 cd "$out"
 NODE_PATH="${NODE_PATH:-$(npm root -g)}" REEL_PROBE_DIR="$out" node "$root/tests/video/web/camera_probe.cjs"

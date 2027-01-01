@@ -1,0 +1,566 @@
+// The file audio.json (engine/audio/Audio.h): volumes, space, groups, sounds and music. It is read up to the first fault; the host loads
+// and makes the samples of what comes back, in the same order, and only then reports the fault.
+use json
+use json_values as js
+use math
+use mixer
+
+const _BUSES = "sfx, ui, voice, music, ambient"
+const _STEALS = "oldest, farthest, quietest, none"
+const _MODELS = "inverse, linear, exponential"
+const _VOICE = 2
+const _GROUPS = 4 // of one sound
+
+const _SECTIONS = "volume, spatial, groups, sounds, music, events, types, weapons, abilities, build, scripted, speech, propagation"
+
+// Where the samples of a sound come from.
+const FILE = 0
+const FILES = 1
+const SYNTH = 2
+const MADE = 3
+const CONTACT = 4
+
+// The fields of a sound; the first five are the ways to its samples. "spatial" of the file has some of them too.
+const _FIELDS = "file files synth generate contact volume pitch bus maxInstances model minDistance maxDistance rolloff air reverb far duckMusic sync group steal cooldown priority loop spatial chance compress quality"
+const _VOLUME = 5
+const _PITCH = 6
+const _BUS = 7
+const _MOST = 8
+const _MODEL = 9
+const _LEAST_WAY = 10
+const _MOST_WAY = 11
+const _ROLLOFF = 12
+const _AIR = 13
+const _REVERB = 14
+const _FAR = 15
+const _DUCK = 16
+const _SYNC = 17
+const _GROUP = 18
+const _STEAL = 19
+const _COOLDOWN = 20
+const _PRIORITY = 21
+const _LOOP = 22
+const _SPATIAL = 23
+const _CHANCE = 24
+
+// The fields of one sound, found once: `v` has their values by the numbers above, `there` which of them it has.
+struct Fields {
+	number: {str: int}
+	v: [json.Value]
+	there: [bool]
+}
+
+struct BankGroup {
+	name: str
+	most: int
+	cooldown: f32
+	steal: int
+	bus: int
+	whole: bool // every sound of the bus
+}
+
+struct BankSound {
+	name: str
+	notes: [str] // what is odd about it
+	volume: f32
+	pitch_low: f32
+	pitch_high: f32
+	bus: int
+	most: int
+	steal: int
+	groups: [int]
+	cooldown: f32
+	chance: f32
+	priority: int
+	distance: mixer.MixDistance
+	far: int     // the distant variant, -1: none
+	far_from: f32
+	duck: f32
+	sync: int
+	source: int
+	files: [str]
+	loop: bool
+	spatial: bool
+}
+
+struct BankTrack {
+	file: str
+	note: str
+	loop_start: f32
+	loop_end: f32
+	intensity: f32
+}
+
+struct BankMusic {
+	name: str
+	notes: [str]
+	tracks: [BankTrack]
+	volume: f32
+	bpm: f32
+	beats: int
+	offset: f32
+	transition: int
+	loop_start: f32 // of the layers
+	loop_end: f32
+	shuffle: bool
+	loop: bool
+	layers: bool // the tracks play together
+	made: bool   // "generate": the host makes the layers
+}
+
+struct Bank {
+	fault: str
+	notes: [str]
+	gains: [f32]
+	master: f32
+	air: mixer.MixAir
+	distance: mixer.MixDistance
+	groups: [BankGroup]
+	sounds: [BankSound]
+	links: [str] // what is odd about distant variants
+	music: [BankMusic]
+	scripted: bool
+}
+
+fn _number(v: json.Value, other: f32) -> f32 = js.small(v, other)
+
+fn _within(v: json.Value, other, low, high: f32) -> f32 = math.clamp(js.small(v, other), low, high)
+
+fn _above(v: json.Value, other: f32) -> f32 = max(f32(0.0), js.small(v, other))
+
+fn _flag(v: json.Value, other: bool) -> bool {
+	return match v {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _which_bus(w: str) -> int {
+	return match w {
+		"sfx" => 0
+		"ui" => 1
+		"voice" => 2
+		"music" => 3
+		"ambient" => 4
+		_ => -1
+	}
+}
+
+fn _which_steal(w: str) -> int {
+	return match w {
+		"oldest" => mixer.OLDEST
+		"farthest" => mixer.FARTHEST
+		"quietest" => mixer.QUIETEST
+		"none" => mixer.NONE
+		_ => -1
+	}
+}
+
+fn _which_model(w: str) -> int {
+	return match w {
+		"inverse" => mixer.INVERSE
+		"linear" => mixer.LINEAR
+		"exponential" => mixer.EXPONENTIAL
+		_ => -1
+	}
+}
+
+fn _which_beat(w: str) -> int {
+	return match w {
+		"now" => mixer.NOW
+		"beat" => mixer.BEAT
+		"bar" => mixer.BAR
+		_ => -1
+	}
+}
+
+fn _fields() -> Fields {
+	let number: {str: int} = {}
+	let names = split(_FIELDS, " ")
+	for i in 0..len(names) { number[names[i]] = i }
+	let v: [json.Value] = []
+	for n in names { push(v, json.Null) }
+	return Fields { number, v, there: array(len(names), false) }
+}
+
+fn _look(f: Fields, m: {str: json.Value}) {
+	for i in 0..len(f.v) {
+		f.v[i] = json.Null
+		f.there[i] = false
+	}
+	for k in keys(m) {
+		if has(f.number, k) {
+			f.v[f.number[k]] = m[k]
+			f.there[f.number[k]] = true
+		}
+	}
+}
+
+fn _fail(b: Bank, text: str) -> bool {
+	if b.fault=="" { b.fault = text }
+	return false
+}
+
+// Notes the fields of an object that nobody knows. `known` has a space before and after each.
+fn _odd(v: json.Value, known, before, after: str, notes: [str]) {
+	match v {
+		Obj(m) => { for k in keys(m) { if contains(k, " ")||!contains(known, " "+k+" ") { push(notes, before+k+after) } } }
+		_ => {}
+	}
+}
+
+fn _distance(b: Bank, f: Fields, usual: mixer.MixDistance, who: str) -> mixer.MixDistance {
+	var d = usual
+	if f.there[_MODEL] {
+		let word = js.text(f.v[_MODEL], "")
+		let at = _which_model(word)
+		if at<0 {
+			_fail(b, who+": unknown model '"+word+"' ("+_MODELS+")")
+			return d
+		}
+		d.model = at
+	}
+	d.least = _number(f.v[_LEAST_WAY], d.least)
+	d.most = _number(f.v[_MOST_WAY], d.most)
+	d.rolloff = _within(f.v[_ROLLOFF], d.rolloff, 0.0, 10.0)
+	d.air = _within(f.v[_AIR], d.air, 0.0, 4.0)
+	d.reverb = _within(f.v[_REVERB], d.reverb, 0.0, 4.0)
+	if d.least<=0.0||d.most<=d.least { _fail(b, who+": needs 0 < minDistance < maxDistance") }
+	return d
+}
+
+fn empty() -> Bank {
+	let air = mixer.MixAir { cutoff: 2500.0, rear: 0.0, sound: 0.0, size: 0.5, damping: 0.5, wet: 0.35, send_near: 0.05, send_far: 0.6, doppler: 0.0, reverb: true, binaural: false }
+	let distance = mixer.MixDistance { least: 12.0, most: 60.0, rolloff: 1.0, air: 1.0, reverb: 1.0, model: mixer.INVERSE }
+	return Bank { fault: "", notes: [], gains: [1.0, 1.0, 1.0, 1.0, 1.0], master: 1.0, air, distance, groups: [], sounds: [], links: [], music: [], scripted: false }
+}
+
+fn read(v: json.Value) -> Bank {
+	let b = empty()
+	if !js.is_object(v) {
+		_fail(b, "bank must be a JSON object")
+		return b
+	}
+	if !_volumes(b, v["volume"]) { return b }
+	_odd(v, " volume spatial groups sounds music events types weapons abilities build scripted speech propagation ", "unknown section '", "' ("+_SECTIONS+")", b.notes)
+	b.scripted = _flag(v["scripted"], false)
+	let f = _fields()
+	if !_space(b, v["spatial"], f)||!_groups(b, v["groups"]) { return b }
+	match v["sounds"] {
+		Obj(m) => {
+			let far: [str] = []
+			let order: {str: int} = {}
+			let groups: {str: int} = {}
+			for i in 0..len(b.groups) { groups[b.groups[i].name] = i }
+			for name in keys(m) {
+				if !_sound(b, name, m[name], f, groups, far) { return b }
+				order[name] = len(b.sounds)-1
+			}
+			_link(b, far, order)
+		}
+		_ => {}
+	}
+	if js.has_key(v, "speech") { _speech(b) }
+	match v["music"] {
+		Obj(m) => {
+			for name in keys(m) {
+				let one = music(name, m[name])
+				if one.fault!="" {
+					_fail(b, one.fault)
+					return b
+				}
+				push(b.music, one.music)
+			}
+		}
+		_ => {}
+	}
+	return b
+}
+
+fn _volumes(b: Bank, v: json.Value) -> bool {
+	match v {
+		Obj(m) => {
+			for k in keys(m) {
+				let at = _which_bus(k)
+				let x = _within(m[k], 1.0, 0.0, 4.0)
+				if k=="master" { b.master = x } else if at<0 { return _fail(b, "volume: unknown bus '"+k+"' (master, "+_BUSES+")") } else { b.gains[at] = x }
+			}
+		}
+		_ => {}
+	}
+	return true
+}
+
+fn _space(b: Bank, v: json.Value, f: Fields) -> bool {
+	match v {
+		Null => return true
+		Obj(m) => _look(f, m)
+		_ => return _fail(b, "\"spatial\" must be an object")
+	}
+	_odd(v, " model minDistance maxDistance rolloff air reverb airAbsorption rear speedOfSound binaural doppler ", "spatial: unknown key '", "'", b.notes)
+	b.distance = _distance(b, f, b.distance, "spatial")
+	if b.fault!="" { return false }
+	b.distance.reverb = 1.0 // here "reverb" is the reverb itself and not how much goes to it
+	match v["airAbsorption"] {
+		Bool(on) => { if !on { b.air.cutoff = 0.0 } }
+		_ => { b.air.cutoff = _within(v["airAbsorption"], b.air.cutoff, 0.0, 20000.0) }
+	}
+	b.air.rear = _within(v["rear"], b.air.rear, 0.0, 1.0)
+	b.air.sound = _above(v["speedOfSound"], 0.0)
+	b.air.binaural = _flag(v["binaural"], false)
+	b.air.doppler = _within(v["doppler"], 0.0, 0.0, 2.0)
+	let r = v["reverb"]
+	match r {
+		Bool(on) => { b.air.reverb = on }
+		Obj(m) => {
+			b.air.size = _within(r["size"], b.air.size, 0.0, 1.0)
+			b.air.damping = _within(r["damping"], b.air.damping, 0.0, 1.0)
+			b.air.wet = _within(r["wet"], b.air.wet, 0.0, 2.0)
+			b.air.send_near = _within(r["near"], b.air.send_near, 0.0, 1.0)
+			b.air.send_far = _within(r["far"], b.air.send_far, 0.0, 1.0)
+		}
+		Null => {}
+		_ => return _fail(b, "spatial.reverb must be false or {\"size\", \"damping\", \"wet\", \"near\", \"far\"}")
+	}
+	return true
+}
+
+// Limits that several sounds share.
+fn _groups(b: Bank, v: json.Value) -> bool {
+	match v {
+		Null => {}
+		Obj(m) => {
+			for name in keys(m) { if !_group(b, name, m[name]) { return false } }
+		}
+		_ => return _fail(b, "\"groups\" must be an object of groups")
+	}
+	return true
+}
+
+fn _steal(b: Bank, there: bool, v: json.Value, who: str) -> int {
+	if !there { return mixer.FARTHEST }
+	let word = js.text(v, "")
+	let at = _which_steal(word)
+	if at<0 { _fail(b, who+": unknown steal '"+word+"' ("+_STEALS+")") }
+	return at
+}
+
+fn _bus(b: Bank, word, who: str) -> int {
+	let at = _which_bus(word)
+	if at<0 { _fail(b, who+": unknown bus '"+word+"' ("+_BUSES+")") }
+	return at
+}
+
+fn _group(b: Bank, name: str, v: json.Value) -> bool {
+	let who = "group '"+name+"'"
+	if !js.is_object(v) { return _fail(b, who+": must be an object") }
+	_odd(v, " max cooldown steal bus ", who+": unknown key '", "' (max, cooldown, steal, bus)", b.notes)
+	let g = BankGroup { name, most: math.clamp(js.whole(v["max"], 0), 0, 128), cooldown: _above(v["cooldown"], 0.0), steal: _steal(b, js.has_key(v, "steal"), v["steal"], who), bus: 0, whole: js.has_key(v, "bus") }
+	if g.whole { g.bus = _bus(b, js.text(v["bus"], ""), who) }
+	if b.fault!="" { return false }
+	if g.most==0&&g.cooldown==0.0 { push(b.notes, who+": neither max nor cooldown: it limits nothing") }
+	push(b.groups, g)
+	return true
+}
+
+fn _new(b: Bank, name: str, bus: int) -> BankSound {
+	return BankSound { name, notes: [], volume: 1.0, pitch_low: 1.0, pitch_high: 1.0, bus, most: 4, steal: mixer.FARTHEST, groups: [], cooldown: 0.0, chance: 1.0, priority: 0, distance: b.distance, far: -1, far_from: 0.3, duck: 0.0, sync: 0, source: FILES, files: [], loop: false, spatial: true }
+}
+
+fn _sound(b: Bank, name: str, v: json.Value, f: Fields, groups: {str: int}, far: [str]) -> bool {
+	let who = "sound '"+name+"'"
+	let s = _new(b, name, 0)
+	match v {
+		Obj(m) => {
+			_look(f, m)
+			for k in keys(m) { if !has(f.number, k) { push(s.notes, who+": unknown key '"+k+"'") } }
+		}
+		_ => return _fail(b, who+": must be an object")
+	}
+	s.bus = _bus(b, js.text(f.v[_BUS], "sfx"), who)
+	if b.fault!="" { return false }
+	s.volume = _within(f.v[_VOLUME], 1.0, 0.0, 4.0)
+	let pitch = f.v[_PITCH]
+	if js.is_array(pitch)&&js.count(pitch)>=2 {
+		s.pitch_low = _number(json.at(pitch, 0), 1.0)
+		s.pitch_high = _number(json.at(pitch, 1), s.pitch_low)
+	} else {
+		s.pitch_low = _number(pitch, 1.0)
+		s.pitch_high = s.pitch_low
+	}
+	if s.pitch_low<=0.0||s.pitch_high<s.pitch_low { return _fail(b, who+": pitch must be > 0 and [min, max]") }
+	s.most = math.clamp(js.whole(f.v[_MOST], 4), 0, 64)
+	s.steal = _steal(b, f.there[_STEAL], f.v[_STEAL], who)
+	if b.fault!=""||!_member(b, s, f.v[_GROUP], groups, who) { return false }
+	s.cooldown = _above(f.v[_COOLDOWN], 0.0)
+	s.chance = _number(f.v[_CHANCE], 1.0)
+	if s.chance<0.0||s.chance>1.0 { return _fail(b, who+": chance must be in [0, 1]") }
+	s.priority = math.clamp(js.whole(f.v[_PRIORITY], 0), -100, 100)
+	s.loop = _flag(f.v[_LOOP], false)
+	s.spatial = _flag(f.v[_SPATIAL], s.bus==0||s.bus==4)
+	s.duck = _within(f.v[_DUCK], s.bus==_VOICE ? 0.4 : 0.0, 0.0, 1.0)
+	let sync = js.text(f.v[_SYNC], "now")
+	s.sync = _which_beat(sync)
+	if s.sync<0 { return _fail(b, who+": unknown sync '"+sync+"' (now, beat, bar)") }
+	s.distance = _distance(b, f, b.distance, who)
+	if b.fault!="" { return false }
+	var other = ""
+	if !js.is_null(f.v[_FAR]) {
+		let whole = js.is_object(f.v[_FAR])
+		match whole ? f.v[_FAR]["sound"] : f.v[_FAR] {
+			Str(t) => { other = t }
+			_ => return _fail(b, who+": \"far\" must be a sound name or {\"sound\": name, \"from\": 0.3}")
+		}
+		if whole { s.far_from = _within(f.v[_FAR]["from"], s.far_from, 0.0, 0.95) }
+		s.far = 0
+	}
+	if !_source(b, s, f, who) { return false }
+	push(far, other)
+	push(b.sounds, s)
+	return true
+}
+
+// The groups that it names, then every group that takes the whole bus.
+fn _member(b: Bank, s: BankSound, v: json.Value, groups: {str: int}, who: str) -> bool {
+	let names: [str] = []
+	match v {
+		Str(t) => push(names, t)
+		Arr(a) => { for e in a { push(names, js.text(e, "")) } }
+		Null => {}
+		_ => return _fail(b, who+": \"group\" must be a group name or an array of names")
+	}
+	let all: [int] = []
+	for n in names {
+		if !has(groups, n) {
+			push(s.notes, who+": unknown group '"+n+"'")
+		} else if !contains(all, groups[n]) { push(all, groups[n]) }
+	}
+	for i in 0..len(b.groups) { if b.groups[i].whole&&b.groups[i].bus==s.bus&&!contains(all, i) { push(all, i) } }
+	if len(all)>_GROUPS { push(s.notes, who+": in more than "+str(_GROUPS)+" groups, the rest are ignored") }
+	for i in 0..min(len(all), _GROUPS) { push(s.groups, all[i]) }
+	return true
+}
+
+fn _source(b: Bank, s: BankSound, f: Fields, who: str) -> bool {
+	var sources = 0
+	for i in 0..CONTACT+1 {
+		if f.there[i] {
+			sources += 1
+			s.source = i
+		}
+	}
+	if sources!=1 { return _fail(b, who+": needs exactly one of \"file\", \"files\", \"synth\", \"generate\", \"contact\"") }
+	if s.source==FILE {
+		match f.v[FILE] {
+			Str(t) => push(s.files, t)
+			_ => return _fail(b, who+": \"file\" must be a string")
+		}
+	} else if s.source==FILES {
+		if js.count(f.v[FILES])==0||!js.is_array(f.v[FILES]) { return _fail(b, who+": \"files\" must be a non-empty array") }
+		for i in 0..js.count(f.v[FILES]) {
+			match json.at(f.v[FILES], i) {
+				Str(t) => push(s.files, t)
+				_ => return _fail(b, who+": \"files\" must contain strings")
+			}
+		}
+	}
+	return true
+}
+
+// Finds the distant variants once every sound is known.
+fn _link(b: Bank, far: [str], order: {str: int}) {
+	let wanted: [bool] = []
+	for s in b.sounds {
+		push(wanted, s.far>=0)
+		s.far = -1
+	}
+	for i in 0..len(b.sounds) {
+		if !wanted[i] { continue }
+		let before = "sound '"+b.sounds[i].name+"': "
+		if !has(order, far[i]) {
+			push(b.links, before+"unknown far sound '"+far[i]+"'")
+			continue
+		}
+		let at = order[far[i]]
+		if at==i||b.sounds[at].far>=0 { push(b.links, before+"far sound '"+far[i]+"' must be a plain sound") } else { b.sounds[i].far = at }
+	}
+}
+
+// The sound on the bus of voices that lines of speech play through, unless the bank has one of that name.
+fn _speech(b: Bank) {
+	for s in b.sounds { if s.name=="speech" { return } }
+	let s = _new(b, "speech", _VOICE)
+	s.most = 8
+	s.steal = mixer.OLDEST
+	s.priority = 5
+	s.duck = 0.4
+	push(b.sounds, s)
+}
+
+struct MusicEntry {
+	fault: str
+	music: BankMusic
+}
+
+// One entry of "music": a file, an array of them, or an object with "files", "layers" or "generate".
+fn music(name: str, v: json.Value) -> MusicEntry {
+	let who = "music '"+name+"'"
+	let m = BankMusic { name, notes: [], tracks: [], volume: 1.0, bpm: 0.0, beats: 4, offset: 0.0, transition: 0, loop_start: 0.0, loop_end: 0.0, shuffle: false, loop: true, layers: false, made: false }
+	let shape = who+": needs a file, an array of files, or {\"files\": [...]} / {\"layers\": [...]}"
+	if !js.is_object(v) { return MusicEntry { fault: js.is_null(v)||!_tracks(m, v, who) ? shape : "", music: m } }
+	_odd(v, " files layers shuffle loop volume bpm beatsPerBar offset transition loopStart loopEnd compress quality generate ", who+": unknown key '", "'", m.notes)
+	m.shuffle = _flag(v["shuffle"], false)
+	m.loop = _flag(v["loop"], true)
+	m.volume = _within(v["volume"], 1.0, 0.0, 4.0)
+	m.bpm = _within(v["bpm"], 0.0, 0.0, 400.0)
+	m.beats = math.clamp(js.whole(v["beatsPerBar"], 4), 1, 16)
+	m.offset = _above(v["offset"], 0.0)
+	let word = js.text(v["transition"], m.bpm>0.0 ? "bar" : "now")
+	m.transition = _which_beat(word)
+	m.made = js.has_key(v, "generate")
+	m.layers = js.has_key(v, "layers")
+	let files = js.has_key(v, "files")
+	var fault = ""
+	if m.transition<0 {
+		fault = who+": unknown transition '"+word+"' (now, beat, bar)"
+	} else if m.made {
+		if files||m.layers { fault = who+": \"generate\" replaces \"files\" / \"layers\"" }
+	} else if m.layers {
+		if files { fault = who+": either \"files\" or \"layers\"" } else if !js.is_array(v["layers"])||!_tracks(m, v["layers"], who) { fault = shape }
+		m.loop_start = _above(v["loopStart"], 0.0)
+		m.loop_end = _above(v["loopEnd"], 0.0)
+	} else if js.is_null(v["files"])||!_tracks(m, v["files"], who) { fault = shape }
+	return MusicEntry { fault, music: m }
+}
+
+fn _tracks(m: BankMusic, v: json.Value, who: str) -> bool {
+	match v {
+		Arr(a) => {
+			for e in a { if !_track(m, e, who) { return false } }
+			return true
+		}
+		_ => return _track(m, v, who)
+	}
+}
+
+fn _track(m: BankMusic, v: json.Value, who: str) -> bool {
+	let t = BankTrack { file: "", note: "", loop_start: -1.0, loop_end: 0.0, intensity: 0.0 }
+	match v {
+		Str(s) => { t.file = s }
+		_ => {
+			match v["file"] {
+				Str(s) => { t.file = s }
+				_ => return false
+			}
+			if js.has_key(v, "loopStart") { t.loop_start = _above(v["loopStart"], 0.0) }
+			t.loop_end = _above(v["loopEnd"], 0.0)
+			t.intensity = _within(v["intensity"], 0.0, 0.0, 1.0)
+			if t.loop_end>0.0&&t.loop_start>=t.loop_end {
+				t.note = who+": loopStart must be before loopEnd"
+				t.loop_start = -1.0
+			}
+		}
+	}
+	push(m.tracks, t)
+	return true
+}

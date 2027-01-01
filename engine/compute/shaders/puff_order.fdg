@@ -1,0 +1,66 @@
+// The puffs of a volume in the order of their distance, the farthest first: a bitonic sort (engine/fx/SpectraGpuParticles.cpp).
+use bounds
+
+// A vertex of SpectraFX, 40 bytes.
+struct Puff {
+	x: float
+	y: float
+	z: float
+	u: float
+	v: float
+	color: u32
+	a: float
+	b: float
+	c: float
+	d: float
+}
+
+struct Key {
+	depth: float
+	puff: u32
+}
+
+struct Params {
+	projection: mat4
+	info: uvec4 // mode 0 keys, 1 a step of the sort, 2 the puffs; the power of two that is sorted; width and stride of the step
+	count: uvec4 // most puffs, 1 when the draw command has their number, their number
+}
+
+fn before(a, b: Key) -> bool { return a.depth>b.depth||(a.depth==b.depth&&a.puff<b.puff) }
+
+@compute(64)
+fn sort_puffs(@builtin(global_invocation_id) id: uvec3, puffs: [Puff], keys: [Key], sorted: [Puff], command: [u32], params: Params) {
+	let i = id.x
+	let n = params.info.y
+	if i>=n { return }
+	var count = params.count.z
+	if params.count.y!=0 { count = command[1] }
+	count = min(params.count.x, count)
+	if params.info.x==0 {
+		var depth = -3.402823e38
+		if i<count {
+			let puff = puffs[i]
+			let m = params.projection
+			let place = m*vec4(puff.x, puff.y, puff.z, 1.0)
+			// A parallel projection has no w to sort by.
+			var far = place.z
+			if length(vec3(m[0].w, m[1].w, m[2].w))>1e-6 { far = place.w }
+			if bounds.finite(vec3(far)) { depth = far }
+		}
+		keys[i] = Key { depth: depth, puff: i }
+	} else if params.info.x==1 {
+		let other = i^params.info.w
+		if other<=i||other>=n { return }
+		let a = keys[i]
+		let b = keys[other]
+		var swap = before(a, b)
+		if (i&params.info.z)==0 { swap = before(b, a) }
+		if swap {
+			keys[i] = b
+			keys[other] = a
+		}
+	} else if i<count {
+		let puff = keys[i].puff
+		if puff<count { sorted[i] = puffs[puff] }
+	}
+}

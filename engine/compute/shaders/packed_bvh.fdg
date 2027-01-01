@@ -1,0 +1,134 @@
+// The first box on a ray, through a tree with 8 children to a node, 80 bytes each (engine/spatial/CompressedWideBvh.h).
+// A node of 20 words: the origin, the exponents of the step along x, y and z with the mask of the slots that hold nodes on top,
+// the first child, the first entry, 8 bytes about the slots (128: go in without a test, 96: how many entries, 31: which), then
+// 8 bytes for each side of the boxes.
+use bounds
+use slab
+
+struct Ray {
+	origin: vec4 // w: where it starts
+	way: vec4 // w: where it ends
+}
+
+struct Params {
+	info: uvec4 // rays, entries, nodes, depth
+}
+
+fn side(nodes: [u32], at, slot: u32) -> float { return float(nodes[at+(slot>>2)]>>8*(slot&3)&255) }
+
+fn step_of(exponents, axis: u32) -> float { return bitcast_float(((exponents>>8*axis&255)-1)<<23) }
+
+fn enter(nodes: [u32], node, slot: u32, o, d: vec4, to: float) -> slab.Hit {
+	let origin = vec3(bitcast_float(nodes[node]), bitcast_float(nodes[node+1]), bitcast_float(nodes[node+2]))
+	let e = nodes[node+3]
+	let size = vec3(step_of(e, u32(0)), step_of(e, u32(1)), step_of(e, u32(2)))
+	let low = vec3(side(nodes, node+8, slot), side(nodes, node+10, slot), side(nodes, node+12, slot))
+	let high = vec3(side(nodes, node+14, slot), side(nodes, node+16, slot), side(nodes, node+18, slot))
+	return slab.enter(o.xyz, d.xyz, origin+low*size, origin+high*size, o.w, to)
+}
+
+fn about(nodes: [u32], node, slot: u32) -> u32 { return nodes[node+6+(slot>>2)]>>8*(slot&3)&255 }
+
+// The box and the bits of the way to it, 0xffffffff for none, 0xfffffffe if the tree is wrong.
+@compute(64)
+fn first_hits(@builtin(global_invocation_id) id: uvec3, nodes: [u32], entries: [bounds.Item], rays: [Ray], hits: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let o = rays[i].origin
+	let d = rays[i].way
+	var best = u32(4294967295)
+	var best_t = d.w
+	var waiting = array(32, uvec2(0)) // {node, slots still to go into}
+	var depth = u32(0)
+	var cur = u32(0)
+	var more = params.info.z>0
+	var wrong = false
+	for step in 0..int(params.info.z)+1 {
+		if !more { break }
+		let node = cur*20
+		let inner = nodes[node+3]>>24
+		var into = u32(0)
+		for k in 0..8 {
+			let slot = u32(k)
+			let what = about(nodes, node, slot)
+			let count = what>>5&3
+			let deeper = (inner>>slot&1)!=0
+			if !deeper&&count==0 { continue }
+			if (what&128)==0 {
+				if !enter(nodes, node, slot, o, d, best_t).hit { continue }
+			}
+			if deeper {
+				into = into|1<<slot
+				continue
+			}
+			for n in 0..int(count) {
+				let e = nodes[node+5]+(what&31)+u32(n)
+				if e>=params.info.y {
+					wrong = true
+					break
+				}
+				let hit = slab.enter(o.xyz, d.xyz, entries[e].low.xyz, entries[e].high.xyz, o.w, best_t)
+				let number = entries[e].info.x
+				if hit.hit&&(best==4294967295||hit.t<best_t||hit.t==best_t&&number<best) {
+					best = number
+					best_t = hit.t
+				}
+			}
+		}
+		if into!=0 {
+			if depth>=32 {
+				wrong = true
+				break
+			}
+			waiting[depth] = uvec2(cur, into)
+			depth += 1
+		}
+		more = false
+		while depth>0&&!more {
+			let last = waiting[depth-1]
+			let parent = last.x*20
+			var mask = last.y
+			var pick = u32(8)
+			var pick_t = 0.0
+			for k in 0..8 {
+				let slot = u32(k)
+				if (mask>>slot&1)==0 { continue }
+				var t = o.w
+				if (about(nodes, parent, slot)&128)==0 {
+					let hit = enter(nodes, parent, slot, o, d, best_t)
+					if !hit.hit {
+						mask = mask&~(1<<slot)
+						continue
+					}
+					t = hit.t
+				}
+				if pick==8||t<pick_t {
+					pick = slot
+					pick_t = t
+				}
+			}
+			if pick==8 {
+				depth -= 1
+				continue
+			}
+			mask = mask&~(1<<pick)
+			cur = nodes[parent+4]+count_ones(nodes[parent+3]>>24&(1<<pick)-1)
+			if mask!=0 {
+				waiting[depth-1] = uvec2(last.x, mask)
+			} else {
+				depth -= 1
+			}
+			if cur>=params.info.z {
+				wrong = true
+				break
+			}
+			more = true
+		}
+		if wrong { break }
+	}
+	if wrong||more {
+		hits[i] = uvec2(4294967294, 0)
+	} else {
+		hits[i] = uvec2(best, select(bitcast_u32(best_t), u32(0), best==4294967295))
+	}
+}

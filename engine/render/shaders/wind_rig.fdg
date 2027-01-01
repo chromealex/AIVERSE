@@ -1,0 +1,121 @@
+// Plants that bend in the wind by the parts they are made of (engine/render/WindRig.h). PackedWindRig::offset() is the CPU side: keep both the same,
+// tests/wind_rig_test.cpp checks that one and the packing. engine/render/WindRigShader.h puts the functions into the shaders of models.
+// shaders.py: functions
+
+struct WindPart {
+	pivot: vec3
+	axis: vec3
+	length: float
+	parent: float
+	weight: float // how much the point moves with this part
+	stiff: float
+	phase: float
+	flex: float
+}
+
+fn wind_byte(v: float) -> float { return floor(v*255.0+0.5) }
+
+// Two bytes as a number, and as one with a sign.
+fn wind_word(low, high: float) -> float { return wind_byte(low)+wind_byte(high)*256.0 }
+
+fn wind_signed(low, high: float) -> float {
+	let v = wind_word(low, high)
+	return v-select(0.0, 65536.0, v>=32768.0)
+}
+
+// `parts` has four texels for each part after the first one, 64 in a row; `masks` has 32 weights along a part, four in a texel.
+fn wind_part(parts, masks: texture2d, node: float, unit: float, q: vec3) -> WindPart {
+	let b = 1+int(node)*4
+	let n0 = load(parts, ivec2(b%64, b/64))
+	let n1 = load(parts, ivec2((b+1)%64, (b+1)/64))
+	let n2 = load(parts, ivec2((b+2)%64, (b+2)/64))
+	let n3 = load(parts, ivec2((b+3)%64, (b+3)/64))
+	let pivot = vec3(wind_signed(n0.x, n0.y), wind_signed(n0.z, n0.w), wind_signed(n1.x, n1.y))*unit
+	let long = max(wind_word(n1.z, n1.w)*unit, 0.01)
+	let o = n2.xy*2.0-1.0
+	var axis = vec3(o.x, 1.0-abs(o.x)-abs(o.y), o.y)
+	if axis.y<0.0 {
+		axis = vec3((1.0-abs(o.y))*select(-1.0, 1.0, o.x>=0.0), axis.y, (1.0-abs(o.x))*select(-1.0, 1.0, o.y>=0.0))
+	}
+	axis = normalize(axis)
+	let f = clamp(dot(q-pivot, axis)/long, 0.0, 1.0)*31.0
+	let first = int(floor(f))
+	let second = min(first+1, 31)
+	let row = int(wind_byte(n3.x))*8
+	let at = row+first/4
+	let next = row+second/4
+	let m0 = load(masks, ivec2(at%64, at/64))
+	let m1 = load(masks, ivec2(next%64, next/64))
+	let weight = mix(m0[first%4], m1[second%4], f-float(first))
+	return WindPart { pivot: pivot, axis: axis, length: long, parent: wind_word(n2.z, n2.w), weight: weight, stiff: n3.y, phase: n3.z, flex: n3.w }
+}
+
+fn wind_unit(head: vec4) -> float { return exp2(wind_byte(head.z)-20.0) }
+
+// How far a point moves, in the space of the model. wind: x and z there, phase, gust. c0 to c2 are the columns of the model's matrix.
+fn wind_offset(parts, masks: texture2d, at, c0, c1, c2, normal: vec3, paint, wind: vec4) -> vec4 {
+	let head = load(parts, ivec2(0, 0))
+	let count = wind_word(head.x, head.y)
+	let unit = wind_unit(head)
+	var node = wind_word(paint.x, paint.y)
+	let blow = vec3(wind.x, 0.0, wind.y)
+	let strength = length(blow)
+	var q = at
+	var moved = vec3(0.0)
+	for level in 0..4 {
+		if node>=count { break }
+		let part = wind_part(parts, masks, node, unit, q)
+		let bend = part.weight*(part.flex*2.0)
+		let phase = wind.z*(0.6+1.4*part.stiff)+part.phase*6.2831853
+		let wave = 0.62+0.38*sin(phase)+wind.w*0.25*sin(phase*2.13+1.7)
+		var d = (blow-part.axis*dot(blow, part.axis))*(bend*wave)
+		d = d+vec3(0.0, strength*bend*0.25*(1.0-abs(part.axis.y))*sin(phase*1.31+0.9), 0.0)
+		d = d-part.axis*(dot(d, d)*0.5/part.length)
+		moved = moved+d
+		q = part.pivot
+		node = part.parent
+	}
+	let n = normalize(vec3(dot(c0, normal), dot(c1, normal), dot(c2, normal))+vec3(0.0, 0.000001, 0.0))
+	let flutter = paint.z*strength*0.08*sin(wind.z*6.7+dot(at, vec3(3.1, 1.7, 2.3)))
+	return vec4(moved+n*flutter, 0.0)
+}
+
+// The rig as a colour, for editors. mode: 1 the parts, 2 how many parts hold a point, 3 how much it moves.
+fn wind_colour(parts, masks: texture2d, mode: int, at: vec3, paint: vec4) -> vec4 {
+	let head = load(parts, ivec2(0, 0))
+	let count = wind_word(head.x, head.y)
+	let unit = wind_unit(head)
+	let first = wind_word(paint.x, paint.y)
+	var node = first
+	var depth = 0.0
+	var weight = 0.0
+	var own = 0.0
+	var q = at
+	for level in 0..4 {
+		if node>=count { break }
+		let part = wind_part(parts, masks, node, unit, q)
+		if level==0 { own = part.weight }
+		weight += part.weight*part.flex
+		depth += 1.0
+		q = part.pivot
+		node = part.parent
+	}
+	if mode==1 {
+		if depth<0.5 { return vec4(0.35, 0.35, 0.35, 1.0) }
+		let hue = vec3(0.0, 0.33, 0.67)+fract(first*0.61803398)
+		return vec4((0.5+0.5*cos(6.2831853*hue))*(0.45+0.55*own), 1.0)
+	}
+	if mode==2 {
+		var c = vec3(0.2, 0.75, 1.0)
+		if depth<3.5 { c = vec3(0.2, 0.85, 0.35) }
+		if depth<2.5 { c = vec3(0.95, 0.78, 0.15) }
+		if depth<1.5 { c = vec3(0.62, 0.38, 0.18) }
+		if depth<0.5 { c = vec3(0.35, 0.35, 0.35) }
+		return vec4(c*(0.35+0.65*own), 1.0)
+	}
+	if depth<0.5 { return vec4(0.3, 0.3, 0.3, 1.0) }
+	let k = clamp(weight, 0.0, 1.0)
+	let low = mix(vec3(0.05, 0.15, 0.6), vec3(0.1, 0.85, 0.3), k*2.0)
+	let high = mix(vec3(0.1, 0.85, 0.3), vec3(1.0, 0.2, 0.05), k*2.0-1.0)
+	return vec4(select(high, low, k<0.5), 1.0)
+}

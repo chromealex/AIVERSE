@@ -26,6 +26,10 @@ struct CaveVolumeSnapshot {
     std::vector<Entrance> entrances; // Entire relevant influence region, not only current tile
     std::vector<CaveSphereStamp> stamps;
 };
+// Throws if something is outside of the world or has no size; `sorted`: also if the names do not go up; `below` above 0: names of stamps are
+// from 1 to below it. Rules: engine/fledge/cave_plan.fdg.
+void checkCaveShapes(const std::vector<Entrance>& entrances,const std::vector<CaveSphereStamp>& stamps,bool sorted,uint64_t below=0);
+void sortCaveShapes(std::vector<Entrance>& entrances,std::vector<CaveSphereStamp>& stamps);
 // Validation and canonical ordering happen once on the scene owner thread.
 // The same snapshot must be used for EVERY adjacent chunk and worker.
 inline void canonicalizeCaveSnapshot(CaveVolumeSnapshot& snapshot) {
@@ -34,53 +38,13 @@ inline void canonicalizeCaveSnapshot(CaveVolumeSnapshot& snapshot) {
     validate(snapshot.settings);
     if(snapshot.stamps.size()>16384||snapshot.entrances.size()>4096)
         throw std::length_error("Caverns snapshot element budget");
-    std::sort(snapshot.stamps.begin(),snapshot.stamps.end(),
-        [](const auto& a,const auto& b){return a.id<b.id;});
-    for(size_t i=0;i<snapshot.stamps.size();++i){
-        const auto& s=snapshot.stamps[i];
-        validatePoint(s.center);
-        if(s.radiusCm<1||s.radiusCm>1000000||
-           (s.mode!=CaveStampMode::Carve&&s.mode!=CaveStampMode::Fill)||
-           (i&&snapshot.stamps[i-1].id==s.id))
-            throw std::invalid_argument("Caverns stamp invalid/duplicate");
-    }
-    std::sort(snapshot.entrances.begin(),snapshot.entrances.end(),
-        [](const auto& a,const auto& b){return a.id<b.id;});
-    for(size_t i=0;i<snapshot.entrances.size();++i){
-        const auto& e=snapshot.entrances[i];
-        validatePoint({e.xCm,e.surfaceYcm,e.zCm});
-        validatePoint({e.xCm,e.caveYcm,e.zCm});
-        if(e.radiusCm<=0||e.radiusCm>1000000||
-           e.surfaceYcm<e.caveYcm||
-           (i&&snapshot.entrances[i-1].id==e.id))
-            throw std::invalid_argument("Caverns entrance invalid/duplicate");
-    }
-}
-// Squared-radius approximation with bounded differences. Prevents overflow
-// even when sampling very distant authored stamps; no floating-point RNG.
-inline int64_t caveSphereField(const CaveSphereStamp& s,PointCm p) {
-    const int64_t dx=p.x-s.center.x,dy=p.y-s.center.y,dz=p.z-s.center.z;
-    const int64_t r=s.radiusCm;
-    if(dx>r||dx< -r||dy>r||dy< -r||dz>r||dz< -r)return -100000;
-    return std::clamp<int64_t>(
-        (r*r-dx*dx-dy*dy-dz*dz)/(2*r),-100000,100000);
+    sortCaveShapes(snapshot.entrances,snapshot.stamps);
+    checkCaveShapes(snapshot.entrances,snapshot.stamps,true);
 }
 // One immutable field source, shared by all chunk generations.
 // Fill always wins over carve where fields overlap (independent of order).
-inline int64_t caveSnapshotFieldCm(const CaveVolumeSnapshot& snapshot,PointCm p){
-    int64_t cave=combinedFieldCm(snapshot.settings,snapshot.entrances,p);
-    for(const auto& stamp:snapshot.stamps)
-        if(stamp.mode==CaveStampMode::Carve)
-            cave=std::max(cave,caveSphereField(stamp,p));
-    for(const auto& stamp:snapshot.stamps)
-        if(stamp.mode==CaveStampMode::Fill)
-            cave=std::min(cave,-caveSphereField(stamp,p));
-    return cave;
-}
-inline CaveMesh generateCaveSnapshotMesh(const CaveVolumeSnapshot& snapshot,
-                                          ChunkKey3 key,uint32_t resolution,
-                                          int32_t spacingCm) {
-    return generateCaveMeshSampled(snapshot.settings,key,resolution,spacingCm,
-        [&snapshot](PointCm p){return caveSnapshotFieldCm(snapshot,p);});
-}
+int64_t caveSnapshotFieldCm(const CaveVolumeSnapshot& snapshot,PointCm p);
+// `previewCapCm` above 0 also cuts the caves with a box of that half size around 0 (TerraWeaveCavernsChartPreview.h).
+CaveMesh generateCaveSnapshotMesh(const CaveVolumeSnapshot& snapshot,ChunkKey3 key,uint32_t resolution,
+                                  int32_t spacingCm,int32_t previewCapCm=0);
 } // namespace nemi::terraweave::caverns

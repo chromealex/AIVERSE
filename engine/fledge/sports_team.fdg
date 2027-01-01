@@ -1,0 +1,394 @@
+// How a team stands in a ball game (nemilib/mechanics/SportsFormation.h) and a player of the machine for all of it (nemilib/bots/SportsBot.h): places
+// by role, who goes for the ball, who marks whom, when to pass and when to shoot.
+use real
+use sports
+
+const SLOT = 2 // id, role; rising by id
+const PLACE = 7 // where it is, more in attack, more in defence, how much the ball pulls it, as parts of half the field with x towards the other goal
+const MATE = 2 // player, role
+const HELD = 2 // slot, player; rising by slot
+
+const _MOST_SLOTS = 32
+const _KEEPER = 0
+const _MOST_ROLE = 3
+
+const ATTACK = 0
+const DEFEND = 1
+const NEUTRAL = 2
+
+fn sound[T: real.Real](id: long, slots: [long], places: [T]) -> bool {
+	let all = len(slots)/SLOT
+	if id<=0||all==0||all>_MOST_SLOTS { return false }
+	for i in 0..all {
+		let s = SLOT*i
+		let p = PLACE*i
+		if slots[s]<=0||i>0&&slots[s]<=slots[s-SLOT]||slots[s+1]>_MOST_ROLE { return false }
+		for k in 0..3 { if !sports.bounded(sports.flat(places, p+2*k), 1) { return false } }
+		if !sports.up_to(places[p+6], 1) { return false }
+	}
+	return true
+}
+
+// Where the slot at `p` is now; `way` is 1 for towards +x, -1 for the other.
+fn target[T: real.Real](field, places: [T], p, way, phase: int, ball: real.Flat[T]) -> real.Flat[T] {
+	let one = real.whole(ball.x, 1)
+	let two = real.whole(ball.x, -1)
+	var at = sports.flat(places, p)
+	if phase!=NEUTRAL { at = real.plus(at, sports.flat(places, p+(phase==ATTACK ? 2 : 4))) }
+	let far = field[sports.LENGTH]
+	let wide = field[sports.WIDTH]
+	let x = real.within(at.x, two, one)*far
+	let y = real.within(at.y, two, one)*wide
+	let there = real.Flat { x: way<0 ? real.opposite(x) : x, y: way<0 ? real.opposite(y) : y }
+	let pulled = real.plus(there, real.scaled(real.less(ball, there), places[p+6]))
+	return real.Flat { x: real.within(pulled.x, real.opposite(far), far), y: real.within(pulled.y, real.opposite(wide), wide) }
+}
+
+fn _use(mates: [long], used: [bool], i: int) { for k in 0..len(used) { if mates[MATE*k]==mates[MATE*i] { used[k] = true } } }
+
+// Which player, by number, has each slot, or -1. Those who had one keep it; a free one goes to the nearest player of its role, then of any.
+fn assigned[T: real.Real](field: [T], slots: [long], places: [T], way: int, mates: [long], at: [T], held: [long]) -> [int] {
+	let all = len(slots)/SLOT
+	let out = array(all, -1)
+	let used = array(len(mates)/MATE, false)
+	for i in 0..all {
+		let h = sports.find(held, HELD, slots[SLOT*i])
+		let p = h<0 ? -1 : sports.find(mates, MATE, held[HELD*h+1])
+		if p>=0&&!used[p] {
+			out[i] = p
+			_use(mates, used, p)
+		}
+	}
+	let middle = real.Flat { x: real.whole(field[0], 0), y: real.whole(field[0], 0) }
+	for round in 0..2 {
+		for i in 0..all {
+			if out[i]>=0 { continue }
+			let there = target(field, places, PLACE*i, way, NEUTRAL, middle)
+			var least = middle.x
+			for p in 0..len(used) {
+				if used[p]||round==0&&mates[MATE*p+1]!=slots[SLOT*i+1] { continue }
+				let d = sports.square(real.less(sports.flat(at, 2*p), there))
+				if out[i]<0||d<least||d==least&&mates[MATE*p]<mates[MATE*out[i]] {
+					out[i] = p
+					least = d
+				}
+			}
+			if out[i]>=0 { _use(mates, used, out[i]) }
+		}
+	}
+	return out
+}
+
+// Settings of the machine.
+const TACKLE = 0
+const PASS_POWER = 1
+const SHOT_POWER = 2
+const DECIDES = 3
+const REACTS = 4
+
+const SHOOT_RANGE = 0
+const LANE = 1
+const PRESSURE = 2
+const LEAST_GAIN = 3
+const MARK = 4
+const KEEPER_RANGE = 5
+const RUN = 6
+const AIM = 7
+const PRESSURE_WEIGHT = 8
+
+// What it remembers.
+const HOLDER = 0
+const HOLDER_SINCE = 1
+const NEXT_DECISION = 2
+const LAST_TICK = 3
+const SEEN = 4
+const STARTED = 5
+
+const ORDER = 6 // player, 1 for runs, what to do, to whom, power, what for
+const GOES = 4 // where to, where the ball goes
+
+const _PRESS = 1
+const _MARKS = 2
+const _CHASE = 3
+const _SUPPORT = 4
+const _DRIBBLE = 5
+const _PASS = 6
+const _SHOOT = 7
+const _RESTART = 8
+
+struct Team[T] {
+	c: [long]
+	r: [T]
+	id: long
+	slots: [long]
+	places: [T]
+	mates: [long]
+	s: [long]
+}
+
+fn sound_settings[T: real.Real](c: [long], r: [T]) -> bool {
+	for i in TACKLE..SHOT_POWER+1 { if !sports.part_of_all(c[i]) { return false } }
+	if c[DECIDES]<1||c[DECIDES]>3600||c[REACTS]>3600 { return false }
+	if !sports.up_to(r[SHOOT_RANGE], 1000)||!sports.up_to(r[LANE], 100)||!sports.up_to(r[PRESSURE], 100)||!real.at_most(real.size(r[LEAST_GAIN]), real.whole(r[0], 1000))||!sports.up_to(r[MARK], 100) { return false }
+	return sports.up_to(r[KEEPER_RANGE], 100)&&sports.above_to(r[RUN], 200)&&sports.up_to(r[AIM], 1)&&sports.up_to(r[PRESSURE_WEIGHT], 100)
+}
+
+fn sound_memory(held, s: [long]) -> bool {
+	if len(held)/HELD>_MOST_SLOTS||s[HOLDER]<0||s[SEEN]>NEUTRAL { return false }
+	for i in held { if i<=0 { return false } }
+	return true
+}
+
+fn _place[T](m: sports.Match[T], p: int) -> real.Flat[T] = sports.flat(m.bodies, sports.BODY*p)
+fn _plays[T](m: sports.Match[T], p: int) -> bool = m.players[sports.PLAYER*p+5]!=0
+fn _side[T](m: sports.Match[T], p: int) -> long = m.players[sports.PLAYER*p+1]
+
+// Whether no opponent stands near the straight way from a to b.
+fn _open[T: real.Real](m: sports.Match[T], a, b: real.Flat[T], team: long, width: T) -> bool {
+	let way = real.less(b, a)
+	let far = sports.square(way)
+	let nothing = real.whole(far, 0)
+	if !(nothing<far) { return true }
+	for i in 0..len(m.players)/sports.PLAYER {
+		if _side(m, i)==team||!_plays(m, i) { continue }
+		let t = real.dot(real.less(_place(m, i), a), way)/far
+		if !(nothing<t)||!(t<real.whole(t, 1)) { continue }
+		if !(width<sports.length(real.less(real.plus(a, real.scaled(way, t)), _place(m, i)))) { return false }
+	}
+	return true
+}
+
+fn _opponent[T: real.Real](m: sports.Match[T], at: real.Flat[T], team: long) -> T {
+	var best = real.whole(at.x, 1000)
+	for i in 0..len(m.players)/sports.PLAYER { if _side(m, i)!=team&&_plays(m, i) { best = real.least(best, sports.length(real.less(_place(m, i), at))) } }
+	return best
+}
+
+struct _Orders[T] {
+	who: [int] // the player, by number, of each of the team
+	of: [int] // which order is that of a player, by number
+	what: [long]
+	goes: [T]
+}
+
+fn _go[T](o: _Orders[T], player: int, to: real.Flat[T], why: int) {
+	let i = o.of[player]
+	o.goes[GOES*i] = to.x
+	o.goes[GOES*i+1] = to.y
+	o.what[ORDER*i+5] = why
+}
+
+fn _run[T](o: _Orders[T], player: int, to: real.Flat[T], why: int) {
+	_go(o, player, to, why)
+	o.what[ORDER*o.of[player]+1] = 1
+}
+
+fn _do[T](o: _Orders[T], player, what: int, whom, power: long, to: real.Flat[T]) {
+	let i = o.of[player]
+	o.what[ORDER*i+4] = power
+	o.what[ORDER*i+2] = what
+	o.what[ORDER*i+3] = whom
+	o.goes[GOES*i+2] = to.x
+	o.goes[GOES*i+3] = to.y
+}
+
+// Who of the team that plays stands nearest, but for two, or -1.
+fn _own[T: real.Real](m: sports.Match[T], o: _Orders[T], at: real.Flat[T], but, nor: int) -> int {
+	var best = -1
+	var least = at.x
+	for p in o.who {
+		if p==but||p==nor||!_plays(m, p) { continue }
+		let d = sports.square(real.less(_place(m, p), at))
+		if best<0||d<least {
+			best = p
+			least = d
+		}
+	}
+	return best
+}
+
+struct Plan[T] {
+	sound: bool
+	held: [long]
+	what: [long]
+	goes: [T]
+}
+
+// One decision for all of a team; `sound` is false if something is wrong, and then nothing has changed.
+fn plan[T: real.Real](t: Team[T], held: [long], g: sports.Rules[T], m: sports.Match[T], team, tick: long, dt: T, dice: [long]) -> Plan[T] {
+	var no: [long] = []
+	var none_at: [T] = []
+	let bad = Plan { sound: false, held: no, what: no, goes: none_at }
+	let s = t.s
+	let all = len(m.players)/sports.PLAYER
+	let many = len(t.mates)/MATE
+	if !sound_settings(t.c, t.r)||!sports.sound_rules(g.c, g.r)||!sports.sound_field(g.field, g.boundary, g.spots)||!sound(t.id, t.slots, t.places)||!sound_memory(held, s) { return bad }
+	if !sports.sound_match(m.s, m.at, m.stunned, m.many[0])||!sports.above_to(dt, 1)||many>sports.MOST_PLAYERS||all>sports.MOST_PLAYERS||sports.side_of(m.s, team)<0||s[STARTED]!=0&&tick<=s[LAST_TICK] { return bad }
+	for i in 1..all { for k in 0..i { if m.players[sports.PLAYER*k]==m.players[sports.PLAYER*i] { return bad } } }
+	let nothing = real.whole(dt, 0)
+	let o = _Orders { who: array(many, 0), of: array(all, 0), what: array(ORDER*many, long(0)), goes: array(GOES*many, nothing) }
+	let at = array(2*many, nothing)
+	for i in 0..many {
+		let p = sports.find(m.players, sports.PLAYER, t.mates[MATE*i])
+		if p<0||_side(m, p)!=team { return bad }
+		o.who[i] = p
+		at[2*i+1] = m.bodies[sports.BODY*p+1]
+		at[2*i] = m.bodies[sports.BODY*p]
+	}
+	let way = sports.attacks(g.c, m.s, team)
+	let owner = m.s[sports.OWNER]
+	let holder = owner==0 ? -1 : sports.find(m.players, sports.PLAYER, owner)
+	if s[STARTED]==0||owner!=s[HOLDER] {
+		s[HOLDER] = owner
+		s[HOLDER_SINCE] = tick
+	}
+	let seen = owner==0 ? NEUTRAL : holder>=0&&_side(m, holder)==team ? ATTACK : DEFEND
+	if s[STARTED]==0||tick>=(s[HOLDER_SINCE]+t.c[REACTS]&0xFFFFFFFF)||seen==ATTACK { s[SEEN] = seen }
+	s[LAST_TICK] = tick
+	s[STARTED] = 1
+	let phase = int(s[SEEN])
+	let ball = sports.flat(m.at, sports.BALL)
+	let places = assigned(g.field, t.slots, t.places, way, t.mates, at, held)
+	_stand(t, g, m, o, places, way, phase, ball)
+	var now: [long] = []
+	for i in 0..len(places) {
+		if places[i]>=0 {
+			push(now, t.slots[SLOT*i])
+			push(now, t.mates[MATE*places[i]])
+		}
+	}
+	let live = m.s[sports.PHASE]==sports.LIVE
+	if m.s[sports.PHASE]==sports.DEAD {
+		let spot = sports.flat(m.at, sports.SPOT)
+		let whose = m.s[sports.RESTART_TEAM]
+		let taker = whose==team||whose==0 ? _own(m, o, spot, -1, -1) : -1
+		if taker>=0 { _run(o, taker, spot, _RESTART) }
+	} else if live&&phase==ATTACK&&holder>=0&&_side(m, holder)==team { _attack(t, g, m, o, holder, way, tick, dice) }
+	else if live&&phase==DEFEND&&holder>=0 { _defend(t, g, m, o, places, holder, way, tick, dice) }
+	else if live&&owner==0 { _chase(t, g, m, o, dt) }
+	return Plan { sound: true, held: now, what: o.what, goes: o.goes }
+}
+
+// Everybody to the place of the formation; the keeper between the ball and the goal.
+fn _stand[T: real.Real](t: Team[T], g: sports.Rules[T], m: sports.Match[T], o: _Orders[T], places: [int], way, phase: int, ball: real.Flat[T]) {
+	let many = len(o.who)
+	for i in 0..many {
+		var before = 0
+		for k in 0..many { if t.mates[MATE*k]<t.mates[MATE*i]||t.mates[MATE*k]==t.mates[MATE*i]&&k<i { before += 1 } }
+		o.of[o.who[i]] = before
+		o.what[ORDER*before] = t.mates[MATE*i]
+		_go(o, o.who[i], _place(m, o.who[i]), 0)
+	}
+	let far = g.field[sports.LENGTH]
+	let one = real.whole(far, 1)
+	let own = real.Flat { x: way<0 ? far : real.opposite(far), y: real.whole(far, 0) }
+	for i in 0..len(places) {
+		if places[i]<0 { continue }
+		let p = o.who[places[i]]
+		if t.slots[SLOT*i+1]!=_KEEPER||phase==ATTACK {
+			_go(o, p, target(g.field, t.places, PLACE*i, way, phase, ball), 0)
+			continue
+		}
+		let to = real.less(ball, own)
+		let there = real.plus(own, real.scaled(sports.heading(to), real.least(t.r[KEEPER_RANGE], real.most(own.y, sports.length(to)-one))))
+		_go(o, p, real.Flat { x: real.within(there.x, real.opposite(far), far), y: there.y }, 0)
+	}
+}
+
+fn _attack[T: real.Real](t: Team[T], g: sports.Rules[T], m: sports.Match[T], o: _Orders[T], holder, way: int, tick: long, dice: [long]) {
+	let team = _side(m, holder)
+	let at = _place(m, holder)
+	let r = t.r
+	let near = _opponent(m, at, team)
+	for i in 0..len(o.who) { if o.who[i]!=holder { o.what[ORDER*o.of[o.who[i]]+5] = _SUPPORT } }
+	let nothing = real.whole(at.x, 0)
+	let four = real.whole(at.x, 4)
+	let goal = real.Flat { x: way<0 ? real.opposite(g.field[sports.LENGTH]) : g.field[sports.LENGTH], y: nothing }
+	let straight = sports.heading(real.less(goal, at))
+	var to = real.plus(at, real.scaled(straight, four))
+	if near<r[PRESSURE] {
+		for i in 0..len(m.players)/sports.PLAYER {
+			if _side(m, i)==team||!_plays(m, i)||!(sports.length(real.less(_place(m, i), at))==near) { continue }
+			let away = sports.heading(real.less(at, _place(m, i)))
+			to = real.plus(at, real.scaled(sports.heading(real.plus(real.scaled(straight, real.whole(at.x, 2)), away)), four))
+			break
+		}
+	}
+	_run(o, holder, to, _DRIBBLE)
+	if tick<t.s[NEXT_DECISION] { return }
+	t.s[NEXT_DECISION] = tick+t.c[DECIDES]&0xFFFFFFFF
+	let aim = g.field[sports.GOAL]*r[AIM]
+	let left = real.Flat { x: goal.x, y: aim }
+	let right = real.Flat { x: goal.x, y: real.opposite(aim) }
+	if !(r[SHOOT_RANGE]<sports.length(real.less(goal, at))) {
+		let left_open = _open(m, at, left, team, r[LANE])
+		let right_open = _open(m, at, right, team, r[LANE])
+		if left_open||right_open {
+			let first = left_open&&right_open ? sports.toss(dice) : left_open
+			_do(o, holder, sports.SHOOT, 0, t.c[SHOT_POWER], first ? left : right)
+			o.what[ORDER*o.of[holder]+5] = _SHOOT
+			return
+		}
+	}
+	var best = -1
+	var most = nothing
+	for p in o.who {
+		if p==holder||!_plays(m, p)||!_open(m, at, _place(m, p), team, r[LANE]) { continue }
+		let gain = m.bodies[sports.BODY*p]-at.x
+		let free = _opponent(m, _place(m, p), team)
+		let score = (way<0 ? real.opposite(gain) : gain)-real.most(nothing, r[PRESSURE]-free)*r[PRESSURE_WEIGHT]
+		if best<0||most<score {
+			best = p
+			most = score
+		}
+	}
+	if best<0||most<r[LEAST_GAIN]&&!(near<r[PRESSURE]&&real.times(real.opposite(r[LEAST_GAIN]), 2)<most) { return }
+	_do(o, holder, sports.PASS, m.players[sports.PLAYER*best], t.c[PASS_POWER], real.Flat { x: nothing, y: nothing })
+	o.what[ORDER*o.of[holder]+5] = _PASS
+}
+
+fn _defend[T: real.Real](t: Team[T], g: sports.Rules[T], m: sports.Match[T], o: _Orders[T], places: [int], holder, way: int, tick: long, dice: [long]) {
+	let team = way==sports.attacks(g.c, m.s, m.s[sports.TEAM]) ? m.s[sports.TEAM] : m.s[sports.TEAM+1]
+	let at = _place(m, holder)
+	let first = _own(m, o, at, -1, -1)
+	if first<0 { return }
+	_run(o, first, real.plus(at, real.scaled(sports.flat(m.bodies, sports.BODY*holder+2), real.ratio(at.x, 3, 10))), _PRESS)
+	let since = m.s[sports.OWNED_SINCE]+g.c[sports.KEEP_FOR]&0xFFFFFFFF
+	if !(g.r[sports.REACH]<sports.length(real.less(_place(m, first), at)))&&tick>=since&&sports.happens(dice, t.c[TACKLE]) { _do(o, first, sports.TACKLING, 0, 0, at) }
+	let own = real.Flat { x: way<0 ? g.field[sports.LENGTH] : real.opposite(g.field[sports.LENGTH]), y: real.whole(at.x, 0) }
+	var danger = -1
+	var least = at.x
+	for i in 0..len(m.players)/sports.PLAYER {
+		if _side(m, i)==team||!_plays(m, i)||i==holder { continue }
+		let d = sports.square(real.less(_place(m, i), own))
+		if danger<0||d<least||d==least&&m.players[sports.PLAYER*i]<m.players[sports.PLAYER*danger] {
+			danger = i
+			least = d
+		}
+	}
+	if danger<0 { return }
+	var keeper = -1
+	for i in 0..len(places) { if places[i]>=0&&t.slots[SLOT*i+1]==_KEEPER { keeper = o.who[places[i]] } }
+	let there = _place(m, danger)
+	let marker = _own(m, o, there, first, keeper)
+	if marker>=0 { _go(o, marker, real.plus(there, real.scaled(sports.heading(real.less(own, there)), t.r[MARK])), _MARKS) }
+}
+
+fn _chase[T: real.Real](t: Team[T], g: sports.Rules[T], m: sports.Match[T], o: _Orders[T], dt: T) {
+	var best = -1
+	var least: long = 0
+	var point = sports.flat(m.at, sports.BALL)
+	for p in o.who {
+		if !_plays(m, p) { continue }
+		let ball = array(4, dt)
+		for k in 0..4 { ball[k] = m.at[sports.BALL+k] }
+		let when = sports.meets(ball, g.r[sports.FRICTION], g.r[sports.PICKUP], _place(m, p), t.r[RUN], dt, 120)
+		let ticks = when<0 ? 0xFFFFFFFF : when
+		if best<0||ticks<least {
+			best = p
+			least = ticks
+			point = sports.flat(ball, 0)
+		}
+	}
+	if best>=0 { _run(o, best, point, _CHASE) }
+}

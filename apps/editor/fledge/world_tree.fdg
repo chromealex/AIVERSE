@@ -1,0 +1,331 @@
+// The tree of objects of a running world: data of scripts, the settings of the tree in game.json and the search. The host,
+// apps/editor/core/WorldInspect.cpp, reads the objects.
+use amounts
+use game_data as data
+use ops
+
+// ---- data of a script
+
+// Values as the scripts of the engine save them: a letter, then 8 bytes with the lowest first, of a number, the length of a text or how many
+// pairs a table has.
+struct _Blob { bytes: [u8], at: int }
+
+const _DEEPEST = 40
+
+fn _number(b: _Blob) -> long! {
+	if b.at+8>len(b.bytes) { fail("cut off") }
+	var v: u64 = 0
+	for i in 0..8 { v |= u64(b.bytes[b.at+i])<<(8*i) }
+	b.at += 8
+	return long(v)
+}
+
+fn _value(b: _Blob, depth: int) -> data.Node! {
+	if b.at>=len(b.bytes)||depth>_DEEPEST { fail("cut off") }
+	let sign = int(b.bytes[b.at])
+	b.at += 1
+	if sign=='t' { return ops.truth(true) }
+	if sign=='f' { return ops.truth(false) }
+	if sign!='i'&&sign!='x'&&sign!='s'&&sign!='{' { fail("unknown kind") }
+	let n = _number(b)?
+	if sign=='i' { return ops.whole_node(n) }
+	if sign=='x' { return data.Node { kind: data.NUMBER, text: amounts.short(f64(n)/65536.0, 3), names: [], items: [] } }
+	if n<0||n>len(b.bytes)-b.at { fail("cut off") }
+	if sign=='s' {
+		let from = b.at
+		b.at += int(n)
+		return data.text_of(str(slice(b.bytes, from, b.at)))
+	}
+	return _table(b, int(n), depth)?
+}
+
+fn _table(b: _Blob, count, depth: int) -> data.Node! {
+	let keys: [data.Node] = []
+	let list = data.new_list()
+	var in_order = count>0 // 1, 2, 3 and so on are a list
+	for i in 0..count {
+		push(keys, _value(b, depth+1)?)
+		push(list.items, _value(b, depth+1)?)
+		in_order = in_order&&keys[i].kind==data.NUMBER&&_whole(keys[i].text)==i+1
+	}
+	if in_order { return list }
+	let out = data.new_object()
+	for i in 0..count {
+		let key = keys[i]
+		let name = key.kind==data.TEXT ? key.text : key.kind==data.NUMBER ? str(_whole(key.text)) : key.text=="true" ? "true" : "false"
+		data.put(out, name, list.items[i])
+	}
+	return out
+}
+
+fn _whole(text: str) -> long = contains(text, ".") ? long(f64(text)) : long(text)
+
+// An empty object for what is no value.
+fn decoded(bytes: [u8]) -> data.Node = len(bytes)==0 ? data.new_object() : _value(_Blob { bytes, at: 0 }, 0)??data.new_object()
+
+// Names and texts of the values of a table that are no tables and not empty.
+fn plain_values(bytes: [u8]) -> [str] {
+	let all = decoded(bytes)
+	let out: [str] = []
+	for i in 0..len(all.names) {
+		let x = all.items[i]
+		if x.kind==data.TEXT||x.kind==data.NUMBER||x.kind==data.TRUTH {
+			if x.text!="" {
+				push(out, all.names[i])
+				push(out, x.text)
+			}
+		}
+	}
+	return out
+}
+
+// ---- settings
+
+const _KEYS = "owner, type, kind, category, origin, region, parent, tag, component"
+
+// "editor"."hierarchy" of game.json.
+fn _settings(manifest: data.Node) -> data.Node! {
+	let out = data.new_object()
+	let given = data.member(data.member(manifest, "editor"), "hierarchy")
+	let errors = data.new_list()
+	data.put(out, "errors", errors)
+	if given.kind==data.NOTHING { return out }
+	if given.kind!=data.OBJECT {
+		push(errors.items, data.text_of("editor.hierarchy: must be an object"))
+		return out
+	}
+	if data.has_name(given, "previewTicks") {
+		data.put(out, "previewTicks", ops.whole_node(min(max(ops.whole_of(data.member(given, "previewTicks"), 2), 0), 600)))
+	}
+	data.put(out, "label", data.text_of(data.text_in(given, "label", "")))
+	let categories = data.new_list()
+	for x in data.member(given, "categories").items { if x.kind==data.TEXT { push(categories.items, x) } }
+	data.put(out, "categories", categories)
+	let groupings = data.new_list()
+	if data.member(given, "groupings").kind==data.LIST {
+		for x in data.member(given, "groupings").items { _grouping(x, groupings, errors) }
+	}
+	data.put(out, "groupings", groupings)
+	return out
+}
+
+fn _grouping(x, groupings, errors: data.Node) {
+	let title = data.text_in(x, "title", "")
+	let by = data.new_list()
+	if data.member(x, "by").kind==data.LIST {
+		for k in data.member(x, "by").items {
+			let key = k.kind==data.TEXT ? k.text : ""
+			if contains(split(_KEYS, ", "), key)||starts_with(key, "data:")&&len(key)>5 {
+				push(by.items, data.text_of(key))
+			} else {
+				push(errors.items, data.text_of("editor.hierarchy.groupings: unknown key '"+key+"' ("+_KEYS+", data:<key>)"))
+			}
+		}
+	}
+	if title=="" {
+		push(errors.items, data.text_of("editor.hierarchy.groupings: a grouping needs a title"))
+	} else if len(by.items)>0 {
+		let one = data.new_object()
+		data.put(one, "title", data.text_of(title))
+		data.put(one, "by", by)
+		push(groupings.items, one)
+	}
+}
+
+// ---- search
+
+// Texts of an object, one after another in `texts`; `ends`: where each ends. First these, then names and titles of its components, then names
+// and texts of its values.
+const TYPE_ID = 0
+const TYPE = 1
+const LABEL = 2
+const NAME = 3
+const CATEGORY = 4
+const OWNER = 5
+const OWNER_NUMBER = 6
+const REGION = 7 // empty: in none
+const NUMBER = 8
+const MAP_ID = 9
+const ORIGIN = 10
+const COMPONENTS = 11
+
+struct _Row { query, texts: [u8], ends: [int], components: int } // components: how many texts they have
+
+fn _low(c: int) -> int = c>='A'&&c<='Z' ? c+32 : c
+
+fn _start(r: _Row, text: int) -> int = text==0 ? 0 : r.ends[text-1]
+
+// Is query[from..to] at texts[at..], small and large letters being the same?
+fn _is_at(r: _Row, at, from, to: int) -> bool {
+	for i in 0..to-from { if _low(r.texts[at+i])!=_low(r.query[from+i]) { return false } }
+	return true
+}
+
+fn _has(r: _Row, text, from, to: int) -> bool {
+	let first = _low(r.query[from])
+	for at in _start(r, text)..r.ends[text]-(to-from)+1 {
+		if _low(r.texts[at])==first&&_is_at(r, at, from, to) { return true }
+	}
+	return false
+}
+
+fn _is(r: _Row, text, from, to: int) -> bool {
+	let at = _start(r, text)
+	return r.ends[text]-at==to-from&&_is_at(r, at, from, to)
+}
+
+fn _any(r: _Row, first, end, from, to: int) -> bool {
+	for text in first..end { if _has(r, text, from, to) { return true } }
+	return false
+}
+
+fn _is_type(r: _Row, from, to: int) -> bool = _any(r, TYPE_ID, CATEGORY+1, from, to)
+
+fn _is_owner(r: _Row, from, to: int) -> bool = _has(r, OWNER, from, to)||_is(r, OWNER_NUMBER, from, to)
+
+fn _has_component(r: _Row, from, to: int) -> bool = _any(r, COMPONENTS, COMPONENTS+r.components, from, to)
+
+fn _has_value(r: _Row, from, to: int) -> bool = _any(r, COMPONENTS+r.components, len(r.ends), from, to)
+
+// Its number, a part of its name on the map, or "Wave #3" for 3.
+fn _is_number(r: _Row, from, to: int) -> bool {
+	if _is(r, NUMBER, from, to)||_has(r, MAP_ID, from, to) { return true }
+	let at = r.ends[NAME]-(to-from)
+	return at-2>=_start(r, NAME)&&r.texts[at-2]==' '&&r.texts[at-1]=='#'&&_ends_as(r, at, from, to)
+}
+
+fn _ends_as(r: _Row, at, from, to: int) -> bool {
+	for i in 0..to-from { if int(r.texts[at+i])!=_low(r.query[from+i]) { return false } }
+	return true
+}
+
+// "wave #3" with any spaces between is one word for an object with such a name: where the number ends, else -1.
+fn _numbered(r: _Row, from, to: int) -> int {
+	let start = _start(r, NAME)
+	let size = to-from
+	if r.ends[NAME]-start<size+2||r.texts[start+size]!=' '||r.texts[start+size+1]!='#'||!_is_at(r, start, from, to) { return -1 }
+	let q = r.query
+	var at = to
+	while at<len(q)&&q[at]==' ' { at++ }
+	if at>=len(q)||q[at]!='#' { return -1 }
+	var end = at+1
+	while end<len(q)&&q[end]>='0'&&q[end]<='9' { end++ }
+	return end==at+1||end<len(q)&&q[end]!=' ' ? -1 : end
+}
+
+// The words of a query, all of which an object must have. "t:" is for its type, "p:" its player, "c:" a component, "r:" the region, "d:" a value,
+// "#" or "id:" its number.
+fn is_found(query, texts: [u8], ends: [int], components: int) -> bool {
+	let r = _Row { query, texts, ends, components }
+	var i = 0
+	while i<len(query) {
+		while i<len(query)&&query[i]==' ' { i++ }
+		let from = i
+		while i<len(query)&&query[i]!=' ' { i++ }
+		if from==i { continue }
+		let end = _numbered(r, from, i)
+		if end>=0 {
+			// the space between may be longer than in the name
+			var sign = i
+			while query[sign]==' ' { sign++ }
+			let at = _start(r, NAME)+i-from+1
+			if r.ends[NAME]-at!=end-sign||!_is_at(r, at, sign, end) { return false }
+			i = end
+			continue
+		}
+		if !_word(r, from, i) { return false }
+	}
+	return true
+}
+
+// Which texts of an object a query looks at, so that a host adds no others: the sum of these. Its name is looked at always.
+const OF_TYPE = 1
+const OF_OWNER = 2
+const OF_COMPONENTS = 4
+const OF_REGION = 8
+const OF_VALUES = 16
+const OF_NUMBER = 32
+const OF_ORIGIN = 64
+
+fn needs(query: [u8]) -> int {
+	var out = 0
+	for i in 0..len(query) {
+		if query[i]!=' '&&(i==0||query[i-1]==' ') {
+			var to = i
+			while to<len(query)&&query[to]!=' ' { to++ }
+			out |= _needs(_kind(query, i, _behind(query, i, to)))
+		}
+	}
+	return out
+}
+
+fn _needs(kind: int) -> int {
+	return match kind {
+		't' => OF_TYPE
+		'p' => OF_OWNER
+		'c' => OF_COMPONENTS
+		'r' => OF_REGION
+		'd' => OF_VALUES
+		'#' => OF_NUMBER
+		_ => 127
+	}
+}
+
+// Where the text of a word begins, behind "t:" and the like.
+fn _behind(query: [u8], from, to: int) -> int {
+	for i in from+1..min(from+3, to) { if query[i]==':'&&query[from]!=':' { return i+1 } }
+	return query[from]=='#' ? from+1 : from
+}
+
+// The letter in front of a word whose text begins at `at`, '#' for "id:" too, 0 for none.
+fn _kind(query: [u8], from, at: int) -> int {
+	if at-from==3 { return _low(query[from])=='i'&&_low(query[from+1])=='d' ? '#' : 0 }
+	return at==from ? 0 : _low(query[from])
+}
+
+fn _word(r: _Row, from, to: int) -> bool {
+	let at = _behind(r.query, from, to)
+	let kind = _kind(r.query, from, at)
+	if at==to { return true }
+	if kind=='t' { return _is_type(r, at, to) }
+	if kind=='p' { return _is_owner(r, at, to) }
+	if kind=='c' { return _has_component(r, at, to) }
+	if kind=='r' { return _has(r, REGION, at, to) }
+	if kind=='d' { return _has_value(r, at, to) }
+	if kind=='#' { return _is_number(r, at, to) }
+	return _is_type(r, at, to)||_is_owner(r, at, to)||_has_component(r, at, to)||_has(r, REGION, at, to)||_has_value(r, at, to)||
+		_is_number(r, at, to)||_has(r, ORIGIN, at, to)
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [ops.Op { name: "settings", about: "", schema: "{}", needs: "", run: a => _settings(a.params) }, ops.Op {
+		name: "data", about: "", schema: "{}", needs: "", run: a => decoded(a.file)
+	}]
+}
+
+fn _found(query: str, texts: [str]) -> bool {
+	let ends: [int] = []
+	var size = 0
+	for t in texts {
+		size += len(t)
+		push(ends, size)
+	}
+	return is_found(data.bytes_of(query), data.bytes_of(join(texts, "")), ends, 2)
+}
+
+test "search" {
+	let tank = ["tank", "Heavy Tank", "", "", "Units", "Player 2", "2", "North", "17", "boss", "From the map", "Unit", "Object", "name", "Rex"]
+	assert _found("heavy p:2 c:UNIT #17", tank)&&_found("#boss d:rex r:nor", tank)&&_found("", tank)&&!_found("heavy p:3", tank)&&!_found("#1", tank)
+	let wave = ["", "Other", "", "Wave #3", "Scripted waves", "Neutral", "0", "", "5", "", "", "", "", "", ""]
+	assert _found("wave  #3", wave)&&!_found("wave #30", wave)&&!_found("Wave #4 x", wave)&&_found("#3", wave)&&_found("wave", wave)
+}
+
+test "what a query looks at" {
+	assert needs(data.bytes_of(" t:tank  ID:7"))==OF_TYPE+OF_NUMBER&&needs(data.bytes_of("#x:3"))==127&&needs([])==0
+}
+
+test "data of a script" {
+	assert data.write(decoded([123, 1, 0, 0, 0, 0, 0, 0, 0, 105, 1, 0, 0, 0, 0, 0, 0, 0, 120, 0, 128, 1, 0, 0, 0, 0, 0]))=="[1.5]"
+	assert data.write(decoded([123, 9, 0, 0, 0, 0, 0, 0, 0]))=="{}"
+}

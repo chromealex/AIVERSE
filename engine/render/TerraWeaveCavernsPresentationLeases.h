@@ -39,66 +39,26 @@ public:
             throw std::invalid_argument("Caverns presentation revision");
         if(!items_.contains(key)&&items_.size()>=capacity_)
             throw std::length_error("Caverns presentation capacity reached");
-        auto& item=items_[key];
-        item.ticket={key,++next_,sourceRevision,renderRevision};
-        item.strataPrepared=false;
-        item.strataExclusive=false;
-        item.retirementRequested=false;
-        // Any previously acquired STRATA route is now stale. Require host
-        // to explicitly enable old fallback BEFORE replacing geometry.
-        item.route=item.fallbackResident?CavePresentationRoute::Renderer3D:
-                                        CavePresentationRoute::Hidden;
-        return item.ticket;
+        return renew(items_[key],{key,++next_,sourceRevision,renderRevision});
     }
     // Called only after Renderer3D's uploaded model is actually committed.
-    bool confirmFallback(CavePresentationTicket ticket){
-        auto* state=find(ticket);
-        if(!state||state->retirementRequested)return false;
-        state->fallbackResident=true;
-        if(!state->strataExclusive)state->route=CavePresentationRoute::Renderer3D;
-        return true;
-    }
+    bool confirmFallback(CavePresentationTicket ticket){return happened(ticket,0,true);}
     // STRATA has staged the immutable mesh and validated source, materials,
     // geometry version and GPU lifetime. This does NOT switch render yet.
-    bool confirmStrataPrepared(CavePresentationTicket ticket){
-        auto* state=find(ticket);
-        if(!state||state->retirementRequested)return false;
-        state->strataPrepared=true;
-        return true;
-    }
+    bool confirmStrataPrepared(CavePresentationTicket ticket){return happened(ticket,1,true);}
     // At one Renderer3D/GeometryScene barrier, host proves exactly one draw
     // owner for every relevant pass. Without proof retain Renderer3D.
-    bool activateStrata(CavePresentationTicket ticket,bool exclusiveDrawProof){
-        auto* state=find(ticket);
-        if(!state||!state->strataPrepared||!state->fallbackResident||
-           !exclusiveDrawProof||state->retirementRequested)return false;
-        state->strataExclusive=true;
-        state->route=CavePresentationRoute::Strata;
-        return true;
-    }
+    bool activateStrata(CavePresentationTicket ticket,bool exclusiveDrawProof){return happened(ticket,2,exclusiveDrawProof);}
     // Before invalidating STRATA residency, restore the live fallback first.
     // Does not itself submit a draw or free a STRATA GPU resource.
-    bool deactivateStrata(CavePresentationTicket ticket){
-        auto* state=find(ticket);
-        if(!state||!state->fallbackResident)return false;
-        state->strataExclusive=false;
-        state->strataPrepared=false;
-        state->route=CavePresentationRoute::Renderer3D;
-        return true;
-    }
-    bool requestRetirement(CavePresentationTicket ticket){
-        auto* state=find(ticket);
-        if(!state)return false;
-        state->retirementRequested=true;
-        // Keep render route until RHI fence + collider/navigation retirement
-        // completes. Calling requestRetirement alone never removes geometry.
-        return true;
-    }
+    bool deactivateStrata(CavePresentationTicket ticket){return happened(ticket,3,true);}
+    // Keep render route until RHI fence + collider/navigation retirement
+    // completes. Calling requestRetirement alone never removes geometry.
+    bool requestRetirement(CavePresentationTicket ticket){return happened(ticket,4,true);}
     // Host has observed GPU fence completion, STRATA lease expiry and
     // collision/navmesh removal; no outstanding readers can use the chunk.
     bool finishRetirement(CavePresentationTicket ticket,bool resourcesReleased){
-        auto* state=find(ticket);
-        if(!state||!state->retirementRequested||!resourcesReleased)return false;
+        if(!happened(ticket,5,resourcesReleased))return false;
         items_.erase(ticket.key);return true;
     }
     CavePresentationRoute route(ChunkKey3 key)const{
@@ -112,11 +72,9 @@ public:
     }
     size_t count()const{return items_.size();}
 private:
-    CavePresentationSnapshot* find(CavePresentationTicket ticket){
-        auto it=items_.find(ticket.key);
-        if(it==items_.end()||!(it->second.ticket==ticket))return nullptr;
-        return &it->second;
-    }
+    // Rules: engine/fledge/cave_show.fdg.
+    static CavePresentationTicket renew(CavePresentationSnapshot& item,CavePresentationTicket ticket);
+    bool happened(const CavePresentationTicket& ticket,int32_t what,bool yes);
     uint32_t capacity_=0;
     uint64_t next_=0;
     std::map<ChunkKey3,CavePresentationSnapshot,KeyLess> items_;

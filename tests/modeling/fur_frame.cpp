@@ -6,7 +6,7 @@
 #include <cmath>
 #include <vector>
 #include <string_view>
-#include "engine/spatial/TriangleBvh.h"
+#include "engine/spatial/fledge/RayTree.h"
 #include <array>
 #include <stdexcept>
 #include <cstdio>
@@ -15,8 +15,8 @@
 namespace {
 using namespace nemi::render;
 
-bool buildBlockers(const Model& m, bool surfaceOnly, nemi::spatial::TriangleBvh& bvh) {
-    std::vector<nemi::spatial::TriangleBvhTri> faces;
+bool buildBlockers(const Model& m, bool surfaceOnly, nemi::fledge::RayTree& bvh) {
+    std::vector<nemi::fledge::RayTri> faces;
     for (int id : m.order) {
         const int meshId = m.nodes.at(id).mesh;
         if (meshId < 0) continue;
@@ -31,7 +31,7 @@ bool buildBlockers(const Model& m, bool surfaceOnly, nemi::spatial::TriangleBvh&
             };
             for (size_t j=0; j<p.indexCount; j+=3) {
                 const auto a=point(j);
-                faces.push_back({a,point(j+1)-a,point(j+2)-a,uint32_t(faces.size())});
+                faces.push_back({a,point(j+1)-a,point(j+2)-a,int32_t(faces.size())});
             }
         }
     }
@@ -61,14 +61,14 @@ struct StudioLight {
         }
     }
 
-    float floorLight(const nemi::spatial::TriangleBvh& bvh, float3 p) const {
+    float floorLight(const nemi::fledge::RayTree& bvh, float3 p) const {
         unsigned hits=0;
-        for (const auto ray : key) hits+=bvh.occluded(p,ray,8.f,.00018f);
+        for (const auto ray : key) hits+=bvh.any(p,ray,8.f,.00018f);
         float contact=0;
         constexpr float reach=.19f;
         for (const auto ray : fill) {
-            nemi::spatial::TriangleBvhHit hit;
-            if (bvh.intersect(p,ray,reach,hit,.00018f))
+            const auto hit=bvh.first(p,ray,reach,.00018f);
+            if (hit.id>=0)
                 contact+=1.f-hit.t/reach;
         }
         return (1.f-.52f*float(hits)/float(key.size()))*(1.f-.42f*contact/float(fill.size()));
@@ -77,7 +77,7 @@ struct StudioLight {
 
 // The receiver is only part of the test set. Reuse the full blocker set
 // for the floor even when the coat control disables blade self-shadowing.
-void addStudioFloor(Model& m, const nemi::spatial::TriangleBvh& bvh, float3 light,
+void addStudioFloor(Model& m, const nemi::fledge::RayTree& bvh, float3 light,
                     std::vector<float>& illumination) {
     const StudioLight lamp(light);
     Primitive floor;
@@ -114,7 +114,7 @@ bool shadeCoat(Model& m, float3 light, float3 fill, std::string_view casters,
                std::vector<float>& illumination, bool floor=false) {
     const bool surfaceOnly = casters == "surface";
     illumination.assign(m.vertices.size(),1.f);
-    nemi::spatial::TriangleBvh bvh;
+    nemi::fledge::RayTree bvh;
     if (!buildBlockers(m,surfaceOnly,bvh)) return false;
     const auto u=normalize(cross(light,{0,1,0}))*.105f;
     const auto v=cross(light,u);
@@ -138,7 +138,7 @@ bool shadeCoat(Model& m, float3 light, float3 fill, std::string_view casters,
                 unsigned hits=0;
                 if (casters!="off" && key>0) {
                     const auto origin=world.transformPoint(vertex.pos)+n*.00022f;
-                    for (auto ray : rays) hits+=bvh.occluded(origin,ray,8.f,.00018f);
+                    for (auto ray : rays) hits+=bvh.any(origin,ray,8.f,.00018f);
                     tested+=rays.size();
                     blocked+=hits;
                 }
@@ -219,7 +219,7 @@ bool checkCoatShadow() {
     std::vector<float> full,surface,opposite;
     const auto key=normalize(float3{1,1,0});
     const float3 fill{0,0,1};
-    nemi::spatial::TriangleBvh blockers;
+    nemi::fledge::RayTree blockers;
     if (!buildBlockers(m,false,blockers)) return false;
     const auto point=float3{0,0,0};
     const auto reverse=normalize(float3{-1,1,0});

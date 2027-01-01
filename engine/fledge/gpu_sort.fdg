@@ -1,0 +1,87 @@
+// Sorts pairs {key, value} on the GPU by the bits of the key, 4 at a time, with the kernels of engine/compute/shaders/radix_sort.fdg. Pairs with
+// equal keys keep their order, so the result is the same on every device.
+use gpu
+
+const GROUP_PAIRS = 256
+const DIGITS = 16
+const MOST_LEVELS = 8
+
+// Counts of the digits, and sums over them until one group holds a level.
+value struct SortPlan {
+	groups: int
+	levels: int
+	words: int // of the scratch buffer; 0: too many pairs, or none
+}
+
+// `starts` and `sizes` get the words of each level.
+fn plan(count, most: long, starts, sizes: [int]) -> SortPlan {
+	let none_ = SortPlan { groups: 0, levels: 0, words: 0 }
+	if count<=0||count>most { return none_ }
+	let groups = (count+GROUP_PAIRS-1)/GROUP_PAIRS
+	var size = groups*DIGITS
+	var at: long = 0
+	var levels = 0
+	while true {
+		if levels==MOST_LEVELS { return none_ }
+		starts[levels] = int(at)
+		sizes[levels] = int(size)
+		levels++
+		at += size
+		if size<=GROUP_PAIRS { break }
+		size = (size+GROUP_PAIRS-1)/GROUP_PAIRS
+	}
+	return SortPlan { groups: int(groups), levels, words: int(at) }
+}
+
+// `kernels`: count, scan, add, scatter. The buffer with the sorted pairs, a or b, or 0 when nothing can be relied on.
+fn sort_pairs(g: gpu.Gpu, kernels: [u32], a, b, scratch: int, count: long, bits: int, most: long) -> int {
+	let starts = array(MOST_LEVELS, 0)
+	let sizes = array(MOST_LEVELS, 0)
+	let p = plan(count, most, starts, sizes)
+	if p.words==0||bits<1||bits>32||gpu.frame(g)==0||a==b||a==scratch||b==scratch { return 0 }
+	if !gpu.fits(g, a, count*8)||!gpu.fits(g, b, count*8)||!gpu.fits(g, scratch, long(p.words)*4) { return 0 }
+	for k in kernels {
+		if k==0 { return 0 }
+	}
+	let numbers: [u32] = [count, p.groups, 0, 0, 0, 0, 0, 0]
+	let threads = p.groups*64
+	var from = a
+	var to = b
+	for shift in 0..(bits+3)/4 {
+		numbers[2] = 4*shift
+		for i in 4..7 { numbers[i] = 0 }
+		if !gpu.run(g, int(kernels[0]), [from, scratch], numbers, threads, 1) { return 0 }
+		for l in 0..p.levels {
+			_level(numbers, starts, sizes, l, p.levels)
+			if !gpu.run(g, int(kernels[1]), [scratch], numbers, (sizes[l]+255)/256*64, 1) { return 0 }
+		}
+		for k in 0..p.levels-1 {
+			let l = p.levels-2-k
+			_level(numbers, starts, sizes, l, p.levels)
+			if !gpu.run(g, int(kernels[2]), [scratch], numbers, sizes[l], 1) { return 0 }
+		}
+		if !gpu.run(g, int(kernels[3]), [from, to, scratch], numbers, threads, 1) { return 0 }
+		let last = from
+		from = to
+		to = last
+	}
+	return from
+}
+
+fn _level(numbers: [u32], starts, sizes: [int], l, levels: int) {
+	numbers[4] = starts[l]
+	numbers[5] = sizes[l]
+	numbers[6] = l+1<levels ? long(starts[l+1]) : 0xFFFFFFFF
+}
+
+test "levels end when a group holds one" {
+	let starts = array(MOST_LEVELS, 0)
+	let sizes = array(MOST_LEVELS, 0)
+	let one = plan(1, 1000000, starts, sizes)
+	assert one.groups==1&&one.levels==1&&one.words==16
+	let many = plan(1000000, 1000000, starts, sizes)
+	assert many.groups==3907&&many.levels==2&&many.words==62512+245
+	assert starts[1]==62512&&sizes[1]==245
+	assert plan(1000001, 1000000, starts, sizes).words==0
+	assert plan(0, 1000000, starts, sizes).words==0
+}

@@ -1,0 +1,1085 @@
+// Models as documents, models/source/NAME.model.json, for agents and Studio: made, read, changed step by step with their past, looked at,
+// written as GLB and given to types. What a document means is known by libraries/modeling, see apps/editor/core/ModelingOps.cpp.
+use authored
+use game_data as data
+use ops
+
+const _FOLDER = "models/source"
+const _END = ".model.json"
+const _LOCK = ".model-save"
+const _MOST = 32*1024*1024 // bytes of a file with its past
+
+// Keys of a view that belong to the parts of one model.
+let _BOUND: [str] = ["animations", "animationGraph", "additive", "procedural", "attach", "footIK", "lod", "stages", "muzzle"]
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "model."+what, with)
+
+fn _source(name: str) -> str = _FOLDER+"/"+name+_END
+
+fn _file(a: ops.Ask, key: str) -> str! {
+	let _ = ops.project(a, "open a project first")?
+	let name = ops.text_param(a, key, "")
+	var good = name!=""&&len(name)<=64
+	for c in data.bytes_of(name) {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { good = false }
+	}
+	if !good { fail("name must contain 1..64 letters, digits, _ or -") }
+	return _source(name)
+}
+
+fn _object(x: data.Node) -> bool = x.kind==data.OBJECT
+
+fn _both(names: [str], values: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], values[i]) }
+	return out
+}
+
+fn _param(a: ops.Ask, key: str) -> data.Node = data.member(a.params, key)
+
+fn _document(state: data.Node) -> data.Node = data.member(state, "document")
+
+fn _shown(state: data.Node) -> data.Node {
+	return _both(["revision", "document", "ok"], [data.member(state, "revision"), _document(state), ops.truth(true)])
+}
+
+fn _read(a: ops.Ask) -> data.Node! {
+	let _ = _file(a, "name")?
+	return _ask("state", _param(a, "name"))
+}
+
+fn _check(a: ops.Ask, state: data.Node) -> ! { authored.check_revision(state, _param(a, "expectedRevision"), "asset")? }
+
+// ---- writing
+
+// The file of a state; the oldest steps go when it is too long.
+fn _text(state: data.Node) -> str {
+	let whole = data.indented(state, 2)
+	if len(whole)<=_MOST { return whole }
+	let past = data.member(state, "undo")
+	var size = len(data.write(state))
+	var gone = 0
+	while size>_MOST&&gone<len(past.items) {
+		size -= len(data.write(past.items[gone]))+1
+		gone += 1
+	}
+	let left = data.new_list()
+	for i in gone..len(past.items) { push(left.items, past.items[i]) }
+	data.put(state, "undo", left)
+	return data.indented(state, 2)
+}
+
+// Written only when the file still has the revision before this one: 0 for a new file.
+fn _published(file: str, before, state, answer: data.Node) -> data.Node {
+	let out = ops.publish([file], [_text(state)], _LOCK, answer)
+	data.put(out, "still", before)
+	return out
+}
+
+fn _saved(a: ops.Ask, before: data.Node, state, answer: data.Node) -> data.Node! {
+	return _published(_file(a, "name")?, before, state, answer)
+}
+
+fn _none() -> data.Node = data.number_of(0)
+
+// The next state with the document of the answer `made`; what else is in it goes to the answer.
+fn _commit(a: ops.Ask, state, made: data.Node) -> data.Node! {
+	let before = data.member(state, "revision")
+	let next = authored.changed(state, _document(made))
+	return _saved(a, before, next, ops.with_all(_shown(next), data.without(made, "document")))?
+}
+
+fn _make(how: str, document, params: data.Node) -> data.Node = _ask("make", _both(["how", "document", "params"], [data.text_of(how), document, params]))
+
+fn _changed(a: ops.Ask, how: str) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	if len(got)==1 { return _make(how, _document(got[0]), a.params) }
+	return _commit(a, got[0], got[1])?
+}
+
+// A change by commands that puts a clip; the clip is made as `how`.
+fn _with_clip(a: ops.Ask, how: str) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	if len(got)==1 { return _ask("clip", _both(["how", "document", "params"], [data.text_of(how), _document(got[0]), a.params])) }
+	if len(got)==2 {
+		let command = _both(
+			["op", "collection", "id", "value"],
+			[data.text_of("put"), data.text_of("clips"), data.member(got[1], "id"), got[1]],
+		)
+		let commands = data.new_list()
+		push(commands.items, command)
+		return _make("edit", _document(got[0]), _both(["commands"], [commands]))
+	}
+	return _commit(a, got[0], got[2])?
+}
+
+fn _edit(a: ops.Ask) -> data.Node! = _changed(a, "edit")?
+
+fn _weights(a: ops.Ask) -> data.Node! = _changed(a, "weights")?
+
+fn _duplicate(a: ops.Ask) -> data.Node! = _changed(a, "duplicate")?
+
+fn _place(a: ops.Ask) -> data.Node! = _changed(a, "place")?
+
+fn _mirror(a: ops.Ask) -> data.Node! = _changed(a, "mirror")?
+
+fn _joint(a: ops.Ask) -> data.Node! = _changed(a, "joint")?
+
+fn _joint_clip(a: ops.Ask) -> data.Node! = _changed(a, "joint-clip")?
+
+fn _fracture(a: ops.Ask) -> data.Node! = _changed(a, "fracture")?
+
+fn _gizmo(a: ops.Ask) -> data.Node! = _changed(a, "gizmo")?
+
+fn _bake(a: ops.Ask) -> data.Node! = _with_clip(a, "bake")?
+
+fn _generate(a: ops.Ask) -> data.Node! = _with_clip(a, "generate")?
+
+fn _set_graph(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==1 { data.put(_document(got[0]), "graph", _param(a, "graph")) }
+	return _changed(a, "same")?
+}
+
+// ---- made, listed, read, back and forward
+
+fn _create(a: ops.Ask) -> data.Node! {
+	let file = _file(a, "name")?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "exist", ops.words([file])) }
+	if got[0].items[0].text=="true" { fail("model already exists") }
+	let preset = ops.text_param(a, "preset", "empty")
+	if preset!="empty"&&preset!="robot" { fail("unknown preset") }
+	if len(got)==1 { return _make(ops.has_param(a, "document") ? "same" : preset, _param(a, "document"), a.params) }
+	let state = authored.new_state(_document(got[1]))
+	return _saved(a, _none(), state, _shown(state))?
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "open a project first")?
+	if let files = ops.answer(a) {
+		let names: [str] = []
+		for f in files.items {
+			let name = f.text[len(_FOLDER)+1..]
+			if !contains(name, "/")&&ends_with(name, _END) { push(names, name[..len(name)-len(_END)]) }
+		}
+		sort(names)
+		return ops.result(_both(["models"], [ops.words(names)]))
+	}
+	return ops.hand_over("ask", "files", data.text_of(_FOLDER))
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	if let state = ops.answer(a) { return ops.result(_shown(state)) }
+	return _read(a)?
+}
+
+fn _step(a: ops.Ask, forward: bool) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	let before = data.member(got[0], "revision")
+	let next = authored.stepped(got[0], forward)?
+	if len(got)==1 { return _make("same", _document(next), a.params) }
+	return _saved(a, before, next, _shown(next))?
+}
+
+fn _undo(a: ops.Ask) -> data.Node! = _step(a, false)?
+
+fn _redo(a: ops.Ask) -> data.Node! = _step(a, true)?
+
+// ---- a look at the document of the parameters or, without one, at a saved model
+
+struct _Seen {
+	document: data.Node // NOTHING before it is read
+	revision: data.Node // NOTHING of a document of the parameters
+	at: int // the answer that comes next
+}
+
+fn _seen(a: ops.Ask, given: bool) -> _Seen {
+	if given { return _Seen { document: _param(a, "document"), revision: data.nothing(), at: 0 } }
+	let got = ops.answers(a)
+	if len(got)==0 { return _Seen { document: data.nothing(), revision: data.nothing(), at: 1 } }
+	return _Seen { document: _document(got[0]), revision: data.member(got[0], "revision"), at: 1 }
+}
+
+fn _dated(answer: data.Node, seen: _Seen) -> data.Node {
+	if seen.revision.kind!=data.NOTHING { data.put(answer, "revision", seen.revision) }
+	return answer
+}
+
+fn _look_at(a: ops.Ask, how: str, seen: _Seen) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)<seen.at { return _read(a)? }
+	if len(got)==seen.at { return _ask("look", _both(["how", "document", "params"], [data.text_of(how), seen.document, a.params])) }
+	return ops.result(_dated(got[seen.at], seen))
+}
+
+fn _look(a: ops.Ask, how: str) -> data.Node! = _look_at(a, how, _seen(a, _object(_param(a, "document"))))?
+
+fn _with_parameters(a: ops.Ask, document: data.Node) {
+	let given = _param(a, "parameters")
+	if !_object(given)||!_object(document) { return }
+	if !_object(data.member(document, "parameters")) { data.put(document, "parameters", data.new_object()) }
+	let _ = ops.with_all(data.member(document, "parameters"), given)
+}
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	let seen = _seen(a, _param(a, "document").kind!=data.NOTHING)
+	if ops.has_param(a, "graph")&&_object(seen.document) { data.put(seen.document, "graph", _param(a, "graph")) }
+	return _look_at(a, "report", seen)?
+}
+
+fn _describe(a: ops.Ask) -> data.Node! {
+	let seen = _seen(a, _object(_param(a, "document")))
+	_with_parameters(a, seen.document)
+	return _look_at(a, "describe", seen)?
+}
+
+fn _inspect(a: ops.Ask) -> data.Node! {
+	let seen = _seen(a, _param(a, "document").kind!=data.NOTHING)
+	return _look_at(a, "inspect", _Seen { document: seen.document, revision: data.nothing(), at: seen.at })?
+}
+
+// Of a saved model only.
+fn _sample(a: ops.Ask) -> data.Node! = _look_at(a, "sample", _seen(a, false))?
+
+fn _pick(a: ops.Ask) -> data.Node! = _look(a, "pick")?
+
+fn _snap(a: ops.Ask) -> data.Node! = _look(a, "snap")?
+
+fn _joints(a: ops.Ask) -> data.Node! = _look(a, "joints")?
+
+fn _physics(a: ops.Ask) -> data.Node! = _look(a, "physics")?
+
+fn _sweep(a: ops.Ask) -> data.Node! = _look(a, "sweep")?
+
+fn _collision(a: ops.Ask) -> data.Node! = _look(a, "collision")?
+
+fn _live(a: ops.Ask) -> data.Node! {
+	let target = _param(a, "target")
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("target", target) }
+	let given = _object(_param(a, "document"))
+	let at = given ? 1 : 2
+	if len(got)<at { return _read(a)? }
+	let document = given ? _param(a, "document") : _document(got[1])
+	_with_parameters(a, document)
+	if len(got)==at { return _ask("packet", document) }
+	let out = _both(["kind", "target", "bytes"], [data.text_of("Model"), target, data.member(got[at], "bytes")])
+	if !given { data.put(out, "revision", data.member(got[1], "revision")) }
+	data.put(out, "report", data.member(got[at], "report"))
+	return ops.with_kept(ops.result(out))
+}
+
+fn _build(a: ops.Ask) -> data.Node! {
+	if !ops.flag_param(a, "async") { return _look_at(a, "report", _seen(a, false))? }
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	if len(got)==1 { return _ask("start", got[0]) }
+	return ops.result(_both(["jobId", "revision"], [got[1], data.member(got[0], "revision")]))
+}
+
+fn _job(a: ops.Ask, stop: bool) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask("job", _both(["id", "stop"], [_param(a, "jobId"), ops.truth(stop)]))
+}
+
+fn _job_status(a: ops.Ask) -> data.Node! = _job(a, false)?
+
+fn _job_cancel(a: ops.Ask) -> data.Node! = _job(a, true)?
+
+// ---- joints
+
+fn _pose(a: ops.Ask) -> data.Node! {
+	if ops.flag_param(a, "save") { return _changed(a, "pose")? }
+	let got = ops.answers(a)
+	let seen = _seen(a, _object(_param(a, "document")))
+	if len(got)<seen.at { return _read(a)? }
+	if len(got)==seen.at { return _ask("look", _both(["how", "document", "params"], [data.text_of("posed"), seen.document, a.params])) }
+	return ops.result(_dated(got[seen.at], seen))
+}
+
+// ---- a stroke of a brush
+
+fn _sculpt(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	let given = _object(_param(a, "stroke"))
+	if given&&ops.text_param(a, "node", "")=="" { fail("a node-local stroke needs `node`") }
+	if !given&&len(got)==1 { return _ask("stroke", _both(["document", "params"], [_document(got[0]), a.params])) }
+	let at = given ? 1 : 2
+	let from = given ? a.params : got[1]
+	if !given&&ops.whole_of(data.member(from, "used"), 0)<=0 { fail("the stroke missed the model") }
+	if len(got)==at { return _make("sculpt", _document(got[0]), _both(["node", "stroke"], [data.member(from, "node"), data.member(from, "stroke")])) }
+	let more = data.new_object()
+	for key in given ? ["node"] : ["node", "used", "dropped"] { data.put(more, key, data.member(from, key)) }
+	return _commit(a, got[0], ops.with_all(got[at], more))?
+}
+
+// ---- textures from a detailed node
+
+fn _with_bake(document: data.Node, node: str, bake: data.Node) -> ! {
+	if bake.kind!=data.NOTHING&&!_object(bake) { fail("bake must be an object (or null to remove it)") }
+	let nodes = data.new_list()
+	var found = false
+	for x in data.member(document, "nodes").items {
+		if data.text_in(x, "id", "")!=node {
+			push(nodes.items, x)
+			continue
+		}
+		found = true
+		if _object(bake) { data.put(x, "bake", bake) }
+		push(nodes.items, _object(bake) ? x : data.without(x, "bake"))
+	}
+	if !found { fail("unknown node '"+node+"'") }
+	data.put(document, "nodes", nodes)
+}
+
+fn _textures(a: ops.Ask) -> data.Node! {
+	let save = ops.flag_param(a, "save")
+	let given = _object(_param(a, "document"))
+	if save&&given { fail("save requires a named model") }
+	let seen = _seen(a, given)
+	let got = ops.answers(a)
+	if len(got)<seen.at { return _read(a)? }
+	if save { _check(a, got[0])? }
+	let document = seen.document
+	let past = save ? authored.new_state(data.parse(data.write(document))?) : data.nothing()
+	if ops.has_param(a, "node") { _with_bake(document, ops.text_param(a, "node", ""), _param(a, "bake"))? }
+	if len(got)==seen.at {
+		let size = ops.whole_param(a, "thumbnail", 128)
+		return _ask("textures", _both(["document", "thumbnail"], [document, ops.whole_node(size)]))
+	}
+	if save {
+		data.put(got[0], "document", _document(past))
+		return _commit(a, got[0], _both(["document", "textureBakes"], [document, got[1]]))?
+	}
+	let out = _dated(data.new_object(), seen)
+	data.put(out, "textureBakes", got[seen.at])
+	return ops.result(out)
+}
+
+// ---- pieces of a model that breaks
+
+fn _count(at: data.Node, key: str) -> data.Node = data.number_of(len(data.member(at, key).items))
+
+fn _shatter(a: ops.Ask) -> data.Node! {
+	let file = _file(a, "name")?
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	let name = ops.text_param(a, "name", "")
+	if len(got)==1 {
+		let options = _object(_param(a, "options")) ? _param(a, "options") : data.new_object()
+		if !data.has_name(options, "id") { data.put(options, "id", data.text_of(name)) }
+		if !data.has_name(options, "model") { data.put(options, "model", data.text_of("models/"+name+".glb")) }
+		return _ask("shatter", _both(["document", "params", "options"], [_document(got[0]), a.params, options]))
+	}
+	let before = data.member(got[0], "revision")
+	let asset = data.member(got[1], "asset")
+	let next = authored.changed(got[0], _document(got[1]))
+	let path = "models/"+name+".destruction.json"
+	let more = _both(["path", "chunks", "bonds"], [data.text_of(path), _count(asset, "chunks"), _count(asset, "bonds")])
+	let out = ops.publish([file, path], [_text(next), data.indented(asset, 2)], _LOCK, ops.with_all(_shown(next), more))
+	data.put(out, "still", before)
+	return out
+}
+
+fn _pieces(a: ops.Ask, how: str) -> data.Node! {
+	let _ = _file(a, "name")?
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask(how, a.params)
+}
+
+fn _pieces_info(a: ops.Ask) -> data.Node! = _pieces(a, "pieces")?
+
+fn _pieces_fall(a: ops.Ask) -> data.Node! {
+	let shots = _param(a, "shots")
+	if shots.kind!=data.NOTHING&&shots.kind!=data.LIST { fail("shots must be an array") }
+	for shot in shots.items {
+		let at = data.member(shot, "at")
+		if data.text_in(shot, "chunk", "")==""&&(at.kind!=data.LIST||len(at.items)!=3) { fail("shot needs chunk or at:[x,y,z]") }
+	}
+	let debris = ops.text_param(a, "debris", "gameplay")
+	if debris!="gameplay"&&debris!="cosmetic" { fail("debris: gameplay or cosmetic") }
+	return _pieces(a, "fall")?
+}
+
+// ---- GLB, graphs and types
+
+fn _export_of(name: data.Node, document: data.Node, empty: bool) -> data.Node {
+	return _ask("export", _both(["name", "document", "empty"], [name, document, ops.truth(empty)]))
+}
+
+// The report of the host with the file and the revision.
+fn _exported(made, state: data.Node) -> data.Node {
+	return ops.with_all(data.member(made, "report"), _both(["path", "revision"], [data.member(made, "path"), data.member(state, "revision")]))
+}
+
+fn _export(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	if len(got)==1 { return _export_of(_param(a, "name"), _document(got[0]), false) }
+	return ops.result(_exported(got[1], got[0]))
+}
+
+fn _simpler(document, cell: data.Node) -> ! {
+	for node in data.member(document, "nodes").items {
+		if !data.has_name(node, "geometry")||data.member(node, "construction").text=="true" { continue }
+		if data.has_name(node, "weights") { fail("regenerate explicit weights after simplifying geometry") }
+		let geometry = data.member(node, "geometry")
+		if !data.has_name(geometry, "modifiers") { data.put(geometry, "modifiers", data.new_list()) }
+		push(data.member(geometry, "modifiers").items, _both(["kind", "cell"], [data.text_of("simplify"), cell]))
+	}
+}
+
+fn _lod(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	let target = _param(a, "target")
+	if ops.text_param(a, "target", "")==ops.text_param(a, "name", "") { fail("LOD target must differ from source") }
+	let file = _file(a, "target")?
+	if len(got)==1 { return ops.hand_over("ask", "exist", ops.words([file])) }
+	if got[1].items[0].text=="true" { fail("LOD target already exists") }
+	let document = _document(got[0])
+	_simpler(document, _param(a, "cell"))?
+	if len(got)==2 { return _export_of(target, document, true) }
+	let state = authored.new_state(document)
+	return _published(file, _none(), state, ops.with_all(_shown(state), _both(["path", "report"], [data.member(got[2], "path"), data.member(got[2], "report")])))
+}
+
+fn _operation(name: str, params: data.Node) -> data.Node {
+	let with = data.new_list()
+	push(with.items, data.text_of(name))
+	push(with.items, params)
+	return ops.hand_over("ask", "operation", with)
+}
+
+fn _graph_name(a: ops.Ask) -> data.Node = _both(["name"], [data.text_of(ops.text_param(a, "graphAsset", ops.text_param(a, "name", "")))])
+
+fn _with_places(graph: data.Node) {
+	var i = 0
+	for node in data.member(graph, "nodes").items {
+		if !data.has_name(node, "position") {
+			let at = data.new_list()
+			push(at.items, data.number_of(20+i%2*200))
+			push(at.items, data.number_of(20+i/2*150))
+			data.put(node, "position", at)
+		}
+		i += 1
+	}
+}
+
+fn _publish_graph(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	if len(got)==1 { return _operation("animation_graph_get", _graph_name(a)) }
+	if !data.has_name(got[1], "error")&&!ops.has_param(a, "expectedGraph") {
+		fail("graph asset already exists; open it or supply expectedGraph before replacing")
+	}
+	if len(got)==2 { return _export_of(_param(a, "name"), _document(got[0]), false) }
+	if len(got)==3 { return _ask("whole", _document(got[0])) }
+	if len(got)==5 { return ops.result(got[4]) }
+	let own = data.member(got[3], "graph")
+	let graph = _object(own) ? own : data.parse(@"{""nodes"":[{""id"":""bind"",""kind"":""bind""}],""output"":""bind""}")?
+	_with_places(graph)
+	data.put(graph, "model", data.member(got[2], "path"))
+	let params = _graph_name(a)
+	data.put(params, "graph", graph)
+	if ops.has_param(a, "expectedGraph") { data.put(params, "expected", _param(a, "expectedGraph")) }
+	return _operation("animation_graph_set", params)
+}
+
+fn _import_graph(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	if len(got)==1 { return _operation("animation_graph_get", _graph_name(a)) }
+	if data.has_name(got[1], "error") { return ops.result(got[1]) }
+	if len(got)==3 { return _commit(a, got[0], got[2])? }
+	return _make("graph", _document(got[0]), _both(["graph"], [data.member(got[1], "graph")]))
+}
+
+fn _apply(a: ops.Ask) -> data.Node! {
+	let kind = ops.text_param(a, "type", "")
+	let types = data.member(a.around, "rules.types")
+	if !data.has_name(types, kind) { fail("unknown type") }
+	let got = ops.answers(a)
+	if len(got)==0 { return _read(a)? }
+	_check(a, got[0])?
+	let old = data.member(data.member(types, kind), "view")
+	let replace = ops.flag_param(a, "replaceView")
+	for key in _BOUND {
+		if !replace&&data.has_name(old, key) { fail("existing view contains model-dependent '"+key+"'; review it or pass replaceView:true") }
+	}
+	if len(got)==1 { return _export_of(_param(a, "name"), _document(got[0]), false) }
+	let moves = _object(data.member(_document(got[0]), "graph"))
+	if moves&&len(got)==2 { return _ask("whole", _document(got[0])) }
+	let done = moves ? 3 : 2
+	if len(got)==done {
+		let view = !replace&&_object(old) ? old : data.new_object()
+		data.put(view, "model", data.member(got[1], "path"))
+		if moves { data.put(view, "animationGraph", data.member(got[2], "graph")) }
+		return _operation("rules_set", _both(["path", "value"], [data.text_of("types."+kind+".view"), view]))
+	}
+	return ops.result(data.has_name(got[done], "error") ? got[done] : _exported(got[1], got[0]))
+}
+
+fn _info(a: ops.Ask) -> data.Node! {
+	let kind = data.member(data.member(a.around, "rules.types"), ops.text_param(a, "type", ""))
+	let model = data.text_in(data.member(kind, "view"), "model", "")
+	if model=="" { fail("type has no model file") }
+	if let found = ops.answer(a) {
+		data.put(found, "path", data.text_of(model))
+		return ops.result(found)
+	}
+	return _ask("info", data.text_of(model))
+}
+
+// ---- scripts, curves, clouds, the catalog
+
+fn _script(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("script", a.params) }
+	let document = _document(got[0])
+	let log = _both(["log"], [data.member(got[0], "log")])
+	if ops.text_param(a, "name", "")=="" { return ops.result(ops.with_all(_both(["document", "ok"], [document, ops.truth(true)]), log)) }
+	let file = _file(a, "name")?
+	if len(got)==1 { return ops.hand_over("ask", "exist", ops.words([file])) }
+	if got[1].items[0].text!="true" {
+		let state = authored.new_state(document)
+		return _published(file, _none(), state, ops.with_all(_shown(state), log))
+	}
+	if len(got)==2 { return _read(a)? }
+	_check(a, got[2])?
+	return _commit(a, got[2], ops.with_all(_both(["document"], [document]), log))?
+}
+
+fn _passed(a: ops.Ask, what: str) -> data.Node! {
+	if let found = ops.answer(a) { return ops.result(found) }
+	return _ask(what, a.params)
+}
+
+fn _curve(a: ops.Ask) -> data.Node! {
+	let dimensions = ops.whole_param(a, "dimensions", 3)
+	if dimensions!=2&&dimensions!=3 { fail("dimensions must be 2 or 3") }
+	return _passed(a, "curve")?
+}
+
+fn _cloud(a: ops.Ask) -> data.Node! = _passed(a, "cloud")?
+
+fn _catalog(a: ops.Ask) -> data.Node! = _passed(a, "catalog")?
+
+// ---- what only a window can show
+
+fn _no_editor(a: ops.Ask) -> data.Node! { fail("animation editor requires a linked Studio session") }
+
+fn _no_preview(a: ops.Ask) -> data.Node! { fail("preview requires a linked HTML5 Studio") }
+
+// One schema for all, as agents know it.
+const _SCHEMA = @"{""properties"":{""name"":{""type"":""string""},""expectedRevision"":{""type"":""integer""},"+
+	@"""document"":{""type"":""object""},""commands"":{""type"":""array""},""preset"":{""type"":""string"","+
+	@"""enum"":[""empty"",""robot""]},""clip"":{""type"":""string""},""time"":{""type"":""number""},"+
+	@"""fps"":{""type"":""integer""},""duration"":{""type"":""number""},""graph"":{""type"":""object""},"+
+	@"""parameters"":{""type"":""object""},""type"":{""type"":""string""},""async"":{""type"":""boolean""},"+
+	@"""jobId"":{""type"":""string""},""yaw"":{""type"":""number""},""pitch"":{""type"":""number""},"+
+	@"""wireframe"":{""type"":""boolean""},""skeleton"":{""type"":""boolean""},""node"":{""type"":""string""},"+
+	@"""skin"":{""type"":""string""},""prefix"":{""type"":""string""},""translation"":{""type"":""array""},"+
+	@"""tracks"":{""type"":""array""},""target"":{""type"":""string""},""cell"":{""type"":""number""},"+
+	@"""replaceView"":{""type"":""boolean""},""tab"":{""type"":""string"",""enum"":[""clips"",""graph""]},"+
+	@"""useGraph"":{""type"":""boolean""},""graphAsset"":{""type"":""string""},"+
+	@"""expectedGraph"":{""type"":""object""},""source"":{""type"":""string""},""x"":{""type"":""number""},"+
+	@"""y"":{""type"":""number""},""dx"":{""type"":""number""},""dy"":{""type"":""number""},"+
+	@"""mode"":{""type"":""string""},""motion"":{""type"":""string"",""enum"":[""static"",""dynamic"",""kinematic""]},"+
+	@"""pieces"":{""type"":""integer""},""seed"":{""type"":""integer""},""origin"":{""type"":""array""},"+
+	@"""values"":{""type"":""object""},""joint"":{""type"":[""object"",""null""]},""keys"":{""type"":""object""},"+
+	@"""interpolation"":{""type"":""string"",""enum"":[""linear"",""step""]},""save"":{""type"":""boolean""},"+
+	@"""clamp"":{""type"":""boolean""},""root"":{""type"":""string"",""enum"":[""static"",""dynamic"",""kinematic""]},"+
+	@"""samples"":{""type"":""integer""},""from"":{""type"":""number""},""to"":{""type"":""number""},"+
+	@"""tolerance"":{""type"":""number""},""spacing"":{""type"":""number""},""against"":{""type"":""array""},"+
+	@"""density"":{""type"":""number""}}}"
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "modeling_inspector_preview",
+			about: "Inspect document or saved name at clip/time. Returns dimensions, anchored marks, shell styles, posed triangles "+
+				"and cut contours/caps. Save document.inspector with modeling_edit.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _inspect,
+		},
+		ops.Op {
+			name: "model_info",
+			about: "Inspect a type model without requiring a visible Models window; lists nodes, clips, materials and loader "+
+				"warnings.",
+			schema: _SCHEMA,
+			needs: "rules.types",
+			run: _info,
+		},
+		ops.Op {
+			name: "modeling_volume_texture_import",
+			about: "Read a project SPVT density texture frame as a portable volumeCsg densityTexture node.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _cloud,
+		},
+		ops.Op {
+			name: "modeling_catalog",
+			about: "Authoring operation catalog, format limits and exact algorithm coverage.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _catalog,
+		},
+		ops.Op {
+			name: "modeling_list",
+			about: "List project model source assets.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _list,
+		},
+		ops.Op {
+			name: "modeling_create",
+			about: "Create a versioned model source; preset empty or robot, or explicit document. Refuses overwrite.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _create,
+		},
+		ops.Op {
+			name: "modeling_get",
+			about: "Read model source and current revision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "modeling_edit",
+			about: "Atomically apply commands; requires expectedRevision. put/remove nodes/materials/clips/skins, parameters, graph "+
+				"or replace.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _edit,
+		},
+		ops.Op {
+			name: "rig_edit",
+			about: "Edit skeleton nodes, skins, vertex influences and graph rig units through the shared authoring transaction.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _edit,
+		},
+		ops.Op {
+			name: "animation_edit",
+			about: "Edit clip channels and keys through the shared authoring transaction.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _edit,
+		},
+		ops.Op {
+			name: "rig_get",
+			about: "Read the shared authoring document with rig, clips, graph and revision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "animation_get",
+			about: "Read the shared authoring document with rig, clips, graph and revision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "modeling_graph_get",
+			about: "Read the shared authoring document with rig, clips, graph and revision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _get,
+		},
+		ops.Op {
+			name: "modeling_undo",
+			about: "Undo/redo an asset edit. Requires expectedRevision; revisions always increase.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _undo,
+		},
+		ops.Op {
+			name: "modeling_redo",
+			about: "Undo/redo an asset edit. Requires expectedRevision; revisions always increase.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _redo,
+		},
+		ops.Op {
+			name: "modeling_validate",
+			about: "Validate geometry, hierarchy, skin weights, clips and compile graph with actual model. No writes.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "rig_validate",
+			about: "Validate geometry, hierarchy, skin weights, clips and compile graph with actual model. No writes.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "modeling_graph_validate",
+			about: "Validate geometry, hierarchy, skin weights, clips and compile graph with actual model. No writes.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "modeling_graph_set",
+			about: "Validate and save graph in model source. Requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _set_graph,
+		},
+		ops.Op {
+			name: "animation_sample",
+			about: "Sample clip or graph at time; returns local transforms and world joint positions. No writes.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _sample,
+		},
+		ops.Op {
+			name: "animation_bake",
+			about: "Bake graph to editable clip keys. Requires expectedRevision, duration, fps; optional graph and parameters.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _bake,
+		},
+		ops.Op {
+			name: "modeling_build",
+			about: "Build and report a document. async=true starts a bounded background job; poll modeling_job_status.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _build,
+		},
+		ops.Op {
+			name: "modeling_job_status",
+			about: "Poll/collect or cancel a background build. Completed result is consumed once.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _job_status,
+		},
+		ops.Op {
+			name: "modeling_job_cancel",
+			about: "Poll/collect or cancel a background build. Completed result is consumed once.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _job_cancel,
+		},
+		ops.Op {
+			name: "rig_auto_weights",
+			about: "Generate editable nearest-bone segment weights (up to four influences). Requires node, skin, expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _weights,
+		},
+		ops.Op {
+			name: "modeling_duplicate",
+			about: "Duplicate a rigid node subtree with stable prefixed IDs. Requires node, prefix, expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _duplicate,
+		},
+		ops.Op {
+			name: "animation_generate",
+			about: "Generate editable motion keys. tracks: node/path/axis/wave(sine,spin,fold,"+
+				"recoil)/amplitude/frequency/phase/offset. Requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _generate,
+		},
+		ops.Op {
+			name: "modeling_lod",
+			about: "Create and export a separate simplified source asset. Requires expectedRevision, target, cell; preserves "+
+				"node/clip names. Explicit skin weights must be regenerated.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _lod,
+		},
+		ops.Op {
+			name: "modeling_script",
+			about: "Run a sandboxed Lua model script (node/material/part/instance/parameter/set/print, loops and math) and return "+
+				"the document; with name save it as a new revision (expectedRevision if it exists).",
+			schema: _SCHEMA,
+			needs: "",
+			run: _script,
+		},
+		ops.Op {
+			name: "modeling_live_packet",
+			about: "Build a model (name or document, optional parameters) as a LivePatch Model packet for target "+
+				"model:TYPE[:INDEX]; pass kind/target/payload_base64 to livepatch_propose.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _live,
+		},
+		ops.Op {
+			name: "modeling_pick",
+			about: "Ray-pick the model preview at x,y (0..1, y down; same yaw/pitch as modeling_preview, bind pose): node, triangle,"+
+				" point, normal and a ready extrude selection.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _pick,
+		},
+		ops.Op {
+			name: "modeling_snap",
+			about: "Snap a world point to the built model (name or document): targets [vertex, edge, face, grid] in priority order, "+
+				"radius, grid step, node (only this node), exclude; returns kind, position, normal, node, distance.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _snap,
+		},
+		ops.Op {
+			name: "modeling_place",
+			about: "Place a node on another node's surface (onto): ray from origin along direction, or the nearest surface point to "+
+				"origin; offset along the normal, align (+Y to the normal, default true), forward, spin degrees. Saves the next "+
+				"revision; requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _place,
+		},
+		ops.Op {
+			name: "modeling_mirror",
+			about: "Add a mirrored copy of a top-level node (newId) across its parent's plane axis (x, y or z through the parent "+
+				"origin); requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _mirror,
+		},
+		ops.Op {
+			name: "modeling_joints",
+			about: "List the joints of a model (name or document): node, parent, type (hinge|slider|ball|fixed), axis and pivot in "+
+				"parent and world space, limits, value (hinge degrees, slider metres), bound parameter, moving nodes, physics.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _joints,
+		},
+		ops.Op {
+			name: "modeling_joint_set",
+			about: "Add, replace or (joint null) remove the joint of a node: {type: hinge|slider|ball|fixed, axis, pivot (parent "+
+				"space) or axisWorld / pivotWorld (model space, e.g. a picked point), limits [min,max] (hinge degrees, slider "+
+				"metres), cone (ball degrees), value, physics {motor, spring, collide, density}}. Saves the next revision; "+
+				"requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _joint,
+		},
+		ops.Op {
+			name: "modeling_joint_pose",
+			about: "Set joint values {node: value} (hinge degrees, slider metres, ball [x,y,z] degrees), clamped to the limits "+
+				"unless clamp:false; a value bound to a parameter sets the parameter. save:true with name and expectedRevision "+
+				"stores the next revision, otherwise returns the posed document.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _pose,
+		},
+		ops.Op {
+			name: "modeling_joint_clip",
+			about: "Write a clip that animates joints: clip id, keys {node: [[time, value], ...]}, interpolation linear|step. Build "+
+				"turns the keys into rotation/translation channels (hinge keys every 5 degrees, the pivot stays put). Saves the "+
+				"next revision; requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _joint_clip,
+		},
+		ops.Op {
+			name: "modeling_joint_physics",
+			about: "Physics scene for engine/physics World from a model's joints (name or document): one box body per rigid group, "+
+				"hinge/slider/ball/fixed joints with world pivot and axis, value, limits (radians/metres), motor, spring. root "+
+				"static|dynamic|kinematic (default static), motion of the moving parts, prefix, origin, density.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _physics,
+		},
+		ops.Op {
+			name: "modeling_joint_sweep",
+			about: "Swing one hinge or slider (node) through its range and report where its moving parts hit the rest of the model "+
+				"(name or document): samples 2..256, from, to (default the limits), tolerance (penetration depth, m), spacing "+
+				"(surface test grid, m), against [node ids]. Returns per-sample clearance / penetration, freeRange around the "+
+				"current value, hitBelow / hitAbove and blocked.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _sweep,
+		},
+		ops.Op {
+			name: "modeling_curve",
+			about: "Sample a curve (point list or {type: polyline|catmullRom|bezier|circle|rect, points, closed, samples, round, "+
+				"radius, size, angle, center, resample, offset}) in 2 or 3 dimensions; returns points, closed, length and count.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _curve,
+		},
+		ops.Op {
+			name: "modeling_describe",
+			about: "Describe a built model (name or document): overall size, per-node world bounds, materials, triangles, and "+
+				"warnings for floating parts, tiny parts and a bottom off y=0.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _describe,
+		},
+		ops.Op {
+			name: "modeling_collision",
+			about: "Fit Box3D collision shapes to a model (name or document): per-part and whole box/sphere/capsule, mode \"mesh\" "+
+				"adds a welded static mesh; returns ready physics scene bodies for motion static|dynamic|kinematic.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _collision,
+		},
+		ops.Op {
+			name: "modeling_fracture",
+			about: "Split a node into 2..32 editable Voronoi pieces (seeded) and save the next revision; returns pieces and bonds "+
+				"(shared face area) for FRACTURE members/bonds. Requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _fracture,
+		},
+		ops.Op {
+			name: "modeling_texture_bake",
+			about: "Bake textures of a model (name or document): every node with a \"bake\" key, or set one with node + bake "+
+				"{source,resolution,maps,distance,aoSamples,aoDistance,padding,lods,wear}. Returns per-node reports and PNG "+
+				"thumbnails (thumbnail 0..512 px, default 128). save:true with name and expectedRevision stores the bake key.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _textures,
+		},
+		ops.Op {
+			name: "destruction_bake",
+			about: "Fracture a model node into 2..32 Voronoi pieces (seeded), save the next revision and write "+
+				"models/<name>.destruction.json (format aiverse.destruction v1: intact root chunk, pieces, bonds, health, "+
+				"anchors). Options: intact, healthPerCubicMeter, strengthPerSquareMeter, massPerCubicMeter, anchorBelow, "+
+				"material, interiorMaterial. Requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _shatter,
+		},
+		ops.Op {
+			name: "destruction_inspect",
+			about: "Summarise models/<name>.destruction.json: chunk/bond counts, levels, anchors, top-level mass, runtimeFracture "+
+				"and warnings (no anchor, loose chunks).",
+			schema: _SCHEMA,
+			needs: "",
+			run: _pieces_info,
+		},
+		ops.Op {
+			name: "destruction_preview",
+			about: "Simulate models/<name>.destruction.json headless with the game's SHATTER tick: shots [{chunk, amount} or {at:[x,"+
+				"y,z], radius, amount}] one per tick, then ticks (1..2000, default 60). Returns every chunk's state "+
+				"(standing/broken/fallen/dormant) and box, runtime split pieces, debris bodies and a state checksum. Optional "+
+				"runtimeFracture {pieces, grid, maxLevel, minSize, bondPerFace} overrides the asset's. Optional settings "+
+				"{loadPaths, sharedLoad (weight shared over all supports, supports only from below), bendingLoad (off-centre "+
+				"loads bend the support joints: a slab left on one edge tears), debris {brittle, scatter m/s, tumble Q8, topple "+
+				"Q14, splitOnDetach, splitOnImpact m/s (falls whole, breaks into Voronoi pieces on landing), maxBodies, "+
+				"lifetime}}.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _pieces_fall,
+		},
+		ops.Op {
+			name: "modeling_gizmo",
+			about: "Move, rotate or scale one document node by a drag dx,dy (fractions of the preview view, yaw/pitch as in "+
+				"modeling_preview) and save the next revision; optional snap {move metres, angle degrees, scale step}; requires "+
+				"expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _gizmo,
+		},
+		ops.Op {
+			name: "modeling_sculpt",
+			about: "Sculpt one brush stroke (push|pull|smooth|flatten|mask|unmask|maskInvert|maskClear) into a node and save the "+
+				"next revision. Either points drawn on the preview ([x,y,pressure?] in 0..1, y down, yaw/pitch as "+
+				"modeling_preview; node from the first hit or `node`; radiusView or radius) or `stroke` with node-local points "+
+				"[x,y,z,nx,ny,nz,pressure] and `node`. strength 0..1, spacing, symmetry \"x\"|\"xz\".... Requires "+
+				"expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _sculpt,
+		},
+		ops.Op {
+			name: "modeling_export",
+			about: "Export current model to models/<name>.glb with nodes, PBR, skins and clips; requires expectedRevision.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _export,
+		},
+		ops.Op {
+			name: "modeling_graph_publish",
+			about: "Export model and publish a graph snapshot to animations/. Requires expectedRevision; existing graph needs "+
+				"expectedGraph.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _publish_graph,
+		},
+		ops.Op {
+			name: "modeling_graph_import",
+			about: "Import a saved animations/ graph snapshot into model source. Requires expectedRevision and optional graphAsset.",
+			schema: _SCHEMA,
+			needs: "",
+			run: _import_graph,
+		},
+		ops.Op {
+			name: "modeling_apply",
+			about: "Export and assign model and graph to an existing type. Requires expectedRevision; replaceView:true replaces "+
+				"incompatible prior view bindings.",
+			schema: _SCHEMA,
+			needs: "rules.types",
+			run: _apply,
+		},
+		ops.Op {
+			name: "animation_editor",
+			about: "Open an authoring asset in the animation editor; tab=clips|graph.",
+			schema: _SCHEMA,
+			needs: "window",
+			run: _no_editor,
+		},
+		ops.Op {
+			name: "modeling_preview",
+			about: "Show authoring model in editor; time/clip, yaw/pitch, wireframe/skeleton. Returns screenshot of this asset "+
+				"revision.",
+			schema: _SCHEMA,
+			needs: "window",
+			run: _no_preview,
+		},
+		ops.Op {
+			name: "animation_preview",
+			about: "Show authoring model in editor; time/clip, yaw/pitch, wireframe/skeleton. Returns screenshot of this asset "+
+				"revision.",
+			schema: _SCHEMA,
+			needs: "window",
+			run: _no_preview,
+		},
+	]
+}
+
+test "nodes of a document" {
+	let model = data.parse(@"{""nodes"":[{""id"":""a"",""geometry"":{},""bake"":{}},{""id"":""b"",""position"":[1,2]},{""id"":""c""}]}")?
+	_with_places(model)
+	assert data.write(data.member(model.items[0].items[2], "position"))=="[20,170]"
+	_simpler(model, data.number_of(2))?
+	assert data.write(data.member(model.items[0].items[0], "geometry"))==@"{""modifiers"":[{""kind"":""simplify"",""cell"":2}]}"
+	_with_bake(model, "a", data.nothing())?
+	assert !data.has_name(data.member(model, "nodes").items[0], "bake")
+	if let _ = _with_bake(model, "d", data.nothing()) { assert false } else e { assert e=="unknown node 'd'" }
+}
+
+test "a long past loses its oldest steps" {
+	var word = "0123456789abcdef"
+	for i in 0..20 { word += word }
+	var state = authored.new_state(data.text_of(word))
+	for i in 0..3 { state = authored.changed(state, data.text_of(word)) }
+	assert len(_text(state))<=_MOST+100
+	assert len(data.member(state, "undo").items)==0
+}

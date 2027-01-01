@@ -1,4 +1,4 @@
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/render/shaders/generated/canvas_draw.h"
 #include "RenderTexture.h"
 #include <algorithm>
 #include <cmath>
@@ -7,49 +7,6 @@
 
 namespace nemi::render {
 namespace {
-const char* vs = R"(
-layout(location=0) in vec2 pos;
-layout(std140) uniform U0 { vec4 ends; vec4 color; vec4 params; };
-out vec2 uv;
-void main(){uv=pos;gl_Position=vec4(pos.x*2.0-1.0,(pos.y*2.0-1.0)*params.z,0,1);}
-)";
-const char* fs = R"(
-layout(std140) uniform U0 { vec4 ends; vec4 color; vec4 params; };
-in vec2 uv; out vec4 outColor;
-void main(){
- vec2 p=uv*vec2(params.w,1), a=ends.xy*vec2(params.w,1), b=ends.zw*vec2(params.w,1);
- vec2 d=b-a; float t=clamp(dot(p-a,d)/max(dot(d,d),0.0000001),0.0,1.0);
- float coverage=1.0-smoothstep(params.x-params.y,params.x,length(p-a-d*t));
- outColor=vec4(color.rgb,color.a*coverage);
-}
-)";
-const char* msl = NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U {float4 ends,color,params;};
-struct In {float2 pos [[attribute(0)]];}; struct Out {float4 pos [[position]];float2 uv;};
-vertex Out vs_main(In i [[stage_in]],constant U& u [[buffer(1)]]){
- Out o; o.uv=i.pos;o.pos=float4(i.pos.x*2-1,(i.pos.y*2-1)*u.params.z,0,1);return o;
-}
-fragment float4 fs_main(Out i [[stage_in]],constant U& u [[buffer(1)]]){
- float2 p=i.uv*float2(u.params.w,1),a=u.ends.xy*float2(u.params.w,1),b=u.ends.zw*float2(u.params.w,1);
- float2 d=b-a;float t=clamp(dot(p-a,d)/max(dot(d,d),0.0000001f),0.0f,1.0f);
- float coverage=1-smoothstep(u.params.x-u.params.y,u.params.x,length(p-a-d*t));
- return float4(u.color.rgb,u.color.a*coverage);
-}
-)");
-const char* blitFS=R"(
-layout(std140) uniform U0 { vec4 ends; vec4 color; vec4 params; };
-uniform sampler2D tex0;in vec2 uv;out vec4 outColor;
-void main(){outColor=texture(tex0,(uv-ends.xy)/ends.zw);}
-)";
-const char* blitMSL=NEMI_MSL_SOURCE(R"(
-#include <metal_stdlib>
-using namespace metal;
-struct U {float4 ends,color,params;};struct In {float2 pos [[attribute(0)]];};struct Out {float4 pos [[position]];float2 uv;};
-vertex Out vs_main(In i [[stage_in]],constant U& u [[buffer(1)]]){Out o;o.uv=i.pos;o.pos=float4(i.pos.x*2-1,(i.pos.y*2-1)*u.params.z,0,1);return o;}
-fragment float4 fs_main(Out i [[stage_in]],constant U& u [[buffer(1)]],texture2d<float> tex0 [[texture(0)]],sampler s [[sampler(0)]]){return tex0.sample(s,(i.uv-u.ends.xy)/u.ends.zw);}
-)");
 
 }
 bool RenderTexture::init(gfx::Device& dev,int w,int h){
@@ -65,12 +22,12 @@ bool RenderTexture::init(gfx::Device& dev,int w,int h){
  try {
   gfx::TextureDesc td;td.width=w;td.height=h;td.renderTarget=true;td.label="Lua render texture";
   texture_=dev.createTexture(td);
-  gfx::ShaderDesc sd;sd.glslVertex=vs;sd.glslFragment=fs;sd.msl=msl;sd.label="canvas brush";
+  gfx::ShaderDesc sd;sd.glslVertex=canvas_draw::brush::kVertex;sd.glslFragment=canvas_draw::brush::kFragment;sd.msl=canvas_draw::brush::kMetal;sd.label="canvas brush";
   shader_=dev.createShader(sd);
   gfx::PipelineDesc pd;pd.shader=shader_;pd.attrs[0]={0,gfx::VertexFormat::Float2,0};pd.attrCount=1;pd.stride=sizeof(float)*2;
   pd.depthTest=false;pd.depthWrite=false;pd.cull=gfx::CullMode::None;pd.blend=gfx::BlendMode::Alpha;pd.indexType=gfx::IndexType::None;
   if(shader_.valid())pipe_=dev.createPipeline(pd);
-  sd.glslFragment=blitFS;sd.msl=blitMSL;sd.textureSlots=1;sd.label="canvas blit";blitShader_=dev.createShader(sd);
+  sd.glslVertex=canvas_draw::copy::kVertex;sd.glslFragment=canvas_draw::copy::kFragment;sd.msl=canvas_draw::copy::kMetal;sd.textureSlots=1;sd.label="canvas blit";blitShader_=dev.createShader(sd);
   pd.shader=blitShader_;pd.blend=gfx::BlendMode::Opaque;if(blitShader_.valid())blitPipe_=dev.createPipeline(pd);
   if(!texture_.valid()||!shader_.valid()||!pipe_.valid()||
      !blitShader_.valid()||!blitPipe_.valid()){

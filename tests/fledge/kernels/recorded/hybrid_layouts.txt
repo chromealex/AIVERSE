@@ -1,0 +1,12 @@
+buffer brick 14*0
+buffer rays 3*0 2*3f800000 2*0 3e800000
+buffer hits 8*0
+run field_trace traceVolume 1 3*0 2*3f800000 0 3f800000 0 3 1 0 1 8 e 2*0 : brick rays hits
+check hits 8 538927875428
+buffer evidence 8*1
+run field_trace answers 1 1 3*0 : hits evidence
+check evidence 8 762324531648
+buffer sources 4*3f800000 3e800000 3f000000 3f400000 3f800000 4*3f000000 4*0
+buffer result 8*0
+run mixed_rays lightOf 1 1 3*0 : sources evidence result
+check result 8 782013822969

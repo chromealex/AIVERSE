@@ -1,0 +1,124 @@
+// The readers of rules and of the parts of maps that speak about rules, for engine/game/GameData.cpp and its neighbours: a document and lists of
+// numbers in the order of rules_packets.fdg come in, one list of numbers goes out.
+use game_rows as doc
+use packet
+use real
+use rules_data
+use rules_doc as rules
+use rules_environment
+use rules_fields
+use rules_game
+use rules_modes
+use rules_names
+use rules_packets
+use rules_raid
+use rules_triggers
+use routes_data
+
+fn _root() -> doc.At = doc.At { row: 0 }
+
+// The document behind another one.
+fn _next[T: real.Real](b: rules.Book[T], j: doc.At) -> doc.At = doc.At { row: doc.after(b.doc, j.row) }
+
+fn whole[T: real.Real+packet.Sent](b: rules.Book[T], controllers: [str]) -> [long]! {
+	let r = rules_game.load_rules(b, _root(), controllers)?
+	let p = packet.new_packet()
+	rules_packets.put_rules(b, p, r)
+	return p.n
+}
+
+fn raid[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	rules_raid.load_raid_rules(b, r, _root())?
+	let p = packet.new_packet()
+	rules_packets.put_raid_rules(b, p, r.raid)
+	return p.n
+}
+
+fn map_raid[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let p = packet.new_packet()
+	rules_packets.put_raid_rules(b, p, rules_raid.raid_rules_for_map(b, r, _root())?)
+	return p.n
+}
+
+// `n` has the rules and then the fields that the map changes.
+fn map_fields[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let from = packet.opened(n)
+	let r = rules_packets.take_rules(from, b.one)
+	let defs: [rules_data.GridFieldDef[T]] = []
+	for _ in 0..packet.number(from) { push(defs, rules_packets.take_grid_field_def(from, b.one)) }
+	rules_fields.apply_map_grid_fields(b, defs, _root(), r)?
+	let p = packet.new_packet()
+	packet.put(p, len(defs))
+	for d in defs { rules_packets.put_grid_field_def(b, p, d) }
+	return p.n
+}
+
+fn modes[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let p = packet.new_packet()
+	rules_packets.put_modes_rules(b, p, rules_modes.parse_modes(b, r, _root())?)
+	return p.n
+}
+
+fn timed_rules[T: real.Real+packet.Sent](b: rules.Book[T], n: [long], where: str) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let all = rules_modes.parse_timed_rules(b, r, where, _root())?
+	let p = packet.new_packet()
+	packet.put(p, len(all))
+	for x in all { rules_packets.put_timed_rule(b, p, x) }
+	return p.n
+}
+
+fn victory[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let p = packet.new_packet()
+	rules_packets.put_victory_rules(b, p, rules_game.load_victory(b, _root(), rules_packets.take_victory_rules(packet.opened(n), b.one))?)
+	return p.n
+}
+
+fn flow_fields[T: real.Real+packet.Sent](b: rules.Book[T], n: [long], where: str) -> [long]! {
+	let r = rules_packets.take_flow_field_rules(packet.opened(n), b.one)
+	rules_game.load_flow_field_rules(b, _root(), r, where)?
+	let p = packet.new_packet()
+	rules_packets.put_flow_field_rules(b, p, r)
+	return p.n
+}
+
+fn route_rules[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_route_rules(packet.opened(n), b.one)
+	routes_data.read_rules(b, _root(), r)?
+	let p = packet.new_packet()
+	rules_packets.put_route_rules(b, p, r)
+	return p.n
+}
+
+fn computer_player[T: real.Real+packet.Sent](b: rules.Book[T], where: str) -> [long]! {
+	let p = packet.new_packet()
+	rules_packets.put_ai_player_rules(b, p, rules_game.parse_ai_player_rules(b, _root(), where)?)
+	return p.n
+}
+
+// Triggers of the rules, areas of the map, and its triggers.
+fn triggers[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let out: rules_data.TriggerSet[T] = rules_data.TriggerSet { defs: [], area_names: [], areas: [] }
+	let areas = _next(b, _root())
+	rules_triggers.load_triggers(b, r, _root(), areas, _next(b, areas), out)?
+	let p = packet.new_packet()
+	rules_packets.put_trigger_set(b, p, out)
+	return p.n
+}
+
+// "environment" of the rules and of the map.
+fn environment[T: real.Real+packet.Sent](b: rules.Book[T], n: [long]) -> [long]! {
+	let r = rules_packets.take_rules(packet.opened(n), b.one)
+	let out = rules_environment.fresh_environment(b)
+	rules_environment.load_environment(b, out, r, _root(), _next(b, _root()))?
+	let p = packet.new_packet()
+	rules_packets.put_env_def(b, p, out)
+	return p.n
+}
+
+// The number of a stat that rules change, or -1.
+fn stat(name: str) -> int = rules_names.known_stat(name) ? rules_data.ordinal_stat(rules_names.stat_named(name)) : -1

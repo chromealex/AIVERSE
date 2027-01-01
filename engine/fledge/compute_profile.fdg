@@ -1,0 +1,325 @@
+// Where each algorithm of compute_twins.fdg ran, on the CPU or the GPU, and what it cost, frame by frame (engine/compute/ComputeProfile.h). A host
+// owns the profiler and gives it to those who calculate; nothing of it ever gets into a simulation. Off, a call costs two reads.
+// Any thread may count; the rest is for the thread of the host, and what has a GPU in it for the thread of the device.
+use compute_policy
+use compute_twins
+use gpu
+use gpu_times
+use time
+
+const CPU = 0
+const GPU = 1
+const MOST_FRAMES = 600 // of a capture
+const _PENDING = 64
+const _POLLS = 240 // a time that did not come after so many looks will not come
+
+// Counters of an algorithm.
+const _CPU_NS = 0
+const _GPU_NS = 1 // of the host
+const _UP = 2
+const _DOWN = 3
+const _CPU_CALLS = 4
+const _GPU_CALLS = 5
+const _UNTIMED = 6
+const _COUNTERS = 7
+
+const _CAPTURES = 0
+const _WATCHES = 1
+
+struct ComputeFrame {
+	index: long // the number that the host gives it
+	cpu_ms, gpu_ms: f64 // of the whole frame, 0 if not known
+	twins: [compute_policy.ComputeStats]
+}
+
+struct _Pending {
+	tag, frame: long
+	twin, polls: int
+}
+
+struct Profiler {
+	flags: atomics
+	live: atomics
+	target: int
+	closed: long // frames that ended while it was on: the number of the one that runs
+	base: long // the first of the capture
+	early: [compute_policy.ComputeStats] // times of the GPU for the frame that runs
+	recent: [compute_policy.ComputeStats] // and those that the policy has not taken
+	last: ComputeFrame
+	frames: [ComputeFrame]
+	pending: [_Pending]
+	dropped: long
+}
+
+fn _nothing() -> [compute_policy.ComputeStats] {
+	return array(compute_twins.COUNT, compute_policy.ComputeStats { cpu_ns: 0, gpu_host_ns: 0, gpu_ns: 0, upload: 0, readback: 0, cpu_calls: 0, gpu_calls: 0, gpu_timed: 0, gpu_untimed: 0 })
+}
+
+fn new_profiler() -> Profiler {
+	return Profiler {
+		flags: atomics(2), live: atomics(compute_twins.COUNT*_COUNTERS), target: 0, closed: 0, base: 0, early: _nothing(), recent: _nothing(),
+		last: ComputeFrame { index: 0, cpu_ms: 0.0, gpu_ms: 0.0, twins: _nothing() }, frames: [], pending: [], dropped: 0
+	}
+}
+
+fn capturing(p: Profiler) -> bool = atomic_get(p.flags, _CAPTURES)!=0
+fn watching(p: Profiler) -> bool = atomic_get(p.flags, _WATCHES)!=0
+fn active(p: Profiler) -> bool = capturing(p)||watching(p)
+
+fn _reset(p: Profiler) {
+	for i in 0..len(p.live) { atomic_set(p.live, i, 0) }
+	p.early = _nothing()
+	p.recent = _nothing()
+	p.pending = []
+}
+
+// Counts frame after frame and keeps only the last one: for the choice of paths.
+fn watch(p: Profiler, on: bool) {
+	if on&&!active(p) { _reset(p) }
+	atomic_set(p.flags, _WATCHES, on ? 1 : 0)
+}
+
+// Keeps the next `frames` frames; false if that is none or too many.
+fn start(p: Profiler, frames: int) -> bool {
+	if frames<1||frames>MOST_FRAMES { return false }
+	if !active(p) { _reset(p) }
+	p.frames = []
+	p.dropped = 0
+	p.target = frames
+	p.base = p.closed
+	atomic_set(p.flags, _CAPTURES, 1)
+	return true
+}
+
+// The frames stay, and late times still find theirs.
+fn stop(p: Profiler) { atomic_set(p.flags, _CAPTURES, 0) }
+
+// ---- counting
+
+fn _count(p: Profiler, twin, what: int, n: long) {
+	if compute_twins.known(twin) { atomic_add(p.live, twin*_COUNTERS+what, n) }
+}
+
+fn add_call(p: Profiler, twin, path: int, ns: long) {
+	_count(p, twin, path==CPU ? _CPU_CALLS : _GPU_CALLS, 1)
+	add_host_time(p, twin, path, ns)
+}
+
+// Time of a call that has been counted: what the host waited before and after it.
+fn add_host_time(p: Profiler, twin, path: int, ns: long) { _count(p, twin, path==CPU ? _CPU_NS : _GPU_NS, ns) }
+
+fn add_transfer(p: Profiler, twin: int, up, down: long) {
+	_count(p, twin, _UP, up)
+	_count(p, twin, _DOWN, down)
+}
+
+// Before a call: when it began, or -1 if nobody counts.
+fn begin(p: Profiler?) -> long {
+	if let q = p { if active(q) { return time.monotonic() } }
+	return -1
+}
+
+// After it, with what `begin` gave.
+fn end(p: Profiler?, twin, path: int, began: long) {
+	if began<0 { return }
+	if let q = p { add_call(q, twin, path, max(0, time.monotonic()-began)) }
+}
+
+// ---- times of the GPU
+
+// Parts of frames of one device that wait for their times. All who time parts on a device use the same one.
+struct Timer {
+	h: [long]
+	parts: [gpu_times.ScopeTag]
+	old: [gpu_times.GpuTime]
+}
+
+fn new_timer() -> Timer {
+	return Timer {
+		h: array(gpu_times.SCOPE_HEAD, 0), parts: array(gpu_times.WAITING, gpu_times.ScopeTag { raw: 0, fence: 0, ms: 0.0, state: 0 }),
+		old: array(gpu_times.OLD, gpu_times.GpuTime { tag: 0, ms: 0.0, client: 0, valid: false })
+	}
+}
+
+struct Scope {
+	began: long
+	tag: long // 0: the device does not time it
+}
+
+// Around what is written down for the GPU, in a frame and outside of passes. A device has one scope at a time: one inside another is counted
+// without its time.
+fn begin_gpu(p: Profiler?, t: Timer, g: gpu.Gpu) -> Scope {
+	let began = begin(p)
+	if began<0 { return Scope { began: -1, tag: 0 } }
+	let fence = gpu.fence(g)
+	let tag = fence==0 ? 0 : gpu_times.scope(t.h, t.parts, fence)
+	if tag==0||!gpu.begin_scope(g, tag) { return Scope { began, tag: 0 } }
+	t.h[gpu_times.PARTS] += 1
+	return Scope { began, tag }
+}
+
+fn end_gpu(p: Profiler?, g: gpu.Gpu, twin: int, s: Scope) {
+	if s.began<0 { return }
+	if s.tag!=0 { gpu.end_scope(g) }
+	if let q = p { pend(q, twin, s.tag) }
+	end(p, twin, GPU, s.began)
+}
+
+fn pend(p: Profiler, twin: int, tag: long) {
+	if !compute_twins.known(twin)||!active(p) { return }
+	if tag==0 {
+		_count(p, twin, _UNTIMED, 1)
+	} else if len(p.pending)>=_PENDING {
+		p.dropped += 1
+	} else {
+		push(p.pending, _Pending { tag, frame: p.closed, twin, polls: 0 })
+	}
+}
+
+// Takes what the device has measured.
+fn poll(t: Timer, g: gpu.Gpu) {
+	for x in gpu.take_times(g, true) { gpu_times.scope_arrive(t.h, t.parts, t.old, x.tag, x.ms, x.valid) }
+	if t.h[gpu_times.PARTS]!=0 { gpu_times.scope_expire(t.h, t.parts, gpu.done_fence(g)) }
+}
+
+// Gives the times that came to the frames that asked for them. In each frame while some wait, also after `stop`.
+fn resolve(p: Profiler, t: Timer) {
+	let left: [_Pending] = []
+	let got = [gpu_times.GpuTime { tag: 0, ms: 0.0, client: 0, valid: false }]
+	for x in p.pending {
+		if gpu_times.scope_take(t.h, t.parts, got, x.tag) {
+			if !got[0].valid { continue }
+			let ns = long(max(0.0, got[0].ms)*1e6)
+			_timed(p.recent, x.twin, ns)
+			if x.frame==p.closed { _timed(p.early, x.twin, ns) }
+			else if x.frame>=p.base&&x.frame-p.base<len(p.frames) { _timed(p.frames[int(x.frame-p.base)].twins, x.twin, ns) }
+			continue
+		}
+		x.polls += 1
+		if x.polls>_POLLS { p.dropped += 1 } else { push(left, x) }
+	}
+	p.pending = left
+}
+
+fn _timed(s: [compute_policy.ComputeStats], twin: int, ns: long) {
+	s[twin].gpu_ns += u64(ns)
+	s[twin].gpu_timed += 1
+}
+
+// What came since the last call, of each algorithm: only the times of the GPU.
+fn take_gpu(p: Profiler) -> [compute_policy.ComputeStats] {
+	let out = p.recent
+	p.recent = _nothing()
+	return out
+}
+
+// ---- frames
+
+// Most algorithms do not run in a frame, and a read costs less than an exchange.
+fn _taken(p: Profiler, at: int) -> long {
+	let n = atomic_get(p.live, at)
+	if n!=0 { atomic_add(p.live, at, -n) }
+	return n
+}
+
+// Once a frame, after `poll` and `resolve`.
+fn end_frame(p: Profiler, index: long, cpu_ms, gpu_ms: f64) {
+	if !active(p) { return }
+	let twins = p.early
+	for i in 0..len(twins) {
+		let at = i*_COUNTERS
+		twins[i].cpu_calls = _taken(p, at+_CPU_CALLS)
+		twins[i].gpu_calls = _taken(p, at+_GPU_CALLS)
+		twins[i].gpu_untimed = _taken(p, at+_UNTIMED)
+		twins[i].cpu_ns = u64(_taken(p, at+_CPU_NS))
+		twins[i].gpu_host_ns = u64(_taken(p, at+_GPU_NS))
+		twins[i].upload = u64(_taken(p, at+_UP))
+		twins[i].readback = u64(_taken(p, at+_DOWN))
+	}
+	p.last = ComputeFrame { index, cpu_ms, gpu_ms, twins }
+	p.early = _nothing()
+	p.closed += 1
+	if !capturing(p) { return }
+	push(p.frames, p.last)
+	if len(p.frames)>=p.target { stop(p) }
+}
+
+fn totals(p: Profiler) -> [compute_policy.ComputeStats] {
+	let sum = _nothing()
+	for f in p.frames { compute_policy.add(sum, f.twins) }
+	return sum
+}
+
+fn calls(s: compute_policy.ComputeStats) -> long = long(s.cpu_calls)+long(s.gpu_calls)
+
+// ---- tests
+
+fn _call(live: Profiler, twin: int) {
+	let s = begin(live)
+	add_transfer(live, twin, 16, 4)
+	end(live, twin, CPU, s)
+}
+
+// As a device that has done all it was given.
+fn _scope(p: Profiler, t: Timer, twin: int, fence: long) -> long {
+	let tag = gpu_times.scope(t.h, t.parts, fence)
+	t.h[gpu_times.PARTS] += 1
+	pend(p, twin, tag)
+	add_call(p, twin, GPU, 5)
+	return tag
+}
+
+test "off it counts nothing" {
+	let p = new_profiler()
+	assert begin(p)==-1&&begin(none)==-1
+	end_frame(p, 1, 0.0, 0.0)
+	assert len(p.frames)==0&&!start(p, 0)&&!start(p, MOST_FRAMES+1)
+}
+
+test "calls of many threads and late times of the GPU" {
+	let p = new_profiler()
+	let orca = compute_twins.index("nav.orca")
+	let noise = compute_twins.index("noise.integer_noise")
+	assert start(p, 3)
+	let flags = p.flags
+	let live = p.live
+	parallel for i in 0..1000 { atomic_add(live, orca*_COUNTERS+_CPU_CALLS, atomic_get(flags, _CAPTURES)) }
+	_call(p, orca)
+	end_frame(p, 10, 12.5, 7.0)
+	assert len(p.frames)==1&&p.frames[0].index==10&&p.frames[0].cpu_ms==12.5&&p.frames[0].gpu_ms==7.0
+	let first = p.frames[0].twins[orca]
+	assert first.cpu_calls==1001&&first.upload==16&&first.readback==4&&first.gpu_calls==0
+
+	// a time that comes after its frame has ended, and a call that the device does not time
+	let t = new_timer()
+	let a = _scope(p, t, noise, 1)
+	pend(p, noise, 0)
+	add_call(p, noise, GPU, 5)
+	resolve(p, t)
+	end_frame(p, 11, 0.0, 0.0)
+	assert p.frames[1].twins[noise].gpu_calls==2&&p.frames[1].twins[noise].gpu_untimed==1&&p.frames[1].twins[noise].gpu_timed==0
+	let b = _scope(p, t, noise, 2)
+	gpu_times.scope_arrive(t.h, t.parts, t.old, a, 0.25, true)
+	gpu_times.scope_arrive(t.h, t.parts, t.old, b, 0.5, true)
+	resolve(p, t)
+	assert p.frames[1].twins[noise].gpu_timed==1&&p.frames[1].twins[noise].gpu_ns==250000
+	end_frame(p, 12, 0.0, 0.0)
+	assert len(p.frames)==3&&!capturing(p)&&!active(p)
+	assert p.frames[2].twins[noise].gpu_timed==1&&p.frames[2].twins[noise].gpu_ns==500000
+	let all = totals(p)
+	assert all[noise].gpu_calls==3&&all[noise].gpu_ns==750000&&calls(all[orca])==1001
+	assert take_gpu(p)[noise].gpu_ns==750000&&take_gpu(p)[noise].gpu_ns==0
+	end_frame(p, 13, 0.0, 0.0)
+	assert len(p.frames)==3&&p.dropped==0&&start(p, 1)&&len(p.frames)==0
+}
+
+test "a time that never comes" {
+	let p = new_profiler()
+	watch(p, true)
+	pend(p, 0, 77)
+	let t = new_timer()
+	for i in 0..241 { resolve(p, t) }
+	assert p.dropped==1&&len(p.pending)==0
+	end_frame(p, 1, 1.0, 1.0)
+	assert len(p.frames)==0&&p.last.index==1
+}

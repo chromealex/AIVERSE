@@ -1,0 +1,3250 @@
+use game/ability_data
+use game/ai_controllers
+use game/chance
+use game/clones
+use game/command
+use game/components
+use game/computer_player_fidelity
+use game/computer_player_originals
+use game/computer_player_system
+use game/computer_player_tactics
+use game/computer_player_terrain
+use game/direct_control
+use game/dungeon
+use game/encounters
+use game/fidelity
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/map_grid_sphere
+use game/mech_ai
+use game/num
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/progression
+use game/raid
+use game/raid_bot
+use game/raid_queries
+use game/routes
+use game/sensors
+use game/settlers
+use game/sides
+use game/skills
+use game/surface
+use game/vec
+
+struct ComputerPlayerState {
+	rng: chance.Random
+	cfg: AIConfig
+	next: long
+	wave: int
+	last_build_tick: long
+	last_tech_tick: long
+	save_for_workers: bool
+	save_for_siege: bool
+	last_dungeon_tick: long
+	last_skill_tick: long
+	saving_for: int
+	saving_until: long
+	last_settlers_tick: long
+	last_mech_tick: long
+	turn_acted: long
+	configured: bool
+	retreat_pct: int
+	hold_sec: int
+	crowd_free: int
+	crowd_cost: int
+	rally_tick: long
+	last_site_tick: long
+	all_in_tick: long
+	spot_retry_tick: long
+	expand_tick: long
+	rebalance_tick: long
+	raided: bool
+	enemy_defenceless: bool
+	had_structure: bool
+	terr: computer_player_terrain.AITerrain?
+	saved_pass: [u8]
+	home: vec.V3
+	enemy_home: vec.V3
+	has_home: bool
+	has_enemy: bool
+	home_cell: int
+	enemy_cell: int
+	main_route: [int]
+	alt_route: [int]
+	route_tick: long
+	route_enemy_cell: int
+	rally: vec.V3
+	has_rally: bool
+	choke_cell: int
+	watch_cell: int
+	wave_units: [pools.Entity]
+	scouts: [pools.Entity]
+	waypoints: [vec.V3]
+	wp: int
+	wp_tick: long
+	wave_tick: long
+	hold_until: long
+	wave_move_tick: long
+	wave_centre: vec.V3
+	wave_start: int
+	wave_enemy_structs: int
+	wave_target: pools.Entity
+	escalation: int
+	failed_waves: int
+	last_kill_tick: long
+	last_escalate_tick: long
+	scout_tick: long
+	enemy_structs_seen: int
+	build_watch: [StuckBuild]
+	bad_spots: [pairs.Pair[int, long]]
+	no_spot: [pairs.Pair[int, long]]
+	invaders: [pools.Entity]
+	invade_body: int
+	invasions: int
+	invade_tick: long
+	enemy_off_body: bool
+	ctl_kind: str
+	ctl: ai_controllers.Seat?
+}
+
+struct StuckBuild {
+	entity: u64
+	since: long
+	point: vec.V3
+	progress: num.Num
+}
+
+struct G {
+	e: pools.Entity
+	count_: int
+	owner: int
+	pos: vec.V3
+	def: num.Num
+	max_: int
+}
+
+struct ComputerPlayer {
+	player: int
+	seed: u64
+	cfg: AIConfig
+}
+
+struct AIConfig {
+	think_ticks: long
+	workers_per_base: int
+	first_attack_army: int
+	army_growth: int
+	max_attack_army: int
+	aggression: num.Num
+	terrain: bool
+	climb_weight: int
+	exposure_weight: int
+	towers: int
+	scouts: int
+	escalate_seconds: long
+	invasion_size: int
+}
+
+fn new_computer_player_state() -> ComputerPlayerState {
+	return ComputerPlayerState {
+		rng: chance.new_random(),
+		cfg: new_ai_config(),
+		next: 0,
+		wave: 0,
+		last_build_tick: 0,
+		last_tech_tick: 0,
+		save_for_workers: false,
+		save_for_siege: false,
+		last_dungeon_tick: 0,
+		last_skill_tick: 0,
+		saving_for: -1,
+		saving_until: 0,
+		last_settlers_tick: 0,
+		last_mech_tick: 0,
+		turn_acted: 0,
+		configured: false,
+		retreat_pct: 25,
+		hold_sec: 30,
+		crowd_free: 5,
+		crowd_cost: 6,
+		rally_tick: 0,
+		last_site_tick: 0,
+		all_in_tick: 0,
+		spot_retry_tick: 0,
+		expand_tick: 0,
+		rebalance_tick: 0,
+		raided: false,
+		enemy_defenceless: false,
+		had_structure: false,
+		terr: none,
+		saved_pass: [],
+		home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		enemy_home: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		has_home: false,
+		has_enemy: false,
+		home_cell: -1,
+		enemy_cell: -1,
+		main_route: [],
+		alt_route: [],
+		route_tick: 0,
+		route_enemy_cell: -1,
+		rally: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		has_rally: false,
+		choke_cell: -1,
+		watch_cell: -1,
+		wave_units: [],
+		scouts: [],
+		waypoints: [],
+		wp: 0,
+		wp_tick: 0,
+		wave_tick: 0,
+		hold_until: 0,
+		wave_move_tick: 0,
+		wave_centre: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		wave_start: 0,
+		wave_enemy_structs: 0,
+		wave_target: pools.new_entity(),
+		escalation: 0,
+		failed_waves: 0,
+		last_kill_tick: 0,
+		last_escalate_tick: 0,
+		scout_tick: 0,
+		enemy_structs_seen: -1,
+		build_watch: [],
+		bad_spots: [],
+		no_spot: [],
+		invaders: [],
+		invade_body: -1,
+		invasions: 0,
+		invade_tick: 0,
+		enemy_off_body: false,
+		ctl_kind: "", ctl:none
+	}
+}
+
+fn clone_stuck_build(x: StuckBuild) -> StuckBuild = StuckBuild { entity: x.entity, since: x.since, point: x.point, progress: x.progress }
+
+fn become_stuck_build(x, from: StuckBuild) {
+	x.entity = from.entity
+	x.since = from.since
+	x.point = from.point
+	x.progress = from.progress
+}
+
+fn clone_computer_player_state(x: ComputerPlayerState) -> ComputerPlayerState = ComputerPlayerState { rng: chance.clone_random(x.rng), cfg: clone_ai_config(x.cfg), next: x.next, wave: x.wave, last_build_tick: x.last_build_tick, last_tech_tick: x.last_tech_tick, save_for_workers: x.save_for_workers, save_for_siege: x.save_for_siege, last_dungeon_tick: x.last_dungeon_tick, last_skill_tick: x.last_skill_tick, saving_for: x.saving_for, saving_until: x.saving_until, last_settlers_tick: x.last_settlers_tick, last_mech_tick: x.last_mech_tick, turn_acted: x.turn_acted, configured: x.configured, retreat_pct: x.retreat_pct, hold_sec: x.hold_sec, crowd_free: x.crowd_free, crowd_cost: x.crowd_cost, rally_tick: x.rally_tick, last_site_tick: x.last_site_tick, all_in_tick: x.all_in_tick, spot_retry_tick: x.spot_retry_tick, expand_tick: x.expand_tick, rebalance_tick: x.rebalance_tick, raided: x.raided, enemy_defenceless: x.enemy_defenceless, had_structure: x.had_structure, terr: x.terr, saved_pass: x.saved_pass[..], home: x.home, enemy_home: x.enemy_home, has_home: x.has_home, has_enemy: x.has_enemy, home_cell: x.home_cell, enemy_cell: x.enemy_cell, main_route: x.main_route[..], alt_route: x.alt_route[..], route_tick: x.route_tick, route_enemy_cell: x.route_enemy_cell, rally: x.rally, has_rally: x.has_rally, choke_cell: x.choke_cell, watch_cell: x.watch_cell, wave_units: x.wave_units[..], scouts: x.scouts[..], waypoints: x.waypoints[..], wp: x.wp, wp_tick: x.wp_tick, wave_tick: x.wave_tick, hold_until: x.hold_until, wave_move_tick: x.wave_move_tick, wave_centre: x.wave_centre, wave_start: x.wave_start, wave_enemy_structs: x.wave_enemy_structs, wave_target: x.wave_target, escalation: x.escalation, failed_waves: x.failed_waves, last_kill_tick: x.last_kill_tick, last_escalate_tick: x.last_escalate_tick, scout_tick: x.scout_tick, enemy_structs_seen: x.enemy_structs_seen, build_watch: clones.clone_list_stuck_build(x.build_watch), bad_spots: clones.clone_list_pair_int_long(x.bad_spots), no_spot: clones.clone_list_pair_int_long(x.no_spot), invaders: x.invaders[..], invade_body: x.invade_body, invasions: x.invasions, invade_tick: x.invade_tick, enemy_off_body: x.enemy_off_body, ctl_kind: x.ctl_kind, ctl:ai_controllers.clone_seat(x.ctl) }
+
+fn become_computer_player_state(x, from: ComputerPlayerState) {
+	x.rng = chance.clone_random(from.rng)
+	x.cfg = clone_ai_config(from.cfg)
+	x.next = from.next
+	x.wave = from.wave
+	x.last_build_tick = from.last_build_tick
+	x.last_tech_tick = from.last_tech_tick
+	x.save_for_workers = from.save_for_workers
+	x.save_for_siege = from.save_for_siege
+	x.last_dungeon_tick = from.last_dungeon_tick
+	x.last_skill_tick = from.last_skill_tick
+	x.saving_for = from.saving_for
+	x.saving_until = from.saving_until
+	x.last_settlers_tick = from.last_settlers_tick
+	x.last_mech_tick = from.last_mech_tick
+	x.turn_acted = from.turn_acted
+	x.configured = from.configured
+	x.retreat_pct = from.retreat_pct
+	x.hold_sec = from.hold_sec
+	x.crowd_free = from.crowd_free
+	x.crowd_cost = from.crowd_cost
+	x.rally_tick = from.rally_tick
+	x.last_site_tick = from.last_site_tick
+	x.all_in_tick = from.all_in_tick
+	x.spot_retry_tick = from.spot_retry_tick
+	x.expand_tick = from.expand_tick
+	x.rebalance_tick = from.rebalance_tick
+	x.raided = from.raided
+	x.enemy_defenceless = from.enemy_defenceless
+	x.had_structure = from.had_structure
+	x.terr = from.terr
+	x.saved_pass = from.saved_pass[..]
+	x.home = from.home
+	x.enemy_home = from.enemy_home
+	x.has_home = from.has_home
+	x.has_enemy = from.has_enemy
+	x.home_cell = from.home_cell
+	x.enemy_cell = from.enemy_cell
+	x.main_route = from.main_route[..]
+	x.alt_route = from.alt_route[..]
+	x.route_tick = from.route_tick
+	x.route_enemy_cell = from.route_enemy_cell
+	x.rally = from.rally
+	x.has_rally = from.has_rally
+	x.choke_cell = from.choke_cell
+	x.watch_cell = from.watch_cell
+	x.wave_units = from.wave_units[..]
+	x.scouts = from.scouts[..]
+	x.waypoints = from.waypoints[..]
+	x.wp = from.wp
+	x.wp_tick = from.wp_tick
+	x.wave_tick = from.wave_tick
+	x.hold_until = from.hold_until
+	x.wave_move_tick = from.wave_move_tick
+	x.wave_centre = from.wave_centre
+	x.wave_start = from.wave_start
+	x.wave_enemy_structs = from.wave_enemy_structs
+	x.wave_target = from.wave_target
+	x.escalation = from.escalation
+	x.failed_waves = from.failed_waves
+	x.last_kill_tick = from.last_kill_tick
+	x.last_escalate_tick = from.last_escalate_tick
+	x.scout_tick = from.scout_tick
+	x.enemy_structs_seen = from.enemy_structs_seen
+	x.build_watch = clones.clone_list_stuck_build(from.build_watch)
+	x.bad_spots = clones.clone_list_pair_int_long(from.bad_spots)
+	x.no_spot = clones.clone_list_pair_int_long(from.no_spot)
+	x.invaders = from.invaders[..]
+	x.invade_body = from.invade_body
+	x.invasions = from.invasions
+	x.invade_tick = from.invade_tick
+	x.enemy_off_body = from.enemy_off_body
+	x.ctl_kind = from.ctl_kind
+	x.ctl = ai_controllers.clone_seat(from.ctl)
+}
+
+fn clone_ai_config(x: AIConfig) -> AIConfig = AIConfig { think_ticks: x.think_ticks, workers_per_base: x.workers_per_base, first_attack_army: x.first_attack_army, army_growth: x.army_growth, max_attack_army: x.max_attack_army, aggression: x.aggression, terrain: x.terrain, climb_weight: x.climb_weight, exposure_weight: x.exposure_weight, towers: x.towers, scouts: x.scouts, escalate_seconds: x.escalate_seconds, invasion_size: x.invasion_size }
+
+fn become_ai_config(x, from: AIConfig) {
+	x.think_ticks = from.think_ticks
+	x.workers_per_base = from.workers_per_base
+	x.first_attack_army = from.first_attack_army
+	x.army_growth = from.army_growth
+	x.max_attack_army = from.max_attack_army
+	x.aggression = from.aggression
+	x.terrain = from.terrain
+	x.climb_weight = from.climb_weight
+	x.exposure_weight = from.exposure_weight
+	x.towers = from.towers
+	x.scouts = from.scouts
+	x.escalate_seconds = from.escalate_seconds
+	x.invasion_size = from.invasion_size
+}
+
+fn new_ai_config() -> AIConfig {
+	return AIConfig {
+		think_ticks: 10,
+		workers_per_base: 14,
+		first_attack_army: 8,
+		army_growth: 4,
+		max_attack_army: 16,
+		aggression: num.of(1),
+		terrain: true,
+		climb_weight: 24,
+		exposure_weight: 12,
+		towers: 1,
+		scouts: 1,
+		escalate_seconds: 300,
+		invasion_size: 6
+	}
+}
+
+fn positive_income(t: game_data.UnitType) -> bool {
+	for a in t.income {
+		if a.value_>num.zero() {
+			return true
+		}
+	}
+	return false
+}
+
+// Idle for the AI: no orders, or only interruptible creature work.
+fn idle_orders(ord: components.Orders) -> bool {
+	return len(ord.queue)==0||ord.queue[0].type_==components.OrderType.Need&&(ord.queue[0].param&0xFF)==components.NEED_WORK
+}
+
+// Units the player controls by hand (possessed, picked up) or that are leaving are not the AI's.
+fn controllable(g: game.Game, e: pools.Entity, u: int) -> bool {
+	if (g.unit.data[u].flags&(components.UNIT_OFF_MAP|components.UNIT_POSSESSED|components.UNIT_FOLLOWER))!=0 {
+		return false
+	}
+	// followers: top-down squads
+	let n = pools.row(g.needs, e)
+	return n<0||!g.needs.data[n].leaving
+}
+
+fn is_combat(t: game_data.UnitType) -> bool {
+	return !t.structure&&(len(t.weapons)>0||len(t.abilities)>0)&&!t.worker
+}
+
+fn dist(a: vec.V3, b: vec.V3) -> num.Num {
+	return surface.on_sphere(a) ? vec.length(a-b) : vec.length2(vec.ground(a-b))
+}
+
+fn no_spot(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type_: int) -> bool {
+	for row in me.memory.no_spot {
+		if row.a==type_&&row.b>g.tick {
+			return true
+		}
+	}
+	return false
+}
+
+// A structure type that found no spot is left out of the chain / siege planners for a minute (else they ask for the
+// same unplaceable mine every think and hold everything else up).
+fn mark_no_spot(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type_: int) {
+	let now = g.tick
+	pairs.drop_where(me.memory.no_spot, n => n.b<=now||n.a==type_)
+	push(me.memory.no_spot, pairs.Pair { a: type_, b: now+(60*outside.simulation_tick_rate(g)&4294967295) })
+}
+
+fn send_(g: game.Game, me: computer_player_system.ComputerPlayerSystem, c: command.Command) {
+	c.player = me.player
+	outside.simulation_submit(g, command.clone_command(c))
+}
+
+fn train(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type_: int) -> bool {
+	let r = game_core.rules(g)
+	let ut = r.types[type_]
+	if !game_core.can_train(g, me.player, type_)||!game_core.can_afford(g, me.player, r.cost_model==game_data.CostModel.Upfront ? clones.clone_list_amount(ut.cost) : [], ut.supply_used, []) {
+		return false
+	}
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_q: [int] = [99]
+	for i in 0..len(g.production.owner) {
+		if i>=len(g.production.owner) { break }
+		let e = g.production.owner[i]
+		let p = pools.at(g.production, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=me.player||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let pt = r.types[g.unit.data[u].type_]
+		if pairs.place(pt.produces, type_)==len(pt.produces) {
+			continue
+		}
+		if pt.charges_max>0&&p.charges<=0 {
+			continue
+		}
+		if ut.structure&&p.ready!=game_data.NO_TYPE {
+			continue
+		}
+		if len(p.queue)<best_q[0] {
+			best_q[0] = len(p.queue)
+			best[0] = e
+		}
+	}
+	if !(best[0].index!=4294967295)||best_q[0]>=2 {
+		return false
+	}
+	let c = command.new_command()
+	c.type_ = components.CMD_TRAIN
+	c.units = [best[0]][..]
+	c.param = type_
+	send_(g, me, command.clone_command(c))
+	return true
+}
+
+fn _amount_around(g: game.Game, grid: map_grid.MapGrid, r2: int, cx: int, cy: int, rad: int) -> num.Num {
+	var sum_ = num.zero()
+	for y in cy-rad..cy+rad+1 {
+		for x in cx-rad..cx+rad+1 {
+			if !map_grid.inside(grid, x, y) {
+				continue
+			}
+			let i = map_grid.index(grid, x, y)
+			if grid.field_res[i]==r2&&grid.blocked[i]==0 {
+				sum_ += grid.field_amt[i]
+			}
+		}
+	}
+	return sum_
+}
+
+fn _each_resource_stock(g: game.Game, r2: int, r: game_data.Rules, me: computer_player_system.ComputerPlayerSystem, drops: [pairs.Pair[vec.V3, long]], near_any: [bool], enemies: [vec.V3], far: [pairs.Pair[num.Num, vec.V3]], e: pools.Entity, rs: int, nu: int, no: int, nt: int) {
+	if g.resource_stock.data[rs].res!=r2||!g.resource_stock.data[rs].infinite&&g.resource_stock.data[rs].amount<=num.zero()||r.types[g.unit.data[nu].type_].owner_only&&g.owner.data[no].player!=me.player {
+		return
+	}
+	for row in drops {
+		if (row.b&(1<<r2&4294967295))!=0&&dist(row.a, g.transform.data[nt].pos)<num.of(12) {
+			near_any[0] = true
+			return
+		}
+	}
+	for e2 in enemies {
+		if dist(e2, g.transform.data[nt].pos)<num.of(16) {
+			return
+		}
+	}
+	// not under their walls
+	push(far, pairs.Pair { a: dist(g.transform.data[nt].pos, me.memory.home), b: g.transform.data[nt].pos })
+}
+
+fn expand(g: game.Game, me: computer_player_system.ComputerPlayerSystem, count_: [int]) -> bool {
+	let r = game_core.rules(g)
+	let s = planets.surface2(g)
+	let grid = game_core.state(g).grid
+	if !me.memory.has_home {
+		return false
+	}
+	var gathered: long = 0
+	for ti in 0..len(r.types) {
+		if count_[ti]!=0&&r.types[ti].worker {
+			for g_ in r.types[ti].gathers {
+				if r.resources[g_.res].kind!=game_data.ResourceKind.Flow&&(!r.resources[g_.res].field||s==none) {
+					gathered |= 1<<g_.res&4294967295
+				}
+			}
+		}
+	}
+	if gathered==0 {
+		return false
+	}
+	let drops: [pairs.Pair[vec.V3, long]] = []
+	let enemies: [vec.V3] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let t = r.types[g.unit.data[i].type_]
+		if g.owner.data[o].player==me.player&&t.structure&&t.dropoff_mask!=0 {
+			push(drops, pairs.Pair { a: g.transform.data[tr].pos, b: t.dropoff_mask })
+		} else if t.structure&&g.owner.data[o].player!=me.player&&g.owner.data[o].player!=0&&game_core.hostile(g, me.player, g.owner.data[o].player) {
+			push(enemies, g.transform.data[tr].pos)
+		}
+	}
+	for r2 in 0..len(r.resources) {
+		if (gathered&(1<<r2&4294967295))==0 {
+			continue
+		}
+		let near_any: [bool] = [false]
+		let far: [pairs.Pair[num.Num, vec.V3]] = []
+		// candidate nodes by distance from home
+		if r.resources[r2].field {
+			// fields (spice, crystal): a dropoff whose surroundings hold little any more is exhausted (regrowth crumbs
+			// keep single cells alive); candidates are rich patches, sampled every 3 cells
+			let enough = num.of(300)
+			for row in drops {
+				let cx: [int] = [0]
+				let cy: [int] = [0]
+				map_grid.cell_xy(grid, row.a, cx, cy)
+				if (row.b&(1<<r2&4294967295))!=0&&_amount_around(g, grid, r2, cx[0], cy[0], 10)>=enough {
+					near_any[0] = true
+				}
+			}
+			if !near_any[0] {
+				var y = 1
+				while y<grid.h {
+					var x = 1
+					while x<grid.w {
+						if _amount_around(g, grid, r2, x, y, 3)<enough {
+							x += 3
+							continue
+						}
+						let p = map_grid.cell_center(grid, x, y)
+						var hostile = false
+						for e in enemies {
+							if dist(e, p)<num.of(16) {
+								hostile = true
+							}
+						}
+						if !hostile {
+							push(far, pairs.Pair { a: dist(p, me.memory.home), b: p })
+						}
+						x += 3
+					}
+					y += 3
+				}
+			}
+		} else {
+			for i in 0..len(g.resource_stock.owner) {
+				if i>=len(g.resource_stock.owner) { break }
+				let e = g.resource_stock.owner[i]
+				let nu = pools.row_at(g.unit, e.index)
+				if nu<0 { continue }
+				let no = pools.row_at(g.owner, e.index)
+				if no<0 { continue }
+				let nt = pools.row_at(g.transform, e.index)
+				if nt<0 { continue }
+				_each_resource_stock(g, r2, r, me, drops, near_any, enemies, far, e, i, nu, no, nt)
+			}
+		}
+		// not under their walls
+		if near_any[0]||len(far)==0 {
+			continue
+		}
+		pairs.sort_with(far, (a, b) => a.a!=b.a ? a.a<b.a : (a.b.x!=b.b.x ? a.b.x<b.b.x : a.b.z<b.b.z))
+		// the cheapest structure that takes this resource and that our builders can make
+		var pick = -1
+		var pick_cost: long = 0
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			if !t.structure||(t.dropoff_mask&(1<<r2&4294967295))==0||t.place_on!=game_data.NO_TYPE||!game_core.can_train(g, me.player, ti) {
+				continue
+			}
+			var buildable = false
+			for bi in 0..len(r.types) {
+				if count_[bi]!=0&&!(pairs.place(r.types[bi].builds, ti)==len(r.types[bi].builds)) {
+					buildable = true
+				}
+			}
+			if !buildable {
+				continue
+			}
+			var c: long = 0
+			for a in t.cost {
+				c += num.cut(a.value_)
+			}
+			if pick<0||c<pick_cost {
+				pick = ti
+				pick_cost = c
+			}
+		}
+		if pick<0 {
+			continue
+		}
+		let spot: [vec.V3] = [vec.new_v3()]
+		var k = 0
+		while k<len(far)&&k<4 {
+			// a few nodes (trees and cliffs may crowd the nearest)
+			if computer_player_tactics.find_spot(g, me, pick, far[k].b, 9, spot, true) {
+				return computer_player_system_build(g, me, pick, 0, spot)
+			}
+			k += 1
+		}
+	}
+	return false
+}
+
+fn _missing_tech(g: game.Game, count_: [int], eco: game_state.PlayerEconomy, r: game_data.Rules, researchable: [u8], me: computer_player_system.ComputerPlayerSystem, req: [game_data.Requirement]) -> int {
+	var tech = -1
+	for rq in req {
+		if !rq.tech {
+			if count_[rq.index]==0 {
+				return -2
+			}
+			continue
+		}
+		if eco.researched[rq.index]>0 {
+			continue
+		}
+		if tech>=0 {
+			return -2
+		}
+		tech = rq.index
+	}
+	if tech<0 {
+		return -1
+	}
+	let td = r.techs[tech]
+	if researchable[tech]==0||eco.researching[tech]!=0||!game_core.requirements_met(g, me.player, td.requires) {
+		return -2
+	}
+	if td.requires_any_count>0 {
+		var n = 0
+		for ty in td.requires_any {
+			if eco.type_count[ty]>0 {
+				n += 1
+			}
+		}
+		if n<td.requires_any_count {
+			return -2
+		}
+	}
+	return tech
+}
+
+// What unlocks units clearly better against the enemy's toughest building than anything we can train now: a
+// producer to build (kind 1) or a technology to research at one of our structures (kind 2); kind 0: nothing.
+fn siege_goal(g: game.Game, me: computer_player_system.ComputerPlayerSystem, count_: [int]) -> computer_player_system.SiegeGoal {
+	let r = game_core.rules(g)
+	let eco = sides.of(g, g.player_economy, me.player)
+	var goal = computer_player_system.new_siege_goal()
+	let target_: [int] = [-1]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = r.types[g.unit.data[i].type_]
+		if g.owner.data[o].player==game_data.HOSTILE_NEUTRAL||!game_core.hostile(g, me.player, g.owner.data[o].player)||!t.structure||!t.counts_for_victory||t.invulnerable {
+			continue
+		}
+		if target_[0]<0||t.max_hp>r.types[target_[0]].max_hp {
+			target_[0] = g.unit.data[i].type_
+		}
+	}
+	if target_[0]<0 {
+		return goal
+	}
+	let tt = r.types[target_[0]]
+	let buildable: [u8] = array(len(r.types), 0)
+	let researchable: [u8] = array(len(r.techs), 0)
+	var have = num.zero()
+	for pi in 0..len(r.types) {
+		if count_[pi]==0 {
+			continue
+		}
+		for b in r.types[pi].builds {
+			buildable[b] = 1
+		}
+		for k in r.types[pi].researches {
+			researchable[k] = 1
+		}
+		if !r.types[pi].structure {
+			continue
+		}
+		for k in r.types[pi].produces {
+			if is_combat(r.types[k])&&game_core.can_train(g, me.player, k) {
+				have = num.most(have, structure_dps(r, r.types[k], tt))
+			}
+		}
+	}
+	// the one tech a unit still lacks, if we can research it now (-1: none / more than that is missing)
+	var best_dps = num.times(have, 2)+num.ratio(1, 10)
+	for pi in 0..len(r.types) {
+		let p = r.types[pi]
+		if !p.structure {
+			continue
+		}
+		let own = count_[pi]>0
+		if !own&&buildable[pi]==0 {
+			continue
+		}
+		for k in p.produces {
+			if !is_combat(r.types[k]) {
+				continue
+			}
+			let d = structure_dps(r, r.types[k], tt)
+			if d<=best_dps {
+				continue
+			}
+			if !own {
+				if game_core.can_train(g, me.player, pi)&&!no_spot(g, me, pi) {
+					best_dps = d
+					goal = computer_player_system.SiegeGoal { kind: 1, index: pi }
+				}
+				continue
+			}
+			let tech = _missing_tech(g, count_, eco, r, researchable, me, r.types[k].requires)
+			if tech>=0 {
+				best_dps = d
+				goal = computer_player_system.SiegeGoal { kind: 2, index: tech }
+			}
+		}
+	}
+	return goal
+}
+
+// No army producer yet, one could be built but is not affordable: other buildings wait (90 s into the match).
+fn wait_for_army_producer(g: game.Game, me: computer_player_system.ComputerPlayerSystem, count_: [int], workers: int) -> bool {
+	let r = game_core.rules(g)
+	if g.tick<=(90*outside.simulation_tick_rate(g)&4294967295)||workers<3||r.cost_model!=game_data.CostModel.Upfront {
+		return false
+	}
+	var any_candidate = false
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if !t.structure {
+			continue
+		}
+		var makes_army = t.wave_unit!=game_data.NO_TYPE
+		for u in t.produces {
+			if is_combat(r.types[u])&&!r.types[u].unique_ {
+				makes_army = true
+			}
+		}
+		if !makes_army {
+			continue
+		}
+		if count_[ti]!=0 {
+			return false
+		}
+		if game_core.can_train(g, me.player, ti)&&!no_spot(g, me, ti)&&!game_core.can_afford(g, me.player, t.cost, num.zero(), []) {
+			any_candidate = true
+		}
+	}
+	return any_candidate
+}
+
+fn _ok(g: game.Game, buildable: [u8], me: computer_player_system.ComputerPlayerSystem, ti: int) -> bool {
+	return buildable[ti]!=0&&game_core.can_train(g, me.player, ti)&&!no_spot(g, me, ti)
+}
+
+fn _cost_mask(g: game.Game, t: game_data.UnitType) -> long {
+	var mask: long = 0
+	for a in t.cost {
+		if a.value_>num.zero()&&a.res<32 {
+			mask |= 1<<a.res&4294967295
+		}
+	}
+	return mask
+}
+
+// Settlers economies: the next structure a missing production chain needs, -1 when none is missing. Chains, in
+// order: building materials (resources in structure costs that recipes make: planks), then what the army costs
+// (coins for recruits, axes for militia). mode 0: main materials only (most structures cost them: planks), 1: main
+// materials and the army, 2: every material and the army.
+fn material_producer(g: game.Game, me: computer_player_system.ComputerPlayerSystem, count_: [int], mode: int) -> int {
+	let r = game_core.rules(g)
+	var produced: long = 0
+	var made: long = 0
+	let buildable: [u8] = array(len(r.types), 0)
+	let trainable: [u8] = array(len(r.types), 0)
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if t.recipe.enabled {
+			for a in t.recipe.out {
+				made |= 1<<a.res&4294967295
+				if count_[ti]!=0 {
+					produced |= 1<<a.res&4294967295
+				}
+			}
+		}
+		if count_[ti]!=0 {
+			for b in t.builds {
+				buildable[b] = 1
+			}
+			for k in t.produces {
+				trainable[k] = 1
+			}
+		}
+	}
+	var materials: long = 0
+	var army: long = 0
+	var n_buildable = 0
+	let uses = array(32, 0)
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if t.structure&&buildable[ti]!=0 {
+			let cm = _cost_mask(g, t)
+			materials |= cm
+			n_buildable += 1
+			for r2 in 0..32 {
+				if (cm&(1<<r2&4294967295))!=0 {
+					uses[r2] += 1
+				}
+			}
+		}
+		if !t.structure&&is_combat(t) {
+			// trained here or from a unit trained here (recruit -> militia)
+			var reach = trainable[ti]!=0||t.train_from!=game_data.NO_TYPE&&trainable[t.train_from]!=0
+			var pi = 0
+			while pi<len(r.types)&&!reach {
+				if r.types[pi].structure&&buildable[pi]!=0&&!(pairs.place(r.types[pi].produces, ti)==len(r.types[pi].produces)) {
+					reach = true
+				}
+				pi += 1
+			}
+			if !reach {
+				continue
+			}
+			army |= _cost_mask(g, t)
+			if t.train_from!=game_data.NO_TYPE {
+				army |= _cost_mask(g, r.types[t.train_from])
+			}
+		}
+	}
+	materials &= made
+	army &= made
+	// main materials: most structures cost them (planks), not the stone a few late buildings want
+	if mode<2 {
+		for r2 in 0..32 {
+			if uses[r2]*2<n_buildable {
+				materials &= (1<<r2&4294967295)^4294967295
+			}
+		}
+	}
+	for phase in 0..(mode==0 ? 1 : 2) {
+		let want: long = phase==0 ? materials : army
+		for r2 in 0..32 {
+			if (want&(1<<r2&4294967295))==0||(produced&(1<<r2&4294967295))!=0 {
+				continue
+			}
+			for pi in 0..len(r.types) {
+				let p = r.types[pi]
+				var makes = false
+				for a in p.recipe.out {
+					if a.res==r2 {
+						makes = true
+					}
+				}
+				if !p.recipe.enabled||!makes||!_ok(g, buildable, me, pi) {
+					continue
+				}
+				var missing: long = 0
+				for a in p.recipe.in_ {
+					if (produced&(1<<a.res&4294967295))==0 {
+						missing |= 1<<a.res&4294967295
+					}
+				}
+				if missing==0 {
+					return pi
+				}
+				for qi in 0..len(r.types) {
+					// a raw producer of a missing input first
+					let q = r.types[qi]
+					if !q.recipe.enabled||len(q.recipe.in_)>0||!_ok(g, buildable, me, qi) {
+						continue
+					}
+					for a in q.recipe.out {
+						if (missing&(1<<a.res&4294967295))!=0 {
+							return qi
+						}
+					}
+				}
+			}
+		}
+	}
+	return -1
+}
+
+// Damage per second of `u` against a structure of type `s` (damage table, tag bonuses, flat armor; rough: the AI
+// only compares unit kinds with it).
+fn structure_dps(r: game_data.Rules, u: game_data.UnitType, s: game_data.UnitType) -> num.Num {
+	var best = num.zero()
+	for wd in u.weapons {
+		if !game_data.weapon_target_matches(wd, s.layer, s.tags) {
+			continue
+		}
+		var raw = wd.damage*game_data.damage_mult(r, wd.damage_type, s.armor_type)
+		for row in wd.bonus {
+			if (s.tags&row.a)!=0 {
+				raw += row.b
+			}
+		}
+		let fin = num.most(raw-s.armor, num.part(raw, 10))
+		best = num.most(best, fin/num.most(wd.cooldown, num.ratio(1, 10)))
+	}
+	return best
+}
+
+fn computer_player_system_settlers(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	if g.tick<me.memory.last_settlers_tick+40 {
+		return
+	}
+	me.memory.last_settlers_tick = g.tick
+	let count_ = array(len(r.types), 0)
+	let store: [pools.Entity] = [pools.new_entity()]
+	let structures: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		count_[g.unit.data[i].type_] += 1
+		let t = r.types[g.unit.data[i].type_]
+		if t.store_capacity>num.zero()&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0&&!(store[0].index!=4294967295) {
+			store[0] = e
+		}
+		if t.structure&&(pools.has(g.inventory, e)||len(t.produces)>0) {
+			push(structures, e)
+		}
+	}
+	// 1) every building that trades goods must be on the road network
+	if r.road_network.enabled&&store[0].index!=4294967295 {
+		let off: [pools.Entity] = []
+		for e in structures {
+			if e!=store[0]&&!settlers.road_connected(g, e, store[0]) {
+				push(off, e)
+			}
+		}
+		// (a random one: the first may be walled in for good, and asking for it alone left every other one off the road)
+		if len(off)>0 {
+			let c = command.new_command()
+			c.type_ = components.CMD_CONNECT_ROAD
+			c.units = [off[chance.below(me.memory.rng, len(off))]][..]
+			send_(g, me, command.clone_command(c))
+		}
+	}
+	// (all of it waits while the first army producer is being saved for, see economy())
+	if wait_for_army_producer(g, me, count_, 3) {
+		return
+	}
+	// 2) production chain: building materials first (woodcutter -> sawmill: every site waits for planks, so the
+	// stock at hand must go into the chain that makes more of it), then raw producers, then workplaces whose
+	// inputs we produce
+	if g.tick>me.memory.last_build_tick+60 {
+		let mp = material_producer(g, me, count_, 2)
+		if mp>=0&&computer_player_system_build(g, me, mp, 0, []) {
+			return
+		}
+	}
+	if g.tick>me.memory.last_build_tick+60 {
+		var produced: long = 0
+		for ti in 0..len(r.types) {
+			if count_[ti]!=0&&r.types[ti].recipe.enabled {
+				for a in r.types[ti].recipe.out {
+					produced |= 1<<a.res&4294967295
+				}
+			}
+		}
+		// one of each kind before the second of any (the fewest first); a missing kind within reach (half its
+		// cost at hand) is saved for instead of a second of a cheaper one (a trading post never came otherwise)
+		let eco = sides.of(g, g.player_economy, me.player)
+		for pass in 0..2 {
+			let order: [pairs.Pair[int, int]] = []
+			for ti in 0..len(r.types) {
+				let t = r.types[ti]
+				if !t.recipe.enabled||count_[ti]>=(len(t.recipe.in_)==0 ? 2 : 1)||no_spot(g, me, ti) {
+					continue
+				}
+				var ready = true
+				for a in t.recipe.in_ {
+					if (produced&(1<<a.res&4294967295))==0 {
+						ready = false
+					}
+				}
+				if (pass==0 ? 1 : 0)!=(len(t.recipe.in_)==0 ? 1 : 0)||!ready {
+					continue
+				}
+				push(order, pairs.Pair { a: count_[ti], b: ti })
+			}
+			pairs.sort_with(order, (a, b) => a.a<b.a)
+			for row in order {
+				if computer_player_system_build(g, me, row.b, 0, []) {
+					return
+				}
+				if row.a==0&&r.cost_model==game_data.CostModel.Upfront&&game_core.can_train(g, me.player, row.b)&&!game_core.can_afford(g, me.player, r.types[row.b].cost, num.zero(), []) {
+					var reach = true
+					for a in r.types[row.b].cost {
+						if a.res<len(eco.stock)&&num.times(eco.stock[a.res], 2)<a.value_ {
+							reach = false
+						}
+					}
+					if reach {
+						return
+					}
+				}
+			}
+		}
+	}
+	// 3) recruits for producers that need them
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if t.train_from==game_data.NO_TYPE||count_[t.train_from]>=2 {
+			continue
+		}
+		var can_make = false
+		for pi in 0..len(r.types) {
+			if count_[pi]!=0&&!(pairs.place(r.types[pi].produces, ti)==len(r.types[pi].produces)) {
+				can_make = true
+			}
+		}
+		if can_make&&train(g, me, t.train_from) {
+			break
+		}
+	}
+}
+
+fn _pays(g: game.Game, r: game_data.Rules, g_: map_grid.MapGrid, eco_d: game_state.PlayerEconomy, i: int) -> bool {
+	let y = r.diggables[g_.dig[i]-1&4294967295].yields
+	for a in y {
+		let cap = eco_d.cap[a.res]
+		if !(r.resources[a.res].capped&&cap>num.zero()&&num.times(eco_d.stock[a.res], 10)>=num.times(cap, 9)) {
+			return true
+		}
+	}
+	return false
+}
+
+fn _from_our_side(g: game.Game, g_: map_grid.MapGrid, me: computer_player_system.ComputerPlayerSystem, c: int) -> bool {
+	for k in 0..4 {
+		let nc = g_.surf!=none ? surface.neighbor(pairs.the(g_.surf), c, k) : (map_grid.inside(g_, c%g_.w+[1, -1, 0, 0][k], c/g_.w+[0, 0, 1, -1][k]) ? map_grid.index(g_, c%g_.w+[1, -1, 0, 0][k], c/g_.w+[0, 0, 1, -1][k]) : -1)
+		if nc<0 {
+			continue
+		}
+		let n = nc
+		if g_.dig[n]!=0||(g_.flags[n]&map_grid.CELL_GROUND)==0 {
+			continue
+		}
+		if g_.territory[n]==0||g_.territory[n]==me.player {
+			return true
+		}
+	}
+	return false
+}
+
+fn _near_enemy_floor(g: game.Game, aggressive: bool, g_: map_grid.MapGrid, me: computer_player_system.ComputerPlayerSystem, c: int) -> bool {
+	if aggressive {
+		return false
+	}
+	for k in 0..4 {
+		let nc = g_.surf!=none ? surface.neighbor(pairs.the(g_.surf), c, k) : (map_grid.inside(g_, c%g_.w+[1, -1, 0, 0][k], c/g_.w+[0, 0, 1, -1][k]) ? map_grid.index(g_, c%g_.w+[1, -1, 0, 0][k], c/g_.w+[0, 0, 1, -1][k]) : -1)
+		if nc<0 {
+			continue
+		}
+		let tw = g_.territory[nc]
+		if tw!=0&&tw!=me.player&&game_core.hostile(g, me.player, tw) {
+			return true
+		}
+	}
+	return false
+}
+
+fn _nb(g: game.Game, g_: map_grid.MapGrid, c: int, k: int) -> int {
+	if g_.surf!=none {
+		return surface.neighbor(pairs.the(g_.surf), c, k)
+	}
+	let nx = c%g_.w+[1, -1, 0, 0][k]
+	let ny = c/g_.w+[0, 0, 1, -1][k]
+	return map_grid.inside(g_, nx, ny) ? map_grid.index(g_, nx, ny) : -1
+}
+
+fn computer_player_system_dungeon(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	if g.tick<me.memory.last_dungeon_tick+60 {
+		return
+	}
+	me.memory.last_dungeon_tick = g.tick
+	// anchor: own key structure (dungeon heart)
+	let home: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let has_home: [bool] = [false]
+	let diggers: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		if t.structure&&(!has_home[0]||t.key) {
+			home[0] = g.transform.data[tr].pos
+			has_home[0] = true
+		}
+		if t.dig_rate>num.zero() {
+			diggers[0] = true
+		}
+	}
+	if !has_home[0] {
+		return
+	}
+	// 1) digging: keep a few marks open, tunnelling toward the nearest portal we don't own, then the enemy
+	if diggers[0]&&len(r.diggables)>0&&me.player>=1&&me.player<=8 {
+		let bit = int(1<<(me.player-1)&4294967295)
+		// what a cell pays is worth nothing while those resources sit at their cap (gold full: dig toward the enemy)
+		let eco_d = sides.of(g, g.player_economy, me.player)
+		// marks on endless seams don't count (they never clear: four of them stopped all other digging), and a seam
+		// that pays nothing any more is unmarked
+		// a mark with no floor of ours (or nobody's) next to it can only be dug from inside another keeper's dungeon:
+		// it is dropped (imps sent there die and the mark blocked the budget for the rest of the match)
+		var marked = 0
+		for i in 0..len(g_.dig_mark) {
+			if (g_.dig_mark[i]&bit)==0||g_.dig[i]==0 {
+				continue
+			}
+			let endless = r.diggables[g_.dig[i]-1&4294967295].infinite
+			if endless&&!_pays(g, r, g_, eco_d, i)||!_from_our_side(g, g_, me, i) {
+				let c = command.new_command()
+				c.type_ = components.CMD_DIG
+				c.point = map_grid.center_of(g_, i)
+				c.param = components.rect_param(1, 1, 1)
+				send_(g, me, command.clone_command(c))
+				continue
+			}
+			if !endless {
+				marked += 1
+			}
+		}
+		if marked<4 {
+			// tunnel to a portal nobody owns first; the enemy keep only once the dungeon can fight (a
+			// computer player digs for gold and rooms early, and breaks into the enemy later)
+			let eco = sides.of(g, g.player_economy, me.player)
+			let aggressive = g.tick>=(8*60*outside.simulation_tick_rate(g)&4294967295)||eco.supply_used>=num.of(10)
+			let goal: [vec.V3] = [home[0]]
+			let found: [bool] = [false]
+			let best: [num.Num] = [num.zero()]
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				let t = r.types[g.unit.data[i].type_]
+				let want = t.claimed_by_territory&&(g.owner.data[o].player==0||aggressive&&g.owner.data[o].player!=me.player)||aggressive&&game_core.hostile(g, me.player, g.owner.data[o].player)&&g.owner.data[o].player!=game_data.HOSTILE_NEUTRAL&&t.structure
+				if !want {
+					continue
+				}
+				let d = dist(g.transform.data[tr].pos, home[0])-(t.claimed_by_territory ? num.of(1000) : num.zero())
+				if !found[0]||d<best[0] {
+					found[0] = true
+					best[0] = d
+					goal[0] = g.transform.data[tr].pos
+				}
+			}
+			// no portal to take and not yet attacking: head for the nearest vein / gem seam
+			if !found[0] {
+				for i in 0..len(g_.dig) {
+					if g_.dig[i]==0||len(r.diggables[g_.dig[i]-1&4294967295].yields)==0 {
+						continue
+					}
+					let d = dist(map_grid.center_of(g_, i), home[0])
+					if !found[0]||d<best[0] {
+						found[0] = true
+						best[0] = d
+						goal[0] = map_grid.center_of(g_, i)
+					}
+				}
+			}
+			// cells next to another keeper's floor are left alone until we attack (they'd open our dungeon to him)
+			// cells reachable from home
+			let reach: [u8] = array(len(g_.flags), 0)
+			let q: [int] = []
+			let hx: [int] = [0]
+			let hy: [int] = [0]
+			map_grid.cell_xy(g_, home[0], hx, hy)
+			map_grid.nearest_passable(g_, hx, hy, game_data.LAYER_GROUND, 4)
+			if map_grid.inside(g_, hx[0], hy[0]) {
+				push(q, map_grid.index(g_, hx[0], hy[0]))
+				reach[q[0]] = 1
+			}
+			// 4-neighbour k of a cell (planets: across face seams), -1 none
+			var qi = 0
+			while qi<len(q) {
+				let x = q[qi]%g_.w
+				let y = q[qi]/g_.w
+				for k in 0..4 {
+					let n = _nb(g, g_, q[qi], k)
+					if n<0||reach[n]!=0 {
+						continue
+					}
+					if g_.surf!=none ? !map_grid_sphere.can_move_cells(g_, q[qi], n, game_data.LAYER_GROUND) : !map_grid.can_step(g_, x, y, n%g_.w, n/g_.w, game_data.LAYER_GROUND) {
+						continue
+					}
+					reach[n] = 1
+					push(q, n)
+				}
+				qi += 1
+			}
+			let cands: [pairs.Pair[num.Num, int]] = []
+			for c in q {
+				// dig only from our own or unclaimed floor: imps sent to rock inside another keeper's dungeon (or past
+				// the heroes) die on the way, and their marks never clear
+				let tc = g_.territory[c]
+				if tc!=0&&tc!=me.player {
+					continue
+				}
+				for k in 0..4 {
+					let nc = _nb(g, g_, c, k)
+					if nc<0 {
+						continue
+					}
+					let n = nc
+					if g_.dig[n]==0||(g_.dig_mark[n]&bit)!=0 {
+						continue
+					}
+					if g_.wall[n]!=0&&g_.wall[n]!=me.player {
+						continue
+					}
+					// another keeper's reinforced wall: can't be dug
+					if _near_enemy_floor(g, aggressive, g_, me, nc) {
+						continue
+					}
+					var score = dist(map_grid.center_of(g_, nc), goal[0])
+					if len(r.diggables[g_.dig[n]-1&4294967295].yields)>0 {
+						if _pays(g, r, g_, eco_d, n) {
+							score -= num.of(24)
+						} else if r.diggables[g_.dig[n]-1&4294967295].infinite {
+							// veins first: gold pays for everything
+							continue
+						}
+						// a full seam: not now
+					}
+					push(cands, pairs.Pair { a: score, b: n })
+				}
+			}
+			pairs.sort_with(cands, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+			pairs.drop_doubles_by(cands, (a, b) => clones.same_pair_num_int(a, b))
+			var k = 0
+			while k<len(cands)&&k<3 {
+				let c = command.new_command()
+				c.type_ = components.CMD_DIG
+				c.point = map_grid.center_of(g_, cands[k].b)
+				c.param = components.rect_param(1, 1, 0)
+				send_(g, me, command.clone_command(c))
+				k += 1
+			}
+		}
+	}
+	// 2) rooms: a few cells of every room type, more of the ones creatures need
+	if len(r.rooms)>0 {
+		let want = array(len(r.rooms), 4)
+		for t in r.types {
+			for row in t.attract.rooms {
+				want[row.a] = max(want[row.a], row.b+2)
+			}
+			if t.needs.sleep.room>=0 {
+				want[t.needs.sleep.room] = max(want[t.needs.sleep.room], 9)
+			}
+		}
+		let eco = sides.of(g, g.player_economy, me.player)
+		for r2 in 0..len(r.rooms) {
+			// capacity rooms grow with the population
+			if r.rooms[r2].supply>num.zero()&&eco.supply_used+num.of(2)>=eco.supply_cap&&eco.supply_cap<r.supply_cap {
+				want[r2] = max(want[r2], dungeon.room_cells_of(g, me.player, r2)+6)
+			}
+			if dungeon.room_cells_of(g, me.player, r2)>=want[r2] {
+				continue
+			}
+			// a free 3x2 rect of own territory, nearest to home
+			var best_cell = -1
+			var best_d = num.zero()
+			var y = 1
+			while y+2<g_.h {
+				var x = 1
+				while x+3<g_.w {
+					var ok_ = true
+					var yy = y
+					while yy<y+2&&ok_ {
+						var xx = x
+						while xx<x+3&&ok_ {
+							let i = map_grid.index(g_, xx, yy)
+							if g_.territory[i]!=me.player||g_.room[i]>=0||g_.blocked[i]!=0||(g_.flags[i]&map_grid.CELL_GROUND)==0 {
+								ok_ = false
+							}
+							xx += 1
+						}
+						yy += 1
+					}
+					if !ok_ {
+						x += 1
+						continue
+					}
+					let d = dist(map_grid.cell_center(g_, x, y), home[0])
+					if best_cell<0||d<best_d {
+						best_cell = map_grid.index(g_, x, y)
+						best_d = d
+					}
+					x += 1
+				}
+				y += 1
+			}
+			if best_cell<0 {
+				break
+			}
+			let cost = clones.clone_list_amount(r.rooms[r2].cost)
+			for c in cost {
+				c.value_ = num.times(c.value_, 6)
+			}
+			if !game_core.can_afford(g, me.player, cost, num.zero(), []) {
+				break
+			}
+			let c = command.new_command()
+			c.type_ = components.CMD_PAINT_ROOM
+			c.point = map_grid.cell_center(g_, best_cell%g_.w, best_cell/g_.w)
+			c.param = components.rect_param(3, 2, r2)
+			send_(g, me, command.clone_command(c))
+			break
+			// one room per think
+		}
+	}
+}
+
+fn _affordable(g: game.Game, eco: game_state.PlayerEconomy, r: game_data.Rules, a: ability_data.PlayerAbilityDef, reserve: bool) -> bool {
+	for c in a.cost {
+		let cap = eco.cap[c.res]>num.zero() ? eco.cap[c.res] : r.resources[c.res].storage
+		let keep = reserve&&cap>num.zero() ? num.part(cap, 5) : num.zero()
+		if eco.stock[c.res]-c.value_<keep {
+			return false
+		}
+	}
+	return true
+}
+
+fn _try_cast(g: game.Game, me: computer_player_system.ComputerPlayerSystem, eco: game_state.PlayerEconomy, r: game_data.Rules, ai: int, reserve: bool) -> bool {
+	if !dungeon.can_use_player_ability(g, me.player, ai) {
+		return false
+	}
+	let a = skills.player_ability_for(g, me.player, ai)
+	if a.auto_every>num.zero()||!_affordable(g, eco, r, a, reserve) {
+		return false
+	}
+	let pt: [vec.V3] = [vec.new_v3()]
+	let tg: [pools.Entity] = [pools.new_entity()]
+	if a.smart==ability_data.SmartRule.Auto&&a.target_==ability_data.TargetKind.None {
+		// untargeted skills: only when they clearly help (dispels when we are debuffed, damage when enemies are near)
+		let p2: [vec.V3] = [vec.new_v3()]
+		let t2: [pools.Entity] = [pools.new_entity()]
+		if !skills.smart_target(g, me.player, a.payload, ability_data.TargetKind.Point, ability_data.SmartRule.DebuffedOwn, p2, t2, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.zero())&&!skills.smart_target(g, me.player, a.payload, ability_data.TargetKind.Point, ability_data.SmartRule.DensestEnemy, p2, t2, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.zero()) {
+			return false
+		}
+	}
+	var pair: long = 0
+	if a.target_==ability_data.TargetKind.PointPair {
+		// from where to where (Chronosphere)
+		let to: [vec.V3] = [vec.new_v3()]
+		if !fidelity.pair_target(g, me.player, a.payload, pt, to) {
+			return false
+		}
+		pair = fidelity.pack_point2(g, to[0])
+	} else if !skills.smart_target(g, me.player, a.payload, a.target_, a.smart, pt, tg, vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, num.zero()) {
+		return false
+	}
+	let c = command.new_command()
+	c.type_ = components.CMD_PLAYER_ABILITY
+	c.param = ai|pair
+	c.point = pt[0]
+	c.target_ = tg[0]
+	send_(g, me, command.clone_command(c))
+	me.memory.last_skill_tick = g.tick
+	return true
+}
+
+fn special(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	let gs = game_core.state(g)
+	let eco = sides.of(g, g.player_economy, me.player)
+	let structures: [int] = [0]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player==me.player&&r.types[g.unit.data[i].type_].structure {
+			structures[0] += 1
+		}
+	}
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		// MCV: deploy where it stands (or nudge it if blocked)
+		if t.deploys_to!=game_data.NO_TYPE&&structures[0]==0 {
+			if game_core.can_place(g, me.player, t.deploys_to, g.transform.data[tr].pos, e, []) {
+				let c = command.new_command()
+				c.type_ = components.CMD_DEPLOY
+				c.units = [e][..]
+				send_(g, me, command.clone_command(c))
+			} else {
+				let ord = pools.find(g.orders, e)
+				if ord!=none&&len(pairs.the(ord).queue)==0 {
+					let c = command.new_command()
+					c.type_ = components.CMD_MOVE
+					c.units = [e][..]
+					c.point = g.transform.data[tr].pos+vec.V3 { x: num.of(int(chance.below(me.memory.rng, 7))-3), y: num.zero(), z: num.of(int(chance.below(me.memory.rng, 7))-3) }
+					send_(g, me, command.clone_command(c))
+				}
+			}
+		}
+		// sidebar: place finished structures
+		let p = pools.find(g.production, e)
+		if p!=none&&pairs.the(p).ready!=game_data.NO_TYPE {
+			let spot: [vec.V3] = [vec.new_v3()]
+			if !me.memory.has_home {
+				computer_player_tactics.refresh_bases(g, me)
+			}
+			let r2 = max(r.build_radius>0 ? r.build_radius : 12, 6)
+			if !r.fidelity&&me.memory.has_home&&computer_player_tactics.find_spot(g, me, pairs.the(p).ready, me.memory.home, r2, spot, false)||game_core.find_auto_spot(g, me.player, pairs.the(p).ready, spot) {
+				let c = command.new_command()
+				c.type_ = components.CMD_PLACE
+				c.units = [e][..]
+				c.point = spot[0]
+				send_(g, me, command.clone_command(c))
+			}
+		}
+		// squads: reinforce when weakened
+		if t.members>1&&game_core.members_alive(g, e)<t.members&&game_core.can_afford(g, me.player, t.reinforce_cost, num.zero(), []) {
+			let c = command.new_command()
+			c.type_ = components.CMD_REINFORCE
+			c.units = [e][..]
+			send_(g, me, command.clone_command(c))
+		}
+		// in-place upgrades (structure levels)
+		if len(t.upgrades)>0&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0&&chance.below(me.memory.rng, 4)==0 {
+			let up = t.upgrades[0]
+			if game_core.requirements_met(g, me.player, r.types[up].requires)&&game_core.can_afford(g, me.player, r.types[up].cost, num.zero(), []) {
+				let c = command.new_command()
+				c.type_ = components.CMD_UPGRADE
+				c.units = [e][..]
+				c.param = up
+				send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// lane battler: press BUILD whenever affordable
+	if len(r.auto_build_pool)>0 {
+		for t in r.auto_build_pool {
+			if game_core.can_train(g, me.player, t)&&game_core.can_afford(g, me.player, game_core.auto_build_cost(g, me.player, t), num.zero(), []) {
+				let c = command.new_command()
+				c.type_ = components.CMD_AUTO_BUILD
+				c.param = -1
+				send_(g, me, command.clone_command(c))
+				break
+			}
+		}
+	}
+	// regions: claim the cheapest neighbouring region we can afford
+	if r.regions.enabled&&len(gs.regions)>0 {
+		var ri = 0
+		while ri<len(gs.regions) {
+			if !game_core.can_claim(g, me.player, ri, none) {
+				ri += 1
+				continue
+			}
+			let c = command.new_command()
+			c.type_ = components.CMD_CLAIM
+			c.point = game_state.map_region(g, gs, ri).center
+			send_(g, me, command.clone_command(c))
+			break
+			ri += 1
+		}
+		// regions that must be seen before they can be claimed: one unit at a time walks into the nearest unseen
+		// neighbouring region (else the bot stays boxed in its first region for the whole match)
+		if r.regions.require_explored&&me.player<sides.sides_of(g, g.side_vision)&&len(sides.of(g, g.side_vision, me.player).cells)>0&&me.memory.has_home {
+			let g_ = gs.grid
+			var pick = -1
+			var pd = num.zero()
+			var ri2 = 0
+			while ri2<len(gs.regions) {
+				if game_state.map_region(g, gs, ri2).owner!=0 {
+					ri2 += 1
+					continue
+				}
+				var adj = false
+				for n in game_state.map_region(g, gs, ri2).adjacent {
+					if game_state.map_region(g, gs, n).owner==me.player {
+						adj = true
+					}
+				}
+				let c = game_state.map_region(g, gs, ri2).center
+				let cell = map_grid.cell_of(g_, c)
+				if !adj||cell<0||sides.of(g, g.side_vision, me.player).cells[cell]!=0 {
+					ri2 += 1
+					continue
+				}
+				let d = dist(c, me.memory.home)
+				if pick<0||d<pd {
+					pick = ri2
+					pd = d
+				}
+				ri2 += 1
+			}
+			if pick>=0 {
+				let goal = game_state.map_region(g, gs, pick).center
+				let going: [bool] = [false]
+				let scout: [pools.Entity] = [pools.new_entity()]
+				let scout_rank: [int] = [9]
+				for i in 0..len(g.unit.owner) {
+					if i>=len(g.unit.owner) { break }
+					let e = g.unit.owner[i]
+					let o = pools.row_at(g.owner, e.index)
+					if o<0 { continue }
+					let r2 = pools.row_at(g.orders, e.index)
+					if r2<0 { continue }
+					let ord = pools.of_index(g.orders, e.index)
+					if g.owner.data[o].player!=me.player||r.types[g.unit.data[i].type_].structure||!controllable(g, e, i) {
+						continue
+					}
+					if len(ord.queue)>0&&ord.queue[0].type_==components.OrderType.Move&&dist(ord.queue[0].point, goal)<num.of(2) {
+						going[0] = true
+					}
+					if !idle_orders(ord)||r.types[g.unit.data[i].type_].speed<=num.zero() {
+						continue
+					}
+					let rank = is_combat(r.types[g.unit.data[i].type_]) ? 0 : (r.types[g.unit.data[i].type_].worker ? 1 : 2)
+					// a soldier, else a spare hand
+					if rank<scout_rank[0] {
+						scout_rank[0] = rank
+						scout[0] = e
+					}
+				}
+				if !going[0]&&scout[0].index!=4294967295 {
+					let c = command.new_command()
+					c.type_ = components.CMD_MOVE
+					c.units = [scout[0]][..]
+					c.point = goal
+					send_(g, me, command.clone_command(c))
+				}
+			}
+		}
+	}
+	// player skills (effect engine): every primitive gets a target from smartTarget. Cheap skills are cast
+	// when ready (keeping a 20% reserve of capped resources); now and then the bot picks an expensive skill and
+	// saves up for it, so costly skills get used too.
+	if r.advanced_effects&&len(r.player_abilities)>0&&g.tick>=me.memory.last_skill_tick+30 {
+		let n = len(r.player_abilities)
+		let states = sides.of(g, g.side_abilities, me.player).list
+		// untargeted skills: only when they clearly help (dispels when we are debuffed, damage when enemies are near)
+		// from where to where (Chronosphere)
+		if me.memory.saving_for>=0&&(g.tick>me.memory.saving_until||me.memory.saving_for>=n) {
+			me.memory.saving_for = -1
+		}
+		if me.memory.saving_for>=0 {
+			if _try_cast(g, me, eco, r, me.memory.saving_for, false) {
+				me.memory.saving_for = -1
+			}
+		} else {
+			let start = int(chance.below(me.memory.rng, n))
+			let goal = (start+n/2)%n
+			// a random skill to save up for if it is out of reach
+			for k in 0..n {
+				if _try_cast(g, me, eco, r, (start+k)%n, true) {
+					break
+				}
+			}
+			if g.tick!=me.memory.last_skill_tick&&me.player<sides.sides_of(g, g.side_abilities)&&goal<len(states) {
+				let a = skills.player_ability_for(g, me.player, goal)
+				if states[goal].owned&&!a.passive&&a.auto_every==num.zero()&&len(a.cost)>0&&!_affordable(g, eco, r, a, true) {
+					me.memory.saving_for = goal
+					me.memory.saving_until = g.tick+20*25
+				}
+			}
+		}
+	}
+	// player abilities: strike the densest enemy group (offensive effects only)
+	if !r.advanced_effects&&len(r.player_abilities)>0&&g.tick%40==0 {
+		for ai in 0..len(r.player_abilities) {
+			let a = r.player_abilities[ai]
+			var offensive = false
+			var radius = num.of(2)
+			for ef in a.effects {
+				if (ef.kind==ability_data.EffectKind.Damage||ef.kind==ability_data.EffectKind.Stun)&&ef.enemies {
+					offensive = true
+				}
+				radius = num.most(radius, ef.radius)
+			}
+			if !offensive||a.target_!=ability_data.TargetKind.Point||!dungeon.can_use_player_ability(g, me.player, ai) {
+				continue
+			}
+			let foes: [pairs.Pair[vec.V3, int]] = []
+			let mine: [pairs.Pair[vec.V3, int]] = []
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				if g.unit.data[i].hp<=num.zero()||r.types[g.unit.data[i].type_].invulnerable||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+					continue
+				}
+				let value_ = r.types[g.unit.data[i].type_].structure ? 3 : 1
+				if g.owner.data[o].player==me.player||g.owner.data[o].player!=0&&g.owner.data[o].player!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, g.owner.data[o].player, me.player) {
+					push(mine, pairs.Pair { a: g.transform.data[tr].pos, b: value_ })
+				} else if game_core.hostile(g, me.player, g.owner.data[o].player)&&g.owner.data[o].player!=game_data.HOSTILE_NEUTRAL {
+					push(foes, pairs.Pair { a: g.transform.data[tr].pos, b: value_ })
+				}
+			}
+			if len(foes)>300 {
+				pairs.resize_with(foes, 300, () => pairs.Pair { a: vec.new_v3(), b: 0 })
+			}
+			var best_score = 0
+			var best = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+			for row in foes {
+				var score = 0
+				var own = 0
+				for row2 in foes {
+					if dist(row.a, row2.a)<=radius {
+						score += row2.b
+					}
+				}
+				for row2 in mine {
+					if dist(row.a, row2.a)<=radius+num.of(1) {
+						own += row2.b
+					}
+				}
+				if own*2>=score {
+					continue
+				}
+				if score>best_score {
+					best_score = score
+					best = row.a
+				}
+			}
+			if best_score<3 {
+				continue
+			}
+			let c = command.new_command()
+			c.type_ = components.CMD_PLAYER_ABILITY
+			c.param = ai
+			c.point = best
+			send_(g, me, command.clone_command(c))
+			break
+		}
+	}
+	// research: something affordable every now and then
+	if len(r.techs)>0&&g.tick>me.memory.last_tech_tick+300 {
+		for i in 0..len(g.production.owner) {
+			if i>=len(g.production.owner) { break }
+			let e = g.production.owner[i]
+			let p = pools.at(g.production, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=me.player||len(p.queue)>0||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||g.tick<=me.memory.last_tech_tick+300 {
+				continue
+			}
+			for k in r.types[g.unit.data[u].type_].researches {
+				if eco.researched[k]>=r.techs[k].levels||eco.researching[k]!=0||!game_core.requirements_met(g, me.player, r.techs[k].requires)||!game_core.can_afford(g, me.player, dungeon.tech_cost(g, me.player, k), num.zero(), []) {
+					continue
+				}
+				if r.techs[k].requires_any_count>0 {
+					var have = 0
+					for ty in r.techs[k].requires_any {
+						if eco.type_count[ty]>0 {
+							have += 1
+						}
+					}
+					if have<r.techs[k].requires_any_count {
+						continue
+					}
+				}
+				let c = command.new_command()
+				c.type_ = components.CMD_RESEARCH
+				c.units = [e][..]
+				c.param = k
+				send_(g, me, command.clone_command(c))
+				me.memory.last_tech_tick = g.tick
+				break
+			}
+		}
+	}
+}
+
+fn _full(g: game.Game, g_: G) -> bool {
+	return g_.max_>0&&g_.count_*10>=g_.max_*9
+}
+
+fn _step(g: game.Game, mass: bool, all_: [G], t: G, a: int, b: int) -> bool {
+	if mass&&(_full(g, all_[a]) ? 1 : 0)!=(_full(g, all_[b]) ? 1 : 0) {
+		return _full(g, all_[a])
+	}
+	let da = dist(all_[a].pos, t.pos)
+	let db = dist(all_[b].pos, t.pos)
+	return da!=db ? da<db : a<b
+}
+
+fn _to_enemy(g: game.Game, all_: [G], me: computer_player_system.ComputerPlayerSystem, g_: G) -> num.Num {
+	// distance to the nearest enemy garrison (-1: none)
+	var best = num.of(-1)
+	for o in all_ {
+		if o.owner==me.player||o.owner==0||o.owner==game_data.HOSTILE_NEUTRAL||outside.simulation_allied(g, o.owner, me.player) {
+			continue
+		}
+		let d = dist(g_.pos, o.pos)
+		if best<num.zero()||d<best {
+			best = d
+		}
+	}
+	return best
+}
+
+fn garrison_play(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	// Mushroom-Wars-style: send part of the strongest garrisons at the weakest reachable target.
+	let r = game_core.rules(g)
+	let all_: [G] = []
+	for i in 0..len(g.garrison.owner) {
+		if i>=len(g.garrison.owner) { break }
+		let e = g.garrison.owner[i]
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		push(all_, G { e: e, count_: g.garrison.data[i].count_+g.garrison.data[i].pending_out, owner: g.owner.data[o].player, pos: g.transform.data[t].pos, def: r.types[g.unit.data[u].type_].garrison_defense, max_: r.types[g.unit.data[u].type_].garrison_max })
+	}
+	// a garrison at its cap breeds nothing: it is the first to send (else rear garrisons fill up and sit there)
+	let incoming = array(len(all_), 0)
+	for i in 0..len(g.orders.owner) {
+		if i>=len(g.orders.owner) { break }
+		let e = g.orders.owner[i]
+		let ord = pools.at(g.orders, i)
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=me.player||len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Enter {
+			continue
+		}
+		for i2 in 0..len(all_) {
+			if all_[i2].e==ord.queue[0].target_ {
+				incoming[i2] += 1
+			}
+		}
+	}
+	// a long match (both sides trade garrisons back and forth): mass attacks - every garrison may join, with a
+	// margin, and enemy garrisons weigh more than neutral ones, so one side's push breaks through
+	let mass = g.tick>(600*outside.simulation_tick_rate(g)&4294967295)
+	var best_score = num.zero()
+	var best_t = -1
+	var best_src: [pairs.Pair[pools.Entity, long]] = []
+	for ti in 0..len(all_) {
+		let t = all_[ti]
+		if t.owner==me.player||t.owner!=0&&t.owner!=game_data.HOSTILE_NEUTRAL&&outside.simulation_allied(g, t.owner, me.player) {
+			continue
+		}
+		let mine: [int] = []
+		for i in 0..len(all_) {
+			if all_[i].owner==me.player&&all_[i].count_>3&&routes.can_send(g, all_[i].e, t.e) {
+				push(mine, i)
+			}
+		}
+		// authored routes: neighbours only
+		pairs.sort_with(mine, (p1, p2) => _step(g, mass, all_, t, p1, p2))
+		var need = int(num.cut(num.of(t.count_)*t.def*num.ratio(13, 10)))+3-incoming[ti]
+		if t.owner!=0 {
+			need += int(num.cut(num.part(dist(all_[len(mine)==0 ? ti : mine[0]].pos, t.pos), 2)))
+		}
+		if mass&&t.owner!=0 {
+			need = need*3/2
+		}
+		var sent = 0
+		let src: [pairs.Pair[pools.Entity, long]] = []
+		for i in mine {
+			if sent>=need||len(src)>=3&&!mass {
+				break
+			}
+			let avail = all_[i].count_-2
+			let take = min(avail, need-sent)
+			if take<=0 {
+				continue
+			}
+			let pct = min(max((take*100+all_[i].count_-1)/all_[i].count_, 1), 100)
+			push(src, pairs.Pair { a: all_[i].e, b: pct })
+			sent += int(all_[i].count_*pct/100)
+		}
+		if sent<need||len(src)==0 {
+			continue
+		}
+		// (enough already on the way: not a target - it used to win the pick and freeze every other send)
+		let d = dist(all_[len(mine)==0 ? ti : mine[0]].pos, t.pos)
+		let value_ = num.of(r.types[g.unit.data[pools.row(g.unit, t.e)].type_].garrison_max+10)*(t.owner!=0 ? me.memory.cfg.aggression+num.of(mass ? 3 : 1) : num.of(1))
+		let score = num.times(value_, 100)/(num.of(sent)+num.times(d, 2)+num.of(1))
+		if best_t<0||score>best_score {
+			best_score = score
+			best_t = ti
+			best_src = clones.clone_list_pair_entity_long(src)
+		}
+	}
+	if best_t<0 {
+		// nothing to attack yet: full garrisons pass half their units to our garrison nearest the enemy (the front)
+		// distance to the nearest enemy garrison (-1: none)
+		var front = -1
+		var fd = num.zero()
+		for i in 0..len(all_) {
+			if all_[i].owner!=me.player||_full(g, all_[i]) {
+				continue
+			}
+			let d = _to_enemy(g, all_, me, all_[i])
+			if d>=num.zero()&&(front<0||d<fd) {
+				front = i
+				fd = d
+			}
+		}
+		if front<0 {
+			return
+		}
+		for g_ in all_ {
+			if g_.owner!=me.player||!_full(g, g_)||_to_enemy(g, all_, me, g_)<=fd||!routes.can_send(g, g_.e, all_[front].e) {
+				continue
+			}
+			// only from behind the front
+			let c = command.new_command()
+			c.type_ = components.CMD_SEND
+			c.units = [g_.e][..]
+			c.target_ = all_[front].e
+			c.param = 50
+			send_(g, me, command.clone_command(c))
+		}
+		return
+	}
+	for row in best_src {
+		let c = command.new_command()
+		c.type_ = components.CMD_SEND
+		c.units = [row.a][..]
+		c.target_ = all_[best_t].e
+		c.param = row.b
+		send_(g, me, command.clone_command(c))
+	}
+}
+
+fn military(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	let gs = game_core.state(g)
+	let idle_army: [pools.Entity] = []
+	let army: [pools.Entity] = []
+	let home: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let has_home: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		if t.structure&&(!has_home[0]||t.key) {
+			home[0] = g.transform.data[tr].pos
+			has_home[0] = true
+		}
+		if is_combat(t)&&controllable(g, e, i) {
+			push(army, e)
+			let ord = pools.find(g.orders, e)
+			if ord!=none&&idle_orders(pairs.the(ord)) {
+				push(idle_army, e)
+			}
+		}
+		let prod = pools.find(g.production, e)
+		if prod!=none&&!me.memory.save_for_workers&&!me.memory.save_for_siege&&len(pairs.the(prod).queue)<2&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0 {
+			let opts: [u16] = []
+			for ut in t.produces {
+				let cand = r.types[ut]
+				if !is_combat(cand)||!game_core.can_train(g, me.player, ut) {
+					continue
+				}
+				if !game_core.can_afford(g, me.player, r.cost_model==game_data.CostModel.Upfront ? clones.clone_list_amount(cand.cost) : [], cand.supply_used, []) {
+					continue
+				}
+				if t.charges_max>0&&pairs.the(prod).charges<=0 {
+					continue
+				}
+				push(opts, ut)
+				if cand.hero {
+					pairs.assign(opts, 1, ut)
+					break
+				}
+				// heroes first
+			}
+			if len(opts)>0 {
+				let c = command.new_command()
+				c.type_ = components.CMD_TRAIN
+				c.units = [e][..]
+				c.param = len(opts)==1 ? opts[0] : computer_player_tactics.pick_unit(g, me, opts)
+				send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// capture points / flags not ours: send a small squad to the nearest one (tickets, Z flags, resource points)
+	if len(idle_army)>0&&(gs.victory.mode==game_data.VictoryMode.Tickets||g.tick%60<me.memory.cfg.think_ticks+1) {
+		let best: [pools.Entity] = [pools.new_entity()]
+		let best_d: [num.Num] = [num.zero()]
+		let from = g.transform.data[pools.row(g.transform, idle_army[0])].pos
+		for i in 0..len(g.capture.owner) {
+			if i>=len(g.capture.owner) { break }
+			let e = g.capture.owner[i]
+			let c = pools.row_at(g.unit, e.index)
+			if c<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.owner.data[o].player==me.player||g.owner.data[o].player!=0&&outside.simulation_allied(g, g.owner.data[o].player, me.player) {
+				continue
+			}
+			let d = dist(g.transform.data[t].pos, from)
+			if !(best[0].index!=4294967295)||d<best_d[0] {
+				best[0] = e
+				best_d[0] = d
+			}
+		}
+		if best[0].index!=4294967295 {
+			let squad = idle_army[..min(len(idle_army), 4)]
+			let c = command.new_command()
+			c.type_ = components.CMD_ATTACK
+			c.units = squad[..]
+			c.point = g.transform.data[pools.row(g.transform, best[0])].pos
+			send_(g, me, command.clone_command(c))
+			pairs.cut(idle_army, 0, len(squad))
+		}
+	}
+	let defend = gs.victory.mode==game_data.VictoryMode.Survive
+	computer_player_tactics.tactics(g, me, idle_army, army, defend)
+}
+
+fn _army_producer(g: game.Game, r: game_data.Rules, count_: [int], me: computer_player_system.ComputerPlayerSystem, workers: [int], eco: game_state.PlayerEconomy, first_only: bool) -> bool {
+	var mil_producers = 0
+	var candidates: [u16] = []
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if !t.structure {
+			continue
+		}
+		var makes_army = false
+		for u in t.produces {
+			if is_combat(r.types[u])&&!r.types[u].unique_ {
+				makes_army = true
+			}
+		}
+		// hero altars don't count
+		if t.wave_unit!=game_data.NO_TYPE {
+			makes_army = true
+		}
+		if !makes_army {
+			continue
+		}
+		mil_producers += count_[ti]
+		if game_core.can_train(g, me.player, ti)||!game_core.requirements_met(g, me.player, t.requires) {
+			push(candidates, ti)
+		}
+		// own faction
+	}
+	if first_only&&mil_producers>0 {
+		return false
+	}
+	var want = 1+workers[0]/6
+	// floating resources with every producer busy: one more producer (no stalemate on a full bank)
+	if true {
+		let all_busy: [bool] = [true]
+		for i in 0..len(g.production.owner) {
+			if i>=len(g.production.owner) { break }
+			let e = g.production.owner[i]
+			let p = pools.at(g.production, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=me.player||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||pairs.place(candidates, g.unit.data[u].type_)==len(candidates) {
+				continue
+			}
+			if len(p.queue)==0 {
+				all_busy[0] = false
+			}
+			// army producers only (the hall stops at its worker count)
+		}
+		if all_busy[0]&&len(candidates)>0 {
+			// "floating": every resource the producer costs is at 3x its cost or near its storage cap
+			var floating = true
+			for a in r.types[candidates[0]].cost {
+				if a.value_<=num.zero()||a.res>=len(eco.stock) {
+					continue
+				}
+				let cap = eco.cap[a.res]>num.zero() ? eco.cap[a.res] : r.resources[a.res].storage
+				if eco.stock[a.res]<num.times(a.value_, 3)&&!(cap>num.zero()&&num.times(eco.stock[a.res], 10)>=num.times(cap, 8)) {
+					floating = false
+				}
+			}
+			if floating {
+				want = max(want, mil_producers+1)
+			}
+		}
+	}
+	if planets.surface2(g)!=none {
+		// planets: one of each producer kind first (an orbital yard opens the other bodies)
+		let missing_kinds: [u16] = []
+		for c in candidates {
+			if count_[c]==0 {
+				push(missing_kinds, c)
+			}
+		}
+		if len(missing_kinds)>0&&!first_only {
+			candidates = missing_kinds[..]
+			want = max(want, mil_producers+1)
+		}
+		if me.memory.enemy_off_body {
+			// only orbit fleets reach the enemy: more yards
+			let orbit: [u16] = []
+			for c in candidates {
+				for u in r.types[c].produces {
+					if (r.types[u].layer&game_data.LAYER_ORBIT)!=0&&pairs.place(orbit, c)==len(orbit) {
+						push(orbit, c)
+					}
+				}
+			}
+			var yards = 0
+			for c in orbit {
+				yards += count_[c]
+			}
+			if len(orbit)>0&&yards<2+min(me.memory.escalation, 2) {
+				candidates = orbit[..]
+				want = max(want, mil_producers+1)
+			}
+		}
+	}
+	if mil_producers<want&&len(candidates)>0 {
+		let pick = candidates[chance.below(me.memory.rng, len(candidates))]
+		if !game_core.requirements_met(g, me.player, r.types[pick].requires) {
+			for rq in r.types[pick].requires {
+				if !rq.tech&&count_[rq.index]==0&&computer_player_system_build(g, me, rq.index, 0, []) {
+					return true
+				}
+			}
+		} else if computer_player_system_build(g, me, pick, 0, []) {
+			return true
+		}
+	}
+	return false
+}
+
+fn _each_orders(g: game.Game, me: computer_player_system.ComputerPlayerSystem, on_node: [pairs.Pair[long, int]], e: pools.Entity, ord: components.Orders, o: int) {
+	if g.owner.data[o].player!=me.player||len(ord.queue)==0 {
+		return
+	}
+	let f = ord.queue[0]
+	if f.type_!=components.OrderType.Gather&&f.type_!=components.OrderType.Return||!(f.target_.index!=4294967295) {
+		return
+	}
+	for row in on_node {
+		if row.a==f.target_.index {
+			row.b += 1
+			return
+		}
+	}
+	push(on_node, pairs.Pair { a: f.target_.index, b: 1 })
+}
+
+fn _crowd(g: game.Game, on_node: [pairs.Pair[long, int]], me: computer_player_system.ComputerPlayerSystem, n: pools.Entity) -> num.Num {
+	for row in on_node {
+		if row.a==n.index {
+			return num.of(max(row.b-me.memory.crowd_free, 0)*me.memory.crowd_cost)
+		}
+	}
+	return num.zero()
+}
+
+fn _worth_saving(g: game.Game, eco: game_state.PlayerEconomy, r: game_data.Rules, me: computer_player_system.ComputerPlayerSystem, cost: [game_data.Amount]) -> bool {
+	// a third of it at hand, or every other two minutes (an army that spends every coin as it comes never gets
+	// that far)
+	var near = true
+	for a in cost {
+		if a.res<len(eco.stock)&&num.times(eco.stock[a.res], 3)<a.value_ {
+			near = false
+		}
+	}
+	if !near&&g.tick/(120*outside.simulation_tick_rate(g)&4294967295)%2!=0 {
+		return false
+	}
+	let armed: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = r.types[g.unit.data[i].type_]
+		if !armed[0]&&g.owner.data[o].player!=game_data.HOSTILE_NEUTRAL&&game_core.hostile(g, me.player, g.owner.data[o].player)&&g.unit.data[i].hp>num.zero()&&!t.structure&&!t.worker&&len(t.weapons)>0 {
+			armed[0] = true
+		}
+	}
+	return armed[0]
+}
+
+fn computer_player_system_economy(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	let eco = sides.of(g, g.player_economy, me.player)
+	let count_ = array(len(r.types), 0)
+	let idle_workers: [pools.Entity] = []
+	let workers: [int] = [0]
+	let building: [int] = [0]
+	let pending_supply: [num.Num] = [num.zero()]
+	let sites_here: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		count_[g.unit.data[i].type_] += 1
+		if (g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			pending_supply[0] += t.supply_provided
+			// abandoned sites (nobody builds them) don't hold up the build order; they are resumed below
+			let cs = pools.row(g.construction, e)
+			if cs<0||g.construction.data[cs].self_build {
+				building[0] += 1
+			} else {
+				push(sites_here, e)
+			}
+		}
+		if t.worker {
+			workers[0] += 1
+			let ord = pools.find(g.orders, e)
+			if ord!=none&&len(pairs.the(ord).queue)==0&&controllable(g, e, i) {
+				push(idle_workers, e)
+			}
+		}
+	}
+	if len(sites_here)>0 {
+		for i in 0..len(g.orders.owner) {
+			if i>=len(g.orders.owner) { break }
+			let e = g.orders.owner[i]
+			let ord = pools.at(g.orders, i)
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=me.player||len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Build {
+				continue
+			}
+			if !(pairs.place_where(sites_here, it => it==ord.queue[0].target_)==len(sites_here)) {
+				building[0] += 1
+				pairs.drop_where(sites_here, it => it==ord.queue[0].target_)
+			}
+		}
+	}
+	// 7) military production buildings (and the tech they require); firstOnly: only while there is none
+	// hero altars don't count
+	// own faction
+	// floating resources with every producer busy: one more producer (no stalemate on a full bank)
+	// army producers only (the hall stops at its worker count)
+	// "floating": every resource the producer costs is at 3x its cost or near its storage cap
+	// planets: one of each producer kind first (an orbital yard opens the other bodies)
+	// only orbit fleets reach the enemy: more yards
+	// 1) idle workers gather the resource we have least of (nodes or fields); crowded nodes cost extra
+	// (a dozen workers on one mine jam its entrance)
+	let on_node: [pairs.Pair[long, int]] = []
+	// (node index, own gatherers)
+	if len(idle_workers)>0 {
+		for i in 0..len(g.orders.owner) {
+			if i>=len(g.orders.owner) { break }
+			let e = g.orders.owner[i]
+			let ord = pools.at(g.orders, i)
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			_each_orders(g, me, on_node, e, ord, o)
+		}
+	}
+	// trips run between the node and a dropoff: a worker next to a dropoff (just trained, just delivered)
+	// measures from the dropoff's centre, not from the side of it where it happens to stand
+	let drops: [pairs.Pair[vec.V3, long]] = []
+	if len(idle_workers)>0 {
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			let dt = r.types[g.unit.data[i].type_]
+			if g.owner.data[o].player==me.player&&dt.structure&&dt.dropoff_mask!=0&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0 {
+				push(drops, pairs.Pair { a: g.transform.data[tr].pos, b: dt.dropoff_mask })
+			}
+		}
+	}
+	for wk in idle_workers {
+		let t = r.types[g.unit.data[pools.row(g.unit, wk)].type_]
+		if len(t.gathers)==0 {
+			continue
+		}
+		var p = g.transform.data[pools.row(g.transform, wk)].pos
+		if true {
+			var bd = num.zero()
+			var bp = p
+			var f = false
+			for row in drops {
+				var takes = false
+				for g_ in t.gathers {
+					if (row.b&(1<<g_.res&4294967295))!=0 {
+						takes = true
+					}
+				}
+				let d = dist(row.a, p)
+				if takes&&d<num.of(6)&&(!f||d<bd) {
+					bd = d
+					bp = row.a
+					f = true
+				}
+			}
+			p = bp
+		}
+		let best: [pools.Entity] = [pools.new_entity()]
+		var best_field = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+		let field: [bool] = [false]
+		let best_score: [num.Num] = [num.zero()]
+		let any_: [bool] = [false]
+		for g_ in t.gathers {
+			var have = eco.stock[g_.res]
+			// short of workers: what workers cost comes first (the workers' own cost resource, not the one we have least of)
+			if workers[0]<me.memory.cfg.workers_per_base {
+				for c in t.cost {
+					if c.res==g_.res&&c.value_>num.zero() {
+						have -= num.of(400)
+					}
+				}
+			}
+			if r.resources[g_.res].field {
+				let cell: [vec.V3] = [vec.new_v3()]
+				if game_core.find_nearest_field_cell(g, p, g_.res, cell, 40).index!=4294967295 {
+					let score = num.times(dist(cell[0], p), 4)+num.part(have, 20)
+					if !any_[0]||score<best_score[0] {
+						any_[0] = true
+						best_score[0] = score
+						field[0] = true
+						best_field = cell[0]
+						best[0] = pools.nobody()
+					}
+				}
+				continue
+			}
+			for i in 0..len(g.resource_stock.owner) {
+				if i>=len(g.resource_stock.owner) { break }
+				let n = g.resource_stock.owner[i]
+				let nu = pools.row_at(g.unit, n.index)
+				if nu<0 { continue }
+				let no = pools.row_at(g.owner, n.index)
+				if no<0 { continue }
+				let nt = pools.row_at(g.transform, n.index)
+				if nt<0 { continue }
+				if g.resource_stock.data[i].res!=g_.res||!g.resource_stock.data[i].infinite&&g.resource_stock.data[i].amount<=num.zero()||(g.unit.data[nu].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+					continue
+				}
+				let ntp = r.types[g.unit.data[nu].type_]
+				if ntp.owner_only&&g.owner.data[no].player!=me.player {
+					continue
+				}
+				let score = num.times(dist(g.transform.data[nt].pos, p), 4)+num.part(have, 20)+_crowd(g, on_node, me, n)
+				if !any_[0]||score<best_score[0] {
+					any_[0] = true
+					best[0] = n
+					best_score[0] = score
+					field[0] = false
+				}
+			}
+		}
+		if !any_[0] {
+			continue
+		}
+		let c = command.new_command()
+		c.type_ = components.CMD_GATHER
+		c.units = [wk][..]
+		if field[0] {
+			c.point = best_field
+		} else {
+			c.target_ = best[0]
+		}
+		send_(g, me, command.clone_command(c))
+		if !field[0] {
+			var found = false
+			for row in on_node {
+				if row.a==best[0].index {
+					row.b += 1
+					found = true
+				}
+			}
+			if !found {
+				push(on_node, pairs.Pair { a: best[0].index, b: 1 })
+			}
+		}
+	}
+	// 1b) rebalance: a resource piling up while another runs short -> move a worker over (workers keep
+	// their resource once assigned, so the first split would otherwise last the whole match)
+	if g.tick>=me.memory.rebalance_tick {
+		me.memory.rebalance_tick = g.tick+(15*outside.simulation_tick_rate(g)&4294967295)
+		var rich = -1
+		var poor = -1
+		for r2 in 0..len(r.resources) {
+			if r.resources[r2].kind==game_data.ResourceKind.Flow||r.resources[r2].field {
+				continue
+			}
+			if rich<0||eco.stock[r2]>eco.stock[rich] {
+				rich = r2
+			}
+			if poor<0||eco.stock[r2]<eco.stock[poor] {
+				poor = r2
+			}
+		}
+		if rich>=0&&poor>=0&&rich!=poor&&eco.stock[rich]>num.times(eco.stock[poor], 4)+num.of(300) {
+			// nobody gathers the poor resource at all (its near nodes ran out): two workers go, however far the
+			// next node is (a far node beats none: a bank of gold and no wood stalls every build)
+			let on_poor: [int] = [0]
+			for i in 0..len(g.orders.owner) {
+				if i>=len(g.orders.owner) { break }
+				let e = g.orders.owner[i]
+				let ord = pools.at(g.orders, i)
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				if g.owner.data[o].player!=me.player||len(ord.queue)==0 {
+					continue
+				}
+				let f = ord.queue[0]
+				if (f.type_==components.OrderType.Gather||f.type_==components.OrderType.Return)&&f.target_.index!=4294967295&&pools.alive(g.living, f.target_)&&pools.has(g.resource_stock, f.target_)&&g.resource_stock.data[pools.row(g.resource_stock, f.target_)].res==poor {
+					on_poor[0] += 1
+				}
+			}
+			let reach = num.of(on_poor[0]==0 ? 1000 : 25)
+			let moved: [pools.Entity] = []
+			for k in 0..(on_poor[0]==0 ? 2 : 1) {
+				let mover: [pools.Entity] = [pools.new_entity()]
+				let node: [pools.Entity] = [pools.new_entity()]
+				for i in 0..len(g.unit.owner) {
+					if i>=len(g.unit.owner) { break }
+					let e = g.unit.owner[i]
+					let o = pools.row_at(g.owner, e.index)
+					if o<0 { continue }
+					let r2 = pools.row_at(g.orders, e.index)
+					if r2<0 { continue }
+					let tr = pools.row_at(g.transform, e.index)
+					if tr<0 { continue }
+					let ord = pools.of_index(g.orders, e.index)
+					if mover[0].index!=4294967295||g.owner.data[o].player!=me.player||!r.types[g.unit.data[i].type_].worker||len(ord.queue)==0 {
+						continue
+					}
+					if !(pairs.place_where(moved, it => it==e)==len(moved)) {
+						continue
+					}
+					let f = ord.queue[0]
+					if f.type_!=components.OrderType.Gather||!(f.target_.index!=4294967295)||!pools.alive(g.living, f.target_)||!pools.has(g.resource_stock, f.target_) {
+						continue
+					}
+					if g.resource_stock.data[pools.row(g.resource_stock, f.target_)].res!=rich {
+						continue
+					}
+					var can = false
+					for gd in r.types[g.unit.data[i].type_].gathers {
+						if gd.res==poor {
+							can = true
+						}
+					}
+					if !can {
+						continue
+					}
+					let bd: [num.Num] = [num.zero()]
+					for i2 in 0..len(g.resource_stock.owner) {
+						if i2>=len(g.resource_stock.owner) { break }
+						let n = g.resource_stock.owner[i2]
+						let nu = pools.row_at(g.unit, n.index)
+						if nu<0 { continue }
+						let no = pools.row_at(g.owner, n.index)
+						if no<0 { continue }
+						let nt = pools.row_at(g.transform, n.index)
+						if nt<0 { continue }
+						if g.resource_stock.data[i2].res!=poor||!g.resource_stock.data[i2].infinite&&g.resource_stock.data[i2].amount<=num.zero()||r.types[g.unit.data[nu].type_].owner_only&&g.owner.data[no].player!=me.player {
+							continue
+						}
+						let d = dist(g.transform.data[nt].pos, g.transform.data[tr].pos)
+						if d<reach&&(!(node[0].index!=4294967295)||d<bd[0]) {
+							node[0] = n
+							bd[0] = d
+						}
+					}
+					if node[0].index!=4294967295 {
+						mover[0] = e
+					}
+				}
+				if !(mover[0].index!=4294967295) {
+					break
+				}
+				push(moved, mover[0])
+				let c = command.new_command()
+				c.type_ = components.CMD_GATHER
+				c.units = [mover[0]][..]
+				c.target_ = node[0]
+				send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// (settlers economies: no other site while a building material has no producer - see settlers())
+	let can_build_now = g.tick>me.memory.last_build_tick+60&&(!r.settlers||material_producer(g, me, count_, 0)<0)
+	// abandoned construction sites (builder killed or re-tasked): send a worker back
+	if g.tick>=me.memory.last_site_tick+100 {
+		// (think ticks are jittered: a modulo test would rarely hit)
+		me.memory.last_site_tick = g.tick
+		let sites: [pools.Entity] = []
+		let busy: [pools.Entity] = []
+		for i in 0..len(g.construction.owner) {
+			if i>=len(g.construction.owner) { break }
+			let e = g.construction.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player==me.player&&!g.construction.data[i].self_build {
+				push(sites, e)
+			}
+		}
+		for i in 0..len(g.orders.owner) {
+			if i>=len(g.orders.owner) { break }
+			let e = g.orders.owner[i]
+			let ord = pools.at(g.orders, i)
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player==me.player&&len(ord.queue)>0&&ord.queue[0].type_==components.OrderType.Build&&ord.queue[0].target_.index!=4294967295 {
+				push(busy, ord.queue[0].target_)
+			}
+		}
+		for s in sites {
+			if !(pairs.place_where(busy, it => it==s)==len(busy)) {
+				continue
+			}
+			let best: [pools.Entity] = [pools.new_entity()]
+			let best_d: [num.Num] = [num.zero()]
+			let sp = g.transform.data[pools.row(g.transform, s)].pos
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let r2 = pools.row_at(g.orders, e.index)
+				if r2<0 { continue }
+				let tr = pools.row_at(g.transform, e.index)
+				if tr<0 { continue }
+				let ord = pools.of_index(g.orders, e.index)
+				if g.owner.data[o].player!=me.player||len(r.types[g.unit.data[i].type_].builds)==0||!controllable(g, e, i) {
+					continue
+				}
+				if len(ord.queue)>0&&ord.queue[0].type_==components.OrderType.Build {
+					continue
+				}
+				let d = dist(g.transform.data[tr].pos, sp)
+				if !(best[0].index!=4294967295)||d<best_d[0] {
+					best[0] = e
+					best_d[0] = d
+				}
+			}
+			if !(best[0].index!=4294967295) {
+				break
+			}
+			let c = command.new_command()
+			c.type_ = components.CMD_SMART
+			c.units = [best[0]][..]
+			c.target_ = s
+			send_(g, me, command.clone_command(c))
+		}
+	}
+	// 3c) the first army producer comes early: an economy that never fields an army never wins. Until it stands
+	// (and while it is not affordable) housing and economy buildings wait: they took every log in Clan Lands
+	var hold_for_army = false
+	if can_build_now&&g.tick>(40*outside.simulation_tick_rate(g)&4294967295) {
+		if _army_producer(g, r, count_, me, workers, eco, true) {
+			return
+		}
+		hold_for_army = wait_for_army_producer(g, me, count_, workers[0])
+	}
+	// 1c) upkeep: a stock resource the population eats (food) runs dry with a negative net income ->
+	// no more housing (every new mouth makes it worse), a producer of it instead
+	var starving = false
+	var r2 = 0
+	while r2<len(r.resources)&&can_build_now {
+		if r.resources[r2].kind!=game_data.ResourceKind.Stock||r.resources[r2].field||eco.income[r2]>=num.zero() {
+			r2 += 1
+			continue
+		}
+		if eco.stock[r2]>num.times(-eco.income[r2], 60) {
+			r2 += 1
+			continue
+		}
+		// a minute of reserve left
+		var eaten = false
+		for ti in 0..len(r.types) {
+			if count_[ti]!=0&&!r.types[ti].structure {
+				for a in r.types[ti].income {
+					if a.res==r2&&a.value_<num.zero() {
+						eaten = true
+					}
+				}
+			}
+		}
+		if !eaten {
+			r2 += 1
+			continue
+		}
+		starving = true
+		let cands: [pairs.Pair[int, int]] = []
+		// (own count, type): the kind we have fewest of first
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			if !t.structure||no_spot(g, me, ti) {
+				continue
+			}
+			var makes = false
+			for a in t.income {
+				if a.res==r2&&a.value_>num.zero() {
+					makes = true
+				}
+			}
+			if t.recipe.enabled&&len(t.recipe.in_)==0 {
+				for a in t.recipe.out {
+					if a.res==r2 {
+						makes = true
+					}
+				}
+			}
+			if makes&&count_[ti]<8 {
+				push(cands, pairs.Pair { a: count_[ti], b: ti })
+			}
+		}
+		pairs.sort_with(cands, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+		for row in cands {
+			if computer_player_system_build(g, me, row.b, 0, []) {
+				return
+			}
+		}
+		r2 += 1
+	}
+	let build_ok = can_build_now&&!hold_for_army
+	// 1d) games with radar (Sensors.h): one radar structure once the base runs - contacts for long-range guns
+	let sn = sensors.sensor_rules(g)
+	if sn!=none&&build_ok&&g.tick>(150*outside.simulation_tick_rate(g)&4294967295) {
+		var have = 0
+		var pick = -1
+		for ti in 0..len(r.types) {
+			let d = sensors.def(pairs.the(sn), ti)
+			if d==none||pairs.the(d).radar<=num.zero()||!r.types[ti].structure {
+				continue
+			}
+			have += count_[ti]
+			if pick<0&&game_core.can_train(g, me.player, ti) {
+				pick = ti
+			}
+		}
+		if have==0&&pick>=0&&computer_player_system_build(g, me, pick, 0, []) {
+			return
+		}
+	}
+	// 2) supply (structures like farms/depots, or supply units like overlords)
+	// (sites under way count: in games where sites wait for deliveries a new one every few seconds buried the base)
+	let free_supply = eco.supply_cap-eco.supply_used+pending_supply[0]
+	if eco.supply_cap<r.supply_cap&&free_supply<num.of(4)&&build_ok&&!starving {
+		// plain supply first (farms, depots, overlords); producers that also give supply when there is nothing else;
+		// the cheapest per point of supply first
+		for pass in 0..2 {
+			let cands: [pairs.Pair[long, int]] = []
+			for ti in 0..len(r.types) {
+				let t = r.types[ti]
+				if t.supply_provided<=num.zero()||pass==0&&len(t.produces)>0||pass==1&&(len(t.produces)==0||!t.structure)||t.key {
+					continue
+				}
+				var cost: long = 0
+				for a in t.cost {
+					cost += num.steps(a.value_)
+				}
+				push(cands, pairs.Pair { a: cost*64/max(num.steps(t.supply_provided), 1), b: ti })
+			}
+			pairs.sort_with(cands, (a, b) => a.a<b.a||a.a==b.a&&a.b<b.b)
+			for row in cands {
+				if r.types[row.b].structure ? computer_player_system_build(g, me, row.b, 0, []) : train(g, me, row.b) {
+					return
+				}
+			}
+		}
+	}
+	// 3) capacity (power): keep provided above consumed
+	for r3 in 0..len(r.resources) {
+		if r.resources[r3].kind!=game_data.ResourceKind.Capacity||!build_ok {
+			continue
+		}
+		if eco.cap_provided[r3]-eco.cap_used[r3]>num.of(15) {
+			continue
+		}
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			var gives = false
+			for a in t.provides {
+				if a.res==r3 {
+					gives = true
+				}
+			}
+			if gives&&t.structure&&computer_player_system_build(g, me, ti, 0, []) {
+				return
+			}
+		}
+	}
+	// 3b) a flow resource running dry (TA energy stall): build something that produces it
+	for r3 in 0..len(r.resources) {
+		if r.resources[r3].kind!=game_data.ResourceKind.Flow||!build_ok {
+			continue
+		}
+		let cap = eco.cap[r3]>num.zero() ? eco.cap[r3] : r.resources[r3].storage
+		if eco.income[r3]>num.zero()&&eco.stock[r3]>num.part(cap, 5) {
+			continue
+		}
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			var gives = false
+			var costs_it = false
+			for a in t.income {
+				if a.res==r3&&a.value_>num.zero() {
+					gives = true
+				}
+			}
+			for a in t.cost {
+				if a.res==r3&&a.value_>num.zero() {
+					costs_it = true
+				}
+			}
+			if gives&&!costs_it&&t.structure&&computer_player_system_build(g, me, ti, 0, []) {
+				return
+			}
+		}
+	}
+	// 3d) stalemate and our army barely scratches their buildings (rifles vs a construction yard): a producer of
+	// units that do, saving up for it (else every coin goes into more of the same units)
+	me.memory.save_for_siege = false
+	// saving pays only when the goal is within reach (half of each cost at hand) and the enemy still fights back
+	// (an unarmed enemy falls to whatever we have: no point in starving the army)
+	// a third of it at hand, or every other two minutes (an army that spends every coin as it comes never gets
+	// that far)
+	if me.memory.escalation>0&&build_ok&&building[0]==0 {
+		let sg = siege_goal(g, me, count_)
+		if sg.kind==1 {
+			if computer_player_system_build(g, me, sg.index, 0, []) {
+				return
+			}
+			if r.cost_model==game_data.CostModel.Upfront&&!game_core.can_afford(g, me.player, r.types[sg.index].cost, num.zero(), []) {
+				me.memory.save_for_siege = _worth_saving(g, eco, r, me, r.types[sg.index].cost)
+			}
+		} else if sg.kind==2 {
+			let k = sg.index
+			if game_core.can_afford(g, me.player, dungeon.tech_cost(g, me.player, k), num.zero(), []) {
+				let at: [pools.Entity] = [pools.new_entity()]
+				let best_q: [int] = [99]
+				for i in 0..len(g.production.owner) {
+					if i>=len(g.production.owner) { break }
+					let e = g.production.owner[i]
+					let p = pools.at(g.production, i)
+					let u = pools.row_at(g.unit, e.index)
+					if u<0 { continue }
+					let o = pools.row_at(g.owner, e.index)
+					if o<0 { continue }
+					if g.owner.data[o].player!=me.player||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+						continue
+					}
+					let rs = r.types[g.unit.data[u].type_].researches
+					if !(pairs.place(rs, k)==len(rs))&&len(p.queue)<best_q[0] {
+						best_q[0] = len(p.queue)
+						at[0] = e
+					}
+				}
+				if at[0].index!=4294967295 {
+					let c = command.new_command()
+					c.type_ = components.CMD_RESEARCH
+					c.units = [at[0]][..]
+					c.param = k
+					send_(g, me, command.clone_command(c))
+					me.memory.last_tech_tick = g.tick
+					return
+				}
+			} else {
+				me.memory.save_for_siege = _worth_saving(g, eco, r, me, dungeon.tech_cost(g, me.player, k))
+			}
+		}
+	}
+	// 4) income structures (TA metal extractors / energy, refineries on geysers, farms)
+	for ti in 0..len(r.types) {
+		let t = r.types[ti]
+		if !t.structure||!build_ok {
+			continue
+		}
+		// converters (metal makers: energy -> metal) only with a clear surplus of what they consume
+		var converter_starved = false
+		for a in t.income {
+			if a.value_<num.zero() {
+				let cap = eco.cap[a.res]>num.zero() ? eco.cap[a.res] : r.resources[a.res].storage
+				if eco.income[a.res]<num.times(-a.value_, 2)||num.times(eco.stock[a.res], 2)<cap {
+					converter_starved = true
+				}
+			}
+		}
+		if converter_starved {
+			continue
+		}
+		let income_like = positive_income(t)||t.place_on!=game_data.NO_TYPE&&t.takes_over_node||t.resource_node>=0&&t.owner_only
+		// (own worked nodes - farms - grow with the workforce: one worker each)
+		let cap = t.place_on!=game_data.NO_TYPE ? 8 : (t.resource_node>=0&&t.owner_only ? max(workers[0]/2, 6) : 6)
+		if !income_like||count_[ti]>=cap {
+			continue
+		}
+		if t.place_on!=game_data.NO_TYPE&&workers[0]<8&&r.types[t.place_on].resource_node>=0 {
+			continue
+		}
+		// geysers later
+		if computer_player_system_build(g, me, ti, 0, []) {
+			return
+		}
+	}
+	// 4b) a dropoff for every resource our workers gather (refinery for harvesters, lumber camp...)
+	if build_ok {
+		var gathered: long = 0
+		var dropped: long = 0
+		for ti in 0..len(r.types) {
+			if count_[ti]==0 {
+				continue
+			}
+			for g_ in r.types[ti].gathers {
+				if r.resources[g_.res].kind!=game_data.ResourceKind.Flow {
+					gathered |= 1<<g_.res&4294967295
+				}
+			}
+			if r.types[ti].structure {
+				dropped |= r.types[ti].dropoff_mask
+			}
+		}
+		// also the resources of worker types we could train but have none of yet (harvesters)
+		for ti in 0..len(r.types) {
+			if r.types[ti].worker&&!r.types[ti].structure&&count_[ti]==0&&workers[0]==0 {
+				for g_ in r.types[ti].gathers {
+					if r.resources[g_.res].kind!=game_data.ResourceKind.Flow {
+						gathered |= 1<<g_.res&4294967295
+					}
+				}
+			}
+		}
+		let missing_drop = gathered&(dropped^4294967295)
+		var ti = 0
+		while ti<len(r.types)&&missing_drop!=0 {
+			let t = r.types[ti]
+			if t.structure&&(t.dropoff_mask&missing_drop)!=0&&len(t.produces)<=1&&computer_player_system_build(g, me, ti, 0, []) {
+				return
+			}
+			ti += 1
+		}
+	}
+	// 4c) expansion: a gathered resource has no node left near any of our dropoffs -> a dropoff at the nearest
+	// node elsewhere (a town hall at the next mine, a lumber camp at the next forest)
+	if build_ok&&building[0]==0&&g.tick>=me.memory.expand_tick&&workers[0]>=4 {
+		me.memory.expand_tick = g.tick+(20*outside.simulation_tick_rate(g)&4294967295)
+		if expand(g, me, count_) {
+			return
+		}
+	}
+	// 5) storage when capped
+	for r3 in 0..len(r.resources) {
+		let rd = r.resources[r3]
+		let capped = rd.kind==game_data.ResourceKind.Flow||rd.capped
+		if !capped||eco.cap[r3]<=num.zero()||eco.stock[r3]<eco.cap[r3]*num.ratio(9, 10)||!build_ok {
+			continue
+		}
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			var stores = false
+			for a in t.storage {
+				if a.res==r3 {
+					stores = true
+				}
+			}
+			// a few storages; beyond that a full store means income outruns spending, more storage won't help
+			if stores&&t.structure&&len(t.produces)==0&&count_[ti]<6&&computer_player_system_build(g, me, ti, 0, []) {
+				return
+			}
+		}
+	}
+	// 6) workers
+	me.memory.save_for_workers = false
+	if workers[0]<3 {
+		for ti in 0..len(r.types) {
+			if !r.types[ti].worker||r.types[ti].structure||r.types[ti].deploys_to!=game_data.NO_TYPE||!game_core.can_train(g, me.player, ti) {
+				continue
+			}
+			for pi in 0..len(r.types) {
+				if count_[pi]!=0&&!(pairs.place(r.types[pi].produces, ti)==len(r.types[pi].produces)) {
+					me.memory.save_for_workers = true
+				}
+			}
+		}
+	}
+	if workers[0]<me.memory.cfg.workers_per_base&&(!me.memory.save_for_siege||workers[0]<6) {
+		// (saving for siege: workers wait too)
+		// the worker type we have fewest of; builders that gather nothing are capped at 2
+		var best_type = -1
+		var best_count = 1<<30
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			if !t.worker||t.structure||t.deploys_to!=game_data.NO_TYPE||!game_core.can_train(g, me.player, ti) {
+				continue
+			}
+			if len(t.gathers)==0&&t.carrier_capacity<=num.zero()&&t.dig_rate<=num.zero()&&t.claimer_time<=num.zero()&&count_[ti]>=2 {
+				continue
+			}
+			var producible = false
+			for pi in 0..len(r.types) {
+				if count_[pi]!=0&&!(pairs.place(r.types[pi].produces, ti)==len(r.types[pi].produces)) {
+					producible = true
+				}
+			}
+			if producible&&count_[ti]<best_count {
+				best_count = count_[ti]
+				best_type = ti
+			}
+		}
+		if best_type>=0 {
+			train(g, me, best_type)
+		}
+	}
+	// 6b) unlock the army: own producers make combat units whose structure requirements are missing
+	if can_build_now&&building[0]==0 {
+		var any_trainable = false
+		let missing: [u16] = []
+		for ti in 0..len(r.types) {
+			let t = r.types[ti]
+			if !t.structure||count_[ti]==0 {
+				continue
+			}
+			for u in t.produces {
+				if !is_combat(r.types[u]) {
+					continue
+				}
+				if game_core.can_train(g, me.player, u) {
+					any_trainable = true
+					continue
+				}
+				for rq in r.types[u].requires {
+					if !rq.tech&&count_[rq.index]==0&&pairs.place(missing, rq.index)==len(missing) {
+						push(missing, rq.index)
+					}
+				}
+			}
+		}
+		if !any_trainable {
+			for rq in missing {
+				if computer_player_system_build(g, me, rq, 0, []) {
+					return
+				}
+			}
+		}
+	}
+	// 7) military production buildings (and the tech they require)
+	if can_build_now&&g.tick>me.memory.last_build_tick+100&&building[0]==0&&_army_producer(g, r, count_, me, workers, eco, false) {
+		return
+	}
+	// 8) towers at the chokepoint toward the enemy (agent-ai-terrain), once the army is under way
+	if can_build_now&&g.tick>me.memory.last_build_tick+100&&building[0]==0&&g.tick>(240*outside.simulation_tick_rate(g)&4294967295)&&me.memory.wave>0 {
+		computer_player_tactics.build_towers(g, me)
+	}
+}
+
+fn update_builtin(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let pi = outside.simulation_player(g, me.player)
+	if pi==none||!pairs.the(pi).alive||outside.simulation_result(g)!=0||g.tick<me.memory.next {
+		return
+	}
+	computer_player_tactics.apply_rules_config(g, me)
+	// before the interval: map players[i].ai may set thinkTicks (same after a load)
+	var think = me.memory.cfg.think_ticks
+	if raid_queries.raid_active(g) {
+		// a raid hero dodges: it re-steers every few ticks
+		let td = direct_control.direct_control_rules(g)
+		if td!=none&&direct_control.direct_control_hero_of(g, me.player).index!=4294967295 {
+			think = min(think, 3)
+		}
+	}
+	me.memory.next = g.tick+think+chance.below(me.memory.rng, think/2+1)
+	let gs = g.state
+	if game_core.rules(g).mech.turns&&!mech_ai.mech_turn_ai(g, me) {
+		return
+	}
+	// agent-mech TB: act only on its own turn
+	if !(pairs.place(pairs.the(gs).wave_players, me.player)==len(pairs.the(gs).wave_players)) {
+		return
+	}
+	// scripted side
+	if progression.progression_config(g)!=none {
+		let c = command.new_command()
+		if progression.progression_bot_command(g, me.player, c) {
+			send_(g, me, command.clone_command(c))
+		}
+	}
+	// level-up offers (Progression.cpp)
+	if encounters.encounter_config(g)!=none&&encounters.enc_monster_player(g, me.player) {
+		return
+	}
+	// monsters: driven by Encounters.cpp
+	if raid_queries.raid_active(g)&&raid.raid_store(g)!=none&&sides.maybe(g, g.raid_player, me.player)!=none {
+		raid_bot.raid_bot_think(g, me.player)
+		return
+	}
+	// RaidBot.cpp
+	let has_garrisons: [bool] = [false]
+	let has_other: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = game_core.rules(g).types[g.unit.data[i].type_]
+		if pools.has(g.garrison, e)&&t.spawn_unit!=game_data.NO_TYPE {
+			has_garrisons[0] = true
+		} else {
+			has_other[0] = true
+		}
+	}
+	if game_core.rules(g).originals {
+		computer_player_originals.computer_player_system_originals(g, me)
+	}
+	if game_core.rules(g).fidelity&&has_other[0] {
+		computer_player_fidelity.computer_player_system_fidelity(g, me)
+	}
+	if has_garrisons[0] {
+		garrison_play(g, me)
+	}
+	if has_other[0] {
+		let td = direct_control.direct_control_rules(g)
+		if td!=none {
+			// hero stick (DirectControl.cpp); opt-in: progression goals first
+			let c = command.new_command()
+			let g_: [vec.V3] = [vec.new_v3()]
+			let s: [num.Num] = [num.zero()]
+			let pg: progression.ProgressionConfig? = pairs.the(td).bot_progression ? progression.progression_config(g) : none
+			// rules directControl.bot.progression
+			if direct_control.direct_control_bot_pickup_goal(g, me.player, g_, s) {
+				if direct_control.direct_control_steer_command(g, me.player, g_[0], s[0], c, num.zero()) {
+					send_(g, me, command.clone_command(c))
+				}
+			} else if pg!=none&&direct_control.direct_control_hero_of(g, me.player).index!=4294967295&&progression.progression_bot_goal(g, me.player, g_, s, direct_control.direct_control_bot_orb_range(g, me.player)) {
+				// hurt: heal pickups (directControl.bot.pickups)
+				if direct_control.direct_control_steer_command(g, me.player, g_[0], s[0], c, num.zero()) {
+					send_(g, me, command.clone_command(c))
+				}
+			} else if direct_control.direct_control_bot_command(g, me.player, c) {
+				send_(g, me, command.clone_command(c))
+			}
+		}
+		special(g, me)
+		if len(game_core.rules(g).diggables)>0||len(game_core.rules(g).rooms)>0 {
+			computer_player_system_dungeon(g, me)
+		}
+		if game_core.rules(g).settlers {
+			computer_player_system_settlers(g, me)
+		}
+		if game_core.rules(g).mech.any_ {
+			mech_ai.computer_player_system_mech(g, me)
+		}
+		computer_player_tactics.watch_builders(g, me)
+		computer_player_system_economy(g, me)
+		military(g, me)
+	}
+}
+
+fn _each_unit(g: game.Game, bt: game_data.UnitType, me: computer_player_system.ComputerPlayerSystem, now: long, type_: int, builder: [pools.Entity], bpos: [vec.V3], found: [bool], best_d: [num.Num], spot: [vec.V3], e: pools.Entity, u: int, tr: int) {
+	if g.unit.data[u].type_!=bt.place_on {
+		return
+	}
+	let pc = map_grid.cell_of(game_core.state(g).grid, g.transform.data[tr].pos)
+	for row in me.memory.bad_spots {
+		if row.b>now&&row.a==pc {
+			return
+		}
+	}
+	if !game_core.can_place(g, me.player, type_, g.transform.data[tr].pos, builder[0], []) {
+		return
+	}
+	let d = dist(g.transform.data[tr].pos, bpos[0])
+	if !found[0]||d<best_d[0] {
+		best_d[0] = d
+		spot[0] = g.transform.data[tr].pos
+		found[0] = true
+	}
+}
+
+fn computer_player_system_build(g: game.Game, me: computer_player_system.ComputerPlayerSystem, type_: int, depth: int, at: [vec.V3]) -> bool {
+	let r = game_core.rules(g)
+	let bt = r.types[type_]
+	if !game_core.requirements_met(g, me.player, bt.requires)&&depth<2 {
+		// build a missing structure requirement first (mill before farms)
+		let eco = sides.of(g, g.player_economy, me.player)
+		for rq in bt.requires {
+			if !rq.tech&&rq.index!=type_&&eco.type_count_all[rq.index]==0&&r.types[rq.index].structure {
+				return computer_player_system_build(g, me, rq.index, depth+1, [])
+			}
+		}
+		return false
+	}
+	if !game_core.can_train(g, me.player, type_) {
+		return false
+	}
+	if r.cost_model==game_data.CostModel.Upfront&&!game_core.can_afford(g, me.player, bt.cost, num.zero(), []) {
+		return false
+	}
+	// sidebar games: structures come out of a producer
+	let sidebar: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player==me.player&&!(pairs.place(r.types[g.unit.data[i].type_].produces, type_)==len(r.types[g.unit.data[i].type_].produces)) {
+			sidebar[0] = true
+		}
+	}
+	if sidebar[0] {
+		if train(g, me, type_) {
+			me.memory.last_build_tick = g.tick
+			return true
+		}
+		return false
+	}
+	let builder: [pools.Entity] = [pools.new_entity()]
+	let bpos: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+	let best_score: [int] = [1<<30]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let r2 = pools.row_at(g.orders, e.index)
+		if r2<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let ord = pools.of_index(g.orders, e.index)
+		if g.owner.data[o].player!=me.player {
+			continue
+		}
+		let t = r.types[g.unit.data[i].type_]
+		if pairs.place(t.builds, type_)==len(t.builds) {
+			continue
+		}
+		let score = len(ord.queue)==0 ? 0 : (ord.queue[0].type_==components.OrderType.Build ? (1<<20) : 10)
+		if score<best_score[0] {
+			best_score[0] = score
+			builder[0] = e
+			bpos[0] = g.transform.data[tr].pos
+		}
+	}
+	if !(builder[0].index!=4294967295)||best_score[0]>=(1<<20) {
+		return false
+	}
+	let spot: [vec.V3] = [vec.new_v3()]
+	if len(at)>0 {
+		spot[0] = at[0]
+	} else if bt.place_on!=game_data.NO_TYPE {
+		// nearest free node (geyser, metal spot) to the builder
+		let found: [bool] = [false]
+		let best_d: [num.Num] = [num.zero()]
+		let now = g.tick
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			_each_unit(g, bt, me, now, type_, builder, bpos, found, best_d, spot, e, i, tr)
+		}
+		if !found[0] {
+			mark_no_spot(g, me, type_)
+			return false
+		}
+	} else if bt.recipe.enabled&&bt.recipe.from_res>=0 {
+		// a workplace that takes from nodes around it (woodcutter, quarry, hunter): next to the nearest such nodes
+		// (at home it would idle for the whole match)
+		if !me.memory.has_home {
+			computer_player_tactics.refresh_bases(g, me)
+		}
+		let from = me.memory.has_home ? me.memory.home : bpos[0]
+		let nodes: [pairs.Pair[num.Num, vec.V3]] = []
+		for i in 0..len(g.resource_stock.owner) {
+			if i>=len(g.resource_stock.owner) { break }
+			let e = g.resource_stock.owner[i]
+			let nu = pools.row_at(g.unit, e.index)
+			if nu<0 { continue }
+			let no = pools.row_at(g.owner, e.index)
+			if no<0 { continue }
+			let nt = pools.row_at(g.transform, e.index)
+			if nt<0 { continue }
+			if g.resource_stock.data[i].res!=bt.recipe.from_res||!g.resource_stock.data[i].infinite&&g.resource_stock.data[i].amount<=num.zero()||r.types[g.unit.data[nu].type_].owner_only&&g.owner.data[no].player!=me.player {
+				continue
+			}
+			push(nodes, pairs.Pair { a: dist(g.transform.data[nt].pos, from), b: g.transform.data[nt].pos })
+		}
+		if r.resources[bt.recipe.from_res].field {
+			let cell: [vec.V3] = [vec.new_v3()]
+			if game_core.find_nearest_field_cell(g, from, bt.recipe.from_res, cell, 40).index!=4294967295 {
+				push(nodes, pairs.Pair { a: dist(cell[0], from), b: cell[0] })
+			}
+		}
+		pairs.sort_with(nodes, (a, b) => a.a!=b.a ? a.a<b.a : (a.b.x!=b.b.x ? a.b.x<b.b.x : a.b.z<b.b.z))
+		let reach = max(min(int(num.cut(bt.recipe.radius))-1, 6), 2)
+		var ok_ = false
+		var k = 0
+		while k<len(nodes)&&k<6&&!ok_ {
+			ok_ = computer_player_tactics.find_spot(g, me, type_, nodes[k].b, reach, spot, true)&&dist(spot[0], nodes[k].b)<=bt.recipe.radius
+			k += 1
+		}
+		if !ok_ {
+			mark_no_spot(g, me, type_)
+			return false
+		}
+	} else {
+		// own spot finder (lanes kept free, random tie-breaks); fidelity games keep the sim's scoring (concrete...)
+		if !me.memory.has_home {
+			computer_player_tactics.refresh_bases(g, me)
+		}
+		var ok_ = false
+		if !r.fidelity&&me.memory.has_home {
+			let r2 = max(r.build_radius>0 ? r.build_radius : 12, 6)
+			ok_ = computer_player_tactics.find_spot(g, me, type_, me.memory.home, r2, spot, false)||computer_player_tactics.find_spot(g, me, type_, me.memory.home, r2+10, spot, false)
+			if !ok_&&g.tick>=me.memory.spot_retry_tick {
+				// the core is full: next to one of our other structures (extractors, outposts), chosen at random
+				me.memory.spot_retry_tick = g.tick+(5*outside.simulation_tick_rate(g)&4294967295)
+				let mine: [vec.V3] = []
+				for i in 0..len(g.unit.owner) {
+					if i>=len(g.unit.owner) { break }
+					let e = g.unit.owner[i]
+					let o = pools.row_at(g.owner, e.index)
+					if o<0 { continue }
+					let tr = pools.row_at(g.transform, e.index)
+					if tr<0 { continue }
+					if g.owner.data[o].player==me.player&&r.types[g.unit.data[i].type_].structure&&dist(g.transform.data[tr].pos, me.memory.home)>num.of(r2) {
+						push(mine, g.transform.data[tr].pos)
+					}
+				}
+				var k = 0
+				while k<3&&!ok_&&len(mine)>0 {
+					ok_ = computer_player_tactics.find_spot(g, me, type_, mine[chance.below(me.memory.rng, len(mine))], 6, spot, false)
+					k += 1
+				}
+				if !ok_&&r.build_radius<=0 {
+					ok_ = computer_player_tactics.find_spot(g, me, type_, me.memory.home, 32, spot, false)
+				}
+				// anywhere flat in reach
+			}
+		}
+		if !ok_&&!game_core.find_auto_spot(g, me.player, type_, spot) {
+			mark_no_spot(g, me, type_)
+			return false
+		}
+	}
+	let c = command.new_command()
+	c.type_ = components.CMD_BUILD
+	c.units = [builder[0]][..]
+	c.param = type_
+	c.point = spot[0]
+	send_(g, me, command.clone_command(c))
+	me.memory.last_build_tick = g.tick
+	return true
+}
+
+fn make_computer_player_state(slot: int, seed: u64, config: AIConfig) -> ComputerPlayerState {
+	let me = new_computer_player_state()
+	me.rng = chance.make_random(seed, u64(slot))
+	me.cfg = clone_ai_config(config)
+	me.terr = none
+	me.saved_pass = []
+	me.main_route = []
+	me.alt_route = []
+	me.wave_units = []
+	me.scouts = []
+	me.waypoints = []
+	me.wave_target = pools.new_entity()
+	me.build_watch = []
+	me.bad_spots = []
+	me.no_spot = []
+	me.invaders = []
+	me.ctl_kind = ""
+	me.ctl = none
+	return me
+}
+
+fn new_stuck_build() -> StuckBuild {
+	return StuckBuild {
+		entity: 0,
+		since: 0,
+		point: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		progress: num.zero()
+	}
+}

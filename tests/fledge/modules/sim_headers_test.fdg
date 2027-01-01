@@ -1,0 +1,61 @@
+use game/actor_host
+use game/actor_shots
+use game/archive
+use game/command as cmd
+use game/host_systems as host
+use game/live_command
+use game/match_run as run
+use game/replay
+use game/outside
+use game/system_registration as systems
+
+test "Sim headers server seat commands preserve initial status through replay" {
+	assert cmd.controller_name(run.usual_controller(1))=="human"
+	assert cmd.controller_name(run.usual_controller(0))=="computer"
+	assert cmd.controller_name(cmd.seat_controller_of(17))=="empty"
+	let seat = cmd.seat_controller_command(3, cmd.SeatController.Computer, true)
+	assert seat.type_==32767&&seat.param==3&&seat.player==0&&seat.flags==0
+	assert seat.args_[0]==2&&seat.args_[1]==1
+	let w = archive.writer()
+	replay.command_io(w,seat)
+	assert len(w.data)==76&&w.data[5]==2&&w.data[6]==255&&w.data[7]==127
+	let x = cmd.new_command()
+	let a = archive.reader(w.data)
+	replay.command_io(a,x)
+	assert a.ok&&archive.left(a)==0&&cmd.same_live_command(x,seat)
+	let cut = archive.reader(w.data[..75])
+	replay.command_io(cut,x)
+	assert !cut.ok
+}
+
+test "Sim headers live edit comparison ignores only log position and wire flag" {
+	let a = cmd.new_command()
+	a.type_ = live_command.EDIT
+	a.args_ = [-8,1]
+	let b = cmd.clone_command(a)
+	b.tick = 123
+	b.seq = 456
+	b.flags = cmd.CMD_HAS_ARGS
+	assert run._same_edit(a,b)&&run._same_edit(b,a)
+	assert a.flags==0&&b.flags==2
+	b.flags = cmd.CMD_AT_POINT
+	assert !run._same_edit(a,b)
+	b.flags = 0
+	b.args_[0] = 8
+	assert !run._same_edit(a,b)
+}
+
+test "Sim headers shared events wrap and grid hostility respects neutral teams" {
+	assert host.event_type(true,0)==0&&host.event_type(false,7)==7
+	assert host.event_type(true,7)==actor_host.HOST_EVENTS+7
+	assert host.event_type(true,49152)==0&&host.event_type(true,65535)==16383
+	var b = host.new_grid_body()
+	assert !host.hostile_to(b,1)
+	b.team = 3
+	assert host.hostile_to(b,2)&&!host.hostile_to(b,3)
+	b.team = 255
+	assert host.hostile_to(b,255)
+	let r = systems.empty()
+	assert r.minimum_save_version()==0&&r.result()==0&&r.touch_save_pools()==0
+	assert len(r.characters())==0&&!outside.system_registration_owns_command(r,cmd.new_command())
+}

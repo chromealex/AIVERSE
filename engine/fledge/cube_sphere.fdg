@@ -1,0 +1,358 @@
+// A sphere of six faces, each of side x side cells (engine/spatial/CubeSphere.h). Cell = face*side*side+y*side+x; places on a face are in cells, from 0
+// to side. A corner has a number on each face that it is on: face*(side+1)*(side+1)+j*(side+1)+i.
+//
+// GPU-TWIN: engine/spatial/GpuCubeSphere.h has the neighbours.
+use real
+use space
+
+// For each face its direction outwards, then those of x and of y.
+let _AXES: [int] = [
+	1, 0, 0, 0, 0, -1, 0, -1, 0,
+	-1, 0, 0, 0, 0, 1, 0, -1, 0,
+	0, 1, 0, 1, 0, 0, 0, 0, 1,
+	0, -1, 0, 1, 0, 0, 0, 0, -1,
+	0, 0, 1, 1, 0, 0, 0, -1, 0,
+	0, 0, -1, -1, 0, 0, 0, -1, 0
+]
+
+struct CubeSphere[T] {
+	side: int
+	edges: [T] // where the edges of cells are on a face from -1 to 1
+}
+
+// A place on a face.
+struct CubeSpot[T] {
+	face: int
+	x, y: T
+}
+
+value struct CubeCell {
+	face, x, y: int
+}
+
+// A point of the cube from -side to side, in halves of a cell.
+value struct _Point {
+	x, y, z: int
+}
+
+fn sphere[T: real.Real](side: int, like: T) -> CubeSphere[T] {
+	let n = max(1,side)
+	return CubeSphere { side:n, edges:map(range(0,n+1), k => _warp(real.whole(like,k),n)) }
+}
+
+fn valid_cell[T](s: CubeSphere[T], face,x,y: int) -> bool = face>=0&&face<6&&x>=0&&x<s.side&&y>=0&&y<s.side
+fn edge[T](s: CubeSphere[T], k: int) -> T = s.edges[max(0,min(s.side,k))]
+fn canonical_corner[T](s: CubeSphere[T], face,i,j: int) -> int = same_corners(s,face,i,j)[0]
+
+fn cells[T](s: CubeSphere[T]) -> int = 6*s.side*s.side
+fn corners[T](s: CubeSphere[T]) -> int = 6*(s.side+1)*(s.side+1)
+
+fn id[T](s: CubeSphere[T], face, x, y: int) -> int = (face*s.side+y)*s.side+x
+fn corner_id[T](s: CubeSphere[T], face, i, j: int) -> int = (face*(s.side+1)+j)*(s.side+1)+i
+fn cell_of[T](s: CubeSphere[T], c: int) -> CubeCell {
+	let rows = c/s.side
+	return CubeCell { face: rows/s.side, x: c-rows*s.side, y: rows%s.side }
+}
+
+fn _axis(face, which: int) -> _Point {
+	let i = (face<0||face>5 ? 0 : face)*9+which*3
+	return _Point { x: _AXES[i], y: _AXES[i+1], z: _AXES[i+2] }
+}
+fn _dot(a, b: _Point) -> int = a.x*b.x+a.y*b.y+a.z*b.z
+fn _sum(a: _Point, i: int, b: _Point, j: int, c: _Point, k: int) -> _Point {
+	return _Point { x: a.x*i+b.x*j+c.x*k, y: a.y*i+b.y*j+c.y*k, z: a.z*i+b.z*j+c.z*k }
+}
+
+// --- Directions --------------------------------------------------------------------------------------------------------------------------------
+
+// Cells near the edges of a face get larger, so that all are nearly equal on the sphere. The same on both sides, so faces meet exactly.
+fn _warp[T: real.Real](a: T, side: int) -> T {
+	let n = long(side)<<16
+	let far = 2*real.steps(a)-n
+	if abs(far)==n { return real.whole(a, far/n) } // 1 in numbers of floating point too
+	return real.tangent(real.from_steps(a, far/(8*long(side))))
+}
+
+fn long_of[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+
+fn unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = long_of(v)
+	if l!=real.whole(l,0) { return space.over(v,l) }
+	let z = real.whole(l,0)
+	return space.Three { x:z, y:z, z:z }
+}
+
+fn _with[T: real.Real](n, u, v: int, x, y: T) -> T = n!=0 ? real.whole(x, n) : (u!=0 ? (u>0 ? x : real.minus(x)) : (v>0 ? y : real.minus(y)))
+
+// The direction to a place on a face.
+fn towards[T: real.Real](s: CubeSphere[T], face: int, a, b: T) -> space.Three[T] = _towards(face, _warp(a, s.side), _warp(b, s.side))
+
+fn _towards[T: real.Real](face: int, x, y: T) -> space.Three[T] {
+	let n = _axis(face, 0)
+	let u = _axis(face, 1)
+	let v = _axis(face, 2)
+	return unit(space.Three { x: _with(n.x, u.x, v.x, x, y), y: _with(n.y, u.y, v.y, x, y), z: _with(n.z, u.z, v.z, x, y) })
+}
+
+// The directions to all corners, and to the middles of all cells.
+fn corner_ways[T: real.Real](s: CubeSphere[T]) -> [space.Three[T]] {
+	let n = s.side+1
+	return map(range(0, corners(s)), k => _towards(k/(n*n), s.edges[k%n], s.edges[k/n%n]))
+}
+fn cell_ways[T: real.Real](s: CubeSphere[T]) -> [space.Three[T]] {
+	let n = s.side
+	let half = real.ratio(s.edges[0], 1, 2)
+	let middles = map(range(0, n), k => _warp(real.whole(half, k)+half, n))
+	return map(range(0, cells(s)), k => _towards(k/(n*n), middles[k%n], middles[k/n%n]))
+}
+fn cell_way[T: real.Real](s: CubeSphere[T], c: int) -> space.Three[T] {
+	let half = real.ratio(s.edges[0], 1, 2)
+	let at = cell_of(s, c)
+	return towards(s, at.face, real.whole(half, at.x)+half, real.whole(half, at.y)+half)
+}
+
+fn _face_of[T: real.Real](d: space.Three[T]) -> int {
+	let zero = real.whole(d.x, 0)
+	let x = real.size(d.x)
+	let y = real.size(d.y)
+	let z = real.size(d.z)
+	if !(x<y)&&!(x<z) { return d.x<zero ? 1 : 0 }
+	if !(y<z) { return d.y<zero ? 3 : 2 }
+	return d.z<zero ? 5 : 4
+}
+
+fn _along[T: real.Real](d: space.Three[T], a: _Point) -> T {
+	let v = a.x!=0 ? d.x : (a.y!=0 ? d.y : d.z)
+	return a.x+a.y+a.z>0 ? v : real.minus(v)
+}
+
+fn _nowhere[T: real.Real](d: space.Three[T]) -> bool {
+	let zero = real.whole(d.x, 0)
+	return d.x==zero&&d.y==zero&&d.z==zero
+}
+
+// The cell on one side of a face for a place `out` to the front and `off` to the side.
+fn _between[T: real.Real](s: CubeSphere[T], off, out: T) -> int {
+	let at = real.within(off/out, s.edges[0], s.edges[s.side])
+	var low = 0
+	var high = s.side
+	while high-low>1 {
+		let mid = (low+high)/2
+		if at<s.edges[mid] { high = mid } else { low = mid }
+	}
+	return low
+}
+
+fn cell_at[T: real.Real](s: CubeSphere[T], d: space.Three[T]) -> int {
+	if _nowhere(d) { return id(s, 0, s.side/2, s.side/2) }
+	let face = _face_of(d)
+	let out = _along(d, _axis(face, 0))
+	return id(s, face, _between(s, _along(d, _axis(face, 1)), out), _between(s, _along(d, _axis(face, 2)), out))
+}
+
+// The face and the place on it in some direction.
+fn spot_at[T: real.Real](s: CubeSphere[T], d: space.Three[T]) -> CubeSpot[T] {
+	if _nowhere(d) { return CubeSpot { face: 0, x: real.ratio(d.x, s.side, 2), y: real.ratio(d.x, s.side, 2) } }
+	let face = _face_of(d)
+	let out = _along(d, _axis(face, 0))
+	return CubeSpot { face, x: _place(s, _along(d, _axis(face, 1)), out), y: _place(s, _along(d, _axis(face, 2)), out) }
+}
+
+fn _place[T: real.Real](s: CubeSphere[T], off, out: T) -> T {
+	let k = _between(s, off, out) // the cell comes from the same edges as directions
+	let at = real.from_steps(off, (8*real.steps(real.bearing(off, out))+65536)*s.side/2)
+	return real.within(at, real.whole(off, k), real.whole(off, k+1)-real.from_steps(off, 1))
+}
+
+// The angle between two directions, up to half a turn.
+fn arc[T: real.Real](a, b: space.Three[T]) -> T = real.bearing(long_of(space.cross(a, b)), space.dot(a, b))
+
+// About +y by k of n parts of a turn.
+fn turned[T: real.Real](d: space.Three[T], k, n: int) -> space.Three[T] {
+	if n<=1||k%n==0 { return d }
+	let turn = real.ratio(d.x, k%n, n)
+	let c = real.cosine(turn)
+	let s = real.sine(turn)
+	return space.Three { x: d.x*c-d.z*s, y: d.y, z: d.x*s+d.z*c }
+}
+
+// The direction `x`, `y` cells (16 bits after the point) along the sides of a face from d.
+fn stepped[T: real.Real](s: CubeSphere[T], face: int, d: space.Three[T], x, y: long) -> space.Three[T] {
+	if x==0&&y==0 { return d }
+	let v = space.plus(space.scaled(_flat(d, _axis(face, 1)), real.from_steps(d.x, x)), space.scaled(_flat(d, _axis(face, 2)), real.from_steps(d.x, y)))
+	let l = long_of(v)
+	if l==real.whole(l, 0) { return d }
+	let turn = real.from_steps(d.x, real.steps(l)/(4*s.side)) // a cell is 1/(4*side) of a turn
+	return unit(space.plus(space.scaled(d, real.cosine(turn)), space.scaled(space.over(v, l), real.sine(turn))))
+}
+
+// The direction along x (1) or y (2) of a face, along the ground at d.
+fn along[T: real.Real](face, which: int, d: space.Three[T]) -> space.Three[T] = _flat(d, _axis(face, which))
+
+// An axis of a face as a direction along the ground at d.
+fn _flat[T: real.Real](d: space.Three[T], a: _Point) -> space.Three[T] {
+	let v = space.Three { x: real.whole(d.x, a.x), y: real.whole(d.x, a.y), z: real.whole(d.x, a.z) }
+	return unit(space.gap(v, space.scaled(d, space.dot(d, v))))
+}
+
+// --- Neighbours --------------------------------------------------------------------------------------------------------------------------------
+
+fn _face_towards(n: _Point) -> int {
+	for face in 0..6 { if _dot(_axis(face, 0), n)==1 { return face } }
+	return 0
+}
+
+// The cell `dx`, `dy` from another in the frame of its face, first along x and then along y, around edges as if the cube were unfolded; -1 past a corner
+// of the cube or as far as a side.
+fn beside[T](s: CubeSphere[T], c, dx, dy: int) -> int {
+	return c<0||c>=cells(s)||abs(dx)>=s.side||abs(dy)>=s.side ? -1 : _walked(s, c, dx, dy)
+}
+
+// One of the eight cells around another, also if a face is a single cell; -1 past a corner of the cube.
+fn next_to[T](s: CubeSphere[T], c, dx, dy: int) -> int {
+	if c<0||c>=cells(s) { return -1 }
+	let at = cell_of(s, c)
+	let x = at.x+dx
+	let y = at.y+dy
+	return (x<0||x>=s.side)&&(y<0||y>=s.side) ? -1 : _walked(s, c, dx, dy)
+}
+
+fn _walked[T](s: CubeSphere[T], c, dx, dy: int) -> int {
+	let n = s.side
+	let at = cell_of(s, c)
+	let x = at.x+dx
+	let y = at.y+dy
+	if x>=0&&y>=0&&x<n&&y<n { return id(s, at.face, x, y) }
+	let first = _folded(n, _Lattice { face: at.face, p: 2*x+1-n, q: 2*at.y+1-n }, true)
+	if first.face<0 { return -1 }
+	let down = _axis(at.face, 2)
+	let along = _dot(down, _axis(first.face, 1))
+	let across = _dot(down, _axis(first.face, 2))
+	if along==0&&across==0||(along!=0 ? abs(first.q) : abs(first.p))>n { return -1 }
+	let last = _folded(n, _Lattice { face: first.face, p: first.p+2*dy*along, q: first.q+(along!=0 ? 0 : 2*dy*across) }, along!=0)
+	if last.face<0||abs(last.p)>n||abs(last.q)>n { return -1 }
+	return id(s, last.face, (last.p+n-1)/2, (last.q+n-1)/2)
+}
+
+value struct _Lattice {
+	face, p, q: int
+}
+
+// What is past an edge goes down the face behind it.
+fn _folded(n: int, at: _Lattice, along: bool) -> _Lattice {
+	let c = along ? at.p : at.q
+	if abs(c)<=n { return at }
+	let sign = c>0 ? 1 : -1
+	let over = abs(c)-n
+	if over>=2*n { return _Lattice { face: -1, p: 0, q: 0 } }
+	let out = _axis(at.face, along ? 1 : 2)
+	let p = _sum(out, sign*n, _axis(at.face, 0), n-over, _axis(at.face, along ? 2 : 1), along ? at.q : at.p)
+	let face = _face_towards(_Point { x: out.x*sign, y: out.y*sign, z: out.z*sign })
+	return _Lattice { face, p: _dot(p, _axis(face, 1)), q: _dot(p, _axis(face, 2)) }
+}
+
+// All numbers of a corner, the smallest first.
+fn same_corners[T](s: CubeSphere[T], face, i, j: int) -> [int] {
+	if face>=0&&face<6&&i>0&&j>0&&i<s.side&&j<s.side { return [corner_id(s, face, i, j)] }
+	let n = s.side
+	let p = _sum(_axis(face, 0), n, _axis(face, 1), 2*i-n, _axis(face, 2), 2*j-n)
+	let out: [int] = []
+	for g in 0..6 {
+		if _dot(p, _axis(g, 0))!=n { continue }
+		push(out, corner_id(s, g, (_dot(p, _axis(g, 1))+n)/2, (_dot(p, _axis(g, 2))+n)/2))
+	}
+	return out
+}
+
+test "faces meet" {
+	let s = sphere(5, real.Fix { raw: 0 })
+	let ways = corner_ways(s)
+	for face in 0..6 {
+		for j in 0..6 {
+			for i in 0..6 {
+				let own = corner_id(s, face, i, j)
+				let all_of = same_corners(s, face, i, j)
+				assert contains(all_of, own)
+				for k in all_of { assert ways[k].x.raw==ways[own].x.raw&&ways[k].y.raw==ways[own].y.raw&&ways[k].z.raw==ways[own].z.raw }
+			}
+		}
+	}
+	for c in 0..cells(s) {
+		assert cell_at(s, cell_way(s, c))==c
+		for way in 0..4 {
+			let to = beside(s, c, way==0 ? 1 : (way==1 ? -1 : 0), way==2 ? 1 : (way==3 ? -1 : 0))
+			assert to>=0&&to!=c
+			assert any(range(0, 4), w => beside(s, to, w==0 ? 1 : (w==1 ? -1 : 0), w==2 ? 1 : (w==3 ? -1 : 0))==c)
+		}
+	}
+}
+
+test "a face of one cell has four neighbours" {
+	let s = sphere(1, real.Fix { raw: 0 })
+	for c in 0..6 {
+		assert beside(s, c, 1, 0)==-1&&next_to(s, c, 1, 1)==-1&&next_to(s, c, 0, 0)==c
+		let around = [next_to(s, c, 1, 0), next_to(s, c, -1, 0), next_to(s, c, 0, 1), next_to(s, c, 0, -1)]
+		sort(around)
+		for k in 0..4 { assert around[k]>=0&&around[k]!=c&&(k==0||around[k]!=around[k-1]) }
+	}
+}
+
+// Append in the order used by Surface's eight movement directions.
+let _DX: [int] = [1,-1,0,0,1,-1,1,-1]
+let _DY: [int] = [0,0,1,-1,1,1,-1,-1]
+fn append_neighbours[T](s: CubeSphere[T], cell: int, out: [int]) {
+	for k in 0..8 {
+		let other = next_to(s,cell,_DX[k],_DY[k])
+		if other>=0 { push(out,other) }
+	}
+}
+
+fn tangent_toward[T: real.Real](d,to: space.Three[T]) -> space.Three[T] =
+	unit(space.gap(to,space.scaled(d,space.dot(d,to))))
+
+struct Rotation[T] { direction: space.Three[T], reached: bool }
+
+fn rotate_toward[T: real.Real](d,to: space.Three[T], limit: T) -> Rotation[T] {
+	if !(limit<arc(d,to)) { return Rotation {direction:unit(to),reached:true} }
+	let residual = space.gap(to,space.scaled(d,space.dot(d,to)))
+	var tangent = unit(residual)
+	let zero = real.whole(limit,0)
+	// At an antipode roundoff alone can give a direction in float mode.
+	if space.dot(tangent,tangent)==zero||real.float(space.dot(residual,residual))<=real.float(space.dot(to,to))*1e-20 {
+		let one = real.whole(limit,1)
+		let x = (d.x<zero ? real.minus(d.x) : d.x)<real.ratio(limit,9,10)
+		let axis = space.Three {x:x ? one : zero,y:x ? zero : one,z:zero}
+		tangent = unit(space.cross(d,axis))
+	}
+	let v = space.plus(space.scaled(d,real.cosine(limit)),space.scaled(tangent,real.sine(limit)))
+	return Rotation {direction:unit(v),reached:false}
+}
+
+// Bucket window from CubeSphere.cpp. Past a cube corner, try y first.
+// Compact in place so repeated spatial queries can reuse the output.
+fn cells_around[T](s: CubeSphere[T], c,k,base: int, out: [int]) {
+	while len(out)>0 { pop(out) }
+	if k>=s.side {
+		for i in 0..cells(s) { push(out,base+i) }
+		return
+	}
+	for dy in -k..k+1 {
+		for dx in -k..k+1 {
+			var o = beside(s,c,dx,dy)
+			if o<0 {
+				let mid = beside(s,c,0,dy)
+				if mid>=0 { o = beside(s,mid,dx,0) }
+			}
+			if o>=0 { push(out,base+o) }
+		}
+	}
+	sort(out)
+	var used = 0
+	for i in 0..len(out) {
+		if used==0||out[i]!=out[used-1] {
+			out[used] = out[i]
+			used++
+		}
+	}
+	while len(out)>used { pop(out) }
+}

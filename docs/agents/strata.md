@@ -339,7 +339,7 @@ Renderer3D indexed draw submission or model metadata. Branch:
   storage descriptors, checked 64-thread dispatch, GPU barriers and
   async fence-completed readback. Preserve legacy Vulkan graphics
   indexing and Storage vertex+index pooled buffer usages.
-- `StrataVulkanCullingShaders.h`: version-2 metadata shared with
+- `engine/compute/shaders/strata_select.fdg`: version-2 metadata shared with
   Metal; GLSL GPU hierarchy selection + GPU indexed-indirect command
   clear/select/safety. Overflow/invalid counters disable partial
   commands on GPU, optionally replacing them with one original indexed
@@ -667,7 +667,7 @@ See `docs/strata.md` and the Stage 23 tools handoff for limits and verification.
 
 ## StrataBuilder Morton keys via SPATIUM (2026-12-10)
 
-`StrataBuilder.cpp` triangle and cluster ordering uses `spatial::mortonKey3` (`engine/spatial/SpaceFillingCurve.h`)
+`StrataBuilder.cpp` triangle and cluster ordering uses `curve` of the Fledge package `spatial`
 instead of private bit-spreading. Keys are bit-identical (axis 0 in the lowest bit of each triplet; 2M random
 21-bit and 10-bit inputs compared), so hierarchies are unchanged. See the SPATIUM stage 42 handoff.
 
@@ -743,9 +743,7 @@ upload. GPU-TWIN: not applicable, page residency is control and I/O code.
 Compact pages (version 3, `MeshPageCodec::Compact`): one archive-wide grid
 for positions (24 bit) and UVs (20 bit) written after the directory, so shared
 border records decode identically in every page; octahedral 2×16-bit normals
-and tangents; delta-coded byte planes, zstd per page when the build has the
-encoder (`NEMI_STRATA_ZSTD_WRITE`, from `nemi_zstd`, which
-`NEMI_ZSTD_ENCODER=ON` also brings into packaged builds). Directory
+and tangents; delta-coded byte planes, zstd per page. Directory
 offsets are contiguous and a page's stored size is the gap to the next one.
 Owner rules: checksums cover decoded records (the writer decodes before
 hashing); never key a grid per page; staging budgets stay on decoded bytes.

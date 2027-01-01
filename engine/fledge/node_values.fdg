@@ -1,0 +1,37 @@
+// Values of a document of game data with another one for what is missing or of another kind, as engine/data/Json.h answers.
+use game_data as data
+use game_document as document
+use math
+
+fn is_number(v: data.Node) -> bool = v.kind==data.NUMBER
+
+fn is_text(v: data.Node) -> bool = v.kind==data.TEXT
+
+fn is_truth(v: data.Node) -> bool = v.kind==data.TRUTH
+
+fn is_object(v: data.Node) -> bool = v.kind==data.OBJECT
+
+fn is_list(v: data.Node) -> bool = v.kind==data.LIST
+
+fn is_nothing(v: data.Node) -> bool = v.kind==data.NOTHING
+
+// A number too large for an f64 is endless, as `strtod` has it.
+fn number(v: data.Node, other: f64) -> f64 = document.as_double(v,other)
+
+fn text(v: data.Node, other: str) -> str = v.kind==data.TEXT ? v.text : other
+
+fn truth(v: data.Node) -> bool = v.kind==data.TRUTH&&v.text=="true"
+
+// Rounded to so many places, without zeros at the end.
+fn of_number(x: f64, most: int) -> data.Node = document.decimal(x,most)
+
+fn of_numbers(xs: [f64], most: int) -> data.Node {
+	let l = data.new_list()
+	for x in xs { push(l.items, of_number(x, most)) }
+	return l
+}
+
+test "numbers as text" {
+	assert of_number(1.5, 6).text=="1.5"&&of_number(20.0, 6).text=="20"&&of_number(-0.0000001, 6).text=="0"&&of_number(0.1234567, 6).text=="0.123457"
+	assert number(of_number(-2.25, 3), 0.0)==-2.25&&number(data.text_of("5"), 7.0)==7.0&&number(data.Node { kind: data.NUMBER, text: "-1e999", names: [], items: [] }, 0.0)==-math.INF
+}

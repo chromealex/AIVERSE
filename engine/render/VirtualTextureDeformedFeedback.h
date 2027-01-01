@@ -4,9 +4,8 @@
 // The adapter is not game-specific; its resolver supplies material page mapping.
 #pragma once
 #include "Renderer3D.h"
-#include "ModelShaders.h"
+#include "engine/render/shaders/generated/model_feedback.h"
 #include "VirtualTextureModelFeedback.h"
-#include "../gfx/VirtualTextureFeedback.h"
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -16,7 +15,7 @@
 namespace nemi::render {
 
 struct alignas(16) VirtualTextureDeformedFeedbackU6 {
-    float page[4] = {};       // baseTileCountX,Y,layer,explicitMip
+    float page[4] = {};       // baseTileCountX,Y,layer
     float texels[4] = {};     // logicalWidth,logicalHeight,mipLevels,mipBias
     float virtualUv[4] = {1,1,0,0};
     float policy[4] = {};     // alphaMask,LODfade,threshold,invert
@@ -25,125 +24,6 @@ struct alignas(16) VirtualTextureDeformedFeedbackU6 {
     float addressModes[4] = {}; // U/V: 0=clamp, 1=repeat, 2=mirror
 };
 static_assert(sizeof(VirtualTextureDeformedFeedbackU6) == 112);
-
-struct VirtualTextureDeformedFeedbackSources {
-    std::string vertex, fragment, metal;
-};
-
-// Deformation is deliberately sourced from ModelShaders.h rather than
-// reimplemented: a mismatch causes feedback to sample pages not visible in
-// the real draw. U0/U1/U2/U3/U4 and tex1/7/8 match the standard model ABI.
-// Only U6 is new (at Metal buffer(7)).
-inline VirtualTextureDeformedFeedbackSources virtualTextureDeformedFeedbackSources(
-    bool skinned, bool baked, bool morphed) {
-    VirtualTextureDeformedFeedbackSources result;
-    const std::string defines =
-        std::string("#define NEMI_INST 1\n") +
-        (skinned ? "#define SKINNED\n" : "") +
-        (baked ? "#define BAKED\n" : "") +
-        (morphed ? "#define MORPH\n" : "");
-
-    result.vertex = defines + shaders::kModelShadowVS;
-    const std::string shadowProjection = "u_lightViewProj";
-    const size_t glProjection = result.vertex.find(shadowProjection);
-    if (glProjection != std::string::npos)
-        result.vertex.replace(glProjection,shadowProjection.size(),"u_viewProj");
-
-    result.fragment = defines + R"GLSL(
-precision highp float;
-precision highp int;
-layout(std140) uniform U2 {
-    vec4 m_base,m_emissive,m_pbr,m_misc,m_uv0,m_uv1,m_light,m_reveal,m_revealAxis;
-};
-layout(std140) uniform U6 {
-    vec4 vtPage,vtTexels,vtVirtualUv,vtPolicy,vtScenePixel,vtAlphaMode,vtAddressModes;
-};
-uniform sampler2D tex1;
-uniform sampler2D tex15;
-in vec2 v_uv;
-flat in vec4 v_lod;
-layout(location=0) out vec4 outFeedback;
-)GLSL";
-    result.fragment += gfx::kVirtualTextureFeedbackGLSL;
-    result.fragment += gfx::kVirtualTextureFeedbackMaterialGLSL;
-    result.fragment += gfx::kVirtualTextureFeedbackAutoMipGLSL;
-    result.fragment += R"GLSL(
-void main() {
-    vec2 virtualUV = v_uv * vtVirtualUv.xy + vtVirtualUv.zw;
-    int mip = nemiFeedbackMipFromDerivatives(
-        virtualUV,vtTexels.xy,int(vtTexels.z),vtTexels.w);
-    if (vtPolicy.x > 0.5) {
-        float a = vtAlphaMode.x > 0.5 ?
-            texture(tex15,v_uv).r : texture(tex1,v_uv).a;
-        if (a * m_base.a < m_misc.x) discard;
-    }
-    if (vtPolicy.y > 0.5) {
-        vec2 pixel = gl_FragCoord.xy * vtScenePixel.xy + vtScenePixel.zw;
-        ivec2 lp=ivec2(floor(pixel)) & ivec2(3);
-        int rank=((lp.x&1)^(lp.y&1))*8+(lp.y&1)*4+
-                 ((lp.x>>1)^(lp.y>>1))*2+(lp.y>>1);
-        float noise=(float(rank)+0.5)/16.0;
-        if(vtPolicy.w>0.5 ? noise<vtPolicy.z : noise>=vtPolicy.z)
-            discard;
-    }
-    outFeedback=nemiMaterialFeedback(
-        virtualUV,mip,int(vtPage.z),ivec2(vtPage.xy),
-        int(vtAddressModes.x),int(vtAddressModes.y));
-}
-)GLSL";
-
-#if !defined(__EMSCRIPTEN__)
-    result.metal = defines + shaders::kModelShadowMSL;
-    const std::string metalShadowProj = "f.lightViewProj";
-    const size_t msProjection = result.metal.find(metalShadowProj);
-    if (msProjection != std::string::npos)
-        result.metal.replace(msProjection,metalShadowProj.size(),"f.viewProj");
-    // The shadow shader's vertex stage shares the exact deformation
-    // function and input layout. Replace its shadow-only fragment stage
-    // with a packed RGBA8 VT feedback output.
-    const std::string oldFragment = "#if defined(ALPHAMASK) || defined(LODFADE)\nfragment void fs_main(";
-    const size_t tail = result.metal.find(oldFragment);
-    if (tail == std::string::npos) return {};
-    result.metal.erase(tail);
-    result.metal += gfx::kVirtualTextureFeedbackMSL;
-    result.metal += gfx::kVirtualTextureFeedbackMaterialMSL;
-    result.metal += gfx::kVirtualTextureFeedbackAutoMipMSL;
-    result.metal += R"MSL(
-struct VTFeedbackU6 {
-    float4 page,texels,virtualUv,policy,scenePixel,alphaMode,addressModes;
-};
-fragment float4 fs_main(VOut in [[stage_in]],
-                        constant MU2& m [[buffer(3)]],
-                        constant VTFeedbackU6& vt [[buffer(7)]],
-                        texture2d<float> tex1 [[texture(1)]],
-                        sampler s1 [[sampler(1)]],
-                        texture2d<float> tex15 [[texture(15)]],
-                        sampler s15 [[sampler(15)]]) {
-    float2 virtualUV = in.uv * vt.virtualUv.xy + vt.virtualUv.zw;
-    int mip = nemi_feedback_mip_from_derivatives(
-        virtualUV,vt.texels.xy,int(vt.texels.z),vt.texels.w);
-    if (vt.policy.x > 0.5) {
-        float a = vt.alphaMode.x > 0.5 ?
-            tex15.sample(s15,in.uv).r : tex1.sample(s1,in.uv).a;
-        if (a * m.base.a < m.misc.x) discard_fragment();
-    }
-    if (vt.policy.y > 0.5) {
-        float2 pixel=in.pos.xy*vt.scenePixel.xy+vt.scenePixel.zw;
-        int2 lp=int2(floor(pixel)) & int2(3);
-        int rank=((lp.x&1)^(lp.y&1))*8+(lp.y&1)*4+
-                 ((lp.x>>1)^(lp.y>>1))*2+(lp.y>>1);
-        float noise=(float(rank)+0.5)/16.0;
-        if(vt.policy.w>0.5 ? noise<vt.policy.z : noise>=vt.policy.z)
-            discard_fragment();
-    }
-    return nemi_material_feedback(
-        virtualUV,mip,int(vt.page.z),int2(vt.page.xy),
-        uint(vt.addressModes.x),uint(vt.addressModes.y));
-}
-)MSL";
-#endif
-    return result;
-}
 
 class VirtualTextureDeformedModelFeedback {
 public:
@@ -164,16 +44,14 @@ public:
             const bool skinned=mode==1 || mode==4;
             const bool baked=mode==2 || mode==5;
             const bool morphed=mode>=3;
-            auto source = virtualTextureDeformedFeedbackSources(
-                skinned,baked,morphed);
-            if (source.vertex.empty() || source.fragment.empty() ||
-                (dev.info().backend==gfx::Backend::Metal && source.metal.empty())) {
-                shutdown(); return false;
-            }
+            const std::string defines=std::string(skinned?"#define SKINNED 1\n#define NEMI_BONES 240\n":"")+
+                (baked?"#define BAKED 1\n#define NEMI_BONES 20\n":"")+(morphed?"#define MORPH 1\n":"");
+            const std::string vertex=defines+model_feedback::whole::kVertex,fragment=defines+model_feedback::whole::kFragment,
+                metal=defines+model_feedback::whole::kMetal;
             gfx::ShaderDesc sd;
-            sd.glslVertex=source.vertex.c_str();
-            sd.glslFragment=source.fragment.c_str();
-            sd.msl=source.metal.c_str();
+            sd.glslVertex=vertex.c_str();
+            sd.glslFragment=fragment.c_str();
+            sd.msl=metal.c_str();
             sd.textureSlots=16; sd.uniformSlots=7;
             sd.label="VT feedback deformed model";
             shader_[mode]=dev.createShader(sd);
@@ -255,7 +133,7 @@ private:
         inst[30]=it.animation.z; inst[31]=it.animation.w;
         inst[32]=it.lodThreshold;
         inst[33]=it.lodInvert?1.0f:0.0f;
-        float material[36] = {};
+        float material[40] = {};
         material[0]=it.material.baseColor.x;
         material[1]=it.material.baseColor.y;
         material[2]=it.material.baseColor.z;
@@ -276,7 +154,6 @@ private:
         vt.page[0]=float(map.baseTilesX);
         vt.page[1]=float(map.baseTilesY);
         vt.page[2]=float(map.layer);
-        vt.page[3]=float(map.explicitMip);
         vt.texels[0]=map.texelWidth;
         vt.texels[1]=map.texelHeight;
         vt.texels[2]=float(map.mipLevels);
@@ -321,15 +198,18 @@ private:
         }
         if (it.morphOffset>=0) {
             if (!it.model.morphTex.valid() || it.model.morphTexWidth<=0 ||
-                size_t(it.morphOffset)+8>it.morphData.size())
+                size_t(it.morphOffset)+2*kMaxMorphTargets+1>it.morphData.size())
                 return true;
-            float morph[16] = {};
-            std::memcpy(morph,it.morphData.data()+it.morphOffset,8*sizeof(float));
-            morph[8]=float(it.primitive.morphTexel);
-            morph[9]=float(it.primitive.firstVertex);
-            morph[10]=float(it.primitive.vertexCount);
-            morph[11]=float(it.primitive.morphTargets);
-            morph[12]=float(it.model.morphTexWidth);
+            // As in ModelPass: the weights, their targets, where the targets are.
+            constexpr size_t kSlots=size_t(kMaxMorphTargets);
+            float morph[2*kSlots+8] = {};
+            std::memcpy(morph,it.morphData.data()+it.morphOffset,2*kSlots*sizeof(float));
+            morph[2*kSlots+0]=float(it.primitive.morphTexel);
+            morph[2*kSlots+1]=float(it.primitive.firstVertex);
+            morph[2*kSlots+2]=float(it.primitive.vertexCount);
+            morph[2*kSlots+3]=float(it.primitive.morphTargets);
+            morph[2*kSlots+4]=float(it.model.morphTexWidth);
+            morph[2*kSlots+5]=it.morphData[size_t(it.morphOffset)+2*kSlots];
             dev.setUniforms(4,morph,sizeof(morph));
             dev.setTexture(8,it.model.morphTex);
         }

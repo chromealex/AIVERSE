@@ -1,0 +1,301 @@
+// The engine's own files of soft points (.aspl): in the order to draw them, 20 bytes for a point and one for each number of its harmonics,
+// all of it packed with zstd if one wants. engine/render/splat/SplatAspl.h says where everything is.
+use encoding
+use math
+use splat_cloud
+use splat_scan
+use zstd
+
+const HEAD = 64
+const _VERSION = 1
+const _BOX = 12 // numbers for a chunk: its ball, the box of its places, the range of its sizes
+const _COLOUR: f32 = 4096.0
+const _ROOT: f32 = 0.70710677
+const _SMOOTHED = 1
+const _PACKED = 2
+
+struct Head {
+	count, chunks, degree, flags: int
+	most: f32 // the largest number of the harmonics
+	size, stored: long // of what follows the head, and packed
+}
+
+fn _size(count, chunks, more: int) -> long {
+	return long(chunks)*_BOX*4+long(count)*(20+more)
+}
+
+// The head of a file of `size` bytes.
+fn head(s: splat_scan.Scan, data: str, size: long, ask: splat_scan.SplatAsk) -> Head! {
+	if len(data)<HEAD||!starts_with(data, "ASPL") { fail("not an .aspl file") }
+	let version = encoding.from_u32_le(data, 4)
+	let count = encoding.from_u32_le(data, 8)
+	let chunks = encoding.from_u32_le(data, 12)
+	let most = f32(encoding.from_f32_le(data, 20))
+	s.declared = int(min(count, long(2147483647)))
+	if version!=_VERSION { fail($".aspl version {version} is not supported") }
+	if count==0||count>min(ask.most, splat_cloud.MOST)||data[16]>splat_cloud.MOST_DEGREE||most-most!=0.0||chunks!=splat_cloud.chunks_of(int(count)) {
+		fail(".aspl header is invalid")
+	}
+	let h = Head { count: int(count), chunks: int(chunks), degree: data[16], flags: data[17], most: most, size: encoding.from_i64_le(data, 24), stored: encoding.from_i64_le(data, 32) }
+	if h.size!=_size(h.count, h.chunks, splat_cloud.more_of(h.degree)*3)||h.stored!=size-HEAD||!packed(h)&&h.stored!=h.size {
+		fail(".aspl is truncated or its sizes do not match")
+	}
+	return h
+}
+
+fn packed(h: Head) -> bool {
+	return (h.flags&_PACKED)!=0
+}
+
+struct _Part {
+	data: [u8]
+	at: int
+}
+
+// Some of the points of a file: a table of chunks, then places, sizes, covers, turns, colours and harmonics.
+fn _points(c: splat_cloud.Cloud, chunks: [splat_cloud.SplatChunk], h: Head, first, count: int, parts: [_Part]) {
+	let n = c.places
+	let table = parts[0]
+	let covers = splat_cloud.cover_at(c, 0)
+	let more = splat_cloud.more_of(c.degree)*3
+	let in_file = splat_cloud.more_of(h.degree)*3
+	for k in 0..splat_cloud.chunks_of(count) {
+		let from = k*splat_cloud.CHUNK // among these points
+		let end = min(from+splat_cloud.CHUNK, count)
+		let box: [f32] = []
+		for j in 0..(_BOX) { push(box, splat_scan.f32_at(table.data, table.at+(k*_BOX+j)*4)) }
+		for a in 0..3 {
+			let low = box[4+a]
+			let wide = box[7+a]-low
+			let data = parts[1].data
+			let at = parts[1].at+a*2
+			for i in from..end { n[(first+i)*3+a] = low+f32(data[at+i*6]|data[at+i*6+1]<<8)/65535.0*wide }
+		}
+		_steps(c.sizes, splat_cloud.size_at(c, first+from), parts[2], from*3, (end-from)*3, 255.0)
+		let sizes = splat_cloud.size_at(c, first+from)
+		let wide = box[11]-box[10]
+		for j in sizes..sizes+(end-from)*3 { c.sizes[j] = math.exp(box[10]+c.sizes[j]*wide) }
+		_steps(c.covers, covers+first+from, parts[3], from, end-from, 255.0)
+		for i in from..end { _unpack_turn(c, first+i, long(encoding.get_le(parts[4].data, parts[4].at+i*4, 4))) }
+		let colours = splat_cloud.colour_at(c, first)
+		let coded = parts[5].data
+		let coded_at = parts[5].at
+		for j in from*3..end*3 {
+			let v = coded[coded_at+j*2]|coded[coded_at+j*2+1]<<8
+			c.colours[colours+j] = f32(v>=32768 ? v-65536 : v)/_COLOUR
+		}
+		let rest = parts[6].data
+		let rest_at = parts[6].at
+		if more==in_file {
+			let to = splat_cloud.more_at(c, first)
+			for j in from*more..end*more {
+				let v = rest[rest_at+j]
+				c.more[to+j] = f32(v<128 ? v : v-256)/127.0*h.most
+			}
+		} else {
+			for i in from..end {
+				let to = splat_cloud.more_at(c, first+i)
+				let at = rest_at+i*in_file
+				for j in 0..more {
+					let v = rest[at+j]
+					c.more[to+j] = f32(v<128 ? v : v-256)/127.0*h.most
+				}
+			}
+		}
+		// Around the points as they are here, after rounding.
+		var chunk = splat_cloud.SplatChunk { x: box[0], y: box[1], z: box[2], radius: 0.0, first: first+from, count: end-from }
+		chunk.radius = splat_cloud.radius(c, chunk)
+		push(chunks, chunk)
+	}
+}
+
+fn _steps(out: [f32], to: int, p: _Part, from, count: int, by: f32) {
+	let data = p.data
+	let at = p.at+from
+	for j in 0..count { out[to+j] = f32(data[at+j])/by }
+}
+
+let _WIDTHS = [48, 6, 3, 1, 4, 6]
+
+fn _start(s: splat_scan.Scan, h: Head, ask: splat_scan.SplatAsk) -> splat_cloud.Cloud! {
+	s.degree = h.degree
+	let c = splat_scan.cloud(s, h.count, max(0, min(h.degree, ask.degree)))?
+	c.smoothed = (h.flags&_SMOOTHED)!=0
+	return c
+}
+
+fn read(s: splat_scan.Scan, file: [u8], ask: splat_scan.SplatAsk) -> ! {
+	let h = head(s, str(file[..min(len(file), HEAD)]), len(file), ask)?
+	var data = file
+	var at = HEAD
+	if packed(h) {
+		if h.size>2147483000 { fail(".aspl payload exceeds the address space") }
+		if let d = zstd.bytes(str(file[HEAD..]), h.size) { data = d } else e { fail(".aspl zstd payload is corrupt") }
+		if len(data)!=h.size { fail(".aspl zstd payload is corrupt") }
+		at = 0
+	}
+	let c = _start(s, h, ask)?
+	let parts: [_Part] = []
+	for k in 0..7 {
+		push(parts, _Part { data: data, at: at })
+		if k<6 { at += _WIDTHS[k]*(k==0 ? h.chunks : h.count) }
+	}
+	_points(c, s.chunks, h, 0, h.count, parts)
+	s.cloud = c
+}
+
+// Reads a file that is not packed piece by piece, `pages` chunks at a time. `load` reads bytes for `text`. After the first pieces, if there are
+// more, `first` gets them as a scan of their own. False for a packed file.
+fn stream(s: splat_scan.Scan, size: long, ask: splat_scan.SplatAsk, pages: int, load: fn(long, int) -> bool, text: fn() -> str, first: fn(splat_scan.Scan)) -> bool! {
+	if pages<1||pages>4096||size<HEAD||!load(0, HEAD) { fail("cannot read .aspl header or invalid page size") }
+	let h = head(s, text(), size, ask)?
+	if packed(h) { return false }
+	let c = _start(s, h, ask)?
+	let in_file = splat_cloud.more_of(h.degree)*3
+	var k = 0
+	while k<h.chunks {
+		let chunks = min(pages, h.chunks-k)
+		let from = k*splat_cloud.CHUNK
+		let count = min(h.count-from, chunks*splat_cloud.CHUNK)
+		let parts: [_Part] = []
+		var at = long(HEAD)
+		for j in 0..7 {
+			let width = j<6 ? _WIDTHS[j] : in_file
+			let bytes = width*(j==0 ? chunks : count)
+			if bytes>0&&!load(at+long(j==0 ? k : from)*width, bytes) { fail("cannot read .aspl page") }
+			let data = bytes>0 ? text() : ""
+			if len(data)!=bytes { fail("cannot read .aspl page") }
+			push(parts, _Part { data: splat_scan.listed(data), at: 0 })
+			at += long(j==0 ? h.chunks : h.count)*width
+		}
+		_points(c, s.chunks, h, from, count, parts)
+		if k==0&&chunks<h.chunks { _show(s, c, count, ask, first) }
+		k += chunks
+	}
+	s.cloud = c
+	splat_scan.finish(s, ask)?
+	return true
+}
+
+fn _show(s: splat_scan.Scan, c: splat_cloud.Cloud, count: int, ask: splat_scan.SplatAsk, first: fn(splat_scan.Scan)) {
+	let part = splat_scan.scan(s.kind)
+	part.declared = count
+	part.degree = s.degree
+	part.chunks = copy(s.chunks)
+	if let few = splat_cloud.first_of(c, count) {
+		part.cloud = few
+		if let _ = splat_scan.finish(part, ask) { first(part) }
+	}
+}
+
+// Writing
+
+fn _unpack_turn(c: splat_cloud.Cloud, i: int, packed: long) {
+	let at = splat_cloud.turn_at(c, i)
+	let largest = int(packed>>30)
+	var sum: f32 = 0.0
+	var shift = 20
+	for k in 0..4 {
+		if k==largest { continue }
+		let v = (f32(int(packed>>shift&1023))/1023.0-0.5)*2.0*_ROOT
+		c.turns[at+k] = v
+		sum += v*v
+		shift -= 10
+	}
+	c.turns[at+largest] = sqrt(max(f32(0.0), 1.0-sum))
+}
+
+fn _pack_turn(turns: [f32], at: int) -> long {
+	var largest = 0
+	for k in 1..4 { if abs(turns[at+k])>abs(turns[at+largest]) { largest = k } }
+	let sign: f32 = turns[at+largest]<0.0 ? -1.0 : 1.0
+	var out = long(largest)
+	for k in 0..4 { if k!=largest { out = out<<10|long(_step(turns[at+k]*sign/_ROOT*0.5+0.5, 1023.0)) } }
+	return out
+}
+
+// A number from 0 to 1 as one of so many steps.
+fn _step(v, steps: f32) -> int {
+	return int(math.round(min(max(v, 0.0), 1.0)*steps))
+}
+
+fn _signed(v, most: f32) -> int {
+	return int(math.round(min(max(v, -most), most)))
+}
+
+// The bytes of a file with a cloud of lists; `level` 1 to 9 packs it, 0 does not.
+fn write(c: splat_cloud.Cloud, level: int) -> str! {
+	let more = splat_cloud.more_of(c.degree)*3
+	for i in 0..c.count*3 { if c.places[i]-c.places[i]!=0.0||!(c.sizes[i]>0.0) { fail("cloud has invalid splats (run importSplats with dropInvalid)") } }
+	let count = c.count
+	let chunks = splat_cloud.chunks_of(count)
+	let size = _size(count, chunks, more)
+	if size>2147483000 { fail("the cloud is too large for one .aspl file") }
+	let order: [int] = array(count, 0)
+	let balls: [splat_cloud.SplatChunk] = array(chunks, splat_cloud.SplatChunk { x: 0.0, y: 0.0, z: 0.0, radius: 0.0, first: 0, count: 0 })
+	splat_cloud.arrange(c, order, balls)
+	var most: f32 = 0.0
+	for v in c.more { most = max(most, abs(v)) }
+	if !(most>0.0) { most = 1.0 }
+	let out: [u8] = array(HEAD+int(size), 0)
+	let logs: [f32] = array(count*3, 0.0)
+	for i in 0..count*3 { logs[i] = math.log(c.sizes[i]) }
+	var places = HEAD+chunks*_BOX*4
+	var sizes = places+count*6
+	let covers = sizes+count*3
+	let turns = covers+count
+	let colours = turns+count*4
+	let rest = colours+count*6
+	for k in 0..chunks {
+		let ball = balls[k]
+		let end = ball.first+ball.count
+		let low: [f32] = array(4, 1e30)
+		let high: [f32] = array(4, -1e30)
+		for r in ball.first..end {
+			for a in 0..3 {
+				let j = order[r]*3+a
+				low[a] = min(low[a], c.places[j])
+				high[a] = max(high[a], c.places[j])
+				low[3] = min(low[3], logs[j])
+				high[3] = max(high[3], logs[j])
+			}
+		}
+		var at = HEAD+k*_BOX*4
+		for v in [ball.x, ball.y, ball.z, ball.radius, low[0], low[1], low[2], high[0], high[1], high[2], low[3], high[3]] {
+			encoding.put_le(out, at, encoding.f32_bits(f64(v)), 4)
+			at += 4
+		}
+		for r in ball.first..end {
+			for a in 0..3 {
+				let j = order[r]*3+a
+				let wide = high[a]-low[a]
+				encoding.put_le(out, places, u64(_step(wide>0.0 ? (c.places[j]-low[a])/wide : 0.0, 65535.0)), 2)
+				places += 2
+				let range = high[3]-low[3]
+				out[sizes] = _step(range>0.0 ? (logs[j]-low[3])/range : 0.0, 255.0)
+				sizes++
+			}
+		}
+	}
+	for r in 0..count {
+		let i = order[r]
+		out[covers+r] = _step(c.covers[i], 255.0)
+		encoding.put_le(out, turns+r*4, u64(_pack_turn(c.turns, i*4)), 4)
+		for a in 0..3 { encoding.put_le(out, colours+r*6+a*2, u64(_signed(c.colours[i*3+a]*_COLOUR, 32767.0)&65535), 2) }
+		for j in 0..more { out[rest+r*more+j] = _signed(c.more[i*more+j]/most*127.0, 127.0)&255 }
+	}
+	let name = "ASPL"
+	for k in 0..4 { out[k] = name[k] }
+	encoding.put_le(out, 4, u64(_VERSION), 4)
+	encoding.put_le(out, 8, u64(count), 4)
+	encoding.put_le(out, 12, u64(chunks), 4)
+	out[16] = c.degree
+	out[17] = (c.smoothed ? _SMOOTHED : 0)|(level>0 ? _PACKED : 0)
+	encoding.put_le(out, 20, encoding.f32_bits(f64(most)), 4)
+	encoding.put_le(out, 24, u64(size), 8)
+	encoding.put_le(out, 32, u64(size), 8)
+	let all = str(out)
+	if level<=0 { return all }
+	let body = zstd.encode(all[HEAD..], level)
+	return all[..32]+encoding.u64_le(u64(len(body)))+all[40..HEAD]+body
+}

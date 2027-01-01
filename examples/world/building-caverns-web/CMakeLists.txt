@@ -6,15 +6,20 @@ endif()
 get_filename_component(engine_root "${CMAKE_CURRENT_SOURCE_DIR}/../../.." ABSOLUTE)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/web")
+file(GLOB fledge_code "${engine_root}/engine/fledge/generated/nemi_fdg*.c"
+  "${engine_root}/apps/editor/fledge/generated/nemi_editor_fdg.c")
 add_executable(caverns cave.cpp)
 add_executable(buildings building.cpp
   "${engine_root}/apps/studio-native/StudioAssetCatalog.cpp"
   "${engine_root}/engine/data/Json.cpp"
   "${engine_root}/engine/core/Fixed.cpp"
   "${engine_root}/engine/render/Model.cpp"
-  "${engine_root}/engine/render/TextureCodec.cpp"
-  "${engine_root}/engine/render/ImageDds.cpp"
-  "${engine_root}/third_party/zstd/zstddeclib.c")
+  "${engine_root}/engine/render/fledge/TextureFiles.cpp"
+  "${engine_root}/apps/editor/fledge/EditorOps.cpp"
+  ${fledge_code})
+# The flags of platform/cmake/Fledge.cmake.
+set_source_files_properties(${fledge_code} PROPERTIES COMPILE_OPTIONS
+  "-std=gnu11;-O3;-fwrapv;-fno-math-errno;-ffp-contract=off;-fno-strict-aliasing;-w;-D__wasi__;-mno-simd128;-fno-lto")
 foreach(target caverns buildings)
   target_include_directories(${target} PRIVATE "${engine_root}" "${engine_root}/libraries/include")
   target_compile_options(${target} PRIVATE -O2)

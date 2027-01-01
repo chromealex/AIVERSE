@@ -1,0 +1,291 @@
+use game/ai_controllers
+use game/archive
+use game/chance
+use game/computer_player
+use game/computer_player_system
+use game/game
+use game/game_core
+use game/local_input_history
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/through
+
+// Copy between independent worlds. In-place peer correction instead
+// keeps the current pool and drops vanished seats in match_peer._go_back.
+fn carry_inputs(source:game.Game,prediction:game.Game) {
+	let states = source.computer_player_state
+	pools.empty(prediction.computer_player_state)
+	for i in 0..len(states.owner) {
+		let seat = states.owner[i]
+		if pools.has(prediction.player_info,seat) {
+			pools.place(prediction.computer_player_state,seat,computer_player.clone_computer_player_state(pools.look_at(states,i)))
+		}
+	}
+	prediction.local_input_history = local_input_history.new_local_input_history()
+}
+
+fn install(g: game.Game, seat: pools.Entity, state: computer_player.ComputerPlayerState) -> computer_player.ComputerPlayerState {
+	if g.local_input_history==none {
+		g.local_input_history = local_input_history.new_local_input_history()
+		pairs.the(g.local_input_history)
+	}
+	return pools.place(g.computer_player_state, seat, state)
+}
+
+fn release(g: game.Game, me: computer_player.ComputerPlayer) {
+	pools.drop(g.computer_player_state, outside.simulation_player_entity(g, me.player))
+}
+
+fn apply_ai_preset(c: computer_player.AIConfig, p: str) -> bool {
+	if p=="easy" {
+		c.think_ticks = 30
+		c.workers_per_base = 10
+		c.first_attack_army = 12
+		c.aggression = num.ratio(3, 4)
+	} else if p=="hard" {
+		c.think_ticks = 5
+		c.workers_per_base = 18
+		c.first_attack_army = 6
+		c.max_attack_army = 24
+	} else if p=="rush" {
+		c.think_ticks = 6
+		c.first_attack_army = 4
+		c.army_growth = 2
+		c.aggression = num.ratio(3, 2)
+	} else if p=="defender" {
+		c.first_attack_army = 14
+		c.max_attack_army = 24
+		c.towers = 3
+		c.aggression = num.ratio(3, 4)
+	} else if p=="economist" {
+		c.workers_per_base = 22
+		c.first_attack_army = 16
+		c.max_attack_army = 28
+	} else if p!="normal" {
+		return false
+	}
+	return true
+}
+
+
+
+// What the computer player of a seat does before a step. Registered controllers own their decision clock.
+fn computer_player_update(g: game.Game, player: int, seed: long) {
+	update_with(g,player,seed,none)
+}
+
+fn update_with(g:game.Game,player:int,seed:long,turn:ai_controllers.Turn?) {
+	_update(g,player,unchecked(u64(seed)),none,turn)
+}
+
+fn update(g:game.Game,me:computer_player.ComputerPlayer,turn:ai_controllers.Turn?) {
+	_update(g,me.player,me.seed,me.cfg,turn)
+}
+
+fn _update(g:game.Game,player:int,seed:u64,cfg:computer_player.AIConfig?,turn:ai_controllers.Turn?) {
+	if !game_core.has_grid(g)||game_core.rules(g).scripted_ai { return }
+	let seat = outside.simulation_player_entity(g, player)
+	if seat.index==4294967295 { return }
+	let had = pools.look(g.computer_player_state, seat)
+	if g.core.ai_kind==none&&had!=none&&g.tick<pairs.the(had).next { return }
+	let state = had!=none ? pairs.the(had) : install(g, seat, computer_player.make_computer_player_state(player,seed,cfg??computer_player.new_ai_config()))
+	if let kind = g.core.ai_kind {
+		if state.ctl==none {
+			let create = pairs.the(g.core.ai_factory).create
+			state.ctl = create(player,unchecked(u64(chance.state(state.rng))))
+			state.ctl_kind = kind.name
+		}
+		let update = pairs.the(state.ctl).update
+		if let t = turn { update(g,t) }
+		else { update(g,ai_controllers.Turn {executed:[],submit:c=>outside.simulation_submit(g,c)}) }
+		return
+	}
+	computer_player.update_builtin(g, computer_player_system.ComputerPlayerSystem { player: player, memory: state })
+}
+
+fn state_io(a: archive.Archive, player: int, memory: computer_player.ComputerPlayerState, expected: ai_controllers.AIControllerKind?, factory:ai_controllers.Factory?) {
+	var version: long = 4
+	version = archive.half(a, version)
+	if version<1||version>4 {
+		archive.fail(a)
+		return
+	}
+	var rs = unchecked(u64(chance.state(memory.rng)))
+	var ri = unchecked(u64(chance.inc(memory.rng)))
+	rs = archive.unsigned(a, rs)
+	ri = archive.unsigned(a, ri)
+	if !a.writing {
+		chance.restore(memory.rng, unchecked(long(rs)), unchecked(long(ri)))
+	}
+	var stored_player = player
+	stored_player = archive.small(a, stored_player, 1)
+	if !a.ok||stored_player!=player||long(ri)!=player*2+1 {
+		archive.fail(a)
+		return
+	}
+	memory.next = archive.half(a, memory.next)
+	memory.wave = archive.signed(a, memory.wave, 4)
+	memory.last_build_tick = archive.half(a, memory.last_build_tick)
+	memory.last_tech_tick = archive.half(a, memory.last_tech_tick)
+	memory.save_for_workers = archive.flag(a, memory.save_for_workers)
+	memory.last_dungeon_tick = archive.half(a, memory.last_dungeon_tick)
+	memory.last_skill_tick = archive.half(a, memory.last_skill_tick)
+	memory.saving_for = archive.signed(a, memory.saving_for, 4)
+	memory.saving_until = archive.half(a, memory.saving_until)
+	memory.last_settlers_tick = archive.half(a, memory.last_settlers_tick)
+	memory.last_mech_tick = archive.half(a, memory.last_mech_tick)
+	memory.turn_acted = archive.half(a, memory.turn_acted)
+	memory.rally_tick = archive.half(a, memory.rally_tick)
+	memory.last_site_tick = archive.half(a, memory.last_site_tick)
+	memory.all_in_tick = archive.half(a, memory.all_in_tick)
+	memory.spot_retry_tick = archive.half(a, memory.spot_retry_tick)
+	memory.expand_tick = archive.half(a, memory.expand_tick)
+	memory.rebalance_tick = archive.half(a, memory.rebalance_tick)
+	memory.raided = archive.flag(a, memory.raided)
+	memory.had_structure = archive.flag(a, memory.had_structure)
+	memory.home = archive.point(a, memory.home)
+	memory.enemy_home = archive.point(a, memory.enemy_home)
+	memory.has_home = archive.flag(a, memory.has_home)
+	memory.has_enemy = archive.flag(a, memory.has_enemy)
+	memory.home_cell = archive.signed(a, memory.home_cell, 4)
+	memory.enemy_cell = archive.signed(a, memory.enemy_cell, 4)
+	through.through_list_int(a, memory.main_route)
+	through.through_list_int(a, memory.alt_route)
+	memory.route_tick = archive.half(a, memory.route_tick)
+	memory.route_enemy_cell = archive.signed(a, memory.route_enemy_cell, 4)
+	memory.rally = archive.point(a, memory.rally)
+	memory.has_rally = archive.flag(a, memory.has_rally)
+	memory.choke_cell = archive.signed(a, memory.choke_cell, 4)
+	memory.watch_cell = archive.signed(a, memory.watch_cell, 4)
+	through.through_list_entity(a, memory.wave_units)
+	through.through_list_entity(a, memory.scouts)
+	through.through_list_v3(a, memory.waypoints)
+	var wp = u64(memory.wp)
+	wp = archive.unsigned(a, wp)
+	if !a.writing {
+		memory.wp = int(wp)
+	}
+	memory.wp_tick = archive.half(a, memory.wp_tick)
+	memory.wave_tick = archive.half(a, memory.wave_tick)
+	memory.hold_until = archive.half(a, memory.hold_until)
+	memory.wave_start = archive.signed(a, memory.wave_start, 4)
+	memory.wave_enemy_structs = archive.signed(a, memory.wave_enemy_structs, 4)
+	memory.wave_target = archive.entity(a, memory.wave_target)
+	memory.escalation = archive.signed(a, memory.escalation, 4)
+	memory.failed_waves = archive.signed(a, memory.failed_waves, 4)
+	memory.last_kill_tick = archive.half(a, memory.last_kill_tick)
+	memory.last_escalate_tick = archive.half(a, memory.last_escalate_tick)
+	memory.scout_tick = archive.half(a, memory.scout_tick)
+	memory.enemy_structs_seen = archive.signed(a, memory.enemy_structs_seen, 4)
+	let n = archive.count(a, len(memory.build_watch), 8)
+	if !a.writing {
+		pairs.assign_with(memory.build_watch, int(n), () => computer_player.new_stuck_build())
+	}
+	var i: long = 0
+	while i<n&&a.ok {
+		memory.build_watch[i].entity = archive.unsigned(a, memory.build_watch[i].entity)
+		memory.build_watch[i].since = archive.half(a, memory.build_watch[i].since)
+		memory.build_watch[i].point = archive.point(a, memory.build_watch[i].point)
+		memory.build_watch[i].progress = archive.number(a, memory.build_watch[i].progress)
+		i += 1
+	}
+	memory.wave_centre = archive.point(a, memory.wave_centre)
+	memory.wave_move_tick = archive.half(a, memory.wave_move_tick)
+	through.through_list_pair_int_unsigned_int(a, memory.bad_spots)
+	through.through_list_entity(a, memory.invaders)
+	memory.invade_body = archive.signed(a, memory.invade_body, 4)
+	memory.invasions = archive.signed(a, memory.invasions, 4)
+	memory.invade_tick = archive.half(a, memory.invade_tick)
+	memory.enemy_off_body = archive.flag(a, memory.enemy_off_body)
+	if version>=2 {
+		// the terrain analysis' walkable mask from match start (neutral blockers may be gone by now)
+		// A freshly restored bot may be saved again before its terrain cache is rebuilt.
+		var pass: [u8] = a.writing ? (memory.terr!=none ? pairs.the(memory.terr).pass : memory.saved_pass)[..] : []
+		through.through_list_unsigned_char(a, pass)
+		if !a.writing {
+			memory.saved_pass = pass
+			memory.terr = none
+		}
+	}
+	if version>=3 {
+		through.through_list_pair_int_unsigned_int(a, memory.no_spot)
+	}
+	if version>=4 {
+		// controller of a registered kind (rules ai.controller)
+		var has_ = memory.ctl!=none
+		has_ = archive.flag(a, has_)
+		if has_ {
+			var kind = a.writing ? memory.ctl_kind : ""
+			kind = archive.text(a, kind)
+			// the controller kind's name: a save restores into the same kind
+			if !a.ok||expected==none||pairs.the(expected).name!=kind {
+				archive.fail(a)
+				return
+			}
+			if !a.writing {
+				if factory==none { archive.fail(a); return }
+				let create = pairs.the(factory).create
+				memory.ctl = create(player,0)
+				memory.ctl_kind = kind
+			}
+			let through_ = pairs.the(memory.ctl).through
+			if !through_(a) { archive.fail(a) }
+		} else if !a.writing {
+			memory.ctl_kind = ""
+			memory.ctl = none
+		}
+	}
+}
+
+fn load_state(g: game.Game, me: computer_player.ComputerPlayer, bytes: str) -> bool {
+	return load_with_continuation(g,me,bytes,"")
+}
+
+fn continuation(g:game.Game,me:computer_player.ComputerPlayer) -> str! {
+	if let memory = pools.look(g.computer_player_state,outside.simulation_player_entity(g,me.player)) {
+		if let seat = memory.ctl {
+			if let transfer = seat.continuation {
+				let a = archive.writer()
+				if !transfer(g,a)||!a.ok { fail("invalid bot continuation") }
+				return str(a.data)
+			}
+		}
+	}
+	return ""
+}
+
+fn load_with_continuation(g:game.Game,me:computer_player.ComputerPlayer,bytes,extra:str) -> bool {
+	let seat = outside.simulation_player_entity(g, me.player)
+	if seat.index==4294967295 {
+		return false
+	}
+	let candidate = computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
+	let a = outside.archive_of_text(bytes)
+	state_io(a, me.player, candidate, game_core.ai_kind(g), g.core.ai_factory)
+	if !a.ok||archive.left(a)!=0 {
+		return false
+	}
+	if extra!="" {
+		if candidate.ctl==none { return false }
+		if let transfer = pairs.the(candidate.ctl).continuation {
+			let more = outside.archive_of_text(extra)
+			if !transfer(g,more)||!more.ok||archive.left(more)!=0 { return false }
+		} else { return false }
+	}
+	if game_core.has_grid(g)&&!game_core.rules(g).scripted_ai {
+		install(g, seat, candidate)
+	}
+	return true
+}
+
+fn save_state(g: game.Game, me: computer_player.ComputerPlayer) -> str {
+	let a = archive.writer()
+	let memory = pools.look(g.computer_player_state, outside.simulation_player_entity(g, me.player))
+	// Archive writes through non-const references. Snapshot a single value
+	// so even third-party controller writers cannot change the live seat.
+	let copy_ = memory!=none ? computer_player.clone_computer_player_state(pairs.the(memory)) : computer_player.make_computer_player_state(me.player, me.seed, me.cfg)
+	state_io(a, me.player, copy_, game_core.ai_kind(g), g.core.ai_factory)
+	return a.ok ? str(a.data) : ""
+}

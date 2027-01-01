@@ -77,10 +77,8 @@ int main() {
     check(near(r.pose[1].t.z, .5f) && near(r.pose[1].t.x, 0), "2D directional: halfway to the centre");
     r.inst.parameters().set("X", .7071f); r.inst.parameters().set("Z", .7071f); r.inst.evaluate(r.pose);
     check(near(r.pose[1].t.x, r.pose[1].t.z) && r.pose[1].t.x > .4f, "2D directional: diagonal mixes neighbours evenly");
-    std::vector<float> w;
-    AnimationParameters probe = r.graph->defaults(); probe.set("X", 0.f); probe.set("Z", 0.f);
-    r.graph->nodes()[0].controller->weights(*r.graph->nodes()[0].controller->layers()[0].states[0].motion, probe, w);
-    check(near(w[0], 1), "2D directional: origin selects the centre motion");
+    r.inst.parameters().set("X", 0.f); r.inst.parameters().set("Z", 0.f); r.inst.evaluate(r.pose);
+    check(near(r.pose[1].t.x, 0) && near(r.pose[1].t.z, 0), "2D directional: origin selects the centre motion");
     std::string cart = dir; cart.replace(cart.find("freeform2d"), 10, "cartesian2d");
     r.build(m, graphWith(R"({"X":0.5,"Z":0})", cart.c_str())); r.step(.1f);
     check(near(r.pose[1].t.x, .5f, .02f), "2D cartesian: halfway between centre and right");

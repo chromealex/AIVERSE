@@ -1,0 +1,153 @@
+// ReplicaSchema.cpp. Schema declarations are copied when added. Only
+// properties of the wire participate in the hash agreed in the hello.
+// GPU-TWIN and SIMD exempt for serial schema and message preparation.
+use encoding
+use hashes
+use match_bytes as bytes
+use replica_host as host
+use replica_layout as wire
+
+struct Definition {
+	name: str
+	names: [str]
+	fields: [wire.ReplicaDef]
+	priority,radius: f32
+	always: bool
+	position: int
+}
+
+struct Schema { classes: [Definition] }
+
+fn schema() -> Schema = Schema {classes:[]}
+
+fn definition(name:str) -> Definition =
+	Definition {name,names:[],fields:[],priority:1.0,radius:0.0,always:false,position:-1}
+
+fn field_def(kind:int) -> wire.ReplicaDef =
+	wire.ReplicaDef {low:0.0,high:0.0,precision:0.01,kind,bits:0,reliable:false,smooth:false,patched:false}
+
+fn add(s:Schema,d:Definition) -> int! {
+	if len(d.names)!=len(d.fields) { fail("replica class: field count mismatch") }
+	for f in d.fields {
+		if f.kind<0||f.kind>wire.OF_BYTES||f.bits<0||f.bits>255 { fail("replica class: invalid field kind or width") }
+	}
+	let why=wire.refused(d.name,map(s.classes,c=>c.name),d.names,d.fields,d.priority,d.radius,d.position)
+	if why!="" { fail(why) }
+	push(s.classes,Definition {name:d.name,names:d.names[..],fields:d.fields[..],priority:d.priority,
+		radius:d.radius,always:d.always,position:d.position})
+	return len(s.classes)-1
+}
+
+fn field(s:Schema,kind:int,name:str) -> int =
+	kind<0||kind>=len(s.classes) ? -1 : find(s.classes[kind].names,name)
+
+fn _name(h:u64,name:str) -> u64 =
+	hashes.fnv64_bytes(hashes.fnv64_word(h,u64(len(name)),4),bytes.letters(name))
+
+fn hash(s:Schema) -> u64 {
+	var h=hashes.fnv64_word(hashes.FNV64,u64(host.PROTOCOL),4)
+	h=hashes.fnv64_word(h,u64(len(s.classes)),4)
+	for d in s.classes {
+		h=hashes.fnv64_word(_name(h,d.name),u64(len(d.fields)),4)
+		for i in 0..len(d.fields) {
+			let f=d.fields[i]
+			h=hashes.fnv64_word(_name(h,d.names[i]),u64(f.kind),4)
+			h=hashes.fnv64_word(h,encoding.f64_bits(f.low),8)
+			h=hashes.fnv64_word(h,encoding.f64_bits(f.high),8)
+			h=hashes.fnv64_word(h,encoding.f64_bits(f.precision),8)
+			h=hashes.fnv64_word(h,u64(f.bits),4)
+			h=hashes.fnv64_word(h,(f.reliable ? 1 : 0)|(f.patched ? 2 : 0),4)
+		}
+	}
+	return h
+}
+
+struct Layout {
+	rows:[wire.ReplicaClass]
+	fields,snaps:[wire.ReplicaField]
+	patched:[bool]
+	class_bits:int
+	hash:u64
+}
+
+fn layout(s:Schema) -> Layout {
+	let blank=wire.ReplicaField {low:0.0,high:0.0,precision:0.0,from:0,steps:0,kind:0,parts:1,bits:0,slot:0,snap:-1,smooth:false,differs:false}
+	let patched:[bool]=[]
+	for c in s.classes { for f in c.fields { push(patched,f.patched) } }
+	let fields=array(len(patched),blank)
+	let snaps=array(len(patched),blank)
+	let rows:[wire.ReplicaClass]=[]
+	var first=0
+	var sent=0
+	for c in s.classes {
+		let row=wire.layout(c.fields,first,sent,fields,snaps)
+		push(rows,row)
+		first+=row.fields
+		sent+=row.snaps
+	}
+	var bits=1
+	while (1<<bits)<len(s.classes) { bits+=1 }
+	return Layout {rows,fields,snaps,patched,class_bits:bits,hash:hash(s)}
+}
+
+// Reliable strings and arbitrary bytes share the same bounded byte array.
+struct Value { number:wire.ReplicaValue, text:[u8] }
+
+fn number(n:wire.ReplicaValue) -> Value = Value {number:n,text:[]}
+fn text(b:[u8]) -> Value = Value {number:host.NO_VALUE,text:b}
+fn copy(v:Value) -> Value = Value {number:v.number,text:v.text[..]}
+
+fn normalize(f:wire.ReplicaField,v:Value) -> Value {
+	if f.parts==0 { return text(v.text[..min(len(v.text),wire.MOST_TEXT)]) }
+	let q:[u64]=[0,0,0]
+	wire.press(f,v.number,q,0)
+	return number(wire.open(f,q,0))
+}
+
+fn write(b:bytes.Bag,f:wire.ReplicaField,v:Value) {
+	if f.parts==0 {
+		let n=min(len(v.text),wire.MOST_TEXT)
+		bytes.word(b,n)
+		bytes.add(b,v.text,0,n)
+	} else if f.kind==wire.OF_BOOL||f.kind==wire.OF_INT {
+		bytes.wide(b,unchecked(u64(v.number.whole)))
+	} else {
+		let q:[u64]=[0,0,0]
+		wire.press(f,v.number,q,0)
+		for i in 0..f.parts { bytes.wide(b,q[i]) }
+	}
+}
+
+fn read(m:bytes.Mail,f:wire.ReplicaField) -> Value? {
+	if f.parts==0 {
+		let n=bytes.get_word(m)
+		if !m.good||n>wire.MOST_TEXT||!bytes.pass(m,n) { return none }
+		return text(bytes.slice(m.b.d,m.at-int(n),int(n)))
+	}
+	if f.kind==wire.OF_BOOL||f.kind==wire.OF_INT {
+		var raw=host.NO_VALUE
+		raw.whole=unchecked(long(bytes.get_wide(m)))
+		if !m.good { return none }
+		return normalize(f,number(raw))
+	}
+	let q:[u64]=[0,0,0]
+	for i in 0..f.parts { q[i]=bytes.get_wide(m) }
+	if !m.good { return none }
+	if f.kind==wire.OF_QUAT&&f.bits<64 { q[0]&=(u64(1)<<f.bits)-1 }
+	return number(wire.open(f,q,0))
+}
+
+fn write_delta(b:bytes.Bag,old,now:[u8]) -> bool {
+	bytes.room(b,wire.PATCH_HEAD+min(len(now),wire.MOST_TEXT))
+	let n=wire.patch(old,now,b.d,b.n)
+	b.n+=n
+	return n>0
+}
+
+fn read_delta(m:bytes.Mail,old:[u8]) -> Value? {
+	let out:[u8]=array(wire.MOST_TEXT,0)
+	let n=wire.patched(old,m.b.d[m.at..m.b.n],out)
+	if n<0 { return none }
+	m.at=m.b.n
+	return text(out[..n])
+}

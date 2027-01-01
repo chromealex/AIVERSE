@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>software.nemi.tests.services</string>
+<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/><key>NSAllowsArbitraryLoads</key><true/></dict>
+<key>NemiPlugins</key><dict><key>good</key><string>NemiGoodPlugin</string><key>absent</key><string>NemiAbsentPlugin</string><key>wrong</key><string>NSObject</string><key>number</key><integer>3</integer></dict>
+</dict></plist>

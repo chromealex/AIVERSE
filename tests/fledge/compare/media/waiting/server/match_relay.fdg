@@ -1,0 +1,195 @@
+// The server of matches: which ticks of input are final, what each client gets, and what becomes of those who leave
+// (engine/net/server/ServerMatch.cpp).
+// GPU-TWIN: exempt, a few players and numbers for each match.
+// SIMD: exempt, the same.
+use match_queue
+
+// Whoever takes part in a match. Slot 0 watches.
+value struct RelaySeat {
+	hash: u64  // of his result
+	client: long
+	next: long // the first tick without his input
+	sent: long // the next tick to send him
+	tick: long // of his result
+	speed: long
+	result: int
+	slot: int
+	slots: int // that he commands
+	connected: bool
+	left: bool
+	synced: bool // his input is waited for
+	reported: bool
+	here: bool // he can be sent something
+}
+
+value struct RelayPace {
+	window: long // the most ticks that a client may be ahead of the clock
+	lag: long    // ms
+	behind: long // ticks that those who watch are behind
+	most: long   // ticks to confirm at once
+}
+
+value struct RelayStep {
+	hash: u64
+	ms: long // the clock from now on
+	tick: long
+	rate: long
+	nominal: long
+	done: long // the input is final up to this tick
+	at: long   // tick of the result
+	since: long // the new speed counts from this tick on
+	result: int
+	verdict: int // 0: they still play, 1: all report the same, 2: they do not
+	frozen: bool
+	faster: bool // everybody asked for another speed
+}
+
+fn _plays(s: RelaySeat) -> bool = s.slot!=0&&s.connected&&!s.left
+
+// One step of a match. A new speed counts when all who play ask for the same; a pause stops the clock at tick `stop` (-1: none).
+// `to` gets for each seat up to which tick he is sent input, or -1.
+fn step(clock: match_queue.HostClock, rules: RelayPace, seats: [RelaySeat], now, next, stop: long, beat: bool, to: [long]) -> RelayStep {
+	var c = clock
+	var wish: long = -1
+	var ready: long = 0x7fff_ffff_ffff
+	var reports = 0
+	var missing = false
+	var differ = false
+	var said = false
+	var out = RelayStep{hash: 0, ms: 0, tick: 0, rate: 0, nominal: 0, done: 0, at: 0, since: 0, result: 0, verdict: 0, frozen: false, faster: false}
+	for i in 0..len(seats) {
+		let s = seats[i]
+		if s.reported&&s.slot!=0&&!s.left&&!said {
+			out.at = s.tick
+			out.hash = s.hash
+			said = true
+		}
+		if !_plays(s) { continue }
+		if s.synced&&s.slots!=0 {
+			wish = wish==-1||wish==s.speed ? s.speed : -2
+			ready = min(ready, s.next)
+		}
+		if !s.reported { missing = true }
+		else {
+			if reports!=0&&s.result!=out.result { differ = true }
+			out.result = s.result
+			reports += 1
+		}
+	}
+	if wish>=0&&wish!=c.rate {
+		c.tick = match_queue.tick_at(c, now)
+		c.ms = now
+		c.rate = wish
+		out.since = c.tick
+		out.faster = true
+	}
+	if stop>=0&&!c.frozen&&match_queue.tick_at(c, now)>=stop {
+		c.tick = stop
+		c.ms = now
+		c.frozen = true
+	}
+	let nominal = match_queue.tick_at(c, now)
+	let end = nominal+rules.window+1
+	let last = stop>=0 ? min(end, stop) : end
+	let done = max(next, min(match_queue.done_to(c, now, rules.lag, next, ready, last), next+rules.most))
+	out.ms = c.ms
+	out.tick = c.tick
+	out.rate = c.rate
+	out.frozen = c.frozen
+	out.nominal = nominal
+	out.done = done
+	out.verdict = reports==0||missing ? 0 : differ ? 2 : 1
+	share(seats, done, nominal-rules.behind, beat, to)
+	return out
+}
+
+// Who is sent input up to which tick, when `done` is final and those who watch may see up to `seen`.
+fn share(seats: [RelaySeat], done, seen: long, beat: bool, to: [long]) {
+	let shown = min(max(long(0), seen), done)
+	for i in 0..len(seats) {
+		let s = seats[i]
+		let limit = s.slot!=0 ? done : max(s.sent, shown)
+		to[i] = s.here&&(limit>s.sent||beat) ? limit : -1
+	}
+}
+
+value struct Vote {
+	tick: long
+	hash: u64
+	slot: int
+}
+
+// What the checksums of a tick, from one place in the list to another, say: 0 some are missing, 1 all agree, 2 they do not, 3 nothing
+// worth to keep. In a strict match all who did not leave must vote.
+fn votes(seats: [RelaySeat], all: [Vote], from, to: int, strict, late: bool) -> int {
+	var missing = false
+	for i in 0..len(seats) {
+		let s = seats[i]
+		if s.slot==0||s.left||!(strict||(s.connected&&s.synced)) { continue }
+		var voted = false
+		for k in from..to { if all[k].slot==s.slot { voted = true } }
+		if !voted { missing = true }
+	}
+	if missing&&!late { return 0 }
+	for k in from..to { if all[k].hash!=all[from].hash { return 2 } }
+	return to==from||(strict&&missing) ? 3 : 1
+}
+
+// The seat whose client moves the computer players: the host's, or the first who plays, or -1.
+fn keeper(seats: [RelaySeat], host: long) -> int {
+	var first = -1
+	for i in 0..len(seats) {
+		if !_plays(seats[i]) { continue }
+		if seats[i].client==host { return i }
+		if first<0 { first = i }
+	}
+	return first
+}
+
+value struct RelaySide {
+	slot: int
+	team: int
+	bot: bool
+}
+
+// Somebody left. Returns -1: the match goes on, -2: nobody is left, otherwise the only team that still has someone.
+// `sides` are the players at the start.
+fn alone(seats: [RelaySeat], sides: [RelaySide]) -> int {
+	var anyone = false
+	for i in 0..len(seats) { if seats[i].slot!=0&&!seats[i].left { anyone = true } }
+	if !anyone { return -2 }
+	var team = -1
+	var more = false
+	var several = false
+	for p in 0..len(sides) {
+		let side = sides[p]
+		if side.team!=sides[0].team { several = true }
+		var plays = side.bot
+		for i in 0..len(seats) { if seats[i].slot==side.slot&&seats[i].slot!=0&&!seats[i].left { plays = true } }
+		if !plays { continue }
+		if team>=0&&team!=side.team { more = true }
+		team = side.team
+	}
+	return team<0||more||!several ? -1 : team
+}
+
+value struct RelayPause {
+	at: long
+	next: long // the first tick that is not final
+	by: long   // the client who paused
+	paused: bool
+	gone: bool // he left
+}
+
+// A client asks for a pause or for its end. 0: no, 1: the match stops, 2: he takes the pause over, 3: the match goes on.
+fn pause(p: RelayPause, client: long, on: bool) -> int {
+	if on { return !p.paused ? 1 : p.gone ? 2 : 0 }
+	return p.paused&&(client==p.by||p.gone) ? 3 : 0
+}
+
+// Edits of a paused match: may this client send some for `tick`? They follow the first `known` of those that are agreed.
+// 0: yes, 1: it is not his pause, 2: some are missing.
+fn patch(p: RelayPause, client, tick, known, agreed: long) -> int {
+	if !p.paused||p.gone||p.by!=client||tick!=p.at||p.next!=p.at { return 1 }
+	return known>agreed ? 2 : 0
+}

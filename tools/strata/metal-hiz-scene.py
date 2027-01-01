@@ -48,7 +48,7 @@ link = shlex.split((build/"CMakeFiles/nemi_strata_metal_portable_parity.dir/link
 obj=out/"bench.o"
 exe=out/"bench"
 subprocess.run([link[0],"-isysroot",link[link.index("-isysroot")+1],"-O3","-DNDEBUG","-arch","arm64","-std=c++20","-fobjc-arc","-fno-fast-math",
-                "-I.","-Ithird_party/imgui","-Ithird_party/lua","-Ithird_party/meshoptimizer/src",
+                "-I.","-Ithird_party/lua",
                 "-DNEMI_WITH_MOCK_PLUGINS=1","-c","tests/render/metal_hiz_scene.mm","-o",str(obj)],
                cwd=root,env=env,check=True)
 source=next(i for i,v in enumerate(link) if v.endswith("strata_metal_portable_parity.cpp.o"))

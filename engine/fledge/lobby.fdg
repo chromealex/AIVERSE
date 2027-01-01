@@ -1,0 +1,115 @@
+// Online play in the client: the file with the name of the player, what the rows of the lobby and of a room show, who may do what there.
+// What stands in net.txt: a number that tells this install from others, the name of the player and the last server. Three lines; none of
+// them counts if one is missing. Gives the last two.
+fn install(file: str, key: [u64]) -> [str] {
+	var lines: [str] = []
+	var from = 0
+	for i in 0..len(file) {
+		if file[i]!='\n' { continue }
+		push(lines, file[from..i])
+		from = i+1
+	}
+	if from<len(file) { push(lines, file[from..len(file)]) }
+	if len(lines)<3 { return ["", ""] }
+	key[0] = _hex(lines[0])
+	return [lines[1], lines[2]]
+}
+
+// The hex digits at the start.
+fn _hex(s: str) -> u64 {
+	var out: u64 = 0
+	for i in 0..min(len(s), 16) {
+		let c = int(s[i])
+		let digit = c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+		if digit<0 { break }
+		out = out*16+u64(digit)
+	}
+	return out
+}
+
+fn installed(key: u64, name, address: str) -> str {
+	var digits = ""
+	var rest = key
+	while digits==""||rest>0 {
+		let d = int(rest%16)
+		digits = "0123456789abcdef"[d..d+1]+digits
+		rest /= 16
+	}
+	return $"{digits}\n{name}\n{address}\n"
+}
+
+fn clock(seconds: long) -> str {
+	let rest = seconds%60
+	return $"{seconds/60}:{rest>=0&&rest<10 ? "0" : ""}{rest}"
+}
+
+// The state of the queue as the server tells it. Found is stale once that match is over.
+const IDLE = 0
+const FOUND = 2
+
+fn queue_state(told: int, in_match: bool) -> int = told==FOUND&&!in_match ? IDLE : told
+
+// What stands behind the name of a queue: nothing, that a match is found, how long the search takes.
+fn queue_note(state: int, own: bool) -> str {
+	if !own||state==IDLE { return "" }
+	return state==FOUND ? "lobby.found" : "lobby.searching"
+}
+
+const OPEN_ROOM = 0 // no match runs there
+
+// 1: a player may sit down, 2: one may watch. Both need the same map with the same rules here.
+fn room_doors(phase, taken, seats: int, same: bool) -> int {
+	if !same { return 0 }
+	return phase==OPEN_ROOM&&taken<seats ? 3 : 2
+}
+
+const OPEN = 0
+const HUMAN = 1
+const BOT = 2
+const CLOSED = 3
+
+value struct LobbySeat {
+	client, kind: int
+	ready, named: bool
+}
+
+// Of a room: who asks, who made it.
+value struct LobbyRoom { me, host: int }
+
+// Bits of a row.
+const MINE = 1
+const HOST = 2
+const READY = 4
+const FREE = 8 // one may sit down
+
+// Bits of the room.
+const I_AM_READY = 1
+const CAN_START = 2
+
+// Two keys of texts for each seat: its title (empty: the name of who sits there) and its button. `out` gets two numbers for each: its bits
+// and what the host makes of the seat with the button, -1 without one. The bits of the room stand behind them.
+fn seats(r: LobbyRoom, i_host: bool, all: [LobbySeat], out: [int]) -> [str] {
+	var texts: [str] = []
+	var room = 0
+	var ready = true
+	var anyone = false
+	for i in 0..len(all) {
+		let s = all[i]
+		let human = s.kind==HUMAN
+		let mine = s.client!=0&&s.client==r.me
+		let host = human&&s.client==r.host
+		if human {
+			anyone = true
+			if !s.ready&&!host { ready = false }
+		}
+		if mine { room = s.ready ? I_AM_READY : 0 }
+		// open, bot, closed, open
+		let next = !i_host||human ? -1 : s.kind==OPEN ? BOT : s.kind==BOT ? CLOSED : OPEN
+		out[2*i] = (mine ? MINE : 0)|(host ? HOST : 0)|(human&&s.ready ? READY : 0)|(s.kind==OPEN ? FREE : 0)
+		out[2*i+1] = next
+		push(texts, human||s.kind==BOT&&s.named ? "" : s.kind==BOT ? "lobby.slot_bot" : s.kind==CLOSED ? "lobby.slot_closed" : "lobby.slot_open")
+		push(texts, next<0 ? "" : next==BOT ? "lobby.make_bot" : next==CLOSED ? "lobby.make_closed" : "lobby.make_open")
+	}
+	out[2*len(all)] = room|(i_host&&anyone&&ready ? CAN_START : 0)
+	return texts
+}

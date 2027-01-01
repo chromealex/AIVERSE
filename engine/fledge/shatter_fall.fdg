@@ -1,0 +1,503 @@
+// What falls when chunks (shatter.fdg) lose their support. The ones that lose it in one tick and still hold together become one body, which
+// rubble.fdg moves in whole numbers; in the numeric mode of floats a physics engine may move it instead (`external`).
+use ecs
+use real
+use rubble
+use shatter
+
+const MOST_BODIES = 16384
+const MOST_BOXES = 65536
+
+// A body is a row of 40 whole numbers, as it lies in C++: the thing it came from (index and generation), its key (low half first), the tick in which it
+// began, its mass, where its middle was then (1/256 m), 3 gaps; then as rubble.fdg has it from PLACE: place and marks, rest and age, speed,
+// half size; its turn; 1 if somebody else moves it; its spin; 1 if it landed hard and is to break; 2 gaps.
+const ROW = 40
+const KEY = 2
+const BORN = 4
+const MASS = 5
+const ORIGIN = 6
+const PLACE = 12
+const MARKS = 15 // PLACE+rubble.MARKS
+const AGE = 19
+const SPEED = 20
+const HALF = 24
+const TURN = 28
+const OUTSIDE = 32
+const SPIN = 33
+const HARD = 37
+
+@c value struct DebrisPiece {
+	body: ecs.Entity
+	gone: bool
+}
+
+value struct FallSettings {
+	lifetime, most, rate: long // ticks, bodies, ticks of a second
+	bounce, friction, tumble, topple: int
+	brittle, external: bool // each chunk falls alone; somebody else moves the bodies
+}
+
+// And numbers of the simulation, in m and s.
+const GRAVITY = 0
+const GROUND = 1
+const STILL = 2
+const SCATTER = 3
+const IMPACT = 4
+
+fn _resting(b: [int], at: int) -> bool = (b[at+MARKS]&rubble.RESTING)!=0
+fn _dead(b: [int], at: int) -> bool = (b[at+MARKS]&rubble.EXPIRED)!=0
+fn _outside(b: [int], at: int) -> bool = (b[at+OUTSIDE]&255)!=0 // the rest of the word is not ours
+fn _positive[T: real.Real](v: T) -> bool = real.whole(v, 0)<v
+
+// Speeds in 1/65536 m a tick.
+fn _a_tick[T: real.Real](speed: T, ticks: long) -> long = real.floored(speed*real.whole(speed, 65536)/real.whole(speed, ticks))
+
+fn rules[T: real.Real](s: FallSettings, n: [T], bodies: int) -> rubble.FallRules? {
+	let zero = real.whole(n[0], 0)
+	if s.rate<10||s.rate>240||n[GRAVITY]<zero||n[STILL]<zero { return none }
+	let gravity = _a_tick(n[GRAVITY], s.rate*s.rate)
+	let still = _a_tick(n[STILL], s.rate)
+	let ground = shatter.small(n[GROUND])
+	if ground==none||gravity>rubble.MOST_SPEED||still>rubble.MOST_SPEED { return none }
+	let r = rubble.FallRules {
+		gravity: int(gravity), ground: ground??0, bounce: s.bounce, friction: s.friction,
+		still: int(still), lifetime: s.lifetime!=0 ? int(min(s.lifetime, 1<<30)) : 1<<30, bodies: bodies, boxes: 0,
+		topple: s.topple, zero_a: 0, zero_b: 0, zero_c: 0
+	}
+	if !rubble.sound_rules(r) { return none }
+	return r
+}
+
+// Chunks that came loose in this tick, are whole and are to fall as part of the game: by entity.
+fn fresh(living: ecs.Living, chunks: ecs.Column[shatter.ShatterChunk], members: ecs.Column[shatter.ShatterMember], falls: ecs.Column[shatter.ShatterNote], fallen, things: [int], shows: [u8], tick: long) -> [ecs.Entity] {
+	let list: [long] = []
+	for i in 0..len(falls.owner) {
+		if falls.data[i].delivery!=1||long(falls.data[i].tick)!=tick { continue }
+		let e = falls.owner[i]
+		let r = ecs.row_at(chunks.slot, e.index)
+		let m = ecs.row_at(members.slot, e.index)
+		if r<0||m<0||members.data[m].broken||ecs.row_at(fallen, e.index)>=0||!ecs.lives(living, chunks.data[r].owner) { continue }
+		let thing = ecs.row_at(things, chunks.data[r].owner.index)
+		// a thing is 16 bytes: asset, material, and 1 at byte 12 if its pieces are only for show
+		if thing>=0&&shows[16*thing+12]==0 { push(list, shatter.packed(e)) }
+	}
+	sort(list)
+	return map(list, p => shatter.unpacked(p))
+}
+
+// A new body at the end of the list.
+fn _begin(out: [int]) -> int {
+	let at = len(out)
+	for k in 0..ROW { push(out, k==TURN+3 ? rubble.ONE : 0) }
+	return at
+}
+
+fn _name(b: [int], at: int, owner: ecs.Entity, key: u64, tick, mass: long) {
+	b[at] = owner.index
+	b[at+1] = owner.gen
+	b[at+KEY] = _word(long(key&0xffffffff))
+	b[at+KEY+1] = _word(long(key>>32))
+	b[at+BORN] = _word(tick)
+	b[at+MASS] = int(mass)
+}
+
+fn _word(v: long) -> int = int(v>0x7fffffff ? v-(1<<32) : v)
+
+// How fast a new body turns: by its key, large ones less.
+fn _tumble(b: [int], at: int, key: u64, tumble: int) {
+	let size = max(max(max(b[at+HALF], b[at+HALF+1]), b[at+HALF+2]), 256)
+	let most = min(max(900*256/size*min(max(tumble, 0), 2048)/256, 1), rubble.MOST_SPIN)
+	for a in 0..3 { b[at+SPIN+a] = int(_drawn(key, 0x5350494e+a, most)) }
+}
+
+fn _drawn(key: u64, salt: int, most: long) -> long =
+	long(shatter.fed4(shatter.fed8(shatter.START, key), u64(salt))%u64(2*most+1))-most
+
+// And how fast it flies apart from the others, along the ground.
+fn _scatter[T: real.Real](b: [int], at: int, key: u64, speed: T, rate: long) {
+	if !_positive(speed)||real.whole(speed, 64)<speed||rate<10 { return }
+	let most = _a_tick(speed, rate)
+	if most<1 { return }
+	b[at+SPEED] += int(_drawn(key, 0x53434154, most))
+	b[at+SPEED+2] += int(_drawn(key, 0x53434154+2, most))
+}
+
+// Half the size and the middle of a box in 1/256 m.
+fn _half(low, high: int) -> int = int(min((long(high)-long(low))/2, rubble.MOST_HALF))
+fn _sound_box(q: [int]) -> bool = q[0]<=q[3]+1&&q[1]<=q[4]+1&&q[2]<=q[5]+1
+fn _middle(low, high: int) -> int = int(long(low)+(long(high)-long(low))/2)
+
+// The bodies of what came loose. `which` gets the number of the body of each chunk, -1 for those that find no place: then `lost` counts one more
+// for all that would have been one body.
+fn islands[T: real.Real](c: shatter.Chunks[T], bonds: ecs.Column[shatter.ShatterBond], loose: [ecs.Entity], s: FallSettings, n: [T], have: int, tick: long, which, lost: [int]) -> [int] {
+	let many = len(loose)
+	let rows = map(loose, e => ecs.row(c.rows, e))
+	let up = range(0, many)
+	if !s.brittle {
+		let number = array(len(c.rows.owner), -1)
+		for i in 0..many { number[rows[i]] = i }
+		for i in 0..len(bonds.owner) {
+			if !shatter.sound_bond(bonds.data[i]) { continue }
+			let a = ecs.row(c.rows, bonds.data[i].first)
+			let b = ecs.row(c.rows, bonds.data[i].second)
+			if a<0||b<0||number[a]<0||number[b]<0 { continue }
+			let x = _top(up, number[a])
+			let y = _top(up, number[b])
+			if x!=y { up[max(x, y)] = min(x, y) }
+		}
+	}
+	// the first chunk of an island is its top, so islands come in the order of their first chunks
+	let place = array(many, -1)
+	let boxes: [T] = []
+	let weigh: [long] = []
+	let firsts: [int] = []
+	for i in 0..many {
+		let top = _top(up, i)
+		let at = shatter.WIDE*rows[i]+shatter.BOX
+		if place[top]<0 {
+			place[top] = len(firsts)
+			push(firsts, i)
+			push(weigh, 0)
+			for a in 0..6 { push(boxes, c.boxes[at+a]) }
+		} else {
+			let k = 6*place[top]
+			for a in 0..3 {
+				boxes[k+a] = shatter.lesser(boxes[k+a], c.boxes[at+a])
+				boxes[k+a+3] = shatter.greater(boxes[k+a+3], c.boxes[at+a+3])
+			}
+		}
+		weigh[place[top]] += long(c.rows.data[rows[i]].mass)
+	}
+	let out: [int] = []
+	let given = array(len(firsts), -1)
+	let q = array(6, 0)
+	for k in 0..len(firsts) {
+		let number = len(out)/ROW
+		if long(have+number)>=s.most||have+number>=MOST_BODIES||!shatter.small_box(boxes, 6*k, q, 0, 0)||!_sound_box(q) {
+			lost[0] += 1
+			continue
+		}
+		let b = _begin(out)
+		for a in 0..3 {
+			out[b+HALF+a] = _half(q[a], q[a+3])
+			out[b+PLACE+a] = _middle(q[a], q[a+3])
+			out[b+ORIGIN+a] = out[b+PLACE+a]
+		}
+		let key = shatter.event_key(shatter.FALLS, loose[firsts[k]], tick)
+		_name(out, b, c.rows.data[rows[firsts[k]]].owner, key, tick, min(weigh[k], 0x7fffffff))
+		out[b+OUTSIDE] = s.external ? 1 : 0
+		// what is to break where it lands falls as it stood
+		if !s.external&&!_positive(n[IMPACT]) {
+			_tumble(out, b, key, s.tumble)
+			_scatter(out, b, key, n[SCATTER], s.rate)
+		}
+		given[k] = number
+	}
+	for i in 0..many { which[i] = given[place[_top(up, i)]] }
+	return out
+}
+
+fn _top(up: [int], i: int) -> int {
+	var x = i
+	while up[x]!=x {
+		up[x] = up[up[x]]
+		x = up[x]
+	}
+	return x
+}
+
+// Bodies that landed hard in the last tick, by entity, each with its chunk if it has just one.
+fn landed(bodies: ecs.Column[int], pieces: ecs.Column[DebrisPiece]) -> [DebrisPiece] {
+	let list: [long] = []
+	for i in 0..len(bodies.owner) {
+		if (bodies.data[ROW*i+HARD]&255)!=0&&!_outside(bodies.data, ROW*i)&&!_dead(bodies.data, ROW*i) { push(list, shatter.packed(bodies.owner[i])) }
+	}
+	let out: [DebrisPiece] = []
+	if len(list)==0 { return out }
+	sort(list)
+	let chunk = array(len(bodies.owner), ecs.nobody())
+	let many = array(len(bodies.owner), 0)
+	for i in 0..len(pieces.owner) {
+		if pieces.data[i].gone { continue }
+		let r = ecs.row(bodies, pieces.data[i].body)
+		if r<0 { continue }
+		chunk[r] = pieces.owner[i]
+		many[r] += 1
+	}
+	for p in list {
+		let r = bodies.slot[int(p&0xffffffff)]
+		bodies.data[ROW*r+HARD] = 0
+		// here `body` is the chunk; `gone` if it stays as it is
+		push(out, DebrisPiece { body: many[r]==1 ? chunk[r] : ecs.nobody(), gone: many[r]!=1 })
+		push(out, DebrisPiece { body: bodies.owner[r], gone: false })
+	}
+	return out
+}
+
+// Where a point is that lay at `p` when the body began.
+fn moved[T: real.Real](b: [int], p: [T], out: [T]) {
+	let m = _matrix(b)
+	let like = p[0]
+	let away = map(range(0, 3), a => p[a]-real.ratio(like, long(b[ORIGIN+a]), 256))
+	for a in 0..3 {
+		out[a] = real.ratio(like, long(b[PLACE+a]), 256)+(away[0]*real.whole(like, long(m[3*a]))+away[1]*real.whole(like, long(m[3*a+1]))+away[2]*real.whole(like, long(m[3*a+2])))/real.whole(like, rubble.ONE)
+	}
+}
+
+fn place_now[T: real.Real](b: [int], p: [T]) {
+	let now = array(3, p[0])
+	moved(b, p, now)
+	for a in 0..3 { p[a] = now[a] }
+}
+
+fn _matrix(b: [int]) -> [int] {
+	let m = rubble.matrix(b[TURN], b[TURN+1], b[TURN+2], b[TURN+3])
+	return [m.xx, m.xy, m.xz, m.yx, m.yy, m.yz, m.zx, m.zy, m.zz]
+}
+
+fn _centre[T: real.Real](boxes: [T], at: int) -> [T] {
+	let two = real.whole(boxes[at], 2)
+	return map(range(0, 3), a => (boxes[at+a]+boxes[at+a+3])/two)
+}
+
+// The box of a chunk now: moved and turned with its body.
+fn box_now[T: real.Real](b: [int], box: [T]) {
+	let two = real.whole(box[0], 2)
+	let half = map(range(0, 3), a => (box[a+3]-box[a])/two)
+	let now = array(3, box[0])
+	moved(b, _centre(box, 0), now)
+	let m = _matrix(b)
+	for a in 0..3 {
+		let wide = (half[0]*real.whole(two, long(abs(m[3*a])))+half[1]*real.whole(two, long(abs(m[3*a+1])))+half[2]*real.whole(two, long(abs(m[3*a+2]))))/real.whole(two, rubble.ONE)
+		box[a] = now[a]-wide
+		box[a+3] = now[a]+wide
+	}
+}
+
+// The box around a body as it lies now.
+fn body_box[T: real.Real](b: [int], at: int, like: T) -> [T] {
+	let t = array(rubble.TURN, 0)
+	for a in 0..4 { t[a] = b[at+TURN+a] }
+	rubble.around(t, 0, b[at+HALF], b[at+HALF+1], b[at+HALF+2])
+	let middle = map(range(0, 3), a => real.ratio(like, long(b[at+PLACE+a]), 256))
+	let half = map(range(0, 3), a => real.ratio(like, long(t[rubble.AROUND+a]), 256))
+	return map(range(0, 6), a => a<3 ? middle[a]-half[a] : middle[a-3]+half[a-3])
+}
+
+// A body that broke where it landed: a body for each of its pieces, where the piece is now, with the speed of the old one and some more. One without a
+// mass finds no place.
+fn shards[T: real.Real](parent: [int], c: shatter.Chunks[T], pieces: [ecs.Entity], s: FallSettings, n: [T], have: int, tick: long) -> [int] {
+	let out: [int] = []
+	var many = have
+	let q = array(6, 0)
+	let now = array(3, n[0])
+	for p in pieces {
+		let row = ecs.row(c.rows, p)
+		let at = shatter.WIDE*row+shatter.BOX
+		let b = _begin(out)
+		if long(many)>=s.most||many>=MOST_BODIES||!shatter.small_box(c.boxes, at, q, 0, 0)||!_sound_box(q) { continue }
+		moved(parent, _centre(c.boxes, at), now)
+		var fits = true
+		for a in 0..3 {
+			out[b+HALF+a] = _half(q[a], q[a+3])
+			out[b+ORIGIN+a] = _middle(q[a], q[a+3])
+			let place = shatter.small(now[a])
+			if place==none { fits = false }
+			out[b+PLACE+a] = place??0
+			out[b+SPEED+a] = parent[SPEED+a]
+		}
+		let key = shatter.event_key(shatter.FALLS, p, tick)
+		_scatter(out, b, key, n[SCATTER], s.rate)
+		if !fits||abs(out[b+SPEED])>rubble.MOST_SPEED||abs(out[b+SPEED+1])>rubble.MOST_SPEED||abs(out[b+SPEED+2])>rubble.MOST_SPEED { continue }
+		_name(out, b, ecs.Entity { index: parent[0], gen: parent[1] }, key, tick, c.rows.data[row].mass)
+		for a in 0..4 { out[b+TURN+a] = parent[TURN+a] }
+		_tumble(out, b, key, s.tumble)
+		many += 1
+	}
+	return out
+}
+
+// Bodies at rest do not move; what rested on one that is gone now falls again, and what rested on that. Gives the rows that woke.
+fn wake(bodies: ecs.Column[int], gone: [int]) -> [int] {
+	let out: [int] = []
+	let from = copy(gone)
+	var start = 0
+	for round in 0..64 {
+		let end = len(from)
+		if start==end { break }
+		let first = len(out)
+		for i in 0..len(bodies.owner) {
+			if !_resting(bodies.data, ROW*i)||_dead(bodies.data, ROW*i) { continue }
+			for o in start/ROW..end/ROW {
+				if _on(bodies.data, ROW*i, from, ROW*o) {
+					push(out, i)
+					break
+				}
+			}
+		}
+		for k in first..len(out) {
+			let b = ROW*out[k]
+			bodies.data[b+MARKS] &= 7-rubble.RESTING
+			for a in 0..ROW { push(from, bodies.data[b+a]) }
+		}
+		start = end
+	}
+	return out
+}
+
+fn _on(b: [int], i: int, o: [int], j: int) -> bool {
+	if b[i+PLACE+1]<=o[j+PLACE+1] { return false }
+	let high = long(o[j+HALF+1])
+	return abs(long(b[i+PLACE])-long(o[j+PLACE]))<long(b[i+HALF])+long(o[j+HALF])+high&&abs(long(b[i+PLACE+2])-long(o[j+PLACE+2]))<long(b[i+HALF+2])+long(o[j+HALF+2])+high
+}
+
+// Moves the bodies one tick. Chunks that stand are boxes that they hit. Gives the rows of those that it moved, by entity.
+fn roll[T: real.Real](bodies: ecs.Column[int], c: shatter.Chunks[T], fallen: [int], s: FallSettings, n: [T], tick: long, any: [int], dirty: [T]) -> [int] {
+	let list: [long] = []
+	for i in 0..len(bodies.owner) {
+		if !_outside(bodies.data, ROW*i)&&!_dead(bodies.data, ROW*i) { push(list, shatter.packed(bodies.owner[i])) }
+	}
+	if len(list)==0 { return [] }
+	sort(list)
+	let rows = map(list, p => bodies.slot[int(p&0xffffffff)])
+	if let r = rules(s, n, len(rows)) {
+		_roll(bodies.data, rows, _standing(c, fallen), r, s, n, tick, any, dirty)
+		return rows
+	}
+	return []
+}
+
+// The chunks that stand as boxes of rubble.fdg, by entity.
+fn _standing[T: real.Real](c: shatter.Chunks[T], fallen: [int]) -> [int] {
+	let list: [long] = []
+	for r in 0..len(c.rows.owner) {
+		let e = c.rows.owner[r]
+		if c.rows.data[r].dormant||ecs.row_at(fallen, e.index)>=0 { continue }
+		let m = ecs.row_at(c.members.slot, e.index)
+		if m<0||c.members.data[m].broken||c.members.data[m].detached { continue }
+		push(list, shatter.packed(e))
+	}
+	sort(list)
+	let out: [int] = []
+	let q = array(6, 0)
+	for p in list {
+		if len(out)>=rubble.BOX*MOST_BOXES { break }
+		if !shatter.small_box(c.boxes, shatter.WIDE*c.rows.slot[int(p&0xffffffff)]+shatter.BOX, q, 0, 0)||!_sound_box(q) { continue }
+		for a in 0..3 { push(out, _middle(q[a], q[a+3])) }
+		push(out, 0)
+		for a in 0..3 { push(out, _half(q[a], q[a+3])) }
+		push(out, 0)
+	}
+	return out
+}
+
+fn _roll[T: real.Real](bodies, rows, boxes: [int], r: rubble.FallRules, s: FallSettings, n: [T], tick: long, any: [int], dirty: [T]) {
+	let many = len(rows)
+	let states = array(rubble.BODY*many, 0)
+	let turns = array(rubble.TURN*many, 0)
+	for i in 0..many {
+		let b = ROW*rows[i]
+		for a in 0..rubble.BODY { states[rubble.BODY*i+a] = bodies[b+PLACE+a] }
+		for a in 0..4 {
+			turns[rubble.TURN*i+a] = bodies[b+TURN+a]
+			turns[rubble.TURN*i+rubble.SPIN+a] = bodies[b+SPIN+a]
+		}
+	}
+	for i in 0..many {
+		if bodies[ROW*rows[i]+BORN]==_word(tick) { _born(states, turns, i, many, boxes, r.ground) }
+	}
+	let all = rubble.FallRules {
+		gravity: r.gravity, ground: r.ground, bounce: r.bounce, friction: r.friction, still: r.still, lifetime: r.lifetime, bodies: many,
+		boxes: len(boxes)/rubble.BOX, topple: r.topple, zero_a: 0, zero_b: 0, zero_c: 0
+	}
+	rubble.tick(states, turns, boxes, all)
+	// a sharp stop of a fast fall
+	let hard = _positive(n[IMPACT])&&s.rate>=10 ? _a_tick(n[IMPACT], s.rate) : 0
+	for i in 0..many {
+		let b = ROW*rows[i]
+		let rested = _resting(bodies, b)
+		let before = long(bodies[b+SPEED+1])
+		for a in 0..rubble.BODY { bodies[b+PLACE+a] = states[rubble.BODY*i+a] }
+		for a in 0..4 {
+			bodies[b+TURN+a] = turns[rubble.TURN*i+a]
+			bodies[b+SPIN+a] = turns[rubble.TURN*i+rubble.SPIN+a]
+		}
+		if hard>0&&before<-hard&&long(bodies[b+SPEED+1])-before>hard/2 { bodies[b+HARD] = 1 }
+		if !rested&&_resting(bodies, b) { shatter.grow(any, dirty, body_box(bodies, b, n[0]), 0) }
+	}
+}
+
+// A new body that stands on something does not begin to turn. One inside of another box touches nothing until it is out of it: the boxes of
+// uneven pieces overlap.
+fn _born(states, turns: [int], i, many: int, boxes: [int], ground: int) {
+	let b = rubble.BODY*i
+	var ghost = false
+	for k in 0..len(boxes)/rubble.BOX {
+		if _inside(states, b, boxes, rubble.BOX*k, 4) {
+			ghost = true
+			break
+		}
+	}
+	for j in 0..many {
+		if ghost { break }
+		ghost = j!=i&&_inside(states, b, states, rubble.BODY*j, rubble.HALF)
+	}
+	if ghost { states[b+rubble.MARKS] |= rubble.GHOST }
+	let foot = long(states[b+1])-long(states[b+rubble.HALF+1])
+	var stands = foot<=long(ground)
+	for k in 0..len(boxes)/rubble.BOX {
+		if stands { break }
+		let o = rubble.BOX*k
+		stands = foot==long(boxes[o+1])+long(boxes[o+5])&&_within(states, b, boxes, o, 4, 0)&&_within(states, b, boxes, o, 4, 2)
+	}
+	if stands {
+		for a in 0..4 { turns[rubble.TURN*i+rubble.SPIN+a] = 0 }
+	}
+}
+
+fn _within(states: [int], b: int, others: [int], o, half, a: int) -> bool =
+	abs(long(states[b+a])-long(others[o+a]))<long(states[b+rubble.HALF+a]+others[o+half+a])
+fn _inside(states: [int], b: int, others: [int], o, half: int) -> bool =
+	_within(states, b, others, o, half, 0)&&_within(states, b, others, o, half, 1)&&_within(states, b, others, o, half, 2)
+
+// Bodies whose time is over, by entity.
+fn spent[T: real.Real](bodies: ecs.Column[int], any: [int], dirty: [T]) -> [ecs.Entity] {
+	let list: [long] = []
+	for i in 0..len(bodies.owner) {
+		if _dead(bodies.data, ROW*i) { push(list, shatter.packed(bodies.owner[i])) }
+	}
+	sort(list)
+	for p in list { shatter.grow(any, dirty, body_box(bodies.data, ROW*bodies.slot[int(p&0xffffffff)], dirty[0]), 0) }
+	return map(list, p => shatter.unpacked(p))
+}
+
+// Their chunks leave the world. Gives the rows of those.
+fn gone(bodies: ecs.Column[int], pieces: ecs.Column[DebrisPiece]) -> [int] {
+	let out: [int] = []
+	for i in 0..len(pieces.owner) {
+		let r = ecs.row(bodies, pieces.data[i].body)
+		if r<0||!_dead(bodies.data, ROW*r) { continue }
+		pieces.data[i] = DebrisPiece { body: ecs.nobody(), gone: true }
+		push(out, i)
+	}
+	return out
+}
+
+// Where somebody else moved a body: middle and quaternion, 7 numbers.
+fn pose[T: real.Real](b: [int], n: [T], resting: bool, lifetime: long, any: [int], dirty: [T]) -> bool {
+	if !_outside(b, 0) { return false }
+	let q = array(3, 0)
+	for a in 0..3 {
+		let v = shatter.small(n[a])
+		if v==none { return false }
+		q[a] = v??0
+	}
+	let rested = _resting(b, 0)
+	for a in 0..3 { b[PLACE+a] = q[a] }
+	b[MARKS] = b[MARKS]&rubble.EXPIRED|(resting ? rubble.RESTING : 0)
+	for a in 0..4 { b[TURN+a] = int(min(max(real.floored(n[3+a]*real.whole(n[0], rubble.ONE)), -rubble.ONE), rubble.ONE)) }
+	b[AGE] += 1
+	if lifetime!=0&&long(b[AGE])>=lifetime { b[MARKS] |= rubble.EXPIRED }
+	if resting&&!rested { shatter.grow(any, dirty, body_box(b, 0, n[0]), 0) }
+	return true
+}

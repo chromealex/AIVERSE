@@ -1,0 +1,34 @@
+// Where one can stand on the boxes of a house that somebody made: over each cell of a grid, the tops of boxes that carry and have room above them.
+use real
+
+// Is such a grid small enough? `n`: size of a cell, x and z of the corner, how tall one is.
+fn grid_fits[T: real.Real](wide, deep, tile: int, spans: long, n: [T]) -> bool {
+	let far = real.whole(n[0], 100000)
+	return wide>0&&deep>0&&long(wide)*long(deep)<=262144&&tile>0&&tile<=1024&&spans>0&&spans<=1048576&&!(n[0]<real.ratio(n[0], 1, 20))&&
+		!(real.whole(n[0], 4)<n[0])&&!(far<real.size(n[1]))&&!(far<real.size(n[2]))&&!(n[3]<real.ratio(n[0], 1, 10))&&!(real.whole(n[0], 10)<n[3])
+}
+
+// `cell`: x, z of one corner and of the other. A floor carries only if it covers the whole cell. Heights go to `out` from below, each once.
+fn stands[T: real.Real](cell: [T], tall: T, boxes: [T], carries: [u8], out: [T]) -> int {
+	var many = 0
+	for i in 0..len(carries) {
+		let b = 6*i
+		if carries[i]==0||cell[0]<boxes[b]||boxes[b+3]<cell[2]||cell[1]<boxes[b+2]||boxes[b+5]<cell[3] { continue }
+		let y = boxes[b+4]
+		if any(range(0, len(carries)), k => _above(cell, y, y+tall, boxes, 6*k)) { continue }
+		var at = many
+		while at>0&&y<out[at-1] { at -= 1 }
+		if at>0&&!(out[at-1]<y) { continue }
+		var k = many
+		while k>at {
+			out[k] = out[k-1]
+			k -= 1
+		}
+		out[at] = y
+		many += 1
+	}
+	return many
+}
+
+fn _above[T: real.Real](cell: [T], low, high: T, boxes: [T], b: int) -> bool =
+	boxes[b]<cell[2]&&cell[0]<boxes[b+3]&&boxes[b+2]<cell[3]&&cell[1]<boxes[b+5]&&boxes[b+1]<high&&low<boxes[b+4]

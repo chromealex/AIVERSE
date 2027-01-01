@@ -1,0 +1,223 @@
+// What comes back from the GPU: a copy into a buffer that the browser maps when the commands are done. Its bytes go to C++ when the
+// next frame begins; the picture of the window goes as soon as it is there.
+use c
+use js
+use web/plain as work
+use web/state as s
+use web/timing
+use webgpu as gpu
+
+const STAMPS: long = -1 // the ticket of a read for `timing`
+
+// Where a read is
+const FREE = 0
+const COPIED = 1 // its commands are in the open frame
+const ASKED = 2
+const READY = 3
+const FAILED = 4
+
+struct Read {
+	state: int
+	buffer: ptr
+	order: long
+	ticket: long
+	w: int
+	h: int
+	line: long // bytes of a row that C++ gets
+	pitch: long // and of a row in the buffer
+	flip: bool // rows of OpenGL, which begin at the bottom
+	bgra: bool
+	at_once: bool
+	frame: long
+	names: [int]
+}
+
+struct Reads {
+	times: timing.Times
+	list: [Read]
+	ok: [fn(ptr)] // what the browser calls, one pair for each place in the list
+	bad: [fn(ptr)]
+	order: long
+}
+
+fn none(times: timing.Times) -> Reads { return Reads { times, list: [], ok: [], bad: [], order: 0 } }
+
+fn _place(d: s.Device, all: Reads) -> int {
+	for i in 0..len(all.list) {
+		if all.list[i].state==FREE { return i }
+	}
+	let i = len(all.list)
+	push(all.list, Read {
+		state: FREE, buffer: c.null(), order: 0, ticket: 0, w: 0, h: 0, line: 0, pitch: 0, flip: false, bgra: false, at_once: false, frame: 0, names: []
+	})
+	push(all.ok, x => _mapped(d, all, i, true))
+	push(all.bad, x => _mapped(d, all, i, false))
+	return i
+}
+
+// A read of `bytes`, a multiple of 4. The caller records the copy into its buffer and then calls `sent`, unless a frame is open.
+fn begin(d: s.Device, all: Reads, bytes: long) -> Read {
+	let r = all.list[_place(d, all)]
+	all.order += 1
+	r.state = COPIED
+	r.buffer = s.make_buffer(d, bytes, s.BUFFER_COPY_DST|s.MAP_READ, c.null())
+	r.order = all.order
+	r.w = 0
+	r.h = 1
+	r.line = bytes
+	r.pitch = bytes
+	r.flip = false
+	r.bgra = false
+	r.at_once = false
+	return r
+}
+
+// The copies are submitted: ask for their bytes.
+fn sent(all: Reads) {
+	for i in 0..len(all.list) {
+		let r = all.list[i]
+		if r.state==COPIED {
+			r.state = ASKED
+			let p = gpu.buffer_map_async(r.buffer, s.MAP_READ)
+			js.then(p, all.ok[i], all.bad[i])
+			js.release(p)
+		}
+	}
+}
+
+fn _mapped(d: s.Device, all: Reads, i: int, ok: bool) {
+	if d.closed { return }
+	let r = all.list[i]
+	r.state = ok ? READY : FAILED
+	if r.at_once {
+		if !ok { d.host.say("[gfx] WebGPU frame capture failed") }
+		_deliver(d, all, r)
+		d.host.tell()
+	}
+}
+
+fn _rows(r: Read, to, from: ptr) {
+	if r.line==r.pitch&&!r.flip {
+		c.copy_mem(to, from, r.line*r.h)
+		return
+	}
+	for y in 0..r.h { c.copy_mem(c.offset(to, y*r.line), c.offset(from, (r.flip ? r.h-1-y : y)*r.pitch), r.line) }
+}
+
+fn _bytes(r: Read) -> ptr {
+	let size = r.pitch*r.h
+	let data = c.alloc(size)
+	let mapped = gpu.buffer_get_mapped_range(r.buffer)
+	let kind = js.global("Uint8Array")
+	let from = js.construct(kind, [mapped])
+	let to = js.memory(data, int(size))
+	js.release(js.call1(to, "set", from))
+	for x in [to, from, kind, mapped] { js.release(x) }
+	gpu.buffer_unmap(r.buffer)
+	return data
+}
+
+fn _deliver(d: s.Device, all: Reads, r: Read) {
+	let data = r.state==READY ? _bytes(r) : c.null()
+	gpu.buffer_destroy(r.buffer)
+	js.release(r.buffer)
+	r.state = FREE
+	if r.ticket==STAMPS {
+		timing.arrived(all.times, r, data)
+	} else {
+		let good = !c.is_null(data)
+		let to = d.host.room(r.ticket, good ? r.w : 0, good ? r.h : 0, good ? r.line*r.h : 0)
+		if good&&!c.is_null(to) {
+			if r.bgra { work.swap(data, r.pitch*r.h) }
+			_rows(r, to, data)
+		}
+	}
+	c.free(data)
+}
+
+fn _oldest(all: Reads) -> int {
+	var found = -1
+	for i in 0..len(all.list) {
+		if all.list[i].state>=READY&&(found<0||all.list[i].order<all.list[found].order) { found = i }
+	}
+	return found
+}
+
+// Gives C++ all bytes that are there, in the order of the reads.
+fn deliver(d: s.Device, all: Reads) {
+	var i = _oldest(all)
+	while i>=0 {
+		_deliver(d, all, all.list[i])
+		i = _oldest(all)
+	}
+}
+
+fn buffer(d: s.Device, all: Reads, id: int, start, size, ticket: long) -> bool {
+	let i = s.find(d.buffer_ids, id)
+	if i<0||d.pass.open||size<=0||start<0||(start&3)!=0||start+size>d.buffers[i].size { return false }
+	let whole = (size+3)&-4
+	let r = begin(d, all, whole)
+	r.ticket = ticket
+	r.line = size
+	let e = s.commands(d)
+	gpu.command_encoder_copy_buffer_to_buffer_source_offset_all(e, d.buffers[i].gpu, start, r.buffer, 0, whole)
+	_done(d, all, e)
+	return true
+}
+
+fn _done(d: s.Device, all: Reads, e: ptr) {
+	s.sent(d, e)
+	if c.is_null(d.encoder) { sent(all) }
+}
+
+// Records the copy of a box of a texture; `y` counts from the first row of its memory.
+fn copy_out(d: s.Device, e, texture, to: ptr, level, x, y, w, h: int, pitch: long, depth: bool) {
+	let how = s.made($"[{{'mipLevel':{level},'origin':[{x},{y},0],'aspect':'{depth ? "depth-only" : "all"}'}},{{'bytesPerRow':{pitch},'rowsPerImage':{h}}},[{w},{h},1]]")
+	let from = js.at(how, 0)
+	let into = js.at(how, 1)
+	let size = js.at(how, 2)
+	js.set(from, "texture", texture)
+	js.set(into, "buffer", to)
+	gpu.command_encoder_copy_texture_to_buffer(e, from, into, size)
+	for p in [size, into, from, how] { js.release(p) }
+}
+
+// What `texture` reads
+const ANY = 0 // all colours of a level
+const COLOR = 1 // RGBA8
+const DEPTH_TEXELS = 2
+
+fn _readable(t: s.Texture, what: int) -> bool {
+	if t.samples>1 { return false }
+	if what==COLOR { return t.format==s.RGBA8 }
+	return what==DEPTH_TEXELS ? t.format==s.DEPTH : !s.is_compressed(t.format)&&s.pixel_bytes(t.format)>0
+}
+
+// Row: what, level, x, y, width, height, ticket. Rows count from the top of the picture; a width of 0 takes the whole level.
+fn texture(d: s.Device, all: Reads, id: int, row: ptr) -> bool {
+	let i = s.texture(d, id)
+	if i<0||d.pass.open||d.lost { return false }
+	let t = d.textures[i]
+	let level = s.int_at(row, 1)
+	if !_readable(t, s.int_at(row, 0))||level<0||level>=t.mips { return false }
+	let x = s.int_at(row, 2)
+	let y = s.int_at(row, 3)
+	let across = max(1, t.w>>level)
+	let down = max(1, t.h>>level)
+	let w = s.int_at(row, 4)>0 ? s.int_at(row, 4) : across
+	let h = s.int_at(row, 5)>0 ? s.int_at(row, 5) : down
+	if x<0||y<0||long(x)+w>across||long(y)+h>down { return false }
+	let line = long(w)*(t.format==s.DEPTH ? 4 : s.pixel_bytes(t.format))
+	let pitch = (line+255)&-256
+	let r = begin(d, all, pitch*h)
+	r.ticket = s.at(row, 6)
+	r.w = w
+	r.h = h
+	r.line = line
+	r.pitch = pitch
+	r.flip = t.target||t.format==s.DEPTH
+	let e = s.commands(d)
+	copy_out(d, e, t.gpu, r.buffer, level, x, r.flip ? down-y-h : y, w, h, pitch, t.format==s.DEPTH)
+	_done(d, all, e)
+	return true
+}

@@ -1,0 +1,247 @@
+// A film of what a phone saw in a room, so that a game can be tried without the phone (engine/xr/ArSession.h):
+//   {"format":"aiverse-ar-recording","version":1,"frames":[{"t":0.0,"tracking":2,"camera":[x,y,z,qx,qy,qz,qw],
+//     "fov":[left,right,down,up],"planes":[{"id":1,"kind":0,"pose":[7 numbers],"extent":[x,z],"polygon":[x,z,x,z,...],
+//     "tracking":2,"subsumedBy":0}],"light":[intensity,r,g,b,x,y,z]}]}
+// "fov" and "light" may be missing.
+use ar
+use ar_camera as cam
+use json
+use json_values as js
+use places
+use xr_pose as pose
+
+value struct Shot {
+	time: f64
+	eye: pose.XrStand
+	sight: cam.ArSight
+	light: cam.ArGlow
+	seen: int
+	first: int // its sheets
+	count: int
+}
+
+struct Film {
+	shots: [Shot]
+	sheets: [ar.ArSheet]
+	points: [f32]
+	broken: bool // no JSON at all
+}
+
+fn _small(v: json.Value, i: int) -> f32 = js.small(json.at(v, i), 0.0)
+
+fn _pose(v: json.Value) -> pose.XrStand {
+	if !js.is_array(v)||js.count(v)!=7 { return pose.nowhere() }
+	return pose.stand(vec3(_small(v, 0), _small(v, 1), _small(v, 2)), vec4(_small(v, 3), _small(v, 4), _small(v, 5), _small(v, 6)))
+}
+
+fn _one_of(v: json.Value, most, other, wrong: int) -> int {
+	let n = js.whole(v, other)
+	return n>=0&&n<=most ? n : wrong
+}
+
+fn _id(v: json.Value) -> u64 = u64(long(js.number(v, 0.0)))
+
+fn _sheet(v: json.Value, points: [f32]) -> ar.ArSheet {
+	let size = v["extent"]
+	let two = js.count(size)==2
+	let line = v["polygon"]
+	let first = len(points)/2
+	let count = js.is_array(line) ? min(js.count(line)/2, ar.CORNERS) : 0
+	for i in 0..count*2 { push(points, _small(line, i)) }
+	return ar.ArSheet {
+		id: _id(v["id"]), into: _id(v["subsumedBy"]), at: _pose(v["pose"]), wide: two ? _small(size, 0) : 0.0, deep: two ? _small(size, 1) : 0.0,
+		sort: _one_of(v["kind"], 2, 0, ar.FLOOR), seen: _one_of(v["tracking"], 2, ar.WELL, ar.NOTHING), first, count
+	}
+}
+
+fn _light(v: json.Value) -> cam.ArGlow {
+	if js.count(v)!=7 { return cam.dark() }
+	return cam.ArGlow { power: _small(v, 0), red: _small(v, 1), green: _small(v, 2), blue: _small(v, 3), x: _small(v, 4), y: _small(v, 5), z: _small(v, 6), valid: true }
+}
+
+fn _sight(v: json.Value) -> cam.ArSight {
+	if js.count(v)!=4 { return cam.no_sight() }
+	let s = cam.sight(_small(v, 0), _small(v, 1), _small(v, 2), _small(v, 3))
+	return s.valid ? s : cam.no_sight()
+}
+
+fn _shot(f: Film, v: json.Value) {
+	let first = len(f.sheets)
+	match v["planes"] {
+		Arr(list) => {
+			for p in list {
+				let s = _sheet(p, f.points)
+				if s.id!=0 { push(f.sheets, s) }
+			}
+		}
+		_ => {}
+	}
+	push(f.shots, Shot {
+		time: js.number(v["t"], 0.0), eye: _pose(v["camera"]), sight: _sight(v["fov"]), light: _light(v["light"]),
+		seen: _one_of(v["tracking"], 2, 0, ar.NOTHING), first, count: len(f.sheets)-first
+	})
+}
+
+fn _empty() -> Film = Film { shots: [], sheets: [], points: [], broken: false }
+
+// A film without shots is none of this kind.
+fn read(text: str) -> Film {
+	let f = _empty()
+	if let j = json.parse(text) {
+		if js.text(j["format"], "")!="aiverse-ar-recording"||js.whole(j["version"], 0)!=1 { return f }
+		match j["frames"] {
+			Arr(list) => {
+				for v in list { _shot(f, v) }
+			}
+			_ => {}
+		}
+		sort_by(f.shots, s => s.time)
+	} else { f.broken = true }
+	return f
+}
+
+// One frame alone.
+fn read_shot(text: str) -> Film {
+	let f = _empty()
+	if let j = json.parse(text) { _shot(f, j) } else { f.broken = true }
+	return f
+}
+
+fn _put_pose(out: [f64], at: int, p: pose.XrStand) {
+	out[at] = f64(p.x)
+	out[at+1] = f64(p.y)
+	out[at+2] = f64(p.z)
+	out[at+3] = f64(p.qx)
+	out[at+4] = f64(p.qy)
+	out[at+5] = f64(p.qz)
+	out[at+6] = f64(p.qw)
+	out[at+7] = p.valid ? 1.0 : 0.0
+}
+
+const _SHOT = 24
+
+const _SHEET = 15
+
+// All of a film as numbers for the host: for each shot 24 numbers, then for each sheet of it 15 numbers and its points. One number, -1,
+// for a text that is no JSON.
+fn row(f: Film) -> [f64] {
+	if f.broken { return [-1.0] }
+	let out: [f64] = array(len(f.shots)*_SHOT+len(f.sheets)*_SHEET+len(f.points), 0.0)
+	var at = 0
+	for s in f.shots {
+		out[at] = s.time
+		out[at+1] = f64(s.seen)
+		_put_pose(out, at+2, s.eye)
+		out[at+10] = f64(s.sight.left)
+		out[at+11] = f64(s.sight.right)
+		out[at+12] = f64(s.sight.down)
+		out[at+13] = f64(s.sight.up)
+		out[at+14] = s.sight.valid ? 1.0 : 0.0
+		out[at+15] = f64(s.light.power)
+		out[at+16] = f64(s.light.red)
+		out[at+17] = f64(s.light.green)
+		out[at+18] = f64(s.light.blue)
+		out[at+19] = f64(s.light.x)
+		out[at+20] = f64(s.light.y)
+		out[at+21] = f64(s.light.z)
+		out[at+22] = s.light.valid ? 1.0 : 0.0
+		out[at+23] = f64(s.count)
+		at += _SHOT
+		for i in s.first..s.first+s.count {
+			let p = f.sheets[i]
+			out[at] = f64(long(p.id))
+			out[at+1] = f64(long(p.into))
+			out[at+2] = f64(p.sort)
+			out[at+3] = f64(p.seen)
+			_put_pose(out, at+4, p.at)
+			out[at+12] = f64(p.wide)
+			out[at+13] = f64(p.deep)
+			out[at+14] = f64(p.count)
+			at += _SHEET
+			for k in 0..p.count*2 { out[at+k] = f64(f.points[p.first*2+k]) }
+			at += p.count*2
+		}
+	}
+	return out
+}
+
+fn _numbers(list: [f32], n: int) -> str = "["+join(map(list, v => places.text(f64(v), n)), ",")+"]"
+
+fn _pose_text(p: pose.XrStand) -> str = _numbers([p.x, p.y, p.z, p.qx, p.qy, p.qz, p.qw], 5)
+
+fn _sheet_text(s: ar.ArSheet, points: [f32]) -> str {
+	return "{\"id\":"+str(long(s.id))+",\"kind\":"+str(s.sort)+",\"pose\":"+_pose_text(s.at)+",\"extent\":"+_numbers([s.wide, s.deep], 4)+",\"polygon\":"+_numbers(points[s.first*2..(s.first+s.count)*2], 4)+",\"tracking\":"+str(s.seen)+",\"subsumedBy\":"+str(long(s.into))+"}"
+}
+
+// A frame as text, without spaces.
+fn write(time: f64, seen: int, eye: pose.XrStand, sight: cam.ArSight, light: cam.ArGlow, sheets: [ar.ArSheet], points: [f32]) -> str {
+	let parts = ["{\"t\":"+places.text(time, 4), "\"tracking\":"+str(seen), "\"camera\":"+_pose_text(eye)]
+	if sight.valid { push(parts, "\"fov\":"+_numbers([sight.left, sight.right, sight.down, sight.up], 5)) }
+	push(parts, "\"planes\":["+join(map(sheets, s => _sheet_text(s, points)), ",")+"]")
+	if light.valid { push(parts, "\"light\":"+_numbers([light.power, light.red, light.green, light.blue, light.x, light.y, light.z], 4)) }
+	return join(parts, ",")+"}"
+}
+
+fn film(frames: [str]) -> str = "{\"format\":\"aiverse-ar-recording\",\"version\":1,\"frames\":["+join(frames, ",")+"]}"
+
+let _NAMES = ["floor", "ceiling", "wall"]
+
+// What a film holds, as JSON for a tool: how long it is, how long the phone knew where it was, and the sheets with their largest size.
+fn info(f: Film) -> str {
+	var known: f64 = 0.0
+	var before: f64 = 0.0
+	var knew = false
+	var light = false
+	let sorts: {u64: int} = {}
+	let sizes: {u64: f32} = {}
+	for s in f.shots {
+		if knew { known += s.time-before }
+		knew = s.seen==ar.WELL
+		before = s.time
+		light = light||s.light.valid
+		for i in s.first..s.first+s.count {
+			let p = f.sheets[i]
+			sorts[p.id] = p.sort
+			sizes[p.id] = max(has(sizes, p.id) ? sizes[p.id] : 0.0, p.wide*p.deep)
+		}
+	}
+	let ids = keys(sorts)
+	sort_by(ids, (a, b) => a<b)
+	let count = [0, 0, 0]
+	let list: [str] = []
+	for id in ids {
+		let sort = sorts[id]
+		count[sort] += 1
+		push(list, "{\"id\":"+str(long(id))+",\"kind\":\""+_NAMES[sort]+"\",\"maxArea\":"+places.text(f64(sizes[id]), 3)+"}")
+	}
+	let frames = str(len(f.shots))
+	return "{\"frames\":"+frames+",\"seconds\":"+places.text(before, 3)+",\"trackedSeconds\":"+places.text(known, 3)+",\"light\":"+str(light)+",\"planes\":["+join(list, ",")+"],\"summary\":\""+frames+" frames, "+str(len(ids))+" planes ("+str(count[0])+" floor, "+str(count[2])+" wall, "+str(count[1])+" ceiling)\"}"
+}
+
+// What a ray meets in the room at a moment of the film, as JSON for a tool. "" for a ray without a direction.
+fn meet(f: Film, time: f64, from, along: vec3) -> str {
+	let size = sqrt(along.x*along.x+along.y*along.y+along.z*along.z)
+	if !(size>1e-6) { return "" }
+	let k = ar.frame_at(map(f.shots, s => s.time), time, false)
+	let seen: [ar.ArSheet] = []
+	var ids: {u64: bool} = {}
+	if k>=0 {
+		for i in f.shots[k].first..f.shots[k].first+f.shots[k].count {
+			let s = f.sheets[i]
+			if !has(ids, s.id) { push(seen, s) }
+			ids[s.id] = true
+		}
+	}
+	sort_by(seen, (a, b) => a.id<b.id)
+	let none = ar.ArTouch { at: pose.nowhere(), far: 0.0, sheet: 0 }
+	let touches = array(len(seen), none)
+	let n = ar.hits(seen, f.points, from, vec3(along.x/size, along.y/size, along.z/size), 20.0, touches)
+	let list: [str] = []
+	for i in 0..n {
+		let t = touches[i]
+		let s = seen[t.sheet]
+		push(list, "{\"plane\":"+str(long(s.id))+",\"kind\":\""+_NAMES[s.sort]+"\",\"distance\":"+places.text(f64(t.far), 4)+",\"point\":"+_numbers([t.at.x, t.at.y, t.at.z], 4)+"}")
+	}
+	let first = n>0 ? "hit "+_NAMES[seen[touches[0].sheet].sort]+" "+str(long(seen[touches[0].sheet].id)) : "no plane hit"
+	return "{\"time\":"+places.text(k>=0 ? f.shots[k].time : 0.0, 3)+",\"planes\":"+str(len(seen))+",\"hits\":["+join(list, ",")+"],\"summary\":\""+first+"\"}"
+}

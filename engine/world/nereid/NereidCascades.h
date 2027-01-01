@@ -2,7 +2,8 @@
 // Fixed-point source is game-independent; floating vertex generation never
 // writes to authoritative water bodies, physics or network checksums.
 #pragma once
-#include "NereidWater.h"
+#include "NereidGeometry.h"
+#include "engine/world/fledge/WaterSheet.h"
 #include "engine/sim/Simulation.h"
 #include <algorithm>
 #include <cmath>
@@ -59,18 +60,12 @@ inline void io(Archive& a,WaterCascadeConnectionsComponent& c) {
     a(c.inlet,c.outlet,c.transitionLength,c.enabled);
 }
 inline constexpr size_t kMaxWaterCascadePoints=128;
+inline std::span<const Real> cascadeNumbers(const WaterCascadeComponent& c) {
+    static_assert(sizeof(WaterCascadePoint)==4*sizeof(Real));
+    return {reinterpret_cast<const Real*>(c.points.data()),c.points.size()*4};
+}
 inline bool validWaterCascade(const WaterCascadeComponent& c) {
-    if(!c.enabled || c.points.size()<2 || c.points.size()>kMaxWaterCascadePoints ||
-       (c.widthAxis.x==Real{} && c.widthAxis.y==Real{}) ||
-       c.foam<0_fx || c.foam>1_fx || c.speed<0_fx || c.speed>1000_fx)
-        return false;
-    for(size_t i=0;i<c.points.size();++i) {
-        if(c.points[i].halfWidth<=0_fx || c.points[i].halfWidth>1000_fx)
-            return false;
-        if(i>0 && (c.points[i].position==c.points[i-1].position ||
-                  c.points[i].position.y>c.points[i-1].position.y))return false;
-    }
-    return c.points.front().position.y>c.points.back().position.y;
+    return c.enabled && WaterMath::goodFall(cascadeNumbers(c),c.widthAxis.x,c.widthAxis.y,c.foam,c.speed);
 }
 
 // Strictly presentation-side vertex layout. A separate RHI upload layer
@@ -101,68 +96,13 @@ inline WaterCascadeMesh buildWaterCascadeMesh(
        !std::isfinite(options.originX) ||
        !std::isfinite(options.originY) ||
        !std::isfinite(options.originZ))return out;
-    const double ax=cascade.widthAxis.x.toDouble();
-    const double az=cascade.widthAxis.y.toDouble();
-    const double axisLength=std::hypot(ax,az);
-    if(!std::isfinite(axisLength) || axisLength<1e-9)return out;
-    const double rx=ax/axisLength,rz=az/axisLength;
-    const size_t subdivisions=size_t(options.stepsPerSegment);
-    const size_t faces=(cascade.points.size()-1)*subdivisions;
-    if(faces>options.maxVertices/8)return out;
-    out.vertices.reserve(faces*8);
-    out.indices.reserve(faces*12);
-    double along=0.0;
-    for(size_t i=1;i<cascade.points.size();++i) {
-        const auto& a=cascade.points[i-1];
-        const auto& b=cascade.points[i];
-        const double dx=b.position.x.toDouble()-a.position.x.toDouble();
-        const double dy=b.position.y.toDouble()-a.position.y.toDouble();
-        const double dz=b.position.z.toDouble()-a.position.z.toDouble();
-        const double segmentLen=std::sqrt(dx*dx+dy*dy+dz*dz);
-        if(!std::isfinite(segmentLen) || segmentLen<1e-8)return {};
-        // Per-segment face normal; duplicate back-facing vertices so the
-        // sheet is visible from either side under backface culling.
-        const double nx=-rz*dy,ny=rz*dx-rx*dz,nz=rx*dy;
-        const double nl=std::sqrt(nx*nx+ny*ny+nz*nz);
-        if(nl<1e-9 || !std::isfinite(nl))return {};
-        for(size_t j=0;j<subdivisions;++j) {
-            const double t0=double(j)/subdivisions,t1=double(j+1)/subdivisions;
-            auto interpolate=[&](double t,bool right) {
-                const double width=(a.halfWidth.toDouble()+
-                    (b.halfWidth.toDouble()-a.halfWidth.toDouble())*t);
-                const double side=right?1.0:-1.0;
-                return WaterCascadeVertex{
-                    float(a.position.x.toDouble()+dx*t+rx*width*side-options.originX),
-                    float(a.position.y.toDouble()+dy*t-options.originY),
-                    float(a.position.z.toDouble()+dz*t+rz*width*side-options.originZ),
-                    float(nx/nl),float(ny/nl),float(nz/nl),0.f,
-                    right?1.f:0.f,
-                    float((along+segmentLen*t)*options.uvScale)};
-            };
-            auto l0=interpolate(t0,false),r0=interpolate(t0,true);
-            auto l1=interpolate(t1,false),r1=interpolate(t1,true);
-            // Foam rises around kinks, edges and near the falling foot.
-            const float edgeFoam=float(cascade.foam.toDouble());
-            const float toe=std::clamp(float((double(i-1)+t1)/
-                           double(cascade.points.size()-1)),0.f,1.f);
-            const float foam=std::clamp(edgeFoam*(0.2f+0.8f*toe*toe),0.f,1.f);
-            l0.foam=r0.foam=l1.foam=r1.foam=foam;
-            const uint32_t base=uint32_t(out.vertices.size());
-            out.vertices.push_back(l0);out.vertices.push_back(r0);
-            out.vertices.push_back(l1);out.vertices.push_back(r1);
-            // Front/back sides of the same physical sheet.
-            auto back0=l0,back1=r0,back2=l1,back3=r1;
-            for(auto* v:{&back0,&back1,&back2,&back3}) {
-                v->nx=-v->nx;v->ny=-v->ny;v->nz=-v->nz;
-            }
-            out.vertices.push_back(back0);out.vertices.push_back(back1);
-            out.vertices.push_back(back2);out.vertices.push_back(back3);
-            out.indices.insert(out.indices.end(),{
-                base,base+1,base+2,base+1,base+3,base+2,
-                base+4,base+6,base+5,base+5,base+6,base+7});
-        }
-        along+=segmentLen;
-    }
+    if((cascade.points.size()-1)*options.stepsPerSegment>options.maxVertices/8)return out;
+    std::vector<double> points;
+    points.reserve(4*cascade.points.size());
+    for(const auto& p:cascade.points)
+        for(const Real v:{p.position.x,p.position.y,p.position.z,p.halfWidth})points.push_back(v.toDouble());
+    fledge::waterFall(points,{cascade.widthAxis.x.toDouble(),cascade.widthAxis.y.toDouble(),cascade.foam.toDouble(),
+        options.originX,options.originY,options.originZ,int32_t(options.stepsPerSegment),options.uvScale},out);
     return out;
 }
 inline void io(Archive& a,WaterCascadePoint& p) {

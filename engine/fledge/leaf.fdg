@@ -1,0 +1,408 @@
+// Leaves of plants: the outline of a blade, and at each point of it relief, brightness, light that comes through and roughness, down to
+// its pores. So a card, a mesh and a close-up show the same leaf, and each only adds to the one before. Brightness has no hue: the colour
+// of a leaf belongs to the season and the species. For drawing only.
+//
+// GPU-TWIN: exempt. Painted once into the pictures of a species.
+use lattice
+use math
+use trees
+use tree_curves
+use vectors
+
+// Kinds of a blade. A twice feathered leaf is made of pinnae with leaflets.
+const BROAD = 0
+const BLADE = 1
+const NEEDLE = 2
+const FEATHERED = 3
+
+value struct LeafForm {
+	kind: int
+	length, width, stalk: f32 // cm
+	widest: f32 // where, 0 base to 1 tip
+	shoulder: f32 // below 1 full ends, above 1 pointed ones
+	lobes: int // round ones on each side
+	lobe_depth: f32 // 0 to 0.9
+	teeth: f32 // depth of a serrated edge
+	tooth_count: int
+	veins: int // on each side; of a blade all of them
+	vein_rise: f32 // way forward of a vein for each step to the side
+	fold: f32 // along the midrib
+	curl: f32 // towards the tip
+	gloss: f32 // 0 dull, 1 waxy
+	hair: f32
+	pinnae, leaflets: int // pairs
+	hand: int // cut like a hand: 1 maple, 2 plane
+	fingers: int // leaflets that spread from the end of one stalk
+}
+
+// A form with what is worked out from it once.
+struct Leaf {
+	form: LeafForm
+	hand: [vectors.Uv] // outline of a leaf like a hand: along it, and half of its width
+	power: f32
+}
+
+value struct LeafPoint {
+	shade: f32 // brightness; the mean of a blade is about 0.62
+	height: f32 // mm, on the upper side
+	through: f32 // light
+	rough: f32
+	dry: f32 // 1 is dead
+}
+
+fn _plain() -> LeafForm {
+	return LeafForm {
+		kind: BROAD, length: 10.5, width: 6.2, stalk: 0.8, widest: 0.5, shoulder: 0.85, lobes: 0, lobe_depth: 0.0, teeth: 0.0, tooth_count: 0, veins: 7,
+		vein_rise: 0.75, fold: 0.25, curl: 0.22, gloss: 0.5, hair: 0.15, pinnae: 0, leaflets: 0, hand: 0, fingers: 0
+	}
+}
+
+fn _sized(length, width, stalk, widest, shoulder: f32, veins: int, gloss: f32) -> LeafForm {
+	var f = _plain()
+	f.length = length
+	f.width = width
+	f.stalk = stalk
+	f.widest = widest
+	f.shoulder = shoulder
+	f.veins = veins
+	f.gloss = gloss
+	return f
+}
+
+fn _toothed(form: LeafForm, depth: f32, count: int) -> LeafForm {
+	var f = form
+	f.teeth = depth
+	f.tooth_count = count
+	return f
+}
+
+fn form_of(species: str) -> LeafForm {
+	var f = match species {
+		"oak" => _sized(10.5, 6.4, 0.6, 0.62, 0.72, 5, 0.45)
+		"birch" => _toothed(_sized(5.5, 4.2, 1.8, 0.30, 1.05, 7, 0.55), 0.07, 22)
+		"apple" => _toothed(_sized(6.5, 3.8, 1.6, 0.45, 0.85, 7, 0.5), 0.035, 30)
+		"shrub" => _toothed(_sized(6.5, 3.8, 1.6, 0.45, 0.85, 7, 0.5), 0.035, 30)
+		"linden" => _toothed(_sized(7.0, 6.2, 3.2, 0.32, 0.82, 7, 0.4), 0.05, 26)
+		"poplar" => _toothed(_sized(6.0, 5.6, 3.2, 0.26, 1.1, 6, 0.75), 0.04, 24)
+		"maple" => _sized(11.0, 13.0, 7.0, 0.5, 0.85, 4, 0.5)
+		"plane" => _sized(13.0, 16.0, 5.0, 0.5, 0.85, 4, 0.45)
+		"chestnut" => _toothed(_sized(14.0, 5.0, 0.0, 0.66, 0.8, 16, 0.4), 0.03, 30)
+		"willow" => _sized(9.0, 1.5, 0.6, 0.4, 1.15, 14, 0.5)
+		"acacia" => _sized(4.2, 2.6, 0.5, 0.5, 0.6, 3, 0.3)
+		"salvadora" => _sized(5.0, 2.3, 0.7, 0.5, 0.7, 5, 0.35)
+		"plantain" => _sized(14.0, 4.2, 0.0, 0.58, 0.9, 4, 0.4)
+		"daisy" => _toothed(_sized(7.0, 1.9, 0.0, 0.72, 0.8, 4, 0.5), 0.10, 9)
+		"spruce" => _sized(1.9, 0.17, 0.05, 0.5, 0.35, 7, 0.5)
+		"pine" => _sized(6.0, 0.16, 0.1, 0.5, 0.3, 7, 0.5)
+		"palm" => _sized(60.0, 3.9, 0.0, 0.34, 0.5, 13, 0.8)
+		"grass" => _sized(42.0, 0.55, 0.0, 0.32, 0.55, 9, 0.4)
+		_ => _plain()
+	}
+	match species {
+		"oak" => {
+			f.lobes = 5
+			f.lobe_depth = 0.46
+			f.vein_rise = 0.72
+		}
+		"apple" => f.hair = 0.3
+		"shrub" => f.hair = 0.3
+		"maple" => {
+			f.hand = 1
+			f.vein_rise = 0.8
+			f.fold = 0.16
+		}
+		"plane" => {
+			f.hand = 2
+			f.fold = 0.18
+		}
+		"chestnut" => {
+			f.vein_rise = 0.6
+			f.curl = 0.4
+			f.fingers = 7
+		}
+		"willow" => {
+			f.vein_rise = 1.1
+			f.curl = 0.3
+		}
+		"acacia" => {
+			f.kind = FEATHERED
+			f.pinnae = 6
+			f.leaflets = 13
+		}
+		"salvadora" => f.fold = 0.12
+		"plantain" => {
+			f.vein_rise = 3.2
+			f.hair = 0.3
+		}
+		"daisy" => {
+			f.vein_rise = 1.4
+			f.hair = 0.5
+		}
+		"spruce" => {
+			f.kind = NEEDLE
+			f.curl = 0.12
+		}
+		"pine" => {
+			f.kind = NEEDLE
+			f.curl = 0.2
+		}
+		"palm" => {
+			f.kind = BLADE
+			f.fold = 0.45
+			f.curl = 0.55
+			f.hair = 0.0
+		}
+		"grass" => {
+			f.kind = BLADE
+			f.fold = 0.5
+			f.curl = 0.7
+			f.hair = 0.35
+		}
+		_ => {}
+	}
+	return f
+}
+
+// Tips of the side fingers, the bays between them, and the middle finger with its shoulders.
+fn _hand_outline(hand: int) -> [vectors.Uv] {
+	let u = vectors.uv
+	if hand==0 { return [] }
+	if hand==1 {
+		return [
+			u(0.0, 0.03), u(0.03, 0.15), u(0.10, 0.27), u(0.15, 0.20), u(0.24, 0.29), u(0.40, 0.43), u(0.47, 0.50), u(0.51, 0.38), u(0.545, 0.20), u(0.60, 0.15),
+			u(0.70, 0.19), u(0.755, 0.24), u(0.785, 0.13), u(0.85, 0.09), u(0.875, 0.11), u(0.92, 0.04), u(1.0, 0.0)
+		]
+	}
+	return [
+		u(0.0, 0.03), u(0.03, 0.18), u(0.12, 0.37), u(0.17, 0.33), u(0.28, 0.37), u(0.42, 0.47), u(0.47, 0.50), u(0.52, 0.39), u(0.57, 0.25), u(0.63, 0.21), u(0.72, 0.24),
+		u(0.76, 0.26), u(0.80, 0.16), u(0.89, 0.09), u(1.0, 0.0)
+	]
+}
+
+fn leaf(f: LeafForm) -> Leaf {
+	let half: f32 = 0.5
+	return Leaf { form: f, hand: _hand_outline(f.hand), power: math.log(half)/math.log(tree_curves.within(f.widest, 0.1, 0.9)) }
+}
+
+fn whole(x: f32) -> f32 = tree_curves.within(x, 0.0, 1.0)
+fn fract(x: f32) -> f32 = x-floor(x)
+fn smooth(a, b, x: f32) -> f32 {
+	let t = whole((x-a)/(b-a))
+	return t*t*(3.0-2.0*t)
+}
+fn square(x: f32) -> f32 = x*x
+
+fn share(h: u64) -> f32 = f32(int(h>>40))*(1.0/16777216.0)
+fn hash(x, y: long, seed: u64) -> f32 = share(lattice.hash(x, y, seed))
+
+fn noise(x, y: f32, seed: u64) -> f32 {
+	let fx = floor(x)
+	let fy = floor(y)
+	let u = x-fx
+	let v = y-fy
+	let a = u*u*(3.0-2.0*u)
+	let b = v*v*(3.0-2.0*v)
+	let i = long(fx)
+	let j = long(fy)
+	let west = seed^lattice.line(i)
+	let east = seed^lattice.line(i+1)
+	let low = lattice.row(j)
+	let high = lattice.row(j+1)
+	return (share(trees.mix(west^low))*(1.0-a)+share(trees.mix(east^low))*a)*(1.0-b)+(share(trees.mix(west^high))*(1.0-a)+share(trees.mix(east^high))*a)*b
+}
+
+value struct _Wall {
+	far: f32 // from the wall between two cells
+	id: f32
+}
+
+// The net of the finest veins, and the outline of cells of the skin.
+fn _cell(x, y: f32, seed: u64) -> _Wall {
+	let fx = floor(x)
+	let fy = floor(y)
+	let dx = x-fx
+	let dy = y-fy
+	var near: f32 = 81.0
+	var next: f32 = 81.0
+	var best = seed
+	for j in -1..2 {
+		let row = lattice.row(long(fy)+j)
+		for i in -1..2 {
+			let spot = lattice.line(long(fx)+i)^row
+			let px = f32(i)+0.15+0.7*share(trees.mix(seed^spot))-dx
+			let py = f32(j)+0.15+0.7*share(trees.mix(seed^77^spot))-dy
+			let d = px*px+py*py
+			if d<near {
+				next = near
+				near = d
+				best = spot
+			} else if d<next {
+				next = d
+			}
+		}
+	}
+	return _Wall { far: sqrt(next)-sqrt(near), id: share(trees.mix(seed^991^best)) }
+}
+
+fn cell_wall(x, y: f32, seed: u64) -> f32 = _cell(x, y, seed).far
+
+// Half of the width against the whole width at `at`, 0 base to 1 tip.
+fn half_width(l: Leaf, at: f32) -> f32 {
+	let t = whole(at)
+	if len(l.hand)>0 {
+		var i = 0
+		while i+2<len(l.hand)&&t>l.hand[i+1].u { i += 1 }
+		let a = l.hand[i]
+		let b = l.hand[i+1]
+		return a.v+(b.v-a.v)*(t-a.u)/(b.u-a.u)
+	}
+	let f = l.form
+	var w = 0.5*math.pow(max(0.0, math.sin(3.1415927*math.pow(t, l.power))), f.shoulder)
+	if f.lobes>0 { // wider towards the middle; the last one is the round tip
+		let bay = 0.5+0.5*math.cos(6.2831855*(t*(f32(f.lobes)+0.5)-0.28))
+		w *= 1.0-f.lobe_depth*math.pow(bay, 3.2)*smooth(0.06, 0.3, t)*(1.0-smooth(0.86, 0.97, t))
+	}
+	if f.tooth_count>0 { w *= 1.0-f.teeth*fract(t*f32(f.tooth_count))*smooth(0.0, 0.12, t) }
+	return w
+}
+
+// `t` along the blade, `x` across it in widths, and the seed of this one leaf.
+fn look(l: Leaf, t, x: f32, seed: u64) -> LeafPoint {
+	let f = l.form
+	let width = f.width*10.0 // mm
+	let along = t*(f.length*10.0)
+	let across = x*width
+	let side = abs(across)
+	let half = max(0.02, half_width(l, t))*width
+	let edge = whole(side/half)
+	let tone = 0.92+0.16*hash(3, 5, seed)
+	let cloud = noise(across*0.12, along*0.12, seed^5)-0.5
+	let mottle = noise(across*0.7, along*0.7, seed^6)-0.5
+	let at = _Place { along, across, side, edge, half, t, tone, cloud, mottle }
+	var p = f.kind==BLADE||f.kind==NEEDLE ? _striped(l, at, seed) : _veined(l, at, seed)
+	let shine = noise(across*2.2, along*2.2, seed^31)
+	p.rough = 0.74-0.34*f.gloss+0.10*(shine-0.5)+0.12*f.hair
+	p.shade += p.dry*(0.10+0.18*mottle)
+	p.through *= 1.0-0.55*p.dry
+	p.rough += 0.22*p.dry
+	p.height += p.dry*0.05*mottle*min(1.0, width/20.0)
+	p.shade = tree_curves.within(p.shade, 0.08, 0.98)
+	p.through = tree_curves.within(p.through, 0.02, 1.0)
+	p.rough = tree_curves.within(p.rough, 0.2, 0.98)
+	return p
+}
+
+value struct _Place {
+	along, across, side, edge, half, t, tone, cloud, mottle: f32
+}
+
+// Grass and needles: ribs along the blade.
+fn _striped(l: Leaf, p: _Place, seed: u64) -> LeafPoint {
+	let width = l.form.width*10.0
+	let ribs = f32(max(3, l.form.veins))*max(0.45, p.half*2.0/width)
+	let rib = math.cos(6.2831855*((p.across/(p.half*2.0)+0.5)*ribs))
+	let mid = math.exp(-p.side*p.side/(width*width*0.0045))
+	let fibre = noise(p.across*14.0, p.along*0.5, seed^8)-0.5
+	let streak = noise(p.across*5.0, p.along*0.07, seed^9)-0.5
+	let cells = noise(p.across*40.0, p.along*9.0, seed^10)-0.5 // rows of long ones
+	var shade = p.tone*(0.60+0.035*rib+0.10*mid+0.09*streak+0.05*fibre+0.03*cells+0.06*p.cloud)
+	var through = 0.62-0.16*max(0.0, rib)-0.22*mid+0.08*streak
+	if l.form.kind==NEEDLE { // two pale rows of pores beside the keel
+		shade += 0.10*(math.exp(-square((p.edge-0.5)*7.0))*(0.5+0.5*math.cos(p.along*26.0)))
+		through = 0.12
+	}
+	let dies = smooth(0.78, 1.0, p.t+0.35*(hash(9, 1, seed)-0.6)+0.08*streak)
+	let scar = smooth(0.80, 0.88, noise(p.across*0.5, p.along*0.10, seed^21))*0.7
+	return LeafPoint { shade, height: width*(0.010*rib+0.018*mid+0.003*fibre+0.0015*cells), through, rough: 0.5, dry: max(dies, scar) }
+}
+
+// Broad leaves: side veins leave the midrib in turn and bend forward, rungs between them, and two nets of finer ones.
+fn _veined(l: Leaf, p: _Place, seed: u64) -> LeafPoint {
+	let f = l.form
+	let length = f.length*10.0
+	let width = f.width*10.0
+	var reach = p.along // along the vein that is nearest, and away from it
+	var off = p.side
+	if f.hand>0 { // a main vein in each finger
+		for tip in [vectors.uv(0.50, 0.49), vectors.uv(0.27, 0.12)] {
+			let vx = tip.u*width
+			let vy = tip.v*length
+			let size = sqrt(vx*vx+vy*vy)
+			let a = (p.side*vx+p.along*vy)/size
+			let d = abs(p.side*vy-p.along*vx)/size
+			if a>0.0&&d<off {
+				reach = a
+				off = d
+			}
+		}
+	}
+	let n = f32(max(1, f.veins))
+	let run = off*f.vein_rise*(1.0+0.35*p.edge*p.edge)
+	let wobble = 0.9*(noise(off*0.16, reach*0.05, seed^11)-0.5)*2.0
+	let g = (reach-run+wobble)/length*(n+0.6)-0.35+(p.across<0.0 ? 0.5 : 0.0)*0.5
+	let k = floor(g+0.5)
+	let gap = length/(n+0.6)/sqrt(1.0+f.vein_rise*f.vein_rise)
+	let d2 = abs(g-k)*gap
+	let w1 = length*0.0052*(1.05-0.85*(f.hand>0 ? reach/length : p.t))
+	let w2 = length*0.0024*(1.0-0.65*p.edge)
+	let v1 = math.exp(-off*off/(w1*w1))
+	let v2: f32 = k>=0.0&&k<n+0.5 ? math.exp(-d2*d2/(w2*w2)) : 0.0
+	let rungs = p.side*1.25+0.55*(noise(p.across*0.3, p.along*0.3, seed^12)-0.5)*6.0+k*1.7
+	let rung_gap = length*0.034
+	let rung = abs(fract(rungs/rung_gap)-0.5)*rung_gap
+	let v3 = math.exp(-rung*rung/(0.16*0.16))*0.8
+	let bend = noise(p.across*0.8, p.along*0.8, seed^13)*0.9
+	let v4 = 1.0-smooth(0.0, 0.16, cell_wall(p.across*0.55+bend, p.along*0.55, seed^14))
+	let v5 = 1.0-smooth(0.0, 0.2, cell_wall(p.across*1.9, p.along*1.9+bend, seed^15))
+	let skin = cell_wall(p.across*16.0, p.along*16.0, seed^16)
+	let quilt = (1.0-math.exp(-d2*d2/(gap*gap*0.05)))*(1.0-v1)
+	let hairs = smooth(0.72, 0.95, noise(p.across*3.0+p.along*1.2, p.along*14.0-p.across*5.0, seed^17))*f.hair
+	let light = 0.585+0.24*v1+0.13*v2+0.045*v3+0.03*v4+0.015*v5+0.10*p.cloud+0.05*p.mottle-0.035*(1.0-quilt)+0.05*hairs
+	// Harm: a brown margin, and spots with a dark ring.
+	let age = hash(9, 1, seed)
+	let margin = smooth(1.55-0.5*age*age, 1.8-0.5*age*age, p.edge+0.55*noise(p.across*0.25, p.along*0.25, seed^18))
+	let id = _cell(p.across*0.11, p.along*0.11, seed^19).id
+	let px = fract(p.across*0.11)-0.5
+	let py = fract(p.along*0.11)-0.5
+	let r = sqrt(px*px+py*py)*9.0+p.mottle
+	let spot = id>0.96 ? 1.0-smooth(0.5+14.0*(id-0.96), 0.8+18.0*(id-0.96), r) : 0.0
+	return LeafPoint {
+		shade: p.tone*light, height: 0.34*quilt-0.30*v1-0.20*v2-0.055*v3-0.035*v4-0.012*v5+0.004*min(1.0, skin*3.0)+0.015*hairs,
+		through: 0.66-0.46*v1-0.30*v2-0.13*v3-0.10*v4-0.05*v5+0.10*p.cloud, rough: 0.5, dry: max(margin, spot)
+	}
+}
+
+// How one leaf is bent.
+value struct Pose {
+	bend, twist, wave, lift: f32
+}
+
+fn pose(l: Leaf, seed: u64) -> Pose {
+	let f = l.form
+	return Pose {
+		bend: f.curl*(0.35+1.3*hash(1, 1, seed)), twist: (hash(2, 1, seed)-0.5)*0.8, wave: 6.28*hash(4, 1, seed), lift: 0.5+hash(5, 1, seed)
+	}
+}
+
+// A point of the blade in the frame of the leaf: x across, y along, z out; cm for a leaf of its usual size. `half` is half_width at `t`.
+fn place(f: LeafForm, p: Pose, t, side, half: f32) -> vectors.Vec {
+	let x = side*half
+	let forward: f32 = f.hand>0 ? 0.07*side*side*f.width*half : f.lobes>0 ? 0.05*abs(side)*half*2.0*f.width : 0.0 // lobes point to the tip
+	let wave = 0.035*f.width*math.sin(t*9.0+p.wave)*side*side
+	let a = p.bend*t*1.9 // the midrib is an arc
+	let sine = math.sin(a)
+	let cosine = math.cos(a)
+	let y = p.bend>0.001 ? f.length*sine/(p.bend*1.9) : f.length*t
+	let z: f32 = p.bend>0.001 ? -f.length*(1.0-cosine)/(p.bend*1.9) : 0.0
+	let lift = abs(x)*f.width*f.fold*p.lift+wave+x*f.width*p.twist*t
+	return vectors.vec(x*f.width*(1.0-0.12*f.fold), y+forward+lift*sine, z+lift*cosine)
+}
+
+test "a leaf is widest where its form says, and has no width at its tip" {
+	let l = leaf(form_of("willow"))
+	assert abs(half_width(l, 0.4)-0.5)<0.001
+	assert half_width(l, 1.0)<0.01
+	assert half_width(leaf(form_of("maple")), 1.0)==0.0
+	let p = look(l, 0.5, 0.1, 7)
+	assert p.shade>=0.08&&p.shade<=0.98&&p.through<=1.0
+}

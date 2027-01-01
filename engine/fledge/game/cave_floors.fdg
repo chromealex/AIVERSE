@@ -1,0 +1,178 @@
+// Ways through caves over a navigation mesh: the floors of each column of a cave become its surfaces. For those who walk or climb.
+use cave_field
+use cave_plan
+use cave_walk
+use cave_ways
+use game/nav_mesh
+use game/num
+use game/vec
+
+struct Floors {
+	wide, deep: int // columns
+	x, z: long // the corner of the first one
+	cell: int
+	low, high: long // where floors are looked for
+	step: int // between heights that are looked at
+	climb: int // from one column to the next
+	most: int // floors of a column
+	tile: int // columns
+}
+
+fn usual() -> Floors = Floors { wide: 32, deep: 32, x: 0, z: 0, cell: 100, low: -30000, high: -100, step: 50, climb: 40, most: 8, tile: 16 }
+
+fn is_sound(f: Floors) -> bool {
+	let far = cave_field.LIMIT
+	return f.wide>=1&&f.deep>=1&&long(f.wide)*f.deep<=65536&&f.cell>=25&&f.cell<=3200&&f.step>=10&&f.step<=500&&f.low>=-far&&f.high<=far&&f.low<f.high&&
+		f.high-f.low<=200000&&(f.high-f.low)/f.step<=2048&&f.climb>=0&&f.climb<=1000&&f.most>=1&&f.most<=32&&f.tile>=1&&f.tile<=1024&&f.x>=-far&&f.z>=-far&&
+		f.x<=far-long(f.wide)*f.cell&&f.z<=far-long(f.deep)*f.cell
+}
+
+fn _config(f: Floors) -> nav_mesh.Config {
+	let c = nav_mesh.new_config()
+	c.width = f.wide
+	c.depth = f.deep
+	c.origin_x = num.ratio(f.x, 100)
+	c.origin_z = num.ratio(f.z, 100)
+	c.cell = num.ratio(f.cell, 100)
+	c.tile = f.tile
+	c.flat = false
+	c.max_spans = long(f.wide)*f.deep*f.most
+	return c
+}
+
+fn _place(f: Floors, x, z: int, y: long) -> cave_field.CavePoint = cave_walk.place(f.x+long(x)*f.cell+f.cell/2, y, f.z+long(z)*f.cell+f.cell/2)
+
+// The floors of all columns.
+struct _Columns {
+	first: [int]
+	y, area: [long]
+}
+
+fn _source(f: Floors, all: _Columns, link: fn(int, int, long, int, int, long) -> bool) -> nav_mesh.Source {
+	return nav_mesh.Source { spans: (x, z, out) => _spans(f, all, x, z, out), link: (ax, az, i, bx, bz, j) => _link(f, all, link, ax, az, i, bx, bz, j) }
+}
+fn _spans(f: Floors, all: _Columns, x, z: int, out: [nav_mesh.Span]) {
+	for i in all.first[z*f.wide+x]..all.first[z*f.wide+x+1] { push(out, nav_mesh.Span { y: num.ratio(all.y[i], 100), area: int(all.area[i]) }) }
+}
+fn _link(f: Floors, all: _Columns, link: fn(int, int, long, int, int, long) -> bool, ax, az: int, i: long, bx, bz: int, j: long) -> bool {
+	let a = all.y[all.first[az*f.wide+ax]+int(i)]
+	let b = all.y[all.first[bz*f.wide+bx]+int(j)]
+	return abs(a-b)<=f.climb&&link(ax, az, a, bx, bz, b)
+}
+
+// Floors that somebody can stand on, and steps that they can take. None if a column has more than `most`.
+fn source(c: cave_ways.Cave, f: Floors, body: cave_walk.CaveWalker) -> nav_mesh.Source? {
+	if !is_sound(f)||!cave_ways.is_sound(body)||body.way!=cave_walk.GROUND&&body.way!=cave_walk.CLIMBING { return none }
+	let w = cave_ways.walk(c, body, _place(f, 0, 0, f.low))
+	let all = _Columns { first: [0], y: [], area: [] }
+	for z in 0..f.deep {
+		for x in 0..f.wide {
+			let p = _place(f, x, z, 0)
+			let here = cave_walk.floors(w, p.x, p.z, f.low, f.high, f.step, f.most)
+			if len(here)/2>f.most { return none }
+			for i in 0..len(here)/2 {
+				push(all.y, here[i*2])
+				push(all.area, here[i*2+1])
+			}
+			push(all.first, len(all.y))
+		}
+	}
+	return _source(f, all, (ax, az, a, bx, bz, b) => cave_walk.passes(w, _place(f, ax, az, a), _place(f, bx, bz, b), true))
+}
+
+// Places with room for somebody `tall` in a cave below land of known height, for a mesh of all who are not taller. No step may be steeper than `slope`
+// thousandths.
+fn open_source(c: cave_ways.Cave, f: Floors, tall, slope: int, ground: fn(long, long) -> long) -> nav_mesh.Source? {
+	if !is_sound(f)||tall<50||tall>500||slope<0||slope>8000 { return none }
+	let w = cave_ways.walk(c, cave_walk.CaveWalker { way: cave_walk.CUSTOM, radius: 0, high: 1, step: 0, probe: 1, apart: 1, areas: 0xffffffff }, _place(f, 0, 0, f.low))
+	let all = _Columns { first: [0], y: [], area: [] }
+	for z in 0..f.deep {
+		for x in 0..f.wide {
+			let p = _place(f, x, z, 0)
+			let here = cave_walk.pieces(f.low, f.high, f.step, tall, f.most, ground(p.x, p.z), y => cave_walk.depth(w, cave_walk.place(p.x, y, p.z)))
+			if len(here)>f.most { return none }
+			for y in here {
+				push(all.y, y)
+				push(all.area, 0)
+			}
+			push(all.first, len(all.y))
+		}
+	}
+	return _source(f, all, (ax, az, a, bx, bz, b) => abs(a-b)*1000<=long(f.cell)*slope)
+}
+
+fn mesh(from: nav_mesh.Source, f: Floors) -> nav_mesh.Mesh? {
+	let m = nav_mesh.new_mesh()
+	return nav_mesh.build(m, from, _config(f), []) ? m : none
+}
+
+// Columns that a box touches, `more` on each side; then the mesh has to be refreshed from a new source.
+fn mark(m: nav_mesh.Mesh, f: Floors, box: cave_plan.CaveBox, more: int) -> bool {
+	let at = array(6, 0)
+	let all = cave_plan.CaveBox { low: cave_walk.place(box.low.x, 0, box.low.z), high: cave_walk.place(box.high.x, 1, box.high.z) }
+	if !cave_plan.cells(all, cave_walk.place(f.x, 0, f.z), f.cell, f.wide, 1, f.deep, more, 1, at) { return false }
+	nav_mesh.mark_dirty(m, at[0], at[4], at[1], at[5])
+	return true
+}
+
+fn _metres(p: cave_field.CavePoint) -> vec.V3 = vec.V3 { x: num.ratio(p.x, 100), y: num.ratio(p.y, 100), z: num.ratio(p.z, 100) }
+fn _cm(v: num.Num) -> long = num.steps(v)*100/65536
+
+fn over_mesh(m: nav_mesh.Mesh, c: cave_ways.Cave, q: cave_ways.Query) -> cave_ways.Way? {
+	let how = nav_mesh.new_query()
+	how.max_visits = q.most
+	let points: [vec.V3] = []
+	if c.revision!=q.revision||!nav_mesh.find_path(m, _metres(q.start), _metres(q.goal), how, points, none, none) { return none }
+	let way = cave_ways.Way {
+		points: map(points, p => cave_walk.place(_cm(p.x), _cm(p.y), _cm(p.z))), cost: 0, revision: c.revision, weather: c.weather, scope: c.scope
+	}
+	return cave_ways.holds(c, q, way, true) ? way : none
+}
+
+// ---- meshes that stay, one for each moment of a cave and each size of a body
+
+struct _Kept {
+	mesh: nav_mesh.Mesh
+	at: long // when it was asked for last
+}
+
+struct Meshes {
+	floors: Floors
+	most: int
+	kept: {str: _Kept}
+	clock: long
+}
+
+fn meshes(f: Floors, most: int) -> Meshes = Meshes { floors: f, most: max(most, 1), kept: {}, clock: 0 }
+
+fn find(s: Meshes, c: cave_ways.Cave, q: cave_ways.Query) -> cave_ways.Way? {
+	if c.revision!=q.revision { return none }
+	let b = q.body
+	let key = $"{b.way} {b.radius} {b.high} {b.step} {b.probe} {b.apart} {b.areas} {c.made}"
+	s.clock += 1
+	if !has(s.kept, key) {
+		let from = source(c, s.floors, b)?
+		let m = mesh(from, s.floors)?
+		while len(s.kept)>=s.most { _drop(s) }
+		s.kept[key] = _Kept { mesh: m, at: s.clock }
+	}
+	s.kept[key].at = s.clock
+	return over_mesh(s.kept[key].mesh, c, q)
+}
+fn _drop(s: Meshes) {
+	var oldest = ""
+	var at = s.clock+1
+	for key in keys(s.kept) {
+		if s.kept[key].at<at {
+			oldest = key
+			at = s.kept[key].at
+		}
+	}
+	remove(s.kept, oldest)
+}
+fn forget(s: Meshes) {
+	s.kept = {}
+}
+
+// One more way of finding for cave_ways.find.
+fn finder(s: Meshes) -> cave_ways.Finder = cave_ways.Finder { find: (c, q) => find(s, c, q), upright: true }

@@ -1,0 +1,166 @@
+// The picture of a playtest from above (engine/playtest/Playtest.h, docs/playtest.md): blocked ground, objects in the colours of
+// their players and what went wrong. RGBA, rows from the top.
+use math
+
+// Colours 0xRRGGBB of players; 0 is nobody.
+let _PLAYERS = [0x969696, 0x4287f5, 0xeb4848, 0x50c878, 0xf0c83c, 0xaa64e6, 0x3cd2dc, 0xf58c32, 0xe66eb4]
+
+const _GROUND = 0x161a20
+const _GRID = 0x262c36
+const _ROCK = 0x46403a
+const _RED = 0xff3c3c
+const _GOLD = 0xffd246
+
+// What an incident points at: a place, and where the objects there wanted to go. Without a place it is about a player or the world.
+value struct PlaytestFocus { given, placed, aimed: bool, x, z, goal_x, goal_z: f64 }
+
+// The part of the world that is seen, and pixels for each unit of it.
+value struct PlaytestView { x0, z0, x1, z1, scale: f64, width, height, side: int }
+
+struct _Canvas { px: [u8], w, h: int }
+
+fn _view(x0, z0, x1, z1: f64, size: int) -> PlaytestView {
+	let side = min(max(size, 64), 2048) // of the long side
+	let scale = f64(side-1)/max(1.0e-6, max(x1-x0, z1-z0))
+	return PlaytestView {
+		x0: x0, z0: z0, x1: x1, z1: z1, scale: scale, side: side
+		width: max(16, _near((x1-x0)*scale)+1), height: max(16, _near((z1-z0)*scale)+1)
+	}
+}
+
+fn _near(v: f64) -> int = int(math.round(v))
+
+// `bounds`: x0, z0, x1, z1 of the world, or empty: then around all `spots` (x, z of every object).
+fn view(bounds, spots: [f64], size: int) -> PlaytestView {
+	if len(bounds)==4 { return _view(bounds[0], bounds[1], bounds[2], bounds[3], size) }
+	var x0 = 1.0e300
+	var z0 = 1.0e300
+	var x1 = -1.0e300
+	var z1 = -1.0e300
+	for i in 0..len(spots)/2 {
+		x0 = min(x0, spots[2*i])
+		z0 = min(z0, spots[2*i+1])
+		x1 = max(x1, spots[2*i])
+		z1 = max(z1, spots[2*i+1])
+	}
+	if x0>x1 {
+		x0 = 0.0
+		z0 = 0.0
+		x1 = 64.0
+		z1 = 64.0
+	}
+	let pad = max(4.0, 0.05*max(x1-x0, z1-z0))
+	return _view(x0-pad, z0-pad, x1+pad, z1+pad, size)
+}
+
+fn _set(px: [u8], at, color: int) {
+	px[at] = color>>16
+	px[at+1] = color>>8&255
+	px[at+2] = color&255
+	px[at+3] = 255
+}
+
+fn _put(c: _Canvas, x, y, color: int) { if x>=0&&y>=0&&x<c.w&&y<c.h { _set(c.px, 4*(y*c.w+x), color) } }
+
+fn _rect(c: _Canvas, x0, y0, x1, y1, color: int) {
+	for y in max(0, y0)..min(c.h-1, y1)+1 { for x in max(0, x0)..min(c.w-1, x1)+1 { _set(c.px, 4*(y*c.w+x), color) } }
+}
+
+// A pixel of the grid lets a part of what is under it through.
+fn _shade(c: _Canvas, x, y: int) {
+	let at = 4*(y*c.w+x)
+	for i in 0..3 { c.px[at+i] = (int(c.px[at+i])*115+(_GRID>>16-8*i&255)*140)/255 }
+}
+
+fn _line(c: _Canvas, from_x, from_y, to_x, to_y: int) {
+	let dx = abs(to_x-from_x)
+	let dy = -abs(to_y-from_y)
+	var x = from_x
+	var y = from_y
+	var error = dx+dy
+	for _ in 0..4*(c.w+c.h) {
+		_put(c, x, y, _GOLD)
+		if x==to_x&&y==to_y { return }
+		let twice = 2*error
+		if twice>=dy {
+			error += dy
+			x += x<to_x ? 1 : -1
+		}
+		if twice<=dx {
+			error += dx
+			y += y<to_y ? 1 : -1
+		}
+	}
+}
+
+fn _ring(c: _Canvas, x, y, r, color: int) {
+	let steps = 8*r+8
+	for i in 0..steps {
+		let a = 6.283185307179586*f64(i)/f64(steps)
+		for t in 0..2 { _put(c, x+_near(f64(r+t)*math.cos(a)), y+_near(f64(r+t)*math.sin(a)), color) }
+	}
+}
+
+fn _px(v: PlaytestView, x: f64) -> int = _near((x-v.x0)*v.scale)
+
+fn _py(v: PlaytestView, z: f64) -> int = _near((z-v.z0)*v.scale)
+
+// `rock`: rows of the ground over the whole world, '#' is blocked. `owners`: the player of each of the spots.
+fn draw(px: [u8], v: PlaytestView, rock: [str], wide: int, spots: [f64], owners: [u8], focus: PlaytestFocus) {
+	let c = _Canvas { px: px, w: v.width, h: v.height }
+	_rect(c, 0, 0, c.w-1, c.h-1, _GROUND)
+	_ground(c, v, rock, wide)
+	for i in 1..8 {
+		for k in 0..(c.h+1)/2 { _shade(c, i*c.w/8, 2*k) }
+		for k in 0..(c.w+1)/2 { _shade(c, 2*k, i*c.h/8) }
+	}
+	for i in 0..len(owners) {
+		let p = int(owners[i])
+		let r = p>0 ? max(1, v.side/160) : v.side/320
+		let x = _px(v, spots[2*i])
+		let y = _py(v, spots[2*i+1])
+		_rect(c, x-r, y-r, x+r, y+r, _PLAYERS[p<9 ? p : 1+p%8])
+	}
+	if focus.placed { _mark(c, v, focus) } else if focus.given { _frame(c) }
+}
+
+fn _ground(c: _Canvas, v: PlaytestView, rock: [str], wide: int) {
+	let cell_x = (v.x1-v.x0)/f64(wide)
+	let cell_z = (v.z1-v.z0)/f64(len(rock))
+	for row in 0..len(rock) {
+		let y0 = _py(v, v.z0+f64(row)*cell_z)
+		let y1 = _py(v, v.z0+f64(row+1)*cell_z)
+		for i in 0..min(wide, len(rock[row])) {
+			if rock[row][i]=='#' { _rect(c, _px(v, v.x0+f64(i)*cell_x), y0, _px(v, v.x0+f64(i+1)*cell_x)-1, y1-1, _ROCK) }
+		}
+	}
+}
+
+fn _mark(c: _Canvas, v: PlaytestView, focus: PlaytestFocus) {
+	let x = _px(v, focus.x)
+	let y = _py(v, focus.z)
+	if focus.aimed {
+		let to_x = _px(v, focus.goal_x)
+		let to_y = _py(v, focus.goal_z)
+		_line(c, x, y, to_x, to_y)
+		_ring(c, to_x, to_y, 3, _GOLD)
+	}
+	_ring(c, x, y, max(6, v.side/40), _RED)
+}
+
+// A red border: something about a player or the whole world.
+fn _frame(c: _Canvas) {
+	_rect(c, 0, 0, 2, c.h-1, _RED)
+	_rect(c, c.w-3, 0, c.w-1, c.h-1, _RED)
+	_rect(c, 0, 0, c.w-1, 2, _RED)
+	_rect(c, 0, c.h-3, c.w-1, c.h-1, _RED)
+}
+
+test "a picture" {
+	let v = view([0.0, 0.0, 64.0, 32.0], [], 65)
+	assert v.width==65&&v.height==33&&view([], [], 100).x0==-4.0
+	let px: [u8] = array(4*65*33, 0)
+	draw(px, v, ["#.", ".."], 2, [40.0, 20.0], [2], PlaytestFocus { given: true, placed: false, aimed: false, x: 0.0, z: 0.0, goal_x: 0.0, goal_z: 0.0 })
+	let at = 4*(20*65+40)
+	assert px[at]==0xeb&&px[at+1]==0x48&&px[0]==0xff&&px[4*(5*65+5)]==0x46&&px[4*(25*65+5)]==0x16
+}

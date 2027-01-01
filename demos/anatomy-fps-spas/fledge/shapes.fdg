@@ -1,0 +1,388 @@
+// Boxes, tubes, balls, torn flesh and snapped bones, one after another in one model. models.fdg puts them together.
+use grain
+
+const TURN: f32 = 6.2831855
+const HALF_TURN: f32 = 3.1415927
+const WHITE = -1
+
+// A corner as the renderer takes it: render::ModelVertex
+value struct AnatomyCorner {
+	x, y, z: f32
+	nx, ny, nz: f32
+	u, v: f32
+	tx, ty, tz, tw: f32
+	colour: int // red in the low byte, then green, blue, alpha
+	joints, weights: int
+}
+
+// Corners and triangles with one material in one mesh
+value struct AnatomyPart {
+	mesh, look: int
+	first_corner, corners, first_index, indices: int
+}
+
+struct Model {
+	corners: [AnatomyCorner]
+	indices: [int]
+	parts: [AnatomyPart]
+	corner, index: int // where the part that is being made starts
+}
+
+fn empty() -> Model { return Model { corners: [], indices: [], parts: [], corner: 0, index: 0 } }
+
+fn unit(v: vec3) -> vec3 { return v*(1.0/sqrt(dot(v, v))) }
+
+fn _corner(p, n: vec3, u, v: f32, t: vec3, colour: int) -> AnatomyCorner {
+	return AnatomyCorner { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, u: u, v: v, tx: t.x, ty: t.y, tz: t.z, tw: 1.0, colour: colour, joints: 0, weights: 0 }
+}
+
+fn _x() -> vec3 { return vec3(1.0, 0.0, 0.0) }
+
+fn _put(m: Model, p, n: vec3, u, v: f32) { push(m.corners, _corner(p, n, u, v, _x(), WHITE)) }
+
+fn start(m: Model) {
+	m.corner = len(m.corners)
+	m.index = len(m.indices)
+}
+
+fn _triangle(m: Model, a, b, c: int) {
+	push(m.indices, a)
+	push(m.indices, b)
+	push(m.indices, c)
+}
+
+fn _place(c: AnatomyCorner) -> vec3 { return vec3(c.x, c.y, c.z) }
+
+// Normals from the triangles around a corner, and tangents across them
+fn _shade(m: Model) {
+	let sums: [vec3] = array(len(m.corners)-m.corner, vec3(0.0, 0.0, 0.0))
+	for i in m.index..len(m.indices) {
+		if (i-m.index)%3!=0 { continue }
+		let a = m.indices[i]
+		let b = m.indices[i+1]
+		let c = m.indices[i+2]
+		let p = _place(m.corners[a])
+		let n = cross(_place(m.corners[b])-p, _place(m.corners[c])-p)
+		sums[a-m.corner] += n
+		sums[b-m.corner] += n
+		sums[c-m.corner] += n
+	}
+	for i in 0..len(sums) {
+		let far = sqrt(dot(sums[i], sums[i]))
+		let n: vec3 = far>0.00001 ? sums[i]*(1.0/far) : vec3(0.0, 1.0, 0.0)
+		let t = unit(cross(_aside(n), n))
+		let c = m.corners[m.corner+i]
+		m.corners[m.corner+i] = _corner(_place(c), n, c.u, c.v, t, c.colour)
+	}
+}
+
+// Up, or to the right for what points up itself
+fn _aside(v: vec3) -> vec3 { return abs(v.y)<0.9 ? vec3(0.0, 1.0, 0.0) : _x() }
+
+fn end(m: Model, mesh, look: int) {
+	push(m.parts, AnatomyPart { mesh: mesh, look: look, first_corner: m.corner, corners: len(m.corners)-m.corner, first_index: m.index, indices: len(m.indices)-m.index })
+}
+
+fn _side(m: Model, at, a, b, n: vec3, u, v: f32, t: vec3) {
+	let first = len(m.corners)
+	push(m.corners, _corner(at-a-b, n, 0.0, 0.0, t, WHITE))
+	push(m.corners, _corner(at+a-b, n, u, 0.0, t, WHITE))
+	push(m.corners, _corner(at+a+b, n, u, v, t, WHITE))
+	push(m.corners, _corner(at-a+b, n, 0.0, v, t, WHITE))
+	_triangle(m, first, first+1, first+2)
+	_triangle(m, first, first+2, first+3)
+}
+
+// The six sides of a box. `tile`: how often the picture is there in a metre
+fn block(m: Model, at, size: vec3, tile: f32) {
+	let x = vec3(size.x*0.5, 0.0, 0.0)
+	let y = vec3(0.0, size.y*0.5, 0.0)
+	let z = vec3(0.0, 0.0, size.z*0.5)
+	let ahead = vec3(0.0, 0.0, 1.0)
+	let u = size.x*tile
+	let v = size.y*tile
+	let w = size.z*tile
+	_side(m, at+y, z, x, vec3(0.0, 1.0, 0.0), u, w, _x())
+	_side(m, at-y, -z, x, vec3(0.0, -1.0, 0.0), u, w, _x())
+	_side(m, at+z, x, y, ahead, u, v, _x())
+	_side(m, at-z, -x, y, -ahead, u, v, -_x())
+	_side(m, at+x, -z, y, _x(), w, v, -ahead)
+	_side(m, at-x, z, y, -_x(), w, v, ahead)
+}
+
+fn box(m: Model, mesh, look: int, at, size: vec3, tile: f32) {
+	start(m)
+	block(m, at, size, tile)
+	end(m, mesh, look)
+}
+
+// Joins rows of corners, each `across` quads wide, that were put from the start of the part
+fn _net(m: Model, rows, across: int) {
+	for r in 0..rows {
+		for c in 0..across {
+			let a = m.corner+r*(across+1)+c
+			let b = a+across+1
+			_triangle(m, a, b, a+1)
+			_triangle(m, a+1, b, b+1)
+		}
+	}
+}
+
+// A tube from a to b with ends, thinner or thicker on the way
+fn tube(m: Model, mesh, look: int, a, b: vec3, ra, rb: f32, sides, colour: int) {
+	let way = b-a
+	let axis = way*(1.0/sqrt(dot(way, way)))
+	let u = unit(cross(_aside(axis), axis))
+	let v = cross(axis, u)
+	start(m)
+	for end in 0..2 {
+		for s in 0..sides+1 {
+			let part = f32(s)/f32(sides)
+			let out = u*cos(part*TURN)+v*sin(part*TURN)
+			push(m.corners, _corner(end==0 ? a+out*ra : b+out*rb, unit(out), part, f32(end), _x(), colour))
+		}
+	}
+	for s in 0..sides {
+		let p = m.corner+s
+		let q = p+sides+1
+		_triangle(m, p, q, p+1)
+		_triangle(m, p+1, q, q+1)
+	}
+	for end in 0..2 {
+		let first = len(m.corners)
+		let at: vec3 = end==0 ? a : b
+		let r: f32 = end==0 ? ra : rb
+		let n: vec3 = end==0 ? axis*-1.0 : axis
+		push(m.corners, _corner(at, n, 0.5, 0.5, u, colour))
+		for s in 0..sides+1 {
+			let c = cos(f32(s)/f32(sides)*TURN)
+			let d = sin(f32(s)/f32(sides)*TURN)
+			push(m.corners, _corner(at+(u*c+v*d)*r, n, 0.5+c*0.5, 0.5+d*0.5, u, colour))
+		}
+		for s in 1..sides+1 {
+			if end==0 { _triangle(m, first, first+s+1, first+s) } else { _triangle(m, first, first+s, first+s+1) }
+		}
+	}
+	_shade(m)
+	end(m, mesh, look)
+}
+
+// A barrel: a tube along z with smooth walls and flat ends
+fn barrel(m: Model, mesh, look: int, at: vec3, r, long: f32, sides: int) {
+	let back = at.z-long*0.5
+	let front = at.z+long*0.5
+	start(m)
+	for s in 0..sides+1 {
+		let part = f32(s)/f32(sides)
+		let c = cos(part*2.0*HALF_TURN)
+		let d = sin(part*2.0*HALF_TURN)
+		_put(m, vec3(at.x+c*r, at.y+d*r, back), vec3(c, d, 0.0), part*2.0, 0.0)
+		_put(m, vec3(at.x+c*r, at.y+d*r, front), vec3(c, d, 0.0), part*2.0, long*6.0)
+	}
+	for s in 0..sides {
+		let p = m.corner+s*2
+		_triangle(m, p, p+2, p+3)
+		_triangle(m, p, p+3, p+1)
+	}
+	for end in 0..2 {
+		let first = len(m.corners)
+		let z: f32 = end==0 ? back : front
+		let turn: f32 = end==0 ? -1.0 : 1.0
+		let n = vec3(0.0, 0.0, turn)
+		_put(m, vec3(at.x, at.y, z), n, 0.5, 0.5)
+		for s in 0..sides+1 {
+			let c = cos(f32(s)/f32(sides)*2.0*HALF_TURN)
+			let d = sin(f32(s)/f32(sides)*2.0*HALF_TURN)
+			_put(m, vec3(at.x+c*r, at.y+d*r, z), n, 0.5+c*0.5, 0.5+d*0.5)
+		}
+		for s in 1..sides+1 {
+			if end==0 { _triangle(m, first, first+s+1, first+s) } else { _triangle(m, first, first+s, first+s+1) }
+		}
+	}
+	end(m, mesh, look)
+}
+
+fn ball(m: Model, mesh, look: int, at: vec3, r: f32, rings, sides: int) {
+	start(m)
+	for i in 0..rings+1 {
+		let v = f32(i)/f32(rings)
+		let wide = sin(v*HALF_TURN)
+		for s in 0..sides+1 {
+			let u = f32(s)/f32(sides)
+			let n = vec3(wide*cos(u*2.0*HALF_TURN), cos(v*HALF_TURN), wide*sin(u*2.0*HALF_TURN))
+			_put(m, at+n*r, n, u*2.0, v*2.0)
+		}
+	}
+	for i in 0..rings {
+		for s in 0..sides {
+			let a = m.corner+i*(sides+1)+s
+			_triangle(m, a, a+1, a+sides+2)
+			_triangle(m, a, a+sides+2, a+sides+1)
+		}
+	}
+	end(m, mesh, look)
+}
+
+// A torn piece: a ball with lumps. `flat`: how much of the lower half is pressed
+fn lump(m: Model, look: int, at, size: vec3, seed, rings, sides: int, rough, flat: f32) {
+	let floor_at = -size.y*(1.0-flat)
+	start(m)
+	for i in 0..rings+1 {
+		let v = f32(i)/f32(rings)
+		let wide = sin(v*HALF_TURN)
+		for s in 0..sides+1 {
+			let u = f32(s)/f32(sides)
+			let n = vec3(wide*cos(u*TURN), cos(v*HALF_TURN), wide*sin(u*TURN))
+			let k = 1.0+rough*grain.lumps(n, seed)
+			var y = n.y*size.y*k
+			if flat>0.0&&y<floor_at { y = floor_at+(y-floor_at)*0.25 }
+			_put(m, at+vec3(n.x*size.x*k, y, n.z*size.z*k), n, u*2.0, v*2.0)
+		}
+	}
+	_net(m, rings, sides)
+	_shade(m)
+	end(m, 0, look)
+}
+
+const _BONE_RINGS = 10
+const _BONE_SIDES = 14
+
+// A bone that broke, with splinters at the end and marrow in it
+fn bone(m: Model, look, marrow: int, at, way: vec3, long, r: f32, seed: int) {
+	let axis = unit(way)
+	let u = unit(cross(_aside(axis), axis))
+	let v = cross(axis, u)
+	let k = f32(seed)
+	start(m)
+	for i in 0.._BONE_RINGS+1 {
+		let t = f32(i)/f32(_BONE_RINGS)
+		let wide = 1.24*exp(-t*5.0)+0.78+0.14*t
+		let bend = sin(t*HALF_TURN)*r*0.32
+		for s in 0.._BONE_SIDES+1 {
+			let part = f32(s)/f32(_BONE_SIDES)
+			let a = part*TURN
+			let splinter = 0.24*sin(a*2.0+k*0.7)+0.14*cos(a*3.0-k*1.1)+0.08*sin(a*5.0+k)
+			let far = long*(t+t*t*t*splinter)
+			let tip: f32 = t>0.92 ? 0.88 : 1.0
+			let thick = r*wide*(1.0+0.09*sin(a*3.0+t*4.0+k))*tip
+			let out = u*(cos(a)*thick)+v*(sin(a)*thick)
+			_put(m, at+axis*far+u*bend+out, unit(out), part, t)
+		}
+	}
+	let tip = m.corner+_BONE_RINGS*(_BONE_SIDES+1)
+	_net(m, _BONE_RINGS, _BONE_SIDES)
+	_shade(m)
+	end(m, 0, look)
+
+	start(m)
+	push(m.corners, _corner(at+axis*(long*0.88), axis, 0.5, 0.5, u, WHITE))
+	for s in 0.._BONE_SIDES+1 { push(m.corners, _corner(_place(m.corners[tip+s]), axis, f32(s)/f32(_BONE_SIDES), 1.0, u, WHITE)) }
+	for s in 1.._BONE_SIDES+1 { _triangle(m, m.corner, m.corner+s, m.corner+s+1) }
+	end(m, 0, marrow)
+}
+
+// `side`: 1 or -1. `span`: how far around the chest, in radians
+fn rib(m: Model, look: int, at: vec3, side, r, span, high, deep: f32) {
+	let up = vec3(0.0, 1.0, 0.0)
+	start(m)
+	for i in 0..11 {
+		let t = f32(i)/10.0
+		let a = t*span
+		let p = vec3(at.x+side*sin(a)*r, at.y-t*0.008, at.z+(cos(a)-1.0)*r*0.85)
+		let along = unit(vec3(side*cos(a)*r, -0.008, -sin(a)*r*0.85))
+		let out = unit(cross(along, up)*side)
+		let thin = 1.0-t*0.32
+		for s in 0..9 {
+			let part = f32(s)/8.0
+			let off = up*(sin(part*TURN)*high*thin)+out*(cos(part*TURN)*deep*thin)
+			_put(m, p+off, unit(off), part, t)
+		}
+	}
+	_net(m, 10, 8)
+	_shade(m)
+	end(m, 0, look)
+}
+
+// The lid on a cut, higher in the middle
+fn lid(m: Model, look: int, at: vec3, r, high: f32, sides: int) {
+	start(m)
+	_put(m, at+vec3(0.0, high, 0.0), vec3(0.0, 1.0, 0.0), 0.5, 0.5)
+	for s in 0..sides+1 {
+		let a = f32(s)/f32(sides)*TURN
+		let c = cos(a)
+		let d = sin(a)
+		let k = 1.0+0.08*sin(a*3.0)+0.05*cos(a*5.0)
+		_put(m, at+vec3(c*r*k, 0.0, d*r*k), vec3(0.0, 1.0, 0.0), 0.5+c*0.48, 0.5+d*0.48)
+	}
+	for s in 1..sides+1 { _triangle(m, m.corner, m.corner+s+1, m.corner+s) }
+	_shade(m)
+	end(m, 0, look)
+}
+
+// A square from -1 to 1 on the ground
+fn splat(m: Model, look: int) {
+	let up = vec3(0.0, 1.0, 0.0)
+	start(m)
+	_put(m, vec3(-1.0, 0.0, -1.0), up, 0.0, 0.0)
+	_put(m, vec3(-1.0, 0.0, 1.0), up, 0.0, 1.0)
+	_put(m, vec3(1.0, 0.0, 1.0), up, 1.0, 1.0)
+	_put(m, vec3(1.0, 0.0, -1.0), up, 1.0, 0.0)
+	_triangle(m, 0, 1, 2)
+	_triangle(m, 0, 2, 3)
+	end(m, 0, look)
+}
+
+// A square that faces ahead, with a hollow in the middle
+fn dent(m: Model, look: int) {
+	start(m)
+	for i in 0..5 {
+		let v = f32(i)/4.0
+		let y = v*2.0-1.0
+		for j in 0..5 {
+			let u = f32(j)/4.0
+			let x = u*2.0-1.0
+			_put(m, vec3(x, y, -0.22*(1.0-min(1.0, x*x+y*y))), vec3(0.0, 0.0, 1.0), u, v)
+		}
+	}
+	for i in 0..4 {
+		for j in 0..4 {
+			let a = i*5+j
+			_triangle(m, a, a+1, a+6)
+			_triangle(m, a, a+6, a+5)
+		}
+	}
+	_shade(m)
+	end(m, 0, look)
+}
+
+fn _shaded(t, from, drop, least: f32) -> int { return int(clamp(from-t*drop, least, from)) }
+
+// A hollow that goes back into the body, darker with the depth
+fn hollow(m: Model, look: int) {
+	let rings = 7
+	let sides = 16
+	start(m)
+	for i in 0..rings+1 {
+		let t = f32(i)/f32(rings)
+		let r = cos(t*(HALF_TURN*0.5))
+		let z = -sin(t*(HALF_TURN*0.5))*1.32
+		let dark = _shaded(t, 205.0, 155.0, 25.0)
+		let colour = _shaded(t, 245.0, 150.0, 55.0)|dark<<8|dark<<16|-16777216
+		for s in 0..sides+1 {
+			let part = f32(s)/f32(sides)
+			let a = part*TURN
+			let k = 1.0+0.14*sin(a*3.0+t*5.0)+0.08*cos(a*5.0)
+			push(m.corners, _corner(vec3(cos(a)*r*k, sin(a)*r*k, z), vec3(0.0, 0.0, 1.0), part*2.0, t*2.0, _x(), colour))
+		}
+	}
+	for i in 0..rings {
+		for s in 0..sides {
+			let a = i*(sides+1)+s
+			let b = a+sides+1
+			_triangle(m, a, a+1, b)
+			_triangle(m, a+1, b+1, b)
+		}
+	}
+	_shade(m)
+	end(m, 0, look)
+}

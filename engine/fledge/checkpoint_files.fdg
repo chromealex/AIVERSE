@@ -1,0 +1,400 @@
+// Files with the state of particles on the GPU: SPFX to look for faults, SPFR to go on from, SPFT for a moment of a
+// preview. They are for the same build only and are no saved games. All are little-endian with a check sum.
+// A slot is 32 numbers: place and age, speed and life, colour, size (four each), then the parameters and the attributes of its program.
+use byte_words as words
+use digests
+
+const SLOT = 32
+const _AGE = 3
+const _LIFE = 7
+const _SIZE = 12
+const MOST_SLOTS = 4096
+
+const HEAD = 48 // bytes of an SPFX file before its slots
+const _SEED = 12 // bytes after them in version 3: how the seeds of births go on
+const MOST_BYTES = HEAD+MOST_SLOTS*(4*SLOT+4)+_SEED
+
+const NONE = 0
+const SHORT_HEAD = 1
+const TOO_LARGE = 2
+const NAME = 3
+const VERSION = 4
+const BAD_HEAD = 5
+const SLOTS = 6
+const LENGTH = 7
+const SHORT = 8
+const LONGER = 9
+const SUM = 10
+
+fn fault(code: int) -> str = match code {
+	NONE => "ok"
+	SHORT_HEAD => "truncated V2 header"
+	TOO_LARGE => "diagnostic exceeds maximum size"
+	NAME => "not an SPFX file"
+	VERSION => "unsupported SPFX version (V2/V3 only)"
+	BAD_HEAD => "invalid SPFX V2 header"
+	SLOTS => "invalid physical slot count"
+	LENGTH => "declared payload length does not match slot ABI"
+	SHORT => "truncated checkpoint payload"
+	LONGER => "unexpected bytes after checkpoint payload"
+	SUM => "GPU checkpoint CRC32 mismatch"
+	_ => "unknown diagnostic error"
+}
+
+const _WITHOUT_END = 0x7f800000 // the bits that are all set in a number that is infinite or none
+
+fn _whole(x: f32) -> bool = x-x==0.0
+
+// Whether `count` numbers from `at` on are all finite, by their bits.
+fn _all_whole(bits: [int], at, count: int) -> bool {
+	var wrong = 0
+	for i in at..at+count { wrong = wrong|((bits[i]&_WITHOUT_END)==_WITHOUT_END ? 1 : 0) }
+	return wrong==0
+}
+
+// `seed`: three numbers, the last of them 1 if births have seeds. `most`: how large the file may be. Nothing if it cannot be written.
+fn write_faults(slots, lives: [int], revision, frame: u64, seed: [int], most: long) -> [u8] {
+	let n = len(lives)
+	let seeded = seed[2]!=0
+	let total = HEAD+n*(4*SLOT+4)+(seeded ? _SEED : 0)
+	if n==0||n>MOST_SLOTS||len(slots)!=n*SLOT||total>most { return [] }
+	let to: [u8] = array(total, 0)
+	var at = words.put_all(to, HEAD, slots)
+	at = words.put_all(to, at, lives)
+	if seeded { words.put_all(to, at, [seed[0], seed[1], 1]) }
+	words.put_name(to, "SPFX")
+	words.put_all(to, 4, [seeded ? 3 : 2, HEAD, n])
+	_put_long(to, 16, revision)
+	_put_long(to, 24, frame)
+	words.put(to, 32, total-HEAD)
+	words.put(to, 40, digests.crc32(to[HEAD..total]))
+	return to
+}
+
+fn _put_long(to: [u8], at: int, x: u64) {
+	for i in 0..8 { to[at+i] = int(x>>8*i&255) }
+}
+
+// What is wrong with an SPFX file, by the numbers above.
+fn check(from: [u8]) -> int {
+	if len(from)<HEAD { return SHORT_HEAD }
+	if len(from)>MOST_BYTES { return TOO_LARGE }
+	if !words.has_name(from, "SPFX") { return NAME }
+	let version = words.get(from, 4)
+	if version!=2&&version!=3 { return VERSION }
+	if words.get(from, 8)!=HEAD||words.get(from, 44)!=0 { return BAD_HEAD }
+	let n = words.get(from, 12)
+	if n<=0||n>MOST_SLOTS { return SLOTS }
+	let expected = n*(4*SLOT+4)+(version==3 ? _SEED : 0)
+	if words.get(from, 32)!=expected||words.get(from, 36)!=0 { return LENGTH }
+	if len(from)<HEAD+expected { return SHORT }
+	if len(from)>HEAD+expected { return LONGER }
+	if digests.crc32(from[HEAD..len(from)])!=words.get(from, 40) { return SUM }
+	if version==3 {
+		let seeded = words.get(from, len(from)-4)
+		if seeded<0||seeded>1 { return BAD_HEAD }
+	}
+	return NONE
+}
+
+const LIVE = 0
+const DEAD = 1
+const NOT_FINITE = 2
+const BAD_AGE = 3
+const BAD_LIFE = 4
+const NOT_ALIKE = 5
+const FIRST = 6
+const LAST = 7
+
+// Counts the slots of a file that `check` has nothing against. `f` and `bits`: the whole file as words. `counts`: eight numbers by the
+// names above. `box`: the lowest and the highest place. Gives whether there is any place at all.
+fn inspect(f: [f32], bits, counts: [int], box: [f32]) -> bool {
+	let n = bits[3]
+	for i in 0..8 { counts[i] = 0 }
+	counts[FIRST] = -1
+	var found = false
+	for i in 0..n {
+		let s = HEAD/4+i*SLOT
+		let age = f[s+_AGE]
+		let life = f[s+_LIFE]
+		let left = f[HEAD/4+n*SLOT+i]
+		if !_whole(age) { counts[BAD_AGE] += 1 }
+		if !_whole(left) { counts[BAD_LIFE] += 1 }
+		if !(age>=0.0&&left>0.0) {
+			counts[DEAD] += 1
+			continue
+		}
+		counts[LIVE] += 1
+		if !_all_whole(bits, s, SLOT) { counts[NOT_FINITE] += 1 }
+		if !_whole(age)||!_whole(life)||life<=0.0||age>life { counts[BAD_AGE] += 1 }
+		if age>=life||left>life+0.01 { counts[NOT_ALIKE] += 1 }
+		if counts[FIRST]<0 { counts[FIRST] = i }
+		counts[LAST] = i
+		if !_all_whole(bits, s, 3) { continue }
+		for axis in 0..3 {
+			let x = f[s+axis]
+			if !found||x<box[axis] { box[axis] = x }
+			if !found||x>box[3+axis] { box[3+axis] = x }
+		}
+		found = true
+	}
+	return found
+}
+
+// What a report may tell: `counts` and `box` of inspect; `numbers`: slots and check sum. Nothing of single slots, and places or
+// numbers of frames only if the caller asks for them.
+struct Findings {
+	code, slots: int
+	sum: long
+	frame, revision: u64
+	counts: [int]
+	has_box: bool
+	box: [f32]
+}
+
+fn three(box: [f32], at: int) -> str = $"[{_short(box[at])}, {_short(box[at+1])}, {_short(box[at+2])}]"
+
+fn _short(x: f32) -> str {
+	let t = str(x)
+	return ends_with(t, ".0") ? t[0..len(t)-2] : t
+}
+
+fn has_warnings(f: Findings) -> bool = f.counts[NOT_FINITE]+f.counts[BAD_AGE]+f.counts[BAD_LIFE]+f.counts[NOT_ALIKE]>0
+
+fn report(f: Findings, places, frames: bool) -> str {
+	let c = f.counts
+	let lines = [
+		"\"format\": \"SPFX-V2\"", "\"kind\": \"spectrafx_sanitized_diagnostic\"", "\"containsRawGpuState\": false", "\"containsVmScalarValues\": false",
+		$"\"containsWorldCoordinates\": {places}", $"\"valid\": {f.code==NONE}", $"\"error\": \"{fault(f.code)}\""
+	]
+	if f.code==NONE {
+		push(lines, $"\"physicalSlots\": {f.slots}")
+		push(lines, $"\"liveSlots\": {c[LIVE]}")
+		push(lines, $"\"deadSlots\": {c[DEAD]}")
+		push(lines, $"\"nonFiniteLiveSlots\": {c[NOT_FINITE]}")
+		push(lines, $"\"invalidAgeSlots\": {c[BAD_AGE]}")
+		push(lines, $"\"invalidCpuLifetimeSlots\": {c[BAD_LIFE]}")
+		push(lines, $"\"mismatchedLifeSlots\": {c[NOT_ALIKE]}")
+		push(lines, $"\"semanticWarnings\": {has_warnings(f)}")
+		if frames {
+			push(lines, $"\"gpuFrameSerial\": {f.frame}")
+			push(lines, $"\"capturedRevision\": {f.revision}")
+			push(lines, $"\"payloadCRC32\": {f.sum}")
+		}
+		if places&&f.has_box {
+			push(lines, "\"worldBoundsMin\": "+three(f.box, 0))
+			push(lines, "\"worldBoundsMax\": "+three(f.box, 3))
+		}
+	}
+	return "{\n  "+join(lines, ",\n  ")+"\n}\n"
+}
+
+const FRAME = 8 // numbers of a frame: which, particles, fresh, old and waiting groups, ends to come, then 1 if the step was taken and if the device is well
+const MOST_FRAMES = 180
+const _MOST_BUNDLE = 128*1024
+
+const _MANIFEST = "{\n  \"kind\": \"spectrafx_support_bundle\",\n  \"bundleVersion\": 1,\n  \"sourceFormat\": \"SPFX-V2\",\n  \"redacted\": true,\n  \"containsRawCheckpoint\": false,\n  \"containsWorldCoordinates\": false,\n  \"containsVmScalars\": false,\n  \"containsGpuIdentifiers\": false,\n  \"uploadedAutomatically\": false,\n  \"entries\": [\"manifest.json\",\"checkpoint_summary.json\",\"preview_timeline.json\"]\n}\n"
+
+fn _u32(x: int) -> long = long(x)&0xffffffff
+
+fn _timeline(frames: [int]) -> str {
+	let n = len(frames)/FRAME
+	let lines: [str] = []
+	for i in 0..n {
+		let at = i*FRAME
+		push(lines, $"    {{\"sample\":{_u32(frames[at])},\"estimatedParticles\":{_u32(frames[at+1])},\"freshGroups\":{_u32(frames[at+2])},\"staleGroups\":{_u32(frames[at+3])},\"pendingGroups\":{_u32(frames[at+4])},\"killsAwaitingCompletion\":{_u32(frames[at+5])},\"stepAccepted\":{frames[at+6]!=0},\"deviceHealthy\":{frames[at+7]!=0}}}")
+	}
+	return "{\n  \"kind\": \"spectrafx_redacted_preview_timeline\",\n  \"frames\": [\n"+join(lines, ",\n")+(n>0 ? "\n" : "")+"  ]\n}\n"
+}
+
+fn _bytes(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+fn _add(to: [u8], bytes: [u8]) { for b in bytes { push(to, b) } }
+
+fn _add_numbers(to: [u8], sizes, numbers: [int]) {
+	for i in 0..len(numbers) {
+		for k in 0..sizes[i] { push(to, numbers[i]>>8*k&255) }
+	}
+}
+
+// An archive for a report of a fault, without times and not packed: what `report` tells by itself, the frames, and what it is. Nothing if the file was
+// not sound or there is too much. There is no way to put more into it.
+fn bundle(f: Findings, frames: [int]) -> [u8] {
+	if f.code!=NONE||len(frames)>MOST_FRAMES*FRAME { return [] }
+	let names = ["manifest.json", "checkpoint_summary.json", "preview_timeline.json"]
+	let texts = [_MANIFEST, report(f, false, false), _timeline(frames)]
+	let out: [u8] = []
+	let folder: [u8] = []
+	for i in 0..3 {
+		let name = _bytes(names[i])
+		let body = _bytes(texts[i])
+		let sum = digests.crc32(body)
+		let at = len(out)
+		_add_numbers(out, [4, 2, 2, 2, 4, 4, 4, 4, 2, 2], [0x04034b50, 20, 0, 0, 0, sum, len(body), len(body), len(name), 0])
+		_add(out, name)
+		_add(out, body)
+		_add_numbers(folder, [4, 2, 2, 2, 2, 4, 4, 4, 4, 2, 2, 2, 2, 2, 4, 4], [0x02014b50, 20, 20, 0, 0, 0, sum, len(body), len(body), len(name), 0, 0, 0, 0, 0, at])
+		_add(folder, name)
+	}
+	let start = len(out)
+	_add(out, folder)
+	_add_numbers(out, [4, 2, 2, 2, 2, 4, 4, 2], [0x06054b50, 0, 0, 3, 3, len(folder), start, 0])
+	return len(out)<=_MOST_BUNDLE ? out : []
+}
+
+// Whether the slots of particles that the GPU hands out itself fit together: each slot is either free or alive, and what is alive has a sound state.
+// `tokens`: two words for each slot.
+fn is_owned_sound(f: [f32], bits: [int], lives: [f32], tokens, free, alive: [int], birth: [f32]) -> bool {
+	let n = len(lives)
+	if n==0||len(bits)!=n*SLOT||len(tokens)!=2*n||len(free)>n||len(alive)!=n-len(free) { return false }
+	let seen: [u8] = array(n, 0)
+	for slot in free {
+		if slot<0||slot>=n||seen[slot]!=0 { return false }
+		seen[slot] = 1
+		if lives[slot]>0.0||!_whole(lives[slot])||(tokens[2*slot]|tokens[2*slot+1])!=0||!(f[slot*SLOT+_AGE]<0.0) { return false }
+	}
+	for slot in alive {
+		if slot<0||slot>=n||seen[slot]!=0 { return false }
+		seen[slot] = 1
+		let s = slot*SLOT
+		if !_all_whole(bits, s, SLOT) { return false }
+		let age = f[s+_AGE]
+		let life = f[s+_LIFE]
+		if age<0.0||life<=age||f[s+_SIZE]<0.0||lives[slot]!=life-age { return false }
+	}
+	for x in birth { if !_whole(x) { return false } }
+	return true
+}
+
+const _BACK_HEAD = 32
+const MOST_BACK_BYTES = 1024*1024
+const _MOST_IDENTITY = 4096
+
+fn _back_size(identity, n, free: int, owned: bool) -> int = identity+n*(4*SLOT+4+8)+(owned ? n : free)*4+32+_SEED
+
+// The state to go on from. `identity`: of the effect; only the same one can read it. `alive` counts if the GPU hands out the slots (`owned`).
+fn write_back(identity: str, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> [u8] {
+	let n = len(lives)
+	if n==0||n>MOST_SLOTS||len(free)>n||len(bits)!=n*SLOT||len(tokens)!=2*n||identity==""||len(identity)>_MOST_IDENTITY { return [] }
+	if owned ? !is_owned_sound(f, bits, lives, tokens, free, alive, birth) : len(alive)!=0 { return [] }
+	let total = _BACK_HEAD+_back_size(len(identity), n, len(free), owned)
+	if total>MOST_BACK_BYTES { return [] }
+	let to: [u8] = array(total, 0)
+	for i in 0..len(identity) { to[_BACK_HEAD+i] = identity[i] }
+	var at = _BACK_HEAD+len(identity)
+	for part in [bits, life_bits, tokens, free, alive, birth_bits] { at = words.put_all(to, at, part) }
+	words.put_all(to, at, [seed[0], seed[1], seed[2]!=0 ? 1 : 0])
+	words.put_name(to, "SPFR")
+	words.put_all(to, 4, [owned ? 2 : 1, n, len(free), len(identity), total-_BACK_HEAD, digests.crc32(to[_BACK_HEAD..total])])
+	return to
+}
+
+// `size` gets how many slots there are, how many of them are free, and 1 if the GPU hands them out. False if it is no such file of this effect.
+fn check_back(from: [u8], identity: str, size: [int]) -> bool {
+	if len(from)<_BACK_HEAD||len(from)>MOST_BACK_BYTES||!words.has_name(from, "SPFR") { return false }
+	let version = words.get(from, 4)
+	let n = words.get(from, 8)
+	let free = words.get(from, 12)
+	let named = words.get(from, 16)
+	if version!=1&&version!=2||words.get(from, 28)!=0||n<=0||n>MOST_SLOTS||free<0||free>n { return false }
+	if named<=0||named>_MOST_IDENTITY||named!=len(identity) { return false }
+	let expected = _back_size(named, n, free, version==2)
+	if words.get(from, 20)!=expected||len(from)!=_BACK_HEAD+expected||digests.crc32(from[_BACK_HEAD..len(from)])!=words.get(from, 24) { return false }
+	for i in 0..named { if from[_BACK_HEAD+i]!=identity[i] { return false } }
+	size[0] = n
+	size[1] = free
+	size[2] = version-1
+	return true
+}
+
+// Fills the lists, which have the lengths that check_back told. False if what they hold does not fit together.
+fn read_back(from: [u8], named: int, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> bool {
+	var at = _BACK_HEAD+named
+	for part in [bits, life_bits, tokens, free, alive, birth_bits, seed] { at = words.get_all(from, at, part) }
+	if seed[2]<0||seed[2]>1 { return false }
+	let n = len(lives)
+	let is_free: [u8] = array(n, 0)
+	for slot in free {
+		if slot<0||slot>=n||is_free[slot]!=0 { return false }
+		is_free[slot] = 1
+	}
+	for i in 0..n { if !_whole(lives[i])||(is_free[i]!=0)!=(lives[i]<=0.0) { return false } }
+	return !owned||is_owned_sound(f, bits, lives, tokens, free, alive, birth)
+}
+
+const MOMENT_HEAD = 24
+const _MOST_TICK = 3600
+
+// A state with the tick of the preview it belongs to and how many bursts had been started.
+fn write_moment(state: [u8], tick, bursts: int) -> [u8] {
+	if len(state)==0||len(state)>MOST_BACK_BYTES||tick<0||tick>_MOST_TICK { return [] }
+	let to: [u8] = array(MOMENT_HEAD+len(state), 0)
+	for i in 0..len(state) { to[MOMENT_HEAD+i] = state[i] }
+	words.put_name(to, "SPFT")
+	words.put_all(to, 4, [1, tick, bursts, len(state)])
+	words.put(to, 20, digests.crc32(to)) // of everything, with a zero in its own place
+	return to
+}
+
+// The state is what follows MOMENT_HEAD. `clock` gets the tick and the bursts.
+fn check_moment(from: [u8], clock: [int]) -> bool {
+	if len(from)<=MOMENT_HEAD||len(from)>MOMENT_HEAD+MOST_BACK_BYTES||!words.has_name(from, "SPFT") { return false }
+	let tick = words.get(from, 8)
+	if words.get(from, 4)!=1||tick<0||tick>_MOST_TICK||words.get(from, 16)!=len(from)-MOMENT_HEAD { return false }
+	let copied = from[0..len(from)]
+	words.put(copied, 20, 0)
+	if digests.crc32(copied)!=words.get(from, 20) { return false }
+	clock[0] = tick
+	clock[1] = words.get(from, 12)
+	return true
+}
+
+fn _state() -> [int] {
+	let bits = array(2*SLOT, 0)
+	bits[_AGE] = 0x3f000000 // 0.5
+	bits[_LIFE] = 0x40000000 // 2
+	bits[0] = 0x3fc00000 // 1.5
+	bits[SLOT+_AGE] = -0x40800000 // -1
+	return bits
+}
+
+test "a file to look for faults" {
+	let bits = _state()
+	let lives = [0x3fc00000, 0] // 1.5 and 0
+	let file = write_faults(bits, lives, 7, 9, [1, 2, 1], 1000000)
+	assert len(file)==HEAD+2*132+12&&check(file)==NONE
+	assert len(write_faults(bits, lives, 7, 9, [1, 2, 1], 100))==0
+	let word = array(len(file)/4, 0)
+	words.get_all(file, 0, word)
+	let f: [f32] = array(len(word), 0.0)
+	f[12] = 1.5
+	f[12+_AGE] = 0.5
+	f[12+_LIFE] = 2.0
+	f[12+SLOT+_AGE] = -1.0
+	f[12+2*SLOT] = 1.5
+	let counts = array(8, 0)
+	let box: [f32] = array(6, 0.0)
+	assert inspect(f, word, counts, box)
+	assert join(map(counts, x => str(x)), " ")=="1 1 0 0 0 0 0 0"&&box[0]==1.5&&box[3]==1.5
+	let all = Findings { code: NONE, slots: 2, sum: 5, frame: 9, revision: 7, counts, has_box: true, box }
+	assert contains(report(all, true, false), "\"worldBoundsMin\": [1.5, 0, 0],\n")&&!contains(report(all, false, false), "world")
+	assert contains(report(all, false, true), "\"gpuFrameSerial\": 9,\n")
+	assert len(bundle(all, array(FRAME*3, 1)))>1000&&len(bundle(all, array(FRAME*181, 1)))==0
+	file[100] = file[100]^1
+	assert fault(check(file))=="GPU checkpoint CRC32 mismatch"
+	assert check(file[0..len(file)-1])==SHORT&&check(file[0..40])==SHORT_HEAD
+}
+
+test "a moment of a preview" {
+	let state: [u8] = array(5, 3)
+	let file = write_moment(state, 12, 4)
+	let clock = array(2, 0)
+	assert check_moment(file, clock)&&clock[0]==12&&clock[1]==4&&len(file)==29
+	file[28] = 4
+	assert !check_moment(file, clock)
+	assert len(write_moment(state, 3601, 0))==0
+}

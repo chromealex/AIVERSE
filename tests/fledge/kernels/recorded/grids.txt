@@ -1,0 +1,286 @@
+buffer cost0 4*1 2*0 17*1 0 10*1 2*0
+buffer goals0 1f
+buffer values0 35*0
+buffer counter0 4*0
+buffer out0 35*0
+run grid_field clear 35 7 5 23 1 0 23 2*0 : values0 counter0
+run grid_field plant 1 7 5 23 1 0 23 2*0 : cost0 goals0 values0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field sweep 35 7 5 23 1 0 23 2*0 : cost0 values0 counter0
+run grid_field directions 35 7 5 23 1 0 23 2*0 : cost0 values0 out0
+check values0 35 532249657576
+check out0 35 161548318834
+buffer cost3 2*0 4*1 0 1 3*0 10*1 3*0 1 0 2*1 0 5*1 0 11*1 0 1 3*0 1 0 8*1 0 3*1 2*0 1 0 5*1 0 9*1 0 3*1 0 1 0 1 2*0 1 2*0 4*1 0 5*1 0 6*1 0 2*1 0 1 0 4*1 2*0 2*1 0 2*1 0 2*1 0 2*1 0 3*1 0 4*1 0 2*1 0 4*1 0 1 0 11*1 2*0 2*1 0 5*1 0 2*1 0 1 3*0 3*1 0 3*1 2*0 2*1 0 10*1 0 1 0 2*1 0 2*1 3*0 2*1 0 1 2*0 5*1 0 3*1 0 5*1 0 1 0 1 0 3*1 0 3*1 0 8*1 2*0 3*1 0 7*1 0 2*1 0 2*1 0 7*1 3*0 5*1 0 1 0 2*1 2*0 5*1 0 1 0 2*1 3*0 1 0 2*1 0 2*1 0 3*1 3*0 5*1 0 2*1 0 1 2*0 2*1 0 1 0 1 0 9*1 2*0 6*1 0 1 0 5*1 5*0 4*1 0 6*1 0 30*1 0 2*1 0 9*1 0 1 0 10*1 3*0 9*1 0 1 0 1 0 1 0 4*1 2*0 3*1 3*0 1 0 3*1 0 4*1 0 12*1 0 3*1 0 3*1 2*0 3*1 0 3*1 0 9*1 0 1 0 5*1 0 4*1 2*0 1 0 1 0 3*1 0 2*1 2*0 4*1 0 4*1 0 3*1 2*0 2*1 0 8*1 0 8*1 0 3*1 0 9*1 0 3*1 0 5*1 0 4*1 0 1 2*0 4*1 0 4*1 3*0 2*1 0 1 0 1 0 4*1 0 1 0 2*1 0 10*1 0 4*1 0 4*1 0 4*1 0 3*1 2*0 2*1 0 2*1 0 2*1 2*0 7*1 0 5*1 0 2*1 0 6*1 0 5*1 2*0 4*1 0 1 0 1 0 8*1 0 3*1 0 4*1 2*0 2*1 0 3*1 0 4*1 0 3*1 2*0 4*1 0 7*1 0 2*1 0 1 2*0 1 0 4*1 0 4*1 0 5*1 0 2*1 3*0 2*1 2*0 1 0 1 0 2*1 0 6*1 0 5*1 2*0 4*1 3*0 2*1 0 1 2*0 1 0 10*1 0 12*1 0 8*1 0 2*1 0 1 0 8*1 3*0 1 2*0 2*1 0 5*1 0 2*1 0 4*1 0 2*1 0 2*1 2*0 1 0 1 2*0 2*1 0 6*1 4*0 1 0 4*1 0 1 2*0 3*1 0 3*1 0 5*1 2*0 11*1 0 3*1 3*0 1 2*0 3*1 2*0 8*1 0 3*1 2*0 2*1 2*0 7*1 0 2*1 0 9*1 0 1 3*0 6*1 0 1 2*0 3*1 0 8*1 0 3*1 0 6*1 0 1 0 1 0 1 2*0 1 2*0 2*1 0 1 0 4*1 0 1 0 8*1 2*0 4*1 0 4*1 0 3*1 0 2*1 0 6*1 4*0 4*1 0 4*1 2*0 6*1 0 4*1 0 1 0 4*1 0 3*1 0 2*1 0 6*1 0 4*1 2*0 3*1 0 2*1 0 1 0 3*1 0 5*1 12 1b 2d5 b2 f 20 30f 74 6 51 24b 56 a 7f 44e cf 80000008 ec 449 5b 80000003 104 357 1e 8000000d 10e 1fb 9c 1 1fb 10e 9c 0 233 365 b5 b 24b 51 56 9 2bb 59 7c e 2d5 1b b2 10 30f 20 74 7 357 104 1e 8000000c 3cb 1f3 d5 5 3d4 108 1f 2 449 ec 5b 80000004 4ad 1de 78 80000011 1b 2d5 b2 10 20 30f 74 7 51 24b 56 9 59 2bb 7c e ec 449 5b 80000004 104 357 1e 8000000c 108 3d4 1f 2 10e 1fb 9c 0 1de 4ad 78 80000011 1f3 3cb d5 5 1fb 10e 9c 1 24b 51 56 a 2d5 1b b2 f 30f 20 74 6 357 104 1e 8000000d 365 233 b5 b 449 ec 5b 80000003 44e 7f cf 80000008 1fb 10e 9c 0 10e 1fb 9c 0 3d4 108 1f 1 ec 449 5b 2 449 ec 5b 2 3cb 1f3 d5 3 20 30f 74 4 30f 20 74 4 7f 44e cf 5 24b 51 56 6 51 24b 56 6 233 365 b5 7 357 104 1e 8 104 357 1e 8 2bb 59 7c 9 1b 2d5 b2 a 2d5 1b b2 a 4ad 1de 78 b
+buffer goals3 f6 47 1d8 416
+buffer values3 1200*0
+buffer counter3 4*0
+buffer out3 1200*0
+run grid_field clear 1200 28 1e 4b0 4 0 4b0 1 0 : values3 counter3
+run grid_field plant 4 28 1e 4b0 4 0 4b0 1 0 : cost3 goals3 values3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field sweep 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 counter3
+run grid_field directions 1200 28 1e 4b0 4 0 4b0 1 0 : cost3 values3 out3
+check values3 1200 452676953048
+check out3 1200 13030348255
+buffer cost 2 0 3 1 2 2*3 4 0 3 2*4 3 1 2*3 2 1 4 2 3 3*0 3 1 2 3 3*4 2*3 4 0 2*3 4 3 4 3 2 4 2 2*1 2*2 3 0 4 1 2*0 2*1 2*3 0 1 2*3 2*1 0 1 0 2 0 2*1 2*0 1 2*0 2*2 4 2*3 2 0 2 4 2*3 1 0 2 0 4 2*1 3 1 2 2*0 4 3 0 2*3 4 2*3 2*0 1 3 0 4 3 0 2 0 2*1 2*2 4 3*0 2 3 2 1 4 0 3 4 2 1 3 2*4 0 4 2 3 2 0 2 3 2*4 1 2 0 2*1 4 2 4 0 3 2 0 2*4 0 2*2 4 0 1 2*0 2*1 2*0 2*4 2*0 3*4 1 4 1 4 3 1 0 3 2*4 3 0 4 2*2 3 4 0 2*3 0 2*2 2*4 4*2 3 4 2*2 0 2 0 3 0 3 1 2*4 3 1 2 3 4 2 0 1 0 2 0 2 0 3 1 2*0 3 0 2 1 3*0 4 1 3*4 2 2*0 2 1 4 2*0 4 2*2 2*3 0 2*3 1 4 1 0 2 3*1 0 3 0 4 1 0 2 1 3 4 3 4*4 0 2 1 2*2 1 3 2*1 0 1 4 2*1 3 4 2 4 0 4 1 2*2 2*0 2*1 2 1 0 2*2 0 4 2 3*1 4 1 0 2*4 5*0 4 1 2*3 3*1 4 3 2*0 3*3 4 1 2*3 0 2*1 4 1 0 2 0 2*3 1 0 2 2*1 3 2 1 2 2*0 3 0 2 0 4 2*2 1 0 2*1 2 3*1 3 0 3 1 4 3 4 3 4 3 2 1 2*4 2 0 1 4 3 2 0 1 0 2*4 0 1 2 3*0 2 4 0 1 2 4 1 2*2 3 4 3 0 3 2*0 4 2 0 4 2 0 3 1 2*0 2*4 2 4 1 2 0 4 0 3 2*2 3 2*2 0 3 2 1 3 3*0 2 1 2*2 1 4 2*3 4 3 3*1 3*4 2*2 4*4 1 2 2*4 2 4 3*0 1 3 2*2 0 2 0 4 1 2 2*4 2*0 3 2*4 2 4 0 1 2*3 2 4 0 4 2*3 1 2 0 2 4 0 1 4 1 4 1 4 0 1 3 0 4 1 2 1 4 0 3 2 3 1 4 2 0 3*3 4 2 3 1 2 2*3 0 4 0 2*4 3 1 3 2*0 2 1 4 2 0 1 2 4 2 2*4 0 1 4 2 4 2 1 2 2*4 3 2 4 0 3 0 2 2*1 2*2 3 2*1 2 2*0 2*2 3*1 2*3 3*1 0 3 2 0 2*1 3 1 0 2 0 4 2*0 2*1 3 2 4 2*3 0 4 2*0 4 2*1 3 1 0 2 2*4 0 4 0 3 1 2*4 2 3 0 3 0 3 2 1 2 0 2*1 0 2 4 1 0 4 0 3 2 1 2*4 2*0 2 0 1 3 4 1 4 2 3 2 2*3 0 3 0 1 2 1 2 3*0 2 2*4 0 4 3*0 3 0 2*2 4 2 3 4 2*1 2*0 2*4 0 3*4 1 4 1 4 3 3*0 3 0 2 3 0 2 0 2*2 3 4 2*2 2*4 0 2 2*4 2 0 2*2 3 4 2*2 4 2*2 2*3 1 0 4 3 1 2 3 4 2 0 1 4 1 2 0 3 1 4 3 2*1 4 2 4 0 1 3*4 2 4 2 1 0 2 3 2 3 2 1 4 2*3 1 3*0 3 2 1 5*0 3 2 4 1 0 1 2*0 2 4 1 3 4 2*1 2 3 2 3 2 0 3 0 2 0 4 3 2 0 1 3 4 2 2*0 2 0 3 0 2*2 2*1 2 3*1 2 1 2*0 1 0 2 4 3 0 1 4 3 2*2 3 2 4 0 3 1 0 2*3 2*1 2*3 0 3 1 4 1 3 0 2*1 4 1 2*2 2*3 1 4 2*0 2*1 3 2 1 0 1 3 4 2 1 4 2*2 1 3 1 3 2 0 4 0 3 1 0 1 4 3 4 3 4 3 0 1 4 0 3 4 1 4 3 3*2 4 0 3 1 2 0 2*2 3 1 2 4 1 2*2 3 4 3 4 3 0 2 3 4 2 2*0 2*2 4 1 3 1 0 3 2*4 3 1 3 1 4 0 2*2 3 0 3 2 3*0 2 1 2*2 1 4 2*3 4 3 2*1 2*0 2*2 1 2*4 1 0 2*4 1 2 4 0 2 2*4 2*1 3 0 2*4 2 1 3 2*2 4 3 2 0 2 4 1 3 0 1 3 4 0 2 4 2 4 0 3 1 2 1 2*0 2 1 4 1 4 1 0 3 2 1 2*0 3 2*0 3 4 2*3 2*0 3 1 4 0 2 3 4 3 1 2 1 2 2*0 2*2 3 0 3 2*4 3 1 2*3 2 1 4 2 3 0 2 0 3 1 2 3 2*0 2*4 2*3 4 2*0 2*3 4 0 2 4 3*3 2 2*3 2*0 1 4 0 1 4 2*2 0 3 0 1 0 2 2*1 0 3*1 2*0 3 2*1 0 2*3 2*0 2 4 3 2*0 2 4 0 4 0 3 2*1 2 0 4 2*1 0 4 3 2 4 2*0 3 1 3 1 0 3 0 3 1 3 1 0 2 1 2 1 2 1 2*0 4 2*1 2 3 0 1 2*4 3 4 2 1 3 4*4 0 3 2 4*3 4 1 4 2*1 3*0 2*4 0 4 0 1 3 4 2*2 4 0 2*1 2 0 2*1 2*4 1 3*4 2*0 4 1 3*0 1 0 3 0 2 3 0 2 0 2*2 2*0 3*3 2*2 0 3 2*2 3 1 2 0 3 2*0 2 4 0 2*2 3 0
+buffer sources 3c1 2*10 80008 106 20 0 80008 17a 10 8 80008 3a6 20 10 80008 25a 10 8 80008 3e1 0 10 80008 4e4 20 18 60008 472 8 18 60008 1b0 18 8 80008 4fc 10 18 60008 38 8 0 80008 40f 0 10 80008 35b 0 10 80008 2b 28 0 80005 249 0 8 80008 42e 20 10 80008 352 28 10 80005 63 8 0 80008 31e 20 10 80008 3d8 20 10 80008 472 8 18 60008 4ee 0 18 60008 511 20 18 60008 1b 18 0 80008
+buffer values 1536*0
+buffer counter 4*0
+run grid_field clusterClear 1536 2d 1e 546 18 8 3*0 : sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+run grid_field clusterSweep 1536 2d 1e 546 18 8 3*0 : cost sources values counter
+check values 1536 718842608624
+buffer cost 2 4 0 1 2 0 2*1 2*0 3 4 3 0 3 2 4 2 0 4 2 0 2*2 4 1 3 1 2*3 2*4 3 2*0 3 1 4 1 2*0 3 2 3 0 3*2 0 2*4 2*1 0 2*3 4 3 1 0 4 3*2 1 2*4 1 3 4 0 1 2*0 4 3*2 1 2 3 0 2*2 1 2*0 3 2*2 4 3 2 3 2*4 5*0 1 2*3 0 3 2*2 3 3*2 4 2 0 2 1 0 1 4 1 4 0 1 0 2*1 3 0 2 1 0 2*3 2 3 0 1 4 0 3*3 2*0 4 2 3 1 0 2*3 4 1 4 1 4 2 3 4 1 3 2 0 2 3 2*1 2*0 2*4 0 4 0 4 2 4 2*0 1 0 2*4 0 3 4 3 2 4 2 2*1 2*2 0 2*4 0 2 0 2*1 3*3 0 3 2*0 2*1 3*0 2 3 1 0 3 2*0 3 2 0 2 0 4 1 0 2 4 2*0 3 0 2*1 2 1 0 2*1 3 1 0 4 1 2*4 3 0 1 0 3*3 1 3 1 4 3 4 4*0 1 4 3 2*2 4 3 4 1 4 0 4 0 4 2 1 3 4*4 1 3 4 2 3 2*4 1 0 1 2*0 1 3 4 1 2 4 0 1 3 0 2*2 4 0 2*1 2*2 0 1 4 0 3 2 3 2*1 4 3*0 4 0 1 3 2*2 0 3 2 1 0 2 1 2*3 0 3*4 3 2 0 4*2 3 4 2 0 4 2*2 2*3 1 2*4 3 1 2 3 0 2*2 3 2 4 2 0 4 2 3 1 2 2*1 0 4 2 1 0 3 4 0 4 2 1 4 1 4 2*2 3 0 1 2*2 3 0 1 2 2*0 1 0 1 3 3*0 4 3*1 0 3 4 3 3*4 0 1 2 3 3*0 2 4 1 2 3 1 4 2*1 3 4 2*0 4 2*2 2*3 2 4 2 4 2*0 4 2*2 1 4 0 3*1 4 2*1 4 3 2*2 0 4 1 2*3 3*1 0 2*3 4 2 3 1 4 1 3 3*1 0 1 2*2 2*3 0 2 3 0 2*1 3 2 1 2 2*3 1 0 1 4 2*2 1 3 1 0 2 3*1 2*0 1 3 2 1 2 1 0 4 0 2*4 2 2*3 4 1 4 0 2*2 0 2 4 3 1 4*2 0 1 4 1 0 1 2*2 3 4 3 4 3 1 2 2*0 4 2 1 2*2 4 1 3 1 2*3 2*4 3 1 3 1 4 1 3 2*0 2 1 3 3*2 1 3*0 2*1 2*0 3 4 3 3*1 3*4 0 2*4 0 3 0 4 1 0 2 4 3*2 1 0 1 3 0 2*4 2*0 4 1 2 2*4 0 2 0 2 4 0 2 2*0 1 3 4 2*3 0 2 4 2*3 1 2 1 4 0 3 2 0 2 2*0 4 2*1 3 2*4 1 2 1 0 3*3 2*1 0 2 4*3 4 0 1 2 0 2 3 0 4 1 4 1 3*0 1 2*3 0 3 0 4 2 3 2*1 3 1 2 3 0 1 4 2 4 2 0 2*3 2*0 3 2 4 3*3 2*0 2*3 2 0 2*4 1 4 3*2 1 0 3 2 2*1 2 4 0 1 2 0 3 1 3*3 2 0 2 0 4 0 3 0 4 1 2 3 2*1 3*0 4 9 29 10b 2e 80000004 2a 27f 8d 0 42 31f 19 5 a4 1b3 83 6 d8 129 20 2 10b 29 2e 80000003 1b3 a4 83 7 1ef 57 3e 80000008 27f 2a 8d 1 29 10b 2e 80000003 2a 27f 8d 1 57 1ef 3e 80000008 a4 1b3 83 7 10b 29 2e 80000004 129 d8 20 2 1b3 a4 83 6 27f 2a 8d 0 31f 42 19 5 2a 27f 8d 0 27f 2a 8d 0 d8 129 20 1 10b 29 2e 2 29 10b 2e 2 42 31f 19 3 a4 1b3 83 4 1b3 a4 83 4 1ef 57 3e 5
+buffer queries 2*2db 2*0 14b 1bd 2*0 22d 1d0 2*0 2bc 222 28 0 113 b7 2*0 2cb 1bc 2*0 e7 233 2*0 e7 121 2*0 2c0 2ba 2*0 2*93 2*0 29a 2b9 28 0 1ba 77 2*0 2b6 273 2*0 33 1ac 2*0 89 10b 2*0 200 140 2*0 1c9 5c 2*0 214 317 28 0 2*66 2*0 29 237 2*0 1b3 314 2*0 137 23d 2*0 11a 247 2*0 11a 82 2*0
+buffer scratch 58032*0
+buffer items 616800*0
+buffer results 96*0
+buffer path 19200*0
+run grid_paths aStar 24 20 19 18 320 972 1919 320 3*0 320 6 : cost queries scratch items results path
+check results 96 237327985800
+check path 19200 464204534922
+buffer cost 5*1 0 2*1 0 1 0 6*1 0 3*1 4*0 3*1 0 1 0 2*1 0 4*1 0 1 0 2*1 0 5*1 0 2*1 3*0 3*1 0 2*1 0 3*1 2*0 2*1 0 2*1 0 6*1 0 5*1 0 11*1 0 1 0 4*1 0 3*1 2*0 1 0 1 0 3*1 0 3*1 0 3*1 0 10*1 2*0 11*1 0 1 0 2*1 0 1 0 4*1 0 4*1 0 1 0 1 0 2*1 0 2*1 0 4*1 0 9*1 0 2*1 0 5*1 0 3*1 0 5*1 0 2*1 0 4*1 0 4*1 0 8*1 2*0 6*1 2*0 1 0 1 0 3*1 0 14*1 0 4*1 0 6*1 0 1 0 3*1 0 4*1 0 8*1 0 8*1 0 10*1 0 9*1 0 1 0 2*1 0 5*1 0 1 3*0 1 0 3*1 0 3*1 0 1 0 3*1 0 2*1 0 1 0 2*1 0 3*1 0 3*1 0 2*1 0 10*1 0 3*1 2*0 2*1 0 9*1 0 5*1 0 6*1 0 5*1 3*0 10*1 0 2*1 0 2*1 0 2*1 0 8*1 3*0 6*1 0 4*1 0 10*1 0 1 0 5*1 0 5*1 0 1 2*0 3*1 0 1 0 5*1 0 10*1 0 1 2*0 4*1 0 1 2*0 1 0 14*1 0 1 0 1 0 3*1 2*0 2*1 0 2*1 0 1 0 10*1 2*0 3*1 2*0 1 0 5*1 2*0 6*1 0 1 0 10*1 0 2*1 3*0 3*1 0 1 0 1 0 4*1 0 2*1 0 8*1 0 6*1 0 2*1 0 2*1 0 2*1 0 1 3*0 4*1 0 2*1 0 7*1 2*0 1 2*0 2*1 2*0 2*1 0 1 0 2*1 0 4*1 0 7*1 2*0 1 0 2*1 0 6*1 2*0 1 0 2*1 0 1 0 1 0 3*1 0 5*1 0 1 2*0 1 0 8*1 2*0 2*1 2*0 17*1 2*0 3*1 2*0 6*1 2*0 6*1 0 2*1 9 ae 311 d8 80000008 173 1b1 4a 0 180 18c 7f 80000004 18c 180 7f 80000003 1b1 173 4a 1 1e9 1b7 1d 5 1f2 23f 3e 2 227 2c6 58 7 2c6 227 58 6 173 1b1 4a 1 180 18c 7f 80000003 18c 180 7f 80000004 1b1 173 4a 0 1b7 1e9 1d 5 227 2c6 58 6 23f 1f2 3e 2 2c6 227 58 7 311 ae d8 80000008 173 1b1 4a 0 1b1 173 4a 0 1f2 23f 3e 1 18c 180 7f 2 180 18c 7f 2 1e9 1b7 1d 3 2c6 227 58 4 227 2c6 58 4 ae 311 d8 5
+buffer queries 2*72 2*0 123 5f 2*0 21b 2d 2*0 305 2d8 28 0 162 1df 2*0 163 cd 2*0 ed 1a6 2*0 1cb 18d 2*0 5f 23e 2*0 2*92 2*0 16c e0 28 0 169 b8 2*0 2ff 2af 2*0 217 125 2*0 2e4 244 2*0 163 203 2*0 172 257 2*0 2ef 4e 28 0 2*297 2*0 289 15d 2*0 1d6 1bf 2*0 28c 12a 2*0 17f 129 2*0 27a 1e1 2*0
+buffer scratch 58032*0
+buffer items 616800*0
+buffer results 96*0
+buffer path 19200*0
+run grid_paths anyAngle 24 20 19 18 320 972 1919 320 3*0 320 6 : cost queries scratch items results path
+check results 96 304600675909
+check path 19200 765646046284
+buffer cost 2*1 0 5*1 2*0 3*1 0 2*1 0 2*1 2*0 2*1 3*0 3*1 0 4*1 0 2*1 2*0 1 0 2*1 0 1 0 6*1 2*0 1 0 13*1 0 2*1 0 2*1 0 5*1 0 3*1 0 4*1 0 1 2*0 1 0 3*1 0 1 0 2*1 2*0 3*1 0 4*1 0 2*1 4*0 1 0 4*1 2*0 7*1 0 1 0 2*1 4*0 1 0 2*1 0 1 0 13*1 0 2*1 0 2*1 0 2*1 2*0 3*1 0 1 0 4*1 2*0 1 0 6*1 0 2*1 4*0 10*1 0 6*1 0 1 2*0 1 3*0 2*1 0 1 0 3*1 2*0 4*1 0 2*1 0 9*1 3*0 3*1 2*0 1 0 5*1 0 1 0 4*1 0 11*1 0 1 0 1 0 1 2*0 2*1 0 9*1 2*0 8*1 0 2*1 0 5*1 0 1 0 10*1 0 14*1 0 10*1 0 1 2*0 1 5*0 1 0 3*1 0 3*1 0 2*1 2*0 1 0 2*1 0 1 3*0 1 0 1 0 1 0 4*1 2*0 1 0 1 2*0 5*1 0 1 2*0 2*1 0 1 3*0 1 0 2*1 2*0 6*1 0 2*1 2*0 1 0 4*1 0 9*1 0 2*1 0 7*1 0 1 0 2*1 0 5*1 0 4*1 0 1 0 5*1 2*0 7*1 0 9*1 0 2*1 2*0 1 0 6*1 2*0 4*1 0 5*1 0 4*1 0 1 0 2*1 0 5*1 0 2*1 3*0 3*1 3*0 1 0 4*1 2*0 1 0 1 0 16*1 0 9*1 0 4*1 0 1 0 28*1 2*0 11*1 0 2*1 2*0 7*1 0 2*1 0 4*1 0 3*1 2*0 7*1 0 4*1 0 2*1 0 1 0 1 0 6*1 0 4*1 0 7*1 2*0 7*1 0 5*1 0 3*1 0 3*1 0 8*1 0 3*1 0 1 2*0 1 0 2*1 0 3*1 0 2*1 0 12*1 0 3*1 0 6*1 9 1e 17d 64 80000008 43 1f1 7c 2 81 29f 50 0 cf e0 ba 6 e0 cf ba 7 165 6 c8 5 1cd 27e 2a 80000004 27e 1cd 2a 80000003 29f 81 50 1 6 165 c8 5 81 29f 50 1 cf e0 ba 7 e0 cf ba 6 17d 1e 64 80000008 1cd 27e 2a 80000003 1f1 43 7c 2 27e 1cd 2a 80000004 29f 81 50 0 81 29f 50 0 29f 81 50 0 43 1f1 7c 1 27e 1cd 2a 2 1cd 27e 2a 2 165 6 c8 3 cf e0 ba 4 e0 cf ba 4 1e 17d 64 5
+buffer queries 2*1c2 2*0 227 c3 2*0 4c 56 2*0 2fd 1e0 28 0 214 2b8 2*0 247 4 2*0 1e0 e 2*0 2e6 2a6 2*0 1f 1ab 2*0 2*295 2*0 24c 74 28 0 94 1aa 2*0 1a3 1b7 2*0 ee 3b 2*0 6 e7 2*0 b4 28f 2*0 238 134 2*0 29c 1d9 28 0 2*2ae 2*0 31d 181 2*0 40 31b 2*0 d4 16c 2*0 199 58 2*0 1ea 163 2*0
+buffer scratch 58032*0
+buffer items 616800*0
+buffer results 96*0
+buffer path 19200*0
+run grid_paths leap 24 20 19 18 320 972 1919 320 1 2*0 320 6 : cost queries scratch items results path
+check results 96 889483696229
+check path 19200 57548436632
+buffer cost 4 2*1 2 2*4 1 2 0 4 2*2 0 4 2*2 0 1 3 4 2 0 2 4 0 2 4 2*0 2*1 3 2*2 0 2 1 3 2*2 0 3 2*0 3 2*4 0 3 3*0 3 4 6*0 2 3 3*2 0 1 2*0 2 1 4 0 4 1 4 0 1 3 0 1 3 2 3 4 2*3 2 3 1 4 2 4*3 4 2 3 1 2 2*3 4 1 4 1 4 2 3 4 1 3 2 2*3 1 0 1 3 1 2 3 3*4 2*3 4 2*3 0 4 3 0 4 3 2 4 2*0 2*1 2*2 3 2*1 2 0 1 0 2 1 0 3 2 1 0 1 0 4 0 1 2 3 0 1 3*3 2*0 3 2*4 0 3 2 0 2 0 2*3 1 4 3 4 2*1 3 0 3 2 4 0 2*4 0 3 1 4 0 2*3 1 3 1 4 3 4 3*0 1 0 4 3 2 2*0 4 0 3 2 1 3*4 2 4*0 4 0 1 4 2 3 2 4*3 2*0 1 0 1 2 1 3 4 1 0 3 2 1 0 4 2*0 3 3*0 2 0 1 2 0 2*1 2*4 1 0 4 2*0 1 4 2*0 4 3 1 3 2 0 4 3 2 2*1 0 1 3*3 2*2 0 3 2*2 3 2*0 2 3 4 2*2 0 2*4 3 4 2*1 2*2 2*0 3 2*0 4 0 2 1 4 1 0 2 3 1 4 3 0 1 0 1 0 4 2 2*1 3 4 3 2 4 3 2 3 2 3 0 1 4 3 0 2 3 4 3 0 1 0 1 0 1 3 0 2 4 1 2 1 3 4 3 4*4 0 2 3 2*0 2 1 3 2*1 4 3 0 2*1 3 2*0 2 4 0 4 0 2*3 2 4 2 0 2 3*1 2 1 0 1 4 2 4 2*3 0 4 3 2*2 3 3*0 2*4 3 0 1 4 3 2*0 4 2 3 1 0 1 3 0 1 2*3 2*4 2 2*1 4 2 3 2*0 1 3 2 2*0 2 0 3 0 1 3 4 2 0 2 1 3 1 0 2 2*0 2*1 0 4 3 1 4 0 2 0 2*3 2*4 2 2*3 4 1 0 3 2 0 2*2 2*4 3 3*0 3 2 4 2*0 4 1 0 1 2 0 3 4 3 4 3 1 0 2*2 1 4 3 1 2 2*0 4 2 0 1 2 3*3 0 3 0 3 0 1 3 0 3 2 3 2 1 3 1 2*4 2*1 2 2*4 0 3 1 2*0 1 3*4 2*2 4 0 3 4 2 0 2 0 4 3*2 1 2 2*3 0 2 0 2 1 3 2*2 2*0 1 4 2 3*0 2 4 1 3 4 3 2*0 2*2 0 2*3 1 2 1 4 0 3 2 3 2 2*4 1 0 2 2*1 3 2 2*0 4 2*3 2 3 2*0 4 2 3 4 3 1 0 2 3 1 2 3 0 3 4 3 4 0 3 1 2*3 2 0 2 0 2 3 2*1 2*0 2*4 2*1 4 2 4 2 1 2 2*4 3 2 0 3 2 4 2 1 0 3 2 1 2*4 1 4 2*2 0 1 0 3 2 2*1 2 4 1 3 2 3 1 2*3 0 1 3*0 4 2*3 0 3 2 4 2*3 1 4 0 4 1 0 2 0 1 0 2 4 0 2*4 3 3*0 2*4 2 3 2 1 3 3*0 4 3 2*1 2 0 4 0 2 4 3 4 1 4 0 4 9 47 1ce 71 5 12b 27f 19 2 151 1dd 5c 80000003 179 214 31 80000008 192 1e0 6c 7 1dd 151 5c 80000004 1e0 192 6c 6 231 2fb 7e 0 2fb 231 7e 1 151 1dd 5c 80000004 192 1e0 6c 6 1ce 47 71 5 1dd 151 5c 80000003 1e0 192 6c 7 214 179 31 80000008 231 2fb 7e 1 27f 12b 19 2 2fb 231 7e 0 231 2fb 7e 0 2fb 231 7e 0 12b 27f 19 1 151 1dd 5c 2 1dd 151 5c 2 47 1ce 71 3 1e0 192 6c 4 192 1e0 6c 4 179 214 31 5
+buffer queries 2*184 2*0 50 274 2*0 153 24a 2*0 22c 245 28 0 197 1f2 2*0 28c 243 2*0 1e4 14c 2*0 21f 2bb 2*0 156 2c 2*0 2*2b4 2*0 63 fb 28 0 46 13f 2*0 220 227 2*0 172 26f 2*0 259 143 2*0 246 26 2*0 31a 245 2*0 1d7 165 28 0 2*1ac 2*0 14d 1b1 2*0 7e 2ec 2*0 1cb 14e 2*0 1fa 18a 2*0 18b 2c9 2*0
+buffer scratch 116064*0
+buffer items 1233600*0
+buffer results 96*0
+buffer path 19200*0
+run grid_paths bothEnds 24 20 19 18 320 12e4 1919 320 3*0 320 6 : cost queries scratch items results path
+check results 96 1001067596629
+check path 19200 187850960355
+buffer cost 0 7*1 0 4*1 0 4*1 0 1 2*0 4*1 0 5*1 0 1 0 5*1 0 2*1 0 7*1 2*0 12*1 0 12*1 0 1 0 3*1 0 4*1 0 6*1 0 3*1 0 8*1 0 6*1 2*0 4*1 0 3*1 0 11*1 0 1 0 9*1 2*0 1 0 1 0 1 0 3*1 0 4*1 0 10*1 0 5*1 2*0 7*1 0 4*1 0 7*1 0 2*1 0 1 0 7*1 0 3*1 0 5*1 0 5*1 0 6*1 0 3*1 0 8*1 0 15*1 0 1 0 12*1 0 1 0 2*1 0 3*1 0 4*1 0 10*1 2*0 2*1 0 1 0 2*1 0 9*1 0 8*1 0 3*1 2*0 11*1 0 14*1 2*0 1 0 12*1 0 1 0 9*1 0 5*1 0 9*1 0 2*1 0 6*1 2*0 4*1 0 2*1 0 1 0 12*1 0 6*1 0 2*1 0 2*1 0 4*1 0 7*1 0 4*1 0 4*1 0 7*1 0 1 2*0 8*1 2*0 4*1 2*0 3*1 2*0 1 0 1 0 15*1 0 12*1 0 2*1 0 1 0 7*1 0 3*1 0 1 0 6*1 0 1 2*0 1 0 1 0 6*1 0 1 0 1 0 9*1 0 2*1 0 17*1 0 4*1 0 6*1 0 13*1 0 7*1 0 7*1 0 1 0 2*1 2*0 8*1 0 1 0 10*1 0 1 0 1 0 13*1 2*0 1 0 4*1 0 4*1 0 2*1 0 8*1 0 2*1 2*0 6*1 2*0 6*1 0 12*1 2*0 12*1 0 3*1 0 2*1 0 9*1 0 4*1 0 7*1 0 20*1 0 4*1 0 4*1 0 12*1 0 6*1 0 5*1 0 13*1 0 2*1 2*0 1 0 10*1 0 12*1 0 4*1 0 11*1 2*0 3*1 0 8*1 0 9*1 0 2*1 0 6*1 0 10*1 0 12*1 0 5*1 0 6*1 3*0 15*1 0 10*1 0 1 0 12*1 0 17*1 0 1 0 10*1 0 9*1 0 2*1 0 4*1 0 12*1 0 3*1 0 7*1 2*0 4*1 0 4*1 2*0 1 0 17*1 0 5*1 2*0 3*1 0 1 0 5*1 2*0 5*1 0 3*1 0 2*1 0 4*1 0 5*1 0 12*1 2*0 4*1 0 4*1 0 1 0 3*1 0 13*1 0 6*1 0 5*1 0 2*1 0 4*1 0 4*1 0 3*1 0 5*1 0 4*1 2*0 1 0 12*1 0 12*1 0 3*1 0 13*1 0 12*1 0 12*1 2*0 6*1 0 1 4*0 4*1 0 4*1 0 26*1 0 1 0 2*1 0 6*1 0 2*1 0 8*1 2*0 10*1 0 1 0 1 0 6*1 0 2*1 0 3*1 3*0 1 0 10*1 0 1 0 5*1 0 3*1 2*0 8*1 0
+buffer queries 0 29 3 0 29 20 30 0 49 3c f4240 0 85 13 3 0 98 1b 30 0 b3 2b f4240 0 de 7 3 0 e5 1a 30 0 ff 9 f4240 0 108 29 3 0 131 34 30 0 165 e f4240 0 173 15 3 0 188 1c 30 0 1a4 4a f4240 0 1ee 19 3 0 207 3f 30 0 246 f f4240 0 255 1c 3 0 271 43 30 0 2b4 4 f4240 0 2b8 48 3 0 300 3f 30 0 33f f f4240 0
+buffer cells 12a 129 154 17f 1aa 1d6 201 22c 257 282 2ad 2d9 305 330 35b 387 3b3 3df 40b 437 463 48f 4bb 4e7 512 53e 56a 569 568 53b 50e 4e1 4b4 488 45c 42f 402 3d6 3aa 37e 352 2a5 2d2 2fe 32a 356 382 3ae 3da 406 432 45e 48a 4b6 4e3 510 53c 568 569 56a 56b 56c 56d 56e 56f 570 571 572 573 574 575 576 577 215 1ea 1bf 193 167 168 169 195 1c1 1ed 219 245 271 29e 2ca 2f6 323 350 37d 3aa 3d7 404 431 45e 48a 4b6 4e3 510 53c 568 569 56a 53f 513 4e7 4bb 490 465 439 40e 40f 410 3e5 3ba 38e 363 338 30d 30e 2e2 2e3 2b7 28b 260 235 209 1de 1b2 186 159 29d 271 245 219 1ed 1c1 195 169 168 167 13b 10f e3 e2 b5 88 5b 2f 3 220 21f 21e 1f1 1c4 1c3 196 169 168 167 192 1bd 1e8 214 240 26c 297 2c2 2ee 31a 345 371 39d 3c9 3f5 421 44d 167 168 169 195 1c1 1ed 219 245 271 29e 2ca 2f6 323 350 37d 3aa 3d7 404 431 45e 48a 4b6 4e3 510 53c 568 569 56a 53f 513 4e7 4bb 490 465 439 40e 3e2 3b6 38b 38c 38d 362 336 79 a4 a3 ce fa f9 f8 441 46d 499 498 497 4c2 4c1 4c0 4ec 517 542 541 540 53f 56a 569 568 53b 53a 539 538 537 536 535 534 533 47f 452 425 3f9 3cd 3a1 375 349 348 23b 266 265 290 2bb 2e7 2e6 312 33d 33c 33b 33a 339 364 38f 38e 3b9 3e4 410 43b 43a 439 464 48f 4bb 4e7 512 53e 56a 569 568 567 566 565 564 563 536 535 534 55f 55e ec 119 145 171 19d 1c9 1f5 222 24e 27a 2a6 2d2 2fe 32a 356 382 3ae 3da 406 432 45e 48a 4b6 4e3 510 53c 568 569 56a 56b 56c 56d 56e 56f 570 571 572 573 574 575 576 577 578 54d 521 4f5 4c9 49d 471 446 41a 41b e6 111 13d 169 168 167 166 165 190 1bb 1ba 1b9 18c 160 2be 2e9 314 340 33f 33e 33d 33c 33b 33a 339 365 391 3bd 3e9 415 441 46d 499 498 497 3ca 39e 372 346 31a 2ef 2c4 298 26c 240 214 1e9 1be 193 167 168 169 196 1c3 1c4 1f1 21e 24b 278 2a5 2d2 2ff 32b 582 583 584 558 52c 500 4d4 4a9 47e 452 426 3fa 3ce 3a2 376 34a 31f 2f3 2c7 29b 26f 243 217 1eb 1bf 193 167 168 169 195 1c1 1ed 219 245 271 29e 2ca 2f6 323 350 37d 3aa 3d7 404 431 45e 48a 4b6 4e3 510 53c 568 569 56a 56b 56c 56d 56e 56f 570 571 572 573 574 575 576 577 578 54d 54e 54f 524 4f9 4ce 1f2 1f1 1c4 1c3 196 169 168 167 193 1bf 1eb 217 243 26f 29b 2c7 2f2 31d 349 375 3a1 3cc 3f8 424 450 289 2b4 2df 30a 335 334 333 35e 389 3b4 3df 40b 437 463 48f 4bb 4e7 512 53e 56a 569 568 53b 50e 4e1 4b4 488 45c 42f 402 3d5 3a9 37d 350 323 2f6 2ca 29e 271 245 219 1ed 1c1 195 169 168 167 193 1bf 1eb 217 243 26f 29b 2c7 2f2 31e 34a 376 3a2 3ce 3fa 426 589 55e 533 508 4dd 4b1 485 459 42e 403 3d8 3ac 380 354 328 31a 2ef 2c4 298 26c 240 214 1e9 1be 193 167 168 169 195 1c1 1ed 219 245 271 29e 2ca 2f6 323 350 37d 3aa 3d7 403 295 26a 23e 212 1e7 1bc 191 166 167 168 169 195 1c1 1ed 219 245 271 29e 2ca 2f6 323 350 37d 3aa 3d7 404 431 45e 48a 4b6 4e3 510 53c 568 569 56a 53f 513 4e7 4bb 490 465 439 40e 40f 410 3e5 3ba 38e 363 338 30d 30e 2e2 2e3 2b7 28b 260 235 209 1de 1b2 186 15b 130 104 d8 389 35c 35b 35a a9 d5 101 12d 159 186 1b2 1de 209 235 260 28b 2b7 2e3 2e2 30e 339 364 38f 38e 3b9 3e4 410 40f 40e 439 464 48f 4bb 4e7 512 53e 56a 569 568 53b 50e 4e1 4b4 488 45c 42f 402 3d5 3a9 37d 350 323 2f6 2ca 29e 271 245 219 1ed 1c1 195 169 168 167 192 1bd 1e8 214 240 26c 297 2c2 2ee 31a 346 372 f2 11e 14a 176 1a2 1ce 1fa 226 252 27e 2aa 2d6 2d7 303 32f 35b 387 3b3 3df 40b 437 463 48f 4bb 4e7 512 53e 56a 569 568 53b 50e 4e1 4b4 488 45c 42f 402 3d5 3a9 37d 350 323 2f6 2ca 29e 271 245 219 1ed 1c1 195 169 168 167 166 165 138 10c df b3 86 85 319 31a 2ee 2c2 295 269 23d 211 1e5 1b9 18c 160 134 108 dc
+buffer results 96*0
+buffer path 35904*0
+run grid_paths pull 24 2c 22 18 5d8 2*0 5d8 5*0 : cost queries cells results path
+check results 96 238857989296
+check path 35904 50407367777
+buffer base 4 2 3 0 2 0 2*3 0 1 4 1 4 2 3 4 1 3 2 2*3 0 2*1 3 1 2 3 3*4 3 0 4 2*3 0 4 3 2 2*0 3*3 0 2*1 2*2 3 2*1 2 0 2 0 1 3 0 2*1 2*3 4*1 2 3 2*1 3 1 2*0 2*2 4 3 2*0 3 2 4 2*3 1 0 2 1 3 1 0 3 1 2 4 1 2*4 2*3 4 3 0 2 3 2 1 0 4 3 4 0 1 2 2*0 2 4 2*1 2 3 2 1 4 0 4 2*2 1 3 2*0 1 4 0 1 3 0 3 0 3 0 3 4 1 4 2*1 0 2 2*4 3 2 1 3 4 2*2 4 2 2*0 2*2 1 2*0 1 3 2 3 0 1 4 3 1 3*4 3 2*4 3 2 0 1 2 1 3 0 2 0 3*2 0 4 2 0 1 2 0 3 4 0 2 2*4 0 2 2*3 1 2*4 3 1 2 3 0 2*2 3 2 3*0 2 4 2 3 2*0 2 2*1 2*4 1 4 0 3 4 0 2 4 3 0 1 4 2*2 2*3 1 2 0 3 4 3 2 2*1 0 1 3 2 4 4*1 0 4 3 4*4 1 3*0 2*2 1 3 2*0 1 4 0 4 2*1 3 4 2 4 2*2 2*3 2 0 2 4 3 0 2*1 0 1 4 2*0 4 2 4 3 0 1 4 0 1 3 0 3 0 3*4 0 1 2*0 4 2*3 0 3*3 4 1 2*3 1 3 0 4 1 0 2 2*3 1 4 2 2*1 3 2 0 2 0 3 4 2 1 4 2*2 1 3 1 3 2 0 2*1 3 1 3 0 4 3 0 3 4 3 2 0 2 0 4 2 0 1 4 3 3*2 2*4 0 1 3*2 0 3 1 0 3*1 0 2 3 4 0 3 0 3 1 2 3 4 0 4 0 2*2 4 1 0 2 4 1 2 3*3 0 3 1 0 1 2*3 2 1 3 2 2*0 2 0 2*2 1 4 3 0 4 1 2 4 0 1 0 2*4
+buffer ends 152 12f 2*0 1b9 7c 1 0 e 5a 2*0 1b 82 1 0 f9 102 2*0 117 109 1 0 89 12f 2*0 1c6 1e 1 0
+buffer cost 3840*0 2*9 7d 83 2 6f 10f cc 80000008 bb c0 92 1 c0 bb 92 0 dc b1 93 5 12f 1cf 26 80000003 15d 1ca 6b 7 1ca 15d 6b 6 1cf 12f 26 80000004 7d 9 83 2 b1 dc 93 5 bb c0 92 0 c0 bb 92 1 10f 6f cc 80000008 12f 1cf 26 80000004 15d 1ca 6b 6 1ca 15d 6b 7 1cf 12f 26 80000003 c0 bb 92 0 bb c0 92 0 9 7d 83 1 12f 1cf 26 2 1cf 12f 26 2 dc b1 93 3 1ca 15d 6b 4 15d 1ca 6b 4 6f 10f cc 5
+buffer scratch 19472*0
+buffer items 493568*0
+buffer results 32*0
+buffer path 3840*0
+run grid_planner begin 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : base ends cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 406572449248
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 1 f00 6 : cost scratch results path
+check results 32 49510380306
+check path 3840 888771297563
+buffer changes0 35 2 10c 0 80000003 1 128 0 b3 2 80000000 0 61 3 1d4 0
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes0 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 592187200171
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 2 f00 6 : cost scratch results path
+check results 32 653134447812
+check path 3840 654904444175
+buffer changes1 53 0 a4 0 80000001 0 a2 2 ce 4 80000004 1 11e 0 8d 3
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes1 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 376602284556
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 3 f00 6 : cost scratch results path
+check results 32 242174702639
+check path 3840 565504663677
+buffer changes2 b4 4 66 0 80000002 0 13d 3 9c 1 80000003 1 155 0 14e 3
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes2 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 75913826825
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 4 f00 6 : cost scratch results path
+check results 32 53613245226
+check path 3840 224780370289
+buffer changes3 b3 3 12a 0 80000005 1 16d 3 9 2 80000001 1 18a 3 22 0
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes3 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 64337575364
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 5 f00 6 : cost scratch results path
+check results 32 475605592397
+check path 3840 412291356825
+buffer changes4 f3 3 13 1 80000001 1 15e 1 16a 4 80000002 0 61 1 18d 3
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes4 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 937749227098
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 6 f00 6 : cost scratch results path
+check results 32 119076719358
+check path 3840 12888133629
+buffer changes5 d1 0 5e 0 80000004 1 1ac 3 80000004 1 e9 3 1c 1
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 7 0 f00 6 : changes5 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 273675080839
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 7 f00 6 : cost scratch results path
+check results 32 119076719358
+check path 3840 12888133629
+buffer changes6 1c3 4 65 4 80000004 1 1ab 0 1ce 0 80000002 1 2a 0 12b 0
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes6 cost scratch items
+run grid_planner search 8 18 14 8 1e0 982 3c40 1e0 3*0 f00 6 : cost scratch items results
+check results 32 871605257261
+run grid_planner follow 8 18 14 8 1e0 982 3c40 1e0 2*0 8 f00 6 : cost scratch results path
+check results 32 595249005099
+check path 3840 496272801841
+buffer changes7 52 4 f7 0 80000004 1 132 3 d 1 80000000 0 b6 2 29 3
+run grid_planner change 8 18 14 8 1e0 982 3c40 1e0 0 8 0 f00 6 : changes7 cost scratch items

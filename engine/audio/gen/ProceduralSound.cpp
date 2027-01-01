@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "../../data/Json.h"
+#include "../../fledge/Call.h"
 
 namespace nemi::audio::gen {
 
@@ -101,15 +102,13 @@ SoundResult ProceduralMusicProvider::generate(const SoundRequest& req, SoundProg
         mixed.push_back(foldLoop(raw, score.loopFrames));
         if (progress) progress->set(float(i + 1) / float(score.stems.size() + 1));
     }
-    float peak = 0;
-    for (size_t f = 0; f < size_t(score.loopFrames) * 2; ++f) {
-        float s = 0;
-        for (auto& m : mixed) s += m[f];
-        peak = std::max(peak, std::fabs(s));
-    }
+    using fledge::detail::items;
+    std::vector<float> sum(size_t(score.loopFrames) * 2);
+    for (auto& m : mixed) nemi_fdg_music_join(items(std::span(sum)), items(std::span(m)));
+    const float peak = nemi_fdg_music_loudest(items(std::span(sum)));
     const float gain = peak > 1e-6f ? 0.89f / peak : 1.0f;
     for (size_t i = 0; i < score.stems.size(); ++i) {
-        for (auto& v : mixed[i]) v *= gain;
+        nemi_fdg_music_louder(items(std::span(mixed[i])), gain);
         auto clip = std::make_shared<Clip>();
         clip->channels = 2;
         clip->sampleRate = rate;
@@ -124,7 +123,7 @@ SoundResult ProceduralMusicProvider::generate(const SoundRequest& req, SoundProg
     r.ignored = plan.ignored;
     std::string stems;
     for (const auto& s : r.stems) stems += (stems.empty() ? "" : ", ") + s.name;
-    r.summary = plan.summary() + ": " + stems;
+    r.summary = plan.summary + ": " + stems;
     r.ok = true;
     if (progress) progress->set(1);
     return r;

@@ -1,0 +1,320 @@
+// Modes of matches, timed rules and levels of resources.
+use game_rows as doc
+use real
+use rules_data
+use rules_doc as rules
+use rules_game
+use rules_names
+
+fn _check[T: real.Real](o: rules_data.ModesRules[T], w5: str, v: [rules_data.ZoneStep[T]], name: str) -> ! {
+	for st in v {
+		if st.next<-1||st.next>=len(o.zone_steps) {
+			fail(w5+"."+name+": next out of range")
+		}
+	}
+}
+
+// Parses one effective "modes" object (rules + preset + map already merged).
+fn parse_modes[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], m: doc.At) -> rules_data.ModesRules[T]! {
+	let o = rules_data.new_modes_rules(b.one)
+	o.levels = r.modes.levels
+	o.timed_rules = r.modes.timed_rules
+	o.stats = r.modes.stats
+	if !(rules.is_object(b, m)) {
+		return o
+	}
+	o.any = true
+	o.stats = true
+	let pts = rules.text(b, m, "points", "garrison")
+	if pts!="garrison"&&pts!="structures" {
+		fail("modes.points: expected \"garrison\" or \"structures\"")
+	}
+	o.garrison_points = pts=="garrison"
+	let c = rules.at(b, m, "conquest")
+	if rules.is_object(b, c) {
+		o.conquest_team = rules.flag(b, c, "team", false)
+	}
+	let d = rules.at(b, m, "domination")
+	if rules.is_object(b, d) {
+		let w = "modes.domination"
+		o.domination = true
+		o.dom_hold = non_neg(b, w, d, "hold", o.dom_hold)?
+		let rule = rules.text(b, d, "rule", "auto")
+		if rule=="auto" {
+			o.dom_rule = rules_data.DominationRule.Auto
+		} else if rule=="holdAny" {
+			o.dom_rule = rules_data.DominationRule.HoldAny
+		} else if rule=="holdAll" {
+			o.dom_rule = rules_data.DominationRule.HoldAll
+		} else {
+			fail(w+": rule must be auto, holdAny or holdAll")
+		}
+		o.dom_type = type_of(b, r, w+".type", rules.at(b, d, "type"))?
+		o.dom_garrison = rules.int_of(rules.whole(b, d, "garrison", -1)?)
+	}
+	let k = rules.at(b, m, "kingOfTheHill")
+	if rules.is_object(b, k) {
+		let w2 = "modes.kingOfTheHill"
+		o.koh = true
+		o.koh_score = non_neg(b, w2, k, "score", o.koh_score)?
+		o.koh_team_score = non_neg(b, w2, k, "teamScore", o.koh_score)?
+		o.koh_rate = non_neg(b, w2, k, "rate", o.koh_rate)?
+		o.koh_alarm = non_neg(b, w2, k, "alarm", o.koh_alarm)?
+		o.koh_type = type_of(b, r, w2+".type", rules.at(b, k, "type"))?
+		o.koh_garrison = rules.int_of(rules.whole(b, k, "garrison", -1)?)
+	}
+	let t = rules.at(b, m, "timeLimit")
+	if rules.is_object(b, t) {
+		let w3 = "modes.timeLimit"
+		o.time_limit = true
+		o.time_seconds = non_neg(b, w3, t, "seconds", o.time_seconds)?
+		let win = rules.text(b, t, "win", "maxPoints")
+		if win=="maxPoints" {
+			o.time_win = rules_data.TimeWin.MaxPoints
+		} else if win=="compare" {
+			o.time_win = rules_data.TimeWin.Compare
+		} else {
+			fail(w3+": win must be maxPoints or compare")
+		}
+		o.time_coef = rules.number(b, t, "coefficient", real.whole(b.one, 1))?
+		for s in rules.items(b, rules.at(b, t, "speed")) {
+			let sp = rules.number(b, s, "speed", real.whole(b.one, 1))?
+			if !rules.above_zero(sp) {
+				fail(w3+".speed: speed must be positive")
+			}
+			push(o.time_speed, rules_data.PairTT { a: rules.number(b, s, "remaining", real.whole(b.one, 0))?, b: sp })
+		}
+	}
+	let s = rules.at(b, m, "suddenDeath")
+	if rules.is_object(b, s) {
+		let w4 = "modes.suddenDeath"
+		o.sudden_death = true
+		o.sd_at = non_neg(b, w4, s, "at", real.whole(b.one, 300))?
+		o.sd_preview = non_neg(b, w4, s, "preview", o.sd_preview)?
+		o.sd_preview_speed = rules.number(b, s, "previewSpeed", o.sd_preview_speed)?
+		if !rules.above_zero(o.sd_preview_speed) {
+			fail(w4+": previewSpeed must be positive")
+		}
+		o.sd_end = non_neg(b, w4, s, "end", real.whole(b.one, 0))?
+		o.sd_counter = non_neg(b, w4, s, "counter", real.whole(b.one, 0))?
+		o.sd_status = status_of(b, r, w4+".status", rules.at(b, s, "status"))?
+		for rs in rules.items(b, rules.at(b, s, "ruleSets")) {
+			push(o.sd_rule_sets, timed_rules_of(b, r, w4+".ruleSets["+str(len(o.sd_rule_sets))+"]", rs)?)
+		}
+	}
+	let z = rules.at(b, m, "zones")
+	if rules.is_object(b, z) {
+		let w5 = "modes.zones"
+		o.zones = true
+		o.zone_start = steps_of(b, w5+".start", rules.at(b, z, "start"))?
+		o.zone_steps = steps_of(b, w5+".steps", rules.at(b, z, "steps"))?
+		if len(o.zone_start)==0 {
+			fail(w5+": needs at least one start rect")
+		}
+		_check(o, w5, o.zone_start, "start")?
+		_check(o, w5, o.zone_steps, "steps")?
+		o.zone_neutral_type = type_of(b, r, w5+".neutralType", rules.at(b, z, "neutralType"))?
+		o.zone_sd_delay = non_neg(b, w5, z, "suddenDeathDelay", real.whole(b.one, 0))?
+	}
+	return o
+}
+
+fn parse_timed_rules[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, list: doc.At) -> [rules_data.TimedRule[T]]! {
+	return timed_rules_of(b, r, where, list)?
+}
+
+fn load_modes[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], j: doc.At) -> ! {
+	// resource levels (morale stars)
+	for k in 0..len(r.resources) {
+		let lj = rules.at(b, rules.at(b, rules.at(b, j, "resources"), r.resources[k].id), "levels")
+		if rules.is_null(b, lj) {
+			continue
+		}
+		let where = "resource '"+r.resources[k].id+"' levels"
+		if !(rules.is_list(b, lj))||rules.size(b, lj)==0 {
+			fail(where+": expected a non-empty list")
+		}
+		let rl = rules_data.new_resource_levels(b.one)
+		rl.res = k
+		for e in rules.items(b, lj) {
+			let w = where+"["+str(len(rl.levels))+"]"
+			let d = rules_data.new_level_def(b.one)
+			d.at = rules.number(b, e, "at", real.whole(b.one, 0))?
+			if !(len(rl.levels)==0)&&d.at<(rl.levels[len(rl.levels)-1].at) {
+				fail(w+": levels must be sorted by \"at\"")
+			}
+			for mj in rules.items(b, rules.at(b, e, "mods")) {
+				var tags: u64 = 0
+				for t in rules.items(b, rules.at(b, mj, "tags")) {
+					let b_ = rules_names.tag_mask(r, rules.as_text(b, t, ""))
+					if b_==0 {
+						fail(w+": unknown tag '"+rules.as_text(b, t, "")+"' (no type has it)")
+					}
+					tags |= b_
+				}
+				let named = rules.text(b, mj, "stat", "damage")
+				if !rules_names.known_stat(named) {
+					fail(w+": unknown stat '"+rules.text(b, mj, "stat", "")+"'")
+				}
+				push(d.mod_tags, tags)
+				push(d.mod_stat, rules_data.ordinal_stat(rules_names.stat_named(named)))
+				push(d.mod_add, rules.number(b, mj, "add", real.whole(b.one, 0))?)
+				push(d.mod_mul, rules.number(b, mj, "mul", real.whole(b.one, 1))?)
+			}
+			let dj = rules.at(b, e, "decay")
+			if rules.is_object(b, dj) {
+				d.decay_every = non_neg(b, w, dj, "every", real.whole(b.one, 0))?
+				d.decay_amount = non_neg(b, w, dj, "amount", real.whole(b.one, 0))?
+				d.decay_after = non_neg(b, w, dj, "after", real.whole(b.one, 0))?
+			}
+			push(rl.levels, d)
+		}
+		push(r.modes.levels, rl)
+	}
+	r.modes.timed_rules = timed_rules_of(b, r, "timedRules", rules.at(b, j, "timedRules"))?
+	r.modes.stats = rules.flag(b, j, "matchStats", false)
+	for member in rules.members(b, rules.at(b, j, "ruleSets")) {
+		let id = member.name
+		let rs = member.value
+		timed_rules_of(b, r, "ruleSets."+id, rs)?
+	}
+	// custom rule sets (map "ruleSets")
+	// validate the rules block and every preset now (readable errors at load); setup parses the merged one
+	let base = parse_modes(b, r, rules.at(b, j, "modes"))?
+	for member in rules.members(b, rules.at(b, j, "matchModes")) {
+		let id2 = member.name
+		let p_ = member.value
+		if !(rules.is_object(b, p_)) {
+			fail("matchModes."+id2+": expected an object")
+		}
+		parse_modes(b, r, modes_of(b, rules.at(b, j, "modes"), rules.at(b, p_, "modes")))?
+		if rules.has(b, p_, "victory") {
+			rules_game.load_victory(b, rules.at(b, p_, "victory"), r.victory)?
+		}
+	}
+	// the modes system runs (and its state is hashed / saved) for any of these blocks; other games keep their checksums
+	r.modes.any = base.any||rules.is_object(b, rules.at(b, j, "matchModes"))||rules.is_object(b, rules.at(b, j, "ruleSets"))||!(len(r.modes.levels)==0)||!(len(r.modes.timed_rules)==0)||r.modes.stats
+	if !(len(r.modes.levels)==0) {
+		r.originals = true
+	}
+	// level mods go through playerModsStat
+}
+
+fn non_neg[T: real.Real](b: rules.Book[T], where: str, o: doc.At, key: str, def_: T) -> T! {
+	let v = rules.number(b, o, key, def_)?
+	if v<real.whole(b.one, 0) {
+		fail(where+": "+key+" must not be negative")
+	}
+	return v
+}
+
+fn type_of[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At) -> int! {
+	if rules.is_null(b, j) {
+		return 0xFFFF
+	}
+	let k = rules_names.find_type(r, rules.as_text(b, j, ""))
+	if k<0 {
+		fail(where+": unknown type '"+rules.as_text(b, j, "")+"'")
+	}
+	if !r.types[k].structure {
+		fail(where+": type '"+rules.as_text(b, j, "")+"' is not a structure")
+	}
+	return k
+}
+
+fn status_of[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, j: doc.At) -> int! {
+	if rules.is_null(b, j) {
+		return -1
+	}
+	let k = rules_names.find_status(r, rules.as_text(b, j, ""))
+	if k<0 {
+		fail(where+": unknown status '"+rules.as_text(b, j, "")+"'")
+	}
+	return k
+}
+
+fn timed_rules_of[T: real.Real](b: rules.Book[T], r: rules_data.Rules[T], where: str, arr: doc.At) -> [rules_data.TimedRule[T]]! {
+	let out: [rules_data.TimedRule[T]] = []
+	if !(rules.is_null(b, arr))&&!(rules.is_list(b, arr)) {
+		fail(where+": expected a list of rules")
+	}
+	for tj in rules.items(b, arr) {
+		let w = where+"["+str(len(out))+"]"
+		let t = rules_data.new_timed_rule(b.one)
+		t.status = status_of(b, r, w, rules.at(b, tj, "status"))?
+		if t.status<0 {
+			fail(w+": missing status")
+		}
+		if rules.has(b, tj, "resource") {
+			let res = rules_names.find_resource(r, rules.text(b, tj, "resource", ""))
+			if res<0 {
+				fail(w+": unknown resource '"+rules.text(b, tj, "resource", "")+"'")
+			}
+			t.level_res = levels_index(r, res)
+			if t.level_res<0 {
+				fail(w+": resource '"+rules.text(b, tj, "resource", "")+"' has no levels")
+			}
+		}
+		for sj in rules.items(b, rules.at(b, tj, "when")) {
+			let s = rules_data.new_time_slot(b.one)
+			s.check_time = rules.has(b, sj, "from")||rules.has(b, sj, "to")
+			s.from = rules.number(b, sj, "from", real.whole(b.one, 0))?
+			s.to = rules.number(b, sj, "to", real.whole(b.one, 1000000))?
+			s.inverse = rules.flag(b, sj, "inverse", false)
+			s.iterate = rules.has(b, sj, "every")
+			s.every = rules.number(b, sj, "every", real.whole(b.one, 0))?
+			s.duration = rules.number(b, sj, "duration", real.whole(b.one, 0))?
+			if s.iterate&&!rules.above_zero(s.every) {
+				fail(w+": every must be positive")
+			}
+			if rules.has(b, sj, "levelBehind") {
+				if t.level_res<0 {
+					fail(w+": levelBehind needs \"resource\" with levels")
+				}
+				s.level_behind = true
+				s.behind = rules.int_of(rules.whole(b, sj, "levelBehind", 0)?)
+			}
+			s.every_abilities = rules.int_of(rules.whole(b, sj, "everyAbilities", 0)?)
+			push(t.slots, s)
+		}
+		push(out, t)
+	}
+	return out
+}
+
+fn steps_of[T: real.Real](b: rules.Book[T], where: str, arr: doc.At) -> [rules_data.ZoneStep[T]]! {
+	let out: [rules_data.ZoneStep[T]] = []
+	for s in rules.items(b, arr) {
+		let w = where+"["+str(len(out))+"]"
+		let z = rules_data.new_zone_step(b.one)
+		z.rect = rect_of(b, w, rules.at(b, s, "rect"))?
+		z.stay = non_neg(b, w, s, "stay", real.whole(b.one, 0))?
+		z.move = non_neg(b, w, s, "move", real.whole(b.one, 0))?
+		z.next = rules.int_of(rules.whole(b, s, "next", -1)?)
+		push(out, z)
+	}
+	return out
+}
+
+fn levels_index[T: real.Real](r: rules_data.Rules[T], res: int) -> int {
+	for i in 0..len(r.modes.levels) {
+		if r.modes.levels[i].res==res {
+			return i
+		}
+	}
+	return -1
+}
+
+fn rect_of[T: real.Real](b: rules.Book[T], where: str, j: doc.At) -> rules_data.ModeRect[T]! {
+	if !(rules.is_list(b, j))||rules.size(b, j)!=4 {
+		fail(where+": rect must be [x, z, w, h]")
+	}
+	let m = rules_data.ModeRect { x: rules.as_real(b, rules.item(b, j, 0), real.whole(b.one, 0))?, z: rules.as_real(b, rules.item(b, j, 1), real.whole(b.one, 0))?, w: rules.as_real(b, rules.item(b, j, 2), real.whole(b.one, 0))?, h: rules.as_real(b, rules.item(b, j, 3), real.whole(b.one, 0))? }
+	if !rules.above_zero(m.w)||!rules.above_zero(m.h) {
+		fail(where+": rect width and height must be positive")
+	}
+	return m
+}
+
+// The keys of a preset win over those of the rules.
+fn modes_of[T: real.Real](b: rules.Book[T], base, over: doc.At) -> doc.At = rules.with_all(b, rules.is_object(b, base) ? base : rules.nowhere(), over)

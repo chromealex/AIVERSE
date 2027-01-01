@@ -15,26 +15,36 @@ static std::string readText(const std::string& rel) {
 }
 static bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
 static std::shared_ptr<spine::SkeletonData> mini() {
-    auto atlas = std::make_shared<spine::Atlas>(spine::parseAtlas(readText("tests/data/spine/mini.atlas")));
-    return spine::parseSkeleton(readText("tests/data/spine/mini.json"), atlas);
+    return spine::readSkeleton(readText("tests/data/spine/mini.json"), readText("tests/data/spine/mini.atlas"));
 }
 } // namespace ckit
 
 // Spine portrait components: tests/render/spine_playback.inc runs in CTest spine_components.
 
 TEST(spine_atlas_reads_both_layouts_and_rotated_regions) {
-    auto a = spine::parseAtlas(ckit::readText("tests/data/spine/mini.atlas"));
-    CHECK(a.pages.size() == 1 && a.pages[0].pma && a.pages[0].width == 64);
-    const spine::AtlasRegion* arm = a.find("arm");
-    CHECK(arm && arm->degrees == 90 && arm->w == 8 && arm->h == 16 && arm->origW == 10 && arm->origH == 20);
+    const auto d = ckit::mini();
+    CHECK(d->pages.size() == 1 && d->pages[0].pma && d->pages[0].width == 64);
     // old libGDX layout (xy / size / orig / offset, rotate: true)
-    auto old = spine::parseAtlas("p.png\nsize: 32, 32\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\n"
-                                 "r\n  rotate: true\n  xy: 2, 4\n  size: 6, 10\n  orig: 8, 12\n  offset: 1, 1\n  index: -1\n");
-    const spine::AtlasRegion* r = old.find("r");
-    CHECK(r && r->degrees == 90 && r->x == 2 && r->y == 4 && r->w == 6 && r->h == 10 && r->origW == 8 && r->offY == 1);
-    CHECK(ckit::near(r->u1, (2 + 10) / 32.f) && ckit::near(r->v1, (4 + 6) / 32.f));
+    const char* json = R"({"bones":[{"name":"root"}],"slots":[{"name":"s","bone":"root","attachment":"r"}],
+        "skins":[{"name":"default","attachments":{"s":{"r":{"width":8,"height":12}}}}]})";
+    spine::Skeleton old(spine::readSkeleton(json, "p.png\nsize: 32, 32\nformat: RGBA8888\nfilter: Linear,Linear\nrepeat: none\n"
+                                                  "r\n  rotate: true\n  xy: 2, 4\n  size: 6, 10\n  orig: 8, 12\n  offset: 1, 1\n  index: -1\n"));
+    old.updateWorldTransform();
+    spine::DrawList list;
+    old.buildDrawList(list);
+    CHECK(list.vertices.size() == 4);
+    float box[8] = {1e9f, 1e9f, -1e9f, -1e9f, 1e9f, 1e9f, -1e9f, -1e9f};   // on the page, then in the world
+    for (const auto& v : list.vertices)
+        for (int i = 0; i < 4; i++) {
+            const float x = i == 0 ? v.u : i == 1 ? v.v : i == 2 ? v.x : v.y;
+            float* b = box + (i < 2 ? i : i + 2);
+            b[0] = std::min(b[0], x);
+            b[2] = std::max(b[2], x);
+        }
+    CHECK(ckit::near(box[0], 2 / 32.f) && ckit::near(box[1], 4 / 32.f) && ckit::near(box[2], (2 + 10) / 32.f) && ckit::near(box[3], (4 + 6) / 32.f));
+    CHECK(ckit::near(box[4], -3) && ckit::near(box[5], -5) && ckit::near(box[6], 3) && ckit::near(box[7], 5));
     bool threw = false;
-    try { spine::parseAtlas("p.png\nsize: 8,8\nr\nbounds: 0,0,2,2\nrotate: 45\n"); } catch (const std::exception&) { threw = true; }
+    try { spine::readSkeleton(json, "p.png\nsize: 8,8\nr\nbounds: 0,0,2,2\nrotate: 45\n"); } catch (const std::exception&) { threw = true; }
     CHECK(threw);
 }
 
@@ -50,16 +60,15 @@ TEST(spine_setup_pose_world_transforms_and_attachments) {
     // transform constraint: "follow" sits on "hand"
     const spine::Bone& follow = sk.bones[size_t(sk.findBone("follow"))];
     CHECK(ckit::near(follow.worldX, 15) && ckit::near(follow.worldY, 10));
-    std::vector<float> v;
-    CHECK(sk.worldVertices(sk.findSlot("body"), v) && v.size() == 8);
+    std::vector<float> v = sk.worldVertices(sk.findSlot("body"));
+    CHECK(v.size() == 8);
     CHECK(ckit::near(v[0], -3) && ckit::near(v[1], -2) && ckit::near(v[4], 13) && ckit::near(v[5], 6));
     // trimmed (offsets) + rotated region: corners in the arm bone, uvs on the rotated page rect
-    CHECK(sk.worldVertices(sk.findSlot("arm"), v));
+    v = sk.worldVertices(sk.findSlot("arm"));
     CHECK(ckit::near(v[0], 23) && ckit::near(v[1], -2));
-    const spine::Attachment* att = sk.slots[size_t(sk.findSlot("arm"))].attachment;
-    CHECK(att && ckit::near(att->uvs4[0], 0.5f) && ckit::near(att->uvs4[1], 0.125f) && ckit::near(att->uvs4[4], 0.25f) && ckit::near(att->uvs4[5], 0));
     // weighted mesh: vertex 1 is half body, half arm
-    CHECK(sk.worldVertices(sk.findSlot("skin"), v) && v.size() == 6);
+    v = sk.worldVertices(sk.findSlot("skin"));
+    CHECK(v.size() == 6);
     CHECK(ckit::near(v[0], 5) && ckit::near(v[1], 2));
     CHECK(ckit::near(v[2], 0.5f * (5 + 4) + 0.5f * (15 - 0.5f)) && ckit::near(v[3], 0.5f * 2 + 0.5f * (2 + 4)));
     spine::DrawList list;
@@ -67,6 +76,8 @@ TEST(spine_setup_pose_world_transforms_and_attachments) {
     // normal box, additive arm, normal mesh: three batches, mesh color carries the slot tint
     CHECK(list.batches.size() == 3 && list.vertices.size() == 4 + 4 + 3 && list.indices.size() == 6 + 6 + 3);
     CHECK(list.batches[1].blend == spine::BlendMode::Additive);
+    const spine::DrawVertex* arms = &list.vertices[list.batches[1].baseVertex];   // rotated on the page
+    CHECK(ckit::near(arms[0].u, 0.5f) && ckit::near(arms[0].v, 0.125f) && ckit::near(arms[2].u, 0.25f) && ckit::near(arms[2].v, 0));
     CHECK((list.vertices.back().color & 0xff) == 255 && (list.vertices.back().color >> 24) == 128);
 }
 
@@ -76,31 +87,30 @@ TEST(spine_animation_timelines_events_and_mixing) {
     spine::AnimationState st(d);
     std::vector<int> ints;
     int completes = 0;
-    st.listener = [&](const spine::TrackEvent& e) {
-        if (e.type == spine::TrackEvent::Event) ints.push_back(e.key->intValue);
+    const auto listener = [&](const spine::TrackEvent& e) {
+        if (e.type == spine::TrackEvent::Event) ints.push_back(e.mark->intValue);
         if (e.type == spine::TrackEvent::Complete) completes++;
     };
     CHECK(!st.setAnimation(0, "nope", true));
     CHECK(st.setAnimation(0, "wave", false));
-    st.update(0.5f);
+    st.update(0.5f, listener);
     st.apply(sk);
     sk.updateWorldTransform();
     const spine::Bone& body = sk.bones[size_t(sk.findBone("body"))];
     CHECK(ckit::near(body.rotation, 45) && ckit::near(body.x, 9) && ckit::near(body.y, 4));   // stepped translate
     const spine::Slot& bs = sk.slots[size_t(sk.findSlot("body"))];
-    CHECK(ckit::near(bs.color.r, 0.5f, 0.01f) && ckit::near(bs.color.a, 0.5f, 0.01f));
-    CHECK(sk.slots[size_t(sk.findSlot("arm"))].attachment == nullptr);
+    CHECK(ckit::near(bs.r, 0.5f, 0.01f) && ckit::near(bs.a, 0.5f, 0.01f));
+    CHECK(sk.slots[size_t(sk.findSlot("arm"))].part < 0);
     CHECK(sk.drawOrder == std::vector<int>({1, 2, 0}));
-    CHECK(ckit::near(sk.ikMix[0], 0.5f));
+    CHECK(ckit::near(sk.limbs[0], 0.5f));
     CHECK(ints == std::vector<int>({3}));
-    st.update(0.6f);   // past the end: second event, completes once, pose holds the last key
+    st.update(0.6f, listener);   // past the end: second event, completes once, pose holds the last key
     st.apply(sk);
     sk.updateWorldTransform();
     CHECK(ints == std::vector<int>({3, 7}) && completes == 1 && st.finished(0));
     CHECK(ckit::near(sk.bones[size_t(sk.findBone("body"))].rotation, 90));
     // deform of a weighted mesh: first weight moved by +2 in x
-    std::vector<float> v;
-    CHECK(sk.worldVertices(sk.findSlot("skin"), v));
+    const std::vector<float> v = sk.worldVertices(sk.findSlot("skin"));
     const spine::Bone& b = sk.bones[size_t(sk.findBone("body"))];
     CHECK(ckit::near(v[0], b.worldX + b.a * 2) && ckit::near(v[1], b.worldY + b.c * 2));
     // IK at mix 1: the arm points at the target
@@ -150,14 +160,13 @@ TEST(spine_animation_timelines_events_and_mixing) {
 }
 
 TEST(spine_bad_data_is_reported) {
-    auto atlas = std::make_shared<spine::Atlas>();
     bool threw = false;
-    try { spine::parseSkeleton(R"({"bones":[{"name":"root"}],"slots":[{"name":"s","bone":"nope"}]})", atlas); }
+    try { spine::readSkeleton(R"({"bones":[{"name":"root"}],"slots":[{"name":"s","bone":"nope"}]})", ""); }
     catch (const std::exception& e) { threw = std::string(e.what()).find("unknown bone 'nope'") != std::string::npos; }
     CHECK(threw);
     // missing regions are warnings, the skeleton still loads and draws nothing for them
-    auto d = spine::parseSkeleton(R"({"bones":[{"name":"root"}],"slots":[{"name":"s","bone":"root","attachment":"a"}],
-        "skins":[{"name":"default","attachments":{"s":{"a":{"width":4,"height":4}}}}]})", atlas);
+    auto d = spine::readSkeleton(R"({"bones":[{"name":"root"}],"slots":[{"name":"s","bone":"root","attachment":"a"}],
+        "skins":[{"name":"default","attachments":{"s":{"a":{"width":4,"height":4}}}}]})", "");
     CHECK(d->warnings.size() == 1);
     spine::Skeleton sk(d);
     sk.updateWorldTransform();
@@ -169,7 +178,6 @@ TEST(spine_bad_data_is_reported) {
 // ---------------- client services: social (Steam), push, deep links through the desktop mocks ----------------
 // clipping attachments, path constraints, screen slots (Spine 4.0 JSON)
 TEST(spine_clipping_paths_and_screen_blend) {
-    auto atlas = std::make_shared<spine::Atlas>(spine::parseAtlas(ckit::readText("tests/data/spine/mini.atlas")));
     // a 16 x 8 box at the origin (x -8..8, y -4..4) cut by a square clip (x -2..2, y -10..10) up to slot "box";
     // slot "glow" draws after the clip ends with screen blending; bone "rider" follows a straight path along x
     const char* json = R"({"skeleton": {"spine": "4.0.64"},
@@ -185,8 +193,8 @@ TEST(spine_clipping_paths_and_screen_blend) {
           "rail": {"rail": {"type": "path", "constantSpeed": true, "vertexCount": 6, "lengths": [100],
                             "vertices": [-10, 0, 0, 0, 10, 0, 90, 0, 100, 0, 110, 0]}}}}],
       "animations": {"move": {"path": {"ride": {"position": [{"time": 0, "value": 20}, {"time": 1, "value": 60}]}}}}})";
-    auto d = spine::parseSkeleton(json, atlas);
-    CHECK(d->paths.size() == 1 && d->warnings.empty());
+    auto d = spine::readSkeleton(json, ckit::readText("tests/data/spine/mini.atlas"));
+    CHECK(d->warnings.empty());
     spine::Skeleton sk(d);
     sk.updateWorldTransform();
     spine::DrawList list;
@@ -195,7 +203,7 @@ TEST(spine_clipping_paths_and_screen_blend) {
     CHECK(list.batches.size() == 2 && list.batches[1].blend == spine::BlendMode::Screen);
     float minX = 1e9f, maxX = -1e9f;
     for (uint32_t i = 0; i < list.batches[0].indexCount; i++) {
-        const spine::DrawVertex& dv = list.vertices[list.baseVertex[0] + list.indices[list.batches[0].firstIndex + i]];
+        const spine::DrawVertex& dv = list.vertices[list.batches[0].baseVertex + list.indices[list.batches[0].firstIndex + i]];
         minX = std::min(minX, dv.x); maxX = std::max(maxX, dv.x);
     }
     CHECK(ckit::near(minX, -2) && ckit::near(maxX, 2));
@@ -203,7 +211,7 @@ TEST(spine_clipping_paths_and_screen_blend) {
     // uvs of a clipped vertex are interpolated: x = 0 is the middle of the box region (u 0 .. 0.25)
     bool mid = false;
     for (uint32_t i = 0; i < list.batches[0].indexCount; i++) {
-        const spine::DrawVertex& dv = list.vertices[list.baseVertex[0] + list.indices[list.batches[0].firstIndex + i]];
+        const spine::DrawVertex& dv = list.vertices[list.batches[0].baseVertex + list.indices[list.batches[0].firstIndex + i]];
         if (ckit::near(dv.x, 2)) mid |= ckit::near(dv.u, 0.125f + 0.25f * 2 / 16, 1e-3f) || ckit::near(dv.u, 0.125f - 0.25f * 2 / 16, 1e-3f);
     }
     CHECK(mid);

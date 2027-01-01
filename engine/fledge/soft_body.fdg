@@ -1,0 +1,376 @@
+// Soft bodies (engine/world/ground/SoftBody.h): jelly and rubber come back after a load, clay and dough keep the dent. A lattice
+// of points joined by links. A link pulls back in proportion to its stretch; past `yield` its rest length follows, which is the
+// lasting dent. Whole numbers only, 1/2^20 m, points in one fixed order: the same shape on every machine.
+// GPU-TWIN: exempt — every link starts from what the one before it left (Gauss-Seidel); at most 4913 points.
+// SIMD: exempt for the same reason.
+use math
+use soft_ground
+
+struct Material {
+	name: str
+	numbers: Traits
+}
+
+@c struct Traits {
+	density: f32 // kg/m3
+	stiff: f32 // 0 to 1: how much of a stretch one pass takes back
+	damping: f32 // share of the speed inside the body lost in a second
+	yield: f32 // stretch that leaves a trace; 0: always comes back
+	creep: f32 // share of the rest that follows in one step
+	friction: f32
+	colour: int
+}
+
+fn materials() -> [Material] {
+	let out: [Material] = []
+	//             density  stiff damping yield creep friction
+	_add(out, "jelly", 1050.0, 0.10, 0.90, 0.0, 0.0, 0.3, 0xe2476a)
+	_add(out, "rubber", 1100.0, 0.75, 0.60, 0.0, 0.0, 0.8, 0x3b4048)
+	_add(out, "foam", 60.0, 0.30, 0.97, 0.0, 0.0, 0.7, 0xf0d264)
+	_add(out, "flesh", 1060.0, 0.30, 0.95, 0.35, 0.01, 0.6, 0xd08a78)
+	_add(out, "dough", 1150.0, 0.12, 0.99, 0.04, 0.06, 0.7, 0xeedcb4)
+	_add(out, "clay", 1800.0, 0.45, 0.99, 0.03, 0.30, 0.8, 0xb0683f)
+	return out
+}
+
+fn _add(out: [Material], name: str, density, stiff, damping, yield, creep, friction: f32, colour: int) {
+	push(out, Material { name, numbers: Traits { density, stiff, damping, yield, creep, friction, colour } })
+}
+
+@c struct Config {
+	x, y, z: f32 // metres from the corner of the ground field: the lowest corner of the body
+	width, height, length: f32
+	nx, ny, nz: int // cells, 1 to 16 each
+	sx, sy, sz: f32 // metres per second
+}
+
+value struct Point {
+	x, y, z: int
+}
+
+value struct Link {
+	a, b: int
+	first, rest: int
+}
+
+// A body that is not soft: a boot, a stone, a hand.
+@c struct Press {
+	shape: u8 // 0 a ball of the radius `a`, 1 a box
+	x, y, z: f32
+	a, b, c: f32
+}
+
+// A body in the memory of the caller. `speed` is in 1/2^20 m for a part of a tick; `carried` is the millinewtons on the ground
+// below each point, smoothed.
+struct Body {
+	c: Config
+	m: Traits
+	points, speed: [Point]
+	links: [Link]
+	carried: [long]
+}
+
+const UNIT = 1048576
+const PARTS = 8 // of a tick
+const PASSES = 3
+
+fn _unit(metres: f64) -> int = int(min(max(math.round(metres*1048576.0), -1073741824.0), 1073741824.0))
+fn _size(metres: f32) -> int = _unit(min(f64(metres), 512.0))
+// A body that something threw stops 1 km away, before its numbers run out.
+fn _near(v: long) -> int = int(min(max(v, -1073741824), 1073741824))
+fn _share(x: f32) -> long = long(math.round(f64(x)*65536.0))
+
+fn _distance(a, b: Point) -> long {
+	let x = long(a.x)-b.x
+	let y = long(a.y)-b.y
+	let z = long(a.z)-b.z
+	return soft_ground.root(x*x+y*y+z*z)
+}
+
+fn possible(c: Config) -> bool {
+	for n in [c.nx, c.ny, c.nz] {
+		if n<1||n>16 { return false }
+	}
+	for v in [c.width, c.height, c.length] {
+		if !(v>=0.02&&v<=20.0) { return false }
+	}
+	for v in [c.x, c.y, c.z] {
+		if !(abs(v)<=500.0) { return false }
+	}
+	for v in [c.sx, c.sy, c.sz] {
+		if !(abs(v)<=200.0) { return false }
+	}
+	return true
+}
+
+fn index(c: Config, x, y, z: int) -> int = x+(c.nx+1)*(y+(c.ny+1)*z)
+
+// The body as it starts: writes the points and their speed, gives the links.
+fn build(c: Config, points, speed: [Point]) -> [Link] {
+	// step() scales the speed for another tick
+	let v = Point { x: _unit(f64(c.sx)/f64(60*PARTS)), y: _unit(f64(c.sy)/f64(60*PARTS)), z: _unit(f64(c.sz)/f64(60*PARTS)) }
+	for z in 0..c.nz+1 {
+		for y in 0..c.ny+1 {
+			for x in 0..c.nx+1 {
+				let i = index(c, x, y, z)
+				points[i] = Point {
+					x: _unit(f64(c.x)+f64(c.width)*f64(x)/f64(c.nx)),
+					y: _unit(f64(c.y)+f64(c.height)*f64(y)/f64(c.ny)),
+					z: _unit(f64(c.z)+f64(c.length)*f64(z)/f64(c.nz))
+				}
+				speed[i] = v
+			}
+		}
+	}
+	// to the 13 neighbours ahead: edges, diagonals of the faces and of the cells
+	let links: [Link] = []
+	for z in 0..c.nz+1 {
+		for y in 0..c.ny+1 {
+			for x in 0..c.nx+1 {
+				for dz in 0..2 {
+					for dy in -dz..2 {
+						for dx in (dz!=0||dy!=0 ? -1 : 1)..2 {
+							let to = Point { x: x+dx, y: y+dy, z: z+dz }
+							if to.x<0||to.y<0||to.x>c.nx||to.y>c.ny||to.z>c.nz { continue }
+							let a = index(c, x, y, z)
+							let b = index(c, to.x, to.y, to.z)
+							let rest = int(_distance(points[a], points[b]))
+							push(links, Link { a, b, first: rest, rest })
+						}
+					}
+				}
+			}
+		}
+	}
+	return links
+}
+
+fn _solve(b: Body) {
+	let p = b.points
+	let stiff = long(math.round(f64(b.m.stiff)*32768.0)) // half of it for either end
+	for _ in 0..PASSES {
+		for l in b.links {
+			// number by number: a whole point read right after its three numbers were written waits for the memory
+			let ax = long(p[l.a].x)
+			let ay = long(p[l.a].y)
+			let az = long(p[l.a].z)
+			let dx = p[l.b].x-ax
+			let dy = p[l.b].y-ay
+			let dz = p[l.b].z-az
+			let now = soft_ground.root(dx*dx+dy*dy+dz*dz)
+			if now==0 { continue }
+			// Every place is within 2^30 of the middle (_near), so nothing here runs over.
+			let share = unchecked((now-l.rest)*stiff/now) // of the way between them, 1/65536
+			let x = unchecked(dx*share/65536)
+			let y = unchecked(dy*share/65536)
+			let z = unchecked(dz*share/65536)
+			p[l.a].x = unchecked(int(ax+x))
+			p[l.a].y = unchecked(int(ay+y))
+			p[l.a].z = unchecked(int(az+z))
+			p[l.b].x = unchecked(int(ax+dx-x))
+			p[l.b].y = unchecked(int(ay+dy-y))
+			p[l.b].z = unchecked(int(az+dz-z))
+		}
+	}
+	if b.m.yield<=0.0 { return }
+	let yield = _share(b.m.yield)
+	let creep = _share(b.m.creep)
+	for i in 0..len(b.links) {
+		let l = b.links[i]
+		let now = _distance(p[l.a], p[l.b])
+		let free = l.rest*yield/65536
+		let over = now>l.rest+free ? now-l.rest-free : now<l.rest-free ? now-l.rest+free : 0
+		b.links[i].rest = int(min(max(l.rest+over*creep/65536, long(l.first/4)), long(l.first)*3))
+	}
+}
+
+// Friction: at most `grip` times the push takes back what the point slid.
+fn _slip(p: [Point], old: Point, k: int, push, grip: long) {
+	let x = long(p[k].x)-old.x
+	let z = long(p[k].z)-old.z
+	let way = soft_ground.root(x*x+z*z)
+	if way==0 { return }
+	let back = min(way, push*grip/65536)
+	p[k].x -= int(x*back/way)
+	p[k].z -= int(z*back/way)
+}
+
+// The point q outside of a press; the same if it is outside already.
+fn _pressed(q, c, r: Point, ball: bool) -> Point {
+	if ball {
+		if abs(long(q.x)-c.x)>=r.x||abs(long(q.y)-c.y)>=r.x||abs(long(q.z)-c.z)>=r.x { return q }
+		let d = _distance(q, c)
+		if d>=r.x { return q }
+		if d==0 { return Point { x: q.x, y: c.y-r.x, z: q.z } }
+		return Point { x: c.x+int((long(q.x)-c.x)*r.x/d), y: c.y+int((long(q.y)-c.y)*r.x/d), z: c.z+int((long(q.z)-c.z)*r.x/d) }
+	}
+	let x = r.x-abs(long(q.x)-c.x)
+	let y = r.y-abs(long(q.y)-c.y)
+	let z = r.z-abs(long(q.z)-c.z)
+	if x<=0||y<=0||z<=0 { return q }
+	var out = q
+	if x<=y&&x<=z {
+		out.x = c.x+(q.x<c.x ? -r.x : r.x)
+	} else if y<=z {
+		out.y = c.y+(q.y<c.y ? -r.y : r.y)
+	} else {
+		out.z = c.z+(q.z<c.z ? -r.z : r.z)
+	}
+	return out
+}
+
+fn press() -> Press = Press { shape: 0, x: 0.0, y: 0.0, z: 0.0, a: 0.1, b: 0.1, c: 0.1 }
+
+fn point(b: Body, i: int) -> vec3 {
+	let p = b.points[i]
+	return vec3(f32(p.x)/f32(UNIT), f32(p.y)/f32(UNIT), f32(p.z)/f32(UNIT))
+}
+
+fn centre(b: Body) -> vec3 {
+	var x: long = 0
+	var y: long = 0
+	var z: long = 0
+	for p in b.points {
+		x += p.x
+		y += p.y
+		z += p.z
+	}
+	let n = f64(len(b.points))*f64(UNIT)
+	return vec3(f32(f64(x)/n), f32(f64(y)/n), f32(f64(z)/n))
+}
+
+fn extent(b: Body) -> vec3 {
+	var lo = b.points[0]
+	var hi = lo
+	for p in b.points {
+		lo = Point { x: min(lo.x, p.x), y: min(lo.y, p.y), z: min(lo.z, p.z) }
+		hi = Point { x: max(hi.x, p.x), y: max(hi.y, p.y), z: max(hi.z, p.z) }
+	}
+	return vec3(f32(long(hi.x)-lo.x)/f32(UNIT), f32(long(hi.y)-lo.y)/f32(UNIT), f32(long(hi.z)-lo.z)/f32(UNIT))
+}
+
+fn mass(b: Body) -> f32 = b.c.width*b.c.height*b.c.length*b.m.density
+
+// One tick. The first of `weight` gets the millinewtons on the ground. Gives the upward force on the presses, newtons.
+fn step(b: Body, seconds: f32, ground: soft_ground.Field?, presses: [Press], weight: [long]) -> f32 {
+	let p = b.points
+	let v = b.speed
+	let n = len(p)
+	let h = f64(seconds)/f64(PARTS)
+	let fall = _unit(9.81*h*h)
+	let keep = long(math.round(math.pow(1.0-f64(b.m.damping), h)*65536.0))
+	let grip = _share(b.m.friction)
+	let each = f64(mass(b))/f64(n)
+	let newton = each/h/h/f64(UNIT)/f64(PARTS) // of a push of one unit in one part of the tick
+	let load: [long] = array(n, 0)
+	let floor = array(n, 0) // the ground stands still during a tick
+	if let g = ground {
+		for i in 0..n { floor[i] = _unit(f64(soft_ground.height_at(g, f32(p[i].x)/1048576.0, f32(p[i].z)/1048576.0))) }
+	}
+	let old = copy(p)
+	var reaction: long = 0
+	for _ in 0..PARTS {
+		// speed inside the body fades, the way of the whole body does not
+		var ax: long = 0
+		var ay: long = 0
+		var az: long = 0
+		for s in v {
+			ax += s.x
+			ay += s.y
+			az += s.z
+		}
+		ax /= n
+		ay /= n
+		az /= n
+		for k in 0..n {
+			let s = v[k]
+			let q = p[k]
+			old[k] = q
+			p[k] = Point { x: _near(q.x+ax+(s.x-ax)*keep/65536), y: _near(q.y+ay+(s.y-ay)*keep/65536-fall), z: _near(q.z+az+(s.z-az)*keep/65536) }
+		}
+		_solve(b)
+		for t in presses {
+			let c = Point { x: _unit(f64(t.x)), y: _unit(f64(t.y)), z: _unit(f64(t.z)) }
+			let r = Point { x: _size(t.a), y: _size(t.b), z: _size(t.c) }
+			for k in 0..n {
+				let was = p[k]
+				let now = _pressed(was, c, r, t.shape==0)
+				if now==was { continue }
+				p[k] = now
+				let push = long(was.y)-now.y
+				reaction += push
+				_slip(p, old[k], k, abs(push), grip)
+			}
+		}
+		for k in 0..n {
+			if p[k].y<floor[k] {
+				let push = long(floor[k])-p[k].y
+				p[k].y = floor[k]
+				load[k] += push
+				_slip(p, old[k], k, push, grip)
+			}
+		}
+		for k in 0..n { v[k] = Point { x: p[k].x-old[k].x, y: p[k].y-old[k].y, z: p[k].z-old[k].z } }
+	}
+	weight[0] = 0
+	let wide = b.c.width/f32(b.c.nx)
+	let deep = b.c.length/f32(b.c.nz)
+	for k in 0..n {
+		if load[k]==0&&b.carried[k]==0 { continue }
+		let now = long(math.round(f64(load[k])*newton*1000.0))
+		weight[0] += now
+		// the ground feels the weight, not the shiver of single points
+		b.carried[k] = now!=0 ? b.carried[k]+(now-b.carried[k])/8 : 0
+		if b.carried[k]==0 { continue }
+		if let g = ground {
+			soft_ground.press(g, soft_ground.Tool {
+				shape: 0, x: f32(p[k].x)/1048576.0, z: f32(p[k].z)/1048576.0, ax: 0.0, az: 1.0,
+				width: wide, length: deep, radius: 0.3, load: f32(f64(b.carried[k])/1000.0), lowest: 0.0
+			})
+		}
+	}
+	return f32(f64(reaction)*newton)
+}
+
+fn ==(a, b: Point) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// Whether saved rest lengths can be ones of this body.
+fn sound(links: [Link]) -> bool = all(links, l => l.rest>=l.first/8&&l.rest<=l.first*4)
+
+// 0 to 1: how far the rest lengths have moved from the start.
+fn dent(links: [Link]) -> f32 {
+	if len(links)==0 { return 0.0 }
+	var s = 0.0
+	for l in links { s += abs(f64(l.rest)/f64(l.first)-1.0) }
+	return f32(min(1.0, s/f64(len(links))))
+}
+
+fn checksum(points, speed: [Point], links: [Link]) -> u64 {
+	var h: u64 = 1469598103934665603
+	for list in [points, speed] {
+		for p in list { h = _hashed(_hashed(_hashed(h, p.x), p.y), p.z) }
+	}
+	for l in links { h = _hashed(h, l.rest) }
+	return h
+}
+
+fn _hashed(h: u64, v: int) -> u64 = (h^(u64(v)&0xffffffff))*1099511628211
+
+test "a body falls as Newton says and stands on the floor" {
+	let c = Config { x: 0.0, y: 2.0, z: 0.0, width: 0.5, height: 0.4, length: 0.5, nx: 3, ny: 3, nz: 3, sx: 0.0, sy: 0.0, sz: 0.0 }
+	assert possible(c)
+	let none_yet = Point { x: 0, y: 0, z: 0 }
+	let points = array(64, none_yet)
+	let speed = array(64, none_yet)
+	let b = Body { c, m: materials()[1].numbers, points, speed, links: build(c, points, speed), carried: array(64, 0) }
+	let weight: [long] = [0]
+	for _ in 0..30 { step(b, 1.0/60.0, none, [], weight) }
+	assert abs(f64(points[0].y)/1048576.0-2.0+1.226)<0.03
+	var force = 0.0
+	for i in 0..240 {
+		step(b, 1.0/60.0, none, [], weight)
+		if i>=180 { force += f64(weight[0])/60000.0 }
+	}
+	assert abs(force/(f64(mass(b))*9.81)-1.0)<0.03
+	for p in points { assert p.y>=0 }
+}

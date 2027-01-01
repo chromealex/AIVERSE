@@ -1,4 +1,5 @@
-// GPU block-compressed textures (CPU side): KTX 2.0 container reader and CPU fallback decoders.
+// GPU block-compressed textures (CPU side): KTX 2.0 container reader and CPU fallback decoders. The code is Fledge
+// (engine/fledge/texture_*.fdg); engine/render/fledge/TextureFiles.cpp calls it.
 //
 // parseKtx2 extracts the raw block data of every mip level so the RHI can upload it as-is when the
 // GPU supports the format (ETC2/EAC on GLES3/WebGL2 mobile, BC on desktop, ASTC on Apple/Android).
@@ -8,8 +9,12 @@
 // specifications (BC1/BC3/BC4/BC7) and the KTX 2.0 specification for the container.
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -34,21 +39,35 @@ struct CompressedImage {
 };
 
 // Bytes per block (BC1/ETC2_RGB8/EAC_R11/BC4: 8; ETC2_RGBA8/BC3/BC5/BC7/ASTC: 16); 4 for None (per pixel).
-int blockBytes(BlockFormat f);
+inline int blockBytes(BlockFormat f) {
+    switch (f) {
+    case BlockFormat::None: return 4;
+    case BlockFormat::ETC2_RGB8: case BlockFormat::EAC_R11: case BlockFormat::BC1: case BlockFormat::BC4: return 8;
+    default: return 16;
+    }
+}
 // Block edge in pixels: 6 for ASTC_6x6, 4 for the other block formats, 1 for None.
-int blockDim(BlockFormat f);
+inline int blockDim(BlockFormat f) { return f == BlockFormat::None ? 1 : f == BlockFormat::ASTC_6x6 ? 6 : 4; }
 // ASTC: no CPU decoder, usable only where the GPU samples it natively.
-bool isAstc(BlockFormat f);
-const char* blockFormatName(BlockFormat f);
-int levelWidth(const CompressedImage& img, int level);    // max(1, width >> level)
-int levelHeight(const CompressedImage& img, int level);
-int levelDepth(const CompressedImage& img, int level);
-int levelImageCount(const CompressedImage& img, int level);
+inline bool isAstc(BlockFormat f) { return f == BlockFormat::ASTC_4x4 || f == BlockFormat::ASTC_6x6; }
+inline const char* blockFormatName(BlockFormat f) {
+    constexpr const char* names[] = {"RGBA8", "ETC2_RGB8", "ETC2_RGBA8", "EAC_R11", "BC1", "BC3", "BC4", "BC7", "ASTC_4x4", "ASTC_6x6",
+                                     "BC5", "BC6H_UFloat", "BC6H_SFloat"};
+    return size_t(f) < std::size(names) ? names[size_t(f)] : "?";
+}
+inline int levelWidth(const CompressedImage& img, int level) { return std::max(1, img.width >> level); }
+inline int levelHeight(const CompressedImage& img, int level) { return std::max(1, img.height >> level); }
+inline int levelDepth(const CompressedImage& img, int level) { return std::max(1, img.depth >> level); }
+inline int levelImageCount(const CompressedImage& img, int level) { return img.arrayLayers * img.faces * levelDepth(img, level); }
 // Expected byte size of one level: ceil(w/dim) * ceil(h/dim) * blockBytes, or w*h*4 for None.
-size_t levelByteSize(BlockFormat f, int width, int height);
+inline size_t levelByteSize(BlockFormat f, int width, int height) {
+    if (width <= 0 || height <= 0) return 0;
+    const int d = blockDim(f);
+    return size_t((width + d - 1) / d) * size_t((height + d - 1) / d) * size_t(blockBytes(f));
+}
 
 // True when bytes start with the KTX 2.0 identifier.
-bool isKtx2(const std::string& bytes);
+inline bool isKtx2(const std::string& bytes) { return bytes.compare(0, 12, "\xABKTX 20\xBB\r\n\x1A\n", 12) == 0; }
 
 // KTX2 parser (none or Zstandard supercompression): retain all array layers,
 // cube faces and 3D volume slices. BasisLZ/UASTC still need transcoding.
@@ -64,8 +83,23 @@ bool decodeBlocks(const CompressedImage& in, int level, std::vector<uint8_t>& rg
 bool decodeBlocksSlice(const CompressedImage& in, int level, int imageIndex,
                        std::vector<uint8_t>& rgba);
 
+// The same for blocks in memory; `solid` makes every pixel opaque.
+bool decodePicture(BlockFormat f, std::span<const uint8_t> blocks, int width, int height, bool solid, std::vector<uint8_t>& rgba);
+
 // Decodes one 4x4 block of format f (not None / ASTC) into 16 RGBA8 pixels, row-major (64 bytes).
-// Returns false for formats without a CPU decoder.
+// Returns false for formats without a CPU decoder. A call costs more than a block: use decodePicture for many.
 bool decodeBlock(BlockFormat f, const uint8_t* block, uint8_t out[64]);
+
+// The largest level of a file for a material. `blocks`: the mip chain as it is in the file, for BC1, BC3 and BC7 in DDS.
+struct FilePicture {
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba;
+    std::shared_ptr<CompressedImage> blocks;
+};
+// DirectDraw Surface: BC1 to BC5, BC7 and pixels described by masks; of cubes and arrays the first face. No volumes, floats or
+// signed formats.
+bool decodeDds(const std::string& bytes, FilePicture& out);
+// Blizzard BLP1 (JPEG, palette) and BLP2 (palette, DXT, BGRA).
+bool decodeBlp(const std::string& bytes, FilePicture& out);
 
 } // namespace nemi::render

@@ -1,0 +1,99 @@
+// Hair as cards: the way of the strands on each, from the head to the tip, for the light on them (engine/character/vivid/MetaHumanAdapter.h).
+use model_draft
+use vectors
+
+fn _root(parent: [int], from: int) -> int {
+	var x = from
+	while parent[x]!=x {
+		parent[x] = parent[parent[x]]
+		x = parent[x]
+	}
+	return x
+}
+
+// A card is what hangs together. Its tangents become its longest axis, away from `middle`, that of the head. Gives how many cards there were.
+fn comb(vertices: [model_draft.DraftVertex], indices: [int], first, count, first_vertex, many: int, middle: vectors.Vec) -> int {
+	let parent = range(0, many)
+	for t in 0..count/3 {
+		let a = indices[first+3*t]-first_vertex
+		let b = indices[first+3*t+1]-first_vertex
+		let c = indices[first+3*t+2]-first_vertex
+		if a<0||b<0||c<0||a>=many||b>=many||c>=many { continue }
+		parent[_root(parent, a)] = _root(parent, b)
+		parent[_root(parent, b)] = _root(parent, c)
+	}
+	// the vertices of each card in rising order, one card after another
+	let starts = array(many+1, 0)
+	for k in 0..many {
+		parent[k] = _root(parent, k)
+		starts[parent[k]+1] += 1
+	}
+	for k in 0..many { starts[k+1] += starts[k] }
+	let filled = copy(starts)
+	let members = array(many, 0)
+	for k in 0..many {
+		members[filled[parent[k]]] = first_vertex+k
+		filled[parent[k]] += 1
+	}
+	var cards = 0
+	for card in 0..many {
+		if starts[card+1]-starts[card]<3 { continue }
+		if _comb(vertices, members, starts[card], starts[card+1], middle) { cards++ }
+	}
+	return cards
+}
+
+fn _comb(vertices: [model_draft.DraftVertex], members: [int], from, to: int, middle: vectors.Vec) -> bool {
+	var mean = vectors.vec(0.0, 0.0, 0.0)
+	for i in from..to {
+		let v = vertices[members[i]]
+		mean = mean+vectors.vec(v.x, v.y, v.z)
+	}
+	mean = mean*(f32(1.0)/f32(to-from))
+	var xx = 0.0
+	var xy = 0.0
+	var xz = 0.0
+	var yy = 0.0
+	var yz = 0.0
+	var zz = 0.0
+	for i in from..to {
+		let v = vertices[members[i]]
+		let x = f64(v.x-mean.x)
+		let y = f64(v.y-mean.y)
+		let z = f64(v.z-mean.z)
+		xx += x*x
+		xy += x*y
+		xz += x*z
+		yy += y*y
+		yz += y*z
+		zz += z*z
+	}
+	var ax = 1.0
+	var ay = 1.0
+	var az = 1.0
+	for round in 0..24 {
+		let x = xx*ax+xy*ay+xz*az
+		let y = xy*ax+yy*ay+yz*az
+		let z = xz*ax+yz*ay+zz*az
+		let far = sqrt(x*x+y*y+z*z)
+		if far<1e-30 { break }
+		ax = x/far
+		ay = y/far
+		az = z/far
+	}
+	var way = vectors.vec(f32(ax), f32(ay), f32(az))
+	if sqrt(vectors.dot(way, way))<f32(0.5) { return false }
+	if vectors.dot(way, mean-middle)<f32(0.0) { way = way*f32(-1.0) }
+	for i in from..to {
+		let v = vertices[members[i]]
+		let n = vectors.vec(v.nx, v.ny, v.nz)
+		var t = way-n*vectors.dot(n, way)
+		if sqrt(vectors.dot(t, t))<f32(0.0001) { t = way }
+		t = vectors.unit(t)
+		vertices[members[i]].tx = t.x
+		vertices[members[i]].ty = t.y
+		vertices[members[i]].tz = t.z
+		vertices[members[i]].tw = 1.0
+	}
+	return true
+}

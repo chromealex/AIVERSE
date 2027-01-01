@@ -1,0 +1,99 @@
+// Calibrated frames of coordinates (engine/fledge/frames.fdg).
+use fixed
+use frames
+use linear
+
+fn _v(x, y, z: int) -> linear.Vec3 = linear.v3(fixed.q32(x), fixed.q32(y), fixed.q32(z))
+
+fn _marks() -> frames.Marks {
+	let o = _v(100, -20, 30)
+	return frames.Marks { origin: o, x: o+linear.v3(fixed.q32(0), fixed.ratio32(1, 2), fixed.q32(0)), y: o+_v(2, 0, 0), z: o+_v(0, 0, 3) }
+}
+
+fn _same(p: linear.Vec3?, q: linear.Vec3) -> bool {
+	if let a = p {
+		for c in [a.x-q.x, a.y-q.y, a.z-q.z] { if fixed.ratio32(1, 1000000)<fixed.q32_abs(c) { return false } }
+		return true
+	}
+	return false
+}
+
+fn _equal(a, b: [u8]) -> bool {
+	for i in 0..min(len(a), len(b)) { if a[i]!=b[i] { return false } }
+	return len(a)==len(b)
+}
+
+test "a point as three frames see it" {
+	let m = _marks()
+	let image = frames.calibrate(7, m)?
+	let device = frames.aligned(7, m.origin, "m")?
+	let index = _v(20, -5, 10)
+	let far = _v(-10, 10, 30)
+	assert _same(frames.to_world(image, index), m.origin+far)&&_same(frames.turned_to_world(image, index), far)
+	assert _same(frames.from_world(image, m.origin+far), index)&&_same(frames.turned_from_world(image, far), index)
+	assert _same(frames.between(image, device, index), far/fixed.q32(1000))
+	let cm = frames.aligned(7, _v(0, 0, 0), "cm")?
+	assert _same(frames.turned_between(device, cm, _v(1, 0, 0)), _v(100, 0, 0))&&_same(frames.between(device, cm, _v(0, 0, 0)), _v(10, -2, 3))
+	assert frames.between(image, frames.aligned(8, m.origin, "m")?, index)==none
+}
+
+test "marks that make no frame" {
+	let m = _marks()
+	let o = m.origin
+	assert frames.aligned(7, o, "s")==none&&frames.calibrate(0, m)==none
+	assert frames.calibrate(7, frames.Marks { origin: o, x: o, y: m.y, z: m.z })==none
+	assert frames.calibrate(7, frames.Marks { origin: o, x: m.x, y: m.y, z: m.x+m.y-o })==none
+	assert frames.calibrate(7, frames.Marks { origin: o, x: m.x, y: m.y, z: m.x+linear.v3(fixed.q32(0), fixed.q32(0), fixed.ratio32(1, 65536)) })==none
+	assert frames.aligned(7, _v(-2000000000, 0, 0), "m")==none
+}
+
+test "points that are too far" {
+	let m = _marks()
+	let image = frames.calibrate(7, m)?
+	assert frames.from_world(image, _v(-2000000000, 0, 0))==none&&frames.to_world(image, _v(-2000000000, 0, 0))==none
+	assert frames.to_world(frames.aligned(7, m.origin, "m")?, _v(2000, 0, 0))==none&&frames.from_world(image, _v(0, 600000, 0))==none
+}
+
+test "axes that are not at right angles" {
+	let f = frames.calibrate(7, frames.Marks { origin: _v(0, 0, 0), x: _v(3, 4, 0), y: _v(-4, 3, 0), z: _v(1, 0, 2) })?
+	for x in -8..9 { for y in -8..9 { assert _same(frames.from_world(f, frames.to_world(f, _v(x, y, 3))?), _v(x, y, 3)) } }
+}
+
+test "calibrations over time" {
+	let m = _marks()
+	let image = frames.calibrate(7, m)?
+	let device = frames.aligned(7, m.origin, "m")?
+	let index = _v(20, -5, 10)
+	let h = frames.history()
+	assert frames.at(h, 0)==none&&frames.append(h, 5, image)&&!frames.append(h, 5, device)&&!frames.append(h, 4, device)
+	assert !frames.append(h, 8, frames.aligned(8, m.origin, "m")?)&&frames.append(h, 9, device)&&frames.at(h, 4)==none
+	assert _same(frames.to_world(frames.at(h, 8)?, index), _v(90, -10, 60))&&_same(frames.to_world(frames.at(h, 9)?, index), _v(20100, -5020, 10030))
+	let file = frames.encode(h)
+	let back = frames.decode(file)?
+	assert _equal(frames.encode(back), file)&&_same(frames.to_world(frames.at(back, 4294967295)?, index), _v(20100, -5020, 10030))
+	for n in 0..len(file) { assert frames.decode(file[0..n])==none }
+	for k in [0, 4, 112, 116] {
+		let bad = copy(file)
+		bad[k] = 0
+		assert frames.decode(bad)==none
+	}
+	let flat = copy(file)
+	for i in 0..24 { flat[144+i] = file[120+i] }
+	assert frames.decode(flat)==none
+	let full = frames.history()
+	for i in 0..frames.KEPT { assert frames.append(full, i, image) }
+	assert !frames.append(full, 4294967295, device)&&_equal(frames.encode(frames.decode(frames.encode(full))?), frames.encode(full))
+}
+
+test "files with steps of 1/65536" {
+	let h = frames.history()
+	assert frames.append(h, 3, frames.calibrate(7, _marks())?)
+	let file = frames.encode(h)
+	let old = copy(file)
+	old[0] = 1
+	for i in 0..12 {
+		for k in 0..6 { old[16+i*8+k] = file[18+i*8+k] }
+		old[22+i*8] = file[23+i*8]
+	}
+	assert _equal(frames.encode(frames.decode(old)?), file)
+}

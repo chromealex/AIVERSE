@@ -1,0 +1,31 @@
+use game/lua_tokens as lex
+use game/twin_syntax as syntax
+
+test "named Lua timers bind the payload while scheduled tick handlers read the clock" {
+	let lines:[int]=[]
+	let tokens=lex.located("function give2(arg) state.n=arg.n; game.after(1,'again',{n=arg.n+1}) end function again() state.n=0 end",true,lines)?
+	assert syntax.project_name(tokens[1])
+	let parsed=syntax.project_function(tokens,lines,5,"arg")?
+	assert tokens[parsed.next]=="function"
+	let slot=parsed.body.args[0]
+	assert slot.op=="local"&&slot.text=="arg"
+	let value=slot.args[0]
+	assert value.op=="project_arg"&&value.text==""&&len(value.args)==0
+	let call=parsed.body.args[2]
+	assert call.op=="query"&&call.text=="game.after"&&len(call.args)==3&&call.args[2].op=="record"
+	let next=syntax.project_function(tokens,lines,parsed.next+4,"")?
+	assert tokens[next.next]==""&&len(next.body.args)==1
+	let periodic=syntax.project_body(tokens,lines,5,"arg")?
+	assert periodic.body.args[0].args[0].text=="game.tick"
+}
+
+test "named Lua timers reject invalid identifiers and stay outside native twins" {
+	for name in ["_","_done","tick","Action2","after_2"] { assert syntax.project_name(name) }
+	for name in ["","9bad","one.two","a b","a-b","end","do","false","_G","state","game","on","every","print","pairs","std","core"] {
+		assert !syntax.project_name(name)
+	}
+	for param in ["a,b","...","state","game","false","x.y"] {
+		if let _=syntax.project_function(["end",""],[1,1],0,param) { assert false }
+	}
+	if let _=syntax.module_chunk("function tick(s) game.after(1,'again',{}) end","income") { assert false }
+}

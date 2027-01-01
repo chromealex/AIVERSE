@@ -1,0 +1,408 @@
+// Reads mechanics from a description in Russian or English: a matcher of words, the same text always gives the same parts.
+use game_data as data
+use mechanic_blocks as blocks
+
+const _MOST_LETTERS = 4000
+
+// ASCII and Cyrillic in small letters; ё is е.
+fn _small(s: str) -> [u8] {
+	let out = data.bytes_of(s)
+	for i in 0..len(out) {
+		let c = int(out[i])
+		if c>='A'&&c<='Z' {
+			out[i] = c+32
+		} else if (c==208||c==209)&&i+1<len(out) {
+			let d = int(out[i+1])
+			if c==208&&d>=144&&d<=159 {
+				out[i+1] = d+32
+			} else if c==208&&d>=160&&d<=175 {
+				out[i] = 209
+				out[i+1] = d-32
+			} else if c==208&&d==129||c==209&&d==145 {
+				out[i] = 208
+				out[i+1] = 181
+			}
+		}
+	}
+	return out
+}
+
+fn _letters(s: str) -> int {
+	var n = 0
+	for c in s { n += int(c&192!=128) }
+	return n
+}
+
+// `letters` of `word`; a number has its value and may have a word too.
+struct _Token { word: str, letters: int, value: f64, number, percent: bool }
+
+let _NUMBER_WORDS = {
+	"один": 1, "одного": 1, "одну": 1, "два": 2, "две": 2, "двух": 2, "двоих": 2, "три": 3, "трех": 3, "троих": 3, "четыре": 4, "четырех": 4,
+	"пять": 5, "пяти": 5, "шесть": 6, "шести": 6, "десять": 10, "десяти": 10, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "ten": 10
+}
+
+fn _digit(s: [u8], i: int) -> bool = i>=0&&i<len(s)&&s[i]>='0'&&s[i]<='9'
+
+fn _tokens(text: str) -> [_Token] {
+	let s = _small(text)
+	let out: [_Token] = []
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		var j = i
+		if c>='0'&&c<='9' {
+			var points = 0
+			var end = 0 // of the number that is read: up to a second point
+			while _digit(s, j)||j<len(s)&&(s[j]=='.'||s[j]==',')&&_digit(s, j+1) {
+				if s[j]=='.'||s[j]==',' {
+					s[j] = '.'
+					points++
+					if points==2 { end = j }
+				}
+				j++
+			}
+			if points<2 { end = j }
+			let value = j-i>9 ? 1.0e9 : c=='0'&&j-i>1&&s[i+1]!='.' ? 0.0 : f64(str(s[i..end]))
+			let percent = j<len(s)&&s[j]=='%'
+			push(out, _Token { word: "", letters: 0, value: value, number: true, percent: percent })
+			i = percent ? j+1 : j
+		} else if c>=128||c>='a'&&c<='z' {
+			while j<len(s)&&(s[j]>=128||s[j]>='a'&&s[j]<='z') { j++ }
+			let word = str(s[i..j])
+			let half = word=="вдвое"||word=="half"
+			let number = has(_NUMBER_WORDS, word)
+			push(out, _Token {
+				word: word, letters: _letters(word), value: half ? 50.0 : number ? f64(_NUMBER_WORDS[word]) : 0.0, number: half||number, percent: half
+			})
+			i = j
+		} else {
+			i++
+		}
+	}
+	return out
+}
+
+fn _any(t: [_Token], stems: [str]) -> bool = any(t, w => _begins(w.word, stems))
+
+fn _begins(word: str, stems: [str]) -> bool {
+	for s in stems { if starts_with(word, s) { return true } }
+	return false
+}
+
+// Letters matched by one alternative ("a+b": all of them), 0 if it does not match.
+fn _matched(t: [_Token], alternative: str) -> int {
+	if !contains(alternative, "+") { return _matched_stem(t, alternative) }
+	var total = 0
+	for stem in split(alternative, "+") {
+		let n = _matched_stem(t, stem)
+		if n==0 { return 0 }
+		total += n
+	}
+	return total
+}
+
+fn _matched_stem(t: [_Token], stem: str) -> int {
+	for w in t {
+		if len(w.word)>=len(stem)&&w.word[0]==stem[0]&&starts_with(w.word, stem) {
+			let n = _letters(stem)
+			if n>3||w.letters<=n+2 { return n } // "яд" must not find "ядро", "can" not "cannon"
+		}
+	}
+	return 0
+}
+
+let _BETWEEN = [" и ", " а ", " затем ", " потом ", " также ", " and ", " then ", " also "]
+
+fn _is_at(s: [u8], at: int, what: str) -> bool {
+	if at+len(what)>len(s) { return false }
+	for i in 0..len(what) { if s[at+i]!=what[i] { return false } }
+	return true
+}
+
+// Clauses: sentences, commas and "and" ("1,5" stays whole).
+fn _clauses(text: str) -> [str] {
+	let s = data.bytes_of(text)
+	let out: [str] = []
+	var from = 0
+	var i = 0
+	while i<len(s) {
+		let c = int(s[i])
+		var next = 0 // where the next clause begins
+		if (c==','||c=='.')&&_digit(s, i-1)&&_digit(s, i+1) {
+			next = 0
+		} else if c==','||c=='.'||c==';'||c==10||c=='!'||c=='?'||c==':' {
+			next = i+1
+		} else if c==' ' {
+			for w in _BETWEEN {
+				if _is_at(s, i, w) {
+					next = i+len(w)-1
+					break
+				}
+			}
+		}
+		if next>0 {
+			_add_clause(out, s, from, i)
+			from = next
+			i = next
+		} else {
+			i++
+		}
+	}
+	_add_clause(out, s, from, len(s))
+	return out
+}
+
+fn _add_clause(out: [str], s: [u8], from, to: int) {
+	var a = from
+	var b = to
+	while a<b&&(s[a]==' '||s[a]==9) { a++ }
+	while b>a&&(s[b-1]==' '||s[b-1]==9) { b-- }
+	if b>a { push(out, str(s[a..b])) }
+}
+
+// ---- types named in the text
+
+struct _TypeName { id: str, words: [_Token] }
+
+fn _type_names(types: data.Node) -> [_TypeName] {
+	let out: [_TypeName] = []
+	for i in 0..len(types.names) {
+		let id = types.names[i]
+		_add_name(out, id, id)
+		for key in ["name", "nameRu", "nameEn"] { if data.has_name(types.items[i], key) { _add_name(out, id, data.text_in(types.items[i], key, "")) } }
+	}
+	return out
+}
+
+fn _add_name(out: [_TypeName], id, name: str) {
+	let words = filter(_tokens(name), t => t.word!="")
+	if len(words)>0 { push(out, _TypeName { id: id, words: words }) }
+}
+
+// "лучники", "лучника" are "лучник"; "wolves" is "wolf".
+fn _same_word(word, name: _Token) -> bool {
+	let n = name.letters
+	if n<3 { return word.word==name.word }
+	if word.letters+2<n||word.letters>n+3 { return false }
+	var left = max(3, n>4 ? n-2 : n-1)
+	for i in 0..len(name.word) {
+		let c = name.word[i]
+		if c&192!=128 {
+			if left==0 { return true }
+			left--
+		}
+		if i>=len(word.word)||word.word[i]!=c { return false }
+	}
+	return true
+}
+
+struct _Named { id: str, at: int }
+
+fn _named_types(t: [_Token], names: [_TypeName]) -> [_Named] {
+	let out: [_Named] = []
+	var at = 0
+	while at<len(t) {
+		var id = ""
+		var length = 0
+		var close = 0
+		for name in names {
+			let size = len(name.words)
+			if size<length||at+size>len(t)||!_same_word(t[at], name.words[0]) { continue }
+			var exact = 0
+			var all = true
+			for k in 0..size {
+				all = all&&_same_word(t[at+k], name.words[k])
+				exact += int(t[at+k].word==name.words[k].word)
+			}
+			if all&&(size>length||exact>close) {
+				id = name.id
+				length = size
+				close = exact
+			}
+		}
+		if length>0 {
+			if len(out)==0||out[len(out)-1].id!=id { push(out, _Named { id: id, at: at }) }
+			at += length
+		} else {
+			at++
+		}
+	}
+	return out
+}
+
+// ---- numbers
+
+fn _word_at(t: [_Token], i: int, stems: [str]) -> bool = i>=0&&i<len(t)&&_begins(t[i].word, stems)
+
+fn _read_numbers(t: [_Token], p: blocks.MechanicPart) {
+	for i in 0..len(t) {
+		if !t[i].number { continue }
+		let v = t[i].value
+		let chances = ["шанс", "вероятн", "chance"]
+		let chance = _word_at(t, i-1, chances)||_word_at(t, i-2, chances)||_word_at(t, i+1, chances)
+		if t[i].percent||_word_at(t, i+1, ["процент", "percent"]) {
+			if chance { p.chance = v } else { p.percent = v }
+		} else if _word_at(t, i+1, ["сек", "sec"])||i+1<len(t)&&(t[i+1].word=="с"||t[i+1].word=="s") {
+			let again = _word_at(t, i-1, ["кажд", "раз", "every", "each", "cooldown", "перезаряд"])||_word_at(t, i-2, ["кажд", "раз", "перезаряд", "every", "cooldown"])||_word_at(t, i+2, ["cooldown"])
+			if again { p.every = v } else { p.seconds = v }
+		} else if _word_at(t, i-1, ["радиус", "radius"])||_word_at(t, i-2, ["радиус", "radius"]) {
+			p.radius = v
+		} else if _word_at(t, i-1, ["дальност", "range"])||_word_at(t, i-2, ["дальност", "range"]) {
+			p.range = v
+		} else if _word_at(t, i+1, ["радиус", "radius"]) {
+			p.radius = v
+		} else {
+			p.amount = v
+			p.count = int(min(v, 1000.0))
+		}
+	}
+	if p.chance<=0.0&&_any(t, ["иногда", "изредка", "sometimes", "occasionally"]) {
+		p.chance = 25.0
+		push(p.notes, "sometimes: a chance of 25 %")
+	}
+}
+
+// ---- reading
+
+struct MechanicReading { parts: [blocks.MechanicPart], unknown: [str] }
+
+// What a clause says: places in EFFECTS and TRIGGERS or -1. `at`: the first word of the effect.
+value struct _Said { effect, trigger, at: int }
+
+fn _said(t: [_Token]) -> _Said {
+	let effects = len(blocks.EFFECTS)
+	var effect = -1
+	var trigger = -1
+	var from = 0 // of the words of the effect
+	var most = 0
+	var start = 0
+	var now = 0
+	var best = 0
+	for i in 0..len(blocks.STEMS) {
+		if blocks.STEMS[i]!="" {
+			best = max(best, _matched(t, blocks.STEMS[i]))
+			continue
+		}
+		let dies = now>=effects&&best>0&&blocks.IDS[now-effects]=="death"
+		if best>most||dies {
+			most = best
+			if now<effects {
+				effect = now
+				from = start
+			} else {
+				trigger = now-effects
+			}
+			if dies { break }
+		}
+		start = i+1
+		best = 0
+		now++
+		if now==effects { most = 0 }
+	}
+	return _Said { effect: effect, trigger: trigger, at: effect<0 ? len(t) : _first(t, from) }
+}
+
+fn _first(t: [_Token], from: int) -> int {
+	for i in 0..len(t) {
+		var k = from
+		while t[i].word!=""&&blocks.STEMS[k]!="" {
+			if starts_with(t[i].word, blocks.STEMS[k]) { return i }
+			k++
+		}
+	}
+	return len(t)
+}
+
+// Numbers that a clause without an effect adds to the part before it: "... , for 3 seconds".
+fn _take(to, from: blocks.MechanicPart) {
+	if from.amount>0.0 { to.amount = from.amount }
+	if from.percent>0.0 { to.percent = from.percent }
+	if from.seconds>0.0 { to.seconds = from.seconds }
+	if from.radius>0.0 { to.radius = from.radius }
+	if from.chance>0.0 { to.chance = from.chance }
+	if from.every>0.0 { to.every = from.every }
+	if from.range>0.0 { to.range = from.range }
+	if from.count>0 { to.count = from.count }
+}
+
+// `type`: who the text is about when it does not say.
+fn read(text: str, types: data.Node, type: str) -> MechanicReading! {
+	if len(text)>_MOST_LETTERS { fail("mechanic: the description is longer than 4000 bytes") }
+	let names = _type_names(types)
+	let out = MechanicReading { parts: [], unknown: [] }
+	var subject = type
+	if type!=""&&!data.has_name(types, type) { fail("mechanic: unknown type '"+type+"'") }
+	var trigger = "" // "when it dies, explodes": the condition came first
+	for clause in _clauses(text) {
+		let t = _tokens(clause)
+		let named = _named_types(t, names)
+		let said = _said(t)
+		let when = said.trigger<0 ? "" : blocks.IDS[said.trigger]
+		if said.effect>=0 {
+			let effect = blocks.effect_at(said.effect)
+			// the type before the effect is who has it, the one after it is who is called
+			let calls = effect.id=="summon"||effect.id=="train"
+			var other = ""
+			var found = false
+			for n in named {
+				if calls&&n.at>said.at {
+					other = n.id
+				} else if n.at<=said.at&&type==""&&!found {
+					subject = n.id
+					found = true
+				}
+			}
+			let p = blocks.empty_part()
+			p.effect = effect.id
+			p.type = subject
+			p.other = other
+			p.text = clause
+			_read_numbers(t, p)
+			p.trigger = when!="" ? when : trigger
+			if p.trigger=="pulse"&&_any(t, ["способност", "умен", "умеет", "может", "заклинан", "ability", "spell", "cast"]) { p.trigger = "cast" }
+			if _any(t, ["себя", "себе", "сам", "itself", "himself", "self"])&&!_any(t, ["вокруг", "around"]) {
+				p.target = "self"
+			} else if _any(t, ["союзн", "своих", "свои", "дружеств", "allies", "ally", "friendl"]) {
+				p.target = "allies"
+			} else if _any(t, ["враг", "вражес", "противник", "enem", "foe"])&&effect.target=="enemies" {
+				p.target = "enemies"
+			}
+			if effect.triggers==blocks.ALWAYS||p.trigger=="hit"&&effect.triggers&blocks.HIT==0 { p.trigger = "" } // "attacks" in passing
+			trigger = ""
+			push(out.parts, p)
+			continue
+		}
+		if type=="" {
+			for n in named { // without an effect the first one counts
+				subject = n.id
+				break
+			}
+		}
+		let extra = blocks.empty_part()
+		_read_numbers(t, extra)
+		let numbers = extra.amount>0.0||extra.percent>0.0||extra.seconds>0.0||extra.radius>0.0||extra.every>0.0||extra.chance>0.0||extra.range>0.0
+		if when!=""&&!numbers {
+			trigger = when
+			if len(out.parts)==0||len(named)>0||when=="death"||when=="hit" { continue }
+		}
+		if numbers&&len(out.parts)>0 {
+			let p = out.parts[len(out.parts)-1]
+			_take(p, extra)
+			p.text += ", "+clause
+		} else if len(named)==0||len(t)>2 {
+			push(out.unknown, clause)
+		}
+	}
+	if any(out.parts, p => p.type=="") {
+		fail("mechanic: whose mechanic is it? Name a unit type in the text or pass 'type': "+join(types.names[0..min(40, len(types.names))], ", "))
+	}
+	return out
+}
+
+test "parts of a sentence" {
+	let types = data.parse("{\"archer\":{\"name\":\"Лучник\"},\"wolf\":{}}")?
+	let r = read("Лучники замедляют врагов на 30% на 2,5 секунды при попадании, иногда. При смерти призывает двух волков wolves", types, "")?
+	assert len(r.parts)==2&&r.parts[0].effect=="slow"&&r.parts[0].type=="archer"&&r.parts[0].percent==30.0&&r.parts[0].seconds==2.5&&r.parts[0].trigger=="hit"
+	assert r.parts[1].effect=="summon"&&r.parts[1].trigger=="death"&&r.parts[1].count==2&&r.parts[1].other=="wolf"
+	if let _ = read("замедляет врагов", types, "") { assert false } else e { assert ends_with(e, "pass 'type': archer, wolf") }
+}

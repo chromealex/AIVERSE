@@ -1,4 +1,7 @@
 #pragma once
+#ifdef NEMI_RECORDED_KERNELS
+#include "recorded_kernels.h"
+#endif
 #include "compute_gpu_noise_fixture.h"
 #include "compute_gpu_grid_fixture.h"
 #include "compute_gpu_bc_fixture.h"
@@ -47,6 +50,9 @@ inline int run(gfx::Device& d, int argc, char** argv){
             std::cout << "COMPUTE GPU liqua-5 PASS " << name << '\n';
             return 0;
         }
+#ifdef NEMI_RECORDED_KERNELS
+        ::nemi::test::runRecordedKernels(d);
+#endif
         runNoise(d);
         runGridFields(d);
         runBc(d);
@@ -59,6 +65,7 @@ inline int run(gfx::Device& d, int argc, char** argv){
         runTerrainBrush(d);
         runModelingImage(d);
         runFxEvolution(d);
+        runFxSortAndPack(d);
         runVideoColor(d);
         runHeat(d);
         runGround(d);

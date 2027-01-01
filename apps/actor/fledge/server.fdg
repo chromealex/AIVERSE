@@ -1,0 +1,73 @@
+// Explicit standalone actor authority. GPU-TWIN and SIMD exempt for listener I/O.
+use c
+use cli
+use fs
+use game/actor_admission as admission
+use game/actor_server as server
+use game/actor_content
+use game/match_run as run
+use net_udp
+use net_ways
+use time
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+extern fn _stderr(text:str) = "fdg_cli_eprint"
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn _read(file:str) -> str! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return fs.read(file,0,info.size)?
+}
+
+fn _now() -> long = long(time.monotonic()/1000000)
+
+fn _report(text:str) {
+	print(text)
+	_flush(c.null())
+}
+
+fn _serve(a:server.Args,s:server.Server,d:net_udp.Door,w:net_ways.WebDoor) -> ! {
+	print($"FPS authority: UDP {a.port}, WebSocket {a.port+1}; {s.game.m.g.tick_rate} Hz; {s.slots.count} slots")
+	_flush(c.null())
+	var previous = _now()
+	while server.running(s) {
+		let now = _now()
+		let utc = time.now()/1000
+		if !admission.reload(s.gate,now,utc,admission.read_file) {
+			_stderr("Local admission table unavailable; access revoked\n")
+		}
+		let udp = map(net_udp.poll(d,now,0),guest=>guest.conn)
+		let web = net_ways.poll_web(w,now)
+		server.update(s,now,utc,now-previous,udp,web)?
+		previous = now
+		time.sleep(1)
+	}
+	server.finish(s,_report)?
+	let sum = str(unchecked(u64(run.checksum(s.game.m))))
+	print($"ticks={s.game.m.g.tick} checksum={sum} rejected={s.game.rejected}")
+}
+
+fn _main() -> ! {
+	let a = server.parse(args())?
+	let s = server.open_reporting(a,path=>_read(fs.join(a.project,path)),actor_content.reader(actor_content.disk(),a.project),_report)?
+	if let port = net_ways.udp_port(a.port,a.loopback) {
+		let door = net_ways.udp_door(port)
+		if let web = net_ways.web_door(a.port+1,a.loopback) {
+			let result = _serve(a,s,door,web)
+			server.close(s)
+			net_ways.close_web(web)
+			net_udp.close(door)
+			return result
+		}
+		net_udp.close(door)
+	}
+	server.close(s)
+	fail("cannot bind FPS listeners")
+}
+
+fn main() {
+	if let _ = _main() {} else why { _stderr(why+"\n"); exit(1) }
+}

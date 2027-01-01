@@ -3,6 +3,7 @@ name: nemi-process-simulation
 description: Run bounded deterministic discrete-event what-if scenarios with finite resources, FIFO queues, multistep jobs and paired seeded comparisons.
 ---
 Use `<nemilib/process/ProcessSimulation.h>` and link `NEMI::lib_process_simulation`. See [API guide](../../../docs/process-simulation.md).
+Rules in Fledge: `engine/fledge/workflows.fdg`; the headers are its C++ side.
 Build an immutable Scenario from an authorized snapshot, then call `run(scenario, seed)` or `compare(baseline, variant, repeats, seed)`. Never use the transient model as a second live ECS authority. The host owns authentication, persistence, calibration and presentation. All time values use one integer unit; no clinical assumptions or I/O exist in this library.
 H10 core only: oldest eligible (FIFO for a single pool), fixed capacity, uniform duration jitter, fixed arrival population, clipped horizon. Paired p05/p95 are empirical scenario deltas, not validated predictive intervals. Do not promise operational or medical outcomes.
 

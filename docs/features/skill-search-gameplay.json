@@ -31,7 +31,7 @@
     "engine/game/disabled/Encounters.cpp",
     "engine/game/Script.h",
     "apps/editor/core/SimTools.cpp",
-    "apps/editor/core/PackageOps.cpp",
+    "apps/editor/fledge/package_ops.fdg",
     "docs/encounters.md",
     "docs/game-format.md",
     "docs/ru/game-format.md",

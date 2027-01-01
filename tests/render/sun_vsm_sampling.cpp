@@ -1,11 +1,7 @@
-#include "engine/render/SunShadowSamplingShaders.h"
-#include "engine/render/ModelShaders.h"
-#include "engine/render/MacroAppearanceShaders.h"
-#include "engine/render/MacroAnalyticShaders.h"
-#include "engine/render/MacroReliefShaders.h"
-#include "engine/render/MacroCompositeShaders.h"
-#include "engine/render/Shaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/render/shaders/generated/lit.h"
+#include "engine/render/SunShadowSampling.h"
+#include "ModelVariants.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "tests/AlwaysCheck.h"
 #include <cstdio>
 #include <cmath>
@@ -115,45 +111,26 @@ void run(){
     auto partial=b;partial.dynamicAtlas={3};
     NEMI_TEST_CHECK(!partial.valid());
     for(bool split:{false,true}){
-        using namespace nemi::game::shaders;
-        std::string vs=kTerrainVS,fs=kTerrainFS,msl=kTerrainMSL;
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split));
-        NEMI_TEST_CHECK(fs.find("min(sunVsmTerrainAt(v_wpos, n), terrainShadow")!=std::string::npos&&
-                           fs.find("float fallback=shadowAt(wpos,n)")!=std::string::npos&&
-                           msl.find("float fallback=shadowAt(f,wpos,n,fragCoord,sm,ss)")!=std::string::npos);
-        NEMI_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
-                           (msl.find("texture(28)")!=std::string::npos)==split);
-        const auto oldVs=vs,oldFs=fs,oldMsl=msl;
-        NEMI_TEST_CHECK(!sun_vsm_sampling_shader::injectTerrainReceiverVariant(vs,fs,msl,split)&&
-                           vs==oldVs&&fs==oldFs&&msl==oldMsl);
+        const nemi::render::Program text=nemi::game::terrainProgram({.tier=2,.pages=true,.splitPages=split});
+        NEMI_TEST_CHECK(text.fragment.find("sampler2DArray tex26")!=std::string::npos&&text.metal.find("texture(26)")!=std::string::npos);
+        NEMI_TEST_CHECK((text.fragment.find("sampler2DArray tex28")!=std::string::npos)==split&&
+                           (text.metal.find("texture(28)")!=std::string::npos)==split);
+        NEMI_TEST_CHECK(nemi::game::terrainProgram({.tier=2}).fragment.find("tex26")==std::string::npos);
     }
-    using namespace nemi::render::shaders;
-    for(bool model:{false,true})for(bool split:{false,true}){
-        std::string vs=model?kModelVS:kLitVS,fs=model?kModelFS:kLitFS,msl=model?kModelMSL:kLitMSL;
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,model,split));
-        NEMI_TEST_CHECK(fs.find("sunVsmCascadeAt(")!=std::string::npos&&
-                           fs.find("sampler2DArray tex26")!=std::string::npos&&
-                           msl.find("texture(26)")!=std::string::npos);
-        NEMI_TEST_CHECK((fs.find("sampler2DArray tex28")!=std::string::npos)==split&&
-                           (msl.find("texture(28)")!=std::string::npos)==split);
-    }
-    // MACRO appearance (1), analytic grains (2), height (3) and composite (4)
-    // keep exactly one sun shadow call; the VSM injector must take it over in
-    // both languages, at whatever receiver position MACRO chose.
-    for(int mode=1;mode<=4;++mode)for(bool split:{false,true}){
-        std::string vs=kModelVS,fs=kModelFS,msl=kModelMSL;
-        const bool macro=mode==1?nemi::render::macro::injectAppearanceShaders(fs,msl,true):
-            mode==2?nemi::render::macro::injectAnalyticShaders(fs,msl,true):
-            mode==3?nemi::render::macro::injectHeightReliefShaders(fs,msl,true):
-            nemi::render::macro::injectCompositeReliefShaders(fs,msl,true);
-        NEMI_TEST_CHECK(macro);
-        NEMI_TEST_CHECK(sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,split));
-        NEMI_TEST_CHECK(fs.find("shadowCascadeAt(v_wpos, shadowNormal")==std::string::npos&&
-                           fs.find("shadowCascadeAt(macroHit.position, shadowNormal")==std::string::npos&&
-                           fs.find("sunVsmCascadeAt(")!=std::string::npos&&
-                           msl.find("m.emissive.w, tex24, false, thin > 0.0f)")==std::string::npos&&
-                           msl.find("m.emissive.w, tex24, true, thin > 0.0f)")==std::string::npos);
-        NEMI_TEST_CHECK((msl.find(", tex25, tex26, tex27, tex28)")!=std::string::npos)==split);
+    for(const std::string text:{nemi::render::lit::whole::kFragment,nemi::render::lit::whole::kMetal})
+        for(const char* part:{"#if defined(NEMI_SUN_PAGES)","defined(NEMI_SUN_PAGES_SPLIT)"})NEMI_TEST_CHECK(text.find(part)!=std::string::npos);
+    // A model, and one with MACRO appearance (1), analytic grains (2), height (3) and composite (4): the sun has one shadow, the pages answer
+    // after it, at whatever place MACRO chose, in both languages.
+    for(int mode=0;mode<=4;++mode)for(bool pages:{false,true})for(bool split:{false,true}){
+        ModelVariant v;
+        v.normalMap=true;v.macro.mode=mode;v.sunPages=pages;v.sunPagesSplit=pages&&split;
+        const auto text=nemi::test::chosen(v);
+        const auto calls=[](const std::string& s,const char* name){return nemi::test::count(nemi::test::body(s),std::string(" = ")+name+"(");};
+        NEMI_TEST_CHECK(calls(text.fragment,"sun_light")==1&&calls(text.metal,"whole_sun_light")==1);
+        NEMI_TEST_CHECK(calls(text.fragment,"page_light")==size_t(pages)&&calls(text.metal,"page_light")==size_t(pages));
+        NEMI_TEST_CHECK(nemi::test::has(text.fragment,"sampler2DArray tex26;")==pages&&nemi::test::has(text.metal,"[[texture(26)]]")==pages);
+        NEMI_TEST_CHECK(nemi::test::has(text.fragment,"sampler2DArray tex28;")==(pages&&split)&&nemi::test::has(text.metal,"[[texture(28)]]")==(pages&&split));
+        if(pages)NEMI_TEST_CHECK(nemi::test::has(text.fragment,split?"true, tex27, tex28)":"false, tex25, tex26)"));
     }
 }
 }

@@ -1,0 +1,807 @@
+// Perks of a match and the deck a player brings to it (engine/mechanics/Perks.h, BattleDeck.h): what they change, points and levels, what a
+// player can choose at a new level, and what a bot takes.
+//
+// The definitions come as one row of whole numbers, the book: for each section where it begins and how many entries it has, then the
+// sections. Entries stand in rising order of their key. Lists of ids are named by their place in the book and their length. What a player has
+// is lent as rows; the owner changes its own copy by the events.
+use random
+use whole_curve
+
+const STATS = 0
+const PERKS = 1
+const EFFECTS = 2
+const UNITS = 3
+const CHOICES = 4
+const VARIANTS = 5
+const LEVELS = 6
+const KILLS = 7
+const RULES = 8
+
+// Entries. The first of each is its key, the second the id that it says of itself.
+const STAT = 4 // low, high
+const PERK = 21
+const P_SLOT = 2 // 1: for one place of the deck, 0: for the player
+const P_BEARER = 3
+const P_MOST = 4 // how often, 0: no end
+const P_LEVEL = 5
+const P_WEIGHT = 6
+const P_UPGRADES = 7
+const P_OFFERED = 8
+const P_BOT = 9
+const P_BOT_HURT = 10
+const P_EFFECTS = 11
+const P_NEEDS = 13
+const P_EXCLUDES = 15
+const P_UNITS = 17
+const P_TAGS = 19
+const EFFECT = 5 // stat, how, value, stage or -1, bearer
+const UNIT = 6
+const U_COST = 2
+const U_HERO = 3
+const U_PERKS = 4
+const CHOICE = 2 // from which tech, how many
+const VARIANT = 2 // kind, perk or 0
+const LEVEL = 3 // level, variants; the first entry has the ones of all other levels
+
+// Rules, one entry.
+const MOST_SLOTS = 0
+const MOST_SAME = 1
+const BUDGET = 2
+const HERO_FIRST = 3
+const NEW_AT = 4 // the level at which only new units are offered
+const UNIT_WEIGHT = 5
+const UNIT_BOT = 6
+const OFFERS = 7
+const REROLLS = 8
+const MOST_LEVEL = 9
+const MOST_UNITS = 10
+const MOST_SQUAD = 11
+const NO_REPEAT = 12
+
+const ADD = 0
+const MULTIPLY = 1
+const SET = 2
+const RECRUIT = 0
+const FOR_SLOT = 1
+const FOR_PLAYER = 2
+const ANY = 3
+
+const LARGEST = 1000000000000 // values and points
+const LARGEST_FACTOR = 1000000 // and weight
+const THOUSAND = 1000
+const MOST_DEFS = 4096
+const MOST_GAINED = 4096
+const MOST_LEVELS = 1000
+const MOST_CHOICES = 8
+const MOST_DECK = 64
+
+// The player.
+const WHO = 0
+const TECH = 1
+const DECK_CHOICES = 2
+const LOCKS = 3
+const POINTS = 4
+const REST = 5 // of points, in thousandths
+const NOW = 6 // level
+const OPEN = 7
+const REVISION = 8
+const OFFER_LEVEL = 9
+const REROLLS_LEFT = 10
+const NEXT = 11 // number of what it gains next, without a sign
+
+const SLOT = 7 // number, unit, level, opened, in the team, its perks: place in the row and how many
+const S_UNIT = 1
+const S_LEVEL = 2
+const S_OPENED = 3
+const S_IN_TEAM = 4
+const S_PERKS = 5
+const GAIN = 6 // number, perk, for a slot, slot or -1, tick, from the start
+const G_PERK = 1
+const G_SLOT_ONLY = 2
+const G_SLOT = 3
+const ITEM = 3 // kind, perk, slot
+
+struct Hand {
+	p: [long]
+	slots: [long] // SLOT words for each of `many`, then their lists
+	many: int
+	gains: [long]
+	units: [long] // slot and how many, for each
+	offer: [long]
+}
+
+const EVENT = 5 // kind, perk, slot, value, extra
+const ADDED = 0
+const FIRST_PERK = 1
+const GOT_POINTS = 2
+const LEVEL_READY = 3
+const OPENED = 4
+const REROLLED = 5
+const EMPTY = 6
+const SELECTED = 7
+const REPLACED = 8
+const RECRUITED = 9
+
+fn _tell(out: [long], kind: int, perk, slot, value, extra: long) {
+	push(out, kind)
+	push(out, perk)
+	push(out, slot)
+	push(out, value)
+	push(out, extra)
+}
+
+fn _from(b: [long], section: int) -> int = int(b[2*section])
+fn _many(b: [long], section: int) -> int = int(b[2*section+1])
+fn _rule(b: [long], rule: int) -> long = b[int(b[2*RULES])+rule]
+fn _is(v: long) -> bool = v!=0
+fn _in(v, low, high: long) -> bool = v>=low&&v<=high
+
+// Where an entry stands, or -1.
+fn _entry(b: [long], section, size: int, key: long) -> int {
+	let from = _from(b, section)
+	var low = 0
+	var high = _many(b, section)
+	let many = high
+	while low<high {
+		let middle = (low+high)/2
+		if b[from+size*middle]<key { low = middle+1 } else { high = middle }
+	}
+	return low<many&&b[from+size*low]==key ? from+size*low : -1
+}
+fn _perk(b: [long], id: long) -> int = _entry(b, PERKS, PERK, id)
+fn _unit(b: [long], id: long) -> int = _entry(b, UNITS, UNIT, id)
+
+fn _rising(b: [long], from, many: int) -> bool {
+	if many>MOST_DECK { return false }
+	for i in from..from+many { if b[i]<=0||i>from&&b[i]<=b[i-1] { return false } }
+	return true
+}
+// Ids of an entry, whose place and length stand at `at`.
+fn _ids(b: [long], at: int) -> bool = _rising(b, int(b[at]), int(b[at+1]))
+
+// ---- What is wrong with the definitions, "" if nothing.
+fn config_wrong(choices, rerolls, most_level, most_units, most_squad, growth: long) -> str {
+	if choices<1||choices>MOST_CHOICES { return "perks.offerChoices: must be 1..8" }
+	if rerolls>100 { return "perks.offerRerolls: must be 0..100" }
+	if most_level>MOST_LEVELS { return "perks.maxLevel: must be 0..1000" }
+	if most_units>1000||most_squad>1000 { return "perks.maxSquad: must be 0..1000" }
+	if growth<0||growth>LARGEST/MOST_LEVELS { return "perks.xpGrowthPerLevel: must be 0..1000000000" }
+	return ""
+}
+
+// `r`: rules, `choices`: CHOICE words each.
+fn deck_rules_wrong(most_slots, most_same, budget: long, choices: [long]) -> str {
+	if most_slots<1||most_slots>MOST_DECK { return "deck.maxSlots: must be 1..64" }
+	if most_same>MOST_DECK { return "deck.maxSameUnit: must be 0..64" }
+	if !_in(budget, 0, 1000000000) { return "deck.budget: must be 0..1000000000" }
+	if len(choices)/CHOICE>32 { return "deck.choices: at most 32 rules" }
+	for i in 0..len(choices)/CHOICE {
+		if !_in(choices[2*i], 0, 1000)||!_in(choices[2*i+1], 1, 8) { return "deck.choices: minTech 0..1000, count 1..8" }
+		if i>0&&choices[2*i]<=choices[2*i-2] { return "deck.choices: minTech must be strictly increasing" }
+	}
+	return ""
+}
+
+fn unit_wrong(id, cost: long, perks: [long]) -> str {
+	if id<=0 { return "unit id must be positive" }
+	if !_in(cost, 0, 1000000000) { return "unit "+str(id)+": cost must be 0..1000000000" }
+	return _rising(perks, 0, len(perks)) ? "" : "unit "+str(id)+": perks must be sorted unique positive ids"
+}
+
+fn definitions_wrong(b, to_next, curve: [long]) -> str {
+	if _many(b, PERKS)>MOST_DEFS||_many(b, STATS)>MOST_DEFS||_many(b, UNITS)>MOST_DEFS { return "perks: at most 4096 perks/stats/units" }
+	for i in 0.._many(b, STATS) {
+		let s = _from(b, STATS)+STAT*i
+		if b[s]<=0||b[s+1]!=b[s]||b[s+2]>b[s+3]||b[s+2]< -LARGEST||b[s+3]>LARGEST { return "stat "+str(b[s])+": invalid id or bounds" }
+	}
+	for i in 0.._many(b, PERKS) {
+		let wrong = _perk_wrong(b, _from(b, PERKS)+PERK*i)
+		if wrong!="" { return "perk "+str(b[_from(b, PERKS)+PERK*i])+wrong }
+	}
+	for i in 0.._many(b, PERKS) {
+		let p = _from(b, PERKS)+PERK*i
+		var u = b[p+P_UPGRADES]
+		var steps = 0
+		while _is(u) {
+			steps += 1
+			if steps>_many(b, PERKS) { return "perk "+str(b[p])+": upgrade chain loops" }
+			u = b[_perk(b, u)+P_UPGRADES]
+		}
+	}
+	for i in 0.._many(b, UNITS) {
+		let u = _from(b, UNITS)+UNIT*i
+		if b[u+1]!=b[u] { return "unit "+str(b[u])+": id mismatch" }
+		let from = int(b[u+U_PERKS])
+		let perks = b[from..from+int(b[u+U_PERKS+1])]
+		let wrong = unit_wrong(b[u+1], b[u+U_COST], perks)
+		if wrong!="" { return wrong }
+		for p in perks { if _perk(b, p)<0 { return "unit "+str(b[u])+": unknown perk "+str(p) } }
+	}
+	let choices = _from(b, CHOICES)
+	let wrong = deck_rules_wrong(_rule(b, MOST_SLOTS), _rule(b, MOST_SAME), _rule(b, BUDGET), b[choices..choices+CHOICE*_many(b, CHOICES)])
+	if wrong!="" { return wrong }
+	if len(to_next)>MOST_LEVELS||len(curve)/2>MOST_LEVELS { return "perks.xp: at most 1000 levels" }
+	for x in to_next { if !_in(x, 1, LARGEST) { return "perks.xp: each level needs 1..1000000000000 xp" } }
+	for i in 0..len(curve)/2 {
+		if curve[2*i]<0||!_in(curve[2*i+1], 1, LARGEST)||i>0&&curve[2*i]<=curve[2*i-2] { return "perks.xpCurve: levels increasing, xp 1..1000000000000" }
+	}
+	for i in 0.._many(b, LEVELS) {
+		let l = _from(b, LEVELS)+LEVEL*i
+		if i>0&&!_in(b[l], 1, MOST_LEVELS) { return "perks.levels: level must be 1..1000" }
+		let bad = _variants_wrong(b, int(b[l+1]), int(b[l+2]))
+		if bad!="" { return (i==0 ? "perks.defaultVariants: " : "perks.levels."+str(b[l])+": ")+bad }
+	}
+	for i in 0.._many(b, KILLS) {
+		let k = _from(b, KILLS)+2*i
+		if b[k]<=0||!_in(b[k+1], 0, LARGEST) { return "perks.killXp: kind positive, xp 0..1000000000000" }
+	}
+	if _rule(b, NEW_AT)>MOST_LEVELS||!_in(_rule(b, UNIT_WEIGHT), 0, LARGEST_FACTOR) { return "perks.recruit: weight/level out of range" }
+	return ""
+}
+
+fn _perk_wrong(b: [long], p: int) -> str {
+	if b[p]<=0||b[p+1]!=b[p] { return ": id must be positive" }
+	if b[p+P_EFFECTS+1]>32 { return ": at most 32 effects" }
+	for i in 0..int(b[p+P_EFFECTS+1]) {
+		let e = _from(b, EFFECTS)+EFFECT*(int(b[p+P_EFFECTS])+i)
+		if b[e]<=0||b[e+1]>SET||!_in(b[e+3], -1, 15)||b[e+4]<0 { return ": effect stat/op/stage invalid" }
+		if !(b[e+1]==MULTIPLY ? _in(b[e+2], 0, LARGEST_FACTOR) : _in(b[e+2], -LARGEST, LARGEST)) { return ": effect value out of range" }
+	}
+	if b[p+P_MOST]>1000||b[p+P_LEVEL]>MOST_LEVELS||!_in(b[p+P_WEIGHT], 0, LARGEST_FACTOR)||b[p+P_BEARER]<0 { return ": maxSelections/minLevel/weight out of range" }
+	if !_ids(b, p+P_NEEDS)||!_ids(b, p+P_EXCLUDES)||!_ids(b, p+P_UNITS)||!_ids(b, p+P_TAGS) { return ": id lists must be sorted unique positive ids" }
+	for i in 0..int(b[p+P_NEEDS+1]) { if _perk(b, b[int(b[p+P_NEEDS])+i])<0 { return ": requires unknown perk "+str(b[int(b[p+P_NEEDS])+i]) } }
+	for i in 0..int(b[p+P_EXCLUDES+1]) { if _perk(b, b[int(b[p+P_EXCLUDES])+i])<0 { return ": excludes unknown perk "+str(b[int(b[p+P_EXCLUDES])+i]) } }
+	if _is(b[p+P_UPGRADES]) {
+		let u = _perk(b, b[p+P_UPGRADES])
+		if u==p||u<0||b[u+P_SLOT]!=b[p+P_SLOT] { return ": upgrades must name another perk of the same scope" }
+	}
+	for i in 0..int(b[p+P_UNITS+1]) { if _unit(b, b[int(b[p+P_UNITS])+i])<0 { return ": unknown unit "+str(b[int(b[p+P_UNITS])+i]) } }
+	return ""
+}
+
+fn _variants_wrong(b: [long], from, many: int) -> str {
+	if many>MOST_CHOICES { return "at most 8 variants" }
+	for i in 0..many {
+		let v = _from(b, VARIANTS)+VARIANT*(from+i)
+		if b[v]>ANY { return "unknown variant" }
+		if b[v+1]==0 { continue }
+		let p = _perk(b, b[v+1])
+		if b[v]==RECRUIT||p<0 { return "explicit perk "+str(b[v+1])+" unknown or on a recruit variant" }
+		if b[v]==FOR_SLOT&&b[p+P_SLOT]==0||b[v]==FOR_PLAYER&&_is(b[p+P_SLOT]) { return "explicit perk "+str(b[v+1])+" has the wrong scope" }
+	}
+	return ""
+}
+
+// What is wrong with a deck. Of the book it needs the units and the rules. `known` tells whether there is such a perk.
+fn deck_wrong(b, p, slots: [long], many: int, known: fn(long) -> bool) -> str {
+	if p[WHO]<=0 { return "deck.player: must be positive" }
+	if !_in(p[TECH], 0, 1000) { return "deck.techLevel: must be 0..1000" }
+	if p[DECK_CHOICES]>8 { return "deck.choiceCount: must be 0..8" }
+	if many==0 { return "deck.slots: at least one slot" }
+	if many>_rule(b, MOST_SLOTS) { return "deck.slots: more than deck.maxSlots ("+str(_rule(b, MOST_SLOTS))+")" }
+	var cost: long = 0
+	for i in 0..many {
+		let s = SLOT*i
+		let path = "deck.slots["+str(i)+"]"
+		let id = slots[s+S_UNIT]
+		if slots[s]!=i { return path+".slot: slots must be numbered 0,1,2,... in order" }
+		let u = _unit(b, id)
+		if u<0 { return path+".unit: unknown unit "+str(id) }
+		if !_in(slots[s+S_LEVEL], 1, 1000) { return path+".level: must be 1..1000" }
+		if !_ids(slots, s+S_PERKS) { return path+".perks: must be sorted unique positive ids" }
+		for k in 0..int(slots[s+S_PERKS+1]) {
+			let perk = slots[int(slots[s+S_PERKS])+k]
+			if !known(perk) { return path+".perks: unknown perk "+str(perk) }
+		}
+		if _is(_rule(b, HERO_FIRST))&&(i==0)!=_is(b[u+U_HERO]) { return path+(i==0 ? ": slot 0 must hold a hero unit" : ": only slot 0 may hold a hero unit") }
+		if _is(_rule(b, MOST_SAME)) {
+			var same = 0
+			for k in 0..i+1 { if slots[SLOT*k+S_UNIT]==id { same += 1 } }
+			if same>_rule(b, MOST_SAME) { return path+".unit: more than deck.maxSameUnit copies of unit "+str(id) }
+		}
+		cost += b[u+U_COST]
+	}
+	if _is(_rule(b, BUDGET))&&cost>_rule(b, BUDGET) { return "deck: cost "+str(cost)+" exceeds budget "+str(_rule(b, BUDGET)) }
+	return ""
+}
+
+// How many a player can choose from at a new level: its deck says it, or the last rule that its tech reaches.
+fn choice_count(own, tech: long, choices: [long], otherwise: long) -> long {
+	if _is(own) { return own }
+	var out = otherwise
+	for i in 0..len(choices)/CHOICE { if tech>=choices[2*i] { out = choices[2*i+1] } }
+	return out
+}
+
+fn sound_player(h: Hand) -> bool {
+	let p = h.p
+	let many = len(h.gains)/GAIN
+	if !_in(p[POINTS], 0, LARGEST)||!_in(p[REST], 0, THOUSAND-1)||p[NOW]>MOST_LEVELS||many>MOST_GAINED { return false }
+	if len(h.offer)/ITEM>MOST_CHOICES||p[OPEN]==0&&len(h.offer)>0||p[REROLLS_LEFT]>100 { return false }
+	let next = unchecked(u64(p[NEXT]))
+	var last: u64 = 0
+	for i in 0..many {
+		let g = GAIN*i
+		let id = unchecked(u64(h.gains[g]))
+		if id<=last||id>=next||h.gains[g+G_PERK]<=0||h.gains[g+G_SLOT_ONLY]>1||(h.gains[g+G_SLOT_ONLY]==0)!=(h.gains[g+G_SLOT]==-1) { return false }
+		last = id
+	}
+	for i in 0..len(h.units)/2 { if h.units[2*i]<0||h.units[2*i]>=h.many||h.units[2*i+1]>1000 { return false } }
+	return h.many<=MOST_DECK
+}
+
+// ---- Points and levels. `to_next`: the points of each level, then `growth` more for each; or a `curve`. -1: there is no next level.
+struct Steps {
+	to_next, curve: [long]
+	most, growth: long
+}
+
+fn to_next(s: Steps, level: long) -> long {
+	if _is(s.most)&&level>=s.most { return -1 }
+	let many = len(s.to_next)
+	if many>0 {
+		if level<many { return s.to_next[int(level)] }
+		return s.growth==0 ? -1 : min(LARGEST, s.to_next[many-1]+s.growth*(level-many+1))
+	}
+	if len(s.curve)==0||s.most==0&&level>=MOST_LEVELS { return -1 }
+	return whole_curve.at(s.curve, level, true)
+}
+
+// How many levels the points are enough for.
+fn levels_ready(s: Steps, points, level: long) -> long {
+	var left = points
+	for n in 0..MOST_LEVELS {
+		let need = to_next(s, level+n)
+		if need<0||left<need { return n }
+		left -= need
+	}
+	return MOST_LEVELS
+}
+
+// In thousandths.
+fn progress(s: Steps, points, level: long) -> long {
+	let need = to_next(s, level)
+	return need<0 ? 0 : points>=need ? THOUSAND : points*THOUSAND/need
+}
+
+// `factor` in thousandths, -1: the points as they are. Changes `p` and gives the events.
+fn get_points(s: Steps, p: [long], amount, factor: long) -> [long] {
+	if !_in(amount, 0, LARGEST) { return [] }
+	var got = amount
+	if factor>=0 {
+		let f = min(factor, LARGEST_FACTOR)
+		let rest = amount%THOUSAND*f+p[REST]
+		got = amount/THOUSAND*f+rest/THOUSAND
+		p[REST] = rest%THOUSAND
+	}
+	let before = levels_ready(s, p[POINTS], p[NOW])
+	p[POINTS] = min(LARGEST, p[POINTS]+got)
+	let now = levels_ready(s, p[POINTS], p[NOW])
+	let out: [long] = []
+	_tell(out, GOT_POINTS, 0, -1, got, p[POINTS])
+	if now>before { _tell(out, LEVEL_READY, 0, -1, now, p[NOW]+now) }
+	return out
+}
+
+// ---- What perks do to a value. `effects` of the stat, MOD words each, in the order in which they were gained: stage or -1, how, value,
+// bearer or 0, 1 if it is for a slot, slot, then what the value is after it or, if it does not count, MOST_VALUE+1. They run by stage, those of
+// a slot before those of the player.
+const MOD = 7
+const UNUSED = 1000000000001
+
+fn _held(v: long) -> long = max(-LARGEST, min(LARGEST, v))
+
+// `order` gets the places of the effects that count, in the order in which they ran.
+fn value(effects: [long], base, slot, bearer, low, high: long, order: [int]) -> long {
+	let many = len(effects)/MOD
+	var used = 0
+	for i in 0..many {
+		let e = MOD*i
+		if _is(effects[e+4])&&effects[e+5]!=slot||_is(effects[e+3])&&effects[e+3]!=bearer { continue }
+		let rank = _rank(effects, e)
+		var k = used
+		while k>0&&_rank(effects, MOD*order[k-1])>rank {
+			order[k] = order[k-1]
+			k -= 1
+		}
+		order[k] = i
+		used += 1
+	}
+	if used<many { order[used] = -1 }
+	var v = _held(base)
+	for k in 0..used {
+		let e = MOD*order[k]
+		let by = effects[e+2]
+		if effects[e+1]==SET {
+			v = by
+		} else if effects[e+1]==ADD {
+			v = _held(v+by)
+		} else {
+			v = _held(v/THOUSAND*by+v%THOUSAND*by/THOUSAND)
+		}
+		effects[e+6] = v
+	}
+	return low<=high ? max(low, min(high, v)) : v
+}
+
+fn effect_stage(stage, op: long) -> long = stage>=0 ? stage : op==SET ? 0 : op==ADD ? 1 : 2
+
+fn _rank(effects: [long], e: int) -> long {
+	let stage = effect_stage(effects[e], effects[e+1])
+	return 2*stage+(_is(effects[e+4]) ? 0 : 1)
+}
+
+fn scaled_amount(amount, factor: long) -> long = factor<=0 ? 0 : min(amount*min(factor, LARGEST_FACTOR)/THOUSAND, 0xffffffff)
+
+// Health after its most changed: more keeps the share, less only cuts.
+fn health(now, before, after: long) -> long {
+	if now<=0 { return now }
+	if before<=0||after<=0 { return min(now, max(after, 0)) }
+	return after>before ? min(now, before)*after/before : min(now, after)
+}
+
+// ---- What a player can choose.
+fn _count(h: Hand, perk, slot_only, slot: long) -> int {
+	var n = 0
+	for i in 0..len(h.gains)/GAIN {
+		let g = GAIN*i
+		if h.gains[g+G_PERK]==perk&&h.gains[g+G_SLOT_ONLY]==slot_only&&(slot_only==0||h.gains[g+G_SLOT]==slot) { n += 1 }
+	}
+	return n
+}
+
+fn _has(h: Hand, perk, slot: long) -> bool {
+	for i in 0..len(h.gains)/GAIN {
+		let g = GAIN*i
+		if h.gains[g+G_PERK]==perk&&(h.gains[g+G_SLOT_ONLY]==0||h.gains[g+G_SLOT]==slot) { return true }
+	}
+	return false
+}
+
+fn _units_of(h: Hand, slot: long) -> long {
+	for i in 0..len(h.units)/2 { if h.units[2*i]==slot { return h.units[2*i+1] } }
+	return 0
+}
+
+fn _squad(h: Hand) -> long {
+	var n: long = 0
+	for i in 0..len(h.units)/2 { if h.units[2*i]>0 { n += h.units[2*i+1] } }
+	return n
+}
+
+fn _active(h: Hand, slot: long) -> bool = slot>=0&&slot<h.many&&_units_of(h, slot)>0
+
+fn can_recruit(b: [long], h: Hand, slot: long) -> bool {
+	if slot<0||slot>=h.many { return false }
+	let s = SLOT*int(slot)
+	if _is(h.p[LOCKS])&&(h.slots[s+S_OPENED]==0||h.slots[s+S_IN_TEAM]==0) { return false }
+	let u = _unit(b, h.slots[s+S_UNIT])
+	if u<0||_is(b[u+U_HERO])||_is(_rule(b, MOST_UNITS))&&_units_of(h, slot)>=_rule(b, MOST_UNITS) { return false }
+	return _rule(b, MOST_SQUAD)==0||_squad(h)<_rule(b, MOST_SQUAD)
+}
+
+// Slot -1: for the player.
+fn can_select(b: [long], h: Hand, perk, slot: long) -> bool {
+	let p = _perk(b, perk)
+	return p>=0&&_selects(b, h, p, slot)
+}
+
+fn _selects(b: [long], h: Hand, p: int, slot: long) -> bool {
+	let slot_only = b[p+P_SLOT]
+	if slot_only==0 {
+		if slot!=-1 { return false }
+	} else {
+		if !_active(h, slot) { return false }
+		if _is(b[p+P_UNITS+1])&&!_among(b, p+P_UNITS, h.slots[SLOT*int(slot)+S_UNIT]) { return false }
+	}
+	if b[p+P_LEVEL]>h.p[NOW]+1||_is(b[p+P_MOST])&&_count(h, b[p], slot_only, slot)>=b[p+P_MOST] { return false }
+	for i in 0..int(b[p+P_NEEDS+1]) { if !_has(h, b[int(b[p+P_NEEDS])+i], slot) { return false } }
+	for i in 0..int(b[p+P_EXCLUDES+1]) { if _has(h, b[int(b[p+P_EXCLUDES])+i], slot) { return false } }
+	return b[p+P_UPGRADES]==0||_count(h, b[p+P_UPGRADES], slot_only, slot)>0
+}
+
+fn _among(b: [long], at: int, id: long) -> bool {
+	for i in 0..int(b[at+1]) { if b[int(b[at])+i]==id { return true } }
+	return false
+}
+
+fn item_sound(b: [long], h: Hand, kind, perk, slot: long) -> bool {
+	if kind==RECRUIT { return perk==0&&can_recruit(b, h, slot) }
+	if kind!=FOR_SLOT&&kind!=FOR_PLAYER { return false }
+	let p = _perk(b, perk)
+	return p>=0&&_is(b[p+P_SLOT])==(kind==FOR_SLOT)&&_selects(b, h, p, slot)
+}
+
+// The item that a bot takes: the one with the lowest number of all that can be taken, or -1.
+fn bot_choice(b: [long], h: Hand, hurt: bool) -> int {
+	if h.p[OPEN]==0 { return -1 }
+	var best = -1
+	var least: long = 2147483647
+	for i in 0..len(h.offer)/ITEM {
+		let x = ITEM*i
+		if !item_sound(b, h, h.offer[x], h.offer[x+1], h.offer[x+2]) { continue }
+		var rank = _rule(b, UNIT_BOT)
+		if h.offer[x]!=RECRUIT {
+			let p = _perk(b, h.offer[x+1])
+			rank = hurt&&b[p+P_BOT_HURT]>=0 ? b[p+P_BOT_HURT] : b[p+P_BOT]
+		}
+		if rank<least {
+			least = rank
+			best = i
+		}
+	}
+	return best
+}
+
+// ---- Offers. Chance is a stream of 64 bits and its step, which the owner keeps.
+struct Chance {
+	state: [long]
+	weigh: fn(long, long, long, long) -> long // kind, perk, slot, weight: the weight that counts, 0 or less takes the item out
+}
+
+// 1 to `all`, each as likely.
+fn _draw(c: Chance, all: long) -> long {
+	let g = random.Pcg { state: unchecked(u64(c.state[0])), step: unchecked(u64(c.state[1])) }
+	let most: u64 = 18446744073709551615
+	let limit = most-most%u64(all)
+	var v = limit
+	while v>=limit {
+		let high = u64(random.draw(g))
+		v = high*4294967296+u64(random.draw(g))
+	}
+	c.state[0] = unchecked(long(g.state))
+	return long(v%u64(all))+1
+}
+
+// What a player could take.
+value struct Pick {
+	kind, perk, slot, weight: long
+}
+
+fn _candidates(b: [long], h: Hand, kind, level: long) -> [Pick] {
+	let out: [Pick] = []
+	if kind==RECRUIT {
+		let weight = _rule(b, UNIT_WEIGHT)
+		let fresh: [Pick] = []
+		for i in 0..h.many {
+			let slot = h.slots[SLOT*i]
+			if !can_recruit(b, h, slot) { continue }
+			push(out, Pick { kind: RECRUIT, perk: 0, slot, weight })
+			if _units_of(h, slot)==0 { push(fresh, Pick { kind: RECRUIT, perk: 0, slot, weight }) }
+		}
+		return _is(_rule(b, NEW_AT))&&level==_rule(b, NEW_AT)&&len(fresh)>0 ? fresh : out
+	}
+	if kind!=FOR_SLOT { _perks_for(b, h, 0, -1, out) }
+	if kind!=FOR_PLAYER { for i in 0..h.many { if _active(h, h.slots[SLOT*i]) { _perks_for(b, h, 1, h.slots[SLOT*i], out) } } }
+	return out
+}
+
+fn _perks_for(b: [long], h: Hand, slot_only, slot: long, out: [Pick]) {
+	let kind: long = slot_only==0 ? FOR_PLAYER : FOR_SLOT
+	for i in 0.._many(b, PERKS) {
+		let p = _from(b, PERKS)+PERK*i
+		if b[p+P_SLOT]==slot_only&&_is(b[p+P_OFFERED])&&b[p+P_WEIGHT]>0&&_selects(b, h, p, slot) { push(out, Pick { kind, perk: b[p], slot, weight: b[p+P_WEIGHT] }) }
+	}
+}
+
+fn _holds(items: [long], kind, perk, slot: long) -> bool {
+	for i in 0..len(items)/ITEM { if items[3*i]==kind&&items[3*i+1]==perk&&items[3*i+2]==slot { return true } }
+	return false
+}
+
+fn _set(items: [long], at: int, kind, perk, slot: long) {
+	items[3*at] = kind
+	items[3*at+1] = perk
+	items[3*at+2] = slot
+}
+
+// Items for the next level. `avoid`: the ones before, which come again only if there is nothing else.
+fn _build(b: [long], h: Hand, c: Chance, avoid: [long]) -> [long] {
+	let level = h.p[NOW]+1
+	var l = _entry(b, LEVELS, LEVEL, level)
+	if l<0 { l = _from(b, LEVELS) }
+	let given = int(b[l+2])
+	let first = _from(b, VARIANTS)+VARIANT*int(b[l+1])
+	let choices = _from(b, CHOICES)
+	let count = int(choice_count(h.p[DECK_CHOICES], h.p[TECH], b[choices..choices+CHOICE*_many(b, CHOICES)], given==0 ? _rule(b, OFFERS) : given))
+	let picks = array(3*count, long(-9)) // -9: nothing
+	// Perks that are named come first, each once, for the first slot that fits.
+	for k in 0..count {
+		let v = first+VARIANT*min(k, given-1)
+		if given==0||b[v+1]==0 { continue }
+		let perk = b[v+1]
+		if b[_perk(b, perk)+P_SLOT]==0 {
+			if !_holds(picks, FOR_PLAYER, perk, -1)&&item_sound(b, h, FOR_PLAYER, perk, -1) { _set(picks, k, FOR_PLAYER, perk, -1) }
+			continue
+		}
+		for i in 0..h.many {
+			let slot = h.slots[SLOT*i]
+			if !_holds(picks, FOR_SLOT, perk, slot)&&item_sound(b, h, FOR_SLOT, perk, slot) {
+				_set(picks, k, FOR_SLOT, perk, slot)
+				break
+			}
+		}
+	}
+	for k in 0..count {
+		let v = first+VARIANT*min(k, given-1)
+		if given>0&&_is(b[v+1]) { continue }
+		let pool = _candidates(b, h, given==0 ? ANY : b[v], level)
+		// Those that count come to the front, then of them those that are new, if there are any.
+		var fit = 0
+		for i in 0..min(len(pool), 65536) {
+			let x = pool[i]
+			if _holds(picks, x.kind, x.perk, x.slot) { continue }
+			let weight = c.weigh(x.kind, x.perk, x.slot, x.weight)
+			if weight<=0 { continue }
+			pool[fit] = Pick { kind: x.kind, perk: x.perk, slot: x.slot, weight: min(weight, LARGEST_FACTOR) }
+			fit += 1
+		}
+		if _is(_rule(b, NO_REPEAT))&&len(avoid)>0 {
+			var fresh = 0
+			for i in 0..fit {
+				let x = pool[i]
+				if _holds(avoid, x.kind, x.perk, x.slot) { continue }
+				pool[i] = pool[fresh]
+				pool[fresh] = x
+				fresh += 1
+			}
+			if fresh>0 { fit = fresh }
+		}
+		if fit==0 { continue }
+		var all: long = 0
+		for i in 0..fit { all += pool[i].weight }
+		var n = _draw(c, all)
+		for i in 0..fit {
+			let x = pool[i]
+			if n<=x.weight {
+				_set(picks, k, x.kind, x.perk, x.slot)
+				break
+			}
+			n -= x.weight
+		}
+	}
+	let out: [long] = []
+	for k in 0..count {
+		if picks[3*k]==-9 { continue }
+		for i in 0..3 { push(out, picks[3*k+i]) }
+	}
+	return out
+}
+
+// These give how many items the offer has now, the items, and the events; nothing if it can't be done, and then nothing changed. `h.p` changes.
+fn _told(items, events: [long]) -> [long] {
+	let out: [long] = [len(items)/ITEM]
+	for v in items { push(out, v) }
+	for v in events { push(out, v) }
+	return out
+}
+
+fn open(b: [long], s: Steps, h: Hand, c: Chance) -> [long] {
+	let p = h.p
+	if _is(p[OPEN])||levels_ready(s, p[POINTS], p[NOW])==0 { return [] }
+	let items = _build(b, h, c, [])
+	let events: [long] = []
+	p[REVISION] = p[REVISION]+1&0xffffffff
+	p[OFFER_LEVEL] = p[NOW]+1
+	p[OPEN] = len(items)>0 ? 1 : 0
+	p[REROLLS_LEFT] = len(items)>0 ? _rule(b, REROLLS) : 0
+	if len(items)==0 { _tell(events, EMPTY, 0, -1, p[REVISION], 0) } else { _tell(events, OPENED, 0, -1, p[REVISION], len(items)/ITEM) }
+	return _told(items, events)
+}
+
+fn reroll(b: [long], h: Hand, c: Chance, revision: long) -> [long] {
+	let p = h.p
+	if p[OPEN]==0||p[REVISION]!=revision||p[REROLLS_LEFT]==0 { return [] }
+	let items = _build(b, h, c, h.offer)
+	if len(items)==0 { return [] }
+	p[REROLLS_LEFT] -= 1
+	p[REVISION] = p[REVISION]+1&0xffffffff
+	let events: [long] = []
+	_tell(events, REROLLED, 0, -1, p[REVISION], len(items)/ITEM)
+	return _told(items, events)
+}
+
+// The first gain of a perk with this scope and slot, or -1.
+fn _gain(h: Hand, perk, slot_only, slot: long) -> int {
+	for i in 0..len(h.gains)/GAIN {
+		let g = GAIN*i
+		if h.gains[g+G_PERK]==perk&&h.gains[g+G_SLOT_ONLY]==slot_only&&h.gains[g+G_SLOT]==slot { return g }
+	}
+	return -1
+}
+
+fn select(b: [long], s: Steps, h: Hand, c: Chance, revision, index, tick: long) -> [long] {
+	let p = h.p
+	if p[OPEN]==0||p[REVISION]!=revision||index<0||index>=len(h.offer)/ITEM { return [] }
+	let x = ITEM*int(index)
+	let need = to_next(s, p[NOW])
+	let slot = h.offer[x+2]
+	if need<0||p[POINTS]<need||!item_sound(b, h, h.offer[x], h.offer[x+1], slot) { return [] }
+	let events: [long] = []
+	let gains = h.gains[0..len(h.gains)]
+	let units = h.units[0..len(h.units)]
+	let level = p[NOW]+1
+	if h.offer[x]==RECRUIT {
+		let now = _units_of(h, slot)+1
+		var there = false
+		for i in 0..len(units)/2 {
+			if units[2*i]!=slot { continue }
+			units[2*i+1] = now
+			there = true
+		}
+		if !there {
+			push(units, slot)
+			push(units, now)
+		}
+		_tell(events, RECRUITED, 0, slot, now, level)
+	} else {
+		let perk = _perk(b, h.offer[x+1])
+		let slot_only = b[perk+P_SLOT]
+		if _is(b[perk+P_UPGRADES]) {
+			let g = _gain(h, b[perk+P_UPGRADES], slot_only, slot)
+			_tell(events, REPLACED, b[perk+P_UPGRADES], slot, 0, gains[g])
+			for i in 0..GAIN { remove(gains, g) }
+		}
+		if len(gains)/GAIN>=MOST_GAINED { return [] }
+		_tell(events, SELECTED, b[perk], slot, p[NEXT], level)
+		_gained(gains, p, b[perk], slot_only, slot, tick)
+	}
+	p[POINTS] -= need
+	p[NOW] = level
+	p[OPEN] = 0
+	let after = Hand { p, slots: h.slots, many: h.many, gains, units, offer: [] }
+	let next = open(b, s, after, c)
+	if len(next)==0 { return _told([], events) }
+	let items = 3*int(next[0])
+	for v in next[1+items..len(next)] { push(events, v) }
+	return _told(next[1..1+items], events)
+}
+
+fn _gained(gains, p: [long], perk, slot_only, slot, tick: long) {
+	push(gains, p[NEXT])
+	push(gains, perk)
+	push(gains, slot_only)
+	push(gains, _is(slot_only) ? slot : -1)
+	push(gains, tick)
+	push(gains, 0)
+	p[NEXT] = unchecked(p[NEXT]+1)
+}
+
+// Gives a perk without points: the number of the gain that it takes the place of or 0, and its own; nothing if it can't be had.
+fn grant(b: [long], h: Hand, perk, slot: long) -> [long] {
+	if !can_select(b, h, perk, slot)||len(h.gains)/GAIN>=MOST_GAINED { return [] }
+	let p = _perk(b, perk)
+	let before = _is(b[p+P_UPGRADES]) ? _gain(h, b[p+P_UPGRADES], b[p+P_SLOT], slot) : -1
+	h.p[NEXT] = unchecked(h.p[NEXT]+1)
+	return [before<0 ? 0 : h.gains[before], unchecked(h.p[NEXT]-1)]
+}
+
+// The events of a player with a sound deck: that it is there, and the perks of its units and slots, those for the player once.
+fn first_perks(b, slots: [long], many: int) -> [long] {
+	let out: [long] = []
+	_tell(out, ADDED, 0, -1, many, 0)
+	let own: [long] = []
+	for i in 0..many {
+		let s = SLOT*i
+		let u = _unit(b, slots[s+S_UNIT])
+		let from = int(b[u+U_PERKS])
+		let more = int(slots[s+S_PERKS])
+		let ids = b[from..from+int(b[u+U_PERKS+1])]
+		for k in more..more+int(slots[s+S_PERKS+1]) { push(ids, slots[k]) }
+		sort(ids)
+		for k in 0..len(ids) {
+			if k>0&&ids[k]==ids[k-1] { continue }
+			let p = _perk(b, ids[k])
+			if p<0 { return [] }
+			if b[p+P_SLOT]==0 {
+				if contains(own, ids[k]) { continue }
+				push(own, ids[k])
+			}
+			_tell(out, FIRST_PERK, ids[k], _is(b[p+P_SLOT]) ? slots[s] : -1, 0, 0)
+		}
+	}
+	return len(out)/EVENT-1>MOST_GAINED ? [] : out
+}
+
+// Is a gain taken away? `slot` -2: of all, -1: of the player.
+fn cleared(from_start: bool, gain_slot, slot: long, keep_first: bool) -> bool = !(keep_first&&from_start)&&(slot==-2||gain_slot==slot)

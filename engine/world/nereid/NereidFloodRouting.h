@@ -6,18 +6,16 @@
 // maintains ground heights from authoritative TerraWeave, and owns tick order.
 #pragma once
 #include "NereidFlowObstacles.h"
+#include "engine/fledge/Water.h"
+#include <bit>
+#include <cstring>
 #include "engine/sim/Simulation.h"
 #include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <exception>
 #include <functional>
 #include <limits>
-#include <map>
-#include <set>
-#include <tuple>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -97,48 +95,46 @@ inline size_t findNereidFloodCell(const WaterFloodResource& r,
     return size_t(it-r.cells.begin());
 }
 
+namespace flood_detail {
+static_assert(sizeof(WaterFloodCell)==9*sizeof(int32_t) && std::is_trivially_copyable_v<WaterFloodCell> &&
+              std::endian::native==std::endian::little);
+inline std::vector<int32_t> cells(const WaterFloodResource& r){
+    std::vector<int32_t> out(9*r.cells.size());
+    if(!out.empty())std::memcpy(out.data(),r.cells.data(),out.size()*sizeof(int32_t));
+    return out;
+}
+inline std::vector<int32_t> ports(const WaterFloodResource& r){
+    std::vector<int32_t> out;
+    out.reserve(7*r.ports.size());
+    for(const auto& p:r.ports)
+        out.insert(out.end(),{p.x,p.z,int32_t(p.kind),int32_t(std::min(p.maxCmPerTick,5001u)),
+            int32_t(p.waterBody.index),int32_t(p.waterBody.gen),0});
+    return out;
+}
+// What is wrong, in the words of the callers; the constants of flood.fdg.
+inline void check(int64_t error){
+    switch(error){
+        case 0:return;
+        case 1:throw std::invalid_argument("NEREID flood configuration/budget");
+        case 2:throw std::invalid_argument("NEREID invalid/unsorted flood cell");
+        case 3:throw std::invalid_argument("NEREID unknown flood port kind");
+        case 4:throw std::invalid_argument("NEREID invalid/duplicate flood boundary port");
+        case 5:throw std::invalid_argument("NEREID flood boundary port outside grid");
+        case 6:throw std::invalid_argument("NEREID invalid/stale flood tick");
+        case 7:throw std::invalid_argument("NEREID flood obstruction permeability");
+        case 8:throw std::overflow_error("NEREID external flood reservoir full");
+        default:throw std::logic_error("NEREID flood routing did not conserve water");
+    }
+}
+inline fledge::FloodGrid grid(const WaterFloodResource& r,const std::vector<int32_t>& ports){
+    if(r.version!=1)check(1);
+    return {r.gridCm,r.originXcm,r.originZcm,ports,int64_t(std::min<uint64_t>(r.externalVolumeCm,INT64_MAX))};
+}
+} // namespace flood_detail
+
 inline void validateNereidFlood(const WaterFloodResource& r){
-    if(r.version!=1 || r.gridCm<10 || r.gridCm>10000 ||
-       r.originXcm<-100000000 || r.originXcm>100000000 ||
-       r.originZcm<-100000000 || r.originZcm>100000000 ||
-       r.cells.size()>16384u ||
-       r.ports.size()>64u ||
-       r.externalVolumeCm>1000000000ull)
-        throw std::invalid_argument("NEREID flood configuration/budget");
-    std::pair<int32_t,int32_t> last{};
-    bool started=false;
-    for(const auto& c:r.cells){
-        const auto key=std::pair{c.x,c.z};
-        if((started && !(last<key)) ||
-           c.groundCm<-10000000 || c.groundCm>10000000 ||
-           c.volumeCm>100000u ||
-           (c.volumeCm && !c.waterBody.valid()) ||
-           (!c.volumeCm && c.waterBody.valid()) ||
-           c.flowXcmPerSec<-100000 || c.flowXcmPerSec>100000 ||
-           c.flowZcmPerSec<-100000 || c.flowZcmPerSec>100000 ||
-           c.carryXMilliCm<-999 || c.carryXMilliCm>999 ||
-           c.carryZMilliCm<-999 || c.carryZMilliCm>999 ||
-           int64_t(c.x)*r.gridCm+r.originXcm<-100000000 ||
-           int64_t(c.x+int64_t(1))*r.gridCm+r.originXcm>100000000 ||
-           int64_t(c.z)*r.gridCm+r.originZcm<-100000000 ||
-           int64_t(c.z+int64_t(1))*r.gridCm+r.originZcm>100000000)
-            throw std::invalid_argument("NEREID invalid/unsorted flood cell");
-        started=true;last=key;
-    }
-    std::set<std::tuple<int32_t,int32_t,uint8_t>> uniquePorts;
-    for(const auto& p:r.ports){
-        if(p.kind!=WaterFloodPortKind::Inflow &&
-           p.kind!=WaterFloodPortKind::Outflow)
-            throw std::invalid_argument("NEREID unknown flood port kind");
-        if(!p.maxCmPerTick || p.maxCmPerTick>5000 ||
-           (p.kind==WaterFloodPortKind::Inflow &&
-            !p.waterBody.valid()) ||
-           !uniquePorts.emplace(p.x,p.z,uint8_t(p.kind)).second)
-            throw std::invalid_argument("NEREID invalid/duplicate flood boundary port");
-        // Rejected at load/publication instead of throwing on every tick.
-        if(findNereidFloodCell(r,p.x,p.z)==r.cells.size())
-            throw std::invalid_argument("NEREID flood boundary port outside grid");
-    }
+    const auto ports=flood_detail::ports(r);
+    flood_detail::check(fledge::checkFlood(flood_detail::grid(r,ports),flood_detail::cells(r)));
 }
 // Schema v1 (formatVersion 1) has no flux carries; v2+ (and unversioned
 // hashing, formatVersion UINT32_MAX) persists them.
@@ -184,202 +180,43 @@ inline WaterFloodTick stepNereidFlood(
         WaterFloodResource& r,uint32_t tick,uint32_t dtMs,
         WaterFloodSettings settings={},
         WaterFloodPermeability obstruction={}) {
-    validateNereidFlood(r);
-    if(dtMs==0 || dtMs>1000 ||
-       settings.maxFluxCmPerEdge==0 ||
-       settings.maxFluxCmPerEdge>500u ||
-       settings.fluxPermille>1000u ||
-       settings.minHeadDifferenceCm<2 ||
-       settings.minHeadDifferenceCm>1000 ||
-       tick==UINT32_MAX ||
-       (r.lastTick!=UINT32_MAX && tick<=r.lastTick))
-        throw std::invalid_argument("NEREID invalid/stale flood tick");
-
+    const auto limit=[](uint32_t v){return std::min(v,1u<<20);}; // too much for all of them
+    const auto ports=flood_detail::ports(r);
+    const auto grid=flood_detail::grid(r,ports);
+    auto cells=flood_detail::cells(r);
+    if(tick==UINT32_MAX || (r.lastTick!=UINT32_MAX && tick<=r.lastTick)){
+        validateNereidFlood(r);
+        flood_detail::check(6);
+    }
+    fledge::FloodReport report{};
+    const auto edges=fledge::stepFlood(grid,cells,limit(settings.maxFluxCmPerEdge),limit(settings.fluxPermille),
+        limit(settings.minHeadDifferenceCm),limit(dtMs),
+        !obstruction?fledge::FloodResistance():[&](int32_t index,int32_t generation,int64_t x,int64_t z,int32_t surface){
+            return obstruction(Entity{uint32_t(index),uint32_t(generation)},x,z,surface);
+        },report);
+    flood_detail::check(report.error);
+    const bool changed=report.wet || report.dry;
+    const bool ran=report.moved || report.supplied || report.drained;
+    if(changed && r.wetnessRevision==UINT64_MAX)
+        throw std::overflow_error("NEREID flood wetness revision overflow");
+    if(ran && r.revision==UINT64_MAX)
+        throw std::overflow_error("NEREID flood revision overflow");
     WaterFloodTick result;
-    result.totalBeforeCm=r.externalVolumeCm;
-    const size_t n=r.cells.size();
-    for(size_t i=0;i<n;++i)result.totalBeforeCm+=r.cells[i].volumeCm;
-    // All transfers are proposed from the OLD snapshot, then committed once.
-    // Each undirected edge is processed once (+X or +Z only), so opposite
-    // proposals cannot double-spend or make source iteration order relevant.
-    std::vector<uint32_t> incoming(n,0),outgoing(n,0);
-    std::vector<int64_t> netX(n,0),netZ(n,0);
-    std::vector<Entity> newBody(n,kNullEntity);
-    // Edge carries are rewritten every tick; an edge that does not flow (or
-    // flows the other way) restarts from zero, so the carry stays < 1 cm.
-    std::vector<int16_t> newCarryX(n,0),newCarryZ(n,0);
-    const auto tryEdge=[&](size_t i,int32_t nx,int32_t nz) {
-        // Cells are sorted by (x,z): the +Z neighbour is usually next.
-        size_t j=n;
-        if(i+1<n && r.cells[i+1].x==nx && r.cells[i+1].z==nz)j=i+1;
-        else j=findNereidFloodCell(r,nx,nz);
-        if(j==n)return;
-        const bool alongX=nx!=r.cells[i].x;
-        int16_t& carryOut=alongX?newCarryX[i]:newCarryZ[i];
-        const int16_t carryIn=alongX?r.cells[i].carryXMilliCm:
-                                     r.cells[i].carryZMilliCm;
-        const auto& a=r.cells[i],&b=r.cells[j];
-        const int64_t ha=int64_t(a.groundCm)+a.volumeCm;
-        const int64_t hb=int64_t(b.groundCm)+b.volumeCm;
-        if(ha==hb)return;
-        const size_t source=ha>hb?i:j,destination=ha>hb?j:i;
-        const auto& from=r.cells[source],&to=r.cells[destination];
-        if(!from.volumeCm || !from.waterBody.valid() ||
-           (to.volumeCm && to.waterBody!=from.waterBody))
-            return;
-        const int64_t difference=std::abs(ha-hb);
-        if(difference<int64_t(settings.minHeadDifferenceCm))return;
-        // Moving more than half the head difference in one step would
-        // reverse the pressure gradient and produce artificial oscillations.
-        const uint64_t gradient=uint64_t(difference/2);
-        uint64_t potential=gradient*settings.fluxPermille*dtMs/1000000ull;
-        if(potential==0 && settings.fluxPermille)
-            potential=1; // quantized minimum only when routing enabled
-        const int64_t ox=r.originXcm+int64_t(a.x)*r.gridCm;
-        const int64_t oz=r.originZcm+int64_t(a.z)*r.gridCm;
-        const int64_t centerX=ox+(nx-a.x==1 ? r.gridCm : r.gridCm/2);
-        const int64_t centerZ=oz+(nz-a.z==1 ? r.gridCm : r.gridCm/2);
-        const uint32_t permeability=obstruction?
-            obstruction(from.waterBody,centerX,centerZ,
-                        int32_t(std::min<int64_t>(
-                            int64_t(from.groundCm)+from.volumeCm,
-                            std::numeric_limits<int32_t>::max()))):
-            1000u;
-        if(permeability>1000u)
-            throw std::invalid_argument("NEREID flood obstruction permeability");
-        // Partial permeability scales the quantized flux exactly: the
-        // sub-cm remainder is carried per edge (same direction only), so a
-        // 25% permeable log passes 1 cm every 4 ticks instead of nothing.
-        // permeability 1000 leaves potential unchanged (carry stays 0).
-        const int16_t direction=source==i?1:-1;
-        const uint64_t prior=(carryIn>0)==(direction>0) && carryIn!=0 ?
-            uint64_t(carryIn<0?-int32_t(carryIn):int32_t(carryIn)):0u;
-        const uint64_t scaled=potential*permeability+prior;
-        potential=scaled/1000u;
-        const int16_t remainder=int16_t(int32_t(scaled%1000u)*direction);
-        if(!potential){carryOut=remainder;return;}
-        const uint32_t sourceRemaining=from.volumeCm-outgoing[source];
-        const uint32_t targetSpace=100000u-to.volumeCm-incoming[destination];
-        const uint32_t moved=uint32_t(std::min<uint64_t>({
-            potential,uint64_t(settings.maxFluxCmPerEdge),
-            uint64_t(sourceRemaining),uint64_t(targetSpace),gradient}));
-        if(!moved)return;
-        // A capped transfer drops its fractional progress (bounded budget).
-        if(moved==potential)carryOut=remainder;
-        outgoing[source]+=moved;incoming[destination]+=moved;
-        if(!to.volumeCm){
-            if(!newBody[destination].valid())
-                newBody[destination]=from.waterBody;
-            else if(newBody[destination]!=from.waterBody){
-                // Only the first compatible water source may wet a dry cell
-                // in one tick. Real confluences remain NEREID-owned.
-                outgoing[source]-=moved;incoming[destination]-=moved;
-                carryOut=0;
-                return;
-            }
-        }
-        const int32_t dx=to.x-from.x,dz=to.z-from.z;
-        netX[source]+=int64_t(dx)*moved;
-        netZ[source]+=int64_t(dz)*moved;
-        netX[destination]+=int64_t(dx)*moved;
-        netZ[destination]+=int64_t(dz)*moved;
-        result.movedCm+=moved;
-        result.edges.push_back({
-            from.x,from.z,to.x,to.z,moved,permeability,!to.volumeCm});
-    };
-    for(size_t i=0;i<n;++i){
-        const auto& c=r.cells[i];
-        if(c.x<std::numeric_limits<int32_t>::max())
-            tryEdge(i,c.x+1,c.z);
-        if(c.z<std::numeric_limits<int32_t>::max())
-            tryEdge(i,c.x,c.z+1);
-    }
-    WaterFloodResource candidate=r;
-    for(size_t i=0;i<n;++i){
-        auto& c=candidate.cells[i];
-        c.volumeCm=c.volumeCm-outgoing[i]+incoming[i];
-        if(!r.cells[i].volumeCm && c.volumeCm)
-            c.waterBody=newBody[i];
-        if(!c.volumeCm)c.waterBody=kNullEntity;
-        c.carryXMilliCm=newCarryX[i];
-        c.carryZMilliCm=newCarryZ[i];
-        // Derived local surface flow is deterministic signed cm/s:
-        // velocity = moved column-cm * cell width / (column depth * dt).
-        // Without *gridCm the value had units cells/s. The multiply
-        // saturates before the +/-1000m/s clamp (NEREID's current clamp).
-        const int64_t divisor=std::max<uint64_t>(1,
-            uint64_t(c.volumeCm)*uint64_t(dtMs));
-        const int64_t scale=int64_t(1000)*r.gridCm;
-        const auto velocity=[&](int64_t net){
-            const int64_t limit=std::numeric_limits<int64_t>::max()/scale;
-            const int64_t numerator=net>limit ?
-                std::numeric_limits<int64_t>::max() :
-                net< -limit ? -std::numeric_limits<int64_t>::max() :
-                net*scale;
-            return int32_t(std::clamp<int64_t>(
-                numerator/divisor,-100000,100000));
-        };
-        c.flowXcmPerSec=velocity(netX[i]);
-        c.flowZcmPerSec=velocity(netZ[i]);
-    }
-    // Explicit boundary ports feed/discharge this finite grid from/to the
-    // SAME counted external store. They can create a hydraulic head rise
-    // before a blocked outlet, but never conjure infinite water from a
-    // static NEREID WaterBodyComponent footprint.
-    for(const auto& port:r.ports){
-        const size_t found=findNereidFloodCell(r,port.x,port.z);
-        if(found==n) // unreachable: validateNereidFlood rejects it
-            throw std::invalid_argument("NEREID flood boundary port outside grid");
-        auto& c=candidate.cells[found];
-        uint32_t amount=0;
-        if(port.kind==WaterFloodPortKind::Inflow) {
-            if(c.volumeCm && c.waterBody!=port.waterBody)continue;
-            amount=uint32_t(std::min<uint64_t>({
-                uint64_t(port.maxCmPerTick),
-                candidate.externalVolumeCm,
-                uint64_t(100000u-c.volumeCm)}));
-            if(amount){
-                if(!c.volumeCm)c.waterBody=port.waterBody;
-                c.volumeCm+=amount;
-                candidate.externalVolumeCm-=amount;
-                result.suppliedCm+=amount;
-            }
-        }else{
-            amount=std::min(port.maxCmPerTick,c.volumeCm);
-            if(amount){
-                if(candidate.externalVolumeCm>
-                   1000000000ull-uint64_t(amount))
-                    throw std::overflow_error("NEREID external flood reservoir full");
-                c.volumeCm-=amount;
-                candidate.externalVolumeCm+=amount;
-                if(!c.volumeCm){
-                    c.waterBody=kNullEntity;
-                }
-                result.drainedCm+=amount;
-            }
-        }
-    }
-    result.totalAfterCm=candidate.externalVolumeCm;
-    for(size_t i=0;i<n;++i){
-        const auto& c=candidate.cells[i];
-        result.totalAfterCm+=c.volumeCm;
-        result.newlyWetCells+=!r.cells[i].volumeCm && c.volumeCm;
-        result.newlyDryCells+=r.cells[i].volumeCm && !c.volumeCm;
-    }
-    if(result.totalAfterCm!=result.totalBeforeCm)
-        throw std::logic_error("NEREID flood routing did not conserve water");
-    candidate.lastTick=tick;
-    if(result.newlyWetCells || result.newlyDryCells){
-        if(candidate.wetnessRevision==UINT64_MAX)
-            throw std::overflow_error("NEREID flood wetness revision overflow");
-        ++candidate.wetnessRevision;
-    }
-    if(result.movedCm || result.suppliedCm || result.drainedCm){
-        if(candidate.revision==UINT64_MAX)
-            throw std::overflow_error("NEREID flood revision overflow");
-        ++candidate.revision;
-    }
-    r=std::move(candidate);
+    result.totalBeforeCm=uint64_t(report.before);
+    result.totalAfterCm=uint64_t(report.after);
+    result.movedCm=uint64_t(report.moved);
+    result.suppliedCm=uint64_t(report.supplied);
+    result.drainedCm=uint64_t(report.drained);
+    result.newlyWetCells=uint32_t(report.wet);
+    result.newlyDryCells=uint32_t(report.dry);
+    result.edges.reserve(edges.size());
+    for(const auto& e:edges)
+        result.edges.push_back({e.x,e.z,e.toX,e.toZ,uint32_t(e.water),uint32_t(e.passes),e.dry!=0});
+    if(!cells.empty())std::memcpy(static_cast<void*>(r.cells.data()),cells.data(),cells.size()*sizeof(int32_t));
+    r.externalVolumeCm=uint64_t(report.store);
+    r.lastTick=tick;
+    r.wetnessRevision+=changed;
+    r.revision+=ran;
     return result;
 }
 

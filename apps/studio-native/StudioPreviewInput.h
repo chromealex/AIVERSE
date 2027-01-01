@@ -2,6 +2,7 @@
 #include "StudioPreviewSessions.h"
 #include "StudioNavigationProfile.h"
 #include "StudioNavigationDeviceInput.h"
+#include "apps/editor/fledge/PreviewView.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/EnhancedInputConfig.h"
@@ -168,10 +169,9 @@ public:
         *flow_=std::move(staged);devices_=decoder.devices;cancel();return true;
     }
     void cancelPad(){Pad{}.feed(*flow_,padReady_);}
-    void cancelSelection(){selectArmed_=false;touchArmed_=false;}
+    void cancelSelection(){hand_.armed=hand_.touchArmed=0;}
     void cancel(){
-        adapter_.focusLost();contacts_.clear();padReady_=false;
-        pointerHeld_=false;touchHeld_=false;multiTouch_=false;cancelSelection();travel_=touchTravel_=0;
+        adapter_.focusLost();contacts_.clear();padReady_=false;hand_={};
     }
     static void validateSamples(const std::vector<Sample>& samples){
         if(samples.size()>64)throw std::invalid_argument("Preview input batch limit");
@@ -237,33 +237,16 @@ public:
                 if(event.action=="Select"&&event.phase==Phase::Started)selectStart=true;
                 if(event.action=="Select"&&event.phase==Phase::Triggered)selectRelease=true;
             }
-            const bool left=value("Left").actuated(),middle=value("Middle").actuated(),right=value("Right").actuated();
-            const bool held=left||middle||right,shift=value("Shift").actuated();
-            const auto motion=value("PointerMotion");
-            if(held&&!pointerHeld_)travel_=0;
-            if(held||pointerHeld_)travel_=std::min(5.,travel_+std::hypot(double(motion.x),double(motion.y)));
-            const bool anyTouch=value("Finger0").actuated()||value("Finger1").actuated()||touchHeld_;
-            if(selectStart)selectArmed_=left&&!middle&&!right&&!shift&&travel_<=4&&!anyTouch;
-            if(shift||middle||right||travel_>4||anyTouch)selectArmed_=false;
-            if(selectRelease){if(selectArmed_)pickSample=i;selectArmed_=false;}
-            const bool dragging=held&&travel_>4;
-            pointerHeld_=held;
-            if(!held)travel_=0;
-            const bool finger0=value("Finger0").actuated(),finger1=value("Finger1").actuated();
-            const bool touchDown=finger0||finger1;
-            const auto touchMotion=value("TouchMotion");
-            if(touchDown&&!touchHeld_){touchTravel_=0;multiTouch_=false;}
-            if(finger0&&finger1)multiTouch_=true;
-            if(touchDown||touchHeld_)touchTravel_=std::min(5.,touchTravel_+std::hypot(double(touchMotion.x),double(touchMotion.y)));
-            if(touchStart)touchArmed_=touchDown&&!multiTouch_&&touchTravel_<=4&&!held;
-            if(multiTouch_||touchTravel_>4||held)touchArmed_=false;
-            if(touchRelease&&touchArmed_&&!pointerHeld_){pickSample=i;touchArmed_=false;}
-            const bool touchDragging=touchDown&&(multiTouch_||touchTravel_>4);
-            touchHeld_=touchDown;
-            if(!touchDown){touchTravel_=0;multiTouch_=false;touchArmed_=false;}
-            auto pan=dragging?value("Pan"):pi::Value{},orbit=dragging?value("Orbit"):pi::Value{},
-                look=dragging?value("Look"):pi::Value{},move=value("Move"),zoom=value("Zoom");
-            if(touchDragging){pan+=value("TouchPan");orbit+=value("TouchOrbit");}
+            const auto down=[&](const char* action){return int32_t(value(action).actuated());};
+            const auto flat=[&](const char* action){const auto v=value(action);return render::float2{v.x,v.y};};
+            const int32_t shift=down("Shift");
+            const auto act=fledge::previewPress(hand_,{flat("PointerMotion"),flat("TouchMotion"),down("Left"),down("Middle"),down("Right"),shift,
+                selectStart,selectRelease,down("Finger0"),down("Finger1"),touchStart,touchRelease});
+            hand_=act.hand;
+            if(act.picks)pickSample=i;
+            auto pan=act.drags?value("Pan"):pi::Value{},orbit=act.drags?value("Orbit"):pi::Value{},
+                look=act.drags?value("Look"):pi::Value{},move=value("Move"),zoom=value("Zoom");
+            if(act.touchDrags){pan+=value("TouchPan");orbit+=value("TouchOrbit");}
             const auto touchZoom=value("TouchZoom");
             zoom.x+=touchZoom.x*3.f;
             const auto padLook=s.pad?value("PadLook"):pi::Value{},padMove=s.pad?value("PadMove"):pi::Value{},padZoom=s.pad?value("PadZoom"):pi::Value{};
@@ -272,22 +255,9 @@ public:
             move+=padMove;
             move=pi::applyModifiers(move,std::array{pi::Modifier::normalize()});
             zoom.x+=padZoom.x*float(s.seconds)*1000.f;
-            if(look.actuated()){
-                const auto old=offset(c);c.yaw=wrap(c.yaw-look.x*.35);c.pitch=std::clamp(c.pitch+look.y*.35,-89.,89.);
-                const auto now=offset(c);c.x+=old[0]-now[0];c.y+=old[1]-now[1];c.z+=old[2]-now[2];
-            }
-            if(orbit.actuated()){c.yaw=wrap(c.yaw-orbit.x*.35);c.pitch=std::clamp(c.pitch-orbit.y*.35,-89.,89.);}
-            const double yaw=c.yaw*rad,pitch=c.pitch*rad,cy=std::cos(yaw),sy=std::sin(yaw),cp=std::cos(pitch),sp=std::sin(pitch);
-            if(pan.actuated()){
-                const double speed=2*c.distance*std::tan(.75/2)/s.height,x=-pan.x*speed,y=pan.y*speed;
-                c.x+=cy*x-sy*sp*y;c.y+=cp*y;c.z+=-sy*x-cy*sp*y;
-            }
-            if(move.actuated()){
-                const double speed=std::max(.5,c.distance*.75)*s.seconds*(value("Shift").actuated()?3:1);
-                c.x+=speed*(cy*move.x-sy*cp*move.z);c.y+=speed*(move.y-sp*move.z);c.z+=speed*(-sy*move.x-cy*cp*move.z);
-            }
-            if(zoom.actuated())c.distance=std::clamp(c.distance*std::exp(std::clamp(zoom.x*.0015,-2.,2.)),.1,1e6);
-            c.x=std::clamp(c.x,-1e6,1e6);c.y=std::clamp(c.y,-1e6,1e6);c.z=std::clamp(c.z,-1e6,1e6);
+            const auto view=fledge::previewMoved({c.x,c.y,c.z,c.distance,c.yaw,c.pitch},
+                {s.seconds,s.height,{look.x,look.y},{orbit.x,orbit.y},{pan.x,pan.y},{move.x,move.y,move.z},zoom.x,shift});
+            c={view.x,view.y,view.z,view.distance,view.yaw,view.pitch,c.ortho};
         }
         // A click is valid only on the exact camera that was displayed. Any
         // navigation or focus in this batch invalidates the candidate.
@@ -301,15 +271,16 @@ private:
     std::unique_ptr<pi::InputFlow> flow_;
     platform::InputFlowAdapter adapter_;
     std::set<int64_t> contacts_;
-    bool touchHeld_=false,multiTouch_=false,touchArmed_=false,padReady_=false;
-    double touchTravel_=0;
+    bool padReady_=false;
+    fledge::PreviewHand hand_;
+    void cancelTouch(){hand_.touched=hand_.several=hand_.touchArmed=0;hand_.touchTravel=0;}
     void feedTouch(const Touch& t){
         using E=platform::EventType;
         if(t.phase==Touch::Phase::Cancel){
-            adapter_.cancelTouch();contacts_.clear();touchHeld_=false;multiTouch_=false;touchArmed_=false;touchTravel_=0;return;
+            adapter_.cancelTouch();contacts_.clear();cancelTouch();return;
         }
         if(t.phase==Touch::Phase::Begin){
-            if(contacts_.size()>=2||!contacts_.insert(t.id).second){touchArmed_=false;return;}
+            if(contacts_.size()>=2||!contacts_.insert(t.id).second){hand_.touchArmed=0;return;}
         }else if(!contacts_.contains(t.id))return;
         platform::Event e;
         e.type=t.phase==Touch::Phase::Begin?E::TouchBegin:t.phase==Touch::Phase::Move?E::TouchMove:E::TouchEnd;
@@ -317,17 +288,9 @@ private:
         if(t.phase==Touch::Phase::End)contacts_.erase(t.id);
     }
     void feedPad(const Pad& p){p.feed(*flow_,padReady_);}
-    bool pointerHeld_=false,selectArmed_=false;
-    double travel_=0;
-    static constexpr double rad=3.14159265358979323846/180;
     void def(pi::InputAction a){if(!flow_->defineAction(std::move(a)))throw std::logic_error("Preview input action");}
     void install(pi::InputContext c){if(!flow_->registerContext(std::move(c)))throw std::logic_error("Preview input context");}
     pi::Value value(const char* n)const{const auto* s=flow_->state(n);return s&&s->active?s->value:pi::Value{};}
     static bool bounded(double v,double limit){return std::isfinite(v)&&std::abs(v)<=limit;}
-    static double wrap(double v){return std::fmod(std::fmod(v,360.)+360.,360.);}
-    static std::array<double,3> offset(const Camera& c){
-        const double yaw=c.yaw*rad,pitch=c.pitch*rad,cp=std::cos(pitch);
-        return {std::sin(yaw)*cp*c.distance,std::sin(pitch)*c.distance,std::cos(yaw)*cp*c.distance};
-    }
 };
 }

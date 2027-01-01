@@ -1,0 +1,82 @@
+// What the kernels cell_search and sphere_levels read of a sphere of cells (package `navigation`): the steps of each cell with their
+// costs and the least cost to a goal. The cells, their neighbours and their numbers follow from the frequency.
+// Links come as rows of six numbers: from, to, cost, whether it leads both ways, ticks, whether it is open.
+use navigation
+use navigation/sphere
+
+fn sphere_of(frequency: int, cost: [u8], links: [long]) -> sphere.Sphere? {
+	if len(cost)!=10*frequency*frequency+2 { return none }
+	let s = sphere.sphere(frequency)?
+	s.grid = navigation.grid(len(cost), 1, cost)?
+	for i in 0..len(links)/6 {
+		let l = navigation.Link {
+			from: int(links[i*6]), to: int(links[i*6+1]), cost: links[i*6+2], both_ways: links[i*6+3]!=0, ticks: int(links[i*6+4])
+		}
+		let n = navigation.link(s.grid, l)?
+		s.grid.open[n] = links[i*6+5]!=0
+	}
+	return s
+}
+
+const GROUND = 0 // steps to the neighbours
+const ALL = 1 // and over open links
+const BACK = 2 // all, from the cell they lead to
+
+// The steps of each cell: where they start, then the cell and the cost of each. `level`: 0 for the sphere, else a coarser one.
+fn steps(kind, level, frequency: int, cost: [u8], links: [long]) -> [u32] {
+	if let s = _at_level(level, frequency, cost, links) {
+		let g = s.grid
+		let n = sphere.cells(s)
+		let rows: [[u32]] = array(n, [])
+		for u in 0..n { rows[u] = [] }
+		for u in 0..n {
+			if g.cost[u]==0 { continue }
+			for j in s._first[u]..s._first[u+1] {
+				let v = s._to[j]
+				if g.cost[v]!=0 { _step(rows, kind, u, v, (s._far[j]+1)*g.cost[v]) }
+			}
+			if kind==GROUND { continue }
+			for j in navigation._leaving(g, u) {
+				if navigation._usable(g, j) { _step(rows, kind, u, g.edges[j].to, g.edges[j].cost) }
+			}
+		}
+		let out: [u32] = []
+		var at = n+1
+		for row in rows {
+			push(out, at)
+			at += len(row)
+		}
+		push(out, at)
+		for row in rows {
+			for x in row { push(out, x) }
+		}
+		return out
+	}
+	return []
+}
+
+fn _step(rows: [[u32]], kind, from, to: int, cost: long) {
+	let row = rows[kind==BACK ? to : from]
+	push(row, kind==BACK ? from : to)
+	push(row, cost)
+}
+
+fn _at_level(level, frequency: int, cost: [u8], links: [long]) -> sphere.Sphere? {
+	let s = sphere_of(frequency, cost, links)?
+	if level==0 { return s }
+	let l = sphere.levels(s)
+	if level<0||level>len(l._coarse) { return none }
+	return l._coarse[level-1]
+}
+
+// For each goal and each cell a lower bound of the cost from there to the goal.
+fn bounds(level, frequency: int, cost: [u8], links: [long], goals: [int]) -> [u32] {
+	let out: [u32] = []
+	if let s = _at_level(level, frequency, cost, links) {
+		for goal in goals {
+			let b = sphere._bound(s, goal)
+			for c in 0..sphere.cells(s) { push(out, sphere._left(s, b, c)) }
+		}
+	}
+	return out
+}

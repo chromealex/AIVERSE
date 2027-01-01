@@ -5,6 +5,7 @@
 #include <nemilib/BehaviorLlmSpoolTransport.h>
 #include "engine/sim/Replay.h"
 #include "engine/game/GameCore.h"
+#include "engine/fledge/Call.h"
 #include <array>
 #include <chrono>
 #include <iostream>
@@ -20,37 +21,10 @@ std::unique_ptr<Simulation> make(const std::string& rules,const std::string& map
     sim->setup(Json::parseFile(rules),Json::parseFile(map));return sim;
 }
 std::optional<std::string> describe(std::uint64_t catalog,bool option,std::uint32_t id){
-    if(catalog==communityStrategyCatalog){
-        if(option){
-            if(id==1)return "Prefer resource node 1 on a future legal unscored trip";
-            if(id==2)return "Prefer resource node 2 on a future legal unscored trip";
-            return {};
-        }
-        switch(id){
-        case 1:return "Speaker curiosity, 0 to 1000";
-        case 2:return "Retained firsthand successful deliveries at node 1";
-        case 3:return "Retained firsthand empty trips at node 1";
-        case 4:return "Retained firsthand successful deliveries at node 2";
-        case 5:return "Retained firsthand empty trips at node 2";
-        default:return {};
-        }
-    }
-    if(catalog!=communityLlmCatalog)return {};
-    if(option){
-        switch(id){
-        case 1:return "Acknowledge the delivery review without disclosing node information";
-        case 2:return "Share the historical successful delivery from resource node 1";
-        case 3:return "Share the historical successful delivery from resource node 2";
-        default:return {};
-        }
-    }
-    switch(id){
-    case 1:return "Directed trust toward listener, 0 to 1000";
-    case 2:return "Speaker sociability, 0 to 1000";
-    case 3:return "Retained firsthand successful delivery memories at node 1";
-    case 4:return "Retained firsthand successful delivery memories at node 2";
-    default:return {};
-    }
+    const fledge::detail::ThreadMemory memory;
+    const auto label=nemi_fdg_community_description(catalog,communityStrategyCatalog,communityLlmCatalog,option,id);
+    if(!label.len)return {};
+    return fledge::detail::text(label);
 }
 int replay(const std::string& path){
     Replay rep;std::string error;
@@ -85,8 +59,8 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
     auto sim=make(rules,map,cfg);
     const auto& placed=g::mapPlaced(sim->world());
     if(placed.size()<5)throw std::invalid_argument("Expected Gather Lab map");
-    std::array<Entity,3> workers{placed[2],placed[3],placed[4]};
-    std::sort(workers.begin(),workers.end(),[](Entity a,Entity b){return a.packed()<b.packed();});
+    std::array<nemi::Entity,3> workers{placed[2],placed[3],placed[4]};
+    std::sort(workers.begin(),workers.end(),[](nemi::Entity a,nemi::Entity b){return a.packed()<b.packed();});
     const auto base=placed[1],speaker=workers[0],listener=workers[1];
     if(!sim->world().tryGetConst<AiLlmBridgeComponent>(speaker)||
        !sim->world().tryGetConst<CommunityStory>(base)||sim->hasCommandSink()||!sim->config().recordCommands)
@@ -103,7 +77,7 @@ int live(const std::string& rules,const std::string& map,const std::string& spoo
         if(sim->tick()==before)throw std::runtime_error("Simulation did not advance");
         if(sim->tick()%rep.checksumInterval==0)rep.checksums.emplace_back(sim->tick(),sim->checksum());
         const auto report=pump.pump(*sim,actors,communityLlmReplyCommand,sim->tick()+1,true,false,
-            [&](const World& w,Entity actor,const AiLlmRequest& req){
+            [&](const World& w,nemi::Entity actor,const AiLlmRequest& req){
                 const auto* person=w.tryGetConst<society::Person>(actor);
                 const auto* target=w.tryGetConst<society::Person>(listener);
                 auto& game=sim->module().as<g::GameCore>();

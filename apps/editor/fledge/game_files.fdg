@@ -1,0 +1,251 @@
+// What the build of a game does to its sounds and textures: IMA ADPCM, and the pictures and containers around the ASTC encoder,
+// a program of its own.
+
+use math
+
+fn _low(out: [u8], x: long, bytes: int) {
+	for i in 0..bytes { push(out, int(x>>(8*i)&255)) }
+}
+
+fn _letters(out: [u8], s: str) {
+	for i in 0..len(s) { push(out, int(s[i])) }
+}
+
+fn _none(out: [u8], count: int) {
+	for _ in 0..count { push(out, 0) }
+}
+
+// --- Sounds: 4 bits for each sample.
+
+const _BLOCK = 512 // bytes of a block for each channel
+const _INSIDE = 1017 // samples of a block for each channel
+
+struct _Coder {
+	steps: [int]
+	guess, index: int
+}
+
+fn _steps() -> [int] {
+	return [
+		7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107, 118,
+		130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060,
+		1166, 1282, 1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484,
+		7132, 7845, 8630, 9493, 10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767
+	]
+}
+
+// Four bits for a sample. The guess moves as it does in a decoder, so errors do not add up. Without branches: the sound decides
+// them, so a processor could not foresee them.
+fn _code(c: _Coder, sample: int) -> int {
+	let step = c.steps[c.index]
+	let off = sample-c.guess
+	let down = off<0 ? 1 : 0
+	var far = abs(off)
+	let whole = far>=step ? 1 : 0
+	far -= whole*step
+	let half = far>=step>>1 ? 1 : 0
+	far -= half*(step>>1)
+	let quarter = far>=step>>2 ? 1 : 0
+	let move = (step>>3)+whole*step+half*(step>>1)+quarter*(step>>2)
+	let size = whole<<2|half<<1|quarter
+	c.guess = min(max(down==1 ? c.guess-move : c.guess+move, -32768), 32767)
+	c.index = min(max(whole==0 ? c.index-1 : c.index+size*2-6, 0), 88)
+	return down<<3|size
+}
+
+// After the end comes silence, or for a loop its start.
+fn _sample(pcm: [i16], channels, frames, at, channel: int, loop: bool) -> int {
+	if at<frames { return int(pcm[at*channels+channel]) }
+	return loop&&frames>0 ? int(pcm[(at-frames)%frames*channels+channel]) : 0
+}
+
+// A block can start at any step. The one with the least error makes the start of a short sound clean.
+fn _best_index(pcm: [i16], channels, frames, first, count, channel: int, loop: bool, steps: [int], kept: int) -> int {
+	let start = _sample(pcm, channels, frames, first, channel, loop)
+	let samples = map(range(first+1, first+1+count), f => _sample(pcm, channels, frames, f, channel, loop))
+	var best = kept
+	var least: f64 = -1.0
+	for i in 0..24 {
+		let index = i==0 ? kept : i*4-1
+		if index>88 { break }
+		let c = _Coder { steps, guess: start, index }
+		var error: f64 = 0.0
+		var done = 0
+		for x in samples {
+			_code(c, x)
+			let far = f64(x-c.guess)
+			error += far*far
+			done += 1
+			if done&31==0&&least>=0.0&&error>=least { break } // it only grows
+		}
+		if least<0.0||error<least {
+			least = error
+			best = index
+		}
+	}
+	return best
+}
+
+// A WAV file of IMA ADPCM. Decoders take the length from the size of the data, so the last block ends after the eight samples
+// with the last one.
+fn adpcm(pcm: [i16], channels, rate: int, loop: bool) -> [u8] {
+	let frames = len(pcm)/channels
+	let blocks = (frames+_INSIDE-1)/_INSIDE
+	let coders = map(range(0, channels), i => _Coder { steps: _steps(), guess: 0, index: 0 })
+	let data: [u8] = []
+	for b in 0..blocks {
+		let first = b*_INSIDE
+		let groups = b+1==blocks ? math.min((_INSIDE-1)/8, (frames-first+6)/8) : (_INSIDE-1)/8
+		for channel in 0..channels {
+			let c = coders[channel]
+			c.index = _best_index(pcm, channels, frames, first, groups*8, channel, loop, c.steps, c.index)
+			c.guess = _sample(pcm, channels, frames, first, channel, loop)
+			_low(data, c.guess, 2)
+			_low(data, c.index, 2)
+		}
+		for g in 0..groups {
+			for channel in 0..channels {
+				for k in 0..4 {
+					let f = first+1+g*8+k*2
+					let low = _code(coders[channel], _sample(pcm, channels, frames, f, channel, loop))
+					let high = _code(coders[channel], _sample(pcm, channels, frames, f+1, channel, loop))
+					push(data, low|high<<4)
+				}
+			}
+		}
+	}
+	let out: [u8] = []
+	_letters(out, "RIFF")
+	_low(out, 52+long(len(data)), 4)
+	_letters(out, "WAVEfmt ")
+	_low(out, 20, 4)
+	_low(out, 17, 2)
+	_low(out, channels, 2)
+	_low(out, rate, 4)
+	_low(out, long(rate)*_BLOCK*channels/_INSIDE, 4)
+	_low(out, _BLOCK*channels, 2)
+	_low(out, 4, 2)
+	_low(out, 2, 2)
+	_low(out, _INSIDE, 2)
+	_letters(out, "fact")
+	_low(out, 4, 4)
+	_low(out, frames, 4)
+	_letters(out, "data")
+	_low(out, len(data), 4)
+	for x in data { push(out, int(x)) }
+	return out
+}
+
+// --- Textures
+
+// A TGA file without compression, the upper row first.
+fn tga(px: [u8], w, h: int, alpha: bool) -> [u8] {
+	let out: [u8] = array(18+w*h*4, 0)
+	out[2] = 2
+	out[12] = w&255
+	out[13] = w>>8&255
+	out[14] = h&255
+	out[15] = h>>8&255
+	out[16] = 32
+	out[17] = 40
+	for i in 0..w*h {
+		out[18+i*4] = px[i*4+2]
+		out[19+i*4] = px[i*4+1]
+		out[20+i*4] = px[i*4]
+		out[21+i*4] = alpha ? int(px[i*4+3]) : 255
+	}
+	return out
+}
+
+// The next smaller level. Colours weigh as much as they are seen, so what is cut out keeps the colour of its edge.
+fn halved(px: [u8], w, h: int) -> [u8] {
+	let to_w = math.max(1, w/2)
+	let to_h = math.max(1, h/2)
+	let out: [u8] = array(to_w*to_h*4, 0)
+	for y in 0..to_h {
+		for x in 0..to_w {
+			var r = 0
+			var g = 0
+			var b = 0
+			var a = 0
+			for k in 0..4 {
+				let at = (math.min(h-1, y*2+k/2)*w+math.min(w-1, x*2+k%2))*4
+				let seen = int(px[at+3])+1
+				r += int(px[at])*seen
+				g += int(px[at+1])*seen
+				b += int(px[at+2])*seen
+				a += seen
+			}
+			let to = (y*to_w+x)*4
+			out[to] = (2*r+a)/(2*a) // rounded, a half up
+			out[to+1] = (2*g+a)/(2*a)
+			out[to+2] = (2*b+a)/(2*a)
+			out[to+3] = (a-2)/4
+		}
+	}
+	return out
+}
+
+// What a file of the ASTC encoder says: width and height of a block, width and height of the picture, bytes of its blocks after
+// the 16 of the head. Nothing for another file or one that is cut off.
+fn astc(b: [u8]) -> [int] {
+	if len(b)<16||int(b[0])!=0x13||int(b[1])!=0xab||int(b[2])!=0xa1||int(b[3])!=0x5c { return [] }
+	let block_w = int(b[4])
+	let block_h = int(b[5])
+	let w = int(b[7])|int(b[8])<<8|int(b[9])<<16
+	let h = int(b[10])|int(b[11])<<8|int(b[12])<<16
+	if block_w==0||block_h==0||w==0||h==0||int(b[6])!=1 { return [] }
+	let need = long((w+block_w-1)/block_w)*long((h+block_h-1)/block_h)*16
+	if need>long(len(b)-16) { return [] }
+	return [block_w, block_h, w, h, int(need)]
+}
+
+// The head of a KTX 2.0 file with ASTC blocks of 4 or 6 pixels, up to the first level. The levels follow from the smallest to
+// the largest, and each starts at a multiple of 16. sizes[0] is the largest.
+fn astc_ktx2(block: int, srgb: bool, w, h: int, sizes: [long]) -> [u8] {
+	let out: [u8] = []
+	for x in [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 13, 10, 26, 10] { push(out, x) }
+	let linear = block==6 ? 165 : 157
+	let about = 80+len(sizes)*24
+	for x in [srgb ? linear+1 : linear, 1, w, h, 0, 0, 1, len(sizes), 0, about, 44, 0, 0, 0, 0, 0, 0] { _low(out, x, 4) }
+	let starts = map(sizes, n => long(0))
+	var at = long(about)+44
+	for i in range(0, len(sizes)) {
+		let level = len(sizes)-1-i
+		at = (at+15)/16*16
+		starts[level] = at
+		at += sizes[level]
+	}
+	for i in 0..len(sizes) {
+		_low(out, starts[i], 8)
+		_low(out, sizes[i], 8)
+		_low(out, sizes[i], 8)
+	}
+	// The format: version 2, ASTC, BT.709, its curve, straight alpha, blocks of 128 bits.
+	_low(out, 44, 4)
+	_low(out, 0, 4)
+	for x in [2, 0, 40, 0, 162, 1, srgb ? 2 : 1, 0, block-1, block-1, 0, 0, 16] { push(out, x) }
+	_none(out, 9)
+	push(out, 127)
+	_none(out, 9)
+	_low(out, 0xffffffff, 4)
+	return out
+}
+
+test "the guess of the coder comes near a loud wave" {
+	let c = _Coder { steps: _steps(), guess: 0, index: 40 }
+	for _ in 0..40 { _code(c, 9000) }
+	assert(math.abs(c.guess-9000)<40)
+}
+
+test "a short sound is one short block" {
+	let pcm: [i16] = map(range(0, 10), i => i*100)
+	assert(len(adpcm(pcm, 1, 22050, false))==60+4+8)
+	assert(len(adpcm([], 2, 22050, true))==60)
+}
+
+test "a cut picture keeps the colour of its edge" {
+	let px: [u8] = [200, 100, 50, 255, 0, 0, 0, 0, 200, 100, 50, 255, 0, 0, 0, 0]
+	let small = halved(px, 2, 2)
+	assert(len(small)==4&&int(small[0])==199&&int(small[3])==128)
+}

@@ -1,0 +1,173 @@
+use gpu
+use gpu_draw
+use gpu_trace
+use lamp_cells
+use luma_layer
+use luma_owner
+use luma_screen
+use shadow_packet
+use lamp_choice
+use luma_lights
+
+const F = 40
+
+struct Things {
+	lamps: [luma_lights.LumaRow]
+	policies: [shadow_packet.ShadowPolicy]
+	cells: [lamp_cells.LampCell]
+	list, grid: [u32]
+	raw_lamps, raw_cells, raw_list: [u8]
+	at: [long] // for each packet: lamps, cells, list from, n; revision, cluster
+	tris, nodes: [int]
+	raw_tris, raw_nodes: [u8]
+	tree_at: [long] // tris from, n, nodes from, n, logical nodes
+	inverse, view: [u32]
+	eyes: [vec3]
+	head: [ivec4]
+	rows: [shadow_packet.ShadowRow]
+	maps: [vec4]
+	live: [lamp_choice.LampMap]
+	raw_head, raw_rows, raw_maps: [u8]
+	num: [long]
+	layout: [vec4]
+}
+
+fn _maps(t: Things) -> luma_owner.LumaMapsGiven {
+	let n = int(t.num[0])
+	let m = int(t.num[1])
+	return luma_owner.LumaMapsGiven {
+		stamp: shadow_packet.ShadowStamp { world: u64(t.num[2]), geometry: u64(t.num[3]), source: u64(t.num[4]), fence: u64(t.num[5]) }
+		cluster: u64(t.num[6]), atlas: int(t.num[7]), table: int(t.num[8]), width: int(t.num[9]), height: int(t.num[10]), side: int(t.num[11])
+		layout: t.layout[0], live: t.live, head: t.head, rows: t.rows[0..n], maps: t.maps[0..26*m]
+		raw_head: t.raw_head, raw_rows: t.raw_rows[0..32*n], raw_maps: t.raw_maps[0..416*m]
+	}
+}
+
+fn _given(t: Things, i: int) -> luma_owner.LumaGiven {
+	let a = i*8
+	let l = int(t.at[a])
+	let ln = int(t.at[a+1])
+	let c = int(t.at[a+2])
+	let cn = int(t.at[a+3])
+	let x = int(t.at[a+4])
+	let xn = int(t.at[a+5])
+	return luma_owner.LumaGiven {
+		lamps: t.lamps[l..l+ln], policies: t.policies[l..l+ln], cells: t.cells[c..c+cn], list: t.list[x..x+xn], grid: t.grid[16*i..16*i+16]
+		raw_lamps: t.raw_lamps[80*l..80*(l+ln)], raw_cells: t.raw_cells[16*c..16*(c+cn)], raw_list: t.raw_list[4*x..4*(x+xn)]
+		revision: u64(t.at[a+6]), cluster: u64(t.at[a+7])
+	}
+}
+
+fn _yes(b: bool) -> long = b ? 1 : 0
+
+fn _tell(l: luma_layer.LumaLayer, say: fn(long)) {
+	let r = l.last
+	for x in [_yes(r.can), _yes(r.alone), _yes(r.drawn), _yes(r.again), _yes(r.others), _yes(r.no_material), _yes(r.busy), _yes(r.sides), _yes(r.shaded), _yes(r.checked), _yes(r.checked_all), _yes(r.gated), _yes(r.moves), _yes(r.idle)] { say(x) }
+	let c = r.choice
+	for x in [long(c.part), long(c.wide), long(c.high), long(c.samples), c.checks, c.rays, c.bytes] { say(x) }
+	let s = r.sent
+	for x in [_yes(s.drawn), _yes(s.queued), long(s.serial), long(s.source), long(s.geometry), long(s.width), long(s.height), long(s.samples), long(s.rays), long(s.checks), _yes(s.shaded), _yes(s.gated), _yes(s.reads_state), _yes(s.maps), _yes(s.counts)] { say(x) }
+	let d = r.done
+	for x in [_yes(d.done), _yes(d.good), long(d.serial), _yes(d.gated), _yes(d.known), long(d.state)] { say(x) }
+	say(long(l.quality))
+}
+
+fn play(vertex, fragment, metal: str, door: ptr, kernel: fn(int) -> int, room: fn(long, bool) -> bool, tick: fn(), say: fn(long), maps: fn(long) -> bool, script: [long], t: Things) {
+	let g = gpu.Gpu { door }
+	let l = luma_layer.layer(luma_owner.owner(g, kernel, room))
+	var tree: u64 = 0
+	for n in 0..len(script)/F {
+		let f = script[n*F..n*F+F]
+		tick()
+		say(-1000-n)
+		if f[26]!=0 { say(_yes(luma_layer.start(l, vertex, fragment, metal, true))) }
+		let a = luma_layer.LumaAround { lamps: f[4]==1, still_lamps: f[4]==2, still_grid: f[4]>=2, linear: f[5]!=0, active: f[6]!=0, takes_lamps: f[7]!=0 }
+		if f[1]>=0 { luma_layer.set_paced(l, f[1]!=0) }
+		if f[0]>=0 { luma_layer.set_quality(l, int(f[0])) }
+		l.on = f[2]!=0
+		l.with_grid = f[3]!=0
+		if f[12]!=0 { luma_layer.begin_view(l, u64(f[12])) }
+		if f[8]>=0 { say(_yes(luma_layer.set_lamps(l, _given(t, int(f[8]))))) }
+		if f[9]>=0 {
+			tree += u64(f[10])
+			let i = int(f[9])*5
+			let tri = t.tris[int(t.tree_at[i])*16..int(t.tree_at[i]+t.tree_at[i+1])*16]
+			let nodes = t.nodes[int(t.tree_at[i+2])*12..int(t.tree_at[i+2]+t.tree_at[i+3])*12]
+			let raw_tri = t.raw_tris[int(t.tree_at[i])*64..int(t.tree_at[i]+t.tree_at[i+1])*64]
+			let raw_nodes = t.raw_nodes[int(t.tree_at[i+2])*48..int(t.tree_at[i+2]+t.tree_at[i+3])*48]
+			let count = int(t.tree_at[i+4])
+			let holes = int(t.tree_at[i+3])!=count
+			if f[11]==0&&!holes {
+				let may = luma_layer.may_tree(l, tree)
+				var ok = may!=0
+				if may==luma_screen.GO {
+					ok = luma_owner.set_flat(l.o, raw_tri, raw_nodes, tree)
+					if ok { luma_layer.tree_set(l) }
+				}
+				say(_yes(ok))
+			} else {
+				if f[11]==1 { say(_yes(luma_layer.ask_checked(l, tree))) }
+				let view = l.view
+				var ok = luma_layer.may_checked_tree(l, tree, view, a)
+				if ok {
+					ok = holes ? luma_owner.set_tree(l.o, tri, nodes, count, luma_screen.HOLES, view, tree, () => true) : luma_owner.set_tree(l.o, tri, nodes, count, luma_screen.STEADY, 0, tree, () => true)
+					if ok { luma_layer.checked_tree_set(l, tree, view) }
+				}
+				say(_yes(ok))
+			}
+		}
+		if f[35]!=0 {
+			var ok = luma_layer.may_maps(l, a)&&maps(long(l.o.s[0].geometry))
+			if ok {
+				let p = _maps(t)
+				ok = luma_owner.set_maps(l.o, p)
+			}
+			say(luma_owner.maps_now(l.o).rows)
+			say(luma_owner.maps_now(l.o).words)
+		}
+		let w = int(f[13])
+		let h = int(f[14])
+		let plan = luma_layer.plan_checked(l, tree, a)
+		say(_yes(plan))
+		let scene = gpu_draw.pass_desc(int(f[15]), int(f[16]))
+		luma_layer.begin(l, scene, w, h, a)
+		if f[17]==1 { say(_yes(luma_layer.set_material(l, int(f[29]), int(f[30]), f[13], f[14], u64(f[33]!=0 ? 77 : long(l.view))))) }
+		if f[18]==1 { say(_yes(luma_layer.set_side(l, int(f[31]), int(f[32]), f[13], f[14], l.view))) }
+		say(_yes(luma_layer.wants_material(l, a)))
+		say(_yes(luma_layer.wants_side(l, a)))
+		say(_yes(luma_layer.takes_sun_maps(l, a)))
+		say(_yes(luma_layer.leaves_lamps(l)))
+		if f[17]==0 {
+			let p = luma_layer.material_pass(l, w, h, a)
+			say(long(p.color))
+			say(long(p.depth))
+			luma_layer.material_drawn(l, p.color, w, h)
+		}
+		if f[18]==0 {
+			let p = luma_layer.side_pass(l, w, h, a)
+			say(long(p.color))
+			say(long(p.depth))
+			luma_layer.side_drawn(l, p.color, w, h)
+		}
+		luma_layer.checked_drawn(l, plan ? l.view : 0, plan ? tree : 0, f[34]!=0, a)
+		l.moves = int(f[19])
+		let m = int(f[20])*16
+		luma_layer.light(l, t.inverse[m..m+16], t.view[m..m+16], luma_layer.LumaEye { place: t.eyes[int(f[21])], width: w+int(f[22]), height: h }, a)
+		gpu_trace.set_label(g, "post")
+		_tell(l, say)
+		let low: [f32] = array(3, 0.0)
+		let high: [f32] = array(3, 0.0)
+		if luma_owner.bounds(l.o, low, high) {
+			for i in 0..3 {
+				say(gpu.bits(low[i]))
+				say(gpu.bits(high[i]))
+			}
+		}
+		say(long(luma_layer.waiting(l)))
+		say(long(luma_owner.unknown(l.old)+luma_owner.unknown(l.o.old)))
+		luma_layer.leave(l)
+		if f[28]!=0 { say(long(luma_layer.collect(l))) }
+		if f[24]!=0 { say(_yes(luma_layer.drain(l))) }
+		if f[25]!=0 { say(_yes(luma_layer.stop(l))) }
+	}
+}

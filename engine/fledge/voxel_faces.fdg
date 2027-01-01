@@ -1,0 +1,242 @@
+// The picture of a piece of a world of blocks: faces that something hides are left out, equal ones next to each other become one, corners get the light and the shade
+// of what is around them. Plants are two crossed faces, seen from both sides, and the top of a fluid goes down with its level.
+// The piece comes with a border of one block: 18 blocks each way, x first, then z, then y.
+const SIDE = 16
+const WIDE = 18
+const _FULL = 324 // a layer of them
+const SIZE = 5832
+
+// Of each kind of block, in the C++ (engine/toolkit/voxelmesh/VoxelMesh.h).
+const K_SHAPE = 0
+const K_LAYER = 1 // 0 none, 1 opaque, 2 with holes, 3 to see through
+const K_FLUID = 2
+const K_FACES = 3 // pictures of the six sides
+const KIND = 9
+
+const CUBE = 1
+const CROSS = 2
+const FLUID = 3
+
+const _OPAQUE = 1
+const _CLEAR = 3
+const LAYERS = 3
+
+// What the C++ calls VoxelVertex.
+value struct VoxelCorner {
+	x, y, z, u, v: f32
+	picture, block: u16
+	nx, ny, nz: i8
+	shade, sky, lamp: u8 // 3 is no shade
+}
+
+struct Room {
+	blocks: [u16]
+	carried, light: [u8] // light: sky<<4|lamp
+	there: [bool]
+	kinds: [int]
+	merge, shade, smooth, closed: bool // closed: what is not there hides what is behind it
+}
+
+fn _kind(r: Room, at, what: int) -> int {
+	let k = int(r.blocks[at])*KIND
+	return r.kinds[k<len(r.kinds) ? k+what : what]
+}
+
+fn _hides(r: Room, at: int) -> bool = r.there[at] ? _kind(r, at, K_SHAPE)==CUBE&&_kind(r, at, K_LAYER)==_OPAQUE : r.closed
+
+fn _hidden(r: Room, at, by: int) -> bool {
+	if _hides(r, by) { return true }
+	if !r.there[by] { return false }
+	if _number(r, at)==_number(r, by)&&_kind(r, at, K_LAYER)==_CLEAR { return true } // glass next to glass
+	return _kind(r, at, K_FLUID)!=0&&_kind(r, at, K_FLUID)==_kind(r, by, K_FLUID)
+}
+
+// Blocks that nobody knows are air.
+fn _number(r: Room, at: int) -> int = int(r.blocks[at])*KIND<len(r.kinds) ? int(r.blocks[at]) : 0
+
+fn _layer(r: Room, at: int) -> int {
+	let l = _kind(r, at, K_LAYER)
+	return l==1 ? 0 : l==2 ? 1 : 2
+}
+
+// One face of the grid of 16 by 16: 0 for none, else what has to be the same to become one. The light and the shade of a corner take 10 bits.
+struct Grid { what, corners: [long] }
+
+fn _corner(r: Room, front, du, dv: int) -> long {
+	let light = int(r.light[front])
+	let a = _hides(r, front+du)
+	let b = _hides(r, front+dv)
+	var shade = 3
+	if r.shade { shade = a&&b ? 0 : 3-(a ? 1 : 0)-(b ? 1 : 0)-(_hides(r, front+du+dv) ? 1 : 0) }
+	var sky = light>>4
+	var lamp = light&15
+	if r.smooth {
+		var count = 1
+		for k in 0..3 {
+			let at = k==0 ? front+du : k==1 ? front+dv : front+du+dv
+			if k==2&&a&&b||(k==0 ? a : k==1 ? b : _hides(r, at)) { continue }
+			sky += int(r.light[at])>>4
+			lamp += int(r.light[at])&15
+			count++
+		}
+		sky /= count
+		lamp /= count
+	}
+	return long(shade<<8|sky<<4|lamp)
+}
+
+// Opaque faces, those with holes and those to see through; each one is four corners, counted against the clock. `counts` gets how many corners there are of each.
+fn faces(r: Room, counts: [int]) -> [VoxelCorner] {
+	let out: [[VoxelCorner]] = [[], [], []]
+	let step = [1, _FULL, WIDE] // to the next block along x, y, z
+	let g = Grid { what: array(256, long(0)), corners: array(256, long(0)) }
+	for face in 0..6 {
+		let a = face/2
+		let u = (a+1)%3
+		let v = (a+2)%3
+		let front = face%2==1 ? step[a] : -step[a]
+		for slice in 0..SIDE {
+			var some = false
+			for j in 0..SIDE { for i in 0..SIDE {
+				let at = _FULL+WIDE+1+slice*step[a]+i*step[u]+j*step[v]
+				let shape = _kind(r, at, K_SHAPE)
+				g.what[j*SIDE+i] = 0
+				if shape!=CUBE&&shape!=FLUID||_hidden(r, at, at+front) { continue }
+				let f = at+front
+				let corners = _corner(r, f, -step[u], -step[v])|_corner(r, f, step[u], -step[v])<<10|_corner(r, f, step[u], step[v])<<20|_corner(r, f, -step[u], step[v])<<30
+				let picture = _kind(r, at, K_FACES+face)
+				if shape==FLUID { // never merged, as each has its own level
+					let carried = int(r.carried[at])
+					let level = carried&7
+					let full = carried&8!=0||_kind(r, at+_FULL, K_FLUID)==_kind(r, at, K_FLUID)
+					let top: f32 = full ? 1.0 : level==0 ? 14.0/16.0 : (14.0-1.5*f32(level))/16.0
+					_quad(out[2], a, face%2==1, slice, i, j, 1, 1, corners, picture, _number(r, at), top)
+					continue
+				}
+				some = true
+				g.what[j*SIDE+i] = 1|long(_layer(r, at))<<1|long(picture)<<3|long(_number(r, at))<<19
+				g.corners[j*SIDE+i] = corners
+				} }
+			if some { _merge(r, g, out, face, slice) }
+		}
+	}
+	for y in 0..SIDE { for z in 0..SIDE { for x in 0..SIDE {
+		let at = (y+1)*_FULL+(z+1)*WIDE+x+1
+		if _kind(r, at, K_SHAPE)==CROSS { _cross(r, out[_layer(r, at)], at, f32(x), f32(y), f32(z)) }
+		} } }
+	for i in 0..LAYERS { counts[i] = len(out[i]) }
+	for i in 1..LAYERS { for x in out[i] { push(out[0], x) } }
+	return out[0]
+}
+
+fn _same(g: Grid, a, b: int) -> bool = g.what[a]==g.what[b]&&g.corners[a]==g.corners[b]
+
+fn _merge(r: Room, g: Grid, out: [[VoxelCorner]], face, slice: int) {
+	for j in 0..SIDE {
+		var i = 0
+		while i<SIDE {
+			let at = j*SIDE+i
+			let what = g.what[at]
+			if what==0 {
+				i++
+				continue
+			}
+			var w = 1
+			var h = 1
+			if r.merge {
+				while i+w<SIDE&&_same(g, at, at+w) { w++ }
+				while j+h<SIDE&&_row(g, at, at+h*SIDE, w) { h++ }
+			}
+			for y in 0..h { for x in 0..w { g.what[at+y*SIDE+x] = 0 } }
+			_quad(out[int(what>>1&3)], face/2, face%2==1, slice, i, j, w, h, g.corners[at], int(what>>3&65535), int(what>>19), 1.0)
+			i += w
+		}
+	}
+}
+
+fn _row(g: Grid, at, first, w: int) -> bool {
+	for k in 0..w { if !_same(g, at, first+k) { return false } }
+	return true
+}
+
+// On sides along x the picture runs along z and stands along y, so that it is upright on every side.
+fn _quad(out: [VoxelCorner], axis: int, ahead: bool, slice, i, j, w, h: int, corners: long, picture, block: int, top: f32) {
+	let u = (axis+1)%3
+	let way = ahead ? 1 : -1
+	let floor = f32(axis==1 ? slice : u==1 ? i : j)
+	for n in 0..4 {
+		let k = ahead ? n : 3-n
+		let right = k==1||k==2 ? 1 : 0
+		let up = k>=2 ? 1 : 0
+		let far = f32(slice+(ahead ? 1 : 0))
+		let first = f32(i+right*w) // along u
+		let second = f32(j+up*h) // along v
+		let y = axis==1 ? far : u==1 ? first : second
+		let light = int(corners>>(10*k)&1023)
+		let along = f32(right*w)
+		let across = f32(up*h)
+		push(out, VoxelCorner { x: axis==0 ? far : u==0 ? first : second, y: floor+(y-floor)*top, z: axis==2 ? far : u==2 ? first : second, u: axis==0 ? across : along, v: axis==0 ? along : across, picture, block, nx: axis==0 ? way : 0, ny: axis==1 ? way : 0, nz: axis==2 ? way : 0, shade: light>>8, sky: light>>4&15, lamp: light&15 })
+	}
+}
+
+fn _cross(r: Room, out: [VoxelCorner], at: int, x, y, z: f32) {
+	let light = int(r.light[at])
+	let picture = _kind(r, at, K_FACES)
+	let near: f32 = 0.146
+	for way in 0..2 { for side in 0..2 {
+		let x0 = x+near
+		let x1 = x+1.0-near
+		let z0 = way==0 ? z+near : z+1.0-near
+		let z1 = way==0 ? z+1.0-near : z+near
+		let dx = side==0 ? x1-x0 : x0-x1
+		let dz = side==0 ? z1-z0 : z0-z1
+		for k in 0..4 {
+			let right = k==1||k==2
+			let end = right!=(side==1)
+			push(out, VoxelCorner { x: end ? x1 : x0, y: k>=2 ? y+1.0 : y+0.0, z: end ? z1 : z0, u: right ? 1.0 : 0.0, v: k>=2 ? 1.0 : 0.0, picture, block: _number(r, at), nx: dz>0.0 ? -1 : dz<0.0 ? 1 : 0, ny: 0, nz: dx>0.0 ? 1 : dx<0.0 ? -1 : 0, shade: 3, sky: light>>4, lamp: light&15 })
+		}
+		} }
+}
+
+// Two triangles for each four corners, cut along the line that leaves no seam in the shade.
+fn triangles(corners: [VoxelCorner]) -> [u32] {
+	let out: [u32] = array(len(corners)/4*6, 0)
+	for q in 0..len(corners)/4 {
+		let b = q*4
+		let turn = int(corners[b].shade)+int(corners[b+2].shade)<int(corners[b+1].shade)+int(corners[b+3].shade) ? 1 : 0
+		let i = q*6
+		out[i] = b+turn
+		out[i+1] = b+1+turn
+		out[i+2] = b+2+turn
+		out[i+3] = b+turn
+		out[i+4] = b+2+turn
+		out[i+5] = turn==1 ? b : b+3
+	}
+	return out
+}
+
+struct _Far { much: f32, face: int }
+
+// Triangles of faces to see through from the farthest to the nearest, for an eye at x, y, z of the piece.
+fn sorted(corners: [VoxelCorner], list: [u32], x, y, z: f32) -> [u32] {
+	let order: [_Far] = []
+	for q in 0..len(list)/6 {
+		var sx: f32 = 0.0
+		var sy: f32 = 0.0
+		var sz: f32 = 0.0
+		for k in 0..6 {
+			let p = corners[int(list[q*6+k])]
+			sx += p.x
+			sy += p.y
+			sz += p.z
+		}
+		let dx = sx/6.0-x
+		let dy = sy/6.0-y
+		let dz = sz/6.0-z
+		push(order, _Far { much: dx*dx+dy*dy+dz*dz, face: q })
+	}
+	sort_by(order, (a, b) => a.much!=b.much ? a.much>b.much : a.face<b.face)
+	let out: [u32] = array(len(order)*6, 0)
+	for i in 0..len(order) { for k in 0..6 { out[i*6+k] = list[order[i].face*6+k] } }
+	return out
+}

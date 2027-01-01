@@ -1,0 +1,178 @@
+// Noise of generated maps (engine/game/gen/GenNoise.h). Numbers have 16 bits after the point and are never of floating point, so the same seed gives
+// the same map on every machine. engine/compute/shaders/map_noise.fdg is the same for a graphics card.
+use soft_ground
+
+const ONE: long = 65536
+const _LOW: u64 = 0xffffffff
+const _HALF_SQUARE: long = 46341 // 1/√2
+
+value struct NoiseForm {
+	octaves: int
+	gain: int // how much is left of each next octave
+	ridged: int // how much of it is ridges
+	warp: int // how far places are moved by another noise, in cells
+	blocky: bool // noise of values instead of slopes; not in space
+}
+
+fn plain(octaves: int) -> NoiseForm = NoiseForm { octaves, gain: 32768, ridged: 0, warp: 0, blocky: false }
+
+// Numbers of 32 bits.
+fn hash(a: u64) -> u64 {
+	var x = ((a^a>>16)*0x7feb352d)&_LOW
+	x = ((x^x>>15)*0x846ca68b)&_LOW
+	return x^x>>16
+}
+
+fn _cut(a: long) -> u64 = unchecked(u64(a))&_LOW
+
+fn hash_at(x, y, z: long, seed: u64) -> u64 = _deep(_row(_first(x, seed), y), z)
+
+fn _first(x: long, seed: u64) -> u64 = hash(hash(seed^0x9e3779b9)^(_cut(x)*0x27d4eb2d)&_LOW)
+fn _row(h: u64, y: long) -> u64 = hash(h^(_cut(y)*0x165667b1)&_LOW)
+fn _deep(h: u64, z: long) -> u64 = hash(h^(_cut(z)*0xd3a2646c)&_LOW)
+
+fn octave_seed(seed: u64, i: int) -> u64 = (seed+u64(i)*0x9e3779b9)&_LOW
+
+fn times(a, b: long) -> long = unchecked(a*b)>>16
+
+fn _fade(t: long) -> long = times(times(times(t, t), t), times(t, 6*t-15*ONE)+10*ONE)
+fn _between(a, b, t: long) -> long = a+times(b-a, t)
+fn _held(v: long) -> int = int(min(max(v, -ONE), ONE))
+
+fn _slope(h: u64, x, y: long) -> long {
+	let k = int(h&7)
+	if k<4 { return k<2 ? (k==0 ? x : -x) : (k==2 ? y : -y) }
+	return times((k&1==1 ? -x : x)+(k>=6 ? -y : y), _HALF_SQUARE)
+}
+
+fn _slope3(h: u64, x, y, z: long) -> long {
+	let k = int(h%12)
+	let a = k<8 ? x : y
+	let b = k<4 ? y : z
+	return times((k&1==1 ? -a : a)+(k&2==2 ? -b : b), _HALF_SQUARE)
+}
+
+// All noises are from -65536 to 65536.
+fn value(x, y: long, seed: u64) -> int {
+	let west = _first(x>>16, seed)
+	let east = _first((x>>16)+1, seed)
+	let at: fn(u64, long) -> long = (h, row) => long(_deep(_row(h, row), 0)>>15)-ONE
+	let u = _fade(x&65535)
+	let row = y>>16
+	return _held(_between(_between(at(west, row), at(east, row), u), _between(at(west, row+1), at(east, row+1), u), _fade(y&65535)))
+}
+
+fn slope(x, y: long, seed: u64) -> int {
+	let west = _first(x>>16, seed)
+	let east = _first((x>>16)+1, seed)
+	let row = y>>16
+	let fx = x&65535
+	let fy = y&65535
+	let u = _fade(fx)
+	let low = _between(_slope(_deep(_row(west, row), 0), fx, fy), _slope(_deep(_row(east, row), 0), fx-ONE, fy), u)
+	let high = _between(_slope(_deep(_row(west, row+1), 0), fx, fy-ONE), _slope(_deep(_row(east, row+1), 0), fx-ONE, fy-ONE), u)
+	return _held(times(_between(low, high, _fade(fy)), 92682)) // it hardly passes 0.71
+}
+
+fn slope3(x, y, z: long, seed: u64) -> int {
+	let west = _first(x>>16, seed)
+	let east = _first((x>>16)+1, seed)
+	let row = y>>16
+	let deep = z>>16
+	let fx = x&65535
+	let fy = y&65535
+	let fz = z&65535
+	let u = _fade(fx)
+	let v = _fade(fy)
+	let near = _between(_edge(_row(west, row), _row(east, row), deep, fx, fy, fz, u), _edge(_row(west, row+1), _row(east, row+1), deep, fx, fy-ONE, fz, u), v)
+	let far = _between(
+		_edge(_row(west, row), _row(east, row), deep+1, fx, fy, fz-ONE, u), _edge(_row(west, row+1), _row(east, row+1), deep+1, fx, fy-ONE, fz-ONE, u), v
+	)
+	return _held(times(_between(near, far, _fade(fz)), 80000))
+}
+
+fn _edge(west, east: u64, deep, x, y, z, u: long) -> long = _between(_slope3(_deep(west, deep), x, y, z), _slope3(_deep(east, deep), x-ONE, y, z), u)
+
+fn _ridge(n, much: long) -> long {
+	if much<=0 { return n }
+	let r = ONE-abs(n)
+	return n+times(times(r, r)*2-ONE-n, much)
+}
+
+// Octaves together.
+fn layered(x0, y0: long, seed: u64, f: NoiseForm) -> int {
+	if f.warp<=0 { return _sum(x0, y0, seed, f) }
+	let by = NoiseForm { octaves: 3, gain: 32768, ridged: 0, warp: 0, blocky: f.blocky }
+	return _sum(
+		x0+times(_sum(x0+340787, y0+85197, seed^0x51ed27, by), f.warp), y0+times(_sum(x0+128451, y0+612399, seed^0x2c1b3c, by), f.warp), seed, f
+	)
+}
+
+fn _sum(x0, y0: long, seed: u64, f: NoiseForm) -> int {
+	var x = x0
+	var y = y0
+	var sum: long = 0
+	var part = ONE
+	var all: long = 0
+	for i in 0..f.octaves {
+		let s = octave_seed(seed, i)
+		sum += times(_ridge(f.blocky ? value(x, y, s) : slope(x, y, s), f.ridged), part)
+		all += part
+		part = times(part, f.gain)
+		x *= 2
+		y *= 2
+		if part<=0 { break }
+	}
+	return all>0 ? _held(sum*ONE/all) : 0
+}
+
+fn layered3(x0, y0, z0: long, seed: u64, f: NoiseForm) -> int {
+	if f.warp<=0 { return _sum3(x0, y0, z0, seed, f) }
+	let by = plain(3)
+	return _sum3(
+		x0+times(_sum3(x0+340787, y0+85197, z0+22113, seed^0x51ed27, by), f.warp), y0+times(_sum3(x0+128451, y0+612399, z0+90001, seed^0x2c1b3c, by), f.warp),
+		z0+times(_sum3(x0+777013, y0+31337, z0+450071, seed^0x7a11, by), f.warp), seed, f
+	)
+}
+
+fn _sum3(x0, y0, z0: long, seed: u64, f: NoiseForm) -> int {
+	var x = x0
+	var y = y0
+	var z = z0
+	var sum: long = 0
+	var part = ONE
+	var all: long = 0
+	for i in 0..f.octaves {
+		sum += times(_ridge(slope3(x, y, z, octave_seed(seed, i)), f.ridged), part)
+		all += part
+		part = times(part, f.gain)
+		x *= 2
+		y *= 2
+		z *= 2
+		if part<=0 { break }
+	}
+	return all>0 ? _held(sum*ONE/all) : 0
+}
+
+// 0 at `from` and before, 65536 at `to` and after; `from` may be the larger one.
+fn step(from, to, x: long) -> int {
+	if from==to { return x<from ? 0 : 65536 }
+	let t = min(max((x-from)*ONE/(to-from), 0), ONE)
+	return int(times(times(t, t), 3*ONE-2*t))
+}
+
+// The length of x, y in 256ths of their 65536 steps times 256.
+fn far(x, y: long) -> long = soft_ground.root(times(x, x)+times(y, y))<<8
+
+test "noise is even and stays within bounds" {
+	var low = 0
+	var high = 0
+	for i in 0..2000 {
+		let v = slope(long(i)*9973, long(i)*5003, 1)
+		low = min(low, v)
+		high = max(high, v)
+		assert abs(layered3(long(i)*3001, long(i)*77, -long(i)*991, 9, plain(4)))<=65536
+	}
+	assert low<-40000&&high>40000&&far(3*65536, 4*65536)==5*65536
+	assert step(0, 10, 5)==32768&&step(10, 0, 0)==65536&&step(3, 3, 2)==0
+}

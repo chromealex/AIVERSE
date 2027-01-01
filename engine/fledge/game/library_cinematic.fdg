@@ -1,0 +1,156 @@
+// The two authoritative ticks of libraryCinematicConsumerExample.
+// Presentation receives the resulting dialogue cue and input lock.
+use archive as ar
+use game/native_fields as saved
+use game/num
+use game_data as data
+use game_rows as rows
+use game/library_settings as settings
+use quick_events as keys
+use scene_file
+use scene_rules as rules
+use scene_runs as run
+use state_saves
+use stored_bytes
+use time_domains as time
+
+const FILE = @"{""scenes"":[{""id"":1,""trigger"":42,""length"":120,""checkpointBefore"":true,""participants"":[{""id"":1,""lockInput"":true}],""cues"":[{""id"":1,""at"":0,""kind"":""dialogue"",""ref"":100,""actor"":1},{""id"":2,""at"":30,""kind"":""event"",""ref"":7}],""syncs"":[{""id"":1,""at"":60,""timeout"":240,""wait"":[{""kind"":""lineFinished"",""cue"":1}]}],""qtes"":[{""id"":1,""at"":90,""kind"":""press"",""button"":1,""close"":45}]}]}"
+
+fn _sheet() -> rules.Sheet[num.Num]! {
+	let raw = scene_file.read(rows.read(data.bytes_of(FILE))?)?
+	// Default time domains, no presets, one scene without spatial marks.
+	if raw[0]!=0||raw[1]!=0||raw[2]!=1 { fail("unexpected cinematic library") }
+	var at = 11
+	let parts:[[long]] = []
+	for _ in 0..8 {
+		let end = at+1+int(raw[at])
+		push(parts,raw[at+1..end])
+		at = end
+	}
+	if at!=len(raw)||len(parts[6])!=0 { fail("unexpected cinematic marks") }
+	let places:[num.Num] = []
+	return rules.Sheet {head:raw[3..11],cues:parts[0],syncs:parts[1],waits:parts[2],listed:parts[3],
+		keys:parts[4],steps:parts[5],marks:parts[6],places,actors:parts[7]}
+}
+
+fn _words(a:ar.Archive,v:[long],sizes:[int]) {
+	for i in 0..len(sizes) { ar.wide(a,v[i],sizes[i]) }
+}
+
+// Canonical definition order from CinematicPersistence.h. Only the
+// fixture's press QTE, line wait and unmarked participant are needed.
+fn _library(d:rules.Sheet[num.Num],domains:[long]) -> u64 {
+	let a = ar.writer()
+	let names = ["world","player","ui","cinematic"]
+	ar.wide(a,len(names),4)
+	for i in 0..len(names) {
+		let start = i*time.DOMAIN
+		_words(a,domains[start..start+5],[8,8,8,8,8])
+		ar.text(a,names[i])
+	}
+	_words(a,[0,1,d.head[0]],[4,4,8])
+	_words(a,d.head,[8,8,8,8,4,1,1,1])
+	_words(a,[0,1],[4,4])
+	_words(a,d.actors,[8,8,8,1,4,1])
+	ar.wide(a,len(d.cues)/rules.CUE,4)
+	for j in 0..len(d.cues)/rules.CUE {
+		let c = j*rules.CUE
+		let v = d.cues
+		_words(a,[v[c],v[c+1],rules.when(v,c),long(rules.kind(v,c)),v[c+3],v[c+4],v[c+5],v[c+5]>>32],[8,8,4,1,8,8,4,1])
+	}
+	ar.wide(a,1,4)
+	_words(a,d.syncs,[8,4,4,1])
+	ar.wide(a,d.syncs[5],4)
+	_words(a,d.waits,[1,8,8])
+	ar.wide(a,d.waits[4],4)
+	ar.wide(a,1,4)
+	_words(a,d.keys,[8,4,1,8,4,4,4,4,4,4])
+	ar.wide(a,d.keys[15],4)
+	_words(a,d.keys[10..14],[1,8,8,1])
+	_words(a,[1,d.head[2],d.head[0]],[4,8,8])
+	return state_saves.sealed(a.data)
+}
+
+fn _record(kind:int) -> ar.Archive {
+	let a = ar.writer()
+	_words(a,[1,long(kind)],[4,2])
+	return a
+}
+
+fn _timeline(clocks,active,told:[long]) -> ar.Archive {
+	let a = _record(72)
+	ar.wide(a,len(clocks)/time.CLOCK,4)
+	for v in clocks { ar.wide(a,v,8) }
+	ar.wide(a,told[0],4)
+	for j in 0..int(told[0]) {
+		let i = j*time.ACTIVE
+		_words(a,active[i..i+6],[8,8,8,8,8,4])
+		_words(a,[active[i+5]>>32,active[i+6],active[i+7]],[4,1,4])
+	}
+	_words(a,[told[2],1,1],[8,4,1])
+	return a
+}
+
+fn _scene(s:[long],l:run.Lists) -> ar.Archive! {
+	if !run.sound(s,l)||len(l.markers)+len(l.results)+len(l.queue)!=0 { fail("unexpected cinematic state") }
+	let a = _record(73)
+	_words(a,s,[8,8,1,1,1,4,4,4,4,4,4,4])
+	ar.wide(a,len(l.done),4)
+	for id in l.done { ar.wide(a,id,8) }
+	ar.wide(a,len(l.records)/run.RECORD,4)
+	for j in 0..len(l.records)/run.RECORD {
+		let i = j*run.RECORD
+		_words(a,l.records[i..i+run.RECORD],[8,4,8,1])
+		ar.wide(a,0,4)
+	}
+	ar.wide(a,len(l.people)/run.PERSON,4)
+	_words(a,l.people,[8,8,8,1,4,1])
+	_words(a,s[run.KEYS..],[8,4,4,4,4,4,4,4,4,4,4,4,8,1])
+	_words(a,[0,0],[4,4])
+	_words(a,s[run.OPTIONS..],[8,8,8,8,1])
+	_words(a,s[run.COMMAND..],[8,4,1,8,1])
+	return a
+}
+
+fn initialize(x:saved.Projection,document:str) -> ! {
+	apply(x,settings.parse(document)?)?
+}
+
+fn apply(x:saved.Projection,parsed:settings.Config) -> ! {
+	let p = settings.section(parsed,"cinematic")
+	let options = [p["qteWindowScaleMilli"],p["qteAccessibleWindowMilli"],p["qteMashScaleMilli"],p["qteHoldScaleMilli"],p["qteAutoSucceed"]]
+	if !keys.sound_options(options,0)||time.pace(p["slowMotionNumerator"],p["slowMotionDenominator"])<0 { fail("invalid cinematic settings") }
+	let d = _sheet()?
+	let domains:[long] = [1,1,0,1,1,5, 2,2,1,1,1,6, 3,3,0,1,1,2, 4,4,0,1,1,9]
+	let clocks = array(4*time.CLOCK,long(0))
+	for i in 0..4 { clocks[i*time.CLOCK] = domains[i*time.DOMAIN] }
+	let active = array(time.ACTIVE,long(0))
+	let told:[long] = [0,0,1]
+	let s = array(run.STATE,long(0))
+	for i in 0..4 { s[run.OPTIONS+i] = 1000 }
+	s[run.KEYS+12] = 1000
+	let l = run.Lists {done:[],records:[],markers:[],people:[],results:[],queue:[],ties:[]}
+	let hit:[long] = [0,1,0,1,(p["hitStopPriority"]&0xffffffff)|(p["hitStopTicks"]<<32),0]
+	let orders:[long] = [1,1,42,d.head[0],0,1]
+	let bindings:[long] = [1,1001]
+	let empty:[long] = []
+	let spots:[num.Num] = []
+	for tick in 0..2 {
+		let out = array(4*time.TICK,long(0))
+		if !time.step(domains,clocks,active,int(told[0]),told[2],0,tick>0,tick,tick==0 ? hit : empty,[],[],array(8,long(0)),out,told) { fail("invalid time step") }
+		let steps:[long] = []
+		for i in 0..4 { push(steps,out[i*time.TICK]); push(steps,out[i*time.TICK+1]) }
+		let input = run.Input {orders:tick==0 ? orders : empty,ties:tick==0 ? bindings : empty,
+			finished:[],markers:[],standing:[],spots,arrived:[],keys:[],steps,options:tick==0 ? options : empty}
+		let reply = run.step(s,l,d,[d.head[0],d.head[1],d.head[6],d.head[7],1],[1],tick,input)
+		if len(reply)==0||reply[1]!=0||reply[2]!=0 { fail("invalid cinematic step") }
+	}
+	if s[run.PHASE]!=run.PLAYING||len(l.people)!=run.PERSON||l.people[5]!=1 { fail("participant not locked") }
+	let timeline = _timeline(clocks,active,told)
+	let scene = _scene(s,l)?
+	let h = state_saves.sealed(scene.data[6..])^state_saves.sealed(timeline.data[6..])
+	x.fields["mechanics.cinematic_hash"] = long(h&0x7fffffffffffffff)
+	x.fields["mechanics.cinematic.library"] = long(_library(d,domains)&0x7fffffffffffffff)
+	if let v = stored_bytes.stored(timeline.data) { x.arrays["mechanics.cinematic.time"] = v } else { fail("invalid time record") }
+	if let v = stored_bytes.stored(scene.data) { x.arrays["mechanics.cinematic.scene"] = v } else { fail("invalid scene record") }
+}

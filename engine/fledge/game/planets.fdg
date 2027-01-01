@@ -1,0 +1,612 @@
+use game/ability_data
+use game/clones
+use game/command
+use game/components
+use game/deformation_collision
+use game/digest
+use game/effects
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/internal
+use game/map_grid
+use game/map_grid_sphere
+use game/num
+use game/numeric_mode
+use game/outside
+use game/pairs
+use game/planet_sea_grid
+use game/planet_sea_volume
+use game/planet_surface_state
+use game/pools
+use game/projectile_data
+use game/save
+use game/sides
+use game/simulation
+use game/surface
+use game/units
+use game/vec
+
+struct Push {
+	e: pools.Entity
+	d: vec.V3
+}
+
+struct Move {
+	entity: pools.Entity
+	position: vec.V3
+}
+
+fn parse_kind(k: str, where: str) -> surface.BodyKind {
+	if k=="planet" {
+		return surface.BodyKind.Planet
+	}
+	if k=="moon" {
+		return surface.BodyKind.Moon
+	}
+	if k=="star" {
+		return surface.BodyKind.Star
+	}
+	if k=="plane" {
+		pairs.stop(where+": kind 'plane' is implicit (a map without a world block)")
+		return surface.BodyKind.Plane
+	}
+	pairs.stop(where+": unknown kind '"+k+"' (planet, moon, star)")
+	return surface.BodyKind.Plane
+}
+
+fn sys_transit(g: game.Game) {
+	let arrived: [pools.Entity] = []
+	for i in 0..len(g.transit.owner) {
+		if i>=len(g.transit.owner) { break }
+		let e = g.transit.owner[i]
+		if g.tick>=g.transit.data[i].arrive {
+			push(arrived, e)
+		}
+	}
+	for e in arrived {
+		let t = g.transit.data[pools.row(g.transit, e)]
+		pools.drop(g.transit, e)
+		if !pools.has(g.unit, e) {
+			continue
+		}
+		let u = pools.row(g.unit, e)
+		g.unit.data[u].flags = g.unit.data[u].flags&~(components.UNIT_IN_HAND|components.UNIT_IN_TRANSIT)
+		let tr = pools.row(g.transform, e)
+		g.transform.data[tr].pos = surface.anchor(t.to)+t.arrival
+		g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+		events.emit(g, simulation.sim_event_with(components.EV_TRANSIT_END, g.owner.data[pools.row(g.owner, e)].player, e, pools.nobody(), t.to, g.transform.data[tr].pos))
+	}
+}
+
+fn apply_transit(g: game.Game, cmd: command.Command) {
+	let s = surface2(g)
+	if s==none||cmd.param<0||cmd.param>=len(pairs.the(s).bodies) {
+		return
+	}
+	let to = int(cmd.param)
+	for e in cmd.units {
+		if !pools.alive(g.living, e)||!pools.has(g.owner, e)||g.owner.data[pools.row(g.owner, e)].player!=cmd.player||!can_transit(g, e, to) {
+			continue
+		}
+		let tr = pools.row(g.transform, e)
+		let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_]
+		let from = surface.body_at(pairs.the(s), g.transform.data[tr].pos)
+		let now = g.tick
+		var tx = components.new_transit()
+		tx.from = from
+		tx.to = to
+		tx.depart = now
+		tx.from_world = body_world_position(g, from, now)+g.transform.data[tr].pos-surface.anchor(from)
+		// arrive on the side of the target shell that faces the departure point (positions at departure)
+		let tc = body_world_position(g, to, now)
+		var dir = outside.fixed_math_fx_normalize(tx.from_world-tc)
+		if vec.square(dir)==num.zero() {
+			dir = vec.V3 { x: num.one(), y: num.zero(), z: num.zero() }
+		}
+		tx.arrival = dir*surface.shell_radius(pairs.the(s).bodies[to])
+		tx.to_world = tc+tx.arrival
+		let speed = num.most(t.transit_speed, num.ratio(1, 10))
+		let secs = vec.length(tx.to_world-tx.from_world)/speed
+		tx.arrive = now+max(num.cut(num.times(secs, outside.simulation_tick_rate(g))), 1)
+		units.stop_moving(g, e)
+		let ord = pools.find(g.orders, e)
+		if ord!=none {
+			pairs.clear(pairs.the(ord).queue)
+		}
+		let c = pools.find(g.combat, e)
+		if c!=none {
+			pairs.the(c).target_ = pools.nobody()
+		}
+		let at = pools.row(g.unit, e)
+		g.unit.data[at].flags = g.unit.data[at].flags|(components.UNIT_IN_HAND|components.UNIT_IN_TRANSIT)
+		if pools.has(g.transit, e) {
+			g.transit.data[pools.row(g.transit, e)] = tx
+		} else {
+			pools.put(g.transit, e, tx)
+		}
+		events.emit(g, simulation.sim_event_with(components.EV_TRANSIT_START, cmd.player, e, pools.nobody(), to, g.transform.data[tr].pos))
+	}
+}
+
+fn _place(g: game.Game, s: surface.Surface, g_: map_grid.MapGrid, t: game_data.UnitType, p: vec.V3) -> vec.V3 {
+	// keep a position on its layer
+	if (t.layer&game_data.LAYER_ORBIT)!=0 {
+		return surface.to_shell(s, p, surface.shell_radius(s.bodies[surface.body_at(s, p)]))
+	}
+	if (t.layer&game_data.LAYER_NAVAL)!=0&&(t.layer&game_data.LAYER_AIR)==0&&map_grid.live_sea_radius(g_, surface.body_at(s, p))>num.zero() {
+		return planet_sea_grid.place_planet_naval(s, g_, p)
+	}
+	return surface.project(s, p, num.zero())
+}
+
+fn _step(g: game.Game, e: pools.Entity, t: game_data.UnitType, s: surface.Surface, tr: int, m: components.Mobile, acc: [vec.V3], any_: [bool], o: pools.Entity) {
+	if o==e {
+		return
+	}
+	let ou = pools.row(g.unit, o)
+	if ou<0||!pools.has(g.mobile, o)||(g.unit.data[ou].flags&components.UNIT_IN_HAND)!=0 {
+		return
+	}
+	let ot = pairs.the(g.core.rules).types[g.unit.data[ou].type_]
+	if ((ot.layer^t.layer)&game_data.LAYER_ORBIT)!=0||(ot.layer&t.layer)==0 {
+		return
+	}
+	var d = surface.tangent(s, g.transform.data[tr].pos, g.transform.data[tr].pos-g.transform.data[pools.row(g.transform, o)].pos)
+	var len_ = vec.length(d)
+	let overlap = deformation_collision.radius(deformation_collision.deformation_contact(g, pairs.the(g.core.rules), e, s), d*num.of(-1), t.radius)+deformation_collision.radius(deformation_collision.deformation_contact(g, pairs.the(g.core.rules), o, s), d, ot.radius)-len_-num.ratio(3, 100)
+	if overlap<=num.zero() {
+		return
+	}
+	if len_==num.zero() {
+		let east: [vec.V3] = [vec.new_v3()]
+		let south: [vec.V3] = [vec.new_v3()]
+		surface.frame(s, g.transform.data[tr].pos, east, south)
+		d = e.index<o.index ? east[0] : east[0]*num.of(-1)
+		len_ = num.one()
+	}
+	let share = m.moving ? num.ratio(2, 3) : num.ratio(1, 3)
+	acc[0] += d*(overlap*share/len_)
+	any_[0] = true
+}
+
+fn move_sphere(g: game.Game) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let s = pairs.the(gs.grid.surf)
+	let dt = g.dt
+	// keep a position on its layer
+	// 1) path following on the tangent plane, re-projected onto the surface / shell every step
+	for i in 0..len(g.mobile.owner) {
+		if i>=len(g.mobile.owner) { break }
+		let e = g.mobile.owner[i]
+		let m = pools.at(g.mobile, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if !m.moving||m.path_wait!=0||(g.unit.data[u].flags&(components.UNIT_IN_HAND|components.UNIT_POSSESSED))!=0 {
+			continue
+		}
+		let b = pools.find(g.buffs, e)
+		if b!=none&&pairs.the(b).stun_until>g.tick {
+			continue
+		}
+		if pairs.the(g.core.rules).advanced_effects&&(effects.status_flags(g, e)&(ability_data.ST_STUN|ability_data.ST_ROOT))!=0 {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+		if m.goal_radius>num.zero()&&helpers.dist2_d(g.transform.data[tr].pos, m.goal)<=m.goal_radius {
+			m.moving = false
+			pairs.clear(m.path)
+			continue
+		}
+		var step = game_core.stat(g, e, game_data.Stat.Speed)*dt
+		let free = (t.layer&game_data.LAYER_AIR)!=0
+		while m.path_pos<len(m.path)&&step>num.zero() {
+			let wp = m.path[m.path_pos]
+			let d = surface.tangent(s, g.transform.data[tr].pos, wp-g.transform.data[tr].pos)
+			let len_ = helpers.dist2_d(g.transform.data[tr].pos, wp)
+			let dl = vec.length(d)
+			if dl>num.zero()&&g_.hf&&!free {
+				// uphill slower, downhill faster
+				let ahead = surface.project(s, g.transform.data[tr].pos+d*(helpers.half()/dl), num.zero())
+				let climb = num.times(surface.height_at(s, ahead)-surface.height_at(s, g.transform.data[tr].pos), 2)
+				let f = climb>num.zero() ? num.one()-pairs.the(g.core.rules).terrain.uphill_speed*climb : num.one()-pairs.the(g.core.rules).terrain.downhill_speed*climb
+				step = step*num.within(f, num.ratio(1, 4), num.of(2))
+			}
+			let next = len_<=step||dl==num.zero() ? _place(g, s, g_, t, wp) : _place(g, s, g_, t, g.transform.data[tr].pos+d*(step/dl))
+			if !free {
+				let c0 = map_grid.cell_of(g_, g.transform.data[tr].pos)
+				let c1 = map_grid.cell_of(g_, next)
+				if (t.layer&game_data.LAYER_NAVAL)!=0&&map_grid.live_sea_radius(g_, surface.body_at(s, g.transform.data[tr].pos))>num.zero()&&c0!=c1&&(c1<0||!map_grid.passable(g_, c1%g_.w, c1/g_.w, t.path_layer)) {
+					m.stuck += dt
+					break
+				}
+				if c0!=c1&&c0>=0&&map_grid.passable(g_, c0%g_.w, c0/g_.w, t.path_layer)&&!map_grid_sphere.can_move_cells(g_, c0, c1, t.path_layer) {
+					// flow-field followers slide along the wall (the move split on the face axes); others stop as before
+					var slid = false
+					if m.flow&&dl>num.zero() {
+						let east: [vec.V3] = [vec.new_v3()]
+						let south: [vec.V3] = [vec.new_v3()]
+						surface.frame(s, g.transform.data[tr].pos, east, south)
+						let mv = d*(num.least(step, len_)/dl)
+						for axis in [east[0], south[0]] {
+							let np = _place(g, s, g_, t, g.transform.data[tr].pos+axis*vec.dot(mv, axis))
+							let cn = map_grid.cell_of(g_, np)
+							if cn==c0||map_grid_sphere.can_move_cells(g_, c0, cn, t.path_layer) {
+								g.transform.data[tr].pos = np
+								slid = true
+								break
+							}
+						}
+					}
+					m.stuck += dt
+					if slid {
+						m.stuck -= num.part(dt, 2)
+					}
+					break
+				}
+			}
+			if dl>num.zero() {
+				g.unit.data[u].facing = d/dl
+			}
+			if len_<=step {
+				g.transform.data[tr].pos = next
+				step -= len_
+				m.path_pos += 1
+			} else {
+				g.transform.data[tr].pos = next
+				step = num.zero()
+			}
+		}
+		if m.path_pos>=len(m.path) {
+			m.moving = false
+			pairs.clear(m.path)
+		}
+		if m.stuck>num.one() {
+			m.stuck = num.zero()
+			// on a flow field: re-sample it (crowds clear by themselves; the field already holds the way around the
+			// obstacles). Only a unit stuck over and over (a new wall the field can't see yet) falls back to A*.
+			var so = m.flow
+			if so {
+				m.flow_stuck += 1
+				so = m.flow_stuck<6
+			}
+			if so {
+				pairs.clear(m.path)
+				m.path_pos = 0
+				push(m.path, m.goal)
+			} else {
+				m.flow = false
+				units.unit_path(g, e, m, t, g.transform.data[tr].pos, 40000, map_grid.clearance_for(t.radius), true, 0)
+				m.moving = len(m.path)>0||m.path_wait!=0
+			}
+		}
+	}
+	// 2) separation of overlapping units on the same layer (tangent plane)
+	if pairs.the(g.core.rules).movement.separation {
+		let pushes: [Push] = []
+		for i in 0..len(g.mobile.owner) {
+			if i>=len(g.mobile.owner) { break }
+			let e = g.mobile.owner[i]
+			let m = pools.at(g.mobile, i)
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if (g.unit.data[u].flags&components.UNIT_IN_HAND)!=0 {
+				continue
+			}
+			let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+			let acc: [vec.V3] = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+			let any_: [bool] = [false]
+			map_grid.query(g, gs.hash_, g.transform.data[tr].pos, deformation_collision.contact_span(g, num.times(t.radius, 2)+num.one(), t.radius), p1 => _step(g, e, t, s, tr, m, acc, any_, p1))
+			if !any_[0] {
+				continue
+			}
+			let max_push = num.part(t.speed*dt, 2)+num.ratio(1, 50)
+			let len_ = vec.length(acc[0])
+			if len_>max_push {
+				acc[0] = acc[0]*(max_push/len_)
+			}
+			push(pushes, Push { e: e, d: acc[0] })
+		}
+		for p in pushes {
+			let tr = pools.row(g.transform, p.e)
+			let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, p.e)].type_]
+			let np = _place(g, s, g_, t, g.transform.data[tr].pos+p.d)
+			if (t.layer&game_data.LAYER_AIR)==0 {
+				let c0 = map_grid.cell_of(g_, g.transform.data[tr].pos)
+				let c1 = map_grid.cell_of(g_, np)
+				if (t.layer&game_data.LAYER_NAVAL)!=0&&map_grid.live_sea_radius(g_, surface.body_at(s, g.transform.data[tr].pos))>num.zero()&&c0!=c1&&(c1<0||!map_grid.passable(g_, c1%g_.w, c1/g_.w, t.path_layer)) {
+					continue
+				}
+				if c0!=c1&&!map_grid_sphere.can_move_cells(g_, c0, c1, t.path_layer)&&c0>=0&&map_grid.passable(g_, c0%g_.w, c0/g_.w, t.path_layer) {
+					continue
+				}
+			}
+			g.transform.data[tr].pos = np
+		}
+	}
+}
+
+fn can_transit(g: game.Game, e: pools.Entity, body: int) -> bool {
+	let s = surface2(g)
+	if s==none||body<0||body>=len(pairs.the(s).bodies)||!surface.has_surface(pairs.the(s).bodies[body]) {
+		return false
+	}
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&(components.UNIT_IN_HAND|components.UNIT_UNDER_CONSTRUCTION))!=0||!pools.has(g.mobile, e) {
+		return false
+	}
+	if (pairs.the(g.core.rules).types[g.unit.data[u].type_].layer&game_data.LAYER_ORBIT)==0 {
+		return false
+	}
+	return surface.body_at(pairs.the(s), g.transform.data[pools.row(g.transform, e)].pos)!=body
+}
+
+fn cell_vision(g: game.Game, player: int, body: int, face: int, x: int, y: int) -> int {
+	let s = surface2(g)
+	if s==none||body<0||body>=len(pairs.the(s).bodies)||player>=sides.sides_of(g, g.side_vision) {
+		return 0
+	}
+	let b = pairs.the(s).bodies[body]
+	if !surface.has_surface(b)||face<0||face>5||x<0||y<0||x>=b.face_size||y>=b.face_size {
+		return 0
+	}
+	if player==0 {
+		return 2
+	}
+	return sides.of(g, g.side_vision, player).cells[surface.grid_cell(pairs.the(s), body, face, x, y)]
+}
+
+fn world_position(g: game.Game, e: pools.Entity, tick: long) -> vec.V3 {
+	let tr = pools.row(g.transform, e)
+	if tr<0 {
+		return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+	let s = surface2(g)
+	if s==none {
+		return g.transform.data[tr].pos
+	}
+	let t = pools.row(g.transit, e)
+	if t>=0 {
+		let span = max(g.transit.data[t].arrive-g.transit.data[t].depart&4294967295, 1)
+		let k: long = min(span, tick>g.transit.data[t].depart ? (tick-g.transit.data[t].depart&4294967295) : long(0))
+		return g.transit.data[t].from_world+(g.transit.data[t].to_world-g.transit.data[t].from_world)*num.ratio(k, span)
+	}
+	let b = surface.body_at(pairs.the(s), g.transform.data[tr].pos)
+	return body_world_position(g, b, tick)+g.transform.data[tr].pos-surface.anchor(b)
+}
+
+fn body_world_position(g: game.Game, body: int, tick: long) -> vec.V3 {
+	let s = surface2(g)
+	if s==none {
+		return vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+	}
+	return surface.body_position(pairs.the(s), body, num.ratio(tick, outside.simulation_tick_rate(g)))
+}
+
+fn body_of(g: game.Game, p: vec.V3) -> int {
+	let s = surface2(g)
+	return s!=none ? surface.body_at(pairs.the(s), p) : 0
+}
+
+fn reconcile_planet_ground_units(g: game.Game, previous: surface.Surface, preserve_pose: [u64]) -> bool {
+	let gs = g.state
+	if !g.core.grid||gs==none||pairs.the(gs).grid.surf==none||!clones.one_sphere_tables(pairs.the(pairs.the(gs).grid.surf).tab, previous.tab)||!_rising(preserve_pose) {
+		return false
+	}
+	let next = pairs.the(gs).grid.surf
+	let moves: [Move] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		if pairs.in_order(preserve_pose, pools.packed(e))||g.unit.data[i].type_>=len(pairs.the(g.core.rules).types)||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&(components.UNIT_OFF_MAP|components.UNIT_IN_TRANSIT|components.UNIT_POSSESSED))!=0 {
+			continue
+		}
+		let type_ = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		if (type_.layer&(game_data.LAYER_AIR|game_data.LAYER_ORBIT))!=0 {
+			continue
+		}
+		let tr = pools.row(g.transform, e)
+		let authored = pools.row(g.authored_pose, e)
+		if tr<0||authored>=0&&g.authored_pose.data[authored].has_y||!surface.on_sphere(g.transform.data[tr].pos) {
+			continue
+		}
+		let body = surface.body_at(previous, g.transform.data[tr].pos)
+		if !surface.has_surface(previous.bodies[body]) {
+			continue
+		}
+		if (type_.layer&game_data.LAYER_NAVAL)!=0&&map_grid.live_sea_radius(pairs.the(gs).grid, body)>num.zero() {
+			let pos = planet_sea_grid.place_planet_naval(pairs.the(next), pairs.the(gs).grid, g.transform.data[tr].pos)
+			if pos!=g.transform.data[tr].pos {
+				push(moves, Move { entity: e, position: pos })
+			}
+			continue
+		}
+		if (type_.layer&(game_data.LAYER_GROUND|game_data.LAYER_SAND_ONLY))==0||(type_.layer&game_data.LAYER_NAVAL)!=0 {
+			continue
+		}
+		// Only terrain-attached units are moved. Preserve their radial
+		// offset and avoid teleporting arbitrary airborne owner states.
+		let old_height = surface.height_at(previous, g.transform.data[tr].pos)
+		let new_height = surface.height_at(pairs.the(next), g.transform.data[tr].pos)
+		if old_height==new_height||num.size(surface.altitude(previous, g.transform.data[tr].pos)-old_height)>num.ratio(1, 8) {
+			continue
+		}
+		push(moves, Move { entity: e, position: g.transform.data[tr].pos+surface.up(previous, g.transform.data[tr].pos)*(new_height-old_height) })
+	}
+	// Float numeric mode: map positions with whole face coordinates sit exactly on cell borders, and a radial move
+	// re-rounds the direction to either side. Pull such a point toward its old cell centre by a few nanoradians so
+	// the move stays radial in effect and keeps its cell (the deterministic mode keeps its exact arithmetic).
+	if !numeric_mode.deterministic_simulation() {
+		for move in moves {
+			let old = g.transform.data[pools.row(g.transform, move.entity)].pos
+			let cell = surface.cell_at(pairs.the(next), old)
+			let body = surface.body_at(pairs.the(next), old)
+			if cell<0||surface.cell_at(pairs.the(next), move.position)==cell {
+				continue
+			}
+			let o = surface.anchor(body)
+			let toward = surface.cell_dir(pairs.the(next), cell)
+			let r = vec.length(move.position-o)
+			var d = outside.fixed_math_fx_normalize(move.position-o)
+			var i = 0
+			while i<12&&surface.cell_at(pairs.the(next), o+d*r)!=cell {
+				d = outside.fixed_math_fx_normalize(d+toward*num.from_float(1e-9*f64(1<<2*i)))
+				i += 1
+			}
+			move.position = o+d*r
+		}
+	}
+	// Validate before writing. Angular position, body and spatial bucket
+	// must remain stable; movement along a radius is not a new grid cell.
+	for move in moves {
+		let old = g.transform.data[pools.row(g.transform, move.entity)].pos
+		if surface.body_at(pairs.the(next), old)!=surface.body_at(pairs.the(next), move.position)||surface.cell_at(pairs.the(next), old)!=surface.cell_at(pairs.the(next), move.position)||surface.bucket_of(pairs.the(next), old)!=surface.bucket_of(pairs.the(next), move.position) {
+			return false
+		}
+	}
+	for move in moves {
+		g.transform.data[pools.row(g.transform, move.entity)].pos = move.position
+	}
+	return true
+}
+
+fn stage_planet_terrain(g: game.Game, expected: surface.Surface, expected_revision: u64, candidate: surface.Surface) -> bool {
+	let current = g.state
+	if !g.core.grid||current==none||!pairs.the(current).grid.hf||!clones.one_surface(game_state.planet_surface_state2(g).surface, expected)||!clones.one_surface(pairs.the(current).grid.surf, expected)||game_state.planet_surface_state2(g).revision!=expected_revision||expected_revision==18446744073709551615||!clones.one_sphere_tables(candidate.tab, expected.tab)||clones.same_list_i16(candidate.corners, expected.corners)||!planet_surface_state.valid_planet_surface_corners(expected, candidate.corners) {
+		return false
+	}
+	// Only the corner payload is accepted; all topology and body data are
+	// inherited from the canonical source, never from untrusted candidate.
+	let next = surface.clone_surface(expected)
+	pairs.the(next).corners = candidate.corners[..]
+	if !planet_sea_volume.reconcile_planet_sea_volumes(g, expected, pairs.the(next)) {
+		return false
+	}
+	let gs = g.state
+	planet_surface_state.bind_planet_surface(g, pairs.the(gs), next, expected_revision+1)
+	map_grid_sphere.enable_sphere_heights(pairs.the(gs).grid, pairs.the(g.core.rules).level_height)
+	if !planet_sea_grid.refresh_planet_sea_grid(g, pairs.the(pairs.the(gs).grid.surf), pairs.the(gs).grid) {
+		return false
+	}
+	map_grid.invalidate_sphere_terrain(pairs.the(gs).grid)
+	pairs.the(gs).vision_token = 0
+	game_state.lane_network(g).lanes_dirty = true
+	return true
+}
+
+fn surface2(g: game.Game) -> surface.Surface? {
+	// Existing tick systems already declare the grid owner. Avoid an undeclared
+	// resource read here by using the binding installed by bindPlanetSurface.
+	let gs = g.state
+	return gs!=none ? pairs.the(gs).grid.surf : none
+}
+
+fn lift(g: game.Game, from_p: vec.V3, h: num.Num) -> vec.V3 {
+	var p = from_p
+	let s = surface2(g)
+	if s==none {
+		p.y = game_core.ground_height(g, p)+h
+		return p
+	}
+	if !surface.on_sphere(p) {
+		return p
+	}
+	// airborne / orbit positions keep their altitude; ground positions go to the surface + h
+	if surface.altitude(pairs.the(s), p)>surface.height_at(pairs.the(s), p)+num.of(1) {
+		return p
+	}
+	return surface.project(pairs.the(s), p, h)
+}
+
+fn grid_save_version(g: game.Game) -> long {
+	let gs = g.state
+	if gs!=none&&len(pairs.the(gs).waves)>0 {
+		return 21
+	}
+	if gs!=none&&len(pairs.the(gs).regions)>0||g.map_zone_index!=none {
+		return 20
+	}
+	if internal.has_native_cooldowns(g) {
+		return 19
+	}
+	// native commands without a Lua script stream
+	if save.uses_gameplay_data(g) {
+		return 18
+	}
+	// gameplay data written by game code (SpeedModifier ... UpgradeModifier)
+	if pairs.the(g.core.rules).movement.pipelined_avoidance {
+		return 17
+	}
+	// Mobile::plan (pipelined ORCA velocity)
+	if pairs.the(g.core.rules).fog.memory!=0 {
+		return 16
+	}
+	// fog memory records / orders on remembered targets
+	if pairs.the(g.core.rules).movement.async_paths {
+		return 14
+	}
+	// waiting unit path requests (Mobile::pathWait, GameState::pathSeq)
+	let provenance: [bool] = [false]
+	for i in 0..len(g.projectile.owner) {
+		if i>=len(g.projectile.owner) { break }
+		let p = pools.look_at(g.projectile, i)
+		provenance[0] = (p.program.origin!=projectile_data.FlightOrigin.Unknown ? 1 : 0)!=0||provenance[0]
+	}
+	if provenance[0] {
+		return 13
+	}
+	return game_state.planet_surface_state2(g).revision!=0 ? long(12) : long(0)
+}
+
+fn minimum_save_version(g: game.Game) -> long {
+	let host: long = g.core.systems!=none ? outside.system_registration_minimum_save_version(g, pairs.the(g.core.systems)) : long(0)
+	return g.core.grid ? max(host, grid_save_version(g)) : host
+}
+
+fn _rising(a: [u64]) -> bool {
+	for i in 1..len(a) { if a[i]<a[i-1] { return false } }
+	return true
+}
+
+fn hash_world(g: game.Game, h: digest.Hasher) {
+	let s = pairs.the(game_core.state(g).grid.surf)
+	digest.narrow(h, len(s.bodies))
+	for b in s.bodies {
+		digest.narrow(h, b.face_size)
+		digest.number(h, b.radius)
+		digest.number(h, b.orbit_period)
+	}
+	var i = 0
+	while i<len(s.corners) {
+		digest.signed_narrow(h, s.corners[i])
+		i += 17
+	}
+	let planet = game_state.planet_surface_state2(g)
+	if planet.revision!=0 {
+		digest.text(h, "game.planet.terrain.v1")
+		digest.wide(h, unchecked(long(planet.revision)))
+		digest.wide(h, unchecked(long(planet_surface_state.planet_surface_recipe_hash(pairs.the(planet.authored_surface)))))
+		digest.wide(h, unchecked(long(u64(len(s.corners)))))
+		for corner in s.corners {
+			digest.signed_narrow(h, corner)
+		}
+	}
+	for i2 in 0..len(g.transit.owner) {
+		if i2>=len(g.transit.owner) { break }
+		let e = g.transit.owner[i2]
+		digest.entity(h, e)
+		digest.signed_narrow(h, g.transit.data[i2].from)
+		digest.signed_narrow(h, g.transit.data[i2].to)
+		digest.narrow(h, g.transit.data[i2].depart)
+		digest.narrow(h, g.transit.data[i2].arrive)
+		digest.point(h, g.transit.data[i2].arrival)
+	}
+}

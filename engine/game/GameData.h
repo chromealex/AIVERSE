@@ -470,8 +470,6 @@ struct AIPlayerRules {
     int thinkTicks = -1;                      // 1..3600
     int aggressionMilli = -1;                 // 100..4000 (1000 = 1.0)
 };
-// Parses rules "ai" knobs into `out` (errors name `where`.<key>); used by the rules block and map players[i].ai.
-void parseAIKnobs(const class Json& a, AIRules& out, const std::string& where);
 AIPlayerRules parseAIPlayerRules(const class Json& j, const std::string& where);
 bool isAIPreset(const std::string& name);   // names accepted by applyAIPreset (ComputerPlayer.h)
 
@@ -683,6 +681,7 @@ struct Rules {
     std::vector<GridFieldDef> gridFields;      // rules "fields" (GridFieldData.h); maps add / override in setup
     RaidRules raid;                            // rules "raid" (RaidData.h): extraction raids
     std::shared_ptr<const ProgressionRules> progression;   // rules "progression" (ProgressionData.h); null without the block
+    std::vector<int> perkHits;                 // payloads of the "onHit" of perks in their order, for ProgressionData.cpp
     ModesRules modes;                          // match modes, timed rules, resource levels, match stats (ModesData.h)
 
     int findRoom(const std::string& id) const;
@@ -700,14 +699,11 @@ struct Rules {
 std::string characterUnitType(const Json& rules);
 Rules loadRules(const Json& j);        // throws std::runtime_error with a readable message
 void loadFlowFieldRules(const Json& j, FlowFieldRules& out, const std::string& where);   // movement.flowField (rules or map)
-void loadMechRules(Rules& r, const Json& j);   // MechData.cpp, called by loadRules after types are parsed
 // Unit designs (UD): rules "designs": {"chassis": {...}, "parts": {...}} and types with "design": {"chassis", "parts"}
 // expand into plain type blocks. Returns a copy without "designs"; loadRules calls it when the block is present.
 Json expandDesigns(const Json& j);
-void loadMechStage4(Rules& r, const Json& j);   // MechData4.cpp: morale, fatigue, charge, supply, conveyors
 VictoryRules loadVictory(const Json& j, const VictoryRules& def);
-// match modes (ModesData.cpp): loadRules calls loadModes; setup merges rules / preset / map and parses the result
-void loadModes(Rules& r, const Json& j);
+// match modes (ModesData.cpp): setup merges rules / preset / map and parses the result
 ModesRules parseModes(const Rules& r, const Json& modes);
 std::vector<TimedRule> parseTimedRules(const Rules& r, const std::string& where, const Json& list);
 Json effectiveModes(const Json& rules, const Json& map, std::string* presetId);

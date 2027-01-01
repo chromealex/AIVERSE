@@ -1,0 +1,219 @@
+use shard_journal as store
+use ecs_world as ew
+use ecs
+use game/num
+use game/vec
+use game/world_shard as w
+use world_regions as r
+use digests
+
+test "WorldShard C++ tick message, binary effects and every truncated prefix" {
+	let m = w.message()
+	push(m.moves,r.ShardRegion{x:-3,y:0,z:9,server:63})
+	push(m.effects,w.Effect{target:7,source:8,order:4294967295,kind:4,value:[0,255]})
+	m.checksum = 0xffffffffffffffff
+	m.held=8
+	m.spawned=2
+	m.removed=1
+	m.first=7
+	push(m.load,r.ShardRegion{x:-3,y:0,z:9,server:2})
+	push(m.arrivals,w.State{id:7,parts:[w.Part{index:1,bytes:[97,98,99]},w.Part{index:2,bytes:[]}]})
+	push(m.copies,w.State{id:8,parts:[w.Part{index:1,bytes:[98]}]})
+	let b = w.encode(m)
+	assert str(digests.hex(b,false))=="01000000fdffffff00000000090000003f000100000007000000000000000800000000000000ffffffff040000000200000000ffffffffffffffffff080000000000000002000000000000000100000000000000070000000000000001000000fdffffff000000000900000002000000010000000700000000000000020000000100030000006162630200000000000100000008000000000000000100000001000100000062"
+	if let back = w.decode(b) {
+		assert back.moves[0].x == -3 && back.effects[0].order==4294967295
+		assert digests.equal(b,w.encode(back))
+	} else { assert false }
+	for i in 0..len(b) { assert w.decode(b[..i])==none }
+	push(b,0)
+	assert w.decode(b)==none
+	pop(b)
+	for i in 0..4 { b[i]=255 }
+	assert w.decode(b)==none
+}
+
+test "WorldShard separate visible handles, halo, spawn identity and order" {
+	let world = ew.world()
+	let seen = ew.world()
+	let owned:{u64:ecs.Entity} = {}
+	owned[7]=ew.create(world.entities)
+	let list:[w.Neighbour] = []
+	for i in 0..4 {
+		let at = vec.V3{x:num.of(i-2),y:num.zero(),z:num.zero()}
+		push(list,w.Neighbour{id:u64(5+i),at,entity:ew.create(seen.entities)})
+	}
+	let ids:[u64] = [7]
+	let t = w.begin(37,world,seen,world.entities,owned,ids,list,num.of(2))
+	if let n = w.find(t,7) { assert n.entity.index==2&&owned[7].index==0 } else { assert false }
+	assert w.find(t,9)==none
+	let near = w.near(t,vec.new_v3(),num.one())
+	assert len(near)==3&&near[0].id==6&&near[1].id==7&&near[2].id==8
+	let first = w.spawn(t,7)
+	let second = w.spawn(t,7)
+	let third = w.spawn(t,9)
+	assert t.fresh[18386303236204105765].index==first.index
+	assert t.fresh[17700833190458180254].index==second.index
+	assert t.fresh[13285198014293147066].index==third.index
+	w.emit(t,7,8,1,[])
+	w.emit(t,9,7,1,[])
+	w.emit(t,7,6,1,[])
+	assert t.effects[0].order==0&&t.effects[1].order==0&&t.effects[2].order==1
+	w.retire(t,5)
+	w.retire(t,7)
+	assert len(t.removed)==1&&t.removed[0]==7&&len(t.ids)==1&&t.fault==""
+	w.near(t,vec.new_v3(),num.of(3))
+	assert t.fault=="a step looked farther than the halo"
+}
+
+struct Scene { world:ew.World, x:ew.Pool[int] }
+
+fn _scene() -> Scene {
+	let world=ew.world()
+	let x:ew.Pool[int]=ew.member(world)
+	return Scene{world,x}
+}
+fn _read(s:Scene,e:ecs.Entity,b:[u8]) -> bool {
+	if len(b)!=1 { return false }
+	ew.put(s.x,e,int(b[0]))
+	return true
+}
+fn _write(s:Scene,e:ecs.Entity) -> [u8]? {
+	let b:[u8]=[s.x.data[ew.row(s.x,e)]]
+	return b
+}
+fn _populate(s:Scene,create:fn(u64)->ecs.Entity) {
+	ew.put(s.x,create(1),0)
+	ew.put(s.x,create(2),3)
+}
+fn _step(t:w.Tick[Scene]) {
+	for id in t.ids {
+		let row=ew.row(t.world.x,t.owned[id])
+		t.world.x.data[row]=(t.world.x.data[row]+1)%4
+	}
+}
+fn _apply(t:w.Tick[Scene],id:u64,e:ecs.Entity,effect:w.Effect) {
+	t.world.x.data[ew.row(t.world.x,e)]=int(effect.value[0])
+}
+fn _rules() -> w.Rules[Scene] {
+	let c:w.Component[Scene]=w.Component{id:"x",version:1,visible:true,write:_write,read:_read}
+	return w.Rules{name:"move",version:1,cell_size:1,halo:num.one(),snapshot_every:2,checksum_every:1,balance_every:0,components:[c],
+		world:_scene,ecs:s=>s.world,position:(s,e)=>vec.V3{x:num.of(s.x.data[ew.row(s.x,e)]),y:num.zero(),z:num.zero()},
+		populate:_populate,apply:_apply,step:_step}
+}
+test "WorldShard initial state survives restart and refuses damaged snapshot" {
+	let j=store.memory()
+	if let s=w.open(_rules(),0,1,[],j,64) {
+		let sum=w.own(s)
+		assert sum.entities==2&&s.incarnation==1
+		if let next=w.open(_rules(),0,1,[],j,64) {
+			assert next.incarnation==2&&w.own(next).checksum==sum.checksum
+		} else { assert false }
+		pop(j.snapshot)
+		if let bad=w.open(_rules(),0,1,[],j,64) { assert false } else why { assert why=="the snapshot is damaged" }
+	} else { assert false }
+}
+
+fn _cluster() -> ! {
+	let cells:[r.ShardRegion]=[]
+	for i in 0..4 { push(cells,r.ShardRegion{x:i,y:0,z:0,server:i}) }
+	let rules=_rules()
+	let reference=w.open(rules,0,1,[],store.memory(),64)?
+	let servers:[w.Shard[Scene]]=[]
+	for i in 0..4 { push(servers,w.open(rules,i,4,cells,store.memory(),64)?) }
+	let e=w.Effect{target:2,source:8,order:1,kind:2,value:[1]}
+	assert w.order(reference,e)&&w.order(servers[2],e)
+	assert w.move_region(servers[1],r.ShardRegion{x:2,y:0,z:0,server:1})
+	w.update(reference,0,12)
+	for round in 0..80 {
+		let packets:[w.Packet]=[]
+		for s in servers {
+			w.update(s,u64(round)*100,12)
+			assert s.fault==""
+			while true { if let p=w.poll(s) { push(packets,p) } else { break } }
+		}
+		if round==0 { continue }
+		if round==2||round==8 {
+			let old=servers[2]
+			servers[2]=w.open(rules,2,4,cells,old.journal,64)?
+		}
+		while len(packets)>0 {
+			let p=pop(packets)
+			w.receive(servers[p.to],p.bytes)
+			w.receive(servers[p.to],p.bytes)
+		}
+		if all(servers,s=>s.tick==12) { break }
+	}
+	var sum=u64(0)
+	var total=0
+	for s in servers {
+		assert s.fault==""&&s.tick==12
+		sum=unchecked(sum+w.own(s).checksum)
+		total+=len(s.ids)
+		for a in s.audits { assert a.checksum==reference.audits[int(a.tick)].checksum&&a.entities==2 }
+	}
+	assert sum==w.own(reference).checksum&&total==2&&servers[0].stats.resent>0
+}
+test "WorldShard four servers reordered duplicate packets, loss, moves and restarts" {
+	if let _=_cluster() {} else why { print(why); assert false }
+}
+
+fn _crash(write:u64,stored:bool) -> ! {
+	let j=store.memory()
+	store.stop_at(j,write,stored)
+	let rules=_rules()
+	let first=w.open(rules,0,1,[],j,64)?
+	w.update(first,0,9)
+	assert first.fault!=""&&w.poll(first)==none
+	let next=w.open(rules,0,1,[],j,64)?
+	w.update(next,1,9)
+	let reference=w.open(rules,0,1,[],store.memory(),64)?
+	w.update(reference,0,9)
+	assert next.fault==""&&next.tick==9&&w.own(next).checksum==w.own(reference).checksum
+}
+
+test "WorldShard stops before and after each snapshot and close write" {
+	for i in 2..7 {
+		for stored in [false,true] {
+			if let _=_crash(u64(i),stored) {} else why { print(why); assert false }
+		}
+	}
+}
+
+test "WorldShard native fixed snapshot bytes and 2000 tick result" {
+	if let s=w.open(_rules(),0,1,[],store.memory(),64) {
+		if !num.FLOAT {
+			assert str(digests.hex(w.snapshot(s),false))=="cf6329071906844601000000000000000000000000000000000000000200000000000000000000000000000000000000000000000000000000000000000000000200000001000000000000000100000000000100000000020000000000000001000000000001000000030000000000000000"
+		}
+		w.update(s,0,2000)
+		assert s.fault==""&&s.tick==2000&&len(s.audits)==64&&w.own(s).checksum==11794367372804785643
+	} else { assert false }
+}
+
+fn _failed_delivery(stored:bool) -> ! {
+	let j=store.memory()
+	let s=w.open(_rules(),0,2,[],j,64)?
+	let peer=w.open(_rules(),1,2,[],store.memory(),64)?
+	w.update(peer,0,1)
+	while true {
+		if let p=w.poll(peer) { w.receive(s,p.bytes) } else { break }
+	}
+	assert len(w.waiting_for(s))==0
+	store.stop_at(j,2,stored)
+	w.update(s,0,1)
+	assert s.fault=="the journal cannot be written"&&w.poll(s)==none
+	let next=w.open(_rules(),0,2,[],j,64)?
+	assert (len(w.waiting_for(next))==0)==stored
+	w.update(peer,200,1)
+	while true {
+		if let p=w.poll(peer) { w.receive(next,p.bytes) } else { break }
+	}
+	w.update(next,200,1)
+	assert next.tick==1&&next.fault==""&&w.poll(next)!=none
+}
+
+test "WorldShard withholds all packets after failed input commit and recovers on resend" {
+	for stored in [false,true] {
+		if let _=_failed_delivery(stored) {} else why { print(why); assert false }
+	}
+}

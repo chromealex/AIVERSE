@@ -1,0 +1,53 @@
+// Heat goes from cell to cell of matter and air, in whole numbers (engine/world/heat/HeatField.h, GpuHeat.h).
+
+struct Params {
+	size: ivec4 // cells along x, y and z; the first cell of this dispatch
+	outside: ivec4 // temperature and flow of the ground
+}
+
+// Which matter is in a cell: four cells in a word. 0 is air.
+fn matter_of(matter: [u32], c: u32) -> u32 { return (matter[c>>2]>>((c&3)*8))&255 }
+
+// Temperature and flow of each cell, from its energy and the law of its matter.
+@compute(64)
+fn temperatures(@builtin(global_invocation_id) id: uvec3, matter: [u32], laws: [ivec4], air: [ivec2], energy: [int], out: [ivec2], params: Params) {
+	let c = id.x+u32(params.size.w)
+	if c>=u32(params.size.x*params.size.y*params.size.z) { return }
+	let m = matter_of(matter, c)
+	if m==0 {
+		out[c] = air[c]
+		return
+	}
+	let a = laws[m*3]
+	let b = laws[m*3+1]
+	let h = energy[c]
+	let over = max(h-b.x, 0)>>6
+	let most = select(1048576, b.y-a.z, b.y!=0)
+	let temperature = min(((h>>6)*a.x)>>11, a.z)+min((over*a.y)>>11, most)
+	out[c] = ivec2(temperature, select(b.z, b.w, h>a.w+(b.x-a.w)/2-1))
+}
+
+@compute(64)
+fn exchange(@builtin(global_invocation_id) id: uvec3, matter: [u32], air, state: [ivec2], energy: [int], params: Params) {
+	let c = id.x+u32(params.size.w)
+	let n = params.size.xyz
+	if c>=u32(n.x*n.y*n.z) { return }
+	if matter_of(matter, c)==0 { return }
+	let at = ivec3(int(c)%n.x, int(c)/n.x%n.y, int(c)/(n.x*n.y))
+	let own = state[c]
+	var sum = 0
+	for d in 0..6 {
+		var q = at
+		let step = (d&1)*2-1
+		if d<2 { q.x += step } else if d<4 { q.y += step } else { q.z += step }
+		var other = air[c]
+		if q.y<0 {
+			other = params.outside.xy
+		} else if q.x>=0&&q.z>=0&&q.x<n.x&&q.y<n.y&&q.z<n.z {
+			other = state[q.x+n.x*(q.y+n.y*q.z)]
+		}
+		let flow = (other.x-own.x)*min(other.y, own.y)
+		sum += (flow+((flow>>31)&255))>>8
+	}
+	energy[c] += sum
+}

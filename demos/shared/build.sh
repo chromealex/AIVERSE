@@ -8,7 +8,9 @@ demo="$root/demos/${1:?Pass the demo folder name}"
 build=$(cd "${2:?Pass the Emscripten CMake build directory}" && pwd)
 mkdir -p "${3:?Pass the output directory}"
 out=$(cd "$3" && pwd)
-"$root/demos/shared/link.sh" "$build" "$out/index.js" "$demo"/*.cpp ${DEMO_LIBS:-} ${DEMO_FILES:+--preload-file "$DEMO_FILES@/content"} -sEXPORTED_RUNTIME_METHODS=UTF8ToString
+scenes=$(mktemp -d); trap 'rm -rf "$scenes"' EXIT
+"$root/demos/shared/fledge.sh" "$scenes/scenes.o"
+"$root/demos/shared/link.sh" "$build" "$out/index.js" "$demo"/*.cpp "$scenes/scenes.o" ${DEMO_LIBS:-} ${DEMO_FILES:+--preload-file "$DEMO_FILES@/content"} -sEXPORTED_RUNTIME_METHODS=UTF8ToString
 python3 - "$out" <<'NAMES' # the loader of index.data keeps the folder of the build as a name: leave the file name only
 import pathlib, sys
 loader = pathlib.Path(sys.argv[1], 'index.js')

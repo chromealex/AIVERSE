@@ -142,7 +142,7 @@ and does not receive project files.
 The protocol is the same bytes as the native participant: `apps/studio-web/src/collab/` ports
 `engine/collab/Document` (`doc.ts`), `collab::Client` (`client.ts`), the sealed framing and challenge of
 `Link.cpp` and the participant half of `Relay.cpp` (`link.ts`), and XChaCha20-Poly1305 (`xchacha.ts`, WebCrypto
-has no ChaCha20; checked against Monocypher by the interop test). `mapView.ts` turns Inspector edits into
+has no ChaCha20; checked against the engine by the interop test). `mapView.ts` turns Inspector edits into
 id-addressed operations; `webSession.ts` is the browser's session and `webCollabMock.ts` routes `studio.collab*`
 and the scene methods to it while joined.
 
@@ -154,7 +154,7 @@ it). Frames stay sealed end to end, so the proxy sees only ciphertext.
 
 Tests: `apps/studio-web/tests/collabMapView.test.mjs` (pure) and `tests/collabWebInterop.test.mjs`, which runs the
 browser code under Node against the native host helper `nemi_collab_web_host` (CTest `collab_web_interop`):
-crypto equal to Monocypher, join directly and through the relay, edits both ways, insert / remove / undo,
+crypto equal to that of the engine, join directly and through the relay, edits both ways, insert / remove / undo,
 presence, convergence of all replicas, a wrong key never joins, and the Studio routing.
 
 ## Agents (C6)

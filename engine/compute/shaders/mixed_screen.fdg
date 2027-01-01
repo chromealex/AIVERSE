@@ -1,0 +1,410 @@
+// Rays on the screen and the light they give, in pictures (one ray without the graphics card: engine/fledge/screen_trace.fdg). The levels of the depth lie side by side in one picture: x is the
+// nearest and y the farthest depth of a block. A surface: its normal in two numbers, roughness (0: no surface).
+// shaders.py: march = march
+// shaders.py: screen_rays = screen_rays
+// shaders.py: screen_rays_kept = screen_rays: rays
+// shaders.py: colours = colours
+// shaders.py: enlarge = enlarge
+// shaders.py: compose = compose
+// shaders.py: compose_guided = compose: guided
+// shaders.py: place_level = place_level
+// shaders.py: make_level = make_level
+// shaders.py: unanswered = unanswered
+// shaders.py: groups_of = groups_of
+// shaders.py: no_answers = no_answers
+// shaders.py: put_answers = put_answers
+
+const RAYS = feature("rays") // also puts the rays into a buffer
+const GUIDED = feature("guided") // small pictures become large along the edges of things
+
+struct March {
+	places: [uvec4; 15] // where each level is
+	extent: uvec4 // width, height, levels, most steps
+	settings: vec4 // how thick things are, where a ray begins
+}
+
+struct Rays {
+	view, back: mat4
+	places: [uvec4; 15]
+	extent: uvec4
+	eye, light: vec4
+	settings: vec4 // how far, how far from the surface, how thick, where a ray begins
+	flags: uvec4 // mode (0 reflection, 1 light around, 2 to the light), depth from 0, y goes down, depth from 1 to 0
+	frame: uvec4 // number, width and height of the answer
+}
+
+struct Screen { screen: uvec4 }
+
+struct Finer {
+	extent: uvec4 // large, small
+	settings: vec4 // how much depth counts, power of the cosine, 1 for shadows
+}
+
+value struct Step {
+	at: float
+	level, state: u32 // 0 on, 1 a hit, 2 off the screen
+	sure: float
+}
+
+// One step of the ray from a along d through a block of its level, which begins at `place`.
+fn stepped(depths: texture2d, s: Step, a, d: vec3, place, extent: uvec2, levels: u32, thick: float) -> Step {
+	let t = s.at
+	let p = a+d*t
+	if t>=1.0||p.x<0.0||p.y<0.0||p.x>=float(extent.x)||p.y>=float(extent.y) { return Step { at: t, level: s.level, state: 2, sure: 0.0 } }
+	let block = u32(1)<<s.level
+	let cell = uvec2(u32(p.x)/block, u32(p.y)/block)
+	let edge_x = float(cell.x*block)+select(0.0, float(block), d.x>0.0)
+	let edge_y = float(cell.y*block)+select(0.0, float(block), d.y>0.0)
+	var tx = float(100000000000000000000.0)
+	var ty = float(100000000000000000000.0)
+	if d.x!=0.0 { tx = (edge_x-a.x)/d.x }
+	if d.y!=0.0 { ty = (edge_y-a.y)/d.y }
+	let end = min(1.0, max(t, min(tx, ty)))
+	let range = load(depths, ivec2(cell+place)).xy
+	let z = a.z+d.z*end
+	if range.x<1.0&&max(p.z, z)>=range.x&&min(p.z, z)<=range.y+thick {
+		if s.level>0 { return Step { at: t, level: s.level-1, state: 0, sure: 0.0 } }
+		var hit = t
+		if d.z>0.0 { hit = max(t, (range.x-a.z)/d.z) }
+		if d.z<0.0 { hit = max(t, (range.y+thick-a.z)/d.z) }
+		let q = (a+d*hit).xy
+		let sure = clamp(min(min(q.x, q.y), min(float(extent.x)-q.x, float(extent.y)-q.y))/8.0, 0.0, 1.0)
+		return Step { at: hit, level: 0, state: 1, sure: sure }
+	}
+	// A little farther, or the ray stays at the edge of the block.
+	return Step { at: end+max(0.0000001, 0.0001/max(1.0, max(abs(d.x), abs(d.y)))), level: min(s.level+1, levels-1), state: 0, sure: 0.0 }
+}
+
+fn finite(v: float) -> bool { return (bitcast_u32(v)&2139095040)!=2139095040 }
+
+fn all_finite(v: vec4) -> bool { return finite(v.x)&&finite(v.y)&&finite(v.z)&&finite(v.w) }
+
+// Out: 0 nothing or 1 a hit or 2 out of steps or 3 no ray; where on the ray; how sure; steps.
+@compute(8, 8)
+fn march(@builtin(global_invocation_id) id: uvec3, @format(rgba32float) out: image2d, depths, starts, ends: texture2d, params: March) {
+	let p = ivec2(id.xy)
+	if p.x>=size(out).x||p.y>=size(out).y { return }
+	let a = load(starts, p)
+	let b = load(ends, p)
+	var result = vec4(3.0, 0.0, 0.0, 0.0)
+	if a.w>0.0&&all_finite(a)&&all_finite(b)&&a.z>=0.0&&a.z<=1.0&&b.z>=0.0&&b.z<=1.0 {
+		var s = Step { at: params.settings.y, level: params.extent.z-1, state: 0, sure: 0.0 }
+		result = vec4(2.0, 0.0, 0.0, float(params.extent.w))
+		for i in 0..params.extent.w {
+			s = stepped(depths, s, a.xyz, b.xyz-a.xyz, params.places[s.level].xy, params.extent.xy, params.extent.z, params.settings.x)
+			if s.state==1 { result = vec4(1.0, s.at, s.sure, float(i+1)) }
+			if s.state==2 { result = vec4(0.0, 0.0, 0.0, float(i)) }
+			if s.state!=0 { break }
+		}
+	}
+	store(out, p, result)
+}
+
+fn plane(p: vec4, k: int, from_zero: bool) -> float {
+	if k==0 { return p.w+p.x }
+	if k==1 { return p.w-p.x }
+	if k==2 { return p.w+p.y }
+	if k==3 { return p.w-p.y }
+	if k==4 { return select(p.w+p.z, p.z, from_zero) }
+	if k==5 { return p.w-p.z }
+	return p.w-0.00001
+}
+
+// The part of a line that is on the screen, or x below zero.
+fn on_screen(a, b: vec4, from_zero: bool) -> vec2 {
+	var low = float(0.0)
+	var high = float(1.0)
+	for k in 0..7 {
+		let f = plane(a, k, from_zero)
+		let g = plane(b, k, from_zero)
+		if f<0.0&&g<0.0 { return vec2(-1.0) }
+		if f<0.0 { low = max(low, f/(f-g)) } else { if g<0.0 { high = min(high, f/(f-g)) } }
+		if low>=high { return vec2(-1.0) }
+	}
+	return vec2(low, high)
+}
+
+fn pixel_of(h: vec4, extent: vec2, flags: uvec4) -> vec3 {
+	let q = h.xyz/h.w
+	var uv = q.xy*0.5+vec2(0.5)
+	if flags.z!=0 { uv.y = 1.0-uv.y }
+	var z = select(q.z*0.5+0.5, q.z, flags.y!=0)
+	if flags.w!=0 { z = 1.0-z }
+	return vec3(clamp(uv*extent, vec2(0.0), extent-vec2(0.001)), clamp(z, 0.0, 1.0))
+}
+
+// A normal from its two numbers.
+fn opened(e: vec2) -> vec3 {
+	let z = 1.0-abs(e.x)-abs(e.y)
+	let t = max(-z, 0.0)
+	return normalize(vec3(e.x+select(t, -t, e.x>=0.0), e.y+select(t, -t, e.y>=0.0), z))
+}
+
+fn mixed(v: u32) -> u32 {
+	var x = v
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+fn way_of(place, normal, eye, light: vec3, rough: float, random: vec2, mode: u32) -> vec3 {
+	let v = normalize(eye-place)
+	let n = select(normal, -normal, dot(normal, v)<0.0)
+	if mode==2 { return normalize(light) }
+	let t = normalize(cross(select(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, 1.0), abs(n.z)<0.999), n))
+	let b = cross(n, t)
+	let phi = 6.28318530718*random.x
+	let r = sqrt(clamp(random.y, 0.0, 1.0))
+	let around = normalize(t*(r*cos(phi))+b*(r*sin(phi))+n*sqrt(max(0.0, 1.0-r*r)))
+	if mode==1 { return around }
+	let straight = reflect(-v, n)
+	let d = normalize(mix(straight, around, vec3(clamp(rough*rough, 0.0, 1.0))))
+	return select(straight, d, dot(d, n)>0.0)
+}
+
+// A ray from the surface in each pixel. Out: as `march`, but place on the screen and how sure.
+@compute(8, 8)
+fn screen_rays(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, depths, depth, surface: texture2d, rays: [vec4], params: Rays) {
+	let p = id.xy
+	if p.x>=params.frame.y||p.y>=params.frame.z { return }
+	let extent = vec2(params.extent.xy)
+	let q = min(uvec2((vec2(p)+vec2(0.5))*extent/vec2(params.frame.yz)), params.extent.xy-uvec2(1))
+	let z = load(depth, ivec2(q)).x
+	var result = vec4(3.0, 0.0, 0.0, 0.0)
+	var from = vec4(0.0)
+	var way = vec4(0.0)
+	if select(z, 1.0-z, params.flags.w!=0)<1.0 {
+		var uv = (vec2(q)+vec2(0.5))/extent
+		if params.flags.z!=0 { uv.y = 1.0-uv.y }
+		let h = params.back*vec4(uv*2.0-vec2(1.0), select(z*2.0-1.0, z, params.flags.y!=0), 1.0)
+		let s = load(surface, ivec2(q))
+		if s.z>=0.02&&abs(h.w)>0.000001 {
+			let place = h.xyz/h.w
+			if length(params.eye.xyz-place)>0.000001&&(params.flags.x!=2||length(params.light.xyz)>0.000001) {
+				let n = opened(s.xy)
+				let seed = mixed(p.x^mixed(p.y)^mixed(params.frame.x))
+				let random = vec2(float(seed&65535), float(seed>>16))/65536.0
+				let d = way_of(place, n, params.eye.xyz, params.light.xyz, s.z, random, params.flags.x)
+				let o = place+n*params.settings.y
+				from = vec4(o, 1.0)
+				way = vec4(d, params.settings.x)
+				let ca = params.view*vec4(o, 1.0)
+				let cb = params.view*vec4(o+d*params.settings.x, 1.0)
+				let part = on_screen(ca, cb, params.flags.y!=0)
+				if part.x>=0.0 {
+					let a = pixel_of(mix(ca, cb, vec4(part.x)), extent, params.flags)
+					let b = pixel_of(mix(ca, cb, vec4(part.y)), extent, params.flags)
+					var t = Step { at: params.settings.w, level: params.extent.z-1, state: 0, sure: 0.0 }
+					for i in 0..params.extent.w {
+						t = stepped(depths, t, a, b-a, params.places[t.level].xy, params.extent.xy, params.extent.z, params.settings.z)
+						if t.state!=0 { break }
+					}
+					let hit = t.state==1
+					let at = mix(a.xy, b.xy, vec2(select(0.0, t.at, hit)))/extent
+					result = vec4(select(select(0.0, 2.0, t.state==0), 1.0, hit), at, t.sure)
+				}
+			}
+		}
+	}
+	store(out, ivec2(p), result)
+	if RAYS {
+		let i = (p.y*params.frame.y+p.x)*2
+		rays[i] = from
+		rays[i+1] = way
+	}
+}
+
+// The colour of the scene where a ray hit; for shadows (mode 2) how much light is left.
+@compute(8, 8)
+fn colours(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, hits, scene: texture2d, params: Screen) {
+	let p = id.xy
+	if p.x>=params.screen.x||p.y>=params.screen.y { return }
+	let hit = load(hits, ivec2(p))
+	let sure = select(0.0, clamp(hit.w, 0.0, 1.0), hit.x==1.0)
+	var c = vec4(0.0)
+	if params.screen.z==2 {
+		c = vec4(1.0-sure, 0.0, 0.0, sure)
+	} else if sure>0.0 {
+		let side = size(scene)
+		let q = min(ivec2(clamp(hit.yz, vec2(0.0), vec2(1.0))*vec2(side)), side-ivec2(1))
+		c = vec4(max(load(scene, q).xyz, vec3(0.0))*sure, sure)
+	}
+	store(out, ivec2(p), c)
+}
+
+// Pixel p of a large picture from a small one, only from surfaces that are like its own.
+fn finer(small, depth, surface: texture2d, p, large, side: ivec2, by_depth, power: float, shadow: bool) -> vec4 {
+	let none = vec4(select(0.0, 1.0, shadow), 0.0, 0.0, 0.0)
+	let own = load(surface, p)
+	if own.z<0.02 { return none }
+	let z = load(depth, p).x
+	let n = opened(clamp(own.xy, vec2(-1.0), vec2(1.0)))
+	let q = (vec2(p)+vec2(0.5))*vec2(side)/vec2(large)-vec2(0.5)
+	let base = ivec2(floor(q))
+	let f = q-floor(q)
+	var sum = vec4(0.0)
+	var total = float(0.0)
+	for i in 0..4 {
+		let o = ivec2(i&1, i>>1)
+		let k = clamp(base+o, ivec2(0), side-ivec2(1))
+		let g = clamp(ivec2((vec2(k)+vec2(0.5))*vec2(large)/vec2(side)), ivec2(0), large-ivec2(1))
+		let a = load(surface, g)
+		if a.z<0.02 { continue }
+		let near = select(1.0-f.x, f.x, o.x!=0)*select(1.0-f.y, f.y, o.y!=0)
+		let cosine = max(dot(n, opened(clamp(a.xy, vec2(-1.0), vec2(1.0)))), 0.0)
+		let w = near*exp(-abs(load(depth, g).x-z)*by_depth)*pow(cosine, power)
+		sum += load(small, k)*w
+		total += w
+	}
+	if total>0.00001 { return sum/total }
+	return none
+}
+
+@compute(8, 8)
+fn enlarge(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, small, depth, surface: texture2d, params: Finer) {
+	let p = id.xy
+	if p.x>=params.extent.x||p.y>=params.extent.y { return }
+	store(out, ivec2(p), finer(small, depth, surface, ivec2(p), ivec2(params.extent.xy), ivec2(params.extent.zw), params.settings.x, params.settings.y, params.settings.z>0.5))
+}
+
+fn nearest_texel(t: texture2d, p, large: ivec2) -> vec4 {
+	let side = size(t)
+	return load(t, min(ivec2((vec2(p)+vec2(0.5))*vec2(side)/vec2(large)), side-ivec2(1)))
+}
+
+// The scene with new reflections (1), light around (2) and shadows (4). `weight`: how much of a reflection the surface gives, `old`: the
+// reflection that the scene has.
+@compute(8, 8)
+fn compose(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) out: image2d, scene, material, mirrored, around, contact, weight, old, direct, depth, surface: texture2d, params: Screen) {
+	if id.x>=params.screen.x||id.y>=params.screen.y { return }
+	let p = ivec2(id.xy)
+	let large = ivec2(params.screen.xy)
+	let what = params.screen.z
+	let base = load(scene, p)
+	var more = vec3(0.0)
+	var r = vec4(0.0)
+	var a = vec4(0.0)
+	var c = vec4(0.0)
+	if GUIDED {
+		if params.screen.w!=0 {
+			if (what&1)!=0 { r = finer(mirrored, depth, surface, p, large, size(mirrored), 256.0, 16.0, false) }
+			if (what&2)!=0 { a = finer(around, depth, surface, p, large, size(around), 256.0, 16.0, false) }
+			if (what&4)!=0 { c = finer(contact, depth, surface, p, large, size(contact), 256.0, 16.0, true) }
+		}
+	}
+	if !GUIDED||params.screen.w==0 {
+		r = nearest_texel(mirrored, p, large)
+		a = nearest_texel(around, p, large)
+		c = nearest_texel(contact, p, large)
+	}
+	if (what&1)!=0 {
+		let w = load(weight, p)
+		let o = load(old, p)
+		if w.w>0.5&&o.w>0.5 { more += r.xyz*clamp(w.xyz, vec3(0.0), vec3(1.0))-o.xyz*clamp(r.w, 0.0, 1.0) }
+	}
+	if (what&2)!=0 {
+		// The rays already go more often where the light counts more.
+		let m = load(material, p)
+		more += a.xyz*clamp(m.xyz, vec3(0.0), vec3(1.0))*(1.0-clamp(m.w, 0.0, 1.0))
+	}
+	if (what&4)!=0 { more -= load(direct, p).xyz*(1.0-clamp(c.x, 0.0, 1.0)) }
+	store(out, p, vec4(max(base.xyz+more, vec3(0.0)), base.w))
+}
+
+// A level into its place in the picture of all levels.
+@compute(8, 8)
+fn place_level(@builtin(global_invocation_id) id: uvec3, @format(rg32float) out: image2d, level: texture2d, params: Screen) {
+	if id.x>=params.screen.z||id.y>=params.screen.w { return }
+	store(out, ivec2(id.xy+params.screen.xy), load(level, ivec2(id.xy)))
+}
+
+struct Level {
+	extent: uvec4 // of the source, of the level
+	control: uvec4 // place, mode (0 depth, 1 depth of 2x2, 2 a level of 2x2, 3 a level), depth goes from 1 to 0
+}
+
+// The same from the depth or from the level before.
+@compute(8, 8)
+fn make_level(@builtin(global_invocation_id) id: uvec3, @format(rg32float) out: image2d, source: texture2d, params: Level) {
+	if id.x>=params.extent.z||id.y>=params.extent.w { return }
+	let mode = params.control.z
+	let n = select(u32(1), u32(2), mode==1||mode==2)
+	var range = vec2(1.0, 0.0)
+	for y in 0..n {
+		for x in 0..n {
+			let q = uvec2(id.x*n+x, id.y*n+y)
+			if q.x>=params.extent.x||q.y>=params.extent.y { continue }
+			var d = load(source, ivec2(q)).xy
+			if mode<2 { d = vec2(select(d.x, 1.0-d.x, params.control.w!=0)) }
+			range = vec2(min(range.x, d.x), max(range.y, d.y))
+		}
+	}
+	store(out, ivec2(id.xy+params.control.xy), vec4(range, 0.0, 0.0))
+}
+
+struct Waiting {
+	from, way: vec4
+	source: uvec4 // pixel
+}
+
+struct Queue {
+	extent: uvec4 // width, height, most rays
+	settings: vec4 // how sure a hit on the screen must be
+}
+
+// The rays that the screen does not answer. Counts all of them, also those that have no place in the queue.
+@compute(64)
+fn unanswered(@builtin(global_invocation_id) id: uvec3, screen: texture2d, rays: [vec4], queue: [Waiting], count: [u32], params: Queue) {
+	let i = id.x
+	if i>=params.extent.x*params.extent.y { return }
+	let from = rays[i*2]
+	let way = rays[i*2+1]
+	if from.w<=0.0||way.w<=0.0 { return }
+	let hit = load(screen, ivec2(uvec2(i%params.extent.x, i/params.extent.x)))
+	if hit.x==1.0&&hit.w>=params.settings.x { return }
+	let place = atomic_add(count[0], 1)-1
+	if place>=params.extent.z { return }
+	queue[place].from = from
+	queue[place].way = way
+	queue[place].source = uvec4(i, 0, 0, 0)
+}
+
+struct Found {
+	place, normal: vec4
+	source: uvec4
+}
+
+// How many groups of 64 the rays of the queue need.
+@compute(64)
+fn groups_of(@builtin(global_invocation_id) id: uvec3, count, groups: [u32], params: Screen) {
+	if id.x!=0 { return }
+	groups[0] = max(u32(1), (min(count[0], params.screen.x)+63)/64)
+	groups[1] = 1
+	groups[2] = 1
+}
+
+@compute(64)
+fn no_answers(@builtin(global_invocation_id) id: uvec3, out: [vec4], params: Screen) {
+	if id.x>=params.screen.x { return }
+	out[id.x*2] = vec4(0.0)
+	out[id.x*2+1] = vec4(0.0)
+}
+
+// The answers of the queue back to their pixels.
+@compute(64)
+fn put_answers(@builtin(global_invocation_id) id: uvec3, found: [Found], count: [u32], out: [vec4], params: Screen) {
+	let i = id.x
+	if i>=min(count[0], params.screen.x) { return }
+	let p = found[i].source.x
+	if p>=params.screen.y { return }
+	out[p*2] = found[i].place
+	out[p*2+1] = found[i].normal
+}
+
+// Which answer to take: 0 none, 1 the screen, 2 near a surface in the distances, 3 nothing in the way there.
+fn choice(screen, distances: vec4, sure: float) -> u32 {
+	if screen.x==1.0&&screen.w>=sure { return 1 }
+	if distances.y==1.0 { return 2 }
+	if screen.x==1.0&&screen.w>0.0 { return 1 }
+	return select(u32(0), u32(3), distances.y==2.0)
+}

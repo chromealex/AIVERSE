@@ -1,0 +1,181 @@
+// What a model needs before it is drawn: the order of its nodes, boxes around its parts, colours of built solids, tables for the graphics device
+// (engine/render/ModelRows.h).
+// CPU-ONLY: once for each model while it loads
+use math
+use mesh_shapes
+use model_draft
+use scene_groups
+
+// Each node after its parent, children in their order; `parents` -1 for the roots. Nodes of a ring are left out.
+fn node_order(parents: [int]) -> [int] {
+	let count = len(parents)
+	var first = array(count, -1)
+	var next = array(count, -1)
+	for back in 0..count {
+		let i = count-1-back
+		let up = parents[i]
+		if up>=0&&up<count {
+			next[i] = first[up]
+			first[up] = i
+		}
+	}
+	var out: [int] = []
+	for root in 0..count {
+		if parents[root]>=0&&parents[root]<count { continue }
+		var n = root
+		while true {
+			push(out, n)
+			if first[n]>=0 {
+				n = first[n]
+				continue
+			}
+			while n!=root&&next[n]<0 { n = parents[n] }
+			if n==root { break }
+			n = next[n]
+		}
+	}
+	return out
+}
+
+// Nodes that stay as they are because they or one above them is marked.
+fn kept(parents: [int], marked: [u8]) {
+	let count = len(parents)
+	var own = array(count, false)
+	for n in 0..count { own[n] = marked[n]!=0 }
+	for n in 0..count {
+		var at = n
+		for _ in 0..count {
+			if at<0||at>=count { break }
+			if own[at] {
+				marked[n] = 1
+				break
+			}
+			at = parents[at]
+		}
+	}
+}
+
+// Number of the clip with this name; else the first in other letters; else the first with a number after it, as "Attack - 1" for "attack". -1: none.
+fn find_clip(names: [str], name: str) -> int {
+	let small = lower(name)
+	var close = -1
+	var numbered = -1
+	for i in 0..len(names) {
+		if names[i]==name { return i }
+		let other = lower(names[i])
+		if close<0&&other==small { close = i }
+		if numbered<0&&len(other)>len(small)&&starts_with(other, small)&&model_draft._only_number(other, len(small)) { numbered = i }
+	}
+	return close>=0 ? close : numbered
+}
+
+// Boxes
+
+// Around the vertices that `sides` names; inside out without any. False if one of them is not there.
+fn box(vertices: [model_draft.DraftVertex], sides: [int], out: [vec3]) -> bool {
+	var low = vec3(1e30)
+	var high = vec3(-1e30)
+	let count = len(vertices)
+	for i in sides {
+		if i<0||i>=count { return false }
+		let v = vertices[i]
+		let p = vec3(v.x, v.y, v.z)
+		low = scene_groups._smaller(low, p)
+		high = scene_groups._larger(high, p)
+	}
+	out[0] = low
+	out[1] = high
+	return true
+}
+
+enum FaceBox { Good, NotFinite, TooFar }
+
+fn _finite(v: vec3) -> bool = v.x-v.x==0.0&&v.y-v.y==0.0&&v.z-v.z==0.0
+
+// Makes the box so large that it holds the vertices however much of each face is on, from nothing to all of it. `moves` has six numbers for each face and
+// vertex.
+fn faces_box(vertices: [model_draft.DraftVertex], first, count: int, moves: [f32], out: [vec3]) -> FaceBox {
+	let faces = len(moves)/6/count
+	for v in 0..count {
+		let from = vertices[first+v]
+		var low = vec3(from.x, from.y, from.z)
+		var high = low
+		for face in 0..faces {
+			let at = (face*count+v)*6
+			let by = vec3(moves[at], moves[at+1], moves[at+2])
+			if !_finite(by) { return FaceBox.NotFinite }
+			low += min(by, vec3(0.0))
+			high += max(by, vec3(0.0))
+		}
+		if !_finite(low)||!_finite(high) { return FaceBox.TooFar }
+		out[0] = scene_groups._smaller(out[0], low)
+		out[1] = scene_groups._larger(out[1], high)
+	}
+	return FaceBox.Good
+}
+
+// Vertices
+
+// If a part has places in a picture but no directions along them yet.
+fn wants_tangents(vertices: [model_draft.DraftVertex], sides: [int]) -> bool {
+	var placed = false
+	for i in sides {
+		let v = vertices[i]
+		if v.tx!=1.0||v.ty!=0.0||v.tz!=0.0||v.tw!=1.0 { return false }
+		placed = placed||v.u!=0.0||v.v!=0.0
+	}
+	return placed
+}
+
+fn _light(colour, shift: int) -> int {
+	let c = f32(colour>>shift&255)/255.0
+	let light: f32 = c<=0.04045 ? c/f32(12.92) : math.pow((c+f32(0.055))/f32(1.055), f32(2.4))
+	return int(math.round(light*255.0))<<shift
+}
+
+// A built solid as a part of a model: colours as light, and places in a picture only for patterns that repeat.
+fn solid(corners: [mesh_shapes.SolidCorner], out: [model_draft.DraftVertex]) {
+	for i in 0..len(corners) {
+		let c = corners[i]
+		var v = model_draft.vertex(c.place, c.normal)
+		v.u = c.place.x+c.place.z
+		v.v = c.place.y
+		let colour = unchecked(int(c.colour))
+		v.colour = _light(colour, 0)|_light(colour, 8)|_light(colour, 16)|colour&-16777216
+		out[i] = v
+	}
+}
+
+value struct UprightNode {
+	place: vec3
+	turn: vec4
+	size: vec3
+}
+
+// Place, turn around the vertical axis and size of a matrix that has nothing else.
+fn upright_node(m: mat4) -> UprightNode {
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	let size = vec3(sqrt(dot(x, x)), sqrt(dot(y, y)), sqrt(dot(z, z)))
+	return UprightNode { place: m[3].xyz, turn: model_draft.turn(vec3(0.0, 1.0, 0.0), math.atan2(m[2].x, m[0].x)), size }
+}
+
+// Tables for the graphics device
+
+// `many` bytes of each pixel from its byte `at`.
+fn channels(rgba: [u8], at, many: int, out: [u8]) {
+	let count = len(out)/many
+	for i in 0..count {
+		for k in 0..many { out[i*many+k] = rgba[i*4+at+k] }
+	}
+}
+
+// Each three numbers as a pixel of four.
+fn face_pixels(moves: [f32], out: [f32]) {
+	for i in 0..len(moves)/3 {
+		out[i*4] = moves[i*3]
+		out[i*4+1] = moves[i*3+1]
+		out[i*4+2] = moves[i*3+2]
+	}
+}

@@ -1,0 +1,441 @@
+// Written by bind.py from messages.txt. Do not edit.
+use objc
+
+link "api.c"
+
+extern fn get(p: ptr, i: int) -> long = "nemi_mtl_get"
+extern fn put(p: ptr, i: int, v: long) = "nemi_mtl_put"
+extern fn get_float(p: ptr, i: int) -> f32 = "nemi_mtl_get_float"
+extern fn put_float(p: ptr, i: int, v: f32) = "nemi_mtl_put_float"
+extern fn get_int(p: ptr, i: long) -> int = "nemi_mtl_get_int"
+extern fn put_int(p: ptr, i: long, v: int) = "nemi_mtl_put_int"
+extern fn pointer(v: long) -> ptr = "nemi_mtl_pointer"
+extern fn number_of(p: ptr) -> long = "nemi_mtl_address"
+extern fn offset(p: ptr, n: long) -> ptr = "nemi_mtl_offset"
+extern fn is_null(p: ptr) -> bool = "nemi_mtl_is_null"
+extern fn copy(to, from: ptr, n: long) = "memcpy"
+extern fn compare(a, b: ptr, n: long) -> int = "memcmp"
+extern fn fill(p: ptr, v: int, n: long) = "memset"
+// owned by the caller; all GPUs of a Mac as an NSArray, null on a phone
+extern fn default_device() -> ptr = "MTLCreateSystemDefaultDevice"
+extern fn all_devices() -> ptr = "nemi_mtl_all_devices"
+// the name of the counters of time, an NSString; null: this system has none
+extern fn timestamps() -> ptr = "nemi_mtl_timestamps"
+extern fn get_double(p: ptr, i: int) -> f64 = "nemi_mtl_get_double"
+extern fn put_double(p: ptr, i: int, v: f64) = "nemi_mtl_put_double"
+extern fn seconds() -> f64 = "CACurrentMediaTime"
+extern fn pause(us: int) -> int = "usleep"
+
+// A library or a pipeline that Metal compiles on its threads: done, then the object or the NSError, both the job's own until job_free.
+extern fn job() -> ptr = "nemi_mtl_job"
+extern fn job_done(j: ptr) -> int = "nemi_mtl_job_done"
+extern fn job_result(j: ptr) -> ptr = "nemi_mtl_job_result"
+extern fn job_error(j: ptr) -> ptr = "nemi_mtl_job_error"
+extern fn job_free(j: ptr) = "nemi_mtl_job_free"
+extern fn job_library(device, source: objc.id, j: ptr) = "nemi_mtl_job_library"
+extern fn job_pipeline(device, desc: objc.id, options: long, j: ptr) = "nemi_mtl_job_pipeline"
+
+extern fn _new_buffer(o: objc.id, a0: long, a1: long) -> ptr = "nemi_mtl_new_buffer"
+fn new_buffer(o: objc.id, a0: long, a1: long) -> objc.id { return objc.own(_new_buffer(o, a0, a1)) }
+extern fn _new_buffer_with(o: objc.id, a0: ptr, a1: long, a2: long) -> ptr = "nemi_mtl_new_buffer_with"
+fn new_buffer_with(o: objc.id, a0: ptr, a1: long, a2: long) -> objc.id { return objc.own(_new_buffer_with(o, a0, a1, a2)) }
+extern fn _new_queue(o: objc.id) -> ptr = "nemi_mtl_new_queue"
+fn new_queue(o: objc.id) -> objc.id { return objc.own(_new_queue(o)) }
+extern fn _new_texture(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_texture"
+fn new_texture(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_texture(o, a0)) }
+extern fn _new_sampler(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_sampler"
+fn new_sampler(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_sampler(o, a0)) }
+extern fn _new_depth_state(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_depth_state"
+fn new_depth_state(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_depth_state(o, a0)) }
+extern fn _new_library(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> ptr = "nemi_mtl_new_library"
+fn new_library(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> objc.id { return objc.own(_new_library(o, a0, a1, a2)) }
+extern fn _new_packed(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_packed"
+fn new_packed(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_packed(o, a0, a1)) }
+extern fn _new_archive(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_archive"
+fn new_archive(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_archive(o, a0, a1)) }
+extern fn _new_function(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_new_function"
+fn new_function(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_function(o, a0)) }
+extern fn _new_compute_state(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_compute_state"
+fn new_compute_state(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_compute_state(o, a0, a1)) }
+extern fn _new_render_state(o: objc.id, a0: objc.id, a1: long, a2: ptr, a3: ptr) -> ptr = "nemi_mtl_new_render_state"
+fn new_render_state(o: objc.id, a0: objc.id, a1: long, a2: ptr, a3: ptr) -> objc.id { return objc.own(_new_render_state(o, a0, a1, a2, a3)) }
+extern fn _new_argument_encoder(o: objc.id, a0: long) -> ptr = "nemi_mtl_new_argument_encoder"
+fn new_argument_encoder(o: objc.id, a0: long) -> objc.id { return objc.own(_new_argument_encoder(o, a0)) }
+extern fn supports_samples(o: objc.id, a0: long) -> bool = "nemi_mtl_supports_samples"
+extern fn supports_family(o: objc.id, a0: long) -> bool = "nemi_mtl_supports_family"
+extern fn supports_bc(o: objc.id) -> bool = "nemi_mtl_supports_bc"
+extern fn argument_buffers(o: objc.id) -> long = "nemi_mtl_argument_buffers"
+extern fn _name(o: objc.id) -> ptr = "nemi_mtl_name"
+fn name(o: objc.id) -> objc.id { return objc.take(_name(o)) }
+extern fn responds(o: objc.id, a0: ptr) -> bool = "nemi_mtl_responds"
+extern fn max_threads(o: objc.id) -> long = "nemi_mtl_max_threads"
+extern fn low_power(o: objc.id) -> bool = "nemi_mtl_low_power"
+extern fn headless(o: objc.id) -> bool = "nemi_mtl_headless"
+extern fn removable(o: objc.id) -> bool = "nemi_mtl_removable"
+extern fn working_set(o: objc.id) -> long = "nemi_mtl_working_set"
+extern fn _description(o: objc.id) -> ptr = "nemi_mtl_description"
+fn description(o: objc.id) -> objc.id { return objc.take(_description(o)) }
+extern fn contents(o: objc.id) -> ptr = "nemi_mtl_contents"
+extern fn length(o: objc.id) -> long = "nemi_mtl_length"
+extern fn set_label(o: objc.id, a0: objc.id) = "nemi_mtl_set_label"
+extern fn gpu_address(o: objc.id) -> long = "nemi_mtl_gpu_address"
+extern fn resource_id(o: objc.id) -> long = "nemi_mtl_resource_id"
+extern fn _at_index(o: objc.id, a0: long) -> ptr = "nemi_mtl_at_index"
+fn at_index(o: objc.id, a0: long) -> objc.id { return objc.take(_at_index(o, a0)) }
+extern fn count(o: objc.id) -> long = "nemi_mtl_count"
+extern fn _object_at(o: objc.id, a0: long) -> ptr = "nemi_mtl_object_at"
+fn object_at(o: objc.id, a0: long) -> objc.id { return objc.take(_object_at(o, a0)) }
+extern fn _command_buffer(o: objc.id) -> ptr = "nemi_mtl_command_buffer"
+fn command_buffer(o: objc.id) -> objc.id { return objc.take(_command_buffer(o)) }
+extern fn commit(o: objc.id) = "nemi_mtl_commit"
+extern fn status(o: objc.id) -> long = "nemi_mtl_status"
+extern fn _error(o: objc.id) -> ptr = "nemi_mtl_error"
+fn error(o: objc.id) -> objc.id { return objc.take(_error(o)) }
+extern fn gpu_start(o: objc.id) -> f64 = "nemi_mtl_gpu_start"
+extern fn gpu_end(o: objc.id) -> f64 = "nemi_mtl_gpu_end"
+extern fn present(o: objc.id, a0: objc.id) = "nemi_mtl_present"
+extern fn _blit_encoder(o: objc.id) -> ptr = "nemi_mtl_blit_encoder"
+fn blit_encoder(o: objc.id) -> objc.id { return objc.take(_blit_encoder(o)) }
+extern fn _compute_encoder(o: objc.id) -> ptr = "nemi_mtl_compute_encoder"
+fn compute_encoder(o: objc.id) -> objc.id { return objc.take(_compute_encoder(o)) }
+extern fn _render_encoder(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_render_encoder"
+fn render_encoder(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_render_encoder(o, a0)) }
+extern fn end_encoding(o: objc.id) = "nemi_mtl_end_encoding"
+extern fn use_resource(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_use_resource"
+extern fn copy_buffer(o: objc.id, a0: objc.id, a1: long, a2: objc.id, a3: long, a4: long) = "nemi_mtl_copy_buffer"
+extern fn copy_texture_to_buffer(o: objc.id, a0: objc.id, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: long, a8: long, a9: objc.id, a10: long, a11: long, a12: long) = "nemi_mtl_copy_texture_to_buffer"
+extern fn copy_buffer_to_texture(o: objc.id, a0: objc.id, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: objc.id, a8: long, a9: long, a10: long, a11: long, a12: long) = "nemi_mtl_copy_buffer_to_texture"
+extern fn copy_texture(o: objc.id, a0: objc.id, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: long, a8: long, a9: objc.id, a10: long, a11: long, a12: long, a13: long, a14: long) = "nemi_mtl_copy_texture"
+extern fn generate_mips(o: objc.id, a0: objc.id) = "nemi_mtl_generate_mips"
+extern fn replace(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: ptr, a8: long) = "nemi_mtl_replace"
+extern fn replace_slice(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: long, a8: ptr, a9: long, a10: long) = "nemi_mtl_replace_slice"
+extern fn _new_view(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long) -> ptr = "nemi_mtl_new_view"
+fn new_view(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long) -> objc.id { return objc.own(_new_view(o, a0, a1, a2, a3, a4, a5)) }
+extern fn pixel_format(o: objc.id) -> long = "nemi_mtl_pixel_format"
+extern fn texture_type(o: objc.id) -> long = "nemi_mtl_texture_type"
+extern fn width(o: objc.id) -> long = "nemi_mtl_width"
+extern fn height(o: objc.id) -> long = "nemi_mtl_height"
+extern fn framebuffer_only(o: objc.id) -> bool = "nemi_mtl_framebuffer_only"
+extern fn set_type(o: objc.id, a0: long) = "nemi_mtl_set_type"
+extern fn set_pixel_format(o: objc.id, a0: long) = "nemi_mtl_set_pixel_format"
+extern fn set_sample_count(o: objc.id, a0: long) = "nemi_mtl_set_sample_count"
+extern fn set_width(o: objc.id, a0: long) = "nemi_mtl_set_width"
+extern fn set_height(o: objc.id, a0: long) = "nemi_mtl_set_height"
+extern fn set_depth(o: objc.id, a0: long) = "nemi_mtl_set_depth"
+extern fn set_array_length(o: objc.id, a0: long) = "nemi_mtl_set_array_length"
+extern fn set_mip_count(o: objc.id, a0: long) = "nemi_mtl_set_mip_count"
+extern fn set_usage(o: objc.id, a0: long) = "nemi_mtl_set_usage"
+extern fn set_storage_mode(o: objc.id, a0: long) = "nemi_mtl_set_storage_mode"
+extern fn set_argument_buffers(o: objc.id, a0: bool) = "nemi_mtl_set_argument_buffers"
+extern fn set_min_filter(o: objc.id, a0: long) = "nemi_mtl_set_min_filter"
+extern fn set_mag_filter(o: objc.id, a0: long) = "nemi_mtl_set_mag_filter"
+extern fn set_mip_filter(o: objc.id, a0: long) = "nemi_mtl_set_mip_filter"
+extern fn set_s(o: objc.id, a0: long) = "nemi_mtl_set_s"
+extern fn set_t(o: objc.id, a0: long) = "nemi_mtl_set_t"
+extern fn set_r(o: objc.id, a0: long) = "nemi_mtl_set_r"
+extern fn set_lod_min(o: objc.id, a0: f32) = "nemi_mtl_set_lod_min"
+extern fn set_lod_max(o: objc.id, a0: f32) = "nemi_mtl_set_lod_max"
+extern fn set_anisotropy(o: objc.id, a0: long) = "nemi_mtl_set_anisotropy"
+extern fn set_compare(o: objc.id, a0: long) = "nemi_mtl_set_compare"
+extern fn set_vertex_function(o: objc.id, a0: objc.id) = "nemi_mtl_set_vertex_function"
+extern fn set_fragment_function(o: objc.id, a0: objc.id) = "nemi_mtl_set_fragment_function"
+extern fn set_vertex_descriptor(o: objc.id, a0: objc.id) = "nemi_mtl_set_vertex_descriptor"
+extern fn _vertex_descriptor(o: objc.id) -> ptr = "nemi_mtl_vertex_descriptor"
+fn vertex_descriptor(o: objc.id) -> objc.id { return objc.take(_vertex_descriptor(o)) }
+extern fn _attributes(o: objc.id) -> ptr = "nemi_mtl_attributes"
+fn attributes(o: objc.id) -> objc.id { return objc.take(_attributes(o)) }
+extern fn _layouts(o: objc.id) -> ptr = "nemi_mtl_layouts"
+fn layouts(o: objc.id) -> objc.id { return objc.take(_layouts(o)) }
+extern fn _colors(o: objc.id) -> ptr = "nemi_mtl_colors"
+fn colors(o: objc.id) -> objc.id { return objc.take(_colors(o)) }
+extern fn set_format(o: objc.id, a0: long) = "nemi_mtl_set_format"
+extern fn set_offset(o: objc.id, a0: long) = "nemi_mtl_set_offset"
+extern fn set_buffer_index(o: objc.id, a0: long) = "nemi_mtl_set_buffer_index"
+extern fn set_stride(o: objc.id, a0: long) = "nemi_mtl_set_stride"
+extern fn set_step(o: objc.id, a0: long) = "nemi_mtl_set_step"
+extern fn set_raster_samples(o: objc.id, a0: long) = "nemi_mtl_set_raster_samples"
+extern fn set_indirect(o: objc.id, a0: bool) = "nemi_mtl_set_indirect"
+extern fn takes_indirect(o: objc.id) -> bool = "nemi_mtl_takes_indirect"
+extern fn set_depth_format(o: objc.id, a0: long) = "nemi_mtl_set_depth_format"
+extern fn set_write_mask(o: objc.id, a0: long) = "nemi_mtl_set_write_mask"
+extern fn set_blending(o: objc.id, a0: bool) = "nemi_mtl_set_blending"
+extern fn set_blend_op(o: objc.id, a0: long) = "nemi_mtl_set_blend_op"
+extern fn set_alpha_op(o: objc.id, a0: long) = "nemi_mtl_set_alpha_op"
+extern fn set_from(o: objc.id, a0: long) = "nemi_mtl_set_from"
+extern fn set_to(o: objc.id, a0: long) = "nemi_mtl_set_to"
+extern fn set_alpha_from(o: objc.id, a0: long) = "nemi_mtl_set_alpha_from"
+extern fn set_alpha_to(o: objc.id, a0: long) = "nemi_mtl_set_alpha_to"
+extern fn set_depth_compare(o: objc.id, a0: long) = "nemi_mtl_set_depth_compare"
+extern fn set_depth_write(o: objc.id, a0: bool) = "nemi_mtl_set_depth_write"
+extern fn _pass_descriptor(o: objc.id) -> ptr = "nemi_mtl_pass_descriptor"
+fn pass_descriptor(o: objc.id) -> objc.id { return objc.take(_pass_descriptor(o)) }
+extern fn _depth_attachment(o: objc.id) -> ptr = "nemi_mtl_depth_attachment"
+fn depth_attachment(o: objc.id) -> objc.id { return objc.take(_depth_attachment(o)) }
+extern fn set_texture(o: objc.id, a0: objc.id) = "nemi_mtl_set_texture"
+extern fn set_level(o: objc.id, a0: long) = "nemi_mtl_set_level"
+extern fn set_slice(o: objc.id, a0: long) = "nemi_mtl_set_slice"
+extern fn set_load(o: objc.id, a0: long) = "nemi_mtl_set_load"
+extern fn set_store(o: objc.id, a0: long) = "nemi_mtl_set_store"
+extern fn set_resolve_texture(o: objc.id, a0: objc.id) = "nemi_mtl_set_resolve_texture"
+extern fn set_resolve_level(o: objc.id, a0: long) = "nemi_mtl_set_resolve_level"
+extern fn set_resolve_slice(o: objc.id, a0: long) = "nemi_mtl_set_resolve_slice"
+extern fn set_clear_color(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64) = "nemi_mtl_set_clear_color"
+extern fn set_clear_depth(o: objc.id, a0: f64) = "nemi_mtl_set_clear_depth"
+extern fn set_winding(o: objc.id, a0: long) = "nemi_mtl_set_winding"
+extern fn set_viewport(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: f64, a5: f64) = "nemi_mtl_set_viewport"
+extern fn set_scissor(o: objc.id, a0: long, a1: long, a2: long, a3: long) = "nemi_mtl_set_scissor"
+extern fn set_render_state(o: objc.id, a0: objc.id) = "nemi_mtl_set_render_state"
+extern fn set_depth_state(o: objc.id, a0: objc.id) = "nemi_mtl_set_depth_state"
+extern fn set_cull(o: objc.id, a0: long) = "nemi_mtl_set_cull"
+extern fn set_bias(o: objc.id, a0: f32, a1: f32, a2: f32) = "nemi_mtl_set_bias"
+extern fn set_vertex_buffer(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_set_vertex_buffer"
+extern fn set_fragment_buffer(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_set_fragment_buffer"
+extern fn set_vertex_bytes(o: objc.id, a0: ptr, a1: long, a2: long) = "nemi_mtl_set_vertex_bytes"
+extern fn set_fragment_bytes(o: objc.id, a0: ptr, a1: long, a2: long) = "nemi_mtl_set_fragment_bytes"
+extern fn set_vertex_texture(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_vertex_texture"
+extern fn set_fragment_texture(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_fragment_texture"
+extern fn set_vertex_sampler(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_vertex_sampler"
+extern fn set_fragment_sampler(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_fragment_sampler"
+extern fn draw(o: objc.id, a0: long, a1: long, a2: long) = "nemi_mtl_draw"
+extern fn draw_indexed(o: objc.id, a0: long, a1: long, a2: long, a3: objc.id, a4: long, a5: long, a6: long, a7: long) = "nemi_mtl_draw_indexed"
+extern fn draw_indirect(o: objc.id, a0: long, a1: long, a2: objc.id, a3: long, a4: objc.id, a5: long) = "nemi_mtl_draw_indirect"
+extern fn use_resource_in(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_use_resource_in"
+extern fn push_group(o: objc.id, a0: objc.id) = "nemi_mtl_push_group"
+extern fn pop_group(o: objc.id) = "nemi_mtl_pop_group"
+extern fn set_mesh_function(o: objc.id, a0: objc.id) = "nemi_mtl_set_mesh_function"
+extern fn set_mesh_threads(o: objc.id, a0: long) = "nemi_mtl_set_mesh_threads"
+extern fn set_language(o: objc.id, a0: long) = "nemi_mtl_set_language"
+extern fn _new_mesh_state(o: objc.id, a0: objc.id, a1: long, a2: ptr, a3: ptr) -> ptr = "nemi_mtl_new_mesh_state"
+fn new_mesh_state(o: objc.id, a0: objc.id, a1: long, a2: ptr, a3: ptr) -> objc.id { return objc.own(_new_mesh_state(o, a0, a1, a2, a3)) }
+extern fn set_mesh_buffer(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_set_mesh_buffer"
+extern fn set_mesh_bytes(o: objc.id, a0: ptr, a1: long, a2: long) = "nemi_mtl_set_mesh_bytes"
+extern fn draw_mesh(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long, a6: long, a7: long, a8: long) = "nemi_mtl_draw_mesh"
+extern fn timestamps_of(o: objc.id, a0: ptr, a1: ptr) = "nemi_mtl_timestamps_of"
+extern fn supports_counters(o: objc.id, a0: long) -> bool = "nemi_mtl_supports_counters"
+extern fn _counter_sets(o: objc.id) -> ptr = "nemi_mtl_counter_sets"
+fn counter_sets(o: objc.id) -> objc.id { return objc.take(_counter_sets(o)) }
+extern fn equals(o: objc.id, a0: objc.id) -> bool = "nemi_mtl_equals"
+extern fn set_counter_set(o: objc.id, a0: objc.id) = "nemi_mtl_set_counter_set"
+extern fn set_count(o: objc.id, a0: long) = "nemi_mtl_set_count"
+extern fn _new_samples(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_samples"
+fn new_samples(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_samples(o, a0, a1)) }
+extern fn _resolve(o: objc.id, a0: long, a1: long) -> ptr = "nemi_mtl_resolve"
+fn resolve(o: objc.id, a0: long, a1: long) -> objc.id { return objc.take(_resolve(o, a0, a1)) }
+extern fn bytes(o: objc.id) -> ptr = "nemi_mtl_bytes"
+extern fn _sample_attachments(o: objc.id) -> ptr = "nemi_mtl_sample_attachments"
+fn sample_attachments(o: objc.id) -> objc.id { return objc.take(_sample_attachments(o)) }
+extern fn set_samples(o: objc.id, a0: objc.id) = "nemi_mtl_set_samples"
+extern fn set_vertex_start(o: objc.id, a0: long) = "nemi_mtl_set_vertex_start"
+extern fn set_vertex_end(o: objc.id, a0: long) = "nemi_mtl_set_vertex_end"
+extern fn set_fragment_start(o: objc.id, a0: long) = "nemi_mtl_set_fragment_start"
+extern fn set_fragment_end(o: objc.id, a0: long) = "nemi_mtl_set_fragment_end"
+extern fn set_encoder_start(o: objc.id, a0: long) = "nemi_mtl_set_encoder_start"
+extern fn set_encoder_end(o: objc.id, a0: long) = "nemi_mtl_set_encoder_end"
+extern fn _compute_pass(o: objc.id) -> ptr = "nemi_mtl_compute_pass"
+fn compute_pass(o: objc.id) -> objc.id { return objc.take(_compute_pass(o)) }
+extern fn set_dispatch_type(o: objc.id, a0: long) = "nemi_mtl_set_dispatch_type"
+extern fn _compute_encoder_with(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_compute_encoder_with"
+fn compute_encoder_with(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_compute_encoder_with(o, a0)) }
+extern fn _blit_pass(o: objc.id) -> ptr = "nemi_mtl_blit_pass"
+fn blit_pass(o: objc.id) -> objc.id { return objc.take(_blit_pass(o)) }
+extern fn _blit_encoder_with(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_blit_encoder_with"
+fn blit_encoder_with(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_blit_encoder_with(o, a0)) }
+extern fn fill_buffer(o: objc.id, a0: objc.id, a1: long, a2: long, a3: long) = "nemi_mtl_fill_buffer"
+extern fn sample(o: objc.id, a0: objc.id, a1: long, a2: bool) = "nemi_mtl_sample"
+extern fn _next_drawable(o: objc.id) -> ptr = "nemi_mtl_next_drawable"
+fn next_drawable(o: objc.id) -> objc.id { return objc.take(_next_drawable(o)) }
+extern fn _drawable_texture(o: objc.id) -> ptr = "nemi_mtl_drawable_texture"
+fn drawable_texture(o: objc.id) -> objc.id { return objc.take(_drawable_texture(o)) }
+extern fn set_drawable_size(o: objc.id, a0: f64, a1: f64) = "nemi_mtl_set_drawable_size"
+extern fn set_framebuffer_only(o: objc.id, a0: bool) = "nemi_mtl_set_framebuffer_only"
+extern fn set_device(o: objc.id, a0: objc.id) = "nemi_mtl_set_device"
+extern fn _device_of(o: objc.id) -> ptr = "nemi_mtl_device_of"
+fn device_of(o: objc.id) -> objc.id { return objc.take(_device_of(o)) }
+extern fn _shared_captures(o: objc.id) -> ptr = "nemi_mtl_shared_captures"
+fn shared_captures(o: objc.id) -> objc.id { return objc.take(_shared_captures(o)) }
+extern fn supports_destination(o: objc.id, a0: long) -> bool = "nemi_mtl_supports_destination"
+extern fn set_capture_object(o: objc.id, a0: objc.id) = "nemi_mtl_set_capture_object"
+extern fn set_destination(o: objc.id, a0: long) = "nemi_mtl_set_destination"
+extern fn set_output(o: objc.id, a0: objc.id) = "nemi_mtl_set_output"
+extern fn _file_url(o: objc.id, a0: objc.id) -> ptr = "nemi_mtl_file_url"
+fn file_url(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_file_url(o, a0)) }
+extern fn start_capture(o: objc.id, a0: objc.id, a1: ptr) -> bool = "nemi_mtl_start_capture"
+extern fn stop_capture(o: objc.id) = "nemi_mtl_stop_capture"
+extern fn set_fast_math(o: objc.id, a0: bool) = "nemi_mtl_set_fast_math"
+extern fn set_math_mode(o: objc.id, a0: long) = "nemi_mtl_set_math_mode"
+extern fn _new_compute_from(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_mtl_new_compute_from"
+fn new_compute_from(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_compute_from(o, a0, a1)) }
+extern fn set_compute_state(o: objc.id, a0: objc.id) = "nemi_mtl_set_compute_state"
+extern fn set_buffer(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_set_buffer"
+extern fn set_compute_texture(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_compute_texture"
+extern fn set_bytes(o: objc.id, a0: ptr, a1: long, a2: long) = "nemi_mtl_set_bytes"
+extern fn dispatch(o: objc.id, a0: long, a1: long, a2: long, a3: long, a4: long, a5: long) = "nemi_mtl_dispatch"
+extern fn dispatch_indirect(o: objc.id, a0: objc.id, a1: long, a2: long, a3: long, a4: long) = "nemi_mtl_dispatch_indirect"
+extern fn barrier(o: objc.id, a0: long) = "nemi_mtl_barrier"
+extern fn set_command_types(o: objc.id, a0: long) = "nemi_mtl_set_command_types"
+extern fn set_inherit_buffers(o: objc.id, a0: bool) = "nemi_mtl_set_inherit_buffers"
+extern fn set_inherit_state(o: objc.id, a0: bool) = "nemi_mtl_set_inherit_state"
+extern fn set_vertex_most(o: objc.id, a0: long) = "nemi_mtl_set_vertex_most"
+extern fn set_fragment_most(o: objc.id, a0: long) = "nemi_mtl_set_fragment_most"
+extern fn _new_commands(o: objc.id, a0: objc.id, a1: long, a2: long) -> ptr = "nemi_mtl_new_commands"
+fn new_commands(o: objc.id, a0: objc.id, a1: long, a2: long) -> objc.id { return objc.own(_new_commands(o, a0, a1, a2)) }
+extern fn reset_commands(o: objc.id, a0: long, a1: long) = "nemi_mtl_reset_commands"
+extern fn _command_at(o: objc.id, a0: long) -> ptr = "nemi_mtl_command_at"
+fn command_at(o: objc.id, a0: long) -> objc.id { return objc.borrow(_command_at(o, a0)) }
+extern fn execute(o: objc.id, a0: objc.id, a1: long, a2: long) = "nemi_mtl_execute"
+extern fn execute_gpu(o: objc.id, a0: objc.id, a1: objc.id, a2: long) = "nemi_mtl_execute_gpu"
+extern fn encoded_length(o: objc.id) -> long = "nemi_mtl_encoded_length"
+extern fn set_argument_buffer(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_argument_buffer"
+extern fn set_commands(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_commands"
+extern fn set_sampler(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_sampler"
+extern fn sample_count(o: objc.id) -> long = "nemi_mtl_sample_count"
+extern fn array_length(o: objc.id) -> long = "nemi_mtl_array_length"
+extern fn supports_rays(o: objc.id) -> bool = "nemi_mtl_supports_rays"
+extern fn _new_accel(o: objc.id, a0: long) -> ptr = "nemi_mtl_new_accel"
+fn new_accel(o: objc.id, a0: long) -> objc.id { return objc.own(_new_accel(o, a0)) }
+extern fn _accel_encoder(o: objc.id) -> ptr = "nemi_mtl_accel_encoder"
+fn accel_encoder(o: objc.id) -> objc.id { return objc.take(_accel_encoder(o)) }
+extern fn build_accel(o: objc.id, a0: objc.id, a1: objc.id, a2: objc.id, a3: long) = "nemi_mtl_build_accel"
+extern fn refit_accel(o: objc.id, a0: objc.id, a1: objc.id, a2: objc.id, a3: objc.id, a4: long) = "nemi_mtl_refit_accel"
+extern fn write_compact_size(o: objc.id, a0: objc.id, a1: objc.id, a2: long) = "nemi_mtl_write_compact_size"
+extern fn compact_accel(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_mtl_compact_accel"
+extern fn size(o: objc.id) -> long = "nemi_mtl_size"
+extern fn set_accel(o: objc.id, a0: objc.id, a1: long) = "nemi_mtl_set_accel"
+extern fn add_object(o: objc.id, a0: objc.id) = "nemi_mtl_add_object"
+extern fn set_vertices(o: objc.id, a0: objc.id) = "nemi_mtl_set_vertices"
+extern fn set_vertices_at(o: objc.id, a0: long) = "nemi_mtl_set_vertices_at"
+extern fn set_vertex_stride(o: objc.id, a0: long) = "nemi_mtl_set_vertex_stride"
+extern fn set_indices(o: objc.id, a0: objc.id) = "nemi_mtl_set_indices"
+extern fn set_indices_at(o: objc.id, a0: long) = "nemi_mtl_set_indices_at"
+extern fn set_index_type(o: objc.id, a0: long) = "nemi_mtl_set_index_type"
+extern fn set_triangles(o: objc.id, a0: long) = "nemi_mtl_set_triangles"
+extern fn set_opaque(o: objc.id, a0: bool) = "nemi_mtl_set_opaque"
+extern fn set_duplicates(o: objc.id, a0: bool) = "nemi_mtl_set_duplicates"
+extern fn set_geometries(o: objc.id, a0: objc.id) = "nemi_mtl_set_geometries"
+extern fn set_bottoms(o: objc.id, a0: objc.id) = "nemi_mtl_set_bottoms"
+extern fn set_instance_count(o: objc.id, a0: long) = "nemi_mtl_set_instance_count"
+extern fn set_instance_buffer(o: objc.id, a0: objc.id) = "nemi_mtl_set_instance_buffer"
+extern fn set_instance_buffer_at(o: objc.id, a0: long) = "nemi_mtl_set_instance_buffer_at"
+extern fn set_instance_stride(o: objc.id, a0: long) = "nemi_mtl_set_instance_stride"
+extern fn set_instance_type(o: objc.id, a0: long) = "nemi_mtl_set_instance_type"
+const PF_INVALID: long = 0
+const PF_R8_UNORM: long = 10
+const PF_RG8_UNORM: long = 30
+const PF_R16_FLOAT: long = 25
+const PF_RG16_FLOAT: long = 65
+const PF_R32_FLOAT: long = 55
+const PF_RG32_FLOAT: long = 105
+const PF_RGBA8_UNORM: long = 70
+const PF_RGBA8_UNORM_SRGB: long = 71
+const PF_BGRA8_UNORM: long = 80
+const PF_BGRA8_UNORM_SRGB: long = 81
+const PF_RGBA16_FLOAT: long = 115
+const PF_RGBA32_FLOAT: long = 125
+const PF_DEPTH32_FLOAT: long = 252
+const PF_ETC2_RGB8: long = 180
+const PF_ETC2_RGB8_SRGB: long = 181
+const PF_EAC_RGBA8: long = 178
+const PF_EAC_RGBA8_SRGB: long = 179
+const PF_EAC_R11_UNORM: long = 170
+const PF_ASTC_4X4_LDR: long = 204
+const PF_ASTC_4X4_SRGB: long = 186
+const PF_ASTC_6X6_LDR: long = 208
+const PF_ASTC_6X6_SRGB: long = 190
+const PF_BC1_RGBA: long = 130
+const PF_BC1_RGBA_SRGB: long = 131
+const PF_BC3_RGBA: long = 134
+const PF_BC3_RGBA_SRGB: long = 135
+const PF_BC4_RUNORM: long = 140
+const PF_BC5_RGUNORM: long = 142
+const PF_BC6H_RGBFLOAT: long = 150
+const PF_BC6H_RGBUFLOAT: long = 151
+const PF_BC7_RGBAUNORM: long = 152
+const PF_BC7_RGBAUNORM_SRGB: long = 153
+const TYPE_1D: long = 0
+const TYPE_2D: long = 2
+const TYPE_2D_ARRAY: long = 3
+const TYPE_2D_MULTISAMPLE: long = 4
+const TYPE_CUBE: long = 5
+const TYPE_CUBE_ARRAY: long = 6
+const TYPE_3D: long = 7
+const USE_READ: long = 1
+const USE_WRITE: long = 2
+const USE_TARGET: long = 4
+const STORAGE_SHARED: long = 0x0
+const STORAGE_PRIVATE: long = 0x20
+const STORAGE_MODE_PRIVATE: long = 2
+const FILTER_NEAREST: long = 0
+const FILTER_LINEAR: long = 1
+const MIP_NONE: long = 0
+const MIP_NEAREST: long = 1
+const MIP_LINEAR: long = 2
+const ADDRESS_CLAMP_TO_EDGE: long = 0
+const ADDRESS_MIRROR_REPEAT: long = 3
+const ADDRESS_REPEAT: long = 2
+const ADDRESS_CLAMP_TO_BORDER: long = 5
+const COMPARE_NEVER: long = 0
+const COMPARE_LESS: long = 1
+const COMPARE_LESS_EQUAL: long = 3
+const COMPARE_ALWAYS: long = 7
+const STATUS_COMPLETED: long = 4
+const STATUS_ERROR: long = 5
+const COMPARE_EQUAL: long = 2
+const BLEND_ADD: long = 0
+const BLEND_REVERSE_SUBTRACT: long = 2
+const FACTOR_ZERO: long = 0
+const FACTOR_ONE: long = 1
+const FACTOR_SOURCE_ALPHA: long = 4
+const FACTOR_ONE_MINUS_SOURCE_ALPHA: long = 5
+const FACTOR_ONE_MINUS_SOURCE_COLOR: long = 3
+const FACTOR_DESTINATION_COLOR: long = 6
+const ATTRIBUTE_FLOAT2: long = 29
+const ATTRIBUTE_FLOAT3: long = 30
+const ATTRIBUTE_FLOAT4: long = 31
+const ATTRIBUTE_BYTES: long = 3
+const ATTRIBUTE_BYTES_NORMALIZED: long = 9
+const STEP_PER_VERTEX: long = 1
+const STEP_PER_INSTANCE: long = 2
+const CULL_NONE: long = 0
+const CULL_FRONT: long = 1
+const CULL_BACK: long = 2
+const LOAD_DONT_CARE: long = 0
+const LOAD_KEEP: long = 1
+const LOAD_CLEAR: long = 2
+const STORE_KEEP: long = 1
+const STORE_RESOLVE: long = 2
+const WINDING_COUNTER_CLOCKWISE: long = 1
+const LINES: long = 1
+const TRIANGLES: long = 3
+const INDEX_SHORT: long = 0
+const INDEX_INT: long = 1
+const READS: long = 1
+const WRITES: long = 2
+const STAGE_VERTEX: long = 1
+const STAGE_FRAGMENT: long = 2
+const LANGUAGE_3: long = 196608
+const AT_STAGE: long = 0
+const AT_DRAW: long = 1
+const AT_BLIT: long = 4
+const DISPATCH_SERIAL: long = 0
+const TRACE_DOCUMENT: long = 2
+const STORAGE_MODE_SHARED: long = 0
+const BARRIER_BUFFERS: long = 1
+const BARRIER_TEXTURES: long = 2
+const MATH_SAFE: long = 0
+const COMMAND_DRAW_INDEXED: long = 2
+const ACCEL_REFIT: long = 1
+const ACCEL_FAST_BUILD: long = 2
+const INSTANCE_USER_ID: long = 1
+extern fn _copied(o: objc.id) -> ptr = "nemi_mtl_copied"
+fn copied(o: objc.id) -> objc.id { return objc.own(_copied(o)) }
+extern fn set_url(o: objc.id, a0: objc.id) = "nemi_mtl_set_url"
+extern fn set_archives(o: objc.id, a0: objc.id) = "nemi_mtl_set_archives"
+extern fn add_pipeline(o: objc.id, a0: objc.id, a1: ptr) -> bool = "nemi_mtl_add_pipeline"
+extern fn write_archive(o: objc.id, a0: objc.id, a1: ptr) -> bool = "nemi_mtl_write_archive"
+extern fn _vertex_function(o: objc.id) -> ptr = "nemi_mtl_vertex_function"
+fn vertex_function(o: objc.id) -> objc.id { return objc.take(_vertex_function(o)) }
+extern fn _fragment_function(o: objc.id) -> ptr = "nemi_mtl_fragment_function"
+fn fragment_function(o: objc.id) -> objc.id { return objc.take(_fragment_function(o)) }
+extern fn _new_data(o: objc.id, a0: ptr, a1: long) -> ptr = "nemi_mtl_new_data"
+fn new_data(o: objc.id, a0: ptr, a1: long) -> objc.id { return objc.take(_new_data(o, a0, a1)) }
+extern fn write_file(o: objc.id, a0: objc.id, a1: bool) -> bool = "nemi_mtl_write_file"

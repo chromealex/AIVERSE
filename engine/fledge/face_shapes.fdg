@@ -1,0 +1,440 @@
+// Shapes of a face: each moves few of the vertices by an offset of the place, the normal and the tangent, and a weight between 0
+// and 1 says how far. All shapes stand in one list, shape by shape, each in the order of its vertices; a second table finds
+// for a vertex what moves it, which is what a graphics card needs.
+
+const _MOST = 100000000.0 // the farthest offset
+const MOST_DELTAS = 16000000
+
+// How an author gives an offset.
+value struct ShapeDelta {
+	vertex: int
+	px, py, pz, nx, ny, nz, tx, ty, tz: f32
+}
+
+// A vertex: its place, normal and tangent.
+value struct ShapePoint {
+	px, py, pz, nx, ny, nz, tx, ty, tz: f32
+}
+
+// An offset in the layout of the graphics card (std430).
+value struct ShapeRow {
+	vertex, unused1, unused2, unused3: int
+	px, py, pz, pw, nx, ny, nz, nw, tx, ty, tz, tw: f32
+}
+
+// Where the rows of a shape stand.
+value struct ShapeRange {
+	first, count, unused1, unused2: int
+}
+
+value struct ShapeLink {
+	shape, row: int
+}
+
+// A place on a triangle: the shares of its corners and how far away the vertex lies that it stands for.
+value struct ShapeSpot {
+	triangle: int
+	a, b, c, square: f32
+}
+
+// What a list of offsets can have wrong.
+const FINE = 0
+const WRONG = 1 // a vertex or a number that is out of range
+const TWICE = 2 // two offsets of one vertex
+const MANY = 3
+
+fn _fits(x: f32) -> bool = abs(x)<=f32(_MOST)
+
+fn _good(d: ShapeDelta) -> bool = _fits(d.px)&&_fits(d.py)&&_fits(d.pz)&&_fits(d.nx)&&_fits(d.ny)&&_fits(d.nz)&&_fits(d.tx)&&_fits(d.ty)&&_fits(d.tz)
+
+fn _idle(d: ShapeDelta) -> bool = d.px==0.0&&d.py==0.0&&d.pz==0.0&&d.nx==0.0&&d.ny==0.0&&d.nz==0.0&&d.tx==0.0&&d.ty==0.0&&d.tz==0.0
+
+fn _row(d: ShapeDelta, vertex: int) -> ShapeRow = ShapeRow {
+	vertex, unused1: 0, unused2: 0, unused3: 0
+	px: d.px, py: d.py, pz: d.pz, pw: 0.0, nx: d.nx, ny: d.ny, nz: d.nz, nw: 0.0, tx: d.tx, ty: d.ty, tz: d.tz, tw: 0.0
+}
+
+fn delta(r: ShapeRow, vertex: int) -> ShapeDelta = ShapeDelta { vertex, px: r.px, py: r.py, pz: r.pz, nx: r.nx, ny: r.ny, nz: r.nz, tx: r.tx, ty: r.ty, tz: r.tz }
+
+fn still(vertex: int) -> ShapeDelta = ShapeDelta { vertex, px: 0.0, py: 0.0, pz: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, tx: 0.0, ty: 0.0, tz: 0.0 }
+
+// The rows of all shapes. `counts` has how many offsets each shape gives and gets how many are left without those that move nothing.
+// Gives how many rows it wrote to `out`, which has room for all offsets. `state` gets what is wrong.
+fn pack(vertices: int, deltas: [ShapeDelta], counts, state: [int], out: [ShapeRow]) -> int {
+	state[0] = FINE
+	var made = 0
+	var from = 0
+	for s in 0..len(counts) {
+		let end = from+counts[s]
+		_order(deltas, from, end)
+		var last = -1
+		let first = made
+		for i in from..end {
+			let d = deltas[i]
+			if d.vertex<0||d.vertex>=vertices||!_good(d) {
+				state[0] = WRONG
+				return 0
+			}
+			if d.vertex==last {
+				state[0] = TWICE
+				return 0
+			}
+			last = d.vertex
+			if _idle(d) { continue }
+			if made>=MOST_DELTAS {
+				state[0] = MANY
+				return 0
+			}
+			out[made] = _row(d, d.vertex)
+			made++
+		}
+		counts[s] = made-first
+		from = end
+	}
+	return made
+}
+
+fn _order(deltas: [ShapeDelta], from, end: int) {
+	var sorted = true
+	for i in from+1..end {
+		if deltas[i-1].vertex>deltas[i].vertex { sorted = false }
+	}
+	if sorted { return }
+	let part = deltas[from..end]
+	sort_by(part, (a, b) => a.vertex<b.vertex)
+	for i in 0..len(part) { deltas[from+i] = part[i] }
+}
+
+// What moves each vertex: links[starts[v]..starts[v+1]], in the order of the shapes. `starts` has room for one more than the vertices.
+fn link(rows: [ShapeRow], counts, starts: [int], links: [ShapeLink]) {
+	for i in 0..len(starts) { starts[i] = 0 }
+	// counted one place further on, so that filling the links leaves each start where it belongs
+	for r in rows {
+		if r.vertex+2<len(starts) { starts[r.vertex+2]++ }
+	}
+	for i in 1..len(starts) { starts[i] += starts[i-1] }
+	var i = 0
+	for s in 0..len(counts) {
+		for _ in 0..counts[s] {
+			let v = rows[i].vertex
+			links[starts[v+1]] = ShapeLink { shape: s, row: i }
+			starts[v+1]++
+			i++
+		}
+	}
+}
+
+fn _weighed(weights: [f32]) -> bool {
+	var good = true
+	for w in weights {
+		if !(w>=0.0&&w<=1.0) { good = false }
+	}
+	return good
+}
+
+fn _steady(all: [ShapePoint]) -> bool {
+	var bad = 0
+	for p in all {
+		bad |= int(!_fits(p.px))|int(!_fits(p.py))|int(!_fits(p.pz))|int(!_fits(p.nx))|int(!_fits(p.ny))|int(!_fits(p.nz))|int(!_fits(p.tx))|int(!_fits(p.ty))|int(!_fits(p.tz))
+	}
+	return bad==0
+}
+
+fn _moved(p: ShapePoint, r: ShapeRow, w: f32) -> ShapePoint = ShapePoint {
+	px: p.px+r.px*w, py: p.py+r.py*w, pz: p.pz+r.pz*w
+	nx: p.nx+r.nx*w, ny: p.ny+r.ny*w, nz: p.nz+r.nz*w
+	tx: p.tx+r.tx*w, ty: p.ty+r.ty*w, tz: p.tz+r.tz*w
+}
+
+// The vertices moved by the weights. False with nothing written when a number is wrong.
+fn move_vertices(rows: [ShapeRow], shapes: [ShapeRange], base: [ShapePoint], weights: [f32], out: [ShapePoint], unit: bool) -> bool {
+	if len(base)!=len(out)||len(weights)!=len(shapes)||!_weighed(weights)||!_steady(base) { return false }
+	for i in 0..len(base) { out[i] = base[i] }
+	for s in 0..len(shapes) {
+		let w = weights[s]
+		if w==0.0 { continue }
+		let from = shapes[s].first
+		for i in from..from+shapes[s].count {
+			let r = rows[i]
+			out[r.vertex] = _moved(out[r.vertex], r, w)
+		}
+	}
+	if unit {
+		for i in 0..len(out) { out[i] = _unit(out[i]) }
+	}
+	return true
+}
+
+fn _inverse(x, y, z: f32) -> f32 {
+	let square = f64(x)*f64(x)+f64(y)*f64(y)+f64(z)*f64(z)
+	return square<=1.0e-30 ? f32(1.0) : f32(1.0/sqrt(square))
+}
+
+fn _unit(p: ShapePoint) -> ShapePoint {
+	let n = _inverse(p.nx, p.ny, p.nz)
+	let t = _inverse(p.tx, p.ty, p.tz)
+	return ShapePoint { px: p.px, py: p.py, pz: p.pz, nx: p.nx*n, ny: p.ny*n, nz: p.nz*n, tx: p.tx*t, ty: p.ty*t, tz: p.tz*t }
+}
+
+// The same vertex by vertex, as a graphics card does it.
+fn gather(rows: [ShapeRow], starts: [int], links: [ShapeLink], base: [ShapePoint], weights: [f32], out: [ShapePoint], unit: bool) -> bool {
+	if len(base)!=len(out)||!_weighed(weights)||!_steady(base) { return false }
+	for v in 0..len(starts)-1 {
+		var p = base[v]
+		for i in starts[v]..starts[v+1] {
+			let l = links[i]
+			let w = weights[l.shape]
+			if w!=0.0 { p = _moved(p, rows[l.row], w) }
+		}
+		out[v] = unit ? _unit(p) : p
+	}
+	return true
+}
+
+// Where the vertices stand when the weights move them; false when a number is not finite.
+fn places(rows: [ShapeRow], starts: [int], links: [ShapeLink], points, weights: [f32]) -> bool {
+	if len(points)!=(len(starts)-1)*3||!_weighed(weights) { return false }
+	var bad = 0
+	for v in 0..len(starts)-1 {
+		var x = points[v*3]
+		var y = points[v*3+1]
+		var z = points[v*3+2]
+		for i in starts[v]..starts[v+1] {
+			let l = links[i]
+			let w = weights[l.shape]
+			let r = rows[l.row]
+			x += r.px*w
+			y += r.py*w
+			z += r.pz*w
+		}
+		bad |= int(!(abs(x)<=f32(3.4028235e38)))|int(!(abs(y)<=f32(3.4028235e38)))|int(!(abs(z)<=f32(3.4028235e38)))
+		points[v*3] = x
+		points[v*3+1] = y
+		points[v*3+2] = z
+	}
+	return bad==0
+}
+
+// ---- shapes for other vertices ----
+
+// For each shape the row of each vertex, or -1.
+fn _find(rows: [ShapeRow], from, end: int, at: [int]) {
+	for i in 0..len(at) { at[i] = -1 }
+	for i in from..end { at[rows[i].vertex] = i }
+}
+
+// Shapes for vertices that are copies: `source` says of which. `counts` gets the new counts, `state` is WRONG for a vertex that is not there.
+fn copied(rows: [ShapeRow], counts: [int], vertices: int, source, state: [int]) -> [ShapeRow] {
+	state[0] = FINE
+	for v in source {
+		if v<0||v>=vertices {
+			state[0] = WRONG
+			return []
+		}
+	}
+	let out: [ShapeRow] = []
+	let at = array(vertices, -1)
+	var from = 0
+	for s in 0..len(counts) {
+		let end = from+counts[s]
+		_find(rows, from, end, at)
+		let first = len(out)
+		for v in 0..len(source) {
+			let i = at[source[v]]
+			if i<0 { continue }
+			if len(out)>=MOST_DELTAS {
+				state[0] = MANY
+				return []
+			}
+			push(out, _renamed(rows[i], v))
+		}
+		counts[s] = len(out)-first
+		from = end
+	}
+	return out
+}
+
+// Shapes for vertices that lie on triangles of the first ones: for each of them a place.
+fn spread(rows: [ShapeRow], counts: [int], vertices: int, triangles: [int], spots: [ShapeSpot], state: [int]) -> [ShapeRow] {
+	state[0] = FINE
+	let out: [ShapeRow] = []
+	let at = array(vertices, -1)
+	var from = 0
+	for s in 0..len(counts) {
+		let end = from+counts[s]
+		_find(rows, from, end, at)
+		let first = len(out)
+		for v in 0..len(spots) {
+			let t = spots[v].triangle*3
+			let a = at[triangles[t]]
+			let b = at[triangles[t+1]]
+			let c = at[triangles[t+2]]
+			if a<0&&b<0&&c<0 { continue }
+			var d = still(v)
+			if a>=0 { d = _plus(d, rows[a], spots[v].a) }
+			if b>=0 { d = _plus(d, rows[b], spots[v].b) }
+			if c>=0 { d = _plus(d, rows[c], spots[v].c) }
+			if !_good(d) {
+				state[0] = WRONG
+				return []
+			}
+			if _idle(d) { continue }
+			if len(out)>=MOST_DELTAS {
+				state[0] = MANY
+				return []
+			}
+			push(out, _row(d, v))
+		}
+		counts[s] = len(out)-first
+		from = end
+	}
+	return out
+}
+
+fn _plus(d: ShapeDelta, r: ShapeRow, w: f32) -> ShapeDelta = ShapeDelta {
+	vertex: d.vertex
+	px: d.px+r.px*w, py: d.py+r.py*w, pz: d.pz+r.pz*w
+	nx: d.nx+r.nx*w, ny: d.ny+r.ny*w, nz: d.nz+r.nz*w
+	tx: d.tx+r.tx*w, ty: d.ty+r.ty*w, tz: d.tz+r.tz*w
+}
+
+// Puts rows in the order of their vertices; false when two are of one vertex.
+fn _settle(rows: [ShapeRow], from, end: int) -> bool {
+	var sorted = true
+	for i in from+1..end {
+		if rows[i-1].vertex>=rows[i].vertex { sorted = false }
+	}
+	if sorted { return true }
+	let keys = array(end-from, long(0))
+	for i in from..end { keys[i-from] = long(rows[i].vertex)<<32|long(i-from) }
+	sort(keys)
+	let part = rows[from..end]
+	for i in 0..len(keys) {
+		if i>0&&keys[i]>>32==keys[i-1]>>32 { return false }
+		rows[from+i] = part[int(keys[i]&0xffffffff)]
+	}
+	return true
+}
+
+fn _renamed(r: ShapeRow, vertex: int) -> ShapeRow = ShapeRow {
+	vertex, unused1: 0, unused2: 0, unused3: 0, px: r.px, py: r.py, pz: r.pz, pw: 0.0
+	nx: r.nx, ny: r.ny, nz: r.nz, nw: 0.0, tx: r.tx, ty: r.ty, tz: r.tz, tw: 0.0
+}
+
+// Several sets of the same shapes become one: this puts the rows of one set into `out`, for each shape from the row `to` on, which then
+// stands behind them. `ids` has the number that each vertex of the set gets.
+fn join(rows: [ShapeRow], shapes: [ShapeRange], ids, to: [int], out: [ShapeRow]) {
+	for s in 0..len(shapes) {
+		let first = shapes[s].first
+		let shift = to[s]-first
+		for i in first..first+shapes[s].count { out[i+shift] = _renamed(rows[i], ids[rows[i].vertex]) }
+		to[s] += shapes[s].count
+	}
+}
+
+// Puts the rows of each shape in the order of their vertices; false when two move one vertex.
+fn settle(rows: [ShapeRow], counts: [int]) -> bool {
+	var from = 0
+	for n in counts {
+		if !_settle(rows, from, from+n) { return false }
+		from += n
+	}
+	return true
+}
+
+// Offsets of new vertices that are copies of old ones: pairs of an old and a new vertex.
+fn doubled(rows: [ShapeRow], counts, pairs: [int], vertices: int, state: [int]) -> [ShapeRow] {
+	state[0] = FINE
+	let out: [ShapeRow] = []
+	let at = array(vertices, -1)
+	var from = 0
+	for s in 0..len(counts) {
+		let end = from+counts[s]
+		_find(rows, from, end, at)
+		let first = len(out)
+		for i in from..end { push(out, rows[i]) }
+		for p in 0..len(pairs)/2 {
+			let i = at[pairs[p*2]]
+			if i>=0 { push(out, _renamed(rows[i], pairs[p*2+1])) }
+		}
+		if len(out)>MOST_DELTAS { state[0] = MANY } else if !_settle(out, first, len(out)) { state[0] = TWICE }
+		if state[0]!=FINE { return [] }
+		counts[s] = len(out)-first
+		from = end
+	}
+	return out
+}
+
+// ---- the brush of an author ----
+
+// How strongly a brush works at a distance.
+fn falloff(square, radius: f32) -> f32 {
+	if square>=radius*radius { return 0.0 }
+	let t = sqrt(square)/radius
+	return (f32(1.0)-t)*(f32(1.0)-t)*(f32(1.0)+f32(2.0)*t)
+}
+
+fn _square(points: [f32], i: int, x, y, z: f32) -> f32 {
+	let dx = points[i*3]-x
+	let dy = points[i*3+1]-y
+	let dz = points[i*3+2]-z
+	return dx*dx+dy*dy+dz*dz
+}
+
+// One stroke: the offsets with what the brush adds, or none when it touches nothing. With `mirror` the other side of x = 0 gets the same.
+fn stroke(deltas: [ShapeDelta], points: [f32], centre: int, radius, x, y, z: f32, mirror: bool) -> [ShapeDelta] {
+	let cx = points[centre*3]
+	let cy = points[centre*3+1]
+	let cz = points[centre*3+2]
+	let n = len(points)/3
+	let at = array(n, -1)
+	let out = copy(deltas)
+	for i in 0..len(deltas) {
+		let v = deltas[i].vertex
+		if v<n&&at[v]<0 { at[v] = i }
+	}
+	var changed = false
+	let twin = mirror&&abs(cx)>f32(1e-6)
+	for v in 0..n {
+		let direct = falloff(_square(points, v, cx, cy, cz), radius)
+		let other = twin ? falloff(_square(points, v, -cx, cy, cz), radius) : f32(0.0)
+		if direct<=0.0&&other<=0.0 { continue }
+		changed = true
+		if at[v]<0 {
+			at[v] = len(out)
+			push(out, still(v))
+		}
+		var d = out[at[v]]
+		// what lies in the plane of the mirror stays there
+		if !(mirror&&abs(points[v*3])<f32(1e-6)) { d.px += x*direct+(-x)*other }
+		d.py += y*direct+y*other
+		d.pz += z*direct+z*other
+		out[at[v]] = d
+	}
+	return changed ? out : []
+}
+
+test "a shape moves its vertex and a link finds it" {
+	var d = still(1)
+	d.px = 2.0
+	let counts = [2]
+	let state = [0]
+	let room = [_row(d, 0), _row(d, 0)]
+	assert pack(3, [d, still(0)], counts, state, room)==1
+	let rows = room[..1]
+	assert state[0]==FINE&&counts[0]==1
+	let starts = array(4, 0)
+	let links = array(1, ShapeLink { shape: 9, row: 9 })
+	link(rows, counts, starts, links)
+	assert starts[1]==0&&starts[2]==1&&links[0].shape==0&&links[0].row==0
+	let shapes = [ShapeRange { first: 0, count: 1, unused1: 0, unused2: 0 }]
+	let one = ShapePoint { px: 1.0, py: 1.0, pz: 1.0, nx: 1.0, ny: 1.0, nz: 1.0, tx: 1.0, ty: 1.0, tz: 1.0 }
+	let base = array(3, one)
+	let a = array(3, one)
+	let b = array(3, one)
+	assert move_vertices(rows, shapes, base, [0.5], a, true)&&gather(rows, starts, links, base, [0.5], b, true)
+	assert a[1].px==2.0&&b[1].px==2.0&&a[0].nx==b[0].nx
+	assert !move_vertices(rows, shapes, base, [1.5], a, true)
+	pack(3, [d, d], [2], state, room)
+	assert state[0]==TWICE
+}

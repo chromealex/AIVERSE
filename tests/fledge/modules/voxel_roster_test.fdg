@@ -1,0 +1,111 @@
+use game/archive as ar
+use game/digest
+use game/num
+use game/vec
+use game/voxel_content as content
+use game/voxel_roster as roster
+use game_data as data
+use voxel_ticks as ticks
+
+fn _content() -> content.Content! {
+	return content.read(data.parse("{\"blocks\":[{\"name\":\"stone\"}],\"voxelGen\":{\"stone\":\"stone\",\"biomes\":[{\"surface\":\"stone\",\"filler\":\"stone\"}]},\"voxelGame\":{\"maxPlayers\":2,\"startItems\":[{\"block\":\"stone\",\"count\":7}]}}")?)?
+}
+
+fn _sample(c: content.Content) -> roster.Roster {
+	let r = roster.start(c, vec.new_v3(), 1)
+	let p = r.players[0]
+	p.active = true
+	p.health = -3
+	p.respawn_at = 4000000000
+	p.deaths = 4
+	p.hurt_at = 9
+	p.hotbar[0] = roster.Item { block: 0, count: 0 }
+	p.hotbar[1] = roster.Item { block: 1, count: 64 }
+	p.selected = 1
+	p.breaking = ticks.Spot { x: -1, y: 12, z: -4 }
+	p.has_breaking = true
+	p.break_progress = 7
+	p.last_buttons = 3
+	p.place_ready_at = 101
+	p.attack_ready_at = 109
+	p.last_sequence = 8
+	p.input.forward = -995
+	p.input.right = 321
+	p.input.buttons = 13
+	p.input.slot = 2
+	p.input.sequence = 9
+	let m = roster.mob()
+	m.id = 421
+	m.health = 16
+	m.grounded = true
+	m.target = 1
+	m.path = [ticks.Spot { x: -17, y: 0, z: 2 }, ticks.Spot { x: 7, y: 20, z: -90 }]
+	m.path_index = 1
+	m.repath_at = 62
+	m.attack_at = 102
+	m.hurt_at = 6
+	push(r.mobs, m)
+	r.time = 5000000000
+	r.next_mob = 422
+	return r
+}
+
+fn _hash(r: roster.Roster) -> long {
+	let h = digest.new_hasher()
+	roster.hash(h, r)
+	return digest.value_of(h)
+}
+
+test "voxel roster starts with distinct players and inventory slots" {
+	let c = _content()?
+	let spawn = vec.V3 { x: num.ratio(1,2), y: num.of(5), z: num.of(-3) }
+	let r = roster.start(c, spawn, 10)
+	assert len(r.players)==2&&r.players[1].slot==2&&r.players[0].body.pos==spawn
+	assert !r.players[0].active&&r.players[0].health==20
+	r.players[0].hotbar[0].count = 3
+	assert r.players[1].hotbar[0].count==7&&r.players[0].hotbar[1].count==0
+	r.players[1].body.yaw = num.ratio(1,4)
+	let a = ar.writer()
+	assert roster.io(a,r,c)
+	let restored = roster.start(c, vec.new_v3(), 2)
+	assert roster.io(ar.reader(a.data),restored,c)
+	assert restored.spawn==spawn&&restored.players[1].body.yaw==num.ratio(1,4)
+	assert _hash(r)==_hash(restored)
+}
+
+test "voxel roster matches VoxelGame archive and hashState byte order" {
+	let c = _content()?
+	let r = _sample(c)
+	let a = ar.writer()
+	assert roster.io(a,r,c)
+	let h = digest.new_hasher()
+	digest.raw(h, a.data)
+	// Native probe with zero Real fields so the reference covers either numeric mode.
+	assert len(a.data)==367&&digest.value_of(h)==169120167115224708
+	assert _hash(r)==3521641743077031404
+	let restored = roster.start(c, vec.new_v3(), 0)
+	let reader = ar.reader(a.data)
+	assert roster.io(reader,restored,c)&&ar.left(reader)==0
+	assert _hash(restored)==_hash(r)
+	assert restored.players[0].respawn_at==4000000000&&restored.players[0].health==-3
+	assert restored.mobs[0].path[1].z==-90
+}
+
+test "voxel roster rejects bad counts slots stacks and partial saves without mutation" {
+	let c = _content()?
+	let a = ar.writer()
+	assert roster.io(a,_sample(c),c)
+	let r = roster.start(c,vec.new_v3(),1)
+	let before = _hash(r)
+	// player count, player slot, block id, stack count, selected slot, mob path count
+	for at in [0,4,96,98,150,287] {
+		let broken = a.data[..]
+		broken[at] = 255
+		assert !roster.io(ar.reader(broken),r,c)
+		assert _hash(r)==before
+	}
+	for i in 0..len(a.data) {
+		assert !roster.io(ar.reader(a.data[..i]),r,c)
+		assert _hash(r)==before
+	}
+}

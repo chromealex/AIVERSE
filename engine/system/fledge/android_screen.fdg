@@ -1,0 +1,133 @@
+// The screen of a game on Android: how large the picture in its window is, and OpenGL ES in it.
+// GPU-TWIN: exempt - calls of the operating system.
+use android_start
+use native
+
+fn _window(name: str, window: long, w, h: int) -> int {
+	let f = native.symbol(native.library(["libandroid.so"]), name)
+	return f==0 ? 0 : native.small(native.call(f, window, w, h, 0, 0))
+}
+
+fn width(window: long) -> int { return _window("ANativeWindow_getWidth", window, 0, 0) }
+
+fn height(window: long) -> int { return _window("ANativeWindow_getHeight", window, 0, 0) }
+
+// Pixels per inch, 0 when the phone does not say
+fn density(assets: long) -> int {
+	let android = native.library(["libandroid.so"])
+	let c = native.call(native.symbol(android, "AConfiguration_new"), 0, 0, 0, 0, 0)
+	native.call(native.symbol(android, "AConfiguration_fromAssetManager"), c, assets, 0, 0, 0)
+	let out = native.small(native.call(native.symbol(android, "AConfiguration_getDensity"), c, 0, 0, 0, 0))
+	native.call(native.symbol(android, "AConfiguration_delete"), c, 0, 0, 0, 0)
+	return out
+}
+
+// A size that the developer asked for wins over everything
+fn asked() -> bool { return android_start.setting("NEMI_RENDER_SCALE")!="" }
+
+// The buffers of the window are made smaller than the screen, and the display enlarges them for free, both for OpenGL ES and Vulkan. A phone of
+// 2400x1080 drew 2.6 million pixels a frame, which simple GPUs cannot do 60 times a second. The short side gets at most 720 pixels, 540 on a weak
+// GPU (Adreno 610: 65 -> 40 ms a frame). NEMI_RENDER_SCALE=<0.25 to 1> says it otherwise (1: as the screen).
+// `size`: the width and height of the buffers, what was last said in the log. The answer: buffer / screen, 0 when the window has no size.
+fn fit(window: long, weak_gpu: bool, factor: f32, size: [int]) -> f32 {
+	_window("ANativeWindow_setBuffersGeometry", window, 0, 0) // back to the size of the screen, to measure it
+	let w = width(window)
+	let h = height(window)
+	if w<=0||h<=0 { return 0.0 }
+	let lines: f32 = weak_gpu ? 540.0 : 720.0
+	var s = min(f32(1.0), lines/f32(min(w, h)))*factor
+	if asked() { s = min(max(f32(android_start.number(android_start.setting("NEMI_RENDER_SCALE"))), f32(0.25)), f32(1.0)) }
+	let less = s<1.0
+	size[0] = less ? max(1, int(f32(w)*s+0.5)) : w
+	size[1] = less ? max(1, int(f32(h)*s+0.5)) : h
+	if less { _window("ANativeWindow_setBuffersGeometry", window, size[0], size[1]) }
+	let scale: f32 = less ? f32(size[0])/f32(w) : f32(1.0)
+	let key = 1+(weak_gpu ? 1 : 0)+2*int(factor*1000.0+0.5)
+	if size[2]!=key {
+		size[2] = key
+		android_start.say(android_start.INFO, $"[gfx] screen {w}x{h}, render {size[0]}x{size[1]} (scale {android_start.digits(f64(scale), 3)})")
+	}
+	return scale
+}
+
+// ---------------------------------------------------------------- OpenGL ES
+// `row` of 6 numbers, zeros at first
+const DISPLAY = 0
+const CONTEXT = 1
+const SURFACE = 2
+const CONFIG = 3
+const SWAP = 4 // the function that shows a frame
+const QUERY = 5
+const WIDTH = 0x3057
+const HEIGHT = 0x3056
+const RENDERER = 0x1F01
+
+fn _egl(name: str, a, b, c, d, e: long) -> long { return native.call(native.symbol(native.library(["libEGL.so"]), name), a, b, c, d, e) }
+
+fn _current(row: [long], surface, context: long) -> bool { return native.small(_egl("eglMakeCurrent", row[DISPLAY], surface, surface, context, 0))!=0 }
+
+// The name of the GPU before the window has a surface, as a weak one gets a smaller picture. A new surface afterwards left the window black on Adreno.
+fn _look(row: [long], gpu: fn(str)) {
+	let all = native.from_text(_egl("eglQueryString", row[DISPLAY], 0x3055, 0, 0, 0), 16384)
+	if !contains(all, "EGL_KHR_surfaceless_context")||asked()||!_current(row, 0, row[CONTEXT]) { return }
+	let get = native.symbol(native.library(["libGLESv3.so"]), "glGetString")
+	gpu(native.from_text(native.call(get, RENDERER, 0, 0, 0, 0), 256))
+	_current(row, 0, 0)
+}
+
+// The display and the context of the game, once. `gpu` gets the name of the GPU, where that is possible so early.
+fn begin(row: [long], gpu: fn(str)) -> bool {
+	if row[CONTEXT]!=0 { return true }
+	if row[DISPLAY]==0 {
+		row[DISPLAY] = _egl("eglGetDisplay", 0, 0, 0, 0, 0)
+		if row[DISPLAY]==0||native.small(_egl("eglInitialize", row[DISPLAY], 0, 0, 0, 0))==0 { return false }
+	}
+	let wish: [int] = [0x3040, 0x40, 0x3033, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 24, 0x3038] // ES 3 in a window, 8 bits a color, 24 of depth
+	let found: [long] = [0]
+	let count: [int] = [0]
+	let chosen = native.small(_egl("eglChooseConfig", row[DISPLAY], native.at_ints(wish), native.at_longs(found), 1, native.at_ints(count)))
+	if chosen==0||count[0]==0 { return false }
+	row[CONFIG] = found[0]
+	let version: [int] = [0x3098, 3, 0x3038]
+	row[CONTEXT] = _egl("eglCreateContext", row[DISPLAY], row[CONFIG], 0, native.at_ints(version), 0)
+	if row[CONTEXT]==0 { return false }
+	_look(row, gpu)
+	return true
+}
+
+// A surface for a new window
+fn open(row: [long], window: long) -> bool {
+	row[SURFACE] = _egl("eglCreateWindowSurface", row[DISPLAY], row[CONFIG], window, 0, 0)
+	if row[SURFACE]==0||!_current(row, row[SURFACE], row[CONTEXT]) { return false }
+	if starts_with(android_start.setting("NEMI_BENCH_UNCAPPED"), "1") { _egl("eglSwapInterval", row[DISPLAY], 0, 0, 0, 0) } // to measure speed
+	let egl = native.library(["libEGL.so"])
+	row[SWAP] = native.symbol(egl, "eglSwapBuffers")
+	row[QUERY] = native.symbol(egl, "eglQuerySurface")
+	return true
+}
+
+fn size(row: [long], out: [int]) -> bool {
+	let one: [int] = [0]
+	if native.small(native.call(row[QUERY], row[DISPLAY], row[SURFACE], WIDTH, native.at_ints(one), 0))==0 { return false }
+	out[0] = one[0]
+	if native.small(native.call(row[QUERY], row[DISPLAY], row[SURFACE], HEIGHT, native.at_ints(one), 0))==0 { return false }
+	out[1] = one[0]
+	return true
+}
+
+fn show(row: [long]) -> bool { return native.small(native.call(row[SWAP], row[DISPLAY], row[SURFACE], 0, 0, 0))!=0 }
+
+// The window goes away, the context stays
+fn close(row: [long]) {
+	if row[SURFACE]==0 { return }
+	_current(row, 0, 0)
+	_egl("eglDestroySurface", row[DISPLAY], row[SURFACE], 0, 0, 0)
+	row[SURFACE] = 0
+}
+
+fn end(row: [long]) {
+	close(row)
+	if row[CONTEXT]!=0 { _egl("eglDestroyContext", row[DISPLAY], row[CONTEXT], 0, 0, 0) }
+	if row[DISPLAY]!=0 { _egl("eglTerminate", row[DISPLAY], 0, 0, 0, 0) }
+	for i in 0..len(row) { row[i] = 0 }
+}

@@ -54,11 +54,7 @@ public:
                 CaveStreamCpuResult out;
                 out.ticket=request;
                 const auto mesh=[&](uint32_t res,int32_t spacing){
-                    if(previewCapCm)return generateCaveMeshSampled(snapshot->settings,request.key,res,spacing,
-                        [&](PointCm p){return caveChartPreviewField(indexed?indexed->field(p):
-                            caveSnapshotFieldCm(*snapshot,p),p,previewCapCm);});
-                    return indexed?generateCaveIndexedSnapshotMesh(*indexed,request.key,res,spacing):
-                        generateCaveSnapshotMesh(*snapshot,request.key,res,spacing);
+                    return generateCaveSnapshotMesh(*snapshot,request.key,res,spacing,previewCapCm);
                 };
                 // Preview cap: fine mesh is a visual fallback ONLY.
                 out.collisionMesh=mesh(resolution,spacingCm);

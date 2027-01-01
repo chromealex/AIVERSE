@@ -1,6 +1,6 @@
 # Meta composition and compact agent context
 
-Reuse the C++20 `nemi::meta` library (`engine/meta`) for economy, store offers,
+Reuse the `nemi::meta` library (`engine/fledge/meta_*.fdg`, called by `engine/meta`) for economy, store offers,
 progression, leaderboards, chat/moderation, friends/clans, items, tournaments and
 LiveOps. Existing algorithms remain the authoritative implementation. The composition
 tool selects definitions and dependencies; it does not generate another implementation.
@@ -17,7 +17,7 @@ python3 tools/meta/kits.py apply --features economy,social,client,ui \
 
 Use `--preset minimal|mobile|competitive|full` instead of features. All 24 catalog
 packages are selectable. Required packages are added automatically. Each selection
-is validated by the actual C++ parser before project files are installed. Existing
+is validated by the rules of the service before project files are installed. Existing
 meta or selected UI directories are refused; game files outside them are preserved.
 
 Output:
@@ -85,6 +85,6 @@ unchanged archives, not active skill paths. Catalog validators check the current
 
 Run meta CTest, `tools/libraries/catalog.py check`, `tools/meta/catalog.py check`,
 `tests/libraries/run.py` and `tests/libraries/native_consumer.py`. The meta suite exercises
-all selected kits with C++ validation, overwrite protection, native object linking and
+all selected kits with validation, overwrite protection, native object linking and
 outbox recovery after a lost reply. `examples/meta` also compiles/runs the actual client.
 Visual/browser and target-platform runtime results must be reported separately.

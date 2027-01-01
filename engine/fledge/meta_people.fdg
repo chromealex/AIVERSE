@@ -1,0 +1,438 @@
+// The parts of the game services that players meet each other in: friends, clans, boards, chat, tournaments; their
+// things and rights; and the accounts of a world that runs on without them.
+
+use json
+use meta_data as base
+use meta_boards as boards
+use meta_chats as chats
+use meta_economy as purse
+
+struct Ask {
+	d: base.Draft
+	// the economy, the boards, the chats and the other definitions of the game
+	economy: json.Value
+	boards: json.Value
+	chats: json.Value
+	rules: json.Value
+	who: base.Caller
+	service: str
+	action: str
+	args: json.Value
+	now: long
+	// the name of the request for receipts
+	operation: str
+}
+
+fn done() -> base.Answer = base.answered(base.nothing())
+
+fn _again() -> base.Answer = base.Answer { code: base.Duplicate, detail: "", data: json.Null }
+
+fn _coded(c: base.Code) -> base.Answer = base.Answer { code: c, detail: "", data: json.Null }
+
+fn _missing(ok: bool) -> !base.Refusal { base.need(ok, base.Missing, "definition or object")? }
+
+fn _allow(ok: bool) -> !base.Refusal { base.need(ok, base.Denied, "permission")? }
+
+fn _room(ok: bool) -> !base.Refusal { base.need(ok, base.Limit, "capacity or limit")? }
+
+fn _target(q: Ask) -> str!base.Refusal {
+	let t = base.id(q.args["target"])?
+	base.require(base.there(q.d, "profiles", t), "unknown player")?
+	return t
+}
+
+fn _pay(q: Ask, cost, reward: {str: long}) -> !base.Refusal {
+	let p = base.row(q.d, "profiles", q.who.player)
+	let _ = purse.transact(q.economy, p, q.operation, cost, reward)?
+	base.save(q.d, "profiles", q.who.player, p)
+}
+
+fn blocked(d: base.Draft, a, b: str) -> bool = base.has_field(base.row(d, "blocks", a), b)||base.has_field(base.row(d, "blocks", b), a)
+
+fn friends(q: Ask) -> base.Answer!base.Refusal {
+	_missing(base.has_field(q.rules, "friends"))?
+	base.only(q.args, ["target"])?
+	let t = _target(q)?
+	let me = q.who.player
+	_allow(t!=me)?
+	let act = q.action
+	if act=="unblock" {
+		base.take(base.open_row(q.d, "blocks", me), t)
+		return done()
+	}
+	if act=="reject" {
+		base.take(base.open_row(q.d, "requests", me), t)
+		return done()
+	}
+	if act=="block"||act=="remove" {
+		base.take(base.open_row(q.d, "friends", me), t)
+		base.take(base.open_row(q.d, "friends", t), me)
+		if act=="block" {
+			base.put(base.open_row(q.d, "blocks", me), t, json.Bool(true))
+			base.take(base.open_row(q.d, "requests", me), t)
+			base.take(base.open_row(q.d, "requests", t), me)
+		}
+		return done()
+	}
+	_allow(!blocked(q.d, me, t))?
+	if base.has_field(base.row(q.d, "friends", me), t) { return done() }
+	if act=="request" {
+		_room(long(base.size(base.row(q.d, "requests", t)))<base.whole_or(q.rules["friends"], "maxRequests", 100))?
+		base.put(base.open_row(q.d, "requests", t), me, json.Bool(true))
+		return done()
+	}
+	base.need(act=="accept", base.Unsupported, act)?
+	_allow(base.has_field(base.row(q.d, "requests", me), t))?
+	let most = base.whole_or(q.rules["friends"], "maxFriends", 100)
+	_room(long(base.size(base.row(q.d, "friends", me)))<most&&long(base.size(base.row(q.d, "friends", t)))<most)?
+	base.put(base.open_row(q.d, "friends", me), t, json.Bool(true))
+	base.put(base.open_row(q.d, "friends", t), me, json.Bool(true))
+	base.take(base.open_row(q.d, "requests", me), t)
+	base.take(base.open_row(q.d, "requests", t), me)
+	return done()
+}
+
+// ---------- clans ----------
+
+fn _invite(q: Ask, clan: json.Value, t: str) -> !base.Refusal {
+	let how = q.rules["clans"]
+	let invites = base.inner(clan, "invites")
+	let most = base.whole_or(how, "maxMembers", 50)*2
+	if long(base.size(invites))>=most {
+		for k in keys(base.fields(invites)) {
+			if base.whole(invites, k)<=q.now { base.take(invites, k) }
+		}
+	}
+	_room(long(base.size(invites))<most)?
+	let lasts = base.whole_or(how, "inviteSeconds", 86400)
+	_room(lasts<=base.MOST-q.now)?
+	base.put(invites, t, base.number(q.now+lasts))
+}
+
+fn clan(q: Ask) -> base.Answer!base.Refusal {
+	_missing(base.has_field(q.rules, "clans"))?
+	let how = q.rules["clans"]
+	let me = q.who.player
+	let act = q.action
+	if act=="create" {
+		base.only(q.args, ["id"])?
+		let name = base.id(q.args["id"])?
+		base.need(!base.there(q.d, "clans", name)&&!base.there(q.d, "membership", me), base.Conflict, "clan exists or already joined")?
+		_pay(q, base.known_bundle(how["createCost"]), {})?
+		base.save(q.d, "clans", name, json.Obj({"members": json.Obj({me: json.Str("owner")}), "invites": base.nothing(), "bank": base.nothing(), "claimed": base.nothing()}))
+		base.save(q.d, "membership", me, json.Str(name))
+		return done()
+	}
+	base.only(q.args, ["id", "target", "role", "asset", "amount", "goal"])?
+	let name = base.id(q.args["id"])?
+	_missing(base.there(q.d, "clans", name))?
+	let g = base.open_row(q.d, "clans", name)
+	let members = base.inner(g, "members")
+	let role = base.text(members, me)
+	let leads = role=="owner"||role=="officer"
+	if act=="join" {
+		_allow(!base.there(q.d, "membership", me)&&base.whole(g["invites"], me)>q.now)?
+		_room(long(base.size(members))<base.whole_or(how, "maxMembers", 50))?
+		base.put(members, me, json.Str("member"))
+		base.take(g["invites"], me)
+		base.save(q.d, "membership", me, json.Str(name))
+		return done()
+	}
+	_allow(role!="")?
+	if act=="invite" {
+		let t = _target(q)?
+		_allow(leads&&!blocked(q.d, me, t)&&!base.there(q.d, "membership", t))?
+		_invite(q, g, t)?
+	} else if act=="transfer"||act=="role" {
+		let t = _target(q)?
+		_allow(role=="owner"&&base.has_field(members, t)&&t!=me)?
+		if act=="transfer" {
+			base.put(members, t, json.Str("owner"))
+			base.put(members, me, json.Str("officer"))
+		} else {
+			let new_role = base.id(q.args["role"])?
+			_allow(new_role=="member"||new_role=="officer")?
+			base.put(members, t, json.Str(new_role))
+		}
+	} else if act=="leave"||act=="kick" {
+		let t = act=="leave" ? me : _target(q)?
+		let theirs = base.text(members, t)
+		_allow(theirs!=""&&(act=="leave"||(leads&&theirs!="owner"&&(theirs!="officer"||role=="owner"))))?
+		base.need(theirs!="owner"||base.size(members)<=1, base.Conflict, "transfer ownership first")?
+		base.take(members, t)
+		base.erase(q.d, "membership", t)
+		if base.size(members)==0 { base.erase(q.d, "clans", name) }
+	} else if act=="donate" {
+		let asset = base.id(q.args["asset"])?
+		let n = base.integer(q.args["amount"], 1, base.MOST)?
+		_missing(base.has_field(q.economy["assets"], asset))?
+		let bank = base.inner(g, "bank")
+		_room(n<=base.MOST-base.whole(bank, asset))?
+		_pay(q, {asset: n}, {})?
+		base.put(bank, asset, base.number(base.whole(bank, asset)+n))
+	} else if act=="goal" {
+		let goal = base.id(q.args["goal"])?
+		let r = how["goals"][goal]
+		_missing(base.is_object(r))?
+		let place = base.pair(me, goal)
+		if base.has_field(g["claimed"], place) { return _again() }
+		base.need(base.whole(g["bank"], base.text(r, "asset"))>=base.whole(r, "amount"), base.Insufficient, "clan goal")?
+		_pay(q, {}, base.known_bundle(r["reward"]))?
+		base.put(base.inner(g, "claimed"), place, json.Bool(true))
+	} else {
+		fail(base.Refused(base.Unsupported, act))
+	}
+	return done()
+}
+
+// ---------- things and rights ----------
+
+fn _worn(equipment: json.Value, thing: str) -> bool {
+	for slot in keys(base.fields(equipment)) {
+		if base.text(equipment, slot)==thing { return true }
+	}
+	return false
+}
+
+fn _fits(rules: json.Value, slot: str) -> bool {
+	for s in json.items(rules["slots"]) {
+		if json.str_of(s)==slot { return true }
+	}
+	return false
+}
+
+fn items(q: Ask) -> base.Answer!base.Refusal {
+	base.only(q.args, ["id", "type", "slot", "inputs"])?
+	let extra = base.open_row(q.d, "extras", q.who.player)
+	let owned = base.inner(extra, "items")
+	let worn = base.inner(extra, "equipment")
+	let one = base.id(q.args["id"])?
+	let act = q.action
+	if act=="grant"||act=="redeem" {
+		_allow(act=="redeem"||q.who.trusted)?
+		let type = base.id(q.args["type"])?
+		let r = q.rules["items"][type]
+		_missing(base.is_object(r))?
+		base.need(!base.has_field(owned, one), base.Conflict, "instance exists")?
+		if act=="redeem" {
+			_missing(base.text(r, "asset")!="")?
+			_pay(q, {base.text(r, "asset"): 1}, {})?
+		}
+		base.put(owned, one, json.Obj({"type": json.Str(type), "level": base.number(0)}))
+		return done()
+	}
+	let item = owned[one]
+	let r = q.rules["items"][base.text(item, "type")]
+	_missing(base.is_object(item)&&base.is_object(r))?
+	if act=="equip" {
+		let slot = base.id(q.args["slot"])?
+		_allow(_fits(r, slot)&&!_worn(worn, one))?
+		base.need(!base.has_field(worn, slot), base.Conflict, "slot occupied")?
+		base.put(worn, slot, json.Str(one))
+		return done()
+	}
+	if act=="unequip" {
+		for slot in keys(base.fields(worn)) {
+			if base.text(worn, slot)==one { base.take(worn, slot) }
+		}
+		return done()
+	}
+	if act=="upgrade" {
+		let level = base.whole(item, "level")
+		_room(level>=0&&level<long(base.size(r["upgradeCosts"])))?
+		_pay(q, base.known_bundle(json.at(r["upgradeCosts"], int(level))), {})?
+		base.put(item, "level", base.number(level+1))
+		return done()
+	}
+	_allow(!_worn(worn, one))?
+	if act=="salvage" {
+		_pay(q, {}, base.known_bundle(r["salvage"]))?
+		base.take(owned, one)
+		return done()
+	}
+	base.need(act=="merge", base.Unsupported, act)?
+	_missing(base.has_field(r, "mergeCount"))?
+	base.require(base.is_list(q.args["inputs"]), "merge inputs")?
+	let used = [one]
+	for x in json.items(q.args["inputs"]) {
+		let k = base.id(x)?
+		base.require(!contains(used, k), "duplicate merge input")?
+		push(used, k)
+	}
+	base.need(long(len(used))==base.whole(r, "mergeCount"), base.Invalid, "merge count includes id")?
+	for k in used { _allow(base.text(owned[k], "type")==base.text(item, "type")&&base.whole(owned[k], "level")==base.whole(item, "level")&&!_worn(worn, k))? }
+	for k in used { base.take(owned, k) }
+	base.put(owned, one, json.Obj({"type": r["mergeTo"], "level": base.number(0)}))
+	return done()
+}
+
+fn entitlement(q: Ask) -> base.Answer!base.Refusal {
+	_allow(q.who.trusted)?
+	let a = q.args
+	base.only(a, ["id", "event", "sequence", "start", "end"])?
+	let name = base.id(a["id"])?
+	let event = "entitlement:"+base.id(a["event"])?
+	_missing(base.has_field(q.rules["entitlements"], name))?
+	let sequence = base.integer(a["sequence"], 1, base.MOST)?
+	let rights = base.inner(base.open_row(q.d, "extras", q.who.player), "rights")
+	base.need(!base.there(q.d, "events", event), base.Conflict, "provider event already processed")?
+	base.need(sequence>base.whole(rights[name], "sequence"), base.Conflict, "stale provider sequence")?
+	base.need(q.action=="grant"||q.action=="revoke", base.Unsupported, q.action)?
+	let start = base.amount(a["start"])?
+	let end = base.amount(a["end"])?
+	base.need(end==0||end>start, base.Invalid, "entitlement interval")?
+	base.put(rights, name, json.Obj({"sequence": base.number(sequence), "start": base.number(start), "end": base.number(end), "revoked": json.Bool(q.action=="revoke")}))
+	base.save(q.d, "events", event, json.Str(base.pair(q.who.player, name)))
+	return done()
+}
+
+// ---------- boards, chat, tournaments ----------
+
+fn board(q: Ask) -> base.Answer!base.Refusal {
+	base.only(q.args, ["id", "score"])?
+	let name = base.id(q.args["id"])?
+	_missing(base.has_field(q.boards, name))?
+	_allow(q.who.trusted)?
+	base.need(q.action=="submit", base.Unsupported, q.action)?
+	let state = base.there(q.d, "boards", name) ? base.row(q.d, "boards", name) : boards.new_board()
+	let out = boards.submit(q.boards[name], state, q.who.player, base.integer(q.args["score"], -base.MOST, base.MOST)?, q.now, q.operation)?
+	base.save(q.d, "boards", name, state)
+	return _coded(out)
+}
+
+fn chat(q: Ask) -> base.Answer!base.Refusal {
+	let a = q.args
+	base.only(a, ["id", "text", "kind", "sequence", "target", "until"])?
+	let name = base.id(a["id"])?
+	_missing(base.has_field(q.chats, name))?
+	let me = q.who.player
+	let trusted = q.who.trusted
+	let may: fn(str, str) -> bool = (user, verb) => user==me&&(verb!="delete"||trusted)
+	let state = base.there(q.d, "chats", name) ? base.row(q.d, "chats", name) : chats.new_chat()
+	var out = base.Ok
+	let act = q.action
+	if act=="send" {
+		base.require(base.is_text(a["text"]), "text")?
+		var kind = "text"
+		if base.has_field(a, "kind") { kind = base.id(a["kind"])? }
+		out = chats.send(q.chats[name], state, me, kind, base.text(a, "text"), q.now, q.operation, may, (kind, said) => true)?
+	} else if act=="read" {
+		out = chats.mark_read(state, me, base.amount(a["sequence"])?, may)?
+	} else if act=="report" {
+		out = chats.report(state, me, base.integer(a["sequence"], 1, base.MOST)?, may)?
+	} else if act=="delete" {
+		out = chats.delete_message(state, me, base.integer(a["sequence"], 1, base.MOST)?, may)?
+	} else if act=="mute" {
+		_allow(trusted)?
+		chats.mute(state, _target(q)?, base.amount(a["until"])?)
+	} else if act=="block"||act=="unblock" {
+		chats.block(state, me, _target(q)?, act=="block")
+	} else {
+		fail(base.Refused(base.Unsupported, act))
+	}
+	base.save(q.d, "chats", name, state)
+	return _coded(out)
+}
+
+fn _settle(q: Ask, name: str, t: json.Value) -> json.Value!base.Refusal {
+	let how = q.rules["tournaments"][name]
+	let entrants = t["entrants"]
+	let rewards = json.items(how["rewards"])
+	let results = base.nothing()
+	for group in base.names(t["groups"]) {
+		let list = boards.page(how["board"], t["groups"][group], base.whole(how, "end")-1, 0, 10000, {}).entries
+		for i in 0..len(list) {
+			let r = list[i]
+			var league = base.whole(entrants[r.player], "league")
+			if long(i)<base.whole(how, "promote") {
+				league = min(league+1, base.whole(how, "maxLeague"))
+			} else if long(i)>=long(len(list))-min(long(len(list)), base.whole(how, "demote")) {
+				league = max(0, league-1)
+			}
+			base.put(base.open_row(q.d, "extras", r.player), "league", base.number(league))
+			base.put(results, r.player, json.Obj({"rank": base.number(long(r.rank)), "league": base.number(league), "score": base.number(r.score)}))
+			if r.rank>len(rewards) { continue }
+			let p = base.row(q.d, "profiles", r.player)
+			let _ = purse.deliver(q.economy, p, purse.Mail { id: "tournament:"+name, reward: base.known_bundle(rewards[r.rank-1]), expires: 0, metadata: base.nothing() })?
+			base.save(q.d, "profiles", r.player, p)
+		}
+	}
+	return results
+}
+
+fn tournament(q: Ask) -> base.Answer!base.Refusal {
+	base.only(q.args, ["id", "score"])?
+	let name = base.id(q.args["id"])?
+	let how = q.rules["tournaments"][name]
+	_missing(base.is_object(how))?
+	let t = base.open_row(q.d, "tournaments", name)
+	let on = q.now>=base.whole(how, "start")&&q.now<base.whole(how, "end")&&!base.flag(t, "closed")
+	let entrants = base.inner(t, "entrants")
+	let groups = base.inner(t, "groups")
+	let me = q.who.player
+	if q.action=="join" {
+		base.need(on, base.Unavailable, "tournament closed")?
+		if base.has_field(entrants, me) { return done() }
+		let league = min(base.whole(base.row(q.d, "extras", me), "league"), base.whole(how, "maxLeague"))
+		let same_league = count(keys(base.fields(entrants)), k => base.whole(entrants[k], "league")==league)
+		let group = $"{league}:{long(same_league)/base.whole(how, "groupSize")}"
+		base.put(entrants, me, json.Obj({"league": base.number(league), "group": json.Str(group)}))
+		if !base.has_field(groups, group) { base.put(groups, group, boards.new_board()) }
+		return done()
+	}
+	_allow(q.who.trusted)?
+	if q.action=="submit" {
+		base.need(on&&base.has_field(entrants, me), base.Unavailable, "not enrolled or closed")?
+		let state = groups[base.text(entrants[me], "group")]
+		return _coded(boards.submit(how["board"], state, me, base.integer(q.args["score"], -base.MOST, base.MOST)?, q.now, q.operation)?)
+	}
+	base.need(q.action=="settle", base.Unsupported, q.action)?
+	base.need(q.now>=base.whole(how, "end"), base.Unavailable, "tournament active")?
+	if base.flag(t, "closed") { return _again() }
+	let results = _settle(q, name, t)?
+	base.put(t, "results", results)
+	base.put(t, "closed", json.Bool(true))
+	return base.answered(results)
+}
+
+// ---------- a world that runs on ----------
+
+const ACCOUNT_BYTES = 65536
+
+// What a player owns in a world that goes on without them (docs/city-server.md). The world's server is the only one
+// that writes: it takes the account when the player enters, stores it while they play and when they leave, and asks who
+// was away too long. Only the last receipt of a player is kept, so saving every minute does not make the state grow.
+fn world(q: Ask, operation: str) -> base.Answer!base.Refusal {
+	_allow(q.who.trusted)?
+	let me = q.who.player
+	let w = base.inner(base.open_row(q.d, "extras", me), "world")
+	if base.has_field(w, "op") { base.erase(q.d, "receipts", base.pair(me, base.text(w, "op"))) }
+	base.put(w, "op", json.Str(operation))
+	if q.action=="absent" {
+		base.only(q.args, ["seconds"])?
+		let seconds = base.amount(q.args["seconds"])?
+		let list: [str] = []
+		for k in base.row_names(q.d, "extras") {
+			let other = base.row(q.d, "extras", k)["world"]
+			if base.has_field(other, "seen")&&!base.flag(other, "online")&&q.now-base.whole(other, "seen")>seconds { push(list, k) }
+		}
+		return base.answered(json.Obj({"players": base.words(list)}))
+	}
+	let out = base.nothing()
+	if q.action=="enter" {
+		base.only(q.args, [])?
+		let known = base.has_field(w, "account")
+		base.put(out, "known", json.Bool(known))
+		if known { base.put(out, "account", w["account"]) }
+		base.put(out, "away", base.number(base.has_field(w, "seen") ? max(0, q.now-base.whole(w, "seen")) : 0))
+		base.put(w, "online", json.Bool(true))
+	} else {
+		base.need(q.action=="save"||q.action=="leave", base.Unsupported, q.action)?
+		base.only(q.args, ["account"])?
+		base.require(base.is_object(q.args["account"])&&len(json.write(q.args["account"]))<=ACCOUNT_BYTES, "account")?
+		base.put(w, "account", q.args["account"])
+		base.put(w, "online", json.Bool(q.action=="save"))
+	}
+	base.put(w, "seen", base.number(q.now))
+	return base.answered(out)
+}

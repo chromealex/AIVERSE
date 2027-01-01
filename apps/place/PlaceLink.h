@@ -54,11 +54,11 @@ public:
     // What to draw: the live client, else the last one that played (frozen world under a "reconnecting" HUD).
     PlaceClient* view() { return playing() ? client_.get() : stale_.get(); }
     bool playing() const { return client_ && client_->ready(); }
-    LinkStatus status() const { return status_; }
+    LinkStatus status() const { return LinkStatus(trip_.status); }
     GateReject rejectReason() const { return reject_; }
-    uint32_t attempts() const { return attempts_; }     // dials so far
-    uint32_t reconnects() const { return reconnects_; } // sessions that came back after a loss
-    uint64_t retryAt() const { return retryAt_; }
+    uint32_t attempts() const { return trip_.attempts; }     // dials so far
+    uint32_t reconnects() const { return trip_.reconnects; } // sessions that came back after a loss
+    uint64_t retryAt() const { return trip_.retryAt; }
     bool dialing() const { return gate_ || client_; }  // an attempt is in progress (else waiting for retryAt)
     bool resumedCharacter() const { return resumed_; }  // the server said this session took over a kept character
     // Best application ping of the last 5 s (the closest to network RTT: one ping also waits for the server tick).
@@ -68,19 +68,17 @@ private:
     void pump(uint64_t now);
     void dialNow(uint64_t now);
     void lost(uint64_t now, LinkStatus next);
+    bool over() const { return status() == LinkStatus::Rejected || status() == LinkStatus::Replaced; }
+    LinkStatus waiting() const { return trip_.ever ? LinkStatus::Reconnecting : LinkStatus::Connecting; }
     void hook();
 
     LinkConfig config_;
     std::unique_ptr<GateClient> gate_;
     std::unique_ptr<PlaceClient> client_, stale_;
     net::Conn* conn_ = nullptr;   // owned by client_ / gate_
-    LinkStatus status_ = LinkStatus::Connecting;
     GateReject reject_ = GateReject::None;
-    bool everPlayed_ = false, wasPlaying_ = false, resumed_ = false, replaced_ = false;
-    uint64_t attemptAt_ = 0, lastSnapshotAt_ = 0, lastSnapshots_ = 0, retryAt_ = 0, suspendedAt_ = 0;
-    uint32_t backoff_ = 0, attempts_ = 0, reconnects_ = 0;
-    uint64_t rng_ = 1;
-    uint32_t pings_[5] = {}, pingIndex_ = 0;
-    uint64_t lastPingSample_ = 0;
+    bool resumed_ = false, replaced_ = false;
+    fledge::place::Trip trip_;
+    fledge::place::Patience patience_;
 };
 }

@@ -13,7 +13,7 @@
   python3 tools/mods/nemi_mod.py pack DIR OUT.zip           a zip players unpack into their mods folder
 
 Keys are the same Ed25519 keys as Studio plugin signing (tools/studio-plugins/sign.py): one author key signs both.
-The game checks mod.sig natively (engine/mods/Ed25519.cpp) over:
+The game checks mod.sig natively (engine/fledge/mods.fdg) over:
   aiverse-mod-1 \\n <game id> \\n <mod id> \\n <version> \\n <sha256 of mod.json bytes>
 Never commit a private key file.
 """

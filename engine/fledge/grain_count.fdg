@@ -1,0 +1,196 @@
+// How many grains of MACRO lie in the view of a camera, before anything hides them: the triangles are cut at the six planes of the view.
+// For the review tool. engine/render/MacroFrustumEstimate.h
+value struct GrainDot {
+	x, y, z: f64
+}
+
+fn _minus(a, b: GrainDot) -> GrainDot = GrainDot { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+
+fn _dot(a, b: GrainDot) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _cross(a, b: GrainDot) -> GrainDot = GrainDot { x: a.y*b.z-a.z*b.y, y: a.z*b.x-a.x*b.z, z: a.x*b.y-a.y*b.x }
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _good(p: GrainDot) -> bool = _finite(p.x)&&_finite(p.y)&&_finite(p.z)
+
+value struct GrainFace {
+	a, b, c: GrainDot
+	chart: f64 // square metres of its material
+	rate: f64 // grains on one of them
+	rate_a, rate_b, rate_c: f64 // at the corners, if `mixed`
+	mixed, both: int // `both`: seen from behind too
+}
+
+value struct GrainLens {
+	eye, right, up, ahead: GrainDot
+	wide, tall: f64 // tangents of half the angles
+	near, far: f64
+	width, height: int // pixels
+}
+
+value struct GrainCount {
+	chart, world: f64 // square metres
+	grains, pixels: f64 // pixels are counted twice where triangles lie one over the other
+	ahead: f64 // metres to what is in the middle, 0: nothing
+	faces: long
+	middle: long // that triangle, or -1
+	good, unused: int
+}
+
+fn _wrong() -> GrainCount = GrainCount { chart: 0.0, world: 0.0, grains: 0.0, pixels: 0.0, ahead: 0.0, faces: 0, middle: -1, good: 0, unused: 0 }
+
+fn _near_one(p: GrainDot) -> bool = abs(_dot(p, p)-1.0)<=0.0001
+
+fn _good_view(v: GrainLens) -> bool {
+	if !_good(v.eye)||!_good(v.right)||!_good(v.up)||!_good(v.ahead) { return false }
+	if !_finite(v.wide)||!_finite(v.tall)||!_finite(v.near)||!_finite(v.far)||v.wide<=0.0||v.tall<=0.0||v.near<=0.0||v.far<=v.near||v.width<=0||v.height<=0 { return false }
+	return _near_one(v.right)&&_near_one(v.up)&&_near_one(v.ahead)&&abs(_dot(v.right, v.up))<0.0001&&abs(_dot(v.right, v.ahead))<0.0001&&
+		abs(_dot(v.up, v.ahead))<0.0001
+}
+
+value struct _Corner {
+	x, y, z: f64 // z: ahead of the camera
+	u, v: f64 // parts of the second and the third corner
+}
+
+fn _between(a, b: _Corner, t: f64) -> _Corner {
+	return _Corner { x: a.x+(b.x-a.x)*t, y: a.y+(b.y-a.y)*t, z: a.z+(b.z-a.z)*t, u: a.u+(b.u-a.u)*t, v: a.v+(b.v-a.v)*t }
+}
+
+fn _inside(a: _Corner, v: GrainLens, plane: int) -> f64 {
+	return match plane {
+		0 => a.z-v.near,
+		1 => v.far-a.z,
+		2 => v.wide*a.z+a.x,
+		3 => v.wide*a.z-a.x,
+		4 => v.tall*a.z+a.y,
+		_ => v.tall*a.z-a.y
+	}
+}
+
+fn _seen(p, eye: GrainDot, v: GrainLens, second, third: f64) -> _Corner {
+	let d = _minus(p, eye)
+	return _Corner { x: _dot(d, v.right), y: _dot(d, v.up), z: _dot(d, v.ahead), u: second, v: third }
+}
+
+// What is left of `n` corners at one plane. -1: numbers too large.
+fn _cut(from: [_Corner], n: int, v: GrainLens, plane: int, to: [_Corner]) -> int {
+	var out = 0
+	var before = from[n-1]
+	var side = _inside(before, v, plane)
+	for i in 0..n {
+		let now = from[i]
+		let other = _inside(now, v, plane)
+		if !_finite(side)||!_finite(other) { return -1 }
+		if (side<0.0)!=(other<0.0) {
+			if out==len(to) { return -1 }
+			to[out] = _between(before, now, min(max(side/(side-other), 0.0), 1.0))
+			out += 1
+		}
+		if other>=0.0 {
+			if out==len(to) { return -1 }
+			to[out] = now
+			out += 1
+		}
+		before = now
+		side = other
+	}
+	return out
+}
+
+fn _good_face(t: GrainFace) -> bool {
+	if !_finite(t.chart)||!_finite(t.rate)||t.chart<0.0||t.rate<0.0 { return false }
+	if t.mixed!=0&&!(_finite(t.rate_a)&&_finite(t.rate_b)&&_finite(t.rate_c)&&t.rate_a>=0.0&&t.rate_b>=0.0&&t.rate_c>=0.0) { return false }
+	return _good(t.a)&&_good(t.b)&&_good(t.c)
+}
+
+fn _rate(t: GrainFace, p: _Corner) -> f64 = max(0.0, t.rate_a*(1.0-p.u-p.v)+t.rate_b*p.u+t.rate_c*p.v)
+
+fn count(faces: [GrainFace], v: GrainLens) -> GrainCount {
+	if !_good_view(v) { return _wrong() }
+	var r = _wrong()
+	r.good = 1
+	let zero = _Corner { x: 0.0, y: 0.0, z: 0.0, u: 0.0, v: 0.0 }
+	let one = array(16, zero) // a triangle that six planes cut has nine corners
+	let two = array(16, zero)
+	for at in 0..len(faces) {
+		let t = faces[at]
+		if !_good_face(t) { return _wrong() }
+		if t.chart==0.0 { continue }
+		let normal = _cross(_minus(t.b, t.a), _minus(t.c, t.a))
+		let world = 0.5*sqrt(_dot(normal, normal))
+		if !_finite(world) { return _wrong() }
+		if world<=0.0||t.both==0&&_dot(normal, _minus(v.eye, t.a))<=0.0 { continue }
+		one[0] = _seen(t.a, v.eye, v, 0.0, 0.0)
+		one[1] = _seen(t.b, v.eye, v, 1.0, 0.0)
+		one[2] = _seen(t.c, v.eye, v, 0.0, 1.0)
+		var n = 3
+		for plane in 0..3 {
+			if n>=3 { n = _cut(one, n, v, plane*2, two) }
+			if n<0 { return _wrong() }
+			if n>=3 { n = _cut(two, n, v, plane*2+1, one) }
+			if n<0 { return _wrong() }
+		}
+		if n<3 { continue }
+		var part = 0.0
+		var screen = 0.0
+		var left = false
+		var right = false
+		for i in 0..n {
+			let p = one[i]
+			let q = one[i+1==n ? 0 : i+1]
+			part += p.u*q.v-q.u*p.v
+			if p.z<=0.0||q.z<=0.0 { return _wrong() }
+			let a = p.x*q.y
+			let b = q.x*p.y
+			let turn = a-b
+			// Rays along an edge that two triangles share may differ by one rounding.
+			let nearly = 0.00000000000000088817841970012523*(abs(a)+abs(b))
+			screen += turn/(p.z*q.z*v.wide*v.tall)
+			left = left||turn>nearly
+			right = right||turn<0.0-nearly
+		}
+		let fraction = min(max(abs(part), 0.0), 1.0)
+		if fraction<=0.0 { continue }
+		if left!=right { // the middle of the picture is inside
+			let along = _dot(normal, v.ahead)
+			if along!=0.0 {
+				let depth = _dot(normal, _minus(t.a, v.eye))/along
+				if depth>=v.near&&depth<=v.far&&(r.ahead==0.0||depth<r.ahead) {
+					r.ahead = depth
+					r.middle = at
+				}
+			}
+		}
+		let area = t.chart*fraction
+		r.chart += area
+		r.world += world*fraction
+		if t.mixed!=0 { // the rate is even between corners: the mean of a triangle is that of its corners
+			let a = one[0]
+			let first = _rate(t, a)
+			for i in 1..n-1 {
+				let b = one[i]
+				let c = one[i+1]
+				let some = abs((b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u))
+				r.grains += t.chart*some*(first+_rate(t, b)+_rate(t, c))/3.0
+			}
+		} else { r.grains += area*t.rate }
+		r.pixels += abs(screen)*0.125*f64(v.width)*f64(v.height)
+		r.faces += 1
+	}
+	return _finite(r.grains)&&_finite(r.world)&&_finite(r.chart)&&_finite(r.pixels) ? r : _wrong()
+}
+
+test "a square before the camera" {
+	let v = GrainLens {
+		eye: GrainDot { x: 0.0, y: 0.0, z: 0.0 }, right: GrainDot { x: 1.0, y: 0.0, z: 0.0 }, up: GrainDot { x: 0.0, y: 1.0, z: 0.0 }, ahead: GrainDot { x: 0.0, y: 0.0, z: -1.0 }, wide: 1.0,
+		tall: 1.0, near: 0.1, far: 10.0, width: 100, height: 100
+	}
+	let t = GrainFace {
+		a: GrainDot { x: -1.0, y: -1.0, z: -2.0 }, b: GrainDot { x: 1.0, y: -1.0, z: -2.0 }, c: GrainDot { x: 1.0, y: 1.0, z: -2.0 }, chart: 2.0, rate: 10.0, rate_a: 0.0, rate_b: 0.0, rate_c: 0.0,
+		mixed: 0, both: 0
+	}
+	let c = count([t], v)
+	assert c.good==1&&c.faces==1&&abs(c.grains-20.0)<0.0000001&&abs(c.pixels-1250.0)<0.0000001
+}

@@ -18,7 +18,7 @@
   GUID-индекс дерева ассетов, распаковка `.unitypackage`, иерархия префабов, вложенные префабы и
   варианты, формат отчёта «точно / приближённо / не перенесено» (`unity_scene.py`). **Переиспользовать,
   не копировать**: вынести общее в `tools/importers/lib/unity/`, импорт эффектов перевести на него.
-- Модели: FBX (ufbx), glTF, OBJ, 3DS и др. грузятся движком напрямую, остальное — `modelconv`
+- Модели: FBX, glTF, OBJ, 3DS и др. грузятся движком напрямую, остальное — `modelconv`
   (`docs/models.md`). Свой конвертер моделей не писать.
 - Ландшафт `heightfield` + `cornersFile` / детализация + сплат (`docs/terrain.md`), 2D-тайлы
   (`RtsTiles`, `templates/tiles2d`), Lua (`docs/scripting.md`), C++-модули (`docs/native-modules.md`),

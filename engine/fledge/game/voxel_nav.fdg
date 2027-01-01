@@ -1,0 +1,123 @@
+// VoxelNav.h, the walking and swimming agent used by VoxelHost::tickMobs.
+// Ordered expansion and PCG draws are part of the match. GPU-TWIN and SIMD exempt.
+use best_first as queue
+use chances
+use game/voxel_content as rules
+use game/voxel_world as world
+use voxel_ticks as t
+
+struct _Node { f, g: int, p, parent: t.Spot }
+struct _Query {
+	w: world.World
+	c: rules.Content
+	goal: t.Spot
+	best: {str: _Node}
+	open: queue.Frontier[_Node]
+}
+
+fn _spot(x, y, z: int) -> t.Spot = t.Spot { x, y, z }
+fn _key(p: t.Spot) -> str = $"{p.x}/{p.y}/{p.z}"
+fn _before(a, b: _Node) -> bool {
+	if a.f!=b.f { return a.f<b.f }
+	if a.g!=b.g { return a.g<b.g }
+	if a.p.x!=b.p.x { return a.p.x<b.p.x }
+	if a.p.y!=b.p.y { return a.p.y<b.p.y }
+	return a.p.z<b.p.z
+}
+
+fn _free(w: world.World, c: rules.Content, x, y, z: int) -> bool {
+	let id = world.block(w, x, y, z)
+	return id>=0&&!c.solid[id]
+}
+
+fn _stand(w: world.World, c: rules.Content, p: t.Spot) -> bool {
+	let feet = world.block(w, p.x, p.y, p.z)
+	if feet<0||c.solid[feet]||!_free(w, c, p.x, p.y+1, p.z) { return false }
+	if c.fluid[feet] { return true }
+	let below = world.block(w, p.x, p.y-1, p.z)
+	return below>=0&&c.solid[below]
+}
+
+// Only asked at a standable spot.
+fn _wet(w: world.World, c: rules.Content, p: t.Spot) -> bool = c.fluid[world.block(w, p.x, p.y, p.z)]
+
+fn spawn_spot(w: world.World, c: rules.Content, center: t.Spot, dark: int, rng: [long]) -> t.Spot? {
+	for i in 0..24 {
+		let dx = int(chances.below(rng, 49))-24
+		let dz = int(chances.below(rng, 49))-24
+		let dy = int(chances.below(rng, 25))-12
+		if dx*dx+dz*dz<144 { continue }
+		var p = _spot(center.x+dx, center.y+dy, center.z+dz)
+		for j in 0..12 {
+			if _stand(w, c, p) { break }
+			p = _spot(p.x, p.y-1, p.z)
+		}
+		if !_stand(w, c, p)||_wet(w, c, p) { continue }
+		let l = world.light(w, p.x, p.y, p.z)
+		if max((l>>4)-dark, l&15)<=7 { return p }
+	}
+	return none
+}
+
+fn _offer(q: _Query, p, parent: t.Spot, g: int) {
+	let k = _key(p)
+	if has(q.best, k)&&q.best[k].g<=g { return }
+	let h = 10*(abs(p.x-q.goal.x)+abs(p.z-q.goal.z))+8*abs(p.y-q.goal.y)
+	let node = _Node { f: g+h, g, p, parent }
+	q.best[k] = node
+	queue.add(q.open, node)
+}
+
+fn _clear(q: _Query, from, to: t.Spot) -> bool {
+	if to.y>from.y { return _free(q.w, q.c, from.x, from.y+2, from.z) }
+	for y in to.y+1..from.y+1 {
+		if !_free(q.w, q.c, to.x, y, to.z)||!_free(q.w, q.c, to.x, y+1, to.z) { return false }
+	}
+	return true
+}
+
+fn _expand(q: _Query, node: _Node) {
+	let p = node.p
+	for side in 0..4 {
+		let dx = side==0 ? -1 : (side==1 ? 1 : 0)
+		let dz = side==2 ? -1 : (side==3 ? 1 : 0)
+		for dy in [1, 0, -1, -2, -3] {
+			let to = _spot(p.x+dx, p.y+dy, p.z+dz)
+			if !_stand(q.w, q.c, to)||!_clear(q, p, to) { continue }
+			_offer(q, to, p, node.g+10+(dy>0 ? 5 : -2*dy)+(_wet(q.w, q.c, to) ? 10 : 0))
+			break
+		}
+	}
+	if _wet(q.w, q.c, p) {
+		for dy in [1, -1] {
+			let to = _spot(p.x, p.y+dy, p.z)
+			if _stand(q.w, q.c, to) { _offer(q, to, p, node.g+12) }
+		}
+	}
+}
+
+fn mob_path(w: world.World, c: rules.Content, start, goal: t.Spot) -> [t.Spot] {
+	if !_stand(w, c, start) { return [] }
+	let q = _Query { w, c, goal, best: {}, open: queue.frontier(_before) }
+	_offer(q, start, start, 0)
+	var expanded = 0
+	while len(q.open.heap)>0 {
+		let node = queue.take(q.open)
+		let p = node.p
+		if q.best[_key(p)].g<node.g { continue }
+		if abs(p.x-goal.x)+abs(p.y-goal.y)+abs(p.z-goal.z)<=1 {
+			let route = [p]
+			var at = node
+			while at.g!=0 {
+				push(route, at.parent)
+				at = q.best[_key(at.parent)]
+			}
+			reverse(route)
+			return route
+		}
+		expanded++
+		if expanded>c.mob_path_nodes { break }
+		_expand(q, node)
+	}
+	return []
+}

@@ -1,0 +1,54 @@
+// Heaps of {first key, second key, number, its high half or 0} in a buffer: the least on top, by the keys and then by the number,
+// the third word before the fourth.
+
+fn before(a, b: uvec4) -> bool {
+	if a.x!=b.x { return a.x<b.x }
+	if a.y!=b.y { return a.y<b.y }
+	if a.z!=b.z { return a.z<b.z }
+	return a.w<b.w
+}
+
+// Adds an item to the heap of n items at `base`. The host makes sure of n < room before.
+fn push(heap: [uvec4], base, n: u32, item: uvec4) {
+	var k = n
+	while k>0 {
+		let above = (k-1)/2
+		let other = heap[base+above]
+		if !before(item, other) { break }
+		heap[base+k] = other
+		k = above
+	}
+	heap[base+k] = item
+}
+
+// Takes the top off: n-1 items are left.
+fn pop(heap: [uvec4], base, n: u32) -> uvec4 {
+	let top = heap[base]
+	let left = n-1
+	let last = heap[base+left]
+	var k = u32(0)
+	while true {
+		var c = 2*k+1
+		if c>=left { break }
+		var child = heap[base+c]
+		if c+1<left {
+			let right = heap[base+c+1]
+			if before(right, child) {
+				child = right
+				c += 1
+			}
+		}
+		if !before(child, last) { break }
+		heap[base+k] = child
+		k = c
+	}
+	if left>0 { heap[base+k] = last }
+	return top
+}
+
+// Adds an item if there is place for it. Returns how many there are: n again if it was full.
+fn offer(heap: [uvec4], base, room, n: u32, item: uvec4) -> u32 {
+	if n>=room { return n }
+	push(heap, base, n, item)
+	return n+1
+}

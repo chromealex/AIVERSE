@@ -1,0 +1,390 @@
+// Rings on drawn water (engine/world/NereidRipples.h): what falls in, climbs out or swims leaves rings, which grow, drift with the current and
+// the wind, and fade. A tile of water draws the 16 nearest that touch it. Only for the picture; nothing here goes back into the simulation.
+//
+// engine/compute/shaders/ripples.fdg chooses the rings of many tiles on the graphics card, with 32-bit numbers.
+use key_spans
+use math
+
+value struct Ripple {
+	water, source: u64 // names; the water one less than the name of its tiles, the largest number for none
+	x, y, z: f64
+	age, life: f32 // seconds
+	speed: f32 // how fast the ring grows
+	start: f32 // its radius at first
+	strength, wide: f32
+	way_x, way_z: f32 // where a swimmer goes, length 1
+	kind: u8
+}
+
+const KIND_IN = 1
+const KIND_OUT = 2
+const KIND_WAKE = 3
+const KIND_OTHER_WATER = 4
+
+const NOTHING: u64 = 18446744073709551615
+const MOST = 16 // rings of a tile
+const BAND = 2.5 // metres that a ring is wide at most
+
+// The ring behind a swimmer is an ellipse. The same numbers as in engine/render/shaders/lit.fdg.
+const ALONG = 0.75
+const ACROSS = 1.35
+
+// New rings whose place, water, kind, `start`, `strength` and way are known. Not all kinds make one; those that do stand at the front. Gives
+// how many.
+fn begin(all: [Ripple]) -> int {
+	var n = 0
+	for i in 0..len(all) {
+		var r = all[i]
+		let k = int(r.kind)
+		if k<KIND_IN||k>KIND_OTHER_WATER { continue }
+		let wake = k==KIND_WAKE
+		r.start = min(max(r.start, f32(0.05)), f32(100.0))
+		r.strength = min(max(r.strength, f32(0.0)), f32(16.0))
+		r.life = wake ? f32(2.2) : f32(3.5)
+		r.speed = wake ? f32(2.5) : f32(4.5)
+		r.wide = wake ? f32(0.11) : f32(0.22)
+		if !wake {
+			r.way_x = 0.0
+			r.way_z = 0.0
+		}
+		all[n] = r
+		n++
+	}
+	return n
+}
+
+fn _wake(r: Ripple) -> bool = int(r.kind)==KIND_WAKE&&(r.way_x!=0.0||r.way_z!=0.0)
+fn _fade(r: Ripple) -> f32 = min(max(f32(1.0)-r.age/r.life, f32(0.0)), f32(1.0))
+fn _radius(r: Ripple) -> f64 = f64(r.start)+f64(r.speed)*f64(r.age)
+
+// Time goes on, and the current carries each ring: `flow` has x and z for each. Gives how many are left; they stand at the front.
+fn grow(all: [Ripple], flow: [f64], seconds: f32) -> int {
+	let dt = f64(min(seconds, f32(0.25)))
+	var n = 0
+	for i in 0..len(all) {
+		let age = all[i].age+f32(dt)
+		if age>=all[i].life { continue }
+		if n<i { all[n] = all[i] }
+		all[n].age = age
+		all[n].x = all[n].x+min(max(flow[2*i], -100.0), 100.0)*dt
+		all[n].z = all[n].z+min(max(flow[2*i+1], -100.0), 100.0)*dt
+		n++
+	}
+	return n
+}
+
+value struct RippleWind { x, z, gust, takes: f32 }
+
+// Wind pushes the rings a little: `wind` has for each the speed to x and z, how much of a gust it is and how much the water takes of it.
+fn blow(all: [Ripple], wind: [RippleWind], seconds: f32) {
+	let dt = min(f64(seconds), 0.25)
+	for i in 0..len(all) {
+		let w = wind[i]
+		if !(w.x-w.x+(w.z-w.z)+(w.gust-w.gust)+(w.takes-w.takes)==0.0) { continue }
+		let weight = 0.07*_part(w.takes)*(0.35+0.65*_part(w.gust))
+		all[i].x = all[i].x+min(max(f64(w.x), -100.0), 100.0)*dt*weight
+		all[i].z = all[i].z+min(max(f64(w.z), -100.0), 100.0)*dt*weight
+	}
+}
+
+fn _part(v: f32) -> f64 = min(max(f64(v), 0.0), 1.0)
+
+value struct _Slot {
+	far: f64
+	water: int // which of the names, below 0 for none
+	bucket: int
+}
+
+// The boxes of the rings, to ask for them by tile: waters by name, and in each from west to east, in stripes of the same width, which is as
+// good for the questions as an exact order. Gives how many there are, or -1 if the numbers of one are not good.
+fn spans(all: [Ripple], out: [key_spans.KeySpan]) -> int {
+	let slots = array(len(all), _Slot { far: 0.0, water: -1, bucket: 0 })
+	let names: [u64] = []
+	let seats = array(512, 0) // where a name stands in `names`, one more
+	var last = NOTHING
+	var number = -1
+	var low = 1.0e15
+	var high = -1.0e15
+	for i in 0..len(all) {
+		let r = all[i]
+		if r.water!=last {
+			last = r.water
+			number = last==NOTHING ? -1 : _number(names, seats, last)
+		}
+		if number<0 { continue }
+		let far = _far(r)
+		if !(abs(r.x)+far<1.0e15)||!(abs(r.z)+far<1.0e15) { return -1 }
+		slots[i] = _Slot { far, water: number, bucket: 0 }
+		low = min(low, r.x-far)
+		high = max(high, r.x-far)
+	}
+	if len(names)==0 { return 0 }
+	let sorted = names[0..]
+	sort(sorted)
+	let stripes = max(512/len(names), 8)
+	let start = array(len(names), 0) // the first bucket of a water
+	for i in 0..len(sorted) { start[_number(names, seats, sorted[i])] = i*stripes }
+	let wide = max((high-low)*1.000001/f64(stripes), 1.0e-3)
+	let per = 1.0/wide
+	let after = array(len(names)*stripes+1, 0)
+	for i in 0..len(all) {
+		let s = slots[i]
+		if s.water<0 { continue }
+		let b = start[s.water]+int((all[i].x-s.far-low)*per)
+		slots[i].bucket = b
+		after[b+1] = after[b+1]+1
+	}
+	for b in 1..len(after) { after[b] = after[b]+after[b-1] }
+	let count = after[len(after)-1]
+	for i in 0..len(all) {
+		let s = slots[i]
+		if s.water<0 { continue }
+		let k = after[s.bucket]
+		after[s.bucket] = k+1
+		let r = all[i]
+		let west = low+(f64(s.bucket-start[s.water])-0.001)*wide
+		out[k] = key_spans.KeySpan { key: r.water+1, west, east: r.x+s.far, south: r.z-s.far, north: r.z+s.far, reach: 0.0, index: i, unused: 0 }
+	}
+	var key: u64 = 0
+	var reach = 0.0
+	for k in 0..count {
+		reach = out[k].key==key ? max(reach, out[k].east) : out[k].east
+		key = out[k].key
+		out[k].reach = reach
+	}
+	return count
+}
+
+// Which of `names` a name is; a new one is put at the end. There are 512 seats for at most 256 names.
+fn _number(names: [u64], seats: [int], name: u64) -> int {
+	var at = int(unchecked(name*11400714819323198485)>>55)
+	while seats[at]!=0 {
+		if names[seats[at]-1]==name { return seats[at]-1 }
+		at = at+1&511
+	}
+	push(names, name)
+	seats[at] = len(names)
+	return len(names)-1
+}
+
+// How far from its middle a ring may touch a tile; a little more, so that none at the edge is lost by rounding.
+fn _far(r: Ripple) -> f64 {
+	let far = (_radius(r)+BAND)/(_wake(r) ? ALONG : 1.0)
+	return far+1.7763568394002505e-15*max(max(1.0, abs(r.x)), max(abs(r.z), far))
+}
+
+// The best so far, nearest first: how far each is, and which. Lists of the caller for `most`; `count` were offered before this one.
+// Equal ones by index, so that the order in which they come does not matter.
+fn _offer(scores: [f64], at: [int], most, count: int, score: f64, index: int) {
+	let n = min(count, most)
+	if n==most&&!(score<scores[n-1]||score==scores[n-1]&&index<at[n-1]) { return }
+	var i = n<most ? n : n-1
+	while i>0&&(score<scores[i-1]||score==scores[i-1]&&index<at[i-1]) {
+		scores[i] = scores[i-1]
+		at[i] = at[i-1]
+		i -= 1
+	}
+	scores[i] = score
+	at[i] = index
+}
+
+value struct RippleBox {
+	west, east, south, north: f64
+}
+
+// How far the crest of a ring is from the middle of the box, below 0 if it does not touch it.
+fn _touch(t: RippleBox, x, z, ring: f64, wake: bool) -> f64 {
+	let dx = max(max(t.west-x, 0.0), x-t.east)
+	let dz = max(max(t.south-z, 0.0), z-t.north)
+	let outer = wake ? (ring+BAND)/ALONG : ring+BAND
+	if dx>outer||dz>outer||math.hypot(dx, dz)>outer { return -1.0 }
+	let inner = wake ? (ring-BAND)/ACROSS : ring-BAND
+	if inner>0.0&&math.hypot(max(abs(t.west-x), abs(t.east-x)), max(abs(t.south-z), abs(t.north-z)))<inner { return -1.0 }
+	return abs(math.hypot(x-(t.west+t.east)*0.5, z-(t.south+t.north)*0.5)-ring)
+}
+
+// Writes the rings of a tile: 16 times x, z, radius, strength, and 16 times the way, how narrow it is and 1 for the ring of a swimmer.
+fn _write(all: [Ripple], at: [int], n: int, x, z: f64, out: [f32]) {
+	for i in 0..n {
+		let r = all[at[i]]
+		out[4*i] = f32(r.x-x)
+		out[4*i+1] = f32(r.z-z)
+		out[4*i+2] = r.start+r.speed*r.age
+		out[4*i+3] = min(r.strength*_fade(r)*f32(0.12), f32(2.0))
+		if !_wake(r) { continue }
+		let s = 4*(MOST+i)
+		out[s] = r.way_x
+		out[s+1] = r.way_z
+		out[s+2] = f32(ACROSS)
+		out[s+3] = 1.0
+	}
+}
+
+// How the choice went: rings looked at, rings that touch, rings chosen.
+value struct RippleCount {
+	seen, touching, chosen: int
+}
+
+// The nearest rings of a water to a place, wherever they are.
+fn nearest(all: [Ripple], water: u64, x, z, at_x, at_z: f64, most: int, scores: [f64], at: [int], out: [f32]) -> RippleCount {
+	var n = 0
+	if water!=0 {
+		for i in 0..len(all) {
+			if all[i].water!=water-1 { continue }
+			let dx = all[i].x-at_x
+			let dz = all[i].z-at_z
+			_offer(scores, at, most, n, dx*dx+dz*dz, i)
+			n++
+		}
+	}
+	let chosen = min(n, most)
+	_write(all, at, chosen, x, z, out)
+	return RippleCount { seen: len(all), touching: n, chosen }
+}
+
+// The rings that touch a tile, from the one whose crest is nearest to its middle. With `index` it looks only at those that may.
+fn of_tile(
+	all: [Ripple], index: [key_spans.KeySpan], indexed: bool, water: u64, x, z: f64, t: RippleBox, most: int, scores: [f64], at: [int], out: [f32]
+) -> RippleCount {
+	var n = 0
+	var seen = 0
+	if indexed {
+		var i = key_spans.first(index, water, t.west)
+		while i<len(index)&&index[i].key==water&&index[i].west<=t.east {
+			let k = i
+			i++
+			seen++
+			if index[k].east<t.west||index[k].south>t.north||index[k].north<t.south { continue }
+			let r = index[k].index
+			let far = _touch(t, all[r].x, all[r].z, _radius(all[r]), _wake(all[r]))
+			if far<0.0 { continue }
+			_offer(scores, at, most, n, far, r)
+			n++
+		}
+	} else if water!=0 {
+		seen = len(all)
+		for i in 0..len(all) {
+			if all[i].water!=water-1 { continue }
+			let far = _touch(t, all[i].x, all[i].z, _radius(all[i]), _wake(all[i]))
+			if far<0.0 { continue }
+			_offer(scores, at, most, n, far, i)
+			n++
+		}
+	}
+	let chosen = min(n, most)
+	_write(all, at, chosen, x, z, out)
+	return RippleCount { seen, touching: n, chosen }
+}
+
+// What the graphics card gets of a ring (NereidRippleSelectionEvent), and its exact place.
+value struct RippleEvent {
+	x, z, radius, strength: f32
+	way_x, way_z, narrow, wake: f32
+	low, high, a, b: u32 // the name of its water in two halves, nothing
+}
+value struct RipplePlace {
+	x, z, radius: f64
+}
+
+fn events(all: [Ripple], x, z: f64, out: [RippleEvent], places: [RipplePlace]) -> int {
+	var n = 0
+	for r in all {
+		if r.water==NOTHING { continue }
+		let wake = _wake(r)
+		let name = r.water+1
+		out[n] = RippleEvent {
+			x: f32(r.x-x), z: f32(r.z-z), radius: r.start+r.speed*r.age, strength: min(r.strength*_fade(r)*f32(0.12), f32(2.0)), way_x: wake ? r.way_x : f32(0.0),
+			way_z: wake ? r.way_z : f32(0.0), narrow: wake ? f32(ACROSS) : f32(0.0), wake: wake ? f32(1.0) : f32(0.0), low: long(name&4294967295), high: long(name>>32), a: 0, b: 0
+		}
+		places[n] = RipplePlace { x: r.x, z: r.z, radius: _radius(r) }
+		n++
+	}
+	return n
+}
+
+// The same choice as `of_tile` from what was made for the graphics card, where it could not do it.
+fn of_events(all: [RippleEvent], places: [RipplePlace], water: u64, t: RippleBox, most: int, scores: [f64], at: [int], out: [f32]) {
+	let low = long(water&4294967295)
+	let high = long(water>>32)
+	var n = 0
+	for i in 0..len(all) {
+		if long(all[i].low)!=low||long(all[i].high)!=high { continue }
+		let far = _touch(t, places[i].x, places[i].z, places[i].radius, all[i].wake>f32(0.5))
+		if far<0.0 { continue }
+		_offer(scores, at, most, n, far, i)
+		n++
+	}
+	for i in 0..min(n, most) {
+		let e = all[at[i]]
+		out[4*i] = e.x
+		out[4*i+1] = e.z
+		out[4*i+2] = e.radius
+		out[4*i+3] = e.strength
+		let s = 4*(MOST+i)
+		out[s] = e.way_x
+		out[s+1] = e.way_z
+		out[s+2] = e.narrow
+		out[s+3] = e.wake
+	}
+}
+
+const PIECES = 24 // of a drawn ring
+
+// Rings as flat bands a little above the water: x, y, z of 4 corners for each of 24 pieces, seen from (x, y, z). `clear` gets how well each
+// can be seen (0 to 160); one that cannot is left out of the corners.
+fn bands(all: [Ripple], x, y, z: f64, clear: [int]) -> [f32] {
+	let around: [f32] = []
+	for i in 0..PIECES+1 {
+		let turn = f32(6.2831855)*f32(i)/f32(PIECES)
+		push(around, math.cosf(turn))
+		push(around, math.sinf(turn))
+	}
+	let out: [f32] = []
+	for i in 0..len(all) {
+		let r = all[i]
+		let seen = int(min(max(r.strength*_fade(r)*f32(42.0), f32(0.0)), f32(160.0)))
+		clear[i] = seen
+		if seen==0 { continue }
+		let radius = r.start+r.speed*r.age
+		let half = r.wide*(f32(1.0)+r.age*f32(0.2))
+		let inner = max(f32(0.0), radius-half)
+		let outer = radius+half
+		let cx = f32(r.x-x)
+		let cy = f32(r.y-y)+f32(0.035)
+		let cz = f32(r.z-z)
+		for k in 0..PIECES {
+			for c in 0..4 {
+				let far = c<2 ? inner : outer
+				let a = 2*(c==1||c==2 ? k+1 : k)
+				push(out, cx+around[a]*far)
+				push(out, cy)
+				push(out, cz+around[a+1]*far)
+			}
+		}
+	}
+	return out
+}
+
+test "rings grow, drift and end; a tile gets the nearest" {
+	let all: [Ripple] = []
+	for i in 0..40 {
+		push(all, Ripple {
+			water: u64(i%2), source: 0, x: f64(i), y: 0.0, z: 0.0, age: 0.0, life: 0.0, speed: 0.0, start: 1.0, strength: 1.0, wide: 0.0, way_x: 1.0, way_z: 0.0, kind: i==3 ? 0 : 3
+		})
+	}
+	assert begin(all)==39
+	pop(all)
+	let scores = array(16, 0.0)
+	let at = array(16, 0)
+	let out: [f32] = array(128, 0.0)
+	let index = array(39, key_spans.KeySpan { key: 0, west: 0.0, east: 0.0, south: 0.0, north: 0.0, reach: 0.0, index: 0, unused: 0 })
+	assert spans(all, index)==39
+	let t = RippleBox { west: 9.0, east: 11.0, south: -1.0, north: 1.0 }
+	let a = of_tile(all, index, true, 1, 0.0, 0.0, t, 16, scores, at, out)
+	let b = of_tile(all, index, false, 1, 0.0, 0.0, t, 16, scores, at, out)
+	assert a.touching==b.touching&&a.seen<b.seen&&a.chosen==min(16, a.touching)&&out[64]==1.0
+	let still = array(80, 0.0)
+	assert grow(all, still, 9.0)==39
+	for _ in 0..7 { grow(all, still, 9.0) }
+	assert grow(all, still, 9.0)==0
+}

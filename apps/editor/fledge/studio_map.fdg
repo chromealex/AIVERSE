@@ -1,0 +1,331 @@
+// The window of map properties in Studio: may a change of the page go into the map and what it makes of it, players, the lists of roads,
+// waves, triggers and other blocks, and the names of steps in the history. The host, apps/studio-native/StudioSession.cpp, holds the map and
+// says what it needs of it; the answer says what to put where, so that a wrong change leaves the map as it is.
+use game_data as data
+use ops
+
+const _MOST_PLAYERS = 16
+const _RESERVED = " areas waves triggers victory "
+
+fn _is_kind(at: data.Node, name: str, kind: int) -> bool = data.member(at, name).kind==kind
+
+fn _is_true(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _is_whole(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)&&f64(x.text)==floor(f64(x.text))&&abs(f64(x.text))<9.0e15
+
+// A whole number from 0 to below `count`, or -1.
+fn _place(x: data.Node, count: long) -> long {
+	if !_is_whole(x) { return -1 }
+	let i = ops.whole_of(x, -1)
+	return i>=0&&i<count ? i : -1
+}
+
+fn _is_same(a, b: data.Node) -> bool = a.kind==b.kind&&data.write(a)==data.write(b)
+
+fn _is_group(name: str) -> bool = name=="waves"||name=="triggers"
+
+fn _step(kind: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, kind, value)
+	return out
+}
+
+// {"block": a key of the map, "value": what it is now, null to take it away}
+fn _block(key: str, value: data.Node) -> data.Node {
+	let out = _step("block", data.text_of(key))
+	data.put(out, "value", value)
+	return out
+}
+
+fn _unchanged() -> data.Node = data.new_object()
+
+fn _new_trigger(list: data.Node, id: str) -> ! {
+	if id=="" { fail("Missing trigger ID") }
+	for row in list.items {
+		if data.text_in(row, "id", "")==id { fail("Trigger ID already exists") }
+	}
+}
+
+fn _with(list: data.Node, i: long, value: data.Node, remove: bool) -> data.Node {
+	let out = data.new_list()
+	for k in 0..len(list.items) {
+		if k!=i { push(out.items, list.items[k]) } else if !remove { push(out.items, value) }
+	}
+	return out
+}
+
+fn _append(now, change: data.Node, alone: bool) -> data.Node! {
+	let group = data.text_in(change, "group", "")
+	let value = data.member(change, "value")
+	let list = data.member(now, group)
+	if !alone||_is_true(now, "world")||!_is_group(group)||value.kind!=data.OBJECT||data.has_name(now, group)&&list.kind!=data.LIST {
+		fail("Invalid map scenario record")
+	}
+	if group=="triggers" { _new_trigger(list, data.text_in(value, "id", ""))? }
+	let out = data.new_list()
+	for row in list.items { push(out.items, row) }
+	push(out.items, value)
+	return _block(group, out)
+}
+
+fn _record(now, change: data.Node, alone: bool) -> data.Node! {
+	let group = data.text_in(change, "group", "")
+	let list = data.member(now, group)
+	let remove = _is_true(change, "remove")
+	let value = data.member(change, "value")
+	let i = _place(data.member(change, "index"), len(list.items))
+	if !alone||_is_true(now, "world")||!_is_group(group)||list.kind!=data.LIST||i<0||(remove ? data.has_name(change, "value") : value.kind!=data.OBJECT) {
+		fail("Invalid map scenario record")
+	}
+	let old = list.items[i]
+	if !remove&&group=="triggers"&&!_is_same(data.member(old, "id"), data.member(value, "id")) { _new_trigger(list, data.text_in(value, "id", ""))? }
+	if !remove&&_is_same(old, value) { return _unchanged() }
+	return _block(group, _with(list, i, value, remove))
+}
+
+// `now.block` is the block of the map that the change names, if the page may show it.
+fn _extra(now, change: data.Node, alone: bool) -> data.Node! {
+	let remove = _is_true(change, "remove")
+	let text = data.member(change, "text")
+	if !alone||!data.has_name(now, "block")||(remove ? data.has_name(change, "text") : text.kind!=data.TEXT) { fail("Invalid map block change") }
+	let value = remove ? data.nothing() : data.parse(text.text)?
+	let old = data.member(now, "block")
+	let key = data.text_in(change, "key", "")
+	if data.has_name(change, "index") {
+		let i = old.kind==data.LIST ? _place(data.member(change, "index"), len(old.items)) : -1
+		if i<0 { fail("Invalid map block entry") }
+		if !remove&&_is_same(old.items[i], value) { return _unchanged() }
+		let out = _block(key, _with(old, i, value, remove))
+		data.put(out, "kept", ops.truth(true)) // an empty list stays
+		return out
+	}
+	if !remove&&_is_same(old, value) { return _unchanged() }
+	let out = _block(key, value)
+	data.put(out, "kept", ops.truth(!remove))
+	return out
+}
+
+fn _is_size(x: data.Node, most: long) -> bool = _is_whole(x)&&ops.whole_of(x, 0)>=8&&ops.whole_of(x, 0)<=most
+
+fn _is_right(now: data.Node, key: str, value: data.Node) -> bool! {
+	if key=="name"&&value.kind==data.TEXT&&value.text!="" { return true }
+	if _is_true(now, "world") { fail("Unsupported world-space scene property: "+key) }
+	return match key {
+		"roadsOnly" => value.kind==data.TRUTH
+		"victory" => value.kind==data.NOTHING||value.kind==data.OBJECT
+		"size" => value.kind==data.LIST&&len(value.items)==2&&!_is_true(now, "planet")&&_is_size(value.items[0], ops.whole_of(data.member(now, "maxSize"), 0))&&_is_size(value.items[1], ops.whole_of(data.member(now, "maxSize"), 0))
+		_ => false
+	}
+}
+
+fn _plain(now, patch: data.Node) -> data.Node! {
+	for i in 0..len(patch.names) {
+		if !_is_right(now, patch.names[i], patch.items[i])? { fail("Invalid map property: "+patch.names[i]) }
+	}
+	let out = data.new_object()
+	for key in ["name", "roadsOnly", "size", "victory"] {
+		if data.has_name(patch, key)&&!_is_same(data.member(patch, key), data.member(now, key)) { data.put(out, key, data.member(patch, key)) }
+	}
+	return len(out.names)>0 ? _step("set", out) : out
+}
+
+// {"changes", "now"}: "now" has name, world, planet, size, maxSize, roads (how many), roadsOnly, victory, and waves, triggers and block when
+// the change is about them. The answer is {} for no change, {"road": i} to take one out, {"block", "value"} or {"set": {...}} with what is new.
+fn _change(a: ops.Ask) -> data.Node! {
+	let patch = data.member(a.params, "changes")
+	let now = data.member(a.params, "now")
+	if patch.kind!=data.OBJECT { fail("Expected map property changes") }
+	let alone = len(patch.names)==1
+	if data.has_name(patch, "removeRoad") {
+		let i = _place(data.member(patch, "removeRoad"), ops.whole_of(data.member(now, "roads"), 0))
+		if !alone||_is_true(now, "world")||i<0 { fail("Invalid movement road") }
+		return _step("road", ops.whole_node(i))
+	}
+	if data.has_name(patch, "appendScenario") { return _append(now, data.member(patch, "appendScenario"), alone) }
+	if data.has_name(patch, "extraBlock") { return _extra(now, data.member(patch, "extraBlock"), alone) }
+	if data.has_name(patch, "scenarioRecord") { return _record(now, data.member(patch, "scenarioRecord"), alone) }
+	return _plain(now, patch)
+}
+
+// ---- players
+
+fn _is_coordinate(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)&&abs(f64(x.text))<=3.4028235e38
+
+fn _is_start(value: data.Node, planet: bool) -> bool {
+	if value.kind==data.NOTHING { return true }
+	if planet { return value.kind==data.OBJECT } // player_set looks at the body, the face and the borders
+	return value.kind==data.LIST&&len(value.items)==2&&_is_coordinate(value.items[0])&&_is_coordinate(value.items[1])
+}
+
+fn _is_in(list: data.Node, name: str) -> bool {
+	for x in list.items { if x.text==name { return true } }
+	return false
+}
+
+fn _is_player_right(now: data.Node, key: str, value: data.Node) -> bool! {
+	if key=="resources"&&value.kind==data.OBJECT {
+		for i in 0..len(value.names) {
+			let amount = value.items[i]
+			if amount.kind!=data.NUMBER||!is_f64(amount.text)||!(f64(amount.text)>=0.0&&f64(amount.text)<=1.0e6)||!_is_in(data.member(now, "resources"), value.names[i]) {
+				fail("Invalid starting resource: "+value.names[i])
+			}
+		}
+		return true
+	}
+	return match key {
+		"name" => value.kind==data.TEXT
+		"team" => _is_whole(value)&&abs(f64(value.text)+0.5)<=2147483647.5
+		"waves" => value.kind==data.TRUTH
+		"faction" => value.kind==data.TEXT&&(value.text==""||_is_in(data.member(now, "factions"), value.text))
+		"start" => _is_start(value, _is_true(now, "planet"))
+		_ => false
+	}
+}
+
+// {"action", "slot", "changes", "now": {"count", "planet", "factions", "resources"}}. The answer is {"op", "args"}.
+fn _player(a: ops.Ask) -> data.Node! {
+	let q = a.params
+	let now = data.member(q, "now")
+	let action = data.text_in(q, "action", "")
+	let count = ops.whole_of(data.member(now, "count"), 0)
+	let slot = _is_whole(data.member(q, "slot")) ? ops.whole_of(data.member(q, "slot"), 0) : 0
+	if slot<1||(action=="add" ? slot!=count+1||count>=_MOST_PLAYERS : slot>count) { fail("Invalid player slot") }
+	let args = data.new_object()
+	if action=="edit" {
+		let changes = data.member(q, "changes")
+		if changes.kind!=data.OBJECT||len(changes.names)==0 { fail("Expected player changes") }
+		for i in 0..len(changes.names) {
+			if !_is_player_right(now, changes.names[i], changes.items[i])? { fail("Invalid player property: "+changes.names[i]) }
+			data.put(args, changes.names[i], changes.items[i])
+		}
+	} else if action=="remove" {
+		if count<=2 { fail("Keep at least two player slots") }
+	} else if action!="add" { fail("Unknown player action") }
+	data.put(args, "player", ops.whole_node(slot))
+	let out = _step("op", data.text_of(action=="remove" ? "player_remove" : "player_set"))
+	data.put(out, "args", args)
+	return out
+}
+
+// ---- lists
+
+// May the page show and change this block of a map? Areas, waves, triggers and the victory have windows of their own.
+fn _is_open(key: str) -> bool = key!=""&&key[0]!='$'&&!(contains(_RESERVED, " "+key+" ")&&!contains(key, " "))
+
+// The names of the entries of a block: {"key", "entries": [{"id", "name"}, ...]}.
+fn _entries(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	let rows = data.member(a.params, "entries").items
+	for i in 0..len(rows) {
+		let otherwise = data.text_in(rows[i], "name", data.text_in(a.params, "key", "")+"["+str(i)+"]")
+		push(out.items, data.text_of(data.text_in(rows[i], "id", otherwise)))
+	}
+	return out
+}
+
+// The waves and triggers of {"waves", "triggers"}, as one list of names.
+fn _scenario(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	for group in ["waves", "triggers"] {
+		let rows = data.member(a.params, group)
+		if rows.kind!=data.LIST { continue }
+		for i in 0..len(rows.items) {
+			let wave = group=="waves"
+			let time = data.member(rows.items[i], "time")
+			let row = _step("kind", data.text_of(wave ? "wave" : "trigger"))
+			data.put(row, "index", ops.whole_node(i))
+			let named = wave ? "Wave "+str(i+1)+(time.kind==data.NUMBER ? " · "+time.text+" s" : "") : data.text_in(rows.items[i], "id", "Trigger "+str(i+1))
+			data.put(row, "name", data.text_of(named))
+			push(out.items, row)
+		}
+	}
+	return out
+}
+
+// ---- names of steps
+
+let _NAMES = [
+	"studio.selectedRoadSet", "Edit movement road", "studio.mapRegionName", "Rename map region", "studio.mapArea", "Edit map area",
+	"studio.mapPlayer", "Edit map players", "studio.mapPropertiesSet", "Edit map properties", "studio.entityCreate", "Create object",
+	"studio.entityDelete", "Delete", "studio.entitiesDelete", "Delete", "studio.entityDuplicate", "Duplicate", "studio.entitiesDuplicate", "Duplicate",
+	"studio.entityMove", "Reorder", "studio.assetPlace", "Place asset", "studio.componentAdd", "Add component", "studio.componentRemove", "Remove component",
+	"studio.lightAdd", "Add light", "studio.lightUpdate", "Edit light", "studio.lightDelete", "Delete light", "studio.lightingSet", "Edit lighting",
+	"studio.renderLightingSet", "Edit render lighting", "studio.nereidFlowSet", "Edit water", "studio.keepPlayChanges", "Keep play changes",
+	"studio.entitiesAlign", "Align", "studio.newMap", "New map", "studio.planetForestPlant", "Plant on planet",
+	"studio.planetForestMove", "Move planetary plant", "studio.planetForestSet", "Edit planetary forest",
+	"studio.worldProcessAreaBatchMove", "Move EVOLVE region group", "studio.worldProcessAreaBatchResize", "Resize EVOLVE region group",
+]
+
+fn _names_one(values: data.Node, key: str, names: [str]) -> bool {
+	for name in names { if key==name||data.has_name(values, name) { return true } }
+	return false
+}
+
+// {"method", "key", "component", "values", "owner": is one given}: how the history calls the request.
+fn _label(a: ops.Ask) -> data.Node! {
+	let method = data.text_in(a.params, "method", "")
+	let key = data.text_in(a.params, "key", "")
+	let component = data.text_in(a.params, "component", "")
+	let values = data.member(a.params, "values")
+	var out = "Edit"
+	if method=="studio.entitiesAssign" {
+		out = _is_true(a.params, "owner") ? "Change owner" : "Change type"
+	} else if method=="studio.setProperties"||method=="studio.setProperty" {
+		out = key=="" ? "Edit "+(component=="" ? "properties" : component) : "Set "+key
+		if _names_one(values, key, ["x", "y", "z"]) { out = "Move" }
+		if _names_one(values, key, ["scaleX", "scaleY", "scaleZ"]) { out = "Scale" }
+		if _names_one(values, key, ["rotationX", "rotationY", "rotationZ"]) { out = "Rotate" }
+	} else if method=="studio.worldProcessAreaSet" {
+		out = component=="GranularField" ? "Resize GRANULAR field" : "Resize EVOLVE gameplay area"
+	} else {
+		for i in 0..len(_NAMES)/2 { if _NAMES[2*i]==method { out = _NAMES[2*i+1] } }
+	}
+	return data.text_of(out)
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] {
+	return [
+		_part_of("change", _change), _part_of("player", _player), _part_of("scenario", _scenario), _part_of("is_open", a => ops.truth(_is_open(a.params.text))),
+		_part_of("entries", _entries), _part_of("label", _label),
+	]
+}
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "changes of a map" {
+	let now = "'now':{'name':'a','size':[16,16],'maxSize':512,'roads':2,'roadsOnly':false,'waves':[{'time':1},{'time':2}],'triggers':[{'id':'t'}],'block':[{'id':1},{'id':2}]}}"
+	assert _said(_change, "{'changes':{'name':'a','size':[16,16],'roadsOnly':false},"+now)=="{}"
+	assert _said(_change, "{'changes':{'name':'b','size':[16,32]},"+now)=="{'set':{'name':'b','size':[16,32]}}"
+	assert _said(_change, "{'changes':{'size':[16,7]},"+now)=="Invalid map property: size"
+	assert _said(_change, "{'changes':{'removeRoad':1},"+now)=="{'road':1}"
+	assert _said(_change, "{'changes':{'removeRoad':2},"+now)=="Invalid movement road"
+	assert _said(_change, "{'changes':{'appendScenario':{'group':'triggers','value':{'id':'t'}}},"+now)=="Trigger ID already exists"
+	assert _said(_change, "{'changes':{'scenarioRecord':{'group':'waves','index':0,'remove':true}},"+now)=="{'block':'waves','value':[{'time':2}]}"
+	assert _said(_change, "{'changes':{'scenarioRecord':{'group':'waves','index':0,'value':{'time':1}}},"+now)=="{}"
+	assert _said(_change, "{'changes':{'extraBlock':{'key':'k','index':1,'text':'3'}},"+now)=="{'block':'k','value':[{'id':1},3],'kept':true}"
+}
+
+test "players of a map" {
+	let now = ",'now':{'count':2,'factions':['red'],'resources':['gold']}}"
+	assert _said(_player, "{'action':'add','slot':3"+now)=="{'op':'player_set','args':{'player':3}}"
+	assert _said(_player, "{'action':'remove','slot':1"+now)=="Keep at least two player slots"
+	assert _said(_player, "{'action':'edit','slot':1,'changes':{'faction':'blue'}"+now)=="Invalid player property: faction"
+	assert _said(_player, "{'action':'edit','slot':1,'changes':{'resources':{'gold':5},'start':[1,2]}"+now)=="{'op':'player_set','args':{'resources':{'gold':5},'start':[1,2],'player':1}}"
+}
+
+test "names and lists" {
+	assert _said(_label, "{'method':'studio.setProperty','key':'rotationY'}")=="'Rotate'"
+	assert _said(_label, "{'method':'studio.setProperties','component':'Morph','values':{'k':1}}")=="'Edit Morph'"
+	assert _said(_label, "{'method':'studio.newMap'}")=="'New map'"&&_said(_label, "{}")=="'Edit'"
+	assert _said(_scenario, "{'waves':[{'time':5}],'triggers':[{}]}")=="[{'kind':'wave','index':0,'name':'Wave 1 · 5 s'},{'kind':'trigger','index':0,'name':'Trigger 1'}]"
+	assert _is_open("fog")&&!_is_open("areas")&&!_is_open("$a")&&!_is_open("")
+	assert _said(_entries, "{'key':'k','entries':[{'id':'a','name':'b'},{'name':'b'},{}]}")=="['a','b','k[2]']"
+}

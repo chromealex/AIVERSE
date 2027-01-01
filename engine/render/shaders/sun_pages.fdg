@@ -1,0 +1,193 @@
+// The shadow of the sun from pages: 8 levels of 128x128 pages around the camera, each page with 128x128 texels somewhere in a large
+// picture of depths, and a table that says where (engine/render/SunShadowSampling.h has this in C++). With the feature `split_pages` and
+// `split` what moves has its own pages, and the nearer of both casts the shadow.
+
+use scene
+
+const SPLIT = feature("split_pages")
+
+struct Pages {
+	right: vec4
+	up: vec4
+	sun: vec4 // w: the first layer of the table that is meant
+	range: vec4 // of depths along the light, texels off the surface, 1: there are pages
+	source: vec4 // size of the screen, 1: depths go from 0 to 1, 1: what moves has its own pages
+	layout: vec4 // columns and rows of the picture, pages in it, 1: its first row is the lower one
+	near_levels: mat4 // for each level: its first page, metres of a page, metres of a texel
+	far_levels: mat4
+}
+
+struct PagedFrame {
+	frame: scene.Frame
+	probes0: mat4 // boxes that reflect, for models
+	probes1: mat4
+	probes2: mat4
+	probes3: mat4
+	probes4: mat4
+	probes5: mat4
+	probes6: vec4
+	pages: Pages
+}
+
+fn level_of(pages: Pages, i: int) -> vec4 {
+	if i<4 { return pages.near_levels[i] }
+	return pages.far_levels[i-4]
+}
+
+fn is_finite(x: float) -> bool { return abs(x)<=340000000000000000000000000000000000000.0 }
+fn are_finite(v: vec4) -> bool { return is_finite(v.x)&&is_finite(v.y)&&is_finite(v.z)&&is_finite(v.w) }
+
+fn as_light(pages: Pages, place: vec3) -> vec3 { return vec3(dot(pages.right.xyz, place), dot(pages.up.xyz, place), dot(pages.sun.xyz, place)) }
+
+// Inside a level, `edge` pages from its border.
+fn is_inside(p: vec2, edge: float) -> bool { return p.x>=edge&&p.y>=edge&&p.x<128.0-edge&&p.y<128.0-edge }
+
+// The place of a page in the picture, -1 if it is not there.
+fn page_place(pages: Pages, page: ivec2, level: int, table: texture2d_array) -> int {
+	let l = level_of(pages, level)
+	if !is_inside(vec2(page)-l.xy, 0.0) { return -1 }
+	let entry = ivec4(floor(load(table, ivec2(page.x&127, page.y&127), level+int(pages.sun.w))*255.0+0.5))
+	let place = entry.x+256*entry.y
+	if entry.w<128||entry.z!=0||place>=int(pages.layout.z) { return -1 }
+	return place
+}
+
+fn stored(pages: Pages, texel: ivec2, place: int, picture: texture2d) -> float {
+	let columns = int(pages.layout.x)
+	let rows = int(pages.layout.y)
+	if columns<1||rows<1 { return -1.0 }
+	let row = place/columns
+	let y = select((rows-1-row)*128+texel.y, row*128+127-texel.y, pages.layout.w>0.5)
+	let z = load(picture, ivec2(place%columns*128+texel.x, y)).x
+	return select(-1.0, z, z>=0.0&&z<=1.0)
+}
+
+// How the depth of the surface changes across the light, at most 2 metres for each metre.
+fn surface_slope(pages: Pages, n: vec3) -> vec2 {
+	let range = pages.range.y-pages.range.x
+	let facing = dot(n, pages.sun.xyz)
+	if abs(facing)<0.0000001||range<=0.0 { return vec2(0.0) }
+	let slope = vec2(dot(n, pages.right.xyz), dot(n, pages.up.xyz))/facing/range
+	let steep = length(slope)
+	if !is_finite(steep) { return vec2(0.0) }
+	return slope*min(1.0, 2.0/range/max(steep, 0.000000000001))
+}
+
+// How much of 4x4 texels of a level is lit, -1 if one of their pages is not there.
+fn filtered(pages: Pages, q: vec2, depth: float, slope: vec2, level: int, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
+	if (pages.source.w==1.0)!=(SPLIT&&split)||pages.source.w!=floor(pages.source.w) { return -1.0 }
+	let l = level_of(pages, level)
+	if !is_inside(floor(q/l.z)-l.xy, 1.0)||!(depth>=0.0&&depth<=1.0) { return -1.0 }
+	let middle = q/l.w-0.5
+	// Farther away a float does not have half texels.
+	if !(abs(middle.x)<=4194300.0&&abs(middle.y)<=4194300.0) { return -1.0 }
+	let base = ivec2(floor(middle))
+	let first = base-1
+	let page = ivec2(floor(vec2(first)/128.0))
+	let start = first-page*128
+	var places = array(4, -2)
+	var moving_places = array(4, -2)
+	var sum = float(0.0)
+	var all = float(0.0)
+	for i in 0..16 {
+		let by = ivec2(i%4, i/4)
+		let off = vec2(base+by-1)-middle
+		let w = max(vec2(0.0), 2.0-abs(off))
+		let a = w.x*w.y
+		if a<=0.0001 { continue } // no page is needed for it
+		let at = start+by
+		let next = at/128
+		let key = next.x+2*next.y
+		if places[key]==-2 {
+			places[key] = page_place(pages, page+next, level, table)
+			if places[key]<0 { return -1.0 }
+		}
+		var z = stored(pages, at-next*128, places[key], picture)
+		if z<0.0 { return -1.0 }
+		if SPLIT&&split {
+			if moving_places[key]==-2 {
+				moving_places[key] = page_place(pages, page+next, level, moving_table)
+				if moving_places[key]<0 { return -1.0 }
+			}
+			let other = stored(pages, at-next*128, moving_places[key], moving)
+			if other<0.0 { return -1.0 }
+			z = min(z, other)
+		}
+		sum += step(depth+dot(slope, off*l.w), z)*a
+		all += a
+	}
+	return select(-1.0, sum/max(all, 0.0001), all>0.0)
+}
+
+// Texels may be so large at this distance, in metres.
+fn largest_texel(distance: float) -> float {
+	if distance<=50.0 { return 0.02 }
+	if distance<=400.0 { return 0.02+(distance-50.0)*(0.04/350.0) }
+	return 0.06*(distance/400.0)
+}
+
+// The coarsest level that is fine enough, or the finest one that has the place.
+fn choose_level(pages: Pages, q: vec2, distance: float, footprint: float) -> int {
+	if !are_finite(vec4(q, distance, footprint))||distance<0.0||footprint<0.0 { return -1 }
+	let wanted = min(footprint, largest_texel(distance))
+	var first = -1
+	var best = -1
+	for i in 0..8 {
+		let l = level_of(pages, i)
+		if is_inside(floor(q/l.z)-l.xy, 1.0) {
+			if first<0 { first = i }
+			if l.w<=wanted { best = i }
+		}
+	}
+	return select(best, first, best<0)
+}
+
+// 1: the sun reaches the surface, -1: no pages for it. `footprint` is the size of a pixel across the light, `tries`: so many levels may
+// answer, for a page may not be there.
+fn visible(pages: Pages, place: vec3, n: vec3, distance: float, footprint: float, tries: int, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
+	let long = length(n)
+	let range = pages.range.y-pages.range.x
+	if pages.range.w<0.5||!are_finite(vec4(place, footprint))||!is_finite(long)||!(long>0.0000001&&range>0.0) { return -1.0 }
+	let normal = n/long
+	let q = as_light(pages, place)
+	if q.z<pages.range.x||q.z>pages.range.y { return -1.0 }
+	let level = choose_level(pages, q.xy, distance, footprint)
+	if level<0 { return -1.0 }
+	let slope = surface_slope(pages, normal)
+	let back = 1.0-clamp(dot(normal, pages.sun.xyz), 0.0, 1.0)
+	for i in level..min(level+tries, 8) {
+		let texel = level_of(pages, i).w
+		let p = as_light(pages, place+normal*(texel*pages.range.z*(0.35+back)))
+		let lit = filtered(pages, p.xy, (pages.range.y-p.z)/range-0.25*texel/range, slope, i, picture, table, split, moving, moving_table)
+		if lit>=0.0 { return lit }
+	}
+	return -1.0
+}
+
+fn from_screen(pages: Pages, from_clip: mat4, uv: vec2, depth: float) -> vec4 {
+	return from_clip*vec4(uv*2.0-1.0, select(2.0*depth-1.0, depth, pages.source.z>0.5), 1.0)
+}
+
+// The size of a pixel across the light, from the pixels next to it at the same depth; -1 if there is none.
+fn pixel_size(pages: Pages, frame: scene.Frame, place: vec3) -> float {
+	if pages.source.x<1.0||pages.source.y<1.0 { return -1.0 }
+	let clip = frame.view_projection*vec4(place, 1.0)
+	if !are_finite(clip)||clip.w<=0.00000001 { return -1.0 }
+	let p = clip.xyz/clip.w
+	let uv = p.xy*0.5+0.5
+	let depth = select(p.z*0.5+0.5, p.z, pages.source.z>0.5)
+	if !(depth>=0.0&&depth<1.0) { return -1.0 }
+	let h = from_screen(pages, frame.from_clip, uv, depth)
+	let hx = from_screen(pages, frame.from_clip, uv+vec2(1.0/pages.source.x, 0.0), depth)
+	let hy = from_screen(pages, frame.from_clip, uv+vec2(0.0, 1.0/pages.source.y), depth)
+	if !are_finite(h)||!are_finite(hx)||!are_finite(hy)||min(min(h.w, hx.w), hy.w)<=0.00000001 { return -1.0 }
+	let q = as_light(pages, h.xyz/h.w).xy
+	return max(length(as_light(pages, hx.xyz/hx.w).xy-q), length(as_light(pages, hy.xyz/hy.w).xy-q))
+}
+
+// The shadow from pages, or `other` where there are none.
+fn page_light(pages: Pages, frame: scene.Frame, place: vec3, n: vec3, other: float, picture: texture2d, table: texture2d_array, split: bool, moving: texture2d, moving_table: texture2d_array) -> float {
+	if frame.quality.y<0.5||pages.range.w<0.5 { return other }
+	let lit = visible(pages, place, n, length(place-frame.eye.xyz), pixel_size(pages, frame, place), 3, picture, table, split, moving, moving_table)
+	return select(other, lit, lit>=0.0)
+}

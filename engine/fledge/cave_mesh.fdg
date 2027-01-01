@@ -1,0 +1,232 @@
+// The walls of caves as triangles (engine/world/TerraWeaveCavernsMesh.h): a cube of the lattice is six tetrahedra around its long diagonal, so neighbours
+// always meet. Places are whole centimetres, so equal ones on two sides of a border are the same place.
+// engine/compute/shaders/caves.fdg finds the same corners on a graphics card.
+use cave_field
+use math
+
+value struct CaveBlock {
+	x, y, z: long // the first corner, cm
+	n, size: int // cubes to a side, and their size
+}
+
+struct _Work {
+	b: CaveBlock
+	at: fn(long, long, long) -> long
+	spots: [int] // from the first corner: x, y, z of each found place
+	looks: [f32] // place in metres and normal
+	known: [int] // of two layers: the place on an edge, by the lower end, the way and which end came first
+	since: [int] // places before these are of another layer
+	faces: [int] // three places for each triangle
+}
+
+// Corners of a cube as bits: x, y, z.
+let _CORNERS: [int] = [0, 1, 3, 2, 4, 5, 7, 6]
+let _TETRA: [int] = [0, 1, 2, 6, 0, 2, 3, 6, 0, 3, 7, 6, 0, 7, 4, 6, 0, 4, 5, 6, 0, 5, 1, 6]
+
+// Six numbers for each corner: place in metres and normal; each three corners are a triangle. Empty is where the number is above 0.
+fn mesh(b: CaveBlock, at: fn(long, long, long) -> long) -> [f32] {
+	let row = b.n+1
+	let numbers: [long] = []
+	for z in 0..row { for y in 0..row { for x in 0..row { push(numbers, at(b.x+long(x)*b.size, b.y+long(y)*b.size, b.z+long(z)*b.size)) } } }
+	let w = _Work { b, at, spots: [], looks: [], known: array(2*14*row*row, -1), since: [0, 0], faces: [] }
+	let value: [long] = array(8, 0)
+	for z in 0..b.n {
+		w.since[(z+1)%2] = len(w.spots)/3
+		for y in 0..b.n {
+			for x in 0..b.n {
+				let i = (z*row+y)*row+x
+				var empty = 0
+				for k in 0..8 {
+					let c = _CORNERS[k]
+					let n = numbers[i+(c&1)+(c>>1&1)*row+(c>>2)*row*row]
+					value[k] = n
+					if n>0 { empty += 1 }
+				}
+				if empty==0||empty==8 { continue }
+				for t in 0..6 { _tetra(w, x, y, z, value, t*4) }
+			}
+		}
+	}
+	return _corners_of(w)
+}
+
+fn _tetra(w: _Work, x, y, z: int, value: [long], t: int) {
+	var bits = 0
+	for k in 0..4 { if value[_TETRA[t+k]]>0 { bits |= 1<<k } }
+	if bits==0||bits==15 { return }
+	let c = _CASES[t*4+bits]
+	let a = c&7
+	let b = c>>3&7
+	let d = c>>6&7
+	let e = c>>9&7
+	let other = c>>12&1==1
+	if c>>13==0 {
+		_put(w, _place(w, x, y, z, value, a, b), _place(w, x, y, z, value, a, d), _place(w, x, y, z, value, a, e), other)
+		return
+	}
+	let p = _place(w, x, y, z, value, a, d)
+	let q = _place(w, x, y, z, value, a, e)
+	let r = _place(w, x, y, z, value, b, d)
+	let s = _place(w, x, y, z, value, b, e)
+	_put(w, p, q, r, other)
+	_put(w, q, s, r, other)
+}
+
+// For each tetrahedron and each way to be empty at some of its corners (bits): the corners that are empty, then the others, each in their order, with three
+// bits each; if three are empty the only other one is the first. Then whether a triangle turns the other way, and whether there are two triangles.
+let _CASES: [int] = _cases()
+fn _cases() -> [int] {
+	let out: [int] = []
+	for i in 0..6*16 {
+		let bits = i%16
+		let empty = filter(range(0, 4), k => bits>>k&1==1)
+		let two = len(empty)==2
+		let three = len(empty)==3
+		let all = three ? filter(range(0, 4), k => bits>>k&1==0) : empty
+		for k in 0..4 { if !contains(all, k) { push(all, k) } }
+		let c = map(all, k => _TETRA[i/16*4+k])
+		var turn = 0
+		if two { turn = _turn(c[0], c[2], c[3], c[1])<0 ? 1 : 0 } else {
+			let way = _turn(c[0], c[1], c[2], c[3])
+			turn = (three ? way>0 : way<0) ? 1 : 0
+		}
+		push(out, c[0]|c[1]<<3|c[2]<<6|c[3]<<9|turn<<12|(two ? 1<<13 : 0))
+	}
+	return out
+}
+fn _step(from, to, axis: int) -> int = (_CORNERS[to]>>axis&1)-(_CORNERS[from]>>axis&1)
+// On which side of three corners around `o` one looks.
+fn _turn(o, i, j, k: int) -> int {
+	return _step(o, i, 0)*(_step(o, j, 1)*_step(o, k, 2)-_step(o, j, 2)*_step(o, k, 1))-_step(o, i, 1)*(_step(o, j, 0)*_step(o, k, 2)-_step(o, j, 2)*_step(o, k, 0))+_step(
+		o, i, 2
+	)*(_step(o, j, 0)*_step(o, k, 1)-_step(o, j, 1)*_step(o, k, 0))
+}
+
+// The place between two corners where the number is 0.
+fn _place(w: _Work, x, y, z: int, value: [long], from, to: int) -> int {
+	let a = _CORNERS[from]
+	let b = _CORNERS[to]
+	let low = a&b
+	let row = w.b.n+1
+	let layer = (z+(low>>2))%2
+	let slot = (((layer*row+y+(low>>1&1))*row+x+(low&1))*7+(a^b)-1)*2+(a==low ? 0 : 1)
+	if w.known[slot]>=w.since[layer] { return w.known[slot] }
+	let n = len(w.spots)/3
+	w.known[slot] = n
+	_new_place(w, x, y, z, a, b, _part(value[from], value[to]))
+	return n
+}
+// `a` and `b` are the bits of two corners of a cube.
+fn _new_place(w: _Work, x, y, z, a, b: int, part: f64) {
+	let s = w.b.size
+	let px = _between((x+(a&1))*s, (b&1)-(a&1), s, w.b.x, part)
+	let py = _between((y+(a>>1&1))*s, (b>>1&1)-(a>>1&1), s, w.b.y, part)
+	let pz = _between((z+(a>>2))*s, (b>>2)-(a>>2), s, w.b.z, part)
+	push(w.spots, px)
+	push(w.spots, py)
+	push(w.spots, pz)
+	let d = long(max(1, s/2))
+	let gx = w.b.x+px
+	let gy = w.b.y+py
+	let gz = w.b.z+pz
+	let at = w.at
+	look(w.looks, px, py, pz, f64(at(gx+d, gy, gz)-at(gx-d, gy, gz)), f64(at(gx, gy+d, gz)-at(gx, gy-d, gz)), f64(at(gx, gy, gz+d)-at(gx, gy, gz-d)))
+}
+fn _part(from, to: long) -> f64 = from==to ? 0.5 : min(max(f64(from)/(f64(from)-f64(to)), 0.0), 1.0)
+fn _between(at, way, size: int, first: long, part: f64) -> int = int(long(math.round(f64(first+at)+f64(way*size)*part))-first)
+
+// Six numbers of a corner at a place in centimetres, where the number grows by x, y, z.
+fn look(out: [f32], px, py, pz: int, x, y, z: f64) {
+	let far = math.sqrt(x*x+y*y+z*z)
+	push(out, f32(f64(px)/100.0))
+	push(out, f32(f64(py)/100.0))
+	push(out, f32(f64(pz)/100.0))
+	push(out, f32(far!=0.0 ? -x/far : 0.0))
+	push(out, f32(far!=0.0 ? -y/far : 1.0))
+	push(out, f32(far!=0.0 ? -z/far : 0.0))
+}
+
+// Three places on one line are left out.
+fn _put(w: _Work, a, b, c: int, other: bool) {
+	let s = w.spots
+	let ux = long(s[b*3]-s[a*3])
+	let uy = long(s[b*3+1]-s[a*3+1])
+	let uz = long(s[b*3+2]-s[a*3+2])
+	let vx = long(s[c*3]-s[a*3])
+	let vy = long(s[c*3+1]-s[a*3+1])
+	let vz = long(s[c*3+2]-s[a*3+2])
+	if uy*vz==uz*vy&&uz*vx==ux*vz&&ux*vy==uy*vx { return }
+	push(w.faces, a)
+	push(w.faces, other ? c : b)
+	push(w.faces, other ? b : c)
+}
+fn _corners_of(w: _Work) -> [f32] {
+	let out: [f32] = array(len(w.faces)*6, 0.0)
+	let looks = w.looks
+	for i in 0..len(w.faces) {
+		let a = w.faces[i]*6
+		for k in 0..6 { out[i*6+k] = looks[a+k] }
+	}
+	return out
+}
+
+// Corners and triangles that a graphics card found (engine/compute/shaders/caves.fdg). Each edge is eight numbers: the place from the first corner, how the
+// number grows, the edge itself as 8 times the lower end and the way, and 1 if the place is in the middle of two centimetres: then it is made again here,
+// from the end that comes first in the triangle. Three numbers of a triangle are twice the edge, and 1 more if its upper end comes first.
+let _WAYS: [int] = [1, 2, 4, 3, 5, 6, 7]
+
+fn from_edges(b: CaveBlock, at: fn(long, long, long) -> long, edges, faces: [int]) -> [f32] {
+	let w = _Work { b, at, spots: [], looks: [], known: [], since: [], faces: [] }
+	let row = b.n+1
+	for e in 0..len(edges)/8 {
+		for upper in 0..2 {
+			if edges[e*8+7]==0 {
+				for k in 0..3 { push(w.spots, edges[e*8+k]) }
+				look(w.looks, edges[e*8], edges[e*8+1], edges[e*8+2], f64(edges[e*8+3]), f64(edges[e*8+4]), f64(edges[e*8+5]))
+			} else {
+				let low = edges[e*8+6]>>3
+				let way = _WAYS[edges[e*8+6]&7]
+				let x = low%row
+				let y = low/row%row
+				let z = low/(row*row)
+				let from = at(b.x+long(x)*b.size, b.y+long(y)*b.size, b.z+long(z)*b.size)
+				let to = at(b.x+long(x+(way&1))*b.size, b.y+long(y+(way>>1&1))*b.size, b.z+long(z+(way>>2))*b.size)
+				if upper==0 { _new_place(w, x, y, z, 0, way, _part(from, to)) } else { _new_place(w, x, y, z, way, 0, _part(to, from)) }
+			}
+		}
+	}
+	for t in 0..len(faces)/3 { _put(w, faces[t*3], faces[t*3+1], faces[t*3+2], false) }
+	return _corners_of(w)
+}
+
+// The walls of all caves in a block.
+fn of_caves(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], cap: long, b: CaveBlock) -> [f32] {
+	let c = _around(f, shafts, balls, cap, b)
+	return mesh(b, (x, y, z) => cave_field.at(c, x, y, z))
+}
+fn of_edges(f: cave_field.CaveForm, b: CaveBlock, edges, faces: [int]) -> [f32] {
+	let c = _around(f, [], [], 0, b)
+	return from_edges(b, (x, y, z) => cave_field.at(c, x, y, z), edges, faces)
+}
+fn _around(f: cave_field.CaveForm, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], cap: long, b: CaveBlock) -> cave_field.Caves {
+	let more = long(b.size)
+	let far = long(b.n)*b.size+more
+	return cave_field.around(
+		f, shafts, balls, cap, cave_field.CavePoint { x: b.x-more, y: b.y-more, z: b.z-more },
+		cave_field.CavePoint { x: b.x+far, y: b.y+far, z: b.z+far }
+	)
+}
+
+test "walls are closed and look into the cave" {
+	let b = CaveBlock { x: -800, y: -800, z: -800, n: 8, size: 200 }
+	let m = mesh(b, (x, y, z) => 500-long(math.sqrt(f64(x*x+y*y+z*z))))
+	let n = len(m)/18
+	assert n>100
+	var volume = 0.0
+	for t in 0..n {
+		let p = map(range(0, 3), k => vec3(m[t*18+k*6]-8.0, m[t*18+k*6+1]-8.0, m[t*18+k*6+2]-8.0))
+		volume += f64(dot(p[0], cross(p[1], p[2])))/6.0
+		for k in 0..3 { assert abs(length(p[k])-5.0)<0.35&&m[t*18+k*6+3]*p[k].x+m[t*18+k*6+4]*p[k].y+m[t*18+k*6+5]*p[k].z>4.4 }
+	}
+	assert abs(abs(volume)-523.6)<60.0
+}

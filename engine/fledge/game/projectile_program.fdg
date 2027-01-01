@@ -1,0 +1,309 @@
+use game/game
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/projectile_data
+use game/vec
+
+struct FittedArc {
+	duration: num.Num
+	peak: num.Num
+}
+
+struct State {
+	origin: projectile_data.FlightOrigin
+	enabled: bool
+	direction: vec.V3
+	distance_left: num.Num
+	lifetime_left: num.Num
+	age: num.Num
+	radius: num.Num
+	damage_scale: num.Num
+	cursor: int
+	consumed: int
+	split_budget: int
+	remaining: [u16]
+	hit: [pools.Entity]
+	gravity: num.Num
+	vertical_speed: num.Num
+	ballistic: bool
+}
+
+struct Branch {
+	state: State
+	speed: num.Num
+	target_: pools.Entity
+}
+
+struct Target {
+	id: pools.Entity
+	direction: vec.V3
+}
+
+struct FittedArcStep {
+	fraction: num.Num
+	height_correction: num.Num
+}
+
+fn new_fitted_arc() -> FittedArc {
+	return FittedArc {
+		duration: num.zero(),
+		peak: num.zero()
+	}
+}
+
+fn new_state() -> State {
+	return State {
+		origin: projectile_data.FlightOrigin.Unknown,
+		enabled: false,
+		direction: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		distance_left: num.zero(),
+		lifetime_left: num.zero(),
+		age: num.zero(),
+		radius: num.zero(),
+		damage_scale: num.of(1),
+		cursor: 0,
+		consumed: 0,
+		split_budget: 0,
+		remaining: [],
+		hit: [],
+		gravity: num.zero(),
+		vertical_speed: num.zero(),
+		ballistic: false
+	}
+}
+
+fn clone_fitted_arc(x: FittedArc) -> FittedArc = FittedArc { duration: x.duration, peak: x.peak }
+
+fn become_fitted_arc(x, from: FittedArc) {
+	x.duration = from.duration
+	x.peak = from.peak
+}
+
+fn clone_state(x: State) -> State = State { origin: x.origin, enabled: x.enabled, direction: x.direction, distance_left: x.distance_left, lifetime_left: x.lifetime_left, age: x.age, radius: x.radius, damage_scale: x.damage_scale, cursor: x.cursor, consumed: x.consumed, split_budget: x.split_budget, remaining: x.remaining[..], hit: x.hit[..], gravity: x.gravity, vertical_speed: x.vertical_speed, ballistic: x.ballistic }
+
+fn become_state(x, from: State) {
+	x.origin = from.origin
+	x.enabled = from.enabled
+	x.direction = from.direction
+	x.distance_left = from.distance_left
+	x.lifetime_left = from.lifetime_left
+	x.age = from.age
+	x.radius = from.radius
+	x.damage_scale = from.damage_scale
+	x.cursor = from.cursor
+	x.consumed = from.consumed
+	x.split_budget = from.split_budget
+	x.remaining = from.remaining[..]
+	x.hit = from.hit[..]
+	x.gravity = from.gravity
+	x.vertical_speed = from.vertical_speed
+	x.ballistic = from.ballistic
+}
+
+fn state_with(remaining: [u16], hit: [pools.Entity]) -> State {
+	let it = new_state()
+	it.remaining = remaining
+	it.hit = hit
+	return it
+}
+
+fn pass(s: State, f: projectile_data.ProjectileFlight) -> bool {
+	for i in 0..s.cursor {
+		if f.modifiers[i].kind==projectile_data.ProjectileModKind.FlyThrough&&s.remaining[i]!=0 {
+			s.remaining[i] -= 1
+			s.damage_scale = s.damage_scale*f.modifiers[i].factor
+			return true
+		}
+	}
+	return false
+}
+
+fn unit(v: vec.V3) -> vec.V3 {
+	let scale = num.most(num.size(v.x), num.most(num.size(v.y), num.size(v.z)))
+	return num.steps(scale)!=0 ? outside.fixed_math_fx_normalize(v/scale) : vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+}
+
+// Curved trajectories use bounded chords: <= .25 units and <= 1/120 s.
+fn slice_time(s: State, speed: num.Num, dt: num.Num, curved: bool) -> num.Num {
+	if !curved {
+		return dt
+	}
+	return num.least(dt, num.most(num.from_steps(1), num.least(num.ratio(1, 120), num.ratio(1, 4)/(speed+num.size(s.vertical_speed)+num.of(1)))))
+}
+
+// Scaling avoids Q16 squared-length underflow near a timed gate or a very slow shot.
+fn magnitude(v: vec.V3) -> num.Num {
+	let scale = num.most(num.size(v.x), num.most(num.size(v.y), num.size(v.z)))
+	return num.steps(scale)!=0 ? scale*vec.length(v/scale) : num.zero()
+}
+
+fn contact(g: game.Game, s: State, speed: [num.Num], f: projectile_data.ProjectileFlight, split_fn: fn(int), find_: fn(num.Num) -> Target?) -> Branch? {
+	var i = 0
+	while i<s.cursor {
+		let m = f.modifiers[i]
+		if (s.consumed&(1<<i&4294967295))!=0 {
+			i += 1
+			continue
+		}
+		if m.kind==projectile_data.ProjectileModKind.Split&&!m.timed {
+			split_fn(i)
+		}
+		if m.kind!=projectile_data.ProjectileModKind.Ricochet||s.remaining[i]==0 {
+			i += 1
+			continue
+		}
+		let target_ = find_(m.radius)
+		if target_==none {
+			s.remaining[i] = 0
+			s.consumed = s.consumed|int(1<<i&4294967295)
+			if s.cursor==i+1 {
+				bake(s, speed, f)
+			}
+			i += 1
+			continue
+		}
+		s.remaining[i] -= 1
+		if s.remaining[i]==0 {
+			s.consumed = s.consumed|int(1<<i&4294967295)
+		}
+		let b = Branch { state: clone_state(s), speed: speed[0], target_: pairs.the(target_).id }
+		b.state.origin = projectile_data.FlightOrigin.Ricochet
+		if vec.square(pairs.the(target_).direction)>num.zero() {
+			b.state.direction = pairs.the(target_).direction
+		}
+		if b.state.cursor==i+1 {
+			let at_speed = [b.speed]
+			bake(b.state, at_speed, f)
+			b.speed = at_speed[0]
+		}
+		return b
+		i += 1
+	}
+	return none
+}
+
+fn bake(s: State, speed: [num.Num], f: projectile_data.ProjectileFlight) {
+	while s.cursor<len(f.modifiers) {
+		let was = s.cursor
+		s.cursor += 1
+		let m = f.modifiers[was]
+		if m.kind==projectile_data.ProjectileModKind.Damage {
+			s.damage_scale = num.least(num.of(64), s.damage_scale*m.factor)
+		} else if m.kind==projectile_data.ProjectileModKind.Speed {
+			speed[0] = num.within(speed[0]*m.factor, num.ratio(1, 100), num.of(2000))
+		} else if m.kind==projectile_data.ProjectileModKind.Radius {
+			s.radius = num.least(num.of(4), s.radius*m.factor)
+		} else if m.kind==projectile_data.ProjectileModKind.FlyThrough {
+		} else if m.kind==projectile_data.ProjectileModKind.Split||m.kind==projectile_data.ProjectileModKind.Ricochet {
+			return
+		}
+	}
+}
+
+fn split_(s: State, speed: num.Num, f: projectile_data.ProjectileFlight, i: int, up: vec.V3, emit: fn(Branch)) {
+	s.consumed = s.consumed|int(1<<i&4294967295)
+	let m = f.modifiers[i]
+	if s.split_budget<m.count_ {
+		return
+	}
+	let available = s.split_budget-m.count_
+	s.split_budget = 0
+	for k in 0..m.count_ {
+		let b = Branch { state: clone_state(s), speed: speed, target_: pools.new_entity() }
+		b.state.origin = projectile_data.FlightOrigin.Split
+		b.state.split_budget = available/m.count_+(k<available%m.count_ ? 1 : 0)
+		b.state.age = num.zero()
+		b.state.direction = outside.fixed_math_fx_normalize(fan(s.direction, up, num.part((num.ratio(k, m.count_-1)-num.ratio(1, 2))*m.angle, 360)))
+		if b.state.cursor==i+1 {
+			let at_speed = [b.speed]
+			bake(b.state, at_speed, f)
+			b.speed = at_speed[0]
+		}
+		emit(b)
+	}
+}
+
+// Rotation around local up preserves elevation, including a purely vertical launch.
+fn fan(v: vec.V3, up: vec.V3, turns: num.Num) -> vec.V3 {
+	let c = num.cosine(turns)
+	let s = num.sine(turns)
+	return v*c+outside.fixed_math_fx_cross(v, up)*s+up*(vec.dot(v, up)*(num.of(1)-c))
+}
+
+fn seen(s: State, e: pools.Entity) -> bool {
+	return !(pairs.place_where(s.hit, it => it==e)==len(s.hit))
+}
+
+fn displacement(s: State, speed: num.Num, up: vec.V3, dt: num.Num) -> vec.V3 {
+	return s.direction*(speed*dt)+up*(s.vertical_speed*dt-num.part(s.gravity*dt*dt, 2))
+}
+
+fn target_arc_step(arc: FittedArc, age: num.Num, elapsed: num.Num) -> FittedArcStep {
+	let left = arc.duration-age
+	if left<=num.zero()||elapsed>=left {
+		return FittedArcStep { fraction: num.of(1), height_correction: num.zero() }
+	}
+	let fraction = num.within(elapsed/left, num.zero(), num.of(1))
+	return FittedArcStep { fraction: fraction, height_correction: arc_offset(clone_fitted_arc(arc), age+elapsed)-arc_offset(clone_fitted_arc(arc), age)*(num.of(1)-fraction) }
+}
+
+fn arc_offset(arc: FittedArc, age: num.Num) -> num.Num {
+	if arc.duration<=num.zero() {
+		return num.zero()
+	}
+	let t = num.within(age/arc.duration, num.zero(), num.of(1))
+	return num.times(arc.peak, 4)*t*(num.of(1)-t)
+}
+
+fn initialize_arc_ballistic_fallback(s: State, arc: FittedArc, age: num.Num) {
+	// Branches use the existing raw ballistic continuation after contact/split.
+	let duration = num.most(num.ratio(1, 10), arc.duration)
+	s.gravity = num.least(num.of(200000), num.of(8)*arc.peak/(duration*duration))
+	s.vertical_speed = num.of(4)*arc.peak/duration-s.gravity*age
+	s.ballistic = true
+}
+
+fn fit_target_arc(f: projectile_data.ProjectileFlight, distance: num.Num, speed: num.Num) -> FittedArc {
+	if !f.arc||speed<=num.zero() {
+		return new_fitted_arc()
+	}
+	return FittedArc { duration: num.most(num.ratio(1, 10), distance/speed), peak: num.within(f.arc_height+distance*f.arc_height_per_distance, num.zero(), num.of(128)) }
+}
+
+fn initialize(s: State, speed: [num.Num], f: projectile_data.ProjectileFlight, direction: vec.V3) {
+	become_state(s, state_with([], []))
+	s.origin = projectile_data.FlightOrigin.Emission
+	s.enabled = true
+	s.direction = outside.fixed_math_fx_normalize(direction)
+	s.radius = f.radius
+	s.distance_left = f.max_distance
+	s.lifetime_left = f.lifetime
+	s.split_budget = f.split_budget
+	s.gravity = f.gravity
+	s.vertical_speed = f.vertical_speed
+	s.ballistic = num.steps(s.gravity)!=0||num.steps(s.vertical_speed)!=0
+	for m in f.modifiers {
+		push(s.remaining, m.count_)
+	}
+	bake(s, speed, f)
+}
+
+fn valid(s: State, speed: num.Num, f: projectile_data.ProjectileFlight) -> bool {
+	if projectile_data.ordinal_flight_origin(s.origin)>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) {
+		return false
+	}
+	if !s.enabled {
+		return true
+	}
+	if !f.enabled||s.cursor>len(f.modifiers)||len(s.remaining)!=len(f.modifiers)||len(s.hit)>256||s.split_budget>256||speed<=num.zero()||speed>num.of(2000)||s.radius<num.zero()||s.radius>num.of(4)||s.damage_scale<num.zero()||s.damage_scale>num.of(64)||s.distance_left<num.zero()||s.distance_left>num.of(4096)||s.lifetime_left<num.zero()||s.lifetime_left>num.of(120)||s.age<num.zero()||s.age>num.of(120)||s.gravity<num.zero()||s.gravity>num.of(200000)||num.size(s.vertical_speed)>num.of(12000000)||vec.square(s.direction)>num.ratio(101, 100) {
+		return false
+	}
+	for i in 0..len(s.remaining) {
+		if s.remaining[i]>f.modifiers[i].count_ {
+			return false
+		}
+	}
+	return true
+}

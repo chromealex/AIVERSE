@@ -1,0 +1,273 @@
+// What goes from one match to the next as a document: the units and the stock of a mission (campaign.json, "carry"), the careers of a player and
+// what they own (a server keeps these with an account).
+use game/career
+use game/commerce
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/mech
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use json_tree as tree
+use game_data as document
+use real
+
+fn _whole(n: long) -> tree.Tree = tree.literal(str(n))
+fn _number(v: num.Num) -> tree.Tree = tree.decimals(num.float(v), 5)
+fn _raw(v: num.Num) -> tree.Tree = _whole(num.steps(v))
+fn _value(t: tree.Tree) -> num.Num = num.from_float(tree.number_of(t))
+
+fn _long(t: tree.Tree, name: str) -> long {
+	let p = tree.part(t, name)
+	return p.kind!=tree.NUMBER ? long(0) : tree.is_plain(p) ? long(p.text) : long(tree.number_of(p))
+}
+
+fn _is_on(t: tree.Tree, name: str) -> bool = tree.part(t, name).kind==tree.FLAG&&tree.part(t, name).text!=""
+
+struct _Members { names: [str], items: [tree.Tree] }
+
+fn _members() -> _Members = _Members { names: [], items: [] }
+fn _add(m: _Members, name: str, value: tree.Tree) {
+	push(m.names, name)
+	push(m.items, value)
+}
+fn _object(m: _Members) -> tree.Tree = tree.object(m.names, m.items)
+
+// {"resources": {id: amount}, "units": [{"type", "hp", "rank", "level"}]}: what `spec` keeps of a player.
+fn collect(g: game.Game, spec: tree.Tree, player: int) -> tree.Tree {
+	let rules = pairs.the(g.core.rules)
+	let stock = _members()
+	for r in tree.part(spec, "resources").items {
+		let i = game_data.find_resource(rules, r.text)
+		if i>=0&&player<sides.sides_of(g, g.player_economy) { _add(stock, r.text, _number(sides.of(g, g.player_economy, player).stock[i])) }
+	}
+	let units: [tree.Tree] = []
+	let most = tree.has_name(spec, "max") ? _long(spec, "max") : long(64)
+	let types = map(tree.part(spec, "types").items, t => t.text)
+	var tags: u64 = 0
+	for t in tree.part(spec, "tags").items { tags = tags|game_data.tag_mask(rules, t.text) }
+	for i in 0..len(g.unit.owner) {
+		let e = g.unit.owner[i]
+		let o = pools.row(g.owner, e)
+		let u = pools.at(g.unit, i)
+		if o<0||g.owner.data[o].player!=player||u.hp<=num.zero()||len(units)>=most { continue }
+		let t = rules.types[u.type_]
+		if t.structure||!any(types, x => x==t.id)&&t.tags&tags==0 { continue }
+		let one = _members()
+		_add(one, "type", tree.text(t.id))
+		_add(one, "hp", _number(u.hp))
+		if let v = pools.find(g.veteran, e) {
+			_add(one, "rank", _whole(v.level))
+			_add(one, "xp", _number(v.xp))
+		}
+		if let h = pools.find(g.hero, e) {
+			_add(one, "level", _whole(h.level))
+			_add(one, "heroXp", _number(h.xp))
+		}
+		push(units, _object(one))
+	}
+	return tree.object(["resources", "units"], [_object(stock), tree.list(units)])
+}
+
+// The map of the next mission with the units at the start of the player: before the match is set up.
+fn place(plan, carry: tree.Tree, player: int) -> tree.Tree {
+	let players = tree.part(plan, "players")
+	if player==0||len(players.items)<player { return plan }
+	let start = tree.part(players.items[player-1], "start")
+	let here = start.kind==tree.LIST
+	let x = here&&len(start.items)>0 ? _value(start.items[0]) : here ? num.zero() : num.of(4)
+	let z = here&&len(start.items)>1 ? _value(start.items[1]) : here ? num.zero() : num.of(4)
+	var all = tree.part(plan, "entities")
+	if all.kind!=tree.LIST { all = tree.list([]) }
+	var k = 0
+	for u in tree.part(carry, "units").items {
+		let at = tree.list([_number(x+num.of(2+k%4)), _number(z+num.of(k/4))])
+		all = tree.added(all, tree.object(["type", "owner", "pos"], [tree.part(u, "type"), _whole(player), at]))
+		k += 1
+	}
+	return tree.with(plan, "entities", all)
+}
+
+// After the setup: the stock comes on top of that of the mission; the units came last to the map, in their order, and get back what they were.
+fn restore(g: game.Game, carry: tree.Tree, player: int) {
+	let rules = pairs.the(g.core.rules)
+	let stock = tree.part(carry, "resources")
+	for i in 0..len(stock.names) {
+		let r = game_data.find_resource(rules, stock.names[i])
+		if r<0||player>=sides.sides_of(g, g.player_economy) { continue }
+		let eco = sides.of(g, g.player_economy, player)
+		eco.stock[r] += _value(stock.items[i])
+	}
+	let mine = filter(g.unit.owner, e => pools.has(g.owner, e)&&pools.get(g.owner, e).player==player)
+	var next = len(mine)
+	let units = tree.part(carry, "units").items
+	for k in 0..len(units) {
+		let had = units[len(units)-1-k]
+		let t = game_data.find_type(rules, tree.text_of(had, "type", ""))
+		while next>0&&pools.get(g.unit, mine[next-1]).type_!=t { next -= 1 }
+		if next==0 { break }
+		next -= 1
+		let e = mine[next]
+		if tree.has_name(had, "hp") { g.unit.data[pools.row(g.unit, e)].hp = num.least(_value(tree.part(had, "hp")), game_core.stat(g, e, game_data.Stat.MaxHp)) }
+		if tree.has_name(had, "level") {
+			if let h = pools.find(g.hero, e) {
+				h.level = int(_long(had, "level"))
+				h.xp = _value(tree.part(had, "heroXp"))
+			}
+		}
+		if tree.has_name(had, "rank") {
+			var v = pools.has(g.veteran, e) ? pools.get(g.veteran, e) : mech.new_veteran()
+			v.level = int(_long(had, "rank"))
+			v.xp = _value(tree.part(had, "xp"))
+			pools.put(g.veteran, e, v)
+			game_core.state(g).mech_active = true
+		}
+	}
+}
+
+struct Outcome { finished: bool, won: bool, next: str }
+
+// How a mission ended, and which comes next (what the trigger said, else "next" of the mission).
+fn outcome(g: game.Game, mission: tree.Tree, player: int) -> Outcome {
+	let m = game_core.state(g).mech
+	let result = game_core.result(g)
+	if m.mission_result==0&&result==0 { return Outcome { finished: false, won: false, next: "" } }
+	let seat = outside.simulation_player(g, player)
+	let won = m.mission_result!=0 ? m.mission_result>0 : result>0&&seat!=none&&pairs.the(seat).team==result
+	return Outcome { finished: true, won: won, next: !won ? "" : m.next_mission!="" ? m.next_mission : tree.text_of(mission, "next", "") }
+}
+
+// {"police": points}, in steps of 1/65536.
+fn save_careers(g: game.Game, player: int) -> tree.Tree {
+	let out = _members()
+	if let r = career.career_rules(g) {
+		for i in 0..len(r.careers) {
+			if let p = career.progress_mut(g, player, i) {
+				if p.joined { _add(out, r.careers[i].id, _raw(p.points)) }
+			}
+		}
+	}
+	return _object(out)
+}
+
+// Json::integer preserves signed 64-bit literals. Fractions go through
+// the active Real format before truncation, including Q16 rounding.
+fn _integer(v: tree.Tree) -> long! {
+	if v.kind!=tree.NUMBER { return 0 }
+	if tree.is_plain(v) {
+		if !is_long(v.text) { fail("integer '"+v.text+"' is out of range") }
+		return long(v.text)
+	}
+	let bytes = document.bytes_of(v.text)
+	if let x = real.read(num.zero(),bytes,0,len(bytes)) { return num.cut(x) }
+	fail("number '"+v.text+"' is not a plain decimal (exponents are not allowed in game data)")
+}
+
+// Instead of what the seat has; careers that the game does not know are left out.
+fn load_careers(g: game.Game, player: int, had: tree.Tree) -> ! {
+	career.career_clear(g, player)
+	if had.kind!=tree.OBJECT { return }
+	if let r = career.career_rules(g) {
+		for i in 0..len(r.careers) {
+			if !tree.has_name(had, r.careers[i].id) { continue }
+			if let p = career.progress_mut(g, player, i) {
+				p.joined = true
+				p.points = num.most(num.from_steps(_integer(tree.part(had, r.careers[i].id))?), num.zero())
+			}
+		}
+	}
+}
+
+fn _record(s: commerce.CommerceStore, id: u64) -> int {
+	for i in 1..len(s.accounts) {
+		if s.accounts[len(s.accounts)-i].id==id { return len(s.accounts)-i }
+	}
+	return 0
+}
+
+fn save_account(g: game.Game, id: u64) -> tree.Tree {
+	let out = _members()
+	if commerce.commerce_store(g)==none||id==0 { return _object(out) }
+	let rules = commerce.rules_of__commerce(g)
+	let s = pairs.the(commerce.commerce_store(g))
+	let who = _record(s, id)
+	if who==0 { return _object(out) }
+	let a = s.accounts[who]
+	_add(out, "wallet", _raw(a.slot!=0 ? commerce.commerce_cash(g, a.slot) : a.wallet))
+	_add(out, "debt", _raw(a.debt))
+	_add(out, "missed", _whole(a.missed))
+	_add(out, "day", _whole(commerce.commerce_day(g)))
+	let all: [tree.Tree] = []
+	for p in s.premises {
+		if p.owner!=who&&p.tenant!=who { continue }
+		let e = _members()
+		_add(e, "id", tree.text(p.id))
+		_add(e, "owns", tree.flag(p.owner==who))
+		_add(e, "rents", tree.flag(p.tenant==who))
+		if commerce.run_by(p)==who {
+			if p.business>=0 { _add(e, "business", tree.text(rules.businesses[p.business].id)) }
+			_add(e, "staff", _whole(p.staff))
+			_add(e, "manager", tree.flag(p.manager))
+			_add(e, "total", _raw(p.total))
+			_add(e, "stashCash", _raw(p.stash_cash))
+			_add(e, "stashAmmo", tree.list(map(p.stash_ammo, n => _whole(n))))
+		}
+		push(all, _object(e))
+	}
+	_add(out, "premises", tree.list(all))
+	return _object(out)
+}
+
+// Tree.items also holds object values. Json::isArray gates both lists on import.
+fn _array(doc:tree.Tree,name:str) -> [tree.Tree] {
+	let field = tree.part(doc,name)
+	return field.kind==tree.LIST ? field.items : []
+}
+
+fn load_account(g: game.Game, id: u64, had: tree.Tree) -> bool! {
+	if commerce.commerce_store(g)==none||id==0||had.kind!=tree.OBJECT { return false }
+	let rules = commerce.rules_of__commerce(g)
+	let s = pairs.the(commerce.commerce_store(g))
+	if len(s.accounts)>=65000||_record(s, id)!=0 { return false }
+	let a = commerce.new_commerce_account()
+	let who = len(s.accounts)
+	push(s.accounts, a)
+	a.id = id
+	a.wallet = num.from_steps(max(long(0), _integer(tree.part(had, "wallet"))?))
+	a.debt = num.from_steps(max(long(0), _integer(tree.part(had, "debt"))?))
+	a.missed = int(min(max(_integer(tree.part(had, "missed"))?, 0), 255))
+	a.last_seen_day = commerce.commerce_day(g)
+	for e in _array(had, "premises") {
+		let at = pairs.place_where(s.premises, p => p.id==tree.text_of(e, "id", "")&&!p.is_public)
+		if at>=len(s.premises) { continue }
+		let p = s.premises[at]
+		let owns = _is_on(e, "owns")&&p.owner==0
+		let rents = _is_on(e, "rents")&&p.tenant==0
+		if owns { p.owner = who }
+		if rents { p.tenant = who }
+		if !owns&&!rents||commerce.run_by(p)!=who { continue }
+		// what was run there comes back, too
+		let b = tree.has_name(e, "business") ? commerce.business_index(rules, tree.text_of(e, "business", "")) : -1
+		p.business = b>=0&&commerce.fits(rules.businesses[b], p.kind) ? b : -1
+		p.staff = p.business>=0 ? int(min(max(_integer(tree.part(e, "staff"))?, 0), long(rules.businesses[p.business].staff))) : 0
+		p.manager = p.business>=0&&_is_on(e, "manager")
+		p.total = num.from_steps(_integer(tree.part(e, "total"))?)
+		p.stash_cash = num.from_steps(max(long(0), _integer(tree.part(e, "stashCash"))?))
+		let ammo = _array(e, "stashAmmo")
+		for k in 0..min(len(ammo), len(p.stash_ammo)) { p.stash_ammo[k] = int(min(max(_integer(ammo[k])?, 0), 1000000)) }
+	}
+	return true
+}
+
+test "units come to the start of the player" {
+	let plan = tree.read("{\"players\":[{\"start\":[10,12]}]}") ?? tree.nothing()
+	let carry = tree.read("{\"units\":[{\"type\":\"a\"},{\"type\":\"b\"},{\"type\":\"c\"},{\"type\":\"d\"},{\"type\":\"e\"}]}") ?? tree.nothing()
+	let next = place(plan, carry, 1)
+	assert len(tree.part(next, "entities").items)==5
+	assert tree.write(tree.part(next, "entities").items[4])=="{\"type\":\"e\",\"owner\":1,\"pos\":[12,13]}"
+	assert !tree.has_name(place(plan, carry, 2), "entities")
+}

@@ -1,0 +1,1167 @@
+// Bodies in layers: which layer of which zone a blow gets through, broken bones, wounds, limbs that come off with all that hangs on them,
+// what a body can still do, repairs. The zones of a profile and of a body stand in the order of their ids.
+//
+// A run of a game is played again from its inputs, so every operation keeps its order. Numbers in thousandths end in nothing: 1000 is all.
+use chances
+use combat
+use real
+
+const MOST_ZONES = 64
+const MOST_LAYERS = 8
+const MOST_PARTS = 32
+const MOST_FRAGMENTS = 64
+const MOST_GIBS = 8
+const MOST_WOUNDS = 64
+const HARMS = 11 // kinds of harm
+const ALL = 1000
+const TIMES = 10000 // the largest factor
+const STRONGEST = 10000000 // of a layer, and of a blow
+const _COMMANDS = 4096
+const PUSH = 100000 // of a blow, at most
+const _BROKEN_LEG = 550 // as bad as this much of a lost one
+const _LEAST_LIMP = 250
+
+// Kinds of harm.
+const SLASH = 0
+const BLUNT = 1
+const PIERCE = 2
+const BALLISTIC = 3
+const EXPLOSIVE = 4
+const THERMAL = 5
+const ACID = 6
+
+// Kinds of layers.
+const ARMOR = 0
+const FLESH = 2
+const BONE = 3
+const SHELL = 5
+const MECHANICAL = 6
+
+// Kinds of wounds.
+const BULLET_HOLE = 0
+const LACERATION = 2
+const CAVITY = 3
+const OPEN_FRACTURE = 4
+const ARMOR_BREACH = 5
+const BURN = 6
+const ACID_BURN = 7
+
+const _ARM = 5 // what holds a body up is above 0 and below this
+
+value struct AnatomyVec { x, y, z: real.Fix }
+
+fn plus(a, b: AnatomyVec) -> AnatomyVec = AnatomyVec { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn less(a, b: AnatomyVec) -> AnatomyVec = AnatomyVec { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn scaled(a: AnatomyVec, k: real.Fix) -> AnatomyVec = AnatomyVec { x: a.x*k, y: a.y*k, z: a.z*k }
+fn dot(a, b: AnatomyVec) -> real.Fix = a.x*b.x+a.y*b.y+a.z*b.z
+fn back(a: AnatomyVec) -> AnatomyVec = AnatomyVec { x: real.minus(a.x), y: real.minus(a.y), z: real.minus(a.z) }
+fn _fix(steps: long) -> real.Fix = real.Fix { raw: steps }
+fn _ratio(n, d: long) -> real.Fix = real.ratio(_fix(0), n, d)
+fn vec(x, y, z: long) -> AnatomyVec = AnatomyVec { x: _fix(x), y: _fix(y), z: _fix(z) }
+
+fn unit(v: AnatomyVec) -> AnatomyVec {
+	let l = real.root(dot(v, v))
+	return l.raw==0 ? vec(0, 0, 0) : AnatomyVec { x: v.x/l, y: v.y/l, z: v.z/l }
+}
+
+fn some(v: AnatomyVec) -> bool = dot(v, v).raw>0
+
+fn _unit_or(v, other: AnatomyVec) -> AnatomyVec = some(v) ? unit(v) : other
+
+fn near(v: AnatomyVec) -> bool = abs(v.x.raw)<=6553600000&&abs(v.y.raw)<=6553600000&&abs(v.z.raw)<=6553600000
+
+// Around y; `s` and `c` are of the angle.
+fn _around(v: AnatomyVec, s, c: real.Fix) -> AnatomyVec = AnatomyVec { x: v.x*c+v.z*s, y: v.y, z: v.z*c-v.x*s }
+
+fn turned(v: AnatomyVec, yaw: real.Fix) -> AnatomyVec = _around(v, real.sine(yaw), real.cosine(yaw))
+
+// ---- What the caller gives.
+
+// How many of everything a body may have, and the rules of the profile.
+value struct AnatomyLaws {
+	id, version: long
+	zones, disarm: int // how many the profile has, which may be more than are given
+	fragments, gibs, wounds: int // at most
+	crawl_slot, crawl_at, fall_slot, fall_drop, disarm_at, stagger_at: int
+	sever_scale, gib_scale, wound_scale, chunks: int
+	severs, gibs_allowed, exits, cavities: bool
+}
+
+value struct AnatomyZone {
+	key, id, parent: long
+	cut_wound, fracture_wound, sever_wound: long
+	axis: AnatomyVec // along the bone
+	stump, mass: int
+	body_scale, fracture_at, sever_at, gib_times: int
+	cut_cos, sever_bonus: int
+	shape: int // its kind, -1 without one
+	role, style, cap_tag: int
+	first, layers: int // of `layers`
+	first_part, parts: int // of `parts`
+	vital, severable, gibable, regrows: bool
+}
+
+// Layers have LAYER numbers each: id, kind, strength, surface tag, whether it can be repaired, then what each kind of harm does and how much of it
+// gets through to the next one. Of the kind and of the flag only the lowest byte counts.
+const LAYER = 27
+const KIND = 1
+const MOST = 2
+const TAG = 3
+const REPAIRS = 4
+const HARM = 5
+const THROUGH = 16
+
+// What a zone adds to one ability: whole, broken, gone.
+@c struct AnatomyAbility { slot, whole, broken, gone: int }
+
+value struct AnatomyZoneNow {
+	key: long
+	trauma, count, exposed: int
+	off, gibbed, broken: bool
+}
+
+@c struct AnatomyPiece {
+	id: u64
+	zone: long
+	tick: u32
+	gib: bool
+}
+
+value struct AnatomyWound {
+	id: u64
+	zone: long
+	tick: u32
+	kind, harm, layer: u8
+	at, normal, out: AnatomyVec
+	leaves: bool
+	radius, depth, weight: int
+}
+
+value struct AnatomyHit {
+	zone: long
+	harm: u8
+	amount: int
+	at, way, cut: AnatomyVec
+	push, trauma, caliber: int
+}
+
+@c struct AnatomyFix {
+	kind: u8 // 0 heals, 1 repairs armor, 2 puts a limb back
+	zone: long
+	layer, amount: int
+}
+
+// `head` of a body: what the owner keeps.
+const PROFILE = 0
+const VERSION = 1
+const LAST = 2
+const BEGUN = 3
+const DEAD = 4
+const NEXT_PIECE = 5
+const STREAM = 6 // and the step of the stream
+const NEXT_WOUND = 8
+
+struct Body {
+	laws: AnatomyLaws
+	zones: [AnatomyZone]
+	layers: [int]
+	parts: [AnatomyAbility]
+	disarm: [int]
+	shapes: [real.Fix] // combat.SHAPE for each zone
+	head: [long]
+	now_count: int // how many zones the body has, which may be more than are given
+	now: [AnatomyZoneNow]
+	left: [int] // the strength of each layer, where it stands in `layers`
+	pieces: [AnatomyPiece]
+	wounds: [AnatomyWound]
+	parents: [int] // where the parent of each zone stands, -1 without one; `fault` finds them
+}
+
+// ---- What came of a step.
+
+value struct _Cue {
+	zone: long
+	layer, kind: u8
+	tag: int
+	harm: u8
+	at, normal: AnatomyVec
+	strength: int
+}
+
+value struct _Break {
+	zone: long
+	layer: u8
+}
+
+value struct _Stump {
+	parent, zone: long
+	cap: int
+	at, axis, normal: AnatomyVec
+	seed: u64
+	tag: int
+}
+
+value struct _Severed {
+	id, seed: u64
+	zone: long
+	at, push, spin, normal: AnatomyVec
+	included, mass, style, tag: int
+	gib: bool
+}
+
+value struct _Retired {
+	id: u64
+	zone: long
+}
+
+// ---- Whether a profile and a body are sound: "" or what is wrong.
+
+fn _outside(x, low, high: int) -> bool = x<low||x>high
+
+fn _fault_of_laws(b: Body) -> str {
+	let r = b.laws
+	if r.id<=0||r.version==0 { return "profile id and version must be positive" }
+	if r.zones<1||r.zones>MOST_ZONES { return "profile must contain 1..64 zones" }
+	if _outside(r.fragments, 1, MOST_FRAGMENTS) { return "profile maxActiveFragments out of range" }
+	if _outside(r.gibs, 1, MOST_GIBS) { return "profile maxGibsPerSever out of range" }
+	if _outside(r.wounds, 0, MOST_WOUNDS) { return "profile maxPersistentWounds out of range" }
+	if _outside(r.sever_scale, 0, TIMES)||_outside(r.gib_scale, 0, TIMES)||_outside(r.wound_scale, 100, 5000)||_outside(r.chunks, 0, MOST_GIBS) { return "damageConfig field out of range" }
+	if r.crawl_slot<0||r.fall_slot<0 { return "capability rule slot ids must be non-negative" }
+	if _outside(r.crawl_at, 0, ALL)||_outside(r.fall_drop, 0, ALL)||_outside(r.disarm_at, 0, ALL) { return "capability rule thresholds must be within 0..1000" }
+	if r.stagger_at<0 { return "staggerTraumaThresholdMilli must be non-negative" }
+	if r.disarm>MOST_PARTS { return "too many disarmSlotIds" }
+	for i in 0..len(b.disarm) {
+		if b.disarm[i]<=0 { return "disarmSlotIds must be positive" }
+		for j in 0..i { if b.disarm[j]==b.disarm[i] { return "duplicate slot id in disarmSlotIds" } }
+	}
+	return ""
+}
+
+// Below 0 when a number is outside of its limits. Most are not, so one look at all of them comes first and the texts after it.
+fn _off(x, low, high: int) -> int = unchecked((x-low)|(high-x)|x)
+
+fn _fault_of_layer(l: [int], at: int) -> str {
+	var off = unchecked((l[at]-1)|(l[at+MOST]-1)|(STRONGEST-l[at+MOST])|(MECHANICAL-(l[at+KIND]&255)))
+	for i in 0..HARMS { off = off|_off(l[at+HARM+i], 0, TIMES) }
+	for i in 0..HARMS { off = off|_off(l[at+THROUGH+i], 0, ALL) }
+	return off<0 ? _which_of_layer(l, at) : ""
+}
+
+fn _which_of_layer(l: [int], at: int) -> str {
+	if l[at]<=0 { return "layer id must be positive" }
+	if l[at+KIND]&255>MECHANICAL { return "layer kind out of range" }
+	if _outside(l[at+MOST], 1, STRONGEST) { return "layer maxIntegrity out of range" }
+	for i in 0..HARMS {
+		if _outside(l[at+HARM+i], 0, TIMES) { return "layer damageMultMilli out of range" }
+		if _outside(l[at+THROUGH+i], 0, ALL) { return "layer passThroughMilli out of range" }
+	}
+	return ""
+}
+
+fn _which_of_zone(b: Body, place: int) -> str {
+	let z = b.zones[place]
+	if _outside(z.mass, 1, 100000000) { return "zone massMilli out of range" }
+	if _outside(z.body_scale, 0, TIMES) { return "zone bodyDamageScaleMilli out of range" }
+	if _outside(z.fracture_at, 0, ALL) { return "zone fractureBoneRatioMilli out of range" }
+	if _outside(z.sever_at, 0, ALL) { return "zone severIntegrityThresholdMilli out of range" }
+	if _outside(z.gib_times, 0, TIMES) { return "zone gibOverkillMultiplierMilli out of range" }
+	if _outside(z.cut_cos, 0, ALL) { return "zone cutAngleCosMaxMilli out of range" }
+	if _outside(z.sever_bonus, 0, TIMES) { return "zone severAngleBonusMilli out of range" }
+	return ""
+}
+
+fn _fault_of_zone(b: Body, place: int) -> str {
+	let z = b.zones[place]
+	if z.id<=0 { return "zone id must be positive" }
+	if z.parent<0||z.parent==z.id { return "zone parentId invalid or self-referential" }
+	let off = _off(z.mass, 1, 100000000)|_off(z.body_scale, 0, TIMES)|_off(z.fracture_at, 0, ALL)|_off(z.sever_at, 0, ALL)
+	if (off|_off(z.gib_times, 0, TIMES)|_off(z.cut_cos, 0, ALL)|_off(z.sever_bonus, 0, TIMES))<0 { return _which_of_zone(b, place) }
+	if !some(z.axis)||!near(z.axis) { return "zone localBoneAxis must be non-zero and bounded" }
+	if z.shape>=0&&!combat.sound_shape(b.shapes, place*combat.SHAPE, z.shape) { return "zone localShape is invalid" }
+	if _outside(z.layers, 1, MOST_LAYERS) { return "zone must contain 1..8 layers" }
+	for i in 0..z.layers {
+		let at = (z.first+i)*LAYER
+		for j in 0..i { if b.layers[(z.first+j)*LAYER]==b.layers[at] { return "duplicate layer id within zone" } }
+		let fault = _fault_of_layer(b.layers, at)
+		if len(fault)>0 { return fault }
+	}
+	if z.parts>MOST_PARTS { return "too many capability contributions on zone" }
+	for i in 0..z.parts {
+		let p = b.parts[z.first_part+i]
+		if p.slot<=0 { return "capability slotId must be positive and unique per zone" }
+		for j in 0..i { if b.parts[z.first_part+j].slot==p.slot { return "capability slotId must be positive and unique per zone" } }
+		if (_off(p.whole, 0, ALL)|_off(p.broken, 0, ALL)|_off(p.gone, 0, ALL))<0 { return "capability contribution must be within 0..1000" }
+	}
+	if z.cut_wound<0||z.fracture_wound<0||z.sever_wound<0 { return "wound type ids must be non-negative" }
+	if z.role>_ARM { return "zone supportRole out of range" }
+	if z.style>3 { return "zone fractureStyle out of range" }
+	if _outside(z.cap_tag, 0, 1000000) { return "zone capSurfaceTag out of range" }
+	return ""
+}
+
+fn _place_of(b: Body, id: long) -> int {
+	var low = 0
+	var high = len(b.zones)
+	let guess = id-b.zones[0].key // mostly the ids have no gaps
+	if guess>=0&&guess<high&&b.zones[int(guess)].key==id { return int(guess) }
+	while low<high {
+		let middle = (low+high)>>1
+		if b.zones[middle].key<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(b.zones)&&b.zones[low].key==id ? low : -1
+}
+
+fn _fault_of_profile(b: Body) -> str {
+	let fault = _fault_of_laws(b)
+	if len(fault)>0 { return fault }
+	var roots = 0
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		if z.key!=z.id { return "zone map key must match zone.id" }
+		let wrong = _fault_of_zone(b, i)
+		if len(wrong)>0 { return wrong }
+		if z.parent==0 { roots++ }
+	}
+	if roots==0 { return "profile anatomy tree must have at least one root zone" }
+	// Every zone has to lead to a root. Most have a parent with a smaller id, which has been looked at.
+	let parents = array(len(b.zones), -1)
+	b.parents = parents
+	var rooted: u64 = 0
+	for i in 0..len(b.zones) {
+		let parent = b.zones[i].parent
+		if parent==0 { rooted = rooted|u64(1)<<i } else {
+			let at = _place_of(b, parent)
+			if at<0 { return "zone references missing parentId" }
+			parents[i] = at
+			if at<i&&rooted>>at&1==1 { rooted = rooted|u64(1)<<i }
+		}
+	}
+	for i in 0..len(b.zones) {
+		var path: u64 = 0
+		var at = i
+		while rooted>>at&1==0 {
+			if path>>at&1==1 { return "cycle detected in anatomy zone hierarchy" }
+			path = path|u64(1)<<at
+			at = parents[at]
+		}
+		rooted = rooted|path
+	}
+	return ""
+}
+
+fn gone(z: AnatomyZoneNow) -> bool = z.off||z.gibbed
+
+fn _fault_of_body(b: Body) -> str {
+	if b.head[PROFILE]!=b.laws.id||b.head[VERSION]!=b.laws.version { return "state profile id/version mismatch" }
+	if b.head[NEXT_PIECE]==0||b.head[NEXT_WOUND]==0 { return "nextFragmentId and nextWoundId must be positive" }
+	if b.now_count!=b.laws.zones { return "state zone count does not match profile" }
+	if len(b.pieces)>b.laws.fragments { return "activeFragments exceeds profile budget" }
+	if len(b.wounds)>b.laws.wounds { return "wounds exceed profile persistent wound budget" }
+	var missing = false
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		let s = b.now[i]
+		if s.key!=z.key { return "state missing zone from profile" }
+		if s.count!=z.layers { return "state zone layer count mismatch" }
+		if s.exposed>z.layers { return "state exposedLayerIndex out of range" }
+		if s.trauma<0 { return "accumulatedTraumaMilli must be non-negative" }
+		if s.gibbed&&!s.off { return "gibbed zone must also be marked detached" }
+		for k in z.first..z.first+z.layers { if _outside(b.left[k], 0, b.layers[k*LAYER+MOST]) { return "state layer integrity out of range" } }
+		missing = missing||gone(s)
+	}
+	if missing {
+		for i in 0..len(b.zones) {
+			let parent = b.zones[i].parent
+			if parent!=0&&!gone(b.now[i])&&gone(b.now[b.parents[i]]) { return "alive child zone under detached parent" }
+		}
+	}
+	var before: u64 = 0
+	for p in b.pieces {
+		if p.id==0||p.id>=_bits(b.head[NEXT_PIECE])||p.id<=before { return "activeFragments ids must be strictly increasing and < nextFragmentId" }
+		if _place_of(b, p.zone)<0 { return "activeFragment references unknown zone" }
+		before = p.id
+	}
+	before = 0
+	for w in b.wounds {
+		if w.id==0||w.id>=_bits(b.head[NEXT_WOUND])||w.id<=before { return "wound ids must be strictly increasing and < nextWoundId" }
+		if _place_of(b, w.zone)<0 { return "wound references unknown zone" }
+		if w.kind>ACID_BURN||w.harm>=HARMS||w.layer>MECHANICAL { return "wound enum field out of range" }
+		if !_wound_fits(w) { return "wound geometry or intensity out of range" }
+		before = w.id
+	}
+	return ""
+}
+
+// A body without its profile, as it comes out of a file: `left` holds the layers of one zone after those of the other.
+fn _sound_alone(b: Body) -> bool {
+	if b.head[PROFILE]<=0||b.head[VERSION]==0||b.head[NEXT_PIECE]==0||b.head[NEXT_WOUND]==0 { return false }
+	if b.now_count<1||b.now_count>MOST_ZONES||len(b.pieces)>MOST_FRAGMENTS||len(b.wounds)>MOST_WOUNDS { return false }
+	var at = 0
+	for s in b.now {
+		if s.key<=0||s.count<1||s.count>MOST_LAYERS||s.exposed>s.count||s.trauma<0||s.gibbed&&!s.off { return false }
+		for k in at..at+s.count { if _outside(b.left[k], 0, STRONGEST) { return false } }
+		at += s.count
+	}
+	var before: u64 = 0
+	for p in b.pieces {
+		if p.id>=_bits(b.head[NEXT_PIECE])||p.id<=before||p.zone<=0 { return false }
+		before = p.id
+	}
+	before = 0
+	for w in b.wounds {
+		if w.id>=_bits(b.head[NEXT_WOUND])||w.id<=before||!any(b.now, s => s.key==w.zone)||!_sound_wound(w) { return false }
+		before = w.id
+	}
+	return true
+}
+
+fn _sound_wound(w: AnatomyWound) -> bool = w.kind<=ACID_BURN&&w.harm<HARMS&&w.layer<=MECHANICAL&&_wound_fits(w)
+
+fn _wound_fits(w: AnatomyWound) -> bool = near(w.at)&&near(w.normal)&&near(w.out)&&!_outside(w.radius, 1, 2000)&&!_outside(w.depth, 0, 2000)&&!_outside(w.weight, 0, ALL)
+
+// What is looked at.
+const PROFILE_ONLY = 0
+const WITH_BODY = 1
+const ONE_ZONE = 2
+const ONE_LAYER = 3
+const BODY_ALONE = 4
+
+// What is wrong, "" when all is well.
+fn wrong_with(b: Body, what: int) -> str {
+	if what==ONE_ZONE { return _fault_of_zone(b, 0) }
+	if what==ONE_LAYER { return _fault_of_layer(b.layers, 0) }
+	if what==BODY_ALONE { return _sound_alone(b) ? "" : "unsound" }
+	return fault(b, what==WITH_BODY)
+}
+
+fn fault(b: Body, with_body: bool) -> str {
+	let wrong = _fault_of_profile(b)
+	return len(wrong)==0&&with_body ? _fault_of_body(b) : wrong
+}
+
+// ---- A step.
+
+struct Step {
+	b: Body
+	tick: u32
+	r: Out
+}
+
+struct Out {
+	cues: [_Cue]
+	breaks: [_Break]
+	stumps: [_Stump]
+	severed: [_Severed]
+	included: [long]
+	retired: [_Retired]
+	wounded: [AnatomyWound]
+	healed: [u64] // wounds that are gone
+	harm: int // to the whole body
+	passing: long // wounds of a profile that keeps none
+	pieces_changed, wounds_changed: bool
+}
+
+// What a blow did to its zone.
+value struct Blow {
+	sever, over, applied, structure, trauma: int
+	deep, landed: bool
+}
+
+fn _layer_kind(b: Body, k: int) -> int = b.layers[k*LAYER+KIND]&255
+
+fn _structural(kind: int) -> bool = kind==BONE||kind==MECHANICAL
+
+fn _only_armor(b: Body, z: AnatomyZone) -> bool {
+	for k in z.first..z.first+z.layers { if _layer_kind(b, k)!=ARMOR { return false } }
+	return z.layers>0
+}
+
+// The strength that is left without armor, or the whole strength.
+fn _strength(b: Body, z: AnatomyZone, whole: bool) -> int {
+	var armor: long = 0
+	var sum: long = 0
+	var plain = false
+	for k in z.first..z.first+z.layers {
+		let x = whole ? b.layers[k*LAYER+MOST] : b.left[k]
+		if _layer_kind(b, k)==ARMOR { armor += x } else {
+			sum += x
+			plain = true
+		}
+	}
+	return int(min(plain ? sum : armor, STRONGEST))
+}
+
+fn _first_whole(b: Body, z: AnatomyZone) -> int {
+	for i in 0..z.layers { if b.left[z.first+i]>0 { return i } }
+	return z.layers
+}
+
+fn _through_layers(s: Step, place: int, h: AnatomyHit) -> Blow {
+	let b = s.b
+	let z = b.zones[place]
+	let none_ = Blow { sever: 0, over: 0, applied: 0, structure: 0, trauma: 0, deep: false, landed: false }
+	let armor = _only_armor(b, z)
+	let normal = some(h.way) ? unit(back(h.way)) : vec(0, 65536, 0)
+	var energy = long(h.amount)
+	var applied: long = 0
+	var structure: long = 0
+	var deep = false
+	var exposed = b.now[place].exposed
+	for i in 0..z.layers {
+		if energy<=0 { break }
+		let k = z.first+i
+		let left = b.left[k]
+		if left<=0 { continue }
+		let at = k*LAYER
+		let target = armor||_layer_kind(b, k)!=ARMOR
+		deep = deep||target
+		let times = b.layers[at+HARM+h.harm]
+		let through = energy*b.layers[at+THROUGH+h.harm]/ALL
+		let direct = energy-through
+		let could = direct*times/ALL
+		energy = through
+		if could<=0 { continue }
+		let done = min(could, left)
+		if could>=left { energy += direct-min(direct, (done*ALL+times-1)/times) }
+		b.left[k] = left-int(done)
+		applied += done
+		if target { structure += done }
+
+		exposed = _first_whole(b, z)
+		let shown = (exposed<z.layers ? z.first+exposed : k)*LAYER
+		let most = long(b.layers[at+MOST])
+		push(s.r.cues, _Cue {
+			zone: z.id, layer: i, kind: b.layers[shown+KIND]&255, tag: b.layers[shown+TAG], harm: h.harm, at: h.at, normal,
+			strength: int(min(max(min(could, most)*ALL/most, 1), ALL))
+		})
+	}
+	if applied==0&&energy==0 { return none_ }
+	var now = b.now[place]
+	let trauma = h.trauma>0 ? long(h.trauma) : min(applied+energy, ALL)
+	now.exposed = exposed
+	now.trauma = int(min(now.trauma+trauma, STRONGEST))
+	b.now[place] = now
+	s.r.harm = int(min(s.r.harm+min(max((applied+energy)*z.body_scale/ALL, 0), STRONGEST), STRONGEST))
+	let over = int(min(energy, STRONGEST))
+	return Blow {
+		sever: over, over, applied: int(min(applied, STRONGEST)), structure: int(min(structure, STRONGEST)), trauma: int(min(trauma, STRONGEST)),
+		deep: deep||energy>0, landed: true
+	}
+}
+
+fn _weak_bone(b: Body, z: AnatomyZone, k: int) -> bool =
+	_structural(_layer_kind(b, k))&&long(b.left[k])*ALL<=long(b.layers[k*LAYER+MOST])*z.fracture_at
+
+fn _break_bones(s: Step, place: int) {
+	let z = s.b.zones[place]
+	var now = s.b.now[place]
+	if now.broken||z.fracture_at<=0 { return }
+	for i in 0..z.layers {
+		if _weak_bone(s.b, z, z.first+i) {
+			now.broken = true
+			s.b.now[place] = now
+			push(s.r.breaks, _Break { zone: z.id, layer: i })
+			return
+		}
+	}
+}
+
+// ---- Wounds.
+
+// The middle of the shape of a zone.
+fn _middle(b: Body, place: int) -> AnatomyVec {
+	let at = place*combat.SHAPE
+	let n = b.shapes
+	if b.zones[place].shape<0 { return vec(0, 0, 0) }
+	let a = AnatomyVec { x: n[at+combat.A], y: n[at+combat.A+1], z: n[at+combat.A+2] }
+	if b.zones[place].shape!=combat.CAPSULE { return a }
+	return scaled(plus(a, AnatomyVec { x: n[at+combat.B], y: n[at+combat.B+1], z: n[at+combat.B+2] }), _fix(32768))
+}
+
+fn _thickness(b: Body, place: int, way: AnatomyVec) -> real.Fix {
+	let at = place*combat.SHAPE
+	let n = b.shapes
+	let two = _fix(131072)
+	if b.zones[place].shape!=combat.BOX { return real.within(n[at+combat.RADIUS]*two, _ratio(60, 1000), _ratio(360, 1000)) }
+	let half = at+combat.HALF
+	let size = real.size(way.x)*n[half]*two+real.size(way.y)*n[half+1]*two+real.size(way.z)*n[half+2]*two
+	return real.within(size, _ratio(70, 1000), _ratio(420, 1000))
+}
+
+fn _wound_kind(b: Body, h: AnatomyHit, layer: int, deep, broken: bool) -> int {
+	if (layer==ARMOR||layer==MECHANICAL||layer==SHELL)&&!deep { return ARMOR_BREACH }
+	if h.harm==THERMAL { return BURN }
+	if h.harm==ACID { return ACID_BURN }
+	if h.harm==SLASH { return LACERATION }
+	if broken&&deep&&(h.amount>=260||h.caliber>=16) { return OPEN_FRACTURE }
+	return b.laws.cavities&&deep&&(h.harm==EXPLOSIVE||h.caliber>=20||h.amount>=420) ? CAVITY : BULLET_HOLE
+}
+
+fn _wound_size(h: AnatomyHit, kind: int) -> int {
+	var size = h.caliber
+	if size<=0 {
+		size = h.harm==BALLISTIC ? (h.amount<=170 ? 10 : h.amount<=340 ? 14 : h.amount<=650 ? 22 : 30) : h.harm==PIERCE ? 11 : h.harm==SLASH ? 24 : h.harm==EXPLOSIVE ? 52 : h.harm==THERMAL||h.harm==ACID ? 28 : 18
+	}
+	return kind==CAVITY ? max(size, 34) : kind==OPEN_FRACTURE ? max(size, 26) : size
+}
+
+fn _wound(s: Step, place: int, h: AnatomyHit, blow: Blow) {
+	let b = s.b
+	let z = b.zones[place]
+	let now = b.now[place]
+	let way = _unit_or(h.way, vec(0, 0, 65536))
+	let layer = _layer_kind(b, z.first+min(now.exposed, z.layers-1))
+	let kind = _wound_kind(b, h, layer, blow.deep, now.broken)
+	let energy = long(blow.applied)+blow.over
+	var out = vec(0, 0, 0)
+	var leaves = false
+	if b.laws.exits&&(h.harm==BALLISTIC||h.harm==PIERCE)&&blow.deep&&z.shape>=0&&(h.amount>=140||blow.over>0) {
+		let there = plus(h.at, scaled(way, _thickness(b, place, way)))
+		if near(there) {
+			leaves = true
+			out = there
+		}
+	}
+	let keeps = b.laws.wounds>0
+	if !keeps { s.r.passing++ }
+	let w = AnatomyWound {
+		id: keeps ? _bits(b.head[NEXT_WOUND]) : u64(s.r.passing), zone: z.id, tick: s.tick, kind, harm: h.harm, layer, at: h.at, normal: back(way), out, leaves,
+		radius: int(min(max(long(_wound_size(h, kind))*b.laws.wound_scale/ALL, 6), 140)),
+		depth: int(min(max(12+energy/14, 8), 95)), weight: int(min(max(energy*1000/500, 120), ALL))
+	}
+	if keeps {
+		b.head[NEXT_WOUND] = b.head[NEXT_WOUND]+1
+		_own_wounds(s)
+		push(b.wounds, w)
+		while len(b.wounds)>b.laws.wounds {
+			push(s.r.healed, b.wounds[0].id)
+			remove(b.wounds, 0)
+		}
+	}
+	push(s.r.wounded, w)
+}
+
+// The list of the caller stays as it is until the end.
+fn _own_wounds(s: Step) {
+	if !s.r.wounds_changed { s.b.wounds = s.b.wounds[0..len(s.b.wounds)] }
+	s.r.wounds_changed = true
+}
+
+fn _forget_wounds(s: Step, zone: long) {
+	var many = 0
+	for w in s.b.wounds {
+		if w.zone==zone {
+			push(s.r.healed, w.id)
+			many++
+		}
+	}
+	if many>0 {
+		s.b.wounds = filter(s.b.wounds, w => w.zone!=zone)
+		s.r.wounds_changed = true
+	}
+}
+
+// ---- Limbs that come off.
+
+// How much two ways go along each other, 0 to 1000.
+// How much two directions agree, in thousandths.
+fn along(a, b: AnatomyVec) -> int {
+	if !some(a)||!some(b) { return ALL }
+	return int(min(max(min(abs(dot(unit(a), unit(b)).raw), 65536)*ALL>>16, 0), ALL))
+}
+
+fn _limb(s: Step, place: int, h: AnatomyHit, blow: Blow) {
+	let b = s.b
+	let z = b.zones[place]
+	let left = _strength(b, z, false)
+	let whole = long(max(1, _strength(b, z, true)))
+	let deep = blow.structure>0||blow.deep
+	var sever = long(blow.sever)
+	var at = whole*z.sever_at/ALL
+	if deep&&h.harm==SLASH&&z.sever_bonus>0&&along(h.way, z.axis)<=z.cut_cos&&(!some(h.cut)||along(h.cut, z.axis)>=ALL-z.cut_cos) {
+		sever += min(long(h.amount)*z.sever_bonus/ALL, STRONGEST)
+		at += whole*150/ALL
+	}
+	if b.now[place].broken { at += whole*150/ALL }
+
+	let r = b.laws
+	let gib_times = long(z.gib_times)*r.gib_scale/ALL
+	if r.gibs_allowed&&z.gibable&&gib_times>0&&left==0&&long(blow.over)*ALL>=whole*gib_times {
+		_gib(s, place, h)
+		return
+	}
+	if !r.severs||!z.severable||!deep { return }
+	if r.sever_scale<=ALL {
+		let limit = r.sever_scale==ALL ? at : min(whole, at*(2*ALL-r.sever_scale)/ALL)
+		if left!=0&&!(left<=limit&&(blow.structure>0||sever>0)) { return }
+	} else if left!=0||sever<whole*(r.sever_scale-ALL)/ALL { return }
+	_sever(s, place, h)
+}
+
+// FNV-1a over the bytes of a number.
+fn _fed(hash, value: u64, bytes: int) -> u64 {
+	var x = hash
+	unchecked { for i in 0..bytes { x = (x^value>>8*i&255)*1099511628211 } }
+	return x
+}
+
+fn _bits(x: long) -> u64 = unchecked(u64(x))
+
+fn _seed(s: Step, zone: long, piece: u64, h: AnatomyHit) -> u64 {
+	var x = _fed(14695981039346656037, 5999718608355018322, 8) // "SCHISMFR"
+	x = _fed(x, _bits(s.b.laws.id), 8)
+	x = _fed(x, _bits(s.b.laws.version), 4)
+	x = _fed(x, u64(s.tick), 4)
+	x = _fed(x, _bits(zone), 8)
+	x = _fed(x, piece, 8)
+	for v in [h.at.x, h.at.y, h.at.z, h.way.x, h.way.y, h.way.z] { x = _fed(x, _bits(v.raw), 8) }
+	return x==0 ? 1 : x
+}
+
+fn _cut(z: AnatomyZone, h: AnatomyHit) -> AnatomyVec = some(h.cut) ? unit(h.cut) : unit(z.axis)
+
+// The surface of the cut.
+fn _cap(b: Body, z: AnatomyZone) -> int {
+	if z.cap_tag>0 { return z.cap_tag }
+	for i in 1..z.layers+1 {
+		let k = z.first+z.layers-i
+		if _structural(_layer_kind(b, k))&&b.layers[k*LAYER+TAG]>0 { return b.layers[k*LAYER+TAG] }
+	}
+	return b.layers[(z.first+z.layers-1)*LAYER+TAG]
+}
+
+fn _thrown(way: AnatomyVec, scale, mass: int) -> AnatomyVec {
+	let speed = real.within(_ratio(long(scale)*4, max(250, mass)), _fix(32768), _fix(1966080))
+	return plus(scaled(_unit_or(way, vec(0, 0, 65536)), speed), vec(0, 98304, 0))
+}
+
+fn _spun(way, bone: AnatomyVec) -> AnatomyVec {
+	let d = _unit_or(way, vec(0, 0, 65536))
+	let a = unit(bone)
+	return scaled(AnatomyVec { x: d.y*a.z-d.z*a.y, y: d.z*a.x-d.x*a.z, z: d.x*a.y-d.y*a.x }, _fix(393216))
+}
+
+fn _stump(s: Step, place: int, z: AnatomyZone, h: AnatomyHit, seed: u64) {
+	if z.parent==0||gone(s.b.now[s.b.parents[place]]) { return }
+	push(s.r.stumps, _Stump {
+		parent: z.parent, zone: z.id, cap: z.stump, at: h.at, axis: unit(z.axis), normal: _cut(z, h), seed, tag: _cap(s.b, z)
+	})
+}
+
+// A new piece. The oldest ones go when there are too many.
+fn _piece(s: Step, zone: long, gib: bool) -> u64 {
+	let b = s.b
+	let id = _bits(b.head[NEXT_PIECE])
+	b.head[NEXT_PIECE] = b.head[NEXT_PIECE]+1
+	if !s.r.pieces_changed { b.pieces = b.pieces[0..len(b.pieces)] }
+	s.r.pieces_changed = true
+	push(b.pieces, AnatomyPiece { id, zone, tick: s.tick, gib })
+	while len(b.pieces)>b.laws.fragments {
+		push(s.r.retired, _Retired { id: b.pieces[0].id, zone: b.pieces[0].zone })
+		remove(b.pieces, 0)
+	}
+	return id
+}
+
+// The zone and all that hangs on it and is not gone, as bits.
+fn _hanging(b: Body, place: int) -> u64 {
+	var all = u64(1)<<place
+	let next = [place]
+	while len(next)>0 {
+		let id = b.zones[pop(next)].id
+		for i in 0..len(b.zones) {
+			if b.zones[i].parent==id&&all>>i&1==0&&!gone(b.now[i]) {
+				all = all|u64(1)<<i
+				push(next, i)
+			}
+		}
+	}
+	return all
+}
+
+fn _sever(s: Step, place: int, h: AnatomyHit) {
+	let b = s.b
+	let z = b.zones[place]
+	if gone(b.now[place]) { return }
+	let all = _hanging(b, place)
+	var mass: long = 0
+	var count = 0
+	for i in 0..len(b.zones) {
+		if all>>i&1==0 { continue }
+		var now = b.now[i]
+		now.off = true
+		b.now[i] = now
+		_forget_wounds(s, b.zones[i].id)
+		mass += b.zones[i].mass
+		count++
+		push(s.r.included, b.zones[i].id)
+	}
+	let weight = int(min(mass, 100000000))
+	let id = _piece(s, z.id, false)
+	let seed = _seed(s, z.id, id, h)
+	_stump(s, place, z, h, seed)
+	push(s.r.severed, _Severed {
+		id, seed, zone: z.id, at: h.at, push: _thrown(h.way, h.push, weight), spin: _spun(h.way, z.axis), normal: _cut(z, h), included: count, mass: weight,
+		style: z.style!=0 ? z.style : 1, tag: _cap(b, z), gib: false
+	})
+}
+
+fn _gib(s: Step, place: int, h: AnatomyHit) {
+	let b = s.b
+	let z = b.zones[place]
+	let children: [int] = []
+	for i in 0..len(b.zones) { if b.zones[i].parent==z.id&&!gone(b.now[i]) { push(children, i) } }
+	var now = b.now[place]
+	now.off = true
+	now.gibbed = true
+	b.now[place] = now
+	_forget_wounds(s, z.id)
+	for k in z.first..z.first+z.layers { b.left[k] = 0 }
+	_stump(s, place, z, h, _seed(s, z.id, 0, h))
+
+	let count = min(max(b.laws.chunks>0 ? b.laws.chunks : b.laws.gibs, 1), MOST_GIBS)
+	let mass = max(100, z.mass/count)
+	let base = _unit_or(h.way, vec(0, 65536, 0))
+	let normal = _cut(z, h)
+	let tag = _cap(b, z)
+	let stream = b.head[STREAM..STREAM+2]
+	for _ in 0..count {
+		let x = _ratio(chances.below(stream, 2001)-1000, 1000)
+		let y = _ratio(chances.below(stream, 1001)+200, 1000)
+		let v = _ratio(chances.below(stream, 2001)-1000, 1000)
+		let id = _piece(s, z.id, true)
+		push(s.r.included, z.id)
+		push(s.r.severed, _Severed {
+			id, seed: _seed(s, z.id, id, h), zone: z.id, at: h.at, push: _thrown(unit(plus(base, AnatomyVec { x, y, z: v })), h.push+500, mass),
+			spin: scaled(AnatomyVec { x, y, z: v }, _fix(524288)), normal, included: 1, mass, style: z.style!=0 ? z.style : 2, tag, gib: true
+		})
+	}
+	b.head[STREAM] = stream[0]
+	for child in children { _sever(s, child, h) }
+}
+
+// ---- Repairs.
+
+fn _repair(s: Step, c: AnatomyFix) -> bool {
+	let b = s.b
+	let place = _place_of(b, c.zone)
+	let z = b.zones[place]
+	var now = b.now[place]
+	if c.kind==2 {
+		if !z.regrows||!gone(now)||z.parent!=0&&gone(b.now[b.parents[place]]) { return false }
+		b.now[place] = AnatomyZoneNow { key: now.key, trauma: 0, count: now.count, exposed: 0, off: false, gibbed: false, broken: false }
+		for k in z.first..z.first+z.layers { b.left[k] = b.layers[k*LAYER+MOST] }
+		_forget_wounds(s, z.id)
+		return true
+	}
+	if gone(now)||c.amount<=0||c.layer>=z.layers { return false }
+	var better = false
+	for i in 0..z.layers {
+		let k = z.first+i
+		if c.layer>=0&&i!=c.layer||b.layers[k*LAYER+REPAIRS]&255==0||(_layer_kind(b, k)==ARMOR)!=(c.kind==1) { continue }
+		let before = b.left[k]
+		b.left[k] = int(min(long(before)+c.amount, b.layers[k*LAYER+MOST]))
+		better = better||b.left[k]>before
+	}
+	if !better { return false }
+	now.exposed = _first_whole(b, z)
+	var weak = false
+	for k in z.first..z.first+z.layers { weak = weak||_weak_bone(b, z, k) }
+	now.broken = now.broken&&weak
+	b.now[place] = now
+	return true
+}
+
+// ---- What a body can still do.
+
+struct _Slots {
+	ids: [int] // in the order in which the parts name them
+	places: [int] // where the slot of each part stands in `ids`
+}
+
+fn _slots(b: Body) -> _Slots {
+	let ids: [int] = []
+	let places = array(len(b.parts), 0)
+	var at = -1
+	for k in 0..len(b.parts) {
+		let slot = b.parts[k].slot
+		at = at+1<len(ids) ? at+1 : 0 // mostly the next one
+		if at>=len(ids)||ids[at]!=slot {
+			at = 0
+			while at<len(ids)&&ids[at]!=slot { at++ }
+			if at==len(ids) { push(ids, slot) }
+		}
+		places[k] = at
+	}
+	return _Slots { ids, places }
+}
+
+// What is left in each slot.
+fn _abilities(b: Body, slots: _Slots) -> [int] {
+	let out = array(len(slots.ids), 0)
+	for i in 0..len(b.zones) {
+		let first = b.zones[i].first_part
+		let off = gone(b.now[i])
+		let broken = b.now[i].broken
+		for k in first..first+b.zones[i].parts {
+			let more = off ? b.parts[k].gone : broken ? b.parts[k].broken : b.parts[k].whole
+			let at = slots.places[k]
+			out[at] = min(out[at]+more, ALL) // no part is below 0
+		}
+	}
+	return out
+}
+
+fn _slot(slots: _Slots, left: [int], slot: int) -> int {
+	for i in 0..len(left) { if slots.ids[i]==slot { return left[i] } }
+	return 0
+}
+
+// The strongest blow of the step.
+value struct Strongest {
+	score, zone: long
+	at, way: AnatomyVec
+	push: int
+}
+
+fn _is_leg(b: Body, z: AnatomyZone, told: bool) -> bool {
+	if told { return z.role>0&&z.role<_ARM }
+	for k in z.first_part..z.first_part+z.parts {
+		let slot = b.parts[k].slot
+		if b.laws.crawl_slot>0&&slot==b.laws.crawl_slot||b.laws.fall_slot>0&&slot==b.laws.fall_slot { return true }
+	}
+	return false
+}
+
+// What came of it as numbers in a row (`_report` and `_events` say which); none, and nothing changed, when something is not sound.
+fn step(b: Body, tick: u32, hits: [AnatomyHit], repairs: [AnatomyFix]) -> [long]? {
+	if len(fault(b, true))>0||b.head[BEGUN]!=0&&tick<=b.head[LAST]||len(hits)>_COMMANDS||len(repairs)>_COMMANDS { return none }
+	for h in hits {
+		if _place_of(b, h.zone)<0||h.harm>=HARMS||_outside(h.amount, 1, STRONGEST)||!near(h.at)||!near(h.way)||!near(h.cut)||_outside(h.push, 0, PUSH)||_outside(h.trauma, 0, STRONGEST)||_outside(h.caliber, 0, 500) { return none }
+	}
+	for c in repairs { if _place_of(b, c.zone)<0||c.kind>2||c.layer<-1||_outside(c.amount, 0, STRONGEST) { return none } }
+	b.head[BEGUN] = 1
+	b.head[LAST] = tick
+	let s = Step { b, tick, r: Out { cues: [], breaks: [], stumps: [], severed: [], included: [], retired: [], wounded: [], healed: [], harm: 0, passing: 0, pieces_changed: false, wounds_changed: false } }
+	let quiet = len(hits)==0&&len(repairs)==0
+	let slots = _slots(b)
+	let before: [int] = quiet ? [] : _abilities(b, slots)
+	var trauma = 0
+	var best = Strongest { score: -1, zone: 0, at: vec(0, 0, 0), way: vec(0, 0, 0), push: 0 }
+	for h in hits {
+		let place = _place_of(b, h.zone)
+		if gone(b.now[place]) { continue }
+		let blow = _through_layers(s, place, h)
+		if !blow.landed { continue }
+		_break_bones(s, place)
+		_wound(s, place, h, blow)
+		_limb(s, place, h, blow)
+		trauma = int(min(long(trauma)+blow.trauma, STRONGEST))
+		let score = long(h.amount)*max(1, h.push)
+		if score>best.score { best = Strongest { score, zone: h.zone, at: h.at, way: _unit_or(h.way, vec(0, 0, 65536)), push: h.push } }
+	}
+	let repaired: [long] = []
+	let rejected: [long] = []
+	for c in repairs { push(_repair(s, c) ? repaired : rejected, c.zone) }
+	return _report(s, quiet, slots, before, trauma, best, repaired, rejected)
+}
+
+fn _report(s: Step, quiet: bool, slots: _Slots, before: [int], trauma: int, best: Strongest, repaired, rejected: [long]) -> [long] {
+	let b = s.b
+	let laws = b.laws
+	let hidden: [long] = []
+	var lethal = false
+	var told = false // legs are named as such
+	for i in 0..len(b.zones) {
+		let z = b.zones[i]
+		told = told||z.role>0&&z.role<_ARM
+		if gone(b.now[i]) {
+			push(hidden, z.id)
+			lethal = lethal||z.vital
+		} else if z.vital&&_strength(b, z, false)==0 { lethal = true }
+	}
+	let fatal = lethal||b.head[DEAD]!=0&&len(repaired)==0
+	b.head[DEAD] = fatal ? 1 : 0
+
+	let left = _abilities(b, slots)
+	let old = quiet ? left : before
+	let crawling = laws.crawl_slot>0&&_slot(slots, left, laws.crawl_slot)<=laws.crawl_at
+	let down = laws.fall_slot>0&&_slot(slots, old, laws.fall_slot)-_slot(slots, left, laws.fall_slot)>=laws.fall_drop
+	let disarmed: [int] = []
+	for slot in b.disarm { if _slot(slots, old, slot)>laws.disarm_at&&_slot(slots, left, slot)<=laws.disarm_at { push(disarmed, slot) } }
+
+	// What holds the body up: which way it leans, and how badly it limps.
+	let legs: [int] = []
+	var middle = vec(0, 0, 0)
+	for i in 0..len(b.zones) {
+		if _is_leg(b, b.zones[i], told) {
+			push(legs, i)
+			middle = plus(middle, _middle(b, i))
+		}
+	}
+	let weak: [long] = []
+	var broken = 0
+	var shift = vec(0, 0, 0)
+	if len(legs)>0 {
+		middle = scaled(middle, _ratio(1, len(legs)))
+		for i in legs {
+			let now = b.now[i]
+			if gone(now) {
+				push(weak, b.zones[i].id)
+				shift = plus(shift, less(_middle(b, i), middle))
+			} else if now.broken {
+				broken++
+				shift = plus(shift, scaled(less(_middle(b, i), middle), _fix(32768)))
+			}
+		}
+		shift = some(shift) ? scaled(unit(shift), _fix(65536000)) : vec(0, 0, 0)
+	}
+	let gone = len(weak)
+	let whole = len(legs)-gone-broken
+	let limp = gone+broken>0 ? min(max((gone*ALL+broken*_BROKEN_LEG)/len(legs), _LEAST_LIMP), ALL) : 0
+	let collapse = fatal ? 3 : crawling||len(legs)>0&&whole==0&&broken==0 ? 1 : down ? 2 : 0
+
+	let out: [long] = [
+		best.zone, best.at.x.raw, best.at.y.raw, best.at.z.raw, best.way.x.raw, best.way.y.raw, best.way.z.raw, best.push,
+		shift.x.raw, shift.y.raw, shift.z.raw, s.r.harm, len(legs), whole, broken, gone, limp, collapse, _flag(fatal), _flag(crawling), _flag(down),
+		_flag(laws.stagger_at>0&&trauma>=laws.stagger_at)
+	]
+	push(out, len(left))
+	var last = 0
+	for _ in left { // in the order of their numbers
+		var next = -1
+		for i in 0..len(left) { if slots.ids[i]>last&&(next<0||slots.ids[i]<slots.ids[next]) { next = i } }
+		last = slots.ids[next]
+		push(out, last)
+		push(out, left[next])
+	}
+	push(out, len(disarmed))
+	for x in disarmed { push(out, x) }
+	_tell_all(out, weak)
+	_tell_all(out, hidden)
+	if !quiet { _events(out, s, repaired, rejected) }
+	return out
+}
+
+fn _flag(x: bool) -> long = x ? 1 : 0
+
+fn _tell_all(out, all: [long]) {
+	push(out, len(all))
+	for x in all { push(out, x) }
+}
+
+fn _tell_vec(out: [long], v: AnatomyVec) {
+	push(out, v.x.raw)
+	push(out, v.y.raw)
+	push(out, v.z.raw)
+}
+
+fn _tell_wounds(out: [long], all: [AnatomyWound]) {
+	push(out, len(all))
+	for w in all {
+		for x in [unchecked(long(w.id)), w.zone, long(w.tick), long(w.kind), long(w.harm), long(w.layer), _flag(w.leaves), long(w.radius), long(w.depth), long(w.weight)] { push(out, x) }
+		_tell_vec(out, w.at)
+		_tell_vec(out, w.normal)
+		_tell_vec(out, w.out)
+	}
+}
+
+// The lists of a step with blows or repairs, each after its length, and at the end the pieces and the wounds of the body, -1 where they are as before.
+fn _events(out: [long], s: Step, repaired, rejected: [long]) {
+	let r = s.r
+	_tell_all(out, repaired)
+	_tell_all(out, rejected)
+	push(out, len(r.cues))
+	for c in r.cues {
+		for x in [c.zone, long(c.layer), long(c.kind), long(c.tag), long(c.harm), long(c.strength)] { push(out, x) }
+		_tell_vec(out, c.at)
+		_tell_vec(out, c.normal)
+	}
+	push(out, len(r.breaks))
+	for x in r.breaks {
+		push(out, x.zone)
+		push(out, long(x.layer))
+	}
+	push(out, len(r.stumps))
+	for c in r.stumps {
+		for x in [c.parent, c.zone, long(c.cap), long(c.tag), unchecked(long(c.seed))] { push(out, x) }
+		_tell_vec(out, c.at)
+		_tell_vec(out, c.axis)
+		_tell_vec(out, c.normal)
+	}
+	_tell_all(out, r.included)
+	push(out, len(r.severed))
+	for c in r.severed {
+		for x in [unchecked(long(c.id)), unchecked(long(c.seed)), c.zone, long(c.included), long(c.mass), long(c.style), long(c.tag), _flag(c.gib)] { push(out, x) }
+		_tell_vec(out, c.at)
+		_tell_vec(out, c.push)
+		_tell_vec(out, c.spin)
+		_tell_vec(out, c.normal)
+	}
+	push(out, len(r.retired))
+	for x in r.retired {
+		push(out, unchecked(long(x.id)))
+		push(out, x.zone)
+	}
+	_tell_wounds(out, r.wounded)
+	push(out, len(r.healed))
+	for x in r.healed { push(out, unchecked(long(x))) }
+	push(out, r.pieces_changed ? len(s.b.pieces) : -1)
+	if r.pieces_changed {
+		for p in s.b.pieces { for x in [unchecked(long(p.id)), p.zone, long(p.tick), _flag(p.gib)] { push(out, x) } }
+	}
+	if r.wounds_changed { _tell_wounds(out, s.b.wounds) } else { push(out, -1) }
+}
+
+// ---- Layers that are used again and again, and the wounds of the rules of health (wounds.fdg).
+
+// What each kind of harm does to a layer and how much of it gets through, two numbers for slash, blunt, pierce, ballistic, explosive, thermal and acid.
+let _USUAL: [int] = [
+	350, 0, 700, 300, 900, 250, 1000, 200, 1200, 350, 400, 150, 1400, 100, // armor
+	1400, 150, 250, 800, 900, 650, 1100, 700, 1300, 600, 1500, 200, 1600, 200, // skin
+	1350, 250, 450, 750, 1050, 600, 1250, 550, 1400, 550, 1300, 250, 1450, 300, // flesh
+	1150, 0, 1600, 0, 700, 0, 1200, 0, 1500, 0, 600, 0, 1100, 0, // bone
+	500, 0, 1100, 0, 950, 0, 1000, 0, 1500, 0, 800, 0, 1200, 0 // machine
+]
+
+// A layer for `out`: armor, skin, flesh, bone, a machine (0 to 4), or 5 for a zone that is only one layer.
+fn usual_layer(sort, id, strength, tag: int, out: [int]) {
+	out[0] = id
+	out[KIND] = sort>4 ? BONE : sort==4 ? MECHANICAL : sort
+	out[MOST] = strength
+	out[TAG] = tag
+	out[REPAIRS] = 1
+	for i in 0..HARMS {
+		let known = sort<5&&i<=ACID
+		out[HARM+i] = known ? _USUAL[sort*14+i*2] : ALL
+		out[THROUGH+i] = known ? _USUAL[sort*14+i*2+1] : 0
+	}
+}
+
+// Wounds for the rules of health from what a step told: one for each limb that came off, for each broken bone and for each zone that was cut.
+// `zones`: id, kinds of the wound when it comes off, breaks, is cut; `cues`: zone, kind of layer, strength. Gives kind, zone, weight.
+fn wounds_of(zones, severed, broken, cues: [long]) -> [long] {
+	let out: [long] = []
+	let seen: [long] = []
+	for zone in severed { if !contains(seen, zone) {
+		push(seen, zone)
+		_add_wound(out, zones, zone, 1, ALL)
+		} }
+	for zone in broken { if !contains(seen, zone) { _add_wound(out, zones, zone, 2, 750) } }
+	let cut: [long] = []
+	for i in 0..len(cues)/3 {
+		let zone = cues[i*3]
+		if contains(seen, zone)||contains(cut, zone) { continue }
+		push(cut, zone)
+		if cues[i*3+1]!=ARMOR&&cues[i*3+1]!=MECHANICAL { _add_wound(out, zones, zone, 3, min(max(cues[i*3+2], 50), 900)) }
+	}
+	return out
+}
+
+fn _add_wound(out, zones: [long], zone: long, which: int, weight: long) {
+	for i in 0..len(zones)/4 {
+		if zones[i*4]!=zone { continue }
+		if zones[i*4+which]>0 { for x in [zones[i*4+which], zone, weight] { push(out, x) } }
+		return
+	}
+}

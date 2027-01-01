@@ -405,7 +405,7 @@ Use `TerraWeaveRocks.h` integer scatter and `TerraWeaveRockModel.h` seeded nativ
 model adapter for stones/boulders/slabs/shards; documentation `docs/terrain/rocks.md`.
 Reuse bounded shared prototypes and existing Renderer3D LOD; no plant-age ECS state,
 per-rock mesh generation in the render loop, or implied collision authority.
-Offline tool `nemi_terraweave_rocks` exports the same model with shared PBR maps.
+Offline program `tools/terrain/rock_files.fdg` exports the same model with shared PBR maps.
 The current API is opt-in, not automatically installed in WorldScene/Studio.
 Keep separate per-stage handoffs and distinguish visual geometry from physics.
 

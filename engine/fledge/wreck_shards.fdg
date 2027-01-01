@@ -1,0 +1,94 @@
+// The pieces of a chunk as solids for the eye (engine/destruction/Shards.h): the cells between the sites where it split, in metres where it was built, and where
+// a falling body has brought them. The game keeps boxes in whole numbers; what is drawn for them comes from here.
+use ecs
+use ecs_world
+use real
+use rubble
+use shatter
+use shatter_world as world
+use splinters
+
+fn _metres[T: real.Real](zero: T, bits: long) -> f64 = real.float(real.held(zero, bits))
+fn _low[T: real.Real](zero: T, c: shatter.ShatterChunk) -> [f64] = [_metres(zero, c.low_x), _metres(zero, c.low_y), _metres(zero, c.low_z)]
+fn _high[T: real.Real](zero: T, c: shatter.ShatterChunk) -> [f64] = [_metres(zero, c.high_x), _metres(zero, c.high_y), _metres(zero, c.high_z)]
+
+fn box_of[T: real.Real](zero: T, c: shatter.ShatterChunk) -> splinters.Solid = splinters.box(_low(zero, c), _high(zero, c))
+
+// Where the sites of a split are, three numbers each. `c`: the chunk that split.
+fn sites[T: real.Real](zero: T, s: shatter.ShatterSplit, c: shatter.ShatterChunk) -> [f64] {
+	let low = _low(zero, c)
+	let high = _high(zero, c)
+	let span = f64(s.grid)*32.0
+	let focus: [int] = s.radius!=0 ? [s.focus.x, s.focus.y, s.focus.z] : []
+	let at = splinters.sites(s.key, int(s.grid), int(s.pieces), focus, s.radius)
+	let out: [f64] = []
+	for i in 0..len(at)/4 {
+		for a in 0..3 { push(out, low[a]+f64(at[4*i+a])/span*(high[a]-low[a])) }
+	}
+	return out
+}
+
+// Solids that were asked for once. They belong to this list: do not change them.
+struct Shapes {
+	known: {long: splinters.Solid}
+	cells: {long: [splinters.Solid]} // of a chunk that split
+	authored: fn(ecs.Entity) -> splinters.Solid? // of a chunk that no split made, such as a piece of a model; without one its box
+}
+
+fn shapes(authored: fn(ecs.Entity) -> splinters.Solid?) -> Shapes = Shapes { known: {}, cells: {}, authored }
+
+// Empty for what is no chunk.
+fn shape[T: real.Real](s: Shapes, b: world.Breaks[T], e: ecs.Entity) -> splinters.Solid {
+	let key = shatter.packed(e)
+	if has(s.known, key) { return s.known[key] }
+	var out = _cell(s, b, e)
+	if !splinters.is_solid(out) {
+		if let given = s.authored(e) { out = given }
+	}
+	let r = ecs_world.row(b.chunks, e)
+	if !splinters.is_solid(out)&&r>=0 { out = box_of(b.zero, b.chunks.data[r]) }
+	s.known[key] = out
+	return out
+}
+
+fn _cell[T: real.Real](s: Shapes, b: world.Breaks[T], e: ecs.Entity) -> splinters.Solid {
+	let nothing = splinters.Solid { loops: [], normals: [], inside: [] }
+	let r = ecs_world.row(b.shards, e)
+	if r<0 { return nothing }
+	let from = b.shards.data[r].parent
+	let split = ecs_world.row(b.records, from)
+	let whole = ecs_world.row(b.chunks, from)
+	if split<0||whole<0 { return nothing }
+	let key = shatter.packed(from)
+	if !has(s.cells, key) { s.cells[key] = splinters.cells(shape(s, b, from), sites(b.zero, b.records.data[split], b.chunks.data[whole])) }
+	let all = s.cells[key]
+	let which = long(b.shards.data[r].cell)
+	return which<long(len(all)) ? all[int(which)] : nothing
+}
+
+// Where a body has brought what was built at `from`: rows of a matrix, metres.
+struct Pose {
+	turn, from, to: [f64]
+}
+
+fn still() -> Pose = Pose { turn: [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0], from: [0.0, 0.0, 0.0], to: [0.0, 0.0, 0.0] }
+
+fn turned(p: Pose, n: [f64]) -> [f64] = map([0, 3, 6], r => p.turn[r]*n[0]+p.turn[r+1]*n[1]+p.turn[r+2]*n[2])
+
+fn moved(p: Pose, at: [f64]) -> [f64] {
+	let d = [at[0]-p.from[0], at[1]-p.from[1], at[2]-p.from[2]]
+	return map([0, 1, 2], r => p.to[r]+p.turn[3*r]*d[0]+p.turn[3*r+1]*d[1]+p.turn[3*r+2]*d[2])
+}
+
+// `still` for a chunk that does not fall.
+fn pose[T](b: world.Breaks[T], e: ecs.Entity) -> Pose {
+	let r = ecs_world.row(b.fallen, e)
+	let at = r<0 ? -1 : ecs_world.row(b.bodies, b.fallen.data[r].body)
+	if at<0 { return still() }
+	let v = b.bodies.data[at]
+	let m = rubble.matrix(v.turn.x, v.turn.y, v.turn.z, v.turn.w)
+	return Pose {
+		turn: map([m.xx, m.xy, m.xz, m.yx, m.yy, m.yz, m.zx, m.zy, m.zz], x => f64(x)/16384.0), from: map([v.origin.x, v.origin.y, v.origin.z], x => f64(x)/256.0),
+		to: map([v.place.x, v.place.y, v.place.z], x => f64(x)/256.0)
+	}
+}

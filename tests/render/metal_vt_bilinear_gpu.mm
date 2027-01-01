@@ -1,11 +1,11 @@
 // Native Metal virtual-texture bilinear + physical-gutter reference test.
-// Samples the exact production gfx::kVirtualTextureMSL from 2D array resources.
+// Samples pages with engine/render/shaders/virtual_pages.fdg, as the shaders of models do, from 2D array resources.
 // Independent CPU oracle samples the immutable *logical texels*, not the
 // shader's atlas coordinates. Old center-of-first-interior mapping must fail.
 // Test intentionally separate from Shader Graph/Renderer3D's proven ICB tests.
 #include "engine/gfx/Gfx.h"
 #include "engine/gfx/VirtualTextureFileStreamer.h"
-#include "engine/gfx/VirtualTextureSampling.h"
+#include "tests/render/PageColours.h"
 #include "engine/platform/Platform.h"
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
@@ -218,49 +218,11 @@ struct Probe {
         color=device.createTexture(rt);
         rt.format=PixelFormat::Depth;
         depth=device.createTexture(rt);
-        std::string msl=R"VTB(
-#include <metal_stdlib>
-using namespace metal;
-struct BilinearOut { float4 position [[position]]; };
-vertex BilinearOut vs_main(uint index [[vertex_id]]) {
-    float2 points[3]={float2(-1,-1),float2(3,-1),float2(-1,3)};
-    BilinearOut result;
-    result.position=float4(points[index],0,1);
-    return result;
-}
-)VTB";
-        // The same literal MSL helper emitted for production Shader Graph VT.
-        msl+=kVirtualTextureMSL;
-        msl+=R"VTB(
-fragment float4 fs_main(BilinearOut in [[stage_in]],
-    texture2d_array<float,access::sample> atlas [[texture(0)]],
-    texture2d_array<float,access::read> table [[texture(1)]],
-    sampler atlasSampler [[sampler(0)]],
-    constant float4& uvLayerGutter [[buffer(1)]],
-    constant float4& wrapModes [[buffer(2)]],
-    constant float4& derivatives [[buffer(3)]]) {
-    if (wrapModes.z == 1.0f)
-        return nemi_sample_virtual_trilinear(atlas,table,atlasSampler,
-            uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
-            float4(0.02f,0.03f,0.04f,1.0f),derivatives.xy,derivatives.zw,
-            wrapModes.y,2u,uint(wrapModes.x),0u);
-    if (wrapModes.z == 2.0f)
-        return nemi_sample_virtual_anisotropic(atlas,table,atlasSampler,
-            uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
-            float4(0.02f,0.03f,0.04f,1.0f),derivatives.xy,derivatives.zw,
-            float2(12.0f,6.0f),wrapModes.y,2u,uint(wrapModes.w),
-            uint(wrapModes.x),0u);
-    return nemi_sample_virtual(atlas,table,atlasSampler,
-        uvLayerGutter.xy,uint(uvLayerGutter.z),uvLayerGutter.w,
-        float4(0.02f,0.03f,0.04f,1.0f),
-        uint(wrapModes.x),uint(wrapModes.y));
-}
-)VTB";
         ShaderDesc sd;
-        sd.msl=msl.c_str();
+        sd.msl=nemi::render::page_probe::colours::kMetal;
         sd.label="MetalCanonicalVirtualTextureBilinear";
         sd.textureSlots=2;
-        sd.uniformSlots=3;
+        sd.uniformSlots=1;
         shader=device.createShader(sd);
         if(shader.valid()) {
             PipelineDesc pd;
@@ -301,11 +263,16 @@ fragment float4 fs_main(BilinearOut in [[stage_in]],
         device.setPipeline(pipeline);
         device.setTexture(0,atlas);
         device.setTexture(1,table);
-        const std::array<float,4> coord{u,v,float(layer),float(kGutter)};
-        const std::array<float,4> modes{float(wrap),lod,float(mode),float(taps)};
-        device.setUniforms(0,coord.data(),sizeof(coord));
-        device.setUniforms(1,modes.data(),sizeof(modes));
-        device.setUniforms(2,derivatives.data(),sizeof(derivatives));
+        nemi::test::PageColours look;
+        look.everywhere(u,v,float(layer),lod);
+        look.how[0]=float(kGutter);look.how[1]=float(mode);look.how[2]=2;look.how[3]=float(taps);
+        look.modes[0]=float(wrap);
+        if(mode==0)look.modes[1]=lod;   // one level: the mode in y
+        if(mode==2)look.modes[2]=lod;   // along the pixel: the bias
+        std::copy(derivatives.begin(),derivatives.end(),look.steps);
+        look.other[0]=.02f;look.other[1]=.03f;look.other[2]=.04f;look.other[3]=1;
+        look.texels[0]=12;look.texels[1]=6;
+        device.setUniforms(0,&look,sizeof look);
         device.draw(3);
         device.endPass();
         device.endFrame();

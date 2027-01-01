@@ -15,7 +15,7 @@ Agents build them through MCP (`ui_*` tools, below).
 | `ui/main.lua` | optional: runs once at start; `require('x')` loads `ui/x.lua` |
 | `lang/<language>.json` | texts: `@key` as a whole text node / attribute in documents, `game.tr('key', {n = 1})` in Lua |
 
-Engine side: `engine/assets/ui/lib/meta.lua` (ui / profile / shop, runs before `ui/main.lua`),
+Engine side: `engine/ui/fledge/menus.fdg` (ui / profile / shop), `engine/assets/ui/lib/meta.lua` (gives them to Lua, runs before `ui/main.lua`),
 `engine/assets/ui/screens.rcss` (styles), `engine/ui/templates/*.rml` (MCP templates).
 
 ## In documents
@@ -27,8 +27,10 @@ Engine side: `engine/assets/ui/lib/meta.lua` (ui / profile / shop, runs before `
   - `params` — what `ui.open(name, params)` passed; `screen` — current screen;
   - `shop` — rows of `shop.list()`: `id, kind (item|product|rewarded), name, description, icon, priceText, owned, affordable, ready`;
   - `game` — `{name, maps, language, touch}`; `safe` / `safeStyle` (put `data-attr-style="safeStyle"` on `.screen`: notch, home indicator, ad banner);
+  - `menu` — what the ready screens show (below);
   - any key set with `ui.set(key, value)` (`state` is a free table);
-  - events: `data-event-click="call('shop.buy', it.id)"` (any global function by dotted name), `open('shop')`, `back()`.
+  - events: `data-event-click="call('shop.buy', it.id)"` (any global function of the game's Lua by dotted name, else
+    an action of the menus, below), `open('shop')`, `back()`. Arguments are values; `ev.value` is what the player typed.
 - Static text: `@meta.play` (engine keys `meta.*`, `currency.*`, `price.*`, `shop.*`; the game adds its own).
   Screens reload in the new language when it changes.
 - CSS (`screens.rcss`): `.screen` > `.screen-header` (`.screen-title`, `button.back`) + `.screen-body` + `.screen-footer`;
@@ -37,6 +39,31 @@ Engine side: `engine/assets/ui/lib/meta.lua` (ui / profile / shop, runs before `
   `button.primary / .secondary / .big`, `.popup-bg > .popup.panel`, `.row .grow .center .muted .spacer`.
   Skins (`ui/skin.rcss`) restyle them. RmlUi has flexbox and `@media (orientation: portrait)`; no box-shadow, filters
   or `linear-gradient` (use `decorator: vertical-gradient(#a #b)`).
+
+### Ready screens without scripts
+
+The templates need no Lua. `<body menu="...">` says which part a screen is: the menus fill the model's `menu` when it opens.
+
+| `menu=` | What the document gets |
+|---|---|
+| `shop` | `menu.tab`: `item`, `product` or `rewarded` |
+| `levels` | `menu.levels`: `{index, title, stars, locked}` for each map. A map opens when the one before it was won. Won matches keep their best stars in `profile.stars` |
+| `profile` | `menu.level`: `{initial, need, fill}`: the first letter of the name, XP for the next level, the style of the bar |
+| `settings` | `menu.languages`: `{id, name}` |
+| `result` | Counts the match in `profile.stats`, gives its reward once, levels up; `menu.reward`: what it gave |
+| `wizard`, `wizard.home`, `wizard.result` | Games of the wizard (`ui/wizard.json`): `wizCur`, `wizLevels`, `wizUpgrades`, `wizDaily`, `wiz`, `wizResult`. `wizard.home` offers the tutorial or the daily reward, `wizard.result` counts the match |
+
+Actions for `call(...)`: `ui.open`, `replace`, `reset`, `popup`, `home`, `back`, `closePopup`; `shop.tab(kind)`, `shop.press(id, kind)`,
+`shop.buy(id)`, `buyReal`, `watch`, `restore`; `levels.play(index)`, `game.start(map)`, `game.setLanguage(id)`, `game.howto(true)`,
+`game.notice(text)`; `profile.rename(name)`, `profile.reset`, `settings.reset` (asks in the popup `dialog`), `dialog.close('ok' | 'cancel')`.
+A function of the game's Lua with the same name goes first. `ok` and `cancel` of a dialog are Lua functions or names of actions.
+
+In games of the wizard also `wizard.play`, `home_play`, `level(n)`, `next`, `tutorial`, `tutorial_again`, `buy(id)`, `claim`, `double`, `hints`,
+`hints_set(on)` and `settings.language(id)`.
+
+Rewards are in `ui/screens.json`; these are the usual values:
+`"result": {"win": {"gold": 100, "xp": 50}, "loss": {"gold": 20, "xp": 15}, "levelXp": 100, "stars": [300, 600]}`
+(`stars`: seconds for three and for two stars; the next level takes `level * levelXp`). Screens made from earlier templates keep their scripts.
 
 ## Lua API
 
@@ -306,8 +333,8 @@ with `NEMI_UI_SAVE_DIR` (scratch saves) and `NEMI_UI_SAFE_AREA=l,t,r,b`.
 - `engine/ui/UiLua.h`: `luaSandbox`, `luaRunFile`, `luaRunString`, `luaPushJson`, `luaToJson`;
   `UiLayer::attachLua(L)` after `init()`, before loading documents; the caller closes the state after `shutdown()`.
 - `apps/client/ClientScript.cpp`: the state (to be replaced by the engine's shared one), `game` / `storage` /
-  `store` / `ads`, events, then `meta.lua`, `ui/main.lua`, `ui/screens.json` start.
-- `apps/editor/core/UiOps.cpp`: the MCP tools.
+  `store` / `ads`, events, then the menus (`engine/ui/GameMenus.h`), `meta.lua`, `ui/main.lua`, `ui/screens.json` start.
+- `apps/editor/fledge/ui_ops.fdg`, `apps/editor/core/UiOps.cpp` (preview, sprites): the MCP tools.
 
 ## Initial match variables
 

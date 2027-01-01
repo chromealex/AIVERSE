@@ -1,0 +1,148 @@
+// The moving surface of the NEREID sea for whatever is drawn on it or in it (engine/render/NereidSeaWaves.h fills all of this).
+//
+// q: metres east and north of the eye, see place(). d: depth of the water, soft: depth without the small forms of the bed.
+// `waves` are rows of a uniform block, @uniform(29): 0 east, w seconds; 1 north, w gravity; 2 wind, rest of the slopes, slope of a beach;
+// 3..7 turn of a band over its length, points in a metre, depth at which its waves shoal; 8..12 where it starts; 13..20 place in the noise
+// of eight sizes, 21..28 the cell of that place.
+
+use sea_noise
+
+const PACE = 8.98246 // seconds from one front of the surf to the next
+
+fn place(waves: [vec4], p: vec3) -> vec2 { return vec2(dot(p, waves[0].xyz), dot(p, waves[1].xyz)) }
+
+fn sheet_uv(waves: [vec4], q: vec2, band: int) -> vec2 {
+	let r = waves[3+band]
+	return waves[8+band].xy+vec2(r.x*q.x+r.y*q.y, r.x*q.y-r.y*q.x)
+}
+
+// Fixed to the planet.
+fn noise(waves: [vec4], q: vec2, which: int, wide: vec2, t: float, seed: u32) -> float {
+	return sea_noise.noise(ivec3(ivec2(waves[21+which].xy), 0), vec3(waves[13+which].xy+q/wide, t), seed)
+}
+
+// Ripples need no run of the wind.
+fn shoal(waves: [vec4], band: int, d: float, open: float) -> float {
+	return (1.0-exp(-max(d, 0.0)/waves[3+band].w))*select(open, mix(0.4, 1.0, open), band>2)
+}
+
+// A wind is never even.
+fn gust(waves: [vec4], q: vec2, pixel: float) -> float {
+	let a = smoothstep(400.0, 130.0, pixel)
+	let b = smoothstep(90.0, 30.0, pixel)
+	var g = float(0.0)
+	if a>0.0 { g += 0.30*a*noise(waves, q, 0, vec2(1900.0, 900.0), waves[0].w*0.004, 401) }
+	if b>0.0 { g += 0.35*b*noise(waves, q, 1, vec2(430.0, 270.0), waves[0].w*0.012, 402) }
+	return clamp(1.0+g, 0.5, 1.5)
+}
+
+// Surf: height, foam, share, growth towards deeper water. All of it follows the smooth bed: the cells of the sharp one are metres wide, and
+// an aslant shore would cut the fronts into teeth.
+// wide: the part of a wave its front takes. A mesh gives it three of its points at least; what is thinner stands up in single triangles.
+fn front(waves: [vec4], q: vec2, soft: float, wide: float) -> vec4 {
+	let share = smoothstep(8.0, 3.0, soft)*smoothstep(-0.35, 0.05, soft)*waves[2].x
+	if share<=0.0 { return vec4(0.0) }
+	let n = noise(waves, q, 2, vec2(137.0), 0.5, 411)+0.4*noise(waves, q, 3, vec2(41.0), 0.5, 413)
+	let phase = (waves[0].w+2.0*sqrt(max(soft, 0.0)/waves[1].w)/waves[2].z)/PACE+n*0.55
+	let u = fract(phase)
+	let low = max(soft, 0.0)
+	// No two waves alike, none the same along the beach.
+	let set = clamp(0.80+1.15*noise(waves, q, 4, vec2(71.0), phase*0.61, 412)+0.6*noise(waves, q, 5, vec2(19.0), phase*0.83, 414), 0.06, 1.4)
+	let high = min(0.42*low+0.10, 0.80)*set*share
+	let face = smoothstep(1.0-wide, 1.0, u)
+	let back = exp(-u*4.6)
+	let breaks = smoothstep(2.3, 1.0, low)*smoothstep(0.2, 0.6, set)
+	let e = clamp((u-1.0+wide)/wide, 0.0, 1.0)
+	var grow = float(0.0)
+	if soft>0.02 { grow = high*(6.0*e*(1.0-e)/wide-4.6*back)/(sqrt(waves[1].w*soft)*waves[2].z*PACE) }
+	let wash = smoothstep(0.55, 0.12, soft)*(0.30+0.62*exp(-u*2.6)) // the strip of white water a wave leaves along the sand
+	return vec4(high*(face+back-0.22), share*max(breaks*min(set*1.25, 1.2)*(max(face*face, exp(-u*6.5))+0.05), wash*1.1), share*max(breaks, wash*8.0), grow)
+}
+
+fn surf(waves: [vec4], q: vec2, soft: float) -> vec4 { return front(waves, q, soft, 0.12) }
+
+// How high a beach is washed over the still sea, on average, metres. slope: of the sand. Some five metres of the way on any beach, none up a wall.
+fn reach(waves: [vec4], slope, surf: float) -> float { return surf*waves[2].x*clamp(4.5*slope, 0.08, 0.42)*smoothstep(0.6, 0.3, slope) }
+
+struct Swash {
+	film: vec4 // metres of water on the sand, foam, wet sand, its gloss
+	slip: vec2 // metres the water has gone, for what floats on it
+}
+
+// The wave's last way, up the sand and back. Where a front comes to the edge of the still sea, the water goes on as a stone thrown uphill does:
+// fast up, slower back, and it ends as the next one comes. z: height of the sand over the still sea, rise: slope of the smooth bed.
+fn swash(waves: [vec4], q: vec2, z: float, rise: vec2, surf, pixel: float) -> Swash {
+	let b = length(rise)
+	let mean = reach(waves, b, surf)
+	if mean<0.004||z>mean*2.2 { return Swash { film: vec4(0.0), slip: vec2(0.0) } }
+	let n = noise(waves, q, 2, vec2(137.0), 0.5, 411)+0.4*noise(waves, q, 3, vec2(41.0), 0.5, 413)
+	var phase = waves[0].w/PACE+n*0.55
+	let near = smoothstep(2.0, 0.5, pixel)
+	// The wave that was in the surf.
+	var set = clamp(0.85+0.55*noise(waves, q, 4, vec2(71.0), phase*0.61, 412)+0.3*noise(waves, q, 5, vec2(19.0), phase*0.83, 414), 0.35, 1.45)
+	if near>0.0 { // tongues
+		phase += 0.05*near*noise(waves, q, 6, vec2(12.0), phase*0.3, 415)
+		set *= 1.0+near*(0.20*noise(waves, q, 6, vec2(12.0), phase*0.4, 416)+0.13*noise(waves, q, 7, vec2(6.0), phase*0.6, 417))
+	}
+	let u = fract(phase)
+	let x = pow(min(u/0.93, 1.0), 0.65)
+	let way = 4.0*x*(1.0-x)
+	let up = smoothstep(0.0, 0.05, u)*(1.0-smoothstep(0.22, 0.42, u))
+	let top = mean*set*(way*1.06-0.06)
+	let s = (top-z)/max(b, 0.02)
+	let wall = max(pixel*0.7, 0.03)
+	let share = smoothstep(-wall, wall, s)
+	let film = max(top-z, 0.0)*mix(0.22, 0.5, up)
+	let foam = share*(mix(0.42, 1.05, up)*exp(-max(s, 0.0)/mix(0.22, 1.1, up))+mix(0.16, 0.62, up)*(1.0-0.45*u)*exp(-max(s, 0.0)/7.0))
+	let edge = mean*(1.28+0.18*noise(waves, q, 5, vec2(19.0), 0.5, 418))
+	let wet = smoothstep(edge*1.12, edge*0.9, z) // what the last waves reached stays wet
+	return Swash {
+		film: vec4(film, foam, max(wet, share), max(share, wet*mix(0.8, 0.3, up)*exp(-2.5*max(z-max(top, 0.0), 0.0)/mean))),
+		slip: rise/max(b, 0.001)*(mean/max(b, 0.05)*way),
+	}
+}
+
+// The way a point of the still sea goes: east, north, up, metres. spacing: of the points that are moved. open: share of an open sea's waves that
+// comes here, y: of its surf. slope: of the smooth bed.
+fn moved(waves: [vec4], sheet: texture2d_array, sheet_sampler: sampler, q: vec2, d, soft, spacing: float, open: vec2, slope: float) -> vec3 {
+	var m = vec3(0.0)
+	let g = gust(waves, q, spacing)
+	for band in 0..5 {
+		let lod = log2(max(spacing*waves[3+band].z, 0.001))+1.5
+		if lod<=7.0 {
+			m += sample_level(sheet, sheet_sampler, sheet_uv(waves, q, band), band, max(lod, 0.0)).xyz*shoal(waves, band, d, open.x)*select(1.0, g, band>2)
+		}
+	}
+	m *= waves[2].x
+	if spacing<8.0&&soft<14.0 {
+		let wide = max(0.12, 3.0*spacing*slope/(sqrt(waves[1].w*max(soft, 0.05))*waves[2].z*PACE))
+		m.z += front(waves, q, soft, min(wide, 0.6)).x*open.y*smoothstep(8.0, 2.5, spacing)*smoothstep(0.9, 0.4, wide)
+	}
+	m.z = max(m.z, -0.6*max(d, 0.0)) // a trough does not lay the bed bare
+	return m
+}
+
+struct Slope {
+	seen: vec2 // slopes that can be seen
+	rough: vec2 // variance of those that can not
+	foam: float
+}
+
+// pixel: its size on the water; open: the share of an open sea's waves. Every pixel has to come here: it asks for derivatives.
+fn sloped(waves: [vec4], moves: texture2d_array, moves_sampler: sampler, slopes: texture2d_array, slopes_sampler: sampler, q: vec2, d, pixel, open: float) -> Slope {
+	var s = vec2(0.0)
+	var v = vec2(waves[2].y)
+	var foam = float(0.0)
+	let g = gust(waves, q, pixel)
+	for band in 0..5 {
+		let a = shoal(waves, band, d, open)*select(1.0, g, band>2)
+		let u = sheet_uv(waves, q, band)
+		// The coarsest level still has a pattern: repeated a thousand times in a pixel it weaves a cloth over a far sea. Its middle is the mean.
+		let mean = smoothstep(24.0, 64.0, pixel*waves[3+band].z)
+		let t = mix(sample(slopes, slopes_sampler, u, band), vec4(0.0, 0.0, sample_level(slopes, slopes_sampler, vec2(0.5), band, 16.0).zw), mean)
+		s += t.xy*a
+		v += max(t.zw-t.xy*t.xy, vec2(0.0))*a*a
+		if band<3 { foam += mix(sample(moves, moves_sampler, u, band).w, sample_level(moves, moves_sampler, vec2(0.5), band, 16.0).w, mean)*a*a*g }
+	}
+	return Slope { seen: s*waves[2].x, rough: v*waves[2].x+0.00002, foam: foam }
+}

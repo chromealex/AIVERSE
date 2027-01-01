@@ -1,0 +1,140 @@
+// tests/shared_match_test.cpp typedCar and gridCars on a compact mixed map.
+use archive
+use fs
+use game/actor
+use game/actor_host
+use game/actor_people
+use game/actor_run
+use game/actor_save
+use game/actor_vehicles
+use game/command
+use game/computer_player_host as bots
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_race
+use game/vehicles
+use game_data as data
+use match_people as controls
+use process
+
+struct Mixed { r: run.Run, h: actor_host.Host }
+
+fn _install(hosts: [actor_host.Host], r: run.Run, rules, map_: str) -> ! {
+	let h = actor.begin(r.g,rules,map_,map(run.seats(r),p=>p.team),r.g.shared_match)?
+	actor_run.shared(r,h)
+	push(hosts,h)
+}
+
+fn _open(typed, grid: bool) -> Mixed! {
+	let rules = data.parse(@"{""actor"":{""tickRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200},
+	""types"":{""character"":{""health"":{""max"":100}},""guy"":{""health"":{""max"":100},""move"":{""speed"":4,""radius"":0.3}},
+	""sedan"":{""health"":{""max"":400},""move"":{""speed"":0,""radius"":0.5}}},""victory"":{""mode"":""survive"",""seconds"":600}}")?
+	let map_ = data.parse(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+	""entities"":[{""type"":""guy"",""owner"":1,""pos"":[2,2]},{""type"":""guy"",""owner"":2,""pos"":[13,13]}],
+	""spawns"":[[4,0.01,4],[7,0.01,4]],""colliders"":[{""id"":1,""min"":[-8,-2,-8],""max"":[64,0,64]}]}")?
+	if typed||!grid {
+		let spec = data.parse(@"{""vehicles"":[]}")?
+		if typed {
+			let path = (process.env("CPATH")??"../..")+"/examples/libraries/mechanics/vehicles-sports/vehicles.json"
+			let all = data.parse(fs.read(path,0,fs.info(path)?.size)?)?
+			push(data.member(spec,"vehicles").items,data.member(all,"vehicles").items[0])
+			data.put(map_,"vehicles",data.parse(@"[{""pos"":[6,0.01,4],""type"":1}]")?)
+		}
+		let cfg = data.member(rules,"actor")
+		data.put(cfg,"vehicleTypes",spec)
+		data.put(cfg,"mechanics",data.parse(@"{""enabled"":true}")?)
+	}
+	if grid {
+		data.put(rules,"topDown",data.parse(@"{""heroes"":[""guy""]}")?)
+		data.put(rules,"driving",data.parse(@"{""metersPerCell"":4,""vehicles"":{""sedan"":{""length"":1.1,""width"":0.5}}}")?)
+		data.put(rules,"race",data.parse("{}")?)
+		let entities = data.member(map_,"entities")
+		for c in data.parse(@"[{""type"":""sedan"",""owner"":0,""pos"":[8,6]},{""type"":""sedan"",""owner"":0,""pos"":[10,6]}]")?.items { push(entities.items,c) }
+		data.put(map_,"race",data.parse(@"{""checkpoints"":[{""x"":9,""z"":8,""width"":6},{""x"":9,""z"":12,""width"":6}],
+		""grid"":[{""x"":8,""z"":6},{""x"":10,""z"":6}],""line"":[[9,6],[9,12],[3,12],[3,6]]}")?)
+	}
+	let hosts:[actor_host.Host] = []
+	let rtext = data.write(rules)
+	let mtext = data.write(map_)
+	let host = setup.Host {characters:true,begin:(s,r)=>_install(hosts,r,rtext,mtext)}
+	let m = setup.begin(setup.Wish {rules:rtext,map_:mtext,seed:7,rate:20,ways:-1,host,script:none,delay:0,record:true,role:run.Role.Offline})?
+	return Mixed {r:m.run,h:hosts[0]}
+}
+
+fn _step(x: Mixed, ahead, action: int) {
+	let c = command.new_command()
+	c.player = 1
+	c.seq = x.r.g.tick+1
+	c.tick = x.r.g.tick
+	c.type_ = 1
+	c.args_ = [ahead,0,0,0,0,c.tick,action,0]
+	run.inject(x.r,c)
+	assert run.step(x.r)
+}
+
+test "shared cars typed car keeps one VehicleDrive through an occupied save" {
+	let x = _open(true,false)?
+	_step(x,0,controls.INTERACT)
+	assert actor_people.vehicle(x.h.people,1)!=0
+	let from = actor.grid_people(x.h)[0].pos
+	for _ in 0..30 { _step(x,1000,0) }
+	assert vec.length(actor.grid_people(x.h)[0].pos-from)>num.one()
+	let bytes = run.write(x.r)
+	let y = _open(true,false)?
+	let why = run.read(y.r,bytes)
+	if why!="" { fail(why) }
+	assert len(y.r.g.vehicle_drive.owner)==1
+	assert run.checksum(x.r)==run.checksum(y.r)
+	for _ in 0..30 {
+		_step(x,1000,0)
+		_step(y,1000,0)
+		assert run.checksum(x.r)==run.checksum(y.r)
+	}
+}
+
+test "shared cars grid vehicles retain race ownership and refuse a second controller" {
+	let x = _open(false,true)?
+	let g = x.r.g
+	for _ in 0..200 {
+		for p in run.seats(x.r) { bots.computer_player_update(g,p.slot,7) }
+		_step(x,500,0)
+	}
+	let count = len(g.vehicle_drive.owner)
+	assert count==2&&vehicle_race.state(g)!=none&&x.h.rides.race==none
+	assert pairs.the(g.race_state).started&&len(pairs.the(g.race_state).racers)==count
+	let bytes = run.write(x.r)
+	let y = _open(false,true)?
+	let why = run.read(y.r,bytes)
+	if why!="" { fail(why) }
+	assert run.checksum(x.r)==run.checksum(y.r)
+	assert len(y.r.g.vehicle_drive.owner)==count
+	if let _ = _open(true,true) { assert false } else msg { assert contains(msg,"driving") }
+}
+
+test "shared cars vehicle restore clears the actor drive pool even with an empty type table" {
+	let x = _open(false,false)?
+	let w = archive.writer()
+	assert actor_save.save(x.h,w,true)
+	let g = x.r.g
+	let e = game.create(g)
+	pools.put(g.vehicle_drive,e,vehicles.new_vehicle_drive())
+	assert actor_save.load(x.h,archive.reader(w.data),true)
+	assert len(g.vehicle_drive.owner)==0
+}
+
+test "shared cars vehicle telemetry from a later tick expires on the next step after rollback" {
+	let x = _open(false,false)?
+	let before = run.moment(x.r)
+	x.h.rides.told[99] = cars.new_vehicle_telemetry()
+	actor_vehicles.tick(x.h,actor_vehicles.no_frames())
+	assert has(x.h.rides.told,long(99))
+	run.go_back(x.r,before)
+	actor_vehicles.tick(x.h,actor_vehicles.no_frames())
+	assert len(x.h.rides.told)==0
+}

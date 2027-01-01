@@ -4,20 +4,13 @@
 #pragma once
 #include "GranularEcs.h"
 #include "engine/data/Json.h"
+#include "engine/world/fledge/ProcessForms.h"
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <string>
 #include <utility>
 
 namespace nemi::granular::authoring {
-inline bool boundedInteger(const Json& j,std::int64_t lo,std::int64_t hi){
-    if(!j.isNumber())return false;
-    const std::string& s=j.numberLiteral();
-    std::int64_t out=0;
-    auto [ptr,error]=std::from_chars(s.data(),s.data()+s.size(),out);
-    return error==std::errc{}&&ptr==s.data()+s.size()&&out>=lo&&out<=hi;
-}
 inline Json create(std::uint16_t width,std::uint16_t height,I capacity){
     if(width==0||height==0||width>kMaxDimension||
        height>kMaxDimension||capacity<1||capacity>kMaxCellMass)return Json{};
@@ -35,31 +28,10 @@ inline Json create(std::uint16_t width,std::uint16_t height,I capacity){
     return doc;
 }
 inline bool validate(const Json& d,std::string* error=nullptr){
-    auto fail=[&](std::string why){if(error)*error=std::move(why);return false;};
-    if(!d.isObject()||d.size()!=6||
-       !boundedInteger(d["width"],1,kMaxDimension)||
-       !boundedInteger(d["height"],1,kMaxDimension)||
-       !boundedInteger(d["capacity"],1,kMaxCellMass)||
-       d["enabled"].type()!=Json::Type::Bool||
-       !d["mass"].isArray()||!d["solid"].isArray())
-        return fail("Invalid GRANULAR grid header");
-    const std::size_t count=std::size_t(d["width"].integer())*
-                            std::size_t(d["height"].integer());
-    if(d["mass"].size()!=count||d["solid"].size()!=count)
-        return fail("GRANULAR cell arrays have wrong dimensions");
-    for(const auto& [key,value]:d.members())
-        if(key!="width"&&key!="height"&&key!="capacity"&&
-           key!="mass"&&key!="solid"&&key!="enabled")
-            return fail("Unknown GRANULAR grid key");
-    const I capacity=d["capacity"].integer();
-    for(std::size_t i=0;i<count;++i){
-        if(!boundedInteger(d["mass"][i],0,capacity)||
-           !boundedInteger(d["solid"][i],0,1))
-            return fail("GRANULAR invalid cell mass/obstacle");
-        if(d["solid"][i].integer()==1&&d["mass"][i].integer()!=0)
-            return fail("Blocked GRANULAR cell must be empty");
-    }
-    return true;
+    std::string wrong=d.has("width")?fledge::processWrong("GranularField",d):"Invalid GRANULAR grid header";
+    const bool fine=wrong.empty();
+    if(error&&!fine)*error=std::move(wrong);
+    return fine;
 }
 // Explicit resizing preserves the overlapping region. The caller's
 // MapDoc transaction owns Undo/Redo and makes deletion of out-of-bounds

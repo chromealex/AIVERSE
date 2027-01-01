@@ -1,0 +1,444 @@
+// A model beside the picture it is made from: what of the picture is the thing, how well the two silhouettes meet, and what to change
+// (libraries/include/nemilib/modeling/ImageMatch.h).
+// GPU-TWIN: engine/compute/shaders/picture_match.fdg, compared in tests/render/compute_gpu_modeling_image_fixture.h; the report has none.
+use answer
+use game_data as data
+use math
+use silhouettes
+
+const _OUT: long = 4294967295 // of a column or row that has no place in the picture
+
+// What counts as the thing: 0 and a background, or 1 for what is not transparent.
+value struct Telling {
+	by_alpha, background, threshold2, least_alpha: u32
+}
+
+fn inside(r, g, b, a: int, t: Telling) -> bool {
+	if a<int(t.least_alpha) { return false }
+	if t.by_alpha!=0 { return true }
+	let back = long(t.background)
+	let dr = r-int(back&255)
+	let dg = g-int(back>>8&255)
+	let db = b-int(back>>16&255)
+	return dr*dr+dg*dg+db*db>long(t.threshold2)
+}
+
+fn _pixel(rgba: [u8], i: int, t: Telling) -> bool = inside(int(rgba[4*i]), int(rgba[4*i+1]), int(rgba[4*i+2]), int(rgba[4*i+3]), t)
+
+struct Found {
+	telling: Telling
+	box: silhouettes.Bounds
+	notes: [str]
+}
+
+fn _telling(alpha: bool, background: long, threshold: int) -> Telling = Telling { by_alpha: alpha ? 1 : 0, background: background, threshold2: threshold*threshold, least_alpha: 128 }
+
+fn _packed(c: [int]) -> long = 4278190080+long(c[0])+(long(c[1])<<8)+(long(c[2])<<16)
+
+// If less than seven tenths of the border look like the background, the picture has no plain one.
+fn _is_plain(rgba: [u8], wide, high: int, t: Telling) -> bool {
+	var same = 0
+	var all = 0
+	for y in 0..high {
+		let step = y==0||y==high-1 ? 1 : max(1, wide-1)
+		var x = 0
+		while x<wide {
+			let i = y*wide+x
+			if !inside(int(rgba[4*i]), int(rgba[4*i+1]), int(rgba[4*i+2]), 255, t) { same++ }
+			all++
+			x += step
+		}
+	}
+	return same*10>=all*7
+}
+
+// {mode, threshold, background, minArea, keepLargest, fillHoles}; `mask` has one byte for each pixel.
+fn find(rgba: [u8], wide, high: int, ask: data.Node, mask: [u8]) -> Found! {
+	let notes: [str] = []
+	let mode = data.text_in(ask, "mode", "auto")
+	if mode!="auto"&&mode!="alpha"&&mode!="color" { fail("mode must be auto, alpha or color") }
+	var alpha = mode=="alpha"
+	if mode=="auto" {
+		var clear = 0
+		for i in 0..wide*high { if rgba[4*i+3]<128 { clear++ } }
+		alpha = clear>wide*high/100
+	}
+	let threshold = answer.whole(ask, "threshold", 48)
+	if threshold<1||threshold>255 { fail("threshold must be 1..255") }
+	var back = _OUT
+	if !alpha {
+		let given = data.member(ask, "background")
+		if given.kind==data.LIST&&len(given.items)>=3 {
+			back = _packed(map(range(0, 3), k => min(max(answer.whole_item(given, k, 255), 0), 255)))
+		} else {
+			back = _packed(silhouettes.border_color(rgba, wide, high))
+			if !_is_plain(rgba, wide, high, _telling(false, back, threshold)) {
+				push(notes, "background is not a plain colour; use a picture with a plain or transparent background, or set background")
+			}
+		}
+	}
+	let telling = _telling(alpha, back, threshold)
+	for i in 0..wide*high { mask[i] = _pixel(rgba, i, telling) ? 1 : 0 }
+	let least = answer.small(ask, "minArea", 0.002)?
+	if !(least>=0.0&&least<=0.5) { fail("minArea must be 0..0.5") }
+	let largest = answer.truth(ask, "keepLargest", false)
+	let m = silhouettes.Mask { pixels: mask, wide: wide, high: high }
+	let dropped = silhouettes.clean(m, least, largest)
+	if answer.truth(ask, "fillHoles", false) { silhouettes.fill_holes(m) }
+	if dropped>0 { push(notes, "removed "+str(dropped)+" pixels of small specks"+(largest ? " and smaller parts" : "")) }
+	let box = silhouettes.bounds(m)
+	if box.count==0 { push(notes, "no foreground found: lower threshold or set background / mode") }
+	let first = ["mode "+(alpha ? "alpha (transparent background)" : "background colour")]
+	for n in notes { push(first, n) }
+	return Found { telling: telling, box: box, notes: first }
+}
+
+// ---- Two masks on each other ----
+
+// For each pixel of the model's picture 0 empty, 1 both, 2 model only, 3 picture only, and how many of each. `rows` and `columns`
+// have four numbers each: 1 more than the first and the last of the model, then of the picture.
+fn compare(model: [u32], wide, high: int, picture: [u32], picture_wide: int, xs, ys, classes, rows, columns, counts: [u32]) {
+	_no_ends(rows)
+	_no_ends(columns)
+	let all = [0, 0, 0, 0]
+	for y in 0..high {
+		let from = long(ys[y])
+		for x in 0..wide {
+			let i = y*wide+x
+			let m = model[i]!=0
+			let at = long(xs[x])
+			let p = at!=_OUT&&from!=_OUT&&picture[int(from)*picture_wide+int(at)]!=0
+			let class = m ? (p ? 1 : 2) : (p ? 3 : 0)
+			classes[i] = class
+			all[class] += 1
+			if m {
+				_reach(rows, 4*y, x+1)
+				_reach(columns, 4*x, y+1)
+			}
+			if p {
+				_reach(rows, 4*y+2, x+1)
+				_reach(columns, 4*x+2, y+1)
+			}
+		}
+	}
+	for k in 0..4 { counts[k] = all[k] }
+}
+
+fn _no_ends(list: [u32]) {
+	for i in 0..len(list) { list[i] = i%2==0 ? _OUT : 0 }
+}
+
+fn _reach(list: [u32], at, n: int) {
+	if long(list[at])>n { list[at] = n }
+	if long(list[at+1])<n { list[at+1] = n }
+}
+
+fn _box(mask: [u32], wide, high: int) -> silhouettes.Bounds {
+	var left = 1<<30
+	var top = 1<<30
+	var right = -1
+	var bottom = -1
+	var count = 0
+	for y in 0..high {
+		for x in 0..wide {
+			if mask[y*wide+x]==0 { continue }
+			left = min(left, x)
+			right = max(right, x)
+			top = min(top, y)
+			bottom = y
+			count++
+		}
+	}
+	return silhouettes.Bounds { left, top, right, bottom, count }
+}
+
+fn _wide(b: silhouettes.Bounds) -> int = b.right-b.left+1
+fn _high(b: silhouettes.Bounds) -> int = b.bottom-b.top+1
+
+// Which column and row of the picture lies on each of the model's, with the two boxes on each other: as high, as wide or both.
+// false if one of the two is empty.
+fn mapping(model: [u32], wide, high: int, p: silhouettes.Bounds, picture_wide, picture_high: int, fit: str, xs, ys: [u32]) -> bool! {
+	if fit!="height"&&fit!="width"&&fit!="stretch" { fail("fit must be height, width or stretch") }
+	let m = _box(model, wide, high)
+	if m.right<0||p.count==0 { return false }
+	var sx = f64(_wide(p))/f64(_wide(m))
+	var sy = f64(_high(p))/f64(_high(m))
+	if fit=="height" { sx = sy } else if fit=="width" { sy = sx }
+	let middle = f64(m.left+m.right+1)*0.5
+	let there = f64(p.left+p.right+1)*0.5
+	for x in 0..wide {
+		let at = fit=="stretch" ? f64(p.left)+(f64(x)+0.5-f64(m.left))*sx : there+(f64(x)+0.5-middle)*sx
+		xs[x] = _place(at, picture_wide)
+	}
+	for y in 0..high { ys[y] = _place(f64(p.bottom+1)+(f64(y)+0.5-f64(m.bottom+1))*sy, picture_high) }
+	return true
+}
+
+fn _place(at: f64, count: int) -> long {
+	let k = long(floor(at))
+	return k>=0&&k<count ? k : _OUT
+}
+
+// ---- The report ----
+
+value struct MatchView {
+	wide, high: int
+	picture_wide, picture_high: int
+	metres: f32 // of one pixel, 0 if unknown
+	bands: int
+}
+
+struct _Hint {
+	weight: f64
+	text: str
+}
+
+struct _Report {
+	v: MatchView
+	m: silhouettes.Bounds
+	hints: [_Hint]
+	right, up: str
+}
+
+// A length in metres if a pixel has a size, else in pixels.
+fn _length(r: _Report, pixels: f64) -> data.Node = r.v.metres>0.0 ? answer.num(pixels*f64(r.v.metres), 4) : answer.num(pixels, 1)
+
+fn _percent(share: f64) -> str = answer.fixed(share, 0)
+
+fn _off(ratio: f64) -> str = _percent(abs(ratio-1.0)*100.0)+"% "
+
+fn _span(b, count: int) -> data.Node {
+	let e = data.new_object()
+	data.put(e, "from", answer.num(f64(b)/f64(count), 3))
+	data.put(e, "to", answer.num(f64(b+1)/f64(count), 3))
+	return e
+}
+
+fn _hint(r: _Report, weight: f64, text: str) { push(r.hints, _Hint { weight: weight, text: text }) }
+
+// Of band b from the bottom up: how wide both are in the mean and where their edges lie.
+fn _band(r: _Report, rows: [u32], b: int) -> data.Node {
+	let count = r.v.bands
+	let tall = _high(r.m)
+	let last = min(r.v.high-1, r.m.bottom-b*tall/count)
+	let first = max(0, r.m.bottom-(b+1)*tall/count+1)
+	let sums = [0, 0, 0, 0] // of the edges of both
+	let many = [0, 0]
+	for y in first..last+1 {
+		for k in 0..2 {
+			if rows[4*y+2*k+1]==0 { continue }
+			sums[2*k] += int(rows[4*y+2*k])
+			sums[2*k+1] += int(rows[4*y+2*k+1])
+			many[k] += 1
+		}
+	}
+	let e = _span(b, count)
+	let from = f64(b)/f64(count)
+	let to = f64(b+1)/f64(count)
+	let metres = f64(r.v.metres)
+	let sized = r.v.metres>0.0
+	if sized {
+		data.put(e, "fromMetres", _length(r, from*f64(tall)))
+		data.put(e, "toMetres", _length(r, to*f64(tall)))
+	}
+	let mine = many[0]>0 ? f64(sums[1]-sums[0]+many[0])/f64(many[0]) : 0.0
+	let theirs = many[1]>0 ? f64(sums[3]-sums[2]+many[1])/f64(many[1]) : 0.0
+	if many[0]>0 { data.put(e, "modelWidth", _length(r, mine)) }
+	if many[1]>0 { data.put(e, "pictureWidth", _length(r, theirs)) }
+	let share = _percent(from*100.0)+"-"+_percent(to*100.0)+"% of the height from the bottom: "
+	if many[0]>0&&many[1]>0 {
+		let ratio = theirs/mine
+		data.put(e, "ratio", answer.num(ratio, 3))
+		data.put(e, "leftEdge", _length(r, f64(sums[0])/f64(many[0])-f64(sums[2])/f64(many[1])))
+		data.put(e, "rightEdge", _length(r, f64(sums[3])/f64(many[1])-f64(sums[1])/f64(many[0])))
+		if abs(ratio-1.0)>0.1 {
+			let how = "picture is "+_off(ratio)+(ratio>1.0 ? "wider" : "narrower")
+			if sized {
+				_hint(r, abs(ratio-1.0), answer.fixed(from*f64(tall)*metres, 2)+"-"+answer.fixed(to*f64(tall)*metres, 2)+" m from the bottom (screen up "+r.up+"): "+how+" ("+answer.fixed(theirs*metres, 3)+" m vs model "+answer.fixed(mine*metres, 3)+" m)")
+			} else { _hint(r, abs(ratio-1.0), share+how) }
+		}
+	} else if many[1]>0 {
+		_hint(r, 1.5, share+"the picture has shape there, the model has none")
+	} else if many[0]>0 { _hint(r, 1.5, share+"the model has parts the picture does not show") }
+	return e
+}
+
+// Of column b from the left: how high the upper edges of both are above the lower end of the model.
+fn _column(r: _Report, columns: [u32], b: int) -> data.Node {
+	let count = r.v.bands
+	let across = _wide(r.m)
+	let first = max(0, r.m.left+b*across/count)
+	let last = min(r.v.wide-1, r.m.left+(b+1)*across/count-1)
+	let sums = [0, 0]
+	let many = [0, 0]
+	for x in first..last+1 {
+		for k in 0..2 {
+			if columns[4*x+2*k+1]==0 { continue }
+			sums[k] += r.m.bottom+2-int(columns[4*x+2*k])
+			many[k] += 1
+		}
+	}
+	let e = _span(b, count)
+	let mine = many[0]>0 ? f64(sums[0])/f64(many[0]) : 0.0
+	let theirs = many[1]>0 ? f64(sums[1])/f64(many[1]) : 0.0
+	if many[0]>0 { data.put(e, "modelTop", _length(r, mine)) }
+	if many[1]>0 { data.put(e, "pictureTop", _length(r, theirs)) }
+	if many[0]>0&&many[1]>0 {
+		let ratio = theirs/mine
+		data.put(e, "ratio", answer.num(ratio, 3))
+		if abs(ratio-1.0)>0.1 {
+			_hint(r, abs(ratio-1.0)*0.9, _percent(f64(b)*100.0/f64(count))+"-"+_percent(f64(b+1)*100.0/f64(count))+"% across (screen right "+r.right+"): the picture's top is "+_off(ratio)+(ratio>1.0 ? "higher" : "lower"))
+		}
+	}
+	return e
+}
+
+fn _object(name: str, value: data.Node) -> data.Node {
+	let o = data.new_object()
+	data.put(o, name, value)
+	return o
+}
+
+// The weightiest first; of the same weight the earlier one.
+fn _sorted(hints: [_Hint]) -> [_Hint] {
+	let out: [_Hint] = []
+	for h in hints {
+		push(out, h)
+		var i = len(out)-1
+		while i>0&&out[i-1].weight<h.weight {
+			out[i] = out[i-1]
+			i--
+		}
+		out[i] = h
+	}
+	return out
+}
+
+// How well the model on the screen (`shown`: -1 where it is not) meets the picture, and what to change. `rgba`, empty or the picture of
+// the model, gets red where only the picture is and blue where only the model is.
+fn report(shown: [int], v: MatchView, mask: [u8], p: silhouettes.Bounds, right, up, fit: str, rgba: [u8]) -> data.Node! {
+	let out = data.new_object()
+	let model: [u32] = array(len(shown), 0)
+	for i in 0..len(shown) { model[i] = shown[i]>=0 ? 1 : 0 }
+	let xs: [u32] = array(v.wide, 0)
+	let ys: [u32] = array(v.high, 0)
+	if !mapping(model, v.wide, v.high, p, v.picture_wide, v.picture_high, fit, xs, ys)? {
+		data.put(out, "error", data.text_of(p.count>0 ? "model is not visible in this view" : "no silhouette in the picture"))
+		return out
+	}
+	let picture: [u32] = array(len(mask), 0)
+	for i in 0..len(mask) { picture[i] = mask[i] }
+	let classes: [u32] = array(len(shown), 0)
+	let rows: [u32] = array(4*v.high, 0)
+	let columns: [u32] = array(4*v.wide, 0)
+	let counts: [u32] = array(4, 0)
+	compare(model, v.wide, v.high, picture, v.picture_wide, xs, ys, classes, rows, columns, counts)
+	let m = _box(model, v.wide, v.high)
+	let r = _Report { v: v, m: m, hints: [], right: right, up: up }
+	let share = f64(long(counts[1]))/max(1.0, f64(long(counts[1])+long(counts[2])+long(counts[3])))
+	let mine = f64(_wide(m))/f64(_high(m))
+	let theirs = f64(_wide(p))/f64(_high(p))
+	data.put(out, "iou", answer.num(share, 4))
+	data.put(out, "fit", data.text_of(fit))
+	data.put(out, "screenRight", data.text_of(right))
+	data.put(out, "screenUp", data.text_of(up))
+	let of_model = _object("aspect", answer.num(mine, 4))
+	if v.metres>0.0 {
+		let wide: f32 = f32(_wide(m))*v.metres
+		let high: f32 = f32(_high(m))*v.metres
+		data.put(of_model, "size", answer.list([answer.num(f64(wide), 4), answer.num(f64(high), 4)]))
+	}
+	data.put(out, "model", of_model)
+	data.put(out, "picture", _object("aspect", answer.num(theirs, 4)))
+	// what to multiply the size of the model by to match the picture
+	let scale = _object("right", answer.num(fit=="width" ? 1.0 : theirs/mine, 4))
+	data.put(scale, "up", answer.num(fit=="width" ? mine/theirs : 1.0, 4))
+	data.put(out, "scale", scale)
+	let ratio = theirs/mine
+	if abs(ratio-1.0)>0.05 {
+		_hint(r, abs(ratio-1.0)*2.0, "proportions: the picture is "+_off(ratio)+(ratio>1.0 ? "wider" : "narrower")+" relative to its height; scale the model along screen right ("+right+") by "+answer.fixed(ratio, 2))
+	}
+	data.put(out, "bands", answer.list(map(range(0, v.bands), b => _band(r, rows, b))))
+	data.put(out, "columns", answer.list(map(range(0, v.bands), b => _column(r, columns, b))))
+	let said: [str] = []
+	if share>=0.92 { push(said, "silhouettes match well (IoU "+str(int(math.round(share*100.0)))+"%); refine details or check other views") }
+	let hints = _sorted(r.hints)
+	for i in 0..min(8, len(hints)) { push(said, hints[i].text) }
+	data.put(out, "hints", answer.words(said))
+	let pixels = _object("both", data.number_of(int(counts[1])))
+	data.put(pixels, "modelOnly", data.number_of(int(counts[2])))
+	data.put(pixels, "pictureOnly", data.number_of(int(counts[3])))
+	data.put(out, "pixels", pixels)
+	if len(rgba)>0 { _paint(rgba, classes) }
+	return out
+}
+
+fn _paint(rgba: [u8], classes: [u32]) {
+	for i in 0..len(classes) {
+		if classes[i]==3 {
+			rgba[4*i] = 228
+			rgba[4*i+1] = 64
+			rgba[4*i+2] = 64
+		} else if classes[i]==2 {
+			rgba[4*i] = (int(rgba[4*i])+50)/2
+			rgba[4*i+1] = (int(rgba[4*i+1])+110)/2
+			rgba[4*i+2] = (int(rgba[4*i+2])+240)/2
+		}
+	}
+}
+
+// ---- For people ----
+
+// The size of the silhouette, how full its box is, and how wide it is from the bottom up in parts of its height.
+fn summary(m: silhouettes.Mask, box: silhouettes.Bounds, notes: [str], bands: int) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "width", data.number_of(m.wide))
+	data.put(out, "height", data.number_of(m.high))
+	data.put(out, "pixels", data.number_of(box.count))
+	data.put(out, "notes", answer.words(notes))
+	if box.count==0 { return out }
+	let wide = f64(_wide(box))
+	let high = f64(_high(box))
+	data.put(out, "box", answer.list(map([box.left, box.top, _wide(box), _high(box)], n => data.number_of(n))))
+	data.put(out, "aspect", answer.num(wide/high, 4))
+	data.put(out, "fill", answer.num(f64(box.count)/(wide*high), 3))
+	data.put(out, "widthProfile", answer.list(map(silhouettes.widths(m, bands), n => answer.num(f64(n)/high, 3))))
+	return out
+}
+
+fn _checked(height: f32, box: silhouettes.Bounds) -> ! {
+	if !(height>0.0&&height<=1000.0) { fail("height must be 0..1000 m") }
+	if box.count==0 { fail("no silhouette") }
+}
+
+// The outlines of the silhouette as lists of [x, y] in metres.
+fn outlines(m: silhouettes.Mask, box: silhouettes.Bounds, height, tolerance: f32) -> data.Node! {
+	if !(tolerance>=0.25&&tolerance<=20.0) { fail("tolerance must be 0.25..20 pixels") }
+	_checked(height, box)?
+	let made = silhouettes.outlines_of(m, height, tolerance)?
+	let out: [data.Node] = []
+	var from = 0
+	for end in made.ends {
+		push(out, answer.list(map(range(from, end), i => answer.list([answer.num(f64(made.points[i].x), 5), answer.num(f64(made.points[i].y), 5)]))))
+		from = end
+	}
+	return answer.list(out)
+}
+
+// The profile of a turned body as a list of [radius, y].
+fn profile(m: silhouettes.Mask, box: silhouettes.Bounds, height: f32, count: int) -> data.Node! {
+	if count<4||count>256 { fail("samples must be 4..256") }
+	_checked(height, box)?
+	return answer.list(map(silhouettes.turned(m, height, count), q => answer.list([answer.num(q.radius, 5), answer.num(q.height, 5)])))
+}
+
+// The mask as a picture: dark on light.
+fn paint_mask(mask, rgba: [u8]) {
+	for i in 0..len(mask) {
+		let v = mask[i]!=0 ? 30 : 235
+		rgba[4*i] = v
+		rgba[4*i+1] = v
+		rgba[4*i+2] = v
+		rgba[4*i+3] = 255
+	}
+}

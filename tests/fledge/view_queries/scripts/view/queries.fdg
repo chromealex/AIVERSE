@@ -1,0 +1,28 @@
+// tests/fledge/view_scripts.cpp: asks the match about its units and gives a command
+use game
+use ui
+use view
+
+struct State {}
+
+fn start() -> State {
+	view.listen("frame")
+	return State {}
+}
+
+fn on_event(s: State, event: str) -> bool {
+	let scouts = game.units(1, "scout")
+	if let scout = game.unit(scouts[0]) {
+		ui.text("scout", $"{scout.kind} of {scout.owner}")
+		ui.number("x", scout.x)
+		ui.number("z", scout.z)
+		ui.number("health", scout.hp/scout.max_hp)
+	}
+	ui.flag("nobody", game.unit(0)==none)
+	ui.number("gold", game.resource(1, "gold"))
+	ui.number("tick", f64(game.tick()))
+	ui.flag("sent", view.send("rally", [2.5, 3.0, 1.0], scouts))
+	ui.flag("short", view.send("rally", [2.5], scouts))
+	ui.flag("unknown", view.send("dance", [], []))
+	return false
+}

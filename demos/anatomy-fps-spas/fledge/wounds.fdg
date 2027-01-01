@@ -1,0 +1,283 @@
+// Wounds in the skin of a person: where on it they are, how the corners around are pressed in, coloured and cut away, and what lies on them.
+// A corner is a row of 15 numbers of render::ModelVertex: place 3, normal 3, ..., colour, joints, weights.
+use math
+use shapes
+
+const CORNER = 15
+const COLOUR = 12
+const ZONES = 14
+const ABDOMEN = 2
+const CHEST = 3
+const TRUNK = 12 // the bits of both
+
+// The corners that can be wounded, for all zones and for each: 16 places where the lists begin and the last ends (0 all, then the
+// zones), then the lists, and one number more. A corner is in the lists of all zones that move it, and those of the seam of the trunk in both parts of it
+fn lists(corners: [shapes.AnatomyCorner], can: [u8], zones: [int]) -> [int] {
+	let count = min(len(corners), len(can))
+	let bit: [int] = array(256, 0) // the zone of each joint that a corner can name
+	for j in 0..min(256, len(zones)) {
+		if zones[j]>0&&zones[j]<=ZONES { bit[j] = 1<<zones[j] }
+	}
+	let there: [int] = array(count, 0) // a bit for each list
+	for i in 0..count {
+		if can[i]==0 { continue }
+		let c = corners[i]
+		var bits = 0
+		if c.weights&0xFF!=0 { bits = bit[c.joints&0xFF] }
+		if c.weights&0xFF00!=0 { bits = bits|bit[c.joints>>8&0xFF] }
+		if c.weights&0xFF0000!=0 { bits = bits|bit[c.joints>>16&0xFF] }
+		if c.weights>>24!=0 { bits = bits|bit[c.joints>>24&0xFF] }
+		if bits==0 { bits = 1<<CHEST }
+		else if bits&TRUNK!=0 { bits = bits|TRUNK }
+		there[i] = bits|1
+	}
+	var all = 0
+	for z in 0..ZONES+1 {
+		for bits in there { all += bits>>z&1 }
+	}
+	let out: [int] = array(ZONES+2+all+1, 0)
+	var end = ZONES+2
+	for z in 0..ZONES+1 {
+		out[z] = end
+		for i in 0..count {
+			out[end] = i // the next one overwrites it if it is not in the list
+			end += there[i]>>z&1
+		}
+	}
+	out[ZONES+1] = end
+	return out
+}
+
+// A place on the skin and where the skin looks to there
+value struct _Place {
+	x, y, z, nx, ny, nz: f32
+	found: int
+}
+
+fn _at(rows: [f32], i: int) -> vec3 { return vec3(rows[i], rows[i+1], rows[i+2]) }
+
+fn _long(v: vec3) -> f32 { return sqrt(dot(v, v)) }
+
+// Of the corners from..to in `lists` the one that is nearest to p, before others one that looks as n does
+fn _nearest(corners: [shapes.AnatomyCorner], lists: [int], from, to: int, p, n: vec3, reach: f32) -> _Place {
+	let most = reach*reach
+	var best = -1
+	var least = most
+	for k in from..to {
+		let i = lists[k]
+		let c = corners[i]
+		let d = vec3(c.x, c.y, c.z)-p
+		let far = dot(d, d)
+		if far>=most { continue }
+		let score: f32 = far*(dot(vec3(c.nx, c.ny, c.nz), n)>=0.0 ? 0.65 : 1.55)
+		if score<least {
+			least = score
+			best = i
+		}
+	}
+	if best<0 { return _Place { x: p.x, y: p.y, z: p.z, nx: n.x, ny: n.y, nz: n.z, found: 0 } }
+	let c = corners[best]
+	let own = vec3(c.nx, c.ny, c.nz)
+	let far = _long(own)
+	let to: vec3 = far>0.0001 ? own*(1.0/far) : n
+	return _Place { x: c.x, y: c.y, z: c.z, nx: to.x, ny: to.y, nz: to.z, found: 1 }
+}
+
+const TOUCHED = 1
+const CARVED = 2
+
+// Presses in, colours and cuts away the corners from..to in `lists` around p. `before` has them as they were without wounds, `now` and `colours` are
+// the same memory as numbers and as colours
+fn _paint(before: [shapes.AnatomyCorner], now: [f32], colours, lists: [int], from, to: int, p, n: vec3, radius, deep: f32, carve, armour: bool) -> int {
+	let stain = radius*(carve ? 2.75 : 2.4)
+	let hole = radius*0.92
+	let dent = radius*1.55
+	var done = 0
+	for k in from..to {
+		let at = lists[k]*CORNER
+		let c = before[lists[k]]
+		let own = vec3(c.x, c.y, c.z)
+		let d = own-p
+		let square = dot(d, d)
+		if square>=stain*stain||dot(vec3(c.nx, c.ny, c.nz), n)<-0.15 { continue }
+		let far = sqrt(square)
+		if far<dent { _press(now, at, own, n, deep*(1.0-far/dent)*(1.0-far/dent)) }
+		if carve&&far<hole {
+			colours[at+COLOUR] = 62|10<<8|10<<16 // alpha 0
+			done = done|CARVED
+		} else {
+			colours[at+COLOUR] = _stained(colours[at+COLOUR], 1.0-far/stain, armour)
+		}
+		done = done|TOUCHED
+	}
+	return done
+}
+
+// In by `deep`, unless it lies deeper already
+fn _press(now: [f32], at: int, own, n: vec3, deep: f32) {
+	let to = own-n*deep
+	if dot(_at(now, at)-own, n)>dot(to-own, n) {
+		now[at] = to.x
+		now[at+1] = to.y
+		now[at+2] = to.z
+	}
+}
+
+// Darker and redder, all the more at 1
+fn _stained(colour: int, part: f32, armour: bool) -> int {
+	let s = part*part
+	let r = _less(colour, 0, s, armour ? 0.36 : 0.62, 32.0)
+	let g = _less(colour, 8, s, armour ? 0.34 : 0.075, 10.0)
+	let b = _less(colour, 16, s, armour ? 0.32 : 0.08, 10.0)
+	return colour-(colour&0xFFFFFF)+(r|g<<8|b<<16)
+}
+
+fn _less(colour, shift: int, s, end, least: f32) -> int {
+	return int(math.clamp(f32(colour>>shift&0xFF)*(1.0-s*(1.0-end)), least, 255.0))
+}
+
+const CAVITY = 3 // kinds of the records of the rules
+const FRACTURE = 4
+const ARMOUR = 5
+
+// How large a wound is, in metres: the hole, how deep, and what lies on it where the shot went in and out
+value struct _Hole {
+	radius, deep, mark, out: f32
+	armour, cavity, carved: bool
+}
+
+fn _hole(kind, radius, deep: int, cuts: bool) -> _Hole {
+	let r = math.clamp(f32(radius)*0.001, 0.012, 0.085)
+	let armour = kind==ARMOUR
+	let cavity = !armour&&(kind==CAVITY||kind==FRACTURE||radius>=26)
+	return _Hole {
+		radius: r
+		deep: math.clamp(f32(deep)*0.00025, 0.003, 0.018)
+		mark: cavity ? math.clamp(r*1.18, 0.026, 0.072) : math.clamp(r*1.5, 0.02, 0.042)
+		out: math.clamp(r*1.62, 0.024, 0.06)
+		armour: armour
+		cavity: cavity
+		carved: cavity&&cuts
+	}
+}
+
+const APART = 0.055 // metres: how far the place out must be from the place in
+
+// A wound of the rules in the skin: `skin` is a result of `lists`, p and n where the shot goes in and where the skin looks to there, q
+// where it comes out when it is `through`; `scale` is the length of a metre. Gives TOUCHED and CARVED, then 9 numbers for each mark that
+// lies on the skin: its place, where it looks to, its radius in metres, 1 for the way out, 1 for a hollow. With no corners in `now` the
+// body has no skin of its own, and the marks lie where the shot went
+fn wound(before: [shapes.AnatomyCorner], now: [f32], colours, skin: [int], zone, kind, radius, deep: int, cuts, through: bool, scale: f32, p, n, q: vec3) -> [f32] {
+	let h = _hole(kind, radius, deep, cuts)
+	let hollow: f32 = h.carved ? 1.0 : 0.0
+	let far = _long(n)
+	let front: vec3 = far>0.0001 ? n*(1.0/far) : vec3(0.0, 1.0, 0.0)
+	let whole = len(now)>0
+	let own: int = zone>=1&&zone<=ZONES&&whole&&skin[zone]<skin[zone+1] ? zone : 0
+	let from: int = whole ? skin[own] : 0
+	let to: int = whole ? skin[own+1] : 0
+	var bits = 0
+	var into = _Place { x: p.x, y: p.y, z: p.z, nx: front.x, ny: front.y, nz: front.z, found: 0 }
+	if whole {
+		into = _nearest(before, skin, from, to, p, front, 0.22*scale)
+		if into.found==0 { into = _nearest(before, skin, skin[0], skin[1], p, front, 0.24*scale) }
+		bits = _paint(before, now, colours, skin, from, to, _point(into), _look(into), h.radius*scale, h.deep*scale, h.carved, h.armour)
+	}
+	let out: [f32] = [0.0]
+	_mark(out, into, h.mark, 0.0, hollow)
+	if through&&!h.armour {
+		var back = _Place { x: q.x, y: q.y, z: q.z, nx: -front.x, ny: -front.y, nz: -front.z, found: 0 }
+		if whole {
+			back = _nearest(before, skin, from, to, q, -front, 0.24*scale)
+			if back.found==0 { back = _nearest(before, skin, skin[0], skin[1], q, -front, 0.26*scale) }
+		}
+		let apart = !whole||back.found==1&&_long(_point(back)-_point(into))>APART*scale
+		if apart {
+			if whole {
+				bits = bits|_paint(before, now, colours, skin, from, to, _point(back), _look(back), h.radius*scale*1.28, h.deep*scale*0.85, h.carved, false)
+			}
+			_mark(out, back, h.out, 1.0, hollow)
+		}
+	}
+	out[0] = f32(bits)
+	return out
+}
+
+fn _point(a: _Place) -> vec3 { return vec3(a.x, a.y, a.z) }
+
+fn _look(a: _Place) -> vec3 { return vec3(a.nx, a.ny, a.nz) }
+
+fn _mark(out: [f32], at: _Place, radius, back, hollow: f32) {
+	for v in [at.x, at.y, at.z, at.nx, at.ny, at.nz, radius, back, hollow] { push(out, v) }
+}
+
+const HOLLOW = 1 // what lies on a wound
+const RIBS = 2
+const BONE = 4
+
+fn _put(out: [f32], x, y, z, at: vec3) {
+	for v in [x, y, z, at] {
+		push(out, v.x)
+		push(out, v.y)
+		push(out, v.z)
+		push(out, 0.0)
+	}
+	out[len(out)-1] = 1.0
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let far = _long(v)
+	return far>0.000001 ? v*(1.0/far) : v*0.0
+}
+
+// Matrices (16 numbers each) of what lies on a wound at p whose skin looks to n: the hollow, then ribs that stand upright as `up` and
+// `ahead` of the body do, and a broken bone; or one mark
+fn marks(p, normal, up, ahead: vec3, radius: f32, what: int) -> [f32] {
+	let out: [f32] = []
+	let long = _long(normal)
+	let n: vec3 = long>0.0001 ? normal*(1.0/long) : vec3(0.0, 1.0, 0.0)
+	let side: vec3 = abs(n.y)<0.92 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	let x = _unit(cross(side, n))
+	let y = cross(n, x)
+	if what&HOLLOW==0 {
+		_put(out, x*radius, y*radius, n*radius, p+n*0.0045)
+		return out
+	}
+	let pit: f32 = math.clamp(radius*1.15, 0.022, 0.058)
+	_put(out, x*(radius*1.05), y*(radius*1.05), n*pit, p-n*0.004)
+	if what&RIBS!=0 {
+		let size: f32 = math.clamp(radius/0.095, 0.34, 0.62)
+		let top: vec3 = _long(_unit(up))>0.1 ? _unit(up) : vec3(0.0, 1.0, 0.0)
+		var flat = n-top*dot(n, top)
+		if _long(flat)<0.18 { flat = ahead-top*dot(ahead, top) }
+		let to = _unit(_long(flat)>0.1 ? flat : vec3(0.0, 0.0, 1.0))
+		let across = _unit(cross(top, to))
+		_put(out, across*size, cross(to, across)*size, to*size, p-to*0.008)
+	}
+	if what&BONE!=0 {
+		let c: f32 = f32(math.cos(1.18))
+		let s: f32 = f32(math.sin(1.18))
+		_put(out, x*0.011, (y*c+n*s)*0.042, (n*c-y*s)*0.011, p-n*0.007)
+	}
+	return out
+}
+
+test "a wound in a flat skin" {
+	let before: [shapes.AnatomyCorner] = []
+	let now: [f32] = []
+	for i in 0..5 {
+		let x = f32(i)*0.02
+		push(before, shapes.AnatomyCorner { x: x, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 1.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: -1, joints: 0, weights: 255 })
+		for v in [x, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0] { push(now, v) }
+	}
+	let colours: [int] = array(75, -1)
+	let skin: [int] = [16]
+	for _ in 0..15 { push(skin, 21) }
+	for i in 0..5 { push(skin, i) }
+	let front = vec3(0.0, 0.0, 1.0)
+	let marked = wound(before, now, colours, skin, CHEST, CAVITY, 22, 40, true, true, 1.0, vec3(0.001, 0.0, 0.01), front, vec3(0.08, 0.0, -0.1))
+	assert(marked[0]==3.0&&len(marked)==1+2*9&&marked[1]==0.0&&marked[6]==1.0&&marked[8]==0.0&&marked[9]==1.0&&marked[10]==0.08)
+	assert(now[2]<-0.0099&&now[17]<0.0&&colours[12]==62|10<<8|10<<16&&colours[27]&0xFF<0xFF)
+	assert(len(wound([], [], [], [], CHEST, ARMOUR, 22, 40, true, true, 1.0, front, front, front))==10)
+	assert(len(marks(vec3(0.0, 0.0, 0.0), front, vec3(0.0, 1.0, 0.0), front, 0.05, HOLLOW|RIBS|BONE))==48)
+}

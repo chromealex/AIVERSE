@@ -1,0 +1,109 @@
+// apps/city/main.cpp. GPU-TWIN and SIMD exempt for serial CLI dispatch.
+use battle_options as numbers
+use city
+use game/city_bots as bots
+use game/city_load_run as load
+use game/city_mirror as mirror
+use game/city_serve as server
+use game/headless_rules
+use net_conn
+
+struct Args {
+	cmd,project,connect,player:str
+	mirror:int
+	options:server.Options
+	settings:load.Settings
+}
+
+fn _integer(v:str) -> int = unchecked(int(numbers._word(v)))
+fn _long(v:str) -> long = unchecked(long(numbers._signed_bits(v)))
+
+fn memory_mb(line:str) -> f64 = starts_with(line,"VmRSS:") ? f64(_long(line[6..]))/1024.0 : 0.0
+
+fn parse(args:[str]) -> Args! {
+	let s=load.defaults()
+	let a=Args {cmd:len(args)>0 ? args[0] : "",project:"",connect:"",player:"",mirror:0,options:server.defaults(),settings:s}
+	// The native CLI consumes complete pairs in order. The last duplicate wins.
+	var i=1
+	while i+1<len(args) {
+		let k=args[i]
+		let v=args[i+1]
+		if k=="--project" { a.project=v }
+		else if k=="--map" { s.map_file=v }
+		else if k=="--players" { s.players=_integer(v) }
+		else if k=="--seats" { s.seats=_integer(v) }
+		else if k=="--seconds" { s.seconds=_integer(v) }
+		else if k=="--radius" { s.options.radius=_integer(v) }
+		else if k=="--rate" { s.options.snapshot_rate=_integer(v) }
+		else if k=="--port" { a.options.port=_integer(v) }
+		else if k=="--seed" { s.seed=numbers._signed_bits(v) }
+		else if k=="--connect" { a.connect=v }
+		else if k=="--key" { a.options.key=v }
+		else if k=="--player" { a.player=v }
+		else if k=="--churn" { s.churn=_integer(v) }
+		else if k=="--mirror" { a.mirror=_integer(v) }
+		else if k=="--accounts" { a.options.accounts=v }
+		else if k=="--meta-config" { a.options.meta_config=v }
+		else if k=="--meta-state" { a.options.meta_state=v }
+		else if k=="--absent-seconds" { a.options.absent_seconds=_long(v) }
+		else if k=="--sweep-seconds" { a.options.sweep_seconds=_long(v) }
+		else if k=="--replicate" { s.replicate=v }
+		else if k=="--rules-patch" { s.patch=v }
+		else { fail("unknown option "+k) }
+		i+=2
+	}
+	return a
+}
+
+struct Host {
+	content:fn(str)->fn(str)->str!
+	binding:headless_rules.Binding?
+	server:server.Host
+	unix:fn()->long
+	connect:fn(str,int)->net_conn.Conn?
+}
+
+fn _bad(text:str) -> bots.Result = bots.Result {code:1,out:"",error:text}
+
+fn _run(a:Args,h:Host) -> bots.Result! {
+	let s=a.settings
+	s.options.clock=h.unix
+	if a.cmd=="ticket" {
+		let key=city.from_hex(a.options.key)
+		if len(key)!=32||a.player=="" { fail("ticket --key HEX64 --player ID [--seconds S]") }
+		let bytes=city.ticket(key,a.player,h.unix()+s.seconds)
+		return bots.Result {code:0,out:city.hex(bytes),error:""}
+	}
+	if a.project=="" { fail("--project DIR") }
+	// Streaming workers may retain the file reader. Keep the listener,
+	// match callbacks and the compiled project on the main thread.
+	let read=h.content(a.project)
+	if a.cmd=="serve" { return server.serve(s,a.options,read,h.binding,h.server)? }
+	if a.cmd=="bots" {
+		let remote=bots.Host {connect:h.connect,now:h.server.now,unix:h.unix,sleep:h.server.sleep,mirror:none}
+		if a.mirror!=0 { remote.mirror=mirror.bot_view }
+		return bots.bots(s,a.connect,a.options.key,read,h.binding,remote)?
+	}
+	if a.cmd=="load" {
+		s.options.key=city.from_hex(a.options.key)
+		if a.options.key!=""&&len(s.options.key)!=32 {
+			// Project errors precede option validation in runLoad.
+			load.prepare(read,s.map_file,s.patch,max(s.seats,s.players),h.binding)?
+			fail("--key: 64 hex digits")
+		}
+		if let r=load.load(s,read,h.binding,h.server.rss_mb) {
+			let rejoined=r.rejoined==0 ? "" : $"rejoined {r.rejoined} times\n"
+			return bots.Result {code:0,out:r.json,error:rejoined+r.top}
+		} else why {
+			if starts_with(why,"only ")||starts_with(why,"attach ")||starts_with(why,"re-attach ") { return _bad(why) }
+			fail(why)
+		}
+	}
+	return _bad("usage: nemi_city load|serve|bots --project DIR ... (docs/city-server.md)")
+}
+
+fn run(args:[str],h:Host) -> bots.Result {
+	if let a=parse(args) {
+		if let result=_run(a,h) { return result } else why { return _bad("nemi_city: "+why) }
+	} else why { return _bad(why) }
+}

@@ -2,10 +2,11 @@
 // Editor-only body overview. The draw and hit paths share one immutable
 // triangle source; no new planet generator, physics or runtime renderer.
 #include "apps/editor/core/TerraWeavePlanetCavernsDoc.h"
+#include "apps/editor/fledge/Picking.h"
 #include "engine/render/Renderer3D.h"
 #include <cmath>
-#include <limits>
 #include <optional>
+#include <span>
 
 namespace nemi::studio {
 struct StudioGlobeMarker {
@@ -88,18 +89,9 @@ struct StudioPlanetGlobe {
         const auto finite=[](render::float3 p){return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z);};
         if(!finite(origin)||!finite(direction)||!std::isfinite(scale)||scale<=0||
            std::abs(render::dot(direction,direction)-1.f)>.01f)return {};
-        float best=std::numeric_limits<float>::infinity();
-        for(const auto& t:triangles){
-            const auto u=t[1]-t[0],v=t[2]-t[0],h=render::cross(direction,v);
-            const auto det=render::dot(u,h);
-            if(std::abs(det)<1e-8f)continue;
-            const auto s=origin-t[0];const auto b=render::dot(s,h)/det;
-            if(b<0||b>1)continue;
-            const auto q=render::cross(s,u);const auto c=render::dot(direction,q)/det;
-            if(c<0||b+c>1)continue;
-            const auto d=render::dot(v,q)/det;
-            if(d>=0&&d<best)best=d;
-        }
+        static_assert(sizeof(triangles[0])==9*sizeof(float));
+        const std::span corners(reinterpret_cast<const float*>(triangles.data()),9*triangles.size());
+        const auto best=fledge::rayTriangles({origin.x,origin.y,origin.z,direction.x,direction.y,direction.z},corners,3,{},0,1e-8f);
         if(!std::isfinite(best))return {};
         const auto p=origin+direction*best;
         const auto fixed=[](float x){return fromQ16(int64_t(std::llround(double(x)*kQ16One)));};

@@ -1,8 +1,9 @@
 #pragma once
 #include "EngineMechanics.h"
 #include "engine/game/GateLock.h"
+#include "engine/fledge/InPlace.h"
+#include "engine/mechanics/fledge/Doubles.h"
 #include <array>
-#include <bit>
 #include <cstdint>
 #include <optional>
 
@@ -32,19 +33,18 @@ struct GlyphRule {
     uint8_t lockMode=0; // authored kCmdLock parameter: 0 toggle, 1 lock, 2 unlock
 };
 
+// The rules are in engine/fledge/sign_glyphs.fdg, which reads and writes the entries where they lie.
+static_assert(sizeof(GlyphHypothesis)==8);
+namespace glyph_detail {
+inline std::span<const uint32_t,64> pages(const GlyphBook& book){return fledge::inPlace<const uint32_t,64>(book.entries[0].possible);}
+inline std::span<uint32_t,64> pages(GlyphBook& book){return fledge::inPlace<uint32_t,64>(book.entries[0].possible);}
+inline fledge::GlyphSaying saying(GlyphPhrase phrase,const GlyphRule& rule){return {phrase.verb,phrase.object,rule.verb,rule.object};}
+} // namespace glyph_detail
+
 // GPU-TWIN: exempt — bounded per-command validation and archive control.
 inline bool validGlyphBook(const GlyphBook& book,const GlyphVocabulary& vocabulary) {
-    if(!book.player || !book.revision || book.revision!=vocabulary.revision)return false;
-    bool seen=false;
-    for(size_t i=0;i<book.entries.size();++i) {
-        const auto meaning=vocabulary.meanings[i];
-        const auto h=book.entries[i];
-        if(meaning && !std::has_single_bit(meaning))return false;
-        if(!h.possible && !h.refuted)continue;
-        if(!(h.possible&meaning) || (h.possible&h.refuted))return false;
-        seen=true;
-    }
-    return seen==(book.lastObservation!=0);
+    return book.player && book.revision && book.revision==vocabulary.revision &&
+           fledge::soundGlyphs(glyph_detail::pages(book),vocabulary.meanings,book.lastObservation!=0);
 }
 
 // A trusted world event supplies all plausible meanings of the visible action.
@@ -52,14 +52,11 @@ inline bool validGlyphBook(const GlyphBook& book,const GlyphVocabulary& vocabula
 inline bool observeGlyph(World& world,Entity learner,const GlyphVocabulary& vocabulary,
                          uint64_t event,uint8_t sign,uint32_t context) {
     const auto* book=world.tryGetConst<GlyphBook>(learner);
-    if(!book || !validGlyphBook(*book,vocabulary) || event<=book->lastObservation ||
-       !sign || sign>book->entries.size() || !(vocabulary.meanings[sign-1]&context))return false;
-    auto& next=world.get<GlyphBook>(learner);
-    auto& h=next.entries[sign-1];
-    if(!h.possible)h.possible=context;
-    h.refuted|=h.possible&~context;
-    h.possible&=context;
+    if(!book || !validGlyphBook(*book,vocabulary) || event<=book->lastObservation)return false;
+    auto next=*book;
+    if(!fledge::observeSign(glyph_detail::pages(next),vocabulary.meanings,sign,context))return false;
     next.lastObservation=event;
+    world.get<GlyphBook>(learner)=next;
     return true;
 }
 
@@ -67,11 +64,9 @@ inline bool observeGlyph(World& world,Entity learner,const GlyphVocabulary& voca
 inline bool shareGlyph(World& world,Entity source,Entity recipient,const GlyphVocabulary& vocabulary,
                        uint64_t event,uint8_t sign,bool authorized) {
     const auto* book=world.tryGetConst<GlyphBook>(source);
-    if(!authorized || source==recipient || !book || !validGlyphBook(*book,vocabulary) ||
-       !sign || sign>book->entries.size())return false;
-    const auto possible=book->entries[sign-1].possible;
-    return std::has_single_bit(possible) &&
-           observeGlyph(world,recipient,vocabulary,event,sign,possible);
+    if(!authorized || source==recipient || !book || !validGlyphBook(*book,vocabulary))return false;
+    const auto meaning=fledge::signMeaning(glyph_detail::pages(*book),sign);
+    return meaning && observeGlyph(world,recipient,vocabulary,event,sign,meaning);
 }
 
 // Resolve only a host-selected rule. All failures look the same and leave the
@@ -83,12 +78,7 @@ std::optional<Command> glyphCommand(const World& world,Entity learner,uint8_t pl
     const auto* book=world.tryGetConst<GlyphBook>(learner);
     if(!book || book->player!=player || !validGlyphBook(*book,vocabulary) ||
        !world.alive(actor) || (target.valid() && !world.alive(target)) ||
-       !std::has_single_bit(rule.verb) || !std::has_single_bit(rule.object) ||
-       rule.verb==rule.object)return {};
-    auto known=[&](uint8_t sign,uint32_t meaning) {
-        return sign && sign<=book->entries.size() && book->entries[sign-1].possible==meaning;
-    };
-    if(!known(phrase.verb,rule.verb) || !known(phrase.object,rule.object))return {};
+       !fledge::readsGlyphs(glyph_detail::pages(*book),glyph_detail::saying(phrase,rule)))return {};
     if(rule.lockMode>2 || (rule.lockMode && rule.action!=BuiltinInteraction::ToggleLock))return {};
     auto command=interactionCommand(rule.action,player,actor,target);
     if(command && rule.action==BuiltinInteraction::ToggleLock)command->param=rule.lockMode;
@@ -132,13 +122,8 @@ template<class Grid,class Allow,class Visible>
         Entity resident,Entity gate,uint64_t event,const GlyphVocabulary& words,GlyphPhrase phrase,
         GlyphRule rule,std::span<const Entity> observers,Allow allow,Visible visible) {
     const auto* owner=w.tryGetConst<Owner>(resident);
-    auto matches=[&](uint8_t sign,uint32_t meaning) {
-        return sign && sign<=words.meanings.size() && std::has_single_bit(meaning) &&
-               words.meanings[sign-1]==meaning;
-    };
     if(!owner || !w.alive(gate) || !words.revision || rule.action!=BuiltinInteraction::ToggleLock ||
-       !matches(phrase.verb,rule.verb) || !matches(phrase.object,rule.object) ||
-       rule.verb==rule.object || (rule.lockMode!=1 && rule.lockMode!=2))return false;
+       !fledge::glyphsSay(words.meanings,glyph_detail::saying(phrase,rule)) || (rule.lockMode!=1 && rule.lockMode!=2))return false;
     auto cmd=interactionCommand(rule.action,owner->player,gate,kNullEntity);
     if(!cmd)return false;
     cmd->param=rule.lockMode;
@@ -155,13 +140,8 @@ template<class Grid,class Allow,class Visible>
         if(!book || !viewer || viewer->player!=book->player || event<=book->lastObservation ||
            !validGlyphBook(*book,words))continue;
         auto next=*book;
-        auto learn=[&](uint8_t sign,uint32_t meaning) {
-            auto& h=next.entries[sign-1];
-            h.refuted|=h.possible&~meaning;
-            h.possible=meaning;
-        };
-        learn(phrase.verb,rule.verb);
-        learn(phrase.object,rule.object);
+        fledge::learnSign(glyph_detail::pages(next),phrase.verb,rule.verb);
+        fledge::learnSign(glyph_detail::pages(next),phrase.object,rule.object);
         next.lastObservation=event;
         w.get<GlyphBook>(learner)=next;
     }
@@ -185,13 +165,8 @@ inline void io(Archive& a,GlyphBook& book) {
     auto next=a.writing()?book:GlyphBook{};
     a(version,next.revision,next.player,next.lastObservation);
     if(!a.ok() || version!=1 || !next.revision || !next.player){a.fail();return;}
-    bool seen=false;
-    for(auto& h:next.entries) {
-        a(h.possible,h.refuted);
-        if(!a.ok() || (!h.possible && h.refuted) || (h.possible&h.refuted)){a.fail();return;}
-        seen|=h.possible!=0;
-    }
-    if(seen!=(next.lastObservation!=0)){a.fail();return;}
+    for(auto& h:next.entries)a(h.possible,h.refuted);
+    if(!a.ok() || !fledge::soundSavedGlyphs(glyph_detail::pages(next),next.lastObservation!=0)){a.fail();return;}
     if(!a.writing())book=next;
 }
 

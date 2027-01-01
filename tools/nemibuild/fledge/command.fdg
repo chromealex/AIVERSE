@@ -1,0 +1,509 @@
+// The command `nemibuild`: what its line asks for, the checks before a build, the targets one after another. The builds themselves are in
+// platforms.fdg. All that is known stands in the facts of the work under the names of the flags without their dashes; what C++ still has to
+// know of them it hears with "set".
+use asset_licenses as licenses
+use build_settings as asks
+use fs
+use game_data as data
+use game_options as chosen
+use platforms
+use plugin_files as native
+use tool_install as setup
+use toolchains as chains
+
+const _MISSING_TOOLS = 3 // the exit code that Studio offers an installation for
+
+const _USAGE = @"usage: nemibuild --project <project dir or .nemi> --target <macos|ios|android|web|windows|linux|all>
+                [--engine <dir>] [--out <dir>] [--config Debug|Release] [--generate-only] [--team <AppleTeamID>] [--jobs N]
+                [--bridge-origin HTTPS_ORIGIN --bridge-build SHA --bridge-project HASH [--bridge-ca CA.pem]] (Debug only)
+                [--markup]  (Debug build with MARKUP Send to Agent: the bridge profile of tools/agent_bridge/run_bridge.py)
+                [--bridge-home DIR]  (the bridge home of run_bridge.py --home; default $NEMI_BRIDGE_HOME or ~/.nemi/agent-bridge)
+                [--markup-release]  (MARKUP, LivePatch and the bridge client also in Release: testers only, never with protection; game.json markup.release)
+                [--ar] [--ar-probe]  (phone AR, game.json xr.ar: iOS ARKit; Android ARCore, needs ARCORE_SDK_DIR = arcore-android-sdk clone;
+                                      --ar-probe logs AR tracking/planes to the console / logcat nemi-ar)
+                [--no-pack] [--pack-level 1..9] [--no-atlas] [--audio auto|off|desktop|mobile|web]
+                [--shader-warmup all|visible|after-first-frame]  (web: shader links before the first map frame)
+                [--plugins name,name]   (native plugins; default: game.json ""plugins"")
+                [--split | --no-split] [--chunk-size 8MB] [--base-size 40MB] [--total-size 1GB] [--fill-base]
+                [--protect]  (protected build, Release only; also game.json protection.encryptAssets, docs/protected-build.md)
+                [--portable-paths]  (no source/build/home paths in binaries: release packages; env NEMI_PORTABLE_PATHS=ON)
+                [--numeric-mode deterministic|float]  (simulation numbers; default game.json simulation.numericMode, else float)
+                [--estimate]  (content pack + size-report.json per target only, for the editor)
+                [--check-engine-modules]  (show selected optional client modules without building)
+                [--install]  (android: adb install -r on the connected phone and start it; with --markup it pairs with the Agent Bridge by itself;
+                              ios with --team: signed device build, devicectl install and start; without --install ios builds only the simulator)
+                [--install-missing]  (install missing toolchains into ~/.nemi/toolchains first)
+                [--precompile-metal]  (macOS: offline Metal libraries + pipeline archive; Metal Toolchain, GUI)
+       nemibuild --project <dir> --migrate [--dry-run] [--json]  (bring a 4.x project to format 5, docs/api-versioning.md)
+       nemibuild --version [--json]  (engine version and API version)
+       nemibuild --check-toolchain <target> [--json]
+       nemibuild --install-toolchain <target|emsdk|cmake|jdk|android-sdk|android-ndk|android-cmake|gradle|xcode-clt>"
+
+fn _set(w: platforms.Work, name, value: str) {
+	w.facts[name] = value
+	let _ = w.ask("set", name, value)
+}
+
+fn _is(w: platforms.Work, name: str) -> bool = w.facts[name]=="1"
+
+fn _info(w: platforms.Work, text: str) { w.say("    "+text) }
+
+fn _lines(s: str) -> [str] = s=="" ? [] : split(ends_with(s, "\n") ? slice(s, 0, len(s)-1) : s, "\n")
+
+// The number at the start of a text as `atoi` reads it, 0 if there is none.
+fn number(s: str) -> int {
+	var i = 0
+	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
+	let minus = i<len(s)&&s[i]=='-'
+	if i<len(s)&&(s[i]=='-'||s[i]=='+') { i++ }
+	var n: long = 0
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' {
+		n = min(n*10+(s[i]-'0'), 2147483647)
+		i++
+	}
+	return int(minus ? -n : n)
+}
+
+fn _whole(at: data.Node, name: str, otherwise: int) -> int! {
+	let x = data.member(at, name)
+	if x.kind!=data.NUMBER { return otherwise }
+	if contains(x.text, "e")||contains(x.text, "E") {
+		fail("game.json: number '"+x.text+"' is not a plain decimal (exponents are not allowed in game data)")
+	}
+	return number(x.text)
+}
+
+fn _truth(at: data.Node, name: str, otherwise: bool) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+// ---- the line of the command
+
+fn _values() -> [str] = [
+	"project", "engine", "out", "target", "config", "shader-warmup", "bridge-origin", "bridge-build", "bridge-project", "bridge-ca", "bridge-home",
+	"team", "jobs", "pack-level", "plugins", "chunk-size", "base-size", "total-size", "audio", "numeric-mode", "check-toolchain",
+	"install-toolchain",
+]
+
+fn _switches() -> [str] = [
+	"markup", "markup-release", "ar", "ar-probe", "generate-only", "estimate", "check-engine-modules", "no-atlas", "split", "fill-base",
+	"install-missing", "install", "precompile-metal", "protect", "portable-paths", "json", "migrate", "dry-run", "version",
+]
+
+// Whether to go on; if not, `code` says how it ends.
+struct _Line { good: bool, code: int }
+
+fn _read_line(w: platforms.Work, args: [str]) -> _Line! {
+	let values = _values()
+	let switches = _switches()
+	for name in ["profile", "temp", "markup release", "protected", "strip", "key source", "key server", "small", "jobs given"] { w.facts[name] = "" }
+	for list in [values, switches] {
+		for x in list {
+			let name = replace(x, "-", " ")
+			if !has(w.facts, name) { w.facts[name] = "" }
+		}
+	}
+	let packed = {"config": "Release", "audio": "auto", "pack": "1"}
+	for name in keys(packed) { _set(w, name, packed[name]) }
+	if contains(["1", "ON", "on", "true", "TRUE", "YES", "yes"], chains.variable(w.m, "NEMI_PORTABLE_PATHS")) { _set(w, "portable paths", "1") }
+	var i = 0
+	while i<len(args) {
+		let flag = args[i]
+		i++
+		let word = starts_with(flag, "--") ? slice(flag, 2, len(flag)) : ""
+		let name = replace(word, "-", " ")
+		if flag=="-h"||word=="help" {
+			w.say(_USAGE)
+			return _Line { good: false, code: 0 }
+		}
+		if contains(values, word)&&i<len(args) {
+			_set(w, name, args[i])
+			i++
+			if word=="jobs" {
+				let n = long(number(w.facts[name]))
+				_set(w, name, str(n<0 ? n+4294967296 : n))
+				_set(w, "jobs given", "1")
+			}
+			if word=="numeric-mode"&&!contains(["deterministic", "float"], w.facts[name]) { fail("--numeric-mode must be deterministic or float") }
+		} else if contains(switches, word) {
+			_set(w, name, "1")
+			if word=="ar-probe" { _set(w, "ar", "1") }
+		} else if word=="no-pack" {
+			_set(w, "pack", "")
+		} else if word=="no-split" {
+			_set(w, "split", "0")
+		} else {
+			w.say(_USAGE)
+			return _Line { good: false, code: 2 }
+		}
+	}
+	return _Line { good: true, code: 0 }
+}
+
+// ---- tools
+
+fn _found(w: platforms.Work, target: str) -> chains.Status {
+	w.m.java = target=="android" ? w.ask("java", "", "") : ""
+	return chains.check(target, w.m)
+}
+
+fn _machine_line(st: chains.Status) -> str {
+	let gone = chains.missing(st)
+	return "NEMI_MISSING_TOOLCHAIN "+st.target+":"+(len(gone)==0 ? "" : " "+join(gone, ","))
+}
+
+fn _check_tools(w: platforms.Work, target: str) -> int {
+	let st = _found(w, target)
+	let own = chains.own_folder(w.m)
+	if _is(w, "json") {
+		let all = chains.document(st)
+		data.put(all, "toolchainsDir", data.text_of(own))
+		w.say(data.indented(all, 2))
+		return 0
+	}
+	w.say(chains.table(st)+"каталог установки: "+own)
+	if len(chains.missing(st))==0 { return 0 }
+	w.say(_machine_line(st))
+	return _MISSING_TOOLS
+}
+
+fn _install_tools(w: platforms.Work, what: str) -> int {
+	let wrong = _lines(w.ask("install tools", what, ""))
+	for line in wrong { w.say("ОШИБКА: "+line) }
+	if len(wrong)==0 { w.say("\nУстановка завершена.") }
+	return len(wrong)==0 ? 0 : 1
+}
+
+fn _use(w: platforms.Work, target: str) -> chains.Status {
+	let st = _found(w, target)
+	setup.apply(w.m, st.bins, st.names, st.values)
+	return st
+}
+
+// Whether all is there that the target needs, after an installation if that was asked for.
+fn _has_tools(w: platforms.Work, target: str) -> bool {
+	if _is(w, "generate only")&&target=="android" { return true } // a project for Gradle needs no SDK
+	var st = _use(w, target)
+	if !st.supported||len(chains.missing(st))==0 { return true }
+	if _is(w, "install missing") {
+		w.say("\n==> Установка недостающих инструментов для "+target)
+		let wrong = w.ask("install tools", target, "")
+		st = _use(w, target)
+		if len(chains.missing(st))==0 { return true }
+		for line in _lines(wrong) { _info(w, "ОШИБКА: "+line) }
+	}
+	w.say("\n==> Не хватает инструментов для "+target)
+	for line in _lines(chains.table(st)) { _info(w, line) }
+	let names = map(filter(st.needs, n => n.required&&!n.found), n => n.name)
+	w.say("ОШИБКА: для сборки "+target+" не хватает: "+join(names, ", ")+".")
+	w.say("  Установить автоматически (в "+chains.own_folder(w.m)+"): nemibuild --install-toolchain "+target+"  или сборка с --install-missing")
+	w.say(_machine_line(st))
+	return false
+}
+
+// ---- where everything is
+
+fn _is_file(path: str) -> bool = path!=""&&fs.exists(path)&&!fs.is_dir(path)
+
+fn _game_text(w: platforms.Work) -> str = platforms.text_of(chains.inside(w.m, w.facts["project"], "game.json"))
+
+// The folder of the game, of the engine and of what is built. A game is named by its folder, its game.json or the file that Studio opens.
+fn _places(w: platforms.Work) -> ! {
+	let asked = w.facts["project"]
+	let name = chains.last_part(w.m, asked)
+	let of_studio = any([".nemi", ".aiverse", ".rtsproj"], x => ends_with(name, x)&&len(name)>len(x)) // the last two are from before 6.0
+	var dir = (of_studio||name=="game.json")&&_is_file(asked) ? chains.folder(w.m, w.ask("full path", asked, "")) : asked
+	dir = w.ask("real path", dir, "")
+	if dir=="" { fail("папка проекта не найдена") }
+	_set(w, "project", dir)
+	let engine = w.ask("real path", w.facts["engine"], "")
+	if engine==""||!fs.exists(chains.inside(w.m, engine, "engine/core/Fixed.h")) { fail("папка движка не найдена: "+w.facts["engine"]) }
+	_set(w, "engine", engine)
+	// Inside the game, as Unity does it; it never gets into the pack.
+	let out = w.facts["out"]=="" ? chains.inside(w.m, dir, "Builds") : w.ask("full path", w.facts["out"], "")
+	_set(w, "out", out)
+	// What only the build needs is in a hidden folder, so that Builds/ holds finished builds alone; where that is hidden already (the
+	// estimate of Studio in Builds/.temp/estimate) it goes right below.
+	let hidden = starts_with(chains.last_part(w.m, out), ".")||chains.last_part(w.m, chains.folder(w.m, out))==".temp"
+	_set(w, "temp", chains.inside(w.m, out, hidden ? "work" : ".temp"))
+}
+
+// The folders of builds before there was .temp go.
+fn _make_temp(w: platforms.Work) {
+	for old in ["_build", "_pack", "_audio", "_estimate"] {
+		let dir = chains.inside(w.m, w.facts["out"], old)
+		if fs.is_dir(dir) {
+			let _ = w.ask("remove", dir, "")
+			w.say("  убран старый промежуточный каталог "+dir)
+		}
+	}
+	if let _ = fs.make_dir(w.facts["temp"]) {}
+	let _ = w.ask("hide", w.facts["temp"], "") // Explorer shows folders with a dot
+}
+
+// ---- MARKUP and the Agent Bridge
+
+// A bridge that runs wrote down what a build needs to reach it.
+fn _markup(w: platforms.Work, release: bool) -> ! {
+	if w.facts["config"]!="Debug"&&!release {
+		fail("--markup builds Debug only (MARKUP and the Agent Bridge stay out of Release): add --config Debug, or turn on \"MARKUP in Release\" (--markup-release / game.json markup.release)")
+	}
+	var home = w.facts["bridge home"]
+	if home=="" { home = chains.variable(w.m, "NEMI_BRIDGE_HOME") }
+	if home=="" {
+		let user = chains.variable(w.m, w.m.host=="windows" ? "USERPROFILE" : "HOME")
+		if user!="" { home = chains.of_user(w.m, user, "agent-bridge") }
+	}
+	_set(w, "bridge home", home) // --install hands the code for pairing over with it
+	let none = "--markup: no Agent Bridge profile in the bridge home; start the bridge first (tools/agent_bridge/run_bridge.py start --project <game>). A bridge started with run_bridge.py --home DIR: pass --bridge-home DIR or set NEMI_BRIDGE_HOME=DIR"
+	let known = match data.parse(platforms.text_of(chains.inside(w.m, home, "build.json"))) {
+		ok(x) => x
+		err(_) => fail(none)
+	}
+	for name in ["origin", "build", "project", "ca"] {
+		if w.facts["bridge "+name]=="" { _set(w, "bridge "+name, data.text_in(known, name, "")) }
+	}
+	w.say("  MARKUP: Debug build with Send to Agent via "+w.facts["bridge origin"])
+	return
+}
+
+fn _is_letter(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'
+
+fn _only(s: str, good: fn(int) -> bool) -> bool {
+	for c in s {
+		if !good(c) { return false }
+	}
+	return true
+}
+
+fn _is_hash(s: str, size: int) -> bool = len(s)==size&&_only(s, c => c>='0'&&c<='9'||c>='a'&&c<='f')
+
+// https://name or https://name:12345, at most 253 letters.
+fn is_origin(s: str) -> bool {
+	if len(s)>253||!starts_with(s, "https://") { return false }
+	let rest = slice(s, 8, len(s))
+	let colon = find(rest, ":")
+	let host = colon<0 ? rest : slice(rest, 0, colon)
+	let port = colon<0 ? "0" : slice(rest, colon+1, len(rest))
+	return host!=""&&_is_letter(host[0])&&_only(host, c => _is_letter(c)||c=='.'||c=='-')&&len(port)>=1&&len(port)<=5&&_only(port, c => c>='0'&&c<='9')
+}
+
+fn _bridge(w: platforms.Work, release: bool) -> ! {
+	let origin = w.facts["bridge origin"]
+	let ca = w.facts["bridge ca"]
+	if ca!="" {
+		let text = platforms.text_of(ca)
+		if len(text)>16384||origin==""||!starts_with(text, "-----BEGIN CERTIFICATE-----") {
+			fail("--bridge-ca: a PEM CA certificate (<=16 KiB) together with --bridge-origin is required")
+		}
+	}
+	let build = w.facts["bridge build"]
+	let project = w.facts["bridge project"]
+	if origin+build+project=="" { return }
+	if w.facts["config"]!="Debug"&&!release||!is_origin(origin)||!_is_hash(build, 40)||!_is_hash(project, 64) {
+		fail("Agent Bridge requires Debug (or MARKUP in Release), HTTPS origin, build SHA and project hash")
+	}
+}
+
+// ---- the game
+
+// The name of the program: letters and digits, one _ for all between them.
+fn program_name(name: str) -> str {
+	var out = ""
+	for c in name {
+		if _is_letter(c) { out += chr(c) } else if !ends_with(out, "_") { out += "_" }
+	}
+	return out=="" ? "Game" : out
+}
+
+fn _licenses(w: platforms.Work) -> ! {
+	let found = licenses.audit(w.facts["project"], true)
+	if len(found.issues)==0&&!found.blocked { return }
+	let why = "asset-licenses.json "+licenses.issues_json(found)
+	if found.blocked { fail(why) }
+	_info(w, why)
+}
+
+fn _game(w: platforms.Work, release: bool) -> ! {
+	let game = data.parse(w.ask("game", "", ""))? // C++ says what is wrong with it
+	let usual = {"name": "Game", "id": "com.example.game", "version": "0.1.0", "orientation": "landscape"}
+	for name in keys(usual) { _set(w, name, data.text_in(game, name, usual[name])) }
+	_set(w, "build", str(_whole(game, "build", 1)?))
+	if w.facts["team"]=="" { _set(w, "team", data.text_in(game, "appleTeamId", "")) }
+	if number(w.facts["pack level"])==0 { _set(w, "pack level", str(_whole(data.member(game, "packaging"), "level", 0)?)) }
+	if w.facts["config"]=="Release" { _licenses(w)? }
+	// A game that computes in step on several computers needs numbers that are the same on each (engine/net/lockstep/Lockstep.h).
+	let numbers = split(w.ask("numeric mode", "", ""), " ")
+	if w.facts["numeric mode"]=="" {
+		_set(w, "numeric mode", numbers[0])
+	} else if len(numbers)>1&&w.facts["numeric mode"]!="deterministic" {
+		fail("--numeric-mode float: game.json multiplayer.mode \"lockstep\" needs the deterministic numeric mode")
+	}
+	_protection(w, data.member(game, "protection"), release)?
+	_set(w, "exe", program_name(w.facts["name"]))
+	if !_only(w.facts["id"], c => _is_letter(c)||c=='.'||c=='_') { fail("id в game.json может содержать только латиницу, цифры, точки и _") }
+	if w.facts["key source"]=="server"&&!_is(w, "estimate") { chosen.write_grant(w)? }
+}
+
+// A protected build (docs/protected-build.md). Its keys are made before anything else, so that the pack is sealed with those the program has.
+fn _protection(w: platforms.Work, asked: data.Node, release: bool) -> ! {
+	if !_is(w, "protect")&&!_truth(asked, "encryptAssets", false) { return }
+	if w.facts["config"]=="Debug" {
+		if _is(w, "protect") {
+			fail("--protect: защищённая сборка только для Release (Debug — LivePatch / Agent Bridge / MARKUP); соберите с --config Release")
+		}
+		_info(w, "защита из game.json не применяется: Debug-сборки не защищаются (только Release)")
+		return
+	}
+	if release {
+		fail("защищённая сборка несовместима с \"MARKUP в Release\": MARKUP, LivePatch и Agent Bridge открывают живые правки игры. Выключите одно из двух (game.json markup.release или protection.encryptAssets)")
+	}
+	let named = data.text_in(asked, "keySource", "")
+	let source = named=="" ? "derived" : named
+	if source!="derived"&&source!="server" {
+		fail("protection.keySource: ожидается \"derived\" (офлайн) или \"server\" (онлайн), получено \""+source+"\"")
+	}
+	// The game reads nothing but its own sealed pack.
+	if !_is(w, "pack") { fail("защищённая сборка: --no-pack несовместим с защитой (игра читает только свой зашифрованный content.rpak)") }
+	if _is(w, "precompile metal") { fail("защищённая сборка: --precompile-metal собирает с распакованным контентом и несовместим с защитой") }
+	let server = data.text_in(asked, "keyServer", "")
+	if source=="server"&&w.ask("is key server", server, "")=="" {
+		fail("protection.keyServer: нужен адрес https://… сервера ключей (http допустим только для localhost / 127.0.0.1), получено \""+server+"\"")
+	}
+	let strip = _truth(asked, "stripSymbols", true)
+	_set(w, "protected", "1")
+	_set(w, "strip", strip ? "1" : "")
+	_set(w, "key source", source)
+	_set(w, "key server", server)
+	let _ = w.ask("make keys", "", "")
+	_info(w, "защищённая сборка включена (keySource: "+source+(strip ? ", символы срезаются" : ", символы не срезаются")+")")
+}
+
+// ---- the targets
+
+fn _targets(w: platforms.Work) -> [str] {
+	return w.facts["target"]=="all" ? ["macos", "ios", "android", "web", "windows", "linux"] : [w.facts["target"]]
+}
+
+// Studio shows it in the window of builds: only the content as it would be in the build.
+fn _estimate(w: platforms.Work, target: str) -> ! {
+	let pack = w.contents("content pack")?
+	let to = chains.inside(w.m, w.facts["out"], target+"/size-report.json")
+	if let _ = fs.make_dir(chains.folder(w.m, to)) {}
+	if let _ = fs.copy(chains.inside(w.m, chains.folder(w.m, pack), "size-report.json"), to) {}
+	w.say("оценка "+target+": "+to)
+	return
+}
+
+fn _notices(w: platforms.Work, target: str) -> ! {
+	platforms.load_plugins(w, target)?
+	let of_plugins = native.write_notices(w.plugins, chains.inside(w.m, w.facts["temp"], "notices/"+target))?
+	let of_tools: [str] = []
+	let sdk = target=="android" ? chains.android_sdk(w.m) : ""
+	let ndk = sdk=="" ? "" : chains.newest_in(w.m, sdk, "ndk")
+	if ndk!="" {
+		for name in ["NOTICE", "NOTICE.toolchain"] {
+			let file = chains.inside(w.m, sdk, "ndk/"+ndk+"/"+name)
+			if fs.exists(file) { push(of_tools, file) }
+		}
+	}
+	let q: fn(str) -> str = path => chains.quoted(w.m, path)
+	let own = q(chains.inside(w.m, w.facts["temp"], "project-notices.txt"))
+	let out = q(chains.inside(w.m, w.facts["out"], target+"/THIRD_PARTY_NOTICES.txt"))
+	let more = " -DNEMI_PLUGIN_NOTICES="+q(of_plugins)+" -DNEMI_TOOLCHAIN_NOTICES="+q(join(of_tools, ";"))
+	let script = q(chains.inside(w.m, w.facts["engine"], "platform/cmake/GenerateNotices.cmake"))
+	platforms.must(w, "cmake -DNEMI_NOTICE_ROOT="+q(w.facts["engine"])+" -DNEMI_NOTICE_OUTPUT="+out+" -DNEMI_PROJECT_NOTICES="+own+more+" -P "+script)?
+}
+
+// What a pack leaves out where nothing of the game uses it.
+fn _needs(w: platforms.Work) {
+	_set(w, "engine materials", chosen.uses_materials(w) ? "1" : "")
+	_set(w, "physis fx", chosen.uses_fire(w) ? "1" : "")
+	_set(w, "roads", chosen.uses_roads(w) ? "1" : "")
+}
+
+fn _build(w: platforms.Work) -> int! {
+	let _ = w.ask("project notices", chains.inside(w.m, w.facts["temp"], "project-notices.txt"), "")
+	let gone: [str] = []
+	for target in _targets(w) {
+		_set(w, "profile", target)
+		if !_has_tools(w, target) {
+			push(gone, target)
+			continue
+		}
+		_notices(w, target)?
+		w.facts["small"] = asks.small(platforms.game_doc(w), target, w.facts["config"])? ? "1" : ""
+		_needs(w)
+		platforms.build(w, target)?
+	}
+	if len(gone)>0 {
+		w.say("\nСборка НЕ завершена: не хватает инструментов для "+join(gone, " "))
+		return _MISSING_TOOLS
+	}
+	w.say("\nСборка завершена.")
+	return 0
+}
+
+// The code that the program ends with.
+fn run(w: platforms.Work, args: [str]) -> int! {
+	let line = _read_line(w, args)?
+	if !line.good { return line.code }
+	if _is(w, "version") {
+		chosen.versions(w)
+		return 0
+	}
+	if _is(w, "migrate")&&w.facts["project"]!="" { return w.ask("migrate", "", "")=="" ? 0 : 1 }
+	if !_is(w, "migrate") {
+		if w.facts["check toolchain"]!="" { return _check_tools(w, w.facts["check toolchain"]) }
+		if w.facts["install toolchain"]!="" { return _install_tools(w, w.facts["install toolchain"]) }
+	}
+	if w.facts["project"]==""||w.facts["target"]=="" {
+		w.say(_USAGE)
+		return 2
+	}
+	_places(w)?
+	// The switches of Studio; what is wrong with the file is said later.
+	let early = data.parse(_game_text(w))??data.nothing()
+	if _truth(data.member(early, "markup"), "release", false) { _set(w, "markup release", "1") }
+	if _truth(data.member(early, "xr"), "ar", false) { _set(w, "ar", "1") }
+	let config = w.facts["config"]
+	if config!="Debug"&&config!="Release" { fail("--config должен быть Debug или Release") }
+	let release = _is(w, "markup release")&&config=="Release"
+	_set(w, "markup release", release ? "1" : "")
+	if release {
+		w.say(chr(27)+"[1;31m  ВНИМАНИЕ: MARKUP в Release-сборке. В игре есть MARKUP, LivePatch (живые правки идущей игры) и клиент Agent Bridge. Только для тестеров: не публикуйте эту сборку в магазинах и не совмещайте с защищённой сборкой."+chr(27)+"[0m")
+	}
+	if _is(w, "markup") { _markup(w, release)? }
+	_bridge(w, release)?
+	_make_temp(w)
+	_game(w, release)?
+	let f = w.facts
+	w.say("nemibuild: "+f["name"]+" "+f["version"]+" ("+f["id"]+")\n  проект: "+f["project"]+"\n  движок: "+f["engine"]+"\n  вывод:  "+f["out"]+"\n  хост:   "+w.m.host+", конфигурация "+config)
+	if !_is(w, "check engine modules")&&!_is(w, "estimate") { return _build(w)? }
+	for target in _targets(w) {
+		_set(w, "profile", target)
+		if _is(w, "check engine modules") {
+			let flags = chosen.modules(w)?
+			w.say(target+": "+(contains(flags, "NEMI_BUILD_STRATA") ? flags : "legacy defaults"))
+		} else {
+			_needs(w)
+			_estimate(w, target)?
+		}
+	}
+	return 0
+}
+
+test "origins of a bridge" {
+	assert is_origin("https://a.b-c.d")&&is_origin("https://1.2.3.4:55555")&&!is_origin("https://a:")&&!is_origin("https://a:123456")
+	assert !is_origin("http://a")&&!is_origin("https://")&&!is_origin("https://.a")&&!is_origin("https://a/b")&&!is_origin("https://a:1:2")
+}
+
+test "names of programs" {
+	assert program_name("My Game'x")=="My_Game_x"&&program_name("")=="Game"&&program_name("--a  b_")=="_a_b_"&&program_name("Игра")=="_"
+}
+
+test "numbers of a command line" {
+	assert number(" 12x")==12&&number("-3")==-3&&number("x")==0&&number("99999999999")==2147483647
+	assert len(_lines(""))==0&&join(_lines("a\nb\n"), "|")=="a|b"&&join(_lines("a\n\nb"), "|")=="a||b"
+}

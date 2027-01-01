@@ -1,0 +1,629 @@
+// Pictures and drawing on a graphics device (gpu.fdg): textures, samplers, shaders, pipelines, passes, draws.
+use gpu
+use gpu_list
+
+// They go on after those of gpu.fdg.
+const CREATE_TEXTURE = 64
+const UPDATE_TEXTURE = 65
+const DESTROY_TEXTURE = 66
+const TEXTURE_INFO = 67
+const COPY_TO_TEXTURE = 68
+const COPY_COLOR = 69
+const COPY_BOTH = 70
+const CREATE_VIEW = 71
+const DESTROY_VIEW = 72
+const CREATE_SAMPLER = 73
+const DESTROY_SAMPLER = 74
+const CREATE_SHADER = 75
+const SHADER_LATER = 76
+const DESTROY_SHADER = 77
+const CREATE_PIPELINE = 78
+const PIPELINE_LATER = 79
+const POLL = 80
+const DESTROY_PIPELINE = 81
+const WARM = 82
+const BUILD_STATS = 83
+const PRELUDE = 84
+const BEGIN_PASS = 85
+const BEGIN_TARGETS = 86
+const END_PASS = 87
+const VIEWPORT = 88
+const SCISSOR = 89
+const SET_PIPELINE = 90
+const SET_VERTICES = 91
+const SET_INDICES = 92
+const SET_TEXTURE = 93
+const SET_VIEW = 94
+const SET_UNIFORMS = 95
+const DRAW = 96
+const DRAW_INDEXED = 97
+const DRAW_CHECKED = 98
+const DRAW_INDIRECT = 99
+const DRAW_GPU = 100
+const DRAW_MESH = 101
+const DRAW_COUNTS = 102
+const PUSH_GROUP = 103
+const POP_GROUP = 104
+const ICB_PREPARE = 105
+const ICB_FINISH = 106
+const ICB_RUN = 107
+const ICB_BYTES = 108
+
+// PixelFormat
+const RGBA8 = 0
+const R8 = 1
+const DEPTH = 2
+const RGBA32F = 3
+const ETC2_RGB8 = 4
+const ETC2_RGBA8 = 5
+const BC1 = 6
+const BC3 = 7
+const BC7 = 8
+const ASTC_4X4 = 9
+const ASTC_6X6 = 10
+const RGBA8_SRGB = 11
+const RGBA16F = 12
+const BC4 = 13
+const BC5 = 14
+const EAC_R11 = 15
+const RG8 = 16
+const R16F = 17
+const RG16F = 18
+const R32F = 19
+const RG32F = 20
+const BC6H_UFLOAT = 21
+const BC6H_SFLOAT = 22
+const BC1_SRGB = 23
+const BC3_SRGB = 24
+const BC7_SRGB = 25
+const ETC2_RGB8_SRGB = 26
+const ETC2_RGBA8_SRGB = 27
+const ASTC_4X4_SRGB = 28
+const ASTC_6X6_SRGB = 29
+
+// TextureDimension
+const D1 = 0
+const D2 = 1
+const D3 = 2
+const D2_ARRAY = 3
+const CUBE = 4
+const CUBE_ARRAY = 5
+
+// What a texture is and does, added up.
+const LINEAR = 1 // Filter
+const REPEAT = 2
+const TARGET = 4
+const COMPARE = 8
+const MIPMAPS = 16 // made from level 0
+const IMAGE = 32 // a kernel writes it
+
+// Several levels follow one another in the bytes: `level_bytes` has their sizes, for formats of blocks. Empty bytes: nothing in it yet.
+struct TextureDesc {
+	width: int
+	height: int
+	format: int
+	flags: int
+	dimension: int
+	depth: int
+	layers: int
+	levels: int // 0: as many as the flags ask for
+	samples: int
+	level_bytes: [int]
+	label: str
+}
+
+fn texture_desc(width, height, format, flags: int, label: str) -> TextureDesc {
+	return TextureDesc { width, height, format, flags, dimension: D2, depth: 1, layers: 1, levels: 0, samples: 1, level_bytes: [], label }
+}
+
+fn create_texture(g: gpu.Gpu, d: TextureDesc, data: [u8]) -> int {
+	return int(gpu.make_of(g.door, CREATE_TEXTURE, 0, _texture_cells(d, len(data)), data, len(data), d.label))
+}
+
+// The same with pixels that are somewhere else, see `gpu.inside`.
+fn create_texture_at(g: gpu.Gpu, d: TextureDesc, data: ptr, bytes: long) -> int {
+	return int(gpu.make(g.door, CREATE_TEXTURE, 0, _texture_cells(d, bytes), data, bytes, d.label))
+}
+
+// Each level from an address of its own.
+fn create_texture_apart(g: gpu.Gpu, d: TextureDesc, at, bytes: [long]) -> int {
+	assert len(at)==len(bytes)
+	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, -len(at)]
+	for n in bytes { push(cells, n) }
+	for p in at { push(cells, p) }
+	return int(gpu.make(g.door, CREATE_TEXTURE, 0, cells, gpu.nothing(), 0, d.label))
+}
+
+fn _texture_cells(d: TextureDesc, given: long) -> [long] {
+	let cells: [long] = [d.width, d.height, d.format, d.flags, d.dimension, d.depth, d.layers, d.levels, d.samples, len(d.level_bytes)]
+	var bytes: long = 0
+	for n in d.level_bytes {
+		push(cells, n)
+		bytes += n
+	}
+	assert bytes<=given
+	return cells
+}
+
+fn destroy_texture(g: gpu.Gpu, texture: int) {
+	gpu.ask(g.door, DESTROY_TEXTURE, texture, 0)
+}
+
+// A part of level 0; `pitch` is the bytes from one row of it to the next.
+fn update_texture(g: gpu.Gpu, texture, x, y, w, h: int, data: [u8], pitch: int) {
+	gpu.make_of(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, len(data), "")
+}
+
+extern fn _make_floats(door: ptr, op: int, a: long, row: [long], data: [f32], bytes: long, label: str) -> long = "nemi_gpu_make"
+
+fn create_floats(g: gpu.Gpu, d: TextureDesc, data: [f32]) -> int {
+	return int(_make_floats(g.door, CREATE_TEXTURE, 0, _texture_cells(d, 4*long(len(data))), data, 4*long(len(data)), d.label))
+}
+
+// The same for pixels of floats.
+fn update_floats(g: gpu.Gpu, texture, x, y, w, h: int, data: [f32], pitch: int) {
+	_make_floats(g.door, UPDATE_TEXTURE, texture, [0, x, y, w, h, pitch], data, 4*long(len(data)), "")
+}
+
+value struct Region {
+	level: int
+	layer: int
+	x: int
+	y: int
+	z: int
+	w: int
+	h: int
+	depth: int
+	pitch: int // bytes from row to row
+	slice: int // and from slice to slice
+	quick: bool // of every frame: WebGL is not asked for errors
+}
+
+fn update_region(g: gpu.Gpu, texture: int, r: Region, data: [u8]) -> bool {
+	return gpu.make_of(g.door, UPDATE_TEXTURE, texture, _region_cells(r), data, len(data), "")!=0
+}
+
+fn update_region_at(g: gpu.Gpu, texture: int, r: Region, data: ptr, bytes: long) -> bool {
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, _region_cells(r), data, bytes, "")!=0
+}
+
+// The same with a row of twelve places that the caller keeps, so that nothing is made.
+fn update_region_with(g: gpu.Gpu, texture: int, r: Region, data: ptr, bytes: long, row: [long]) -> bool {
+	row[0] = 1
+	row[1] = r.x
+	row[2] = r.y
+	row[3] = r.w
+	row[4] = r.h
+	row[5] = r.pitch
+	row[6] = r.level
+	row[7] = r.layer
+	row[8] = r.z
+	row[9] = r.depth
+	row[10] = r.slice
+	row[11] = gpu.yes(r.quick)
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, row, data, bytes, "")!=0
+}
+
+fn _region_cells(r: Region) -> [long] {
+	return [1, r.x, r.y, r.w, r.h, r.pitch, r.level, r.layer, r.z, r.depth, r.slice, gpu.yes(r.quick)]
+}
+
+// The first `h` rows of level 0 in full width, from an address inside an array.
+fn update_rows(g: gpu.Gpu, texture, w, h: int, data: ptr, pitch: int) {
+	gpu.make(g.door, UPDATE_TEXTURE, texture, [0, 0, 0, w, h, pitch], data, long(h)*pitch, "")
+}
+
+// The same with an answer.
+fn update_rows_checked(g: gpu.Gpu, texture, w, h: int, data: ptr, pitch: int) -> bool {
+	return gpu.make(g.door, UPDATE_TEXTURE, texture, [1, 0, 0, w, h, pitch, 0, 0, 0, 1, 0, 0], data, long(h)*pitch, "")!=0
+}
+
+struct TextureInfo {
+	width: int
+	height: int
+	format: int
+	samples: int
+	replays: bool // depth is kept and can be read between passes
+}
+
+fn texture_info(g: gpu.Gpu, texture: int) -> TextureInfo? {
+	let to: [long] = array(5, 0)
+	if gpu.answer(g.door, TEXTURE_INFO, texture, 0, to, 40)==0 { return none }
+	return TextureInfo { width: int(to[0]), height: int(to[1]), format: int(to[2]), samples: int(to[3]), replays: to[4]!=0 }
+}
+
+// From a storage buffer into all of level 0: BufferTextureCopy2D.
+fn copy_to_texture(g: gpu.Gpu, buffer, texture, w, h: int, at, pitch: long, mipmaps: bool, pixel: int) -> bool {
+	return gpu.row(g.door, COPY_TO_TEXTURE, buffer, texture, [w, h, at, pitch, gpu.yes(mipmaps), pixel])!=0
+}
+
+// Between passes; texture 0 is the screen.
+fn copy_color(g: gpu.Gpu, from, to: int) -> bool {
+	return gpu.ask(g.door, COPY_COLOR, from, to)!=0
+}
+
+fn copy_color_depth(g: gpu.Gpu, color, depth, to_color, to_depth: int) -> bool {
+	return gpu.ask(g.door, COPY_BOTH, gpu.pair(color, depth), gpu.pair(to_color, to_depth))!=0
+}
+
+// ---- views and samplers
+
+const COLOR_ASPECT = 0
+const DEPTH_ASPECT = 1
+
+fn create_view(g: gpu.Gpu, texture, dimension, aspect, level, levels, layer, layers: int) -> int {
+	return int(gpu.row(g.door, CREATE_VIEW, texture, 0, [dimension, aspect, level, levels, layer, layers]))
+}
+
+fn destroy_view(g: gpu.Gpu, view: int) {
+	gpu.ask(g.door, DESTROY_VIEW, view, 0)
+}
+
+const NEAREST = 0 // Filter
+const SMOOTH = 1
+
+const NO_MIPS = 0 // SamplerMipFilter
+const NEAREST_MIP = 1
+const LINEAR_MIP = 2
+
+const CLAMP = 0 // SamplerAddressMode
+const REPEATED = 1
+const MIRRORED = 2
+const BORDER = 3
+
+// CompareFunction
+const NEVER = 0
+const LESS = 1
+const LESS_EQUAL = 2
+const EQUAL = 3
+const GREATER = 4
+const GREATER_EQUAL = 5
+const NOT_EQUAL = 6
+const ALWAYS = 7
+
+struct SamplerDesc {
+	min: int
+	mag: int
+	mips: int
+	u: int
+	v: int
+	w: int
+	min_lod: f32
+	max_lod: f32
+	bias: f32
+	anisotropy: f32
+	compare: bool
+	comparison: int
+}
+
+fn sampler_desc(filter, mips, address: int) -> SamplerDesc {
+	return SamplerDesc { min: filter, mag: filter, mips, u: address, v: address, w: address, min_lod: 0.0, max_lod: 1000.0, bias: 0.0, anisotropy: 1.0, compare: false, comparison: LESS_EQUAL }
+}
+
+fn create_sampler(g: gpu.Gpu, d: SamplerDesc) -> int {
+	let cells: [long] = [d.min, d.mag, d.mips, d.u, d.v, d.w, gpu.bits(d.min_lod), gpu.bits(d.max_lod), gpu.bits(d.bias), gpu.bits(d.anisotropy), gpu.yes(d.compare), d.comparison]
+	return int(gpu.row(g.door, CREATE_SAMPLER, 0, 0, cells))
+}
+
+fn destroy_sampler(g: gpu.Gpu, sampler: int) {
+	gpu.ask(g.door, DESTROY_SAMPLER, sampler, 0)
+}
+
+// ---- shaders and pipelines
+
+// Texts of the languages; a device takes its own.
+struct ShaderDesc {
+	vertex: str // GLSL ES 3.00 without its #version
+	fragment: str
+	metal: str
+	hlsl9: str
+	hlsl11: str
+	label: str
+	textures: int
+	uniforms: int
+	linear: bool // NEMI_HDR=1, for targets of rgba16f
+	linked: bool // on OpenGL linked at once
+	cpu: int // CpuShader
+}
+
+fn shader_desc(vertex, fragment, metal, label: str, textures, uniforms: int) -> ShaderDesc {
+	return ShaderDesc { vertex, fragment, metal, hlsl9: "", hlsl11: "", label, textures, uniforms, linear: false, linked: false, cpu: 0 }
+}
+
+fn _shader(g: gpu.Gpu, op: int, d: ShaderDesc) -> long {
+	return gpu.sources(g.door, op, [d.textures, d.uniforms, gpu.yes(d.linear), gpu.yes(d.linked), d.cpu], d.label, d.vertex, d.fragment, d.metal, d.hlsl9, d.hlsl11)
+}
+
+// 0 when it fails: gpu.last_error.
+fn create_shader(g: gpu.Gpu, d: ShaderDesc) -> int {
+	return int(_shader(g, CREATE_SHADER, d))
+}
+
+// Compiled on another thread where the device can: a ticket for `poll`.
+fn shader_later(g: gpu.Gpu, d: ShaderDesc) -> long {
+	return _shader(g, SHADER_LATER, d)
+}
+
+// Of shader_later or pipeline_later: -1 not yet, else the id, or 0 when it failed. Then the ticket is over.
+fn poll(g: gpu.Gpu, ticket: long) -> int {
+	return int(gpu.ask(g.door, POLL, ticket, 0))
+}
+
+fn destroy_shader(g: gpu.Gpu, shader: int) {
+	gpu.ask(g.door, DESTROY_SHADER, shader, 0)
+}
+
+// Lines after #version in every shader of OpenGL from now on.
+fn set_prelude(g: gpu.Gpu, lines: str) {
+	gpu.make(g.door, PRELUDE, 0, [], gpu.nothing(), 0, lines)
+}
+
+const FLOAT2 = 0 // VertexFormat
+const FLOAT3 = 1
+const FLOAT4 = 2
+const UBYTE4N = 3
+const UBYTE4 = 4
+
+const NO_INDICES = 0 // IndexType
+const UINT16 = 1
+const UINT32 = 2
+
+const TRIANGLES = 0 // Primitive
+const LINES = 1
+
+const CULL_NONE = 0 // CullMode
+const CULL_BACK = 1
+const CULL_FRONT = 2
+
+// BlendMode
+const OPAQUE = 0
+const ALPHA = 1
+const ADDITIVE = 2
+const PREMULTIPLIED = 3
+const MULTIPLY = 4
+const SUBTRACT = 5
+const SCREEN = 6
+const ADDITIVE_UNWEIGHTED = 7
+
+struct Attribute {
+	location: int
+	format: int
+	at: int // bytes from the start of a vertex
+}
+
+struct PipelineDesc {
+	shader: int
+	attributes: [Attribute] // up to 8
+	stride: int
+	primitive: int
+	indices: int
+	cull: int
+	blend: int
+	depth_test: bool
+	depth_write: bool
+	color_write: bool
+	depth_only: bool
+	depth_equal: bool // only what is at the depth that is there
+	depth_always: bool // writes whatever is there
+	per_instance: bool // the vertices are those of instances
+	bias: f32
+	bias_slope: f32
+	samples: int
+	colors: [int] // formats of the targets, up to 4
+	label: str
+}
+
+fn pipeline_desc(shader: int, attributes: [Attribute], stride: int, label: str) -> PipelineDesc {
+	return PipelineDesc { shader, attributes, stride, primitive: TRIANGLES, indices: UINT16, cull: CULL_BACK, blend: OPAQUE, depth_test: true, depth_write: true, color_write: true, depth_only: false, depth_equal: false, depth_always: false, per_instance: false, bias: 0.0, bias_slope: 0.0, samples: 1, colors: [RGBA8], label }
+}
+
+fn _pipeline(g: gpu.Gpu, op: int, d: PipelineDesc) -> long {
+	assert len(d.attributes)<=8&&len(d.colors)<=4
+	let cells: [long] = [d.shader, d.stride, d.primitive, d.indices, d.cull, d.blend, gpu.yes(d.depth_test), gpu.yes(d.depth_write), gpu.yes(d.color_write), gpu.yes(d.depth_only), gpu.yes(d.depth_equal), gpu.yes(d.depth_always), gpu.yes(d.per_instance), gpu.bits(d.bias), gpu.bits(d.bias_slope), d.samples, len(d.colors), len(d.attributes)]
+	for c in d.colors { push(cells, c) }
+	for a in d.attributes {
+		push(cells, a.location)
+		push(cells, a.format)
+		push(cells, a.at)
+	}
+	return gpu.make(g.door, op, 0, cells, gpu.nothing(), 0, d.label)
+}
+
+fn create_pipeline(g: gpu.Gpu, d: PipelineDesc) -> int {
+	return int(_pipeline(g, CREATE_PIPELINE, d))
+}
+
+fn pipeline_later(g: gpu.Gpu, d: PipelineDesc) -> long {
+	return _pipeline(g, PIPELINE_LATER, d)
+}
+
+fn destroy_pipeline(g: gpu.Gpu, pipeline: int) {
+	gpu.ask(g.door, DESTROY_PIPELINE, pipeline, 0)
+}
+
+const READY = 0 // PipelineColorWarmStatus
+const PENDING = 1
+const FAILED = 2
+
+// Prepares the pipeline for targets of another format.
+fn warm(g: gpu.Gpu, pipeline, format: int) -> int {
+	return int(gpu.ask(g.door, WARM, pipeline, format))
+}
+
+struct BuildStats {
+	shaders: long
+	pipelines: long
+	async_shaders: long
+	warmed: long
+	shader_ms: f64
+	pipeline_ms: f64
+	cache_bytes: long
+}
+
+fn build_stats(g: gpu.Gpu) -> BuildStats {
+	let to: [long] = array(7, 0)
+	gpu.answer(g.door, BUILD_STATS, 0, 0, to, 56)
+	return BuildStats { shaders: to[0], pipelines: to[1], async_shaders: to[2], warmed: to[3], shader_ms: f64(to[4])*1e-6, pipeline_ms: f64(to[5])*1e-6, cache_bytes: to[6] }
+}
+
+// ---- passes
+
+struct PassDesc {
+	color: int // 0 the screen, or nothing if there is a texture for the depth
+	depth: int
+	clear: bool
+	clear_depth: bool
+	r: f32
+	g: f32
+	b: f32
+	a: f32
+	far: f32 // what the depth is cleared to
+	linked: bool // no draw is left out because its program is still built
+}
+
+fn pass_desc(color, depth: int) -> PassDesc {
+	return PassDesc { color, depth, clear: true, clear_depth: true, r: 0.1, g: 0.1, b: 0.12, a: 1.0, far: 1.0, linked: false }
+}
+
+fn begin_pass(g: gpu.Gpu, d: PassDesc) {
+	gpu.row(g.door, BEGIN_PASS, 0, 0, [d.color, d.depth, gpu.yes(d.clear), gpu.yes(d.clear_depth), gpu.yes(d.linked), gpu.bits(d.r), gpu.bits(d.g), gpu.bits(d.b), gpu.bits(d.a), gpu.bits(d.far)])
+}
+
+// One level and layer of a texture to draw into.
+struct Attachment {
+	texture: int
+	level: int
+	layer: int
+	clear: bool
+	r: f32
+	g: f32
+	b: f32
+	a: f32
+	resolve: int // a texture that gets the picture with one sample
+	resolve_level: int
+	resolve_layer: int
+}
+
+fn attachment(texture, level, layer: int) -> Attachment {
+	return Attachment { texture, level, layer, clear: true, r: 0.0, g: 0.0, b: 0.0, a: 0.0, resolve: 0, resolve_level: 0, resolve_layer: 0 }
+}
+
+fn _attach(cells: [long], a: Attachment) {
+	push(cells, a.texture)
+	push(cells, gpu.pair(a.level, a.layer))
+	push(cells, gpu.yes(a.clear))
+	push(cells, gpu.pair(gpu.bits(a.r), gpu.bits(a.g)))
+	push(cells, gpu.pair(gpu.bits(a.b), gpu.bits(a.a)))
+	push(cells, a.resolve)
+	push(cells, gpu.pair(a.resolve_level, a.resolve_layer))
+}
+
+// Up to four colors, and a depth unless its texture is 0. When it fails, the pass that was open stays.
+fn begin_targets(g: gpu.Gpu, colors: [Attachment], depth: Attachment, far: f32, linked: bool) -> bool {
+	assert len(colors)<=4
+	let cells: [long] = [len(colors), gpu.bits(far), gpu.yes(linked)]
+	_attach(cells, depth)
+	for c in colors { _attach(cells, c) }
+	return gpu.row(g.door, BEGIN_TARGETS, 0, 0, cells)!=0
+}
+
+fn end_pass(g: gpu.Gpu) {
+	gpu.ask(g.door, END_PASS, 0, 0)
+}
+
+// From the top left corner.
+fn viewport(g: gpu.Gpu, x, y, w, h: int) {
+	if !gpu_list.set(g.door, gpu_list.VIEWPORT, 0, gpu.pair(x, y), gpu.pair(w, h)) { gpu.ask(g.door, VIEWPORT, gpu.pair(x, y), gpu.pair(w, h)) }
+}
+
+// No width: everything again.
+fn scissor(g: gpu.Gpu, x, y, w, h: int) {
+	if !gpu_list.set(g.door, gpu_list.SCISSOR, 0, gpu.pair(x, y), gpu.pair(w, h)) { gpu.ask(g.door, SCISSOR, gpu.pair(x, y), gpu.pair(w, h)) }
+}
+
+fn set_pipeline(g: gpu.Gpu, pipeline: int) {
+	if !gpu_list.act(g.door, gpu_list.PIPELINE, pipeline, 0, 0) { gpu.ask(g.door, SET_PIPELINE, pipeline, 0) }
+}
+
+// False if the pass cannot draw with it now.
+fn set_pipeline_checked(g: gpu.Gpu, pipeline: int) -> bool {
+	return gpu.ask(g.door, SET_PIPELINE, pipeline, 1)!=0
+}
+
+fn set_vertices(g: gpu.Gpu, buffer: int, at: long) {
+	if !gpu_list.set(g.door, gpu_list.VERTICES, buffer, at, 0) { gpu.ask(g.door, SET_VERTICES, buffer, at) }
+}
+
+fn set_indices(g: gpu.Gpu, buffer: int, at: long) {
+	if !gpu_list.set(g.door, gpu_list.INDICES, buffer, at, 0) { gpu.ask(g.door, SET_INDICES, buffer, at) }
+}
+
+fn set_texture(g: gpu.Gpu, slot, texture: int) {
+	if !gpu_list.texture(g.door, slot, texture) { gpu.ask(g.door, SET_TEXTURE, slot, texture) }
+}
+
+fn set_view(g: gpu.Gpu, slot, view, sampler: int) -> bool {
+	return gpu.ask(g.door, SET_VIEW, slot, gpu.pair(view, sampler))!=0
+}
+
+fn set_floats(g: gpu.Gpu, slot: int, data: [f32]) {
+	if !gpu_list.floats(g.door, slot, data) { gpu.float_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data))) }
+}
+
+fn set_words(g: gpu.Gpu, slot: int, data: [u32]) {
+	if !gpu_list.words(g.door, slot, data) { gpu.word_uniforms(g.door, SET_UNIFORMS, slot, data, 4*long(len(data))) }
+}
+
+// ---- draws
+
+fn draw(g: gpu.Gpu, vertices, first: long) {
+	if !gpu_list.act(g.door, gpu_list.DRAW, vertices, first&0xFFFFFFFF, 0) { gpu.ask(g.door, DRAW, vertices, first) }
+}
+
+fn draw_indexed(g: gpu.Gpu, count, first, base, instances: long) {
+	if !gpu_list.act(g.door, gpu_list.DRAW_INDEXED, count, gpu.pair(first, instances), base) {
+		gpu.ask(g.door, DRAW_INDEXED, gpu.pair(count, instances), gpu.pair(first, base))
+	}
+}
+
+// The same where the device adds `base` to what the vertex shader sees too.
+fn draw_canonical(g: gpu.Gpu, count, first, base, instances: long) {
+	gpu.make(g.door, DRAW_INDEXED, gpu.pair(count, instances), [gpu.pair(first, base)], gpu.nothing(), 0, "")
+}
+
+// False when it could not be written down.
+fn draw_checked(g: gpu.Gpu, count, first, base, instances: long, canonical: bool) -> bool {
+	return gpu.row(g.door, DRAW_CHECKED, gpu.pair(count, instances), gpu.pair(first, base), [gpu.yes(canonical)])!=0
+}
+
+// `draws` commands of five numbers each from a buffer of the kind INDIRECT.
+fn draw_indirect(g: gpu.Gpu, buffer: int, at: long, draws, stride: int) -> bool {
+	return gpu.ask(g.door, DRAW_INDIRECT, gpu.pair(buffer, draws), gpu.pair(at, stride))!=0
+}
+
+// One draw whose numbers a kernel wrote.
+fn draw_gpu(g: gpu.Gpu, buffer: int, at: long) -> bool {
+	return gpu.ask(g.door, DRAW_GPU, buffer, at)!=0
+}
+
+// Through mesh shaders; `uniforms` as they are set for the vertices, `meshlets` a table or 0.
+fn draw_mesh(g: gpu.Gpu, count, first, base: long, uniforms: [u8], meshlets, meshlet, meshlet_count: int) -> bool {
+	return gpu.make_of(g.door, DRAW_MESH, count, [first, base, meshlets, meshlet, meshlet_count], uniforms, len(uniforms), "")!=0
+}
+
+fn mesh_draws(g: gpu.Gpu) -> long {
+	return gpu.ask(g.door, DRAW_COUNTS, 0, 0)
+}
+
+fn meshlet_draws(g: gpu.Gpu) -> long {
+	return gpu.ask(g.door, DRAW_COUNTS, 1, 0)
+}
+
+// A name around commands, for tools that look at a frame.
+fn push_group(g: gpu.Gpu, name: str) {
+	gpu.make(g.door, PUSH_GROUP, 0, [], gpu.nothing(), 0, name)
+}
+
+fn pop_group(g: gpu.Gpu) {
+	gpu.ask(g.door, POP_GROUP, 0, 0)
+}

@@ -1,0 +1,223 @@
+// MARKUP: changes that a developer or an agent makes to a marked thing of a running game: what is sent, and what may come of it. The game checks
+// and applies them (engine/livepatch); here is only what the form may ask and what the list of changes tells.
+use places
+
+const WHOLE = 0
+const NUMBER = 1
+const VECTOR = 2
+const _MOST = 1000000000.0
+const _MOST_OPS = 16
+const _MOST_BYTES = 16384
+
+// Names go into the text without quotes marks being turned, so they have only letters, digits, _ - . :
+fn name_good(s: str) -> bool {
+	if len(s)==0||len(s)>64 { return false }
+	for i in 0..len(s) {
+		let c = int(s[i])
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c==':') { return false }
+	}
+	return true
+}
+
+fn _size(kind: int) -> int = kind==VECTOR ? 3 : 1
+
+fn _number_good(v: f64, whole: bool) -> bool = abs(v)<=_MOST&&(!whole||v==floor(v))
+
+// Can these numbers stand in the form? What cannot be read is not shown as 0.
+fn values_good(kind: int, v: [f64]) -> bool = len(v)==_size(kind)&&all(v, x => _number_good(x, kind==WHOLE))
+
+// Up to four places, "" if it is no number for the form.
+fn decimal(v: f64, whole: bool) -> str = _number_good(v, whole) ? (whole ? str(long(v)) : places.text(v, 4)) : ""
+
+fn _numbers(v: [f64], whole: bool) -> str {
+	let all: [str] = []
+	for x in v {
+		let s = decimal(x, whole)
+		if s=="" { return "" }
+		push(all, s)
+	}
+	return join(all, ",")
+}
+
+// One change of a field as text, "" if it cannot be asked. `n` changes are there already.
+fn set(n: int, part, field: str, kind: int, v: [f64]) -> str {
+	if n>=_MOST_OPS||!name_good(part)||!name_good(field)||len(v)!=_size(kind) { return "" }
+	let s = _numbers(v, kind==WHOLE)
+	if s=="" { return "" }
+	return "{\"op\":\"set\",\"component\":\""+part+"\",\"field\":\""+field+"\",\"value\":"+(len(v)==1 ? s : "["+s+"]")+"}"
+}
+
+fn make(n: int, kind: str, owner: long, at: [f64]) -> str {
+	if n>=_MOST_OPS||!name_good(kind)||owner>255 { return "" }
+	let s = _numbers(at, false)
+	return s=="" ? "" : "{\"op\":\"spawn\",\"type\":\""+kind+"\",\"owner\":"+str(owner)+",\"point\":["+s+"]}"
+}
+
+fn payload(ops: [str]) -> str {
+	if len(ops)==0 { return "" }
+	let out = "{\"ops\":["+join(ops, ",")+"]}"
+	return len(out)>_MOST_BYTES ? "" : out
+}
+
+// ---- What came of a change ----
+
+// Numbers of C: what it changes (0 look, 1 object, 2 asset, 3 logic, 4 script of the interface); what became of it (0 proposed, 1 tried in the
+// pause, 2 accepted, 3 rejected, 4 taken back, 5 failed, 6 the game is to be started again); how far it is on the way into the next build (0 this
+// game, 1 patch of the project, 2 built and tested, 3 in the build); how logic was taken (0 not, 1 at once, 2 with a new start, 3 with the
+// next build, 4 it failed and the old one stays); whether Lua and C++ do the same (0 unknown, 1 yes, 2 no).
+// The two ways to try logic: Lua now, or the module of C++ built again from the same tick.
+const TRY_NOW = 1
+const TRY_REBUILT = 2
+
+// A change as numbers of C, in the order of MarkupChangeRow there.
+value struct MarkupChange {
+	author, domain, outcome, carry, apply, chosen, same, options: int
+	version: u32
+	differences: int
+	keep: int
+}
+
+const _MOST_CHANGES = 256
+const _MOST_TEXT = 512
+
+fn _logic(e: MarkupChange) -> bool = e.domain==3
+
+// Lua of a game may be tried but never kept; Lua of the interface may.
+fn may_keep(domain: int, language: str) -> bool = !(domain==3&&language=="lua")
+
+fn may_add(n: int, id, target, words: str, known: bool, e: MarkupChange) -> bool =
+	n<_MOST_CHANGES&&len(id)>0&&len(id)<=64&&!known&&len(target)<=_MOST_TEXT&&len(words)<=_MOST_TEXT&&e.outcome==0&&e.carry==0&&e.apply==0&&e.chosen==0&&e.same==0&&e.options&~3==0&&(_logic(e)||e.options==0)
+
+// What is over stays over.
+fn may_become(e: MarkupChange, next: int) -> bool {
+	if e.outcome==0 { return next==1||next==3||next==5||next==6&&_logic(e)&&e.chosen==TRY_REBUILT }
+	return e.outcome==1&&(next==2||next==4||next==5)
+}
+
+fn may_choose(e: MarkupChange, way: int) -> bool = _logic(e)&&e.chosen==0&&e.options&way!=0&&e.outcome==0
+
+fn may_apply(e: MarkupChange, how: int, version: long) -> bool = _logic(e)&&how!=0&&(how!=1||version>0)
+
+fn may_compare(e: MarkupChange, lengths: [int]) -> bool = _logic(e)&&e.chosen==TRY_REBUILT&&len(lengths)<=32&&all(lengths, n => n<=_MOST_TEXT)
+
+// Into the next build: only what was accepted and may be kept, and only forward. Logic is built and tested on the way.
+fn may_carry(e: MarkupChange, next, build: int) -> bool {
+	if e.outcome!=2||e.keep==0||next<=e.carry||next==2&&!_logic(e) { return false }
+	return next!=3||build>0&&build<=64&&(!_logic(e)||e.carry==2)
+}
+
+let _OUTCOMES = ["proposed", "previewing (paused)", "accepted", "rejected", "rolled back", "failed", "relaunch requested"]
+let _CARRIES = ["live only", "project patch created", "C++ built and tested", "applied to project / in build"]
+let _APPLIES = ["", "applied live", "hot relaunch required", "next build only", "failed; previous module kept"]
+
+fn outcome_name(i: int) -> str = i>=0&&i<7 ? _OUTCOMES[i] : "failed"
+fn carry_name(i: int) -> str = i>=0&&i<4 ? _CARRIES[i] : _CARRIES[3]
+fn apply_name(i: int) -> str = i>=0&&i<5 ? _APPLIES[i] : ""
+
+fn line(e: MarkupChange, target, build: str) -> str {
+	var s = (e.author==0 ? "developer" : "agent")+" "+target+": "+outcome_name(e.outcome)
+	if e.outcome==2 {
+		s += ", "+carry_name(e.carry)
+		if e.carry==3&&len(build)>0 { s += " "+build }
+		if e.keep==0 { s += " (preview only, not persisted)" }
+	}
+	if !_logic(e) { return s }
+	if e.apply!=0 {
+		s += "; "+apply_name(e.apply)
+		if e.apply==1&&e.version>0 { s += " (module v"+str(e.version)+")" }
+	}
+	if e.chosen!=0 { s += e.chosen==TRY_NOW ? "; selected check now" : "; selected rebuild from the same tick" }
+	if e.same==1 { s += "; Lua/C++ parity: match" }
+	else if e.same==2 { s += "; Lua/C++ parity: "+str(e.differences)+" difference(s)" }
+	if e.chosen!=0 { s += ". C++ takes effect in the next build" }
+	return s
+}
+
+// ---- Pause while someone draws ----
+
+const IDLE = 0
+const PAUSING = 1
+const WAITING = 2 // for a frame
+const DRAWING = 3
+const RESUMING = 4
+
+const REFUSED = 0
+const NOTHING = 1
+const DO_PAUSE = 2
+const DO_CAPTURE = 3
+const DO_RESUME = 4
+
+const ENTER = 0
+const PAUSED = 1
+const FRAME = 2
+const REFRESH = 3
+const LEAVE = 4
+const RESUMED = 5
+const PAUSE_REFUSED = 6
+
+// `s`: phase, run of the game, 1 if MARKUP itself paused it, then the frame that is shown (run, frame, width, height). `yes` is what the step tells
+// of the game: may it be controlled (enter), does it stand still (else); `still`: it stood still before. Gives what is to be done now.
+fn pause(s: [u64], step: int, run: u64, yes, still: bool, f: [u64], good: bool) -> int {
+	let phase = int(s[0])
+	if step!=FRAME&&step!=REFRESH&&step!=ENTER&&run!=s[1] { return REFUSED }
+	match step {
+		ENTER => {
+			if run==0||!yes||phase!=IDLE { return REFUSED }
+			s[1] = run
+			s[2] = still ? 0 : 1
+			s[0] = u64(still ? WAITING : PAUSING)
+			return still ? DO_CAPTURE : DO_PAUSE
+		}
+		PAUSED => {
+			if phase!=PAUSING||!yes { return REFUSED }
+			s[0] = u64(WAITING)
+			return DO_CAPTURE
+		}
+		FRAME => {
+			if phase!=WAITING||!yes||!good||f[0]!=s[1]||s[3]>0&&f[1]<=s[4] { return REFUSED }
+			for i in 0..4 { s[3+i] = f[i] }
+			s[0] = u64(DRAWING)
+			return NOTHING
+		}
+		REFRESH => {
+			// Another frame without letting the game run in between.
+			if phase!=DRAWING||!yes||!good { return REFUSED }
+			for i in 0..4 { if f[i]!=s[3+i] { return REFUSED } }
+			s[0] = u64(WAITING)
+			return NOTHING
+		}
+		LEAVE => {
+			if phase==IDLE||phase==RESUMING||phase==PAUSING&&!yes { return REFUSED }
+			if s[2]>0&&yes {
+				s[0] = u64(RESUMING)
+				return DO_RESUME
+			}
+		}
+		RESUMED => { if phase!=RESUMING||yes { return REFUSED } }
+		_ => { if phase!=PAUSING { return REFUSED } }
+	}
+	for i in 0..7 { s[i] = 0 }
+	return NOTHING
+}
+
+test "changes" {
+	assert decimal(-0.00001, false)=="0"&&decimal(1.23456, false)=="1.2346"&&decimal(7.0, true)=="7"&&decimal(7.5, true)==""
+	assert set(0, "Unit", "hp", NUMBER, [1.5])=="{\"op\":\"set\",\"component\":\"Unit\",\"field\":\"hp\",\"value\":1.5}"
+	assert make(0, "tank", 2, [1.0, 0.0, -2.5])=="{\"op\":\"spawn\",\"type\":\"tank\",\"owner\":2,\"point\":[1,0,-2.5]}"
+	let e = MarkupChange { author: 1, domain: 3, outcome: 0, carry: 0, apply: 0, chosen: 0, same: 0, options: 3, version: 0, differences: 0, keep: 1 }
+	assert may_add(0, "a", "", "", false, e)&&may_choose(e, 2)&&!may_become(e, 6)&&may_become(e, 1)
+	assert line(e, "x", "")=="agent x: proposed"
+}
+
+test "pause" {
+	let s: [u64] = array(7, u64(0))
+	let f = [u64(5), u64(9), u64(10), u64(10)]
+	assert pause(s, ENTER, u64(5), true, false, f, true)==DO_PAUSE
+	assert pause(s, FRAME, u64(0), true, false, f, true)==REFUSED
+	assert pause(s, PAUSED, u64(5), true, false, f, true)==DO_CAPTURE
+	assert pause(s, FRAME, u64(0), true, false, f, true)==NOTHING&&s[0]==3
+	assert pause(s, REFRESH, u64(0), true, false, f, true)==NOTHING
+	assert pause(s, FRAME, u64(0), true, false, f, true)==REFUSED
+	assert pause(s, LEAVE, u64(5), true, false, f, true)==DO_RESUME
+	assert pause(s, RESUMED, u64(5), false, false, f, true)==NOTHING&&s[0]==0&&s[1]==0
+}

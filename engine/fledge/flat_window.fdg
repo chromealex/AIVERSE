@@ -1,0 +1,1116 @@
+// Small windows with buttons, sliders, lists and fields over a picture, for tools, examples and benches. Whoever draws a frame asks for every
+// window and everything in it again; an answer tells what a person did with it. What stays between frames is where the windows are, what
+// is open and the text that is being written.
+//
+// Places are in points. An item is known by its text and by the numbers of `PUSH`; of "a##b" only "a" is shown. `call` has to come after what draws a frame began.
+//
+// SIMD: exempt: some dozens of items in a frame. GPU-TWIN: exempt: it answers to a person.
+use flat_draw as fd
+use gpu
+use math
+use text_direction
+use ui_font as uf
+
+const _MOST_IDS = 32
+const _MOST_KEYS = 256
+const _MOST_ASKED = 8
+
+// Marks of a window.
+const FITS = 1 // as large as what is in it
+const PLAIN = 2 // no title
+const STILL = 4 // cannot be moved
+const LOOKS = 8 // takes no clicks
+const CLOSES = 16 // has a cross
+const _FROM_BELOW = 32 // put by its middle or its end, so it may be as high as the screen
+// Of the place and the size that come next.
+const ONCE = 1 // only for a window that is new
+// Of a text.
+const DIM = 1
+const WRAPS = 2
+const BESIDE = 4 // stands beside buttons: as high as they are
+// Of a field.
+const LINES = 1
+const CHANGED = 1
+const DONE = 2 // left after a change
+const ENTERED = 4
+
+// Keys, below zero; a character is itself.
+const LEFT = -1
+const RIGHT = -2
+const UP = -3
+const DOWN = -4
+const HOME = -5
+const END = -6
+const BACK = -7
+const DELETE = -8
+const ENTER = -9
+const ESCAPE = -10
+const ALL = -11
+const WITH_SHIFT = -32 // more, for LEFT to END
+
+const _TEXT: long = 0xFFFFFFFF
+const _DIM: long = 0xFF949494
+const _WINDOW: long = 0x262626
+const _TITLE: long = 0xFF7A4A29
+const _FIELD: long = 0xFF1A1A1A
+const _FIELD_OVER: long = 0xFF4F4030
+const _FIELD_HELD: long = 0xFF785436
+const _BUTTON: long = 0x66FA9642
+const _BLUE: long = 0xFFFA9642
+const _BUTTON_HELD: long = 0xFFFA870F
+const _HEADER: long = 0x4FFA9642
+const _HEADER_OVER: long = 0xCCFA9642
+const _GRAB: long = 0xFFE0853D
+const _LINE: long = 0x80806E6E
+const _BAR: long = 0xFF4F4F4F
+
+value struct _Window {
+	id: long
+	x, y, wide, high: f32
+	inside, scroll: f32 // how high its content was, how much of that is above
+	seen, order, marks: int // frame, place in it
+	is_folded, fits_wide, fits_high: int
+}
+
+struct FlatWindows {
+	d: fd.FlatDraw
+	scale: f32
+	// what the person does
+	x, y, wheel: f32
+	is_down, went_down, went_up, comes_up: bool
+	was_x, moved: f32
+	keys: [int]
+	key_count: int
+	over: int // window, -1: none
+	held: long // item or window
+	held_x, held_y: f32
+	// windows
+	windows: [_Window]
+	count, now, order, frame: int
+	x0, y0, x1, y1: f32 // what is seen of the content of this one
+	box, box_end: int // its corners
+	left, right, line_y, line_high, last_right, most_right, bottom, indent, gap: f32
+	stays: bool // the next item goes on in the line
+	// what was asked for the next window or item
+	next: [f32] // place, how much of the window lies before it, size, width of an item, alpha
+	places, sizes: int // 0: not asked, else 1+ONCE
+	item_wide: f32
+	ground: long // of the next window, 0: the usual colour
+	ids: [long]
+	id_count: int
+	off: int // more than 0: nothing can be pressed
+	lower: f32 // the next item stands so far below its line
+	// a look of its own, below zero or 0: the usual one
+	round_box, round_item, pad: f32
+	edge, look_button, look_field, look_text: long
+	// the last item
+	ix, iy, iw, ih: f32
+	is_over, is_held, is_done: bool // is_done: let go after a change
+	altered: long // the item that has changed since it was pressed
+	// what is open other than at first
+	turned: [long]
+	turned_count: int
+	list: long // that is open
+	// the field that is written in
+	field, left_field: long // the second one was changed and has to be told so
+	text: [int]
+	text_count, caret, anchor: int
+	is_changed: bool
+	asked: [f32]
+}
+
+fn windows(d: fd.FlatDraw, scale: f32) -> FlatWindows = FlatWindows {
+	d, scale, x: -1e6, y: -1e6, wheel: 0.0, is_down: false, went_down: false, went_up: false, comes_up: false, was_x: 0.0, moved: 0.0, keys: array(_MOST_KEYS, 0), key_count: 0, over: -1,
+	held: 0, held_x: 0.0, held_y: 0.0, windows: array(8, _no_window()), count: 0, now: -1, order: 0, frame: 0, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, box: 0, box_end: 0, left: 0.0,
+	right: 0.0, line_y: 0.0, line_high: 0.0, last_right: 0.0, most_right: 0.0, bottom: 0.0, indent: 0.0, gap: 0.0, stays: false, next: array(8, 0.0), places: 0, sizes: 0, item_wide: 0.0, ground: 0,
+	ids: array(_MOST_IDS, 0), id_count: 0, off: 0, lower: 0.0, round_box: -1.0, round_item: -1.0, pad: -1.0, edge: 0, look_button: 0, look_field: 0, look_text: 0, ix: 0.0, iy: 0.0, iw: 0.0, ih: 0.0, is_over: false, is_held: false, is_done: false, altered: 0, turned: array(32, 0), turned_count: 0, list: 0, field: 0, left_field: 0, text: array(256, 0),
+	text_count: 0, caret: 0, anchor: 0, is_changed: false, asked: array(_MOST_ASKED, 0.0)
+}
+
+fn _no_window() -> _Window = _Window { id: 0, x: 0.0, y: 0.0, wide: 0.0, high: 0.0, inside: 0.0, scroll: 0.0, seen: -9, order: 0, marks: 0, is_folded: 0, fits_wide: 0, fits_high: 0 }
+
+// ---- sizes, those of the look that tools have had
+
+fn _pad(w: FlatWindows) -> f32 = w.pad>=0.0 ? w.pad : 8.0*w.scale
+fn _soft(w: FlatWindows) -> f32 = w.round_item>=0.0 ? w.round_item : 4.0*w.scale
+fn _ink(w: FlatWindows) -> long = w.look_text==0 ? _TEXT : w.look_text
+fn _across(w: FlatWindows) -> f32 = 8.0*w.scale // inside a button
+fn _above(w: FlatWindows) -> f32 = 5.0*w.scale
+fn _between(w: FlatWindows) -> f32 = 4.0*w.scale // lines
+fn _high(w: FlatWindows) -> f32 = w.d.size+2.0*_above(w)
+
+// ---- names
+
+fn _end_of_label(text: [u8]) -> int {
+	for i in 0..len(text)-1 { if text[i]==35&&text[i+1]==35 { return i } }
+	return len(text)
+}
+
+fn _label(text: [u8]) -> [u8] {
+	let n = _end_of_label(text)
+	return n==len(text) ? text : text[0..n]
+}
+
+fn _mix(a, b: long) -> long = unchecked((a^b)*1099511628211)
+
+fn _id(w: FlatWindows, text: [u8]) -> long {
+	var h: long = 1469598103934665603
+	if w.now>=0 { h = _mix(h, w.windows[w.now].id) }
+	for i in 0..w.id_count { h = _mix(h, w.ids[i]) }
+	for b in text { h = _mix(h, b) }
+	return h==0 ? 1 : h
+}
+
+fn _is_turned(w: FlatWindows, id: long) -> int {
+	for i in 0..w.turned_count { if w.turned[i]==id { return i } }
+	return -1
+}
+
+fn _turn(w: FlatWindows, id: long) {
+	let i = _is_turned(w, id)
+	if i<0 {
+		w.turned[w.turned_count] = id
+		w.turned_count++
+		return
+	}
+	w.turned_count--
+	w.turned[i] = w.turned[w.turned_count]
+}
+
+// ---- a frame
+
+// After the drawing of the frame has begun.
+fn begin(w: FlatWindows) {
+	w.over = -1
+	var best = -1
+	for i in 0..w.count {
+		let v = w.windows[i]
+		if v.seen!=w.frame||v.marks&LOOKS!=0||v.order<best { continue }
+		if w.x>=v.x&&w.x<v.x+v.wide&&w.y>=v.y&&w.y<v.y+v.high {
+			w.over = i
+			best = v.order
+		}
+	}
+	w.frame = unchecked(w.frame+1)
+	w.order = 0
+	w.now = -1
+	w.id_count = 0
+	w.off = 0
+	w.places = 0
+	w.sizes = 0
+	w.item_wide = 0.0
+	w.next[7] = 1.0
+	w.ground = 0
+	w.moved = w.x-w.was_x
+	w.was_x = w.x
+	if w.went_down&&w.over<0 {
+		_leave(w)
+		w.list = 0
+	}
+}
+
+// What was pressed counts for one frame. A press that ends before a frame came lets go in the next one.
+fn finish(w: FlatWindows) {
+	if w.went_up||!w.is_down&&!w.comes_up { w.held = 0 }
+	w.went_down = false
+	w.went_up = w.comes_up
+	if w.comes_up { w.is_down = false }
+	w.comes_up = false
+	w.wheel = 0.0
+	w.key_count = 0
+}
+
+fn _leave(w: FlatWindows) {
+	if w.is_changed&&w.field!=0 { w.left_field = w.field }
+	w.is_changed = false
+	w.field = 0
+}
+
+fn _point(w: FlatWindows, x, y: f32, press: int) {
+	w.x = x
+	w.y = y
+	if press>0 {
+		w.is_down = true
+		w.went_down = true
+		w.was_x = x
+	}
+	if press<0&&w.is_down {
+		if w.went_down { w.comes_up = true } else {
+			w.is_down = false
+			w.went_up = true
+		}
+	}
+}
+
+fn _wants(w: FlatWindows) -> long {
+	var on = w.held!=0
+	for i in 0..w.count {
+		let v = w.windows[i]
+		if w.frame-v.seen<=0&&v.marks&LOOKS==0&&w.x>=v.x&&w.x<v.x+v.wide&&w.y>=v.y&&w.y<v.y+v.high { on = true }
+	}
+	return gpu.yes(on)+2*gpu.yes(w.field!=0)+4*gpu.yes(w.list!=0)
+}
+
+// ---- windows
+
+fn _find(w: FlatWindows, id: long) -> int {
+	for i in 0..w.count { if w.windows[i].id==id { return i } }
+	return -1
+}
+
+fn _most_high(w: FlatWindows, v: _Window, bar: f32) -> f32 = v.marks&_FROM_BELOW!=0 ? w.d.high : max(w.d.high-v.y, 2.0*bar)
+
+// There is room for one more. False: nothing of it is seen.
+fn open_window(w: FlatWindows, title: [u8], marks: int) -> bool {
+	let d = w.d
+	w.now = -1
+	let id = _id(w, title)
+	var i = _find(w, id)
+	if i<0 {
+		i = w.count
+		w.count++
+		w.windows[i] = _no_window()
+		w.windows[i].id = id
+		w.windows[i].x = 60.0
+		w.windows[i].y = 60.0
+	}
+	var v = w.windows[i]
+	let is_new = v.wide==0.0
+	if w.sizes==1||w.sizes==2&&is_new {
+		v.wide = w.next[4]
+		v.high = w.next[5]
+		v.fits_wide = v.wide<=0.0 ? 1 : 0
+		v.fits_high = v.high<=0.0 ? 1 : 0
+	} else if w.sizes==0&&is_new {
+		v.fits_wide = 1
+		v.fits_high = 1
+	}
+	if marks&FITS!=0 { v.fits_high = 1 }
+	if marks&FITS!=0&&w.sizes==0 { v.fits_wide = 1 }
+	if w.places==1||w.places==2&&is_new {
+		v.x = math.floor(w.next[0]-w.next[2]*v.wide)
+		v.y = math.floor(w.next[1]-w.next[3]*v.high)
+		if w.next[3]>0.0 { v.y = max(v.y, 0.0) }
+	}
+	// It has no size before its first frame ends, so it cannot be put by its middle or its end.
+	let hidden = is_new&&(w.next[2]>0.0||w.next[3]>0.0)&&w.places!=0
+	let below = w.places!=0&&w.next[3]>0.0 ? _FROM_BELOW : 0
+	w.places = 0
+	w.sizes = 0
+	let alpha = w.next[7]
+	w.next[7] = 1.0
+	let ground = w.ground==0 ? _WINDOW : w.ground
+	w.ground = 0
+	v.seen = w.frame
+	v.order = w.order
+	v.marks = marks|below
+	w.order++
+	let bar = marks&PLAIN!=0 ? f32(0.0) : _high(w)
+	let on_top = w.over==i&&marks&LOOKS==0
+	if on_top&&w.went_down&&w.held==0 {
+		if bar>0.0&&w.y<v.y+bar {
+			if w.x<v.x+bar { v.is_folded = 1-v.is_folded } else if marks&STILL==0&&(marks&CLOSES==0||w.x<v.x+v.wide-bar) {
+				w.held = id
+				w.held_x = w.x-v.x
+				w.held_y = w.y-v.y
+			}
+		} else if marks&PLAIN==0&&v.fits_wide==0&&w.x>v.x+v.wide-bar*0.6&&w.y>v.y+v.high-bar*0.6 {
+			w.held = _mix(id, 1)
+			w.held_x = v.x+v.wide-w.x
+			w.held_y = v.y+v.high-w.y
+		}
+	}
+	if w.held==id&&w.is_down {
+		v.x = math.floor(w.x-w.held_x)
+		v.y = math.floor(max(w.y-w.held_y, 0.0))
+	}
+	if w.held==_mix(id, 1)&&w.is_down {
+		v.wide = max(w.x+w.held_x-v.x, 4.0*bar)
+		if v.fits_high==0 { v.high = max(w.y+w.held_y-v.y, 2.0*bar) }
+	}
+	let folded = v.is_folded!=0&&bar>0.0
+	let high = folded ? bar : v.high
+	let most = _most_high(w, v, bar)
+	if on_top&&!folded { v.scroll -= w.wheel*5.0*d.size }
+	v.scroll = min(v.scroll, max(v.inside+2.0*_pad(w)+bar-min(high, most), 0.0))
+	v.scroll = math.floor(max(v.scroll, 0.0))
+	w.windows[i] = v
+	w.now = i
+	// The whole of it is drawn 100 points wide and high and becomes as large as it has to be when all is known, unless it has a size.
+	if hidden { fd.clip(d, 0.0, 0.0, 0.0, 0.0) } else { fd.clip(d, -1e6, -1e6, 1e6, 1e6) }
+	w.box = d.corner_count
+	fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+fd.BOX, ground|long(math.clamp(alpha, 0.0, 1.0)*255.0+0.5)<<24, w.round_box>=0.0 ? w.round_box : 6.0*w.scale)
+	if w.edge!=0 { fd.frame(d, v.x, v.y, v.x+fd.BOX, v.y+fd.BOX, w.edge, w.round_box>=0.0 ? w.round_box : 6.0*w.scale, 1.0) }
+	if bar>0.0 {
+		fd.rect(d, v.x, v.y, v.x+fd.BOX, v.y+bar, _TITLE, min(6.0*w.scale, 0.45*bar))
+		if !folded { fd.rect(d, v.x, v.y+math.floor(0.5*bar), v.x+fd.BOX, v.y+math.floor(bar), _TITLE, 0.0) }
+	}
+	w.box_end = d.corner_count
+	w.gap = 0.0
+	w.stays = false
+	w.indent = 0.0
+	w.left = v.x+_pad(w)
+	w.right = v.x+(v.wide>0.0 ? v.wide : 24.0*d.size)-_pad(w)
+	w.line_y = v.y+bar+_pad(w)-v.scroll
+	w.line_high = 0.0
+	w.last_right = w.left
+	w.most_right = w.left
+	w.bottom = w.line_y
+	if bar>0.0 {
+		let label = _label(title)
+		_arrow(w, v.x+0.5*bar, v.y+0.5*bar, !folded)
+		_letters(w, v.x+bar, v.y+_above(w), _TEXT, label)
+		w.most_right = max(w.most_right, v.x+bar+_wide(w, label)+(marks&CLOSES!=0 ? bar : f32(0.0)))
+		if marks&CLOSES!=0&&v.wide>0.0 {
+			let x = v.x+v.wide-0.5*bar
+			let y = v.y+0.5*bar
+			let r = 0.2*bar
+			fd.line(d, x-r, y-r, x+r, y+r, _TEXT, w.scale)
+			fd.line(d, x-r, y+r, x+r, y-r, _TEXT, w.scale)
+		}
+	}
+	w.x0 = v.x
+	w.y0 = v.y+bar
+	w.x1 = is_new||v.fits_wide!=0 ? f32(1e6) : v.x+v.wide
+	w.y1 = is_new||v.fits_high!=0&&v.high<most ? f32(1e6) : v.y+min(high, most)
+	if folded { w.y1 = w.y0 }
+	fd.clip(d, w.x0, w.y0, w.x1, w.y1)
+	return !folded
+}
+
+// Whether its cross was pressed.
+fn close_window(w: FlatWindows) -> bool {
+	if w.now<0 { return false }
+	let d = w.d
+	fd.unclip(d)
+	let i = w.now
+	var v = w.windows[i]
+	let bar = v.marks&PLAIN!=0 ? f32(0.0) : _high(w)
+	let folded = v.is_folded!=0&&bar>0.0
+	let most = _most_high(w, v, bar)
+	if !folded { v.inside = max(w.bottom-(v.y+bar+_pad(w)-v.scroll), 0.0) }
+	if v.fits_wide!=0 { v.wide = math.ceil(w.most_right-v.x+_pad(w)) }
+	if v.fits_high!=0&&!folded { v.high = min(math.ceil(v.inside+bar+2.0*_pad(w)), most) }
+	let high = folded ? bar : v.high
+	for k in w.box..w.box_end { // the corners of the box, then of the title
+		let at = fd.FLOATS*k
+		if d.corners[at]>v.x+0.5*fd.BOX { d.corners[at] += v.wide-fd.BOX }
+		if d.corners[at+1]>v.y+max(0.5*fd.BOX, bar+1.0) { d.corners[at+1] += high-fd.BOX }
+	}
+	let all = v.inside+2.0*_pad(w)
+	let seen = high-bar
+	if !folded&&v.marks&PLAIN==0&&all>seen+1.0 {
+		let grab = max(seen*seen/all, 2.0*w.d.size)
+		let y = v.y+bar+(seen-grab)*v.scroll/max(all-seen, 1.0)
+		let x = v.x+v.wide-0.7*_pad(w)
+		let id = _mix(v.id, 2)
+		if w.over==i&&w.went_down&&w.held==0&&w.x>=x {
+			w.held = id
+			w.held_y = w.y-y
+		}
+		if w.held==id { v.scroll = math.clamp((w.y-w.held_y-v.y-bar)/max(seen-grab, 1.0), 0.0, 1.0)*(all-seen) }
+		fd.rect(d, x, y, x+0.5*_pad(w), y+grab, _BAR, 0.25*_pad(w))
+	}
+	if bar>0.0&&!folded&&v.fits_wide==0 {
+		let r = 0.6*bar
+		fd.path_point(d, v.x+v.wide, v.y+high-r)
+		fd.path_point(d, v.x+v.wide, v.y+high)
+		fd.path_point(d, v.x+v.wide-r, v.y+high)
+		fd.fill(d, _HEADER)
+	}
+	fd.unclip(d)
+	let closes = v.marks&CLOSES!=0&&w.over==i&&w.went_down&&w.held==0&&w.y<v.y+bar&&w.x>=v.x+v.wide-bar
+	// The rest of a window takes the press, so that it does not go to what is behind, and moves with it.
+	if w.over==i&&w.went_down&&w.held==0 {
+		w.held = v.marks&STILL!=0||closes ? _mix(v.id, 3) : v.id
+		w.held_x = w.x-v.x
+		w.held_y = w.y-v.y
+		_leave(w)
+		w.list = 0
+	}
+	w.windows[i] = v
+	w.now = -1
+	w.id_count = 0
+	return closes
+}
+
+// ---- items
+
+fn _letters(w: FlatWindows, x, y: f32, colour: long, text: [u8]) {
+	fd.letters(w.d, w.d.size, x, y, 0.0, w.off>0 ? colour&0xFFFFFF|long(0.6*f32(colour>>24&255))<<24 : colour, text)
+}
+
+fn _wide(w: FlatWindows, text: [u8]) -> f32 = fd.text_size(w.d, w.d.size, 0.0, text).wide
+
+// Finds the place of an item.
+fn _put(w: FlatWindows, wide, high: f32) {
+	if w.stays {
+		w.ix = w.last_right+w.gap
+		w.line_high = max(w.line_high, high)
+	} else {
+		w.line_y = w.bottom>w.line_y ? w.bottom+_between(w) : w.line_y
+		w.ix = w.left+w.indent
+		w.line_high = high
+	}
+	w.stays = false
+	w.ix = math.floor(w.ix)
+	w.iy = math.floor(w.line_y+w.lower)
+	w.lower = 0.0
+	w.iw = wide
+	w.ih = high
+	w.last_right = w.ix+wide
+	w.most_right = max(w.most_right, w.last_right)
+	w.bottom = max(w.bottom, w.line_y+w.line_high)
+	w.is_over = false
+	w.is_held = false
+	w.is_done = false
+}
+
+// More of the same item to its right.
+fn _more(w: FlatWindows, wide: f32) {
+	w.last_right += wide
+	w.most_right = max(w.most_right, w.last_right)
+}
+
+fn _pointed(w: FlatWindows) -> bool = w.over==w.now&&w.off==0&&w.x>=w.ix&&w.x<w.ix+w.iw&&w.y>=w.iy&&w.y<w.iy+w.ih&&w.x>=w.x0&&w.x<w.x1&&w.y>=w.y0&&w.y<w.y1
+
+// After an item that a person drags.
+fn _note(w: FlatWindows, id: long, changed: bool) {
+	if changed { w.altered = id }
+	if w.is_held&&w.went_up&&w.altered==id {
+		w.altered = 0
+		w.is_done = true
+	}
+}
+
+// Whether the item was pressed and let go.
+fn _press(w: FlatWindows, id: long) -> bool {
+	w.is_over = _pointed(w)&&(w.held==0||w.held==id)
+	if w.is_over&&w.went_down&&w.held==0 {
+		w.held = id
+		w.held_x = w.x-w.ix
+		if w.field!=id { _leave(w) }
+	}
+	w.is_held = w.held==id
+	if w.is_held&&w.went_down { w.altered = 0 }
+	return w.is_held&&w.went_up&&w.is_over
+}
+
+fn text(w: FlatWindows, marks: int, given: long, bytes: [u8]) {
+	let colour = marks&DIM!=0 ? _DIM : given==0 ? _ink(w) : given
+	let from = w.stays ? w.last_right+w.gap : w.left+w.indent
+	let most = marks&WRAPS==0 ? f32(0.0) : w.item_wide>0.0 ? w.item_wide : max(w.right-from, 4.0*w.d.size)
+	w.item_wide = 0.0
+	let s = fd.text_size(w.d, w.d.size, most, bytes)
+	let beside = marks&BESIDE!=0||w.stays&&w.line_high>=_high(w)
+	_put(w, s.wide, beside ? max(s.high, _high(w)) : s.high)
+	if w.iy>w.y1||w.iy+w.ih<w.y0 { return }
+	w.is_over = _pointed(w)
+	fd.letters(w.d, w.d.size, w.ix, w.iy+(beside ? _above(w) : f32(0.0)), most, w.off>0 ? _DIM : colour, bytes)
+}
+
+fn _item_wide(w: FlatWindows) -> f32 {
+	let all = w.right-(w.stays ? w.last_right+w.gap : w.left+w.indent)
+	let v = w.windows[w.now]
+	let asked = w.item_wide
+	w.item_wide = 0.0
+	return asked>0.0 ? asked : asked<0.0 ? max(all+asked+1.0, 4.0*w.d.size) : v.fits_wide!=0 ? 16.0*w.d.size : math.floor(0.65*(w.right-w.left))
+}
+
+// `kind`: 1 as low as a line of text, 2 nothing is drawn. `given` 0: the usual colour. No width: as wide as its text; below zero: up to the right side.
+fn button(w: FlatWindows, label: [u8], given: long, wide, high: f32, kind: int) -> bool {
+	let id = _id(w, label)
+	let shown = _label(label)
+	let is_wide = _wide(w, shown)
+	let own = is_wide+2.0*_across(w)
+	_put(w, wide>0.0 ? wide : wide<0.0 ? max(w.right-(w.stays ? w.last_right+w.gap : w.left+w.indent), own) : own, high>0.0 ? high : kind==1 ? w.d.size : _high(w))
+	let r = _press(w, id)
+	if kind==2 { return r }
+	let own_look = given==0&&w.look_button!=0
+	let usual = given!=0 ? given : own_look ? w.look_button : _BUTTON
+	let over = own_look ? _denser(usual, 2) : given==0 ? _BLUE : _lighter(given)
+	fd.rect(w.d, w.ix, w.iy, w.ix+w.iw, w.iy+w.ih, w.is_held&&w.is_over ? (own_look ? _denser(usual, 3) : given==0 ? _BUTTON_HELD : over) : w.is_over ? over : usual, _soft(w))
+	_letters(w, w.ix+0.5*(w.iw-is_wide), w.iy+0.5*(w.ih-w.d.size), _ink(w), shown)
+	return r
+}
+
+fn _denser(c: long, by: int) -> long = c&0xFFFFFF|min((c>>24&255)*by, 255)<<24
+
+fn _lighter(c: long) -> long {
+	var r = c&0xFF000000
+	for k in 0..3 { r = r|min((c>>8*k&255)*5/4+10, 255)<<8*k }
+	return r
+}
+
+fn _field(w: FlatWindows, x, y, wide, high: f32) {
+	if w.look_field!=0 {
+		fd.rect(w.d, x, y, x+wide, y+high, w.look_field, _soft(w))
+		return
+	}
+	fd.rect(w.d, x, y, x+wide, y+high, w.is_held ? _FIELD_HELD : w.is_over ? _FIELD_OVER : _FIELD, _soft(w))
+}
+
+// The text right of an item.
+fn _beside(w: FlatWindows, label: [u8]) {
+	let shown = _label(label)
+	if len(shown)==0 { return }
+	_letters(w, w.ix+w.iw+_between(w), w.iy+_above(w), _ink(w), shown)
+	_more(w, _between(w)+_wide(w, shown))
+}
+
+fn check(w: FlatWindows, label: [u8], on: bool) -> bool {
+	let id = _id(w, label)
+	let side = _high(w)
+	let shown = _label(label)
+	_put(w, side+(len(shown)>0 ? _between(w)+_wide(w, shown) : f32(0.0)), side)
+	let r = _press(w, id)
+	_field(w, w.ix, w.iy, side, side)
+	if r!=on {
+		let x = w.ix
+		let y = w.iy
+		let thick = max(side*0.1, w.scale)
+		fd.line(w.d, x+side*0.22, y+side*0.5, x+side*0.42, y+side*0.7, _BLUE, thick)
+		fd.line(w.d, x+side*0.42, y+side*0.7, x+side*0.78, y+side*0.28, _BLUE, thick)
+	}
+	_letters(w, w.ix+side+_between(w), w.iy+_above(w), _ink(w), shown)
+	return r
+}
+
+fn _split(text: [u8]) -> int {
+	for i in 0..len(text) { if text[i]==0 { return i } }
+	return len(text)
+}
+
+// `both`: the label, a zero, the value as text. a: the value, the least and the largest one.
+fn slide(w: FlatWindows, both: [u8], a: [f32], is_whole: bool) -> bool {
+	let n = _split(both)
+	let label = both[0..n]
+	let id = _id(w, label)
+	_put(w, _item_wide(w), _high(w))
+	_press(w, id)
+	let grab = min(12.0*w.scale, w.iw)
+	let room = w.iw-grab-4.0
+	let was = a[0]
+	if w.is_held&&(w.is_down||w.went_up) {
+		let t = math.clamp((w.x-w.ix-2.0-0.5*grab)/max(room, 1.0), 0.0, 1.0)
+		a[0] = a[1]+(a[2]-a[1])*t
+		if is_whole { a[0] = math.round(a[0]) }
+	}
+	_field(w, w.ix, w.iy, w.iw, w.ih)
+	let at = a[2]!=a[1] ? math.clamp((a[0]-a[1])/(a[2]-a[1]), 0.0, 1.0) : f32(0.0)
+	let x = w.ix+2.0+room*at
+	fd.rect(w.d, x, w.iy+2.0, x+grab, w.iy+w.ih-2.0, w.is_held ? _BLUE : _GRAB, 4.0*w.scale)
+	_value(w, both, n)
+	_beside(w, label)
+	_note(w, id, a[0]!=was)
+	return a[0]!=was
+}
+
+fn _value(w: FlatWindows, both: [u8], n: int) {
+	if n+1>=len(both) { return }
+	let shown = both[n+1..len(both)]
+	_letters(w, w.ix+0.5*(w.iw-_wide(w, shown)), w.iy+_above(w), _ink(w), shown)
+}
+
+// a: the value, the least and the largest one (none if they are the same), how much a point of the screen changes.
+fn drag(w: FlatWindows, both: [u8], a: [f32]) -> bool {
+	let n = _split(both)
+	let label = both[0..n]
+	let id = _id(w, label)
+	_put(w, _item_wide(w), _high(w))
+	_press(w, id)
+	let was = a[0]
+	if w.is_held&&!w.went_down {
+		a[0] += w.moved*a[3]
+		if a[1]<a[2] { a[0] = math.clamp(a[0], a[1], a[2]) }
+	}
+	_field(w, w.ix, w.iy, w.iw, w.ih)
+	_value(w, both, n)
+	_beside(w, label)
+	_note(w, id, a[0]!=was)
+	return a[0]!=was
+}
+
+fn _arrow(w: FlatWindows, x, y: f32, is_open: bool) {
+	let r = 0.3*w.d.size
+	if is_open {
+		fd.path_point(w.d, x-r, y-0.5*r)
+		fd.path_point(w.d, x+r, y-0.5*r)
+		fd.path_point(w.d, x, y+0.8*r)
+	} else {
+		fd.path_point(w.d, x-0.5*r, y-r)
+		fd.path_point(w.d, x+0.8*r, y)
+		fd.path_point(w.d, x-0.5*r, y+r)
+	}
+	fd.fill(w.d, _TEXT)
+}
+
+// A line that opens and closes what comes after it. A tree: that lies further right, until `UNINDENT`.
+fn header(w: FlatWindows, label: [u8], opens: bool, is_tree: bool) -> bool {
+	let id = _id(w, label)
+	let shown = _label(label)
+	let high = is_tree ? w.d.size+2.0*w.scale : _high(w)
+	let from = w.stays ? w.last_right+w.gap : w.left+w.indent
+	let least = 1.4*w.d.size+_wide(w, shown)+_across(w)
+	_put(w, least, high)
+	if !is_tree||w.windows[w.now].fits_wide==0 { w.iw = max(w.right-from, least) }
+	if _press(w, id) { _turn(w, id) }
+	let is_open = opens!=(_is_turned(w, id)>=0)
+	if !is_tree||w.is_over { fd.rect(w.d, w.ix, w.iy, w.ix+w.iw, w.iy+w.ih, w.is_held ? _BLUE : w.is_over ? _HEADER_OVER : _HEADER, 4.0*w.scale) }
+	_arrow(w, w.ix+0.6*w.d.size, w.iy+0.5*w.ih, is_open)
+	_letters(w, w.ix+1.4*w.d.size, w.iy+0.5*(w.ih-w.d.size), _ink(w), shown)
+	if is_tree&&is_open { w.indent += _step(w) }
+	return is_open
+}
+
+fn _step(w: FlatWindows) -> f32 = 1.25*w.d.size
+
+// A row that can be chosen; choosing closes the list that is open.
+fn choice(w: FlatWindows, label: [u8], on: bool, wide: f32) -> bool {
+	let id = _id(w, label)
+	let shown = _label(label)
+	let own = _wide(w, shown)
+	_put(w, wide>0.0 ? wide : own, w.d.size)
+	if wide<=0.0 { w.iw = max(w.right-w.ix, own) }
+	let r = _press(w, id)
+	if on||w.is_over { fd.rect(w.d, w.ix-2.0, w.iy-2.0, w.ix+w.iw+2.0, w.iy+w.ih+2.0, w.is_held ? _BLUE : w.is_over ? _HEADER_OVER : _HEADER, 0.0) }
+	_letters(w, w.ix, w.iy, _ink(w), shown)
+	if r { w.list = 0 }
+	return r
+}
+
+// A field that shows what is chosen; open, its rows come below it, until `UNINDENT`.
+fn list(w: FlatWindows, both: [u8]) -> bool {
+	let n = _split(both)
+	let label = both[0..n]
+	let id = _id(w, label)
+	_put(w, _item_wide(w), _high(w))
+	if _press(w, id) { w.list = w.list==id ? 0 : id }
+	_field(w, w.ix, w.iy, w.iw, w.ih)
+	fd.clip(w.d, w.ix, w.iy, w.ix+w.iw-w.ih, w.iy+w.ih)
+	if n+1<len(both) { _letters(w, w.ix+_across(w), w.iy+_above(w), _TEXT, both[n+1..len(both)]) }
+	fd.unclip(w.d)
+	_arrow(w, w.ix+w.iw-0.5*w.ih, w.iy+0.5*w.ih, true)
+	_beside(w, label)
+	if w.list!=id { return false }
+	w.indent += _step(w)
+	return true
+}
+
+fn separator(w: FlatWindows) {
+	let fits = w.windows[w.now].fits_wide!=0
+	w.stays = false
+	_put(w, 0.0, 1.0)
+	w.iw = max(w.right, fits ? w.most_right : w.right)-w.ix
+	fd.rect(w.d, w.ix, w.iy, w.ix+w.iw, w.iy+1.0, _LINE, 0.0)
+}
+
+fn image(w: FlatWindows, texture: int, a: [f32]) {
+	_put(w, a[0], a[1])
+	w.is_over = _pointed(w)
+	fd.image(w.d, texture, w.ix, w.iy, w.ix+w.iw, w.iy+w.ih, a[2], a[3], a[4], a[5], 0xFFFFFFFF)
+}
+
+// ---- a field with text
+
+fn _drop_marked(w: FlatWindows) -> bool {
+	let from = min(w.caret, w.anchor)
+	let end = max(w.caret, w.anchor)
+	if from==end { return false }
+	_cut(w, from, end)
+	return true
+}
+
+fn _cut(w: FlatWindows, from, end: int) {
+	for i in end..w.text_count { w.text[i-(end-from)] = w.text[i] }
+	w.text_count -= end-from
+	w.caret = from
+	w.anchor = from
+	w.is_changed = true
+}
+
+fn _line_start(w: FlatWindows, at: int) -> int {
+	var i = at
+	while i>0&&w.text[i-1]!=10 { i-- }
+	return i
+}
+
+fn _line_end(w: FlatWindows, at: int) -> int {
+	var i = at
+	while i<w.text_count&&w.text[i]!=10 { i++ }
+	return i
+}
+
+// The place in the text after a key that moves.
+fn _moved(w: FlatWindows, key: int) -> int {
+	let at = w.caret
+	let start = _line_start(w, at)
+	match key {
+		LEFT => { return max(at-1, 0) }
+		RIGHT => { return min(at+1, w.text_count) }
+		HOME => { return start }
+		END => { return _line_end(w, at) }
+		UP => { return start==0 ? 0 : min(_line_start(w, start-1)+at-start, start-1) }
+		_ => {}
+	}
+	let end = _line_end(w, at)
+	return end==w.text_count ? end : min(end+1+at-start, _line_end(w, end+1))
+}
+
+fn _type(w: FlatWindows, key: int, has_lines: bool) -> int {
+	if key>=32||key==ENTER&&has_lines {
+		_drop_marked(w)
+		var i = w.text_count
+		while i>w.caret {
+			w.text[i] = w.text[i-1]
+			i--
+		}
+		w.text[w.caret] = key==ENTER ? 10 : key
+		w.text_count++
+		w.caret++
+		w.anchor = w.caret
+		w.is_changed = true
+		return 0
+	}
+	if key==BACK { if !_drop_marked(w)&&w.caret>0 { _cut(w, w.caret-1, w.caret) } }
+	if key==DELETE { if !_drop_marked(w)&&w.caret<w.text_count { _cut(w, w.caret, w.caret+1) } }
+	if key==ALL {
+		w.anchor = 0
+		w.caret = w.text_count
+	}
+	if key<=LEFT&&key>=END||key<=LEFT+WITH_SHIFT&&key>=END+WITH_SHIFT {
+		w.caret = _moved(w, key<WITH_SHIFT ? key-WITH_SHIFT : key)
+		if key>WITH_SHIFT { w.anchor = w.caret }
+	}
+	return key==ENTER||key==ESCAPE ? key : 0
+}
+
+fn _part(w: FlatWindows, from, end: int) -> [u8] {
+	let codes: [int] = array(end-from, 0)
+	for i in from..end { codes[i-from] = w.text[i] }
+	return text_direction.encode(codes)
+}
+
+// The place in the text that lies nearest to the pointer.
+fn _nearest(w: FlatWindows, x, y: f32) -> int {
+	var from = 0
+	var line = int(max((w.y-y)/w.d.size, 0.0))
+	while line>0&&_line_end(w, from)<w.text_count {
+		from = _line_end(w, from)+1
+		line--
+	}
+	let end = _line_end(w, from)
+	var best = from
+	var least: f32 = 1e9
+	for i in from..end+1 {
+		let away = abs(x+_wide(w, _part(w, from, i))-w.x)
+		if away<least {
+			least = away
+			best = i
+		}
+	}
+	return best
+}
+
+// `both`: label, zero, text, zero, what an empty field shows. There is room for the text and what was typed. Gives CHANGED, DONE, ENTERED; the text is
+// `written` then.
+fn edit(w: FlatWindows, both: [u8], marks: int, high: f32) -> int {
+	let n = _split(both)
+	let label = both[0..n]
+	let id = _id(w, label)
+	let rest = n<len(both) ? both[n+1..len(both)] : both[n..n]
+	let m = _split(rest)
+	let has_lines = marks&LINES!=0
+	_put(w, _item_wide(w), high>0.0 ? high : _high(w))
+	_press(w, id)
+	let x = w.ix+_across(w)
+	let y = w.iy+_above(w)
+	var r = 0
+	if w.left_field==id {
+		w.left_field = 0
+		r = DONE
+	}
+	if w.is_held&&w.went_down&&w.field!=id {
+		w.field = id
+		w.is_changed = false
+		let codes = text_direction.decode(rest[0..m])
+		w.text_count = len(codes)
+		for i in 0..len(codes) { w.text[i] = codes[i] }
+		w.caret = 0
+		w.anchor = 0
+	}
+	let is_mine = w.field==id
+	var shift: f32 = 0.0
+	if is_mine {
+		if !has_lines { shift = max(_wide(w, _part(w, 0, w.caret))-(w.iw-2.0*_across(w)), 0.0) }
+		if w.is_held&&(w.is_down||w.went_up) {
+			w.caret = _nearest(w, x-shift, y)
+			if w.went_down { w.anchor = w.caret }
+		}
+		for i in 0..w.key_count {
+			let had = w.is_changed
+			w.is_changed = false
+			let k = _type(w, w.keys[i], has_lines)
+			if w.is_changed { r = r|CHANGED }
+			w.is_changed = w.is_changed||had
+			if k!=0 {
+				w.field = 0
+				r = r|(k==ENTER ? ENTERED : 0)|(w.is_changed ? DONE : 0)
+				w.is_changed = false
+				break
+			}
+		}
+	}
+	_field(w, w.ix, w.iy, w.iw, w.ih)
+	fd.clip(w.d, w.ix, w.iy, w.ix+w.iw, w.iy+w.ih)
+	if is_mine { _written(w, x-shift, y) } else if m>0 { _letters(w, x, y, _ink(w), rest[0..m]) } else if m+1<len(rest) { _letters(w, x, y, _DIM, rest[m+1..len(rest)]) }
+	fd.unclip(w.d)
+	_beside(w, label)
+	w.is_done = r&DONE!=0
+	w.is_held = w.is_held||w.field==id
+	return r
+}
+
+fn _written(w: FlatWindows, x, y: f32) {
+	let from = min(w.caret, w.anchor)
+	let end = max(w.caret, w.anchor)
+	var at = 0
+	var line = y
+	while at<=w.text_count {
+		let stop = _line_end(w, at)
+		let a = max(from, at)
+		let b = min(end, stop)
+		if a<b { fd.rect(w.d, x+_wide(w, _part(w, at, a)), line, x+_wide(w, _part(w, at, b)), line+w.d.size, 0x59FA9642, 0.0) }
+		_letters(w, x, line, _ink(w), _part(w, at, stop))
+		if w.caret>=at&&w.caret<=stop&&w.field!=0 {
+			let c = x+_wide(w, _part(w, at, w.caret))
+			fd.rect(w.d, c, line, c+max(w.scale, 1.0), line+w.d.size, _TEXT, 0.0)
+		}
+		line += w.d.size
+		at = stop+1
+	}
+}
+
+// ---- one function for the host
+
+enum WindowDo {
+	FRAME, FINISH, POINT, WHEEL, KEY, WANTS, PLACE, SIZE, ALPHA, OPEN, SHUT, TEXT, BUTTON, CHECK, SLIDE, DRAG, HEADER, TREE, CHOICE, LIST, UNINDENT, SEPARATOR, SPACE, IMAGE, EDIT, WRITTEN, MARKED, SAME_LINE, WIDTH,
+	PUSH, POP, OFF, ITEM, ROOM, CLOSE_LIST, LEAVE, POINTER, LOOK, LETTER, SETTLE
+}
+
+// What is stored for good.
+fn _make_room(w: FlatWindows, op: WindowDo, many: int) {
+	if w.count==len(w.windows) {
+		let more = array(2*w.count, _no_window())
+		for i in 0..w.count { more[i] = w.windows[i] }
+		w.windows = more
+	}
+	if w.turned_count==len(w.turned) {
+		let more: [long] = array(2*w.turned_count, 0)
+		for i in 0..w.turned_count { more[i] = w.turned[i] }
+		w.turned = more
+	}
+	if op==WindowDo.EDIT&&w.text_count+many+w.key_count+1>len(w.text) {
+		let more = array(2*(w.text_count+many+w.key_count+1), 0)
+		for i in 0..w.text_count { more[i] = w.text[i] }
+		w.text = more
+	}
+}
+
+// `count` numbers at `row`, which get the answers, `many` bytes at `bytes`. WRITTEN and MARKED write there, at most so many, and give how long the text is.
+fn call(w: FlatWindows, op: WindowDo, colour: long, a: int, row: ptr, count: int, bytes: ptr, many: int) -> long {
+	let x = w.asked
+	if count>0 { gpu.copy(gpu.inside_floats(x, 0), row, 4*min(count, _MOST_ASKED)) }
+	if op!=WindowDo.WRITTEN&&op!=WindowDo.MARKED {
+		if many>0 { fd.prepare(w.d, w.d.size, bytes, many) }
+		_make_room(w, op, many)
+		fd.make_room(w.d, 2*fd.SHAPE_CORNERS+4*(many+w.text_count), 2*fd.SHAPE_NUMBERS+6*(many+w.text_count))
+	}
+	var r: long = 0
+	for _ in 0..1 { r = _work(w, op, colour, a, x, bytes, many) }
+	if count>0 { gpu.copy(row, gpu.inside_floats(x, 0), 4*min(count, _MOST_ASKED)) }
+	return r
+}
+
+fn _give(to: ptr, room: int, b: [u8]) -> long {
+	if len(b)>0&&room>0 { gpu.copy(to, gpu.inside(b, 0), min(len(b), room)) }
+	return len(b)
+}
+
+fn _work(w: FlatWindows, op: WindowDo, colour: long, a: int, x: [f32], bytes: ptr, many: int) -> long {
+	match op {
+		FRAME => { begin(w) }
+		FINISH => { finish(w) }
+		POINT => { _point(w, x[0], x[1], a) }
+		WHEEL => { w.wheel += x[0] }
+		KEY => {
+			if w.key_count<_MOST_KEYS {
+				w.keys[w.key_count] = a
+				w.key_count++
+			}
+		}
+		WANTS => { return _wants(w) }
+		WRITTEN => { return _give(bytes, many, _part(w, 0, w.text_count)) }
+		MARKED => { return w.field==0 ? 0 : _give(bytes, many, _part(w, min(w.caret, w.anchor), max(w.caret, w.anchor))) }
+		LEAVE => {
+			w.x = -1e6
+			w.y = -1e6
+			w.is_down = false
+			w.held = 0
+			_leave(w)
+		}
+		PLACE => {
+			for i in 0..4 { w.next[i] = x[i] }
+			w.places = 1+a
+		}
+		SIZE => {
+			w.next[4] = x[0]
+			w.next[5] = x[1]
+			w.sizes = 1+a
+		}
+		ALPHA => {
+			w.next[7] = x[0]
+			w.ground = colour&0xFFFFFF
+		}
+		OPEN => { return gpu.yes(open_window(w, gpu.bytes_at(bytes, many), a)) }
+		SHUT => { return gpu.yes(close_window(w)) }
+		CLOSE_LIST => { w.list = 0 }
+		POINTER => {
+			x[0] = w.x
+			x[1] = w.y
+			return gpu.yes(w.is_down)+2*gpu.yes(w.went_down)+4*gpu.yes(w.went_up)+8*gpu.yes(w.over>=0||w.held!=0)
+		}
+		LETTER => { w.d.size = x[0] }
+		LOOK => { _look(w, a, colour, x) }
+		_ => { if w.now>=0 { return _item(w, op, colour, a, x, gpu.bytes_at(bytes, many)) } }
+	}
+	return 0
+}
+
+// a: 0 the box with its edge, 1 buttons, 2 fields, 3 text, below zero: all as usual again.
+fn _look(w: FlatWindows, a: int, colour: long, x: [f32]) {
+	if a==1 { w.look_button = colour }
+	if a==2 { w.look_field = colour }
+	if a==3 { w.look_text = colour }
+	if a==0 {
+		w.round_box = x[0]
+		w.round_item = x[1]
+		w.pad = x[2]
+		w.edge = colour
+	}
+	if a<0 {
+		w.round_box = -1.0
+		w.round_item = -1.0
+		w.pad = -1.0
+		w.edge = 0
+		w.look_button = 0
+		w.look_field = 0
+		w.look_text = 0
+	}
+}
+
+fn _item(w: FlatWindows, op: WindowDo, colour: long, a: int, x: [f32], b: [u8]) -> long {
+	match op {
+		TEXT => { text(w, a, colour, b) }
+		BUTTON => { return gpu.yes(button(w, b, colour, x[0], x[1], a)) }
+		CHECK => { return gpu.yes(check(w, b, a!=0)) }
+		SLIDE => { return gpu.yes(slide(w, b, x, a!=0)) }
+		DRAG => { return gpu.yes(drag(w, b, x)) }
+		HEADER => { return gpu.yes(header(w, b, a!=0, false)) }
+		TREE => { return gpu.yes(header(w, b, a!=0, true)) }
+		CHOICE => { return gpu.yes(choice(w, b, a!=0, x[0])) }
+		LIST => { return gpu.yes(list(w, b)) }
+		UNINDENT => { w.indent = max(w.indent-_step(w), 0.0) }
+		SEPARATOR => { separator(w) }
+		SPACE => { _put(w, x[0], x[1]) }
+		IMAGE => { image(w, a, x) }
+		EDIT => { return edit(w, b, a, x[0]) }
+		SAME_LINE => {
+			w.stays = true
+			w.gap = x[0]>=0.0 ? x[0] : 8.0*w.scale
+		}
+		WIDTH => {
+			w.item_wide = x[0]
+			w.lower = x[1]
+		}
+		SETTLE => { w.is_done = true }
+		PUSH => {
+			if w.id_count<_MOST_IDS {
+				var h: long = 77+a
+				for c in b { h = _mix(h, c) }
+				w.ids[w.id_count] = h
+				w.id_count++
+			}
+		}
+		POP => { w.id_count = max(w.id_count-1, 0) }
+		OFF => { w.off = max(w.off+a, 0) }
+		ITEM => {
+			x[0] = w.ix
+			x[1] = w.iy
+			x[2] = w.ix+w.iw
+			x[3] = w.iy+w.ih
+			return gpu.yes(w.is_over)+2*gpu.yes(w.is_held)+4*gpu.yes(w.is_held&&w.went_up)+8*gpu.yes(w.is_done)
+		}
+		ROOM => { // left in the line, then the window
+			let v = w.windows[w.now]
+			x[0] = max(w.right-(w.stays ? w.last_right+w.gap : w.left+w.indent), 0.0)
+			x[7] = w.stays ? w.line_y : w.bottom>w.line_y ? w.bottom+_between(w) : w.line_y
+			x[1] = max((v.fits_high!=0 ? w.y1 : v.y+v.high)-_pad(w)-x[7], 0.0)
+			x[2] = v.x
+			x[3] = v.y
+			x[4] = v.wide
+			x[5] = v.high
+			x[6] = w.stays ? w.last_right+w.gap : w.left+w.indent
+		}
+		_ => {}
+	}
+	return 0
+}
+
+test "a button is pressed when it is let go" {
+	let w = windows(fd.empty(), 1.0)
+	w.over = 0
+	w.now = 0
+	w.count = 1
+	w.windows[0].id = 5
+	w.x1 = 100.0
+	w.y1 = 100.0
+	w.iw = 50.0
+	w.ih = 20.0
+	_point(w, 10.0, 10.0, 1)
+	assert !_press(w, 7)&&w.is_held
+	finish(w)
+	_point(w, 12.0, 10.0, -1)
+	assert _press(w, 7)
+	finish(w)
+	assert !_press(w, 7)&&w.held==0
+	_point(w, 12.0, 10.0, 1)
+	_point(w, 12.0, 10.0, -1)
+	assert !_press(w, 7)
+	finish(w)
+	assert _press(w, 7)
+}
+
+test "a drag is done when it is let go" {
+	let w = windows(fd.empty(), 1.0)
+	w.held = 3
+	w.is_held = true
+	_note(w, 3, true)
+	assert !w.is_done
+	w.went_up = true
+	_note(w, 3, false)
+	assert w.is_done&&w.altered==0
+}
+
+test "writing in a field" {
+	let w = windows(fd.empty(), 1.0)
+	for c in [97, 98, 99, LEFT, BACK, HOME, 120] { _type(w, c, false) }
+	assert str(_part(w, 0, w.text_count))=="xac"&&w.caret==1&&w.is_changed
+	for c in [END+WITH_SHIFT, 122] { _type(w, c, false) }
+	assert str(_part(w, 0, w.text_count))=="xz"&&_type(w, ENTER, false)==ENTER
+	for c in [ENTER, 113, 113, 113, UP, 33] { _type(w, c, true) }
+	assert str(_part(w, 0, w.text_count))=="xz!\nqqq"
+	_type(w, ALL, true)
+	_type(w, DELETE, true)
+	assert w.text_count==0
+}

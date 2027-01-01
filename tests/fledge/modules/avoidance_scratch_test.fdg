@@ -1,0 +1,175 @@
+use crowd_rules
+use game/avoidance
+use game/components
+use game/crowd
+use game/dense_cell_lists as cells
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/units
+use game/vec
+
+fn _match(team: int) -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules:"{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}",
+		map_:"{\"size\":[8,8],\"players\":[{\"team\":1},{\"team\":"+str(team)+"}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]},{\"type\":\"pawn\",\"owner\":2,\"pos\":[2,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "avoidance scratch preserves match checksums" {
+	let r = _match(2)?
+	// Measured before the workspace change on ee9f86caab.
+	let fixed: [u64] = [14263433964337636867,10711240165763120972,10485708552055860237]
+	let floating: [u64] = [10442730732232793141,3737758799140365318,7424040795815536075]
+	let expected = num.FLOAT ? floating : fixed
+	for sum in expected {
+		assert run.step(r)
+		assert unchecked(u64(run.checksum(r)))==sum
+	}
+}
+
+test "avoidance scratch belongs to one game and rebuilds alliances after restore" {
+	let a = _match(1)?
+	let b = _match(2)?
+	avoidance.move_agents(a.g)
+	avoidance.move_agents(b.g)
+	let first = core.core_scratch(a.g).avoidance_allies
+	let second = core.core_scratch(b.g).avoidance_allies
+	assert len(first)==65536&&first[258]==1&&second[258]==0
+	let saved = run.write(a)
+	let snap = run.moment(a)
+	pairs.the(outside.simulation_player(a.g,2)).team = 2
+	avoidance.move_agents(a.g)
+	assert first[258]==0&&first[513]==0&&first[257]==1
+	run.go_back(a,snap)
+	avoidance.move_agents(a.g)
+	assert first[258]==1&&first[513]==1&&second[258]==0
+	pairs.the(outside.simulation_player(a.g,2)).team = 2
+	avoidance.move_agents(a.g)
+	assert first[258]==0&&run.read(a,saved)==""
+	avoidance.move_agents(a.g)
+	assert first[258]==1&&second[258]==0
+}
+
+test "avoidance scratch resets cell heads on resize and when agents disappear" {
+	let r = _match(1)?
+	avoidance.move_agents(r.g)
+	let work = core.core_scratch(r.g)
+	let grid = work.avoidance_cells
+	assert grid.w==8&&grid.h==8&&len(grid.next)==2&&len(grid.used)==2
+	let occupied = copy(grid.used)
+	// A smaller grid left by a previous build, followed by another shape
+	// with the same area as the match. Both must rebuild on the next step.
+	for w in [2,16] {
+		cells.build(grid,w,4,2,i=>0)
+		assert grid.head[0]==0&&grid.next[0]==1
+		avoidance.move_agents(r.g)
+		assert grid.w==8&&grid.h==8&&grid.head[0]== -1&&len(grid.used)==2
+		for c in occupied { assert grid.head[c]>=0 }
+	}
+	let second = r.g.mobile.owner[1]
+	let row = r.g.unit
+	let i = pools.row(row,second)
+	row.data[i].flags = row.data[i].flags|components.UNIT_OFF_MAP
+	avoidance.move_agents(r.g)
+	assert len(grid.used)==1&&len(grid.next)==1&&work.avoidance_allies[258]==0
+	assert grid.head[occupied[0]]== -1||grid.head[occupied[1]]== -1
+}
+
+test "avoidance scratch reuses rows across roster changes and empty ticks" {
+	let r = _match(2)?
+	let saved = run.write(r)
+	let first = r.g.mobile.owner[0]
+	let second = r.g.mobile.owner[1]
+	let row = r.g.unit
+	let i = pools.row(row,first)
+	let j = pools.row(row,second)
+	let work = core.core_scratch(r.g).avoidance_work
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==2
+	let slot = work.agents[0]
+	assert slot.e==first&&work.by_index[first.index]==0&&work.by_index[second.index]==1
+	slot.moving = true
+	slot.speed = num.one()
+	slot.goal = 11
+	slot.arrived = 12
+	row.data[i].flags = row.data[i].flags|components.UNIT_OFF_MAP
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==1
+	assert slot.e==second&&slot.owner==2&&!slot.moving&&slot.speed==num.zero()
+	assert slot.goal== -1&&slot.arrived== -1
+	assert work.by_index[second.index]==0
+	assert first.index>=len(work.by_index)||work.by_index[first.index]== -1
+	row.data[j].flags = row.data[j].flags|components.UNIT_OFF_MAP
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==0&&len(work.by_index)==0
+	assert run.read(r,saved)==""
+	avoidance.move_agents(r.g)
+	assert len(work.slots)==2&&len(work.agents)==2
+	assert slot.e==first&&slot.owner==1&&work.agents[1].e==second
+	assert work.by_index[first.index]==0&&work.by_index[second.index]==1
+}
+
+test "avoidance scratch resets solver buffers when a moving agent loses its neighbour" {
+	for pipelined in [false,true] {
+		let r = _match(2)?
+		let first = r.g.mobile.owner[0]
+		let second = r.g.mobile.owner[1]
+		let work = core.core_scratch(r.g).avoidance_work
+		pairs.the(r.g.core.rules).movement.pipelined_avoidance = pipelined
+		units.move_to(r.g,first,vec.V3 {x:num.of(6),y:num.zero(),z:num.one()},num.zero())
+		avoidance.move_agents(r.g)
+		assert work.agents[0].moving&&len(work.serial.nb)==1
+		if pipelined {
+			assert len(work.orca_solve_list)==1&&len(work.orca_nb)>0
+			assert r.g.core.avoidance_job!=none
+		} else {
+			assert len(work.serial.others)==1
+		}
+		let row = r.g.unit
+		let j = pools.row(row,second)
+		row.data[j].flags = row.data[j].flags|components.UNIT_OFF_MAP
+		r.g.tick += 1
+		avoidance.move_agents(r.g)
+		assert work.agents[0].moving&&len(work.serial.nb)==0
+		assert len(work.serial.others)==0&&len(work.serial.orca_row)==0
+		assert len(work.orca_solve_list)==0&&len(work.orca_nb)==0
+		assert r.g.core.avoidance_job==none
+	}
+}
+
+test "avoidance scratch packs only current solver rows and preserves velocities" {
+	let zero = num.zero()
+	let one = num.one()
+	let half = num.ratio(1,2)
+	let ahead = half
+	let step = num.of(20)
+	for count in [0,3,1,2,0] {
+		let place = vec.V2 { x:num.of(count), y:one }
+		let velocity = vec.V2 { x:half, y:zero }
+		let wish = vec.V2 { x:one, y:half }
+		let body = crowd.CrowdBody { place, velocity, wish, radius:half, speed:num.of(2) }
+		let others: [crowd.CrowdOther] = []
+		let rows: [num.Num] = []
+		// Independent packing as used before per-lane buffer reuse.
+		let me = [place.x,place.y,velocity.x,velocity.y,wish.x,wish.y,body.radius,body.speed,zero,zero]
+		for i in 0..count {
+			let o = crowd.CrowdOther {
+				place:vec.V2 {x:place.x+one,y:num.of(i)},
+				velocity:vec.V2 {x:num.of(-1),y:half},
+				radius:num.ratio(1,4),share:i==1 ? one : half
+			}
+			push(others,o)
+			for value in [o.place.x,o.place.y,o.velocity.x,o.velocity.y,o.radius,o.share] { push(rows,value) }
+		}
+		crowd_rules.avoid(me,rows,ahead,step)
+		let v = outside.crowd_keep_clear(body,others,ahead,step)
+		assert v.x==me[8]&&v.y==me[9]
+	}
+}

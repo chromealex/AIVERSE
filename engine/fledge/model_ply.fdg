@@ -1,0 +1,231 @@
+// Stanford PLY as text and as bytes in both orders, with elements and lists of any kind. Vertices have places, normals, texture
+// coordinates (s t, u v, texture_u ...) and colours (bytes as a screen has them, floats as light); faces have any number of corners,
+// their own texture coordinates and colours. A comment "TextureFile x.png" names the picture. Without normals they are made smooth.
+// The axes stay, as most programs have Y up, unless a comment says "up_axis Z" or "z_up".
+use model_draft
+use ply
+
+fn _whole_kind(k: ply.Kind) -> f64 {
+	return match k {
+		U16|I16 => 65535.0
+		U8|I8 => 255.0
+		_ => 4294967295.0
+	}
+}
+
+fn _light(v: f64, k: ply.Kind) -> f32 {
+	return k==ply.Kind.F32||k==ply.Kind.F64 ? f32(v) : model_draft.light(f32(v/_whole_kind(k)))
+}
+
+fn _alpha(v: f64, k: ply.Kind) -> f32 {
+	return k==ply.Kind.F32||k==ply.Kind.F64 ? f32(v) : f32(v/(k==ply.Kind.U16||k==ply.Kind.I16 ? 65535.0 : 255.0))
+}
+
+// Where the values of an element are among its properties, or -1.
+struct _Places {
+	at: [int] // x y z
+	normal: [int]
+	uv: [int]
+	colour: [int] // red green blue alpha
+	corners: int
+	corner_uv: int
+}
+
+fn _all(list: [int], count: int) -> bool {
+	for i in 0..count {
+		if list[i]<0 { return false }
+	}
+	return true
+}
+
+fn _places(e: ply.Element) -> _Places {
+	let p = _Places { at: [-1, -1, -1], normal: [-1, -1, -1], uv: [-1, -1], colour: [-1, -1, -1, -1], corners: -1, corner_uv: -1 }
+	for i in 0..len(e.properties) {
+		let name = e.properties[i].name
+		if e.name=="face"&&e.properties[i].list {
+			if name=="vertex_indices"||name=="vertex_index" { p.corners = i }
+			if name=="texcoord" { p.corner_uv = i }
+		}
+		if e.properties[i].list { continue }
+		if e.name=="vertex" {
+			match name {
+				"x" => p.at[0] = i
+				"y" => p.at[1] = i
+				"z" => p.at[2] = i
+				"nx" => p.normal[0] = i
+				"ny" => p.normal[1] = i
+				"nz" => p.normal[2] = i
+				"s"|"u"|"texture_u"|"texture_s" => p.uv[0] = i
+				"t"|"v"|"texture_v"|"texture_t" => p.uv[1] = i
+				"r" => p.colour[0] = i
+				"g" => p.colour[1] = i
+				"b" => p.colour[2] = i
+				"a" => p.colour[3] = i
+				_ => {}
+			}
+		}
+		match name {
+			"red"|"diffuse_red" => p.colour[0] = i
+			"green"|"diffuse_green" => p.colour[1] = i
+			"blue"|"diffuse_blue" => p.colour[2] = i
+			"alpha"|"diffuse_alpha" => p.colour[3] = i
+			_ => {}
+		}
+	}
+	return p
+}
+
+fn _colour(e: ply.Element, p: _Places, values: [f64]) -> int {
+	let c: [f32] = array(4, f32(1.0))
+	for i in 0..4 {
+		let k = p.colour[i]
+		if k>=0 { c[i] = i<3 ? _light(values[k], e.properties[k].kind) : _alpha(values[k], e.properties[k].kind) }
+	}
+	return model_draft.colour(c[0], c[1], c[2], c[3])
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	let opened = ply.open(file)?
+	let head = opened.head
+	let from = opened.from
+	for e in head.elements {
+		// Each item has a byte at least, two in text: a wrong count must not ask for memory without end.
+		if len(e.properties)>0&&(e.count<0||e.count>(len(file)-from)/(head.order==ply.TEXT ? 2 : 1)+1) {
+			fail($"element '{e.name}' count {e.count} exceeds the file size")
+		}
+	}
+
+	let d = model_draft.draft()
+	let body = ply.Body { bytes: model_draft.bytes(file, from, len(file)), order: head.order, text: model_draft.text(file, from) }
+	var has_normals = false
+	var has_uv = false
+	var own_corners = false // a corner is not shared by faces
+	let firsts: [int] = [] // of the corners of each face
+	let corners: [int] = []
+	let uv_firsts: [int] = []
+	let corner_uv: [f32] = []
+	let face_colours: [int] = []
+	for e in head.elements {
+		let is_vertex = e.name=="vertex"
+		let is_face = e.name=="face"
+		let p = _places(e)
+		let coloured = _all(p.colour, 3)
+		if is_vertex {
+			if !_all(p.at, 3) { fail("vertex element without x, y, z") }
+			has_normals = _all(p.normal, 3)
+			has_uv = _all(p.uv, 2)
+		}
+		if is_face {
+			if p.corners<0 { fail("face element without vertex_indices") }
+			own_corners = p.corner_uv>=0||coloured
+		}
+		if len(e.properties)==0 { continue }
+		let values: [f64] = array(len(e.properties), 0.0)
+		for _ in 0..int(e.count) {
+			if is_face {
+				push(firsts, len(corners))
+				if p.corner_uv>=0 { push(uv_firsts, len(corner_uv)) }
+			}
+			for i in 0..len(e.properties) {
+				let property = e.properties[i]
+				if !property.list {
+					values[i] = ply.value(body, property.kind)?
+					continue
+				}
+				let count = ply.value(body, property.count)?
+				if !(count>=0.0)||count>1000000.0 { fail($"bad list length in element '{e.name}'") }
+				for _ in 0..int(count) {
+					let v = ply.value(body, property.kind)?
+					if is_face&&i==p.corners {
+						push(corners, v>=0.0&&v<2147483647.0 ? int(v) : -1)
+					} else if is_face&&i==p.corner_uv {
+						push(corner_uv, f32(v))
+					}
+				}
+			}
+			if is_vertex {
+				var v = model_draft.vertex(vec3(f32(values[p.at[0]]), f32(values[p.at[1]]), f32(values[p.at[2]])), vec3(0.0))
+				if has_normals {
+					v.nx = f32(values[p.normal[0]])
+					v.ny = f32(values[p.normal[1]])
+					v.nz = f32(values[p.normal[2]])
+				}
+				if has_uv {
+					v.u = f32(values[p.uv[0]])
+					v.v = 1.0-f32(values[p.uv[1]])
+				}
+				if coloured { v.colour = _colour(e, p, values) }
+				push(d.vertices, v)
+			} else if is_face&&coloured {
+				push(face_colours, _colour(e, p, values))
+			}
+		}
+	}
+	if len(d.vertices)==0 { fail("no vertices") }
+	push(firsts, len(corners))
+	push(uv_firsts, len(corner_uv))
+	let own: [model_draft.DraftVertex] = []
+	for f in 0..len(firsts)-1 {
+		let first = firsts[f]
+		let count = firsts[f+1]-first
+		for i in first..first+count {
+			if corners[i]<0||corners[i]>=len(d.vertices) { fail($"face {f}: vertex index {corners[i]} out of range") }
+		}
+		let has_own_uv = f+1<len(uv_firsts)&&uv_firsts[f+1]-uv_firsts[f]>=count*2
+		for i in 2..count {
+			for k in 0..3 {
+				let c = k==0 ? 0 : i-2+k
+				if !own_corners {
+					push(d.indices, corners[first+c])
+					continue
+				}
+				var v = d.vertices[corners[first+c]]
+				if has_own_uv {
+					v.u = corner_uv[uv_firsts[f]+c*2]
+					v.v = 1.0-corner_uv[uv_firsts[f]+c*2+1]
+				}
+				if f<len(face_colours) { v.colour = face_colours[f] }
+				push(d.indices, len(own))
+				push(own, v)
+			}
+		}
+	}
+	if own_corners { d.vertices = own }
+	if len(uv_firsts)>1 { has_uv = true }
+	if len(d.indices)==0 { fail("no faces (point clouds are not supported)") }
+	if head.up_is_z {
+		for i in 0..len(d.vertices) {
+			model_draft.set_place(d.vertices, i, model_draft.upright(model_draft.place(d.vertices[i])))
+			model_draft.set_normal(d.vertices, i, model_draft.upright(model_draft.normal(d.vertices[i])))
+		}
+	}
+	if has_normals {
+		for i in 0..len(d.vertices) { model_draft.set_normal(d.vertices, i, model_draft.unit(model_draft.normal(d.vertices[i]))) }
+	} else {
+		model_draft.smooth(d.vertices, d.indices, 0, len(d.indices))
+	}
+	let m = model_draft.material("default")
+	if head.picture!="" {
+		m.picture = host.picture(head.picture, false)
+		if m.picture>=0&&!has_uv { host.warn("TextureFile without texture coordinates") }
+	}
+	push(d.materials, m)
+	let name = model_draft.stem(host.path)
+	let mesh = model_draft.mesh(name)
+	mesh.parts = [model_draft.part_from(d, 0, 0, 0)]
+	push(d.meshes, mesh)
+	push(d.nodes, model_draft.node(name, -1, 0))
+	return d
+}
+
+test "a triangle in text" {
+	let host = model_draft.no_host("a/b.ply")
+	let file = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0\n1 0 0 255 0 0\n0 1 0 255 0 0\n3 0 1 2\n"
+	if let d = read(file, host) {
+		assert len(d.vertices)==3&&d.vertices[2].nz==1.0&&d.vertices[1].x==1.0
+		assert d.vertices[0].colour==unchecked(int(long(0xff0000ff)))&&d.nodes[0].name=="b"
+	} else e {
+		assert e==""
+	}
+	if let _ = read(file[..len(file)-6], host) { assert false } else e { assert e=="unexpected end of file" }
+}

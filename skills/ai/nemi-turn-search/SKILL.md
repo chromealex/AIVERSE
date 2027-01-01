@@ -1,21 +1,25 @@
 ---
 name: nemi-turn-search
-description: Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move.
+description: Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games.
 ---
 
-# Turn search bots
+# Turn search
 
-Header: `<nemilib/bots/TurnSearch.h>`. Library catalog id `turn-search`, CMake target `NEMI::lib_turn_search`.
-Capability area T4 in `docs/capability-status.json`. Tests: `tests/libraries/policy_mechanics_tests.cpp`.
-
-Deterministic policy: Fixed/integer math, ascending ids, strictly increasing ticks; repeated or invalid input returns nullopt and leaves state untouched. Works in any project: the owner reports facts and applies outputs.
+The code is the package `gametree` of [Fledge](https://github.com/chromealex/fledge/tree/main/packages/gametree). The engine
+has no copy of its own. Capability area T4 in `docs/capability-status.json`.
 
 ## Use
 
-1. Write a rules adapter with actions, apply, side, terminal and evaluate (see the header).
-2. `alphaBeta(rules, state, maxDepth, nodeBudget)` or `mcts(rules, state, playouts, seed)`.
-3. `result.why` holds the score of every root action and the principal variation for move explanations.
+1. `fledge add https://github.com/chromealex/fledge --path packages/gametree`, then `use gametree` in the Fledge code of the game.
+2. Give the rules as named functions in a `gametree.Rules`: `moves`, `play` (makes a new state), `side`, `over` and `value`.
+3. `gametree.best_move(rules, state, depth, nodes)` looks all moves up to `depth` ahead and stops after `nodes` states.
+   `gametree.sampled_move(rules, state, random.pcg(seed, 0), limits)` plays random games; take it when `value` knows little.
+4. The result has the move, its score, the score of every first move (`scores`) and how the game may go on (`line`), so a bot can
+   explain its move.
+
+The same rules, state and limits give the same move on every machine. Of equally good moves the first in the order of `moves`
+wins, so give the moves in a fixed order.
 
 ## Limits
 
-Two-sided games; hidden information needs determinization by the owner (see card-games CardBot).
+Two sides that see everything. For hidden cards the owner first guesses a full state (see `cards-turns-bots`).

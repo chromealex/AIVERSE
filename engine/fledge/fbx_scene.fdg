@@ -1,0 +1,660 @@
+// The scene of an FBX file: its nodes in their order with their places, in metres with Y up, and which objects belong to which.
+// Nodes whose children do not take over their size, and nodes that move only their shapes, get helpers where that is needed.
+use fbx_objects
+use fbx_space
+
+struct Link {
+	from: int
+	to: int
+	from_prop: str
+	to_prop: str
+}
+
+enum Takes { all, by_axis, nothing } // of the size of its parent
+
+struct Node {
+	object: int
+	parent: int // the object of the parent, or -1
+	depth: int
+	children: [int]
+	takes: Takes
+	moves_shapes: bool // is the helper that moves the shapes of its parent
+	sizes: bool // is the helper with the size of its parent
+	shape_helper: int // the objects of its helpers, or -1
+	size_helper: int
+	inner: int // the child that moves its shapes, or -1
+	size_from: int // the node whose size this one takes too, or -1
+	evens: bool // its children undo its size
+	spaced: bool // turns before and after count
+	mesh: int // the object, or -1
+	seen: bool // a light or a camera is there
+	post_size: f64
+	first: bool // right below the root
+	local: fbx_space.Move
+	world: fbx_space.Matrix
+	shapes: fbx_space.Matrix // moves its shapes
+	bent: bool // `shapes` does something
+	materials: [int]
+}
+
+struct Scene {
+	objects: fbx_objects.Objects
+	links: [Link]
+	into: [[int]] // the links to each object, by property
+	out: [[int]]
+	nodes: [Node] // parents before their children; the first is the root
+	place: [int] // for each object its place in `nodes`, or -1
+	turn: fbx_space.Quat // of the whole scene
+	size: f64
+	rate: f64 // frames in a second
+}
+
+// What a place is made of.
+struct Parts {
+	at: fbx_space.Vec
+	turn: fbx_space.Vec
+	size: fbx_space.Vec
+	before: fbx_space.Vec
+	after: fbx_space.Vec
+	turn_pivot: fbx_space.Vec
+	turn_offset: fbx_space.Vec
+	size_pivot: fbx_space.Vec
+	size_offset: fbx_space.Vec
+	order: int
+}
+
+fn _zero() -> fbx_space.Vec = fbx_space.vec(0.0, 0.0, 0.0)
+
+fn vector(o: fbx_objects.Object, name: str, other: f64) -> fbx_space.Vec {
+	if let p = fbx_objects.look(o, name) { return fbx_space.vec(p.x, p.y, p.z) }
+	return fbx_space.vec(other, other, other)
+}
+
+fn is_part(kind: fbx_objects.Kind) -> bool {
+	return match kind {
+		fbx_objects.Kind.mesh|fbx_objects.Kind.curves|fbx_objects.Kind.other|fbx_objects.Kind.light|fbx_objects.Kind.camera => true
+		_ => false
+	}
+}
+
+fn node_of(s: Scene, object: int) -> Node = s.nodes[s.place[object]]
+
+fn is_root(s: Scene, n: Node) -> bool = n.parent<0
+
+// Helpers
+
+struct _Steady {
+	is: bool
+	at: [f64]
+}
+
+struct _Prepare {
+	all: fbx_objects.Objects
+	nodes: [Node]
+	place: [int]
+	uses: [int] // how many nodes use a part, or the most uses of a part of a node
+	fixed: [bool] // nodes with parts that can not be moved in themselves
+	parent: [int] // by object
+	child: [int] // the first one
+	next: [int]
+	uneven: [bool] // has children that do not take over its size
+	steady: [bool] // its size does not move
+	helped: [bool]
+}
+
+fn _node(o: fbx_objects.Object) -> Node {
+	let takes = match fbx_objects.whole(o, "InheritType", -1) {
+		0 => Takes.by_axis
+		2 => Takes.nothing
+		_ => Takes.all
+	}
+	return Node { object: o.index, parent: -1, depth: 0, children: [], takes: takes, moves_shapes: false, sizes: false, shape_helper: -1, size_helper: -1, inner: -1, size_from: -1,
+		evens: false, spaced: false, mesh: -1, seen: false, post_size: 1.0, first: false, local: fbx_space.still(), world: fbx_space.one(), shapes: fbx_space.one(),
+		bent: false, materials: [] }
+}
+
+fn _steady(all: fbx_objects.Objects, o: fbx_objects.Object) -> _Steady {
+	let gone = 0.0/0.0
+	let at = map(["X", "Y", "Z"], n => fbx_objects.real(o, "d|"+n, fbx_objects.real(o, n, gone)))
+	return _Steady { is: true, at: at }
+}
+
+// The curve of a value for Y moves its second number.
+fn axis(prop: str) -> int {
+	return match prop {
+		"Y"|"d|Y" => 1
+		"Z"|"d|Z" => 2
+		_ => 0
+	}
+}
+
+fn _find(all: fbx_objects.Objects, key: str) -> int = get(all.places, key, -1)
+
+fn _new_node(p: _Prepare, of: Node) -> Node {
+	let o = fbx_objects.made(p.all, fbx_objects.Kind.node, "", none)
+	let n = _node(o)
+	while len(p.place)<=o.index { push(p.place, -1) }
+	p.place[o.index] = len(p.nodes)
+	push(p.nodes, n)
+	fbx_objects.join(p.all, o.key, p.all.all[of.object].key)
+	return n
+}
+
+fn _shape_helper(p: _Prepare, n: Node) {
+	let o = p.all.all[n.object]
+	let at = vector(o, "GeometricTranslation", 0.0)
+	let turn = vector(o, "GeometricRotation", 0.0)
+	let size = vector(o, "GeometricScaling", 1.0)
+	if fbx_space.is(at, 0.0)&&fbx_space.is(turn, 0.0)&&fbx_space.is(size, 1.0) { return }
+	let h = _new_node(p, n)
+	let props = p.all.all[h.object].props
+	props["Lcl Rotation"] = fbx_objects.vector(turn.x, turn.y, turn.z)
+	props["Lcl Scaling"] = fbx_objects.vector(size.x, size.y, size.z)
+	props["Lcl Translation"] = fbx_objects.vector(at.x, at.y, at.z)
+	h.moves_shapes = true
+	n.shape_helper = h.object
+}
+
+fn _size_helper(p: _Prepare, n: Node) {
+	let h = _new_node(p, n)
+	h.sizes = true
+	n.size_helper = h.object
+	let from = p.all.all[n.object].props
+	let props = p.all.all[h.object].props
+	for name in ["GeometricRotation", "GeometricScaling", "GeometricTranslation", "Lcl Scaling"] {
+		if !has(from, name) { continue }
+		props[name] = from[name]
+		let k = ends_with(name, "Scaling") ? 1.0 : 0.0
+		let r = fbx_objects.vector(k, k, k)
+		r.kind = from[name].kind
+		r.flags = from[name].flags
+		from[name] = r
+	}
+}
+
+fn _count(p: _Prepare) {
+	let all = p.all
+	let values: {int: _Steady} = {}
+	for o in all.all { if o.kind==fbx_objects.Kind.value { values[o.index] = _steady(all, o) } }
+	for l in all.links {
+		let from = _find(all, l.from)
+		let to = _find(all, l.to)
+		if from<0||to<0||l.from_prop!="" { continue }
+		let a = all.all[from]
+		let b = all.all[to]
+		if l.to_prop=="" {
+			if b.kind!=fbx_objects.Kind.node { continue }
+			if is_part(a.kind) {
+				p.uses[from]++
+				if a.kind!=fbx_objects.Kind.mesh&&a.kind!=fbx_objects.Kind.curves { p.fixed[to] = true }
+			} else if a.kind==fbx_objects.Kind.node {
+				if p.parent[from]<0 {
+					p.parent[from] = to
+					p.next[from] = p.child[to]
+					p.child[to] = from
+				}
+				if p.place[to]!=0&&p.nodes[p.place[from]].takes!=Takes.all { p.uneven[to] = true }
+			}
+		} else if b.kind==fbx_objects.Kind.value&&a.kind==fbx_objects.Kind.curve {
+			if let c = a.curve {
+				let v = values[to]
+				let i = axis(l.to_prop)
+				if c.most-c.least>=0.001 {
+					v.is = false
+				} else {
+					let level = (c.least+c.most)*0.5
+					if v.at[i]!=v.at[i] { v.at[i] = level }
+					if abs(v.at[i]-level)>0.001 { v.is = false }
+				}
+			}
+		}
+	}
+	for l in all.links {
+		let from = _find(all, l.from)
+		let to = _find(all, l.to)
+		if from<0||to<0||l.from_prop!=""||all.all[to].kind!=fbx_objects.Kind.node { continue }
+		let a = all.all[from]
+		if l.to_prop=="" {
+			if is_part(a.kind) { p.uses[to] = max(p.uses[to], p.uses[from]) }
+		} else if a.kind==fbx_objects.Kind.value&&l.to_prop=="Lcl Scaling"&&p.steady[to] {
+			let v = values[from]
+			let size = vector(all.all[to], "Lcl Scaling", 1.0)
+			if !v.is||abs(v.at[0]-size.x)+abs(v.at[1]-size.y)+abs(v.at[2]-size.z)>=0.001 { p.steady[to] = false }
+		}
+	}
+}
+
+// The children that take over sizes by axis need helpers of their own then.
+fn _help_children(p: _Prepare, node: int) {
+	var at = p.child[node]
+	while at>=0&&at!=node {
+		let c = p.nodes[p.place[at]]
+		if (p.parent[at]!=node||c.takes==Takes.by_axis)&&!p.helped[at]&&c.takes!=Takes.all {
+			p.helped[at] = true
+			_size_helper(p, c)
+			c.evens = false
+			if p.child[at]>=0 {
+				at = p.child[at]
+				continue
+			}
+		}
+		while at!=node&&p.next[at]<0 { at = p.parent[at] }
+		if at!=node { at = p.next[at] }
+	}
+}
+
+fn _prepare(all: fbx_objects.Objects) -> _Prepare {
+	let n = len(all.all)
+	let p = _Prepare { all: all, nodes: [], place: array(n, -1), uses: array(n, 0), fixed: array(n, false), parent: array(n, -1), child: array(n, -1), next: array(n, -1),
+		uneven: array(n, false), steady: array(n, true), helped: array(n, false) }
+	for o in all.all {
+		if o.kind==fbx_objects.Kind.node {
+			p.place[o.index] = len(p.nodes)
+			push(p.nodes, _node(o))
+		}
+	}
+	let count = len(p.nodes)
+	_count(p)
+	let sizes = map(p.nodes, m => vector(all.all[m.object], "Lcl Scaling", 1.0))
+	for i in 0..count {
+		let m = p.nodes[i]
+		if p.uses[m.object]>1||p.fixed[m.object] { _shape_helper(p, m) }
+	}
+	for i in 0..count {
+		let m = p.nodes[i]
+		if !p.uneven[m.object]||m.size_helper>=0 { continue }
+		let size = sizes[i]
+		if abs(size.y-size.x)+abs(size.z-size.x)>=0.001||!p.steady[m.object]||abs(size.x)<=0.01 {
+			_size_helper(p, m)
+			_help_children(p, m.object)
+		} else if abs(size.x-1.0)>=0.001 {
+			m.evens = true
+		}
+	}
+	return p
+}
+
+// Links
+
+fn _part_of(all: fbx_objects.Objects, key: str) -> str {
+	return has(all.parts, key) ? all.parts[key] : key
+}
+
+// Before version 7 a property that no node has belongs to the part of the node.
+fn _owner(all: fbx_objects.Objects, key, prop: str) -> str {
+	if prop==""||fbx_objects.is_node_prop(prop) { return key }
+	let i = _find(all, key)
+	return i>=0&&fbx_objects.look(all.all[i], prop)!=none ? key : _part_of(all, key)
+}
+
+fn _links(p: _Prepare) -> [Link] {
+	let all = p.all
+	let out: [Link] = []
+	let old = all.version>0&&all.version<7000
+	for l in all.links {
+		var from = _find(all, old ? _owner(all, l.from, l.from_prop) : l.from)
+		let to_key = old ? _owner(all, l.to, l.to_prop) : l.to
+		var to = _find(all, to_key)
+		if from<0||to<0 { continue }
+		let kind = all.all[from].kind
+		if all.all[to].kind==fbx_objects.Kind.node {
+			if kind!=fbx_objects.Kind.node&&p.place[to]==0 { continue }
+			let given = p.nodes[p.place[to]]
+			if is_part(kind)&&given.shape_helper>=0 { to = given.shape_helper }
+			let n = p.nodes[p.place[to]]
+			if n.size_helper>=0 {
+				var moved = kind!=fbx_objects.Kind.value||l.to_prop=="Lcl Scaling"
+				if kind==fbx_objects.Kind.node {
+					let c = p.nodes[p.place[from]]
+					moved = !c.sizes&&c.takes==Takes.all
+				}
+				if moved { to = n.size_helper }
+			}
+			if old&&(kind==fbx_objects.Kind.skin||kind==fbx_objects.Kind.points_file) {
+				let part = _find(all, _part_of(all, to_key))
+				if part>=0 { to = part }
+			}
+		} else if kind==fbx_objects.Kind.node&&all.all[to].kind==fbx_objects.Kind.cluster {
+			let n = p.nodes[p.place[from]]
+			if n.size_helper>=0 { from = n.size_helper }
+		}
+		push(out, Link { from: from, to: to, from_prop: l.from_prop, to_prop: l.to_prop })
+	}
+	return out
+}
+
+fn _grouped(links: [Link], objects: int, into: bool) -> [[int]] {
+	let out: [[int]] = map(range(0, objects), i => [])
+	for i in 0..len(links) { push(out[into ? links[i].to : links[i].from], i) }
+	for list in out {
+		if len(list)<2 { continue }
+		if into {
+			sort_by(list, (a, b) => links[a].to_prop<links[b].to_prop||links[a].to_prop==links[b].to_prop&&links[a].from_prop<links[b].from_prop)
+		} else {
+			sort_by(list, (a, b) => links[a].from_prop<links[b].from_prop||links[a].from_prop==links[b].from_prop&&links[a].to_prop<links[b].to_prop)
+		}
+	}
+	return out
+}
+
+// Properties that move or get their value from others are marked, and made if the object does not have them.
+fn _mark(all: fbx_objects.Objects, links: [Link], into: [[int]]) {
+	for o in all.all {
+		// the last movement of a property gives its value
+		let given: {str: bool} = {}
+		for i in into[o.index] {
+			let l = links[i]
+			if l.to_prop=="" { continue }
+			let from = all.all[l.from]
+			let moves = l.from_prop==""&&from.kind==fbx_objects.Kind.value
+			if l.from_prop==""&&!moves { continue }
+			let flag = moves ? fbx_objects.ANIMATED : fbx_objects.CONNECTED
+			if !has(o.props, l.to_prop) { o.props[l.to_prop] = _missing(all, o, l.to_prop) }
+			let p = o.props[l.to_prop]
+			p.flags = p.flags|flag
+			if moves&&len(o.base)==0&&(p.flags&fbx_objects.NO_VALUE!=0||has(given, l.to_prop)) {
+				given[l.to_prop] = true
+				let k = l.to_prop=="Lcl Scaling" ? 1.0 : 0.0
+				let old = all.version<6000
+				p.x = old ? from.level : k
+				p.y = old ? from.level_y : k
+				p.z = old ? from.level_z : k
+				p.wide = 3
+				p.flags = p.flags&~fbx_objects.NO_VALUE
+			}
+		}
+	}
+}
+
+fn _missing(all: fbx_objects.Objects, o: fbx_objects.Object, name: str) -> fbx_objects.Prop {
+	let p = fbx_objects.prop(0, 0, 0.0, 0.0, 0.0, 0)
+	if has(o.base, name) {
+		let b = o.base[name]
+		return fbx_objects.Prop { kind: b.kind, flags: b.flags, wide: b.wide, whole: b.whole, x: b.x, y: b.y, z: b.z, w: b.w, text: "" }
+	}
+	if len(o.base)==0 { p.flags = fbx_objects.NO_VALUE }
+	return p
+}
+
+// What belongs to an object
+
+fn _up(s: Scene, object: int) -> int {
+	if s.place[object]>=0 {
+		let n = node_of(s, object)
+		return n.moves_shapes ? n.parent : -1
+	}
+	if !is_part(s.objects.all[object].kind) { return -1 }
+	let users = users_of(s, object)
+	return len(users)>0 ? users[0] : -1
+}
+
+fn _plain(s: Scene, object: int, kind: fbx_objects.Kind, out: [int], once: bool) {
+	for i in s.into[object] {
+		let l = s.links[i]
+		if l.to_prop!=""||l.from_prop!="" { break }
+		if s.objects.all[l.from].kind==kind&&!(once&&contains(out, l.from)) { push(out, l.from) }
+	}
+}
+
+// The objects of a kind that are linked to this one, and with `up` also those of its node.
+fn given(s: Scene, object: int, kind: fbx_objects.Kind, up, once: bool) -> [int] {
+	let out: [int] = []
+	var at = object
+	while at>=0 {
+		_plain(s, at, kind, out, once)
+		at = up ? _up(s, at) : -1
+	}
+	return out
+}
+
+// The nodes that an object is linked to.
+fn users_of(s: Scene, object: int) -> [int] {
+	return linked_to(s, object, fbx_objects.Kind.node)
+}
+
+fn linked_to(s: Scene, object: int, kind: fbx_objects.Kind) -> [int] {
+	let out: [int] = []
+	for i in s.out[object] {
+		let l = s.links[i]
+		if l.to_prop!=""||l.from_prop!="" { break }
+		if s.objects.all[l.to].kind==kind&&!contains(out, l.to) { push(out, l.to) }
+	}
+	return out
+}
+
+// The materials of a mesh, or else of the nodes above it.
+fn materials_of(s: Scene, mesh: int) -> [int] {
+	let out: [int] = []
+	var at = mesh
+	while at>=0&&len(out)==0 {
+		_plain(s, at, fbx_objects.Kind.material, out, false)
+		at = _up(s, at)
+	}
+	return out
+}
+
+// The textures of a mesh and of the nodes above it.
+fn textures_of(s: Scene, mesh: int) -> [int] {
+	let out: [int] = []
+	var at = mesh
+	while at>=0 {
+		for i in s.into[at] {
+			let l = s.links[i]
+			if l.to_prop!=""||l.from_prop!="" { break }
+			let kind = s.objects.all[l.from].kind
+			if kind==fbx_objects.Kind.texture||kind==fbx_objects.Kind.layers { push(out, l.from) }
+		}
+		at = _up(s, at)
+	}
+	return out
+}
+
+fn objects_of(s: Scene, kind: fbx_objects.Kind) -> [int] {
+	let out: [int] = []
+	for o in s.objects.all { if o.kind==kind { push(out, o.index) } }
+	return out
+}
+
+// The order of the nodes
+
+fn _order(p: _Prepare, links: [Link], into: [[int]]) -> ! {
+	let nodes = p.nodes
+	let root = nodes[0].object
+	for n in nodes { if n.object!=root { n.parent = root } }
+	for n in nodes {
+		for i in into[n.object] {
+			let l = links[i]
+			if l.to_prop!=""||l.from_prop!="" { break }
+			if p.all.all[l.from].kind==fbx_objects.Kind.node { nodes[p.place[l.from]].parent = n.object }
+		}
+	}
+	for n in nodes {
+		var depth = 0
+		var at = n.parent
+		while at>=0 {
+			let up = nodes[p.place[at]]
+			depth += up.depth+1
+			if up.depth>0 { break }
+			if depth>len(nodes) { fail("Cyclic node hierarchy") }
+			at = up.parent
+		}
+		n.depth = depth
+	}
+	sort_by(nodes, (a, b) => _earlier(a, b))
+	for i in 0..len(nodes) { p.place[nodes[i].object] = i }
+}
+
+fn _earlier(a, b: Node) -> bool {
+	if a.depth!=b.depth { return a.depth<b.depth }
+	if a.parent!=b.parent { return a.parent<b.parent }
+	if a.moves_shapes!=b.moves_shapes { return a.moves_shapes }
+	if a.sizes!=b.sizes { return a.sizes }
+	return a.object<b.object
+}
+
+fn _family(s: Scene) {
+	for n in s.nodes {
+		if n.parent>=0 {
+			let up = node_of(s, n.parent)
+			push(up.children, n.object)
+			if n.moves_shapes { up.inner = n.object }
+			if n.takes==Takes.by_axis { n.size_from = up.object }
+			if n.takes==Takes.nothing { n.size_from = up.size_from }
+		}
+		for i in s.into[n.object] {
+			let l = s.links[i]
+			if l.to_prop!=""||l.from_prop!="" { break }
+			let kind = s.objects.all[l.from].kind
+			if kind==fbx_objects.Kind.mesh { n.mesh = l.from }
+			if kind==fbx_objects.Kind.light||kind==fbx_objects.Kind.camera { n.seen = true }
+			if kind==fbx_objects.Kind.material { push(n.materials, l.from) }
+		}
+	}
+}
+
+// Axes, units and places
+
+fn _setting(all: fbx_objects.Objects, name: str) -> fbx_objects.Prop? {
+	if has(all.settings, name) { return all.settings[name] }
+	return none
+}
+
+// Two for each axis, up and down; 6 if it is not known.
+fn _way(all: fbx_objects.Objects, name: str) -> int {
+	var axis: long = 3
+	var sign: long = 2
+	if let p = _setting(all, name) { axis = p.whole }
+	if let p = _setting(all, name+"Sign") { sign = p.whole }
+	return axis<0||axis>2 ? 6 : int(axis)*2+(sign>0 ? 0 : 1)
+}
+
+fn _round(v: f64) -> f64 {
+	for t in [0.0, 1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9] {
+		let gap = max(t*9.5367431640625e-7, 7.52316384526264005e-37)
+		if v>=t-gap&&v<=t+gap { return t }
+	}
+	return v
+}
+
+const _RATES = 18
+
+fn _rate(all: fbx_objects.Objects) -> f64 {
+	let rates: [f64] = [30.0, 120.0, 100.0, 60.0, 50.0, 48.0, 30.0, 30.0, 29.97, 29.97, 25.0, 24.0, 1000.0, 23.976, 24.0, 96.0, 72.0, 59.94]
+	var mode = 11
+	if let p = _setting(all, "TimeMode") { if p.whole>=0&&p.whole<_RATES { mode = int(p.whole) } }
+	if mode!=14 { return rates[mode] }
+	if let p = _setting(all, "CustomFrameRate") { return p.x }
+	return 24.0
+}
+
+fn _axes(s: Scene) {
+	let all = s.objects
+	let right = _way(all, "CoordAxis")
+	let up = _way(all, "UpAxis")
+	let front = _way(all, "FrontAxis")
+	var root = fbx_space.still()
+	let good = right<6&&up<6&&front<6&&right/2!=up/2&&up/2!=front/2&&right/2!=front/2
+	if good&&(right!=0||up!=2||front!=4) {
+		let m = array(12, 0.0)
+		m[right/2*3] = right%2==0 ? 1.0 : -1.0
+		m[up/2*3+1] = up%2==0 ? 1.0 : -1.0
+		m[front/2*3+2] = front%2==0 ? 1.0 : -1.0
+		root = fbx_space.move_of(fbx_space.of_columns(fbx_space.at(m, 0), fbx_space.at(m, 1), fbx_space.at(m, 2), _zero()))
+	}
+	var unit = 1.0
+	if let p = _setting(all, "UnitScaleFactor") { unit = p.x }
+	unit = _round(unit*0.01)
+	let k = unit<=0.0 ? 1.0 : _round(unit)
+	s.turn = root.turn
+	s.size = min(min(root.size.x*k, root.size.y*k), root.size.z*k)
+}
+
+fn parts(o: fbx_objects.Object) -> Parts {
+	return Parts { at: vector(o, "Lcl Translation", 0.0), turn: vector(o, "Lcl Rotation", 0.0), size: vector(o, "Lcl Scaling", 1.0), before: vector(o, "PreRotation", 0.0),
+		after: vector(o, "PostRotation", 0.0), turn_pivot: vector(o, "RotationPivot", 0.0), turn_offset: vector(o, "RotationOffset", 0.0), size_pivot: vector(o, "ScalingPivot", 0.0),
+		size_offset: vector(o, "ScalingOffset", 0.0), order: fbx_objects.choice(o, "RotationOrder", 0, 6) }
+}
+
+// The place of a node with these parts and the size of the helper of its parent.
+fn placed(s: Scene, n: Node, p: Parts, size: fbx_space.Vec) -> fbx_space.Move {
+	let t = fbx_space.still()
+	t.size = t.size*n.post_size
+	fbx_space.shift(t, p.size_pivot*-1.0)
+	fbx_space.grow(t, p.size)
+	fbx_space.shift(t, p.size_pivot)
+	fbx_space.shift(t, p.size_offset)
+	fbx_space.shift(t, p.turn_pivot*-1.0)
+	if n.spaced {
+		fbx_space.turn_back(t, p.after)
+		fbx_space.turn_by(t, p.turn, p.order)
+		fbx_space.turn_by(t, p.before, 0)
+	} else {
+		fbx_space.turn_by(t, p.turn, 0)
+	}
+	fbx_space.shift(t, p.turn_pivot)
+	fbx_space.shift(t, p.turn_offset)
+	fbx_space.shift(t, fbx_space.times(p.at, size))
+	if n.first { fbx_space.turn(t, s.turn) }
+	t.at = t.at*s.size
+	return t
+}
+
+// The size that a helper takes from another one, or 1.
+fn _taken(s: Scene, n: Node) -> fbx_space.Vec {
+	if n.sizes {
+		let from = node_of(s, n.parent).size_from
+		if from>=0 {
+			let helper = node_of(s, from).size_helper
+			if helper>=0 { return node_of(s, helper).local.size }
+		}
+	}
+	return fbx_space.vec(1.0, 1.0, 1.0)
+}
+
+fn _nearest(v: fbx_space.Vec) -> f64 {
+	var k = v.x
+	if abs(v.y-1.0)<abs(k-1.0) { k = v.y }
+	if abs(v.z-1.0)<abs(k-1.0) { k = v.z }
+	return k
+}
+
+fn _shapes(s: Scene, n: Node) {
+	let o = s.objects.all[n.object]
+	let t = fbx_space.still()
+	fbx_space.grow(t, vector(o, "GeometricScaling", 1.0))
+	fbx_space.turn_by(t, vector(o, "GeometricRotation", 0.0), 0)
+	fbx_space.shift(t, vector(o, "GeometricTranslation", 0.0))
+	t.at = t.at*s.size
+	n.bent = !fbx_space.is_nowhere(t)
+	if n.bent { n.shapes = fbx_space.of_move(t) }
+}
+
+fn _place(s: Scene) {
+	for n in s.nodes {
+		if n.parent<0 { continue }
+		let o = s.objects.all[n.object]
+		let up = node_of(s, n.parent)
+		n.first = n.depth<=1
+		if up.evens&&n.takes==Takes.nothing { n.post_size = 1.0/_nearest(vector(s.objects.all[up.object], "Lcl Scaling", 1.0)) }
+		_shapes(s, n)
+		n.spaced = fbx_objects.whole(o, "RotationActive", 1)!=0&&fbx_objects.whole(o, "RotationSpaceForLimitOnly", 0)==0
+		let helper = up.size_helper
+		n.local = placed(s, n, parts(o), helper>=0 ? node_of(s, helper).local.size : fbx_space.vec(1.0, 1.0, 1.0))
+		n.local.size = fbx_space.times(n.local.size, _taken(s, n))
+		n.world = up.world*fbx_space.of_move(n.local)
+	}
+}
+
+fn read(all: fbx_objects.Objects) -> Scene! {
+	let p = _prepare(all)
+	let links = _links(p)
+	let into = _grouped(links, len(all.all), true)
+	_mark(all, links, into)
+	_order(p, links, into)?
+	let s = Scene { objects: all, links: links, into: into, out: _grouped(links, len(all.all), false), nodes: p.nodes, place: p.place, turn: fbx_space.no_turn(), size: 1.0, rate: _rate(all) }
+	while len(s.place)<len(all.all) { push(s.place, -1) }
+	_family(s)
+	_axes(s)
+	_place(s)
+	return s
+}

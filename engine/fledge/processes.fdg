@@ -1,0 +1,200 @@
+// What the processes of the world (ECHO, AETHER, CIRCUIT, CROWD, EVOLVE, GRANULAR, IMPRINT, MORPH, SOCIETY) have in common, and small rules of whole
+// numbers (engine/world/WorldProcesses.h). A process works on a copy of its rows: a step that is refused leaves the world as it was.
+use ecs
+use graphs
+
+// How a step ended.
+const REFUSED = 0
+const NOTHING = 1
+const CHANGED = 2
+
+const NEVER = 4294967295 // a row that no step has seen
+
+fn within(v, most: long) -> bool = v>=0&&v<=most
+fn near(v, most: long) -> bool = v>=-most&&v<=most
+fn held(v, most: long) -> long = v<-most ? -most : v>most ? most : v
+
+// The rows in the order of their entities, so that no result depends on the order in which components came.
+fn in_order(owner: [ecs.Entity]) -> [int] {
+	let n = len(owner)
+	let rows = array(n, 0)
+	var sorted = true
+	for i in 0..n {
+		rows[i] = i
+		sorted = sorted&&(i==0||_packed(owner[i-1])<_packed(owner[i]))
+	}
+	if sorted { return rows }
+	let keys = array(n, long(0))
+	for i in 0..n { keys[i] = _packed(owner[i]) }
+	sort_by(rows, r => keys[r])
+	return rows
+}
+
+fn _packed(e: ecs.Entity) -> long = long(e.gen)<<32|long(e.index)
+
+// Whether a step may go: `same` of `n` rows had this tick already. A part of them means that a step was cut off.
+fn turn(same, n: int) -> int = same==n ? NOTHING : same>0 ? REFUSED : CHANGED
+
+// Gases or other things that go along ways to where there is less. Kind k has in place i `mass[k*places+i]`.
+struct Ways {
+	from, to: [int]
+	cap: [long]
+	lean: [long] // for each way and kind, in thousandths of the mean of both ends, what is added to the difference; or empty
+}
+
+const MOVES = 0
+const TRANSFERS = 1
+const KINDS = 2
+
+// All kinds read what was there at the start; what comes in goes on at the next step. False changes nothing.
+fn spread(mass: [long], places: int, ways: Ways, work: [int]) -> bool {
+	let kinds = len(mass)/max(places, 1)
+	for m in mass {
+		if m<0 { return false }
+	}
+	for w in 0..len(ways.from) {
+		if ways.from[w]<0||ways.from[w]>=places||ways.to[w]<0||ways.to[w]>=places||ways.cap[w]<0 { return false }
+	}
+	let change = array(len(mass), long(0))
+	let left = copy(mass)
+	let used = array(kinds, false)
+	for w in 0..len(ways.from) {
+		if ways.from[w]==ways.to[w]||ways.cap[w]==0 { continue }
+		var moved = false
+		for k in 0..kinds {
+			let a = k*places+ways.from[w]
+			let b = k*places+ways.to[w]
+			var head = mass[a]-mass[b]
+			if len(ways.lean)>0 { head += (mass[a]+mass[b])/2*ways.lean[w*kinds+k]/1000 }
+			if head<=1 { continue }
+			let some = min(head/2, min(ways.cap[w], left[a]))
+			if some==0 { continue }
+			if change[a]<-LAST-1+some||change[b]>LAST-some { return false }
+			change[a] -= some
+			change[b] += some
+			left[a] -= some
+			used[k] = true
+			moved = true
+			work[TRANSFERS] += 1
+		}
+		if moved { work[MOVES] += 1 }
+	}
+	for i in 0..len(mass) {
+		if change[i]>0&&mass[i]>LAST-change[i] { return false }
+	}
+	for i in 0..len(mass) { mass[i] += change[i] }
+	for k in 0..kinds {
+		if used[k] { work[KINDS] += 1 }
+	}
+	return true
+}
+
+const LAST: long = 9223372036854775807
+
+// `pos` nearer to `rest` by `stiffness` thousandths of the way; none if that cannot be counted.
+fn relaxed(pos, rest: long, stiffness: long) -> long? {
+	if stiffness<0||stiffness>1000 { return none }
+	if rest>0&&pos<-LAST-1+rest||rest<0&&pos>LAST+rest { return none }
+	let d = rest-pos
+	let step = d/1000*stiffness+d%1000*stiffness/1000
+	if step>0&&pos>LAST-step||step<0&&pos<-LAST-1-step { return none }
+	return pos+step
+}
+
+// How loud a sound is at each place, -1 where it is not heard. `ways` have in `cap` what they take.
+fn loudness(places, source: int, power: long, ways: Ways) -> [long]? {
+	if source<0||source>=places||power<0 { return none }
+	let near: [[graphs.Edge]] = []
+	for _ in 0..places { push(near, []) }
+	for w in 0..len(ways.from) {
+		if ways.from[w]<0||ways.from[w]>=places||ways.to[w]<0||ways.to[w]>=places||ways.cap[w]<0 { return none }
+		if ways.cap[w]<=power { push(near[ways.from[w]], graphs.Edge { to: ways.to[w], cost: ways.cap[w] }) }
+	}
+	if let found = graphs.nearest(near, [graphs.Source { vertex: source, cost: 0, id: 0 }], min(power, LAST-1)) {
+		for i in 0..places { found.distance[i] = found.id[i]<0 ? -1 : power-found.distance[i] }
+		return found.distance
+	}
+	return none
+}
+
+// Each asks in turn for the first free place of its list `wish[first[i]..first[i+1]]`; -1 for none.
+fn given(first, wish: [int], places: int) -> [int] {
+	let used = array(places, false)
+	let out = array(len(first)-1, -1)
+	for i in 0..len(out) {
+		for w in first[i]..first[i+1] {
+			let p = wish[w]
+			if p<0||p>=places||used[p] { continue }
+			used[p] = true
+			out[i] = p
+			break
+		}
+	}
+	return out
+}
+
+// Marks all that can be reached from what is marked. False if a way leads nowhere.
+fn reach(live: [u8], ways: Ways) -> bool {
+	let next: [[int]] = []
+	let queue: [int] = []
+	for i in 0..len(live) {
+		push(next, [])
+		if live[i]!=0 { push(queue, i) }
+	}
+	for w in 0..len(ways.from) {
+		if ways.from[w]<0||ways.from[w]>=len(live)||ways.to[w]<0||ways.to[w]>=len(live) { return false }
+		push(next[ways.from[w]], ways.to[w])
+	}
+	var at = 0
+	while at<len(queue) {
+		for v in next[queue[at]] {
+			if live[v]!=0 { continue }
+			live[v] = 1
+			push(queue, v)
+		}
+		at += 1
+	}
+	return true
+}
+
+// Grains fall one row down, as far as there is room.
+fn fall(cells: [long], width, height: int, capacity: long) -> bool {
+	if width<=0||height<=0||width>len(cells)/height||width*height!=len(cells)||capacity<0 { return false }
+	for v in cells {
+		if v<0||v>capacity { return false }
+	}
+	for up in 0..height-1 {
+		let y = height-1-up
+		for x in 0..width {
+			let moved = min(cells[(y-1)*width+x], capacity-cells[y*width+x])
+			cells[(y-1)*width+x] -= moved
+			cells[y*width+x] += moved
+		}
+	}
+	return true
+}
+
+// What is left after `ticks` of wear; none for a number below 0.
+fn aged(durability, loss, ticks: long) -> long? {
+	if durability<0||loss<0||ticks<0 { return none }
+	return loss==0||ticks<=durability/loss ? durability-loss*ticks : 0
+}
+
+test "what comes in goes on at the next step" {
+	let mass: [long] = [100, 0, 0]
+	let ways = Ways { from: [0, 1], to: [1, 2], cap: [30, 30], lean: [] }
+	let work = [0, 0, 0]
+	assert spread(mass, 3, ways, work)
+	assert mass[0]==70&&mass[1]==30&&mass[2]==0&&work[TRANSFERS]==1
+}
+
+test "the first of a list that is free" {
+	let g = given([0, 2, 4, 4], [1, 0, 1, 5], 2)
+	assert g[0]==1&&g[1]==-1&&g[2]==-1
+}
+
+test "sound takes the way that loses least" {
+	if let l = loudness(3, 0, 100, Ways { from: [0, 1, 0], to: [1, 2, 2], cap: [30, 20, 90], lean: [] }) {
+		assert l[1]==70&&l[2]==50
+	} else { assert false }
+}

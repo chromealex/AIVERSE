@@ -1,20 +1,19 @@
 // TerraWeave Horizon HLOD: one coarse terrain mesh and a shared forest-cluster
-// silhouette atlas covering several kilometres. CPU-only deterministic bake.
+// silhouette atlas covering several kilometres. CPU-only deterministic bake, drawn in engine/fledge/horizon.fdg.
 // Forest cover is evaluated at coarse resolution, NOT one tree at a time.
 #pragma once
+#include "engine/world/fledge/Horizon.h"
 #include "engine/world/TerraWeave.h"
 #include "engine/world/TerraWeavePhenology.h"
 #include "engine/world/VegetationOwnershipCatalog.h"
 #include <memory>
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <tuple>
 #include <span>
-#include <map>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -162,46 +161,6 @@ inline uint32_t checkedSquareRootCeil(uint32_t count) {
     uint32_t x=1;
     while (uint64_t(x)*x<count) ++x;
     return x;
-}
-inline uint32_t rgba(uint32_t r,uint32_t g,uint32_t b) {
-    return 0xff000000u | ((b&255u)<<16) | ((g&255u)<<8) | (r&255u);
-}
-inline uint32_t biomeColor(Biome biome, int32_t heightCm, uint64_t noise) {
-    uint32_t r=83, g=127, b=63;
-    switch(biome) {
-        case Biome::Ocean: r=42;g=74;b=117;break;
-        case Biome::Tundra: r=131;g=137;b=126;break;
-        case Biome::Desert: r=193;g=169;b=114;break;
-        case Biome::Grassland: r=105;g=145;b=72;break;
-        case Biome::Forest: r=52;g=99;b=50;break;
-        case Biome::Wetland: r=68;g=110;b=73;break;
-        case Biome::Alpine: r=116;g=121;b=116;break;
-    }
-    if (heightCm>240000) {r=196;g=199;b=194;}
-    const int k=int((noise>>24)%21)-10;
-    const auto add=[k](uint32_t c)->uint32_t {
-        return static_cast<uint32_t>(std::clamp(int(c)+k,0,255));
-    };
-    return rgba(add(r),add(g),add(b));
-}
-inline uint32_t smoothCoverage(int64_t value, int64_t start, int64_t end) {
-    if (end<=start) return value>=end ? 255u : 0u;
-    if (value<=start) return 0u;
-    if (value>=end) return 255u;
-    // Q16 smoothstep; deterministic integer CPU baker.
-    const int64_t t=(value-start)*65536/(end-start);
-    const int64_t t2=t*t/65536;
-    const int64_t eased=t2*(3*65536-2*t)/65536;
-    return static_cast<uint32_t>(eased*255/65536);
-}
-inline uint32_t canopyStrength(Biome b) {
-    switch(b) {
-        case Biome::Forest: return 230;
-        case Biome::Wetland: return 180;
-        case Biome::Grassland: return 85;
-        case Biome::Tundra: return 30;
-        default: return 0;
-    }
 }
 } // namespace horizon_detail
 
@@ -392,23 +351,6 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
     validateHorizonSettings(s);
     const CanopyPhenology phenology=source ? source->phenology : CanopyPhenology{};
     validateCanopyPhenology(phenology);
-    const auto heightSample = [&](int64_t x, int64_t z) -> int32_t {
-        const int32_t h = source && source->heightAtCm ?
-            source->heightAtCm(x, z) : heightAtCm(terrain, x, z);
-        if (h < -kWorldLimitCm || h > kWorldLimitCm)
-            throw std::out_of_range("TerraWeave Horizon sampled height extent");
-        return h;
-    };
-    const auto biomeSample = [&](int64_t x, int64_t z) -> Biome {
-        return source && source->biomeAt ?
-            source->biomeAt(x, z) : climateAt(terrain, biomes, x, z).biome;
-    };
-    const auto canopyAllowed = [&](int64_t x, int64_t z) {
-        if(source&&source->vegetationOwnership&&
-           !source->vegetationOwnership->owns(VegetationOwner::Horizon,x,z))return false;
-        return !source || !source->allowsCanopyAt ||
-               source->allowsCanopyAt(x, z);
-    };
     if (cameraXcm < -kWorldLimitCm || cameraXcm > kWorldLimitCm ||
         cameraZcm < -kWorldLimitCm || cameraZcm > kWorldLimitCm)
         throw std::out_of_range("TerraWeave Horizon observer");
@@ -502,325 +444,21 @@ inline HorizonBake bakeHorizon(const TerrainSettings& terrain,
     }
     if(compatible)out.atlasRgba=previous->atlasRgba;
     else out.atlasRgba.assign(size_t(atlasSide)*atlasSide*4,0);
+    detail::checkTerrain(terrain);
+    detail::checkBiomes(biomes);
+    if(!(source&&source->heightAtCm)&&std::abs(int64_t(terrain.baseHeightCm))+terrain.reliefCm>kWorldLimitCm)
+        throw std::out_of_range("TerraWeave Horizon sampled height extent");
     out.clusters.reserve(possible);
-    using ClusterId=std::tuple<int64_t,int64_t,int32_t>;
-    std::map<ClusterId,HorizonCluster> original;
-    if(compatible)for(const auto& cluster:previous->clusters)
-        original.emplace(ClusterId{cluster.centerXcm,cluster.centerZcm,
-                                    cluster.tileSizeCm},cluster);
-    // Samples span the full cluster plus nearby slope/canopy neighbours.
-    // Conservative extra half-tile prevents a modified boundary from
-    // retaining stale silhouettes in the adjacent tile.
-    const auto dirtyAt = [&](int64_t x,int64_t z,int64_t padding)->bool {
-        for(const RectCm& r:edited)
-            if(x+padding>=r.minX && x-padding<r.maxX &&
-               z+padding>=r.minZ && z-padding<r.maxZ)return true;
-        return false;
-    };
-
-    const auto addLayer = [&](int32_t cell,uint32_t count,int32_t minDistance,
-                              int32_t maxDistance,uint64_t salt,bool middle,uint32_t atlasBase) {
-        const int64_t centerCellX=detail::floorDiv(cameraXcm,cell);
-        const int64_t centerCellZ=detail::floorDiv(cameraZcm,cell);
-        const int64_t half=count/2;
-        for (uint32_t iz=0;iz<count;++iz)
-            for (uint32_t ix=0;ix<count;++ix) {
-                const int64_t gx=centerCellX+int64_t(ix)-half;
-                const int64_t gz=centerCellZ+int64_t(iz)-half;
-                const int64_t x=gx*cell+cell/2;
-                const int64_t z=gz*cell+cell/2;
-                const int64_t dx=x-cameraXcm,dz=z-cameraZcm;
-                const int64_t dist2=dx*dx+dz*dz;
-                if (dist2<int64_t(minDistance)*minDistance ||
-                    dist2>=int64_t(maxDistance)*maxDistance)continue;
-                // Spatial alpha-to-coverage: each cluster's silhouette
-                // progressively appears/disappears through world-stable
-                // pixel dithering, without one draw per cluster or a
-                // new alpha-blended shader. The near geometry retains
-                // ownership up to closeForestEndCm.
-                const int64_t dist=static_cast<int64_t>(std::sqrt(
-                    static_cast<double>(dist2)));
-                uint32_t visibility=255;
-                if(middle) {
-                    const uint32_t begin=horizon_detail::smoothCoverage(
-                        dist,s.closeForestEndCm-s.nearBlendCm,
-                        s.closeForestEndCm);
-                    const uint32_t end=255u-horizon_detail::smoothCoverage(
-                        dist,s.middleForestEndCm-s.tierBlendCm/2,
-                        s.middleForestEndCm+(s.tierBlendCm-s.tierBlendCm/2));
-                    visibility=begin*end/255u;
-                } else {
-                    visibility=horizon_detail::smoothCoverage(
-                        dist,s.middleForestEndCm-s.tierBlendCm/2,
-                        s.middleForestEndCm+(s.tierBlendCm-s.tierBlendCm/2));
-                }
-                if(!visibility)continue;
-                if (x-cell/2<-kWorldLimitCm+100 ||
-                    z-cell/2<-kWorldLimitCm+100 ||
-                    x+cell/2>kWorldLimitCm-100 ||
-                    z+cell/2>kWorldLimitCm-100)continue;
-
-                if(out.ownershipRevision&&visibility==255)
-                    out.evaluatedOwnershipTiles.push_back({gx*cell,gz*cell,cell,middle});
-                const uint32_t firstSlot=
-                    (atlasBase+iz*count+ix)*s.orientationViews;
-                const uint32_t slotsPerRow=atlasSide/s.atlasTilePixels;
-                const uint32_t px=(firstSlot%slotsPerRow)*s.atlasTilePixels;
-                const uint32_t py=(firstSlot/slotsPerRow)*s.atlasTilePixels;
-                const uint32_t sideSlot=firstSlot+
-                    (s.orientationViews==2?1u:0u);
-                const uint32_t pxSide=(sideSlot%slotsPerRow)*s.atlasTilePixels;
-                const uint32_t pySide=(sideSlot/slotsPerRow)*s.atlasTilePixels;
-                if(compatible && !dirtyAt(x,z,cell)) {
-                    const auto old=original.find(ClusterId{x,z,cell});
-                    if(old!=original.end())out.clusters.push_back(old->second);
-                    continue; // old atlas pixels and metadata remain valid
-                }
-                if(compatible) {
-                    for(uint32_t view=0;view<s.orientationViews;++view) {
-                        const uint32_t slot=firstSlot+view;
-                        const uint32_t tileX=(slot%slotsPerRow)*s.atlasTilePixels;
-                        const uint32_t tileY=(slot/slotsPerRow)*s.atlasTilePixels;
-                        for(uint32_t row=0;row<s.atlasTilePixels;++row) {
-                            const size_t at=(size_t(tileY+row)*atlasSide+tileX)*4;
-                            std::fill_n(out.atlasRgba.begin()+at,
-                                        size_t(s.atlasTilePixels)*4,uint8_t(0));
-                        }
-                    }
-                }
-                // Coarse vegetation sample: one evaluation per column. Never
-                // instantiate individual distant trees or their ECS components.
-                const auto biome=biomeSample(x,z);
-                const uint32_t density=horizon_detail::canopyStrength(biome);
-                if (!density)continue;
-                const uint64_t tileHash=detail::hash2(gx,gz,terrain.seed^salt);
-                if ((tileHash&255u)>=density)continue;
-                int32_t low=std::numeric_limits<int32_t>::max();
-                int32_t high=std::numeric_limits<int32_t>::min();
-                for (int a=-1;a<=1;++a)for(int b=-1;b<=1;++b) {
-                    const int32_t h=heightSample(x+a*cell/3,z+b*cell/3);
-                    low=std::min(low,h);high=std::max(high,h);
-                }
-                const int32_t bottom=low-250;
-                const int32_t top=high+s.canopyHeightCm+500;
-                if (top-bottom>200000)continue; // prevent absurd giant billboard
-                // Set when any crown sample passes ownership/authoring; a
-                // tile owned entirely by another vegetation owner (e.g. the
-                // near forest) publishes no Horizon cluster.
-                bool canopyOwned=false;
-                // Atlas position is derived from the fixed region lattice
-                // rather than the number of visible clusters. Changing a
-                // road mask or biome can no longer move unrelated UV tiles.
-                for(uint32_t orientation=0;orientation<s.orientationViews;++orientation) {
-                    const uint32_t tileSlot=firstSlot+orientation;
-                    const uint32_t tilePx=(tileSlot%slotsPerRow)*s.atlasTilePixels;
-                    const uint32_t tilePy=(tileSlot/slotsPerRow)*s.atlasTilePixels;
-                // A canopy is a mixture of small overlapping crowns, not
-                // one vertical rectangle per image column. All shapes use
-                // stable world-cell hashes and integer pixel coverage:
-                // camera motion cannot change their profile until a whole
-                // region is explicitly rebaked.
-                const int32_t heightRange=std::max(1,top-bottom);
-                const uint32_t p=s.atlasTilePixels;
-                const uint32_t crownCount=3u+(p/6u)*s.crownDetail;
-                for(uint32_t crown=0;crown<crownCount;++crown) {
-                    const uint64_t h=detail::hash2(
-                        gx*257+int64_t(crown),gz*131+int64_t(crown)/3,
-                        terrain.seed^salt^0x4c45414643524f57ULL^
-                        (uint64_t(orientation)*0x9e3779b97f4a7c15ULL));
-                    const uint32_t column=2u+static_cast<uint32_t>(
-                        (h&65535ULL)*(p-4u)/65536ULL);
-                    const int64_t axisSample=
-                        int64_t(column)*cell/(p-1);
-                    const int64_t sampleX=orientation==0 ?
-                        gx*cell+axisSample : x;
-                    const int64_t sampleZ=orientation==1 ?
-                        gz*cell+axisSample : z;
-                    if (!canopyAllowed(sampleX, sampleZ)) continue;
-                    canopyOwned=true;
-                    const auto subBiome=biomeSample(sampleX,sampleZ);
-                    const bool needleShape=subBiome==Biome::Tundra ||
-                        (subBiome==Biome::Forest&&((h>>47)&3ULL)==0);
-                    const uint32_t seasonalCover=canopyCoverPermille(
-                        phenology,needleShape);
-                    const uint32_t coverage=static_cast<uint32_t>(
-                        uint64_t(horizon_detail::canopyStrength(subBiome))*
-                        seasonalCover/1000u);
-                    if (((h>>16)&255ULL)>=coverage)continue;
-                    const int32_t surface=heightSample(sampleX,sampleZ);
-                    const int32_t crownCm=std::max<int32_t>(220,
-                        int64_t(s.canopyHeightCm)*
-                        (68+int32_t((h>>27)%60))/100);
-                    const int32_t heightCenter=surface+crownCm*66/100-bottom;
-                    const int32_t imageY=int32_t(p-1)-
-                        int32_t(int64_t(heightCenter)*p/heightRange);
-                    const int32_t rx=std::max<int32_t>(2,int32_t(p/11u)+
-                        int32_t((h>>40)%4));
-                    const int32_t ry=std::clamp<int32_t>(
-                        int32_t(int64_t(crownCm)*p*52/
-                                (int64_t(heightRange)*100)),2,
-                        std::max<int32_t>(2,int32_t(p/3u)));
-                    const int32_t loX=std::max<int32_t>(1,int32_t(column)-rx);
-                    const int32_t hiX=std::min<int32_t>(int32_t(p)-2,
-                                                        int32_t(column)+rx);
-                    const int32_t loY=std::max<int32_t>(1,imageY-ry);
-                    const int32_t hiY=std::min<int32_t>(int32_t(p)-2,imageY+ry);
-                    for(int32_t row=loY;row<=hiY;++row) {
-                        const int32_t dy=row-imageY;
-                        // Conifer tapers at the top while broadleaf crowns
-                        // remain rounded/elliptical.
-                        const int32_t width=needleShape ?
-                            std::max<int32_t>(1,rx*(dy+ry+1)/(2*ry+1)) : rx;
-                        for(int32_t col=loX;col<=hiX;++col) {
-                            const int32_t dx=col-int32_t(column);
-                            const int64_t ellipse=
-                                int64_t(dx)*dx*4096/(int64_t(width)*width)+
-                                int64_t(dy)*dy*4096/(int64_t(ry)*ry);
-                            if(ellipse>4096)continue;
-                            // One-pixel soft coverage for alpha mask filtering.
-                            const uint32_t alpha=ellipse<=3277 ? 255u :
-                                static_cast<uint32_t>(
-                                    (4096-ellipse)*255/819);
-                            if(alpha<128u)continue;
-                            // Stable world-space pixel threshold. A single
-                            // shared atlas remains sufficient; coverage in
-                            // the transition band has no extra geometry.
-                            if(visibility<255u &&
-                                (detail::hash2(gx*4096+col,gz*4096+row,
-                                    terrain.seed^salt^0x4449544845524c4fULL)
-                                    &255ULL)>=visibility)continue;
-                            const size_t at=(size_t(tilePy+uint32_t(row))*
-                                atlasSide+tilePx+uint32_t(col))*4;
-                            const int32_t shade=std::clamp<int32_t>(
-                                12-int32_t(ellipse/260)+
-                                (imageY-row)*3+int32_t((h>>52)%17)-8,
-                                -30,40);
-                            const int32_t baseGreen=subBiome==Biome::Tundra
-                                ? 92 : subBiome==Biome::Wetland ? 102 : 89;
-                            const uint8_t green=static_cast<uint8_t>(
-                                std::clamp(baseGreen+shade,40,158));
-                            const uint8_t red=static_cast<uint8_t>(
-                                std::clamp(28+shade/3,14,68));
-                            const uint8_t blue=static_cast<uint8_t>(
-                                std::clamp(25+shade/4,16,65));
-                            // Painter's order is stable; silhouettes overlap
-                            // naturally and do not add card geometry.
-                            if(alpha>=out.atlasRgba[at+3] ||
-                                ((h>>55)&1ULL)==0) {
-                                out.atlasRgba[at]=tintCanopyChannel(
-                                    red,phenology.tintRPermille);
-                                out.atlasRgba[at+1]=tintCanopyChannel(
-                                    green,phenology.tintGPermille);
-                                out.atlasRgba[at+2]=tintCanopyChannel(
-                                    blue,phenology.tintBPermille);
-                                out.atlasRgba[at+3]=static_cast<uint8_t>(alpha);
-                            }
-                        }
-                    }
-                    // Occasional thin exposed trunk helps break the flat
-                    // "hedge wall" outline, without generating real trees.
-                    if((h&3ULL)==0) {
-                        const int32_t groundRow=int32_t(p-1)-
-                            int32_t(int64_t(surface-bottom)*p/heightRange);
-                        const int32_t trunkStart=std::max(imageY,0);
-                        for(int32_t row=trunkStart;row<=std::min<int32_t>(
-                                groundRow,int32_t(p)-2);++row) {
-                            const size_t at=(size_t(tilePy+uint32_t(row))*
-                                atlasSide+tilePx+column)*4;
-                            if(out.atlasRgba[at+3])continue;
-                            out.atlasRgba[at]=47;
-                            out.atlasRgba[at+1]=37;
-                            out.atlasRgba[at+2]=24;
-                            out.atlasRgba[at+3]=255;
-                        }
-                    }
-                }
-                }
-                if(source&&source->vegetationOwnership&&!canopyOwned)continue;
-                out.clusters.push_back({x,z,cell,bottom,top,
-                    px,py,pxSide,pySide,s.atlasTilePixels,
-                    static_cast<uint8_t>(density)});
-            }
-    };
-    addLayer(s.middleTileCm,s.middleTilesPerSide,
-             std::max(0,s.closeForestEndCm-s.nearBlendCm),
-             s.middleForestEndCm+s.tierBlendCm/2,
-             0x9c6f54574d49444dULL,true,0u);
-    const int64_t halfTerrainSide=regionSide/2;
-    // A snapped terrain heightfield may be offset from the camera by
-    // several grid steps. The far canopy ring must remain inside the
-    // guaranteed covered terrain footprint, including its one-grid-step
-    // rounding margin, or a bare sky/forest crack can appear at one edge.
-    const int64_t terrainStep=(regionSide+s.terrainResolution-1)/
-                              s.terrainResolution;
-    const int64_t maxCenterOffset=
-        (int64_t(s.terrainGridSnapSteps)+1)*terrainStep/2;
-    const int64_t safeTerrainRadius=std::max<int64_t>(
-        s.middleForestEndCm+1,halfTerrainSide-maxCenterOffset);
-    const int32_t farRadius=static_cast<int32_t>(
-        s.distantTerrain
-        ? std::min<int64_t>(halfTerrainSide,safeTerrainRadius)
-        : halfTerrainSide);
-    addLayer(s.distantTileCm,s.distantTilesPerSide,
-             s.middleForestEndCm-s.tierBlendCm/2,
-             farRadius,0x9c6f54574641524dULL,false,
-             s.middleTilesPerSide*s.middleTilesPerSide);
-
+    fledge::bakeHorizonCards(out,terrain,biomes,s,source,compatible ? previous : nullptr,edited);
     if(s.distantTerrain) {
-        const uint32_t n=s.terrainResolution;
+        const size_t n=s.terrainResolution;
         if(source && source->ownsNearTerrainRect) {
             if(compatible)out.nearOwnedQuads=previous->nearOwnedQuads;
-            else out.nearOwnedQuads.resize(size_t(n)*n,0);
-            for(uint32_t z=0;z<n;++z)
-                for(uint32_t x=0;x<n;++x) {
-                    const int64_t minX=lattice.worldX(x);
-                    const int64_t minZ=lattice.worldZ(z);
-                    const int64_t maxX=lattice.worldX(int64_t(x)+1);
-                    const int64_t maxZ=lattice.worldZ(int64_t(z)+1);
-                    if(compatible && !dirtyAt((minX+maxX)/2,
-                                              (minZ+maxZ)/2,
-                                              regionSide/n+1))
-                        continue;
-                    out.nearOwnedQuads[size_t(z)*n+x]=
-                        source->ownsNearTerrainRect(minX,minZ,maxX,maxZ)
-                            ? uint8_t(1):uint8_t(0);
-                }
+            else out.nearOwnedQuads.resize(n*n,0);
         }
         if(compatible)out.terrainVertices=previous->terrainVertices;
-        else out.terrainVertices.resize(size_t(n+1)*(n+1));
-        for(uint32_t z=0;z<=n;++z)
-            for(uint32_t x=0;x<=n;++x) {
-                const int64_t wx=lattice.worldX(x),wz=lattice.worldZ(z);
-                // Every normal needs ghost-neighbor heights, including
-                // outside this region. Clamp only at global world limits.
-                const int64_t xL=std::clamp(lattice.worldX(int64_t(x)-1),
-                    -kWorldLimitCm,kWorldLimitCm);
-                const int64_t xR=std::clamp(lattice.worldX(int64_t(x)+1),
-                    -kWorldLimitCm,kWorldLimitCm);
-                const int64_t zL=std::clamp(lattice.worldZ(int64_t(z)-1),
-                    -kWorldLimitCm,kWorldLimitCm);
-                const int64_t zR=std::clamp(lattice.worldZ(int64_t(z)+1),
-                    -kWorldLimitCm,kWorldLimitCm);
-                const int64_t pad=regionSide/n+1;
-                if(compatible && !dirtyAt(wx,wz,pad))continue;
-                const int32_t h=heightSample(wx,wz);
-                const auto biome=biomeSample(wx,wz);
-                const uint32_t color=horizon_detail::biomeColor(
-                    biome,h,detail::hash2(
-                        detail::floorDiv(wx,51200),
-                        detail::floorDiv(wz,51200),terrain.seed));
-                const auto slope=[&](int32_t l,int32_t r,int64_t distance) {
-                    if(distance<=0)return int32_t(0);
-                    return static_cast<int32_t>(std::clamp<int64_t>(
-                        (int64_t(l)-r)*1000/distance,-1000000,1000000));
-                };
-                const int32_t sx=slope(heightSample(xL,wz),
-                                        heightSample(xR,wz),xR-xL);
-                const int32_t sz=slope(heightSample(wx,zL),
-                                        heightSample(wx,zR),zR-zL);
-                out.terrainVertices[size_t(z)*(n+1)+x]={
-                    wx,wz,h,color,sx,sz};
-            }
+        else out.terrainVertices.resize((n+1)*(n+1));
+        fledge::bakeHorizonGround(out,terrain,biomes,s,source,compatible,edited);
     }
     return out;
 }

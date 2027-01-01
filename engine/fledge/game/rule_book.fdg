@@ -1,0 +1,136 @@
+// What the readers of the parts of a game's rules share: seconds as ticks, numbers that must not be below zero, names of the unit types. A
+// reader takes a document (rules_doc.fdg) and gives the rules as the systems of a match hold them, or tells what is wrong and where.
+use game_data as data
+use game_rows as doc
+use game/game_data
+use game/num
+use rules_doc
+
+struct Names {
+	types: [str]
+	structures: [bool]
+	abilities: [str]
+	tags: [str]
+	statuses: [str] // those that the rules name
+	damage_types: [str]
+}
+
+fn names_of(r: game_data.Rules) -> Names {
+	let abilities: [str] = []
+	for t in r.types { for a in t.abilities { push(abilities, a.id) } }
+	return Names {
+		types: map(r.types, t => t.id), structures: map(r.types, t => t.structure), abilities, tags: r.tag_names,
+		statuses: map(r.statuses[..r.user_statuses], s => s.id), damage_types: r.damage_types
+	}
+}
+
+struct Reader { b: rules_doc.Book[num.Num], names: Names, rate: long }
+
+fn at(r: Reader, j: doc.At, key: str) -> doc.At = rules_doc.at(r.b, j, key)
+fn has_key(r: Reader, j: doc.At, key: str) -> bool = rules_doc.has(r.b, j, key)
+fn word(r: Reader, j: doc.At, key, other: str) -> str = rules_doc.text(r.b, j, key, other)
+fn flag(r: Reader, j: doc.At, key: str, other: bool) -> bool = rules_doc.flag(r.b, j, key, other)
+fn whole(r: Reader, j: doc.At, key: str, other: long) -> long! = rules_doc.whole(r.b, j, key, other)
+fn within(r: Reader, j: doc.At, key: str, other, low, high: long) -> long! { return max(low, min(rules_doc.whole(r.b, j, key, other)?, high)) }
+fn number(r: Reader, j: doc.At, key: str, other: num.Num) -> num.Num! = rules_doc.number(r.b, j, key, other)
+fn value(r: Reader, j: doc.At) -> num.Num! = rules_doc.as_real(r.b, j, num.zero())
+fn text(r: Reader, j: doc.At) -> str = rules_doc.as_text(r.b, j, "")
+fn is_object(r: Reader, j: doc.At) -> bool = rules_doc.is_object(r.b, j)
+fn is_list(r: Reader, j: doc.At) -> bool = rules_doc.is_list(r.b, j)
+fn is_text(r: Reader, j: doc.At) -> bool = rules_doc.is_text(r.b, j)
+fn is_null(r: Reader, j: doc.At) -> bool = rules_doc.is_null(r.b, j)
+fn items(r: Reader, j: doc.At, key: str) -> [doc.At] = rules_doc.items(r.b, at(r, j, key))
+fn members(r: Reader, j: doc.At, key: str) -> [rules_doc.Member] = rules_doc.members(r.b, at(r, j, key))
+fn texts(r: Reader, j: doc.At, key: str) -> [str] = map(items(r, j, key), x => text(r, x))
+
+fn no(where, what: str) -> ! { fail(where+": "+what) }
+
+fn not_negative(r: Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
+	let v = number(r, j, key, other)?
+	if v<num.zero() { no(where+"."+key, "must not be negative")? }
+	return v
+}
+
+fn _half() -> num.Num = num.ratio(1, 2)
+
+fn ticks(r: Reader, s: num.Num) -> long = s<=num.zero() ? long(0) : num.floored(num.times(s, r.rate)+_half())&4294967295
+
+const _TEN_MINUTES: long = 36000
+const HOURS: long = 3600000
+
+fn seconds(r: Reader, j: doc.At, key: str, other: long, where: str) -> long! = seconds_to(r, j, key, other, where, _TEN_MINUTES)
+
+// Seconds as ticks, `most` of them; `other` are ticks.
+fn seconds_to(r: Reader, j: doc.At, key: str, other: long, where: str, most: long) -> long! {
+	if !has_key(r, j, key) { return other }
+	let t = ticks(r, not_negative(r, j, key, num.zero(), where)?)
+	if t>most { no(where+"."+key, "too long")? }
+	return t
+}
+
+// A factor in thousandths, 1000 for no change.
+fn thousandths(r: Reader, j: doc.At, key: str, other: long, where: str, high: long) -> long! {
+	if !has_key(r, j, key) { return other }
+	let v = num.floored(num.times(not_negative(r, j, key, num.zero(), where)?, 1000)+_half())
+	if v>high { no(where+"."+key, "too large")? }
+	return v
+}
+
+fn index_of(list: [str], name: str) -> int {
+	for i in 0..len(list) { if list[i]==name { return i } }
+	return -1
+}
+
+fn unit_type(r: Reader, id, where: str) -> int! {
+	let t = index_of(r.names.types, id)
+	if t<0 { no(where, "unknown unit type '"+id+"'")? }
+	return t
+}
+
+// The place of a unit type, for the parts that call it plainly a type.
+fn some_type(r: Reader, id, where: str) -> int! {
+	let t = index_of(r.names.types, id)
+	if t<0 { no(where, "unknown type '"+id+"'")? }
+	return t
+}
+
+fn positive(r: Reader, j: doc.At, key: str, other: num.Num, where: str) -> num.Num! {
+	let v = number(r, j, key, other)?
+	if v<=num.zero() { no(where+"."+key, "must be positive")? }
+	return v
+}
+
+// Puts x behind all that do not come after it.
+fn place[T](list: [T], x: T, before: fn(T, T) -> bool) {
+	push(list, x)
+	var i = len(list)-1
+	while i>0&&before(x, list[i-1]) {
+		list[i] = list[i-1]
+		i -= 1
+	}
+	list[i] = x
+}
+
+fn status(r: Reader, id, where: str) -> int! {
+	let s = index_of(r.names.statuses, id)
+	if s<0 { no(where, "unknown status '"+id+"' (rules \"statuses\")")? }
+	return s
+}
+
+// A reader of a text of its own, for tests.
+fn over(text: str, types: [str]) -> Reader! {
+	let names = Names { types, structures: map(types, t => false), abilities: ["slam"], tags: ["small"], statuses: ["stun"], damage_types: ["normal"] }
+	if let y = doc.open(data.bytes_of(text)) {
+		return Reader { b: rules_doc.Book { doc: y, one: num.one(), hears: false, tell: (a, b, c, d) => _nothing(), given: len(y.rows) }, names, rate: 20 }
+	}
+	fail("not a document")
+}
+
+fn _nothing() {}
+
+fn why_not[T](x: T!) -> str {
+	return match x {
+		ok(v) => ""
+		err(e) => e
+	}
+}

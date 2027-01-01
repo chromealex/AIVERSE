@@ -22,6 +22,7 @@
 // Owned by Renderer3D (`Renderer3D::lights`): add lights between beginScene() and render().
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -34,6 +35,8 @@
 #include "InteriorVolumes.h"
 #include "GpuOwnedMemory.h"
 #include "OffscreenTargetLifetime.h"
+
+struct LampOld;
 
 namespace nemi::render {
 class LocalVsmCasterPages;
@@ -145,15 +148,17 @@ public:
     bool updateStaticLightGrid(const StaticLightGrid& grid, const std::vector<uint32_t>& changedTexels);
     void setIndirectQuality(IndirectQuality q) { indirectQuality_=q; }
     bool setStaticRadiance(float3 points, float3 sun, float3 sky);
-    bool hasStaticLightGrid()const noexcept{return staticGrid_.valid();}
-    bool staticPointLightsActive() const { return staticGrid_.valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }
+    bool hasStaticLightGrid()const noexcept{return grid().valid();}
+    bool staticPointLightsActive() const { return grid().valid() && linearScene_ && (quality_ == LightQuality::High || (quality_ == LightQuality::Medium && indirectQuality_ == IndirectQuality::Mobile)); }
     void setNightGlow(float g) { nightGlow_ = g; }   // extra emissive multiplier (0 by day)
     // Rooms that do not see the open sky (InteriorVolumes.h): the hemisphere ambient is occluded inside,
     // let in again near their doorways. At most kMaxInteriorVolumes; false (unchanged) when invalid.
     bool setInteriorVolumes(const std::vector<InteriorVolume>& volumes) {
         if (volumes.size() > size_t(kMaxInteriorVolumes)) return false;
         for (const auto& v : volumes) if (!interior_volume::validate(v).empty()) return false;
-        interiorVolumes_ = volumes; return true;
+        interiorVolumes_ = volumes;
+        interior_volume::pack(interiorVolumes_, u_.interiorInfo, u_.interior);
+        return true;
     }
     const std::vector<InteriorVolume>& interiorVolumes() const { return interiorVolumes_; }
     void setUnlitTint(float3 t) { unlitTint_ = t; }  // 2D sprites have no sun: day/night is a tint
@@ -168,8 +173,8 @@ public:
         struct Contact {
             float3 center;
             float halfX=0, halfZ=0, strength=0;
-            bool box=false;
             float softness=0.5f;
+            bool box=false; // last: lamp_frame.fdg reads the memory as it is
         };
         std::vector<PointLight> lights;
         std::vector<Contact> contacts;
@@ -206,7 +211,7 @@ public:
     // Conservative read-only admission before the actual spot selection.
     // False means no currently submitted candidate for this pass.
     bool spotShadowRequested()const {
-        return quality_==LightQuality::High&&dev_&&spotShadow_.valid()&&spotShadowSize_>=64&&
+        return quality_==LightQuality::High&&dev_&&spotShadow().valid()&&spotShadowSize_>=64&&
             std::any_of(lights_.begin(),lights_.end(),[](const PointLight& l){
                 return l.shadowMode!=ShadowVisibilityMode::Off&&l.spot()&&l.intensity>=0.2f&&(l.rank>=0?l.rank:l.intensity)>0.f&&l.radius>0.f;
             });
@@ -234,7 +239,7 @@ public:
     bool rayTracingSnapshot(LightUniforms& uniforms, gfx::TextureHandle& texture);
     // Borrow already rendered current-view lighting, without water or
     // approximate reflected light-map lobes.
-    bool rasterSurfaceLightingAvailable()const noexcept{return dev_&&black_.valid();}
+    bool rasterSurfaceLightingAvailable()const noexcept{return dev_&&black().valid();}
     bool rasterSurfaceSnapshot(gfx::Device& d,LightUniforms& uniforms,gfx::TextureHandle& texture);
     // Post target negotiation can change the static-grid choice.
     void refreshRasterSurfaceMapIfNeeded();
@@ -260,7 +265,7 @@ public:
     // Diagnostic only: read the *actual planar reflection RTT* after
     // Renderer3D::render() finishes. Fails rather than substitute screen
     // pixels when the LDR reflection target is not current/available.
-    // Does not give ownership of reflColor_ to the caller.
+    // Does not give ownership of it to the caller.
     bool requestPlanarReflectionColorReadback(gfx::Device::ColorReadFn callback) const;
     void drawHalos(const mat4& viewProj, bool decals = true);  // inside the main pass, after the opaque scene
 
@@ -275,33 +280,26 @@ private:
     // light position xz, ground y, shadowed flag (the spot that has the shadow map)
     struct MapVertex { float x, y, u, v, r, g, b, a, dx, dy, dz, h, co, ci, rad, pad, lx, lz, gy, sh; };
     struct HaloVertex { float x, y, z, u, v, r, g, b, a; };
-    void createMap(int size);
     void retireTarget(gfx::TextureHandle color,
                       gfx::TextureHandle depth={}) noexcept;
-    // Dynamic vertex data is appended (ring) instead of rewritten: Metal keeps one copy of a dynamic
-    // buffer per frame in flight, so two uploads in one frame (water reflection + main pass, or the
-    // editor's two views) would overwrite each other. Returns the byte offset to draw from.
-    size_t stream(gfx::BufferHandle buf, size_t& cursor, size_t capacity, const void* data, size_t bytes);
     void pickPixelLights();
 
     gfx::Device* dev_ = nullptr;
     OffscreenTargetRetirement* targetRetirement_=nullptr; // borrowed
     uint64_t standaloneTargetOrphans_=0,standaloneRetirementIdleFailures_=0;
-    gfx::ShaderHandle shader_, haloShader_;
-    gfx::ShaderHandle localVsmMapShader_{};
-    gfx::PipelineHandle localVsmMapPipe_{};
+    std::array<uint32_t, 27> own_{};   // what lies on the card and where the next corners go, engine/fledge/lamp_draw.fdg
+    gfx::TextureHandle black() const { return {own_[14]}; }
+    gfx::TextureHandle spotShadow() const { return {own_[17]}; }
+    gfx::TextureHandle mirror() const { return {own_[18]}; }
+    gfx::TextureHandle grid() const { return {own_[22]}; }
+    bool renew(LampOld old);           // lets go of the textures that were replaced
+    void takeAway(int at);
     bool localVsmMapAttempted_=false;
     std::shared_ptr<LocalVsmLegacyLightMapState> localVsmMap_;
     bool ensureLocalVsmMapPipeline();
-    gfx::PipelineHandle pipe_, haloPipe_;
-    gfx::BufferHandle vb_, haloVB_;
-    size_t vbCursor_ = 0, haloCursor_ = 0, beamCursor_ = 0, decalCursor_ = 0;
-    size_t vbCap_ = 0, smallCap_ = 0;
-    gfx::TextureHandle map_, mapDepth_, black_, spotShadow_;
     int spotShadowSize_ = 0, shadowLight_ = -1;       // index in lights_ of the shadowed spot
     uint32_t shadowKey_ = 0;
     mat4 spotVP_;
-    void createSpotShadow(int size);
     int mapSize_ = 0;
     LightQuality quality_ = LightQuality::Medium;
     IndirectQuality indirectQuality_=IndirectQuality::High;
@@ -312,17 +310,11 @@ private:
     std::vector<PointLight> lights_;
     std::vector<PointLight> haloOnly_;   // addHalo: glow sprites without light
     std::vector<PreparedFrame::Contact> contacts_;
-    std::vector<uint8_t> perPixel_;
-    std::vector<uint32_t> prevKeys_;   // per-pixel set of the last frame (sorted)
+    uint32_t keptKeys_[kMaxPixelLights]{};  // keys of the per-pixel set of the last frame, 0 = none
+    std::vector<int32_t> routes_, drawn_;    // for each light, and for each one in the map: its entry in localVsmMap_ or -1
     std::vector<MapVertex> verts_;
-    std::vector<HaloVertex> halos_, decals_;
-    gfx::ShaderHandle decalShader_, beamShader_;
-    gfx::PipelineHandle decalPipe_, beamPipe_;
-    std::vector<HaloVertex> beams_;
-    gfx::BufferHandle beamVB_;
-    gfx::BufferHandle decalVB_;
+    std::vector<HaloVertex> glows_;   // corners of what is drawn next: dark spots, beams or halos
     bool contact_ = true;
-    gfx::TextureHandle reflColor_, reflDepth_,secondaryReflColor_,secondaryReflDepth_;
     int reflW_ = 0, reflH_ = 0,secondaryReflW_=0,secondaryReflH_=0;
     float viewW_ = 1, viewH_ = 1;
     bool linearScene_ = false, reflectionLinear_ = false;
@@ -330,7 +322,6 @@ private:
     float nereidReflectionSuppression_=0.f,secondaryMix_=0.f;
     bool secondaryLinear_=false,secondaryReady_=false;
     void swapReflectionTargets();
-    gfx::TextureHandle staticGrid_;
     bool staticGridShaders_ = true;
     float4 gridOrigin_{},gridSize_{};
     LightUniforms u_{};

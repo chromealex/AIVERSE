@@ -133,12 +133,14 @@ public:
             if(user==users_.end())continue;
             const auto& state=::nemi::platform::gamepad(pad);
             auto& input=user->second->input;
+            std::array<float,std::size_t(PadButton::Count)> buttons;
             for(int button=0;button<int(PadButton::Count);++button)
-                input.setControl({Device::GamepadButton,button,0},
-                    state.connected && state.down(PadButton(button))?1.0f:0.0f);
+                buttons[std::size_t(button)]=state.connected && state.down(PadButton(button))?1.0f:0.0f;
+            input.setControls(Device::GamepadButton,0,buttons);
+            std::array<float,std::size_t(PadAxis::Count)> axes;
             for(int axis=0;axis<int(PadAxis::Count);++axis)
-                input.setControl({Device::GamepadAxis,axis,0},
-                    state.connected?state.axis(PadAxis(axis)):0.0f);
+                axes[std::size_t(axis)]=state.connected?state.axis(PadAxis(axis)):0.0f;
+            input.setControls(Device::GamepadAxis,0,axes);
         }
     }
 

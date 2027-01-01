@@ -1,0 +1,355 @@
+// Squares of ground around the eye, each twice as wide and as coarse as the one inside of it (engine/render/GeometryClipmap.h, GeometryClipmapBlocks.h,
+// GeometryClipmapDrawData.h). A square has 4q x 4q cells; the outer ones have a hole of half their width for the one inside.
+// GPU-TWIN: engine/render/shaders draw them; the choice of their places is work of a frame for a handful of squares. SIMD: exempt, the same
+
+const LIMIT: long = 1000000000 // cm from the middle of the world
+const MOST = 16 // squares
+
+// A square at its lowest corner, cm. `shape`: 0 whole, 1 to 4 with a hole that is 0 or 1 cell further along x (2, 4) and along z (3, 4).
+value struct Ring {
+	x, z, step, size: long
+	shape: u8
+}
+
+// Triangles in 2 x 2 cells, places in cells.
+value struct GroundBlock {
+	first, count: int // indices
+	area: int // twice the area, cells
+	x0, z0, x1, z1: u16
+}
+
+// What the shaders get for a square; `origin` is the point from which they count.
+value struct RingDraw {
+	atlas: vec4 // texel of its corner, texels of a side, width of the change to the coarser square in cells
+	parent: vec4 // where it is in the coarser one, cells, and the texel of the corner of that
+	level: ivec4 // place, cm, a cell, number
+	mask: ivec4 // side of a tile, cm, and where its corner is in a tile
+	high: f32 // of the origin, m
+}
+
+fn good_quarter(q: int) -> bool = q>=4&&q<=64&&q&(q-1)==0
+
+const QUARTER = "GeometryClipmap quarterCells must be power of two in 4..64"
+
+fn check_settings(q, levels, step: int) -> ! {
+	if !good_quarter(q) { fail(QUARTER) }
+	if levels<1||levels>MOST||step<1||step>1000000 { fail("GeometryClipmap invalid levels or spacing") }
+	if 2*long(q)*(long(step)<<(levels-1))>LIMIT { fail("GeometryClipmap coverage exceeds world limit") }
+}
+
+fn floor_div(a, b: long) -> long = a/b-(a%b<0 ? 1 : 0)
+fn over(a, b: long) -> long {
+	let r = a%b
+	return r<0 ? r+b : r
+}
+
+fn snap(at, step: long) -> long! {
+	if step<=0||step>LIMIT||at<-LIMIT||at>LIMIT { fail("GeometryClipmap snap range") }
+	return _snapped(at, step)
+}
+
+fn _snapped(at, step: long) -> long {
+	let rest = at-at/step*step
+	return at-(rest<0 ? rest+step : rest)
+}
+
+// The squares for an eye at a place, finest first, into `out`.
+fn plan(q, levels, step: int, x, z: long, out: [Ring]) -> ! {
+	check_settings(q, levels, step)?
+	if x<-LIMIT||x>LIMIT||z<-LIMIT||z>LIMIT { fail("GeometryClipmap snap range") }
+	var last_x: long = 0
+	var last_z: long = 0
+	for i in 0..levels {
+		let cell = long(step)<<i
+		let cx = _snapped(x, 2*cell)
+		let cz = _snapped(z, 2*cell)
+		let half = 2*long(q)*cell
+		if cx-half<-LIMIT||cx+half>LIMIT||cz-half<-LIMIT||cz+half>LIMIT { fail("GeometryClipmap plan outside world extent") }
+		// The one inside snaps to the cells of this one, so its middle is here or one cell further.
+		let shape = i==0 ? 0 : 1+(last_x==cx ? 0 : 1)+(last_z==cz ? 0 : 2)
+		out[i] = Ring { x: cx-half, z: cz-half, step: cell, size: 2*half, shape: shape }
+		last_x = cx
+		last_z = cz
+	}
+}
+
+fn _in_hole(q, shape, x, z: int) -> bool {
+	if shape==0 { return false }
+	let dx = (shape-1)&1
+	let dz = (shape-1)>>1
+	return x>=q+dx&&x<3*q+dx&&z>=q+dz&&z<3*q+dz
+}
+
+// The two triangles of a cell, facing up; those that the coarser cells outside close are left out. Gives how many indices.
+fn _cell(q, shape, x, z: int, out: [int], at: int) -> int {
+	if _in_hole(q, shape, x, z) { return 0 }
+	let a = _corner(q, x, z)
+	let b = _corner(q, x+1, z)
+	let c = _corner(q, x+1, z+1)
+	let d = _corner(q, x, z+1)
+	let n = _triangle(q, a, c, b, out, at)
+	return n+_triangle(q, a, d, c, out, at+n)
+}
+
+// At the outer edge only every second point is one, as in the coarser square.
+fn _corner(q, x, z: int) -> int {
+	let m = 4*q
+	let px = z==0||z==m ? x&-2 : x
+	let pz = x==0||x==m ? z&-2 : z
+	return pz*(m+1)+px
+}
+
+// Twice the area.
+fn _area(q, a, b, c: int) -> int {
+	let n = 4*q+1
+	return abs((a%n-c%n)*(b/n-c/n)-(a/n-c/n)*(b%n-c%n))
+}
+
+fn _triangle(q, a, b, c: int, out: [int], at: int) -> int {
+	if _area(q, a, b, c)==0 { return 0 }
+	out[at] = a
+	out[at+1] = b
+	out[at+2] = c
+	return 3
+}
+
+// All triangles of a shape, row by row. `out` has room for 96 q^2; gives their number of indices.
+fn triangles(q, shape: int, out: [int]) -> int {
+	var n = 0
+	for z in 0..4*q {
+		for x in 0..4*q { n += _cell(q, shape, x, z, out, n) }
+	}
+	return n
+}
+
+// The same triangles in blocks of 2 x 2 cells. `out` has room for 4 q^2 blocks; gives their number.
+fn blocks(q, shape: int, indices: [int], out: [GroundBlock]) -> int {
+	let n = 4*q+1
+	var at = 0
+	var made = 0
+	for bz in 0..2*q {
+		for bx in 0..2*q {
+			let first = at
+			var area = 0
+			for k in 0..4 { at += _cell(q, shape, bx*2+k%2, bz*2+k/2, indices, at) }
+			if at==first { continue }
+			var x0 = n
+			var z0 = n
+			var x1 = 0
+			var z1 = 0
+			for i in first..at {
+				x0 = min(x0, indices[i]%n)
+				x1 = max(x1, indices[i]%n)
+				z0 = min(z0, indices[i]/n)
+				z1 = max(z1, indices[i]/n)
+				if i%3==0 { area += _area(q, indices[i], indices[i+1], indices[i+2]) }
+			}
+			out[made] = GroundBlock { first: first, count: at-first, area: area, x0: x0, z0: z0, x1: x1, z1: z1 }
+			made += 1
+		}
+	}
+	return made
+}
+
+// Triangles of all squares together.
+fn count(q, levels: int) -> long {
+	let m = 4*long(q)
+	let whole = 2*m*m-2*m
+	return whole+long(levels-1)*(whole-8*long(q)*long(q))
+}
+
+// Whether squares can have heights: "" or what is wrong.
+fn check(rings: [Ring], q: int, limit: long) -> ! {
+	if !good_quarter(q) { fail(QUARTER) }
+	if len(rings)==0||len(rings)>MOST { fail("GeometryClipmap height plan count") }
+	for i in 0..len(rings) {
+		let r = rings[i]
+		if r.step<=0||r.step>LIMIT||r.size!=4*long(q)*r.step||r.x<-limit||r.z<-limit||r.x>limit-r.size||r.z>limit-r.size||r.x%r.step!=0||r.z%r.step!=0||i>0&&r.step!=2*rings[i-1].step {
+			fail("GeometryClipmap height plan extent")
+		}
+	}
+}
+
+// The texel of a place: places keep theirs when the square moves.
+fn texel(at, step: long, side: int) -> int! {
+	if step<=0||side<=0||at%step!=0 { fail("GeometryClipmap height texel alignment") }
+	return _texel(at, step, side)
+}
+
+fn _texel(at, step: long, side: int) -> int = int(over(at/step, side))
+
+// Whether square `i` lies in the others as it must.
+fn check_draw(rings: [Ring], q, i: int, cells: f32, span: long) -> ! {
+	check(rings, q, LIMIT)?
+	_check_place(rings, q, i, cells, span)?
+}
+
+fn _check_place(rings: [Ring], q, i: int, cells: f32, span: long) -> ! {
+	if i<0||i>=len(rings)||!(cells>=0.0&&cells<=f32(q-1))||span<0||span>409600 { fail("GeometryClipmap invalid draw parameters") }
+	let r = rings[i]
+	if r.x%(2*r.step)!=0||r.z%(2*r.step)!=0 { fail("GeometryClipmap unsnapped draw plan") }
+	if i==0&&r.shape!=0 { fail("GeometryClipmap invalid centre topology") }
+	if i>0 {
+		let dx = rings[i-1].x-r.x
+		let dz = rings[i-1].z-r.z
+		let x = dx/r.step-q
+		let z = dz/r.step-q
+		if dx%r.step!=0||dz%r.step!=0||x<0||x>1||z<0||z>1||long(r.shape)!=1+x+2*z { fail("GeometryClipmap incorrect ring topology") }
+	}
+	if i+1<len(rings) {
+		let p = rings[i+1]
+		let dx = r.x-p.x
+		let dz = r.z-p.z
+		if dx<p.step||dz<p.step||dx+r.size>p.size-p.step||dz+r.size>p.size-p.step||dx%p.step!=0||dz%p.step!=0 { fail("GeometryClipmap invalid parent coverage") }
+	}
+}
+
+fn draw(rings: [Ring], q, i: int, x, y, z: long, cells: f32, span: long) -> RingDraw! {
+	check_draw(rings, q, i, cells, span)?
+	if x<-LIMIT||x>LIMIT||z<-LIMIT||z>LIMIT||y<-2147483648||y>2147483647 { fail("GeometryClipmap invalid draw parameters") }
+	return _drawn(rings, q, i, x, y, z, cells, span)
+}
+
+// The same for all squares.
+fn draws(rings: [Ring], q: int, x, y, z: long, cells: f32, span: long, out: [RingDraw]) -> ! {
+	check(rings, q, LIMIT)?
+	if x<-LIMIT||x>LIMIT||z<-LIMIT||z>LIMIT||y<-2147483648||y>2147483647 { fail("GeometryClipmap invalid draw parameters") }
+	for i in 0..len(rings) {
+		_check_place(rings, q, i, cells, span)?
+		out[i] = _drawn(rings, q, i, x, y, z, cells, span)
+	}
+}
+
+fn _drawn(rings: [Ring], q, i: int, x, y, z: long, cells: f32, span: long) -> RingDraw {
+	let r = rings[i]
+	let n = 4*q+1
+	var parent = vec4(0.0, 0.0, 0.0, 0.0)
+	var change: f32 = 0.0
+	if i+1<len(rings) {
+		change = cells
+		let p = rings[i+1]
+		parent = vec4(f32((r.x-p.x)/r.step), f32((r.z-p.z)/r.step), f32(_texel(p.x, p.step, n)), f32(_texel(p.z, p.step, n)))
+	}
+	return RingDraw {
+		atlas: vec4(f32(_texel(r.x, r.step, n)), f32(_texel(r.z, r.step, n)), f32(n), change)
+		parent: parent
+		level: ivec4(int(r.x-x), int(r.z-z), int(r.step), i)
+		mask: span==0 ? ivec4(0, 0, 0, 0) : ivec4(int(span), int(over(r.x, span)), int(over(r.z, span)), 0)
+		high: f32(y)*0.01
+	}
+}
+
+// A block that is drawn, with its lowest and highest point, cm.
+value struct BlockDraw {
+	level, block: int
+	low, high: int
+}
+
+// The height in a cell of the coarser square, between its two triangles.
+fn coarse(a, b, c, d, x, z: f32) -> f32 = x>=z ? a+(b-a)*x+(c-b)*z : a+(d-a)*z+(c-d)*x
+
+fn smooth(x: f32) -> f32 {
+	let t: f32 = min(max(x, 0.0), 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// How much a point has the height of the coarser square: 1 at the edge, 0 from `width` cells on.
+fn weight(x, z, side: int, width: f32) -> f32! {
+	if side<2||x<0||z<0||x>=side||z>=side||!(width>=0.0&&width<1e30) { fail("GeometryClipmap invalid morph sample") }
+	if width==0.0 { return 0.0 }
+	return 1.0-smooth(f32(min(min(x, z), min(side-1-x, side-1-z)))/width)
+}
+
+// Whether any of a box can be seen, m. True where that is not certain.
+fn box_seen(x0, y0, z0, x1, y1, z1: f64, view: [f32], half: bool) -> bool {
+	if x0>x1||y0>y1||z0>z1 { return true }
+	let ax = _part(view, 0, x0)
+	let bx = _part(view, 0, x1)
+	let ay = _part(view, 4, y0)
+	let by = _part(view, 4, y1)
+	let az = _part(view, 8, z0)
+	let bz = _part(view, 8, z1)
+	let w = _part(view, 12, 1.0)
+	var outside = _outside(ax, ay, az, w, half)
+	if outside!=0 { outside &= _outside(ax, ay, bz, w, half) }
+	if outside!=0 { outside &= _outside(ax, by, az, w, half) }
+	if outside!=0 { outside &= _outside(ax, by, bz, w, half) }
+	if outside!=0 { outside &= _outside(bx, ay, az, w, half) }
+	if outside!=0 { outside &= _outside(bx, ay, bz, w, half) }
+	if outside!=0 { outside &= _outside(bx, by, az, w, half) }
+	if outside!=0 { outside &= _outside(bx, by, bz, w, half) }
+	return outside==0
+}
+
+// What one coordinate gives to the four of the picture, and how large that is.
+value struct _Part {
+	x, y, z, w, size: f64
+}
+
+fn _part(view: [f32], first: int, at: f64) -> _Part {
+	let x = f64(view[first])*at
+	let y = f64(view[first+1])*at
+	let z = f64(view[first+2])*at
+	let w = f64(view[first+3])*at
+	return _Part { x: x, y: y, z: z, w: w, size: abs(x)+abs(y)+(abs(z)+abs(w)) }
+}
+
+// The sides of the picture that a corner is outside of, a bit for each; none when that is not certain.
+fn _outside(a, b, c, d: _Part, half: bool) -> int {
+	let scale = 1.0+(a.size+b.size+(c.size+d.size))
+	if !(scale<1.0e308) { return 0 }
+	let e = -(scale*0.000002+0.00001)
+	let x = a.x+b.x+(c.x+d.x)
+	let y = a.y+b.y+(c.y+d.y)
+	let z = a.z+b.z+(c.z+d.z)
+	let w = a.w+b.w+(c.w+d.w)
+	let near = half ? z : w+z
+	return (w+x<e ? 1 : 0)|(w-x<e ? 2 : 0)|(w+y<e ? 4 : 0)|(w-y<e ? 8 : 0)|(near<e ? 16 : 0)|(w-z<e ? 32 : 0)
+}
+
+// A place as the shaders see it.
+fn _metres(cm: long) -> f64 = f64(f32(cm)*0.01)
+
+// The same for a block whose heights are between `low` and `high`, cm.
+fn seen(r: Ring, b: GroundBlock, low, high: int, view: [f32], x, y, z: long, half: bool) -> bool {
+	if low>high||x<-LIMIT||x>LIMIT||z<-LIMIT||z>LIMIT||y<-2147483648||y>2147483647 { return true }
+	let down: f32 = f32(y)*0.01
+	return box_seen(_metres(r.x-x+long(b.x0)*r.step), f64(f32(low)*0.01-down), _metres(r.z-z+long(b.z0)*r.step), _metres(r.x-x+long(b.x1)*r.step), f64(f32(high)*0.01-down),
+		_metres(r.z-z+long(b.z1)*r.step), view, half)
+}
+
+// The points of a square, x and z in 16 bits each.
+fn lattice(q: int, out: [int]) {
+	let n = 4*q+1
+	for z in 0..n {
+		for x in 0..n { out[z*n+x] = z<<16|x }
+	}
+}
+
+fn check_view(view, colour: [f32]) -> ! {
+	// Nothing but a number times 0 is 0.
+	var sum: f32 = 0.0
+	for v in view { sum += v*0.0 }
+	var good = sum==0.0
+	for c in colour { good = good&&c>=0.0&&c<=1.0 }
+	if !good { fail("GeometryClipmap invalid draw parameters") }
+}
+
+// The first and the last of the blocks `first` to `end` of `draws` that can be seen, or `end` for both. Heights are taken `room` cm further, and at least
+// from `low` to `high`.
+fn seen_range(r: Ring, blocks: [GroundBlock], draws: [BlockDraw], first, end, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> ivec2 {
+	return seen_from(r, blocks, 0, draws, first, end, room, low, high, view, x, y, z, half)
+}
+
+// The same where the blocks of the square begin at `at`.
+fn seen_from(r: Ring, blocks: [GroundBlock], at: int, draws: [BlockDraw], first, end, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> ivec2 {
+	var one = first
+	while one<end&&!_draw_seen(r, blocks, at, draws[one], room, low, high, view, x, y, z, half) { one += 1 }
+	if one==end { return ivec2(end, end) }
+	var last = end-1
+	while last>one&&!_draw_seen(r, blocks, at, draws[last], room, low, high, view, x, y, z, half) { last -= 1 }
+	return ivec2(one, last)
+}
+
+fn _draw_seen(r: Ring, blocks: [GroundBlock], at: int, d: BlockDraw, room, low, high: int, view: [f32], x, y, z: long, half: bool) -> bool =
+	seen(r, blocks[at+d.block], min(d.low-room, low), max(d.high+room, high), view, x, y, z, half)

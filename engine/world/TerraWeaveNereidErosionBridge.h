@@ -40,11 +40,14 @@ inline void applyErosionZones(std::vector<NereidBankProbe>& probes,
                               const ErosionZoneSet& zones,int32_t spacingCm) {
     if(zones.empty())return;
     if(spacingCm<=0)throw std::invalid_argument("erosion zones: earth spacing");
-    for(auto& probe:probes){
-        const auto hit=zones.at(probe.vertex.x*spacingCm,probe.vertex.z*spacingCm);
-        if(!hit.inside)continue;
-        probe.ratePermille=hit.ratePermille;
-        if(hit.soil)probe.soil=*hit.soil;
+    std::vector<int64_t> places;
+    places.reserve(probes.size()*2);
+    for(const auto& probe:probes)places.insert(places.end(),{probe.vertex.x*spacingCm,probe.vertex.z*spacingCm});
+    std::vector<int32_t> marks(places.size());
+    zones.mark(places,marks);
+    for(size_t i=0;i<probes.size();++i){
+        if(marks[2*i]>=0)probes[i].soil=lib::nereid::ShoreSoil(marks[2*i]);
+        if(marks[2*i+1]>=0)probes[i].ratePermille=uint32_t(marks[2*i+1]);
     }
 }
 

@@ -308,7 +308,7 @@ mandatory reading before working in this area). Newest entries are at the end.
 Entity effects are declared in rules/map/type/weapon/ability `"spectraFx"` data and presented by the shared
 `engine/fx/SpectraFxEntityEffects.h` in every host (RTS client, FPS client); never add a host-specific copy. A
 `fx/gpu/*.gpu.json` asset runs on the Metal kernel or its CPU twin (`SpectraFxEvolutionKernel.h`, keep in lockstep
-with `SpectraFxComputeShaders.h`); `spectrafx_cpu_gpu_parity` must stay green.
+with `engine/compute/shaders/particles.fdg`); `spectrafx_cpu_gpu_parity` must stay green.
 
 <!-- Historical incoming Inspector/SpectraFX branch contracts; current integration gates still apply. -->
 **Latest implementation handoff (Stage 44, actual standalone tests RUN):**
@@ -422,7 +422,7 @@ or overwrite parallel agents' work without instruction.
 **Latest implementation handoff (Stage 41, source-only; native tests deferred):**
 [docs/agent-handoffs/spectrafx-stage-41-offline-inspector-native-capture-2026-11-19.md](../../docs/agent-handoffs/spectrafx-stage-41-offline-inspector-native-capture-2026-11-19.md).
 Use `engine/fx/SpectraCheckpointInspector.h` and
-`tools/spectrafx/inspect_spfx.cpp` for offline **V2 only**
+`tools/programs/fledge/inspect_spfx.fdg` for offline **V2 only**
 `.spfx` diagnostics. The bounded native reader distinguishes
 magic, header, version, payload length, truncation/trailing
 bytes and CRC errors, then reports finite/live/dead GPU
@@ -562,8 +562,8 @@ Stage 36 scatter-kill ordering. Do not alter main without request.
 
 **Latest implementation handoff (Stage 36, functional source, execution NOT verified):**
 [docs/agent-handoffs/spectrafx-stage-36-scatter-kills-native-ecs-2026-11-19.md](../../docs/agent-handoffs/spectrafx-stage-36-scatter-kills-native-ecs-2026-11-19.md).
-GPU kill mode 6 operates on a compact uint32 physical-slot list at
-compute buffer slot 14, dispatched **before** Spawn/Integrate/Compact,
+The kernel `kill` operates on a compact uint32 physical-slot list,
+dispatched **before** Spawn/Integrate/Compact,
 replacing fragmented per-range Metal state blits. The Stage 35
 `completedFrameSerial()` quarantine remains mandatory before
 recycling dead physical slots. Do not turn GPU-kill submission into
@@ -622,7 +622,7 @@ pending GPU kills and device lifetime when editing neighboring modules.
 The previous `nemi-niagara-vfx` skill is a legacy discovery alias.
 
 The public SpectraFX headers are `engine/fx/SpectraFX.h` and `libraries/include/nemilib/mechanics/SpectraFX.h`; native targets link `NEMI::spectrafx`. New cross-genre opt-in VFX layers are `engine/fx/VfxGraph.h` (graph -> existing CPU effect compiler),
-`engine/fx/VfxGraphAssets.h` (versioned assets, parameter variants and hot reload) and
+`engine/fledge/fx_signal_graphs.fdg` (`EffectGraphs`: files, variants of parameters, reload) and
 `libraries/include/nemilib/mechanics/EcsVfxPresentation.h` (read-only ECS renderer bridge,
 tick-event bindings). Never put renderer handles, float particles or graphics timing into
 authoritative gameplay ECS, never duplicate an FPS-only/RTS-only VFX engine, and do not remove
@@ -635,7 +635,7 @@ verified as passing. Every new VFX stage MUST append a separate handoff commit a
 tests and record exact SHA, verification status and next work.
 
 **Stage 10 — opt-in Metal GPU particle subset (source committed, not verified):**
-`engine/fx/{SpectraGpuParticles.h,SpectraGpuParticles.cpp,SpectraGpuShaders.h}`
+`engine/fx/{SpectraGpuParticles.h,SpectraGpuParticles.cpp}`, `engine/compute/shaders/emitter.fdg`
 and `tests/vfx_gpu_backend_test.cpp`. Public native API:
 `spectra::ComputeParticles`, `ComputeEmitterDesc`,
 `ComputePreference` and `chooseComputeBackend`, available through
@@ -681,7 +681,7 @@ proof of a real shader/GPU render. Mandatory continuation log:
 `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`.
 
 **Stage 13 — SpectraFX Metal dense vertex gather (source committed,
-NOT TESTED):** `engine/fx/SpectraGpuShaders.h` uses compute storage
+NOT TESTED):** `engine/compute/shaders/emitter.fdg` uses compute storage
 slot 4 for a per-frame CPU-published list of live particle slot IDs,
 and `Uniforms.meta.w` for the post-step alive count. The shader
 gathers physical GPU particle state into contiguous GPU quad vertices;
@@ -774,12 +774,12 @@ Continue `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`
 with a separate handoff commit for every code stage.
 
 **Stage 16 — SpectraFX typed graph v2 (source committed, tests deferred):**
-`engine/fx/SpectraValueGraph.h` and
-`engine/fx/SpectraGraphV2.h` add a strictly bounded
+`engine/fledge/graph_values.fdg` and
+`engine/fledge/effect_graph.fdg` add a strictly bounded
 data-node DAG with numeric/vector math, typed exposed parameters,
 data-port edges, age-sampled CPU curves and advanced FxEffect
 module stages (noise, collision, force, trail, light,
-sub-emitters, etc.). `engine/fx/VfxGraph.h` dispatches on
+sub-emitters, etc.). `fx::compileSpectraGraph` dispatches on
 `version:1|2`; `spectra::compileGraph`, native graph assets,
 MCP and existing runtime clients keep their API.
 V2 lowers to the already-established v1 effect compiler and
@@ -795,7 +795,7 @@ NOT RUN until actually executed.
 
 **Stage 17 — SpectraFX graph-v2 editor and safe drafts
 (source committed; tests deferred):**
-`engine/fx/SpectraAuthoring.h` is the pure common node catalog
+`engine/fledge/graph_nodes.fdg` is the pure common node catalog
 and model for execution/data links; `apps/editor/windows/SpectraGraphWindow.cpp`
 now creates v2 graphs, supports the grouped node catalog,
 math/data wires, field/curve/gradient editors, legacy v1 upgrades
@@ -814,13 +814,13 @@ Follow the separate per-stage handoff protocol.
 (source committed, tests deferred):** V2 graph assets may define
 pure functions under root `functions`, called using data node
 `FunctionCall` with typed arguments and a declared output.
-`engine/fx/SpectraValueGraph.h` evaluates nested functions with
-bounded depth and recursion guards; `engine/fx/SpectraGraphV2.h`
+`engine/fledge/graph_values.fdg` evaluates nested functions with
+bounded depth and recursion guards; `engine/fledge/effect_graph.fdg`
 validates function definitions, types and call DAGs even if
 dormant. `engine/fx/SpectraFunctionAssets.h` provides
 I/O-injected last-good hot reload and safe import of version-1
 function library packages `fx/functions/*.vfxfn.json`.
-`apps/editor/core/SpectraFunctionOps.cpp` implements
+`apps/editor/core/SpectraFileOps.cpp` implements
 `fx_function_list/get/set/import/export` and the graph
 editor exposes embedded function editing and import/export.
 Never execute arbitrary source code as a VFX function;
@@ -839,7 +839,7 @@ instructions, no allocations on particle update).
 `engine/fx/FxEffect.cpp`, compiled into each
 `ParticleSystem::Impl::EmitterRT`, and invoked on
 Spawn, Update, Death, Collision and Trigger hooks
-in `FxEmit.cpp`/`ParticleSystem.cpp`.
+in `fx_spawn.fdg`/`fx_step.fdg`.
 Eight custom float attributes belong to each
 *visual* particle, not to authoritative ECS.
 Graph-v2 `ParticleProgramModule` lowers to
@@ -911,7 +911,7 @@ compatible across genres.
 tests NOT RUN):** `engine/fx/SpectraGpuProgram.h` already
 defined a fixed ABI payload; Stage 22 adds strict executable
 budget/ABI checks and an **actual MSL interpreter** during GPU
-particle Spawn/Update in `SpectraGpuShaders.h`. No recompilation
+particle Spawn/Update in `engine/compute/shaders/emitter.fdg`. No recompilation
 of user text into MSL is performed. `ComputeEmitterDesc::gpuProgram`
 and `GraphRuntimeOptions::gpuProgram` default to false and
 require explicit opt-in, one simple additive soft-sprite emitter,
@@ -946,7 +946,7 @@ branches and do not merge into `main` without user request.
 (SOURCE COMMITTED, tests deferred by user):**
 `SpectraGpuProgram.h` now accepts VM `attribute0..7`
 reads/writes for the restricted Spawn/Update Metal interpreter.
-`SpectraGpuShaders.h` binds a separate 32-byte-per-physical-slot
+`emitter.fdg` binds a separate 32-byte-per-physical-slot
 attribute storage buffer at compute slot **11**, resets registers
 on every GPU birth and persists changes after every Update.
 `SpectraGpuParticles.{h,cpp}` allocates, releases, and clears that
@@ -955,7 +955,7 @@ vertex format, or VM payload ABI version. Strict whole-effect
 GPU eligibility and CPU fallback remain mandatory; this does
 NOT implement arbitrary `shaderGraph` materials on GPU.
 
-`gpu_program::MetalVmPass` is a **different, standalone**
+`gpu_program::VmPass` is a **different, standalone**
 compute utility without custom register storage. It must
 reject any payload reading/writing attribute fields 16–23;
 never silently substitute zero or report parity.
@@ -1042,16 +1042,10 @@ explicit request; record **NOT RUN** and update
 `docs/agent-handoffs/universal-niagara-vfx-2026-11-18.md`
 with exact SHAs in its own separate commit.
 
-**Stage 29 — bounded pooled GPU/CPU one-shot cue routing (SOURCE COMMITTED,
-TESTS DEFERRED):** `engine/fx/SpectraGpuCueBridge.{h,cpp}`
-builds a genre-neutral presentation cue scheduler above the **existing**
-`GpuPoolWorld`, rather than a new CPU/GPU particle simulation.
-Native ECS projects include `SpectraGpuCueEcsAdapter.h` via
-`<nemilib/mechanics/SpectraFX.h>` to convert committed
-`SimEvent` positions read-only. Each tick is consumed only once;
-bounded queue/tick/frame budgets and a pool-level budget apply.
-`resetForRollback()` resets the WHOLE pool before clearing tick
-state; rejected resets preserve bridge state for safe retries.
+**Stage 29 — one-shot signals for the pool by ticks:** `Shots` of
+`engine/fledge/fx_signals.fdg` (accept, fire, rewind). Each tick is taken only
+once, with bounds for the queue, a tick and a frame. After the pool went back
+in time call `rewind`.
 **Do not claim per-source GPU kill/move/lifecycle**: the pool currently
 supports only one-shot bursts, and attached/continuous effects
 remain with CPU `CueScheduler`. Existing engine ECS and FPS/RTS
@@ -1122,7 +1116,7 @@ Existing SubEmitterModule on=collision with one unconditional safe child name an
 
 ## Stage 142 — static mesh SDF baking (source; QA deferred)
 
-`engine/bake/MeshDistanceGrid.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
+`engine/bake/fledge/MeshField.h` adds reusable offline bounded indexed-triangle distance baking, double precision closest-triangle distance and nonzero solid-angle winding sign. Exact seam weld and closed directed-edge checks reject open/inconsistent/nonmanifold edges and degenerate faces; no self-intersection or nonmanifold-vertex certification. Auto cubic bounds pad one cell around largest extent, 4..16 nodes per axis, max 8192 triangles and 16 Mi sample-triangle pairs. `engine/fx/SpectraSdfBaker.h` reuses existing model bind-pose mesh extraction, accepts affine transform, produces current staticSdf JSON. Native `nemi_sdf_bake MODEL DIMENSION OUT.json` tool; paste output into CollisionModule staticSdf. No new GPU ABI, runtime mesh scanning, high-resolution texture atlas or Studio/MCP baking button. Regression source only, no build/tests run.
 
 ## Stage 143 — Studio/MCP in-memory SDF baking (source; QA deferred)
 
@@ -1146,7 +1140,7 @@ SharedSdfGpuCache deduplicates exact immutable slot-13 material lanes + SDF latt
 
 ## Stage 148 — bounded accelerated mesh SDF baking (source; QA deferred)
 
-MeshDistanceQueries.h extracts existing double triangle distance and solid angle queries, adds balanced deterministic median BVH, nearest-distance AABB pruning and signed oriented axis-ray winding with alternate axes and exhaustive solid-angle fallback on ambiguous edges/vertices/planes. Existing light-baker float/ray BVH is not used for double distance/winding; no new renderer dependency. MeshDistanceGrid keeps closed oriented topology validation, exact weld, grid layout and atomic output. Static sample-triangle product cap replaced by 64 Mi counted traversal/triangle operations; max triangles now 32768 subject to actual budget, not a guarantee for every mesh. Native optional stats report node, distance, ray, fallback and retry counts; caller may lower generic work limit. SpectraSdfBaker passes stats through; Studio hint updated. Regression source compares nested reversed shell to exhaustive reference, checks 768-triangle disjoint fixture above previous cap and exact budget rejection preserving output. Resolution still 4..32 and runtime/file/GPU ABI unchanged. No compile/tests/performance measurements run. Next: high-resolution external lattice and packed atlas; previous package/replay gaps remain.
+Distances and sides of points come from `geometry/distance` of Fledge (f64; a tree over triangles, rays along the axes, angles of all triangles where a ray is unclear). `engine/fledge/mesh_field.fdg` keeps the checks for a closed mesh, the exact weld and the grid layout; a failed bake leaves the volume as it was. Static sample-triangle product cap replaced by 64 Mi counted traversal/triangle operations; max triangles now 32768 subject to actual budget, not a guarantee for every mesh. Native optional stats report node, distance, ray, fallback and retry counts; caller may lower generic work limit. SpectraSdfBaker passes stats through; Studio hint updated. Regression source compares nested reversed shell to exhaustive reference, checks 768-triangle disjoint fixture above previous cap and exact budget rejection preserving output. Resolution still 4..32 and runtime/file/GPU ABI unchanged. No compile/tests/performance measurements run. Next: high-resolution external lattice and packed atlas; previous package/replay gaps remain.
 
 ## Stage 149 — high-resolution external SDF (source; QA deferred)
 
@@ -1162,11 +1156,11 @@ New volume domain: engine/fx/SpectraVolumeGrid.h and SpectraVolumeAsset.h, expos
 
 ## Stage 152 — dense GPU gas simulation (source; QA deferred)
 
-GpuGasGrid and SpectraVolumeGpuShaders implement Metal/Vulkan native dense 8..64 gas simulation through the shared Device storage-uniform compute ABI, same authored Config/Source/Asset and obstacle sampling as CPU. 32-byte cells, triple state buffers, uint solid mask, double pressure and divergence (112 bytes/cell = 28 MiB at 64 cubed); exact logical buffer reservation via canonical Device ledger, fence-retiring shutdown. First-frame checked mask upload and clear. Fixed 60 Hz advection/reaction/forces/sources/walls, divergence/pressure reset, bounded Jacobi, projection/walls; successful candidate publication only, failed tick retains previous completed state and queued impulse. CPU impulse is immediate, GPU queued impulse applies after advection on next accepted tick. No automatic CPU fallback. Borrowed frame-scoped GPU field view and explicit diagnostic snapshot, no normal-step voxel readback. Native API public through SpectraFX.h. Actual GPU render, lighting, graph/Studio and checkpoint/package integration not installed yet. Metal/Vulkan allocator regression source compares CPU fields/velocity with tolerances, SDF mask, wind, impulse, invalid reinit, budget denial and clear. Shader compilation, CMake/CTest, hardware/parity/performance NOT RUN. Next Stage 153 real depth-aware HDR volume rendering.
+GpuGasGrid and engine/compute/shaders/gas.fdg implement Metal/Vulkan native dense 8..64 gas simulation through the shared Device storage-uniform compute ABI, same authored Config/Source/Asset and obstacle sampling as CPU. 32-byte cells, triple state buffers, uint solid mask, double pressure and divergence (112 bytes/cell = 28 MiB at 64 cubed); exact logical buffer reservation via canonical Device ledger, fence-retiring shutdown. First-frame checked mask upload and clear. Fixed 60 Hz advection/reaction/forces/sources/walls, divergence/pressure reset, bounded Jacobi, projection/walls; successful candidate publication only, failed tick retains previous completed state and queued impulse. CPU impulse is immediate, GPU queued impulse applies after advection on next accepted tick. No automatic CPU fallback. Borrowed frame-scoped GPU field view and explicit diagnostic snapshot, no normal-step voxel readback. Native API public through SpectraFX.h. Actual GPU render, lighting, graph/Studio and checkpoint/package integration not installed yet. Metal/Vulkan allocator regression source compares CPU fields/velocity with tolerances, SDF mask, wind, impulse, invalid reinit, budget denial and clear. Shader compilation, CMake/CTest, hardware/parity/performance NOT RUN. Next Stage 153 real depth-aware HDR volume rendering.
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
-SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.
+SpectraGpuVolumeRenderer.h + engine/compute/shaders/volume_view.fdg consume current GpuGasGrid cells directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.
 
 ## Stage 154A — volume/hybrid Graph v2 and Studio preview (source; QA deferred)
 
@@ -1188,7 +1182,7 @@ The editable `examples/spectrafx/fire_smoke_v2.vfx.json` graph now uses separate
 
 ## Fix 2026-12-05 — functional + gas hybrid on Metal
 
-A graph of functional fire plus a gas smoke branch validated as `hybrid: true` but drew nothing in the Studio scene on Metal (Mac capture job 46). The shared volume kernel declared a ray-bin local `masks`; the hybrid Metal variant also binds `masks` as a kernel buffer parameter, so the MSL compile failed and `GpuVolumeRenderer` never created the hybrid pipeline. The local is now `rayMasks`. Rule: kernel locals in `SpectraVolumeRenderShaders.h` must never reuse a resource parameter name (`cells`, `solid`, `parts`, `masks`); `spectrafx_functional_volume` checks every Metal variant, and `spectrafx_metal_functional_hybrid` checks real Metal pixels for the functional batch, gas-only and hybrid scene routes. See `docs/agent-handoffs/spectrafx-hybrid-metal-fix-2026-12-05.md`.
+A graph of functional fire plus a gas smoke branch validated as `hybrid: true` but drew nothing in the Studio scene on Metal (Mac capture job 46). The shared volume kernel declared a ray-bin local `masks`; the hybrid Metal variant also binds `masks` as a kernel buffer parameter, so the MSL compile failed and `GpuVolumeRenderer` never created the hybrid pipeline. The local is now `rayMasks`. `spectrafx_metal_functional_hybrid` checks real Metal pixels for the functional batch, gas-only and hybrid scene routes. See `docs/agent-handoffs/spectrafx-hybrid-metal-fix-2026-12-05.md`.
 
 ## Error surface 2026-12-05 — SpectraFX runtime errors are never silent in Studio
 
@@ -1196,16 +1190,16 @@ After the hybrid Metal fix, every Scene SpectraFX failure is attributed and show
 
 ## Compute GPU twins stage 5 (2026-12-12) — GPU path of the static SDF bake
 
-`engine/bake/GpuMeshDistanceGrid.h` bakes the same lattice as `bakeMeshDistanceGrid` on Vulkan, GLES 3.1 and Metal by
-reusing SPATIUM's `GpuMeshSdf` kernel. `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`: the CPU
+`engine/bake/GpuMeshDistanceGrid.h` bakes the same lattice as `bakeMeshField` on Vulkan, GLES 3.1 and Metal by
+the kernel `mesh_distance`. `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`: the CPU
 bake is double precision with solid-angle winding, the GPU is float with pseudonormal sign, so the check is a
 tolerance (2e-6 of the lattice extent; measured <= 2.9e-7). Validation and lattice moved into
-`prepareMeshDistanceGrid`, shared by both paths; CPU results, errors and work statistics are unchanged. The editor
+`mesh_field.mesh`, shared by both paths; CPU results, errors and work statistics are unchanged. The editor
 bake still calls the CPU path. Details: docs/compute-gpu.md "Offline mesh SDF bake"; tests `compute_gpu_*`.
 
 ## 4.1.0 — single-body evolution twin and live entity effects (2026-12-12)
 
-The evolution kernel (`SpectraFxComputeShaders.h`) is now ONE body (`NEMI_SPFX_EVOLUTION_BODY`) with Metal, Vulkan
+The evolution kernel (`engine/compute/shaders/particles.fdg`) is now ONE body with Metal, Vulkan
 and new GLES 3.1 preludes; the Metal and Vulkan strings keep their names and bindings. `SpectraFxGpuEvolution` runs
 it on GLES through a storage buffer copied into the position texture; `chooseSpectraFxBackend` admits GLES only with
 an explicit GPU preference (like Vulkan); `SpectraFxHybridPlayback` does not share a program on GLES. Catalog row

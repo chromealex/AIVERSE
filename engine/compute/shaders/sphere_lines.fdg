@@ -1,0 +1,79 @@
+// shaders.py: exact
+// Straight ways from cell to cell of a planet (package `navigation/sphere`): is each cell on the way
+// open, and what does it cost?
+use number
+use plane
+use wide
+use cube_sphere
+use geodesic_sphere
+use sphere_steps
+
+struct Params {
+	info: uvec4 // lines, cells along the side of a cube or all cells, the shortest step, samples for each step
+	extra: uvec4 // x: samples at most
+}
+
+fn square_between(a, b: u32) -> wide.Wide {
+	let d = u32(abs(int(a)-int(b)))
+	return wide.product_u32(d, d)
+}
+
+// How many samples: the whole root of the square of the chord, below 2^19, over the length of a step.
+fn samples(a, b, info: uvec4) -> u32 {
+	let chord2 = square_between(a.x, b.x)+square_between(a.y, b.y)+square_between(a.z, b.z)
+	var chord = u32(0)
+	for k in 0..19 {
+		let c = chord|(u32(262144)>>u32(k))
+		if !wide.below(chord2, wide.product_u32(c, c)) { chord = c }
+	}
+	return chord*info.w/info.z+1
+}
+
+fn between(a, b: uvec4, k, n: u32) -> ivec3 { return ivec3(a.xyz)*int(n-k)+ivec3(b.xyz)*int(k) }
+fn signed(a: int) -> uvec2 { return uvec2(u32(a), select(u32(0), u32(4294967295), a<0)) }
+fn exact(a: int) -> number.Number { return plane.of(signed(a).x, signed(a).y) }
+
+// A line is its first and its last cell. The result: 1 if it is clear, the last cell, the cost, how many cells it entered.
+@compute(64)
+fn line_cube(@builtin(global_invocation_id) id: uvec3, centres, lines: [uvec4], steps: [u32], warp: [uvec2], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let line = lines[i]
+	let a = centres[line.x]
+	let b = centres[line.y]
+	let n = samples(a, b, params.info)
+	if n>params.extra.x {
+		results[i] = uvec4(u32(0), line.x, u32(0), u32(0))
+		return
+	}
+	var w = sphere_steps.walk(line.x)
+	var k = u32(1)
+	while w.clear&&k<=n {
+		let p = between(a, b, k, n)
+		w = sphere_steps.enter(steps, w, cube_sphere.cell_of(warp, int(params.info.y), number.three(exact(p.x), exact(p.y), exact(p.z))))
+		k += 1
+	}
+	results[i] = sphere_steps.result(w, line.y)
+}
+
+@compute(64)
+fn line_geodesic(@builtin(global_invocation_id) id: uvec3, centres, lines: [uvec4], steps: [u32], faces: [uvec4], first, neighbours: [u32], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let line = lines[i]
+	let a = centres[line.x]
+	let b = centres[line.y]
+	let n = samples(a, b, params.info)
+	if n>params.extra.x {
+		results[i] = uvec4(u32(0), line.x, u32(0), u32(0))
+		return
+	}
+	var w = sphere_steps.walk(line.x)
+	var k = u32(1)
+	while w.clear&&k<=n {
+		let p = between(a, b, k, n)
+		w = sphere_steps.enter(steps, w, geodesic_sphere.cell_of(centres, faces, first, neighbours, params.info.y, uvec4(signed(p.x), signed(p.y)), uvec4(signed(p.z), signed(p.z))))
+		k += 1
+	}
+	results[i] = sphere_steps.result(w, line.y)
+}

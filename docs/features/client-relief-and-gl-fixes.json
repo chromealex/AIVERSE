@@ -16,14 +16,14 @@
     "engine/view/game/Game2DView.h",
     "engine/view/game/GameTerrainRender.cpp",
     "engine/view/game/GameTerrainRender.h",
-    "engine/view/game/GameTerrainShaders.h",
+    "engine/render/shaders/terrain.fdg",
     "engine/view/game/GameView.cpp",
     "engine/view/game/GameView.h",
     "engine/view/game/GroundPick.h",
     "tests/tests_services_build.inc",
     "tests/view/ground_pick.cpp",
-    "tools/nemibuild/Plugins.cpp",
-    "tools/nemibuild/Plugins.h"
+    "tools/nemibuild/fledge/plugin_files.fdg",
+    "tools/nemibuild/fledge/PluginFiles.h"
   ],
   "traits": {
     "editable": false,
@@ -44,10 +44,10 @@
         "engine/view/game/Game2DView.h",
         "engine/view/game/GameTerrainRender.cpp",
         "engine/view/game/GameTerrainRender.h",
-        "engine/view/game/GameTerrainShaders.h",
+        "engine/render/shaders/terrain.fdg",
         "engine/view/game/GameView.cpp",
         "engine/view/game/GameView.h",
-        "tools/nemibuild/Plugins.cpp",
+        "tools/nemibuild/fledge/plugin_files.fdg",
         "engine/view/game/GroundPick.h"
       ]
     },

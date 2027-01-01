@@ -1,0 +1,91 @@
+// The kernels of graph_field.fdg, the cost from each node of a graph to the nearest goal, against the package graphs on the CPU.
+use graph_field
+use graphs
+use record
+use words
+
+const NONE: long = 4294967295
+
+fn _at(x: int) -> uvec3 = uvec3(u32(x), 0, 0)
+fn _word(x: long) -> u32 { return u32(x) }
+fn _blank(n: int) -> [u32] = array(n, u32(0))
+
+test "the way to the nearest goal in a graph" {
+	let d = words.Dice { x: 500 }
+	var nowhere = 0
+	var ties = 0
+	for round in 0..4 {
+		// Neighbours in a grid with walls, and now and then a way that goes only in one direction.
+		let width = 20+6*round
+		let height = 15+4*round
+		let n = width*height
+		let cost = map(range(0, n), i => words.roll(d, 5)==0 ? 0 : 1+words.roll(d, 1+3*(round%2)))
+		let away: [[graphs.Edge]] = map(range(0, n), i => [])
+		let back: [[graphs.Edge]] = map(range(0, n), i => [])
+		for v in 0..n {
+			let to = [v%width+1<width ? v+1 : -1, v%width>0 ? v-1 : -1, v+width, v-width, words.roll(d, 9)==0 ? words.roll(d, n) : -1]
+			if cost[v]==0 { continue }
+			for k in 0..5 {
+				let u = to[k]
+				if u<0||u>=n||u==v||cost[u]==0 { continue }
+				let c = k==4 ? 5+words.roll(d, 400) : 10*cost[u]
+				push(away[v], graphs.Edge { to: u, cost: c })
+				push(back[u], graphs.Edge { to: v, cost: c })
+			}
+		}
+		let goals: [u32] = []
+		let sources: [graphs.Source] = []
+		for i in 0..1+round {
+			let g = words.roll(d, n)
+			push(goals, _word(g))
+			push(sources, graphs.Source { vertex: g, cost: 0, id: 0 })
+		}
+		let first: [u32] = [_word(0)]
+		let edges: [uvec2] = []
+		for list in away {
+			for e in list { push(edges, uvec2(u32(e.to), u32(e.cost))) }
+			push(first, _word(len(edges)))
+		}
+		let values = _blank(n)
+		let counter = _blank(4)
+		let next = _blank(n)
+		let info = uvec4(u32(n), u32(len(edges)), u32(len(goals)), 0)
+		let p = graph_field.Params { info: info }
+		for i in 0..n { graph_field.clear(_at(i), values, counter, p) }
+		for i in 0..len(goals) { graph_field.plant(_at(i), goals, values, p) }
+		counter[0] = 1
+		while int(counter[0])>0 {
+			counter[0] = 0
+			for i in 0..n { graph_field.sweep(_at(i), first, edges, values, counter, p) }
+		}
+		for i in 0..n { graph_field.follow(_at(i), first, edges, values, next, p) }
+		if let right = graphs.nearest(back, sources, 1000000000) {
+			for v in 0..n {
+				let far = right.distance[v]
+				if far==graphs.INFINITE {
+					assert(long(values[v])==NONE&&long(next[v])==NONE)
+					nowhere++
+					continue
+				}
+				assert(long(values[v])==far)
+				let best = map(filter(away[v], e => right.distance[e.to]!=graphs.INFINITE&&right.distance[e.to]+e.cost==far), e => e.to)
+				sort(best)
+				if len(best)>1 { ties++ }
+				assert(long(next[v])==(len(best)==0 ? NONE : long(best[0])))
+			}
+		} else { assert(false) }
+		if round==1 {
+			record.numbers("first", first)
+			record.numbers("edges", map(range(0, 2*len(edges)), i => i%2==0 ? edges[i/2].x : edges[i/2].y))
+			record.numbers("goals", goals)
+			for name in ["values", "counter", "next"] { record.numbers(name, _blank(n)) }
+			record.run("graph_field clear", n, [info], "values counter")
+			record.run("graph_field plant", len(goals), [info], "goals values")
+			for i in 0..120 { record.run("graph_field sweep", n, [info], "first edges values counter") }
+			record.run("graph_field follow", n, [info], "first edges values next")
+			record.check_numbers("values", values)
+			record.check_numbers("next", next)
+		}
+	}
+	assert(nowhere>20&&ties>50)
+}

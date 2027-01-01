@@ -1,0 +1,80 @@
+// engine/net/lockstep/Desync.cpp. GPU-TWIN and SIMD exempt for on-demand
+// diagnostic snapshots, ordered section comparisons and file I/O.
+use desync as d
+use game/pairs
+use match_bytes as bytes
+
+struct Report {
+	head:d.DesyncHead
+	text,state:[u8]
+	parts:[d.DesyncPart]
+	labels:[d.DesyncLabel]
+	values:[d.DesyncValue]
+}
+
+fn text(r:Report,at,size:int) -> str = str(bytes.slice(r.text,at,size))
+fn label(r:Report) -> str = text(r,r.head.label,r.head.label_size)
+fn build_id(r:Report) -> str = text(r,r.head.build,r.head.build_size)
+
+fn encode(r:Report) -> [u8] {
+	let out:[u8]=array(int(d.size_of(r.head,r.parts,r.labels)),0)
+	d.write(r.head,r.text,r.parts,r.labels,r.values,r.state,out)
+	return out
+}
+
+fn _zero() -> d.DesyncValue = d.DesyncValue {bits:0,number:0,label:0,kind:0}
+
+fn decode(raw:[u8]) -> Report! {
+	let parts:[d.DesyncPart]=[]
+	let labels:[d.DesyncLabel]=[]
+	let values:[d.DesyncValue]=[]
+	var h=d.read(raw,true,parts,labels,values)
+	if h.fate==0||h.fate>2 {
+		pairs.resize(parts,h.entries,d.DesyncPart {id:0,hash:0,name:0,size:0,level:0,first:0,count:0})
+		pairs.resize(labels,h.labels,d.DesyncLabel {at:0,size:0})
+		pairs.resize(values,h.values,_zero())
+		h=d.read(raw,false,parts,labels,values)
+	}
+	if h.fate!=0 { fail(d.read_problem(h.fate)) }
+	return Report {head:h,text:raw,state:bytes.slice(raw,h.state,h.state_size),parts,labels,values}
+}
+
+fn save(r:Report,path:str,write:fn(str,[u8])->bool) -> bool = write(path,encode(r))
+fn load(path:str,read:fn(str)->[u8]!) -> Report! {
+	if let raw=read(path) { return decode(raw)? }
+	fail("cannot open desync report")
+}
+
+enum Kind { Changed, OnlyA, OnlyB }
+struct SectionDiff {
+	kind:Kind
+	name,label:str
+	id,hash_a,hash_b:u64
+	has_value:bool
+	index,count_a,count_b:int
+	a,b:d.DesyncValue
+}
+struct Diff { comparable,changed:bool,problem:str,sections:[SectionDiff] }
+
+fn diff(a,b:Report) -> Diff {
+	let problem=d.problem(a.head.tick,b.head.tick,a.head.data_hash,b.head.data_hash,a.head.seed,b.head.seed)
+	let result=Diff {comparable:problem=="",problem,changed:a.head.checksum!=b.head.checksum,sections:[]}
+	let changes=d.changes(a.text,a.parts,a.labels,a.values,b.text,b.parts,b.labels,b.values,a.head.has_values&&b.head.has_values)
+	for change in changes {
+		let x=change.line
+		let kind=x.kind==2 ? Kind.OnlyB : x.kind==1 ? Kind.OnlyA : Kind.Changed
+		let name=text(change.name_b ? b : a,change.name,change.size)
+		let label=change.label_size==0 ? "" : text(change.label_b ? b : a,change.label,change.label_size)
+		push(result.sections,SectionDiff {kind,name,label,id:x.id,hash_a:change.hash_a,hash_b:change.hash_b,
+			has_value:x.has_value,index:x.index,count_a:x.count_a,count_b:x.count_b,a:x.a,b:x.b})
+	}
+	return result
+}
+
+fn _line(x:SectionDiff) -> d.DesyncLine =
+	d.DesyncLine {a:x.a,b:x.b,id:x.id,kind:x.kind==Kind.Changed ? 0 : x.kind==Kind.OnlyA ? 1 : 2,
+		index:x.index,count_a:x.count_a,count_b:x.count_b,has_value:x.has_value}
+
+fn format(delta:Diff,limit:int) -> str =
+	d.format_changes(delta.comparable,delta.problem,delta.changed,len(delta.sections),limit,
+		i=>_line(delta.sections[i]),(i,label)=>label ? delta.sections[i].label : delta.sections[i].name)

@@ -1,0 +1,822 @@
+// How a type looks ("view" of rules.json, docs/game-format.md): its sizes and colours, which clips of its model it plays for what, the motions it has
+// without clips, and what is fastened to its nodes. What a model is made of comes from engine/view/game/fledge/UnitLook.cpp.
+use game_data as data
+use game_rows as doc
+use math
+use view_fields as look
+
+const _DEGREE: f32 = 0.017453292
+
+// What the reader says and asks.
+struct Talk {
+	tell: fn(int, str) // WARNING, LACKS or a text of the row that it reads, in the order of the rows
+	ask: fn(int, str) -> long // the number of a NODE, CLIP or RESOURCE, -1: there is none
+	model: str // its file, for the warnings
+}
+
+const WARNING = 0
+const NAME = 1
+const LACKS = 2 // a warning that ends with the clips that the model has
+
+const NODE = 0
+const CLIP = 1
+const RESOURCE = 2
+
+fn _warn(t: Talk, text: str) {
+	let tell = t.tell
+	tell(WARNING, text)
+}
+
+fn _name(t: Talk, text: str) {
+	let tell = t.tell
+	tell(NAME, text)
+}
+
+fn _find(t: Talk, what: int, name: str) -> int {
+	let ask = t.ask
+	return int(ask(what, name))
+}
+
+fn _numbers(d: doc.Doc, at: doc.At, other: vec3) -> vec3 {
+	if let list = look.list(d, at, 3) {
+		return vec3(look.number_at(d, list[0], other.x), look.number_at(d, list[1], other.y), look.number_at(d, list[2], other.z))
+	}
+	return other
+}
+
+fn _items(d: doc.Doc, at: doc.At) -> [doc.At] = doc.list_of(d, at)
+
+fn _text(d: doc.Doc, at: doc.At) -> str = doc.word(d, at, "")
+
+// ---- States and events
+
+fn state_bit(name: str) -> int {
+	let names = ["idle", "", "moving", "move", "attacking", "attack", "gathering", "gather", "building", "build", "carrying", "carry", "constructing", "construct", "producing", "produce", "dead", "die", "air", "flying"]
+	if name=="work" { return 128 }
+	let i = name=="" ? -1 : find(names, name)
+	return i<0 ? 0 : 1<<(i/2)
+}
+
+const DEAD = 3
+const ATTACK = 0
+const HIT = 1
+const SPAWN = 2
+
+fn _event(name: str) -> int = name=="attack" ? ATTACK : name=="hit" ? HIT : name=="spawn" ? SPAWN : name=="death"||name=="die" ? DEAD : -1
+
+fn _bit(t: Talk, state, what: str) -> int {
+	let bit = state_bit(state)
+	if bit==0 { _warn(t, $"{what}: unknown state '{state}'") }
+	return bit
+}
+
+fn _when(t: Talk, d: doc.Doc, at: doc.At, what: str) -> int {
+	if at.row<0 { return 0 }
+	if look.is_text(d, at) { return _bit(t, _text(d, at), what) }
+	var bits = 0
+	for item in _items(d, at) { bits |= _bit(t, _text(d, item), what) }
+	return bits
+}
+
+// ---- Clips
+
+const KINDS = 12
+const IDLE = 0
+const MOVE = 1
+const STRIKE = 2
+const GATHER = 3
+const BUILD = 4
+const CARRY = 5
+const DIE = 6
+const APPEAR = 7
+const HURT = 8
+const WORK = 9
+const CONSTRUCT = 10
+const CAST = 11
+
+fn _kinds() -> [str] = ["idle", "move", "attack", "gather", "build", "carry", "die", "spawn", "hit", "work", "construct", "cast"]
+
+fn kind_name(kind: int) -> str = kind>=0&&kind<KINDS ? _kinds()[kind] : "?"
+
+// Words in the names of clips, for models without a list of clips.
+fn _guesses(kind: int) -> [str] {
+	let all = [
+		"idle stand breath", "walk run move locomotion", "attack shoot fire slash punch", "gather harvest mine chop work", "build hammer repair work", "carry", "death die dead",
+		"spawn appear birth", "hit hurt damage", "working produce work", "construct", "cast spell"
+	]
+	return split(all[kind], " ")
+}
+
+value struct UnitClips {
+	speed, speed_ref, fade: f32
+	layer, mask, loops: int
+	clips, events, blends: int // how many of them the numbers have
+	first: int // of its numbers
+}
+
+fn _usual(kind: int, speed: f32) -> UnitClips = UnitClips {
+	speed: 1.0, speed_ref: kind==MOVE||kind==CARRY ? speed : 0.0, fade: 0.2, layer: kind==HURT ? 2 : kind==CAST ? 1 : 0, mask: -1
+	loops: kind==STRIKE||kind==DIE||kind==APPEAR||kind==HURT||kind==CAST ? 0 : 1, clips: 0, events: 0, blends: 0, first: 0
+}
+
+value struct _Step { clip: int, speed: f32 }
+
+fn _by_speed(steps: [_Step]) {
+	for i in 1..len(steps) {
+		let x = steps[i]
+		var at = i
+		while at>0&&x.speed<steps[at-1].speed {
+			steps[at] = steps[at-1]
+			at--
+		}
+		steps[at] = x
+	}
+}
+
+// The number at the start of a text, as strtof takes it.
+fn _starting(s: str) -> f32? {
+	var from = 0
+	while from<len(s)&&(s[from]==' '||s[from]>=9&&s[from]<=13) { from++ }
+	var at = from
+	if at<len(s)&&(s[at]=='+'||s[at]=='-') { at++ }
+	var digits = 0
+	var point = false
+	while at<len(s)&&(s[at]>='0'&&s[at]<='9'||s[at]=='.'&&!point) {
+		if s[at]=='.' { point = true } else { digits++ }
+		at++
+	}
+	if digits==0 { return none }
+	if at<len(s)&&(s[at]=='e'||s[at]=='E') {
+		var end = at+1
+		if end<len(s)&&(s[end]=='+'||s[end]=='-') { end++ }
+		let first = end
+		while end<len(s)&&s[end]>='0'&&s[end]<='9' { end++ }
+		if end>first { at = end }
+	}
+	if s[from]=='+' { from++ }
+	return f32(f64(slice(s, from, at)))
+}
+
+fn _without_number(name: str) -> str {
+	var end = len(name)
+	while end>0&&(name[end-1]>='0'&&name[end-1]<='9'||name[end-1]==' '||name[end-1]=='-'||name[end-1]=='_') { end-- }
+	return slice(name, 0, end)
+}
+
+fn _guessed(kind: int, clips: [str]) -> [int] {
+	let words = _guesses(kind)
+	var first = -1
+	for i in 0..len(clips) {
+		for word in words { if first<0&&contains(clips[i], word) { first = i } }
+	}
+	if first<0 { return [] }
+	// Clips of the same name with other numbers ("Attack - 1", "Attack - 2"): any of them, by chance.
+	let out = [first]
+	let name = _without_number(clips[first])
+	if name=="" { return out }
+	for i in 0..len(clips) { if i!=first&&_without_number(clips[i])==name { push(out, i) } }
+	return out
+}
+
+// The clips of all kinds of action. `all`: the names of those of the model, only for a type that does not say which it plays. The numbers: for each kind its clips, the times of its events, and a clip and a speed for each step between
+// standing and running. Each event has a NAME.
+fn clips(d: doc.Doc, all: [str], speed: f32, to: [UnitClips], t: Talk) -> [f32] {
+	let top = look.open(d, doc.At { row: 0 })
+	let mapped = look.is_object(d, doc.At { row: 0 })
+	let numbers: [f32] = []
+	let small: [str] = []
+	if !mapped { for name in all { push(small, lower(name)) } }
+	let kinds = _kinds()
+	for kind in 0..KINDS {
+		let at = look.part(top, kinds[kind])
+		if at.row<0&&mapped { to[kind] = _usual(kind, speed) } else if look.is_object(d, at) { to[kind] = _clip(d, at, kind, _usual(kind, speed), numbers, t) } else {
+			var c = _usual(kind, speed)
+			let start = len(numbers)
+			_play(d, at, kind, numbers, t)
+			if !mapped { for clip in _guessed(kind, small) { push(numbers, f32(clip)) } }
+			c.clips = len(numbers)-start
+			c.first = start
+			to[kind] = c
+		}
+	}
+	return numbers
+}
+
+// Gives how many clips are named, found or not.
+fn _play(d: doc.Doc, at: doc.At, kind: int, to: [f32], t: Talk) -> int {
+	if look.is_text(d, at) {
+		_play_one(_text(d, at), kind, to, t)
+		return 1
+	}
+	if doc.kind_of(d, at)!=data.LIST { return 0 }
+	let list = _items(d, at)
+	for item in list { _play_one(_text(d, item), kind, to, t) }
+	return len(list)
+}
+
+fn _play_one(name: str, kind: int, to: [f32], t: Talk) {
+	let clip = _find(t, CLIP, name)
+	if clip>=0 { push(to, f32(clip)) } else {
+		let tell = t.tell
+		tell(LACKS, $"animations.{kind_name(kind)}: clip '{name}' not found in {t.model}")
+	}
+}
+
+fn _events(d: doc.Doc, at: doc.At, kind: int, to: [f32], t: Talk) {
+	let events = doc.object_of(d, at)
+	for i in 0..len(events.names) {
+		let time = doc.text_of(d, events.names[i])
+		if let seconds = _starting(time) {
+			push(to, seconds)
+			_name(t, _text(d, events.values[i]))
+		} else { _warn(t, $"animations.{kind_name(kind)}: event time '{time}' is not a number") }
+	}
+}
+
+// The steps between standing and running, the slowest first.
+fn _steps(d: doc.Doc, at: doc.At, kind: int, t: Talk) -> [_Step] {
+	let steps: [_Step] = []
+	for item in _items(d, at) {
+		let step = look.open(d, item)
+		let name = look.word(step, "clip", "")
+		let clip = _find(t, CLIP, name)
+		if clip>=0 { push(steps, _Step { clip, speed: look.number(step, "speed", 1.0) }) } else {
+			_warn(t, $"animations.{kind_name(kind)}: blend clip '{name}' not found in {t.model}")
+		}
+	}
+	_by_speed(steps)
+	return steps
+}
+
+fn _clip(d: doc.Doc, at: doc.At, kind: int, usual: UnitClips, to: [f32], t: Talk) -> UnitClips {
+	let b = look.open(d, at)
+	var c = usual
+	let start = len(to)
+	c.first = start
+	let named = _play(d, look.part(b, "clip"), kind, to, t)
+	c.speed = look.number(b, "speed", c.speed)
+	c.speed_ref = look.number(b, "speedRef", c.speed_ref)
+	c.fade = look.number(b, "fade", c.fade)
+	c.loops = look.flag(b, "loop", c.loops!=0) ? 1 : 0
+	let mask = look.part(b, "mask")
+	if mask.row>=0 {
+		let name = _text(d, mask)
+		c.mask = _find(t, NODE, name)
+		if c.mask<0 { _warn(t, $"animations.{kind_name(kind)}: mask node '{name}' not found") }
+		if kind==STRIKE { c.layer = 1 }
+	}
+	let layer = look.part(b, "layer")
+	if look.is_text(d, layer) {
+		let word = _text(d, layer)
+		c.layer = word=="base" ? 0 : word=="hit" ? 2 : 1
+	} else if look.is_number(d, layer) { c.layer = int(look.within(look.number_at(d, layer, 0.0), 0.0, 2.0)) }
+	let blend = look.part(b, "blend")
+	let events = look.part(b, "events")
+	if blend.row<0 {
+		c.clips = len(to)-start
+		if events.row>=0 { _events(d, events, kind, to, t) }
+		c.events = len(to)-start-c.clips
+		return c
+	}
+	let steps = _steps(d, blend, kind, t)
+	if len(steps)>0&&named==0 { push(to, f32(steps[0].clip)) }
+	c.clips = len(to)-start
+	if events.row>=0 { _events(d, events, kind, to, t) }
+	c.events = len(to)-start-c.clips
+	c.blends = len(steps)
+	for step in steps {
+		push(to, f32(step.clip))
+		push(to, step.speed)
+	}
+	return c
+}
+
+// ---- Motions without clips (`ProcAnim` of engine/render/Animation.h)
+
+const _TRANSLATE = 0
+const _ROTATE = 1
+const _SCALE = 2
+
+const _SINE = 0
+const _ABS = 1
+const _CONST = 5
+
+const _LEAN = 1
+const _AIM = 2
+const _AIM_PITCH = 3
+const _FALL = 4
+const _ALIGN = 5
+const _STEER = 6
+const _SUSPENSION = 7
+
+value struct UnitMove {
+	axis: vec3
+	amp, freq, phase, spin, attack, decay, fade, limit, turn, speed_ref: f32
+	channel, wave, by_way, own_phase, on, when, special, by_speed, wheel: int
+}
+
+fn _still() -> UnitMove = UnitMove {
+	axis: vec3(0.0, 1.0, 0.0), amp: 0.0, freq: 1.0, phase: 0.0, spin: 0.0, attack: 0.04, decay: 8.0, fade: 0.25, limit: 3.15, turn: 4.0, speed_ref: 1.0
+	channel: _TRANSLATE, wave: _SINE, by_way: 0, own_phase: 1, on: -1, when: 0, special: 0, by_speed: 0, wheel: -1
+}
+
+fn _moved(axis: vec3, amp: f32) -> UnitMove {
+	var m = _still()
+	m.axis = axis
+	m.amp = amp
+	return m
+}
+
+fn _turned(axis: vec3, degrees: f32) -> UnitMove {
+	var m = _moved(axis, degrees*_DEGREE)
+	m.channel = _ROTATE
+	return m
+}
+
+fn _burst(channel: int, axis: vec3, amp: f32, on: int, attack, decay: f32) -> UnitMove {
+	var m = _moved(axis, amp)
+	m.channel = channel
+	m.wave = _CONST
+	m.on = on
+	m.attack = attack
+	m.decay = decay
+	return m
+}
+
+fn _follower(axis: vec3, special: int, amp, limit, turn: f32) -> UnitMove {
+	var m = _moved(axis, amp)
+	m.channel = _ROTATE
+	m.special = special
+	m.limit = limit*_DEGREE
+	m.turn = turn*_DEGREE
+	return m
+}
+
+const _MOVES = "bob, hover, sway, spin, wheel, steer, suspension, pulse, recoil, lunge, shake, flap, pop, squash, lean, aim, aimPitch, look, align, fall, sink, custom"
+
+fn _ready(name: str) -> UnitMove? {
+	let x = vec3(1.0, 0.0, 0.0)
+	let y = vec3(0.0, 1.0, 0.0)
+	let z = vec3(0.0, 0.0, 1.0)
+	let all = vec3(1.0, 1.0, 1.0)
+	var m = _still()
+	if name=="bob" {
+		m = _moved(y, 0.05)
+		m.wave = _ABS
+		m.by_way = 1
+		m.freq = 1.2
+		m.when = state_bit("move")
+	} else if name=="hover" {
+		m = _moved(y, 0.12)
+		m.freq = 0.48
+	} else if name=="sway" {
+		m = _turned(x, 4.0)
+		m.freq = 0.5
+	} else if name=="spin" {
+		m = _turned(y, 0.0)
+		m.spin = 180.0*_DEGREE
+	} else if name=="wheel" {
+		m = _turned(z, 0.0)
+		m.by_way = 1
+		m.spin = -5.0
+	} else if name=="steer" { m = _follower(y, _STEER, 1.0, 45.0, 0.0) } else if name=="suspension" {
+		m = _moved(y, 1.0)
+		m.special = _SUSPENSION
+		m.own_phase = 0
+	} else if name=="pulse" {
+		m = _moved(all, 0.05)
+		m.channel = _SCALE
+	} else if name=="recoil" { m = _burst(_TRANSLATE, vec3(-1.0, 0.0, 0.0), 0.15, ATTACK, 0.02, 12.0) } else if name=="lunge" { m = _burst(_TRANSLATE, x, 0.12, ATTACK, 0.08, 8.0) } else if name=="shake" {
+		m = _burst(_TRANSLATE, z, 0.05, HIT, 0.0, 10.0)
+		m.wave = _SINE
+		m.freq = 18.0
+	} else if name=="flap" {
+		m = _turned(x, 25.0)
+		m.freq = 3.0
+	} else if name=="pop" {
+		m = _burst(_SCALE, all, -0.35, SPAWN, 0.0, 6.0)
+		m.own_phase = 0
+	} else if name=="squash" { m = _burst(_SCALE, vec3(0.5, -1.0, 0.5), 0.15, ATTACK, 0.03, 10.0) } else if name=="lean" {
+		m = _follower(x, _LEAN, 0.12, 15.0, 0.0)
+		m.when = state_bit("move")
+	} else if name=="aim" { m = _follower(y, _AIM, 0.0, 180.0, 180.0) } else if name=="aimPitch" { m = _follower(z, _AIM_PITCH, 0.0, 30.0, 90.0) } else if name=="look" {
+		m = _follower(y, _AIM, 0.0, 70.0, 240.0)
+	} else if name=="align" {
+		m = _follower(y, _ALIGN, 1.0, 0.0, 0.0)
+		m.limit = 3.15
+		m.turn = 8.0
+	} else if name=="fall" {
+		m = _turned(x, 90.0)
+		m.special = _FALL
+		m.on = DEAD
+		m.decay = 0.6
+	} else if name=="sink" {
+		m = _moved(vec3(0.0, -1.0, 0.0), 0.8)
+		m.special = _FALL
+		m.on = DEAD
+		m.decay = 2.5
+	} else if name!="custom"&&name!="" { return none }
+	if m.special==_STEER||m.special==_LEAN { m.turn = 4.0 }
+	return m
+}
+
+fn _move(d: doc.Doc, at: doc.At, speed: f32, t: Talk) -> UnitMove? {
+	let b = look.open(d, at)
+	let kind = look.word(b, "type", "custom")
+	if let ready = _ready(kind) { return _described(d, b, ready, speed, t) }
+	_warn(t, $"unknown procedural type '{kind}' ({_MOVES})")
+	return none
+}
+
+fn _described(d: doc.Doc, b: look.Block, ready: UnitMove, speed: f32, t: Talk) -> UnitMove? {
+	var m = ready
+	let node = look.word(b, "node", "")
+	if look.has(b, "channel") {
+		let channel = look.word(b, "channel", "")
+		m.channel = channel=="rotate" ? _ROTATE : channel=="scale" ? _SCALE : _TRANSLATE
+	}
+	m.axis = _numbers(d, look.part(b, "axis"), m.axis)
+	if look.has(b, "amp") { m.amp = look.number(b, "amp", 0.0)*(m.channel==_ROTATE ? _DEGREE : f32(1.0)) }
+	let radius = look.number(b, "radius", 0.0)
+	if radius>0.0 { m.spin = -1.0/radius }
+	if look.has(b, "spin") { m.spin = look.number(b, "spin", 0.0)*_DEGREE }
+	let wave = look.word(b, "wave", "")
+	if wave!="" { m.wave = max(0, find(["sine", "abs", "saw", "triangle", "square", "const"], wave)) }
+	m.freq = look.number(b, "freq", m.freq)
+	if look.has(b, "by") { m.by_way = look.word(b, "by", "")=="distance" ? 1 : 0 }
+	m.phase = look.number(b, "phase", m.phase)
+	m.own_phase = look.flag(b, "randomPhase", m.own_phase!=0) ? 1 : 0
+	if look.has(b, "on") {
+		m.on = _event(look.word(b, "on", ""))
+		if m.on<0 { _warn(t, "procedural: 'on' must be attack, hit, spawn or death") }
+	}
+	m.attack = look.number(b, "attack", m.attack)
+	m.decay = look.number(b, "decay", m.decay)
+	m.decay = look.number(b, "duration", m.decay)
+	let when = look.part(b, "when")
+	if look.is_text(d, when)||doc.kind_of(d, when)==data.LIST&&doc.size_of(d, when)>0 { m.when = _when(t, d, when, "procedural") }
+	m.fade = look.number(b, "fade", m.fade)
+	if look.has(b, "limit") { m.limit = look.number(b, "limit", 180.0)*_DEGREE }
+	if look.has(b, "turnSpeed") { m.turn = look.number(b, "turnSpeed", 180.0)*_DEGREE }
+	m.by_speed = look.flag(b, "scaleBySpeed", m.by_speed!=0) ? 1 : 0
+	m.speed_ref = look.number(b, "speedRef", speed>0.0 ? speed : f32(1.0))
+	if look.has(b, "wheel") { m.wheel = int(look.within(look.number(b, "wheel", -1.0), -1000000.0, 1000000.0)) }
+	if m.special==_SUSPENSION&&(m.wheel<0||node=="") {
+		_warn(t, "procedural suspension: needs \"node\" and \"wheel\" (the vehicle definition's wheel index)")
+		return none
+	}
+	_name(t, node)
+	return m
+}
+
+// What the usual motions depend on.
+value struct UnitFacts {
+	speed, corpse: f32 // how long a dead one lies
+	structure, air: int
+	clips: int // a bit for each kind of action that has a clip
+}
+
+// Each motion of the list has a NAME: of its node, "" for the whole object, which the usual ones move. `usual`: 0 only those that the list says, 1 the usual ones after them, 2 those alone.
+fn moves(d: doc.Doc, f: UnitFacts, usual: int, t: Talk) -> [UnitMove] {
+	let out: [UnitMove] = []
+	let all = doc.At { row: 0 }
+	if usual<2 {
+		if doc.kind_of(d, all)!=data.LIST { _warn(t, "procedural must be an array") }
+		for at in _items(d, all) { if let m = _move(d, at, f.speed, t) { push(out, m) } }
+	}
+	if usual>0 { _usual_moves(f, out) }
+	return out
+}
+
+fn _give(out: [UnitMove], name: str) { if let m = _ready(name) { push(out, m) } }
+
+fn _sink(out: [UnitMove], deep, seconds: f32) {
+	if let ready = _ready("sink") {
+		var m = ready
+		m.amp = deep
+		m.decay = seconds
+		push(out, m)
+	}
+}
+
+// A little motion for all that has no clip for it, so that models without clips look alive.
+fn _usual_moves(f: UnitFacts, out: [UnitMove]) {
+	let dies = f.clips>>DIE&1!=0
+	if f.structure!=0 {
+		if !dies { _sink(out, 1.2, f.corpse) }
+		return
+	}
+	if f.air!=0 { _give(out, "hover") } else {
+		if f.clips>>MOVE&1==0 { _give(out, "bob") }
+		if !dies {
+			_give(out, "fall")
+			_sink(out, 0.6, f.corpse)
+		}
+	}
+	if f.clips>>STRIKE&1==0 { _give(out, "lunge") }
+	if f.clips>>APPEAR&1==0 { _give(out, "pop") }
+}
+
+// ---- What is fastened to a model
+
+const HAS = 0 // the first row: `when` has a bit for each kind that the description speaks of, in the order below
+const SOCKET = 1 // names: its model, its weapon
+const POSE = 2 // name: its weapon; the clips to hold, aim and attack
+const SUFFIX = 3 // name
+const MUZZLE = 4
+const EFFECT = 5 // name
+const ADDITIVE = 6
+const LEG = 7 // the nodes of its hip, knee and foot
+
+value struct UnitPart {
+	offset, turn: vec3
+	size, below, strong: f32 // `below`: only with less health than this
+	kind, node, second, third, when: int
+	cargo: int // -2 none, -1 any, else its resource
+	fits: int // its node is there
+}
+
+fn _part(kind: int) -> UnitPart = UnitPart {
+	offset: vec3(0.0, 0.0, 0.0), turn: vec3(0.0, 0.0, 0.0), size: 1.0, below: 2.0, strong: 1.0, kind, node: -1, second: -1, third: -1, when: 0, cargo: -2, fits: 1
+}
+
+fn _node(t: Talk, d: doc.Doc, at: doc.At, what: str) -> int {
+	if !look.is_text(d, at) { return -1 }
+	let name = _text(d, at)
+	let n = _find(t, NODE, name)
+	if n<0 { _warn(t, $"{what}: node '{name}' not found in {t.model}") }
+	return n
+}
+
+fn parts(d: doc.Doc, t: Talk) -> [UnitPart] {
+	let b = look.open(d, doc.At { row: 0 })
+	let out = [_part(HAS)]
+	let blocks = ["attach", "weaponAnimations", "weaponClipSets", "muzzle", "fx", "additive", "footIK"]
+	for i in 0..len(blocks) { if look.has(b, blocks[i]) { out[0].when |= 1<<(i+1) } }
+	for at in _items(d, look.part(b, "attach")) { push(out, _socket(d, at, t)) }
+	let poses = look.part(b, "weaponAnimations")
+	if poses.row>=0 { _poses(d, poses, out, t) }
+	let ends = look.part(b, "weaponClipSets")
+	if ends.row>=0&&doc.kind_of(d, ends)!=data.LIST { _warn(t, "weaponClipSets: expected an array of clip suffixes") }
+	for at in _items(d, ends) {
+		push(out, _part(SUFFIX))
+		_name(t, _text(d, at))
+	}
+	let muzzle = look.part(b, "muzzle")
+	if muzzle.row>=0 {
+		var p = _part(MUZZLE)
+		p.node = _node(t, d, look.is_object(d, muzzle) ? doc.value_of(d, muzzle, "node") : muzzle, "muzzle")
+		p.offset = _numbers(d, doc.value_of(d, muzzle, "offset"), p.offset)
+		push(out, p)
+	}
+	for at in _items(d, look.part(b, "fx")) { if let p = _effect(d, at, t) { push(out, p) } }
+	for at in _items(d, look.part(b, "additive")) {
+		let a = look.open(d, at)
+		let name = look.word(a, "clip", "")
+		var p = _part(ADDITIVE)
+		p.node = _find(t, CLIP, name)
+		if p.node<0 {
+			_warn(t, $"additive: clip '{name}' not found in {t.model}")
+			continue
+		}
+		p.when = _when(t, d, look.part(a, "when"), "additive")
+		p.strong = look.number(a, "weight", 1.0)
+		push(out, p)
+	}
+	for at in _items(d, look.part(b, "footIK")) {
+		var p = _part(LEG)
+		p.node = _node(t, d, doc.value_of(d, at, "hip"), "footIK")
+		p.second = _node(t, d, doc.value_of(d, at, "knee"), "footIK")
+		p.third = _node(t, d, doc.value_of(d, at, "foot"), "footIK")
+		if p.node>=0&&p.second>=0&&p.third>=0 { push(out, p) }
+	}
+	return out
+}
+
+// Weapons, shields, cargo, flags.
+fn _socket(d: doc.Doc, at: doc.At, t: Talk) -> UnitPart {
+	let b = look.open(d, at)
+	var p = _part(SOCKET)
+	_name(t, look.word(b, "model", ""))
+	let node = look.part(b, "node")
+	p.node = _node(t, d, node, "attach")
+	p.fits = !look.is_text(d, node)||_text(d, node)==""||p.node>=0 ? 1 : 0
+	_name(t, look.word(b, "weapon", ""))
+	let turn = _numbers(d, look.part(b, "rotate"), vec3(0.0, 0.0, 0.0))
+	p.turn = vec3(turn.x*_DEGREE, turn.y*_DEGREE, turn.z*_DEGREE)
+	p.size = look.number(b, "scale", 1.0)
+	p.offset = _numbers(d, look.part(b, "offset"), p.offset)
+	p.when = _when(t, d, look.part(b, "when"), "attach")
+	if look.has(b, "carry") {
+		let cargo = look.word(b, "carry", "")
+		p.cargo = -1
+		if cargo!="any"&&cargo!="" {
+			p.cargo = _find(t, RESOURCE, cargo)
+			if p.cargo<0 { _warn(t, $"attach: unknown resource '{cargo}'") }
+		}
+	}
+	return p
+}
+
+fn _poses(d: doc.Doc, at: doc.At, out: [UnitPart], t: Talk) {
+	let b = look.open(d, at)
+	out[0].node = _find(t, NODE, look.word(b, "mask", "Spine"))
+	let all = doc.object_of(d, at)
+	for i in 0..len(all.names) {
+		if !look.is_object(d, all.values[i]) { continue }
+		let pose = look.open(d, all.values[i])
+		var p = _part(POSE)
+		p.node = _find(t, CLIP, look.word(pose, "hold", ""))
+		p.second = _find(t, CLIP, look.word(pose, "aim", ""))
+		p.third = _find(t, CLIP, look.word(pose, "attack", ""))
+		push(out, p)
+		_name(t, doc.text_of(d, all.names[i]))
+	}
+}
+
+fn _effect(d: doc.Doc, at: doc.At, t: Talk) -> UnitPart? {
+	let b = look.open(d, at)
+	let name = look.word(b, "effect", "")
+	if name=="" {
+		_warn(t, "fx: missing \"effect\"")
+		return none
+	}
+	var p = _part(EFFECT)
+	p.node = _node(t, d, look.part(b, "node"), "fx")
+	p.offset = _numbers(d, look.part(b, "offset"), p.offset)
+	p.when = _when(t, d, look.part(b, "when"), "fx")
+	p.below = look.number(b, "hpBelow", 2.0)
+	p.strong = look.number(b, "intensity", 1.0)
+	_name(t, name)
+	return p
+}
+
+// ---- A type
+
+value struct UnitShadow {
+	w, d, x, z, lift: f32
+	colour: int // red in the highest byte
+	flip_u, flip_v: int
+}
+
+fn _byte(x: f32) -> int = int(look.within(x, 0.0, 1.0)*255.0+0.5)
+
+// A flat image under a model. "" without one.
+fn shadow(d: doc.Doc, at: doc.At, to: [UnitShadow]) -> str {
+	let b = look.open(d, at)
+	let image = look.word(b, "image", "")
+	let size = _items(d, look.part(b, "size"))
+	let offset = _items(d, look.part(b, "offset"))
+	let flip = _items(d, look.part(b, "flip"))
+	let w = _nth(d, size, 0, 1.0)
+	let deep = _nth(d, size, 1, w)
+	let colour = look.part(b, "color")
+	var packed = 140
+	if doc.size_of(d, colour)>=3 {
+		let c = _items(d, colour)
+		packed = unchecked(_byte(_nth(d, c, 0, 0.0))<<24)|_byte(_nth(d, c, 1, 0.0))<<16|_byte(_nth(d, c, 2, 0.0))<<8|_byte(_nth(d, c, 3, 1.0))
+	}
+	to[0] = UnitShadow {
+		w, d: deep, x: _nth(d, offset, 0, 0.0), z: _nth(d, offset, 1, 0.0), lift: look.number(b, "lift", 0.05), colour: packed
+		flip_u: len(flip)>0&&look.is_true(d, flip[0]) ? 1 : 0, flip_v: len(flip)>1&&look.is_true(d, flip[1]) ? 1 : 0
+	}
+	return w>0.0&&deep>0.0&&_finite(w)&&_finite(deep) ? image : ""
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _nth(d: doc.Doc, list: [doc.At], i: int, other: f32) -> f32 = i<len(list) ? look.number_at(d, list[i], other) : other
+
+value struct UnitLook {
+	scale: f32
+	tint: vec3 // linear
+	corpse, corpse_fade, turn_speed: f32
+	impact_height: f32 // below 0: not said
+	shot_size, fly_height: f32
+	flash_strong, flash_time: f32
+	flash_colour: int // 0: the usual one, else one more than it
+	construction: int // 0 grows, 1 dissolves, 2 in stages, -1 not said
+	tracer, sizes: int // `sizes`: each weapon has its own size of a shot
+	appears, vanishes, clear: int
+	faults: int // 1: the height of a hit is wrong
+}
+
+fn _squared(x: f32) -> f32 = x*x
+
+// `sizes`: of the shots of each weapon. Gives the image of its shadow.
+fn read(d: doc.Doc, structure: bool, weapons: [str], to: [UnitLook], shade: [UnitShadow], sizes: [f32], t: Talk) -> str {
+	let b = look.open(d, doc.At { row: 0 })
+	let tint = _numbers(d, look.part(b, "color"), vec3(1.0, 1.0, 1.0))
+	let whole = look.flag(b, "dissolve", false)
+	var u = UnitLook {
+		scale: look.number(b, "scale", 1.0), tint: vec3(_squared(tint.x), _squared(tint.y), _squared(tint.z)), corpse: look.number(b, "corpse", structure ? 3.0 : 2.5)
+		corpse_fade: max(0.0, look.number(b, "corpseFade", 0.6)), turn_speed: look.number(b, "turnSpeed", structure ? 0.0 : 10.0), impact_height: -1.0, shot_size: 1.0
+		fly_height: look.number(b, "flyHeight", 2.4), flash_strong: 0.3, flash_time: 0.3, flash_colour: 0, construction: -1, tracer: look.flag(b, "tracer", false) ? 1 : 0
+		sizes: 0, appears: look.flag(b, "dissolveSpawn", whole) ? 1 : 0, vanishes: look.flag(b, "dissolveDeath", whole) ? 1 : 0, clear: look.flag(b, "transparent", false) ? 1 : 0
+		faults: 0
+	}
+	if look.has(b, "impactHeight") {
+		let height = look.number(b, "impactHeight", -1.0)
+		if height>=0.0&&_finite(height) { u.impact_height = height } else {
+			u.faults = 1
+			_warn(t, "impactHeight must be a finite nonnegative distance")
+		}
+	}
+	let shots = look.part(b, "projectileScale")
+	if look.is_number(d, shots) { u.shot_size = max(0.0, look.number_at(d, shots, 1.0)) } else if look.is_object(d, shots) {
+		u.shot_size = max(0.0, look.number_at(d, doc.value_of(d, shots, "default"), 1.0))
+		u.sizes = 1
+		_sizes(d, shots, weapons, u.shot_size, sizes, t)
+	}
+	let grows = look.part(b, "construction")
+	if look.is_text(d, grows) {
+		let word = _text(d, grows)
+		u.construction = max(0, find(["grow", "dissolve", "stages"], word))
+		if word!="grow"&&u.construction==0 { _warn(t, "construction must be grow, dissolve or stages") }
+	}
+	let flash = look.part(b, "hitFlash")
+	if doc.kind_of(d, flash)==data.TRUTH {
+		if !look.is_true(d, flash) { u.flash_strong = 0.0 }
+	} else if look.is_object(d, flash) {
+		let f = look.open(d, flash)
+		u.flash_strong = max(0.0, look.number(f, "strength", 0.3))
+		u.flash_time = max(0.0, look.number(f, "duration", 0.3))
+		if look.has(f, "color") {
+			let c = _items(d, look.part(f, "color"))
+			if len(c)==3&&look.is_number(d, c[0])&&look.is_number(d, c[1])&&look.is_number(d, c[2]) {
+				u.flash_colour = (_byte(_nth(d, c, 0, 1.0))<<16|_byte(_nth(d, c, 1, 1.0))<<8|_byte(_nth(d, c, 2, 1.0)))+1
+			} else { _warn(t, "hitFlash.color expects three RGB values") }
+		}
+	} else if doc.kind_of(d, flash)!=data.NOTHING { _warn(t, "hitFlash expects a boolean or an object") }
+	to[0] = u
+	let under = look.part(b, "groundShadow")
+	return under.row<0 ? "" : shadow(d, under, shade)
+}
+
+fn _sizes(d: doc.Doc, at: doc.At, weapons: [str], usual: f32, to: [f32], t: Talk) {
+	for i in 0..len(weapons) { to[i] = usual }
+	let all = doc.object_of(d, at)
+	for n in 0..len(all.names) {
+		let weapon = doc.text_of(d, all.names[n])
+		if weapon=="default" { continue }
+		var found = false
+		for i in 0..len(weapons) {
+			if weapons[i]!=weapon { continue }
+			to[i] = max(0.0, look.number_at(d, all.values[n], 1.0))
+			found = true
+		}
+		if !found { _warn(t, $"projectileScale: the type has no weapon '{weapon}'") }
+	}
+}
+
+// The places of the models to load first in a list of models ("model" of a type): all, or as many different files as `most`.
+fn first_models(d: doc.Doc, most: int) -> [int] {
+	let out: [int] = []
+	let files: [str] = []
+	let all = _items(d, doc.At { row: 0 })
+	for i in 0..len(all) {
+		if most>0 {
+			let file = look.is_text(d, all[i]) ? _text(d, all[i]) : _text(d, doc.value_of(d, all[i], "file"))
+			if len(files)>=most||contains(files, file) { continue }
+			push(files, file)
+		}
+		push(out, i)
+	}
+	return out
+}
+
+fn _of(names: [str], name: str) -> long = long(find(names, name))
+
+test "clips of a type" {
+	let names = ["Idle", "Walk", "Run", "Attack - 1", "Attack - 2"]
+	let to = array(KINDS, _usual(0, 0.0))
+	let said: [str] = []
+	let t = Talk { tell: (what, text) => push(said, text), ask: (what, name) => _of(names, name), model: "a.glb" }
+	if let d = doc.open(data.bytes_of(@"{""move"":{""blend"":[{""clip"":""Run"",""speed"":4},{""clip"":""Walk"",""speed"":1.5}]},""attack"":{""clip"":[""Attack - 2"",""Lost""],""events"":{""0.5"":""hit""}}}")) {
+		let numbers = clips(d, names, 3.0, to, t)
+		assert to[MOVE].clips==1&&to[MOVE].blends==2&&to[MOVE].speed_ref==3.0&&to[IDLE].clips==0
+		assert numbers[0]==1.0&&numbers[2]==1.5&&numbers[3]==2.0
+		assert to[STRIKE].events==1&&to[STRIKE].loops==0
+		assert join(said, "|")=="animations.attack: clip 'Lost' not found in a.glb|hit"
+	} else { assert false }
+	if let d = doc.open(data.bytes_of("null")) {
+		clips(d, names, 3.0, to, t)
+		assert to[IDLE].clips==1&&to[STRIKE].clips==2&&to[DIE].clips==0
+	}
+}
+
+test "motions of a type" {
+	let said: [str] = []
+	let t = Talk { tell: (what, text) => push(said, text), ask: (what, name) => long(-1), model: "a.glb" }
+	if let d = doc.open(data.bytes_of(@"[{""type"":""spin"",""node"":""Rotor"",""spin"":90,""when"":[""air""]},{""type"":""hop""}]")) {
+		let all = moves(d, UnitFacts { speed: 2.0, corpse: 3.0, structure: 1, air: 0, clips: 0 }, 1, t)
+		assert len(all)==2&&all[0].when==512&&abs(all[0].spin-1.5707963)<0.00001&&all[0].speed_ref==2.0
+		assert all[1].special==_FALL&&all[1].decay==3.0
+		assert said[0]=="Rotor"&&starts_with(said[1], "unknown procedural type 'hop'")
+	} else { assert false }
+}
+
+test "numbers at the start of a text" {
+	assert abs((_starting("0.35")??9.0)-0.35)<0.00001&&abs((_starting(" +2e1x")??9.0)-20.0)<0.00001&&abs((_starting("-.5")??9.0)--0.5)<0.00001&&abs((_starting("1e")??9.0)-1.0)<0.00001
+	assert (_starting("x1")??9.0)==9.0&&(_starting("-")??9.0)==9.0
+}

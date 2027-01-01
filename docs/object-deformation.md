@@ -100,8 +100,7 @@ game.set_deformation(plate, nil)
 Scene projection shares immutable controls across frames. Sprite packets retain the selected
 mesh for secondary cameras. For 3D the view retains the source geometry and builds a separate
 vertex stream per changed instance. The CPU path updates positions and tangent frames and reuses
-the stream until inputs change. The compute twin in `engine/render/PointDeformation.h` uses one
-kernel body for Metal and GLSL. The Metal test checks positions, tangents and bitangents against
+the stream until inputs change. The compute twin is `engine/compute/shaders/dents.fdg`. The Metal test checks positions, tangents and bitangents against
 CPU with maximum vector error below 0.0001. The runtime draw path currently uses CPU-baked streams.
 The dedicated stream requires Metal or a compatible Vulkan backend. Only Metal has been tested.
 Baked animation, combinations with authored morph targets, independently transformed mesh spaces
@@ -318,8 +317,8 @@ The pass processes simultaneous contacts sequentially with one witness per
 hit. On reaching the configured limit the body applies its exhaustion policy.
 No more mesh impulses are spent on it during this tick. Increase the tick rate
 for tight channels, fast rotation or nonlinear edits. The mode remains
-single-authority. The impulse kernel in `engine/physics/MeshImpact.inl` is
-shared by CPU and compute shaders. The Metal test compares all impulse
+single-authority. The impulse kernel is `bounce` in `engine/fledge/mesh_sweep.fdg`;
+`engine/compute/shaders/triangle_pairs.fdg` has the same for the GPU. The Metal test compares all impulse
 components within 0.0001. GPU-TWIN: exempt — chronological event dispatch,
 Box3D witness queries and native impulse application are sequential host work.
 
@@ -446,15 +445,15 @@ GPU-TWIN: exempt — selecting the per-body loop exit and calling native
 velocity setters are host control flow. Continue reuses the shared mesh sweep,
 native Box3D TOI queries and the existing recook path.
 
-`engine/physics/MeshSweep.inl` shares advancement between CPU and compute
-shaders. Each input has 12 float4 values (six starting vertices then six ending
+`meet` in `engine/fledge/mesh_sweep.fdg` advances the triangles on the CPU, its twin in
+`engine/compute/shaders/triangle_pairs.fdg` on the GPU. Each input has 12 float4 values (six starting vertices then six ending
 vertices, margin in the first w). Output w is the fraction, 1 for a miss.
 Compare fractions within 0.0001. GPU-TWIN: exempt — native tree queries,
 motion segment setup, filter checks and body updates coordinate Box3D state.
 
 
-The axis test in `third_party/box3d/src/mesh_pair_axes.h` shares its implementation
-with `engine/physics/MeshPairCompute.h` through `mesh_pair_axes.inl`. The float
+The axis test in `third_party/box3d/src/mesh_pair_axes.h` has its twin in
+`engine/compute/shaders/triangle_pairs.fdg` (`engine/physics/MeshPairCompute.h`). The float
 parity test compares the oriented axis and signed separation to tolerance 0.0001.
 GPU-TWIN: exempt — Box3D BVH callbacks, GJK witness lookup and manifold handoff
 reuse the native solver APIs on its owner thread. Run CTest `physics_scene`,

@@ -1,0 +1,228 @@
+// Fine colour of a material (MACRO): bands of noise on the surface, each half as large as the one before, as far as a pixel can show them; and the
+// colour of single grains. The shaders do the same in f32, this is their reference on the CPU.
+use macro_profile as profile
+use math
+use noise/lattice
+
+value struct ColourPlace {
+	domain: u64 // the surface, or the grain
+	u, v: f64 // metres along it
+	foot: f64 // how wide a pixel is there
+	red, green, blue: f32 // the colour without the bands, linear
+	mask: f32
+	detail: int // 0 to 3
+}
+
+// A place on a grain.
+value struct GrainPlace {
+	u, v: int // its cell
+	x, y: f32 // metres from its middle
+	foot, seen: f32
+	hit: bool
+}
+
+value struct FineColour {
+	red, green, blue: f32
+	bands: int
+	coarse: bool // too far from the start of the surface for the finer bands
+	good: bool
+}
+
+fn _part(x: f64) -> f64 { return lattice.smooth(math.clamp(x, 0.0, 1.0)) }
+
+fn _blend(a, b, t: f64) -> f64 { return a+(b-a)*t }
+
+fn _finite(x: f64) -> bool { return x-x==0.0 }
+
+// Flecks of minerals, each inside of its cell.
+fn _fleck(c: lattice.Cell, from: long, band: int, ratio, field, pocket: f64, dark: bool) -> f64 {
+	if band<2 { return 0.18*field }
+	let x = c.x-0.5-0.29*lattice.chance(from, c.u, c.v, 6)
+	let y = c.y-0.5-0.29*lattice.chance(from, c.u, c.v, 7)
+	let radius = 0.035+0.076*(1.0+lattice.chance(from, c.u, c.v, 8))
+	let slope = 0.55*lattice.chance(from, c.u, c.v, 9)
+	let a = abs(x+slope*y)
+	let b = abs(y-0.38*slope*x)*1.45
+	let far = max(a, b)+0.28*min(a, b)
+	let edge = max(0.022, ratio*0.75)
+	let fleck = 1.0-_part((far-radius+edge)/(2.0*edge))
+	let shown = 1.0-_part((ratio-0.08)/0.25)
+	let there = lattice.chance(from, c.u, c.v, 10)<pocket ? 1.0 : 0.0
+	let pigment = (dark ? -0.90 : 0.33)*(fleck-0.045)*there*shown*(1.3+0.7*field)
+	return 0.23*field+pigment*2.8
+}
+
+fn _unit(x: f32) -> bool { return x>=0.0&&x<=1.0 }
+
+// As much room up as down, so that the mean stays; black stays black and white stays white.
+fn _shifted(base: f32, by: f64) -> f32 {
+	return f32(f64(base)+min(f64(base), 1.0-f64(base))*math.clamp(by, -1.0, 1.0))
+}
+
+fn _colour(p: ColourPlace, red, green, blue: f64, bands: int, coarse: bool) -> FineColour {
+	return FineColour { red: _shifted(p.red, red), green: _shifted(p.green, green), blue: _shifted(p.blue, blue), bands: bands, coarse: coarse, good: true }
+}
+
+fn _same(p: ColourPlace, good: bool) -> FineColour {
+	return FineColour { red: p.red, green: p.green, blue: p.blue, bands: 0, coarse: false, good: good }
+}
+
+fn _good(look: profile.MacroMaterial, p: ColourPlace) -> bool {
+	return profile.good(look)&&_unit(p.red)&&_unit(p.green)&&_unit(p.blue)&&_unit(p.mask)&&_finite(p.u)&&_finite(p.v)&&_finite(p.foot)&&p.foot>=0.0&&
+		p.detail>=0&&p.detail<=3
+}
+
+// How a pattern stretches the bands: 1 and 3 along u, 2 and 4 along v.
+fn _stretch(pattern, along: int) -> f64 { return pattern==along ? 0.125 : pattern==along+2 ? 0.03125 : 1.0 }
+
+// Sand from near by: the band that a pixel still shows, in place of the flecks.
+fn _near_sand(look: profile.MacroMaterial, p: ColourPlace, from: long) -> f64? {
+	let first = f64(look.first)
+	var last = first
+	for i in 1..look.octaves { last *= 0.5 }
+	let scale = min(first, max(last, 32.0*f64(look.least)))
+	let ratio = p.foot/scale
+	if !(scale<first*0.125)||!(ratio<0.5) { return none }
+	if let c = lattice.cell(p.u/scale, p.v/scale) {
+		return 0.16*f64(look.contrast)*f64(p.mask)*(1.0-_part((ratio-0.125)/0.375))*lattice.value(c, from^0x23ccb491, 0)
+	}
+	return none
+}
+
+fn _bands(look: profile.MacroMaterial, p: ColourPlace, from: long) -> FineColour {
+	if !_good(look, p) { return _same(p, false) }
+	if look.mode==profile.MacroMode.Off||look.contrast==0.0||p.mask==0.0||p.detail==0 { return _same(p, true) }
+	let persist = f64(look.persist)
+	let first = f64(look.first)
+	let least = f64(look.least)
+	// Of all bands, whether a pixel shows them or not.
+	var all = 0.0
+	var scale = first
+	var strength = 1.0
+	for i in 0..look.octaves {
+		if scale<least { break }
+		all += strength
+		strength *= persist
+		scale *= 0.5
+	}
+	let sand = look.pattern>=5
+	let away = sand ? _part((p.foot/first-0.00055)/(0.0025-0.00055)) : 1.0
+	var fine = 0.0
+	if away<1.0 {
+		let near = _near_sand(look, p, from)
+		fine = near??0.0
+		if away==0.0 { return _colour(p, fine, fine, fine, near==none ? 0 : 1, false) }
+	}
+	var pocket = 0.0
+	if sand {
+		if let c = lattice.cell(p.u/first, p.v/first) { pocket = math.clamp(0.05+1.5*lattice.value(c, from^0xe828a99b, 0), -0.9, 0.95) }
+	}
+	let along_u = _stretch(look.pattern, 1)
+	let along_v = _stretch(look.pattern, 2)
+	let chroma = f64(look.chroma)
+	var red = 0.0
+	var green = 0.0
+	var blue = 0.0
+	var bands = 0
+	var coarse = false
+	scale = first
+	strength = 1.0
+	for i in 0..look.octaves {
+		let ratio = p.foot/scale
+		if scale<least||ratio>=0.5||strength==0.0 { break }
+		let weight = strength*(1.0-_part((ratio-0.125)/0.375))
+		var u = p.u*along_u
+		var v = p.v*along_v
+		if sand {
+			let a = i&1==1 ? 0.28 : 0.8
+			let b = i&1==1 ? -0.96 : 0.6
+			let turned = a*u+b*v
+			v = -b*u+a*v
+			u = turned
+		}
+		if let c = lattice.cell(u/scale, v/scale) {
+			let own = lattice.mix(from^lattice.mix(long(i)))
+			let near = lattice.corners(c)
+			let field = lattice.joined(near, own, 0)
+			let grey = sand ? _fleck(c, own, i, ratio, field, pocket, look.pattern==6) : field
+			if look.chroma==0.0 {
+				red += weight*grey
+				green += weight*grey
+				blue += weight*grey
+			} else {
+				red += weight*_blend(grey, lattice.joined(near, own, 1), chroma)
+				green += weight*_blend(grey, lattice.joined(near, own, 2), chroma)
+				blue += weight*_blend(grey, lattice.joined(near, own, 3), chroma)
+			}
+		} else {
+			coarse = true
+			break
+		}
+		bands += 1
+		strength *= persist
+		scale *= 0.5
+	}
+	let gain = f64(look.contrast)*f64(p.mask)/all
+	return _colour(p, _blend(fine, red*gain, away), _blend(fine, green*gain, away), _blend(fine, blue*gain, away), bands, coarse)
+}
+
+fn surface(look: profile.MacroMaterial, p: ColourPlace) -> FineColour { return _bands(look, p, lattice.seed(look.seed, p.domain)) }
+
+// Whether the shaders find single grains on a material.
+fn grains_shown(p: profile.MacroMaterial) -> bool { return grains_wanted(p)&&profile.good(p) }
+
+// The same for one that is `good`.
+fn grains_wanted(p: profile.MacroMaterial) -> bool {
+	let two: f32 = 2.0
+	let half: f32 = 0.5
+	let one: f32 = 1.0
+	return p.mode==profile.MacroMode.Granular&&p.detail>=3&&p.density>0.0&&p.tall>0.0&&p.large<=(p.layout==10 ? two : one)*p.cell&&
+		min(p.tall, p.relief)<=(p.layout==10 ? two : half)*p.cell
+}
+
+fn _mix(a, b, t: f32) -> f32 { return a+(b-a)*t }
+
+fn _mixed(a, b: FineColour, t: f32) -> FineColour {
+	return FineColour { red: _mix(a.red, b.red, t), green: _mix(a.green, b.green, t), blue: _mix(a.blue, b.blue, t), bands: a.bands+b.bands,
+		coarse: a.coarse||b.coarse, good: true }
+}
+
+// The colour of a surface with that of the grain that is there.
+fn with_grain(look: profile.MacroMaterial, p: ColourPlace, at: GrainPlace) -> FineColour {
+	let from = lattice.seed(look.seed, p.domain)
+	let chart = _bands(look, p, from)
+	if !chart.good||!at.hit||!grains_shown(look)||look.contrast==0.0||p.detail!=3||p.mask==0.0||look.grain_mix==0.0 { return chart }
+	if !_unit(at.seen)||!(at.x-at.x==0.0)||!(at.y-at.y==0.0)||!(at.foot-at.foot==0.0)||at.foot<0.0 { return _same(p, false) }
+	if at.seen==0.0 { return chart }
+	let own = lattice.hash(from, long(at.u), long(at.v), 0x6d696372)
+	var place = p
+	place.u = f64(at.x)
+	place.v = f64(at.y)
+	place.foot = f64(at.foot)
+	let bands = look.grain_tint<1.0 ? _bands(look, place, own) : _same(p, true)
+	if !bands.good { return bands }
+	let grey = lattice.chance(own, 0, 0, 0)
+	let chroma = f64(look.chroma)
+	let by = f64(look.contrast)
+	let m = f64(p.mask)
+	let pigment = _colour(p, _blend(grey, lattice.chance(own, 0, 0, 1), chroma)*by*m, _blend(grey, lattice.chance(own, 0, 0, 2), chroma)*by*m,
+		_blend(grey, lattice.chance(own, 0, 0, 3), chroma)*by*m, 0, false)
+	return _mixed(chart, _mixed(bands, pigment, look.grain_tint), look.grain_mix*at.seen)
+}
+
+test "bands fade with the size of a pixel, black stays black" {
+	let look = profile.preset("sand")
+	var p = ColourPlace { domain: 7, u: 0.0123, v: 0.0456, foot: 0.000001, red: 0.5, green: 0.0, blue: 1.0, mask: 1.0, detail: 3 }
+	let near = surface(look, p)
+	assert(near.good&&near.bands>4&&near.green==0.0&&near.blue==1.0&&near.red!=0.5)
+	p.foot = 0.1
+	let far = surface(look, p)
+	assert(far.good&&far.bands==0&&far.red==0.5)
+	p.red = 2.0
+	assert(!surface(look, p).good)
+	p.red = 0.5
+	p.foot = 0.000001
+	let at = GrainPlace { u: -3, v: 4, x: 0.00001, y: 0.00002, foot: 0.000001, seen: 1.0, hit: true }
+	let grain = with_grain(look, p, at)
+	assert(grain.good&&grain.red!=near.red&&grain.bands>near.bands)
+}

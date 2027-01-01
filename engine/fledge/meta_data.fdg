@@ -1,0 +1,388 @@
+// What every part of the game services (docs/meta.md) shares: answers and refusals, reading of JSON values, bundles of
+// assets and the copy of the stored state that one request works on.
+
+use json
+
+// The largest amount of anything and the last moment (seconds since 1970).
+const MOST = 1000000000000
+
+// The order is the number that hosts and servers send.
+enum Code { Ok, Duplicate, Invalid, Missing, Unavailable, Insufficient, Limit, Conflict, Denied, Unsupported }
+
+enum Refusal { Refused(Code, str) }
+
+struct Answer {
+	code: Code
+	detail: str
+	data: json.Value
+}
+
+// Who asks. The host knows this from its own session, never from the request. `trusted` is a server of the game.
+struct Caller {
+	player: str
+	trusted: bool
+}
+
+struct Request {
+	service: str
+	action: str
+	operation: str
+	arguments: json.Value
+}
+
+fn code_number(c: Code) -> int {
+	let all = [Ok, Duplicate, Invalid, Missing, Unavailable, Insufficient, Limit, Conflict, Denied, Unsupported]
+	for i in 0..len(all) {
+		if all[i]==c { return i }
+	}
+	return 2
+}
+
+fn good(c: Code) -> bool = c==Ok||c==Duplicate
+
+fn need(ok: bool, code: Code, why: str) -> !Refusal {
+	if !ok { fail(Refused(code, why)) }
+}
+
+fn require(ok: bool, why: str) -> !Refusal {
+	if !ok { fail(Refused(Invalid, "meta service: "+why)) }
+}
+
+fn why_of(e: Refusal) -> str {
+	match e {
+		Refused(c, why) => return why
+	}
+}
+
+fn answered(data: json.Value) -> Answer = Answer { code: Ok, detail: "", data }
+
+fn refused(e: Refusal) -> Answer {
+	match e {
+		Refused(c, why) => return Answer { code: c, detail: why, data: nothing() }
+	}
+}
+
+// ---------- JSON values ----------
+
+fn nothing() -> json.Value = json.Obj({})
+
+fn number(n: long) -> json.Value = json.Num(f64(n))
+
+fn words(list: [str]) -> json.Value = json.Arr(map(list, s => json.Str(s)))
+
+fn is_object(v: json.Value) -> bool {
+	match v {
+		Obj(m) => return true
+		_ => return false
+	}
+}
+
+fn is_list(v: json.Value) -> bool {
+	match v {
+		Arr(a) => return true
+		_ => return false
+	}
+}
+
+fn is_text(v: json.Value) -> bool {
+	match v {
+		Str(s) => return true
+		_ => return false
+	}
+}
+
+fn is_number(v: json.Value) -> bool {
+	match v {
+		Num(n) => return true
+		_ => return false
+	}
+}
+
+fn is_flag(v: json.Value) -> bool {
+	match v {
+		Bool(b) => return true
+		_ => return false
+	}
+}
+
+fn is_null(v: json.Value) -> bool {
+	match v {
+		Null => return true
+		_ => return false
+	}
+}
+
+// The fields of an object itself, not a copy; for any other value an empty map that belongs to nothing.
+fn fields(v: json.Value) -> {str: json.Value} {
+	match v {
+		Obj(m) => return m
+		_ => return {}
+	}
+}
+
+// The names of the fields in the order of the alphabet.
+fn names(v: json.Value) -> [str] {
+	let out = keys(fields(v))
+	sort(out)
+	return out
+}
+
+fn has_field(v: json.Value, key: str) -> bool = has(fields(v), key)
+
+fn size(v: json.Value) -> int {
+	match v {
+		Obj(m) => return len(m)
+		Arr(a) => return len(a)
+		_ => return 0
+	}
+}
+
+fn whole_or(v: json.Value, key: str, other: long) -> long {
+	match json.get(v, key) {
+		Num(n) => return long(n)
+		_ => return other
+	}
+}
+
+fn whole(v: json.Value, key: str) -> long = whole_or(v, key, 0)
+
+fn text(v: json.Value, key: str) -> str = json.str_of(json.get(v, key))
+
+fn flag_or(v: json.Value, key: str, other: bool) -> bool {
+	match json.get(v, key) {
+		Bool(b) => return b
+		_ => return other
+	}
+}
+
+fn flag(v: json.Value, key: str) -> bool = flag_or(v, key, false)
+
+fn put(v: json.Value, key: str, x: json.Value) {
+	match v {
+		Obj(m) => m[key] = x
+		_ => {}
+	}
+}
+
+fn take(v: json.Value, key: str) {
+	match v {
+		Obj(m) => remove(m, key)
+		_ => {}
+	}
+}
+
+// The object under `key`; made if there is none.
+fn inner(v: json.Value, key: str) -> json.Value {
+	let there = json.get(v, key)
+	if is_object(there) { return there }
+	let made = nothing()
+	put(v, key, made)
+	return made
+}
+
+// The object itself or a new empty one.
+fn or_empty(v: json.Value) -> json.Value = is_object(v) ? v : nothing()
+
+fn copy_of(v: json.Value) -> json.Value {
+	match v {
+		Obj(m) => {
+			let out: {str: json.Value} = {}
+			for k in keys(m) { out[k] = copy_of(m[k]) }
+			return json.Obj(out)
+		}
+		Arr(a) => {
+			let out: [json.Value] = []
+			for x in a { push(out, copy_of(x)) }
+			return json.Arr(out)
+		}
+		_ => return v
+	}
+}
+
+// The same value with the fields of every object in the order of the alphabet: equal values give equal texts.
+fn canonical(v: json.Value) -> json.Value {
+	match v {
+		Obj(m) => {
+			let out: {str: json.Value} = {}
+			for k in names(v) { out[k] = canonical(m[k]) }
+			return json.Obj(out)
+		}
+		Arr(a) => {
+			let out: [json.Value] = []
+			for x in a { push(out, canonical(x)) }
+			return json.Arr(out)
+		}
+		_ => return v
+	}
+}
+
+fn same(a, b: json.Value) -> bool = json.write(canonical(a))==json.write(canonical(b))
+
+// Two names as one: the text of a JSON list, so no choice of names gives the pair of others.
+fn pair(a, b: str) -> str = json.write(words([a, b]))
+
+fn _read(r: json.Reader) -> json.Value {
+	json.space(r)
+	if r.i<r.n&&r.s[r.i]=='{' {
+		let m: {str: json.Value} = {}
+		json.open(r, '{')
+		while json.next_key(r) {
+			let key = r.key
+			if has(m, key)&&r.err=="" { r.err = $"the key `{key}` comes twice" }
+			m[key] = _read(r)
+		}
+		return json.Obj(m)
+	}
+	if r.i<r.n&&r.s[r.i]=='[' {
+		let a: [json.Value] = []
+		json.open(r, '[')
+		while json.next_item(r) { push(a, _read(r)) }
+		return json.Arr(a)
+	}
+	return json.value(r)
+}
+
+// Reads a JSON text. A key that comes twice in one object is an error, as readers do not agree on which one counts.
+fn read(source: str) -> json.Value! {
+	let r = json.reader(source)
+	let v = _read(r)
+	json.done(r)
+	if r.err!="" { fail(r.err) }
+	return v
+}
+
+// ---------- checks ----------
+
+// Whole numbers only, in a range.
+fn integer(v: json.Value, low, high: long) -> long!Refusal {
+	match v {
+		Num(n) => {
+			require(n>=f64(low)&&n<=f64(high), "integer range")?
+			require(f64(long(n))==n, "integer range")?
+			return long(n)
+		}
+		_ => fail(Refused(Invalid, "meta service: expected integer"))
+	}
+}
+
+fn amount(v: json.Value) -> long!Refusal = integer(v, 0, MOST)
+
+fn is_id(s: str) -> bool = len(s)>0&&len(s)<=128
+
+fn id(v: json.Value) -> str!Refusal {
+	let s = json.str_of(v)
+	require(is_id(s), "expected id (1..128 bytes)")?
+	return s
+}
+
+// An object that has no other fields than these.
+fn only(v: json.Value, known: [str]) -> !Refusal {
+	require(is_object(v), "expected object")?
+	for k in keys(fields(v)) { require(contains(known, k), $"unknown key '{k}'")? }
+}
+
+// ---------- bundles: how much of which asset ----------
+
+fn bundle(v: json.Value) -> {str: long}!Refusal {
+	require(is_object(v), "expected bundle")?
+	let out: {str: long} = {}
+	for k in names(v) {
+		require(k!="", "asset id")?
+		out[k] = amount(json.get(v, k))?
+	}
+	return out
+}
+
+// The same for a bundle that was checked before.
+fn known_bundle(v: json.Value) -> {str: long} {
+	let out: {str: long} = {}
+	for k in names(v) { out[k] = whole(v, k) }
+	return out
+}
+
+fn bundle_value(b: {str: long}) -> json.Value {
+	let order = keys(b)
+	sort(order)
+	let out: {str: json.Value} = {}
+	for k in order { out[k] = number(b[k]) }
+	return json.Obj(out)
+}
+
+fn plus(a, b: long) -> long!Refusal {
+	need(a>=0&&b>=0&&b<=MOST-a, Limit, "amount overflow")?
+	return a+b
+}
+
+fn times(a, b: long) -> long!Refusal {
+	need(a>=0&&b>=0&&(a==0||b<=MOST/a), Limit, "amount overflow")?
+	return a*b
+}
+
+fn merge(to, more: {str: long}) -> !Refusal {
+	for k in keys(more) { to[k] = plus(get(to, k, 0), more[k])? }
+}
+
+// ---------- the state of one request ----------
+
+// Rows of the stored state that a request reads and changes. `fetch(section, key)` gives a copy of a row, Null for one
+// that is not there; `list(section)` the keys of a section. Nothing reaches the store before the request succeeds: the
+// host then takes the rows of `changed`, where Null means that the row goes.
+struct Draft {
+	fetch: fn(str, str) -> json.Value
+	list: fn(str) -> [str]
+	rows: {str: json.Value}
+	changed: {str: bool}
+}
+
+// The sections of the state. A row is the value under a key of a section.
+fn sections() -> [str] = ["profiles", "extras", "friends", "requests", "blocks", "clans", "membership", "tournaments", "boards", "chats", "receipts", "events", "live/players", "live/shared", "live/tokens"]
+
+fn draft(fetch: fn(str, str) -> json.Value, list: fn(str) -> [str]) -> Draft = Draft { fetch, list, rows: {}, changed: {} }
+
+fn _place(section, key: str) -> str = section+"\n"+key
+
+// A row to read. Change it only with `save` after it.
+fn row(d: Draft, section, key: str) -> json.Value {
+	let place = _place(section, key)
+	if has(d.rows, place) { return d.rows[place] }
+	let v = d.fetch(section, key)
+	d.rows[place] = v
+	return v
+}
+
+fn there(d: Draft, section, key: str) -> bool = !is_null(row(d, section, key))
+
+fn save(d: Draft, section, key: str, v: json.Value) {
+	let place = _place(section, key)
+	d.rows[place] = v
+	d.changed[place] = true
+}
+
+fn erase(d: Draft, section, key: str) { save(d, section, key, json.Null) }
+
+// A row to change: an object, made if it was not there.
+fn open_row(d: Draft, section, key: str) -> json.Value {
+	let v = or_empty(row(d, section, key))
+	save(d, section, key, v)
+	return v
+}
+
+// The keys of a section with what this request added and removed.
+fn row_names(d: Draft, section: str) -> [str] {
+	let out: [str] = []
+	let seen: {str: bool} = {}
+	for k in d.list(section) {
+		let place = _place(section, k)
+		if has(d.changed, place)&&is_null(d.rows[place]) { continue }
+		seen[k] = true
+		push(out, k)
+	}
+	for place in keys(d.changed) {
+		if starts_with(place, section+"\n")&&!is_null(d.rows[place]) {
+			let k = place[len(section)+1..]
+			if !has(seen, k) { push(out, k) }
+		}
+	}
+	sort(out)
+	return out
+}

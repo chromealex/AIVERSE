@@ -16,16 +16,14 @@
 namespace nemi::demo::anatomy_fps {
 
 struct BallisticLoadout {
-    int pelletCount = 1;
-    float spreadAngle = 0.0f;
-    int32_t basePower = 210;
-    int32_t caliberMm = 11;
-    int32_t impulseMilli = 820;
+    AnatomyShot shot{};
+    int weapon = 0;
     uint32_t penetrations = 1u;
-    bool isCarbine = false;
-    bool isSlug = false;
-    bool isBuckshot = false;
     bool isArcade = false;
+
+    bool isCarbine() const { return weapon == static_cast<int>(ArmoryWeaponKind::TacticalCarbine); }
+    bool isSlug() const { return weapon == static_cast<int>(ArmoryWeaponKind::SpasSlug); }
+    bool isBuckshot() const { return !isCarbine() && !isSlug(); }
 };
 
 struct PelletRay {
@@ -53,7 +51,6 @@ struct ShotOutcomeAccumulator {
 struct SpasBallistics final {
     static constexpr float kPlayerEyeHeight = 1.62f;
     static constexpr float kMaxBallisticRange = 36.0f;
-    static constexpr float kTwoPi = 6.2831853f;
 
     static void spawnSparks(std::vector<SparkParticle>& sparks, Random& rng,
                             const render::float3& pos, const render::float3& normal, int count) {
@@ -67,21 +64,6 @@ struct SpasBallistics final {
     }
     static void updatePiecesAndParticles(SpasBallisticsWorld& w, float dt) {
         SpasProjectileSim::updatePiecesAndParticles(w, dt);
-    }
-
-    static bool raySphereHit(render::float3 ro, render::float3 rd, float maxT,
-                             render::float3 center, float radius, float& outT) noexcept {
-        const render::float3 oc = ro - center;
-        const float b = render::dot(oc, rd);
-        const float c = render::dot(oc, oc) - radius * radius;
-        const float disc = b * b - c;
-        if (disc < 0.0f) return false;
-        const float sq = std::sqrt(disc);
-        float t = -b - sq;
-        if (t < 0.0f) t = -b + sq;
-        if (t < 0.0f || t > maxT) return false;
-        outT = t;
-        return true;
     }
 
     static const char* layerKindName(lib::mechanics::AnatomyLayerKind k) noexcept {
@@ -138,7 +120,7 @@ struct SpasBallistics final {
                                     const render::quat& camRot,
                                     ArmoryWeaponKind weapon) {
         ++w.telemetry.simTick;
-        w.audio.play2D(armoryWeaponSpec(weapon).fireAudio, 1.0f);
+        w.audio.play2D(called::text(nemi_anatomy_gun_sound(static_cast<int>(weapon))), 1.0f);
 
         const BallisticLoadout lo = makeLoadout(weapon, w.goreSettings.preset);
         const render::float3 eyePos{playerPos.x, playerPos.y + kPlayerEyeHeight, playerPos.z};
@@ -159,16 +141,9 @@ struct SpasBallistics final {
 private:
     static BallisticLoadout makeLoadout(ArmoryWeaponKind weapon, DamageRealismPreset preset) noexcept {
         BallisticLoadout lo;
-        lo.isCarbine = (weapon == ArmoryWeaponKind::TacticalCarbine);
-        lo.isSlug = (weapon == ArmoryWeaponKind::SpasSlug);
-        lo.isBuckshot = !lo.isCarbine && !lo.isSlug;
+        lo.weapon = static_cast<int>(weapon);
+        lo.shot = nemi_anatomy_shot(lo.weapon, static_cast<int>(preset));
         lo.isArcade = (preset == DamageRealismPreset::ArcadeSof);
-        const bool isFlesh = (preset == DamageRealismPreset::DeepWoundsFlesh);
-        lo.pelletCount = lo.isBuckshot ? 9 : 1;
-        lo.spreadAngle = lo.isBuckshot ? 0.052f : 0.0f;
-        lo.basePower = lo.isCarbine ? 210 : (lo.isSlug ? (lo.isArcade ? 980 : 760) : (lo.isArcade ? 210 : 125));
-        lo.caliberMm = lo.isCarbine ? 11 : (lo.isSlug ? (isFlesh ? 34 : 24) : (isFlesh ? 16 : 11));
-        lo.impulseMilli = lo.isCarbine ? 820 : (lo.isSlug ? 1480 : 1020);
         return lo;
     }
 
@@ -179,34 +154,50 @@ private:
         const render::float3 fwd = camRot.rotate({0, 0, -1});
         const render::float3 right = camRot.rotate({1, 0, 0});
         const render::float3 up = camRot.rotate({0, 1, 0});
+        called::Dice dice(w.rng);
+        const fl_arr_f32 made = nemi_anatomy_pellets(dice, fwd.x, fwd.y, fwd.z, right.x, right.y, right.z, up.x, up.y, up.z,
+                                                     lo.shot.pellets, lo.shot.spread);
         std::vector<PelletRay> pellets;
-        pellets.reserve(static_cast<std::size_t>(lo.pelletCount));
-        for (int p = 0; p < lo.pelletCount; ++p) {
-            float sx = 0.0f, sy = 0.0f;
-            if (lo.isBuckshot && p > 0) {
-                const float angle = static_cast<float>(p - 1) * (kTwoPi / static_cast<float>(lo.pelletCount - 1));
-                const float jitter = 0.58f + static_cast<float>(w.rng.below(420)) * 0.001f;
-                sx = std::cos(angle) * lo.spreadAngle * jitter;
-                sy = std::sin(angle) * lo.spreadAngle * jitter;
-            }
-            const render::float3 dir = render::normalize(fwd + right * sx + up * sy);
-            const RaySolidHit sh = w.level.raycastSolids(eyePos, dir, kMaxBallisticRange);
-            pellets.push_back({dir, sh.hit ? sh.distance : kMaxBallisticRange, sh});
+        for (int64_t at = 0; at < made.len; at += 3) pellets.push_back({called::vec(made.ptr + at)});
+        for (PelletRay& pellet : pellets) {
+            pellet.solidHit = w.level.raycastSolids(eyePos, pellet.dir, kMaxBallisticRange);
+            pellet.maxDist = pellet.solidHit.distance;
         }
         return pellets;
+    }
+
+    // Those of `hits` that count: how 0 at most four of a zone, 1 joined by zone and kind, 2 joined by zone.
+    static std::vector<lib::mechanics::AnatomyHitInput> joinHits(const std::vector<lib::mechanics::AnatomyHitInput>& hits, int how) {
+        std::vector<int32_t> rows;
+        rows.reserve(hits.size() * 6);
+        for (const auto& h : hits) {
+            for (const int64_t x : {int64_t(h.zoneId), int64_t(h.damageType), int64_t(h.amount), int64_t(h.caliberRadiusMilli),
+                                    int64_t(h.impulseScaleMilli), int64_t(h.traumaAmountMilli)}) rows.push_back(static_cast<int32_t>(x));
+        }
+        const fl_arr_int made = nemi_anatomy_joined({rows.data(), static_cast<int64_t>(rows.size())}, how,
+                                                    static_cast<int32_t>(lib::mechanics::kAnatomyMaxLayerIntegrity));
+        std::vector<lib::mechanics::AnatomyHitInput> out;
+        for (int64_t at = 0; at < made.len; at += 5) {
+            auto& hit = out.emplace_back(hits[static_cast<std::size_t>(made.ptr[at])]);
+            hit.amount = made.ptr[at + 1];
+            hit.caliberRadiusMilli = made.ptr[at + 2];
+            hit.impulseScaleMilli = made.ptr[at + 3];
+            hit.traumaAmountMilli = made.ptr[at + 4];
+        }
+        return out;
     }
 
     static void appendHitZoneNames(const lib::mechanics::AnatomyProfileDef& prof,
                                    const std::vector<lib::mechanics::AnatomyHitInput>& hits,
                                    std::string& out) {
+        std::string names;
         for (const auto& h : hits) {
-            const auto zIt = prof.zones.find(h.zoneId);
-            if (zIt == prof.zones.end() || out.size() >= 44u) continue;
-            if (out.find(zIt->second.name) == std::string::npos) {
-                if (!out.empty()) out += ", ";
-                out += zIt->second.name;
-            }
+            const auto zone = prof.zones.find(h.zoneId);
+            if (zone == prof.zones.end()) continue;
+            if (!names.empty()) names += '\n';
+            names += zone->second.name;
         }
+        if (!names.empty()) out = called::text(nemi_anatomy_zones_said(called::given(out), called::given(names)));
     }
 
     static bool trySliceNearestProp(SpasBallisticsWorld& w, const SlicerPlaneQuery& query) {
@@ -277,36 +268,19 @@ private:
         for (auto& enemy : w.humanoids) {
             if (!enemy || enemy->isObliterated()) continue;
             const float targetDist = render::length(enemy->worldPos() - playerPos);
-            const int32_t distPower = (lo.isBuckshot && !lo.isArcade && targetDist < 3.2f) ? (lo.basePower + 55) : lo.basePower;
+            const int32_t distPower = (lo.isBuckshot() && !lo.isArcade && targetDist < 3.2f) ? (lo.shot.power + 55) : lo.shot.power;
 
             std::vector<AnatomyHitInput> rawHits;
             for (const auto& pr : pellets) {
                 if (const auto res = enemy->hitboxSync().resolveRayHits(
                         *enemy->anatomyState(), enemy->inverseBodyFrameMatrix(),
                         eyePos, eyePos + pr.dir * pr.maxDist, AnatomyDamageType::Ballistic,
-                        distPower, lo.penetrations, 300, lo.impulseMilli)) {
-                    for (auto h : *res) { h.caliberRadiusMilli = lo.caliberMm; rawHits.push_back(h); }
+                        distPower, lo.penetrations, 300, lo.shot.push)) {
+                    for (auto h : *res) { h.caliberRadiusMilli = lo.shot.calibre; rawHits.push_back(h); }
                 }
             }
-            std::vector<AnatomyHitInput> hits;
-            if (lo.isBuckshot && !lo.isArcade && targetDist >= 3.2f) {
-                std::map<int64_t, int> perZone;
-                for (const auto& h : rawHits) if (perZone[h.zoneId]++ < 4) hits.push_back(h);
-            } else {
-                for (const auto& h : rawHits) {
-                    auto it = std::find_if(hits.begin(), hits.end(), [&](const AnatomyHitInput& e) {
-                        return e.zoneId == h.zoneId && e.damageType == h.damageType;
-                    });
-                    if (it == hits.end()) hits.push_back(h);
-                    else {
-                        it->amount = static_cast<int32_t>(std::min<int64_t>(int64_t(it->amount) + h.amount, kAnatomyMaxLayerIntegrity));
-                        it->caliberRadiusMilli = std::min<int32_t>(42, it->caliberRadiusMilli + 4);
-                        it->impulseScaleMilli = static_cast<int32_t>(std::min<int64_t>(int64_t(it->impulseScaleMilli) + h.impulseScaleMilli / 2, 3200));
-                        it->traumaAmountMilli = static_cast<int32_t>(std::min<int64_t>(int64_t(it->traumaAmountMilli) + h.traumaAmountMilli / 2, 1000));
-                    }
-                }
-            }
-            if (w.goreSettings.pointBlankBlast && lo.isBuckshot && !hits.empty() && targetDist < 3.5f) {
+            std::vector<AnatomyHitInput> hits = joinHits(rawHits, lo.isBuckshot() && !lo.isArcade && targetDist >= 3.2f ? 0 : 1);
+            if (w.goreSettings.pointBlankBlast && lo.isBuckshot() && !hits.empty() && targetDist < 3.5f) {
                 if (const auto blast = enemy->hitboxSync().resolveBlastHits(
                         *enemy->anatomyState(), enemy->inverseBodyFrameMatrix(),
                         eyePos + forward * (targetDist * 0.92f), policyMilli(450), AnatomyDamageType::Explosive, 920, 1500)) {
@@ -366,15 +340,11 @@ private:
                 if (const auto res = actor->hitboxSync().resolveRayHits(
                         *actor->anatomyState(), actor->inverseBodyFrameMatrix(),
                         eyePos, eyePos + pr.dir * pr.maxDist, AnatomyDamageType::Ballistic,
-                        lo.basePower, lo.penetrations, traumaMilli, lo.impulseMilli)) {
-                    for (const auto& h : *res) {
-                        auto it = std::find_if(hits.begin(), hits.end(),
-                            [&](const AnatomyHitInput& e) { return e.zoneId == h.zoneId; });
-                        if (it == hits.end()) hits.push_back(h);
-                        else it->amount = static_cast<int32_t>(std::min<int64_t>(int64_t(it->amount) + h.amount, kAnatomyMaxLayerIntegrity));
-                    }
+                        lo.shot.power, lo.penetrations, traumaMilli, lo.shot.push)) {
+                    hits.insert(hits.end(), res->begin(), res->end());
                 }
             }
+            hits = joinHits(hits, 2);
             if (hits.empty()) continue;
             const auto res = stepAnatomy(prof, *actor->anatomyState(), w.telemetry.simTick, hits);
             if (!res) continue;
@@ -415,7 +385,7 @@ private:
     static void resolvePropsAndBoxShards(SpasBallisticsWorld& w, const render::float3& eyePos,
                                          const render::float3& forward, float maxDist,
                                          const BallisticLoadout& lo, ShotOutcomeAccumulator& acc) {
-        const float propImpulse = lo.isSlug ? 5.6f : (lo.isBuckshot ? 4.4f : 3.4f);
+        const float propImpulse = nemi_anatomy_push(lo.weapon, 1);
         DestructiblePropActor* bestProp = nullptr;
         PropRayHit bestHit;
         bestHit.distance = maxDist;
@@ -444,7 +414,7 @@ private:
         }
         const SchismShardRaycastHit sHit = w.physWorld.raycastShards(eyePos, forward, maxDist);
         if (!sHit.hit) return;
-        const float kick = lo.isSlug ? 14.0f : (lo.isCarbine ? 6.0f : 9.5f);
+        const float kick = nemi_anatomy_push(lo.weapon, 2);
         (void)w.physWorld.applyShardImpulse(sHit.shardId, forward * kick + render::float3{0, 2.2f, 0}, sHit.point);
         ++acc.boxShardsKicked;
         ++w.telemetry.floorPieceHits;
@@ -461,37 +431,28 @@ private:
                                      const render::float3& forward, const std::vector<PelletRay>& pellets,
                                      const BallisticLoadout& lo, ShotOutcomeAccumulator& acc) {
         if (w.pieces.empty()) return;
-        const bool allowShred = w.goreSettings.goreChunkIntensity >= 0.45f && !lo.isCarbine;
+        const bool allowShred = w.goreSettings.goreChunkIntensity >= 0.45f && !lo.isCarbine();
         std::vector<bool> shredLimb(w.pieces.size(), false);
         std::vector<render::float3> shredDir(w.pieces.size(), forward);
+        std::vector<render::float4> balls; // what has burst gets no size, so nothing meets it again
+        balls.reserve(w.pieces.size());
+        for (const auto& piece : w.pieces) balls.push_back({piece.pos.x, piece.pos.y, piece.pos.z, piece.hitRadius});
         for (const auto& pr : pellets) {
-            float bestT = pr.maxDist;
-            int bestIdx = -1;
-            for (std::size_t i = 0; i < w.pieces.size(); ++i) {
-                float hitT = 0.0f;
-                if (!shredLimb[i] && raySphereHit(eyePos, pr.dir, bestT, w.pieces[i].pos, w.pieces[i].hitRadius, hitT)) {
-                    bestT = hitT;
-                    bestIdx = static_cast<int>(i);
-                }
-            }
+            const int bestIdx = nemi_anatomy_first(called::rows(balls), eyePos.x, eyePos.y, eyePos.z, pr.dir.x, pr.dir.y, pr.dir.z, pr.maxDist);
             if (bestIdx < 0) continue;
             auto& pc = w.pieces[static_cast<std::size_t>(bestIdx)];
             if (pc.pieceKind == 0 && allowShred) {
                 shredLimb[static_cast<std::size_t>(bestIdx)] = true;
+                balls[static_cast<std::size_t>(bestIdx)].w = 0.0f;
                 shredDir[static_cast<std::size_t>(bestIdx)] = pr.dir;
                 ++acc.floorLimbsShredded;
             } else {
-                const float imp = lo.isSlug ? 5.2f : (lo.isCarbine ? 2.4f : 3.2f);
-                pc.vel += pr.dir * imp + render::float3{
-                    (static_cast<float>(w.rng.below(2001)) - 1000.0f) * 0.0012f,
-                    1.1f + static_cast<float>(w.rng.below(1000)) * 0.0010f,
-                    (static_cast<float>(w.rng.below(2001)) - 1000.0f) * 0.0012f
-                };
-                pc.angVel = {
-                    (static_cast<float>(w.rng.below(2001)) - 1000.0f) * 0.010f,
-                    (static_cast<float>(w.rng.below(2001)) - 1000.0f) * 0.010f,
-                    (static_cast<float>(w.rng.below(2001)) - 1000.0f) * 0.010f
-                };
+                {
+                    called::Dice dice(w.rng);
+                    const fl_arr_f32 kick = nemi_anatomy_kick(dice, pr.dir.x, pr.dir.y, pr.dir.z, nemi_anatomy_push(lo.weapon, 0));
+                    pc.vel += called::vec(kick.ptr);
+                    pc.angVel = called::vec(kick.ptr + 3);
+                }
                 pc.settled = false;
                 ++acc.floorChunksKicked;
                 if (pc.pieceKind == 2) {
@@ -526,7 +487,7 @@ private:
     static void finalizeShotSummary(SpasBallisticsWorld& w, ArmoryWeaponKind weapon,
                                     const std::vector<PelletRay>& pellets,
                                     const BallisticLoadout& lo, const ShotOutcomeAccumulator& acc) {
-        const char* wName = armoryWeaponShortName(weapon);
+        const std::string wName = armoryWeaponShortName(weapon);
         if (acc.propShardsNew > 0) {
             w.telemetry.lastHitSummary = std::string(wName) + " | " + acc.propSummary;
             return;
@@ -535,7 +496,7 @@ private:
             bool played = false;
             for (const auto& pr : pellets) {
                 if (!pr.solidHit.hit) continue;
-                spawnSparks(w.sparks, w.rng, pr.solidHit.point, pr.solidHit.normal, lo.isSlug ? 7 : 3);
+                spawnSparks(w.sparks, w.rng, pr.solidHit.point, pr.solidHit.normal, lo.isSlug() ? 7 : 3);
                 if (!played) {
                     w.audio.play3D("ricochet", pr.solidHit.point, pr.solidHit.metallic ? 0.85f : 0.45f);
                     played = true;
@@ -553,13 +514,9 @@ private:
         w.telemetry.totalHits += acc.zonesHit;
         w.telemetry.totalWoundsRecorded += acc.wounds;
         w.telemetry.totalSevered += acc.severed + acc.gibs;
-        w.telemetry.lastHitSummary = std::string(wName) + " | [" + acc.hitZoneNames +
-            "] | wounds=" + std::to_string(acc.wounds) +
-            (acc.exposedLayerLabel.empty() ? "" : (" | " + acc.exposedLayerLabel)) +
-            (acc.anyArmorShattered ? " [ARMOR BROKEN]" : "") +
-            (acc.fractures > 0 ? (" | frac=" + std::to_string(acc.fractures)) : "") +
-            (acc.severed > 0 ? (" | sev=" + std::to_string(acc.severed)) : "") +
-            (acc.gibs > 0 ? (" | gib=" + std::to_string(acc.gibs)) : "");
+        w.telemetry.lastHitSummary = called::text(nemi_anatomy_told(
+            called::given(wName), called::given(acc.hitZoneNames), called::given(acc.exposedLayerLabel), acc.anyArmorShattered,
+            acc.wounds, acc.fractures, acc.severed, acc.gibs));
     }
 };
 

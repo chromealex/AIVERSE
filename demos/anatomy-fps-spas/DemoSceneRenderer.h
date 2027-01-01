@@ -12,7 +12,7 @@
 #include "SpasArmoryController.h"
 #include "SpasDemoHud.h"
 #include "engine/platform/Platform.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/render/Prisma.h"
 #include "engine/render/Renderer3D.h"
 #include <algorithm>
@@ -102,7 +102,7 @@ public:
     }
 
     render::Renderer3D& renderer() noexcept { return renderer_; }
-    render::ImGuiLayer& ui() noexcept { return ui_; }
+    render::FlatWindow& ui() noexcept { return ui_; }
     bool uiReady() const noexcept { return uiReady_; }
     const SchismMaterialBank& materialBank() const noexcept { return materialBank_; }
     const OrganicGoreMeshSet& goreAssets() const noexcept { return goreAssets_; }
@@ -124,7 +124,7 @@ public:
         return s[std::min(s.size() - 1u, (s.size() * 95u) / 100u)];
     }
 
-    SpasHudOutput renderFrame(gfx::Device& device, float dt, double elapsedSec,
+    SpasHudOutput renderFrame(gfx::Device& device, float /*dt*/, double elapsedSec,
                               const render::float3& playerPos, const render::quat& camRot,
                               const SofArenaLevel& level, const SpasArmoryController& armory,
                               const SchismProfileSet& profiles, const DemoWorldConfig& cfg,
@@ -158,7 +158,7 @@ public:
 
         SpasHudOutput hudOut{};
         if (uiReady_) {
-            hudOut = renderHudOverlay(dt, playerPos, armory, profiles, cfg, gameplayActive,
+            hudOut = renderHudOverlay(playerPos, armory, profiles, cfg, gameplayActive,
                                       physWorld, world, audio, telemetry, ioHudState);
         }
         device.endPass();
@@ -256,14 +256,8 @@ private:
                 }
             }
         }
-        for (const auto& p : world.particles) {
-            renderer_.drawMesh(bloodMesh_, orientDroplet(p.pos, p.vel, p.size * 0.72f),
-                               {0.28f, 0.007f, 0.008f, 1.0f}, kDrawNoCastShadow, 0.16f, 0.0f);
-        }
-        for (const auto& s : world.sparks) {
-            renderer_.drawMesh(sparkMesh_, orientDroplet(s.pos, s.vel, 0.0055f),
-                               {1.0f, 0.84f, 0.42f, 1.0f}, kDrawNoCastShadow | kDrawUnlit, 0.0f, 3.2f);
-        }
+        drawFlying(bloodMesh_, world.particles, 6, 0.72f, {0.28f, 0.007f, 0.008f, 1.0f}, kDrawNoCastShadow, 0.16f, 0.0f);
+        drawFlying(sparkMesh_, world.sparks, -1, 0.0055f, {1.0f, 0.84f, 0.42f, 1.0f}, kDrawNoCastShadow | kDrawUnlit, 0.0f, 3.2f);
         for (const auto& g : world.grenades) {
             renderer_.drawMesh(grenadeMesh_, mat4::translate(g.pos), {1, 1, 1, 1}, 0, 0.45f, 0.0f);
         }
@@ -282,7 +276,7 @@ private:
         else if (frameIndex > kWarmupTelemetryFrameCutoff) postWarmupMs_.push_back(totalCpuMs);
     }
 
-    SpasHudOutput renderHudOverlay(float dt, const render::float3& playerPos,
+    SpasHudOutput renderHudOverlay(const render::float3& playerPos,
                                    const SpasArmoryController& armory, const SchismProfileSet& profiles,
                                    const DemoWorldConfig& cfg, bool gameplayActive,
                                    const SchismPhysicsWorld& physWorld, const RangeWorldEntities& world,
@@ -320,22 +314,19 @@ private:
         ioHud.nearestTargetBody = nearest.valid ? nearest.body : nullptr;
         ioHud.nearestTargetProfile = nearest.valid ? nearest.profile : nullptr;
         ioHud.audio = &audio;
-        return drawSpasDemoHud(ui_, dt, ioHud);
+        return drawSpasDemoHud(ui_, ioHud);
     }
 
-    static render::mat4 orientDroplet(render::float3 pos, render::float3 vel, float size) noexcept {
-        using namespace render;
-        const float speed = length(vel);
-        if (speed < 0.15f) return mat4::translate(pos) * mat4::scale({size * 1.15f, size * 0.40f, size * 1.15f});
-        const float3 z = vel * (1.0f / speed);
-        const float3 upRef = std::abs(z.y) < 0.9f ? float3{0, 1, 0} : float3{1, 0, 0};
-        const float3 x = normalize(cross(upRef, z)), y = cross(z, x);
-        mat4 basis = mat4::identity();
-        basis.m[0] = x.x; basis.m[1] = x.y; basis.m[2] = x.z;
-        basis.m[4] = y.x; basis.m[5] = y.y; basis.m[6] = y.z;
-        basis.m[8] = z.x; basis.m[9] = z.y; basis.m[10] = z.z;
-        basis.m[12] = pos.x; basis.m[13] = pos.y; basis.m[14] = pos.z;
-        return basis * mat4::scale({size * 0.72f, size * 0.72f, size * std::clamp(1.2f + speed * 0.55f, 1.2f, 3.2f)});
+    // Drops and sparks along their speed; `thick` and `scale` as in fledge/frames.fdg.
+    template<class T> void drawFlying(const render::Mesh& mesh, const std::vector<T>& list, int thick, float scale, render::float4 colour,
+                                      uint32_t flags, float gloss, float glow) {
+        if (list.empty()) return;
+        const fl_arr_f32 made = nemi_anatomy_flying(called::row(list.data(), list.size()), called::kNumbers<T>, thick, scale);
+        for (const float* row = made.ptr; row < made.ptr + made.len; row += 16) {
+            render::mat4 world;
+            std::copy_n(row, 16, world.m);
+            renderer_.drawMesh(mesh, world, colour, flags, gloss, glow);
+        }
     }
 
     static void destroyMesh(gfx::Device& device, render::Mesh& m) {
@@ -379,7 +370,7 @@ private:
     render::Renderer3D renderer_;
     render::Prisma prisma_;
     bool prismaReady_ = false;
-    render::ImGuiLayer ui_;
+    render::FlatWindow ui_;
     bool uiReady_ = false;
     SchismMaterialBank materialBank_;
     OrganicGoreMeshSet goreAssets_;

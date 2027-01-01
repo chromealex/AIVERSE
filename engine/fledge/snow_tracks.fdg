@@ -1,0 +1,413 @@
+// Tracks in the snow of PHYSIS (engine/physis/PhysisSnowContact*.h): what presses on a column makes it lower, and small places of the column
+// remember how deep. Only the bulk changes, the water stays. All numbers are whole: areas in cm^2, depths in 1/65536 m, volumes in both
+// together, forces in mN. Columns are the cells of a grid or of a planet.
+use snow_volume
+
+// Rules.
+const PARTS = 0 // places along a side of a column
+const YIELDS = 1 // Pa that the snow bears
+const FULL = 2 // Pa at which it sinks at full speed
+const SINKS = 3 // mm in a second
+const DEEPEST = 4 // mm
+const FILLS = 5 // thousandths of fresh snow that fill a track
+const RATE = 6 // ticks in a second
+
+const MOST_FORCE: long = 1000000000000
+const MOST_TRACKS = 32768
+const MOST_COLUMNS = 4096
+const MOST_DEEP: long = 13107200 // 200 m
+const MOST_PLACES = 256 // of one footprint
+
+const TRACK = 5 // column (two words), place (x, and z times 65536), depth, what the last tick left over of a step
+const COLUMN = 6 // entity, area, bulk, least bulk, depth of fresh snow, 1 if it lives
+const LOAD = 4 // column, place, force, area
+const REST = 2 // column, volume below a step of depth
+
+fn sound_rules(r: [u32]) -> bool {
+	return r[PARTS]>=2&&r[PARTS]<=1024&&r[YIELDS]<r[FULL]&&r[FULL]<=10000000&&r[SINKS]<=10000&&r[DEEPEST]<=2000&&r[FILLS]<=1000&&r[RATE]>=1&&r[RATE]<=1000
+}
+
+// The area of a place, so that all of them together are the column; 0 if there is no such place.
+fn area(column: long, parts, x, z: int) -> long {
+	if parts<2||parts>1024||x<0||x>=parts||z<0||z>=parts||column<0||column>snow_volume.MOST_AREA { return 0 }
+	let many = long(parts)*long(parts)
+	return column/many+(long(z)*long(parts)+long(x)<column%many ? 1 : 0)
+}
+
+fn deepest(r: [u32]) -> long = long(r[DEEPEST])*65536/1000
+
+fn sound_track(depth, carry: long, r: [u32]) -> bool = sound_rules(r)&&depth<=deepest(r)&&carry<1000*long(r[RATE])
+
+// How deep a track in a column can be now. `b` has area, bulk and least bulk at `at`.
+fn limit(b: [long], at: int, r: [u32]) -> long {
+	if b[at]==0||b[at+1]<=b[at+2] { return 0 }
+	return min(deepest(r), (b[at+1]-b[at+2])/b[at])
+}
+
+// Fresh snow fills a track, `t` has depth and carry at `k`.
+fn recover(t: [u32], k: int, b: [long], at: int, fresh: long, r: [u32]) {
+	let fill = fresh*long(r[FILLS])/1000
+	let most = limit(b, at, r)
+	t[k] = min(max(long(t[k])-fill, 0), most)
+	if most==0 { t[k+1] = 0 }
+}
+
+fn _sound_bulk(b: [long], at: int) -> bool {
+	return b[at]>0&&b[at]<=snow_volume.MOST_AREA&&b[at+2]>=0&&b[at+2]<=b[at+1]&&b[at+1]<=b[at]*MOST_DEEP
+}
+
+// One tick of a load on a place of the area `place`, of which it covers `covered`. What presses on the same place comes as one load.
+// Returns the volume that the column lost.
+fn press(b: [long], at: int, t: [u32], k: int, place, force, covered: long, r: [u32]) -> long {
+	if !sound_track(long(t[k]), long(t[k+1]), r)||!_sound_bulk(b, at)||place<=0||place>b[at]||covered<=0||covered>place||force<0||force>MOST_FORCE { return 0 }
+	let pressure = force*10/covered // 1 mN on 1 cm^2 is 10 Pa
+	let most = limit(b, at, r)
+	let depth = min(long(t[k]), most)
+	t[k] = depth
+	let yields = long(r[YIELDS])
+	let full = long(r[FULL])
+	if pressure<=yields||depth>=most {
+		t[k+1] = 0
+		return 0
+	}
+	let strong: long = pressure>=full ? 65536 : (pressure-yields)*65536/(full-yields)
+	let part = long(snow_volume.share(u64(strong), u64(covered), u64(place)))
+	let second = 1000*long(r[RATE])
+	let wanted = long(r[SINKS])*part+long(t[k+1])
+	let sinks = min(min(wanted/second, most-depth), (b[at+1]-b[at+2])/place)
+	t[k+1] = sinks<wanted/second ? 0 : wanted%second
+	t[k] = depth+sinks
+	b[at+1] -= sinks*place
+	return sinks*place
+}
+
+fn _column(t: [u32], i: int) -> u64 = u64(t[i])|u64(t[i+1])<<32
+
+// Tracks lie in the order of their columns and places, each with a depth or a carry.
+fn sound(tracks: [u32], rests: [u64], planet: bool, r: [u32]) -> bool {
+	if !sound_rules(r)||len(tracks)/TRACK>MOST_TRACKS||len(rests)/REST>MOST_COLUMNS||planet&&len(rests)>0 { return false }
+	let parts = long(r[PARTS])
+	let deep = deepest(r)
+	let second = 1000*long(r[RATE])
+	var last = u64(0)
+	var spot: long = -1
+	for i in 0..len(tracks)/TRACK {
+		let k = TRACK*i
+		let column = _column(tracks, k)
+		let place = long(tracks[k+2])
+		if long(tracks[k])==4294967295||place&65535>=parts||place>>16>=parts { return false }
+		if long(tracks[k+3])>deep||long(tracks[k+4])>=second||tracks[k+3]==0&&tracks[k+4]==0 { return false }
+		if i>0&&(column<last||column==last&&place<=spot) { return false }
+		last = column
+		spot = place
+	}
+	for i in 0..len(rests)/REST {
+		if long(rests[2*i]&u64(4294967295))==4294967295||rests[2*i+1]==0||rests[2*i+1]>=u64(snow_volume.MOST_AREA) { return false }
+		if i>0&&rests[2*i]<=rests[2*i-2] { return false }
+	}
+	return true
+}
+
+// The place in the order of `columns` with this entity, from `from` on; -1 if there is none.
+fn _find(columns: [long], entity: long, from: int) -> int {
+	let many = len(columns)/COLUMN
+	if from<many&&columns[COLUMN*from]==entity { return from }
+	var low = 0
+	var high = many
+	while low<high {
+		let i = (low+high)/2
+		if u64(columns[COLUMN*i])<u64(entity) { low = i+1 } else { high = i }
+	}
+	return low<many&&columns[COLUMN*low]==entity ? low : -1
+}
+
+// One tick of all tracks. `columns` are those with a track, a rest or a load, in the order of their entities, and get their new bulk; tracks
+// and rests of others are gone. `loads` lie in the order of columns and places. `new_tracks` has room for all tracks and loads, `new_rests`
+// for all columns. `counts`: tracks, rests, places that sank. False if something is not sound.
+fn tick(r: [u32], planet: bool, tracks: [u32], rests, columns, loads: [long], new_tracks: [u32], new_rests: [long], counts: [int]) -> bool {
+	let many = len(columns)/COLUMN
+	if many>MOST_COLUMNS { return false }
+	for i in 0..many {
+		let c = COLUMN*i
+		if !_sound_bulk(columns, c+1)||columns[c+4]<0||columns[c+4]>MOST_DEEP { return false }
+	}
+	for i in 0..len(rests)/REST {
+		let c = _find(columns, rests[2*i], i)
+		if c<0 { continue }
+		let k = COLUMN*c
+		if rests[2*i+1]>=columns[k+1] { return false }
+		columns[k+2] -= min(rests[2*i+1], columns[k+2]-columns[k+3])
+	}
+	let parts = int(r[PARTS])
+	// snow falls into all tracks before anything presses
+	let old: [u32] = array(len(tracks), 0)
+	var living = 0
+	var c = 0
+	for i in 0..len(tracks)/TRACK {
+		let k = TRACK*i
+		let o = TRACK*living
+		let found = _find(columns, long(_column(tracks, k)), c)
+		if found<0 { continue }
+		c = found
+		let place = long(tracks[k+2])
+		if area(columns[COLUMN*c+1], parts, int(place&65535), int(place>>16))==0 { return false }
+		for j in 0..TRACK { old[o+j] = tracks[k+j] }
+		if columns[COLUMN*c+5]!=0 { recover(old, o+3, columns, COLUMN*c+1, columns[COLUMN*c+4], r) }
+		if old[o+3]!=0||old[o+4]!=0 { living += 1 }
+	}
+	// loads and tracks together, in their common order
+	var next = 0
+	var out = 0
+	var i = 0
+	c = 0
+	counts[2] = 0
+	while i<len(loads)/LOAD {
+		let entity = loads[LOAD*i]
+		let place = loads[LOAD*i+1]
+		let x = int(place&65535)
+		let z = int(place>>16)
+		c = _find(columns, entity, c)
+		if c<0 { return false }
+		let whole = area(columns[COLUMN*c+1], parts, x, z)
+		if whole==0 { return false }
+		var force: long = 0
+		var covered: long = 0
+		while i<len(loads)/LOAD&&loads[LOAD*i]==entity&&loads[LOAD*i+1]==place {
+			let f = loads[LOAD*i+2]
+			let a = loads[LOAD*i+3]
+			if f<0||f>MOST_FORCE||a<=0||a>whole { return false }
+			if f>0 {
+				force = min(MOST_FORCE, force+f)
+				covered = min(whole, covered+a)
+			}
+			i += 1
+		}
+		if columns[COLUMN*c+5]==0||force==0 { continue }
+		while next<living&&_before(old, TRACK*next, entity, place) {
+			_keep(old, TRACK*next, new_tracks, TRACK*out)
+			next += 1
+			out += 1
+		}
+		let t = TRACK*out
+		if next<living&&long(_column(old, TRACK*next))==entity&&long(old[TRACK*next+2])==place {
+			_keep(old, TRACK*next, new_tracks, t)
+			next += 1
+		} else {
+			new_tracks[t] = entity&4294967295
+			new_tracks[t+1] = long(u64(entity)>>32)
+			new_tracks[t+2] = place
+			new_tracks[t+3] = 0
+			new_tracks[t+4] = 0
+		}
+		if press(columns, COLUMN*c+1, new_tracks, t+3, whole, force, covered, r)>0 { counts[2] += 1 }
+		out += 1
+	}
+	while next<living {
+		_keep(old, TRACK*next, new_tracks, TRACK*out)
+		next += 1
+		out += 1
+	}
+	return _close(planet, columns, loads, new_tracks, out, new_rests, counts, r)
+}
+
+fn _before(t: [u32], k: int, entity, place: long) -> bool {
+	let column = _column(t, k)
+	return column<u64(entity)||column==u64(entity)&&long(t[k+2])<place
+}
+
+fn _keep(from: [u32], k: int, to: [u32], o: int) {
+	for j in 0..TRACK { to[o+j] = from[k+j] }
+}
+
+// The bulk has its last value: no track is deeper than the snow, and a track that nothing pressed starts its next step anew.
+fn _close(planet: bool, columns, loads: [long], tracks: [u32], many: int, rests: [long], counts: [int], r: [u32]) -> bool {
+	var kept = 0
+	var c = 0
+	var l = 0
+	for i in 0..many {
+		let k = TRACK*i
+		c = _find(columns, long(_column(tracks, k)), c)
+		if columns[COLUMN*c+5]!=0 {
+			let most = limit(columns, COLUMN*c+1, r)
+			tracks[k+3] = min(long(tracks[k+3]), most)
+			while l<len(loads)/LOAD&&!(_before(tracks, k, loads[LOAD*l], loads[LOAD*l+1])||_same(tracks, k, loads, LOAD*l)&&loads[LOAD*l+2]>0) { l += 1 }
+			if most==0||l==len(loads)/LOAD||!_same(tracks, k, loads, LOAD*l) { tracks[k+4] = 0 }
+		}
+		if tracks[k+3]==0&&tracks[k+4]==0 { continue }
+		if kept==MOST_TRACKS { return false }
+		if kept<i { _keep(tracks, k, tracks, TRACK*kept) }
+		kept += 1
+	}
+	counts[0] = kept
+	counts[1] = 0
+	if planet { return true }
+	for i in 0..len(columns)/COLUMN {
+		// a loss below a step of depth waits here
+		let bulk = columns[COLUMN*i+2]
+		let whole = columns[COLUMN*i+1]
+		let rest = (bulk+whole-1)/whole*whole-bulk
+		if rest==0 { continue }
+		rests[2*counts[1]] = columns[COLUMN*i]
+		rests[2*counts[1]+1] = rest
+		counts[1] += 1
+	}
+	return true
+}
+
+fn _same(t: [u32], k: int, loads: [long], l: int) -> bool = long(_column(t, k))==loads[l]&&long(t[k+2])==loads[l+1]
+
+// How deep the track at a place is, 0 without one.
+fn depth(tracks: [u32], entity, place: long) -> long {
+	var low = 0
+	var high = len(tracks)/TRACK
+	while low<high {
+		let i = (low+high)/2
+		if _before(tracks, TRACK*i, entity, place) { low = i+1 } else { high = i }
+	}
+	if low==len(tracks)/TRACK||long(_column(tracks, TRACK*low))!=entity||long(tracks[TRACK*low+2])!=place { return 0 }
+	return long(tracks[TRACK*low+3])
+}
+
+// How deep the tracks of a column lie at (u, v), in 1/65536 of the column: smooth between the middles of its `parts` x `parts` places and flat at its edges, so
+// that it meets the next column without a step.
+fn relief(tracks: [u32], entity, u, v: long, parts: int) -> long {
+	let one: long = 65536
+	let n = long(parts)
+	let gu = u*n
+	let gv = v*n
+	let x = gu-one/2>>16
+	let y = gv-one/2>>16
+	let du = gu-one/2-x*one
+	let dv = gv-one/2-y*one
+	let near: [long] = [0, 0, 0, 0]
+	for k in 0..4 {
+		let i = x+long(k%2)
+		let j = y+long(k/2)
+		if i>=0&&j>=0&&i<n&&j<n { near[k] = depth(tracks, entity, j<<16|i) }
+	}
+	let a = near[0]*(one-du)+near[1]*du
+	let b = near[2]*(one-du)+near[3]*du
+	let deep = (a*(one-dv)+b*dv+one*one/2)/(one*one)
+	let edge = min(min(min(one, 2*gu), min(2*gv, 2*(n*one-gu))), 2*(n*one-gv))
+	return deep*edge/one
+}
+
+// The loads of an even rectangle from (x0, z0) to (x1, z1) in 1/65536 of a column. Into `out` place, force and area of each part; the forces
+// add up to `force`. Returns how many there are, 0 if it covers nothing or is not sound.
+fn footprint(x0, z0, x1, z1: long, force, column: long, r: [u32], out: [long]) -> int {
+	let parts = long(r[PARTS])
+	if !sound_rules(r)||x0<0||z0<0||x0>=x1||z0>=z1||x1>65536||z1>65536||force<=0||force>MOST_FORCE { return 0 }
+	if column>snow_volume.MOST_AREA||column<parts*parts { return 0 }
+	let left = x0*parts
+	let right = x1*parts
+	let top = z0*parts
+	let bottom = z1*parts
+	let first_x = left/65536
+	let first_z = top/65536
+	let end_x = (right+65535)/65536
+	let end_z = (bottom+65535)/65536
+	if (end_x-first_x)*(end_z-first_z)>MOST_PLACES { return 0 }
+	var many = 0
+	var whole: long = 0
+	for z in first_z..end_z {
+		for x in first_x..end_x {
+			let wide = min(right, (x+1)*65536)-max(left, x*65536)
+			let high = min(bottom, (z+1)*65536)-max(top, z*65536)
+			let covers = long(snow_volume.share(u64(area(column, int(parts), int(x), int(z))), u64(wide*high), u64(4294967296)))
+			if covers==0 { continue }
+			whole += covers
+			out[3*many] = z<<16|x
+			out[3*many+2] = covers
+			many += 1
+		}
+	}
+	// differences of the sums, so that no force is lost
+	var sum: long = 0
+	var given: long = 0
+	for i in 0..many {
+		sum += out[3*i+2]
+		let all = long(snow_volume.share(u64(force), u64(sum), u64(whole)))
+		out[3*i+1] = all-given
+		given = all
+	}
+	return many
+}
+
+// Shares a footprint of `wanted` cm^2 between the places that something heavy touches: 1 cm^2 for each, the rest by force, as far as there is
+// room. `places` has force, area and what is covered of each. Returns what is covered in all, or -1 if something is not sound.
+fn spread(places: [long], wanted: long) -> long {
+	let many = len(places)/3
+	if many==0||many>MOST_PLACES||wanted<long(many)||wanted>snow_volume.MOST_AREA { return -1 }
+	var force: long = 0
+	var room: long = 0
+	for i in 0..many {
+		let f = places[3*i]
+		let a = places[3*i+1]
+		if f<=0||f>MOST_FORCE-force||a<=0||a>snow_volume.MOST_AREA { return -1 }
+		force += f
+		room += a
+	}
+	let target = min(wanted, room)
+	var sum: long = 0
+	var given: long = 0
+	var covered: long = 0
+	for i in 0..many {
+		sum += places[3*i]
+		let all = long(snow_volume.share(u64(target-long(many)), u64(sum), u64(force)))
+		let covers = min(places[3*i+1], 1+all-given)
+		places[3*i+2] = covers
+		given = all
+		covered += covers
+	}
+	for i in 0..many {
+		let more = min(target-covered, places[3*i+1]-places[3*i+2])
+		places[3*i+2] += more
+		covered += more
+	}
+	return covered
+}
+
+// The even force of an impulse (in millionths of N*s) over a tick, -1 if it is too much.
+fn pushes(impulse, rate: long) -> long {
+	if rate<=0||rate>1000||impulse<0||impulse>MOST_FORCE*1000/rate { return -1 }
+	let force = (impulse*rate+500)/1000
+	return force<=MOST_FORCE ? force : -1
+}
+
+// In which part of a side of `side` steps a coordinate lies.
+fn part(steps, side: long, parts: int) -> int {
+	let inside = steps%side
+	return int((inside<0 ? inside+side : inside)*long(parts)/side)
+}
+
+test "a foot sinks in and new snow fills the track" {
+	let rules: [u32] = [64, 5000, 120000, 150, 250, 1000, 60]
+	let whole: long = 40960000
+	let columns: [long] = [7, whole, whole*20000, whole*2000, 0, 1]
+	let out: [long] = array(3*MOST_PLACES, 0)
+	let many = footprint(1000, 1000, 3500, 2500, 800000000, whole, rules, out)
+	assert(many>1)
+	let loads: [long] = array(LOAD*many, 0)
+	var force: long = 0
+	for i in 0..many {
+		loads[LOAD*i] = 7
+		for k in 0..3 { loads[LOAD*i+1+k] = out[3*i+k] }
+		force += out[3*i+1]
+	}
+	assert(force==800000000)
+	let tracks: [u32] = array(TRACK*many, 0)
+	let rests: [long] = array(REST, 0)
+	let counts = [0, 0, 0]
+	assert(tick(rules, false, [], [], columns, loads, tracks, rests, counts)&&counts[0]==many)
+	assert(columns[2]<whole*20000)
+	assert(depth(tracks, 7, out[3])>0)
+	columns[4] = 65536
+	assert(tick(rules, true, tracks, [], columns, [], array(TRACK*many, 0), rests, counts)&&counts[0]==0)
+}
+
+test "the area under a track is all of the snow it touches or what was asked" {
+	let places: [long] = [10, 5, 0, 1000, 8, 0]
+	assert(spread(places, 9)==9&&places[2]+places[5]==9)
+	assert(spread(places, 100)==13)
+	assert(pushes(120000000/60, 60)==120000&&pushes(1, 0)==-1)
+}

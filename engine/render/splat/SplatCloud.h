@@ -122,15 +122,6 @@ inline std::array<float, 3> evalSplatSh(const SplatCloud& c, uint32_t i, std::ar
     return rgb;
 }
 
-// Sign of each of the 15 rest SH basis functions (degrees 1..3) under a reflection of the axes,
-// given as the parity of the x, y and z powers in the basis polynomial. Matches the table of the
-// SPZ reference loader (coordinate conversion within the standard axis family).
-inline constexpr std::array<std::array<uint8_t, 3>, 15> kShAxisParity{{
-    {0, 1, 0}, {0, 0, 1}, {1, 0, 0},                                  // degree 1: y, z, x
-    {1, 1, 0}, {0, 1, 1}, {0, 0, 0}, {1, 0, 1}, {0, 0, 0},            // degree 2
-    {0, 1, 0}, {1, 1, 1}, {0, 1, 0}, {0, 0, 1}, {1, 0, 0}, {0, 0, 1}, {1, 0, 0},  // degree 3
-}};
-
 // Axis frames the common splat sources use, named by the directions of +X, +Y, +Z.
 enum class SplatFrame : uint8_t {
     RUB,   // engine, OpenGL, three.js, SPZ default
@@ -148,71 +139,14 @@ inline std::array<float, 3> frameToEngineFlip(SplatFrame f) {
     }
 }
 
-// Reflects the cloud by the diagonal matrix M = diag(f). Positions: M p. Rotations: M R M, i.e.
-// the quaternion vector part becomes det(M) * M * v (w unchanged), which keeps it a rotation even
-// for an odd number of flips. Scales are unchanged (M S^2 M = S^2). SH: basis parity signs.
-inline void reflectAxes(SplatCloud& c, std::array<float, 3> f) {
-    if (f[0] == 1.0f && f[1] == 1.0f && f[2] == 1.0f) return;
-    const float det = f[0] * f[1] * f[2];
-    const int rest = shRestCount(c.shDegree);
-    std::array<float, 15> shSign{};
-    for (int j = 0; j < rest; ++j) {
-        float s = 1.0f;
-        for (int k = 0; k < 3; ++k) if (kShAxisParity[size_t(j)][size_t(k)]) s *= f[size_t(k)];
-        shSign[size_t(j)] = s;
-    }
-    for (uint32_t i = 0; i < c.count; ++i) {
-        for (int k = 0; k < 3; ++k) {
-            c.position[size_t(i) * 3 + k] *= f[size_t(k)];
-            c.rotation[size_t(i) * 4 + k] *= det * f[size_t(k)];
-        }
-        float* sh = c.shRest.data() + size_t(i) * size_t(rest) * 3;
-        for (int j = 0; j < rest; ++j)
-            for (int ch = 0; ch < 3; ++ch) sh[j * 3 + ch] *= shSign[size_t(j)];
-    }
-}
+// Reflects the cloud by the diagonal matrix M = diag(f), f of 1 and -1. Rotations stay rotations (M R M) even for an odd number of flips,
+// the SH coefficients change their signs. In engine/fledge/splat_cloud.fdg, like the next two.
+void reflectAxes(SplatCloud& c, std::array<float, 3> f);
 
 // Normalises quaternions to unit length with w >= 0 (degenerate ones become identity).
-inline void canonicaliseRotations(SplatCloud& c) {
-    for (uint32_t i = 0; i < c.count; ++i) {
-        float* q = c.rotation.data() + size_t(i) * 4;
-        const float n2 = q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3];
-        if (!(n2 > 1e-20f) || !std::isfinite(n2)) { q[0] = q[1] = q[2] = 0.0f; q[3] = 1.0f; continue; }
-        const float inv = (q[3] < 0.0f ? -1.0f : 1.0f) / std::sqrt(n2);
-        for (int k = 0; k < 4; ++k) q[k] *= inv;
-    }
-}
+void canonicaliseRotations(SplatCloud& c);
 
-// Removes splats with non-finite values, zero opacity or degenerate scale; returns how many were
-// dropped. Keeps the relative order of the remaining splats (stable, deterministic).
-inline uint32_t dropInvalidSplats(SplatCloud& c) {
-    const size_t rest = c.restPerSplat();
-    uint32_t w = 0;
-    for (uint32_t i = 0; i < c.count; ++i) {
-        bool ok = c.opacity[i] > 0.0f && std::isfinite(c.opacity[i]);
-        for (int k = 0; k < 3 && ok; ++k) {
-            const float p = c.position[size_t(i) * 3 + k], s = c.scale[size_t(i) * 3 + k];
-            ok = std::isfinite(p) && std::isfinite(s) && s > 0.0f && std::isfinite(c.shDc[size_t(i) * 3 + k]);
-        }
-        for (size_t j = 0; j < rest && ok; ++j) ok = std::isfinite(c.shRest[size_t(i) * rest + j]);
-        if (!ok) continue;
-        if (w != i) {
-            std::copy_n(&c.position[size_t(i) * 3], 3, &c.position[size_t(w) * 3]);
-            std::copy_n(&c.scale[size_t(i) * 3], 3, &c.scale[size_t(w) * 3]);
-            std::copy_n(&c.rotation[size_t(i) * 4], 4, &c.rotation[size_t(w) * 4]);
-            c.opacity[w] = c.opacity[i];
-            std::copy_n(&c.shDc[size_t(i) * 3], 3, &c.shDc[size_t(w) * 3]);
-            if (rest) std::copy_n(&c.shRest[size_t(i) * rest], rest, &c.shRest[size_t(w) * rest]);
-        }
-        ++w;
-    }
-    const uint32_t dropped = c.count - w;
-    if (dropped) {
-        c.count = w;
-        c.position.resize(size_t(w) * 3); c.scale.resize(size_t(w) * 3); c.rotation.resize(size_t(w) * 4);
-        c.opacity.resize(w); c.shDc.resize(size_t(w) * 3); c.shRest.resize(size_t(w) * rest);
-    }
-    return dropped;
-}
+// Removes splats with non-finite values, zero opacity or degenerate scale; returns how many were dropped. The others keep their order.
+uint32_t dropInvalidSplats(SplatCloud& c);
 
 } // namespace nemi::render::splat

@@ -369,6 +369,9 @@ struct EffectDef {
 // `out` is still filled with everything that parsed.
 bool parseEffect(const Json& j, const std::string& where, EffectDef& out, std::vector<std::string>& errors,
                  const SdfResourceReader& sdfReader = {});
+// The same from the text of a file. Throws JsonError for a text that is no JSON.
+bool parseEffectText(const std::string& text, const std::string& where, EffectDef& out, std::vector<std::string>& errors,
+                     const SdfResourceReader& sdfReader = {});
 // Writes only the fields that differ from the defaults, in a stable order (editor save, diffs).
 // includeSdf=false is internal structural comparison only, not a save format.
 // High-resolution volumes require a valid source path; otherwise export throws.

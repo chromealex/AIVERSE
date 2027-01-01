@@ -6,7 +6,7 @@
 #include "engine/character/vivid/HumanIdleFace.h"
 #include "engine/character/vivid/HumanMouth.h"
 #include "engine/render/GpuMaterialState.h"
-#include "engine/render/ModelShaders.h"
+#include "tests/render/ModelVariants.h"
 #include "engine/render/MaterialSubsurface.h"
 #include "engine/render/SubsurfaceShaders.h"
 #include <cmath>
@@ -118,14 +118,23 @@ void skinProfile() {
 }
 
 void shaderParity() {
-    const std::string glsl = std::string(render::shaders::kModelFS), msl = std::string(render::shaders::kModelMSL);
-    // The SUBSURFACE permutation still finds its anchors in the VIVID-edited model shader (skin scattering).
-    std::string fs = glsl, ms = msl;
-    req(render::subsurface::injectGlsl(fs) && render::subsurface::injectMsl(ms), "subsurface injection anchors intact");
-    for (const char* key : {"vividHair(", "vividHairDiffuse(", "cardFootprint", "fiberLight", "0.060625", "keyLight(", "caustic", "veinMask", "a2S", "m_misc.x < 0.0"}) {
-        const std::string mslKey = std::string(key) == "m_misc.x < 0.0" ? "m.misc.x < 0.0" : key;
-        req(glsl.find(key) != std::string::npos, "GLSL model shader lacks a VIVID term");
-        req(msl.find(mslKey) != std::string::npos, "MSL model shader lacks a VIVID term (GLSL/MSL out of step)");
+    render::ModelVariant person;
+    person.normalMap = person.skinned = true;
+    const auto plain = test::chosen(person);
+    const std::string glsl = test::terms(plain.fragment), msl = test::terms(plain.metal);
+    // Strand light and shine, cards that keep their share of a pixel, how strands differ, one bright lamp behind the cornea, veins, oil on the skin.
+    for (const char* key : {"hair_shine", "hair_light", "hair_cover", "0.060625/max", "0.42+0.58*smoothstep0.12,0.62", "key_light", "gathered", "0.86,0.42,0.38",
+                            "0.15+0.35*clamp", "material.misc.x<0.0"}) {
+        req(test::has(glsl, key), "GLSL model shader lacks a VIVID term");
+        req(test::has(msl, key), "MSL model shader lacks a VIVID term (GLSL/MSL out of step)");
+    }
+    // Skin with a block of its own for what is under it scatters there and nowhere else.
+    person.subsurface = true;
+    const auto inner = test::chosen(person);
+    for (const auto& [with, without] : {std::pair{test::terms(test::body(inner.fragment)), test::terms(test::body(plain.fragment))},
+                                       std::pair{test::terms(test::body(inner.metal)), test::terms(test::body(plain.metal))}}) {
+        req(test::has(with, "=through") && test::has(with, "from_lamps") && !test::has(without, "from_lamps"), "skin does not use the subsurface block");
+        req(test::has(without, "0.65,0.19,0.12") && !test::has(with, "0.65,0.19,0.12"), "skin scatters twice");
     }
 }
 

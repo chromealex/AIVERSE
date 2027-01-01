@@ -1,0 +1,33 @@
+// Project-owned installer, exposed only by examples/native/strategy.
+// GPU-TWIN and SIMD exempt for serial setup and callback routing.
+use data_fields
+use game/match_run as run
+use game/native
+use game/num
+use game/native_system as system
+use game/strategy_state as state
+use game/strategy_wire as saved
+use game/system_access as access
+use game_data as data
+
+const ID = "strategy_demo"
+
+// Json::integer preserves integer literals and converts fractions through Real.
+fn rate(cfg:data.Node) -> long! {
+	let n = data.member(cfg,"rate")
+	if n.kind==data.NUMBER&&contains(n.text,".") { return num.cut(data_fields.number(n,num.one())?) }
+	return data_fields.whole(n,1)?
+}
+
+fn install(r:run.Run,cfg:data.Node,command:int) -> native.Entry! {
+	let initial = state.start(rate(cfg)?,r.g.chance)?
+	let key = "native."+ID+".State"
+	let slot = system.encoded(r,ID,key,initial,saved.candidate,saved.encode,saved.decode,none)?
+	let declaration = access.named("")
+	declaration.ordered = true
+	system.step(slot,declaration,(g,s)=>state.tick(s,g.tick))
+	if command!=0 {
+		system.bind_commands(slot,declaration,(g,s,c)=>state.command(s,g.tick,c.player,c.param),none)?
+	} else { system.bind_commands(slot,declaration,none,none)? }
+	return native.Entry {id:ID,config:data.write(cfg),version:4,command,fields:{},valid:(a,b)=>len(b)==0}
+}

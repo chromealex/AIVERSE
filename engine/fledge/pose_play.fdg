@@ -1,0 +1,267 @@
+// What a model plays: a layer for the whole body, others over it (an attack while walking), and clips that are added on top. Here is
+// how the times and weights go on; pose.fdg makes the pose of it.
+
+use math
+
+const LAYERS = 3 // render::AnimatorPlayback::kLayers
+
+value struct PlayTrack {
+	clip: int // or -1
+	clip2: int // mixed in at the same part of its way (from walking to running), or -1
+	time, speed: f32
+	part: f32 // of clip2
+	loop: bool
+}
+
+value struct PlayLayer {
+	now, before: PlayTrack
+	fade, fade_time: f32 // how far it is from `before` to `now`
+	weight, target, rate: f32 // of the layer; the rate is by second
+}
+
+value struct PlayExtra {
+	clip: int
+	time, weight, target, rate: f32
+}
+
+// What to put into the pose, one after the other. Without `added` a clip is blended in.
+value struct PlayStep {
+	clip, layer: int // clip -1: towards the pose without any clip
+	time, weight: f32
+	added: bool
+}
+
+// How long a clip is, by its number.
+struct Clips {
+	count: int
+	length: fn(int) -> f32
+}
+
+fn nothing() -> PlayTrack {
+	return PlayTrack { clip: -1, clip2: -1, time: 0.0, speed: 1.0, part: 0.0, loop: true }
+}
+
+fn silent() -> PlayLayer {
+	return PlayLayer { now: nothing(), before: nothing(), fade: 1.0, fade_time: 0.0, weight: 0.0, target: 0.0, rate: 5.0 }
+}
+
+fn _finite(x: f32) -> bool {
+	return x-x==0.0
+}
+
+fn _between(x, low, high: f32) -> f32 {
+	return min(max(x, low), high)
+}
+
+// The rate for a fade of so many seconds.
+fn _rate(fade: f32) -> f32 {
+	return fade>0.0 ? 1.0/fade : 1000.0
+}
+
+// The rest of a division, exactly, with the sign of `a` as with fmod of C.
+fn around(a, length: f32) -> f32 {
+	if a>=0.0&&a<length { return a } // as in most frames
+	let x = abs(f64(a))
+	let y = f64(length)
+	var rest = x-math.floor(x/y)*y
+	if rest<0.0 { rest += y } // the division was rounded up
+	return f32(a<0.0 ? -rest : rest)
+}
+
+fn towards(x, target, step: f32) -> f32 {
+	let d = target-x
+	return abs(d)<=step ? target : x+(d>0.0 ? step : -step)
+}
+
+fn _start(time, length: f32, loop: bool) -> f32 {
+	if !(length>0.0)||!_finite(time) { return 0.0 }
+	return loop ? around(max(0.0, time), length) : _between(time, 0.0, length)
+}
+
+value struct PlayWish {
+	clip: int
+	speed, fade, start: f32
+	loop, again: bool // again: also if it plays already
+}
+
+fn play(l: PlayLayer, base: bool, w: PlayWish, clips: Clips) -> PlayLayer {
+	var out = l
+	let clip = w.clip>=clips.count ? -1 : w.clip
+	out.target = 1.0
+	out.rate = _rate(w.fade)
+	if base { out.weight = 1.0 }
+	if clip==l.now.clip&&clip>=0&&!w.again {
+		out.now.loop = w.loop
+		out.now.speed = w.speed
+		return out
+	}
+	if l.now.clip>=0&&out.weight>0.01 {
+		out.before = l.now
+		out.fade = 0.0
+		out.fade_time = w.fade
+	} else {
+		out.before = nothing()
+		out.fade = 1.0
+	}
+	if w.fade<=0.0 { out.fade = 1.0 }
+	let time: f32 = clip>=0 ? _start(w.start, clips.length(clip), w.loop) : 0.0
+	out.now = PlayTrack { clip: clip, clip2: -1, time: time, speed: w.speed, part: 0.0, loop: w.loop }
+	return out
+}
+
+fn stop(l: PlayLayer, base: bool, fade: f32) -> PlayLayer {
+	var out = l
+	if !base {
+		out.target = 0.0
+		out.rate = _rate(fade)
+		return out
+	}
+	if l.now.clip>=0 { // back to the pose without any clip
+		out.before = l.now
+		out.fade = fade<=0.0 ? 1.0 : 0.0
+		out.fade_time = fade
+	}
+	out.now = nothing()
+	return out
+}
+
+// Goes to a time without any fade. False if nothing plays there.
+fn can_seek(l: PlayLayer, clips: Clips) -> bool {
+	return l.now.clip>=0&&l.now.clip<clips.count&&clips.length(l.now.clip)>0.0
+}
+
+fn seek(l: PlayLayer, seconds: f32, clips: Clips) -> PlayLayer {
+	var out = l
+	out.now.time = _start(seconds, clips.length(l.now.clip), l.now.loop)
+	out.before = nothing()
+	out.fade = 1.0
+	return out
+}
+
+fn mix(l: PlayLayer, clip2: int, part: f32, count: int) -> PlayLayer {
+	var out = l
+	out.now.clip2 = clip2>=0&&clip2<count ? clip2 : -1
+	out.now.part = _between(part, 0.0, 1.0)
+	return out
+}
+
+// Whether a clip of that length has come to its end.
+fn finished(t: PlayTrack, length: f32) -> bool {
+	return t.clip<0||!t.loop&&t.time>=length-0.0001
+}
+
+fn _on(t: PlayTrack, seconds: f32, clips: Clips) -> PlayTrack {
+	if t.clip<0 { return t }
+	var out = t
+	let length = clips.length(t.clip)
+	var rate: f32 = 1.0
+	if t.clip2>=0&&t.part>0.0&&length>0.0 { // both take the time of their mix for one way
+		let mixed = length+(clips.length(t.clip2)-length)*t.part
+		if mixed>0.0 { rate = length/mixed }
+	}
+	out.time = t.time+seconds*t.speed*rate
+	if !(length>0.0) {
+		out.time = 0.0
+	} else if t.loop {
+		out.time = around(out.time, length)
+		if out.time<0.0 { out.time += length }
+	} else {
+		out.time = _between(out.time, 0.0, length)
+	}
+	return out
+}
+
+fn go_on(layers: [PlayLayer], extras: [PlayExtra], seconds: f32, clips: Clips) {
+	for i in 0..len(extras) {
+		let e = extras[i]
+		if e.clip>=0 {
+			let length = clips.length(e.clip)
+			extras[i].time = length>0.0 ? around(e.time+seconds, length) : 0.0
+		}
+		extras[i].weight = towards(e.weight, e.target, seconds*e.rate)
+	}
+	for i in 0..len(layers) {
+		var l = layers[i]
+		l.now = _on(l.now, seconds, clips)
+		l.before = _on(l.before, seconds, clips)
+		if l.fade<1.0 {
+			l.fade = l.fade_time>0.0 ? min(1.0, l.fade+seconds/l.fade_time) : 1.0
+			if l.fade>=1.0 { l.before = nothing() }
+		}
+		if i>0 {
+			l.weight = towards(l.weight, l.target, seconds*l.rate)
+			if l.weight<=0.0&&l.target<=0.0 {
+				l.now = nothing()
+				l.before = nothing()
+			}
+		}
+		layers[i] = l
+	}
+}
+
+// The time in the second clip at the same part of its way.
+fn second_time(t: PlayTrack, first, second: f32) -> f32 {
+	return first>0.0 ? t.time/first*second : 0.0
+}
+
+struct _Steps {
+	to: [PlayStep]
+	count: int
+}
+
+fn _add(s: _Steps, step: PlayStep) {
+	s.to[s.count] = step
+	s.count++
+}
+
+fn _track(s: _Steps, t: PlayTrack, layer: int, weight: f32, clips: Clips) {
+	if t.clip<0 { return }
+	_add(s, PlayStep { clip: t.clip, layer: layer, time: t.time, weight: weight, added: false })
+	if t.clip2>=0&&t.part>0.0 { _add(s, PlayStep { clip: t.clip2, layer: layer, time: second_time(t, clips.length(t.clip), clips.length(t.clip2)), weight: weight*t.part, added: false }) }
+}
+
+// What the pose of now is made of; `to` has room for 5 steps of each layer and one of each extra. How many there are.
+fn steps(layers: [PlayLayer], extras: [PlayExtra], clips: Clips, to: [PlayStep]) -> int {
+	let s = _Steps { to: to, count: 0 }
+	for i in 0..len(layers) {
+		let l = layers[i]
+		let weight: f32 = i==0 ? 1.0 : l.weight
+		if weight<=0.001 { continue }
+		if l.before.clip<0||l.fade>=1.0 {
+			_track(s, l.now, i, weight, clips)
+			continue
+		}
+		_track(s, l.before, i, i==0 ? 1.0 : weight*(1.0-l.fade), clips)
+		_track(s, l.now, i, weight*l.fade, clips)
+		if i==0&&l.now.clip<0 { _add(s, PlayStep { clip: -1, layer: 0, time: 0.0, weight: l.fade, added: false }) }
+	}
+	for e in extras {
+		if e.clip>=0&&e.weight>0.001 { _add(s, PlayStep { clip: e.clip, layer: 0, time: e.time, weight: e.weight, added: true }) }
+	}
+	return s.count
+}
+
+test "a fade from one clip to another" {
+	let clips = Clips { count: 2, length: i => f32(i+1) }
+	let wish = PlayWish { clip: 0, speed: 1.0, fade: 0.5, start: 0.0, loop: true, again: false }
+	let layers = [play(silent(), true, wish, clips)]
+	go_on(layers, [], 0.25, clips)
+	var next = wish
+	next.clip = 1
+	layers[0] = play(layers[0], true, next, clips)
+	go_on(layers, [], 0.25, clips)
+	let to = array(5, PlayStep { clip: 0, layer: 0, time: 0.0, weight: 0.0, added: false })
+	assert steps(layers, [], clips, to)==2
+	assert to[0].clip==0&&to[0].time==0.5&&to[0].weight==1.0
+	assert to[1].clip==1&&to[1].time==0.25&&to[1].weight==0.5
+	go_on(layers, [], 0.25, clips)
+	assert layers[0].before.clip==-1&&steps(layers, [], clips, to)==1
+}
+
+test "a clip that ends" {
+	let clips = Clips { count: 1, length: i => 1.0 }
+	let layers = [play(silent(), true, PlayWish { clip: 0, speed: 2.0, fade: 0.0, start: 0.0, loop: false, again: false }, clips)]
+	assert !finished(layers[0].now, 1.0)
+	go_on(layers, [], 0.75, clips)
+	assert finished(layers[0].now, 1.0)&&layers[0].now.time==1.0
+}

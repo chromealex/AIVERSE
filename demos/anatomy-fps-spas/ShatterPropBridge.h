@@ -2,7 +2,7 @@
 // Thin demo adapter binding Bay B destructible props (Tempered Glass Pane & Concrete Wall)
 // onto the engine's single destruction owner: SHATTER (engine/destruction/Destruction.h,
 // owner contract docs/agents/destruction.md) and its Box3D debris bridge
-// (engine/physics/DestructionDebris.h).
+// (engine/destruction/DestructionDebris.h).
 //
 // SHATTER owns every Destructible, Chunk, damage inbox (applyDamage / applyAreaDamage),
 // breakage/detachment event, debris island, budget, and expiry. lib_mesh_fracture provides
@@ -10,7 +10,7 @@
 // debris bodies inside physics::Scene.
 
 #include "SofArenaLevel.h"
-#include "engine/physics/DestructionDebris.h"
+#include "engine/destruction/DestructionDebris.h"
 #include "engine/render/Math3D.h"
 #include <algorithm>
 #include <array>
@@ -271,14 +271,10 @@ public:
         for (physics::BodyHandle h : hits) {
             if (!scene_->valid(h) || scene_->motion(h) != physics::Motion::Dynamic) continue;
             const b3Vec3 p = scene_->position(h);
-            const render::float3 delta{p.x - center.x, p.y - center.y, p.z - center.z};
-            const float dist = render::length(delta);
-            if (dist >= radius) continue;
-            const render::float3 dir = (dist > 1e-4f) ? (delta * (1.0f / dist)) : render::float3{0.0f, 1.0f, 0.0f};
-            const float falloff = 1.0f - (dist / radius);
-            const render::float3 vel = dir * (impulseScale * falloff) + render::float3{0.0f, 2.2f * falloff, 0.0f};
+            const fl_arr_f32 vel = nemi_anatomy_blast(p.x - center.x, p.y - center.y, p.z - center.z, radius, impulseScale);
+            if (vel.len == 0) continue;
             scene_->setAwake(h, true);
-            scene_->setLinearVelocity(h, {vel.x, vel.y, vel.z});
+            scene_->setLinearVelocity(h, {vel.ptr[0], vel.ptr[1], vel.ptr[2]});
         }
     }
 

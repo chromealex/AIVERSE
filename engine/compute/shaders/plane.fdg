@@ -1,0 +1,21 @@
+// Points and directions of the plane in exact numbers, Vec2 of the engine: {x low, x high, y low, y high} in a uvec4. Only for
+// kernels that are always exact.
+use number
+
+value struct Two {
+	x: number.Number
+	y: number.Number
+}
+
+fn of(low, high: u32) -> number.Number { return number.Number { low: low, high: high } }
+fn two(x, y: number.Number) -> Two { return Two { x: x, y: y } }
+fn from(w: uvec4) -> Two { return two(of(w.x, w.y), of(w.z, w.w)) }
+fn same(a, b: number.Number) -> bool { return a.low==b.low&&a.high==b.high }
+
+fn +(a, b: Two) -> Two { return two(a.x+b.x, a.y+b.y) }
+fn -(a, b: Two) -> Two { return two(a.x-b.x, a.y-b.y) }
+fn *(a: Two, n: number.Number) -> Two { return two(a.x*n, a.y*n) }
+fn /(a: Two, n: number.Number) -> Two { return two(a.x/n, a.y/n) }
+fn dot2(a, b: Two) -> number.Number { return a.x*b.x+a.y*b.y }
+fn cross(a, b: Two) -> number.Number { return a.x*b.y-a.y*b.x }
+fn length2(a: Two) -> number.Number { return number.root(dot2(a, a)) }

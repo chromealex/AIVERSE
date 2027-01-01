@@ -1,0 +1,150 @@
+// The game services for a host in another language: everything goes in and out as JSON text, and the host keeps the state.
+
+use json
+use meta_data as base
+use meta_boards as boards
+use meta_chats as chats
+use meta_config as config
+use meta_economy as purse
+use meta_liveops as liveops
+use meta_service as services
+
+fn _parsed(source: str) -> json.Value!base.Refusal {
+	let v = base.read(source)
+	if let x = v {
+		return x
+	} else e {
+		fail(base.Refused(base.Invalid, "meta service: "+e))
+	}
+}
+
+fn _checked(kind, source: str) -> bool!base.Refusal {
+	let v = _parsed(source)?
+	base.require(contains(["service", "economy", "boards", "chats"], kind), "unknown definition kind")?
+	if kind=="service" { liveops.check(v)? }
+	if kind=="economy" { config.check(v)? }
+	if kind=="boards"||kind=="chats" {
+		base.require(base.is_object(v), "expected named definitions")?
+		for k in base.names(v) {
+			base.require(k!="", "empty id")?
+			if kind=="boards" {
+				boards.check_rules(v[k])?
+			} else {
+				chats.check_rules(v[k])?
+			}
+		}
+	}
+	return true
+}
+
+// What is wrong with definitions, "" for nothing. `kind` is service, economy, boards or chats.
+fn wrong(kind, source: str) -> str {
+	if let fine = _checked(kind, source) { return "" } else e { return base.why_of(e) }
+}
+
+fn _opened(all, state: str, picked: [str]) -> json.Value!base.Refusal {
+	let v = _parsed(all)?
+	liveops.check(v)?
+	services.check_choice(v, picked)?
+	let s = state=="" ? services.new_state() : _parsed(state)?
+	services.check_state(v, s)?
+	return s
+}
+
+// The state that a service starts with, checked; `state` "" makes a new one.
+fn opened(all, state: str, picked: [str]) -> str! {
+	if let s = _opened(all, state, picked) { return json.write(s) } else e { fail(base.why_of(e)) }
+}
+
+// A question as the host has it: player, service, action, operation, arguments as JSON.
+struct Asked {
+	words: [str]
+	trusted: bool
+	now: long
+	revision: long
+	last: long
+}
+
+fn _draft(fetch: fn(str, str) -> str, list: fn(str) -> str) -> base.Draft =
+	base.draft((part, key) => json.parse(fetch(part, key))??json.Null, part => map(json.items(json.parse(list(part))??json.Null), x => json.str_of(x)))
+
+// Answers one request. `fetch(section, key)` gives a row as JSON, "" for none, and `list(section)` the keys as a JSON list.
+// `tell` gets the changed rows: section, key and the row, "" for one that goes; last ("", why, data) for the answer.
+fn answer(all: str, picked: [str], q: Asked, fetch: fn(str, str) -> str, list: fn(str) -> str, draw: fn(long) -> long, tell: fn(str, str, str)) -> int {
+	let w = q.words
+	let d = _draft(fetch, list)
+	let given = _parsed(w[4])
+	if let arguments = given {
+		let who = base.Caller { player: w[0], trusted: q.trusted }
+		let out = services.answer(json.parse(all)??json.Null, picked, d, q.revision, q.last, who, base.Request { service: w[1], action: w[2], operation: w[3], arguments }, q.now, draw)
+		if base.good(out.code) {
+			for place in keys(d.changed) {
+				let cut = find(place, "\n")
+				let v = d.rows[place]
+				tell(place[..cut], place[cut+1..], base.is_null(v) ? "" : json.write(v))
+			}
+		}
+		tell("", out.detail, json.write(out.data))
+		return base.code_number(out.code)
+	} else e {
+		tell("", base.why_of(e), "{}")
+		return base.code_number(base.Invalid)
+	}
+}
+
+// What a player sees, as JSON.
+fn view(all: str, picked: [str], player: str, now, revision: long, fetch: fn(str, str) -> str, list: fn(str) -> str) -> str! {
+	if let v = services.view(json.parse(all)??json.Null, picked, _draft(fetch, list), revision, player, now) { return json.write(v) } else e { fail(base.why_of(e)) }
+}
+
+// ---------- one purse without the services around it ----------
+
+fn new_profile(player: str) -> str = json.write(purse.new_profile(player))
+
+fn _purse(all, profile, act, args: str, now: long, operation: str, tell: fn(str, str)) -> base.Code!base.Refusal {
+	let economy = _parsed(all)?
+	let p = _parsed(profile)?
+	let a = _parsed(args)?
+	let c = purse.context(now, base.text(p, "player"))
+	c.values = base.known_bundle(a["values"])
+	for t in json.items(a["tags"]) { c.tags[json.str_of(t)] = true }
+	let id = base.text(a, "id")
+	var out = base.Unsupported
+	if act=="transact" { out = purse.transact(economy, p, operation, base.bundle(base.or_empty(a["cost"]))?, base.bundle(base.or_empty(a["reward"]))?)? }
+	if act=="buy" { out = purse.buy(economy, p, id, c, operation)? }
+	if act=="fulfill" { out = purse.fulfill(economy, p, id, c, operation)? }
+	if act=="reserve" { out = purse.reserve_order(economy, p, id, c, operation)? }
+	if act=="paid" { out = purse.fulfill_order(economy, p, id, operation)? }
+	if act=="cancel" { out = purse.cancel_order(p, id)? }
+	if act=="record" { out = purse.record(p, id, base.amount(a["amount"])?, operation)? }
+	if act=="event" { out = purse.record_event(economy, p, id, base.amount(a["amount"])?, c, operation)? }
+	if act=="claim" { out = purse.claim(economy, p, id, base.amount(a["tier"])?, c, operation)? }
+	if act=="daily" { out = purse.claim_daily(economy, p, id, now, operation)? }
+	if act=="energy" { out = purse.regenerate(economy, p, id, now)? }
+	if act=="mail" { out = purse.claim_mail(economy, p, id, now, operation)? }
+	if act=="deliver" { out = purse.deliver(economy, p, purse.Mail { id, reward: base.bundle(a["reward"])?, expires: base.whole(a, "expires"), metadata: base.or_empty(a["metadata"]) })? }
+	base.need(out!=base.Unsupported, base.Unsupported, act)?
+	tell("", json.write(p))
+	return out
+}
+
+// Does one thing with a profile and gives the number of the answer; `tell` gets why not and the new profile.
+fn use_purse(all, profile, act, args: str, now: long, operation: str, tell: fn(str, str)) -> int {
+	if let c = _purse(all, profile, act, args, now, operation, tell) {
+		return base.code_number(c)
+	} else e {
+		let r = base.refused(e)
+		tell(r.detail, "")
+		return base.code_number(r.code)
+	}
+}
+
+fn _fits(all, profile: str) -> bool!base.Refusal {
+	purse.check_profile(_parsed(all)?, _parsed(profile)?)?
+	return true
+}
+
+// What is wrong with a stored profile, "" for nothing.
+fn wrong_profile(all, profile: str) -> str {
+	if let fine = _fits(all, profile) { return "" } else e { return base.why_of(e) }
+}

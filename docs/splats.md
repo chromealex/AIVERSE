@@ -60,7 +60,7 @@ const SplatCloud& cloud = r.cloud;                      // engine space, invalid
 |---|---|---|---|
 | `.ply` (3DGS) | `ply` magic + `f_dc_0` or `scale_0`/`rot_0`/`opacity` | RDF | ASCII, binary LE/BE; any scalar property types; SH degree 0-3 from `f_rest_*`; `red/green/blue` accepted instead of `f_dc_*` |
 | `.splat` | extension, size multiple of 32 | RDF | 32 bytes per splat, 8-bit colour/opacity/rotation |
-| `.spz` v1-3 | gzip magic | RUB | single gzip stream (inflated by the static stb copy in `SplatSpz.cpp`) |
+| `.spz` v1-3 | gzip magic | RUB | single gzip stream (std `inflate`; a wrong checksum is an error) |
 | `.spz` v4 | `NGSP` magic | RUB | one zstd frame per attribute stream (runtime zstd decoder); SH degree 4 cut to 3; extensions ignored with a warning |
 | `.glb` / `.gltf` | KHR_gaussian_splatting | RUB | GLB binary, base64 and relative external buffers |
 
@@ -137,19 +137,19 @@ one-time file preparation. The runtime reads the final asset.
 
 | Id | CPU reference | GPU twin | Check |
 |---|---|---|---|
-| `render.splat_gltf` | `SplatGltf.cpp` | — | Exempt. Load-time file decoding and static node transforms. |
-| import / decode | `SplatImport.cpp`, `SplatSpz.cpp` | — | outside the twin rule (file I/O) |
-| `render.splat_project` (G2) | `SplatProject.h` | `GpuSplatProject.h` | Tolerance |
+| `render.splat_gltf` | `engine/fledge/splat_gltf.fdg` | — | Exempt. Load-time file decoding and static node transforms. |
+| import / decode | `engine/fledge/splat_files.fdg` | — | outside the twin rule (file I/O) |
+| `render.splat_project` (G2) | `engine/fledge/splat_view.fdg` | `GpuSplatProject.h` | Tolerance |
 | gather (G3) | `gatherSplatsCpu` (`SplatRender.h`) | gather kernel in `GpuSplatProject.h` (same catalog row) | BitExact (permutation) |
 | draw (G3) | `rasterizeSplatsCpu` (`SplatRender.h`) | `SplatRenderer.h` vertex/fragment shaders | Tolerance: PSNR >= 40 dB, <= 0.1% pixels off by more than 32 |
 | sort (G2) | `std::stable_sort` of (key, index) in `projectAndSortSplatsCpu` | `engine/spatial/GpuRadixSort.h` (`spatial.radix_sort`) | BitExact on equal keys |
 | chunk culling + LOD (G4) | `projectSplatCpu` (chunked layout) | same kernel, `render.splat_project` | Tolerance (identical on lavapipe/llvmpipe); culling is conservative: never drops a splat the per-splat test keeps |
-| `render.splat_chunk_order` (G4) | `SplatChunks.h` | — | Exempt: built once per cloud at load or conversion (rare, load-time code) |
-| `.aspl` read/write (G4) | `SplatAspl.cpp` | — | outside the twin rule (file I/O) |
+| `render.splat_chunk_order` (G4) | `engine/fledge/splat_cloud.fdg` | — | Exempt: built once per cloud at load or conversion (rare, load-time code) |
+| `.aspl` read/write (G4) | `engine/fledge/splat_aspl.fdg` | — | outside the twin rule (file I/O) |
 | depth from alpha (G6) | `splatAlphaDepthCpu` (`SplatRender.h`) | `SplatRenderer.h` depth pass (colour writes off) | Tolerance: probe-quad image PSNR >= 30 dB, <= 0.5% pixels off by more than 32 |
-| `render.splat_proxy` (G6) | `SplatProxy.h` | `GpuSplatProxy.h` | Tolerance (baked data): counts identical, tops within 1 mm, <= 0.1% cells off; identical on lavapipe/llvmpipe |
+| `render.splat_proxy` (G6) | `engine/fledge/splat_ground.fdg` | `GpuSplatProxy.h` | Tolerance (baked data): counts identical, tops within 1 mm, <= 0.1% cells off; identical on lavapipe/llvmpipe |
 | proxy mesh (G6) | `splatProxyMesh` (`SplatProxy.h`) | — | outside the twin rule (O(cells) output formatting) |
-| `render.splat_light` (G6) | `SplatLight.h` (lanes) | `GpuSplatLight.h` | Tolerance (baked data): every coefficient within 1e-4 of the largest; identical on lavapipe/llvmpipe |
+| `render.splat_light` (G6) | `engine/fledge/splat_ground.fdg` (lanes) | `GpuSplatLight.h` | Tolerance (baked data): every coefficient within 1e-4 of the largest; identical on lavapipe/llvmpipe |
 
 ## Projection and sorting (G2)
 
@@ -202,7 +202,7 @@ writes no depth (meshes behind a scan are not hidden by it), no shadows on or fr
 
 ## Chunks, culling and LOD (G4)
 
-`SplatChunks.h` puts the cloud in draw order once per cloud (`SplatRenderer::upload`, or the writer of
+`engine/fledge/splat_cloud.fdg` (`SplatChunks.h`) puts the cloud in draw order once per cloud (`SplatRenderer::upload`, or the writer of
 `.aspl`): Morton order of the centres in chunks of 256 splats, inside each chunk the most important
 splats first (opacity x area of the two largest axes). Each chunk keeps a bounding sphere over its
 splats' 3-sigma extent. The record buffer holds the splats, then one record per chunk (sphere, count).
@@ -335,16 +335,16 @@ especially under tree canopies. This is a top surface and cannot represent
 stacked floors. Use a collision asset authored separately for those.
 
 Load the same saved bytes for both consumers. The host supplies the
-generation bounds, cell size and agent dimensions in `nav::GenConfig cfg`.
-Use `engine/nav/StaticMeshScene.h` and, with optional NEMI::physics,
+bounds of the world, cell size and agent dimensions in `fledge::GroundSettings settings`.
+Use `engine/nav/StaticMeshScene.h`, `engine/nav/NavGround.h` and, with optional NEMI::physics,
 `engine/physics/Scene.h`.
 
 ```cpp
 auto doc = Json::parse(bytes);
 auto geometry = nav::staticMeshSceneTriangles(doc);
-nav::NavMeshBuilder navmesh;
+nav::Mesh navmesh;
 std::string error;
-if (!navmesh.build(cfg, geometry, {}, &error)) throw JsonError(error);
+if (!nav::buildGroundMesh(navmesh, settings, geometry, {}, &error)) throw JsonError(error);
 auto collision = physics::Scene::staticCopy(doc);
 ```
 
@@ -352,8 +352,8 @@ The NAV reader accepts one static mesh with baked coordinates. Loading
 the geometry, mapping bodies to entities and stepping physics remain
 explicit host actions. Never regenerate collision per frame or from live GPU
 state. Only asset I/O is exempt in render.splat_proxy_scene and
-nav.static_mesh_scene. Projection, proxy scatter and navigation generation
-use the existing twin implementations. See `tests/render/splat_proxy_scene.cpp`
+nav.static_mesh_scene. Projection and proxy scatter use the existing twin
+implementations; the package `navigation/ground` makes the mesh. See `tests/render/splat_proxy_scene.cpp`
 for navigation across a gap, ray queries and contact with a falling sphere.
 
 ### Align an exported proxy with a map object (G6e)

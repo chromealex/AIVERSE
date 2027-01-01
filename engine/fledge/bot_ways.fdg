@@ -1,0 +1,251 @@
+// Ways of a bot: over points that the author of a map joined by hand, and the floors of a world of boxes for a navigation mesh.
+// The world is asked by the caller (`ask`), who also counts nothing: budgets are kept here.
+
+use real
+
+// Whether the points and their links are good. Links of point i are links[from[i]..from[i+1]].
+fn sound[T: real.Real](points: [T], from: [int], links: [long]) -> bool {
+	let count = len(from)-1
+	if count>512||len(links)>4096 { return false }
+	for p in points {
+		if p<real.whole(p, -100000)||real.whole(p, 100000)<p { return false }
+	}
+	for l in links {
+		if l<0||l>=long(count) { return false }
+	}
+	return true
+}
+
+const UNKNOWN = 0
+const SHUT = 1
+const OPEN = 2
+
+struct Search {
+	from: [int]
+	links: [long]
+	budget: long
+	clear: fn(int, int) -> bool
+	seen: [int] // of every edge when they are all asked before: at 0 from the start, then to the goal, then the links
+	all: bool
+}
+
+fn _clear(s: Search, a, b: int) -> bool {
+	if s.budget==0 { return false }
+	s.budget -= 1
+	return s.clear(a, b)
+}
+
+fn _edge(s: Search, at, a, b: int) -> bool = s.all ? s.seen[at]==OPEN : _clear(s, a, b)
+
+// The links of a point from the smallest on.
+fn _sorted(s: Search, i: int) -> [int] {
+	var out: [int] = []
+	for k in s.from[i]..s.from[i+1] { push(out, int(s.links[k])) }
+	sort_by(out, (a, b) => a<b)
+	return out
+}
+
+// Asks for every edge in the order that spends the budget; no if it is spent before the last point.
+fn _ask_all(s: Search, count: int) -> bool {
+	for i in 0..count {
+		if s.budget==0 { return false }
+		s.seen[i] = _clear(s, count, i) ? OPEN : SHUT
+		s.seen[count+i] = _clear(s, i, count+1) ? OPEN : SHUT
+		let to = _sorted(s, i)
+		for k in 0..len(to) { s.seen[2*count+s.from[i]+k] = _clear(s, i, to[k]) ? OPEN : SHUT }
+	}
+	return true
+}
+
+// Where to go first on the way with the fewest points: count+1 for the goal itself, a point, or -1. `clear` says whether the way between
+// two places is free, where count is the start. A budget that is enough for all edges lets the search ask only for those it meets.
+fn next(from: [int], links: [long], budget: long, clear: fn(int, int) -> bool) -> int {
+	let count = len(from)-1
+	if budget==0 { return -1 }
+	if clear(count,count+1) { return count+1 }
+	return after_blocked(from,links,budget-1,clear)
+}
+
+// The actor host can test the straight way before preparing its points.
+// Spend only the remaining budget, in exactly the same order as next.
+fn after_blocked(from: [int], links: [long], remaining: long, clear: fn(int, int) -> bool) -> int {
+	let count = len(from)-1
+	if count==0||remaining==0 { return -1 }
+	let start = count
+	let goal = count+1
+	let s = Search { from, links, budget:remaining, clear, seen: [], all: false }
+	if s.budget<long(2*count+len(links)) {
+		s.seen = array(2*count+len(links), UNKNOWN)
+		if !_ask_all(s, count) { return -1 }
+		s.all = true
+	}
+	var first = array(count, -1) // the point after the start on the way to each
+	var queue: [int] = []
+	for i in 0..count {
+		if _edge(s, i, start, i) {
+			first[i] = i
+			push(queue, i)
+		}
+	}
+	var head = 0
+	while head<len(queue) {
+		let i = queue[head]
+		head += 1
+		if _edge(s, count+i, i, goal) { return first[i] }
+		let to = _sorted(s, i)
+		for k in 0..len(to) {
+			let l = to[k]
+			if first[l]<0&&_edge(s, 2*count+from[i]+k, i, l) {
+				first[l] = first[i]
+				push(queue, l)
+			}
+		}
+	}
+	return -1
+}
+
+// A body stands at the floors of a world of boxes. The numbers of the question: x and z of the lowest corner, the lowest and the
+// highest floor, the size of a cell, the radius of the body, its height and the step it takes.
+struct Agent[T] {
+	x, z, low, high, cell, radius, height, step: T
+}
+
+const SKIN = 100 // the hundredth part of a unit
+
+// What the caller answers: the boxes near a column (how many, or -1 if there are too many), or whether something touches a box.
+const BOXES = 0
+const TOUCHED = 1
+
+struct Floors[T] {
+	a: Agent[T]
+	box: [T] // of the question: lowest and highest corner
+	near: [T] // the boxes of the answer, six numbers each
+	ask: fn(int) -> int
+}
+
+struct _Span[T] {
+	from, to: T
+}
+
+fn _most_level[T: real.Real](near: [T], i: int) -> T = near[6*i+4]
+
+// Do the boxes that end near `level` carry the whole foot (the column of the question)?
+fn _carried[T: real.Real](f: Floors[T], count: int, level: T) -> bool {
+	let b = f.box
+	let near = f.near
+	for i in 0..count {
+		if _floor(f, i, level)&&!(b[0]<near[6*i])&&!(near[6*i+3]<b[3])&&!(b[2]<near[6*i+2])&&!(near[6*i+5]<b[5]) { return true } // one box does
+	}
+	var edges = [b[0], b[3]]
+	for i in 0..count {
+		if _floor(f, i, level) {
+			push(edges, real.within(near[6*i], b[0], b[3]))
+			push(edges, real.within(near[6*i+3], b[0], b[3]))
+		}
+	}
+	sort_by(edges, (p, q) => p<q)
+	for k in 1..len(edges) {
+		if edges[k-1]==edges[k] { continue }
+		var spans: [_Span[T]] = []
+		for i in 0..count {
+			if _floor(f, i, level)&&!(edges[k-1]<near[6*i])&&!(near[6*i+3]<edges[k]) { push(spans, _Span { from: near[6*i+2], to: near[6*i+5] }) }
+		}
+		sort_by(spans, (p, q) => p.from<q.from)
+		var end = b[2]
+		for s in spans {
+			if end<s.from { break }
+			end = real.most(end, s.to)
+		}
+		if end<b[5] { return false }
+	}
+	return true
+}
+
+fn _floor[T: real.Real](f: Floors[T], i: int, level: T) -> bool = !(f.a.step<real.size(_most_level(f.near, i)-level))
+
+fn _inside[T: real.Real](near: [T], i: int, x, z: T) -> bool = near[6*i]<x&&x<near[6*i+3]&&near[6*i+2]<z&&z<near[6*i+5]
+fn _over[T: real.Real](near: [T], i: int, x, z: T) -> bool = !(x<near[6*i])&&!(near[6*i+3]<x)&&!(z<near[6*i+2])&&!(near[6*i+5]<z)
+
+const TOO_NEAR = -1
+const TOO_MANY = -2
+
+// The heights at which a body stands in every column of a field of cells, from the lowest on, and in `count` how many each column has.
+// If the caller has too many boxes near a column, or there are more than `most` heights, count[0] is negative and tells which.
+fn floors[T: real.Real](a: Agent[T], wide, deep: int, most: long, box, near: [T], count: [int], ask: fn(int) -> int) -> [T] {
+	let f = Floors { a, box, near, ask }
+	let skin = real.ratio(a.x, 1, SKIN)
+	let half = real.part(a.cell, 2)
+	var out: [T] = []
+	for z in 0..deep {
+		for x in 0..wide {
+			let x0 = a.x+real.times(a.cell, long(x))
+			let z0 = a.z+real.times(a.cell, long(z))
+			let mx = x0+half
+			let mz = z0+half
+			_column(f, x0, z0, a.low-a.step, a.high+a.height)
+			let n = ask(BOXES)
+			if n<0 {
+				count[0] = TOO_NEAR
+				return []
+			}
+			var levels: [T] = []
+			for i in 0..n {
+				let top = _most_level(near, i)
+				if !(top<a.low)&&!(a.high<top)&&_over(near, i, mx, mz) { push(levels, top) }
+			}
+			sort_by(levels, (p, q) => p<q)
+			var here = 0
+			for k in 0..len(levels) {
+				let level = levels[k]
+				if k>0&&levels[k-1]==level { continue }
+				var buried = false
+				for i in 0..n {
+					if !(level+skin<near[6*i+1])&&level<_most_level(near, i)&&_inside(near, i, mx, mz) {
+						buried = true
+						break
+					}
+				}
+				if buried||!_carried(f, n, level) { continue }
+				// Edges as low as a step may reach into the cell, walls and ceilings may not.
+				box[1] = level+a.step+skin
+				box[4] = level+a.height+skin
+				if ask(TOUCHED)!=0 { continue }
+				if long(len(out))>=most {
+					count[0] = TOO_MANY
+					return []
+				}
+				push(out, level)
+				here += 1
+			}
+			count[z*wide+x] = here
+		}
+	}
+	return out
+}
+
+fn _column[T: real.Real](f: Floors[T], x0, z0, low, high: T) {
+	let a = f.a
+	f.box[0] = x0-a.radius
+	f.box[1] = low
+	f.box[2] = z0-a.radius
+	f.box[3] = x0+a.cell+a.radius
+	f.box[4] = high
+	f.box[5] = z0+a.cell+a.radius
+}
+
+test "straight to the goal, over points, or not at all" {
+	let from = [0, 1, 2, 2]
+	let links: [long] = [1, 2]
+	assert(next(from, links, 100, (a, b) => true)==4)
+	assert(next(from, links, 100, (a, b) => a==3 ? b==0 : b==a+1||a==2&&b==4)==0)
+	assert(next(from, links, 9, (a, b) => a==3 ? b==0 : b==a+1||a==2&&b==4)==0)
+	assert(next(from, links, 100, (a, b) => a==3&&b==0)==-1)
+	assert(next(from, links, 1, (a, b) => a==3&&b==0)==-1)
+}
+
+test "links must lead somewhere" {
+	let p = [real.Float { v: 1.0 }]
+	assert(sound(p, [0, 1], [0]))
+	assert(!sound(p, [0, 1], [1]))
+	assert(!sound([real.Float { v: 100001.0 }], [0, 0], []))
+}

@@ -8,6 +8,9 @@
 #include <cmath>
 #include <set>
 #include "SimTools.h"
+#include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/PlayCommands.h"
+#include "apps/editor/fledge/WorldTree.h"
 #include "../../../engine/vehicles/Vehicles.h"
 #include "../../../libraries/include/nemilib/world/WorldProcessesInspector.h"
 #include "../../../libraries/include/nemilib/world/WorldProcessesExtendedInspector.h"
@@ -301,59 +304,6 @@ const std::vector<Desc>& descs() {
 
 std::string lower(std::string s) { for (auto& c : s) c = char(std::tolower(uint8_t(c))); return s; }
 
-// ---------------------------------------------------------------- script blob decoding (Script.cpp format)
-uint64_t getU64(const std::string& in, size_t pos) {
-    uint64_t v = 0;
-    for (int i = 0; i < 8; ++i) v |= uint64_t(uint8_t(in[pos + size_t(i)])) << (8 * i);
-    return v;
-}
-size_t decodeValue(const std::string& in, size_t pos, int depth, Json& out) {   // 0 on malformed input
-    if (pos >= in.size() || depth > 40) return 0;
-    const char t = in[pos++];
-    switch (t) {
-    case 't': out = Json::fromBool(true); return pos;
-    case 'f': out = Json::fromBool(false); return pos;
-    case 'i': if (pos + 8 > in.size()) return 0; out = Json::number(int64_t(getU64(in, pos))); return pos + 8;
-    case 'x': if (pos + 8 > in.size()) return 0; out = Json::number(fromQ16(int64_t(getU64(in, pos))).toDouble(), 3); return pos + 8;
-    case 's': {
-        if (pos + 8 > in.size()) return 0;
-        const uint64_t n = getU64(in, pos);
-        pos += 8;
-        if (n > in.size() - pos) return 0;
-        out = Json::string(in.substr(pos, size_t(n)));
-        return pos + size_t(n);
-    }
-    case '{': {
-        if (pos + 8 > in.size()) return 0;
-        const uint64_t n = getU64(in, pos);
-        pos += 8;
-        std::vector<std::pair<Json, Json>> kv;
-        for (uint64_t i = 0; i < n; ++i) {
-            Json k, v;
-            if (!(pos = decodeValue(in, pos, depth + 1, k))) return 0;
-            if (!(pos = decodeValue(in, pos, depth + 1, v))) return 0;
-            kv.emplace_back(std::move(k), std::move(v));
-        }
-        // a Lua sequence 1..n becomes an array
-        bool seq = !kv.empty();
-        for (size_t i = 0; i < kv.size() && seq; ++i) seq = kv[i].first.isNumber() && kv[i].first.integer() == int64_t(i + 1);
-        if (seq) { out = Json::array(); for (auto& p : kv) out.push(std::move(p.second)); return pos; }
-        out = Json::object();
-        for (auto& [k, v] : kv)
-            out.set(k.isString() ? k.str() : k.isNumber() ? std::to_string(k.integer()) : std::string(k.boolean() ? "true" : "false"), std::move(v));
-        return pos;
-    }
-    default: return 0;
-    }
-}
-
-std::string scalarText(const Json& v) {
-    if (v.isString()) return v.str();
-    if (v.isNumber()) return v.dump(-1);
-    if (v.type() == Json::Type::Bool) return v.boolean() ? "true" : "false";
-    return {};
-}
-
 std::string ownerName(const WorldModel& m, int owner) {
     if (owner == -1) return "Враждебные монстры";
     if (owner == 0) return "Нейтральные";
@@ -481,54 +431,38 @@ const char* worldOriginTitle(WorldOrigin o) {
 
 WorldConfig parseWorldConfig(const Json& manifest) {
     WorldConfig c;
-    const Json& h = manifest["editor"]["hierarchy"];
-    if (h.isNull()) return c;
-    if (!h.isObject()) { c.errors.push_back("editor.hierarchy: must be an object"); return c; }
-    if (h.has("previewTicks")) c.previewTicks = int(std::clamp<int64_t>(h["previewTicks"].integer(2), 0, 600));
-    c.labelKey = h.getStr("label");
-    for (auto& t : h["categories"].items()) if (t.isString()) c.categoryTags.push_back(t.str());
-    for (auto& g : h["groupings"].items()) {
-        WorldConfig::Grouping gr;
-        gr.title = g.getStr("title");
-        for (auto& k : g["by"].items()) {
-            const std::string key = k.str();
-            static const char* known[] = {"owner", "type", "kind", "category", "origin", "region", "parent", "tag", "component"};
-            bool ok = key.rfind("data:", 0) == 0 && key.size() > 5;
-            for (auto* kk : known) ok |= key == kk;
-            if (ok) gr.by.push_back(key);
-            else c.errors.push_back("editor.hierarchy.groupings: unknown key '" + key + "' (owner, type, kind, category, origin, region, parent, tag, component, data:<key>)");
-        }
-        if (gr.title.empty()) c.errors.push_back("editor.hierarchy.groupings: a grouping needs a title");
-        else if (!gr.by.empty()) c.groupings.push_back(std::move(gr));
+    const Json read = fledge::editorStep("world_tree", "settings", manifest);
+    c.previewTicks = int(read["previewTicks"].integer(c.previewTicks));
+    c.labelKey = read.getStr("label");
+    for (auto& t : read["categories"].items()) c.categoryTags.push_back(t.str());
+    for (auto& g : read["groupings"].items()) {
+        auto& made = c.groupings.emplace_back();
+        made.title = g.getStr("title");
+        for (auto& k : g["by"].items()) made.by.push_back(k.str());
     }
+    for (auto& e : read["errors"].items()) c.errors.push_back(e.str());
     return c;
 }
 
 // ---------------------------------------------------------------- reading the world
 std::vector<uint64_t> linkMapEntities(Simulation& sim, GameCore& mod, const MapData& doc) {
-    std::vector<uint64_t> out(doc.entities.size(), 0);
     World& w = sim.world();
     const auto st = w.entityState();
-    const Rules& R = mod.rules();
-    uint32_t next = 0;   // map entities are spawned in document order: never match backwards
-    for (size_t i = 0; i < doc.entities.size(); ++i) {
-        const DocEntity& d = doc.entities[i];
-        const int t = R.findType(d.type);
-        if (t < 0) continue;
-        const uint8_t owner = d.owner == -1 ? kHostileNeutral : uint8_t(std::clamp(d.owner, 0, 254));
-        for (uint32_t k = next; k < st.alive.size(); ++k) {
-            if (!st.alive[k]) continue;
-            Entity e{k, st.gens[k]};
-            auto* u = w.tryGet<Unit>(e);
-            auto* o = w.tryGet<Owner>(e);
-            auto* tr = w.tryGet<Transform>(e);
-            if (!u || !o || !tr || int(u->type) != t || o->player != owner) continue;
-            if (!doc.planet() && std::hypot(tr->pos.x.toDouble() - d.x, tr->pos.z.toDouble() - d.z) > 3.0) continue;
-            out[i] = worldRef(e);
-            next = k + 1;
-            break;
-        }
+    fledge::PlayUnits objects, units;
+    std::vector<uint64_t> refs, out;
+    for (const DocEntity& d : doc.entities) {
+        const int type = mod.rules().findType(d.type);
+        objects.add(type < 0 ? -2 : type, d.owner == -1 ? kHostileNeutral : std::clamp(d.owner, 0, 254), d.x, d.z);
     }
+    for (uint32_t k = 0; k < st.alive.size(); ++k) {
+        const Entity e{k, st.gens[k]};
+        if (!st.alive[k] || !w.has<Unit>(e) || !w.has<Owner>(e) || !w.has<Transform>(e)) continue;
+        const Vec3 pos = w.get<Transform>(e).pos;
+        units.add(int(w.get<Unit>(e).type), w.get<Owner>(e).player, pos.x.toDouble(), pos.z.toDouble());
+        refs.push_back(worldRef(e));
+    }
+    for (const int i : fledge::unitsOfMap(doc.planet() ? fledge::UnitOrder::OfPlanet : fledge::UnitOrder::OfMap, objects, units))
+        out.push_back(i < 0 ? 0 : refs[size_t(i)]);
     return out;
 }
 
@@ -645,8 +579,7 @@ void setWorldRowData(const WorldConfig& cfg, const std::string& blob, WorldRow& 
     r.data.clear();
     r.label.clear();
     if (blob.empty()) return;
-    const Json data = decodeScriptBlob(blob);
-    for (auto& [key, v] : data.members()) if (std::string t = scalarText(v); !t.empty()) r.data[key] = t;
+    for (auto& [key, value] : fledge::scriptValues(blob)) r.data[std::move(key)] = std::move(value);
     if (!cfg.labelKey.empty()) if (auto it = r.data.find(cfg.labelKey); it != r.data.end()) r.label = it->second;
 }
 
@@ -700,11 +633,7 @@ void readWorld(Simulation& sim, GameCore& mod, const WorldConfig& cfg, const std
     out.rows.resize(n);
 }
 
-Json decodeScriptBlob(const std::string& blob) {
-    Json out;
-    if (blob.empty() || !decodeValue(blob, 0, 0, out)) return Json::object();
-    return out;
-}
+Json decodeScriptBlob(const std::string& blob) { return fledge::scriptData(blob); }
 
 Json inspectEntity(Simulation& sim, GameCore& mod, Entity e, const Json& rulesJson) {
     World& w = sim.world();
@@ -869,57 +798,36 @@ std::string worldRowName(const WorldModel& m, const Rules& R, const MapData* doc
 }
 
 bool worldRowMatches(const WorldModel& m, const Rules& R, const MapData* doc, const WorldRow& r, const std::string& query) {
-    size_t i = 0;
-    while (i < query.size()) {
-        while (i < query.size() && query[i] == ' ') ++i;
-        size_t j = query.find(' ', i);
-        if (j == std::string::npos) j = query.size();
-        std::string tok = lower(query.substr(i, j - i));
-        i = j;
-        if (tok.empty()) continue;
-        if (!r.runtimeName.empty() && lower(r.runtimeName).starts_with(tok + " #")) {
-            const auto hash = query.find_first_not_of(' ', i);
-            if (hash != std::string::npos && query[hash] == '#') {
-                const auto end = query.find_first_not_of("0123456789", hash + 1);
-                if (end != hash + 1 && (end == std::string::npos || query[end] == ' ')) {
-                    const auto name = tok + " " + query.substr(hash, end - hash);
-                    if (lower(r.runtimeName) != name) return false;
-                    i = end == std::string::npos ? query.size() : end;
-                    continue;
-                }
-            }
-        }
-        auto has = [](const std::string& hay, const std::string& needle) { return lower(hay).find(needle) != std::string::npos; };
-        std::string prefix, v = tok;
-        if (size_t c = tok.find(':'); c != std::string::npos && c > 0 && c <= 2) { prefix = tok.substr(0, c); v = tok.substr(c + 1); }
-        else if (tok[0] == '#') { prefix = "#"; v = tok.substr(1); }
-        if (v.empty()) continue;
-        const std::string typeId = r.type >= 0 && size_t(r.type) < R.types.size() ? R.types[size_t(r.type)].id : "";
-        const std::string mapId = doc && r.doc >= 0 && size_t(r.doc) < doc->entities.size() ? doc->entities[size_t(r.doc)].id : "";
-        auto typeOk = [&] { return has(typeId, v) || has(worldGroupValue(m, R, r, "type"), v) || has(r.label, v) || has(r.runtimeName, v) || has(r.category, v); };
-        auto ownerOk = [&] { return has(ownerName(m, r.owner), v) || v == std::to_string(r.owner); };
-        auto compOk = [&] {
-            bool any = false;
-            r.eachComp([&](int c) { any = any || has(worldComponents()[size_t(c)].id, v) || has(worldComponents()[size_t(c)].title, v); });
-            return any;
-        };
-        auto regionOk = [&] { return r.region >= 0 && has(worldGroupValue(m, R, r, "region"), v); };
-        auto dataOk = [&] {
-            for (auto& [k, val] : r.data) if (has(k, v) || has(val, v)) return true;
-            return false;
-        };
-        auto idOk = [&] { return v == std::to_string(r.e.index) || has(mapId, v) || r.runtimeName.ends_with(" #" + v); };
-        bool ok;
-        if (prefix == "t") ok = typeOk();
-        else if (prefix == "p") ok = ownerOk();
-        else if (prefix == "c") ok = compOk();
-        else if (prefix == "r") ok = regionOk();
-        else if (prefix == "d") ok = dataOk();
-        else if (prefix == "#" || prefix == "id") ok = idOk();
-        else ok = typeOk() || ownerOk() || compOk() || regionOk() || dataOk() || idOk() || has(worldOriginTitle(r.origin), v);
-        if (!ok) return false;
+    if (query.find_first_not_of(' ') == std::string::npos) return true;
+    using Texts = fledge::WorldRowTexts;
+    static thread_local Texts texts;
+    texts.start(query);
+    const bool type = texts.wants(Texts::Type), owner = texts.wants(Texts::Owner);
+    const auto* rule = type && r.type >= 0 && size_t(r.type) < R.types.size() ? &R.types[size_t(r.type)] : nullptr;
+    texts.add(rule ? std::string_view(rule->id) : std::string_view());
+    texts.add(rule ? std::string_view(rule->name) : type ? std::string_view(worldKindTitle(r.kind)) : std::string_view());
+    texts.add(type ? std::string_view(r.label) : std::string_view());
+    texts.add(r.runtimeName);
+    texts.add(type ? std::string_view(r.category) : std::string_view());
+    texts.add(owner ? ownerName(m, r.owner) : std::string());
+    texts.add(owner ? std::to_string(r.owner) : std::string());
+    texts.add(r.region >= 0 && texts.wants(Texts::Region) ? worldGroupValue(m, R, r, "region") : std::string());
+    const bool number = texts.wants(Texts::Number);
+    texts.add(number ? std::to_string(r.e.index) : std::string());
+    texts.add(number && doc && r.doc >= 0 && size_t(r.doc) < doc->entities.size() ? std::string_view(doc->entities[size_t(r.doc)].id) : std::string_view());
+    texts.add(texts.wants(Texts::Origin) ? worldOriginTitle(r.origin) : "");
+    int components = 0;
+    if (texts.wants(Texts::Components)) r.eachComp([&](int c) {
+        const auto& info = worldComponents()[size_t(c)];
+        texts.add(info.id);
+        texts.add(info.title);
+        components += 2;
+    });
+    if (texts.wants(Texts::Values)) for (auto& [key, value] : r.data) {
+        texts.add(key);
+        texts.add(value);
     }
-    return true;
+    return texts.match(components);
 }
 
 // ---------------------------------------------------------------- preview

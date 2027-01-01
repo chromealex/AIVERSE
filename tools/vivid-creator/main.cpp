@@ -3,7 +3,7 @@
 #include "engine/character/vivid/HumanWalkPreview.h"
 #include "engine/character/vivid/HumanStudioLighting.h"
 // VIVID Creator: standalone non-destructive digital-human authoring and
-// actual Renderer3D preview. Uses Nemi's existing ImGui/RHI/Model and
+// actual Renderer3D preview. Uses Nemi's own windows, RHI, models and
 // MotionWeave animation systems; no duplicate game simulation.
 #include "engine/character/vivid/HumanCreatorSession.h"
 #include "engine/character/vivid/HumanPreview.h"
@@ -35,9 +35,8 @@
 #include "engine/character/vivid/GpuMorphAssetCache.h"
 #include "engine/platform/Platform.h"
 #include "engine/render/Renderer3D.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatWindow.h"
 #include "engine/animation/MotionWeave.h"
-#include "imgui.h"
 
 #include <algorithm>
 #include <array>
@@ -64,7 +63,7 @@ using namespace vivid;
 struct CreatorApp {
     gfx::Device* device=nullptr;
     Renderer3D renderer;
-    ImGuiLayer ui;
+    FlatWindow ui;
     Mesh floor;
     std::vector<float3> floorCpuVertices;
     std::vector<std::uint32_t> floorCpuIndices;
@@ -169,7 +168,6 @@ struct CreatorApp {
     // Updated positions are always supplied in the groom's local space.
     std::vector<render::float3> scalpBindPositions;
     std::vector<render::float3> scalpAnimatedPositions;
-    std::vector<render::float3> scalpSkinScratch;
     int scalpPoseNode=-1;
     std::unique_ptr<ScalpSkinning> scalpSkinning;
     render::mat4 scalpBindNodeInverse{};
@@ -206,7 +204,7 @@ struct CreatorApp {
         antialiasing.setSettings(std::move(aa));antialiasing.setQuality(PostFxQuality::Medium);
         applyVividMaterialQuality(renderer,presentation);
         if(!ui.init(dev,NEMI_SOURCE_DIR "/engine/assets/fonts/ui.ttf",16.0f))
-            throw std::runtime_error("VIVID Creator: ImGui init failed");
+            throw std::runtime_error("VIVID Creator: window init failed");
         uiReady=true;
         renderer.setShadowQuality(captureShadowQuality);
         renderer.setModelReflectionsEnabled(false);
@@ -273,7 +271,6 @@ struct CreatorApp {
         human={};
         scalpBindPositions.clear();
         scalpAnimatedPositions.clear();
-        scalpSkinScratch.clear();
         scalpPoseNode=-1;
         scalpSkinning.reset();
         cache->pruneExpired();
@@ -675,8 +672,6 @@ struct CreatorApp {
             std::vector<mat4> nextFacePose(proposed.head->nodes.size());
             std::vector<float3> nextScalpAnimated(
                 proposedScalp.bindPositions.size());
-            std::vector<float3> nextScalpSkinScratch(
-                proposedScalp.bindPositions.size());
             try {
                 nextWorld=std::make_unique<World>();
                 nextEntity=nextWorld->create();
@@ -805,7 +800,6 @@ struct CreatorApp {
             facePose=std::move(nextFacePose);
             scalpBindPositions=std::move(proposedScalp.bindPositions);
             scalpAnimatedPositions=std::move(nextScalpAnimated);
-            scalpSkinScratch=std::move(nextScalpSkinScratch);
             scalpPoseNode=proposedScalp.node;
             scalpSkinning=std::move(proposedScalp.skinning);
             scalpBindNodeInverse=proposedScalp.nodeBindInverse;
@@ -823,7 +817,7 @@ struct CreatorApp {
         }
     }
     void editCommit() {
-        if(!ImGui::IsItemDeactivatedAfterEdit())return;
+        if(!ui.item().done)return;
         std::string error;
         if(session.edit([this](HumanDNA& dna){dna=draft;},&error)) {
             pendingRebuild=true;
@@ -833,23 +827,23 @@ struct CreatorApp {
         }
     }
     void slider(const char* label,float* value,float lo,float hi) {
-        ImGui::SliderFloat(label,value,lo,hi,"%.3f");
+        ui.slider(label, value, lo, hi, "%.3f");
         editCommit();
     }
     void color(const char* label,std::array<float,3>& rgb) {
-        ImGui::ColorEdit3(label,rgb.data());
+        ui.colour3(label,rgb.data());
         editCommit();
     }
     void commitPreset(const char* id) {
-        if(!ImGui::Button(id))return;
+        if(!ui.button(id))return;
         std::string err;
         if(!session.preset(id,&err))status=err;
         else {syncDraft();pendingRebuild=true;}
     }
     void boneAlias(const char* label,std::array<char,128>& text,
                    std::string HumanRigDNA::*member) {
-        ImGui::InputText(label,text.data(),text.size());
-        if(!ImGui::IsItemDeactivatedAfterEdit())return;
+        ui.edit(label, text);
+        if(!ui.item().done)return;
         draft.rig.*member=text.data();
         std::string error;
         if(session.edit([this](HumanDNA& profile){profile=draft;},&error))
@@ -857,34 +851,30 @@ struct CreatorApp {
         else {status=error;syncDraft();}
     }
     void guiControls() {
-        ImGui::SetNextWindowPos({14,14},ImGuiCond_Once);
-        ImGui::SetNextWindowSize({354,750},ImGuiCond_Once);
-        ImGui::Begin("VIVID Creator - Human DNA");
-        ImGui::Text("Revision %zu %s",session.revision(),
-                    session.dirty()?"*unsaved":"saved");
-        ImGui::TextWrapped("%s",status.c_str());
+        ui.nextPlace(14, 14, true);
+        ui.nextSize(354, 750, true);
+        ui.begin("VIVID Creator - Human DNA");
+        ui.format("Revision %zu %s", session.revision(), session.dirty()?"*unsaved":"saved");
+        ui.wrapped(status);
         if(retiredHumans) {
             const auto memory=retiredHumans->residency();
-            ImGui::Text("GPU retirement: %zu pending / %zu peak",
-                memory.pending,memory.highWatermark);
-            ImGui::Text("Estimated retired GPU: %llu MiB, deferred rebuilds: %llu",
-                static_cast<unsigned long long>(
-                    memory.estimatedBytes/(1024ull*1024ull)),
-                static_cast<unsigned long long>(memory.blockedPublications));
+            ui.format("GPU retirement: %zu pending / %zu peak", memory.pending, memory.highWatermark);
+            ui.format("Estimated retired GPU: %llu MiB, deferred rebuilds: %llu", static_cast<unsigned long long>(
+                    memory.estimatedBytes/(1024ull*1024ull)), static_cast<unsigned long long>(memory.blockedPublications));
         }
-        if(ImGui::Button("Undo") && session.undo()) {
+        if(ui.button("Undo") && session.undo()) {
             syncDraft();pendingRebuild=true;
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Redo") && session.redo()) {
+        ui.sameLine();
+        if(ui.button("Redo") && session.redo()) {
             syncDraft();pendingRebuild=true;
         }
-        ImGui::Separator();
-        commitPreset("neutral");ImGui::SameLine();commitPreset("warm");
-        ImGui::SameLine();commitPreset("cool");ImGui::SameLine();
+        ui.separator();
+        commitPreset("neutral");ui.sameLine();commitPreset("warm");
+        ui.sameLine();commitPreset("cool");ui.sameLine();
         commitPreset("stylized");
-        ImGui::Separator();
-        if(ImGui::CollapsingHeader("Face and body proportions",ImGuiTreeNodeFlags_DefaultOpen)) {
+        ui.separator();
+        if(ui.header("Face and body proportions", true)) {
             slider("Head scale",&draft.anatomy.headScale,0.5f,1.8f);
             slider("Head width",&draft.anatomy.headWidth,0.5f,1.8f);
             slider("Jaw width",&draft.anatomy.jawWidth,0.5f,1.8f);
@@ -903,22 +893,20 @@ struct CreatorApp {
             slider("Body build",&draft.anatomy.bodyBuild,0,1);
             slider("Height metres",&draft.anatomy.heightMeters,0.8f,2.6f);
         }
-        if(ImGui::CollapsingHeader("Rig correction authoring")) {
-            ImGui::TextWrapped("Default edits are presentation-only. Opt-in rebinding "
+        if(ui.header("Rig correction authoring")) {
+            ui.wrapped("Default edits are presentation-only. Opt-in rebinding "
                 "applies local bone translation to imported pre-upload skeleton and "
                 "recomputes inverse-bind matrices. Original asset files remain unchanged.");
-            if(ImGui::Checkbox("Rebind skeleton from authored bone translations",
-                                &authorBindPose))pendingRebuild=true;
+            if(ui.check("Rebind skeleton from authored bone translations", &authorBindPose))pendingRebuild=true;
             if(authorBindPose)
-                ImGui::TextWrapped("Rebind requires valid skinned joint palettes; "
+                ui.wrapped("Rebind requires valid skinned joint palettes; "
                     "bone offsets are NOT applied again as a pose overlay.");
             if(human.head && !human.head->nodes.empty()) {
                 selectedRigNode=std::clamp(selectedRigNode,0,int(human.head->nodes.size())-1);
                 const char* selected=human.head->nodes[std::size_t(selectedRigNode)].name.c_str();
-                if(ImGui::BeginCombo("Rig node",selected)) {
+                if(ui.openList("Rig node", selected)) {
                     for(std::size_t i=0;i<human.head->nodes.size();++i)
-                        if(ImGui::Selectable(human.head->nodes[i].name.c_str(),
-                                            selectedRigNode==int(i))) {
+                        if(ui.choice(human.head->nodes[i].name, selectedRigNode==int(i))) {
                             selectedRigNode=int(i);
                             const auto found=rigCorrections.edits().find(
                                 human.head->nodes[i].name);
@@ -929,26 +917,25 @@ struct CreatorApp {
                                 rigOffset[2]=found->second.z;
                             }
                         }
-                    ImGui::EndCombo();
+                    ui.closeList();
                 }
-                ImGui::DragFloat3("Local translation",rigOffset,0.002f,-1.0f,1.0f);
-                if(ImGui::Button("Apply rig correction")) {
+                ui.drag3("Local translation", rigOffset, 0.002f, -1.0f, 1.0f);
+                if(ui.button("Apply rig correction")) {
                     if(rigCorrections.setTranslation(selected,
                         {rigOffset[0],rigOffset[1],rigOffset[2]})) {
                         if(authorBindPose)pendingRebuild=true;
                         status="Rig correction applied";
                     }else status="Rig correction rejected";
                 }
-                ImGui::SameLine();
-                if(ImGui::Button("Undo rig") && rigCorrections.undo() &&
+                ui.sameLine();
+                if(ui.button("Undo rig") && rigCorrections.undo() &&
                    authorBindPose)pendingRebuild=true;
-                ImGui::SameLine();
-                if(ImGui::Button("Redo rig") && rigCorrections.redo() &&
+                ui.sameLine();
+                if(ui.button("Redo rig") && rigCorrections.redo() &&
                    authorBindPose)pendingRebuild=true;
             }
-            ImGui::InputText("Rig correction JSON",rigCorrectionFile,
-                             sizeof(rigCorrectionFile));
-            if(ImGui::Button("Save rig corrections")) {
+            ui.edit("Rig correction JSON", rigCorrectionFile);
+            if(ui.button("Save rig corrections")) {
                 try {
                     const auto data=rigCorrections.toJson().dump(2);
                     const auto temp=std::string(rigCorrectionFile)+".vivid.tmp";
@@ -963,8 +950,8 @@ struct CreatorApp {
                     status="Rig corrections saved";
                 }catch(const std::exception& e){status=e.what();}
             }
-            ImGui::SameLine();
-            if(ImGui::Button("Load rig corrections")) {
+            ui.sameLine();
+            if(ui.button("Load rig corrections")) {
                 try {
                     auto next=RigAuthoring::fromJson(Json::parse(
                         fileContents(rigCorrectionFile,1024*1024)));
@@ -974,8 +961,8 @@ struct CreatorApp {
                 }catch(const std::exception& e){status=e.what();}
             }
         }
-        if(ImGui::CollapsingHeader("Skin weight authoring")) {
-            ImGui::TextWrapped("Edit one model-relative vertex and named bone. "
+        if(ui.header("Skin weight authoring")) {
+            ui.wrapped("Edit one model-relative vertex and named bone. "
                 "Other influences are normalized automatically to 255 bytes. "
                 "Shared vertices with incompatible skin palettes are rejected.");
             if(human.head) {
@@ -983,26 +970,25 @@ struct CreatorApp {
                 const char* current=skinMeshIndex>=0 &&
                     std::size_t(skinMeshIndex)<meshes.size()
                     ?meshes[std::size_t(skinMeshIndex)].name.c_str():"Select skin mesh";
-                if(ImGui::BeginCombo("Weight paint mesh",current)) {
+                if(ui.openList("Weight paint mesh", current)) {
                     for(std::size_t i=0;i<meshes.size();++i)
-                        if(ImGui::Selectable(meshes[i].name.c_str(),
-                            skinMeshIndex==int(i)))skinMeshIndex=int(i);
-                    ImGui::EndCombo();
+                        if(ui.choice(meshes[i].name, skinMeshIndex==int(i)))skinMeshIndex=int(i);
+                    ui.closeList();
                 }
             }
-            ImGui::SliderFloat("Brush radius",&skinBrushRadius,0.005f,1.f,"%.3f");
-            ImGui::SliderFloat("Brush strength",&skinBrushStrength,0.01f,1.f,"%.2f");
-            ImGui::Checkbox("Mirror weight paint X",&skinMirrorX);
-            ImGui::Checkbox("Show skin weight heatmap",&skinHeatmap);
-            if(ImGui::Button("Paint weight on next click")) {
+            ui.slider("Brush radius", &skinBrushRadius, 0.005f, 1.f, "%.3f");
+            ui.slider("Brush strength", &skinBrushStrength, 0.01f, 1.f, "%.2f");
+            ui.check("Mirror weight paint X", &skinMirrorX);
+            ui.check("Show skin weight heatmap", &skinHeatmap);
+            if(ui.button("Paint weight on next click")) {
                 skinBrushArmed=true;
                 status="VIVID weight paint armed: hold left mouse and drag over skinned mesh";
             }
-            ImGui::SameLine();
-            if(ImGui::Button("Undo weights")&&skinWeightEdits.undo())
+            ui.sameLine();
+            if(ui.button("Undo weights")&&skinWeightEdits.undo())
                 pendingRebuild=true;
-            ImGui::SameLine();
-            if(ImGui::Button("Redo weights")&&skinWeightEdits.redo())
+            ui.sameLine();
+            if(ui.button("Redo weights")&&skinWeightEdits.redo())
                 pendingRebuild=true;
             if(human.head && !human.head->vertices.empty() &&
                !human.head->nodes.empty()) {
@@ -1010,16 +996,14 @@ struct CreatorApp {
                     int(human.head->vertices.size()-1));
                 skinJointNode=std::clamp(skinJointNode,0,
                     int(human.head->nodes.size()-1));
-                ImGui::InputInt("Skin vertex ID",&skinVertexId);
-                if(ImGui::BeginCombo("Skin bone",
-                    human.head->nodes[std::size_t(skinJointNode)].name.c_str())) {
+                ui.number("Skin vertex ID",&skinVertexId);
+                if(ui.openList("Skin bone", human.head->nodes[std::size_t(skinJointNode)].name)) {
                     for(std::size_t i=0;i<human.head->nodes.size();++i)
-                        if(ImGui::Selectable(human.head->nodes[i].name.c_str(),
-                            int(i)==skinJointNode))skinJointNode=int(i);
-                    ImGui::EndCombo();
+                        if(ui.choice(human.head->nodes[i].name, int(i)==skinJointNode))skinJointNode=int(i);
+                    ui.closeList();
                 }
-                ImGui::SliderFloat("Target bone weight",&skinWeightValue,0,1,"%.3f");
-                if(ImGui::Button("Set skin weight")) {
+                ui.slider("Target bone weight", &skinWeightValue, 0, 1, "%.3f");
+                if(ui.button("Set skin weight")) {
                     if(skinVertexId>=0 && skinWeightEdits.set(
                         std::uint32_t(skinVertexId),
                         human.head->nodes[std::size_t(skinJointNode)].name,
@@ -1028,15 +1012,15 @@ struct CreatorApp {
                         status="Skin weight edit staged for next model rebuild";
                     }else status="Skin weight edit rejected";
                 }
-                ImGui::SameLine();
-                if(ImGui::Button("Clear vertex edit") && skinVertexId>=0 &&
+                ui.sameLine();
+                if(ui.button("Clear vertex edit") && skinVertexId>=0 &&
                    skinWeightEdits.erase(std::uint32_t(skinVertexId))) {
                     pendingRebuild=true;
                 }
-                ImGui::Text("Authored weight edits: %zu",skinWeightEdits.edits().size());
+                ui.format("Authored weight edits: %zu", skinWeightEdits.edits().size());
             }
-            ImGui::InputText("Skin weights JSON",skinWeightFile,sizeof(skinWeightFile));
-            if(ImGui::Button("Save skin weights")) {
+            ui.edit("Skin weights JSON", skinWeightFile);
+            if(ui.button("Save skin weights")) {
                 try {
                     const auto data=skinWeightEdits.toJson().dump(2);
                     const auto tmp=std::string(skinWeightFile)+".vivid.tmp";
@@ -1051,8 +1035,8 @@ struct CreatorApp {
                     status="Skin weight sidecar saved";
                 }catch(const std::exception& e){status=e.what();}
             }
-            ImGui::SameLine();
-            if(ImGui::Button("Load skin weights")) {
+            ui.sameLine();
+            if(ui.button("Load skin weights")) {
                 try {
                     auto next=SkinWeightAuthoring::fromJson(
                         Json::parse(fileContents(skinWeightFile,4ull*1024ull*1024ull)));
@@ -1062,16 +1046,16 @@ struct CreatorApp {
                 }catch(const std::exception& e){status=e.what();}
             }
         }
-        if(ImGui::CollapsingHeader("Rig / imported bone names")) {
+        if(ui.header("Rig / imported bone names")) {
             boneAlias("Root bone",rootBone,&HumanRigDNA::rootBone);
             boneAlias("Head bone",headBone,&HumanRigDNA::headBone);
             boneAlias("Jaw bone",jawBone,&HumanRigDNA::jawBone);
             boneAlias("Left eye bone",leftEyeBone,&HumanRigDNA::leftEyeBone);
             boneAlias("Right eye bone",rightEyeBone,&HumanRigDNA::rightEyeBone);
-            ImGui::TextWrapped("Retargets imported glTF/FBX bone names. "
+            ui.wrapped("Retargets imported glTF/FBX bone names. "
                                "Morph-only jaw and eyes can omit joints.");
         }
-        if(ImGui::CollapsingHeader("Skin / skin scattering",ImGuiTreeNodeFlags_DefaultOpen)) {
+        if(ui.header("Skin / skin scattering", true)) {
             color("Pigment",draft.skin.melaninColor);
             slider("Melanin",&draft.skin.melanin,0,1);
             slider("Hemoglobin",&draft.skin.hemoglobin,0,1);
@@ -1082,7 +1066,7 @@ struct CreatorApp {
             slider("Oiliness",&draft.skin.oiliness,0,1);
             slider("Wetness",&draft.skin.wetness,0,1);
         }
-        if(ImGui::CollapsingHeader("Eyes / iris / cornea")) {
+        if(ui.header("Eyes / iris / cornea")) {
             color("Iris color",draft.eyes.irisColor);
             slider("Iris radius",&draft.eyes.irisRadius,0.15f,0.75f);
             slider("Pupil",&draft.eyes.pupil,0.05f,0.95f);
@@ -1091,20 +1075,19 @@ struct CreatorApp {
             slider("Sclera redness",&draft.eyes.scleraRedness,0,1);
             slider("Tear film",&draft.eyes.tearFilm,0,1);
         }
-        if(ImGui::CollapsingHeader("Facial morph / 52 semantic channels")) {
-            ImGui::TextWrapped("Author default facial channel weights. "
+        if(ui.header("Facial morph / 52 semantic channels")) {
+            ui.wrapped("Author default facial channel weights. "
                                "Live jaw, blink and smile controls override "
                                "their corresponding default channels.");
             for(std::size_t i=0;i<kChannelCount;++i) {
                 const auto name=channelName(static_cast<Channel>(i));
                 const std::string label(name);
-                ImGui::PushID(int(i));
-                ImGui::SliderFloat(label.c_str(),
-                                   &draft.expressionRest[i],0.0f,1.0f,"%.2f");
+                ui.push(int(i));
+                ui.slider(label, &draft.expressionRest[i], 0.0f, 1.0f, "%.2f");
                 editCommit();
-                ImGui::PopID();
+                ui.pop();
             }
-            if(ImGui::Button("Reset facial defaults")) {
+            if(ui.button("Reset facial defaults")) {
                 std::string error;
                 if(session.edit([](HumanDNA& dna) {
                     dna.expressionRest.fill(0.0f);
@@ -1114,22 +1097,16 @@ struct CreatorApp {
                 } else status=error;
             }
         }
-        if(ImGui::CollapsingHeader("Hair / groom")) {
-            ImGui::Checkbox("Hair self-collision",&groomSelfCollision);
-            ImGui::Checkbox("Continuous strand segment collision",
-                            &groomSegmentCollision);
-            ImGui::SliderFloat("Strand separation",&groomSelfSeparation,
-                               0.002f,0.045f,"%.4f");
-            ImGui::SliderFloat("Strand friction",&groomFriction,0,1,"%.2f");
-            ImGui::SliderFloat("Curl shape preservation",&groomCurlPreservation,
-                               0,1,"%.2f");
-            ImGui::SliderFloat("Strand collision response",&groomSelfResponse,
-                               0.05f,1.0f,"%.2f");
+        if(ui.header("Hair / groom")) {
+            ui.check("Hair self-collision", &groomSelfCollision);
+            ui.check("Continuous strand segment collision", &groomSegmentCollision);
+            ui.slider("Strand separation", &groomSelfSeparation, 0.002f, 0.045f, "%.4f");
+            ui.slider("Strand friction", &groomFriction, 0, 1, "%.2f");
+            ui.slider("Curl shape preservation", &groomCurlPreservation, 0, 1, "%.2f");
+            ui.slider("Strand collision response", &groomSelfResponse, 0.05f, 1.0f, "%.2f");
             if(human.groom.stats().guides) {
                 const auto contacts=human.groom.selfCollisionStats();
-                ImGui::Text("Strand pairs %zu / contacts %zu%s",
-                    contacts.pairChecks,contacts.contacts,
-                    contacts.budgetHit?" / budget reached":"");
+                ui.format("Strand pairs %zu / contacts %zu%s", contacts.pairChecks, contacts.contacts, contacts.budgetHit?" / budget reached":"");
             }
             color("Hair pigment",draft.groom.color);
             slider("Length m",&draft.groom.lengthMeters,0,2);
@@ -1140,56 +1117,53 @@ struct CreatorApp {
             slider("Damping",&draft.groom.damping,0,1);
             slider("Gravity",&draft.groom.gravity,0,3);
             slider("Wind response",&draft.groom.wind,0,3);
-            ImGui::Text("Guides %u  Segments %u",draft.groom.guideCount,
-                        draft.groom.segments);
-            ImGui::SliderInt("Hair guides",&draftGuides,4,8192);
-            if(ImGui::IsItemDeactivatedAfterEdit()) {
+            ui.format("Guides %u  Segments %u", draft.groom.guideCount, draft.groom.segments);
+            ui.slider("Hair guides", &draftGuides, 4, 8192);
+            if(ui.item().done) {
                 draft.groom.guideCount=std::uint32_t(draftGuides);
                 std::string error;
                 if(session.edit([this](HumanDNA& d){d=draft;},&error))
                     pendingRebuild=true;
                 else {status=error;syncDraft();}
             }
-            ImGui::SliderInt("Hair segments",&draftSegments,2,32);
-            if(ImGui::IsItemDeactivatedAfterEdit()) {
+            ui.slider("Hair segments", &draftSegments, 2, 32);
+            if(ui.item().done) {
                 draft.groom.segments=std::uint32_t(draftSegments);
                 std::string error;
                 if(session.edit([this](HumanDNA& d){d=draft;},&error))
                     pendingRebuild=true;
                 else {status=error;syncDraft();}
             }
-            ImGui::Checkbox("Simulate hair",&inspectGroom);
-            ImGui::SliderFloat("Wind",&wind,0,3);
-            if(ImGui::Button("Hair High")) {presentation.groomQuality=GroomQuality::High;pendingRebuild=true;}
-            ImGui::SameLine();
-            if(ImGui::Button("Med")) {presentation.groomQuality=GroomQuality::Medium;pendingRebuild=true;}
-            ImGui::SameLine();
-            if(ImGui::Button("Low")) {presentation.groomQuality=GroomQuality::Low;pendingRebuild=true;}
+            ui.check("Simulate hair", &inspectGroom);
+            ui.slider("Wind", &wind, 0, 3);
+            if(ui.button("Hair High")) {presentation.groomQuality=GroomQuality::High;pendingRebuild=true;}
+            ui.sameLine();
+            if(ui.button("Med")) {presentation.groomQuality=GroomQuality::Medium;pendingRebuild=true;}
+            ui.sameLine();
+            if(ui.button("Low")) {presentation.groomQuality=GroomQuality::Low;pendingRebuild=true;}
         }
-        ImGui::Separator();
-        ImGui::Text("Material quality (Skin / Eye / Hair)");
-        if(ImGui::Button("Material Low")) {
+        ui.separator();
+        ui.format("Material quality (Skin / Eye / Hair)");
+        if(ui.button("Material Low")) {
             presentation.materialQuality=HumanMaterialQuality::Low;pendingRebuild=true;
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Material Medium")) {
+        ui.sameLine();
+        if(ui.button("Material Medium")) {
             presentation.materialQuality=HumanMaterialQuality::Medium;pendingRebuild=true;
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Material High")) {
+        ui.sameLine();
+        if(ui.button("Material High")) {
             presentation.materialQuality=HumanMaterialQuality::High;pendingRebuild=true;
         }
-        ImGui::Text("Active tier: %s",
-            presentation.materialQuality==HumanMaterialQuality::Low?"Low":
+        ui.format("Active tier: %s", presentation.materialQuality==HumanMaterialQuality::Low?"Low":
             presentation.materialQuality==HumanMaterialQuality::Medium?"Medium":"High");
-        ImGui::InputText("Presentation config",presentationFile,
-                         sizeof(presentationFile));
-        if(ImGui::Button("Save presentation config")) {
+        ui.edit("Presentation config", presentationFile);
+        if(ui.button("Save presentation config")) {
             if(presentation.saveFile(presentationFile,&status))
                 status="Saved visual profile "+std::string(presentationFile);
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Load presentation config")) {
+        ui.sameLine();
+        if(ui.button("Load presentation config")) {
             try {
                 auto updated=VividPresentationSettings::loadFile(presentationFile);
                 presentation=updated;
@@ -1197,45 +1171,44 @@ struct CreatorApp {
                 status="Loaded visual profile "+std::string(presentationFile);
             }catch(const std::exception& e){status=e.what();}
         }
-        ImGui::Separator();
-        ImGui::Checkbox("Animate MotionWeave",&animate);
-        ImGui::SliderFloat("Jaw open",&jaw,0,1);
-        ImGui::SliderFloat("Smile",&smile,0,1);
-        ImGui::SliderFloat("Blink",&blink,0,1);
-        ImGui::SliderFloat("Camera yaw",&camera.yaw,-3.14f,3.14f);
-        ImGui::SliderFloat("Camera pitch",&camera.pitch,-0.4f,0.95f);
-        ImGui::SliderFloat("Camera distance",&camera.distance,2.5f,12.0f);
-        ImGui::Separator();
-        ImGui::InputText("Recipe",recipeFile,sizeof(recipeFile));
-        if(ImGui::Button("Save DNA JSON")) {
+        ui.separator();
+        ui.check("Animate MotionWeave", &animate);
+        ui.slider("Jaw open", &jaw, 0, 1);
+        ui.slider("Smile", &smile, 0, 1);
+        ui.slider("Blink", &blink, 0, 1);
+        ui.slider("Camera yaw", &camera.yaw, -3.14f, 3.14f);
+        ui.slider("Camera pitch", &camera.pitch, -0.4f, 0.95f);
+        ui.slider("Camera distance", &camera.distance, 2.5f, 12.0f);
+        ui.separator();
+        ui.edit("Recipe", recipeFile);
+        if(ui.button("Save DNA JSON")) {
             if(session.saveFile(recipeFile,&status))
                 status="Saved "+std::string(recipeFile);
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Load DNA JSON")) {
+        ui.sameLine();
+        if(ui.button("Load DNA JSON")) {
             if(session.loadFile(recipeFile,&status)) {
                 syncDraft();pendingRebuild=true;
                 status="Loaded "+std::string(recipeFile);
             }
         }
-        ImGui::Separator();
-        ImGui::InputText("Package manifest",manifestFile,sizeof(manifestFile));
-        if(ImGui::Button("Import glTF/FBX/OBJ + DNA + morphs")) {
+        ui.separator();
+        ui.edit("Package manifest", manifestFile);
+        if(ui.button("Import glTF/FBX/OBJ + DNA + morphs")) {
             try {loadExternal(manifestFile);}
             catch(const std::exception& e){status=e.what();}
         }
-        ImGui::SameLine();
-        if(ImGui::Button("Use procedural reference")) {
+        ui.sameLine();
+        if(ui.button("Use procedural reference")) {
             externalMode=false;
             importedManifest.clear();
             pendingRebuild=true;
         }
-        if(externalMode && ImGui::CollapsingHeader("Imported facial morph bindings")) {
-            ImGui::TextWrapped("Optional closed, unskinned proxy in groom-local "
+        if(externalMode && ui.header("Imported facial morph bindings")) {
+            ui.wrapped("Optional closed, unskinned proxy in groom-local "
                                "coordinates. Leave empty for DNA ellipsoid.");
-            ImGui::InputText("Scalp collision mesh",
-                             scalpProxyName.data(),scalpProxyName.size());
-            if(ImGui::IsItemDeactivatedAfterEdit()) {
+            ui.edit("Scalp collision mesh", scalpProxyName);
+            if(ui.item().done) {
                 auto proposed=importedPackage;
                 proposed.scalpColliderMesh=scalpProxyName.data();
                 try {
@@ -1250,25 +1223,22 @@ struct CreatorApp {
                 }
             }
             if(human.groom.hasCollisionMesh())
-                ImGui::Text("Scalp: %s MotionWeave deformation",
-                            scalpSkinning?"multi-joint CPU skinning":"rigid-node");
+                ui.format("Scalp: %s MotionWeave deformation", scalpSkinning?"multi-joint CPU skinning":"rigid-node");
             else
-                ImGui::TextUnformatted("Scalp: DNA ellipsoid fallback");
-            ImGui::TextWrapped("Adjust gain for each imported ARKit channel -> shape route. "
+                ui.label("Scalp: DNA ellipsoid fallback");
+            ui.wrapped("Adjust gain for each imported ARKit channel -> shape route. "
                                "The source target names and vertex data remain unchanged.");
             for(std::size_t i=0;i<importedPackage.routes.size();++i) {
                 auto& route=importedPackage.routes[i];
-                ImGui::PushID(int(i));
-                ImGui::Text("%s -> %s",
-                    std::string(channelName(route.channel)).c_str(),
-                    route.targetName.c_str());
-                ImGui::SliderFloat("Gain",&route.gain,0.0f,4.0f,"%.2f");
-                if(ImGui::IsItemDeactivatedAfterEdit())pendingRebuild=true;
-                ImGui::PopID();
+                ui.push(int(i));
+                ui.format("%s -> %s", std::string(channelName(route.channel)).c_str(), route.targetName.c_str());
+                ui.slider("Gain", &route.gain, 0.0f, 4.0f, "%.2f");
+                if(ui.item().done)pendingRebuild=true;
+                ui.pop();
             }
-            if(morphDraft && ImGui::TreeNode("Sparse morph vertex sculpt")) {
-                ImGui::InputText("New morph name",newMorphName,sizeof(newMorphName));
-                if(ImGui::Button("Add named target")) {
+            if(morphDraft && ui.openTree("Sparse morph vertex sculpt")) {
+                ui.edit("New morph name", newMorphName);
+                if(ui.button("Add named target")) {
                     if(morphDraft->addTarget(newMorphName)) {
                         morphTargetIndex=int(morphDraft->targets())-1;
                         morphDirty=true;pendingRebuild=true;
@@ -1276,17 +1246,16 @@ struct CreatorApp {
                     } else status="VIVID target creation rejected";
                 }
                 if(morphDraft->targets()>0) {
-                ImGui::TextWrapped("Edit one source vertex position delta in "
+                ui.wrapped("Edit one source vertex position delta in "
                     "the chosen target. Source head geometry stays unchanged.");
                 if(human.head && !human.head->meshes.empty()) {
                     const char* current=(sculptMeshIndex>=0 &&
                         std::size_t(sculptMeshIndex)<human.head->meshes.size())
                         ? human.head->meshes[std::size_t(sculptMeshIndex)].name.c_str()
                         : "Select face mesh";
-                    if(ImGui::BeginCombo("3D pick mesh",current)) {
+                    if(ui.openList("3D pick mesh", current)) {
                         for(std::size_t mesh=0;mesh<human.head->meshes.size();++mesh) {
-                            if(ImGui::Selectable(human.head->meshes[mesh].name.c_str(),
-                                sculptMeshIndex==int(mesh)) &&
+                            if(ui.choice(human.head->meshes[mesh].name, sculptMeshIndex==int(mesh)) &&
                                sculptMeshIndex!=int(mesh)) {
                                 sculptMeshIndex=int(mesh);
                                 sculptPicker.reset();
@@ -1295,34 +1264,30 @@ struct CreatorApp {
                                 gpuSculptToRecord={};
                             }
                         }
-                        ImGui::EndCombo();
+                        ui.closeList();
                     }
-                    if(ImGui::Button(sculptPickArmed
+                    if(ui.button(sculptPickArmed
                         ?"Cancel viewport picking":"Pick vertex in 3D viewport"))
                         sculptPickArmed=!sculptPickArmed;
-                    if(ImGui::Checkbox("Experimental GPU ID check",
-                                       &gpuSculptEnabled)) {
+                    if(ui.check("Experimental GPU ID check", &gpuSculptEnabled)) {
                         gpuSculptToken.cancel();
                         gpuSculptToRecord={};
                     }
-                    ImGui::TextWrapped(
-                        "Experimental ID/depth check: Metal, Vulkan, native "
+                    ui.wrapped("Experimental ID/depth check: Metal, Vulkan, native "
                         "GLES3/GL33 when supported. GPU renders a CPU-fed "
                         "morph/skin snapshot, not the Renderer3D vertexOverride; "
                         "it never silently replaces the CPU BVH selection.");
-                    ImGui::TextWrapped("Select the source face mesh, click Pick, "
+                    ui.wrapped("Select the source face mesh, click Pick, "
                         "then click its visible triangles outside inspector.");
                 }
                 const int maxTarget=int(morphDraft->targets())-1;
-                ImGui::SliderInt("Morph target",&morphTargetIndex,0,maxTarget);
+                ui.slider("Morph target", &morphTargetIndex, 0, maxTarget);
                 morphTargetIndex=std::clamp(morphTargetIndex,0,maxTarget);
                 const auto& target=morphDraft->shapes()[std::size_t(morphTargetIndex)];
-                ImGui::Text("Target: %s",target.name.c_str());
-                ImGui::SliderInt("Route ARKit channel",&routeChannelIndex,0,
-                                 int(kChannelCount)-1);
-                ImGui::Text("Channel: %s",
-                    std::string(channelName(static_cast<Channel>(routeChannelIndex))).c_str());
-                if(ImGui::Button("Bind channel to target")) {
+                ui.format("Target: %s", target.name.c_str());
+                ui.slider("Route ARKit channel", &routeChannelIndex, 0, int(kChannelCount)-1);
+                ui.format("Channel: %s", std::string(channelName(static_cast<Channel>(routeChannelIndex))).c_str());
+                if(ui.button("Bind channel to target")) {
                     auto proposed=importedPackage;
                     const auto channel=static_cast<Channel>(routeChannelIndex);
                     const auto match=std::find_if(proposed.routes.begin(),proposed.routes.end(),
@@ -1340,7 +1305,7 @@ struct CreatorApp {
                     }
                 }
                 bool removedThisFrame=false;
-                if(ImGui::Button("Delete selected target")) {
+                if(ui.button("Delete selected target")) {
                     const std::string removedName=target.name;
                     if(morphDraft->removeTarget(std::size_t(morphTargetIndex))) {
                         importedPackage.routes.erase(
@@ -1358,19 +1323,18 @@ struct CreatorApp {
                 }
                 if(!removedThisFrame) {
                 const int maxVertex=int(morphSourceVertices)-1;
-                ImGui::SliderInt("Source vertex",&morphVertexIndex,0,
-                                 std::max(0,maxVertex));
+                ui.slider("Source vertex", &morphVertexIndex, 0, std::max(0,maxVertex));
                 const auto index=std::uint32_t(morphVertexIndex);
                 const auto existing=std::find_if(target.deltas.begin(),target.deltas.end(),
                     [&](const MorphDelta& d){return d.vertex==index;});
-                if(ImGui::Button("Read vertex delta")) {
+                if(ui.button("Read vertex delta")) {
                     morphEditOffset=existing==target.deltas.end()
                         ? float3{} : float3{existing->position[0],
                                           existing->position[1],
                                           existing->position[2]};
                 }
-                ImGui::DragFloat3("Position delta",&morphEditOffset.x,0.001f,-1.0f,1.0f);
-                if(ImGui::Button("Apply vertex delta")) {
+                ui.drag3("Position delta", &morphEditOffset.x, 0.001f, -1.0f, 1.0f);
+                if(ui.button("Apply vertex delta")) {
                     if(morphDraft->setPosition(
                         std::size_t(morphTargetIndex),index,
                         {morphEditOffset.x,morphEditOffset.y,morphEditOffset.z})) {
@@ -1379,10 +1343,9 @@ struct CreatorApp {
                         status="VIVID sparse morph vertex edited";
                     }else status="VIVID sparse morph edit rejected";
                 }
-                ImGui::SliderFloat("Brush radius",&morphBrushRadius,
-                                   0.001f,2.0f,"%.3f");
-                ImGui::Checkbox("Mirror brush across X=0",&sculptMirrorX);
-                if(ImGui::Button("Apply falloff brush")) {
+                ui.slider("Brush radius", &morphBrushRadius, 0.001f, 2.0f, "%.3f");
+                ui.check("Mirror brush across X=0", &sculptMirrorX);
+                if(ui.button("Apply falloff brush")) {
                     if(morphDraft->brush(std::size_t(morphTargetIndex),
                         morphSourcePositions,index,morphBrushRadius,
                         {morphEditOffset.x,morphEditOffset.y,morphEditOffset.z},
@@ -1392,18 +1355,18 @@ struct CreatorApp {
                         status="VIVID radius-falloff brush stroke applied";
                     }else status="VIVID brush stroke rejected";
                 }
-                ImGui::SameLine();
-                if(ImGui::Button("Undo sculpt") && morphDraft->undo()) {
+                ui.sameLine();
+                if(ui.button("Undo sculpt") && morphDraft->undo()) {
                     morphDirty=true;pendingRebuild=true;
                 }
-                ImGui::SameLine();
-                if(ImGui::Button("Redo sculpt") && morphDraft->redo()) {
+                ui.sameLine();
+                if(ui.button("Redo sculpt") && morphDraft->redo()) {
                     morphDirty=true;pendingRebuild=true;
                 }
                 } // valid selected target for this frame
-                ImGui::TextUnformatted(morphDirty?"Morph changes not exported":"Morph source unchanged");
+                ui.label(morphDirty?"Morph changes not exported":"Morph source unchanged");
                 } // nonempty morph targets
-                if(ImGui::Button("Export morph JSON")) {
+                if(ui.button("Export morph JSON")) {
                     try {
                         if(importedManifest.empty() || morphSourceVertices==0)
                             throw std::runtime_error("VIVID morph export: no imported source");
@@ -1433,41 +1396,37 @@ struct CreatorApp {
                         status="VIVID morph sidecar saved; save manifest to publish path";
                     }catch(const std::exception& e){status=e.what();}
                 }
-                ImGui::TreePop();
+                ui.closeTree();
             }
             if(human.head && morphDraft &&
-               ImGui::TreeNode("Facial LOD surface bake")) {
-                ImGui::TextWrapped("Bake morphs for an authored lower-detail mesh. "
+               ui.openTree("Facial LOD surface bake")) {
+                ui.wrapped("Bake morphs for an authored lower-detail mesh. "
                     "Source and LOD meshes must share model-local coordinates. "
                     "This does not change the original model or switch rendered LOD.");
                 auto meshCombo=[&](const char* label,int& selection) {
                     const auto& meshes=human.head->meshes;
                     const char* current=selection>=0&&std::size_t(selection)<meshes.size()
                         ? meshes[std::size_t(selection)].name.c_str() : "Choose mesh";
-                    if(ImGui::BeginCombo(label,current)) {
+                    if(ui.openList(label, current)) {
                         for(std::size_t i=0;i<meshes.size();++i)
-                            if(ImGui::Selectable(meshes[i].name.c_str(),
-                                                selection==int(i)))selection=int(i);
-                        ImGui::EndCombo();
+                            if(ui.choice(meshes[i].name, selection==int(i)))selection=int(i);
+                        ui.closeList();
                     }
                 };
                 meshCombo("Base face mesh",sourceLodMesh);
                 meshCombo("Target face LOD mesh",targetLodMesh);
-                ImGui::SliderFloat("Projection tolerance",&lodProjectionTolerance,
-                                   0.001f,0.2f,"%.3f");
+                ui.slider("Projection tolerance", &lodProjectionTolerance, 0.001f, 0.2f, "%.3f");
                 if(!authoredFacialLods.empty()) {
-                    if(ImGui::Checkbox("Publish LOD morphs to GPU actor",
-                                       &lodGpuMorphEnabled))
+                    if(ui.check("Publish LOD morphs to GPU actor", &lodGpuMorphEnabled))
                         pendingRebuild=true;
-                    ImGui::Text("Prepared facial LODs: %zu / 8",
-                                authoredFacialLods.size());
+                    ui.format("Prepared facial LODs: %zu / 8", authoredFacialLods.size());
                     for(std::size_t level=0;level<authoredFacialLods.size();++level) {
                         const auto& lod=authoredFacialLods[level];
-                        ImGui::BulletText("Mesh %d: %zu vertices",
+                        ui.format("- Mesh %d: %zu vertices",
                             lod.targetMesh,lod.mapping.samples.size());
-                        ImGui::SameLine();
-                        ImGui::PushID(int(level));
-                        if(ImGui::SmallButton("Remove level")) {
+                        ui.sameLine();
+                        ui.push(int(level));
+                        if(ui.smallButton("Remove level")) {
                             try {
                                 auto proposed=importedPackage;
                                 if(lod.targetMesh<0 ||
@@ -1496,16 +1455,16 @@ struct CreatorApp {
                                 pendingRebuild=true;
                                 status="VIVID LOD: removed level from package index";
                             }catch(const std::exception& e){status=e.what();}
-                            ImGui::PopID();
+                            ui.pop();
                             break;
                         }
-                        ImGui::PopID();
+                        ui.pop();
                     }
-                    ImGui::TextWrapped("Actor deforms both source and LOD "
+                    ui.wrapped("Actor deforms both source and LOD "
                         "vertices in one full-model GPU stream; Renderer3D "
                         "chooses the authored mesh LOD.");
                 }
-                if(ImGui::Button("Load baked LOD mapping")) {
+                if(ui.button("Load baked LOD mapping")) {
                     try {
                         if(sourceLodMesh<0 || targetLodMesh<0 ||
                            sourceLodMesh==targetLodMesh || !human.head ||
@@ -1571,7 +1530,7 @@ struct CreatorApp {
                         status="VIVID LOD: validated mapping loaded for GPU actor";
                     }catch(const std::exception& e){status=e.what();}
                 }
-                if(ImGui::Button("Bake and export LOD morphs")) {
+                if(ui.button("Bake and export LOD morphs")) {
                     try {
                         if(!externalMode || importedManifest.empty() ||
                            sourceLodMesh<0 || targetLodMesh<0 ||
@@ -1719,9 +1678,9 @@ struct CreatorApp {
                             " projected vertices; mapping and morph sidecars saved";
                     }catch(const std::exception& e){status=e.what();}
                 }
-                ImGui::TreePop();
+                ui.closeTree();
             }
-            if(ImGui::Button("Save imported manifest")) {
+            if(ui.button("Save imported manifest")) {
                 try {
                     importedPackage.validate();
                     const auto data=importedPackage.toJson().dump(2);
@@ -1741,20 +1700,20 @@ struct CreatorApp {
                 }catch(const std::exception& e){status=e.what();}
             }
         }
-        ImGui::TextWrapped("%s",externalMode ?
+        ui.wrapped(externalMode ?
             "Imported head: edit material DNA, morph expressions and groom. "
             "Mesh proportions remain authored in the original glTF/FBX asset." :
             "Procedural head: all geometric proportions are editable. "
             "For realistic scanned characters import a glTF/FBX package.");
 
-        ImGui::End();
+        ui.end();
     }
     void frame(gfx::Device& dev,double dt) {
         if(antialiasing.pendingTargetRetirements())antialiasing.collectRetiredTargets();
         // Animated characters may move after a ray sample; do not display
         // a stale sampled world-space marker across animation frames.
         if(animate)sculptPickMarkerValid=false;
-        ui.newFrame(dt);
+        ui.newFrame();
         SculptGpuIdPass::Completed gpuReply;
         if(gpuSculptPass.takeCompleted(gpuReply)) {
             SculptGpuPickPixel pixel{};
@@ -1932,17 +1891,16 @@ struct CreatorApp {
         if(skinBrushArmed && human.head &&
            skinJointNode>=0 &&
            std::size_t(skinJointNode)<human.head->nodes.size()) {
-            const auto& io=ImGui::GetIO();
-            if(ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-               !io.WantCaptureMouse && skinSurfaceReady &&
+            if(ui.pointer().wentDown &&
+               !ui.wantsMouse() && skinSurfaceReady &&
                !skinWeightEdits.strokeActive()) {
                 (void)skinWeightEdits.beginStroke();
                 skinStrokeLastVertex=-1;
             }
             if(skinWeightEdits.strokeActive() &&
-               ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
-               !io.WantCaptureMouse && skinSurfaceReady) {
-                const auto mouse=ImGui::GetMousePos();
+               ui.pointer().down &&
+               !ui.wantsMouse() && skinSurfaceReady) {
+                const auto mouse=ui.pointer();
                 float3 origin{},direction{};
                 if(camera.screenRay(mouse.x,mouse.y,
                                     float(dev.framebufferWidth()),
@@ -1969,7 +1927,7 @@ struct CreatorApp {
                 }
             }
             if(skinWeightEdits.strokeActive() &&
-               !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+               !ui.pointer().down) {
                 if(skinWeightEdits.endStroke()) {
                     pendingRebuild=true;
                     status="Skin weight drag committed as one undoable stroke";
@@ -1999,10 +1957,9 @@ struct CreatorApp {
                     if(!camera.worldToScreen(skinSurface.world[id],
                         float(dev.framebufferWidth()),
                         float(dev.framebufferHeight()),screen))continue;
-                    ImGui::GetForegroundDrawList()->AddCircleFilled(
-                        ImVec2(screen.x,screen.y),2.3f,
-                        IM_COL32(int(weight*255),40,
-                                 int((1.f-weight)*255),190));
+                    ui.disc(screen.x,screen.y,2.3f,
+                        uint32_t(weight*255)|40u<<8|
+                        uint32_t((1.f-weight)*255)<<16|190u<<24);
                 }catch(const std::invalid_argument&) {}
             }
         }
@@ -2010,19 +1967,19 @@ struct CreatorApp {
         // never a guessed nearest projected vertex behind the head.
         if(externalMode && sculptPickArmed && morphDraft && human.head &&
            sculptSourceIds.empty() &&
-           ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-           !ImGui::GetIO().WantCaptureMouse) {
+           ui.pointer().wentDown &&
+           !ui.wantsMouse()) {
             sculptPickArmed=false;
             sculptPickMarkerValid=false;
             status="VIVID sculpt: source mapping unavailable (oversized or invalid model)";
         }
         if(externalMode && sculptPickArmed && morphDraft && human.head &&
-           ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
-           !ImGui::GetIO().WantCaptureMouse &&
+           ui.pointer().wentDown &&
+           !ui.wantsMouse() &&
            sculptMeshIndex>=0 &&
            std::size_t(sculptMeshIndex)<human.head->meshes.size() &&
            !sculptSourceIds.empty()) {
-            const auto mouse=ImGui::GetMousePos();
+            const auto mouse=ui.pointer();
             const float width=float(dev.framebufferWidth());
             const float height=float(dev.framebufferHeight());
             float3 origin{},direction{};
@@ -2105,8 +2062,7 @@ struct CreatorApp {
                     float(dev.framebufferWidth()),
                     float(dev.framebufferHeight()),screen);
             if(found && std::isfinite(screen.x) && std::isfinite(screen.y)) {
-                ImGui::GetForegroundDrawList()->AddCircle(
-                    ImVec2(screen.x,screen.y),7.0f,IM_COL32(255,190,50,255),20,2.0f);
+                ui.circle(screen.x,screen.y,7.0f,0xFF32BEFFu,20,2.0f);
             }
         }
         if(inspectGroom && human.hair) {
@@ -2119,8 +2075,7 @@ struct CreatorApp {
                     // MotionWeave owns all node matrices; the VIVID adapter
                     // only performs presentation CPU skinning of scalp proxy.
                     validPose=scalpSkinning->evaluate(
-                        facePose,frameHead,scalpAnimatedPositions,
-                        scalpSkinScratch);
+                        facePose,frameHead,scalpAnimatedPositions);
                 } else {
                     const auto delta=frameHead.inverse() *
                         facePose[std::size_t(scalpPoseNode)] *

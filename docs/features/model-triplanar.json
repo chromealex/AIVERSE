@@ -22,7 +22,7 @@
     "demos/model-triplanar/content/materials/stone.material.json",
     "demos/model-triplanar/models/sculpt.glb",
     "demos/model-triplanar/rules.json",
-    "demos/model-triplanar/scripts/view/gallery.lua",
+    "demos/model-triplanar/scripts/view/gallery.fdg",
     "demos/model-triplanar/ui/hud/gallery.rml",
     "docs/agent-handoffs/model-triplanar-authoring.md",
     "docs/agent-handoffs/model-triplanar-initial.md",

@@ -1,0 +1,186 @@
+// Host presentation policies of nemilib/app/{Binding,Screens,Theme,Lifecycle}.h.
+// GPU-TWIN and SIMD exempt for UI events, string formatting and small snapshots.
+use game_data as data
+use math
+
+enum Value { Flag(bool), Whole(long), Text(str) }
+struct Change { key:str, value:Value }
+struct BindingModel { values:{str:Value}, dirty:{str:bool} }
+
+fn model() -> BindingModel = BindingModel {values:{},dirty:{}}
+
+fn _same(a,b:Value) -> bool {
+	match a {
+		Flag(x) => { return match b {
+			Flag(y) => x==y
+			_ => false
+		} }
+		Whole(x) => { return match b {
+			Whole(y) => x==y
+			_ => false
+		} }
+		Text(x) => { return match b {
+			Text(y) => x==y
+			_ => false
+		} }
+	}
+}
+
+fn display(v:Value) -> str = match v {
+	Flag(x) => x ? "true" : "false"
+	Whole(x) => $"{x}"
+	Text(x) => x
+}
+
+fn set_value(m:BindingModel,key:str,v:Value) -> bool {
+	if key==""||has(m.values,key)&&_same(m.values[key],v) { return false }
+	m.values[key] = v
+	m.dirty[key] = true
+	return true
+}
+fn lookup(m:BindingModel,key:str) -> Value? {
+	if has(m.values,key) { return m.values[key] }
+	return none
+}
+fn invalidate(m:BindingModel) { for k in keys(m.values) { m.dirty[k] = true } }
+fn drain(m:BindingModel) -> [Change] {
+	let names = keys(m.dirty)
+	sort(names)
+	m.dirty = {}
+	return map(names,k=>Change {key:k,value:m.values[k]})
+}
+
+fn escape(s:str) -> str {
+	let out = replace(replace(replace(s,"&","&amp;"),"<","&lt;"),">","&gt;")
+	return replace(replace(out,"\"","&quot;"),"'","&#39;")
+}
+
+struct Action { id,payload:str }
+struct Actions { capacity:int, pending:[Action] }
+fn actions() -> Actions = Actions {capacity:128,pending:[]}
+fn enqueue(q:Actions,a:Action) -> bool {
+	if a.id==""||len(q.pending)>=q.capacity { return false }
+	push(q.pending,Action {id:a.id,payload:a.payload})
+	return true
+}
+fn take(q:Actions) -> [Action] {
+	let out = q.pending
+	q.pending = []
+	return out
+}
+
+enum Kind { Hud, Build, Unit, Inventory, Technology, Pause, Results }
+struct Row { id,label,value,action,reason:str, enabled:bool }
+struct Screen { id,title:str, kind:Kind, modal:bool, rows:[Row] }
+fn valid(s:Screen) -> bool {
+	if s.id==""||s.title=="" { return false }
+	let ids:{str:bool} = {}
+	for row in s.rows {
+		if row.id==""||has(ids,row.id) { return false }
+		ids[row.id] = true
+	}
+	return true
+}
+fn markup(s:Screen,translate:fn(str)->str) -> str {
+	if !valid(s) { return "" }
+	let out = ["<div class=\"screen\"><h1>",escape(translate(s.title)),"</h1>"]
+	for row in s.rows {
+		push(out,"<div class=\"row\"><span>"+escape(translate(row.label))+"</span><span>"+escape(row.value)+"</span>")
+		if row.action!="" {
+			let disabled = row.enabled ? "" : " disabled=\"disabled\""
+			push(out,"<button id=\""+escape(row.id)+"\""+disabled+">"+escape(translate(row.label))+"</button>")
+		}
+		if row.reason!="" { push(out,"<span class=\"reason\">"+escape(translate(row.reason))+"</span>") }
+		push(out,"</div>")
+	}
+	push(out,"</div>")
+	return join(out,"")
+}
+
+fn open(stack:[Screen],s:Screen) -> bool {
+	if !valid(s) { return false }
+	let rows = map(s.rows,r=>Row {id:r.id,label:r.label,value:r.value,action:r.action,reason:r.reason,enabled:r.enabled})
+	let snapshot = Screen {id:s.id,title:s.title,kind:s.kind,modal:s.modal,rows}
+	for i in 0..len(stack) {
+		if stack[i].id==s.id { stack[i] = snapshot; return true }
+	}
+	push(stack,snapshot)
+	return true
+}
+fn close(stack:[Screen],id:str) -> bool {
+	for i in 0..len(stack) {
+		if stack[i].id!=id { continue }
+		for k in i+1..len(stack) { stack[k-1] = stack[k] }
+		pop(stack)
+		return true
+	}
+	return false
+}
+fn blocks(stack:[Screen]) -> bool = any(stack,s=>s.modal)
+fn click(stack:[Screen],screen,row:str) -> Action? {
+	for i in 0..len(stack) {
+		let s = stack[len(stack)-1-i]
+		if s.id==screen {
+			for r in s.rows {
+				if r.id==row&&r.enabled&&r.action!="" { return Action {id:r.action,payload:r.id} }
+			}
+			return none
+		}
+		if s.modal { return none }
+	}
+	return none
+}
+
+struct Insets { left,top,right,bottom:int }
+struct Layout { x,y,width,height,columns:int }
+struct LayoutConfig { column,gap,maximum:int, low,high:f32 }
+fn usual() -> LayoutConfig = LayoutConfig {column:280,gap:12,maximum:4,low:0.75,high:2.0}
+fn layout(width,height:int,i:Insets,c:LayoutConfig) -> Layout? {
+	if width<=0||height<=0||min(min(i.left,i.top),min(i.right,i.bottom))<0||c.column<=0||c.gap<0||c.maximum<=0 { return none }
+	let w = long(width)-i.left-i.right
+	let h = long(height)-i.top-i.bottom
+	if w<=0||h<=0 { return none }
+	let columns = min(long(c.maximum),max(long(1),(w+c.gap)/(long(c.column)+c.gap)))
+	return Layout {x:i.left,y:i.top,width:int(w),height:int(h),columns:int(columns)}
+}
+fn scale(requested:f32,c:LayoutConfig) -> f32? {
+	if requested-requested!=0.0||c.low-c.low!=0.0||c.high-c.high!=0.0||c.low<=0.0||c.high<c.low { return none }
+	return math.clamp(requested,c.low,c.high)
+}
+struct Theme { background,foreground,accent:str, spacing,size:int }
+fn theme() -> Theme = Theme {background:"#151c28",foreground:"#eeeeee",accent:"#64b5ff",spacing:12,size:16}
+fn color_token(s:str) -> bool {
+	if len(s)!=7||s[0]!='#' { return false }
+	for i in 1..7 { if data._hex(s[i])<0 { return false } }
+	return true
+}
+fn styles(t:Theme) -> str? {
+	if !color_token(t.background)||!color_token(t.foreground)||!color_token(t.accent)||t.spacing<0||t.spacing>128||t.size<8||t.size>96 { return none }
+	let gap = $"{t.spacing}dp"
+	return "body { background-color: "+t.background+"; color: "+t.foreground+"; font-size: "+$"{t.size}dp"+
+		"; } .screen { padding: "+gap+"; } .row { display: block; margin-bottom: "+gap+"; } button { background-color: "+t.accent+"; }"
+}
+
+enum Phase { Boot, Menu, Loading, Playing, Paused, Results, Error, Stopped }
+enum Event { Ready, Start, Loaded, Pause, Resume, Finish, Back, Fail, Retry, Quit }
+struct Lifecycle { phase:Phase, generation:u64 }
+fn boot() -> Lifecycle = Lifecycle {phase:Phase.Boot,generation:0}
+fn send(s:Lifecycle,e:Event) -> bool {
+	let p = s.phase
+	if p==Phase.Stopped { return false }
+	var next = p
+	if e==Event.Quit { next = Phase.Stopped }
+	else if e==Event.Fail { next = Phase.Error }
+	else if p==Phase.Boot&&e==Event.Ready { next = Phase.Menu }
+	else if p==Phase.Menu&&e==Event.Start { next = Phase.Loading }
+	else if p==Phase.Loading&&e==Event.Loaded||p==Phase.Paused&&e==Event.Resume { next = Phase.Playing }
+	else if p==Phase.Playing&&e==Event.Pause { next = Phase.Paused }
+	else if (p==Phase.Playing||p==Phase.Paused)&&e==Event.Finish { next = Phase.Results }
+	else if e==Event.Back&&(p==Phase.Loading||p==Phase.Paused||p==Phase.Results||p==Phase.Error) { next = Phase.Menu }
+	else if p==Phase.Error&&e==Event.Retry { next = Phase.Boot }
+	if p==next { return false }
+	s.phase = next
+	s.generation = unchecked(s.generation+1)
+	return true
+}
+fn loaded(s:Lifecycle,ticket:u64) -> bool = ticket==s.generation&&send(s,Event.Loaded)

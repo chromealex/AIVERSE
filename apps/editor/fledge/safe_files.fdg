@@ -1,0 +1,40 @@
+// Files that must not be left half written: read only when they are plain files, written beside their place and moved there.
+//
+// GPU-TWIN: exempt — files.
+use fs
+
+// There is something with this name, also a link that leads nowhere.
+fn is_taken(path: str) -> bool = fs.is_link(path)||fs.exists(path)
+
+fn is_plain(path: str) -> bool {
+	if fs.is_link(path) { return false }
+	if let info = fs.info(path) { return info.is_file }
+	return false
+}
+
+// A folder, no link to one.
+fn is_folder(path: str) -> bool = !fs.is_link(path)&&fs.is_dir(path)
+
+fn read(path: str) -> str! {
+	if !is_plain(path) { fail("Not a regular project document: "+path) }
+	let info = fs.info(path)?
+	return fs.read(path, 0, info.size)?
+}
+
+fn make_folder(path: str) -> ! {
+	if fs.is_link(path)||fs.exists(path)&&!fs.is_dir(path) { fail("Unsafe project journal directory: "+path) }
+	fs.make_dir(path)?
+}
+
+fn write(path, text: str) -> ! { fs.write(path, text)? }
+
+// `text` in the place of what is there now, by way of a file beside it.
+fn replace(path, text: str) -> ! {
+	let beside = path+".tmp"
+	if is_taken(beside) {
+		if !is_plain(beside) { fail("Unsafe staging file: "+beside) }
+		fs.remove(beside)?
+	}
+	write(beside, text)?
+	fs.rename(beside, path)?
+}

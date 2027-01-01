@@ -1,0 +1,45 @@
+// Command-line output after a playtest. GPU-TWIN and SIMD exempt for serial text formatting.
+use amounts
+use game_data as data
+use playtest_report as reports
+
+struct Answer { code: int, out: str }
+
+fn _text(x: data.Node, k: str) -> str = data.text_in(x, k, "")
+fn _value(x: data.Node, k: str) -> str = data.member(x, k).text
+fn _flag(x: data.Node, k: str) -> bool = _value(x, k)=="true"
+
+fn observed(run: data.Node, id, path, project, map_file, relative, dir, saved: str, seed: u64, seconds_max: long) -> Answer {
+	data.put(run, "id", data.text_of(id))
+	data.put(run, "map", data.text_of(relative))
+	data.put(run, "maxSeconds", data.Node {kind:data.NUMBER,text:str(seconds_max),names:[],items:[]})
+	let map_arg = map_file=="" ? "" : " --map "+map_file
+	data.put(run, "repro", data.text_of($"nemi_headless --project {project}{map_arg} --seed {seed} --max-seconds {seconds_max} --playtest {dir}"))
+	data.put(run, "replayCommand", data.text_of("nemi_headless --replay "+saved))
+	let seconds = amounts.decimal(f64(_value(run, "seconds")), 0)
+	let lines = ["Result: winner="+_text(run, "winner")+"  "+seconds+" game-s  commands="+_value(run, "commands")]
+	for p in data.member(run, "players").items {
+		let live = _flag(p, "alive") ? "1" : "0"
+		push(lines, "Player: slot="+_value(p, "slot")+" name="+_text(p, "name")+" team="+_value(p, "team")+" alive="+live+" commands="+_value(p, "commands"))
+	}
+	push(lines, "Checksum: "+_text(run, "checksum"))
+	let issues = data.member(run, "incidents").items
+	for i in issues {
+		let time = amounts.decimal(f64(_value(i, "second")), 1)
+		push(lines, "Incident: "+_text(i, "kind")+" t="+time+"s "+_text(i, "detail"))
+	}
+	let class = reports.class_of(map(issues, i => _text(i, "kind")), long(_value(run, "result")))
+	let count = len(data.member(run, "frames").items)
+	push(lines, $"Playtest: {id} class={class} incidents={len(issues)} frames={count} run={path}")
+	return Answer { code: any(issues, i => _flag(i, "failure")) ? 1 : 0, out: join(lines, "\n") }
+}
+
+fn softlock(report: data.Node, path: str) -> Answer {
+	let found = data.member(report, "findings").items
+	let status = _text(report, "status")
+	let proof = _flag(report, "proof") ? 1 : 0
+	let lines = [$"Softlock: {status} proof={proof} findings={len(found)} report={path}", _text(report, "summary")]
+	for n in data.member(report, "notModelled").items { push(lines, "  not modelled: "+n.text) }
+	let code = status=="safe" ? 0 : status=="stuck"||status=="no-goal" ? 1 : 2
+	return Answer { code, out: join(lines, "\n") }
+}

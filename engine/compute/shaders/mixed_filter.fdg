@@ -1,0 +1,178 @@
+// Less noise in the light of a picture (over time and between pixels). Pixels lie in rows in buffers.
+// A colour is right with 0 < w <= 1. Pixels of another thing, surface or generation (`who`) never mix.
+
+struct Pixel {
+	value: vec4
+	normal: vec4 // w: how deep
+	motion: vec4 // where it was in the frame before: x and y aside, how deep, 1 if that is right
+	who: uvec4
+}
+
+struct Past {
+	value, normal: vec4
+	moments: vec4 // brightness, its square, frames
+	who: uvec4
+}
+
+struct Guide {
+	normal: vec4
+	who: uvec4
+}
+
+struct Params {
+	counts: uvec4
+	settings: vec4
+}
+
+fn huge() -> float { return 340282300000000000000000000000000000000.0 }
+
+fn same(a, b: uvec4) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w }
+
+fn bright(c: vec3) -> float { return dot(c, vec3(0.2126, 0.7152, 0.0722)) }
+
+fn colour_right(c: vec4) -> bool {
+	let most = float(10000000000.0)
+	return c.w>0.0&&c.w<=1.0&&c.x>=0.0&&c.x<=most&&c.y>=0.0&&c.y<=most&&c.z>=0.0&&c.z<=most
+}
+
+fn place_right(normal: vec4) -> bool {
+	let long = length(normal.xyz)
+	return long>0.0&&long<huge()&&normal.w>0.0&&normal.w<=100000000000000000000.0
+}
+
+fn moments_right(m: vec4) -> bool { return m.x>=0.0&&m.x<=10000000000.0&&m.y>=0.0&&m.y<=100000000000000000000.0 }
+
+// counts: width, height, 1 if there is a frame before; settings: how much deeper, least cosine, greatest share and most frames of the past.
+@compute(64)
+fn steady(@builtin(global_invocation_id) id: uvec3, pixels: [Pixel], before, out: [Past], params: Params) {
+	let i = id.x
+	let wide = params.counts.x
+	let high = params.counts.y
+	if i>=wide*high { return }
+	let c = pixels[i]
+	var value = vec4(0.0)
+	var moments = vec4(0.0)
+	if colour_right(c.value)&&place_right(c.normal) {
+		value = c.value
+		let l = bright(c.value.xyz)
+		moments = vec4(l, l*l, 1.0, 0.0)
+		let n = c.normal.xyz/length(c.normal.xyz)
+		let p = vec2(float(i%wide), float(i/wide))+c.motion.xy
+		if params.counts.z==1&&c.motion.w==1.0&&c.motion.z>0.0&&c.motion.z<=100000000000000000000.0&&p.x>=0.0&&p.y>=0.0&&p.x<float(wide)&&p.y<float(high) {
+			let h = before[u32(p.y)*wide+u32(p.x)]
+			let long = length(h.normal.xyz)
+			if same(h.who, c.who)&&colour_right(h.value)&&long>0.0&&long<huge()&&
+				abs(h.normal.w-c.motion.z)<=params.settings.x*max(c.motion.z, 0.0001)&&dot(h.normal.xyz/long, n)>=params.settings.y&&
+				h.moments.z>=1.0&&h.moments.z<=params.settings.w&&moments_right(h.moments) {
+				let share = min(params.settings.z, h.moments.z/(h.moments.z+1.0))*h.value.w
+				var low = c.value.xyz
+				var most = c.value.xyz
+				for dy in -1..2 {
+					for dx in -1..2 {
+						let x = int(i%wide)+dx
+						let y = int(i/wide)+dy
+						if x<0||y<0||x>=int(wide)||y>=int(high) { continue }
+						let q = pixels[u32(y)*wide+u32(x)]
+						let far = length(q.normal.xyz)
+						if same(q.who, c.who)&&colour_right(q.value)&&far>0.0&&far<huge()&&
+							abs(q.normal.w-c.normal.w)<=params.settings.x*max(c.normal.w, 0.0001)&&dot(q.normal.xyz/far, n)>=params.settings.y {
+							low = min(low, q.value.xyz)
+							most = max(most, q.value.xyz)
+						}
+					}
+				}
+				let old = clamp(h.value.xyz, low, most)
+				value = vec4(mix(c.value.xyz, old, share), c.value.w)
+				var m = h.moments.xy
+				if old.x!=h.value.x||old.y!=h.value.y||old.z!=h.value.z {
+					let b = bright(old)
+					m = vec2(b, b*b)
+				}
+				moments = vec4(mix(moments.xy, m, share), min(h.moments.z+1.0, params.settings.w), 0.0)
+			}
+		}
+	}
+	out[i].value = value
+	out[i].normal = c.normal
+	out[i].moments = moments
+	out[i].who = c.who
+}
+
+fn step_share(d: int) -> float { return select(select(0.1666667, 0.6666667, abs(d)==1), 1.0, d==0) }
+
+// counts: width, height, distance between the pixels; settings: how much deeper, power of the cosine, share of the noise, its least.
+@compute(64)
+fn smoothed(@builtin(global_invocation_id) id: uvec3, guides: [Past], values, out: [vec4], params: Params) {
+	let i = id.x
+	let wide = params.counts.x
+	let high = params.counts.y
+	if i>=wide*high { return }
+	let c = guides[i]
+	let center = values[i]
+	var result = center
+	if colour_right(center)&&place_right(c.normal)&&moments_right(c.moments) {
+		let n = c.normal.xyz/length(c.normal.xyz)
+		let noise = max(params.settings.z*sqrt(max(c.moments.y-c.moments.x*c.moments.x, 0.0)), params.settings.w)
+		let l = bright(center.xyz)
+		var sum = center.xyz
+		var total = float(1.0)
+		for dy in -2..3 {
+			for dx in -2..3 {
+				if dx==0&&dy==0 { continue }
+				let x = int(i%wide)+dx*int(params.counts.z)
+				let y = int(i/wide)+dy*int(params.counts.z)
+				if x<0||y<0||x>=int(wide)||y>=int(high) { continue }
+				let j = u32(y)*wide+u32(x)
+				let q = guides[j]
+				let v = values[j]
+				if !same(c.who, q.who)||!colour_right(v)||!place_right(q.normal) { continue }
+				let cosine = max(dot(n, q.normal.xyz/length(q.normal.xyz)), 0.0)
+				let deeper = abs(c.normal.w-q.normal.w)/max(c.normal.w, 0.0001)
+				let w = step_share(dx)*step_share(dy)*exp(-deeper/params.settings.x)*pow(cosine, params.settings.y)*exp(-abs(bright(v.xyz)-l)/noise)*v.w
+				sum += v.xyz*w
+				total += w
+			}
+		}
+		result = vec4(sum/total, center.w)
+	}
+	out[i] = result
+}
+
+// A picture of counts.zw from one of counts.xy; settings: how much deeper, least cosine.
+@compute(64)
+fn larger(@builtin(global_invocation_id) id: uvec3, low, full: [Guide], values, out: [vec4], params: Params) {
+	let i = id.x
+	let size_ = params.counts
+	if i>=size_.z*size_.w { return }
+	let c = full[i]
+	var result = vec4(0.0)
+	if place_right(c.normal) {
+		let n = c.normal.xyz/length(c.normal.xyz)
+		let p = (vec2(float(i%size_.z), float(i/size_.z))+vec2(0.5))*vec2(float(size_.x)/float(size_.z), float(size_.y)/float(size_.w))-vec2(0.5)
+		let base = ivec2(floor(p))
+		var sum = vec3(0.0)
+		var total = float(0.0)
+		var covered = float(0.0)
+		for dy in -1..3 {
+			for dx in -1..3 {
+				let x = base.x+dx
+				let y = base.y+dy
+				if x<0||y<0||x>=int(size_.x)||y>=int(size_.y) { continue }
+				let near = max(0.0, 1.0-abs(float(x)-p.x)*0.5)*max(0.0, 1.0-abs(float(y)-p.y)*0.5)
+				covered += near
+				let j = u32(y)*size_.x+u32(x)
+				let q = low[j]
+				let v = values[j]
+				if !same(c.who, q.who)||!colour_right(v)||!place_right(q.normal) { continue }
+				let cosine = dot(n, q.normal.xyz/length(q.normal.xyz))
+				let deeper = abs(c.normal.w-q.normal.w)/max(c.normal.w, 0.0001)
+				if cosine<params.settings.y||deeper>params.settings.x { continue }
+				let w = near*v.w*max(cosine, 0.0)*exp(-deeper/params.settings.x)
+				sum += v.xyz*w
+				total += w
+			}
+		}
+		if total>0.000001&&covered>0.0 { result = vec4(sum/total, min(total/covered, 1.0)) }
+	}
+	out[i] = result
+}

@@ -1,0 +1,130 @@
+// Pictures of the 2D and the top-down view (engine/render/SpriteBatch.h): in the colours they are painted in, in the light of the
+// scene, as puddles, and as what casts their shadow. Shades of magenta in a picture take the colour of the team.
+// shaders.py: program plain = plain_vertex plain_fragment
+// shaders.py: program lit = lit_vertex lit_fragment
+// shaders.py: program water = lit_vertex water_fragment
+// shaders.py: program caster = caster_vertex caster_fragment
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+
+use colour
+use lamp_light
+use scene
+use sun_shadow
+use water_mirror
+
+struct Plain {
+	view_projection: mat4
+	options: vec4 // the least alpha that is drawn
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+	@location(2) team: vec4 // its colour, how strong
+	@location(3) place: vec3
+}
+
+@vertex
+fn plain_vertex(@location(0) at: vec3, @location(1) uv: vec2, @location(2) paint: vec4, @location(3) team: vec4, @slot(0) view: Plain) -> Corner {
+	return Corner { position: view.view_projection*vec4(at, 1.0), uv: uv, colour: paint, team: team, place: at }
+}
+
+fn in_team(c: vec3, team: vec4) -> vec3 {
+	let much = clamp((min(c.r, c.b)-c.g)*4.0, 0.0, 1.0)*clamp(1.0-abs(c.r-c.b)*4.0, 0.0, 1.0)*team.a
+	return mix(c, team.rgb*max(c.r, c.b), much)
+}
+
+@fragment
+fn plain_fragment(corner: Corner, @slot(0) view: Plain, @slot(2) @uniform(83) lamps: [vec4], @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler) -> vec4 {
+	let t = sample(picture, picture_sampler, corner.uv)
+	if t.a<view.options.x { discard() }
+	let light = lamp_light.tint_of_day(lamps)+lamp_light.ground_light(lamps, light_map, light_sampler, corner.place)*0.8
+	return colour.shown(vec4(in_team(t.rgb, corner.team)*light, t.a)*corner.colour)
+}
+
+struct View {
+	view_projection: mat4
+	options: vec4 // the least alpha that is drawn, 1: shadows fall on it
+	day: vec4 // the light in which a picture looks as it is painted
+}
+
+struct LitCorner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) colour: vec4
+	@location(2) team: vec4
+	@location(3) place: vec4 // where it gets its light; w: more than 0 if it stands, how far that is moved to the sun
+}
+
+@vertex
+fn lit_vertex(@location(0) at: vec3, @location(1) uv: vec2, @location(2) paint: vec4, @location(3) team: vec4, @location(4) place: vec4, @slot(0) view: View) -> LitCorner {
+	return LitCorner { position: view.view_projection*vec4(at, 1.0), uv: uv, colour: paint, team: team, place: place }
+}
+
+@fragment
+fn lit_fragment(corner: LitCorner, @slot(0) view: View, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) picture: texture2d, @slot(2) picture_sampler: sampler) -> vec4 {
+	let t = sample(picture, picture_sampler, corner.uv)
+	let to_sun = normalize(frame.sun.xyz)
+	// What stands gets its light where it casts its shadow, moved towards the sun so that it does not shadow itself. What lies gets it as
+	// the ground does.
+	let up = vec3(0.0, 1.0, 0.0)
+	let stands = corner.place.w>0.0
+	let n = select(up, to_sun, stands)
+	let place = corner.place.xyz+select(vec3(0.0), to_sun*(corner.place.w+frame.quality.w*3.0), stands)
+	let at = sun_shadow.sun_place(frame, place, n, false)
+	if t.a<view.options.x { discard() }
+	var open = lamp_light.cloud_shade(lamps, place)
+	if view.options.y>0.5 { open = open*sun_shadow.sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false) }
+	var light = frame.sky.rgb*frame.sky.rgb+frame.sun_colour.rgb*frame.sun_colour.rgb*(frame.sun.w*max(to_sun.y, 0.0)*open)
+	light += lamp_light.simple_light(lamps, light_map, light_sampler, place, up, normalize(frame.eye.xyz-place), 0.0)
+	let c = in_team(t.rgb, corner.team)
+	let share = light/view.day.rgb
+	let a = t.a*corner.colour.a
+	if colour.HDR { return vec4(colour.from_srgb(c*corner.colour.rgb)*min(share, vec3(2.56)), a) }
+	return vec4(c*min(sqrt(share), vec3(1.6))*corner.colour.rgb, a)
+}
+
+// Puddles: alpha is their shape, the colour that of the water. Over it lie the sky, the sun, the lamps and the planar reflection.
+@fragment
+fn water_fragment(corner: LitCorner, @slot(0) view: View, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) picture: texture2d, @slot(2) picture_sampler: sampler, @slot(3) reflection: texture2d, @slot(3) reflection_sampler: sampler) -> vec4 {
+	let t = sample(picture, picture_sampler, corner.uv)
+	let a = t.a*corner.colour.a
+	let place = corner.place.xyz
+	let at = sun_shadow.sun_place(frame, place, vec3(0.0, 1.0, 0.0), false)
+	if a<view.options.x { discard() }
+	// Small waves go with the wind, as the clouds do.
+	let clouds = lamps[lamp_light.CLOUDS]
+	let n = normalize(vec3(sin(place.z*19.0+clouds.x*13.0)*0.03, 1.0, sin(place.x*17.0-clouds.y*11.0)*0.03))
+	let to_eye = frame.eye.xyz-place
+	let eye = normalize(to_eye)
+	let to_sun = normalize(frame.sun.xyz)
+	var open = lamp_light.cloud_shade(lamps, place)
+	if view.options.y>0.5 { open = open*sun_shadow.sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false) }
+	let sun = colour.decode(frame.sun_colour.rgb)*(frame.sun.w*open)
+	let sky = colour.decode(frame.sky.rgb)
+	let shine = max(dot(n, normalize(to_sun+eye)), 0.0)
+	var c = colour.decode(t.rgb*corner.colour.rgb)*(sky+sun*max(to_sun.y, 0.0))*0.35 // the ground under the water
+	c += sky*((0.1+0.55*pow(1.0-max(dot(n, eye), 0.0), 4.0))*0.55)
+	c += sun*(pow(shine, 220.0)*2.0+pow(shine, 40.0)*0.08)
+	c += lamp_light.simple_light(lamps, light_map, light_sampler, place, n, eye, 0.95)*0.7
+	c = scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, length(to_eye))
+	c = colour.encode(colour.tone(c, frame.sky.w>0.5))
+	return vec4(water_mirror.mirrored(lamps, reflection, reflection_sampler, corner.position.xy, c, vec3(place.x, 0.0, place.z), n, eye, true), a)
+}
+
+struct CasterCorner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn caster_vertex(@location(0) at: vec3, @location(1) uv: vec2, @slot(0) view: Plain) -> CasterCorner {
+	return CasterCorner { position: view.view_projection*vec4(at, 1.0), uv: uv }
+}
+
+@fragment
+fn caster_fragment(corner: CasterCorner, @slot(0) view: Plain, @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler) {
+	if sample(picture, picture_sampler, corner.uv).a<view.options.x { discard() }
+}

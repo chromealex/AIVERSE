@@ -1,0 +1,435 @@
+// The screen of a character game (apps/actor/client.cpp): what stands on it and where. The host only draws the marks and
+// translates the texts; it knows no rule of the game.
+use math
+
+const RECT = 0      // filled: corners, w: rounding
+const FRAME = 1     // corners, w: thickness
+const DISC = 2      // centre, x1: radius, a: segments
+const RING = 3      // centre, x1: radius, a: segments, w: thickness
+const TRIANGLE = 4
+const QUAD = 5      // four corners
+const LINE = 6      // two ends, w: thickness
+const CLIP = 7      // corners
+const UNCLIP = 8
+const TEXT = 9      // x0, y0; x1: 0 left, 0.5 middle, 1 right; w: scale; `back`: a box behind it, x2 and y2 wider, z: rounding
+const JOIN = 10     // a text that the next one continues
+const ROW = 11      // a line of the panel; w: 1 breaks long lines
+const MEASURE = 12  // a line of the panel that sets the size of its letters
+
+value struct ScreenMark {
+	kind: int
+	text: int // of texts()
+	color: u32
+	back: u32
+	a: int
+	b: int
+	c: int
+	d: int
+	x0: f32
+	y0: f32
+	x1: f32
+	y1: f32
+	x2: f32
+	y2: f32
+	w: f32
+	z: f32
+}
+
+// Keys of the texts with the names of what they take. `time` is in seconds; `weapon` and `name` are the names of a weapon and an item.
+const _STATUS = 0
+const _WEAPON = 1
+const _RELOADING = 2
+const _EMPTY = 3
+const _SLOT = 4
+const _CONNECTING = 5
+const _RACE = 6
+const _CONTROLS = 7
+const _DISCONNECTED = 8
+const _FINISHED = 9
+const _SYSTEMS = 10
+const _DOWNED = 11
+const _DEAD = 12
+const _ACTION = 13
+const _SYSTEM_KEYS = 14
+const _ITEM = 15
+const _ROUND = 16
+const _LOADING = 17
+const _PHASE = 18 // and the three after it
+const _COUNTS = 22
+const _JUMP = 23
+const _DOOR = 24
+const _FREEFALL = 25
+const _OUTSIDE = 26
+const _FEED = 27 // knocked, eliminated, revived, a team is out
+const _FEED_ALONE = 31
+const _WINNER = 32
+const _PLACED = 33
+
+fn texts() -> [str] {
+	return ["actor.status health ammo reserve tick", " weapon", "actor.reloading", "actor.empty", "actor.weaponSlot slot weapon",
+		"actor.connecting", "race.controls", "actor.controls", "actor.disconnected", "actor.finished", "actor.systems.status armor money",
+		"actor.downed", "actor.dead", "actor.action seconds", "actor.systems.controls", "actor.item name count", "actor.round round a b bomb",
+		"actor.worldLoading", "actor.royale.waiting phase time", "actor.royale.wait phase time", "actor.royale.shrink phase time",
+		"actor.royale.closed phase time", "actor.royale.counts alive teams kills", "actor.royale.jump", "actor.royale.doorClosed",
+		"actor.royale.freefall", "actor.royale.outside", "actor.royale.feed.knocked victim actor place",
+		"actor.royale.feed.eliminated victim actor place", "actor.royale.feed.revived victim actor place",
+		"actor.royale.feed.teamOut victim actor place", "actor.royale.feed.environment victim", "actor.royale.winner",
+		"actor.royale.placed place teams"]
+}
+
+struct _Pen {
+	marks: [ScreenMark]
+	count: int
+}
+
+fn _put(p: _Pen, m: ScreenMark) {
+	if p.count<len(p.marks) {
+		p.marks[p.count] = m
+		p.count += 1
+	}
+}
+
+fn _rgba(r, g, b, a: int) -> long = long(r)+long(g)*256+long(b)*65536+long(a)*16777216
+
+fn _shape(kind: int, color: long, x0, y0, x1, y1, x2, y2, w: f32, segments: int) -> ScreenMark {
+	return ScreenMark { kind: kind, text: 0, color: color, back: 0, a: segments, b: 0, c: 0, d: 0, x0: x0, y0: y0, x1: x1, y1: y1, x2: x2, y2: y2, w: w, z: 0.0 }
+}
+
+fn _rect(p: _Pen, x0, y0, x1, y1: f32, color: long, round: f32) { _put(p, _shape(RECT, color, x0, y0, x1, y1, 0.0, 0.0, round, 0)) }
+
+fn _line(p: _Pen, x0, y0, x1, y1: f32, color: long, w: f32) { _put(p, _shape(LINE, color, x0, y0, x1, y1, 0.0, 0.0, w, 0)) }
+
+fn _words(kind, text: int, color, back: long, x, y, align, wide, high, scale, round: f32, a, b, c: int) -> ScreenMark {
+	return ScreenMark { kind: kind, text: text, color: color, back: back, a: a, b: b, c: c, d: 0, x0: x, y0: y, x1: align, y1: 0.0, x2: wide, y2: high, w: scale, z: round }
+}
+
+value struct ScreenHand {
+	time: f64
+	flash: f32
+	barrel: f32 // half its width
+	blind: f32  // 0..1
+	riding: bool
+	hit: bool
+	aim: bool
+	scope: bool
+	moving: bool
+	reloading: bool
+	smoke: bool
+}
+
+const _WHITE: long = 4294967295
+const _BLACK: long = 4278190080
+
+// The crosshair, the weapon in the hands, the scope, smoke and a flash.
+fn _hand(p: _Pen, s: ScreenHand, w, h: f32) {
+	let x = w/2.0
+	let y = h/2.0
+	_line(p, x-5.0, y, x+5.0, y, _WHITE, 1.5)
+	_line(p, x, y-5.0, x, y+5.0, _WHITE, 1.5)
+	if s.hit {
+		let red = _rgba(255, 100, 60, 255)
+		_line(p, x-8.0, y+8.0, x-14.0, y+14.0, red, 2.0)
+		_line(p, x-8.0, y-8.0, x-14.0, y-14.0, red, 2.0)
+		_line(p, x+8.0, y+8.0, x+14.0, y+14.0, red, 2.0)
+		_line(p, x+8.0, y-8.0, x+14.0, y-14.0, red, 2.0)
+	}
+	let gx = w*(s.aim ? 0.5 : 0.65)
+	var gy = h*(s.aim ? 0.65 : 0.79)+s.flash*110.0
+	if s.moving { gy += math.sinf(f32(s.time)*10.0)*3.0 }
+	if s.reloading { gy += 45.0+math.sinf(f32(s.time)*8.0)*20.0 }
+	var grip = _shape(QUAD, _rgba(44, 51, 59, 255), gx-38.0, h, gx+70.0, h, gx+35.0, gy+45.0, gx-25.0, 0)
+	grip.z = gy+45.0
+	_put(p, grip)
+	_rect(p, gx-s.barrel, gy, gx+s.barrel, gy+105.0, _rgba(80, 91, 103, 255), 4.0)
+	_rect(p, gx-5.0, gy-5.0, gx+5.0, gy+10.0, _rgba(160, 175, 185, 255), 2.0)
+	if s.flash>0.0 {
+		_put(p, _shape(TRIANGLE, _rgba(255, 210, 70, 230), gx-35.0, gy-10.0, gx+30.0, gy-5.0, gx, gy-70.0, 0.0, 0))
+		_line(p, gx, gy-30.0, x, y, _rgba(255, 225, 140, 150), 1.5)
+	}
+	if s.aim&&s.scope {
+		let r = h*0.38
+		_rect(p, 0.0, 0.0, x-r, h, _BLACK, 0.0)
+		_rect(p, x+r, 0.0, w, h, _BLACK, 0.0)
+		_rect(p, x-r, 0.0, x+r, y-r, _BLACK, 0.0)
+		_rect(p, x-r, y+r, x+r, h, _BLACK, 0.0)
+		_put(p, _shape(RING, _BLACK, x, y, r, 0.0, 0.0, 0.0, 12.0, 64))
+		_line(p, x-r, y, x+r, y, _BLACK, 1.0)
+		_line(p, x, y-r, x, y+r, _BLACK, 1.0)
+	}
+	if s.smoke { _rect(p, 0.0, 0.0, w, h, _rgba(165, 170, 175, 250), 0.0) }
+	if s.blind>0.0 { _rect(p, 0.0, 0.0, w, h, _rgba(255, 255, 255, int(s.blind*255.0)), 0.0) }
+}
+
+value struct ScreenCircle {
+	x: f64
+	z: f64
+	r: f64
+}
+
+// A match for the last one standing, as a player sees it.
+value struct ScreenZone {
+	min_x: f64
+	min_z: f64
+	max_x: f64
+	max_z: f64
+	circle: ScreenCircle
+	target: ScreenCircle
+	bombs: ScreenCircle
+	carrier_x: f64
+	carrier_z: f64
+	x: f64 // the player
+	z: f64
+	yaw: f64
+	health: int
+	slot: int
+	stage: int // 0 waiting, 1 the zone waits, 2 it shrinks, 3 closed
+	phase: int
+	dive: int // 0 on board, 1 falls, 2 glides, 3 on the ground
+	seconds: int
+	alive: int
+	teams_in: int
+	kills: int
+	place: int
+	teams: int
+	enabled: bool
+	bombing: bool
+	door: bool
+	outside: bool
+	finished: bool
+}
+
+value struct ScreenEvent {
+	kind: int // 0 knocked, 1 eliminated, 2 revived, 3 a team is out, less: not shown
+	subject: int
+	actor: int
+	value: int
+}
+
+// Where a place of the world is on the small map.
+fn _on(far, whole: f64, from, side: f32) -> f32 = from+f32(far/whole)*side
+
+fn _zone(p: _Pen, v: ScreenZone, feed: [ScreenEvent], crates: [f64], w, h, letters: f32) {
+	let side: f32 = min(220.0, h*0.3)
+	let left = w-side-16.0
+	let top: f32 = 16.0
+	let wide = v.max_x-v.min_x
+	let deep = v.max_z-v.min_z
+	_rect(p, left, top, left+side, top+side, _rgba(20, 28, 24, 200), 4.0)
+	_put(p, _shape(CLIP, 0, left, top, left+side, top+side, 0.0, 0.0, 0.0, 0))
+	if v.bombing { _put(p, _shape(DISC, _rgba(220, 40, 30, 110), _on(v.bombs.x-v.min_x, wide, left, side), _on(v.bombs.z-v.min_z, deep, top, side), _on(v.bombs.r, wide, 0.0, side), 0.0, 0.0, 0.0, 0.0, 40)) }
+	_put(p, _shape(RING, _rgba(70, 140, 255, 255), _on(v.circle.x-v.min_x, wide, left, side), _on(v.circle.z-v.min_z, deep, top, side), _on(v.circle.r, wide, 0.0, side), 0.0, 0.0, 0.0, 2.0, 96))
+	_put(p, _shape(RING, _WHITE, _on(v.target.x-v.min_x, wide, left, side), _on(v.target.z-v.min_z, deep, top, side), _on(v.target.r, wide, 0.0, side), 0.0, 0.0, 0.0, 1.5, 96))
+	for i in 0..len(crates)/2 {
+		let x = _on(crates[i*2]-v.min_x, wide, left, side)
+		let y = _on(crates[i*2+1]-v.min_z, deep, top, side)
+		_rect(p, x-3.0, y-3.0, x+3.0, y+3.0, _rgba(255, 200, 40, 255), 0.0)
+	}
+	if v.dive==0 { _put(p, _shape(DISC, _rgba(230, 230, 230, 255), _on(v.carrier_x-v.min_x, wide, left, side), _on(v.carrier_z-v.min_z, deep, top, side), 4.0, 0.0, 0.0, 0.0, 0.0, 0)) }
+	let x = _on(v.x-v.min_x, wide, left, side)
+	let y = _on(v.z-v.min_z, deep, top, side)
+	let yaw = f32(v.yaw*6.2831853)
+	_put(p, _shape(TRIANGLE, _rgba(255, 240, 80, 255), x+math.sinf(yaw)*8.0, y+math.cosf(yaw)*8.0, x+math.sinf(yaw+2.5)*5.0, y+math.cosf(yaw+2.5)*5.0, x+math.sinf(yaw-2.5)*5.0, y+math.cosf(yaw-2.5)*5.0, 0.0, 0))
+	_put(p, _shape(UNCLIP, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0))
+	// the phase and how many are left
+	_put(p, _words(JOIN, _PHASE+math.clamp(v.stage, 0, 3), 0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, v.phase+1, v.seconds, 0))
+	_put(p, _words(TEXT, _COUNTS, _WHITE, _rgba(0, 0, 0, 140), w/2.0, 14.0, 0.5, 10.0, 6.0, 1.0, 4.0, v.alive, v.teams_in, v.kills))
+	let hint = v.dive==0 ? (v.door ? _JUMP : _DOOR) : v.dive==1 ? _FREEFALL : v.outside&&v.health>0 ? _OUTSIDE : -1
+	let burns = v.outside&&v.dive==3
+	if hint>=0 { _put(p, _words(TEXT, hint, burns ? _rgba(255, 90, 70, 255) : _rgba(230, 230, 230, 255), 0, w/2.0, h*0.62, 0.5, 0.0, 0.0, 1.0, 0.0, 0, 0, 0)) }
+	if burns { _put(p, _shape(FRAME, _rgba(220, 40, 30, 160), 2.0, 2.0, w-2.0, h-2.0, 0.0, 0.0, 6.0, 0)) }
+	// what happened, the newest first
+	var at = top+side+12.0
+	for i in 0..len(feed) {
+		let e = feed[len(feed)-1-i]
+		if e.kind>=0 {
+			let color = e.subject==v.slot ? _rgba(255, 120, 90, 255) : e.actor==v.slot ? _rgba(255, 230, 120, 255) : _rgba(220, 220, 220, 255)
+			_put(p, _words(TEXT, e.kind!=3&&e.actor==0 ? _FEED_ALONE : _FEED+e.kind, color, 0, w-16.0, at, 1.0, 0.0, 0.0, 1.0, 0.0, e.subject, e.actor, e.value))
+			at += letters+3.0
+		}
+	}
+	if v.finished||v.health<=0&&v.place>0 {
+		_put(p, _words(TEXT, v.place==1 ? _WINNER : _PLACED, _rgba(255, 215, 90, 255), _rgba(0, 0, 0, 170), w/2.0, h*0.4, 0.5, 20.0, 10.0, 2.0, 6.0, v.place, v.teams, 0))
+	}
+}
+
+// Everything over the picture. `letters`: how high a line of text is; `crates`: x and z of each.
+fn over(marks: [ScreenMark], hand: [ScreenHand], zone: [ScreenZone], feed: [ScreenEvent], crates: [f64], w, h, letters: f32) -> int {
+	let p = _Pen { marks: marks, count: 0 }
+	if !hand[0].riding { _hand(p, hand[0], w, h) }
+	if zone[0].enabled { _zone(p, zone[0], feed, crates, w, h, letters) }
+	return p.count
+}
+
+value struct ScreenPanel {
+	health: int
+	ammo: int
+	reserve: int
+	tick: int
+	weapon: int
+	weapons: int
+	armor: int
+	money: int
+	action: int // seconds of what it does, less than 0: nothing
+	round: int
+	score_a: int
+	score_b: int
+	bomb: int // seconds
+	race: bool
+	touch: bool
+	ready: bool
+	connected: bool
+	won: bool
+	loading: bool
+	reloading: bool
+	systems: bool
+	downed: bool
+	bag: bool // it looks into it
+	bombs: bool
+}
+
+fn _row(p: _Pen, text: int, color: long, wrap: f32, a, b, c, d: int) {
+	_put(p, ScreenMark { kind: ROW, text: text, color: color, back: 0, a: a, b: b, c: c, d: d, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, w: wrap, z: 0.0 })
+}
+
+fn _say(p: _Pen, text: int) { _row(p, text, 0, 0.0, 0, 0, 0, 0) }
+
+// Short notes must stay on the preceding line above the touch controls.
+fn _note(p: _Pen, s: ScreenPanel, text: int) {
+	if s.touch&&!s.race&&p.count>0&&p.count<len(p.marks) { p.marks[p.count-1].kind = JOIN }
+	_say(p, text)
+}
+
+// The lines in the corner. `bag`: kind and count of each item.
+fn panel(marks: [ScreenMark], from: [ScreenPanel], bag: [int]) -> int {
+	let s = from[0]
+	let p = _Pen { marks: marks, count: 0 }
+	if s.touch { _put(p, ScreenMark { kind: MEASURE, text: _STATUS, color: 0, back: 0, a: s.health, b: s.ammo, c: s.reserve, d: s.tick, x0: 0.0, y0: 0.0, x1: 0.0, y1: 0.0, x2: 0.0, y2: 0.0, w: 0.0, z: 0.0 }) }
+	if !s.race { _row(p, _STATUS, 0, 0.0, s.health, s.ammo, s.reserve, s.tick) }
+	if s.loading { _say(p, _LOADING) }
+	if !s.race {
+		_row(p, _WEAPON, 0, 0.0, s.weapon, 0, 0, 0)
+		if s.reloading { _note(p, s, _RELOADING) } else if s.ammo==0 { _note(p, s, _EMPTY) }
+		if !s.touch {
+			for i in 0..s.weapons { _row(p, _SLOT, i==s.weapon ? _rgba(255, 204, 77, 255) : _rgba(153, 166, 179, 255), 0.0, i+1, i, 0, 0) }
+		}
+	}
+	if !s.ready { _row(p, _CONNECTING, 0, 1.0, 0, 0, 0, 0) } else if !s.touch { _row(p, s.race ? _RACE : _CONTROLS, 0, 1.0, 0, 0, 0, 0) }
+	if !s.connected { _say(p, _DISCONNECTED) }
+	if s.won { _note(p, s, _FINISHED) }
+	if !s.systems||s.race { return p.count }
+	_row(p, _SYSTEMS, 0, 0.0, s.armor, s.money, 0, 0)
+	if s.downed { _note(p, s, _DOWNED) }
+	if s.health<=0 { _note(p, s, _DEAD) }
+	if s.action>=0 { _row(p, _ACTION, 0, 0.0, s.action, 0, 0, 0) }
+	if !s.touch { _row(p, _SYSTEM_KEYS, 0, 1.0, 0, 0, 0, 0) }
+	if s.bag {
+		for i in 0..len(bag)/2 { _row(p, _ITEM, 0, 0.0, bag[i*2], bag[i*2+1], 0, 0) }
+	}
+	if s.bombs { _row(p, _ROUND, 0, 0.0, s.round, s.score_a, s.score_b, s.bomb) }
+	return p.count
+}
+
+value struct ScreenWall {
+	x: f64
+	z: f64
+	turn: f32
+	length: f32
+}
+
+// The part of the zone's wall that a viewer sees: pieces of about 6 m within `reach`.
+fn wall(out: [ScreenWall], c: ScreenCircle, x, z, reach: f64) -> int {
+	if c.r<=0.0 { return 0 }
+	let base = math.atan2(x-c.x, z-c.z)
+	let span = min(3.14159265, reach/max(c.r, 1.0))
+	let steps = int(min(400.0, span*c.r/6.0))+1
+	var n = 0
+	var px = c.x+math.sin(base-span)*c.r
+	var pz = c.z+math.cos(base-span)*c.r
+	for i in -steps..steps+1 {
+		let a = base+span*f64(i+1)/f64(steps)
+		let nx = c.x+math.sin(a)*c.r
+		let nz = c.z+math.cos(a)*c.r
+		let dx = nx-px
+		let dz = nz-pz
+		let long_ = math.sqrt(dx*dx+dz*dz)
+		if long_>=0.01&&n<len(out) {
+			out[n] = ScreenWall { x: px, z: pz, turn: f32(math.atan2(dx, dz)), length: f32(long_) }
+			n += 1
+		}
+		px = nx
+		pz = nz
+	}
+	return n
+}
+
+value struct ScreenFeel {
+	flash: f64 // seconds that the shot still shines
+	hit: f64
+	step: f64 // since the last step was heard
+	shots: u32
+	hits: u32
+	life: u32
+	reload: u32
+}
+
+// What the player feels of the own character in this frame: 1: a reload is heard, 2: a step, and 4 times the new shots to show, four at most.
+fn feel(state: [ScreenFeel], shots, hits, life, reload: long, walks: bool, dt: f64) -> int {
+	var s = state[0]
+	var said = reload>0&&s.reload==0 ? 1 : 0
+	s.reload = reload
+	s.step = s.step+dt
+	if walks&&s.step>0.38 {
+		said += 2
+		s.step = 0.0
+	}
+	s.flash = max(0.0, s.flash-dt)
+	s.hit = max(0.0, s.hit-dt)
+	if long(s.life)==life {
+		if shots>long(s.shots) {
+			said += 4*int(min(shots-long(s.shots), 4))
+			s.flash = 0.09
+		}
+		if hits>long(s.hits) { s.hit = 0.18 }
+	}
+	s.life = life
+	s.shots = shots
+	s.hits = hits
+	state[0] = s
+	return said
+}
+
+test "steps, shots and hits are felt once" {
+	let s = [ScreenFeel { flash: 0.0, hit: 0.0, step: 0.0, shots: 0, hits: 0, life: 1, reload: 0 }]
+	assert feel(s, 6, 1, 1, 0, true, 0.4)==2+16
+	assert s[0].flash==0.09&&s[0].hit==0.18
+	assert feel(s, 6, 1, 1, 9, true, 0.1)==1&&s[0].flash==0.0
+	assert feel(s, 9, 3, 2, 9, false, 0.1)==0 // another life
+}
+
+test "the wall goes round a small zone" {
+	let out: [ScreenWall] = []
+	for i in 0..900 { push(out, ScreenWall { x: 0.0, z: 0.0, turn: 0.0, length: 0.0 }) }
+	let n = wall(out, ScreenCircle { x: 0.0, z: 0.0, r: 30.0 }, 0.0, 10.0, 400.0)
+	assert n>30
+	for i in 0..n { assert math.abs(math.sqrt(out[i].x*out[i].x+out[i].z*out[i].z)-30.0)<0.001 }
+	assert wall(out, ScreenCircle { x: 0.0, z: 0.0, r: 0.0 }, 0.0, 10.0, 400.0)==0
+	assert len(texts())==_PLACED+1
+}
+
+
+test "touch notes continue the weapon and armor lines except in races" {
+	let marks = array(12,_shape(ROW,0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0))
+	var p = ScreenPanel {health:0,ammo:0,reserve:0,tick:0,weapon:0,weapons:1,armor:0,money:0,action:-1,round:0,score_a:0,score_b:0,bomb:0,
+		race:false,touch:true,ready:true,connected:true,won:true,loading:false,reloading:true,systems:true,downed:true,bag:false,bombs:false}
+	assert panel(marks,[p],[])==8
+	assert marks[2].kind==JOIN&&marks[3].kind==JOIN&&marks[4].kind==ROW
+	assert marks[5].kind==JOIN&&marks[6].kind==JOIN&&marks[7].kind==ROW
+	p.reloading=false
+	assert panel(marks,[p],[])==8&&marks[3].text==_EMPTY&&marks[2].kind==JOIN
+	p.race=true
+	assert panel(marks,[p],[])==2&&marks[0].kind==MEASURE&&marks[1].kind==ROW
+	p.race=false
+	p.touch=false
+	let n = panel(marks,[p],[])
+	for i in 0..n { assert marks[i].kind==ROW }
+}

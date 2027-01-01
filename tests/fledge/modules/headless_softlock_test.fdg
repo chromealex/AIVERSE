@@ -1,0 +1,95 @@
+use game/game_core as core
+use game/match_run as run
+use game/headless_project as projects
+use softlock as search
+// Same vault as tests/softlock_mcp.py. Sums of the compact native reports without frame paths.
+use game/headless_softlock
+use game/headless_playtest as observed
+use game_data as data
+use hashes
+use headless_options
+
+fn _check(a: headless_options.Args, read: fn(str) -> str!) -> headless_softlock.Outcome! {
+	let p = projects.prepare(a,read)?
+	let r = projects.start(p.wish,name=>read(a.project+"/"+name))?
+	return headless_softlock.check_started(a,r,p.wish.map_,observed._png)?
+}
+
+fn _map(name: str) -> str {
+	let vault = "{\"name\":\"Vault\",\"size\":[20,9],\"players\":[{\"name\":\"Explorer\",\"team\":1}],\"terrain\":{\"rows\":[\"##############"+
+		"######\",\"#....#######...#####\",\"#....#######...#...#\",\"#..............#...#\",\"#....#######.......#\",\"#..."+
+		".#######...#...#\",\"##.#########...#...#\",\"##...###############\",\"####################\"]},\"areas\":{\"key\":["+
+		"3,7,2,1],\"trap\":[9,3,1,1],\"vaultDoor\":[14,4,1,1],\"treasure\":[17,4,2,1],\"doorway\":[15,4,1,1]},\"entities\":["+
+		"{\"type\":\"hero\",\"owner\":1,\"pos\":[2.5,3.5]},{\"type\":\"door\",\"owner\":0,\"pos\":[15.5,4.5]}],\"triggers\":[{\"id\":\""+
+		"take key\",\"once\":true,\"event\":{\"type\":\"enterArea\",\"area\":\"key\"},\"actions\":[{\"type\":\"setVariable\",\"name\":\""+
+		"key\",\"value\":1}]},{\"id\":\"grille falls\",\"once\":true,\"event\":{\"type\":\"enterArea\",\"area\":\"trap\"},\"actions\":["+
+		"{\"type\":\"spawn\",\"unit\":\"door\",\"player\":\"neutral\",\"at\":[7.5,3.5]}]},{\"id\":\"unlock vault\",\"once\":true,\"even"+
+		"t\":{\"type\":\"enterArea\",\"area\":\"vaultDoor\"},\"conditions\":[{\"type\":\"variable\",\"name\":\"key\",\">=\":1}],\"action"+
+		"s\":[{\"type\":\"remove\",\"kind\":\"structure\",\"player\":\"neutral\",\"area\":\"doorway\"}]},{\"id\":\"treasure\",\"event\":{"+
+		"\"type\":\"enterArea\",\"area\":\"treasure\"},\"actions\":[{\"type\":\"victory\"}]}]}"
+	if name=="stuck" { return vault }
+	if name=="fixed" { return replace(vault, "[3,7,2,1]", "[13,1,1,1]") }
+	if name=="wrong" { return vault[..len(vault)-1]+",\"softlock\":{\"goals\":[\"nowhere\"]}}" }
+	let puzzle = "{\"name\":\"Vault\",\"size\":[20,9],\"players\":[{\"name\":\"Explorer\",\"team\":1}],\"terrain\":{\"rows\":[\"##############"+
+		"######\",\"#....#######...#####\",\"#....#######...#...#\",\"#..............#...#\",\"#....#######.......#\",\"#..."+
+		".#######...#...#\",\"##.#########...#...#\",\"##...###############\",\"####################\"]},\"areas\":{\"key\":["+
+		"3,7,2,1],\"trap\":[9,3,1,1],\"vaultDoor\":[14,4,1,1],\"treasure\":[17,4,2,1],\"doorway\":[15,4,1,1]},\"entities\":["+
+		"{\"type\":\"hero\",\"owner\":1,\"pos\":[2.5,3.5]}],\"triggers\":[],\"softlock\":{\"goals\":[\"treasure\"],\"gates\":[{\"id\":"+
+		"\"vault\",\"area\":\"doorway\"}],\"actions\":[{\"id\":\"crystal\",\"area\":\"key\",\"gives\":{\"crystal\":1},\"puzzle\":{\"type\""+
+		":\"sokoban\",\"rows\":[\"######\",\"#@$.##\",\"######\"]}},{\"id\":\"altar\",\"area\":\"vaultDoor\",\"takes\":{\"crystal\":1},\""+
+		"opens\":\"vault\"}]}}"
+	return name=="solvable" ? puzzle : replace(puzzle, "{\"type\":\"sokoban\",\"rows\":[\"######\",\"#@$.##\",\"######\"]}", "{\"type\":\"sokoban\",\"rows\":[\"#####\",\"#$ .#\",\"# @ #\",\"#####\"]}")
+}
+
+fn _read(name: str) -> str! {
+	if name=="demo/game.json" { return "{\"maps\":[{\"file\":\"stuck\"}]}" }
+	if name=="demo/rules.json" { return "{\"victory\":{\"mode\":\"survive\",\"seconds\":90000},\"fogOfWar\":{\"mode\":\"none\"},\"types\":{\"hero\":{\"name\":\"Hero\",\""+
+			"hero\":true,\"health\":{\"max\":100},\"move\":{\"speed\":6},\"sight\":8},\"door\":{\"name\":\"Door\",\"structure\":{\"footpri"+
+			"nt\":[1,1]},\"health\":{\"max\":100,\"invulnerable\":true}}}}" }
+	return _map(name[5..])
+}
+
+test "headless vault triggers, puzzles and PNGs match the native softlock check" {
+	let a = headless_options.usual("demo")
+	let sums: [u64] = [17615678191379826297, 6639609353023680504, 4521296782808559464, 2570761396054113901]
+	let names = ["stuck", "fixed", "solvable", "unsolvable"]
+	for i in 0..4 {
+		a.map_file = names[i]
+		let out = _check(a, _read)?
+		let actual = hashes.fnv64(data.write(out.report))
+		assert actual==sums[i]
+		if i==0 {
+			assert len(out.frames)==1&&out.frames[0][0]==137&&str(out.frames[0][1..4])=="PNG"
+		}
+	}
+	a.map_file = "wrong"
+	if let _ = _check(a, _read) { assert false } else why { assert why=="softlock.goals[0]: unknown area 'nowhere'" }
+}
+
+test "headless vault options leave the authored match unchanged across checks" {
+	let a = headless_options.usual("demo")
+	a.map_file = "stuck"
+	let p = projects.prepare(a,_read)?
+	let r = projects.start(p.wish,name=>_read("demo/"+name))?
+	let g = core.state(r.g).grid
+	let cell = 4*g.w+15
+	let blocked = g.blocked[cell]
+	let before = run.checksum(r)
+	let o = headless_softlock.usual()
+	o.player = 1
+	o.unit = "hero"
+	o.destroy_walls = false
+	let text = p.wish.map_
+	let m = headless_softlock.prepare(r.g,text,o)?
+	assert blocked>0&&m.grid.blocked[cell]<blocked&&g.blocked[cell]==blocked
+	let result = search.check(m.map_,o.budget,o.max_findings,o.reduce)
+	assert len(headless_softlock.frame(m,result,len(result.findings),256,observed._png)?)==0
+	let again = headless_softlock.inspect(r.g,text,o,false,observed._png)?
+	assert len(again.frames)==0&&data.write(again.report)==data.write(headless_softlock.verdict(m,result))
+	o.player = 8
+	if let _ = headless_softlock.prepare(r.g,text,o) { assert false } else why { assert why=="player: no such slot" }
+	o.player = 1
+	o.unit = "missing"
+	if let _ = headless_softlock.prepare(r.g,text,o) { assert false } else why { assert why=="unit: unknown type 'missing'" }
+	assert run.checksum(r)==before&&r.g.tick==0&&g.blocked[cell]==blocked
+}

@@ -1,0 +1,329 @@
+// Calls for building models (libraries/modeling; engine/render/fledge/{MeshBrush,JointReach,PaintBake}.h).
+use cable_shape
+use contours
+use curve_asked
+use curves
+use document_tools
+use element_mesh
+use fur_coat
+use game_data as data
+use glb_model
+use glyphs
+use joint_reach
+use mesh_brush
+use mesh_change
+use mesh_field
+use model_build
+use model_draft
+use model_given
+use model_pack
+use model_scene
+use model_shape
+use outline_shape
+use outlines
+use paint_bake
+use ray_tree
+use scene_tools
+use shape_asked
+use shapes
+use silhouettes
+use solids
+use view_draw
+use view_match
+use volume_field
+
+@export(nemi_fdg_brush_touches) fn brush_touches(s: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> [mesh_brush.BrushTouch] = mesh_brush.touches(s, points)
+
+@export(nemi_fdg_brush_apply) fn brush_apply(state: [vec4], starts, neighbours: [int], touches: [mesh_brush.BrushTouch]) {
+	mesh_brush.apply(state, starts, neighbours, touches)
+}
+
+@export(nemi_fdg_mesh_smooth) fn mesh_smooth(points: [vec3], starts, neighbours: [int], kept: [u8], factor: f32, out: [vec3]) {
+	mesh_brush.smooth(points, starts, neighbours, kept, factor, out)
+}
+
+@export(nemi_fdg_mesh_smooth_times) fn mesh_smooth_times(points: [vec3], starts, neighbours: [int], kept: [u8], times: int, there, back: f32) {
+	mesh_brush.smooth_times(points, starts, neighbours, kept, times, there, back)
+}
+
+@export(nemi_fdg_mesh_raise) fn mesh_raise(points, normals: [vec3], b: mesh_brush.Bumps, out: [vec3]) -> bool = mesh_brush.raise(points, normals, b, out)
+
+@export(nemi_fdg_mesh_bump) fn mesh_bump(p: vec3, b: mesh_brush.Bumps, out: [f32]) -> bool {
+	if let d = mesh_brush.bump(b, p) {
+		out[0] = d
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_mesh_bends) fn mesh_bends(points, normals: [vec3], starts, neighbours: [int], out: [f32]) {
+	mesh_brush.bends(points, normals, starts, neighbours, out)
+}
+
+@export(nemi_fdg_joint_reach) fn joint_reach_of(points, corners, rows: [vec4], n: joint_reach.ReachCounts, first: int, distances: [f32], inside: [u32]) {
+	joint_reach.sweep(points, corners, rows, n, first, distances, inside)
+}
+
+@export(nemi_fdg_paint_source) fn paint_source(points, normals: [vec3], bends: [f32], corners: [int], nodes: [mesh_field.FieldNode], ray_nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], made: [int]) -> [paint_bake.PaintTri] {
+	return paint_bake.source(points, normals, bends, corners, nodes, ray_nodes, rays, made)
+}
+
+@export(nemi_fdg_paint_ways) fn paint_ways(out, turns: [vec4]) { paint_bake.ways(out, turns) }
+@export(nemi_fdg_paint_even) fn paint_even(i: u32) -> f32 = paint_bake.even(i)
+
+@export(nemi_fdg_paint_look) fn paint_look(nodes: [ray_tree.RayNode], rays: [ray_tree.RayTri], triangles: [paint_bake.PaintTri], ways, turns: [vec4], r: paint_bake.PaintReach, texels: [paint_bake.PaintTexel], out: [paint_bake.PaintSample]) {
+	paint_bake.look(nodes, rays, triangles, ways, turns, r, texels, out)
+}
+
+@export(nemi_fdg_paint_wear) fn paint_wear(samples: [paint_bake.PaintSample], w: paint_bake.PaintWear, out: [paint_bake.PaintWorn]) { paint_bake.wear(samples, w, out) }
+
+@export(nemi_fdg_paint_put) fn paint_put(f: paint_bake.PaintFrame, vertices: [model_draft.DraftVertex]) {
+	for i in 0..len(vertices) {
+		let p = paint_bake.put(f, vec3(vertices[i].x, vertices[i].y, vertices[i].z))
+		let n = paint_bake.put_normal(f, vec3(vertices[i].nx, vertices[i].ny, vertices[i].nz))
+		vertices[i].x = p.x
+		vertices[i].y = p.y
+		vertices[i].z = p.z
+		vertices[i].nx = n.x
+		vertices[i].ny = n.y
+		vertices[i].nz = n.z
+	}
+}
+
+@export(nemi_fdg_paint_cover) fn paint_cover(vertices: [model_draft.DraftVertex], corners: [int], f: paint_bake.PaintFrame, size: int, slots: [u32], outside: [int]) -> [paint_bake.PaintTexel] {
+	return paint_bake.cover(vertices, corners, f, size, slots, outside)
+}
+
+@export(nemi_fdg_paint_picture) fn paint_picture(p: paint_bake.PaintPicture, samples: [paint_bake.PaintSample], worn: [paint_bake.PaintWorn], slots: [u32], out: [u8]) {
+	paint_bake.picture(p, samples, worn, slots, out)
+}
+
+@export(nemi_fdg_element_points) fn element_points(kind: int, e: [f32], sides: int, out: [element_mesh.ElementPoint]) { element_mesh.points(kind, e, sides, out) }
+@export(nemi_fdg_element_corners) fn element_corners(kind, count, sides, base: int, out: [int]) { element_mesh.corners(kind, count, sides, base, out) }
+
+@export(nemi_fdg_fur_pixel) fn fur_pixel(t: fur_coat.FurTile, index: int) -> fur_coat.FurSpot = fur_coat.pixel(t, index)
+@export(nemi_fdg_fur_spot) fn fur_spot(t: fur_coat.FurTile, x, y: f32) -> fur_coat.FurSpot = fur_coat.spot(t, x, y)
+@export(nemi_fdg_fur_paint) fn fur_paint(t: fur_coat.FurTile, gain, relief: f32, first, count: int, colours, normals: [u8]) {
+	fur_coat.paint(t, gain, relief, first, count, colours, normals)
+}
+@export(nemi_fdg_fur_dress) fn fur_dress(f: fur_coat.FurTufts, points: [model_draft.DraftVertex]) -> vec2 = fur_coat.dress(f, points)
+@export(nemi_fdg_fur_grow) fn fur_grow(f: fur_coat.FurTufts, span: vec2, mesh: [model_draft.DraftVertex], triangles: [int], chosen: [u32], points: [model_draft.DraftVertex], corners, made: [int]) -> bool {
+	return fur_coat.grow(f, span, mesh, triangles, chosen, points, corners, made)
+}
+
+// ---- Models beside pictures (engine/render/fledge/PictureMatch.h). Documents come and go as text. ----
+
+@export(nemi_fdg_view_wish) fn view_wish(ask: str, out: [view_draw.ViewWish]) -> str! {
+	let a = view_draw.asked(data.parse(ask)?)?
+	out[0] = a.wish
+	return a.view
+}
+
+@export(nemi_fdg_view_faces) fn view_faces(f: paint_bake.PaintFrame, vertices: [model_draft.DraftVertex], corners: [int], colour: vec3, part: int, out: [view_draw.ViewTri]) {
+	view_draw.faces(f, vertices, corners, colour, part, out)
+}
+
+@export(nemi_fdg_view_raster) fn view_raster(tris: [view_draw.ScreenTri], wide, high: int, depth: [f32], shown: [int]) { view_draw.raster(tris, wide, high, depth, shown) }
+
+@export(nemi_fdg_view_draw) fn view_draw_of(faces: [view_draw.ViewTri], view: str, w: view_draw.ViewWish, tris: [view_draw.ScreenTri], parts: [int], depth: [f32], shown: [int], rgba: [u8], seen: [view_draw.ViewSeen]) -> str! {
+	let out = view_draw.draw(faces, view, w, view_draw.Sheet { tris: tris, parts: parts, depth: depth, shown: shown, rgba: rgba })?
+	seen[0] = out.seen
+	return data.write(out.camera)
+}
+
+@export(nemi_fdg_likeness_inside) fn likeness_inside(rgba: u32, t: view_match.Telling) -> bool {
+	let c = long(rgba)
+	return view_match.inside(int(c&255), int(c>>8&255), int(c>>16&255), int(c>>24), t)
+}
+
+@export(nemi_fdg_likeness_find) fn likeness_find(rgba: [u8], wide, high: int, ask: str, mask: [u8], telling: [view_match.Telling], box: [silhouettes.Bounds]) -> [str]! {
+	let f = view_match.find(rgba, wide, high, data.parse(ask)?, mask)?
+	telling[0] = f.telling
+	box[0] = f.box
+	return f.notes
+}
+
+@export(nemi_fdg_likeness_compare) fn likeness_compare(model: [u32], wide, high: int, picture: [u32], picture_wide: int, xs, ys, classes, rows, columns, counts: [u32]) {
+	view_match.compare(model, wide, high, picture, picture_wide, xs, ys, classes, rows, columns, counts)
+}
+
+@export(nemi_fdg_likeness_mapping) fn likeness_mapping(model: [u32], wide, high: int, box: silhouettes.Bounds, picture_wide, picture_high: int, fit: str, xs, ys: [u32]) -> bool! {
+	return view_match.mapping(model, wide, high, box, picture_wide, picture_high, fit, xs, ys)
+}
+
+@export(nemi_fdg_likeness_report) fn likeness_report(shown: [int], v: view_match.MatchView, mask: [u8], box: silhouettes.Bounds, right, up, fit: str, rgba: [u8]) -> str! {
+	return data.write(view_match.report(shown, v, mask, box, right, up, fit, rgba)?)
+}
+
+fn _mask(mask: [u8], wide, high: int) -> silhouettes.Mask = silhouettes.Mask { pixels: mask, wide: wide, high: high }
+
+@export(nemi_fdg_likeness_outlines) fn likeness_outlines(mask: [u8], wide, high: int, box: silhouettes.Bounds, height, tolerance: f32) -> str! {
+	return data.write(view_match.outlines(_mask(mask, wide, high), box, height, tolerance)?)
+}
+
+@export(nemi_fdg_likeness_turned) fn likeness_turned(mask: [u8], wide, high: int, box: silhouettes.Bounds, height: f32, count: int) -> str! {
+	return data.write(view_match.profile(_mask(mask, wide, high), box, height, count)?)
+}
+
+@export(nemi_fdg_likeness_summary) fn likeness_summary(mask: [u8], wide, high: int, box: silhouettes.Bounds, notes: [str], bands: int) -> str {
+	return data.write(view_match.summary(_mask(mask, wide, high), box, notes, bands))
+}
+
+@export(nemi_fdg_likeness_paint) fn likeness_paint(mask, rgba: [u8]) { view_match.paint_mask(mask, rgba) }
+
+// ---- Meshes from documents (libraries/modeling/FledgeMesh.h) ----
+
+// `texts` and `rows` are JsonRows, of a second document from row `second` on. The result has the vertices, `triangle` is called for each
+// triangle; known[0] stays 0 if the description is of a kind that is not made here.
+fn _give(b: mesh_change.Body, triangle: fn(int, int, int), known: [int]) -> [shapes.Full] {
+	known[0] = 1
+	for i in 0..len(b.corners)/3 { triangle(b.corners[3*i], b.corners[3*i+1], b.corners[3*i+2]) }
+	return b.points
+}
+
+// `stopped`, `open` and `part` are outline_shape.Shelf.
+@export(nemi_fdg_shape_made) fn shape_made(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	return _give(model_shape.made(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part })?, triangle, known)
+}
+
+@export(nemi_fdg_shape_changed) fn shape_changed(texts: [u8], rows: [data.TextSpot], points: [shapes.Full], corners: [int], stopped: fn() -> bool, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	let b = mesh_change.Body { points: copy(points), corners: copy(corners) }
+	model_shape.change(b, data.tree(texts, texts, rows, 0), stopped)?
+	return _give(b, triangle, known)
+}
+
+@export(nemi_fdg_shape_even) fn shape_even(points: [shapes.Full], corners: [int], resolution, dimension: int, stopped: fn() -> bool, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	if resolution<8||resolution>256 { fail("remesh resolution must be an integer in [8,256]") }
+	if dimension<4||dimension>128 { fail("remesh dimension must be an integer in [4,128]") }
+	return _give(volume_field.even_mesh(mesh_change.Body { points: points, corners: corners }, resolution, dimension, stopped)?, triangle, known)
+}
+
+@export(nemi_fdg_volume_lattice) fn volume_lattice(ops: [volume_field.FieldOp], bytes: [u8], samples: [f32], from, step: vec3, nx, ny, nz, first: int, closed: bool, out: [f32]) -> ! {
+	volume_field.lattice(volume_field.FieldList { ops: ops, bytes: bytes, samples: samples, even: false, margin: 0.0 }, from, step, nx, ny, nz, first, closed, out)?
+}
+
+// A number between those of a cube of side * side * side.
+@export(nemi_fdg_volume_between) fn volume_between(values: [f32], side: int, x, y, z: f32) -> f32 = volume_field.between(values, side, x, y, z)
+
+@export(nemi_fdg_cable) fn cable(f: cable_shape.CableForm, places: [solids.Vec3], stopped: fn() -> bool, triangle: fn(int, int, int), length: [f32]) -> [shapes.Full]! {
+	let c = cable_shape.made(f, places, stopped)?
+	length[0] = c.length
+	return _give(c.body, triangle, [0])
+}
+
+// ---- Letters and outlines (<nemilib/modeling/Outline.h>) ----
+
+@export(nemi_fdg_outline_ring) fn outline_ring(p: outlines.Rimmed, r: outline_shape.ThickRing) -> outline_shape.RingSpot = outline_shape.ring_spot(p, r)
+
+@export(nemi_fdg_outline_made) fn outline_made(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	return _give(outline_shape.asked(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part }, [])?, triangle, known)
+}
+
+@export(nemi_fdg_outline_about) fn outline_about(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part: fn(int) -> long) -> str! {
+	let about: [data.Node] = []
+	outline_shape.asked(data.tree(texts, texts, rows, 0), outline_shape.Shelf { stopped, open, part }, about)?
+	return data.write(about[0])
+}
+
+fn _drawn(d: outline_shape.Drawn, end: fn(int), note: fn(str)) -> [curves.Flat] {
+	for e in d.ends { end(e) }
+	for n in d.notes { note(n) }
+	return d.points
+}
+
+@export(nemi_fdg_outline_letters) fn outline_letters(file: [u8], text: str, how: contours.Layout, end: fn(int), note: fn(str)) -> [curves.Flat]! {
+	let font = match glyphs.open_in(file, 0) {
+		ok(f) => f
+		err(e) => fail("not a TrueType/OpenType font")
+	}
+	return _drawn(outline_shape.letters(font, text, how)?, end, note)
+}
+
+@export(nemi_fdg_outline_picture) fn outline_picture(text: str, width, height, tolerance: f32, end: fn(int), note: fn(str)) -> [curves.Flat]! = _drawn(outline_shape.picture(text, width, height, tolerance)?, end, note)
+
+// `counts` gets the numbers of regions, holes and points, `bevel` the one that fits.
+@export(nemi_fdg_outline_thick) fn outline_thick(points: [curves.Flat], ends: [int], f: outline_shape.ThickForm, stopped: fn() -> bool, note: fn(str), ring: fn(outline_shape.ThickRing), rim: fn(outlines.Rimmed), triangle: fn(int, int, int), known, counts: [int], bevel: [f32]) -> [shapes.Full]! {
+	let s = outline_shape.thick(points, ends, f, stopped)?
+	for n in s.notes { note(n) }
+	for r in s.rings { ring(r) }
+	for r in s.rims { rim(r) }
+	counts[0] = s.regions
+	counts[1] = s.holes
+	counts[2] = s.points
+	bevel[0] = s.bevel
+	return _give(s.body, triangle, known)
+}
+
+@export(nemi_fdg_shape_combined) fn shape_combined(points: [shapes.Full], corners: [int], more: [shapes.Full], more_corners: [int], how: str, triangle: fn(int, int, int), known: [int]) -> [shapes.Full]! {
+	return _give(mesh_change.combine(mesh_change.Body { points: points, corners: corners }, mesh_change.Body { points: more, corners: more_corners }, how)?, triangle, known)
+}
+
+// 1 for each triangle that a "select" means.
+@export(nemi_fdg_shape_chosen) fn shape_chosen(texts: [u8], rows: [data.TextSpot], points: [shapes.Full], corners, out: [int]) -> ! {
+	let taken = mesh_change.chosen(mesh_change.Body { points: points, corners: corners }, data.tree(texts, texts, rows, 0))?
+	for i in 0..len(taken) { out[i] = taken[i] }
+}
+
+// `far` has room for 4097 numbers; closed[0] says if it is.
+@export(nemi_fdg_curve_asked) fn curve_asked_of(texts: [u8], rows: [data.TextSpot], dims: int, closed: [int], far: [f32]) -> [solids.Vec3]! {
+	let c = curve_asked.sample(data.tree(texts, texts, rows, 0), dims, closed[0]!=0)?
+	for i in 0..len(c.far) { far[i] = c.far[i] }
+	closed[0] = c.closed ? 1 : 0
+	closed[1] = len(c.far)
+	return c.points
+}
+
+@export(nemi_fdg_brush_asked) fn brush_asked(texts: [u8], rows: [data.TextSpot], stroke: [mesh_brush.BrushStroke]) -> [mesh_brush.BrushPoint]! {
+	let s = mesh_change.stroke_of(data.tree(texts, texts, rows, 0))?
+	stroke[0] = s.stroke
+	return s.points
+}
+
+@export(nemi_fdg_fur_asked) fn fur_asked(texts: [u8], rows: [data.TextSpot], out: [fur_coat.FurTufts]) -> ! { out[0] = fur_coat.asked(data.tree(texts, texts, rows, 0))? }
+
+// ---- Documents (libraries/modeling/Document.cpp) ----
+
+// `rows` is a list of the values that `what` takes, see document_tools.done; the answer is a document as text.
+@export(nemi_fdg_modeling_done) fn modeling_done(what: str, texts: [u8], rows: [data.TextSpot]) -> str! {
+	return data.write(document_tools.done(what, data.tree(texts, texts, rows, 0).items)?)
+}
+
+// `stroke` as its document.
+@export(nemi_fdg_modeling_stroke) fn modeling_stroke(stroke: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> str = data.write(document_tools.stroke_node(stroke, points))
+
+// The model of a document. What it consists of goes to the engine through the calls of model_given.Taker, the vertices are the result;
+// `said` gets the report and then the "graph" of the document. `find` and what follows it are model_build.Kept.
+@export(nemi_fdg_modeling_build) fn modeling_build(texts: [u8], rows: [data.TextSpot], stopped: fn() -> bool, open: fn(str, int) -> int, part_of: fn(int) -> long, said: fn(str),
+	draw: fn(str, int, bool, str) -> int, find: fn(str) -> int, kept_corners: fn() -> int, kept_point: fn(int) -> shapes.Full, kept_corner: fn(int) -> int, keep: fn(str), add_point: fn(shapes.Full), add_corner: fn(int),
+	corners: fn(model_given.DraftCorners), mesh: fn(str), part: fn(model_draft.DraftPart), slot: fn(int), node: fn(model_given.DraftNode, str), material: fn(model_given.DraftMaterial, str), skin: fn(str),
+	joint: fn(model_given.DraftJoint), clip: fn(f32, str), channel: fn(model_given.DraftChannel), number: fn(f32), more: fn(model_given.More, str)) -> [model_draft.DraftVertex]! {
+	let kept = model_build.Kept { find: find, corners: kept_corners, point: kept_point, corner: kept_corner, keep: keep, add_point: add_point, add_corner: add_corner }
+	let b = model_build.build(data.tree(texts, texts, rows, 0), model_build.Site { shelf: outline_shape.Shelf { stopped, open, part: part_of }, kept: kept, draw: draw })?
+	said(data.write(b.report))
+	said(data.write(b.graph))
+	return model_given.give(b.draft, model_given.Taker { corners, mesh, part, slot, node, material, skin, joint, clip, channel, number, more })
+}
+
+// What document_tools-like requests want to know of a model that is already in the engine (libraries/modeling/SceneRows.h). `rows` is a list:
+// the names of the nodes, those of the materials, and then what `what` takes.
+@export(nemi_fdg_modeling_seen) fn modeling_seen(what: str, texts: [u8], rows: [data.TextSpot], parents, meshes: [int], at: [mat4], pieces: [model_scene.ScenePiece], corners: [int], vertices: [model_draft.DraftVertex],
+	bones: [mat4], colours: [vec4]) -> str! {
+	let all = data.tree(texts, texts, rows, 0).items
+	let s = model_scene.Scene { names: map(all[0].items, x => x.text), parents: parents, meshes: meshes, at: at, pieces: pieces, corners: corners, vertices: vertices, bones: bones,
+		materials: map(all[1].items, x => x.text), colours: colours }
+	return data.write(scene_tools.seen(what, s, all[2..len(all)])?)
+}
+
+// The model as a .glb file. `rows` is the document that glb_model.write takes.
+@export(nemi_fdg_modeling_glb) fn modeling_glb(texts: [u8], rows: [data.TextSpot], vertices: [model_draft.DraftVertex], corners: [int], floats: [f32], pictures: [u8]) -> [u8]! {
+	return glb_model.write(data.tree(texts, texts, rows, 0), glb_model.Lying { vertices: vertices, corners: corners, floats: floats, pictures: pictures })
+}
+
+// The pictures of a package of models (model_pack.fdg).
+@export(nemi_fdg_modeling_thumbnail) fn modeling_thumbnail(at: [mat4], pieces: [model_scene.ScenePiece], corners: [int], vertices: [model_draft.DraftVertex], colours: [vec4], wide, high: int, view: [mat4], eye: vec3) -> [u8]! {
+	return model_pack.thumbnail(model_scene.Scene { names: [], parents: [], meshes: [], at: at, pieces: pieces, corners: corners, vertices: vertices, bones: [], materials: [], colours: colours }, wide, high, view[0], eye)
+}
+@export(nemi_fdg_modeling_tile) fn modeling_tile(from: [u8], from_wide, from_high, channels, wide, high: int) -> [u8]! = model_pack.tile(from, from_wide, from_high, channels, wide, high)
+@export(nemi_fdg_modeling_tile_side) fn modeling_tile_side(models: int) -> int = model_pack.tile_side(models)
+@export(nemi_fdg_modeling_sheet) fn modeling_sheet(models: int, tiles: [u8]) -> [u8]! = model_pack.sheet(models, tiles)
+@export(nemi_fdg_modeling_mark) fn modeling_mark(content: [u8]) -> str = model_pack.mark(content)

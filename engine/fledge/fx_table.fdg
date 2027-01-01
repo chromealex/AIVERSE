@@ -1,0 +1,723 @@
+// What the steps of particles need of an effect (fx_effect.fdg), as one list of numbers: fields at places that are known, then curves, planes and
+// the like. An effect is made so once, when it is loaded; a step then only reads numbers.
+//
+// SIMD: exempt: made once for each effect.
+use fx_effect
+use math
+use particle_program
+use vectors
+
+// The head of an effect: emitters, whether it never ends, when its last emitter ends, how far its particles come, its force fields. The fields follow, FIELD numbers each. An emitter has its single numbers in a row of its own, `Emitter`.
+const EMITTERS = 0
+const ENDLESS = 1
+const ENDS = 2
+const REACH = 3
+const FIELDS = 4
+const HEAD = 5
+const FIELD = 15
+
+// A key of a curve. All curves of an emitter stand among its lists, as pairs of numbers, so both start at even places.
+value struct Key { time, value: f32 }
+
+// A number at a time: between two ends, or between two curves, whose keys are counted from the start of the lists of the emitter. A range
+// without curves has no `keys`, one with a single curve no `lower_keys`.
+value struct Range {
+	low, high: f32
+	curve, keys, lower, lower_keys: int
+}
+
+value struct Turn { x, y, z: vectors.Vec }
+
+// An emitter. A field whose name ends in `list`, `program`, `distances` and `life_keys` are places counted from `base`.
+value struct Emitter {
+	base: int // where its curves and lists stand in the table
+	most_particles: int
+	ring_buffer: bool
+	duration: f32
+	looped: bool
+	min_quality, batch: int
+	modules: bool
+	program, arc_mode: int
+	arc, arc_spread, arc_speed: f32
+	direction: vectors.Vec
+	turn: Turn
+	turned: bool
+	shape, emit_from: int
+	thickness, radius: f32
+	box_size: vectors.Vec
+	donut_radius, length, spread, radial, spherical, random_direction, random_position: f32
+	offset: vectors.Vec
+	speed, life: Range
+	life_by_speed: bool
+	life_speed: Range
+	life_curve: Range
+	size, rotation, spin: Range
+	start_colours: int
+	start_over_time, start_pair, size_3d: bool
+	aspect, size_y, size_z, start_frame: Range
+	velocity: vectors.Vec
+	rotation_3d: bool
+	rotation_x, rotation_y, gravity_scale: Range
+	inherit, inherit_current: bool
+	inherited: Range
+	flip_x, flip_y: f32
+	row, rows, meshes: int
+	flip_rotation: f32
+	align: bool
+	burst: int
+	rate, per_meter, delay: Range
+	prewarm: bool
+	bursts, burst_list, subs, sub_list: int
+	trail, trail_ribbon: bool
+	trail_quality: int
+	trail_ratio, trail_life, trail_time: f32
+	trail_by_size, trail_dies: bool
+	trail_distance: f32
+	trail_colour: bool
+	gravity: vectors.Vec
+	drag: Range
+	drag_by_size, drag_by_speed, force, force_world, force_random: bool
+	force_x, force_y, force_z: Range
+	external, limit_dampen: f32
+	limit: Range
+	limits, limits_world: bool
+	limit_x, limit_y, limit_z: Range
+	local, over_life, over_world: bool
+	over_x, over_y, over_z, orbit_x, orbit_y, orbit_z: Range
+	orbit_offset: vectors.Vec
+	over_radial, over_speed: Range
+	drifts, orbits: bool // whether the first three of them or the others do anything
+	orbit_moved: bool // has an offset
+	quiet_from: f32 // it makes nothing after this time
+	limited: bool // by its speed or the speeds along the axes
+	slowed, slowed_evenly: bool // by its drag, the same for all its particles
+	left, left_of: f32 // of the speed after a step of `left_of` seconds with an even drag
+	spins: bool // by a curve
+	noise: bool
+	noise_strength: Range
+	noise_axes: vectors.Vec
+	noise_frequency, noise_scroll: f32
+	noise_octaves: int
+	noise_multiplier, noise_scale: f32
+	noise_damping: bool
+	noise_position, noise_rotation, noise_size: f32
+	noise_remap, spin_3d: bool
+	spin_x, spin_y: Range
+	spin_by_speed: bool
+	spin_speed: Range
+	collision: bool
+	height, bounce, dampen, life_loss, min_kill_speed, max_kill_speed: f32
+	ground: bool
+	planes, plane_list: int
+	body_radius: f32
+	scene: bool
+	sphere_radius: f32
+	sphere_centre: vectors.Vec
+	distances: int
+	trigger: bool
+	volumes, volume_list, inside, outside, enter, leave: int
+	trigger_radius: f32
+	size_low, size_by_speed: bool
+	size_speed: Range
+	colour_low: bool
+	mesh_points, mesh_corners, mesh_list: int
+	// For drawing (fx_draw.fdg).
+	blend, facing, sorting, order: int
+	hidden: bool
+	columns, sheet_rows: int
+	fps, cycles: f32
+	frame_speeds, frame_times: Range
+	pictures: int // of a list of sprites; 0: one picture, with frames
+	picture_list: int // its own, that of its trail, those of the list; PICTURE numbers each
+	frame_width, frame_height, inset_x, inset_y: f32 // of its own picture
+	input_a, input_b, input_c, input_d: int // what the graph of its shader gets
+	stretch, camera_stretch, least_size, most_size: f32
+	pivot: vectors.Vec
+	moved_pivot, coloured_by_speed, sized_y, sized_z: bool
+	colour_speeds: Range
+	meshes_at: int // the numbers of its meshes
+	trail_blend, trail_mode, ribbons: int
+	trail_width_by_size, trail_life_colour: bool
+	light: bool
+	light_colour: vectors.Vec
+	light_size, light_strength, light_ratio: f32
+	most_lights: int
+	light_by_colour, light_by_size, light_by_alpha, light_sizes, light_strengths: bool
+}
+
+// A picture in the list of an emitter: borders and batch.
+const PICTURE = 5
+
+// What stands at `base`; then the curves, time and value of each key, and the lists.
+const SIZES = 0
+const LOW_SIZES = 32
+const SPEED_SIZES = 64
+const SPEED_SPINS = 96
+const REMAPPED = 128
+const COLOURS = 160
+const LOW_COLOURS = 288
+const START = 416
+const START_LOW = 544
+const SPEED_COLOURS = 672
+const TRAIL_COLOURS = 800
+const TRAIL_LIFE = 928
+const TRAIL_WIDTHS = 1056
+const SIZES_Y = 1088
+const SIZES_Z = 1120
+const LIGHT_SIZES = 1152
+const LIGHT_STRENGTHS = 1184
+const TABLES = 1216
+
+const SAMPLES = 32 // of the colours and sizes over a life
+const BURST_SIZE = 10 // time, a range, cycles, interval, chance
+const SUB_SIZE = 8
+
+const _PI: f32 = 3.1415927
+const DEGREE: f32 = _PI/180.0
+
+fn _flag(b: bool) -> f32 = b ? 1.0 : 0.0
+
+fn _even(t: [f32]) {
+	if len(t)%2==1 { push(t, 0.0) }
+}
+
+fn _keys(t: [f32], keys: [fx_effect.Key]) -> int {
+	_even(t)
+	let at = len(t)/2
+	for k in keys {
+		push(t, k.t)
+		push(t, k.k)
+	}
+	return at
+}
+
+fn _range(t: [f32], r: fx_effect.Range) -> Range {
+	let curve = _keys(t, r.curve)
+	return Range { low: r.low, high: r.high, curve, keys: len(r.curve), lower: _keys(t, r.lower), lower_keys: len(r.lower) }
+}
+
+// The place of a time among keys: the first key that is not before it, 0 for the time before the first and `count` after the last.
+fn _find(count: int, time: f32, key: fn(int) -> f32) -> int {
+	if time<=key(0) { return 0 }
+	if time>=key(count-1) { return count }
+	for k in 1..count {
+		if time<=key(k) { return k }
+	}
+	return count
+}
+
+fn _sizes(t: [f32], at: int, keys: [fx_effect.Key], none_given: f32) {
+	for i in 0..SAMPLES {
+		let time = f32(i)/f32(SAMPLES-1)
+		if len(keys)==0 {
+			t[at+i] = none_given
+			continue
+		}
+		let k = _find(len(keys), time, j => keys[j].t)
+		if k==0||k==len(keys) {
+			t[at+i] = keys[k==0 ? 0 : k-1].k
+			continue
+		}
+		let f = (time-keys[k-1].t)/max(0.000001, keys[k].t-keys[k-1].t)
+		t[at+i] = keys[k-1].k+(keys[k].k-keys[k-1].k)*f
+	}
+}
+
+fn _colours(t: [f32], at: int, keys: [fx_effect.ColourKey]) {
+	for i in 0..SAMPLES {
+		let time = f32(i)/f32(SAMPLES-1)
+		var a = fx_effect.Paint { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+		var b = a
+		var f: f32 = 0.0
+		if len(keys)>0 {
+			let k = _find(len(keys), time, j => keys[j].t)
+			a = keys[k==0 ? 0 : k-1].colour
+			b = a
+			if k>0&&k<len(keys) {
+				b = keys[k].colour
+				f = (time-keys[k-1].t)/max(0.000001, keys[k].t-keys[k-1].t)
+			}
+		}
+		t[at+4*i] = a.r+(b.r-a.r)*f
+		t[at+4*i+1] = a.g+(b.g-a.g)*f
+		t[at+4*i+2] = a.b+(b.b-a.b)*f
+		t[at+4*i+3] = a.a+(b.a-a.a)*f
+	}
+}
+
+// Turned by z, then x, then y.
+fn turned(v, degrees: vectors.Vec) -> vectors.Vec {
+	let a = degrees*DEGREE
+	let r = vectors.vec(v.x*math.cos(a.z)-v.y*math.sin(a.z), v.x*math.sin(a.z)+v.y*math.cos(a.z), v.z)
+	let s = vectors.vec(r.x, r.y*math.cos(a.x)-r.z*math.sin(a.x), r.y*math.sin(a.x)+r.z*math.cos(a.x))
+	return vectors.vec(s.x*math.cos(a.y)+s.z*math.sin(a.y), s.y, -s.x*math.sin(a.y)+s.z*math.cos(a.y))
+}
+
+fn _vec(p: fx_effect.Triple) -> vectors.Vec = vectors.vec(p.x, p.y, p.z)
+
+fn _most(r: fx_effect.Range) -> f32 = max(abs(r.low), abs(r.high))
+
+fn _long(p: fx_effect.Triple) -> f32 = math.sqrt(p.x*p.x+p.y*p.y+p.z*p.z)
+
+fn _nowhere(p: fx_effect.Triple) -> bool = p.x==0.0&&p.y==0.0&&p.z==0.0
+
+fn _acts(r: fx_effect.Range) -> bool = r.low!=0.0||r.high!=0.0||fx_effect.curved(r)
+
+fn _limited(r: fx_effect.Range) -> bool = r.high>0.0||fx_effect.curved(r)
+
+// Whether the velocity of its particles changes in ways that their speed does not keep.
+fn _swayed(d: fx_effect.Emitter) -> bool = d.velocity_over_life.on||d.inherit.on&&d.inherit.current
+
+fn _with_modules(d: fx_effect.Emitter, program: bool) -> bool {
+	return d.local||d.max_particles>0||_limited(d.speed_limit)||fx_effect.noisy(d.noise)||d.collision.on||len(d.sub_emitters)>0||d.trail.on||d.light.on||!_nowhere(d.velocity)||_swayed(d)||d.force.on||d.limits.on||d.external_forces>0.0||d.trigger.on||d.spin_3d||d.spin_by_speed.on||d.ring_buffer||program
+}
+
+// About how far its particles come, for leaving out what nobody sees.
+fn _reach(d: fx_effect.Emitter, mesh_radius: f32) -> f32 {
+	var most: f32 = 0.0
+	for k in d.size_over_life { most = max(most, k.k) }
+	for k in d.size_over_life_min { most = max(most, k.k) }
+	let life = d.life.high*(d.life_by_speed.on ? 2.0 : 1.0)
+	var pull = _long(d.gravity)*_most(d.gravity_scale)
+	let speed = _most(d.speed)
+	let way = d.drag.high>0.0&&!fx_effect.curved(d.drag) ? speed/d.drag.high : speed*life
+	var more: f32 = 0.0
+	if d.velocity_over_life.on {
+		let v = d.velocity_over_life
+		more += (_most(v.x)+_most(v.y)+_most(v.z)+_most(v.radial))*life
+	}
+	if d.force.on { pull += _most(d.force.x)+_most(d.force.y)+_most(d.force.z) }
+	if fx_effect.noisy(d.noise) { more += d.noise.strength.high*life*d.noise.position }
+	return _long(d.offset)+max(d.radius+d.donut_radius+d.length, _long(d.box)*0.5)+min(way, speed*life)+0.5*pull*life*life+more+d.random_position+d.size.high*max(1.0, most)*max(1.0, mesh_radius*2.0)
+}
+
+// When an emitter that ends has made its last particle, without its delay. A burst at the end of a step still has to come, so 10 microseconds
+// more.
+fn _end(d: fx_effect.Emitter) -> f32 {
+	var t: f32 = fx_effect.continuous(d) ? d.duration : 0.0
+	for b in d.bursts { t = max(t, b.cycles>0 ? b.time+f32(b.cycles-1)*b.interval+0.00001 : max(d.duration, b.time+0.00001)) }
+	return t
+}
+
+// The forms from which particles start: places, normals and triangles, and the areas of the triangles, each with all before it.
+struct Form {
+	places, normals: [f32]
+	corners: [int]
+	areas: [f32]
+}
+
+fn form() -> Form = Form { places: [], normals: [], corners: [], areas: [] }
+
+// How an emitter looks: its pictures (its own, that of its trail, its sprites), a frame of its own one and the half pixel around it, what
+// its shader gets, the numbers of its meshes.
+struct Look {
+	pictures, frame: [f32]
+	inputs, meshes: [int]
+}
+
+fn look() -> Look = Look { pictures: array(2*PICTURE, f32(0.0)), frame: array(4, f32(0.0)), inputs: [0, 1, 2, 3], meshes: [] }
+
+fn _drawn(rows: [Emitter], row: int, t: [f32], d: fx_effect.Emitter, look: Look) {
+	rows[row].blend = d.blend
+	rows[row].facing = d.align
+	rows[row].sorting = d.sort
+	rows[row].order = d.sort_order
+	rows[row].hidden = d.hidden
+	rows[row].columns = d.columns
+	rows[row].sheet_rows = d.rows
+	rows[row].fps = d.fps
+	rows[row].cycles = d.cycles
+	rows[row].frame_speeds = _range(t, d.frames_by_speed)
+	rows[row].frame_times = _range(t, d.frame_over_time)
+	rows[row].pictures = len(d.sprites)
+	rows[row].picture_list = len(t)
+	for x in look.pictures { push(t, x) }
+	rows[row].frame_width = look.frame[0]
+	rows[row].frame_height = look.frame[1]
+	rows[row].inset_x = look.frame[2]
+	rows[row].inset_y = look.frame[3]
+	rows[row].input_a = look.inputs[0]
+	rows[row].input_b = look.inputs[1]
+	rows[row].input_c = look.inputs[2]
+	rows[row].input_d = look.inputs[3]
+	rows[row].stretch = d.stretch
+	rows[row].camera_stretch = d.camera_stretch
+	rows[row].least_size = d.min_screen_size
+	rows[row].most_size = d.max_screen_size
+	rows[row].pivot = _vec(d.pivot)
+	rows[row].moved_pivot = !_nowhere(d.pivot)
+	rows[row].coloured_by_speed = len(d.colour_by_speed)>0
+	rows[row].sized_y = len(d.size_over_life_y)>0
+	rows[row].sized_z = len(d.size_over_life_z)>0
+	rows[row].colour_speeds = _range(t, d.colour_speed)
+	rows[row].meshes_at = len(t)
+	for m in look.meshes { push(t, f32(m)) }
+	rows[row].trail_blend = d.trail.blend
+	rows[row].trail_mode = d.trail.texture_mode
+	rows[row].ribbons = max(1, d.trail.ribbons)
+	rows[row].trail_width_by_size = d.trail.size_affects_width
+	rows[row].trail_life_colour = len(d.trail.life_colour)>0
+	rows[row].light = d.light.on
+	rows[row].light_colour = vectors.vec(d.light.colour.r, d.light.colour.g, d.light.colour.b)
+	rows[row].light_size = d.light.radius
+	rows[row].light_strength = d.light.intensity
+	rows[row].light_ratio = d.light.ratio
+	rows[row].most_lights = d.light.most
+	rows[row].light_by_colour = d.light.particle_colour
+	rows[row].light_by_size = d.light.size_affects_radius
+	rows[row].light_by_alpha = d.light.alpha_affects_intensity
+	rows[row].light_sizes = len(d.light.radius_over_life)>0
+	rows[row].light_strengths = len(d.light.intensity_over_life)>0
+	_colours(t, SPEED_COLOURS, d.colour_by_speed)
+	_colours(t, TRAIL_COLOURS, d.trail.colour)
+	_colours(t, TRAIL_LIFE, d.trail.life_colour)
+	_sizes(t, TRAIL_WIDTHS, d.trail.width, 1.0)
+	_sizes(t, SIZES_Y, d.size_over_life_y, 1.0)
+	_sizes(t, SIZES_Z, d.size_over_life_z, 1.0)
+	_sizes(t, LIGHT_SIZES, d.light.radius_over_life, 1.0)
+	_sizes(t, LIGHT_STRENGTHS, d.light.intensity_over_life, 1.0)
+}
+
+// Fills the row of an emitter, which has only zeros, and gives its curves and lists.
+fn _emitter(rows: [Emitter], row: int, d: fx_effect.Emitter, program: str, form: Form, look: Look, batch: int) -> [f32] {
+	let t = array(TABLES, f32(0.0))
+	let errors: [str] = []
+	let p = program=="" ? particle_program.empty() : particle_program.from_text(program, errors)
+	rows[row].most_particles = d.max_particles
+	rows[row].ring_buffer = d.ring_buffer
+	rows[row].duration = d.duration
+	rows[row].looped = d.loop
+	rows[row].min_quality = d.min_quality
+	rows[row].batch = batch
+	rows[row].modules = _with_modules(d, program!="")
+	rows[row].arc_mode = d.arc_mode
+	rows[row].arc = d.arc
+	rows[row].arc_spread = d.arc_spread
+	rows[row].arc_speed = d.arc_speed
+	rows[row].shape = d.shape
+	rows[row].emit_from = d.emit_from
+	rows[row].thickness = d.thickness
+	rows[row].radius = d.radius
+	rows[row].donut_radius = d.donut_radius
+	rows[row].length = d.length
+	rows[row].spread = d.spread
+	rows[row].radial = d.radial
+	rows[row].spherical = d.spherical_direction
+	rows[row].random_direction = d.random_direction
+	rows[row].random_position = d.random_position
+	rows[row].life_by_speed = d.life_by_speed.on
+	rows[row].start_colours = len(d.start_colour)
+	rows[row].start_over_time = d.start_over_time
+	rows[row].start_pair = len(d.start_colour_min)>0
+	rows[row].size_3d = d.size_3d
+	rows[row].rotation_3d = d.rotation_3d
+	rows[row].inherit = d.inherit.on
+	rows[row].inherit_current = d.inherit.current
+	rows[row].flip_x = d.flip_x
+	rows[row].flip_y = d.flip_y
+	rows[row].row = d.row
+	rows[row].rows = d.rows
+	rows[row].meshes = len(d.meshes)
+	rows[row].flip_rotation = d.flip_rotation
+	rows[row].align = d.align_to_direction
+	rows[row].burst = d.burst
+	rows[row].prewarm = d.prewarm
+	rows[row].trail = d.trail.on
+	rows[row].trail_ribbon = d.trail.ribbon
+	rows[row].trail_quality = d.trail.min_quality
+	rows[row].trail_ratio = d.trail.ratio
+	rows[row].trail_life = d.trail.life_fraction
+	rows[row].trail_time = d.trail.time
+	rows[row].trail_by_size = d.trail.size_affects_lifetime
+	rows[row].trail_dies = d.trail.die_with_particles
+	rows[row].trail_distance = d.trail.min_distance
+	rows[row].trail_colour = d.trail.inherit_colour
+	rows[row].drag_by_size = d.drag_by_size
+	rows[row].drag_by_speed = d.drag_by_speed
+	rows[row].force = d.force.on
+	rows[row].force_world = d.force.world
+	rows[row].force_random = d.force.randomize
+	rows[row].external = d.external_forces
+	rows[row].limit_dampen = d.limit_dampen
+	rows[row].limits = d.limits.on
+	rows[row].limits_world = d.limits.world
+	rows[row].local = d.local
+	rows[row].over_life = d.velocity_over_life.on
+	rows[row].over_world = d.velocity_over_life.world
+	rows[row].noise = fx_effect.noisy(d.noise)
+	rows[row].noise_frequency = d.noise.frequency
+	rows[row].noise_scroll = d.noise.scroll
+	rows[row].noise_octaves = d.noise.octaves
+	rows[row].noise_multiplier = d.noise.octave_multiplier
+	rows[row].noise_scale = d.noise.octave_scale
+	rows[row].noise_damping = d.noise.damping
+	rows[row].noise_position = d.noise.position
+	rows[row].noise_rotation = d.noise.rotation
+	rows[row].noise_size = d.noise.size
+	rows[row].noise_remap = len(d.noise.remap)>0
+	rows[row].spin_3d = d.spin_3d
+	rows[row].spin_by_speed = d.spin_by_speed.on
+	rows[row].collision = d.collision.on
+	rows[row].height = d.collision.height
+	rows[row].bounce = d.collision.bounce
+	rows[row].dampen = d.collision.dampen
+	rows[row].life_loss = d.collision.life_loss
+	rows[row].min_kill_speed = d.collision.min_kill_speed
+	rows[row].max_kill_speed = d.collision.max_kill_speed
+	rows[row].ground = d.collision.ground
+	rows[row].body_radius = d.collision.radius
+	rows[row].scene = d.collision.scene
+	rows[row].sphere_radius = d.collision.sphere_radius
+	rows[row].trigger = d.trigger.on
+	rows[row].inside = d.trigger.inside
+	rows[row].outside = d.trigger.outside
+	rows[row].enter = d.trigger.enter
+	rows[row].leave = d.trigger.exit
+	rows[row].trigger_radius = d.trigger.radius
+	rows[row].size_low = len(d.size_over_life_min)>0
+	rows[row].size_by_speed = len(d.size_by_speed)>0
+	rows[row].colour_low = len(d.colour_min)>0
+	rows[row].direction = _vec(d.direction)
+	rows[row].box_size = _vec(d.box)
+	rows[row].offset = _vec(d.offset)
+	rows[row].velocity = _vec(d.velocity)
+	rows[row].gravity = _vec(d.gravity)
+	rows[row].orbit_offset = _vec(d.velocity_over_life.orbital_offset)
+	rows[row].noise_axes = _vec(d.noise.axes)
+	rows[row].sphere_centre = _vec(d.collision.sphere_centre)
+	let over = d.velocity_over_life
+	rows[row].speed = _range(t, d.speed)
+	rows[row].life = _range(t, d.life)
+	rows[row].life_speed = _range(t, d.life_by_speed.speed)
+	rows[row].size = _range(t, d.size)
+	rows[row].rotation = _range(t, d.rotation)
+	rows[row].spin = _range(t, d.spin)
+	rows[row].aspect = _range(t, d.aspect)
+	rows[row].size_y = _range(t, d.size_y)
+	rows[row].size_z = _range(t, d.size_z)
+	rows[row].start_frame = _range(t, d.start_frame)
+	rows[row].rotation_x = _range(t, d.rotation_x)
+	rows[row].rotation_y = _range(t, d.rotation_y)
+	rows[row].gravity_scale = _range(t, d.gravity_scale)
+	rows[row].inherited = _range(t, d.inherit.amount)
+	rows[row].rate = _range(t, d.rate)
+	rows[row].per_meter = _range(t, d.per_meter)
+	rows[row].delay = _range(t, d.delay)
+	rows[row].drag = _range(t, d.drag)
+	rows[row].force_x = _range(t, d.force.x)
+	rows[row].force_y = _range(t, d.force.y)
+	rows[row].force_z = _range(t, d.force.z)
+	rows[row].limit = _range(t, d.speed_limit)
+	rows[row].limit_x = _range(t, d.limits.x)
+	rows[row].limit_y = _range(t, d.limits.y)
+	rows[row].limit_z = _range(t, d.limits.z)
+	rows[row].over_x = _range(t, over.x)
+	rows[row].over_y = _range(t, over.y)
+	rows[row].over_z = _range(t, over.z)
+	rows[row].orbit_x = _range(t, over.orbital_x)
+	rows[row].orbit_y = _range(t, over.orbital_y)
+	rows[row].orbit_z = _range(t, over.orbital_z)
+	rows[row].over_radial = _range(t, over.radial)
+	rows[row].over_speed = _range(t, over.speed_modifier)
+	rows[row].noise_strength = _range(t, d.noise.strength)
+	rows[row].spin_x = _range(t, d.spin_x)
+	rows[row].spin_y = _range(t, d.spin_y)
+	rows[row].spin_speed = _range(t, d.spin_by_speed.speed)
+	rows[row].size_speed = _range(t, d.size_speed)
+	rows[row].life_curve = _range(t, fx_effect.Range { low: 1.0, high: 1.0, curve: d.life_by_speed.keys, lower: [] })
+	rows[row].drifts = _acts(over.x)||_acts(over.y)||_acts(over.z)
+	rows[row].orbits = _acts(over.orbital_x)||_acts(over.orbital_y)||_acts(over.orbital_z)||_acts(over.radial)
+	// Bursts without a number of cycles never end in an emitter without a duration.
+	let endless = d.loop||d.duration<=0.0&&any(d.bursts, b => b.cycles<=0)
+	rows[row].quiet_from = endless ? 3.0e38 : max(d.duration, _end(d))
+	rows[row].orbit_moved = !_nowhere(over.orbital_offset)
+	rows[row].limited = _limited(d.speed_limit)||d.limits.on
+	rows[row].slowed = some(rows[row].drag)
+	rows[row].slowed_evenly = constant(rows[row].drag)&&!d.drag_by_size&&!d.drag_by_speed
+	rows[row].left = 1.0
+	rows[row].spins = curved(rows[row].spin)
+	let turn = _vec(d.shape_rotation)
+	rows[row].turned = !_nowhere(d.shape_rotation)
+	rows[row].turn = Turn { x: turned(vectors.vec(1.0, 0.0, 0.0), turn), y: turned(vectors.vec(0.0, 1.0, 0.0), turn), z: turned(vectors.vec(0.0, 0.0, 1.0), turn) }
+	_sizes(t, SIZES, d.size_over_life, 1.0)
+	_sizes(t, LOW_SIZES, d.size_over_life_min, 1.0)
+	_sizes(t, SPEED_SIZES, d.size_by_speed, 1.0)
+	_sizes(t, SPEED_SPINS, d.spin_by_speed.keys, 0.0)
+	_sizes(t, REMAPPED, d.noise.remap, 0.0)
+	_colours(t, COLOURS, d.colour)
+	_colours(t, LOW_COLOURS, d.colour_min)
+	_colours(t, START, d.start_colour)
+	_colours(t, START_LOW, d.start_colour_min)
+	rows[row].bursts = len(d.bursts)
+	rows[row].burst_list = len(t)
+	for _ in d.bursts {
+		for _ in 0..BURST_SIZE { push(t, 0.0) }
+	}
+	for i in 0..len(d.bursts) {
+		let b = d.bursts[i]
+		let at = rows[row].burst_list+BURST_SIZE*i
+		t[at] = b.time
+		let count = _range(t, b.count)
+		t[at+1] = count.low
+		t[at+2] = count.high
+		t[at+3] = f32(count.curve)
+		t[at+4] = f32(count.keys)
+		t[at+5] = f32(count.lower)
+		t[at+6] = f32(count.lower_keys)
+		t[at+7] = f32(b.cycles)
+		t[at+8] = b.interval
+		t[at+9] = b.chance
+	}
+	rows[row].subs = len(d.sub_emitters)
+	rows[row].sub_list = len(t)
+	for s in d.sub_emitters {
+		for x in [f32(s.on), s.chance, _flag(s.colour), _flag(s.size), _flag(s.rotation), _flag(s.lifetime), _flag(s.duration), 0.0] { push(t, x) }
+	}
+	rows[row].planes = len(d.collision.planes)
+	rows[row].plane_list = len(t)
+	for q in d.collision.planes {
+		for x in [q.point.x, q.point.y, q.point.z, q.normal.x, q.normal.y, q.normal.z] { push(t, x) }
+	}
+	rows[row].volumes = len(d.trigger.volumes)
+	rows[row].volume_list = len(t)
+	for v in d.trigger.volumes {
+		for x in [v.centre.x, v.centre.y, v.centre.z, v.radius] { push(t, x) }
+	}
+	let field = d.collision.distances
+	if field.dimension>0 {
+		rows[row].distances = len(t)
+		for x in [f32(field.dimension), field.spacing, field.origin.x, field.origin.y, field.origin.z] { push(t, x) }
+		for x in field.samples { push(t, x) }
+	}
+	if len(p.statements)>0 {
+		rows[row].program = len(t)
+		for x in particle_program.packed(p) { push(t, x) }
+	}
+	// Places, normals, areas, then the triangles.
+	rows[row].mesh_points = len(form.places)/3
+	rows[row].mesh_corners = len(form.corners)
+	rows[row].mesh_list = len(t)
+	for list in [form.places, form.normals, form.areas] {
+		for x in list { push(t, x) }
+	}
+	for c in form.corners { push(t, f32(c)) }
+	_drawn(rows, row, t, d, look)
+	return t
+}
+
+// `programs`, `forms`, `looks`, `batches` and `radii` (of the largest mesh among its particles) have one entry for each emitter,
+// as `rows`, which are zeros and get the emitters. `start`: where the table will stand among those of all effects, an
+// even place; it has an even length.
+fn table(rows: [Emitter], start: int, e: fx_effect.Effect, programs: [str], forms: [Form], looks: [Look], batches: [int], radii: [f32]) -> [f32] {
+	let t = array(HEAD, f32(0.0))
+	t[EMITTERS] = f32(len(e.emitters))
+	t[FIELDS] = f32(len(e.fields))
+	let own = e.model.source!=""
+	t[ENDS] = own ? e.model.duration : 0.0
+	t[ENDLESS] = _flag(own&&e.model.loop||any(e.emitters, d => d.loop&&(fx_effect.continuous(d)||len(d.bursts)>0)))
+	t[REACH] = 0.5
+	for f in e.fields {
+		for x in [f.position.x, f.position.y, f.position.z, _flag(f.cylinder), f.radius, f.start_radius, f.length, f.direction.x, f.direction.y, f.direction.z,
+			f.gravity, f.gravity_focus, f.rotation, f.rotation_attraction, f.drag] { push(t, x) }
+	}
+	for i in 0..len(e.emitters) {
+		let d = e.emitters[i]
+		_even(t)
+		rows[i].base = start+len(t)
+		for x in _emitter(rows, i, d, programs[i], forms[i], looks[i], batches[i]) { push(t, x) }
+		if !d.loop { t[ENDS] = max(t[ENDS], d.delay.high+_end(d)) }
+		t[REACH] = max(t[REACH], _reach(d, radii[i]))
+	}
+	_even(t)
+	return t
+}
+
+// Prepares a mesh: writes the normals, unless they are given, and the areas of its triangles, each with all before it. Gives how far its
+// corners are from the middle.
+fn prepare(places: [f32], corners: [int], normals, areas: [f32], given: bool) -> f32 {
+	if !given {
+		for t in 0..len(corners)/3 {
+			let a = vec(places, 3*corners[3*t])
+			let n = vectors.cross(vec(places, 3*corners[3*t+1])-a, vec(places, 3*corners[3*t+2])-a)
+			for k in 0..3 { _set_vec(normals, 3*corners[3*t+k], vec(normals, 3*corners[3*t+k])+n) }
+		}
+		for i in 0..len(normals)/3 { _set_vec(normals, 3*i, vectors.unit(vec(normals, 3*i))) }
+	}
+	var sum: f32 = 0.0
+	for t in 0..len(areas) {
+		let a = vec(places, 3*corners[3*t])
+		let n = vectors.cross(vec(places, 3*corners[3*t+1])-a, vec(places, 3*corners[3*t+2])-a)
+		sum += 0.5*math.sqrt(vectors.dot(n, n))
+		areas[t] = sum
+	}
+	if sum<=0.0 {
+		for t in 0..len(areas) { areas[t] = 1.0 }
+	}
+	var radius: f32 = 0.0
+	for i in 0..len(places)/3 {
+		let p = vec(places, 3*i)
+		radius = max(radius, math.sqrt(vectors.dot(p, p)))
+	}
+	return radius
+}
+
+fn _set_vec(a: [f32], at: int, v: vectors.Vec) {
+	a[at] = v.x
+	a[at+1] = v.y
+	a[at+2] = v.z
+}
+
+// ---- reading
+
+fn vec(t: [f32], at: int) -> vectors.Vec = vectors.vec(t[at], t[at+1], t[at+2])
+
+// The value of a curve of `count` keys at `first`, straight lines between them. Counts the keys before the time instead of looking for the
+// first one after it: where that is differs from particle to particle, so a processor cannot foresee the end of such a loop.
+fn curve(keys: [Key], first, count: int, time: f32) -> f32 {
+	if count==1 { return keys[first].value }
+	var k = first
+	if count>2 { k += int(time>keys[first+1].time) } // most curves have few keys, and a loop made of vectors costs more to start
+	if count>3 { k += int(time>keys[first+2].time) }
+	if count>4 {
+		for j in first+3..first+count-1 { k += int(time>keys[j].time) }
+	}
+	let a = keys[k]
+	let b = keys[k+1]
+	if time>=b.time&&k==first+count-2 { return b.value }
+	return a.value+(b.value-a.value)*(max(0.0, time-a.time)/max(0.000001, b.time-a.time))
+}
+
+fn curved(r: Range) -> bool = r.keys>0
+
+fn constant(r: Range) -> bool = r.keys==0&&r.low==r.high
+
+// Whether it can be more than nothing.
+fn some(r: Range) -> bool = r.high>0.0||r.keys>0
+
+fn range_at(t: [f32], at: int) -> Range = Range { low: t[at], high: t[at+1], curve: int(t[at+2]), keys: int(t[at+3]), lower: int(t[at+4]), lower_keys: int(t[at+5]) }
+
+// A range at a time from 0 to 1; `chance` chooses between its ends. `base`: the first key of its emitter.
+fn at(keys: [Key], base: int, r: Range, time, chance: f32) -> f32 {
+	if r.keys==0 { return r.low+(r.high-r.low)*chance }
+	let now = min(max(time, 0.0), 1.0)
+	let high = curve(keys, base+r.curve, r.keys, now)
+	if r.lower_keys==0 { return high }
+	let low = curve(keys, base+r.lower, r.lower_keys, now)
+	return low+(high-low)*chance
+}
+
+// The sample of a time or share from 0 to 1.
+fn sample(share: f32) -> int = min(SAMPLES-1, max(0, int(share*f32(SAMPLES-1)+0.5)))
+
+// The sample of a speed in a range of speeds.
+fn speed_sample(r: Range, speed: f32) -> int {
+	return sample(r.high>r.low ? min(max((speed-r.low)/(r.high-r.low), 0.0), 1.0) : 0.0)
+}
+
+test "a range follows its curve" {
+	let t = [Key { time: 0.0, value: 1.0 }, Key { time: 0.5, value: 3.0 }, Key { time: 1.0, value: 2.0 }]
+	let r = Range { low: 0.0, high: 0.0, curve: 0, keys: 3, lower: 0, lower_keys: 0 }
+	let plain = Range { low: 0.5, high: 1.0, curve: 0, keys: 0, lower: 0, lower_keys: 0 }
+	assert at(t, 0, r, 0.25, 0.9)==2.0&&at(t, 0, r, 2.0, 0.0)==2.0&&at(t, 0, plain, 0.0, 0.5)==0.75
+	assert sample(1.0)==31&&speed_sample(plain, 9.0)==31
+}

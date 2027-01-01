@@ -1,0 +1,294 @@
+// Caves under a planet (engine/world/TerraWeaveCavernsPlanetCut.h and PlanetSurface.h): a part of the planet seen as flat ground around one place, its chart.
+// Triangles are lists of nine numbers in metres. A frame is a list of 13: the place, the directions x, up and z of the chart there, and how far it goes.
+use cave_field
+use cave_hole
+use edge_set
+use math
+use real
+use solid_triangle
+
+const GOOD = 0
+const NOT_VALID = 1
+const OUTSIDE = 2 // of the chart
+const NOT_CLOSED = 3
+const TOO_MANY = 4
+
+fn _is_far[T: real.Real](f: [T], x, y, z: T) -> bool = f[12]<real.size(x)||f[12]<real.size(y)||f[12]<real.size(z)
+
+// From the planet to the chart and back; false if that is outside.
+fn _into[T: real.Real](f, p: [T], i: int, out: [T]) -> bool {
+	let x = p[i]-f[0]
+	let y = p[i+1]-f[1]
+	let z = p[i+2]-f[2]
+	let a = x*f[3]+y*f[4]+z*f[5]
+	let b = x*f[6]+y*f[7]+z*f[8]
+	let c = x*f[9]+y*f[10]+z*f[11]
+	push(out, a)
+	push(out, b)
+	push(out, c)
+	return !_is_far(f, a, b, c)
+}
+fn _back[T: real.Real](f, p: [T], i: int, out: [T]) -> bool {
+	let x = p[i]
+	let y = p[i+1]
+	let z = p[i+2]
+	push(out, f[0]+(f[3]*x+f[6]*y+f[9]*z))
+	push(out, f[1]+(f[4]*x+f[7]*y+f[10]*z))
+	push(out, f[2]+(f[5]*x+f[8]*y+f[11]*z))
+	return !_is_far(f, x, y, z)
+}
+
+fn _is_valid[T: real.Real](t: [T], i: int) -> bool {
+	return solid_triangle.is_valid(
+		real.steps(t[i]), real.steps(t[i+1]), real.steps(t[i+2]), real.steps(t[i+3]), real.steps(t[i+4]), real.steps(t[i+5]), real.steps(t[i+6]),
+		real.steps(t[i+7]), real.steps(t[i+8])
+	)
+}
+
+// Triangles of a planet in the chart; all have to look up. `state` gets what went wrong.
+fn chart[T: real.Real](f, tris: [T], state: [int]) -> [T] {
+	let out: [T] = []
+	let zero = real.whole(f[0], 0)
+	for t in 0..len(tris)/9 {
+		let i = len(out)
+		for k in 0..3 { if !_into(f, tris, i+k*3, out) { state[0] = OUTSIDE } }
+		let up = (out[i+5]-out[i+2])*(out[i+6]-out[i])-(out[i+3]-out[i])*(out[i+8]-out[i+2])
+		if !(zero<up)||!_is_valid(out, i) { state[0] = max(state[0], NOT_VALID) }
+	}
+	return out
+}
+
+// How high the ground of a chart is at a place: 0 if there is none or if two are there, else 1, and the height in `out`.
+fn height[T: real.Real](tris: [T], x, z: T, out: [T]) -> bool {
+	let zero = real.whole(x, 0)
+	var found = false
+	for t in 0..len(tris)/9 {
+		let i = t*9
+		let ux = tris[i+3]-tris[i]
+		let uz = tris[i+5]-tris[i+2]
+		let vx = tris[i+6]-tris[i]
+		let vz = tris[i+8]-tris[i+2]
+		let wx = x-tris[i]
+		let wz = z-tris[i+2]
+		let all = ux*vz-uz*vx
+		if all==zero { continue }
+		let u = wx*vz-wz*vx
+		let v = ux*wz-uz*wx
+		if all<zero ? zero<u||zero<v||u+v<all : u<zero||v<zero||all<u+v { continue }
+		let y = tris[i+1]+(tris[i+4]-tris[i+1])*(u/all)+(tris[i+7]-tris[i+1])*(v/all)
+		if found&&real.ratio(x, 1, 100)<real.size(out[0]-y) { return false }
+		out[0] = y
+		found = true
+	}
+	return found
+}
+
+// Edges of a surface that only one triangle has; `fits` is false if the surface is more than one layer.
+fn open_edges[T: real.Real](tris: [T]) -> edge_set.Edges {
+	let e = edge_set.edges()
+	let s = cave_hole.steps_of(tris)
+	for t in 0..len(s)/9 {
+		if !solid_triangle.is_valid_at(s, t*9) { e.fits = false }
+		for k in 0..3 {
+			let a = t*9+k*3
+			let b = t*9+(k+1)%3*3
+			edge_set.use_edge(e, s[a], s[a+1], s[a+2], s[b], s[b+1], s[b+2])
+		}
+	}
+	let out = edge_set.edges()
+	for k in 0..len(e.uses) {
+		let q = k*6
+		if e.uses[k]==1 { edge_set.use_edge(out, e.ends[q], e.ends[q+1], e.ends[q+2], e.ends[q+3], e.ends[q+4], e.ends[q+5]) }
+	}
+	out.fits = e.fits
+	return out
+}
+// Six numbers for each, or one if the surface is not valid.
+fn list_of(e: edge_set.Edges) -> [long] {
+	let none_of: [long] = [0]
+	return e.fits ? e.ends : none_of
+}
+
+// Which corner of the planet belongs to a corner of the chart.
+struct _Known {
+	places: edge_set.Edges // each with 0 as the other end
+	of: [int] // first of three numbers in the list of triangles
+}
+
+struct _Work {
+	left: int
+}
+
+const _NONE = 0
+const _OPEN = 1
+const _SHUT = 2
+
+// Holes of shafts in the ground of a planet. `first` has the first triangle of each part of the ground and the number of all. The answer: what went wrong; for
+// each shaft 0 if it is not here, 1 if it is open, 2 if it cannot be; for each part how many triangles it has now; all of them in the chart, then all on
+// the planet; and for each open shaft how many corners its ring has, and the corners in the chart.
+fn open_planet[T: real.Real](f, tris: [T], first: [int], shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], most: int) -> [T] {
+	let like = f[0]
+	let state = [GOOD]
+	let flat = chart(f, tris, state)
+	let known = _known(flat, tris, state)
+	let border = open_edges(flat)
+	let border_on = open_edges(tris)
+	if len(border.uses)==0||len(border.uses)!=len(border_on.uses)||!border.fits||!border_on.fits { state[0] = max(state[0], NOT_CLOSED) }
+	if state[0]!=GOOD { return [real.whole(like, state[0])] }
+	let w = _Work { left: most }
+	let out = [real.whole(like, GOOD)]
+	let is_open: [cave_field.CaveShaft] = []
+	let cm = cave_hole.cm_of(flat)
+	for s in shafts {
+		let how = _mouth(w, cm, border, s, balls, is_open)
+		push(out, real.whole(like, how))
+		if how==_OPEN { push(is_open, s) }
+	}
+	w.left -= len(is_open)*(len(tris)/9)
+	if w.left<0 { return [real.whole(like, TOO_MANY)] }
+	let ground: [T] = []
+	let native: [T] = []
+	for k in 0..len(first)-1 {
+		let part = cave_hole.carve(cm[first[k]*9..first[k+1]*9], is_open, cave_hole.SIDES, 65534)
+		if part[0]!=0.0 { return [real.whole(like, part[0]==f64(cave_hole.TOO_MANY) ? TOO_MANY : NOT_VALID)] }
+		push(out, real.whole(like, (len(part)-1)/9))
+		for i in 1..len(part) {
+			if !(abs(part[i])<=100000.0) { return [real.whole(like, OUTSIDE)] }
+			push(ground, real.from_steps(like, long(math.round(part[i]*65536.0/100.0))))
+		}
+	}
+	if len(ground)/9>262144 { return [real.whole(like, TOO_MANY)] }
+	for i in 0..len(ground)/3 { if !_on_planet(f, tris, ground, i*3, known, native) { return [real.whole(like, OUTSIDE)] } }
+	for t in 0..len(ground)/9 { if !_is_valid(ground, t*9)||!_is_valid(native, t*9) { return [real.whole(like, NOT_VALID)] } }
+	for x in ground { push(out, x) }
+	for x in native { push(out, x) }
+	w.left -= len(is_open)*(len(ground)/9)
+	if w.left<0 { return [real.whole(like, TOO_MANY)] }
+	for s in is_open {
+		let ring = cave_hole.ring(ground, s)
+		if ring[0]!=cave_hole.GOOD||!_add_ring(f, tris, ring, known, border, border_on) { return [real.whole(like, NOT_CLOSED)] }
+		push(out, real.whole(like, len(ring)/3))
+		for i in 1..len(ring) { push(out, real.from_steps(like, ring[i])) }
+	}
+	// Nothing else is open.
+	let now = open_edges(ground)
+	let now_on = open_edges(native)
+	if !now.fits||!now_on.fits||!edge_set.same(now, border)||!edge_set.same(now_on, border_on) { return [real.whole(like, NOT_CLOSED)] }
+	return out
+}
+
+fn _known[T: real.Real](flat, tris: [T], state: [int]) -> _Known {
+	let k = _Known { places: edge_set.edges(), of: [] }
+	for i in 0..len(flat)/3 {
+		let at = edge_set.use_edge(k.places, real.steps(flat[i*3]), real.steps(flat[i*3+1]), real.steps(flat[i*3+2]), 0, 0, 0)
+		if at==len(k.of) { push(k.of, i*3) } else if !(tris[k.of[at]]==tris[i*3]&&tris[k.of[at]+1]==tris[i*3+1]&&tris[k.of[at]+2]==tris[i*3+2]) {
+			state[0] = max(state[0], NOT_CLOSED)
+		}
+	}
+	return k
+}
+fn _on_planet[T: real.Real](f, tris, p: [T], i: int, known: _Known, out: [T]) -> bool {
+	let at = edge_set.find(known.places, real.steps(p[i]), real.steps(p[i+1]), real.steps(p[i+2]), 0, 0, 0)
+	if at<0 { return _back(f, p, i, out) }
+	for k in 0..3 { push(out, tris[known.of[at]+k]) }
+	return true
+}
+
+fn _mouth(w: _Work, cm: [f64], border: edge_set.Edges, s: cave_field.CaveShaft, balls: [cave_field.CaveBall], is_open: [cave_field.CaveShaft]) -> int {
+	let h = cave_hole.hole(s, cave_hole.SIDES)
+	w.left -= len(cm)/9+len(border.uses)
+	var good = true
+	var covered = 0.0
+	var low = 1000000000000000000000000000000.0
+	var high = -1000000000000000000000000000000.0
+	for t in 0..len(cm)/9 {
+		if !cave_hole.touches(cm, t*9, s) { continue }
+		let p = cave_hole.inside(cm[t*9..t*9+9], h)
+		var area = 0.0
+		let n = len(p)/3
+		for i in 0..n {
+			let j = (i+1)%n
+			area += p[i*3]*p[j*3+2]-p[j*3]*p[i*3+2]
+		}
+		area = abs(area)*0.5
+		if area<=0.00000001 { continue }
+		covered += area
+		for i in 0..n {
+			let y = p[i*3+1]
+			low = min(low, y)
+			high = max(high, y)
+			if y<=f64(s.floor)-f64(s.radius)||y>=f64(s.top)+f64(s.radius) { good = false }
+		}
+	}
+	if covered<=0.00000001 { return _NONE }
+	// All of the hole has to be in this ground.
+	let whole = 8.0*f64(s.radius)*f64(s.radius)*math.sin(2.0*math.PI/16.0)
+	if abs(covered-whole)>max(0.01, whole*0.0000001) { good = false }
+	let r = long(s.radius)
+	for k in 0..len(border.uses) {
+		if !good { break }
+		let ax = f64(border.ends[k*6])*100.0/65536.0
+		let az = f64(border.ends[k*6+2])*100.0/65536.0
+		let bx = f64(border.ends[k*6+3])*100.0/65536.0
+		let bz = f64(border.ends[k*6+5])*100.0/65536.0
+		if max(ax, bx)>=f64(s.x-r)&&min(ax, bx)<f64(s.x+r+1)&&max(az, bz)>=f64(s.z-r)&&min(az, bz)<f64(s.z+r+1) { good = false }
+	}
+	if !good { return _SHUT }
+	w.left -= len(balls)
+	for b in balls {
+		let far = long(b.radius)
+		if b.fill&&b.x+far>=s.x-r&&b.x-far<=s.x+r+1&&b.z+far>=s.z-r&&b.z-far<=s.z+r+1&&f64(b.y+far)>=low&&f64(b.y-far)<=high { return _SHUT }
+	}
+	for o in is_open { if cave_hole.overlap(s, o) { return _SHUT } }
+	return _OPEN
+}
+
+// The ring of a hole is a border now, in the chart and on the planet.
+fn _add_ring[T: real.Real](f, tris: [T], ring: [long], known: _Known, border, border_on: edge_set.Edges) -> bool {
+	let p = map(range(1, len(ring)), i => real.from_steps(f[0], ring[i]))
+	let on: [T] = []
+	let n = len(p)/3
+	for i in 0..n {
+		if !_back(f, p, i*3, on) { return false }
+		let at = edge_set.find(known.places, ring[i*3+1], ring[i*3+2], ring[i*3+3], 0, 0, 0)
+		// Caves below use this way to the planet too, so an old corner has to be the same.
+		if at>=0 { for k in 0..3 { if !(tris[known.of[at]+k]==on[i*3+k]) { return false } } }
+	}
+	let s = cave_hole.steps_of(on)
+	for i in 0..n {
+		let a = i*3
+		let b = (i+1)%n*3
+		let count = len(border.uses)
+		if edge_set.use_edge(border, ring[a+1], ring[a+2], ring[a+3], ring[b+1], ring[b+2], ring[b+3])!=count { return false }
+		if edge_set.use_edge(border_on, s[a], s[a+1], s[a+2], s[b], s[b+1], s[b+2])!=len(border_on.uses)-1||border_on.uses[len(border_on.uses)-1]!=1 { return false }
+	}
+	return true
+}
+
+fn _fixed(list: [long]) -> [real.Fix] = map(list, x => real.Fix { raw: x })
+// A chart 5 metres above the middle, turned: its x is y of the planet, up is x and z is z, the other way around.
+fn _frame() -> [real.Fix] {
+	let one: long = 65536
+	return _fixed([one*5, 0, 0, 0, one, 0, one, 0, 0, 0, 0, -one, one*3])
+}
+
+test "ground of a planet becomes flat ground and back" {
+	let one: long = 65536
+	let f = _frame()
+	let flat = _fixed([-one, 0, -one, -one, 0, one, one, 0, -one, one, 0, -one, -one, 0, one, one, one/2, one])
+	let on: [real.Fix] = []
+	for i in 0..6 { assert _back(f, flat, i*3, on) }
+	let state = [GOOD]
+	let again = chart(f, on, state)
+	assert state[0]==GOOD
+	for i in 0..18 { assert again[i]==flat[i] }
+	let y = [real.Fix { raw: 0 }]
+	assert height(again, real.Fix { raw: one }, real.Fix { raw: one }, y)&&y[0].raw==one/2
+	assert !height(again, real.Fix { raw: one*2 }, real.Fix { raw: 0 }, y)
+	assert len(open_edges(again).uses)==4&&len(list_of(open_edges(again)))==24
+	chart(f, map(range(0, 9), i => on[(i/3+2)%3*3+i%3]), state)
+	assert state[0]==GOOD
+	chart(f, map(range(0, 9), i => on[(2-i/3)*3+i%3]), state)
+	assert state[0]==NOT_VALID
+	assert !_into(f, _fixed([one*20, 0, 0]), 0, [])
+}

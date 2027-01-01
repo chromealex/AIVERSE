@@ -1,0 +1,183 @@
+// Feed the same questions as HeardKeys.cpp to the existing editor tools.
+// The observer belongs to one pair of documents. Nested loads cannot
+// overwrite it, and diagnostics remain available when loading fails.
+use data_fields as fields
+use game/num
+use game_access as access
+use game_data as data
+use game_document as document
+use game_rows as rows
+use heard_keys as heard
+use rules_doc as rules
+
+struct Trace {
+	log: document.AccessLog
+	names: [str]
+	number: {str:int}
+	asked, walked, defaults: [int]
+}
+
+struct Session {
+	book: rules.Book[num.Num]
+	root, map_: rows.At
+	trace: Trace
+}
+
+fn _tell(t:Trace,objects:{int:data.Node},what,row:int,key,value:str) {
+	if !has(objects,row) { return }
+	access._record(t.log,objects,what,row,key,value)
+	if what==rules._KEY {
+		if !has(t.number,key) {
+			t.number[key] = len(t.names)
+			push(t.names,key)
+		}
+		push(t.asked,row)
+		push(t.asked,t.number[key])
+	} else if what==rules._WALK {
+		push(t.walked,row)
+	} else {
+		push(t.defaults,row)
+	}
+}
+
+// The rules here have already been resolved. Resolution and flattening
+// are silent, as with NoAccessLog in JsonCompose.cpp.
+fn open(loaded,map_:data.Node) -> Session {
+	let t = Trace {log:document.log(),names:[],number:{},asked:[],walked:[],defaults:[]}
+	let s = access.source(t.log)
+	access.list(s,2)
+	let root = rules.sent(access.add(s,loaded))
+	let at = rules.sent(access.add(s,map_))
+	let objects = s.objects
+	let book = rules.open(s.doc.text,s.doc.rows,num.one(),true,
+		(what,row,key,value)=>_tell(t,objects,what,row,key,value))
+	return Session {book,root,map_:at,trace:t}
+}
+
+fn questions(s:Session) -> heard.Heard {
+	let t = s.trace
+	return heard.heard(s.book.doc,t.names,t.asked,t.walked)
+}
+
+fn unread(s:Session) -> [str] = heard.lint(questions(s))
+
+// Match the two ordered sets accumulated over multiple maps by SchemaOps.
+struct Blocks { paths:{str:{str:bool}}, ids:{str:bool} }
+fn blocks() -> Blocks = Blocks {paths:{},ids:{}}
+
+fn collect(s:Session,all:Blocks) {
+	let pairs = heard.blocks(questions(s))
+	for i in 0..len(pairs)/2 {
+		let path = pairs[2*i]
+		if !has(all.paths,path) { all.paths[path] = {} }
+		all.paths[path][pairs[2*i+1]] = true
+	}
+	for id in heard.ids(s.book.doc,s.root.row) { all.ids[id] = true }
+}
+
+fn page(all:Blocks,prefix,format:str,count:[int]) -> [str] {
+	let pairs:[str] = []
+	let paths = keys(all.paths)
+	sort(paths)
+	for path in paths {
+		let names = keys(all.paths[path])
+		sort(names)
+		for name in names { push(pairs,path); push(pairs,name) }
+	}
+	return heard.page(pairs,keys(all.ids),prefix,data.bytes_of(format),count)
+}
+
+// CheckOps.cpp::matches. An integer read from 1.0 does not make the
+// spelling 1.0 eligible for removal as an integer default.
+fn matches(v:data.Node,tag:str) -> bool! {
+	if tag=="" { return false }
+	let d = tag[1..]
+	if tag[0]=='s' { return v.kind==data.TEXT&&v.text==d }
+	if tag[0]=='b' { return v.kind==data.TRUTH&&(v.text=="true")==(d=="1") }
+	if v.kind!=data.NUMBER { return false }
+	if tag[0]=='n' { return str(num.steps(fields.number(v,num.zero())?))==d }
+	if tag[0]!='i' { return false }
+	for i in 0..len(v.text) {
+		let c = v.text[i]
+		if c!='-'&&(c<'0'||c>'9') { return false }
+	}
+	return str(fields.whole(v,0)?)==d
+}
+
+struct Dropped { path:str, value:data.Node }
+
+// Complete every check before mutating raw. Remove children in reverse
+// row order, keeping the returned list in document order.
+fn prune(s:Session,raw:data.Node,designs:bool) -> [Dropped]! {
+	let t = s.trace
+	let usual:[int] = []
+	for i in 0..len(t.defaults) {
+		let row = t.defaults[i]
+		if row>=s.map_.row { continue }
+		let d = t.log.defaults[i]
+		if !has(t.number,d.key) { continue }
+		let same = matches(data.member(d.object,d.key),d.fallback)?
+		push(usual,row)
+		push(usual,t.number[d.key])
+		push(usual,same ? 1 : 0)
+	}
+	let written = access.source(document.log())
+	access.add(written,raw)
+	let places:[int] = []
+	let paths = heard.prune(questions(s),s.root.row,t.asked,usual,written.doc,designs,places)
+	let out:[Dropped] = []
+	let order:[int] = []
+	for i in 0..len(paths) {
+		push(order,i)
+		let parent = written.objects[places[2*i]]
+		let key = rows.text_of(written.doc,places[2*i+1])
+		push(out,Dropped {path:paths[i],value:data.member(parent,key)})
+	}
+	sort_by(order,i=> -places[2*i+1])
+	for i in order {
+		document.erase(written.objects[places[2*i]],rows.text_of(written.doc,places[2*i+1]))
+	}
+	return out
+}
+
+test "editor JSON listeners recover native suggestions, schema and removals" {
+	let raw = data.parse(@"{""types"":{""a"":{""helth"":5,""range"":2,""speed"":1},""b"":{""speed"":1}}}")?
+	let s = open(data.twin(raw),data.new_object())
+	let b = s.book
+	for one in rules.members(b,rules.at(b,s.root,"types")) {
+		rules.whole(b,one.value,"health",1)?
+		rules.whole(b,one.value,"speed",1)?
+	}
+	rules.whole(b,rules.members(b,rules.at(b,s.root,"types"))[0].value,"range",3)?
+	let issues = unread(s)
+	assert len(issues)==3&&issues[0]=="types.a.helth"&&issues[2]=="health"
+	let all = blocks()
+	collect(s,all)
+	collect(s,all)
+	let n = [0]
+	assert join(page(all,"types.","The speed and the range.",n)," ")=="types.* health types.* range types.* speed health"
+	assert n[0]==6
+	let out = prune(s,raw,false)?
+	assert len(out)==2&&out[0].path=="types.a.speed"&&out[1].path=="types.b.speed"
+	assert out[0].value.text=="1"&&out[1].value.text=="1"
+	assert data.write(raw)==@"{""types"":{""a"":{""helth"":5,""range"":2},""b"":{}}}"
+}
+
+test "editor JSON pruning distinguishes mixed reads, walked objects and literal kinds" {
+	let raw = data.parse(@"{""a"":1,""b"":1.0,""c"":true,""d"":""x"",""e"":1.5,""nested"":{""v"":1}}")?
+	let s = open(data.twin(raw),data.new_object())
+	let b = s.book
+	let j = s.root
+	rules.whole(b,j,"a",1)?
+	rules.has(b,j,"a")
+	rules.whole(b,j,"b",1)?
+	rules.flag(b,j,"c",true)
+	rules.text(b,j,"d","x")
+	rules.number(b,j,"e",num.ratio(3,2))?
+	let nested = rules.at(b,j,"nested")
+	rules.members(b,nested)
+	rules.whole(b,nested,"v",1)?
+	let dropped = prune(s,raw,false)?
+	assert join(map(dropped,x=>x.path)," ")=="c d e"
+	assert data.write(raw)==@"{""a"":1,""b"":1.0,""nested"":{""v"":1}}"
+}

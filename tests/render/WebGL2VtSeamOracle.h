@@ -2,7 +2,7 @@
 // Separately authored logical texels provide the CPU bilinear reference.
 #pragma once
 #include "engine/gfx/Gfx.h"
-#include "engine/gfx/VirtualTextureSampling.h"
+#include "tests/render/PageColours.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,7 +21,6 @@ class WebGL2VtSeamOracle {
     gfx::TextureHandle atlas_[2]{},table_{},target_{};
     gfx::ShaderHandle shader_{};
     gfx::PipelineHandle pipeline_{};
-    std::string fragment_;
     unsigned pending_=0;
     bool failed_=false;
     static int address(int i,int limit,int mode) {
@@ -123,28 +122,8 @@ public:
                           "nonuniform gutter page upload"))return false;
             }
         }
-        static constexpr const char* vertex=R"GLSL(
-void main() {
-    vec2 p=vec2(gl_VertexID==1?3.0:-1.0,gl_VertexID==2?3.0:-1.0);
-    gl_Position=vec4(p,0.0,1.0);
-}
-)GLSL";
-        fragment_=std::string(gfx::kVirtualTextureGLSL)+R"GLSL(
-uniform highp sampler2DArray tex0;
-uniform highp sampler2DArray tex1;
-layout(std140) uniform U0 { int mode; };
-layout(location=0) out vec4 outColor;
-void main() {
-    // Exact four RGBA8 GPU pixel columns: two sides of the internal seam,
-    // seam midpoint, and an outer Repeat/MirrorRepeat wrap boundary.
-    int col=int(gl_FragCoord.x);
-    float u=col==0?0.48:(col==1?0.5:(col==2?0.52:1.02));
-    outColor=nemiSampleVirtual(tex0,tex1,vec2(u,0.5),0,1.0,
-                                  vec4(0.0),mode,0);
-}
-)GLSL";
         gfx::ShaderDesc sd;
-        sd.glslVertex=vertex;sd.glslFragment=fragment_.c_str();
+        sd.glslVertex=render::page_probe::colours::kVertex;sd.glslFragment=render::page_probe::colours::kFragment;
         sd.textureSlots=2;sd.uniformSlots=1;
         shader_=device_.createShader(sd);
         if(!check(shader_.valid(),"canonical GLSL shader compile"))return false;
@@ -168,8 +147,12 @@ void main() {
             device_.setPipeline(pipeline_);
             device_.setTexture(0,atlas_[mode-1]);
             device_.setTexture(1,table_);
-            const std::array<int,4> params{{mode,0,0,0}};
-            device_.setUniforms(0,params.data(),sizeof(params));
+            // Four columns of pixels: two sides of the seam inside, its middle, and a place beyond the edge.
+            PageColours look;
+            look.everywhere(0,.5f,0,0);
+            look.at[0][0]=.48f;look.at[1][0]=.5f;look.at[2][0]=.52f;look.at[3][0]=1.02f;
+            look.how[0]=1;look.modes[0]=float(mode);
+            device_.setUniforms(0,&look,sizeof look);
             device_.draw(3);
             device_.endPass();
             ++pending_;

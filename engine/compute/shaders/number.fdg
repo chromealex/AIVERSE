@@ -1,0 +1,221 @@
+// The number of the simulation in shaders, as engine/fledge/real.fdg has it on the CPU. With the feature `exact` it is
+// nemi::Fixed: a whole number of 64 bits, 16 of them after the point. Here it is two halves, since not every graphics API has
+// 64 bits; its results are those of the CPU to the bit. Without the feature it is a 32-bit float, where the CPU has doubles.
+//
+// A kernel is written once. Buffers hold numbers as words, one or two for each: `load` and `store` count in numbers. So do
+// uniforms, `c: [uvec4; N]`: number k is `pick(params.c[vector(k)], k)`.
+
+use wide
+
+if feature("exact") {
+	value struct Number {
+		low: u32
+		high: u32 // with the sign
+	}
+
+	fn _number(low, high: u32) -> Number { return Number { low: low, high: high } }
+	fn _negative(a: Number) -> bool { return int(a.high)<0 }
+	fn _zero(a: Number) -> bool { return (a.low|a.high)==0 }
+
+	// As numbers without a sign.
+	fn _below(a, b: Number) -> bool {
+		if a.high!=b.high { return a.high<b.high }
+		return a.low<b.low
+	}
+
+	fn +(a, b: Number) -> Number {
+		let low = a.low+b.low
+		return _number(low, a.high+b.high+select(u32(0), u32(1), low<a.low))
+	}
+
+	fn -(a, b: Number) -> Number {
+		return _number(a.low-b.low, a.high-b.high-select(u32(0), u32(1), a.low<b.low))
+	}
+
+	fn <(a, b: Number) -> bool {
+		if a.high!=b.high { return int(a.high)<int(b.high) }
+		return a.low<b.low
+	}
+
+	fn -(a: Number) -> Number { return _number(u32(0), u32(0))-a }
+
+	fn _size(a: Number) -> Number {
+		if _negative(a) { return -a }
+		return a
+	}
+
+	fn _carry(sum, part: u32) -> u32 { return select(u32(0), u32(1), sum<part) }
+
+	// The product of 128 bits, rounded to the nearest at the 16 bits that go away: half goes up.
+	fn *(a, b: Number) -> Number {
+		let x = _size(a)
+		let y = _size(b)
+		let p00 = wide.product_u32(x.low, y.low)
+		let p01 = wide.product_u32(x.low, y.high)
+		let p10 = wide.product_u32(x.high, y.low)
+		let p11 = wide.product_u32(x.high, y.high)
+		let s1 = p00.high+p01.low
+		var r1 = s1+p10.low
+		let c2 = _carry(s1, p01.low)+_carry(r1, p10.low)
+		let r2 = p01.high+p10.high+p11.low+c2
+		var out = _number(p00.low, r1)
+		var top = r2
+		if _negative(a)!=_negative(b) {
+			// Minus the product is ~it+1: the carry goes up only through words of zeros.
+			out = -out
+			top = ~top+select(u32(0), u32(1), _zero(out))
+		}
+		let half = out+_number(u32(32768), u32(0))
+		top += select(u32(0), u32(1), _below(half, out))
+		return _number((half.low>>16)|(half.high<<16), (half.high>>16)|(top<<16))
+	}
+
+	value struct _Parts {
+		q: Number
+		r: Number
+	}
+
+	fn _divide(n, d: Number) -> _Parts {
+		var q = _number(u32(0), u32(0))
+		var r = _number(u32(0), u32(0))
+		for i in 0..64 {
+			let b = 63-i
+			var bit = u32(0)
+			if b>=32 { bit = (n.high>>u32(b-32))&1 } else { bit = (n.low>>u32(b))&1 }
+			r = _number((r.low<<1)|bit, (r.high<<1)|(r.low>>31))
+			if !_below(r, d) {
+				r = r-d
+				if b>=32 { q = _number(q.low, q.high|(u32(1)<<u32(b-32))) } else { q = _number(q.low|(u32(1)<<u32(b)), q.high) }
+			}
+		}
+		return _Parts { q: q, r: r }
+	}
+
+	fn _divide_signed(a, b: Number) -> _Parts {
+		let p = _divide(_size(a), _size(b))
+		var q = p.q
+		var r = p.r
+		if _negative(a)!=_negative(b) { q = -q }
+		if _negative(a) { r = -r }
+		return _Parts { q: q, r: r }
+	}
+
+	fn _up16(a: Number) -> Number { return _number(a.low<<16, (a.high<<16)|(a.low>>16)) }
+
+	// By zero: the end of the range.
+	fn /(a, b: Number) -> Number {
+		if _zero(b) {
+			if _negative(a) { return _number(u32(0), u32(2147483648)) }
+			return _number(u32(4294967295), u32(2147483647))
+		}
+		let first = _divide_signed(a, b)
+		let part = _divide_signed(_up16(first.r), b)
+		return _up16(first.q)+part.q
+	}
+
+	fn _half(a: Number) -> Number { return _number((a.low>>1)|(a.high<<31), a.high>>1) }
+
+	// The largest r with r*r <= n.
+	fn _square_root(n: Number) -> Number {
+		var left = n
+		var r = _number(u32(0), u32(0))
+		var bit = _number(u32(0), u32(1073741824))
+		for i in 0..32 {
+			let next = r+bit
+			r = _half(r)
+			if !_below(left, next) {
+				left = left-next
+				r = r+bit
+			}
+			bit = _half(_half(bit))
+		}
+		return r
+	}
+
+	fn whole(n: int) -> Number { return _number(u32(n)<<16, u32(n>>16)) }
+
+	// a/b to the nearest, half up.
+	fn part(a, b: u32) -> Number {
+		let up = a<<16
+		let low = up+b/2
+		let q = wide.ratio(wide.Wide { low: low, high: (a>>16)+_carry(low, up) }, b)
+		return _number(q.low, q.high)
+	}
+
+	// 0 of a negative number.
+	fn root(a: Number) -> Number {
+		if _negative(a)||_zero(a) { return _number(u32(0), u32(0)) }
+		if a.high<32768 { return _square_root(_up16(a)) }
+		let r = _square_root(a) // large: the last 8 bits are lost
+		return _number(r.low<<8, (r.high<<8)|(r.low>>24))
+	}
+
+	fn floor_int(a: Number) -> int { return int((a.low>>16)|(a.high<<16)) }
+	fn load(words: [u32], k: u32) -> Number { return _number(words[k*2], words[k*2+1]) }
+	fn vector(k: u32) -> u32 { return k/2 }
+	fn pick(words: uvec4, k: u32) -> Number {
+		if k%2==0 { return _number(words.x, words.y) }
+		return _number(words.z, words.w)
+	}
+	fn store(words: [u32], k: u32, a: Number) {
+		words[k*2] = a.low
+		words[k*2+1] = a.high
+	}
+} else {
+	value struct Number {
+		v: float
+	}
+
+	fn +(a, b: Number) -> Number { return Number { v: a.v+b.v } }
+	fn -(a, b: Number) -> Number { return Number { v: a.v-b.v } }
+	fn -(a: Number) -> Number { return Number { v: -a.v } }
+	fn *(a, b: Number) -> Number { return Number { v: a.v*b.v } }
+
+	fn /(a, b: Number) -> Number {
+		if b.v==0.0 {
+			if a.v>=0.0 { return Number { v: 3.402823e38 } }
+			return Number { v: -3.402823e38 }
+		}
+		return Number { v: a.v/b.v }
+	}
+
+	fn <(a, b: Number) -> bool { return a.v<b.v }
+
+	fn whole(n: int) -> Number { return Number { v: float(n) } }
+	fn part(a, b: u32) -> Number { return Number { v: float(a)/float(b) } }
+	fn root(a: Number) -> Number {
+		if a.v<=0.0 { return Number { v: 0.0 } }
+		return Number { v: sqrt(a.v) }
+	}
+	fn floor_int(a: Number) -> int { return int(floor(a.v)) }
+	fn load(words: [u32], k: u32) -> Number { return Number { v: bitcast_float(words[k]) } }
+	fn vector(k: u32) -> u32 { return k/4 }
+	fn pick(words: uvec4, k: u32) -> Number { return Number { v: bitcast_float(words[k%4]) } }
+	fn store(words: [u32], k: u32, a: Number) {
+		let v = a.v
+		words[k] = bitcast_u32(v)
+	}
+}
+
+fn size(a: Number) -> Number {
+	if a<whole(0) { return -a }
+	return a
+}
+
+value struct Three {
+	x: Number
+	y: Number
+	z: Number
+}
+
+fn three(x, y, z: Number) -> Three { return Three { x: x, y: y, z: z } }
+fn +(a, b: Three) -> Three { return three(a.x+b.x, a.y+b.y, a.z+b.z) }
+fn -(a, b: Three) -> Three { return three(a.x-b.x, a.y-b.y, a.z-b.z) }
+fn *(a: Three, n: Number) -> Three { return three(a.x*n, a.y*n, a.z*n) }
+fn dot3(a, b: Three) -> Number { return a.x*b.x+a.y*b.y+a.z*b.z }
+fn load3(words: [u32], k: u32) -> Three { return three(load(words, k*3), load(words, k*3+1), load(words, k*3+2)) }
+fn store3(words: [u32], k: u32, a: Three) {
+	store(words, k*3, a.x)
+	store(words, k*3+1, a.y)
+	store(words, k*3+2, a.z)
+}

@@ -122,10 +122,7 @@ Json MapCollabSession::host(MapDoc& map, const std::string& address, uint16_t po
     }
     if (journal_.open(projectDir_, journalMapPath(map), doc, wallMs())) {
         server_->host().onAccepted = [this](uint64_t seq, const collab::Change& c) {
-            const auto& people = server_->host().participants();
-            const auto it = people.find(c.actor);
-            journal_.append(seq, c, it != people.end() ? it->second.name : "Participant " + std::to_string(c.actor),
-                            wallMs(), server_->host().document());
+            journal_.append(seq, c, c.name, wallMs(), server_->host());
         };
     }
     client_ = std::make_unique<collab::Client>(who.name, who.kind, who.color);
@@ -210,12 +207,12 @@ Json MapCollabSession::history(size_t limit) const {
     if (server_) return collabHistoryJson(journal_.history(), limit);
     std::deque<CollabHistoryEntry> h;
     if (client_) {
-        for (const auto& c : client_->recent()) {
+        for (const Json& c : client_->recent().items()) {
             CollabHistoryEntry e;
-            e.seq = c.seq; e.actor = c.actor; e.by = c.by; e.label = c.label;
-            const auto& peers = client_->peers();
-            const auto it = peers.find(c.actor);
-            e.name = c.actor == client_->actor() ? std::string("You") : it != peers.end() ? it->second.name : "Participant " + std::to_string(c.actor);
+            e.seq = uint64_t(c.getInt("seq")); e.actor = collab::ActorId(c.getInt("actor")); e.by = c.getStr("by"); e.label = c.getStr("label");
+            e.name = e.actor == client_->actor() ? std::string("You") : "Participant " + std::to_string(e.actor);
+            for (const Json& p : client_->peers().items())
+                if (p.getInt("actor") == int64_t(e.actor)) e.name = p.getStr("name");
             h.push_back(std::move(e));
         }
     }
@@ -267,7 +264,7 @@ bool MapCollabSession::sync(MapDoc& map, bool canWrite, const std::string& label
         const Json encoded = codec_.encode(map);
         Json local = withPart(withPart(shared_, "map", encoded["map"]), "grid", encoded["grid"]);
         auto ops = collab::diff(shared_, local);
-        if (!ops.empty()) link_->send(client_->edit(std::move(ops), label.empty() ? std::string("Edit") : label, author));
+        if (ops.size()) link_->send(client_->edit(ops, label.empty() ? std::string("Edit") : label, author));
         shared_ = std::move(local);
         seenRevision_ = map.revision;
         pump(now);
@@ -278,7 +275,7 @@ bool MapCollabSession::sync(MapDoc& map, bool canWrite, const std::string& label
     if (files_.enabled() && files_.changedOnDisk(now, remote ? 0 : 1000)) {
         Json local = withPart(shared_, "files", files_.scan(shared_["files"]));
         auto ops = collab::diff(shared_, local);
-        if (!ops.empty()) link_->send(client_->edit(std::move(ops), "Project files", author));
+        if (ops.size()) link_->send(client_->edit(ops, "Project files", author));
         shared_ = std::move(local);
         pump(now);
     }
@@ -362,19 +359,8 @@ Json MapCollabSession::status() const {
     s.set("undoLabel", Json::string(client_->undoLabel()));
     s.set("agentCanUndo", Json::fromBool(client_->canUndo(1)));
     s.set("agentCanRedo", Json::fromBool(client_->canRedo(1)));
-    Json recent = Json::array();
-    for (const auto& r : client_->recent()) {
-        Json e = Json::object();
-        e.set("seq", Json::number(int64_t(r.seq)));
-        e.set("actor", Json::number(int64_t(r.actor)));
-        if (!r.by.empty()) e.set("by", Json::string(r.by));
-        e.set("label", Json::string(r.label));
-        recent.push(std::move(e));
-    }
-    s.set("recent", std::move(recent));
-    Json peers = Json::array();
-    for (const auto& [id, p] : client_->peers()) peers.push(collab::encodePresence(p));
-    s.set("peers", std::move(peers));
+    s.set("recent", client_->recent());
+    s.set("peers", client_->peers());
     if (files_.enabled()) {
         Json f = Json::object();
         f.set("shared", Json::number(int64_t(client_->document()["files"].size())));

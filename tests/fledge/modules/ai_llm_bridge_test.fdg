@@ -1,0 +1,154 @@
+use archive as ar
+use ecs_world as world
+use game/ai_llm_bridge as llm
+use game/archive as save
+use game/command
+use game/game
+use game/live_command
+use game/match_run as run
+use game/pairs
+use game/persistent_ecs as registry
+use game/pools
+use game/replay
+use mind_turns as turns
+
+struct Fixture { r: llm.Runtime, actor: pools.Entity }
+
+fn _setup(type_: int) -> Fixture! {
+	let g = game.new_game()
+	let m = run.run_of(g,29,0,true,run.Role.Offline)
+	let t = turns.new_turns(g.world)
+	let config = turns.usual()
+	config[2+turns.ADVICE] = llm.CREDITS
+	assert turns.share(t,config)
+	let r = llm.install(m,t,type_,"test.expiry")?
+	let actor = game.create(g)
+	llm.attach(r,actor)
+	return Fixture { r,actor }
+}
+fn _give(f: Fixture, now: long, revision: u64) {
+	let t = f.r.t
+	f.r.m.g.tick = now
+	world.put(t.thinkers,pools.in_world(f.actor),turns.MindThinker { revision,channels:1<<turns.ADVICE,seen:now })
+	turns.give(t,now)
+}
+fn _question() -> llm.Request = llm.Request {
+	id:1,revision:7,scope:3,catalog:47,issued:5,expires:12,purpose:llm.DIALOGUE,
+	facts:[llm.Fact { key:1,value:-9 },llm.Fact { key:4,value:500 }],options:[2,6]
+}
+fn _state(f: Fixture) -> llm.Bridge = pairs.the(llm.state(f.r,f.actor))
+fn _reply(f: Fixture, choice, now: long) -> command.Command {
+	let q = _state(f).request
+	return pairs.the(llm.reply(f.r.type_,f.actor,q.id,llm.fingerprint(q),choice,now))
+}
+
+test "LLM advice preserves bounded facts, detached disclosure and the native envelope layout" {
+	let f = _setup(31001)?
+	let q = _question()
+	assert llm.valid(q)&&llm.fingerprint(q)==12049127346106494525
+	assert !llm.request(f.r,f.actor,q,1,x=>true)
+	_give(f,5,7)
+	assert llm.request(f.r,f.actor,q,1,x=>llm.matches(q,x))
+	assert llm.exported(f.r,f.actor,x=>false)==none
+	let sent = pairs.the(llm.exported(f.r,f.actor,x=>true))
+	sent.options[0] = 4
+	q.facts[0] = llm.Fact { key:1,value:8 }
+	assert llm.matches(_state(f).request,_question())
+	assert !llm.matches(_state(f).request,sent)&&!llm.matches(_state(f).request,q)
+	let a = ar.writer()
+	llm.part(a,_state(f))
+	assert a.ok&&len(a.data)==98&&a.data[16]==llm.WAITING
+	let read = ar.reader(a.data)
+	let loaded = llm.part(read,llm.idle())
+	assert read.ok&&ar.left(read)==0&&llm.fingerprint(loaded.request)==12049127346106494525
+	a.data[66] = 33
+	let bad = ar.reader(a.data)
+	llm.part(bad,llm.idle())
+	assert !bad.ok
+	let wrong = _question()
+	wrong.options[0] = 6
+	assert !llm.valid(wrong)
+	wrong.options[0] = 2
+	wrong.expires = wrong.issued+36001
+	assert !llm.valid(wrong)
+	wrong.expires = 12
+	wrong.facts[1] = llm.Fact { key:1,value:1000001 }
+	assert !llm.valid(wrong)
+}
+
+test "LLM advice accepts exactly one matching player zero reply and consumes it under a fresh grant" {
+	let f = _setup(31001)?
+	_give(f,5,7)
+	assert llm.request(f.r,f.actor,_question(),1,x=>true)
+	_give(f,6,7)
+	let c = _reply(f,6,6)
+	assert c.args_[0]==1981771325&&c.args_[1]==2805406075&&c.args_[2]==6
+	c.player = 1
+	assert !llm.apply(f.r,c)
+	c.player = 0
+	c.flags = 1
+	assert !llm.apply(f.r,c)
+	c.flags = replay.HAS_ARGS
+	c.args_[1]++
+	assert !llm.apply(f.r,c)
+	c.args_[1]--
+	c.args_[2] = 5
+	assert !llm.apply(f.r,c)
+	c.args_[2] = 6
+	assert llm.apply(f.r,c)&&!llm.apply(f.r,c)
+	assert llm.exported(f.r,f.actor,x=>true)==none
+	let saved = save.writer()
+	assert registry.through(f.r.m.parts,saved,none)==""
+	assert llm.cancel(f.r,f.actor)&&_state(f).phase==llm.CANCELLED
+	assert registry.through(f.r.m.parts,save.reader(saved.data),none)==""
+	assert _state(f).phase==llm.READY&&_state(f).choice==6
+	let result = llm.consume(f.r,f.actor,3,47,(q,id)=>id==6&&llm.matches(q,_question()))
+	assert pairs.the(result)==6&&_state(f).phase==llm.CONSUMED
+	assert llm.consume(f.r,f.actor,3,47,(q,id)=>true)==none
+	assert llm.sound(_state(f))&&_state(f).request.id==0
+}
+
+test "LLM advice expires on the exclusive tick and rejects changed context and repeated attempts" {
+	let f = _setup(31001)?
+	_give(f,5,7)
+	assert !llm.request(f.r,f.actor,_question(),1,x=>false)
+	assert !llm.request(f.r,f.actor,_question(),1,x=>true)
+	assert _state(f).phase==llm.IDLE
+	let second = _question()
+	second.issued = 6
+	_give(f,6,7)
+	assert llm.request(f.r,f.actor,second,3,x=>true)
+	let c = _reply(f,6,12)
+	_give(f,12,7)
+	assert !llm.apply(f.r,c)
+	llm.expire(f.r)
+	assert _state(f).phase==llm.EXPIRED&&!llm.cancel(f.r,f.actor)
+	let next = _question()
+	next.id = 2
+	next.issued = 12
+	next.expires = 14
+	assert llm.request(f.r,f.actor,next,1,x=>true)
+	_give(f,13,8)
+	assert llm.apply(f.r,_reply(f,2,13))
+	assert llm.consume(f.r,f.actor,3,47,(q,id)=>true)==none
+	assert _state(f).phase==llm.CANCELLED
+}
+
+test "LLM advice preserves the reserved live-edit priority and records abstentions on a free command id" {
+	for id in [31001,live_command.EDIT] {
+		let f = _setup(id)?
+		_give(f,5,7)
+		assert llm.request(f.r,f.actor,_question(),1,x=>true)
+		run.inject(f.r.m,_reply(f,0,5))
+		assert run.step(f.r.m)
+		assert len(f.r.m.executed)==1
+		if id==live_command.EDIT {
+			assert _state(f).phase==llm.WAITING
+		} else {
+			assert _state(f).phase==llm.READY
+			_give(f,6,7)
+			assert pairs.the(llm.consume(f.r,f.actor,3,47,(q,choice)=>choice==0))==0
+		}
+		if let _ = llm.install(f.r.m,f.r.t,id,"duplicate") { assert false } else why { assert why!="" }
+	}
+}

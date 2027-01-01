@@ -1,0 +1,57 @@
+// PlanetSourceIdentity.h and the body-ownership part of ownerFrame.
+// GPU-TWIN and SIMD exempt for serial ECS lookups on publication.
+use ecs_world as world
+use fracture
+use game/game
+use game/num
+use game/pools
+use game/process_consequences as bodies
+use game/process_frame as frames
+use game/scene_hierarchy as hierarchy
+use game/surface
+use game/vec
+
+struct Bindings {
+	g:game.Game
+	graph:fracture.Structure
+	tree:hierarchy.Hierarchy?
+}
+
+// WorldTransform has precedence. ownerFrame also validates that a
+// quaternion basis can be formed, even when only the body ID is used.
+fn _position(b:Bindings,e:pools.Entity) -> vec.V3? {
+	if let tree = b.tree {
+		let row = world.row(tree.place.rows,pools.in_world(e))
+		if row>=0 {
+			let at = row*tree.place.width
+			let v = tree.place.values
+			let q = bodies.Rotation {x:v[at+3],y:v[at+4],z:v[at+5],w:v[at+6]}
+			if !bodies._bounded_q(q)||num.steps(num.root(bodies._norm(q)))<256 { return none }
+			return vec.V3 {x:v[at],y:v[at+1],z:v[at+2]}
+		}
+	}
+	let tr = pools.find(b.g.transform,e)?
+	return tr.pos
+}
+
+fn bound(b:Bindings,s:surface.Surface,index:int,id:u64) -> bool {
+	let e = pools.unpacked(id)
+	if !pools.alive(b.g.living,e)||e.gen>2147483647 { return false }
+	let entity = pools.in_world(e)
+	if !world.alive(b.graph.w.entities,entity)||!world.has(b.graph.members,entity) { return false }
+	if let p = _position(b,e) {
+		if !bodies._bounded(p,num.of(1000000)) { return false }
+		if let f = frames.frame(s,p) { return f.body==index }
+	}
+	return false
+}
+
+// A pending collapse still owns the static shape. Acknowledgment hides
+// it even after debris retirement, up to explicit structural repair.
+fn acknowledged(b:Bindings,id:u64) -> bool {
+	let e = pools.unpacked(id)
+	if !pools.alive(b.g.living,e)||e.gen>2147483647 { return false }
+	let entity = pools.in_world(e)
+	let row = world.row(b.graph.falls,entity)
+	return row>=0&&b.graph.falls.data[row].delivery==fracture.TOLD&&fracture._detached(b.graph,entity)
+}

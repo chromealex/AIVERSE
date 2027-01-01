@@ -1,0 +1,177 @@
+// The nodes of Collada files: each keeps its list of matrices, moves, turns and sizes, because a movement changes single numbers of them.
+use dae_data as dae
+use model_draft
+use xml
+
+const _PI = 3.14159265358979
+
+enum Kind { Matrix, Move, Turn, Size, Look }
+
+struct Step {
+	kind: Kind
+	name: str
+	numbers: [f32]
+}
+
+struct Info {
+	id, name: str // name: its sid
+	steps: [Step]
+}
+
+struct Nodes {
+	f: dae.File
+	infos: [Info] // of the nodes of the draft
+	by_id: {str: int}
+	uses: [Use]
+}
+
+struct Use {
+	node: int
+	what: xml.Element // <instance_geometry> or <instance_controller>
+}
+
+fn from_rows(v: [f32], i: int) -> mat4 {
+	return mat4(_vec4(v[i], v[i+4], v[i+8], v[i+12]), _vec4(v[i+1], v[i+5], v[i+9], v[i+13]), _vec4(v[i+2], v[i+6], v[i+10], v[i+14]),
+		_vec4(v[i+3], v[i+7], v[i+11], v[i+15]))
+}
+
+fn _vec4(x, y, z, w: f32) -> vec4 {
+	return vec4(x, y, z, w)
+}
+
+fn _matrix(s: Step) -> mat4 {
+	let v = s.numbers
+	if s.kind==Kind.Matrix { return from_rows(v, 0) }
+	let a = dae.vec3_at(v, 0)
+	if s.kind==Kind.Move { return model_draft.moved(a) }
+	if s.kind==Kind.Size { return model_draft.sized(a) }
+	if s.kind==Kind.Look { return model_draft.inverse(model_draft.view(a, dae.vec3_at(v, 3), dae.vec3_at(v, 6))) }
+	return dot(a, a)<0.000000000001 ? model_draft.same() : model_draft.placed(vec3(0.0), model_draft.turn(a, v[3]*_PI/180.0))
+}
+
+fn matrix(steps: [Step]) -> mat4 {
+	var m = model_draft.same()
+	for s in steps { m = m*_matrix(s) }
+	return m
+}
+
+fn _part_of(v: f32) -> f32 {
+	return abs(v)>0.000000000001 ? 1.0/v : 0.0
+}
+
+// Puts a node where `m` puts its things; false if it also makes right angles others.
+fn put(n: model_draft.Node, m: mat4) -> bool {
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	n.at = m[3].xyz
+	n.size = vec3(length(x), length(y), length(z))
+	if dot(cross(x, y), z)<0.0 { n.size.x = -n.size.x }
+	n.turn = model_draft.turn_of(x*_part_of(n.size.x), y*_part_of(n.size.y), z*_part_of(n.size.z))
+	let a = model_draft.unit(x)
+	let b = model_draft.unit(y)
+	let c = model_draft.unit(z)
+	return abs(dot(a, b))<0.001&&abs(dot(a, c))<0.001&&abs(dot(b, c))<0.001
+}
+
+fn add(n: Nodes, node: model_draft.Node) -> int {
+	push(n.f.d.nodes, node)
+	push(n.infos, Info { id: "", name: "", steps: [] })
+	return len(n.infos)-1
+}
+
+// A node above all if the file has other axes or units.
+fn _above(n: Nodes) -> int {
+	let f = n.f
+	let asset = xml.child(f.root, "asset")
+	var unit = f32(1.0)
+	var up = "Y_UP"
+	if let u = dae.child(asset, "unit") {
+		let v = dae.number(xml.value(u, "meter", "1"), 0.0)
+		if v>0.0 { unit = v }
+	}
+	if let a = dae.child(asset, "up_axis") { up = dae.trimmed(a.text) }
+	let root = model_draft.node("root", -1, -1)
+	root.size = vec3(unit)
+	if up=="Z_UP" {
+		root.turn = model_draft.turn(vec3(1.0, 0.0, 0.0), -_PI/2.0)
+	} else if up=="X_UP" {
+		root.turn = model_draft.turn(vec3(0.0, 0.0, 1.0), _PI/2.0)
+	} else {
+		if up!="Y_UP" { dae.warn(f, $"unknown up_axis '{up}', assuming Y_UP") }
+		if abs(unit-1.0)<=0.000001 { return -1 }
+	}
+	return add(n, root)
+}
+
+fn _step(name: str) -> Kind? {
+	return match name {
+		"matrix" => Kind.Matrix
+		"translate" => Kind.Move
+		"rotate" => Kind.Turn
+		"scale" => Kind.Size
+		"lookat" => Kind.Look
+		_ => none
+	}
+}
+
+fn _numbers_of(k: Kind) -> int {
+	return match k {
+		Matrix => 16
+		Move => 3
+		Turn => 4
+		Size => 3
+		Look => 9
+	}
+}
+
+fn _node(n: Nodes, e: xml.Element, parent, depth: int) -> ! {
+	if depth>128 { fail("node hierarchy too deep (instance_node cycle?)") }
+	let f = n.f
+	let number = len(f.d.nodes)
+	let id = xml.value(e, "id", "")
+	let name = xml.value(e, "name", xml.value(e, "id", xml.value(e, "sid", $"node{number}")))
+	let info = Info { id: id, name: xml.value(e, "sid", ""), steps: [] }
+	for c in e.children {
+		if c.name=="skew" { dae.warn(f, $"node '{name}': <skew> is ignored") }
+		if let kind = _step(c.name) {
+			let v = dae.numbers(c.text, [])
+			let count = _numbers_of(kind)
+			if len(v)<count { fail($"node '{name}': <{c.name}> needs {count} numbers") }
+			push(info.steps, Step { kind: kind, name: xml.value(c, "sid", ""), numbers: v[..count] })
+		}
+	}
+	let node = model_draft.node(name, parent, -1)
+	if !put(node, matrix(info.steps)) { dae.warn(f, $"node '{name}': sheared transform approximated by translate / rotate / scale") }
+	push(f.d.nodes, node)
+	push(n.infos, info)
+	if id!=""&&!has(n.by_id, id) { n.by_id[id] = number }
+	for c in e.children {
+		if c.name=="node" {
+			_node(n, c, number, depth+1)?
+		} else if c.name=="instance_node" {
+			let url = xml.value(c, "url", "")
+			if let other = dae.named(dae.find_id(f, url), "node") { _node(n, other, number, depth+1)? } else { dae.warn(f, $"instance_node '{url}' not found") }
+		} else if c.name=="instance_geometry"||c.name=="instance_controller" {
+			push(n.uses, Use { node: number, what: c })
+		}
+	}
+}
+
+fn _scene(f: dae.File) -> xml.Element? {
+	if let i = dae.child(xml.child(f.root, "scene"), "instance_visual_scene") {
+		if let s = dae.find_id(f, xml.value(i, "url", "")) { return s }
+	}
+	return dae.child(xml.child(f.root, "library_visual_scenes"), "visual_scene")
+}
+
+fn read(f: dae.File) -> Nodes! {
+	let n = Nodes { f: f, infos: [], by_id: {}, uses: [] }
+	let root = _above(n)
+	if let s = _scene(f) {
+		for c in xml.all(s, "node") { _node(n, c, root, 0)? }
+	} else {
+		fail("no visual scene")
+	}
+	return n
+}

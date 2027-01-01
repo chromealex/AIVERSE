@@ -1,0 +1,30 @@
+use game/game_state
+use game/match_setup as setup
+use game/match_run as run
+use game/num
+use game/numeric_mode
+use game/pairs
+use game/planets
+use game/pools
+use game/surface
+
+test "planet border height edit preserves the original station cell" {
+	assert numeric_mode.deterministic_simulation()==!num.FLOAT
+	let m = setup.begin(setup.Wish {
+		rules:"{\"terrain\":{\"model\":\"heightfield\"},\"types\":{\"marker\":{\"health\":{\"max\":10000}}}}",
+		map_:"{\"world\":{\"start\":\"terra\",\"bodies\":[{\"id\":\"terra\",\"kind\":\"planet\",\"radius\":64,\"faceSize\":32}]},\"players\":[{\"start\":{\"body\":\"terra\",\"face\":0,\"x\":8,\"y\":8}}],\"entities\":[{\"type\":\"marker\",\"owner\":1,\"at\":{\"body\":\"terra\",\"face\":0,\"x\":13,\"y\":16}}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	let g = m.run.g
+	let base = pairs.the(game_state.planet_surface_state2(g).surface)
+	let next = surface.clone_surface(base)
+	for i in 0..len(next.corners) { next.corners[i] = 16 }
+	let t = pools.row(g.transform,m.placed[0])
+	let old = g.transform.data[t].pos
+	let cell = surface.cell_at(base,old)
+	assert planets.stage_planet_terrain(g,base,0,next)
+	assert planets.reconcile_planet_ground_units(g,base,[])
+	let moved = g.transform.data[t].pos
+	assert moved!=old&&surface.cell_at(next,moved)==cell
+	assert surface.bucket_of(next,moved)==surface.bucket_of(base,old)
+}

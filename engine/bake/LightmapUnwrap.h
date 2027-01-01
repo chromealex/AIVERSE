@@ -1,4 +1,4 @@
-// Automatic lightmap UVs (agent-lightbake): xatlas (MIT, third_party/xatlas) charts + packs every
+// Automatic lightmap UVs (agent-lightbake): engine/fledge/MeshUnwrap.h charts + packs every
 // unskinned mesh of a model that has no lightmap UVs; all primitives of a mesh share one [0, 1] space.
 // The result is applied to the model and returned as a ".lmuv" sidecar (render/LightmapUv.h), which
 // loadModel applies from then on, so runtime and baker agree on the geometry.

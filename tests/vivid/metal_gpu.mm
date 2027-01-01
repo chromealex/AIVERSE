@@ -1,10 +1,10 @@
 // macOS real Metal GPU execution and numerical parity for VIVID sparse morphs.
-// This test executes kVividMorphMSL, unlike vivid_gpu_contract (mock RHI).
+// This test runs the kernel of engine/compute/shaders/vivid.fdg, unlike vivid_gpu_contract (mock RHI).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
 #include "engine/character/vivid/GpuMorph.h"
-#include "engine/character/vivid/VividComputeShaders.h"
+#include "engine/compute/shaders/generated/vivid.h"
 
 #include <algorithm>
 #include <cmath>
@@ -86,7 +86,7 @@ void run(id<MTLDevice> device) {
     check(queue != nil, "Metal command queue unavailable");
 
     NSError* error = nil;
-    NSString* source = [NSString stringWithUTF8String:kVividMorphMSL];
+    NSString* source = [NSString stringWithUTF8String:nemi::compute::vivid::morph().metal.c_str()];
     id<MTLLibrary> library = [device newLibraryWithSource:source options:nil error:&error];
     if (!library) throw std::runtime_error("VIVID Metal shader compilation failed: " + errorText(error));
     id<MTLFunction> function = [library newFunctionWithName:@"cs_main"];

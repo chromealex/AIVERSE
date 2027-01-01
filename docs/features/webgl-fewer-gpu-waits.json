@@ -7,7 +7,7 @@
     ".github/workflows/mechanics520-portable.yml",
     "docs/agent-handoffs/open-prs-into-520-2026-12-23.md",
     "docs/features/webgl-fewer-gpu-waits.json",
-    "engine/gfx/gl/GfxGL.cpp"
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp"
   ],
   "traits": {
     "editable": false,
@@ -20,21 +20,21 @@
       "status": "pass",
       "note": "In a browser a kind of framebuffer is checked once, the error flag is read once in 600 frames, allocations of 4 MB and more and render targets still ask. NEMI_GL_CHECKS restores every query.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "architecture": {
       "status": "pass",
       "note": "Inside the existing GL device; other platforms compile the same queries as before.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "The public API is unchanged. A failed small allocation in a browser is reported by the next sweep, not by the call.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "skill": {
@@ -81,7 +81,7 @@
       "status": "pass",
       "note": "No library or build target added.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "headless": {
@@ -110,7 +110,7 @@
       "status": "pass",
       "note": "The rule and the switch are described beside the code.",
       "evidence": [
-        "engine/gfx/gl/GfxGL.cpp"
+        "engine/gfx/gl/fledge/OpenGLDevice.cpp"
       ]
     },
     "publishing": {

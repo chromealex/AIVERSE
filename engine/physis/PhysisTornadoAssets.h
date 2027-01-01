@@ -35,7 +35,6 @@
 #include "PhysisTornado.h"
 #include "engine/data/Json.h"
 #include <algorithm>
-#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -58,301 +57,35 @@ struct AuthoredIgnition {
     std::uint64_t tick = 1;          // climate tick it is applied on (>= 1)
 };
 
-namespace tornado_asset_detail {
-[[noreturn]] inline void fail(const std::string& id, const std::string& what) {
-    throw std::invalid_argument("PHYSIS tornado '" + id + "': " + what);
-}
-inline Real number(const Json& o, const char* key, Real fallback, Real lo, Real hi,
-                    const std::string& id) {
-    const Json& v = o[key];
-    if (v.isNull()) return fallback;
-    if (!v.isNumber()) fail(id, std::string(key) + " must be a number");
-    const Real f = v.fx();
-    if (f < lo || f > hi) fail(id, std::string(key) + " out of range");
-    return f;
-}
-inline std::uint64_t integer(const Json& o, const char* key, std::uint64_t fallback,
-                             std::uint64_t maximum, const std::string& id) {
-    const Json& v = o[key];
-    if (v.isNull()) return fallback;
-    if (!v.isNumber() || v.numberLiteral().find_first_of(".eE-") != std::string::npos)
-        fail(id, std::string(key) + " must be a non-negative integer");
-    const auto n = v.integer(-1);
-    if (n < 0 || std::uint64_t(n) > maximum) fail(id, std::string(key) + " out of range");
-    return std::uint64_t(n);
-}
-inline bool flag(const Json& o, const char* key, bool fallback, const std::string& id) {
-    const Json& v = o[key];
-    if (v.isNull()) return fallback;
-    if (v.type() != Json::Type::Bool) fail(id, std::string(key) + " must be boolean");
-    return v.boolean();
-}
-// [x, z] or [x, y, z]
-inline Vec3 point(const Json& v, const std::string& id, const char* what) {
-    if (!v.isArray() || (v.size() != 2 && v.size() != 3))
-        fail(id, std::string(what) + " must be [x, z] or [x, y, z]");
-    for (std::size_t i = 0; i < v.size(); ++i)
-        if (!v[i].isNumber()) fail(id, std::string(what) + " contains a non-number");
-    const Real range = Real::fromInt(1000000);
-    Vec3 p = v.size() == 2 ? Vec3{v[0].fx(), Real{}, v[1].fx()}
-                           : Vec3{v[0].fx(), v[1].fx(), v[2].fx()};
-    if (fxAbs(p.x) > range || fxAbs(p.y) > range || fxAbs(p.z) > range)
-        fail(id, std::string(what) + " outside +-1000000 m");
-    return p;
-}
-inline std::uint64_t ticks(const Json& o, const char* tickKey, const char* secondKey,
-                           std::uint64_t fallback, std::uint32_t rate, const std::string& id) {
-    const bool hasTicks = !o[tickKey].isNull(), hasSeconds = !o[secondKey].isNull();
-    if (hasTicks && hasSeconds) fail(id, std::string(tickKey) + " and " + secondKey + " are exclusive");
-    if (hasTicks) return integer(o, tickKey, fallback, 2147483647u, id);
-    if (!hasSeconds) return fallback;
-    const Real s = number(o, secondKey, Real{}, Real{}, Real::fromInt(10000000), id);
-    return std::uint64_t((s * std::int64_t(rate) + Real::fromRatio(1, 2)).floorInt());
-}
-inline Real perTick(Real perSecond, std::uint32_t rate) {
-    return perSecond / std::int64_t(std::max<std::uint32_t>(1, rate));
-}
-inline std::string id(const Json& o) {
-    const Json& v = o["id"];
-    if (!v.isString()) fail("", "stable string id required");
-    std::string s = v.str();
-    if (s.empty() || s.size() > 64) fail(s, "id must have 1..64 characters");
-    for (unsigned char c : s)
-        if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
-            !(c >= '0' && c <= '9') && c != '_' && c != '-' && c != '.')
-            fail(s, "id accepts only ASCII letters, digits, '_', '-', '.'");
-    return s;
-}
-} // namespace tornado_asset_detail
-
 // Parses physisBlock["tornadoes"] (absent = empty). Throws std::invalid_argument
 // on malformed data, before anything is installed. Sorted by id.
-inline std::vector<AuthoredTornado> parseTornadoes(const Json& physisBlock,
-                                                   std::uint32_t ticksPerSecond = 20) {
-    using namespace tornado_asset_detail;
-    std::vector<AuthoredTornado> out;
-    if (!physisBlock.isObject()) return out;
-    const Json& list = physisBlock["tornadoes"];
-    if (list.isNull()) return out;
-    if (!list.isArray()) throw std::invalid_argument("PHYSIS tornadoes must be an array");
-    if (list.size() > 64) throw std::invalid_argument("PHYSIS tornadoes: at most 64");
-    const std::uint32_t rate = std::max<std::uint32_t>(1, ticksPerSecond);
-    const Real zero{}, one = Real::fromInt(1);
-    for (const Json& o : list.items()) {
-        if (!o.isObject()) throw std::invalid_argument("PHYSIS tornado must be an object");
-        AuthoredTornado a;
-        a.id = id(o);
-        StormEvent& s = a.storm;
-        TornadoTrack& t = a.track;
-        s.kind = StormKind::Tornado;
-        s.center = point(o["center"], a.id, "center");
-        s.eyeRadiusMeters = number(o, "coreRadiusMeters", Real::fromInt(4), Real::fromRatio(1, 4),
-                                   Real::fromInt(2000), a.id);
-        s.outerRadiusMeters = number(o, "outerRadiusMeters", s.eyeRadiusMeters * 5,
-                                     Real::fromRatio(1, 2), Real::fromInt(20000), a.id);
-        if (s.outerRadiusMeters <= s.eyeRadiusMeters)
-            fail(a.id, "outerRadiusMeters must exceed coreRadiusMeters");
-        s.heightMeters = number(o, "heightMeters", Real::fromInt(80), one, Real::fromInt(20000), a.id);
-        s.tangentialWind = number(o, "tangentialWind", Real::fromInt(45), zero, Real::fromInt(150), a.id);
-        s.updraft = number(o, "updraft", Real::fromInt(15), zero, Real::fromInt(100), a.id);
-        s.radialInflow = number(o, "radialInflow", Real::fromInt(5), zero, Real::fromInt(100), a.id);
-        s.precipitationBoost = number(o, "precipitationBoost", Real::fromRatio(1, 4), zero, one, a.id);
-        s.pressureDrop = number(o, "pressureDrop", Real::fromInt(20), zero, Real::fromInt(150), a.id);
-        s.clockwise = flag(o, "clockwise", false, a.id);
-        s.enabled = flag(o, "enabled", true, a.id);
-        s.startTick = ticks(o, "startTick", "startSeconds", 0, rate, a.id);
-        s.durationTicks = std::uint32_t(std::min<std::uint64_t>(
-            ticks(o, "durationTicks", "durationSeconds", 0, rate, a.id), 2147483647u));
-        t.rampTicks = std::uint32_t(std::min<std::uint64_t>(
-            ticks(o, "rampTicks", "rampSeconds", rate * 3u, rate, a.id), 2147483647u));
-
-        const Json& path = o["path"];
-        if (!path.isNull()) {
-            if (!path.isObject()) fail(a.id, "path must be an object");
-            const std::string mode = path.getStr("mode", "drift");
-            const Real speed = number(path, "speed", Real::fromInt(2), zero, Real::fromInt(100), a.id);
-            if (mode == "wander") {
-                t.mode = TornadoPathMode::Wander;
-                t.speedPerTick = perTick(speed, rate);
-                const Real turn = number(path, "turnDegreesPerSecond", Real::fromInt(30), zero,
-                                          Real::fromInt(720), a.id);
-                t.turnPerTick = perTick(turn / 360, rate);
-                t.heading = number(path, "heading", zero, zero, Real::fromInt(360), a.id) / 360;
-                t.rng = mix64(integer(path, "seed", 1, 2147483647u, a.id) ^ 0x544f524e41444full);
-                if (const Json& b = path["bounds"]; !b.isNull()) {
-                    if (!b.isArray() || b.size() != 4) fail(a.id, "bounds must be [minX, minZ, maxX, maxZ]");
-                    for (std::size_t i = 0; i < 4; ++i)
-                        if (!b[i].isNumber()) fail(a.id, "bounds contains a non-number");
-                    t.boundsMin = {b[0].fx(), zero, b[1].fx()};
-                    t.boundsMax = {b[2].fx(), zero, b[3].fx()};
-                    if (!(t.boundsMax.x > t.boundsMin.x && t.boundsMax.z > t.boundsMin.z))
-                        fail(a.id, "bounds must have max > min");
-                }
-            } else if (mode == "waypoints") {
-                t.mode = TornadoPathMode::Waypoints;
-                t.speedPerTick = perTick(speed, rate);
-                t.loop = flag(path, "loop", false, a.id);
-                const Json& pts = path["points"];
-                if (!pts.isArray() || pts.size() == 0 || pts.size() > 256)
-                    fail(a.id, "waypoints need 1..256 points");
-                for (const Json& p : pts.items()) t.waypoints.push_back(point(p, a.id, "waypoint"));
-            } else if (mode == "drift") {
-                t.mode = TornadoPathMode::Drift;
-                if (const Json& v = path["velocity"]; !v.isNull()) {
-                    const Vec3 vel = point(v, a.id, "velocity");
-                    const Real cap = Real::fromInt(100);
-                    if (fxAbs(vel.x) > cap || fxAbs(vel.y) > cap || fxAbs(vel.z) > cap)
-                        fail(a.id, "velocity components must be within +-100 m/s");
-                    s.driftPerTick = {perTick(vel.x, rate), perTick(vel.y, rate), perTick(vel.z, rate)};
-                }
-            } else {
-                fail(a.id, "path.mode must be drift, wander or waypoints");
-            }
-        }
-        t.damagePerTick = perTick(number(o, "damagePerSecond", zero, zero, Real::fromInt(100000), a.id), rate);
-        t.damageRadiusMeters = number(o, "damageRadiusMeters", zero, zero, Real::fromInt(20000), a.id);
-        if (const Json& f = o["fire"]; !f.isNull()) {
-            if (!f.isObject()) fail(a.id, "fire must be an object");
-            t.fireSuppression = fxMin(one, perTick(number(f, "suppression", zero, zero, Real::fromInt(20), a.id), rate));
-            t.fireFanning = fxMin(one, perTick(number(f, "fanning", zero, zero, Real::fromInt(20), a.id), rate));
-        }
-        if (const Json& d = o["debris"]; !d.isNull()) {
-            if (d.type() == Json::Type::Bool) {
-                if (d.boolean()) { t.maxDebris = 32; t.debrisPerTick = perTick(Real::fromInt(6), rate); }
-            } else {
-                if (!d.isObject()) fail(a.id, "debris must be an object or boolean");
-                t.maxDebris = std::uint32_t(integer(d, "max", 32, 512, a.id));
-                t.debrisPerTick = perTick(number(d, "perSecond", Real::fromInt(6), zero, Real::fromInt(1000), a.id), rate);
-                t.debrisMassKg = number(d, "massKg", t.debrisMassKg, Real::fromRatio(1, 100), Real::fromInt(1000), a.id);
-                t.debrisAreaSqMeters = number(d, "areaSqMeters", t.debrisAreaSqMeters, Real::fromRatio(1, 1000),
-                                              Real::fromInt(100), a.id);
-                t.debrisLifeTicks = std::uint32_t(std::clamp<std::uint64_t>(
-                    ticks(d, "lifeTicks", "lifeSeconds", std::uint64_t(rate) * 20u, rate, a.id), 1u, 1000000u));
-            }
-        }
-        // Fire whirl, water and soil (TornadoNature).
-        TornadoNature& n = a.nature;
-        n = defaultTornadoNature(rate);
-        n.rng = mix64(std::uint64_t(out.size()) ^ 0x46495245ull);
-        for (unsigned char c : a.id) n.rng = mix64(n.rng ^ c);
-        if (const Json& f = o["fire"]; f.isObject()) {
-            n.fire = flag(f, "whirl", true, a.id);
-            const auto rateOf = [&](const char* key, Real& field) {
-                if (!f[key].isNull()) field = perTick(number(f, key, zero, zero, Real::fromInt(100), a.id), rate);
-            };
-            rateOf("intake", n.intakePerTick);
-            rateOf("decay", n.heatDecayPerTick);
-            rateOf("quench", n.quenchPerTick);
-            rateOf("ignite", n.ignitePerTick);
-            rateOf("embersPerSecond", n.emberPerTick);
-            n.intakePerTick = fxMin(one, n.intakePerTick);
-            n.halfHeat = number(f, "halfHeat", n.halfHeat, Real::fromRatio(1, 10), Real::fromInt(1000000), a.id);
-            n.igniteStrength = number(f, "igniteStrength", n.igniteStrength, zero, one, a.id);
-            n.emberIgnite = number(f, "emberIgnite", n.emberIgnite, zero, one, a.id);
-            n.maxEmbers = std::uint32_t(integer(f, "maxEmbers", n.maxEmbers, 512, a.id));
-            n.emberLifeTicks = std::uint32_t(std::clamp<std::uint64_t>(
-                ticks(f, "emberLifeTicks", "emberLifeSeconds", n.emberLifeTicks, rate, a.id), 1u, 100000u));
-            n.heatDamagePerTick = perTick(number(f, "heatDamagePerSecond", n.heatDamagePerTick * std::int64_t(rate),
-                                                 zero, Real::fromInt(100000), a.id), rate);
-        }
-        if (const Json& sf = o["surface"]; !sf.isNull()) {
-            const auto kindOf = [&](const std::string& k) {
-                if (k == "auto") return TornadoSurfaceKind::Auto;
-                if (k == "land") return TornadoSurfaceKind::Land;
-                if (k == "water") return TornadoSurfaceKind::Water;
-                fail(a.id, "surface kind must be auto, land or water");
-                return TornadoSurfaceKind::Auto;
-            };
-            if (sf.isString()) n.kind = kindOf(sf.str());
-            else if (sf.isObject()) {
-                if (!sf["kind"].isNull() && !sf["kind"].isString()) fail(a.id, "surface.kind must be a string");
-                n.kind = kindOf(sf.getStr("kind", "auto"));
-                n.waterThresholdMeters = number(sf, "waterThresholdMeters", n.waterThresholdMeters,
-                                                Real::fromRatio(1, 100), Real::fromInt(100), a.id);
-                const auto rateOf = [&](const char* key, Real& field) {
-                    if (!sf[key].isNull()) field = perTick(number(sf, key, zero, zero, Real::fromInt(100), a.id), rate);
-                };
-                rateOf("waterDecay", n.waterDecayPerTick);
-                rateOf("recover", n.recoverPerTick);
-                rateOf("spoutLandDecay", n.spoutLandDecayPerTick);
-                n.spoutStrength = number(sf, "spoutStrength", n.spoutStrength, Real::fromRatio(1, 100), one, a.id);
-            } else fail(a.id, "surface must be a string or an object");
-        }
-        if (const Json& er = o["erosion"]; !er.isNull()) {
-            if (er.type() == Json::Type::Bool) {
-                if (!er.boolean()) { n.scourPerTick = zero; n.depositPerTick = zero; }
-            } else if (er.isObject()) {
-                n.scourPerTick = perTick(number(er, "rate", n.scourPerTick * std::int64_t(rate), zero,
-                                                Real::fromInt(10), a.id), rate);
-                n.maxScourMeters = number(er, "maxDepthMeters", n.maxScourMeters, Real::fromRatio(1, 100),
-                                          Real::fromInt(50), a.id);
-                n.depositPerTick = fxMin(one, perTick(number(er, "deposit", n.depositPerTick * std::int64_t(rate),
-                                                             zero, Real::fromInt(100), a.id), rate));
-                n.soilCapacity = number(er, "capacityCubicMeters", n.soilCapacity, zero,
-                                        Real::fromInt(1000000), a.id);
-            } else fail(a.id, "erosion must be an object or boolean");
-        }
-        prepareTornado(s, t);
-        out.push_back(std::move(a));
-    }
-    std::sort(out.begin(), out.end(), [](const auto& x, const auto& y) { return x.id < y.id; });
-    for (std::size_t i = 1; i < out.size(); ++i)
-        if (out[i - 1].id == out[i].id)
-            throw std::invalid_argument("PHYSIS duplicate tornado id: " + out[i].id);
-    return out;
-}
+std::vector<AuthoredTornado> parseTornadoes(const Json& physisBlock, std::uint32_t ticksPerSecond = 20);
 
 inline void spawnTornadoes(World& world, const std::vector<AuthoredTornado>& list) {
     for (const auto& a : list) (void)spawnTornado(world, a.storm, a.track, a.nature);
 }
 
 // Parses physisBlock["ignitions"] (absent = empty), sorted by tick then input order.
-inline std::vector<AuthoredIgnition> parseIgnitions(const Json& physisBlock,
-                                                    std::uint32_t ticksPerSecond = 20) {
-    using namespace tornado_asset_detail;
-    std::vector<AuthoredIgnition> out;
-    if (!physisBlock.isObject()) return out;
-    const Json& list = physisBlock["ignitions"];
-    if (list.isNull()) return out;
-    if (!list.isArray() || list.size() > 256)
-        throw std::invalid_argument("PHYSIS ignitions must be an array (<=256)");
-    const std::uint32_t rate = std::max<std::uint32_t>(1, ticksPerSecond);
-    for (const Json& o : list.items()) {
-        if (!o.isObject()) throw std::invalid_argument("PHYSIS ignition must be an object");
-        AuthoredIgnition g;
-        const std::string id = "ignition";
-        g.center = point(o["center"], id, "center");
-        g.radiusMeters = number(o, "radiusMeters", g.radiusMeters, Real{}, Real::fromInt(100000), id);
-        g.strength = number(o, "strength", g.strength, Real::fromRatio(1, 100), Real::fromInt(1), id);
-        g.tick = std::max<std::uint64_t>(1, ticks(o, "startTick", "startSeconds", 1, rate, id));
-        out.push_back(g);
-    }
-    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.tick < b.tick; });
-    return out;
-}
+std::vector<AuthoredIgnition> parseIgnitions(const Json& physisBlock, std::uint32_t ticksPerSecond = 20);
 
 // Sets every PHYSIS cell whose centre is within the radius (and at least the
 // cell under the centre) on fire. Returns the number of cells ignited.
 inline std::uint32_t applyIgnition(World& world, const AuthoredIgnition& g) {
     const auto* state = world.resourceConst<State>();
     if (!state || !world.resourceConst<DisasterState>()) return 0;
-    const auto cs = std::int64_t(state->settings.cellSizeMeters);
+    using namespace tornado_detail;
+    const auto grid = gridOf(*state);
+    Vec3 place = g.center;
+    Lists l;
+    l.storm = numbersIn<3>(place);
+    const auto box = Rules::window(l, g.radiusMeters, grid);
+    std::vector<std::uint8_t> lit(box.cells());
+    Rules::circle(l, g.radiusMeters, grid[4], box, lit);
     std::uint32_t n = 0;
-    const Entity centre = cellAtPosition(world, g.center);
-    const std::int64_t x0 = floorDiv((g.center.x - g.radiusMeters).floorInt(), cs);
-    const std::int64_t x1 = floorDiv((g.center.x + g.radiusMeters).floorInt(), cs);
-    const std::int64_t z0 = floorDiv((g.center.z - g.radiusMeters).floorInt(), cs);
-    const std::int64_t z1 = floorDiv((g.center.z + g.radiusMeters).floorInt(), cs);
-    if (x1 - x0 > 1024 || z1 - z0 > 1024) return 0;
-    for (std::int64_t gz = z0; gz <= z1; ++gz)
-        for (std::int64_t gx = x0; gx <= x1; ++gx) {
-            const Entity e = cellAt(world, std::int32_t(gx), std::int32_t(gz));
-            if (e == kNullEntity) continue;
-            const Vec3 mid{Real::fromInt(gx * cs) + Real::fromRatio(cs, 2), Real{},
-                           Real::fromInt(gz * cs) + Real::fromRatio(cs, 2)};
-            if (e != centre && tornado_detail::horizontalDistance(mid, g.center) > g.radiusMeters) continue;
-            if (ignite(world, std::int32_t(gx), std::int32_t(gz), g.strength)) ++n;
-        }
+    std::size_t i = 0;
+    for (std::int32_t z = box.at[1]; z <= box.at[3]; ++z)
+        for (std::int32_t x = box.at[0]; x <= box.at[2]; ++x)
+            if (lit[i++] && ignite(world, x, z, g.strength)) ++n;
     return n;
 }
 

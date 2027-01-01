@@ -1,0 +1,143 @@
+// Turns in the order of initiative, with action points and reactions (engine/fledge/RuleKits.h). An action waits until it is resolved,
+// and others may react to it first; the last one is resolved first. What an action does is up to the game. Actors are rows by number.
+const MOST = 1024
+const MOST_PENDING = 64
+
+value struct TurnRow {
+	id: long
+	owner: int // a player
+	initiative: int
+	most: int // action points at the start of a round
+	points: int
+	alive: bool
+}
+
+value struct TurnDeed {
+	sequence: u64 // grows with every action
+	actor, target: long // numbers of actors; target 0 is none
+	kind, cost: int // the kind is up to the game
+	reaction: bool
+}
+
+value struct TurnPlace {
+	round, last: u64 // from 1; the last sequence
+	at: int // in the order, or -1
+}
+
+// The row of an actor, or -1.
+fn find(actors: [TurnRow], id: long) -> int {
+	var low = 0
+	var high = len(actors)
+	while low<high {
+		let mid = (low+high)/2
+		if actors[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(actors)&&actors[low].id==id ? low : -1
+}
+
+// Whether turns from a file can go on.
+fn valid(actors: [TurnRow], order: [long], pending: [TurnDeed], place: TurnPlace) -> bool {
+	let n = len(actors)
+	if n<1||n>MOST||place.round==0||len(order)!=n||place.at<0||place.at>=n||len(pending)>MOST_PENDING { return false }
+	var before: long = 0
+	for a in actors {
+		if a.id<=before||a.owner<=0||a.points<0||a.points>a.most { return false }
+		before = a.id
+	}
+	let seen = array(n, false)
+	for id in order {
+		let i = find(actors, id)
+		if i<0||seen[i] { return false }
+		seen[i] = true
+	}
+	var prior: u64 = 0
+	for a in pending {
+		if a.sequence<=prior||a.sequence>place.last||a.kind<=0||a.cost<0||find(actors, a.actor)<0||a.target!=0&&find(actors, a.target)<0 { return false }
+		prior = a.sequence
+	}
+	return true
+}
+
+// Gives the actors their points. The place where the round begins and then the order, or nothing: for a number that is there twice,
+// wrong rows, or if nobody is alive.
+fn begin(actors: [TurnRow]) -> [long] {
+	let n = len(actors)
+	if n<1||n>MOST { return [] }
+	var before: long = 0
+	for i in 0..n {
+		let a = actors[i]
+		if a.id<=before||a.owner<=0||a.most<0 { return [] }
+		before = a.id
+		actors[i] = TurnRow { id: a.id, owner: a.owner, initiative: a.initiative, most: a.most, points: a.most, alive: a.alive }
+	}
+	let order = range(0, n)
+	sort_by(order, i => -long(actors[i].initiative)) // equal ones stay by number
+	let out = array(n+1, long(-1))
+	for i in 0..n {
+		out[i+1] = actors[order[i]].id
+		if out[0]<0&&actors[order[i]].alive { out[0] = i }
+	}
+	return out[0]<0 ? [] : out
+}
+
+// Whose turn it is, or 0 if it died.
+fn active(actors: [TurnRow], order: [long], place: TurnPlace) -> long {
+	let id = order[place.at]
+	return actors[find(actors, id)].alive ? id : 0
+}
+
+// The row of the actor that may do this now, or -1. The game then asks for what only it knows, such as the range, and takes the points
+// at once, also if the action comes to nothing later.
+fn may(actors: [TurnRow], order: [long], pending: [TurnDeed], place: TurnPlace, player: int, a: TurnDeed) -> int {
+	if !valid(actors, order, pending, place)||a.sequence<=place.last||a.kind<=0||a.cost<0||len(pending)==MOST_PENDING { return -1 }
+	let i = find(actors, a.actor)
+	if i<0||!actors[i].alive||actors[i].owner!=player||actors[i].points<a.cost||a.target!=0&&find(actors, a.target)<0 { return -1 }
+	if a.reaction ? len(pending)==0 : len(pending)>0||a.actor!=active(actors, order, place) { return -1 }
+	return i
+}
+
+// The next actor alive; after the last one a round begins and all get their points. at: -1 if the turn cannot end.
+fn end_turn(actors: [TurnRow], order: [long], pending: [TurnDeed], place: TurnPlace, player: int) -> TurnPlace {
+	let no = TurnPlace { round: place.round, last: place.last, at: -1 }
+	if !valid(actors, order, pending, place)||len(pending)>0||actors[find(actors, order[place.at])].owner!=player { return no }
+	var round = place.round
+	var at = place.at
+	for _ in 0..len(order) {
+		at += 1
+		if at==len(order) {
+			if round==18446744073709551615 { return no }
+			at = 0
+			round += 1
+		}
+		if !actors[find(actors, order[at])].alive { continue }
+		if round!=place.round {
+			for i in 0..len(actors) {
+				let a = actors[i]
+				actors[i] = TurnRow { id: a.id, owner: a.owner, initiative: a.initiative, most: a.most, points: a.most, alive: a.alive }
+			}
+		}
+		return TurnPlace { round, last: place.last, at }
+	}
+	return no
+}
+
+test "turns" {
+	let actors = [_actor(3, 1, 5), _actor(7, 2, 9), _actor(8, 1, 9)]
+	let first = begin(actors)
+	assert len(first)==4&&first[0]==0&&first[1]==7&&first[2]==8&&first[3]==3
+	let order = [long(7), 8, 3]
+	var place = TurnPlace { round: 1, last: 0, at: 0 }
+	assert valid(actors, order, [], place)&&active(actors, order, place)==7
+	let hit = TurnDeed { sequence: 1, actor: 7, target: 3, kind: 1, cost: 2, reaction: false }
+	assert may(actors, order, [], place, 2, hit)==1
+	assert may(actors, order, [], place, 1, hit)==-1
+	place = TurnPlace { round: 1, last: 1, at: 0 }
+	assert may(actors, order, [hit], place, 1, TurnDeed { sequence: 2, actor: 3, target: 7, kind: 1, cost: 1, reaction: true })==0
+	assert end_turn(actors, order, [hit], place, 2).at==-1
+	place = end_turn(actors, order, [], place, 2)
+	assert place.at==1
+	place = end_turn(actors, order, [], end_turn(actors, order, [], place, 1), 1)
+	assert place.at==0&&place.round==2
+}
+
+fn _actor(id: long, owner, initiative: int) -> TurnRow = TurnRow { id, owner, initiative, most: 2, points: 0, alive: true }

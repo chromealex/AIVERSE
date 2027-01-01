@@ -26,16 +26,24 @@
       "path": "third_party/glslang/LICENSE.txt"
     },
     {
-      "name": "third_party/imgui",
-      "path": "third_party/imgui/LICENSE.txt"
-    },
-    {
       "name": "third_party/lua",
       "path": "third_party/lua/LICENSE"
     },
     {
-      "name": "third_party/meshoptimizer",
-      "path": "third_party/meshoptimizer/LICENSE.md"
+      "name": "engine/fledge (runtime and packages of Fledge)",
+      "path": "engine/fledge/licenses/fledge.txt"
+    },
+    {
+      "name": "engine/fledge (mesh simplifier and triangle order after meshoptimizer)",
+      "path": "engine/fledge/licenses/meshoptimizer.md"
+    },
+    {
+      "name": "engine/fledge (mesh unwrap after xatlas)",
+      "path": "engine/fledge/licenses/xatlas.txt"
+    },
+    {
+      "name": "engine/fledge (fonts after stb_truetype)",
+      "path": "engine/fledge/licenses/stb_truetype.txt"
     },
     {
       "name": "third_party/miniaudio",
@@ -106,14 +114,6 @@
       "path": "third_party/vorbis/LICENSE-vorbis.txt"
     },
     {
-      "name": "third_party/xatlas",
-      "path": "third_party/xatlas/LICENSE"
-    },
-    {
-      "name": "third_party/zstd",
-      "path": "third_party/zstd/LICENSE"
-    },
-    {
       "name": "Noto Sans UI font (OFL-1.1)",
       "path": "engine/assets/fonts/LICENSE-ui.txt"
     },
@@ -139,25 +139,11 @@
       "sha256": "f1db172f4755365af79b1f7ad261669846a8331d273619e39ae4eff50e53d762"
     },
     {
-      "name": "imgui/imstb_rectpack.h (embedded notice)",
-      "path": "third_party/imgui/imstb_rectpack.h",
-      "offset": 17672,
-      "length": 2673,
-      "sha256": "889b396795202d1457560a797a7242e96f6f132d4b88ca2d69be58bf05e1771f"
-    },
-    {
       "name": "lua/lua.h (embedded notice)",
       "path": "third_party/lua/lua.h",
       "offset": 14677,
       "length": 1262,
       "sha256": "341014ee8b49570fc01c1fb2afc6a7decc853525636c74e7a6a9507a933aa62e"
-    },
-    {
-      "name": "meshoptimizer/src/meshoptimizer.h (embedded notice)",
-      "path": "third_party/meshoptimizer/src/meshoptimizer.h",
-      "offset": 108155,
-      "length": 1136,
-      "sha256": "e3688ef553f603391747895a5c221ef1528574cc7f8173782417a96cb531f61b"
     },
     {
       "name": "miniaudio/miniaudio.h (embedded notice)",
@@ -179,83 +165,6 @@
       "offset": 1288,
       "length": 763,
       "sha256": "e782bd2780f354fcb0156855260c082ccdeed76dc1152ba7a6ae45b98520dfeb"
-    },
-    {
-      "name": "xatlas/xatlas.cpp (embedded notice)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 0,
-      "length": 1081,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
-    },
-    {
-      "name": "xatlas/xatlas.cpp (embedded notice)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 110132,
-      "length": 1976,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
-    },
-    {
-      "name": "zstd/zstd.c (embedded notice)",
-      "path": "third_party/zstd/zstd.c",
-      "offset": 1990506,
-      "length": 1187,
-      "sha256": "a774d4fa357765d8e059c86aaea3242bd4b131d77f9ec77e33be2c1cb730f45f"
-    },
-    {
-      "name": "zstd/zstd.c (embedded notice)",
-      "path": "third_party/zstd/zstd.c",
-      "offset": 1992071,
-      "length": 1187,
-      "sha256": "a774d4fa357765d8e059c86aaea3242bd4b131d77f9ec77e33be2c1cb730f45f"
-    },
-    {
-      "name": "Monocypher (BSD-2-Clause option)",
-      "path": "third_party/monocypher/monocypher.c",
-      "offset": 0,
-      "length": 2403,
-      "sha256": "02174117935699d418443c75a558a287deb06ef8cf7c1adced61d9047d2f323d"
-    },
-    {
-      "name": "Monocypher (BSD-2-Clause option)",
-      "path": "third_party/monocypher/monocypher.h",
-      "offset": 0,
-      "length": 2446,
-      "sha256": "fcaf6ed771358bb4f40fba016f6518ae86ec02b1b877d2cc35ad92d3a26fd7b3"
-    },
-    {
-      "name": "Dear ImGui embedded font (MIT; terms above)",
-      "path": "third_party/imgui/imgui_draw.cpp",
-      "offset": 371873,
-      "length": 58,
-      "sha256": "da21a403584202725ded27a7a86a36df728aa644137ab9c24a8e9afb1622c0b8"
-    },
-    {
-      "name": "Dear ImGui embedded font (MIT; terms above)",
-      "path": "third_party/imgui/imgui_draw.cpp",
-      "offset": 403823,
-      "length": 89,
-      "sha256": "da21a403584202725ded27a7a86a36df728aa644137ab9c24a8e9afb1622c0b8"
-    },
-    {
-      "name": "xatlas upstream components (MIT; terms above)",
-      "path": "third_party/xatlas/xatlas.cpp",
-      "offset": 1082,
-      "length": 275,
-      "sha256": "0ed0283aad005c94738cb0cc4612dba264379d29dea5b3c9b242f2d4752d5df4"
-    },
-    {
-      "name": "Zstandard additional attribution (BSD option; terms above)",
-      "path": "third_party/zstd/zstd.c",
-      "offset": 153401,
-      "length": 460,
-      "sha256": "a774d4fa357765d8e059c86aaea3242bd4b131d77f9ec77e33be2c1cb730f45f"
-    },
-    {
-      "name": "Zstandard additional attribution (BSD option; terms above)",
-      "path": "third_party/zstd/zstd.c",
-      "offset": 363087,
-      "length": 349,
-      "sha256": "a774d4fa357765d8e059c86aaea3242bd4b131d77f9ec77e33be2c1cb730f45f"
     }
   ]
 }

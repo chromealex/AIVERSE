@@ -70,10 +70,8 @@ struct GridFieldsData {
     int mapW = 0, mapH = 0;
 };
 struct GridFieldsScratch {   // not state
-    std::vector<int32_t> tmp;
-    std::vector<int64_t> flowDelta;
-    std::vector<int32_t> work;
-    std::vector<uint8_t> mark, tagMask;
+    std::vector<uint8_t> tagMask;
+    std::vector<int64_t> change;   // zeros between the kernels
     uint64_t cellsVisited = 0;   // perf diagnostics (tests / bench): kernel cells visited since setup
 };
 struct GridFieldsConfig { std::shared_ptr<GridFieldsData> data; std::shared_ptr<GridFieldsScratch> scratch; };
@@ -101,7 +99,6 @@ bool gridFieldWrite(Simulation& sim, GameCore& m, int field, int cx, int cz, int
 // disc of world radius around (x, z) (radius 0: the one cell); returns cells changed
 int gridFieldFillCircle(Simulation& sim, GameCore& m, int field, Real x, Real z, Real radius, int layer, int32_t v, int mode);
 int gridFieldFillRect(Simulation& sim, GameCore& m, int field, int cx0, int cz0, int cx1, int cz1, int layer, int32_t v, int mode);
-int gridFieldLayerFor(const GridFieldsData& D, int field, uint8_t owner);   // -1: no layer for this owner
 int gridFieldLayers(const GridFieldsData& D, int field);
 
 // ---- hooks into other systems
@@ -109,6 +106,5 @@ Real gridFieldSpeedMul(Simulation& sim, const GameCore& m, Vec3 pos, uint8_t own
 // vision: occluders over the map cells / reveal cells to players
 void gridFieldVisionBlockers(Simulation& sim, const std::function<void(int x, int y, int64_t h)>& raise);   // h: 1/64 units
 void gridFieldReveal(Simulation& sim, const std::function<void(uint8_t, size_t)>& see);
-void gridFieldApplyEffect(Simulation& sim, GameCore& m, const EffectDef& e, const EffectCtx& ctx);   // EffectKind::Field
 
 } // namespace nemi::game

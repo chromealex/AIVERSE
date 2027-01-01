@@ -10,11 +10,11 @@
 //
 // Unset or empty: the normal foreground window, except for runs started by a coding agent or CI (agentRunFromEnv),
 // which default to NEMI_NO_FOCUS; "0" always asks for the normal foreground window. Studio also accepts --no-focus / --background, which set the
-// variables for itself and every game it starts. Pure header: platform layers (PlatformMac.mm, PlatformWin32.cpp,
-// PlatformLinux.cpp), Studio shells and launchers share the parsing; no OS calls here.
+// variables for itself and every game it starts. Platform layers (PlatformMac.cpp, PlatformWin32.cpp, PlatformLinux.cpp),
+// Studio shells and launchers share these rules (engine/fledge/host_rules.fdg).
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
+#include <functional>
 
 namespace nemi::platform {
 
@@ -27,16 +27,9 @@ enum class WindowPresence : uint8_t {
 inline constexpr const char* kNoFocusEnv = "NEMI_NO_FOCUS";
 inline constexpr const char* kBackgroundEnv = "NEMI_BACKGROUND";
 
-inline bool windowFlagOn(const char* value) { return value && *value && std::strcmp(value, "0") != 0; }
-
 // Background wins over NoFocus. agentRun: the process was started by a coding agent or CI (see agentRunFromEnv);
 // such runs default to NoFocus unless NEMI_NO_FOCUS is set explicitly ("0" asks for the normal foreground window).
-inline WindowPresence windowPresenceFrom(const char* background, const char* noFocus, bool agentRun = false) {
-    if (windowFlagOn(background)) return WindowPresence::Background;
-    if (windowFlagOn(noFocus)) return WindowPresence::NoFocus;
-    if (noFocus && *noFocus) return WindowPresence::Foreground;   // explicit "0"
-    return agentRun ? WindowPresence::NoFocus : WindowPresence::Foreground;
-}
+WindowPresence windowPresenceFrom(const char* background, const char* noFocus, bool agentRun = false);
 
 // Variables that agent shells and CI set for every command they run: Claude Code (CLAUDECODE), Codex (CODEX_SANDBOX),
 // CI services (CI, GITHUB_ACTIONS) and NEMI_AGENT for other tools. A game or Studio started from such a shell
@@ -44,12 +37,7 @@ inline WindowPresence windowPresenceFrom(const char* background, const char* noF
 // starts apps with a fresh environment): agents start the executable inside the bundle, or `open -g --env ...`.
 inline constexpr const char* kAgentRunEnv[] = {"CLAUDECODE", "CODEX_SANDBOX", "CI", "GITHUB_ACTIONS", "NEMI_AGENT"};
 
-template <class Getenv>
-bool agentRunFrom(Getenv&& get) {
-    for (const char* name : kAgentRunEnv)
-        if (windowFlagOn(get(name)) && std::strcmp(get(name), "false") != 0) return true;
-    return false;
-}
+bool agentRunFrom(const std::function<const char*(const char* name)>& get);
 
 inline bool agentRunFromEnv() { return agentRunFrom([](const char* n) { return std::getenv(n); }); }
 
@@ -62,12 +50,7 @@ inline bool windowTakesFocus(WindowPresence p) { return p == WindowPresence::For
 
 // Command-line form for apps that parse their own arguments (Studio): "--no-focus" / "--background".
 // Returns the presence the argument asks for, or Foreground when it is not one of them.
-inline WindowPresence windowPresenceArgument(const char* arg) {
-    if (!arg) return WindowPresence::Foreground;
-    if (std::strcmp(arg, "--no-focus") == 0) return WindowPresence::NoFocus;
-    if (std::strcmp(arg, "--background") == 0) return WindowPresence::Background;
-    return WindowPresence::Foreground;
-}
+WindowPresence windowPresenceArgument(const char* arg);
 
 // Environment variable and value that select a presence for this process and its children (Foreground: none).
 inline const char* windowPresenceEnvName(WindowPresence p) {

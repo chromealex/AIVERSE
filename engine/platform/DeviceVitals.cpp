@@ -1,17 +1,13 @@
+// Linux, Android and Windows tell it in Fledge (engine/system/fledge/vitals.fdg).
 #include "DeviceVitals.h"
+#include "HostRules.h"
 
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include <mutex>
+#include <string>
 #include <thread>
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten.h>
-#elif defined(_WIN32)
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
-#include <windows.h>
 #elif defined(__APPLE__)
 #include <TargetConditionals.h>
 #include <mach/mach.h>
@@ -21,54 +17,27 @@
 #include <sys/types.h>
 #include <unistd.h>
 #else
-#include <sys/utsname.h>
-#include <unistd.h>
-#if defined(__ANDROID__)
-#include <dlfcn.h>
-#include <sys/system_properties.h>
-#endif
+#include "engine/system/fledge/Glue.h"
 #endif
 
 namespace nemi::platform {
 
-#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#if !defined(__EMSCRIPTEN__) && !defined(__APPLE__)
 namespace {
-// "MemAvailable:  123456 kB" -> MiB, < 0 when absent
-double meminfoMiB(const char* key) {
-    FILE* f = std::fopen("/proc/meminfo", "r");
-    if (!f) return -1;
-    char line[256];
-    double out = -1;
-    const size_t n = std::strlen(key);
-    while (std::fgets(line, sizeof line, f)) {
-        if (std::strncmp(line, key, n) == 0 && line[n] == ':') { out = std::atof(line + n + 1) / 1024.0; break; }
-    }
-    std::fclose(f);
-    return out;
-}
-}  // namespace
-#endif
+using namespace native;
 
-#if defined(__ANDROID__)
-namespace {
-std::string prop(const char* name) {
-    char v[PROP_VALUE_MAX] = {};
-    return __system_property_get(name, v) > 0 ? std::string(v) : std::string();
+struct Told { int64_t used, free, all; };   // bytes, -1 for unknown
+Told told() {
+    const Memory memory;
+    int64_t out[3];
+#if defined(_WIN32)
+    nemi_system_fdg_memory(true, {out, 3});
+#else
+    nemi_system_fdg_memory(false, {out, 3});
+#endif
+    return {out[0], out[1], out[2]};
 }
-// AThermal_* live in libandroid from API 30; looked up at run time so older devices (minSdk below 30) still load.
-struct AThermalApi {
-    void* (*acquire)() = nullptr;
-    int (*status)(void*) = nullptr;
-    void* manager = nullptr;
-    AThermalApi() {
-        void* lib = dlopen("libandroid.so", RTLD_NOW | RTLD_NOLOAD);
-        if (!lib) lib = dlopen("libandroid.so", RTLD_NOW);
-        if (!lib) return;
-        acquire = reinterpret_cast<void* (*)()>(dlsym(lib, "AThermal_acquireManager"));
-        status = reinterpret_cast<int (*)(void*)>(dlsym(lib, "AThermal_getCurrentThermalStatus"));
-        if (acquire && status) manager = acquire();
-    }
-};
+double miB(int64_t bytes) { return bytes < 0 ? -1 : double(bytes) / (1024.0 * 1024.0); }
 }  // namespace
 #endif
 
@@ -97,15 +66,6 @@ MemoryVitals memoryVitals() {
 #if defined(__EMSCRIPTEN__)
     // the wasm heap is the process footprint the page controls; the browser reports no available memory
     m.rssMiB = nemi_vitals_heap_bytes() / (1024.0 * 1024.0);
-#elif defined(_WIN32)
-    using GetInfo = BOOL(WINAPI*)(HANDLE, void*, DWORD);
-    struct Counters { DWORD cb; DWORD faults; SIZE_T peakWs, ws, a, b, c, d, pagefile, peakPagefile; } pmc{};
-    pmc.cb = sizeof pmc;
-    static GetInfo get = reinterpret_cast<GetInfo>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "K32GetProcessMemoryInfo")));
-    if (get && get(GetCurrentProcess(), &pmc, sizeof pmc)) m.rssMiB = double(pmc.ws) / (1024.0 * 1024.0);
-    MEMORYSTATUSEX st{};
-    st.dwLength = sizeof st;
-    if (GlobalMemoryStatusEx(&st)) m.availMiB = double(st.ullAvailPhys) / (1024.0 * 1024.0);
 #elif defined(__APPLE__)
     task_vm_info_data_t info{};
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
@@ -118,27 +78,20 @@ MemoryVitals memoryVitals() {
         host_statistics64(mach_host_self(), HOST_VM_INFO64, reinterpret_cast<host_info64_t>(&vm), &vmCount) == KERN_SUCCESS)
         m.availMiB = double(uint64_t(vm.free_count + vm.inactive_count) * page) / (1024.0 * 1024.0);
 #else
-    if (FILE* f = std::fopen("/proc/self/statm", "r")) {
-        unsigned long long size = 0, resident = 0;
-        if (std::fscanf(f, "%llu %llu", &size, &resident) == 2) m.rssMiB = double(resident) * double(sysconf(_SC_PAGESIZE)) / (1024.0 * 1024.0);
-        std::fclose(f);
-    }
-    m.availMiB = meminfoMiB("MemAvailable");
+    const Told t = told();
+    m.rssMiB = miB(t.used);
+    m.availMiB = miB(t.free);
 #endif
     return m;
 }
 
 ThermalState thermalState() {
 #if defined(__ANDROID__)
-    static AThermalApi api;
-    if (!api.manager) return ThermalState::Unknown;
-    switch (api.status(api.manager)) {   // ATHERMAL_STATUS_NONE 0, LIGHT 1, MODERATE 2, SEVERE 3, CRITICAL 4, EMERGENCY 5, SHUTDOWN 6
-        case 0: case 1: return ThermalState::Nominal;
-        case 2: return ThermalState::Fair;
-        case 3: return ThermalState::Serious;
-        case 4: case 5: case 6: return ThermalState::Critical;
-        default: return ThermalState::Unknown;
-    }
+    static std::mutex one;
+    static int64_t row[2];
+    const std::lock_guard lock(one);
+    const Memory memory;
+    return ThermalState(detail::heatLevel(nemi_system_fdg_android_heat({row, 2}), true));   // ATHERMAL_STATUS_NONE 0 ... SHUTDOWN 6
 #elif defined(__APPLE__)
     // [[NSProcessInfo processInfo] thermalState]: nominal 0, fair 1, serious 2, critical 3 (macOS 10.10.3+, iOS 11+)
     Class cls = objc_getClass("NSProcessInfo");
@@ -146,14 +99,7 @@ ThermalState thermalState() {
     id info = reinterpret_cast<id (*)(Class, SEL)>(objc_msgSend)(cls, sel_registerName("processInfo"));
     SEL sel = sel_registerName("thermalState");
     if (!info || !class_respondsToSelector(object_getClass(info), sel)) return ThermalState::Unknown;
-    const long state = reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(info, sel);
-    switch (state) {
-        case 0: return ThermalState::Nominal;
-        case 1: return ThermalState::Fair;
-        case 2: return ThermalState::Serious;
-        case 3: return ThermalState::Critical;
-        default: return ThermalState::Unknown;
-    }
+    return ThermalState(detail::heatLevel(int(reinterpret_cast<long (*)(id, SEL)>(objc_msgSend)(info, sel)), false));
 #else
     return ThermalState::Unknown;
 #endif
@@ -164,20 +110,6 @@ DeviceDescription deviceDescription() {
     d.cpuCores = int(std::thread::hardware_concurrency());
 #if defined(__EMSCRIPTEN__)
     d.ramMiB = int64_t(nemi_vitals_device_memory_gib() * 1024.0);
-#elif defined(_WIN32)
-    MEMORYSTATUSEX st{};
-    st.dwLength = sizeof st;
-    if (GlobalMemoryStatusEx(&st)) d.ramMiB = int64_t(st.ullTotalPhys / (1024ull * 1024ull));
-    using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
-    if (auto fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")))) {
-        OSVERSIONINFOW v{};
-        v.dwOSVersionInfoSize = sizeof v;
-        if (fn(&v) == 0) {
-            char buf[48];
-            std::snprintf(buf, sizeof buf, "%lu.%lu.%lu", v.dwMajorVersion, v.dwMinorVersion, v.dwBuildNumber);
-            d.os = buf;
-        }
-    }
 #elif defined(__APPLE__)
     uint64_t mem = 0;
     size_t len = sizeof mem;
@@ -189,14 +121,15 @@ DeviceDescription deviceDescription() {
     d.model = sysctlString("hw.model");     // "MacBookPro18,1"
 #endif
 #else
-    const double total = meminfoMiB("MemTotal");
-    if (total > 0) d.ramMiB = int64_t(total);
-#if defined(__ANDROID__)
-    d.os = prop("ro.build.version.release");
-    d.model = prop("ro.product.model");
+    if (const int64_t all = told().all; all > 0) d.ramMiB = all / (1024 * 1024);
+    const Memory memory;
+#if defined(_WIN32)
+    nemi_system_fdg_windows_version(into(d.os));
+#elif defined(__ANDROID__)
+    nemi_system_fdg_android_property(given("ro.build.version.release"), into(d.os));
+    nemi_system_fdg_android_property(given("ro.product.model"), into(d.model));
 #else
-    utsname u{};
-    if (uname(&u) == 0) d.os = u.release;
+    nemi_system_fdg_linux_release(into(d.os));
 #endif
 #endif
     return d;

@@ -1,0 +1,64 @@
+// Rules "raid" at the start of a match: the points of the map, and who of the players is a raider.
+use game/match_start as start
+use game/num
+use game/num_packet
+use game/pairs
+use game/pools
+use game/raid
+use game/raid_data
+use game/raid_queries
+use game/rules_match
+use game_data
+use hashes
+use packet
+use rules_doc
+use rules_packets
+use rules_raid
+
+const _SEED: u64 = 14695981039346656037
+
+// The map changes a copy: other matches read the same rules.
+fn _rules(s: start.Start) -> raid_data.RaidRules! {
+	let to = packet.new_packet()
+	rules_packets.put_raid_rules(s.r.b, to, s.read.raid)
+	let usual = s.read.raid
+	s.read.raid = rules_packets.take_raid_rules(packet.opened(to.n), num.one())
+	if let own = rules_raid.raid_rules_for_map(s.r.b, s.read, s.map_) {
+		s.read.raid = usual
+		return rules_match.raid_rules(own)
+	} else why {
+		s.read.raid = usual
+		fail(why)
+	}
+}
+
+// The seed and the map as a text: receipts of this match carry it.
+fn _match(s: start.Start) -> u64 {
+	let text = rules_doc.json(s.r.b, s.map_)
+	return hashes.fnv64_bytes(hashes.fnv64_word(hashes.fnv64_word(_SEED, s.seed, 8), u64(len(text)), 4), game_data.bytes_of(text))
+}
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = _rules(s)?
+	g.raid_rules = rules_ // kept without the block too: it tells who is a raider
+	for seat in start.seats(g) { pools.drop(g.raid_player, seat) }
+	if !rules_.enabled { return }
+	let points = map(rules_.points, p => raid.RaidPointState { phase: 0, until: 0, fill: num.zero(), used: 0, caller: 0, x: p.x, z: p.z })
+	g.raid_store = raid.RaidStore { phase: 0, phase_tick: 0, end_tick: 0, winner_team: -1, points, channels: [], match_id: _match(s) }
+	let kinds = len(start.rules_of(s).resources)
+	for seat in start.seats(g) {
+		let info = pools.get(g.player_info, seat)
+		if len(raid_queries.raiders_of(g, info.slot))==0 { continue }
+		let p = raid.new_raid_player()
+		p.slot = info.slot
+		p.team = info.team
+		p.had_raider = true
+		p.carried_res = array(kinds, num.zero())
+		p.secured_res = array(kinds, num.zero())
+		p.obj_progress = array(len(rules_.objectives), 0)
+		p.obj_done = array(len(rules_.objectives), 0)
+		pools.put(g.raid_player, seat, p)
+	}
+	return
+}

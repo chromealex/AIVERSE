@@ -1,0 +1,500 @@
+// Fur for models: the short hair as a texture that repeats, and tufts of triangles that stand out of a mesh
+// (libraries/include/nemilib/modeling/Fur.h).
+// GPU-TWIN: the texture has one, engine/compute/shaders/fur.fdg, compared in tests/render/compute_gpu_modeling_bake_fixture.h; the
+// tufts are placed once for a model.
+use answer
+use element_mesh
+use game_data as data
+use map_noise
+use math
+use mesh_brush
+use model_draft
+use paint_bake
+
+value struct FurTile {
+	size, columns, rows, seed: int
+	density, comb, variation: f32
+	style: f32 // 0 plain, 1 long, 2 spots, 3 waves
+	hidden: f32 // how dark the gaps are
+	unused1, unused2, unused3: f32
+}
+
+fn usual() -> FurTile = FurTile { size: 256, columns: 64, rows: 12, seed: 7, density: 0.8, comb: 0.35, variation: 0.6, style: 0.0, hidden: 0.0, unused1: 0.0, unused2: 0.0, unused3: 0.0 }
+
+value struct FurSpot {
+	tone, covered, across, along: f32
+}
+
+fn _mixed(x: long) -> long = long(map_noise.hash(u64(x)))
+
+fn _value(i, j, columns, rows: int, seed: long) -> f32 {
+	return f32(int(_mixed(long((j+rows)%rows*columns+(i+columns)%columns)^seed)>>8))/f32(8388608.0)-1.0
+}
+
+// From -1 to 1, the same again after 1 along each side.
+fn noise(at_x, at_y: f32, columns, rows: int, seed: long) -> f32 {
+	var x: f32 = at_x*f32(columns)
+	var y: f32 = at_y*f32(rows)
+	let i = int(floor(x))
+	let j = int(floor(y))
+	x -= f32(i)
+	y -= f32(j)
+	x *= x*(3.0-2.0*x)
+	y *= y*(3.0-2.0*y)
+	return (1.0-y)*((1.0-x)*_value(i, j, columns, rows, seed)+x*_value(i+1, j, columns, rows, seed))+y*((1.0-x)*_value(i, j+1, columns, rows, seed)+x*_value(i+1, j+1, columns, rows, seed))
+}
+
+// How much the tufts on one side hide a place: two of them are looked at, each hides what is below the line to its top.
+fn _hidden_by(x, y, dx, dy, height: f32, seed: long) -> f32 {
+	let a: f32 = noise(x+dx, y+dy, 22, 6, seed)-height
+	let b: f32 = noise(x+3.0*dx, y+3.0*dy, 22, 6, seed)-height
+	let slope: f32 = max(f32(0.0), max(3.6*a, 1.2*b))
+	return slope*slope/(1.0+slope*slope)
+}
+
+fn _byte(h: long, down: int) -> f32 = f32(int(h>>down&255))
+
+// x and y in hairs.
+fn spot(t: FurTile, at_x, at_y: f32) -> FurSpot {
+	let long_hair = t.style>0.0
+	let seed = long(t.seed)&0xffffffff
+	var x = at_x
+	var y = at_y
+	var shade: f32 = 1.0
+	var hidden: f32 = 0.0
+	var bend_x: f32 = 0.0
+	var bend_y: f32 = 0.0
+	var lock: f32 = 0.0
+	var fine: f32 = 0.0
+	if long_hair {
+		let u: f32 = x/f32(t.columns)
+		let v: f32 = y/f32(t.rows)
+		let drift: f32 = noise(u, v, 5, 4, _low(seed+7))+0.28*noise(u, v, 14, 9, _low(seed+12))
+		let bend: f32 = f32(t.style==3.0 ? 0.058 : 0.024)*drift
+		let s: f32 = u+bend
+		let group = _low(seed+23)
+		let grouped = noise(s, v, 22, 6, group)
+		let strength: f32 = t.hidden*t.density
+		if strength>0.0 {
+			let left = _hidden_by(s, v, -0.014, 0.0, grouped, group)
+			let right = _hidden_by(s, v, 0.014, 0.0, grouped, group)
+			let down = _hidden_by(s, v, 0.0, -0.038, grouped, group)
+			let up = _hidden_by(s, v, 0.0, 0.038, grouped, group)
+			hidden = strength*(0.34*(left+right)+0.16*(down+up))
+			bend_x = strength*(left-right)
+			bend_y = 0.55*strength*(down-up)
+		}
+		let strands = noise(s+0.005*grouped, v, 73, 11, _low(seed+47))
+		lock = 0.56*grouped+0.44*strands
+		fine = noise(s+0.004*strands, v, 196, 19, _low(seed+92))
+		x = (s+0.0045*grouped)*f32(t.columns)
+		y += 0.55*strands
+		if t.style==2.0 {
+			let spot: f32 = noise(u+0.4*bend, v, 7, 5, _low(seed+61))+0.21*lock+0.13*fine
+			shade = 0.028+0.972*_part(0.85-3.2*spot)
+		}
+	}
+	let ix = int(floor(x))
+	let iy = int(floor(y))
+	var depth: f32 = 0.0
+	var pigment: f32 = 0.0
+	var slope: f32 = 0.0
+	var along: f32 = 0.0
+	for j in iy-1..iy+2 {
+		let row = (j+2*t.rows)%t.rows
+		for i in ix-1..ix+2 {
+			let column = (i+2*t.columns)%t.columns
+			for lane in 0..3 {
+				let h = _mixed(seed^long((row*t.columns+column)*3+lane))
+				let top = _byte(h, 24)
+				let shorter: f32 = long_hair ? 0.9+0.54*top/255.0 : 1.25+0.5*top/255.0
+				let v: f32 = (y-f32(j)-0.1-0.8*_byte(h, 0)/255.0)*shorter
+				if abs(v)>=1.0 { continue }
+				let lean: f32 = t.comb*0.45+(_byte(h, 16)/255.0-0.5)*f32(long_hair ? 1.34 : 0.52)
+				let curve: f32 = long_hair ? 0.24*f32(lane-1)*(1.0-v*v) : f32(0.0)
+				let u: f32 = x-f32(i)-0.1-0.8*_byte(h, 8)/255.0-lean*v-curve
+				let width: f32 = (long_hair ? 0.13+0.13*t.density : 0.16+0.14*t.density)*(1.0-v*v)
+				if abs(u)>=width { continue }
+				let r: f32 = u/width
+				let w: f32 = (1.0-r*r)*(1.0-v*v)*t.density*3.0
+				let shine: f32 = _byte(h, 3)/255.0
+				let colour: f32 = long_hair ? 0.38+0.24*v+t.variation*(shine*shine-0.33) : min(max(0.75+0.22*v+t.variation*(top/255.0-0.5)*0.5, 0.2), 1.0)
+				depth += w
+				pigment += w*colour
+				slope += w*r
+				along += w*(v*0.25-r*lean)
+			}
+		}
+	}
+	let covered: f32 = 1.0-math.expf(-depth)
+	let scale: f32 = covered/max(depth, f32(1e-6))
+	var tone: f32 = 0.32*(1.0-covered)+pigment*scale
+	if long_hair {
+		let value: f32 = 0.075*(1.0-covered)+pigment*scale
+		let shadow: f32 = 0.66+t.variation*(0.5*lock+0.25*fine)
+		tone = shade*(0.038+1.82*max(f32(0.02), value)*shadow*shadow)
+	}
+	return FurSpot { tone: _part(tone)*(1.0-hidden), covered, across: slope*scale+bend_x, along: along*scale+bend_y }
+}
+
+fn _low(x: long) -> long = x&0xffffffff
+fn _part(x: f32) -> f32 = min(max(x, 0.0), 1.0)
+
+// A pixel is the mean of 4 places.
+fn pixel(t: FurTile, index: int) -> FurSpot {
+	var tone: f32 = 0.0
+	var covered: f32 = 0.0
+	var across: f32 = 0.0
+	var along: f32 = 0.0
+	for k in 0..4 {
+		let u: f32 = (f32(index%t.size)+0.25+0.5*f32(k&1))/f32(t.size)
+		let v: f32 = (f32(index/t.size)+0.25+0.5*f32(k>>1))/f32(t.size)
+		let s = spot(t, u*f32(t.columns), v*f32(t.rows))
+		tone += 0.25*s.tone
+		covered += 0.25*s.covered
+		across += 0.25*s.across
+		along += 0.25*s.along
+	}
+	return FurSpot { tone, covered, across, along }
+}
+
+// The pixels from `first` on as pictures in RGBA: grey, and which way the hair faces if `normals` has room. Light places get
+// brighter by `gain` more slowly than dark ones, so that white stays white.
+fn paint(t: FurTile, gain, relief: f32, first, count: int, colours, normals: [u8]) { _paint(t, gain, relief, first, count, 0, colours, normals) }
+
+// The same into lists that begin with the pixel `first`.
+fn paint_part(t: FurTile, gain, relief: f32, first, count: int, colours, normals: [u8]) { _paint(t, gain, relief, first, count, first, colours, normals) }
+
+fn _paint(t: FurTile, gain, relief: f32, first, count, begin: int, colours, normals: [u8]) {
+	for i in first..first+count {
+		let s = pixel(t, i)
+		let grey = paint_bake.light(s.tone*gain/(1.0+(gain-1.0)*s.tone))
+		paint_bake.set(colours, i-begin, grey, grey, grey, 255)
+		if len(normals)>0 {
+			let n = mesh_brush.unit(vec3(relief*s.across, relief*s.along, 1.0))
+			paint_bake.set(normals, i-begin, paint_bake.byte(0.5+0.5*n.x), paint_bake.byte(0.5+0.5*n.y), paint_bake.byte(0.5+0.5*n.z), 255)
+		}
+	}
+}
+
+// ---- Tufts ----
+
+value struct FurTufts {
+	count, seed: int
+	flow: int // the way the hair grows by the texture: 0 v, 1 -v, 2 u, 3 -u
+	split, forked: int // 1: three blades for each instead of one spike; 1: locks have three tips
+	length, radius, comb, taper, lay, repeat, along, lock_width, guard, clump, softness, fade: f32
+}
+
+fn _within(s: data.Node, name: str, other, low, high: f32, wrong: str) -> f32! {
+	let x = answer.small_as(s, name, other, "fur."+name)?
+	if !(x>=low&&x<=high) { fail(wrong) }
+	return x
+}
+
+// The tufts that "fur" of a node asks for (docs/modeling.md, "Fur").
+fn asked(s: data.Node) -> FurTufts! {
+	let count = answer.exact(s, "tufts", 384, 0, 2048, "fur.tufts must be an integer in [0,2048]")?
+	let length = answer.small_as(s, "length", 0.035, "fur.length")?
+	let radius = answer.small_as(s, "radius", 0.003, "fur.radius")?
+	if !(length>=0.0001&&length<=1.0&&radius>=0.00001&&radius<=length*0.5) { fail("fur requires length 0.0001..1 m and radius 0.00001..length/2") }
+	let comb = answer.small_as(s, "comb", 0.35, "fur.comb")?
+	let flow = match data.member(s, "flow").kind==data.NOTHING&&!data.has_name(s, "flow") ? "v" : data.text_in(s, "flow", "") {
+		"v" => 0
+		"-v" => 1
+		"u" => 2
+		"-u" => 3
+		_ => fail("fur.flow must be u, -u, v or -v")
+	}
+	let bent = "fur requires taper -0.95..0.95 and lay 0..3"
+	let taper = _within(s, "taper", 0.0, -0.95, 0.95, bent)?
+	let lay = _within(s, "lay", 0.65, 0.0, 3.0, bent)?
+	let repeat = _within(s, "repeat", 1.0, 0.125, 32.0, "fur.repeat must be in [0.125,32]")?
+	let along = _within(s, "along", repeat, 0.125, 32.0, "fur.along must be in [0.125,32]")?
+	let lock_width = _within(s, "lockWidth", 0.0, 0.0, length, "fur.lockWidth must be in [0,length]")?
+	if data.has_name(s, "splitTips")&&data.member(s, "splitTips").kind!=data.TRUTH { fail("fur.splitTips must be boolean") }
+	let guard = _within(s, "guard", 0.0, 0.0, 1.0, "fur.guard must be in [0,1]")?
+	let clump = _within(s, "clump", 0.0, 0.0, 1.0, "fur.clump must be in [0,1]")?
+	let softness = _within(s, "softness", 0.0, 0.0, 1.0, "fur.softness must be in [0,1]")?
+	let fade = _within(s, "fade", 0.0, -1.0, 1.0, "fur.fade must be in [-1,1]")?
+	let split = data.text_in(s, "style", "short")!="short"
+	return FurTufts { count: count, seed: answer.whole(s, "seed", 7), flow: flow, split: split ? 1 : 0, forked: answer.truth(s, "splitTips", false) ? 1 : 0, length, radius, comb, taper, lay, repeat, along, lock_width, guard, clump, softness, fade }
+}
+
+struct _Grown {
+	points: [model_draft.DraftVertex]
+	corners: [int]
+	n, m: int
+	base: int // how many points the mesh had
+}
+
+// How far along the growth a place is, over the whole mesh.
+value struct _Span {
+	first, last: f32
+}
+
+fn _progress(s: _Span, y: f32) -> f32 = _part((y-s.first)/max(s.last-s.first, f32(1e-6)))
+
+fn _channel(c, down: int) -> f32 = f32(c>>down&255)
+fn _whole(r, g, b: int) -> int = int((long(0xff)<<24|long(b)<<16|long(g)<<8|long(r))<<32>>32)
+
+fn _times(c: int, k, more: f32) -> int = _whole(int(k*_channel(c, 0)+more), int(k*_channel(c, 8)+more), int(k*_channel(c, 16)+more))
+
+fn _faded(f: FurTufts, s: _Span, y: f32, c: int) -> int {
+	if f.fade==0.0 { return c }
+	let t: f32 = f.fade<0.0 ? 1.0-_progress(s, y) : _progress(s, y)
+	let m: f32 = 1.0-abs(f.fade)*t*t*(3.0-2.0*t)
+	return _times(c, m, 0.5)&0xffffff|c&~0xffffff
+}
+
+// Turns the texture so that v is the way of the hair, and darkens the root or the tip side. Gives the span.
+fn dress(f: FurTufts, points: [model_draft.DraftVertex]) -> vec2 {
+	var s = _Span { first: math.INF, last: -math.INF }
+	for i in 0..len(points) {
+		let u = points[i].u
+		let v = points[i].v
+		points[i].u = (f.flow==2 ? -v : f.flow==3 ? v : f.flow==1 ? -u : u)*f.repeat
+		points[i].v = (f.flow==2 ? u : f.flow==3 ? -u : f.flow==1 ? -v : v)*f.along
+		s = _Span { first: min(s.first, points[i].v), last: max(s.last, points[i].v) }
+	}
+	if f.fade!=0.0 {
+		for i in 0..len(points) { points[i].colour = _faded(f, s, points[i].v, points[i].colour) }
+	}
+	return vec2(s.first, s.last)
+}
+
+fn _at(p: model_draft.DraftVertex) -> vec3 = vec3(p.x, p.y, p.z)
+fn _normal(p: model_draft.DraftVertex) -> vec3 = vec3(p.nx, p.ny, p.nz)
+
+fn _long(v: vec3) -> f32 = f32(math.sqrt(dot(v, v)))
+
+fn _point(at, n: vec3, u, v: f32, colour: int) -> model_draft.DraftVertex {
+	return model_draft.DraftVertex { x: at.x, y: at.y, z: at.z, nx: n.x, ny: n.y, nz: n.z, u, v, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour, joints: 0, weights: 0 }
+}
+
+fn _add(g: _Grown, p: model_draft.DraftVertex) {
+	g.points[g.n] = p
+	g.n++
+}
+
+fn _face(g: _Grown, a, b, c: int) {
+	g.corners[g.m] = g.base+a
+	g.corners[g.m+1] = g.base+b
+	g.corners[g.m+2] = g.base+c
+	g.m += 3
+}
+
+// Turned so that it is seen from where `n` goes.
+fn _out(g: _Grown, a, b, c: int, n: vec3) {
+	let p = _at(g.points[a])
+	if dot(cross(_at(g.points[b])-p, _at(g.points[c])-p), n)<0.0 { _face(g, a, c, b) } else { _face(g, a, b, c) }
+}
+
+value struct _Lock {
+	root, n, across, tangent: vec3
+	u, v: f32
+	pigment: int
+	width, tint: f32
+}
+
+fn _peak(c: int) -> int = max(max(c&255, c>>8&255), max(c>>16&255, 1))
+
+fn _lock_point(g: _Grown, l: _Lock, middle: vec3, dx, dy, gain: f32) {
+	let k: f32 = min(f32(255.0)/f32(_peak(l.pigment)), gain*l.tint)
+	let n = mesh_brush.unit(l.n+l.across*(dx*0.066)+l.tangent*(0.087*dy-0.035))
+	_add(g, _point(middle+l.across*(0.5*l.width*dx), n, l.u+0.012*dx, l.v+0.095*dy, _times(l.pigment, k, 0.5)))
+}
+
+fn _fork(g: _Grown, l: _Lock, growth: vec3, bend, lean, loft, t, dx, height, shade: f32) {
+	_lock_point(g, l, l.root+growth*t+l.n*(bend*height), dx+lean, t, shade+0.12*loft)
+}
+
+// A bent lock of nine points: two flat pieces and a tip, or an arch with three tips.
+fn _lock(g: _Grown, l: _Lock, tip: vec3, bend, wave, loft: f32, forked: bool, apart: f32) {
+	let growth = tip-l.root
+	let middle = l.root+growth*0.46+l.n*bend+l.across*(0.21*l.width*wave)
+	let foot = l.root-l.n*(bend*0.85)
+	let start = g.n
+	if forked {
+		let lean: f32 = 0.18*wave
+		_lock_point(g, l, foot, -1.0, 0.0, 0.78)
+		_lock_point(g, l, foot, 1.0, 0.0, 0.78)
+		_lock_point(g, l, middle, -0.84, 0.46, 0.95)
+		_lock_point(g, l, middle+l.n*(0.28*bend), -0.31, 0.46, 1.01)
+		_lock_point(g, l, middle+l.n*(0.32*bend), 0.24, 0.46, 1.03)
+		_lock_point(g, l, middle, 0.81, 0.46, 0.97)
+		_fork(g, l, growth, bend, lean, loft, 0.74+0.22*apart, -0.64, 0.45+0.33*apart, 1.09)
+		_fork(g, l, growth, bend, lean, loft, 1.0, 0.04, 1.16, 1.17)
+		_fork(g, l, growth, bend, lean, loft, 0.95-0.19*apart, 0.61, 0.88-0.42*apart, 1.11)
+		_out(g, start, start+1, start+3, l.n)
+		_out(g, start, start+3, start+2, l.n)
+		_out(g, start+1, start+4, start+3, l.n)
+		_out(g, start+1, start+5, start+4, l.n)
+		for i in 0..3 { _out(g, start+2+i, start+3+i, start+6+i, l.n) }
+		return
+	}
+	_lock_point(g, l, foot, -1.0, 0.0, 0.78)
+	_lock_point(g, l, foot, 1.0, 0.0, 0.78)
+	_lock_point(g, l, middle, -0.51, 0.46, 0.98)
+	_add(g, g.points[start+1])
+	_lock_point(g, l, middle, 0.51, 0.46, 1.02)
+	_add(g, g.points[start+2])
+	_add(g, g.points[start+2])
+	_add(g, g.points[start+4])
+	_lock_point(g, l, tip, 0.0, 1.0, 1.12+0.21*loft)
+	for i in 0..3 { _out(g, start+3*i, start+3*i+1, start+3*i+2, l.n) }
+}
+
+fn _chance(i, lane: int, mixed_seed: long) -> f32 = f32(int(_mixed(long(i)*4+long(lane)^mixed_seed)>>8))/f32(16777216.0)
+
+// The first place in a rising list whose sum is over `x`; for x at the end or behind it the last one that adds something.
+fn _find(sums: [f64], x, total: f64) -> int {
+	var low = 0
+	var high = len(sums)
+	while low<high {
+		let middle = (low+high)/2
+		if x>=total ? sums[middle]>=total : sums[middle]>x { high = middle } else { low = middle+1 }
+	}
+	return low
+}
+
+// Tufts on the chosen triangles, evenly over their area: fewer tufts are always the first ones of more. `points` and `corners` get
+// what is new; `made` how many there are of both. Nothing if the triangles have no area.
+fn grow(f: FurTufts, span: vec2, mesh: [model_draft.DraftVertex], triangles: [int], chosen: [u32], points: [model_draft.DraftVertex], corners, made: [int]) -> bool {
+	let split = f.split!=0
+	// Each blade covers a part of the texture: one place of it would pick a single pixel where the surface below shows a mean.
+	let soft: f32 = split ? f.softness : f32(0.0)
+	let grouped = split&&f.clump>0.0
+	let half_u: f32 = 0.0006+soft*0.008
+	let long_v: f32 = 0.006+soft*0.064
+	let root_normal: f32 = split ? 0.22*(1.0-soft) : f32(0.5)
+	let root_shade = split ? 204+int(46.0*soft+0.5) : 176
+	let sums: [f64] = []
+	var total = 0.0
+	for i in 0..len(chosen) {
+		if chosen[i]!=0 {
+			let a = _at(mesh[triangles[3*i]])
+			let area = _long(cross(_at(mesh[triangles[3*i+1]])-a, _at(mesh[triangles[3*i+2]])-a))
+			if area>1e-10 { total += f64(area) }
+		}
+		push(sums, total)
+	}
+	if !(total>0.0&&total<math.INF) { return false }
+	let seed = _mixed(long(f.seed)&0xffffffff)
+	let noise_seed = long(f.seed)&0xffffffff
+	let phase = f64(seed)/4294967296.0
+	let g = _Grown { points: points, corners: corners, n: 0, m: 0, base: len(mesh) }
+	let s = _Span { first: span.x, last: span.y }
+	let roots = split ? 3*f.count : f.count
+	var i = 0
+	while i<roots {
+		let turn = f64(paint_bake.even(u32(i)))+phase
+		let face = _find(sums, (turn-floor(turn))*total, total)
+		let a = mesh[triangles[3*face]]
+		let b = mesh[triangles[3*face+1]]
+		let c = mesh[triangles[3*face+2]]
+		let r: f32 = math.sqrt(_chance(i, 0, seed))
+		let x: f32 = 1.0-r
+		let y: f32 = r*_chance(i, 1, seed)
+		let z: f32 = r-y
+		let root = _at(a)*x+_at(b)*y+_at(c)*z
+		let u: f32 = a.u*x+b.u*y+c.u*z
+		let v: f32 = a.v*x+b.v*y+c.v*z
+		let pigment = _whole(int(_mix(a.colour, b.colour, c.colour, 0, x, y, z)+0.5), int(_mix(a.colour, b.colour, c.colour, 8, x, y, z)+0.5), int(_mix(a.colour, b.colour, c.colour, 16, x, y, z)+0.5))
+		let du = _at(b)-_at(a)
+		let dv = _at(c)-_at(a)
+		let face_normal = mesh_brush.unit(cross(du, dv))
+		var n = mesh_brush.unit(_normal(a)*x+_normal(b)*y+_normal(c)*z)
+		if dot(n, face_normal)<0.5 { n = face_normal }
+		var side = element_mesh.across(n)
+		var up = cross(n, side)
+		let det: f32 = (b.u-a.u)*(c.v-a.v)-(b.v-a.v)*(c.u-a.u)
+		let hand: f32 = det<0.0 ? -1.0 : 1.0
+		if abs(det)>1e-8 {
+			let tangent = (du*(c.v-a.v)-dv*(b.v-a.v))*hand
+			if _long(cross(n, tangent))>1e-8 {
+				side = mesh_brush.unit(tangent-n*dot(n, tangent))
+				up = cross(n, side)*hand
+			}
+		}
+		let place: f32 = _progress(s, v)
+		let scale: f32 = 1.0-abs(f.taper)*(f.taper<0.0 ? place : 1.0-place)
+		let tu: f32 = u-floor(u)
+		let tv: f32 = v-floor(v)
+		let wave: f32 = split ? noise(tu, tv, 7, 5, _low(noise_seed+7)) : f32(0.0)
+		let lean: f32 = split ? f.lay*scale*(0.59+0.66*_chance(i, 2, seed)+0.36*wave) : f.lay*scale
+		var aside: f32 = split ? 0.78*(_chance(i, 1, seed)-_chance(i, 2, seed))+0.61*wave : 0.5*(_chance(i, 2, seed)-0.5)
+		var ridge: f32 = 0.0
+		if grouped {
+			// locks across the growth: tips lean to the middle of the nearest one
+			let warped: f32 = tu+0.024*wave
+			let cu: f32 = warped-floor(warped)
+			let guide = noise(cu, tv, 22, 6, _low(noise_seed+23))
+			let over: f32 = (cu+0.008*guide)*22.0
+			let lane: f32 = over-floor(over)-0.5
+			ridge = f.clump*(0.72*guide+0.28*(1.0-4.0*abs(lane)))
+			aside += f.clump*(1.02*wave-0.79*aside-1.4*lane)
+		}
+		// some long hairs stand out of the others
+		let rank: f32 = split&&f.guard>0.0 ? _chance(i, 3, seed) : f32(0.0)
+		let loft: f32 = f.guard*rank*rank
+		let way = mesh_brush.unit(n*(1.0+0.55*loft)+up*lean+side*(f.comb*0.35+aside))
+		let part: f32 = split ? 0.5+0.52*_chance(i, 3, seed)+0.15*wave : 0.6+0.6*_chance(i, 3, seed)
+		let tip = root+way*(f.length*scale*part*(1.0+0.185*ridge+0.12*loft))
+		// behind the first quarter every second tuft is a bent lock
+		if split&&f.lock_width>0.0&&i%3==0&&i/3>=f.count/4&&(i/3-f.count/4)%2==0 {
+			let reach = _long(tip-root)
+			var grows = up
+			if abs(det)>1e-8 {
+				var guide = (dv*(b.u-a.u)-du*(c.u-a.u))*hand
+				guide = guide-n*dot(guide, n)
+				if _long(guide)>1e-8 { grows = mesh_brush.unit(guide) }
+			}
+			let direction = mesh_brush.unit(grows*0.74+up*0.26+side*(f.comb*0.1+aside*0.21))
+			let across = cross(direction, n)*hand
+			let lift: f32 = dot(way, n)*(f.forked!=0 ? 0.59+0.24*_chance(i, 1, seed) : 0.29+0.15*_chance(i, 1, seed))
+			let run = _long(way-n*dot(way, n))
+			let end = root+(direction*run+n*lift)*reach
+			let bend: f32 = (0.036+0.043*_chance(i, 2, seed))*reach
+			let slope = mesh_brush.unit(end-root)
+			let lock = _Lock {
+				root, n, across, tangent: slope-n*dot(slope, n), u, v, pigment, width: f.lock_width*scale*(0.64+0.54*_chance(i, 0, seed))
+				tint: 1.0+0.19*ridge+0.13*(_chance(i, 1, seed)-0.5)
+			}
+			_lock(g, lock, end, bend, wave, loft, f.forked!=0, _chance(i, 2, seed))
+			i += 3
+			continue
+		}
+		let base = g.n
+		for k in 0..(split ? 3 : 4) {
+			let at_end = k==(split ? 2 : 3)
+			let q = element_mesh.tube(root, tip, f.radius*scale, 0.0, 3, at_end ? 4 : split ? (k+i)%3 : k)
+			let normal: vec3 = at_end ? n : mesh_brush.unit(n+q.normal*root_normal)
+			var colour = pigment
+			if grouped {
+				let tint: f32 = (at_end ? 1.0+0.046*f.clump : f32(root_shade)/f32(255.0)*(1.0-0.12*f.clump))+0.145*ridge
+				colour = _whole(int(min(max(_channel(pigment, 0)*tint+0.5, 0.0), 255.0)), int(min(max(_channel(pigment, 8)*tint+0.5, 0.0), 255.0)), int(min(max(_channel(pigment, 16)*tint+0.5, 0.0), 255.0)))
+			} else if !at_end {
+				colour = _whole(((pigment&255)*root_shade+127)/255, ((pigment>>8&255)*root_shade+127)/255, ((pigment>>16&255)*root_shade+127)/255)
+			}
+			if split&&f.guard>0.0 {
+				// all channels by the same factor, so that a bright tip keeps its colour
+				let k: f32 = at_end ? min(f32(255.0)/f32(_peak(colour)), 1.0+loft*(0.8+0.4*ridge)) : 1.0-0.43*f.guard
+				colour = _whole(int(min(f32(255.0), _channel(colour, 0)*k+0.5)), int(min(f32(255.0), _channel(colour, 8)*k+0.5)), int(min(f32(255.0), _channel(colour, 16)*k+0.5)))
+			}
+			_add(g, _point(q.at, normal, split&&!at_end ? u+(k==0 ? -half_u : half_u) : u, split&&at_end ? v+long_v : v, colour))
+		}
+		if split {
+			let p = _at(points[base])
+			if dot(cross(_at(points[base+1])-p, tip-p), n)<0.0 { _face(g, base, base+2, base+1) } else { _face(g, base, base+1, base+2) }
+		} else {
+			for k in 0..3 { _face(g, base+k, base+(k+1)%3, base+3) }
+		}
+		i++
+	}
+	made[0] = g.n
+	made[1] = g.m
+	return true
+}
+
+fn _mix(a, b, c, down: int, x, y, z: f32) -> f32 = _channel(a, down)*x+_channel(b, down)*y+_channel(c, down)*z

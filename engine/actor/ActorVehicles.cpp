@@ -8,6 +8,7 @@
 // Vehicles without a type keep the arcade car (ActorSystems actorSystems). Passengers and gunners may shoot; the driver
 // steers. A destroyed vehicle ejects and kills its occupants.
 #include "ActorModule.h"
+#include "ActorMap.h"
 #include "engine/vehicles/VehicleSystems.h"
 #include "engine/mechanics/VehiclePersistence.h"
 #include "engine/mechanics/VehicleDrive.h"
@@ -82,17 +83,10 @@ struct ActorVehicleSystems {
             if(!od||!ov||ov->health<=0)continue;const auto* otype=ctx.owner.drive_.type(od->type);if(!otype)continue;
             auto [orad,ohalf]=shape(*otype);
             auto& a=d.controller;auto& b=od->controller;
-            if(fxAbs(a.position.y-b.position.y)>2_fx)continue;
-            Vec2 dp{a.position.x-b.position.x,a.position.z-b.position.z};auto reach=half+r+ohalf+orad;
-            if(fxAbs(dp.x)>reach||fxAbs(dp.y)>reach||dp.lengthSq()>=reach*reach)continue;
-            auto fa=lib::mechanics::vehicleDetail::forward(a.yaw),fb=lib::mechanics::vehicleDetail::forward(b.yaw);
-            Real deepest{};Vec3 normal{};
-            for(Real oa:{-half,Real{},half})for(Real ob:{-ohalf,Real{},ohalf}){
-                Vec2 v=dp+fa*oa-fb*ob;auto dist=v.length(),minD=r+orad;
-                if(dist>=minD||minD-dist<=deepest)continue;
-                deepest=minD-dist;normal=dist > Real{}?Vec3{v.x/dist,{},v.y/dist}:Vec3{-fa.x,{},-fa.y};
-            }
-            if(deepest <= Real{})continue;
+            const Real one[6]={a.position.x,a.position.y,a.position.z,a.yaw,r,half},two[6]={b.position.x,b.position.y,b.position.z,b.yaw,orad,ohalf};Real out3[3]{};
+            const fledge::detail::SmallMemory memory;
+            if(!fledge::detail::pick<Real>(nemi_fdg_people_cars_meet,nemi_fdg_people_cars_meet_float)(fledge::detail::items(std::span(out3)),fledge::detail::items(std::span<const Real>(one)),fledge::detail::items(std::span<const Real>(two))))continue;
+            const Real deepest=out3[2];const Vec3 normal{out3[0],{},out3[1]};
             auto shift=normal*(deepest/2);a.position+=shift;b.position=b.position-shift;
             auto j=vehicleResolvePair(a,b,normal,restitution);
             ov->pos=b.position;ov->velocity=b.velocity;ctx.world.notifyComponentChange<Vehicle>(o);
@@ -193,30 +187,28 @@ void ActorHost::setupVehicles(Simulation& sim,const Json& map) {
         if(!config_.vehicleTypes)throw JsonError("actor map surfaces: requires fps.vehicleTypes");
         vehicleSurfaceZones_=readVehicleSurfaceZones(map["surfaces"],drive_.surfaces,"actor map surfaces");
     }
+    using namespace fledge::detail;
+    const bool typed=config_.vehicleTypes.has_value();
+    const auto wrong=[](bool failed){if(failed)throw JsonError(nemi_fdg_error());};
     if(const auto& boxes=map["colliders"];boxes.isArray()){
-        uint32_t rotated=kRotatedColliderBase;
-        for(const auto& b:boxes.items()){
-            // rotated boxes take 12 consecutive triangle ids (setup), axis-aligned ones their own id
-            const uint32_t first=b.has("yaw")?rotated:uint32_t(b.getInt("id",0));const uint32_t count=b.has("yaw")?12u:1u;
-            if(b.has("yaw"))rotated+=12;
-            if(!b.has("surface"))continue;
-            if(!config_.vehicleTypes)throw JsonError("actor.collider.surface: requires fps.vehicleTypes");
-            auto id=vehicleSurfaceId(drive_.surfaces,b["surface"].str());
-            if(!b["surface"].isString()||id<0)throw JsonError("actor.collider.surface: unknown surface '"+b["surface"].str()+"'");
-            for(uint32_t k=0;k<count;++k)colliderSurfaces_[first+k]=id;
-        }
+        const fledge::RulesDoc doc(boxes);
+        const ThreadMemory memory;
+        wrong(pick<Real>(nemi_fdg_match_surfaces,nemi_fdg_match_surfaces_float)(doc.texts(),doc.spots(),doc.hears(),doc.tell(),typed,
+            {[](void* h,fl_str name){return vehicleSurfaceId(static_cast<ActorHost*>(h)->drive_.surfaces,text(name));},this},
+            {[](void* h,int64_t first,int32_t count,int64_t id){for(int32_t k=0;k<count;++k)static_cast<ActorHost*>(h)->colliderSurfaces_[uint32_t(first+k)]=id;},this}));
     }
     const auto& list=map["vehicles"];if(!list.isArray())return;
     World& w=sim.world();const auto entities=vehicleEntities(sim);
-    for(size_t i=0;i<list.size()&&i<entities.size();++i){
-        const auto& j=list[i];if(!j.has("type"))continue;
-        if(!config_.vehicleTypes)throw JsonError("actor vehicle.type: requires fps.vehicleTypes");
-        auto type=j.getInt("type");const auto* t=drive_.type(type);
-        if(!t)throw JsonError("actor vehicle.type: unknown vehicle type "+std::to_string(type));
-        if(j.has("yaw")&&!j["yaw"].isNumber())throw JsonError("actor vehicle.yaw: expected turns");
-        auto& v=*w.tryGet<Vehicle>(entities[i]);v.yaw=j.getFx("yaw",Real{});
-        vs::addVehicle(w,entities[i],*t,v.pos,v.yaw);
-    }
+    const fledge::RulesDoc doc(list);
+    Real yaw[1]{};
+    auto seat=[&](int32_t i,int64_t type){
+        auto& v=*w.tryGet<Vehicle>(entities[size_t(i)]);v.yaw=yaw[0];
+        vs::addVehicle(w,entities[size_t(i)],*drive_.type(type),v.pos,v.yaw);
+    };
+    const ThreadMemory memory;
+    wrong(pick<Real>(nemi_fdg_match_rides,nemi_fdg_match_rides_float)(doc.texts(),doc.spots(),doc.hears(),doc.tell(),int32_t(entities.size()),typed,items(std::span(yaw)),
+        {[](void* h,int64_t type){return static_cast<ActorHost*>(h)->drive_.type(type)!=nullptr;},this},
+        {[](void* f,int32_t i,int64_t type){(*static_cast<decltype(seat)*>(f))(i,type);},&seat}));
 }
 world::RegionPositionReader ActorHost::regionPositionReader() {
     return [](const World& world,Entity entity)->std::optional<Vec3> {

@@ -1,0 +1,313 @@
+// Distances from the points of a brick to what is there (the same without the graphics card: engine/fledge/distance_*.fdg): triangles, simple shapes, terrain and planets.
+// A brick has side*side*side points; point (1, 1, 1) is at `origin`. A pair of numbers is the least and the greatest distance it can be;
+// (-1, -1) or a pair the wrong way round is not known.
+use ao_scene as scene
+
+struct Triangle { a, b, c: vec4 }
+
+struct Mesh {
+	origin: vec4 // w: how far points are apart
+	counts: uvec4 // side, points, triangles, nodes
+	limits: uvec4 // most nodes to visit; the bits of how far to look, 0 for no end
+}
+
+fn point_at(origin: vec4, i, side: u32) -> vec3 { return origin.xyz+(vec3(uvec3(i%side, (i/side)%side, i/(side*side)))-vec3(1.0))*origin.w }
+
+fn square_to_line(p, a, b: vec3) -> float {
+	let d = b-a
+	let l = dot(d, d)
+	var t = float(0.0)
+	if l>0.0 { t = clamp(dot(p-a, d)/l, 0.0, 1.0) }
+	let q = p-a-d*t
+	return dot(q, q)
+}
+
+fn square_to_triangle(p, a, b, c: vec3) -> float {
+	let ab = b-a
+	let ac = c-a
+	let ap = p-a
+	let n = cross(ab, ac)
+	let nn = dot(n, n)
+	let best = min(square_to_line(p, a, b), min(square_to_line(p, b, c), square_to_line(p, c, a)))
+	if nn>0.0 {
+		let plane = dot(ap, n)
+		let q = ap-n*(plane/nn)
+		let u = dot(cross(q, ac), n)/nn
+		let v = dot(cross(ab, q), n)/nn
+		if u>=0.0&&v>=0.0&&u+v<=1.0 { return min(best, plane*plane/nn) }
+	}
+	return best
+}
+
+fn far() -> float { return bitcast_float(u32(2139095039)) }
+
+@compute(64)
+fn distances(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], values: [float], params: Mesh) {
+	let i = id.x
+	let side = params.counts.x
+	if i>=params.counts.y||side==0 { return }
+	let p = point_at(params.origin, i, side)
+	var best = far()
+	for j in 0..params.counts.z { best = min(best, square_to_triangle(p, triangles[j].a.xyz, triangles[j].b.xyz, triangles[j].c.xyz)) }
+	values[i] = sqrt(best)
+}
+
+fn square_to_box(p: vec3, n: scene.Node) -> float {
+	let d = max(max(n.low.xyz-p, p-n.high.xyz), vec3(0.0))
+	return dot(d, d)
+}
+
+// The same through a tree; -1 if the tree is wrong or too large.
+@compute(64)
+fn distances_tree(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], values: [float], nodes: [scene.Node], params: Mesh) {
+	let i = id.x
+	let side = params.counts.x
+	if i>=params.counts.y||side==0 { return }
+	values[i] = -1.0
+	if params.counts.z==0||params.counts.w==0 { return }
+	let p = point_at(params.origin, i, side)
+	var stack = array(64, u32(0))
+	var depth = 1
+	var visits = u32(0)
+	var best = far()
+	while depth>0 {
+		if visits>=params.limits.x { return }
+		visits += 1
+		depth -= 1
+		let at = stack[depth]
+		if at>=params.counts.w { return }
+		let node = nodes[at]
+		if square_to_box(p, node)>best { continue }
+		let first = node.links.x
+		let count = node.links.y
+		if count!=0 {
+			if first>=params.counts.z||count>params.counts.z-first||count>8 { return }
+			for j in first..first+count {
+				let d = square_to_triangle(p, triangles[j].a.xyz, triangles[j].b.xyz, triangles[j].c.xyz)
+				if !(d>=0.0&&d<far()) { return }
+				best = min(best, d)
+			}
+		} else {
+			let a = node.links.z
+			let b = node.links.w
+			if a>=params.counts.w||b>=params.counts.w||depth>62 { return }
+			let near = square_to_box(p, nodes[a])<=square_to_box(p, nodes[b])
+			stack[depth] = select(a, b, near)
+			stack[depth+1] = select(b, a, near)
+			depth += 2
+		}
+	}
+	if best<far() {
+		let limit = bitcast_float(params.limits.y)
+		values[i] = sqrt(best)
+		if limit>0.0 { values[i] = min(sqrt(best), limit) }
+	}
+}
+
+struct Shape {
+	a: vec4 // middle, radius
+	b: vec4 // half the size of a box or the other end of a capsule, error
+	mode: uvec4 // ball, box, capsule; added, cut with, cut away
+}
+
+struct Carve {
+	origin: vec4
+	counts: uvec4 // side, points, shapes
+	settings: vec4 // more error, how far distances matter
+}
+
+fn right_pair(v: vec2) -> bool { return v.x<=v.y&&abs(v.x)<far()&&abs(v.y)<far() }
+
+fn to_shape(s: Shape, p: vec3) -> float {
+	let q = p-s.a.xyz
+	if s.mode.x==0 { return length(q)-s.a.w }
+	if s.mode.x==1 {
+		let t = abs(q)-s.b.xyz
+		return length(max(t, vec3(0.0)))+min(max(t.x, max(t.y, t.z)), 0.0)
+	}
+	let axis = s.b.xyz-s.a.xyz
+	let l = dot(axis, axis)
+	var t = float(0.0)
+	if l>0.0 { t = clamp(dot(q, axis)/l, 0.0, 1.0) }
+	return length(q-axis*t)-s.a.w
+}
+
+// Shapes put into signed distances that are there, one after the other.
+@compute(64)
+fn carve(@builtin(global_invocation_id) id: uvec3, base: [vec2], shapes: [Shape], values: [vec2], params: Carve) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	values[i] = vec2(1.0, -1.0)
+	var v = base[i]
+	if !right_pair(v) { return }
+	let p = point_at(params.origin, i, params.counts.x)
+	for j in 0..params.counts.z {
+		let s = shapes[j]
+		if s.mode.x>2||s.mode.y>2 { return }
+		let d = to_shape(s, p)
+		let error = s.b.w+params.settings.x
+		let b = vec2(d-error, d+error)
+		if !right_pair(b) { return }
+		if s.mode.y==0 { v = min(v, b) }
+		if s.mode.y==1 { v = max(v, b) }
+		if s.mode.y==2 { v = max(v, vec2(-b.y, -b.x)) }
+	}
+	values[i] = clamp(v, vec2(-params.settings.y), vec2(params.settings.y))
+}
+
+struct Ground {
+	origin: vec4
+	grid: vec4 // where it begins (x, z), step, steepest slope
+	counts: uvec4 // side, points, heights along x and z
+	error: vec4
+}
+
+value struct Between {
+	at, row: u32 // the first of four heights and how many a row has
+	f: vec2
+}
+
+fn between(uv: vec2, width, height: u32) -> Between {
+	let x = min(u32(uv.x), width-2)
+	let y = min(u32(uv.y), height-2)
+	return Between { at: y*width+x, row: width, f: uv-vec2(uvec2(x, y)) }
+}
+
+fn height(heights: [float], b: Between) -> float {
+	return mix(mix(heights[b.at], heights[b.at+1], b.f.x), mix(heights[b.at+b.row], heights[b.at+b.row+1], b.f.x), b.f.y)
+}
+
+fn inside(uv: vec2, width, height: u32) -> bool { return uv.x>=0.0&&uv.y>=0.0&&uv.x<=float(width-1)&&uv.y<=float(height-1) }
+
+// A height that is off by `gap` cannot be nearer than gap/scale.
+fn pair(gap, error, scale: float) -> vec2 { return vec2(max(0.0, gap-error)/scale, gap+error) }
+
+fn good_pair(v: vec2, scale: float) -> bool { return v.x>=0.0&&v.y>=v.x&&v.y<far()&&scale<far() }
+
+@compute(64)
+fn terrain(@builtin(global_invocation_id) id: uvec3, heights: [float], values: [vec2], params: Ground) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	values[i] = vec2(-1.0)
+	let side = params.counts.x
+	let width = params.counts.z
+	if side<7||side>35||width<2||params.counts.w<2||params.grid.z<=0.0||params.grid.w<0.0 { return }
+	let p = point_at(params.origin, i, side)
+	let uv = (p.xz-params.grid.xy)/params.grid.z
+	if !inside(uv, width, params.counts.w) { return }
+	let gap = abs(p.y-height(heights, between(uv, width, params.counts.w)))
+	let scale = sqrt(1.0+params.grid.w*params.grid.w)
+	let v = vec2(max(0.0, gap/scale-params.error.x), gap+params.error.x)
+	if good_pair(v, scale) { values[i] = v }
+}
+
+struct Planet {
+	origin: vec4
+	settings: vec4 // radius, least radius, steepest slope, error
+	counts: uvec4 // side, points, heights along each side of the six faces
+}
+
+@compute(64)
+fn planet(@builtin(global_invocation_id) id: uvec3, heights: [float], values: [vec2], params: Planet) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	values[i] = vec2(-1.0)
+	let side = params.counts.x
+	let width = params.counts.z
+	if side<7||side>35||width<2 { return }
+	let p = point_at(params.origin, i, side)
+	let r = length(p)
+	if !(r>0.0&&r<far()) { return }
+	let a = abs(p)
+	var face = u32(0)
+	var uv = vec2(0.0)
+	if a.x>=a.y&&a.x>=a.z {
+		face = select(u32(1), u32(0), p.x>=0.0)
+		uv = vec2(select(p.z, -p.z, p.x>=0.0), p.y)/a.x
+	} else {
+		if a.y>=a.z {
+			face = select(u32(3), u32(2), p.y>=0.0)
+			uv = vec2(p.x, select(p.z, -p.z, p.y>=0.0))/a.y
+		} else {
+			face = select(u32(5), u32(4), p.z>=0.0)
+			uv = vec2(select(-p.x, p.x, p.z>=0.0), p.y)/a.z
+		}
+	}
+	var b = between(clamp((uv+vec2(1.0))*0.5, vec2(0.0), vec2(1.0))*float(width-1), width, width)
+	b.at += face*width*width
+	let gap = abs(r-params.settings.x-height(heights, b))
+	let scale = 1.0+1.570796327*(params.settings.z/sqrt(r)/sqrt(params.settings.y))
+	let v = pair(gap, params.settings.w, scale)
+	if good_pair(v, scale) { values[i] = v }
+}
+
+struct Region {
+	origin: vec4 // of the brick, from a point on the planet
+	radial: vec4 // which way is up there, radius
+	offset: vec4 // x: how high that point is
+	right, up, forward: vec4
+	grid: vec4 // where the heights begin on the face, step, steepest slope
+	settings: vec4 // least radius, error
+	counts: uvec4 // side, points, heights along both sides
+	face: uvec4
+}
+
+// Heights of a part of one face, for a point of view near the ground: large numbers are never taken from each other.
+@compute(64)
+fn planet_region(@builtin(global_invocation_id) id: uvec3, heights: [float], values: [vec2], params: Region) {
+	let i = id.x
+	if i>=params.counts.y { return }
+	values[i] = vec2(-1.0)
+	let p = point_at(params.origin, i, params.counts.x)
+	let radius = params.radial.w
+	let q = params.up.xyz+(params.right.xyz*p.x+params.up.xyz*p.y+params.forward.xyz*p.z)/radius
+	let r = length(q)*radius
+	if !(r>0.0&&r<far()) { return }
+	var to = q.x
+	var uv = vec2(-q.z, q.y)
+	if params.face.x==1 {
+		to = -q.x
+		uv = vec2(q.z, q.y)
+	}
+	if params.face.x==2 {
+		to = q.y
+		uv = vec2(q.x, -q.z)
+	}
+	if params.face.x==3 {
+		to = -q.y
+		uv = vec2(q.x, q.z)
+	}
+	if params.face.x==4 {
+		to = q.z
+		uv = vec2(q.x, q.y)
+	}
+	if params.face.x>=5 {
+		to = -q.z
+		uv = vec2(-q.x, q.y)
+	}
+	if !(to>0.0) { return }
+	uv = (uv/to-params.grid.xy)/params.grid.z
+	if !inside(uv, params.counts.z, params.counts.w) { return }
+	let s = p/radius
+	let high = params.offset.x+(2.0*dot(params.radial.xyz, p)+dot(p, s))/(sqrt(max(0.0, 1.0+2.0*dot(params.radial.xyz, s)+dot(s, s)))+1.0)
+	let gap = abs(high-height(heights, between(uv, params.counts.z, params.counts.w)))
+	let scale = 1.0+1.570796327*(params.grid.w/sqrt(r)/sqrt(params.settings.x))
+	let v = pair(gap, params.settings.y, scale)
+	if good_pair(v, scale) { values[i] = v }
+}
+
+struct Join {
+	counts: uvec4
+	settings: vec4 // error of the mesh, how far distances matter
+}
+
+@compute(64)
+fn join(@builtin(global_invocation_id) id: uvec3, ground: [vec2], mesh: [float], values: [vec2], params: Join) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	values[i] = vec2(-1.0)
+	let t = ground[i]
+	let m = mesh[i]
+	if !(t.x>=0.0&&t.y>=t.x&&t.y<far()&&m>=0.0&&m<far()) { return }
+	values[i] = min(vec2(min(t.x, max(0.0, m-params.settings.x)), min(t.y, m+params.settings.x)), vec2(params.settings.y))
+}

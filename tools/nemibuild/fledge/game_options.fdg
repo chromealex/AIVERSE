@@ -1,0 +1,165 @@
+// The options of CMake that come from the game and not from the platform: the parts of the engine, the graphics of the web, the pack and
+// the keys of a protected build (docs/protected-build.md). An option without a value clears the one of a build before in the same folder.
+use build_modules as optional
+use build_settings as asks
+use fs
+use game_data as data
+use platforms
+use project_use as uses
+
+fn is_scene(w: platforms.Work) -> bool = data.text_in(platforms.game_doc(w), "module", "")=="scene"
+
+fn _on_off(on: bool) -> str = on ? "ON" : "OFF"
+
+// ---- what the files of the game show; they are read once for all targets and must not change in between
+
+fn _known(w: platforms.Work, name: str) -> int = has(w.facts, name) ? int(w.facts[name]) : 0
+
+fn _files(w: platforms.Work, want: int) -> int {
+	let looked = _known(w, "looked at")
+	let more = want-(want&looked)
+	if more!=0 {
+		w.facts["files show"] = str(_known(w, "files show")|uses.files_show(w.facts["project"], more))
+		w.facts["looked at"] = str(looked|want)
+	}
+	return _known(w, "files show")
+}
+
+// One pass for all texts, and for the kinds of files too where the target needs them.
+fn _texts(w: platforms.Work) -> int {
+	if let c = optional.asked(platforms.game_doc(w), w.facts["profile"]) { // `modules` says what is wrong
+		if !c.all&&c.automatic { return _files(w, uses.LOOK_TEXTS|uses.LOOK_KINDS) }
+	}
+	return _files(w, uses.LOOK_TEXTS)
+}
+
+fn uses_materials(w: platforms.Work) -> bool = _texts(w)&uses.MATERIALS!=0
+
+fn uses_fire(w: platforms.Work) -> bool = _texts(w)&uses.PHYSIS!=0
+
+// What cannot be read may have some.
+fn uses_roads(w: platforms.Work) -> bool {
+	if !has(w.facts, "has roads") {
+		w.facts["has roads"] = uses.has_roads(w.facts["project"], platforms.game_doc(w)) ? "1" : ""
+	}
+	return platforms.is_on(w, "has roads")
+}
+
+// ---- the parts of the engine
+
+fn _parts(w: platforms.Work) -> optional.Options! {
+	if is_scene(w) { return optional.scene_options() }
+	let game = platforms.game_doc(w)
+	let target = w.facts["profile"]
+	let c = optional.asked(game, target)?
+	let shown = !c.all&&c.automatic ? _files(w, uses.LOOK_TEXTS|uses.LOOK_KINDS) : 0
+	if !c.all&&!has(w.facts, "parts") { w.facts["parts"] = str(uses.parts_needed(w.facts["project"], game)) }
+	return optional.options(game, target, uses.shown(shown, c.all ? 0 : _known(w, "parts"), w.facts["project"]))?
+}
+
+fn modules(w: platforms.Work) -> str! {
+	let made = _parts(w)?
+	for note in made.notes { platforms.tell(w, note) }
+	let numbers = has(w.facts, "numeric mode")&&w.facts["numeric mode"]!="" ? w.facts["numeric mode"] : "float"
+	let mesh = !is_scene(w)&&_texts(w)&uses.MESH!=0
+	return " -DNEMI_NUMERIC_MODE="+numbers+made.flags+" -DNEMI_ENABLE_PHYSICS="+_on_off(mesh)
+}
+
+// ---- the web
+
+struct Graphics { flags, note: str }
+
+fn graphics(w: platforms.Work) -> Graphics {
+	let mode = asks.web_graphics(platforms.game_doc(w))
+	let path = platforms.inside(w, w.facts["project"], asks.WEBGPU_PACK)
+	var there = false
+	if let i = fs.info(path) { there = i.is_file&&i.size>0 }
+	let on = asks.uses_webgpu(mode, there)
+	let pack = on&&there ? "\""+replace(path, "\\", "/")+"\"" : ""
+	return Graphics { flags: " -DNEMI_WEBGPU="+_on_off(on)+" -DNEMI_WEBGPU_PACK="+pack, note: asks.web_graphics_note(mode, there, asks.WEBGPU_PACK) }
+}
+
+// ---- a protected build
+
+fn _asks(w: platforms.Work, name: str, otherwise: bool) -> bool {
+	let x = data.member(data.member(platforms.game_doc(w), "protection"), name)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _server(w: platforms.Work) -> bool = has(w.facts, "key source")&&w.facts["key source"]=="server"
+
+fn _bit(on: bool) -> str = on ? "1" : "0"
+
+// The pack of the game; a protected program takes only this one, by the digest of its table.
+fn pack(w: platforms.Work) -> str! {
+	if !platforms.is_on(w, "pack") { return " -DNEMI_CONTENT_PACK= -DNEMI_PROTECT_CONTENT=" }
+	let file = w.contents("content pack")?
+	let digest = has(w.facts, "protected")&&platforms.is_on(w, "protected") ? w.ask("pack digest", file, "") : ""
+	return " -DNEMI_CONTENT_PACK="+platforms.quoted(w, file)+" -DNEMI_PROTECT_CONTENT="+digest
+}
+
+// Names of the options and what they are for: STRIP hides and cuts symbols, KEY is the scrambled key of the pack or, with a server, the
+// secret of the build, SERVER_URL to CACHE belong to the server, SHARE and PERM are how this build lays its key out, OBF_SEED mixes the code.
+fn protection(w: platforms.Work) -> str {
+	let on = has(w.facts, "protected")&&platforms.is_on(w, "protected")
+	let bytes = on ? split(w.ask("key bytes", "", ""), "\n") : ["", "", "", "", "", "", ""]
+	let cache = on&&_server(w) ? _bit(_asks(w, "offlineAfterActivation", true)) : ""
+	let seed = on&&_asks(w, "obfuscateCode", true) ? "0x"+bytes[6] : ""
+	let strip = has(w.facts, "strip")&&platforms.is_on(w, "strip")
+	let of_key = " -DNEMI_PROTECTED_KEY="+bytes[0]+" -DNEMI_PROTECT_SERVER_URL="+bytes[1]+" -DNEMI_PROTECT_BUILD_ID="+bytes[2]
+	let of_server = " -DNEMI_PROTECT_KCV="+bytes[3]+" -DNEMI_PROTECT_CACHE="+cache+" -DNEMI_PROTECT_SHARE="+bytes[4]
+	let of_code = " -DNEMI_PROTECT_PERM="+bytes[5]+" -DNEMI_PROTECT_ANTIDEBUG="+(on ? _bit(_asks(w, "antiDebug", false)) : "")
+	return " -DNEMI_PROTECT_STRIP="+_on_off(strip)+of_key+of_server+of_code+" -DNEMI_PROTECT_OBF_SEED="+seed
+}
+
+const _MARK = "/*NEMI_PROTECT_CONFIG*/null"
+
+// The page asks the server for the key before the game starts. Anyone can see the address and the build: they are in its request.
+fn page_key(w: platforms.Work, bdir: str) -> str! {
+	if !_server(w) { return " -DNEMI_WEB_PRE_JS=" }
+	let c = data.new_object()
+	data.put(c, "url", data.text_of(w.facts["key server"]))
+	data.put(c, "build", data.text_of(split(w.ask("key grant", "", ""), "\n")[0]))
+	data.put(c, "game", data.text_of(w.facts["id"]))
+	data.put(c, "cache", data.Node { kind: data.TRUTH, text: str(_asks(w, "offlineAfterActivation", true)), names: [], items: [] })
+	let script = platforms.text_of(platforms.inside(w, w.facts["engine"], "platform/web/protect-activate.js"))
+	if !contains(script, _MARK) { fail("platform/web/protect-activate.js: нет метки конфигурации") }
+	let out = platforms.inside(w, bdir, "gen/protect-activate.js")
+	platforms.write_text(w, out, replace(script, _MARK, data.indented(c, 2)))?
+	platforms.tell(w, "Web: онлайн-ключ — страница активируется на "+w.facts["key server"]+" до старта игры (серверу нужен CORS для домена игры)")
+	return " -DNEMI_WEB_PRE_JS="+platforms.quoted(w, out)
+}
+
+// The file with which the server of the developer can give the key of this build.
+fn write_grant(w: platforms.Work) -> ! {
+	let f = w.facts
+	let made = split(w.ask("key grant", "", ""), "\n")
+	let out = data.new_object()
+	data.put(out, "schema", data.number_of(1))
+	data.put(out, "game", data.text_of(f["id"]))
+	data.put(out, "version", data.text_of(f["version"]))
+	data.put(out, "buildNumber", data.number_of(int(f["build"])))
+	data.put(out, "build", data.text_of(made[0]))
+	data.put(out, "nonce", data.text_of(made[1]))
+	data.put(out, "wrapped", data.text_of(made[2]))
+	data.put(out, "keyServer", data.text_of(f["key server"]))
+	data.put(out, "note", data.text_of("Upload to your key server (docs/protected-build.md). Do not ship this file with the game."))
+	let file = platforms.inside(w, f["out"], "protected-keys/"+f["id"]+"-"+f["version"]+"-"+f["build"]+"-"+made[0][..8]+".json")
+	platforms.write_text(w, file, data.indented(out, 2)+"\n")?
+	platforms.tell(w, "онлайн-ключ: выдача для сервера ключей — "+file+" (загрузите на свой сервер; не публикуйте вместе с игрой)")
+}
+
+// ---- --version: one version of the API for native code, Lua, MCP, plugins and projects
+
+fn versions(w: platforms.Work) {
+	let of = split(w.ask("versions", "", ""), "\n") // the engine, the API, the format of projects
+	if !platforms.is_on(w, "json") {
+		w.say("Nemi "+of[0]+" (API "+of[1]+", project format "+of[2]+")")
+		return
+	}
+	let out = data.new_object()
+	data.put(out, "engine", data.text_of(of[0]))
+	data.put(out, "apiVersion", data.text_of(of[1]))
+	data.put(out, "projectFormat", data.number_of(int(of[2])))
+	w.say(data.indented(out, 2))
+}

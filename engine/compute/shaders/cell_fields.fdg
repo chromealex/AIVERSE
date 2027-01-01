@@ -1,0 +1,177 @@
+// Fields over the cells of a grid: distances, a value that gets weaker on its way, steps through a volume and its parts
+// (package grid, engine/fledge/Grid.h).
+
+struct Params {
+	info: uvec4 // width, height, then by the kernel
+	extra: uvec4
+}
+
+fn up(a, b: int) -> int {
+	if a>=0 { return (a+b-1)/b }
+	return -((-a)/b)
+}
+
+// The squares of the distances to the nearest seed. In a line each seed is the nearest one for one run of cells: `sites` has the seeds
+// of the runs, `starts` where they start. First along the rows: -1 where a row has no seed. info.z: 1 for the nearest cell without a
+// seed.
+@compute(64)
+fn row_distances(@builtin(global_invocation_id) id: uvec3, seeds: [u32], sites, starts, out: [int], params: Params) {
+	if id.x>=params.info.y { return }
+	let width = int(params.info.x)
+	let row = int(id.x)*width
+	var count = 0
+	for q in 0..width {
+		if (seeds[row+q]!=0)==(params.info.z!=0) { continue }
+		var start = 0
+		while count>0 {
+			let p = sites[row+count-1]
+			start = up(q*q-p*p, 2*(q-p))
+			if start>starts[row+count-1] { break }
+			count -= 1
+		}
+		if count==0 { start = 0 }
+		if start>=width { continue }
+		sites[row+count] = q
+		starts[row+count] = start
+		count += 1
+	}
+	var k = 0
+	for x in 0..width {
+		if count==0 {
+			out[row+x] = -1
+			continue
+		}
+		while k+1<count {
+			if starts[row+k+1]>x { break }
+			k += 1
+		}
+		let d = x-sites[row+k]
+		out[row+x] = d*d
+	}
+}
+
+// Then along the columns. The result has 64 bits, the largest number if there is no seed at all.
+@compute(64)
+fn column_distances(@builtin(global_invocation_id) id: uvec3, rows, sites, starts: [int], out: [uvec2], params: Params) {
+	if id.x>=params.info.x { return }
+	let width = int(params.info.x)
+	let height = int(params.info.y)
+	let x = int(id.x)
+	let line = x*height
+	var count = 0
+	for q in 0..height {
+		let value = rows[q*width+x]
+		if value<0 { continue }
+		var start = 0
+		while count>0 {
+			let p = sites[line+count-1]
+			start = up(value+q*q-rows[p*width+x]-p*p, 2*(q-p))
+			if start>starts[line+count-1] { break }
+			count -= 1
+		}
+		if count==0 { start = 0 }
+		if start>=height { continue }
+		sites[line+count] = q
+		starts[line+count] = start
+		count += 1
+	}
+	var k = 0
+	for y in 0..height {
+		if count==0 {
+			out[y*width+x] = uvec2(4294967295, 2147483647)
+			continue
+		}
+		while k+1<count {
+			if starts[line+k+1]>y { break }
+			k += 1
+		}
+		let site = sites[line+k]
+		out[y*width+x] = uvec2(u32(rows[site*width+x]+(y-site)*(y-site)), 0)
+	}
+}
+
+// Cells with a seed get minus the distance out of them.
+@compute(64)
+fn join_sides(@builtin(global_invocation_id) id: uvec3, seeds: [u32], inside, outside: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	if seeds[i]==0 { return }
+	let d = inside[i]
+	outside[i] = uvec2(u32(0)-d.x, u32(0)-d.y-select(u32(0), u32(1), d.x!=0))
+}
+
+@compute(64)
+fn spread_begin(@builtin(global_invocation_id) id: uvec3, passable, source, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x*params.info.y { return }
+	out[i] = select(u32(0), source[i], passable[i]!=0)
+}
+
+// One step: a cell takes the strongest of its neighbours less info.z. info.w: 1 for 8 neighbours, 0 for 4.
+@compute(64)
+fn spread(@builtin(global_invocation_id) id: uvec3, passable, now, next: [u32], params: Params) {
+	let i = id.x
+	let width = int(params.info.x)
+	let height = int(params.info.y)
+	let loss = params.info.z
+	if i>=params.info.x*params.info.y { return }
+	var best = now[i]
+	if passable[i]!=0 {
+		let x = int(i)%width
+		let y = int(i)/width
+		for dy in -1..2 {
+			for dx in -1..2 {
+				if dx==0&&dy==0||params.info.w==0&&dx!=0&&dy!=0 { continue }
+				if x+dx<0||y+dy<0||x+dx>=width||y+dy>=height { continue }
+				let there = now[(y+dy)*width+x+dx]
+				if there>loss { best = max(best, there-loss) }
+			}
+		}
+	}
+	next[i] = best
+}
+
+// Volumes: info.z is the depth, extra = {neighbours over sides 0, over edges too 1, all 2; 0 for distances, 1 for parts; step; seeds}.
+// A cell of a part starts with its number, all others with -1.
+@compute(64)
+fn volume_begin(@builtin(global_invocation_id) id: uvec3, mask: [u32], out: [int], params: Params) {
+	let i = id.x
+	if i>=params.info.x*params.info.y*params.info.z { return }
+	out[i] = select(-1, int(i), params.extra.y==1&&mask[i]!=0)
+}
+
+@compute(64)
+fn volume_plant(@builtin(global_invocation_id) id: uvec3, mask, seeds: [u32], out: [int], params: Params) {
+	if id.x>=params.extra.w { return }
+	let cell = seeds[id.x]
+	if mask[cell]!=0 { out[cell] = 0 }
+}
+
+// One step: the least of the neighbours, plus 1 for distances. flags[step] gets 1 if a cell changed.
+@compute(64)
+fn volume_step(@builtin(global_invocation_id) id: uvec3, mask: [u32], now, next: [int], flags: [u32], params: Params) {
+	let i = id.x
+	let size = ivec3(int(params.info.x), int(params.info.y), int(params.info.z))
+	if i>=params.info.x*params.info.y*params.info.z { return }
+	let old = now[i]
+	var best = old
+	if mask[i]!=0 {
+		let cell = ivec3(int(i%params.info.x), int((i/params.info.x)%params.info.y), int(i/(params.info.x*params.info.y)))
+		for dz in -1..2 {
+			for dy in -1..2 {
+				for dx in -1..2 {
+					let axes = abs(dx)+abs(dy)+abs(dz)
+					if axes==0||params.extra.x==0&&axes>1||params.extra.x==1&&axes>2 { continue }
+					let at = cell+ivec3(dx, dy, dz)
+					if at.x<0||at.y<0||at.z<0||at.x>=size.x||at.y>=size.y||at.z>=size.z { continue }
+					var there = now[(at.z*size.y+at.y)*size.x+at.x]
+					if there<0 { continue }
+					if params.extra.y==0 { there += 1 }
+					if best<0||there<best { best = there }
+				}
+			}
+		}
+	}
+	next[i] = best
+	if best!=old { atomic_max(flags[params.extra.z], u32(1)) }
+}

@@ -1,0 +1,138 @@
+// Is a model file (GLB) made for a drawn lift, with nothing in it but its parts? Looked at before the loader for all models gets it.
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+
+fn _at(d: doc.Doc, at: doc.At, name: str) -> doc.At = doc.value_of(d, at, name)
+fn _has(d: doc.Doc, at: doc.At, name: str) -> bool = _at(d, at, name).row>=0
+fn _has_any(d: doc.Doc, at: doc.At, names: [str]) -> bool {
+	for name in names { if _has(d, at, name) { return true } }
+	return false
+}
+fn _count(d: doc.Doc, at: doc.At, name: str) -> int = doc.size_of(d, _at(d, at, name))
+fn _whole(d: doc.Doc, at: doc.At, name: str, other: long) -> long! = fields.whole_at(d, _at(d, at, name), other)?
+fn _list(d: doc.Doc, at: doc.At, name: str) -> [doc.At] = doc.list_of(d, _at(d, at, name))
+fn _is_list(d: doc.Doc, at: doc.At, name: str) -> bool = doc.kind_of(d, _at(d, at, name))==data.LIST
+
+const POINTS = 500000
+
+// The numbers of the file: three or two floats for each point, side by side, each in a piece of its own. Gives how many points each has.
+fn _numbers(d: doc.Doc, root: doc.At, binary: long) -> [int]! {
+	let lists = _list(d, root, "accessors")
+	let pieces = _list(d, root, "bufferViews")
+	let taken = array(len(pieces), false)
+	let counts: [int] = []
+	var all: long = 0
+	for a in lists {
+		let piece = _whole(d, a, "bufferView", -1)?
+		let count = _whole(d, a, "count", -1)?
+		let kind = doc.word(d, _at(d, a, "type"), "")
+		let width = kind=="VEC3" ? 3 : kind=="VEC2" ? 2 : 0
+		if piece<0||piece>=len(pieces)||taken[int(piece)] { fail("Unsupported packed reference accessor") }
+		taken[int(piece)] = true
+		if count<=0||count>POINTS||width==0||_whole(d, a, "componentType", 0)?!=5126||_has_any(d, a, ["sparse", "normalized"])||
+			_whole(d, a, "byteOffset", 0)?!=0 {
+			fail("Unsupported packed reference accessor")
+		}
+		let p = pieces[int(piece)]
+		let from = _whole(d, p, "byteOffset", -1)?
+		let size = _whole(d, p, "byteLength", -1)?
+		if _whole(d, p, "buffer", -1)?!=0||from<0||from%4!=0||size!=count*width*4||_has(d, p, "byteStride")||from>binary-size {
+			fail("Reference accessor exceeds binary chunk")
+		}
+		all += count*width
+		if all>4000000 { fail("Reference vertex budget exceeded") }
+		push(counts, width==3 ? int(count) : -int(count))
+	}
+	return counts
+}
+
+// Each part is one list of triangles with its own points, normals and places on a picture.
+fn _shapes(d: doc.Doc, root: doc.At, counts: [int]) -> bool! {
+	let taken = array(len(counts), false)
+	var used = 0
+	var all = 0
+	for mesh in _list(d, root, "meshes") {
+		let parts = _list(d, mesh, "primitives")
+		if len(parts)!=1||_has_any(d, mesh, ["weights", "extensions"]) { fail("Expected one rigid primitive per authored node") }
+		let own = _at(d, parts[0], "attributes")
+		if doc.kind_of(d, own)!=data.OBJECT||doc.size_of(d, own)!=3||_has_any(d, parts[0], ["indices", "targets", "extensions"])||
+			_whole(d, parts[0], "mode", -1)?!=4 {
+			fail("Unsupported reference primitive layout")
+		}
+		var count = 0
+		for name in ["POSITION", "NORMAL", "TEXCOORD_0"] {
+			let i = _whole(d, own, name, -1)?
+			if i<0||i>=len(counts)||taken[int(i)] { fail("Missing or repeated reference vertex accessor") }
+			taken[int(i)] = true
+			used++
+			let n = counts[int(i)]
+			if (n<0)!=(name=="TEXCOORD_0") { fail("Wrong vertex accessor shape") }
+			if count!=0&&abs(n)!=count { fail("Reference attribute counts differ") }
+			count = abs(n)
+		}
+		if count%3!=0 { fail("Incomplete reference triangle") }
+		all += count
+		if all>POINTS { fail("Reference triangle budget exceeded") }
+	}
+	if used!=len(counts) { fail("Unexpected reference accessors") }
+	return true
+}
+
+// `d`: the JSON of the model, `r`: the document of the lift with its "motion", `binary`: bytes behind the JSON.
+fn check(d: doc.Doc, r: doc.Doc, binary: long) -> bool! {
+	let root = doc.At { row: 0 }
+	let motion = _at(r, root, "motion")
+	let parts = _list(r, motion, "nodes")
+	let nodes = _list(d, root, "nodes")
+	let scenes = _list(d, root, "scenes")
+	let buffers = _list(d, root, "buffers")
+	var other = false
+	for name in ["images", "textures", "animations", "skins", "extensionsUsed", "extensionsRequired"] { if _count(d, root, name)>0 { other = true } }
+	if !doc.flag(d, _at(d, _at(d, root, "extras"), "synthetic"), false)||!_is_list(d, root, "nodes")||len(nodes)!=len(parts)||
+		_count(d, root, "meshes")!=len(nodes)||len(scenes)!=1||_count(d, scenes[0], "nodes")!=len(nodes)||_whole(d, root, "scene", 0)?!=0||
+		len(buffers)!=1||_has(d, buffers[0], "uri")||other {
+		fail("Unsupported synthetic reference model structure")
+	}
+	let lists = _count(d, root, "accessors")
+	if !_is_list(d, root, "accessors")||!_is_list(d, root, "bufferViews")||lists>246||_count(d, root, "bufferViews")!=lists||
+		_count(d, root, "materials")>82||_whole(d, buffers[0], "byteLength", -1)?!=binary {
+		fail("Reference GLB table or binary budget invalid")
+	}
+	let _ = _shapes(d, root, _numbers(d, root, binary)?)?
+	let anchor = _list(d, _at(d, root, "extras"), "sourceAnchorM")
+	let still = _list(r, motion, "sourceAnchorM")
+	if len(anchor)!=3 { fail("Missing reference anchor") }
+	for i in 0..3 {
+		if doc.kind_of(d, anchor[i])!=data.NUMBER||doc.number(d, anchor[i])!=doc.number(r, still[i]) {
+			fail("Reference anchor differs from collision resource")
+		}
+	}
+	let places: {str: doc.At} = {}
+	for p in parts { places[doc.word(r, _at(r, p, "id"), "")] = p }
+	let first = array(len(nodes), false)
+	for x in _list(d, scenes[0], "nodes") {
+		let i = fields.whole_at(d, x, -1)?
+		if i<0||i>=len(nodes)||first[int(i)] { fail("Invalid reference root inventory") }
+		first[int(i)] = true
+	}
+	let shown = array(len(nodes), false)
+	let seen: {str: bool} = {}
+	for n in nodes {
+		let name = doc.word(d, _at(d, n, "name"), "")
+		let mesh = _whole(d, n, "mesh", -1)?
+		if !has(places, name)||has(seen, name)||mesh<0||mesh>=len(nodes)||shown[int(mesh)]||
+			_has_any(d, n, ["matrix", "rotation", "scale", "children", "skin", "weights", "extensions"])||_count(d, n, "translation")!=3 {
+			fail("Unexpected reference node: "+name)
+		}
+		seen[name] = true
+		shown[int(mesh)] = true
+		let at = _list(d, n, "translation")
+		let shut = _list(r, places[name], "closedMm")
+		for i in 0..3 {
+			let there = f64(fields.whole_at(r, shut[i], 0)?)/1000.0
+			if len(at)!=3||doc.kind_of(d, at[i])!=data.NUMBER||abs(doc.number(d, at[i])-there)>0.000001 { fail("Reference translation mismatch: "+name) }
+		}
+	}
+	return true
+}

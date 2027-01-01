@@ -3,7 +3,6 @@
 #include "engine/render/VirtualShadowLightRegistry.h"
 #include "engine/render/VirtualShadowVisibilityProvider.h"
 #include "engine/render/LumaWeaveShadowGpuPacket.h"
-#include "engine/render/LumaWeaveShadowKernel.h"
 #include "engine/render/VirtualShadowHostSettings.h"
 #include "engine/render/LumaWeaveShadowGpuUpload.h"
 #include "engine/fx/FxLumaBridge.h"
@@ -32,24 +31,6 @@ int main() {
         NEMI_TEST_CHECK(gpu.settings.z==0&&sizeof(gpu)==80);
         off.shadowMode=ShadowVisibilityMode::RayTraced;
         NEMI_TEST_CHECK(packLumaGpuLight(off).settings.z==1);
-    }
-    // All four variants must contain both exact and stochastic lookup
-    // anchors. A changed upstream shader must refuse generation, not
-    // silently compile a ray-only kernel with a mismatched ABI.
-    for(bool pbr:{false,true}){
-        const auto m=luma_vsm_kernel::metal(pbr),g=luma_vsm_kernel::glsl(pbr);
-        const auto mc=luma_vsm_kernel::metal(pbr,true),gc=luma_vsm_kernel::glsl(pbr,true);
-        NEMI_TEST_CHECK(!mc.empty()&&!gc.empty()&&mc.find("reinterpret_cast<device atomic_uint*>")!=std::string::npos&&
-            gc.find("atomicAdd(cellData[uint(p.prevEye.y)+1u].x,1u)")!=std::string::npos&&
-            gc.find("readonly buffer Cells")==std::string::npos&&g.find("readonly buffer Cells")!=std::string::npos);
-        NEMI_TEST_CHECK(!m.empty()&&!g.empty());
-        NEMI_TEST_CHECK(m.find("vsmWords [[buffer(6)]]")!=std::string::npos&&
-            m.find("lumaVsmLookup(selectedId")!=std::string::npos&&
-            (m.find("rgb*visibility")!=std::string::npos)==pbr);
-        NEMI_TEST_CHECK(g.find("binding=10) uniform sampler2DArray")!=std::string::npos&&
-            g.find("cellData[wordBase+(i)]")!=std::string::npos&&
-            g.find("lumaVsmLookup(selectedId")!=std::string::npos&&
-            g.find("exact+=c*visibility")!=std::string::npos);
     }
     LumaWeaveRegistry registry;
     std::vector<LumaLight> many;

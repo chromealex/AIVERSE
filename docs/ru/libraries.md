@@ -62,8 +62,7 @@ Namespace: `nemi::lib`; визуальные функции: `nemi::lib::present
 | Header | Реализовано | Контракт |
 |---|---|---|
 | Collections.h | Queue, topIndices | FIFO; top возвращает индексы, равные оценки сохраняют порядок входа |
-| Graphs.h | bfs, topological | Недостижимое = kUnreachable; неверный граф/цикл = nullopt |
-| Grid.h | gridDistance | Четыре соседа, маска uint8_t, -1 недостижимо; не более 262144 клеток |
+| Graphs.h (пакет `graphs` языка Fledge) | bfs, topological, multiSourceDijkstra, weakComponents | Недостижимое = kUnreachable; неверный граф/цикл = nullopt |
 | Behavior.h | transition, choose | FSM: первый переход по (from,event); utility tie-break по меньшему ID |
 | Tasks.h | claim, releaseWorker, finish | Уникальные task IDs; приоритет, затем ID; повторный claim того же worker идемпотентен |
 | Rules.h | all, any | Чистые предикаты, короткое замыкание; пустые all=true и any=false |
@@ -117,7 +116,7 @@ HFSM/BT/GOAP; зависимости задач; логистические за
 разблокировки/гарантированные награды; ветвящиеся задания/диалоги;
 Poisson sampling; визуальные последовательности/пружины; UI widgets; массовый баланс-тест.
 
-Сторонние кандидаты HFSM2, nanoflann, Tweeny, FastNoiseLite, meshoptimizer пока не включены.
+Сторонние кандидаты HFSM2, nanoflann, Tweeny, FastNoiseLite пока не включены.
 Перед интеграцией нужны pinned revision, разрешённая лицензия, адаптер и проверки.
 MCP library_* и автоматическая проверка lock в nemibuild остаются отдельными задачами.
 

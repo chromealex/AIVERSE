@@ -1,0 +1,546 @@
+// Handles of World Processes in the scene of Studio: which ones an object has, what happens to them under the mouse, what is drawn
+// meanwhile and which request the release makes. The host is apps/studio-native/StudioHost.cpp: it finds what is under the mouse, keeps the
+// drag between two steps and sends the request. The arithmetic of areas is in area_edit.fdg.
+//
+// Every step gets {"objects": those that matter, "owner", "selection": IDs, "pivot": the one that the author set or nothing, "drag"}.
+// An object is {"id", "x", "z", "components", "gizmo"}, x and z in metres. Points are [x, y, z].
+// GPU-TWIN: exempt — a few numbers per move of the mouse.
+// SIMD: exempt — as above.
+use area_edit as area
+use game_data as data
+use math
+use ops
+use process_forms as forms
+use scene_marks as marks
+
+// Modes of handles beside those of area_edit.
+const LINK = 0
+const PIVOT_X = 10
+const PIVOT_Z = 11
+const _MOST_LINKS = 48
+
+struct _Facts {
+	objects: [data.Node]
+	by_id: {str: int}
+	selection: [str]
+	owner: data.Node // nothing if there is none
+	pivot, drag: data.Node
+}
+
+fn _facts(a: ops.Ask) -> _Facts {
+	let f = _Facts { objects: data.member(a.params, "objects").items, by_id: {}, selection: map(data.member(a.params, "selection").items, s => s.text), owner: data.nothing(), pivot: data.member(a.params, "pivot"), drag: data.member(a.params, "drag") }
+	for i in 0..len(f.objects) { f.by_id[data.text_in(f.objects[i], "id", "")] = i }
+	f.owner = _object(f, ops.text_param(a, "owner", ""))
+	return f
+}
+
+fn _object(f: _Facts, id: str) -> data.Node = has(f.by_id, id) ? f.objects[f.by_id[id]] : data.nothing()
+
+fn _part(o: data.Node, name: str) -> data.Node = data.member(data.member(o, "components"), name)
+
+fn _place(o: data.Node, y: f64) -> [f64] = [marks.number(o, "x", 0.0), y, marks.number(o, "z", 0.0)]
+
+fn _exact(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: str(x), names: [], items: [] }
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+fn _point(at: [f64]) -> data.Node = _list(map(at, v => _exact(v)))
+
+fn _numbers(at: data.Node) -> [f64] = map(at.items, n => is_f64(n.text) ? f64(n.text) : 0.0)
+
+fn _spot(at: [f64]) -> marks.Place = len(at)==3 ? marks.Place { x: f32(at[0]), y: f32(at[1]), z: f32(at[2]) } : marks.Place { x: 0.0, y: 0.0, z: 0.0 }
+
+fn _cm(metres: f64) -> i64 = i64(math.round(metres*100.0))
+
+fn _is_edge(mode: int) -> bool = mode>=area.WIDE&&mode<=area.DEEP_LOW
+
+fn _is_wide(mode: int) -> bool = mode==area.WIDE||mode==area.WIDE_LOW
+
+// ---- handles
+
+fn _handle(o: data.Node, mode: int, part, key, target: str, at: [f64], base: f64) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "mode", data.number_of(mode))
+	data.put(out, "owner", data.text_of(data.text_in(o, "id", "")))
+	data.put(out, "component", data.text_of(part))
+	data.put(out, "key", data.text_of(key))
+	data.put(out, "target", data.text_of(target))
+	data.put(out, "at", _point(at))
+	data.put(out, "base", _exact(base))
+	return out
+}
+
+fn _links(f: _Facts) -> [data.Node] {
+	let out: [data.Node] = []
+	let parts = data.member(f.owner, "components")
+	for p in 0..len(parts.names) {
+		let part = parts.items[p]
+		if part.kind!=data.OBJECT { continue }
+		for i in 0..len(part.names) {
+			let target = forms.target_of(parts.names[p], part.names[i])
+			if target==""||part.items[i].kind!=data.TEXT { continue }
+			let id = part.items[i].text
+			let to = _object(f, id)
+			// A link to nothing has no end to take: it gets a place beside its object.
+			let beside = 0.5+f64(len(out)%6)*0.3
+			let at = _place(to.kind==data.OBJECT ? to : f.owner, 0.35)
+			if id=="" {
+				at[0] += beside
+				at[2] += 0.5
+			}
+			push(out, _handle(f.owner, LINK, parts.names[p], part.names[i], target, at, 0.0))
+			if len(out)>=_MOST_LINKS { return out }
+		}
+	}
+	return out
+}
+
+fn _middle_of(o: data.Node) -> [f64] {
+	let a = _part(o, "EvolveArea")
+	let at = _place(o, 0.35)
+	return [at[0]+f64(marks.whole(a, "offsetXcm", 0))/100.0, 0.35, at[2]+f64(marks.whole(a, "offsetZcm", 0))/100.0]
+}
+
+fn _area_handles(o: data.Node, out: [data.Node]) {
+	let a = _part(o, "EvolveArea")
+	let wide = i64(marks.whole(a, "halfWidthCm", 1000))
+	let deep = i64(marks.whole(a, "halfDepthCm", 1000))
+	if wide<area.SMALLEST||wide>area.LARGEST||deep<area.SMALLEST||deep>area.LARGEST { return }
+	let c = _middle_of(o)
+	let w = f64(wide)/100.0
+	let d = f64(deep)/100.0
+	push(out, _handle(o, area.WIDE, "EvolveArea", "halfWidthCm", "", [c[0]+w, 0.35, c[2]], 0.0))
+	push(out, _handle(o, area.DEEP, "EvolveArea", "halfDepthCm", "", [c[0], 0.35, c[2]+d], 0.0))
+	push(out, _handle(o, area.WIDE_LOW, "EvolveArea", "halfWidthCm", "", [c[0]-w, 0.35, c[2]], 0.0))
+	push(out, _handle(o, area.DEEP_LOW, "EvolveArea", "halfDepthCm", "", [c[0], 0.35, c[2]-d], 0.0))
+	push(out, _handle(o, area.CENTER_X, "EvolveArea", "offsetXcm", "", c, 0.0))
+	push(out, _handle(o, area.CENTER_Z, "EvolveArea", "offsetZcm", "", [c[0], 0.55, c[2]], 0.0))
+}
+
+fn _own_handles(f: _Facts) -> [data.Node] {
+	let out = _links(f)
+	let o = f.owner
+	if data.member(o, "components").kind!=data.OBJECT||len(out)>=_MOST_LINKS { return out }
+	let gizmo = data.member(o, "gizmo")
+	let at = _place(o, 0.35)
+	if _part(o, "EvolveArea").kind==data.OBJECT {
+		_area_handles(o, out)
+	} else if _part(o, "EvolveRegion").kind==data.OBJECT {
+		let r = marks.number(gizmo, "radiusMetres", 10.0)
+		if abs(r)<1.0e30 { push(out, _handle(o, area.RADIUS, "EvolveRegion", "radiusMetres", "", [at[0]+math.clamp(r, 0.5, 500.0), 0.35, at[2]], r)) }
+	}
+	let grid = _part(o, "GranularField")
+	if grid.kind==data.OBJECT {
+		let cell = marks.number(gizmo, "cellSizeMetres", 1.0)
+		let size = abs(cell)<1.0e30 ? math.clamp(cell, 0.05, 32.0) : 1.0
+		let wide = f64(marks.whole(grid, "width", 1))
+		let tall = f64(marks.whole(grid, "height", 1))
+		if wide>=1.0&&wide<=128.0&&tall>=1.0&&tall<=128.0 {
+			push(out, _handle(o, area.GRID_WIDE, "GranularField", "width", "", [at[0]+wide*size/2.0, 0.35, at[2]], size))
+			push(out, _handle(o, area.GRID_TALL, "GranularField", "height", "", [at[0], 0.35, at[2]+tall*size/2.0], size))
+		}
+	}
+	return out
+}
+
+// The middle of a chosen group of areas, [] if they are none.
+fn _centroid(f: _Facts) -> [f64] {
+	let n = len(f.selection)
+	if n<2||n>256 { return [] }
+	let seen: {str: bool} = {}
+	var x = 0.0
+	var z = 0.0
+	for id in f.selection {
+		let o = _object(f, id)
+		if has(seen, id)||_part(o, "EvolveArea").kind!=data.OBJECT||_part(o, "EvolveRegion").kind!=data.OBJECT { return [] }
+		seen[id] = true
+		let at = _middle_of(o)
+		x += at[0]
+		z += at[2]
+	}
+	return [x/f64(n), 0.65, z/f64(n)]
+}
+
+fn _pivot(f: _Facts, middle: [f64]) -> [f64] = f.pivot.kind==data.LIST&&len(f.pivot.items)==3 ? _numbers(f.pivot) : middle
+
+fn _handles(a: ops.Ask) -> data.Node! {
+	let f = _facts(a)
+	let out = _own_handles(f)
+	let middle = _centroid(f)
+	if len(middle)>0 {
+		let at = _pivot(f, middle)
+		push(out, _handle(f.owner, PIVOT_X, "EvolveGroupPivot", "pivotXcm", "", at, 0.0))
+		push(out, _handle(f.owner, PIVOT_Z, "EvolveGroupPivot", "pivotZcm", "", [at[0], at[1]+0.25, at[2]], 0.0))
+		let own = _part(f.owner, "EvolveArea")
+		if own.kind==data.OBJECT {
+			let c = _middle_of(f.owner)
+			let corner = [c[0]+f64(marks.whole(own, "halfWidthCm", 0))/100.0, 0.35, c[2]+f64(marks.whole(own, "halfDepthCm", 0))/100.0]
+			push(out, _handle(f.owner, area.CORNER, "EvolveArea", "cornerXZ", "", corner, 0.0))
+		}
+	}
+	return ops.result(_list(out))
+}
+
+// {"pivot": [x, y, z], "custom"}, nothing if the group has none.
+fn _group(a: ops.Ask) -> data.Node! {
+	let f = _facts(a)
+	let middle = _centroid(f)
+	if len(middle)==0 { return ops.result(data.nothing()) }
+	let at = _pivot(f, middle)
+	let out = data.new_object()
+	data.put(out, "pivotXcm", data.Node { kind: data.NUMBER, text: str(_cm(at[0])), names: [], items: [] })
+	data.put(out, "pivotZcm", data.Node { kind: data.NUMBER, text: str(_cm(at[2])), names: [], items: [] })
+	data.put(out, "custom", ops.truth(f.pivot.kind==data.LIST))
+	return ops.result(out)
+}
+
+// ---- under the mouse
+
+fn _mode(drag: data.Node) -> int = int(ops.whole_of(data.member(drag, "mode"), 0))
+
+fn _value(drag: data.Node, name: str) -> f64 = marks.number(drag, name, 0.0)
+
+fn _whole_node(n: i64) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+// The edge of a neighbour that `to` is near to: the guide and its object. The areas must lie side by side.
+fn _near_edge(f: _Facts, mode: int, to: f64) -> data.Node? {
+	let o = f.owner
+	let own = _part(o, "EvolveArea")
+	let wide = _is_wide(mode)
+	let half = marks.whole(own, wide ? "halfDepthCm" : "halfWidthCm", 0)
+	if !_is_edge(mode)||own.kind!=data.OBJECT||i64(half)<area.SMALLEST||i64(half)>area.LARGEST { return none }
+	let rows: [f64] = []
+	let names: [str] = []
+	for n in f.objects {
+		let id = data.text_in(n, "id", "")
+		let a = _part(n, "EvolveArea")
+		if id==""||id==data.text_in(o, "id", "")||_part(n, "EvolveRegion").kind!=data.OBJECT||!marks.is_on(a, "enabled") { continue }
+		let x = marks.number(n, "x", 0.0)*100.0+f64(marks.whole(a, "offsetXcm", 0))
+		let z = marks.number(n, "z", 0.0)*100.0+f64(marks.whole(a, "offsetZcm", 0))
+		let w = f64(marks.whole(a, "halfWidthCm", 0))
+		let d = f64(marks.whole(a, "halfDepthCm", 0))
+		for v in wide ? [x, w, z, d] : [z, d, x, w] { push(rows, v) }
+		push(names, id)
+	}
+	let zero = marks.number(o, wide ? "x" : "z", 0.0)*100.0
+	let across = marks.number(o, wide ? "z" : "x", 0.0)*100.0+f64(marks.whole(own, wide ? "offsetZcm" : "offsetXcm", 0))
+	let found = area.snap(across, f64(half), zero, rows, names, to, 100.0)
+	if len(found)<4 { return none }
+	let out = data.new_object()
+	data.put(out, "value", _exact(found[1]))
+	data.put(out, "name", data.text_of(names[int(found[0])]))
+	let edge = (zero+found[1])/100.0
+	data.put(out, "from", _point(wide ? [edge, 0.42, found[2]/100.0] : [found[2]/100.0, 0.42, edge]))
+	data.put(out, "to", _point(wide ? [edge, 0.42, found[3]/100.0] : [found[3]/100.0, 0.42, edge]))
+	return out
+}
+
+fn _to_metre(cm: f64) -> f64 = math.round(cm/100.0)*100.0
+
+// "ground" is where the mouse meets the ground, "over" the object near it that a link may name. Gives the drag as it is now.
+fn _move(a: ops.Ask) -> data.Node! {
+	let f = _facts(a)
+	var d = f.drag
+	let mode = _mode(d)
+	data.put(d, "valid", ops.truth(false))
+	if mode==LINK {
+		let over = _object(f, ops.text_param(a, "over", ""))
+		data.put(d, "to", data.text_of(data.text_in(over, "id", "")))
+		if over.kind==data.OBJECT {
+			data.put(d, "at", _point(_place(over, 0.35)))
+			data.put(d, "valid", ops.truth(true))
+		}
+		return ops.result(d)
+	}
+	let ground = _numbers(data.member(a.params, "ground"))
+	if len(ground)!=3||f.owner.kind!=data.OBJECT { return ops.result(d) }
+	let own = _place(f.owner, 0.35)
+	var value = 0.0
+	if mode==PIVOT_X||mode==PIVOT_Z {
+		value = math.round(ground[mode==PIVOT_X ? 0 : 2]*100.0)
+	} else {
+		let pulled = area.pulled(mode, f32(_value(d, "base")), f32(ground[0]), f32(ground[2]), f32(own[0]), f32(own[2]))
+		if pulled!=pulled { return ops.result(d) }
+		value = f64(pulled)
+	}
+	let snaps = marks.is_on(d, "snap")
+	d = data.without(d, "edge")
+	if data.text_in(d, "component", "")=="EvolveArea"&&snaps {
+		if let edge = _near_edge(f, mode, value) {
+			value = _value(edge, "value")
+			data.put(d, "edge", edge)
+		} else {
+			value = _to_metre(value)
+		}
+	}
+	data.put(d, "value", _exact(value))
+	if mode==area.CORNER {
+		let z = math.round((ground[2]-own[2])*100.0)
+		data.put(d, "value_z", _exact(snaps ? _to_metre(z) : z))
+	}
+	data.put(d, "at", _point(ground))
+	data.put(d, "valid", ops.truth(true))
+	return ops.result(d)
+}
+
+// ---- areas as they would be
+
+// Centre and half along x, then along z, in centimetres of the world.
+fn _row(o: data.Node) -> [i64] {
+	let a = _part(o, "EvolveArea")
+	return [_cm(marks.number(o, "x", 0.0))+i64(marks.whole(a, "offsetXcm", 0)), i64(marks.whole(a, "halfWidthCm", 0)), _cm(marks.number(o, "z", 0.0))+i64(marks.whole(a, "offsetZcm", 0)), i64(marks.whole(a, "halfDepthCm", 0))]
+}
+
+// The row of an area after a drag of one of its handles, [] if it may not be so.
+fn _dragged(o: data.Node, mode: int, value: f64, both: bool) -> [i64] {
+	let a = _part(o, "EvolveArea")
+	if !marks.is_form("EvolveArea", a)||!(abs(value)<=2.0*f64(area.FARTHEST)) { return [] }
+	let center = mode==area.CENTER_X||mode==area.CENTER_Z
+	if !center&&!_is_edge(mode) { return [] }
+	var x = area.Span { center: i64(marks.whole(a, "offsetXcm", 0)), half: i64(marks.whole(a, "halfWidthCm", 1000)) }
+	var z = area.Span { center: i64(marks.whole(a, "offsetZcm", 0)), half: i64(marks.whole(a, "halfDepthCm", 1000)) }
+	let side = center ? 0 : mode==area.WIDE||mode==area.DEEP ? 1 : -1
+	let to = i64(math.round(value))
+	if mode==area.CENTER_X||_is_wide(mode) {
+		x = area.dragged(x, side, to, both)
+	} else {
+		z = area.dragged(z, side, to, both)
+	}
+	let world_x = area.Span { center: _cm(marks.number(o, "x", 0.0))+x.center, half: x.half }
+	let world_z = area.Span { center: _cm(marks.number(o, "z", 0.0))+z.center, half: z.half }
+	if !area.is_inside(world_x)||!area.is_inside(world_z) { return [] }
+	return [world_x.center, world_x.half, world_z.center, world_z.half]
+}
+
+struct _Scale { pivot_x, nx, dx, pivot_z, nz, dz: i64, alone: bool }
+
+fn _rows_of(f: _Facts) -> [i64] {
+	let out: [i64] = []
+	if len(f.selection)<2||len(f.selection)>256 { return out }
+	let seen: {str: bool} = {}
+	for id in f.selection {
+		let o = _object(f, id)
+		if has(seen, id)||!marks.is_form("EvolveArea", _part(o, "EvolveArea"))||_part(o, "EvolveRegion").kind!=data.OBJECT { return [] }
+		seen[id] = true
+		for v in _row(o) { push(out, v) }
+	}
+	return out
+}
+
+fn _scaled(f: _Facts, s: _Scale) -> [i64] = area.group(_rows_of(f), s.pivot_x, s.nx, s.dx, s.pivot_z, s.nz, s.dz, s.alone)
+
+// What the drag of an edge or a corner makes of a chosen group: the ratio, the pivot. None if it may not be so.
+struct _GroupDrag { scale: _Scale, pivot: [f64], custom: bool }
+
+fn _group_drag(f: _Facts) -> _GroupDrag? {
+	let middle = _centroid(f)
+	let mode = _mode(f.drag)
+	let both = marks.is_on(f.drag, "both")
+	if !_is_edge(mode)&&(mode!=area.CORNER||len(middle)==0) { return none }
+	// Without a middle nothing is drawn, and the request says what is wrong with the group.
+	let custom = f.pivot.kind==data.LIST&&!both
+	let pivot = custom ? _numbers(f.pivot) : len(middle)==0 ? [0.0, 0.0, 0.0] : middle
+	let own = _part(f.owner, "EvolveArea")
+	let old_x = i64(marks.whole(own, "halfWidthCm", 0))
+	let old_z = i64(marks.whole(own, "halfDepthCm", 0))
+	let s = _Scale { pivot_x: _cm(pivot[0]), nx: 1, dx: 1, pivot_z: _cm(pivot[2]), nz: 1, dz: 1, alone: both }
+	if mode==area.CORNER {
+		s.nx = i64(math.round(abs(_value(f.drag, "value")-f64(marks.whole(own, "offsetXcm", 0)))))
+		s.nz = i64(math.round(abs(_value(f.drag, "value_z")-f64(marks.whole(own, "offsetZcm", 0)))))
+		s.dx = old_x
+		s.dz = old_z
+	} else {
+		let row = _dragged(f.owner, mode, _value(f.drag, "value"), both)
+		if len(row)<4 { return none }
+		if _is_wide(mode) {
+			s.nx = row[1]
+			s.dx = old_x
+		} else {
+			s.nz = row[3]
+			s.dz = old_z
+		}
+	}
+	for n in [s.nx, s.dx, s.nz, s.dz] { if n!=1&&n<area.SMALLEST { return none } }
+	return _GroupDrag { scale: s, pivot: pivot, custom: custom }
+}
+
+// ---- what is drawn
+
+fn _draw_row(m: marks.Marks, r: [i64], y: f32, c: marks.Colour) {
+	let at = marks.Place { x: f32(f64(r[0])/100.0), y: y, z: f32(f64(r[2])/100.0) }
+	marks.rectangle(m, at, f32(f64(r[1])/50.0), f32(f64(r[3])/50.0), c)
+}
+
+// Rectangles of a group and its pivot, all or nothing.
+fn _draw_group(m: marks.Marks, rows: [i64], pivot: [f64], y: f32, c: marks.Colour, before: int, text: str) {
+	if len(rows)==0||before+marks.count(m)+len(rows)+2>=1390 { return }
+	for i in 0..len(rows)/4 { _draw_row(m, rows[i*4..i*4+4], y, c) }
+	marks.point(m, _spot(pivot), c, 11.0)
+	if text!="" { marks.label(m, _spot([pivot[0], pivot[1]+0.6, pivot[2]]), c, text) }
+}
+
+// {"pivot": "custom", "individual" or "shared", "pivotXcm", ..., "scaleNumerator", "scaleNumeratorZ"}: what the form of the page asks for.
+fn _draw_asked(f: _Facts, m: marks.Marks, asked: data.Node, before: int) {
+	let middle = _centroid(f)
+	if asked.kind!=data.OBJECT||len(middle)==0 { return }
+	let custom = data.text_in(asked, "pivot", "")=="custom"
+	let x = custom ? i64(marks.whole(asked, "pivotXcm", 0)) : _cm(middle[0])
+	let z = custom ? i64(marks.whole(asked, "pivotZcm", 0)) : _cm(middle[2])
+	let s = _Scale { pivot_x: x, nx: i64(marks.whole(asked, "scaleNumerator", 0)), dx: 100, pivot_z: z, nz: i64(marks.whole(asked, "scaleNumeratorZ", 0)), dz: 100, alone: data.text_in(asked, "pivot", "")=="individual" }
+	_draw_group(m, _scaled(f, s), [f64(x)/100.0, 0.8, f64(z)/100.0], 0.62, marks.colour(90, 210, 255), before, "")
+}
+
+fn _draw_pivot(f: _Facts, m: marks.Marks, before: int) {
+	let middle = _centroid(f)
+	if len(middle)==0||before+marks.count(m)+3>=1390 { return }
+	let at = _pivot(f, middle)
+	let c = marks.colour(100, 195, 255)
+	marks.point(m, _spot(at), c, 12.0)
+	marks.label(m, _spot([at[0], at[1]+0.6, at[2]]), c, "Group pivot X "+str(_cm(at[0]))+" Z "+str(_cm(at[2]))+" cm")
+}
+
+fn _draw_handles(f: _Facts, m: marks.Marks, before: int) {
+	for h in _own_handles(f) {
+		if before+marks.count(m)>=1400 { return }
+		let taken = f.drag.kind==data.OBJECT&&data.text_in(h, "owner", "")==data.text_in(f.drag, "owner", "")&&data.text_in(h, "component", "")==data.text_in(f.drag, "component", "")&&data.text_in(h, "key", "")==data.text_in(f.drag, "key", "")
+		marks.point(m, _spot(_numbers(data.member(h, "at"))), taken ? marks.colour(100, 255, 160) : marks.colour(245, 245, 245), 8.0)
+	}
+}
+
+fn _draw_drag_of_group(f: _Facts, m: marks.Marks, before: int) {
+	if let g = _group_drag(f) {
+		let corner = _mode(f.drag)==area.CORNER
+		let s = g.scale
+		let text = corner ? "Scale X "+str(s.nx*100/s.dx)+"% Z "+str(s.nz*100/s.dz)+"%" : s.alone ? "Individual centers" : g.custom ? "Custom group pivot" : "Group centroid"
+		_draw_group(m, _scaled(f, s), g.pivot, corner ? 0.5 : 0.47, marks.colour(255, 195, 90), before, text)
+	}
+}
+
+fn _draw_drag(f: _Facts, m: marks.Marks, before: int) {
+	let d = f.drag
+	if d.kind!=data.OBJECT||!marks.is_on(d, "valid")||f.owner.kind!=data.OBJECT||before+marks.count(m)>=1398 { return }
+	let edge = data.member(d, "edge")
+	if edge.kind==data.OBJECT {
+		let c = marks.colour(255, 205, 90)
+		let from = _spot(_numbers(data.member(edge, "from")))
+		marks.line(m, from, _spot(_numbers(data.member(edge, "to"))), c, 4.0)
+		marks.label(m, from, c, "Snap: "+data.text_in(edge, "name", ""))
+	}
+	let green = marks.colour(100, 255, 160)
+	let white = marks.colour(245, 245, 245)
+	let mode = _mode(d)
+	let of_area = data.text_in(d, "component", "")=="EvolveArea"
+	let row = of_area ? _dragged(f.owner, mode, _value(d, "value"), marks.is_on(d, "both")) : []
+	if len(row)==4 { _draw_row(m, row, 0.38, green) }
+	if of_area { _draw_drag_of_group(f, m, before) }
+	let at = _numbers(data.member(d, "at"))
+	marks.line(m, _spot(_place(f.owner, 0.35)), _spot(at), white, 3.0)
+	marks.point(m, _spot(at), green, 10.0)
+	if len(row)==4 { marks.label(m, _spot([f64(row[0])/100.0, 0.95, f64(row[2])/100.0]), green, "W "+str(row[1]*2)+"cm / D "+str(row[3]*2)+"cm") }
+	let how = of_area&&_is_edge(mode) ? marks.is_on(d, "both") ? " [symmetric]" : " [opposite fixed]" : ""
+	marks.label(m, _spot([at[0], at[1]+0.8, at[2]]), white, data.text_in(d, "label", "")+how+(marks.is_on(d, "snap") ? " [1m snap]" : ""))
+}
+
+// "before" is how many marks the scene has already, "asked" the form of the page.
+fn _draw(a: ops.Ask) -> data.Node! {
+	let f = _facts(a)
+	let m = marks.new_marks(1400)
+	let before = int(ops.whole_param(a, "before", 0))
+	_draw_asked(f, m, data.member(a.params, "asked"), before)
+	_draw_pivot(f, m, before)
+	if f.owner.kind==data.OBJECT {
+		_draw_handles(f, m, before)
+		_draw_drag(f, m, before)
+	}
+	return marks.answer(m)
+}
+
+// ---- the release
+
+fn _request(method, what: str, params: data.Node) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "method", data.text_of(method))
+	data.put(out, "what", data.text_of(what))
+	data.put(out, "params", params)
+	return ops.result(out)
+}
+
+fn _of_group(f: _Facts, axis: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "entityIds", ops.words(map(f.selection, id => "entity:@"+id)))
+	data.put(out, "axis", data.text_of(axis))
+	return out
+}
+
+fn _resize_group(f: _Facts, mode: int) -> data.Node! {
+	let g = _group_drag(f)
+	if let drag = g {
+		let s = drag.scale
+		let corner = mode==area.CORNER
+		let wide = corner||_is_wide(mode)
+		let out = _of_group(f, corner ? "both" : wide ? "x" : "z")
+		data.put(out, "pivot", data.text_of(s.alone ? "individual" : drag.custom ? "custom" : "shared"))
+		if drag.custom {
+			data.put(out, "pivotXcm", _whole_node(s.pivot_x))
+			data.put(out, "pivotZcm", _whole_node(s.pivot_z))
+		}
+		data.put(out, "scaleNumerator", _whole_node(wide ? s.nx : s.nz))
+		data.put(out, "scaleDenominator", _whole_node(wide ? s.dx : s.dz))
+		if corner {
+			data.put(out, "scaleNumeratorZ", _whole_node(s.nz))
+			data.put(out, "scaleDenominatorZ", _whole_node(s.dz))
+		}
+		return _request("studio.worldProcessAreaBatchResize", corner ? "EVOLVE corner resize: " : "EVOLVE group resize: ", out)
+	}
+	return ops.result(data.nothing())
+}
+
+// Nothing, {"pivot"} for a new pivot of the group or {"method", "params", "what"}: a request and the start of the message if it fails.
+fn _release(a: ops.Ask) -> data.Node! {
+	let f = _facts(a)
+	let d = f.drag
+	let mode = _mode(d)
+	if !marks.is_on(d, "valid") { return ops.result(data.nothing()) }
+	let value = _value(d, "value")
+	if mode==PIVOT_X||mode==PIVOT_Z {
+		let middle = _centroid(f)
+		if len(middle)==0 { return ops.result(data.nothing()) }
+		let at = _pivot(f, middle)
+		at[mode==PIVOT_X ? 0 : 2] = value/100.0
+		let out = data.new_object()
+		data.put(out, "pivot", _point(at))
+		return ops.result(out)
+	}
+	let of_area = data.text_in(d, "component", "")=="EvolveArea"
+	let both = marks.is_on(d, "both")
+	if of_area&&(mode==area.CORNER||_is_edge(mode)&&len(f.selection)>1) { return _resize_group(f, mode) }
+	if of_area&&(mode==area.CENTER_X||mode==area.CENTER_Z)&&len(f.selection)>1 {
+		let key = mode==area.CENTER_X ? "offsetXcm" : "offsetZcm"
+		let out = _of_group(f, mode==area.CENTER_X ? "x" : "z")
+		data.put(out, "deltaCm", _whole_node(i64(math.round(value))-i64(marks.whole(_part(f.owner, "EvolveArea"), key, 0))))
+		return _request("studio.worldProcessAreaBatchMove", "EVOLVE group move: ", out)
+	}
+	let out = data.new_object()
+	data.put(out, "entityId", data.text_of("entity:@"+data.text_in(d, "owner", "")))
+	data.put(out, "componentId", data.member(d, "component"))
+	data.put(out, "key", data.member(d, "key"))
+	if mode==LINK {
+		data.put(out, "value", data.member(d, "to"))
+		return _request("studio.setProperty", "World Processes gizmo: ", out)
+	}
+	data.put(out, "value", mode==area.RADIUS ? _exact(math.round(value*1000.0)/1000.0) : _whole_node(i64(math.round(value))))
+	if of_area&&_is_edge(mode) {
+		if both {
+			let row = _dragged(f.owner, mode, value, true)
+			if len(row)<4 { return ops.result(data.nothing()) }
+			data.put(out, "value", _whole_node(row[_is_wide(mode) ? 1 : 3]))
+		} else {
+			data.put(out, "edgeSide", data.text_of(mode==area.WIDE||mode==area.DEEP ? "positive" : "negative"))
+		}
+	}
+	return _request("studio.worldProcessAreaSet", "World Processes gizmo: ", out)
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("handles", _handles), _part_of("group", _group), _part_of("move", _move), _part_of("draw", _draw), _part_of("release", _release)]

@@ -1,0 +1,116 @@
+// What the lamps draw themselves (engine/render/Lights.cpp): their light in the map of the ground, the glow around them, beams, and the
+// soft dark spots where things touch the ground.
+//
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: program ground = ground_vertex ground_fragment
+// shaders.py: program ground_pages = ground_vertex ground_pages_fragment
+// shaders.py: program glow = quad_vertex glow_fragment
+// shaders.py: program contact = quad_vertex contact_fragment
+// shaders.py: program beam = quad_vertex beam_fragment
+
+use colour
+use local_pages
+use sun_shadow
+
+struct Ground {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2 // -1 to 1 over the reach of the lamp
+	@location(1) light: vec3
+	@location(2) way: vec4 // of a spot; height over the ground
+	@location(3) cone: vec4 // cosines of the outer (-2: shines everywhere) and the inner angle, reach
+	@location(4) from: vec4 // place of the lamp on the ground, height of the ground, 1: this spot has the map of depths
+}
+
+@vertex
+fn ground_vertex(@location(0) at: vec2, @location(1) uv: vec2, @location(2) light: vec4, @location(3) way: vec4, @location(4) cone: vec4, @location(5) from: vec4) -> Ground {
+	return Ground { position: vec4(at, 0.0, 1.0), uv: uv, light: light.rgb, way: way, cone: cone, from: from }
+}
+
+fn ground_place(corner: Ground) -> vec3 {
+	return vec3(corner.from.x+corner.uv.x*corner.cone.z, corner.from.z+0.05, corner.from.y+corner.uv.y*corner.cone.z)
+}
+
+// rows: 0-3 projection of the spot, 4 how its depths are, 1: y is turned, size of a texel. open: what pages say of the shadow, below 0:
+// nothing. The map of the spot is called sun_map as in sun_shadow.fdg, for it is a texture that compares too.
+fn ground_light(corner: Ground, open: float, rows: [vec4], sun_map: texture2d, sun_sampler: sampler) -> vec4 {
+	let reach = corner.cone.z
+	let place = ground_place(corner)
+	var f = clamp(1.0-dot(corner.uv, corner.uv), 0.0, 1.0)
+	if corner.cone.x>-1.5 {
+		// The ground under this texel, seen from the spot: brightest near the light, a soft edge.
+		let p = vec3(corner.uv.x*reach, -corner.way.w, corner.uv.y*reach)
+		let k = clamp(1.0-length(p)/reach, 0.0, 1.0)
+		let edge = smoothstep(corner.cone.x, corner.cone.y, dot(normalize(p), corner.way.xyz))
+		f = k*sqrt(k)*edge*edge
+		if open<0.0&&corner.from.w>0.5&&f>0.0 {
+			let lp = rows[0]*place.x+rows[1]*place.y+rows[2]*place.z+rows[3]
+			let q = lp.xyz/lp.w
+			let how = rows[4]
+			let at = q.xy*0.5+0.5
+			let uv = vec2(at.x, select(at.y, 1.0-at.y, how.z>0.5))
+			let d = q.z*how.x+how.y-0.0015
+			let t = how.w*1.5
+			f *= 0.25*(sun_shadow.sun_compare(sun_map, sun_sampler, uv+vec2(-t, -t), d)+sun_shadow.sun_compare(sun_map, sun_sampler, uv+vec2(t, -t), d)+
+				sun_shadow.sun_compare(sun_map, sun_sampler, uv+vec2(-t, t), d)+sun_shadow.sun_compare(sun_map, sun_sampler, uv+vec2(t, t), d))
+		}
+	} else { f *= f }
+	if open>=0.0 { f *= open }
+	return vec4(corner.light*f, 1.0)
+}
+
+@fragment
+fn ground_fragment(corner: Ground, @slot(0) @uniform(5) rows: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler) -> vec4 {
+	return ground_light(corner, -1.0, rows, sun_map, sun_sampler)
+}
+
+// The lamp is in the rows 5 to 30, as local_pages.fdg says.
+@fragment
+fn ground_pages_fragment(
+	corner: Ground,
+	@slot(0) @uniform(31) rows: [vec4],
+	@slot(0) sun_map: texture2d,
+	@slot(0) sun_sampler: sampler,
+	@slot(1) atlas: texture2d,
+	@slot(2) table: texture2d_array
+) -> vec4 {
+	var open = float(-1.0)
+	if dot(corner.uv, corner.uv)<1.0 { open = local_pages.visible(rows, 5, ground_place(corner), 0.0, atlas, table) }
+	return ground_light(corner, open, rows, sun_map, sun_sampler)
+}
+
+struct Quad {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) light: vec4
+}
+
+@vertex
+fn quad_vertex(@location(0) at: vec3, @location(1) uv: vec2, @location(2) light: vec4, @slot(0) view_projection: mat4) -> Quad {
+	return Quad { position: view_projection*vec4(at, 1.0), uv: uv, light: light }
+}
+
+@fragment
+fn glow_fragment(corner: Quad) -> vec4 {
+	let d2 = dot(corner.uv, corner.uv)
+	let f = clamp(1.0-d2, 0.0, 1.0)
+	let g = f*f*0.55+exp(-d2*18.0)*0.6
+	return colour.shown(vec4(corner.light.rgb*(g*corner.light.a), 1.0))
+}
+
+// light: 0: an ellipse, 1: a box with round corners; how soft its edge is; how dark
+@fragment
+fn contact_fragment(corner: Quad) -> vec4 {
+	let d2 = dot(corner.uv, corner.uv)
+	let a = abs(corner.uv)
+	var f = clamp(1.0-d2, 0.0, 1.0)
+	if corner.light.r<0.5 { f *= f } else { f = (1.0-smoothstep(1.0-corner.light.g, 1.0, max(a.x, a.y)))*(1.0-0.35*d2*0.5) }
+	return vec4(0.0, 0.0, 0.0, f*corner.light.a)
+}
+
+// A strip from the lamp to where its light arrives, y along it.
+@fragment
+fn beam_fragment(corner: Quad) -> vec4 {
+	let across = 1.0-abs(corner.uv.x)
+	let g = across*(0.35+0.65*(1.0-corner.uv.y))*smoothstep(0.0, 0.1, corner.uv.y)*(1.0-smoothstep(0.7, 1.0, corner.uv.y))
+	return colour.shown(vec4(corner.light.rgb*(g*corner.light.a), 1.0))
+}

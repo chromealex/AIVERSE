@@ -14,15 +14,13 @@ struct IncrementalNodeKey {
 };
 // The retained layout is topological: each pass has one distinct slot,
 // every input refers to a preceding slot. Aliased schedules cannot cache data.
+bool canKeepNodes(const PassSchedule& schedule); // engine/fledge/graph_plan.fdg
 template<class SourceFor>
 std::vector<IncrementalNodeKey> incrementalKeys(const PassSchedule& schedule,SourceFor sourceFor){
-    if(schedule.passes.size()!=schedule.slotBytes.size()||schedule.passes.empty()||
-       schedule.passes.size()>64||!schedule.externalReady.empty())return {};
+    if(!canKeepNodes(schedule))return {};
     std::vector<IncrementalNodeKey> keys;keys.reserve(schedule.passes.size());
     size_t used=0;
     for(const auto& pass:schedule.passes){
-        if(pass.output!=keys.size()||pass.inputs.size()>3)return {};
-        for(auto input:pass.inputs)if(input>=pass.output)return {};
         // Keep an owning temporary alive if the callback returns a string.
         auto&& raw=sourceFor(pass.pipeline);
         const std::string_view source=raw;
@@ -33,18 +31,6 @@ std::vector<IncrementalNodeKey> incrementalKeys(const PassSchedule& schedule,Sou
 }
 // Only compare keys after owner proves identical buffer layout/backend/device
 // and completed prior contents. Any changed input dirties all descendants.
-inline std::vector<bool> incrementalDirty(const std::vector<IncrementalNodeKey>& previous,
-        const std::vector<IncrementalNodeKey>& current,size_t count){
-    std::vector<bool> dirty(count,true);
-    if(previous.size()!=count||current.size()!=count||count>64)return dirty;
-    for(size_t i=0;i<count;++i){
-        bool changed=!(previous[i]==current[i]);
-        for(auto input:current[i].inputs){
-            if(input>=i)return std::vector<bool>(count,true);
-            changed=changed||dirty[input];
-        }
-        dirty[i]=changed;
-    }
-    return dirty;
-}
+std::vector<bool> incrementalDirty(const std::vector<IncrementalNodeKey>& previous,
+        const std::vector<IncrementalNodeKey>& current,size_t count);
 } // namespace nemi::render::texture_graph::gpu

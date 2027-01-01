@@ -1,0 +1,158 @@
+// What the readers of looks (of the ground, the fog, the marks) ask a document of game data: a value of another kind counts as if there were
+// none, and a number of a look may have an exponent.
+use game_data as data
+use game_rows as doc
+use real
+
+fn is_object(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.OBJECT
+
+fn is_text(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.TEXT
+
+fn is_number(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.NUMBER
+
+fn is_true(d: doc.Doc, v: doc.At) -> bool = doc.kind_of(d, v)==data.TRUTH&&doc.says(d, v.row, "true")
+
+// A value whose names are asked one after another. A reader asks mostly in the order of the document: the search begins behind the last find.
+struct Block {
+	doc: doc.Doc
+	at: doc.At
+	count: int // of its members, 0 if it is no object
+	row, next: int // the member where the next search begins, and its number
+	marks: long // a bit for each name, see _mark: most names that are asked are not there
+	last: int // the member that was found last, or -1: `has` comes before the value
+}
+
+fn _mark(head, size: int) -> long = unchecked(long(1)<<(head*5+size&63))
+
+fn open(d: doc.Doc, at: doc.At) -> Block {
+	let count = is_object(d, at) ? d.rows[at.row].count : 0
+	var marks: long = 0
+	var row = at.row+1
+	for _ in 0..count {
+		let x = d.rows[row]
+		marks |= x.count>0||x.to==x.from ? -1 : _mark(int(d.text[x.from]), x.to-x.from)
+		let v = d.rows[row+1]
+		row = v.kind<data.LIST ? row+2 : v.to>row ? v.to : doc.after(d, row+1)
+	}
+	return Block { doc: d, at, count, marks, row: at.row+1, next: 0, last: -1 }
+}
+
+fn _is(d: doc.Doc, row: int, name: str) -> bool {
+	let x = d.rows[row]
+	let size = len(name)
+	return x.to-x.from==size&&(size==0||x.count>0||d.text[x.from]==name[0])&&doc.says(d, row, name)
+}
+
+// It is not said which value of a name that stands there twice counts.
+fn part(b: Block, name: str) -> doc.At {
+	if len(name)>0&&_mark(int(name[0]), len(name))&b.marks==0 { return doc.At { row: -1 } }
+	if b.last>=0&&_is(b.doc, b.last, name) { return doc.At { row: b.last+1 } }
+	let d = b.doc
+	let rows = d.rows
+	var row = b.row
+	var next = b.next
+	for _ in 0..b.count {
+		if next>=b.count {
+			row = b.at.row+1
+			next = 0
+		}
+		let here = row
+		let v = rows[row+1]
+		row = v.kind<data.LIST ? row+2 : v.to>row ? v.to : doc.after(d, row+1)
+		next++
+		if _is(d, here, name) {
+			b.row = row
+			b.next = next
+			b.last = here
+			return doc.At { row: here+1 }
+		}
+	}
+	return doc.At { row: -1 }
+}
+
+fn below(b: Block, name: str) -> Block = open(b.doc, part(b, name))
+
+fn has(b: Block, name: str) -> bool = part(b, name).row>=0
+
+fn word(b: Block, name, other: str) -> str = doc.word(b.doc, part(b, name), other)
+
+fn flag(b: Block, name: str, other: bool) -> bool = doc.flag(b.doc, part(b, name), other)
+
+fn number(b: Block, name: str, other: f32) -> f32 = number_at(b.doc, part(b, name), other)
+
+fn number_at(d: doc.Doc, v: doc.At, other: f32) -> f32 = doc.kind_of(d, v)==data.NUMBER ? f32(doc.number(d, v)) : other
+
+fn within(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+// A number of the simulation: with `fixed` in steps of 1/65536.
+fn exact(d: doc.Doc, v: doc.At, fixed: bool, other: f32) -> f32 {
+	if doc.kind_of(d, v)!=data.NUMBER { return other }
+	if fixed {
+		let x = d.rows[v.row]
+		if let n = real.read(real.Fix { raw: 0 }, d.text, x.from, x.to) { return f32(real.float(n)) }
+	}
+	return f32(doc.number(d, v))
+}
+
+// A whole number is read exactly; something else loses its fraction.
+fn whole(d: doc.Doc, v: doc.At, other: long) -> long {
+	if doc.kind_of(d, v)!=data.NUMBER { return other }
+	let x = d.rows[v.row]
+	var n: long = 0
+	for i in x.from..x.to {
+		let c = int(d.text[i])
+		if c=='-'&&i==x.from { continue }
+		if c<'0'||c>'9'||i-x.from>18 { return long(doc.number(d, v)) }
+		n = n*10+(c-'0')
+	}
+	return d.text[x.from]=='-' ? -n : n
+}
+
+// An item of a list, if there is one.
+fn item(d: doc.Doc, v: doc.At, number: int) -> doc.At {
+	if doc.kind_of(d, v)!=data.LIST||number>=doc.size_of(d, v) { return doc.At { row: -1 } }
+	return doc.list_of(d, v)[number]
+}
+
+// A list of at least `count` items.
+fn list(d: doc.Doc, v: doc.At, count: int) -> [doc.At]? = doc.kind_of(d, v)==data.LIST&&doc.size_of(d, v)>=count ? doc.list_of(d, v) : none
+
+value struct Rgb { r, g, b: f32 }
+
+fn colour(b: Block, name: str, other: Rgb) -> Rgb = colour_at(b.doc, part(b, name), other)
+
+fn colour_at(d: doc.Doc, v: doc.At, other: Rgb) -> Rgb {
+	if let c = list(d, v, 3) { return Rgb { r: number_at(d, c[0], 0.0), g: number_at(d, c[1], 0.0), b: number_at(d, c[2], 0.0) } }
+	return other
+}
+
+fn _digit(n: int) -> int {
+	if n>='0'&&n<='9' { return n-'0' }
+	if n>='a'&&n<='f' { return n-'a'+10 }
+	return n>='A'&&n<='F' ? n-'A'+10 : -1
+}
+
+// "#rrggbb"; what is behind a letter that is no digit does not count.
+fn hex_colour(s: str) -> Rgb? {
+	if len(s)!=7||s[0]!='#' { return none }
+	var n = 0
+	for i in 1..7 {
+		let digit = _digit(int(s[i]))
+		if digit<0 { break }
+		n = n*16+digit
+	}
+	return Rgb { r: f32(n>>16&255)/255.0, g: f32(n>>8&255)/255.0, b: f32(n&255)/255.0 }
+}
+
+test "values of a look" {
+	if let d = doc.open(data.bytes_of("{\"a\":[1,2e-1,\"x\"],\"b\":true,\"c\":0.1,\"d\":\"#ff8000\"}")) {
+		let top = open(d, doc.At { row: 0 })
+		let c = colour(top, "a", Rgb { r: 9.0, g: 9.0, b: 9.0 })
+		assert c.r==1.0&&c.g==f32(0.2)&&c.b==0.0
+		assert flag(top, "b", false)&&flag(top, "e", true)&&!flag(top, "e", false)&&is_true(d, part(top, "b"))
+		assert exact(d, part(top, "c"), true, 0.0)==f32(6554.0/65536.0)&&exact(d, part(top, "c"), false, 0.0)==f32(0.1)
+		let half = f32(128)/255.0
+		assert (hex_colour(word(top, "d", ""))??c).g==half
+		assert (hex_colour("red")??c).r==1.0
+	} else { assert false }
+}

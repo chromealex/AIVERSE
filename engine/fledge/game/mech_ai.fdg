@@ -1,0 +1,472 @@
+use game/command
+use game/components
+use game/computer_player
+use game/computer_player_system
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/mech
+use game/mech_economy
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+use game/vec
+
+struct Spot {
+	s: pools.Entity
+	room: int
+	shoots: bool
+	busy: bool
+	pos: vec.V3
+}
+
+// Turn-based mode: think only on our turn; end it once our units have used their moves (or after a while).
+fn mech_turn_ai(g: game.Game, me: computer_player_system.ComputerPlayerSystem) -> bool {
+	let m = game_core.state(g).mech
+	if m.turn_player!=me.player {
+		return false
+	}
+	let busy: [bool] = [false]
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let r = pools.row_at(g.mobile, e.index)
+		if r<0 { continue }
+		let mb = pools.of_index(g.mobile, e.index)
+		if g.owner.data[o].player==me.player&&g.unit.data[i].hp>num.zero()&&mb.moving {
+			busy[0] = true
+		}
+	}
+	if me.memory.turn_acted!=m.turn_index {
+		// once per turn: every fighter goes for the nearest enemy (fixed armies: no waiting for a wave)
+		me.memory.turn_acted = m.turn_index
+		let r = game_core.rules(g)
+		let mine: [pairs.Pair[pools.Entity, vec.V3]] = []
+		let foes: [vec.V3] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			if g.owner.data[o].player==me.player {
+				if len(r.types[g.unit.data[i].type_].weapons)>0&&pools.has(g.mobile, e) {
+					push(mine, pairs.Pair { a: e, b: g.transform.data[t].pos })
+				}
+			} else if g.owner.data[o].player!=0&&game_core.hostile(g, me.player, g.owner.data[o].player) {
+				push(foes, g.transform.data[t].pos)
+			}
+		}
+		if len(foes)>0 {
+			for row in mine {
+				var best = foes[0]
+				for f in foes {
+					if helpers.dist2_d(f, row.b)<helpers.dist2_d(best, row.b) {
+						best = f
+					}
+				}
+				let c = command.new_command()
+				c.player = me.player
+				c.type_ = components.CMD_ATTACK
+				c.units = [row.a][..]
+				c.point = best
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	let since = g.tick-m.turn_start&4294967295
+	let min_t = outside.simulation_tick_rate(g)*2&4294967295
+	let max_t = num.floored(num.times(game_core.rules(g).mech.turn_move_seconds, outside.simulation_tick_rate(g)))+(outside.simulation_tick_rate(g)*3&4294967295)
+	if since>=min_t&&!busy[0]||since>=max_t {
+		let c = command.new_command()
+		c.player = me.player
+		c.type_ = components.CMD_END_TURN
+		computer_player.send_(g, me, command.clone_command(c))
+		return false
+	}
+	return true
+}
+
+fn _own_of(g: game.Game, me: computer_player_system.ComputerPlayerSystem, pred: fn(pools.Entity, int) -> bool) -> [pools.Entity] {
+	let v: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player==me.player&&g.unit.data[i].hp>num.zero()&&(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)==0&&pred(e, i) {
+			push(v, e)
+		}
+	}
+	return v
+}
+
+// Stage 2: market balancing, trade carts, hero items, merging pairs.
+fn computer_player_system_mech_economy(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	let r = game_core.rules(g)
+	let m = r.mech
+	let stock = sides.of(g, g.player_economy, me.player).stock
+	// market: sell what piles up, buy what is missing
+	if m.market {
+		let markets = _own_of(g, me, (unused, u) => r.types[g.unit.data[u].type_].mech.market)
+		if len(markets)>0 {
+			var most = -1
+			var least = -1
+			for r2 in 0..len(m.base_price) {
+				if m.base_price[r2]<=num.zero()||r2==m.currency {
+					continue
+				}
+				if stock[r2]>num.of(1200)&&(most<0||stock[r2]>stock[most]) {
+					most = r2
+				}
+				if stock[r2]<num.of(100)&&(least<0||stock[r2]<stock[least]) {
+					least = r2
+				}
+			}
+			let c = command.new_command()
+			c.player = me.player
+			c.type_ = components.CMD_TRADE
+			c.units = [markets[0]][..]
+			if most>=0 {
+				c.param = most|256
+				computer_player.send_(g, me, command.clone_command(c))
+			} else if least>=0&&stock[m.currency]>num.times(mech_economy.market_price(g, least), 3) {
+				c.param = least
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// idle trade carts go to the farthest own / allied market
+	if m.traders {
+		let carts = _own_of(g, me, (e, u) => r.types[g.unit.data[u].type_].mech.trade_rate>num.zero()&&(!pools.has(g.orders, e)||len(pools.get(g.orders, e).queue)==0))
+		if len(carts)>0 {
+			let best: [pools.Entity] = [pools.new_entity()]
+			let bd: [num.Num] = [num.zero()]
+			let p = g.transform.data[pools.row(g.transform, carts[0])].pos
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let e = g.unit.owner[i]
+				let o = pools.row_at(g.owner, e.index)
+				if o<0 { continue }
+				let t = pools.row_at(g.transform, e.index)
+				if t<0 { continue }
+				if !r.types[g.unit.data[i].type_].mech.market||g.unit.data[i].hp<=num.zero()||g.owner.data[o].player!=me.player&&!(g.owner.data[o].player!=0&&outside.simulation_allied(g, g.owner.data[o].player, me.player)) {
+					continue
+				}
+				let d = helpers.dist2_d(g.transform.data[t].pos, p)
+				if d>bd[0] {
+					best[0] = e
+					bd[0] = d
+				}
+			}
+			if best[0].index!=4294967295&&bd[0]>num.of(12) {
+				let c = command.new_command()
+				c.player = me.player
+				c.type_ = components.CMD_TRADE_ROUTE
+				c.units = carts[..]
+				c.target_ = best[0]
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// heroes: drink when hurt, buy potions at a nearby shop
+	if m.has_items {
+		var potion = -1
+		for i in 0..len(m.items) {
+			if m.items[i].heal>num.zero() {
+				potion = i
+				break
+			}
+		}
+		let heroes = _own_of(g, me, (e, unused) => pools.has(g.item_bag, e))
+		for h in heroes {
+			let bag = pools.get(g.item_bag, h)
+			let u = pools.row(g.unit, h)
+			for s in 0..len(bag.items) {
+				if bag.items[s]>=0&&m.items[bag.items[s]].heal>num.zero()&&num.times(g.unit.data[u].hp, 10)<num.times(game_core.stat(g, h, game_data.Stat.MaxHp), 4) {
+					let c = command.new_command()
+					c.player = me.player
+					c.type_ = components.CMD_USE_ITEM
+					c.units = [h][..]
+					c.param = s
+					computer_player.send_(g, me, command.clone_command(c))
+					break
+				}
+			}
+			if potion<0||pairs.place(bag.items, -1)==len(bag.items) {
+				continue
+			}
+			for i in 0..len(g.unit.owner) {
+				if i>=len(g.unit.owner) { break }
+				let s = g.unit.owner[i]
+				let so = pools.row_at(g.owner, s.index)
+				if so<0 { continue }
+				let st = r.types[g.unit.data[i].type_].mech
+				if len(st.shop_items)==0||g.owner.data[so].player!=0&&g.owner.data[so].player!=me.player {
+					continue
+				}
+				if pairs.place(st.shop_items, potion)==len(st.shop_items) {
+					continue
+				}
+				if game_core.contact_distance(g, h, s)>st.shop_radius||!game_core.can_afford(g, me.player, m.items[potion].cost, num.zero(), []) {
+					continue
+				}
+				let c = command.new_command()
+				c.player = me.player
+				c.type_ = components.CMD_BUY_ITEM
+				c.units = [h][..]
+				c.target_ = s
+				c.param = potion
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// staffed buildings (mills, workshops): idle workers fill the free places, nearest first
+	if m.staffing {
+		let idle = _own_of(g, me, (e, u) => !r.types[g.unit.data[u].type_].structure&&pools.has(g.mobile, e)&&(!pools.has(g.orders, e)||len(pools.get(g.orders, e).queue)==0))
+		let sites = _own_of(g, me, (unused, u) => r.types[g.unit.data[u].type_].mech.staff>0)
+		for s in sites {
+			let tp = pools.find(g.transport, s)
+			var need = r.types[g.unit.data[pools.row(g.unit, s)].type_].mech.staff-(tp!=none ? len(pairs.the(tp).cargo) : 0)
+			if need<=0 {
+				continue
+			}
+			let sp = g.transform.data[pools.row(g.transform, s)].pos
+			let c = command.new_command()
+			c.player = me.player
+			c.type_ = components.CMD_LOAD
+			c.target_ = s
+			while true {
+				let was = need
+				need -= 1
+				let more = was>0
+				if !more { break }
+				var bi = len(idle)
+				var bd = num.zero()
+				for i in 0..len(idle) {
+					if !mech.accepts(g, s, idle[i]) {
+						continue
+					}
+					let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, idle[i])].pos, sp)
+					if bi==len(idle)||d<bd {
+						bi = i
+						bd = d
+					}
+				}
+				if bi==len(idle) {
+					break
+				}
+				push(c.units, idle[bi])
+				remove(idle, bi)
+			}
+			if len(c.units)>0 {
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// pairs of idle mergeable units merge
+	if m.merge {
+		let pairs_ = _own_of(g, me, (e, u) => r.types[g.unit.data[u].type_].mech.merge_result!=game_data.NO_TYPE&&!pools.has(g.merging, e)&&(!pools.has(g.orders, e)||len(pools.get(g.orders, e).queue)==0))
+		if len(pairs_)>=2 {
+			let c = command.new_command()
+			c.player = me.player
+			c.type_ = components.CMD_MERGE
+			c.units = pairs_[..]
+			computer_player.send_(g, me, command.clone_command(c))
+		}
+	}
+}
+
+fn _step(g: game.Game, found: [bool], r: game_data.Rules, me: computer_player_system.ComputerPlayerSystem, p: vec.V3, r2: num.Num, c: pools.Entity) {
+	if found[0]||!pools.has(g.unit, c)||g.unit.data[pools.row(g.unit, c)].hp<=num.zero() {
+		return
+	}
+	let ct = r.types[g.unit.data[pools.row(g.unit, c)].type_]
+	if len(ct.weapons)==0||ct.invulnerable {
+		return
+	}
+	if game_core.hostile(g, me.player, g.owner.data[pools.row(g.owner, c)].player)&&helpers.dist2_d(g.transform.data[pools.row(g.transform, c)].pos, p)<=r2 {
+		found[0] = true
+	}
+}
+
+fn _enemy_near(g: game.Game, gs: game_state.GameState, r: game_data.Rules, me: computer_player_system.ComputerPlayerSystem, p: vec.V3, r2: num.Num) -> bool {
+	let found: [bool] = [false]
+	map_grid.query(g, gs.hash_, p, r2, p1 => _step(g, found, r, me, p, r2, p1))
+	return found[0]
+}
+
+fn computer_player_system_mech(g: game.Game, me: computer_player_system.ComputerPlayerSystem) {
+	if g.tick<me.memory.last_mech_tick+outside.simulation_tick_rate(g) {
+		return
+	}
+	me.memory.last_mech_tick = g.tick
+	let r = game_core.rules(g)
+	let gs = game_core.state(g)
+	// wounded fighters retreat
+	if r.mech.retreat {
+		let c = command.new_command()
+		c.player = me.player
+		c.type_ = components.CMD_RETREAT
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.owner.data[o].player!=me.player||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0||pools.has(g.retreating, e)||!pools.has(g.mobile, e) {
+				continue
+			}
+			let ut = r.types[g.unit.data[i].type_]
+			if len(ut.weapons)==0||num.times(g.unit.data[i].hp, 10)>num.times(game_core.stat(g, e, game_data.Stat.MaxHp), 3) {
+				continue
+			}
+			// above 30% hp
+			if _enemy_near(g, gs, r, me, g.transform.data[t].pos, game_core.stat(g, e, game_data.Stat.Sight)) {
+				push(c.units, e)
+			}
+		}
+		if len(c.units)>0 {
+			computer_player.send_(g, me, command.clone_command(c))
+		}
+	}
+	computer_player_system_mech_economy(g, me)
+	// morale: an idle general walks to the shakiest group of own soldiers (faster recovery near him)
+	if r.mech.morale&&r.mech.general_tags!=0 {
+		let worst: [pools.Entity] = [pools.nobody()]
+		let wv: [num.Num] = [num.zero()]
+		let generals: [pools.Entity] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			if g.owner.data[o].player!=me.player||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+				continue
+			}
+			if (r.types[g.unit.data[i].type_].tags&r.mech.general_tags)!=0 {
+				if pools.has(g.mobile, e)&&(!pools.has(g.orders, e)||len(pools.get(g.orders, e).queue)==0) {
+					push(generals, e)
+				}
+				continue
+			}
+			let mo = pools.row(g.morale, e)
+			if mo>=0&&g.morale.data[mo].init&&g.morale.data[mo].state!=mech.ordinal_morale_mode(mech.MoraleMode.Steady)&&(!(worst[0].index!=4294967295)||g.morale.data[mo].value_<wv[0]) {
+				worst[0] = e
+				wv[0] = g.morale.data[mo].value_
+			}
+		}
+		if worst[0].index!=4294967295&&len(generals)>0 {
+			let p = g.transform.data[pools.row(g.transform, worst[0])].pos
+			var g_ = generals[0]
+			for x in generals {
+				if helpers.dist2_d(g.transform.data[pools.row(g.transform, x)].pos, p)<helpers.dist2_d(g.transform.data[pools.row(g.transform, g_)].pos, p) {
+					g_ = x
+				}
+			}
+			if helpers.dist2_d(g.transform.data[pools.row(g.transform, g_)].pos, p)>num.part(r.mech.general_radius, 2) {
+				let c = command.new_command()
+				c.player = me.player
+				c.type_ = components.CMD_MOVE
+				c.units = [g_][..]
+				c.point = p
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+		}
+	}
+	// man shooting structures under threat, leave town centres when it is over
+	if !r.mech.transports {
+		return
+	}
+	let spots: [Spot] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if g.owner.data[o].player!=me.player||g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let ut = r.types[g.unit.data[i].type_]
+		let d = ut.mech.transport
+		if d.slots==0||!ut.structure||d.fire_from==0&&d.damage_per_cargo==num.zero() {
+			continue
+		}
+		let tp = pools.find(g.transport, e)
+		push(spots, Spot { s: e, room: d.slots-(tp!=none ? pairs.the(tp).used : 0), shoots: d.fire_from>0, busy: tp!=none&&len(pairs.the(tp).cargo)>0, pos: g.transform.data[t].pos })
+	}
+	for s in spots {
+		let danger = _enemy_near(g, gs, r, me, s.pos, num.of(10))
+		if !danger {
+			// the town centre lets its workers out again; bunkers stay manned
+			if !s.shoots&&s.busy&&!_enemy_near(g, gs, r, me, s.pos, num.of(14)) {
+				let c = command.new_command()
+				c.player = me.player
+				c.type_ = components.CMD_UNLOAD
+				c.units = [s.s][..]
+				computer_player.send_(g, me, command.clone_command(c))
+			}
+			continue
+		}
+		if s.room<=0 {
+			continue
+		}
+		let cand: [pairs.Pair[num.Num, pools.Entity]] = []
+		for i in 0..len(g.unit.owner) {
+			if i>=len(g.unit.owner) { break }
+			let e = g.unit.owner[i]
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let t = pools.row_at(g.transform, e.index)
+			if t<0 { continue }
+			if g.owner.data[o].player!=me.player||g.unit.data[i].hp<=num.zero()||!mech.accepts(g, s.s, e) {
+				continue
+			}
+			let ut = r.types[g.unit.data[i].type_]
+			if (s.shoots ? 1 : 0)==(len(ut.weapons)==0 ? 1 : 0) {
+				continue
+			}
+			// bunkers: fighters; town centres: workers
+			let ord = pools.find(g.orders, e)
+			if s.shoots&&ord!=none&&len(pairs.the(ord).queue)>0 {
+				continue
+			}
+			// fighters busy with orders keep them
+			let d = helpers.dist2_d(g.transform.data[t].pos, s.pos)
+			if d<=num.of(12) {
+				push(cand, pairs.Pair { a: d, b: e })
+			}
+		}
+		pairs.sort_with(cand, (a, b) => a.a!=b.a ? a.a<b.a : a.b.index<b.b.index)
+		let c = command.new_command()
+		c.player = me.player
+		c.type_ = components.CMD_LOAD
+		c.target_ = s.s
+		var room = s.room
+		for row in cand {
+			let size = r.types[g.unit.data[pools.row(g.unit, row.b)].type_].mech.cargo_size
+			if size>room {
+				continue
+			}
+			room -= size
+			push(c.units, row.b)
+		}
+		if len(c.units)>0 {
+			computer_player.send_(g, me, command.clone_command(c))
+		}
+	}
+}

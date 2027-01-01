@@ -1,0 +1,93 @@
+// The air of a planet: light of the sun that it scatters once (Rayleigh and Mie), and what it takes from light on the way. Lengths are
+// metres, y is up, colours are light. engine/render/PhysicalSky.h has a twin for the processor.
+
+// How the air is made. `kind`: how much of air, of haze, light of the sun. `globe`: radius of the ground and of the air, height of air
+// and haze. `dust`: the colour of haze. `ground`: the colour of the far land.
+struct Air {
+	kind: vec4
+	globe: vec4
+	dust: vec4
+	ground: vec4
+}
+
+fn random(at: vec3) -> float {
+	var p = fract(at*0.1031)
+	p += dot(p, p.yzx+33.33)
+	return fract((p.x+p.y)*p.z)
+}
+
+fn noise(p: vec3) -> float {
+	let i = floor(p)
+	let d = p-i
+	let f = d*d*(3.0-2.0*d)
+	let low = mix(mix(random(i), random(i+vec3(1.0, 0.0, 0.0)), f.x), mix(random(i+vec3(0.0, 1.0, 0.0)), random(i+vec3(1.0, 1.0, 0.0)), f.x), f.y)
+	let high = mix(mix(random(i+vec3(0.0, 0.0, 1.0)), random(i+vec3(1.0, 0.0, 1.0)), f.x), mix(random(i+vec3(0.0, 1.0, 1.0)), random(i+vec3(1.0)), f.x), f.y)
+	return mix(low, high, f.z)
+}
+
+// How much light goes on at an angle, after Henyey and Greenstein.
+fn phase(along: float, g: float) -> float { return (1.0-g*g)/(12.566371*pow(max(1.0+g*g-2.0*g*along, 0.001), 1.5)) }
+
+// Where a line meets a ball around 0, from x to y. It misses if y is less than x.
+fn ball(o: vec3, d: vec3, r: float) -> vec2 {
+	let b = dot(o, d)
+	let h = b*b-(dot(o, o)-r*r)
+	if h<0.0 { return vec2(1.0, -1.0) }
+	return vec2(-b-sqrt(h), -b+sqrt(h))
+}
+
+// Light that air and haze take in a metre at the ground.
+fn air_loss(air: Air) -> vec3 { return vec3(0.000005802, 0.000013558, 0.0000331)*air.kind.x }
+fn haze_loss(air: Air) -> vec3 { return vec3(0.000003996)*air.kind.y }
+
+fn thinner(p: vec3, air: Air) -> vec2 { return exp(-max(length(p)-air.globe.x, 0.0)/air.globe.zw) }
+
+// What is left of the light of the sun at a height.
+fn to_sun(height: float, sun: vec3, air: Air) -> vec3 {
+	let p = vec3(0.0, air.globe.x+max(height, 1.0), 0.0)
+	if ball(p, sun, air.globe.x).x>0.0 { return vec3(0.0) }
+	let step_size = max(ball(p, sun, air.globe.y).y, 0.0)/8.0
+	var all = vec2(0.0)
+	for j in 0..8 { all += thinner(p+sun*((float(j)+0.5)*step_size), air)*step_size }
+	return exp(-air_loss(air)*all.x-haze_loss(air)*1.1*all.y)
+}
+
+// The light that comes from a way: the sky, the disc of the sun, or the far land behind the air.
+fn sky(eye: vec3, way: vec3, sun: vec3, air: Air, steps: float) -> vec3 {
+	let o = vec3(0.0, air.globe.x+max(eye.y, 1.0), 0.0)
+	let hit = ball(o, way, air.globe.y)
+	if hit.y<=0.0 { return vec3(0.0) }
+	let land = ball(o, way, air.globe.x)
+	let step_size = select(hit.y, min(hit.y, land.x), land.x>0.0)/steps
+	let by_air = air_loss(air)
+	let by_haze = haze_loss(air)
+	var all = vec2(0.0)
+	var from_air = vec3(0.0)
+	var from_haze = vec3(0.0)
+	for i in 0..20 {
+		if float(i)>=steps { break }
+		let p = o+way*((float(i)+0.5)*step_size)
+		let dense = thinner(p, air)
+		all += dense*step_size*0.5
+		if ball(p, sun, air.globe.x).x<=0.0 {
+			let far = max(ball(p, sun, air.globe.y).y, 0.0)/4.0
+			var there = vec2(0.0)
+			for j in 0..4 { there += thinner(p+sun*((float(j)+0.5)*far), air)*far }
+			let left = exp(-by_air*(all.x+there.x)-by_haze*1.1*(all.y+there.y))
+			from_air += left*(dense.x*step_size)
+			from_haze += left*(dense.y*step_size)
+		}
+		all += dense*step_size*0.5
+	}
+	let along = dot(way, sun)
+	// Dust scatters less blue than it takes.
+	var c = air.kind.z*(from_air*by_air*(0.0596831*(1.0+along*along))+from_haze*(by_haze*air.dust.rgb)*phase(along, 0.76))
+	let left = exp(-by_air*all.x-by_haze*1.1*all.y)
+	if land.x<=0.0 {
+		c += air.kind.z*smoothstep(cos(0.0049), cos(0.0044), along)*left
+	} else if dot(air.ground.rgb, air.ground.rgb)>0.0 {
+		let lit = max(dot(normalize(o+way*land.x), sun), 0.0)
+		if lit>0.0 { c += air.kind.z*air.ground.rgb*(0.3183099*lit)*to_sun(0.0, sun, air)*left }
+	}
+	return c
+}

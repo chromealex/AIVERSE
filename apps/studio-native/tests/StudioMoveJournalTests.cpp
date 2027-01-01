@@ -1,4 +1,5 @@
 #include "apps/studio-native/StudioMoveJournal.h"
+#include "apps/studio-native/tests/GlbWords.h"
 #include "tests/TestCheck.h"
 #include "apps/editor/core/Workspace.h"
 #include "apps/editor/core/ProjectDocumentJournal.h"

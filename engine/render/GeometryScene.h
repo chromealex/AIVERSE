@@ -12,6 +12,7 @@
 #include <string>
 
 namespace nemi::render {
+struct SceneGroupPlan;
 namespace strata { struct ModelAsset; struct CookRecord; struct PortableCompactBuffer; class SceneStaging; class GpuMetadataScene; struct ViewConfig; struct ViewPlan;
     struct GpuSceneInstance; struct GpuPassConfig; struct GpuSelectionSubmission;
     struct GpuSelectionReadback; class GpuClusterCulling; class StrataSpatialAdaptive; class StrataSpatialBatchMask; class StrataSpatialBatchCalibration; class StrataSceneMetalProbes; struct MetalFrameCostKey; class MetalFrameCostPolicy; struct SpatialParityReport;
@@ -599,7 +600,7 @@ private:
         StaticModelCache cache;
         bool occlusion=false;
     };
-    int buildGroup(gfx::Device& dev, std::vector<size_t> ids);
+    void buildGroup(gfx::Device&,const std::vector<SceneGroupPlan>& plan,int index);
     void drawGroup(Renderer3D& renderer,int group);
     void drawInternal(Renderer3D& renderer,const mat4* parent);
     void drawInstance(Renderer3D& renderer,const Instance& instance,const mat4* parent=nullptr);

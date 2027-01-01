@@ -11,8 +11,6 @@ namespace nemi::modeling {
 // [[x,y,z, nx,ny,nz, pressure], ...]} (normal and pressure optional; at most 4096 points).
 SculptStroke sculptStroke(const Json &stroke);
 Json sculptStrokeJson(const SculptStroke &stroke);
-// The "sculpt" modifier (called from modifier()); false for other kinds.
-bool sculptOperation(Mesh &mesh, const Json &operation);
 // Appends a stroke to `node`: to its last modifier when that is a sculpt modifier, otherwise as a new sculpt modifier
 // at the end of the chain. Instance nodes are refused (sculpt the part's nodes or convert the instance first).
 Json sculptDocument(const Json &document, const std::string &node, const Json &stroke);

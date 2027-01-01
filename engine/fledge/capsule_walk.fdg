@@ -1,0 +1,552 @@
+// A person as a capsule that walks, falls, climbs steps, rides platforms and pushes bodies (engine/physics/Character.h).
+// The world of bodies is that of the host: `ask` moves, touches and casts in it.
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const SKIN: f32 = 0.04 // how far below the capsule the ground is looked for
+const FAR: f32 = 100000.0
+const _TOUCHES = 64
+const _ROUNDS = 5
+const _LEAST: f32 = 0.0005 // a shorter move ends the rounds
+const _APART: f32 = 0.01 // how far two people in each other part in one solve: about 3 m/s
+const _TURN: f32 = 6.2831855
+const _FREE: f32 = 3.4028235e38
+
+// What the capsule touches, in the axes of the world. `body` names the body for the host.
+struct WalkTouch {
+	body: long
+	nx, ny, nz, depth: f32
+	x, y, z: f32 // from the feet
+	bx, by, bz: f32 // where the other person stands
+	kind: int // 1 a body that moves freely, 2 a person
+}
+
+// A plane for the solver of the host, which writes `push`.
+struct WalkPlane {
+	x, y, z, depth, limit, push: f32
+	clips: bool
+}
+
+struct WalkPush {
+	body: u32
+	x, y, z, dx, dy, dz, speed, most: f32
+}
+
+// Questions to the host. The numbers go through `talk`, the bodies through `ids`.
+const _TOUCH = 0 // place; gives how many
+const _CAST = 1 // place, way; gives the part of the way that is free
+const _RAY = 2 // from, way; gives the normal, and 1 if it hits
+const _MOTION = 3 // body, place; gives the speed there, the spin, the centre, the speed of the centre, and 1 if it can move
+const _SPIN = 4 // axis, angle, what turns
+const _SOLVE = 5 // way, number of planes; gives the way that is left
+const _CLIP = 6 // speed, number of planes
+const _NAME = 7 // body; gives its handle in `ids`
+
+const _CENTRES = 16 // of the capsule, from the feet; they stay there
+const _WIDE = 22 // its radius
+
+struct Host {
+	talk: [f32]
+	ids: [long]
+	touched: [WalkTouch]
+	planes: [WalkPlane]
+	ask: fn(int) -> int
+	self: long
+	turn: vec4 // from the axes of the walk to those of the world
+	origin: vec3
+	radius, low, high: f32 // of the capsule: its radius and the heights of both centres
+	top: f32 // an edge above it is a wall
+	free, ground: bool // free: moves in all directions; ground: may stand
+}
+
+// The settings, in the order of CharacterParams.
+const RADIUS = 0
+const HEIGHT = 1
+const WALK = 2
+const RUN = 3
+const GAIN = 4
+const AIR = 5
+const JUMP = 6
+const GRAVITY = 7
+const SLOPE = 8
+const STEP = 9
+const PUSH = 10
+const FASTEST = 11
+
+const JUMPS = 1
+const RUNS = 2
+const STANDS = 1 // of the answer
+const BAD = 2
+
+fn _in(x, low, high: f32) -> bool = x>=low&&x<=high
+
+fn _near(v: vec3, limit: f32) -> bool = abs(v.x)<=limit&&abs(v.y)<=limit&&abs(v.z)<=limit
+
+fn _flat(v: vec3) -> f32 = sqrt(v.x*v.x+v.z*v.z)
+
+fn sound(p: [f32]) -> bool =
+	(_in(p[RADIUS], 0.05, 10.0)&&_in(p[HEIGHT], 2.0*p[RADIUS]+0.01, 50.0)&&_in(p[WALK], 0.0, 100.0)&&_in(p[RUN], 0.0, 100.0)&&
+		_in(p[GAIN], 0.0, 1000000.0)&&_in(p[AIR], 0.0, 1.0)&&_in(p[JUMP], 0.0, 100.0)&&_in(p[GRAVITY], 0.0, 1000.0)&&
+		_in(p[SLOPE], 0.0, 1.5607963)&&_in(p[STEP], 0.0, p[HEIGHT])&&_in(p[PUSH], 0.0, 10000000.0)&&_in(p[FASTEST], 0.1, 1000.0))
+
+fn upper(p: [f32]) -> f32 = max(p[RADIUS]+0.005, p[HEIGHT]-p[RADIUS])
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _out(h: Host, v: vec3) -> vec3 {
+	let q = h.turn.xyz
+	return v+_cross(q, _cross(q, v)+v*h.turn.w)*2.0
+}
+
+fn _into(h: Host, v: vec3) -> vec3 {
+	let q = h.turn.xyz
+	return v+_cross(q, _cross(q, v)-v*h.turn.w)*2.0
+}
+
+fn _spot(h: Host, p: vec3) -> vec3 = h.origin+_out(h, p)
+
+fn _put(h: Host, at: int, v: vec3) {
+	let t = h.talk
+	t[at] = v.x
+	t[at+1] = v.y
+	t[at+2] = v.z
+}
+
+fn _got(h: Host, at: int) -> vec3 = vec3(h.talk[at], h.talk[at+1], h.talk[at+2])
+
+fn _capsule(h: Host, at: vec3, radius: f32) {
+	_put(h, 0, _spot(h, at))
+	h.talk[_WIDE] = radius
+}
+
+// Turns what the host found into the axes of the walk and leaves out what must not press. Gives how many are left.
+fn _touch(h: Host, at: vec3, radius: f32) -> int {
+	_capsule(h, at, radius)
+	let feet = _got(h, 0)
+	let found = h.ask(_TOUCH)
+	let all = h.touched
+	var count = 0
+	for i in 0..found {
+		if count>=_TOUCHES { break }
+		let t = all[i]
+		var normal = _into(h, vec3(t.nx, t.ny, t.nz))
+		var depth = t.depth
+		if t.kind&2!=0 {
+			// People in each other part slowly. On one axis the capsules give no way out: take one fixed by the own handle (the golden
+			// angle, so two never share it).
+			let axis = _into(h, vec3(t.bx, t.by, t.bz)-feet)
+			if _flat(axis)<0.02&&abs(axis.y)<0.5 {
+				let a: f32 = f32(h.self&0xFFFF)*2.3999631+f32(h.self>>16)*0.7
+				normal = vec3(math.cosf(a), 0.0, math.sinf(a))
+				depth = _APART
+			}
+			depth = min(depth, _APART)
+		}
+		// Bodies that move freely do not feel the person, so one can come to rest on the head. It must not press through the ground.
+		if !h.free&&t.kind&1!=0&&normal.y<-0.3 { continue }
+		let point = _into(h, vec3(t.x, t.y, t.z))
+		all[count] = WalkTouch {
+			body: t.body, nx: normal.x, ny: normal.y, nz: normal.z, depth,
+			x: point.x, y: point.y, z: point.z, bx: t.bx, by: t.by, bz: t.bz, kind: t.kind,
+		}
+		count += 1
+	}
+	return count
+}
+
+fn _cast(h: Host, at, way: vec3) -> f32 {
+	if dot(way, way)<0.000000000001 { return 1.0 }
+	_capsule(h, at, h.radius)
+	_put(h, 3, _out(h, way))
+	h.ask(_CAST)
+	return h.talk[0]
+}
+
+struct Top {
+	found: bool
+	normal: vec3
+}
+
+// What the lower cap touches is ground if one can walk on its plane, or if it is the edge of such a top, a step or a ledge: a short
+// ray just past the edge finds that.
+fn _top(h: Host, at: vec3, t: WalkTouch, steep: f32) -> Top {
+	let none = Top { found: false, normal: vec3(0.0, 0.0, 0.0) }
+	if !h.ground||t.y>h.low+0.0001||t.ny<=0.0 { return none }
+	if t.ny>=steep { return Top { found: true, normal: vec3(t.nx, t.ny, t.nz) } }
+	if at.y+t.y>h.top { return none }
+	let l = sqrt(t.x*t.x+t.z*t.z)
+	let past: vec3 = l>0.0001 ? vec3(t.x/l*0.02, 0.0, t.z/l*0.02) : vec3(0.0, 0.0, 0.0)
+	_put(h, 0, _spot(h, at+vec3(t.x, t.y, t.z)+(past+vec3(0.0, 0.05, 0.0))))
+	_put(h, 3, _out(h, vec3(0.0, -0.1, 0.0)))
+	if h.ask(_RAY)==0 { return none }
+	let normal = _into(h, _got(h, 0))
+	return normal.y<steep ? none : Top { found: true, normal }
+}
+
+struct Ground {
+	found: bool
+	body: long
+	point, normal: vec3
+}
+
+// Ground under the lower cap, not deeper than the skin.
+fn _ground(h: Host, at: vec3, steep: f32) -> Ground {
+	var g = Ground { found: false, body: 0, point: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0) }
+	if !h.ground { return g }
+	let count = _touch(h, at, h.radius+SKIN)
+	var best: f32 = -1.0
+	for i in 0..count {
+		let t = h.touched[i]
+		if t.ny<=best { continue }
+		let top = _top(h, at, t, steep)
+		if !top.found { continue }
+		best = t.ny
+		g = Ground { found: true, body: t.body, point: at+vec3(t.x, t.y, t.z), normal: top.normal }
+	}
+	return g
+}
+
+// Walking: ground pushes straight up, so nobody creeps down a slope, and does not clip the walk; what is too steep becomes a wall.
+// Falling: the planes as they are, so one slides down what is steep and ceilings end a jump.
+fn _plane(h: Host, at: vec3, t: WalkTouch, walks: bool, steep: f32) -> WalkPlane {
+	let ny = t.ny
+	if walks&&h.ground&&ny>0.0 {
+		if _top(h, at, t, steep).found {
+			return WalkPlane { x: 0.0, y: 1.0, z: 0.0, depth: ny>=steep ? t.depth/ny : 0.0, limit: _FREE, push: 0.0, clips: false }
+		}
+		if ny<steep {
+			let l = sqrt(t.nx*t.nx+t.nz*t.nz)
+			return WalkPlane { x: t.nx/l, y: 0.0, z: t.nz/l, depth: min(t.depth/l, t.depth*10.0), limit: _FREE, push: 0.0, clips: true }
+		}
+	}
+	return WalkPlane { x: t.nx, y: ny, z: t.nz, depth: t.depth, limit: _FREE, push: 0.0, clips: true }
+}
+
+fn _solve(h: Host, way: vec3, count: int) -> vec3 {
+	_put(h, 0, way)
+	h.talk[3] = f32(count)
+	h.ask(_SOLVE)
+	return _got(h, 0)
+}
+
+fn _clip(h: Host, v: vec3, count: int) -> vec3 {
+	if count==0 { return v }
+	_put(h, 0, v)
+	h.talk[3] = f32(count)
+	h.ask(_CLIP)
+	return _got(h, 0)
+}
+
+// Whom the walk pushes: the way it wants and has, and the list to fill.
+struct Pushing {
+	on: bool
+	wanted, has, from: vec3
+	most: f32
+	list: [WalkPush]
+	count: [int]
+}
+
+fn _push(h: Host, p: Pushing, t: WalkTouch, n: vec3) {
+	if !p.on||t.kind&1==0 { return }
+	let l = _flat(n)
+	if l<0.3 { return }
+	let way = vec3(-n.x/l, 0.0, -n.z/l)
+	let speed = max(dot(p.wanted, way), dot(p.has, way))
+	if speed<0.05 { return }
+	h.ids[0] = t.body
+	h.ask(_NAME)
+	let body = h.ids[0]
+	if body==0 { return }
+	let at = p.from+vec3(t.x, t.y, t.z)
+	let row = WalkPush { body: u32(body), x: at.x, y: at.y, z: at.z, dx: way.x, dy: 0.0, dz: way.z, speed, most: p.most }
+	let n = p.count[0]
+	for i in 0..n {
+		if long(p.list[i].body)==body {
+			if speed>p.list[i].speed { p.list[i] = row }
+			return
+		}
+	}
+	p.list[n] = row
+	p.count[0] = n+1
+}
+
+struct Slid {
+	at: vec3
+	planes: int // of the last solve, to clip the speed
+}
+
+// Goes the way as far as it can and slides along what it touches.
+fn _slide(h: Host, from, way: vec3, walks: bool, steep: f32, p: Pushing) -> Slid {
+	let goal = from+way
+	var at = from
+	var count = 0
+	for _ in 0.._ROUNDS {
+		count = _touch(h, at, h.radius)
+		for i in 0..count {
+			let t = h.touched[i]
+			let plane = _plane(h, at, t, walks, steep)
+			h.planes[i] = plane
+			_push(h, p, t, vec3(plane.x, plane.y, plane.z))
+		}
+		let left: vec3 = count==0 ? goal-at : _solve(h, goal-at, count)
+		let moved = left*_cast(h, at, left)
+		at += moved
+		if dot(moved, moved)<_LEAST*_LEAST { break }
+	}
+	return Slid { at, planes: count }
+}
+
+fn host(p: [f32], talk: [f32], ids: [long], touched: [WalkTouch], planes: [WalkPlane], ask: fn(int) -> int, self: long, turn: [f32], free, ground: bool) -> Host {
+	let h = Host {
+		talk, ids, touched, planes, ask, self, turn: vec4(turn[0], turn[1], turn[2], turn[3]), origin: vec3(turn[4], turn[5], turn[6]),
+		radius: p[RADIUS], low: p[RADIUS], high: upper(p), top: 0.0, free, ground,
+	}
+	_put(h, _CENTRES, _out(h, vec3(0.0, h.low, 0.0)))
+	_put(h, _CENTRES+3, _out(h, vec3(0.0, h.high, 0.0)))
+	return h
+}
+
+fn _unit(x: f32) -> f32 = !(abs(x)<=_FREE) ? 0.0 : x<-1.0 ? -1.0 : x>1.0 ? 1.0 : x
+
+// One tick. `s` is where the feet are, the speed, the way it looks and how far the ground turned it; `wish` is to the right, ahead and
+// the way it looks. Gives STANDS or BAD, in `ids` the ground.
+fn step(h0: Host, p, s, wish: [f32], keys: int, dt: f32, list: [WalkPush], count: [int], pushes: bool) -> int {
+	count[0] = 0
+	s[7] = 0.0
+	let start = vec3(s[0], s[1], s[2])
+	if !sound(p)||!_near(start, FAR)||!_in(dt, 0.00001, 0.1) {
+		s[3] = 0.0
+		s[4] = 0.0
+		s[5] = 0.0
+		return BAD
+	}
+	var speed = vec3(s[3], s[4], s[5])
+	if !_near(speed, p[FASTEST]*2.0) { speed = vec3(0.0, 0.0, 0.0) }
+	let steep = math.cosf(p[SLOPE])
+	var h = h0
+	h.top = start.y+max(0.0, p[STEP]-0.01)
+
+	// The ground at the start. If it moves, it carries.
+	let g0 = _ground(h, start, steep)
+	var stands = g0.found
+	var under = vec3(0.0, 0.0, 0.0)
+	var arc = vec3(0.0, 0.0, 0.0)
+	var turned: f32 = 0.0
+	if stands {
+		h.ids[0] = g0.body
+		_put(h, 0, _spot(h, g0.point))
+		if h.ask(_MOTION)!=0 {
+			under = _into(h, _got(h, 0))
+			let w = _into(h, _got(h, 3))
+			let middle = _into(h, _got(h, 6)-h.origin)
+			let goes = _into(h, _got(h, 9))
+			let l = sqrt(dot(w, w))
+			if _near(w, 100.0)&&l*dt>0.000001 {
+				// The feet go along the arc, the speed of the point alone drifts outwards. The way it looks turns with the ground.
+				_put(h, 0, w*(1.0/l))
+				h.talk[3] = l*dt
+				_put(h, 4, start-middle)
+				h.ask(_SPIN)
+				arc = middle+goes*dt+_got(h, 0)-start
+				turned = w.y*dt
+			}
+		}
+	}
+	if !_near(under, 1000.0)||!_near(arc, 100.0) {
+		under = vec3(0.0, 0.0, 0.0)
+		arc = vec3(0.0, 0.0, 0.0)
+		turned = 0.0
+	}
+
+	// The speed it wants.
+	let yaw: f32 = abs(wish[2])<=_FREE ? wish[2] : 0.0
+	let mx = _unit(wish[0])
+	let mz = _unit(wish[1])
+	let sine: f32 = math.sinf(yaw)
+	let cosine: f32 = math.cosf(yaw)
+	var wanted: vec3 = vec3(mx*cosine-mz*sine, 0.0, -mx*sine-mz*cosine)
+	let wl = _flat(wanted)
+	if wl>1.0 { wanted = wanted*(1.0/wl) }
+	let pace: f32 = keys&RUNS!=0 ? p[RUN] : p[WALK]
+	wanted = wanted*pace
+	var flat = vec3(speed.x, 0.0, speed.z)
+	var vy = speed.y
+	var dv: vec3 = wanted-flat
+	let more = _flat(dv)
+	let most: f32 = p[GAIN]*(stands ? 1.0 : p[AIR])*dt
+	if more>most { dv = dv*(most/more) }
+	flat += dv
+
+	var jumped = false
+	if stands&&keys&JUMPS!=0&&p[JUMP]>0.0 {
+		jumped = true
+		vy = p[JUMP]+max(0.0, under.y)
+		flat += vec3(under.x, 0.0, under.z) // the platform's motion stays in the air
+		stands = false
+	}
+	// In the air an exact parabola: the mean of both speeds.
+	var fall: f32 = 0.0
+	if !stands {
+		fall = (vy-0.5*p[GRAVITY]*dt)*dt
+		vy -= p[GRAVITY]*dt
+	} else { vy = 0.0 }
+	let carry: vec3 = !stands ? vec3(0.0, 0.0, 0.0) : turned!=0.0 ? arc : under*dt
+
+	// First the walk with what carries it. What is steep is a wall.
+	let quiet = Pushing { on: false, wanted, has: flat, from: start, most: 0.0, list, count }
+	var walk = flat*dt
+	if stands { walk.y = -(g0.normal.x*walk.x+g0.normal.z*walk.z)/g0.normal.y }
+	walk += carry
+	let first = _slide(h, start, walk, true, steep, Pushing { on: pushes, wanted, has: flat, from: start, most: p[PUSH], list, count })
+	var at = first.at
+	let kept = _clip(h, flat, first.planes)
+	flat = vec3(kept.x, 0.0, kept.z)
+
+	// Something is in the way: lift by a step, walk, let down.
+	let want = _flat(walk)
+	if g0.found&&!jumped&&p[STEP]>0.0&&want>0.0001&&_flat(at-start)<0.9*want {
+		let up = vec3(0.0, p[STEP], 0.0)
+		let lifted: vec3 = start+up*_cast(h, start, up)
+		let over: vec3 = _slide(h, lifted, walk, true, steep, quiet).at
+		let down = vec3(0.0, -(lifted.y-start.y)-SKIN, 0.0)
+		let landed = over+down*_cast(h, over, down)
+		// Only a real climb counts, higher and farther along the walk. Sliding farther along a box that is pushed must not win, or the choice
+		// changes by millimetres and keeps the full speed against the box.
+		let way = walk*(1.0/want)
+		let ahead = vec3(way.x, 0.0, way.z)
+		if landed.y>at.y+0.01&&dot(landed-start, ahead)>dot(at-start, ahead)+0.0001&&_ground(h, landed, steep).found {
+			at = landed
+			flat = vec3(speed.x+dv.x, 0.0, speed.z+dv.z)
+		}
+	}
+
+	// Then up or down against the planes as they are.
+	if fall!=0.0 {
+		let dropped = _slide(h, at, vec3(0.0, fall, 0.0), false, steep, quiet)
+		at = dropped.at
+		let v = _clip(h, vec3(0.0, vy, 0.0), dropped.planes)
+		vy = v.y
+		if !_ground(h, at, steep).found { flat += vec3(v.x, 0.0, v.z) }
+	}
+
+	// It keeps to the ground down slopes and steps.
+	if g0.found&&!jumped {
+		let down = vec3(0.0, -(p[STEP]+SKIN), 0.0)
+		let part = _cast(h, at, down)
+		let below = at+down*part
+		if part<1.0&&_ground(h, below, steep).found { at = below }
+	}
+	// The cast may end a little inside: out of it.
+	let touching = _touch(h, at, h.radius)
+	for i in 0..touching { h.planes[i] = _plane(h, at, h.touched[i], true, steep) }
+	let out: vec3 = touching==0 ? vec3(0.0, 0.0, 0.0) : _solve(h, vec3(0.0, 0.0, 0.0), touching)
+	at += out*_cast(h, at, out)
+
+	let g1 = _ground(h, at, steep)
+	if g1.found&&vy<0.0 { vy = 0.0 }
+	if g0.found&&!g1.found&&!jumped {
+		flat += vec3(under.x, 0.0, under.z)
+		vy += under.y
+	}
+	var v = vec3(flat.x, vy, flat.z)
+	let vl = sqrt(dot(v, v))
+	if vl>p[FASTEST] { v = v*(p[FASTEST]/vl) }
+	if !_near(at, FAR) { at = start }
+	if !_near(v, 1000.0) { v = vec3(0.0, 0.0, 0.0) }
+	s[0] = at.x
+	s[1] = at.y
+	s[2] = at.z
+	s[3] = v.x
+	s[4] = v.y
+	s[5] = v.z
+	s[7] = stands ? turned : 0.0
+	s[6] = yaw+s[7]
+	h.ids[0] = g1.body
+	if g1.found { h.ask(_NAME) }
+	_sort(list, count[0])
+	return g1.found ? STANDS : 0
+}
+
+fn _sort(list: [WalkPush], count: int) {
+	for i in 1..count {
+		let row = list[i]
+		var j = i
+		while j>0&&row.body<list[j-1].body {
+			list[j] = list[j-1]
+			j -= 1
+		}
+		list[j] = row
+	}
+}
+
+// The same step in turned axes. The feet and the speed go in and out in those of the world, and change only if it gives STANDS or 0.
+fn step_turned(h: Host, p, s, wish: [f32], keys: int, dt: f32, list: [WalkPush], count: [int], pushes: bool) -> int {
+	count[0] = 0
+	if !sound(p)||!_near(h.origin, FAR)||!_in(dt, 0.00001, 0.1) { return BAD }
+	let speed = _into(h, vec3(s[3], s[4], s[5]))
+	let own: [f32] = [0.0, 0.0, 0.0, speed.x, speed.y, speed.z, s[6], s[7]]
+	let answer = step(h, p, own, wish, keys, dt, list, count, pushes)
+	let at = _spot(h, vec3(own[0], own[1], own[2]))
+	let v = _out(h, vec3(own[3], own[4], own[5]))
+	if !_near(at, FAR)||!_near(v, 1000.0) {
+		count[0] = 0
+		return BAD
+	}
+	for i in 0..count[0] {
+		let row = list[i]
+		let point = _spot(h, vec3(row.x, row.y, row.z))
+		let way = _out(h, vec3(row.dx, row.dy, row.dz))
+		list[i] = WalkPush { body: row.body, x: point.x, y: point.y, z: point.z, dx: way.x, dy: way.y, dz: way.z, speed: row.speed, most: row.most }
+	}
+	s[0] = at.x
+	s[1] = at.y
+	s[2] = at.z
+	s[3] = v.x
+	s[4] = v.y
+	s[5] = v.z
+	s[6] = own[6]
+	s[7] = own[7]
+	return answer
+}
+
+// Moves with a given speed in all directions and only slides along what it touches: swimming, flying, no weight.
+fn sweep(h: Host, p, s, speed: [f32], dt: f32, quiet: [WalkPush], count: [int]) -> bool {
+	let given = vec3(speed[0], speed[1], speed[2])
+	if !sound(p)||!_near(h.origin, FAR)||!_near(given, p[FASTEST])||!_in(dt, 0.00001, 0.1) { return false }
+	if dot(given, given)>p[FASTEST]*p[FASTEST]+0.0001 { return false }
+	let v = _into(h, given)
+	let zero = vec3(0.0, 0.0, 0.0)
+	let slid = _slide(h, zero, v*dt, false, math.cosf(p[SLOPE]), Pushing { on: false, wanted: zero, has: zero, from: zero, most: 0.0, list: quiet, count })
+	// The speed stays as it is given: the host decides what a wall leaves of it.
+	let at = _spot(h, slid.at)
+	let left = _out(h, v)
+	if !_near(at, FAR)||!_near(left, 1000.0) { return false }
+	s[0] = at.x
+	s[1] = at.y
+	s[2] = at.z
+	s[3] = left.x
+	s[4] = left.y
+	s[5] = left.z
+	return true
+}
+
+// The wish as the network carries it: two steps of 1/127, the turn in 65536 parts, the keys.
+fn pack(x, z, yaw: f32, keys: int) -> long {
+	var turn: f32 = abs(yaw)<=_FREE ? fmodf(yaw, _TURN) : 0.0
+	if turn<0.0 { turn += _TURN }
+	let parts = long(math.round(turn/_TURN*65536.0))&0xFFFF
+	return long(math.round(_unit(x)*127.0))&0xFF|(long(math.round(_unit(z)*127.0))&0xFF)<<8|parts<<16|long(keys)<<32
+}
+
+fn _signed(b: long) -> f32 {
+	let v = b>127 ? b-256 : b
+	return f32(v<-127 ? -127 : v)/127.0
+}
+
+// Gives the keys.
+fn unpack(all: long, out: [f32]) -> int {
+	out[0] = _signed(all&0xFF)
+	out[1] = _signed(all>>8&0xFF)
+	out[2] = f32(all>>16&0xFFFF)*(_TURN/65536.0)
+	return int(all>>32&3)
+}

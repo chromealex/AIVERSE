@@ -1,0 +1,421 @@
+// A block of soft matter of two layers that a sphere presses (engine/cloth/Volume.h): XPBD on a lattice of points, with edges that keep
+// their length, tetrahedra that keep their volume and points that keep apart. Only for pictures: nothing of a simulation reads it. The GPU
+// twin is engine/compute/shaders/volume.fdg. Metres, kilograms, seconds; 120 steps in a second, a sphere for each.
+use math
+
+struct BlockLayer {
+	density, young, viscosity, recovery, fiber: f32 // fiber: how much stiffer it is along its fibers
+	x, y, z: f32 // the way of the fibers
+}
+
+struct BlockLattice {
+	cells: int // 2 or 4 along a side
+	side, bulk: f32
+	held, apart: bool // the lowest points do not move; points keep apart
+}
+
+struct BlockPoint {
+	x, y, z, w: f32 // w: 1/mass, 0 for a point that is held
+	from_x, from_y, from_z, calm: f32 // where the step began; how much speed stays
+	rest_x, rest_y, rest_z, back: f32 // how strongly it is drawn to its place at rest
+	speed_x, speed_y, speed_z, force: f32
+	shift_x, shift_y, shift_z: f32
+	hits, pairs: u32
+}
+
+// An edge from a to b when c is d, else a tetrahedron.
+value struct BlockRule {
+	a, b, c, d: u32
+	rest, soft: f32
+	pull: f32 // 0; the GPU keeps here how much the rule pulled until now
+}
+
+struct BlockControl {
+	points, rules, groups, frame: u32
+	step, scale, apart, near: f32 // near: square of the distance at rest under which points may touch
+	x, y, z, radius: f32 // the sphere
+}
+
+struct BlockSample {
+	x, y, z, speed, force: f32
+	hits, pairs: u32
+}
+
+// What a step came to.
+value struct BlockFrame {
+	force, volume, least, speed: f32 // volume: mean share of that at rest; least: of one tetrahedron
+	hits, pairs: u32
+}
+
+// The rules of one group share no point, so they can be solved at the same time; group k goes from groups[k] to groups[k+1].
+struct Mesh {
+	points: [BlockPoint]
+	rules: [BlockRule]
+	pulls: [f32] // how much each rule pulled until now
+	groups: [int]
+	solids: [int] // four points each
+	control: BlockControl
+	problem: str
+}
+
+const ROUNDS = 4
+const COLORS = 64
+
+fn _place(p: BlockPoint) -> vec3 = vec3(p.x, p.y, p.z)
+fn _rest(p: BlockPoint) -> vec3 = vec3(p.rest_x, p.rest_y, p.rest_z)
+
+fn _put(p: BlockPoint, v: vec3) {
+	p.x = v.x
+	p.y = v.y
+	p.z = v.z
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let long = length(v)
+	return long>1e-8 ? v*(1.0/long) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _six(a, b, c, d: vec3) -> f32 = dot(b-a, cross(c-a, d-a)) // times the volume
+
+// What is wrong with what was given, "" when nothing is. `start` has the places to begin from or nothing.
+fn _problem(l: BlockLattice, layers: [BlockLayer], start: [f32]) -> str {
+	if l.cells!=2&&l.cells!=4||!(l.side>=0.04&&l.side<=0.2&&l.bulk>=10000.0&&l.bulk<=1e7) { return "Invalid volume resolution, side or bulk modulus" }
+	for m in layers {
+		let fibers = length(vec3(m.x, m.y, m.z))
+		let sound = m.young>=1000.0&&m.young<=2e5&&m.density>=100.0&&m.density<=3000.0&&m.viscosity>=0.0&&m.viscosity<=100.0
+		if !(sound&&m.recovery>=0.0&&m.recovery<=500.0&&m.fiber>=1.0&&m.fiber<=10.0&&fibers>0.001&&fibers<1e4) { return "Invalid volume material" }
+	}
+	let points = (l.cells+1)*(l.cells+1)*(l.cells+1)
+	if len(start)>0&&len(start)!=3*points { return "Wrong initial particle count" }
+	for i in 0..len(start)/3 {
+		if !(length(vec3(start[3*i], start[3*i+1], start[3*i+2]))<1.0) { return "Invalid initial coordinate" }
+	}
+	return ""
+}
+
+// Layers: the lower and the upper one.
+fn mesh(l: BlockLattice, layers: [BlockLayer], start: [f32]) -> Mesh {
+	let n = l.cells
+	let m = n+1
+	let step: f32 = 1.0/120.0
+	let out = Mesh { points: [], rules: [], pulls: [], groups: [0], solids: [], control: BlockControl { points: 0, rules: 0, groups: 0, frame: 0, step, scale: 0.0, apart: 0.0, near: 0.0, x: 0.0, y: 0.0, z: 0.0, radius: 0.0 }, problem: _problem(l, layers, start) }
+	if out.problem!="" { return out }
+	let dx = l.side/f32(n)
+	let scale: f32 = 1.0/(dx*dx)
+	for z in 0..m {
+		for y in 0..m {
+			for x in 0..m {
+				let layer = layers[y*2>=n ? 1 : 0]
+				let rest = vec3(dx*f32(x)-l.side*0.5, dx*f32(y), dx*f32(z)-l.side*0.5)
+				let k = 3*len(out.points)
+				let p: vec3 = len(start)==0 ? rest : vec3(start[k], start[k+1], start[k+2])
+				push(out.points, BlockPoint {
+					x: p.x, y: p.y, z: p.z, w: 0.0, from_x: 0.0, from_y: 0.0, from_z: 0.0, calm: math.exp(-layer.viscosity*step),
+					rest_x: rest.x, rest_y: rest.y, rest_z: rest.z, back: layer.recovery, speed_x: 0.0, speed_y: 0.0, speed_z: 0.0, force: 0.0,
+					shift_x: 0.0, shift_y: 0.0, shift_z: 0.0, hits: 0, pairs: 0
+				})
+			}
+		}
+	}
+	let many = len(out.points)
+	var mass: [f32] = map(range(0, many), _ => 0.0)
+	var seen = map(range(0, many*many), _ => false)
+	let edges: [BlockRule] = []
+	let volumes: [BlockRule] = []
+	let ways = [[1, m, m*m], [1, m*m, m], [m, 1, m*m], [m, m*m, 1], [m*m, 1, m], [m*m, m, 1]]
+	for z in 0..n {
+		for y in 0..n {
+			for x in 0..n {
+				let a = x+m*(y+m*z)
+				let d = a+1+m+m*m
+				for way in ways { // from a corner of the cell to the opposite one along three sides
+					var b = a+way[0]
+					var c = b+way[1]
+					let from = _rest(out.points[a])
+					let to = _rest(out.points[d])
+					if _six(from, _rest(out.points[b]), _rest(out.points[c]), to)<0.0 {
+						let kept = b
+						b = c
+						c = kept
+					}
+					let ids = [a, b, c, d]
+					for i in ids { push(out.solids, i) }
+					let six = _six(from, _rest(out.points[b]), _rest(out.points[c]), to)
+					push(volumes, BlockRule { a, b, c, d, rest: six*scale, soft: 6.0/(l.bulk*dx*step*step), pull: 0.0 })
+					for i in ids {
+						mass[i] += layers[y*2>=n ? 1 : 0].density*dx*dx*dx/24.0
+						for j in ids {
+							if i>=j||seen[i*many+j] { continue }
+							seen[i*many+j] = true
+							let p = _rest(out.points[i])
+							let q = _rest(out.points[j])
+							let layer = layers[p.y+q.y>=l.side ? 1 : 0]
+							let along = dot(_unit(p-q), _unit(vec3(layer.x, layer.y, layer.z)))
+							let stiff = layer.young*dx*(1.0+(layer.fiber-1.0)*along*along)
+							push(edges, BlockRule { a: i, b: j, c: 0, d: 0, rest: length(p-q), soft: 1.0/(stiff*step*step), pull: 0.0 })
+						}
+					}
+				}
+			}
+		}
+	}
+	for i in 0..many { out.points[i].w = l.held&&out.points[i].rest_y==0.0 ? 0.0 : 1.0/mass[i] }
+	if !_color(out, edges)||!_color(out, volumes) { out.problem = "Too many volume constraint colors" }
+	out.control.points = many
+	out.control.rules = len(out.rules)
+	out.control.groups = len(out.groups)-1
+	out.control.scale = scale
+	out.control.apart = l.apart ? 0.6*dx : 0.0
+	out.control.near = 3.01*dx*dx
+	return out
+}
+
+// Gives each rule the first color that none of its points has yet, and adds the rules color by color.
+fn _color(m: Mesh, list: [BlockRule]) -> bool {
+	var used = map(range(0, len(m.points)), _ => u64(0))
+	var colors = map(range(0, len(list)), _ => 0)
+	for k in 0..len(list) {
+		let r = list[k]
+		let solid = r.c!=r.d
+		var taken = used[r.a]|used[r.b]
+		if solid { taken = taken|used[r.c]|used[r.d] }
+		var color = 0
+		while color<COLORS&&taken>>color&1!=0 { color += 1 }
+		if color==COLORS { return false }
+		colors[k] = color
+		let bit = u64(1)<<color
+		used[r.a] = used[r.a]|bit
+		used[r.b] = used[r.b]|bit
+		if solid {
+			used[r.c] = used[r.c]|bit
+			used[r.d] = used[r.d]|bit
+		}
+	}
+	// Where the rules of each color go, in the order of the list.
+	var places = map(range(0, COLORS), _ => 0)
+	for k in 0..len(list) { places[colors[k]] += 1 }
+	var at = len(m.rules)
+	for color in 0..COLORS {
+		let many = places[color]
+		places[color] = at
+		at += many
+		if many>0 { push(m.groups, at) }
+	}
+	for r in list {
+		push(m.rules, r)
+		push(m.pulls, 0.0)
+	}
+	for k in 0..len(list) {
+		m.rules[places[colors[k]]] = list[k]
+		places[colors[k]] += 1
+	}
+	return true
+}
+
+// All steps, a sphere of four numbers for each: place and radius. A sample for each point and step.
+fn run(m: Mesh, spheres: [f32]) -> [BlockSample] {
+	let out: [BlockSample] = []
+	for k in 0..len(spheres)/4 {
+		m.control.x = spheres[4*k]
+		m.control.y = spheres[4*k+1]
+		m.control.z = spheres[4*k+2]
+		m.control.radius = spheres[4*k+3]
+		_step(m, out)
+	}
+	return out
+}
+
+fn _step(m: Mesh, out: [BlockSample]) {
+	let u = m.control
+	for p in m.points {
+		p.from_x = p.x
+		p.from_y = p.y
+		p.from_z = p.z
+		p.force = 0.0
+		p.hits = 0
+		p.pairs = 0
+		if p.w>0.0 {
+			let v = vec3(p.speed_x, p.speed_y, p.speed_z)*p.calm+(_rest(p)-_place(p))*(p.back*u.step)
+			_put(p, _place(p)+v*u.step)
+		}
+	}
+	for k in 0..len(m.pulls) { m.pulls[k] = 0.0 }
+	for round in 0..ROUNDS {
+		for k in 0..len(m.rules) { m.pulls[k] = _solve(m.points, m.rules[k], m.pulls[k], u.scale) }
+		if u.apart>0.0 { _keep_apart(m.points, u.apart, u.near) }
+		if u.radius<=0.0 { continue }
+		for p in m.points {
+			if p.w==0.0 { continue }
+			let away = _place(p)-vec3(u.x, u.y, u.z)
+			let far = length(away)
+			let deep: f32 = max(0.0, u.radius-far)
+			let out_of: vec3 = far>1e-12 ? away/far : vec3(0.0, 1.0, 0.0)
+			let shift = out_of*deep
+			if dot(shift, shift)>0.0 {
+				_put(p, _place(p)+shift)
+				p.hits = 1
+				p.force += length(shift)/(p.w*u.step*u.step)
+			}
+		}
+	}
+	for p in m.points {
+		let v = (_place(p)-vec3(p.from_x, p.from_y, p.from_z))*(1.0/u.step)
+		p.speed_x = v.x
+		p.speed_y = v.y
+		p.speed_z = v.z
+		push(out, BlockSample { x: p.x, y: p.y, z: p.z, speed: length(v), force: p.force, hits: p.hits, pairs: p.pairs })
+	}
+}
+
+// How much more a rule pulls: its error, its softness over the square of the step, the weight of its points, its pull until now.
+fn _more(error, soft, weight, pull: f32) -> f32 = (-error-soft*pull)/(weight+soft)
+
+// Returns how much the rule has pulled now.
+fn _solve(points: [BlockPoint], r: BlockRule, pull, scale: f32) -> f32 {
+	let pa = points[r.a]
+	let pb = points[r.b]
+	let a = _place(pa)
+	let b = _place(pb)
+	if r.c==r.d {
+		let way = a-b
+		let long = length(way)
+		if pa.w+pb.w==0.0||long<1e-8 { return pull }
+		let more = _more(long-r.rest, r.soft, pa.w+pb.w, pull)
+		let q = way*(more/long)
+		_put(pa, a+q*pa.w)
+		_put(pb, b-q*pb.w)
+		return pull+more
+	}
+	let pc = points[r.c]
+	let pd = points[r.d]
+	let c = _place(pc)
+	let d = _place(pd)
+	let gb = cross(c-a, d-a)*scale
+	let gc = cross(d-a, b-a)*scale
+	let gd = cross(b-a, c-a)*scale
+	let ga = -(gb+gc+gd)
+	let weight = pa.w*dot(ga, ga)+pb.w*dot(gb, gb)+pc.w*dot(gc, gc)+pd.w*dot(gd, gd)
+	if weight<=1e-12 { return pull }
+	let more = _more(dot(b-a, gb)-r.rest, r.soft, weight, pull)
+	_put(pa, a+ga*(more*pa.w))
+	_put(pb, b+gb*(more*pb.w))
+	_put(pc, c+gc*(more*pc.w))
+	_put(pd, d+gd*(more*pd.w))
+	return pull+more
+}
+
+// All points move at once, away from those that came too near and are no neighbours at rest.
+fn _keep_apart(points: [BlockPoint], apart, near: f32) {
+	// Every point is held against every other: their places in rows of their own.
+	let many = len(points)
+	let xs = array(many, f32(0.0))
+	let ys = array(many, f32(0.0))
+	let zs = array(many, f32(0.0))
+	for i in 0..many {
+		xs[i] = points[i].x
+		ys[i] = points[i].y
+		zs[i] = points[i].z
+	}
+	let least = apart*apart
+	for i in 0..len(points) {
+		let p = points[i]
+		var shift = vec3(0.0, 0.0, 0.0)
+		if p.w>0.0 {
+			let x = p.x
+			let y = p.y
+			let z = p.z
+			var close = 0 // most often only itself: found several at once
+			for j in 0..many {
+				let dx = x-xs[j]
+				let dy = y-ys[j]
+				let dz = z-zs[j]
+				let one = dx*dx+dy*dy+dz*dz>=least ? 0 : 1
+				close = unchecked(close+one)
+			}
+			for j in 0..(close>1 ? many : 0) {
+				let dx = x-xs[j]
+				let dy = y-ys[j]
+				let dz = z-zs[j]
+				if dx*dx+dy*dy+dz*dz>=least||i==j { continue }
+				let q = points[j]
+				let away = _place(p)-_place(q)
+				let at_rest = _rest(p)-_rest(q)
+				if dot(at_rest, at_rest)<near { continue }
+				let far = length(away)
+				let axis: vec3 = far>1e-8 ? away*(1.0/far) : _unit(at_rest)
+				shift = shift+axis*((apart-far)*p.w/(p.w+q.w))
+				p.pairs = 1
+			}
+		}
+		p.shift_x = shift.x
+		p.shift_y = shift.y
+		p.shift_z = shift.z
+	}
+	for p in points { _put(p, _place(p)+vec3(p.shift_x, p.shift_y, p.shift_z)) }
+}
+
+// The points for the GPU, 21 numbers each: those that count begin at 0.
+fn numbers(points: [BlockPoint]) -> [f32] {
+	let out: [f32] = []
+	for p in points {
+		for v in [p.x, p.y, p.z, p.w, p.from_x, p.from_y, p.from_z, p.calm, p.rest_x, p.rest_y, p.rest_z, p.back, p.speed_x, p.speed_y, p.speed_z, p.force, p.shift_x, p.shift_y, p.shift_z, 0.0, 0.0] { push(out, v) }
+	}
+	return out
+}
+
+// One for each step; nothing when a step went wild.
+fn frames(m: Mesh, samples: [BlockSample]) -> [BlockFrame] {
+	let out: [BlockFrame] = []
+	let many = len(m.points)
+	let solids = len(m.solids)/4
+	let was = array(solids, f32(0.0))
+	for t in 0..solids {
+		let a = _rest(m.points[m.solids[4*t]])
+		was[t] = _six(a, _rest(m.points[m.solids[4*t+1]]), _rest(m.points[m.solids[4*t+2]]), _rest(m.points[m.solids[4*t+3]]))
+	}
+	for first in 0..(many>0 ? len(samples)/many : 0) {
+		let at = first*many
+		var force: f32 = 0.0
+		var fastest: f32 = 0.0
+		var hits = 0
+		var pairs = 0
+		for j in 0..many {
+			let s = samples[at+j]
+			if !(length(vec3(s.x, s.y, s.z))<1.0&&s.speed<100.0&&s.force>=0.0&&s.force<1e6) { return [] }
+			force += s.force
+			fastest = max(fastest, s.speed)
+			hits += int(s.hits)
+			pairs += int(s.pairs)
+		}
+		var sum = 0.0
+		var least: f32 = 1.0
+		for t in 0..len(m.solids)/4 {
+			let a = m.solids[4*t]
+			let b = m.solids[4*t+1]
+			let c = m.solids[4*t+2]
+			let d = m.solids[4*t+3]
+			let now = _six(_sampled(samples[at+a]), _sampled(samples[at+b]), _sampled(samples[at+c]), _sampled(samples[at+d]))
+			let share = now/was[t]
+			sum += f64(share)
+			least = min(least, share)
+		}
+		push(out, BlockFrame { force, volume: f32(sum/f64(len(m.solids)/4)), least, speed: fastest, hits, pairs })
+	}
+	return out
+}
+
+fn _sampled(s: BlockSample) -> vec3 = vec3(s.x, s.y, s.z)
+
+test "a block at rest stays and a sphere presses it" {
+	let layer = BlockLayer { density: 1000.0, young: 16000.0, viscosity: 14.0, recovery: 15.0, fiber: 1.0, x: 1.0, y: 0.0, z: 0.0 }
+	let l = BlockLattice { cells: 2, side: 0.08, bulk: 400000.0, held: true, apart: true }
+	let m = mesh(l, [layer, layer], [])
+	assert m.problem==""
+	assert len(m.points)==27
+	assert len(m.solids)==4*48
+	let still = frames(m, run(m, [0.0, 0.5, 0.0, 0.0]))
+	assert still[0].speed<0.001
+	let pressed = frames(m, run(m, [0.0, 0.1, 0.0, 0.03]))
+	assert pressed[0].hits>0
+	assert mesh(BlockLattice { cells: 3, side: 0.08, bulk: 400000.0, held: true, apart: true }, [layer, layer], []).problem!=""
+}

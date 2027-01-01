@@ -18,14 +18,15 @@ if [ -f "$rsp/linkLibs.rsp" ]; then libs=(@"$rsp/linkLibs.rsp"); else
   # Ninja keeps no response files: take the client's LINK_LIBRARIES from build.ninja.
   read -r -a libs < <(awk '/^build index\.html: CXX_EXECUTABLE_LINKER__nemi_client/{f=1;next} f&&/LINK_LIBRARIES =/{sub(/.*LINK_LIBRARIES = /,"");print;exit}' build.ninja)
 fi
+scenes=$(mktemp -d); trap 'rm -rf "$scenes"' EXIT
+"$root/demos/shared/fledge.sh" "$scenes/scenes.o"
 em++ -std=c++20 -O2 -DNDEBUG -DRMLUI_STATIC_LIB -DNEMI_WEB_XR=1 -I"$root" -I"$root/libraries/include" "${inc[@]}" \
-    "$demo/main.cpp" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "$out/index.js" \
+    "$demo/main.cpp" "$scenes/scenes.o" -Wl,--start-group "${libs[@]}" -Wl,--end-group -o "$out/index.js" \
     --preload-file="$root/engine/assets/fonts/ui.ttf@/xr/ui.ttf" \
     --preload-file="$root/engine/assets/ui@/xr/ui" \
-    --pre-js "$root/engine/platform/web/webxr.js" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 \
     -sEXPORTED_FUNCTIONS=_main,_malloc,_free,_xr_room_enter,_xr_room_supported,_xr_room_frame,_xr_room_held,_xr_room_clicks,_xr_room_pings,_xr_room_ar_preview \
-    -lidbfs.js -sFETCH=1 -lwebsocket.js
+    -lidbfs.js --js-library "$root/engine/platform/web/fledge/generated/nemi_web_fdg.js"
 if [ -f "$root/tools/site/web_demos.py" ]; then python3 -B "$root/tools/site/web_demos.py" --loader "$out/index.js"; fi
 # This Emscripten names the preload run dependency after the output path: keep only the file name.
 python3 - "$out/index.js" "$out/index.data" <<'PY'

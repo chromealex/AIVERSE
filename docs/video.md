@@ -39,7 +39,7 @@ there reliably; platform H.264/AAC recordings are `.mp4`.
 ## Architecture
 
 - `engine/video/Mp4.h` — ISO BMFF (MP4/MOV) container: demuxer (tracks, sample tables, sync samples, edit
-  timing, `avcC`/`hvcC`/`esds` codec config) and muxer (fast-start `moov`, interleaved `mdat`). Pure C++, no
+  timing, `avcC`/`hvcC`/`esds` codec config) and muxer (fast-start `moov`, interleaved `mdat`). Fledge (`movie_file.fdg`), no
   platform code, fuzz-safe bounds checks.
 - `engine/video/VideoCodec.h` — `VideoDecoder` / `VideoEncoder` / `AudioTrackCodec` interfaces and a codec
   registry that picks the platform backend, then the built-in one.

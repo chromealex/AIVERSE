@@ -1,0 +1,117 @@
+use game/actor
+use game/digest
+use game/fnv_sum
+use game/headless_actor as actors
+use game/headless_desync as diagnostic
+use match_bytes
+use game/headless_cli as headless
+use game/headless_project as project
+use game/headless_replay as files
+use game/match_run as run
+use game_data as data
+use headless_options as cli
+
+fn _fixture(grid:bool) -> {str:str}! {
+	let rules = data.parse(@"{""actor"":{""tickRate"":20,""mode"":""deathmatch"",""worldLimit"":128},""victory"":{""mode"":""survive"",""seconds"":600}}")?
+	let m = data.parse(@"{""players"":[{""team"":1},{""team"":2}],""spawns"":[[4,0.01,5],[6,0.01,8]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[16,0,16]}]}")?
+	if grid {
+		data.put(rules,"types",data.parse(@"{""scout"":{""health"":{""max"":40}}}")?)
+		data.put(m,"size",data.parse("[16,16]")?)
+		data.put(m,"entities",data.parse(@"[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[12,12]}]")?)
+	}
+	return {"p/game.json":@"{""module"":""game"",""maps"":[{""file"":""arena.json""}]}","p/arena.json":data.write(m),"p/rules.json":data.write(rules)}
+}
+
+test "map host uses actor and grid in a game project and replay" {
+	let f = _fixture(true)?
+	let read: fn(str)->str! = k=>f[k]
+	let p = project.open(cli.parse(["--seed","7"],"p")?,read)?
+	let r = p.run
+	assert r.g.core.grid&&r.g.core.systems!=none&&r.module==none&&r.delay==2
+	let rep = files.recording(r,"test",p.module,p.rules_path,p.map_path,read)
+	remove(f,"p/game.json")
+	let replay = project.restore(rep,read)?
+	assert replay.role==run.Role.Replay&&replay.delay==2
+	for _ in 0..3 {
+		assert run.step(r)&&run.step(replay)
+		assert len(r.g.character_unit.owner)==2&&run.checksum(r)==run.checksum(replay)
+	}
+	let bytes = run.write(r)
+	assert len(bytes)>0&&run.read(replay,bytes)==""&&match_bytes.same(run.write(replay),bytes)
+}
+
+test "map host actor takes priority over voxel registration without a grid" {
+	let f = _fixture(false)?
+	f["p/game.json"] = @"{""module"":""voxel"",""maps"":[{""file"":""arena.json""}]}"
+	let rules = data.parse(f["p/rules.json"])?
+	data.put(rules,"voxelGame",data.new_object())
+	f["p/rules.json"] = data.write(rules)
+	let read: fn(str)->str! = k=>f[k]
+	let p = project.open(cli.parse([],"p")?,read)?
+	let r = p.run
+	assert !r.g.core.grid&&r.module!=none&&r.systems[0].name=="actor"&&r.delay==2
+	let rep = files.recording(r,"test",p.module,p.rules_path,p.map_path,read)
+	rep.delay = 4
+	let replay = project.restore(rep,read)?
+	assert replay.role==run.Role.Replay&&replay.delay==4&&run.step(replay)
+	rep.tick_rate = 25
+	if let _ = project.restore(rep,read) { assert false } else why { assert contains(why,"tickRate") }
+}
+
+test "map host refuses voxel and grid even for array types" {
+	let f = _fixture(true)?
+	let map_ = data.without(data.parse(f["p/arena.json"])?,"spawns")
+	f["p/arena.json"] = data.write(map_)
+	f["p/rules.json"] = @"{""voxelGame"":{},""types"":[]}"
+	if let _ = project.open(cli.usual("p"),k=>f[k]) { assert false }
+	else why { assert contains(why,"cannot share a match with grid content") }
+}
+
+fn _put(store:{str:str}, key:str, bytes:[u8]) -> bool {
+	store[key] = str(bytes)
+	return true
+}
+
+test "map host game CLI records and replays maps with and without a grid" {
+	for grid in [false,true] {
+		let f = _fixture(grid)?
+		let read:fn(str)->[u8]! = key=>has(f,key) ? data.bytes_of(f[key]) : fail("missing file")
+		let write:fn(str,[u8])->bool = (key,bytes)=>_put(f,key,bytes)
+		let args = ["--quiet","--max-seconds","1","--record","saved","--verify-restore-at","0","--verify-restore-ticks","2"]
+		let report = headless.run(args,"p","test",read,write)
+		if report.code!=0 { fail(report.error+report.out) }
+		assert has(f,"saved")&&contains(report.out,"Restore OK (fresh serialized)")
+		remove(f,"p/game.json")
+		let replay = headless.run(["--replay","saved"],"p","test",read,write)
+		if replay.code!=0 { fail(replay.error+replay.out) }
+		assert contains(replay.out,"Replay OK: 20 ticks")
+	}
+}
+
+fn _host_hash(r:run.Run) -> u64! {
+	let h = digest.new_hasher()
+	h.by_parts = true
+	run.hash(r,h,true)
+	let names:[u8] = []
+	let sections = diagnostic._sections(h.said,1,names)
+	for part in sections {
+		if str(names[part.name..part.name+part.size])=="game.hostSystems" { return part.hash }
+	}
+	fail("missing game.hostSystems")
+}
+
+test "map host desync section contains the exact actor hash stream" {
+	for grid in [false,true] {
+		let f = _fixture(grid)?
+		let p = project.prepare(cli.usual("p"),key=>f[key])?
+		let map_ = data.parse(p.wish.map_)?
+		let m = grid ? actors.mixed(p.wish,map_,key=>f[key])? : actors.arena(p.wish,map_,key=>f[key])?
+		assert run.step(m.r)
+		let expected = fnv_sum.sum()
+		actor.sum_up(m.h,expected)
+		let before = _host_hash(m.r)?
+		assert before==expected.at
+		actor.hurt(m.h,1,1)
+		assert _host_hash(m.r)?!=before
+	}
+}

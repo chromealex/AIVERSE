@@ -5,8 +5,8 @@
 // persisted RegionLifecycleRuntime queue: no second region solver.
 #include "ActorModule.h"
 #include "engine/mechanics/world/RegionResidencyConfig.h"
+#include "engine/mechanics/world/RegionRest.h"
 #include <algorithm>
-#include <map>
 #include <set>
 #include <utility>
 #include <stdexcept>
@@ -15,6 +15,23 @@
 namespace nemi::actor {
 namespace {
 constexpr int kRegionCell=32;   // the ActorHost ownership grid (synchronizeRegionOwnership)
+// Regions with people or shots in them, each once.
+std::vector<world::Cell> onlookers(const World& view) {
+    const world::SpatialWorld grid(kRegionCell);
+    std::vector<world::Cell> eyes;
+    view.eachExistingConst<CharacterBody>([&](Entity,const CharacterBody& body){eyes.push_back(grid.cell(body.pos));});
+    view.eachExistingConst<Projectile>([&](Entity,const Projectile& shot){eyes.push_back(grid.cell(shot.pos));});
+    std::sort(eyes.begin(),eyes.end());
+    eyes.erase(std::unique(eyes.begin(),eyes.end()),eyes.end());
+    return eyes;
+}
+std::vector<world::RegionEntityId> asleep(const World& view) {
+    std::vector<world::RegionEntityId> ids;
+    view.eachExistingConst<world::RegionDormant>([&](Entity e,const world::RegionDormant&) {
+        if(const auto* tag=view.tryGetConst<world::RegionStableIdentity>(e);tag&&tag->id)ids.push_back(tag->id);
+    });
+    return ids;
+}
 }
 
 void ActorHost::setupResidency(Simulation& sim,const Json& block) {
@@ -78,23 +95,11 @@ bool ActorHost::residencyCollisionReady(world::Cell cell) const {
     return streamedCollision_ && streamedCollision_->covers(residencyCellBounds(cell));
 }
 
-std::set<world::Cell> ActorHost::residencyWakeCells(const Simulation& sim,uint64_t ring) const {
-    std::set<world::Cell> result;
+std::vector<world::Cell> ActorHost::residencyWakeCells(const Simulation& sim,uint64_t ring) const {
     const World& view=sim.world();
     const auto* ledger=view.resourceConst<world::RegionEntityLedger>();
-    if(!residencyRadius_ || !ledger)return result;
-    const world::SpatialWorld grid(kRegionCell);
-    std::vector<world::Cell> observers;
-    view.eachExistingConst<CharacterBody>([&](Entity,const CharacterBody& body){observers.push_back(grid.cell(body.pos));});
-    view.eachExistingConst<Projectile>([&](Entity,const Projectile& shot){observers.push_back(grid.cell(shot.pos));});
-    view.eachExistingConst<world::RegionDormant>([&](Entity e,const world::RegionDormant&) {
-        const auto* tag=view.tryGetConst<world::RegionStableIdentity>(e);
-        const auto* record=tag?ledger->find(tag->id):nullptr;
-        if(!record)return;
-        for(const auto& o:observers)
-            if(world::cellDistance(record->owner,o)<=ring){result.insert(record->owner);break;}
-    });
-    return result;
+    if(!residencyRadius_ || !ledger)return {};
+    return world::regionsClose(*ledger,asleep(view),onlookers(view),ring);
 }
 
 bool ActorHost::residencyParkable(const World& w,std::span<const Entity> members) const {
@@ -137,47 +142,35 @@ void ActorHost::stepResidency(Simulation& sim) {
         for(const auto cell:left)world::RegionLifecycleRuntime::cancel(sim,cell);
         diag.cancelled=uint32_t(left.size());
     }
-    const world::SpatialWorld grid(kRegionCell);
-    std::vector<world::Cell> observers;
-    view.eachExistingConst<CharacterBody>([&](Entity,const CharacterBody& body) {
-        observers.push_back(grid.cell(body.pos));
-    });
-    view.eachExistingConst<Projectile>([&](Entity,const Projectile& shot) {
-        observers.push_back(grid.cell(shot.pos));
-    });
-    std::sort(observers.begin(),observers.end());
-    observers.erase(std::unique(observers.begin(),observers.end()),observers.end());
-    diag.observers=uint32_t(observers.size());
-    auto nearest=[&](world::Cell cell) {
-        uint64_t best=UINT64_MAX;
-        for(const auto& o:observers)best=std::min(best,world::cellDistance(cell,o));
-        return best;
-    };
-
-    // Canonical membership of every live ledger identity, by owner cell.
+    // All that lives, by region.
     const auto* ledger=view.resourceConst<world::RegionEntityLedger>();
-    std::map<world::RegionEntityId,Entity> byId;
+    world::RegionPlaces regions;
+    regions.eyes=onlookers(view);
+    regions.sleeping=asleep(view);
     view.eachExistingConst<world::RegionStableIdentity>([&](Entity e,const world::RegionStableIdentity& tag) {
-        if(tag.id)byId.emplace(tag.id,e);
+        if(tag.id)regions.ids.push_back({tag.id,e.packed()});
     });
-    std::map<world::Cell,std::vector<Entity>> members,dormant;
-    for(const auto id:ledger->liveIds()) {
-        const auto* record=ledger->find(id);
-        const auto it=byId.find(id);
-        if(!record || it==byId.end())
-            throw std::logic_error("regionOwnership.residency: live identity is not materialized");
-        members[record->owner].push_back(it->second);
-        if(view.has<world::RegionDormant>(it->second))dormant[record->owner].push_back(it->second);
-    }
-    diag.dormantCells=uint32_t(dormant.size());
-    for(const auto& [cell,list]:dormant){(void)cell;diag.dormant+=uint32_t(list.size());}
+    if(!regions.find(*ledger))throw std::logic_error("regionOwnership.residency: live identity is not materialized");
+    diag.observers=uint32_t(regions.eyes.size());
+    for(const auto& place:regions.places){diag.dormantCells+=place.asleep!=0;diag.dormant+=uint32_t(place.asleep);}
+    std::vector<Entity> list;
+    const auto members=[&](const world::RegionPlace& place,bool sleeping) {
+        list.clear();
+        for(int32_t i=0;i<place.count;++i) {
+            const auto e=Entity::fromPacked(regions.things[size_t(place.first+i)]);
+            if(!sleeping || view.has<world::RegionDormant>(e))list.push_back(e);
+        }
+        return std::span<const Entity>(list);
+    };
 
     // Wakes are required for correctness and are never deferred: a region
     // within the radius of an observer, or one that a live entity entered
     // (spawn, respawn, drop), is restored before any gameplay system runs.
-    for(const auto& [cell,sleeping]:dormant) {
-        const bool mixed=sleeping.size()!=members[cell].size();
-        const bool near=nearest(cell)<=residencyRadius_;
+    for(const auto& place:regions.places) {
+        if(!place.asleep)continue;
+        const auto cell=place.cell;
+        const bool mixed=place.asleep!=place.count;
+        const bool near=place.away<=int64_t(residencyRadius_);
         if(!mixed && !near)continue;
         // A far mixed region (e.g. a drop landing there) waits for its
         // collision; regions near an observer are pinned in readyToStep.
@@ -186,7 +179,7 @@ void ActorHost::stepResidency(Simulation& sim) {
         ledger=view.resourceConst<world::RegionEntityLedger>();
         std::string error;
         const auto& wake=residencyPolicy_->mayWake;
-        if(!residencyController_->advanceAndWakeGroup(ecs,*ledger,*cold,sleeping,cell,sim.tick(),
+        if(!residencyController_->advanceAndWakeGroup(ecs,*ledger,*cold,members(place,true),cell,sim.tick(),
                residencyPolicy_->plan,
                [&](const World&,world::Cell c,std::span<const Entity> group){return wake(std::as_const(sim),c,group);},
                &error))
@@ -197,12 +190,11 @@ void ActorHost::stepResidency(Simulation& sim) {
 
     // Parking is optional work: only regions beyond the radius plus one
     // (hysteresis), fully parkable, and at most the queue budget per tick.
-    ledger=view.resourceConst<world::RegionEntityLedger>();
-    for(const auto& [cell,list]:members) {
+    for(const auto& place:regions.places) {
         if(diag.parkRequests>=residencyBudget_)break;
-        if(dormant.contains(cell) || nearest(cell)<=uint64_t(residencyRadius_)+1)continue;
-        if(!residencyParkable(view,list))continue;
-        if(!world::RegionLifecycleRuntime::request(sim,cell,false))break;
+        if(place.asleep || place.away<=int64_t(residencyRadius_)+1)continue;
+        if(!residencyParkable(view,members(place,false)))continue;
+        if(!world::RegionLifecycleRuntime::request(sim,place.cell,false))break;
         ++diag.parkRequests;
     }
     residencyDiagnostics_=diag;

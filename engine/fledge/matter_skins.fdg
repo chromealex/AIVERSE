@@ -1,0 +1,483 @@
+// Meshes of matter that changes its shape: a smooth skin over the cells that heat melts, coloured by matter and temperature
+// (engine/render/HeatSurface.h), soft ground in tiles and soft bodies (engine/render/GroundSurface.h). Only for what is seen.
+// GPU-TWIN: exempt - meshes of a few thousand cells, made again only where the cells changed.
+use heat
+use mesh_shapes as shapes
+use seen_frame as seen
+use soft_ground
+
+// Parts of the skin of hot matter: a draw has one glow, so hot matter comes in steps of its own light.
+const PARTS = 6
+const _SOLID = 0
+const _CLEAR = 1 // ice and glass
+const _WARM = 2
+const _HOT = 3
+const _WHITE = 4
+const _WATER = 5 // cool liquids that let light through
+
+// A colour of a table as light.
+fn light_of(rgb: int) -> vec3 {
+	return vec3(pow(f32(rgb>>16&255)/255.0, 2.2), pow(f32(rgb>>8&255)/255.0, 2.2), pow(f32(rgb&255)/255.0, 2.2))
+}
+
+fn _byte(v: f32) -> u32 = v<=0.0 ? u32(0) : v>=1.0 ? u32(255) : u32(int(v*255.0+0.5))
+
+fn packed(c: vec3) -> u32 = _byte(c.x)|_byte(c.y)<<8|_byte(c.z)<<16|u32(0xff000000)
+
+const _NONE = 0
+const _STIFF = 1
+const _RUNS = 2
+
+// What is in each cell.
+fn _kinds(f: heat.Field) -> [u8] {
+	let out: [u8] = array(len(f.matter), 0)
+	for i in 0..len(out) { if f.matter[i]!=0 { out[i] = heat.liquid(f, i) ? _RUNS : _STIFF } }
+	return out
+}
+
+fn _part(f: heat.Field, i: int, runs: bool) -> int {
+	let t = f32(heat.temperature(f, i))/f32(heat.KELVIN)
+	if t>2050.0 { return _WHITE }
+	if t>1350.0 { return _HOT }
+	if t>850.0 { return _WARM }
+	let m = int(f.matter[i])
+	if m!=_ICE&&m!=_GLASS { return _SOLID }
+	return runs ? _WATER : _CLEAR
+}
+
+const _ICE = 1 // places in heat.materials() + 1
+const _GLASS = 9
+
+// Is the cell part of the body of a layer: stiff matter against everything else, liquid against air.
+fn _filled(kinds: [u8], c: heat.Config, x, y, z, layer: int) -> bool {
+	if x<0||y<0||z<0||x>=c.nx||y>=c.ny||z>=c.nz { return false }
+	let k = int(kinds[x+c.nx*(y+c.ny*z)])
+	return layer==_STIFF ? k==_STIFF : k!=_NONE
+}
+
+fn _next(d: int) -> ivec3 = d<2 ? ivec3(d*2-1, 0, 0) : d<4 ? ivec3(0, d*2-5, 0) : ivec3(0, 0, d*2-9)
+
+// How many sides each part has: the most corners are four times that.
+fn heat_sides(f: heat.Field, out: [int]) {
+	let c = f.c
+	let kinds = _kinds(f)
+	for i in 0..PARTS { out[i] = 0 }
+	for z in 0..c.nz {
+		for y in 0..c.ny {
+			for x in 0..c.nx {
+				let i = x+c.nx*(y+c.ny*z)
+				let k = int(kinds[i])
+				if k==_NONE { continue }
+				var open = 0
+				for d in 0..6 {
+					let n = _next(d)
+					if !_filled(kinds, c, x+n.x, y+n.y, z+n.z, k) { open++ }
+				}
+				if open>0 { out[_part(f, i, k==_RUNS)] += open }
+			}
+		}
+	}
+}
+
+struct _Skin {
+	f: heat.Field
+	kinds: [u8]
+	cold, wet: [vec3] // colours of each matter
+	corners: [shapes.SolidCorner]
+	sides: [u32]
+	start: [int] // of each part, in sides: its corners begin at four times that, its triangles at six times
+	used, side: [int] // corners and numbers of triangles of each part
+	joint: [int] // the point of the grid at which a corner of melt stands, for all parts together; -1: no melt
+	seen: [int] // for two planes of the grid: the corner of each part there, and the joint point
+	points: int // joint points
+	layer: int
+}
+
+// The corner between the eight cells round a point of the grid.
+fn _corner(s: _Skin, part, x, y, z: int) -> int {
+	let c = s.f.c
+	let slot = ((z&1)*(c.ny+1)+y)*(c.nx+1)+x
+	let known = s.seen[slot*(PARTS+1)+part]
+	if known>=0 { return known }
+	var inside = 0
+	var colour = vec3(0.0, 0.0, 0.0)
+	var normal = vec3(0.0, 0.0, 0.0)
+	var count = 0
+	for k in 0..8 {
+		let cx = x-1+(k&1)
+		let cy = y-1+(k>>1&1)
+		let cz = z-1+(k>>2)
+		if !_filled(s.kinds, c, cx, cy, cz, s.layer) {
+			normal += vec3(f32((k&1)*2-1), f32((k>>1&1)*2-1), f32((k>>2)*2-1))
+			continue
+		}
+		inside |= 1<<k
+		colour = _more(s, colour, cx+c.nx*(cy+c.ny*cz))
+		count++
+	}
+	var p = vec3(0.0, 0.0, 0.0)
+	var crossings = 0
+	for k in 0..8 {
+		for axis in 0..3 {
+			let other = k|1<<axis
+			if other==k||(inside>>k&1)==(inside>>other&1) { continue }
+			let a: f32 = axis==0 ? 0.0 : f32(k&1)-0.5
+			let b: f32 = axis==1 ? 0.0 : f32(k>>1&1)-0.5
+			let d: f32 = axis==2 ? 0.0 : f32(k>>2)-0.5
+			p += vec3(a, b, d)
+			crossings++
+		}
+	}
+	if crossings>0 { p = p*(1.0/f32(crossings)) }
+	if y==0 { p.y = 0.0 } // lies on the ground
+	let share: f32 = count>0 ? 1.0/f32(count) : 0.0
+	let long: f32 = seen.long(normal)
+	let n = s.used[part]
+	s.corners[s.start[part]*4+n] = shapes.SolidCorner {
+		place: vec3((f32(x)+p.x)*c.cell, (f32(y)+p.y)*c.cell, (f32(z)+p.z)*c.cell), normal: long>0.0001 ? normal*(1.0/long) : vec3(0.0, 1.0, 0.0),
+		colour: packed(vec3(colour.x*share, colour.y*share, colour.z*share))
+	}
+	s.used[part] = n+1
+	s.seen[slot*(PARTS+1)+part] = n
+	if s.layer==_RUNS {
+		if s.seen[slot*(PARTS+1)+PARTS]<0 {
+			s.seen[slot*(PARTS+1)+PARTS] = s.points
+			s.points++
+		}
+		s.joint[s.start[part]*4+n] = s.seen[slot*(PARTS+1)+PARTS]
+	}
+	return n
+}
+
+// Light of a cell more: matter, melted or not, that begins to glow.
+fn _more(s: _Skin, sum: vec3, i: int) -> vec3 {
+	let f = s.f
+	let m = int(f.matter[i])
+	let t = f32(heat.temperature(f, i))/f32(heat.KELVIN)
+	let light = seen.within((t-850.0)/1500.0, 0.0, 1.0)
+	let melted = heat.melted(f, i)
+	let ember = vec3(1.0, 0.1+0.55*light*light, 0.02+0.22*light*light*light)
+	let own = s.cold[m-1]+(s.wet[m-1]-s.cold[m-1])*melted
+	return sum+own+(ember-own)*light
+}
+
+fn _face(s: _Skin, part, x, y, z, d: int) {
+	let a = d/2
+	let v: [int] = array(4, 0)
+	for k in 0..4 {
+		let across = k==1||k==2 ? 1 : 0
+		let up = k>=2 ? 1 : 0
+		// The corner on the axis `a`, then on the two after it.
+		let on = d&1
+		let gx = a==0 ? on : a==1 ? up : across
+		let gy = a==1 ? on : a==2 ? up : across
+		let gz = a==2 ? on : a==0 ? up : across
+		v[k] = _corner(s, part, x+gx, y+gy, z+gz)
+	}
+	let at = s.start[part]*6+s.side[part]
+	let first = d&1==1
+	let row: [int] = first ? [v[0], v[1], v[2], v[0], v[2], v[3]] : [v[0], v[2], v[1], v[0], v[3], v[2]]
+	for k in 0..6 { s.sides[at+k] = u32(row[k]) }
+	s.side[part] += 6
+}
+
+// A film of melt is one or two cells thick: without this it shows the cells as shards. Corners of all parts at one point of the grid move together,
+// so parts of different heat stay closed.
+fn _smooth(s: _Skin) {
+	let at = array(s.points, vec3(0.0, 0.0, 0.0))
+	let known = array(s.points, false)
+	for part in 0..PARTS {
+		let first = s.start[part]*4
+		for i in first..(first+s.used[part]) {
+			let j = s.joint[i]
+			if j>=0&&!known[j] {
+				at[j] = s.corners[i].place
+				known[j] = true
+			}
+		}
+	}
+	let melt = _melt(s)
+	let sum = array(s.points, vec3(0.0, 0.0, 0.0))
+	let weight: [f32] = array(s.points, 0.0)
+	for _ in 0..3 {
+		for i in 0..s.points {
+			sum[i] = vec3(0.0, 0.0, 0.0)
+			weight[i] = 0.0
+		}
+		for i in 0..len(melt)/3 {
+			_pull(at, sum, weight, melt[i*3], melt[i*3+1])
+			_pull(at, sum, weight, melt[i*3+1], melt[i*3+2])
+			_pull(at, sum, weight, melt[i*3+2], melt[i*3])
+		}
+		for i in 0..s.points {
+			if !(weight[i]>0.0) { continue }
+			let ground = at[i].y<=0.0
+			var p = at[i]*0.4+sum[i]*(0.6/weight[i])
+			if ground { p.y = 0.0 }
+			at[i] = p
+		}
+	}
+	for i in 0..s.points { sum[i] = vec3(0.0, 0.0, 0.0) }
+	for i in 0..len(melt)/3 {
+		let a = melt[i*3]
+		let face = seen.crossed(at[melt[i*3+1]]-at[a], at[melt[i*3+2]]-at[a])
+		for k in 0..3 { sum[melt[i*3+k]] = sum[melt[i*3+k]]+face }
+	}
+	for part in 0..PARTS {
+		let first = s.start[part]*4
+		for i in first..(first+s.used[part]) {
+			let j = s.joint[i]
+			if j<0 { continue }
+			var v = s.corners[i]
+			v.place = at[j]
+			let long = seen.long(sum[j])
+			if long>0.000000000001 { v.normal = sum[j]*(1.0/long) }
+			s.corners[i] = v
+		}
+	}
+}
+
+fn _pull(at, sum: [vec3], weight: [f32], a, b: int) {
+	sum[a] = sum[a]+at[b]
+	sum[b] = sum[b]+at[a]
+	weight[a] += 1.0
+	weight[b] += 1.0
+}
+
+// The joint points of the triangles of melt.
+fn _melt(s: _Skin) -> [int] {
+	let out: [int] = []
+	for part in 0..PARTS {
+		let first = s.start[part]*4
+		let row = s.start[part]*6
+		var i = 0
+		while i<s.side[part] {
+			if s.joint[first+int(s.sides[row+i])]>=0 { for k in 0..3 { push(out, s.joint[first+int(s.sides[row+i+k])]) } }
+			i += 3
+		}
+	}
+	return out
+}
+
+// Fills the skin; metres from the corner of the field. `sides_of` is what `heat_sides` said; then how many corners and numbers of triangles each part has.
+fn heat_skin(f: heat.Field, sides_of: [int], corners: [shapes.SolidCorner], sides: [u32], used: [int]) {
+	let c = f.c
+	let all = heat.materials()
+	let s = _Skin {
+		f, kinds: _kinds(f), cold: map(all, m => light_of(m.numbers.colour)), wet: map(all, m => light_of(m.numbers.liquid_colour)), corners, sides,
+		start: array(PARTS, 0), used: array(PARTS, 0), side: array(PARTS, 0), joint: array(len(corners), -1),
+		seen: array(2*(c.ny+1)*(c.nx+1)*(PARTS+1), -1), points: 0, layer: _STIFF
+	}
+	var at = 0
+	for i in 0..PARTS {
+		s.start[i] = at
+		at += sides_of[i]
+	}
+	let plane = (c.ny+1)*(c.nx+1)*(PARTS+1)
+	for layer in 1..3 {
+		s.layer = layer
+		for i in 0..len(s.seen) { s.seen[i] = -1 }
+		for z in 0..c.nz {
+			let next = (z+1&1)*plane
+			if z>0 { for i in next..(next+plane) { s.seen[i] = -1 } }
+			for y in 0..c.ny {
+				for x in 0..c.nx {
+					let i = x+c.nx*(y+c.ny*z)
+					if int(s.kinds[i])!=layer { continue }
+					var part = -1
+					for d in 0..6 {
+						let n = _next(d)
+						if _filled(s.kinds, c, x+n.x, y+n.y, z+n.z, layer) { continue }
+						if part<0 { part = _part(f, i, layer==_RUNS) }
+						_face(s, part, x, y, z, d)
+					}
+				}
+			}
+		}
+	}
+	if s.points>0 { _smooth(s) }
+	for i in 0..PARTS {
+		used[i*2] = s.used[i]
+		used[i*2+1] = s.side[i]
+	}
+}
+
+// Soft ground
+
+value struct TileSize { corners, sides: int }
+
+value struct _Tile { x0, z0, x1, z1: int }
+
+fn _tile(nx, nz, tx, tz: int) -> _Tile {
+	let x = tx*soft_ground.TILE
+	let z = tz*soft_ground.TILE
+	return _Tile { x0: x, z0: z, x1: min(x+soft_ground.TILE, nx-1), z1: min(z+soft_ground.TILE, nz-1) }
+}
+
+fn tile_size(nx, nz, tx, tz: int) -> TileSize {
+	let t = _tile(nx, nz, tx, tz)
+	let w = t.x1-t.x0
+	let d = t.z1-t.z0
+	if w<=0||d<=0 { return TileSize { corners: 0, sides: 0 } }
+	var edge = 0
+	if t.z0==0 { edge += w }
+	if t.z1==nz-1 { edge += w }
+	if t.x0==0 { edge += d }
+	if t.x1==nx-1 { edge += d }
+	return TileSize { corners: (w+1)*(d+1)+edge*4, sides: w*d*6+edge*12 }
+}
+
+struct _Ground {
+	nx, nz: int
+	cell, full: f32
+	fresh, firm: vec3
+	height, top: [int]
+	first: int
+	corners: [shapes.SolidCorner]
+	sides: [u32]
+	used, side: int
+}
+
+fn _height(g: _Ground, x, z: int) -> f32 = f32(g.height[min(max(x, 0), g.nx-1)+g.nx*min(max(z, 0), g.nz-1)])/65536.0
+
+fn _ground_colour(g: _Ground, x, z: int) -> u32 {
+	let i = x+g.nx*z
+	let t = min(1.0, f32(g.top[i]-g.height[i])/65536.0/g.full)
+	// Matter in a dent sees less of the sky.
+	let around = (_height(g, x-3, z)+_height(g, x+3, z)+_height(g, x, z-3)+_height(g, x, z+3))/4.0-_height(g, x, z)
+	let dark = 1.0-seen.within(around/(8.0*g.cell), 0.0, 0.35)
+	return packed((g.fresh+(g.firm-g.fresh)*t)*dark)
+}
+
+fn _ground_place(g: _Ground, x, z: int) -> vec3 {
+	let a: f32 = x==0 ? 0.0 : x==g.nx-1 ? f32(g.nx)*g.cell : (f32(x)+0.5)*g.cell
+	let b: f32 = z==0 ? 0.0 : z==g.nz-1 ? f32(g.nz)*g.cell : (f32(z)+0.5)*g.cell
+	return vec3(a, _height(g, x, z), b)
+}
+
+fn _put(g: _Ground, place, normal: vec3, colour: u32) -> int {
+	g.corners[g.used] = shapes.SolidCorner { place, normal, colour }
+	g.used++
+	return g.first+g.used-1
+}
+
+fn _triangle(g: _Ground, a, b, c: int) {
+	g.sides[g.side] = u32(a)
+	g.sides[g.side+1] = u32(b)
+	g.sides[g.side+2] = u32(c)
+	g.side += 3
+}
+
+fn _edge(g: _Ground, ax, az, bx, bz: int, normal: vec3) {
+	let a = _ground_place(g, ax, az)
+	let b = _ground_place(g, bx, bz)
+	let ca = _ground_colour(g, ax, az)
+	let cb = _ground_colour(g, bx, bz)
+	let k = _put(g, a, normal, ca)
+	_put(g, b, normal, cb)
+	_put(g, vec3(a.x, 0.0, a.z), normal, ca)
+	_put(g, vec3(b.x, 0.0, b.z), normal, cb)
+	_triangle(g, k, k+1, k+2)
+	_triangle(g, k+1, k+3, k+2)
+	_triangle(g, k, k+2, k+1)
+	_triangle(g, k+1, k+2, k+3)
+}
+
+// Cells from the corner of a tile to that of the next; corners in the middle of the cells, sides down to the hard floor at the edge of the field.
+fn ground_tile(nx, nz: int, cell, stiff: f32, colour, packed_colour: int, height, top: [int], tx, tz, first: int, corners: [shapes.SolidCorner], sides: [u32]) {
+	let t = _tile(nx, nz, tx, tz)
+	if t.x1<=t.x0||t.z1<=t.z0 { return }
+	let g = _Ground {
+		nx, nz, cell, full: max(0.03, 40000.0/stiff), // pressed that deep it has the packed colour
+		fresh: light_of(colour), firm: light_of(packed_colour), height, top, first, corners, sides, used: 0, side: 0
+	}
+	for z in t.z0..(t.z1+1) {
+		for x in t.x0..(t.x1+1) {
+			let n = seen.unit(vec3(_height(g, x-1, z)-_height(g, x+1, z), 2.0*cell, _height(g, x, z-1)-_height(g, x, z+1)))
+			_put(g, _ground_place(g, x, z), n, _ground_colour(g, x, z))
+		}
+	}
+	let n = t.x1-t.x0+1
+	for z in 0..(t.z1-t.z0) {
+		for x in 0..(n-1) {
+			let a = first+z*n+x
+			_triangle(g, a, a+n, a+1)
+			_triangle(g, a+1, a+n, a+n+1)
+		}
+	}
+	if t.z0==0 { for x in t.x0..t.x1 { _edge(g, x, 0, x+1, 0, vec3(0.0, 0.0, -1.0)) } }
+	if t.z1==nz-1 { for x in t.x0..t.x1 { _edge(g, x, nz-1, x+1, nz-1, vec3(0.0, 0.0, 1.0)) } }
+	if t.x0==0 { for z in t.z0..t.z1 { _edge(g, 0, z, 0, z+1, vec3(-1.0, 0.0, 0.0)) } }
+	if t.x1==nx-1 { for z in t.z0..t.z1 { _edge(g, nx-1, z, nx-1, z+1, vec3(1.0, 0.0, 0.0)) } }
+}
+
+// Soft bodies
+
+fn body_size(nx, ny, nz: int) -> TileSize {
+	let sides = nx*ny+ny*nz+nz*nx
+	return TileSize { corners: 2*((nx+1)*(ny+1)+(ny+1)*(nz+1)+(nz+1)*(nx+1)), sides: 12*sides }
+}
+
+// One side of a body: where its first point is, how many cells it has both ways, and the way from point to point.
+struct _Sheet { points: [int], base, wide, deep, step_x, step_y: int }
+
+fn _at(b: _Sheet, i, k: int) -> vec3 {
+	let p = (b.base+min(max(i, 0), b.wide)*b.step_x+min(max(k, 0), b.deep)*b.step_y)*3
+	return vec3(f32(b.points[p])/1048576.0, f32(b.points[p+1])/1048576.0, f32(b.points[p+2])/1048576.0)
+}
+
+// The six sides of a body of nx*ny*nz cells; three numbers a point, x first, then y, then z.
+fn body_skin(nx, ny, nz: int, points: [int], rgb, first: int, corners: [shapes.SolidCorner], sides: [u32]) {
+	let n = [nx, ny, nz]
+	let steps = [1, nx+1, (nx+1)*(ny+1)]
+	let colour = packed(light_of(rgb))
+	var used = 0
+	var side = 0
+	for axis in 0..3 {
+		for end in 0..2 {
+			let u = (axis+1)%3
+			let v = (axis+2)%3
+			let base = end*n[axis]*steps[axis]
+			let start = first+used
+			let row = n[u]+1
+			let b = _Sheet { points, base, wide: n[u], deep: n[v], step_x: steps[u], step_y: steps[v] }
+			for k in 0..(n[v]+1) {
+				for i in 0..row {
+					let normal = seen.crossed(_at(b, i+1, k)-_at(b, i-1, k), _at(b, i, k+1)-_at(b, i, k-1))
+					let way: vec3 = seen.dotted(normal, normal)>0.0 ? seen.unit(normal) : vec3(0.0, 1.0, 0.0)
+					corners[used] = shapes.SolidCorner { place: _at(b, i, k), normal: end==1 ? way : way*(-1.0), colour }
+					used++
+				}
+			}
+			for k in 0..n[v] {
+				for i in 0..n[u] {
+					let a = start+k*row+i
+					let six: [int] = end==1 ? [a, a+1, a+row, a+1, a+row+1, a+row] : [a, a+row, a+1, a+1, a+row, a+row+1]
+					for j in 0..6 { sides[side+j] = u32(six[j]) }
+					side += 6
+				}
+			}
+		}
+	}
+}
+
+test "one cell has six sides" {
+	let c = heat.Config { nx: 3, ny: 3, nz: 3, cell: 1.0, seconds: 0.05, speed: 60.0, ambient: 293.0, exchange: 12.0, warm_ground: false, drains: false }
+	let f = heat.Field { c, laws: heat.rates(c, 0).laws, matter: array(27, 0), was: array(27, 0), energy: array(27, 0), air: array(27, 0), flow: array(27, 0) }
+	f.matter[13] = 11
+	let count = array(PARTS, 0)
+	heat_sides(f, count)
+	assert count[_SOLID]==6
+	let corners = array(24, shapes.SolidCorner { place: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 0.0, 0.0), colour: 0 })
+	let used = array(12, 0)
+	heat_skin(f, count, corners, array(36, 0), used)
+	assert used[0]==8&&used[1]==36
+
+	// The same ice cell at a quarter of its latent heat keeps the original blended colour.
+	f.matter[13] = 1
+	let law = f.laws[1]
+	f.energy[13] = law.melt_from+(law.melt_to-law.melt_from)/4
+	heat_sides(f, count)
+	heat_skin(f, count, corners, array(36, 0), used)
+	assert count[_CLEAR]==6&&corners[0].colour==u32(0xffe8bb7c)
+}

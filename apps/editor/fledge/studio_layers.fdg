@@ -1,0 +1,228 @@
+// What Studio shows over the scene: layers of nature and of the running World Processes, and how many rows of a running planet fit into one
+// message. The hosts are apps/studio-native/Studio{NatureLayers,WorldProcessLiveOptions,PlanetLiveBudget}.h.
+// GPU-TWIN: exempt — settings of an editor.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+// Names as agents write them; the page has names of its own for some.
+const _NATURE = "strataBounds strataWire strataFill strataRoutes physisOutlines physisHeatmap physisWind physisFire nereidFlow nereidAllWater terraSlope terraSlopeAtTarget terraTreeWind mapRoutes playerStarts resourceFields rampTiles regionBorders triggerAreas erosionZones"
+const _LIVE = "live liveGravity liveFracture liveMorph liveEcho liveCrowd liveCircuit liveSociety liveForest"
+
+fn page_name(key: str) -> str = match key {
+	"physisWind" => "natureWind"
+	"physisFire" => "natureFire"
+	"radius" => "natureRadius"
+	"spacing" => "natureSpacing"
+	_ => key
+}
+
+fn _number(at: data.Node) -> f64 { // of what is no number: infinite, so no bounds let it through
+	return at.kind==data.NUMBER&&is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+}
+
+fn _whole(patch, out: data.Node, key: str, low, high: int, wrong: str) -> ! {
+	if !data.has_name(patch, key) { return }
+	let x = _number(data.member(patch, key))
+	if !(x>=f64(low)&&x<=f64(high))||floor(x)!=x { fail(wrong) }
+	data.put(out, key, data.number_of(int(x)))
+}
+
+// {"patch", "agent": who asks, else the page} gives what changes, with the names of agents. The distances of an agent are brought into
+// their bounds, those of the page have to be in them.
+fn _nature(a: ops.Ask) -> data.Node! {
+	let patch = data.member(a.params, "patch")
+	let agent = ops.flag_param(a, "agent")
+	let out = data.new_object()
+	for name in split(_NATURE, " ") {
+		let key = agent ? name : page_name(name)
+		if !data.has_name(patch, key) { continue }
+		if data.member(patch, key).kind!=data.TRUTH { fail(key+" must be boolean") }
+		data.put(out, name, data.member(patch, key))
+	}
+	_whole(patch, out, "modelDebugMode", 0, 10, "Invalid Scene model visualization")?
+	_whole(patch, out, "physisRadius", 6, 24, "Invalid PHYSIS sampling parameter: physisRadius")?
+	_whole(patch, out, "physisStride", 1, 4, "Invalid PHYSIS sampling parameter: physisStride")?
+	_whole(patch, out, "physisLayer", 0, 13, "Invalid PHYSIS diagnostic layer")?
+	_whole(patch, out, "strataColor", 0, 3, "Invalid STRATA color mode")?
+	for name in ["radius", "spacing"] {
+		let key = agent ? name : page_name(name)
+		if !data.has_name(patch, key) { continue }
+		let low = name=="radius" ? 8 : 2
+		let high = name=="radius" ? 200 : 32
+		let x = _number(data.member(patch, key))
+		let inside = x>=f64(low)&&x<=f64(high)
+		if x-x!=0.0||!agent&&!inside { fail("Invalid Scene field distance: "+key) }
+		data.put(out, name, inside ? data.member(patch, key) : data.number_of(x<f64(low) ? low : high))
+	}
+	return out
+}
+
+// Settings with the names of agents, as the page wants them.
+fn _nature_page(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	for i in 0..len(a.params.names) { data.put(out, page_name(a.params.names[i]), a.params.items[i]) }
+	return out
+}
+
+fn _one_of(patch, out: data.Node, key, names, owner: str) -> ! {
+	if !data.has_name(patch, key) { return }
+	let value = data.member(patch, key)
+	if value.kind!=data.TEXT { fail(owner+" layer must be a string") }
+	for name in split(names, " ") {
+		if name!=value.text { continue }
+		data.put(out, key, value)
+		return
+	}
+	fail("Invalid "+owner+" layer")
+}
+
+// A patch gives what changes.
+fn _live(a: ops.Ask) -> data.Node! {
+	let out = data.new_object()
+	_one_of(a.params, out, "layer", "combined fertility pollution succession durability off", "EVOLVE")?
+	let wrong = "GRANULAR diagnostic cell size must be 0 or integer 10..10000 cm"
+	_whole(a.params, out, "granularCellCm", 0, 10000, wrong)?
+	let cell = data.member(out, "granularCellCm")
+	if cell.kind==data.NUMBER&&int(cell.text)>0&&int(cell.text)<10 { fail(wrong) }
+	_one_of(a.params, out, "aetherLayer", "off smoke toxin oxygen", "AETHER")?
+	for name in split(_LIVE, " ") {
+		if !data.has_name(a.params, name) { continue }
+		if data.member(a.params, name).kind!=data.TRUTH { fail(name+" must be boolean") }
+		data.put(out, name, data.member(a.params, name))
+	}
+	return out
+}
+
+// ---- the settings themselves, for a host in Fledge
+
+const _MODES = "modelDebugMode physisRadius physisStride physisLayer strataColor"
+
+// Everything has the names of agents here.
+struct Layers {
+	nature: data.Node
+	live: data.Node
+}
+
+fn _settings(flags, on: str) -> data.Node {
+	let out = data.new_object()
+	for name in split(flags, " ") { data.put(out, name, _truth(contains(split(on, " "), name))) }
+	return out
+}
+
+fn _truth(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(on), names: [], items: [] }
+
+fn layers() -> Layers {
+	let nature = _settings(_NATURE, "nereidFlow terraSlope terraTreeWind mapRoutes playerStarts resourceFields triggerAreas erosionZones")
+	let first = [0, 9, 1, 0, 0]
+	let modes = split(_MODES, " ")
+	for i in 0..len(modes) { data.put(nature, modes[i], data.number_of(first[i])) }
+	data.put(nature, "radius", data.number_of(48))
+	data.put(nature, "spacing", data.number_of(6))
+	let live = data.new_object()
+	data.put(live, "layer", data.text_of("combined"))
+	data.put(live, "granularCellCm", data.number_of(0))
+	data.put(live, "aetherLayer", data.text_of("off"))
+	for name in split(_LIVE, " ") { data.put(live, name, _truth(false)) }
+	return Layers { nature, live }
+}
+
+fn _asked(params: data.Node) -> ops.Ask = ops.Ask { params, around: data.nothing(), file: [] }
+
+// A wrong patch changes nothing.
+fn change_nature(l: Layers, patch: data.Node, agent: bool) -> ! {
+	let q = data.new_object()
+	data.put(q, "patch", patch)
+	data.put(q, "agent", _truth(agent))
+	let next = _nature(_asked(q))?
+	for key in ["radius", "spacing"] {
+		if !data.has_name(next, key) { continue }
+		let v = f64(f32(f64(data.member(next, key).text)))
+		data.put(next, key, data.Node { kind: data.NUMBER, text: json_tree.places(v, 6), names: [], items: [] })
+	}
+	for i in 0..len(next.names) {
+		let of = next.items[i]
+		data.put(l.nature, next.names[i], contains(split(_MODES, " "), next.names[i]) ? data.number_of(int(f64(of.text))) : of)
+	}
+}
+
+fn nature_shown(l: Layers, agent: bool) -> data.Node! = agent ? l.nature : _nature_page(_asked(l.nature))?
+
+fn change_live(l: Layers, patch: data.Node) -> ! {
+	let next = _live(_asked(patch))?
+	for i in 0..len(next.names) { data.put(l.live, next.names[i], next.names[i]=="granularCellCm" ? data.number_of(int(f64(next.items[i].text))) : next.items[i]) }
+}
+
+// Something of a planet has to be asked for.
+fn shows_planet(l: Layers) -> bool {
+	if data.member(l.live, "layer").text!="off"||data.member(l.live, "aetherLayer").text!="off" { return true }
+	return any(split(_LIVE, " "), x => x!="live"&&data.member(l.live, x).text=="true")
+}
+
+// Lists of rows share `most` bytes, of which `used` are taken: one row of each list in turn, a list ends at its first row that does not
+// fit. `counts` says how many of `sizes` each list has. Gives how many rows of each list stay.
+fn rows_that_fit(sizes, counts: [int], used, most: long) -> [int] {
+	let taken = array(len(counts), 0)
+	let ended = array(len(counts), false)
+	var total = used
+	var again = true
+	while again {
+		again = false
+		var first = 0
+		for i in 0..len(counts) {
+			let at = first+taken[i]
+			first += counts[i]
+			if ended[i]||taken[i]==counts[i] { continue }
+			let size = long(sizes[at])+(taken[i]>0 ? 1 : 0) // with the comma before it
+			if size>most-total {
+				ended[i] = true
+				continue
+			}
+			total += size
+			taken[i]++
+			again = true
+		}
+	}
+	return taken
+}
+
+fn _part(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_part("nature", _nature), _part("nature_page", _nature_page), _part("live", _live)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "layers" {
+	assert _said(_nature, "{'agent':false,'patch':{'natureWind':true,'physisWind':false,'natureRadius':9.5,'strataColor':3}}")=="{'physisWind':true,'strataColor':3,'radius':9.5}"
+	assert _said(_nature, "{'agent':true,'patch':{'spacing':1000,'radius':-1}}")=="{'radius':8,'spacing':32}"
+	assert _said(_nature, "{'agent':false,'patch':{'natureSpacing':1000}}")=="Invalid Scene field distance: natureSpacing"
+	assert _said(_nature, "{'agent':false,'patch':{'physisStride':1.5}}")=="Invalid PHYSIS sampling parameter: physisStride"
+	assert _said(_nature_page, "{'physisWind':true,'radius':9}")=="{'natureWind':true,'natureRadius':9}"
+	assert _said(_live, "{'live':true,'layer':'off','granularCellCm':100}")=="{'layer':'off','granularCellCm':100,'live':true}"
+	assert _said(_live, "{'layer':''}")=="Invalid EVOLVE layer"&&_said(_live, "{'aetherLayer':1}")=="AETHER layer must be a string"
+	assert _said(_live, "{'granularCellCm':9}")==_said(_live, "{'granularCellCm':10.5}")&&_said(_live, "{'liveEcho':1}")=="liveEcho must be boolean"
+}
+
+test "rows of a message" {
+	let two = rows_that_fit([10, 10, 10, 30, 5], [3, 2], 0, 52)
+	assert two[0]==2&&two[1]==1
+	assert rows_that_fit([10], [1], 45, 52)[0]==0
+}
+
+fn _changed(l: Layers, text: str) -> bool! {
+	change_live(l, data.parse(text)?)?
+	return true
+}
+
+test "settings that stay" {
+	let l = layers()
+	assert shows_planet(l)&&data.member(l.nature, "nereidFlow").text=="true"&&data.member(l.nature, "rampTiles").text=="false"
+	change_nature(l, data.parse("{\"natureRadius\":9.1,\"natureWind\":true,\"strataColor\":2.0}")?, false)?
+	assert contains(data.write(nature_shown(l, true)?), "\"physisWind\":true")&&ends_with(data.write(nature_shown(l, false)?), "\"strataColor\":2,\"natureRadius\":9.1,\"natureSpacing\":6}")
+	assert (_changed(l, "{\"layer\":\"off\",\"liveEcho\":1}")??false)==false&&shows_planet(l)
+	assert _changed(l, "{\"layer\":\"off\",\"live\":true}")?&&!shows_planet(l)
+}

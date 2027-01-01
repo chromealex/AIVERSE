@@ -1,5 +1,6 @@
 #include "engine/render/splat/SplatProxyScene.h"
 #include "engine/render/splat/SplatComponents.h"
+#include "engine/nav/NavGround.h"
 #include "engine/nav/StaticMeshScene.h"
 #ifdef SPLAT_TEST_PHYSICS
 #include "engine/physics/Scene.h"
@@ -30,19 +31,19 @@ int main() {
     const auto doc = Json::parse(splatProxyScene(mesh).dump(-1));
     const auto triangles = nav::staticMeshSceneTriangles(doc);
     CHECK(triangles.size() == mesh.indices.size() / 3);
-    nav::GenConfig cfg;
-    cfg.width = 24;
-    cfg.depth = 20;
-    cfg.originY = Real::fromInt(-1);
-    nav::NavMeshBuilder builder;
-    CHECK(builder.build(cfg, triangles, {}));
+    fledge::GroundSettings settings;
+    settings.low = {0, -1, 0};
+    settings.high = {12, 8, 10};
+    settings.cell = 0.5;
+    nav::Mesh navigation;
+    CHECK(nav::buildGroundMesh(navigation, settings, triangles));
     const auto point = [](int x, int z) { return Vec3{Real::fromInt(x), Real::fromRatio(1, 4), Real::fromInt(z)}; };
     nav::Query query;
     query.yTolerance = Real::fromInt(1);
     std::vector<Vec3> path;
-    CHECK(builder.mesh().findPath(point(2, 2), point(3, 8), query, path));
-    CHECK(builder.mesh().findPath(point(9, 2), point(10, 8), query, path));
-    CHECK(!builder.mesh().findPath(point(2, 2), point(9, 2), query, path));
+    CHECK(navigation.findPath(point(2, 2), point(3, 8), query, path));
+    CHECK(navigation.findPath(point(9, 2), point(10, 8), query, path));
+    CHECK(!navigation.findPath(point(2, 2), point(9, 2), query, path));
     // Client faces east (-90 degrees). A +90-degree local yaw cancels it, so each
     // shelf doubles in size with a 1 m vertical offset and a translated entity origin.
     SplatScene scan;
@@ -53,12 +54,11 @@ int main() {
     const auto placed = Json::parse(splatProxyScene(mesh, "scan-7", model).dump(-1));
     const auto world = nav::staticMeshSceneTriangles(placed);
     CHECK(world.size() == triangles.size());
-    cfg.width = 56;
-    cfg.depth = 48;
-    CHECK(builder.build(cfg, world, {}));
+    settings.high = {28, 8, 24};
+    CHECK(nav::buildGroundMesh(navigation, settings, world));
     const auto onShelf = [](int x, int z) { return Vec3{Real::fromInt(x), Real::fromRatio(3, 2), Real::fromInt(z)}; };
-    CHECK(builder.mesh().findPath(onShelf(6, 7), onShelf(8, 19), query, path));
-    CHECK(!builder.mesh().findPath(onShelf(6, 7), onShelf(20, 7), query, path));
+    CHECK(navigation.findPath(onShelf(6, 7), onShelf(8, 19), query, path));
+    CHECK(!navigation.findPath(onShelf(6, 7), onShelf(20, 7), query, path));
     try { (void)splatProxyScene(mesh, "far", render::mat4::translate({100001, 0, 0})); CHECK(false); }
     catch (const JsonError&) {}
     for (auto value : {"-1", "999999", "0.5", "null"}) {

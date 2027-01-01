@@ -1,0 +1,256 @@
+// Chat channels. One object per channel; the caller stores it as JSON. Who may read, send, delete and report is
+// decided by the host (`may`), and so is what may be said (`fits`).
+
+use json
+use meta_data as base
+use meta_config as rules
+use meta_economy as purse
+
+struct Message {
+	sequence: long
+	sent: long
+	sender: str
+	kind: str
+	text: str
+	deleted: bool
+}
+
+fn check_rules(c: json.Value) -> !base.Refusal {
+	rules.only(c, "chat", ["maxBytes", "maxHistory", "maxMessages", "cooldown", "retention", "kinds", "metadata"])?
+	rules.metadata(c, "chat")?
+	rules.maybe_number(c, "maxBytes", "chat", 1, 1048576)?
+	rules.maybe_number(c, "maxHistory", "chat", 1, 1000000)?
+	rules.maybe_number(c, "maxMessages", "chat", 1, 10000000)?
+	rules.maybe_number(c, "cooldown", "chat", 0, base.MOST)?
+	rules.maybe_number(c, "retention", "chat", 0, base.MOST)?
+	if base.has_field(c, "kinds") {
+		base.need(base.size(c["kinds"])>0, base.Invalid, "meta chat: empty kinds")?
+		rules.texts(c["kinds"], "chat.kinds")?
+	}
+}
+
+fn _allowed(how: json.Value, kind: str) -> bool {
+	if !base.has_field(how, "kinds") { return kind=="text" }
+	for k in json.items(how["kinds"]) {
+		if json.str_of(k)==kind { return true }
+	}
+	return false
+}
+
+// Whether a text is whole UTF-8 without control characters other than line feeds and tabs.
+fn is_plain(s: str) -> bool {
+	var i = 0
+	while i<len(s) {
+		let c = s[i]
+		i += 1
+		if c<128 {
+			if (c<32&&c!='\n'&&c!='\t')||c==127 { return false }
+			continue
+		}
+		let more = c>=194&&c<=223 ? 1 : c>=224&&c<=239 ? 2 : c>=240&&c<=244 ? 3 : 0
+		if more==0||more>len(s)-i { return false }
+		var code = more==1 ? c&31 : more==2 ? c&15 : c&7
+		for k in 0..more {
+			let b = s[i+k]
+			if (b&192)!=128 { return false }
+			code = (code<<6)|(b&63)
+		}
+		i += more
+		let least = more==1 ? 128 : more==2 ? 2048 : 65536
+		if code<least||code>1114111||(code>=55296&&code<=57343) { return false }
+	}
+	return true
+}
+
+fn new_chat() -> json.Value {
+	let c = base.nothing()
+	base.put(c, "version", base.number(1))
+	base.put(c, "next", base.number(1))
+	base.put(c, "lastTime", base.number(0))
+	base.put(c, "messages", json.Arr([]))
+	for k in ["lastSend", "muted", "read", "receipts", "blocked"] { base.put(c, k, base.nothing()) }
+	base.put(c, "reports", json.Arr([]))
+	return c
+}
+
+fn send(how, c: json.Value, player, kind, content: str, now: long, operation: str, may: fn(str, str) -> bool, fits: fn(str, str) -> bool) -> base.Code!base.Refusal {
+	base.need(player!=""&&operation!=""&&len(operation)<=512&&content!=""&&long(len(content))<=base.whole_or(how, "maxBytes", 2048)&&is_plain(content)&&_allowed(how, kind)&&purse.valid_time(now), base.Invalid, "message")?
+	base.need(may(player, "send"), base.Denied, "send")?
+	let body = json.write(base.words([player, kind, content]))
+	let done = c["receipts"]
+	if base.has_field(done, operation) {
+		base.need(base.text(done, operation)==body, base.Conflict, "operation")?
+		return base.Duplicate
+	}
+	base.need(now>=base.whole(c, "lastTime"), base.Conflict, "clock rollback")?
+	base.need(now>=base.whole(c["muted"], player), base.Denied, "muted")?
+	base.need(!base.has_field(c["lastSend"], player)||now-base.whole(c["lastSend"], player)>=base.whole_or(how, "cooldown", 1), base.Limit, "rate limit")?
+	base.need(fits(kind, content), base.Denied, "moderation")?
+	// A full channel stops. Forgetting old operations instead would let an old request send its message once more.
+	let next = base.whole(c, "next")
+	base.need(long(base.size(done))<base.whole_or(how, "maxMessages", 100000)&&next<base.MOST, base.Limit, "channel capacity; archive and rotate channel")?
+	let m = base.nothing()
+	base.put(m, "sequence", base.number(next))
+	base.put(m, "sender", json.Str(player))
+	base.put(m, "kind", json.Str(kind))
+	base.put(m, "text", json.Str(content))
+	base.put(m, "sent", base.number(now))
+	base.put(m, "deleted", json.Bool(false))
+	var list = json.items(c["messages"])
+	push(list, m)
+	base.put(done, operation, json.Str(body))
+	base.put(base.inner(c, "lastSend"), player, base.number(now))
+	base.put(c, "lastTime", base.number(now))
+	base.put(c, "next", base.number(next+1))
+	let most = int(base.whole_or(how, "maxHistory", 200))
+	if len(list)>most {
+		list = list[len(list)-most..]
+		base.put(c, "messages", json.Arr(list))
+	}
+	let first = base.whole(list[0], "sequence")
+	base.put(c, "reports", json.Arr(filter(json.items(c["reports"]), r => base.whole(r, "sequence")>=first)))
+	return base.Ok
+}
+
+fn _message(c: json.Value, sequence: long) -> json.Value {
+	for m in json.items(c["messages"]) {
+		if base.whole(m, "sequence")==sequence { return m }
+	}
+	return json.Null
+}
+
+fn delete_message(c: json.Value, actor: str, sequence: long, may: fn(str, str) -> bool) -> base.Code!base.Refusal {
+	base.need(actor!=""&&may(actor, "delete"), base.Denied, "delete")?
+	let m = _message(c, sequence)
+	base.need(base.is_object(m), base.Missing, "message")?
+	if base.flag(m, "deleted") { return base.Duplicate }
+	base.put(m, "deleted", json.Bool(true))
+	base.put(m, "text", json.Str(""))
+	return base.Ok
+}
+
+fn report(c: json.Value, actor: str, sequence: long, may: fn(str, str) -> bool) -> base.Code!base.Refusal {
+	base.need(actor!=""&&may(actor, "report")&&may(actor, "read"), base.Denied, "report")?
+	base.need(base.is_object(_message(c, sequence)), base.Missing, "message")?
+	let all = json.items(c["reports"])
+	for r in all {
+		if base.whole(r, "sequence")!=sequence { continue }
+		let who = json.items(r["players"])
+		for p in who {
+			if json.str_of(p)==actor { return base.Duplicate }
+		}
+		push(who, json.Str(actor))
+		sort_by(who, p => json.str_of(p))
+		return base.Ok
+	}
+	let made = base.nothing()
+	base.put(made, "sequence", base.number(sequence))
+	base.put(made, "players", base.words([actor]))
+	push(all, made)
+	sort_by(all, r => base.whole(r, "sequence"))
+	return base.Ok
+}
+
+// `viewer` no longer sees what `sender` writes, or sees it again.
+fn block(c: json.Value, viewer, sender: str, on: bool) {
+	if viewer==""||sender=="" { return }
+	var list = json.items(base.inner(c, "blocked")[viewer])
+	list = filter(list, s => json.str_of(s)!=sender)
+	if on {
+		push(list, json.Str(sender))
+		sort_by(list, s => json.str_of(s))
+	} else if !base.has_field(c["blocked"], viewer) {
+		return
+	}
+	base.put(c["blocked"], viewer, json.Arr(list))
+}
+
+fn mute(c: json.Value, player: str, until: long) {
+	if player!=""&&purse.valid_time(until) { base.put(base.inner(c, "muted"), player, base.number(until)) }
+}
+
+fn mark_read(c: json.Value, viewer: str, sequence: long, may: fn(str, str) -> bool) -> base.Code!base.Refusal {
+	base.need(viewer!=""&&may(viewer, "read"), base.Denied, "read")?
+	base.need(sequence>=0&&sequence<base.whole(c, "next"), base.Invalid, "read cursor")?
+	base.put(base.inner(c, "read"), viewer, base.number(max(base.whole(c["read"], viewer), sequence)))
+	return base.Ok
+}
+
+fn _visible(how, m: json.Value, hidden: {str: bool}, now: long) -> bool {
+	let sent = base.whole(m, "sent")
+	let kept = base.whole_or(how, "retention", 604800)
+	return purse.valid_time(now)&&sent<=now&&(kept==0||now-sent<kept)&&!has(hidden, base.text(m, "sender"))
+}
+
+fn _hidden(c: json.Value, viewer: str) -> {str: bool} {
+	let out: {str: bool} = {}
+	for s in json.items(c["blocked"][viewer]) { out[json.str_of(s)] = true }
+	return out
+}
+
+// The last `limit` messages that a viewer sees, older than `before` if it is not 0; the oldest first.
+fn history(how, c: json.Value, viewer: str, now, before: long, limit: int, may: fn(str, str) -> bool) -> [Message] {
+	let out: [Message] = []
+	if viewer==""||before<0||!may(viewer, "read") { return out }
+	let hidden = _hidden(c, viewer)
+	let list = json.items(c["messages"])
+	var i = len(list)-1
+	while i>=0&&len(out)<limit {
+		let m = list[i]
+		i -= 1
+		if (before==0||base.whole(m, "sequence")<before)&&_visible(how, m, hidden, now) {
+			push(out, Message { sequence: base.whole(m, "sequence"), sent: base.whole(m, "sent"), sender: base.text(m, "sender"), kind: base.text(m, "kind"), text: base.text(m, "text"), deleted: base.flag(m, "deleted") })
+		}
+	}
+	reverse(out)
+	return out
+}
+
+fn unread(how, c: json.Value, viewer: str, now: long, may: fn(str, str) -> bool) -> int {
+	if viewer==""||!may(viewer, "read") { return 0 }
+	let after = base.whole(c["read"], viewer)
+	let hidden = _hidden(c, viewer)
+	return count(json.items(c["messages"]), m => base.whole(m, "sequence")>after&&!base.flag(m, "deleted")&&base.text(m, "sender")!=viewer&&_visible(how, m, hidden, now))
+}
+
+fn check_chat(how, c: json.Value) -> !base.Refusal {
+	base.need(base.is_object(c)&&base.whole(c, "version")==1, base.Invalid, "chat snapshot")?
+	let next = base.integer(c["next"], 1, base.MOST)?
+	let last = base.amount(c["lastTime"])?
+	base.need(base.is_list(c["messages"])&&long(base.size(c["messages"]))<=base.whole_or(how, "maxHistory", 200), base.Invalid, "messages")?
+	var time: long = 0
+	var at: long = 0
+	let known: {long: bool} = {}
+	for m in json.items(c["messages"]) {
+		let n = base.integer(m["sequence"], 1, base.MOST)?
+		let sent = base.amount(m["sent"])?
+		base.need(base.is_flag(m["deleted"]), base.Invalid, "deleted")?
+		let content = base.text(m, "text")
+		base.need(n>at&&n<next&&sent>=time&&sent<=last&&base.text(m, "sender")!=""&&_allowed(how, base.text(m, "kind")), base.Invalid, "message")?
+		base.need(base.is_text(m["text"])&&long(len(content))<=base.whole_or(how, "maxBytes", 2048)&&is_plain(content)&&base.flag(m, "deleted")==(content==""), base.Invalid, "message")?
+		at = n
+		time = sent
+		known[n] = true
+	}
+	for k in ["lastSend", "muted", "read"] {
+		base.need(base.is_object(c[k]), base.Invalid, "meta chat: missing "+k)?
+		for id in base.names(c[k]) {
+			base.need(id!="", base.Invalid, "meta chat: duplicate/empty id")?
+			let _ = base.integer(c[k][id], 0, k=="lastSend" ? last : k=="read" ? next-1 : base.MOST)?
+		}
+	}
+	base.need(base.is_object(c["receipts"])&&long(base.size(c["receipts"]))<=base.whole_or(how, "maxMessages", 100000)&&base.is_object(c["blocked"])&&base.is_list(c["reports"]), base.Invalid, "chat collections")?
+	for id in base.names(c["receipts"]) { base.need(id!=""&&base.is_text(c["receipts"][id]), base.Invalid, "receipt")? }
+	for id in base.names(c["blocked"]) {
+		base.need(id!="", base.Invalid, "blocked")?
+		rules.texts(c["blocked"][id], "chat.blocked")?
+	}
+	let reported: {long: bool} = {}
+	for r in json.items(c["reports"]) {
+		let n = base.integer(r["sequence"], 1, next-1)?
+		base.need(!has(reported, n), base.Invalid, "report")?
+		base.need(has(known, n), base.Invalid, "report target")?
+		reported[n] = true
+		rules.texts(r["players"], "chat.reports")?
+	}
+}

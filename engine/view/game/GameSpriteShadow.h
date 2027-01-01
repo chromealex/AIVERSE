@@ -1,4 +1,4 @@
-// Shadows and lighting of 2D sprites (Rts2DView), pure part: no GPU, linked into nemi_tests.
+// The block "sprite" of a type and its shadow (Rts2DView), pure part: no GPU, linked into nemi_tests. Read by engine/fledge/sprite_file.fdg.
 //
 // Data (docs/game-format.md, "type sprite" / "sprites"):
 //   rules.json / game.json "sprites": {"shadow": "cast" | "blob" | "none", "lit": bool}
@@ -15,15 +15,12 @@
 // exact triangles of the terrain mesh / tile map under them), never flat quads hovering over slopes.
 #pragma once
 #include <cstdint>
-#include <vector>
+#include <span>
 #include "../../data/Json.h"
-#include "../../render/Math3D.h"
-#include "../../render/Renderer3D.h"
-#include "engine/nav/MapGrid.h"
 
 namespace nemi::game {
 
-enum class SpriteShadowMode : uint8_t { None, Blob, Cast };
+enum class SpriteShadowMode : int32_t { None, Blob, Cast };
 
 struct SpriteDefaults {
     SpriteShadowMode shadow = SpriteShadowMode::Blob;
@@ -31,7 +28,6 @@ struct SpriteDefaults {
 };
 // rules.json "sprites" and game.json "sprites" (game.json keys win). Unknown values keep the default.
 SpriteDefaults parseSpriteDefaults(const Json& rulesSprites, const Json& gameSprites);
-bool parseShadowMode(const Json& j, SpriteShadowMode& out);   // "cast"/"blob"/"none"/true/false
 
 struct SpriteShadowSpec {
     SpriteShadowMode mode = SpriteShadowMode::None;
@@ -39,30 +35,35 @@ struct SpriteShadowSpec {
     float castHeight = 0;                            // world height of the caster quad
     float offsetRight = 0, offsetFront = 0;          // added to the sprite's own offset (caster foot)
     float castDepth = 0;                             // > 0: second caster this far behind (a box: buildings)
-    bool lit = false;
+    int32_t lit = 0;
 };
-// `width`/`height`: drawn sprite size; footprint in cells (structures); `ground`: "mode": "ground".
-SpriteShadowSpec parseSpriteShadow(const Json& sprite, const SpriteDefaults& d, bool structure, bool ground,
-                                   float width, float height, int footW, int footH);
 
-struct ShadowDraw { bool cast = false; float blobK = 0; };   // blobK: blob alpha multiplier (0 = none)
-ShadowDraw shadowDrawFor(SpriteShadowMode mode, render::ShadowQuality q, bool structure);
-
-// ---- projector geometry
-struct GroundSurface {
-    const MapGrid* grid = nullptr;
-    float levelHeight = 1.5f;
-    bool tiles = false;          // 2D tile map: flat cells (GameTileView), else the terrain mesh
+// What a file does not say: the picture, the type and the defaults of the game.
+struct SpriteUsual {
+    int32_t pictureW = 0, pictureH = 0;
+    int32_t footprintW = 0, footprintH = 0;          // cells (structures)
+    SpriteShadowMode shadow = SpriteShadowMode::Blob;
+    int32_t lit = 0, structure = 0, air = 0, deforms = 0;
 };
-// Ground triangles (world, 3 points each) of the cells overlapping [minX, maxX] x [minZ, maxZ].
-void surfaceTriangles(const GroundSurface& s, float minX, float minZ, float maxX, float maxZ, std::vector<render::float3>& out);
-// Clips a triangle to the rectangle origin + a*aU + b*aV (0 <= a <= lenU, 0 <= b <= lenV) in XZ
-// (aU, aV horizontal unit vectors). Returns the polygon size (0, or 3..7).
-int clipToRect(const render::float3 (&tri)[3], render::float3 origin, render::float3 aU, float lenU, render::float3 aV, float lenV,
-               render::float3 (&out)[8]);
+// `width`/`height`: drawn sprite size; `ground`: "mode": "ground".
+SpriteShadowSpec parseSpriteShadow(const Json& sprite, const SpriteUsual& usual, bool ground, float width, float height);
 
-// Caster quad facing: the camera's ground axis (`gRight`, `gFront` towards the camera) turned
-// towards the sun when the sun shines almost along the sprite plane (the shadow would be a sliver).
-render::float3 casterRight(render::float3 gRight, render::float3 gFront, render::float3 sunDir);
+struct SpriteForm {
+    enum Mode : int32_t { Billboard, Upright, Ground };
+    int32_t frameW = 32, frameH = 32, facings = 1;
+    Mode mode = Billboard;
+    float anchorX = 0.5f, anchorY = 1.0f;   // pivot in the frame (0..1 from the top-left)
+    float width = 1, height = 1;            // world size (cells)
+    float offsetRight = 0, offsetFront = 0; // anchor point relative to the object centre (screen right / towards the camera)
+    float depthBias = 0;                    // pull towards the camera so terrain does not cut the sprite
+    float lift = 0;                         // air units: drawn above the ground, shadow stays
+    float corpseTime = 4;                   // seconds the last die frame stays (then fades)
+    int32_t mirror = 0, team = 1;
+    int32_t rotate = 0;                     // ground mode: the quad turns with the object (image top = its facing)
+    int32_t structure = 0;
+};
+struct SpriteClip { int32_t start = 0, count = 1; float fps = 8; int32_t loop = 1, defined = 0; };
+constexpr size_t kSpriteClips = 6;          // the actions of Game2DView.h
+SpriteForm parseSpriteForm(const Json& sprite, const SpriteUsual& usual, std::span<SpriteClip, kSpriteClips> clips);
 
 } // namespace nemi::game

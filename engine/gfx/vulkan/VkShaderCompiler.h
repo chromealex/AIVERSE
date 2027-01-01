@@ -1,6 +1,7 @@
 // GLSL of the RHI (GLSL ES 3.00 bodies, uniform blocks "U<slot>", samplers "tex<slot>") -> SPIR-V for Vulkan.
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 #include "VkGlslText.h"
@@ -8,12 +9,12 @@
 namespace nemi::gfx::vk {
 
 struct SpirvProgram {
-    std::vector<uint32_t> vertex, fragment;
+    std::span<const uint32_t> vertex, fragment;   // stay until the program ends
     uint32_t shadowSlots = 0;   // texture slots declared as sampler2DShadow (unset ones get a depth dummy)
     std::string error;
 };
-// Folder for the on-disk program cache (created when missing); empty disables it. Entries are keyed by the
-// GLSL, the target, the optimizer setting and kSpirvCacheVersion (bump when translation/compiler output changes).
+// Folder for compiled programs and compute shaders (created when missing); empty: none is kept there. Their names have the hash of
+// the GLSL, the target, whether they were optimized and FORMAT of engine/gfx/fledge/vulkan/shaders.fdg.
 void setShaderCacheDir(const std::string& dir);
 // Identifier of this build of the GLSL translator / compiler (hex of its compile date and time): the
 // desktop default cache keeps programs per translator build.

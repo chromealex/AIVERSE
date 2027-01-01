@@ -1,0 +1,36 @@
+// Script.cpp sbPrint and mRandom, ScriptApi.cpp gLog. Serial Lua
+// formatting and ordered draws from the match are SIMD/GPU-TWIN exempt.
+use game/chance
+use game/game
+use game/num
+use game/twin_tick as vm
+
+fn _bound(v:vm.Value) -> long! {
+	if v.kind!=vm.INTEGER&&v.kind!=vm.FIXED { fail("math.random: integer expected") }
+	return vm._arg_int(v)?
+}
+
+fn draw(g:game.Game,args:[vm.Value]) -> vm.Value! {
+	if len(args)==0 { return vm._fx(chance.unit(g.chance)) }
+	let lo = len(args)==1 ? long(1) : (_bound(args[0])?)
+	let hi = _bound(args[len(args)==1 ? 0 : 1])?
+	if lo>hi { fail("math.random: interval is empty") }
+	// The span can exceed INT64_MAX. Reject before consuming a draw.
+	let span = unchecked(u64(hi)-u64(lo))
+	if span>=4294967295 { fail("math.random: interval too large") }
+	return vm._number(lo+chance.below(g.chance,long(span)+1))
+}
+
+fn line(h:vm.Hook,args:[vm.Value],tabs:bool) -> str! {
+	let parts:[str] = []
+	for v in args {
+		let text = !tabs&&v.kind==vm.STRING ? split(v.text,"\0")[0] : vm._display(v,!tabs)
+		let size = len(text)+(len(parts)>0 ? 1 : 0)
+		if size>h.strings.left { fail("twin string budget exceeded") }
+		h.strings.left-=size
+		push(parts,text)
+	}
+	let message = join(parts,tabs ? "\t" : " ")
+	if h.project { return message }
+	return "[lua:"+h.module_id+"] "+message+"\n"
+}

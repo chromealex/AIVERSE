@@ -1,0 +1,47 @@
+// The codecs of Windows. A library of its own, since only Windows has them; engine/video/windows makes the classes of VideoCodec.h from it.
+// `state`: zeroed memory of the host, codecs.BYTES long, for one codec; `close` gives everything back.
+use codecs
+
+@export fn nemi_codecs_fdg_close(state: ptr) -> int {
+	codecs.close(state)
+	return 0
+}
+
+@export fn nemi_codecs_fdg_reset(state: ptr, pictures: bool) -> int {
+	codecs.reset(state, pictures)
+	return 0
+}
+
+@export fn nemi_codecs_fdg_flush(state: ptr) -> int {
+	codecs.flush(state)
+	return 0
+}
+
+@export fn nemi_codecs_fdg_open_pictures(state: ptr, hevc: bool, width, height: int) -> bool { return codecs.open_pictures(state, hevc, width, height) }
+
+@export fn nemi_codecs_fdg_open_sound(state: ptr, rate, channels: int, config: ptr, size: int) -> bool {
+	return codecs.open_sound(state, rate, channels, config, size)
+}
+
+// A sample whose time and length are in microseconds. 1: taken, 0: failed, 2: take what is ready and give it again.
+@export fn nemi_codecs_fdg_put(state, data: ptr, size: int, time, length: long, key: bool) -> int { return codecs.put(state, data, size, time, length, key) }
+
+@export fn nemi_codecs_fdg_put_picture(state, light, color: ptr, stride, color_stride, width, height: int, time, length: long) -> int {
+	return codecs.put_picture(state, light, color, stride, color_stride, width, height, time, length)
+}
+
+// frame(light, color, stride, width, height, range: 1 whole, 0 limited, -1 not said, time, length)
+@export fn nemi_codecs_fdg_pictures(state: ptr, frame: fn(ptr, ptr, int, int, int, int, long, long)) -> bool { return codecs.pictures(state, frame) }
+
+// block(floats, bytes, rate, channels, time)
+@export fn nemi_codecs_fdg_sound(state: ptr, time: long, block: fn(ptr, int, int, int, long)) -> bool { return codecs.sound(state, time, block) }
+
+// `header` gets the parameter sets when the encoder tells them at once.
+@export fn nemi_codecs_fdg_start_pictures(state: ptr, width, height, frames, per, kilobits, keys: int, header: fn(ptr, int)) -> bool {
+	return codecs.start_pictures(state, width, height, frames, per, kilobits, keys, header)
+}
+
+@export fn nemi_codecs_fdg_start_sound(state: ptr, rate, channels: int) -> bool { return codecs.start_sound(state, rate, channels) }
+
+// sample(bytes, size, time, time of decoding, length, whether it stands alone)
+@export fn nemi_codecs_fdg_encoded(state: ptr, sample: fn(ptr, int, long, long, long, bool)) -> bool { return codecs.encoded(state, sample) }

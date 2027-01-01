@@ -1,5 +1,5 @@
 // Small HTTP/1.1 message parser and WebSocket (RFC 6455) frame codec for the gRPC-Web transport
-// and the in-process test server.
+// and the in-process test server. The code is Fledge (engine/fledge/grpc_text.fdg, net_web.fdg).
 #pragma once
 #include "Grpc.h"
 #include <cstdint>
@@ -20,7 +20,7 @@ struct Message {
 class Parser {
   public:
     enum class Result { NeedMore, Head, Complete, Error };
-    explicit Parser(bool response) : response_(response) {}
+    explicit Parser(bool response);
     // Consumes bytes from inbox. Head = head parsed and the message is an upgrade (101) or the
     // caller asked headOnly; Complete = full message (body de-chunked).
     Result feed(std::string &inbox, bool headOnly = false);
@@ -28,18 +28,18 @@ class Parser {
     Result finishOnClose();
     Message &message() { return msg_; }
     const std::string &error() const { return error_; }
-    bool keepAlive() const { return keepAlive_; }
+    bool keepAlive() const { return state_.keep; }
 
   private:
-    Result fail(std::string e) {
-        error_ = std::move(e);
-        return Result::Error;
-    }
-    bool response_;
-    enum class Stage { Head, Body, Chunked, Done } stage_ = Stage::Head;
+    struct State { // laid out as in grpc_text.fdg
+        int64_t rest;
+        int32_t status;
+        uint8_t stage;
+        bool answer, keep, gap;
+    };
+    Result fail(int fault);
+    State state_;
     Message msg_;
-    int64_t remaining_ = -1; // -1 = until close (responses)
-    bool keepAlive_ = true;
     std::string error_;
 };
 

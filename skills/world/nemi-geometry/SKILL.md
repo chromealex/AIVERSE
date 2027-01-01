@@ -47,7 +47,7 @@ clusters require explicit `shadowClusters` / `shadowErrorPixels` and light-space
 Never use main-camera occlusion to remove shadow casters. StaticModelCache is valid only for
 immutable sources; rebuild on changes. Keep texture owners alive for borrowed image handles.
 Compare 32/default instance batches on repeated meshes, not only unique city parts. AutoLOD
-is offline meshoptimizer preparation; inspect per-pass counts and moving-camera transitions.
+is offline preparation; inspect per-pass counts and moving-camera transitions.
 A lower GPU median with worse tails or unchanged paced frame time is not a verified FPS win.
 Use the benchmark's `static` profile to compare LOD/HLOD/surfaces plus caches without cluster
 or occlusion traversal. In open overview scenes those traversals can add CPU work while removing

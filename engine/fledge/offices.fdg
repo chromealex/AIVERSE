@@ -1,0 +1,162 @@
+// Who may do what in an organization (engine/fledge/Minds.h): offices under one another, each with rights (a bit each) and somebody in it, who may lend some of
+// them to an office right below for a time. The memory of C++ in place. An organization: 64 bit numbers 0 revision, 1 the last tick. An office, 40 bytes: as 32
+// bit numbers 0 id, 1 the one above or 0; as 64 bit ones 1 rights, 2 those it may lend, 3 who is in it; byte 32 whether somebody is.
+
+value struct MindLoan {
+	to_from: u64 // as in C++: the office that lends in the lower half
+	rights, until: u64
+}
+
+const OFFICES = 64
+const LOANS = 64
+const LAST: u64 = 18446744073709551615
+
+fn _from(l: MindLoan) -> long = long(l.to_from&4294967295)
+fn _to(l: MindLoan) -> long = long(l.to_from>>32)
+fn _key(from, to: long) -> u64 = u64(from)<<32|u64(to)
+
+fn _find(ids: [u32], id: long) -> int {
+	var low = 0
+	var high = len(ids)/10
+	while low<high {
+		let mid = (low+high)/2
+		if ids[10*mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(ids)/10&&ids[10*low]==id ? low : -1
+}
+
+fn _filled(big: [u64], i: int) -> bool = big[5*i+4]&255!=0
+
+fn sound(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], lent: int) -> bool {
+	let many = len(ids)/10
+	if many==0||many>OFFICES||lent>LOANS||own[0]==0&&(own[1]!=0||lent>0) { return false }
+	var last: long = 0
+	var tops = 0
+	for i in 0..many {
+		let id: long = ids[10*i]
+		let above: long = ids[10*i+1]
+		if id<=last||big[5*i+2]&~big[5*i+1]!=0||!_filled(big, i)&&big[5*i+3]!=0||above>=id { return false }
+		last = id
+		if above==0 { tops += 1 }
+	}
+	if tops!=1 { return false }
+	for i in 0..many {
+		if ids[10*i+1]!=0 {
+			let p = _find(ids, long(ids[10*i+1]))
+			if p<0||big[5*i+1]&~big[5*p+1]!=0 { return false }
+		}
+		if _filled(big, i) { for k in 0..i { if big[5*k+3]==big[5*i+3]&&_filled(big, k) { return false } } }
+	}
+	var before: u64 = 0
+	for i in 0..lent {
+		let l = loans[i]
+		let a = _find(ids, _from(l))
+		let b = _find(ids, _to(l))
+		if a<0||b<0||!_filled(big, a)||!_filled(big, b)||ids[10*b+1]!=_from(l)||l.rights==0||l.rights&~big[5*a+2]!=0||l.rights&big[5*b+1]!=0||l.until==0 { return false }
+		let key = _key(_from(l), _to(l))
+		if i>0&&before>=key { return false }
+		before = key
+	}
+	return true
+}
+
+// Whether there is somebody in this office and all above it.
+fn _reaches(ids: [u32], big: [u64], office: int) -> bool {
+	var i = office
+	for _ in 0..OFFICES {
+		if i<0||!_filled(big, i) { return false }
+		if ids[10*i+1]==0 { return true }
+		i = _find(ids, long(ids[10*i+1]))
+	}
+	return false
+}
+
+fn rights(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], id: long, now: u64) -> u64 {
+	if !sound(own, ids, big, loans, len(loans))||now<own[1] { return 0 }
+	let i = _find(ids, id)
+	if i<0||!_reaches(ids, big, i) { return 0 }
+	var all = big[5*i+1]
+	for l in loans { if _to(l)==id&&now<l.until { all |= l.rights } }
+	return all
+}
+
+fn _may(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], lent: int, expected, now: u64) -> bool = sound(own, ids, big, loans, lent)&&expected==own[0]&&own[0]!=LAST&&now>=own[1]
+
+fn _note(own: [u64], now: u64) {
+	own[0] += 1
+	own[1] = now
+}
+
+// Puts somebody into an office or takes them out. All loans end then: the caller clears them.
+fn appoint(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], expected: u64, id: long, somebody: bool, who, now: u64) -> bool {
+	if !_may(own, ids, big, loans, len(loans), expected, now) { return false }
+	let i = _find(ids, id)
+	if i<0||_filled(big, i)==somebody&&(!somebody||big[5*i+3]==who) { return false }
+	if somebody { for k in 0..len(ids)/10 { if k!=i&&_filled(big, k)&&big[5*k+3]==who { return false } } }
+	big[5*i+3] = somebody ? who : 0
+	big[5*i+4] = somebody ? 1 : 0
+	_note(own, now)
+	return true
+}
+
+fn _loan(loans: [MindLoan], lent: int, from, to: long) -> int {
+	var i = 0
+	while i<lent&&_key(_from(loans[i]), _to(loans[i]))<_key(from, to) { i += 1 }
+	return i
+}
+
+// Lends rights to an office right below; only those of its own that it may lend, never borrowed ones. `loans` has room for one more. Gives how many there are
+// then, -1 if it may not.
+fn lend(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], lent: int, expected: u64, from, to: long, what, now, lasts: u64) -> int {
+	if !_may(own, ids, big, loans, lent, expected, now)||what==0||lasts==0||lasts>LAST-now { return -1 }
+	let a = _find(ids, from)
+	let b = _find(ids, to)
+	if a<0||b<0||ids[10*b+1]!=from||!_reaches(ids, big, b)||what&~big[5*a+2]!=0||what&big[5*b+1]!=0 { return -1 }
+	let k = _loan(loans, lent, from, to)
+	let same = k<lent&&_from(loans[k])==from&&_to(loans[k])==to
+	if !same {
+		if lent==LOANS { return -1 }
+		var i = lent
+		while i>k {
+			loans[i] = loans[i-1]
+			i -= 1
+		}
+	}
+	loans[k] = MindLoan { to_from: u64(to)<<32|u64(from), rights: what, until: now+lasts }
+	_note(own, now)
+	return same ? lent : lent+1
+}
+
+// The place of the loan that ends, or -1.
+fn revoke(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], expected: u64, from, to: long, now: u64) -> int {
+	if !_may(own, ids, big, loans, len(loans), expected, now) { return -1 }
+	let k = _loan(loans, len(loans), from, to)
+	if k==len(loans)||_from(loans[k])!=from||_to(loans[k])!=to { return -1 }
+	_note(own, now)
+	return k
+}
+
+// Who should get an office. Somebody who could, 16 bytes: 64 bit id, 16 bit number 4 how well it suits, 5 (a byte) whether it may. It stays with whom it has
+// unless another is better by more than `margin`. `told`: the place. The words of teams.fdg.
+fn propose(own: [u64], ids: [u32], big: [u64], loans: [MindLoan], id: long, whom: [u64], fits: [i16], margin: int, budget: long, told: [long]) -> int {
+	let many = len(whom)/2
+	let office = _find(ids, id)
+	if office<0||many>32||margin>2000||budget==0||budget>131072||!sound(own, ids, big, loans, len(loans)) { return 0 }
+	let offices = len(ids)/10
+	if long(1+offices*(offices+many+1)+len(loans)*4+many)>budget { return 1 }
+	if many==0 { return 0 }
+	var best = -1
+	var before = -1
+	for i in 0..many {
+		if i>0&&whom[2*i-2]>=whom[2*i]||fits[8*i+4]<-1000||fits[8*i+4]>1000 { return 0 }
+		if fits[8*i+5]&255==0 { continue }
+		var busy = false
+		for k in 0..offices { if k!=office&&_filled(big, k)&&big[5*k+3]==whom[2*i] { busy = true } }
+		if busy { continue }
+		if best<0||fits[8*i+4]>fits[8*best+4] { best = i }
+		if _filled(big, office)&&big[5*office+3]==whom[2*i] { before = i }
+	}
+	if best<0 { return 2 }
+	told[0] = before>=0&&fits[8*best+4]-fits[8*before+4]<=margin ? before : best
+	return 3
+}

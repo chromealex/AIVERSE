@@ -1,0 +1,154 @@
+use game/clones
+use game/pairs
+use game/perks
+
+const STATS = 0
+const PERKS = 1
+const EFFECTS = 2
+const CHOICES = 4
+const VARIANTS = 5
+const LEVELS = 6
+const KILLS = 7
+const RULES = 8
+const UNITS = 3
+const SECTIONS = 9
+
+struct DeckSlot {
+	slot: int
+	unit: long
+	level: long
+	opened: bool
+	in_team: bool
+	perks: [long]
+}
+
+struct DeckRules {
+	max_slots: long
+	max_same_unit: long
+	budget: long
+	hero_slot0: bool
+	choices: [DeckChoiceRule]
+}
+
+struct Book {
+	words: [long]
+	rows: [long]
+}
+
+struct DeckUnitDef {
+	id: long
+	cost: long
+	hero: bool
+	perks: [long]
+}
+
+struct BattleDeck {
+	player: long
+	tech_level: long
+	choice_count: long
+	enforce_unlocks: bool
+	slots: [DeckSlot]
+}
+
+struct DeckChoiceRule {
+	min_tech: long
+	count_: long
+}
+
+fn new_book() -> Book {
+	return Book {
+		words: [],
+		rows: []
+	}
+}
+
+fn choices(r: DeckRules) -> [long] {
+	let out: [long] = []
+	for c in r.choices {
+		push(out, c.min_tech)
+		push(out, c.count_)
+	}
+	return out
+}
+
+fn book_units(me: Book, units_: {long: DeckUnitDef}) {
+	pairs.clear(me.rows)
+	for key in pairs.in_order_of_keys(units_) {
+		pairs.append(me.rows, [key, units_[key].id, units_[key].cost, units_[key].hero ? 1 : 0])
+		list(me, units_[key].perks, me.rows)
+	}
+	section(me, UNITS, me.rows, 6)
+}
+
+// Where a list begins and how long it is.
+fn list(me: Book, ids: [long], entry: [long]) {
+	push(entry, len(me.words))
+	push(entry, len(ids))
+	pairs.append(me.words, ids)
+}
+
+fn section(me: Book, which: int, entries: [long], size: int) {
+	me.words[2*which] = len(me.words)
+	me.words[2*which+1] = len(entries)/size
+	pairs.append(me.words, entries)
+}
+
+fn make_book(room: perks.CallRows) -> Book {
+	let me = new_book()
+	me.words = perks.row2(room)
+	me.rows = perks.row2(room)
+	pairs.resize(me.words, 2*SECTIONS, 0)
+	return me
+}
+
+// The deck part of what a player has.
+fn hand(room: perks.CallRows, d: BattleDeck) -> perks.PerkHand {
+	let h = perks.make_perk_hand(room)
+	h.player = [d.player, d.tech_level, d.choice_count, d.enforce_unlocks ? 1 : 0, 0, 0, 0, 0, 0, 0, 0, 1][..]
+	h.deck = len(d.slots)
+	var lists = 0
+	for s in d.slots {
+		lists += len(s.perks)
+	}
+	pairs.resize(h.slots, 7*len(d.slots)+lists, 0)
+	var w = 0
+	var at = 7*len(d.slots)
+	for s in d.slots {
+		h.slots[w] = s.slot
+		h.slots[w+1] = s.unit
+		h.slots[w+2] = s.level
+		h.slots[w+3] = s.opened ? 1 : 0
+		h.slots[w+4] = s.in_team ? 1 : 0
+		h.slots[w+5] = at
+		h.slots[w+6] = len(s.perks)
+		w += 7
+		pairs.write(h.slots, at, s.perks)
+		at += len(s.perks)
+	}
+	return h
+}
+
+fn new_deck_slot() -> DeckSlot {
+	return DeckSlot {
+		slot: 0,
+		unit: 0,
+		level: 1,
+		opened: true,
+		in_team: true,
+		perks: []
+	}
+}
+
+fn new_battle_deck() -> BattleDeck {
+	return BattleDeck {
+		player: 0,
+		tech_level: 0,
+		choice_count: 0,
+		enforce_unlocks: true,
+		slots: []
+	}
+}
+
+fn clone_battle_deck(x: BattleDeck) -> BattleDeck = BattleDeck { player: x.player, tech_level: x.tech_level, choice_count: x.choice_count, enforce_unlocks: x.enforce_unlocks, slots: clones.clone_list_deck_slot(x.slots) }
+
+fn clone_deck_slot(x: DeckSlot) -> DeckSlot = DeckSlot { slot: x.slot, unit: x.unit, level: x.level, opened: x.opened, in_team: x.in_team, perks: x.perks[..] }

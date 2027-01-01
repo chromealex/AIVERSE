@@ -1,0 +1,164 @@
+// The window of Studio that shows one model: what the hand does (a click or a drag, of a mouse or of fingers) and where the camera goes.
+// Input comes from InputFlow as values of its actions; angles are in degrees.
+use math
+
+const DEGREE: f64 = math.PI/180.0
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+// What stays between two samples; the flags are 0 or 1.
+value struct PreviewHand {
+	travel, touch_travel: f64 // of this press in pixels, not above 5
+	held, armed: int // a button is down; its release would be a click
+	touched, several, touch_armed: int // the same for fingers; two of them were down
+}
+
+// One sample; the flags are 0 or 1.
+value struct PreviewPress {
+	motion, touch_motion: vec2
+	left, middle, right, shift: int
+	starts, ends: int // of a click
+	finger0, finger1: int
+	touch_starts, touch_ends: int
+}
+
+value struct PreviewAct {
+	hand: PreviewHand
+	picks: int
+	drags, touch_drags: int
+}
+
+fn press(before: PreviewHand, p: PreviewPress) -> PreviewAct {
+	var h = before
+	var picks = false
+	let others = p.middle!=0||p.right!=0
+	let held = p.left!=0||others
+	let down = p.finger0!=0||p.finger1!=0
+	let both = p.finger0!=0&&p.finger1!=0
+	if held&&h.held==0 { h.travel = 0.0 }
+	if held||h.held!=0 { h.travel = min(5.0, h.travel+math.hypot(f64(p.motion.x), f64(p.motion.y))) }
+	let calm = !others&&p.shift==0&&h.travel<=4.0&&!down&&h.touched==0
+	if p.starts!=0 { h.armed = p.left!=0&&calm ? 1 : 0 }
+	if !calm { h.armed = 0 }
+	if p.ends!=0 {
+		picks = h.armed!=0
+		h.armed = 0
+	}
+	let drags = held&&h.travel>4.0
+	h.held = held ? 1 : 0
+	if !held { h.travel = 0.0 }
+
+	if down&&h.touched==0 {
+		h.touch_travel = 0.0
+		h.several = 0
+	}
+	if both { h.several = 1 }
+	if down||h.touched!=0 {
+		h.touch_travel = min(5.0, h.touch_travel+math.hypot(f64(p.touch_motion.x), f64(p.touch_motion.y)))
+	}
+	let still = h.several==0&&h.touch_travel<=4.0&&!held
+	if p.touch_starts!=0 { h.touch_armed = down&&still ? 1 : 0 }
+	if !still { h.touch_armed = 0 }
+	if p.touch_ends!=0&&h.touch_armed!=0 {
+		picks = true
+		h.touch_armed = 0
+	}
+	let touch_drags = down&&(h.several!=0||h.touch_travel>4.0)
+	h.touched = down ? 1 : 0
+	if !down {
+		h.touch_travel = 0.0
+		h.several = 0
+		h.touch_armed = 0
+	}
+	return PreviewAct { hand: h, picks: picks ? 1 : 0, drags: drags ? 1 : 0, touch_drags: touch_drags ? 1 : 0 }
+}
+
+// Looks at (x, y, z) from `distance`.
+value struct PreviewView {
+	x, y, z: f64
+	distance, yaw, pitch: f64
+}
+
+value struct PreviewWay {
+	seconds, height: f64 // since the last sample; of the window in pixels
+	look, orbit, pan: vec2 // in pixels
+	move: vec3 // to the right, up and ahead, not longer than 1
+	zoom: f32
+	quick: int // 1: three times as fast
+}
+
+fn _wrap(angle: f64) -> f64 = fmod(fmod(angle, 360.0)+360.0, 360.0)
+
+fn _pushed(x, y, z: f32) -> bool = sqrt(x*x+y*y+z*z)>0.00001
+
+value struct _Arm { x, y, z: f64 }
+
+fn _arm(v: PreviewView) -> _Arm {
+	let yaw = v.yaw*DEGREE
+	let pitch = v.pitch*DEGREE
+	let c = math.cos(pitch)
+	return _Arm { x: math.sin(yaw)*c*v.distance, y: math.sin(pitch)*v.distance, z: math.cos(yaw)*c*v.distance }
+}
+
+fn go(view: PreviewView, w: PreviewWay) -> PreviewView {
+	var v = view
+	if _pushed(w.look.x, w.look.y, 0.0) { // the eye stays
+		let old = _arm(v)
+		v.yaw = _wrap(v.yaw-f64(w.look.x)*0.35)
+		v.pitch = math.clamp(v.pitch+f64(w.look.y)*0.35, -89.0, 89.0)
+		let now = _arm(v)
+		v.x += old.x-now.x
+		v.y += old.y-now.y
+		v.z += old.z-now.z
+	}
+	if _pushed(w.orbit.x, w.orbit.y, 0.0) {
+		v.yaw = _wrap(v.yaw-f64(w.orbit.x)*0.35)
+		v.pitch = math.clamp(v.pitch-f64(w.orbit.y)*0.35, -89.0, 89.0)
+	}
+	let cy = math.cos(v.yaw*DEGREE)
+	let sy = math.sin(v.yaw*DEGREE)
+	let cp = math.cos(v.pitch*DEGREE)
+	let sp = math.sin(v.pitch*DEGREE)
+	if _pushed(w.pan.x, w.pan.y, 0.0) {
+		let speed = 2.0*v.distance*math.tan(0.75/2.0)/w.height
+		let x = -f64(w.pan.x)*speed
+		let y = f64(w.pan.y)*speed
+		v.x += cy*x-sy*sp*y
+		v.y += cp*y
+		v.z += -sy*x-cy*sp*y
+	}
+	if _pushed(w.move.x, w.move.y, w.move.z) {
+		let speed = max(0.5, v.distance*0.75)*w.seconds*(w.quick!=0 ? 3.0 : 1.0)
+		let x = f64(w.move.x)
+		let y = f64(w.move.y)
+		let z = f64(w.move.z)
+		v.x += speed*(cy*x-sy*cp*z)
+		v.y += speed*(y-sp*z)
+		v.z += speed*(-sy*x-cy*cp*z)
+	}
+	if _pushed(w.zoom, 0.0, 0.0) {
+		v.distance = math.clamp(v.distance*math.exp(math.clamp(f64(w.zoom)*0.0015, -2.0, 2.0)), 0.1, 1000000.0)
+	}
+	v.x = math.clamp(v.x, -1000000.0, 1000000.0)
+	v.y = math.clamp(v.y, -1000000.0, 1000000.0)
+	v.z = math.clamp(v.z, -1000000.0, 1000000.0)
+	return v
+}
+
+test "a press without a way is a click" {
+	let none = vec2(0.0, 0.0)
+	let idle = PreviewHand { travel: 0.0, touch_travel: 0.0, held: 0, armed: 0, touched: 0, several: 0, touch_armed: 0 }
+	var p = PreviewPress {
+		motion: none, touch_motion: none, left: 1, middle: 0, right: 0, shift: 0, starts: 1, ends: 0,
+		finger0: 0, finger1: 0, touch_starts: 0, touch_ends: 0,
+	}
+	let down = press(idle, p)
+	assert down.hand.armed==1&&down.picks==0&&down.drags==0
+	p.starts = 0
+	p.motion = vec2(9.0, 0.0)
+	assert press(down.hand, p).drags==1
+	p.motion = none
+	p.left = 0
+	p.ends = 1
+	assert press(down.hand, p).picks==1
+}

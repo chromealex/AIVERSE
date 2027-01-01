@@ -4,13 +4,14 @@
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 
-#include "engine/fx/SpectraGpuShaders.h"
+#include "engine/compute/shaders/generated/emitter.h"
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <initializer_list>
 
-using namespace nemi::spectra;
+using namespace nemi;
 
 namespace {
 struct alignas(16) Vec4 { float x,y,z,w; };
@@ -26,7 +27,10 @@ struct Uniforms {
     Vec4 gravityDt,rightSize,up;
     uint32_t meta[4];
     float cullViewProj[16]{};
-    Vec4 cullControl{},lodEye{};
+    Vec4 cullControl{},lodEye{},ball{},answer{};
+    float depthViewProj[16]{},depthInverse[16]{};
+    Vec4 depth{},eye{};
+    uint32_t flags[4]{0,0,0,10}; // 10 words for a vertex
 };
 struct DrawArgs {
     uint32_t indexCount,instanceCount,firstIndex;
@@ -35,40 +39,55 @@ struct DrawArgs {
 };
 static_assert(sizeof(Particle)==64);
 static_assert(sizeof(Vertex)==40);
-static_assert(sizeof(Uniforms)==160);
+static_assert(sizeof(Uniforms)==368);
 static_assert(sizeof(DrawArgs)==20);
 
-bool submit(id<MTLCommandQueue> queue,id<MTLComputePipelineState> pipeline,
+struct Kernels {
+    id<MTLComputePipelineState> command,birth,step,draw;
+};
+id<MTLComputePipelineState> compile(id<MTLDevice> device,const compute::Kernel& kernel) {
+    NSError* error=nil;
+    id<MTLLibrary> lib=[device newLibraryWithSource:[NSString stringWithUTF8String:kernel.metal.c_str()] options:nil error:&error];
+    id<MTLFunction> function=lib?[lib newFunctionWithName:@"cs_main"]:nil;
+    id<MTLComputePipelineState> pipeline=function?[device newComputePipelineStateWithFunction:function error:&error]:nil;
+    if(!pipeline||pipeline.maxTotalThreadsPerThreadgroup<kernel.groupX) {
+        fprintf(stderr,"SpectraFX Metal kernel failed: %s\n",
+                error ? error.localizedDescription.UTF8String : "no cs_main or too small a group");
+        return nil;
+    }
+    return pipeline;
+}
+
+bool submit(id<MTLCommandQueue> queue,const Kernels& kernels,
             const std::array<id<MTLBuffer>,15>& buffers,
             uint32_t births,float dt) {
     id<MTLCommandBuffer> cb=[queue commandBuffer];
     if(!cb)return false;
     id<MTLComputeCommandEncoder> enc=[cb computeCommandEncoder];
     if(!enc)return false;
-    [enc setComputePipelineState:pipeline];
-    for(NSUInteger i=0;i<buffers.size();++i)
-        if(i!=8)[enc setBuffer:buffers[i] offset:0 atIndex:i];
     Uniforms u{};
     u.gravityDt={-9.81f,dt,0,0};
     u.rightSize={1,0,0,0.4f};
     u.up={0,1,0,0};
     u.meta[1]=4;
     u.meta[2]=births;
-    constexpr MTLSize group={64,1,1};
-    auto pass=[&](uint32_t mode,uint32_t count) {
+    auto pass=[&](id<MTLComputePipelineState> pipeline,std::initializer_list<int> used,uint32_t mode,uint32_t count,uint32_t group=64) {
         if(count==0)return;
+        [enc setComputePipelineState:pipeline];
+        NSUInteger slot=0;
+        for(int i:used)[enc setBuffer:buffers[size_t(i)] offset:0 atIndex:slot++];
         u.meta[0]=mode;
         [enc setBytes:&u length:sizeof(u) atIndex:8];
-        [enc dispatchThreadgroups:MTLSizeMake((count+63)/64,1,1)
-             threadsPerThreadgroup:group];
+        [enc dispatchThreadgroups:MTLSizeMake((count+group-1)/group,1,1)
+             threadsPerThreadgroup:MTLSizeMake(group,1,1)];
         // The RHI explicitly inserts this barrier after every dispatch.
         [enc memoryBarrierWithScope:MTLBarrierScopeBuffers];
     };
-    pass(3,1);                 // atomic counter reset
-    pass(0,births);            // upload new particles into physical state
-    pass(1,4);                 // integrate all physical state slots
-    pass(4,4);                 // atomic compact surviving particles into quads
-    pass(5,1);                 // write 20-byte GPU indexed indirect arguments
+    pass(kernels.command,{5,6},0,1,1);               // atomic counter reset
+    pass(kernels.birth,{0,1,2,7,9,11,10,12},1,births); // upload new particles into physical state
+    pass(kernels.step,{0,9,11,10,12,13,4,5},0,4);    // integrate all physical state slots
+    pass(kernels.draw,{0,9,11,13,4,2,5,3},1,4);      // atomic compact surviving particles into quads
+    pass(kernels.command,{5,6},1,1,1);               // write 20-byte GPU indexed indirect arguments
     [enc endEncoding];
     [cb commit];
     [cb waitUntilCompleted];
@@ -102,22 +121,10 @@ int main() {
             fprintf(stderr,"SKIP SpectraFX Metal compute: no GPU device on runner\n");
             return 77;
         }
-        NSError* error=nil;
-        NSString* source=[NSString stringWithUTF8String:shaders::kMetal];
-        id<MTLLibrary> lib=[device newLibraryWithSource:source options:nil error:&error];
-        if(!lib) {
-            fprintf(stderr,"SpectraFX MSL compile failed: %s\n",
-                    error ? error.localizedDescription.UTF8String : "unknown");
-            return 1;
-        }
-        id<MTLFunction> kernel=[lib newFunctionWithName:@"cs_main"];
-        if(!kernel) {fprintf(stderr,"Missing MSL cs_main\n");return 1;}
-        id<MTLComputePipelineState> pipeline=[device newComputePipelineStateWithFunction:kernel error:&error];
-        if(!pipeline||pipeline.maxTotalThreadsPerThreadgroup<64) {
-            fprintf(stderr,"SpectraFX Metal pipeline failed: %s\n",
-                    error ? error.localizedDescription.UTF8String : "64-thread compute unsupported");
-            return 1;
-        }
+        namespace emitter=compute::emitter;
+        const Kernels kernels{compile(device,emitter::command()),compile(device,emitter::birth()),
+                              compile(device,emitter::stepSparks()),compile(device,emitter::draw())};
+        if(!kernels.command||!kernels.birth||!kernels.step||!kernels.draw)return 1;
         id<MTLCommandQueue> queue=[device newCommandQueue];
         if(!queue)return 1;
 
@@ -153,19 +160,19 @@ int main() {
         buffers[14]=[device newBufferWithBytes:zeroSlots.data() length:sizeof(zeroSlots) options:MTLResourceStorageModeShared];
         for(unsigned i=0;i<buffers.size();++i)if(i!=8&&!buffers[i]){fprintf(stderr,"Metal buffer allocation failed\n");return 1;}
 
-        if(!submit(queue,pipeline,buffers,2,0.1f)||!verify(buffers,2))return 1;
+        if(!submit(queue,kernels,buffers,2,0.1f)||!verify(buffers,2))return 1;
         const Vertex* vertices=static_cast<const Vertex*>(buffers[3].contents);
         if(vertices[0].rgba==0 || vertices[4].rgba==0) {
             fprintf(stderr,"Metal compacted quads have no visible colour\n");
             return 1;
         }
-        if(!submit(queue,pipeline,buffers,0,1.1f)||!verify(buffers,0))return 1;
+        if(!submit(queue,kernels,buffers,0,1.1f)||!verify(buffers,0))return 1;
 
         // Reuse a freed physical slot and verify that GPU counter/draw args
         // are regenerated rather than carrying counts from the last frame.
         slots[0]=3;
         std::memcpy(buffers[2].contents,slots.data(),sizeof(slots));
-        if(!submit(queue,pipeline,buffers,1,0.05f)||!verify(buffers,1))return 1;
+        if(!submit(queue,kernels,buffers,1,0.05f)||!verify(buffers,1))return 1;
 
         printf("PASS SpectraFX real Metal MSL compile, compute compact and GPU indirect args\n");
         return 0;

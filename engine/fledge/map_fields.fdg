@@ -1,0 +1,625 @@
+// Fields over a map (engine/game/GridFields.h): fire, water, gas, creep... as one whole number for each cell and layer, in blocks of 16 by 16 cells. A block
+// that has only the usual number costs nothing. All sums are whole numbers, blocks go in order and cells row by row, so every machine gets the same.
+use random
+use real
+
+const _SIDE = 16
+let _X: [int] = [1, -1, 0, 0, 1, -1, 1, -1]
+let _Y: [int] = [0, 0, 1, -1, 1, 1, -1, -1]
+
+value struct MapField {
+	w, h, layers: int
+	across, down: int // blocks
+	usual, least, most: int // numbers of a cell
+	stops: int // from this number on nobody can walk there; only if there is a list of such cells
+}
+
+// What a field does by itself. Shares are in 1/65536.
+value struct FieldRule {
+	scale: long // of the chance to spread
+	kind: int
+	eight, needs_fuel: bool
+	amount, percent, rate: int
+	above, below, set, chance, fuel_chance, fuel_least: int
+	shallow, out: int
+}
+const DECAY = 0
+const DIFFUSE = 1
+const SPREAD = 2
+const FLOW = 3
+const CONSUME = 4
+
+// A field with its lists, which are the owner's.
+struct Board {
+	f: MapField
+	name: int // -1 or -2 in the log
+	values: [int]
+	live: [u16] // for each block: how many cells do not have the usual number; empty while a field is made
+	dirty: [u8] // for each block: 1 when something changed
+	stopped: [u8] // for each cell
+	hooks: [int] // three numbers for each: its name, a number, and 1 if it waits for a fall
+	log: [int]
+	changed, looked: int
+}
+// The log starts with the number of changes of each of two fields and the cells that were looked at. Then four numbers each: the name of a field, a cell, and
+// whether it stops somebody now; or a hook, the layer, the cell and the new number.
+const _HEAD = 3
+fn start() -> [int] = [0, 0, 0]
+
+fn board(f: MapField, name: int, values: [int], live: [u16], dirty, stopped: [u8], hooks, log: [int]) -> Board {
+	return Board { f, name, values, live, dirty, stopped, hooks, log, changed: 0, looked: 0 }
+}
+
+fn _held(f: MapField, v: long) -> int = int(min(max(v, long(f.least)), long(f.most)))
+
+// Puts the counts of a board into the log.
+fn _settle(b: Board) {
+	b.log[-1-b.name] += b.changed
+	b.log[2] += b.looked
+	b.changed = 0
+	b.looked = 0
+}
+
+fn put(b: Board, i, v: int) {
+	if b.values[i]==v { return }
+	if len(b.live)==0 {
+		b.values[i] = v
+		return
+	}
+	let w = b.f.w
+	let cells = w*b.f.h
+	let cell = i<cells ? i : i%cells
+	let y = cell/w
+	_set(b, i, v, y/_SIDE*b.f.across+(cell-y*w)/_SIDE, cell)
+}
+fn _set(b: Board, i, v, block, cell: int) {
+	let old = b.values[i]
+	if old==v { return }
+	b.values[i] = v
+	let usual = b.f.usual
+	if (old!=usual)!=(v!=usual) { b.live[block] = b.live[block]+(v!=usual ? 1 : -1) }
+	b.dirty[block] = 1
+	b.changed += 1
+	if len(b.stopped)>0 { _stop(b, cell) }
+	for k in 0..len(b.hooks)/3 {
+		let at = b.hooks[k*3+1]
+		if b.hooks[k*3+2]!=0 ? old>=at&&v<at : old<at&&v>=at { for x in [b.hooks[k*3], i/(b.f.w*b.f.h), cell, v] { push(b.log, x) } }
+	}
+}
+// New numbers for a whole block of a layer, row by row from `next[k]` on.
+fn _set_block(b: Board, block, layer: int, next: [int], k: int) {
+	let x0 = block%b.f.across*_SIDE
+	let y0 = block/b.f.across*_SIDE
+	let w = b.f.w
+	let wide = min(w-x0, _SIDE)
+	let easy = len(b.stopped)==0&&len(b.hooks)==0
+	let usual = b.f.usual
+	let values = b.values
+	var changed = 0
+	var more = 0
+	for y in 0..min(b.f.h-y0, _SIDE) {
+		let cell = (y0+y)*w+x0
+		let row = layer*b.f.h*w+cell
+		if !easy {
+			for x in 0..wide { if values[row+x]!=next[k+y*wide+x] { _set(b, row+x, next[k+y*wide+x], block, cell+x) } }
+			continue
+		}
+		for x in 0..wide {
+			let old = values[row+x]
+			let v = next[k+y*wide+x]
+			values[row+x] = v
+			changed += old!=v ? 1 : 0
+			more += (v!=usual ? 1 : 0)-(old!=usual ? 1 : 0)
+		}
+	}
+	if changed==0 { return }
+	b.live[block] = b.live[block]+more
+	b.dirty[block] = 1
+	b.changed += changed
+}
+fn _stop(b: Board, cell: int) {
+	var top = b.values[cell]
+	for l in 1..b.f.layers { top = max(top, b.values[l*b.f.w*b.f.h+cell]) }
+	let on: int = top>=b.f.stops ? 1 : 0
+	if on==b.stopped[cell] { return }
+	b.stopped[cell] = on
+	for x in [b.name, cell, on, 0] { push(b.log, x) }
+}
+
+// Blocks that are not empty, and with `around` the ones next to them.
+fn _work(b: Board, around: bool) -> [int] {
+	let f = b.f
+	let out: [int] = []
+	if !around {
+		for c in 0..f.across*f.down { if b.live[c]!=0 { push(out, c) } }
+		return out
+	}
+	let mark = array(f.across*f.down, false)
+	for c in 0..len(mark) {
+		if b.live[c]==0 { continue }
+		let x = c%f.across
+		let y = c/f.across
+		for j in max(y-1, 0)..min(y+2, f.down) { for i in max(x-1, 0)..min(x+2, f.across) { mark[j*f.across+i] = true } }
+	}
+	for c in 0..len(mark) { if mark[c] { push(out, c) } }
+	return out
+}
+fn _looked(b: Board, work: [int]) { b.looked += len(work)*_SIDE*_SIDE }
+
+fn _decay(b: Board, r: FieldRule) {
+	let work = _work(b, false)
+	let f = b.f
+	let values = b.values
+	let usual = long(f.usual)
+	let next = array(_SIDE*_SIDE, 0)
+	for l in 0..f.layers {
+		for c in work {
+			let x0 = c%f.across*_SIDE
+			let y0 = c/f.across*_SIDE
+			let wide = min(f.w-x0, _SIDE)
+			for y in 0..min(f.h-y0, _SIDE) {
+				let row = (l*f.h+y0+y)*f.w+x0
+				for x in 0..wide {
+					var v = long(values[row+x])
+					if r.percent!=0 { v -= (v-usual)*r.percent/65536 }
+					v = v>usual ? max(usual, v-r.amount) : min(usual, v+r.amount)
+					next[y*wide+x] = _held(f, v)
+				}
+			}
+			_set_block(b, c, l, next, 0)
+		}
+		_looked(b, work)
+	}
+}
+
+// What a cell gets from the ones beside it. Nothing goes out of the map.
+fn _beside(f: MapField, v: [int], base, x, y, sides: int) -> long {
+	var sum: long = 0
+	var n = 0
+	for q in 0..sides {
+		let i = x+_X[q]
+		let j = y+_Y[q]
+		if i<0||j<0||i>=f.w||j>=f.h { continue }
+		sum += v[base+j*f.w+i]
+		n += 1
+	}
+	return n>0 ? sum/n : long(v[base+y*f.w+x])
+}
+fn _diffuse(b: Board, r: FieldRule) {
+	let work = _work(b, true)
+	if len(work)==0 { return }
+	let f = b.f
+	let v = b.values
+	let next = array(len(work)*_SIDE*_SIDE, 0)
+	for l in 0..f.layers {
+		let base = l*f.h*f.w
+		for k in 0..len(work) {
+			let x0 = work[k]%f.across*_SIDE
+			let y0 = work[k]/f.across*_SIDE
+			let wide = min(f.w-x0, _SIDE)
+			for y in y0..min(f.h, y0+_SIDE) {
+				let row = base+y*f.w
+				let to = k*_SIDE*_SIDE+(y-y0)*wide-x0
+				let edge = y==0||y==f.h-1
+				for x in x0..x0+wide {
+					let i = row+x
+					let own = long(v[i])
+					var mean: long = 0
+					if edge||x==0||x==f.w-1 { mean = _beside(f, v, base, x, y, r.eight ? 8 : 4) } else if r.eight {
+						mean = (long(v[i-f.w-1])+v[i-f.w]+v[i-f.w+1]+v[i-1]+v[i+1]+v[i+f.w-1]+v[i+f.w]+v[i+f.w+1])/8
+					} else { mean = (long(v[i-1])+v[i+1]+v[i-f.w]+v[i+f.w])/4 }
+					next[to+x] = _held(f, own+(mean-own)*r.rate/65536)
+				}
+			}
+		}
+		for k in 0..len(work) { _set_block(b, work[k], l, next, k*_SIDE*_SIDE) }
+		_looked(b, work)
+	}
+}
+
+fn _offsets(w: int) -> [int] = [1, -1, w, -w, w+1, w-1, 1-w, -1-w]
+
+// Cells from `above` on set fire to the ones beside them that are below `below` and have fuel: enough of another field, or a mark in `fuel`.
+fn _spread(b: Board, r: FieldRule, other: [int], fuel: [u8], stream: [long]) {
+	let work = _work(b, false)
+	if len(work)==0 { return }
+	let f = b.f
+	let sides = r.eight ? 8 : 4
+	let beside = _offsets(f.w)
+	let by_chance = r.chance>0||r.fuel_chance>0||r.scale<65536
+	let dice = random.Pcg { state: unchecked(u64(stream[0])), step: unchecked(u64(stream[1])) }
+	let v = b.values
+	for l in 0..f.layers {
+		let base = l*f.h*f.w
+		let lit: [int] = []
+		for c in work {
+			let x0 = c%f.across*_SIDE
+			let y0 = c/f.across*_SIDE
+			for y in y0..min(f.h, y0+_SIDE) {
+				let row = base+y*f.w
+				for x in x0..min(f.w, x0+_SIDE) {
+					if v[row+x]<r.above { continue }
+					let edge = x==0||y==0||x==f.w-1||y==f.h-1
+					for q in 0..sides {
+						if edge { if x+_X[q]<0||y+_Y[q]<0||x+_X[q]>=f.w||y+_Y[q]>=f.h { continue } }
+						let i = row+x+beside[q]
+						if v[i]>=r.below { continue }
+						let n = i-base
+						let food = r.needs_fuel&&len(other)>0 ? other[n] : 0
+						if r.needs_fuel&&!(len(other)>0&&food>=r.fuel_least)&&!(len(fuel)>0&&fuel[n]!=0) { continue }
+						if by_chance {
+							var p: long = 65536
+							if r.chance>0||r.fuel_chance>0 { p = min(p, r.chance+long(r.fuel_chance)*food) }
+							if (random.draw(dice)&65535)>=p*r.scale>>16 { continue }
+						}
+						push(lit, i)
+					}
+				}
+			}
+		}
+		for i in lit { put(b, i, _held(f, max(v[i], r.set))) }
+		_looked(b, work)
+	}
+	stream[0] = unchecked(long(dice.state))
+}
+
+// Water goes to the lower cells beside it, more to the lowest; `ground` has the height of each cell. Only the first layer. `change` is one zero for each
+// cell, and again after it.
+fn _flow(b: Board, r: FieldRule, ground, change: [long]) {
+	let work = _work(b, true)
+	if len(work)==0 { return }
+	let f = b.f
+	let v = b.values
+	let sides = r.eight ? 8 : 4
+	let beside = _offsets(f.w)
+	let gaps: [long] = array(8, 0)
+	for c in work {
+		let x0 = c%f.across*_SIDE
+		let y0 = c/f.across*_SIDE
+		for y in y0..min(f.h, y0+_SIDE) {
+			for x in x0..min(f.w, x0+_SIDE) {
+				let i = y*f.w+x
+				let depth = long(v[i])
+				if depth<=r.shallow { continue }
+				let top = ground[i]+depth
+				let edge = x==0||y==0||x==f.w-1||y==f.h-1
+				var all: long = 0
+				var most: long = 0
+				for q in 0..sides {
+					gaps[q] = 0
+					if edge { if x+_X[q]<0||y+_Y[q]<0||x+_X[q]>=f.w||y+_Y[q]>=f.h { continue } }
+					let n = i+beside[q]
+					let gap = max(top-ground[n]-v[n], 0)
+					gaps[q] = gap
+					all += gap
+					most = max(most, gap)
+				}
+				let out = min(depth-r.shallow, most/2)*r.rate/65536
+				if out<=0 { continue }
+				var sent: long = 0
+				for q in 0..sides {
+					if gaps[q]==0 { continue }
+					let part = out*gaps[q]/all
+					change[i+beside[q]] += part
+					sent += part
+				}
+				change[i] -= sent
+			}
+		}
+	}
+	let next = array(_SIDE*_SIDE, 0)
+	for c in work {
+		let x0 = c%f.across*_SIDE
+		let y0 = c/f.across*_SIDE
+		let wide = min(f.w-x0, _SIDE)
+		for y in 0..min(f.h-y0, _SIDE) {
+			let row = (y0+y)*f.w+x0
+			for x in 0..wide {
+				next[y*wide+x] = _held(f, v[row+x]+change[row+x])
+				change[row+x] = 0
+			}
+		}
+		_set_block(b, c, 0, next, 0)
+	}
+	_looked(b, work)
+}
+
+// Fire eats another field; where that is gone the fire goes out. Only the first layers.
+fn _consume(b, food: Board, r: FieldRule) {
+	let work = _work(b, false)
+	if len(work)==0 { return }
+	let f = b.f
+	let v = b.values
+	let eaten = food.values
+	// Hooks come in the order of the cells, first the food and then the fire.
+	let whole = len(b.hooks)==0&&len(food.hooks)==0
+	let next = array(_SIDE*_SIDE, 0)
+	let next_food = array(_SIDE*_SIDE, 0)
+	for c in work {
+		let x0 = c%f.across*_SIDE
+		let y0 = c/f.across*_SIDE
+		let wide = min(f.w-x0, _SIDE)
+		for y in 0..min(f.h-y0, _SIDE) {
+			let row = (y0+y)*f.w+x0
+			for x in 0..wide {
+				let own = v[row+x]
+				let there = eaten[row+x]
+				let left = long(there)-r.amount
+				let burns = own>=r.above
+				if whole {
+					next_food[y*wide+x] = burns ? _held(food.f, left) : there
+					next[y*wide+x] = burns&&left<=0 ? r.out : own
+				} else if burns {
+					_set(food, row+x, _held(food.f, left), c, row+x)
+					if left<=0 { _set(b, row+x, r.out, c, row+x) }
+				}
+			}
+		}
+		if whole {
+			_set_block(food, c, 0, next_food, 0)
+			_set_block(b, c, 0, next, 0)
+		}
+	}
+	_looked(b, work)
+}
+
+// One step of a field. `other` is the field that burns, or has no cells; `fuel` has marks of other fuel; `stream` the state and step of random numbers,
+// `change` one zero for each cell for water.
+fn step(b, other: Board, r: FieldRule, ground: [long], fuel: [u8], stream, change: [long]) {
+	if r.kind==DECAY { _decay(b, r) } else if r.kind==DIFFUSE { _diffuse(b, r) } else if r.kind==SPREAD { _spread(b, r, other.values, fuel, stream) } else if r.kind==FLOW {
+		_flow(b, r, ground, change)
+	} else if len(other.values)>0 { _consume(b, other, r) }
+	_settle(b)
+	_settle(other)
+}
+
+const SET = 0
+const ADD = 1
+const MOST = 2
+
+// A new number for one cell.
+fn write(b: Board, i, v, mode: int) {
+	let cells = b.f.w*b.f.h
+	_write(b, i%cells%b.f.w, i%cells/b.f.w, i/cells, v, mode)
+	_settle(b)
+}
+fn _write(b: Board, x, y, layer, v, mode: int) {
+	let cell = y*b.f.w+x
+	let i = layer*b.f.h*b.f.w+cell
+	let old = b.values[i]
+	let fresh = _held(b.f, mode==ADD ? long(old)+v : mode==MOST ? max(old, v) : v)
+	if len(b.live)==0 { b.values[i] = fresh } else if fresh!=old { _set(b, i, fresh, y/_SIDE*b.f.across+x/_SIDE, cell) }
+}
+// For a field without hooks and cells that stop; true if the number changed.
+fn write_plain(f: MapField, values: [int], live: [u16], dirty: [u8], i, v, mode: int) -> bool {
+	let old = values[i]
+	let fresh = _held(f, mode==ADD ? long(old)+v : mode==MOST ? max(old, v) : v)
+	if fresh==old { return false }
+	values[i] = fresh
+	let cell = i%(f.w*f.h)
+	let block = cell/f.w/_SIDE*f.across+cell%f.w/_SIDE
+	if (old!=f.usual)!=(fresh!=f.usual) { live[block] = live[block]+(fresh!=f.usual ? 1 : -1) }
+	dirty[block] = 1
+	return true
+}
+fn fill_box(b: Board, x0, y0, x1, y1, layer, v, mode: int) {
+	if layer<0||layer>=b.f.layers { return }
+	for y in max(y0, 0)..min(y1, b.f.h-1)+1 { for x in max(x0, 0)..min(x1, b.f.w-1)+1 { _write(b, x, y, layer, v, mode) } }
+	_settle(b)
+}
+// Cells of `size` map cells whose middle is in a circle.
+fn fill_circle[T: real.Real](b: Board, x, z, radius: T, size, layer, v, mode: int) {
+	if layer<0||layer>=b.f.layers { return }
+	let far = radius*radius
+	let half = real.ratio(x, size, 2)
+	let x0 = max(real.floored(x-radius)/size-1, 0)
+	let x1 = min(real.floored(x+radius)/size+1, long(b.f.w-1))
+	let z0 = max(real.floored(z-radius)/size-1, 0)
+	let z1 = min(real.floored(z+radius)/size+1, long(b.f.h-1))
+	for j in int(z0)..int(z1)+1 {
+		let dz = real.whole(x, long(j)*size)+half-z
+		for i in int(x0)..int(x1)+1 {
+			let dx = real.whole(x, long(i)*size)+half-x
+			if !(far<dx*dx+dz*dz) { _write(b, i, j, layer, v, mode) }
+		}
+	}
+	_settle(b)
+}
+
+// Cells with at least `least`: with `each` for every layer, else once if one of the layers has it. Numbers are the layer times all cells, plus the cell.
+fn cells_from(f: MapField, values: [int], live: [u16], least: int, each: bool) -> [int] {
+	let out: [int] = []
+	let cells = f.w*f.h
+	for c in 0..f.across*f.down {
+		if live[c]==0&&f.usual<least { continue }
+		let x0 = c%f.across*_SIDE
+		let y0 = c/f.across*_SIDE
+		for y in y0..min(f.h, y0+_SIDE) {
+			for i in y*f.w+x0..y*f.w+min(f.w, x0+_SIDE) {
+				for l in 0..f.layers {
+					if values[l*cells+i]<least { continue }
+					push(out, each ? l*cells+i : i)
+					if !each { break }
+				}
+			}
+		}
+	}
+	return out
+}
+
+// The sum over cells from `least` on: their numbers with `scaled`, else `least`, but not less than 1.
+fn sum_from(values: [int], from, to, least: int, scaled: bool) -> long {
+	var sum: long = 0
+	for i in from..to { if values[i]>=least { sum += scaled&&least>0 ? values[i] : max(1, least) } }
+	return sum
+}
+
+// How many cells of each block do not have the usual number.
+fn count(f: MapField, values: [int], live: [u16]) {
+	for c in 0..len(live) { live[c] = 0 }
+	for l in 0..f.layers {
+		for y in 0..f.h {
+			for x in 0..f.w { if values[(l*f.h+y)*f.w+x]!=f.usual { live[y/_SIDE*f.across+x/_SIDE] = live[y/_SIDE*f.across+x/_SIDE]+1 } }
+		}
+	}
+}
+
+// Numbers as runs: how many, and which.
+fn runs(values: [int]) -> [int] {
+	if len(values)==0 {
+		let nothing: [int] = []
+		return nothing
+	}
+	// First which pieces of 64 have changes, so that long runs cost nothing after that.
+	let last = len(values)-1
+	let pieces: [int] = []
+	var n = 1
+	for p in 0..last/64+1 {
+		var other = 0
+		for i in p*64..min(p*64+64, last) { other |= values[i+1]^values[i] }
+		if other==0 { continue }
+		push(pieces, p)
+		for i in p*64..min(p*64+64, last) { n += values[i+1]!=values[i] ? 1 : 0 }
+	}
+	let out = array(n*2, 0)
+	var k = 0
+	var from = 0
+	for p in pieces {
+		for i in p*64..min(p*64+64, last) {
+			if values[i+1]==values[i] { continue }
+			out[k] = i+1-from
+			out[k+1] = values[i]
+			k += 2
+			from = i+1
+		}
+	}
+	out[k] = len(values)-from
+	out[k+1] = values[from]
+	return out
+}
+
+// The same as text: "0*12 7 0*3".
+fn text_of(values: [int]) -> str {
+	let list = runs(values)
+	let out: [u8] = array(len(list)*12, 0)
+	var k = 0
+	for i in 0..len(list) {
+		// A run is its number and how often, if more than once.
+		let v = long(list[i^1])
+		if i%2==1&&v==1 { continue }
+		if i>0 {
+			out[k] = i%2==1 ? 42 : 32
+			k += 1
+		}
+		if v<0 {
+			out[k] = 45
+			k += 1
+		}
+		var rest = abs(v)
+		var digits = 1
+		var ten: long = 10
+		while ten<=rest {
+			ten *= 10
+			digits += 1
+		}
+		for d in 0..digits {
+			out[k+digits-1-d] = 48+int(rest%10)
+			rest /= 10
+		}
+		k += digits
+	}
+	return str(out[0..k])
+}
+// And back into `out`; false if it is not such a text or does not have exactly as many cells.
+fn from_text(s: str, out: [int]) -> bool {
+	let n = len(out)
+	var done = 0
+	var p = 0
+	while p<len(s) {
+		let first = s[p]
+		if first==32||first==10||first==44 {
+			p += 1
+			continue
+		}
+		var v = 0
+		var times: long = 1
+		for part in 0..2 {
+			let minus = s[p]==45
+			if minus { p += 1 }
+			let from = p
+			var x: long = 0
+			while p<len(s) {
+				let digit = s[p]-48
+				if digit<0||digit>9||x>1099511627776 { break }
+				unchecked { x = x*10+digit }
+				p += 1
+			}
+			if x>1099511627776 { return false }
+			if p==from { return false }
+			if minus { x = -x }
+			if part==0 { v = int(min(max(x, -2147483648), 2147483647)) } else { times = x }
+			if part==1||p==len(s) { break }
+			if s[p]!=42 { break }
+			p += 1
+			if p==len(s) { return false }
+		}
+		if times<1||times>n-done { return false }
+		if times==1 { out[done] = v } else { for i in done..done+int(times) { out[i] = v } }
+		done += int(times)
+	}
+	return done==n
+}
+
+// All numbers at once, as they are.
+fn take(b: Board, values: [int]) {
+	for i in 0..len(values) { put(b, i, values[i]) }
+	_settle(b)
+}
+
+fn _new(w, h, layers, usual: int) -> Board {
+	let f = MapField { w, h, layers, across: (w+15)/16, down: (h+15)/16, usual, least: 0, most: 1000, stops: 500 }
+	let blocks = f.across*f.down
+	let live: [u16] = array(blocks, 0)
+	let dirty: [u8] = array(blocks, 0)
+	return board(f, -1, array(w*h*layers, usual), live, dirty, [], [], start())
+}
+fn _rule(kind, amount: int) -> FieldRule {
+	return FieldRule {
+		scale: 65536, kind, eight: false, needs_fuel: false, amount, percent: 0, rate: 32768, above: 1, below: 1, set: 1, chance: 0, fuel_chance: 0,
+		fuel_least: 1, shallow: 0, out: 0
+	}
+}
+
+test "numbers become usual again and blocks know it" {
+	let b = _new(40, 20, 2, 5)
+	fill_box(b, -3, 18, 1, 90, 1, 9, SET)
+	assert b.log[0]==4&&b.live[3]==4&&b.dirty[3]==1&&b.live[0]==0
+	let slow = _rule(DECAY, 3)
+	step(b, b, slow, [], [], [], [])
+	assert b.values[(20+18)*40]==6
+	step(b, b, slow, [], [], [], [])
+	assert b.live[3]==0&&len(cells_from(b.f, b.values, b.live, 6, true))==0&&len(cells_from(b.f, b.values, b.live, 5, false))==800
+}
+
+test "water, fire and smoke" {
+	let water = _new(40, 20, 1, 0)
+	write(water, 5*40+15, 800, SET)
+	let ground: [long] = array(800, 0)
+	step(water, water, _rule(FLOW, 0), ground, [], [], array(800, 0))
+	assert sum_from(water.values, 0, 800, 1, true)==800&&water.live[1]==1&&water.values[5*40+16]==50
+	let fire = _new(40, 20, 1, 0)
+	let wood = _new(40, 20, 1, 3)
+	write(fire, 0, 1, SET)
+	step(fire, wood, _rule(SPREAD, 0), [], [], [1, 3], [])
+	assert len(cells_from(fire.f, fire.values, fire.live, 1, false))==3
+	step(fire, wood, _rule(CONSUME, 3), [], [], [], [])
+	assert fire.live[0]==0&&wood.live[0]==3
+	let smoke = _new(20, 20, 1, 0)
+	write(smoke, 21, 100, SET)
+	step(smoke, smoke, _rule(DIFFUSE, 0), [], [], [], [])
+	assert smoke.values[21]==50&&smoke.values[22]==12&&smoke.values[1]==16
+	let back = array(400, 0)
+	assert from_text(text_of(smoke.values), back)&&text_of(back)==text_of(smoke.values)&&text_of([5, 5, -7])=="5*2 -7"
+	assert !from_text("5*2 -7", array(4, 0))&&!from_text("5*2,-", array(3, 0))&&!from_text("1 2x", array(2, 0))&&!from_text("5*2,-7*", array(3, 0))
+	assert from_text("5*2,-7\n", array(3, 0))
+}

@@ -1,0 +1,109 @@
+// The files next to assets that keep their identity (.meta): names, a new record, a changed setting, an edit that is taken back.
+// The files and the index of a project stay with the host, apps/studio-native/StudioAssetCatalog.cpp.
+// GPU-TWIN: exempt — short texts.
+// SIMD: exempt — as above.
+use game_data as data
+use ops
+use replays
+
+// Files of the editor in the folder of the assets: they are no assets.
+fn is_own(name: str) -> bool {
+	for part in [".aiverse-meta-update", ".aiverse-tmp", ".aiverse-backup-"] { if contains(name, part) { return true } }
+	return starts_with(name, ".aiverse-save-")||ends_with(name, ".meta")&&name!=".meta"
+}
+
+fn record(guid, importer: str, settings: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "schemaVersion", ops.whole_node(1))
+	data.put(out, "guid", data.text_of(guid))
+	data.put(out, "importer", data.text_of(importer))
+	data.put(out, "settings", settings)
+	return out
+}
+
+// Refuses what is no record of an asset at `path` with this importer; `file` is named in the answer.
+fn check(doc: data.Node, importer, path, file: str) -> ! {
+	if !replays.is_guid(data.text_in(doc, "guid", "")) { fail("Invalid GUID in "+file) }
+	if data.text_in(doc, "importer", "")!=importer { fail("Importer type mismatch in "+file) }
+	if data.member(doc, "settings").kind!=data.OBJECT { fail("Invalid importer settings: "+path) }
+}
+
+fn _platform(key: str) -> str {
+	if key=="metalFormat" { return "metal" }
+	if key=="vulkanFormat" { return "vulkan" }
+	return key=="glesFormat" ? "gles" : ""
+}
+
+// The record with the setting, or null when nothing changes.
+fn changed(doc: data.Node, guid, importer, key: str, value: data.Node) -> data.Node! {
+	if data.text_in(doc, "guid", "")!=guid||data.text_in(doc, "importer", "")!=importer { fail("Asset metadata changed since the last index refresh") }
+	let settings = data.member(doc, "settings")
+	if settings.kind!=data.OBJECT { fail("Invalid importer settings") }
+	let before = data.write(settings)
+	if _platform(key)=="" { data.put(settings, key, value) } else {
+		let given = data.member(settings, "platformFormats")
+		let formats = given.kind==data.OBJECT ? given : data.new_object()
+		data.put(formats, _platform(key), value)
+		data.put(settings, "platformFormats", formats)
+	}
+	return data.write(settings)==before ? data.nothing() : doc
+}
+
+fn _without_settings(doc: data.Node) -> str {
+	let out = data.new_object()
+	for i in 0..len(doc.names) { if doc.names[i]!="settings" { data.put(out, doc.names[i], doc.items[i]) } }
+	return data.write(out)
+}
+
+// An edit of a record, also one that is taken back, may change its settings only.
+fn check_same(before, after: data.Node) -> ! {
+	let guid = data.text_in(before, "guid", "")
+	if !replays.is_guid(guid)||data.text_in(after, "guid", "")!=guid||data.member(before, "settings").kind!=data.OBJECT||
+		data.member(after, "settings").kind!=data.OBJECT { fail("Invalid asset metadata history identity") }
+	if _without_settings(before)!=_without_settings(after) { fail("Asset metadata history cannot change identity") }
+}
+
+// {"guid", "importer", "settings"}
+fn _record(a: ops.Ask) -> data.Node! = record(ops.text_param(a, "guid", ""), ops.text_param(a, "importer", ""), data.member(a.params, "settings"))
+
+// {"document", "importer", "path", "file"}
+fn _read(a: ops.Ask) -> data.Node! {
+	check(data.member(a.params, "document"), ops.text_param(a, "importer", ""), ops.text_param(a, "path", ""), ops.text_param(a, "file", ""))?
+	return data.nothing()
+}
+
+// {"document", "guid", "importer", "key", "value"}
+fn _set(a: ops.Ask) -> data.Node! =
+	changed(data.member(a.params, "document"), ops.text_param(a, "guid", ""), ops.text_param(a, "importer", ""), ops.text_param(a, "key", ""), data.member(a.params, "value"))?
+
+// {"before", "after"}
+fn _same(a: ops.Ask) -> data.Node! {
+	check_same(data.member(a.params, "before"), data.member(a.params, "after"))?
+	return data.nothing()
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a)?) }
+
+fn table() -> [ops.Op] = [_op("record", _record), _op("read", _read), _op("set", _set), _op("same", _same)]
+
+fn _said(run: fn(ops.Ask) -> data.Node!, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	if let out = run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(out), "\"", "'") } else e { return e }
+}
+
+test "names" {
+	assert is_own("a.glb.meta")&&is_own("x.aiverse-tmp")&&!is_own("a.glb")&&!is_own(".meta")
+}
+
+test "a changed setting" {
+	let doc = "'guid':'1','importer':'texture','document':{'guid':'1','importer':'texture','settings':{'mips':true}}}"
+	assert _said(_set, "{'key':'mips','value':true,"+doc)=="null"
+	assert _said(_set, "{'key':'vulkanFormat','value':'bc7',"+doc)==
+		"{'guid':'1','importer':'texture','settings':{'mips':true,'platformFormats':{'vulkan':'bc7'}}}"
+}
+
+test "an edit keeps the identity" {
+	let one = "{'guid':'0123456789abcdef0123456789abcdef','settings':{}}"
+	assert _said(_same, "{'before':"+one+",'after':"+one+"}")=="null"
+	assert _said(_same, "{'before':"+one+",'after':{'guid':'0123456789abcdef0123456789abcdef','x':1,'settings':{}}}")=="Asset metadata history cannot change identity"
+}

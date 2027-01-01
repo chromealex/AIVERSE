@@ -1,0 +1,338 @@
+// Depth of field of PRISMA, and that of close views (engine/render/MacroFocus.h is the reference on the CPU).
+// shaders.py: program depth_of_field = screen_vertex depth_of_field
+// shaders.py: program macro_meter = screen_vertex macro_meter
+// shaders.py: program macro_far = screen_vertex macro_far
+
+use post
+
+struct Field {
+	px: vec4
+	p0: vec4
+	depth_info: vec4
+	focus_info: vec4
+}
+
+struct Close {
+	px: vec4
+	depth_info: vec4
+	lens: vec4
+	focus: vec4
+	source: vec4
+	plane: vec4
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+fn view_depth(d: float, info: vec4) -> float {
+	if info.z>0.5 { return mix(info.x, info.y, d) }
+	let denominator = max(info.y-d*(info.y-info.x), 0.0001)
+	return info.x*info.y/denominator
+}
+// Normalized circle of confusion (0..1) of a view-space distance.
+fn circle(dist: float, focus: vec4, intensity: float) -> float {
+	let range = max(focus.y, 0.01)
+	return clamp((abs(dist-focus.x)-range*0.5)/range, 0.0, 1.0)*intensity
+}
+// Share of a tap whose blur circle (cocPx) reaches a pixel offsetPx away.
+fn reach(coc_px: float, offset_px: float) -> float {
+	return clamp(coc_px-offset_px+1.0, 0.0, 1.0)
+}
+@fragment
+fn depth_of_field(
+	corner: post.Corner,
+	@slot(0) u: Field,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	if u.focus_info.w<0.5 {
+		let original = sample_level(picture, picture_sampler, uv, 0.0).rgb
+		let here = sample_level(depth, depth_sampler, uv, 0.0).r
+		let coc = clamp((abs(here-u.p0.x)-u.p0.y*0.5)/max(u.p0.y, 0.0001), 0.0, 1.0)*u.p0.w
+		let radius = u.px.xy*u.p0.z*coc
+		var sum = original*2.0
+		sum += sample_level(picture, picture_sampler, uv+vec2(radius.x, 0.0), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+vec2(-radius.x, 0.0), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+vec2(0.0, radius.y), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+vec2(0.0, -radius.y), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+radius*vec2(0.7071, 0.7071), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+radius*vec2(-0.7071, 0.7071), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+radius*vec2(0.7071, -0.7071), 0.0).rgb
+		sum += sample_level(picture, picture_sampler, uv+radius*vec2(-0.7071, -0.7071), 0.0).rgb
+		return vec4(sum*0.1, 1.0)
+	}
+
+	// Metric mode: the same focus plane works in perspective and ortho.
+	// Scatter-as-gather over the full blur radius: a tap contributes when
+	// its own blur circle reaches this pixel. Taps nearer than this pixel
+	// use their own circle, so an out-of-focus foreground spreads over the
+	// background and over the sharp zone (no hard cutout on its outline).
+	// Taps at the same depth or behind are limited by the smaller of the two
+	// circles, so the background never bleeds onto a sharper foreground; in
+	// the near field the background shows through the blurred edge.
+	// Depth 1 is background/sky (non-reversed RHI depth): treated as far.
+	let center = sample_level(picture, picture_sampler, uv, 0.0)
+	let max_px = u.p0.z*u.p0.w
+	if max_px<=0.00001 { return center }
+	let raw_depth = sample_level(depth, depth_sampler, uv, 0.0).r
+	let center_distance = select(view_depth(raw_depth, u.depth_info), u.depth_info.y, raw_depth>=0.99999)
+	let center_px = circle(center_distance, u.focus_info, u.p0.w)*u.p0.z
+	let tolerance = max(u.focus_info.z, 0.001)
+	// A pixel in front of the sharp zone is a blurred foreground edge: the
+	// background shows through it, so taps behind use this pixel's circle.
+	let near_field = step(center_distance, u.focus_info.x-max(u.focus_info.y, 0.01)*0.5)
+	var sum = center.rgb
+	var weight = float(1.0)
+	for i in 0..24 {
+		// Three rings of 8 taps, each ring turned by 15 degrees.
+		let ring = float(i/8)+1.0
+		let angle = float(i-i/8*8)*0.785398+ring*0.261799
+		let offset_px = max_px*ring/3.0
+		let sample_uv = post.turned(clamp(s+u.px.xy*offset_px*vec2(cos(angle), sin(angle)), vec2(0.0), vec2(1.0)), u.px.z)
+		let tap_depth = sample_level(depth, depth_sampler, sample_uv, 0.0).r
+		let tap_distance = select(view_depth(tap_depth, u.depth_info), u.depth_info.y, tap_depth>=0.99999)
+		let tap_px = circle(tap_distance, u.focus_info, u.p0.w)*u.p0.z
+		let nearer = 1.0-smoothstep(0.0, tolerance, center_distance-tap_distance)
+		// nearer: 0 when the tap is clearly in front of this pixel.
+		let w = mix(reach(tap_px, offset_px), reach(mix(min(tap_px, center_px), center_px, near_field), offset_px), nearer)
+		if w<=0.00001 { continue }
+		sum += sample_level(picture, picture_sampler, sample_uv, 0.0).rgb*w
+		weight += w
+	}
+	// Preserve source alpha: the metric pass modifies HDR RGB only.
+	return vec4(sum/max(weight, 0.0001), center.a)
+}
+
+fn close_depth(d: float, depth_info: vec4) -> float {
+	if depth_info.z>0.5 { return mix(depth_info.x, depth_info.y, d) }
+	// Numerically safer than far-near subtraction at macro near planes.
+	let den = 1.0-d+d*(depth_info.x/depth_info.y)
+	return min(depth_info.y, depth_info.x/max(den, 0.000000000001))
+}
+fn far_circle(distance: float, focus_distance: float, sharp_range: float, gradual_range: float) -> float {
+	let gap = max(0.0, distance-focus_distance-0.5*sharp_range)
+	let t = select(clamp(gap/sharp_range, 0.0, 1.0), gap/(gap+gradual_range), gradual_range>0.0)
+	return t*t*(3.0-2.0*t)
+}
+@fragment
+fn macro_meter(
+	corner: post.Corner,
+	@slot(0) u: Close,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+	@slot(2) state: texture2d,
+	@slot(2) state_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let lo = u.px.xy*0.5
+	let hi = vec2(1.0)-lo
+	let anchor = vec2(0.5)+u.source.xy
+	let d = sample_level(depth, depth_sampler, post.turned(clamp(anchor, lo, hi), u.px.z), 0.0).r
+	var chosen = select(1.0, d, d>=0.0&&d<1.0)
+	// Keep an intentional nearer centre hit. Otherwise require two valid
+	// probes before a nearer off-centre surface may replace it.
+	// Order statistics on monotonic hardware depth avoid 9 linearizations.
+	if u.source.w>0.0 {
+		var first = chosen
+		var second = float(1.0)
+		for i in 0..9 {
+			if i==4 { continue }
+			let offset = vec2(float(i%3-1), float(i/3-1))*u.px.xy*u.source.w
+			let tap = sample_level(depth, depth_sampler, post.turned(clamp(anchor+offset, lo, hi), u.px.z), 0.0).r
+			if tap>=0.0&&tap<1.0 {
+				if tap<first {
+					second = first
+					first = tap
+				} else if tap<second {
+					second = tap
+				}
+			}
+		}
+		chosen = min(chosen, second)
+	}
+	var raw = u.lens.x
+	if chosen<1.0 { raw = close_depth(chosen, u.depth_info) }
+	var filtered = raw
+	var cap = u.focus.x
+	if u.source.z>0.5 {
+		let old = sample_level(state, state_sampler, vec2(0.5), 0.0)
+		if old.w>0.5&&old.x>=u.depth_info.x&&old.x<=u.depth_info.y&&old.z>=0.0&&old.z<=24.0 {
+			filtered = mix(old.x, raw, u.focus.w)
+			cap = min(u.focus.x, mix(old.z, u.focus.x, u.focus.w))
+		}
+	}
+	return vec4(filtered, raw, cap, 1.0)
+}
+
+// The 48 points of the disk, as engine/render/MacroFocus.h has them: two in a column.
+fn disk(i: int) -> vec2 {
+	let part = i/8
+	var pairs = mat4(
+		vec4(0.144337567, 0.000000000, -0.184342220, 0.168872574),
+		vec4(0.028216531, -0.321512821, 0.232351428, 0.303061293),
+		vec4(-0.426393447, -0.075422997, 0.403917096, -0.256938993),
+		vec4(-0.135102365, 0.502574059, -0.257654859, -0.496098754),
+	)
+	if part==1 {
+		pairs = mat4(
+			vec4(0.559007984, 0.204148820, -0.581554660, 0.240057308),
+			vec4(0.280347776, -0.599086909, 0.207169872, 0.660490205),
+			vec4(-0.624412405, -0.361859755, 0.732506831, -0.161039569),
+			vec4(-0.447037518, 0.635864863, -0.103276014, -0.796973901),
+		)
+	}
+	if part==2 {
+		pairs = mat4(
+			vec4(0.634013451, 0.534347213, -0.853183369, 0.035281807),
+			vec4(0.622331776, -0.619303232, -0.041636411, 0.900425682),
+			vec4(-0.592150676, -0.709594422, 0.938032059, 0.126210892),
+			vec4(-0.794792670, 0.552996032, 0.217183078, -0.965400527),
+		)
+	}
+	if part==3 {
+		pairs = mat4(
+			vec4(0.052304310, 0.134527293, -0.224195706, -0.110617745),
+			vec4(0.309885336, -0.090209451, -0.198264628, 0.326380867),
+			vec4(-0.084217599, -0.424743918, 0.385844886, 0.283355591),
+			vec4(-0.517373023, 0.056200435, 0.369012473, -0.419916414),
+		)
+	}
+	if part==4 {
+		pairs = mat4(
+			vec4(0.012297137, 0.594991972, -0.434482000, -0.455037059),
+			vec4(0.659959418, 0.044199164, -0.540525127, 0.432434103),
+			vec4(0.110993648, -0.713101496, 0.415536182, 0.624363421),
+			vec4(-0.754641841, -0.186232002, 0.705380882, -0.385059924),
+		)
+	}
+	if part==5 {
+		pairs = mat4(
+			vec4(-0.268278373, 0.784555106, -0.342056017, -0.782409322),
+			vec4(0.802728102, 0.355613453, -0.854313921, 0.287485172),
+			vec4(0.446784473, -0.809042831, 0.222286620, 0.920011952),
+			vec4(-0.803423138, -0.540380663, 0.978486287, -0.147415239),
+		)
+	}
+	let pair = pairs[(i%8)/2]
+	return select(pair.zw, pair.xy, i%2==0)
+}
+
+@fragment
+fn macro_far(
+	corner: post.Corner,
+	@slot(0) u: Close,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+	@slot(2) state: texture2d,
+	@slot(2) state_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	// lens = target/fixed focus, projection Y, minimum sharp range,
+	//        fraction of visible metric height in focus.
+	// focus = maximum tier radius, full-blur half-height, autofocus, alpha.
+	// source = native depth jitter in UV, meter available, spot spacing.
+	let lo = u.px.xy*0.5
+	let hi = vec2(1.0)-lo
+	// Resolve the actual colour texel BEFORE applying the native depth
+	// jitter. A fractional tap can otherwise select a neighbouring depth
+	// sample even when the colour came from a different nearest texel.
+	// px.w = 0 legacy rings, 1 uniform disk, 2 adaptive disk.
+	// depthInfo.w = admitted tap cap; focus.w = compact small-radius policy.
+	let center_index = floor(clamp(post.turned(s, u.px.z), lo, hi)/u.px.xy)
+	let center_uv = (center_index+vec2(0.5))*u.px.xy
+	let center = load(picture, ivec2(center_index))
+	var focus_distance = u.lens.x
+	var raw_distance = u.lens.x
+	var cap = u.focus.x
+	if u.source.z>0.5 {
+		let old = sample_level(state, state_sampler, vec2(0.5), 0.0)
+		focus_distance = old.x
+		raw_distance = old.y
+		cap = min(u.focus.x, old.z)
+	} else if u.focus.z>0.5 {
+		let central_depth = sample_level(depth, depth_sampler, post.turned(clamp(vec2(0.5)+u.source.xy, lo, hi), u.px.z), 0.0).r
+		// Sky/background does not become an artificial infinite focal plane.
+		if central_depth>=0.0&&central_depth<1.0 { focus_distance = close_depth(central_depth, u.depth_info) }
+		raw_distance = focus_distance
+	}
+	// Never defocus the selected current focal plane because the filter lags.
+	let protected_distance = max(raw_distance, focus_distance)
+	let half_height = select(focus_distance, 1.0, u.depth_info.z>0.5)/u.lens.y
+	if !(half_height>0.0) { return center }
+	let sharp_range = clamp(2.0*half_height*u.lens.w, u.lens.z, 100000000.0)
+	// A shifted foreground slab protects the subject. Independently scale the
+	// far response by focal distance (visible height for orthographic views).
+	let gradual_range = select(0.0, max(2.0*half_height, select(focus_distance, 0.0, u.depth_info.z>0.5)), u.plane.z>0.5)
+	var max_radius = cap*sqrt(clamp(u.focus.y/half_height, 0.0, 1.0))
+	if u.plane.y>0.0 { max_radius *= 1.0-smoothstep(u.plane.y*0.5, u.plane.y, half_height) }
+	if !(max_radius>=0.25) { return center }
+	let d = sample_level(depth, depth_sampler, clamp(center_uv+post.way(u.source.xy, u.px.z), lo, hi), 0.0).r
+	let center_distance = close_depth(clamp(d, 0.0, 1.0), u.depth_info)
+	// Signed axial distance to z=focus+slope*y, evaluated at this texel's
+	// own view-space height. s is screen-up and TUV maps either backend origin.
+	let center_y = (post.turned(center_uv, u.px.z).y*2.0-1.0)*select(center_distance, 1.0, u.depth_info.z>0.5)/u.lens.y
+	let radius = max_radius*far_circle(center_distance, protected_distance+u.plane.x*center_y, sharp_range, gradual_range)
+	// Preserve foreground and the focal plane EXACTLY, not just with
+	// reduced weight. Background taps may never bleed into these pixels.
+	if !(radius>=0.25) { return center }
+	let disk = u.px.w>0.5
+	let adaptive = u.px.w>1.5
+	let compact = adaptive&&u.focus.w>0.5
+	var middle_weight = select(1.0, smoothstep(3.0, 6.0, radius), compact)
+	if u.depth_info.w<24.0 { middle_weight = 0.0 }
+	let extra_weight = select(0.0, smoothstep(8.0, 16.0, radius), adaptive&&u.depth_info.w>=48.0)
+	let tap_count = select(select(24, 12, compact&&middle_weight<=0.0), 48, extra_weight>0.0)
+	var sum = center.rgb
+	var weight = float(1.0)
+	for i in 0..tap_count {
+		var offset = float(0.0)
+		var displacement = vec2(0.0)
+		if disk {
+			// Even sites cover the complete disk with 12 taps; add odd
+			// sites with continuous weight, then the rotated second group.
+			let site = select(i, i%12*2+i/12, compact&&i<24)
+			displacement = radius*disk(site)
+		} else {
+			let ring = float(i/8)+1.0
+			let angle = float(i-i/8*8)*0.7853981634+ring*0.2617993878
+			offset = radius*ring/3.0
+			displacement = offset*vec2(cos(angle), sin(angle))
+		}
+		let uv = center_uv+post.way(u.px.xy*displacement, u.px.z)
+		// A clipped disk is renormalized rather than duplicating the
+		// outermost colour many times along the image boundary.
+		if disk&&(uv.x<lo.x||uv.y<lo.y||uv.x>hi.x||uv.y>hi.y) { continue }
+		let tap_index = floor(clamp(uv, lo, hi)/u.px.xy)
+		let tap_uv = (tap_index+vec2(0.5))*u.px.xy
+		let tap_depth = sample_level(depth, depth_sampler, clamp(tap_uv+post.way(u.source.xy, u.px.z), lo, hi), 0.0).r
+		let tap_distance = close_depth(clamp(tap_depth, 0.0, 1.0), u.depth_info)
+		let tap_y = (post.turned(tap_uv, u.px.z).y*2.0-1.0)*select(tap_distance, 1.0, u.depth_info.z>0.5)/u.lens.y
+		let coc = far_circle(tap_distance, protected_distance+u.plane.x*tap_y, sharp_range, gradual_range)
+		if !(coc>0.0) { continue }
+		let sample_offset = select(offset, length(tap_index-center_index), disk)
+		var reach = clamp(max_radius*coc-sample_offset+1.0, 0.0, 1.0)*coc
+		if i>=24 {
+			reach *= extra_weight
+		} else if compact&&i>=12 {
+			reach *= middle_weight
+		}
+		if !(reach>0.0) { continue }
+		// Same exact colour texel and its jitter-adjusted depth footprint.
+		// Never mix an unvalidated foreground neighbour via bilinear colour.
+		sum += load(picture, ivec2(tap_index)).rgb*reach
+		weight += reach
+	}
+	var blurred = sum/weight
+	// Subpixel onset: the original sharp copy wins continuously as the
+	// circle of confusion approaches the early-out threshold.
+	if disk { blurred = mix(center.rgb, blurred, smoothstep(0.25, 1.25, radius)) }
+	return vec4(blurred, center.a)
+}

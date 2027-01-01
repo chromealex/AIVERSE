@@ -1,0 +1,90 @@
+// The cell of a direction on a sphere of hexagons (engine/spatial/SphereTopology.h, GpuGeodesicSphere.h).
+//
+// Loops have fixed bounds and every index into a table is checked: a phone (Adreno, Galaxy A05s) lost the device in this kernel
+// when the end of a loop depended on the data.
+use wide
+
+struct Params {
+	info: uvec4 // directions, cells
+}
+
+fn along(a: uvec4, d: ivec3) -> wide.Wide {
+	return wide.product(int(a.x), d.x)+wide.product(int(a.y), d.y)+wide.product(int(a.z), d.z)
+}
+
+fn large(a: wide.Wide) -> bool {
+	let most = wide.Wide { low: u32(16777216), high: u32(0) }
+	return !(a<most)||!(wide.wide(-16777216)<a)
+}
+
+fn halved(a: wide.Wide) -> wide.Wide { return wide.Wide { low: (a.low>>1)|(a.high<<31), high: u32(int(a.high)>>1) } }
+
+// GeodesicSphere::walkLimit: half the square root of the cells, and 16.
+fn most_steps(cells: u32) -> int {
+	var r = u32(sqrt(float(cells)))
+	for k in 0..2 {
+		if r*r>cells { r -= 1 }
+	}
+	for k in 0..2 {
+		if (r+1)*(r+1)<=cells { r += 1 }
+	}
+	return int(r/2+16)
+}
+
+// `faces` has for each of the 20 faces its middle and a cell, `first` and `neighbours` the cells next to each.
+fn cell_of(centres, faces: [uvec4], first, neighbours: [u32], count: u32, low, high: uvec4) -> u32 {
+	var x = wide.Wide { low: low.x, high: low.y }
+	var y = wide.Wide { low: low.z, high: low.w }
+	var z = wide.Wide { low: high.x, high: high.y }
+	for k in 0..64 {
+		if large(x)||large(y)||large(z) {
+			x = halved(x)
+			y = halved(y)
+			z = halved(z)
+		}
+	}
+	let d = ivec3(int(x.low), int(y.low), int(z.low))
+	var face = 0
+	var best = along(faces[0], d)
+	for f in 1..20 {
+		let s = along(faces[f], d)
+		if best<s {
+			best = s
+			face = f
+		}
+	}
+	// From the cell of the face to the neighbour that is nearest, until none is nearer.
+	let last = count-1
+	var cell = min(faces[face].w, last)
+	var near = along(centres[cell], d)
+	var moving = true
+	for step in 0..most_steps(count) {
+		if !moving { break }
+		var next = cell
+		var nearer = near
+		let start = first[cell]
+		let end = min(first[cell+1], start+6)
+		for t in 0..6 {
+			let j = start+u32(t)
+			if j>=end { continue }
+			let other = neighbours[j]
+			if other>last { continue }
+			let s = along(centres[other], d)
+			if nearer<s||!(s<nearer)&&other<next {
+				next = other
+				nearer = s
+			}
+		}
+		moving = next!=cell
+		cell = next
+		near = nearer
+	}
+	return cell
+}
+
+@compute(64)
+fn cells(@builtin(global_invocation_id) id: uvec3, directions, centres, faces: [uvec4], first, neighbours, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	out[i] = cell_of(centres, faces, first, neighbours, params.info.y, directions[2*i], directions[2*i+1])
+}

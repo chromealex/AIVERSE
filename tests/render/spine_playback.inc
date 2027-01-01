@@ -5,21 +5,21 @@ TEST(spine_portrait_components_preserve_tracks_and_retire_generations) {
     World world;
     Entity id = world.create();
     world.add<spine::SpinePlayback>(id, spine::SpinePlayback{
-        spine::makePose(data), spine::makeTracks(data), {}, {"mini.png"}, {}, {1}});
+        spine::Skeleton(data), spine::AnimationState(data), {}, {"mini.png"}, {}});
     std::vector<int> events;
     const auto* bones = world.get<spine::SpinePlayback>(id).pose.bones.data();
     {
         auto& playback = world.get<spine::SpinePlayback>(id);
-        CHECK(spine::playAnimation(playback.tracks, 0, "wave", false));
-        CHECK(!spine::playAnimation(playback.tracks, 0, "no such animation", false));
+        CHECK(playback.tracks.setAnimation(0, "wave", false));
+        CHECK(!playback.tracks.setAnimation(0, "no such animation", false));
         spine::stepPlayback(playback, 0.5f, [&](const spine::TrackEvent& e) {
-            if (e.type == spine::TrackEvent::Event) events.push_back(e.key->intValue);
+            if (e.type == spine::TrackEvent::Event) events.push_back(e.mark->intValue);
         });
         CHECK(!playback.list.vertices.empty());
     }
     const auto& view = world.get<spine::SpinePlayback>(id);
-    CHECK(view.pose.bones.data() == bones && view.pose.dataPtr() == data);
-    CHECK(view.pagePaths.front() == "mini.png" && view.pma.front() == 1);
+    CHECK(view.pose.bones.data() == bones && view.pose.data == data);
+    CHECK(view.pagePaths.front() == "mini.png" && view.pose.data->pages.front().pma);
     const auto* vertices = view.list.vertices.data();
     CHECK(events == std::vector<int>{3});
     World copy = world;
@@ -36,15 +36,14 @@ TEST(spine_portrait_components_preserve_tracks_and_retire_generations) {
         std::vector<int> late;
         auto& playback = copy.get<spine::SpinePlayback>(id);
         spine::stepPlayback(playback, 0.3f, [&](const spine::TrackEvent& e) {
-            if (e.type == spine::TrackEvent::Event) late.push_back(e.key->intValue);
+            if (e.type == spine::TrackEvent::Event) late.push_back(e.mark->intValue);
         });
         CHECK(late == std::vector<int>{7});
     }
     {
         auto& playback = world.get<spine::SpinePlayback>(id);
-        CHECK(!spine::setPoseSkin(playback.pose, "no such skin"));
-        float bounds[4] = {};
-        spine::poseBounds(playback.pose, bounds);
+        CHECK(!playback.pose.setSkin("no such skin"));
+        const auto bounds = playback.pose.bounds();
         CHECK(bounds[2] > bounds[0] && bounds[3] > bounds[1]);
         CHECK(playback.pose.bones.data() == bones);
     }

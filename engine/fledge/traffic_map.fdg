@@ -1,0 +1,176 @@
+// The streets of a city as its traffic reads them (engine/game/Traffic.cpp), roads of map cells and curved ones alike. Places are in cells,
+// `along` is how far along a road, `across` how far to the right of a curved one or the other number of a place on a straight one. Drivers
+// go up (1) or down (-1) a road, and lane 0 is the one next to its middle.
+use real
+use traffic
+
+const SHAPE = 3 // numbers for each road: the length of a curved one, how wide its lanes are (0 as everywhere), the gap in its middle
+const ENDS = 5 // the first point of a curved road; the side of the junction at its low and high end (0 -x, 1 +x, 2 -y, 3 +y); lanes down and up or -1
+
+struct Streets[T] {
+	wide, high: int
+	lane: T // how wide
+	left: bool // people drive on the left
+	roads, junctions: [int] // rows of traffic.fdg; the first number of a curved road is 2 where it mostly goes along x and 3 along y
+	points, at: [T] // of all curved roads one after another
+	shape: [T]
+	ends: [int]
+	road_at, junction_at: [int]
+	links: [int] // see links_of
+}
+
+// For every side of every junction the junction at the other end of the road there if cars drive on it, or -1.
+fn links_of(roads, junctions: [int]) -> [int] {
+	let out = array(len(junctions)/traffic.JUNCTION*4, -1)
+	for i in 0..len(out) {
+		let id = junctions[i/4*traffic.JUNCTION+4+i%4]
+		if id<0||roads[traffic.ROAD*id+5]<=0 { continue }
+		out[i] = roads[traffic.ROAD*id+(roads[traffic.ROAD*id+6]==i/4 ? 7 : 6)]
+	}
+	return out
+}
+
+struct Road[T] {
+	id: int
+	curved: bool
+	axis: int // 0 along x, 1 along y
+	low, high, first, last: int // cells along and across
+	lanes: int
+	points, at: [T]
+	size: T
+}
+
+fn road_of[T: real.Real](s: Streets[T], id: int) -> Road[T] {
+	let row = traffic.ROAD*id
+	let kind = s.roads[row]
+	let points: [T] = []
+	let at: [T] = []
+	if kind>1 {
+		let from = s.ends[ENDS*id]
+		let to = ENDS*(id+1)<len(s.ends) ? s.ends[ENDS*(id+1)] : len(s.at)
+		return Road {
+			id, curved: true, axis: kind-2, low: s.roads[row+1], high: s.roads[row+2], first: s.roads[row+3], last: s.roads[row+4]
+			lanes: s.roads[row+5], points: s.points[2*from..2*to], at: s.at[from..to], size: s.shape[SHAPE*id]
+		}
+	}
+	return Road {
+		id, curved: false, axis: kind, low: s.roads[row+1], high: s.roads[row+2], first: s.roads[row+3], last: s.roads[row+4]
+		lanes: s.roads[row+5], points, at, size: s.lane
+	}
+}
+
+fn cells_long[T: real.Real](s: Streets[T], id: int) -> int = s.roads[traffic.ROAD*id+2]-s.roads[traffic.ROAD*id+1]+1
+fn lanes_both[T: real.Real](s: Streets[T], id: int) -> int = s.roads[traffic.ROAD*id+5]
+fn junction[T: real.Real](s: Streets[T], id, end: int) -> int = s.roads[traffic.ROAD*id+6+end]
+fn arm[T: real.Real](s: Streets[T], j, side: int) -> int = s.junctions[traffic.JUNCTION*j+4+side]
+
+fn arms[T: real.Real](s: Streets[T], j: int) -> int {
+	var n = 0
+	for side in 0..4 { if arm(s, j, side)>=0 { n++ } }
+	return n
+}
+
+fn lanes[T: real.Real](s: Streets[T], id, way: int) -> int {
+	let n = s.ends[ENDS*id+(way>0 ? 4 : 3)]
+	return n>=0 ? n : lanes_both(s, id)
+}
+
+// The side of the junction at an end of a road that the road is on.
+fn side_at[T: real.Real](s: Streets[T], id, end: int) -> int {
+	let kind = s.roads[traffic.ROAD*id]
+	if kind>1 { return s.ends[ENDS*id+1+end] }
+	return 2*kind+1-end
+}
+
+// 0 for who comes to the junction at an end of a road along x, 1 along y.
+fn arrives[T: real.Real](s: Streets[T], id, end: int) -> int {
+	let kind = s.roads[traffic.ROAD*id]
+	if kind<2 { return kind }
+	let side = s.ends[ENDS*id+1+end]
+	return side==0||side==1 ? 0 : 1
+}
+
+// Which way the road on a side of a junction goes from there.
+fn leaves[T: real.Real](s: Streets[T], j, side: int) -> int {
+	let id = arm(s, j, side)
+	if id<0||s.roads[traffic.ROAD*id]<2 { return side==1||side==3 ? 1 : -1 }
+	return junction(s, id, 0)==j&&s.ends[ENDS*id+1]==side ? 1 : -1
+}
+
+fn middle[T: real.Real](s: Streets[T], r: Road[T]) -> T {
+	return r.curved ? real.whole(s.lane, 0) : real.ratio(s.lane, long(r.first)+long(r.last)+1, 2)
+}
+
+fn across_lane[T: real.Real](s: Streets[T], r: Road[T], way, lane: int) -> T {
+	let own = r.curved ? s.shape[SHAPE*r.id+1] : s.lane
+	let wide = real.whole(own, 0)<own ? own : s.lane
+	let from = r.curved ? real.part(s.shape[SHAPE*r.id+2], 2)+real.times(wide, long(lane)) : middle(s, r)
+	if r.curved { return real.times(from+real.part(wide, 2), s.left ? long(-way) : long(way)) }
+	let right = r.axis==0 ? way : -way
+	return from+real.times(real.times(s.lane, long(lane))+real.part(s.lane, 2), s.left ? long(-right) : long(right))
+}
+
+fn place[T: real.Real](r: Road[T], along, across: T) -> real.Flat[T] {
+	if r.curved { return traffic.place(r.points, r.at, r.size, along, across) }
+	return r.axis==0 ? real.Flat { x: along, y: across } : real.Flat { x: across, y: along }
+}
+
+fn heading[T: real.Real](r: Road[T], along: T, way: int) -> real.Flat[T] {
+	if !r.curved {
+		let one = real.whole(along, long(way))
+		let zero = real.whole(along, 0)
+		return r.axis==0 ? real.Flat { x: one, y: zero } : real.Flat { x: zero, y: one }
+	}
+	let t = traffic.heading(r.points, r.at, along)
+	return way>0 ? t : real.Flat { x: real.minus(t.x), y: real.minus(t.y) }
+}
+
+// Where who goes `way` leaves a road.
+fn end_of[T: real.Real](r: Road[T], way: int) -> T {
+	if r.curved { return way>0 ? r.size : real.whole(r.size, 0) }
+	return real.whole(r.size, way>0 ? long(r.high)+1 : long(r.low))
+}
+
+fn start_of[T: real.Real](r: Road[T], way: int) -> T = end_of(r, -way)
+
+// How far along a road a place is, and how far across.
+fn spot[T: real.Real](r: Road[T], p: real.Flat[T]) -> real.Flat[T] {
+	if r.curved { return traffic.nearest(r.points, r.at, p) }
+	return r.axis==0 ? p : real.Flat { x: p.y, y: p.x }
+}
+
+// The cells around one, ring after ring up to `most`, each from its low corner row by row: which of them, or -1, is the first that `ok` likes.
+fn around(wide, high, x, y, most: int, ok: fn(int) -> bool) -> int {
+	for ring in 0..most+1 {
+		for dy in max(-ring, -y)..min(ring, high-1-y)+1 {
+			let step = abs(dy)==ring ? 1 : 2*ring
+			var dx = -ring
+			while dx<=ring {
+				let i = x+dx
+				if i>=0&&i<wide&&ok((y+dy)*wide+i) { return (y+dy)*wide+i }
+				dx += step
+			}
+		}
+	}
+	return -1
+}
+
+fn cell_x[T: real.Real](p: real.Flat[T]) -> int = int(real.floored(p.x))
+fn cell_y[T: real.Real](p: real.Flat[T]) -> int = int(real.floored(p.y))
+
+fn _good[T: real.Real](s: Streets[T], id, long_of: int) -> bool = id>=0&&lanes_both(s, id)>0&&cells_long(s, id)>=long_of
+
+// The number of the road with lanes that is nearest to a place, at least `long_of` cells long, at most `most` cells away, or -1.
+fn road_near[T: real.Real](s: Streets[T], p: real.Flat[T], most, long_of: int) -> int {
+	let x = cell_x(p)
+	let y = cell_y(p)
+	if x>=0&&y>=0&&x<s.wide&&y<s.high&&_good(s, s.road_at[y*s.wide+x], long_of) { return s.road_at[y*s.wide+x] }
+	let c = around(s.wide, s.high, x, y, most, i => _good(s, s.road_at[i], long_of))
+	return c<0 ? -1 : s.road_at[c]
+}
+
+// The way that drivers go who have a place on their side of the road.
+fn way_beside[T: real.Real](s: Streets[T], r: Road[T], across: T) -> int {
+	let m = middle(s, r)
+	return !(across_lane(s, r, 1, 0)<m)==!(across<m) ? 1 : -1
+}

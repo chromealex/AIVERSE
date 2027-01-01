@@ -1,10 +1,14 @@
 #include "Transport.h"
 #include "../data/Base64.h"
 #include "Tls.h"
-#include <cctype>
-#include <cstdlib>
+#include "engine/fledge/Call.h"
 
 namespace nemi::grpc {
+using namespace nemi::fledge::detail;
+
+namespace {
+template <class T> Items one(T &x) { return {&x, 1, sizeof(T)}; }
+} // namespace
 
 #if !defined(__ANDROID__) && !defined(NEMI_GRPC_JNI_TLS)
 void setAndroidJavaVM(void *) {}
@@ -38,106 +42,36 @@ std::string Target::authority() const {
 }
 
 bool parseTarget(std::string_view url, Target &out) {
+    int32_t port = 0;
+    bool tls = false;
+    const SmallMemory memory;
+    const auto parts = texts(nemi_fdg_grpc_target(given(url), one(port), one(tls)));
     out = Target{};
-    std::string_view rest;
-    if (url.substr(0, 8) == "https://") {
-        out.tls = true;
-        out.port = 443;
-        rest = url.substr(8);
-    } else if (url.substr(0, 7) == "http://") {
-        out.tls = false;
-        out.port = 80;
-        rest = url.substr(7);
-    } else {
+    if (parts.size() != 2)
         return false;
-    }
-    const size_t slash = rest.find('/');
-    std::string_view hostport = rest.substr(0, slash);
-    std::string_view path = slash == std::string_view::npos ? std::string_view() : rest.substr(slash);
-    while (!path.empty() && path.back() == '/')
-        path.remove_suffix(1);
-    out.pathPrefix = std::string(path);
-    if (hostport.empty())
-        return false;
-    if (hostport[0] == '[') {
-        const size_t close = hostport.find(']');
-        if (close == std::string_view::npos)
-            return false;
-        out.host = std::string(hostport.substr(1, close - 1));
-        hostport = hostport.substr(close + 1);
-        if (!hostport.empty() && hostport[0] != ':')
-            return false;
-    } else {
-        const size_t colon = hostport.find(':');
-        out.host = std::string(hostport.substr(0, colon));
-        hostport = colon == std::string_view::npos ? std::string_view() : hostport.substr(colon);
-    }
-    if (!hostport.empty()) {
-        const std::string p(hostport.substr(1));
-        char *end = nullptr;
-        const long v = std::strtol(p.c_str(), &end, 10);
-        if (p.empty() || *end || v <= 0 || v > 65535)
-            return false;
-        out.port = uint16_t(v);
-    }
-    return !out.host.empty();
+    out.host = parts[0];
+    out.pathPrefix = parts[1];
+    out.port = uint16_t(port);
+    out.tls = tls;
+    return true;
 }
 
 std::string encodeTimeout(uint64_t ms) {
-    // At most 8 digits (spec); switch units as needed.
-    if (ms < 100000000ull)
-        return std::to_string(ms) + "m";
-    if (ms / 1000 < 100000000ull)
-        return std::to_string(ms / 1000) + "S";
-    return std::to_string(ms / 60000) + "M";
+    const SmallMemory memory;
+    return text(nemi_fdg_grpc_timeout(ms));
 }
 
-StatusCode statusFromHttp(int http) {
-    switch (http) {
-    case 400: return StatusCode::Internal;
-    case 401: return StatusCode::Unauthenticated;
-    case 403: return StatusCode::PermissionDenied;
-    case 404: return StatusCode::Unimplemented;
-    case 429: case 502: case 503: case 504: return StatusCode::Unavailable;
-    default: return StatusCode::Unknown;
-    }
-}
+StatusCode statusFromHttp(int http) { return StatusCode(nemi_fdg_grpc_from_http(http)); }
 
 std::string percentEncode(std::string_view s) {
-    static const char hex[] = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char c : s) {
-        if (c >= 0x20 && c <= 0x7e && c != '%') {
-            out.push_back(char(c));
-        } else {
-            out.push_back('%');
-            out.push_back(hex[c >> 4]);
-            out.push_back(hex[c & 15]);
-        }
-    }
+    std::string out(s.size() * 3, '\0');
+    out.resize(size_t(nemi_fdg_grpc_escaped(given(s), Items{out.data(), out.size(), 1})));
     return out;
 }
 
 std::string percentDecode(std::string_view s) {
-    auto hexv = [](char c) {
-        if (c >= '0' && c <= '9') return c - '0';
-        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-        if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-        return -1;
-    };
-    std::string out;
-    for (size_t i = 0; i < s.size(); ++i) {
-        if (s[i] == '%' && i + 2 < s.size()) {
-            const int a = hexv(s[i + 1]);
-            const int b = hexv(s[i + 2]);
-            if (a >= 0 && b >= 0) {
-                out.push_back(char(a * 16 + b));
-                i += 2;
-                continue;
-            }
-        }
-        out.push_back(s[i]);
-    }
+    std::string out(s);
+    out.resize(size_t(nemi_fdg_grpc_unescaped(Items{out.data(), out.size(), 1})));
     return out;
 }
 
@@ -147,25 +81,46 @@ bool base64Decode(std::string_view in, std::string &out) { return data::base64De
 
 namespace detail {
 
-Metadata parseHeaderBlock(std::string_view block) {
-    Metadata md;
-    while (!block.empty()) {
-        size_t eol = block.find("\r\n");
-        std::string_view line = block.substr(0, eol);
-        block = eol == std::string_view::npos ? std::string_view() : block.substr(eol + 2);
-        const size_t colon = line.find(':');
-        if (colon == std::string_view::npos)
-            continue;
-        auto trim = [](std::string_view v) {
-            while (!v.empty() && (v.front() == ' ' || v.front() == '\t')) v.remove_prefix(1);
-            while (!v.empty() && (v.back() == ' ' || v.back() == '\t')) v.remove_suffix(1);
-            return v;
-        };
-        std::string key(trim(line.substr(0, colon)));
-        for (char &c : key)
-            c = char(std::tolower(uint8_t(c)));
-        md.emplace_back(std::move(key), std::string(trim(line.substr(colon + 1))));
+void Deframer::feed(std::string_view bytes) {
+    if (piece_ == pieceCount_ && pos_ > 0) {
+        buf_.erase(0, pos_);
+        pos_ = 0;
     }
+    buf_.append(bytes.data(), bytes.size());
+}
+
+bool Deframer::find() {
+    piece_ = pieceCount_ = 0;
+    if (buffered() >= 5)
+        pieceCount_ = nemi_fdg_grpc_pieces(Items{buf_.data(), std::min(buf_.size(), kMost), 1}, int32_t(pos_), items(std::span(pieces_)));
+    return pieceCount_ > 0;
+}
+
+// The piece stays, for whoever asks again.
+Deframer::Result Deframer::refused(uint8_t kind, std::string *error) {
+    static_assert(PieceKind_Message == 0 && PieceKind_Block == 1);
+    if (error)
+        *error = kind == PieceKind_Packed ? "compressed messages are not supported (we advertise identity only)"
+                                          : "message larger than " + std::to_string(kMaxMessageBytes) + " bytes";
+    return Result::Error;
+}
+
+Metadata parseHeaderBlock(std::string_view block) {
+    std::string d(block);
+    HeadLine first[16];
+    std::vector<HeadLine> more;
+    std::span<HeadLine> lines(first);
+    const Items bytes{d.data(), std::min(d.size(), kMost), 1};
+    const size_t n = size_t(nemi_fdg_grpc_lines(bytes, items(lines)));
+    if (n > lines.size()) {
+        more.resize(n);
+        lines = more;
+        nemi_fdg_grpc_lines(bytes, items(lines));
+    }
+    Metadata md;
+    md.reserve(n);
+    for (const HeadLine &l : lines.first(n))
+        md.emplace_back(d.substr(size_t(l.name), size_t(l.name_size)), d.substr(size_t(l.value), size_t(l.value_size)));
     return md;
 }
 
@@ -178,22 +133,6 @@ void writeHeaderBlock(const Metadata &md, std::string &out) {
     }
 }
 
-bool statusFromMetadata(const Metadata &md, Status &out) {
-    const std::string *code = findMetadata(md, "grpc-status");
-    if (!code)
-        return false;
-    char *end = nullptr;
-    const long v = std::strtol(code->c_str(), &end, 10);
-    out.code = (code->empty() || *end || v < 0 || v > 16) ? StatusCode::Unknown : StatusCode(v);
-    const std::string *msg = findMetadata(md, "grpc-message");
-    out.message = msg ? percentDecode(*msg) : std::string();
-    out.trailers.clear();
-    for (const auto &kv : md)
-        if (kv.first != "grpc-status" && kv.first != "grpc-message")
-            out.trailers.push_back(kv);
-    return true;
-}
-
 void decodeBinaryValues(Metadata &md) {
     for (auto &[k, v] : md) {
         if (k.size() > 4 && k.compare(k.size() - 4, 4, "-bin") == 0) {
@@ -204,16 +143,92 @@ void decodeBinaryValues(Metadata &md) {
     }
 }
 
+namespace {
+struct Row { // names and values in turn
+    std::vector<fl_str> list;
+    explicit Row(const Metadata &md) {
+        list.reserve(md.size() * 2);
+        for (const auto &[k, v] : md) {
+            list.push_back(given(k));
+            list.push_back(given(v));
+        }
+    }
+    operator fl_arr_str() { return {list.data(), int64_t(list.size())}; }
+};
+
+Metadata pairs(const fl_arr_str &list, int64_t from) {
+    Metadata md;
+    md.reserve(size_t(list.len / 2));
+    for (int64_t i = from; i + 1 < list.len; i += 2)
+        md.emplace_back(text(list.ptr[i]), text(list.ptr[i + 1]));
+    return md;
+}
+
+template <class Ask> Heard heard(Ask ask, bool plain = false) {
+    const ThreadMemory memory;
+    Answer answer{};
+    const fl_arr_str list = ask(one(answer));
+    Heard h;
+    h.goesOn = answer.kind == AnswerKind_GOES_ON;
+    if (h.goesOn) {
+        h.heads = pairs(list, 0);
+        decodeBinaryValues(h.heads);
+        return h;
+    }
+    const std::string why = text(list.ptr[0]);
+    h.status = {StatusCode(answer.code), answer.kind == AnswerKind_SAID ? percentDecode(why) : why, pairs(list, 1)};
+    if (!plain)
+        decodeBinaryValues(h.status.trailers);
+    return h;
+}
+} // namespace
+
+Heard heardH2(const Metadata &heads, bool later, bool last, bool rest) {
+    return heard([&](Items out) { return nemi_fdg_answer_h2(Row(heads), later, last, rest, out); });
+}
+Heard heardWeb(const Metadata &heads, int status, const std::string *reason) {
+    return heard([&](Items out) { return nemi_fdg_answer_web(Row(heads), status, given(reason ? std::string_view(*reason) : ""), !reason, out); });
+}
+Status heardEnd(const Metadata &heads, std::string_view missing, bool plain) {
+    return heard([&](Items out) { return nemi_fdg_answer_end(Row(heads), given(missing), out); }, plain).status;
+}
+Heard heardBridge(const Metadata &heads, bool seen) {
+    return heard([&](Items out) { return nemi_fdg_answer_bridge(Row(heads), seen, out); });
+}
+Heard heardUpgrade(const Metadata &heads, int status, const std::string &accept) {
+    return heard([&](Items out) { return nemi_fdg_answer_agreed(Row(heads), status, given(accept), out); });
+}
+Status heardReset(uint32_t code) {
+    return heard([&](Items out) { return nemi_fdg_answer_reset(code, out); }).status;
+}
+
+Metadata askH2(const Target &t, const std::string &agent, const StreamRequest &req) {
+    const ThreadMemory memory;
+    return pairs(nemi_fdg_grpc_h2_question(given(req.path), given(t.authority()), given(agent), t.tls, Row(req.headers)), 0);
+}
+std::string askWeb(const Target &t, const std::string &agent, const StreamRequest &req, size_t size) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_grpc_web_question(given(req.path), given(t.authority()), given(agent), Row(req.headers), int64_t(size)));
+}
+std::string askBridge(const Target &t, const std::string &agent, const std::string &path, const std::string &key) {
+    const ThreadMemory memory;
+    return text(nemi_fdg_grpc_bridge_question(given(path), given(t.authority()), given(agent), given(key)));
+}
+
 std::string wireValue(const std::string &key, const std::string &value) {
     if (key.size() > 4 && key.compare(key.size() - 4, 4, "-bin") == 0)
         return base64Encode(value);
     return value;
 }
 
-bool isReservedHeader(std::string_view k) {
-    return k.empty() || k[0] == ':' || k == "content-type" || k == "te" || k == "user-agent" || k == "host" ||
-           k == "connection" || k == "grpc-timeout" || k == "grpc-encoding" || k == "grpc-accept-encoding" ||
-           k == "content-length" || k == "transfer-encoding" || k == "upgrade";
+std::string ownHeader(std::string_view k) {
+    const SmallMemory memory;
+    return text(nemi_fdg_grpc_own_header(given(k)));
+}
+
+int64_t retryAfter(const RetryPolicy &p, int attempts, const std::string *pushback) {
+    return nemi_fdg_grpc_again(attempts, int64_t(p.initialBackoffMs), int64_t(p.maxBackoffMs), int64_t(p.multiplierPercent),
+                               pushback != nullptr, pushback ? given(*pushback) : fl_str{"", 0});
 }
 
 } // namespace detail

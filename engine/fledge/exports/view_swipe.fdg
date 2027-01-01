@@ -1,0 +1,24 @@
+// Calls for orders by a line from region to region (region_swipe.fdg, engine/view/fledge/RegionSwipe.cpp).
+use real
+use region_swipe as swipe
+
+@export(nemi_fdg_swipe_joined) fn joined(w, h: int, cells: [int], owners: [u8]) -> [int] = swipe.joined(swipe.Land { w, h, cells }, owners)
+@export(nemi_fdg_swipe_grouped) fn grouped(w, h: int, cells: [int], owners: [u8], target: fn(int) -> int) -> [int] = swipe.grouped(swipe.Land { w, h, cells }, owners, target)
+@export(nemi_fdg_swipe_reaches) fn reaches(w, h: int, cells, own, from: [int], target: int) -> bool = swipe.reaches(swipe.Land { w, h, cells }, own, from, target)
+@export(nemi_fdg_swipe_flag) fn flag(w, h: int, cells: [int], owners: [u8], region, owner: int) -> int = swipe.flag_cell(swipe.Land { w, h, cells }, owners, region, owner)
+
+@export(nemi_fdg_swipe_chosen) fn chosen(
+	w, h: int, cells, before: [int], owners: [u8], player: int, units: [swipe.SwipeUnit], places: [real.Fix], sources: [swipe.SwipeSource], aim: swipe.SwipeAim
+) -> [int] {
+	return swipe.chosen(swipe.Land { w, h, cells }, before, owners, player, units, places, sources, aim, real.Fix { raw: 0 })
+}
+
+@export(nemi_fdg_swipe_chosen_float) fn chosen_float(
+	w, h: int, cells, before: [int], owners: [u8], player: int, units: [swipe.SwipeUnit], places: [real.Float], sources: [swipe.SwipeSource], aim: swipe.SwipeAim
+) -> [int] {
+	return swipe.chosen(swipe.Land { w, h, cells }, before, owners, player, units, places, sources, aim, real.Float { v: 0.0 })
+}
+
+@export(nemi_fdg_swipe_strokes) fn strokes(arrows: [swipe.SwipeArrow], running: int, view: mat4, w, h, sweep: f32, ground: fn(f32, f32) -> f32) -> [swipe.SwipeStroke] {
+	return swipe.strokes(arrows, running, view, w, h, sweep, ground)
+}

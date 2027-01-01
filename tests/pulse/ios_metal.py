@@ -61,14 +61,23 @@ def build(out, physical):
     flags = ["-target", target, "-isysroot", run(*apple, "--show-sdk-path"),
              f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={out}=."]
     objects = []
-    for src in ("monocypher/monocypher", "zstd/zstddeclib"):
-        obj = out / (Path(src).name + ".o")
-        run(*apple, "clang", *flags, "-c", f"third_party/{src}.c", "-o", str(obj))
+    fledge = ("-std=gnu11", "-O3", "-fwrapv", "-fno-math-errno", "-ffp-contract=off", "-fno-strict-aliasing", "-w")
+    metal = ("engine/gfx/metal/fledge/generated/nemi_metal_fdg.c", "engine/gfx/metal/fledge/metal/api.c")
+    for src in (*sorted((ROOT / "engine/fledge/generated").glob("nemi_fdg*.c")), *(ROOT / name for name in metal)):
+        obj = out / f"{src.stem}.o"
+        run(*apple, "clang", *flags, *fledge, "-c", src.relative_to(ROOT).as_posix(), "-o", str(obj), timeout=600)
         objects.append(str(obj))
-    sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/GfxMetal.mm",
-               "engine/pack/http/HttpApple.mm", "engine/core/Fixed.cpp", "engine/data/Json.cpp"]
-    sources += [f"engine/platform/{name}.cpp" for name in ("PlatformCommon", "Plugins", "PluginJson")]
-    sources += [f"engine/pack/{name}.cpp" for name in ("Chunks", "Pack", "PackCrypto", "ProtectedKey", "Sha256", "Volume")]
+    apple_code = ROOT / "engine/platform/apple/fledge"
+    for src in (apple_code / "generated/nemi_apple_fdg.c", apple_code / "apple/api.c"):
+        obj = out / f"apple_{src.stem}.o"
+        run(*apple, "clang", *flags, *fledge, "-c", src.relative_to(ROOT).as_posix(), "-o", str(obj), timeout=600)
+        objects.append(str(obj))
+    sources = ["tests/pulse/ios_metal.mm", "engine/gfx/metal/fledge/MetalDevice.mm",
+               "engine/system/http/HttpApple.cpp", "engine/core/Fixed.cpp", "engine/data/Json.cpp",
+               "engine/fledge/Zstd.cpp", "engine/fledge/Secrets.cpp",
+               "engine/gfx/fledge/GpuShares.cpp"]
+    sources += [f"engine/platform/{name}.cpp" for name in ("HostRules", "PlatformCommon", "Plugins", "PluginJson")]
+    sources += [f"engine/pack/{name}.cpp" for name in ("Chunks", "Pack", "PackCrypto", "ProtectedKey", "fledge/Digests")]
     binary = out / "PulseMetal"
     run(*apple, "clang++", *flags, "-std=c++20", "-O1", "-fobjc-arc", "-fno-omit-frame-pointer",
         "-I.", "-Ilibraries/include", *sources, *objects, "-Wl,-dead_strip",

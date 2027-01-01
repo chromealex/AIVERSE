@@ -141,7 +141,7 @@ WORKFLOWS=[
  ('nemi-human-creator','VIVID digital humans: DNA skin/eyes/hair/proportions, 52 rest channels, routes, rig and skin edits via human_* MCP or Studio Human Creator','docs/vivid.md'),
  ('nemi-bots-configure','Computer player setup: rules.ai knobs, play styles, scripted director, strategic bots','docs/ai-controllers.md'),
  ('nemi-bots-tune','Bot strength tuning with bot batches and a sweep over every map','engine/game/ComputerPlayer.cpp'),
- ('nemi-bots-debug','Diagnose bots that do not play and teach ComputerPlayer a new mechanic','engine/game/MechAI.cpp'),
+ ('nemi-bots-debug','Diagnose bots that do not play and teach ComputerPlayer a new mechanic','engine/fledge/game/computer_player.fdg'),
  ('nemi-map-build','Build a playable map: generation or painting, starts, symmetry, validation, bot check','tools/mcp/main.cpp'),
  ('nemi-unit-balance','Unit and faction balance: stats, duels, counter matrix, rules edits, bot batches','apps/editor/core/BalanceOps.cpp'),
  ('nemi-lua-gameplay','Simulation Lua gameplay with determinism and per-tick budget rules','docs/scripting.md'),
@@ -200,6 +200,8 @@ WORKFLOWS=[
  ('nemi-shared-capability','Make a module-only feature usable by every project: move to engine/libraries, data blocks instead of genre modes, no compatibility headers, thin host adapters, checksum A/B','AGENTS.md'),
  ('nemi-capability-audit','Feasibility and gap estimates from the genre status file, catalogs and module docs, not from memory','docs/capability-status.json'),
  ('nemi-capability-request','Prepare and submit consented, minimal missing-capability requests to Nemi GitHub Issues','tools/feedback/capability_request.py'),
+ ('nemi-geometry-algorithms','Hulls, triangulation, clipping, Voronoi, rays, distances, overlaps, contacts and sweeps, with the package geometry of Fledge','skills/core/nemi-geometry-algorithms/SKILL.md'),
+ ('nemi-turn-search','Search for a good move in any turn-based game of two sides, with the package gametree of Fledge: alpha-beta and random games','skills/ai/nemi-turn-search/SKILL.md'),
  ('nemi-terrain','Terrain levels, heightfield, sub-cell detail, materials and heightmaps through MCP','docs/terrain.md'),
  ('nemi-terra-first','TerraWeave-first world capability selection for every new game; custom only for verified gaps','skills/workflow/nemi-terra-first/SKILL.md'),
  ('nemi-genesis-world','GENESIS Studio plugin: populate a planet with evolved trees, grazers and predators from a designer brief via the genesis_world MCP tool, then bake GLB','skills/world/nemi-genesis-world/SKILL.md'),
@@ -238,13 +240,14 @@ WORKFLOWS=[
  ('nemi-city-server','Persistent city server: near-hero snapshots, tickets, seats, accounts, client mirror','docs/city-server.md'),
  ('nemi-replica','Generic server-authoritative replication: schema, delta snapshots, interest, budget, prediction, clock','docs/replica.md'),
  ('nemi-place-server','Server-authoritative place hosting: tickets, encrypted UDP, WebSocket gate, reconnect, bots','docs/replica.md'),
- ('nemi-autolod','Static model LOD generation with meshoptimizer and LOD transitions in the renderer','docs/autolod.md'),
+ ('nemi-autolod','Static model LOD generation with the Fledge simplifier and LOD transitions in the renderer','docs/autolod.md'),
  ('nemi-qa-pass','QA of a built version: patch notes as test plan, preflight, build, read-only testers per instrument, merged evidence report','skills/workflow/nemi-qa-pass/SKILL.md'),
  ('nemi-feature-critic','Adversarial review of a landed game feature: reached in game, rulings built, unread keys, checks that cannot fail, determinism, saves','skills/verification/nemi-feature-critic/SKILL.md'),
  ('nemi-economy-model','Design-time seeded economy model on real analytics days: profiles, sweeps, targets with misses, owner rulings','tools/balance/economy_model.py'),
  ('nemi-store-kit','Store listing and art: fact sheet from the build, short and full description, captions, posters with a real capture pasted in, icon, feature graphic','tools/store/composite.py'),
 ]
 WORKFLOW_ALIASES={
+ 'nemi-turn-search':'minimax alpha beta mcts monte carlo tree search game tree bot ai board game chess move explanation минимакс поиск дерево бот настольн объяснение хода',
  'nemi-project-mechanics':'mechanics520 project_mechanics mechanic_list mechanic_get mechanic_set polaris resonance umbra workshop резонанс полярис умбра',
  'nemi-qa-pass':'qa test testing tester smoke release candidate build version patch notes changelog regression verdict evidence device emulator adb publisher handover тест тестирование тестировщик смоук релиз кандидат версия билд патчноуты изменения регресс проверка девайс эмулятор издатель',
  'nemi-feature-critic':'review reviewer critic adversarial audit second opinion verify claims unreachable feature dead key lint checks cannot fail determinism save migration ревью ревьюер критик проверка аудит второе мнение недостижим ключ сценарий детерминизм сохранение',
@@ -384,7 +387,7 @@ def skill_path(skill):
 
 # Recipes that reuse existing engine owners, not independent CMake packages.
 SHARED_RECIPES = [
-    ('nemi-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/Spatial.h','tools',[],[]),
+    ('nemi-spatial','Generic integer spatial grids, hashes, BVH and trees','engine/spatial/BoxIndex.h','tools',[],[]),
     ('nemi-neural','SYNAPSE on-device neural networks: ONNX inference CPU + GPU twins, NeuralPolicy ECS, deterministic int8 path, neural locomotion, image upscale, training scripts','engine/neural/NeuralSession.h','tools',[],["neural","network","onnx","inference","policy","machine learning","imitation","train","quantize","upscale","locomotion","нейросеть","нейросети","обучение","политика"]),
     ('nemi-fog-of-war','Fog of war per project: mode, optional memory (ghosts of last seen objects, orders on them), six look presets and every look value via rules, Studio and MCP','engine/game/FogMemory.cpp','tools',[],["fog","fog of war","vision","memory","ghost","explored","preset","туман","туман войны","память","призрак"]),
     ('nemi-nav','NAV pathfinding: best-first search, graphs, navmesh funnel, grid A*/HPA*/JPS/Theta*, LPA*/D* Lite, flow fields, ORCA, GPU twins','engine/nav/BestFirstSearch.h','tools',[],[]),
@@ -401,7 +404,7 @@ SHARED_RECIPES = [
     ("nemi-building-steampunk", "Steampunk building architecture grammar, deterministic PBR maps, materials, decorations and neutral structural silhouettes", "engine/assets/building-styles/steampunk.json", "presentation", ["nemi-building-style"], ["buildings","architecture","steampunk","procedural","materials","PBR","textures","decor","здания","архитектура"]),
     ("nemi-building-underwater", "Underwater procedural architectural forms, 128x128 PBR surface textures, material palettes and decorations", "engine/assets/building-styles/underwater.json", "presentation", ["nemi-building-style"], ["building","underwater","architecture","style","PBR","surface","texture","decor","здание","сеттинг"]),
     ("nemi-building-modules", "Runtime open/close/toggle with speed of building doors, gates, operable windows and sliding roof as deterministic ECS state with collision, navigation, saves, replay and gameplay/AI events", "engine/buildings/BuildingModuleRuntime.h", "simulation", ["nemi-building-style"], ["building","door","gate","window","roof","open","close","toggle","runtime","дверь","ворота","окно","крыша","открыть","закрыть"]),
-    ("nemi-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/world/PersistentWorldSession.h", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
+    ("nemi-persistent-world", "Durable world ledger WAL, checkpoints, recovery, retention and backup forks", "engine/fledge/world_session.fdg", "simulation", [], ["persistence","wal","checkpoint","recovery","backup","world fork","сохранение","восстановление"]),
     ("nemi-haptics", "Haptic feedback: gamepad rumble, phone and web vibration from physics contacts, vehicle telemetry, PHYSIS quakes, damage, shots and sim events; game.json haptics effects and rules, player strength/off in the InputFlow profile", "engine/platform/Haptics.h", "presentation", [], ["haptic","haptics","vibration","rumble","force feedback","vibrate","gamepad","controller","phone","taptic","вибрация","тактильные","отдача"]),
     ("nemi-xr", "VR headsets and phone AR: XR controllers and hands through InputFlow, XR rig, grab and throw, teleport, in-world UI panels, AR planes/anchors/hit tests, recorded AR sessions, OpenXR and WebXR hosts", "engine/xr/XrRig.h", "presentation", [], ["xr","vr","ar","virtual reality","augmented reality","headset","openxr","webxr","quest","arcore","arkit","hand tracking","teleport","grab","виртуальная реальность","дополненная реальность","шлем"]),
     ("nemi-region-lifecycle", "Shared deterministic region identity, atomic vehicle groups, ECS change journals, sparse undo transactions, admission and ownership diagnostics; authoritative decision LOD", "engine/mechanics/world/RegionEntityLedger.h", "simulation", [], ["region","world","streaming","ledger","ecs","tombstone","journal","change tracking","undo log","dirty-only","ownership diagnostics","delta","revision","rollback","hot","cold","регион","стриминг","сущность","журнал","simulation LOD","decision cadence","hot warm cold","simulation budget","LOD симуляции"]),

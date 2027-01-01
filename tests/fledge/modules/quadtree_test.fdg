@@ -1,0 +1,52 @@
+// Squares of a quadtree to draw (engine/fledge/quadtree.fdg): the digest is that of the C++ before it for the same 400 random cases.
+use encoding
+use quadtree as quad
+
+fn _mix(a: u64) -> u64 {
+	var x = (a^a>>30)*0xbf58476d1ce4e5b9
+	x = (x^x>>27)*0x94d049bb133111eb
+	return x^x>>31
+}
+
+fn _key(s: quad.Square) -> u64 = u64(s.level)<<58|u64(s.x)<<29|u64(s.y)
+
+fn _look(seed: int, s: quad.Square) -> quad.Look {
+	let v = _mix(_key(s)+u64(seed)*0x9e3779b97f4a7c15)
+	let nan: f32 = 0.0/0.0
+	return quad.Look { error: (v>>24)%97==0 ? nan : f32(v&0xFFFFF)/65536.0/f32(1<<(s.level/2)), seen: (v>>40)%7!=0 }
+}
+
+fn _limits(i: int) -> quad.Limits {
+	let r = _mix(u64(i+1000))
+	return quad.Limits { wide: 1+int(r%3), high: 1+int((r>>4)%3), deepest: int((r>>8)%11), leaves: 9+int((r>>12)%4000), looks: 9+int((r>>30)%9000),
+		threshold: f32(1+(r>>44)%8)/8.0, even: r>>50&1==1, blend: f32((r>>51)%4)/2.0 }
+}
+
+fn _digest() -> u64 {
+	var d: u64 = 14695981039346656037
+	for i in 0..400 {
+		let nothing = quad.Cut { seen: [], hidden: [], looks: 0, splits: 0, forced: 0, out_of_leaves: false, out_of_looks: false }
+		let found = quad.cut(_limits(i), s => _look(i, s))
+		let c = found??nothing
+		let list = [u64(found==none ? 0 : 1), u64(c.looks), u64(c.splits), u64(c.forced), u64(c.out_of_leaves ? 1 : 0), u64(c.out_of_looks ? 1 : 0)]
+		for leaves in [c.seen, c.hidden] {
+			push(list, u64(len(leaves)))
+			for x in leaves {
+				for v in [_key(x.square), u64(x.root), x.error!=x.error ? u64(1) : u64(encoding.f32_bits(f64(x.error))), u64(encoding.f32_bits(f64(x.blend)))] { push(list, v) }
+			}
+		}
+		for v in list { d = (d^v)*1099511628211 }
+	}
+	return d
+}
+
+test "the same squares as before" {
+	assert _digest()==9107472620877416441
+}
+
+test "what does not work" {
+	let l = _limits(1)
+	l.threshold = 0.0
+	assert quad.cut(l, s => _look(1, s))==none
+	assert quad.parent(quad.child(quad.Square { level: 3, x: 5, y: 2 }, 3)).x==5
+}

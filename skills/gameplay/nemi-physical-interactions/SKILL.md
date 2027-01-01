@@ -11,6 +11,8 @@ destructible objects. Not for action menus or built-in engine commands (Smart/Pi
 those are `object-interactions`. Not a rigid-body engine: `engine/physics` (Box3D) stays optional and
 presentation-only for these mechanics.
 
+The rules are in Fledge, in `engine/fledge`: `handling.fdg`, `carrying.fdg`, `pushing.fdg`, `ropes.fdg`, `door_moves.fdg`, `platforms.fdg` and `breaking_things.fdg`; the headers are their C++ side.
+
 1. Read `docs/mechanics-packages.md` (physical-interactions section) and the catalog entry. Headers under
    `libraries/include/nemilib/mechanics/`: `PhysicalInteractions.h` (umbrella: `Carry.h`, `Push.h`, `Ropes.h`,
    `Doors.h`, `Platforms.h`, `Breakables.h`, shared `PhysicalCommon.h` / `InteractionConfig.h`),

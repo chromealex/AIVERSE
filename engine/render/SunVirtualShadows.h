@@ -6,7 +6,7 @@
 //     shadows.begin(dev, frame);                        // the eye, the scene's axes and the sun in the world
 //     shadows.changed(place, radius);                   // what stands still but is new, gone or different
 //     shadows.render(dev, drawStill, movers, drawMoving);
-//   in the main pass:  shadows.bind(dev, atlasSlot, tableSlot, uniformSlot);   float s=sunVirtualShadow(p,n,-1.0);
+//   in the main pass:  shadows.bind(dev, atlasSlot, tableSlot, uniformSlot);   its shader: sun_own.light(own, p, n, -1.0, atlas, table)
 //   after it:          shadows.request(dev, sceneDepth, viewProj);
 //
 // The clipmap, its page choice, the filter, the residency cache, the page table and the feedback pass are those of
@@ -28,7 +28,8 @@
 #pragma once
 #include "SunShadowDepthAtlas.h"
 #include "SunShadowReceiverFeedback.h"
-#include "SunShadowSamplingShaders.h"
+#include "SunShadowSampling.h"
+#include "ShadowPageCards.h"
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -51,7 +52,7 @@ struct SunVirtualShadowsConfig {
     float sunStepDegrees = .05f;    // the shown sun waits for so much
     double reach = 4096;            // metres from the eye within which things cast and receive, up to 6000
     float normalBias = 1.5f;        // of a texel, along the normal
-    SunVsmReceiverPoint point;      // for a scene that squeezes its depth
+    SunVsmReceiverProgram asks;     // a scene that squeezes its depth has its own
 };
 
 struct SunVirtualShadowsFrame {
@@ -128,8 +129,16 @@ struct Policy {
     using Bounds = sun_virtual_shadows::Bounds;
     using Request = sun_virtual_shadows::Request;
     static constexpr int tilesX = kSunVsmPagesPerLevel, tilesY = kSunVsmPagesPerLevel, layers = kViews * kSunVsmLevels;
-    static bool preserves(const Frame& old, const Frame& next, const Page& p) {
-        return old.views[size_t(p.view)].spaceRevision == next.views[size_t(p.view)].spaceRevision && next.contains(p);
+    static void show(const Frame& old, const Frame& next, std::span<VirtualShadowLayer> layers) {
+        for (int v = 0; v < kViews; ++v) SunVsmPagePolicy::show(old.views[size_t(v)], next.views[size_t(v)], layers, v * kSunVsmLevels);
+    }
+    static VirtualShadowWish place(const Page& p) {
+        return p.valid() ? VirtualShadowWish{p.view * kSunVsmLevels + p.page.level, int(p.page.x), int(p.page.y), 0} : VirtualShadowWish{};
+    }
+    static VirtualShadowWish wish(const Frame&, const Page& p, int priority) { auto w = place(p); w.priority = priority; return w; }
+    static Page page(const Frame&, int layer, int x, int y) { return {layer / kSunVsmLevels, {layer % kSunVsmLevels, x, y}}; }
+    static VirtualShadowArea area(const Frame& f, const Bounds& b) {
+        return SunVsmPagePolicy::area(f.views[size_t(b.view)], b.plane, b.view * kSunVsmLevels);
     }
 };
 using Cache = VirtualShadowPageCache<Policy>;
@@ -137,88 +146,24 @@ using Cache = VirtualShadowPageCache<Policy>;
 struct Cell { Page page; int slot = -1, x = -1, y = -1; };      // x, y: pages from the lower left corner of the scratch target
 struct Block { int view = 0, level = 0; int64_t x0 = 0, y0 = 0, x1 = 0, y1 = 0; int x = -1, y = -1; };   // pages, x1 and y1 included
 
+// The code of the three is engine/fledge/shadow_wishes.fdg.
 /// Pages of one level that stand near each other become one block; blocks are laid on shelves. A cell without a place waits.
-inline void gather(std::span<Cell> cells, std::vector<Block>& blocks) {
-    blocks.clear();
-    const auto same = [](const Block& b, const Page& p) {
-        return b.view == p.view && b.level == p.page.level && sunVsmFloorDiv(b.x0, kBlock) == sunVsmFloorDiv(p.page.x, kBlock) &&
-               sunVsmFloorDiv(b.y0, kBlock) == sunVsmFloorDiv(p.page.y, kBlock);
-    };
-    for (const auto& c : cells) {
-        const auto& p = c.page.page;
-        auto it = std::find_if(blocks.begin(), blocks.end(), [&](const Block& b) { return same(b, c.page); });
-        if (it == blocks.end()) { blocks.push_back({c.page.view, p.level, p.x, p.y, p.x, p.y}); continue; }
-        it->x0 = std::min(it->x0, p.x); it->x1 = std::max(it->x1, p.x);
-        it->y0 = std::min(it->y0, p.y); it->y1 = std::max(it->y1, p.y);
-    }
-    std::stable_sort(blocks.begin(), blocks.end(), [](const Block& a, const Block& b) { return a.y1 - a.y0 > b.y1 - b.y0; });
-    int x = 0, y = 0, high = 0;
-    for (auto& b : blocks) {
-        const int w = int(b.x1 - b.x0) + 1, h = int(b.y1 - b.y0) + 1;
-        if (x + w > kScratch) { x = 0; y += high; high = 0; }
-        if (y + h > kScratch) continue;
-        b.x = x; b.y = y; x += w; high = std::max(high, h);
-    }
-    for (auto& c : cells) {
-        const auto it = std::find_if(blocks.begin(), blocks.end(), [&](const Block& b) { return same(b, c.page); });
-        c.x = it->x < 0 ? -1 : it->x + int(c.page.page.x - it->x0);
-        c.y = it->x < 0 ? -1 : it->y + int(c.page.page.y - it->y0);
-    }
-    std::erase_if(blocks, [](const Block& b) { return b.x < 0; });
-}
+void gather(std::span<Cell> cells, std::vector<Block>& blocks);
 
 /// Levels by which the whole picture reads coarser pages, so that what it asks for fits `room`. Pages of the coarsest level
 /// cannot become fewer that way: a wide view to the horizon may ask for more of them than there are, and the rest, the
 /// least seen first, does without. They never make the ground at the eye coarse: `finer` pages keep half of the room.
-inline float fit(float coarser, double finer, double coarsest, double room) {
-    room = std::max(room * .5, room - coarsest);
-    if (finer <= room && (coarser <= 0 || finer > room * .45)) return coarser;
-    return std::clamp(coarser + float(.5 * std::log2(std::max(finer, room * .1) / (room * .8))), 0.f, float(kSunVsmLevels));
-}
+float fit(float coarser, double finer, double coarsest, double room);
 
-inline constexpr char copyVs[] = R"(
-layout(location=0) in vec2 a_pos;
-layout(location=1) in vec4 a_texels;
-out vec4 v_texels;
-void main() { v_texels=a_texels; gl_Position=vec4(a_pos,0.0,1.0); }
-)";
-inline constexpr char copyFs[] = R"(
-uniform highp sampler2D tex0;
-in vec4 v_texels;
-void main() { gl_FragDepth=texelFetch(tex0,ivec2(v_texels.zw),0).r; }
-)";
-inline constexpr char mergeFs[] = R"(
-uniform highp sampler2D tex0;
-uniform highp sampler2D tex1;
-in vec4 v_texels;
-void main() {
-    float still=texelFetch(tex0,ivec2(v_texels.xy),0).r;
-    float moving=v_texels.z<0.0?1.0:texelFetch(tex1,ivec2(max(v_texels.zw,vec2(0.0))),0).r;
-    gl_FragDepth=min(still,moving);
-}
-)";
-inline constexpr char copyMsl[] = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In { float2 p [[attribute(0)]]; float4 t [[attribute(1)]]; };
-struct Out { float4 pos [[position]]; float4 t; };
-struct Depth { float z [[depth(any)]]; };
-vertex Out vs_main(In v [[stage_in]]) { Out o; o.pos=float4(v.p,0.0,1.0); o.t=v.t; return o; }
-fragment Depth fs_main(Out in [[stage_in]], depth2d<float> tex0 [[texture(0)]]) { return {tex0.read(uint2(in.t.zw))}; }
-)";
-inline constexpr char mergeMsl[] = R"(
-#include <metal_stdlib>
-using namespace metal;
-struct In { float2 p [[attribute(0)]]; float4 t [[attribute(1)]]; };
-struct Out { float4 pos [[position]]; float4 t; };
-struct Depth { float z [[depth(any)]]; };
-vertex Out vs_main(In v [[stage_in]]) { Out o; o.pos=float4(v.p,0.0,1.0); o.t=v.t; return o; }
-fragment Depth fs_main(Out in [[stage_in]], depth2d<float> tex0 [[texture(0)]], depth2d<float> tex1 [[texture(1)]]) {
-    const float still=tex0.read(uint2(in.t.xy));
-    const float moving=in.t.z<0.0?1.0:tex1.read(uint2(max(in.t.zw,float2(0.0))));
-    return {min(still,moving)};
-}
-)";
+/// What a view asks for, the most needed first, at most `room`: two levels above every page the picture reads, one that
+/// covers it and its neighbours, for what comes into the picture before its own page is drawn; the pages it reads (the
+/// first `direct`); then their neighbours, for the filter at the edge of a page. Around the eye the coarsest `eyes`
+/// levels always stand, so a quick turn of the head finds shadows there. `scratch`: see VirtualShadowPages.
+struct Ask { int view = 0; size_t direct = 0; double eyeX = 0, eyeY = 0; int eyes = 0; size_t room = 0; int more = 0; };
+void ask(const Frame& space, std::span<const SunVsmRequest> seen, const Ask& ask, std::vector<int>& scratch, std::vector<Request>& out);
+
+/// The matrix and the axes of a block. `eye`: from the anchor in the world, metres.
+SunVirtualShadowRegion region(const SunVsmProjection& light, const Block& block, const SunVirtualShadowsFrame& frame, float3 eye, bool zeroToOne);
 } // namespace sun_virtual_shadows
 
 class SunVirtualShadows {
@@ -249,33 +194,16 @@ public:
         const size_t side = size_t(own::kScratch) * kSunVsmPageTexels, quads = size_t(config.pages);
         auto budget = dev.acquireGpuAllocationBudget();
         const size_t bytes = layout_.depthBytes() * (config.moving ? 2 : 1) + side * side * 4 + kTableBytes +
-                             quads * (4 * sizeof(Corner) * 2 + 6 * sizeof(uint16_t));
+                             quads * (4 * 24 * 2 + 6 * sizeof(uint16_t));
         if (!budget || !budget->reserve(bytes)) return false;
         dev_ = &dev; budget_ = std::move(budget); charged_ = bytes; flip_ = dev.info().renderTargetFlipY;
         if (!cache_.initialize(config.pages) ||
             !table_.initialize(own::Policy::tilesX, own::Policy::tilesY, 1, own::Policy::layers)) return false;
         slots_.resize(size_t(config.pages));
-        const auto depth = [&](int w, int h, const char* label) {
-            gfx::TextureDesc d; d.width = w; d.height = h; d.format = gfx::PixelFormat::Depth; d.renderTarget = true;
-            d.filter = gfx::Filter::Nearest; d.mipLevels = 1; d.label = label;
-            return dev.createTexture(d);
-        };
-        atlas_ = depth(layout_.width(), layout_.height(), "virtual sun shadows");
-        if (config.moving) still_ = depth(layout_.width(), layout_.height(), "virtual sun shadows, still casters");
-        scratch_ = depth(int(side), int(side), "virtual sun shadows, region");
-        tableGpu_ = table_.createGpuTexture(dev, true);
-        if (!atlas_.valid() || (config.moving && !still_.valid()) || !scratch_.valid() || !tableGpu_.valid()) return false;
-        if (!pipeline(own::copyFs, own::copyMsl, 1, copy_) || (config.moving && !pipeline(own::mergeFs, own::mergeMsl, 2, merge_))) return false;
-        std::vector<uint16_t> order;
-        for (size_t i = 0; i < quads; ++i) for (int k : {0, 1, 2, 0, 2, 3}) order.push_back(uint16_t(i * 4 + size_t(k)));
-        for (auto& b : corners_) {
-            gfx::BufferDesc d; d.type = gfx::BufferType::Vertex; d.usage = gfx::Usage::Dynamic; d.size = quads * 4 * sizeof(Corner);
-            d.label = "virtual sun shadow tiles"; d.discardOnUpdate = true;
-            b = dev.createBuffer(d);
-        }
-        order_ = dev.createBuffer({gfx::BufferType::Index, gfx::Usage::Immutable, order.size() * sizeof(uint16_t), order.data(), "virtual sun shadow tile order"});
-        for (auto& v : views_) if (!v.feedback.initialize(dev, config.feedbackWidth, config.feedbackHeight, &config_.point)) return false;
-        ready_ = corners_[0].valid() && corners_[1].valid() && order_.valid();
+        if (!card_.make(dev, {layout_.columns, layout_.width(), layout_.height(), int(side), flip_}, config.pages, config.moving,
+                        own::Policy::tilesX, own::Policy::tilesY, own::Policy::layers)) return false;
+        for (auto& v : views_) if (!v.feedback.initialize(dev, config.feedbackWidth, config.feedbackHeight, &config_.asks)) return false;
+        ready_ = card_.whole();
         return ready_;
     }
     bool ready() const { return ready_; }
@@ -345,24 +273,29 @@ public:
         cells_.clear();
         for (const auto& j : jobs_) cells_.push_back({j.page, j.allocation.physicalSlice});
         size_t missingNext = 0;
-        for (const auto& r : requests_) {
-            const auto a = cache_.resolve(r.page);
-            if (!a.valid()) { ++stats_.missing; missingNext += r.page.view != shown_; continue; }
-            Slot& s = slots_[size_t(a.physicalSlice)];
+        cache_.resolve(requests_, found_);
+        for (size_t i = 0; i < requests_.size(); ++i) {
+            const auto& r = requests_[i];
+            const int slot = found_[i];
+            if (slot < 0) { ++stats_.missing; missingNext += r.page.view != shown_; continue; }
+            Slot& s = slots_[size_t(slot)];
             s.wanted = serial_;
             if (!s.dirty) continue;
             missingNext += r.page.view != shown_;
-            if (cells_.size() < size_t(config_.pagesPerFrame)) cells_.push_back({r.page, a.physicalSlice});
+            if (cells_.size() < size_t(config_.pagesPerFrame)) cells_.push_back({r.page, slot});
         }
 
         // Still casters: regions, then their tiles.
         bool written = true;
         if (!cells_.empty()) {
-            written = regions(drawStill, false) && tiles(config_.moving ? still_ : atlas_, copy_, 0, cells_, false);
+            written = regions(drawStill, false) && tiles(config_.moving, cells_, false);
+            good_.clear();
+            for (size_t i = 0; i < jobs_.size(); ++i) good_.push_back(written && cells_[i].x >= 0);
+            cache_.finish(jobs_, good_);
             for (size_t i = 0; i < cells_.size(); ++i) {
                 const Cell& c = cells_[i];
                 const bool ok = written && c.x >= 0;
-                if (i < jobs_.size() && !cache_.finish(jobs_[i], ok)) continue;
+                if (i < jobs_.size() && !good_[i]) continue;
                 if (!ok) { ++stats_.deferred; continue; }
                 slots_[size_t(c.slot)] = {c.page, serial_, false, false, true};
                 ++stats_.drawn;
@@ -392,7 +325,7 @@ public:
                 }
             }
             if (!tiles_.empty()) {
-                written = tiles(atlas_, merge_, 1, tiles_, true);
+                written = tiles(false, tiles_, true);
                 for (const auto& c : tiles_) {
                     Slot& s = slots_[size_t(c.slot)];
                     if (written) { s.fresh = false; s.moved = c.x >= 0; }
@@ -405,7 +338,7 @@ public:
         }
 
         table_.rebuild(cache_.residency());
-        if (table_.pendingRows()) table_.flush(dev, tableGpu_, kTableBytes);
+        if (table_.pendingRows()) table_.flush(dev, card_.table(), kTableBytes);
         stats_.answered = views_[size_t(shown_)].feedback.stats().consumedFence;
         stats_.requests = requests_.size(); stats_.resident = cache_.stats().resident;
         View& next = views_[size_t(1 - shown_)];
@@ -421,14 +354,13 @@ public:
         return pack();
     }
 
-    /// What the shader reads. pages.depthRange.w is 0 when there is nothing: sunVirtualShadow() gives the fallback.
+    /// What the shader reads. pages.depthRange.w is 0 when there is nothing: sun_own.light() gives the fallback.
     const SunVirtualShadowsUniforms& uniforms() const { return uniforms_; }
-    gfx::TextureHandle atlas() const { return atlas_; }
-    gfx::TextureHandle table() const { return tableGpu_; }
+    gfx::TextureHandle atlas() const { return card_.atlas(); }
+    gfx::TextureHandle table() const { return card_.table(); }
     /// Inside a pass, also when render() gave false: a sampler needs a texture of its kind.
     void bind(gfx::Device& dev, int atlasSlot, int tableSlot, int uniformSlot) const {
-        dev.setTexture(atlasSlot, atlas_); dev.setTexture(tableSlot, tableGpu_);
-        dev.setUniforms(uniformSlot, &uniforms_, sizeof uniforms_);
+        card_.bind(dev, atlasSlot, tableSlot, uniformSlot, &uniforms_, sizeof uniforms_);
     }
 
     /// After a pass that wrote the depth of the picture, or of its ground: which pages it needs. The answer comes some
@@ -445,65 +377,22 @@ public:
     /// The sun the shadows are drawn for, in the world: light with it and they meet their casters exactly.
     float3 shownSun() const { return views_[size_t(shown_)].sun; }
 
-    /// float sunVirtualShadow(vec3 p, vec3 n, float fallback): 1 lit, 0 in shadow, `fallback` where no page is ready.
-    /// p: the place from the eye in units of the scene, n: the normal, both in its axes; turn n towards the sun on leaves and grass.
-    /// Give -1 to look into another shadow map only where it is needed. Put it after the block of the host.
-    static std::string glsl(int atlasSlot, int tableSlot, int uniformSlot) {
-        namespace s = sun_vsm_sampling_shader;
-        std::string body = s::glslHelpers();
-        s::once(body, "texelFetch(table,ivec3(p,l),0)", "texelFetch(table,ivec3(p,l+int(u.towardsSun.w)),0)");
-        s::once(body, "retry<3", "retry<8");
-        return std::string(s::glslStruct) + body + "uniform highp sampler2D tex" + std::to_string(atlasSlot) +
-            ";\nuniform highp sampler2DArray tex" + std::to_string(tableSlot) + ";\nlayout(std140) uniform U" + std::to_string(uniformSlot) +
-            " { SunVsmSampleU sunShadowPages; vec4 sunShadowEye; };\n"
-            "float sunVirtualShadow(vec3 p,vec3 n,float fallback){\n"
-            "    if(sunShadowPages.depthRange.w<.5)return fallback;\n"
-            "    p*=sunShadowPages.right.w;\n    float v=sunVsmVisibility(sunShadowPages,p+sunShadowEye.xyz,n,1.e9,length(p)*sunShadowEye.w,tex" + std::to_string(atlasSlot) +
-            ",tex" + std::to_string(tableSlot) + ");\n    return v>=0.0?v:fallback;\n}\n";
-    }
-    /// The same for Metal: float sunVirtualShadow(constant SunVirtualShadowsU& u, float3 p, float3 n, float fallback,
-    /// depth2d<float> atlas, texture2d_array<float,access::read> table). The host declares the arguments in its slots.
-    static std::string msl() {
-        namespace s = sun_vsm_sampling_shader;
-        std::string body = s::metalHelpers();
-        s::once(body, "table.read(uint2(p),uint(l),0)", "table.read(uint2(p),uint(l+int(u.towardsSun.w)),0)");
-        s::once(body, "retry<3", "retry<8");
-        return std::string(s::metalStruct) + body + R"(
-struct SunVirtualShadowsU { SunVsmSampleU pages; float4 eye; };
-inline float sunVirtualShadow(constant SunVirtualShadowsU& u,float3 p,float3 n,float fallback,
-                              depth2d<float> atlas,texture2d_array<float,access::read> table){
-    if(u.pages.depthRange.w<.5)return fallback;
-    p*=u.pages.right.w;
-    const float v=sunVsmVisibility(u.pages,p+u.eye.xyz,n,1.e9,length(p)*u.eye.w,atlas,table);
-    return v>=0.0?v:fallback;
-}
-)";
-    }
-
     /// The host has proven the device idle.
     void releaseAfterIdle() {
         for (auto& v : views_) { v.feedback.releaseAfterIdle(); v.active = false; v.requests.clear(); }
         if (dev_) {
-            for (auto* p : {&copy_, &merge_}) {
-                if (p->pipe.valid()) dev_->destroyPipeline(p->pipe);
-                if (p->shader.valid()) dev_->destroyShader(p->shader);
-                *p = {};
-            }
-            for (auto* b : {&corners_[0], &corners_[1], &order_}) { if (b->valid()) dev_->destroyBuffer(*b); *b = {}; }
-            for (auto* t : {&atlas_, &still_, &scratch_, &tableGpu_}) { if (t->valid()) dev_->destroyTexture(*t); *t = {}; }
+            card_.drop(*dev_);
             if (budget_ && charged_) budget_->retire(charged_, 0);
         }
         budget_.reset(); charged_ = 0; cache_.resetAfterGpuRetired(); table_.clear();
         slots_.clear(); changes_.clear(); requests_.clear(); jobs_.clear();
-        uniforms_ = {}; stats_ = {}; dev_ = nullptr; ready_ = begun_ = false; cleared_ = {}; shown_ = 0; world_ = 0; coarser_ = 0; coarserSince_ = 0;
+        uniforms_ = {}; stats_ = {}; dev_ = nullptr; ready_ = begun_ = false; shown_ = 0; world_ = 0; coarser_ = 0; coarserSince_ = 0;
     }
 
 private:
     static constexpr size_t kTableBytes = size_t(sun_virtual_shadows::Policy::tilesX) * sun_virtual_shadows::Policy::tilesY *
                                           sun_virtual_shadows::Policy::layers * 4;
     static constexpr int kPatience = 90;        // frames until an unfinished step is shown all the same
-    struct Corner { float pos[2], texels[4]; };  // texels: in the atlas, in the scratch target
-    struct Pass { gfx::ShaderHandle shader; gfx::PipelineHandle pipe; };
     struct Slot { Page page; uint64_t wanted = 0; bool dirty = false, moved = false, fresh = false; };
     struct View {       // one position of the sun and one anchor
         SunShadowReceiverFeedback feedback;
@@ -553,9 +442,7 @@ private:
     static constexpr int kViews() { return sun_virtual_shadows::kViews; }
     float pixel() const { return frame_.pixel * std::exp2(coarser_); }
 
-    /// What each view asks for, the most needed first: two levels above every page the picture reads, one that covers
-    /// it and its neighbours, for what comes into the picture before its own page is drawn; the pages it reads; then
-    /// their neighbours, for the filter at the edge of a page. While the next view is filled each has half of the pool.
+    /// While the next view is filled each has half of the pool.
     void ask(const sun_virtual_shadows::Frame& space) {
         requests_.clear();
         const size_t room = size_t(config_.pages) / (views_[0].active && views_[1].active ? 2 : 1);
@@ -563,42 +450,9 @@ private:
             const int i = k ? 1 - shown_ : shown_;
             const View& v = views_[size_t(i)];
             if (!v.active) continue;
-            auto& list = wanted_; list.clear();
-            for (size_t n = 0; n < v.requests.size(); ++n) {
-                const auto& r = v.requests[n];
-                const int rank = n < v.direct ? 2 << 24 : 0;
-                list.push_back({{i, r.page}, rank + std::min(r.priority, (1 << 24) - 1)});
-                const SunVsmPage up{r.page.level + 2, sunVsmFloorDiv(r.page.x, 4), sunVsmFloorDiv(r.page.y, 4)};
-                if (up.level < kSunVsmLevels) list.push_back({{i, up}, rank + (1 << 24)});
-            }
-            // Around the eye the coarse levels always stand, so a quick turn of the head finds shadows there.
-            const float3 eye = local(v, frame_.eye); const auto q = v.feedback.projection().project(eye);
-            for (int l = kSunVsmLevels - (config_.pages < 512 ? 2 : 4); l < kSunVsmLevels; ++l) {
-                const SunVsmPage at = space.views[size_t(i)].pageAt(q.x, q.y, l);
-                if (at.valid()) for (int64_t y = -1; y <= 1; ++y) for (int64_t x = -1; x <= 1; ++x)
-                    list.push_back({{i, {l, at.x + x, at.y + y}}, (2 << 24) - 1});
-            }
-            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page ? a.priority > b.priority : a.page < b.page; });
-            list.erase(std::unique(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.page == b.page; }), list.end());
-            std::erase_if(list, [&](const auto& r) { return !space.contains(r.page); });
-            std::sort(list.begin(), list.end(), [](const auto& a, const auto& b) { return a.priority != b.priority ? a.priority > b.priority : a.page < b.page; });
-            if (list.size() > room) list.resize(room);
-            for (auto& r : list) { if (!k) r.priority += 4 << 24; requests_.push_back(r); }
+            const auto q = v.feedback.projection().project(local(v, frame_.eye));
+            sun_virtual_shadows::ask(space, v.requests, {i, v.direct, q.x, q.y, config_.pages < 512 ? 2 : 4, room, k ? 0 : 4 << 24}, askScratch_, requests_);
         }
-    }
-
-    bool pipeline(const char* fs, const char* msl, int textures, Pass& out) {
-        gfx::ShaderDesc s;
-        s.glslVertex = sun_virtual_shadows::copyVs; s.glslFragment = fs; s.msl = msl;
-        s.textureSlots = textures; s.uniformSlots = 0; s.requireLinkedProgram = true; s.label = "virtual sun shadow tiles";
-        out.shader = dev_->createShader(s);
-        if (!out.shader.valid()) return false;
-        gfx::PipelineDesc p;
-        p.shader = out.shader; p.attrs[0] = {0, gfx::VertexFormat::Float2, 0}; p.attrs[1] = {1, gfx::VertexFormat::Float4, 8};
-        p.attrCount = 2; p.stride = sizeof(Corner); p.depthOnly = true; p.colorWrite = false;
-        p.depthTest = p.depthWrite = p.depthAlwaysWrite = true; p.cull = gfx::CullMode::None; p.label = s.label;
-        out.pipe = dev_->createPipeline(p);
-        return out.pipe.valid();
     }
 
     /// Pages from below in the scratch target -> its pixels from the top.
@@ -608,85 +462,36 @@ private:
         return {b.x * t, side - b.y * t - h, w, h};
     }
     SunVirtualShadowRegion region(const Block& b, bool moving) const {
-        const View& v = views_[size_t(b.view)]; const auto& p = v.feedback.projection();
-        const float3 eye = local(v, frame_.eye);
-        const auto along = [&](float3 a) { return double(a.x) * eye.x + double(a.y) * eye.y + double(a.z) * eye.z; };
-        const double span = sunVsmPageSpan(b.level), ex = along(p.right), ey = along(p.up), ez = along(p.towardsSun);
-        const double l = double(b.x0) * span - ex, r = double(b.x1 + 1) * span - ex, d = double(b.y0) * span - ey, u = double(b.y1 + 1) * span - ey;
-        SunVirtualShadowRegion out;
-        out.rect = rect(b); out.level = b.level; out.texel = float(sunVsmTexel(b.level)); out.moving = moving;
-        out.right = toScene(p.right); out.up = toScene(p.up); out.sun = toScene(p.towardsSun);
-        out.centreX = float((l + r) / 2); out.centreY = float((d + u) / 2); out.halfX = float((r - l) / 2); out.halfY = float((u - d) / 2);
-        const double range = double(p.maxLightZ) - p.minLightZ, zs = dev_->info().clipDepthZeroToOne ? 1 : 2, z0 = zs - 1;
-        const auto row = [&](int i, float3 a, double scale, double shift) {
-            scale *= frame_.unit;
-            out.clip.at(i, 0) = float(a.x * scale); out.clip.at(i, 1) = float(a.y * scale); out.clip.at(i, 2) = float(a.z * scale); out.clip.at(i, 3) = float(shift);
-        };
-        row(0, out.right, 2 / (r - l), -(r + l) / (r - l));
-        row(1, out.up, 2 / (u - d), -(u + d) / (u - d));
-        row(2, out.sun, -zs / range, zs * (double(p.maxLightZ) - ez) / range - z0);
+        const View& v = views_[size_t(b.view)];
+        auto out = sun_virtual_shadows::region(v.feedback.projection(), b, frame_, local(v, frame_.eye), dev_->info().clipDepthZeroToOne);
+        out.rect = rect(b); out.moving = moving;
         return out;
     }
     /// Lays cells_ out and has the host draw them into the scratch target. A block it refuses loses its place.
     bool regions(const Draw& draw, bool moving) {
         sun_virtual_shadows::gather(cells_, blocks_);
         if (!draw || blocks_.empty()) return false;
-        gfx::RenderTargetPassDesc pass;
-        pass.depth.texture = scratch_; pass.depth.clear = true; pass.clearDepth = 1; pass.requireLinkedPrograms = true;
-        if (!dev_->beginRenderTargets(pass)) return false;
-        for (const auto& b : blocks_) {
-            const auto r = region(b, moving);
-            dev_->setViewport(r.rect); dev_->setScissor(r.rect);
-            if (!draw(*dev_, r))
+        rects_.clear();
+        for (const auto& b : blocks_) rects_.push_back(rect(b));
+        if (!card_.regions(*dev_, rects_, [&](int i) {
+            const auto& b = blocks_[size_t(i)];
+            if (!draw(*dev_, region(b, moving)))
                 for (auto& c : cells_)
                     if (c.x >= b.x && c.x <= b.x + int(b.x1 - b.x0) && c.y >= b.y && c.y <= b.y + int(b.y1 - b.y0)) c.x = c.y = -1;
-        }
-        dev_->setScissor({});
-        dev_->endPass();
+        })) return false;
         (moving ? stats_.movingRegions : stats_.regions) = blocks_.size();
         return true;
     }
-    /// Copies cells to their tiles of `target`: from the scratch target, or (merge) that over the still depth.
-    bool tiles(gfx::TextureHandle target, const Pass& with, int buffer, std::span<const Cell> cells, bool merge) {
-        constexpr int t = kSunVsmPageTexels, side = sun_virtual_shadows::kScratch * t;
-        corner_.clear();
-        const float w = float(layout_.width()), h = float(layout_.height());
-        for (const auto& c : cells) {
-            if (c.x < 0 && !merge) continue;
-            const auto r = layout_.pageRect(c.slot);
-            // Rows of a texture run up on GL and down on the others; a page is stored with its own bottom at the
-            // lower edge on the screen in both.
-            const float x0 = float(r.x), x1 = x0 + t, low = flip_ ? float(r.y + t) : h - float(r.y + t), high = flip_ ? float(r.y) : low + t;
-            const float sx = float(c.x * t), slow = flip_ ? float(side - c.y * t) : float(c.y * t), shigh = flip_ ? slow - t : slow + t;
-            const auto put = [&](bool right, bool top) {
-                const float x = right ? x1 : x0, y = top ? high : low;
-                const float a = c.x < 0 ? -1.f : right ? sx + t : sx, b = c.x < 0 ? -1.f : top ? shigh : slow;
-                corner_.push_back({{x / w * 2 - 1, flip_ ? 1 - y / h * 2 : y / h * 2 - 1}, {x, y, a, b}});
-            };
-            put(false, false); put(true, false); put(true, true); put(false, true);
-        }
-        if (corner_.empty()) return true;
-        dev_->updateBuffer(corners_[size_t(buffer)], corner_.data(), corner_.size() * sizeof(Corner));
-        bool& was = cleared_[target == atlas_ ? 0 : 1];
-        gfx::RenderTargetPassDesc pass;
-        pass.depth.texture = target; pass.depth.clear = !was; pass.clearDepth = 1; pass.requireLinkedPrograms = true;
-        if (!dev_->beginRenderTargets(pass)) return false;
-        was = true;
-        dev_->setViewport({0, 0, layout_.width(), layout_.height()}); dev_->setScissor({0, 0, layout_.width(), layout_.height()});
-        bool ok = dev_->setPipelineChecked(with.pipe);
-        if (ok) {
-            dev_->setVertexBuffer(corners_[size_t(buffer)]); dev_->setIndexBuffer(order_);
-            if (merge) { dev_->setTexture(0, still_); dev_->setTexture(1, scratch_); } else dev_->setTexture(0, scratch_);
-            ok = dev_->drawIndexedChecked(uint32_t(corner_.size() / 4 * 6), 0, 0, 1, true);
-        }
-        dev_->setScissor({});
-        dev_->endPass();
-        return ok;
+    /// Copies cells to their tiles of the atlas, or of that of still casters: from the scratch target, or (merge) that over the still depth.
+    bool tiles(bool still, std::span<const Cell> cells, bool merge) {
+        places_.clear();
+        for (const auto& c : cells) places_.push_back({c.slot, c.x, c.y});
+        return card_.tiles(*dev_, places_, still, merge);
     }
     bool pack() {
         const View& v = views_[size_t(shown_)]; const auto& p = v.feedback.projection();
         const uint64_t fence = dev_->gpuSubmissionFence();
-        const SunVsmDepthBinding binding{atlas_, tableGpu_, layout_, v.feedback.frame(), fence, flip_};
+        const SunVsmDepthBinding binding{card_.atlas(), card_.table(), layout_, v.feedback.frame(), fence, flip_};
         SunVirtualShadowsUniforms u;
         if (!sunVsmPackSampling(binding, p, fence, 1, 1, dev_->info().clipDepthZeroToOne, config_.normalBias, u.pages)) return false;
         const auto turn = [&](float4& a, float w) { const float3 s = toScene({a.x, a.y, a.z}); a = {s.x, s.y, s.z, w}; };
@@ -705,21 +510,20 @@ private:
     SunVsmAtlasLayout layout_;
     sun_virtual_shadows::Cache cache_;
     gfx::VirtualTexturePageTable table_;
-    gfx::TextureHandle atlas_, still_, scratch_, tableGpu_;
-    Pass copy_, merge_;
-    std::array<gfx::BufferHandle, 2> corners_;
-    gfx::BufferHandle order_;
+    ShadowTilesCard card_;
     std::array<View, sun_virtual_shadows::kViews> views_;
     std::vector<Slot> slots_;
     std::vector<SunVirtualShadowMover> changes_;
-    std::vector<sun_virtual_shadows::Request> requests_, wanted_;
+    std::vector<sun_virtual_shadows::Request> requests_;
+    std::vector<int> askScratch_, found_;
+    std::vector<uint8_t> good_;
     std::vector<sun_virtual_shadows::Cache::Job> jobs_;
     std::vector<Cell> cells_, tiles_;
     std::vector<Block> blocks_;
-    std::vector<Corner> corner_;
+    std::vector<gfx::Rect> rects_;
+    std::vector<ShadowTilesCard::Cell> places_;
     SunVirtualShadowsUniforms uniforms_;
     SunVirtualShadowsStats stats_;
-    std::array<bool, 2> cleared_{};
     uint64_t serial_ = 0, epoch_ = 0, world_ = 0;
     int shown_ = 0;
     float coarser_ = 0;

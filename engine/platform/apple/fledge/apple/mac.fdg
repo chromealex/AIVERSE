@@ -1,0 +1,448 @@
+// The window of macOS with a layer for Metal, its events and the turns of the program. Everything runs on the main thread inside `run`, which ends with
+// the program. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use apple/events as e
+use objc
+
+// What the program wishes, as the host tells it
+const WIDTH = 0
+const HEIGHT = 1
+const LEAST_WIDTH = 2
+const LEAST_HEIGHT = 3
+const RESIZABLE = 4
+const KEEP_ASPECT = 5
+const MODE = 6 // 1 maximized, 2 the whole screen
+const MAY_FILL = 7 // the person may ask for the whole screen
+const SHARP = 8 // all pixels of a Retina screen
+const RED = 9
+const GREEN = 10
+const BLUE = 11
+const TURNS = 12 // in a second
+const UNCAPPED = 13 // a benchmark: as many as there can be
+const WISHES = 14
+
+const MAXIMIZED = 1.0
+const FULLSCREEN = 2.0
+
+// WindowPresence
+const IN_FRONT = 0
+const HIDDEN = 2
+
+// AppKit
+const TITLED = 1
+const CLOSABLE = 2
+const MINIATURIZABLE = 4
+const CAN_RESIZE = 8
+const FILLS_SCREEN = 0x4000
+const BUFFERED = 2
+const PRIMARY = 0x80 // of NSWindowCollectionBehavior
+const NEVER_FULL = 0x200
+const TRACKING = 0x282 // moves, always, what is seen
+const REDRAWS_IN_RESIZE = 2
+const REGULAR = 0
+const ACCESSORY = 1
+const COMMAND = 0x100000
+const WORKS = 0xff00ffffff // NSActivityUserInitiated | NSActivityLatencyCritical
+const SUPPORT_FOLDER = 14
+
+struct Host {
+	configure: fn()
+	wish: fn(int) -> f64 // after `configure`
+	opened: fn(ptr, ptr) // the window and the layer: the device is made, the program starts
+	sized: fn(f64, f64, f64) // width and height in points, pixels in a point
+	happened: fn(int, f32, f32, f32, f32, long, int)
+	file: fn(str)
+	edges: fn(f64, f64, f64, f64) // what the camera of the screen takes: left, top, right, bottom
+	filled: fn(bool)
+	ended: fn() -> bool
+	turn: fn()
+	stop: fn() // the window goes away
+	left: fn() // the pointer is free again
+	closed: fn()
+}
+
+struct Mac {
+	host: Host
+	wish: [f64]
+	presence: int
+	app: objc.id
+	window: objc.id
+	view: objc.id
+	timer: objc.id
+	works: objc.id
+	above: objc.id // the class of the view, whose methods call those of NSView
+	open: bool
+	done: bool
+}
+
+fn _truth(m: Mac, i: int) -> bool { return m.wish[i]!=0.0 }
+
+// ---- the view
+
+fn _measure(m: Mac, view: objc.id) {
+	let b = a.bounds(view)
+	let window = a.window_of(view)
+	let scale = objc.is_nil(window)||!_truth(m, SHARP) ? 1.0 : a.scale_of(window)
+	m.host.sized(b.width, b.height, scale)
+	a.set_layer_scale(a.layer_of(view), scale)
+}
+
+// The functions that read an event are apart from those that tell the host about it: what a function makes ends with it only when it calls nothing of
+// the host. So the methods get their events as `ptr`, and none is held after its method.
+struct Mouse {
+	x: f64
+	y: f64
+	dx: f64
+	dy: f64
+	flags: long
+}
+
+fn _point(view, event: objc.id) -> a.Pair { return a.place_in(view, a.place_of(event).x, a.place_of(event).y, objc.nil()) }
+
+fn _read_mouse(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	return Mouse { x: p.x, y: p.y, dx: a.delta_x(ev), dy: a.delta_y(ev), flags: a.flags(ev) }
+}
+
+fn _read_wheel(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	let k = f32(a.is_precise(ev) ? 0.1 : 1.0)
+	return Mouse { x: p.x, y: p.y, dx: f64(f32(a.scroll_x(ev))*k), dy: f64(f32(a.scroll_y(ev))*k), flags: a.flags(ev) }
+}
+
+fn _read_pinch(view, event: ptr) -> Mouse {
+	let ev = objc.borrow(event)
+	let p = _point(objc.borrow(view), ev)
+	return Mouse { x: p.x, y: p.y, dx: 0.0, dy: f64(f32(a.magnification(ev))*10.0), flags: 0 }
+}
+
+fn _tell(m: Mac, p: Mouse, kind, button: int) {
+	m.host.happened(kind, f32(p.x), f32(p.y), f32(p.dx), f32(p.dy), button, e.modifiers(p.flags))
+}
+
+fn _mouse(m: Mac, view, event: ptr, kind, button: int) { _tell(m, _read_mouse(view, event), kind, button) }
+
+fn _wheel(m: Mac, view, event: ptr) { _tell(m, _read_wheel(view, event), e.MOUSE_WHEEL, 0) }
+
+fn _pinch(m: Mac, view, event: ptr) { _tell(m, _read_pinch(view, event), e.MOUSE_WHEEL, 0) } // of the trackpad: a wheel
+
+struct Key {
+	code: int
+	flags: long
+	again: bool
+	letters: int
+}
+
+fn _read_key(event: ptr, down: bool) -> Key {
+	let ev = objc.borrow(event)
+	let flags = a.flags(ev)
+	let letters = down&&flags&COMMAND==0 ? int(a.length(a.characters(ev))) : 0
+	return Key { code: a.key_code(ev), flags, again: down&&a.is_repeat(ev), letters }
+}
+
+fn _letter(event: ptr, i: int) -> int { return a.unit(a.characters(objc.borrow(event)), i) }
+
+fn _key(m: Mac, event: ptr, kind: int) {
+	let k = _read_key(event, kind==e.KEY_DOWN)
+	m.host.happened(kind, 0.0, 0.0, 0.0, 0.0, k.code, e.modifiers(k.flags)|(k.again ? e.REPEAT : 0))
+	for i in 0..k.letters {
+		let c = _letter(event, i)
+		if c<32||c==127||c>=0xf700&&c<=0xf8ff { continue } // control and function keys
+		m.host.happened(e.CHAR, 0.0, 0.0, 0.0, 0.0, c, 0)
+	}
+}
+
+// Shift, Control, Option and Command, left and right
+fn _modifier(m: Mac, event: ptr) {
+	let k = _read_key(event, false)
+	let held = e.modifiers(k.flags)
+	let bit = match k.code {
+		56|60 => e.SHIFT
+		59|62 => e.CONTROL
+		58|61 => e.ALT
+		55|54 => e.SUPER
+		_ => 0
+	}
+	if bit!=0 { m.host.happened(held&bit!=0 ? e.KEY_DOWN : e.KEY_UP, 0.0, 0.0, 0.0, 0.0, k.code, held) }
+}
+
+fn _cursor_name() -> ptr { return objc.sel("nemiCursor") }
+
+fn _cursors(m: Mac, view: objc.id) {
+	a.above(view, m.above, objc.sel("resetCursorRects"))
+	let cursor = a.attached(view, _cursor_name())
+	if objc.is_nil(cursor) { return }
+	let b = a.bounds(view)
+	a.add_cursor_area(view, b.x, b.y, b.width, b.height, cursor)
+}
+
+fn _resize(m: Mac, view: objc.id, width, height: f64) {
+	a.above_pair(view, m.above, objc.sel("setFrameSize:"), width, height)
+	_measure(m, view)
+	e.simple(m.host.happened, e.RESIZED)
+}
+
+extern fn _with_size(f: fn(objc.id, f64, f64)) -> ptr = "fdg_objc_block"
+
+fn _yes(self: objc.id) -> bool { return true }
+
+extern fn _with_event(f: fn(ptr, ptr)) -> ptr = "fdg_objc_block"
+
+fn _on(c: objc.id, name: str, f: fn(objc.id, objc.id)) { objc.method(c, name, "v@:@", objc.block2(f)) }
+
+fn _event(c: objc.id, name: str, f: fn(ptr, ptr)) { objc.method(c, name, "v@:@", objc.take(_with_event(f))) }
+
+// ---- the window
+
+// The lower left corner of a window that lies beyond every screen
+fn _beyond(width, height: f64) -> a.Pair {
+	let screens = objc.send(objc.cls("NSScreen"), "screens")
+	var x = 0.0
+	var y = 0.0
+	for i in 0..int(a.count(screens)) {
+		let f = a.frame(a.at(screens, i))
+		x = min(x, f.x)
+		y = min(y, f.y)
+	}
+	return a.Pair { x: x-width-4000.0, y: y-height-4000.0 }
+}
+
+// AppKit keeps windows with a title on a screen; one that nobody shall see needs the place it asked for.
+fn _hidden_class() -> objc.id {
+	let c = objc.subclass("NSWindow", "NemiBackgroundWindow", [])??objc.nil()
+	a.keep_place(c)
+	for name in ["canBecomeKeyWindow", "canBecomeMainWindow"] { objc.method(c, name, "c@:", objc.block1_bool(self => false)) }
+	objc.register(c)
+	return c
+}
+
+fn _start(m: Mac, delegate: objc.id) {
+	m.host.configure()
+	for i in 0..WISHES { push(m.wish, m.host.wish(i)) }
+	let w = m.wish
+	let fills = w[MODE]==FULLSCREEN
+	let style = TITLED|CLOSABLE|MINIATURIZABLE|(_truth(m, RESIZABLE)||fills ? CAN_RESIZE : 0) // AppKit fills the screen only with a window that has it
+	let class = m.presence==HIDDEN ? _hidden_class() : objc.cls("NSWindow")
+	let window = a.new_window(class, 0.0, 0.0, w[WIDTH], w[HEIGHT], style, BUFFERED, false)
+	m.window = window
+	if w[LEAST_WIDTH]>0.0||w[LEAST_HEIGHT]>0.0 { a.set_least_size(window, max(w[LEAST_WIDTH], 1.0), max(w[LEAST_HEIGHT], 1.0)) }
+	if _truth(m, KEEP_ASPECT)&&_truth(m, RESIZABLE) { a.set_aspect(window, w[WIDTH], w[HEIGHT]) }
+	a.set_behavior(window, _truth(m, MAY_FILL)||fills ? PRIMARY : NEVER_FULL)
+	a.set_delegate(window, delegate)
+	a.set_released(window, false)
+	a.set_moves(window, true)
+	a.set_background(window, a.color(w[RED], w[GREEN], w[BLUE], 1.0)) // until the first picture
+	let view = a.new_view(objc.cls("NemiView"), 0.0, 0.0, w[WIDTH], w[HEIGHT])
+	m.view = view
+	a.set_wants_layer(view, true)
+	a.set_redraw(view, REDRAWS_IN_RESIZE)
+	a.add_area(view, a.new_area(objc.cls("NSTrackingArea"), 0.0, 0.0, 0.0, 0.0, TRACKING, view, objc.nil()))
+	a.set_view(window, view)
+	if m.presence==HIDDEN {
+		let f = a.frame(window)
+		let place = _beyond(f.width, f.height)
+		a.set_origin(window, place.x, place.y)
+	} else { a.center(window) }
+	_measure(m, view)
+	m.host.opened(objc.raw(window), objc.raw(a.layer_of(view))) // before events may come
+	m.open = true
+	_show(m)
+	_measure(m, view)
+	_begin(m, delegate)
+}
+
+fn _show(m: Mac) {
+	let window = m.window
+	if m.presence==HIDDEN {
+		a.order_back(window, objc.nil())
+		a.make_first(window, m.view)
+		return
+	}
+	if m.presence!=IN_FRONT { // seen, but the keyboard stays where the person types
+		a.first_front(window)
+		a.make_first(window, m.view)
+		if a.is_active(m.app) { objc.send(m.app, "deactivate") } // `open` may have made it active
+		return
+	}
+	let screen = a.screen_of(window)
+	if m.wish[MODE]==MAXIMIZED&&_truth(m, RESIZABLE)&&!objc.is_nil(screen) {
+		let f = a.visible_frame(screen)
+		a.set_frame(window, f.x, f.y, f.width, f.height, false)
+	}
+	a.order_front(window, objc.nil())
+	a.make_first(window, m.view)
+	a.activate(m.app, true)
+	if m.wish[MODE]==FULLSCREEN { a.toggle_fullscreen(window, objc.nil()) }
+}
+
+// The timer only gives the chance to draw: the screen and the GPU still limit the pictures.
+fn _begin(m: Mac, delegate: objc.id) {
+	let free = _truth(m, UNCAPPED)
+	if free {
+		a.set_sync(a.layer_of(m.view), false)
+		m.works = a.begin_activity(objc.send(objc.cls("NSProcessInfo"), "processInfo"), WORKS, objc.nsstr("Nemi render benchmark"))
+	}
+	let timer = a.timer(free ? 0.001 : 1.0/m.wish[TURNS], delegate, objc.sel("tick"), objc.nil(), true)
+	m.timer = timer
+	a.add_timer(objc.send(objc.cls("NSRunLoop"), "currentRunLoop"), timer, a.constant("NSRunLoopCommonModes"))
+}
+
+fn _still(m: Mac) { if !objc.is_nil(m.timer) { objc.send(m.timer, "invalidate") } }
+
+fn _turn(m: Mac) {
+	if m.host.ended() {
+		_still(m)
+		objc.send1(m.app, "terminate:", objc.nil())
+		return
+	}
+	if a.is_miniaturized(m.window)||!a.is_visible(m.window) { return }
+	let pool = objc.pool()
+	m.host.turn()
+	objc.drain(pool)
+}
+
+fn _edges(m: Mac) {
+	let i = a.safe_insets(a.content_view(m.window)) // top, left, bottom, right
+	m.host.edges(i.y, i.x, i.height, i.width)
+}
+
+fn _files(m: Mac, urls: objc.id) {
+	for i in 0..int(a.count(urls)) {
+		let u = a.at(urls, i)
+		let path = objc.send(u, "path")
+		if a.is_file(u)&&!objc.is_nil(path) { m.host.file(objc.text(path)) }
+	}
+	if m.open&&m.presence==IN_FRONT { a.activate(m.app, true) }
+}
+
+fn _finish(m: Mac) {
+	if !objc.is_nil(m.works) {
+		a.end_activity(objc.send(objc.cls("NSProcessInfo"), "processInfo"), m.works)
+		m.works = objc.nil()
+	}
+	_still(m)
+	if m.done { return } // it may come twice: from the window and from the menu
+	m.done = true
+	m.host.closed()
+}
+
+fn _asked(m: Mac) -> bool {
+	e.simple(m.host.happened, e.QUIT)
+	return true
+}
+
+fn _closing(m: Mac) {
+	_still(m) // before the layer goes away
+	m.host.stop()
+}
+
+fn _filled(m: Mac, on: bool) {
+	m.host.filled(on)
+	_edges(m)
+}
+
+fn _leave(m: Mac) {
+	m.host.left()
+	e.simple(m.host.happened, e.FOCUS_LOST)
+}
+
+// So that Command and Q end the program
+fn _menu() -> objc.id {
+	let bar = objc.new("NSMenu")
+	let item = objc.new("NSMenuItem")
+	let menu = objc.new("NSMenu")
+	a.add_item(bar, item)
+	a.add_item(menu, a.new_menu_item(objc.cls("NSMenuItem"), objc.nsstr("Quit"), objc.sel("terminate:"), objc.nsstr("q")))
+	a.set_submenu(item, menu)
+	return bar
+}
+
+fn run(presence: int, host: Host) {
+	// The program reads its own arguments: AppKit must not take them for documents.
+	a.register_defaults(objc.send(objc.cls("NSUserDefaults"), "standardUserDefaults"), a.dictionary_of(objc.nsstr("NO"), objc.nsstr("NSTreatUnknownArgumentsAsOpen")))
+	let app = a.application()
+	a.set_policy(app, presence==IN_FRONT ? REGULAR : ACCESSORY) // else no icon in the Dock and no menu
+	a.set_menu(app, _menu())
+	let none = objc.nil()
+	let m = Mac { host, wish: [], presence, app, window: none, view: none, timer: none, works: none, above: none, open: false, done: false }
+	// The functions of the classes are made here: they live as long as the function that makes them.
+	let v = objc.subclass("NSView", "NemiView", [])??objc.nil()
+	m.above = v
+	for name in ["isFlipped", "acceptsFirstResponder", "wantsUpdateLayer"] { objc.method(v, name, "c@:", objc.block1_bool(_yes)) }
+	objc.method(v, "makeBackingLayer", "@@:", objc.block1_id(self => objc.send(objc.cls("CAMetalLayer"), "layer")))
+	objc.method(v, "resetCursorRects", "v@:", objc.block1(self => _cursors(m, self)))
+	objc.method(v, "viewDidChangeBackingProperties", "v@:", objc.block1(self => _measure(m, self)))
+	objc.method(v, "setFrameSize:", "v@:{CGSize=dd}", objc.take(_with_size((self, w, h) => _resize(m, self, w, h))))
+	_event(v, "mouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 0))
+	_event(v, "mouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 0))
+	_event(v, "rightMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 1))
+	_event(v, "rightMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 1))
+	_event(v, "otherMouseDown:", (self, ev) => _mouse(m, self, ev, e.MOUSE_DOWN, 2))
+	_event(v, "otherMouseUp:", (self, ev) => _mouse(m, self, ev, e.MOUSE_UP, 2))
+	_event(v, "mouseMoved:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
+	_event(v, "mouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 0))
+	_event(v, "rightMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 1))
+	_event(v, "otherMouseDragged:", (self, ev) => _mouse(m, self, ev, e.MOUSE_MOVE, 2))
+	_event(v, "scrollWheel:", (self, ev) => _wheel(m, self, ev))
+	_event(v, "magnifyWithEvent:", (self, ev) => _pinch(m, self, ev))
+	_event(v, "keyDown:", (self, ev) => _key(m, ev, e.KEY_DOWN))
+	_event(v, "keyUp:", (self, ev) => _key(m, ev, e.KEY_UP))
+	_event(v, "flagsChanged:", (self, ev) => _modifier(m, ev))
+	objc.register(v)
+
+	let c = objc.subclass("NSObject", "NemiAppDelegate", ["NSApplicationDelegate", "NSWindowDelegate"])??objc.nil()
+	_on(c, "applicationDidFinishLaunching:", (self, n) => _start(m, self))
+	objc.method(c, "tick", "v@:", objc.block1(self => _turn(m)))
+	objc.method(c, "applicationShouldTerminateAfterLastWindowClosed:", "c@:@", objc.block2_bool((self, app) => true))
+	// Documents of Finder and of `open -a App file`. At launch they come before the window; the host keeps them.
+	objc.method(c, "application:openURLs:", "v@:@@", objc.block3((self, app, urls) => _files(m, urls)))
+	objc.method(c, "windowShouldClose:", "c@:@", objc.block2_bool((self, w) => _asked(m)))
+	_on(c, "windowWillClose:", (self, n) => _closing(m))
+	_on(c, "windowDidEnterFullScreen:", (self, n) => _filled(m, true))
+	_on(c, "windowDidExitFullScreen:", (self, n) => _filled(m, false))
+	_on(c, "windowDidBecomeKey:", (self, n) => e.simple(m.host.happened, e.FOCUS_GAINED))
+	_on(c, "windowDidResignKey:", (self, n) => _leave(m))
+	_on(c, "applicationWillTerminate:", (self, n) => _finish(m))
+	objc.register(c)
+	let delegate = objc.new("NemiAppDelegate")
+	a.set_delegate(app, delegate) // which keeps no reference: `delegate` is held here
+	objc.send(app, "run")
+}
+
+// ---- what the program asks of the window
+
+fn title(window: ptr, text: str) { a.set_title(objc.borrow(window), objc.nsstr(text)) }
+
+fn fill(window: ptr, on: bool) {
+	let w = objc.borrow(window)
+	if on!=(a.style(w)&FILLS_SCREEN!=0) { a.toggle_fullscreen(w, objc.nil()) }
+}
+
+// `pixels`: red, green, blue and alpha, not multiplied; none for the arrow
+fn cursor(window: ptr, pixels: [u8], width, height, x, y: int) -> bool {
+	let w = objc.borrow(window)
+	let view = a.content_view(w)
+	var next = objc.nil()
+	if len(pixels)>0 {
+		let bitmap = a.new_bitmap(objc.cls("NSBitmapImageRep"), a.no_planes(), width, height, 8, 4, true, false, a.constant("NSDeviceRGBColorSpace"), 2, 4*width, 32)
+		let to = objc.is_nil(bitmap) ? a.no_planes() : a.bitmap_data(bitmap)
+		if a.null(to) { return false }
+		a.copy(to, pixels, len(pixels))
+		let image = a.new_image(objc.cls("NSImage"), f64(width), f64(height))
+		a.add_picture(image, bitmap)
+		next = a.new_cursor(objc.cls("NSCursor"), image, f64(x), f64(y))
+	}
+	a.attach(view, _cursor_name(), next)
+	a.renew_cursors(w, view)
+	objc.send(objc.is_nil(next) ? objc.send(objc.cls("NSCursor"), "arrowCursor") : next, "set")
+	return true
+}
+
+// Holds the pointer and hides it, or gives it back
+fn lock(on: bool) -> bool {
+	if a.ask("CGAssociateMouseAndMouseCursorPosition", on ? 0 : 1)!=0 { return false }
+	if on { a.hide() } else { a.unhide() }
+	return true
+}

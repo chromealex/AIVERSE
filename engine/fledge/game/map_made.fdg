@@ -1,0 +1,185 @@
+// A map with "generate" of its own or of a planet, made out of the seed of the match. The makers (map_maker.fdg) ask what only a map of the game
+// can tell: whether one can walk from here to there, and what is wrong with a match on a planet.
+use game/game_data
+use game/map_grid
+use game/num
+use game/rules_match
+use game/surface
+use game/vec
+use game_data as data
+use game_rows as doc
+use map_maker
+use map_request
+use rules_doc
+
+// The questions of map_build.fdg.
+const _GRID = 0
+const _CELL = 1
+const _CORNER = 2
+const _READY = 3
+const _BLOCK = 4
+const _WAY = 5
+
+struct _Host {
+	rules: game_data.Rules
+	grid: map_grid.MapGrid
+	planet: bool // `grid` is that of a match on a planet
+	starts: [vec.V3]
+	begin: fn(str) -> Begun! // starts a match on this map
+}
+
+// A match on a map: its cells and where the players start.
+struct Begun { grid: map_grid.MapGrid, starts: [vec.V3] }
+
+fn _way(h: _Host, ax, ay, bx, by: int) -> long {
+	let g = h.grid
+	let x = [ax]
+	let y = [ay]
+	map_grid.nearest_passable(g, x, y, game_data.LAYER_GROUND, 8)
+	let x1 = [bx]
+	let y1 = [by]
+	map_grid.nearest_passable(g, x1, y1, game_data.LAYER_GROUND, 8)
+	let from = map_grid.cell_center(g, x[0], y[0])
+	let path: [vec.V3] = []
+	if !map_grid.find_path(g, from, map_grid.cell_center(g, x1[0], y1[0]), game_data.LAYER_GROUND, path, g.w*g.h*2, 0, false) { return -1 }
+	if len(path)>0&&map_grid.cell_of(g, path[len(path)-1])!=map_grid.index(g, x1[0], y1[0]) { return -1 }
+	var length: long = 0
+	var last = from
+	for p in path {
+		length += num.steps(h.planet ? vec.length(p-last) : vec.length2(vec.ground(p-last)))
+		last = p
+	}
+	return length
+}
+
+fn _ready(h: _Host) {
+	let t = h.rules.terrain
+	if t.model!=game_data.TerrainModel.Heightfield { return }
+	let g = h.grid
+	g.slope_limit[0] = map_grid.slope_units(t.max_slope_ground)
+	g.sand_limit = map_grid.slope_units(t.max_slope_sand<num.zero() ? t.max_slope_ground : t.max_slope_sand)
+	g.build_limit = map_grid.slope_units(t.build_slope)
+	for k in 0..min(len(t.slope_classes), 15) { g.slope_limit[k+1] = map_grid.slope_units(t.slope_classes[k]) }
+	map_grid.enable_heightfield(g, h.rules.level_height)
+}
+
+fn _answer(h: _Host, what: int, a, b, c, d: long) -> long {
+	let i = int(a)
+	if what==_GRID {
+		h.planet = false
+		h.grid = map_grid.new_map_grid()
+		map_grid.map_grid_init(h.grid, i, int(b))
+		if h.rules.terrain.model==game_data.TerrainModel.Heightfield { h.grid.corner = array(int((a+1)*(b+1)), 0) }
+	} else if what==_CELL {
+		let dug = game_data.find_diggable(h.rules, int(b))
+		h.grid.flags[i] = dug>=0 ? 0 : map_grid.cell_flags_from_char(int(b))
+		if dug>=0 { h.grid.dig[i] = dug+1 }
+		h.grid.level[i] = int(c)
+	} else if what==_CORNER {
+		h.grid.corner[i] = int(b)
+	} else if what==_READY {
+		_ready(h)
+	} else if what==_BLOCK {
+		map_grid.block(h.grid, i, int(b), int(c), int(d), 1)
+	} else if what==_WAY {
+		if !h.planet { return _way(h, i, int(b), int(c), int(d)) }
+		let g = h.grid
+		let from = map_grid.cell_of(g, h.starts[i])
+		let to = map_grid.cell_of(g, h.starts[int(b)])
+		return _way(h, from%g.w, from/g.w, to%g.w, to/g.w)
+	}
+	return 0
+}
+
+fn _started(h: _Host, text: str) -> str {
+	if let m = h.begin(text) {
+		h.planet = true
+		h.grid = m.grid
+		h.starts = m.starts
+		return ""
+	} else why {
+		return why=="" ? "error" : why
+	}
+}
+
+// Where the players of a match on a planet start.
+fn starts(ground: surface.Surface, r: rules_doc.Book[num.Num], players: doc.At) -> [vec.V3]! {
+	let out: [vec.V3] = []
+	for p in rules_doc.items(r, players) {
+		let at = rules_doc.at(r, p, "start")
+		let body = surface.find_body(ground, rules_doc.text(r, at, "body", ""))
+		let x = rules_doc.number(r, at, "x", num.zero())?
+		let y = rules_doc.number(r, at, "y", num.zero())?
+		push(out, surface.anchor(body)+surface.face_point(ground, body, int(rules_doc.whole(r, at, "face", 0)?), x, y, true))
+	}
+	return out
+}
+
+// The rules as the makers of maps see them.
+fn _facts(r: game_data.Rules) -> map_request.MapFacts {
+	var plain = 0
+	var gold = 0
+	var gem = 0
+	for d in r.diggables {
+		if len(d.yields)==0 { plain = plain==0 ? d.ch : plain } else if d.infinite&&gem==0 { gem = d.ch } else if gold==0 { gold = d.ch }
+	}
+	let t = r.terrain
+	return map_request.MapFacts {
+		walk: num.steps(t.max_slope_ground), build: num.steps(t.build_slope), walk_units: map_grid.slope_units(t.max_slope_ground), build_units: map_grid.slope_units(t.build_slope),
+		plain, gold, gem, levels: t.model==game_data.TerrainModel.Levels, smooth: t.model==game_data.TerrainModel.Heightfield, kits: any(r.factions, f => len(f.start)>0), exact: !feature("float")
+	}
+}
+
+fn _thing(r: game_data.Rules, i: int, below: bool) -> map_request.MapThing {
+	let u = r.types[i]
+	var worker = -1
+	for p in u.produces {
+		if worker<0&&r.types[p].worker&&!r.types[p].structure { worker = p }
+	}
+	let doors = u.portal_interval>num.zero()
+	return map_request.MapThing {
+		tags: unchecked(long(u.tags)), amount: num.steps(u.resource_amount), wide: u.footprint_w, high: u.footprint_h, resource: u.resource_node, field: u.field_spawn_res,
+		garrison: u.garrison_max, worker, building: u.structure, key: u.key, below, wanders: u.wanders,
+		yard: u.garrison_max>0||doors||u.claimed_by_territory, neutral: u.capture_time>num.zero()||u.garrison_max>0||u.capturable||u.claimed_by_territory||doors,
+		rock: u.terrain_req==game_data.TerrainReq.Rock, orbit: (u.layer&game_data.LAYER_ORBIT)!=0
+	}
+}
+
+fn wanted(map_: data.Node) -> bool {
+	if data.member(map_, "generate").kind==data.OBJECT { return true }
+	let bodies = data.member(data.member(map_, "world"), "bodies")
+	return bodies.kind==data.LIST&&any(bodies.items, b => data.member(b, "generate").kind==data.OBJECT)
+}
+
+// MapGen::Facts marks all foundation types in a single pass.
+fn _rules(both: rules_doc.Book[num.Num], r: game_data.Rules, begin: fn(str) -> Begun!) -> map_request.Rules[num.Num] {
+	let below = array(len(r.types),false)
+	for t in r.types {
+		if t.place_on>=0&&t.place_on<len(below) { below[t.place_on] = true }
+	}
+	let h = _Host { rules: r, grid: map_grid.new_map_grid(), planet: false, starts: [], begin }
+	let root = doc.At { row: 0 }
+	let letters: [u8] = []
+	for d in r.diggables { push(letters, d.ch) }
+	return map_request.Rules {
+		b: both, rules: rules_doc.at(both, root, "rules"), facts: _facts(r), things: map(range(0, len(r.types)), i => _thing(r, i, below[i])), names: map(r.types, t => t.id),
+		resources: map(r.resources, x => x.id), fields: map(r.resources, x => x.field), tags: r.tag_names, letters,
+		ask: (what, a, b, c, d) => _answer(h, what, a, b, c, d), tell: text => _started(h, text)
+	}
+}
+
+// Direct generateMap takes its own request and optional terrain layer IDs.
+// It keeps the requested seat count even if the template has fewer players.
+fn generate(b: rules_doc.Book[num.Num], r: game_data.Rules, seed: u64, players: int, begin: fn(str) -> Begun!) -> data.Node! {
+	let root = doc.At { row: 0 }
+	let request = map_request.request(b,rules_doc.at(b,root,"request"),seed,players)?
+	let made = map_maker.make(_rules(b,r,begin), rules_doc.at(b,root,"map"), request, rules_doc.at(b,root,"visual"))?
+	return data.parse(data.write(made))?
+}
+
+// `both` is a document with "rules" and "map"; the map as it is played, or nothing if it stays as it is.
+fn made(both: rules_doc.Book[num.Num], r: game_data.Rules, seed: u64, players: int, begin: fn(str) -> Begun!) -> data.Node! {
+	let root = doc.At { row: 0 }
+	let all = _rules(both,r,begin)
+	return map_maker.apply(all, rules_doc.at(both, root, "map"), seed, players)?
+}

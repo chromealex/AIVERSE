@@ -1,0 +1,271 @@
+// apps/headless/main.cpp. No argv[0]. The host resolves the default skirmish
+// directory and passes the NEMI_PLANET_HPA default before parsing CLI overrides.
+use game/num
+use game_data
+use real
+
+struct Args {
+	project, map_file, replay, record: str
+	desync_report, desync_diff_a, desync_diff_b: str
+	desync_at: long
+	desync_detail: int
+	desync_state: bool
+	generate, symmetry, gen_out, gen_params, generated_path: str
+	players: int
+	seed: u64
+	max_seconds: long
+	save_file, load_file: str
+	save_at, restore_at, restore_ticks: long
+	verify_restore, cow_snapshots: bool
+	bench_paths, bench_clear, bench_nav, bench_body, bench_group, bench_flow, planet_hpa, vision_debug: int
+	bench_ratio: num.Num
+	checksum_log, tick_times: str
+	workers: int
+	profile, quiet, dump, lua_twin_parity, require_twins: bool
+	twin_ticks: u64
+	playtest, playtest_report, softlock: str
+	difficulty: int
+	stuck_seconds, dead_end_seconds, idle_seconds, frozen_seconds: f64
+	playtest_frames, playtest_twin: bool
+}
+
+fn usual(default_project: str) -> Args = Args {
+	project: default_project, map_file: "", replay: "", record: ""
+	desync_report: "", desync_diff_a: "", desync_diff_b: "", desync_at: 4294967295, desync_detail: 2, desync_state: false
+	generate: "", symmetry: "auto", gen_out: "", gen_params: "", generated_path: "", players: 0, seed: 1, max_seconds: 1800
+	save_file: "", load_file: "", save_at: 0, restore_at: 0, restore_ticks: 100, verify_restore: false, cow_snapshots: false
+	bench_paths: 0, bench_clear: 0, bench_nav: 0, bench_body: -1, bench_group: 0, bench_flow: -1, planet_hpa: -1, vision_debug: 0, bench_ratio: num.zero()
+	checksum_log: "", tick_times: "", workers: -1, profile: false, quiet: false, dump: false
+	lua_twin_parity: false, require_twins: false, twin_ticks: 1200
+	playtest: "", playtest_report: "", softlock: "", difficulty: 1
+	stuck_seconds: -1.0, dead_end_seconds: -1.0, idle_seconds: -1.0, frozen_seconds: -1.0, playtest_frames: true, playtest_twin: true
+}
+
+fn _first(s: str) -> int {
+	var i = 0
+	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
+	return i
+}
+
+fn _sign(s: str, i: int) -> int = i<len(s)&&(s[i]=='+'||s[i]=='-') ? i+1 : i
+fn _digits(s: str, at: int) -> int {
+	var i = at
+	while i<len(s)&&s[i]>='0'&&s[i]<='9' { i++ }
+	return i
+}
+
+// stoi and stoull take a signed decimal prefix. Check overflow before
+// negating, then narrow the options stored as uint32_t.
+fn _integer(k, s: str, signed: bool) -> u64! {
+	let start = _first(s)
+	let at = _sign(s, start)
+	let end = _digits(s, at)
+	if end==at { fail(k+": expected an integer") }
+	let below = s[start]=='-'
+	let limit: u64 = signed ? (below ? 2147483648 : 2147483647) : 0xFFFFFFFFFFFFFFFF
+	var n: u64 = 0
+	for i in at..end {
+		let d = u64(int(s[i])-'0')
+		if n>(limit-d)/10 { fail(k+": integer out of range") }
+		n = n*10+d
+	}
+	return below ? unchecked(u64(0)-n) : n
+}
+
+fn _int(k, s: str) -> int! = unchecked(int(_integer(k, s, true)?))
+fn _word(k, s: str) -> long! = long(_integer(k, s, false)?&0xFFFFFFFF)
+
+fn _end(s: str, start: int) -> int {
+	let i = _digits(s, _sign(s, start))
+	return i<len(s)&&s[i]=='.' ? _digits(s, i+1) : i
+}
+
+fn _seconds(k, s: str) -> f64! {
+	let start = _first(s)
+	let digits = _sign(s, start)
+	if digits+1<len(s)&&s[digits]=='0'&&(s[digits+1]|32)=='x' { fail(k+": expected decimal seconds") }
+	var end = _end(s, start)
+	if end<len(s)&&(s[end]=='e'||s[end]=='E') {
+		let from = _sign(s, end+1)
+		let to = _digits(s, from)
+		if to>from { end = to }
+	}
+	let part = s[start..end]
+	if !is_f64(part) { fail(k+": expected seconds") }
+	return f64(part)
+}
+
+// Real::parse ignores the validity bit and keeps the decimal prefix.
+fn _ratio(s: str) -> num.Num {
+	let end = _end(s, 0)
+	let bytes = game_data.bytes_of(s)
+	if let n = real.read(num.zero(), bytes, 0, end) { return n }
+	// Fixed::parse saturates at the top of Q47.16. real.read rejects
+	// the entire last unit, even if its fraction still fits.
+	if let d = real._digits(bytes, 0, end, 9) {
+		let fraction = (d.rest*65536+d.scale/2)/d.scale
+		let raw = d.large==140737488355327.0 ? 9223372036854710272+min(fraction, 65535) : 9223372036854775807
+		return num.from_steps(d.below ? -raw : raw)
+	}
+	return num.zero()
+}
+
+fn _bench(a: Args) -> bool = a.bench_paths>0||a.bench_nav>0||a.bench_group>0
+
+const USAGE = "usage: nemi_headless --project DIR [--map FILE] [--seed N] [--record F] [--save F --save-at S] [--load F] [--tick-times F] [--workers N] [--checksum-log F] [--verify-restore-at S --verify-restore-ticks N] [--generate PRESET [--players N] [--symmetry S] [--gen-params JSON] [--gen-out F]] [--lua-twin-parity [--twin-ticks N] [--require-twins]] [--playtest DIR [--difficulty 0|1|2] [--stuck-seconds S] [--dead-end-seconds S] [--idle-seconds S] [--frozen-seconds S] [--no-frames] [--no-twin]] [--softlock DIR [--no-frames]] | --playtest-report DIR | --replay F [--desync-report OUT [--at TICK] [--detail 1|2] [--with-state]] | --desync-diff A B"
+const MISSING = "missing option value"
+const CONFLICT = "restore verification requires a normal match"
+
+// Keep stdout (usage) separate from stderr, even for the compatibility host.
+fn diagnostic(why:str) -> [str] {
+	if why==MISSING { return ["",""] }
+	if starts_with(why,"unknown option: ") { return [USAGE,""] }
+	if why==CONFLICT { return ["",why] }
+	return ["","error: "+why]
+}
+
+fn _value(args:[str],i:int) -> str! {
+	if i>=len(args) { fail(MISSING) }
+	return args[i]
+}
+
+fn parse(args: [str], default_project: str) -> Args! {
+	return parse_with_hpa(args,default_project,"")?
+}
+
+// GameCore reads the first byte. The CLI overrides it before any match.
+fn parse_with_hpa(args:[str],default_project,hpa:str) -> Args! {
+	let a = usual(default_project)
+	if hpa!="" { a.planet_hpa = hpa[0]=='0' ? 0 : 1 }
+	var i = 0
+	while i<len(args) {
+		let k = args[i]
+		i++
+		if k=="--cow-snapshots" { a.cow_snapshots = true }
+		else if k=="--with-state" { a.desync_state = true }
+		else if k=="--quiet" { a.quiet = true }
+		else if k=="--lua-twin-parity" { a.lua_twin_parity = true }
+		else if k=="--require-twins" { a.require_twins = true }
+		else if k=="--profile" { a.profile = true }
+		else if k=="--dump" { a.dump = true }
+		else if k=="--no-frames" { a.playtest_frames = false }
+		else if k=="--no-twin" { a.playtest_twin = false }
+		else {
+			if k=="--project" { a.project = _value(args,i)? }
+			else if k=="--map" { a.map_file = _value(args,i)? }
+			else if k=="--seed" { a.seed = _integer(k, _value(args,i)?, false)? }
+			else if k=="--max-seconds" { a.max_seconds = _word(k, _value(args,i)?)? }
+			else if k=="--record" { a.record = _value(args,i)? }
+			else if k=="--save" { a.save_file = _value(args,i)? }
+			else if k=="--save-at" { a.save_at = _word(k, _value(args,i)?)? }
+			else if k=="--load" { a.load_file = _value(args,i)? }
+			else if k=="--verify-restore-at" { a.verify_restore = true; a.restore_at = _word(k, _value(args,i)?)? }
+			else if k=="--verify-restore-ticks" { a.verify_restore = true; a.restore_ticks = _word(k, _value(args,i)?)? }
+			else if k=="--replay" { a.replay = _value(args,i)? }
+			else if k=="--desync-report" { a.desync_report = _value(args,i)? }
+			else if k=="--at" { a.desync_at = _word(k, _value(args,i)?)? }
+			else if k=="--detail" { a.desync_detail = _int(k, _value(args,i)?)?>=2 ? 2 : 1 }
+			else if k=="--desync-diff" {
+				a.desync_diff_a = _value(args,i)?
+				a.desync_diff_b = _value(args,i+1)?
+				i++
+			}
+			else if k=="--twin-ticks" { a.twin_ticks = _integer(k, _value(args,i)?, false)? }
+			else if k=="--workers" { a.workers = _int(k, _value(args,i)?)? }
+			else if k=="--tick-times" { a.tick_times = _value(args,i)? }
+			else if k=="--checksum-log" { a.checksum_log = _value(args,i)? }
+			else if k=="--bench-paths" { a.bench_paths = _int(k, _value(args,i)?)? }
+			else if k=="--bench-nav" { a.bench_nav = _int(k, _value(args,i)?)? }
+			else if k=="--bench-clear" { a.bench_clear = _int(k, _value(args,i)?)? }
+			else if k=="--bench-ratio" { a.bench_ratio = _ratio(_value(args,i)?) }
+			else if k=="--bench-body" { a.bench_body = _int(k, _value(args,i)?)? }
+			else if k=="--bench-group" { a.bench_group = _int(k, _value(args,i)?)? }
+			else if k=="--bench-flow" { a.bench_flow = _value(args,i)?=="on" ? 1 : 0 }
+			else if k=="--planet-hpa" { a.planet_hpa = _value(args,i)?=="off" ? 0 : 1 }
+			else if k=="--generate" { a.generate = _value(args,i)? }
+			else if k=="--players" { a.players = _int(k, _value(args,i)?)? }
+			else if k=="--symmetry" { a.symmetry = _value(args,i)? }
+			else if k=="--gen-params" { a.gen_params = _value(args,i)? }
+			else if k=="--gen-out" { a.gen_out = _value(args,i)? }
+			else if k=="--playtest" { a.playtest = _value(args,i)? }
+			else if k=="--softlock" { a.softlock = _value(args,i)? }
+			else if k=="--playtest-report" { a.playtest_report = _value(args,i)? }
+			else if k=="--difficulty" { a.difficulty = _int(k, _value(args,i)?)? }
+			else if k=="--stuck-seconds" { a.stuck_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--dead-end-seconds" { a.dead_end_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--idle-seconds" { a.idle_seconds = _seconds(k, _value(args,i)?)? }
+			else if k=="--frozen-seconds" { a.frozen_seconds = _seconds(k, _value(args,i)?)? }
+			else { fail("unknown option: "+k) }
+			i++
+		}
+	}
+	if a.verify_restore&&(a.replay!=""||_bench(a)||a.max_seconds==0) { fail(CONFLICT) }
+	return a
+}
+
+fn needs_project(a: Args) -> bool = a.desync_diff_a==""&&a.playtest_report==""&&a.replay==""
+
+fn mode(a: Args, actor: bool) -> str {
+	if a.desync_diff_a!="" { return "desync-diff" }
+	if a.playtest_report!="" { return "playtest-report" }
+	if a.replay==""&&actor { return "actor" }
+	if a.lua_twin_parity { return "lua-twin-parity" }
+	return a.replay=="" ? "play" : "replay"
+}
+
+fn play_mode(a: Args) -> str {
+	if a.softlock!="" { return "softlock" }
+	if a.max_seconds==0 { return "setup" }
+	if a.playtest!="" { return "playtest" }
+	if a.bench_paths>0 { return "bench-paths" }
+	if a.bench_nav>0 { return "bench-nav" }
+	if a.bench_group>0 { return "bench-group" }
+	return "match"
+}
+
+fn validate_grid(a: Args, grid: bool) -> ! {
+	if a.softlock==""&&a.max_seconds!=0&&_bench(a)&&!grid { fail("--bench-paths/--bench-nav/--bench-group: not supported on voxel projects (no grid state)") }
+}
+
+// Only after loading a normal match: tick can already be past zero.
+fn validate_restore(a: Args, rate, tick: long) -> ! {
+	if !a.verify_restore { return }
+	let start = u64(a.restore_at)*u64(rate)
+	let limit = (u64(a.max_seconds)*u64(rate))&0xFFFFFFFF
+	if a.restore_ticks==0||a.restore_ticks>100000||start+u64(a.restore_ticks)>limit||start<u64(tick) {
+		fail("restore verification requires 1..100000 ticks within the match interval")
+	}
+}
+
+// ActorRunner.h: validate only after reading the project and any explicit map.
+fn actor_mode(record,generate:bool) -> str =
+	record||generate ? "FPS runner: recording and RTS map generation are not supported" : ""
+
+// At most two one-shot actions and the final tick. Unlike grid verification,
+// each action runs AFTER a step, even when loading beyond its requested time.
+// A tied boundary verifies first, saves the restored state second.
+@c value struct ActorBoundary { tick:long, verify,save:bool }
+
+fn actor_plan(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long) -> [ActorBoundary] {
+	let limit = seconds*rate
+	let out:[ActorBoundary] = []
+	if tick>=limit { return out }
+	let first = tick+1
+	let test_at = verify ? max(first,restore_at*rate) : limit+1
+	let write_at = save ? max(first,save_at*rate) : limit+1
+	var at = tick
+	while at<limit {
+		var stop = limit
+		if test_at>at { stop = min(stop,test_at) }
+		if write_at>at { stop = min(stop,write_at) }
+		push(out,ActorBoundary {tick:stop,verify:stop==test_at,save:stop==write_at})
+		at = stop
+	}
+	return out
+}
+
+fn actor_stall(elapsed_ns:long) -> str =
+	elapsed_ns>30000000000 ? "world: collision loading stalled (budget, missing/corrupt asset or incompatible terrain seam)" : ""
+
+fn actor_result(winner:int,tick,ms:long,sum:u64) -> str =
+	$"Result: winner={winner} ticks={tick} sim={ms} ms\nChecksum: {sum}"

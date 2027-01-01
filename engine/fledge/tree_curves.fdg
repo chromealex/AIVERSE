@@ -1,0 +1,200 @@
+// The middle lines of the branches of a tree as they are drawn. A skeleton has straight branches in whole numbers; here each gets a curve
+// that starts on the curve of its parent: shoulders where a limb leaves the trunk, sagging boughs of conifers, kinks where a shoot
+// stopped growing. Bark (tree_mesh.fdg), shoots and the capsules that a climber touches all read the same curves.
+//
+// GPU-TWIN: exempt, SIMD: exempt. Made once for each tree, and each branch depends on the ones before it.
+use math
+use trees
+use vectors
+
+extern fn cbrtf(x: f32) -> f32
+
+// How a tree is drawn: ArborMeshSettings of C++ says more about each.
+value struct Look {
+	sides, planes, rings, curve_rings, sprays: int
+	cover, bent, dead: int // in 1/1000
+	droop: f32
+	two_sided, needles, compact, broad, flare, leader, roots, curved: bool
+}
+
+const EVEN = 0 // rings are even, closer at a shoulder, or closer still at the foot of a trunk
+const SHOULDER = 1
+const FOOT = 2
+
+const _MOST = 12 // kinks of a branch
+const PI: f32 = 3.1415927
+
+struct Curves {
+	start: [vectors.Vec]
+	rings, spacing: [int]
+	first: [int] // of the rings+1 points of each curve in the two lists
+	at: [f32] // where on the branch a point lies, 0 to 1
+	points: [vectors.Vec]
+	bends: [_Bend]
+}
+
+fn unit(v: vectors.Vec) -> vectors.Vec {
+	let l = vectors.dot(v, v)
+	return l<0.000000000001 ? vectors.up(1.0) : v*(1.0/sqrt(l))
+}
+
+fn long_of(v: vectors.Vec) -> f32 = sqrt(vectors.dot(v, v))
+fn within(v, low, high: f32) -> f32 = v<low ? low : v>high ? high : v
+fn foot(b: trees.Bough) -> vectors.Vec = vectors.vec(f32(b.x0), f32(b.y0), f32(b.z0))
+fn way(b: trees.Bough) -> vectors.Vec = vectors.vec(f32(b.x1-b.x0), f32(b.y1-b.y0), f32(b.z1-b.z0))
+
+// Where a point lies along a line, 0 to 1.
+fn along(from, line: vectors.Vec) -> f32 {
+	let l = vectors.dot(line, line)
+	return l>0.000000001 ? within(vectors.dot(from, line)/l, 0.0, 1.0) : 0.0
+}
+
+fn ring_at(spacing: int, step: f32) -> f32 = spacing==FOOT ? step*step*step : spacing==SHOULDER ? step*step : step
+fn _step_at(spacing: int, t: f32) -> f32 = spacing==FOOT ? cbrtf(t) : spacing==SHOULDER ? sqrt(max(0.0, t)) : t
+
+fn sample(c: Curves, i: int, place: f32) -> vectors.Vec {
+	let t = within(place, 0.0, 1.0)
+	let rings = c.rings[i]
+	let k = c.first[i]+min(rings-1, int(_step_at(c.spacing[i], t)*f32(rings)))
+	let a = c.at[k]
+	let b = c.at[k+1]
+	let share = b>a ? (t-a)/(b-a) : 0.0
+	return c.points[k]*(1.0-share)+c.points[k+1]*share
+}
+
+// The same for one curve whose points are a list of place, x, y, z.
+fn of_points(all: [f32], spacing: int, place: f32) -> vectors.Vec {
+	let t = within(place, 0.0, 1.0)
+	let rings = len(all)/4-1
+	let k = 4*min(rings-1, int(_step_at(spacing, t)*f32(rings)))
+	let share = all[k+4]>all[k] ? (t-all[k])/(all[k+4]-all[k]) : 0.0
+	return vectors.vec(all[k+1], all[k+2], all[k+3])*(1.0-share)+vectors.vec(all[k+5], all[k+6], all[k+7])*share
+}
+
+fn tangent(c: Curves, i: int, t: f32) -> vectors.Vec = unit(sample(c, i, min(1.0, t+0.001))-sample(c, i, max(0.0, t-0.001)))
+
+struct _Bend {
+	start, way, bend: vectors.Vec
+	sag: f32
+	kinks: [vectors.Vec] // at even steps, or nothing
+}
+
+// The kink at a place of a branch, for skin that does not follow the curve.
+fn kink(c: Curves, i: int, t: f32) -> vectors.Vec = _kink(c.bends[i], c.spacing[i], t)
+
+fn _kink(b: _Bend, spacing: int, t: f32) -> vectors.Vec {
+	if len(b.kinks)==0 { return vectors.up(0.0) }
+	let nodes = len(b.kinks)-1
+	let step = within(_step_at(spacing, t), 0.0, 1.0)*f32(nodes)
+	let k = min(nodes-1, int(step))
+	let f = step-f32(k)
+	return b.kinks[k]*(1.0-f)+b.kinks[k+1]*f
+}
+
+fn _point(b: _Bend, spacing: int, t: f32) -> vectors.Vec {
+	return b.start+b.way*t+b.bend*(t*(1.0-t)*(1.0-t))+vectors.up(-b.sag*math.sin(PI*t))+_kink(b, spacing, t)
+}
+
+fn _count(l: Look, root, shoulder, limb, child: bool, length: f32) -> int {
+	if root { return l.sides>=6 ? 10 : l.sides>=4 ? 6 : 3 }
+	if limb&&shoulder { return min(max(int(length/110.0)+1, l.curve_rings), _MOST) }
+	if shoulder { return l.curve_rings }
+	if limb { return min(max(int(length/90.0)+1, 2), 4) }
+	if l.broad&&child { return 1 }
+	return child ? l.curve_rings : l.rings
+}
+
+// Nothing if a branch comes before its parent.
+fn curves(branches: [trees.Bough], seed: u64, l: Look) -> Curves? {
+	let out = Curves { start: [], rings: [], spacing: [], first: [], at: [], points: [], bends: [] }
+	let ways: [vectors.Vec] = []
+	for i in 0..len(branches) {
+		let b = branches[i]
+		if b.parent<-1||b.parent>=i { return none }
+		let child = b.parent>=0
+		let line = way(b)
+		let length = long_of(line)
+		let axis = unit(line)
+		let root = l.roots&&l.flare&&!child
+		let shoulder = l.broad&&child&&max(b.from, b.to)>=4
+		let limb = l.bent>0&&l.broad&&child&&length>1.0
+		let rings = _count(l, root, shoulder, limb, child, length)
+		let spacing = !child&&(l.compact||l.broad||root) ? FOOT : shoulder&&!limb ? SHOULDER : EVEN
+		let c = _Bend { start: foot(b), way: line, bend: vectors.up(0.0), sag: l.needles&&abs(axis.y)<0.95 ? length*0.12 : 0.0, kinks: [] }
+		if child {
+			let parent = foot(branches[b.parent])
+			let at = along(c.start-parent, ways[b.parent])
+			c.start = c.start+sample(out, b.parent, at)-(parent+ways[b.parent]*at)
+			if shoulder {
+				let from = tangent(out, b.parent, at)
+				let h = trees.mix(seed^u64(i)*7919)
+				c.bend = (from-axis)*(length*(0.40+f32(int(h%201))*0.001))
+				c.bend = c.bend+unit(vectors.cross(axis, from))*(length*(f32(int((h>>16)%201))-100.0)*0.0005)
+			}
+			if limb { c.kinks = _limb_kinks(axis, length, min(_MOST, rings), trees.mix(seed^u64(i+1)*u64(0x2545f4914f6cdd1d)), f32(l.bent)*0.001) }
+		} else if l.bent>0&&l.broad&&length>1.0&&rings>=3 {
+			c.kinks = _trunk_kinks(length, min(_MOST, rings), spacing, trees.mix(seed^u64(0x7f4a7c159e3779b9)), f32(l.bent)*0.001)
+		}
+		push(ways, line)
+		push(out.start, c.start)
+		push(out.rings, rings)
+		push(out.spacing, spacing)
+		push(out.first, len(out.points))
+		push(out.bends, c)
+		for k in 0..rings+1 {
+			let t = ring_at(spacing, f32(k)/f32(rings))
+			push(out.at, t)
+			push(out.points, _point(c, spacing, t))
+		}
+	}
+	return out
+}
+
+fn _chance(h: u64, shift: int, size: f32) -> f32 = (f32(int((h>>shift)%2001))-1000.0)*size
+
+const _STRIDE: u64 = 0x9e3779b97f4a7c15
+
+// Growth is a row of yearly shoots: each turns the limb a little, weight bows its long middle and light lifts its tip again. How far the
+// tip drifts is bounded, so the crown keeps its outline.
+fn _limb_kinks(axis: vectors.Vec, length: f32, nodes: int, h: u64, strength: f32) -> [vectors.Vec] {
+	let side = unit(vectors.cross(axis, abs(axis.y)<0.9 ? vectors.up(1.0) : vectors.vec(1.0, 0.0, 0.0)))
+	let up = unit(vectors.cross(side, axis))
+	let flat = sqrt(max(0.0, 1.0-axis.y*axis.y))
+	let part = length/f32(nodes)
+	var drift = vectors.up(0.0)
+	let out = [drift]
+	for k in 1..nodes+1 {
+		let node = trees.mix(h+u64(k)*_STRIDE)
+		var a = _chance(node, 0, 0.001)
+		var b = _chance(node, 16, 0.0007)
+		// 4 to 12 degrees at each node.
+		let turn = sqrt(a*a+b*b)
+		if turn<0.35 {
+			let f = 0.35/max(turn, 0.001)
+			a = turn<0.001 ? 0.35 : a*f
+			b *= f
+		}
+		drift = drift+(side*a+up*b)*(part*0.28*strength)
+		push(out, drift)
+	}
+	for k in 1..nodes+1 {
+		let s = f32(k)/f32(nodes)
+		out[k] = out[k]-drift*(0.65*s)+vectors.up(-length*0.14*strength*flat*math.sin(PI*s))
+	}
+	return out
+}
+
+// The trunk of a broad-leaved tree wanders inside the crown; its foot stays upright.
+fn _trunk_kinks(length: f32, nodes, spacing: int, h: u64, strength: f32) -> [vectors.Vec] {
+	var drift = vectors.up(0.0)
+	let out = [drift]
+	for k in 1..nodes+1 {
+		let from = ring_at(spacing, f32(k-1)/f32(nodes))
+		let to = ring_at(spacing, f32(k)/f32(nodes))
+		let node = trees.mix(h+u64(k)*_STRIDE)
+		let above = within((to-0.18)/0.25, 0.0, 1.0)
+		drift = drift+vectors.vec(_chance(node, 0, 0.001), 0.0, _chance(node, 16, 0.001))*(length*(to-from)*0.16*strength*above)
+		push(out, drift)
+	}
+	return out
+}

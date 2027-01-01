@@ -1,0 +1,99 @@
+// The light of up to 8 lamps right from their places, with shadows from pages (local_pages.fdg), for views where all lamps fit
+// (engine/render/VirtualShadowSurfaceLights.h).
+//
+// `rows` is a uniform block:
+//   0-3 projection of the one spot with a map of depths     4 how its depths are, 1: y is turned, size of a texel     5 number of lamps
+//   from 6 on 30 rows for each lamp: place, radius; light, cosine of the inner angle; direction, cosine of the outer angle (-2: shines
+//   everywhere); 1: it is the spot with the map, 1: it casts no shadow; 26 rows for local_pages
+
+use local_pages
+use sun_shadow
+
+const MOST = 246 // rows
+
+struct Lamp {
+	way: vec3 // to it
+	light: vec3
+	facing: float // 0: none of its light arrives
+}
+
+struct Lobes {
+	diffuse: vec3
+	shine: vec3
+}
+
+fn spot_light(rows: [vec4], place: vec3, sun_map_spot: texture2d, spot_sampler: sampler) -> float {
+	let h = rows[0]*place.x+rows[1]*place.y+rows[2]*place.z+rows[3]
+	if !(h.w>0.0) { return 1.0 }
+	let q = h.xyz/h.w
+	let how = rows[4]
+	let at = q.xy*0.5+0.5
+	let uv = vec2(at.x, select(at.y, 1.0-at.y, how.z>0.5))
+	let d = q.z*how.x+how.y-0.0015
+	if uv.x<0.0||uv.y<0.0||uv.x>1.0||uv.y>1.0||!(d>=0.0&&d<=1.0) { return 1.0 }
+	let t = how.w*1.5
+	return 0.25*(sun_shadow.sun_compare(sun_map_spot, spot_sampler, uv+vec2(-t, -t), d)+sun_shadow.sun_compare(sun_map_spot, spot_sampler, uv+vec2(t, -t), d)+
+		sun_shadow.sun_compare(sun_map_spot, spot_sampler, uv+vec2(-t, t), d)+sun_shadow.sun_compare(sun_map_spot, spot_sampler, uv+vec2(t, t), d))
+}
+
+fn open_way(rows: [vec4], first: int, place: vec3, atlas: texture2d, table: texture2d_array, sun_map_spot: texture2d, spot_sampler: sampler) -> float {
+	let how = rows[first+3]
+	if how.y>=0.5 { return 1.0 }
+	var open = float(-1.0)
+	if rows[first+4].w>0.0 { open = local_pages.visible(rows, first+4, place, 0.0, atlas, table) }
+	if open>=0.0 { return open }
+	if how.x>0.5 { return spot_light(rows, place, sun_map_spot, spot_sampler) }
+	return 1.0
+}
+
+fn lamp_at(rows: [vec4], i: int, place: vec3, n: vec3, atlas: texture2d, table: texture2d_array, sun_map_spot: texture2d, spot_sampler: sampler) -> Lamp {
+	let none = Lamp { way: vec3(0.0), light: vec3(0.0), facing: 0.0 }
+	let first = 6+i*30
+	let from = rows[first]
+	let delta = from.xyz-place
+	let square = dot(delta, delta)
+	if !(square>0.00000001&&square<from.w*from.w) { return none }
+	let way = delta/sqrt(square)
+	let facing = max(dot(n, way), 0.0)
+	if facing<=0.0 { return none }
+	var fade = 1.0-square/(from.w*from.w)
+	fade *= fade
+	let light = rows[first+1]
+	let cone = rows[first+2]
+	if cone.w>-1.5 {
+		let inside = smoothstep(cone.w, light.w, dot(-way, cone.xyz))
+		fade *= inside*inside
+	}
+	if fade<=0.0 { return none }
+	return Lamp { way: way, light: light.rgb*(fade*open_way(rows, first, place+n*0.02, atlas, table, sun_map_spot, spot_sampler)), facing: facing }
+}
+
+fn shine_of(n: vec3, way: vec3, eye: vec3, power: float) -> float {
+	let h = way+eye
+	let square = dot(h, h)
+	if square<=0.00000001 { return 0.0 }
+	return pow(max(dot(n, h/sqrt(square)), 0.0), power)
+}
+
+fn simple_light(rows: [vec4], place: vec3, n: vec3, eye: vec3, shine: float, atlas: texture2d, table: texture2d_array, sun_map_spot: texture2d, spot_sampler: sampler) -> vec3 {
+	var sum = vec3(0.0)
+	for i in 0..min(int(rows[5].x), 8) {
+		let lamp = lamp_at(rows, i, place, n, atlas, table, sun_map_spot, spot_sampler)
+		if lamp.facing>0.0 { sum += lamp.light*(lamp.facing+shine_of(n, lamp.way, eye, 40.0)*max(shine, 0.0)) }
+	}
+	return max(sum, vec3(0.0))
+}
+
+// For materials: a metal tints what shines apart from the rest.
+fn material_light(rows: [vec4], place: vec3, n: vec3, eye: vec3, rough: float, atlas: texture2d, table: texture2d_array, sun_map_spot: texture2d, spot_sampler: sampler) -> Lobes {
+	var lobes = Lobes { diffuse: vec3(0.0), shine: vec3(0.0) }
+	let gloss = 1.0-clamp(rough, 0.0, 1.0)
+	let power = mix(8.0, 256.0, gloss*gloss)
+	for i in 0..min(int(rows[5].x), 8) {
+		let lamp = lamp_at(rows, i, place, n, atlas, table, sun_map_spot, spot_sampler)
+		if lamp.facing<=0.0 { continue }
+		lobes.diffuse += lamp.light*lamp.facing
+		lobes.shine += lamp.light*(lamp.facing*shine_of(n, lamp.way, eye, power)*(power+8.0)*0.04)
+	}
+	return lobes
+}

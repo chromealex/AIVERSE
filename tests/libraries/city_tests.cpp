@@ -6,6 +6,7 @@
 #include <nemilib/mechanics/vehicle-fx/VehicleLights.h>
 #include <nemilib/runtime/DerivedKeys.h>
 #include <nemilib/systems/Calendar.h>
+#include "engine/core/Random.h"
 #include <nemilib/systems/WeatherTimeline.h>
 #include <cmath>
 #include <cstdio>
@@ -19,13 +20,6 @@ static int failures = 0;
 
 namespace {
 
-// The engine's PCG32 interface: below / range.
-struct TestRng {
-    std::uint64_t s = 0x853c49e6748fea9bull;
-    std::uint32_t next() { s = s * 6364136223846793005ull + 1442695040888963407ull; return std::uint32_t(s >> 33); }
-    std::uint32_t below(std::uint32_t n) { return n ? next() % n : 0; }
-    std::int32_t range(std::int32_t lo, std::int32_t hi) { return lo + std::int32_t(below(std::uint32_t(hi - lo + 1))); }
-};
 
 void calendar() {
     using namespace systems;
@@ -81,7 +75,7 @@ void calendar() {
     // daily errands: deterministic, capped, once a day
     DailyErrandConfig ec;
     DailyErrands a, b;
-    TestRng r1, r2;
+    nemi::Random r1(7), r2(7);
     planDailyErrands(a, 3, 9 * 60, 400, ec, r1);
     planDailyErrands(b, 3, 9 * 60, 400, ec, r2);
     CHECK(a == b && !a.pending.empty());

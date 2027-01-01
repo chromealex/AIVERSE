@@ -1,0 +1,619 @@
+// Tables of texts of a game and its translations: lang/<tag>.json. Reading them, checks against the source language, what is
+// left to translate, answers of a translator put into the file, new tables. engine/i18n/README.md says how they are used.
+
+use game_data
+use locale_text
+use text_direction
+
+const SITE = "en ru zh-CN ja ko es pt-BR de fr" // languages of the project site and of the README files
+const _TODO = "// TODO"
+
+// A plain text, or the forms of a plural with `text` the one for "other".
+struct Entry { plural: bool, text: str, forms: [str] }
+
+struct Table { entries: {str: Entry}, meta: {str: str} }
+
+// In the order of locale_text.
+fn _form_names() -> [str] {
+	return split("zero one two few many other", " ")
+}
+
+fn new_table() -> Table {
+	return Table { entries: {}, meta: {} }
+}
+
+fn _plain(text: str) -> Entry {
+	return Entry { plural: false, text: text, forms: [] }
+}
+
+// An object of plural forms, with "other" among them.
+fn _forms_of(x: game_data.Node) -> Entry? {
+	let names = _form_names()
+	let out = Entry { plural: true, text: "", forms: array(locale_text.CATEGORIES, "") }
+	var whole = false
+	for i in 0..len(x.names) {
+		let form = find(names, x.names[i])
+		if form<0||x.items[i].kind!=game_data.TEXT { return none }
+		out.forms[form] = x.items[i].text
+		if form==locale_text.OTHER { whole = true }
+	}
+	if !whole { return none }
+	out.text = out.forms[locale_text.OTHER]
+	return out
+}
+
+// Later tables win, key by key. An object in an object is part of the key: {"menu": {"play": ..}} is "menu.play".
+fn merge(t: Table, x: game_data.Node) -> ! {
+	if x.kind!=game_data.OBJECT { fail("string table must be a JSON object") }
+	_merge(t, x, "")?
+}
+
+fn _merge(t: Table, x: game_data.Node, before: str) -> ! {
+	for i in 0..len(x.names) {
+		let name = x.names[i]
+		let value = x.items[i]
+		if starts_with(name, "@") {
+			if before=="" { t.meta[name] = value.kind==game_data.TEXT ? value.text : "" }
+			continue
+		}
+		let key = before=="" ? name : before+"."+name
+		if value.kind==game_data.TEXT {
+			t.entries[key] = _plain(value.text)
+		} else if value.kind!=game_data.OBJECT {
+			fail("key '"+key+"': expected a string, plural forms or a nested object")
+		} else if let entry = _forms_of(value) {
+			t.entries[key] = entry
+		} else {
+			_merge(t, value, key)?
+		}
+	}
+}
+
+fn read(text: str) -> Table! {
+	let t = new_table()
+	merge(t, game_data.parse(text)?)?
+	return t
+}
+
+fn sorted_keys(of: {str: Entry}) -> [str] {
+	let out = keys(of)
+	sort(out)
+	return out
+}
+
+fn _patterns(e: Entry) -> [str] {
+	return e.plural ? filter(e.forms, x => x!="") : [e.text]
+}
+
+fn _names_in(e: Entry) -> [str] {
+	let out: [str] = []
+	for p in _patterns(e) {
+		for name in locale_text.placeholders(p) { push(out, name) }
+	}
+	sort(out)
+	return unique(out)
+}
+
+fn _listed(names: [str]) -> str {
+	return len(names)==0 ? "none" : join(map(names, x => "{"+x+"}"), ", ")
+}
+
+// The plural forms that a translation has to give.
+fn _needed(tag: str) -> [int] {
+	let bits = locale_text.plurals_needed(tag)
+	return filter(range(0, locale_text.CATEGORIES), i => (bits>>i&1)==1)
+}
+
+struct Issue { wrong: bool, key, message: str } // not wrong: only a note
+
+fn _unknown(name, language: str, want: [str]) -> str {
+	return "unknown placeholder {"+name+"} ("+language+" has "+_listed(want)+")"
+}
+
+fn _has_letter(s: str) -> bool {
+	for c in s {
+		if c>='a'&&c<='z'||c>='A'&&c<='Z' { return true }
+	}
+	return false
+}
+
+// A table against that of the source language.
+fn check(base: Table, base_tag: str, t: Table, tag: str) -> [Issue] {
+	let out: [Issue] = []
+	let names = _form_names()
+	let needed = _needed(tag)
+	let foreign = locale_text.base_of(tag)!=locale_text.base_of(base_tag)
+	for key in sorted_keys(base.entries) {
+		let from = base.entries[key]
+		if !has(t.entries, key) {
+			push(out, Issue { wrong: false, key: key, message: "not translated" })
+			continue
+		}
+		let to = t.entries[key]
+		let want = _names_in(from)
+		for p in _patterns(to) {
+			for name in locale_text.placeholders(p) {
+				if !contains(want, name) { push(out, Issue { wrong: true, key: key, message: _unknown(name, base_tag, want) }) }
+			}
+		}
+		// only words count: "{name}: {text}" is the same in every language
+		if foreign&&!to.plural&&!from.plural&&to.text==from.text&&_has_letter(locale_text.visible(to.text)) {
+			push(out, Issue { wrong: false, key: key, message: "same text as in "+base_tag+" (not translated yet?)" })
+		}
+		if from.plural&&!to.plural {
+			push(out, Issue { wrong: false, key: key, message: "is plural in "+base_tag+" but a plain string here" })
+		}
+		if !to.plural { continue }
+		for form in needed {
+			if to.forms[form]=="" { push(out, Issue { wrong: true, key: key, message: "missing plural form '"+names[form]+"'" }) }
+		}
+	}
+	for key in sorted_keys(t.entries) {
+		if !has(base.entries, key) {
+			push(out, Issue { wrong: false, key: key, message: "not present in "+base_tag+" (stale key?)" })
+		}
+		for p in _patterns(t.entries[key]) {
+			if !locale_text.balanced(p) { push(out, Issue { wrong: true, key: key, message: _UNBALANCED }) }
+		}
+	}
+	return out
+}
+
+const _UNBALANCED = "unbalanced braces (use {{ and }} for literal braces)"
+
+// ---- lines of a table file
+
+fn _is_space(c: int) -> bool {
+	return c==' '||c=='\t'||c=='\r'
+}
+
+fn _trimmed(s: str) -> str {
+	var from = 0
+	var end = len(s)
+	while from<end&&_is_space(int(s[from])) { from++ }
+	while end>from&&_is_space(int(s[end-1])) { end-- }
+	return s[from..end]
+}
+
+// Without the comment at its end.
+fn _code(line: str) -> str {
+	var quoted = false
+	var i = 0
+	while i<len(line) {
+		if quoted&&line[i]=='\\' {
+			i++
+		} else if line[i]=='"' {
+			quoted = !quoted
+		} else if !quoted&&line[i]=='/'&&i+1<len(line)&&line[i+1]=='/' {
+			return _trimmed(line[0..i])
+		}
+		i++
+	}
+	return _trimmed(line)
+}
+
+// The key of a line `"key": value`. None of the keys here has an escape besides those of a quote and a backslash.
+fn _line_key(line: str) -> str {
+	var i = 0
+	while i<len(line)&&(line[i]==' '||line[i]=='\t') { i++ }
+	if i>=len(line)||line[i]!='"' { return "" }
+	let parts: [str] = []
+	i++
+	while i<len(line)&&line[i]!='"' {
+		if line[i]=='\\'&&i+1<len(line) { i++ }
+		push(parts, chr(int(line[i])))
+		i++
+	}
+	i++
+	while i<len(line)&&(line[i]==' '||line[i]=='\t') { i++ }
+	return i<len(line)&&line[i]==':' ? join(parts, "") : ""
+}
+
+// Keys whose line ends with the mark that `extract` gives to a text without a translation.
+fn todo_keys(raw: str) -> [str] {
+	let out: [str] = []
+	for line in split(raw, "\n") {
+		let key = ends_with(_trimmed(line), _TODO) ? _line_key(line) : ""
+		if key!="" { push(out, key) }
+	}
+	return out
+}
+
+fn _value(e: Entry) -> str {
+	if !e.plural { return game_data.quoted(e.text) }
+	let names = _form_names()
+	let parts: [str] = []
+	for i in 0..len(names) {
+		if e.forms[i]!="" { push(parts, game_data.quoted(names[i])+": "+game_data.quoted(e.forms[i])) }
+	}
+	return "{ "+join(parts, ", ")+" }"
+}
+
+fn _set_of(names: [str]) -> {str: bool} {
+	let out: {str: bool} = {}
+	for name in names { out[name] = true }
+	return out
+}
+
+// ---- for a translator
+
+// The name of a language in itself, or an empty text.
+fn self_name(tag: str) -> str {
+	let whole = locale_text.tag_of(tag)
+	let name = _self_name(whole)
+	return name!="" ? name : _self_name(locale_text.base_of(whole))
+}
+
+fn _self_name(tag: str) -> str {
+	return match tag {
+		"en" => "English"
+		"ru" => "Русский"
+		"zh-CN" => "简体中文"
+		"zh-TW" => "繁體中文"
+		"zh" => "中文"
+		"ja" => "日本語"
+		"ko" => "한국어"
+		"es" => "Español"
+		"pt-BR" => "Português (Brasil)"
+		"pt" => "Português"
+		"de" => "Deutsch"
+		"fr" => "Français"
+		"it" => "Italiano"
+		"pl" => "Polski"
+		"uk" => "Українська"
+		"tr" => "Türkçe"
+		"ar" => "العربية"
+		"he" => "עברית"
+		"fa" => "فارسی"
+		"hi" => "हिन्दी"
+		"th" => "ไทย"
+		"vi" => "Tiếng Việt"
+		"id" => "Bahasa Indonesia"
+		"nl" => "Nederlands"
+		"sv" => "Svenska"
+		"cs" => "Čeština"
+		"qps" => "Pseudo"
+		_ => ""
+	}
+}
+
+fn _texts(of: [str]) -> game_data.Node {
+	let out = game_data.new_list()
+	for x in of { push(out.items, game_data.text_of(x)) }
+	return out
+}
+
+fn _rules() -> [str] {
+	return [
+		"Translate the meaning for a game UI: short, natural, the register players expect in this language.",
+		"Keep every {placeholder} exactly as written; you may move it inside the sentence. {{ and }} are literal braces.",
+		"Plural keys: answer an object with every form listed in pluralForms (e.g. {\"one\": ..., \"other\": ...}).",
+		"Keep markup, line breaks (\\n) and leading/trailing spaces; do not add quotes or explanations.",
+		"Prefer a length close to the source: UI buttons and labels have fixed widths.",
+		"Answer with {\"<key>\": \"<translation>\", ...} and pass it to i18n_apply (or nemi_i18n apply)."
+	]
+}
+
+// The strings without a translation or with the mark `todo`, with what a translator has to know. A regional variant of the
+// source language needs none of the first kind. `limit` above 0 gives only the first ones.
+fn pending(base: Table, base_tag: str, t: Table, tag: str, todo: [str], limit: int) -> game_data.Node {
+	let marked = _set_of(todo)
+	let same = locale_text.base_of(base_tag)==locale_text.base_of(tag)
+	let left = filter(sorted_keys(base.entries), k => has(t.entries, k) ? has(marked, k) : !same)
+	let names = _form_names()
+	let needed = _texts(map(_needed(tag), i => names[i]))
+	let count = limit>0 ? min(limit, len(left)) : len(left)
+	let strings = game_data.new_list()
+	for key in left[0..count] {
+		let from = base.entries[key]
+		let x = game_data.new_object()
+		game_data.put(x, "key", game_data.text_of(key))
+		if from.plural {
+			let forms = game_data.new_object()
+			for i in 0..len(names) {
+				if from.forms[i]!="" { game_data.put(forms, names[i], game_data.text_of(from.forms[i])) }
+			}
+			game_data.put(x, "source", forms)
+			game_data.put(x, "forms", needed)
+		} else {
+			game_data.put(x, "source", game_data.text_of(from.text))
+		}
+		let inside = _names_in(from)
+		if len(inside)>0 { game_data.put(x, "placeholders", _texts(inside)) }
+		push(strings.items, x)
+	}
+	let out = game_data.new_object()
+	game_data.put(out, "language", game_data.text_of(tag))
+	if self_name(tag)!="" { game_data.put(out, "languageName", game_data.text_of(self_name(tag))) }
+	game_data.put(out, "sourceLanguage", game_data.text_of(base_tag))
+	game_data.put(out, "direction", game_data.text_of(text_direction.is_rtl_language(tag) ? "rtl" : "ltr"))
+	game_data.put(out, "pluralForms", needed)
+	game_data.put(out, "rules", _texts(_rules()))
+	game_data.put(out, "strings", strings)
+	game_data.put(out, "count", game_data.number_of(count))
+	game_data.put(out, "remaining", game_data.number_of(len(left)-count))
+	return out
+}
+
+// How many keys there are, are translated, are marked and are missing.
+fn status(base, t: Table, todo: [str]) -> [int] {
+	let marked = _set_of(todo)
+	let out = [0, 0, 0, 0]
+	for key in keys(base.entries) {
+		out[0]++
+		out[!has(t.entries, key) ? 3 : has(marked, key) ? 2 : 1]++
+	}
+	return out
+}
+
+struct Applied { text: str, keys: [str], issues: [Issue] }
+
+fn _wrong(a: Applied, key, message: str) {
+	push(a.issues, Issue { wrong: true, key: key, message: message })
+}
+
+// The answer for one key if it can go into the table.
+fn _accepted(a: Applied, key: str, from: Entry, answer: game_data.Node, base_tag, tag: str) -> Entry? {
+	let names = _form_names()
+	let needed = _needed(tag)
+	var got = _plain(answer.text)
+	if answer.kind==game_data.TEXT&&from.plural {
+		if len(needed)!=1 {
+			_wrong(a, key, "plural key: answer an object with forms "+join(map(needed, i => names[i]), ", "))
+			return none
+		}
+		got = Entry { plural: true, text: answer.text, forms: array(locale_text.CATEGORIES, "") }
+		got.forms[locale_text.OTHER] = answer.text
+	} else if answer.kind==game_data.OBJECT {
+		got = Entry { plural: true, text: "", forms: array(locale_text.CATEGORIES, "") }
+		for i in 0..len(answer.names) {
+			let form = find(names, answer.names[i])
+			if form<0||answer.items[i].kind!=game_data.TEXT {
+				_wrong(a, key, "plural forms are zero/one/two/few/many/other with text values")
+				return none
+			}
+			got.forms[form] = answer.items[i].text
+		}
+		if !from.plural {
+			_wrong(a, key, "a plain string is expected (the source is not plural)")
+			return none
+		}
+		let missing = filter(needed, i => got.forms[i]=="")
+		for form in missing { _wrong(a, key, "missing plural form '"+names[form]+"'") }
+		if len(missing)>0 { return none }
+	} else if answer.kind!=game_data.TEXT {
+		_wrong(a, key, "the translation must be a string or an object of plural forms")
+		return none
+	}
+	// the same placeholders as the source; a form of a plural may leave {count} out: "a unit"
+	let want = _names_in(from)
+	let used = _names_in(got)
+	let before = len(a.issues)
+	var empty = true
+	for p in _patterns(got) {
+		if _trimmed(p)!="" { empty = false }
+		if !locale_text.balanced(p) { _wrong(a, key, _UNBALANCED) }
+		for name in locale_text.placeholders(p) {
+			if !contains(want, name) { _wrong(a, key, _unknown(name, base_tag, want)) }
+		}
+	}
+	if empty {
+		_wrong(a, key, "empty translation")
+		return none
+	}
+	for name in want {
+		if !contains(used, name)&&!(got.plural&&name=="count") { _wrong(a, key, "placeholder {"+name+"} is missing") }
+	}
+	if len(a.issues)>before { return none }
+	return got
+}
+
+// Puts answers into the text of a table file. Lines of other keys, comments and the order stay. `answers` is an object of
+// keys, or what `pending` gave with a "translation" in the strings.
+fn apply(raw: str, base: Table, base_tag, tag: str, answers: game_data.Node) -> Applied {
+	let a = Applied { text: raw, keys: [], issues: [] }
+	let asked = game_data.new_object()
+	let strings = game_data.member(answers, "strings")
+	if strings.kind==game_data.LIST {
+		for x in strings.items {
+			if !game_data.has_name(x, "translation") { continue }
+			push(asked.names, game_data.text_in(x, "key", ""))
+			push(asked.items, game_data.member(x, "translation"))
+		}
+	} else {
+		for i in 0..len(answers.names) {
+			if answers.names[i]==""||answers.names[i][0]=='@' { continue }
+			push(asked.names, answers.names[i])
+			push(asked.items, answers.items[i])
+		}
+	}
+	var lines = split(raw, "\n")
+	if _trimmed(raw)=="" {
+		let name = self_name(tag)
+		lines = name=="" ? ["{", "}", ""] : ["{", "  \"@language\": "+game_data.quoted(name), "}", ""]
+	}
+	let places: {str: int} = {}
+	for i in 0..len(lines) {
+		let key = _line_key(lines[i])
+		if key!=""&&!has(places, key) { places[key] = i }
+	}
+	let more: [str] = [] // lines of keys that the file does not have
+	let new_keys: [str] = []
+	for i in 0..len(asked.names) {
+		let key = asked.names[i]
+		if !has(base.entries, key) {
+			_wrong(a, key, "not a key of "+base_tag+" (typo, or the key was removed)")
+			continue
+		}
+		if let entry = _accepted(a, key, base.entries[key], asked.items[i], base_tag, tag) {
+			let text = game_data.quoted(key)+": "+_value(entry)
+			if !has(places, key) {
+				push(more, "  "+text)
+				push(new_keys, key)
+				continue
+			}
+			let line = lines[places[key]]
+			var indent = 0
+			while line[indent]==' '||line[indent]=='\t' { indent++ }
+			lines[places[key]] = line[0..indent]+text+(ends_with(_code(line), ",") ? "," : "")
+			push(a.keys, key)
+		}
+	}
+	if len(more)>0 {
+		var end = len(lines)-1
+		while end>=0&&!starts_with(_trimmed(lines[end]), "}") { end-- }
+		if end<0 {
+			_wrong(a, "", "the table has no closing brace")
+			return a
+		}
+		_end_with_comma(lines, end)
+		let after = lines[end..]
+		lines = lines[0..end]
+		for i in 0..len(more) { push(lines, more[i]+(i+1<len(more) ? "," : "")) }
+		for line in after { push(lines, line) }
+		for key in new_keys { push(a.keys, key) }
+	}
+	a.text = join(lines, "\n")
+	if let _ = read(a.text) { return a } else e {
+		_wrong(a, "", "patched table does not parse: "+e)
+		return Applied { text: raw, keys: [], issues: a.issues }
+	}
+}
+
+// Gives the last value before line `end` a comma if it has none.
+fn _end_with_comma(lines: [str], end: int) {
+	var i = end-1
+	while i>=0&&_code(lines[i])=="" { i-- }
+	if i<0 { return }
+	let code = _code(lines[i])
+	if code=="{"||ends_with(code, ",") { return }
+	let at = find(lines[i], code)+len(code)
+	lines[i] = lines[i][0..at]+","+lines[i][at..]
+}
+
+// ---- new tables
+
+struct Source { key, text, place: str }
+
+struct Extracted { text: str, missing: int }
+
+// The table of a language with every text of the game: `strings` of its data, then the others of the source table `base`.
+// Texts without a translation get that of the source and the mark; `missing` is how many.
+fn extract(game, base_tag, tag: str, strings: [Source], base, old: Table, todo: [str]) -> Extracted {
+	let marked = _set_of(todo)
+	let done: {str: bool} = {}
+	let lines: [str] = []
+	let name = has(old.meta, "@language") ? old.meta["@language"] : self_name(tag)
+	if name!="" { push(lines, "  \"@language\": "+game_data.quoted(name)) }
+	let about = keys(old.meta)
+	sort(about)
+	for key in about {
+		if key!="@language" { push(lines, "  "+game_data.quoted(key)+": "+game_data.quoted(old.meta[key])) }
+	}
+	let all = copy(strings)
+	for s in strings { done[s.key] = true }
+	for key in sorted_keys(base.entries) {
+		if !has(done, key) { push(all, Source { key: key, text: "", place: "UI and scripts (lang/"+base_tag+".json)" }) }
+	}
+	var count = 0
+	var place = ""
+	for s in all {
+		done[s.key] = true
+		var line = ""
+		if s.place!=place {
+			line = (len(lines)==0 ? "" : "\n")+"  // "+s.place+"\n"
+			place = s.place
+		}
+		let translated = has(old.entries, s.key)&&!has(marked, s.key)
+		// the source table may word a text of the data anew
+		let e = translated ? old.entries[s.key] : has(base.entries, s.key) ? base.entries[s.key] : _plain(s.text)
+		if !translated { count++ }
+		push(lines, line+"  "+game_data.quoted(s.key)+": "+_value(e)+(translated ? "" : "  "+_TODO))
+	}
+	var others = false
+	for key in sorted_keys(old.entries) {
+		if has(done, key) { continue }
+		push(lines, (others ? "" : "\n  // other strings\n")+"  "+game_data.quoted(key)+": "+_value(old.entries[key]))
+		others = true
+	}
+	for i in 0..len(lines)-1 {
+		let end = ends_with(lines[i], "  "+_TODO) ? len(lines[i])-len(_TODO)-2 : len(lines[i])
+		lines[i] = lines[i][0..end]+","+lines[i][end..]
+	}
+	let body = len(lines)==0 ? "" : join(lines, "\n")+"\n"
+	return Extracted { text: "// "+game+" — "+tag+". Keys: see engine/game/Localize.h.\n{\n"+body+"}\n", missing: count }
+}
+
+// "maps/a.b.json" -> "a.b"
+fn map_stem(file: str) -> str {
+	var from = len(file)
+	while from>0&&file[from-1]!='/'&&file[from-1]!='\\' { from-- }
+	var end = len(file)
+	while end>from&&file[end-1]!='.' { end-- }
+	return end==from ? file[from..] : file[from..end-1]
+}
+
+struct _Found { out: [Source], seen: {str: bool} }
+
+fn _add(f: _Found, key, text, place: str) {
+	if text==""||text[0]=='@'||has(f.seen, key) { return } // "@key" is translated where it is defined
+	f.seen[key] = true
+	push(f.out, Source { key: key, text: text, place: place })
+}
+
+// Names in one block of the rules. One without a name shows its id.
+fn _section(f: _Found, rules: game_data.Node, block, before: str) {
+	let x = game_data.member(rules, block)
+	for i in 0..len(x.names) {
+		_add(f, before+x.names[i], game_data.text_in(x.items[i], "name", x.names[i]), "rules.json "+block)
+	}
+}
+
+fn _items(x: game_data.Node, name: str) -> [game_data.Node] {
+	let list = game_data.member(x, name)
+	return list.kind==game_data.LIST ? list.items : []
+}
+
+// Every text of the data of a game that players see: game.json, maps, rules, in this order.
+fn sources(manifest, rules: game_data.Node, files: [str], maps: [game_data.Node]) -> [Source] {
+	let f = _Found { out: [], seen: {} }
+	_add(f, "game.name", game_data.text_in(manifest, "name", ""), "game.json")
+	for x in _items(manifest, "maps") {
+		_add(f, "map."+map_stem(game_data.text_in(x, "file", ""))+".title", game_data.text_in(x, "title", ""), "game.json")
+	}
+	for i in 0..len(files) {
+		let key = "map."+map_stem(files[i])
+		_add(f, key+".name", game_data.text_in(maps[i], "name", ""), files[i])
+		let players = _items(maps[i], "players")
+		for k in 0..len(players) { _add(f, $"{key}.player.{k+1}", game_data.text_in(players[k], "name", ""), files[i]) }
+	}
+	_section(f, rules, "resources", "resource.")
+	_section(f, rules, "types", "type.")
+	let types = game_data.member(rules, "types")
+	for i in 0..len(types.names) {
+		for ability in _items(types.items[i], "abilities") {
+			let id = game_data.text_in(ability, "id", "ability")
+			_add(f, "ability."+id, game_data.text_in(ability, "name", id), "rules.json types."+types.names[i])
+		}
+	}
+	_section(f, rules, "techs", "tech.")
+	_section(f, rules, "factions", "faction.")
+	let commands = game_data.member(rules, "commands")
+	for i in 0..len(commands.names) {
+		if commands.items[i].kind!=game_data.OBJECT { continue }
+		// command cards and prompts for a target have the same key
+		let id = commands.names[i]
+		_add(f, "scriptCommand."+id, game_data.text_in(commands.items[i], "label", id), "rules.json commands")
+	}
+	return f.out
+}
+
+test "answers go into the file" {
+	let base = read("{\"a\": \"Gold {n}\", \"b\": {\"one\": \"{count} unit\", \"other\": \"{count} units\"}, \"c\": \"Quit\"}")?
+	let raw = "// x\n{\n  \"a\": \"Gold {n}\"  // TODO\n}\n"
+	assert join(todo_keys(raw), " ")=="a"
+	let answers = game_data.parse("{\"a\": \"{n} Gold\", \"c\": \"Ende {x}\", \"b\": {\"one\": \"eine Einheit\", \"other\": \"{count}\"}}")?
+	let a = apply(raw, base, "en", "de", answers)
+	assert a.text=="// x\n{\n  \"a\": \"{n} Gold\",\n  \"b\": { \"one\": \"eine Einheit\", \"other\": \"{count}\" }\n}\n"
+	assert join(a.keys, " ")=="a b"&&len(a.issues)==1&&a.issues[0].message=="unknown placeholder {x} (en has none)"
+}

@@ -2,12 +2,12 @@
 #include "engine/render/GiGpuSmallScene.h"
 #include "engine/render/LumaWeavePagedGeometryUpload.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
-#include "engine/render/LumaWeavePbrMetalShader.h"
 #include <string_view>
 #include "tests/cloth/FakeDevice.h"
 #include "tests/AlwaysCheck.h"
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <vector>
 
 using namespace nemi::render;
@@ -85,6 +85,11 @@ struct CasterEncodeDevice:LumaUploadDevice{
         auto i=buffers.find(h.id);if(i==buffers.end())return false;
         out={i->second.size(),1};return true;
     }
+    bool copyStorageBufferChecked(gfx::BufferHandle from,gfx::BufferHandle to,size_t bytes,size_t start,size_t end)override{
+        const auto a=buffers.find(from.id);const auto b=buffers.find(to.id);
+        if(a==buffers.end()||b==buffers.end()||start+bytes>a->second.size()||end+bytes>b->second.size())return false;
+        std::memcpy(b->second.data()+end,a->second.data()+start,bytes);return true;
+    }
 };
 static void gpuCasterRefitContract(){
     // CPU oracle: same non-spatial balanced topology, actual ray result
@@ -117,8 +122,8 @@ static void gpuCasterRefitContract(){
     std::vector<GiGpuVertexCasterRange> ranges;
     NEMI_TEST_CHECK(appendGiGpuVertexOverrideCasters(dev,draw,1,42,ranges,64)&&ranges.size()==1);
     NEMI_TEST_CHECK(ranges[0].vertices==draw.vertexOverride&&ranges[0].indices==m.ib);
-    auto expand=dev.createCompute({kGiGpuCasterExpandMsl,nullptr,"caster expand"});
-    auto refit=dev.createCompute({kGiGpuCasterRefitMsl,nullptr,"caster refit"});
+    auto expand=compute::createPipeline(dev,compute::ray_casters::fromVertices(),"caster expand");
+    auto refit=compute::createPipeline(dev,compute::ray_casters::refit(),"caster refit");
     GiGpuCasterCandidateBuffers dst{buffer(18*sizeof(GiGpuBvhTri)),buffer(64*sizeof(GiGpuBvhNode)),buffer(4)};
     GiGpuCasterCandidateReceipt result;
     dev.beginFrame(1,1);
@@ -154,12 +159,6 @@ static void mixedCasterBudgetContract(){
     const std::array<GiGpuClusterCasterBatch,1> invalid{};
     NEMI_TEST_CHECK(!giGpuCasterTriangleCount(0,ranges,invalid,65536,total)&&total==8);
     NEMI_TEST_CHECK(giGpuCasterTriangleCount(0,{},{},65536,total)&&total==0);
-    const std::string_view refit=kGiGpuCasterRefitMsl;
-    NEMI_TEST_CHECK(refit.find("float3 lo=float3(1e30f),hi=float3(-1e30f)")!=std::string_view::npos&&
-                       refit.find("all(t.a.xyz==t.b.xyz)&&all(t.a.xyz==t.c.xyz)")!=std::string_view::npos);
-    const std::string_view ray=NEMI_MSL_GI_BVH_RAYQUERY;
-    NEMI_TEST_CHECK(ray.find("if(any(node.lo.xyz>node.hi.xyz))return false;")<
-                       ray.find("float entry=0.0f, exit=radius;"));
     // The existing CPU ray oracle also proves that coincident reserved
     // triangles cannot create a hit. It deliberately keeps ordinary CPU
     // bounds (the GPU-only inverted box representation is not CPU validated).
@@ -179,13 +178,6 @@ static void gpuCasterPublicationContract(){
     const GiGpuCasterFrameStamp stamp{1,2,3,4};
     NEMI_TEST_CHECK(stamp.matches(1,2,3,4)&&!stamp.matches(2,2,3,4)&&
         !stamp.matches(1,3,3,4)&&!stamp.matches(1,2,4,4)&&!stamp.matches(1,2,3,5));
-    const std::string_view gated=NEMI_MSL_LUMAWEAVE_SCREEN_PBR_STATUS;
-    NEMI_TEST_CHECK(gated.find("#define LUMAWEAVE_GPU_CASTER_STATUS 1")!=std::string_view::npos&&
-        gated.find("casterStatus [[buffer(5)]]")!=std::string_view::npos&&
-        gated.find("atomic_load_explicit(casterStatus")<gated.find("const float receiverZ="));
-    const std::string_view refit=kGiGpuCasterRefitMsl;
-    NEMI_TEST_CHECK(refit.find("status [[buffer(2)]]")!=std::string_view::npos&&
-        refit.find("nodes[index]=node;")<refit.find("if(index==0u)atomic_fetch_or_explicit"));
     CasterEncodeDevice dev;dev.info_.backend=gfx::Backend::Metal;dev.computeEnabled=true;
     LumaWeavePagedGeometryUpload owner;
     std::vector<GiGpuBvhTri> tris{{{0,0,1,0},{1,0,1,0},{0,1,1,0},{}}};

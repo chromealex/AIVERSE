@@ -1,0 +1,689 @@
+// The particle liquid of LIQUA (engine/fluid/Liqua.h): Position Based Fluids after Macklin and Mueller, 2013. Every length is divided by
+// the radius h of the kernel, so the numbers stay near 1; places are measured from the low corner of the box and are never negative.
+// Each value of a particle is a sum over its neighbours of terms that depend on the pair alone, so the GPU twin
+// (engine/compute/shaders/liqua.fdg) gives the same bits in the numbers of a deterministic build.
+use real
+use space
+
+const SAMPLES = 16 // of the density that a wall adds
+const MATERIALS = 8
+const KINDS = 9 // numbers of one material: viscosity, that at cold, hot, cold, cohesion, cooling, diffusion, solid, yield
+const GRID = 4096 // points of the neighbour grid in one h
+const GRID_RADIUS = 4112
+const REACH = 262142 // kernel units that a point of the grid can be away
+
+// What the owner of the liquid sets, as two rows of numbers. Lengths in metres.
+struct Setup[T] {
+	h, spacing, dt: T // `spacing` in kernel units
+	gravity, low, high: space.Three[T]
+	relaxation, tensile, tensile_at, radius, density, ambient: T
+	limit_low, limit_high: space.Three[T]
+	zone_x, zone_z, zone_radius, zone_top, zone_bottom: T
+	materials: [T]
+	iterations, most: int
+	open, zone: bool
+	solidifies: [int]
+}
+
+fn setup[T: real.Real](p: [T], n: [int]) -> Setup[T] {
+	return Setup {
+		h: p[0], spacing: p[1], dt: p[2], gravity: _three(p, 3), low: _three(p, 6), high: _three(p, 9),
+		relaxation: p[12], tensile: p[13], tensile_at: p[14], radius: p[15], density: p[16], ambient: p[17],
+		limit_low: _three(p, 18), limit_high: _three(p, 21),
+		zone_x: p[24], zone_z: p[25], zone_radius: p[26], zone_top: p[27], zone_bottom: p[28],
+		materials: p[29..29+MATERIALS*KINDS], iterations: n[0], most: n[1], open: n[2]!=0, zone: n[3]!=0, solidifies: n[4..4+MATERIALS]
+	}
+}
+
+fn _three[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[i], y: a[i+1], z: a[i+2] }
+
+fn _put[T: real.Real](a: [T], i: int, v: space.Three[T]) {
+	a[3*i] = v.x
+	a[3*i+1] = v.y
+	a[3*i+2] = v.z
+}
+
+fn _at[T: real.Real](a: [T], i: int) -> space.Three[T] = space.Three { x: a[3*i], y: a[3*i+1], z: a[3*i+2] }
+
+fn _axis[T: real.Real](v: space.Three[T], a: int) -> T = a==0 ? v.x : a==1 ? v.y : v.z
+
+// Why the setup cannot run; no text: it can. Written so that a number that is none is refused too.
+fn possible[T: real.Real](s: Setup[T]) -> bool {
+	let zero = real.whole(s.h, 0)
+	let one = real.whole(s.h, 1)
+	let two = real.whole(s.h, 2)
+	if !(zero<s.h)||!(zero<s.spacing)||!(zero<s.dt)||s.iterations<1||s.iterations>16 { return false }
+	if one<s.spacing||s.radius<zero||s.relaxation<zero { return false }
+	for i in 0..MATERIALS {
+		let m = KINDS*i
+		if s.materials[m]<zero||s.materials[m+1]<zero||s.materials[m+4]<zero||real.ratio(zero, 1, 2)<s.materials[m+4] { return false }
+		if s.materials[m+5]<zero||s.materials[m+6]<zero||one<s.materials[m+6]||s.materials[m+8]<zero { return false }
+	}
+	if !(zero<s.tensile_at)||!(s.tensile_at<one)||s.most<1||s.most>128 { return false }
+	let size = space.gap(s.high, s.low)
+	if !(zero<size.x)||!(zero<size.y)||!(zero<size.z) { return false }
+	if !s.open {
+		// the grid must stay inside of the coordinates and the cells that the neighbour search has
+		for a in 0..3 {
+			if real.whole(zero, 100000)<_axis(size, a)/s.h { return false }
+		}
+		return true
+	}
+	// the limit holds the box and stays where the hashed grid can count
+	let low = space.over(space.gap(s.limit_low, s.low), s.h)
+	let high = space.over(space.gap(s.limit_high, s.low), s.h)
+	for a in 0..3 {
+		if _axis(low, a)<real.whole(zero, 2-REACH)||zero<_axis(low, a)||real.whole(zero, REACH-2)<_axis(high, a) { return false }
+	}
+	if s.limit_high.x<s.high.x||s.limit_high.y<s.high.y||s.limit_high.z<s.high.z { return false }
+	return !s.zone||real.times(s.h, 2)<s.zone_radius&&s.zone_bottom<s.zone_top
+}
+
+// The kernel (1-r^2)^3, without its norm.
+fn poly[T: real.Real](r2: T) -> T {
+	let t = real.rest(r2)
+	return t*t*t
+}
+
+// (64/7)(1-r)^2/r: the gradient is the way between the two times this. Nothing outside of the kernel and at one place.
+fn spiky[T: real.Real](r2, scale: T) -> T = real.spike(r2, scale)
+
+// Density of a cubic lattice of particles, itself included.
+fn lattice_density[T: real.Real](spacing: T) -> T {
+	var sum = real.whole(spacing, 0)
+	let n = real.cut(real.whole(spacing, 1)/spacing)+1
+	for z in -n..n+1 {
+		for y in -n..n+1 {
+			for x in -n..n+1 { sum = sum+poly(spacing*spacing*real.whole(spacing, x*x+y*y+z*z)) }
+		}
+	}
+	return sum
+}
+
+// Density that a wall at distance k/SAMPLES adds: half of the space full of particles on the lattice. Liquid rests against walls at its
+// density of rest instead of being pressed.
+fn wall_density[T: real.Real](spacing: T) -> [T] {
+	let out: [T] = []
+	let n = real.cut(real.whole(spacing, 1)/spacing)+1
+	for k in 0..SAMPLES+1 {
+		var sum = real.whole(spacing, 0)
+		for a in long(0)..n+1 {
+			let x = real.ratio(spacing, k, SAMPLES)+real.part(spacing, 2)+spacing*real.whole(spacing, a)
+			for c in -n..n+1 {
+				for b in -n..n+1 { sum = sum+poly(x*x+spacing*spacing*real.whole(spacing, b*b+c*c)) }
+			}
+		}
+		push(out, sum)
+	}
+	return out
+}
+
+// Numbers that follow from the setup, for this file and for the GPU.
+struct Rules[T] {
+	from_density, scale, from_tensile, per_second: T
+	pull: space.Three[T] // gravity in one step
+	low, high: space.Three[T] // where a particle may be
+	size: space.Three[T]
+	wall: [T]
+	zone_x, zone_z, zone_radius, zone_top, zone_bottom: T // radius 0: no zone
+}
+
+fn zone[T: real.Real](s: Setup[T]) -> [T] {
+	if !s.open||!s.zone { return array(5, real.whole(s.h, 0)) }
+	let to = real.whole(s.h, 1)/s.h
+	return [(s.zone_x-s.low.x)*to, (s.zone_z-s.low.z)*to, s.zone_radius*to, (s.zone_top-s.low.y)*to, (s.zone_bottom-s.low.y)*to]
+}
+
+// In the order of `Rules`. `cells` gets the cells of the neighbour grid along each axis.
+fn numbers[T: real.Real](s: Setup[T], cells: [int]) -> [T] {
+	let one = real.whole(s.h, 1)
+	let to = one/s.h
+	let size = space.scaled(space.gap(s.high, s.low), to)
+	var low = space.Three { x: s.radius, y: s.radius, z: s.radius }
+	var high = space.gap(size, low)
+	if s.open {
+		// one h past the limit, so that who reaches it is outside and is taken away
+		let ones = space.Three { x: one, y: one, z: one }
+		low = space.gap(space.scaled(space.gap(s.limit_low, s.low), to), ones)
+		high = space.plus(space.scaled(space.gap(s.limit_high, s.low), to), ones)
+	}
+	let pull = space.scaled(s.gravity, to*s.dt)
+	let out = [one/lattice_density(s.spacing), real.ratio(one, 64, 7), one/poly(s.tensile_at*s.tensile_at), one/s.dt]
+	for v in [pull, low, high, size] {
+		push(out, v.x)
+		push(out, v.y)
+		push(out, v.z)
+	}
+	for v in wall_density(s.spacing) { push(out, v) }
+	for v in zone(s) { push(out, v) }
+	for a in 0..3 { cells[a] = s.open ? 1 : int(real.floored(_axis(size, a)*real.whole(one, GRID))/GRID_RADIUS)+1 }
+	return out
+}
+
+fn rules[T: real.Real](n: [T]) -> Rules[T] {
+	return Rules {
+		from_density: n[0], scale: n[1], from_tensile: n[2], per_second: n[3], pull: _three(n, 4), low: _three(n, 7), high: _three(n, 10), size: _three(n, 13),
+		wall: n[16..16+SAMPLES+1], zone_x: n[33], zone_z: n[34], zone_radius: n[35], zone_top: n[36], zone_bottom: n[37]
+	}
+}
+
+fn in_box[T: real.Real](r: Rules[T], k: space.Three[T]) -> space.Three[T] {
+	return space.Three { x: real.within(k.x, r.low.x, r.high.x), y: real.within(k.y, r.low.y, r.high.y), z: real.within(k.z, r.low.z, r.high.z) }
+}
+
+// Where a particle put at a place of the world starts.
+fn placed[T: real.Real](s: Setup[T], r: Rules[T], world: space.Three[T]) -> space.Three[T] {
+	return in_box(r, space.scaled(space.gap(world, s.low), real.whole(s.h, 1)/s.h))
+}
+
+// Places of the world on the lattice inside of a box, at most `most`.
+fn fill[T: real.Real](s: Setup[T], low, high: space.Three[T], most: int) -> [T] {
+	let out: [T] = []
+	let step = s.spacing*s.h
+	let half = real.part(step, 2)
+	var z = low.z+half
+	while z<high.z {
+		var y = low.y+half
+		while y<high.y {
+			var x = low.x+half
+			while x<high.x {
+				if len(out)>=3*most { return out }
+				push(out, x)
+				push(out, y)
+				push(out, z)
+				x = x+step
+			}
+			y = y+step
+		}
+		z = z+step
+	}
+	return out
+}
+
+// A nozzle puts out a disc of particles each time its stream has gone one spacing. `travel` holds how far it has gone since.
+fn emit[T: real.Real](s: Setup[T], at, speed: space.Three[T], radius: T, travel: [T]) -> [T] {
+	let zero = real.whole(radius, 0)
+	let one = real.whole(radius, 1)
+	let out: [T] = []
+	let fast = real.root(space.dot(speed, speed))
+	if !(zero<fast)||!(zero<radius) { return out }
+	let step = s.spacing*s.h
+	travel[0] = travel[0]+fast*s.dt
+	if travel[0]<step { return out }
+	travel[0] = travel[0]-step
+	let way = space.over(speed, fast)
+	// any axis that the stream does not follow
+	let up = real.size(way.y)<real.ratio(one, 9, 10)
+	let other = space.Three { x: up ? zero : one, y: up ? one : zero, z: zero }
+	let raw = space.cross(way, other)
+	let u = space.over(raw, real.root(space.dot(raw, raw)))
+	let w = space.cross(way, u)
+	let n = real.cut(radius/step)
+	for b in -n..n+1 {
+		for a in -n..n+1 {
+			let da = step*real.whole(one, a)
+			let db = step*real.whole(one, b)
+			if radius*radius<da*da+db*db { continue }
+			let p = space.plus(space.plus(at, space.scaled(u, da)), space.scaled(w, db))
+			push(out, p.x)
+			push(out, p.y)
+			push(out, p.z)
+		}
+	}
+	return out
+}
+
+// Solid ground as distances on a grid, in kernel units; no values: there is none.
+struct Solid[T] {
+	nx, ny, nz: int
+	from: space.Three[T]
+	per_cell: T
+	values: [T]
+}
+
+// A body that the liquid meets: a ball or a box with any turn, in kernel units. 15 numbers: centre, halves (a ball has its radius in
+// the first), the three axes.
+struct Bodies[T] {
+	shapes: [u32] // 0 a ball, 1 a box
+	numbers: [T]
+}
+
+struct Touch[T] {
+	hit: bool
+	distance: T
+	normal: space.Three[T]
+}
+
+fn _apart[T: real.Real](like: T) -> Touch[T] {
+	let o = real.whole(like, 0)
+	return Touch { hit: false, distance: o, normal: space.Three { x: o, y: o, z: o } }
+}
+
+fn _mix[T: real.Real](a, b, f: T) -> T = a+(b-a)*f
+
+// The distance to the solid ground and the way out of it. No hit outside of the grid and where the way is not clear.
+fn ground[T: real.Real](g: Solid[T], k: space.Three[T]) -> Touch[T] {
+	if len(g.values)==0 { return _apart(k.x) }
+	let zero = real.whole(k.x, 0)
+	let p = space.scaled(space.gap(k, g.from), g.per_cell)
+	if p.x<zero||p.y<zero||p.z<zero { return _apart(zero) }
+	if real.whole(zero, g.nx-1)<p.x||real.whole(zero, g.ny-1)<p.y||real.whole(zero, g.nz-1)<p.z { return _apart(zero) }
+	let ix = int(min(real.floored(p.x), g.nx-2))
+	let iy = int(min(real.floored(p.y), g.ny-2))
+	let iz = int(min(real.floored(p.z), g.nz-2))
+	let fx = p.x-real.whole(zero, ix)
+	let fy = p.y-real.whole(zero, iy)
+	let fz = p.z-real.whole(zero, iz)
+	let at = ix+g.nx*(iy+g.ny*iz)
+	let up = at+g.nx*g.ny
+	let v000 = g.values[at]
+	let v100 = g.values[at+1]
+	let v010 = g.values[at+g.nx]
+	let v110 = g.values[at+g.nx+1]
+	let v001 = g.values[up]
+	let v101 = g.values[up+1]
+	let v011 = g.values[up+g.nx]
+	let v111 = g.values[up+g.nx+1]
+	let near = _mix(_mix(v000, v100, fx), _mix(v010, v110, fx), fy)
+	let far = _mix(_mix(v001, v101, fx), _mix(v011, v111, fx), fy)
+	let way = space.Three {
+		x: _mix(_mix(v100-v000, v110-v010, fy), _mix(v101-v001, v111-v011, fy), fz),
+		y: _mix(_mix(v010-v000, v110-v100, fx), _mix(v011-v001, v111-v101, fx), fz),
+		z: _mix(_mix(v001-v000, v101-v100, fx), _mix(v011-v010, v111-v110, fx), fy)
+	}
+	let long_ = real.root(space.dot(way, way))
+	if !(zero<long_) { return _apart(zero) }
+	return Touch { hit: true, distance: _mix(near, far, fz), normal: space.over(way, long_) }
+}
+
+fn body[T: real.Real](b: Bodies[T], i: int, k: space.Three[T]) -> Touch[T] {
+	let n = b.numbers
+	let at = 5*i
+	let zero = real.whole(k.x, 0)
+	let r = space.gap(k, _at(n, at))
+	let half = _at(n, at+1)
+	if b.shapes[i]==0 {
+		let far = real.root(space.dot(r, r))
+		if !(zero<far) { return _apart(zero) }
+		return Touch { hit: true, distance: far-half.x, normal: space.over(r, far) }
+	}
+	let ax = _at(n, at+2)
+	let ay = _at(n, at+3)
+	let az = _at(n, at+4)
+	let l = space.Three { x: space.dot(r, ax), y: space.dot(r, ay), z: space.dot(r, az) }
+	let qx = real.size(l.x)-half.x
+	let qy = real.size(l.y)-half.y
+	let qz = real.size(l.z)-half.z
+	let o = space.Three { x: qx<zero ? zero : qx, y: qy<zero ? zero : qy, z: qz<zero ? zero : qz }
+	let outside = real.root(space.dot(o, o))
+	if zero<outside {
+		let x = (l.x<zero ? real.minus(o.x) : o.x)/outside
+		let y = (l.y<zero ? real.minus(o.y) : o.y)/outside
+		let z = (l.z<zero ? real.minus(o.z) : o.z)/outside
+		return Touch { hit: true, distance: outside, normal: _turned(ax, ay, az, x, y, z) }
+	}
+	var best = 0
+	var most = qx
+	if most<qy {
+		best = 1
+		most = qy
+	}
+	if most<qz {
+		best = 2
+		most = qz
+	}
+	let side = real.whole(zero, _axis(l, best)<zero ? -1 : 1)
+	return Touch { hit: true, distance: most, normal: _turned(ax, ay, az, best==0 ? side : zero, best==1 ? side : zero, best==2 ? side : zero) }
+}
+
+fn _turned[T: real.Real](ax, ay, az: space.Three[T], x, y, z: T) -> space.Three[T] {
+	return space.plus(space.plus(space.scaled(ax, x), space.scaled(ay, y)), space.scaled(az, z))
+}
+
+// The particles and what a step writes, all in the memory of the caller; three numbers for a place or a speed.
+struct Liquid[T] {
+	s: Setup[T]
+	r: Rules[T]
+	place, speed: [T]
+	material: [u32]
+	heat: [T]
+	next: [T] // places that the step works on
+	rows: [u32] // of each particle: how many neighbours, then `most` of them
+	solid: Solid[T]
+	bodies: Bodies[T]
+	push: [T] // what the body in `pushed` did to a particle
+	pushed: [u32] // the first body that a particle met, counted from 1
+	pressure, ratio: [T]
+	pairs, slopes: [T] // the kernels of each neighbour, kept for the passes that read the same places
+}
+
+fn frozen[T: real.Real](l: Liquid[T], i: int) -> bool {
+	let m = int(l.material[i])
+	return l.s.solidifies[m]!=0&&l.heat[i]<l.s.materials[KINDS*m+7]
+}
+
+// The share of the speed of its neighbours that a particle takes at its temperature.
+fn viscosity[T: real.Real](s: Setup[T], material: int, heat: T) -> T {
+	let m = KINDS*material
+	let hot = s.materials[m+2]
+	let cold = s.materials[m+3]
+	if !(cold<hot) { return s.materials[m] }
+	let t = real.within((hot-heat)/(hot-cold), real.whole(heat, 0), real.whole(heat, 1))
+	return s.materials[m]+(s.materials[m+1]-s.materials[m])*t
+}
+
+// Inside of the box, and of the zone: a hard floor, and a side below the rim.
+fn _kept[T: real.Real](l: Liquid[T], place: space.Three[T]) -> space.Three[T] {
+	let r = l.r
+	let k = in_box(r, place)
+	if !(real.whole(k.x, 0)<r.zone_radius) { return k }
+	let floor_ = r.zone_bottom+l.s.radius
+	let y = k.y<floor_ ? floor_ : k.y
+	if y<r.zone_top {
+		let dx = k.x-r.zone_x
+		let dz = k.z-r.zone_z
+		let r2 = dx*dx+dz*dz
+		let most = r.zone_radius-l.s.radius
+		if most*most<r2 {
+			let f = most/real.root(r2)
+			return space.Three { x: r.zone_x+dx*f, y, z: r.zone_z+dz*f }
+		}
+	}
+	return space.Three { x: k.x, y, z: k.z }
+}
+
+// Where the particles go by themselves, and their points on the grid of the neighbour search, four numbers each.
+fn predict[T: real.Real](l: Liquid[T], points: [int]) {
+	for i in 0..len(l.heat) {
+		let x = _at(l.place, i)
+		var p = x
+		if frozen(l, i) {
+			let o = real.whole(x.x, 0)
+			_put(l.speed, i, space.Three { x: o, y: o, z: o })
+		} else {
+			let v = space.plus(_at(l.speed, i), l.r.pull)
+			_put(l.speed, i, v)
+			p = _kept(l, space.plus(x, space.scaled(v, l.s.dt)))
+		}
+		_put(l.next, i, p)
+		let scale = real.whole(p.x, GRID)
+		points[4*i] = _low(real.floored(p.x*scale))
+		points[4*i+1] = _low(real.floored(p.y*scale))
+		points[4*i+2] = _low(real.floored(p.z*scale))
+		points[4*i+3] = 0
+	}
+}
+
+fn _low(v: long) -> int = int(((v&0xffffffff)^0x80000000)-0x80000000)
+
+// The density of walls around a place and the way that it grows.
+struct _Walls[T] {
+	density: T
+	x, y, z: T
+}
+
+fn _wall[T: real.Real](r: Rules[T], w: _Walls[T], distance: T, nx, ny, nz: T) -> _Walls[T] {
+	if !(distance<real.whole(distance, 1)) { return w }
+	let zero = real.whole(distance, 0)
+	let scaled = real.times(distance<zero ? zero : distance, SAMPLES)
+	let k = min(int(real.floored(scaled)), SAMPLES-1)
+	let f = scaled-real.whole(zero, k)
+	let from = r.wall[k]
+	let step = r.wall[k+1]-from
+	let slope = real.times(step, SAMPLES)
+	return _Walls { density: w.density+(from+step*f), x: w.x+nx*slope, y: w.y+ny*slope, z: w.z+nz*slope }
+}
+
+fn _walls[T: real.Real](l: Liquid[T], k: space.Three[T]) -> _Walls[T] {
+	let r = l.r
+	let zero = real.whole(k.x, 0)
+	let one = real.whole(k.x, 1)
+	let back = real.minus(one)
+	var w = _Walls { density: zero, x: zero, y: zero, z: zero }
+	if !l.s.open {
+		if k.x<one { w = _wall(r, w, k.x, one, zero, zero) }
+		if r.size.x-k.x<one { w = _wall(r, w, r.size.x-k.x, back, zero, zero) }
+		if k.y<one { w = _wall(r, w, k.y, zero, one, zero) }
+		if r.size.y-k.y<one { w = _wall(r, w, r.size.y-k.y, zero, back, zero) }
+		if k.z<one { w = _wall(r, w, k.z, zero, zero, one) }
+		if r.size.z-k.z<one { w = _wall(r, w, r.size.z-k.z, zero, zero, back) }
+	} else if zero<r.zone_radius {
+		if k.y-r.zone_bottom<one { w = _wall(r, w, k.y-r.zone_bottom, zero, one, zero) }
+		if k.y<r.zone_top {
+			let dx = k.x-r.zone_x
+			let dz = k.z-r.zone_z
+			let far = real.root(dx*dx+dz*dz)
+			if zero<far { w = _wall(r, w, r.zone_radius-far, real.minus(dx/far), zero, real.minus(dz/far)) }
+		}
+	}
+	let t = ground(l.solid, k)
+	return t.hit ? _wall(r, w, t.distance, t.normal.x, t.normal.y, t.normal.z) : w
+}
+
+// How many neighbours of particle i are in its row.
+fn _count(rows: [u32], row, most: int) -> int = int(min(long(rows[row]), most))
+
+// The step after `predict` and the search of the neighbours.
+fn solve[T: real.Real](l: Liquid[T], body_push: [T]) {
+	let n = len(l.heat)
+	let zero = real.whole(l.s.h, 0)
+	let slope = array(3*n, zero) // how the density of the walls grows
+	let wall = array(n, zero)
+	let way = array(3*n, zero)
+	let ways = array(4*l.s.most, zero) // to the neighbours of one, then their kernels
+	for _ in 0..l.s.iterations {
+		for i in 0..n { _press(l, i, slope, wall, ways) }
+		for i in 0..n { _part(l, i, slope, way) }
+		for i in 0..n { _move(l, i, way) }
+	}
+	let thick = array(n, zero)
+	for i in 0..n {
+		if frozen(l, i) {
+			_put(l.next, i, _at(l.place, i))
+			_put(way, i, space.Three { x: zero, y: zero, z: zero })
+			continue
+		}
+		_put(way, i, space.scaled(space.gap(_at(l.next, i), _at(l.place, i)), l.r.per_second))
+		thick[i] = viscosity(l.s, int(l.material[i]), l.heat[i])
+	}
+	for i in 0..n { wall[i] = _drag(l, i, way, wall[i], thick[i]) } // the heat after the step
+	for i in 0..n {
+		l.heat[i] = wall[i]
+		let slow = l.s.materials[KINDS*int(l.material[i])+8]
+		let v = _at(l.speed, i)
+		if frozen(l, i)||zero<slow&&space.dot(v, v)<slow*slow { _put(l.speed, i, space.Three { x: zero, y: zero, z: zero }) }
+	}
+	for b in 0..len(l.bodies.shapes) {
+		var push = space.Three { x: zero, y: zero, z: zero }
+		var turn = push
+		let middle = _at(l.bodies.numbers, 5*b)
+		for i in 0..n {
+			if int(l.pushed[i])!=b+1 { continue }
+			let c = _at(l.push, i)
+			push = space.plus(push, c)
+			turn = space.plus(turn, space.cross(space.gap(_at(l.next, i), middle), c))
+		}
+		_put(body_push, 2*b, push)
+		_put(body_push, 2*b+1, turn)
+	}
+}
+
+// The pressure that brings the density back to that of rest.
+fn _press[T: real.Real](l: Liquid[T], i: int, slope, wall, ways: [T]) {
+	let rows = l.rows
+	let pairs = l.pairs
+	let slopes = l.slopes
+	let r = l.r
+	let p = l.next
+	let most = l.s.most
+	let x = p[3*i]
+	let y = p[3*i+1]
+	let z = p[3*i+2]
+	let zero = real.whole(x, 0)
+	let one = real.whole(x, 1)
+	var density = one // its own
+	var gx = zero
+	var gy = zero
+	var gz = zero
+	var squares = zero
+	let row = i*(most+1)
+	let first = i*most
+	let count = _count(rows, row, most)
+	for k in 0..count {
+		let j = int(rows[row+1+k])
+		let dx = x-p[3*j]
+		let dy = y-p[3*j+1]
+		let dz = z-p[3*j+2]
+		pairs[first+k] = dx*dx+dy*dy+dz*dz
+		ways[3*k] = dx
+		ways[3*k+1] = dy
+		ways[3*k+2] = dz
+	}
+	let scale = r.scale
+	let from_tensile = r.from_tensile
+	let tensile = l.s.tensile
+	let most3 = 3*most
+	for k in 0..count { // roots and divisions several at once
+		let r2 = pairs[first+k]
+		let w = poly(r2)
+		ways[most3+k] = w
+		let v = w*from_tensile
+		let v2 = v*v
+		pairs[first+k] = real.minus(tensile*(v2*v2)) // for _part
+		slopes[first+k] = spiky(r2, scale)
+	}
+	let from_density = r.from_density
+	for k in 0..count {
+		let w = ways[most3+k]
+		let s = slopes[first+k]
+		let dx = ways[3*k]
+		let dy = ways[3*k+1]
+		let dz = ways[3*k+2]
+		density = density+w
+		let f = s*from_density
+		let ax = dx*f
+		let ay = dy*f
+		let az = dz*f
+		gx = gx+ax
+		gy = gy+ay
+		gz = gz+az
+		squares = squares+(ax*ax+ay*ay+az*az)
+	}
+	let w = _walls(l, space.Three { x, y, z })
+	wall[i] = w.density
+	let bx = w.x*r.from_density
+	let by = w.y*r.from_density
+	let bz = w.z*r.from_density
+	slope[3*i] = bx
+	slope[3*i+1] = by
+	slope[3*i+2] = bz
+	gx = gx-bx
+	gy = gy-by
+	gz = gz-bz
+	let ratio = (density+w.density)*r.from_density
+	l.ratio[i] = ratio
+	let pull = real.minus(l.s.materials[KINDS*int(l.material[i])+4])
+	let c = ratio-one<pull ? pull : ratio-one
+	l.pressure[i] = real.minus(c)/(squares+(gx*gx+gy*gy+gz*gz)+l.s.relaxation)
+}
+
+fn _part[T: real.Real](l: Liquid[T], i: int, slope, way: [T]) {
+	let rows = l.rows
+	let pairs = l.pairs
+	let slopes = l.slopes
+	let pressure = l.pressure
+	let r = l.r
+	let p = l.next
+	let most = l.s.most
+	let own = pressure[i]
+	let zero = real.whole(own, 0)
+	let x = p[3*i]
+	let y = p[3*i+1]
+	let z = p[3*i+2]
+	var ax = zero
+	var ay = zero
+	var az = zero
+	let row = i*(most+1)
+	let first = i*most
+	for k in 0.._count(rows, row, most) { // nothing has moved since _press: the kernels are the same
+		let j = int(rows[row+1+k])
+		let f = (own+pressure[j]+pairs[first+k])*slopes[first+k]
+		ax = ax+(x-p[3*j])*f
+		ay = ay+(y-p[3*j+1])*f
+		az = az+(z-p[3*j+2])*f
+	}
+	let back = real.minus(r.from_density)
+	way[3*i] = ax*back+slope[3*i]*own
+	way[3*i+1] = ay*back+slope[3*i+1]*own
+	way[3*i+2] = az*back+slope[3*i+2]*own
+}
+
+fn _move[T: real.Real](l: Liquid[T], i: int, way: [T]) {
+	var q = space.plus(_at(l.next, i), _at(way, i))
+	let near = l.s.radius
+	let t = ground(l.solid, q)
+	if t.hit&&t.distance<near { q = space.plus(q, space.scaled(t.normal, near-t.distance)) }
+	for b in 0..len(l.bodies.shapes) {
+		let c = body(l.bodies, b, q)
+		if !c.hit||!(c.distance<near) { continue }
+		let push = space.scaled(c.normal, near-c.distance)
+		q = space.plus(q, push)
+		if l.pushed[i]==0 { l.pushed[i] = b+1 }
+		if int(l.pushed[i])==b+1 { _put(l.push, i, space.plus(_at(l.push, i), push)) }
+	}
+	_put(l.next, i, _kept(l, q))
+}
+
+// A particle takes some of the speed of its neighbours; solids are neighbours that rest. Returns its heat after the step,
+// for all particles have to be read first.
+fn _drag[T: real.Real](l: Liquid[T], i: int, speed: [T], wall, thick: T) -> T {
+	let rows = l.rows
+	let heat = l.heat
+	let own = heat[i]
+	let p = l.next
+	let most = l.s.most
+	let x = p[3*i]
+	let y = p[3*i+1]
+	let z = p[3*i+2]
+	let vx = speed[3*i]
+	let vy = speed[3*i+1]
+	let vz = speed[3*i+2]
+	let zero = real.whole(x, 0)
+	var ax = zero
+	var ay = zero
+	var az = zero
+	var warmth = zero
+	let row = i*(most+1)
+	for k in 0.._count(rows, row, most) {
+		let j = int(rows[row+1+k])
+		let dx = x-p[3*j]
+		let dy = y-p[3*j+1]
+		let dz = z-p[3*j+2]
+		let w = poly(dx*dx+dy*dy+dz*dz)
+		ax = ax+(speed[3*j]-vx)*w
+		ay = ay+(speed[3*j+1]-vy)*w
+		az = az+(speed[3*j+2]-vz)*w
+		warmth = warmth+(heat[j]-own)*w
+	}
+	let f = thick*l.r.from_density
+	l.speed[3*i] = vx+(ax-vx*wall)*f
+	l.speed[3*i+1] = vy+(ay-vy*wall)*f
+	l.speed[3*i+2] = vz+(az-vz*wall)*f
+	l.place[3*i] = x
+	l.place[3*i+1] = y
+	l.place[3*i+2] = z
+	let m = KINDS*int(l.material[i])
+	return own+warmth*(l.s.materials[m+6]*l.r.from_density)-l.s.materials[m+5]*l.s.dt*(own-l.s.ambient)
+}
+
+test "kernels" {
+	let one = real.Fix { raw: 65536 }
+	let zero = real.Fix { raw: 0 }
+	assert poly(zero)==one
+	assert poly(one)==zero
+	assert spiky(zero, one)==zero
+	let d = f64(lattice_density(real.Fix { raw: 32768 }).raw)/65536.0
+	assert d>4.0&&d<8.5
+	let wall = wall_density(real.Float { v: 0.5 })
+	assert wall[1].v<wall[0].v&&wall[SAMPLES].v==0.0
+}

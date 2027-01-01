@@ -1,0 +1,255 @@
+// A race over checkpoints (engine/mechanics/RaceCourse.h): gates in order and laps are objectives.fdg; here is who drives the wrong way or
+// stands still, who has to start again and where, and the order of all.
+//
+// The caller lends the places as numbers: CHECK for each checkpoint, SLOT for each place at the start. The order of racers is the one of
+// the route: rising by their number, objectives.RACER words each.
+use objectives
+use real
+
+const CHECK = 12 // its number (not a number of the race), middle, where it faces, radius, where one starts again, turn
+const MIDDLE = 1
+const FACES = 4
+const RADIUS = 7
+const AGAIN = 8
+const TURN = 11
+const SLOT = 4 // place, turn
+
+const MOST_CHECKS = 1024
+const MOST_RACERS = 256
+
+// Rules: laps, ticks the wrong way until it is told, ticks until one starts again (0: never), ticks still until then (0: never).
+const LAPS = 0
+const WRONG_TICKS = 1
+const WRONG_AGAIN = 2
+const STILL_AGAIN = 3
+
+// Of each racer.
+const STATE = 6
+const WRONG_FOR = 0
+const STILL_FOR = 1
+const STARTS = 2 // how often again
+const FINISH = 3
+const WRONG = 4
+const SEEN = 5
+
+// Of each sample: racer, place, speed.
+const SAMPLE = 7
+
+const EVENT = 4 // kind, racer, value, place at the start or -1
+const PASSED = 1
+const LAP = 2
+const FINISHED = 3
+const WRONG_WAY = 4
+const WRONG_WAY_OVER = 5
+const STARTS_AGAIN = 6
+
+// Is each of the three numbers from `at` in -most to most?
+fn _near[T: real.Real](v: [T], at: int, most: long) -> bool {
+	let far = real.whole(v[at], most)
+	let low = real.minus(far)
+	return !(v[at]<low||far<v[at]||v[at+1]<low||far<v[at+1]||v[at+2]<low||far<v[at+2])
+}
+
+fn _turn[T: real.Real](v: T) -> bool = !(real.whole(v, 1)<real.size(v))
+
+fn sound_course[T: real.Real](checks, slots: [T], laps: long) -> bool {
+	let many = len(checks)/CHECK
+	if many==0||many>MOST_CHECKS||laps<1||laps>1000||len(slots)>SLOT*MOST_RACERS { return false }
+	let least = real.ratio(checks[0], 81, 100)
+	let most = real.ratio(checks[0], 121, 100)
+	let zero = real.whole(checks[0], 0)
+	let wide = real.whole(checks[0], 1000)
+	for i in 0..many {
+		let c = CHECK*i
+		if !_near(checks, c+MIDDLE, 100000)||!_near(checks, c+AGAIN, 100000)||!(zero<checks[c+RADIUS])||wide<checks[c+RADIUS]||!_turn(checks[c+TURN]) { return false }
+		let x = checks[c+FACES]
+		let y = checks[c+FACES+1]
+		let z = checks[c+FACES+2]
+		let long_way = x*x+y*y+z*z
+		if long_way<least||most<long_way { return false }
+	}
+	for i in 0..len(slots)/SLOT { if !_near(slots, SLOT*i, 100000)||!_turn(slots[SLOT*i+3]) { return false } }
+	return true
+}
+
+fn _speed[T: real.Real](v: T) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, 1000))
+
+// `speeds`: the wrong way faster than the first counts, slower than the second is still.
+fn sound_rules[T: real.Real](c: [long], speeds: [T]) -> bool =
+	c[WRONG_TICKS]>=1&&c[WRONG_TICKS]<=100000&&_speed(speeds[0])&&c[WRONG_AGAIN]<=100000&&_speed(speeds[1])&&c[STILL_AGAIN]<=100000
+
+// `last`: where each racer was, three numbers.
+fn sound_state[T: real.Real](route, racers, states: [long], last: [T], tick: long) -> bool {
+	if !objectives.sound_route(route, racers) { return false }
+	for i in 0..len(states)/STATE { if !_near(last, 3*i, 100000)||states[STATE*i+FINISH]>tick { return false } }
+	return true
+}
+
+// The checkpoint where a racer starts again.
+fn _again_at(racers: [long], r, many: int) -> int = racers[r+objectives.R_GATE]>0 ? int(racers[r+objectives.R_GATE])-1 : many-1
+
+// The place at the start where it starts again, -1 if it is at the checkpoint.
+fn _again_slot(racers: [long], r, slots: int) -> int =
+	racers[r+objectives.R_GATE]>0||racers[r+objectives.R_LAP]>0||r/objectives.RACER>=slots ? -1 : r/objectives.RACER
+
+// Where a racer starts again: the checkpoint and the place at the start or -1.
+fn again(racers: [long], racer: long, many, slots: int) -> [long] {
+	let r = objectives.racer(racers, racer)
+	return r<0 ? [] : [long(_again_at(racers, r, many)), long(_again_slot(racers, r, slots))]
+}
+
+// One tick of a sound course and a sound state. `samples` are lent as whole numbers and as numbers; `asks` who has to start again. Gives
+// the events; [-1] if something is not sound, and then the state is spoiled: the caller keeps its own.
+fn step[T: real.Real](c: [long], speeds, checks, slots: [T], route, racers, states: [long], last: [T], samples: [long], seen: [T], asks: [long], tick: long) -> [long] {
+	let many = len(checks)/CHECK
+	let count = len(samples)/SAMPLE
+	if !sound_course(checks, slots, c[LAPS])||!sound_rules(c, speeds)||count>MOST_RACERS||len(asks)>MOST_RACERS { return [-1] }
+	let order = array(count, 0)
+	for i in 0..count {
+		order[i] = SAMPLE*i
+		if !_near(seen, SAMPLE*i+1, 100000)||!_near(seen, SAMPLE*i+4, 1000) { return [-1] }
+	}
+	var rising = true // most often they are in order
+	for i in 1..count { if samples[SAMPLE*i]<=samples[SAMPLE*(i-1)] { rising = false } }
+	if !rising { sort_by(order, x => samples[x]) }
+	let who = array(count, 0)
+	for i in 0..count {
+		if i>0&&samples[order[i]]==samples[order[i-1]] { return [-1] }
+		let r = objectives.racer(racers, samples[order[i]])
+		if r<0 { return [-1] }
+		who[i] = r/objectives.RACER
+	}
+	for id in asks { if objectives.racer(racers, id)<0 { return [-1] } }
+	let passed: [long] = []
+	for i in 0..count {
+		let w = who[i]
+		let r = objectives.RACER*w
+		let x = order[i]
+		if states[STATE*w+SEEN]!=0&&racers[r+objectives.R_DONE]==0 {
+			let gate = racers[r+objectives.R_GATE]
+			if gate>=many { return [-1] }
+			if objectives.passes(checks, CHECK*int(gate)+MIDDLE, last, 3*w, seen, x+1) {
+				push(passed, samples[x])
+				push(passed, gate)
+			}
+		}
+		for k in 0..3 { last[3*w+k] = seen[x+1+k] }
+		states[STATE*w+SEEN] = 1
+	}
+	let told = objectives.step_route(many, c[LAPS], route, racers, passed, tick)
+	if len(told)==1 { return told }
+	let out: [long] = []
+	for i in 0..len(told)/objectives.EVENT {
+		let e = objectives.EVENT*i
+		_tell(out, int(told[e])-objectives.GATE_PASSED+PASSED, told[e+2], told[e+3], -1)
+		if told[e]==objectives.ROUTE_FINISHED { states[STATE*(objectives.racer(racers, told[e+2])/objectives.RACER)+FINISH] = tick }
+	}
+	let starts = asks[0..len(asks)]
+	let zero = real.whole(speeds[0], 0)
+	let back = real.minus(speeds[0])
+	for i in 0..count {
+		let s = STATE*who[i]
+		let r = objectives.RACER*who[i]
+		let v = order[i]+4
+		if racers[r+objectives.R_DONE]!=0 {
+			states[s+WRONG] = 0
+			states[s+WRONG_FOR] = 0
+			continue
+		}
+		let gate = int(racers[r+objectives.R_GATE])
+		let ahead = CHECK*gate+MIDDLE
+		let behind = CHECK*(gate>0 ? gate-1 : many-1)+MIDDLE
+		let x = checks[ahead]-checks[behind]
+		let z = checks[ahead+2]-checks[behind+2]
+		let way = real.root(x*x+z*z)
+		let along = zero<way ? (seen[v]*x+seen[v+2]*z)/way : zero
+		if along<back { states[s+WRONG_FOR] += 1 } else if zero<along { states[s+WRONG_FOR] = 0 }
+		let ticks = states[s+WRONG_FOR]
+		if states[s+WRONG]==0&&ticks>=c[WRONG_TICKS] {
+			states[s+WRONG] = 1
+			_tell(out, WRONG_WAY, samples[order[i]], ticks, -1)
+		} else if states[s+WRONG]!=0&&ticks==0 {
+			states[s+WRONG] = 0
+			_tell(out, WRONG_WAY_OVER, samples[order[i]], 0, -1)
+		}
+		if real.root(seen[v]*seen[v]+seen[v+2]*seen[v+2])<speeds[1] { states[s+STILL_FOR] += 1 } else { states[s+STILL_FOR] = 0 }
+		if c[WRONG_AGAIN]!=0&&ticks>=c[WRONG_AGAIN]||c[STILL_AGAIN]!=0&&states[s+STILL_FOR]>=c[STILL_AGAIN] { push(starts, samples[order[i]]) }
+	}
+	if len(starts)>1 { sort(starts) }
+	for i in 0..len(starts) {
+		if i>0&&starts[i]==starts[i-1] { continue }
+		let r = objectives.racer(racers, starts[i])
+		if racers[r+objectives.R_DONE]!=0 { continue }
+		let w = r/objectives.RACER
+		let at = _again_at(racers, r, many)
+		let slot = _again_slot(racers, r, len(slots)/SLOT)
+		for k in 0..3 { last[3*w+k] = slot<0 ? checks[CHECK*at+AGAIN+k] : slots[SLOT*slot+k] }
+		states[STATE*w+WRONG] = 0
+		states[STATE*w+WRONG_FOR] = 0
+		states[STATE*w+STILL_FOR] = 0
+		states[STATE*w+STARTS] += 1
+		_tell(out, STARTS_AGAIN, starts[i], at, slot)
+	}
+	return out
+}
+
+fn _tell(out: [long], kind: int, racer, value: long, slot: int) {
+	push(out, kind)
+	push(out, racer)
+	push(out, value)
+	push(out, slot)
+}
+
+// Small grids need one stable comparison pass instead of three key sorts.
+// Keys use the exact same conversions as the large-grid path.
+value struct _StandingKey { rank, passed: long, distance: f64 }
+
+fn _before(a, b: _StandingKey) -> bool {
+	if a.rank!=b.rank { return a.rank<b.rank }
+	if a.distance!=b.distance { return a.distance<b.distance }
+	return a.passed<b.passed
+}
+
+fn _small_order[T: real.Real](order: [int], racers: [long], far: [T]) -> bool {
+	let rows = array(len(order), _StandingKey { rank: 0, passed: 0, distance: 0.0 })
+	for i in 0..len(order) {
+		let r = objectives.RACER*i
+		let distance = real.float(far[i])
+		if distance!=distance { return false }
+		rows[i] = _StandingKey { rank: objectives.rank(racers, r), passed: racers[r+objectives.R_PASSED], distance }
+	}
+	for i in 1..len(order) {
+		let row = rows[i]
+		var j = i
+		while j>0&&_before(row, rows[order[j-1]]) {
+			order[j] = order[j-1]
+			j--
+		}
+		order[j] = i
+	}
+	return true
+}
+
+// The places in `racers` (counted by racers) in their order: who finished by place, then by lap, gate, how far the next gate is over the
+// ground, who was at the last one first, number. `far` gets that distance for each racer.
+fn standings[T: real.Real](checks: [T], racers: [long], last, far: [T]) -> [int] {
+	let many = len(checks)/CHECK
+	let order = array(len(far), 0)
+	for i in 0..len(far) {
+		order[i] = i
+		let r = objectives.RACER*i
+		if racers[r+objectives.R_DONE]!=0 {
+			far[i] = real.whole(checks[0], 0)
+			continue
+		}
+		let gate = CHECK*int(min(racers[r+objectives.R_GATE], many-1))+MIDDLE
+		let x = last[3*i]-checks[gate]
+		let z = last[3*i+2]-checks[gate+2]
+		far[i] = real.root(x*x+z*z)
+	}
+	if len(order)<2||len(order)<=16&&_small_order(order, racers, far) { return order }
+	sort_by(order, i => racers[objectives.RACER*i+objectives.R_PASSED])
+	sort_by(order, i => real.float(far[i]))
+	sort_by(order, i => objectives.rank(racers, objectives.RACER*i))
+	return order
+}

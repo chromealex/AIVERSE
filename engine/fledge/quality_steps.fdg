@@ -1,0 +1,413 @@
+// Which quality a slow device gets: steps of shadows, lights, materials and pixels down while frames are too long, and back up when they are
+// short again (engine/render/QualityGovernor.h tells the whole rule); and the same for reflections by rays, by the time of the graphics card.
+// GPU-TWIN: exempt, a few numbers a frame. SIMD: exempt, the same
+
+const WINDOW = 2.0 // seconds of one measurement
+const WARM_UP = 30 // frames of loading
+const COOL_DOWN = 4.0 // seconds for a new step to settle
+const RECOVER = 30.0 // seconds of short frames before a step up
+const SETTLE = 70.0 // seconds until all steps together are judged
+const GAIN: f32 = 0.05
+const NEW_WORK: f32 = 0.15 // another share of time is another scene
+const HEADROOM: f32 = 0.1
+const JITTER: f32 = 1.1 // of the display
+const LONG_FRAME = 1.0 // seconds that one of many frames of 250 ms or more counts for
+const WINDOWS = 3 // one measurement is noisy
+const LEVELS = 3 // of the number of pixels
+const PAGES = 32
+const FEWEST_PAGES = 8
+
+value struct QualityState {
+	window_time, window_ms: f64 // s, ms
+	since_change, short_time: f64 // s
+	no_gain_time, no_gain_sum: f64 // s, ms x s
+	longest: f32 // ms of a frame at the lowest rate that is allowed, 0 none
+	added: f32 // ms on top of every frame, to try things out
+	best, mean: f32 // ms: the shortest frame, the last measurement
+	before_step, gain: f32 // ms; percent
+	baseline, held, before_up: f32 // ms
+	slow0, slow1, slow2: f32 // ms of the last measurements that were slow
+	shadows, lights, materials, pages: int // materials and pages: -1 are not ours
+	first_shadows, first_lights, first_materials, first_pages: int
+	downs, ups: int
+	level, levels: int // of the pixels, and the lowest
+	frames, window_frames, window_slow, slow_windows, long_run: int
+	miss_windows, gain_windows: int
+	locked, disabled: bool
+	gain_wanted, gain_known, last_down, restoring: bool
+}
+
+fn pixel_scale(level: int) -> f32 = level==0 ? 1.0 : level==1 ? 0.8 : f32(2.0/3.0)
+
+fn pages(n: int) -> int = min(max(n, 0), PAGES)
+
+fn longest(fps: f32) -> f32 {
+	let most: f32 = 1000.0
+	return fps>0.0 ? most/fps*JITTER : 0.0
+}
+
+fn start(shadows, lights, materials, page_jobs, levels: int, longest, added: f32, disabled: bool) -> QualityState {
+	let m = materials<0 ? -1 : min(materials, 2)
+	let p = page_jobs<0 ? -1 : pages(page_jobs)
+	return QualityState {
+		window_time: 0.0, window_ms: 0.0, since_change: 0.0, short_time: 0.0, no_gain_time: 0.0, no_gain_sum: 0.0,
+		longest: longest, added: added, best: 1000000000.0, mean: 0.0, before_step: 0.0, gain: 0.0,
+		baseline: 0.0, held: 0.0, before_up: 0.0, slow0: 0.0, slow1: 0.0, slow2: 0.0,
+		shadows: shadows, lights: lights, materials: m, pages: p,
+		first_shadows: shadows, first_lights: lights, first_materials: m, first_pages: p,
+		downs: 0, ups: 0, level: 0, levels: levels, frames: 0, window_frames: 0, window_slow: 0, slow_windows: 0, long_run: 0,
+		miss_windows: 0, gain_windows: 0, locked: false, disabled: disabled, gain_wanted: false, gain_known: false, last_down: false, restoring: false
+	}
+}
+
+fn _at_floor(s: QualityState) -> bool = s.lights<=1&&s.shadows<=1&&s.materials<=0
+
+// The cheapest loss first. Shadows and lights stay on: a world without them is flat, and a city at night cannot be read.
+fn _down(s: QualityState, ms: f32) -> QualityState? {
+	var o = s
+	if o.lights==3 {
+		o.lights = 2
+	} else if o.shadows==3&&o.pages>FEWEST_PAGES {
+		o.pages = o.pages>16 ? 16 : FEWEST_PAGES
+	} else if o.shadows==3 {
+		o.shadows = 2
+	} else if o.materials==2 {
+		o.materials = 1
+	} else if o.shadows==2 {
+		o.shadows = 1
+	} else if o.materials==1 {
+		o.materials = 0
+	} else if o.lights==2 {
+		o.lights = 1
+	} else if o.level<o.levels {
+		// Far too slow: at once the level whose pixels bring the frame under the bound.
+		var l = o.level+1
+		let far: f32 = 1.4
+		if o.longest>0.0&&ms>o.longest*far {
+			while l<o.levels&&ms*pixel_scale(l)*pixel_scale(l)>o.longest/JITTER { l += 1 }
+		}
+		o.downs += l-o.level-1 // a step for each level, to give them back one by one
+		o.level = l
+	} else {
+		return none
+	}
+	o.downs += 1
+	return o
+}
+
+// The same way back, never above the start. `sure`: do not ask whether there is time for more pixels.
+fn _up(s: QualityState, sure: bool) -> QualityState? {
+	var o = s
+	if o.level>0 {
+		let more = pixel_scale(o.level-1)/pixel_scale(o.level)
+		if !sure&&o.longest>0.0&&o.mean*more*more>o.longest/JITTER { return none }
+		o.level -= 1
+	} else if o.lights<2&&o.first_lights>=2 {
+		o.lights = 2
+	} else if o.materials==0&&o.first_materials>=1 {
+		o.materials = 1
+	} else if o.shadows<2&&o.first_shadows>=2 {
+		o.shadows = 2
+	} else if o.materials>=0&&o.materials<2&&o.first_materials>=2 {
+		o.materials = 2
+	} else if o.shadows<3&&o.first_shadows>=3 {
+		o.shadows = 3
+	} else if o.shadows==3&&o.pages<o.first_pages {
+		o.pages = min(o.first_pages, o.pages<16 ? 16 : PAGES)
+	} else if o.lights<3&&o.first_lights>=3 {
+		o.lights = 3
+	} else {
+		return none
+	}
+	o.ups += 1
+	return o
+}
+
+fn _run(s: QualityState, at: int) -> f32 = at==0 ? s.slow0 : at==1 ? s.slow1 : s.slow2
+
+// A frame that took `dt` seconds. `failed`: for each number of steps down, ms of the frames at which a step up did not last; it is written.
+// Whether a step was taken.
+fn frame(state: [QualityState], failed: [f32], dt: f64) -> bool {
+	var s = state[0]
+	if s.disabled||s.locked||dt<=0.0 { return false }
+	let ms = f32(dt*1000.0)+s.added
+	// One long frame is loading or a pause, many are a device that is too slow.
+	let long_one = ms>=250.0
+	s.long_run = long_one ? s.long_run+1 : 0
+	let many = long_one&&s.long_run>=3
+	s.frames += 1
+	if s.frames<=WARM_UP&&!many||long_one&&!many {
+		state[0] = s
+		return false
+	}
+	let time = many ? max(dt, LONG_FRAME) : dt
+	if !long_one {
+		let shortest: f32 = 6.0
+		s.best = min(s.best, max(ms, shortest))
+	}
+	// Slower than this device can be, or than any device may be.
+	let least: f32 = 18.0
+	let own = max(s.best*f32(1.35), least)
+	let slow = s.longest>0.0 ? min(own, s.longest) : own
+	s.since_change += time
+	s.window_time += time
+	s.window_ms += f64(ms)
+	s.window_frames += 1
+	if long_one||ms>slow { s.window_slow += 1 }
+	let done = s.window_time<WINDOW ? false : _measured(state, failed, s)
+	if s.window_time<WINDOW { state[0] = s }
+	return done
+}
+
+fn _measured(state: [QualityState], failed: [f32], before: QualityState) -> bool {
+	var s = before
+	let share = f32(s.window_slow)/f32(max(s.window_frames, 1))
+	s.mean = f32(s.window_ms/f64(max(s.window_frames, 1)))
+	s.window_time = 0.0
+	s.window_ms = 0.0
+	s.window_frames = 0
+	s.window_slow = 0
+	if s.since_change<COOL_DOWN {
+		state[0] = s
+		return false
+	}
+	if s.gain_wanted {
+		s.gain = s.before_step>0.0 ? (s.before_step-s.mean)/s.before_step*f32(100.0) : 0.0
+		s.gain_wanted = false
+		s.gain_known = true
+	}
+	s.slow_windows = share>0.5 ? s.slow_windows+1 : 0
+	if s.slow_windows>0 {
+		match s.slow_windows%WINDOWS {
+			0 => { s.slow0 = s.mean }
+			1 => { s.slow1 = s.mean }
+			_ => { s.slow2 = s.mean }
+		}
+	}
+	s.short_time = share<f32(0.03) ? s.short_time+WINDOW : 0.0
+	let depth = s.downs-s.ups
+	let met = s.longest>0.0&&s.mean<=s.longest/JITTER
+	let one: f32 = 1.0
+	s.miss_windows = !met||s.held>0.0&&abs(s.mean-s.held)>=s.held*NEW_WORK ? s.miss_windows+1 : 0
+	if s.miss_windows>=WINDOWS { s.held = 0.0 }
+	// All steps together are judged, at the lowest quality and after it settled: if they brought nothing, they are taken back.
+	let judged = s.miss_windows<WINDOWS&&depth>0&&s.baseline>0.0
+	s.gain_windows = s.mean<s.baseline*(one-f32(2.0)*GAIN) ? s.gain_windows+1 : 0
+	if !judged||s.gain_windows>=WINDOWS {
+		s = _no_settle(s)
+		s.restoring = false
+	} else if !s.restoring&&_at_floor(s)&&s.level>=s.levels {
+		s.no_gain_time += WINDOW
+		s.no_gain_sum += f64(s.mean)*WINDOW
+		if s.no_gain_time>=SETTLE {
+			let settled = f32(s.no_gain_sum/s.no_gain_time)
+			if settled>=s.baseline*(one-GAIN)&&settled<=s.longest/JITTER {
+				s.restoring = true
+			} else {
+				s = _no_settle(s)
+			}
+		}
+	} else if !s.restoring {
+		s = _no_settle(s)
+	}
+	if s.restoring {
+		if let up = _up(s, true) {
+			s = up
+			s.since_change = 0.0
+			s.short_time = 0.0
+			s.slow_windows = 0
+			s.gain_wanted = false
+			s.last_down = false
+			s.before_up = 0.0
+			if s.downs==s.ups {
+				s.held = f32(s.no_gain_sum/s.no_gain_time)
+				s.baseline = 0.0
+				s.restoring = false
+				s = _no_settle(s)
+			}
+			state[0] = s
+			return true
+		}
+	}
+	// Fewer pixels after one measurement if the frame is far too long.
+	let far = _at_floor(s)&&s.level<s.levels&&s.longest>0.0&&s.mean>s.longest*f32(1.4)
+	if s.held==0.0&&(s.slow_windows>=2||far&&s.slow_windows>=1) {
+		if let down = _down(s, s.mean) {
+			s = down
+			if depth==0 {
+				// The last slow measurements, never the first one: it may have begun before the load.
+				let n = min(s.slow_windows-1, WINDOWS)
+				var sum: f32 = 0.0
+				for i in 0..n { sum += _run(s, (s.slow_windows-i)%WINDOWS) }
+				s.baseline = n>0 ? sum/f32(n) : s.mean
+			}
+			let next = s.downs-s.ups
+			if !s.last_down&&s.before_up>0.0&&s.since_change<=SETTLE&&next>=0&&next<9 { failed[next] = s.before_up }
+			s.before_up = 0.0
+			s.slow_windows = 0
+			s.since_change = 0.0
+			s.short_time = 0.0
+			s = _no_settle(s)
+			s.before_step = s.mean
+			s.gain_wanted = true
+			s.last_down = true
+			state[0] = s
+			return true
+		}
+	}
+	// A step up that did not last is not tried again at the same work.
+	let wrong: f32 = depth>=0&&depth<9 ? failed[depth] : 0.0
+	if depth>0&&(wrong==0.0||s.mean<=wrong*(one-HEADROOM))&&s.short_time>=RECOVER*f64(1<<min(s.ups, 4)) {
+		if let up = _up(s, false) {
+			s = up
+			s.before_up = s.mean
+			s.since_change = 0.0
+			s.short_time = 0.0
+			s.gain_wanted = false
+			s.last_down = false
+			s = _no_settle(s)
+			if s.downs==s.ups { s.baseline = 0.0 }
+			state[0] = s
+			return true
+		}
+	}
+	state[0] = s
+	return false
+}
+
+fn _no_settle(s: QualityState) -> QualityState {
+	var o = s
+	o.no_gain_time = 0.0
+	o.no_gain_sum = 0.0
+	return o
+}
+
+// Reflections by rays. The smooth time must stay above the budget for some frames for a step down and well below it for many for a step up.
+const RAY_LEVELS = 8 // 0 as asked .. 7 off
+const RAY_SMOOTH = 0.15
+const RAY_SLOW = 20
+const RAY_SHORT = 120
+const RAY_SHORT_SHARE = 0.65
+const RAY_GAP = 20
+const RAY_PENALTY = 64
+
+value struct RayQuality {
+	scale: f32 // of the resolution
+	bounces, passes, samples: int
+	rough: f32
+	full, shadows: bool
+}
+
+value struct RayState {
+	asked, now: RayQuality
+	smooth: f64 // ms
+	level, slow, quick, since_change, penalty, changes, last_up: int
+	tier: int // what the device can: 0 nothing, 1 half, 2 all
+	started, locked: bool
+}
+
+fn _eighths(v: f32) -> f32 {
+	let low: f32 = 0.25
+	let high: f32 = 1.0
+	let t = v*8.0
+	let n = t<0.0 ? -floor(-t+f32(0.5)) : floor(t+f32(0.5))
+	return min(max(n/8.0, low), high)
+}
+
+fn ray_settings(s: RayState, level: int) -> RayQuality {
+	var o = s.asked
+	o.scale = _eighths(o.scale)
+	if s.tier!=2 { o.full = false }
+	if level>=1 { o.bounces = 1 }
+	if level>=2 {
+		o.passes = min(o.passes, 2)
+		o.samples = 1
+	}
+	if level>=3 { o.scale = _eighths(o.scale*0.75) }
+	if level>=4 {
+		o.rough = min(o.rough, f32(0.35))
+		o.shadows = false
+	}
+	if level>=5 { o.full = false }
+	if level>=6 { o.scale = 0.25 }
+	return o
+}
+
+fn ray_start(asked: RayQuality, tier: int) -> RayState {
+	var s = RayState { asked: asked, now: asked, smooth: 0.0, level: 0, slow: 0, quick: 0, since_change: 0, penalty: 1, changes: 0, last_up: -1, tier: tier, started: false, locked: false }
+	s.now = ray_settings(s, 0)
+	return s
+}
+
+fn ray_off(s: RayState, level: int) -> bool = level>=RAY_LEVELS-1||s.tier==0
+
+fn alike(a, b: RayQuality) -> bool = a.scale==b.scale&&a.bounces==b.bounces&&a.passes==b.passes&&a.samples==b.samples&&a.rough==b.rough&&a.full==b.full&&a.shadows==b.shadows
+
+fn _ray_level(s: RayState, to: int) -> RayState {
+	let l = min(max(to, 0), RAY_LEVELS-1)
+	if l==s.level { return s }
+	var o = s
+	o.level = l
+	o.now = ray_settings(s, l)
+	o.slow = 0
+	o.quick = 0
+	o.since_change = 0
+	o.changes += 1
+	return o
+}
+
+// The graphics card took `ms` for a frame.
+fn ray_frame(before: RayState, ms, budget: f64) -> RayState {
+	if !(ms>0.0)||!(ms<1000.0)||!(budget>0.0) { return before }
+	var s = before
+	s.smooth = s.started ? s.smooth+RAY_SMOOTH*(ms-s.smooth) : ms
+	s.started = true
+	s.since_change += 1
+	if s.locked||s.tier==0 { return s }
+	let above = s.smooth>budget
+	let below = !above&&s.smooth<budget*RAY_SHORT_SHARE
+	s.slow = above ? s.slow+1 : 0
+	s.quick = below ? s.quick+1 : 0
+	if s.since_change<RAY_GAP { return s }
+	if s.slow>=RAY_SLOW&&s.level<RAY_LEVELS-1 {
+		// A step up that has to be taken back makes the next one wait longer.
+		if s.last_up==s.level { s.penalty = min(s.penalty*2, RAY_PENALTY) }
+		var next = s.level+1
+		while next<RAY_LEVELS-1&&alike(ray_settings(s, next), ray_settings(s, s.level)) { next += 1 }
+		return _ray_level(s, next)
+	}
+	if s.quick>=RAY_SHORT*s.penalty&&s.level>0 {
+		var next = s.level-1
+		while next>0&&alike(ray_settings(s, next), ray_settings(s, s.level))&&!ray_off(s, s.level) { next -= 1 }
+		s = _ray_level(s, next)
+		s.last_up = s.level
+	}
+	return s
+}
+
+test "a slow device goes down to the lowest quality and stays there" {
+	let state = [start(3, 3, 2, 32, 2, longest(30.0), 0.0, false)]
+	let failed: [f32] = array(9, f32(0.0))
+	var steps = 0
+	for _ in 0..2000 {
+		if frame(state, failed, 0.08) { steps++ }
+	}
+	let s = state[0]
+	assert(s.shadows==1&&s.lights==1&&s.materials==0&&s.pages==8&&s.level==2)
+	assert(s.downs==10&&steps<=10&&s.ups==0)
+}
+
+test "a display of 30 frames a second is not slow" {
+	let state = [start(3, 3, 2, -1, 2, longest(30.0), 0.0, false)]
+	let failed: [f32] = array(9, f32(0.0))
+	for _ in 0..2000 { assert(!frame(state, failed, 1.0/30.0)) }
+}
+
+test "reflections go down under load and come back" {
+	let q = RayQuality { scale: 1.0, bounces: 2, passes: 3, samples: 2, rough: 0.5, full: true, shadows: true }
+	var s = RayState { asked: q, now: q, smooth: 0.0, level: 0, slow: 0, quick: 0, since_change: 0, penalty: 1, changes: 0, last_up: -1, tier: 2, started: false, locked: false }
+	for _ in 0..400 { s = ray_frame(s, 9.0, 4.0) }
+	assert(s.level==7&&ray_off(s, s.level)&&s.changes==7)
+	for _ in 0..4000 { s = ray_frame(s, 1.0, 4.0) }
+	assert(s.level==0&&alike(s.now, q))
+}

@@ -1,0 +1,43 @@
+// Which page of a virtual texture a pixel shows, as the four bytes of its colour: the engine reads them back and loads those pages
+// (engine/gfx/VirtualTextureFeedback.h).
+
+fn is_number(x: float) -> bool { return abs(x)<=340000000000000000000000000000000000000.0 }
+
+fn wrapped(x: float, mode: int) -> float {
+	if mode==1 { return fract(x) }
+	if mode==2 { return 1.0-abs(fract(x*0.5)*2.0-1.0) }
+	return x
+}
+
+fn byte(bits: u32, i: u32) -> float { return float(int((bits>>(i*u32(8)))&u32(255)))/255.0 }
+
+// The bits from the lowest: 11 for x, 11 for y, 5 for the level, 4 for the layer, 1: there is a page.
+fn encoded(x, y, level, layer: int) -> vec4 {
+	let bits = u32(0x80000000)|u32(x)|(u32(y)<<u32(11))|(u32(level)<<u32(22))|(u32(layer)<<u32(27))
+	return vec4(byte(bits, u32(0)), byte(bits, u32(1)), byte(bits, u32(2)), byte(bits, u32(3)))
+}
+
+// tiles: of the finest level. modes: 0 to the edge, 1 again, 2 mirrored.
+fn page(uv: vec2, level, layer: int, tiles, modes: ivec2) -> vec4 {
+	let none = vec4(0.0)
+	if !is_number(uv.x)||!is_number(uv.y) { return none }
+	if modes.x<0||modes.x>2||modes.y<0||modes.y>2 { return none }
+	if tiles.x<=0||tiles.y<=0||tiles.x>2048||tiles.y>2048 { return none }
+	if level<0||level>=31||layer<0||layer>=16 { return none }
+	let at = clamp(vec2(wrapped(uv.x, modes.x), wrapped(uv.y, modes.y)), vec2(0.0), vec2(1.0))
+	let size = 1<<level
+	let across = (tiles.x+size-1)/size
+	let down = (tiles.y+size-1)/size
+	return encoded(min(int(floor(at.x*float(across))), across-1), min(int(floor(at.y*float(down))), down-1), level, layer)
+}
+
+// The level for steps of the texture between pixels. texels: the size of the finest one. Below 0: none.
+fn level_of(uv, x_step, y_step, texels: vec2, levels: int, bias: float) -> int {
+	if !is_number(uv.x)||!is_number(uv.y)||!is_number(texels.x)||!is_number(texels.y)||!is_number(bias) { return -1 }
+	if texels.x<=0.0||texels.y<=0.0||levels<1||levels>30 { return -1 }
+	let a = x_step*texels
+	let b = y_step*texels
+	let area = max(dot(a, a), dot(b, b))
+	if !is_number(area) { return -1 }
+	return int(floor(clamp(0.5*log2(max(area, 1.0))+bias, 0.0, float(levels-1))))
+}

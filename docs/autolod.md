@@ -1,8 +1,8 @@
 # Автогенерация LOD для статических моделей
 
-Ветка `codex/sponza-full` использует **meshoptimizer v1.3**, MIT, revision
-`9e1f07b159d3cb777f1c67ed31fc11fd117986f4`. Исходники, лицензия и SHA-256 находятся
-в `third_party/meshoptimizer`. Зависимость теперь также используется для **автоматической подготовки отсутствующих LOD
+Упрощение сеток написано на Fledge ([fledge-in-engine.md](fledge-in-engine.md)): это перенос
+упростителя и порядка вершин **meshoptimizer v1.3** (MIT), результаты совпадают с ним до бита.
+Код находится в `engine/fledge`. Он также используется для **автоматической подготовки отсутствующих LOD
 при импорте модели**. Во время рендера кадра упрощение не выполняется.
 
 ```sh
@@ -30,7 +30,7 @@ AUTOLOD_WORKER="$PWD/build/.temp/autolod/nemi_lod_simplify" \
 
 Метки `meshes[].extras.rtsLods = [{mesh, maxPixels}, ...]` выбирают готовую сетку
 по проекции bounds. Учитываются камера и карта солнечных теней; берётся более
-детальный требуемый уровень. Порог строится из оценки ошибки meshoptimizer с
+детальный требуемый уровень. Порог строится из оценки ошибки упрощения с
 бюджетом около 0.5 пикселя и дополнительным ограничением размера объекта.
 Это эвристическая оценка, не строгая граница ошибки изображения. На medium/high
 непрозрачные модели плавно меняют геометрию в полосе ±15% экранного порога.
@@ -54,7 +54,7 @@ Low, BLEND/transparent-материалы, dissolve и geometry-streaming сох
 Отсечение здесь — по frustum, не occlusion culling. Инстансинг использует существующий
 RHI-путь GL/Metal, без обязательных compute/mesh shaders.
 
-Для объединённых свечей Sponza инструмент `nemi_reinstance` восстанавливает
+Для объединённых свечей Sponza программа `tools/renderbench/reinstance.fdg` восстанавливает
 общий прототип, сопоставляя группы геометрии с узлами по положению. Перед записью
 проверяет каждый угол треугольника: позицию, нормаль и UV. Он принимает только
 одну статическую нетекстурированную сетку с POSITION/NORMAL/TEXCOORD_0 и не является
@@ -68,8 +68,9 @@ https://github.com/zeux/meshoptimizer/blob/v1.3/LICENSE.md.
 не выдавать за неизменённую эталонную сцену при сравнении с другими движками):
 
 ```sh
+python3 tools/fledge/run.py --release /path/to/reinstance tools/renderbench/reinstance.fdg
 python3 tools/renderbench/optimize_sponza.py --assets /path/to/Sponza \
-  --reinstance /path/to/nemi_reinstance --worker /path/to/nemi_lod_simplify
+  --reinstance /path/to/reinstance --worker /path/to/nemi_lod_simplify
 /path/to/nemi_renderbench --scene /path/to/Sponza/scene-autolod.json \
   --profile full --camera 0 --warmup 60 --samples 120 --output autolod.json
 # scene-instanced.json: те же ассеты, инстансинг и отсечение, но LOD выключен.
@@ -84,7 +85,7 @@ python3 tools/renderbench/optimize_sponza.py --assets /path/to/Sponza \
 
 Если у импортированного GLB/FBX/OBJ и других поддерживаемых файлов **нет**
 `meshes[].extras.rtsLods`, общий путь `prepareModelUpload()` создаёт
-LOD1/2/3 через `meshoptimizer` до выделения GPU буферов. Параметр сборки
+LOD1/2/3 через `engine/fledge` до выделения GPU буферов. Параметр сборки
 `NEMI_RUNTIME_AUTOLOD=ON` включён по умолчанию. Это выполняется
 **один раз для загруженного объекта `Model`**, а не каждый кадр. Изменения
 отдельно сохранять в исходном GLB не нужно: полученные индексы включаются

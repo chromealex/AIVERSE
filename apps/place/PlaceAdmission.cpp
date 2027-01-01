@@ -1,18 +1,11 @@
 #include "apps/place/PlaceAdmission.h"
 #include <algorithm>
-#include <cmath>
 #include <cstring>
 
 namespace nemi::place {
+namespace door = fledge::place;
 namespace {
-constexpr uint8_t kMagic0 = 'P', kMagic1 = 'L';
-constexpr uint8_t kHello = 'H', kChallenge = 'C', kProof = 'P', kAdmit = 'A', kReject = 'R';
-constexpr uint8_t kGateVersion = 1;
-constexpr size_t kMaxGuest = 24, kMaxSealed = 512;
 const char kProofLabel[] = "aiverse-place-gate-v1";
-
-net::Bytes head(uint8_t type) { return {kMagic0, kMagic1, type}; }
-bool isMsg(const net::Bytes& m, uint8_t type) { return m.size() >= 3 && m[0] == kMagic0 && m[1] == kMagic1 && m[2] == type; }
 
 std::vector<uint8_t> proofOf(const net::Key& c2s, const std::array<uint8_t, 32>& nonce) {
     std::vector<uint8_t> msg(kProofLabel, kProofLabel + sizeof(kProofLabel) - 1);
@@ -20,13 +13,6 @@ std::vector<uint8_t> proofOf(const net::Key& c2s, const std::array<uint8_t, 32>&
     return net::keyedHash(c2s, msg.data(), msg.size(), 32);
 }
 
-std::string cleanGuest(const std::string& s) {
-    std::string out;
-    for (char c : s)
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') out += c;
-    if (out.size() > kMaxGuest) out.resize(kMaxGuest);
-    return out;
-}
 }
 
 net::ClientTicket placeTicket(const net::Key& key, const std::string& player, double seconds, const std::string& server) {
@@ -54,47 +40,20 @@ const char* gateRejectText(GateReject r) {
 bool RateLimiter::allow(const std::string& key, uint64_t now) {
     if (now - lastSweep_ > 60000 || buckets_.size() > 8192) {   // forget idle sources (their bucket is full again)
         lastSweep_ = now;
-        for (auto it = buckets_.begin(); it != buckets_.end();)
-            it = double(now - std::min(now, it->second.at)) / 1000.0 * rate_ + it->second.tokens >= burst_ ? buckets_.erase(it) : std::next(it);
+        std::erase_if(buckets_, [&](const auto& b) { return door::full(b.second, rate_, burst_, now); });
     }
-    auto [it, fresh] = buckets_.try_emplace(key, Bucket{burst_, now});
-    Bucket& b = it->second;
-    if (!fresh) b.tokens = std::min(burst_, b.tokens + double(now - std::min(now, b.at)) / 1000.0 * rate_);
-    b.at = now;
-    if (b.tokens < 1) return false;
-    b.tokens -= 1;
-    return true;
+    return door::may(buckets_.try_emplace(key, door::Bucket{burst_, now}).first->second, rate_, burst_, now);
 }
 
-std::string sourceOf(const net::Conn& c) {
-    std::string d = c.describe();                       // "<transport> <address> [more]"
-    if (size_t sp = d.find(' '); sp != std::string::npos) d = d.substr(sp + 1);
-    if (size_t sp = d.find(' '); sp != std::string::npos) d = d.substr(0, sp);
-    if (!d.empty() && d[0] == '[') return d.substr(0, d.find(']') + 1);   // [v6]:port
-    size_t colon = d.find(':');
-    if (colon != std::string::npos && d.find(':', colon + 1) == std::string::npos) d = d.substr(0, colon);   // v4:port
-    return d;
-}
+std::string sourceOf(const net::Conn& c) { return door::source(c.describe()); }
 
-net::Bytes gateHello(const std::string& guest, const net::Bytes& sealed) {
-    net::Bytes m = head(kHello);
-    m.push_back(kGateVersion);
-    std::string g = cleanGuest(guest);
-    m.push_back(uint8_t(g.size()));
-    m.insert(m.end(), g.begin(), g.end());
-    size_t n = std::min(sealed.size(), kMaxSealed);
-    m.push_back(uint8_t(n & 255));
-    m.push_back(uint8_t(n >> 8));
-    m.insert(m.end(), sealed.begin(), sealed.begin() + long(n));
-    return m;
-}
+net::Bytes gateHello(const std::string& guest, const net::Bytes& sealed) { return door::hello(guest, sealed); }
 
 PlaceGate::PlaceGate(GateConfig config) : config_(std::move(config)), limiter_(config_.hellosPerSecond, config_.helloBurst) {}
 
 void PlaceGate::reject(Pending& p, GateReject why, uint64_t now) {
-    net::Bytes m = head(kReject);
-    m.push_back(uint8_t(why));
-    p.conn->send(m);
+    const uint8_t reason[] = {uint8_t(why)};
+    p.conn->send(door::message(door::kReject, reason));
     p.conn->update(now);
     p.closeAt = now + 1000;   // closing at once could drop the reason in flight
     switch (why) {
@@ -133,19 +92,15 @@ std::vector<GateAdmitted> PlaceGate::poll(uint64_t now) {
         GateAdmitted a;
         if (!p.challenged) {
             // hello: magic, version, guest name, sealed ticket part
-            if (!isMsg(m, kHello) || m.size() < 7 || m[3] != kGateVersion) { reject(p, GateReject::BadHello, now); continue; }
-            size_t g = m[4];
-            if (5 + g + 2 > m.size() || g > kMaxGuest) { reject(p, GateReject::BadHello, now); continue; }
-            std::string guest(m.begin() + 5, m.begin() + long(5 + g));
-            size_t n = size_t(m[5 + g]) | size_t(m[6 + g]) << 8;
-            if (7 + g + n != m.size() || n > kMaxSealed) { reject(p, GateReject::BadHello, now); continue; }
-            net::Bytes sealed(m.begin() + long(7 + g), m.end());
+            const door::Hello hello = door::readHello(m);
+            if (!hello.good) { reject(p, GateReject::BadHello, now); continue; }
             if (!config_.key) {
                 a.guest = true;
-                guest = cleanGuest(guest);
+                const std::string guest = door::guestName({reinterpret_cast<const char*>(m.data()) + 5, size_t(hello.name)});
                 a.player = "guest-" + (guest.empty() ? std::to_string(++guests_) : guest);
                 ++stats_.guests;
             } else {
+                const net::Bytes sealed(m.begin() + hello.ticket, m.end());
                 if (sealed.empty()) { reject(p, GateReject::NeedTicket, now); continue; }
                 auto claims = net::openTicket(*config_.key, sealed, config_.clock());
                 if (!claims) { reject(p, GateReject::BadTicket, now); continue; }
@@ -153,23 +108,20 @@ std::vector<GateAdmitted> PlaceGate::poll(uint64_t now) {
                 p.claims = *claims;
                 p.challenged = true;
                 net::secureRandom(p.nonce.data(), p.nonce.size());
-                net::Bytes c = head(kChallenge);
-                c.insert(c.end(), p.nonce.begin(), p.nonce.end());
-                p.conn->send(c);
+                p.conn->send(door::message(door::kChallenge, p.nonce));
                 continue;
             }
         } else {
             auto want = proofOf(p.claims.c2s, p.nonce);
-            bool ok = isMsg(m, kProof) && m.size() == 3 + want.size() && net::equalBytes(m.data() + 3, want.data(), want.size());
+            bool ok = door::isProof(m, want.size()) && net::equalBytes(m.data() + 3, want.data(), want.size());
             net::wipe(p.claims.c2s.data(), 32);
             net::wipe(p.claims.s2c.data(), 32);
             if (!ok) { reject(p, GateReject::BadTicket, now); continue; }
             a.player = p.claims.playerId;
         }
-        net::Bytes ack = head(kAdmit);
-        ack.push_back(uint8_t(std::min<size_t>(a.player.size(), 255)));
-        ack.insert(ack.end(), a.player.begin(), a.player.begin() + long(std::min<size_t>(a.player.size(), 255)));
-        p.conn->send(ack);
+        net::Bytes named{uint8_t(std::min<size_t>(a.player.size(), 255))};
+        named.insert(named.end(), a.player.begin(), a.player.begin() + named[0]);
+        p.conn->send(door::message(door::kAdmit, named));
         a.conn = std::move(p.conn);
         ++stats_.admitted;
         out.push_back(std::move(a));
@@ -194,21 +146,16 @@ GateClient::State GateClient::poll(uint64_t now) {
     conn_->update(now);
     net::Bytes m;
     while (state_ == State::Waiting && conn_->recv(m)) {
-        if (isMsg(m, kChallenge) && m.size() == 35 && c2s_) {
+        const door::Reply said = door::reply(m, c2s_.has_value());
+        if (said.kind == door::kChallenge) {
             std::array<uint8_t, 32> nonce;
             std::memcpy(nonce.data(), m.data() + 3, 32);
-            net::Bytes p = head(kProof);
-            auto proof = proofOf(*c2s_, nonce);
-            p.insert(p.end(), proof.begin(), proof.end());
-            conn_->send(p);
-        } else if (isMsg(m, kAdmit) && m.size() >= 4 && m.size() == 4 + size_t(m[3])) {
+            conn_->send(door::message(door::kProof, proofOf(*c2s_, nonce)));
+        } else if (said.kind == door::kAdmit) {
             player_.assign(m.begin() + 4, m.end());
             state_ = State::Admitted;   // the rest of the stream is the replica's
-        } else if (isMsg(m, kReject) && m.size() == 4) {
-            reason_ = GateReject(m[3]);
-            state_ = State::Rejected;
         } else {
-            reason_ = GateReject::BadHello;
+            reason_ = GateReject(said.reason);
             state_ = State::Rejected;
         }
     }

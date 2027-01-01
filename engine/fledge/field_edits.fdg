@@ -1,0 +1,717 @@
+// Edits of the fields of a world (winds, storms, gravity) from an editor to a server, each done once: the packets, what the editor asks
+// and when, what the server answers, and its journal (engine/net/physis). The host owns the link, the world, the texts and the file.
+// GPU-TWIN: exempt, control and packets.
+use encoding
+
+const PACKET: u64 = 0x53594850 // "PHYS"
+const JOURNAL: u64 = 0x4a485950 // "PYHJ"
+const VERSION: u64 = 1
+const HEAD = 23 // mark, version, kind, editor, request
+const MOST_FRAME = 40960
+const MOST_TEXT = 240
+const MOST_ENTRIES = 256
+const MOST_FIELDS = 2048
+const MOST_JOURNAL = 16777216
+const AGAIN = 12 // tries before an answer is given up
+const NEVER: u64 = 0xffffffffffffffff
+const KEPT: u64 = 600000 // ms that the answer to a finished request stays
+
+// Kinds of packets.
+const SUBMIT = 1
+const QUERY = 2
+const RECEIPT = 3
+
+// Answers. The last four are final.
+const UNKNOWN = 0
+const QUEUED = 1
+const APPLIED = 2
+const REJECTED = 3
+const CONFLICT = 4
+const DENIED = 5
+
+// What an editor shows.
+const IDLE = 0
+const OFFLINE = 1
+const WAITS = 2
+const IN_QUEUE = 3
+const DONE = 4
+const REFUSED = 5
+const CLASHED = 6
+const FORBIDDEN = 7
+const UNSURE = 8
+
+fn final(result: int) -> bool = result>=APPLIED&&result<=DENIED
+fn _known(result: int) -> bool = result>=UNKNOWN&&result<=DENIED
+
+// ---- Packets ----
+
+value struct EditPacket {
+	editor: u64
+	request: u64
+	revision: u64
+	planned: u64 // tick
+	kind: int
+	result: int
+	at: int      // of the command, or of the text of an answer
+	size: int
+	fault: int   // number of a text of `words`
+	late: bool   // the fault counts only after the command was read
+}
+
+// Fills the head and the part of a packet in front of the command or the text, and says how long that is; -fault if it is none.
+fn write(p: EditPacket, out: [u8]) -> int {
+	if p.editor==0||p.request==0 { return -20 }
+	if p.kind==SUBMIT&&p.size>MOST_FRAME-32 { return -21 }
+	if p.kind==RECEIPT&&(!_known(p.result)||p.size>MOST_TEXT) { return -22 }
+	if p.kind<SUBMIT||p.kind>RECEIPT { return -23 }
+	encoding.put_le(out, 0, PACKET, 4)
+	encoding.put_le(out, 4, VERSION, 2)
+	out[6] = p.kind
+	encoding.put_le(out, 7, p.editor, 8)
+	encoding.put_le(out, 15, p.request, 8)
+	if p.kind==QUERY { return HEAD }
+	if p.kind==SUBMIT {
+		encoding.put_le(out, HEAD, u64(p.size), 4)
+		return HEAD+4
+	}
+	out[HEAD] = p.result
+	encoding.put_le(out, HEAD+1, p.planned, 4)
+	encoding.put_le(out, HEAD+5, p.revision, 8)
+	encoding.put_le(out, HEAD+13, u64(p.size), 4)
+	return HEAD+17
+}
+
+fn read(d: [u8]) -> EditPacket {
+	var p = EditPacket { editor: 0, request: 0, revision: 0, planned: 0, kind: 0, result: 0, at: HEAD, size: 0, fault: 0, late: false }
+	let size = len(d)
+	if size<HEAD||size>MOST_FRAME {
+		p.fault = 1
+		return p
+	}
+	p.kind = d[6]
+	p.editor = encoding.get_le(d, 7, 8)
+	p.request = encoding.get_le(d, 15, 8)
+	if encoding.get_le(d, 0, 4)!=PACKET||encoding.get_le(d, 4, 2)!=VERSION||p.editor==0||p.request==0 {
+		p.fault = 2
+	} else if p.kind==SUBMIT {
+		let many = size>=HEAD+4 ? int(encoding.get_le(d, HEAD, 4)&0x7fffffff) : 0
+		p.at = HEAD+4
+		p.size = many
+		if many==0||many>MOST_FRAME-32||d[HEAD+3]>127 { p.fault = 3 } else if p.at+many>size { p.fault = 4 } else if p.at+many<size {
+			p.fault = 9
+			p.late = true
+		}
+	} else if p.kind==RECEIPT {
+		let many = size>=HEAD+17 ? encoding.get_le(d, HEAD+13, 4) : 1000
+		if many>u64(MOST_TEXT) {
+			p.fault = 6
+			return p
+		}
+		p.result = d[HEAD]
+		p.planned = encoding.get_le(d, HEAD+1, 4)
+		p.revision = encoding.get_le(d, HEAD+5, 8)
+		p.at = HEAD+17
+		p.size = int(many)
+		if !_known(p.result) { p.fault = 7 } else if p.at+p.size!=size { p.fault = 9 }
+	} else if p.kind!=QUERY { p.fault = 8 } else if size!=HEAD { p.fault = 9 }
+	return p
+}
+
+fn words(n: int) -> str = match n {
+	1 => "PHYSIS packet length invalid",
+	2 => "PHYSIS packet header invalid",
+	3 => "PHYSIS command length invalid",
+	4 => "PHYSIS command truncated",
+	5 => "PHYSIS malformed nested command",
+	6 => "PHYSIS receipt length invalid",
+	7 => "PHYSIS invalid receipt status",
+	8 => "PHYSIS packet type unknown",
+	9 => "PHYSIS trailing/truncated packet",
+	20 => "PHYSIS invalid session/request ID",
+	21 => "PHYSIS oversize nested command",
+	22 => "PHYSIS invalid receipt",
+	23 => "PHYSIS unknown message kind",
+	24 => "PHYSIS command argument limit",
+	30 => "PHYSIS edit already outstanding or instance invalid",
+	31 => "PHYSIS remote edit needs nonzero player and command type",
+	32 => "PHYSIS invalid restored request identity",
+	33 => "PHYSIS previous ACK missing on server; reconcile manually",
+	34 => "PHYSIS request could not be serialized",
+	40 => "PHYSIS applied edit invalidated by rollback",
+	41 => "PHYSIS recovered applied edit from saved ECS",
+	42 => "PHYSIS recovered edit cannot match ECS",
+	43 => "PHYSIS runtime registry absent",
+	44 => "PHYSIS simulation rolled back",
+	45 => "PHYSIS edit committed at authoritative tick",
+	46 => "PHYSIS revision/content conflict",
+	47 => "PHYSIS command was not applied",
+	48 => "PHYSIS restored pending edit; awaiting ECS reconciliation",
+	50 => "PHYSIS remote status access denied",
+	51 => "PHYSIS server requires authoritative Simulation",
+	52 => "PHYSIS request not found; safe to retry original",
+	53 => "PHYSIS journal unavailable; new edits and retries suspended",
+	54 => "PHYSIS editor permission revoked",
+	55 => "PHYSIS reused request ID with different payload",
+	56 => "PHYSIS command type is not reserved for field editing",
+	57 => "PHYSIS server editor ACL denied",
+	58 => "PHYSIS another field edit is pending",
+	59 => "PHYSIS journal unavailable; server edits suspended",
+	60 => "PHYSIS server dedupe cache is full",
+	61 => "PHYSIS invalid typed command payload",
+	62 => "PHYSIS durable submission intent",
+	63 => "PHYSIS journal intent write failed",
+	64 => "PHYSIS command rejected at authenticated ingress",
+	65 => "PHYSIS command queued for authoritative tick",
+	66 => "PHYSIS recovered intent requeued",
+	67 => "PHYSIS journal unavailable; receipt durability unconfirmed",
+	80 => "PHYSIS journal too many records",
+	81 => "PHYSIS journal entry exceeds limits",
+	82 => "PHYSIS journal entry does not match original edit",
+	83 => "PHYSIS journal fingerprint set has wrong size",
+	84 => "PHYSIS journal fingerprint set mismatches request",
+	85 => "PHYSIS journal file too large",
+	86 => "PHYSIS journal length invalid",
+	87 => "PHYSIS journal checksum mismatch",
+	88 => "PHYSIS journal format mismatch",
+	89 => "PHYSIS journal count invalid",
+	90 => "PHYSIS journal invalid principal",
+	91 => "PHYSIS journal invalid request identity",
+	92 => "PHYSIS journal invalid receipt text",
+	93 => "PHYSIS journal invalid desired field count/status",
+	94 => "PHYSIS journal invalid field ID",
+	95 => "PHYSIS journal invalid field fingerprint/type",
+	96 => "PHYSIS journal duplicate field ID",
+	97 => "PHYSIS journal original request invalid",
+	98 => "PHYSIS journal desired source fingerprint mismatch",
+	99 => "PHYSIS journal duplicate request identity",
+	100 => "PHYSIS journal contains trailing/corrupt data",
+	101 => "PHYSIS journal has too many records",
+	102 => "PHYSIS journal record has invalid identity",
+	_ => ""
+}
+
+// ---- The editor ----
+
+// One edit is out at a time. Times are only those of the link, never of the world.
+value struct EditDesk {
+	editor: u64
+	next: u64       // number of the next request
+	request: u64    // of the edit, 0: none
+	probe: u64      // a request that asks for the revision only, 0: none
+	send_at: u64
+	probe_at: u64
+	revision: u64   // of the server, if it is known
+	found: u64      // revision of the last answer
+	planned: u64
+	result: int
+	status: int
+	tries: int
+	probes: int
+	known: bool
+	linked: bool
+	sent: bool
+	asks: bool      // ask what became of it before sending it again
+	checks: bool    // asks again about an edit that was applied before the link broke
+	asked: bool     // that question has left
+	held: bool      // the server cannot write its journal: only the person tries again
+	settle: bool    // the server lost an answer it had given: only the person can settle it
+}
+
+fn _open(d: EditDesk) -> bool = d.request!=0&&!final(d.result)
+
+fn ask(desk: [EditDesk]) -> bool {
+	var d = desk[0]
+	if d.editor==0||d.next==0||d.probe!=0||_open(d) { return false }
+	d.probe = d.next
+	d.next += 1
+	d.probes = 0
+	d.probe_at = 0
+	d.known = false
+	desk[0] = d
+	return true
+}
+
+// Whether a new edit may begin: 0 or a number of `words`.
+fn may_begin(d: EditDesk, player, kind: int) -> int {
+	if d.editor==0||d.next==0||d.status==UNSURE||d.checks||_open(d)||d.request!=0&&d.result==APPLIED&&!d.linked { return 30 }
+	return player==0||kind==0 ? 31 : 0
+}
+
+// The edit `request` is to go out; `sent`: it may have left before this program started.
+fn begin(desk: [EditDesk], request: u64, sent: bool) {
+	var d = desk[0]
+	if d.next<=request { d.next = request+1 }
+	d.probe = 0
+	d.request = request
+	d.found = 0
+	d.planned = 0
+	d.result = UNKNOWN
+	d.status = OFFLINE
+	d.held = false
+	d.settle = false
+	d.checks = false
+	d.asked = false
+	d.sent = sent
+	d.asks = sent
+	if sent { d.linked = false }
+	d.tries = 0
+	d.send_at = 0
+	desk[0] = d
+}
+
+// The link is gone. An edit that waits for the person goes on waiting.
+fn lost(desk: [EditDesk]) {
+	desk[0].linked = false
+	if _open(desk[0])&&desk[0].status!=UNSURE { desk[0].status = OFFLINE }
+}
+
+fn linked(desk: [EditDesk]) {
+	var d = desk[0]
+	if d.linked { return }
+	d.linked = true
+	d.tries = 0
+	d.send_at = 0
+	d.probes = 0
+	d.probe_at = 0
+	d.asks = d.sent
+	d.checks = d.request!=0&&d.result==APPLIED&&!d.settle
+	d.asked = false
+	desk[0] = d
+}
+
+// The person tries again: the same request, and only a question if it was applied already.
+fn retry(desk: [EditDesk]) {
+	var d = desk[0]
+	if d.request==0||final(d.result)&&(d.result!=APPLIED||d.status!=UNSURE) { return }
+	d.settle = false
+	d.tries = 0
+	d.send_at = 0
+	d.status = d.linked ? WAITS : OFFLINE
+	if final(d.result) {
+		d.checks = true
+		d.asked = false
+		d.asks = true
+	} else {
+		d.held = false
+		d.asks = d.sent
+	}
+	desk[0] = d
+}
+
+fn _suspended(text: str) -> bool = text==words(67)||text==words(53)
+
+// What the host keeps as the text of the last answer.
+const TEXT_STAYS = 0
+const TEXT_TAKE = 1
+const TEXT_NONE = 2
+const TEXT_MISSING = 3
+
+fn heard(desk: [EditDesk], p: EditPacket, text: str, now: u64) -> int {
+	var d = desk[0]
+	if p.kind!=RECEIPT||p.editor!=d.editor { return TEXT_STAYS }
+	if d.probe!=0&&p.request==d.probe {
+		var out = TEXT_STAYS
+		if p.result==DENIED||p.result==UNKNOWN&&_suspended(text) {
+			if p.result==UNKNOWN { d.known = false }
+			d.result = p.result
+			d.planned = p.planned
+			d.found = p.revision
+			d.status = p.result==DENIED ? FORBIDDEN : UNSURE
+			out = TEXT_TAKE
+		} else if p.result==UNKNOWN {
+			d.known = true
+			d.revision = p.revision
+			if d.request==0&&d.status==UNSURE {
+				d.status = IDLE
+				d.result = UNKNOWN
+				d.planned = 0
+				d.found = 0
+				out = TEXT_NONE
+			}
+		}
+		d.probe = 0
+		desk[0] = d
+		return out
+	}
+	// A final answer stays. Old ones on their way must not start the edit again.
+	if d.request==0||p.request!=d.request||d.held||d.settle||final(d.result)&&!d.checks||d.checks&&(!d.asked||p.result==QUEUED) { return TEXT_STAYS }
+	let checked = d.checks
+	d.checks = false
+	d.asked = false
+	d.result = p.result
+	d.planned = p.planned
+	d.found = p.revision
+	var out = TEXT_TAKE
+	if checked&&p.result==UNKNOWN {
+		d.status = UNSURE
+		d.settle = true
+		d.send_at = NEVER
+		out = TEXT_MISSING
+	} else if p.result==QUEUED {
+		d.status = IN_QUEUE
+		d.asks = true
+		d.tries = 0
+		d.send_at = now+250
+	} else if p.result==UNKNOWN {
+		if _suspended(text) {
+			d.status = UNSURE
+			d.held = true
+			d.send_at = NEVER
+		} else {
+			d.status = WAITS
+			d.asks = false
+			d.tries = 0
+			d.send_at = now
+		}
+	} else if p.result==APPLIED||p.result==CONFLICT {
+		d.status = p.result==APPLIED ? DONE : CLASHED
+		d.known = true
+		d.revision = p.revision
+	} else { d.status = p.result==DENIED ? FORBIDDEN : REFUSED }
+	desk[0] = d
+	return out
+}
+
+// What is to be sent now: 1 the question about the revision, 2 the question about the edit, 4 the edit itself.
+fn due(desk: [EditDesk], now: u64) -> int {
+	var d = desk[0]
+	var out = 0
+	if d.probe!=0&&now>=d.probe_at {
+		if d.probes>=AGAIN {
+			d.probe = 0
+			if d.request==0 { d.status = UNSURE }
+		} else {
+			out = 1
+			d.probes += 1
+			d.probe_at = now+u64(min(200*d.probes, 2000))
+		}
+	}
+	if d.request!=0&&(!final(d.result)||d.checks)&&d.status!=UNSURE&&now>=d.send_at {
+		if d.tries>=AGAIN { d.status = UNSURE } else {
+			out |= d.asks||d.checks ? 2 : 4
+			if d.checks { d.asked = true }
+			d.sent = true
+			if d.status!=IN_QUEUE&&!d.checks { d.status = WAITS }
+			d.tries += 1
+			d.send_at = now+u64(min(200*d.tries, 2000))
+		}
+	}
+	desk[0] = d
+	return out
+}
+
+fn unsent(desk: [EditDesk]) {
+	desk[0].status = REFUSED
+	desk[0].result = REJECTED
+}
+
+// ---- The server ----
+
+// What the server knows of a request. `text` is a number of `words`, 0: the text stays.
+value struct EditEntry {
+	expected: u64 // revision that the edit was made for
+	revision: u64 // of the answer
+	touched: u64  // ms
+	planned: u64
+	seen: u64     // tick when it came
+	result: int
+	text: int
+}
+
+// After a tick. An answer in the queue is no proof: only the fields of the world are. `same`: they are those of the edit.
+fn observe(e: EditEntry, has: bool, revision: u64, tick: u64, same: bool) -> EditEntry {
+	var out = e
+	out.text = 0
+	let now: u64 = has ? revision : 0
+	if e.result==APPLIED {
+		if !has||now<e.expected+1||tick<e.seen||now==e.expected+1&&!same {
+			out.result = CONFLICT
+			out.revision = now
+			out.text = 40
+		}
+	} else if e.result==UNKNOWN {
+		if has&&now==e.expected+1&&same {
+			out.result = APPLIED
+			out.text = 41
+		} else if has&&now>e.expected {
+			out.result = CONFLICT
+			out.text = 42
+		}
+		if out.text!=0 { out.revision = now }
+	} else if e.result==QUEUED {
+		if !has {
+			out.result = REJECTED
+			out.text = 43
+			return out
+		}
+		if tick<e.seen||now<e.expected {
+			out.result = CONFLICT
+			out.text = 44
+		} else if tick<=e.planned { return out } else if now==e.expected+1&&same {
+			out.result = APPLIED
+			out.text = 45
+		} else if now>e.expected {
+			out.result = CONFLICT
+			out.text = 46
+		} else {
+			out.result = REJECTED
+			out.text = 47
+		}
+		out.revision = now
+	}
+	return out
+}
+
+// Facts about a request for `answer`.
+const READS = 1 // may ask
+const RULES = 2 // this server decides about the world
+const ASKS = 4 // a question, not an edit
+const KNOWN = 8 // the request came before
+const FITS = 16 // the number of the command is the one for fields
+const WRITES = 32 // may edit
+const SAME = 64 // byte for byte the request that came before
+const BUSY = 128 // an edit waits for its tick
+const HEALTHY = 256 // the journal can be written
+
+// What the host does: answer with `result` and `text`, with what it stored, with that after it tried to queue the edit again, or
+// take the edit in.
+const SAY = 0
+const STORED = 1
+const REQUEUE = 2
+const ADMIT = 3
+
+value struct EditAnswer {
+	step: int
+	result: int
+	text: int
+}
+
+fn _say(result, text: int) -> EditAnswer = EditAnswer { step: SAY, result: result, text: text }
+
+fn answer(f, stored: int) -> EditAnswer {
+	if f&READS==0 { return _say(DENIED, 50) }
+	if f&RULES==0 { return _say(REJECTED, 51) }
+	if f&ASKS!=0 { return f&KNOWN!=0 ? EditAnswer { step: STORED, result: 0, text: 0 } : _say(UNKNOWN, f&HEALTHY!=0 ? 52 : 53) }
+	if f&KNOWN!=0 {
+		if f&FITS==0||f&WRITES==0 { return _say(DENIED, 54) }
+		if f&SAME==0 { return _say(REJECTED, 55) }
+		return EditAnswer { step: stored==UNKNOWN&&f&HEALTHY!=0&&f&BUSY==0 ? REQUEUE : STORED, result: 0, text: 0 }
+	}
+	if f&FITS==0 { return _say(DENIED, 56) }
+	if f&WRITES==0 { return _say(DENIED, 57) }
+	if f&BUSY!=0 { return _say(CONFLICT, 58) }
+	if f&HEALTHY==0 { return _say(REJECTED, 59) }
+	return EditAnswer { step: ADMIT, result: 0, text: 0 }
+}
+
+// The request that makes room for a new one: the first that is final and nobody asked about for ten minutes. -1: none.
+fn room(all: [EditEntry], now: u64) -> int {
+	for i in 0..len(all) {
+		let e = all[i]
+		if final(e.result)&&now>=e.touched&&now-e.touched>=KEPT { return i }
+	}
+	return -1
+}
+
+// The answer to an edit that the world did not take.
+fn refused(why: str) -> int = contains(why, "revision") ? CONFLICT : REJECTED
+
+// ---- The journal of the server ----
+
+// Texts lie one after another in the bytes that go with the rows.
+value struct EditRecord {
+	editor: u64
+	request: u64
+	revision: u64
+	expected: u64
+	touched: u64
+	planned: u64
+	seen: u64
+	who: int       // where the texts begin, and how long they are
+	who_size: int
+	frame: int
+	frame_size: int
+	text: int
+	text_size: int
+	fields: int    // the first field of the record, and how many it has
+	many: int
+	result: int
+	fault: int     // that the host found: a number of `words`
+}
+
+value struct EditField {
+	id: int
+	id_size: int
+	print: int
+	print_size: int
+	kind: int
+}
+
+fn _sum(d: [u8], size: int) -> u64 {
+	var h: u64 = 14695981039346656037
+	for i in 0..size { h = (h^u64(d[i]))*1099511628211 }
+	return h
+}
+
+fn _copy(out: [u8], at: int, from: [u8], first, size: int) -> int {
+	for i in 0..size { out[at+i] = from[first+i] }
+	return at+size
+}
+
+fn _text(out: [u8], at: int, from: [u8], first, size: int) -> int {
+	encoding.put_le(out, at, u64(size), 4)
+	return _copy(out, at+4, from, first, size)
+}
+
+// The bytes of the journal, or one number: a fault of `words`.
+fn journal(rows: [EditRecord], fields: [EditField], texts: [u8]) -> [u8] {
+	if len(rows)>MOST_ENTRIES { return [80] }
+	var size = 18
+	for r in rows {
+		if r.who_size==0||r.who_size>256||r.editor==0||r.request==0||r.frame_size==0||r.frame_size>MOST_FRAME||r.text_size>MOST_TEXT||!_known(r.result)||r.many>MOST_FIELDS { return [81] }
+		if r.fault!=0 { return [r.fault] }
+		size += 65+r.who_size+r.frame_size+r.text_size
+		for i in r.fields..r.fields+r.many { size += 9+fields[i].id_size+fields[i].print_size }
+		if size-8>MOST_JOURNAL-8 { return [85] }
+	}
+	var out: [u8] = array(size, 0)
+	encoding.put_le(out, 0, JOURNAL, 4)
+	encoding.put_le(out, 4, VERSION, 2)
+	encoding.put_le(out, 6, u64(len(rows)), 4)
+	var at = 10
+	for r in rows {
+		at = _text(out, at, texts, r.who, r.who_size)
+		encoding.put_le(out, at, r.editor, 8)
+		encoding.put_le(out, at+8, r.request, 8)
+		at = _text(out, at+16, texts, r.frame, r.frame_size)
+		out[at] = r.result
+		encoding.put_le(out, at+1, r.planned, 4)
+		encoding.put_le(out, at+5, r.revision, 8)
+		at = _text(out, at+13, texts, r.text, r.text_size)
+		encoding.put_le(out, at, r.expected, 8)
+		encoding.put_le(out, at+8, r.seen, 4)
+		encoding.put_le(out, at+12, r.touched, 8)
+		encoding.put_le(out, at+20, u64(r.many), 4)
+		at += 24
+		for i in r.fields..r.fields+r.many {
+			let f = fields[i]
+			at = _text(out, at, texts, f.id, f.id_size)
+			out[at] = f.kind
+			at = _text(out, at+1, texts, f.print, f.print_size)
+		}
+	}
+	encoding.put_le(out, at, _sum(out, at), 8)
+	return out
+}
+
+// A number of `size` bytes, 0 past the end.
+fn _number(d: [u8], at, size, end: int) -> u64 = at+size<=end ? encoding.get_le(d, at, size) : 0
+
+// The end of a text of at most `most` bytes whose length is at `at`, or -1.
+fn _end(d: [u8], at, most, end: int) -> int {
+	if at+4>end { return -1 }
+	let size = encoding.get_le(d, at, 4)
+	return size>u64(most)||at+4+int(size)>end ? -1 : at+4+int(size)
+}
+
+// The fields of a record: `each` of them, or the fault and nothing. `at` is the first of them.
+fn fields(d: [u8], at, many: int) -> [EditField] {
+	var out: [EditField] = []
+	var p = at
+	for i in 0..many {
+		let id = int(encoding.get_le(d, p, 4))
+		let kind = p+4+id
+		let print = int(encoding.get_le(d, kind+1, 4))
+		push(out, EditField { id: p+4, id_size: id, print: kind+5, print_size: print, kind: d[kind] })
+		p = kind+5+print
+	}
+	return out
+}
+
+fn _record(fault: int) -> EditRecord = EditRecord { editor: 0, request: 0, revision: 0, expected: 0, touched: 0, planned: 0, seen: 0, who: 0, who_size: 0, frame: 0, frame_size: 0, text: 0, text_size: 0, fields: 0, many: 0, result: 0, fault: fault }
+
+fn _name(d: [u8], first, end: int) -> u64 {
+	var h: u64 = 14695981039346656037
+	for i in first..end { h = (h^u64(d[i]))*1099511628211 }
+	return h
+}
+
+fn _same(d: [u8], a, b, size: int) -> bool {
+	for i in 0..size {
+		if d[a+i]!=d[b+i] { return false }
+	}
+	return true
+}
+
+// The records of a journal. The last one may be only a fault: what is before it was read. `fields` of a record is a place in the bytes.
+fn records(d: [u8]) -> [EditRecord] {
+	let size = len(d)
+	if size<18||size>MOST_JOURNAL { return [_record(86)] }
+	let end = size-8
+	if encoding.get_le(d, end, 8)!=_sum(d, end) { return [_record(87)] }
+	if encoding.get_le(d, 0, 4)!=JOURNAL||encoding.get_le(d, 4, 2)!=VERSION { return [_record(88)] }
+	let count = encoding.get_le(d, 6, 4)
+	if count>u64(MOST_ENTRIES) { return [_record(89)] }
+	var out: [EditRecord] = []
+	var at = 10
+	for i in 0..int(count) {
+		var r = _record(0)
+		let who = _end(d, at, 256, end)
+		if who<=at+4 {
+			push(out, _record(90))
+			return out
+		}
+		r.who = at+4
+		r.who_size = who-at-4
+		r.editor = _number(d, who, 8, end)
+		r.request = _number(d, who+8, 8, end)
+		let long_frame = _number(d, who+16, 4, end)
+		if r.editor==0||r.request==0||long_frame==0||long_frame>u64(MOST_FRAME) {
+			push(out, _record(91))
+			return out
+		}
+		r.frame = who+20
+		r.frame_size = int(long_frame)
+		let p = r.frame+r.frame_size
+		let text = p+13<=end ? _end(d, p+13, MOST_TEXT, end) : -1
+		if text<0 {
+			push(out, _record(92))
+			return out
+		}
+		r.result = d[p]
+		r.planned = encoding.get_le(d, p+1, 4)
+		r.revision = encoding.get_le(d, p+5, 8)
+		r.text = p+17
+		r.text_size = text-r.text
+		let many = _number(d, text+20, 4, end)
+		if text+24>end||many>u64(MOST_FIELDS)||!_known(r.result) {
+			push(out, _record(93))
+			return out
+		}
+		r.expected = encoding.get_le(d, text, 8)
+		r.seen = encoding.get_le(d, text+8, 4)
+		r.touched = encoding.get_le(d, text+12, 8)
+		r.fields = text+24
+		r.many = int(many)
+		at = r.fields
+		var seen: {u64: int} = {}
+		for j in 0..r.many {
+			let id = _end(d, at, 64, end)
+			let print = id<0||id+1>end ? -1 : _end(d, id+1, 1024, end)
+			var fault = 0
+			if id<0 { fault = 94 } else if print<0||d[id]>2 { fault = 95 } else {
+				let name = _name(d, at, id)
+				if has(seen, name)&&_same(d, seen[name], at, id-at) { fault = 96 }
+				seen[name] = at
+			}
+			if fault!=0 {
+				push(out, _record(fault))
+				return out
+			}
+			at = print
+		}
+		push(out, r)
+	}
+	if at!=end { push(out, _record(100)) }
+	return out
+}

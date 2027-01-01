@@ -1,0 +1,96 @@
+// The inside of a mouth: how dark teeth and tongue are behind lips that are open a little (engine/character/vivid/HumanMouth.h, ActorMouth.h).
+// GPU-TWIN: exempt (made once for a model; a mouth at a time)
+use math
+use model_draft
+
+// Vertices of one part and the line of its matrix that tells how far to the front a place is.
+value struct MouthPart {
+	first, count: int
+	x, y, z, w: f32
+}
+
+value struct MouthLight {
+	front, back: f32 // light at the front teeth and at the far end
+	depth: f32 // between them
+}
+
+fn _ahead(p: MouthPart, v: model_draft.DraftVertex) -> f32 = p.x*v.x+p.y*v.y+p.z*v.z+p.w
+
+fn _byte(x: f32) -> int = int(math.roundf(min(max(x, f32(0.0)), f32(1.0))*f32(255.0)))
+
+// Writes the light into the colours of the vertices: less of all light as grey, less of the light from around as alpha. Gives how many there are.
+fn shade(vertices: [model_draft.DraftVertex], parts: [MouthPart], light: MouthLight) -> int {
+	var front: f32 = -1e30
+	for p in parts {
+		for i in p.first..p.first+p.count { front = max(front, _ahead(p, vertices[i])) }
+	}
+	if !(front>f32(-1e29)) { return 0 }
+	let done = array(len(vertices), false)
+	var many = 0
+	for p in parts {
+		for i in p.first..p.first+p.count {
+			if done[i] { continue }
+			done[i] = true
+			many++
+			let t = min(max(f32(1.0)-(front-_ahead(p, vertices[i]))/light.depth, f32(0.0)), f32(1.0))
+			let part = light.back+(light.front-light.back)*t*t
+			let grey = _byte(sqrt(min(max(part, f32(0.0)), f32(1.0))))
+			vertices[i].colour = grey|grey<<8|grey<<16|_byte(part)<<24
+		}
+	}
+	return many
+}
+
+const SEAM = 3 // places between the lips: the middle and both sides
+
+// Looks for the three pairs of vertices at the seam of the lips by their places in the picture. `out` gets how far each pair is apart, and then
+// how much each shape changes that, SEAM for each shape. False when one is not there.
+fn seam(vertices: [model_draft.DraftVertex], first, count: int, moves: [f32], shapes: int, out: [f32]) -> bool {
+	let u: [f32] = [0.90502, 0.91372, 0.90530, 0.91322, 0.905237, 0.913127]
+	let v: [f32] = [0.51683, 0.51685, 0.52300, 0.52347, 0.510648, 0.510219]
+	let found = array(6, -1)
+	for k in 0..6 {
+		var best = f32(0.00012)*f32(0.00012)
+		for i in 0..count {
+			let a = vertices[first+i].u-u[k]
+			let b = vertices[first+i].v-v[k]
+			let d = a*a+b*b
+			if d<best {
+				found[k] = i
+				best = d
+			}
+		}
+		if found[k]<0 { return false }
+	}
+	for g in 0..SEAM {
+		let top = found[2*g]
+		let bottom = found[2*g+1]
+		out[g] = vertices[first+top].y-vertices[first+bottom].y
+		for s in 0..shapes { out[SEAM*(s+1)+g] = moves[6*(s*count+top)+1]-moves[6*(s*count+bottom)+1] }
+	}
+	return true
+}
+
+// How far the lips are open. Places where they go through each other count as closed. -1 when it is not finite.
+fn opening(gaps, weights: [f32]) -> f32 {
+	var sum: f32 = 0.0
+	for g in 0..SEAM {
+		var far = gaps[g]
+		for s in 1..len(gaps)/SEAM { far += gaps[SEAM*s+g]*weights[s-1] }
+		if far-far!=f32(0.0) { return -1.0 }
+		sum += max(f32(0.0), far)
+	}
+	return sum/f32(SEAM)
+}
+
+// The light on teeth or on the tongue behind such an opening.
+fn seen(gap: f32, teeth: bool) -> f32 {
+	let t = min(max(gap/f32(0.016), f32(0.0)), f32(1.0))
+	let open = t*t*(f32(3.0)-f32(2.0)*t)
+	return teeth ? f32(0.36)+f32(0.64)*open : f32(0.24)+f32(0.51)*open
+}
+
+test "lips that go through each other are closed" {
+	let gaps: [f32] = [0.004, 0.0, -0.01, 0.002, 0.003, 0.0]
+	assert abs(opening(gaps, [1.0])-0.003)<1e-6&&seen(0.016, true)==1.0&&seen(0.0, false)==f32(0.24)
+}

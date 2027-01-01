@@ -1,0 +1,351 @@
+// Reads the cutscenes of a game (nemilib/mechanics/CinematicData.h). They come back as numbers in a row.
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use quick_events
+use real
+use rule_files as rules
+use scene_rules
+use time_domains
+
+fn _pair(r: kit.Reader, v: doc.At, path: str) -> [long] {
+	if kit.kind(r, v)!=data.LIST||doc.size_of(r.doc, v)!=2 {
+		kit.say(r, path+": expected [numerator, denominator]")
+		return [0, 1]
+	}
+	let two = doc.list_of(r.doc, v)
+	let much = rules.integer(r, two[0], path, "[0]", 0, time_domains.FASTEST*time_domains.UNIT)
+	let of = rules.integer(r, two[1], path, "[1]", 1, time_domains.UNIT)
+	if time_domains.pace(much, of)<0 { kit.say(r, path+": ratio must be 0..16 with a denominator dividing 720720") }
+	return [much, of]
+}
+
+fn _cue(r: kit.Reader, v: doc.At, path: str, out: [long]) {
+	let p = kit.place(r, v, path, ["id", "track", "at", "kind", "ref", "actor", "duration", "essential"])
+	let id = rules.of(r, p, "id", 1, rules.HIGHEST)
+	let track = rules.or_else(r, p, "track", 1, rules.HIGHEST, 1)
+	let at = rules.of(r, p, "at", 0, scene_rules.LENGTH)
+	let kind = rules.word(r, p, "kind", ["dialogue", "animation", "camera", "sound", "event", "timeScale", "move", "inputLock", "inputRelease"], -1)
+	let what = rules.or_else(r, p, "ref", 0, rules.HIGHEST, 0)
+	let who = rules.or_else(r, p, "actor", 0, rules.HIGHEST, 0)
+	let lasts = rules.or_else(r, p, "duration", 0, scene_rules.LENGTH, 0)
+	let must = rules.flag(r, p, "essential", kind==scene_rules.EVENT)
+	push(out, id)
+	push(out, track)
+	push(out, at|long(kind)<<32)
+	push(out, what)
+	push(out, who)
+	push(out, lasts|must<<32)
+}
+
+fn _wait(r: kit.Reader, v: doc.At, path: str, out, listed: [long]) {
+	let p = kit.place(r, v, path, ["kind", "cue", "marker", "participants"])
+	let kind = rules.word(r, p, "kind", ["lineFinished", "marker", "inPosition"], -1)
+	let first = len(listed)
+	var cue: long = 0
+	var marker: long = 0
+	if kind==scene_rules.THERE {
+		if kit.has(p, "cue")||kit.has(p, "marker") { kit.say(r, path+": inPosition takes only participants") }
+		if kit.has(p, "participants") { _ids(r, kit.at(p, "participants"), path+".participants", listed) }
+	} else {
+		if kit.has(p, "participants") { kit.say(r, path+".participants: only for inPosition") }
+		cue = rules.of(r, p, "cue", 1, rules.HIGHEST)
+		if kind==scene_rules.MARKER { marker = rules.of(r, p, "marker", 1, rules.HIGHEST) } else if kit.has(p, "marker") { kit.say(r, path+".marker: only for marker waits") }
+	}
+	push(out, long(kind))
+	push(out, cue)
+	push(out, marker)
+	push(out, long(first))
+	push(out, long(len(listed)-first))
+}
+
+fn _ids(r: kit.Reader, v: doc.At, path: str, out: [long]) {
+	if kit.kind(r, v)!=data.LIST||doc.size_of(r.doc, v)>scene_rules.ACTORS {
+		kit.say(r, path+": expected an array of at most 64 ids")
+		return
+	}
+	let all = doc.list_of(r.doc, v)
+	let ids = array(len(all), long(0))
+	for i in 0..len(all) { ids[i] = rules.integer(r, all[i], path, $"[{i}]", 1, rules.HIGHEST) }
+	sort(ids)
+	for i in 1..len(ids) { if ids[i]==ids[i-1] { kit.say(r, path+": duplicate id") } }
+	for id in ids { push(out, id) }
+}
+
+fn _keys(r: kit.Reader, v: doc.At, path: str, out, steps: [long]) {
+	let p = kit.place(r, v, path, ["id", "at", "kind", "button", "open", "close", "perfect", "count", "hold", "steps", "strict", "onSuccess", "onFail", "failAborts"])
+	let q = array(quick_events.DEF, long(0))
+	let most = quick_events.MOST
+	q[0] = rules.of(r, p, "id", 1, rules.HIGHEST)
+	q[1] = rules.of(r, p, "at", 0, scene_rules.LENGTH)
+	let kinds = ["press", "mash", "hold", "sequence"]
+	let kind = rules.word(r, p, "kind", kinds, -1)
+	q[2] = long(kind)
+	q[4] = 1
+	q[8] = 1
+	if kind!=quick_events.SEQUENCE { q[3] = rules.of(r, p, "button", 1, rules.HIGHEST) }
+	q[5] = rules.or_else(r, p, "close", 1, most, 30)
+	let names = ["button", "open", "perfect", "count", "hold", "steps"]
+	let used = [[true, true, true, false, false, false], [true, false, false, true, false, false], [true, false, false, false, true, false], [false, false, false, false, false, true]]
+	for i in 0..len(names) { if !used[kind][i]&&kit.has(p, names[i]) { kit.say(r, path+"."+names[i]+": not used by kind '"+kinds[kind]+"'") } }
+	q[14] = long(len(steps)/quick_events.KEY)
+	if kind==quick_events.PRESS {
+		q[4] = rules.or_else(r, p, "open", 1, most, 1)
+		if kit.has(p, "perfect") {
+			let v = kit.at(p, "perfect")
+			if kit.kind(r, v)!=data.LIST||doc.size_of(r.doc, v)!=2 { kit.say(r, path+".perfect: expected [open, close]") } else {
+				let two = doc.list_of(r.doc, v)
+				q[6] = rules.integer(r, two[0], path, ".perfect[0]", 1, most)
+				q[7] = rules.integer(r, two[1], path, ".perfect[1]", 1, most)
+			}
+		}
+	} else if kind==quick_events.MASH { q[8] = rules.of(r, p, "count", 1, quick_events.TIMES) } else if kind==quick_events.HOLD { q[9] = rules.of(r, p, "hold", 1, most) } else {
+		if kit.has(p, "close") { kit.say(r, path+".close: sequence windows are per step") }
+		let all = rules.list(r, p, "steps", quick_events.STEPS, true)
+		if len(all)==0 { kit.say(r, path+".steps: expected at least one step") }
+		for i in 0..len(all) {
+			let s = kit.place(r, all[i], path+$".steps[{i}]", ["button", "window"])
+			push(steps, rules.of(r, s, "button", 1, rules.HIGHEST))
+			push(steps, rules.of(r, s, "window", 1, most))
+		}
+		q[15] = long(len(all))
+	}
+	q[10] = rules.flag(r, p, "strict", false)
+	q[11] = rules.or_else(r, p, "onSuccess", 0, rules.HIGHEST, 0)
+	q[12] = rules.or_else(r, p, "onFail", 0, rules.HIGHEST, 0)
+	q[13] = rules.flag(r, p, "failAborts", false)
+	q[14] *= quick_events.KEY
+	if r.wrong=="" {
+		let fault = quick_events.fault(q, 0, steps)
+		if fault!="" { kit.say(r, path+"."+fault) }
+	}
+	for x in q { push(out, x) }
+}
+
+fn _twice(r: kit.Reader, path, what: str, rows: [long], size: int) {
+	let i = rules.twice(rows, size)
+	if i>=0 { kit.say(r, path+$".{what}[{i}].id: duplicate id {rows[size*i]}") }
+}
+
+struct _Scene {
+	sheet: scene_rules.Sheet[real.Fix]
+	places: [long] // of the marks: where, in thousandths, and how near is near enough
+}
+
+fn _scene(r: kit.Reader, v: doc.At, path: str) -> _Scene {
+	let p = kit.place(r, v, path, ["id", "version", "trigger", "domain", "length", "skippable", "checkpointBefore", "checkpointAfter", "marks", "participants", "cues", "syncs", "qtes"])
+	let head = array(8, long(0))
+	head[0] = rules.of(r, p, "id", 1, rules.HIGHEST)
+	head[1] = rules.or_else(r, p, "version", 1, rules.HIGHEST, 1)
+	head[2] = rules.or_else(r, p, "trigger", 0, rules.HIGHEST, 0)
+	head[3] = rules.or_else(r, p, "domain", 0, rules.HIGHEST, 4)
+	head[4] = rules.of(r, p, "length", 0, scene_rules.LENGTH)
+	head[5] = rules.flag(r, p, "skippable", true)
+	head[6] = rules.flag(r, p, "checkpointBefore", false)
+	head[7] = rules.flag(r, p, "checkpointAfter", false)
+	var marks: [long] = [] // number, where, how near
+	let some = rules.list(r, p, "marks", scene_rules.ACTORS, false)
+	for i in 0..len(some) {
+		let mp = path+$".marks[{i}]"
+		let m = kit.place(r, some[i], mp, ["id", "position", "toleranceMilli"])
+		let id = rules.of(r, m, "id", 1, rules.HIGHEST)
+		push(marks, id)
+		let at = kit.at(m, "position")
+		if kit.kind(r, at)!=data.LIST||doc.size_of(r.doc, at)!=3 {
+			kit.say(r, mp+".position: expected [x,y,z] in milli-metres")
+			for _ in 0..3 { push(marks, 0) }
+		} else {
+			let three = doc.list_of(r.doc, at)
+			for k in 0..3 { push(marks, rules.integer(r, three[k], mp, $".position[{k}]", -100000000, 100000000)) }
+		}
+		push(marks, rules.or_else(r, m, "toleranceMilli", 1, 1000000, 500))
+		if scene_rules.find(marks, 5, id)<5*i { kit.say(r, mp+$".id: duplicate mark {id}") }
+	}
+	var actors: [long] = []
+	let who = rules.list(r, p, "participants", scene_rules.ACTORS, false)
+	for i in 0..len(who) {
+		let ap = path+$".participants[{i}]"
+		let a = kit.place(r, who[i], ap, ["id", "mark", "lockInput", "timeout", "fallback"])
+		let id = rules.of(r, a, "id", 1, rules.HIGHEST)
+		let mark = rules.or_else(r, a, "mark", 0, rules.HIGHEST, 0)
+		push(actors, id)
+		push(actors, id)
+		push(actors, mark)
+		push(actors, rules.flag(r, a, "lockInput", false))
+		push(actors, rules.or_else(r, a, "timeout", 1, scene_rules.TIMEOUT, 180))
+		push(actors, long(rules.word(r, a, "fallback", ["teleport", "proceed", "abort"], 0)))
+		if mark!=0&&scene_rules.find(marks, 5, mark)<0 { kit.say(r, ap+$".mark: unknown mark {mark}") }
+		if scene_rules.find(actors, scene_rules.ACTOR, id)<scene_rules.ACTOR*i { kit.say(r, ap+$".id: duplicate participant {id}") }
+	}
+	var cues: [long] = []
+	let said = rules.list(r, p, "cues", scene_rules.CUES, false)
+	for i in 0..len(said) { _cue(r, said[i], path+$".cues[{i}]", cues) }
+	var syncs: [long] = []
+	var waits: [long] = []
+	var listed: [long] = []
+	let points = rules.list(r, p, "syncs", scene_rules.STOPS, false)
+	for i in 0..len(points) {
+		let sp = path+$".syncs[{i}]"
+		let s = kit.place(r, points[i], sp, ["id", "at", "timeout", "checkpoint", "wait"])
+		push(syncs, rules.of(r, s, "id", 1, rules.HIGHEST))
+		push(syncs, rules.of(r, s, "at", 0, scene_rules.LENGTH))
+		push(syncs, rules.or_else(r, s, "timeout", 1, scene_rules.TIMEOUT, 300))
+		push(syncs, rules.flag(r, s, "checkpoint", false))
+		let all = rules.list(r, s, "wait", scene_rules.WAITS, false)
+		push(syncs, long(len(waits)))
+		push(syncs, long(len(all)))
+		for w in 0..len(all) { _wait(r, all[w], sp+$".wait[{w}]", waits, listed) }
+	}
+	var keys: [long] = []
+	var steps: [long] = []
+	let pressed = rules.list(r, p, "qtes", scene_rules.STOPS, false)
+	for i in 0..len(pressed) { _keys(r, pressed[i], path+$".qtes[{i}]", keys, steps) }
+	_twice(r, path, "cues", cues, scene_rules.CUE)
+	_twice(r, path, "syncs", syncs, scene_rules.SYNC)
+	_twice(r, path, "qtes", keys, quick_events.DEF)
+	marks = rules.ordered(marks, 5, [0])
+	var ids: [long] = []
+	var places: [long] = []
+	var near: [real.Fix] = []
+	for i in 0..len(marks)/5 {
+		push(ids, marks[5*i])
+		push(ids, marks[5*i])
+		for k in 1..5 {
+			push(places, marks[5*i+k])
+			push(near, real.Fix { raw: marks[5*i+k]*65536/1000 })
+		}
+	}
+	return _Scene {
+		sheet: scene_rules.Sheet {
+			head, cues: _cues_in_order(cues), syncs: rules.ordered(syncs, scene_rules.SYNC, [1, 0]), waits, listed, keys: rules.ordered(keys, quick_events.DEF, [1, 0]), steps,
+			marks: ids, places: near, actors: rules.ordered(actors, scene_rules.ACTOR, [0]),
+		},
+		places,
+	}
+}
+
+// By when, track and number; the kind lies above the time.
+fn _cues_in_order(cues: [long]) -> [long] {
+	let n = len(cues)/scene_rules.CUE
+	let kinds = array(n, long(0))
+	let wide = array(n*7, long(0))
+	for i in 0..n {
+		for k in 0..6 { wide[7*i+k] = cues[6*i+k] }
+		wide[7*i+6] = scene_rules.when(cues, 6*i)
+	}
+	let by = rules.ordered(wide, 7, [6, 1, 0])
+	let out = array(len(cues), long(0))
+	for i in 0..n { for k in 0..6 { out[6*i+k] = by[7*i+k] } }
+	return out
+}
+
+fn _add(out, rows: [long]) {
+	push(out, long(len(rows)))
+	for x in rows { push(out, x) }
+}
+
+// All of it: the clocks (0 if the file has none, then the usual ones count), presets, scenes in the order of their numbers.
+fn read(d: doc.Doc) -> [long]! {
+	let r = kit.reader(d, true)
+	let out: [long] = []
+	let top = kit.place(r, doc.At { row: 0 }, "cinematic", ["domains", "timePresets", "scenes"])
+	var clocks: [long] = [1, 1, 0, 1, 1, 5, 2, 2, 1, 1, 1, 6, 3, 3, 0, 1, 1, 2, 4, 4, 0, 1, 1, 9]
+	let own = kit.has(top, "domains")
+	push(out, own ? 1 : 0)
+	if own {
+		clocks = []
+		var names: [str] = []
+		var numbers: [long] = []
+		let all = rules.list(r, top, "domains", time_domains.DOMAINS, false)
+		for i in 0..len(all) {
+			let path = $"cinematic.domains[{i}]"
+			let p = kit.place(r, all[i], path, ["id", "name", "parent", "scale"])
+			let id = rules.of(r, p, "id", 1, rules.HIGHEST)
+			let parent = rules.or_else(r, p, "parent", 0, rules.HIGHEST, 0)
+			let base = kit.has(p, "scale") ? _pair(r, kit.at(p, "scale"), path+".scale") : [long(1), 1]
+			var name = ""
+			if kit.has(p, "name") {
+				name = kit.word(r, kit.at(p, "name"))
+				if len(name)<1||len(name)>64 { kit.say(r, path+".name: expected 1..64 characters") }
+			}
+			if scene_rules.find(clocks, time_domains.DOMAIN, id)>=0 { kit.say(r, path+$".id: duplicate domain {id}") }
+			push(clocks, id)
+			push(clocks, id)
+			push(clocks, parent)
+			push(clocks, base[0])
+			push(clocks, base[1])
+			push(clocks, long(len(name)))
+			push(names, name)
+			push(numbers, id)
+		}
+		clocks = rules.ordered(clocks, time_domains.DOMAIN, [0])
+		_add(out, clocks)
+		for i in 0..len(clocks)/time_domains.DOMAIN {
+			let name = names[scene_rules.find(numbers, 1, clocks[time_domains.DOMAIN*i])]
+			for k in 0..len(name) { push(out, long(name[k])) }
+		}
+	}
+	var presets: [long] = []
+	let asked = rules.list(r, top, "timePresets", scene_rules.PRESETS, false)
+	for i in 0..len(asked) {
+		let path = $"cinematic.timePresets[{i}]"
+		let p = kit.place(r, asked[i], path, ["id", "domain", "scale", "ticks", "priority", "blend"])
+		let id = rules.of(r, p, "id", 1, rules.HIGHEST)
+		let clock = rules.of(r, p, "domain", 1, rules.HIGHEST)
+		let pace = _pair(r, kit.at(p, "scale"), path+".scale")
+		let ticks = rules.or_else(r, p, "ticks", 0, time_domains.LONGEST, 0)
+		let rank = rules.or_else(r, p, "priority", -time_domains.RANK, time_domains.RANK, 0)
+		let how = rules.word(r, p, "blend", ["override", "multiply"], 0)
+		if scene_rules.find(clocks, time_domains.DOMAIN, clock)<0 { kit.say(r, path+$".domain: unknown time domain {clock}") }
+		if scene_rules.find(presets, scene_rules.PRESET, id)>=0 { kit.say(r, path+$".id: duplicate preset {id}") }
+		for x in [id, id, 0, clock, pace[0], pace[1], rank&0xFFFFFFFF|ticks<<32, long(how)] { push(presets, x) }
+	}
+	presets = rules.ordered(presets, scene_rules.PRESET, [0])
+	_add(out, presets)
+	var scenes: [_Scene] = []
+	var ids: [long] = [] // number, row
+	var highest: long = 0
+	let all = rules.list(r, top, "scenes", scene_rules.SCENES, false)
+	for i in 0..len(all) {
+		let path = $"cinematic.scenes[{i}]"
+		push(scenes, _scene(r, all[i], path))
+		let id = scenes[i].sheet.head[0]
+		let again = id<=highest&&scene_rules.find(ids, 2, id)>=0
+		highest = max(highest, id)
+		push(ids, id)
+		push(ids, long(i))
+		if again { kit.say(r, path+".id: duplicate scene") }
+		if r.wrong!="" { fail(r.wrong) }
+	}
+	if r.wrong!="" { fail(r.wrong) }
+	ids = rules.ordered(ids, 2, [0])
+	push(out, long(len(scenes)))
+	var triggers: [long] = []
+	for i in 0..len(scenes) {
+		let h = scenes[int(ids[2*i+1])].sheet.head
+		if h[2]==0 { continue }
+		push(triggers, h[2])
+		push(triggers, h[0])
+	}
+	let again = rules.twice(triggers, 2)
+	if again>=0 { fail($"cinematic.scene {triggers[2*again+1]}.trigger: cue {triggers[2*again]} already starts another scene") }
+	let wrong = scene_rules.clock_fault(clocks, presets, long(len(scenes)))
+	if wrong!="" { fail(wrong) }
+	for i in 0..len(scenes) {
+		let s = scenes[int(ids[2*i+1])]
+		let sheet = s.sheet
+		let fault = scene_rules.fault(sheet, clocks, presets)
+		if fault!="" { fail(fault) }
+		for x in sheet.head { push(out, x) }
+		_add(out, sheet.cues)
+		_add(out, sheet.syncs)
+		_add(out, sheet.waits)
+		_add(out, sheet.listed)
+		_add(out, sheet.keys)
+		_add(out, sheet.steps)
+		_add(out, sheet.marks)
+		for x in s.places { push(out, x) }
+		_add(out, sheet.actors)
+	}
+	return out
+}

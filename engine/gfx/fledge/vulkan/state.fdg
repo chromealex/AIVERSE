@@ -1,0 +1,897 @@
+// What the Vulkan backend keeps: one Device for each window or offscreen device. The C++ class (engine/gfx/fledge/VulkanDevice.cpp)
+// calls it through one function value, see calls.fdg. Objects in the lists are used again and changed in place, never replaced:
+// memory of long-lived data that is replaced stays until the device ends.
+use c
+use vk
+
+extern fn _getenv(name: str) -> ptr = "getenv"
+
+// A variable of the environment, "" if there is none. `process` of std would bring the start of programs, which Android has only from version 9.
+fn env(name: str) -> str {
+	let p = _getenv(name)
+	return c.is_null(p) ? "" : c.text(p)
+}
+
+const FRAMES = 2 // in flight
+const UNIFORM_SLOTS = 8
+const TEXTURE_SLOTS = 32
+const FIRST_TEXTURE = 8 // binding of tex0, see glsl_text.fdg
+const UNIFORM_RANGE = 4096 // Device::maxUniformBytes
+const COLORS = 4 // kMaxRenderTargetColors
+const STAMPS = 128 // time stamps in a frame
+const SCOPES = 32
+const BACK_COLOR = 0xFFFFFFF0 // the back buffer in the keys of framebuffers
+const BACK_DEPTH = 0xFFFFFFF1
+const UNSYNCED: long = -1
+
+// PixelFormat of Gfx.h
+const RGBA8 = 0
+const R8 = 1
+const DEPTH = 2
+const RGBA32F = 3
+const ETC2_RGB8 = 4
+const BC1 = 6
+const RGBA8_SRGB = 11
+const RGBA16F = 12
+const RG8 = 16
+const R16F = 17
+const RG16F = 18
+const R32F = 19
+const RG32F = 20
+
+// BufferType
+const VERTEX = 0
+const INDEX = 1
+const STORAGE = 2
+const INDIRECT = 3
+
+// TextureDimension
+const D1 = 0
+const D2 = 1
+const D3 = 2
+const D2_ARRAY = 3
+const CUBE = 4
+const CUBE_ARRAY = 5
+
+// Places in the row of numbers that C++ reads without a call.
+const SEEN_SERIAL = 0
+const SEEN_COMPLETED = 1
+const SEEN_HEALTHY = 2
+const SEEN_RECORDING = 3
+const SEEN_IN_PASS = 4
+const SEEN_COMPUTE = 5
+const SEEN_SHADERS_BUILT = 6 // counters of PipelineBuildStats
+const SEEN_CACHE_BYTES = 7
+const SEEN_OPEN = 8 // the device works
+const SEEN = 9
+
+struct Host {
+	say: fn(str) // a line for stderr
+	fault: fn(str) // the text of Device::lastError
+	text: fn(str) // the text that an operation gives
+	phase: fn(int, bool) // begin and end of a wait, for engine/pulse
+	// SPIR-V of another form of a shader: id, mask of the byte inputs to scale, for a linear target. A row {vertex, bytes, fragment,
+	// bytes} or null.
+	variant: fn(long, long, bool) -> ptr
+	built: fn(int, bool) // begin and end of what PipelineBuildStats measures: 0 a pipeline
+	// Room in C++ for bytes that came from the GPU: ticket of the callback, width, height, bytes. 0 bytes: it failed. C++ calls the
+	// callbacks after the call of the device, so they may use the device.
+	room: fn(long, long, long, long) -> ptr
+}
+
+struct Memory {
+	memory: ptr
+	offset: long
+	size: long
+	mapped: ptr // null, or the place of the first byte
+	block: int // -1: an allocation of its own
+}
+
+struct Block {
+	memory: ptr
+	size: long
+	type_: int
+	linear: bool
+	mapped: ptr
+	// free ranges, in order
+	at: [long]
+	room: [long]
+}
+
+struct Version {
+	buffer: ptr
+	mem: Memory
+	used: long // serial of the last frame that uses it
+	synced: long // the last write of the shadow that it has, or UNSYNCED
+}
+
+struct Buffer {
+	live: bool
+	type_: int
+	size: long
+	host: bool // memory that the CPU sees: a write never touches a version that the GPU may read
+	discard: bool // a write at 0 replaces all that can be read
+	versions: [Version]
+	count: int // of versions
+	current: int
+	shadow: ptr // the contents of a host buffer, copied into a fresh version
+	writes: long
+	log_from: long // the log holds the writes after this one
+	log_at: [long]
+	log_size: [long]
+	log_write: [long]
+	// BufferUpdateStats
+	counted: bool
+	updates: long
+	requested: long
+	shadowed: long
+	mapped: long
+	preserved: long
+	allocations: long
+	reused: long
+}
+
+struct Texture {
+	live: bool
+	image: ptr
+	view: ptr
+	sampler: ptr
+	mem: Memory
+	format: int
+	native: int // VkFormat
+	width: int
+	height: int
+	volume: int
+	layers: int
+	levels: int
+	samples: int
+	dimension: int
+	depth: bool
+	target: bool
+	make_mips: bool
+	compressed: bool
+	storage: bool
+	compare: bool
+	depth_read: bool // its exact D32 depth can be copied out
+}
+
+struct View {
+	live: bool
+	native: ptr
+	parent: int
+}
+
+struct Sampler {
+	live: bool
+	native: ptr
+}
+
+struct Shader {
+	live: bool
+	vert: ptr
+	frag: ptr
+	linear: bool
+	shadows: long // mask of the slots with a shadow sampler
+	// other forms, by mask<<1|hdr; null where one could not be made
+	keys: [long]
+	verts: [ptr]
+	frags: [ptr]
+}
+
+struct Variant {
+	pipeline: ptr
+	hdr: bool
+	colors: int
+	formats: [int]
+	depth: int
+	samples: int
+	resolve: long
+}
+
+struct Pipeline {
+	live: bool
+	shader: int
+	label: str
+	stride: long
+	per_instance: bool
+	attributes: int
+	places: [int]
+	kinds: [int]
+	offsets: [long]
+	index: int // IndexType
+	lines: bool
+	cull: int
+	blend: int
+	bias: f32
+	slope: f32
+	depth_test: bool
+	depth_write: bool
+	depth_equal: bool
+	depth_always: bool
+	depth_only: bool
+	color_write: bool
+	colors: int
+	formats: [int] // PixelFormat
+	samples: int
+	variants: [Variant]
+	count: int // of variants
+}
+
+struct Compute {
+	live: bool
+	shader: ptr
+	pipeline: ptr
+	set_layout: ptr
+	layout: ptr
+	push: bool // buffers and push constants
+	uniforms: bool // buffers and a uniform block at 8
+	vertex_input: bool
+	rays: bool
+	buffers: int
+	sampled: int
+	size_x: long
+	size_y: long
+	table_layout: ptr
+	table: long // capacity
+}
+
+struct Table {
+	live: bool
+	pool: ptr
+	layout: ptr
+	set: ptr
+	capacity: long
+}
+
+struct Ring {
+	buffer: ptr
+	mem: Memory
+	bytes: long
+	serial: long
+}
+
+struct Accel {
+	live: bool
+	handle: ptr
+	buffer: ptr
+	mem: Memory
+	address: long
+	top: bool
+	state: int // AccelState
+	flags: long
+	bytes: long
+	uncompacted: long
+	scratch_bytes: long
+	update_bytes: long
+	primitives: long
+	serial: long
+	limit: long
+	first_bytes: long
+	attempted: bool
+	counts: [long] // triangles of each geometry
+	query: ptr
+	capacity: long
+	scratch: ptr
+	scratch_mem: Memory
+	rings: [Ring]
+	ring_count: int
+	last: [long] // addresses of the last build
+	built: bool
+}
+
+struct Slot {
+	pool: ptr
+	pre: ptr // commands before the frame
+	main: ptr
+	pre_open: bool
+	fence: ptr
+	acquired: ptr
+	serial: long
+	pools: [ptr] // of descriptors
+	pool_at: int
+	uniforms: ptr
+	uniform_mem: Memory
+	uniform_size: long
+	uniform_at: long
+	// NEMI_VK_GPU_TIMING
+	timing: ptr
+	stamps: int
+	labels: [str]
+	scopes: ptr // two stamps for each
+	scope_tags: [long]
+	scope_ended: [bool]
+	scope_count: int
+	scope_open: bool
+	scope_sent: bool
+	whole: ptr // two stamps for the frame
+	whole_started: bool
+	whole_sent: bool
+	tags: [long]
+	tag_count: int
+}
+
+// Something to destroy when the GPU is done with a frame.
+struct Trash {
+	serial: long
+	kind: int
+	handle: ptr
+	mem: Memory
+}
+
+const T_BUFFER = 0
+const T_IMAGE = 1
+const T_VIEW = 2
+const T_SAMPLER = 3
+const T_FRAMEBUFFER = 4
+const T_PIPELINE = 5
+const T_MODULE = 6
+const T_SET_LAYOUT = 7
+const T_LAYOUT = 8
+const T_POOL = 9
+const T_ACCEL = 10
+const T_QUERIES = 11
+
+struct Pass {
+	pass: ptr
+	formats: [int]
+	depth: int
+	colors: int
+	clear: long
+	clear_depth: bool
+	samples: int
+	resolve: long
+}
+
+struct Frame {
+	color: long
+	depth: long
+	pass: int // place in passes
+	width: int
+	height: int
+	frame: ptr
+}
+
+struct Chunk {
+	buffer: ptr
+	mem: Memory
+	size: long
+	used: long
+	serial: long
+}
+
+// Bytes on their way from the GPU; `ticket` names the callback in C++.
+struct Read {
+	kind: int
+	ticket: long
+	buffer: ptr
+	mem: Memory
+	bytes: long
+	width: int
+	height: int
+	serial: long
+	flip: bool
+	told: bool // the callback has been told of the lost device
+}
+
+const R_TEXTURE = 0
+const R_BUFFER = 1
+const R_PIXEL = 2
+const R_CAPTURE = 3
+
+struct Config {
+	formats: [int]
+	depth: int
+	hdr: bool
+	colors: int
+	samples: int
+	resolve: long
+}
+
+struct SamplerKey {
+	key: long
+	sampler: ptr
+}
+
+struct Fence {
+	token: long
+	fence: ptr
+}
+
+value struct Timing {
+	tag: long
+	ms: f64
+}
+
+struct Label {
+	label: str
+	ms: f64
+	count: int
+}
+
+// Structs of Vulkan for commands of every frame.
+struct Wires {
+	out: ptr // 64 bytes for a result
+	image_barrier: ptr
+	image_range: ptr
+	before: ptr
+	copy: ptr // BufferCopy
+	image_copy: ptr // BufferImageCopy
+	needs: ptr // MemoryRequirements
+	buffer_info: ptr
+	allocate: ptr
+	address_flags: ptr
+	begin: ptr // CommandBufferBeginInfo
+	viewport: ptr
+	scissor: ptr
+	pass_begin: ptr
+	clears: ptr
+	set_info: ptr
+	set: ptr
+	uniform_infos: ptr
+	image_infos: ptr
+	draw_writes: ptr
+	offsets: ptr // of the uniforms, uint32
+	vertex: ptr
+	vertex_offset: ptr
+	fence: ptr
+}
+
+struct Device {
+	host: Host
+	m: ptr // structs that live as long as the device
+	scratch: ptr // structs of one call
+	scratched: bool
+	seen: ptr
+	w: Wires
+
+	instance: ptr
+	surface: ptr
+	messenger: ptr
+	messages: fn(int, long, ptr) -> bool
+	gpu: ptr
+	props: ptr
+	limits: ptr
+	dev: ptr
+	queue: ptr
+	family: long
+	window: int // VulkanWindow::Kind
+	vsync: bool
+	surface_instance: bool
+	swapchain_ext: bool
+
+	multi_draw: bool
+	draw_first_instance: bool
+	cube_array: bool
+	compute_queue: bool
+	anisotropy: bool
+	indexing: bool
+	max_table: long
+	healthy: bool
+	depth_format: int
+	depth_linear: bool
+	uscaled: bool
+	texture_slots: int
+	uniform_align: long
+	timeout: long
+	cache: ptr
+	cache_path: str
+	set_layout: ptr
+	layout: ptr
+
+	memory: ptr // VkPhysicalDeviceMemoryProperties
+	addresses: bool // buffer memory can be addressed
+	blocks: [Block]
+
+	serial: long
+	completed: long
+	recording: bool
+	offscreen: bool
+	slots: [Slot]
+	slot: int
+	fb_width: int
+	fb_height: int
+	trash: [Trash]
+	trash_count: int
+	chunks: [Chunk]
+	reads: [Read]
+	read_count: int
+	fences: [Fence]
+	next_token: long
+
+	buffers: [Buffer]
+	textures: [Texture]
+	views: [View]
+	samplers: [Sampler]
+	shaders: [Shader]
+	pipelines: [Pipeline]
+	computes: [Compute]
+	tables: [Table]
+	accels: [Accel]
+	free_buffers: [int]
+	free_textures: [int]
+	free_views: [int]
+	free_samplers: [int]
+	free_shaders: [int]
+	free_pipelines: [int]
+	free_computes: [int]
+	free_tables: [int]
+	free_accels: [int]
+	dummy: Texture
+	dummy_depth: Texture
+	back: Texture
+	back_depth: Texture
+	no_texture: Texture // of a wrong id
+	shared_samplers: [SamplerKey]
+	passes: [Pass]
+	frames: [Frame]
+	frame_count: int
+	configs: [Config]
+
+	in_pass: bool
+	skipped: bool
+	hdr: bool
+	several: bool // begun by beginRenderTargets
+	pass_colors: int
+	pass_samples: int
+	pass_resolve: long
+	pass_width: int
+	pass_height: int
+	pass_formats: [int]
+	pass_depth: int
+	scoped_frame: ptr
+	scoped_views: [ptr]
+	scoped_count: int
+	pipeline: int
+	vertices: int // the buffers of the next draw and where it starts in them
+	vertex_at: long
+	indices: int
+	index_at: long
+	bound: bool
+	bound_textures: [int]
+	bound_views: [int]
+	bound_samplers: [int]
+	dirty: bool
+	has_set: bool
+	set_shadows: long
+
+	computing: int
+	compute_valid: bool
+	compute_table: int
+	compute_accel: int
+	compute_images: [int]
+	compute_sampled: [int]
+	compute_buffers: [int]
+	compute_reads: [int]
+	compute_bytes: ptr // the uniforms
+	compute_size: long
+
+	timing: bool
+	stamp_bits: int
+	stamp_ns: f64
+	pass_index: int
+	times: [Label]
+	timed_frames: int
+	timed_ms: f64
+	scope_times: [Timing]
+	frame_times: [Timing]
+
+	swapchain: ptr
+	has_swapchain: bool
+	swap_format: int
+	swap_width: long
+	swap_height: long
+	swap_transform: long
+	caps_width: long
+	caps_height: long
+	swap_images: [ptr]
+	swap_views: [ptr]
+	swap_done: [ptr]
+	swap_index: int
+	swap_for_width: int
+	swap_for_height: int
+	acquired: bool
+	swap_dirty: bool
+	rotate: int // 1: by 90 degrees, 2: by 270
+	rotate_failed: bool
+	rotate_code: ptr // SPIR-V, from C++
+	rotate_bytes: long
+	rotate_ready: bool
+	rotate_set_layout: ptr
+	rotate_layout: ptr
+	rotate_pipeline: ptr
+	rotate_pool: ptr
+	rotate_sets: [ptr]
+	rotate_sampler: ptr
+
+	rays: bool
+	ray_props: ptr
+	ray_align: long
+	scratch_buffer: ptr
+	scratch_mem: Memory
+	scratch_bytes: long
+	ray_counts: [long] // RayTracingStats, by the numbers below
+}
+
+// Places in ray_counts, the order of RayTracingStats.
+const LIVE_BOTTOM = 0
+const LIVE_TOP = 1
+const BOTTOM_BUILDS = 2
+const COMPACTIONS = 3
+const TOP_BUILDS = 4
+const TOP_REFITS = 5
+const BOTTOM_REFITS = 6
+const REFUSED = 7
+const ACCEL_BYTES = 8
+const SCRATCH_BYTES = 9
+const INSTANCE_BYTES = 10
+
+fn no_memory() -> Memory {
+	return Memory { memory: vk.null(), offset: 0, size: 0, mapped: vk.null(), block: -1 }
+}
+
+fn no_texture() -> Texture {
+	let n = vk.null()
+	return Texture {
+		live: false, image: n, view: n, sampler: n, mem: no_memory(), format: 0, native: 0, width: 0, height: 0, volume: 1,
+		layers: 1, levels: 1, samples: 1, dimension: D2, depth: false, target: false, make_mips: false, compressed: false,
+		storage: false, compare: false, depth_read: false
+	}
+}
+
+fn clear_texture(t: Texture) {
+	let n = vk.null()
+	t.image = n
+	t.view = n
+	t.sampler = n
+	clear_memory(t.mem)
+	t.format = RGBA8
+	t.native = vk.FORMAT_UNDEFINED
+	t.width = 0
+	t.height = 0
+	t.volume = 1
+	t.layers = 1
+	t.levels = 1
+	t.samples = 1
+	t.dimension = D2
+	t.depth = false
+	t.target = false
+	t.make_mips = false
+	t.compressed = false
+	t.storage = false
+	t.compare = false
+	t.depth_read = false
+}
+
+fn copy_texture(to, from: Texture) {
+	to.image = from.image
+	to.view = from.view
+	to.sampler = from.sampler
+	move_memory(to.mem, from.mem)
+	to.format = from.format
+	to.native = from.native
+	to.width = from.width
+	to.height = from.height
+	to.volume = from.volume
+	to.layers = from.layers
+	to.levels = from.levels
+	to.samples = from.samples
+	to.dimension = from.dimension
+	to.depth = from.depth
+	to.target = from.target
+	to.compare = from.compare
+}
+
+fn clear_memory(a: Memory) {
+	a.memory = vk.null()
+	a.offset = 0
+	a.size = 0
+	a.mapped = vk.null()
+	a.block = -1
+}
+
+// `from` is empty afterwards.
+fn move_memory(to, from: Memory) {
+	to.memory = from.memory
+	to.offset = from.offset
+	to.size = from.size
+	to.mapped = from.mapped
+	to.block = from.block
+	clear_memory(from)
+}
+
+// Memory for structs that only this call needs.
+fn scratch(d: Device) -> ptr {
+	d.scratched = true
+	return d.scratch
+}
+
+fn clean(d: Device) {
+	if d.scratched {
+		vk.reset(d.scratch)
+		d.scratched = false
+	}
+}
+
+fn fault(d: Device, text: str) {
+	d.host.fault(text)
+}
+
+// Item i of a row of 8-byte values from C++: a number, a pointer or a float.
+fn at(row: ptr, i: int) -> long {
+	return vk.u64_at(row, i)
+}
+
+fn int_at(row: ptr, i: int) -> int {
+	return int(vk.u64_at(row, i))
+}
+
+fn flag_at(row: ptr, i: int) -> bool {
+	return vk.u64_at(row, i)!=0
+}
+
+fn float_at(row: ptr, i: int) -> f32 {
+	return vk.f32_at(row, i*2)
+}
+
+fn put(row: ptr, i: int, v: long) {
+	vk.set_u32_at(row, i*2, v&0xFFFFFFFF)
+	vk.set_u32_at(row, i*2+1, (v>>32)&0xFFFFFFFF)
+}
+
+fn put_float(row: ptr, i: int, v: f64) {
+	put(row, i, 0)
+	vk.set_f32_at(row, i*2, f32(v))
+}
+
+fn see(d: Device, place: int, v: long) {
+	put(d.seen, place, v)
+}
+
+fn lose(d: Device) {
+	d.healthy = false
+	see(d, SEEN_HEALTHY, 0)
+}
+
+fn complete(d: Device, serial: long) {
+	if serial>d.completed {
+		d.completed = serial
+		see(d, SEEN_COMPLETED, serial)
+	}
+}
+
+fn set_recording(d: Device, on: bool) {
+	d.recording = on
+	see(d, SEEN_RECORDING, on ? 1 : 0)
+}
+
+fn set_in_pass(d: Device, on: bool) {
+	d.in_pass = on
+	see(d, SEEN_IN_PASS, on ? 1 : 0)
+}
+
+fn slot(d: Device) -> Slot {
+	return d.slots[d.slot]
+}
+
+fn main_commands(d: Device) -> ptr {
+	return d.slots[d.slot].main
+}
+
+fn texture(d: Device, id: int) -> Texture {
+	if id<1||id>len(d.textures)||!d.textures[id-1].live { return d.no_texture }
+	return d.textures[id-1]
+}
+
+fn has_buffer(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.buffers)&&d.buffers[id-1].live
+}
+
+fn has_view(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.views)&&d.views[id-1].live
+}
+
+fn has_sampler(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.samplers)&&d.samplers[id-1].live
+}
+
+fn has_shader(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.shaders)&&d.shaders[id-1].live
+}
+
+fn has_pipeline(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.pipelines)&&d.pipelines[id-1].live
+}
+
+fn has_compute(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.computes)&&d.computes[id-1].live
+}
+
+fn has_table(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.tables)&&d.tables[id-1].live
+}
+
+fn has_accel(d: Device, id: int) -> bool {
+	return id>0&&id<=len(d.accels)&&d.accels[id-1].live
+}
+
+fn supports_compute(d: Device) -> bool {
+	return d.healthy&&d.compute_queue&&vk.get_PhysicalDeviceLimits_maxComputeWorkGroupInvocations(d.limits)>=64&&vk.u32_at(vk.PhysicalDeviceLimits_maxComputeWorkGroupSize(d.limits), 0)>=64
+}
+
+// VkFormat of a PixelFormat.
+fn native_format(d: Device, f: int) -> int {
+	return match f {
+		0 => vk.FORMAT_R8G8B8A8_UNORM
+		1 => vk.FORMAT_R8_UNORM
+		2 => d.depth_format
+		3 => vk.FORMAT_R32G32B32A32_SFLOAT
+		4 => vk.FORMAT_ETC2_R8G8B8_UNORM_BLOCK
+		5 => vk.FORMAT_ETC2_R8G8B8A8_UNORM_BLOCK
+		6 => vk.FORMAT_BC1_RGBA_UNORM_BLOCK
+		7 => vk.FORMAT_BC3_UNORM_BLOCK
+		8 => vk.FORMAT_BC7_UNORM_BLOCK
+		9 => vk.FORMAT_ASTC_4x4_UNORM_BLOCK
+		10 => vk.FORMAT_ASTC_6x6_UNORM_BLOCK
+		11 => vk.FORMAT_R8G8B8A8_SRGB
+		12 => vk.FORMAT_R16G16B16A16_SFLOAT
+		13 => vk.FORMAT_BC4_UNORM_BLOCK
+		14 => vk.FORMAT_BC5_UNORM_BLOCK
+		15 => vk.FORMAT_EAC_R11_UNORM_BLOCK
+		16 => vk.FORMAT_R8G8_UNORM
+		17 => vk.FORMAT_R16_SFLOAT
+		18 => vk.FORMAT_R16G16_SFLOAT
+		19 => vk.FORMAT_R32_SFLOAT
+		20 => vk.FORMAT_R32G32_SFLOAT
+		21 => vk.FORMAT_BC6H_UFLOAT_BLOCK
+		22 => vk.FORMAT_BC6H_SFLOAT_BLOCK
+		23 => vk.FORMAT_BC1_RGBA_SRGB_BLOCK
+		24 => vk.FORMAT_BC3_SRGB_BLOCK
+		25 => vk.FORMAT_BC7_SRGB_BLOCK
+		26 => vk.FORMAT_ETC2_R8G8B8_SRGB_BLOCK
+		27 => vk.FORMAT_ETC2_R8G8B8A8_SRGB_BLOCK
+		28 => vk.FORMAT_ASTC_4x4_SRGB_BLOCK
+		29 => vk.FORMAT_ASTC_6x6_SRGB_BLOCK
+		_ => vk.FORMAT_UNDEFINED
+	}
+}
+
+// What the GPU can do with images of a VkFormat.
+fn image_features(d: Device, native: int) -> long {
+	vk.GetPhysicalDeviceFormatProperties(d.gpu, native, d.w.out)
+	return vk.get_FormatProperties_optimalTilingFeatures(d.w.out)
+}
+
+fn supports(d: Device, format: int) -> bool {
+	let need = vk.FORMAT_FEATURE_SAMPLED_IMAGE_BIT|(format==RGBA16F ? vk.FORMAT_FEATURE_COLOR_ATTACHMENT_BIT : 0)
+	return image_features(d, native_format(d, format))&need==need
+}
+
+fn supports_storage(d: Device, format, dimension: int) -> bool {
+	if !supports_compute(d) { return false }
+	if !(format==RGBA8||format==RGBA16F||format==R32F||format==RGBA32F&&dimension==D2) { return false }
+	if dimension!=D2&&dimension!=D2_ARRAY&&dimension!=D3 { return false }
+	let need = vk.FORMAT_FEATURE_STORAGE_IMAGE_BIT|vk.FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+	return image_features(d, native_format(d, format))&need==need
+}
+
+// Linear filtering of an image and blits between its levels.
+fn supports_mips(d: Device, native: int) -> bool {
+	let need = vk.FORMAT_FEATURE_BLIT_SRC_BIT|vk.FORMAT_FEATURE_BLIT_DST_BIT|vk.FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT
+	return image_features(d, native)&need==need
+}
+
+fn supports_hdr_mips(d: Device, format: int) -> bool {
+	return format==RGBA16F&&supports_compute(d)&&supports(d, format)&&supports_mips(d, vk.FORMAT_R16G16B16A16_SFLOAT)
+}
+
+// 0 for compressed formats
+fn texel_bytes(format: int) -> long {
+	return match format {
+		1 => 1
+		16|17 => 2
+		0|2|11|18|19 => 4
+		12|20 => 8
+		3 => 16
+		_ => 0
+	}
+}

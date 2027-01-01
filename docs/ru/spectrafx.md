@@ -325,7 +325,7 @@ GPU compute, столкновений по глубине, связанного 
 
 ## Типизированные свойства модулей (этап 9 — исходники закоммичены, сборка ещё не проверена)
 
-`engine/fx/SpectraModuleSchema.h` предоставляет **безголовый, не зависящий от жанра**
+`engine/fledge/graph_nodes.fdg` предоставляет **безголовый, не зависящий от жанра**
 каталог распространённых полей графа v1. Канонический публичный заголовок
 `engine/fx/SpectraFX.h` подключает его, чтобы нативные проекты и редактор
 использовали одни и те же типы и границы значений.
@@ -333,13 +333,11 @@ GPU compute, столкновений по глубине, связанного 
 ```cpp
 #include "engine/fx/SpectraFX.h"
 
-nemi::Json node = nemi::Json::parse(
-    R"({"id":"emitter","type":"Spawn","properties":{"burst":8}})");
+nemi::Json graph = nemi::spectra::authoring::newGraphV2();
 std::string error;
-bool changed = nemi::spectra::applyTypedField(
-    node, "burst", nemi::Json::number(int64_t(24)), error);
-// Also available: fieldsForNode("Spawn"), fieldForNode(...),
-// validateTypedField(...), removeTypedField(...).
+bool changed = nemi::fledge::editGraph(graph, "setTypedField", nemi::Json::parse(
+    R"({"node":"spawn","property":"burst","value":24})"), error);
+// The fields of each node: nemi::fledge::graphNodes()["nodes"].
 ```
 
 В визуальном окне **SpectraFX** теперь есть раздел **Типизированные модули** над
@@ -963,7 +961,7 @@ V2 добавляет два различных типа связей: **свя�
 Связи данных могут соединять математические узлы с другими математическими
 узлами, причём проверка на циклы выполняется даже для несвязанных ветвей данных.
 
-Новый `engine/fx/SpectraValueGraph.h` реализует ограниченный
+`engine/fledge/graph_values.fdg` реализует ограниченный
 DAG константных выражений из литеральных значений, типизированных открытых
 параметров, скалярной и векторной математики, сравнений и операций `Select`.
 Характерные узлы: `Float`, `Integer`, `Bool`,
@@ -985,7 +983,7 @@ GPU-ядро. Математические выражения без завис�
 во время компиляции графа; дискретизированные кривые вычисляются при уже
 существующем обновлении LUT времени жизни частиц.
 
-Новый компилятор `engine/fx/SpectraGraphV2.h` понижает узлы стадий модулей
+Компилятор `engine/fledge/effect_graph.fdg` понижает узлы стадий модулей
 до существующих строгих свойств модуля `Update`:
 `NoiseModule`, `CollisionModule`, `TrailModule`,
 `LightModule`, `ForceModule`, `VelocityModule`,
@@ -1026,11 +1024,9 @@ CMake, ни запуск тестов, ни скриншоты, ни прове�
 редактировать, а кнопка **v1 → v2** обновляет черновик в памяти, не
 перезаписывая сразу его исходный файл.
 
-Общая чистая модель на C++ `engine/fx/SpectraAuthoring.h`
-предоставляет `spectra::authoring::nodeCatalog`, `newGraphV2`,
-`addNode`, `connectExec`, `connectData`, `disconnect`,
-`inputPorts`, `node`, `isData`, `isOutput` и
-`reaches`. Она живёт вне редактора и может переиспользоваться
+Общая модель `engine/fledge/graph_edit.fdg` (`fledge::editGraph`)
+знает узлы редактора (`fledge::graphNodes`), добавляет и удаляет их,
+соединяет, ставит свойства и проверяет поля. Она живёт вне редактора и может переиспользоваться
 нативными инструментами на C++ или агентами через
 `engine/fx/SpectraFX.h`. Определения узлов содержат
 категории, свойства по умолчанию и имена типизированных входных портов.
@@ -1542,7 +1538,7 @@ Spawn, затем читает сохранённый атрибут на Update
 Фактическое числовое/визуальное соответствие **не** проверялось.
 
 **Важное разделение:** самостоятельный
-`gpu_program::MetalVmPass` — это отдельная экспериментальная вычислительная
+`gpu_program::VmPass` — это отдельная экспериментальная вычислительная
 утилита с другим шейдером. У неё пока **нет** буфера пользовательских
 атрибутов. Её инициализатор явно отклоняет payload,
 читающий или записывающий поля 16–23, вместо того чтобы молча выдавать
@@ -1842,7 +1838,7 @@ python3 tools/skills/catalog.py check
 Поколения никогда не переполняются до нуля; исчерпанные слоты не могут случайно признать действительными
 устаревшие дескрипторы. Таблица относится только к представлению и не сериализуется в игровой ECS.
 
-`gpu_program::MetalVmPass::dispatchSources(states,count,stage,dt,registry)`
+`gpu_program::VmPass::dispatchSources(states,count,stage,dt,registry)`
 теперь загружает массив `ParticleParams` по 48 байт на слот и читает его отдельные
 значения float8 в экспериментальном интерпретаторе Metal; устаревший `dispatch(...,values)`
 по-прежнему передаёт один единый набор параметров. Частицы на GPU сохраняют существующий
@@ -1877,7 +1873,7 @@ Stage 25 также помечает снимки новорождённых ф�
 флаг ожидания. `Update` по-прежнему применяется ко всем активным частицам. Это
 устраняет прежний риск повторного выполнения Spawn для всех живых частиц.
 
-`MetalVmPass::dispatchSources` кэширует собственные предыдущие значения для каждой частицы и
+`VmPass::dispatchSources` кэширует собственные предыдущие значения для каждой частицы и
 загружает только изменённые непрерывные диапазоны, вместо загрузки всего активного
 префикса при каждом вызове. На Metal RHI ставит в очередь блиты storage-буферов в порядке
 команд перед вычислительным энкодером. `readErrors(uint32_t&)` предоставляет строго
@@ -1893,7 +1889,7 @@ Stage 25 также помечает снимки новорождённых ф�
 
 ## Stage 27 — диагностика ошибок интегрированной GPU VM на Metal и честный учёт отката
 
-Интегрированное ядро частиц на Metal (`SpectraGpuShaders.h`, *не*
+Интегрированные ядра частиц (`engine/compute/shaders/emitter.fdg`, *не*
 самостоятельное экспериментальное ядро Stage 23) теперь подсчитывает неудачные операторы VM,
 недопустимую арифметику и неконечные результаты присваиваний в выделенном атомарном
 счётчике storage-буфера. Счётчик сбрасывается перед непустым вычислительным кадром
@@ -2038,62 +2034,25 @@ VM GPU/CPU и рендерера не было продемонстрирова�
 
 ## Stage 29 — общий мост сигналов зафиксированных тиков для пула GPU (функциональные исходники, тесты отложены)
 
-`spectra::GpuCueBridge` адаптирует ограниченные одноразовые события представления
-к существующему `spectra::GpuPoolWorld`. Он **не** создаёт собственный
-симулятор частиц, группу GPU, ресурсы RHI или игровые компоненты ECS.
-Пул продолжает объединять совместимые политики графа/материала/VM
-в общие группы `ComputeParticles` и использует исходный общий CPU
-`BatchWorld` для неподдерживаемых эффектов.
+`Shots` из `engine/fledge/fx_signals.fdg` принимает одноразовые сигналы игры по тикам и запускает
+их в пуле эффектов. Своих частиц, групп и ресурсов видеокарты не создаёт.
 
-```cpp
-#include <nemilib/mechanics/SpectraFX.h>
-nemi::spectra::GpuPoolWorld pool;
-pool.init(device);
-pool.defineGraph("impact", graphJson, nemi::Json::object(), options);
+```rust
+import fx_signals as signals
 
-nemi::spectra::GpuCueBridge cues(pool);
-cues.bind(42, "impact");
-
-// Once AFTER a committed gameplay simulation tick:
-nemi::spectra::acceptSimGpuCueTick(cues, tick, simEvents);
-
-// Per render frame, after Device::beginFrame and before its scene pass:
-pool.beginPresentationFrame(camera, viewProjection, width, height);
-cues.flush(); // queues are bounded; effects route to GPU/CPU via pool
-pool.step(dt);
-// Within the open render pass:
-pool.draw(fog);
-// After the render pass:
-pool.endPresentationFrame();
-
-// On a gameplay rollback: outside GPU render/compute passes,
-// before replaying any restored committed tick:
-if (!cues.resetForRollback()) { /* handle cues.reason() */ }
+let shots = signals.shots(1024, 256, 64) // waiting, taken in a tick, started in a frame
+signals.bind(shots, 42, "impact")
+// Once after a committed tick of the simulation:
+signals.accept(shots, tick, list) // [Shot]: a signal and the eight numbers of its programs
+// In a frame, between the beginning of the frame and the step of the pool:
+signals.fire(shots, burst) // burst: fn(str, Signal, [f32]) -> bool
+// After the pool went back in time, before ticks are repeated:
+signals.rewind(shots)
 ```
 
-`GpuCueBudgets` управляет `queued`, `acceptedPerTick` и
-`dispatchedPerFrame` независимо от глобального
-`maxBurstsPerFrame` пула. `accept(tick, span<GpuCueEvent>)` отклоняет
-дублирующиеся или убывающие тики. Принятые сигналы захватывают **имя**
-эффекта в момент допуска, так что последующая перепривязка типа события
-не меняет события в очереди. Мост отслеживает допуски, отбрасывания,
-успешные запуски и отказы на уровне мира. Сбои во время
-`flush` не считаются испущенными и отбрасываются, а не
-блокируют будущие кадры. `GpuCueEvent` опционально предоставляет
-ключ поколения источника, направление, оттенок и снимок восьми
-значений `param0..7`.
-
-`resetForRollback()` вызывает `GpuPoolWorld::resetForRollback()`
-**до** очистки событий в очереди и своего курсора тиков. Отклонённый
-сброс оставляет состояние моста нетронутым, так что возможна безопасная повторная попытка.
-Этот сброс очищает **весь пул**, а не только частицы
-моста: хост должен выделить пул под ту же область отката
-представления.
-
-Нативные проекты ECS используют
-`libraries/include/nemilib/mechanics/SpectraGpuCueEcsAdapter.h`
-и `acceptSimGpuCueTick` для существующего типа `SimEvent`.
-Адаптер работает только на чтение и не делает никаких предположений о FPS/RTS/жанре.
+Повторный тик не принимается. Сигнал сохраняет эффект, который был у его номера в момент приёма.
+Сигналы сверх границ, без эффекта или с нечисловыми значениями считаются и отбрасываются. То, что
+пул не принял, ждёт следующего кадра на своём месте, не больше четырёх раз.
 
 **Важная функциональная граница:** этот мост обрабатывает только
 **одноразовые** эффекты. Пул сейчас не предоставляет дескриптор частиц GPU
@@ -2974,12 +2933,13 @@ CTest, запуск редактора/снимки экрана, тесты п�
 успех НЕ подтверждает численный паритет CPU/Metal или
 корректное игровое состояние.
 
-Переиспользуемый офлайн-CLI `tools/spectrafx/inspect_spfx.cpp`
+Переиспользуемый офлайн-CLI `tools/programs/fledge/inspect_spfx.fdg`
 требует лишь нативного компилятора C++20 и заголовков
 репозитория:
 
 ```sh
-c++ -std=c++20 -O2 -I. tools/spectrafx/inspect_spfx.cpp -o inspect_spfx
+bash tools/fledge/object.sh nemi_tools_fdg.o tools
+cc -DNEMI_TOOL='"inspect_spfx"' tools/programs/fledge/main.c nemi_tools_fdg.o -lm -lpthread -o inspect_spfx
 ./inspect_spfx path/to/checkpoint.spfx
 ./inspect_spfx --json path/to/checkpoint.spfx
 ```
@@ -3100,7 +3060,7 @@ privacy.includeWorldBounds=true;
 privacy.includeGpuIdentifiers=true;
 ```
 
-`tools/spectrafx/inspect_spfx.cpp` теперь по умолчанию выводит отредактированный текст
+`tools/programs/fledge/inspect_spfx.fdg` теперь по умолчанию выводит отредактированный текст
 и `--json`. Явный аргумент `--report <safe.json>`
 создаёт один локальный JSON-отчёт, никогда не выгружается автоматически и не
 включает автоматически сырую контрольную точку. Необязательные флаги CLI
@@ -3238,7 +3198,7 @@ GPU-кадра, и отказывается перезаписывать сущ�
 очищенных счётчиков выборок; внешние GPU-пулы не
 наследуют не относящуюся к ним историю превью редактора.
 
-Офлайн-утилита `tools/spectrafx/inspect_spfx.cpp` теперь
+Офлайн-утилита `tools/programs/fledge/inspect_spfx.fdg` теперь
 также поддерживает:
 
 ```sh

@@ -1,0 +1,383 @@
+// A track of a person in a picture made into space (engine/animation/capture/Lifting.h): each joint is one of the two points on the line of its pixel that are
+// as far from its parent as the bone is long. Which one: by how elbows and knees bend, where toes and nose point, the frame before and the way that one walks.
+use capture_track as track
+use model_draft
+
+// Which joints are chosen together, after their parents.
+let _GROUPS: [int] = [3, 8, 1, 13, 17, 2, 4, 5, -1, 9, 10, -1, 14, 15, -1, 18, 19, -1, 6, 7, -1, 11, 12, -1, 16, 20, -1, 21, 22, 23, 24, 25, -1]
+const _HIPS = 0
+const _SHOULDERS = 1
+const _RIGHT_ARM = 5
+const _RIGHT_FOOT = 7
+const _FACE = 9
+const _EARS = 10
+
+// Bones as parts of the height of a person.
+let _USUAL: [f32] = [0.0, 0.29, 0.12, 0.055, 0.245, 0.246, 0.045, 0.09, 0.055, 0.245, 0.246, 0.045, 0.09, 0.11, 0.17, 0.147, 0.05, 0.11, 0.17, 0.147, 0.05,
+	0.065, 0.06, 0.06, 0.045, 0.045]
+
+fn usual_bones(height: f32, to: [f32]) {
+	for j in 0..track.JOINTS { to[j] = _USUAL[j]*height }
+}
+
+value struct LiftRules {
+	least: f32 // less sure than this is absent
+	height: f32 // of the person, in metres
+	angle: f32 // of the camera from top to bottom, in degrees, for when `focal` is 0
+	focal: f32 // in pixels
+	window: int // frames for the usual size
+	wide, high: int // the picture
+	depth: bool // the track has its own depth, of which the sign counts
+	measure: bool // take the bones from the track
+}
+
+fn _flat_size(v: vec3) -> f32 = sqrt(v.x*v.x+v.y*v.y)
+
+fn _far(t: track.Track, i, j: int) -> vec3 = track.at(t, i, j)-track.at(t, i, track.parent(j))
+
+fn _long(t: track.Track, i, j: int, bones: [f32], least: f32) -> f32 {
+	if track.sure(t, i, j)<least||track.sure(t, i, track.parent(j))<least||bones[j]<=0.0 { return 0.0 }
+	return _flat_size(_far(t, i, j))/bones[j]
+}
+
+// Pixels for a metre in one frame: by the body, which is seldom seen from its end. Arms and legs only make it more where they would be too long.
+fn scale(t: track.Track, i: int, bones: [f32], least, slack: f32) -> f32 {
+	var limbs = max(_long(t, i, track.LEFT_KNEE, bones, least), _long(t, i, track.RIGHT_KNEE, bones, least))
+	limbs = max(limbs, max(_long(t, i, track.LEFT_ANKLE, bones, least), _long(t, i, track.RIGHT_ANKLE, bones, least)))
+	limbs = max(limbs, max(_long(t, i, track.LEFT_ELBOW, bones, least), _long(t, i, track.RIGHT_ELBOW, bones, least)))
+	let body = _long(t, i, track.NECK, bones, least)
+	return body>0.0 ? max(body, limbs/slack) : limbs
+}
+
+// The bones of this person: now and then an arm swings along the picture, and then it is as long as it looks.
+fn _measure(t: track.Track, bones: [f32], least: f32) {
+	let list = array(t.many, f32(0))
+	for j in [track.LEFT_KNEE, track.RIGHT_KNEE, track.LEFT_ANKLE, track.RIGHT_ANKLE, track.LEFT_ELBOW, track.RIGHT_ELBOW, track.LEFT_WRIST, track.RIGHT_WRIST] {
+		var many = 0
+		for i in 0..t.many {
+			let p = track.parent(j)
+			if min(min(track.sure(t, i, j), track.sure(t, i, p)), min(track.sure(t, i, track.NECK), track.sure(t, i, track.PELVIS)))<least { continue }
+			let body = _flat_size(_far(t, i, track.NECK))
+			if body>0.001 {
+				list[many] = _flat_size(_far(t, i, j))/body
+				many += 1
+			}
+		}
+		if many<10 { continue }
+		let long = track.ranked(list, many, min(many-1, int(f32(many)*0.9)))*bones[track.NECK]
+		if long>0.6*bones[j]&&long<1.6*bones[j] { bones[j] = long }
+	}
+	// both sides alike
+	let other = track.RIGHT_HIP-track.LEFT_HIP
+	_alike(bones, track.LEFT_KNEE, track.LEFT_KNEE+other)
+	_alike(bones, track.LEFT_ANKLE, track.LEFT_ANKLE+other)
+	_alike(bones, track.LEFT_ELBOW, track.RIGHT_ELBOW)
+	_alike(bones, track.LEFT_WRIST, track.RIGHT_WRIST)
+}
+
+fn _alike(bones: [f32], a, b: int) {
+	let m = 0.5*(bones[a]+bones[b])
+	bones[a] = m
+	bones[b] = m
+}
+
+struct _Lift {
+	t: track.Track
+	r: LiftRules
+	bones, scales: [f32]
+	focal, cx, cy: f32
+	walk: [vec3] // for each frame the direction in which one walks, or 0
+	places: [vec3] // the answer: JOINTS for each frame
+	sure: [f32]
+	done: [bool] // joints of the frame at hand
+	mirror: bool
+	// of the group at hand
+	list: [int] // its joints
+	was, weight, seen: [f32] // depth of each joint in the frame before and how much it counts, and its depth from its parent in the track
+	points: [vec3] // for each joint its far and near point, for the far and near point of the one before it
+	left, up, ahead: vec3
+}
+
+fn _ray(l: _Lift, i, j: int) -> vec3 {
+	let a = track.FRAME*i+track.PLACES+3*j
+	return vec3((l.t.n[a]-l.cx)/l.focal, (l.t.n[a+1]-l.cy)/l.focal, -1.0)
+}
+
+fn _has(l: _Lift, i, j: int) -> bool = track.sure(l.t, i, j)>=l.r.least
+
+// The far and the near point of the line of a joint, for a place of its parent.
+fn _put_points(l: _Lift, i, j: int, q: vec3, to: int) {
+	let r = _ray(l, i, j)
+	let a = dot(r, r)
+	let b = dot(r, q)
+	let away = cross(r, q)
+	let root = sqrt(max(0.0, a*l.bones[j]*l.bones[j]-dot(away, away)))
+	l.points[to] = r*max((b+root)/a, 0.001)
+	l.points[to+1] = r*max((b-root)/a, 0.001)
+}
+
+// 1 for two sides of a pair that are both before or both behind their middle.
+fn _split(l: _Lift, at, a, b, middle: int) -> f32 {
+	let m = l.places[at+middle].z
+	return (l.places[at+a].z-m)*(l.places[at+b].z-m)>0.00000001 ? 1.0 : 0.0
+}
+
+fn _any(list: [int], many, j: int) -> bool {
+	for k in 0..many { if list[k]==j { return true } }
+	return false
+}
+
+// What is the same for each choice of a group.
+fn _ready(l: _Lift, i, before, many: int) {
+	let least = l.r.least
+	let was = before>=0&&l.sure[max(0, before)+track.PELVIS]>=least
+	for k in 0..many {
+		let j = l.list[k]
+		let own = track.parent(j)
+		l.weight[k] = 0.0
+		l.was[k] = 0.0
+		l.seen[k] = 0.0
+		if was&&l.sure[before+j]>=least {
+			l.weight[k] = 4.0
+			l.was[k] = l.places[before+j].z-l.places[before+track.PELVIS].z
+		}
+		if l.r.depth&&_has(l, i, j)&&_has(l, i, own) { l.seen[k] = track.at(l.t, i, j).z-track.at(l.t, i, own).z }
+		if k>0&&own==l.list[0] {
+			_put_points(l, i, j, l.points[0], 4*k)
+			_put_points(l, i, j, l.points[1], 4*k+2)
+		} else {
+			_put_points(l, i, j, l.places[track.JOINTS*i+own], 4*k)
+			l.points[4*k+2] = l.points[4*k]
+			l.points[4*k+3] = l.points[4*k+1]
+		}
+	}
+}
+
+fn _axes(l: _Lift, i: int, hips: bool) {
+	let at = track.JOINTS*i
+	let p = l.places
+	l.left = hips ? p[at+track.LEFT_HIP]-p[at+track.RIGHT_HIP] : vec3(1.0, 0.0, 0.0)
+	l.up = _has(l, i, track.NECK) ? p[at+track.NECK]-p[at+track.PELVIS] : vec3(0.0, 1.0, 0.0)
+	l.ahead = model_draft.unit(cross(l.left, l.up))
+}
+
+// How unlikely the places of a group are.
+fn _cost(l: _Lift, i, g, many: int) -> f32 {
+	let at = track.JOINTS*i
+	let list = l.list
+	let p = l.places
+	let depth = p[at+track.PELVIS].z
+	var cost: f32 = 0.0
+	for k in 0..many {
+		let z = p[at+list[k]].z
+		let d = z-depth-l.was[k]
+		cost += d*d*l.weight[k]
+		if abs(l.seen[k])>0.0001&&l.seen[k]*(z-p[at+track.parent(list[k])].z)<0.0 { cost += 0.02 }
+	}
+	if g==_HIPS&&_any(list, many, track.LEFT_HIP)&&_any(list, many, track.RIGHT_HIP) { cost += _split(l, at, track.LEFT_HIP, track.RIGHT_HIP, track.PELVIS) }
+	if g==_SHOULDERS&&_any(list, many, track.LEFT_SHOULDER)&&_any(list, many, track.RIGHT_SHOULDER) {
+		cost += _split(l, at, track.LEFT_SHOULDER, track.RIGHT_SHOULDER, track.NECK)
+	}
+	if g==_EARS&&many==2 { cost += _split(l, at, track.LEFT_EAR, track.RIGHT_EAR, track.HEAD) }
+	if g==_HIPS { _axes(l, i, l.done[track.LEFT_HIP]||list[0]==track.LEFT_HIP) }
+	let up = l.up
+	let ahead = l.ahead
+	if g==_HIPS { return _facing(l, i, up, ahead, cost) }
+	if g==_SHOULDERS { return dot(cross(p[at+track.LEFT_SHOULDER]-p[at+track.RIGHT_SHOULDER], up), ahead)<0.0 ? cost+1.0 : cost }
+	if g<=_RIGHT_ARM { return many==2 ? cost+_bending(p, at, list, g, l.left) : cost }
+	if g<=_RIGHT_FOOT {
+		for k in 0..many {
+			let d = dot(p[at+list[k]]-p[at+track.parent(list[k])], ahead)
+			let toe = list[k]==track.LEFT_TOE||list[k]==track.RIGHT_TOE
+			if toe ? d<0.0 : d>0.0 { cost += 0.5 }
+		}
+	}
+	if g==_FACE { for k in 0..many { if dot(p[at+list[k]]-p[at+track.HEAD], ahead)<0.0 { cost += 0.5 } } }
+	return cost
+}
+
+fn _facing(l: _Lift, i: int, up, ahead: vec3, before: f32) -> f32 {
+	let at = track.JOINTS*i
+	let turned = l.places[at+track.LEFT_HIP].z-l.places[at+track.RIGHT_HIP].z>0.0
+	var cost: f32 = turned==l.mirror ? before : before+0.01
+	let walk = l.walk[i]
+	if dot(walk, walk)>0.5 {
+		let flat = vec3(ahead.x, 0.0, ahead.z)
+		if track.size(flat)>0.0001 { cost += 0.3*(1.0-dot(model_draft.unit(flat), walk)) }
+	}
+	return dot(model_draft.unit(up), ahead)<0.0 ? cost+0.005 : cost
+}
+
+// Knees bend to one side and elbows to the other.
+fn _bending(p: [vec3], at: int, list: [int], g: int, left: vec3) -> f32 {
+	let b = p[at+list[0]]
+	let upper = b-p[at+track.parent(list[0])]
+	let lower = p[at+list[1]]-b
+	let across = cross(upper, lower)
+	let bend = track.size(across)/max(0.000001, track.size(upper)*track.size(lower))
+	let side: f32 = dot(model_draft.unit(across), model_draft.unit(left))*(g<4 ? 1.0 : -1.0)
+	return bend>0.1&&side<0.0 ? 1.0+bend : 0.0
+}
+
+// One frame. `before`: where the last one starts in the answer, or -1.
+fn _frame(l: _Lift, i, before: int, best: [vec3]) {
+	let list = l.list
+	let at = track.JOINTS*i
+	for j in 0..track.JOINTS {
+		l.places[at+j] = vec3(0.0)
+		l.done[j] = false
+	}
+	l.places[at+track.PELVIS] = _ray(l, i, track.PELVIS)*(l.focal/l.scales[i])
+	l.done[track.PELVIS] = true
+	for g in 0..len(_GROUPS)/3 {
+		if g==_SHOULDERS { _axes(l, i, l.done[track.LEFT_HIP]) }
+		var many = 0
+		for k in 0..3 {
+			let j = _GROUPS[3*g+k]
+			if j<0||!_has(l, i, j) { continue }
+			let p = track.parent(j)
+			if l.done[p]||many>0&&p==list[0] {
+				list[many] = j
+				many += 1
+			}
+		}
+		if many==0 { continue }
+		_ready(l, i, before, many)
+		var least: f32 = 1e30
+		for k in 0..many { best[k] = vec3(0.0) }
+		for way in 0..1<<many {
+			for k in 0..many { l.places[at+list[k]] = l.points[4*k+(k>0 ? 2*(way&1) : 0)+(way>>k&1)] }
+			let cost = _cost(l, i, g, many)
+			if cost<least {
+				least = cost
+				for k in 0..many { best[k] = l.places[at+list[k]] }
+			}
+		}
+		for k in 0..many {
+			l.places[at+list[k]] = best[k]
+			l.done[list[k]] = true
+		}
+	}
+	for j in 0..track.JOINTS { if l.done[j] { l.sure[at+j] = track.sure(l.t, i, j) } else { l.places[at+j] = track.at(l.t, i, j) } }
+}
+
+fn _all(l: _Lift) {
+	let best = array(3, vec3(0.0))
+	var before = -1
+	for i in 0..l.t.many {
+		if l.scales[i]<=0.0||!_has(l, i, track.PELVIS) {
+			for j in 0..track.JOINTS { l.places[track.JOINTS*i+j] = track.at(l.t, i, j) }
+			continue
+		}
+		_frame(l, i, before, best)
+		before = track.JOINTS*i
+	}
+}
+
+// How far the body looks where it walks.
+fn _agrees(l: _Lift) -> f32 {
+	var sum: f32 = 0.0
+	for i in 3..l.t.many-3 {
+		let a = track.JOINTS*(i-3)
+		let b = track.JOINTS*(i+3)
+		let at = track.JOINTS*i
+		if min(min(l.sure[a], l.sure[b]), min(l.sure[at+track.LEFT_HIP], l.sure[at+track.RIGHT_HIP]))<l.r.least { continue }
+		let v = l.places[b]-l.places[a]
+		let way = vec3(v.x, 0.0, v.z)
+		if track.size(way)/max(0.000001, track.time(l.t, i+3)-track.time(l.t, i-3))<0.3 { continue }
+		let ahead = cross(l.places[at+track.LEFT_HIP]-l.places[at+track.RIGHT_HIP], vec3(0.0, 1.0, 0.0))
+		sum += dot(model_draft.unit(vec3(ahead.x, 0.0, ahead.z)), model_draft.unit(way))
+	}
+	return sum
+}
+
+// The size of each frame, or of those around it the middle one.
+fn _scales(t: track.Track, bones: [f32], r: LiftRules) -> [f32] {
+	let raw = array(t.many, f32(0))
+	for i in 0..t.many { raw[i] = scale(t, i, bones, r.least, 1.08) }
+	let half = max(0, r.window/2)
+	let list = array(min(t.many, 2*half+1), f32(0))
+	let out = array(t.many, f32(0))
+	for i in 0..t.many {
+		var many = 0
+		for k in max(0, i-half)..min(t.many, i+half+1) {
+			if raw[k]>0.0 {
+				list[many] = raw[k]
+				many += 1
+			}
+		}
+		out[i] = track.median(list, many)
+	}
+	return out
+}
+
+// Where one walks in each frame, by the pelvis five frames before and after: it does not depend on what is near or far.
+fn _walks(t: track.Track, scales: [f32], focal, cx, cy, least: f32) -> [vec3] {
+	let at = array(t.many, vec3(0.0))
+	for i in 0..t.many {
+		if scales[i]<=0.0||track.sure(t, i, track.PELVIS)<least { continue }
+		let p = track.at(t, i, track.PELVIS)
+		at[i] = vec3((p.x-cx)/focal, (p.y-cy)/focal, -1.0)*(focal/scales[i])
+	}
+	let out = array(t.many, vec3(0.0))
+	for i in 0..t.many {
+		let a = max(0, i-5)
+		let b = min(t.many-1, i+5)
+		if b<=a||at[a].z==0.0||at[b].z==0.0 { continue }
+		let v = at[b]-at[a]
+		let way = vec3(v.x, 0.0, v.z)
+		if track.size(way)/max(0.000001, track.time(t, b)-track.time(t, a))>0.3 { out[i] = model_draft.unit(way) }
+	}
+	return out
+}
+
+fn _lift(t: track.Track, r: LiftRules, bones, scales: [f32], walk: [vec3], focal: f32, mirror: bool) -> _Lift {
+	let all = t.many*track.JOINTS
+	return _Lift { t, r, bones, scales, focal, cx: 0.5*f32(r.wide), cy: 0.5*f32(r.high), walk, places: array(all, vec3(0.0)), sure: array(all, f32(0)),
+		done: array(track.JOINTS, false), mirror, list: [0, 0, 0], was: [0.0, 0.0, 0.0], weight: [0.0, 0.0, 0.0], seen: [0.0, 0.0, 0.0],
+		points: array(12, vec3(0.0)), left: vec3(0.0), up: vec3(0.0), ahead: vec3(0.0) }
+}
+
+// `known`: bones that are given, 0 for others. Tells the focal length, how far the person is and 1 if the mirrored way was taken.
+fn lift(t: track.Track, r: LiftRules, known, told: [f32]) -> str {
+	if t.many==0 { return "track has no frames" }
+	if r.wide<=0||r.high<=0 { return "image size unknown" }
+	let bones = array(track.JOINTS, f32(0))
+	usual_bones(r.height, bones)
+	var given = false
+	for j in 0..track.JOINTS {
+		if known[j]>0.0 {
+			bones[j] = known[j]
+			given = true
+		}
+	}
+	if !given&&r.measure { _measure(t, bones, r.least) }
+	let focal: f32 = r.focal>0.0 ? r.focal : 0.5*f32(r.high)/tan(0.5*r.angle*3.1415927/180.0)
+	let cx = 0.5*f32(r.wide)
+	let cy = 0.5*f32(r.high)
+	let scales = _scales(t, bones, r)
+	let walk = _walks(t, scales, focal, cx, cy, r.least)
+	let a = _lift(t, r, bones, scales, walk, focal, false)
+	let b = _lift(t, r, bones, scales, walk, focal, true)
+	_all(a)
+	_all(b)
+	let mirrored = _agrees(b)>_agrees(a)
+	let best = mirrored ? b : a
+	var sum: f64 = 0.0
+	var many = 0
+	for i in 0..t.many {
+		let at = track.JOINTS*i
+		for j in 0..track.JOINTS {
+			track.put(t, i, j, best.places[at+j])
+			t.n[track.FRAME*i+track.SURE+j] = best.sure[at+j]
+		}
+		if best.sure[at]>=r.least {
+			sum -= f64(best.places[at].z)
+			many += 1
+		}
+	}
+	told[0] = focal
+	told[1] = many>0 ? f32(sum/f64(many)) : 0.0
+	told[2] = mirrored ? 1.0 : 0.0
+	return ""
+}

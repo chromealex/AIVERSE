@@ -38,12 +38,12 @@ template<class S> static void reference() {
     const auto gravity = flipAxes(s.constants().gravityDt);
     double before = 0, after = 0;
     for (uint32_t i=0; i<g.count; ++i) {
-        if (!work.cells[i].fluid) continue;
+        if (!work.wet[i]) continue;
         S initial{}, final{};
         for (uint32_t a=0; a<3; ++a) {
             auto face = [&](uint32_t k, int sign) {
-                initial += (work.cells[k].face[a]+gravity[a])*S::fromInt(sign);
-                final += (work.cells[k].face[a]+flip_detail::change(work,k,a,gravity[a]))*S::fromInt(sign);
+                initial += (work.faces[k][a]+gravity[a])*S::fromInt(sign);
+                final += (work.faces[k][a]+gravity[a]+(work.pressure[k]-work.pressure[k+g.stride[a]]))*S::fromInt(sign);
             };
             if (g.coord(i,a)+1 < g.size[a]) face(i,1);
             if (g.coord(i,a)) face(i-g.stride[a],-1);
@@ -79,7 +79,7 @@ template<class S> static void affineReference() {
     }
     FlipWork<S> work;
     NEMI_TEST_CHECK(flipStep(s,work));
-    const auto face = work.cells[1+7*(1+5)].face[0];
+    const auto face = work.faces[1+7*(1+5)][0];
     NEMI_TEST_CHECK(std::abs(face.toDouble()-0.375)<1e-8);
     // Constant tangential extension at y=0.25, free shear at y=1.25.
     NEMI_TEST_CHECK(s.affineAt(50)[1] == S{});

@@ -1,0 +1,121 @@
+// A bad network made on purpose (engine/net/SimNet.h, Conn.h): what gets lost, late or doubled on the way. The same start gives the
+// same losses on every machine. The chance is random.Pcg, as in engine/core/Random.h.
+use random
+
+const DOUBLE_MS = 20   // the second one comes up to this much later
+
+// How bad the way is, in percent and ms.
+value struct AirLink {
+	loss: u32
+	burst: u32         // chance that several in a row get lost, as when a phone changes its cell
+	burst_length: u32
+	delay: u32         // one way
+	uneven: u32        // more delay by chance, up to this; packets then overtake each other
+	twice: u32
+}
+
+// What the host keeps of the chance.
+value struct AirChance {
+	state: u64
+	step: u64
+}
+
+// One packet: lost, or how late it comes, and how much later once more (0: only once).
+value struct AirFate {
+	delay: long
+	again: int
+	lost: bool
+}
+
+let NAMES = ["lan", "wifi", "4g", "3g", "bad"]
+let LINKS = [
+	0, 0, 0, 1, 0, 0,
+	1, 0, 0, 20, 10, 0,
+	3, 1, 4, 40, 30, 0,
+	10, 1, 6, 75, 60, 0,
+	20, 1, 5, 75, 40, 1
+]
+
+// The link of this name; `known[0]` says if there is one.
+fn link(name: str, known: [bool]) -> AirLink {
+	let i = find(NAMES, name)
+	known[0] = i>=0
+	let at = max(i, 0)*6
+	let on = i>=0 ? 1 : 0
+	return AirLink{
+		loss: LINKS[at]*on, burst: LINKS[at+1]*on, burst_length: LINKS[at+2]*on,
+		delay: LINKS[at+3]*on, uneven: LINKS[at+4]*on, twice: LINKS[at+5]*on
+	}
+}
+
+// From 0 to below `bound`, each as likely. random.below takes 64 bits for each number, the engine 32: seeds keep their losses.
+fn _below(g: random.Pcg, bound: long) -> long {
+	if bound==0 { return 0 }
+	let least = (0x100000000-bound)%bound
+	var x = random.draw(g)
+	while x<least { x = random.draw(g) }
+	return x%bound
+}
+
+fn _chance(state: [AirChance]) -> random.Pcg {
+	return random.Pcg{state: state[0].state, step: state[0].step}
+}
+
+const _STREAM: u64 = 0xda3e39cb94b95bdb
+
+// The chance from a start, as engine/core/Random.h makes it.
+fn begin(seed: u64) -> AirChance {
+	let g = random.Pcg{state: 0, step: _STREAM<<1|1}
+	random.draw(g)
+	g.state = unchecked(g.state+seed)
+	random.draw(g)
+	return AirChance{state: g.state, step: g.step}
+}
+
+// Is a packet lost here? `burst[end]` counts those that still go with it.
+fn _lost(l: AirLink, g: random.Pcg, burst: [u32], end: int) -> bool {
+	if burst[end]>0 {
+		burst[end] = burst[end]-1
+		return true
+	}
+	if l.burst>0&&_below(g, 1000)<(long(l.burst)*10&0xFFFFFFFF) {
+		burst[end] = l.burst_length
+		return true
+	}
+	return l.loss>0&&_below(g, 100)<long(l.loss)
+}
+
+fn _late(l: AirLink, g: random.Pcg) -> long {
+	return long(l.delay)+(l.uneven>0 ? _below(g, (long(l.uneven)+1)&0xFFFFFFFF) : 0)
+}
+
+fn _again(percent: long, g: random.Pcg) -> int {
+	return percent>0&&_below(g, 100)<percent ? 1+int(_below(g, DOUBLE_MS)) : 0
+}
+
+// A packet over one link.
+fn cross(l: AirLink, state: [AirChance], burst: [u32]) -> AirFate {
+	let g = _chance(state)
+	var fate = AirFate{delay: 0, again: 0, lost: _lost(l, g, burst, 0)}
+	if !fate.lost {
+		fate.delay = _late(l, g)
+		fate.again = _again(long(l.twice), g)
+	}
+	state[0].state = g.state
+	return fate
+}
+
+// A packet from one end to the other over both links, with a burst for each, or one if an end sends to itself. An end that is off gets nothing through.
+fn between(a, b: AirLink, a_off, b_off: bool, state: [AirChance], burst: [u32]) -> AirFate {
+	let g = _chance(state)
+	var fate = AirFate{delay: 0, again: 0, lost: a_off||_lost(a, g, burst, 0)||b_off||_lost(b, g, burst, len(burst)-1)}
+	if fate.lost {
+		state[0].state = g.state
+		return fate
+	}
+	fate.delay = _late(a, g)
+	fate.delay += _late(b, g)
+	fate.again = _again((long(a.twice)+long(b.twice))&0xFFFFFFFF, g)
+	state[0].state = g.state
+	return fate
+}

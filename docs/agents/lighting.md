@@ -123,7 +123,7 @@ not down-convert, 8-bit results. Do not reintroduce multi-line raw strings insid
 ## Planar mirrors (2026-11-29, branch museum/mirror)
 
 `engine/render/PlanarMirror.h` (data, JSON, GPU-free math: reflection matrix, oblique near plane
-on a combined matrix, clipped screen footprint), `PlanarMirrorShaders.h` (GLSL/MSL surface),
+on a combined matrix, clipped screen footprint), `shaders/planar_mirror.fdg` (surface, in Fledge),
 `Renderer3DMirror.cpp` (pass + surface). Hooks: `Renderer3D::render` calls
 `renderPlanarMirrors()` right after `renderReflection()` and `drawPlanarMirrorSurface()` after
 the opaque scene (after the SSR capture blit, before translucent meshes); `shutdown()` retires
@@ -135,7 +135,7 @@ sync. Handoff: `docs/handoffs/museum-mirror-2026-11-29.md`.
 
 ## Sun shadow receiver-plane slope bound (2026-11-29, branch museum/darkroom)
 
-`shadowAtSurface` (Shaders.h, GLSL and MSL twins) bounds the receiver-plane depth gradient to 2 m of
+`sun_shadow.fdg` bounds the receiver-plane depth gradient to 2 m of
 light depth per metre across before the PCSS blocker search and filter use it. Unbounded, a wall almost
 parallel to a near-vertical sun extrapolated its plane above real casters and leaked the sun under closed
 roofs (museum dark room). Keep both twins in step; `tests/render/sun_shadow_slope_glsl_test.cpp` checks the
@@ -147,8 +147,8 @@ Many moving lights use Luma `quality:"exact"` (full resolution, all cluster cand
 shadow rays for `castsShadows` sources, passthrough denoise) with a bounded fitted cluster grid
 (`lumaFitClusterConfig`, `cellSize.w = 1`). `compose:"staticGrid"` keeps the baked static grid and
 lets Luma add disjoint dynamic sources; `region` limits Luma shadow geometry. Keep the Exact
-branches of the four direct kernels (LumaWeaveVulkanShaders.h, LumaWeaveFullscreenMetalShader.h,
-LumaWeavePbrMetalShader.h) and the two denoise passthroughs in step. Moving light data:
+branch of `engine/compute/shaders/luma_direct.fdg` and the passthrough of `luma_denoise.fdg`: one text gives
+the kernels of all backends. Moving light data:
 `LumaLightChoreography.h`. Handoff: `docs/handoffs/museum-corridor-2026-11-29.md`.
 ## Local reflection probes (2026-11-29, branch museum/probes)
 
@@ -184,7 +184,7 @@ box projection, weights, front-to-back blend, per-frame selection, uniform packi
 ## Night sky in PhysicalSky (2026-11-30)
 
 Stars, Milky Way, airglow, twilight and a phased moon live in the PRISMA PhysicalSky
-pass (`engine/render/PhysicalSkyShaders.h`, settings in `PhysicalSky.h`), driven only by
+pass (`engine/render/shaders/physical_sky.fdg`, settings in `PhysicalSky.h`), driven only by
 the main sun direction. Do not add another star dome, skybox or moon pass; extend this one.
 The CPU helper `evaluatePhysicalSkyCelestial` is the single source of the sky frame and
 moon direction for shader uniforms and hosts. Latest handoff:
@@ -208,7 +208,7 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   `ambientVisibility` in `dynLight` / `dynamicLightAmbient` (GLSL + MSL). Light block (U2 / U4) grew by
   `interiorInfo` + 48 vec4 (`LightUniforms` 332 floats; `RtReflections` mirrors it). Indirect GI / grid light is
   unchanged. CPU twin + test: `tests/render/InteriorVolumes.cpp`; museum_check.py has a Python twin.
-- **PRISMA SSR with the surface G-buffer** (`SurfaceGBuffer.h` `prismaSsrBody`): the glossy cone uses the pixel's
+- **PRISMA SSR with the surface G-buffer** (`shaders/prisma_rays.fdg`): the glossy cone uses the pixel's
   own roughness (`max(recipe roughness, G-buffer roughness)`). The museum recipe now uses `surfaceGBuffer: 1`,
   `fresnel: 1`, `roughCutoff: 0.7` (physical Schlick from F0, metals full, rough surfaces none).
 - **VIVID studio rig in scenes** (`vivid::humanStudioPointLights`, `HumanStudioLighting.h`): the Look Lab presets
@@ -217,11 +217,11 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
 
 ## Museum shine: probe normalization, SSR footprint, dark adaptation (2026-11-30, branch museum/shine)
 
-- **Reflection probe normalization** (`ModelShaders.h`, GLSL + MSL): inside a probe the specular is scaled by
+- **Reflection probe normalization** (`model_draw.fdg`, GLSL + MSL): inside a probe the specular is scaled by
   luma(amb + dd + sun * ndl * sh + dynamic GI) / luma(probe band 3 around n), clamped to [0, 1] (as UE's
   reflection captures): a room whose lights are off, a dark corner or a wall lit only by emissive panels no
   longer mirrors the bright room the probe captured. RT hit shading (`RtReflectionShaders.h`) is unchanged.
-- **SSR footprint fade** (`Shaders.h` ssrTrace GLSL + MSL, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
+- **SSR footprint fade** (`screen_rays.fdg`, PRISMA `kSsr`): a glossy lobe wider than the 8-tap
   footprint (3 % of the screen) fades by (0.03 / radius)^2 to the probe / environment.
 - **One SSR per pixel**: PRISMA SSR reads the surface G-buffer by default and skips model pixels the forward
   model SSR already traced (`PostFrame::forwardModelReflections`).
@@ -288,12 +288,11 @@ docs/handoffs/prisma-stage-night-sky-2026-11-30.md.
   (`NEMI_NO_LIGHT_GRID`, `NEMI_HW_SHADOW` on touch devices). The Vulkan backend applies `setGlslPrelude` like GL.
   Do not gate a mobile shading shortcut on `Backend::GLES3` alone: Vulkan on the Galaxy A05s otherwise ran the desktop path.
 
-## Light baker BVH moved to SPATIUM (2026-12-10)
+## The light baker is Fledge
 
-`engine/bake/Bvh.h` is an adapter over `spatial::TriangleBvh` (`engine/spatial/TriangleBvh.h`, header-only;
-`engine/bake/Bvh.cpp` removed from `nemi_bake`). Build (binned SAH), traversal and hit rules are the former
-baker code verbatim; `intersect`/`occluded` gained an optional `tmin` (default 0 = old behaviour). VIVID garment
-visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTest (see that handoff).
+`engine/fledge/light_bake.fdg` draws surfaces into lightmap pages, follows the paths of light, smooths, fills and packs, and lights the probes;
+`ray_tree.fdg` (C++: `engine/spatial/fledge/RayTree.h`, also used by VIVID garment visibility) finds what a ray meets. `engine/bake/Baker.cpp` keeps
+threads, progress and the rows of a scene. The kernel `light_baker.fdg` is the twin: both draw the random numbers of a pair in the same order.
 
 ## GI / LumaWeave / shadow BVH builders via SPATIUM (2026-12-10, stage 43)
 
@@ -301,18 +300,18 @@ visibility uses the same BVH. `bake_tests` runs in the SPATIUM stage 42 full CTe
 `StaticShadowGeometry` (`StaticPointShadows.h`), LumaWeave `SdfBvh`, hybrid `SdfBvh` and `SdfCsgIndex` build their
 hierarchies with `spatial::buildMedianSplitHierarchy` (`engine/spatial/MedianSplitHierarchy.h`). Node layouts, GPU
 ABIs, leaf sizes, split axes, keys and tie-breaks stay with the owner; nodes, triangle order and GPU packets are
-byte-identical (`spatium_migrations_render`). `StaticLightGrid` light bins use `spatial::binSpheresInDenseGrid`
-(same float arithmetic). `GpuSceneCulling` Metal source is generated from `HomogeneousClipShader.h`; non-finite clip
+byte-identical (`spatium_migrations_render`). `StaticLightGrid` puts lamps into boxes in
+`engine/fledge/lamp_grid.fdg` (same float arithmetic); `StaticShadowGeometry` uses the tree of `ray_tree.fdg`. `GpuSceneCulling` takes its test from `engine/compute/shaders/clip_box.fdg`; non-finite clip
 results now stay visible (conservative). Metal was not compiled or run here. Traversal shaders stay with lighting.
 See `docs/agent-handoffs/spatium-stage43-migrations.md`.
 
 ## SPATIUM stage 44 building blocks for lighting (2026-12-10)
 
-Available in `engine/spatial`, not yet wired into the lighting pipeline: `ClusteredLightGrid.h` +
-`GpuClusteredLights.h` (view-space froxel light lists, sphere and spot lights, CSR output with overflow flag),
-`Tetrahedralization.h` (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
-`GpuJumpFlood.h` (GPU distance fields / Voronoi), `SparseBrickVolume.h` (sparse 8^3 bricks with ray march),
-`GpuPlocBuild.h` (GPU BVH build/refit) and `CompressedWideBvh.h`. `LocalFog.cpp` box distance now calls
+Available in `engine/spatial`, not yet wired into the lighting pipeline: `engine/fledge/light_cells.fdg` with
+the kernel `light_clusters.fdg` (which lights reach which part of the view, balls and cones),
+`geometry/delaunay` of Fledge (Delaunay + point location with barycentric weights for probe blending), `JumpFlood.h` +
+`GpuJumpFlood.h` (GPU distance fields / Voronoi), `spatial/bricks` of Fledge (sparse 8^3 bricks with ray march),
+`engine/fledge/ploc_rows.fdg` (a tree of boxes built and refitted on the GPU) and `packed_rows.fdg` (a tree in few bytes). `LocalFog.cpp` box distance now calls
 `spatial::obbSignedDistance` (bit-identical, `spatium_lod_obb44`). See
 `docs/agent-handoffs/spatium-stage44-algorithms.md`.
 ## Virtual sun shadows — clipmap CPU foundation (2026-12-06)
@@ -334,7 +333,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 
 ### Virtual sun shadow maps — stage 05 (2026-12-06)
 
-`SunShadowProjection.h` owns the camera-independent sun basis and normalized depth encoding. `SunShadowReceiverFeedback.h` / `SunShadowFeedbackShaders.h` reuse the VT decoder/pass for visible receiver page IDs from the actual resolved scene depth, with immutable capture windows and stale revision rejection. Explicit per-view `Renderer3D::requestSunVsmReceiverFeedback` is diagnostic-only; High, finite shadow bounds and active PRISMA required. The conventional shadow projection is not a caster completeness certificate. No runtime VSM sampling or page raster producer yet. Compilation and native feedback checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
+`SunShadowProjection.h` owns the camera-independent sun basis and normalized depth encoding. `SunShadowReceiverFeedback.h` with `shaders/page_views.fdg` reuse the VT decoder/pass for visible receiver page IDs from the actual resolved scene depth, with immutable capture windows and stale revision rejection. Explicit per-view `Renderer3D::requestSunVsmReceiverFeedback` is diagnostic-only; High, finite shadow bounds and active PRISMA required. The conventional shadow projection is not a caster completeness certificate. No runtime VSM sampling or page raster producer yet. Compilation and native feedback checks NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-05.md`.
 
 ### Virtual sun shadow maps — stage 06 (2026-12-06)
 
@@ -342,7 +341,7 @@ Native regression fixture `tests/render/sun_vsm_depth_atlas_gpu.cpp` exercises t
 
 ### Virtual sun shadow maps — stage 07 (2026-12-06)
 
-`SunShadowSampling.h` / `SunShadowSamplingShaders.h` define frame-qualified receiver ABI and common GLSL/MSL per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native lit/model sources; default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
+`SunShadowSampling.h` / `shaders/sun_pages.fdg` define frame-qualified receiver ABI and common per-texel 4x4 tent PCF, same shared level selection as feedback, bounded physical slope, complete-filter coarse retry and explicit conventional cascade miss. `injectReceiverVariant` prepares optional direct native model sources (`lit.fdg` has `NEMI_SUN_PAGES`); default shader constants and runtime bindings are unchanged. Existing cascade evaluated first in the reference variant; not production performance. Native sampling probe and compile/CPU fixtures registered, NOT RUN. See `docs/agent-handoffs/virtual-sun-shadow-maps-stage-07.md`.
 
 ### Virtual sun shadow maps — stage 08 (2026-12-06)
 
@@ -409,7 +408,7 @@ Owner requested genre- and light-independent VSM. `VirtualShadowPageCache<Policy
 
 ### Local VSM sampling (Stage 37)
 
-`VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `VirtualShadowLocalSamplingShaders.h` shares GLSL/MSL weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
+`VirtualShadowLocalSampling.h` packs the current non-split binding and same certified projection set used for raster into a 416-byte per-light ABI. `shaders/local_pages.fdg` has the weighted 4x4 PCF over exact page-table entries. Point filtering requires six consistent faces and remaps taps across cube seams with perspective depth at the receiver radial distance; no area-light soft-shadow claim. Negative visibility means fallback for the complete filter, never unoccluded light. Spot map-edge taps also decline. Native spot probe and CPU cube seam fixtures added, not run. Actual Renderer3D light/receiver activation and local feedback remain pending.
 
 
 ### Local VSM feedback (Stage 38)
@@ -439,7 +438,7 @@ The optional last `geometryRevision` argument of `requestLocalVsmLumaCasterPages
 
 ### Luma hybrid native direct variants (Stage 43)
 
-`LumaWeaveShadowKernel.h` generates opt-in diffuse and GGX compute variants from the existing direct shaders with checked unique anchors. Exact and stochastic accumulators multiply one visibility value; negative VSM visibility traces the existing BVH. Full 64-bit key and source ordinal checked; current atlas/table and sidecar borrowed in the same submission only. Metal uses buffer 6 and textures 6/7; Vulkan appends the sidecar after aligned CSR in a fenced immutable buffer, with sampled slots 5/6 (bindings 9/10), preserving four SSBOs. Hybrid frames disable temporal/ratio history and confirmed output reuse; ordinary fallback remains unchanged. Checked alpha, relief and GPU-refit stay ray-only. Explicit Off is implemented in the admitted hybrid variant but ray-only fallback still uses the original light ABI. Submission.virtualShadows reports encoded variant, not actual cache hits; route counters pending. CPU source assertions and native HDR route sentinel added, not executed. No automatic host activation or quality/performance claim.
+The features `maps` and `counted` of `engine/compute/shaders/luma_direct.fdg` give opt-in diffuse and GGX compute variants (`shadow_page.fdg` looks into the maps). Exact and stochastic accumulators multiply one visibility value; negative VSM visibility traces the existing BVH. Full 64-bit key and source ordinal checked; current atlas/table and sidecar borrowed in the same submission only. The sidecar follows the aligned CSR in a fenced immutable buffer on every backend, with sampled textures 5/6, preserving four storage buffers. Hybrid frames disable temporal/ratio history and confirmed output reuse; ordinary fallback remains unchanged. Checked alpha, relief and GPU-refit stay ray-only. Explicit Off is implemented in the admitted hybrid variant but ray-only fallback still uses the original light ABI. Submission.virtualShadows reports encoded variant, not actual cache hits; route counters pending. CPU source assertions and native HDR route sentinel added, not executed. No automatic host activation or quality/performance claim.
 
 
 ### Local shadow authoring and native hosts (Stage 44)
@@ -465,11 +464,11 @@ Explicit `requestLocalVsmCasterPages` before draws with a complete finite-world 
 
 `SunVirtualShadows.h` is a second host of the existing sun VSM, not a second solver: `SunShadowClipmap`,
 `SunShadowDepthAtlas` layout, `VirtualShadowPageCache`, the page table, `SunShadowReceiverFeedback` and the filter of
-`SunShadowSamplingShaders.h` are reused; changes of the filter or the lattice belong there. It adds an anchor in
+`shaders/sun_pages.fdg` are reused; changes of the filter or the lattice belong there. It adds an anchor in
 doubles, two views (sun step, anchor step), regions drawn by a callback and copied into the atlas, and a merged atlas
 for moving casters. Contract for hosts: [docs/virtual-sun-shadows.md](../virtual-sun-shadows.md).
 Renderer3D's own `requestSunVsm*` stay refused on GL (`vsmBackend`), although the GL device now reports a persistent
-depth atlas. `SunShadowReceiverFeedback` takes an own size, a depth-to-point snippet and an age limit; Renderer3D keeps
+depth atlas. `SunShadowReceiverFeedback` takes an own size, the program that asks for pages and an age limit; Renderer3D keeps
 the defaults. `GPU-TWIN: exempt — presentation only, the page choice already runs on the GPU`.
 CTest `sun_virtual_shadows_{gles,vulkan,metal}`.
 

@@ -125,7 +125,7 @@ int main() {
         for(auto format:{Format::BC1,Format::BC3,Format::BC4,Format::BC5}){
             const auto encoded=encodeDds(pixels,8,8,format,false,format==Format::BC5,true);
             const auto blocks=encodeLevel(pixels,8,8,format);
-            if(!validateGpuBc(pixels,8,format,blocks)||wrapDds(8,8,format,false,{blocks}).payload!=blocks.size())throw std::runtime_error("BC GPU block validation fixture failed");
+            if(!validateGpuBc(pixels,8,format,blocks)||wrapDds(8,8,format,false,1,blocks).payload!=blocks.size())throw std::runtime_error("BC GPU block validation fixture failed");
             CompressedImage decoded;std::string error;
             if(!parseDdsTexture(encoded.dds,decoded,error)||decoded.levels.size()!=4||encoded.rgbaBytes!=340||encoded.payload!=size_t(7*bytes(format)))
                 throw std::runtime_error("BC export DDS mip round trip failed");

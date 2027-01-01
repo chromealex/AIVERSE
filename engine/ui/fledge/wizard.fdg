@@ -1,0 +1,190 @@
+// The game around the matches of a game that the game wizard made (tools/wizard/kit): the tutorial first, then levels with stars and
+// rewards, upgrades for a currency of the game (they reach a match as initialVars, scripts/wizard/meta_bonus.lua), a gift for each day,
+// hints. What there is of it stands in ui/wizard.json: `cfg` here. menus.fdg calls it, wizard_rows.fdg shows it. docs/ui-scripting.md
+use json
+use profiles
+use ready
+
+fn or_list(v: json.Value, usual: [json.Value]) -> [json.Value] = profiles.missing(v) ? usual : json.items(v)
+
+fn whole(v: json.Value) -> long = long(profiles.number(v))
+
+// Points for a level of the player, as ready.fdg wants them
+fn rules(cfg: json.Value) -> json.Value = json.Obj({"levelXp": cfg["xpPerLevel"]})
+
+// ------------------------------------------------------------------ levels
+
+fn locked(data: {str: json.Value}, cfg: json.Value, at: int) -> bool {
+	return at>0&&!profiles.truth(cfg["allOpen"])&&ready.stars_of(data, whole(json.items(cfg["levels"])[at-1]["map"]))==0
+}
+
+// The first open level without stars, from 1; 0: all have some
+fn next_level(data: {str: json.Value}, cfg: json.Value) -> long {
+	let all = json.items(cfg["levels"])
+	for i in 0..len(all) {
+		if !locked(data, cfg, i)&&ready.stars_of(data, whole(all[i]["map"]))==0 { return i+1 }
+	}
+	return 0
+}
+
+// ------------------------------------------------------------------ upgrades
+
+fn bought(data: {str: json.Value}, id: str) -> long = whole(profiles.find_value(data, "upgrades."+id))
+
+fn most(upgrade: json.Value) -> long = long(ready.or_number(upgrade["max"], 5.0))
+
+// Each step costs more
+fn cost(data: {str: json.Value}, upgrade: json.Value) -> json.Value {
+	let more = profiles.number(upgrade["growth"])*f64(bought(data, json.str_of(upgrade["id"])))
+	let first = profiles.named(upgrade["cost"])
+	let out: {str: json.Value} = {}
+	for k in keys(first) { out[k] = json.Num(profiles.number(first[k])+more) }
+	return json.Obj(out)
+}
+
+fn buy(data: {str: json.Value}, cfg: json.Value, id: str) -> bool {
+	for u in json.items(cfg["upgrades"]) {
+		if json.str_of(u["id"])!=id||bought(data, id)>=most(u) { continue }
+		let price = cost(data, u)
+		if profiles.lacking(data, price)!="" { continue }
+		profiles.pay(data, price)
+		profiles.add(data, "upgrades."+id, 1.0)
+		return true
+	}
+	return false
+}
+
+// What a match starts with: the map, the upgrades as wiz_up_ID and the number of the level, 0 for the tutorial
+fn match_of(data: {str: json.Value}, cfg, map: json.Value, level: long) -> json.Value {
+	let vars: {str: json.Value} = {}
+	for u in json.items(cfg["upgrades"]) {
+		let id = json.str_of(u["id"])
+		vars["wiz_up_"+id] = json.Num(f64(bought(data, id)))
+	}
+	if level>0 { vars["wiz_level"] = json.Num(f64(level)) }
+	return json.Obj({"map": map, "initialVars": json.Obj(vars)})
+}
+
+// ------------------------------------------------------------------ after a match
+
+fn has_tutorial(cfg: json.Value) -> bool = !profiles.missing(cfg["tutorial"]["map"])
+
+fn tutorial_done(data: {str: json.Value}, cfg: json.Value) -> bool = !has_tutorial(cfg)||profiles.truth(profiles.find_value(data, "tutorial.done"))
+
+fn stars_for(level: json.Value, seconds: f64) -> long {
+	let limits = json.items(level["stars"])
+	return seconds<=ready.limit(limits, 0, 300.0) ? 3 : seconds<=ready.limit(limits, 1, 600.0) ? 2 : 1
+}
+
+// What a match was worth
+struct Outcome {
+	won: bool
+	tutorial: bool
+	first: bool
+	stars: long
+	xp: f64
+	reward: json.Value
+}
+
+// Counts a match and gives what it brings
+fn settle(data: {str: json.Value}, cfg, result: json.Value) -> Outcome {
+	let won = profiles.truth(result["won"])
+	let out = Outcome { won: won, tutorial: false, first: false, stars: 0, xp: 0.0, reward: json.Null }
+	if profiles.truth(result["spectator"]) { return out }
+	profiles.add(data, "stats.matches", 1.0)
+	if won { profiles.add(data, "stats.wins", 1.0) }
+	let map = whole(result["map"])
+	if has_tutorial(cfg)&&whole(cfg["tutorial"]["map"])==map {
+		out.tutorial = true
+		out.won = won||profiles.number(result["vars"]["wiz_tutorial_done"])>0.0
+		if out.won&&!tutorial_done(data, cfg) {
+			profiles.put(data, "tutorial.done", json.Bool(true))
+			out.reward = cfg["tutorial"]["reward"]
+			out.first = true
+		}
+	} else {
+		for level in json.items(cfg["levels"]) {
+			if whole(level["map"])!=map { continue }
+			if !won {
+				out.reward = cfg["lossReward"]
+				continue
+			}
+			let before = ready.stars_of(data, map)
+			out.first = before==0
+			out.stars = stars_for(level, profiles.number(result["seconds"]))
+			profiles.put(data, "stars."+str(map), json.Num(f64(max(before, out.stars))))
+			let usual = profiles.or(level["reward"], cfg["winReward"])
+			out.reward = out.first ? profiles.or(level["firstReward"], usual) : usual
+		}
+	}
+	out.xp = won ? ready.or_number(cfg["xpWin"], 50.0) : ready.or_number(cfg["xpLoss"], 15.0)
+	profiles.give(data, out.reward)
+	profiles.add(data, "xp", out.xp)
+	ready.level_up(data, rules(cfg))
+	return out
+}
+
+// Whether an ad comes after this many matches: not while the tutorial is open, not when "no ads" was bought
+fn ad_due(data: {str: json.Value}, cfg: json.Value, matches: long) -> bool {
+	let every = whole(cfg["ads"]["interstitialEvery"])
+	return every>0&&matches>0&&matches%every==0&&tutorial_done(data, cfg)&&!profiles.truth(profiles.find_value(data, "no_ads"))
+}
+
+// ------------------------------------------------------------------ a gift for each day
+
+fn has_daily(cfg: json.Value) -> bool = !profiles.missing(cfg["daily"])&&!profiles.off(cfg["daily"]["enabled"])
+
+fn gifts_of(cfg: json.Value) -> [json.Value] = or_list(cfg["daily"]["rewards"], [json.Obj({"gold": json.Num(50.0)})])
+
+fn day_of(data: {str: json.Value}, count: int) -> int = count>0 ? int(whole(profiles.find_value(data, "daily.streak"))%long(count)) : 0
+
+fn daily_waits(data: {str: json.Value}, cfg: json.Value, today: str) -> bool = has_daily(cfg)&&json.str_of(profiles.find_value(data, "daily.last"))!=today
+
+fn claim(data: {str: json.Value}, cfg: json.Value, today: str) -> bool {
+	if !daily_waits(data, cfg, today) { return false }
+	let gifts = gifts_of(cfg)
+	let day = day_of(data, len(gifts))
+	if day<len(gifts) { profiles.give(data, gifts[day]) }
+	profiles.add(data, "daily.streak", 1.0)
+	profiles.put(data, "daily.last", json.Str(today))
+	return true
+}
+
+// ------------------------------------------------------------------ hints and what the screens show
+
+fn hints_on(data: {str: json.Value}, cfg: json.Value) -> bool {
+	let own = profiles.find_value(data, "settings.hints")
+	return profiles.missing(own) ? !profiles.off(cfg["hints"]) : profiles.truth(own)
+}
+
+fn about(data: {str: json.Value}, cfg: json.Value) -> json.Value {
+	let level = ready.level(data, rules(cfg))
+	return json.Obj({"tutorial": json.Bool(has_tutorial(cfg)), "tutorialDone": json.Bool(tutorial_done(data, cfg)), "upgrades": json.Bool(len(json.items(cfg["upgrades"]))>0), "shop": json.Bool(!profiles.off(cfg["shop"])), "daily": json.Bool(has_daily(cfg)), "levels": json.Bool(len(json.items(cfg["levels"]))>0), "hints": json.Bool(hints_on(data, cfg)), "double": json.Bool(profiles.truth(cfg["ads"]["rewardedDouble"])), "level": profiles.or(get(data, "level", json.Null), json.Num(1.0)), "xp": profiles.or(get(data, "xp", json.Null), json.Num(0.0)), "xpNext": level["need"], "xpFill": level["fill"]})
+}
+
+fn sample(text: str) -> json.Value = json.parse(text)??json.Null
+
+test "a match gives stars, a reward and levels" {
+	let cfg = sample(replace(@"{'levels':[{'map':2,'reward':{'gold':40},'firstReward':{'gold':90}},{'map':3,'stars':[10,20]}],'winReward':{'gold':3},'tutorial':{'map':1,'reward':{'gold':10}},'upgrades':[{'id':'hp','max':2,'cost':{'gold':30},'growth':10}],'ads':{'interstitialEvery':2}}", "'", "\""))
+	let data = profiles.named(sample("{}"))
+	assert next_level(data, cfg)==1&&locked(data, cfg, 1)&&!tutorial_done(data, cfg)
+	let lesson = settle(data, cfg, sample("{\"map\":1,\"won\":false,\"vars\":{\"wiz_tutorial_done\":1}}"))
+	assert lesson.won&&lesson.tutorial&&lesson.first&&tutorial_done(data, cfg)&&lesson.xp==15.0
+	let won = settle(data, cfg, sample("{\"map\":2,\"won\":true,\"seconds\":600}"))
+	assert won.stars==2&&won.first&&next_level(data, cfg)==2&&!locked(data, cfg, 1)
+	let again = settle(data, cfg, sample("{\"map\":2,\"won\":true,\"seconds\":900}"))
+	assert !again.first&&again.stars==1&&ready.stars_of(data, 2)==2
+	// 15 + 50 + 50 points: one level for 100
+	assert json.write(data["gold"])=="140"&&json.write(data["level"])=="2"&&json.write(data["xp"])=="15"
+	assert buy(data, cfg, "hp")&&buy(data, cfg, "hp")&&!buy(data, cfg, "hp")&&json.write(data["gold"])=="70"
+	assert json.write(match_of(data, cfg, json.Num(3.0), 2))=="{\"map\":3,\"initialVars\":{\"wiz_up_hp\":2,\"wiz_level\":2}}"
+	assert ad_due(data, cfg, 4)&&!ad_due(data, cfg, 3)&&!ad_due(data, cfg, 0)
+}
+
+test "one gift a day, in a circle" {
+	let cfg = sample("{\"daily\":{\"rewards\":[{\"gold\":50},{\"gems\":2}]}}")
+	let data = profiles.named(sample("{}"))
+	assert claim(data, cfg, "2026-01-01")&&!claim(data, cfg, "2026-01-01")&&claim(data, cfg, "2026-01-02")&&claim(data, cfg, "2026-01-03")
+	assert json.write(data["gold"])=="100"&&json.write(data["gems"])=="2"
+	assert !claim(data, json.Null, "2026-01-04")&&hints_on(data, cfg)&&!hints_on(data, sample("{\"hints\":false}"))
+}

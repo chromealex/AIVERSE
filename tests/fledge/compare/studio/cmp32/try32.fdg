@@ -1,0 +1,257 @@
+use building_lift as cabin
+use building_shop as shop
+use building_steps
+use building_cabins as cabins
+use building_walk as walking
+use encoding
+use game_rows as doc
+use house_kit
+use house_rooms
+use house_rows
+
+fn _n(r: house_kit.Row) -> f64 {
+	r.at += 1
+	return r.n[r.at-1]
+}
+fn _i(r: house_kit.Row) -> int = int(_n(r))
+fn _l(r: house_kit.Row) -> long {
+	let a = long(_n(r))
+	return a<<32|long(_n(r))
+}
+fn _t(r: house_kit.Row) -> str {
+	let c = _i(r)
+	r.text_at += c
+	return r.text[r.text_at-c..r.text_at]
+}
+fn _pt(o: [f64], s: str) {
+	push(o, f64(len(s)))
+	for c in s { push(o, f64(int(c))) }
+}
+const _M: long = 1099511627775
+fn _mix(h, v: long) -> long = (h*1000003^v)&_M
+fn _bits(v: f32) -> long = long(encoding.f32_bits(f64(v)))
+
+fn _shapes(o: [f64], all: [shop.Shape]) {
+	push(o, f64(len(all)))
+	for s in all {
+		var h: long = 7
+		for v in s.v {
+			h = _mix(h, _bits(v.pos.x))
+			h = _mix(h, _bits(v.pos.y))
+			h = _mix(h, _bits(v.pos.z))
+			h = _mix(h, _bits(v.nrm.x))
+			h = _mix(h, _bits(v.nrm.y))
+			h = _mix(h, _bits(v.nrm.z))
+			h = _mix(h, _bits(v.uv.x))
+			h = _mix(h, _bits(v.uv.y))
+		}
+		push(o, f64(len(s.v)))
+		push(o, f64(h))
+		for m in 0..len(s.faces) {
+			if len(s.faces[m])==0 { continue }
+			var k: long = 7
+			for x in s.faces[m] { k = _mix(k, long(x)) }
+			push(o, f64(m))
+			push(o, f64(len(s.faces[m])))
+			push(o, f64(k))
+		}
+	}
+}
+
+fn _made(o: [f64], m: shop.Made) {
+	push(o, f64(m.error))
+	_pt(o, m.why)
+	house_rows.write_functional_building_result(o, house_kit.FunctionalBuildingResult { building: m.building, graph: m.graph, anchors: m.anchors, error: "" })
+	if m.building.mesh.dots>0 { _shapes(o, m.shapes) }
+}
+
+fn _request(r: house_kit.Row) -> shop.Request {
+	let style = _t(r)
+	let kind = _t(r)
+	let rooms = _i(r)!=0
+	let levels = _i(r)!=0
+	let yaw = _i(r)
+	let origin = house_rows.read_spot(r)
+	return shop.Request { style, kind, recipe: house_rows.read_functional_building_recipe(r), rooms, origin, yaw, levels }
+}
+
+fn _stats(o: [f64], entries: int, hits, misses, dropped, passed: long) {
+	for v in [long(entries), hits, misses, dropped, passed] { push(o, f64(v)) }
+}
+
+@export(try32_shop) fn run(style: [u8], other: [u8], n: [f64], text: str) -> [f64] {
+	let o: [f64] = []
+	let r = house_kit.Row { n, text, at: 0, text_at: 0 }
+	let s = shop.shop(_i(r)!=0)
+	s.kept = shop.shelf(1<<40, _i(r))
+	for t in [style, other, style] {
+		if let d = doc.open(t) { _pt(o, shop.read_style(s, d, "style")) } else { _pt(o, "no json") }
+	}
+	let placed: [shop.Placed] = []
+	while r.at<len(n) {
+		let what = _i(r)
+		if what==0 { _made(o, shop.make(s, _request(r))) }
+		if what==1 { _made(o, shop.get(s, _request(r))) }
+		if what==2 {
+			let q = _request(r)
+			let content = _l(r)
+			let st = _l(r)
+			let mat = _l(r)
+			let id: u64 = u64(_l(r))
+			let at = house_rows.read_spot(r)
+			let yaw = _i(r)
+			if let k = shop.kind(s, q, content, st, mat) {
+				push(o, 1.0)
+				if let p = shop.put(s.exact, k, id, at, yaw) {
+					let b = house_kit.new_styled_structure()
+					b.boxes = p.boxes
+					b.gates = p.gates
+					house_rows.write_functional_building_result(o, house_kit.FunctionalBuildingResult { building: b, graph: house_kit.new_building_structure_graph(), anchors: p.anchors, error: "" })
+					push(placed, p)
+				} else { push(o, -2.0) }
+			} else { push(o, -1.0) }
+		}
+		if what==3 {
+			let rules = shop.Seen { enter: _n(r), leave: _n(r), places: u64(_i(r)), models: u64(_i(r)), uploads: u64(_i(r)) }
+			let eye = house_rows.read_spot(r)
+			let salt = _i(r)
+			let shown: {u64: bool} = {}
+			for i in 0.._i(r) { shown[u64(_l(r))] = true }
+			let known: {str: int} = {}
+			for i in 0..len(placed) { if !has(known, placed[i].kind.model) { known[placed[i].kind.model] = i } }
+			if let x = shop.seen(rules, placed, eye, shown, m => (known[m]+salt)%3==0) {
+				for v in x { push(o, f64(v)) }
+			} else e { _pt(o, e) }
+		}
+		if what==4 { shop.clear(s) }
+		if what==5 {
+			if let d = doc.open(style) { _pt(o, shop.read_style(s, d, "style")) }
+		}
+		_stats(o, len(s.kept.entries), s.kept.hits, s.kept.misses, s.kept.dropped, s.kept.passed)
+		push(o, -7.0)
+	}
+	return o
+}
+
+@export(try32_shelf) fn shelf(room: long, most: int, ops: [int], names: [str]) -> [f64] {
+	let s: shop.Shelf[int] = shop.shelf(room, most)
+	let o: [f64] = []
+	for i in 0..len(names) {
+		if ops[2*i]<0 { shop.empty(s) } else if let v = shop.found(s, names[i]) { push(o, f64(v)) } else {
+			push(o, -1.0)
+			if ops[2*i]>0 { shop.keep(s, names[i], i, ops[2*i+1]) }
+		}
+		_stats(o, len(s.entries), s.hits, s.misses, s.dropped, s.passed)
+		push(o, f64(s.bytes))
+	}
+	return o
+}
+
+@export(try32_surface) fn surface(ops: [int], names: [str]) -> [f64] {
+	let s: shop.Shelf[[u8]] = shop.shelf(1<<40, 5)
+	let o: [f64] = []
+	for i in 0..len(ops)/3 {
+		let p = shop.surface(s, names[2*i], names[2*i+1], long(ops[3*i]), ops[3*i+1], ops[3*i+2])
+		var h: long = 7
+		for v in p { h = _mix(h, long(int(v))) }
+		push(o, f64(len(p)))
+		push(o, f64(h))
+		_stats(o, len(s.entries), s.hits, s.misses, s.dropped, s.passed)
+	}
+	return o
+}
+
+fn _state(o: [f64], w: walking.Walk, l: {int: walking.Lift}, features: [int], all: {int: cabins.Cabin}, r: house_kit.Row) {
+	push(o, f64(w.phase))
+	push(o, f64(w.at))
+	_pt(o, w.error)
+	for f in features {
+		push(o, cabins.saved(all[f])!=none ? 1.0 : 0.0)
+		if _i(r)!=0 {
+			if let m = cabins.take_motion(all[f]) { for v in [1.0, f64(m.from), f64(m.to), f64(m.revision)] { push(o, v) } } else { push(o, 0.0) }
+		}
+		let s = l[f].state[0]
+		for v in [long(s.phase), long(s.floor), long(s.target), s.y, s.rest, long(s.passengers), long(s.revision), long(s.elapsed)] { push(o, f64(v)) }
+	}
+}
+
+@export(try32_walk) fn walk(n: [f64], text: str) -> [f64] {
+	let o: [f64] = []
+	let r = house_kit.Row { n, text, at: 0, text_at: 0 }
+	let g = house_rooms.build_functional_structure_graph(house_rows.read_functional_building_recipe(r))
+	let lifts: {int: walking.Lift} = {}
+	let all: {int: cabins.Cabin} = {}
+	for f in 0.._i(r) {
+		if let c = cabins.made(g, f) {
+			all[f] = c
+			_pt(o, "")
+			let p = c.platform
+			for v in [p.x0, p.z0, p.x1, p.z1, p.thick] { push(o, f64(v)) }
+		} else e { _pt(o, e) }
+	}
+	let features: [int] = []
+	for i in 0.._i(r) {
+		let f = _i(r)
+		let floors: [long] = []
+		for k in 0.._i(r) { push(floors, _l(r)) }
+		if join(map(floors, x => str(x)), " ")!=join(map(all[f].lift.floors, x => str(x)), " ") { push(o, -7.0) }
+		lifts[f] = all[f].lift
+		push(features, f)
+	}
+	let events: [long] = array(4096, 0)
+	let w = walking.walk()
+	while r.at<len(n) {
+		let what = _i(r)
+		var did = true
+		if what==0 {
+			let ok = _i(r)!=0
+			let way: [walking.Step] = []
+			for i in 0.._i(r) { push(way, walking.Step { edge: _t(r), from: _t(r), to: _t(r), action: _i(r) }) }
+			did = walking.begin(w, way, ok, g, _t(r))
+		}
+		if what==1 {
+			let c = walking.order(w, g)
+			for v in [c.phase, c.lift, c.from_floor, c.to_floor, c.moves ? 1 : 0, c.last ? 1 : 0] { push(o, f64(v)) }
+			for t in [c.edge, c.from, c.to, c.error] { _pt(o, t) }
+		}
+		if what==2 { did = walking.arrived(w, _t(r)) }
+		if what==3 { did = walking.pump(w, g, lifts) }
+		if what==4 { did = walking.boarded(w, lifts[_i(r)]) }
+		if what==5 {
+			let f = _i(r)
+			did = walking.left(w, lifts[f], _t(r))
+		}
+		if what==6 {
+			let f = _i(r)
+			did = f<0 ? walking.cancel(w, none) : walking.cancel(w, lifts[f])
+		}
+		if what==7 {
+			let ms = _i(r)
+			for f in features { if lifts[f].state[0].phase!=0 { did = cabin.advance(lifts[f].state, lifts[f].floors, ms, events, [0]) } }
+		}
+		if what==8 {
+			let f = _i(r)
+			cabin.set_offline(lifts[f].state, lifts[f].floors, _i(r)!=0)
+		}
+		if what==9 { walking.pump(w, g, {}) }
+		if what==10 {
+			let a = _t(r)
+			let b = _t(r)
+			let p = cabins.Policy { stairs: _i(r)!=0, elevators: _i(r)!=0, need_lift: _i(r)!=0 }
+			if let x = cabins.way(g, a, b, p, _i(r)!=0 ? all : {}) {
+				_pt(o, "")
+				push(o, f64(len(x)))
+				for s in x {
+					for t in [s.edge, s.from, s.to] { _pt(o, t) }
+					push(o, f64(s.action))
+				}
+			} else e {
+				_pt(o, e)
+				push(o, 0.0)
+			}
+		}
+		push(o, did ? 1.0 : 0.0)
+		_state(o, w, lifts, features, all, r)
+	}
+	return o
+}

@@ -1,0 +1,228 @@
+// What nature does to the entities that ask for it, once in a tick of PHYSIS (engine/physis): the weather at their place
+// (PhysisNatureSampling.h), the strain of wind, fire and quakes (PhysisNatureStress.h), and the news that something broke
+// (PhysisFractureOutbox.h). Nothing here moves anything.
+use climate
+use climate_grid as cells
+use ecs
+use real
+
+@c value struct NatureProbe {
+	x, y, z: long
+	on: bool
+}
+
+@c value struct NatureContact {
+	x, y, z: long
+	wind_x, wind_y, wind_z, pull_x, pull_y, pull_z: long
+	warm, damp, pressure, rain, snow, wet, pack, ice, runoff, fire, quake: long
+	tick: u64
+	step: u32
+	has_air, has_hazard, valid: bool
+}
+
+@c value struct NatureBody {
+	x, y, z, vx, vy, vz: long
+	mass, drag, area, air, pull: long
+	on: bool
+}
+
+@c value struct NatureForce {
+	wind_x, wind_y, wind_z, pull_x, pull_y, pull_z: long
+	push_x, push_y, push_z, weight_x, weight_y, weight_z, all_x, all_y, all_z: long
+	tick: u64
+	valid: bool
+}
+
+@c value struct NatureFibre {
+	arm, force, bend, tires, heals, burns, shakes, snaps: long
+	on: bool
+}
+
+@c value struct NatureStrain {
+	push_x, push_y, push_z: long
+	load, moment, share, damage: long
+	tick: u64
+	broken, now, valid: bool
+}
+
+@c value struct NatureNews {
+	key, tick: u64
+	push_x, push_y, push_z, moment, damage: long
+	state: u8
+}
+
+const EMPTY = 0
+const WAITING = 1
+const TOLD = 2
+
+const MOST_FORCE = 200000 // its square still fits
+const MOST_ARM = 1000
+const MOST_STRENGTH = 10000000
+const MOST_SHARE = 16
+
+// The rows that want to know, and their places: three numbers for each.
+fn asked[T: real.Real](owner: [ecs.Entity], probes: ecs.Column[NatureProbe], rows: [int], places: [T], zero: T) -> int {
+	var n = 0
+	for i in 0..len(owner) {
+		let p = ecs.row(probes, owner[i])
+		if p<0||!probes.data[p].on { continue }
+		rows[n] = i
+		places[3*n] = real.held(zero, probes.data[p].x)
+		places[3*n+1] = real.held(zero, probes.data[p].y)
+		places[3*n+2] = real.held(zero, probes.data[p].z)
+		n += 1
+	}
+	return n
+}
+
+// `winds` and `pulls` belong to the places of `asked`. All other rows know nothing.
+fn feel[T: real.Real](contacts: [NatureContact], c: cells.Cells, rows: [int], places, winds, pulls: [T], tick: u64, step: long, zero: T) {
+	var next = 0
+	for i in 0..len(contacts) {
+		if next>=len(rows)||rows[next]!=i {
+			contacts[i] = nothing(step)
+			continue
+		}
+		contacts[i] = _felt(c, places, winds, pulls, 3*next, tick, step, zero)
+		next += 1
+	}
+}
+
+fn nothing(step: long) -> NatureContact = NatureContact {
+	x: 0, y: 0, z: 0, wind_x: 0, wind_y: 0, wind_z: 0, pull_x: 0, pull_y: 0, pull_z: 0,
+	warm: 0, damp: 0, pressure: 0, rain: 0, snow: 0, wet: 0, pack: 0, ice: 0, runoff: 0, fire: 0, quake: 0,
+	tick: 0, step, has_air: false, has_hazard: false, valid: false
+}
+
+fn _felt[T: real.Real](c: cells.Cells, places, winds, pulls: [T], p: int, tick: u64, step: long, zero: T) -> NatureContact {
+	let e = cells.under(c, places[p], places[p+2])
+	let inside = ecs.has(c.cell, e)
+	let a = ecs.row(c.air, e)
+	let g = ecs.row(c.ground, e)
+	let h = inside ? ecs.row(c.hazard, e) : -1
+	let has_air = inside&&a>=0&&g>=0
+	let air = has_air ? c.air.data[a] : cells.ClimateAir { warm: 0, damp: 0, pressure: 0, wind_x: 0, wind_z: 0, rain: 0, snow: 0 }
+	let ground = has_air ? c.ground.data[g] : cells.ClimateGround { wet: 0, snow: 0, ice: 0 }
+	let runoff = has_air ? cells.response_of(c, e, air, ground, zero).runoff : zero
+	return NatureContact {
+		x: real.bits(places[p]), y: real.bits(places[p+1]), z: real.bits(places[p+2]),
+		wind_x: real.bits(winds[p]), wind_y: real.bits(winds[p+1]), wind_z: real.bits(winds[p+2]),
+		pull_x: real.bits(pulls[p]), pull_y: real.bits(pulls[p+1]), pull_z: real.bits(pulls[p+2]),
+		warm: air.warm, damp: air.damp, pressure: inside&&a>=0 ? c.air.data[a].pressure : 0, rain: air.rain, snow: air.snow,
+		wet: ground.wet, pack: ground.snow, ice: ground.ice, runoff: real.bits(runoff),
+		fire: h<0 ? 0 : c.hazard.data[h].fire, quake: h<0 ? 0 : c.hazard.data[h].quake,
+		tick, step, has_air, has_hazard: h>=0, valid: true
+	}
+}
+
+struct Causes {
+	fibre: ecs.Column[NatureFibre]
+	force: ecs.Column[NatureForce]
+	body: ecs.Column[NatureBody]
+	contact: ecs.Column[NatureContact]
+	probe: ecs.Column[NatureProbe]
+}
+
+fn sound[T: real.Real](f: NatureFibre, zero: T) -> bool {
+	return f.on&&!(real.held(zero, f.arm)<zero)&&zero<real.held(zero, f.force)&&zero<real.held(zero, f.bend)&&!(real.held(zero, f.tires)<zero)&&!(real.held(zero, f.heals)<zero)&&!(real.held(zero, f.burns)<zero)&&!(real.held(zero, f.shakes)<zero)&&zero<real.held(zero, f.snaps)
+}
+
+// The strain of one tick. A row that has this tick already stays: nothing tires twice.
+fn strain[T: real.Real](owner: [ecs.Entity], rows: [NatureStrain], c: Causes, tick: u64, zero: T) {
+	for i in 0..len(owner) {
+		let old = rows[i]
+		if old.valid&&old.tick==tick { continue }
+		rows[i] = _strained(owner[i], old, c, tick, zero)
+	}
+}
+
+fn _strained[T: real.Real](e: ecs.Entity, old: NatureStrain, c: Causes, tick: u64, zero: T) -> NatureStrain {
+	let one = real.whole(zero, 1)
+	let had = real.within(real.held(zero, old.damage), zero, one)
+	let still = NatureStrain { push_x: 0, push_y: 0, push_z: 0, load: 0, moment: 0, share: 0, damage: real.bits(had), tick: 0, broken: old.broken, now: false, valid: false }
+	let a = ecs.row(c.fibre, e)
+	let b = ecs.row(c.force, e)
+	let d = ecs.row(c.body, e)
+	let f = ecs.row(c.contact, e)
+	let g = ecs.row(c.probe, e)
+	if a<0||b<0||d<0||f<0||g<0 { return still }
+	let fibre = c.fibre.data[a]
+	let force = c.force.data[b]
+	let body = c.body.data[d]
+	let contact = c.contact.data[f]
+	let probe = c.probe.data[g]
+	if !sound(fibre, zero)||!force.valid||!body.on||!contact.valid||!probe.on||force.tick!=tick||contact.tick!=tick { return still }
+	if !_same(contact.x, probe.x, zero)||!_same(contact.y, probe.y, zero)||!_same(contact.z, probe.z, zero) { return still }
+	if !_same(contact.x, body.x, zero)||!_same(contact.y, body.y, zero)||!_same(contact.z, body.z, zero) { return still }
+
+	// Only the wind: the weight is the business of whoever moves the body.
+	let high = real.whole(zero, MOST_FORCE)
+	let x = real.within(real.held(zero, force.push_x), real.minus(high), high)
+	let y = real.within(real.held(zero, force.push_y), real.minus(high), high)
+	let z = real.within(real.held(zero, force.push_z), real.minus(high), high)
+	let load = real.root(x*x+y*y+z*z)
+	let strong = real.whole(zero, MOST_STRENGTH)
+	let moment = real.root(x*x+z*z)*real.within(real.held(zero, fibre.arm), zero, real.whole(zero, MOST_ARM))
+	let share = real.within(real.most(load/real.within(real.held(zero, fibre.force), one, strong), moment/real.within(real.held(zero, fibre.bend), one, strong)), zero, real.whole(zero, MOST_SHARE))
+	var damage = had
+	var now = false
+	if !old.broken {
+		let over = real.most(share-one, zero)
+		let fire = contact.has_hazard ? _part(contact.fire, zero) : zero
+		let quake = contact.has_hazard ? _part(contact.quake, zero) : zero
+		let more = real.within(over*_part(fibre.tires, zero)+fire*_part(fibre.burns, zero)+quake*_part(fibre.shakes, zero), zero, one)
+		let less = over==zero&&more==zero ? _part(fibre.heals, zero) : zero
+		damage = real.within(had+more-less, zero, one)
+		now = !(share<real.within(real.held(zero, fibre.snaps), one, real.whole(zero, MOST_SHARE)))||!(damage<one)
+		if now { damage = one }
+	}
+	return NatureStrain {
+		push_x: real.bits(x), push_y: real.bits(y), push_z: real.bits(z),
+		load: real.bits(load), moment: real.bits(moment), share: real.bits(share), damage: real.bits(damage),
+		tick, broken: old.broken||now, now, valid: true
+	}
+}
+
+fn _part[T: real.Real](bits: long, zero: T) -> T = real.within(real.held(zero, bits), zero, real.whole(zero, 1))
+fn _same[T: real.Real](a, b: long, zero: T) -> bool = real.held(zero, a)==real.held(zero, b)
+
+// Never 0: that means no news.
+fn news_key(e: ecs.Entity, tick: u64) -> u64 {
+	let packed = (u64(long(e.gen)&0xffffffff)<<32)|u64(long(e.index)&0xffffffff)
+	let key = climate.mix(packed^climate.mix(tick)^u64(0x5048595349534652))
+	return key==u64(0) ? u64(1) : key
+}
+
+// What broke in this tick waits until someone took it. After a repair the old key stays: no two breaks of a tick share one.
+fn report(owner: [ecs.Entity], news: [NatureNews], strains: ecs.Column[NatureStrain], tick: u64) {
+	for i in 0..len(owner) {
+		let old = news[i]
+		if int(old.state)!=EMPTY||old.key!=u64(0)&&tick<=old.tick { continue }
+		let r = ecs.row(strains, owner[i])
+		if r<0 { continue }
+		let s = strains.data[r]
+		if !s.valid||!s.broken||!s.now||s.tick!=tick { continue }
+		news[i] = NatureNews { key: news_key(owner[i], tick), tick, push_x: s.push_x, push_y: s.push_y, push_z: s.push_z, moment: s.moment, damage: s.damage, state: WAITING }
+	}
+}
+
+// The rows that wait, by entity. How many.
+fn waiting(owner: [ecs.Entity], news: [NatureNews], rows: [int]) -> int {
+	let found: [int] = []
+	for i in 0..len(owner) {
+		if int(news[i].state)==WAITING&&news[i].key!=u64(0) { push(found, i) }
+	}
+	sort_by(found, (a, b) => _before(owner[a], owner[b]))
+	for i in 0..len(found) { rows[i] = found[i] }
+	return len(found)
+}
+
+// As entities are sorted in C++: the generation counts first.
+fn _before(a, b: ecs.Entity) -> bool = a.gen!=b.gen ? a.gen<b.gen : a.index<b.index
+
+fn told(n: NatureNews, key, tick: u64) -> bool = int(n.state)==WAITING&&n.key==key&&n.tick==tick
+
+// Whether a thing that was repaired may break again.
+fn ready_again[T: real.Real](n: NatureNews, s: NatureStrain, key, told_at, tick: u64, zero: T) -> bool {
+	return int(n.state)==TOLD&&n.key!=u64(0)&&n.key==key&&n.tick==told_at&&tick>n.tick&&!s.broken&&!s.now&&real.held(zero, s.damage)==zero
+}

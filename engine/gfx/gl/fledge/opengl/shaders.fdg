@@ -1,0 +1,425 @@
+// Programs and pipelines. A deferred shader is compiled when it is first drawn with. Where the driver, or threads (build_threads.fdg), build
+// in the background, the draws of a program are left out until it is ready, unless the pass or the shader asks to wait.
+use c
+use gl
+use opengl/buffers
+use opengl/build_threads as threads
+use opengl/state as s
+
+const READY = 0 // PipelineColorWarmStatus
+const PENDING = 1
+const FAILED = 2
+
+fn _linking(d: s.Device) -> bool {
+	for x in d.shaders {
+		if x.live&&x.stage==s.Stage.LINKING { return true }
+	}
+	return false
+}
+
+// Deleting a program while others still link was seen to raise errors that then fail an upload, on Chrome. So the names wait.
+fn _wait_to_delete(d: s.Device) -> bool { return d.deferred&&d.has.parallel&&_linking(d) }
+
+fn _delete(d: s.Device, program: int) {
+	if program==0||!d.host.alive() { return }
+	if _wait_to_delete(d) {
+		push(d.no_programs, program)
+	} else {
+		gl.delete_program(program)
+	}
+}
+
+fn delete_old(d: s.Device, all: bool) {
+	if len(d.no_programs)==0||!all&&_wait_to_delete(d) { return }
+	if d.host.alive() {
+		for p in d.no_programs { gl.delete_program(p) }
+	}
+	while len(d.no_programs)>0 { pop(d.no_programs) }
+}
+
+fn _compile(d: s.Device, kind: int, x: s.Shader, body: str) -> int {
+	if !d.host.alive() { return s.no(d, "GL: context unavailable during shader allocation") }
+	let id = gl.create_shader(kind)
+	if id==0 { return s.no(d, "GL: shader allocation failed") }
+	// Emscripten may give a number although the browser made nothing.
+	if !d.host.usable(id) { return s.no(d, "WebGL: browser did not allocate a shader object") }
+	gl.shader_source(id, d.prelude+x.prelude+_color(d, x)+body)
+	gl.compile_shader(id)
+	return id
+}
+
+fn _color(d: s.Device, x: s.Shader) -> str { return x.linear ? d.linear_prelude : d.color_prelude }
+
+// ---- programs kept between runs, on Android
+
+fn _hash(h: long, text: str) -> long {
+	var k = h
+	for i in 0..len(text) { k = (k^text[i])*1099511628211 }
+	return k^255 // between two texts
+}
+
+fn _key(d: s.Device, x: s.Shader) -> long {
+	var k = _hash(-3750763034362895579, d.store.driver)
+	for text in [x.prelude, _color(d, x), x.vertex, x.fragment, d.prelude] { k = _hash(k, text) }
+	return k==0 ? 1 : k
+}
+
+// A binary as a program; 0 if the driver does not take it.
+fn _load(data: [u8]) -> int {
+	let p = gl.create_program()
+	if p==0 { return 0 }
+	gl.program_binary(p, threads.format(data), threads.start_of(data), threads.size(data))
+	if gl.program_value(p, gl.LINK_STATUS)!=0 { return p }
+	gl.delete_program(p)
+	return 0
+}
+
+fn _load_kept(d: s.Device, key: long) -> int {
+	let data = threads.read(d.threads, key)
+	if len(data)==0 { return 0 }
+	let p = _load(data)
+	if p==0 {
+		d.store.rejected += 1
+		let _ = gl.get_error() // of a format that the driver does not know; nothing else is wrong
+		threads.forget(d.threads, key) // a new driver: the file is of no use
+	}
+	return p
+}
+
+// A thread begins as soon as the shader exists, unless its program is in the store.
+fn _ahead(d: s.Device, x: s.Shader) {
+	if !d.store.threads||!d.deferred||x.strict||x.job!=0||x.stage!=s.Stage.SOURCE { return }
+	x.key = _key(d, x)
+	if d.store.on&&threads.kept(d.threads, x.key) { return }
+	_submit(d, x)
+}
+
+fn _submit(d: s.Device, x: s.Shader) {
+	let head = x.prelude+_color(d, x)
+	x.job = threads.build(d.threads, d.prelude+head+x.vertex, d.prelude+head+x.fragment, x.key)
+}
+
+// ---- building
+
+fn _drop_objects(x: s.Shader) {
+	if x.vertex_object!=0 { gl.delete_shader(x.vertex_object) }
+	if x.fragment_object!=0 { gl.delete_shader(x.fragment_object) }
+	x.vertex_object = 0
+	x.fragment_object = 0
+}
+
+fn _fail(d: s.Device, x: s.Shader) {
+	_drop_objects(x)
+	_delete(d, x.program)
+	x.program = 0
+	x.stage = s.Stage.FAILED
+}
+
+fn _start(d: s.Device, x: s.Shader, background: bool) {
+	x.started = d.host.now()
+	if d.store.on||d.store.threads { x.key = _key(d, x) }
+	if d.store.on&&x.job==0&&d.host.alive() {
+		x.program = _load_kept(d, x.key)
+		x.stored = x.program!=0
+		if x.stored {
+			x.stage = s.Stage.LINKING
+			return
+		}
+		d.store.missing += 1
+	}
+	if background&&d.store.threads&&d.deferred&&!x.strict&&!d.pass.strict {
+		if x.job==0 { _submit(d, x) }
+		threads.want(d.threads, x.job)
+		x.stage = s.Stage.LINKING // without a program until finish() takes that of the thread
+		return
+	}
+	x.job = 0
+	x.vertex_object = _compile(d, gl.VERTEX_SHADER, x, x.vertex)
+	if x.vertex_object!=0 { x.fragment_object = _compile(d, gl.FRAGMENT_SHADER, x, x.fragment) }
+	if x.fragment_object!=0 {
+		x.program = d.host.alive() ? gl.create_program() : 0
+		if x.program==0 { d.host.fault("GL: program allocation failed") }
+	}
+	if x.program==0 {
+		_fail(d, x)
+		return
+	}
+	gl.attach_shader(x.program, x.vertex_object)
+	gl.attach_shader(x.program, x.fragment_object)
+	if d.store.on { gl.program_parameteri(x.program, gl.PROGRAM_BINARY_RETRIEVABLE_HINT, gl.TRUE) }
+	gl.link_program(x.program)
+	x.stage = s.Stage.LINKING
+}
+
+// Whether it is still being built in the background; begins it if need be and never waits.
+fn _pending(d: s.Device, x: s.Shader) -> bool {
+	if !d.deferred||!d.has.parallel { return false }
+	if x.stage==s.Stage.SOURCE { _start(d, x, true) }
+	if x.stage!=s.Stage.LINKING { return false }
+	if x.job!=0 { return !threads.done(d.threads, x.job) }
+	return d.has.khr&&gl.program_value(x.program, gl.COMPLETION_STATUS_KHR)==0
+}
+
+fn _name(x: s.Shader) -> str { return x.label=="" ? "?" : x.label }
+
+fn _refused(d: s.Device, x: s.Shader, why: str) -> bool {
+	d.host.fault(why)
+	d.host.say($"[gfx] shader '{_name(x)}' failed: {why}")
+	return false
+}
+
+fn _why(x: s.Shader) -> str {
+	if x.vertex_object!=0&&gl.shader_value(x.vertex_object, gl.COMPILE_STATUS)==0 {
+		return "vertex shader: "+gl.shader_info_log(x.vertex_object)
+	}
+	if x.fragment_object!=0&&gl.shader_value(x.fragment_object, gl.COMPILE_STATUS)==0 {
+		return "fragment shader: "+gl.shader_info_log(x.fragment_object)
+	}
+	return "link: "+gl.program_info_log(x.program)
+}
+
+fn _places(d: s.Device, x: s.Shader) {
+	gl.use_program(x.program)
+	d.known.program = x.program
+	for i in 0..x.uniforms {
+		let block = gl.get_uniform_block_index(x.program, $"U{i}")
+		if block!=gl.INVALID_INDEX { gl.uniform_block_binding(x.program, block, i) }
+	}
+	for i in 0..x.textures {
+		let place = gl.get_uniform_location(x.program, $"tex{i}")
+		if place>=0 { gl.uniform1i(place, i) }
+	}
+}
+
+fn _ms(seconds: f64) -> int { return int(seconds*1000.0+0.5) }
+
+fn _count(d: s.Device, x: s.Shader, seconds: f64) {
+	let store = d.store
+	if !store.on { return }
+	if x.stored {
+		store.loaded += 1
+		store.loaded_time += seconds
+	} else if !x.built { // a thread keeps its binary itself
+		store.compiled += 1
+		store.compiled_time += seconds
+		if threads.keep(d.threads, x.program, x.key) { store.stored += 1 }
+	}
+	if store.each {
+		let from = x.stored ? "from the cache" : x.built ? "from a build thread" : "from source"
+		d.host.log($"[gfx] program '{_name(x)}' {from} in {_ms(seconds)} ms (vs {len(x.vertex)}, fs {len(x.fragment)} bytes)")
+	}
+}
+
+// The program of a finished job. False: it failed, or nothing had begun.
+fn _adopt(d: s.Device, x: s.Shader) -> bool {
+	let job = x.job
+	x.job = 0
+	if !threads.take(d.threads, job) { return false }
+	x.program = _load(threads.binary(d.threads, job))
+	threads.leave(d.threads, job)
+	x.built = x.program!=0
+	return x.built
+}
+
+// Waits until the program is linked.
+fn finish(d: s.Device, x: s.Shader) -> bool {
+	if x.stage==s.Stage.READY { return true }
+	if x.stage==s.Stage.FAILED { return false }
+	if x.stage==s.Stage.SOURCE { _start(d, x, true) }
+	if x.stage==s.Stage.LINKING&&x.job!=0&&!_adopt(d, x) {
+		x.stage = s.Stage.SOURCE
+		_start(d, x, false) // here it also says why a shader does not compile
+	}
+	if x.stage!=s.Stage.LINKING {
+		d.host.say($"[gfx] shader '{_name(x)}' failed")
+		return false
+	}
+	if gl.program_value(x.program, gl.LINK_STATUS)==0 {
+		let why = _why(x)
+		_fail(d, x)
+		return _refused(d, x, why)
+	}
+	_drop_objects(x)
+	_places(d, x)
+	x.stage = s.Stage.READY
+	let seconds = d.host.now()-x.started
+	_count(d, x, seconds)
+	// These are the wait before a level looks complete.
+	if d.deferred&&(seconds>=0.25||x.skipped>0) {
+		d.host.log($"[gfx] shader '{_name(x)}' ready after {floor(seconds*10.0+0.5)/10.0} s, {x.skipped} binds skipped")
+	}
+	return true
+}
+
+// To draw with; 0: it does not build, or not yet.
+fn program(d: s.Device, id: int) -> int {
+	if !s.shader(d, id) { return 0 }
+	let x = d.shaders[id-1]
+	if x.stage==s.Stage.READY { return x.program }
+	if x.stage==s.Stage.FAILED { return 0 }
+	if d.deferred&&d.has.parallel&&!d.blocking&&!x.strict&&!d.pass.strict&&_pending(d, x) {
+		x.skipped += 1
+		return 0
+	}
+	return finish(d, x) ? x.program : 0
+}
+
+// A line for a frame that built programs, on Android.
+fn tell(d: s.Device) {
+	let line = threads.frame(d.threads)
+	if line!="" { d.host.log(line) }
+	let t = d.store
+	if !t.on||t.compiled+t.loaded==t.told { return }
+	t.told = t.compiled+t.loaded
+	d.host.log($"[gfx] programs built: {t.compiled} from source ({_ms(t.compiled_time)} ms), {t.loaded} from the binary cache ({_ms(t.loaded_time)} ms), {t.stored} stored, {t.missing} not cached, {t.rejected} rejected")
+}
+
+fn _add(d: s.Device, vertex, fragment, prelude, label: str, textures, uniforms: int, linear, strict: bool) -> int {
+	let x = s.Shader {
+		live: true, program: 0, vertex_object: 0, fragment_object: 0, vertex, fragment, prelude, label, textures, uniforms, linear, strict,
+		stage: s.Stage.SOURCE, started: 0.0, skipped: 0, key: 0, stored: false, job: 0, built: false
+	}
+	if (!d.deferred||strict)&&!finish(d, x) { return 0 }
+	_ahead(d, x)
+	let i = buffers.place(d.free_shaders, len(d.shaders))
+	if i==len(d.shaders) {
+		push(d.shaders, x)
+	} else {
+		d.shaders[i] = x
+	}
+	return i+1
+}
+
+// Row: the two texts and that of the host's defines, label, textures, uniforms, linear, must be linked.
+fn create(d: s.Device, row: ptr) -> int {
+	let vertex = c.text(gl.ptr_at(row, 0))
+	let fragment = c.text(gl.ptr_at(row, 1))
+	let prelude = c.text(gl.ptr_at(row, 2))
+	let label = c.text(gl.ptr_at(row, 3))
+	return _add(d, vertex, fragment, prelude, label, s.int_at(row, 4), s.int_at(row, 5), s.flag_at(row, 6), s.flag_at(row, 7))
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !s.shader(d, id) { return }
+	let x = d.shaders[id-1]
+	_drop_objects(x)
+	if d.known.program==x.program { d.known.program = 0 }
+	d.known.raster = false
+	x.stage = s.Stage.FAILED
+	_delete(d, x.program)
+	x.program = 0
+	x.live = false
+	x.vertex = "" // the texts are long
+	x.fragment = ""
+	push(d.free_shaders, id-1)
+}
+
+// ---- pipelines
+
+fn _number(all: {str: int}, key: str) -> int {
+	if !has(all, key) { all[key] = len(all)+1 }
+	return all[key]
+}
+
+fn _add_pipeline(d: s.Device, p: s.Pipeline) -> int {
+	p.look = _number(d.looks, $"{p.cull} {p.depth_test} {p.always} {p.depth_write} {p.color_write} {p.bias} {p.slope} {p.blend}")
+	var layout = $"{p.stride}"
+	for a in p.attributes { layout += $" {a.place} {a.format} {a.offset}" }
+	p.layout = _number(d.layouts, layout)
+	let i = buffers.place(d.free_pipelines, len(d.pipelines))
+	if i==len(d.pipelines) {
+		push(d.pipelines, p)
+	} else {
+		d.pipelines[i] = p
+	}
+	return i+1
+}
+
+// Row: shader, stride, lines, index type, cull, blend, depth test, depth write, colour write, only depth, bias, slope, samples, colours,
+// four formats, per instance, equal depth, always, attributes; then place, format and offset of each.
+fn create_pipeline(d: s.Device, row: ptr) -> int {
+	let only_depth = s.flag_at(row, 9)
+	let always = s.flag_at(row, 20)
+	if always&&(!only_depth||!s.flag_at(row, 6)||!s.flag_at(row, 7)||s.flag_at(row, 19)) {
+		return s.no(d, "GL: depthAlwaysWrite requires depth-only test/write and excludes equal replay")
+	}
+	let colors = s.int_at(row, 13)
+	if colors<1||colors>s.COLORS { return s.no(d, "GL: pipeline color output count must be 1..4") }
+	let samples = s.int_at(row, 12)
+	if !contains([1, 2, 4, 8, 16], samples) { return s.no(d, "GL: invalid pipeline multisample count") }
+	if samples>1&&samples>s.query(d, gl.MAX_SAMPLES) { return s.no(d, "GL: multisample pipeline exceeds device limit") }
+	if !s.shader(d, s.int_at(row, 0)) { return s.no(d, "pipeline: invalid shader") }
+	let count = min(s.int_at(row, 21), s.ATTRIBUTES)
+	let attributes: [s.Attribute] = []
+	for i in 0..count {
+		push(attributes, s.Attribute { place: s.int_at(row, 22+3*i), format: s.int_at(row, 23+3*i), offset: s.at(row, 24+3*i) })
+	}
+	let formats = array(s.COLORS, 0)
+	for i in 0..s.COLORS { formats[i] = s.int_at(row, 14+i) }
+	return _add_pipeline(d, s.Pipeline {
+		live: true, shader: s.int_at(row, 0), stride: s.at(row, 1), lines: s.flag_at(row, 2), index: s.int_at(row, 3), cull: s.int_at(row, 4),
+		blend: s.int_at(row, 5), depth_test: s.flag_at(row, 6), depth_write: s.flag_at(row, 7), color_write: s.flag_at(row, 8),
+		depth_only: only_depth, bias: s.float_at(row, 10), slope: s.float_at(row, 11), samples, colors,
+		formats, always, count, attributes, look: 0, layout: 0, linear: 0, linear_shader: 0, linear_failed: false
+	})
+}
+
+fn destroy_pipeline(d: s.Device, id: int) {
+	if !s.pipeline(d, id) { return }
+	let p = d.pipelines[id-1]
+	p.live = false
+	d.asked = 0
+	push(d.free_pipelines, id-1)
+	if p.linear!=0 { destroy_pipeline(d, p.linear) }
+	if p.linear_shader!=0 { destroy(d, p.linear_shader) }
+}
+
+// The pipeline for targets with linear colours; 0: it does not build. It is tried once.
+fn linear(d: s.Device, id: int) -> int {
+	let p = d.pipelines[id-1]
+	if p.linear!=0 { return p.linear }
+	if p.linear_failed||!s.shader(d, p.shader) { return 0 }
+	p.linear_failed = true
+	let x = d.shaders[p.shader-1]
+	let made = _add(d, x.vertex, x.fragment, x.prelude, x.label, x.textures, x.uniforms, true, x.strict)
+	if made==0 {
+		d.host.say("[gfx] HDR shader failed")
+		return 0
+	}
+	p.linear_shader = made
+	let formats = copy(p.formats)
+	for i in 0..p.colors { formats[i] = s.RGBA16F }
+	p.linear = _add_pipeline(d, s.Pipeline {
+		live: true, shader: made, stride: p.stride, lines: p.lines, index: p.index, cull: p.cull, blend: p.blend, depth_test: p.depth_test,
+		depth_write: p.depth_write, color_write: p.color_write, depth_only: p.depth_only, bias: p.bias, slope: p.slope, samples: p.samples,
+		colors: p.colors, formats, always: p.always, count: p.count,
+		attributes: p.attributes, look: 0, layout: 0, linear: 0, linear_shader: 0, linear_failed: false
+	})
+	p.linear_failed = false
+	return p.linear
+}
+
+fn wants_linear(p: s.Pipeline) -> bool { return !p.depth_only&&p.formats[0]!=s.RGBA16F }
+
+// Builds what a draw into this format binds. While loading, only as many as the budget says may make the thread wait.
+fn warm(d: s.Device, id, format: int) -> int {
+	if !s.pipeline(d, id) {
+		d.host.fault("warmup: invalid pipeline handle")
+		return FAILED
+	}
+	var use_id = id
+	if format==s.RGBA16F&&d.has.hdr&&wants_linear(d.pipelines[id-1]) { use_id = linear(d, id) }
+	if use_id==0 { return FAILED }
+	let shader = d.pipelines[use_id-1].shader
+	if !s.shader(d, shader) {
+		d.host.fault("warmup: missing shader")
+		return FAILED
+	}
+	let x = d.shaders[shader-1]
+	if _pending(d, x) { return PENDING }
+	if d.budgeted&&!x.strict&&!d.pass.strict&&(x.stage==s.Stage.SOURCE||x.stage==s.Stage.LINKING) {
+		if d.budget<=0 { return PENDING }
+		d.budget -= 1
+	}
+	return finish(d, x) ? READY : FAILED
+}

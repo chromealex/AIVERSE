@@ -1,0 +1,27 @@
+use game/bw_ai_json as j
+use game_data as data
+use game/num
+
+test "bw json reads signed slot prefixes and exact game integers" {
+	assert j.stol("  +003tail")?==3&&j.stol("-1")?== -1
+	assert j.stol("-9223372036854775808")?==0&&j.stol("9223372036854775807")?== -1
+	for bad in ["+"," x","9223372036854775808","-9223372036854775809"] {
+		if let _ = j.stol(bad) { assert false } else why { assert why=="stol" }
+	}
+	assert j.integer(data.parse("9007199254740993")?,0)?==1
+	assert j.integer(data.parse("-3.75")?,0)?== -3
+	assert j.integer(data.parse("\"7\"")?,4)?==4
+	if let _ = j.integer(data.parse("9223372036854775808")?,0) { assert false }
+	else why { assert why=="integer '9223372036854775808' is out of range" }
+	if let _ = j.fx(data.parse("1e3")?,num.one()) { assert false }
+	else why { assert starts_with(why,"number '1e3' is not a plain decimal") }
+}
+
+test "bw json matches controller enums and point order" {
+	assert j.role("r","village")?==1&&j.role("r","forge")?==3&&j.mode("m","auto")?==0
+	assert j.cmp("c","=")?==2&&j.cmp("c","notEqual")?==5&&j.algo("a","ai6")?==3
+	let ns = j.points("p",data.parse("[2,0,2]")?)?
+	assert len(ns)==3&&ns[0]==2&&ns[1]==0&&ns[2]==2
+	if let _ = j.allow(data.parse("{\"x\":0}")?,"b",["a","b"]) { assert false }
+	else why { assert why=="b: unknown key 'x' (a, b)" }
+}

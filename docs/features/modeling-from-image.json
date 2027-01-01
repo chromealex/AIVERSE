@@ -4,8 +4,8 @@
   "owner": "studio",
   "changed_paths": [
     "CMakeLists.txt",
-    "apps/editor/core/ModelingImageOps.cpp",
-    "apps/editor/core/ModelingImageOps.h",
+    "apps/editor/core/ModelPartOps.cpp",
+    "apps/editor/fledge/model_part_ops.fdg",
     "apps/editor/core/ModelingOps.cpp",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioTools.h",
@@ -75,7 +75,7 @@
       "status": "pass",
       "note": "modeling_view (render a view, compare with a picture) and modeling_reference (silhouette, proportions, ready outline and lathe geometry).",
       "evidence": [
-        "apps/editor/core/ModelingImageOps.cpp",
+        "apps/editor/core/ModelPartOps.cpp",
         "docs/evidence/modeling-image-text.json"
       ]
     },

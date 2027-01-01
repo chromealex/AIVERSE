@@ -86,7 +86,7 @@ def generate(source, output, worker, min_triangles=128, skinned=False):
         raise ValueError('output collides with source resource')
     binary = bytearray()
     buffer_index = len(doc['buffers'])
-    report = {'generator':'meshoptimizer v1.3', 'sourceSha256':hashlib.sha256(source.read_bytes()).hexdigest(), 'meshes':[]}
+    report = {'generator':'nemi_fdg (meshoptimizer v1.3 in Fledge)', 'sourceSha256':hashlib.sha256(source.read_bytes()).hexdigest(), 'meshes':[]}
     skin_meshes = {n['mesh'] for n in doc.get('nodes', []) if 'mesh' in n and 'skin' in n}
 
     def append(data, spec):

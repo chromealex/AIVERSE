@@ -352,15 +352,15 @@ Modifiers are applied in order in `geometry.modifiers`:
 | `smooth` | Taubin smoothing on welded topology: `iterations` 1–200 (10), `lambda` (0.5), `mu` (−0.53; 0 gives plain Laplacian smoothing, which shrinks), `pinBoundary` (true) |
 | `displace` | moves welded vertices along their normals by integer value noise: `amplitude` (m), `frequency`, `seed`, `octaves` 1–8 (each octave doubles the frequency, halves the weight) |
 | `solidify` | thickens a surface inward by `thickness` (0–10 m): inner copy with reversed winding plus rim faces on open edges |
-| `decimate` | quadric simplification (meshoptimizer): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
+| `decimate` | quadric simplification (`engine/fledge`): `ratio` 0.01–1 of the triangles, `error` as a fraction of the mesh extent, `lockBorder` |
 | `extrude` | selection extrude / inset / pocket, see "Parts and instances" |
-| `unwrap` | seam-aware UV atlas (xatlas), see "Surface: UVs, materials and LOD" |
+| `unwrap` | seam-aware UV atlas (`engine/fledge`), see "Surface: UVs, materials and LOD" |
 | `remesh` | voxel remesh: closed input → mesh distance field (`dimension` 4–128) → even surface at `resolution` 8–256 over the bounds |
 
 Mesh operations (stage M2) weld by position first, so split UV and normal seams move together and stay closed.
 GPU twins: `GpuMeshOps.h` for `smooth` and for the per-vertex offsets of `displace` and `solidify` (catalog
 `modeling.mesh_smooth`, `modeling.mesh_displace`, Tolerance); `remesh` runs on the volume twins; `decimate` and `unwrap` are
-`GPU-TWIN: exempt` (meshoptimizer, the same simplifier AutoLOD and STRATA use, and xatlas, the light baker's; weld and solidify rims are topology
+`GPU-TWIN: exempt` (the simplifier of `engine/fledge`, the same one AutoLOD and STRATA use, and its unwrap, the light baker's; weld and solidify rims are topology
 construction).
 
 `uvAtlas` trades many seams and imperfect area utilization for predictable layout;
@@ -416,7 +416,7 @@ inset; a negative distance makes a pocket. Selection extrude, like weld and soli
 
 ## Surface: UVs, materials and LOD (4.1.0, stage M4)
 
-- `unwrap` modifier: seam-aware UV atlas with xatlas (the light baker's copy). Charts follow the welded surface and are
+- `unwrap` modifier: seam-aware UV atlas with the light baker's unwrap (`engine/fledge`). Charts follow the welded surface and are
   packed into [0,1]² at `resolution` 64–8192 texels (default 1024) with `padding` 0–32 texels (default 4). Hard-edge
   normals and all other corner attributes stay; only `uv` changes. Use it before texturing or baking; the older `uv`
   projections and `uvAtlas` (one chart per triangle) remain for quick previews.
@@ -559,7 +559,7 @@ A node with a `joint` key moves relative to its parent: lids, doors, drawers, wh
 - Studio: Modeling → Workbench → **Moving parts and joints**: per joint a value slider (saves one revision on release),
   **Check range** (sweep, shows the free range and where the part hits), **Open/close clip**; a form to add or change the
   joint of the picked part (type, axis, limits) with **Pivot at picked point**; **Physics scene** shows the Box3D JSON.
-- Library: `<nemilib/modeling/Joints.h>` (`parseJoints`, `jointMatrix`, `applyJoints`, `jointList`, `setJointValues`,
+- Library: `<nemilib/modeling/Joints.h>` (`applyJoints`, `jointList`, `setJointValues`,
   `setJoint`, `jointClip`, `jointPhysics`, `jointSweep`, `jointCatalog`). Example: `examples/modeling/scripts/chest.lua`
   (lid hinge on a parameter, drawer slider with a physics spring, swinging handles, an `Open` clip).
 - GPU twin: the sweep's per-point work (nearest-triangle distance and ray-crossing parity per sample and point,
@@ -591,7 +591,7 @@ z = 0, front face towards +Z). Common extrusion keys: `depth` (m, default 0.05; 
 `smoothAngle` (degrees, default 35: side edges sharper than this stay hard), `front`/`back` caps, and `anchor`
 `bottom` (default: lowest point at y = 0, centred in x), `baseline` (text as laid out) or `center`.
 
-- **Text**: glyph outlines from stb_truetype (TrueType quadratic and CFF cubic curves, kerning). Built-in fonts are
+- **Text**: glyph outlines from engine/fledge/Font.h (TrueType quadratic and CFF cubic curves, kerning). Built-in fonts are
   Inter SemiBold and Inter Regular (SIL OFL, `third_party/fonts/inter`), embedded in the library. A project font is a
   project-relative path (no `..`, must stay inside the project). `size` is the cap height (the height of "H").
   Missing glyphs are skipped with a warning naming the code point.
@@ -667,7 +667,7 @@ and fixes what differs. Agent workflow: `skills/visuals/nemi-modeling/references
   area `{at, radius, amount}`) and reports every chunk's state, runtime split pieces, debris and a checksum. The asset
   may carry an optional `runtimeFracture {pieces, grid, maxLevel, minSize, bondPerFace}` (leaf chunks split into
   Voronoi pieces when they break).
-- Limits: booleans use the BSP CSG (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
+- Limits: booleans use the BSP CSG of `engine/fledge/Solids.h` (convex operands up to ~250 faces, e.g. a sphere of 16×8 segments); fitting and
   fracture are authoring-time and rare, so they have no GPU twin. Library: `collisionShapes`, `physicsBodies`,
   `fractureDocument`. Test `modeling_physics` (fits, bodies, and, when the build has `NEMI_ENABLE_PHYSICS`, balls
   dropped in a real Box3D scene on a table, a mesh body and a falling dynamic sphere; fracture volumes, bonds, seeds).
@@ -750,7 +750,7 @@ reports with PNG thumbnails (0–512 px); `node` + `bake` set or (with `bake:nul
 stores it as the next revision. Studio: Modeling → Workbench → **Texture baking** (node, detailed source, resolution,
 wear preset, maps, LOD levels; **Bake** previews, **Bake and save** stores). Example: `examples/modeling/texture-bake.json`
 (volume CSG crate with grooves, bolts and dents baked onto a chamfered box and its LOD). Library:
-`applyTextureBakes`, `textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
+`textureBakeCatalog` in `Modeling.h`; kernels `TextureBake.h`.
 
 Limits: one UV set; overlapping UV charts keep the first triangle per texel; UVs outside 0..1 are skipped (counted as
 `uvOutsideTriangles`); non-uniform node scale bends the tangent frame slightly; at most 16 Mi texels per document and
@@ -1054,7 +1054,7 @@ The engine never depends on it (checked by `tools/layers/check_layers.py`).
 | M1 | SDF volumes: sparse bricks, smooth booleans, more primitives and domain operations, mesh to field; GPU twin for field evaluation. |
 | M2 | Mesh operations: face selection, extrude/inset/bevel, loft, sweep along splines, deformers, profiles with holes. |
 | M3 | Document v2: operation graph, subgraphs, selectors; part library with sockets, arrays, scattering, instances. |
-| M4 | UV unwrap (xatlas), triplanar and wear masks, AO/curvature bakes, meshoptimizer LODs, STRATA for heavy models. |
+| M4 | UV unwrap, triplanar and wear masks, AO/curvature bakes, simplified LODs, STRATA for heavy models. |
 | M5 | Live edits on pause: LivePatch model packets built from documents (`modeling_live_packet`), Lua model scripts (`modeling_script`). |
 | M6 | Studio workbench: InputFlow preview with ray face selection and drag gizmos (`modeling_pick`, `modeling_gizmo`), extrude face, parameters, parts, Lua scripts. |
 | M7 | Generation from a description: workflow reference in the modeling skill, `modeling_describe` checks, example scripts. |

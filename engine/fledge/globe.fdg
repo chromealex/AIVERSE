@@ -1,0 +1,79 @@
+// The landscape of a round planet (engine/world/TerraWeaveSphere.h): the heights and climates of land.fdg at places in space, so that no seams
+// show. +y is the north pole.
+//
+// GPU-TWIN: exempt. Made once when a planet loads.
+use land
+use lattice
+use trees
+
+value struct GlobeShape {
+	radius: long // cm
+	polar: int // of 1000: how much colder the poles are
+}
+
+value struct GlobePlace {
+	x, y, z: long
+}
+
+value struct GlobePlant {
+	species: int // its number in the list; -1: nothing grows
+	turn, size: u32 // thousandths of a degree and of its size
+	u, v: u32 // where on its place, of 1000
+	kind: int // of land
+}
+
+// From -65535 to 65535, smooth over `period` cm.
+fn noise(p: GlobePlace, period: int, seed: u64) -> long = _within(_cell(p, period), seed)
+
+value struct _Cell {
+	flat: land.LandCell
+	low, high: u64
+	part: long
+}
+
+fn _cell(p: GlobePlace, period: int) -> _Cell {
+	let y = lattice.spot(p.y, period)
+	return _Cell { flat: land.cell(p.x, p.z, period), low: _floor(y.cell), high: _floor(y.cell+1), part: land.smooth(y.part) }
+}
+
+fn _within(c: _Cell, seed: u64) -> long = land.between(land.within(c.flat, seed^c.low), land.within(c.flat, seed^c.high), c.part)
+
+fn _floor(y: long) -> u64 = trees.mix(unchecked(u64(y))+u64(0x2545f4914f6cdd1d))
+
+fn height(s: land.LandShape, p: GlobePlace) -> int {
+	var h = land.hills(s)
+	for i in 0..s.octaves { h = land.with(h, noise(p, h.period, land.seed_of(s, i))) }
+	return land.high(s, h)
+}
+
+fn climate(g: GlobeShape, a: land.LandAir, p: GlobePlace, height: int) -> land.LandClimate {
+	let north = abs(p.y)*1000/g.radius
+	let c = _cell(p, a.period)
+	return land.weather(a, _within(c, a.seed), _within(c, a.seed^land.DAMP), height, north*north/1000*g.polar/1000)
+}
+
+// What grows at one place of a planet. `key` names the place for good, so that the choice depends on nothing else. `density` is of 1000.
+fn plant(g: GlobeShape, a: land.LandAir, p: GlobePlace, height, steep: int, key: u64, density: int, species: [land.LandSpecies]) -> GlobePlant {
+	let kind = climate(g, a, p, height).kind
+	let h = trees.mix(key^u64(0x7c3f1d2e9a5b4c61))
+	let i = h%1000>=u64(density) ? -1 : land.pick(species, [], kind, height, steep, trees.mix(h^land.CHOICE))
+	if i<0 { return GlobePlant { species: -1, turn: 0, size: 1000, u: 500, v: 500, kind } }
+	let v = trees.mix(h^land.LOOKS)
+	let small = long(species[i].smallest)
+	return GlobePlant {
+		species: i
+		turn: int(v%360000)
+		size: small+long((v>>20)%u64(max(0, long(species[i].largest)-small)+1))
+		u: 200+int((v>>40)%600)
+		v: 200+int((v>>50)%600)
+		kind
+	}
+}
+
+test "poles are colder" {
+	let g = GlobeShape { radius: 8000, polar: 450 }
+	let a = land.LandAir { seed: 2, sea: -2500, warm: 600, damp: 550, period: 32000, varies: 0, cools: 45 }
+	assert climate(g, a, GlobePlace { x: 8000, y: 0, z: 0 }, -2500).warm==600&&climate(g, a, GlobePlace { x: 0, y: -8000, z: 0 }, -2500).warm==150
+	let s = land.LandShape { seed: 1, base: 0, relief: 6000, period: 6400, octaves: 5 }
+	assert height(s, GlobePlace { x: 1, y: 2, z: 3 })!=height(s, GlobePlace { x: 1, y: 5002, z: 3 })
+}

@@ -1,0 +1,220 @@
+// How many rays through reliefs a view may take: the places of a picture that look for their colour in the frame before, the budgets of a view
+// with their measurements of the graphics card, and how few rows of receivers a shader reads.
+// GPU-TWIN: exempt, it is known before the shader runs. SIMD: exempt, a few numbers a frame
+use screen_tiles
+
+const MOST_PIXELS: u64 = 2073600 // 1920x1080
+const USUAL_SITES = 2048
+const FEWEST_SITES = 512
+const MOST_SITES = 8192
+
+value struct SitePlan {
+	stride: int // every so many pixels; 0: none
+	phase: int // 0: always the same ones, else which of the `stride` rounds, from 1
+	sites: int
+}
+
+fn sites(width, height, most: u64, round: u64, turning: bool) -> SitePlan {
+	let n = width*height
+	if n==0||n>MOST_PIXELS||most==0||most>u64(MOST_SITES) { return SitePlan { stride: 0, phase: 0, sites: 0 } }
+	let stride = (n+most-1)/most
+	let phase = turning ? round%stride : u64(0)
+	return SitePlan { stride: int(stride), phase: turning ? int(phase)+1 : 0, sites: int((n-1-phase)/stride+1) }
+}
+
+// The rows are shifted against each other, else a width that shares a factor with the stride would only ever ask the same columns.
+fn asks(x, y, width, height, stride, phase: u64) -> bool {
+	let n = width*height
+	if n==0||n>MOST_PIXELS||x>=width||y>=height||stride==0||stride>n||phase>stride { return false }
+	let shifted = phase!=0 ? (x+y*13)%width : x
+	return (y*width+shifted)%stride==(phase!=0 ? phase-1 : u64(0))
+}
+
+// The most places that a view may ask, by the measured time of its frames.
+value struct SiteCap {
+	seen, round: u64
+	wish: f64 // milliseconds
+	cap: int
+	low: int // quick measurements one after another
+	set, judged: bool // `judged`: the last call used a new measurement
+}
+
+fn no_cap() -> SiteCap = SiteCap { seen: 0, round: 0, wish: 0.0, cap: USUAL_SITES, low: 0, set: false, judged: false }
+
+// The first measurement only shows where to begin. Without fresh ones the cap does not stay above the usual one.
+fn measured(before: SiteCap, number: u64, ms: f64, read, done: u64, wish: f64) -> SiteCap {
+	if !(wish-wish==0.0)||wish<=0.0 { return no_cap() }
+	var s = before
+	s.judged = false
+	if !s.set||wish!=s.wish {
+		s = no_cap()
+		s.set = true
+		s.wish = wish
+		s.seen = number
+		return s
+	}
+	if !(number!=0&&read!=0&&done>=read&&done-read<=8&&ms>0.0&&ms<=250.0) {
+		s.cap = min(s.cap, USUAL_SITES)
+		s.low = 0
+		return s
+	}
+	if number<=s.seen { return s }
+	s.seen = number
+	s.judged = true
+	if ms>wish*1.05 {
+		s.cap = max(FEWEST_SITES, s.cap/2)
+		s.low = 0
+		return s
+	}
+	s.low = ms<=wish*0.75 ? s.low+1 : 0
+	if s.low>=3 {
+		s.cap = min(MOST_SITES, s.cap*2)
+		s.low = 0
+	}
+	return s
+}
+
+// Rays that surfaces of a view may start
+
+const MOST_RAYS: u64 = 33554432 // pixels times triangles
+const MOST_DRAWS = 64
+
+value struct RayLimits {
+	wished, rays, number: u64
+	ms: f64
+	draws: int
+	tier: u8
+	adaptive, fresh: bool
+}
+
+fn limits(wished: u64) -> RayLimits {
+	let rays = min(wished, MOST_RAYS)
+	return RayLimits { wished: rays, rays, number: 0, ms: 0.0, draws: rays!=0 ? MOST_DRAWS : 0, tier: screen_tiles.BALANCED, adaptive: false, fresh: false }
+}
+
+value struct RayTurns {
+	load: screen_tiles.ReplayState
+	ceiling, frame: u64
+	width, height: int
+}
+
+value struct RayLoad {
+	turns: RayTurns
+	limits: RayLimits
+}
+
+fn _start(number: u64, ceiling, frame: u64, width, height: int) -> RayTurns = RayTurns { load: screen_tiles.replay(number), ceiling, frame, width, height }
+
+// The limits of a frame: what was wished, or a half or a quarter of it while the view takes too long.
+fn load(before: RayTurns, width, height: int, wished, frame, number: u64, ms: f64, read, done: u64) -> RayLoad {
+	var l = limits(wished)
+	if l.rays==0||width==0||height==0||frame==0 { return RayLoad { turns: _start(0, 0, 0, 0, 0), limits: l } }
+	l.adaptive = true
+	if before.frame==0||frame<before.frame||frame-before.frame>u64(screen_tiles.OLD)||width!=before.width||height!=before.height||l.wished!=before.ceiling {
+		return RayLoad { turns: _start(number, l.wished, frame, width, height), limits: l }
+	}
+	var t = before
+	t.load = screen_tiles.measured(t.load, frame, number, ms, read, done)
+	t.frame = frame
+	l.tier = t.load.tier
+	l.fresh = t.load.fresh
+	l.ms = t.load.ms
+	l.number = t.load.number
+	let part = l.tier==screen_tiles.LOW ? 4 : l.tier==screen_tiles.MEDIUM ? 2 : 1
+	l.rays = max(u64(1), l.rays/u64(part))
+	l.draws = max(1, l.draws/part)
+	return RayLoad { turns: t, limits: l }
+}
+
+// What a draw of `members` copies costs, or 0 if it does not fit any more.
+fn cost(width, height, indices, members, rays, draws: u64) -> u64 {
+	if members==0||members>draws||width==0||height==0||indices==0||indices%3!=0 { return 0 }
+	let places = width*height
+	let triangles = indices/3
+	return places>rays/triangles ? u64(0) : places*triangles
+}
+
+// Whether surfaces fit that are drawn twice again, once at the middles of pixels and once at their samples.
+fn fits_twice(pixels, samples, indices, members, rays, draws: u64) -> bool {
+	if indices==0&&members==0 { return true }
+	let both = pixels+samples
+	return !(indices==0||indices%3!=0||members==0||members>draws/2||pixels==0||samples==0||both<pixels||both>rays/(indices/3))
+}
+
+fn fits_once(pixels, indices, members, rays, draws: u64) -> bool {
+	if indices==0&&members==0 { return true }
+	return !(pixels==0||indices==0||indices%3!=0||members==0||members>draws||pixels>rays/(indices/3))
+}
+
+// Rows of receivers: 20 numbers each, 4 of owners and a matrix
+
+const ROW = 20
+const FEW_ROWS = 8
+const _MOST_TESTS = 294912 // of triangles against rays of a pass: 18*2*MOST_SITES
+
+fn patch_sites(cap, faces: u64) -> int {
+	if faces<3||faces>16||cap==0||cap>u64(MOST_SITES) { return 0 }
+	return int(min(cap, u64(_MOST_TESTS)/(18*faces)))
+}
+
+fn _no_numbers(rows: [f32], from, to: int) -> bool {
+	var found = 0
+	for i in from..to { found = found|(rows[i]!=0.0 ? 1 : 0) }
+	return found==0
+}
+
+// Only the rows that are used, in 8 rows; a row that looks for a point keeps the one after it, its matrix back. False, and `out` is empty, if
+// they do not fit or a row without an owner holds something.
+fn pack_rows(rows, out: [f32]) -> bool {
+	for i in 0..len(out) { out[i] = 0.0 }
+	let n = len(rows)/ROW
+	var used = 0
+	var good = true
+	var i = 0
+	while good&&i<n {
+		let at = i*ROW
+		i++
+		if rows[at]==0.0 {
+			good = _no_numbers(rows, at, at+ROW)
+			continue
+		}
+		let point = rows[at+2]<0.0&&rows[at+3]<0.0
+		let need = point ? 2 : 1
+		if used+need>FEW_ROWS||point&&i>=n||point&&!_no_numbers(rows, i*ROW, i*ROW+4) {
+			good = false
+			continue
+		}
+		for k in 0..need*ROW { out[used*ROW+k] = rows[at+k] }
+		used += need
+		if point { i++ }
+	}
+	if !good { for k in 0..len(out) { out[k] = 0.0 } }
+	return good
+}
+
+test "every pixel is asked once in a round of all strides" {
+	let p = sites(320, 180, 2048, 5, true)
+	assert p.stride==29&&p.phase==6
+	var total = 0
+	var seen = 0
+	for phase in 1..30 {
+		var n = 0
+		for y in 0..180 { for x in 0..320 { if asks(u64(x), u64(y), 320, 180, 29, u64(phase)) { n++ } } }
+		total += n
+		if phase==6 { seen = n }
+	}
+	assert total==320*180&&seen==p.sites
+}
+
+test "rows keep their matrices" {
+	let rows: [f32] = array(4*ROW, 0.0)
+	rows[ROW] = 1.0
+	rows[ROW+2] = -2.0
+	rows[ROW+3] = -0.1
+	rows[2*ROW+4] = 7.0
+	rows[3*ROW] = 3.0
+	let out: [f32] = array(FEW_ROWS*ROW, 9.0)
+	assert pack_rows(rows, out)&&out[0]==1.0&&out[ROW+4]==7.0&&out[2*ROW]==3.0&&out[3*ROW]==0.0
+	rows[5] = 1.0
+	assert !pack_rows(rows, out)&&out[0]==0.0
+}

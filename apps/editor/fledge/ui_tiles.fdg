@@ -1,0 +1,576 @@
+// The controls of a UI kit (buttons, panels, bars) drawn from shapes: a design made from a number, or one of six fixed looks.
+// Shapes are given in points of the finished picture and drawn larger, so that the new size makes their edges soft.
+use math
+use pictures
+
+const PI: f32 = 3.1415927
+
+const CANDY = 0
+const PIXEL = 1
+const RELIC = 2
+const NEON = 3
+const GENERATED = 4
+const MODERN = 5
+const FLAT = 6
+
+// contour
+const ROUND = 0
+const BEVEL = 1
+const SLANT = 2
+const NOTCH = 3
+const CAPSULE = 4
+
+// surface
+const SATIN = 0
+const GLASS = 1
+const METAL = 2
+const OUTLINE = 3
+const PLAIN = 4
+
+// ornament
+const NO_ORNAMENT = 0
+const STUDS = 1
+const STARS = 2
+const WINGS = 3
+const STRIPES = 4
+const INLAY = 5
+
+// Colours and, for GENERATED, the design.
+value struct Palette {
+	accent, trim, base, rim: pictures.Color
+	finish: int
+	contour, surface, ornament: int
+	radius, stroke, lift, relief: int
+	rays, crown: int
+	pixel: int // 1: drawn in large pixels
+}
+
+fn _pixels(p: Palette) -> bool = p.finish==PIXEL||p.pixel==1
+
+fn rgb(c: int) -> pictures.Color {
+	return pictures.Color { r: f32(c>>16&255)/255.0, g: f32(c>>8&255)/255.0, b: f32(c&255)/255.0, a: 1.0 }
+}
+
+// From a to b, exact at both ends and never past them.
+fn between(a, b, t: f32) -> f32 {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(1.0-t)*a }
+	if t==1.0 { return b }
+	let x = a+t*(b-a)
+	if (t>1.0)==(b>a) { return b<x ? x : b }
+	return b>x ? x : b
+}
+
+fn mix(a, b: pictures.Color, t: f32) -> pictures.Color {
+	return pictures.Color { r: between(a.r, b.r, t), g: between(a.g, b.g, t), b: between(a.b, b.b, t), a: between(a.a, b.a, t) }
+}
+
+fn white() -> pictures.Color = rgb(0xffffff)
+fn ink() -> pictures.Color = rgb(0x100e28)
+
+fn _fixed(finish, accent, trim, base, rim: int) -> Palette {
+	return Palette {
+		accent: rgb(accent)
+		trim: rgb(trim)
+		base: rgb(base)
+		rim: rgb(rim)
+		finish: finish
+		contour: ROUND
+		surface: SATIN
+		ornament: NO_ORNAMENT
+		radius: 0
+		stroke: 0
+		lift: 0
+		relief: 0
+		rays: 5
+		crown: 25
+		pixel: 0
+	}
+}
+
+fn named(style: str) -> Palette! {
+	return match style {
+		"modern" => _fixed(MODERN, 0x7364f7, 0x9dacce, 0x202a40, 0x080f22)
+		"flat" => _fixed(FLAT, 0x12b69f, 0xff805d, 0x253651, 0x132036)
+		"candy" => _fixed(CANDY, 0xff5974, 0xffefbb, 0x513792, 0x31194e)
+		"pixel" => _fixed(PIXEL, 0x50d497, 0xffda73, 0x373666, 0x16132f)
+		"relic" => _fixed(RELIC, 0x138578, 0xe4ac52, 0x34232c, 0x210f19)
+		"neon" => _fixed(NEON, 0x43f8fa, 0xad82ff, 0x121833, 0x081027)
+		_ => fail("Unknown UI sprite style")
+	}
+}
+
+// ---- a design from a number
+
+// The numbers of engine/core/Random.h (PCG32), so that a seed keeps its design.
+struct _Dice {
+	state: u64
+}
+
+const _STEP: u64 = 6364136223846793005
+const _STREAM: u64 = 15726070495360670683*2+1
+
+fn _next(d: _Dice) -> long {
+	let old = d.state
+	d.state = old*_STEP+_STREAM
+	let mixed = long((old>>18^old)>>27&4294967295)
+	let turn = int(old>>59)
+	return (mixed>>turn|mixed<<(32-turn&31))&4294967295
+}
+
+fn _dice(seed: long) -> _Dice {
+	let d = _Dice { state: 0 }
+	_next(d)
+	d.state += u64(seed)
+	_next(d)
+	return d
+}
+
+fn _below(d: _Dice, bound: int) -> int {
+	let least = (4294967296-long(bound))%long(bound)
+	while true {
+		let r = _next(d)
+		if r>=least { return int(r%long(bound)) }
+	}
+	return 0
+}
+
+fn _range(d: _Dice, from, to: int) -> int = from+_below(d, to-from+1)
+
+// A colour of the circle of hues. Whole steps of a channel, so that its text "#rrggbb" is exact.
+fn _wheel(angle, saturation, value: int) -> pictures.Color {
+	return pictures.Color {
+		r: _channel(angle, saturation, value)
+		g: _channel(angle+240, saturation, value)
+		b: _channel(angle+120, saturation, value)
+		a: 1.0
+	}
+}
+
+fn _channel(angle, saturation, value: int) -> f32 {
+	let ramp = min(max(abs(angle%360-180)-60, 0), 60)
+	return f32(value*(6000-saturation*(60-ramp))/6000)/255.0
+}
+
+fn generated(seed: long) -> Palette {
+	let d = _dice(seed)
+	let hue = _range(d, 0, 359)
+	let other = hue+(_below(d, 2)==1 ? _range(d, 140, 215) : _range(d, 24, 62))
+	let ground = _below(d, 2)==1 ? hue : other
+	let strong = _range(d, 52, 88)
+	let calm = _range(d, 24, 68)
+	let deep = _range(d, 35, 68)
+	let accent = _wheel(hue, strong, _range(d, 185, 253))
+	let trim = _wheel(other, calm, _range(d, 215, 255))
+	let base = _wheel(ground, deep, _range(d, 49, 92))
+	let rim = _wheel(ground, 55, _range(d, 22, 39))
+	let contour = _below(d, 5)
+	let surface = _below(d, 5)
+	let ornament = _below(d, 6)
+	let pixel = _below(d, 6)==0
+	let radius = contour==CAPSULE ? 21 : _range(d, 5, 16)
+	let stroke = _range(d, pixel ? 2 : 1, 4)
+	let lift = _range(d, 2, 6)
+	let relief = _range(d, 20, 65)
+	let rays = _range(d, 4, 8)
+	let crown = _range(d, 21, 30)
+	return Palette {
+		accent: accent
+		trim: trim
+		base: base
+		rim: rim
+		finish: GENERATED
+		contour: contour
+		surface: surface
+		ornament: ornament
+		radius: radius
+		stroke: stroke
+		lift: lift
+		relief: relief
+		rays: rays
+		crown: crown
+		pixel: pixel ? 1 : 0
+	}
+}
+
+// ---- shapes
+
+struct Tile {
+	p: Palette
+	w, h: int
+	samples: int // pixels of a point
+	all: pictures.Picture
+}
+
+fn tile(p: Palette, w, h, scale: int) -> Tile {
+	let samples = _pixels(p) ? 1 : 2*scale
+	return Tile {
+		p: p
+		w: w
+		h: h
+		samples: samples
+		all: pictures.Picture { w: w*samples, h: h*samples, px: array(w*samples*h*samples*4, 0) }
+	}
+}
+
+// The inside of a closed line of points x, y, from one colour at its top to another at its bottom.
+fn paint(t: Tile, points: [f32], top, bottom: pictures.Color) {
+	var first = top
+	var last = bottom
+	if t.p.finish==FLAT {
+		first = mix(top, bottom, 0.5)
+		last = first
+	}
+	var lo = f32(t.h)
+	var hi: f32 = 0.0
+	for i in 0..len(points)/2 {
+		lo = min(lo, points[2*i+1])
+		hi = max(hi, points[2*i+1])
+	}
+	let step = _pixels(t.p) ? 2 : 1
+	var row = 0
+	while row<t.all.h {
+		let y = (f32(row)+f32(step)*0.5)/f32(t.samples)
+		if y>=lo&&y<hi {
+			let hits: [f32] = []
+			_crossed(points, y, hits)
+			sort(hits)
+			var part = (y-lo)/(hi-lo)
+			if step==2 { part = floor(part*4.0)/3.0 }
+			let c = mix(first, last, part)
+			for i in 0..len(hits)/2 {
+				_run(t, row, step, _edge(t, hits[2*i], step), _edge(t, hits[2*i+1], step), c)
+			}
+		}
+		row += step
+	}
+}
+
+fn _crossed(points: [f32], y: f32, hits: [f32]) {
+	var ax = points[len(points)-2]
+	var ay = points[len(points)-1]
+	for i in 0..len(points)/2 {
+		let bx = points[2*i]
+		let by = points[2*i+1]
+		if (ay>y)!=(by>y) { push(hits, ax+(y-ay)*(bx-ax)/(by-ay)) }
+		ax = bx
+		ay = by
+	}
+}
+
+fn _edge(t: Tile, x: f32, step: int) -> int {
+	return min(max(int(math.roundf(x*f32(t.samples)/f32(step)))*step, 0), t.all.w)
+}
+
+fn _run(t: Tile, row, step, left, right: int, c: pictures.Color) {
+	let r = pictures.byte(c.r)
+	let g = pictures.byte(c.g)
+	let b = pictures.byte(c.b)
+	let a = pictures.byte(c.a)
+	for y in row..row+step {
+		for x in left..right {
+			let at = (y*t.all.w+x)*4
+			t.all.px[at] = r
+			t.all.px[at+1] = g
+			t.all.px[at+2] = b
+			t.all.px[at+3] = a
+		}
+	}
+}
+
+fn flat(t: Tile, points: [f32], c: pictures.Color) {
+	paint(t, points, c, c)
+}
+
+fn oval(t: Tile, x, y, rx, ry: f32, top, bottom: pictures.Color) {
+	let path: [f32] = []
+	for i in 0..48 {
+		let angle = f32(i)*PI/24.0
+		push(path, x+rx*math.cosf(angle))
+		push(path, y+ry*math.sinf(angle))
+	}
+	paint(t, path, top, bottom)
+}
+
+fn diamond(t: Tile, x, y, r: f32, top, bottom: pictures.Color) {
+	paint(t, [x, y-r, x+r, y, x, y+r, x-r, y], top, bottom)
+}
+
+// A rectangle with the corners of the look.
+fn box(t: Tile, x, y, r, b, radius: f32, top, bottom: pictures.Color) {
+	let k = min(radius, min((r-x)/2.0, (b-y)/2.0))
+	let own = t.p.finish==GENERATED
+	if own ? t.p.contour==ROUND||t.p.contour==CAPSULE : t.p.finish==CANDY||t.p.finish==MODERN||t.p.finish==FLAT {
+		let path: [f32] = []
+		for i in 0..4 {
+			for j in 0..11 {
+				let a = (f32(i)+f32(j)*0.1)*PI/2.0
+				push(path, (i==0||i==3 ? r-k : x+k)+k*math.cosf(a))
+				push(path, (i<2 ? b-k : y+k)+k*math.sinf(a))
+			}
+		}
+		paint(t, path, top, bottom)
+		return
+	}
+	if own&&t.p.contour==NOTCH {
+		let n = k*0.55
+		let path = [x+n, y, r-n, y, r-n, y+n, r, y+n, r, b-n, r-n, b-n, r-n, b, x+n, b, x+n, b-n, x, b-n, x, y+n, x+n, y+n]
+		paint(t, path, top, bottom)
+		return
+	}
+	let q: f32 = t.p.finish==NEON||t.p.contour==SLANT ? 0.0 : k
+	paint(t, [x+k, y, r-q, y, r, y+q, r, b-k, r-k, b, x+q, b, x, b-q, x, y+k], top, bottom)
+}
+
+// The sign of the design. On a control it stays within the ends, which do not change with the width.
+fn ornament(t: Tile, x, y, side: f32, trim, gem: pictures.Color) {
+	let shine = mix(trim, white(), 0.76)
+	let rim = t.p.rim
+	match t.p.ornament {
+		STUDS => {
+			oval(t, x, y, 5.0, 5.0, rim, shine)
+			oval(t, x, y, 3.0, 3.0, shine, trim)
+		}
+		STARS => {
+			let star = [x, y-8.0, x+2.0, y-2.0, x+6.0, y, x+2.0, y+2.0, x, y+8.0, x-2.0, y+2.0, x-6.0, y, x-2.0, y-2.0]
+			paint(t, star, shine, trim)
+			diamond(t, x, y, 2.0, gem, gem)
+		}
+		WINGS => {
+			for way in 0..2 {
+				let d: f32 = way==0 ? -1.0 : 1.0
+				let wing = [
+					x-side*4.0, y, x+side*2.0, y+d*10.0, x+side*4.0, y+d*11.0, x, y, x+side*4.0, y+d*4.0
+				]
+				paint(t, wing, shine, trim)
+			}
+			diamond(t, x+side*3.0, y, 3.0, shine, gem)
+		}
+		STRIPES => {
+			for way in 0..2 {
+				let a = x+side*(way==0 ? -3.0 : 2.0)
+				flat(t, [a-2.0, y+5.0, a+1.0, y+5.0, a+5.0, y-5.0, a+2.0, y-5.0], trim)
+			}
+		}
+		INLAY => {
+			diamond(t, x, y, 7.0, shine, trim)
+			diamond(t, x, y, 5.0, rim, trim)
+			diamond(t, x, y, 3.0, white(), gem)
+		}
+		_ => {}
+	}
+}
+
+// ---- controls
+
+// button, hover, pressed, disabled, selected, track, slot, panel, fill
+fn control(t: Tile, name: str) {
+	let p = t.p
+	let inset = name=="track"||name=="slot"||name=="panel"
+	let accent = match name {
+		"disabled" => rgb(0x818397)
+		"hover" => mix(p.accent, white(), 0.28)
+		"pressed" => mix(p.accent, ink(), 0.28)
+		_ => p.accent
+	}
+	let c = _Control {
+		name: name
+		face: inset ? p.base : accent
+		accent: accent
+		trim: name=="disabled" ? rgb(0xaaaabb) : p.trim
+		inset: inset
+		down: name!="pressed" ? 0.0 : p.finish==MODERN||p.finish==FLAT ? 2.0 : 4.0
+	}
+	match p.finish {
+		CANDY => _candy(t, c)
+		PIXEL => _large_pixels(t, c)
+		RELIC => _relic(t, c)
+		NEON => _neon(t, c)
+		MODERN => _modern(t, c)
+		FLAT => _solid(t, c)
+		_ => _designed(t, c)
+	}
+}
+
+struct _Control {
+	name: str
+	face, accent, trim: pictures.Color
+	inset: bool // lies in the surface: a track, a slot, a panel
+	down: f32 // a pressed button is lower
+}
+
+fn _frame(t: Tile, c: _Control, d, radius: f32, top, bottom: pictures.Color, lift: f32) {
+	box(t, d, d+c.down, f32(t.w)-d, f32(t.h)-d-lift, radius, top, bottom)
+}
+
+fn _modern(t: Tile, c: _Control) {
+	let p = t.p
+	let w = f32(t.w)
+	let h = f32(t.h)
+	let selected = c.name=="selected"
+	let radius: f32 = c.name=="panel" ? 20.0 : t.h<64 ? 18.0 : 15.0
+	if !c.inset&&c.name!="pressed"&&c.name!="disabled" { // a soft shadow
+		let far = pictures.Color { r: p.rim.r, g: p.rim.g, b: p.rim.b, a: 0.10 }
+		let near = pictures.Color { r: p.rim.r, g: p.rim.g, b: p.rim.b, a: 0.24 }
+		box(t, 2.0, 5.0, w-2.0, h-1.0, radius+2.0, far, far)
+		box(t, 3.0, 5.0, w-3.0, h-2.0, radius+1.0, near, near)
+	}
+	let fill = selected ? mix(p.base, p.accent, 0.20) : c.face
+	let line = selected ? p.accent : c.inset ? mix(p.base, p.trim, 0.33) : mix(c.face, white(), 0.28)
+	let stroke: f32 = selected ? 2.5 : 1.0
+	_frame(t, c, 4.0, radius, line, mix(line, p.rim, 0.28), 0.0)
+	_frame(t, c, 4.0+stroke, radius-stroke, mix(fill, white(), c.inset ? 0.025 : 0.07), mix(fill, p.rim, 0.045), 0.0)
+}
+
+fn _solid(t: Tile, c: _Control) {
+	let p = t.p
+	let radius: f32 = c.name=="panel" ? 8.0 : 5.0
+	if c.name=="selected" {
+		_frame(t, c, 3.0, radius, p.accent, p.accent, 0.0)
+		_frame(t, c, 7.0, radius-4.0, p.base, p.base, 0.0)
+		return
+	}
+	// A bright accent gets darker under the pointer, white too.
+	let bright = c.name=="hover"&&p.accent.r+p.accent.g+p.accent.b>2.4
+	let solid = bright ? mix(p.accent, p.base, 0.14) : c.name=="track" ? p.rim : c.face
+	_frame(t, c, 3.0, radius, solid, solid, 0.0)
+}
+
+fn _candy(t: Tile, c: _Control) {
+	let k: f32 = c.name=="panel" ? 19.0 : 21.0
+	let lift: f32 = c.inset||c.name=="pressed" ? 1.0 : 5.0
+	let face = c.face
+	_frame(t, c, 3.0, k, t.p.rim, t.p.rim, 0.0)
+	_frame(t, c, 6.0, k-3.0, mix(face, ink(), 0.26), mix(face, ink(), 0.55), 0.0)
+	_frame(t, c, 6.0, k-3.0, c.inset ? c.trim : mix(face, white(), 0.8), mix(face, white(), 0.12), lift)
+	_frame(t, c, 9.0, k-6.0, mix(face, white(), c.inset ? 0.06 : 0.28), mix(face, ink(), 0.16), lift)
+	if c.inset { return }
+	let bottom = f32(t.h)*0.48+c.down
+	box(t, 12.0, 11.0+c.down, f32(t.w)-12.0, bottom, 11.0, mix(face, white(), 0.6), mix(face, white(), 0.24))
+	oval(t, 21.0, 15.0+c.down, 4.0, 2.0, white(), white())
+}
+
+fn _large_pixels(t: Tile, c: _Control) {
+	let lift: f32 = c.name=="pressed" ? 0.0 : 4.0
+	let face = c.face
+	_frame(t, c, 2.0, 8.0, t.p.rim, t.p.rim, 0.0)
+	_frame(t, c, 6.0, 6.0, mix(face, ink(), 0.2), mix(face, ink(), 0.55), 0.0)
+	_frame(t, c, 6.0, 6.0, c.inset ? c.trim : mix(face, white(), 0.66), face, lift)
+	_frame(t, c, 10.0, 4.0, mix(face, white(), 0.12), mix(face, ink(), 0.18), lift)
+	for end in 0..2 {
+		let x: f32 = end==0 ? 12.0 : f32(t.w)-16.0
+		box(t, x, 8.0+c.down, x+4.0, 12.0+c.down, 0.0, white(), c.trim)
+	}
+}
+
+fn _relic(t: Tile, c: _Control) {
+	let trim = c.trim
+	_frame(t, c, 2.0, 12.0, t.p.rim, t.p.rim, 0.0)
+	_frame(t, c, 4.0, 11.0, mix(trim, white(), 0.65), mix(trim, ink(), 0.48), 0.0)
+	_frame(t, c, 7.0, 9.0, t.p.rim, t.p.rim, 0.0)
+	_frame(t, c, 9.0, 8.0, trim, mix(trim, ink(), 0.36), 0.0)
+	_frame(t, c, 10.0, 7.0, mix(c.face, ink(), 0.44), mix(c.face, white(), 0.09), 0.0)
+	for corner in 0..4 {
+		let x: f32 = corner<2 ? 10.0 : f32(t.w)-10.0
+		let y: f32 = corner%2==0 ? 10.0+c.down : f32(t.h)-10.0
+		diamond(t, x, y, 7.0, white(), mix(trim, ink(), 0.35))
+		diamond(t, x, y, 4.0, ink(), trim)
+		diamond(t, x, y, 2.0, white(), c.accent)
+	}
+}
+
+fn _neon(t: Tile, c: _Control) {
+	let p = t.p
+	let w = f32(t.w)
+	let h = f32(t.h)
+	let line = c.inset ? c.trim : c.accent
+	_frame(t, c, 2.0, 16.0, mix(p.rim, line, 0.2), p.rim, 0.0)
+	_frame(t, c, 5.0, 14.0, mix(line, white(), 0.38), line, 0.0)
+	_frame(t, c, 7.0, 13.0, p.rim, mix(p.base, line, c.name=="hover" ? 0.55 : c.inset ? 0.06 : 0.23), 0.0)
+	for i in 0..3 {
+		let x = 9.0+4.0*f32(i)
+		flat(t, [x, h-10.0, x+3.0, h-10.0, x+5.0, h-15.0, x+3.0, h-15.0], line)
+	}
+	flat(t, [w-20.0, 5.0+c.down, w-11.0, 5.0+c.down, w-14.0, 9.0+c.down, w-22.0, 9.0+c.down], line)
+}
+
+// The part of the control `inset` points from its border, `lift` from the bottom.
+fn _part(t: Tile, inset, drop, lift: f32, top, bottom: pictures.Color) {
+	let radius = max(0.0, f32(t.p.radius)-inset+2.0)
+	box(t, inset, inset+drop, f32(t.w)-inset, f32(t.h)-inset-lift, radius, top, bottom)
+}
+
+fn _designed(t: Tile, c: _Control) {
+	let p = t.p
+	let w = f32(t.w)
+	let h = f32(t.h)
+	let face = c.face
+	let drop: f32 = c.name=="pressed" ? f32(p.lift) : 0.0
+	let depth: f32 = c.inset||c.name=="pressed" ? 0.0 : f32(p.lift)
+	let relief = f32(p.relief)*0.01
+	let bright = mix(face, white(), relief)
+	let shade = mix(face, p.rim, relief)
+	let line = c.inset ? mix(c.trim, p.base, 0.28) : c.trim
+	_part(t, 2.0, drop, 0.0, p.rim, p.rim)
+	let edge = f32(2+p.stroke)
+	let inner = edge+2.0
+	let radius = f32(p.radius)
+	_part(t, edge, drop, 0.0, shade, mix(face, p.rim, 0.68))
+	_part(t, edge, drop, depth, mix(line, white(), 0.52), mix(line, p.rim, 0.25))
+	let mid = (h+drop-depth)*0.5
+	match p.surface {
+		PLAIN => _part(t, edge, drop, depth, face, face)
+		SATIN => _part(t, inner, drop, depth, c.inset ? shade : bright, c.inset ? face : shade)
+		METAL => {
+			_part(t, inner, drop, depth, p.rim, p.rim)
+			_part(t, inner+2.0, drop, depth, shade, bright)
+			let top = inner+3.0+drop
+			box(t, inner+3.0, top, w-inner-3.0, mid, max(1.0, radius-inner-2.0), face, mix(bright, white(), 0.22))
+		}
+		GLASS => {
+			_part(t, inner, drop, depth, bright, shade)
+			let top = mix(bright, white(), 0.45)
+			box(t, inner+2.0, inner+2.0+drop, w-inner-2.0, mid+1.0, max(1.0, radius-inner), top, mix(face, white(), 0.14))
+		}
+		_ => {
+			_part(t, edge, drop, depth, mix(face, white(), 0.55), c.inset ? line : face)
+			_part(t, edge+f32(p.stroke), drop, depth, p.rim, mix(p.rim, face, c.name=="hover" ? 0.60 : 0.32))
+		}
+	}
+	if t.h>=64 { // a bar is too narrow
+		ornament(t, 16.0, mid, 1.0, line, face)
+		ornament(t, w-16.0, mid, -1.0, line, face)
+	}
+}
+
+// The picture, `scale` pixels for each point.
+fn finished(t: Tile, scale: int) -> [u8] {
+	let w = t.w*scale
+	let h = t.h*scale
+	if w==t.all.w&&h==t.all.h { return t.all.px }
+	if t.p.finish!=PIXEL { return pictures.resized(t.all, w, h) }
+	let out: [u8] = array(w*h*4, 0)
+	for y in 0..h {
+		for x in 0..w {
+			for c in 0..4 { out[(y*w+x)*4+c] = t.all.px[(y/scale*t.w+x/scale)*4+c] }
+		}
+	}
+	return out
+}
+
+test "a seed keeps its design" {
+	let p = generated(7)
+	let again = generated(7)
+	assert p.radius==again.radius&&p.crown==again.crown
+	assert p.rays>=4&&p.rays<=8
+}
+
+test "the middle of a control is drawn and its corner is not" {
+	for name in ["modern", "flat", "candy", "pixel", "relic", "neon"] {
+		let t = tile(named(name)??generated(1), 160, 64, 1)
+		control(t, "button")
+		let px = finished(t, 1)
+		assert len(px)==160*64*4
+		assert px[(32*160+80)*4+3]==255
+		assert px[3]==0
+	}
+}

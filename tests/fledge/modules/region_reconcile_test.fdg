@@ -1,0 +1,87 @@
+// Reference tests/fledge/compare/old_sums/region_reconcile.cpp.
+use archive
+use hashes
+use region_book as book
+use region_ledger as ledger
+use region_mutations as m
+use region_owners as o
+
+fn _row(id:u64,x:int)->book.Owned = book.Owned {id,x,y:0,z:0,revision:0,live:0}
+fn _thing(who,id,key:u64,rank,x:int)->o.OwnedNow = o.OwnedNow {who,id,key,rank,x,y:0,z:0,parked:0}
+fn _tie(who,other:u64)->o.OwnedPair = o.OwnedPair {who,other}
+fn _sum(b:o.Book,size:int,hash:u64) {
+	let a = archive.writer()
+	ledger.bytes(a,b)
+	assert a.ok&&len(a.data)==size&&hashes.fnv64_bytes(hashes.FNV64,a.data)==hash
+}
+fn _scene(w:m.Writer,audit:bool)->int {
+	let things = [_thing(44,0,1,3,4),_thing(22,2,2,0,0),_thing(11,1,1,0,8)]
+	let cars = [o.OwnedRide {who:11,id:15,driver:0,x:8,y:0,z:0,first:0,count:2,typed:1}]
+	let ties = array(3,_tie(0,0))
+	let seats = array(4,_tie(0,0))
+	let told = array(o.TOLD,0)
+	let code = m.reconcile(w,things,ties,[],[],[],cars,[22,11],[],seats,[],audit ? o.AUDIT : 0,i => true,told)
+	if code==o.OK {
+		assert told[o.TIES]==3&&told[o.SEATS]==2&&told[o.GROUPS]==1
+		assert ties[2].other==4&&ties[2].who==44
+	}
+	return code
+}
+fn _commit(w:m.Writer)->bool! {
+	assert _scene(w,false)==o.OK
+	return m.transfer(w,[_row(4,4)],8,0,0,false)
+}
+fn _reject(w:m.Writer)->bool! {
+	assert _scene(w,true)==o.AUDIT_GROUP
+	return true // an invalid batch must still abort
+}
+fn _undo(w:m.Writer)->bool! {
+	let old = [_tie(11,1),_tie(22,2),_tie(44,4)]
+	let ties = old[..]
+	push(ties,_tie(0,0))
+	let told = array(o.TOLD,0)
+	told[o.TIES] = 3
+	assert m.reconcile(w,[_thing(44,4,4,0,-3)],ties,old,[22],[],[],[],[],[],[],o.ONLY_CHANGES,i => true,told)==o.OK
+	return false
+}
+fn _trace(rows:[book.Owned]) {
+	let ids = [4,1,2,3,4]
+	let xs = [4,8,8,0,8]
+	assert len(rows)==len(ids)
+	for i in 0..len(rows) {
+		let row = rows[i]
+		assert row.id==u64(ids[i])&&row.revision==u64(i+4)&&row.x==xs[i]&&(row.live==0)==(i==3)
+	}
+}
+fn _run()->bool! {
+	let b = ledger.empty()
+	let w = m.writer(b,m.lane())
+	for id in 1..4 { assert m.spawn_id(w,_row(u64(id),0)) }
+	let base = ledger.copied(b)
+	let watch = m.capture(w,ledger.MOST_CHANGES)
+	_sum(b,119,17923505013724124728)
+	assert _scene(w,true)==o.AUDIT_GROUP
+	assert !m.transaction(w,true,_reject)?.committed
+	assert len(watch.records)==0
+	_sum(b,119,17923505013724124728)
+	let committed = m.transaction(w,true,_commit)?
+	assert committed.committed&&watch.ok
+	_trace(committed.mutations)
+	_trace(watch.records)
+	_sum(b,148,6930429516470386650)
+	// ID 4 was created and moved in the same frame. The latest-state
+	// projection cannot recover the intermediate row. Replay can.
+	assert ledger.changes(b,3)==none
+	assert ledger.redo(base,ledger.changes_bytes(watch.initial,watch.records))&&ledger.same(base,b)
+	let tx = m.transaction(w,true,_undo)?
+	assert !tx.committed&&len(tx.mutations)==2
+	assert tx.mutations[0].id==2&&tx.mutations[0].live==0&&tx.mutations[0].revision==9
+	assert tx.mutations[1].id==4&&tx.mutations[1].x== -3&&tx.mutations[1].revision==10
+	_trace(watch.records)
+	_sum(b,148,6930429516470386650)
+	m.stop(w)
+	return true
+}
+test "region reconcile captures grouped moves and all revisions for exact journal replay" {
+	if let ok = _run() { assert ok } else why { assert why=="" }
+}

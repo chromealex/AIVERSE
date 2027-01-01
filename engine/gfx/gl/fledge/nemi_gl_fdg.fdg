@@ -1,0 +1,20 @@
+// The OpenGL backend: GLES 3, WebGL 2 and desktop OpenGL 3.3. A library of its own, since it also exists for 32 bits, and WebAssembly;
+// OpenGLDevice.cpp makes a gfx::Device from it (docs/fledge-in-engine.md).
+use opengl/calls as opengl
+use opengl/state as opengl_state
+
+// The device lives in the function that this gives: call it for every operation (GlOp) and drop it after GlOp.CLOSE. The callbacks are
+// those of opengl_state.Host.
+@export(nemi_gl_fdg_open) fn open(
+	say, log, fault, text: fn(str),
+	room: fn(long, long, long, long) -> ptr,
+	alive: fn() -> bool,
+	usable: fn(int) -> bool,
+	now: fn() -> f64,
+	enable: fn(str) -> bool,
+	row: ptr,
+	prelude, color_prelude, linear_prelude: str
+) -> fn(opengl.GlOp, long, long, ptr) -> long {
+	let host = opengl_state.Host { say, log, fault, text, room, alive, usable, now, enable }
+	return opengl.open(host, row, prelude, color_prelude, linear_prelude)
+}

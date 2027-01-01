@@ -52,61 +52,67 @@ inline void frameMessage(std::string &out, std::string_view msg, uint8_t flags =
     out.append(msg.data(), msg.size());
 }
 
-// Incremental de-framer. Flag bit 0x80 marks a gRPC-Web headers/trailers block.
+// Incremental de-framer (engine/fledge/grpc_text.fdg). Flag bit 0x80 marks a gRPC-Web headers/trailers block.
 class Deframer {
   public:
     enum class Result { NeedMore, Message, Block, Error };
-    void feed(std::string_view bytes) { buf_.append(bytes.data(), bytes.size()); }
+    void feed(std::string_view bytes);
     Result next(std::string &out, std::string *error) {
-        if (buf_.size() - pos_ < 5) {
-            compact();
+        if (piece_ == pieceCount_ && !find())
             return Result::NeedMore;
-        }
-        const auto *p = reinterpret_cast<const uint8_t *>(buf_.data() + pos_);
-        const uint32_t n = (uint32_t(p[1]) << 24) | (uint32_t(p[2]) << 16) | (uint32_t(p[3]) << 8) | p[4];
-        if (n > kMaxMessageBytes) {
-            if (error)
-                *error = "message larger than " + std::to_string(kMaxMessageBytes) + " bytes";
-            return Result::Error;
-        }
-        if (buf_.size() - pos_ - 5 < n) {
-            compact();
-            return Result::NeedMore;
-        }
-        const uint8_t flags = p[0];
-        out.assign(buf_.data() + pos_ + 5, n);
-        pos_ += 5 + size_t(n);
-        if (flags & 0x80)
-            return Result::Block;
-        if (flags & 0x01) {
-            if (error)
-                *error = "compressed messages are not supported (we advertise identity only)";
-            return Result::Error;
-        }
-        return Result::Message;
+        const Piece p = pieces_[piece_];
+        if (p.kind > 1)
+            return refused(p.kind, error);
+        ++piece_;
+        out.assign(buf_.data() + p.start, size_t(p.size));
+        pos_ = size_t(p.start) + size_t(p.size);
+        return p.kind ? Result::Block : Result::Message;
     }
     size_t buffered() const { return buf_.size() - pos_; }
 
   private:
-    void compact() {
-        if (pos_ > 0) {
-            buf_.erase(0, pos_);
-            pos_ = 0;
-        }
-    }
+    struct Piece { // laid out as in grpc_text.fdg
+        int32_t start, size;
+        uint8_t kind; // message, block, too large, compressed
+    };
+    bool find();
+    static Result refused(uint8_t kind, std::string *error);
     std::string buf_;
     size_t pos_ = 0;
+    Piece pieces_[32]; // found and not given out yet: from piece_ to pieceCount_
+    int piece_ = 0, pieceCount_ = 0;
 };
 
 // "k: v\r\n" blocks (gRPC-Web trailers, bridge headers).
 Metadata parseHeaderBlock(std::string_view block);
 void writeHeaderBlock(const Metadata &md, std::string &out);
-// grpc-status / grpc-message from trailers (or headers in a trailers-only reply).
-// False when grpc-status is missing.
-bool statusFromMetadata(const Metadata &md, Status &out);
 // Values of "-bin" keys are base64 on the wire; these convert in place.
 void decodeBinaryValues(Metadata &md);
+// What the heads of an answer mean (engine/fledge/grpc_answer.fdg): the call goes on with `heads`, or it ends with `status`.
+struct Heard {
+    bool goesOn = false;
+    Metadata heads;
+    Status status;
+};
+// Heads of HTTP/2. later: after the first ones; last: nothing follows; rest: a message is not complete.
+Heard heardH2(const Metadata &heads, bool later, bool last, bool rest);
+// Heads of a gRPC-Web answer. reason: null in a browser, which does not tell it.
+Heard heardWeb(const Metadata &heads, int status, const std::string *reason);
+// The last heads of a call; `missing` is the message without a grpc-status. plain: the "-bin" values are decoded already.
+Status heardEnd(const Metadata &heads, std::string_view missing, bool plain = false);
+// A block of heads from the WebSocket bridge. seen: the first ones came already.
+Heard heardBridge(const Metadata &heads, bool seen);
+// The answer to the upgrade for the bridge; accept: what belongs to our key.
+Heard heardUpgrade(const Metadata &heads, int status, const std::string &accept);
+Status heardReset(uint32_t code);
+// The heads of a question over HTTP/2, gRPC-Web and for the bridge.
+Metadata askH2(const Target &t, const std::string &agent, const StreamRequest &req);
+std::string askWeb(const Target &t, const std::string &agent, const StreamRequest &req, size_t size);
+std::string askBridge(const Target &t, const std::string &agent, const std::string &path, const std::string &key);
 std::string wireValue(const std::string &key, const std::string &value);
-bool isReservedHeader(std::string_view key);
+// The name of a header of the caller in small letters, or "" for one that gRPC writes itself.
+std::string ownHeader(std::string_view key);
+// After how many ms a call that failed `attempts` times is sent again, -1: never. `pushback`: what the server asked for, or null.
+int64_t retryAfter(const RetryPolicy &policy, int attempts, const std::string *pushback);
 
 } // namespace nemi::grpc::detail

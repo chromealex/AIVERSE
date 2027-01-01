@@ -1,0 +1,213 @@
+// BwAIBots.cpp. Ashley and Bishop decide in the game package. Their state
+// lives in the controller, except for Bishop's derived scans and reservations.
+use battle
+use ashley as oldest
+use bishop as planner
+use game/bw_ai_state as bw
+use game/bw_ai_profile as profiles
+use game/chance
+use game/command
+use game/game_data as data
+use game/num
+use game/pools
+
+struct Host {
+	b:battle.Battle[num.Num]
+	points:[pools.Entity]
+	rules:data.Rules
+	send_units:fn(int,int,int)
+	send_percent:fn(int,int,num.Num)
+	upgrade:fn(int,int)
+}
+
+struct Scratch {
+	scans:[planner.BwScan[num.Num]]
+	outlook:[planner.BwOutlook[num.Num]]
+	clusters,reserved:[int]
+}
+
+fn scratch() -> Scratch = Scratch {scans:[],outlook:[],clusters:[],reserved:[]}
+
+fn _point(h:Host,e:pools.Entity) -> int {
+	for i in 0..len(h.points) { if h.points[i]==e { return i } }
+	return -1
+}
+
+fn _breed(h:Host,kind:int) -> num.Num {
+	let interval = h.rules.types[kind].spawn_interval
+	return num.zero()<interval ? interval : num.one()
+}
+
+fn ashley(s:bw.State,h:Host,dt:num.Num) {
+	s.ashley_timer = s.ashley_timer+dt
+	if s.ashley_timer<num.one() { return }
+	s.ashley_timer = num.zero()
+	let b = h.b
+	s.active_targets = filter(s.active_targets,t=>b.time<t.time)
+	let breed = map(b.spots,p=>_breed(h,p.kind))
+	let busy = map(h.points,e=>any(s.active_targets,t=>t.target_==e) ? 1 : 0)
+	let needs:[int] = []
+	for n in s.ashley_need {
+		let i = _point(h,n.point)
+		if i>=0 { push(needs,i); push(needs,n.units) }
+	}
+	let steps = oldest.play(b,breed,busy,needs)
+	s.ashley_need = []
+	for a in steps {
+		if a.kind==oldest.SEND { h.send_percent(a.from,a.to,num.ratio(a.units,4)) }
+		else if a.kind==oldest.UPGRADE { h.upgrade(a.from,a.to) }
+		else if a.kind==oldest.BUSY { push(s.active_targets,bw.ActiveTarget {target_:h.points[a.to],time:b.time+num.of(5)}) }
+		else if a.kind==oldest.NEED { push(s.ashley_need,bw.Need {point:h.points[a.from],units:a.units}) }
+	}
+}
+
+fn _flag(v:bool) -> int = v ? 1 : 0
+fn _ignored(s:bw.State) -> [int] = s.has_ignore ? s.ignore : []
+
+fn _planner(s:bw.State,p:profiles.Profile,morale:bool) -> planner.BwPlanner[num.Num] {
+	return planner.BwPlanner {
+		attack_share:p.attack.min_percent,defense_share:p.defense.min_percent,
+		attack_delay:p.attack.delay,defense_delay:p.defense.delay,
+		breeds:p.increase_units_coefficient,pause:s.b_attack,mistake:s.b_error,
+		attack_least:p.attack.min_count,defense_least:p.defense.min_count,
+		attack_points:p.attack.max_buildings,defense_points:p.defense.max_buildings,
+		extra:p.additional_attack_count,most_attacks:p.max_attack_targets,attacks:s.b_attacks,
+		everything:_flag(s.use_all_units_for_attack),supports:_flag(s.enable_relocation),morale:_flag(morale),
+		picked:_flag(s.has_obj_sources),helps:_flag(s.enable_defense),converts:_flag(!p.disable_points_convertation),
+		denied:(p.denied_convert_roles>>battle.HOUSE&1)|((p.denied_convert_roles>>battle.TOWER&1)<<1)
+	}
+}
+
+fn _look(s:bw.State,h:Host,x:Scratch,p:profiles.Profile) {
+	let z = num.zero()
+	x.outlook = []
+	for _ in h.points {
+		push(x.outlook,planner.BwOutlook {damage:z,defense:z,enemies:z,allies:z,point:-1,mine:0,own:0,spare:0})
+	}
+	x.scans = planner.scan(h.b,p.increase_units_coefficient,p.attack.delay,_ignored(s),x.outlook)
+	x.outlook = x.outlook[0..len(x.scans)]
+	x.clusters = planner.clusters(h.b,s.b_error,x.scans,x.outlook)
+	s.b_attacks = 0
+	x.reserved = []
+	for o in x.outlook {
+		if o.mine!=0 { s.b_attacks += 1 }
+		var units = 0
+		for task in s.tasks {
+			for src in task.src {
+				if h.points[o.point]==src.from { units += src.count; break }
+			}
+		}
+		push(x.reserved,units)
+	}
+}
+
+fn _work(s:bw.State,h:Host,x:Scratch,p:profiles.Profile) -> planner.Plan[num.Num] {
+	return planner.Plan {
+		b:h.b,m:_planner(s,p,len(h.rules.per_unit_resources)>0),scans:x.scans,outlook:x.outlook,reserved:x.reserved,
+		tasked:map(h.points,e=>_flag(any(s.tasks,t=>t.target_==e))),errands:[],
+		sources:s.obj_sources,targets:s.has_obj_targets ? s.obj_targets : [],ignore:_ignored(s),tally:[0,s.b_attacks]
+	}
+}
+
+fn _plan(s:bw.State,h:Host,x:Scratch,p:profiles.Profile,attack:bool) {
+	let work = _work(s,h,x,p)
+	if attack { planner.attack(work,x.clusters) }
+	else { planner.defend(work,x.clusters) }
+	s.b_attacks = work.tally[1]
+	for i in 0..len(work.errands) {
+		let e = work.errands[i]
+		let target_ = h.points[e.to]
+		if i==0||work.errands[i-1].task!=e.task {
+			s.tasks = filter(s.tasks,t=>t.target_!=target_)
+			push(s.tasks,bw.Task {type_:e.kind,target_,src:[]})
+		}
+		push(s.tasks[len(s.tasks)-1].src,bw.TaskSrc {from:h.points[e.from],count:e.units,timer:e.wait})
+	}
+}
+
+fn _scan(x:Scratch,point:int) -> planner.BwScan[num.Num]? {
+	for i in 0..len(x.outlook) { if x.outlook[i].point==point { return x.scans[i] } }
+	return none
+}
+
+fn _cancel(h:Host,x:Scratch,t:bw.Task,to:int,dt:num.Num) -> bool {
+	let b = h.b
+	let z = num.zero()
+	if !any(t.src,a=>!(z<a.timer-dt)) { return false }
+	if battle.ally(b,b.spots[to].owner,b.me) { return true }
+	if let td = _scan(x,to) {
+		var damage = z
+		for a in t.src {
+			let i = _point(h,a.from)
+			if i<0||b.spots[i].owner!=b.me { continue }
+			if let sd = _scan(x,i) { if !(z<planner.full(sd)) { continue } }
+			damage = damage+num.times(b.sides[b.me].damage,a.count)
+		}
+		return damage<planner.full(td)
+	}
+	return false
+}
+
+fn _run(s:bw.State,h:Host,x:Scratch,dt:num.Num) {
+	let b = h.b
+	for t in s.tasks {
+		let to = _point(h,t.target_)
+		if to<0||t.type_==planner.ATTACK&&s.attack_testing&&_cancel(h,x,t,to,dt) {
+			t.src = []
+			continue
+		}
+		for a in t.src {
+			a.timer = a.timer-dt
+			let i = _point(h,a.from)
+			if !(num.zero()<a.timer)&&i>=0&&b.spots[i].owner==b.me {
+				h.send_units(i,to,min(a.count,b.spots[i].units))
+				s.b_error = num.zero()
+			}
+		}
+		t.src = filter(t.src,a=>num.zero()<a.timer)
+	}
+	s.tasks = filter(s.tasks,t=>len(t.src)>0)
+}
+
+fn _ready(s:bw.State,p:profiles.Profile,dt:num.Num,executed:[command.Command],bots:[int]) -> bool {
+	if s.b_ready { return true }
+	if p.await_for_player_action&&!any(executed,c=>c.player!=s.player&&!contains(bots,c.player)) { return false }
+	if s.b_await<num.zero() { s.b_await = num.most(p.first_action_delay,num.zero()) }
+	s.b_await = s.b_await-dt
+	s.b_ready = !(num.zero()<s.b_await)
+	return s.b_ready
+}
+
+fn _delay(s:bw.State,period:num.Num) -> num.Num = period+chance.unit(s.rng)*num.part(period,2)
+
+fn bishop(s:bw.State,h:Host,x:Scratch,p:profiles.Profile,dt:num.Num,executed:[command.Command],bot_slots:[int]) {
+	if _ready(s,p,dt,executed,bot_slots) {
+		s.b_scan = s.b_scan-dt
+		if !(num.zero()<s.b_scan)||len(x.scans)==0 {
+			s.b_scan = p.analyze_period
+			_look(s,h,x,p)
+		}
+		s.b_defense = s.b_defense-dt
+		if !(num.zero()<s.b_defense) {
+			s.b_defense = _delay(s,p.defense.delay)
+			_plan(s,h,x,p,false)
+		}
+		s.b_attack = s.b_attack-dt
+		if !(num.zero()<s.b_attack) {
+			s.b_attack = _delay(s,p.attack.delay)
+			if (p.max_attack_targets<=0||s.b_attacks<p.max_attack_targets)&&(s.enable_attack||s.has_obj_sources) {
+				_plan(s,h,x,p,true)
+			}
+		}
+		s.b_upgrade = s.b_upgrade-dt
+		if !(num.zero()<s.b_upgrade) {
+			s.b_upgrade = p.upgrade_period
+			if s.enable_upgrade {
+				let found = planner.build(_work(s,h,x,p))
+				if len(found)==2 { h.upgrade(found[0],found[1]) }
+			}
+		}
+		s.b_error = num.within(s.b_error+num.part(dt*p.error_percent_per_second,100),num.zero(),num.one())
+	}
+	_run(s,h,x,dt)
+}

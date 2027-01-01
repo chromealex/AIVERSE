@@ -1,0 +1,58 @@
+// The files of a game of people (engine/actor/Project.h): what is in it, its rules with all that they include, and one of its maps.
+use json_compose
+use game_data as data
+
+struct Project {
+	manifest: data.Node
+	rules, map_: str // as `actor.begin` takes them
+	map_file: str
+}
+
+fn _within(path: str) -> bool = path!=""&&path[0]!='/'&&!contains(path, "..")&&!contains(path, "\\")&&!contains(path, ":")
+
+// Include expansion preserves source bytes for replay and network hashes.
+fn composed(path: str, read: fn(str) -> str!) -> data.Composed! = json_compose.composed(path, read)?
+
+fn rules_of(path: str, read: fn(str) -> str!) -> data.Node! = json_compose.read_composed(path, read)?
+
+// `read` gives the text of a file of the game, or an error if there is none. Without game.json there is one map, map.json.
+fn read_project(read: fn(str) -> str!, map_number: int) -> Project! {
+	var manifest = data.nothing()
+	var file = "map.json"
+	if let text = read("game.json") {
+		manifest = data.parse(text)?
+		let maps = data.member(manifest, "maps")
+		if map_number>=len(maps.items) { fail("actor project: map index out of range") }
+		file = maps.kind==data.LIST ? data.text_in(maps.items[map_number], "file", "") : ""
+	}
+	let rules_file = data.text_in(manifest, "rules", "rules.json")
+	if !_within(rules_file)||!_within(file) { fail("actor project: invalid relative content path") }
+	let rules = rules_of(rules_file, read)?
+	let text = match read(file) {
+		ok(x) => x
+		err(_) => fail("actor project: cannot read "+file)
+	}
+	let map_ = data.parse(text)?
+	// A grid and people in one match: the game may name either client as its own.
+	let both = data.member(rules, "actor").kind==data.OBJECT&&data.member(map_, "spawns").kind==data.LIST&&data.member(map_, "colliders").kind==data.LIST
+	if manifest.kind==data.OBJECT&&data.text_in(manifest, "module", "")!="actor"&&!both { fail("game.module: expected actor") }
+	return Project { manifest, rules: data.write(rules), map_: data.write(map_), map_file: file }
+}
+
+fn _made(files: {str: str}, number: int) -> str {
+	let read: fn(str) -> str! = f => has(files, f) ? files[f] : fail("no file")
+	if let p = read_project(read, number) { return p.map_file+" "+p.rules+" "+p.map_ } else e { return e }
+}
+
+test "a project of people" {
+	let files = {"rules.json": "{\"include\":\"a/b.json\",\"x\":1}", "a/b.json": "{\"actor\":{}}", "map.json": "{\"spawns\":[],\"colliders\":[]}"}
+	assert _made(files, 5)=="map.json {\"x\":1,\"actor\":{}} {\"spawns\":[],\"colliders\":[]}"
+	files["game.json"] = "{\"module\":\"actor\",\"maps\":[{\"file\":\"map.json\"},{\"file\":\"../x\"},{\"file\":\"m\"}]}"
+	assert starts_with(_made(files, 0), "map.json {")
+	assert _made(files, 1)=="actor project: invalid relative content path"
+	assert _made(files, 2)=="actor project: cannot read m"
+	assert _made(files, 3)=="actor project: map index out of range"
+	files["m"] = "{}"
+	files["game.json"] = "{\"maps\":[{\"file\":\"m\"}]}"
+	assert _made(files, 0)=="game.module: expected actor"
+}

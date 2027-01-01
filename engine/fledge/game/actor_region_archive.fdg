@@ -1,0 +1,118 @@
+// The persistent ECS registrations in engine/actor/ActorModule.cpp and
+// engine/mechanics/world/RegionLifecycleRuntime.h. GPU-TWIN and SIMD exempt
+// for ordered archive I/O and schema validation.
+use archive
+use game/actor_host as host
+use game/actor_regions as regions
+use game/pairs
+use game/persistent_ecs as ecs
+use game/pools
+use game/region_pending as pending
+use game/vec
+use region_cold
+use region_ledger
+use world_saves
+
+const _PREFIX = "aiverse.world.region_"
+
+fn _resource(parts: ecs.Registry, key: str, version: int, io: fn(archive.Archive)) {
+	let name = _PREFIX+key
+	let go: fn(archive.Archive) = a => _present(a, io)
+	ecs.part(parts, world_saves.Part { name, version, go }, ecs.RESOURCE)
+	if version==2 { ecs.older_part(parts, world_saves.Part { name, version: 1, go }, ecs.RESOURCE) }
+}
+
+fn _present(a: archive.Archive, io: fn(archive.Archive)) {
+	if archive.wide(a, 1, 1)!=1 { a.ok = false; return }
+	io(a)
+}
+
+fn _component(parts: ecs.Registry, key: str, go: fn(archive.Archive)) {
+	ecs.part(parts, world_saves.Part { name: _PREFIX+key, version: 1, go }, ecs.COMPONENT)
+}
+
+fn _identity(a: archive.Archive, r: regions.Regions, order: regions.Layout) {
+	if a.writing {
+		archive.count(a, len(order.stable), 16)
+		for who in order.stable {
+			archive.unsigned(a, who)
+			archive.unsigned(a, regions.id_of(r, pools.unpacked(who)))
+		}
+	} else {
+		regions.ties_bytes(a, r)
+		order.stable = map(r.ties, t => t.who)
+		sort_by(r.ties, t => t.who)
+	}
+}
+
+fn _position(s: regions.Sleeper) -> vec.V3 {
+	if let t = s.thing { return t.pos }
+	return host.car_pos(pairs.the(s.car), 0)
+}
+
+// Component rows are in dense order, independent of the order of the cold
+// store. During a load the identity pool follows both components.
+fn _markers(a: archive.Archive, r: regions.Regions, order: regions.Layout) {
+	let n = archive.count(a, len(order.dormant), 9)
+	if n!=len(r.asleep) { a.ok = false; return }
+	if !a.writing { order.dormant = [] }
+	for i in 0..n {
+		let who = archive.unsigned(a, a.writing ? order.dormant[i] : 0)
+		if archive.wide(a, 1, 1)!=1 { a.ok = false; return }
+		if !a.writing { push(order.dormant, who) }
+	}
+}
+
+fn _anchors(a: archive.Archive, r: regions.Regions, order: regions.Layout, loaded: [vec.V3]) {
+	let n = archive.count(a, len(order.dormant), 32)
+	if n!=len(order.dormant) { a.ok = false; return }
+	let positions: {u64: vec.V3} = {}
+	if a.writing { for s in r.asleep { positions[pools.packed(s.who)] = _position(s) } }
+	else { while len(loaded)>0 { pop(loaded) } }
+	for who in order.dormant {
+		if archive.unsigned(a, who)!=who { a.ok = false; return }
+		let pos = regions._point(a, a.writing ? positions[who] : vec.new_v3())
+		if !a.writing { push(loaded, pos) }
+	}
+}
+
+fn _validate(h: host.Host, r: regions.Regions, order: regions.Layout, loaded: [vec.V3]) -> str {
+	let why = pending.validate(r.moves,r.b,r.ties,e => pools.alive(h.g.living,e))
+	if why!="" { return why }
+	if !regions._sound(h, r) { return "region ledger, identities and parked payload disagree" }
+	if len(order.dormant)!=len(r.asleep)||len(loaded)!=len(r.asleep) { return "dormant row count differs" }
+	let positions: {u64: vec.V3} = {}
+	for s in r.asleep { positions[pools.packed(s.who)] = _position(s) }
+	for i in 0..len(loaded) {
+		let who = order.dormant[i]
+		if !has(positions, who)||positions[who]!=loaded[i] { return "dormant anchor differs" }
+		remove(positions, who)
+	}
+	r.ready = []
+	return ""
+}
+
+// Portable recovery swaps the host's region state after registration.
+fn _current(h:host.Host) -> regions.Regions = pairs.the(h.regions)
+fn _order(h:host.Host) -> regions.Layout = pairs.the(_current(h).layout)
+
+fn register(parts: ecs.Registry, h: host.Host) {
+	if let r = h.regions {
+		let initial = r.ties[..]
+		sort_by(initial, t => t.other)
+		let order = regions.Layout { stable: map(initial, t => t.who), dormant: [] }
+		r.layout = order
+		let loaded: [vec.V3] = []
+		_component(parts, "stable_identity", a => _identity(a, _current(h), _order(h)))
+		_resource(parts, "entity_ledger", 2, a => region_ledger.bytes(a, _current(h).b))
+		_resource(parts, "dirty_queue", pending.DIRTY_SCHEMA, a => regions.marks_bytes(a, _current(h)))
+		_resource(parts, "move_requests", pending.MOVE_SCHEMA, a => regions.moves_bytes(a, _current(h)))
+		if r.radius>0 {
+			_resource(parts, "activation_queue", 1, a => regions.wishes_bytes(a, _current(h)))
+			_resource(parts, "cold_store", region_cold.SCHEMA, a => regions.sleepers_bytes(a, _current(h)))
+			_component(parts, "dormant", a => _markers(a, r, order))
+			_component(parts, "dormant_anchor", a => _anchors(a, r, order, loaded))
+		}
+		ecs.validator(parts, _PREFIX+"move_requests", () => _validate(h, _current(h), _order(h), loaded))
+	}
+}

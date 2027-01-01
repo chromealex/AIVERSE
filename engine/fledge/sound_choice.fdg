@@ -1,0 +1,177 @@
+// What happens when a game asks for a sound (engine/audio/AudioEngine.cpp): may it play now, can it be heard, which of its files and at
+// which pitch; and the settings of a player as text. The caller keeps all rows.
+// GPU-TWIN: exempt — one sound at a time, some hundreds in a second.
+// SIMD: exempt — a few numbers for each sound.
+use json
+use json_values as js
+use math
+use mixer
+use sound_space
+
+value struct ChoiceSound {
+	cooldown: f32
+	chance: f32
+	pitch_low: f32
+	pitch_high: f32
+	far: int   // the distant variant, -1: none
+	clips: int
+	g0: int
+	g1: int
+	g2: int
+	g3: int
+	distance: mixer.MixDistance
+	loop: bool
+	spatial: bool
+}
+
+// Where the sound is. With `field` the walls of the level count: `way` is the length of its way to the ear and `open` what comes through.
+value struct ChoiceSpot {
+	x: f32
+	y: f32
+	z: f32
+	way: f32
+	open: f32
+	field: bool
+}
+
+value struct ChoiceAsk {
+	time: f64
+	spot: ChoiceSpot
+	speed: f32 // of sound, 0: at once
+	pitch: f32
+	sound: int
+	variant: int // -1: any
+	rate: int
+	placed: bool // the game gave a place
+	own: bool    // it brings its samples
+}
+
+value struct ChoiceMade {
+	delay: long // frames until it is heard
+	pitch: f32
+	far_pitch: f32
+	variant: int
+	far_variant: int // -1: the distant variant is silent
+	plays: bool
+	spatial: bool
+	paired: bool
+}
+
+value struct ChoiceMix {
+	master: f32
+	headphones: int
+	muted: bool
+}
+
+const _BUSES = "sfx ui voice music ambient"
+
+const _LATE: f32 = 3.0 // seconds, the most
+
+// Numbers in 0..1.
+fn _turn(random: [u32]) -> f32 {
+	random[0] = mixer.turned(long(random[0]))
+	return f32(random[0]>>8)/16777216.0
+}
+
+fn _way(ear: mixer.MixEar, p: ChoiceSpot) -> f32 {
+	if p.field { return p.way }
+	let x = p.x-ear.at.x
+	let y = p.y-ear.at.y
+	let z = p.z-ear.at.z
+	return math.sqrt(x*x+y*y+z*z)
+}
+
+// 0..1: how loud the sound would be there, with its distant variant. Without a sound: by `usual`.
+fn audible(sounds: [ChoiceSound], ear: mixer.MixEar, usual: mixer.MixDistance, sound: int, p: ChoiceSpot) -> f32 {
+	let way = _way(ear, p)
+	let open: f32 = p.field ? p.open : 1.0
+	if sound<0||sound>=len(sounds) { return open*mixer.gain(usual, way, ear.hearing) }
+	var most: f32 = 0.0
+	var at = sound
+	while at>=0 {
+		most = max(most, open*mixer.gain(sounds[at].distance, way, ear.hearing))
+		at = sounds[at].far
+	}
+	return most
+}
+
+fn _rests(groups: [f32], last: [f64], time: f64, g: int) -> bool = g>=0&&time-last[g]<f64(groups[g])
+
+// Is the time over that has to pass between two starts of the sound, and of any sound of its groups? groups: their cooldowns.
+fn ready(sounds: [ChoiceSound], groups: [f32], last, last_group: [f64], sound: int, time: f64) -> bool {
+	let s = sounds[sound]
+	if time-last[sound]<f64(s.cooldown) { return false }
+	return !(_rests(groups, last_group, time, s.g0)||_rests(groups, last_group, time, s.g1)||_rests(groups, last_group, time, s.g2)||_rests(groups, last_group, time, s.g3))
+}
+
+// Any file, but never the same twice.
+fn _any(count: int, last: [int], sound: int, random: [u32]) -> int {
+	var at = int(_turn(random)*f32(count))%count
+	if at==last[sound] { at = (at+1)%count }
+	last[sound] = at
+	return at
+}
+
+fn _pitch(s: ChoiceSound, pitch: f32, random: [u32]) -> f32 = pitch*(s.pitch_low+(s.pitch_high-s.pitch_low)*_turn(random))
+
+fn choose(sounds: [ChoiceSound], groups: [f32], last, last_group: [f64], variants: [int], random: [u32], ear: mixer.MixEar, a: ChoiceAsk) -> ChoiceMade {
+	let s = sounds[a.sound]
+	var out = ChoiceMade { delay: 0, pitch: 1.0, far_pitch: 1.0, variant: 0, far_variant: -1, plays: false, spatial: s.spatial&&a.placed, paired: false }
+	if s.clips==0&&!a.own||!ready(sounds, groups, last, last_group, a.sound, a.time) { return out }
+	if out.spatial&&!s.loop&&audible(sounds, ear, s.distance, a.sound, a.spot)<=0.001 { return out }
+	if s.chance<1.0&&_turn(random)>=s.chance { return out } // it may be asked again at once
+	last[a.sound] = a.time
+	if s.g0>=0 { last_group[s.g0] = a.time }
+	if s.g1>=0 { last_group[s.g1] = a.time }
+	if s.g2>=0 { last_group[s.g2] = a.time }
+	if s.g3>=0 { last_group[s.g3] = a.time }
+	out.plays = true
+	if out.spatial&&a.speed>0.0 { out.delay = long(min(_LATE, _way(ear, a.spot)/a.speed)*f32(a.rate)) }
+	if a.own { // its samples take the place of the files
+	} else if a.variant>=0 { out.variant = min(a.variant, s.clips-1) } else if s.clips>1 { out.variant = _any(s.clips, variants, a.sound, random) }
+	out.pitch = _pitch(s, a.pitch, random)
+	out.paired = out.spatial&&s.far>=0&&!a.own
+	if out.paired&&sounds[s.far].clips>0 {
+		let f = sounds[s.far]
+		out.far_variant = f.clips>1 ? _any(f.clips, variants, s.far, random) : 0
+		out.far_pitch = _pitch(f, a.pitch, random)
+	}
+	return out
+}
+
+// One line for each setting: a name and a number.
+fn write(m: ChoiceMix, volumes: [f32], silent: [u8]) -> str {
+	let names = split(_BUSES, " ")
+	let out = ["master "+str(m.master)]
+	for i in 0..len(names) { push(out, names[i]+" "+str(volumes[i])) }
+	push(out, "muted "+(m.muted ? "1" : "0"))
+	for i in 0..len(names) { if silent[i]!=0 { push(out, "off."+names[i]+" 1") } }
+	if m.headphones>=0 { push(out, "headphones "+str(m.headphones)) }
+	return join(out, "\n")+"\n"
+}
+
+// Changes what the text names, up to the first line that is none.
+fn read(text: str, m: [ChoiceMix], volumes: [f32], silent: [u8]) {
+	let names = split(_BUSES, " ")
+	for line in split(text, "\n") {
+		let words: [str] = []
+		for w in split(trim(line), " ") { if w!="" { push(words, w) } }
+		if len(words)==0 { continue }
+		if len(words)!=2 { return }
+		var x: f32 = 0.0
+		if let v = json.parse(words[1]) {
+			if !js.is_number(v) { return }
+			x = js.small(v, 0.0)
+		} else { return }
+		if x-x!=0.0 { continue }
+		if words[0]=="master" {
+			m[0].master = math.clamp(x, 0.0, 1.0)
+		} else if words[0]=="muted" {
+			m[0].muted = x!=0.0
+		} else if words[0]=="headphones" { m[0].headphones = x<0.0 ? -1 : (x>0.0 ? 1 : 0) }
+		for i in 0..len(names) {
+			if words[0]==names[i] { volumes[i] = math.clamp(x, 0.0, 1.0) }
+			if words[0]=="off."+names[i] { silent[i] = x!=0.0 ? 1 : 0 }
+		}
+	}
+}

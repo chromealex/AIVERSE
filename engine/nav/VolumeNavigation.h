@@ -1,22 +1,17 @@
 // Volume navigation (NAV): paths through free 3D space on a bounded occupancy grid built from boxes inflated by the
-// agent radius. A* over 26 neighbours with integer costs (10 face / 14 edge / 17 corner, no corner cutting), an
-// octile-3D heuristic, a quarter-cell line-of-sight walk for smoothing, and a partial path toward the nearest expanded
-// cell when the expansion budget runs out. Moved from the bots library (VolumeNav.h), bit-identical (golden
-// nav_path_migration "volume"); the bots names stay available there.
-// Off-mesh links (GridLinks over cell indices x + nx * (y + ny * z)): enabled link edges after the 26 steps, with the
-// LinkHeuristic bound over the octile-3D metric. Without links the search is the moved code unchanged.
-// GPU twin: GpuVolumeNavigation.h (searches and line tests, one thread per query).
+// agent radius. The cheapest way over 26 neighbours with integer costs (10 face / 14 edge / 17 corner, no corner cutting) comes from
+// the Fledge package `navigation` (engine/fledge/SpaceWays.h), with a partial path toward the nearest cell when the budget runs out;
+// a quarter-cell line-of-sight walk smooths it. The bots library (VolumeNav.h) keeps its names for this.
+// Off-mesh links: GridLinks over cell indices x + nx * (y + ny * z).
+// GPU twin: engine/compute/shaders/volume_paths.fdg (searches and line tests, one thread per query).
 #pragma once
 #include <algorithm>
 #include <cstdint>
-#include <cstdlib>
-#include <map>
 #include <optional>
 #include <span>
-#include <tuple>
 #include <vector>
 #include "engine/core/Fixed.h"
-#include "BestFirstSearch.h"
+#include "engine/fledge/SpaceWays.h"
 #include "GridLinks.h"
 
 namespace nemi::nav {
@@ -82,92 +77,57 @@ inline bool volumeLineClear(const VolumeGrid& g, Vec3 a, Vec3 b) {
     return true;
 }
 
-// Octile distance in 3D between two cells (10 / 14 / 17).
-inline int64_t volumeOctile(VolumeCell a, VolumeCell b) {
-    int64_t dx = std::abs(a.x - b.x), dy = std::abs(a.y - b.y), dz = std::abs(a.z - b.z);
-    int64_t m = std::max({dx, dy, dz}), cc = std::min({dx, dy, dz}), md = dx + dy + dz - m - cc;
-    return 17 * cc + 14 * (md - cc) + 10 * (m - md);
-}
-
 struct VolumePath { std::vector<Vec3> points; uint32_t expanded = 0; bool partial = false; std::vector<uint32_t> cells; std::vector<uint32_t> viaLink; };
 
-// A* from start to goal (cell centres, then the exact goal). maxExpanded bounds the work; when exhausted the path to the
-// expanded cell nearest to the goal is returned with partial=true. `cells` holds the raw cell path (before smoothing),
-// `viaLink` per cell the link (index + 1) used to enter it (empty without links).
+// The grid for the searches of engine/fledge/SpaceWays.h. Its x is our z and the other way round, so that equal ways are chosen in
+// the order of the cells here.
+inline fledge::SpaceCells volumeSpace(const VolumeGrid& g, const GridLinks* links = nullptr) {
+    fledge::SpaceCells out;
+    out.width = g.nz; out.height = g.ny; out.depth = g.nx;
+    const int32_t bx = (g.nx + 7) / 8, by = (g.ny + 7) / 8, bz = (g.nz + 7) / 8;
+    std::vector<int32_t> number(std::size_t(bx) * std::size_t(by) * std::size_t(bz), -1);
+    for (std::size_t i = 0; i < g.blocked.size(); ++i) {
+        if (!g.blocked[i]) continue;
+        const VolumeCell c = volumeCellAt(g, i);
+        int32_t& n = number[std::size_t(c.x / 8 + bx * (c.y / 8 + by * (c.z / 8)))];
+        if (n < 0) {
+            n = int32_t(out.bricks.size());
+            out.bricks.push_back({c.z / 8, c.y / 8, c.x / 8});
+            out.blocked.push_back({});
+        }
+        const uint32_t bit = uint32_t(c.z % 8 + 8 * (c.y % 8) + 64 * (c.x % 8));
+        out.blocked[std::size_t(n)][bit / 32] |= 1u << (bit % 32);
+    }
+    if (links) for (const GridLink& l : links->links()) {
+        const VolumeCell a = volumeCellAt(g, l.from), b = volumeCellAt(g, l.to);
+        out.joins.push_back({a.z, a.y, a.x, b.z, b.y, b.x, l.cost, l.bidirectional, l.enabled, 0});
+    }
+    return out;
+}
+
+// The cheapest way from start to goal (cell centres, then the exact goal). It looks at no more than maxExpanded cells; if that is not
+// enough, or there is no way, the way to the cell nearest to the goal is returned with partial=true. `cells` holds the raw cell path
+// (before smoothing), `viaLink` per cell the link (index + 1) used to enter it (empty without links). Each call prepares the grid
+// again: use volumeSpace and fledge::spaceWays for many ways at once.
 inline std::optional<VolumePath> findVolumePath(const VolumeGrid& g, Vec3 start, Vec3 goal, uint32_t maxExpanded = 200000, bool smooth = true,
                                                 const GridLinks* links = nullptr) {
     auto s = volumeCellOf(g, start), t = volumeCellOf(g, goal);
     if (!s || !t || g.solid(s->x, s->y, s->z) || g.solid(t->x, t->y, t->z)) return std::nullopt;
     if (links && links->empty()) links = nullptr;
-    auto ti0 = g.index(t->x, t->y, t->z);
-    LinkHeuristic lh;
-    auto base = [&](uint32_t a, uint32_t b) { return uint32_t(volumeOctile(volumeCellAt(g, a), volumeCellAt(g, b))); };
-    if (links) lh.target(links, uint32_t(ti0), base);
-    auto h = [&](VolumeCell c) -> int64_t {
-        if (links) return int64_t(lh(uint32_t(g.index(c.x, c.y, c.z)), base));
-        return volumeOctile(c, *t);
-    };
-    using Node = std::tuple<int64_t, int64_t, std::size_t>;   // f, g, index (deterministic tie-break by index)
-    SearchFrontier<Node> open;
-    std::map<std::size_t, int64_t> best;
-    std::map<std::size_t, std::size_t> parent;
-    std::map<std::size_t, uint32_t> plink;
-    auto si = g.index(s->x, s->y, s->z), ti = ti0;
-    best[si] = 0;
-    open.push({h(*s), 0, si});
+    const auto way = fledge::spaceWay(volumeSpace(g, links), fledge::SpaceSearch::Cheapest, {s->z, s->y, s->x}, {t->z, t->y, t->x},
+                                      int32_t(std::min<uint32_t>(maxExpanded, INT32_MAX)));
     VolumePath out;
-    std::size_t nearest = si;
-    int64_t nearestH = h(*s);
-    bool found = false;
-    runBestFirstSearch(open,
-        [&](const Node& n) {
-            const auto& [f, gc, i] = n;
-            if (best[i] != gc) return SearchStep::Skip;
-            if (i == ti) { found = true; return SearchStep::Stop; }
-            return ++out.expanded > maxExpanded ? SearchStep::Stop : SearchStep::Expand;
-        },
-        [&](const Node& n, auto& frontier) {
-            const auto [f, gc, i] = n;
-            auto c = volumeCellAt(g, i);
-            auto hc = h(c);
-            if (hc < nearestH || (hc == nearestH && i < nearest)) { nearest = i; nearestH = hc; }
-            for (int dz = -1; dz <= 1; ++dz) for (int dy = -1; dy <= 1; ++dy) for (int dx = -1; dx <= 1; ++dx) {
-                if (!dx && !dy && !dz) continue;
-                VolumeCell nb{c.x + dx, c.y + dy, c.z + dz};
-                if (g.solid(nb.x, nb.y, nb.z)) continue;
-                int axes = (dx != 0) + (dy != 0) + (dz != 0);
-                if (axes > 1 && ((dx && g.solid(c.x + dx, c.y, c.z)) || (dy && g.solid(c.x, c.y + dy, c.z)) || (dz && g.solid(c.x, c.y, c.z + dz)))) continue;   // no corner cutting
-                int64_t cost = gc + (axes == 1 ? 10 : axes == 2 ? 14 : 17);
-                auto ni = g.index(nb.x, nb.y, nb.z);
-                auto it = best.find(ni);
-                if (it == best.end() || cost < it->second) { best[ni] = cost; parent[ni] = i; if (links) plink[ni] = 0; frontier.push({cost + h(nb), cost, ni}); }
-            }
-            if (links) links->forOut(uint32_t(i), [&](uint32_t e) {
-                const auto& x = links->edge(e);
-                if (!links->enabled(e) || x.to >= g.blocked.size() || g.blocked[x.to]) return;
-                int64_t cost = gc + int64_t(x.cost);
-                auto it = best.find(x.to);
-                if (it == best.end() || cost < it->second) {
-                    best[x.to] = cost; parent[x.to] = i; plink[x.to] = x.link + 1;
-                    frontier.push({cost + h(volumeCellAt(g, x.to)), cost, std::size_t(x.to)});
-                }
-            });
-        });
-    auto end = found ? ti : nearest;
-    out.partial = !found;
+    out.expanded = uint32_t(way.looked);
+    out.partial = !way.reached;
     std::vector<Vec3> raw;
-    for (auto i = end;;) {
-        raw.push_back(volumeCenter(g, volumeCellAt(g, i)));
-        out.cells.push_back(uint32_t(i));
-        if (links) { auto it = plink.find(i); out.viaLink.push_back(it == plink.end() ? 0u : it->second); }
-        if (i == si) break;
-        i = parent.at(i);
+    for (std::size_t i = 0; i < way.cells.size(); ++i) {
+        const VolumeCell c{way.cells[i].z, way.cells[i].y, way.cells[i].x};
+        raw.push_back(volumeCenter(g, c));
+        out.cells.push_back(uint32_t(g.index(c.x, c.y, c.z)));
+        if (links) out.viaLink.push_back(uint32_t(way.joins[i] + 1));
     }
-    std::reverse(raw.begin(), raw.end());
-    std::reverse(out.cells.begin(), out.cells.end());
-    std::reverse(out.viaLink.begin(), out.viaLink.end());
     raw.front() = start;
-    if (found) raw.back() = goal;
+    if (way.reached) raw.back() = goal;
     if (smooth && raw.size() > 2) {
         // a link step is kept as a corner (both of its ends)
         std::vector<Vec3> sm{raw.front()};

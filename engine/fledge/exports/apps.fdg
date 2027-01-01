@@ -1,0 +1,470 @@
+// C functions of the parts that belong to Studio, the programs and scripts.
+use agent_link
+use amounts
+use community_catalog
+use device_session
+use foresight
+use game_data
+use game_rows
+use match_rules as rules
+use mechanic_blocks as blocks
+use mechanic_plan
+use mechanic_words
+use planet_map
+use playtest_frame
+use playtest_report
+use playtest_run as record
+use playtest_watch as watch
+use real
+use service_mocks
+use service_text as service
+use softlock
+use telemetry
+use process_forms
+
+@export(nemi_fdg_playtest_kind_names) fn playtest_kind_names() -> [str] = watch.kind_names()
+@export(nemi_fdg_playtest_failure) fn playtest_failure(kind:int) -> bool = watch.failure(kind)
+
+@export(nemi_fdg_playtest_episodes) fn playtest_episodes(ids:[long], rows:[f64], stuck:[u8], size:f64, cells:[watch.PlaytestCell]) -> [watch.PlaytestEpisode] =
+	watch.episodes(ids,rows,stuck,size,cells)
+
+@export(nemi_fdg_playtest_freeze) fn playtest_freeze(tick,active,rate:long, seconds:f64, reported,ended:bool) -> watch.PlaytestFreeze =
+	watch.freeze(tick,active,rate,seconds,reported,ended)
+
+// Rules of a match (StdRules of engine/game, MatchRules.h), for both numbers of the simulation.
+@export(nemi_fdg_match_lost) fn match_lost(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Fix]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_lost_float) fn match_lost_float(r: rules.MatchRules, sides: [rules.MatchSide], tickets: [real.Float]) -> [int] {
+	return rules.lost(r, sides, tickets)
+}
+
+@export(nemi_fdg_match_won) fn match_won(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Fix], tick: long, share: real.Fix, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_won_float) fn match_won_float(r: rules.MatchRules, sides: [rules.MatchSide], points: [real.Float], tick: long, share: real.Float, total: long) -> int {
+	return rules.won(r, sides, points, tick, share, total)
+}
+
+@export(nemi_fdg_match_waves) fn match_waves(list: [rules.MatchWave], growth: [real.Fix], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Fix { raw: 65536 })
+}
+
+@export(nemi_fdg_match_offset) fn match_offset(chance, spread: real.Fix) -> real.Fix {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_waves_float) fn match_waves_float(list: [rules.MatchWave], growth: [real.Float], groups: [rules.WaveGroup], tick: long) -> [rules.WaveStep] {
+	return rules.waves(list, growth, groups, tick, real.Float { v: 1.0 })
+}
+
+@export(nemi_fdg_match_offset_float) fn match_offset_float(chance, spread: real.Float) -> real.Float {
+	return rules.offset(chance, spread)
+}
+
+@export(nemi_fdg_match_pick) fn match_pick(pool, can_build: [int], wanted, kinds: int, below: fn(int) -> int) -> int {
+	return rules.pick(pool, can_build, wanted, kinds, below)
+}
+
+@export(nemi_fdg_match_grown) fn match_grown(cost, growth: real.Fix, built: long) -> real.Fix {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_grown_float) fn match_grown_float(cost, growth: real.Float, built: long) -> real.Float {
+	return rules.grown(cost, growth, built)
+}
+
+@export(nemi_fdg_match_returned) fn match_returned(refund, health, full: real.Fix) -> real.Fix {
+	return rules.returned(refund, health, full)
+}
+
+@export(nemi_fdg_match_returned_float) fn match_returned_float(refund, health, full: real.Float) -> real.Float {
+	return rules.returned(refund, health, full)
+}
+
+// The small map of planets (apps/client, PlanetMap.h).
+@export(nemi_fdg_map_system) fn map_system(pixels: [int], bodies: [planet_map.MapBody], focus: int) {
+	planet_map.system(pixels, bodies, focus)
+}
+
+@export(nemi_fdg_map_system_at) fn map_system_at(bodies: [planet_map.MapBody], u, v: f32) -> int {
+	return planet_map.system_at(bodies, u, v)
+}
+
+@export(nemi_fdg_map_ground) fn map_ground(side: int, corners: [f32], flags: [u8], low, high, sea: f32, moon: bool) -> [int] {
+	return planet_map.ground(side, corners, flags, low, high, sea, moon)
+}
+
+@export(nemi_fdg_map_globe) fn map_globe(cells: [int], shades: [f32], g: planet_map.MapGlobe, sun: vec3, side: int) {
+	planet_map.globe(cells, shades, g, sun, side)
+}
+
+@export(nemi_fdg_map_planet) fn map_planet(pixels, colors, cells: [int], shades: [f32], seen: [u8], g: planet_map.MapGlobe, dots: [planet_map.MapDot], half: f32) {
+	planet_map.planet(pixels, colors, cells, shades, seen, g, dots, half)
+}
+
+@export(nemi_fdg_map_planet_at) fn map_planet_at(g: planet_map.MapGlobe, u, v: f32) -> vec3 {
+	return planet_map.planet_at(g, u, v)
+}
+
+// What a player's machine foresees in the world of the server (apps/place, Foresight.h).
+@export(nemi_fdg_foresee_unit) fn foresee_unit(turn: foresight.Attitude) -> foresight.Attitude {
+	return foresight.unit_turn(turn)
+}
+
+@export(nemi_fdg_foresee_spin) fn foresee_spin(from, to: foresight.Attitude, seconds: f32) -> vec3 {
+	return foresight.spin(from, to, seconds)
+}
+
+@export(nemi_fdg_foresee_onward) fn foresee_onward(now: foresight.Stand, speed, spin: vec3, seconds: f32) -> foresight.Stand {
+	return foresight.onward(now, speed, spin, seconds)
+}
+
+@export(nemi_fdg_foresee_bulk) fn foresee_bulk(shape: int, size: vec3, density: f32) -> foresight.Bulk {
+	return foresight.bulk(shape, size, density)
+}
+
+@export(nemi_fdg_foresee_turns) fn foresee_turns(now, before: f32, ticks: int) -> f32 {
+	return foresight.turns(now, before, ticks)
+}
+
+@export(nemi_fdg_foresee_steps) fn foresee_steps(speed: vec3, yaw, walk, run: f32) -> foresight.Steps {
+	return foresight.steps(speed, yaw, walk, run)
+}
+
+@export(nemi_fdg_foresee_slipped) fn foresee_slipped(off, before, now: foresight.Stand) -> foresight.Slip {
+	return foresight.slipped(off, before, now)
+}
+
+@export(nemi_fdg_foresee_faded) fn foresee_faded(off: foresight.Stand, ms: f32) -> foresight.Stand {
+	return foresight.faded(off, ms)
+}
+
+@export(nemi_fdg_foresee_sight) fn foresee_sight(told, body, off: foresight.Stand, centre: vec3, reach: f32) -> foresight.Sight {
+	return foresight.sight(told, body, off, centre, reach)
+}
+
+@export(nemi_fdg_foresee_shove) fn foresee_shove(at: vec3, yaw, reach, height: f32) -> foresight.Shove {
+	return foresight.shove(at, yaw, reach, height)
+}
+
+@export(nemi_fdg_foresee_lift) fn foresee_lift(start, way: vec3, period: f32, tick: long, dt: f32) -> vec3 {
+	return foresight.lift(start, way, period, tick, dt)
+}
+
+// What telemetry.fdg says about frames, reports and crashes. The lists are described there.
+@export(nemi_fdg_device_step) fn device_step(ms: f64) -> int {
+	return telemetry.step_of(ms)
+}
+
+@export(nemi_fdg_device_percentile) fn device_percentile(steps: [int], count, longest, share: f64) -> f64 {
+	return telemetry.percentile(steps, count, longest, share)
+}
+
+@export(nemi_fdg_device_without_paths) fn device_without_paths(s: [u8], out: [u8]) -> int {
+	return telemetry.clean(s, 0, len(s), out, 0)
+}
+
+@export(nemi_fdg_device_interval) fn device_interval(session: str, number: long, about: [str], size: [long], steps: [int], row: [f64]) -> str {
+	return telemetry.interval(session, number, about, size, steps, row)
+}
+
+@export(nemi_fdg_device_crash) fn device_crash(s: [u8], ends: [int], uptime: f64, about: [str], size: [long]) -> str {
+	return telemetry.crash_report(s, ends, uptime, about, size)
+}
+
+@export(nemi_fdg_device_crash_key) fn device_crash_key(s: [u8], ends: [int], room: [u8]) -> u64 {
+	return telemetry.signature(s, ends, room)
+}
+
+@export(nemi_fdg_device_read_crash) fn device_read_crash(s: [u8], out: [u8], spans: [int], uptime: [f64]) -> int {
+	return telemetry.read_crash(s, out, spans, uptime)
+}
+
+@export(nemi_fdg_device_may_send) fn device_may_send(url: str) -> bool {
+	return telemetry.may_send_to(url)
+}
+
+// One session of telemetry (device_session.fdg): `row` is its numbers, `steps` the frames of the interval.
+@export(nemi_fdg_device_count_frame) fn device_count_frame(row: [f64], steps: [int], ms: f64) {
+	device_session.count_frame(row, steps, ms)
+}
+
+@export(nemi_fdg_session_start) fn session_start(row: [f64]) {
+	device_session.start(row)
+}
+
+@export(nemi_fdg_session_frame) fn session_frame(row: [f64], steps: [int], ms: f64) {
+	device_session.frame(row, steps, ms)
+}
+
+@export(nemi_fdg_session_rest) fn session_rest(row: [f64]) {
+	device_session.rest(row)
+}
+
+@export(nemi_fdg_session_wants_look) fn session_wants_look(row: [f64], now: f64) -> bool {
+	return device_session.wants_look(row, now)
+}
+
+@export(nemi_fdg_session_look) fn session_look(row: [f64], now, used, left: f64, warmth: int) {
+	device_session.look(row, now, used, left, warmth)
+}
+
+@export(nemi_fdg_session_is_over) fn session_is_over(row: [f64], now, every: f64) -> bool {
+	return device_session.is_over(row, now, every)
+}
+
+@export(nemi_fdg_session_close) fn session_close(row: [f64], now: f64) -> bool {
+	return device_session.close(row, now)
+}
+
+@export(nemi_fdg_session_renew) fn session_renew(row: [f64], steps: [int], now: f64) {
+	device_session.renew(row, steps, now)
+}
+
+@export(nemi_fdg_session_answered) fn session_answered(row: [f64], status: int, now: f64) -> int {
+	return device_session.answered(row, status, now)
+}
+
+@export(nemi_fdg_session_hurry) fn session_hurry(row: [f64]) {
+	device_session.hurry(row)
+}
+
+@export(nemi_fdg_session_may_post) fn session_may_post(row: [f64], now: f64) -> bool {
+	return device_session.may_post(row, now)
+}
+
+@export(nemi_fdg_session_posted) fn session_posted(row: [f64], now: f64) {
+	device_session.posted(row, now)
+}
+
+@export(nemi_fdg_session_cannot_post) fn session_cannot_post(row: [f64]) {
+	device_session.cannot_post(row)
+}
+
+@export(nemi_fdg_session_file_name) fn session_file_name(number: long, kind: str) -> str {
+	return device_session.file_name(number, kind)
+}
+
+@export(nemi_fdg_session_queue) fn session_queue(names: [str]) -> [str] {
+	return device_session.queue(names)
+}
+
+@export(nemi_fdg_session_last_number) fn session_last_number(names: [str]) -> long {
+	return device_session.last_number(names)
+}
+
+@export(nemi_fdg_session_surplus) fn session_surplus(files: [str], most: int, sending: str) -> [str] {
+	return device_session.surplus(files, most, sending)
+}
+
+@export(nemi_fdg_session_seconds) fn session_seconds(told, shortest: f64) -> f64 {
+	return device_session.seconds(told, shortest)
+}
+
+@export(nemi_fdg_session_settings) fn session_settings(block: str) -> [str] {
+	return device_session.settings(block)
+}
+
+@export(nemi_fdg_session_consent) fn session_consent(file: str) -> int {
+	return device_session.consent(file)
+}
+
+@export(nemi_fdg_session_consent_file) fn session_consent_file(yes: bool) -> str {
+	return device_session.consent_file(yes)
+}
+
+@export(nemi_fdg_session_status) fn session_status(session: str, flags: [bool], queued: int, every: f64, row: [f64], steps: [int]) -> str {
+	return device_session.status(session, flags, queued, every, row, steps)
+}
+
+// A missing fact or option has no prompt text. Never send a fallback label.
+@export(nemi_fdg_community_description) fn community_description(catalog, strategy, dialogue: u64, option: bool, id: long) -> str =
+	community_catalog.describe(catalog, strategy, dialogue, option, id)??""
+
+// Whether the player of a map can get stuck (softlock.fdg): the map and the answer are rows of whole numbers.
+@export(nemi_fdg_softlock_statuses) fn softlock_statuses() -> [str] = softlock.status_names()
+
+@export(nemi_fdg_softlock) fn softlock_check(
+	row: [long], names: [str], walkable: [u8], cells: int, available: bool, steps: fn(int) -> [int], budget, most: u64, reduce: bool
+) -> [long]! {
+	if !softlock.dimensions(cells,walkable,available) { fail(softlock.NO_CELLS) }
+	let m = softlock.read(row, names, walkable, steps)
+	let result = softlock.validated(m, budget, most, reduce)?
+	return softlock.written(result)
+}
+
+// The report of a playtest (playtest_report.fdg): the summary takes a list of runs and gives JSON, the pages take a list of the
+// summary and the runs.
+@export(nemi_fdg_playtest_run) fn playtest_run(end, rate, dropped: long, result: int, intent: bool, folder: str,
+	seats: [record.PlaytestSeat], names, keys_: [str], counts: [long],
+	issues: [record.PlaytestFinding], kinds, details: [str], ticks: [long], labels: [str]) -> str {
+	return game_data.write(record.document(end,rate,dropped,result,intent,folder,seats,names,keys_,counts,issues,kinds,details,ticks,labels))
+}
+
+@export(nemi_fdg_playtest_class) fn playtest_class(kinds: [str], result: long) -> str {
+	return playtest_report.class_of(kinds, result)
+}
+
+// A document that C++ holds as a tree, see JsonRows.
+fn _listed(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc {
+	return game_rows.Doc { text: texts, plain: texts, rows: spots }
+}
+
+@export(nemi_fdg_playtest_summary) fn playtest_summary(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.summary(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_markdown) fn playtest_markdown(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.markdown(_listed(texts, spots))
+}
+
+@export(nemi_fdg_playtest_html) fn playtest_html(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	return playtest_report.html(_listed(texts, spots))
+}
+
+// What watches a playtest (playtest_watch.fdg) and its pictures (playtest_frame.fdg).
+@export(nemi_fdg_playtest_follow) fn playtest_follow(old: [watch.PlaytestMover], ids: [long], rows: [f64], tick: long, limits: watch.PlaytestLimits, stuck: [u8]) -> [watch.PlaytestMover] {
+	return watch.follow(old, ids, rows, tick, limits, stuck)
+}
+
+@export(nemi_fdg_playtest_groups) fn playtest_groups(spots: [f64], size: f64) -> [watch.PlaytestStuck] = watch.groups(spots, size)
+
+@export(nemi_fdg_playtest_look) fn playtest_look(before: watch.PlaytestWatch, objects: int, tick: long, rate, dead_end_seconds, idle_seconds: f64, plays: bool) -> watch.PlaytestWatch {
+	return watch.look(before, objects, tick, rate, dead_end_seconds, idle_seconds, plays)
+}
+
+@export(nemi_fdg_playtest_stuck_text) fn playtest_stuck_text(count, times: long, x, z, seconds, goal_x, goal_z: f64) -> str {
+	return watch.stuck_text(count, times, x, z, seconds, goal_x, goal_z)
+}
+
+@export(nemi_fdg_playtest_dead_end_text) fn playtest_dead_end_text(name: str, seconds: f64, objects: int) -> str {
+	return watch.dead_end_text(name, seconds, objects)
+}
+
+@export(nemi_fdg_playtest_idle_text) fn playtest_idle_text(name: str, seconds: f64) -> str = watch.idle_text(name, seconds)
+
+@export(nemi_fdg_playtest_frozen_text) fn playtest_frozen_text(seconds: f64) -> str = watch.frozen_text(seconds)
+
+@export(nemi_fdg_playtest_timeout_text) fn playtest_timeout_text(seconds: f64) -> str = watch.timeout_text(seconds)
+
+@export(nemi_fdg_playtest_view) fn playtest_view(bounds, spots: [f64], size: int) -> playtest_frame.PlaytestView {
+	return playtest_frame.view(bounds, spots, size)
+}
+
+@export(nemi_fdg_playtest_draw) fn playtest_draw(px: [u8], v: playtest_frame.PlaytestView, rock: [str], wide: int, spots: [f64], owners: [u8], focus: playtest_frame.PlaytestFocus) {
+	playtest_frame.draw(px, v, rock, wide, spots, owners, focus)
+}
+
+// Mechanics from a description (mechanic_*.fdg, docs/mechanic-composer.md). Rules and parts come as rows, answers go as JSON.
+@export(nemi_fdg_mechanic_effects) fn mechanic_effects() -> str = blocks.effects_text()
+
+@export(nemi_fdg_mechanic_triggers) fn mechanic_triggers() -> str = blocks.triggers_text()
+
+@export(nemi_fdg_mechanic_read) fn mechanic_read(texts: [u8], spots: [game_data.TextSpot], text, type: str) -> str! {
+	let doc = game_data.resolve(game_data.tree(texts, texts, spots, 0))?
+	let read = mechanic_words.read(text, game_data.member(doc, "types"), type)?
+	return mechanic_plan.reading_text(read.parts, read.unknown)
+}
+
+// `spots`: a list of the rules and of the parts.
+@export(nemi_fdg_mechanic_plan) fn mechanic_plan_of(texts: [u8], spots: [game_data.TextSpot]) -> str! {
+	let given = game_data.tree(texts, texts, spots, 0)
+	return game_data.write(mechanic_plan.plan(given.items[0], given.items[1].items)?)
+}
+
+@export(nemi_fdg_mechanic_sign) fn mechanic_sign(effect, trigger, target: str) -> str! = blocks.sign(effect, trigger, target)
+
+@export(nemi_fdg_mechanic_systems) fn mechanic_systems(effect, trigger: str) -> str = blocks.systems(effect, trigger)
+
+@export(nemi_fdg_mechanic_components) fn mechanic_components(effect, trigger: str) -> str = blocks.components(effect, trigger)
+
+// Services of a game (engine/services): the texts for their plugins and what these answer.
+@export(nemi_fdg_service_order) fn service_order(block, usual: str) -> [str] = service.order(block, usual)
+
+@export(nemi_fdg_service_message) fn service_message(rows: [str]) -> str = service.message(rows)
+
+@export(nemi_fdg_service_heard) fn service_heard(reply: str, names: [str], list: bool) -> [str] = service.heard(reply, names, list)
+
+@export(nemi_fdg_service_link) fn service_link(url: str) -> [str] = service.link(url)
+
+@export(nemi_fdg_service_mock) fn service_mock(name, state, method, args, set: str, now: long) -> [str] {
+	return service_mocks.call(name, state, method, args, set, now)
+}
+
+@export(nemi_fdg_store_catalog) fn store_catalog(block: str) -> [str] = service.catalog(block)
+
+@export(nemi_fdg_store_type) fn store_type(goods: [str], id: str) -> str = service.type_of(goods, id)
+
+@export(nemi_fdg_store_wares_message) fn store_wares_message(goods, ids: [str]) -> str = service.wares_message(goods, ids)
+
+@export(nemi_fdg_store_buy_message) fn store_buy_message(goods: [str], id: str) -> str = service.buy_message(goods, id)
+
+@export(nemi_fdg_store_finish_message) fn store_finish_message(goods: [str], id, token: str) -> str = service.finish_message(goods, id, token)
+
+@export(nemi_fdg_store_wares) fn store_wares(goods: [str], reply: str) -> [str] = service.wares(goods, reply)
+
+@export(nemi_fdg_store_bought) fn store_bought(goods: [str], reply: str, list: bool) -> [str] = service.bought(goods, reply, list)
+
+@export(nemi_fdg_analytics_fields) fn analytics_fields(fields: str) -> str = service.clean_fields(fields)
+
+@export(nemi_fdg_analytics_event) fn analytics_event(name, fields: str) -> str = service.event_message(name, fields)
+
+@export(nemi_fdg_analytics_design) fn analytics_design(id, fields: str, value: f64, valued: bool) -> str {
+	return service.design_message(id, fields, value, valued)
+}
+
+@export(nemi_fdg_analytics_progress) fn analytics_progress(status, path, fields, score: str) -> str {
+	return service.progress_message(status, path, fields, score)
+}
+
+@export(nemi_fdg_analytics_flow) fn analytics_flow(texts: [str], amount: f64, fields: str) -> str = service.flow_message(texts, amount, fields)
+
+@export(nemi_fdg_analytics_sale) fn analytics_sale(texts: [str], micros: long, receipt, fields: str) -> str {
+	return service.sale_message(texts, micros, receipt, fields)
+}
+
+// What a device and the bridge to an agent say to each other (engine/agent_bridge/fledge/AgentLink.h).
+@export(nemi_fdg_link_origin) fn link_origin(origin: str) -> bool = agent_link.is_origin(origin)
+
+@export(nemi_fdg_link_code) fn link_code(typed: str) -> str = agent_link.pairing_code(typed)
+
+@export(nemi_fdg_link_message) fn link_message(rows: [str]) -> str = agent_link.message(rows)
+
+@export(nemi_fdg_link_answer) fn link_answer(kind: int, body: str, asked: [str]) -> [str]! = agent_link.answer(kind, body, asked)
+
+@export(nemi_fdg_link_proposal) fn link_proposal(body: str, asked: [str], epoch, tick: long) -> [str]! = agent_link.proposal(body, asked, epoch, tick)
+
+@export(nemi_fdg_link_failure) fn link_failure(kind, status: int, late: bool, trouble, origin: str) -> [str] = agent_link.failure(kind, status, late, trouble, origin)
+
+@export(nemi_fdg_link_module) fn link_module(payload: str) -> str = agent_link.module_digest(payload)
+
+@export(nemi_fdg_link_kinds) fn link_kinds() -> [str] = agent_link.kinds()
+
+@export(nemi_fdg_link_options) fn link_options(options: [str]) -> bool = agent_link.are_options(options)
+
+@export(nemi_fdg_link_signed_text) fn link_signed_text(texts: [str], numbers: [u64]) -> str = agent_link.signed_text(texts, numbers)
+
+@export(nemi_fdg_link_signed) fn link_signed(texts: [str], numbers: [u64], payload: [u8]) -> bool = agent_link.is_signed(texts, numbers, payload)
+
+// ---- World Processes in maps, see engine/world/fledge/ProcessForms.h
+
+@export(nemi_fdg_process_group) fn process_group(id: str) -> int = process_forms.group_of(id)
+
+@export(nemi_fdg_process_usual) fn process_usual(id: str) -> str = process_forms.usual(id)
+
+@export(nemi_fdg_process_target) fn process_target(id, key: str) -> str = process_forms.target_of(id, key)
+
+@export(nemi_fdg_process_bounds) fn process_bounds(id, key: str) -> [long] = process_forms.bounds_of(id, key)
+
+@export(nemi_fdg_process_needed) fn process_needed(id, key: str) -> [str] = process_forms.needed_with(id, key)
+
+@export(nemi_fdg_process_value) fn process_value(id, key: str, texts: [u8], spots: [game_data.TextSpot]) -> bool {
+	return process_forms.is_value(id, key, _listed(texts, spots), game_rows.At { row: 0 })
+}
+
+@export(nemi_fdg_process_wrong) fn process_wrong(id: str, texts: [u8], spots: [game_data.TextSpot]) -> str {
+	return process_forms.wrong_with(id, _listed(texts, spots), game_rows.At { row: 0 })
+}

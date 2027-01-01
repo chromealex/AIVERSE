@@ -1,0 +1,90 @@
+// Fingers on a screen as controls: each one has a place 0 to 31 as long as it is down, and two of them together move, pinch and turn.
+use math
+
+value struct TouchFinger {
+	id: long
+	x: f32
+	y: f32
+	down: bool
+}
+
+// Of the two fingers at the last event.
+value struct TouchPair {
+	distance: f32
+	x: f32 // the middle between them
+	y: f32
+	angle: f32
+	known: bool
+}
+
+value struct TouchStep {
+	x: f32 // how far this finger moved
+	y: f32
+	pinch: f32
+	pair_x: f32
+	pair_y: f32
+	twist: f32
+	place: int // of the finger; -1: nobody hears of this event
+}
+
+const BEGIN = 0
+
+const MOVE = 1
+
+const END = 2
+
+const CANCEL = 3
+
+fn _place(fingers: [TouchFinger], id: long) -> int {
+	for i in 0..len(fingers) { if fingers[i].down&&fingers[i].id==id { return i } }
+	return -1
+}
+
+fn step(fingers: [TouchFinger], pair: [TouchPair], kind: int, id: long, x, y: f32) -> TouchStep {
+	var out = TouchStep { x: 0.0, y: 0.0, pinch: 0.0, pair_x: 0.0, pair_y: 0.0, twist: 0.0, place: -1 }
+	var place = _place(fingers, id)
+	if kind==BEGIN {
+		if place>=0 { return out } // the same finger again
+		for i in 0..len(fingers) { if place<0&&!fingers[i].down { place = i } }
+		if place<0 { return out }
+	} else {
+		if place<0 { return out }
+		if kind!=CANCEL {
+			out.x = x-fingers[place].x
+			out.y = y-fingers[place].y
+		}
+	}
+	out.place = place
+	fingers[place] = TouchFinger { id, x, y, down: kind<END }
+	let now = _pair(fingers)
+	// no jump when the second finger comes or goes
+	if kind==MOVE&&now.known&&pair[0].known {
+		out.pinch = now.distance-pair[0].distance
+		out.pair_x = now.x-pair[0].x
+		out.pair_y = now.y-pair[0].y
+		let turn = now.angle-pair[0].angle
+		let pi: f32 = 3.1415927
+		out.twist = turn>pi ? turn-2.0*pi : turn<-pi ? turn+2.0*pi : turn
+	}
+	pair[0] = now
+	return out
+}
+
+// Known while exactly two are down; the one with the lower id counts as the first.
+fn _pair(fingers: [TouchFinger]) -> TouchPair {
+	var a = -1
+	var b = -1
+	var n = 0
+	for i in 0..len(fingers) {
+		if !fingers[i].down { continue }
+		n += 1
+		if a<0 { a = i } else { b = i }
+	}
+	if n!=2 { return TouchPair { distance: 0.0, x: 0.0, y: 0.0, angle: 0.0, known: false } }
+	let swap = fingers[b].id<fingers[a].id
+	let p = fingers[swap ? b : a]
+	let q = fingers[swap ? a : b]
+	let dx = p.x-q.x
+	let dy = p.y-q.y
+	return TouchPair { distance: math.hypot(dx, dy), x: (p.x+q.x)*0.5, y: (p.y+q.y)*0.5, angle: math.atan2(dy, dx), known: true }
+}

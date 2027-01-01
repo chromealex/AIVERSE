@@ -1,0 +1,604 @@
+// Heat in matter (engine/world/heat/HeatField.h): blocks of ice, metal, wax or lava conduct, melt, run down, freeze again and
+// boil away. Every filled cell keeps its energy and its temperature follows from it, so melting takes the latent heat of the
+// material. What one cell loses its neighbour gains to the last unit. Whole numbers only: the same on every machine and on
+// the GPU (engine/compute/shaders/heat.fdg).
+use math
+
+struct Material {
+	name: str
+	numbers: Traits
+}
+
+@c struct Traits {
+	capacity, liquid_capacity: f32 // MJ/(m3 K)
+	melts, latent: f32 // K, MJ/m3; melts 0: never here
+	boils, vapour: f32 // K, MJ/m3; boils 0: never here
+	conducts, liquid_conducts: f32 // W/(m K)
+	stiff: int // ticks per step of the liquid
+	colour, liquid_colour: int
+}
+
+// The value of a cell is the place here + 1; 0 is air.
+fn materials() -> [Material] {
+	let out: [Material] = []
+	//             solid liquid melts   latent  boils  vapour  conduct        stiff
+	_add(out, "ice", 1.93, 4.18, 273.0, 306.0, 373.0, 2257.0, 2.2, 3.5, 1, 0xcfeeff, 0x3f9fd0) // liquid water is stirred by its own flow
+	_add(out, "snow", 0.60, 4.18, 273.0, 100.0, 373.0, 700.0, 0.25, 3.5, 1, 0xf6fbff, 0x3f9fd0)
+	_add(out, "wax", 1.90, 1.75, 330.0, 180.0, 0.0, 0.0, 0.35, 0.6, 4, 0xf3dfae, 0xffc861)
+	_add(out, "chocolate", 2.00, 2.10, 306.0, 60.0, 0.0, 0.0, 0.30, 0.5, 6, 0x5a3220, 0x74432a)
+	_add(out, "lead", 1.45, 1.50, 601.0, 260.0, 0.0, 0.0, 35.0, 16.0, 1, 0x7f8790, 0xb9c4cc)
+	_add(out, "aluminium", 2.43, 2.60, 933.0, 1070.0, 0.0, 0.0, 235.0, 90.0, 1, 0xc4ccd4, 0xffb27a)
+	_add(out, "gold", 2.49, 2.60, 1337.0, 1220.0, 0.0, 0.0, 315.0, 105.0, 1, 0xf2c14e, 0xffd27a)
+	_add(out, "iron", 3.54, 5.50, 1811.0, 1940.0, 0.0, 0.0, 60.0, 35.0, 2, 0x6d747c, 0xffb050)
+	_add(out, "glass", 2.10, 2.90, 1400.0, 300.0, 0.0, 0.0, 1.1, 4.0, 10, 0xbfe6ea, 0xff9a55)
+	_add(out, "basalt", 2.70, 3.30, 1450.0, 1100.0, 0.0, 0.0, 1.7, 5.0, 12, 0x3a3634, 0xff5a1f)
+	_add(out, "stone", 2.10, 2.10, 0.0, 0.0, 0.0, 0.0, 2.5, 2.5, 1, 0x8e8a84, 0x8e8a84)
+	_add(out, "sand", 1.30, 1.30, 0.0, 0.0, 0.0, 0.0, 0.4, 0.4, 1, 0xd9c08a, 0xd9c08a)
+	_add(out, "wood", 1.10, 1.10, 0.0, 0.0, 0.0, 0.0, 0.15, 0.15, 1, 0xa9743f, 0xa9743f)
+	return out
+}
+
+fn _add(out: [Material], name: str, capacity, liquid_capacity, melts, latent, boils, vapour, conducts, liquid_conducts: f32, stiff, colour, liquid_colour: int) {
+	push(out, Material { name, numbers: Traits { capacity, liquid_capacity, melts, latent, boils, vapour, conducts, liquid_conducts, stiff, colour, liquid_colour } })
+}
+
+@c struct Config {
+	nx, ny, nz: int // cells, y up
+	cell, seconds, speed: f32
+	ambient, exchange: f32
+	warm_ground, drains: bool
+}
+
+// The numbers of one material that a step needs. Unit of energy: 100 J/m3, of temperature: 1/16 K.
+@c struct Law {
+	solid_rate, liquid_rate: int // temperature = ((energy>>6)*rate)>>11
+	melts, melt_from, melt_to: int // temperature; energy at the start and the end of melting
+	boils, boil_from, boil_to: int // boils 0: never
+	solid_flow, liquid_flow: int // conductance, 0 to MOST_FLOW
+}
+
+const MOST_FLOW = 16384
+const KELVIN = 16
+const MOST_ENERGY = 268435456
+const MOST_CELLS = 1048576
+const HOTTEST = 4000.0
+const REACH = 16 // cells that a liquid looks for an edge
+
+// One field, in the memory of the caller. `laws` begins with that of air, `was` says which cells were liquid after the last step.
+struct Field {
+	c: Config
+	laws: [Law]
+	matter, was: [u8]
+	energy, air, flow: [int] // the last two: temperature and conductance of the air in each cell
+}
+
+struct Report {
+	melted, frozen, boiled, moved, fell, drained: int
+}
+
+fn _rounded(v: f64, low, high: int) -> int = int(min(max(math.round(v), f64(low)), f64(high)))
+
+// Why there is no field like this; empty if there is one.
+fn problem(c: Config) -> str {
+	for v in [c.nx, c.ny, c.nz] {
+		if v<1||v>1024 { return "heat: size of 1 to 1024 cells in every direction" }
+	}
+	if long(c.nx)*c.ny*c.nz>MOST_CELLS { return "heat: more than 1048576 cells" }
+	if !(c.cell>=0.01&&c.cell<=10.0) { return "heat: cell of 0.01 to 10 metres" }
+	if !(c.seconds>0.0&&c.seconds<=1.0&&c.speed>0.0&&c.speed<=100000.0) { return "heat: step of 0 to 1 second, speed of 0 to 100000" }
+	if !(c.ambient>=0.0&&c.ambient<=HOTTEST&&c.exchange>=0.0&&c.exchange<=1000.0) { return "heat: ambient of 0 to 4000 K, airExchange of 0 to 1000" }
+	return ""
+}
+
+fn _energy_for(temperature, rate: int) -> int = int(((long(temperature)<<11)+rate-1)/rate<<6)
+fn _rate(megajoules: f32) -> int = _rounded(209715200.0/(f64(megajoules)*1e6), 1, 4096)
+
+struct Rates {
+	laws: [Law]
+	passes: int
+	still: int // conductance of still air
+}
+
+// `used` has a bit for each material that was ever in the field: the best conductor sets the number of passes.
+fn rates(c: Config, used: int) -> Rates {
+	let all = materials()
+	let step = f64(c.seconds)*f64(c.speed)/100.0/16.0*256.0
+	let area = f64(c.cell)*f64(c.cell)
+	var most = f64(c.exchange)*20.0/f64(c.cell)*step
+	for i in 0..len(all) {
+		let m = all[i].numbers
+		if (used>>i)&1!=0 { most = max(most, f64(max(m.conducts, m.liquid_conducts))/area*step) }
+	}
+	let passes = int(min(max(math.ceil(most/f64(MOST_FLOW)), 1.0), 16.0)) // beyond that metals simply conduct less
+	let laws = [Law { solid_rate: 0, liquid_rate: 0, melts: 0, melt_from: 0, melt_to: 0, boils: 0, boil_from: 0, boil_to: 0, solid_flow: 0, liquid_flow: 0 }]
+	for material in all {
+		let m = material.numbers
+		let solid = _rate(m.capacity)
+		let liquid = _rate(m.liquid_capacity)
+		let melts = m.melts>0.0
+		let at = melts ? int(m.melts)*KELVIN : 1048576
+		let from = melts ? _energy_for(at, solid) : MOST_ENERGY
+		let to = from+int(f64(m.latent)*1e6/100.0)
+		let boils = int(m.boils)*KELVIN
+		let steam = boils>0 ? to+_energy_for(boils-at, liquid) : 0
+		push(laws, Law {
+			solid_rate: solid, liquid_rate: liquid, melts: at, melt_from: from, melt_to: to,
+			boils: boils, boil_from: steam, boil_to: boils>0 ? steam+int(f64(m.vapour)*1e6/100.0) : 0,
+			solid_flow: _flow(f64(m.conducts)/area*step/f64(passes), solid),
+			liquid_flow: _flow(f64(m.liquid_conducts)/area*step/f64(passes), liquid)
+		})
+	}
+	return Rates { laws, passes, still: _rounded(f64(c.exchange)/f64(c.cell)*step/f64(passes), 0, MOST_FLOW) }
+}
+
+fn _flow(v: f64, rate: int) -> int = _rounded(v, 1, min(MOST_FLOW, 33554432/(6*rate)))
+
+fn outside(c: Config) -> int = _rounded(f64(c.ambient)*16.0, 0, 64000)
+
+fn index(c: Config, x, y, z: int) -> int = x+c.nx*(y+c.ny*z)
+fn inside(c: Config, x, y, z: int) -> bool = x>=0&&y>=0&&z>=0&&x<c.nx&&y<c.ny&&z<c.nz
+fn melted(f: Field, i: int) -> f32 {
+	if f.matter[i]==0 { return 0.0 }
+	let l = f.laws[f.matter[i]]
+	let e = f.energy[i]
+	if l.melt_to<=l.melt_from { return e>=l.melt_to ? 1.0 : 0.0 }
+	return min(max(f32(e-l.melt_from)/f32(l.melt_to-l.melt_from), 0.0), 1.0)
+}
+
+fn _middle(l: Law) -> int = l.melt_from+(l.melt_to-l.melt_from)/2
+fn liquid(f: Field, i: int) -> bool = f.matter[i]!=0&&f.energy[i]>=_middle(f.laws[f.matter[i]])
+
+fn energy_at(l: Law, kelvin: f32) -> int {
+	let t = _rounded(f64(kelvin)*16.0, 0, 64000)
+	if t<=l.melts { return min(_energy_for(t, l.solid_rate), l.melt_from) }
+	return l.melt_to+_energy_for((l.boils>0 ? min(t, l.boils) : t)-l.melts, l.liquid_rate)
+}
+
+// Fills the cells from (x0, y0, z0) to before (x1, y1, z1), all inside the field.
+fn fill(f: Field, x0, y0, z0, x1, y1, z1, material: int, kelvin: f32) {
+	let energy = material==0 ? 0 : energy_at(f.laws[material], kelvin)
+	let melted = material!=0&&energy>=_middle(f.laws[material])
+	for z in z0..z1 {
+		for y in y0..y1 {
+			for i in index(f.c, x0, y, z)..index(f.c, x1, y, z) {
+				f.matter[i] = material
+				f.energy[i] = energy
+				f.was[i] = int(melted)
+			}
+		}
+	}
+}
+
+// Hot or cold air around a point, in cells; `wind` times the exchange of still air.
+fn blow(f: Field, still: int, x, y, z, radius, kelvin, wind: f32) {
+	let r = max(radius, 0.5)
+	let c = f.c
+	let t = f64(min(max(kelvin, 0.0), HOTTEST))*16.0
+	for k in max(0, int(floor(z-r)))..min(c.nz-1, int(math.ceil(f64(z+r))))+1 {
+		for j in max(0, int(floor(y-r)))..min(c.ny-1, int(math.ceil(f64(y+r))))+1 {
+			for i in max(0, int(floor(x-r)))..min(c.nx-1, int(math.ceil(f64(x+r))))+1 {
+				let dx = f32(i)+0.5-x
+				let dy = f32(j)+0.5-y
+				let dz = f32(k)+0.5-z
+				let d = sqrt(dx*dx+dy*dy+dz*dz)/r
+				if d>=1.0 { continue }
+				let at = index(c, i, j, k)
+				let part = f64(min(f32(1.0), f32(1.5)*(1.0-d)))
+				f.air[at] += _rounded((t-f64(f.air[at]))*part, -1048576, 1048576)
+				f.flow[at] = max(f.flow[at], _rounded(f64(still)*(1.0+f64(wind-1.0)*part), 0, MOST_FLOW))
+			}
+		}
+	}
+}
+
+// Temperature of matter with the energy h.
+fn temperature_at(l: Law, h: int) -> int {
+	let most = l.boils!=0 ? l.boils-l.melts : 1048576
+	return unchecked(min(((h>>6)*l.solid_rate)>>11, l.melts)+min(((max(h-l.melt_to, 0)>>6)*l.liquid_rate)>>11, most))
+}
+
+fn temperature(f: Field, i: int) -> int = f.matter[i]==0 ? f.air[i] : temperature_at(f.laws[f.matter[i]], f.energy[i])
+
+// Temperature and conductance of the matter in the cells from..to of one row; `row` and `wide` are the places of its first cell in the
+// arrays of the field and in those with a border.
+fn _states(f: Field, row, wide, from, to: int, t, g: [int]) {
+	let matter = f.matter
+	let energy = f.energy
+	var x = from
+	while x<to {
+		let m = matter[row+x]
+		var end = x+1
+		while end<to&&matter[row+end]==m { end += 1 }
+		if m!=0 { _matter(f.laws[m], energy, row, wide, x, end, t, g) }
+		x = end
+	}
+}
+
+// The same for cells of one material.
+fn _matter(l: Law, energy: [int], row, wide, from, to: int, t, g: [int]) {
+	let half = _middle(l)-1
+	let cold = l.solid_flow
+	let other = l.solid_flow^l.liquid_flow
+	for x in from..to {
+		let h = energy[row+x]
+		t[wide+x] = temperature_at(l, h)
+		g[wide+x] = cold^(other&unchecked(half-h)>>31)
+	}
+}
+
+// What a cell gets from a neighbour. Towards zero, so both see the same number.
+fn _gain(own, flow, other, others_flow: int) -> int = unchecked((other-own)*min(others_flow, flow)/256)
+
+// What the cells from..to of one row gain from their six neighbours, two at a time: the C compiler makes SIMD of a loop only if it has
+// few arrays, each place is its variable plus a number that stays the same, and arrays are read outside of `unchecked`.
+fn _exchange(f: Field, row, wide, wx, wxy, from, to: int, whole: bool, t, g, sums: [int]) {
+	_pair(t, g, sums, wide, wide-1, wide+1, from, to)
+	_pair_more(t, g, sums, wide, wide-wx, wide+wx, from, to)
+	_pair_more(t, g, sums, wide, wide-wxy, wide+wxy, from, to)
+	let energy = f.energy
+	if whole {
+		for x in from..to {
+			let old = energy[row+x]
+			let sum = sums[x]
+			energy[row+x] = unchecked(old+sum)
+		}
+	} else {
+		let matter = f.matter
+		for x in from..to {
+			let old = energy[row+x]
+			let sum = sums[x]
+			let m = int(matter[row+x])
+			energy[row+x] = unchecked(old+(sum&-m>>31)) // nothing for air
+		}
+	}
+}
+
+fn _pair(t, g, sums: [int], own, a, b, from, to: int) {
+	for x in from..to {
+		let warm = t[own+x]
+		let flow = g[own+x]
+		let p = _gain(warm, flow, t[a+x], g[a+x])
+		let q = _gain(warm, flow, t[b+x], g[b+x])
+		sums[x] = unchecked(p+q)
+	}
+}
+
+fn _pair_more(t, g, sums: [int], own, a, b, from, to: int) {
+	for x in from..to {
+		let warm = t[own+x]
+		let flow = g[own+x]
+		let p = _gain(warm, flow, t[a+x], g[a+x])
+		let q = _gain(warm, flow, t[b+x], g[b+x])
+		let two = unchecked(p+q)
+		sums[x] = unchecked(sums[x]+two)
+	}
+}
+
+// Of a row of cells: where its matter begins and ends, and its material, or -1 if there are several or gaps.
+value struct _Row {
+	from, to, material: int
+}
+
+fn _row(matter: [u8], row, n: int) -> _Row {
+	var from = 0
+	if matter[row]==0 {
+		var mask = 0
+		for x in 0..n { mask = mask|int(matter[row+x]) }
+		if mask==0 { return _Row { from: 0, to: 0, material: 0 } }
+		while matter[row+from]==0 { from += 1 }
+	}
+	var to = n
+	while matter[row+to-1]==0 { to -= 1 }
+	let core = int(matter[row+from])
+	var mix = 0
+	for x in from..to { mix = mix|(int(matter[row+x])^core) }
+	return _Row { from, to, material: mix==0 ? core : -1 }
+}
+
+// Consecutive rows often belong to one slab. Compare only the material
+// bytes: the energies, air and phase of every cell remain independent.
+fn _same_row(matter: [u8], row, n: int) -> bool {
+	let previous = row-n
+	var different = 0
+	for x in 0..n { different = different|(matter[previous+x]^matter[row+x]) }
+	return different==0
+}
+
+// Heat of one step between all cells. Each scratch array has (nx+2)(ny+2)(nz+2) entries.
+// Every temperature and flow used by an exchange is set here, even when reusing the arrays.
+fn conduct(f: Field, passes, still: int, t, g: [int]) {
+	let c = f.c
+	let wx = c.nx+2
+	let wxy = wx*(c.ny+2)
+	let around = outside(c)
+	let ground = c.warm_ground ? still : 0
+	// Only rows containing matter exchange heat. Air in the others is read solely
+	// by a neighbouring row, never diagonally. Scratch from a previous field may
+	// remain everywhere else, including the corners of the padded volume.
+	let rows = array(c.nz*c.ny, _Row { from: 0, to: 0, material: 0 })
+	for k in 0..len(rows) {
+		let row = k*c.nx
+		rows[k] = k!=0&&_same_row(f.matter, row, c.nx) ? rows[k-1] : _row(f.matter, row, c.nx)
+	}
+	for z in 0..c.nz {
+		for y in 0..c.ny {
+			let k = z*c.ny+y
+			let r = rows[k]
+			let row = k*c.nx
+			let wide = 1+wx*(y+1)+wxy*(z+1)
+			if r.material==0 {
+				if (y>0&&rows[k-1].material!=0)||(y+1<c.ny&&rows[k+1].material!=0)||
+					(z>0&&rows[k-c.ny].material!=0)||(z+1<c.nz&&rows[k+c.ny].material!=0) {
+					_air(f, row, wide, c.nx, t, g)
+				}
+				continue
+			}
+			if r.material<0 { _air(f, row, wide, c.nx, t, g) } else {
+				if r.from>0 { _air(f, row, wide, r.from, t, g) }
+				if r.to<c.nx { _air(f, row+r.to, wide+r.to, c.nx-r.to, t, g) }
+			}
+			if r.from==0 { _side(f, t, g, 0, y, z, -1) }
+			if r.to==c.nx { _side(f, t, g, c.nx-1, y, z, 1) }
+			if y==0 {
+				for x in 0..c.nx {
+					t[wide-wx+x] = around
+					g[wide-wx+x] = ground
+				}
+			}
+			if y+1==c.ny { _air(f, row, wide+wx, c.nx, t, g) }
+			if z==0 { _air(f, row, wide-wxy, c.nx, t, g) }
+			if z+1==c.nz { _air(f, row, wide+wxy, c.nx, t, g) }
+		}
+	}
+	let sums = array(c.nx, 0)
+	for _ in 0..passes {
+		for k in 0..len(rows) {
+			let r = rows[k]
+			if r.from==r.to { continue }
+			let row = c.nx*k
+			let wide = 1+wx*(k%c.ny+1)+wxy*(k/c.ny+1)
+			if r.material>0 { _matter(f.laws[r.material], f.energy, row, wide, r.from, r.to, t, g) } else { _states(f, row, wide, r.from, r.to, t, g) }
+		}
+		for k in 0..len(rows) {
+			let r = rows[k]
+			if r.from==r.to { continue }
+			_exchange(f, c.nx*k, 1+wx*(k%c.ny+1)+wxy*(k/c.ny+1), wx, wxy, r.from, r.to, r.material>0, t, g, sums)
+		}
+	}
+}
+
+// The air of n cells of a row.
+fn _air(f: Field, row, wide, n: int, t, g: [int]) {
+	let air = f.air
+	let flow = f.flow
+	for x in 0..n { t[wide+x] = air[row+x] }
+	for x in 0..n { g[wide+x] = flow[row+x] }
+}
+
+fn _side(f: Field, t, g: [int], x, y, z, step: int) {
+	let i = index(f.c, x, y, z)
+	let o = x+1+(f.c.nx+2)*(y+1+(f.c.ny+2)*(z+1))+step
+	t[o] = f.air[i]
+	g[o] = f.flow[i]
+}
+
+fn _swap(f: Field, a, b: int) {
+	let m = f.matter[a]
+	f.matter[a] = f.matter[b]
+	f.matter[b] = m
+	let e = f.energy[a]
+	f.energy[a] = f.energy[b]
+	f.energy[b] = e
+	let w = f.was[a]
+	f.was[a] = f.was[b]
+	f.was[b] = w
+}
+
+fn _empty(f: Field, i: int) {
+	f.matter[i] = 0
+	f.energy[i] = 0
+	f.was[i] = 0
+}
+
+// Puts the first cell of each run of loose cells in from..to on the list.
+fn _runs(loose: [u8], open: [int], from, to: int) {
+	var before = 0
+	for i in from..to {
+		let now = int(loose[i])
+		if now>before { push(open, i) }
+		before = now
+	}
+}
+
+// Solid pieces that nothing holds sink by one cell. The ground, and liquid below, hold.
+fn _fall(f: Field, r: Report) {
+	let c = f.c
+	let matter = f.matter
+	let was = f.was
+	let loose: [u8] = array(len(matter), 0)
+	for i in 0..len(matter) {
+		let solid = matter[i]!=0&&was[i]==0
+		loose[i] = int(solid)
+	}
+	// `loose` keeps 1 for each solid cell that nothing holds. What is held spreads along whole rows of cells.
+	let layer = c.nx*c.ny
+	let open: [int] = []
+	for z in 0..c.nz {
+		_runs(loose, open, index(c, 0, 0, z), index(c, c.nx, 0, z))
+		for i in index(c, 0, 1, z)..index(c, 0, c.ny, z) {
+			if loose[i]&was[i-c.nx]!=0 { push(open, i) }
+		}
+	}
+	while len(open)>0 {
+		let i = pop(open)
+		if loose[i]==0 { continue }
+		let row = i-i%c.nx
+		var from = i
+		while from>row&&loose[from-1]!=0 { from -= 1 }
+		var to = i+1
+		while to<row+c.nx&&loose[to]!=0 { to += 1 }
+		for k in from..to { loose[k] = 0 }
+		let y = i/c.nx%c.ny
+		let z = i/layer
+		if y>0 { _runs(loose, open, from-c.nx, to-c.nx) }
+		if y+1<c.ny { _runs(loose, open, from+c.nx, to+c.nx) }
+		if z>0 { _runs(loose, open, from-layer, to-layer) }
+		if z+1<c.nz { _runs(loose, open, from+layer, to+layer) }
+	}
+	if !any(loose, v => v!=0) { return }
+	for y in 1..c.ny {
+		for z in 0..c.nz {
+			for i in index(c, 0, y, z)..index(c, c.nx, y, z) {
+				if loose[i]!=0&&matter[i-c.nx]==0 {
+					_swap(f, i, i-c.nx)
+					r.fell += 1
+				}
+			}
+		}
+	}
+}
+
+fn _free(f: Field, x, y, z: int) -> bool = inside(f.c, x, y, z)&&f.matter[index(f.c, x, y, z)]==0
+
+// Liquid cells fall, else step towards the nearest edge within reach (an open side is one), else spread when more liquid stands on them.
+fn _run(f: Field, tick: long, r: Report) {
+	let c = f.c
+	let stiff = map(materials(), m => m.numbers.stiff)
+	let matter = f.matter
+	let was = f.was
+	let done: [u8] = array(len(matter), 0)
+	for y in 0..c.ny {
+		for z in 0..c.nz {
+			let row = index(c, 0, y, z)
+			var liquid = 0
+			for x in 0..c.nx { liquid = liquid|int(was[row+x]) }
+			if liquid==0 { continue }
+			for x in 0..c.nx {
+				let i = row+x
+				if was[i]==0||matter[i]==0||done[i]!=0||tick%stiff[f.matter[i]-1]!=0 { continue }
+				var to = i
+				var away = false // over the side of an open volume
+				if _free(f, x, y-1, z) {
+					to = i-c.nx
+				} else {
+					let turn = int((((long(i)*2654435761&0xffffffff)>>13)+tick)&3)
+					var best = REACH+1
+					for k in 0..4 {
+						let d = (turn+k)&3
+						let dx = d==0 ? 1 : d==2 ? -1 : 0
+						let dz = d==1 ? 1 : d==3 ? -1 : 0
+						for s in 1..best {
+							let out = c.drains&&!inside(c, x+dx*s, y, z+dz*s)
+							if !out&&!_free(f, x+dx*s, y, z+dz*s) { break }
+							if out||_free(f, x+dx*s, y-1, z+dz*s) {
+								best = s
+								away = out&&s==1
+								if !away { to = index(c, x+dx, y, z+dz) }
+								break
+							}
+						}
+					}
+					if to==i&&!away&&y+1<c.ny&&f.was[i+c.nx]!=0 {
+						for k in 0..4 {
+							let d = (turn+k)&3
+							let dx = d==0 ? 1 : d==2 ? -1 : 0
+							let dz = d==1 ? 1 : d==3 ? -1 : 0
+							if _free(f, x+dx, y, z+dz) {
+								to = index(c, x+dx, y, z+dz)
+								break
+							}
+						}
+					}
+				}
+				if away {
+					_empty(f, i)
+					r.drained += 1
+				} else if to!=i {
+					_swap(f, i, to)
+					done[to] = 1
+					r.moved += 1
+				}
+			}
+		}
+	}
+}
+
+// Melting, freezing and boiling after the heat has moved, then what falls and runs.
+fn settle(f: Field, tick: long) -> Report {
+	let r = Report { melted: 0, frozen: 0, boiled: 0, moved: 0, fell: 0, drained: 0 }
+	let matter = f.matter
+	let energy = f.energy
+	let was = f.was
+	let melts = map(f.laws, l => _middle(l))
+	let boils = map(f.laws, l => l.boils!=0 ? l.boil_to : 2147483647)
+	for i in 0..len(matter) {
+		let m = matter[i]
+		if m==0 { continue }
+		let e = energy[i]
+		if e>=boils[m] {
+			_empty(f, i)
+			r.boiled += 1
+			continue
+		}
+		let now = int(e>=melts[m])
+		if now!=was[i] {
+			was[i] = now
+			if now!=0 { r.melted += 1 } else { r.frozen += 1 }
+		}
+	}
+	// from here `was` tells which cells are liquid
+	if tick%2==0 { _fall(f, r) }
+	_run(f, tick, r)
+	return r
+}
+
+// Whether saved cells can be ones of this field.
+fn sound(matter: [u8], energy: [int]) -> bool {
+	let most = len(materials())
+	for i in 0..len(matter) {
+		if matter[i]>most||energy[i]<0||energy[i]>MOST_ENERGY { return false }
+	}
+	return true
+}
+
+fn checksum(matter: [u8], energy: [int]) -> u64 {
+	var h: u64 = 1469598103934665603
+	for i in 0..len(matter) {
+		h = (h^u64(matter[i]))*1099511628211
+		h = (h^u64(energy[i]))*1099511628211
+	}
+	return h
+}
+
+fn _field(nx, ny, nz: int, used: int) -> Field {
+	let c = Config { nx, ny, nz, cell: 0.1, seconds: 0.05, speed: 60.0, ambient: 293.0, exchange: 0.0, warm_ground: false, drains: false }
+	let n = nx*ny*nz
+	return Field { c, laws: rates(c, used).laws, matter: array(n, 0), was: array(n, 0), energy: array(n, 0), air: array(n, outside(c)), flow: array(n, 0) }
+}
+
+test "heat between two metals stays" {
+	let f = _field(8, 3, 3, 0b10100000)
+	fill(f, 0, 0, 0, 4, 3, 3, 8, 1200.0)
+	fill(f, 4, 0, 0, 8, 3, 3, 6, 300.0)
+	let before = sum(f.energy)
+	let t = array((f.c.nx+2)*(f.c.ny+2)*(f.c.nz+2), 0)
+	let g = copy(t)
+	for _ in 0..200 { conduct(f, 4, 0, t, g) }
+	assert sum(f.energy)==before
+	assert temperature(f, 0)<1200*KELVIN&&temperature(f, 7)>300*KELVIN
+}
+
+test "water runs down and a cut beam falls" {
+	let f = _field(6, 4, 6, 1025)
+	fill(f, 2, 1, 2, 4, 3, 4, 1, 300.0)
+	var fell = 0
+	for tick in 0..60 { settle(f, tick) }
+	assert count(f.matter, m => m!=0)==8
+	for z in 0..6 {
+		for x in 0..6 { assert f.matter[index(f.c, x, 2, z)]==0 }
+	}
+	let g = _field(4, 4, 1, 1024)
+	fill(g, 0, 2, 0, 4, 3, 1, 11, 293.0)
+	for tick in 0..4 { fell += settle(g, tick).fell }
+	assert fell==8
+}

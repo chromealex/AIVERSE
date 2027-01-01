@@ -49,60 +49,6 @@ inline uint16_t stateKind(const AnatomyBodyState&) noexcept {
     return kAnatomyRecordKindBody;
 }
 
-// Structural validity check (without profile); full semantic checks use AnatomyProfileValidator.
-inline bool valid(const AnatomyBodyState& s) noexcept {
-    if (s.profileId <= 0 || s.profileVersion == 0 ||
-        s.nextFragmentId == 0 || s.nextWoundId == 0) {
-        return false;
-    }
-    if (s.zones.empty() || s.zones.size() > kAnatomyMaxZones) {
-        return false;
-    }
-    if (s.activeFragments.size() > kAnatomyMaxActiveFragments ||
-        s.wounds.size() > kAnatomyMaxPersistentWounds) {
-        return false;
-    }
-    for (const auto& [zoneId, zs] : s.zones) {
-        if (zoneId <= 0 || zs.layerIntegrity.empty() ||
-            zs.layerIntegrity.size() > kAnatomyMaxLayersPerZone ||
-            zs.exposedLayerIndex > zs.layerIntegrity.size() ||
-            zs.accumulatedTraumaMilli < 0 ||
-            (zs.gibbed && !zs.detached)) {
-            return false;
-        }
-        for (int32_t integrity : zs.layerIntegrity) {
-            if (integrity < 0 || integrity > kAnatomyMaxLayerIntegrity) {
-                return false;
-            }
-        }
-    }
-    uint64_t prevId = 0;
-    for (const auto& frag : s.activeFragments) {
-        if (frag.fragmentId == 0 || frag.fragmentId >= s.nextFragmentId ||
-            frag.fragmentId <= prevId || frag.rootZoneId <= 0) {
-            return false;
-        }
-        prevId = frag.fragmentId;
-    }
-    uint64_t prevWoundId = 0;
-    for (const auto& w : s.wounds) {
-        if (w.woundId == 0 || w.woundId >= s.nextWoundId ||
-            w.woundId <= prevWoundId || w.zoneId <= 0 ||
-            !s.zones.contains(w.zoneId) ||
-            !isValidWoundKind(w.kind) || !isValidDamageType(w.damageType) ||
-            !isValidLayerKind(w.exposedKind) ||
-            !policyBounded(w.localPoint) || !policyBounded(w.localNormal) ||
-            !policyBounded(w.exitLocalPoint) ||
-            w.radiusMilli <= 0 || w.radiusMilli > 2000 ||
-            w.depthMilli < 0 || w.depthMilli > 2000 ||
-            w.severityMilli < 0 || w.severityMilli > kAnatomyMilliScale) {
-            return false;
-        }
-        prevWoundId = w.woundId;
-    }
-    return true;
-}
-
 class AnatomySerializer final {
 public:
     static std::string save(const AnatomyProfileDef& profile, AnatomyBodyState state) {

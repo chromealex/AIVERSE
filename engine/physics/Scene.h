@@ -230,6 +230,7 @@ public:
     }
 
 private:
+    friend struct SceneSweep;   // SceneSweep.cpp
     struct RuntimeWeld { b3JointId id{}; };
     // Wire handle generations and native mesh lifetime only.
     struct Slot {

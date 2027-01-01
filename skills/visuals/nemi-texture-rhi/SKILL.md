@@ -90,7 +90,7 @@ complete guttered RGBA8/sRGB page using `stage(VirtualPageKey, bytes, size)`.
 `drain()` submits bounded GPU page copies, publishes the page table
 after successful completion, and only then exposes updated mappings.
 `physicalAtlas()` and `pageTableTexture()` are the shader inputs.
-`engine/gfx/VirtualTextureSampling.h` contains GLSL and Metal helpers.
+`engine/render/shaders/virtual_pages.fdg` has the functions that read them: write `use virtual_pages` in a `.fdg` shader.
 Stale mappings are invalidated before LRU reuses a physical slot;
 a failed table/upload quarantines the entire atlas. This is not hardware
 sparse residency, automatic GPU feedback, or disk streaming.
@@ -346,10 +346,10 @@ result arrives and never queues these into authoritative ECS.
   `render::uploadModel(dev,model)`. This creates a downsampled RGBA8
   `Image::tex` plus a **full-resolution R8** `Image::virtualAlphaMask`
   with the source image's wrap/filter/mip settings.
-- `ModelShaders.h` uses the `VIRTUAL_ALPHA_MASK` variant and
+- `model_draw.fdg` uses the `VIRTUAL_ALPHA_MASK` variant and
   `tex15.r` for full-resolution alpha clipping in colour, shadow,
   selection and LOD paths. Rigid feedback uses the red-channel
-  `VirtualTextureFeedbackProgram` variant; deformed feedback
+  programs of `page_requests.fdg`; deformed feedback
   selects tex15.r through its U6 policy. Never downsample a cutout
   and then test alpha from the coarse RGBA8 fallback.
 - This optimization is **off by default** and excludes Shader Graph,
@@ -428,7 +428,7 @@ result arrives and never queues these into authoritative ECS.
   Independent domains can sample their own VT atlas in one colour
   scene; GPU ICB/MDI still require homogeneity within each group.
 - Historical code fix: `injectModelVirtualTextureSampling` must match
-  current `ModelShaders.h` Metal signature, including the optional
+  current `model_draw.fdg` Metal signature, including the optional
   R8 `VIRTUAL_ALPHA_MASK` arguments after `GI_FARGS`.
   Do not restore the obsolete `GI_FARGS) {` assumption.
 - New functionality is committed but uncompiled; compile C++,
@@ -946,7 +946,7 @@ CI if it remains queued or cancelled.
   `nemi_gpu_icb_material_contract_test` and runs CTest
   `gpu_icb_material_contract` in both default and `--vulkan`
   modes.
-- The test reads `ModelShaders.h` MSL source and audits all N=0..4
+- The test reads `model_draw.fdg` MSL source and audits all N=0..4
   graph-VT atlas/page-table argument layouts and the lack of
   dynamic sampler 16.
 - Tested here: only GitHub source registration and branch-string
@@ -1525,7 +1525,7 @@ OFF by default and PR #21 Draft.
 ## Stage 10CB — physical-gutter bilinear VT sampling and CPU oracle
 
 **Production shader fix**
-`engine/gfx/VirtualTextureSampling.h`,
+`VirtualTextureSampling.h` (now `engine/render/shaders/virtual_pages.fdg`),
 `1af66f86a754958f6bacf84d279b14a163fca831`:
 the old atlas `inset=(gutter+0.5)/pageSize`
 prevented a bilinear filter from reading neighboring gutter
@@ -1838,8 +1838,8 @@ acceptance. All experimental GPU ICB defaults OFF.
 
 The current branch now has `tests/render/check_virtual_texture_sampling_shaders.py`
 (commit `6d0d9a8d3ebec7f57c9c4657c2925d6460667b8e`) to
-compile the **real embedded VT source code** from
-`engine/gfx/VirtualTextureSampling.h`. It exercises both the
+compile the **real VT source code**: since 6.0.0 the texts made of
+`page_requests.fdg` and `page_probe.fdg`, which use `virtual_pages.fdg`. It exercises both the
 address-aware and legacy sampler overloads in complete
 OpenGL 3.3 and GLES 3.0 fragments with `glslangValidator`,
 and Metal MSL using `xcrun metal` where installed.
@@ -1889,7 +1889,7 @@ ICB by default without deliberate release gating.
 
 ## Stage 10CK — explicit gradient virtual texture sampling (source SHA ee63acda)
 
-- Use `gfx::kVirtualTextureGLSL`: `nemiSampleVirtualGrad(atlas, table, uv, layer, gutterPixels, fallbackColor, uvDx, uvDy, addressU, addressV)` or its no-address clamp convenience overload. Metal counterpart: `nemi_sample_virtual_grad(atlas, table, sampler, uv, layer, gutterPixels, fallbackColor, uvDx, uvDy, addressU, addressV)`.
+- Since 6.0.0 use `between_levels` or `along_pixel` of `engine/render/shaders/virtual_pages.fdg` with the steps of uv to the next pixel.
 - Derivatives `uvDx` and `uvDy` are **original virtual UV** gradients; do not differentiate `fract`, the page lookup, or physical-page-local UVs. Runtime transforms the derivatives using resident fallback mip, physical-gutter inset and wrap/mirror orientation.
 - Existing implicit-derivative entrypoints remain in place. The new gradient variants are **opt-in source only** until native compiler/GPU tests verify them.
 - This is not automatic anisotropic/trilinear VT: current physical atlas has one mip per slice and page-table stores one nearest resident parent. Build explicit multi-mip/page transitions and real backend pixel tests in subsequent stages.

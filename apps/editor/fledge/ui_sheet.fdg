@@ -1,0 +1,164 @@
+// The sheet of a whole kit: which controls and resources it has and where, its styles, the kits that are drawn; the parts of the painted
+// ones. tools/art2d/UiSprites.cpp says more.
+
+use app_icons
+use game_data as data
+use math
+use pictures
+use ui_art
+use ui_icons
+use ui_tiles as ui
+
+const COLUMNS = 10 // of resources
+const WIDTH = 640
+
+struct Place {
+	name: str
+	x, y, w, h: int
+	border: int // what keeps its form when the picture is stretched; 0 for a resource
+	resource: int // its number, or -1
+}
+
+fn _control(name: str, x, y, w, h, border: int) -> Place = Place { name, x, y, w, h, border, resource: -1 }
+
+fn _count(expanded: bool) -> int = expanded ? ui_icons.count() : COLUMNS
+
+fn height(expanded: bool) -> int = 160+64*(_count(expanded)/COLUMNS)
+
+fn places(expanded: bool) -> [Place] {
+	let out = [
+		_control("button", 0, 0, 160, 64, 26),
+		_control("hover", 160, 0, 160, 64, 26),
+		_control("pressed", 320, 0, 160, 64, 26),
+		_control("disabled", 480, 0, 160, 64, 26),
+		_control("panel", 0, 64, 160, 96, 26),
+		_control("slot", 160, 72, 80, 80, 26),
+		_control("selected", 240, 72, 80, 80, 26),
+		_control("track", 320, 64, 320, 48, 22),
+		_control("fill", 320, 112, 320, 48, 22),
+	]
+	for i in 0.._count(expanded) {
+		push(out, Place { name: ui_icons.name(i), x: i%COLUMNS*64, y: 160+i/COLUMNS*64, w: 64, h: 64, border: 0, resource: i })
+	}
+	return out
+}
+
+fn _sprite(name: str, p: Place, inset, scale: int) -> str {
+	return $"  {name}: {(p.x+inset)*scale}px {(p.y+inset)*scale}px {(p.w-2*inset)*scale}px {(p.h-2*inset)*scale}px;\n"
+}
+
+fn styles(expanded: bool, scale: int) -> str {
+	var out = $"@spritesheet kit {{\n  src: sprites.png;\n  resolution: {scale}x;\n"
+	var rules = ""
+	for p in places(expanded) {
+		let id = "kit-"+p.name
+		out += _sprite(id, p, 0, scale)
+		if p.border>0 { out += _sprite(id+"-inner", p, p.border, scale) }
+		let also = match p.name {
+			"hover" => ", .kit-button:hover"
+			"pressed" => ", .kit-button:active"
+			"disabled" => ", .kit-button:disabled"
+			_ => ""
+		}
+		rules += "."+id+also+" { decorator: "+(p.border>0 ? "ninepatch("+id+", "+id+"-inner)" : "image("+id+" contain)")+"; }\n"
+	}
+	return out+"}\n\n"+rules
+}
+
+// The rectangles of the sprites, as a document.
+fn sprites(expanded: bool, scale: int) -> str {
+	let out = data.new_object()
+	for p in places(expanded) {
+		let one = data.new_object()
+		data.put(one, "x", data.number_of(p.x*scale))
+		data.put(one, "y", data.number_of(p.y*scale))
+		data.put(one, "width", data.number_of(p.w*scale))
+		data.put(one, "height", data.number_of(p.h*scale))
+		data.put(one, "border", data.number_of(p.border*scale))
+		data.put(out, "kit-"+p.name, one)
+	}
+	return data.write(out)
+}
+
+// What a generated kit looks like, as a document.
+fn design(p: ui.Palette) -> str {
+	let out = data.new_object()
+	data.put(out, "contour", data.text_of(["round", "bevel", "slant", "notch", "capsule"][p.contour]))
+	data.put(out, "surface", data.text_of(["satin", "glass", "metal", "outline", "flat"][p.surface]))
+	data.put(out, "ornament", data.text_of(["none", "studs", "stars", "wings", "stripes", "inlay"][p.ornament]))
+	data.put(out, "radius", data.number_of(p.radius))
+	data.put(out, "stroke", data.number_of(p.stroke))
+	data.put(out, "lift", data.number_of(p.lift))
+	data.put(out, "relief", data.number_of(p.relief))
+	data.put(out, "rays", data.number_of(p.rays))
+	data.put(out, "crown", data.number_of(p.crown))
+	data.put(out, "pixel", data.Node { kind: data.TRUTH, text: p.pixel!=0 ? "true" : "false", names: [], items: [] })
+	data.put(out, "trim", data.text_of(app_icons.hex(p.trim)))
+	data.put(out, "base", data.text_of(app_icons.hex(p.base)))
+	data.put(out, "rim", data.text_of(app_icons.hex(p.rim)))
+	return data.write(out)
+}
+
+// Draws one place of the kit on a sheet without pixels.
+fn draw(to: pictures.Picture, palette: ui.Palette, p: Place, scale: int) {
+	let t = ui.tile(palette, p.w, p.h, scale)
+	if p.resource<0 {
+		ui.control(t, p.name)
+	} else {
+		ui_icons.draw(t, p.resource)
+	}
+	pictures.blit(to, pictures.Picture { w: p.w*scale, h: p.h*scale, px: ui.finished(t, scale) }, p.x*scale, p.y*scale, 1.0)
+}
+
+fn _sized(p: pictures.Picture, w, h: int) -> pictures.Picture {
+	let wide = max(1, w)
+	let tall = max(1, h)
+	return pictures.Picture { w: wide, h: tall, px: p.w==wide&&p.h==tall ? copy(p.px) : pictures.resized(p, wide, tall) }
+}
+
+fn _columns(p: pictures.Picture, from, count: int) -> pictures.Picture {
+	let out = pictures.Picture { w: count, h: p.h, px: array(count*p.h*4, 0) }
+	for y in 0..p.h {
+		for i in 0..count*4 { out.px[y*count*4+i] = p.px[(y*p.w+from)*4+i] }
+	}
+	return out
+}
+
+// One picture of a painted kit, made from its artwork. `cool`: the light on a resource is blue, else red.
+fn painted(art: pictures.Picture, name: str, resource: bool, width, height, scale: int, cool: bool, accent: pictures.Color) -> [u8] {
+	let out = pictures.Picture { w: width*scale, h: height*scale, px: array(width*height*scale*scale*4, 0) }
+	let pad = scale*(resource ? 4 : 2)
+	let w = out.w-2*pad
+	let h = out.h-2*pad
+	let down = !resource&&name=="pressed" ? 3*scale : 0
+	var layer: pictures.Picture = out
+	if resource {
+		let k = min(f64(w)/f64(art.w), f64(h)/f64(art.h))
+		layer = _sized(art, int(math.round(f64(art.w)*k)), int(math.round(f64(art.h)*k)))
+	} else if name=="fill"||name=="track" {
+		// The ends and the middle by themselves: only the plain middle is stretched.
+		let cut = art.w*42/100
+		let end = 34*scale
+		layer = pictures.Picture { w, h, px: array(w*h*4, 0) }
+		pictures.blit(layer, _sized(_columns(art, 0, cut), end, h), 0, 0, 1.0)
+		pictures.blit(layer, _sized(_columns(art, cut, art.w-2*cut), w-2*end, h), end, 0, 1.0)
+		pictures.blit(layer, _sized(_columns(art, art.w-cut, cut), end, h), w-end, 0, 1.0)
+	} else {
+		layer = _sized(art, w, h-down)
+	}
+	ui_art.shade(layer, name, cool, resource, accent)
+	pictures.blit(out, layer, (out.w-layer.w)/2, down>0 ? pad+down : (out.h-layer.h)/2, 1.0)
+	return out.px
+}
+
+test "places do not leave the sheet and have their own names" {
+	for expanded in [false, true] {
+		let seen: {str: bool} = {}
+		for p in places(expanded) {
+			assert p.x+p.w<=WIDTH&&p.y+p.h<=height(expanded)&&!has(seen, p.name)
+			seen[p.name] = true
+		}
+	}
+	assert height(true)==480&&len(places(true))==59
+	assert contains(styles(false, 2), "  kit-panel-inner: 52px 180px 216px 88px;\n")
+}

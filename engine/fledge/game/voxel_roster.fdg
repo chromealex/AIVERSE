@@ -1,0 +1,172 @@
+// VoxelGame.cpp player and mob state after the world and scheduled ticks.
+use game/archive as ar
+use game/digest
+use game/num
+use game/vec
+use game/voxel_content as content
+use game/voxel_player as motor
+use voxel_ticks as ticks
+
+const HOTBAR = 9
+const STACK = 64
+struct Item { block, count: int }
+struct Player {
+	slot: int
+	active: bool
+	body: motor.Body
+	health: int
+	respawn_at, deaths, hurt_at: long
+	hotbar: [Item]
+	selected: int
+	breaking: ticks.Spot
+	has_breaking: bool
+	break_progress, last_buttons, place_ready_at, attack_ready_at, last_sequence: long
+	input: motor.Input
+}
+struct Mob {
+	id: long
+	pos, velocity: vec.V3
+	yaw: num.Num
+	health: int
+	grounded: bool
+	target: int
+	path: [ticks.Spot]
+	path_index, repath_at, attack_at, hurt_at: long
+}
+struct Roster { players: [Player], mobs: [Mob], next_mob: long, time: u64, spawn: vec.V3 }
+
+fn mob() -> Mob {
+	return Mob { id: 0, pos: vec.new_v3(), velocity: vec.new_v3(), yaw: num.zero(), health: 20, grounded: false, target: 0, path: [], path_index: 0, repath_at: 0, attack_at: 0, hurt_at: 0 }
+}
+
+fn player(c: content.Content, spawn: vec.V3, slot: int) -> Player {
+	let hotbar: [Item] = []
+	for i in 0..HOTBAR {
+		push(hotbar, Item { block: i<len(c.start_ids) ? c.start_ids[i] : 0, count: i<len(c.start_counts) ? c.start_counts[i] : 0 })
+	}
+	let body = motor.Body { pos: spawn, velocity: vec.new_v3(), yaw: num.zero(), pitch: num.zero(), fall_from: num.zero(), grounded: false, in_fluid: false }
+	let input = motor.Input { forward: 0, right: 0, buttons: 0, slot: 0, yaw: num.zero(), pitch: num.zero(), sequence: 0 }
+	return Player {
+		slot, active: false, body, health: c.player_health, respawn_at: 0, deaths: 0, hurt_at: 0,
+		hotbar, selected: 0, breaking: ticks.Spot { x: 0, y: 0, z: 0 }, has_breaking: false,
+		break_progress: 0, last_buttons: 0, place_ready_at: 0, attack_ready_at: 0, last_sequence: 0, input
+	}
+}
+
+fn start(c: content.Content, spawn: vec.V3, players: int) -> Roster {
+	let r = Roster { players: [], mobs: [], next_mob: 1, time: 0, spawn }
+	for i in 0..max(1, min(c.max_players, players)) { push(r.players, player(c, spawn, i+1)) }
+	return r
+}
+
+fn _spot(a: ar.Archive, p: ticks.Spot) -> ticks.Spot {
+	let x = ar.signed(a, p.x, 4)
+	let y = ar.signed(a, p.y, 4)
+	return ticks.Spot { x, y, z: ar.signed(a, p.z, 4) }
+}
+
+fn io_player(a: ar.Archive, p: Player) {
+	p.slot = ar.small(a, p.slot, 1)
+	p.active = ar.flag(a, p.active)
+	let b = p.body
+	b.pos = ar.point(a, b.pos)
+	b.velocity = ar.point(a, b.velocity)
+	b.yaw = ar.number(a, b.yaw)
+	b.pitch = ar.number(a, b.pitch)
+	b.grounded = ar.flag(a, b.grounded)
+	b.in_fluid = ar.flag(a, b.in_fluid)
+	b.fall_from = ar.number(a, b.fall_from)
+	p.health = ar.signed(a, p.health, 4)
+	p.respawn_at = ar.half(a, p.respawn_at)
+	p.deaths = ar.half(a, p.deaths)
+	p.hurt_at = ar.half(a, p.hurt_at)
+	for item in p.hotbar { io_stack(a,item) }
+	p.selected = ar.small(a, p.selected, 1)
+	p.breaking = _spot(a, p.breaking)
+	p.has_breaking = ar.flag(a, p.has_breaking)
+	p.break_progress = ar.half(a, p.break_progress)
+	p.last_buttons = ar.half(a, p.last_buttons)
+	p.place_ready_at = ar.half(a, p.place_ready_at)
+	p.attack_ready_at = ar.half(a, p.attack_ready_at)
+	p.last_sequence = ar.half(a, p.last_sequence)
+	io_input(a,p.input)
+}
+
+fn io_stack(a: ar.Archive, item: Item) {
+	item.block = ar.small(a, item.block, 2)
+	item.count = ar.signed(a, item.count, 4)
+}
+
+fn io_input(a: ar.Archive, input: motor.Input) {
+	input.forward = ar.signed(a, input.forward, 4)
+	input.right = ar.signed(a, input.right, 4)
+	input.yaw = ar.number(a, input.yaw)
+	input.pitch = ar.number(a, input.pitch)
+	input.buttons = ar.signed(a, input.buttons, 4)
+	input.slot = ar.small(a, input.slot, 1)
+	input.sequence = ar.half(a, input.sequence)
+}
+
+fn io_mob(a: ar.Archive, m: Mob) {
+	m.id = ar.half(a, m.id)
+	m.pos = ar.point(a, m.pos)
+	m.velocity = ar.point(a, m.velocity)
+	m.yaw = ar.number(a, m.yaw)
+	m.health = ar.signed(a, m.health, 4)
+	m.grounded = ar.flag(a, m.grounded)
+	m.target = ar.small(a, m.target, 1)
+	let n = ar.count(a, len(m.path), 12)
+	if !a.writing { m.path = array(n, ticks.Spot { x: 0, y: 0, z: 0 }) }
+	for i in 0..n { m.path[i] = _spot(a, m.path[i]) }
+	m.path_index = ar.half(a, m.path_index)
+	m.repath_at = ar.half(a, m.repath_at)
+	m.attack_at = ar.half(a, m.attack_at)
+	m.hurt_at = ar.half(a, m.hurt_at)
+}
+
+// Decode into fresh storage. Invalid counts, slots and stacks leave the
+// existing state untouched. The caller validates the world separately.
+fn io(a: ar.Archive, r: Roster, c: content.Content) -> bool {
+	let n = ar.count(a, len(r.players), 213)
+	if !a.ok||n!=len(r.players) { return false }
+	let next = a.writing ? r : start(c, r.spawn, n)
+	for i in 0..n {
+		let p = next.players[i]
+		io_player(a, p)
+		if !a.writing {
+			if !a.ok||p.slot!=i+1||p.selected>=HOTBAR { return false }
+			for item in p.hotbar {
+				if item.block>=len(c.solid)||item.count<0||item.count>STACK { return false }
+			}
+		}
+	}
+	let count = ar.count(a, len(r.mobs), 86)
+	for i in 0..count {
+		if !a.writing { push(next.mobs, mob()) }
+		io_mob(a, next.mobs[i])
+		if !a.ok { return false }
+	}
+	next.next_mob = ar.half(a, next.next_mob)
+	next.time = ar.unsigned(a, next.time)
+	next.spawn = ar.point(a, next.spawn)
+	if !a.ok { return false }
+	if !a.writing {
+		r.players = next.players
+		r.mobs = next.mobs
+		r.next_mob = next.next_mob
+		r.time = next.time
+		r.spawn = next.spawn
+	}
+	return true
+}
+
+// Unlike the save, hashState writes no player or mob vector counts.
+fn hash(h: digest.Hasher, r: Roster) {
+	digest.wide(h, unchecked(long(r.time)))
+	digest.narrow(h, r.next_mob)
+	digest.point(h, r.spawn)
+	let a = ar.writer()
+	for p in r.players { io_player(a, p) }
+	for m in r.mobs { io_mob(a, m) }
+	digest.raw(h, a.data)
+}

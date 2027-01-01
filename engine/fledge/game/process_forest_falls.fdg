@@ -1,0 +1,230 @@
+// Natural falls at the planetary forest tick barrier. The root delivery
+// owns receipts and the ledger owns mass. GPU-TWIN and SIMD exempt for
+// bounded ordered transactions on the persistent ECS resources.
+use dead_wood as wood
+use forest
+use game/pairs
+use game/process_consequences as physical
+use game/process_deadwood as ledger
+use game/process_ecology as ecology
+use game/process_evolve as regions
+use game/process_forest_config as policy
+use game/process_gravity as gravity
+use game/process_roots as roots
+use nature_falls as terra
+use planet_sites
+use planet_steps
+use plant_soil as soil
+use processes
+
+fn _log(v:ledger.Resource, id:soil.PlantId) -> wood.DeadLog? {
+	let i = pairs.lower_by(v.logs,id,(a,b)=>forest.plant_before(a.id,b))
+	if i>=len(v.logs)||!roots._same(v.logs[i].id,id) { return none }
+	return v.logs[i]
+}
+
+// EvolvePlanetNaturalFalls.h. Publish the entire set of falls together.
+// The revision in these events is the next plant revision, independent
+// of any preceding soil edit.
+fn reconcile(c:ledger.Context, eco:ecology.State, v:ledger.Resource, threshold:int) -> roots.Outcome? {
+	let land = c.land
+	let d = c.delivery
+	if c.s.tab==none||c.tick<0||c.tick>=processes.NEVER||threshold<0||threshold>1000||
+		len(land.plants)!=len(d.bindings)||len(land.plants)>roots.MAX_BINDINGS||!ledger.valid(v,c.s) { return none }
+	let out = roots.Outcome { changed:[],falls:[],authority_revision:land.revision }
+	if threshold==0 { return out }
+	if !ecology.valid(eco) { return none }
+	let plants = copy(land.plants)
+	sort_by(plants,(a,b)=>forest.plant_before(a.id,b.id))
+	let rows = roots._sorted(d.bindings)
+	for i in 0..len(plants) {
+		var p = plants[i]
+		let b = rows[i]
+		if !roots._sound(p)||!roots._same(p.id,b.id)||(i>0&&roots._same(p.id,plants[i-1].id)) { return none }
+		if p.fallen||p.roots.kind==soil.GRASS||!ecology._known_dead(eco,p.id) { continue }
+		if let log = _log(v,p.id) {
+			if log.left==0||log.first==0||!planet_sites.spent(unchecked(long(log.first)),unchecked(long(log.left)),threshold) { continue }
+			if land.revision==ledger.FULL { return none }
+			let frame = roots._frame(c.s,b)?
+			let g = gravity.at(c.g,b.planted)
+			let lean = [long(0),long(0)]
+			planet_sites.leans([g.x,g.y,g.z],regions._basis(frame),lean)
+			let h = soil.RootHold { lost:p.hold.lost,holds:0,shown:p.hold.shown,falls:true,x:int(lean[0]),z:int(lean[1]) }
+			if roots._unchanged(p,h) { return none }
+			p.hold = h
+			p.hold_of = p.id
+			p.hold_kind = p.roots.kind
+			p.fallen = true
+			push(out.falls,roots._event(c.g,c.s,p,b,land.revision+1,c.tick)?)
+			push(out.changed,p)
+			plants[i] = p
+		}
+	}
+	if len(out.falls)>0 {
+		if !roots.append(d,out.falls) { return none }
+		land.plants = plants
+		land.revision += 1
+		out.authority_revision = land.revision
+	}
+	return out
+}
+
+fn _binding(c:ledger.Context, fall:roots.Fall) -> roots.Binding? {
+	var fallen = false
+	for p in c.land.plants {
+		if roots._same(p.id,fall.id) {
+			fallen = p.fallen
+			break
+		}
+	}
+	if !fallen { return none }
+	for b in c.delivery.bindings {
+		if roots._same(b.id,fall.id) {
+			if b.body_id!=fall.body_id||b.planted!=fall.planted { return none }
+			return b
+		}
+	}
+	return none
+}
+
+// PlanetForestPendingDelivery.h. A newer event at the same placement
+// supersedes older receipts even after it has been acknowledged.
+fn current(c:ledger.Context, fall:roots.Fall) -> bool {
+	if !roots.valid(fall) { return false }
+	if let b = _binding(c,fall) {
+		if ledger.address(c.s,b)==none { return false }
+		var exact = false
+		for row in c.delivery.events {
+			let f = row.fall
+			if !roots._same(f.id,fall.id)||f.body_id!=fall.body_id||f.planted!=fall.planted { continue }
+			if roots._before(fall,f) { return false }
+			if !roots._before(f,fall)&&!row.acknowledged { exact = true }
+		}
+		return exact
+	}
+	return false
+}
+
+fn _matches(c:ledger.Context, v:ledger.Resource, fall:roots.Fall) -> bool {
+	if !ledger.valid(v,c.s) { return false }
+	if let log = _log(v,fall.id) {
+		if log.left!=0||log.made>u64(c.tick)||log.seen>u64(c.tick) { return false }
+		if let b = _binding(c,fall) {
+			if let a = ledger.address(c.s,b) { return a.x==log.x&&a.z==log.z }
+		}
+	}
+	return false
+}
+
+fn complete(c:ledger.Context, v:ledger.Resource, fall:roots.Fall) -> bool =
+	current(c,fall)&&roots.commit(c.delivery,fall,c.tick,event=>_matches(c,v,event))
+
+// Project the existing consequence pool into the native key order.
+// Plan the complete removal set before applying any changes.
+fn _ids(ids:[soil.PlantId]) -> [long] {
+	let out:[long] = []
+	for id in ids {
+		push(out,long(id.species))
+		push(out,unchecked(long(id.key)))
+	}
+	return out
+}
+
+fn retire(c:ledger.Context, v:ledger.Resource, bodies:[physical.Body]) -> [int]? {
+	let removed:[int] = []
+	if c.tick<0||c.tick>=processes.NEVER { return none }
+	if len(bodies)==0 { return removed }
+	let p = c.land.plants
+	let d = c.delivery
+	if c.s.tab==none||len(bodies)>physical.LIMIT||len(p)!=len(d.bindings)||len(p)>roots.MAX_BINDINGS||
+		len(d.events)>roots.MAX_EVENTS||!ledger.valid(v,c.s) { return none }
+	let plants = _ids(map(p,x=>x.id))
+	let bindings = _ids(map(d.bindings,x=>x.id))
+	let asked = _ids(map(bodies,b=>soil.PlantId { key:b.key.source,species:b.key.species }))
+	let pi = array(len(bodies),-1)
+	let bi = array(len(bodies),-1)
+	let rooted = array(len(p),-1)
+	if !planet_steps.rows_of(bindings,plants,rooted)||contains(rooted,-1)||
+		!planet_steps.rows_of(asked,plants,pi)||!planet_steps.rows_of(asked,bindings,bi) { return none }
+	let receipts = copy(d.events)
+	sort_by(receipts,(a,b)=>physical.before(physical.key(a.fall),physical.key(b.fall)))
+	for i in 0..len(receipts) {
+		if !roots.valid(receipts[i].fall)||(i>0&&physical.same(physical.key(receipts[i-1].fall),physical.key(receipts[i].fall))) { return none }
+	}
+	for i in 0..len(bodies) {
+		let body = bodies[i]
+		if body.key.kind!=physical.PLANT||pi[i]<0||bi[i]<0||!p[pi[i]].fallen { continue }
+		let key = body.key
+		let b = d.bindings[bi[i]]
+		let row = pairs.lower_by(receipts,key,(r,k)=>physical.before(physical.key(r.fall),k))
+		if row>=len(receipts)||!receipts[row].acknowledged||!physical.same(physical.key(receipts[row].fall),key) { continue }
+		let f = receipts[row].fall
+		if body.body!=b.body_id||body.body!=f.body_id||b.planted!=f.planted { continue }
+		if let log = _log(v,b.id) {
+			if log.made>u64(c.tick)||log.seen>u64(c.tick)||!planet_steps.used_up(key.tick,body.last,
+				long(log.made),long(log.seen),unchecked(long(log.left)),c.tick) { continue }
+			let at = ledger.address(c.s,b)?
+			if !physical.valid(body) { return none }
+			if at.x==log.x&&at.z==log.z { push(removed,i) }
+		}
+	}
+	return removed
+}
+
+// A retirement, a new fall and the delivery of an earlier terrain fall
+// all belong to the same staged world. Body writes replace their lists.
+// The caller can therefore discard the entire pass on any refusal.
+fn _retained(c:ledger.Context, v:ledger.Resource, x:physical.Resource) -> physical.Resource? {
+	let removed = retire(c,v,x.bodies)?
+	if len(removed)==0 { return physical.Resource { bodies:x.bodies } }
+	let staged = physical.fresh()
+	var next = 0
+	for i in 0..len(x.bodies) {
+		if next<len(removed)&&removed[next]==i {
+			next += 1
+		} else { push(staged.bodies,x.bodies[i]) }
+	}
+	return staged
+}
+
+fn _shape(land:terra.Land, v:ledger.Resource, cfg:policy.Config, f:roots.Fall, species:int) -> policy.Capsule? {
+	let material = cfg.bodies[species]
+	if !has(cfg.trunks,species) { return material }
+	if !has(cfg.scales,f.body_id) { return none }
+	return physical.resolve(land,v,f,cfg.trunks[species],cfg.scales[f.body_id],material)
+}
+
+fn step_with(c:ledger.Context, eco:ecology.State, v:ledger.Resource, cfg:policy.Config, owner:physical.Resource?) -> bool {
+	if c.tick<0||c.tick>=processes.NEVER { return false }
+	let land = terra.Land { plants:c.land.plants,revision:c.land.revision,ground:c.land.ground }
+	let delivery = roots.Delivery { bindings:c.delivery.bindings,events:c.delivery.events }
+	let next = ledger.Context { g:c.g,s:c.s,land,delivery,lives:eco.plants,tick:c.tick }
+	var staged = physical.fresh()
+	if let x = owner {
+		if let kept = _retained(next,v,x) { staged = kept } else { return false }
+	}
+	if cfg.natural_fall!=0&&reconcile(next,eco,v,cfg.natural_fall)==none { return false }
+	for fall in roots.pending(delivery) {
+		if fall.tick>u64(c.tick)||!current(next,fall) { continue }
+		if let log = _log(v,fall.id) {
+			if log.made>u64(c.tick)||log.seen>u64(c.tick) { continue }
+			if log.left==0 {
+				if physical.has_body(staged,physical.key(fall))||!complete(next,v,fall) { return false }
+				continue
+			}
+			if fall.id.species>1000000||!has(cfg.bodies,int(fall.id.species)) { continue }
+			if owner==none { return false }
+			if let shape = _shape(land,v,cfg,fall,int(fall.id.species)) {
+				if !physical.deliver(staged,c.s,delivery,fall,c.tick,shape) { return false }
+			} else { return false }
+		}
+	}
+	c.land.plants = land.plants
+	c.land.revision = land.revision
+	c.delivery.events = delivery.events
+	if let x = owner { x.bodies = staged.bodies }
+	return true
+}
+
+fn step(c:ledger.Context, eco:ecology.State, v:ledger.Resource, cfg:policy.Config) -> bool =
+	step_with(c,eco,v,cfg,none)

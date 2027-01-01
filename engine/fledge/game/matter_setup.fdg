@@ -1,0 +1,186 @@
+// What a map says of heat ("heat", docs/heat.md) and of soft ground ("ground", docs/soft-ground.md): matter that melts and freezes and stops walkers,
+// snow, mud and sand in which units leave their tracks.
+use ecs
+use ecs_world
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/match_run
+use game/match_start as start
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/vec
+use game/system_access as access
+use game/rule_book as book
+use ground_world
+use heat
+use heat_world
+use math
+use real
+use space
+
+const _STEP = 0.45 // metres: no wall yet
+const _DEEP = 0.45 // water that one can wade
+const _HEAD = 1.8 // room for a body
+
+fn _float(x: num.Num) -> f32 = f32(real.float(x))
+fn _three(v: vec.V3) -> space.Three[num.Num] = space.Three { x: v.x, y: v.y, z: v.z }
+
+fn _place(g: game.Game, e: ecs.Entity) -> space.Three[num.Num]? {
+	let r = pools.row(g.transform, pools.of_world(e))
+	if r<0 { return none }
+	return _three(pools.at(g.transform, r).pos)
+}
+
+// These opt-in systems are registered outside the regular core list.
+// Keep their access declarations with the map owners, as in HeatEcs,
+// GroundEcs, HeatMap and GroundMap.
+fn _add(r:match_run.Run,a:access.Access,step:fn(game.Game)) {
+	push(r.systems,match_run.System {name:a.name,run:step,always:false,access:a})
+}
+
+// ---- heat
+
+struct _Area { x, y, w, h: int }
+
+fn _area(v: heat_world.Volume[num.Num]) -> _Area {
+	let c = v.m.f.c
+	let x = _float(v.origin.x)
+	let z = _float(v.origin.z)
+	let x0 = int(floor(x))
+	let z0 = int(floor(z))
+	return _Area { x: x0, y: z0, w: int(math.ceil(f64(x+f32(c.nx)*c.cell)))-x0, h: int(math.ceil(f64(z+f32(c.nz)*c.cell)))-z0 }
+}
+
+// Can a walker on the ground pass this column of the volume?
+fn _passes(v: heat_world.Volume[num.Num], x, z: int, ground: f32) -> bool {
+	let c = v.m.f.c
+	let base = _float(v.origin.y)-ground
+	var deep: f32 = 0.0
+	for y in 0..c.ny {
+		let i = heat.index(c, x, y, z)
+		if v.m.f.matter[i]==0 { continue }
+		if heat_world.is_solid(v.m, i) {
+			deep = 0.0 // a floor of ice over the water carries
+			if base+f32(y+1)*c.cell>f32(_STEP)&&base+f32(y)*c.cell<f32(_HEAD) { return false }
+		} else if base+f32(y)*c.cell<f32(_HEAD) { deep += c.cell }
+	}
+	return deep<f32(_DEEP)
+}
+
+// The first cell of a field whose middle is at `k` metres or behind it.
+fn _first(k: int, origin, cell: f32) -> int = int(math.ceil(f64((f32(k)-origin)/cell-f32(0.5))))
+
+fn walls(g: game.Game) {
+	let h = g.heat
+	if h==none { return }
+	let grid = game_core.state(g).grid
+	if grid.surf!=none { return } // planets: no walls of heat yet
+	let high = _float(pairs.the(g.core.rules).level_height)
+	for v in pairs.the(h).volumes.data {
+		if !v.walls||v.seen==v.m.version { continue }
+		v.seen = v.m.version
+		_wall(grid, v, high)
+	}
+}
+
+fn _wall(grid: map_grid.MapGrid, v: heat_world.Volume[num.Num], high: f32) {
+	let a = _area(v)
+	let c = v.m.f.c
+	let ox = _float(v.origin.x)
+	let oz = _float(v.origin.z)
+	if len(v.stopped)!=a.w*a.h { v.stopped = array(a.w*a.h, 0) }
+	for cy in 0..a.h {
+		for cx in 0..a.w {
+			if !map_grid.inside(grid, a.x+cx, a.y+cy) { continue }
+			let ground = f32(map_grid.level_at(grid, a.x+cx, a.y+cy))*high
+			var bad = 0
+			var all = 0
+			for z in max(0, _first(a.y+cy, oz, c.cell))..min(c.nz, _first(a.y+cy+1, oz, c.cell)) {
+				for x in max(0, _first(a.x+cx, ox, c.cell))..min(c.nx, _first(a.x+cx+1, ox, c.cell)) {
+					all += 1
+					if !_passes(v, x, z, ground) { bad += 1 }
+				}
+			}
+			let stop = bad*3>all ? 1 : 0 // a third of the cell is in the way
+			let was = int(v.stopped[cy*a.w+cx])
+			if stop!=was {
+				map_grid.block(grid, a.x+cx, a.y+cy, 1, 1, stop-was)
+				v.stopped[cy*a.w+cx] = stop
+			}
+		}
+	}
+}
+
+// `climate`: the kelvins of the air at a place, if the map has weather.
+fn heat_of(s: start.Start, run: match_run.Run, climate: fn(space.Three[num.Num]) -> f32?) -> ! {
+	let g = s.g
+	let b = s.r.b
+	let section = start.part(s,"heat")
+	if book.is_null(s.r,section) { return }
+	let scene = heat_world.read(b, section, g.tick_rate, "heat")?
+	let h = heat_world.heat_on(g.world, num.zero())
+	g.heat = h
+	for p in heat_world.parts(h) { persistent_ecs.part(run.parts, p, persistent_ecs.COMPONENT) }
+	let step = access.named("heat.step")
+	access.read(step,["heat::HeatSource","Transform"])
+	access.write(step,["heat::HeatVolume"])
+	_add(run,step,g => heat_world.step(h, e => _place(g, e), climate))
+	heat_world.add_all(h, scene)
+	if any(scene.volumes, v => v.walls) {
+		let wall = access.named("heat.walls")
+		wall.stage = wall.name
+		access.write(wall,["heat::HeatVolume"])
+		access.write_world(wall,["GameState"])
+		_add(run,wall,g => walls(g))
+		walls(g)
+	}
+	return
+}
+
+// ---- soft ground
+
+fn _new_walkers(g: game.Game, loads: [ground_world.Load]) {
+	let all = pairs.the(g.soft_ground)
+	for i in 0..len(g.unit.owner) {
+		let e = pools.in_world(g.unit.owner[i])
+		if !ecs_world.has(all.walkers, e) { ecs_world.put(all.walkers, e, ground_world.new_walker(loads[pools.at(g.unit, i).type_], num.zero())) }
+	}
+}
+
+// Units of a match leave tracks. The load of a type comes from "loads"; others on the ground walk on two feet with 80 kg.
+fn ground_of(s: start.Start, run: match_run.Run) -> ! {
+	let g = s.g
+	let section = start.part(s,"ground")
+	if book.is_null(s.r,section) { return }
+	let scene = ground_world.read(s.r.b, section, "ground")?
+	let types = pairs.the(g.core.rules).types
+	let loads: [ground_world.Load] = []
+	for t in types {
+		var l = ground_world.usual_load()
+		if t.layer!=game_data.LAYER_GROUND||!(num.zero()<t.speed) { l = ground_world.Load { kind: ground_world.NOTHING, mass: l.mass, width: l.width, length: l.length, gauge: l.gauge, stride: l.stride, radius: l.radius } }
+		for x in scene.loads { if x.type_==t.name { l = x.load } }
+		push(loads, l)
+	}
+	let names = map(scene.loads, x => x.type_)
+	sort(names)
+	for n in names { if !any(types, t => t.name==n) { fail("ground.loads: unknown type '"+n+"'") } }
+	let all = ground_world.ground_on(g.world, num.zero())
+	g.soft_ground = all
+	let walkers = access.named("ground.walkers")
+	walkers.stage = walkers.name
+	access.read(walkers,["Unit","Transform"])
+	access.write(walkers,["ground::GroundWalker"])
+	_add(run,walkers,g => _new_walkers(g, loads))
+	for p in ground_world.parts(all) { persistent_ecs.part(run.parts, p, persistent_ecs.COMPONENT) }
+	let step = access.named("ground.step")
+	access.read(step,["Transform"])
+	access.write(step,["ground::GroundVolume","ground::GroundBody","ground::GroundWalker"])
+	_add(run,step,g => ground_world.step(all, e => _place(g, e), g.tick_rate))
+	ground_world.add_all(all, scene)
+	return
+}

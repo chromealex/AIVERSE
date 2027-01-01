@@ -1,0 +1,852 @@
+// Pictures and measurements of the fields of fire and smoke on the processor, with the code that the engine and its shaders use
+// (engine/fledge/flame_*.fdg). They are references for eyes and numbers, not pictures of a graphics card.
+//	FLEDGE=... python3 tools/fledge/run.py examples/spectrafx/flame_pictures.fdg COMMAND ...
+use effect_branches
+use field_presets
+use flame_batch
+use flame_field
+use flame_quality
+use flame_rays
+use flame_rows
+use flame_scene
+use fs
+use game_data
+use graph_edit
+use json_tree as jt
+use math
+use ray_plans
+use records as rec
+use time
+use volume_records as shapes
+
+const EXTINCTION: f32 = 3.8
+
+// A field of the presets (field_presets.fdg) as the row that everything here takes.
+fn field(name: str) -> rec.Row! {
+	let r = rec.row(shapes.field_table())
+	if let t = field_presets.preset(name) { rec.read(shapes.field_table(), t, r, 0, name)? } else { fail("there is no preset "+name) }
+	return r
+}
+
+// A field at one time, ready to be looked at.
+struct Fire {
+	rows, masks, more: [vec4]
+	low, high: vec3
+	parts: int
+	crowd: int // how many parts all cells of its grid have together, 0 without a grid
+	worth: bool // whether the cells save more than they cost
+}
+
+fn fire(r: rec.Row, seconds, level: f32, cells: bool) -> Fire! {
+	let kept: [u32] = array(64, 0)
+	let out = Fire { rows: array(5+8*64+66, vec4(0.0)), masks: array(48, vec4(0.0)), more: array(64, vec4(0.0)), low: vec3(0.0), high: vec3(0.0), parts: 0, crowd: 0, worth: false }
+	let p = flame_rows.pack_all(r, seconds, level, false, out.rows, out.masks, 0, 0, kept)
+	if !p.ok { fail("the field cannot be shown") }
+	out.low = p.low
+	out.high = p.high
+	out.parts = p.parts
+	flame_field.more_of(r.f, p.time, kept, p.parts, out.more)
+	if cells {
+		let crowd = flame_batch.cells(out.rows, 5, p.parts, out.rows, 5+8*p.parts)
+		out.crowd = abs(crowd)
+		out.worth = crowd>0
+		if crowd!=0 { out.rows[0].z += 131072.0 }
+	}
+	return out
+}
+
+fn size_of(f: Fire) -> vec3 = f.high-f.low
+
+fn scene(f: Fire, detail: f32, single: bool) -> flame_field.Scene = flame_field.Scene { parts: f.rows, masks: f.masks, many: false, wanted: 1, detail, single }
+
+fn set(light: rec.Row, name: str, x, y, z: f64) {
+	let at = rec.field(shapes.lighting_table(), name).at
+	light.f[at] = f32(x)
+	light.f[at+1] = f32(y)
+	light.f[at+2] = f32(z)
+}
+
+fn put(light: rec.Row, name: str, x: f64) { light.f[rec.field(shapes.lighting_table(), name).at] = f32(x) }
+
+fn dark() -> rec.Row = rec.row(shapes.lighting_table())
+
+// The bluish sun from the left that most pictures have.
+fn sunny(ambient: vec3, power, reach: f64) -> rec.Row {
+	let light = dark()
+	set(light, "ambient", f64(ambient.x), f64(ambient.y), f64(ambient.z))
+	put(light, "albedo", 0.7)
+	set(light, "sunDirection", -0.75, 0.45, -0.35)
+	set(light, "sunColor", 0.72, 0.8, 1.0)
+	put(light, "sunIntensity", power)
+	put(light, "sunReach", reach)
+	put(light, "scatterFill", 0.15)
+	return light
+}
+
+fn lamp(light: rec.Row, power: f64) {
+	set(light, "pointPosition", 0.0, 0.25, 0.0)
+	set(light, "pointColor", 1.0, 0.36, 0.08)
+	put(light, "pointIntensity", power)
+	put(light, "pointRadius", 1.7)
+	put(light, "anisotropy", 0.12)
+}
+
+// The matrix that changes nothing.
+fn straight() -> [f32] = map(range(0, 16), i => i%5==0 ? f32(1.0) : f32(0.0))
+
+struct Seen {
+	light: vec3
+	hidden: f32
+	steps: int
+}
+
+fn seen(ray: flame_field.Ray) -> Seen = Seen { light: ray.light, hidden: 1.0-ray.left, steps: ray.steps }
+
+// The pieces of a plan one after the other.
+fn along(plan: ray_plans.Plan, s: flame_field.Scene, light: rec.Row, shadows: int, eye, way: vec3) -> Seen {
+	let out = Seen { light: vec3(0.0), hidden: 0.0, steps: 0 }
+	var left: f32 = 1.0
+	for i in 0..plan.count {
+		if left<=1e-4 { break }
+		let piece = plan.pieces[i]
+		let one = seen(flame_field.march(s, light.f, shadows, eye, way, piece.x, piece.y, int(piece.w), EXTINCTION))
+		out.light += one.light*left
+		left *= 1.0-one.hidden
+		out.steps += one.steps
+	}
+	out.hidden = 1.0-left
+	return out
+}
+
+// A colour as the bytes of a picture.
+fn _byte(x: f32) -> int {
+	let bright = max(0.0, x*0.9)
+	return int(min(max(math.pow(bright/(1.0+bright), f32(1.0/2.2)), 0.0), 1.0)*255.0)
+}
+
+fn ink(to: [u8], at: int, color: vec3) { for i in 0..3 { to[3*at+i] = _byte(color[i]) } }
+
+fn behind(s: Seen, dim: f32) -> vec3 = s.light+vec3(dim, dim, dim*1.15)*(1.0-s.hidden)
+
+// A line of a picture and what was counted in it.
+struct Line {
+	ink: [u8]
+	count: [long]
+}
+
+fn line(width, counts: int) -> Line = Line { ink: array(3*width, 0), count: array(counts, 0) }
+
+fn total(lines: [Line], at: int) -> long {
+	var out: long = 0
+	for l in lines { out += l.count[at] }
+	return out
+}
+
+fn save(path: str, lines: [Line], width: int) -> ! = save_as(path, "P6", map(lines, l => l.ink), width)
+
+fn save_as(path, kind: str, lines: [[u8]], width: int) -> ! {
+	let all: [u8] = []
+	for l in lines { for v in l { push(all, v) } }
+	fs.write(path, $"{kind}\n{width} {len(lines)}\n255\n"+str(all))?
+}
+
+fn number(list: [str], at: int, other: f64) -> f64! {
+	if at>=len(list) { return other }
+	if !is_f64(list[at]) { fail($"\"{list[at]}\" is no number") }
+	return f64(list[at])
+}
+
+fn within(name: str, v, low, high: f64) -> f64! {
+	if !(v>=low&&v<=high) { fail($"{name} has to be in {low}..{high}") }
+	return v
+}
+
+// picture [time 2.1] [yaw 0.3] [file flames.ppm] [width 256] [light from the side 0] [soot] [look: tongues 0, fronts 1, network 2]
+// [steps 192] [weight of what glows, 0 for even steps] [the ray cut in 16: 1] [detail: by hand 0, desktop 1, phone 2, smooth 3] [zoom 1]
+// [detail 0..3] [most steps of shadows] [finest noise in part: never 0, always 1, from detail 1 on 2]
+fn picture(a: [str]) -> ! {
+	let seconds = f32(number(a, 0, 2.1)?)
+	let yaw = f32(number(a, 1, 0.3)?)
+	let path = len(a)>2 ? a[2] : "flames.ppm"
+	let w = int(within("the width", number(a, 3, 256.0)?, 32.0, 1024.0)?)
+	let h = w*5/4
+	let looks = ["fire_tongues", "fire_fronts", "fire"]
+	let r = field(looks[int(within("the look", number(a, 6, 2.0)?, 0.0, 2.0)?)])?
+	if len(a)>5 { r.f[14+7] = f32(number(a, 5, 0.0)?) }
+	var steps = int(within("steps", number(a, 7, 192.0)?, 1.0, 256.0)?)
+	let hot = f32(number(a, 8, 0.0)?)
+	let cut = number(a, 9, 0.0)?==1.0
+	if hot!=0.0 { within("the weight", f64(hot), 1.0, cut ? 8.0 : 16.0)? }
+	let light = number(a, 4, 0.0)?==1.0 ? sunny(vec3(0.024, 0.026, 0.035), 0.48, 1.35) : dark()
+	var shadows = 5
+	if number(a, 4, 0.0)?==1.0 { lamp(light, 2.1) } else {
+		set(light, "ambient", 0.1, 0.11, 0.14)
+		put(light, "albedo", 0.7)
+		lamp(light, 3.0)
+		shadows = 3
+	}
+	let c: f32 = math.cos(yaw)
+	let s: f32 = math.sin(yaw)
+	let way = normalize(vec3(s, 0.0, c))
+	let by_size = int(within("how the detail is found", number(a, 10, 0.0)?, 0.0, 3.0)?)
+	let zoom = f32(within("the zoom", number(a, 11, 1.0)?, 0.25, 16.0)?)
+	var level: f32 = 3.0
+	if by_size>0 {
+		let whole = fire(r, seconds, 3.0, false)?
+		let view = straight()
+		view[0] = 2.0*c/(1.95*zoom)
+		view[8] = -2.0*s/(1.95*zoom)
+		view[5] = 2.0/(2.42*zoom)
+		view[13] = -2.0*1.11/(2.42*zoom)
+		let pixels = flame_quality.pixels(whole.low, whole.high, view, w, h)
+		let q = flame_quality.choose(policy(by_size>=2, by_size==3).f, policy(by_size>=2, by_size==3).w, pixels, 3, min(steps, 128), shadows, -1)
+		level = q.detail
+		steps = q.steps
+		shadows = q.shadows
+		print($"pixels={pixels} detail={level} steps={steps} shadows={shadows}")
+	}
+	level = f32(within("the detail", number(a, 12, f64(level))?, 0.0, 3.0)?)
+	shadows = min(shadows, int(within("steps of shadows", number(a, 13, 16.0)?, 0.0, 16.0)?))
+	let finest = int(within("the finest noise", number(a, 14, 0.0)?, 0.0, 2.0)?)
+	let shown = scene(fire(r, seconds, 3.0, false)?, level, finest==1||(finest==2&&level>=1.0))
+	let planned = fire(r, seconds, level, false)?
+	let lines: [Line] = map(range(0, h), _i => line(0, 0))
+	parallel for y in 0..h {
+		let out = line(w, 0)
+		for x in 0..w {
+			let px = (f32(x)+0.5-f32(w)*0.5)/f32(w)*1.95*zoom
+			let py = 1.11+(0.5-(f32(y)+0.5)/f32(h))*2.42*zoom
+			let eye = vec3(px*c-1.1*s, py, -1.1*c-px*s)
+			let ray = ray_of(hot, cut, planned, shown, light, shadows, eye, way, steps)
+			ink(out.ink, x, behind(ray, 0.003+0.008*math.exp(-px*px*3.0-max(py, 0.0)*2.0)))
+		}
+		lines[y] = out
+	}
+	save(path, lines, w)?
+}
+
+fn ray_of(hot: f32, cut: bool, planned: Fire, shown: flame_field.Scene, light: rec.Row, shadows: int, eye, way: vec3, steps: int) -> Seen {
+	if hot==0.0 { return seen(flame_field.march(shown, light.f, shadows, eye, way, 0.0, 2.2, steps, EXTINCTION)) }
+	return along(plan_of(planned, eye, way, steps, hot, !cut), shown, light, shadows, eye, way)
+}
+
+fn plan_of(f: Fire, eye, way: vec3, steps: int, hot: f32, exact: bool) -> ray_plans.Plan {
+	return exact ? ray_plans.exact(f.rows, eye, way, 0.0, 2.2, steps, hot) : ray_plans.sixteenths(f.rows, eye, way, f.low, f.high, 0.0, 2.2, steps, int(hot))
+}
+
+// How the detail follows the size on the screen (ScreenQualityPolicy of engine/fx/SpectraFunctionalQuality.h).
+fn policy(phone, smooth: bool) -> rec.Row {
+	let r = rec.Row { f: array(11, f32(0.0)), w: array(11, 0) }
+	let edges: [f32] = [0.2, 32.0, 96.0, 240.0, 0.15]
+	for i in 0..5 { r.f[2+i] = edges[i] }
+	r.w[0] = 1
+	r.w[1] = smooth ? 1 : 0
+	r.w[7] = 16
+	r.w[8] = phone ? 64 : 128
+	r.w[9] = phone ? 2 : 8
+	r.w[10] = 3
+	return r
+}
+
+// Several fields in one box.
+
+fn batch() -> flame_batch.Batch {
+	let b = flame_batch.Batch { rows: array(flame_batch.FIRST+5*8+8*flame_batch.MOST_PARTS+flame_batch.TILE_ROWS, vec4(0.0)), masks: array(3*flame_batch.MOST_MASKS, vec4(0.0)), counts: array(4, 0), box: array(7, f32(0.0)) }
+	flame_batch.begin(b)
+	return b
+}
+
+fn both(b: flame_batch.Batch, wanted: u32) -> flame_field.Scene = flame_field.Scene { parts: b.rows, masks: b.masks, many: true, wanted, detail: 3.0, single: false }
+
+fn at_place(r: rec.Row, x, y, z, scale: f64) -> rec.Row {
+	r.f[0] = f32(x)
+	r.f[1] = f32(y)
+	r.f[2] = f32(z)
+	r.f[6] = f32(scale)
+	return r
+}
+
+// batch TIME WIDTH MODE FILE: three fires in one ray (0), or one over the other from behind (1) or from the front (2)
+fn batch_picture(a: [str]) -> ! {
+	if len(a)!=4 { fail("batch TIME WIDTH MODE FILE") }
+	let t = f32(number(a, 0, 0.0)?)
+	let w = int(within("the width", number(a, 1, 0.0)?, 32.0, 512.0)?)
+	let h = w*3/4
+	let mode = int(within("the mode", number(a, 2, 0.0)?, 0.0, 2.0)?)
+	let rows = [at_place(field("fire")?, -0.4, 0.0, -0.17, 0.82), at_place(field("fire")?, 0.37, 0.0, 0.24, 0.94), at_place(field("fire")?, 0.03, 0.0, 0.47, 0.7)]
+	rows[1].f[14+7] = 0.52
+	rows[2].f[8] = 0.31
+	let seconds: [f32] = [t, t+0.23, t+0.4]
+	let levels: [f32] = [2.5, 1.5, 1.0]
+	let b = batch()
+	let alone: [flame_field.Scene] = []
+	for i in 0..3 {
+		if !flame_batch.add(b, rows[i], i, seconds[i], levels[i], i<2) { fail("no room for the fires") }
+		push(alone, scene(fire(rows[i], seconds[i], 3.0, false)?, levels[i], i<2))
+	}
+	let light = dark() // nothing shines on them, so only what they give and hide is compared
+	set(light, "ambient", 0.045, 0.048, 0.06)
+	put(light, "albedo", 0.7)
+	let way = vec3(0.0, 0.0, 1.0)
+	let lines: [Line] = map(range(0, h), _i => line(0, 0))
+	parallel for y in 0..h {
+		let out = line(w, 1)
+		for x in 0..w {
+			let px = (f32(x)+0.5-f32(w)*0.5)/f32(w)*3.2
+			let py = 2.5-(f32(y)+0.5)/f32(h)*2.65
+			let eye = vec3(px, py, -1.7)
+			let dim: f32 = 0.006+0.008*math.exp(-px*px*2.0-max(py, 0.0))
+			var color = vec3(dim, dim, dim*1.15)
+			for j in 0..(mode==0 ? 1 : 3) {
+				let s = mode==0 ? both(b, 255) : alone[mode==1 ? 2-j : j]
+				let ray = seen(flame_field.march(s, light.f, 0, eye, way, 0.0, 3.8, 128, EXTINCTION))
+				color = ray.light+color*(1.0-ray.hidden)
+				out.count[0] += long(ray.steps)
+			}
+			ink(out.ink, x, color)
+		}
+		lines[y] = out
+	}
+	save(a[3], lines, w)?
+	print($"mode={mode} effects={b.counts[0]} parts={b.counts[1]} masks={b.counts[2]} packet_bytes={b.counts[3]*16+b.counts[2]*48} primary_steps={total(lines, 0)}")
+}
+
+fn tile(tiles: [u8], x, y: f32) -> u32 {
+	let v: int = tiles[min(int(x*16.0), 15)+16*min(int(y*16.0), 15)]
+	return u32(v)
+}
+
+fn bits(v: u32) -> int {
+	var out = 0
+	for i in 0..32 { out += int((v>>i)&1) }
+	return out
+}
+
+fn same(a, b: Seen) -> bool = a.hidden==b.hidden&&a.light.x==b.light.x&&a.light.y==b.light.y&&a.light.z==b.light.z
+
+// tiles FULL MASKED WORK: six fires, each ray through all of them and only through those of its tile; the pictures have to be the same
+fn tiles_picture(a: [str]) -> ! {
+	if len(a)!=3 { fail("tiles FULL MASKED WORK") }
+	let W = 144
+	let H = 96
+	let N = 6
+	let places = [-2.7, 0.0, -0.3, -1.6, 0.2, 0.15, -0.45, 0.0, -0.2, 0.3, 0.0, 0.4, 1.6, 0.1, 0.0, 2.7, 0.0, -0.1]
+	let scales = [0.55, 0.45, 0.85, 0.6, 0.38, 0.65]
+	let b = batch()
+	for i in 0..N {
+		let r = at_place(field("fire")?, places[3*i], places[3*i+1], places[3*i+2], scales[i])
+		if !flame_batch.add(b, r, i, 2.1+0.17*f32(i), 2.5, true) { fail("no room for the fires") }
+	}
+	let view = straight()
+	view[0] = 2.0/8.0
+	view[5] = 2.0/3.2
+	view[13] = -2.0*1.25/3.2
+	let tiles: [u8] = array(256, 0)
+	flame_batch.tiles(b.rows, int(b.counts[0]), view, W, H, tiles)
+	let light = sunny(vec3(0.024, 0.026, 0.035), 0.48, 1.35)
+	let full: [Line] = map(range(0, H), _i => line(0, 0))
+	let few: [Line] = map(range(0, H), _i => line(0, 0))
+	let work: [[u8]] = array(H, [])
+	parallel for y in 0..H {
+		let one = line(W, 6) // steps, steps with tiles, fires met, fires met with tiles, empty tiles, what differs
+		let two = line(W, 0)
+		let busy: [u8] = array(W, 0)
+		for x in 0..W {
+			let sx = (f32(x)+0.5)/f32(W)
+			let sy = 1.0-(f32(y)+0.5)/f32(H)
+			let px = (sx-0.5)*8.0
+			let py = (sy-0.5)*3.2+1.25
+			let wanted = tile(tiles, sx, sy)
+			let count = bits(wanted)
+			let eye = vec3(px, py, -2.4)
+			let way = vec3(0.0, 0.0, 1.0)
+			let m = seen(flame_field.march(both(b, 255), light.f, 2, eye, way, 0.0, 4.8, 96, EXTINCTION))
+			let n = seen(flame_field.march(both(b, wanted), light.f, 2, eye, way, 0.0, 4.8, 96, EXTINCTION))
+			let found = [m.steps, n.steps, m.steps*N, n.steps*count, count==0 ? 1 : 0, same(m, n) ? 0 : 1]
+			for i in 0..6 { one.count[i] += long(found[i]) }
+			let dim: f32 = 0.006+0.008*math.exp(-px*px*0.12-max(py, 0.0))
+			ink(one.ink, x, behind(m, dim))
+			ink(two.ink, x, behind(n, dim))
+			busy[x] = count*255/N
+		}
+		full[y] = one
+		few[y] = two
+		work[y] = busy
+	}
+	print($"effects={b.counts[0]} parts={b.counts[1]} tiles=256 occupied={count(tiles, v => v>0)} pixels={W*H} empty={total(full, 4)} full_steps={total(full, 0)} masked_steps={total(full, 1)} full_visits={total(full, 2)} masked_visits={total(full, 3)} mismatches={total(full, 5)}")
+	if total(full, 5)>0 { fail("the tiles change the picture") }
+	save(a[0], full, W)?
+	save(a[1], few, W)?
+	save_as(a[2], "P5", work, W)?
+}
+
+// cells WITHOUT WITH WORK: one fire without and with its grid of cells, and how many parts the cells leave for a ray
+fn cells_picture(a: [str]) -> ! {
+	if len(a)!=3 { fail("cells WITHOUT WITH WORK") }
+	let W = 96
+	let H = 120
+	let STEPS = 64
+	let r = field("fire")?
+	let planned = fire(r, 2.1, 2.5, true)?
+	let shown = [scene(fire(r, 2.1, 3.0, false)?, 2.5, true), scene(fire(r, 2.1, 3.0, true)?, 2.5, true)]
+	let light = sunny(vec3(0.024, 0.026, 0.035), 0.48, 1.35)
+	lamp(light, 2.1)
+	let c: f32 = math.cos(f32(0.3))
+	let s: f32 = math.sin(f32(0.3))
+	let way = normalize(vec3(s, 0.0, c))
+	let plain: [Line] = map(range(0, H), _i => line(0, 0))
+	let quick: [Line] = map(range(0, H), _i => line(0, 0))
+	let work: [[u8]] = array(H, [])
+	parallel for y in 0..H {
+		let one = line(W, 2)
+		let two = line(W, 0)
+		let busy: [u8] = array(W, 0)
+		for x in 0..W {
+			let px = (f32(x)+0.5-f32(W)*0.5)/f32(W)*1.95
+			let py = 2.32-(f32(y)+0.5)/f32(H)*2.42
+			let eye = vec3(px*c-1.1*s, py, -1.1*c-px*s)
+			let dim: f32 = 0.003+0.008*math.exp(-px*px*3.0-max(py, 0.0)*2.0)
+			let m = seen(flame_field.march(shown[0], light.f, 2, eye, way, 0.0, 2.2, STEPS, EXTINCTION))
+			let n = seen(flame_field.march(shown[1], light.f, 2, eye, way, 0.0, 2.2, STEPS, EXTINCTION))
+			ink(one.ink, x, behind(m, dim))
+			ink(two.ink, x, behind(n, dim))
+			if !same(m, n) { one.count[0] += 1 }
+			var near = 0 // without the wind, which moves the places a little
+			for i in 0..STEPS { near += parts_near(planned, eye+way*((f32(i)+0.5)*2.2/f32(STEPS))) }
+			one.count[1] += long(near)
+			busy[x] = int(255.0*f32(near)/f32(STEPS*planned.parts))
+		}
+		plain[y] = one
+		quick[y] = two
+		work[y] = busy
+	}
+	print($"rays={W*H} mismatches={total(plain, 0)} parts={planned.parts} parts_per_step={f64(total(plain, 1))/f64(W*H*STEPS)}")
+	if total(plain, 0)>0 { fail("the cells change the picture") }
+	save(a[0], plain, W)?
+	save(a[1], quick, W)?
+	save_as(a[2], "P5", work, W)?
+}
+
+// How many parts the cell of a place has, 0 outside of the box.
+fn parts_near(f: Fire, p: vec3) -> int {
+	let at = 5+8*f.parts
+	let q = (p-f.rows[at].xyz)/f.rows[at+1].xyz
+	if !(min(min(q.x, q.y), q.z)>=0.0&&max(max(q.x, q.y), q.z)<=1.0) { return 0 }
+	let c = min(floor(q*4.0), vec3(3.0))
+	let v = f.rows[at+2+int(c.x)+4*int(c.y)+16*int(c.z)]
+	return bits(u32(v.x))+bits(u32(v.y))+bits(u32(v.z))+bits(u32(v.w))
+}
+
+// The effects of a scene.
+
+struct View {
+	view: [f32]
+	eye, way, up: vec3
+}
+
+fn view_at(x, z: f32) -> View {
+	let target = vec3(x, 0.8, z)
+	let way = normalize(vec3(0.0, -0.55, 0.8351647))
+	let up = vec3(0.0, way.z, -way.y)
+	let eye = target-way*12.0
+	let v = straight()
+	v[0] = 2.0/16.0
+	v[12] = -target.x*2.0/16.0
+	v[5] = up.y*2.0/6.0
+	v[9] = up.z*2.0/6.0
+	v[13] = -dot(up, target)*2.0/6.0
+	v[6] = way.y*0.04
+	v[10] = way.z*0.04
+	v[14] = -dot(way, eye)*0.04
+	return View { view: v, eye, way, up }
+}
+
+struct Drawn {
+	plan: flame_scene.Plan
+	fires: [rec.Row]
+	numbers: [f32] // for each fire its number, seconds and detail
+}
+
+// scene NEAR FAR TABLE: 4096 fires on a field and two cameras; which fires each of them shows, and its picture
+fn scene_picture(a: [str]) -> ! {
+	if len(a)!=3 { fail("scene NEAR FAR TABLE") }
+	let kind = field("fire")?
+	kind.f[flame_scene.KIND-2] = 2.5
+	kind.w[flame_scene.KIND-1] = 1
+	let names = map(range(0, 4096), i => str(i))
+	sort(names)
+	let placed: [f32] = []
+	for n in names {
+		let i = int(n)
+		let one: [f32] = [0.0, f32(i%64)*4.0, 0.0, f32(i/64)*4.0, 0.75, 2.1]
+		for v in one { push(placed, v) }
+	}
+	let views = [view_at(12.0, 12.0), view_at(240.0, 240.0)]
+	let drawn: [Drawn] = []
+	let begun = time.monotonic()
+	let bounds: [f32] = array(len(names)*flame_scene.BOUNDS, 0.0)
+	let groups: [f32] = array(len(names)*flame_scene.GROUP, 0.0)
+	let found = flame_scene.find(kind, placed, bounds, groups)
+	for v in views { push(drawn, planned(kind, placed, bounds, groups, found.groups, v)) }
+	let first = _since(begun)
+	let again = time.monotonic()
+	for i in 0..50 { let _p = planned(kind, placed, bounds, groups, found.groups, views[i%2]) }
+	print($"tracked=4096 first_ms={first} mean_plan_ms={_since(again)/50.0}")
+	var table = "camera,identity,x,z,seconds,level,primary,shadow\n"
+	for j in 0..2 {
+		let d = drawn[j]
+		let p = d.plan
+		print($"camera={j} cells={found.groups} visible_cells={p.seen_groups} candidates={found.there} visible={p.seen} admitted={p.count} deferred={p.left} parts={p.parts} masks={p.masks} steps={p.steps} shadows={p.shadows}")
+		for i in 0..p.count {
+			let r = d.fires[i]
+			table += $"{j},{names[int(d.numbers[3*i])]},{r.f[0]},{r.f[2]},{d.numbers[3*i+1]},{d.numbers[3*i+2]},{p.steps},{p.shadows}\n"
+		}
+		capture(d, views[j], a[j])?
+	}
+	fs.write(a[2], table)?
+}
+
+fn planned(kind: rec.Row, placed, bounds, groups: [f32], count: int, v: View) -> Drawn {
+	let numbers: [f32] = array(3*flame_batch.MOST_EFFECTS, 0.0)
+	let screen = flame_scene.Screen { view: v.view, eye: v.eye, width: 1280, height: 720, steps: 128, shadows: 8 }
+	let p = flame_scene.plan(kind, placed, bounds, groups, count, screen, policy(true, true), numbers)
+	let fires: [rec.Row] = []
+	for i in 0..p.count {
+		let at = flame_scene.PLACED*int(numbers[3*i])
+		let r = rec.Row { f: copy(kind.f), w: copy(kind.w) }
+		let scale = placed[at+4]
+		for k in 0..3 {
+			r.f[k] = placed[at+1+k]+r.f[k]*scale
+			r.f[3+k] = r.f[3+k]*scale
+		}
+		r.f[6] = r.f[6]*scale
+		push(fires, r)
+	}
+	return Drawn { plan: p, fires, numbers }
+}
+
+fn capture(d: Drawn, v: View, path: str) -> ! {
+	let W = 144
+	let H = 96
+	let b = batch()
+	for i in 0..d.plan.count {
+		if !flame_batch.add(b, d.fires[i], i, d.numbers[3*i+1], d.numbers[3*i+2], true) { fail("no room for the fires") }
+	}
+	let tiles: [u8] = array(256, 0)
+	flame_batch.tiles(b.rows, int(b.counts[0]), v.view, W, H, tiles)
+	let light = sunny(vec3(0.055, 0.06, 0.075), 0.48, 1.35)
+	let low = vec3(b.box[0], b.box[1], b.box[2])
+	let high = vec3(b.box[3], b.box[4], b.box[5])
+	let lines: [Line] = map(range(0, H), _i => line(0, 0))
+	parallel for y in 0..H {
+		let out = line(W, 0)
+		for x in 0..W {
+			let sx = (f32(x)+0.5)/f32(W)
+			let sy = 1.0-(f32(y)+0.5)/f32(H)
+			let px = (sx-0.5)*16.0
+			let py = (sy-0.5)*6.0
+			let eye = v.eye+vec3(px, 0.0, 0.0)+v.up*py
+			let wanted = tile(tiles, sx, sy)
+			var ray = Seen { light: vec3(0.0), hidden: 0.0, steps: 0 }
+			let hit = flame_rays.through(eye, v.way, low, high, 40.0)
+			if wanted!=0&&hit.y>hit.x { ray = seen(flame_field.march(both(b, wanted), light.f, d.plan.shadows, eye, v.way, hit.x, hit.y, d.plan.steps, EXTINCTION)) }
+			ink(out.ink, x, behind(ray, 0.006+0.008*math.exp(-px*px*0.03-py*py*0.1)))
+		}
+		lines[y] = out
+	}
+	save(path, lines, W)?
+}
+
+// Documents.
+
+// export PRESET asset|graph FILE: a preset as the document that the editor and the game read
+fn export(a: [str]) -> ! {
+	if len(a)!=3||!contains(["asset", "graph"], a[1]) { fail("export fire|smoke|explosion|fog|cloud|magic asset|graph FILE") }
+	let r = field(a[0])?
+	let t = a[1]=="asset" ? shapes.write_field(r) : graph_edit.edited(jt.object([], []), "newFunctional", jt.object(["preset"], [jt.text(a[0])]))?
+	fs.write(a[2], game_data.indented(game_data.parse(jt.write(t))?, 2)+"\n")?
+}
+
+// document FILE TIME OUT WIDTH: how a document or a graph of a field looks
+fn document(a: [str]) -> ! {
+	if len(a)!=4 { fail("document FILE TIME OUT WIDTH") }
+	let t = f32(number(a, 1, 0.0)?)
+	let w = int(within("the width", number(a, 3, 0.0)?, 32.0, 512.0)?)
+	let t_ = jt.read(read_file(a[0]))?
+	let rows = effect_branches.rows()
+	if jt.has_name(t_, "nodes") {
+		if !effect_branches.compiled(t_, jt.object([], []), rows)?.field { fail("the graph has no field") }
+	} else { shapes.read_field(t_, rows.field)? }
+	let r = rows.field
+	let level = r.f[flame_scene.KIND-2]
+	let f: Fire = fire(r, t, level, false)?
+	if f.parts==0 { fail("nothing is there at this time") }
+	let shown = scene(fire(r, t, 3.0, false)?, level, r.w[flame_scene.KIND-1]!=0)
+	let light = sunny(vec3(0.1, 0.11, 0.14), 1.6, 2.2)
+	let c: f32 = math.cos(f32(0.3))
+	let s: f32 = math.sin(f32(0.3))
+	let way = vec3(s, 0.0, c)
+	let right = vec3(c, 0.0, -s)
+	let size = size_of(f)
+	let middle = f.low+size*0.5
+	let span = max(abs(c)*size.x+abs(s)*size.z, size.y)*1.12
+	let depth = (abs(s)*size.x+abs(c)*size.z)*0.5+0.05
+	let lines: [Line] = map(range(0, w), _i => line(0, 0))
+	parallel for y in 0..w {
+		let out = line(w, 0)
+		for x in 0..w {
+			let px = (f32(x)+0.5-f32(w)*0.5)/f32(w)*span
+			let py = (f32(w)*0.5-f32(y)-0.5)/f32(w)*span
+			let eye = middle+right*px+vec3(0.0, py, 0.0)-way*depth
+			let ray = seen(flame_field.march(shown, light.f, 3, eye, normalize(way), 0.0, depth*2.0, 128, EXTINCTION))
+			ink(out.ink, x, behind(ray, 0.006+0.008*math.exp((px*px+py*py)*-2.0/(span*span))))
+		}
+		lines[y] = out
+	}
+	save(a[2], lines, w)?
+	print($"parts={f.parts} time={t}")
+}
+
+// Numbers.
+
+fn power(s: Seen) -> f64 = f64(s.light.x)+f64(s.light.y)+f64(s.light.z)
+
+let BUDGETS = [32, 64, 128, 256]
+
+// What a way to take the steps makes of all rays: how far light and cover are from the exact ones, and rays that see nothing of a flame.
+struct Error {
+	light, cover: f64
+	missed: int
+}
+
+struct Row {
+	light, cover, inside: f64
+	empty: int
+	errors: [Error]
+}
+
+fn eye_at(x, y: int) -> vec3 = vec3((f32(x)+0.5-16.0)/32.0*1.95, 2.32-(f32(y)+0.5)/40.0*2.42, -1.1)
+
+// steps: the ways to give a ray its steps against 1024 of them, 32*40 rays at three times. "exact" goes from end to end of the parts,
+// "cut" cuts the ray in 16 as the graphics card, and the number is how much more what glows gets.
+fn steps_table() -> ! {
+	let names = ["even", "whole", "exact 1", "exact 4", "cut 1", "cut 4"]
+	let r = field("fire")?
+	let all: [Row] = []
+	for t in [f32(1.8), f32(2.1), f32(2.4)] {
+		let planned = fire(r, t, 3.0, false)?
+		let shown = scene(planned, 3.0, false)
+		let light = dark()
+		let way = vec3(0.0, 0.0, 1.0)
+		let rows: [Row] = array(40, Row { light: 0.0, cover: 0.0, inside: 0.0, empty: 0, errors: [] })
+		parallel for y in 0..40 {
+			let out = Row { light: 0.0, cover: 0.0, inside: 0.0, empty: 0, errors: map(range(0, 24), i => Error { light: 0.0, cover: 0.0, missed: 0 }) }
+			for x in 0..32 {
+				let eye = eye_at(x, y)
+				let best = ray_plans.Plan { count: 4, occupied: 2.2, whole: false, pieces: map(range(0, 4), k => vec4(f32(k)*0.55, f32(k+1)*0.55, 1.0, 256.0)) }
+				let goal = along(best, shown, light, 0, eye, way)
+				out.light += power(goal)
+				out.cover += f64(goal.hidden)
+				for b in 0..4 {
+					for k in 0..6 {
+						let ray = one_way(k, planned, shown, light, eye, way, BUDGETS[b])
+						let e = out.errors[6*b+k]
+						e.light += abs(power(ray)-power(goal))
+						e.cover += abs(f64(ray.hidden)-f64(goal.hidden))
+						if power(goal)>0.02&&power(ray)<0.001 { e.missed += 1 }
+					}
+				}
+				let inside = plan_of(planned, eye, way, 32, 1.0, true)
+				out.inside += f64(inside.occupied)
+				if inside.count==0 { out.empty += 1 }
+			}
+			rows[y] = out
+		}
+		for one in rows { push(all, one) }
+	}
+	let light = sum(map(all, o => o.light))
+	let cover = sum(map(all, o => o.cover))
+	print($"rays={len(all)*32} empty={sum(map(all, o => o.empty))} inside={sum(map(all, o => o.inside))/(f64(len(all))*32.0*2.2)}")
+	for b in 0..4 {
+		for k in 0..6 {
+			let mine = map(all, o => o.errors[6*b+k])
+			print($"steps={BUDGETS[b]} way=\"{names[k]}\" light={sum(map(mine, e => e.light))/light} cover={sum(map(mine, e => e.cover))/cover} missed={sum(map(mine, e => e.missed))}")
+		}
+	}
+}
+
+fn one_way(k: int, planned: Fire, shown: flame_field.Scene, light: rec.Row, eye, way: vec3, steps: int) -> Seen {
+	if k==0 { return seen(flame_field.march(shown, light.f, 0, eye, way, 0.0, 2.2, steps, EXTINCTION)) }
+	if k==1 {
+		let p = plan_of(planned, eye, way, 1, 1.0, true)
+		if p.count==0 { return Seen { light: vec3(0.0), hidden: 0.0, steps: 0 } }
+		return seen(flame_field.march(shown, light.f, 0, eye, way, p.pieces[0].x, p.pieces[p.count-1].y, steps, EXTINCTION))
+	}
+	return along(plan_of(planned, eye, way, steps, k%2==0 ? 1.0 : 4.0, k<4), shown, light, 0, eye, way)
+}
+
+// convergence: even steps against 256 of them, the most that a ray may have
+fn convergence() -> ! {
+	let r = field("fire")?
+	let light = dark()
+	let way = vec3(0.0, 0.0, 1.0)
+	let budgets = [32, 64, 128, 192]
+	let errors = map(budgets, _b => Error { light: 0.0, cover: 0.0, missed: 0 })
+	var all: f64 = 0.0
+	var cover: f64 = 0.0
+	for t in [f32(1.8), f32(2.1), f32(2.4)] {
+		let shown = scene(fire(r, t, 3.0, false)?, 3.0, false)
+		for y in 0..40 {
+			for x in 0..32 {
+				let goal = seen(flame_field.march(shown, light.f, 0, eye_at(x, y), way, 0.0, 2.2, 256, EXTINCTION))
+				all += power(goal)
+				cover += f64(goal.hidden)
+				for i in 0..4 {
+					let ray = seen(flame_field.march(shown, light.f, 0, eye_at(x, y), way, 0.0, 2.2, budgets[i], EXTINCTION))
+					let e = errors[i]
+					e.light += abs(power(ray)-power(goal))
+					e.cover += abs(f64(ray.hidden)-f64(goal.hidden))
+					if power(goal)>0.02&&power(ray)<0.001 { e.missed += 1 }
+				}
+			}
+		}
+	}
+	for i in 0..4 { print($"steps={budgets[i]} light={errors[i].light/all} cover={errors[i].cover/cover} missed={errors[i].missed}") }
+}
+
+fn _since(begun: long) -> f64 = f64(time.monotonic()-begun)/1000000.0
+
+fn _median(times: [f64]) -> f64 {
+	sort(times)
+	return times[len(times)/2]
+}
+
+// noise: a place of a fire with both details drawn, or with the finest noise in part
+fn noise_speed() -> ! {
+	let r = field("fire")?
+	let fires: [Fire] = []
+	for k in 0..8 { push(fires, fire(r, 1.8+0.1*f32(k), 3.0, false)?) }
+	for level in [f32(0.5), f32(1.5), f32(2.5)] {
+		let times: [[f64]] = [[], []]
+		var check: f64 = 0.0
+		for rep in 0..5 {
+			for order in 0..2 {
+				let mode = (rep+order)%2
+				let begun = time.monotonic()
+				var sum_: f64 = 0.0
+				for f in fires {
+					let look = flame_field.Field { parts: f.rows, masks: f.masks, more: f.more, single: mode==1 }
+					for y in 0..40 {
+						for z in -16..17 {
+							for x in -16..17 {
+								let m = flame_field.look(look, vec3(0.04*f32(x), 0.055*f32(y), 0.04*f32(z)), level).medium
+								sum_ += f64(m.optical.x+m.optical.y)
+							}
+						}
+					}
+				}
+				check = sum_
+				push(times[mode], _since(begun))
+			}
+		}
+		let both_ = _median(times[0])
+		let one = _median(times[1])
+		print($"level={level} places=348480 both_ms={both_} in_part_ms={one} speedup={both_/one} sum={check}")
+	}
+}
+
+// 64 parts of the same size: apart from each other, or all in one place.
+fn blobs(apart: bool) -> rec.Row {
+	let r = rec.row(shapes.definition_table())
+	let part = shapes.part_table()
+	r.w[23] = 64
+	for i in 0..64 {
+		let at = 24+i*shapes.PART
+		rec.usual(part, r, at)
+		let size: f32 = apart ? 0.14 : 1.0
+		if apart {
+			r.f[at] = f32(i%4)
+			r.f[at+1] = f32(i/4%4)
+			r.f[at+2] = f32(i/16)
+		}
+		for k in 0..3 { r.f[at+3+k] = size }
+		r.f[at+13] = 5.0
+		for k in 0..4 { r.f[at+15+k] = k==3 ? 0.5 : 1.0 }
+		r.f[at+23] = 1.0
+	}
+	return r
+}
+
+// grid: rays through fields with and without cells; the pictures have to be the same
+fn grid_speed() -> ! {
+	let SIZE = 48
+	for name in ["fire", "apart", "one place"] {
+		var r = blobs(name=="apart")
+		if name=="fire" { r = field(name)? }
+		let edge: Fire = fire(r, 2.1, 2.5, true)?
+		let shown = [scene(fire(r, 2.1, 3.0, false)?, 2.5, false), scene(fire(r, 2.1, 3.0, true)?, 2.5, false)]
+		let light = dark()
+		let span = size_of(edge)
+		let times: [[f64]] = [[], []]
+		let pictures: [[Seen]] = [[], []]
+		for rep in 0..5 {
+			for order in 0..2 {
+				let mode = (rep+order)%2
+				let rays: [Seen] = []
+				let begun = time.monotonic()
+				for y in 0..SIZE {
+					for x in 0..SIZE {
+						let eye = vec3(edge.low.x+span.x*(f32(x)+0.5)/f32(SIZE), edge.low.y+span.y*(f32(y)+0.5)/f32(SIZE), edge.low.z-1.0)
+						push(rays, seen(flame_field.march(shown[mode], light.f, 0, eye, vec3(0.0, 0.0, 1.0), 0.0, span.z+2.0, 64, 1.0)))
+					}
+				}
+				push(times[mode], _since(begun))
+				pictures[mode] = rays
+			}
+		}
+		for i in 0..SIZE*SIZE { if !same(pictures[0][i], pictures[1][i]) { fail("the cells change the picture") } }
+		let full = _median(times[0])
+		let quick = _median(times[1])
+		print($"{name} parts={edge.parts} parts_per_cell={f64(edge.crowd)/64.0} worthwhile={edge.worth} full_ms={full} cells_ms={quick} speedup={full/quick}")
+	}
+}
+
+// timing: how the detail follows made up times of a graphics card
+fn timing() {
+	print("frame,completed_fence,synthetic_scope_ms,rung,primary_steps,shadow_steps,detail")
+	let state = array(9, 0.0)
+	state[0] = 4.0
+	for frame in 1..49 {
+		let done = max(frame-2, 0)
+		let ms = done==0 ? 0.0 : (done<=8 ? 4.0 : (done<=16 ? 2.0 : 1.0))
+		if done>0 { flame_quality.observe(state, 2.0, 16, 2, 6, done, done, frame, ms) }
+		let q = flame_quality.within_time(int(state[0]), 64, 2, 3.0)
+		print($"{frame},{done},{ms},{int(state[0])},{q.steps},{q.shadows},{q.detail}")
+	}
+}
+
+fn main() {
+	if let _ = run(args()) { return } else e {
+		print(e)
+		exit(1)
+	}
+}
+
+fn run(a: [str]) -> ! {
+	let rest = len(a)>0 ? a[1..len(a)] : []
+	match len(a)>0 ? a[0] : "" {
+		"picture" => picture(rest)?
+		"batch" => batch_picture(rest)?
+		"tiles" => tiles_picture(rest)?
+		"cells" => cells_picture(rest)?
+		"scene" => scene_picture(rest)?
+		"export" => export(rest)?
+		"document" => document(rest)?
+		"steps" => steps_table()?
+		"convergence" => convergence()?
+		"noise" => noise_speed()?
+		"grid" => grid_speed()?
+		"timing" => timing()
+		_ => fail("picture, batch, tiles, cells, scene, export, document, steps, convergence, noise, grid or timing")
+	}
+}

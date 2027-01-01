@@ -21,7 +21,7 @@ inline void applyHostShaderDefines(render::Renderer3D& renderer, gfx::Device& de
         glslPrelude += "#define NEMI_NO_LIGHT_GRID 1\n";
         renderer.lights.setStaticLightGridShaders(false);
     }
-    // Touch devices on GLES: hardware PCF for the sun shadow (Shaders.h NEMI_HW_SHADOW), set before any
+    // Touch devices on GLES: hardware PCF for the sun shadow (sun_shadow.fdg, NEMI_HW_SHADOW), set before any
     // lit pipeline exists. Adreno 610: the manual bilinear filter cost ~6 ms a frame at 540p.
     if (platform::isTouchDevice() && mobileGlsl) {
         const char* e = std::getenv("NEMI_HW_SHADOW");

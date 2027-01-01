@@ -1,0 +1,477 @@
+// Files of motion taken from video (engine/animation/capture/LandmarkJson.h, FaceJson.h) and what the points of the usual networks and
+// programs stand for (LandmarkSets.h). Read are files of the engine, plain lists of points, those of MediaPipe and of OpenPose.
+// GPU-TWIN: exempt — text, once for each file.
+// SIMD: exempt — text, once for each file.
+use capture_face as face
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use motion_file
+
+const JOINTS = 26
+const FRAME = 105 // numbers of a frame: its time, three for each joint, then how sure each is
+const SURE = 79 // where the last ones begin
+const HAND = 84 // of a hand: three for each of its 21 points, then how sure each is
+const HAND_POINTS = 21
+const HANDS_FROM = 91 // where the hands begin among the points of the whole body
+
+struct PointSet {
+	id, name: str
+	points: int
+	from: [[int]] // for each joint the points whose middle it is; none if the set lacks it
+}
+
+// Joints: pelvis, neck, head; hip, knee, ankle, heel and toe of the left leg, then of the right one; shoulder, elbow, wrist and hand of
+// both sides; nose, both eyes, both ears.
+fn point_sets() -> [PointSet] {
+	let coco = [[11, 12], [5, 6], [3, 4], [11], [13], [15], [], [], [12], [14], [16], [], [], [5], [7], [9], [], [6], [8], [10], [], [0], [1], [2], [3], [4]]
+	let halpe = [[19], [18], [3, 4], [11], [13], [15], [24], [20, 22], [12], [14], [16], [25], [21, 23], [5], [7], [9], [], [6], [8], [10], [], [0], [1], [2], [3], [4]]
+	let whole = [[11, 12], [5, 6], [3, 4], [11], [13], [15], [19], [17, 18], [12], [14], [16], [22], [20, 21], [5], [7], [9], [100], [6], [8], [10], [121], [0], [1], [2], [3], [4]]
+	let blaze = [[23, 24], [11, 12], [7, 8], [23], [25], [27], [29], [31], [24], [26], [28], [30], [32], [11], [13], [15], [17, 19], [12], [14], [16], [18, 20], [0], [2], [5], [7], [8]]
+	let open = [[8], [1], [17, 18], [12], [13], [14], [21], [19, 20], [9], [10], [11], [24], [22, 23], [5], [6], [7], [], [2], [3], [4], [], [0], [16], [15], [18], [17]]
+	return [
+		PointSet { id: "blazepose33", name: "MediaPipe BlazePose (33)", points: 33, from: blaze },
+		PointSet { id: "coco17", name: "COCO (17)", points: 17, from: coco },
+		PointSet { id: "halpe26", name: "Halpe (26)", points: 26, from: halpe },
+		PointSet { id: "wholebody133", name: "COCO-WholeBody / RTMW (133)", points: 133, from: whole },
+		PointSet { id: "body25", name: "OpenPose BODY_25", points: 25, from: open },
+	]
+}
+
+// From the numbers of a set to those of the engine: up is up, and forward is to the camera.
+value struct Basis {
+	scale: f32 // only for places in the world
+	high: int // of the picture, for places in it
+	image, turn_y, turn_z: bool
+}
+
+fn _turned(x, y, z: f32, b: Basis, to: [f32], at: int) {
+	if b.image {
+		to[at] = x
+		to[at+1] = b.turn_y ? f32(b.high)-y : y
+		to[at+2] = z
+	} else {
+		to[at] = x*b.scale
+		to[at+1] = (b.turn_y ? -y : y)*b.scale
+		to[at+2] = (b.turn_z ? -z : z)*b.scale
+	}
+}
+
+// The joints of one frame from its points: `at` is where the frame begins in `to`. A joint is there if all of its points are.
+fn joints(from: [[int]], points, sure: [f32], b: Basis, to: [f32], at: int) {
+	for j in 0..JOINTS {
+		var x: f32 = 0.0
+		var y: f32 = 0.0
+		var z: f32 = 0.0
+		var least: f32 = 1.0
+		var many = 0
+		for i in from[j] {
+			if 3*i+2>=len(points) {
+				many = 0
+				break
+			}
+			x += points[3*i]
+			y += points[3*i+1]
+			z += points[3*i+2]
+			least = min(least, i<len(sure) ? sure[i] : 1.0)
+			many++
+		}
+		if many==0 { continue }
+		let part = 1.0/f32(many)
+		_turned(x*part, y*part, z*part, b, to, at+1+3*j)
+		to[at+SURE+j] = max(0.0, least)
+	}
+}
+
+// Both hands of a frame of the whole body, the left one first.
+fn hands(points, sure: [f32], b: Basis, to: [f32], at: int) {
+	for side in 0..2 {
+		for k in 0..HAND_POINTS {
+			let i = HANDS_FROM+side*HAND_POINTS+k
+			if 3*i+2>=len(points) { return }
+			let hand = at+side*HAND
+			_turned(points[3*i], points[3*i+1], points[3*i+2], b, to, hand+3*k)
+			to[hand+3*HAND_POINTS+k] = i<len(sure) ? sure[i] : 1.0
+		}
+	}
+}
+
+struct Track {
+	kind, source: str // which kind of file it was, and which set
+	image, hands_image: bool // places in a picture instead of the world
+	rate: f32
+	wide, high: int
+	frames, hands: [f32] // FRAME numbers for each, and two hands for each or none at all
+}
+
+struct Wish {
+	rate: f32 // for files that have no times
+	image: int // 0 the world, 1 the picture, -1 what the file says
+	wide, high: int
+	turn_y, turn_z: bool
+	scale: f32
+}
+
+fn _num(d: doc.Doc, at: doc.At, name: str) -> f32 = motion_file.number(d, doc.value_of(d, at, name), 0.0)
+
+fn _has_num(d: doc.Doc, at: doc.At, name: str) -> bool = doc.kind_of(d, doc.value_of(d, at, name))==data.NUMBER
+
+fn _word(d: doc.Doc, at: doc.At, name: str) -> str = doc.word(d, doc.value_of(d, at, name), "")
+
+fn _is_list(d: doc.Doc, at: doc.At, name: str) -> bool = doc.kind_of(d, doc.value_of(d, at, name))==data.LIST
+
+fn _time(d: doc.Doc, at: doc.At, i: int, rate: f32) -> f32 {
+	for name in ["t", "time", "timestamp"] {
+		if _has_num(d, at, name) { return _num(d, at, name) }
+	}
+	if _has_num(d, at, "timestamp_ms") { return _num(d, at, "timestamp_ms")*0.001 }
+	return f32(i)/(rate>0.0 ? rate : 30.0)
+}
+
+fn _numbers(d: doc.Doc, at: doc.At) -> [f32] = map(doc.list_of(d, at), v => motion_file.number(d, v, 0.0))
+
+fn _is_finite(d: doc.Doc, at: doc.At) -> bool = doc.kind_of(d, at)==data.NUMBER&&motion_file.finite(f32(doc.number(d, at)))
+
+fn _read_hands(d: doc.Doc, at: doc.At, to: [f32]) -> bool {
+	let sides = doc.list_of(d, at)
+	if len(sides)!=2 { return false }
+	for s in sides {
+		let v = doc.list_of(d, s)
+		if len(v)!=HAND||!all(v, x => _is_finite(d, x)) { return false }
+		let first = len(to)
+		for _ in 0..HAND { push(to, 0.0) }
+		for k in 0..HAND_POINTS {
+			for i in 0..3 { to[first+3*k+i] = f32(doc.number(d, v[4*k+i])) }
+			let sure = f32(doc.number(d, v[4*k+3]))
+			if sure<0.0||sure>1.0 { return false }
+			to[first+3*HAND_POINTS+k] = sure
+		}
+	}
+	return true
+}
+
+fn _picture(d: doc.Doc, at: doc.At, t: Track) {
+	let size = _numbers(d, doc.value_of(d, at, "image"))
+	if len(size)==2 {
+		t.wide = int(size[0])
+		t.high = int(size[1])
+	}
+}
+
+fn _blank(to: [f32], many: int) -> int {
+	let at = len(to)
+	for _ in 0..many { push(to, 0.0) }
+	return at
+}
+
+// The file of the engine.
+fn _own(d: doc.Doc, at: doc.At, t: Track, names: [str]) -> Track! {
+	t.kind = "nemi"
+	t.image = _word(d, at, "space")=="image"
+	t.source = _word(d, at, "source")
+	_picture(d, at, t)
+	let frames = doc.list_of(d, doc.value_of(d, at, "frames"))
+	let all_hands = doc.value_of(d, at, "hands")
+	if all_hands.row>=0 {
+		let space = _word(d, at, "handSpace")
+		let list = doc.list_of(d, all_hands)
+		if space!="world"&&space!="image"||doc.kind_of(d, all_hands)!=data.LIST||len(list)!=doc.size_of(d, doc.value_of(d, at, "frames")) {
+			fail("invalid hand space or hand frame count")
+		}
+		t.hands_image = space=="image"
+		for h in list {
+			if !_read_hands(d, h, t.hands) { fail("expected two sets of 21 finite hand points with confidence in [0,1]") }
+		}
+	}
+	let slots = map(doc.list_of(d, doc.value_of(d, at, "joints")), n => find(names, doc.word(d, n, "")))
+	for i in 0..len(frames) {
+		let to = _blank(t.frames, FRAME)
+		let p = _numbers(d, doc.value_of(d, frames[i], "p"))
+		let c = _numbers(d, doc.value_of(d, frames[i], "c"))
+		t.frames[to] = _time(d, frames[i], i, t.rate)
+		for k in 0..len(slots) {
+			let j = slots[k]
+			if j<0||len(p)<3*(k+1) { continue }
+			for x in 0..3 { t.frames[to+1+3*j+x] = p[3*k+x] }
+			t.frames[to+SURE+j] = k<len(c) ? c[k] : 1.0
+		}
+	}
+	return t
+}
+
+// Adds a frame from the points of a set.
+fn _add(t: Track, set: PointSet, time: f32, points, sure: [f32], w: Wish) {
+	let b = Basis { scale: w.scale, high: t.high, image: t.image, turn_y: w.turn_y, turn_z: w.turn_z }
+	let at = _blank(t.frames, FRAME)
+	t.frames[at] = time
+	joints(set.from, points, sure, b, t.frames, at)
+	if set.id=="wholebody133" { hands(points, sure, b, t.hands, _blank(t.hands, 2*HAND)) }
+}
+
+fn _begin(t: Track, set: PointSet, image: bool, w: Wish) {
+	t.source = set.id
+	t.image = w.image<0 ? image : w.image==1
+	t.hands_image = set.id=="wholebody133"&&t.image
+	if w.wide!=0 { t.wide = w.wide }
+	if w.high!=0 { t.high = w.high }
+}
+
+fn _set(id: str) -> PointSet! {
+	for s in point_sets() {
+		if s.id==id { return s }
+	}
+	fail("unknown landmark set '"+id+"'")
+}
+
+// One point of a plain list: false if it is one of a hand that is not there.
+fn _hand_there(d: doc.Doc, p: doc.At) -> bool! {
+	let v = doc.list_of(d, p)
+	let is_list = doc.kind_of(d, p)==data.LIST
+	if doc.kind_of(d, p)==data.NOTHING||is_list&&len(v)==0 { return false }
+	if len(v)<2||len(v)>4 { fail("expected hand point [x,y,z,confidence]") }
+	if !all(v, x => _is_finite(d, x)) { fail("invalid hand point") }
+	if len(v)==4 {
+		let sure = motion_file.number(d, v[3], 0.0)
+		if sure<0.0||sure>1.0 { fail("hand confidence outside [0,1]") }
+	}
+	return true
+}
+
+fn _plain(d: doc.Doc, at: doc.At, t: Track, w: Wish) -> Track! {
+	t.kind = "landmarks"
+	let id = _word(d, at, "set")
+	let s = _set(id)?
+	_picture(d, at, t)
+	_begin(t, s, _word(d, at, "space")=="image", w)
+	if _word(d, at, "unit")=="mm" { w.scale = 0.001 }
+	let frames = doc.list_of(d, doc.value_of(d, at, "frames"))
+	for i in 0..len(frames) {
+		let points: [f32] = []
+		let sure: [f32] = []
+		for p in doc.list_of(d, doc.value_of(d, frames[i], "points")) {
+			let n = len(sure)
+			let there = id!="wholebody133"||n<HANDS_FROM||n>=s.points||_hand_there(d, p)?
+			// A hand that nobody saw must not become a sure point at the origin.
+			let v = there ? _numbers(d, p) : [0.0, 0.0, 0.0, 0.0]
+			for k in 0..3 { push(points, k<len(v) ? v[k] : 0.0) }
+			push(sure, len(v)>3 ? v[3] : 1.0)
+		}
+		_add(t, s, _time(d, frames[i], i, t.rate), points, sure, w)
+	}
+	return t
+}
+
+fn _open_pose(d: doc.Doc, frames: [doc.At], t: Track, w: Wish) -> Track! {
+	t.kind = "openpose"
+	let set = _set("body25")?
+	_begin(t, set, true, w)
+	for i in 0..len(frames) {
+		let points: [f32] = []
+		let sure: [f32] = []
+		let people = doc.list_of(d, doc.value_of(d, frames[i], "people"))
+		let v = len(people)>0 ? _numbers(d, doc.value_of(d, people[0], "pose_keypoints_2d")) : []
+		for k in 0..len(v)/3 {
+			push(points, v[3*k])
+			push(points, v[3*k+1])
+			push(points, 0.0)
+			push(sure, v[3*k+2])
+		}
+		_add(t, set, _time(d, frames[i], i, t.rate), points, sure, w)
+	}
+	return t
+}
+
+fn _media_points(d: doc.Doc, at: doc.At) -> [doc.At] {
+	if doc.kind_of(d, at)==data.LIST { return doc.list_of(d, at) }
+	for name in ["worldLandmarks", "world_landmarks", "pose_world_landmarks", "landmarks", "pose_landmarks"] {
+		if _is_list(d, at, name) { return doc.list_of(d, doc.value_of(d, at, name)) }
+	}
+	return []
+}
+
+fn _media_pipe(d: doc.Doc, frames: [doc.At], t: Track, w: Wish) -> Track {
+	t.kind = "mediapipe"
+	let world = any(["worldLandmarks", "world_landmarks", "pose_world_landmarks"], name => _is_list(d, frames[0], name))
+	let set = point_sets()[0]
+	_begin(t, set, !world, w)
+	let parts = !world&&w.wide>0&&w.high>0 // of the width and the height of the picture
+	for i in 0..len(frames) {
+		let points: [f32] = []
+		let sure: [f32] = []
+		for p in _media_points(d, frames[i]) {
+			push(points, _num(d, p, "x")*(parts ? f32(w.wide) : 1.0))
+			push(points, _num(d, p, "y")*(parts ? f32(w.high) : 1.0))
+			push(points, _num(d, p, "z")*(parts ? f32(w.wide) : 1.0))
+			push(sure, _has_num(d, p, "visibility") ? _num(d, p, "visibility") : _has_num(d, p, "presence") ? _num(d, p, "presence") : 1.0)
+		}
+		_add(t, set, _time(d, frames[i], i, t.rate), points, sure, w)
+	}
+	return t
+}
+
+fn _track(d: doc.Doc, names: [str], w: Wish) -> Track! {
+	let at = doc.At { row: 0 }
+	let t = Track { kind: "", source: "", image: false, hands_image: false, rate: w.rate, wide: 0, high: 0, frames: [], hands: [] }
+	let form = _word(d, at, "format")
+	if form=="aiverse.landmarks"||form=="landmarks" {
+		if _has_num(d, at, "fps") { t.rate = _num(d, at, "fps") }
+		return form=="landmarks" ? _plain(d, at, t, w) : _own(d, at, t, names)
+	}
+	let frames = doc.list_of(d, doc.kind_of(d, at)==data.LIST ? at : doc.value_of(d, at, "frames"))
+	if len(frames)>0 {
+		if _is_list(d, frames[0], "people") { return _open_pose(d, frames, t, w) }
+		let first = _media_points(d, frames[0])
+		if len(first)>0&&_has_num(d, first[0], "x") { return _media_pipe(d, frames, t, w) }
+	}
+	fail("unrecognised landmark file")
+}
+
+// `names` are those of the joints.
+fn read(d: doc.Doc, names: [str], w: Wish) -> Track! {
+	let t = _track(d, names, w)?
+	if len(t.frames)==0 { fail("no frames") }
+	return t
+}
+
+// Hands as they stand in a picture whose rows go down, turned to go up, and back.
+fn flip_hands(hands: [f32], at, high: int) {
+	for side in 0..2 { for k in 0..HAND_POINTS { hands[at+side*HAND+3*k+1] = f32(high)-hands[at+side*HAND+3*k+1] } }
+}
+
+fn _names(names: [str]) -> jt.Tree = jt.list(map(names, s => jt.text(s)))
+
+fn write(t: Track, names: [str]) -> str {
+	let n = motion_file.n
+	let o = jt.object(["format", "version", "space", "fps", "source"], [jt.text("aiverse.landmarks"), jt.literal("1"), jt.text(t.image ? "image" : "world"), n(t.rate, 5), jt.text(t.source)])
+	if t.wide!=0||t.high!=0 { motion_file.put(o, "image", jt.list([jt.literal(str(t.wide)), jt.literal(str(t.high))])) }
+	motion_file.put(o, "joints", _names(names))
+	let frames: [jt.Tree] = []
+	for i in 0..len(t.frames)/FRAME {
+		let at = i*FRAME
+		push(frames, jt.object(["t", "p", "c"], [n(t.frames[at], 5), motion_file.row(t.frames[at+1..at+SURE], 5), motion_file.row(t.frames[at+SURE..at+FRAME], 3)]))
+	}
+	motion_file.put(o, "frames", jt.list(frames))
+	if len(t.hands)>0 {
+		let list: [jt.Tree] = []
+		for i in 0..len(t.hands)/(2*HAND) { push(list, _both(t.hands, 2*i*HAND)) }
+		motion_file.put(o, "hands", jt.list(list))
+		motion_file.put(o, "handSpace", jt.text(t.hands_image ? "image" : "world"))
+	}
+	return jt.write(o)
+}
+
+fn _both(hands: [f32], at: int) -> jt.Tree = jt.list([_hand(hands, at), _hand(hands, at+HAND)])
+
+// Both hands of one frame.
+fn write_hands(hands: [f32]) -> str = jt.write(_both(hands, 0))
+
+fn _hand(hands: [f32], at: int) -> jt.Tree {
+	let out: [f32] = []
+	for k in 0..HAND_POINTS {
+		for i in 0..3 { push(out, hands[at+3*k+i]) }
+		push(out, hands[at+3*HAND_POINTS+k])
+	}
+	return motion_file.row(out, 8)
+}
+
+struct FaceTrack {
+	kind: str // of the file, and where its numbers come from
+	rate: f32
+	frames: [f32] // face.FRAME for each: the time, a number for each channel, how sure it is
+}
+
+fn _one(x: f32) -> f32 = max(0.0, min(x, 1.0))
+
+// A list of names with scores, or an object of them.
+fn _scores(d: doc.Doc, at: doc.At, names: [str], to: [f32], first: int) -> bool {
+	var found = false
+	if doc.kind_of(d, at)==data.LIST {
+		var list = doc.list_of(d, at)
+		if len(list)>0&&doc.kind_of(d, list[0])==data.LIST { list = doc.list_of(d, list[0]) } // one list for each face
+		for c in list {
+			var name = ""
+			for key in ["categoryName", "category_name", "name"] {
+				if name=="" { name = _word(d, c, key) }
+			}
+			let k = find(names, name)
+			if k<0 { continue }
+			to[first+k] = _one(_num(d, c, "score"))
+			found = true
+		}
+	} else {
+		let o = doc.object_of(d, at)
+		for i in 0..len(o.names) {
+			let k = find(names, doc.text_of(d, o.names[i]))
+			if k<0||doc.kind_of(d, o.values[i])!=data.NUMBER { continue }
+			to[first+k] = _one(motion_file.number(d, o.values[i], 0.0))
+			found = true
+		}
+	}
+	return found
+}
+
+// `names` are those of the channels.
+fn read_face(d: doc.Doc, names: [str], rate: f32) -> FaceTrack! {
+	let at = doc.At { row: 0 }
+	let own = _word(d, at, "format")=="aiverse.face"
+	let t = FaceTrack { kind: own ? "nemi" : "blendshapes", rate, frames: [] }
+	let list = doc.kind_of(d, at)==data.LIST ? at : doc.value_of(d, at, "frames")
+	if !own&&doc.kind_of(d, list)!=data.LIST { fail("unrecognised face file") }
+	if own&&_has_num(d, at, "fps") { t.rate = _num(d, at, "fps") }
+	let slots = own ? map(doc.list_of(d, doc.value_of(d, at, "channels")), n => find(names, doc.word(d, n, ""))) : []
+	let frames = doc.list_of(d, list)
+	for i in 0..len(frames) {
+		let to = _blank(t.frames, face.FRAME)
+		t.frames[to] = _time(d, frames[i], i, t.rate)
+		if own {
+			let v = _numbers(d, doc.value_of(d, frames[i], "v"))
+			for k in 0..min(len(slots), len(v)) {
+				if slots[k]>=0 { t.frames[to+1+slots[k]] = v[k] }
+			}
+			t.frames[to+1+face.CHANNELS] = _has_num(d, frames[i], "c") ? _num(d, frames[i], "c") : 1.0
+			continue
+		}
+		for key in ["faceBlendshapes", "face_blendshapes", "blendshapes", "blendShapes"] {
+			let scores = doc.value_of(d, frames[i], key)
+			if doc.kind_of(d, scores)==data.NOTHING { continue }
+			t.frames[to+1+face.CHANNELS] = _scores(d, scores, names, t.frames, to+1) ? 1.0 : 0.0
+			break
+		}
+	}
+	if len(t.frames)==0 { fail("no frames") }
+	return t
+}
+
+fn write_face(frames: [f32], names: [str], rate: f32) -> str {
+	let n = motion_file.n
+	let list: [jt.Tree] = []
+	for i in 0..len(frames)/face.FRAME {
+		let at = i*face.FRAME
+		push(list, jt.object(["t", "c", "v"], [n(frames[at], 5), n(frames[at+1+face.CHANNELS], 3), motion_file.row(frames[at+1..at+1+face.CHANNELS], 4)]))
+	}
+	return jt.write(jt.object(["format", "version", "fps", "channels", "frames"], [jt.text("aiverse.face"), jt.literal("1"), n(rate, 3), _names(names), jt.list(list)]))
+}
+
+fn _open(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "points become joints" {
+	for s in point_sets() {
+		assert len(s.from)==JOINTS&&all(s.from, list => all(list, i => i<s.points))
+	}
+	let w = Wish { rate: 30.0, image: -1, wide: 0, high: 0, turn_y: true, turn_z: true, scale: 1.0 }
+	let names = map(range(0, JOINTS), i => "j"+str(i))
+	let t = read(_open("{\"format\":\"landmarks\",\"set\":\"coco17\",\"space\":\"image\",\"image\":[100,50],\"frames\":[{\"points\":[[10,20,0,0.5]]}]}"), names, w)?
+	assert t.kind=="landmarks"&&t.high==50&&len(t.frames)==FRAME
+	assert t.frames[1+3*21]==10.0&&t.frames[2+3*21]==30.0&&t.frames[SURE+21]==0.5&&t.frames[SURE]==0.0
+	let again = read(_open(write(t, names)), names, w)?
+	assert again.kind=="nemi"&&again.frames[2+3*21]==30.0&&again.image
+	if let _ = read(_open("{\"frames\":[]}"), names, w) { assert false }
+}
+
+test "a face" {
+	let names = map(range(0, face.CHANNELS), i => "c"+str(i))
+	let t = read_face(_open("[{\"t\":1,\"blendshapes\":{\"c3\":2,\"no\":1}},{}]"), names, 30.0)?
+	assert t.frames[0]==1.0&&t.frames[4]==1.0&&t.frames[53]==1.0&&t.frames[54+53]==0.0
+	let own = read_face(_open(write_face(t.frames, names, t.rate)), names, 10.0)?
+	assert own.kind=="nemi"&&own.rate==30.0&&own.frames[4]==1.0
+}

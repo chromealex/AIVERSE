@@ -1,0 +1,136 @@
+// More about boxes that are turned (`space.Turned`): how far away they are, what a ray or a view meets, and whether two of them share more than a side.
+use geometry/space
+use math
+
+
+fn _dot(a, b: space.Vec) -> f64 = a.x*b.x+a.y*b.y+a.z*b.z
+
+fn _same(a, b: space.Vec) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// Whether three axes have length 1, are square to each other and make a right hand.
+fn is_frame(x, y, z: space.Vec, tolerance: f64) -> bool {
+	for a in [x, y, z] {
+		if !(abs(a.x)<math.INF&&abs(a.y)<math.INF&&abs(a.z)<math.INF) { return false }
+	}
+	if abs(_dot(x, x)-1.0)>tolerance||abs(_dot(y, y)-1.0)>tolerance||abs(_dot(z, z)-1.0)>tolerance { return false }
+	if abs(_dot(x, y))>tolerance||abs(_dot(x, z))>tolerance||abs(_dot(y, z))>tolerance { return false }
+	return abs(_dot(space.cross(x, y), z)-1.0)<=tolerance
+}
+
+// How far the box reaches from its center along n, times the length of n.
+fn reach(b: space.Turned, n: space.Vec) -> f64 = b.half.x*abs(_dot(b.x, n))+b.half.y*abs(_dot(b.y, n))+b.half.z*abs(_dot(b.z, n))
+
+// Half the size of the straight box around it.
+fn extent(b: space.Turned) -> space.Vec = space.Vec {
+	x: abs(b.x.x)*b.half.x+abs(b.y.x)*b.half.y+abs(b.z.x)*b.half.z,
+	y: abs(b.x.y)*b.half.x+abs(b.y.y)*b.half.y+abs(b.z.y)*b.half.z,
+	z: abs(b.x.z)*b.half.x+abs(b.y.z)*b.half.y+abs(b.z.z)*b.half.z
+}
+
+fn _straight(b: space.Turned) -> bool = _same(b.x, space.vec(1.0, 0.0, 0.0))&&_same(b.y, space.vec(0.0, 1.0, 0.0))&&_same(b.z, space.vec(0.0, 0.0, 1.0))
+
+fn _between(c, h, d, k: f64) -> f64 = min(c+h, d+k)-max(c-h, d-k)
+
+// True if the boxes share more than `tolerance` along every direction, so not if only their sides touch. Edges that are parallel up to `parallel` need no
+// direction of their own.
+fn inside_each_other(a, b: space.Turned, tolerance, parallel: f64) -> bool {
+	if _straight(a)&&_straight(b) {
+		return _between(a.center.x, a.half.x, b.center.x, b.half.x)>tolerance&&_between(a.center.y, a.half.y, b.center.y, b.half.y)>tolerance&&
+			_between(a.center.z, a.half.z, b.center.z, b.half.z)>tolerance
+	}
+	let way = b.center-a.center
+	if _apart(a, b, way, a.x, tolerance, parallel)||_apart(a, b, way, a.y, tolerance, parallel)||_apart(a, b, way, a.z, tolerance, parallel) { return false }
+	if _apart(a, b, way, b.x, tolerance, parallel)||_apart(a, b, way, b.y, tolerance, parallel)||_apart(a, b, way, b.z, tolerance, parallel) { return false }
+	return !_crossed(a, b, way, a.x, tolerance, parallel)&&!_crossed(a, b, way, a.y, tolerance, parallel)&&!_crossed(a, b, way, a.z, tolerance, parallel)
+}
+
+fn _crossed(a, b: space.Turned, way, axis: space.Vec, tolerance, parallel: f64) -> bool {
+	return _apart(a, b, way, space.cross(axis, b.x), tolerance, parallel)||_apart(a, b, way, space.cross(axis, b.y), tolerance, parallel)||
+		_apart(a, b, way, space.cross(axis, b.z), tolerance, parallel)
+}
+
+fn _apart(a, b: space.Turned, way, axis: space.Vec, tolerance, parallel: f64) -> bool {
+	let size = sqrt(_dot(axis, axis))
+	if size<=parallel { return false }
+	let n = space.Vec { x: axis.x/size, y: axis.y/size, z: axis.z/size }
+	return reach(a, n)+reach(b, n)-abs(_dot(way, n))<=tolerance
+}
+
+// A point as the box sees it: from its center, along its axes.
+fn local(b: space.Turned, p: space.Vec) -> space.Vec {
+	let q = p-b.center
+	return space.Vec { x: _dot(q, b.x), y: _dot(q, b.y), z: _dot(q, b.z) }
+}
+
+fn holds(b: space.Turned, p: space.Vec, tolerance: f64) -> bool {
+	let q = local(b, p)
+	return abs(q.x)<=b.half.x+tolerance&&abs(q.y)<=b.half.y+tolerance&&abs(q.z)<=b.half.z+tolerance
+}
+
+// How far a point is from the box; inside it is negative: how far it is to the nearest side.
+fn distance(b: space.Turned, p: space.Vec) -> f64 {
+	let q = local(b, p)
+	let x = abs(q.x)-b.half.x
+	let y = abs(q.y)-b.half.y
+	let z = abs(q.z)-b.half.z
+	let over = space.Vec { x: max(x, 0.0), y: max(y, 0.0), z: max(z, 0.0) }
+	return sqrt(_dot(over, over))+min(max(x, max(y, z)), 0.0)
+}
+
+fn nearest(b: space.Turned, p: space.Vec) -> space.Vec {
+	let q = local(b, p)
+	return b.center+b.x*math.clamp(q.x, -b.half.x, b.half.x)+b.y*math.clamp(q.y, -b.half.y, b.half.y)+b.z*math.clamp(q.z, -b.half.z, b.half.z)
+}
+
+// The part of a ray inside the box.
+fn ray(r: space.Ray, b: space.Turned) -> space.Span? {
+	if !space.valid_ray(r)||!space.valid_turned(b) { return none }
+	return space.ray_box(space.Ray { origin: local(b, r.origin), direction: space.Vec { x: _dot(r.direction, b.x), y: _dot(r.direction, b.y), z: _dot(r.direction, b.z) } },
+		space.Box { low: b.half*-1.0, high: b.half })
+}
+
+// The points p with dot(normal, p)+offset at least 0.
+value struct Side {
+	normal: space.Vec
+	offset: f64
+}
+
+// True only if the box is behind one of the planes with all of itself. Near a corner of a view a box beside it may stay.
+fn behind(b: space.Turned, sides: [Side]) -> bool {
+	for s in sides {
+		if _dot(s.normal, b.center)+s.offset< -reach(b, s.normal) { return true }
+	}
+	return false
+}
+
+fn _tilted(x: f64) -> space.Turned {
+	let k = sqrt(0.5)
+	return space.Turned { center: space.vec(x, 0.0, 0.0), x: space.vec(k, k, 0.0), y: space.vec(-k, k, 0.0), z: space.vec(0.0, 0.0, 1.0), half: space.vec(1.0, 2.0, 0.5) }
+}
+
+test "a box that is turned" {
+	let b = _tilted(3.0)
+	assert is_frame(b.x, b.y, b.z, 1e-12)&&!is_frame(b.y, b.x, b.z, 1e-12)&&!is_frame(b.x, b.y, space.vec(0.0, 0.0, 0.0/0.0), 1e-12)
+	let e = extent(b)
+	assert abs(e.x-3.0*sqrt(0.5))<1e-12&&abs(e.y-e.x)<1e-12&&e.z==0.5
+	assert abs(distance(b, space.vec(3.0, 0.0, 4.0))-3.5)<1e-12&&abs(distance(b, b.center)+0.5)<1e-12
+	for i in 0..60 {
+		let p = space.vec(f64(i%7)-1.0, f64(i%5)-2.0, f64(i%3)-1.0)
+		let q = nearest(b, p)
+		assert holds(b, q, 1e-9)&&abs(sqrt(space.squared_distance(p, q))-max(distance(b, p), 0.0))<1e-9
+	}
+}
+
+test "rays, views and neighbours" {
+	let b = _tilted(3.0)
+	let hit = ray(space.Ray { origin: space.vec(0.0, 0.0, 0.0), direction: space.vec(1.0, 0.0, 0.0) }, b)?
+	assert abs(hit.enter-(3.0-sqrt(2.0)))<1e-12&&abs(hit.exit-(3.0+sqrt(2.0)))<1e-12
+	assert ray(space.Ray { origin: space.vec(0.0, 0.0, 0.0), direction: space.vec(-1.0, 0.0, 0.0) }, b)==none
+	assert behind(b, [Side { normal: space.vec(1.0, 0.0, 0.0), offset: -6.0 }])&&!behind(b, [Side { normal: space.vec(1.0, 0.0, 0.0), offset: -5.0 }, Side { normal: space.vec(-1.0, 0.0, 0.0), offset: 9.0 }])
+	// moved along its own first axis by its size, only the sides touch
+	var c = b
+	c.center = b.center+b.x*2.0
+	assert !inside_each_other(b, c, 1e-9, 1e-12)&&space.turned_meet(b, _tilted(3.5))&&inside_each_other(b, _tilted(3.5), 1e-9, 1e-12)
+	c.center = b.center+b.x*1.99
+	assert inside_each_other(b, c, 1e-9, 1e-12)
+}

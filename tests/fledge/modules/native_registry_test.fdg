@@ -1,0 +1,180 @@
+// NativeRegistry.cpp and tests/game/native_system.cpp.
+use game/archive as ar
+use game/command
+use game/game
+use game/match_run as run
+use game/match_audit
+use game/match_setup as setup
+use game/native
+use game/native_fields as wire
+use game/native_registry as reg
+use game/native_system as system
+use game/pairs
+use game/project_modules as mods
+use game/system_access as access
+use game_data as data
+
+fn _begin(defs:[reg.Definition],list:str) -> run.Run! {
+	let wish = setup._small(@"{""size"":[8,8],""players"":[{""team"":1}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}")
+	wish.rules = @"{""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":"+list+"}"
+	let m = setup.begin_with(wish,(r,s,rules,level,placed)=>mods.attach_registered(r,s,rules,level,placed,defs))?
+	return m.run
+}
+
+fn _entry(x:reg.Context) -> native.Entry = native.Entry {
+	id:x.id,version:1,command:x.command,config:data.write(x.config),fields:{},valid:(a,b)=>len(b)==0
+}
+fn _factory(name:str,create:fn(reg.Context)->native.Entry!) -> reg.Definition =
+	reg.Definition {id:name,version:1,create}
+fn _installer(x:reg.Context) -> native.Entry! = _entry(x)
+
+test "native registry returns independent lists and checks duplicate factories on demand" {
+	let r = reg.registry()
+	let first = _factory("one",_installer)
+	reg.register(r,[first,_factory("two",_installer)])
+	first.id = "changed"
+	let copy_ = reg.compiled(r)
+	copy_[0].id = "else"
+	reg.register(r,[_factory("two",_installer)])
+	let all_ = reg.compiled(r)
+	assert join(map(all_,d=>d.id),",")=="one,two,two"&&len(copy_)==2
+	if let _ = _begin(all_,@"[{""id"":""two""}]") { assert false }
+	else why { assert why=="native module 'two': duplicate factory" }
+	let played = _begin(all_,@"[{""id"":""one"",""config"":{""start"":2}}]")?
+	let n = played.g.core.native
+	assert !any(played.systems,t=>t.name=="native.one")
+	assert native.loaded(n,"one")&&!native.loaded(n,"two")&&join(native.ids(n),",")=="one"
+	let cfg = pairs.the(native.loaded_configuration(n,"one"))
+	data.put(cfg,"start",data.number_of(42))
+	assert data.member(pairs.the(native.loaded_configuration(n,"one")),"start").text=="2"
+	assert native.loaded_configuration(n,"two")==none&&!native.has_hook(n,native.HOOK_SCENE)
+	assert !native.lua_twin_active(n,"one")
+}
+
+struct History { samples:[long],limit:int }
+
+fn _encode(h:History) -> wire.Projection = wire.Projection {fields:{},arrays:{"samples":h.samples[..]}}
+fn _copy(h:History) -> History = History {samples:h.samples[..],limit:h.limit}
+fn _decode(x:wire.Projection,h:History) -> bool {
+	if !has(x.arrays,"samples") { return false }
+	h.samples = x.arrays["samples"][..]
+	return len(h.samples)<=h.limit
+}
+fn _history(x:reg.Context) -> native.Entry! {
+	let h = system.encoded(x.r,x.id,"History",History {samples:[],limit:10},_copy,_encode,_decode,none)?
+	let declaration = access.named("")
+	declaration.stage = "History update"
+	system.step(h,declaration,(g,v)=>push(v.samples,g.tick))
+	return _entry(x)
+}
+
+fn _old(x:reg.Context) -> native.Entry! {
+	x.r.g.core.native.legacy[x.id] = {"samples":[]}
+	return _entry(x)
+}
+
+test "native registry encoded samples share v1 bytes and reject hidden state atomically" {
+	let list = @"[{""id"":""counter""}]"
+	let old = _begin([_factory("counter",_old)],list)?
+	let typed = _begin([_factory("counter",_history)],list)?
+	for i in 0..4 { assert run.step(old)&&run.step(typed) }
+	let arrays = old.g.core.native.legacy["counter"]
+	arrays["samples"] = [0,1,2,3]
+	let bytes = run.write(old)
+	assert len(bytes)>0&&str(bytes)==str(run.write(typed))&&run.checksum(old)==run.checksum(typed)
+	let moment = run.share_moment(typed)
+	assert run.step(typed)
+	run.go_back(typed,moment)
+	assert str(bytes)==str(run.write(typed))
+	assert run.step(typed)&&run.read(typed,bytes)==""&&str(bytes)==str(run.write(typed))
+	arrays["extra"] = []
+	assert run.read(typed,run.write(old))!=""&&str(run.write(typed))==str(bytes)
+	remove(arrays,"extra")
+	arrays["samples"] = array(11,long(0))
+	assert run.read(typed,run.write(old))!=""&&str(run.write(typed))==str(bytes)
+}
+
+fn _counter(x:reg.Context) -> native.Entry! {
+	let v = system.scalars(x.id,data.write(x.config),1,x.command,[
+		system.setting("limit",10),system.Scalar {key:"ticks",value:0,low:0,high:10}
+	],false)?
+	run.add(x.r,"native."+x.id,false,g=>_increment(v))
+	return v
+}
+fn _increment(v:native.Entry) { v.fields["ticks"]++ }
+
+test "native registry scalar bounds pin settings and reject invalid defaults" {
+	let typed = _begin([_factory("counter",_counter)],@"[{""id"":""counter""}]")?
+	for i in 0..4 { assert run.step(typed) }
+	let e = typed.g.core.native.entries[0]
+	let valid = e.valid
+	assert e.fields["ticks"]==4&&valid(e.fields,{"limit":10,"ticks":10})
+	for bad in [-1,11] { assert !valid(e.fields,{"limit":10,"ticks":long(bad)}) }
+	assert !valid(e.fields,{"limit":11,"ticks":4})&&!valid(e.fields,{"limit":10})
+	if let _ = system.scalars("x","{}",1,0,[system.setting("a",0),system.setting("a",1)],true) { assert false }
+	else why { assert contains(why,"unique and sorted") }
+	if let _ = system.scalars("x","{}",1,0,[system.Scalar {key:"a",value:3,low:1,high:2}],false) { assert false }
+	else why { assert contains(why,"invalid v1 scalar default") }
+}
+
+struct Ledger { ticks,direct,accepted:int }
+fn _empty() -> Ledger = Ledger {ticks:0,direct:0,accepted:0}
+fn _io(a:ar.Archive,l:Ledger) -> Ledger = Ledger {
+	ticks:ar.signed(a,l.ticks,4),direct:ar.signed(a,l.direct,4),accepted:ar.signed(a,l.accepted,4)
+}
+fn _tick(g:game.Game,v:Ledger) { v.ticks++ }
+fn _direct(g:game.Game,v:Ledger,c:command.Command) { v.direct += int(c.param) }
+
+fn _balance(x:reg.Context,slots:[system.Slot[Ledger]]) -> native.Entry! {
+	let v = _empty()
+	v.direct = 7
+	let owner = system.create(x.r,x.id,"Ledger","test.accounting",1,v,_empty,_io,l=>l.ticks>=0 ? "" : "negative tick count")?
+	system.step(owner,access.named(""),_tick)
+	system.bind_commands(owner,access.named(""),_direct,none)?
+	push(slots,owner)
+	return _entry(x)
+}
+
+test "native registry persistent state follows the current owner after rollback and load" {
+	let slots:[system.Slot[Ledger]] = []
+	let r = _begin([_factory("balance",x=>_balance(x,slots)),_factory("old",_installer)],
+		@"[{""id"":""balance"",""command"":32768},{""id"":""old""}]")?
+	let n = r.g.core.native
+	let a = ar.writer()
+	assert native.transfer(n,a)
+	// Header plus two identity records. Only the installer appends two empty maps.
+	assert len(a.data)==4+(4+7+4+4+2+2)+(4+3+4+4+2+2)+8
+	let c = command.new_command()
+	c.type_ = 32768
+	c.param = 5
+	native.command(n,c)
+	assert run.step(r)
+	let original = pairs.the(slots[0].value)
+	assert original.ticks==1&&original.direct==12
+	let bytes = run.write(r)
+	let m = run.moment(r)
+	assert run.step(r)
+	run.go_back(r,m)
+	assert pairs.the(slots[0].value).ticks==1
+	assert run.step(r)&&run.read(r,bytes)==""
+	native.command(n,c)
+	assert pairs.the(slots[0].value).direct==17&&original.direct==12
+	pairs.the(slots[0].value).ticks = -1
+	let bad = run.write(r)
+	assert len(bad)>0&&run.read(r,bytes)==""
+	assert contains(run.read(r,bad),"negative tick count")&&str(run.write(r))==str(bytes)
+}
+
+test "native registry encoded tick retains its stage and must declare its own resource" {
+	let r = _begin([_factory("counter",_history)],@"[{""id"":""counter""}]")?
+	let audit = match_audit.watch(r)
+	assert run.step(r)&&len(audit.findings)==0
+	for t in r.systems {
+		if t.name!="native.counter" { continue }
+		assert pairs.the(t.access).stage=="History update"
+		t.access = access.write_world(access.named(t.name),["NativeStore"])
+	}
+	assert run.step(r)&&len(audit.findings)==1
+	let bad = audit.findings[0]
+	assert bad.system=="native.counter"&&bad.what=="History"&&bad.of_world
+}

@@ -1,0 +1,223 @@
+// The shape of a rock out of a seed (engine/render/TerraWeaveRockModel.h): a sphere that planes cut and that wears down again, in three levels of
+// triangles that each have their own points. Metres. For drawing only: what stops a body is made somewhere else.
+//
+// GPU-TWIN: exempt. Once for each kind of rock.
+use math
+use model_draft
+use trees
+use vectors
+
+enum StoneShape { Rounded, Boulder, Slab, Shard }
+
+value struct StoneForm {
+	seed: u64
+	shape: StoneShape
+	wide, high, deep: int // cm
+	worn: int // of 1000
+	repeat: int // cm until the texture starts again
+}
+
+fn good(r: StoneForm) -> bool = _size(r.wide)&&_size(r.high)&&_size(r.deep)&&r.worn>=0&&r.worn<=1000&&_size(r.repeat)
+fn _size(v: int) -> bool = v>=1&&v<=100000
+
+const LEVELS = 3
+// How often the 20 triangles of the first solid are cut into four.
+fn _cuts(level: int) -> int = 3-level
+fn points_of(level: int) -> int = 60<<(2*_cuts(level))
+// Pixels below which the next level is enough.
+fn pixels(level: int) -> f32 = level==1 ? 100.0 : 28.0
+
+fn _random(seed: u64, n: int) -> f32 = f32(int(trees.mix(seed+u64(n)*u64(0x9e3779b97f4a7c15))>>40))/16777215.0
+fn _unit(a: vectors.Vec) -> vectors.Vec = a*(f32(1.0)/sqrt(vectors.dot(a, a)))
+
+const _PLANES = 14
+
+struct _Rock {
+	form: StoneForm
+	planes: [vectors.Vec]
+	depths: [f32]
+	phase, lean, wide, high, deep: f32
+}
+
+fn _rock(form: StoneForm) -> _Rock {
+	let planes: [vectors.Vec] = []
+	let depths: [f32] = []
+	let s = form.seed
+	for i in 0.._PLANES {
+		let hand: f32 = i%2==1 ? -1.0 : 1.0
+		let deep = _random(s, i*4+3)
+		if i<6 { // one from each side
+			push(planes, vectors.vec(i<2 ? hand : f32(0.0), i>=2&&i<4 ? hand : f32(0.0), i>=4 ? hand : f32(0.0)))
+			push(depths, f32(0.65)+f32(0.22)*deep)
+		} else {
+			push(planes, _unit(vectors.vec(_random(s, i*4)*2.0-1.0, _random(s, i*4+1)*2.0-1.0, _random(s, i*4+2)*2.0-1.0)))
+			push(depths, f32(0.54)+f32(0.32)*deep)
+		}
+	}
+	return _Rock {
+		form, planes, depths, phase: _random(s, 100)*f32(6.2831855), lean: _random(s, 200)-f32(0.5), wide: f32(0.8)+f32(0.4)*_random(s, 301)
+		high: f32(0.8)+f32(0.4)*_random(s, 302), deep: f32(0.8)+f32(0.4)*_random(s, 303)
+	}
+}
+
+// The place of the surface in a direction. It does not know of triangles, so all levels lie on one surface.
+fn _at(r: _Rock, n: vectors.Vec) -> vectors.Vec {
+	var radius: f32 = 1.0
+	for i in 0.._PLANES {
+		let d = vectors.dot(n, r.planes[i])
+		if d>0.001 { radius = min(radius, r.depths[i]/d) }
+	}
+	let worn = f32(r.form.worn)/1000.0
+	radius = radius*(f32(1.0)-worn*f32(0.65))+worn*f32(0.65)
+	if r.form.shape==StoneShape.Rounded { radius = f32(0.4)*radius+f32(0.6) }
+	radius = radius*(f32(1.0)+f32(0.09)*math.sinf(f32(3.0)*n.x+r.phase)*math.sinf(f32(4.0)*n.z-r.phase)+f32(0.02)*math.sinf(f32(9.0)*n.y+f32(3.0)*n.x+r.phase))
+	var v = n*radius
+	if r.form.shape==StoneShape.Slab {
+		v.y = v.y*f32(0.40)
+		v.x = v.x+v.y*f32(0.18)
+	}
+	if r.form.shape==StoneShape.Shard {
+		let taper = f32(0.72)-f32(0.25)*v.y
+		v.x = v.x*(f32(0.85)*taper)
+		v.z = v.z*taper
+		v.y = v.y*f32(1.45)
+		v.x = v.x+v.y*f32(0.24)
+	}
+	v.x = v.x+f32(0.10)*n.y*n.y*r.lean
+	return vectors.vec(v.x*f32(r.form.wide)*f32(0.005)*r.wide, v.y*f32(r.form.high)*f32(0.005)*r.high, v.z*f32(r.form.deep)*f32(0.005)*r.deep)
+}
+
+let _FACES = [
+	0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11, 1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8, 3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9, 4, 9, 5, 2, 4,
+	11, 6, 2, 10, 8, 6, 7, 9, 8, 1
+]
+
+struct _Ball {
+	points: [vectors.Vec]
+	faces: [int]
+}
+
+fn _solid() -> _Ball {
+	let t = (f32(1.0)+sqrt(f32(5.0)))/2.0
+	let points: [vectors.Vec] = []
+	for k in 0..3 {
+		for i in 0..4 {
+			let a: f32 = i%2==1 ? 1.0 : -1.0
+			let b = i<2 ? t : -t
+			push(points, _unit(k==0 ? vectors.vec(a, b, 0.0) : k==1 ? vectors.vec(0.0, a, b) : vectors.vec(b, 0.0, a)))
+		}
+	}
+	return _Ball { points, faces: copy(_FACES) }
+}
+
+fn _finer(b: _Ball) -> _Ball {
+	let known: {int: int} = {}
+	let faces: [int] = []
+	for f in 0..len(b.faces)/3 {
+		let p = b.faces[3*f]
+		let q = b.faces[3*f+1]
+		let r = b.faces[3*f+2]
+		let x = _middle(b, known, p, q)
+		let y = _middle(b, known, q, r)
+		let z = _middle(b, known, r, p)
+		for n in [p, x, z, q, y, x, r, z, y, x, y, z] { push(faces, n) }
+	}
+	return _Ball { points: b.points, faces }
+}
+fn _middle(b: _Ball, known: {int: int}, p, q: int) -> int {
+	let key = min(p, q)<<16|max(p, q)
+	let old = get(known, key, -1)
+	if old>=0 { return old }
+	push(b.points, _unit(b.points[p]+b.points[q]))
+	known[key] = len(b.points)-1
+	return len(b.points)-1
+}
+
+// The points of all levels, three for each triangle. The texture lies on each triangle from the side that it looks to most: seen from the poles of a
+// globe it would be pulled into one point.
+fn points(form: StoneForm) -> [model_draft.DraftVertex] {
+	let r = _rock(form)
+	let out: [model_draft.DraftVertex] = []
+	let scale = f32(100.0)/f32(form.repeat)
+	let balls = [_solid()]
+	for _ in 0.._cuts(0) { push(balls, _finer(_Ball { points: copy(balls[len(balls)-1].points), faces: balls[len(balls)-1].faces })) }
+	for level in 0..LEVELS {
+		let ball = balls[_cuts(level)]
+		// A point of the ball is shared by about six triangles.
+		let at = map(ball.points, n => _at(r, n))
+		let normals = map(ball.points, n => _normal(r, n))
+		for f in 0..len(ball.faces)/3 {
+			let a = at[ball.faces[3*f]]
+			let way = vectors.cross(at[ball.faces[3*f+1]]-a, at[ball.faces[3*f+2]]-a)
+			for k in 0..3 {
+				let i = ball.faces[3*f+k]
+				let place = _texture(at[i]*scale, way)
+				push(out, model_draft.DraftVertex {
+					x: at[i].x, y: at[i].y, z: at[i].z, nx: normals[i].x, ny: normals[i].y, nz: normals[i].z, u: place.u, v: place.v, tx: 1.0, ty: 0.0, tz: 0.0
+					tw: 1.0, colour: -1, joints: 0, weights: 0
+				})
+			}
+		}
+	}
+	return out
+}
+
+fn _normal(r: _Rock, n: vectors.Vec) -> vectors.Vec {
+	let helper = abs(n.y)<0.9 ? vectors.vec(0.0, 1.0, 0.0) : vectors.vec(1.0, 0.0, 0.0)
+	let a = _unit(vectors.cross(helper, n))
+	let b = vectors.cross(n, a)
+	let e: f32 = 0.001
+	return _unit(vectors.cross(_at(r, _unit(n+a*e))-_at(r, _unit(n-a*e)), _at(r, _unit(n+b*e))-_at(r, _unit(n-b*e))))
+}
+
+// Turned so that writing on it can be read from outside.
+fn _texture(q, way: vectors.Vec) -> vectors.Uv {
+	let x = abs(way.x)
+	let y = abs(way.y)
+	let z = abs(way.z)
+	if y>=x&&y>=z { return vectors.uv(way.y>0.0 ? q.x : -q.x, q.z) }
+	if x>=z { return vectors.uv(way.x>0.0 ? -q.z : q.z, -q.y) }
+	return vectors.uv(way.z>0.0 ? q.x : -q.x, -q.y)
+}
+
+// --- Where a rock lies ------------------------------------------------------------------------------------------------------------------------
+
+value struct StoneLie {
+	x, z: long // cm, from the origin of the picture
+	ground: int // cm
+	radius: int // cm
+	buried: int // of 1000
+	yaw: int // of 360000
+}
+value struct StonePlace {
+	x, y, z, scale, yaw: f32
+}
+
+// How far the box of the model reaches from its middle axis.
+fn reach(low, high: vectors.Vec) -> f32 {
+	let x = f64(max(abs(low.x), abs(high.x)))
+	let z = f64(max(abs(low.z), abs(high.z)))
+	return f32(sqrt(x*x+z*z))
+}
+
+fn place(l: StoneLie, low, high: vectors.Vec) -> StonePlace {
+	let scale = f32(l.radius)*f32(0.01)/reach(low, high)
+	return StonePlace {
+		x: f32(l.x)*f32(0.01), y: f32(l.ground)*f32(0.01)-(low.y+(high.y-low.y)*f32(l.buried)/1000.0)*scale, z: f32(l.z)*f32(0.01), scale
+		yaw: f32(l.yaw)*f32(1.7453292e-5)
+	}
+}
+
+test "a rock is closed and has fewer triangles far away" {
+	let form = StoneForm { seed: 7, shape: StoneShape.Shard, wide: 200, high: 100, deep: 150, worn: 300, repeat: 100 }
+	let all = points(form)
+	assert good(form)&&len(all)==points_of(0)+points_of(1)+points_of(2)&&points_of(0)==3840
+	var volume: f32 = 0.0
+	for i in 0..points_of(0)/3 {
+		let a = vectors.vec(all[3*i].x, all[3*i].y, all[3*i].z)
+		let b = vectors.vec(all[3*i+1].x, all[3*i+1].y, all[3*i+1].z)
+		let c = vectors.vec(all[3*i+2].x, all[3*i+2].y, all[3*i+2].z)
+		volume += vectors.dot(a, vectors.cross(b, c))/6.0
+	}
+	assert volume>0.3&&volume<3.0
+}

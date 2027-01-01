@@ -1,0 +1,361 @@
+// Smooth edges and upscaling of PRISMA: FXAA, SMAA 1x (Jimenez et al., MIT; third_party/smaa), FSR 1 (AMD FidelityFX, MIT; ffx_fsr1.h).
+// shaders.py: program fxaa = screen_vertex fxaa
+// shaders.py: program smaa_edges = screen_vertex smaa_edges
+// shaders.py: program smaa_weights = screen_vertex smaa_weights
+// shaders.py: program smaa_blend = screen_vertex smaa_blend
+// shaders.py: program fsr_easu = screen_vertex fsr_easu
+// shaders.py: program fsr_rcas = screen_vertex fsr_rcas
+
+use post
+
+struct Pass {
+	px: vec4 // size of a texel, or the step between taps; z: 1 where the backend keeps a picture upside down
+	p0: vec4
+	sun: vec4
+}
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+fn fxaa_luma(c: vec3) -> float { return dot(c, vec3(0.299, 0.587, 0.114)) }
+
+@fragment
+fn fxaa(
+	corner: post.Corner,
+	@slot(0) u: Pass,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let c_m = sample_level(picture, picture_sampler, uv, 0.0).rgb
+	let l_nw = fxaa_luma(sample_level(picture, picture_sampler, uv+vec2(-o.x, -o.y), 0.0).rgb)
+	let l_ne = fxaa_luma(sample_level(picture, picture_sampler, uv+vec2(o.x, -o.y), 0.0).rgb)
+	let l_sw = fxaa_luma(sample_level(picture, picture_sampler, uv+vec2(-o.x, o.y), 0.0).rgb)
+	let l_se = fxaa_luma(sample_level(picture, picture_sampler, uv+vec2(o.x, o.y), 0.0).rgb)
+	let l_m = fxaa_luma(c_m)
+	let l_min = min(l_m, min(min(l_nw, l_ne), min(l_sw, l_se)))
+	let l_max = max(l_m, max(max(l_nw, l_ne), max(l_sw, l_se)))
+	if l_max-l_min<max(0.0312, l_max*0.125) { return vec4(c_m, 1.0) }
+	var dir = vec2(-(l_nw+l_ne-(l_sw+l_se)), l_nw+l_sw-(l_ne+l_se))
+	let reduce = max((l_nw+l_ne+l_sw+l_se)*0.03125, 0.0078125)
+	let rcp_min = 1.0/(min(abs(dir.x), abs(dir.y))+reduce)
+	dir = clamp(dir*rcp_min, vec2(-8.0), vec2(8.0))*o
+	let a = 0.5*(sample_level(picture, picture_sampler, uv+dir*(1.0/3.0-0.5), 0.0).rgb+sample_level(picture, picture_sampler, uv+dir*(2.0/3.0-0.5), 0.0).rgb)
+	let b = a*0.5+0.25*(sample_level(picture, picture_sampler, uv-dir*0.5, 0.0).rgb+sample_level(picture, picture_sampler, uv+dir*0.5, 0.0).rgb)
+	let l_b = fxaa_luma(b)
+	let r = select(b, a, l_b<l_min||l_b>l_max)
+	return vec4(mix(r, c_m, (1.0-u.p0.x)*0.5), 1.0)
+}
+
+@fragment
+fn smaa_edges(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let t = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let W = vec3(0.2126, 0.7152, 0.0722)
+	let L = dot(sample_level(picture, picture_sampler, t, 0.0).rgb, W)
+	let Lleft = dot(sample_level(picture, picture_sampler, t+vec2(-o.x, 0.0), 0.0).rgb, W)
+	let Ltop = dot(sample_level(picture, picture_sampler, t+vec2(0.0, -o.y), 0.0).rgb, W)
+	let delta = abs(vec2(L-Lleft, L-Ltop))
+	var edges = step(vec2(u.p0.x), delta)
+	if edges.x+edges.y==0.0 { return vec4(0.0, 0.0, 0.0, 1.0) }
+	let Lright = dot(sample_level(picture, picture_sampler, t+vec2(o.x, 0.0), 0.0).rgb, W)
+	let Lbottom = dot(sample_level(picture, picture_sampler, t+vec2(0.0, o.y), 0.0).rgb, W)
+	var max_delta = max(delta, abs(vec2(L-Lright, L-Lbottom)))
+	let Lleftleft = dot(sample_level(picture, picture_sampler, t+vec2(-2.0*o.x, 0.0), 0.0).rgb, W)
+	let Ltoptop = dot(sample_level(picture, picture_sampler, t+vec2(0.0, -2.0*o.y), 0.0).rgb, W)
+	max_delta = max(max_delta, abs(vec2(Lleft-Lleftleft, Ltop-Ltoptop)))
+	let final_delta = max(max_delta.x, max_delta.y)
+	// Local contrast adaptation (factor 2.0 of the reference).
+	edges *= step(vec2(final_delta), 2.0*delta)
+	return vec4(edges, 0.0, 1.0)
+}
+
+fn search_uv(e: vec2, offset: float) -> vec2 {
+	var scale = vec2(66.0, 33.0)*vec2(0.5, -1.0)
+	var bias = vec2(66.0, 33.0)*vec2(offset, 1.0)
+	scale += vec2(-1.0, 1.0)
+	bias += vec2(0.5, -0.5)
+	scale *= 1.0/vec2(64.0, 16.0)
+	bias *= 1.0/vec2(64.0, 16.0)
+	return scale*e+bias
+}
+fn area_uv(dist: vec2, e1: float, e2: float) -> vec2 {
+	let tc = vec2(16.0)*floor(4.0*vec2(e1, e2)+vec2(0.5))+dist
+	return tc*(1.0/vec2(160.0, 560.0))+0.5*(1.0/vec2(160.0, 560.0))
+}
+@fragment
+fn smaa_weights(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) area: texture2d,
+	@slot(1) area_sampler: sampler,
+	@slot(2) search: texture2d,
+	@slot(2) search_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let t = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let size = vec2(1.0)/o
+	let pix = t*size
+	let steps = u.p0.x
+	let off0 = vec4(t.x-0.25*o.x, t.y-0.125*o.y, t.x+1.25*o.x, t.y-0.125*o.y)
+	let off1 = vec4(t.x-0.125*o.x, t.y-0.25*o.y, t.x-0.125*o.x, t.y+1.25*o.y)
+	let off2 = vec4(off0.x-2.0*o.x*steps, off0.z+2.0*o.x*steps, off1.y-2.0*o.y*steps, off1.w+2.0*o.y*steps)
+	var weights = vec4(0.0)
+	let e = sample_level(picture, picture_sampler, t, 0.0).rg
+	let rounding = 1.0-u.p0.y
+	if e.g>0.0 {
+		// Left.
+		var q = off0.xy
+		var ee = vec2(0.0, 1.0)
+		for i in 0..64 {
+			if !(q.x>off2.x&&ee.g>0.8281&&ee.r==0.0) { break }
+			ee = sample_level(picture, picture_sampler, q, 0.0).rg
+			q.x -= 2.0*o.x
+		}
+		let left = q.x+o.x*(3.25-255.0/127.0*sample_level(search, search_sampler, search_uv(ee, 0.0), 0.0).r)
+		// Right.
+		q = off0.zw
+		ee = vec2(0.0, 1.0)
+		for i in 0..64 {
+			if !(q.x<off2.y&&ee.g>0.8281&&ee.r==0.0) { break }
+			ee = sample_level(picture, picture_sampler, q, 0.0).rg
+			q.x += 2.0*o.x
+		}
+		let right = q.x-o.x*(3.25-255.0/127.0*sample_level(search, search_sampler, search_uv(ee, 0.5), 0.0).r)
+		let d = abs(floor(size.x*vec2(left, right)-vec2(pix.x)+vec2(0.5)))
+		let e1 = sample_level(picture, picture_sampler, vec2(left, off1.y), 0.0).r
+		let e2 = sample_level(picture, picture_sampler, vec2(right+o.x, off1.y), 0.0).r
+		weights = vec4(sample_level(area, area_sampler, area_uv(sqrt(d), e1, e2), 0.0).rg, weights.ba)
+		// Corner pattern.
+		let lr = step(d.xy, d.yx)
+		let r = rounding*lr/max(lr.x+lr.y, 1.0)
+		var factor = vec2(1.0)
+		factor.x -= r.x*sample_level(picture, picture_sampler, vec2(left, t.y+o.y), 0.0).r
+		factor.x -= r.y*sample_level(picture, picture_sampler, vec2(right+o.x, t.y+o.y), 0.0).r
+		factor.y -= r.x*sample_level(picture, picture_sampler, vec2(left, t.y-2.0*o.y), 0.0).r
+		factor.y -= r.y*sample_level(picture, picture_sampler, vec2(right+o.x, t.y-2.0*o.y), 0.0).r
+		weights *= vec4(clamp(factor, vec2(0.0), vec2(1.0)), vec2(1.0))
+	}
+	if e.r>0.0 {
+		// Up.
+		var q = off1.xy
+		var ee = vec2(1.0, 0.0)
+		for i in 0..64 {
+			if !(q.y>off2.z&&ee.r>0.8281&&ee.g==0.0) { break }
+			ee = sample_level(picture, picture_sampler, q, 0.0).rg
+			q.y -= 2.0*o.y
+		}
+		let top = q.y+o.y*(3.25-255.0/127.0*sample_level(search, search_sampler, search_uv(ee.gr, 0.0), 0.0).r)
+		// Down.
+		q = off1.zw
+		ee = vec2(1.0, 0.0)
+		for i in 0..64 {
+			if !(q.y<off2.w&&ee.r>0.8281&&ee.g==0.0) { break }
+			ee = sample_level(picture, picture_sampler, q, 0.0).rg
+			q.y += 2.0*o.y
+		}
+		let bottom = q.y-o.y*(3.25-255.0/127.0*sample_level(search, search_sampler, search_uv(ee.gr, 0.5), 0.0).r)
+		let d = abs(floor(size.y*vec2(top, bottom)-vec2(pix.y)+vec2(0.5)))
+		let e1 = sample_level(picture, picture_sampler, vec2(off0.x, top), 0.0).g
+		let e2 = sample_level(picture, picture_sampler, vec2(off0.x, bottom+o.y), 0.0).g
+		weights = vec4(weights.rg, sample_level(area, area_sampler, area_uv(sqrt(d), e1, e2), 0.0).rg)
+		let lr = step(d.xy, d.yx)
+		let r = rounding*lr/max(lr.x+lr.y, 1.0)
+		var factor = vec2(1.0)
+		factor.x -= r.x*sample_level(picture, picture_sampler, vec2(t.x+o.x, top), 0.0).g
+		factor.x -= r.y*sample_level(picture, picture_sampler, vec2(t.x+o.x, bottom+o.y), 0.0).g
+		factor.y -= r.x*sample_level(picture, picture_sampler, vec2(t.x-2.0*o.x, top), 0.0).g
+		factor.y -= r.y*sample_level(picture, picture_sampler, vec2(t.x-2.0*o.x, bottom+o.y), 0.0).g
+		weights *= vec4(vec2(1.0), clamp(factor, vec2(0.0), vec2(1.0)))
+	}
+	return weights
+}
+
+@fragment
+fn smaa_blend(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) weights: texture2d,
+	@slot(1) weights_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let t = post.turned(s, u.px.z)
+	let o = u.px.xy
+	var a = vec4(0.0)
+	a.x = sample_level(weights, weights_sampler, t+vec2(o.x, 0.0), 0.0).a // right
+	a.y = sample_level(weights, weights_sampler, t+vec2(0.0, o.y), 0.0).g // bottom (texture space)
+	a.w = sample_level(weights, weights_sampler, t, 0.0).r
+	a.z = sample_level(weights, weights_sampler, t, 0.0).b
+	if dot(a, vec4(1.0))<0.00001 { return sample_level(picture, picture_sampler, t, 0.0) }
+	let h = max(a.x, a.z)>max(a.y, a.w)
+	let blending_offset = select(vec4(0.0, a.y, 0.0, a.w), vec4(a.x, 0.0, a.z, 0.0), h)
+	var blending_weight = select(a.yw, a.xz, h)
+	blending_weight /= dot(blending_weight, vec2(1.0))
+	let bc = blending_offset*vec4(o.x, o.y, -o.x, -o.y)+vec4(t, t)
+	let color = blending_weight.x*sample_level(picture, picture_sampler, bc.xy, 0.0)+blending_weight.y*sample_level(picture, picture_sampler, bc.zw, 0.0)
+	return color
+}
+
+fn tap(picture: texture2d, picture_sampler: sampler, at, texel: vec2, flip: float) -> vec3 {
+	return sample_level(picture, picture_sampler, post.turned(clamp((at+vec2(0.5))*texel, vec2(0.0), vec2(1.0)), flip), 0.0).rgb
+}
+fn fsr_luma(c: vec3) -> float {
+	return c.b*0.5+(c.r*0.5+c.g)
+}
+// Direction/length accumulation of one bilinear quadrant; returns (dir.x, dir.y, len).
+fn quadrant(w: float, l_a: float, l_b: float, l_c: float, l_d: float, l_e: float) -> vec3 {
+	let dc = l_d-l_c
+	let cb = l_c-l_b
+	var len_x = max(abs(dc), abs(cb))
+	len_x = 1.0/max(len_x, 0.000001)
+	let dir_x = l_d-l_b
+	len_x = clamp(abs(dir_x)*len_x, 0.0, 1.0)
+	len_x *= len_x
+	let ec = l_e-l_c
+	let ca = l_c-l_a
+	var len_y = max(abs(ec), abs(ca))
+	len_y = 1.0/max(len_y, 0.000001)
+	let dir_y = l_e-l_a
+	len_y = clamp(abs(dir_y)*len_y, 0.0, 1.0)
+	len_y *= len_y
+	return vec3(dir_x*w, dir_y*w, (len_x+len_y)*w)
+}
+fn weighed(off: vec2, dir: vec2, len: vec2, lob: float, clp: float, c: vec3) -> vec4 {
+	var v = vec2(off.x*dir.x+off.y*dir.y, off.x*-dir.y+off.y*dir.x)
+	v *= len
+	let d2 = min(v.x*v.x+v.y*v.y, clp)
+	var w_b = 2.0/5.0*d2-1.0
+	var w_a = lob*d2-1.0
+	w_b *= w_b
+	w_a *= w_a
+	w_b = 25.0/16.0*w_b-(25.0/16.0-1.0)
+	let w = w_b*w_a
+	return vec4(c*w, w)
+}
+@fragment
+fn fsr_easu(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	// Output pixel -> input pixel position of 'f', in screen (y-up) pixels; the taps
+	// apply the render-target flip once (flipping here too turned Metal upside down).
+	let rcp_in = vec2(1.0)/u.p0.xy
+	let out_pix = floor(s*u.p0.zw)
+	var pp = out_pix*(u.p0.xy/u.p0.zw)+(0.5*u.p0.xy/u.p0.zw-vec2(0.5))
+	let fp = floor(pp)
+	pp -= fp
+	//    b c
+	//  e f g h
+	//  i j k l
+	//    n o
+	let b = tap(picture, picture_sampler, fp+vec2(0.0, -1.0), rcp_in, u.px.z)
+	let c = tap(picture, picture_sampler, fp+vec2(1.0, -1.0), rcp_in, u.px.z)
+	let e = tap(picture, picture_sampler, fp+vec2(-1.0, 0.0), rcp_in, u.px.z)
+	let f = tap(picture, picture_sampler, fp+vec2(0.0, 0.0), rcp_in, u.px.z)
+	let g = tap(picture, picture_sampler, fp+vec2(1.0, 0.0), rcp_in, u.px.z)
+	let h = tap(picture, picture_sampler, fp+vec2(2.0, 0.0), rcp_in, u.px.z)
+	let i = tap(picture, picture_sampler, fp+vec2(-1.0, 1.0), rcp_in, u.px.z)
+	let j = tap(picture, picture_sampler, fp+vec2(0.0, 1.0), rcp_in, u.px.z)
+	let k = tap(picture, picture_sampler, fp+vec2(1.0, 1.0), rcp_in, u.px.z)
+	let l = tap(picture, picture_sampler, fp+vec2(2.0, 1.0), rcp_in, u.px.z)
+	let n = tap(picture, picture_sampler, fp+vec2(0.0, 2.0), rcp_in, u.px.z)
+	let o = tap(picture, picture_sampler, fp+vec2(1.0, 2.0), rcp_in, u.px.z)
+	let b_l = fsr_luma(b)
+	let c_l = fsr_luma(c)
+	let e_l = fsr_luma(e)
+	let f_l = fsr_luma(f)
+	let g_l = fsr_luma(g)
+	let h_l = fsr_luma(h)
+	let i_l = fsr_luma(i)
+	let j_l = fsr_luma(j)
+	let k_l = fsr_luma(k)
+	let l_l = fsr_luma(l)
+	let n_l = fsr_luma(n)
+	let o_l = fsr_luma(o)
+	var acc = quadrant((1.0-pp.x)*(1.0-pp.y), b_l, e_l, f_l, g_l, j_l)
+	acc += quadrant(pp.x*(1.0-pp.y), c_l, f_l, g_l, h_l, k_l)
+	acc += quadrant((1.0-pp.x)*pp.y, f_l, i_l, j_l, k_l, n_l)
+	acc += quadrant(pp.x*pp.y, g_l, j_l, k_l, l_l, o_l)
+	var dir = acc.xy
+	var len = acc.z
+	let dir2 = dir*dir
+	var dir_r = dir2.x+dir2.y
+	let zro = dir_r<1.0/32768.0
+	dir_r = select(1.0/sqrt(dir_r), 1.0, zro)
+	dir.x = select(dir.x, 1.0, zro)
+	dir *= dir_r
+	len = len*0.5
+	len *= len
+	let stretch = (dir.x*dir.x+dir.y*dir.y)/max(max(abs(dir.x), abs(dir.y)), 0.000001)
+	let len2 = vec2(1.0+(stretch-1.0)*len, 1.0-0.5*len)
+	let lob = 0.5+(1.0/4.0-0.04-0.5)*len
+	let clp = 1.0/lob
+	let min4 = min(min(f, g), min(j, k))
+	let max4 = max(max(f, g), max(j, k))
+	var sum = weighed(vec2(0.0, -1.0)-pp, dir, len2, lob, clp, b)
+	sum += weighed(vec2(1.0, -1.0)-pp, dir, len2, lob, clp, c)
+	sum += weighed(vec2(-1.0, 1.0)-pp, dir, len2, lob, clp, i)
+	sum += weighed(vec2(0.0, 1.0)-pp, dir, len2, lob, clp, j)
+	sum += weighed(vec2(0.0, 0.0)-pp, dir, len2, lob, clp, f)
+	sum += weighed(vec2(-1.0, 0.0)-pp, dir, len2, lob, clp, e)
+	sum += weighed(vec2(1.0, 1.0)-pp, dir, len2, lob, clp, k)
+	sum += weighed(vec2(2.0, 1.0)-pp, dir, len2, lob, clp, l)
+	sum += weighed(vec2(2.0, 0.0)-pp, dir, len2, lob, clp, h)
+	sum += weighed(vec2(1.0, 0.0)-pp, dir, len2, lob, clp, g)
+	sum += weighed(vec2(1.0, 2.0)-pp, dir, len2, lob, clp, o)
+	sum += weighed(vec2(0.0, 2.0)-pp, dir, len2, lob, clp, n)
+	let pix = min(max4, max(min4, sum.rgb/sum.a))
+	return vec4(pix, 1.0)
+}
+
+@fragment
+fn fsr_rcas(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let t = post.turned(s, u.px.z)
+	let o = u.px.xy
+	let b = sample_level(picture, picture_sampler, t+vec2(0.0, -o.y), 0.0).rgb
+	let d = sample_level(picture, picture_sampler, t+vec2(-o.x, 0.0), 0.0).rgb
+	let e = sample_level(picture, picture_sampler, t, 0.0).rgb
+	let f = sample_level(picture, picture_sampler, t+vec2(o.x, 0.0), 0.0).rgb
+	let h = sample_level(picture, picture_sampler, t+vec2(0.0, o.y), 0.0).rgb
+	let b_l = b.b*0.5+(b.r*0.5+b.g)
+	let d_l = d.b*0.5+(d.r*0.5+d.g)
+	let e_l = e.b*0.5+(e.r*0.5+e.g)
+	let f_l = f.b*0.5+(f.r*0.5+f.g)
+	let h_l = h.b*0.5+(h.r*0.5+h.g)
+	var nz = 0.25*b_l+0.25*d_l+0.25*f_l+0.25*h_l-e_l
+	let range = max(max(max(b_l, d_l), max(e_l, f_l)), h_l)-min(min(min(b_l, d_l), min(e_l, f_l)), h_l)
+	nz = clamp(abs(nz)/max(range, 0.000001), 0.0, 1.0)
+	nz = -0.5*nz+1.0
+	let mn4 = min(min(b, d), min(f, h))
+	let mx4 = max(max(b, d), max(f, h))
+	let hit_min = min(mn4, e)/max(4.0*mx4, vec3(0.000001))
+	let hit_max = (vec3(1.0)-max(mx4, e))/min(4.0*mn4-vec3(4.0), vec3(-0.000001))
+	let lobe_rgb = max(-hit_min, hit_max)
+	var lobe = max(-(0.25-1.0/16.0), min(max(max(lobe_rgb.r, lobe_rgb.g), lobe_rgb.b), 0.0))*u.p0.x
+	lobe *= nz
+	let rcp_l = 1.0/(4.0*lobe+1.0)
+	let c = (lobe*b+lobe*d+lobe*h+lobe*f+e)*rcp_l
+	return vec4(c, 1.0)
+}

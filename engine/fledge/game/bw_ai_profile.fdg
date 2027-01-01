@@ -1,0 +1,364 @@
+// BwAI.h and BwAIData.cpp. Profiles are materialized at setup so a map
+// can override a named difficulty without changing its descendants.
+use game/bw_ai_json as j
+use game/game_data as rules
+use game/num
+use game/pairs
+use game_data as data
+
+struct Key { time,value:num.Num }
+struct Curve { keys:[Key] }
+struct Timeout { point:int, seconds:num.Num }
+struct Factor { point:int, curve:Curve }
+struct Check { kind,cmp,delta:int }
+struct Defeat { time_to_check:num.Num, chance:int, checks:[Check] }
+struct Act { delay,min_percent:num.Num, min_count,max_buildings:int }
+
+struct Profile {
+	name:str
+	complexity,algorithm:int
+	use_skills,can_move_in_blizzard:bool
+	skill_slot_await:[num.Num]
+	min_delay,max_delay:num.Num
+	ignore_average_action_time:bool
+	attack_limit_per_update,defense_limit_per_update:int
+	limit_one_upgrade,structured_attacks:bool
+	attack_distance_safety,reserve_units_for_counter_attack_factor:num.Num
+	increase_morale_coefficient,decrease_morale_cooldown_coefficient:num.Num
+	min_group_size:int
+	attack_timeouts:[Timeout]
+	point_rank_factors:[Factor]
+	counter_attack_scan_radius_factor,can_defend_point_min_time_factor:num.Num
+	tower_rank_factor,smithy_rank_factor,attack_distance_factor:num.Num
+	min_group_size_override:int
+	upgrade_timeout:num.Num
+	allow_convert:bool
+	defeat:[Defeat]
+	custom:str
+	freeze_wave_interval:num.Num
+	freeze_wave_ability:int
+	avoid_freeze_wave_for_attacks,avoid_freeze_wave_for_defenses:bool
+	refresh_time_after_freeze_wave:num.Num
+	test_attack_target:int
+	player_side_points:[int]
+	player_develop_timeout,analyze_period:num.Num
+	attack,defense:Act
+	additional_attack_count:int
+	increase_units_coefficient:num.Num
+	max_attack_targets:int
+	upgrade_period:num.Num
+	disable_points_convertation:bool
+	error_percent_per_second,first_action_delay:num.Num
+	denied_convert_roles:int
+	await_for_player_action:bool
+}
+
+fn _act() -> Act = Act {delay:num.ratio(1,2),min_percent:num.of(25),min_count:5,max_buildings:0}
+
+fn _default(name:str) -> Profile = Profile {
+	name,complexity:2,algorithm:3,use_skills:true,can_move_in_blizzard:false,
+	skill_slot_await:[num.of(70),num.of(40),num.of(20),num.of(10)],
+	min_delay:num.of(2),max_delay:num.of(6),ignore_average_action_time:false,
+	attack_limit_per_update:1,defense_limit_per_update:0,limit_one_upgrade:true,structured_attacks:false,
+	attack_distance_safety:num.one(),reserve_units_for_counter_attack_factor:num.zero(),
+	increase_morale_coefficient:num.one(),decrease_morale_cooldown_coefficient:num.one(),min_group_size:16,
+	attack_timeouts:[],point_rank_factors:[],counter_attack_scan_radius_factor:num.one(),can_defend_point_min_time_factor:num.one(),
+	tower_rank_factor:num.one(),smithy_rank_factor:num.one(),attack_distance_factor:num.one(),min_group_size_override:0,
+	upgrade_timeout:num.zero(),allow_convert:true,defeat:[],custom:"",freeze_wave_interval:num.zero(),freeze_wave_ability:-1,
+	avoid_freeze_wave_for_attacks:true,avoid_freeze_wave_for_defenses:true,refresh_time_after_freeze_wave:num.of(2),
+	test_attack_target:14,player_side_points:[8,3,2,12,6,14,5,7],player_develop_timeout:num.of(30),
+	analyze_period:num.ratio(1,2),attack:_act(),defense:_act(),additional_attack_count:0,
+	increase_units_coefficient:num.of(2),max_attack_targets:2,upgrade_period:num.one(),disable_points_convertation:false,
+	error_percent_per_second:num.of(10),first_action_delay:num.ratio(3,2),denied_convert_roles:0,await_for_player_action:false
+}
+
+fn builtin(name:str) -> Profile {
+	let p = _default(name)
+	if name=="easy"||name=="bishop"||name=="ashley" {
+		p.skill_slot_await = [num.of(90),num.of(60),num.of(30),num.of(15)]
+		if name=="easy" {
+			p.complexity = 1
+			p.min_delay = num.ratio(9,2)
+			p.max_delay = num.of(12)
+			p.defense_limit_per_update = 1
+			p.increase_morale_coefficient = num.ratio(35,100)
+			p.decrease_morale_cooldown_coefficient = num.ratio(5,2)
+		} else {
+			p.complexity = 0
+			p.algorithm = name=="bishop" ? 2 : 1
+			p.use_skills = name=="ashley"
+		}
+	} else if name=="hard"||name=="expert" {
+		p.min_delay = num.zero()
+		p.max_delay = num.zero()
+		p.ignore_average_action_time = true
+		if name=="hard" {
+			p.complexity = 3
+			p.skill_slot_await = [num.of(45),num.of(30),num.of(15),num.of(7)]
+			p.attack_distance_safety = num.ratio(3,4)
+			p.reserve_units_for_counter_attack_factor = num.one()
+		} else {
+			p.complexity = 4
+			p.skill_slot_await = array(4,num.zero())
+			p.attack_limit_per_update = 0
+			p.limit_one_upgrade = false
+			p.structured_attacks = true
+			p.attack_distance_safety = num.ratio(1,2)
+			p.reserve_units_for_counter_attack_factor = num.ratio(1,2)
+		}
+	}
+	return p
+}
+
+fn eval(c:Curve,t:num.Num) -> num.Num {
+	if len(c.keys)==0 { return num.one() }
+	if t<=c.keys[0].time { return c.keys[0].value }
+	for i in 1..len(c.keys) {
+		let b = c.keys[i]
+		if t>b.time { continue }
+		let a = c.keys[i-1]
+		let span = b.time-a.time
+		if span<=num.zero() { return b.value }
+		return a.value+(b.value-a.value)*((t-a.time)/span)
+	}
+	return c.keys[len(c.keys)-1].value
+}
+
+fn attack_timeout(p:Profile,point:int) -> num.Num {
+	for x in p.attack_timeouts { if x.point==point { return x.seconds } }
+	return num.zero()
+}
+
+fn rank_factor(p:Profile,point:int,time:num.Num) -> num.Num {
+	for x in p.point_rank_factors { if x.point==point { return eval(x.curve,time) } }
+	return num.one()
+}
+
+fn min_group(p:Profile) -> int = p.min_group_size_override>0 ? p.min_group_size_override : p.min_group_size
+
+fn _curve(v:data.Node,w:str) -> Curve! {
+	let keys_: [Key] = []
+	if v.kind==data.NUMBER {
+		push(keys_,Key {time:num.zero(),value:j.fx(v,num.zero())?})
+	} else if v.kind==data.LIST {
+		for pair in v.items {
+			if pair.kind!=data.LIST||len(pair.items)!=2 { fail(w+": expected [seconds, factor] pairs") }
+			push(keys_,Key {time:j.fx(pair.items[0],num.zero())?,value:j.fx(pair.items[1],num.zero())?})
+		}
+		// Native stable_sort preserves authored order at equal timestamps.
+		let order = range(0,len(keys_))
+		pairs.sort_with(order,(a,b)=>keys_[a].time==keys_[b].time ? a<b : keys_[a].time<keys_[b].time)
+		return Curve {keys:map(order,i=>keys_[i])}
+	} else { fail(w+": expected a factor or [[seconds, factor], ...]") }
+	return Curve {keys:keys_}
+}
+
+fn _defeat(v:data.Node,w:str) -> Defeat! {
+	j.allow(v,w,["timeToCheck","chance","conditions"])?
+	let d = Defeat {time_to_check:j.fx(data.member(v,"timeToCheck"),num.of(10))?,chance:j.integer(data.member(v,"chance"),0)?,checks:[]}
+	let conditions = data.member(v,"conditions")
+	if conditions.kind==data.LIST {
+		for row in conditions.items {
+			j.allow(row,w+".conditions",["type","cmp","delta"])?
+			let t = data.text_in(row,"type","")
+			let kind = t=="points" ? 0 : t=="units" ? 1 : t=="morale" ? 2 : t=="time" ? 3 : -1
+			if kind<0 { fail(w+".conditions: unknown type '"+t+"' (points, units, morale, time)") }
+			let cmp = j.cmp(w+".conditions.cmp",data.text_in(row,"cmp","<"))?
+			push(d.checks,Check {kind,cmp,delta:j.integer(data.member(row,"delta"),0)?})
+		}
+	}
+	return d
+}
+
+fn act(v:data.Node,w:str,a:Act) -> ! {
+	j.allow(v,w,["delay","minPercent","minCount","maxBuildings"])?
+	a.delay = j.fx(data.member(v,"delay"),a.delay)?
+	a.min_percent = j.fx(data.member(v,"minPercent"),a.min_percent)?
+	a.min_count = j.integer(data.member(v,"minCount"),a.min_count)?
+	a.max_buildings = j.integer(data.member(v,"maxBuildings"),a.max_buildings)?
+}
+
+fn _copy_act(x:Act) -> Act = Act {delay:x.delay,min_percent:x.min_percent,min_count:x.min_count,max_buildings:x.max_buildings}
+
+// C++ copies the base by value, including nested lists.
+fn _copy(x:Profile) -> Profile = Profile {
+	name:x.name,
+	complexity:x.complexity,
+	algorithm:x.algorithm,
+	use_skills:x.use_skills,
+	can_move_in_blizzard:x.can_move_in_blizzard,
+	skill_slot_await:x.skill_slot_await[..],
+	min_delay:x.min_delay,
+	max_delay:x.max_delay,
+	ignore_average_action_time:x.ignore_average_action_time,
+	attack_limit_per_update:x.attack_limit_per_update,
+	defense_limit_per_update:x.defense_limit_per_update,
+	limit_one_upgrade:x.limit_one_upgrade,
+	structured_attacks:x.structured_attacks,
+	attack_distance_safety:x.attack_distance_safety,
+	reserve_units_for_counter_attack_factor:x.reserve_units_for_counter_attack_factor,
+	increase_morale_coefficient:x.increase_morale_coefficient,
+	decrease_morale_cooldown_coefficient:x.decrease_morale_cooldown_coefficient,
+	min_group_size:x.min_group_size,
+	attack_timeouts:map(x.attack_timeouts,t=>Timeout {point:t.point,seconds:t.seconds}),
+	point_rank_factors:map(x.point_rank_factors,f=>Factor {point:f.point,curve:Curve {keys:map(f.curve.keys,k=>Key {time:k.time,value:k.value})}}),
+	counter_attack_scan_radius_factor:x.counter_attack_scan_radius_factor,
+	can_defend_point_min_time_factor:x.can_defend_point_min_time_factor,
+	tower_rank_factor:x.tower_rank_factor,
+	smithy_rank_factor:x.smithy_rank_factor,
+	attack_distance_factor:x.attack_distance_factor,
+	min_group_size_override:x.min_group_size_override,
+	upgrade_timeout:x.upgrade_timeout,
+	allow_convert:x.allow_convert,
+	defeat:map(x.defeat,d=>Defeat {time_to_check:d.time_to_check,chance:d.chance,checks:map(d.checks,c=>Check {kind:c.kind,cmp:c.cmp,delta:c.delta})}),
+	custom:x.custom,
+	freeze_wave_interval:x.freeze_wave_interval,
+	freeze_wave_ability:x.freeze_wave_ability,
+	avoid_freeze_wave_for_attacks:x.avoid_freeze_wave_for_attacks,
+	avoid_freeze_wave_for_defenses:x.avoid_freeze_wave_for_defenses,
+	refresh_time_after_freeze_wave:x.refresh_time_after_freeze_wave,
+	test_attack_target:x.test_attack_target,
+	player_side_points:x.player_side_points[..],
+	player_develop_timeout:x.player_develop_timeout,
+	analyze_period:x.analyze_period,
+	attack:_copy_act(x.attack),
+	defense:_copy_act(x.defense),
+	additional_attack_count:x.additional_attack_count,
+	increase_units_coefficient:x.increase_units_coefficient,
+	max_attack_targets:x.max_attack_targets,
+	upgrade_period:x.upgrade_period,
+	disable_points_convertation:x.disable_points_convertation,
+	error_percent_per_second:x.error_percent_per_second,
+	first_action_delay:x.first_action_delay,
+	denied_convert_roles:x.denied_convert_roles,
+	await_for_player_action:x.await_for_player_action
+}
+
+fn profile(v:data.Node,w:str,p:Profile,r:rules.Rules) -> ! {
+	j.allow(v,w,[
+		"base","complexity","algorithm","useSkills",
+		"canMoveInBlizzard","skillSlotAwait","minDelay","maxDelay",
+		"ignoreAverageActionTime","attackLimitPerUpdate","defenseLimitPerUpdate","limitOneUpgrade",
+		"structuredAttacks","attackDistanceSafety","reserveUnitsForCounterAttackFactor","increaseMoraleCoefficient",
+		"decreaseMoraleCooldownCoefficient","minGroupSize","attackTimeouts","pointRankFactors",
+		"counterAttackScanRadiusFactor","canDefendPointMinTimeFactor","towerRankFactor","smithyRankFactor",
+		"attackDistanceFactor","minGroupSizeOverride","upgradeTimeout","allowConvert",
+		"defeat","custom","freezeWave","testAttack",
+		"analyzePeriod","attack","defense","additionalAttackCount",
+		"increaseUnitsCoefficient","maxAttackTargets","upgradePeriod","disablePointsConvertation",
+		"errorPercentPerSecond","firstActionDelay","deniedConvert","awaitForPlayerAction"
+	])?
+	p.complexity = j.integer(data.member(v,"complexity"),p.complexity)?
+	if data.has_name(v,"algorithm") { p.algorithm = j.algo(w+".algorithm",data.text_in(v,"algorithm",""))? }
+	p.use_skills = j.flag(data.member(v,"useSkills"),p.use_skills)
+	p.can_move_in_blizzard = j.flag(data.member(v,"canMoveInBlizzard"),p.can_move_in_blizzard)
+	let slots = data.member(v,"skillSlotAwait")
+	if !j.nil(slots) {
+		if slots.kind!=data.LIST||len(slots.items)>4 { fail(w+".skillSlotAwait: expected up to 4 seconds (slot 1..4)") }
+		for i in 0..len(slots.items) { p.skill_slot_await[i] = j.fx(slots.items[i],num.zero())? }
+	}
+	p.min_delay = j.fx(data.member(v,"minDelay"),p.min_delay)?
+	p.max_delay = j.fx(data.member(v,"maxDelay"),p.max_delay)?
+	if p.max_delay<p.min_delay { fail(w+": maxDelay < minDelay") }
+	p.ignore_average_action_time = j.flag(data.member(v,"ignoreAverageActionTime"),p.ignore_average_action_time)
+	p.attack_limit_per_update = j.integer(data.member(v,"attackLimitPerUpdate"),p.attack_limit_per_update)?
+	p.defense_limit_per_update = j.integer(data.member(v,"defenseLimitPerUpdate"),p.defense_limit_per_update)?
+	p.limit_one_upgrade = j.flag(data.member(v,"limitOneUpgrade"),p.limit_one_upgrade)
+	p.structured_attacks = j.flag(data.member(v,"structuredAttacks"),p.structured_attacks)
+	p.attack_distance_safety = j.fx(data.member(v,"attackDistanceSafety"),p.attack_distance_safety)?
+	if p.attack_distance_safety<num.zero()||p.attack_distance_safety>num.one() { fail(w+".attackDistanceSafety: expected 0..1") }
+	p.reserve_units_for_counter_attack_factor = j.fx(data.member(v,"reserveUnitsForCounterAttackFactor"),p.reserve_units_for_counter_attack_factor)?
+	p.increase_morale_coefficient = j.fx(data.member(v,"increaseMoraleCoefficient"),p.increase_morale_coefficient)?
+	p.decrease_morale_cooldown_coefficient = j.fx(data.member(v,"decreaseMoraleCooldownCoefficient"),p.decrease_morale_cooldown_coefficient)?
+	p.min_group_size = j.integer(data.member(v,"minGroupSize"),p.min_group_size)?
+	let times = data.member(v,"attackTimeouts")
+	if !j.nil(times) {
+		if times.kind!=data.OBJECT { fail(w+".attackTimeouts: expected {\"<point index>\": seconds}") }
+		p.attack_timeouts = []
+		for i in 0..len(times.names) {
+			push(p.attack_timeouts,Timeout {point:j.stol(times.names[i])?,seconds:j.fx(times.items[i],num.zero())?})
+		}
+	}
+	let factors = data.member(v,"pointRankFactors")
+	if !j.nil(factors) {
+		if factors.kind!=data.OBJECT { fail(w+".pointRankFactors: expected {\"<point index>\": [[seconds, factor], ...]}") }
+		p.point_rank_factors = []
+		for i in 0..len(factors.names) {
+			let key = factors.names[i]
+			let curve = _curve(factors.items[i],w+".pointRankFactors."+key)?
+			push(p.point_rank_factors,Factor {point:j.stol(key)?,curve})
+		}
+	}
+	p.counter_attack_scan_radius_factor = j.fx(data.member(v,"counterAttackScanRadiusFactor"),p.counter_attack_scan_radius_factor)?
+	p.can_defend_point_min_time_factor = j.fx(data.member(v,"canDefendPointMinTimeFactor"),p.can_defend_point_min_time_factor)?
+	p.tower_rank_factor = j.fx(data.member(v,"towerRankFactor"),p.tower_rank_factor)?
+	p.smithy_rank_factor = j.fx(data.member(v,"smithyRankFactor"),p.smithy_rank_factor)?
+	p.attack_distance_factor = j.fx(data.member(v,"attackDistanceFactor"),p.attack_distance_factor)?
+	p.min_group_size_override = j.integer(data.member(v,"minGroupSizeOverride"),p.min_group_size_override)?
+	p.upgrade_timeout = j.fx(data.member(v,"upgradeTimeout"),p.upgrade_timeout)?
+	p.allow_convert = j.flag(data.member(v,"allowConvert"),p.allow_convert)
+	let losses = data.member(v,"defeat")
+	if !j.nil(losses) {
+		if losses.kind!=data.LIST { fail(w+".defeat: expected a list") }
+		p.defeat = []
+		for i in 0..len(losses.items) { push(p.defeat,_defeat(losses.items[i],w+".defeat["+str(i)+"]")?) }
+	}
+	if data.has_name(v,"custom") {
+		p.custom = data.text_in(v,"custom","")
+		if !contains(["","map17005","map11001"],p.custom) { fail(w+".custom: unknown '"+p.custom+"' (map17005, map11001)") }
+	}
+	let wave = data.member(v,"freezeWave")
+	if !j.nil(wave) {
+		j.allow(wave,w+".freezeWave",["ability","interval","attacks","defenses","refresh"])?
+		if data.has_name(wave,"ability") {
+			let name = data.text_in(wave,"ability","")
+			p.freeze_wave_ability = rules.find_player_ability(r,name)
+			if p.freeze_wave_ability<0 { fail(w+".freezeWave.ability: unknown player ability '"+name+"'") }
+		}
+		p.freeze_wave_interval = j.fx(data.member(wave,"interval"),p.freeze_wave_interval)?
+		p.avoid_freeze_wave_for_attacks = j.flag(data.member(wave,"attacks"),p.avoid_freeze_wave_for_attacks)
+		p.avoid_freeze_wave_for_defenses = j.flag(data.member(wave,"defenses"),p.avoid_freeze_wave_for_defenses)
+		p.refresh_time_after_freeze_wave = j.fx(data.member(wave,"refresh"),p.refresh_time_after_freeze_wave)?
+	}
+	let probe = data.member(v,"testAttack")
+	if !j.nil(probe) {
+		j.allow(probe,w+".testAttack",["target","playerSide","developTimeout"])?
+		if data.has_name(probe,"target") { p.test_attack_target = j.point(w+".testAttack.target",data.member(probe,"target"))? }
+		if data.has_name(probe,"playerSide") { p.player_side_points = j.points(w+".testAttack.playerSide",data.member(probe,"playerSide"))? }
+		p.player_develop_timeout = j.fx(data.member(probe,"developTimeout"),p.player_develop_timeout)?
+	}
+	p.analyze_period = j.fx(data.member(v,"analyzePeriod"),p.analyze_period)?
+	if data.has_name(v,"attack") { act(data.member(v,"attack"),w+".attack",p.attack)? }
+	if data.has_name(v,"defense") { act(data.member(v,"defense"),w+".defense",p.defense)? }
+	p.additional_attack_count = j.integer(data.member(v,"additionalAttackCount"),p.additional_attack_count)?
+	p.increase_units_coefficient = j.fx(data.member(v,"increaseUnitsCoefficient"),p.increase_units_coefficient)?
+	p.max_attack_targets = j.integer(data.member(v,"maxAttackTargets"),p.max_attack_targets)?
+	p.upgrade_period = j.fx(data.member(v,"upgradePeriod"),p.upgrade_period)?
+	p.disable_points_convertation = j.flag(data.member(v,"disablePointsConvertation"),p.disable_points_convertation)
+	p.error_percent_per_second = j.fx(data.member(v,"errorPercentPerSecond"),p.error_percent_per_second)?
+	p.first_action_delay = j.fx(data.member(v,"firstActionDelay"),p.first_action_delay)?
+	let denied = data.member(v,"deniedConvert")
+	if !j.nil(denied) {
+		p.denied_convert_roles = 0
+		if denied.kind!=data.LIST { fail(w+".deniedConvert: expected a list of roles") }
+		for role in denied.items { p.denied_convert_roles |= 1<<j.role(w+".deniedConvert",j.text(role))? }
+	}
+	p.await_for_player_action = j.flag(data.member(v,"awaitForPlayerAction"),p.await_for_player_action)
+}
+
+fn profiles(v:data.Node,w:str,all_:{str:Profile},r:rules.Rules) -> ! {
+	if v.kind!=data.OBJECT { fail(w+": expected {\"<name>\": {...}}") }
+	for i in 0..len(v.names) {
+		let name = v.names[i]
+		let path = w+"."+name
+		let row = v.items[i]
+		if row.kind!=data.OBJECT { fail(path+": expected object") }
+		let base = data.text_in(row,"base","")
+		if base!=""&&!has(all_,base) { fail(path+".base: unknown profile '"+base+"'") }
+		let source = base!="" ? base : name
+		let p = has(all_,source) ? _copy(all_[source]) : _default(name)
+		p.name = name
+		profile(row,path,p,r)?
+		all_[name] = p
+	}
+}

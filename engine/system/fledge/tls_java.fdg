@@ -1,0 +1,304 @@
+// TLS of Android: javax.net.ssl.SSLEngine with the certificates of the system, the check of the host name, and the choice of a protocol from
+// Android 10 on. The connection reads and writes memory. The thread that owns it makes the calls. The desktop Java has the same classes.
+// GPU-TWIN: exempt - calls of a library.
+use jni
+use native
+
+// The numbers that the host keeps for a connection: objects of Java, the state, methods
+const ENGINE = 0
+const NET_IN = 1
+const NET_OUT = 2
+const PLAIN_IN = 3
+const PLAIN_OUT = 4
+const STATE = 5
+const PACKET = 6 // the most bytes of a sealed record
+const USED = 7 // of what came, by the last step
+const WRITTEN = 8 // of what shall go, by the last step
+const WRAP = 9
+const UNWRAP = 10
+const SHAKING = 11
+const TASK = 12
+const PROTOCOL = 13
+const RESULT = 14
+const CONSUMED = 15
+const ORDINAL = 16
+const CLEAR = 17
+const FLIP = 18
+const PUT = 19
+const GET = 20
+const REMAINING = 21
+
+const HANDSHAKE = 0 // states, as TlsEngine::State
+const OPEN = 1
+const CLOSED = 2
+const FAILED = 3
+
+const NEED_TASK = 2 // the order of SSLEngineResult.HandshakeStatus
+const NEED_WRAP = 3
+const NEED_UNWRAP = 4
+const UNDERFLOW = 0 // the order of SSLEngineResult.Status
+const OVERFLOW = 1
+const ENDED = 3
+
+const MOST = 16384 // bytes in one record
+
+fn _fail(row: [long], told: fn(str), why: str) -> bool {
+	told(why)
+	row[STATE] = FAILED
+	return false
+}
+
+fn _well(row: [long], e: long, told: fn(str), what: str) -> bool {
+	let why = jni.trouble(e)
+	return why==""||_fail(row, told, $"{what}: {why}")
+}
+
+// `roots`: certificates to trust instead of those of the system
+fn client(row: [long], vm: long, host, roots: str, verify: bool, protocols: [str], told: fn(str)) -> bool {
+	let e = jni.env(vm)
+	if e==0 { return _fail(row, told, "no JavaVM: call nemi::grpc::setAndroidJavaVM() at startup") }
+	if !verify { return _fail(row, told, "TlsConfig::verifyPeer=false is not supported on Android") }
+	jni.begin(e)
+	let ok = _build(row, e, host, roots, protocols, told)
+	jni.end(e)
+	return ok
+}
+
+fn close(row: [long], vm: long) {
+	if row[ENGINE]==0 { return }
+	let e = jni.env(vm)
+	if e==0 { return }
+	for i in ENGINE..STATE {
+		jni.forget(e, row[i])
+		row[i] = 0
+	}
+}
+
+fn _context(row: [long], e, of: long, roots: str, told: fn(str)) -> long {
+	if roots=="" {
+		let out = jni.ask_static(e, of, "getDefault", "()Ljavax/net/ssl/SSLContext;", [])
+		return _well(row, e, told, "SSLContext.getDefault") ? out : 0
+	}
+	let trust = _trust(row, e, roots, told)
+	if trust==0 { return 0 }
+	let out = jni.ask_static(e, of, "getInstance", "(Ljava/lang/String;)Ljavax/net/ssl/SSLContext;", [jni.text(e, "TLS")])
+	if !_well(row, e, told, "SSLContext.getInstance") { return 0 }
+	let init = jni.method(e, of, "init", "([Ljavax/net/ssl/KeyManager;[Ljavax/net/ssl/TrustManager;Ljava/security/SecureRandom;)V")
+	jni.run(e, out, init, [0, trust, 0])
+	return _well(row, e, told, "SSLContext.init") ? out : 0
+}
+
+fn _build(row: [long], e: long, host, roots: str, protocols: [str], told: fn(str)) -> bool {
+	let contexts = jni.class(e, "javax/net/ssl/SSLContext")
+	let context = _context(row, e, contexts, roots, told)
+	if context==0 { return false }
+	let engine = jni.ask(e, context, contexts, "createSSLEngine", "(Ljava/lang/String;I)Ljavax/net/ssl/SSLEngine;", [jni.text(e, host), 443])
+	if !_well(row, e, told, "createSSLEngine") { return false }
+	let engines = jni.class(e, "javax/net/ssl/SSLEngine")
+	jni.run(e, engine, jni.method(e, engines, "setUseClientMode", "(Z)V"), [1])
+	let settings = jni.class(e, "javax/net/ssl/SSLParameters")
+	let wish = jni.ask(e, engine, engines, "getSSLParameters", "()Ljavax/net/ssl/SSLParameters;", [])
+	jni.run(e, wish, jni.method(e, settings, "setEndpointIdentificationAlgorithm", "(Ljava/lang/String;)V"), [jni.text(e, "HTTPS")])
+	if !_well(row, e, told, "hostname verification") { return false }
+	if len(protocols)>0 {
+		let set = jni.method(e, settings, "setApplicationProtocols", "([Ljava/lang/String;)V")
+		if set!=0 { jni.run(e, wish, set, [jni.texts(e, protocols)]) }
+		jni.clear(e) // before Android 10 there is no choice; gRPC-Web over HTTP/1.1 works without it
+	}
+	jni.run(e, engine, jni.method(e, engines, "setSSLParameters", "(Ljavax/net/ssl/SSLParameters;)V"), [wish])
+	jni.run(e, engine, jni.method(e, engines, "beginHandshake", "()V"), [])
+	if !_well(row, e, told, "beginHandshake") { return false }
+	let sessions = jni.class(e, "javax/net/ssl/SSLSession")
+	let session = jni.ask(e, engine, engines, "getSession", "()Ljavax/net/ssl/SSLSession;", [])
+	let packet = jni.number(e, session, jni.method(e, sessions, "getPacketBufferSize", "()I"), [])
+	let plain = jni.number(e, session, jni.method(e, sessions, "getApplicationBufferSize", "()I"), [])
+	if !_well(row, e, told, "SSLSession") { return false }
+	let buffers = jni.class(e, "java/nio/ByteBuffer")
+	row[ENGINE] = jni.keep(e, engine)
+	row[PACKET] = packet
+	let sizes = [packet, packet, plain+1024, max(plain, MOST)]
+	for i in 0..4 { row[NET_IN+i] = jni.keep(e, jni.ask_static(e, buffers, "allocate", "(I)Ljava/nio/ByteBuffer;", [sizes[i]])) }
+	// Methods stay as long as their classes, and those of the system stay forever.
+	let sealing = "(Ljava/nio/ByteBuffer;Ljava/nio/ByteBuffer;)Ljavax/net/ssl/SSLEngineResult;"
+	row[WRAP] = jni.method(e, engines, "wrap", sealing)
+	row[UNWRAP] = jni.method(e, engines, "unwrap", sealing)
+	row[SHAKING] = jni.method(e, engines, "getHandshakeStatus", "()Ljavax/net/ssl/SSLEngineResult$HandshakeStatus;")
+	row[TASK] = jni.method(e, engines, "getDelegatedTask", "()Ljava/lang/Runnable;")
+	row[PROTOCOL] = jni.method(e, engines, "getApplicationProtocol", "()Ljava/lang/String;")
+	jni.clear(e)
+	let results = jni.class(e, "javax/net/ssl/SSLEngineResult")
+	row[RESULT] = jni.method(e, results, "getStatus", "()Ljavax/net/ssl/SSLEngineResult$Status;")
+	row[CONSUMED] = jni.method(e, results, "bytesConsumed", "()I")
+	row[ORDINAL] = jni.method(e, jni.class(e, "java/lang/Enum"), "ordinal", "()I")
+	row[CLEAR] = jni.method(e, buffers, "clear", "()Ljava/nio/Buffer;")
+	row[FLIP] = jni.method(e, buffers, "flip", "()Ljava/nio/Buffer;")
+	row[PUT] = jni.method(e, buffers, "put", "([BII)Ljava/nio/ByteBuffer;")
+	row[GET] = jni.method(e, buffers, "get", "([BII)Ljava/nio/ByteBuffer;")
+	row[REMAINING] = jni.method(e, jni.class(e, "java/nio/Buffer"), "remaining", "()I")
+	if !_well(row, e, told, "JNI setup") { return false }
+	for i in ENGINE..STATE { if row[i]==0 { return _fail(row, told, "JNI setup") } }
+	return true
+}
+
+// Trust managers for certificates in the text form PEM, 0 after an error
+fn _trust(row: [long], e: long, roots: str, told: fn(str)) -> long {
+	let factories = jni.class(e, "java/security/cert/CertificateFactory")
+	let factory = jni.ask_static(e, factories, "getInstance", "(Ljava/lang/String;)Ljava/security/cert/CertificateFactory;", [jni.text(e, "X.509")])
+	let pem = native.text(roots)
+	let streams = jni.class(e, "java/io/ByteArrayInputStream")
+	let stream = jni.make(e, streams, "([B)V", [jni.bytes(e, native.at_bytes(pem), len(roots))])
+	let certificates = jni.ask(e, factory, factories, "generateCertificates", "(Ljava/io/InputStream;)Ljava/util/Collection;", [stream])
+	if !_well(row, e, told, "caPem") { return 0 }
+	let stores = jni.class(e, "java/security/KeyStore")
+	let kind = jni.ask_static(e, stores, "getDefaultType", "()Ljava/lang/String;", [])
+	let store = jni.ask_static(e, stores, "getInstance", "(Ljava/lang/String;)Ljava/security/KeyStore;", [kind])
+	jni.run(e, store, jni.method(e, stores, "load", "(Ljava/io/InputStream;[C)V"), [0, 0])
+	let list = jni.ask(e, certificates, jni.class(e, "java/util/Collection"), "toArray", "()[Ljava/lang/Object;", [])
+	let n = jni.length(e, list)
+	let set = jni.method(e, stores, "setCertificateEntry", "(Ljava/lang/String;Ljava/security/cert/Certificate;)V")
+	for i in 0..n {
+		let name = jni.text(e, $"ca{i}")
+		let certificate = jni.item(e, list, i)
+		jni.run(e, store, set, [name, certificate])
+		jni.drop(e, name)
+		jni.drop(e, certificate)
+	}
+	if !_well(row, e, told, "KeyStore") { return 0 }
+	if n==0 {
+		_fail(row, told, "TlsConfig::caPem holds no certificate")
+		return 0
+	}
+	let makers = jni.class(e, "javax/net/ssl/TrustManagerFactory")
+	let way = jni.ask_static(e, makers, "getDefaultAlgorithm", "()Ljava/lang/String;", [])
+	let maker = jni.ask_static(e, makers, "getInstance", "(Ljava/lang/String;)Ljavax/net/ssl/TrustManagerFactory;", [way])
+	jni.run(e, maker, jni.method(e, makers, "init", "(Ljava/security/KeyStore;)V"), [store])
+	let out = jni.ask(e, maker, makers, "getTrustManagers", "()[Ljavax/net/ssl/TrustManager;", [])
+	return _well(row, e, told, "TrustManagerFactory") ? out : 0
+}
+
+// The place of a value in its Java enum
+fn _place(row: [long], e, value: long) -> int {
+	if value==0 { return -1 }
+	let out = jni.number(e, value, row[ORDINAL], [])
+	jni.drop(e, value)
+	return out
+}
+
+fn _buffer(row: [long], e: long, buffer, what: int) { jni.drop(e, jni.object(e, row[buffer], row[what], [])) }
+
+fn _fill(row: [long], e: long, buffer: int, from: long, size: int) {
+	_buffer(row, e, buffer, CLEAR)
+	if size>0 {
+		let bytes = jni.bytes(e, from, size)
+		jni.drop(e, jni.object(e, row[buffer], row[PUT], [bytes, 0, size]))
+		jni.drop(e, bytes)
+	}
+	_buffer(row, e, buffer, FLIP)
+}
+
+fn _empty(row: [long], e: long, buffer: int, take: fn(ptr, int)) {
+	_buffer(row, e, buffer, FLIP)
+	let n = jni.number(e, row[buffer], row[REMAINING], [])
+	if n>0 {
+		let bytes = jni.bytes(e, 0, n)
+		jni.drop(e, jni.object(e, row[buffer], row[GET], [bytes, 0, n]))
+		let room: [u8] = array(n, 0)
+		jni.take_bytes(e, bytes, native.at_bytes(room), n)
+		take(native.pointer(native.at_bytes(room)), n)
+		jni.drop(e, bytes)
+	}
+	_buffer(row, e, buffer, CLEAR)
+}
+
+// Seals `size` bytes from `from`, or only what the handshake wants to say.
+fn _wrap(row: [long], e, from: long, size: int, send: fn(ptr, int), told: fn(str)) -> bool {
+	var done = 0
+	while true {
+		let n = min(size-done, MOST)
+		_fill(row, e, PLAIN_OUT, from+done, n)
+		let result = jni.object(e, row[ENGINE], row[WRAP], [row[PLAIN_OUT], row[NET_OUT]])
+		if !_well(row, e, told, "wrap") { return false }
+		let state = _place(row, e, jni.object(e, result, row[RESULT], []))
+		let consumed = jni.number(e, result, row[CONSUMED], [])
+		jni.drop(e, result)
+		_empty(row, e, NET_OUT, send)
+		if state==ENDED {
+			row[STATE] = CLOSED
+			return false
+		}
+		if state==OVERFLOW { return _fail(row, told, "wrap: buffer overflow") }
+		done += consumed
+		if consumed==0&&n>0 { return _fail(row, told, "wrap made no progress") }
+		if done>=size { return true }
+	}
+	return true
+}
+
+// Opens a record. False when there is no whole one, or after an error
+fn _unwrap(row: [long], e, from: long, size: int, take: fn(ptr, int), told: fn(str)) -> bool {
+	let begin = int(row[USED])
+	_fill(row, e, NET_IN, from+begin, min(size-begin, int(row[PACKET])))
+	let result = jni.object(e, row[ENGINE], row[UNWRAP], [row[NET_IN], row[PLAIN_IN]])
+	if !_well(row, e, told, row[STATE]==HANDSHAKE ? "certificate verification failed or handshake error" : "unwrap") { return false }
+	let state = _place(row, e, jni.object(e, result, row[RESULT], []))
+	let consumed = jni.number(e, result, row[CONSUMED], [])
+	jni.drop(e, result)
+	_empty(row, e, PLAIN_IN, take)
+	row[USED] = begin+consumed
+	if state==ENDED {
+		row[STATE] = CLOSED
+		return false
+	}
+	if state==OVERFLOW { return _fail(row, told, "unwrap: buffer overflow") }
+	return state!=UNDERFLOW&&consumed>0
+}
+
+fn _tasks(row: [long], e: long, told: fn(str)) {
+	let run = jni.method(e, jni.class(e, "java/lang/Runnable"), "run", "()V")
+	while true {
+		let task = jni.object(e, row[ENGINE], row[TASK], [])
+		if task==0 { return }
+		jni.run(e, task, run, [])
+		jni.drop(e, task)
+		if !_well(row, e, told, "delegated task") { return }
+	}
+}
+
+// Goes on with the handshake, `data` from the network and `plain` for it. `send` takes sealed bytes, `take` opened ones, `chosen` the protocol.
+// row[USED] and row[WRITTEN] say how many bytes of both are done with.
+fn step(row: [long], vm, data: long, size: int, plain: long, plain_size: int, send, take: fn(ptr, int), told, chosen: fn(str)) {
+	row[USED] = 0
+	row[WRITTEN] = 0
+	let e = jni.env(vm)
+	if e==0 {
+		_fail(row, told, "JNI unavailable")
+		return
+	}
+	jni.begin(e)
+	var idle = 0 // rounds without a byte from the network
+	while idle<64&&row[STATE]<CLOSED {
+		idle += 1
+		let used = row[USED]
+		let next = _place(row, e, jni.object(e, row[ENGINE], row[SHAKING], []))
+		if next==NEED_TASK { _tasks(row, e, told) } else if next==NEED_WRAP {
+			if !_wrap(row, e, 0, 0, send, told) { break }
+		} else {
+			if next!=NEED_UNWRAP&&row[STATE]==HANDSHAKE {
+				row[STATE] = OPEN
+				if row[PROTOCOL]!=0 {
+					let name = jni.object(e, row[ENGINE], row[PROTOCOL], [])
+					jni.clear(e)
+					chosen(jni.from_text(e, name, ""))
+				}
+			}
+			if next!=NEED_UNWRAP&&row[WRITTEN]<plain_size {
+				if !_wrap(row, e, plain, plain_size, send, told) { break }
+				row[WRITTEN] = plain_size
+				continue
+			}
+			if used>=size||!_unwrap(row, e, data, size, take, told) { break }
+			if row[USED]>used { idle = 0 }
+		}
+	}
+	jni.end(e)
+}

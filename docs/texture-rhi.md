@@ -116,7 +116,7 @@ completed yet.
 queue. It allocates a fixed-size Texture2DArray physical atlas and
 RGBA8 page table, invalidates old mappings before LRU reuse, and
 publishes uploaded pages only after successful transfer. The
-`VirtualTextureSampling.h` GLSL/MSL helpers expect pre-guttered
+functions of `engine/render/shaders/virtual_pages.fdg` expect pre-guttered
 physical pages. This is not a sparse image API, feedback pass or
 background disk worker; these remain separate work.
 
@@ -548,7 +548,7 @@ need separate native builds and visual/readback validation.
 - `engine/gfx/VirtualTextureFeedback.h` — bounded RGBA8 page feedback codec
 - `engine/gfx/VirtualTextureFeedbackRuntime.h` — optional async readback-to-prefetch coordinator
 - `engine/gfx/VirtualTextureFeedbackPass.h` — owned RGBA8 offscreen feedback pass
-- `engine/gfx/VirtualTextureSampling.h` — GLSL/MSL virtual page lookup
+- `engine/render/shaders/virtual_pages.fdg` — the page of a place and its colour
 - `engine/render/TextureAsset.h` — DDS/KTX2 GPU uploads
 - `engine/render/Ktx2Libktx.h` — opt-in native Khronos libktx ETC1S/UASTC LDR adapter
 - `engine/render/ExrOpenExr.h` — opt-in OpenEXR 3 compressed HDR reader
@@ -562,11 +562,9 @@ handoff commit with exact SHAs, actual test results and next steps.
 
 ## Native Renderer3D material feedback (new RHI program)
 
-The public C++ implementation now includes
-`engine/gfx/VirtualTextureFeedbackProgram.h` and
-`engine/render/VirtualTextureModelFeedback.h`.
-The former generates complete engine-RHI GLSL/MSL shader stages
-and creates an RGBA8 position/UV pipeline with the real U0
+The shaders are `engine/render/shaders/page_requests.fdg` (Fledge), the C++ is
+`engine/render/VirtualTextureModelFeedback.h`: `VirtualTextureRequestProgram`
+creates an RGBA8 position/UV pipeline with the real U0
 (std140/Metal buffer 1) binding contract. The latter owns
 eight rigid `ModelVertex` pipeline variants: alpha mask
 on/off, LOD fade on/off, and single/double-sided culling.
@@ -631,7 +629,7 @@ The isolated fragment source generators in
 
 `engine/render/VirtualTextureDeformedFeedback.h` provides the opt-in
 `render::VirtualTextureDeformedModelFeedback` adapter. It uses the
-same `ModelShaders.h` GLSL/MSL deformation functions as the main
+same `model_draw.fdg` GLSL/MSL deformation functions as the main
 model pass (rather than a simplified second implementation),
 including `U3` joint palette, baked joint texture `tex7`,
 `U4` morph weights and `tex8` morph deltas. The adapter creates
@@ -946,7 +944,7 @@ packed into an **immutable** VT page archive, a compatible model base
 image may upload a much smaller regular `tex1` fallback rather than
 the original full-resolution RGBA8 texture. The regular model shader
 uses this small fallback until the virtual atlas has resident pages.
-No change is needed in `ModelShaders.h`'s physical sampling function.
+No change is needed in `model_draw.fdg`'s physical sampling function.
 
 Use **before `render::uploadModel()`**, while the source RGBA8
 pixels remain in `Image::rgba` or `Image::sharedRgba`:
@@ -1489,7 +1487,7 @@ per-axis address-mode arguments.
 TerraWeave's single- and multi-domain archive mapping inherits these
 from the active typed `VirtualTextureArchiveVersion`. The rigid model
 feedback U0 now has an appended 16-byte `addressModes` vector
-(total `sizeof(VirtualTextureFeedbackUniforms)==192`). Deformed model
+(total `sizeof(VirtualTextureRequestUniforms)==192`). Deformed model
 feedback U6 appends the same vector (total 112 bytes). Its GLSL/MSL
 shader implementations use those modes when calculating page feedback
 IDs. Unsupported border modes fail closed instead of indexing a
@@ -1851,7 +1849,7 @@ must still gate grouping.
 `GpuMaterialResourceBinding` now optionally contains
 `pbrEnabled`, six texture handles corresponding to fragment slots
 1..6, and 36 floats representing the exact nine float4 rows of
-ModelShaders' U2. It checks finite U2 values and valid texture handles,
+model_draw.fdg' U2. It checks finite U2 values and valid texture handles,
 and includes the full source handles/U2 in the resource-table hash
 and exact equality. Existing VT/alpha and frame-generation ticket
 semantics remain intact. These are CPU-only primitives; they do not
@@ -2030,7 +2028,7 @@ compiler and GPU tests have **NOT RUN**.
 
 ## Stage 10AI — Metal Shader Graph ICB fragment argument ABI
 
-`ModelShaders.h` has a dedicated `NEMI_SG_ICB_GRAPH`
+`model_draw.fdg` has a dedicated `NEMI_SG_ICB_GRAPH`
 `IcbPbrTextures` argument-buffer layout for fragment-only graphs.
 It encodes up to four graph textures in IDs 26/28/30/32 (normal
 texture index 13..16) and samplers in IDs 27/29/31 for 13..15.
@@ -2050,7 +2048,7 @@ Fragment graph sample macros alias normal texture slots to
 `icbTextures` within the opt-in ICB code path, without
 touching the ordinary non-ICB shader.
 
-`GfxMetal.mm` now permits such an explicitly marked graph to
+`MetalDevice.mm` now permits such an explicitly marked graph to
 build the PBR ICB fragment pipeline. For every command it
 validates shader source count against its staged resource
 snapshot and encodes the exact graph source textures/samplers
@@ -2177,7 +2175,7 @@ The fourth independently authored Shader Graph fragment texture occupies tex16. 
 
 `MTTexture` now preserves the source `TextureDesc` sampler semantics (`samplerRepeat`, `samplerLinear`, `samplerCompare`) during `createTexture`. Experimental ICB resource staging validates source slot 16 against those original flags; it rejects nearest, clamp or compare sources rather than drawing with incorrect sampling. Graph sources 13..15 still use their dynamic native sampler states. Rejected ICB groups retain the normal CPU-render fallback.
 
-**Verification:** source-level inspection of `GfxMetal.mm::createTexture` and `Model.cpp` texture upload and native sampler allocation. No Apple MSL compiler, Metal GPU or image parity run.
+**Verification:** source-level inspection of `MetalDevice.mm::createTexture` and `Model.cpp` texture upload and native sampler allocation. No Apple MSL compiler, Metal GPU or image parity run.
 
 
 ### Stage 10AO — portable GPU ICB material resource CTest
@@ -2192,7 +2190,7 @@ The executable checks bounded exact deduplication; per-frame generation invalida
 ### Stage 10AP — focus verifier executes GPU ICB material and MSL layout tests
 
 The portable `gpu_icb_material_contract` CTest now also includes
-`ModelShaders.h` and checks that the actual generated MSL source has
+`model_draw.fdg` and checks that the actual generated MSL source has
 matching atlas/page-table argument ID declarations for every Shader Graph
 source count N=0..4 (atlas at 13+N, table at 14+N), and that tex16
 does **not** declare dynamic Metal sampler 16.
@@ -2368,7 +2366,7 @@ texture verification worktree after pulling the latest feature branch.
 
 The Mac Studio verification run passed **23/23 focused CTests** but
 `nemi_editor` still failed compiling
-`engine/gfx/metal/GfxMetal.mm` at lines 654 and 723. Both Texture3D
+`engine/gfx/metal/fledge/MetalDevice.mm` at lines 654 and 723. Both Texture3D
 CPU upload paths used an Objective-C selector that does not exist:
 `replaceRegion:mipmapLevel:withBytes:bytesPerRow:bytesPerImage:`.
 
@@ -2444,7 +2442,7 @@ incomplete rebase untouched.
 
 A real macOS GPU test now lives at `tests/render/metal_texture_gpu.mm`.
 It directly creates the **production** `gfx::createMetalDevice` from
-`engine/gfx/metal/GfxMetal.mm` using a small `CAMetalLayer`; it does not
+`engine/gfx/metal/fledge/MetalDevice.mm` using a small `CAMetalLayer`; it does not
 substitute a mock texture device. The standalone CMake target is
 `nemi_metal_texture_gpu_test`, and CTest name is `metal_texture_gpu`
 (labels `METAL;GPU;TEXTURE_RHI`, timeout 60 seconds).
@@ -3131,7 +3129,7 @@ checked native GPU-ICB cases within the opt-in fixture:
 2. Four independent graph sources at slots 13, 14, 15, 16.
    The corresponding Metal argument-buffer texture resource IDs
    are 26, 28, 30, 32. Slot 16 uses the same constexpr
-   repeat/linear sampler contract as production `ModelShaders.h`,
+   repeat/linear sampler contract as production `model_draw.fdg`,
    because dynamic fragment sampler binding stops at slot 15.
 
 Both cases use two real GPU-encoded indexed commands with
@@ -4482,6 +4480,8 @@ source compatibility had not been independently proven for the
 **new positive-gutter** form of `gfx::kVirtualTextureGLSL`.
 
 **New source-level toolchain acceptance (NOT GPU pixels):**
+(Since 6.0.0 the functions are in `engine/render/shaders/virtual_pages.fdg`, and this check compiles
+the texts of `page_requests.fdg` and `page_probe.fdg`, which use them.)
 `tests/render/check_virtual_texture_sampling_shaders.py` reads the
 production `engine/gfx/VirtualTextureSampling.h` and extracts exactly
 the two `R"AVT(... )AVT"` canonical shader strings. It fails if a

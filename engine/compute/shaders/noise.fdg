@@ -1,0 +1,464 @@
+// Noise in whole numbers of 64 bits, 16 after the point, the same as engine/fledge/Noise.h to the bit. A
+// kernel is for 2 or 3 dimensions; with 2 the third part of every vector is 0.
+use wide as w
+
+struct Params {
+	info: uvec4 // points, kind
+	seed: uvec4
+	period: ivec4 // cells along each axis after which the noise repeats; 0: never
+	carrier: uvec4 // octaves, how much finer each is, how much weaker, 0 value, 1 gradient, 2 simplex noise|mode<<8
+	carrier_limit: uvec4 // a coordinate may be so large before the next octave
+	displacement: uvec4 // the same for the noise that moves the points
+	displacement_limit: uvec4
+	warp: ivec4 // how far it moves them
+}
+
+value struct Vec {
+	x: w.Wide
+	y: w.Wide
+	z: w.Wide
+}
+
+fn vec(x, y, z: w.Wide) -> Vec { return Vec { x: x, y: y, z: z } }
+fn +(a, b: Vec) -> Vec { return vec(a.x+b.x, a.y+b.y, a.z+b.z) }
+fn -(a, b: Vec) -> Vec { return vec(a.x-b.x, a.y-b.y, a.z-b.z) }
+fn -(a: Vec) -> Vec { return vec(-a.x, -a.y, -a.z) }
+fn *(a: Vec, n: w.Wide) -> Vec { return vec(a.x*n, a.y*n, a.z*n) }
+fn dot(a, b: Vec) -> w.Wide { return a.x*b.x+a.y*b.y+a.z*b.z }
+fn sum(a: Vec) -> w.Wide { return a.x+a.y+a.z }
+fn vec_over(a: Vec, k: u32) -> Vec { return vec(w.over(a.x, k), w.over(a.y, k), w.over(a.z, k)) }
+fn vec_quotient(a: Vec, n: u32) -> Vec { return vec(w.quotient(a.x, n), w.quotient(a.y, n), w.quotient(a.z, n)) }
+fn vec_of(a: ivec3) -> Vec { return vec(w.wide(a.x), w.wide(a.y), w.wide(a.z)) }
+fn flat(a: Vec, dims: int) -> Vec {
+	if dims==2 { return vec(a.x, a.y, w.whole(u32(0))) }
+	return a
+}
+
+fn one() -> w.Wide { return w.whole(u32(65536)) }
+
+value struct Sample {
+	value: w.Wide
+	slope: Vec
+	ok: bool // false: out of range, all 0
+}
+
+fn nothing() -> Sample {
+	let zero = w.whole(u32(0))
+	return Sample { value: zero, slope: vec(zero, zero, zero), ok: false }
+}
+
+fn bits(high, low: u32) -> w.Wide { return w.Wide { low: low, high: high } }
+
+fn golden() -> w.Wide { return bits(u32(2654435769), u32(2135587861)) }
+
+// A seed of its own for each use `domain` and number.
+fn seed_for(seed, domain: w.Wide, number: u32) -> w.Wide {
+	let a = w.differing(w.mixed(seed+golden()), w.mixed(domain))
+	return w.mixed(w.differing(a, w.mixed(w.whole(number)+bits(u32(3518319154), u32(3516067075)))))
+}
+
+fn hash(cell: Vec, seed: w.Wide) -> w.Wide {
+	let a = w.differing(w.mixed(seed), w.mixed(cell.x+golden()))
+	let b = w.differing(a, w.mixed(cell.y+bits(u32(3518319154), u32(3516067075))))
+	return w.mixed(w.differing(b, w.mixed(cell.z+bits(u32(2496678331), u32(321982955)))))
+}
+
+fn wrap_axis(a: w.Wide, period: int) -> w.Wide {
+	if period==0 { return a }
+	let rest = a-w.quotient(a, u32(period))*w.wide(period)
+	if w.is_negative(rest) { return rest+w.wide(period) }
+	return rest
+}
+
+fn wrap(a: Vec, period: ivec3) -> Vec { return vec(wrap_axis(a.x, period.x), wrap_axis(a.y, period.y), wrap_axis(a.z, period.z)) }
+
+fn fits(a: w.Wide, period: int) -> bool {
+	if a<bits(u32(4294950912), u32(0))||bits(u32(16384), u32(0))<a { return false }
+	return period>=0&&period<=100000000
+}
+
+fn valid(p: Vec, period: ivec3) -> bool { return fits(p.x, period.x)&&fits(p.y, period.y)&&fits(p.z, period.z) }
+
+fn gradient(h: w.Wide, dims: int) -> ivec3 {
+	if dims==2 {
+		let k = h.low&7
+		if k<4 {
+			let s = select(65536, -65536, (k&1)!=0)
+			return ivec3(select(0, s, k<2), select(s, 0, k<2), 0)
+		}
+		return ivec3(select(46341, -46341, (k&1)!=0), select(46341, -46341, (k&2)!=0), 0)
+	}
+	let k = ((h.high%12)*4+h.low%12)%12
+	let a = select(46341, -46341, (k&1)!=0)
+	let b = select(46341, -46341, (k&2)!=0)
+	if k<4 { return ivec3(a, b, 0) }
+	if k<8 { return ivec3(0, a, b) }
+	return ivec3(b, 0, a)
+}
+
+fn between(a, b, t: w.Wide) -> w.Wide { return a+w.over((b-a)*t, u32(16)) }
+
+// Between two samples along an axis: `fade` is how far, `slope` how fast that changes.
+fn blend(a, b: Sample, fade, slope: w.Wide, axis: int) -> Sample {
+	var s = vec(between(a.slope.x, b.slope.x, fade), between(a.slope.y, b.slope.y, fade), between(a.slope.z, b.slope.z, fade))
+	let more = w.over((b.value-a.value)*slope, u32(16))
+	let zero = w.whole(u32(0))
+	if axis==0 { s = s+vec(more, zero, zero) }
+	if axis==1 { s = s+vec(zero, more, zero) }
+	if axis==2 { s = s+vec(zero, zero, more) }
+	return Sample { value: between(a.value, b.value, fade), slope: s, ok: true }
+}
+
+value struct Lattice {
+	cell: Vec
+	fraction: Vec
+	fade: Vec
+	slope: Vec
+	seed: w.Wide
+	gradients: bool
+	dims: int
+}
+
+fn fade_of(t: w.Wide) -> w.Wide {
+	let t2 = w.over(t*t, u32(16))
+	return w.over(t2*(w.whole(u32(196608))-(t+t)), u32(16))
+}
+
+fn slope_of(t: w.Wide) -> w.Wide { return w.over(w.whole(u32(6))*t*(one()-t), u32(16)) }
+
+fn corner(l: Lattice, period, at: ivec3) -> Sample {
+	let step = vec_of(at)
+	let key = hash(wrap(l.cell+step, period), l.seed)
+	if !l.gradients { return Sample { value: w.bits_down(key, u32(47))-one(), slope: nothing().slope, ok: true } }
+	let g = vec_of(gradient(key, l.dims))
+	return Sample { value: w.over(dot(g, l.fraction-step*one()), u32(16)), slope: g, ok: true }
+}
+
+fn edge(l: Lattice, period: ivec3, y, z: int) -> Sample {
+	return blend(corner(l, period, ivec3(0, y, z)), corner(l, period, ivec3(1, y, z)), l.fade.x, l.slope.x, 0)
+}
+
+// Value or gradient noise: between the corners of a cell.
+fn lattice(p: Vec, seed: w.Wide, period: ivec3, gradients: bool, dims: int) -> Sample {
+	if !valid(p, period) { return nothing() }
+	let cell = vec(w.down(p.x, u32(16)), w.down(p.y, u32(16)), w.down(p.z, u32(16)))
+	let f = p-cell*one()
+	let l = Lattice {
+		cell: cell, fraction: f, fade: vec(fade_of(f.x), fade_of(f.y), fade_of(f.z)),
+		slope: vec(slope_of(f.x), slope_of(f.y), slope_of(f.z)), seed: seed, gradients: gradients, dims: dims,
+	}
+	// A loop, so that the corners are in the code once: with them all in it some compilers never end.
+	var first = nothing()
+	var plane = nothing()
+	for k in 0..select(4, 2, dims==2) {
+		let e = edge(l, period, k&1, k>>1)
+		if (k&1)==0 {
+			first = e
+			continue
+		}
+		let face = blend(first, e, l.fade.y, l.slope.y, 1)
+		if k==1 { plane = face } else { plane = blend(plane, face, l.fade.z, l.slope.z, 2) }
+	}
+	return plane
+}
+
+fn _units(a: float) -> w.Wide {
+	let size = int(floor(abs(a)*65536.0+0.5))
+	return w.wide(select(size, -size, a<0.0))
+}
+
+value struct Rough {
+	value: float
+	ok: bool // false: too far out
+}
+
+// Octaves of value noise at a place given in floats, each twice as fine and half as strong.
+fn rough(at: vec3, seed: w.Wide, octaves: int) -> Rough {
+	var sum = float(0.0)
+	var weight = float(1.0)
+	var p = at
+	for k in 0..octaves {
+		if !(abs(p.x)<32768.0&&abs(p.y)<32768.0&&abs(p.z)<32768.0) { return Rough { value: sum, ok: false } }
+		let s = lattice(vec(_units(p.x), _units(p.y), _units(p.z)), seed+w.whole(u32(k)), ivec3(0, 0, 0), false, 3)
+		sum += weight*(float(int(s.value.low))/65536.0)
+		weight = weight*0.5
+		p = p*2.0
+	}
+	return Rough { value: sum, ok: true }
+}
+
+// The way from a grid of simplexes to one of cubes: a part of the sum of the coordinates, 0.366 or 1/3, and back.
+fn skew_up(dims: int) -> u32 { return select(u32(1), u32(23988), dims==2) }
+fn skew_down(dims: int) -> u32 { return select(u32(6), u32(113512), dims==2) }
+
+// a*48/2^14 towards zero, on the size of a: Adreno got the high word of a negative product wrong here.
+fn scaled(a: w.Wide) -> w.Wide {
+	let m = w.down(w.size(a)*w.whole(u32(48)), u32(14))
+	if w.is_negative(a) { return -m }
+	return m
+}
+
+// 1 if axis b comes before axis a: the larger fraction first, of equal ones the first axis.
+fn comes_after(a, b: w.Wide, b_is_first: bool) -> int { return select(0, 1, a<b||b_is_first&&!(b<a)) }
+
+fn simplex_at(skewed: Vec, seed: w.Wide, period: ivec3, dims: int) -> Sample {
+	let radius = w.whole(u32(2146959360))
+	let cell = vec(w.down(skewed.x, u32(16)), w.down(skewed.y, u32(16)), w.down(skewed.z, u32(16)))
+	let f = skewed-cell*one()
+	let all = sum(f)
+	let order = ivec3(comes_after(f.x, f.y, false)+comes_after(f.x, f.z, false), comes_after(f.y, f.x, true)+comes_after(f.y, f.z, false), comes_after(f.z, f.x, true)+comes_after(f.z, f.y, true))
+	var value = w.whole(u32(0))
+	var slope = vec(value, value, value)
+	for c in 0..dims+1 {
+		let step = vec_of(ivec3(select(0, 1, order.x<c), select(0, 1, order.y<c), select(0, 1, order.z<c)))
+		let back = w.quotient((all-w.wide(c)*one())*w.whole(skew_up(dims)), skew_down(dims))
+		let d = flat(f-step*one()-vec(back, back, back), dims)
+		let square = dot(d, d)
+		if !(square<radius) { continue }
+		let g = vec_of(gradient(hash(wrap(cell+step, period), seed), dims))
+		let along = dot(g, d)
+		let t = w.over(radius-square, u32(2))
+		let t2 = w.over(t*t, u32(30))
+		let t3 = w.over(t2*t, u32(30))
+		let t4 = w.over(t3*t, u32(30))
+		value = value+w.over(t4*along, u32(32))
+		let towards = vec_over(d*along, u32(16))
+		slope = slope+vec_over(g*t4, u32(16))-vec_over(towards*t3, u32(32))*w.whole(u32(8))
+	}
+	return Sample { value: scaled(value), slope: vec(scaled(slope.x), scaled(slope.y), scaled(slope.z)), ok: true }
+}
+
+fn simplex(p: Vec, seed: w.Wide, dims: int) -> Sample {
+	let never = ivec3(0, 0, 0)
+	if !valid(p, never) { return nothing() }
+	let a = sum(p)*w.whole(skew_up(dims))
+	var shift = w.down(a, u32(16))
+	if dims==3 {
+		shift = w.quotient(a, u32(3))
+		if w.is_negative(a-shift*w.whole(u32(3))) { shift = shift-w.whole(u32(1)) }
+	}
+	return simplex_at(flat(p+vec(shift, shift, shift), dims), seed, never, dims)
+}
+
+// The point is on the grid of cubes already, so the noise can repeat.
+fn simplex_on_cubes(p: Vec, seed: w.Wide, period: ivec3, dims: int) -> Sample {
+	if !valid(p, period) { return nothing() }
+	let s = simplex_at(p, seed, period, dims)
+	let less = w.quotient(sum(s.slope)*w.whole(skew_up(dims)), skew_down(dims))
+	return Sample { value: s.value, slope: flat(s.slope-vec(less, less, less), dims), ok: true }
+}
+
+// The squares of the distances to the two nearest points; each cell has one.
+fn cells(p: Vec, seed: w.Wide, period: ivec3, dims: int) -> Sample {
+	if !valid(p, period) { return nothing() }
+	let base = vec(w.down(p.x, u32(16)), w.down(p.y, u32(16)), w.down(p.z, u32(16)))
+	var first = bits(u32(2147483647), u32(4294967295))
+	var second = first
+	for i in 0..select(343, 49, dims==2) {
+		let c = base+vec_of(ivec3(i%7-3, (i/7)%7-3, select(i/49-3, 0, dims==2)))
+		let key = hash(wrap(c, period), seed)
+		let d = flat(c*one()+vec(w.whole(key.low&65535), w.whole(key.low>>16), w.whole(key.high&65535))-p, dims)
+		let square = dot(d, d)
+		if square<first {
+			second = first
+			first = square
+		} else if square<second {
+			second = square
+		}
+	}
+	let zero = w.whole(u32(0))
+	return Sample { value: first, slope: vec(second, zero, zero), ok: true }
+}
+
+// Modes: 0 as it is, 1 its size, 2 ridges where it is 0, 3 its size over the whole range.
+fn shaped(s: Sample, mode: u32) -> Sample {
+	if mode==0 { return s }
+	var value = w.size(s.value)
+	var slope = s.slope
+	if w.is_negative(s.value) { slope = -slope }
+	if w.is_zero(s.value) { slope = nothing().slope }
+	if mode==3 {
+		value = value+value-one()
+		slope = slope+slope
+	}
+	if mode==2 {
+		if value<one() {
+			value = one()-value
+			slope = -slope
+		} else {
+			value = w.whole(u32(0))
+			slope = nothing().slope
+		}
+	}
+	return Sample { value: value, slope: slope, ok: true }
+}
+
+fn far(a, limit: w.Wide) -> bool { return limit<a||a<(-limit) }
+
+// Several octaves, each finer and weaker.
+fn fractal(at: Vec, seed: w.Wide, repeat: ivec3, options, bound: uvec4, dims: int) -> Sample {
+	if !valid(at, repeat) { return nothing() }
+	let finer = w.whole(options.y)
+	let basis = options.w&255
+	let limit = bits(bound.y, bound.x)
+	var p = at
+	var period = repeat
+	var total = w.whole(u32(0))
+	var weight = one()
+	var frequency = w.whole(u32(1))
+	var value = w.whole(u32(0))
+	var slope = vec(value, value, value)
+	for i in 0..int(options.x) {
+		var own = seed
+		if i!=0 { own = seed_for(seed, bits(u32(1313818963), u32(1162232397)), u32(i)) }
+		var s = nothing()
+		if basis==2 { s = simplex(p, own, dims) } else { s = lattice(p, own, period, basis==1, dims) }
+		if !s.ok { return s }
+		s = shaped(s, options.w>>8)
+		value = value+s.value*weight
+		slope = slope+s.slope*frequency*weight
+		total = total+weight
+		if u32(i)+1==options.x { break }
+		frequency = frequency*finer
+		if far(p.x, limit)||far(p.y, limit)||far(p.z, limit) { return nothing() }
+		p = p*finer
+		period = period*int(options.y)
+		weight = w.over(weight*w.whole(options.z), u32(16))
+	}
+	return Sample { value: w.quotient(value, total.low), slope: vec_quotient(slope, total.low), ok: true }
+}
+
+value struct Moved {
+	by: w.Wide
+	ok: bool
+}
+
+// a*b, 16 bits after the point, if both are at most 2^38.
+fn product(a, b: w.Wide) -> Moved {
+	let bound = bits(u32(64), u32(0))
+	if far(a, bound)||far(b, bound) { return Moved { by: w.whole(u32(0)), ok: false } }
+	let q = w.over(a, u32(16))
+	return Moved { by: q*b+w.over((a-q*one())*b, u32(16)), ok: true }
+}
+
+value struct Row {
+	v: Vec
+	ok: bool
+}
+
+// How the point moves along one axis when it goes along each.
+fn moves(slope: Vec, strength: w.Wide, own: Vec) -> Row {
+	let x = product(slope.x, strength)
+	let y = product(slope.y, strength)
+	let z = product(slope.z, strength)
+	return Row { v: vec(x.by, y.by, z.by)+own, ok: x.ok&&y.ok&&z.ok }
+}
+
+fn times(a: w.Wide, row: Vec) -> Row {
+	let x = product(a, row.x)
+	let y = product(a, row.y)
+	let z = product(a, row.z)
+	return Row { v: vec(x.by, y.by, z.by), ok: x.ok&&y.ok&&z.ok }
+}
+
+// Is a kind made of a fractal for each axis?
+fn has_axes(kind: u32, params: Params, dims: int) -> bool { return kind==5&&params.warp.x!=0||kind==7&&dims==3||kind==8 }
+
+// Kinds: value, gradient, simplex, simplex on cubes, fractal, fractal at moved points, cells, a flow without sources, a fractal for
+// each axis.
+fn noise(p: Vec, params: Params, dims: int) -> Sample {
+	let seed = bits(params.seed.y, params.seed.x)
+	let period = params.period.xyz
+	let kind = params.info.y
+	if kind==3 { return simplex_on_cubes(p, seed, period, dims) }
+	if kind==6 { return cells(p, seed, period, dims) }
+	if !valid(p, period) { return nothing() }
+	let zero = w.whole(u32(0))
+	var x = nothing()
+	var y = nothing()
+	var z = nothing()
+	var last = nothing()
+	var from = p
+	var move_x = vec(zero, zero, zero)
+	var move_y = move_x
+	var move_z = move_x
+	// Three rounds for the axes, one for the noise itself. One call of `fractal` for all: its code is long.
+	for round in 0..4 {
+		if round<3&&(round>=dims||!has_axes(kind, params, dims)) { continue }
+		if round==3&&(kind==8||kind==7&&dims==3) { break }
+		var options = params.carrier
+		var bound = params.carrier_limit
+		var own = seed
+		if round<3 {
+			if kind==5 {
+				options = params.displacement
+				bound = params.displacement_limit
+				own = seed_for(seed, bits(u32(1313818963), u32(1163346258)), u32(0))
+			}
+			own = seed_for(own, bits(u32(1313818963), u32(1163281731)), u32(round))
+		}
+		if kind<3 { options = uvec4(1, 1, 0, kind) } // one octave is the plain noise
+		if round==3&&kind==5&&params.warp.x!=0 {
+			let strength = w.wide(params.warp.x)
+			let most = w.whole(u32(524288))
+			if far(x.value, most)||far(y.value, most)||far(z.value, most) { return nothing() }
+			let a = moves(x.slope, strength, vec(one(), zero, zero))
+			let b = moves(y.slope, strength, vec(zero, one(), zero))
+			let c = moves(z.slope, strength, vec(zero, zero, one()))
+			if !a.ok||!b.ok||!c.ok { return nothing() }
+			move_x = a.v
+			move_y = b.v
+			move_z = c.v
+			from = p+vec_over(vec(x.value, y.value, z.value)*strength, u32(16))
+		}
+		let s = fractal(from, own, period, options, bound, dims)
+		if !s.ok { return s }
+		if round==0 { x = s }
+		if round==1 { y = s }
+		if round==2 { z = s }
+		if round==3 { last = s }
+	}
+	if kind==8 { return Sample { value: zero, slope: vec(x.value, y.value, z.value), ok: true } }
+	if kind==7 {
+		if dims==2 { return Sample { value: zero, slope: vec(last.slope.y, -last.slope.x, zero), ok: true } }
+		return Sample { value: zero, slope: vec(z.slope.y-y.slope.z, x.slope.z-z.slope.x, y.slope.x-x.slope.y), ok: true }
+	}
+	if kind!=5||params.warp.x==0 { return last }
+	let a = times(last.slope.x, move_x)
+	let b = times(last.slope.y, move_y)
+	let c = times(last.slope.z, move_z)
+	if !a.ok||!b.ok||!c.ok { return nothing() }
+	return Sample { value: last.value, slope: flat(a.v+b.v+c.v, dims), ok: true }
+}
+
+fn words(a: w.Wide) -> uvec2 { return uvec2(a.low, a.high) }
+
+fn write(out: [uvec2], i: u32, s: Sample) {
+	var r = s
+	if !s.ok { r = nothing() }
+	out[5*i] = uvec2(select(u32(0), u32(1), r.ok), 0)
+	out[5*i+1] = words(r.value)
+	out[5*i+2] = words(r.slope.x)
+	out[5*i+3] = words(r.slope.y)
+	out[5*i+4] = words(r.slope.z)
+}
+
+// A point has 3 numbers, a result 5: 1 if it is in range, the value, the slope along each axis or what the kind gives there.
+@compute(64)
+fn on_plane(@builtin(global_invocation_id) id: uvec3, points, out: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let x = points[3*i]
+	let y = points[3*i+1]
+	write(out, i, noise(vec(bits(x.y, x.x), bits(y.y, y.x), w.whole(u32(0))), params, 2))
+}
+
+@compute(64)
+fn in_space(@builtin(global_invocation_id) id: uvec3, points, out: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let x = points[3*i]
+	let y = points[3*i+1]
+	let z = points[3*i+2]
+	write(out, i, noise(vec(bits(x.y, x.x), bits(y.y, y.x), bits(z.y, z.x)), params, 3))
+}

@@ -1,0 +1,141 @@
+// Fire that spreads, water that runs down and ground that shakes, on the grid of PHYSIS (engine/physis/PhysisDisasters.h). A tick reads
+// only what the last one left, so any split of the cells gives the same result.
+use climate
+use real
+
+const CELL = 4 // fuel, fire, depth of water, shaking
+const QUAKE = 2 // radius in cells, strength
+
+// Places in the rules, all for one tick.
+const SPREADS = 0
+const GROWS = 1
+const BURNS = 2 // fuel
+const RAIN = 3 // puts out
+const WET = 4
+const FILLS = 5 // metres of the heaviest rain
+const RUNS = 6 // share of the water that leaves a cell
+const DRIES = 7
+
+struct Grid[T] {
+	wide, high: int
+	at: [int] // x and z of each cell
+	ground: [T] // height
+	air, soil: [T] // climate.AIR and climate.GROUND of each cell
+	live: [u8] // 0: the cell stands still
+	old: [T]
+	rules: [T]
+	flood: bool // the water runs here, not in NEREID
+}
+
+// The cell beside `i` in direction `d` (x+1, x-1, z+1, z-1), -1 over the edge.
+fn _beside(i, d, wide, high: int) -> int {
+	let x = i%wide
+	let z = i/wide
+	if d==0 { return x+1<wide ? i+1 : -1 }
+	if d==1 { return x>0 ? i-1 : -1 }
+	if d==2 { return z+1<high ? i+wide : -1 }
+	return z>0 ? i-wide : -1
+}
+
+// The next fuel, fire and shaking of the cells from `from` up to `to`, and in `out` the water that leaves each in the four directions, in
+// steps. `centres` and `quakes` are the quakes of this tick.
+fn step[T: real.Real](g: Grid[T], next: [T], out: [long], centres: [int], quakes: [T], seed, tick: u64, from, to: int, zero: T) {
+	let one = real.whole(zero, 1)
+	let brake = real.minus(real.ratio(zero, 3, 4))
+	let old = g.old
+	let slope: [long] = map(range(0, 4), i => long(0))
+	for i in from..to {
+		for d in 0..4 { out[4*i+d] = 0 }
+		if g.live[i]==0 { continue }
+		let c = CELL*i
+		let fuel = old[c]
+		let fire = old[c+1]
+		let deep = old[c+2]
+		let head = g.ground[i]+deep
+		var near = zero
+		var all: long = 0
+		var last = -1
+		for d in 0..4 {
+			slope[d] = 0
+			let j = _beside(i, d, g.wide, g.high)
+			if j<0 { continue }
+			// the wind of the burning cell carries the embers here: up to twice as fast, down to a quarter against it
+			let wind = g.air[climate.AIR*j+(d<2 ? 3 : 4)]
+			let along = d%2==0 ? real.minus(wind) : wind
+			near = near+old[CELL*j+1]*(one+real.within(real.part(along, 20), brake, one))
+			if g.flood&&g.live[j]!=0 {
+				let down = real.steps(head-(g.ground[j]+old[CELL*j+2]))
+				if down>0 {
+					slope[d] = down
+					all += down
+					last = d
+				}
+			}
+		}
+		let chance = real.ratio(zero, long(climate.mix(climate.key(seed, g.at[2*i], g.at[2*i+1])^tick)&255), 1024)
+		let left = real.within(fuel-fire*g.rules[BURNS], zero, one)
+		let grown = fire+near*g.rules[SPREADS]*(one+chance)+fire*g.rules[GROWS]
+		let burns = real.within(grown-g.air[climate.AIR*i+5]*g.rules[RAIN]-g.soil[climate.GROUND*i]*g.rules[WET], zero, one)
+		next[c] = left
+		next[c+1] = zero<left ? burns : zero
+		if zero<deep&&all>0 {
+			// shares by the slopes; the last one takes the rest, so nothing is lost
+			let leaves = min(real.steps(deep*g.rules[RUNS]), real.steps(deep))
+			var rest = leaves
+			for d in 0..4 {
+				if slope[d]==0 { continue }
+				let share = d==last ? rest : leaves*slope[d]/all
+				out[4*i+d] = share
+				rest -= share
+			}
+		}
+		var shakes = zero
+		for q in 0..len(quakes)/QUAKE {
+			let radius = quakes[QUAKE*q]
+			if !(zero<radius) { continue }
+			let x = real.size(real.whole(zero, long(g.at[2*i]))-real.whole(zero, long(centres[2*q])))
+			let z = real.size(real.whole(zero, long(g.at[2*i+1]))-real.whole(zero, long(centres[2*q+1])))
+			shakes = real.most(shakes, real.within(quakes[QUAKE*q+1]*real.within(one-(x+z)/radius, zero, one), zero, one))
+		}
+		next[c+3] = shakes
+	}
+}
+
+// The next depth of the water, when `step` is done for all cells.
+fn run[T: real.Real](g: Grid[T], next: [T], out: [long], from, to: int, zero: T) {
+	for i in from..to {
+		if g.live[i]==0 { continue }
+		if !g.flood {
+			next[CELL*i+2] = zero
+			continue
+		}
+		var change: long = 0
+		for d in 0..4 {
+			change -= out[4*i+d]
+			let j = _beside(i, d, g.wide, g.high)
+			if j>=0 { change += out[4*j+(d^1)] }
+		}
+		let rain = g.air[climate.AIR*i+5]*g.rules[FILLS]
+		next[CELL*i+2] = real.within(g.old[CELL*i+2]+real.from_steps(zero, change)+rain-g.rules[DRIES], zero, real.whole(zero, 100))
+	}
+}
+
+test "water runs down and none is lost" {
+	let zero = real.Fix { raw: 0 }
+	let n: fn(long) -> real.Fix = v => real.Fix { raw: v*65536 }
+	let live: [u8] = [1, 1, 1, 1]
+	let rules = array(8, zero)
+	rules[RUNS] = real.Fix { raw: 16384 }
+	let old = array(4*CELL, zero)
+	old[2] = n(3)
+	let g = Grid {
+		wide: 2, high: 2, at: [0, 0, 1, 0, 0, 1, 1, 1], ground: array(4, zero), air: array(4*climate.AIR, zero),
+		soil: array(4*climate.GROUND, zero), live, old, rules, flood: true
+	}
+	let next = array(4*CELL, zero)
+	let out: [long] = map(range(0, 16), i => long(0))
+	step(g, next, out, [], [], u64(1), u64(1), 0, 4, zero)
+	run(g, next, out, 0, 4, zero)
+	assert(next[2].raw==3*49152&&next[CELL+2].raw==3*8192&&next[3*CELL+2]==zero)
+	assert((next[2]+next[CELL+2]+next[2*CELL+2])==n(3))
+}

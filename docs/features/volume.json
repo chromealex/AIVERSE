@@ -124,13 +124,9 @@
     "docs/features/volume.json",
     "docs/features/xray.json",
     "docs/volume-fields.md",
-    "engine/pack/Volume.cpp",
-    "engine/pack/Volume.h",
-    "engine/pack/VolumeFormat.h",
-    "engine/pack/VolumeWriter.cpp",
-    "engine/pack/VolumeWriter.h",
+    "engine/fledge/volumes.fdg",
     "skills/visuals/nemi-modeling/SKILL.md",
-    "tests/volume_test.cpp",
+    "tests/fledge/modules/volumes_test.fdg",
     "tools/mcp/audit_registry.py"
   ],
   "traits": {
@@ -144,24 +140,22 @@
       "note": "Block streaming, calibrated multichannel data, LOD and frame changes.",
       "status": "pass",
       "evidence": [
-        "engine/pack/Volume.h",
-        "engine/pack/Volume.cpp"
+        "engine/fledge/volumes.fdg"
       ]
     },
     "architecture": {
       "note": "Calibrated fields owned by pack, local Modeling projections. No new scene or simulation authority.",
       "status": "pass",
       "evidence": [
-        "engine/pack/Volume.cpp",
-        "engine/pack/Volume.h"
+        "engine/fledge/volumes.fdg"
       ]
     },
     "native_api": {
       "note": "Block streaming, calibrated multichannel data, LOD and frame changes.",
       "status": "pass",
       "evidence": [
-        "engine/pack/Volume.h",
-        "tests/volume_test.cpp"
+        "engine/fledge/volumes.fdg",
+        "tests/fledge/modules/volumes_test.fdg"
       ]
     },
     "skill": {
@@ -210,7 +204,7 @@
       "note": "Timed native fixture and peak RSS in log. No throughput guarantee.",
       "status": "pass",
       "evidence": [
-        "tests/volume_test.cpp",
+        "tests/fledge/modules/volumes_test.fdg",
         "docs/evidence/medical-viewer-mac.log.txt"
       ]
     },
@@ -226,7 +220,7 @@
       "note": "Existing pack, SpectraFX density texture and Modeling.",
       "status": "pass",
       "evidence": [
-        "engine/pack/Volume.cpp",
+        "engine/fledge/volumes.fdg",
         "CMakeLists.txt"
       ]
     },
@@ -234,7 +228,7 @@
       "note": "Native fixture and requests through real MCP.",
       "status": "pass",
       "evidence": [
-        "tests/volume_test.cpp",
+        "tests/fledge/modules/volumes_test.fdg",
         "docs/evidence/medical-viewer-mac.log.txt"
       ]
     },
@@ -243,7 +237,7 @@
       "status": "pass",
       "evidence": [
         "docs/volume-fields.md",
-        "tests/volume_test.cpp"
+        "tests/fledge/modules/volumes_test.fdg"
       ]
     },
     "tests": {
@@ -252,7 +246,7 @@
       "evidence": [
         "docs/evidence/medical-viewer-mac.log.txt",
         "docs/evidence/medical-viewer-host.txt",
-        "tests/volume_test.cpp",
+        "tests/fledge/modules/volumes_test.fdg",
         "docs/evidence/anatomy-atlas-mac-serial.log.txt",
         "docs/evidence/medical-plugin-mac.log.txt",
         "docs/evidence/studio-plugin-manager-mac.log.txt",

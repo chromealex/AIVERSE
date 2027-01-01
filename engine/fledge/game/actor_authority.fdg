@@ -1,0 +1,423 @@
+// Session.cpp character authority for arenas and portable worlds. GPU-TWIN and SIMD
+// exempt for serial transport callbacks and command admission. The host owns
+// gameplay and movement. Bind only an already admitted connection to a slot.
+use archive as io
+use game/actor
+use game/actor_commander as commander
+use lockstep_mode
+use game/actor_host as host
+use game/actor_land as land
+use game/actor_people as people
+use game/actor_wire as wire
+use game/actor_prediction as prediction
+use game/actor_persistence as journal
+use game/headless_actor as arena
+use game/command
+use game/match_run as run
+use game/num
+use net_conn as net
+use snapshot_delta as delta
+
+struct Peer {
+	slot:int, conn:net.Conn, inputs:[command.Command]
+	last_received,born:long, ready:bool, sender:delta.Sender, observer:commander.Seat?
+}
+
+struct SnapshotStats { packets,bytes,full_bytes,full_packets:u64 }
+
+struct Server {
+	stats:SnapshotStats
+	world:journal.World?
+	m:run.Run, h:host.Host, content:u64, peers:[Peer]
+	rejected:long, staged:bool, feed:commander.Feed?
+}
+
+fn server(m:run.Run,h:host.Host,content:u64) -> Server =
+	Server {m,h,content,stats:SnapshotStats {packets:0,bytes:0,full_bytes:0,full_packets:0},world:none,peers:[],rejected:0,staged:false,
+		feed:h.rules.commanders&&lockstep_mode.SUPPORTED&&h.land==none&&h.regions==none ? commander.feed() : none}
+
+// A portable world owns its directory before peers can join. Streamed
+// levels require a separate asset integrity gate and identity.
+fn _enable(s:Server,id:[u8],budget:long,async_io:bool) -> journal.World? {
+	if s.world!=none||s.m.g.tick!=0||len(s.peers)!=0||s.h.regions==none||s.m.role!=run.Role.Authority { return none }
+	let w=journal.world(s.m,s.h,s.content,id,budget,async_io)
+	s.world=w
+	return w
+}
+
+fn enable_persistence(s:Server,dir:str,id:[u8],resume:bool,budget:long,async_io:bool) -> bool {
+	if let w=_enable(s,id,budget,async_io) { return journal.start(w,dir,resume) }
+	return false
+}
+
+fn begin_recovery(s:Server,dir:str,id:[u8],budget:long,async_io:bool) -> journal.Status {
+	if let w=_enable(s,id,budget,async_io) { return journal.begin(w,dir) }
+	return journal.Status.Busy
+}
+
+fn finalized(s:Server) -> long {
+	if let w=s.world { return w.finalized }
+	return s.m.g.tick
+}
+
+fn _stop(s:Server,w:journal.World) {
+	w.k.failed=true
+	for p in s.peers { p.conn.close() }
+}
+
+fn _content_ok(s:Server,w:journal.World) -> bool {
+	if let l=s.h.land {
+		w.content_error=land.admission_error(l)
+		if w.content_error!="" { _stop(s,w); return false }
+	}
+	return true
+}
+
+// Prepare the actual restored locations before accepting any connection.
+// A pending load never advances simulation time.
+fn poll_content(s:Server) -> bool {
+	if let w=s.world {
+		if w.k.failed||w.loading { return false }
+		if !w.preparing { return true }
+		let ready=run.is_ready_to_step(s.m)
+		if !_content_ok(s,w)||!ready { return false }
+		w.preparing=false
+	}
+	return true
+}
+
+fn checkpoint(s:Server,retain:u64) -> bool {
+	if let w=s.world {
+		if journal.blocked(w)||s.staged { return false }
+		if journal.checkpoint(w,retain) { return true }
+		_stop(s,w)
+	}
+	return false
+}
+
+fn poll_checkpoint(s:Server) -> bool {
+	if let w=s.world {
+		if w.k.failed { return false }
+		if !w.k.rests { return true }
+		if journal.rested(w) { return true }
+		if w.k.failed { _stop(s,w) }
+		return false
+	}
+	return true
+}
+
+fn close(s:Server) {
+	for p in s.peers { p.conn.close() }
+	if let w=s.world { journal.close(w) }
+}
+
+fn occupied(s:Server,slot:int) -> bool =
+	any(s.peers,p=>p.slot==slot&&p.conn.state()!=net.ConnState.Closed)
+
+fn attach(s:Server,slot:int,c:net.Conn) -> bool {
+	if let w=s.world { if journal.blocked(w)||w.k.writes { c.close(); return false } }
+	if slot<=0||slot>s.h.people.count||occupied(s,slot)||!wire.supported(s.h) {
+		c.close()
+		return false
+	}
+	push(s.peers,Peer {slot,conn:c,inputs:[],last_received:wire.last(s.h.people,slot),born:0,ready:false,sender:delta.new_sender(32),observer:none})
+	return true
+}
+
+fn _message(s:Server,p:Peer,bytes:[u8]) -> bool {
+	let a = io.reader(bytes)
+	let kind = wire.header(a,0)
+	if let seat = p.observer {
+		if let f = s.feed { return a.ok&&commander.message(f,s.m,p.conn,seat,p.slot,s.h.rules.snapshots,kind,bytes) }
+		return false
+	}
+	if !p.ready&&kind==commander.HELLO {
+		let id = io.unsigned(a,0)
+		if !a.ok||io.left(a)!=0||id!=s.content||s.feed==none||!commander.send_match(s.m,p.conn,p.slot,s.h.rules.snapshots) {
+			p.conn.close()
+			return false
+		}
+		p.observer = commander.seat(s.m.g.tick)
+		p.ready = true
+		return true
+	}
+	if !p.ready&&(kind==wire.HELLO||kind==wire.WORLD_HELLO) {
+		let id = io.unsigned(a,0)
+		if kind==wire.WORLD_HELLO {
+			if let w=s.world {
+				for b in w.id { if io.wide(a,0,1)!=b { a.ok=false } }
+				let tick=io.wide(a,0,4)
+				let ack=io.wide(a,0,4)
+				if tick>w.finalized||ack>p.last_received { a.ok=false }
+			} else { a.ok=false }
+		}
+		if !a.ok||io.left(a)!=0||id!=s.content { p.conn.close(); return false }
+		p.ready = true
+		return true
+	}
+	if !p.ready||kind!=wire.INPUT { return false }
+	if let c = wire.read_input(a,p.slot) {
+		let view = c.args_[5]
+		if view>s.m.g.tick { return false }
+		delta.confirm(p.sender,view)
+		if !actor.are_keys(c.args_)||c.seq<=p.last_received||c.seq>p.last_received+256||len(p.inputs)>=8 { return false }
+		p.last_received = c.seq
+		push(p.inputs,c)
+		return true
+	}
+	return false
+}
+
+fn _give(s:Server,c:command.Command) {
+	c.tick = s.m.g.tick
+	if let f = s.feed { commander.staged(f,c) }
+	run.inject(s.m,c)
+}
+
+fn poll(s:Server,now:long) {
+	if let w=s.world {
+		if journal.blocked(w) { return }
+		if w.k.writes {
+			for p in s.peers { p.conn.update(now) }
+			return
+		}
+	}
+	for p in s.peers {
+		if p.born==0 { p.born = now+1 }
+		p.conn.update(now)
+		if !p.ready&&now+1-p.born>10000 { p.conn.close() }
+		for _ in 0..64 {
+			if p.conn.size()>(p.observer==none ? 256 : commander.MAX_ORDER) { s.rejected+=1; p.conn.close(); break }
+			if let b = net.hear(p.conn) {
+				if !_message(s,p,b) { s.rejected+=1 }
+			} else { break }
+		}
+	}
+	var lost = false
+	for p in s.peers {
+		if p.conn.state()!=net.ConnState.Closed { continue }
+		p.conn.close()
+		lost = true
+		if p.ready&&p.observer==none {
+			let actors = s.h.people
+			let k = p.slot
+			let args:[long] = [0,0,num.steps(people.yaw(actors,k)),num.steps(people.pitch(actors,k)),0,0,0,0]
+			let release = wire.keys(k,(wire.last(actors,k)+1)&4294967295,args)
+			if let f = s.feed { push(f.released,release) } else { _give(s,release) }
+		}
+	}
+	if lost { s.peers = filter(s.peers,p=>p.conn.state()!=net.ConnState.Closed) }
+}
+
+fn broadcast(s:Server) {
+	if s.world==none { _publish(s) }
+}
+
+fn _send_snapshot(s:Server,p:Peer,records:delta.Records) {
+	let bytes = delta.packet(p.sender,s.m.g.tick,records)
+	if len(bytes)==0 { return }
+	// Session.cpp counts the envelope before the channel drops or coalesces it.
+	let size = len(bytes)+wire.HEADER_BYTES
+	s.stats.packets+=1
+	s.stats.bytes+=u64(size)
+	s.stats.full_bytes+=u64(wire.full_size(records))
+	if p.sender.whole { s.stats.full_packets+=1 }
+	if size>wire.MAX_BYTES { return }
+	let a = io.writer()
+	wire.header(a,wire.SNAPSHOT_DELTA)
+	for b in bytes { push(a.data,b) }
+	net.show(p.conn,a.data)
+}
+
+fn _publish(s:Server) {
+	if !any(s.peers,p=>p.ready) { return }
+	if let f = s.feed {
+		for payload in commander.take_frames(f) {
+			for p in s.peers { if p.observer!=none { net.say(p.conn,payload) } }
+		}
+	}
+	let all_ = wire.objects(s.h)
+	let winner = run.result(s.m)
+	for p in s.peers {
+		if !p.ready||p.observer!=none { continue }
+		if let records = wire.view(s.h,all_,p.slot,winner) {
+			_send_snapshot(s,p,records)
+		} else { p.conn.close() }
+	}
+}
+
+fn step(s:Server) -> bool {
+	if let w=s.world {
+		if !poll_content(s)||!poll_checkpoint(s) { return false }
+	}
+	if !s.staged {
+		let ready=run.is_ready_to_step(s.m)
+		if let w=s.world { if !_content_ok(s,w) { return false } }
+		if !ready { return false }
+		if let f = s.feed {
+			for release in f.released { _give(s,release) }
+			f.released = []
+		}
+		for p in s.peers {
+			if p.ready&&len(p.inputs)>0 {
+				_give(s,p.inputs[0])
+				p.inputs = p.inputs[1..]
+			}
+		}
+		if s.feed!=none {
+			for p in s.peers {
+				if let seat = p.observer {
+					let n = min(len(seat.orders),commander.PER_TICK)
+					for i in 0..n { _give(s,seat.orders[i]) }
+					if n>0 { seat.orders = seat.orders[n..] }
+				}
+			}
+		}
+		s.staged = true
+	}
+	let before = finalized(s)
+	if let w=s.world {
+		if !journal.advance(w) {
+			if w.k.failed { _stop(s,w) } else if !w.k.writes { _content_ok(s,w) }
+			return false
+		}
+	} else if !run.step(s.m) { return false }
+	s.staged = false
+	let tick = s.m.g.tick
+	let r = s.h.rules
+	if let f = s.feed {
+		commander.executed(f,s.m,before,any(s.peers,p=>p.observer!=none))
+		for p in s.peers {
+			if let seat = p.observer {
+				if ((tick-seat.confirmed)&4294967295)>commander.SILENCE*s.m.g.tick_rate { p.conn.close() }
+			}
+		}
+	}
+	if tick*r.snapshots/r.rate!=(tick-1)*r.snapshots/r.rate { _publish(s) }
+	return true
+}
+
+// The admission probe only consumes confirmed states. Prediction requires
+// a separate replica host with its own local collision world.
+// Endpoints and fresh admission belong to the host. A failed dial returns
+// none. Only an accepted snapshot advances the silence deadline.
+struct Failover {
+	world:[u8],silence,progress,retry,retries:long,dial:fn()->net.Conn?
+}
+
+struct Client {
+	backup:Failover?,ready:bool
+	conn:net.Conn, content:u64, sent:bool, latest:wire.Snapshot?
+	seq:long, receiver:delta.Receiver, predicted:prediction.State?
+}
+
+fn client(conn:net.Conn,content:u64) -> Client =
+	Client {backup:none,ready:false,conn,content,sent:false,latest:none,seq:0,receiver:delta.new_receiver(32),predicted:none}
+
+fn enable_failover(c:Client,world:str,silence:long,dial:fn()->net.Conn?) -> bool {
+	if c.sent||c.backup!=none||silence<500||silence>60000 { return false }
+	if let id=wire.world_id(world) {
+		c.backup=Failover {world:id,silence,progress:-1,retry:-1,retries:0,dial}
+		return true
+	}
+	return false
+}
+
+fn reconnecting(c:Client) -> bool {
+	if let f=c.backup { return !c.ready&&(f.retry>=0||f.retries>0) }
+	return false
+}
+
+fn replica(conn:net.Conn,content:u64,m:arena.Match) -> Client! {
+	if m.r.role!=run.Role.ReplicaClient { fail("prediction requires a replica") }
+	if m.h.land!=none&&!land.is_open(m.h) { fail("world: client content reader required") }
+	let c = client(conn,content)
+	c.predicted = prediction.begin(m.h)
+	return c
+}
+
+// Once per frame before the first poll, not on every network update.
+fn update_streaming(c:Client) {
+	if let p = c.predicted { prediction.prepare(p,c.latest) }
+}
+
+fn _accept(c:Client,b:[u8],now:long) {
+	if len(b)<9||len(b)>wire.MAX_BYTES { return }
+	let a = io.reader(b)
+	let kind = wire.header(a,0)
+	if !a.ok { return }
+	if kind==wire.SNAPSHOT {
+		let local = delta.no_records()
+		if let v = wire.classic(a,local) { _admit(c,v,local,now) }
+	} else if kind==wire.SNAPSHOT_DELTA {
+		if let packet = delta.receive(c.receiver,b[9..]) {
+			if let v = wire.snapshot(packet.state) { _admit(c,v,packet.state,now) }
+		}
+	}
+}
+
+fn _admit(c:Client,v:wire.Snapshot,r:delta.Records,now:long) {
+	if let p = c.predicted { if v.slot>p.h.people.count { return } }
+	if let old = c.latest {
+		if v.tick<=old.tick||v.slot!=old.slot||v.ack<old.ack||c.ready&&v.ack>c.seq { return }
+	}
+	if !c.ready { c.seq=v.ack }
+	c.ready=true
+	if let f=c.backup { f.progress=now }
+	c.latest = v
+	if let p = c.predicted { prediction.reconcile(p,v,r) }
+}
+
+fn update(c:Client,now:long) {
+	if let f=c.backup {
+		if f.retry>=0 {
+			if now-f.retry<250 { return }
+			f.retry=now
+			f.retries+=1
+			let dial=f.dial
+			if let conn=dial() {
+				c.conn=conn
+				f.retry=-1
+				f.progress=now
+			} else { return }
+		}
+		if f.progress<0 { f.progress=now }
+	}
+	c.conn.update(now)
+	if !c.sent&&c.conn.state()==net.ConnState.Connected {
+		if let f=c.backup {
+			var tick:long=0
+			if let v=c.latest { tick=v.tick }
+			net.say(c.conn,wire.world_hello(c.content,f.world,tick,c.seq))
+		} else { net.say(c.conn,wire.hello(c.content)) }
+		c.sent=true
+	}
+	for _ in 0..64 {
+		if let b=net.hear(c.conn) { _accept(c,b,now) } else { break }
+	}
+	if let f=c.backup {
+		if c.conn.state()!=net.ConnState.Closed&&now-f.progress<f.silence { return }
+		c.conn.close()
+		c.sent=false
+		c.ready=false
+		f.retry=now
+		c.receiver=delta.new_receiver(c.receiver.history)
+		if let v=c.latest { c.seq=v.ack }
+		if let p=c.predicted { prediction.discard(p,c.latest) }
+	}
+}
+
+fn submit(c:Client,args:[long]) -> bool {
+	if !c.ready { return false }
+	if let v = c.latest {
+		if c.conn.state()==net.ConnState.Closed||c.seq-v.ack>=256||c.seq>=4294967295||len(args)!=8 { return false }
+		let input = args[..]
+		input[5] = v.tick
+		if !actor.are_keys(input) { return false }
+		c.seq+=1
+		net.say(c.conn,wire.input_packet(c.seq,input))
+		if let p = c.predicted { prediction.submit(p,v,c.seq,input) }
+		return true
+	}
+	return false
+}

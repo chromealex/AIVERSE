@@ -2,7 +2,9 @@
 // Pure geometry policy: no unit map, rendering, floating point or global cache.
 #pragma once
 #include "NereidWater.h"
+#include "engine/fledge/Water.h"
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace nemi::lib::nereid {
@@ -21,61 +23,26 @@ struct WaterGeometryComponent {
 };
 inline constexpr size_t kMaxWaterGeometryPoints=256;
 
+// The rules of water are written in Fledge (engine/fledge/water.fdg).
+using WaterMath=fledge::WaterRules<Real>;
+inline std::span<const Real> waterShape(const WaterGeometryComponent& geometry) {
+    static_assert(sizeof(WaterGeometryPoint)==3*sizeof(Real));
+    return {reinterpret_cast<const Real*>(geometry.points.data()),geometry.points.size()*3};
+}
+
 inline bool validWaterGeometry(const WaterGeometryComponent& geometry) {
-    if(geometry.points.size()>kMaxWaterGeometryPoints)return false;
-    switch(geometry.kind) {
-        case WaterGeometryKind::Polygon:
-            return geometry.points.size()>=3;
-        case WaterGeometryKind::RiverSpline:
-            if(geometry.points.size()<2)return false;
-            for(const auto& point:geometry.points)
-                if(point.halfWidth<=Real{})return false;
-            return true;
-        default:return false;
-    }
+    return geometry.kind<=WaterGeometryKind::RiverSpline &&
+        WaterMath::goodShape(waterShape(geometry),geometry.kind==WaterGeometryKind::RiverSpline);
 }
 
 inline bool pointInWaterPolygon(const WaterGeometryComponent& geometry,Vec2 point) {
-    if(geometry.kind!=WaterGeometryKind::Polygon || !validWaterGeometry(geometry))
-        return false;
-    bool inside=false;
-    const auto& pts=geometry.points;
-    for(size_t i=0,j=pts.size()-1;i<pts.size();j=i++) {
-        const auto& a=pts[j];
-        const auto& b=pts[i];
-        const Real dx=b.x-a.x, dz=b.z-a.z;
-        const Real px=point.x-a.x, pz=point.y-a.z;
-        // Include the boundary: adjacent body queries agree at a shared bank.
-        const Real cross=px*dz-pz*dx;
-        if(cross==Real{} &&
-           point.x>=fxMin(a.x,b.x) && point.x<=fxMax(a.x,b.x) &&
-           point.y>=fxMin(a.z,b.z) && point.y<=fxMax(a.z,b.z))
-            return true;
-        // Half-open crossings avoid double counts at vertices.
-        if((a.z>point.y)!=(b.z>point.y)) {
-            const Real hitX=a.x+dx*((point.y-a.z)/dz);
-            if(hitX>point.x)inside=!inside;
-        }
-    }
-    return inside;
+    return geometry.kind==WaterGeometryKind::Polygon &&
+        WaterMath::covers(waterShape(geometry),false,point.x,point.y);
 }
 
 inline bool pointInWaterRiver(const WaterGeometryComponent& geometry,Vec2 point) {
-    if(geometry.kind!=WaterGeometryKind::RiverSpline || !validWaterGeometry(geometry))
-        return false;
-    const auto& pts=geometry.points;
-    for(size_t i=1;i<pts.size();++i) {
-        const auto& a=pts[i-1];const auto& b=pts[i];
-        const Vec2 origin{a.x,a.z},direction{b.x-a.x,b.z-a.z};
-        const Real lengthSq=direction.lengthSq();
-        if(lengthSq<=Real{})continue; // Zero-length segment has no area.
-        const Real t=fxClamp((point-origin).dot(direction)/lengthSq,
-                              Real{},1_fx);
-        const Vec2 closest=origin+direction*t;
-        const Real width=a.halfWidth+(b.halfWidth-a.halfWidth)*t;
-        if((point-closest).lengthSq()<=width*width)return true;
-    }
-    return false;
+    return geometry.kind==WaterGeometryKind::RiverSpline &&
+        WaterMath::covers(waterShape(geometry),true,point.x,point.y);
 }
 
 inline bool coversWaterGeometry(const WaterGeometryComponent& geometry,Vec3 point) {

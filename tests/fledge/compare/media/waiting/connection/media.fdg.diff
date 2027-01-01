@@ -1,0 +1,32 @@
+30a31
+> use net_channel
+354,379c355,356
+< @export(nemi_fdg_net_start) fn net_start() -> net_link.NetLink {
+< 	return net_link.new_link()
+< }
+< 
+< @export(nemi_fdg_net_queue) fn net_queue(net: [net_link.NetLink], pieces: [net_link.NetPiece], start: long, size, on_way: int) {
+< 	net_link.queue(net, pieces, start, size, on_way)
+< }
+< 
+< @export(nemi_fdg_net_receive) fn net_receive(net: [net_link.NetLink], sent: [net_link.NetPiece], d: [u8], now: long, waiting: [net_link.NetPart], held: [u8], gone: [int]) -> int {
+< 	return net_link.receive(net, sent, d, now, waiting, held, gone)
+< }
+< 
+< @export(nemi_fdg_net_packet) fn net_packet(net: [net_link.NetLink], sent: [net_link.NetPiece], bytes: [u8], now, token: long, turn: [net_link.NetRound], out: [u8]) -> int {
+< 	return net_link.packet(net, sent, bytes, now, token, turn, out)
+< }
+< 
+< @export(nemi_fdg_net_new_snapshot) fn net_new_snapshot(latest: [net_link.NetLatest], size: int) -> int {
+< 	return net_link.new_snapshot(latest, size)
+< }
+< 
+< @export(nemi_fdg_net_slice) fn net_slice(latest: [net_link.NetLatest], message: [u8], i: int, token: long) -> [u8] {
+< 	return net_link.slice(latest[0], message, i, token)
+< }
+< 
+< @export(nemi_fdg_net_news) fn net_news(latest: [net_link.NetLatest], d, room: [u8], have: [bool]) -> net_link.NetNews {
+< 	return net_link.news(latest, d, room, have)
+---
+> @export(nemi_fdg_net_open) fn net_open(out: fn(ptr, int), facts: ptr) -> fn(net_channel.NetOp, long, long, ptr) -> long {
+> 	return net_channel.open(out, facts)

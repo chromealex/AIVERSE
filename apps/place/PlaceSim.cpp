@@ -2,66 +2,46 @@
 #include <cmath>
 #include <cstdio>
 #include <set>
+#include "engine/fledge/PlaceReport.h"
 #include "engine/net/MatchTicket.h"
 
 namespace nemi::place {
 namespace {
 constexpr uint64_t kUnix = 1'800'000'000'000ull;
 constexpr uint64_t kMatch = 7001;
-float angleTo(b3Vec3 from, b3Vec3 to) { return std::atan2(-(to.x - from.x), -(to.z - from.z)); } // yaw whose forward points at `to`
-float wrap(float a) { while (a > 3.14159265f) a -= 6.2831853f; while (a < -3.14159265f) a += 6.2831853f; return a; }
 }
 
-Bot::Bot(uint32_t seed, std::vector<b3Vec3> waypoints) : rng_(seed), waypoints_(std::move(waypoints)) {
-    yaw_ = std::uniform_real_distribution<float>(-3.14f, 3.14f)(rng_);
-    spawnAt_ = 300 + rng_() % 600;
-}
+Bot::Bot(uint32_t seed, std::vector<b3Vec3> waypoints) : bot_(fledge::place::botStart(seed)), waypoints_(std::move(waypoints)) {}
 
 Input Bot::think(PlaceClient& c, bool active) {
-    ++ticks_;
-    yaw_ += c.takeGroundTurn();   // a rotating platform turns the bot like it turns a player's view
+    const bool tired = fledge::place::botTick(bot_, c.takeGroundTurn(), c.replica().exists(target_));   // a rotating platform turns the bot like it turns a player's view
     Input in;
-    in.move.yaw = yaw_;
+    in.move.yaw = bot_.yaw;
     if (!active || !c.ready()) return in;
-    const auto& st = c.predicted();
-    b3Vec3 pos = st.position;
+    const auto& pos = c.predicted().position;
     auto& r = c.replica();
-    float want = yaw_;
-    bool close = false;
-    if (!waypoints_.empty()) {
-        b3Vec3 w = waypoints_[next_ % waypoints_.size()];
-        float dx = w.x - pos.x, dz = w.z - pos.z;
-        if (dx * dx + dz * dz < 0.5f * 0.5f) ++next_;
-        want = angleTo(pos, w);
-        in.move.moveZ = 1;
+    fledge::place::BotView view{{pos.x, pos.y, pos.z}, {}, true, !waypoints_.empty(), pushEnabled, jumpEnabled, spawnEnabled};
+    if (view.walks) {
+        const b3Vec3 w = waypoints_[next_ % waypoints_.size()];
+        view.goal = {w.x, w.y, w.z};
     } else {
-        if (ticks_ >= retargetAt_ || !r.exists(target_)) {
-            auto ids = r.objects();
+        if (tired) {
             std::vector<replica::ObjectId> bodies;
-            for (auto id : ids) if (r.classOf(id) == c.schema().body) bodies.push_back(id);
-            target_ = bodies.empty() ? 0 : bodies[rng_() % bodies.size()];
-            retargetAt_ = ticks_ + 240 + rng_() % 360;
-            run_ = rng_() % 3 == 0;
+            for (auto id : r.objects()) if (r.classOf(id) == c.schema().body) bodies.push_back(id);
+            const int one = fledge::place::botChoose(bot_, bodies.size());
+            target_ = one < 0 ? 0 : bodies[size_t(one)];
         }
-        if (target_) {
-            auto t = r.sample(target_, Schema::kBodyPos).f;
-            float dx = t[0] - pos.x, dz = t[2] - pos.z;
-            close = dx * dx + dz * dz < 2.5f * 2.5f;
-            want = angleTo(pos, {t[0], t[1], t[2]});
-        } else {
-            wander_ += std::uniform_real_distribution<float>(-0.05f, 0.05f)(rng_);
-            want = yaw_ + wander_ * 0.1f;
-        }
-        in.move.moveZ = 1;
-        in.move.run = run_;
-        if (pushEnabled && close && ticks_ % 20 == 0) in.actions |= kActionPush;
-        if (jumpEnabled && (ticks_ % 150 == 0 || (close && ticks_ % 90 == 45))) in.move.jump = true;
-        if (spawnEnabled && ticks_ >= spawnAt_) { c.spawnBox(); spawnAt_ = ticks_ + 600 + rng_() % 600; }
+        view.hasGoal = target_ != 0;
+        if (target_) { const auto t = r.sample(target_, Schema::kBodyPos).f; view.goal = {t[0], t[1], t[2]}; }
     }
-    // Turn at a bounded rate like a mouse would.
-    float d = wrap(want - yaw_);
-    yaw_ = wrap(yaw_ + std::clamp(d, -0.08f, 0.08f));
-    in.move.yaw = yaw_;
+    const auto move = fledge::place::botThink(bot_, view);
+    next_ += move.reached;
+    if (move.spawn) c.spawnBox();
+    in.move.moveZ = 1;
+    in.move.yaw = move.yaw;
+    in.move.run = move.run;
+    in.move.jump = move.jump;
+    if (move.push) in.actions |= kActionPush;
     return in;
 }
 
@@ -176,19 +156,8 @@ LoadReport runLoad(const Json& scene, const LoadOptions& o) {
 }
 
 std::string LoadReport::text() const {
-    char b[1024];
-    std::snprintf(b, sizeof b,
-                  "server tick: avg %.3f ms, worst %.3f ms (%zu bodies)\n"
-                  "bytes per client per second: %.0f received (server sent %.0f)\n"
-                  "prediction: %llu reconciles, %llu corrections > 1 cm (%.1f %%), mean %.4f m, max %.3f m\n"
-                  "convergence: worst body error %.4f m, missing %zu\n"
-                  "late join: %s (worst %.4f m, missing %zu)\n"
-                  "server: %llu inputs, %llu idle steps, %llu pushes moved %llu bodies, %llu boxes spawned, %llu refused, %llu bad messages\n",
-                  tickAvgMs, tickWorstMs, bodies, bytesPerClientPerSecond, serverBytesPerClientPerSecond, (unsigned long long)reconciles,
-                  (unsigned long long)corrections, reconciles ? 100.0 * double(corrections) / double(reconciles) : 0.0, meanCorrection, maxCorrection, worstConvergence, missing, lateJoinSame ? "same objects" : "DIFFERENT",
-                  lateJoinWorst, lateJoinMissing, (unsigned long long)server.inputs, (unsigned long long)server.idleSteps,
-                  (unsigned long long)server.pushes, (unsigned long long)server.pushedBodies, (unsigned long long)server.spawned,
-                  (unsigned long long)server.spawnDenied, (unsigned long long)server.badMessages);
-    return b;
+    return nemi::fledge::place_report::load({int64_t(bodies), int64_t(reconciles), int64_t(corrections), int64_t(missing), int64_t(lateJoinMissing), int64_t(server.inputs),
+        int64_t(server.idleSteps), int64_t(server.pushes), int64_t(server.pushedBodies), int64_t(server.spawned), int64_t(server.spawnDenied), int64_t(server.badMessages)},
+        {tickAvgMs, tickWorstMs, bytesPerClientPerSecond, serverBytesPerClientPerSecond, meanCorrection, maxCorrection, worstConvergence, lateJoinWorst}, lateJoinSame);
 }
 }

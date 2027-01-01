@@ -108,9 +108,8 @@ world::NaturePresentationFrame windFrame(float wx, float wz) {
     world::NaturePresentationFrame f;
     f.valid = true; f.cellSize = 32; f.originX = -2; f.originZ = 1; f.width = 4; f.height = 3;
     const std::size_t n = 12;
-    for (auto* v : {&f.fire, &f.charred, &f.wetness, &f.snow, &f.elevation}) v->assign(n, 0.f);
-    f.windX.assign(n, wx); f.windZ.assign(n, wz); f.present.assign(n, 1);
-    f.windX[11] = wx * 2;   // one gusty corner cell
+    f.cells.assign(n, {.windX = wx, .windZ = wz, .present = 1});
+    f.cells[11].windX = wx * 2;   // one gusty corner cell
     f.meanWindX = wx; f.meanWindZ = wz;
     return f;
 }

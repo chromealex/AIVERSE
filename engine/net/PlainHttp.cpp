@@ -2,102 +2,21 @@
 #include "PlainHttp.h"
 
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
+#include <utility>
 
 namespace nemi::net {
 
-bool parseUrl(const std::string& url, UrlParts& out) {
-    const size_t p = url.find("://");
-    if (p == std::string::npos) return false;
-    out.scheme = url.substr(0, p);
-    std::string rest = url.substr(p + 3);
-    const size_t slash = rest.find('/');
-    std::string hostPort = slash == std::string::npos ? rest : rest.substr(0, slash);
-    out.path = slash == std::string::npos ? "/" : rest.substr(slash);
-    out.port = out.scheme == "https" ? 443 : 80;
-    if (!hostPort.empty() && hostPort[0] == '[') {   // [v6]:port
-        const size_t e = hostPort.find(']');
-        if (e == std::string::npos) return false;
-        out.host = hostPort.substr(1, e - 1);
-        if (e + 1 < hostPort.size() && hostPort[e + 1] == ':') out.port = uint16_t(std::atoi(hostPort.c_str() + e + 2));
-    } else {
-        const size_t c = hostPort.rfind(':');
-        out.host = c == std::string::npos ? hostPort : hostPort.substr(0, c);
-        if (c != std::string::npos) out.port = uint16_t(std::atoi(hostPort.c_str() + c + 1));
-    }
-    return !out.host.empty() && out.port != 0;
-}
+namespace web = nemi::fledge::web;
 
-namespace {
-std::string lower(std::string s) { for (auto& c : s) c = char(std::tolower(uint8_t(c))); return s; }
-const char* reason(int status) {
-    switch (status) {
-    case 200: return "OK"; case 201: return "Created"; case 204: return "No Content"; case 304: return "Not Modified";
-    case 400: return "Bad Request"; case 401: return "Unauthorized"; case 404: return "Not Found"; case 409: return "Conflict";
-    case 413: return "Payload Too Large"; case 500: return "Internal Server Error"; case 503: return "Service Unavailable";
-    default: return "Status";
-    }
-}
-// Splits head lines; returns the header block end (index after \r\n\r\n) or npos.
-size_t headEnd(const std::string& s) { const size_t p = s.find("\r\n\r\n"); return p == std::string::npos ? p : p + 4; }
-void parseHeaders(const std::string& head, std::vector<std::pair<std::string, std::string>>& out) {
-    size_t pos = head.find("\r\n");
-    while (pos != std::string::npos && pos + 2 < head.size()) {
-        const size_t e = head.find("\r\n", pos + 2);
-        const std::string line = head.substr(pos + 2, (e == std::string::npos ? head.size() : e) - pos - 2);
-        const size_t colon = line.find(':');
-        if (colon != std::string::npos) {
-            std::string v = line.substr(colon + 1);
-            while (!v.empty() && v.front() == ' ') v.erase(v.begin());
-            out.push_back({line.substr(0, colon), v});
-        }
-        pos = e;
-    }
-}
-std::string headerOf(const std::vector<std::pair<std::string, std::string>>& h, const std::string& name) {
-    for (auto& [k, v] : h) if (lower(k) == name) return v;
-    return {};
-}
-bool dechunk(const std::string& body, std::string& out) {
-    size_t pos = 0;
-    out.clear();
-    for (;;) {
-        const size_t e = body.find("\r\n", pos);
-        if (e == std::string::npos) return false;
-        if (e == pos || !std::isxdigit(uint8_t(body[pos]))) return false;   // strtoul would accept "-1", " 1" or ""
-        const size_t n = size_t(std::strtoul(body.substr(pos, e - pos).c_str(), nullptr, 16));
-        pos = e + 2;
-        if (n == 0) return true;
-        // Compare against what is left: a size near 2^64 (64-bit unsigned long) would wrap pos + n + 2.
-        if (n > body.size() - pos || body.size() - pos - n < 2) return false;
-        out.append(body, pos, n);
-        pos += n + 2;
-    }
-}
-} // namespace
+bool parseUrl(const std::string& url, UrlParts& out) { return web::splitUrl(url, out); }
 
 bool parseHttpResponse(const std::string& raw, pack::HttpReply& out, bool complete) {
-    const size_t he = headEnd(raw);
-    if (he == std::string::npos) return false;
-    const std::string head = raw.substr(0, he - 4);
-    if (head.rfind("HTTP/", 0) != 0) return false;
-    const size_t sp = head.find(' ');
-    out.status = sp == std::string::npos ? 0 : std::atoi(head.c_str() + sp + 1);
-    out.headers.clear();
-    parseHeaders(head, out.headers);
-    const std::string body = raw.substr(he);
-    if (lower(headerOf(out.headers, "transfer-encoding")).find("chunked") != std::string::npos) return dechunk(body, out.body);
-    const std::string len = headerOf(out.headers, "content-length");
-    if (!len.empty()) {
-        const size_t n = size_t(std::strtoull(len.c_str(), nullptr, 10));
-        if (body.size() < n) return false;
-        out.body = body.substr(0, n);
-        return true;
-    }
-    if (out.status == 204 || out.status == 304) { out.body.clear(); return true; }
-    out.body = body;
-    return complete;   // read to close
+    web::Response read;
+    if (!web::readResponse(raw, complete, read)) return false;
+    out.status = read.status;
+    out.headers = std::move(read.headers);
+    out.body = std::move(read.body);
+    return true;
 }
 
 // ---------------------------------------------------------------- server
@@ -125,27 +44,21 @@ void HttpServer::update(uint64_t now) {
                 if (c.in.size() > maxBody + 65536) { c.s.reset(); break; }
             }
             if (!c.s) continue;
-            const size_t he = headEnd(c.in);
-            if (he != std::string::npos) {
-                pack::HttpCall req;
-                const std::string head = c.in.substr(0, he - 4);
-                const size_t a = head.find(' '), b = head.find(' ', a + 1);
-                req.method = head.substr(0, a);
-                req.url = a == std::string::npos ? "/" : head.substr(a + 1, b - a - 1);
-                parseHeaders(head, req.headers);
-                const size_t len = size_t(std::strtoull(headerOf(req.headers, "content-length").c_str(), nullptr, 10));
-                pack::HttpReply res;
-                bool ready = false;
-                if (len > maxBody) { res.status = 413; ready = true; }
-                else if (c.in.size() >= he + len) { req.body = c.in.substr(he, len); res = handler_(req); ready = true; }
-                if (ready) {
-                    if (!res.status) res.status = 200;
-                    std::string out = "HTTP/1.1 " + std::to_string(res.status) + " " + reason(res.status) + "\r\n";
-                    bool type = false;
-                    for (auto& [k, v] : res.headers) { out += k + ": " + v + "\r\n"; type |= lower(k) == "content-type"; }
-                    if (!type) out += "Content-Type: application/json; charset=utf-8\r\n";
-                    out += "Content-Length: " + std::to_string(res.body.size()) + "\r\nConnection: close\r\n\r\n" + res.body;
-                    c.out = std::move(out);
+            if (const size_t end = web::headEnd(c.in)) {
+                auto head = web::readRequest(std::string_view(c.in).substr(0, end - 4));
+                const bool large = head.length > maxBody;
+                if (large || c.in.size() >= end + head.length) {
+                    pack::HttpReply res;
+                    if (large) res.status = 413;
+                    else {
+                        pack::HttpCall req;
+                        req.method = std::move(head.method);
+                        req.url = std::move(head.path);
+                        req.headers = std::move(head.headers);
+                        req.body = c.in.substr(end, size_t(head.length));
+                        res = handler_(req);
+                    }
+                    c.out = web::reply(res.status ? res.status : 200, res.headers, res.body);
                     c.responded = true;
                 }
             }
@@ -187,11 +100,7 @@ void HttpClient::request(const pack::HttpCall& req, std::function<void(pack::Htt
         if (j->done) j->done(fail);
         return;
     }
-    std::string out = req.method + " " + u.path + " HTTP/1.1\r\nHost: " + u.host + ":" + std::to_string(u.port) + "\r\n";
-    for (auto& [k, v] : req.headers) out += k + ": " + v + "\r\n";
-    if (req.method != "GET" || !req.body.empty()) out += "Content-Length: " + std::to_string(req.body.size()) + "\r\n";
-    out += "Connection: close\r\n\r\n" + req.body;
-    j->out = std::move(out);
+    j->out = web::request(req.method, u, req.headers, req.body);
     jobs_.push_back(std::move(j));
 }
 

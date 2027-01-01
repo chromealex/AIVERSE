@@ -13,36 +13,27 @@ struct SportsSlot{int64_t id=0;SportsRole role=SportsRole::Midfielder;Vec2 base{
 struct SportsFormation{int64_t id=0;std::vector<SportsSlot> slots;};   // ascending slot ids
 struct SportsSlotPlayer{int64_t id=0;SportsRole role=SportsRole::Midfielder;Vec2 position{};};
 
-inline bool valid(const SportsFormation& f){
-    if(f.id<=0||f.slots.empty()||f.slots.size()>kSportsMaxSlots)return false;
-    auto frac=[](Vec2 v){return sportsDetail::sportsBounded(v,1_fx);};
-    for(std::size_t i=0;i<f.slots.size();++i){const auto& s=f.slots[i];if(s.id<=0||(i&&s.id<=f.slots[i-1].id)||uint8_t(s.role)>uint8_t(SportsRole::Forward)||!frac(s.base)||!frac(s.attack)||!frac(s.defend)||!sportsDetail::sportsNonneg(s.ballPull,1_fx))return false;}
-    return true;
+// The rules are in engine/fledge/sports_team.fdg.
+namespace sportsDetail {
+inline std::array<Real,7> real(const SportsSlot& s){return {s.base.x,s.base.y,s.attack.x,s.attack.y,s.defend.x,s.defend.y,s.ballPull};}
+inline void slots(fledge::LifeRow& row,std::vector<Real>& places,const SportsFormation& f){
+    auto* w=fledge::rowEnd(row,2*f.slots.size());auto* n=fledge::rowEnd(places,7*f.slots.size());
+    for(const auto& s:f.slots){fledge::rowWrite(w,s.id,int64_t(s.role));fledge::rowWrite(n,s.base.x,s.base.y,s.attack.x,s.attack.y,s.defend.x,s.defend.y,s.ballPull);}
 }
+inline void pairs(fledge::LifeRow& row,const std::map<int64_t,int64_t>& m){auto* w=fledge::rowEnd(row,2*m.size());for(const auto& [a,b]:m)fledge::rowWrite(w,a,b);}
+inline void mates(fledge::LifeRow& row,std::span<const SportsSlotPlayer> players){auto* w=fledge::rowEnd(row,2*players.size());for(const auto& p:players)fledge::rowWrite(w,p.id,int64_t(p.role));}
+}
+inline bool valid(const SportsFormation& f){fledge::LifeRoom room;sportsDetail::Places numbers;auto& row=room.row();auto& places=numbers.row();sportsDetail::slots(row,places,f);return fledge::soundTeam<Real>(f.id,row,places);}
 // attackDirection: +1 / -1 from sportsAttackDirection. The ball pull moves the slot by ballPull * (ball - slot).
 inline Vec2 sportsSlotTarget(const SportsField& field,const SportsSlot& slot,int attackDirection,SportsTeamPhase phase,Vec2 ball){
-    auto frame=slot.base+(phase==SportsTeamPhase::Attack?slot.attack:phase==SportsTeamPhase::Defend?slot.defend:Vec2{});
-    frame={fxClamp(frame.x,-1_fx,1_fx),fxClamp(frame.y,-1_fx,1_fx)};
-    auto d=Real::fromInt(attackDirection<0?-1:1);
-    Vec2 p{frame.x*field.halfLength*d,frame.y*field.halfWidth*d};
-    p+=(ball-p)*slot.ballPull;
-    return {fxClamp(p.x,-field.halfLength,field.halfLength),fxClamp(p.y,-field.halfWidth,field.halfWidth)};
+    const auto at=fledge::teamTarget<Real>(sportsDetail::real(field),sportsDetail::real(slot),attackDirection,int32_t(phase),ball.x,ball.y);return {at[0],at[1]};
 }
 // slot id -> player id. Previous assignments survive while both exist; free slots (ascending id) take the
 // unassigned player with the slot's role, then any role, nearest to the slot's base target, then smaller id.
 inline std::map<int64_t,int64_t> sportsAssignSlots(const SportsField& field,const SportsFormation& f,int attackDirection,std::span<const SportsSlotPlayer> players,const std::map<int64_t,int64_t>& previous={}){
-    std::map<int64_t,int64_t> out;std::vector<int64_t> used;
-    auto present=[&](int64_t id){return std::any_of(players.begin(),players.end(),[&](const auto& p){return p.id==id;});};
-    for(const auto& s:f.slots){auto it=previous.find(s.id);if(it!=previous.end()&&present(it->second)&&std::find(used.begin(),used.end(),it->second)==used.end()){out[s.id]=it->second;used.push_back(it->second);}}
-    for(int pass=0;pass<2;++pass)for(const auto& s:f.slots){
-        if(out.contains(s.id))continue;auto target=sportsSlotTarget(field,s,attackDirection,SportsTeamPhase::Neutral,{});
-        const SportsSlotPlayer* best=nullptr;Real bestD{};
-        for(const auto& p:players){
-            if(std::find(used.begin(),used.end(),p.id)!=used.end()||(pass==0&&p.role!=s.role))continue;
-            auto d=(p.position-target).lengthSq();if(!best||d<bestD||(d==bestD&&p.id<best->id)){best=&p;bestD=d;}
-        }
-        if(best){out[s.id]=best->id;used.push_back(best->id);}
-    }
-    return out;
+    fledge::LifeRoom room;sportsDetail::Places numbers;auto &slots=room.row(),&mates=room.row(),&held=room.row();auto &places=numbers.row(),&at=numbers.row();std::vector<int32_t> who;
+    sportsDetail::slots(slots,places,f);sportsDetail::mates(mates,players);sportsDetail::pairs(held,previous);{auto* n=fledge::rowEnd(at,2*players.size());for(const auto& p:players)fledge::rowWrite(n,p.position.x,p.position.y);}
+    fledge::teamAssigned<Real>(sportsDetail::real(field),slots,places,attackDirection,mates,at,held,who);
+    std::map<int64_t,int64_t> out;for(std::size_t i=0;i<who.size();++i)if(who[i]>=0)out.emplace_hint(out.end(),f.slots[i].id,players[std::size_t(who[i])].id);return out;
 }
 }

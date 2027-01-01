@@ -1,0 +1,1078 @@
+// The handles of Studio in the Scene view: arrows, rings and squares that move, turn and scale the selected object, the small axes in
+// the corner, and the ways of the camera. Drawings are flat triangles in pixels.
+use math
+
+const MOVE = 1
+const ROTATE = 2
+const SCALE = 3
+
+const RING = 64 // parts of a ring
+const WHOLE = 3 // the handle for all axes; 0..2: one axis, 4..6: a square without the axis 0..2
+const SQUARE = 4
+
+const TURN: f32 = 6.2831855
+const HALF_TURN: f32 = 3.1415927
+const RADIAN: f32 = 0.017453292
+const DEGREE: f32 = 57.29578
+
+value struct HandleEye {
+	at, ahead: vec3
+	w, h: f32
+	half, slope: f32 // what is seen: half the height without perspective, or the tangent of half the angle with it
+	flat: int // no perspective
+}
+
+value struct HandleAxes {
+	x, y, z: vec3
+}
+
+value struct HandleSet {
+	pivot: vec3
+	axes: HandleAxes
+	tool: int
+	upright: int // turns around the second axis only
+}
+
+value struct HandleDrag {
+	pivot, dir: vec3
+	axes: HandleAxes
+	normal, start_hit, start_dir: vec3 // of the plane; where it began; for a turn: the way from the pivot
+	move: vec3
+	start_t, start_x, length_px, reach, last_angle, turned: f32
+	center_x, center_y: f32
+	value: f32 // metres, degrees or a factor
+	axis: int // -1: no drag
+	tool: int
+	facing, snapping: int
+}
+
+value struct HandleSteps {
+	move, turn, scale: f32
+	on: int
+}
+
+value struct FlatTriangle {
+	ax, ay, bx, by, cx, cy: f32
+	color: u32
+}
+
+value struct OrbitView {
+	target: vec3
+	distance, yaw, pitch: f32
+}
+
+fn _axis(of: HandleAxes, n: int) -> vec3 {
+	if n==0 { return of.x }
+	if n==1 { return of.y }
+	return of.z
+}
+
+fn _unit(a: vec3) -> vec3 {
+	let l = sqrt(dot(a, a))
+	return l>1e-8 ? a*(1.0/l) : vec3(0.0, 1.0, 0.0)
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// ---- the picture and the world: `m` is the matrix of the view and then its inverse, columns first
+
+value struct Spot {
+	x, y: f32
+	seen: bool
+}
+
+fn spot(m: [f32], eye: HandleEye, p: vec3) -> Spot {
+	let w = m[3]*p.x+m[7]*p.y+m[11]*p.z+m[15]
+	if w<=0.0001 { return Spot { x: 0.0, y: 0.0, seen: false } }
+	let x = m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12]
+	let y = m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13]
+	return Spot { x: (x/w*0.5+0.5)*eye.w, y: (1.0-(y/w*0.5+0.5))*eye.h, seen: true }
+}
+
+value struct _Ray {
+	from, to: vec3
+}
+
+fn _behind(m: [f32], x, y, z: f32) -> vec3 {
+	let w = m[19]*x+m[23]*y+m[27]*z+m[31]
+	return vec3((m[16]*x+m[20]*y+m[24]*z+m[28])/w, (m[17]*x+m[21]*y+m[25]*z+m[29])/w, (m[18]*x+m[22]*y+m[26]*z+m[30])/w)
+}
+
+fn _ray(m: [f32], eye: HandleEye, x, y: f32) -> _Ray {
+	let nx = x/eye.w*2.0-1.0
+	let ny = 1.0-y/eye.h*2.0
+	let from = _behind(m, nx, ny, -1.0)
+	return _Ray { from: from, to: _unit(_behind(m, nx, ny, 1.0)-from) }
+}
+
+value struct _Hit {
+	at: vec3
+	found: bool
+}
+
+fn _plane(ray: _Ray, p, n: vec3) -> _Hit {
+	let none_there = _Hit { at: vec3(0.0), found: false }
+	let den = dot(ray.to, n)
+	if abs(den)<1e-5 { return none_there }
+	let t = dot(p-ray.from, n)/den
+	if !(t>0.0)||!_finite(t) { return none_there }
+	return _Hit { at: ray.from+ray.to*t, found: true }
+}
+
+value struct _Way {
+	t: f32
+	found: bool
+}
+
+// The place on the line pivot + a*t next to a ray.
+fn _along(ray: _Ray, pivot, a: vec3) -> _Way {
+	let w = pivot-ray.from
+	let b = dot(a, ray.to)
+	let dw = dot(a, w)
+	let ew = dot(ray.to, w)
+	let den = 1.0-b*b
+	if abs(den)<1e-5 { return _Way { t: 0.0, found: false } }
+	let t = (b*ew-dw)/den
+	return _Way { t: t, found: _finite(t) }
+}
+
+// ---- places of the handles
+
+value struct _Placed {
+	x, y: f32
+	pick: f32 // how near counts, in pixels
+	length_px, reach: f32 // of an arrow
+	found: bool
+}
+
+// `tips`: x and y of three arrows.
+fn _place(m: [f32], eye: HandleEye, pivot: vec3, axes: HandleAxes, tips: [f32]) -> _Placed {
+	let hidden = _Placed { x: 0.0, y: 0.0, pick: 8.0, length_px: 1.0, reach: 1.0, found: false }
+	let p = spot(m, eye, pivot)
+	if !p.seen { return hidden }
+	let length_px = min(eye.w, eye.h)*0.16
+	// what is as long on the picture at the distance of the pivot
+	var pixel: f32 = 2.0*eye.half/eye.h
+	if eye.flat==0 { pixel = 2.0*max(0.05, dot(pivot-eye.at, eye.ahead))*eye.slope/eye.h }
+	let reach = length_px*pixel
+	for a in 0..3 {
+		let q = spot(m, eye, pivot+_axis(axes, a)*reach)
+		if !q.seen { return hidden }
+		tips[2*a] = q.x
+		tips[2*a+1] = q.y
+	}
+	return _Placed { x: p.x, y: p.y, pick: max(6.0, length_px*0.09), length_px: length_px, reach: reach, found: true }
+}
+
+// Two ways across the axis `n` of a ring.
+fn _across(n: vec3) -> HandleAxes {
+	var up = vec3(1.0, 0.0, 0.0)
+	if abs(n.y)<0.9 { up = vec3(0.0, 1.0, 0.0) }
+	let u = _unit(cross(n, up))
+	return HandleAxes { x: u, y: cross(n, u), z: n }
+}
+
+// The small square between two axes as four corners; false: seen from its side.
+fn _square(m: [f32], eye: HandleEye, pivot: vec3, axes: HandleAxes, n: int, reach: f32, q: [f32]) -> bool {
+	let a = _axis(axes, (n+1)%3)
+	let b = _axis(axes, (n+2)%3)
+	let near = reach*0.18
+	let far = reach*0.42
+	for i in 0..4 {
+		let along: f32 = i==1||i==2 ? far : near
+		let beside: f32 = i>1 ? far : near
+		let s = spot(m, eye, pivot+a*along+b*beside)
+		if !s.seen { return false }
+		q[2*i] = s.x
+		q[2*i+1] = s.y
+	}
+	let ax = q[2]-q[0]
+	let ay = q[3]-q[1]
+	let bx = q[6]-q[0]
+	let by = q[7]-q[1]
+	return abs(ax*by-ay*bx)>max(math.hypotf(ax, ay), math.hypotf(bx, by))
+}
+
+fn _inside(q: [f32], x, y: f32) -> bool {
+	var left = false
+	var right = false
+	for i in 0..4 {
+		let a = 2*i
+		let b = 2*((i+1)%4)
+		let c = (q[b]-q[a])*(y-q[a+1])-(q[b+1]-q[a+1])*(x-q[a])
+		if c>0.0 { left = true }
+		if c<0.0 { right = true }
+	}
+	return !(left&&right)
+}
+
+fn _off(x, y, ax, ay, bx, by: f32) -> f32 {
+	let vx = bx-ax
+	let vy = by-ay
+	let l = vx*vx+vy*vy
+	let t = l>0.0 ? math.clamp(((x-ax)*vx+(y-ay)*vy)/l, 0.0, 1.0) : f32(0.0)
+	return math.hypotf(x-(ax+vx*t), y-(ay+vy*t))
+}
+
+fn _skips(of: HandleSet, n: int) -> bool = of.upright!=0&&of.tool==ROTATE&&n!=1
+
+// The handle under the pointer, or -1.
+fn hit(m: [f32], eye: HandleEye, of: HandleSet, x, y: f32) -> int {
+	let tips: [f32] = array(6, 0.0)
+	let h = _place(m, eye, of.pivot, of.axes, tips)
+	if !h.found { return -1 }
+	if of.tool==SCALE&&math.hypotf(x-h.x, y-h.y)<h.pick*1.4 { return WHOLE }
+	// a square turns around its own axis, as the ring of that axis does
+	let q: [f32] = array(8, 0.0)
+	for n in 0..3 {
+		if !_skips(of, n)&&_square(m, eye, of.pivot, of.axes, n, h.reach, q)&&_inside(q, x, y) {
+			return of.tool==ROTATE ? n : SQUARE+n
+		}
+	}
+	var best = -1
+	var least = h.pick
+	for a in 0..3 {
+		if of.tool!=ROTATE {
+			let d = _off(x, y, h.x, h.y, tips[2*a], tips[2*a+1])
+			if d<least {
+				least = d
+				best = a
+			}
+			continue
+		}
+		if _skips(of, a) { continue }
+		let ring = _across(_axis(of.axes, a))
+		var last = Spot { x: 0.0, y: 0.0, seen: false }
+		for i in 0..RING+1 {
+			let t = TURN*f32(i)/f32(RING)
+			let s = spot(m, eye, of.pivot+(ring.x*math.cosf(t)+ring.y*math.sinf(t))*h.reach)
+			if s.seen&&last.seen {
+				let d = _off(x, y, last.x, last.y, s.x, s.y)
+				if d<least {
+					least = d
+					best = a
+				}
+			}
+			last = s
+		}
+	}
+	return best
+}
+
+// ---- a drag
+
+fn _no_drag(of: HandleSet) -> HandleDrag {
+	let zero = vec3(0.0)
+	return HandleDrag {
+		pivot: of.pivot, dir: vec3(1.0), axes: of.axes, normal: zero, start_hit: zero, start_dir: zero, move: zero, start_t: 0.0, start_x: 0.0,
+		length_px: 1.0, reach: 1.0, last_angle: 0.0, turned: 0.0, center_x: 0.0, center_y: 0.0, value: of.tool==SCALE ? 1.0 : 0.0, axis: -1,
+		tool: of.tool, facing: 0, snapping: 0,
+	}
+}
+
+// Axis -1: nothing to drag here.
+fn begin(m: [f32], eye: HandleEye, of: HandleSet, x, y: f32) -> HandleDrag {
+	var d = _no_drag(of)
+	let axis = hit(m, eye, of, x, y)
+	if axis<0 { return d }
+	let h = _place(m, eye, of.pivot, of.axes, array(6, 0.0))
+	let ray = _ray(m, eye, x, y)
+	if axis<3 { d.dir = _axis(of.axes, axis) }
+	d.length_px = h.length_px
+	d.reach = h.reach
+	d.start_x = x
+	if of.tool==ROTATE {
+		d.last_angle = math.atan2f(y-h.y, x-h.x)
+		d.facing = dot(d.dir, eye.at-of.pivot)>0.0 ? 1 : 0
+		d.center_x = h.x
+		d.center_y = h.y
+		// the reading starts where the ring was pressed
+		d.start_dir = _across(d.dir).x
+		let at = _plane(ray, of.pivot, d.dir)
+		if at.found {
+			let v = at.at-of.pivot
+			let l = sqrt(dot(v, v))
+			if l>1e-5 { d.start_dir = v*(1.0/l) }
+		}
+	} else if axis>=SQUARE {
+		d.normal = _axis(of.axes, axis-SQUARE)
+		let at = _plane(ray, of.pivot, d.normal)
+		if !at.found { return d }
+		d.start_hit = at.at
+	} else if axis<3 {
+		let at = _along(ray, of.pivot, d.dir)
+		if !at.found { return d }
+		d.start_t = at.t
+	}
+	d.axis = axis
+	return d
+}
+
+fn _stepped(x, step: f32) -> f32 = math.roundf(x/step)*step
+
+fn _factor(f: f32, steps: HandleSteps) -> f32 {
+	return math.clamp(steps.on!=0 ? 1.0+_stepped(f-1.0, steps.scale) : f, 0.01, 100.0)
+}
+
+// The drag with the pointer at x, y. `pivots`: three numbers for each object whose pivot it can jump to.
+fn drag(m: [f32], eye: HandleEye, from: HandleDrag, x, y: f32, steps: HandleSteps, pivots: [f32]) -> HandleDrag {
+	var d = from
+	d.snapping = steps.on
+	if d.tool==ROTATE {
+		let angle = math.atan2f(y-d.center_y, x-d.center_x)
+		var step = angle-d.last_angle
+		if step>HALF_TURN { step -= TURN } else if step<-HALF_TURN { step += TURN }
+		d.last_angle = angle
+		d.turned += step
+		// y goes down on a picture
+		var degrees = d.facing!=0 ? -d.turned*DEGREE : d.turned*DEGREE
+		if steps.on!=0 { degrees = _stepped(degrees, steps.turn) }
+		d.value = math.clamp(degrees, -36000.0, 36000.0)
+		return d
+	}
+	if d.tool==SCALE&&d.axis==WHOLE {
+		d.value = _factor(1.0+(x-d.start_x)/max(1.0, d.length_px), steps)
+		return d
+	}
+	let ray = _ray(m, eye, x, y)
+	if d.axis>=SQUARE {
+		let at = _plane(ray, d.pivot, d.normal)
+		if !at.found { return d }
+		var way = at.at-d.start_hit
+		let a = _axis(d.axes, (d.axis-SQUARE+1)%3)
+		let b = _axis(d.axes, (d.axis-SQUARE+2)%3)
+		if d.tool==SCALE {
+			d.value = _factor(1.0+dot(way, _unit(a+b))/max(1e-4, d.reach), steps)
+			return d
+		}
+		if steps.on!=0 {
+			for k in 0..2 {
+				let to = _axis(d.axes, (d.axis-SQUARE+1+k)%3)
+				let c = dot(way, to)
+				way = way+to*(_stepped(c, steps.move)-c)
+			}
+		}
+		let l = sqrt(dot(way, way))
+		d.move = way
+		if l>100000.0 { d.move = way*(100000.0/l) }
+		d.value = l
+		return d
+	}
+	if d.tool==MOVE {
+		var best: f32 = 28.0*28.0
+		var to = -1
+		for i in 0..len(pivots)/3 {
+			let s = spot(m, eye, vec3(pivots[3*i], pivots[3*i+1], pivots[3*i+2]))
+			if !s.seen { continue }
+			let far = (s.x-x)*(s.x-x)+(s.y-y)*(s.y-y)
+			if far<best {
+				best = far
+				to = 3*i
+			}
+		}
+		if to>=0 {
+			d.move = vec3(pivots[to], pivots[to+1], pivots[to+2])-d.pivot
+			d.value = sqrt(dot(d.move, d.move))
+			return d
+		}
+	}
+	let at = _along(ray, d.pivot, d.dir)
+	if !at.found { return d }
+	var way: f32 = math.clamp(at.t-d.start_t, -100000.0, 100000.0)
+	if d.tool==MOVE {
+		if steps.on!=0 { way = _stepped(way, steps.move) }
+		d.value = way
+		d.move = d.dir*way
+	} else { d.value = _factor(1.0+way/max(1e-4, d.reach), steps) }
+	return d
+}
+
+value struct _Turn {
+	v: vec3
+	w: f32
+}
+
+fn _turn(axis: vec3, angle: f32) -> _Turn = _Turn { v: _unit(axis)*math.sinf(angle*0.5), w: math.cosf(angle*0.5) }
+
+fn _turned(by: _Turn, v: vec3) -> vec3 {
+	let t = cross(by.v, v)*2.0
+	return v+t*by.w+cross(by.v, t)
+}
+
+fn _times(a, b: [f32]) -> [f32] {
+	let out: [f32] = array(16, 0.0)
+	for c in 0..4 {
+		for r in 0..4 {
+			var s: f32 = 0.0
+			for k in 0..4 { s += a[k*4+r]*b[c*4+k] }
+			out[c*4+r] = s
+		}
+	}
+	return out
+}
+
+fn _moved(by: vec3) -> [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, by.x, by.y, by.z, 1.0]
+
+fn _changes(d: HandleDrag, a: int) -> bool = d.axis==a||d.axis>=SQUARE&&d.axis-SQUARE!=a
+
+// The matrix that a drag puts before that of the object, columns first.
+fn preview(d: HandleDrag) -> [f32] {
+	if d.axis<0 { return _moved(vec3(0.0)) }
+	if d.tool==MOVE { return _moved(d.move) }
+	let there = _moved(d.pivot)
+	let back = _moved(d.pivot*(-1.0))
+	if d.tool==ROTATE {
+		let q = _turn(d.dir, d.value*RADIAN)
+		let x = q.v.x
+		let y = q.v.y
+		let z = q.v.z
+		let w = q.w
+		let r: [f32] = [
+			1.0-2.0*(y*y+z*z), 2.0*(x*y+w*z), 2.0*(x*z-w*y), 0.0, 2.0*(x*y-w*z), 1.0-2.0*(x*x+z*z), 2.0*(y*z+w*x), 0.0, 2.0*(x*z+w*y),
+			2.0*(y*z-w*x), 1.0-2.0*(x*x+y*y), 0.0, 0.0, 0.0, 0.0, 1.0,
+		]
+		return _times(_times(there, r), back)
+	}
+	// along the own axes of the object
+	let own = _moved(vec3(0.0))
+	let own_back = _moved(vec3(0.0))
+	let scale = _moved(vec3(0.0))
+	for c in 0..3 {
+		let a = _axis(d.axes, c)
+		own[c*4] = a.x
+		own[c*4+1] = a.y
+		own[c*4+2] = a.z
+		own_back[c] = a.x
+		own_back[4+c] = a.y
+		own_back[8+c] = a.z
+		if d.axis==WHOLE||_changes(d, c) { scale[c*5] = d.value }
+	}
+	return _times(_times(_times(_times(there, own), scale), own_back), back)
+}
+
+// ---- drawing
+
+fn rgba(r, g, b, a: int) -> u32 = u32(r)|u32(g)<<8|u32(b)<<16|u32(a)<<24
+fn _active() -> u32 = rgba(255, 214, 64, 255)
+fn _pale() -> u32 = rgba(255, 240, 190, 255)
+fn _faded(color: u32, alpha: int) -> u32 = color&0xffffff|u32(alpha)<<24
+
+fn triangle(out: [FlatTriangle], ax, ay, bx, by, cx, cy: f32, color: u32) {
+	push(out, FlatTriangle { ax: ax, ay: ay, bx: bx, by: by, cx: cx, cy: cy, color: color })
+}
+
+fn _quad(out: [FlatTriangle], ax, ay, bx, by, cx, cy, dx, dy: f32, color: u32) {
+	triangle(out, ax, ay, bx, by, cx, cy, color)
+	triangle(out, ax, ay, cx, cy, dx, dy, color)
+}
+
+fn line(out: [FlatTriangle], x0, y0, x1, y1, width: f32, color: u32) {
+	let lx = x1-x0
+	let ly = y1-y0
+	let l = math.hypotf(lx, ly)
+	if l<1e-3 { return }
+	let nx = -ly/l*width*0.5
+	let ny = lx/l*width*0.5
+	_quad(out, x0+nx, y0+ny, x1+nx, y1+ny, x1-nx, y1-ny, x0-nx, y0-ny, color)
+}
+
+fn _disc(out: [FlatTriangle], x, y, radius: f32, color: u32, parts: int) {
+	for i in 0..parts {
+		let a = TURN*f32(i)/f32(parts)
+		let b = TURN*f32(i+1)/f32(parts)
+		triangle(out, x, y, x+math.cosf(a)*radius, y+math.sinf(a)*radius, x+math.cosf(b)*radius, y+math.sinf(b)*radius, color)
+	}
+}
+
+// An arrow from x, y to a tip that is `l` away along ux, uy.
+fn _arrow(out: [FlatTriangle], x, y, tip_x, tip_y, ux, uy, cone, half, width: f32, color: u32) {
+	let bx = tip_x-ux*cone
+	let by = tip_y-uy*cone
+	line(out, x, y, bx, by, width, color)
+	triangle(out, tip_x, tip_y, bx-uy*half, by+ux*half, bx+uy*half, by-ux*half, color)
+}
+
+const DEGREE_SIGN = 0xb0
+
+fn _advance(c: int) -> f32 = c=='.' ? 0.3 : c==DEGREE_SIGN ? 0.45 : 0.7
+
+fn _text_width(s: [int], h: f32) -> f32 {
+	var w: f32 = 0.0
+	for c in s { w += _advance(c)*h }
+	return w
+}
+
+// A number in letters. `digits` behind the point, those that are 0 left away; `sign`: also a plus.
+fn _letters(x: f32, digits: int, sign: bool) -> [int] {
+	let scale: long = digits==1 ? 10 : 100
+	// exact in 64 bits; a half goes to the even neighbour, as printf does
+	let exact = abs(f64(x))*f64(scale)
+	var n = long(exact)
+	let rest = exact-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n++ }
+	let out: [int] = []
+	if x<0.0||1.0/x<0.0 { push(out, '-') } else if sign { push(out, '+') }
+	let whole = str(n/scale)
+	for i in 0..len(whole) { push(out, int(whole[i])) }
+	var part = int(n%scale)
+	if part==0 { return out }
+	push(out, '.')
+	if digits==2 {
+		push(out, '0'+part/10)
+		part %= 10
+		if part==0 { return out }
+	}
+	push(out, '0'+part)
+	return out
+}
+
+fn _is_zero(s: [int]) -> bool = len(s)==2&&s[1]=='0'
+
+// Metres or a factor; zero has no sign.
+fn _number(x: f32, sign: bool) -> [int] {
+	let s = _letters(x, 2, sign)
+	return _is_zero(s) ? ['0'] : s
+}
+
+// Lines of a digit: top, right upper, right lower, bottom, left lower, left upper, middle.
+fn _digit(c: int) -> int {
+	if c=='-'||c=='+' { return 0x40 }
+	return c>='0'&&c<='9' ? [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f][c-'0'] : 0
+}
+
+fn _text(out: [FlatTriangle], left, y, h: f32, s: [int], color: u32) {
+	var x = left
+	let w = h*0.5
+	let t = max(1.2, h*0.12)
+	// a dark plate behind
+	let edge = h*0.25
+	let end = x+(_text_width(s, h)+h*0.5)-edge
+	_quad(out, x-edge, y-edge, end, y-edge, end, y+h*1.25, x-edge, y+h*1.25, rgba(10, 16, 26, 200))
+	let middle = y+h*0.5
+	let bottom = y+h
+	for c in s {
+		let lines = _digit(c)
+		if lines&1!=0 { line(out, x, y, x+w, y, t, color) }
+		if lines&2!=0 { line(out, x+w, y, x+w, middle, t, color) }
+		if lines&4!=0 { line(out, x+w, middle, x+w, bottom, t, color) }
+		if lines&8!=0 { line(out, x, bottom, x+w, bottom, t, color) }
+		if lines&16!=0 { line(out, x, middle, x, bottom, t, color) }
+		if lines&32!=0 { line(out, x, y, x, middle, t, color) }
+		if lines&64!=0 { line(out, x, middle, x+w, middle, t, color) }
+		if c=='+' { line(out, x+w*0.5, middle-w*0.5, x+w*0.5, middle+w*0.5, t, color) }
+		if c=='.' { line(out, x, bottom-t*0.5, x+t, bottom-t*0.5, t, color) }
+		if c==DEGREE_SIGN {
+			line(out, x, y, x+edge, y, t*0.8, color)
+			line(out, x+edge, y, x+edge, y+edge, t*0.8, color)
+			line(out, x+edge, y+edge, x, y+edge, t*0.8, color)
+			line(out, x, y+edge, x, y, t*0.8, color)
+		}
+		if c=='x' {
+			line(out, x, middle-w*0.45, x+w, middle+w*0.55, t, color)
+			line(out, x+w, middle-w*0.45, x, middle+w*0.55, t, color)
+		}
+		x += _advance(c)*h
+	}
+}
+
+fn _axis_color(a: int) -> u32 = a==0 ? rgba(232, 82, 72, 255) : a==1 ? rgba(120, 205, 85, 255) : rgba(70, 135, 240, 255)
+
+fn _draw_squares(out: [FlatTriangle], m: [f32], eye: HandleEye, of: HandleSet, d: HandleDrag, pivot: vec3, reach, u: f32) {
+	let q: [f32] = array(8, 0.0)
+	for n in 0..3 {
+		if _skips(of, n)||!_square(m, eye, pivot, of.axes, n, reach, q) { continue }
+		let hot = d.axis==SQUARE+n||of.tool==ROTATE&&d.axis==n
+		let color = hot ? _active() : _axis_color(n)
+		_quad(out, q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], _faded(color, hot ? 0xa0 : 0x55))
+		for i in 0..4 {
+			let b = 2*((i+1)%4)
+			line(out, q[2*i], q[2*i+1], q[b], q[b+1], 1.4*u, color)
+		}
+	}
+}
+
+fn _draw_rings(out: [FlatTriangle], m: [f32], eye: HandleEye, of: HandleSet, d: HandleDrag, pivot: vec3, reach, u: f32) {
+	let to_eye = _unit(eye.at-pivot)
+	for a in 0..3 {
+		if _skips(of, a) { continue }
+		let hot = d.axis==a
+		let width: f32 = hot ? 3.0 : 2.2
+		let ring = _across(_axis(of.axes, a))
+		var last = Spot { x: 0.0, y: 0.0, seen: false }
+		for i in 0..RING+1 {
+			let t = TURN*f32(i)/f32(RING)
+			let way = ring.x*math.cosf(t)+ring.y*math.sinf(t)
+			let s = spot(m, eye, pivot+way*reach)
+			if s.seen&&last.seen {
+				// the half behind is dim
+				let color = hot ? _active() : dot(way, to_eye)<-0.05 ? _faded(_axis_color(a), 0x50) : _axis_color(a)
+				line(out, last.x, last.y, s.x, s.y, width*u, color)
+			}
+			last = s
+		}
+	}
+}
+
+// Where the ring of a drag is after `degrees`.
+fn _on_ring(m: [f32], eye: HandleEye, d: HandleDrag, pivot: vec3, degrees, radius: f32) -> Spot {
+	return spot(m, eye, pivot+_turned(_turn(d.dir, degrees*RADIAN), d.start_dir)*radius)
+}
+
+// How far it turned: a sector, the steps on the ring and the angle.
+fn _draw_turn(out: [FlatTriangle], m: [f32], eye: HandleEye, d: HandleDrag, pivot: vec3, r, turn_step, u: f32) {
+	let degrees = d.value
+	let c = spot(m, eye, pivot)
+	if !c.seen { return }
+	let parts = math.clamp(int(abs(degrees)/4.0)+1, 1, 180)
+	let first = _on_ring(m, eye, d, pivot, 0.0, r)
+	var last = first
+	for i in 1..parts+1 {
+		let s = _on_ring(m, eye, d, pivot, degrees*f32(i)/f32(parts), r)
+		if s.seen&&last.seen { triangle(out, c.x, c.y, last.x, last.y, s.x, s.y, rgba(255, 214, 64, 70)) }
+		last = s
+	}
+	if first.seen { line(out, c.x, c.y, first.x, first.y, 1.6*u, rgba(255, 214, 64, 200)) }
+	let end = _on_ring(m, eye, d, pivot, degrees, r)
+	if end.seen { line(out, c.x, c.y, end.x, end.y, 2.2*u, _active()) }
+	if d.snapping!=0&&turn_step>0.5 {
+		for i in 0..min(720, int(math.roundf(360.0/turn_step))) {
+			let t = f32(i)*turn_step
+			let main = f64(t)-90.0*math.trunc(f64(t)/90.0)<f64(f32(0.01)) // each quarter
+			let inner: f32 = main ? 0.86 : 0.92
+			let width: f32 = main ? 2.0 : 1.3
+			let a = _on_ring(m, eye, d, pivot, t, r*inner)
+			let b = _on_ring(m, eye, d, pivot, t, r*1.06)
+			if a.seen&&b.seen { line(out, a.x, a.y, b.x, b.y, width*u, _faded(_pale(), main ? 230 : 170)) }
+		}
+	}
+	let label = _letters(degrees, 1, true)
+	push(label, DEGREE_SIGN)
+	let at = _on_ring(m, eye, d, pivot, degrees, r*1.25)
+	let x = at.seen ? at.x : c.x+r
+	let y = at.seen ? at.y : c.y
+	let h = max(10.0, 12.0*u)
+	_text(out, x-_text_width(label, h)*0.5, y-h*0.5, h, label, _pale())
+}
+
+// How far it moved along each axis, or how much it scaled.
+fn _draw_reading(out: [FlatTriangle], m: [f32], eye: HandleEye, d: HandleDrag, h: _Placed, u: f32) {
+	let size = max(10.0, 12.0*u)
+	var x = h.x+16.0*u
+	let y = h.y-34.0*u
+	if d.tool==SCALE {
+		let s = ['x']
+		for c in _number(d.value, false) { push(s, c) }
+		_text(out, x, y, size, s, d.axis<3 ? _axis_color(d.axis) : _pale())
+	} else if d.tool==MOVE {
+		let from = spot(m, eye, d.pivot)
+		if from.seen { line(out, from.x, from.y, h.x, h.y, 1.4*u, rgba(255, 214, 64, 180)) }
+		for a in 0..3 {
+			if !_changes(d, a) { continue }
+			let s = _number(dot(d.move, _axis(d.axes, a)), true)
+			_text(out, x, y, size, s, _axis_color(a))
+			x += _text_width(s, size)+size*0.6
+		}
+	}
+}
+
+// All handles of the selected object, `of.pivot` with what it moved already. `d.axis` is -1 when it is not dragged.
+fn draw(m: [f32], eye: HandleEye, of: HandleSet, d: HandleDrag, turn_step: f32) -> [FlatTriangle] {
+	let out: [FlatTriangle] = []
+	let dragged = d.axis>=0
+	let pivot = of.pivot
+	let tips: [f32] = array(6, 0.0)
+	let h = _place(m, eye, pivot, of.axes, tips)
+	if !h.found { return out }
+	let u = min(eye.w, eye.h)*0.16/110.0
+	if of.tool==ROTATE {
+		_draw_squares(out, m, eye, of, d, pivot, h.reach, u)
+		_draw_rings(out, m, eye, of, d, pivot, h.reach, u)
+		if d.tool==ROTATE&&dragged&&d.axis<3 { _draw_turn(out, m, eye, d, pivot, h.reach, turn_step, u) }
+		return out
+	}
+	// the arrow that points most to the eye is drawn first
+	let order = [0, 1, 2]
+	for i in 1..3 {
+		var k = i
+		while k>0&&abs(dot(_axis(of.axes, order[k]), eye.ahead))>abs(dot(_axis(of.axes, order[k-1]), eye.ahead)) {
+			let a = order[k]
+			order[k] = order[k-1]
+			order[k-1] = a
+			k--
+		}
+	}
+	for a in order {
+		let color = d.axis==a ? _active() : _axis_color(a)
+		var tip_x = tips[2*a]
+		var tip_y = tips[2*a+1]
+		if of.tool==SCALE&&dragged&&(d.axis==WHOLE||_changes(d, a)) {
+			tip_x = h.x+(tip_x-h.x)*d.value
+			tip_y = h.y+(tip_y-h.y)*d.value
+		}
+		let dx = tip_x-h.x
+		let dy = tip_y-h.y
+		let l = math.hypotf(dx, dy)
+		if l<3.0*u { continue }
+		let ux = dx/l
+		let uy = dy/l
+		if of.tool==SCALE {
+			let b = 4.5*u
+			line(out, h.x, h.y, tip_x-ux*b, tip_y-uy*b, 2.4*u, color)
+			_quad(out, tip_x-b, tip_y-b, tip_x+b, tip_y-b, tip_x+b, tip_y+b, tip_x-b, tip_y+b, color)
+		} else { _arrow(out, h.x, h.y, tip_x, tip_y, ux, uy, min(l*0.4, 14.0*u), 5.0*u, 2.4*u, color) }
+	}
+	_draw_squares(out, m, eye, of, d, pivot, h.reach, u)
+	let size: f32 = of.tool==SCALE ? 4.5 : 3.0
+	let c = size*u
+	_quad(out, h.x-c, h.y-c, h.x+c, h.y-c, h.x+c, h.y+c, h.x-c, h.y+c, of.tool==SCALE&&d.axis==WHOLE ? _active() : rgba(235, 240, 250, 255))
+	if dragged { _draw_reading(out, m, eye, d, h, u) }
+	return out
+}
+
+// ---- the axes in the corner
+
+const CENTER = 6 // of the corner; 0..5: an arm, plus and minus of each axis
+
+value struct _Corner {
+	x, y, r: f32
+}
+
+fn _corner(w, h: f32) -> _Corner {
+	let r = math.clamp(min(w, h)*0.065, 24.0, 160.0)
+	return _Corner { x: w-r*1.75, y: r*1.75, r: r }
+}
+
+fn _basis(yaw, pitch: f32) -> HandleAxes {
+	let ahead = vec3(-math.sinf(yaw)*math.cosf(pitch), -math.sinf(pitch), -math.cosf(yaw)*math.cosf(pitch))
+	let right = vec3(math.cosf(yaw), 0.0, -math.sinf(yaw))
+	return HandleAxes { x: right, y: cross(right, ahead), z: ahead }
+}
+
+fn _arm(n: int) -> vec3 {
+	let sign: f32 = n%2==1 ? -1.0 : 1.0
+	return n/2==0 ? vec3(sign, 0.0, 0.0) : n/2==1 ? vec3(0.0, sign, 0.0) : vec3(0.0, 0.0, sign)
+}
+
+fn corner_hit(w, h, yaw, pitch, x, y: f32) -> int {
+	let g = _corner(w, h)
+	let off = math.hypotf(x-g.x, y-g.y)
+	if off>g.r*1.45 { return -1 }
+	if off<g.r*0.26 { return CENTER }
+	let b = _basis(yaw, pitch)
+	var best = -1
+	var least: f32 = 1e9
+	for n in 0..6 {
+		let a = _arm(n)
+		let d = math.hypotf(x-(g.x+dot(a, b.x)*g.r), y-(g.y-dot(a, b.y)*g.r))
+		// of two tips at one place the nearer one
+		let score = d+dot(a, b.z)*g.r*0.15
+		if d<g.r*0.42&&score<least {
+			least = score
+			best = n
+		}
+	}
+	return best
+}
+
+fn _draw_letter(out: [FlatTriangle], axis: int, x, y, u: f32, color: u32) {
+	let h = 3.6*u
+	let w = 2.4*u
+	let t = 1.6*u
+	if axis==0 {
+		line(out, x-w, y-h, x+w, y+h, t, color)
+		line(out, x+w, y-h, x-w, y+h, t, color)
+	} else if axis==1 {
+		line(out, x-w, y-h, x, y, t, color)
+		line(out, x+w, y-h, x, y, t, color)
+		line(out, x, y, x, y+h, t, color)
+	} else {
+		line(out, x-w, y-h, x+w, y-h, t, color)
+		line(out, x+w, y-h, x-w, y+h, t, color)
+		line(out, x-w, y+h, x+w, y+h, t, color)
+	}
+}
+
+fn corner_draw(w, h, yaw, pitch: f32, flat: bool) -> [FlatTriangle] {
+	let out: [FlatTriangle] = []
+	let g = _corner(w, h)
+	let u = g.r/31.0
+	_disc(out, g.x, g.y, g.r+11.0*u, rgba(27, 43, 65, 150), 32)
+	let b = _basis(yaw, pitch)
+	let order = [0, 1, 2, 3, 4, 5]
+	for i in 1..6 {
+		var k = i
+		while k>0&&dot(_arm(order[k]), b.z)>dot(_arm(order[k-1]), b.z) {
+			let a = order[k]
+			order[k] = order[k-1]
+			order[k-1] = a
+			k--
+		}
+	}
+	for n in order {
+		let a = _arm(n)
+		let minus = n%2==1
+		let color = minus ? rgba(111, 127, 150, 255) : n==0 ? rgba(232, 102, 95, 255) : n==2 ? rgba(134, 207, 108, 255) :
+		rgba(95, 151, 238, 255)
+		let ax = dot(a, b.x)*g.r
+		let ay = -dot(a, b.y)*g.r
+		let l = math.hypotf(ax, ay)
+		let tip_x = g.x+ax
+		let tip_y = g.y+ay
+		if l<=4.0*u {
+			_disc(out, tip_x, tip_y, 7.0*u, color, 16)
+			continue
+		}
+		let ux = ax/l
+		let uy = ay/l
+		_arrow(out, g.x, g.y, tip_x, tip_y, ux, uy, min(l, max(7.0*u, 15.0*u*l/g.r)), 6.0*u, 2.4*u, color)
+		if !minus { _draw_letter(out, n/2, tip_x+ux*9.0*u, tip_y+uy*9.0*u, u, color) }
+	}
+	// it changes between perspective and none, bright without it
+	let c = 6.5*u
+	_quad(out, g.x-c, g.y-c, g.x+c, g.y-c, g.x+c, g.y+c, g.x-c, g.y+c, flat ? rgba(130, 181, 255, 255) : rgba(214, 224, 240, 255))
+	return out
+}
+
+// ---- ways of the camera
+
+const ANGLE: f32 = 0.007 // of a pixel
+const STEEPEST: f32 = 1.52
+
+fn _looking(yaw, pitch: f32) -> vec3 {
+	let c = math.cosf(pitch)
+	return vec3(-math.sinf(yaw)*c, -math.sinf(pitch), -math.cosf(yaw)*c)
+}
+
+// Around the target.
+fn orbit(from: OrbitView, dx, dy: f32) -> OrbitView {
+	var v = from
+	v.yaw -= dx*ANGLE
+	v.pitch = math.clamp(v.pitch+dy*ANGLE, -STEEPEST, STEEPEST)
+	return v
+}
+
+// Around the eye, which is at `eye`.
+fn look(from: OrbitView, eye: vec3, dx, dy: f32) -> OrbitView {
+	var v = orbit(from, dx, dy)
+	let c = math.cosf(v.pitch)
+	v.target = eye-vec3(math.sinf(v.yaw)*c, math.sinf(v.pitch), math.cosf(v.yaw)*c)*v.distance
+	return v
+}
+
+// `push`: at the least distance it goes on by moving the target.
+fn zoom(from: OrbitView, wheel, least, most: f32, pushes: bool) -> OrbitView {
+	var v = from
+	let next = v.distance*math.expf(-wheel*0.035)
+	if pushes&&next<least&&wheel>0.0 {
+		v.target += _looking(v.yaw, v.pitch)*max(0.02, least*(1.0-math.expf(-wheel*0.035)))
+		v.distance = least
+		return v
+	}
+	v.distance = math.clamp(next, least, most)
+	return v
+}
+
+// Across the view.
+fn pan(from: OrbitView, dx, dy: f32) -> OrbitView {
+	var v = from
+	let speed = max(0.005, v.distance*0.0018)
+	let right = vec3(math.cosf(v.yaw), 0.0, -math.sinf(v.yaw))
+	let up = vec3(-math.sinf(v.yaw)*math.sinf(v.pitch), math.cosf(v.pitch), -math.cosf(v.yaw)*math.sinf(v.pitch))
+	v.target += right*(-dx*speed)+up*(dy*speed)
+	return v
+}
+
+extern fn remainderf(x, y: f32) -> f32
+
+// The same place of `to` that is reached from `from` by the shortest turn.
+fn nearest_turn(from, to: OrbitView) -> OrbitView {
+	var v = to
+	v.yaw = from.yaw+remainderf(to.yaw-from.yaw, TURN)
+	return v
+}
+
+// The way of the camera to another place, slow at both ends.
+const GLIDE: f32 = 0.24 // seconds
+
+fn glide(from, to: OrbitView, seconds: f32) -> OrbitView {
+	let t = math.clamp(seconds/GLIDE, 0.0, 1.0)
+	let k: f32 = t*t*(3.0-2.0*t)
+	return OrbitView {
+		target: from.target+(to.target-from.target)*k, distance: from.distance+(to.distance-from.distance)*k,
+		yaw: from.yaw+(to.yaw-from.yaw)*k, pitch: from.pitch+(to.pitch-from.pitch)*k,
+	}
+}
+
+value struct PeerLine {
+	from, to: vec3
+	faint: int
+}
+
+// Where somebody else looks in a shared session: a small pyramid at the eye, a line and a cross at the target.
+fn peer_lines(eye, at: vec3) -> [PeerLine] {
+	let out: [PeerLine] = []
+	let way = at-eye
+	let far = sqrt(dot(way, way))
+	if !(far>0.001) { return out }
+	let ahead = way*(1.0/far)
+	var right = cross(ahead, vec3(0.0, 1.0, 0.0))
+	let l = sqrt(dot(right, right))
+	right = l>1e-4 ? right*(1.0/l) : vec3(1.0, 0.0, 0.0)
+	let up = cross(right, ahead)
+	let s: f32 = math.clamp(far*0.06, 0.25, 3.0)
+	let base = eye+ahead*(s*1.6)
+	let q = [
+		base+(right+up*0.6)*s, base+(right*(-1.0)+up*0.6)*s, base+(right*(-1.0)-up*0.6)*s, base+(right-up*0.6)*s,
+	]
+	for i in 0..4 {
+		push(out, PeerLine { from: eye, to: q[i], faint: 0 })
+		push(out, PeerLine { from: q[i], to: q[(i+1)%4], faint: 0 })
+	}
+	push(out, PeerLine { from: base, to: at, faint: 1 })
+	let t: f32 = s*0.5
+	push(out, PeerLine { from: at-vec3(t, 0.0, 0.0), to: at+vec3(t, 0.0, 0.0), faint: 0 })
+	push(out, PeerLine { from: at-vec3(0.0, 0.0, t), to: at+vec3(0.0, 0.0, t), faint: 0 })
+	return out
+}
+
+// A step of moves, turns or sizes that a person typed; a wrong one changes nothing.
+fn snap_step(was, asked, least, most: f32) -> f32 = asked>0.0&&asked-asked==0.0 ? min(max(asked, least), most) : was
+
+// Is a box beside the picture? `m` as in HandleView; `margin`: how much more than the picture counts as seen.
+fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
+	for axis in 0..3 {
+		for side in 0..2 {
+			let sign: f32 = side==0 ? -1.0 : 1.0
+			let a = m[3]+sign*m[axis]
+			let b = m[7]+sign*m[4+axis]
+			let c = m[11]+sign*m[8+axis]
+			let d = m[15]+sign*m[12+axis]
+			let pad = margin*(abs(a)+abs(b)+abs(c))*max(1.0, distance)
+			if a*center.x+b*center.y+c*center.z+d+abs(a)*half.x+abs(b)*half.y+abs(c)*half.z+pad<0.0 { return true }
+		}
+	}
+	return false
+}
+
+fn walk(from: OrbitView, right, up, ahead: f32) -> OrbitView {
+	var v = from
+	let speed = max(0.025, v.distance*0.045)
+	let side = vec3(math.cosf(v.yaw), 0.0, -math.sinf(v.yaw))
+	v.target += (side*right+vec3(0.0, 1.0, 0.0)*up+_looking(v.yaw, v.pitch)*ahead)*speed
+	return v
+}
+
+// ---- places on a planet that pull: a ring for how far, a cross at the centre or, to change the size, at the right of the ring
+
+value struct Knob {
+	at: vec3
+	radius: f32
+}
+
+value struct PullDrag {
+	from, now: Knob
+	normal, start: vec3 // of the plane, and where the drag began on it
+	number: int // of the place, -1: no drag
+	sizes: int // changes the radius
+	good: int
+}
+
+fn _pull_right(eye: HandleEye) -> vec3 = _unit(cross(eye.ahead, vec3(0.0, 1.0, 0.0)))
+
+fn pull_begin(m: [f32], eye: HandleEye, all: [Knob], sizes: bool, x, y: f32) -> PullDrag {
+	let zero = vec3(0.0)
+	let nowhere = Knob { at: zero, radius: 0.0 }
+	var drag = PullDrag { from: nowhere, now: nowhere, normal: eye.ahead, start: zero, number: -1, sizes: sizes ? 1 : 0, good: 0 }
+	let right = _pull_right(eye)
+	let ray = _ray(m, eye, x, y)
+	var best: f32 = 12.0
+	for i in 0..len(all) {
+		let p = all[i]
+		var handle = p.at
+		if sizes { handle = p.at+right*p.radius }
+		let s = spot(m, eye, handle)
+		if !s.seen { continue }
+		let off = math.hypotf(x-s.x, y-s.y)
+		if off>=best { continue }
+		let hit = _plane(ray, p.at, eye.ahead)
+		if !hit.found { continue }
+		let way = hit.at-p.at
+		if sizes&&dot(way, way)<1e-6 { continue }
+		best = off
+		drag.from = p
+		drag.now = p
+		drag.start = hit.at
+		drag.number = i
+	}
+	return drag
+}
+
+fn pull_drag(m: [f32], eye: HandleEye, drag: PullDrag, x, y: f32, snap: bool) -> PullDrag {
+	var d = drag
+	d.now = d.from
+	d.good = 0
+	let hit = _plane(_ray(m, eye, x, y), d.from.at, d.normal)
+	if !hit.found { return d }
+	if d.sizes!=0 {
+		let before = d.start-d.from.at
+		let after = hit.at-d.from.at
+		var r = d.from.radius+(sqrt(dot(after, after))-sqrt(dot(before, before)))
+		if snap { r = math.roundf(r) }
+		d.now.radius = math.clamp(r, 1.0, 100000.0)
+		d.good = _finite(r) ? 1 : 0
+		return d
+	}
+	var p = d.from.at+(hit.at-d.start)
+	if snap { p = vec3(math.roundf(p.x), math.roundf(p.y), math.roundf(p.z)) }
+	d.now.at = p
+	d.good = 1
+	return d
+}
+
+// `hot`: the one that is dragged.
+fn pull_draw(m: [f32], eye: HandleEye, all: [Knob], sizes: bool, hot: int) -> [FlatTriangle] {
+	let out: [FlatTriangle] = []
+	let right = _pull_right(eye)
+	let up = _unit(cross(right, eye.ahead))
+	for n in 0..len(all) {
+		let p = all[n]
+		let color = n==hot ? rgba(255, 210, 90, 255) : rgba(100, 180, 255, 255)
+		if !spot(m, eye, p.at).seen { continue }
+		var last = Spot { x: 0.0, y: 0.0, seen: false }
+		for i in 0..33 {
+			let angle = TURN*f32(i)/32.0
+			let s = spot(m, eye, p.at+(right*math.cosf(angle)+up*math.sinf(angle))*p.radius)
+			if s.seen&&last.seen { line(out, last.x, last.y, s.x, s.y, 1.2, color) }
+			last = s
+		}
+		var handle = p.at
+		if sizes { handle = p.at+right*p.radius }
+		let c = spot(m, eye, handle)
+		if !c.seen { continue }
+		line(out, c.x-6.0, c.y, c.x+6.0, c.y, 3.0, color)
+		line(out, c.x, c.y-6.0, c.x, c.y+6.0, 3.0, color)
+	}
+	return out
+}
+
+fn _said(s: [int]) -> str {
+	let bytes: [u8] = []
+	for c in s { push(bytes, c) }
+	return str(bytes)
+}
+
+test "readings leave zeros away" {
+	assert _said(_number(1.25, true))=="+1.25"
+	assert _said(_number(-2.0, true))=="-2"
+	assert _said(_number(0.5, false))=="0.5"
+	assert _said(_number(-0.001, true))=="0"
+	assert _said(_letters(15.0, 1, true))=="+15"
+	assert _said(_letters(-0.04, 1, true))=="-0"
+	assert _said(_letters(0.125, 2, true))=="+0.12"
+}
+
+test "a zoom at the least distance goes on" {
+	let v = zoom(OrbitView { target: vec3(0.0), distance: 2.0, yaw: 0.0, pitch: 0.0 }, 1.0, 2.0, 100.0, true)
+	assert v.distance==2.0
+	assert v.target.z<0.0
+}

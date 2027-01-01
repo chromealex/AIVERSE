@@ -1,0 +1,858 @@
+// Trees of TERRAWEAVE as skeletons, in whole numbers, so that every machine grows the same tree from the same seed and colliders
+// may use it. `grow` lets branches reach for points of light in the outline of a crown (space colonization, Runions, Lane and
+// Prusinkiewicz 2007); a branch is as thick as the shoots that it feeds. `recipe` is the older tree of trunk, limbs and twigs, and
+// `aged` takes from a tree what an old or dead one has lost. The C++ is in engine/world/TerraWeaveArbor*.h.
+//
+// GPU-TWIN: exempt. Made once for each tree when a place loads; each branch depends on the ones before it.
+use real
+
+const ROUND = 0
+const UMBRELLA = 1
+const WHORLED = 2
+const BUSH = 3
+const PALM = 4
+
+const ONE: long = 4096 // the length of a direction
+const GOLDEN: long = 25033 // the golden angle; 65536 is a turn
+
+// Lengths end in _cm, shares in 1/1000. C++ says more about each: ArborGrowthForm. The rows of `species` have this order.
+struct Form {
+	crown, height_cm, crown_cm, trunk_cm, crown_base, bole: long
+	masses, mass, lights, hollow: long
+	limbs, limb_length, limb_rise, step_cm, wander, droop, lean: long
+	twigs, twig_cm, twig_rise: long
+	boughs, whorl_cm, bough_rise, taper: long
+}
+
+const FORM = 24 // numbers of a form in a row
+
+fn form_of(r: [int]) -> Form {
+	return Form {
+		crown: r[0], height_cm: r[1], crown_cm: r[2], trunk_cm: r[3], crown_base: r[4], bole: r[5],
+		masses: r[6], mass: r[7], lights: r[8], hollow: r[9],
+		limbs: r[10], limb_length: r[11], limb_rise: r[12], step_cm: r[13], wander: r[14], droop: r[15], lean: r[16],
+		twigs: r[17], twig_cm: r[18], twig_rise: r[19],
+		boughs: r[20], whorl_cm: r[21], bough_rise: r[22], taper: r[23]
+	}
+}
+
+fn _in(v, low, high: long) -> bool = v>=low&&v<=high
+
+fn sound(f: Form) -> bool {
+	return _in(f.crown, ROUND, PALM)&&_in(f.height_cm, 20, 12000)&&_in(f.crown_cm, 5, 6000)&&_in(f.trunk_cm, 1, 1500)&&
+		_in(f.crown_base, 0, 950)&&_in(f.bole, 0, 950)&&_in(f.masses, 1, 64)&&_in(f.mass, 50, 1000)&&_in(f.lights, 8, 20000)&&
+		_in(f.hollow, 0, 990)&&_in(f.limbs, 1, 48)&&_in(f.limb_length, 0, 1000)&&_in(f.limb_rise, 0, 8000)&&
+		_in(f.step_cm, 1, 200)&&f.height_cm/f.step_cm<=2000&&_in(f.wander, 0, 600)&&_in(f.droop, 0, 1000)&&_in(f.lean, 0, 500)&&
+		_in(f.twigs, 0, 4)&&_in(f.twig_cm, 2, 400)&&_in(f.twig_rise, 0, 2000)&&_in(f.boughs, 1, 16)&&_in(f.whorl_cm, 5, 1000)&&
+		_in(f.bough_rise, 0, 2000)&&_in(f.taper, 200, 2000)
+}
+
+// The form of a species at the size that a profile asks for, or nothing for a bad size. Detail follows the size, so a sapling is no
+// small copy of an old tree: buds stay about as far apart as in life, and there are fewer shoots.
+fn sized(row: [int], low, high, trunk, crown, kind: long, seed: u64) -> [int] {
+	if low<100||high<low||high>12000||trunk<=0||!_in(crown, 0, 6000) { return [] }
+	let out = copy(row)
+	let natural: long = row[1]
+	let height = low+long(mix(seed^u64(kind)<<32^0x67726f77)%u64(high-low+1))
+	let mean = (low+high)/2
+	let half = (natural+height)/2
+	out[1] = int(height)
+	out[2] = int(crown>0 ? max(20, crown*height/mean) : max(20, row[2]*height/natural))
+	out[3] = int(min(max(trunk*height/mean, 1), height/12))
+	out[8] = int(min(max(row[8]*height/natural, 500), 9000))
+	out[13] = int(max(2, row[13]*half/natural))
+	out[18] = int(max(3, row[18]*half/natural))
+	if row[21]>0 { out[21] = int(max(8, row[21]*half/natural)) }
+	return out
+}
+
+fn mix(n: u64) -> u64 {
+	var x = (n^(n>>30))*u64(0xbf58476d1ce4e5b9)
+	x = (x^(x>>27))*u64(0x94d049bb133111eb)
+	return x^(x>>31)
+}
+
+const _STRIDE: u64 = 0x9e3779b97f4a7c15
+
+struct _Dice {
+	state: u64
+}
+
+fn _next(d: _Dice) -> u64 {
+	d.state += _STRIDE
+	return mix(d.state)
+}
+
+fn _roll(d: _Dice, low, high: long) -> long = low+long(_next(d)%u64(high-low+1))
+
+value struct Spot {
+	x, y, z: long // mm, y up
+}
+
+fn _at(x, y, z: long) -> Spot = Spot { x, y, z }
+fn +(a: Spot, b: Spot) -> Spot = Spot { x: a.x+b.x, y: a.y+b.y, z: a.z+b.z }
+fn -(a: Spot, b: Spot) -> Spot = Spot { x: a.x-b.x, y: a.y-b.y, z: a.z-b.z }
+fn _part(a: Spot, n, d: long) -> Spot = Spot { x: a.x*n/d, y: a.y*n/d, z: a.z*n/d }
+
+fn _root(n: long) -> long = n<=0 ? 0 : long(real._square_root(u64(n)))
+
+fn _unit(v: Spot) -> Spot {
+	let l = _root(v.x*v.x+v.y*v.y+v.z*v.z)
+	return l==0 ? _at(0, ONE, 0) : _part(v, ONE, l)
+}
+
+// The sine after Bhaskara, against ONE.
+fn _sine(turn: long) -> long {
+	let a = turn&32767
+	let q = a*(32768-a)
+	let s = 16*q*ONE/(5368709120-4*q)
+	return turn&32768!=0 ? -s : s
+}
+
+fn _cosine(turn: long) -> long = _sine(turn+16384)
+
+fn _wobble(d: _Dice, share: long) -> long {
+	let a = _roll(d, -ONE, ONE)
+	let b = _roll(d, -ONE, ONE)
+	return (a+b+_roll(d, -ONE, ONE))*share/1700
+}
+
+fn _jitter(d: _Dice, share: long) -> Spot {
+	let x = _wobble(d, share)
+	let y = _wobble(d, share)
+	return _at(x, y, _wobble(d, share))
+}
+
+fn _any_way(d: _Dice) -> Spot {
+	while true {
+		let x = _roll(d, -ONE, ONE)
+		let y = _roll(d, -ONE, ONE)
+		let z = _roll(d, -ONE, ONE)
+		let l = x*x+y*y+z*z
+		if l>ONE*16&&l<=ONE*ONE { return _unit(_at(x, y, z)) }
+	}
+	return _at(0, ONE, 0)
+}
+
+// Nodes in the order in which they grew; a parent comes before its children.
+struct Wood {
+	x, y, z, parent, children: [int]
+	load: [int] // shoots that are fed through a node
+	radius: [int] // in 1/1000 mm
+	chain: [int]
+	links: [int] // the nodes of each chain from fork to tip; the first node of a side branch is one of its parent
+	starts: [int] // where each chain starts in `links`, and the end of the last
+	chain_parent: [int]
+}
+
+fn _empty() -> Wood {
+	return Wood { x: [], y: [], z: [], parent: [], children: [], load: [], radius: [], chain: [], links: [], starts: [], chain_parent: [] }
+}
+
+fn _place(w: Wood, i: int) -> Spot = _at(w.x[i], w.y[i], w.z[i])
+
+fn chains(w: Wood) -> int = len(w.chain_parent)
+
+fn chain_nodes(w: Wood, c: int) -> [int] = w.links[w.starts[c]..w.starts[c+1]]
+
+fn _add(w: Wood, p: Spot, parent: int) -> int {
+	push(w.x, int(p.x))
+	push(w.y, int(p.y))
+	push(w.z, int(p.z))
+	push(w.parent, parent)
+	push(w.children, 0)
+	if parent>=0 { w.children[parent] += 1 }
+	return len(w.x)-1
+}
+
+// Grows wood of this length from the node `parent`, which bends towards `pull` for each metre. Gives the last node.
+fn _line(w: Wood, dice: _Dice, start: Spot, parent: int, way: Spot, length, step, wander: long, pull: Spot) -> int {
+	var d = _unit(way)
+	var p = start
+	var last = parent
+	let bend = _part(pull, step, 1000)
+	for i in 0..max(1, (length+step/2)/step) {
+		d = _unit(d+_jitter(dice, wander)+bend)
+		p = p+_part(d, step, ONE)
+		last = _add(w, p, last)
+	}
+	return last
+}
+
+const _FAR: long = 9223372036854775807
+const FULL = 4 // children that a node can have
+
+// Nodes grow towards the lights that see them as the nearest wood, until every light is reached.
+fn _colonize(w: Wood, dice: _Dice, lights: [Spot], step, reach, kill, droop, wander: long) {
+	let far = array(len(lights), _FAR) // squared, to the nearest node
+	let near = array(len(lights), -1)
+	let seen = array(len(lights), 0) // nodes before this one are compared already
+	let sum: [Spot] = []
+	let pulled: [bool] = []
+	var many = len(lights)
+	for round in 0..320 {
+		if many==0 { return }
+		let end = len(w.x)
+		var keep = 0
+		for i in 0..many {
+			let light = lights[i]
+			var best = far[i]
+			var node = near[i]
+			for k in seen[i]..end {
+				if w.children[k]>=FULL { continue }
+				let x = light.x-w.x[k]
+				let y = light.y-w.y[k]
+				let z = light.z-w.z[k]
+				let d = x*x+y*y+z*z
+				if d<best {
+					best = d
+					node = k
+				}
+			}
+			if round>0&&best<kill*kill { continue }
+			lights[keep] = light
+			far[keep] = best
+			near[keep] = node
+			seen[keep] = end
+			keep += 1
+		}
+		many = keep
+		while len(sum)<end {
+			push(sum, _at(0, 0, 0))
+			push(pulled, false)
+		}
+		var some = false
+		for i in 0..many {
+			let n = near[i]
+			if n<0||far[i]>=reach*reach { continue }
+			sum[n] = sum[n]+_unit(lights[i]-_place(w, n))
+			pulled[n] = true
+			some = true
+		}
+		if !some { return }
+		for n in 0..end {
+			if !pulled[n] { continue }
+			let up = w.parent[n]
+			let here = _place(w, n)
+			var q = _unit(_unit(sum[n])+_jitter(dice, wander)+_at(0, -droop*ONE/1000, 0))
+			if up>=0 { q = _unit(q+_part(_unit(here-_place(w, up)), 55, 100)) }
+			if w.children[n]<FULL { _add(w, here+_part(q, step, ONE), n) }
+			sum[n] = _at(0, 0, 0)
+			pulled[n] = false
+		}
+		// A full node hands its lights to the wood that grew around it.
+		for i in 0..many {
+			if near[i]>=0&&w.children[near[i]]>=FULL {
+				far[i] = _FAR
+				near[i] = -1
+				seen[i] = 0
+			}
+		}
+	}
+}
+
+value struct _Clump {
+	middle: Spot
+	wide, high: long
+}
+
+// Points of light in a crown made of rounded clumps, most of them near its skin.
+fn _crown_lights(dice: _Dice, f: Form, tall, wide: long) -> [Spot] {
+	let low = tall*f.crown_base/1000
+	let half = (tall-low)/2
+	let count = f.masses
+	let clumps: [_Clump] = []
+	let first = _roll(dice, 0, 65535)
+	for k in 0..count {
+		let turn = first+k*GOLDEN+_roll(dice, -4000, 4000)
+		let size = f.mass*_roll(dice, 820, 1200)/1000
+		if f.crown==UMBRELLA {
+			// One layer of flat pads, the outer ones a little lower.
+			let r = wide*_root((2*k+1)*1000000/(2*count))/1000*80/100
+			let edge = r*r/max(wide, 1)*10/100
+			let y = tall-half*80/100-edge-_roll(dice, 0, half*70/100)
+			let middle = _at(_cosine(turn)*r/ONE, y, _sine(turn)*r/ONE)
+			push(clumps, _Clump { middle, wide: wide*size/1000, high: half*_roll(dice, 50, 72)/100 })
+			continue
+		}
+		let y = ONE-(2*k+1)*ONE/count
+		let ring = _root(ONE*ONE-y*y)
+		let away = _roll(dice, 560, 800)
+		let middle = _at(_cosine(turn)*ring/ONE*wide/ONE*away/1000, low+half+y*half/ONE*away*95/100000, _sine(turn)*ring/ONE*wide/ONE*away/1000)
+		push(clumps, _Clump { middle, wide: wide*size/1000, high: half*size/1000 })
+	}
+	let lights: [Spot] = []
+	var tries: long = 0
+	while len(lights)<f.lights&&tries<f.lights*4 {
+		tries += 1
+		let c = clumps[int(_next(dice)%u64(len(clumps)))]
+		let d = _any_way(dice)
+		let r = _root(_roll(dice, f.hollow*f.hollow, 1000000))
+		let v = c.middle+_at(d.x*r/1000*c.wide/ONE, d.y*r/1000*c.high/ONE, d.z*r/1000*c.wide/ONE)
+		if v.y>low*85/100&&v.y<tall { push(lights, v) }
+	}
+	return lights
+}
+
+let _NONE = Spot { x: 0, y: 0, z: 0 }
+
+// One stem that leaves the ground at a slant and straightens, then fronds by the golden angle: the young ones stand, the old ones
+// hang below the bud. Gives the bud, the last node of the trunk.
+fn _palm(w: Wood, dice: _Dice, f: Form, foot: int, up: Spot, tall, wide, step, lean: long) -> int {
+	let bole = tall*f.bole/1000
+	let heart = max(step*2, f.trunk_cm*36)
+	let first = _roll(dice, 0, 65535)
+	let slant = lean*_roll(dice, 400, 1000)/1000
+	let start = _add(w, _NONE, foot)
+	let way = _at(_cosine(first)*slant/ONE, ONE, _sine(first)*slant/ONE)
+	var top = _line(w, dice, _NONE, start, way, bole-heart, step, 9, _at(0, ONE*3000/max(1, bole), 0))
+	let seats = [top]
+	let bit = max(20, heart/8)
+	for k in 0..8 {
+		top = _line(w, dice, _place(w, top), top, up, bit, bit, 0, _NONE)
+		push(seats, top)
+	}
+	let around = _roll(dice, 0, 65535)
+	let count = f.limbs
+	for i in 0..count {
+		let age = 1000-i*1000/max(1, count-1) // 1000 is the oldest
+		let turn = around+i*GOLDEN+_roll(dice, -2500, 2500)
+		let rise = 14600-age*17600/1000+_roll(dice, -1200, 1200)
+		let share = min(1000, 560+(1000-max(0, 700-age*2))*440/1000)
+		let length = wide*118/100*share/1000*_roll(dice, 900, 1080)/1000
+		let fine = max(10, length/16)
+		let sag = f.droop*ONE/max(1, length)*_roll(dice, 800, 1200)/1000
+		let seat = seats[int(i*8/count)]
+		let out = _at(_cosine(turn)*_cosine(rise)/ONE, _sine(rise), _sine(turn)*_cosine(rise)/ONE)
+		_line(w, dice, _place(w, seat), seat, out, length, fine, 14, _at(0, -sag, 0))
+	}
+	return top
+}
+
+// A conifer: whorls of boughs on a straight trunk.
+fn _whorls(w: Wood, dice: _Dice, f: Form, foot: int, up: Spot, tall, wide, step: long) {
+	let trunk = [_add(w, _NONE, foot)]
+	while w.y[trunk[len(trunk)-1]]<tall-step {
+		let last = trunk[len(trunk)-1]
+		push(trunk, _line(w, dice, _place(w, last), last, up, step, step, 12, _NONE))
+	}
+	let base = tall*f.crown_base/1000
+	var y = base
+	var turn = _roll(dice, 0, 65535)
+	let fine = min(step, 260)
+	while y<tall*985/1000 {
+		let above = (tall-y)*1000/max(1, tall-base) // 1000 at the lowest whorl
+		// above^taper as a blend of a straight cone and a round shoulder
+		let round = _root(above*(2000-above))
+		let cone = (above*f.taper+round*(1000-min(1000, f.taper)))/1000
+		let young = min(1000, 620+(1000-above)*4)
+		for j in 0..f.boughs+_roll(dice, -1, 1) {
+			turn += GOLDEN+_roll(dice, -3000, 3000)
+			let h = y+_roll(dice, -f.whorl_cm*3, f.whorl_cm*3)
+			let seat = trunk[int(min(len(trunk)-1, max(0, h)/step))]
+			let length = wide*cone/1000*young/1000*_roll(dice, 700, 1100)/1000+120
+			let rise = f.bough_rise+(1000-above)*420/1000-above*f.droop/1000
+			let first = len(w.x)
+			// Weight bends a bough down, light lifts its tip again.
+			_line(w, dice, _place(w, seat), seat, _at(_cosine(turn), rise*ONE/1000, _sine(turn)), length, fine, f.wander/4, _at(0, ONE*9/100, 0))
+			let last = len(w.x)
+			for k in first..last {
+				let n = k-first
+				if n%2!=0&&length>700 { continue }
+				let t = long(n)*1000/max(1, last-first)
+				let here = _place(w, k)
+				let along = _unit(here-_place(w, w.parent[k]))
+				let side: long = n/2%2!=0 ? 1 : -1
+				let across = _unit(_at(-along.z*side, 0, along.x*side))
+				let reach = max(fine, length*40/100*(1000-t*70/100)/1000*min(1000, 350+t*4)/1000)
+				_line(w, dice, here, k, _part(along, 75, 100)+across+_at(0, -ONE*8/100, 0), reach, fine, f.wander/3, _at(0, -ONE*5/100, 0))
+			}
+		}
+		y += f.whorl_cm*10*(420+620*above/1000)/1000
+	}
+}
+
+// A bole that forks into limbs, whose shoots reach for the light; a bush has its limbs from the ground.
+fn _broad(w: Wood, dice: _Dice, f: Form, foot: int, up: Spot, tall, wide, step: long) {
+	let root = _add(w, _NONE, foot)
+	let bush = f.crown==BUSH
+	let bole = tall*(f.bole>0 ? f.bole : f.crown_base)/1000
+	var top = root
+	if !bush&&bole<=tall/2 {
+		top = _line(w, dice, _NONE, root, up, bole, step, 40, _NONE)
+	} else if !bush { // a stem through the crown keeps to its middle
+		var d = up
+		while w.y[top]<bole {
+			let p = _place(w, top)
+			d = _unit(d+_jitter(dice, 40)+_at(-p.x*ONE/(tall/4), ONE/10, -p.z*ONE/(tall/4)))
+			top = _add(w, p+_part(d, step, ONE), top)
+		}
+	}
+	let first = _roll(dice, 0, 65535)
+	for i in 0..f.limbs {
+		let turn = first+i*(bush ? GOLDEN : 65536/f.limbs)+_roll(dice, -5000, 5000)
+		var from = top
+		if !bush {
+			for k in 0..i*5%7 {
+				if w.parent[from]<=root { break }
+				from = w.parent[from]
+			}
+		}
+		var rise = f.limb_rise*_roll(dice, 75, 130)/100
+		let length = tall*f.limb_length/1000*_roll(dice, 80, 120)/100
+		// The higher the crown for its width, the steeper its limbs: a tip outside of the leaves would stay bare.
+		if f.crown==ROUND {
+			let low = tall*f.crown_base/1000
+			let half = max(1, (tall-low)/2)
+			while rise<4000 {
+				let tip = _place(w, from)+_part(_unit(_at(_cosine(turn), rise*ONE/1000, _sine(turn))), length, ONE)
+				let away = _root(tip.x*tip.x+tip.z*tip.z)*1000/wide
+				let lift = (tip.y-low-half)*1000/half
+				if away*away+lift*lift<760000 { break }
+				rise += 100
+			}
+		}
+		_line(w, dice, _place(w, from), from, _at(_cosine(turn), rise*ONE/1000, _sine(turn)), length, step, f.wander*6/10, _at(0, ONE*6/100, 0))
+	}
+	let lights = _crown_lights(dice, f, tall, wide)
+	_colonize(w, dice, lights, step, max(wide*12/10, step*10), step*14/10, f.droop, f.wander)
+}
+
+// Leafy twigs on the sides of the outer wood: there a real crown keeps its leaves.
+fn _twigs(w: Wood, dice: _Dice, f: Form) {
+	let grown = len(w.x)
+	let depth = array(grown, 0)
+	var i = grown-1
+	while i>0 {
+		let p = w.parent[i]
+		depth[p] = max(depth[p], depth[i]+1)
+		i -= 1
+	}
+	let length = f.twig_cm*10
+	let bit = max(20, length/3)
+	for n in 2..grown {
+		if depth[n]>5||w.parent[n]<0 { continue }
+		let here = _place(w, n)
+		let along = _unit(here-_place(w, w.parent[n]))
+		let side = _unit(_at(-along.z, 0, along.x))
+		let over = _unit(_at(side.y*along.z-side.z*along.y, side.z*along.x-side.x*along.z, side.x*along.y-side.y*along.x))
+		for k in 0..f.twigs {
+			let a = n*GOLDEN+k*65536/f.twigs+_roll(dice, -5000, 5000)
+			let around = _part(side, _cosine(a), ONE)+_part(over, _sine(a), ONE)
+			let way = around+_part(along, 80, 100)+_at(0, f.twig_rise*ONE/1000, 0)
+			_line(w, dice, here, n, way, length*_roll(dice, 65, 120)/100, bit, f.wander/2, _at(0, -f.droop*ONE/400, 0))
+		}
+	}
+}
+
+// Cross sections add up from the shoots to the foot.
+fn _thicken(w: Wood, f: Form, bud: int) {
+	let n = len(w.x)
+	w.load = array(n, 0)
+	if bud>=0 { w.load[bud] = n } // the trunk ends in its bud, not in a frond
+	var i = n-1
+	while i>=0 {
+		w.load[i] = max(w.load[i], 1)
+		if i>0 { w.load[w.parent[i]] += w.load[i] }
+		i -= 1
+	}
+	let trunk = f.trunk_cm*10000
+	let total = w.load[0]
+	w.radius = map(w.load, l => int(max(900, trunk*_root(long(l)*1000000/total)/1000)))
+	if bud<0 { return }
+	// A palm does not thicken: the trunk and the stalks of the leaves have a taper of their own.
+	let top = max(1, w.y[bud])
+	let stem = array(n, false)
+	i = bud
+	while i>=0 {
+		stem[i] = true
+		i = w.parent[i]
+	}
+	i = 0
+	while i<n {
+		if stem[i] {
+			w.radius[i] = int(trunk*(1000-260*long(max(0, w.y[i]))/top)/1000)
+			i += 1
+			continue
+		}
+		let first = i // one frond is one run of nodes
+		var end = i
+		while end+1<n&&w.parent[end+1]==end { end += 1 }
+		while i<=end {
+			let t = long(i-first)*1000/max(1, end-first)
+			w.radius[i] = int(max(900, trunk*(190-150*t/1000+max(0, 130-t)*2)/1000))
+			i += 1
+		}
+	}
+}
+
+// Branches: the thickest child goes on, the others start their own.
+fn _branches(w: Wood) {
+	let n = len(w.x)
+	let child = array(n, -1) // the first one, then `beside`, in the order of their numbers
+	let beside = array(n, -1)
+	var i = n-1
+	while i>0 {
+		beside[i] = child[w.parent[i]]
+		child[w.parent[i]] = i
+		i -= 1
+	}
+	w.chain = array(n, -1)
+	let first = [0]
+	var id = 0
+	while id<len(first) {
+		let parent = w.parent[first[id]]
+		push(w.chain_parent, parent<0 ? -1 : w.chain[parent])
+		push(w.starts, len(w.links))
+		if parent>=0 { push(w.links, parent) }
+		var node = first[id]
+		while node>=0 {
+			push(w.links, node)
+			w.chain[node] = id
+			var main = child[node]
+			var c = main
+			while c>=0 {
+				if w.load[c]>w.load[main] { main = c }
+				c = beside[c]
+			}
+			c = child[node]
+			while c>=0 {
+				if c!=main { push(first, c) }
+				c = beside[c]
+			}
+			node = main
+		}
+		id += 1
+	}
+	push(w.starts, len(w.links))
+}
+
+fn grow(f: Form, seed: u64) -> Wood {
+	let w = _empty()
+	let dice = _Dice { state: mix(seed^u64(0xa4b0e6d1f35c2978)) }
+	let tall = f.height_cm*10
+	let wide = f.crown_cm*10
+	let step = f.step_cm*10
+	let lean = f.lean*ONE/1000
+	let east = _roll(dice, -lean, lean)
+	let up = _at(east, ONE, _roll(dice, -lean, lean))
+	let foot = _add(w, _at(0, -step*3/4, 0), -1)
+	var bud = -1
+	if f.crown==PALM {
+		bud = _palm(w, dice, f, foot, up, tall, wide, step, lean)
+	} else {
+		if f.crown==WHORLED { _whorls(w, dice, f, foot, up, tall, wide, step) } else { _broad(w, dice, f, foot, up, tall, wide, step) }
+		if f.twigs>0 { _twigs(w, dice, f) }
+	}
+	_thicken(w, f, bud)
+	_branches(w)
+	return w
+}
+
+const NODE = 8 // x, y, z, parent, children, load, radius, chain
+
+// One list for C++: how many nodes and chains; each number of all nodes; the parents of the chains, where each starts and all `links`.
+fn row(w: Wood) -> [int] {
+	let out = [len(w.x), chains(w)]
+	for part in [w.x, w.y, w.z, w.parent, w.children, w.load, w.radius, w.chain, w.chain_parent, w.starts, w.links] { for n in part { push(out, n) } }
+	return out
+}
+
+// Skeletons, as C++ has them: TreeBranch and LeafCluster. All in cm.
+value struct Bough {
+	x0, y0, z0, x1, y1, z1: int
+	from, to: int // radius at both ends
+	parent: int
+}
+
+value struct Tuft {
+	x, y, z, radius: int
+	bits, branch: int // random bits, branch that it grows on
+}
+
+fn _cm(mm: int) -> int = mm>=0 ? (mm+5)/10 : (mm-5)/10
+
+// Writes the `most` thickest branches, the trunk first, and gives how many they are, at most one more than `most`. `owner` gets for
+// each chain the branch that it belongs to: its own, or that of its parent.
+fn thick(w: Wood, seed: u64, most: int, owner: [int], branches: [Bough], leaves: [Tuft]) -> int {
+	let count = chains(w)
+	var many = 0
+	let loads = map(range(0, count), c => w.load[w.links[min(w.starts[c]+1, w.starts[c+1]-1)]])
+	var least = 0
+	if count>most {
+		let sorted = copy(loads)
+		sort(sorted)
+		least = sorted[count-1-most]+1
+	}
+	for i in 0..count {
+		let parent = w.chain_parent[i]<0 ? -1 : owner[w.chain_parent[i]]
+		if i>0&&loads[i]<least {
+			owner[i] = parent
+			continue
+		}
+		let last = w.starts[i+1]-1
+		let a = w.links[w.starts[i]]
+		let b = w.links[last]
+		let r = w.radius[w.links[min(w.starts[i]+1, last)]]
+		owner[i] = many
+		let x = _cm(w.x[b])
+		let y = _cm(w.y[b])
+		let z = _cm(w.z[b])
+		branches[many] = Bough {
+			x0: _cm(w.x[a]), y0: i>0 ? _cm(w.y[a]) : 0, z0: _cm(w.z[a]), x1: x, y1: y, z1: z,
+			from: max(1, (r+5000)/10000), to: max(1, (w.radius[b]+5000)/10000), parent
+		}
+		leaves[many] = Tuft { x, y, z, radius: 60, bits: unchecked(int(mix(seed^u64(i+1)*104729)>>32)), branch: many }
+		many += 1
+	}
+	return many
+}
+
+// A growth from the list of `row`.
+fn of_row(r: [int]) -> Wood {
+	let n = r[0]
+	let c = 2+NODE*n
+	let m = r[1]
+	return Wood {
+		x: r[2..2+n], y: r[2+n..2+2*n], z: r[2+2*n..2+3*n], parent: r[2+3*n..2+4*n], children: r[2+4*n..2+5*n], load: r[2+5*n..2+6*n],
+		radius: r[2+6*n..2+7*n], chain: r[2+7*n..c], chain_parent: r[c..c+m], starts: r[c+m..c+2*m+1], links: r[c+2*m+1..]
+	}
+}
+
+// A tree by the recipe of a TreeProfile.
+struct Recipe {
+	low, high, trunk, crown_start, limbs, limb_length, limb_rise, leaf: long
+	shape, whorl: long
+	round_conifer: bool
+	twigs, droop: long
+	round_crown: bool
+	fine_twigs, habit, roundness, tip_droop: long
+}
+
+fn recipe_of(r: [int]) -> Recipe {
+	return Recipe {
+		low: r[0], high: r[1], trunk: r[2], crown_start: r[3], limbs: r[4], limb_length: r[5], limb_rise: r[6], leaf: r[7],
+		shape: r[8], whorl: r[9], round_conifer: r[10]!=0, twigs: r[11], droop: r[12], round_crown: r[13]!=0,
+		fine_twigs: r[14], habit: r[15], roundness: r[16], tip_droop: r[17]
+	}
+}
+
+const BROADLEAF = 0
+const CONIFER = 1
+const COLUMN = 2
+const NEAR = 0 // detail: all limbs, half of them, a quarter, none
+const MIDDLE = 1
+const DISTANT = 2
+const PICTURE = 3
+
+fn sound_recipe(r: Recipe) -> bool {
+	return r.low>=100&&r.high>=r.low&&r.high<=100000&&_in(r.trunk, 1, r.low/2)&&_in(r.limbs, 0, 256)&&_in(r.crown_start, 0, 999)&&
+		_in(r.limb_length, 0, 2000)&&_in(r.limb_rise, 0, 2000)&&_in(r.leaf, 0, 100000)&&_in(r.twigs, 0, 4)&&_in(r.fine_twigs, 0, 3)&&
+		_in(r.droop, 0, 2000)&&_in(r.tip_droop, 0, 2000)&&_in(r.roundness, 0, 1000)&&_in(r.habit, 0, 2)&&_in(r.shape, BROADLEAF, COLUMN)&&
+		(r.whorl==0||_in(r.whorl, 2, 8)&&r.shape==CONIFER)&&(!r.round_conifer||r.shape==CONIFER)
+}
+
+let _CIRCLE = [
+	32767, 30273, 23170, 12539, 0, -12539, -23170, -30273, -32767, -30273, -23170, -12539, 0, 12539, 23170, 30273
+]
+
+struct _Tree {
+	seed: u64
+	tall: long
+	branches: [Bough]
+	leaves: [Tuft]
+	many, tufts: int // how many of each are made
+}
+
+fn _wood(t: _Tree, x0, y0, z0, x1, y1, z1, from, to: long, parent: int) {
+	t.branches[t.many] = Bough {
+		x0: int(x0), y0: int(y0), z0: int(z0), x1: int(x1), y1: int(y1), z1: int(z1), from: int(from), to: int(to), parent
+	}
+	t.many += 1
+}
+
+fn _leaf(t: _Tree, x, y, z, radius: long, bits: u64, branch: int) {
+	t.leaves[t.tufts] = Tuft { x: int(x), y: int(y), z: int(z), radius: int(radius), bits: unchecked(int(bits)), branch }
+	t.tufts += 1
+}
+
+value struct Size {
+	height, crown: int // in cm; the width is at most this
+	branches, leaves: int
+}
+
+fn _limbs(r: Recipe, detail: int) -> long = detail==NEAR ? r.limbs : detail==MIDDLE ? (r.limbs+1)/2 : (r.limbs+3)/4
+fn _seed(kind: long, key: u64) -> u64 = mix(key^u64(kind)<<32)
+fn _tall(r: Recipe, seed: u64) -> long = r.low+long(seed%u64(r.high-r.low+1))
+
+// How large the tree is and how much of it there will be; a height of 0 for a bad recipe.
+fn recipe_size(r: Recipe, kind: long, key: u64, detail: int) -> Size {
+	if !sound_recipe(r) { return Size { height: 0, crown: 0, branches: 0, leaves: 0 } }
+	let tall = _tall(r, _seed(kind, key))
+	let wide = tall*r.limb_length*(r.fine_twigs>0 ? 3 : r.twigs>0 ? 2 : 1)/1000+r.leaf
+	let branches = detail==PICTURE ? 0 : int(1+_limbs(r, detail)*(1+r.twigs*(1+r.fine_twigs)))
+	return Size { height: int(tall), crown: int(wide), branches, leaves: max(0, branches-1)*(detail==NEAR ? 2 : 1) }
+}
+
+// Fills lists of the size that recipe_size gave.
+fn recipe(r: Recipe, kind: long, key: u64, detail: int, branches: [Bough], leaves: [Tuft]) {
+	let seed = _seed(kind, key)
+	let tall = _tall(r, seed)
+	let t = _Tree { seed, tall, branches, leaves, many: 0, tufts: 0 }
+	let count = _limbs(r, detail)
+	_wood(t, 0, 0, 0, 0, tall, 0, r.trunk, max(1, r.trunk/12), -1)
+	let base = tall*r.crown_start/1000
+	let crown = tall-base
+	for i in 0..count {
+		// A hash for each branch, so that another detail moves no other branch.
+		let h = mix(seed+u64(i)*_STRIDE)
+		var dx = long(h&0xffff)-32768
+		var dz = long(h>>16&0xffff)-32768
+		var y = base+crown*(2*i+1)/(2*count)
+		if r.round_crown { y = base+crown*(40+(i*880+long((h>>24)%601))/count)/1000 }
+		if r.whorl>0 {
+			let whorl = i/r.whorl
+			let whorls = (count+r.whorl-1)/r.whorl
+			let turn = int(mix(seed^u64(whorl)*u64(0xd1b54a32d192ed03))%16)+int(i%r.whorl*16/r.whorl)
+			dx = _CIRCLE[turn%16]+long(h%3601)-1800
+			dz = _CIRCLE[(turn+12)%16]+long((h>>16)%3601)-1800
+			// Shorter steps near the young top.
+			let step = 2*whorl+1
+			let total = 2*whorls
+			y = base+crown*step*(3*total-step)/(2*total*total)+crown/whorls*(long((h>>40)%201)-100)/1200
+			y = min(max(y, base), tall-1)
+		}
+		let full = r.whorl>0 ? 32768 : max(1, max(abs(dx), abs(dz)))
+		let rest = tall-y
+		var outline = rest
+		if (r.round_conifer||r.round_crown)&&crown>0 {
+			let up = y-base
+			outline = (rest*(1000-r.roundness)+4*up*(crown-up)/crown*r.roundness)/1000
+		}
+		var length = outline*r.limb_length/1000
+		if r.shape==CONIFER { length = length*80/100 }
+		if r.shape==COLUMN { length = length*35/100 }
+		length = length*(850+long((h>>32)%301))/1000
+		let x1 = dx*length/full
+		let z1 = dz*length/full
+		var y1 = min(tall+r.leaf, y+length*(r.limb_rise-r.droop)/1000)
+		if r.round_crown { y1 = max(r.leaf*2, y+rest*min(max(r.limb_rise+long((h>>40)%701)-450, -150), 550)/1000) } else if r.droop>0 { y1 = max(y1, r.leaf*2) }
+		let radius = max(1, r.trunk*rest/tall)
+		_wood(t, 0, y, 0, x1, y1, z1, radius, max(1, radius/4), 0)
+		for j in 0..(detail==NEAR ? 2 : 1) {
+			let share: long = detail==NEAR&&j==0 ? 720 : 1000
+			let bits = mix(h+u64(j)*u64(0xd1b54a32d192ed03))
+			_leaf(t, x1*share/1000, y+(y1-y)*share/1000, z1*share/1000, r.leaf*(80+long(bits%41))/100, bits>>32, int(i)+1)
+		}
+	}
+	let limbs = t.many
+	_fork(t, r, 1, limbs, r.twigs, detail)
+	_fork(t, r, limbs, t.many, r.fine_twigs, detail)
+}
+
+// Twigs on the branches `from` to `to`.
+fn _fork(t: _Tree, r: Recipe, from, to: int, twigs: long, detail: int) {
+	for parent in from..to {
+		let b = t.branches[parent]
+		let dx = long(b.x1)-b.x0
+		let dy = long(b.y1)-b.y0
+		let dz = long(b.z1)-b.z0
+		for j in 0..twigs {
+			let h = mix(t.seed^u64(parent)*104729^u64(j+1)*7919)
+			let at = 400+j*450/max(1, twigs-1)+long(h%61)-30
+			let side: long = j%2!=0 ? -1 : 1
+			let reach = 240+long((h>>16)%181)
+			let x0 = b.x0+dx*at/1000
+			let y0 = b.y0+dy*at/1000
+			let z0 = b.z0+dz*at/1000
+			let x1 = x0+(dx*650-side*dz*750)*reach/1000000
+			let z1 = z0+(dz*650+side*dx*750)*reach/1000000
+			let away = max(abs(dx), abs(dz))*reach/1000
+			let chance = long((h>>32)%1201)-600
+			let rise = (r.droop>0 ? r.limb_rise/3-r.droop+chance/2 : r.limb_rise+chance)-(b.parent>0 ? r.tip_droop : 0)
+			// The child goes on as steeply as its parent, else every fork would be a flat shelf.
+			let y1 = max(min(y0+(dy*650*reach/1000000+away*rise/1000), t.tall), r.leaf*2)
+			let radius = max(1, (b.from*(1000-at)+b.to*at)*55/100000)
+			let own = t.many
+			_wood(t, x0, y0, z0, x1, y1, z1, radius, 1, parent)
+			for k in 0..(detail==NEAR ? 2 : 1) {
+				let share: long = k==0 ? 650 : 1000
+				_leaf(t, x0+(x1-x0)*share/1000, y0+(y1-y0)*share/1000, z0+(z1-z0)*share/1000, r.leaf, (h>>32)+u64(k)*97, own)
+			}
+		}
+	}
+}
+
+// Where a point lies along a branch, 0 to 1000 between its ends.
+fn _along(b: Bough, x, y, z: int) -> long {
+	let dx = long(b.x1)-b.x0
+	let dy = long(b.y1)-b.y0
+	let dz = long(b.z1)-b.z0
+	let all = dx*dx+dy*dy+dz*dz
+	return all<=0 ? 0 : ((long(x)-b.x0)*dx+(long(y)-b.y0)*dy+(long(z)-b.z0)*dz)*1000/all
+}
+
+fn _cut(from, to: int, share: long) -> int = int(from+(long(to)-from)*share/1000)
+
+// Takes from a tree what it has lost with this share of dead wood: first the fine twigs go, then limbs break into stubs, and near 1000
+// the trunk loses its top. A branch that is gone keeps its place with no length, so numbers of branches stay. Gives how many of the
+// leaves are left, at the start of their list, or -1 if a branch comes before its parent.
+fn age(branches: [Bough], leaves: [Tuft], seed: u64, dead: long) -> int {
+	let count = len(branches)
+	let left = array(count, long(1000)) // of the length; -1 is gone
+	let depth = array(count, 0)
+	for i in 0..count {
+		let b = branches[i]
+		if b.parent>=0 {
+			if b.parent>=i { return -1 }
+			depth[i] = min(64, depth[b.parent]+1)
+			// What grew beyond a break falls with it.
+			let kept = left[b.parent]
+			if kept<0||kept<1000&&_along(branches[b.parent], b.x0, b.y0, b.z0)>kept {
+				left[i] = -1
+				continue
+			}
+		}
+		let h = mix(seed^u64(i+1)*_STRIDE^0xdeadb00d)
+		let chance = long(h%400)
+		let d = depth[i]
+		if d==0 {
+			if dead>880 { left[i] = 800-(dead-880)*2-long((h>>20)%120) }
+			continue
+		}
+		let lose = d>=3 ? 80+chance/2 : d==2 ? 180+chance : 520+chance
+		let snap = d==1 ? 320+chance/2 : d==2 ? 100+chance/2 : 0
+		if dead>=lose {
+			left[i] = d==1&&dead<lose+300 ? 150+long((h>>24)%300) : -1
+		} else if snap>0&&dead>=snap&&(h>>40)%3==0 {
+			left[i] = 450+long((h>>28)%400)
+		}
+	}
+	var stay = 0
+	for leaf in leaves {
+		let own = leaf.branch
+		if own<0||own>=count||left[own]<0 { continue }
+		if left[own]<1000&&_along(branches[own], leaf.x, leaf.y, leaf.z)>left[own] { continue }
+		leaves[stay] = leaf
+		stay += 1
+	}
+	for i in 0..count {
+		let share = left[i]
+		if share==1000 { continue }
+		var b = branches[i]
+		if share<0 {
+			b.x1 = b.x0
+			b.y1 = b.y0
+			b.z1 = b.z0
+			b.from = 1
+			b.to = 1
+		} else {
+			b.x1 = _cut(b.x0, b.x1, share)
+			b.y1 = _cut(b.y0, b.y1, share)
+			b.z1 = _cut(b.z0, b.z1, share)
+			b.to = int(max(1, (b.from*(1000-share)+b.to*share)/1000)) // a break is blunt
+		}
+		branches[i] = b
+	}
+	return stay
+}

@@ -1,0 +1,386 @@
+// Live games, players against players: wars of clans, raids on a stored defence, ratings and the queue for matches.
+
+use json
+use meta_data as base
+use meta_live as live
+use meta_rating as rating
+
+fn wars(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "amount"])?
+	let global = live.shared(c)
+	let entries = base.inner(global, "entries")
+	let me = c.who.player
+	let end = base.whole(c.rules, "end")
+	if c.action=="enroll" {
+		base.need(live.open_now(c.rules, c.now)&&!base.flag(global, "paired"), base.Unavailable, "war enrollment closed")?
+		let clan = json.str_of(base.row(c.d, "membership", me))
+		let members = base.row(c.d, "clans", clan)["members"]
+		base.need(clan!=""&&base.text(members, me)=="owner", base.Denied, "clan owner")?
+		base.need(!base.has_field(entries, clan), base.Conflict, "clan enrolled")?
+		var strength: long = 0
+		for p in keys(base.fields(members)) {
+			let theirs = live.of_player(c, p)
+			base.need(!base.has_field(theirs, c.id), base.Conflict, "member already enrolled")?
+			strength += live.league(c, p)
+			base.put(theirs, c.id, json.Obj({"clan": json.Str(clan)}))
+		}
+		base.put(entries, clan, json.Obj({"members": base.copy_of(members), "strength": base.number(strength), "score": base.number(0), "contributions": base.nothing()}))
+	} else if c.action=="pair" {
+		live.trusted(c)?
+		base.need(live.open_now(c.rules, c.now)&&!base.flag(global, "paired"), base.Unavailable, "war already paired or closed")?
+		base.need(base.size(entries)>=2, base.Insufficient, "war clans")?
+		let order = base.names(entries)
+		sort_by(order, k => base.whole(entries[k], "strength"))
+		let pairs: [json.Value] = []
+		var i = 0
+		while i<len(order) {
+			push(pairs, base.words(order[i..min(i+2, len(order))]))
+			i += 2
+		}
+		base.put(global, "pairs", json.Arr(pairs))
+		base.put(global, "paired", live.yes(true))
+	} else if c.action=="score" {
+		live.trusted(c)?
+		base.need(live.open_now(c.rules, c.now)&&base.flag(global, "paired")&&!base.flag(global, "settled"), base.Unavailable, "war not active")?
+		let entry = entries[base.text(live.mine(c), "clan")]
+		base.need(base.has_field(entry["members"], me), base.Denied, "war roster")?
+		let n = base.integer(c.args["amount"], 1, base.MOST)?
+		base.put(entry, "score", base.number(base.plus(base.whole(entry, "score"), n)?))
+		let by = base.inner(entry, "contributions")
+		base.put(by, me, base.number(base.plus(base.whole(by, me), n)?))
+	} else if c.action=="settle" {
+		live.trusted(c)?
+		base.need(end!=0&&c.now>=end&&base.flag(global, "paired")&&!base.flag(global, "settled"), base.Unavailable, "war settlement")?
+		for clans in json.items(global["pairs"]) {
+			for i in 0..base.size(clans) {
+				let clan = json.str_of(json.at(clans, i))
+				let entry = entries[clan]
+				let other = base.whole(entries[json.str_of(json.at(clans, 1-i))], "score")
+				let score = base.whole(entry, "score")
+				let outcome = base.size(clans)==1||score==other ? 0 : score>other ? 1 : -1
+				let reward = c.rules[outcome>0 ? "winReward" : outcome<0 ? "loseReward" : "drawReward"]
+				for p in base.names(entry["members"]) {
+					base.put(live.of_player(c, p), c.id, json.Obj({"clan": json.Str(clan), "score": base.number(score), "outcome": base.number(long(outcome))}))
+					if base.whole(entry["contributions"], p)>=base.whole(c.rules, "minimumContribution") { live.mail(c, p, reward, clan)? }
+				}
+			}
+		}
+		base.put(global, "settled", live.yes(true))
+	} else {
+		fail(live.unknown(c))
+	}
+	return json.Obj({"paired": live.yes(base.flag(global, "paired")), "settled": live.yes(base.flag(global, "settled")), "pairs": global["pairs"]})
+}
+
+fn async_pvp(c: live.Call) -> json.Value!base.Refusal {
+	let a = c.args
+	base.only(a, ["id", "snapshot", "target", "attack", "win", "event"])?
+	let global = live.shared(c)
+	let defenses = base.inner(global, "defenses")
+	let attacks = base.inner(global, "attacks")
+	let state = live.mine(c)
+	let me = c.who.player
+	if c.action=="publish" {
+		live.trusted(c)?
+		base.need(base.is_object(a["snapshot"])&&long(len(json.write(a["snapshot"])))<=base.whole(c.rules, "maxSnapshotBytes"), base.Invalid, "defense snapshot")?
+		let d = base.inner(defenses, me)
+		base.put(d, "snapshot", a["snapshot"])
+		base.put(d, "version", base.number(base.plus(base.whole(d, "version"), 1)?))
+		return json.Obj({"version": d["version"]})
+	}
+	let range = base.whole(c.rules, "ratingRange")
+	if c.action=="targets" {
+		let list: [json.Value] = []
+		for p in keys(base.fields(defenses)) {
+			let d = defenses[p]
+			if p==me||c.now<base.whole(d, "shield")||c.now<base.whole(d, "lock")||abs(live.league(c, p)-live.league(c, me))>range { continue }
+			push(list, json.Obj({"player": json.Str(p), "version": d["version"]}))
+			if len(list)==50 { break }
+		}
+		return json.Arr(list)
+	}
+	let attack = base.id(a["attack"])?
+	if c.action=="begin"||c.action=="revenge" {
+		let target = base.id(a["target"])?
+		let revenge = c.action=="revenge"
+		base.need(target!=me&&base.has_field(defenses, target), base.Denied, "defense target")?
+		let d = defenses[target]
+		base.need(!base.has_field(attacks, attack), base.Conflict, "attack id")?
+		let last = attacks[base.text(state, "pending")]
+		base.need(!base.has_field(state, "pending")||c.now>=base.whole(last, "expires")||base.flag(last, "done"), base.Conflict, "attack already pending")?
+		base.need(!revenge||(base.text(state, "revengeAgainst")==target&&!base.flag(state, "revengeUsed")), base.Denied, "no revenge")?
+		base.need(c.now>=base.whole(d, "lock")&&(c.now>=base.whole(d, "shield")||(revenge&&base.flag(c.rules, "revengeBypassShield"))), base.Unavailable, "defender protected")?
+		base.need(abs(live.league(c, target)-live.league(c, me))<=range, base.Unavailable, "opponent rating")?
+		let bucket = c.now/base.whole(c.rules, "period")
+		let used = base.whole_or(state, "bucket", -1)==bucket ? base.whole(state, "used") : 0
+		base.need(used<base.whole(c.rules, "attackLimit"), base.Limit, "attack limit")?
+		live.pays(c, c.rules["attackCost"], json.Null)?
+		let expires = base.number(base.plus(c.now, base.whole(c.rules, "timeout"))?)
+		base.put(attacks, attack, json.Obj({"owner": json.Str(me), "target": json.Str(target), "expires": expires, "snapshot": d["snapshot"], "version": d["version"], "reward": c.rules["winReward"], "shieldSeconds": c.rules["shieldSeconds"], "done": live.yes(false)}))
+		base.put(d, "lock", expires)
+		base.put(d, "lockedBy", json.Str(attack))
+		base.put(state, "pending", json.Str(attack))
+		base.put(state, "bucket", base.number(bucket))
+		base.put(state, "used", base.number(used+1))
+		if revenge { base.put(state, "revengeUsed", live.yes(true)) }
+		return attacks[attack]
+	}
+	base.need(c.action=="complete", base.Unsupported, c.action)?
+	live.trusted(c)?
+	let now = attacks[attack]
+	base.need(base.is_object(now)&&base.text(now, "owner")==me&&!base.flag(now, "done")&&c.now<base.whole(now, "expires"), base.Unavailable, "attack expired or completed")?
+	base.need(base.is_flag(a["win"]), base.Invalid, "win")?
+	live.once(c, "async:"+base.id(a["event"])?)?
+	if base.flag(a, "win") { live.pays(c, json.Null, now["reward"])? }
+	let target = base.text(now, "target")
+	let d = defenses[target]
+	base.need(base.text(d, "lockedBy")==attack, base.Conflict, "defense lock")?
+	base.put(d, "lock", base.number(0))
+	base.put(d, "shield", base.number(base.plus(c.now, base.whole(now, "shieldSeconds"))?))
+	base.put(now, "done", live.yes(true))
+	base.put(now, "win", a["win"])
+	let theirs = base.inner(live.of_player(c, target), c.id)
+	base.put(theirs, "revengeAgainst", json.Str(me))
+	base.put(theirs, "revengeUsed", live.yes(false))
+	return json.Obj({"win": a["win"], "target": json.Str(target)})
+}
+
+// ---------- ratings ----------
+
+fn _stored(c: live.Call, player, name: str) -> json.Value = base.row(c.d, "live/players", player)["ratings"][name]
+
+fn _rating(v, r: json.Value) -> rating.Rating = rating.Rating { value: base.has_field(v, "milli") ? f64(base.whole(v, "milli"))/1000.0 : f64(base.whole(r, "initial")), deviation: f64(base.whole_or(v, "rdMilli", 350000))/1000.0, volatility: f64(base.whole_or(v, "sigmaMicro", 60000))/1000000.0 }
+
+fn _rounded(x: f64) -> long {
+	return x<0.0 ? long(x-0.5) : long(x+0.5)
+}
+
+fn _checked(r: rating.Rating!) -> rating.Rating!base.Refusal {
+	if let x = r {
+		return x
+	} else e {
+		fail(base.Refused(base.Invalid, e))
+	}
+}
+
+// All games of one period at once. A team counts as one opponent with the mean of its players.
+fn ratings(c: live.Call) -> json.Value!base.Refusal {
+	live.trusted(c)?
+	base.only(c.args, ["id", "period", "matches", "idle"])?
+	base.need(c.action=="period", base.Unsupported, c.action)?
+	let period = base.integer(c.args["period"], 1, base.MOST)?
+	let global = live.shared(c)
+	base.need(period>base.whole(global, "period"), base.Conflict, "rating period must increase")?
+	base.need(base.is_list(c.args["matches"])&&base.size(c.args["matches"])<=1000, base.Invalid, "rating matches")?
+	let games: {str: [rating.Game]} = {}
+	let left: {str: long} = {}
+	for m in json.items(c.args["matches"]) {
+		base.only(m, ["id", "a", "b", "score", "leavers"])?
+		live.once(c, "rating:"+base.pair(c.id, base.id(m["id"])?))?
+		let score = base.integer(m["score"], 0, 1000)?
+		base.need(score==0||score==500||score==1000, base.Invalid, "match score")?
+		let players: {str: bool} = {}
+		let teams: [[str]] = [[], []]
+		let means: [rating.Game] = []
+		for t in 0..2 {
+			let list = m[t==0 ? "a" : "b"]
+			base.need(base.is_list(list)&&base.size(list)>0&&base.size(list)<=100, base.Invalid, "team size")?
+			var total = 0.0
+			var spread = 0.0
+			for x in json.items(list) {
+				let p = base.id(x)?
+				base.need(!has(players, p)&&live.is_player(c, p), base.Invalid, "duplicate/unknown competitor")?
+				players[p] = true
+				push(teams[t], p)
+				let r = _rating(_stored(c, p, c.id), c.rules)
+				total += r.value
+				spread += r.deviation*r.deviation
+			}
+			let n = f64(base.size(list))
+			let points = f64(t==0 ? 1000-score : score)/1000.0
+			push(means, rating.Game { opponent: total/n, deviation: math.sqrt(spread/n), score: points })
+		}
+		for t in 0..2 {
+			for p in teams[t] {
+				if !has(games, p) { games[p] = [] }
+				push(games[p], means[1-t])
+			}
+		}
+		let gone: {str: bool} = {}
+		base.need(!base.has_field(m, "leavers")||base.is_list(m["leavers"]), base.Invalid, "leavers")?
+		for x in json.items(m["leavers"]) {
+			let p = base.id(x)?
+			base.need(has(players, p)&&!has(gone, p), base.Invalid, "leaver")?
+			gone[p] = true
+			left[p] = get(left, p, 0)+1
+		}
+	}
+	base.need(!base.has_field(c.args, "idle")||base.is_list(c.args["idle"]), base.Invalid, "idle players")?
+	for x in json.items(c.args["idle"]) {
+		let p = base.id(x)?
+		base.need(live.is_player(c, p)&&!has(games, p), base.Invalid, "idle player")?
+		games[p] = []
+	}
+	let result = base.nothing()
+	let order = keys(games)
+	sort(order)
+	for p in order {
+		let before = _stored(c, p, c.id)
+		let start = _rating(before, c.rules)
+		let played = base.whole(before, "games")
+		var streak = base.whole(before, "streak")
+		var after = start
+		if base.text(c.rules, "method")=="glicko2" {
+			after = _checked(rating.glicko2(start, games[p], f64(base.whole(c.rules, "tauMilli"))/1000.0))?
+		} else {
+			let k = f64(base.whole(c.rules, played<base.whole(c.rules, "provisionalGames") ? "provisionalK" : "k"))
+			var change = 0.0
+			for g in games[p] { change += (rating.elo(start.value, g.opponent, g.score, k)??start.value)-start.value }
+			after = rating.Rating { value: start.value+change, deviation: start.deviation, volatility: start.volatility }
+		}
+		var value = after.value
+		for g in games[p] {
+			if g.score!=1.0 {
+				streak = 0
+				continue
+			}
+			streak = base.plus(streak, 1)?
+			if streak>1 { value += f64(base.whole(c.rules, "streakBonus")) }
+		}
+		value -= f64(get(left, p, 0)*base.whole(c.rules, "leavePenalty"))
+		value = min(max(value, f64(base.whole(c.rules, "minimum"))), f64(base.whole(c.rules, "maximum")))
+		let kept = json.Obj({"milli": base.number(_rounded(value*1000.0)), "rdMilli": base.number(max(1, _rounded(after.deviation*1000.0))), "sigmaMicro": base.number(max(1, _rounded(after.volatility*1000000.0))), "games": base.number(base.plus(played, long(len(games[p])))?), "streak": base.number(streak)})
+		base.put(live.of_player(c, p), c.id, kept)
+		base.put(result, p, kept)
+	}
+	base.put(global, "period", base.number(period))
+	return result
+}
+
+// ---------- the queue ----------
+
+fn _skill(c: live.Call, player: str) -> long {
+	let name = base.text(c.rules, "rating")
+	let v = _stored(c, player, name)
+	return base.has_field(v, "milli") ? base.whole(v, "milli")/1000 : base.whole(c.all["ratings"][name], "initial")
+}
+
+// How far from its own rating a party accepts others; grows with the wait.
+fn _range(c: live.Call, ticket: json.Value) -> long = min(base.whole(c.rules, "maxRange"), base.whole(c.rules, "initialRange")+min(c.now-base.whole(ticket, "joined"), 1000000000)*base.whole(c.rules, "expandPerSecond"))
+
+fn _holds(list: json.Value, player: str) -> bool {
+	for x in json.items(list) {
+		if json.str_of(x)==player { return true }
+	}
+	return false
+}
+
+fn _join(c: live.Call, global, tickets, matches: json.Value) -> json.Value!base.Refusal {
+	let ticket = base.id(c.args["ticket"])?
+	let region = base.id(c.args["region"])?
+	base.need(!base.has_field(tickets, ticket)&&long(base.size(tickets))<base.whole(c.rules, "maxTickets"), base.Limit, "ticket id/capacity")?
+	var players = base.words([c.who.player])
+	if base.has_field(c.args, "players") {
+		live.trusted(c)?
+		players = c.args["players"]
+	}
+	base.need(base.is_list(players)&&base.size(players)>0&&long(base.size(players))<=base.whole(c.rules, "teamSize"), base.Invalid, "party size")?
+	let seen: {str: bool} = {}
+	var total: long = 0
+	for x in json.items(players) {
+		let p = base.id(x)?
+		base.need(live.is_player(c, p)&&!has(seen, p), base.Invalid, "party member")?
+		seen[p] = true
+		base.need(c.now>=base.whole(global["banned"], p), base.Unavailable, "queue penalty")?
+		for t in keys(base.fields(tickets)) { base.need(!_holds(tickets[t]["players"], p), base.Conflict, "already queued")? }
+		for m in keys(base.fields(matches)) {
+			if base.flag(matches[m], "closed") { continue }
+			for team in json.items(matches[m]["teams"]) { base.need(!_holds(team, p), base.Conflict, "already matched")? }
+		}
+		total += _skill(c, p)
+	}
+	let until = base.plus(c.now, base.whole(c.rules, "ticketSeconds"))?
+	let made = json.Obj({"owner": json.Str(c.who.player), "players": players, "region": json.Str(region), "rating": base.number(total/long(base.size(players))), "joined": base.number(c.now), "expires": base.number(until)})
+	base.put(tickets, ticket, made)
+	return made
+}
+
+// Fills the teams of a match with parties that waited longest; a party always stays together.
+fn _fill(c: live.Call, tickets, match_of: json.Value, seed: json.Value, order: [str]) -> int {
+	let teams = json.items(match_of["teams"])
+	let most = int(base.whole(c.rules, "teamSize"))
+	var taken = 0
+	for k in order {
+		let t = tickets[k]
+		if base.text(t, "region")!=base.text(match_of, "region") { continue }
+		var range = _range(c, t)
+		if base.is_object(seed) { range = min(range, _range(c, seed)) }
+		if abs(base.whole(t, "rating")-base.whole(match_of, "rating"))>range { continue }
+		var best = -1
+		for i in 0..len(teams) {
+			if base.size(teams[i])+base.size(t["players"])<=most&&(best<0||base.size(teams[i])<base.size(teams[best])) { best = i }
+		}
+		if best<0 { continue }
+		for p in json.items(t["players"]) { push(json.items(teams[best]), p) }
+		base.take(tickets, k)
+		taken += 1
+	}
+	return taken
+}
+
+fn matchmaking(c: live.Call) -> json.Value!base.Refusal {
+	base.only(c.args, ["id", "ticket", "players", "region", "match"])?
+	let global = live.shared(c)
+	let tickets = base.inner(global, "tickets")
+	let matches = base.inner(global, "matches")
+	for k in keys(base.fields(tickets)) {
+		if c.now>=base.whole(tickets[k], "expires") { base.take(tickets, k) }
+	}
+	if c.action=="join" { return _join(c, global, tickets, matches)? }
+	if c.action=="cancel" {
+		let ticket = base.id(c.args["ticket"])?
+		base.need(base.has_field(tickets, ticket)&&(c.who.trusted||base.text(tickets[ticket], "owner")==c.who.player), base.Denied, "ticket owner")?
+		base.take(tickets, ticket)
+		return base.nothing()
+	}
+	let name = base.id(c.args["match"])?
+	let known = matches[name]
+	if c.action=="leave"||c.action=="finish" {
+		base.need(base.is_object(known)&&!base.flag(known, "closed"), base.Unavailable, "match closed")?
+		if c.action=="finish" {
+			live.trusted(c)?
+			base.put(known, "closed", live.yes(true))
+			return known
+		}
+		let teams: [json.Value] = []
+		var found = false
+		for team in json.items(known["teams"]) {
+			if _holds(team, c.who.player) { found = true }
+			push(teams, json.Arr(filter(json.items(team), p => json.str_of(p)!=c.who.player)))
+		}
+		base.need(found, base.Denied, "match member")?
+		base.put(known, "teams", json.Arr(teams))
+		base.put(base.inner(global, "banned"), c.who.player, base.number(base.plus(c.now, base.whole(c.rules, "leavePenaltySeconds"))?))
+		return known
+	}
+	live.trusted(c)?
+	let fresh = c.action=="assemble"
+	base.need(fresh||c.action=="backfill", base.Unsupported, c.action)?
+	base.need(!fresh||!base.has_field(matches, name), base.Conflict, "match id")?
+	base.need(fresh||(base.is_object(known)&&!base.flag(known, "closed")), base.Unavailable, "match closed")?
+	let order = base.names(tickets)
+	sort_by(order, k => base.whole(tickets[k], "joined"))
+	base.need(len(order)>0, base.Unavailable, "queue empty")?
+	if !fresh {
+		base.need(_fill(c, tickets, known, json.Null, order)>0, base.Unavailable, "no backfill candidates")?
+		return known
+	}
+	let seed = tickets[order[0]]
+	let teams: [json.Value] = []
+	for i in 0..int(base.whole(c.rules, "teams")) { push(teams, json.Arr([])) }
+	let made = json.Obj({"teams": json.Arr(teams), "region": seed["region"], "rating": seed["rating"], "closed": live.yes(false)})
+	let _ = _fill(c, tickets, made, seed, order)
+	for team in teams { base.need(long(base.size(team))==base.whole(c.rules, "teamSize"), base.Unavailable, "not enough compatible players")? }
+	base.put(matches, name, made)
+	return made
+}

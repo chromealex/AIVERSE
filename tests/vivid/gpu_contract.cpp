@@ -1,7 +1,6 @@
 // Headless RHI-contract test: records GPU buffer uploads and dispatch commands.
 // This does NOT compile Metal shaders or run GPU instructions.
 #include "engine/character/vivid/GpuMorph.h"
-#include "engine/character/vivid/VividComputeShaders.h"
 
 #include <cmath>
 #include <cstdint>

@@ -1,0 +1,76 @@
+// Solid ground under a cloud of splats, and the light that they give (engine/render/splat/SplatProxy.h, SplatLight.h).
+
+struct Splat {
+	a: vec4 // the middle, and how opaque
+	b: vec4 // the turn, a quaternion
+	c: vec4 // the sizes
+}
+
+struct Light {
+	probe: vec4
+	info: uvec4 // splats, lanes
+}
+
+// Lane i adds splats i, i+lanes and so on: the light from all sides, and along x, y and z.
+@compute(64)
+fn light(@builtin(global_invocation_id) id: uvec3, splats: [Splat], colours, out: [vec4], params: Light) {
+	let i = id.x
+	let lanes = params.info.y
+	if i>=lanes { return }
+	var all = vec4(0.0)
+	var mx = vec4(0.0)
+	var my = vec4(0.0)
+	var mz = vec4(0.0)
+	var k = i
+	while k<params.info.x {
+		let s = splats[k]
+		let colour = colours[k].xyz
+		k += lanes
+		let dx = s.a.x-params.probe.x
+		let dy = s.a.y-params.probe.y
+		let dz = s.a.z-params.probe.z
+		let d2 = dx*dx+dy*dy+dz*dz
+		if !(d2>1e-8) { continue }
+		let r = (s.c.x+s.c.y+s.c.z)*(1.0/3.0)
+		let w = min(s.a.w*3.1415927*r*r/d2, 2.0*3.1415927)
+		let inverse = 1.0/sqrt(d2)
+		let way = vec3(dx*inverse, dy*inverse, dz*inverse)
+		let part = colour*w
+		all += vec4(part, w)
+		mx += vec4(part*way.x, 0.0)
+		my += vec4(part*way.y, 0.0)
+		mz += vec4(part*way.z, 0.0)
+	}
+	out[i*4] = all
+	out[i*4+1] = mx
+	out[i*4+2] = my
+	out[i*4+3] = mz
+}
+
+struct Grid {
+	frame: vec4 // the corner in x and z, cells in a metre, the lowest height
+	shape: vec4 // the least opaque splat that counts, how many of its sizes up its top is
+	info: uvec4 // splats, cells along x and z
+}
+
+// The highest top in each cell, in millimetres and from 1, and how many splats.
+@compute(64)
+fn cells(@builtin(global_invocation_id) id: uvec3, splats: [Splat], top, count: [u32], params: Grid) {
+	if id.x>=params.info.x { return }
+	let s = splats[id.x]
+	if !(s.a.w>=params.shape.x) { return }
+	let x = floor((s.a.x-params.frame.x)*params.frame.z)
+	let z = floor((s.a.z-params.frame.y)*params.frame.z)
+	if !(x>=0.0&&z>=0.0&&x<float(params.info.y)&&z<float(params.info.z)) { return }
+	let q = s.b
+	let n2 = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w
+	if !(n2>0.0) { return }
+	let r0 = 2.0*(q.x*q.y+q.w*q.z)/n2*s.c.x
+	let r1 = (1.0-2.0*(q.x*q.x+q.z*q.z)/n2)*s.c.y
+	let r2 = 2.0*(q.y*q.z-q.w*q.x)/n2*s.c.z
+	let high = sqrt(r0*r0+r1*r1+r2*r2)
+	let mm = floor((s.a.y+params.shape.y*high-params.frame.w)*1000.0+0.5)
+	let cell = u32(z)*params.info.y+u32(x)
+	atomic_max(top[cell], u32(clamp(mm, 0.0, 2.0e9))+1)
+	atomic_add(count[cell], 1)
+}

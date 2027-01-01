@@ -8,7 +8,7 @@ PRISMA owns **post-processing of the final image**: HDR/tonemapping, Bloom, colo
 
 SpectraFX owns **world visual effects before post-processing**: emitters/particles, smoke, fire, explosions, ribbons, trail streams, CPU/GPU particle simulation, VFX graph authoring and ECS events. SpectraFX produces the scene's HDR contribution; PRISMA may then apply Bloom to the whole scene. The systems do not duplicate each other, do not depend on genre and are not part of deterministic gameplay state.
 
-The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA; the legacy .cpp files contain no implementation. The stable JSON `postfx`, MCP `postfx_*` and editor saved id `postfx` must **not be renamed**: they are external formats, not code owners.
+The canonical sources are now `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` and `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA; the legacy .cpp files contain no implementation. The stable JSON `postfx`, MCP `postfx_*` and editor saved id `postfx` must **not be renamed**: they are external formats, not code owners.
 
 ## Current design
 - Main C++ API: `#include "engine/render/Prisma.h"`; class `nemi::render::Prisma`.
@@ -905,7 +905,7 @@ postprocessing chain to run.
 
 Built-in reactive pipelines now use Screen blending for accumulation
 of multiple overlapping masks. The rigid fallback also reproduces
-the pixel-dither coverage rule of `ModelShaders` for dithered LOD
+the pixel-dither coverage rule of `model_draw.fdg` for dithered LOD
 crossfades: these pixels mark themselves reactive rather than
 incorrectly receiving normal rigid-object velocities. This is
 coverage-aware blur suppression, **not** full motion-vector
@@ -1133,7 +1133,7 @@ result is a real, contiguous completed GPU timeline token. Unsupported
 devices return zero. All values are per-device; never compare values
 from different devices, contexts or GPU queues.
 
-**Metal:** `GfxMetal.mm` uses the current command buffer's frame token
+**Metal:** `MetalDevice.mm` uses the current command buffer's frame token
 and updates an atomic completed counter in its
 `addCompletedHandler` **only** for
 `MTLCommandBufferStatusCompleted`. It does not turn
@@ -2265,7 +2265,7 @@ claim is made until those checks are performed.
 
 **Metal GPU scope implementation:** `gfx::Device::beginGpuScope`,
 `endGpuScope` and `takeGpuScopeTimings` now have a real optional
-`engine/gfx/metal/GfxMetal.mm` backend for compatible devices. It
+`engine/gfx/metal/fledge/MetalDevice.mm` backend for compatible devices. It
 checks available `MTLDevice.counterSets` for timestamp counters and
 requires support for blit-boundary or stage-boundary counter sampling.
 It uses **two** samples per viewport scope in a
@@ -2965,8 +2965,8 @@ been performed**. The scheme does not change serialization, JSON or the MCP API.
 In `Prisma.cpp` the plan is used both when building
 `ShaderDesc.textureSlots`, when forming the masks for GLSL/MSL
 `TEX0..TEX9` and in the actual `Device::setTexture`.
-`PrismaShaders.h` selects `TEX9` only with
-`PF_AUTO_EXPOSURE_SLOT9`, otherwise it keeps `TEX8`.
+`shaders/prisma_composite.fdg` always reads the exposure in slot 9
+and the depth of the scene in slot 14.
 The composite cache key remains `effectMask + ShaderGraph JSON`:
 this is sufficient, since the layout is uniquely determined by the
 graph itself. If building the expanded pipeline fails, PRISMA keeps the
@@ -3609,7 +3609,7 @@ owners were introduced. Rendering keeps the current
 Stage 54 fence-retirement contracts.
 
 **Actual verification:** GitHub readback of
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` and
 `PrismaMotionTextureInput.h`,
@@ -3745,7 +3745,7 @@ and `objectMotionReactiveCutoutPipeline_`.
 The main water/transparent/mesh pipeline is left unchanged.
 
 The shader repeats the fragment conditions of the ordinary
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 optional vertex alpha (excluding
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3786,7 +3786,7 @@ the current frame. Animated LOD and
 the previous pose is absent. **Dissolve for
 animated objects is conservative** —
 the mask may cover fragments that
-the main ModelShaders discards by
+the main model_draw.fdg discards by
 object-space noise. Exact animated
 alpha-cutout/actor aperture requires a new
 current-object-space varying or a separate
@@ -3838,8 +3838,8 @@ Stage 54 were not changed.
 
 **Actually performed:** GitHub readback of
 `Renderer3D.{h,cpp}`,
-`Renderer3DReactiveShaders.h`,
-`ModelShaders.h` and `Model.h`;
+`shaders/object_cover.fdg`,
+`model_draw.fdg` and `Model.h`;
 **51/51 static source-presence, binding and
 ownership checks**, static balance of
 C++ and shader header brace scopes.
@@ -3865,25 +3865,12 @@ and the reactive path gets a separate **GPU shader variant**.
 
 ### Reactive-only vertex stage
 
-`Renderer3DReactiveShaders.h` now provides two
-testable generation functions:
-`reactive_shaders::animatedVertexGlsl(source,baked)` and
-`reactive_shaders::animatedMsl(source,baked)`.
-They take the existing `kDeformedVS/kDeformedMSL`
-or `kBakedVS/kBakedMSL`, substitute UV
-(`ModelVertex` attribute 2), vertex color/alpha
-(attribute 4) and the **current deformed object-space pose**,
-keeping the previous skin/morph/baked sources
-(attributes 5/6, U0/U3/U4/U5 and texture 7/8).
-The resulting local text variants
-are passed to `createShader`; the original
-motion shaders and velocity output stay the same.
-If the expected source anchor is missing, the generator
-returns an empty string, and Renderer3D does not
-create an invalid reactive pipeline.
+The programs `posed` and `clip` of `shaders/object_cover.fdg` have the pose, UV
+(`ModelVertex` attribute 2) and vertex alpha (attribute 4) of the current frame.
+They take the skin, morph targets and baked clips from `shaders/model_pose.fdg`, as the
+programs of `shaders/object_motion.fdg` do (attributes 5/6, U0/U3/U4/U5 and texture 7/8).
 
-`kAnimatedFS` (GLSL) and the generated MSL fragment
-use the new `ReactiveAnimatedU1`, 160 bytes:
+Their fragment shader uses the new `ReactiveAnimatedU1`, 160 bytes:
 `lod[4],uv0[4],uv1[4],maskInfo[4],world[16],
 reveal[4],revealAxis[4]`. It occupies the
 ordinary uniform slot 1 (Metal buffer 2) and does not

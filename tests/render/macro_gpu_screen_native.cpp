@@ -4,12 +4,9 @@
 #include "engine/render/MacroAnalytic.h"
 #include <bit>
 #include "tests/render/macro_terrain_ray_fixture.h"
-#if defined(NEMI_MACRO_TEST_METAL)
-#include "engine/render/GiGpuBvhMetalShader.h"
-#include "engine/render/LumaWeavePbrMetalShader.h"
-#elif defined(NEMI_MACRO_TEST_VULKAN)
-#include "engine/render/LumaWeaveVulkanShaders.h"
-#endif
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/luma_direct.h"
+#include "engine/compute/shaders/generated/luma_rays.h"
 #if defined(NEMI_MACRO_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -409,49 +406,9 @@ void runCaptureBatch(gfx::Device& dev,GpuScreenEvaluator& evaluator,uint32_t rat
 // a tiny diagnostic ALR2 wire fixture without Model/runtime linkage.
 // The production receipt/packer/slot path is covered by the recording test.
 void runReliefRayBatch(gfx::Device& dev){
-#if defined(NEMI_MACRO_TEST_METAL)
-    const char* source=
-        "#include <metal_stdlib>\nusing namespace metal;\n"
-        "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
-        NEMI_MSL_GI_BVH_RAYQUERY
-        R"MSL(
-kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
-    device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
-    device float* result [[buffer(3)]]) {
-    if(i>=6u)return;
-    float4 a=queries[i*2u],b=queries[i*2u+1u];
-    result[i]=traceBvh(a.xyz,b.xyz,a.w,tris,nodes,1u,float2(b.w)).distance;
-}
-)MSL";
-    const auto compute=dev.createCompute({source,nullptr,"MACRO ALR2 Metal ray acceptance"});
-#else
-    // Four storage buffers, no textures, one small explicit push block.
-    // The test executes the exact production GLSL BVH source (not a copy).
-    const char* source=R"GLSL(#version 450
-#define LUMAWEAVE_ALPHA_VISIBILITY 1
-#define LUMAWEAVE_RELIEF_VISIBILITY 1
-layout(local_size_x=64) in;
-struct Tri { vec4 a,b,c,albedo; };
-struct Node { vec4 lo,hi; uvec4 meta; };
-layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
-layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
-layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
-layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
-layout(push_constant) uniform Params { uvec4 control; } p;
-)GLSL"
-        NEMI_GLSL_LUMA_VK_RAYQUERY
-        R"GLSL(
-void main(){
-    uint i=gl_GlobalInvocationID.x;if(i>=6u)return;
-    vec4 a=queries[i*2u],b=queries[i*2u+1u];
-    result[i]=lumaReliefHeaderValid()?traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w)):-1.0;
-}
-)GLSL";
-    const auto compute=dev.createCompute({nullptr,source,"MACRO ALR2 Vulkan ray acceptance",
-        gfx::VulkanComputeLayout::BufferPushConstants});
-#endif
-    if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
-    NEMI_TEST_CHECK(compute.valid());
+    const auto rays=compute::createPipeline(dev,compute::luma_rays::distancesRelief(),"MACRO ALR2 ray acceptance");
+    if(!rays.valid())std::fprintf(stderr,"[macro-gpu] ALR2 compile: %s\n",dev.lastError().c_str());
+    NEMI_TEST_CHECK(rays.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
@@ -501,16 +458,12 @@ void main(){
         NEMI_TEST_CHECK(tri.valid()&&node.valid()&&input.valid()&&output.valid());
         bool ready=false;std::vector<uint8_t> result;
         dev.beginFrame(16,16);
-        NEMI_TEST_CHECK(dev.beginCompute(compute));
+        NEMI_TEST_CHECK(dev.beginCompute(rays));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
-#if defined(NEMI_MACRO_TEST_VULKAN)
-        const std::array<uint32_t,4> params{1,0,0,0};
+        const std::array<uint32_t,4> params{1,6,uint32_t(nodes.size()),uint32_t(tris.size())};
         dev.setComputeUniforms(params.data(),sizeof params);
         NEMI_TEST_CHECK(dev.dispatchChecked(6));
-#else
-        dev.dispatch(6);NEMI_TEST_CHECK(dev.computeDispatchSucceeded());
-#endif
         dev.endCompute();
         NEMI_TEST_CHECK(readFixtureBuffer(dev,output,6*sizeof(float),result,ready));
         dev.endFrame();
@@ -526,77 +479,22 @@ void main(){
         NEMI_TEST_CHECK(dev.waitForResourceIdle());
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     }
-    dev.destroyCompute(compute);
+    dev.destroyCompute(rays);
     // Compile the actual checked PBR permutation as well, not only the
     // isolated ray query kernel. Dispatch uses the real post producer.
-#if defined(NEMI_MACRO_TEST_METAL)
-    const auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF,nullptr,"MACRO ALR2 PBR compile"});
-#else
-    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrRelief,"MACRO ALR2 PBR compile"});
-#endif
+    const auto pbr=compute::createPipeline(dev,compute::luma_direct::directRelief(),"MACRO ALR2 PBR compile");
     NEMI_TEST_CHECK(pbr.valid());dev.destroyCompute(pbr);
-#if defined(NEMI_MACRO_TEST_METAL)
-    const auto statusPbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_RELIEF_STATUS,nullptr,"MACRO ALR2 status PBR compile"});
-#else
-    const auto statusPbr=dev.createCompute({nullptr,luma_vk::kDirectPbrReliefStatus,"MACRO ALR2 status PBR compile"});
-#endif
+    const auto statusPbr=compute::createPipeline(dev,compute::luma_direct::directReliefStatus(),"MACRO ALR2 status PBR compile");
     NEMI_TEST_CHECK(statusPbr.valid());dev.destroyCompute(statusPbr);
     std::puts("[macro-gpu] ALR2 continuous/composite native ray fixture PASS");
 }
 void runTerrainReliefRayBatch(gfx::Device& dev){
-#if defined(NEMI_MACRO_TEST_METAL)
-    const char* source=
-        "#include <metal_stdlib>\nusing namespace metal;\n"
-        "#define LUMAWEAVE_ALPHA_VISIBILITY 1\n#define LUMAWEAVE_RELIEF_VISIBILITY 1\n"
-        "#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1\n"
-        NEMI_MSL_GI_BVH_RAYQUERY
-        R"MSL(
-kernel void cs_main(uint i [[thread_position_in_grid]],device const Tri* tris [[buffer(0)]],
-    device const Node* nodes [[buffer(1)]],device const float4* queries [[buffer(2)]],
-    device float* result [[buffer(3)]]) {
-    if(i>=11u)return;
-    float4 a=queries[i*2u],b=queries[i*2u+1u];
-    result[i]=traceBvh(a.xyz,b.xyz,a.w,tris,nodes,1u,float2(b.w)).distance;
-}
-)MSL";
-    const auto compute=dev.createCompute({source,nullptr,"MACRO ALR3 Metal terrain ray acceptance"});
-#else
-    // Same exact production traversal, with the isolated four-buffer
-    // layout. Refit status uses the physical service node after the root.
-#define NEMI_ALR3_FIXTURE_GLSL_HEADER R"GLSL(
-#define LUMAWEAVE_ALPHA_VISIBILITY 1
-#define LUMAWEAVE_RELIEF_VISIBILITY 1
-#define LUMAWEAVE_TERRAIN_RELIEF_VISIBILITY 1
-layout(local_size_x=64) in;
-struct Tri { vec4 a,b,c,albedo; };
-struct Node { vec4 lo,hi; uvec4 meta; };
-layout(set=0,binding=0,std430) readonly buffer Triangles { Tri triangles[]; };
-layout(set=0,binding=1,std430) readonly buffer Nodes { Node nodes[]; };
-layout(set=0,binding=2,std430) readonly buffer Queries { vec4 queries[]; };
-layout(set=0,binding=3,std430) writeonly buffer Results { float result[]; };
-layout(push_constant) uniform Params { uvec4 control; } p;
-)GLSL"
-#define NEMI_ALR3_FIXTURE_GLSL_MAIN R"GLSL(
-void main(){
-    uint i=gl_GlobalInvocationID.x;if(i>=11u)return;
-    vec4 a=queries[i*2u],b=queries[i*2u+1u];
-    result[i]=traceDistance(a.xyz,b.xyz,a.w,p.control.x,vec2(b.w));
-}
-)GLSL"
-    const char* source="#version 450\n" NEMI_ALR3_FIXTURE_GLSL_HEADER
-        NEMI_GLSL_LUMA_VK_RAYQUERY NEMI_ALR3_FIXTURE_GLSL_MAIN;
-    const char* statusSource="#version 450\n#define LUMAWEAVE_GPU_CASTER_STATUS 1\n"
-        NEMI_ALR3_FIXTURE_GLSL_HEADER NEMI_GLSL_LUMA_VK_RAYQUERY NEMI_ALR3_FIXTURE_GLSL_MAIN;
-#undef NEMI_ALR3_FIXTURE_GLSL_HEADER
-#undef NEMI_ALR3_FIXTURE_GLSL_MAIN
-    const auto compute=dev.createCompute({nullptr,source,"MACRO ALR3 Vulkan terrain ray acceptance",
-        gfx::VulkanComputeLayout::BufferPushConstants});
-    const auto statusCompute=dev.createCompute({nullptr,statusSource,"MACRO ALR3 Vulkan status ray acceptance",
-        gfx::VulkanComputeLayout::BufferPushConstants});
+    // Refit status uses the physical service node after the root.
+    const auto rays=compute::createPipeline(dev,compute::luma_rays::distancesTerrain(),"MACRO ALR3 terrain ray acceptance");
+    const auto statusCompute=compute::createPipeline(dev,compute::luma_rays::distancesTerrainStatus(),"MACRO ALR3 status ray acceptance");
     NEMI_TEST_CHECK(statusCompute.valid());
-#endif
-    if(!compute.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
-    NEMI_TEST_CHECK(compute.valid());
+    if(!rays.valid())std::fprintf(stderr,"[macro-gpu] ALR3 compile: %s\n",dev.lastError().c_str());
+    NEMI_TEST_CHECK(rays.valid());
     const auto allocate=[&](size_t size,const void* bytes){
         gfx::BufferDesc b{};b.type=gfx::BufferType::Storage;b.size=size;b.data=bytes;
         return dev.createBuffer(b);
@@ -611,7 +509,7 @@ void main(){
             fixture.nodes.insert(fixture.nodes.begin()+1,status);
         }
         // Keep the declared payload length, but physically remove data.
-        // Vulkan must reject before any relative sidecar load.
+        // The kernel must reject before any relative sidecar load.
         if(truncated)fixture.nodes.resize(statusGate?3u:2u);
         if(truncated||(statusGate&&statusWord!=0x80000000u))
             for(size_t i=0;i<fixture.expected.size();++i)fixture.expected[i]=fixture.queries[i*2u].w;
@@ -625,13 +523,9 @@ void main(){
         NEMI_TEST_CHECK(dev.beginCompute(pipeline));
         dev.setComputeBuffer(0,tri);dev.setComputeBuffer(1,node);
         dev.setComputeBuffer(2,input);dev.setComputeBuffer(3,output);
-#if defined(NEMI_MACRO_TEST_VULKAN)
-        const std::array<uint32_t,4> params{1,0,0,0};
+        const std::array<uint32_t,4> params{1,uint32_t(fixture.expected.size()),uint32_t(fixture.nodes.size()),uint32_t(fixture.triangles.size())};
         dev.setComputeUniforms(params.data(),sizeof params);
         NEMI_TEST_CHECK(dev.dispatchChecked(uint32_t(fixture.expected.size())));
-#else
-        dev.dispatch(uint32_t(fixture.expected.size()));NEMI_TEST_CHECK(dev.computeDispatchSucceeded());
-#endif
         dev.endCompute();
         NEMI_TEST_CHECK(readFixtureBuffer(dev,output,fixture.expected.size()*sizeof(float),result,ready));
         dev.endFrame();
@@ -654,30 +548,23 @@ void main(){
         for(auto h:{tri,node,input,output})dev.destroyBuffer(h);
     };
     for(auto variant:{Variant::Contrast,Variant::PaintOnly,Variant::MissingContrast,Variant::BadHeightOffset,Variant::BadMagic})
-        run(variant,compute);
-#if defined(NEMI_MACRO_TEST_VULKAN)
+        run(variant,rays);
     // Accepted, incomplete, explicitly invalid, and completed-but-invalid
     // status words. Also exercise truncated sorted and status SSBO tails.
     run(Variant::Contrast,statusCompute,true);
     for(uint32_t invalid:{0u,1u,0x80000001u})run(Variant::Contrast,statusCompute,true,invalid);
-    run(Variant::Contrast,compute,false,0u,true);
+    run(Variant::Contrast,rays,false,0u,true);
     run(Variant::Contrast,statusCompute,true,0x80000000u,true);
     dev.destroyCompute(statusCompute);
-#endif
-    dev.destroyCompute(compute);
-#if defined(NEMI_MACRO_TEST_METAL)
-    const auto pbr=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF,nullptr,"MACRO ALR3 PBR compile"});
-    const auto status=dev.createCompute({NEMI_MSL_LUMAWEAVE_SCREEN_PBR_TERRAIN_RELIEF_STATUS,nullptr,"MACRO ALR3 status PBR compile"});
-#else
-    const auto pbr=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainRelief,"MACRO ALR3 PBR compile"});
-    const auto status=dev.createCompute({nullptr,luma_vk::kDirectPbrTerrainReliefStatus,"MACRO ALR3 status PBR compile"});
-#endif
+    dev.destroyCompute(rays);
+    const auto pbr=compute::createPipeline(dev,compute::luma_direct::directTerrain(),"MACRO ALR3 PBR compile");
+    const auto status=compute::createPipeline(dev,compute::luma_direct::directTerrainStatus(),"MACRO ALR3 status PBR compile");
     NEMI_TEST_CHECK(pbr.valid()&&status.valid());dev.destroyCompute(pbr);dev.destroyCompute(status);
     std::puts("[macro-gpu] native ALR3 MACRO2/MACRO3 terrain mixed ray fixture PASS");
 }
 } // namespace
 
-// PlatformMac.mm owns main() in the production runtime archive.
+// PlatformMac.cpp owns main() in the production runtime archive.
 // Match the native macOS host contract; Vulkan remains standalone.
 #if defined(NEMI_MACRO_TEST_METAL)
 int nemiMain(int, char**){

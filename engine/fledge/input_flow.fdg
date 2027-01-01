@@ -1,0 +1,722 @@
+// Actions of a player from keys, sticks, touches and voices (docs/enhanced-input.md): bindings with modifiers and triggers in contexts with
+// priorities, chords, and the events of a frame.
+//
+// Presentation only: the game gets commands that are checked, not this. The host (engine/platform/input/InputFlow.cpp) keeps the names and
+// these rows; actions and contexts stand in the order of their names, the bindings of a context one after the other.
+//
+// GPU-TWIN: exempt — some dozens of bindings once a frame, and the CPU needs the answer in the same frame.
+// SIMD: exempt — each binding depends on what those before it took.
+
+// Kinds of values, modifiers, triggers and phases have the numbers of the enums of EnhancedInputCore.h.
+const _BOOLEAN = 0
+
+const _AXIS_1D = 1
+
+const _AXIS_2D = 2
+
+const _SCALE = 0
+
+const _NEGATE = 1
+
+const _DEAD_ZONE = 2
+
+const _SWIZZLE = 3
+
+const _NORMALIZE = 4
+
+const _DOWN = 0
+
+const _PRESSED = 1
+
+const _RELEASED = 2
+
+const _HOLD = 3
+
+const _TAP = 4
+
+const _CHORD = 5
+
+const _DOUBLE_TAP = 6
+
+const _HOLD_AND_RELEASE = 7
+
+const _PULSE = 8
+
+const _NOT_CHORD = 9
+
+const _STARTED = 0
+
+const _ONGOING = 1
+
+const _TRIGGERED = 2
+
+const _COMPLETED = 3
+
+const _CANCELED = 4
+
+const _LONG_AGO: f32 = 1000000.0
+
+const _SMALL: f32 = 0.00001
+
+value struct InputAmount { x, y, z: f32 }
+
+value struct InputModifier {
+	x: f32
+	y: f32
+	z: f32
+	threshold: f32
+	kind: int
+	from_x: int // which part becomes the first, the second, the third
+	from_y: int
+	from_z: int
+}
+
+value struct InputTrigger {
+	kind: int
+	seconds: f32
+	action: int // of a chord; -1: there is no such action
+}
+
+value struct InputAction {
+	type: int
+	modifiers: int // the first of them, and how many
+	modifier_count: int
+	triggers: int
+	trigger_count: int
+}
+
+value struct InputBinding {
+	id: u64
+	action: int
+	control: int
+	modifiers: int
+	modifier_count: int
+	triggers: int
+	trigger_count: int
+	consume: bool // others with a lower priority do not get the control
+}
+
+value struct InputContext {
+	first: int
+	count: int
+	priority: int
+	active: bool
+}
+
+value struct InputControl {
+	amount: f32
+	pressed: bool
+	released: bool
+	once: bool // a movement: gone after the frame
+}
+
+// What a binding or an action remembers between frames.
+value struct InputRun {
+	seconds: f32 // it is held
+	since: f32 // it was let go
+	pulse: f32 // the time of the last pulse
+	down: bool
+	held: bool // the hold is reported
+	armed: bool // one more press makes two
+	skip: bool // the next release does not count for that
+	wait: bool // held from before: nothing starts until it is let go
+	cut: bool // of an action: its device went away
+	known: bool // of an action: it has a state
+}
+
+value struct InputState {
+	x: f32
+	y: f32
+	z: f32
+	active: bool
+	triggered: bool
+}
+
+value struct InputEvent {
+	x: f32
+	y: f32
+	z: f32
+	action: int
+	phase: int
+}
+
+fn _fresh() -> InputRun {
+	return InputRun { seconds: 0.0, since: _LONG_AGO, pulse: 0.0, down: false, held: false, armed: false, skip: false, wait: false, cut: false, known: false }
+}
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+
+fn _less(a, b: f32) -> f32 = b<a ? b : a
+
+fn _length(v: InputAmount) -> f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+
+fn _moved(v: InputAmount) -> bool = _length(v)>_SMALL
+
+fn _none() -> InputAmount = InputAmount { x: 0.0, y: 0.0, z: 0.0 }
+
+fn _part(v: InputAmount, i: int) -> f32 = i<=0 ? v.x : i==1 ? v.y : v.z
+
+fn modify(of: InputAmount, list: [InputModifier], first, n: int) -> InputAmount {
+	var v = of
+	for i in first..first+n {
+		let m = list[i]
+		if m.kind==_SCALE {
+			v = InputAmount { x: v.x*m.x, y: v.y*m.y, z: v.z*m.z }
+		} else if m.kind==_NEGATE {
+			v = InputAmount { x: -v.x, y: -v.y, z: -v.z }
+		} else if m.kind==_SWIZZLE {
+			v = InputAmount { x: _part(v, m.from_x), y: _part(v, m.from_y), z: _part(v, m.from_z) }
+		} else {
+			let size = _length(v)
+			var k: f32 = 1.0
+			if m.kind==_DEAD_ZONE {
+				let dead = _less(_more(m.threshold, 0.0), 0.9999)
+				if size<=dead {
+					v = _none()
+					continue
+				}
+				if size>0.0 { k = _less(_more((size-dead)/(1.0-dead), 0.0), 1.0)/size }
+				v = InputAmount { x: v.x*k, y: v.y*k, z: v.z*k }
+			} else if size>1.0 { v = InputAmount { x: v.x/size, y: v.y/size, z: v.z/size } }
+		}
+	}
+	return v
+}
+
+fn _shaped(v: InputAmount, type: int) -> InputAmount {
+	if type==_BOOLEAN { return InputAmount { x: _moved(v) ? 1.0 : 0.0, y: 0.0, z: 0.0 } }
+	if type==_AXIS_1D { return InputAmount { x: v.x, y: 0.0, z: 0.0 } }
+	if type==_AXIS_2D { return InputAmount { x: v.x, y: v.y, z: 0.0 } }
+	return v
+}
+
+// Everything of a frame.
+struct _Frame {
+	actions: [InputAction]
+	contexts: [InputContext]
+	bindings: [InputBinding]
+	modifiers: [InputModifier]
+	triggers: [InputTrigger]
+	controls: [InputControl]
+	runs: [InputRun] // of the bindings
+	order: [int] // of the bindings of the contexts that are active
+	levels: [bool] // is an action on, for chords
+	known: [bool] // is its level found in this pass
+	head: [int] // the first binding that moves an action, and the next one of each binding
+	last: [int]
+	next: [int]
+	value: [InputAmount] // of the bindings
+	taken: [bool] // of the controls
+}
+
+fn _chords(f: _Frame, first, n: int) -> bool {
+	for i in first..first+n {
+		let t = f.triggers[i]
+		if t.kind==_CHORD||t.kind==_NOT_CHORD { return true }
+	}
+	return false
+}
+
+// Do the actions of the chords stand as the triggers want?
+fn _open(f: _Frame, first, n: int, levels: [bool]) -> bool {
+	for i in first..first+n {
+		let t = f.triggers[i]
+		if t.kind==_CHORD&&(t.action<0||!levels[t.action]) { return false }
+		if t.kind==_NOT_CHORD&&t.action>=0&&levels[t.action] { return false }
+	}
+	return true
+}
+
+// Which bindings move, by priority. With `gates` a binding counts only if its chords stand as in `before`.
+fn _gather(f: _Frame, gates: bool, before: [bool]) -> bool {
+	var chords = false
+	for a in 0..len(f.actions) { f.head[a] = -1 }
+	for c in 0..len(f.taken) { f.taken[c] = false }
+	for o in 0..len(f.order) {
+		let i = f.order[o]
+		let b = f.bindings[i]
+		if b.action<0||f.taken[b.control] { continue }
+		if !gates {
+			chords = chords||_chords(f, b.triggers, b.trigger_count)
+		} else {
+			let a = f.actions[b.action]
+			if !_open(f, b.triggers, b.trigger_count, before)||!_open(f, a.triggers, a.trigger_count, before) { continue }
+		}
+		let v = modify(InputAmount { x: f.controls[b.control].amount, y: 0.0, z: 0.0 }, f.modifiers, b.modifiers, b.modifier_count)
+		if !_moved(v) { continue }
+		f.value[i] = v
+		f.next[i] = -1
+		if f.head[b.action]<0 { f.head[b.action] = i } else { f.next[f.last[b.action]] = i }
+		f.last[b.action] = i
+		if b.consume { f.taken[b.control] = true }
+	}
+	return chords
+}
+
+fn _gates(f: _Frame, first, n: int) -> bool {
+	for i in first..first+n {
+		let t = f.triggers[i]
+		if t.kind==_CHORD&&!_level(f, t.action) { return false }
+		if t.kind==_NOT_CHORD&&_level(f, t.action) { return false }
+	}
+	return true
+}
+
+// Is an action on in this frame? Actions of its chords first; there are no circles.
+fn _level(f: _Frame, action: int) -> bool {
+	if action<0 { return false }
+	if f.known[action] { return f.levels[action] }
+	f.known[action] = true
+	f.levels[action] = false
+	let a = f.actions[action]
+	var sum = _none()
+	var i = f.head[action]
+	while i>=0 {
+		if _gates(f, f.bindings[i].triggers, f.bindings[i].trigger_count) {
+			let v = f.value[i]
+			sum = InputAmount { x: sum.x+v.x, y: sum.y+v.y, z: sum.z+v.z }
+		}
+		i = f.next[i]
+	}
+	let v = _shaped(modify(sum, f.modifiers, a.modifiers, a.modifier_count), a.type)
+	let on = _moved(v)&&_gates(f, a.triggers, a.trigger_count)
+	f.levels[action] = on
+	return on
+}
+
+fn _find_levels(f: _Frame) {
+	for a in 0..len(f.actions) { f.known[a] = false }
+	for a in 0..len(f.actions) { _level(f, a) }
+}
+
+fn _same(a, b: [bool], from: int) -> bool {
+	for i in 0..len(a) { if a[i]!=b[from+i] { return false } }
+	return true
+}
+
+// Levels and what takes the controls depend on each other. The first pass takes controls by priority alone; the next ones only for bindings
+// whose chords stand. Without an end the first pass is the answer, so that nothing depends on the number of passes.
+fn _settle(f: _Frame) {
+	let n = len(f.actions)
+	let seen: [bool] = []
+	for a in 0..n { push(seen, f.levels[a]) }
+	let most = min(n+1, 512)
+	for pass in 0..most {
+		let before = seen[pass*n..pass*n+n]
+		_gather(f, true, before)
+		_find_levels(f)
+		if _same(f.levels, before, 0) { return }
+		var again = false
+		for k in 0..pass { again = again||_same(f.levels, seen, k*n) }
+		if again { break }
+		for a in 0..n { push(seen, f.levels[a]) }
+	}
+	_gather(f, false, f.levels)
+	_find_levels(f)
+}
+
+fn _reset(r: InputRun) -> InputRun {
+	var out = _fresh()
+	out.down = r.down
+	out.wait = r.wait
+	out.cut = r.cut
+	out.known = r.known
+	return out
+}
+
+value struct _Fired {
+	run: InputRun
+	all: bool
+}
+
+// Do all triggers fire? `quick`: pressed and let go in the same frame.
+fn _fires(f: _Frame, first, n: int, of: InputRun, down, pressed, released, quick: bool, dt: f32) -> _Fired {
+	var r = of
+	let before = r.seconds
+	if pressed&&!r.down {
+		r.seconds = 0.0
+		r.held = false
+		r.pulse = 0.0
+	}
+	if down { r.seconds += dt } else { r.since = _less(_LONG_AGO, r.since+dt) }
+	let held: f32 = quick ? dt : down ? r.seconds : before
+	var all = n==0 ? down : true
+	for i in first..first+n {
+		let t = f.triggers[i]
+		let limit = _more(0.0, t.seconds)
+		var ok = false
+		if t.kind==_DOWN {
+			ok = down
+		} else if t.kind==_PRESSED {
+			ok = pressed
+		} else if t.kind==_RELEASED {
+			ok = released
+		} else if t.kind==_HOLD {
+			ok = down&&!r.held&&r.seconds>=limit
+		} else if t.kind==_TAP {
+			ok = released&&(r.down||quick)&&held<=limit
+		} else if t.kind==_CHORD {
+			ok = t.action>=0&&f.levels[t.action]
+		} else if t.kind==_NOT_CHORD {
+			ok = t.action<0||!f.levels[t.action]
+		} else if t.kind==_DOUBLE_TAP {
+			ok = pressed&&r.armed&&r.since<=limit
+		} else if t.kind==_HOLD_AND_RELEASE {
+			ok = released&&(r.down||quick)&&held>=limit
+		} else if t.kind==_PULSE { ok = down&&r.seconds-r.pulse>=_more(0.01, t.seconds) }
+		all = all&&ok
+	}
+	var arm = true
+	for i in first..first+n {
+		let t = f.triggers[i]
+		if all&&t.kind==_HOLD { r.held = true }
+		if all&&t.kind==_PULSE { r.pulse = r.seconds }
+		if t.kind==_DOUBLE_TAP {
+			if all { // the release of the second press does not begin a third one
+				r.armed = false
+				r.skip = true
+			}
+			if held>_more(0.0, t.seconds) { arm = false } // the first press has to be short as well
+		}
+	}
+	if released {
+		r.armed = arm&&!r.skip
+		r.skip = false
+		r.since = 0.0
+	}
+	r.down = down
+	if !down {
+		r.seconds = 0.0
+		r.held = false
+	}
+	return _Fired { run: r, all }
+}
+
+// Is every trigger one that fires all the time?
+fn _steady(f: _Frame, first, n: int) -> bool {
+	for i in first..first+n {
+		let k = f.triggers[i].kind
+		if k!=_DOWN&&k!=_CHORD&&k!=_NOT_CHORD { return false }
+	}
+	return true
+}
+
+value struct _Sum {
+	v: InputAmount
+	active: bool
+	fired: bool
+	began: bool
+	cut: bool // a binding that is held may not act
+	permit: bool // the triggers of the action decide
+	shown: bool // a binding of a context that is active has it
+}
+
+// The bindings of the contexts that are active, the highest priority first, contexts with the same one by name.
+fn _ordered(contexts: [InputContext]) -> [int] {
+	let list: [int] = []
+	for c in 0..len(contexts) { if contexts[c].active { push(list, c) } }
+	for i in 1..len(list) {
+		let c = list[i]
+		var k = i
+		while k>0&&contexts[list[k-1]].priority<contexts[c].priority {
+			list[k] = list[k-1]
+			k -= 1
+		}
+		list[k] = c
+	}
+	let out: [int] = []
+	for c in list { for i in contexts[c].first..contexts[c].first+contexts[c].count { push(out, i) } }
+	return out
+}
+
+// A frame of `dt` seconds. The events go to `out`, which needs room for four of each action; gives how many there are.
+fn frame(actions: [InputAction], contexts: [InputContext], bindings: [InputBinding], modifiers: [InputModifier], triggers: [InputTrigger], controls: [InputControl], runs, acts: [InputRun], states: [InputState], out: [InputEvent], seconds: f32) -> int {
+	let dt: f32 = seconds-seconds==0.0 ? _more(0.0, seconds) : 0.0
+	let n = len(actions)
+	let m = len(bindings)
+	let f = _Frame { actions, contexts, bindings, modifiers, triggers, controls, runs, order: _ordered(contexts), levels: array(n, false), known: array(n, false), head: array(n, -1), last: array(n, -1), next: array(m, -1), value: array(m, _none()), taken: array(len(controls), false) }
+	var chords = false
+	for a in actions { chords = chords||_chords(f, a.triggers, a.trigger_count) }
+	let settle = _gather(f, false, f.levels)||chords
+	for i in f.order { chords = chords||_chords(f, bindings[i].triggers, bindings[i].trigger_count) }
+	if chords { _find_levels(f) }
+	if settle { _settle(f) }
+	let sums = _bindings(f, chords, dt)
+	var events = 0
+	for a in 0..n {
+		events = _action(f, a, sums[a], acts, states, out, events, dt)
+	}
+	for c in 0..len(controls) {
+		let x = controls[c]
+		if x.pressed||x.released||x.once { controls[c] = InputControl { amount: x.once ? 0.0 : x.amount, pressed: false, released: false, once: false } }
+	}
+	return events
+}
+
+// What the bindings give to their actions.
+fn _bindings(f: _Frame, chords: bool, dt: f32) -> [_Sum] {
+	let sums = array(len(f.actions), _Sum { v: _none(), active: false, fired: false, began: false, cut: false, permit: false, shown: false })
+	for c in 0..len(f.taken) { f.taken[c] = false }
+	for o in 0..len(f.order) {
+		let i = f.order[o]
+		let b = f.bindings[i]
+		if b.action<0 { continue }
+		var s = sums[b.action]
+		var r = f.runs[i]
+		s.shown = true
+		let raw = f.controls[b.control]
+		let v = modify(InputAmount { x: raw.amount, y: 0.0, z: 0.0 }, f.modifiers, b.modifiers, b.modifier_count)
+		let held = _moved(v)
+		let a = f.actions[b.action]
+		let open = !chords||_open(f, b.triggers, b.trigger_count, f.levels)&&_open(f, a.triggers, a.trigger_count, f.levels)
+		let mine = open&&!f.taken[b.control]
+		let down = mine&&held
+		let pressed = mine&&!r.wait&&(raw.pressed||held&&!r.down)
+		let released = mine&&!r.wait&&(raw.released||!held&&r.down)
+		var fired = false
+		if mine&&!r.wait {
+			let x = _fires(f, b.triggers, b.trigger_count, r, down, pressed, released, pressed&&released, dt)
+			r = x.run
+			fired = x.all
+			if b.trigger_count==0 ? down||pressed||released : fired { s.permit = true }
+		} else {
+			if mine { fired = down&&_steady(f, b.triggers, b.trigger_count) } else if held { s.cut = true }
+			r = _reset(r)
+			r.down = held
+		}
+		if !held { r.wait = false }
+		if down {
+			s.active = true
+			s.v = InputAmount { x: s.v.x+v.x, y: s.v.y+v.y, z: s.v.z+v.z }
+		}
+		if pressed { s.began = true }
+		if fired { s.fired = true }
+		if b.consume&&mine&&(down||pressed||released) { f.taken[b.control] = true }
+		sums[b.action] = s
+		f.runs[i] = r
+	}
+	return sums
+}
+
+// The state and the events of one action.
+fn _action(f: _Frame, i: int, s: _Sum, acts: [InputRun], states: [InputState], out: [InputEvent], events: int, dt: f32) -> int {
+	let a = f.actions[i]
+	var r = acts[i]
+	// modifiers and the kind of the value first: what they turn to zero does not fire
+	var v = _shaped(modify(s.v, f.modifiers, a.modifiers, a.modifier_count), a.type)
+	let source = _moved(v)
+	let open = _open(f, a.triggers, a.trigger_count, f.levels)
+	let down = source&&open
+	let pressed = open&&!r.wait&&(source&&!r.down||s.began&&(!s.active||source))
+	let released = open&&!r.wait&&!source&&r.down
+	var fired = s.fired&&(!s.active||source)
+	if !open||r.wait {
+		fired = open&&fired&&source&&_steady(f, a.triggers, a.trigger_count)
+		r = _reset(r)
+		r.down = source
+	} else if a.trigger_count>0 {
+		let x = _fires(f, a.triggers, a.trigger_count, r, source, pressed, released, pressed&&released, dt)
+		r = x.run
+		// a binding without triggers gives only the value: the triggers of the action decide, also in the frame of a release
+		fired = s.permit&&x.all
+	} else {
+		r.down = source
+		if !source {
+			r.seconds = 0.0
+			r.held = false
+		}
+	}
+	if !source { r.wait = false }
+	let old = states[i]
+	let was = r.known&&old.active
+	let quick = !down&&s.began&&fired
+	if !open { v = _none() }
+	var n = events
+	if down&&!was||quick {
+		out[n] = InputEvent { x: v.x, y: v.y, z: v.z, action: i, phase: _STARTED }
+		n += 1
+	}
+	if fired||down {
+		out[n] = InputEvent { x: v.x, y: v.y, z: v.z, action: i, phase: fired ? _TRIGGERED : _ONGOING }
+		n += 1
+	}
+	let before = r.known&&old.triggered
+	if !down&&was||quick {
+		let cut = !open||s.cut||r.cut||!s.shown
+		out[n] = InputEvent { x: 0.0, y: 0.0, z: 0.0, action: i, phase: !cut&&(before||fired) ? _COMPLETED : _CANCELED }
+		n += 1
+	}
+	states[i] = InputState { x: v.x, y: v.y, z: v.z, active: down, triggered: fired||down&&before }
+	r.cut = false
+	r.known = true
+	acts[i] = r
+	return n
+}
+
+// ---------------------------------------------------------------- controls and contexts
+
+// A key, a button or a stick has a new value.
+fn set(controls: [InputControl], i: int, value: f32) {
+	let x: f32 = value-value==0.0 ? value : 0.0
+	let c = controls[i]
+	let before = abs(c.amount)>_SMALL
+	let after = abs(x)>_SMALL
+	controls[i] = InputControl { amount: x, pressed: c.pressed||!before&&after, released: c.released||before&&!after, once: false }
+}
+
+// Many controls at once: those at `places` get `values`.
+fn set_all(controls: [InputControl], places: [int], values: [f32]) {
+	for i in 0..min(len(places), len(values)) { set(controls, places[i], values[i]) }
+}
+
+// A mouse or a wheel moved by so much.
+fn move(controls: [InputControl], i: int, value: f32) {
+	if value-value!=0.0 { return }
+	let c = controls[i]
+	let x = c.amount+value
+	controls[i] = InputControl { amount: x, pressed: c.pressed||!(abs(c.amount)>_SMALL)&&abs(x)>_SMALL, released: c.released, once: true }
+}
+
+fn move_all(controls: [InputControl], places: [int], values: [f32]) {
+	for i in 0..min(len(places), len(values)) { if values[i]!=0.0 { move(controls, places[i], values[i]) } }
+}
+
+// A context becomes active, or its bindings are new: what is held already is no new press.
+fn seed(actions: [InputAction], c: InputContext, bindings: [InputBinding], modifiers: [InputModifier], controls: [InputControl], runs, acts: [InputRun], states: [InputState]) {
+	for i in c.first..c.first+c.count {
+		let b = bindings[i]
+		let raw = controls[b.control]
+		if raw.once { continue }
+		var r = runs[i]
+		r.down = _moved(modify(InputAmount { x: raw.amount, y: 0.0, z: 0.0 }, modifiers, b.modifiers, b.modifier_count))
+		r.wait = r.down
+		runs[i] = r
+		if r.down&&b.action>=0&&!(acts[b.action].known&&states[b.action].active) {
+			var a = _reset(acts[b.action])
+			a.down = true
+			a.wait = true
+			acts[b.action] = a
+		}
+	}
+}
+
+// Forgets what these bindings or actions did.
+fn forget(runs: [InputRun], first, n: int) {
+	for i in first..first+n { runs[i] = _fresh() }
+}
+
+// Gives numbers to the bindings without one (0), after the highest there is. False if two have the same or none is left.
+fn number(ids: [u64]) -> bool {
+	let last: u64 = 18446744073709551615
+	var next: u64 = 1
+	let sorted = copy(ids)
+	sort(sorted)
+	for i in 1..len(sorted) { if sorted[i]!=0&&sorted[i]==sorted[i-1] { return false } }
+	if len(sorted)>0 {
+		let top = sorted[len(sorted)-1]
+		if top==last { return false }
+		next = max(next, top+1)
+	}
+	for i in 0..len(ids) {
+		if ids[i]!=0 { continue }
+		if next==last { return false }
+		ids[i] = next
+		next += 1
+	}
+	return true
+}
+
+const ALLOW = 0
+
+const REJECT = 1
+
+const SWAP = 2
+
+// May the binding `id` of a context get a control? Gives its place, and in `other[0]` that of the one that gets the old control (or -1);
+// -1 if it may not.
+fn rebind(bindings: [InputBinding], first, n: int, id: u64, control, policy: int, other: [int]) -> int {
+	var at = -1
+	var shared = 0
+	other[0] = -1
+	for i in first..first+n {
+		let b = bindings[i]
+		if b.id==id {
+			at = i
+		} else if b.control==control {
+			shared += 1
+			if policy==SWAP&&shared==1 { other[0] = i }
+		}
+	}
+	if at<0||policy==REJECT&&shared>0||policy==SWAP&&shared>1 { return -1 }
+	return at
+}
+
+// Are chords free of circles? Action `from[i]` needs action `to[i]`.
+fn acyclic(n: int, from, to: [int]) -> bool {
+	let needs = array(n, 0)
+	let start = array(n+1, 0)
+	for a in from { start[a+1] += 1 }
+	for a in 0..n {
+		needs[a] = start[a+1]
+		start[a+1] += start[a]
+	}
+	// who waits for an action
+	let first = array(n+1, 0)
+	for b in to { first[b+1] += 1 }
+	for a in 0..n { first[a+1] += first[a] }
+	let fill = copy(first)
+	let who = array(len(to), 0)
+	for i in 0..len(to) {
+		who[fill[to[i]]] = from[i]
+		fill[to[i]] += 1
+	}
+	let free: [int] = []
+	for a in 0..n { if needs[a]==0 { push(free, a) } }
+	var done = 0
+	while done<len(free) {
+		let a = free[done]
+		done += 1
+		for i in first[a]..first[a+1] {
+			needs[who[i]] -= 1
+			if needs[who[i]]==0 { push(free, who[i]) }
+		}
+	}
+	return done==n
+}
+
+// Bindings that share a control, in the order in which they get it: pairs of their places, at most `limit` pairs. With `active_only`
+// contexts that are not active do not count. `total[0]` becomes the number of all pairs.
+fn conflicts(contexts: [InputContext], bindings: [InputBinding], controls: int, active_only: bool, limit: long, total: [long]) -> [int] {
+	let used: [InputContext] = []
+	for c in contexts {
+		if c.active||!active_only { push(used, InputContext { first: c.first, count: c.count, priority: c.active ? c.priority : 0, active: true }) }
+	}
+	let order = _ordered(used)
+	let count = array(controls+1, 0)
+	for i in order { count[bindings[i].control+1] += 1 }
+	total[0] = 0
+	for c in 0..controls {
+		let k = long(count[c+1])
+		total[0] += k*(k-1)/2
+		count[c+1] += count[c]
+	}
+	let at = array(len(order), 0) // places in `order`, by control
+	let fill = copy(count)
+	let mine = array(len(order), 0)
+	for o in 0..len(order) {
+		let c = bindings[order[o]].control
+		mine[o] = fill[c]
+		at[fill[c]] = o
+		fill[c] += 1
+	}
+	let out: [int] = []
+	for o in 0..len(order) {
+		let c = bindings[order[o]].control
+		for k in mine[o]+1..count[c+1] {
+			if long(len(out)/2)>=limit { return out }
+			push(out, order[o])
+			push(out, order[at[k]])
+		}
+	}
+	return out
+}

@@ -158,7 +158,7 @@ direction (bit-identical on every face), one averaged height, one normal. Synthe
 except the Catmull-Rom basis (rows continue across the seam through the coarse surface), and the seam average removes
 that. Normals / cavity of edge samples read their neighbours across the seam (no one-sided bias, no seam lines).
 
-**Synthesis** (`engine/view/game/GamePlanetDetail.cpp`, `PlanetSurface::initDetail`): Catmull-Rom through the corners
+**Synthesis** (`engine/fledge/view_planet.fdg`, `PlanetSurface::initDetail`): Catmull-Rom through the corners
 + 3D value noise on the direction (2 octaves, scaled per cell kind like the flat roughness) + on moons a crater field
 (3D cell lattice, 2 octaves: 3-cell spacing with 0.5-1.4-cell craters and 1.1-cell spacing with small ones; bowl +
 raised rim). Explicit detail at another k is resampled bilinearly. `heightAt`, `normalAt`, `raycast` follow the grid

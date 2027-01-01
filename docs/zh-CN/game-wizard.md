@@ -5,7 +5,7 @@
 每日奖励、个人资料、设置、结算）、按需添加的内购和广告、多语言、品牌形象，以及用机器人进行的检查。它写出的所有内容都是普通的游戏数据，
 之后可以随意修改。
 
-代码：`apps/editor/core/GameWizard*.cpp`（无 UI）、`apps/editor/core/WizardOps.cpp`（MCP）、`apps/editor/EditorGameWizard.cpp`
+代码：`apps/editor/fledge/wizard_*.fdg`（无 UI）、`apps/editor/fledge/wizard_ops.fdg`（MCP）、`apps/editor/core/GameWizard.cpp`
 （项目中心页面）。复制到每个游戏中的运行时套件：`tools/wizard/kit/`（Lua + RmlUi，见其 README）。
 
 ## 回答（`WizardSpec`，全部可选）
@@ -39,7 +39,7 @@
   - *通用*：移动军队，进攻。
   只放行当前步骤的指令（`before_command`），敌人会等待（但其单位仍会防守），面板和箭头由视图脚本绘制，步骤所需资源会被补足，避免卡住。
   不适用于 Knights and Merchants 式的道路经济（那里使用通用形式）。
-- **轻提示**：来自 `scripts/wizard/hints_config.lua` 的一次性提示（镜头、空闲工人、资源不足、人口上限、军队、驻军、遭到攻击）；看过的提示
+- **轻提示**：来自 `scripts/wizard/hints.json` 的一次性提示（镜头、空闲工人、资源不足、人口上限、军队、驻军、遭到攻击）；看过的提示
   会记在个人资料中，可在设置中关闭。
 - **关卡**：`maps/wiz_level_N.json` = 基础地图 + `generate`（模板的预设、每关一个 seed、以基础地图为样板）；难度按曲线在 0..2 之间，
   每 N 关一个 Boss；奖励、首胜奖励和星级时间写在 `ui/wizard.json` 中。

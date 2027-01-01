@@ -1,0 +1,230 @@
+// A block of soft matter that a sphere presses (engine/cloth/Volume.h): one step of XPBD, with the same formulas in the same order as
+// engine/fledge/volume.fdg. One workgroup does the whole step: its 64 lanes share the points and the rules. The rules of a group share no
+// point, and only the points that keep apart move all at once.
+
+struct Point {
+	x: float
+	y: float
+	z: float
+	weight: float
+	from_x: float
+	from_y: float
+	from_z: float
+	calm: float
+	rest_x: float
+	rest_y: float
+	rest_z: float
+	back: float
+	speed_x: float
+	speed_y: float
+	speed_z: float
+	force: float
+	shift_x: float
+	shift_y: float
+	shift_z: float
+	hits: u32
+	pairs: u32
+}
+
+struct Rule {
+	a: u32
+	b: u32
+	c: u32
+	d: u32
+	rest: float
+	soft: float
+	pull: float
+}
+
+struct Sample {
+	x: float
+	y: float
+	z: float
+	speed: float
+	force: float
+	hits: u32
+	pairs: u32
+}
+
+struct Params {
+	points: u32
+	rules: u32
+	groups: u32
+	frame: u32
+	step_: float
+	scale: float
+	apart: float
+	near: float
+	sphere: vec4
+}
+
+const LANES = 64
+const ROUNDS = 4
+
+fn place(points: [Point], i: u32) -> vec3 { return vec3(points[i].x, points[i].y, points[i].z) }
+fn rest(points: [Point], i: u32) -> vec3 { return vec3(points[i].rest_x, points[i].rest_y, points[i].rest_z) }
+
+fn put(points: [Point], i: u32, v: vec3) {
+	points[i].x = v.x
+	points[i].y = v.y
+	points[i].z = v.z
+}
+
+fn more(error: float, soft: float, weight: float, pull: float) -> float { return (-error-soft*pull)/(weight+soft) }
+
+fn solve(points: [Point], rules: [Rule], scale: float, k: u32) {
+	let r = rules[k]
+	let a = place(points, r.a)
+	let b = place(points, r.b)
+	let wa = points[r.a].weight
+	let wb = points[r.b].weight
+	if r.c==r.d {
+		let way = a-b
+		let long = length(way)
+		if wa+wb==0.0||long<1e-8 { return }
+		let pull = more(long-r.rest, r.soft, wa+wb, r.pull)
+		rules[k].pull = r.pull+pull
+		let q = way*(pull/long)
+		put(points, r.a, a+q*wa)
+		put(points, r.b, b-q*wb)
+		return
+	}
+	let c = place(points, r.c)
+	let d = place(points, r.d)
+	let wc = points[r.c].weight
+	let wd = points[r.d].weight
+	let gb = cross(c-a, d-a)*scale
+	let gc = cross(d-a, b-a)*scale
+	let gd = cross(b-a, c-a)*scale
+	let ga = -(gb+gc+gd)
+	let weight = wa*dot(ga, ga)+wb*dot(gb, gb)+wc*dot(gc, gc)+wd*dot(gd, gd)
+	if weight<=1e-12 { return }
+	let pull = more(dot(b-a, gb)-r.rest, r.soft, weight, r.pull)
+	rules[k].pull = r.pull+pull
+	put(points, r.a, a+ga*(pull*wa))
+	put(points, r.b, b+gb*(pull*wb))
+	put(points, r.c, c+gc*(pull*wc))
+	put(points, r.d, d+gd*(pull*wd))
+}
+
+// How far point i goes from those that came too near and are no neighbours at rest.
+fn keep_apart(points: [Point], params: Params, i: u32) {
+	let p = place(points, i)
+	var shift = vec3(0.0)
+	if points[i].weight>0.0 {
+		for n in 0..int(params.points) {
+			let j = u32(n)
+			let away = p-place(points, j)
+			let square = dot(away, away)
+			if i==j||square>=params.apart*params.apart { continue }
+			let at_rest = rest(points, i)-rest(points, j)
+			if dot(at_rest, at_rest)<params.near { continue }
+			let far = length(away)
+			var axis = vec3(0.0, 1.0, 0.0)
+			if far>1e-8 { axis = away*(1.0/far) } else if dot(at_rest, at_rest)>0.0 { axis = normalize(at_rest) }
+			shift = shift+axis*((params.apart-far)*points[i].weight/(points[i].weight+points[j].weight))
+			points[i].pairs = u32(1)
+		}
+	}
+	points[i].shift_x = shift.x
+	points[i].shift_y = shift.y
+	points[i].shift_z = shift.z
+}
+
+fn begin(points: [Point], step_: float, i: u32) {
+	let p = place(points, i)
+	points[i].from_x = p.x
+	points[i].from_y = p.y
+	points[i].from_z = p.z
+	points[i].force = 0.0
+	points[i].hits = u32(0)
+	points[i].pairs = u32(0)
+	if points[i].weight>0.0 {
+		let v = vec3(points[i].speed_x, points[i].speed_y, points[i].speed_z)*points[i].calm+(rest(points, i)-p)*(points[i].back*step_)
+		put(points, i, p+v*step_)
+	}
+}
+
+// Out of the sphere.
+fn leave(points: [Point], params: Params, i: u32) {
+	let weight = points[i].weight
+	if weight==0.0||params.sphere.w<=0.0 { return }
+	let p = place(points, i)
+	let away = p-params.sphere.xyz
+	let far = length(away)
+	var way = vec3(0.0, 1.0, 0.0)
+	if far>1e-12 { way = away/far }
+	let shift = way*max(0.0, params.sphere.w-far)
+	if dot(shift, shift)>0.0 {
+		put(points, i, p+shift)
+		points[i].hits = u32(1)
+		points[i].force = points[i].force+length(shift)/(weight*params.step_*params.step_)
+	}
+}
+
+fn finish(points: [Point], samples: [Sample], params: Params, i: u32) {
+	let p = place(points, i)
+	let v = (p-vec3(points[i].from_x, points[i].from_y, points[i].from_z))*(1.0/params.step_)
+	points[i].speed_x = v.x
+	points[i].speed_y = v.y
+	points[i].speed_z = v.z
+	let at = params.frame*params.points+i
+	samples[at].x = p.x
+	samples[at].y = p.y
+	samples[at].z = p.z
+	samples[at].speed = length(v)
+	samples[at].force = points[i].force
+	samples[at].hits = points[i].hits
+	samples[at].pairs = points[i].pairs
+}
+
+@compute(64)
+fn press(@builtin(local_invocation_id) local: uvec3, points: [Point], rules: [Rule], groups: [u32], samples: [Sample], params: Params) {
+	let lane = local.x
+	var i = lane
+	while i<params.points {
+		begin(points, params.step_, i)
+		i = i+LANES
+	}
+	i = lane
+	while i<params.rules {
+		rules[i].pull = 0.0
+		i = i+LANES
+	}
+	storage_barrier()
+	for round in 0..ROUNDS {
+		for group in 0..int(params.groups) {
+			i = groups[group]+lane
+			while i<groups[group+1] {
+				solve(points, rules, params.scale, i)
+				i = i+LANES
+			}
+			storage_barrier()
+		}
+		if params.apart>0.0 {
+			i = lane
+			while i<params.points {
+				keep_apart(points, params, i)
+				i = i+LANES
+			}
+			storage_barrier()
+			i = lane
+			while i<params.points {
+				put(points, i, place(points, i)+vec3(points[i].shift_x, points[i].shift_y, points[i].shift_z))
+				i = i+LANES
+			}
+			storage_barrier()
+		}
+		i = lane
+		while i<params.points {
+			leave(points, params, i)
+			i = i+LANES
+		}
+		storage_barrier()
+	}
+	i = lane
+	while i<params.points {
+		finish(points, samples, params, i)
+		i = i+LANES
+	}
+}

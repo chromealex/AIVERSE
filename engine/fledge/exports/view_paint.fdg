@@ -1,0 +1,10 @@
+// Calls for the pictures of what covers a map (paint_field.fdg, engine/view/game/GamePaintLayers.cpp).
+use paint_field
+
+@export(nemi_fdg_paint_cells) fn cells(numbers, palette: [u8], across, down, fine: int, out: [u8]) { paint_field.cells(numbers, palette, across, down, fine, out) }
+@export(nemi_fdg_paint_shore_mark) fn shore_mark(picture: [u8], sea: int) -> u64 = paint_field.shore_mark(picture, sea)
+@export(nemi_fdg_paint_shore) fn shore(picture: [u8], sea, w, h: int, out: [u8]) { paint_field.shore(picture, sea, w, h, out) }
+@export(nemi_fdg_paint_known) fn known(memory, owners, sight: [u8], all: bool) -> bool = paint_field.known(memory, owners, sight, all)
+@export(nemi_fdg_paint_land) fn land(memory: [u8], w, h, owner: int, target: [f32]) { paint_field.land(memory, w, h, owner, target) }
+@export(nemi_fdg_paint_fade) fn fade(value, target: [f32], most: f32, w, h: int, picture: [u8]) -> ivec4 = paint_field.fade(value, target, most, w, h, picture)
+@export(nemi_fdg_paint_ground_mark) fn ground_mark(kinds, sight: [u8], all: bool) -> u64 = paint_field.ground_mark(kinds, sight, all)

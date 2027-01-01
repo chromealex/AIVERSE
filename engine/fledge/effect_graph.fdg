@@ -1,0 +1,426 @@
+// Graphs of effects (engine/fx/VfxGraph.h): from the nodes that a person has connected to the description of an effect that `fx_read`
+// reads. Version 1 is the way of particles, Spawn, Initialize, Update and an output, whose properties lie on top of each other. Version 2
+// adds modules and values that are calculated (`graph_values`); it becomes a version 1 first.
+//
+// GPU-TWIN and SIMD: exempt: runs once when a graph is compiled.
+use graph_inputs
+use graph_values as values
+use json_tree as jt
+use particle_program
+
+fn _is_output(kind: str) -> bool = kind=="SpriteOutput"||kind=="MeshOutput"||kind=="RibbonOutput"
+
+fn _on_way(kind: str) -> bool = kind=="Spawn"||kind=="Initialize"||kind=="Update"||_is_output(kind)
+
+// A place on the screen of the editor.
+fn is_position(t: jt.Tree) -> bool = t.kind==jt.LIST&&len(t.items)==2&&all(t.items, x => x.kind==jt.NUMBER&&is_f64(x.text)&&abs(f64(x.text))<=100000.0)
+
+fn _with_parameters(t, defaults, overrides: jt.Tree, depth: int) -> jt.Tree! {
+	if depth>24 { fail("vfx graph: property nesting exceeds 24") }
+	if t.kind==jt.OBJECT&&jt.has_name(t, "$param") {
+		if len(t.items)!=1||!jt.is_text(t, "$param") { fail("vfx graph: $param must be the only property and contain a string") }
+		let name = t.items[0].text
+		if !jt.has_name(defaults, name) { fail($"vfx graph: unknown parameter '{name}'") }
+		return jt.part(jt.has_name(overrides, name) ? overrides : defaults, name)
+	}
+	if t.kind!=jt.OBJECT&&t.kind!=jt.LIST { return t }
+	let items: [jt.Tree] = []
+	for x in t.items { push(items, _with_parameters(x, defaults, overrides, depth+1)?) }
+	return t.kind==jt.LIST ? jt.list(items) : jt.object(t.names, items)
+}
+
+// The nodes of a version 1 in the order of the document. `before` is the node that leads to one, or -1.
+struct _Way {
+	places: {str: int}
+	kinds: [str]
+	properties: [jt.Tree]
+	before: [int]
+}
+
+fn _nodes(nodes: jt.Tree) -> _Way! {
+	let way = _Way { places: {}, kinds: [], properties: [], before: [] }
+	for i in 0..len(nodes.items) {
+		let n = nodes.items[i]
+		if !jt.is_text(n, "id")||!jt.is_text(n, "type") { fail("vfx graph: node requires string id and type") }
+		let id = jt.text_of(n, "id", "")
+		let kind = jt.text_of(n, "type", "")
+		if id==""||len(id)>64||!values.is_id(id)||!_on_way(kind) { fail($"vfx graph: invalid id/type at node {i}") }
+		if has(way.places, id) { fail($"vfx graph: duplicate node id '{id}'") }
+		let properties = jt.part(n, "properties")
+		if properties.kind!=jt.NOTHING&&properties.kind!=jt.OBJECT { fail($"vfx graph: properties of '{id}' must be an object") }
+		if jt.has_name(n, "position")&&!is_position(jt.part(n, "position")) { fail($"vfx graph: position of '{id}' must be two bounded numeric coordinates") }
+		for name in n.names {
+			if !contains(["id", "type", "properties", "position"], name) { fail($"vfx graph: unknown node key '{name}'") }
+		}
+		way.places[id] = i
+		push(way.kinds, kind)
+		push(way.properties, properties)
+		push(way.before, -1)
+	}
+	return way
+}
+
+fn _links(way: _Way, links: jt.Tree) -> ! {
+	for l in links.items {
+		if !jt.is_text(l, "from")||!jt.is_text(l, "to")||len(l.items)!=2 { fail("vfx graph: link requires {from,to} strings") }
+		let from = jt.text_of(l, "from", "")
+		let to = jt.text_of(l, "to", "")
+		if !has(way.places, from)||!has(way.places, to)||from==to { fail($"vfx graph: invalid link {from} -> {to}") }
+		let a = way.places[from]
+		let b = way.places[to]
+		if way.before[b]>=0 { fail($"vfx graph: duplicate link or multiple inputs to '{to}'") }
+		if _is_output(way.kinds[a])||way.kinds[b]=="Spawn" { fail("vfx graph: output cannot have outgoing links; Spawn cannot have inputs") }
+		way.before[b] = a
+	}
+	let ids = keys(way.places)
+	sort(ids)
+	let seen = array(len(ids), -1)
+	for start in 0..len(ids) {
+		var i = way.places[ids[start]]
+		while i>=0 {
+			if seen[i]==start { fail($"vfx graph: cycle involving '{keys(way.places)[i]}'") }
+			seen[i] = start
+			i = way.before[i]
+		}
+	}
+}
+
+// The particles of an output: the properties of all nodes on its way, the later ones on top.
+fn _emitter(way: _Way, last: int, defaults, overrides: jt.Tree) -> jt.Tree! {
+	let id = keys(way.places)[last]
+	let path: [int] = []
+	var i = last
+	while i>=0 {
+		push(path, i)
+		i = way.before[i]
+	}
+	let n = len(path)
+	if n<3||way.kinds[path[n-1]]!="Spawn"||way.kinds[path[n-2]]!="Initialize" { fail($"vfx graph: output '{id}' needs Spawn -> Initialize -> [Update...] -> Output") }
+	for k in 1..n-2 {
+		if way.kinds[path[k]]!="Update" { fail("vfx graph: only Update nodes may appear between Initialize and Output") }
+	}
+	var out = jt.object([], [])
+	for k in 1..n+1 {
+		let properties = way.properties[path[n-k]]
+		if properties.kind!=jt.NOTHING { out = jt.merged(out, _with_parameters(properties, defaults, overrides, 0)?) }
+	}
+	if way.kinds[last]=="RibbonOutput" {
+		let trail = jt.part(out, "trail")
+		return jt.with(jt.with(out, "hidden", jt.flag(true)), "trail", jt.with(trail.kind==jt.OBJECT ? trail : jt.object([], []), "mode", jt.text("ribbon")))
+	}
+	if way.kinds[last]=="MeshOutput"&&!jt.has_name(out, "meshes") { fail($"vfx graph: MeshOutput '{id}' needs meshes property") }
+	return out
+}
+
+fn _first(t, overrides: jt.Tree) -> jt.Tree! {
+	if jt.part(t, "version").kind!=jt.NUMBER||jt.whole_of(t, "version", 0)!=1 { fail("vfx graph: expected version 1 graph object") }
+	for name in t.names {
+		if !contains(["version", "parameters", "nodes", "links", "outputs", "forceFields"], name) { fail($"vfx graph: unknown root property '{name}'") }
+	}
+	let defaults = jt.part(t, "parameters")
+	if defaults.kind!=jt.NOTHING&&defaults.kind!=jt.OBJECT { fail("vfx graph: parameters must be an object") }
+	if overrides.kind!=jt.OBJECT { fail("vfx graph: overrides must be an object") }
+	for name in overrides.names {
+		if !jt.has_name(defaults, name) { fail($"vfx graph: unknown override '{name}'") }
+	}
+	let nodes = jt.part(t, "nodes")
+	let links = jt.part(t, "links")
+	let outputs = jt.part(t, "outputs")
+	if nodes.kind!=jt.LIST||len(nodes.items)==0||len(nodes.items)>256 { fail("vfx graph: nodes must contain 1..256 entries") }
+	if links.kind!=jt.LIST||len(links.items)>512 { fail("vfx graph: links must be an array of up to 512 entries") }
+	if outputs.kind!=jt.LIST||len(outputs.items)==0||len(outputs.items)>16 { fail("vfx graph: outputs must contain 1..16 node IDs") }
+	let way = _nodes(nodes)?
+	_links(way, links)?
+	let emitters: [jt.Tree] = []
+	let used: [str] = []
+	for x in outputs.items {
+		if x.kind!=jt.TEXT||!has(way.places, x.text) { fail("vfx graph: outputs must reference existing node IDs") }
+		if contains(used, x.text)||!_is_output(way.kinds[way.places[x.text]]) { fail($"vfx graph: duplicate or non-output node '{x.text}'") }
+		push(used, x.text)
+		push(emitters, _emitter(way, way.places[x.text], defaults, overrides)?)
+	}
+	let out = jt.object(["emitters"], [jt.list(emitters)])
+	if !jt.has_name(t, "forceFields") { return out }
+	return jt.with(out, "forceFields", _with_parameters(jt.part(t, "forceFields"), defaults, overrides, 0)?)
+}
+
+// ---- version 2
+
+// Under which name the properties of a module stand in an emitter; "" for nodes whose properties are those of the emitter itself.
+fn _module(kind: str) -> str {
+	return match kind {
+		"ParticleProgramModule" => "particleProgram"
+		"NoiseModule" => "noise"
+		"CollisionModule" => "collision"
+		"TrailModule" => "trail"
+		"LightModule" => "light"
+		"ForceModule" => "force"
+		"VelocityModule" => "velocityOverLife"
+		"SubEmitterModule" => "subEmitters"
+		"TriggerModule" => "trigger"
+		"InheritVelocityModule" => "inheritVelocity"
+		"SpeedLimitModule" => "speedLimitAxes"
+		"ColorBySpeedModule" => "colorBySpeed"
+		"SizeBySpeedModule" => "sizeBySpeed"
+		"SpinBySpeedModule" => "spinBySpeed"
+		"LifeBySpeedModule" => "lifeBySpeed"
+		_ => ""
+	}
+}
+
+fn _is_stage(kind: str) -> bool = _on_way(kind)||_module(kind)!=""||contains(["ShapeModule", "FlipbookModule", "MaterialModule", "SortModule", "CustomModule"], kind)
+
+// The tree with a value at a path such as `particleProgram.update.0.value`: names of objects, which come into being, and places in lists,
+// which do not. Nothing if there is no such place.
+fn placed(t: jt.Tree, path: str, x: jt.Tree) -> jt.Tree? {
+	if t.kind!=jt.OBJECT||path==""||len(path)>128 { return none }
+	let words = split(path, ".")
+	return len(words)<=8 ? _placed(t, words, 0, x) : none
+}
+
+fn _placed(t: jt.Tree, words: [str], k: int, x: jt.Tree) -> jt.Tree? {
+	let word = words[k]
+	if !graph_inputs.is_name(word) { return none }
+	if t.kind==jt.OBJECT {
+		return jt.with(t, word, k==len(words)-1 ? x : _placed(jt.has_name(t, word) ? jt.part(t, word) : jt.object([], []), words, k+1, x)?)
+	}
+	if t.kind!=jt.LIST||!is_int(word)||int(word)<0||int(word)>=len(t.items) { return none }
+	let items = copy(t.items)
+	items[int(word)] = k==len(words)-1 ? x : _placed(items[int(word)], words, k+1, x)?
+	return jt.list(items)
+}
+
+// What the program of a particle calls an operation on numbers, or "".
+fn _operation(kind: str) -> str = contains(["Add", "Subtract", "Multiply", "Divide", "Min", "Max", "Pow", "Sin", "Cos", "Abs", "Negate", "Sqrt", "Floor", "Ceil", "Saturate", "Clamp", "Lerp", "Select", "Greater", "Less", "Equal"], kind) ? lower(kind) : ""
+
+fn _lost(what: str) -> str = "vfx graph v2 runtime dataflow: "+what
+
+fn _variable(name: str) -> jt.Tree = jt.object(["var"], [jt.text(name)])
+
+// Properties of the program of particles, where nodes stand for values that change with each particle: they become its formulas.
+fn _formula(t: jt.Tree, places: {str: int}, nodes: [jt.Tree], open: [str], depth: int) -> jt.Tree! {
+	if depth>16 { fail(_lost("runtime expression depth exceeds 16")) }
+	if t.kind==jt.OBJECT&&(jt.has_name(t, "$runtime")||jt.has_name(t, "$node")) {
+		if len(t.items)!=1 { fail(_lost("runtime data reference must contain one string ID")) }
+		if t.items[0].kind!=jt.TEXT { fail(_lost("runtime data reference needs a string node ID")) }
+		let id = t.items[0].text
+		if !has(places, id) { fail(_lost($"unknown runtime data node '{id}'")) }
+		if contains(open, id) { fail(_lost($"cycle in runtime data graph at '{id}'")) }
+		push(open, id)
+		let out = _formula_of(nodes[places[id]], id, places, nodes, open, depth)?
+		pop(open)
+		return out
+	}
+	if t.kind!=jt.OBJECT&&t.kind!=jt.LIST { return t }
+	let items: [jt.Tree] = []
+	for x in t.items { push(items, _formula(x, places, nodes, open, depth+1)?) }
+	return t.kind==jt.LIST ? jt.list(items) : jt.object(t.names, items)
+}
+
+fn _formula_of(node: jt.Tree, id: str, places: {str: int}, nodes: [jt.Tree], open: [str], depth: int) -> jt.Tree! {
+	let kind = jt.text_of(node, "type", "")
+	let p = jt.part(node, "properties")
+	match kind {
+		"InstanceParameter" => return _variable("param"+str(jt.whole_of(p, "slot", 0)))
+		"DataInterface" => return _variable("param"+str(jt.whole_of(p, "slot", 0)))
+		"AgeNormalized" => return _variable("ageNormalized")
+		"ParticleRead" => {
+			let field = jt.text_of(p, "field", "")
+			if !particle_program.known(field) { fail(_lost($"unknown particle field '{field}'")) }
+			return _variable(field)
+		}
+		"Parameter" => return jt.object(["$param"], [jt.text(jt.text_of(p, "name", jt.text_of(node, "name", "")))])
+		_ => {}
+	}
+	if kind=="Float"||kind=="Integer" {
+		let v = jt.part(p, "value")
+		if v.kind!=jt.NUMBER { fail(_lost($"runtime scalar literal '{id}' must contain a number")) }
+		return v
+	}
+	let operation = _operation(kind)
+	if operation=="" { fail(_lost($"data node '{id}' cannot generate a runtime scalar expression")) }
+	var out = jt.object(["op"], [jt.text(operation)])
+	for name in ["a", "b", "t"] {
+		let third = name=="t"&&(kind=="Clamp"||kind=="Select")
+		if third||jt.has_name(p, name) { out = jt.with(out, name, _formula(jt.part(p, third ? "c" : name), places, nodes, open, depth+1)?) }
+	}
+	return out
+}
+
+struct _Calls {
+	functions: jt.Tree
+	of: {str: [str]}
+	done, open: [str]
+}
+
+fn _visit(c: _Calls, name: str) -> ! {
+	if contains(c.done, name) { return }
+	if !jt.has_name(c.functions, name) { fail($"vfx graph v2: unknown referenced function '{name}'") }
+	if contains(c.open, name) { fail($"vfx graph v2: recursive function dependency '{name}'") }
+	push(c.open, name)
+	if len(c.open)>8 { fail("vfx graph v2: function call depth exceeds 8") }
+	if has(c.of, name) {
+		for to in c.of[name] { _visit(c, to)? }
+	}
+	pop(c.open)
+	push(c.done, name)
+}
+
+// Functions are graphs of values alone. All are checked, also those that nothing calls yet.
+fn _functions(functions: jt.Tree, errors: [str]) -> ! {
+	if functions.kind==jt.NOTHING { return }
+	if functions.kind!=jt.OBJECT||len(functions.items)>32 { fail("vfx graph v2: functions must be a map of at most 32 definitions") }
+	let calls = _Calls { functions, of: {}, done: [], open: [] }
+	for i in 0..len(functions.items) {
+		let name = functions.names[i]
+		let f = functions.items[i]
+		let nodes = jt.part(f, "nodes")
+		if name==""||len(name)>64||jt.part(f, "parameters").kind!=jt.OBJECT||nodes.kind!=jt.LIST||len(nodes.items)==0||len(nodes.items)>64||!jt.is_text(f, "output") { fail($"vfx graph v2: function '{name}' has invalid parameters/nodes/output") }
+		if jt.has_name(f, "returns")&&!contains(["number", "bool", "string", "vec2", "vec3", "vec4"], jt.text_of(f, "returns", "")) { fail($"vfx graph v2: function '{name}' has unsupported return type") }
+		let called: [str] = []
+		for n in nodes.items {
+			let kind = jt.text_of(n, "type", "")
+			if !values.is_value(kind) { fail($"vfx graph v2: function '{name}' contains non-value stage") }
+			if kind=="FunctionCall" { push(called, jt.text_of(jt.part(n, "properties"), "function", jt.text_of(n, "function", ""))) }
+		}
+		calls.of[name] = called
+		if let g = values.graph(nodes, jt.part(f, "parameters"), jt.object([], []), values.common(functions, errors)) {
+			if !values.sound(g) { fail("") }
+			if values.value_place(g, jt.text_of(f, "output", ""))<0 { fail($"vfx graph v2: function '{name}' output must name a data node") }
+		} else {
+			fail("")
+		}
+	}
+	for name in functions.names { _visit(calls, name)? }
+}
+
+// A node with the slots of the inputs that it reads.
+fn _checked(node, inputs: jt.Tree, rows: [graph_inputs.Input], sources: jt.Tree) -> jt.Tree! {
+	let id = jt.text_of(node, "id", "")
+	let kind = jt.text_of(node, "type", "")
+	if !_is_stage(kind)&&!values.is_value(kind) { fail($"vfx graph v2: unknown node type '{kind}' at '{id}'") }
+	let p = jt.part(node, "properties")
+	if jt.has_name(node, "properties")&&p.kind!=jt.OBJECT { fail($"vfx graph v2: properties at '{id}' must be an object") }
+	if jt.has_name(node, "position")&&!is_position(jt.part(node, "position")) { fail($"vfx graph v2: invalid node position at '{id}'") }
+	if kind!="InstanceParameter"&&kind!="DataInterface" { return node }
+	let name = jt.text_of(p, "name", jt.text_of(node, "name", ""))
+	let at = jt.place(inputs, name)
+	if at<0 { fail($"vfx graph v2: unknown runtime instance parameter '{name}'") }
+	if kind=="DataInterface"&&!jt.has_name(sources, name) { fail($"vfx graph v2: DataInterface node '{id}' needs declared dataInterfaces binding for '{name}'") }
+	if jt.has_name(p, "slot")&&jt.whole_of(p, "slot", -1)!=rows[at].slot { fail($"vfx graph v2: slot mismatch for runtime instance parameter '{name}'") }
+	return jt.with(node, "properties", jt.with(p.kind==jt.OBJECT ? p : jt.object([], []), "slot", jt.literal(str(rows[at].slot))))
+}
+
+// Puts references to values into the nodes that links with `toPort` lead to, and gives the links of the way of particles.
+fn _connected(links: jt.Tree, places: {str: int}, nodes: [jt.Tree]) -> [jt.Tree]! {
+	let way: [jt.Tree] = []
+	let ports: {str: bool} = {}
+	for l in links.items {
+		if !jt.is_text(l, "from")||!jt.is_text(l, "to") { fail("vfx graph v2: link must have string from/to") }
+		let from = jt.text_of(l, "from", "")
+		let to = jt.text_of(l, "to", "")
+		if !has(places, from)||!has(places, to)||from==to { fail($"vfx graph v2: invalid graph link '{from}' -> '{to}'") }
+		for name in l.names {
+			if !contains(["from", "to", "toPort", "fromPort"], name) { fail($"vfx graph v2: unknown link key '{name}'") }
+		}
+		let of_value = values.is_value(jt.text_of(nodes[places[from]], "type", ""))
+		if !jt.has_name(l, "toPort") {
+			if jt.has_name(l, "fromPort") { fail("vfx graph v2: execution link cannot declare fromPort") }
+			if of_value||values.is_value(jt.text_of(nodes[places[to]], "type", "")) { fail("vfx graph v2: data-node links need toPort") }
+			push(way, jt.object(["from", "to"], [jt.text(from), jt.text(to)]))
+			continue
+		}
+		let port = jt.text_of(l, "toPort", "")
+		if !of_value { fail($"vfx graph v2: data source must be a value node '{from}'") }
+		if has(ports, to+"."+port) { fail($"vfx graph v2: duplicate writer to '{to}.{port}'") }
+		ports[to+"."+port] = true
+		if jt.has_name(l, "fromPort")&&jt.text_of(l, "fromPort", "")!="value" { fail("vfx graph v2: value nodes expose only the value output") }
+		let node = nodes[places[to]]
+		let p = jt.part(node, "properties")
+		if let now = placed(p.kind==jt.OBJECT ? p : jt.object([], []), port, jt.object(["$node"], [jt.text(from)])) {
+			nodes[places[to]] = jt.with(node, "properties", now)
+		} else {
+			fail($"vfx graph v2: invalid data input path '{to}.{port}'")
+		}
+	}
+	return way
+}
+
+// A node of the way of particles as version 1 has it.
+fn _stage(g: values.Graph, node: jt.Tree, places: {str: int}, nodes: [jt.Tree]) -> jt.Tree! {
+	let kind = jt.text_of(node, "type", "")
+	var p = jt.part(node, "properties")
+	if p.kind!=jt.OBJECT { p = jt.object([], []) }
+	if kind=="ParticleProgramModule"&&jt.has_name(node, "properties") {
+		p = _formula(p, places, nodes, [], 0)?
+		if jt.whole_of(p, "version", 0)!=1 { fail("vfx graph v2: ParticleProgramModule requires version 1") }
+	}
+	if let now = values.resolved(g, p) { p = now } else { fail("") }
+	let name = _module(kind)
+	if kind=="SubEmitterModule" {
+		if jt.part(p, "items").kind!=jt.LIST { fail("vfx graph v2: SubEmitterModule needs properties.items array") }
+		p = jt.part(p, "items")
+	}
+	if name!="" { p = jt.object([name], [p]) }
+	let out = jt.object(["id", "type", "properties"], [jt.part(node, "id"), jt.text(_on_way(kind) ? kind : "Update"), p])
+	return jt.has_name(node, "position") ? jt.with(out, "position", jt.part(node, "position")) : out
+}
+
+// `errors` gets what the values say; an empty error here means that it has the reason.
+fn _second(t, overrides: jt.Tree, errors: [str]) -> jt.Tree! {
+	for name in t.names {
+		if !contains(["version", "parameters", "nodes", "links", "outputs", "forceFields", "metadata", "description", "functions", "instanceParameters", "dataInterfaces"], name) { fail($"vfx graph v2: unknown root key '{name}'") }
+	}
+	let inputs = jt.part(t, "instanceParameters")
+	let sources = jt.part(t, "dataInterfaces")
+	let rows = graph_inputs.inputs(inputs)?
+	graph_inputs.sources(sources, inputs.names, rows)?
+	let nodes = jt.part(t, "nodes")
+	let links = jt.part(t, "links")
+	let outputs = jt.part(t, "outputs")
+	let functions = jt.part(t, "functions")
+	if nodes.kind!=jt.LIST||len(nodes.items)==0||len(nodes.items)>256 { fail("vfx graph v2: nodes must have 1..256 entries") }
+	if links.kind!=jt.LIST||len(links.items)>512 { fail("vfx graph v2: links must be an array with at most 512 entries") }
+	if outputs.kind!=jt.LIST||len(outputs.items)==0||len(outputs.items)>16 { fail("vfx graph v2: outputs must have 1..16 entries") }
+	_functions(functions, errors)?
+	let places: {str: int} = {}
+	let own: [jt.Tree] = []
+	for n in nodes.items {
+		push(own, _checked(n, inputs, rows, sources)?)
+		places[jt.text_of(n, "id", "")] = len(own)-1
+	}
+	let way = _connected(links, places, own)?
+	let stages: [jt.Tree] = []
+	if let g = values.graph(jt.list(own), jt.part(t, "parameters"), overrides, values.common(functions, errors)) {
+		if !values.sound(g) { fail("") }
+		for n in own {
+			if !values.is_value(jt.text_of(n, "type", "")) { push(stages, _stage(g, n, places, own)?) }
+		}
+		for x in outputs.items {
+			if x.kind!=jt.TEXT||!has(places, x.text)||!_is_output(jt.text_of(own[places[x.text]], "type", "")) { fail("vfx graph v2: output must reference a renderer stage") }
+		}
+		let first = jt.object(["version", "nodes", "links", "outputs"], [jt.literal("1"), jt.list(stages), jt.list(way), outputs])
+		if !jt.has_name(t, "forceFields") { return first }
+		if let fields = values.resolved(g, jt.part(t, "forceFields")) { return jt.with(first, "forceFields", fields) }
+	}
+	fail("")
+}
+
+// The effect that a graph describes. The error has a line for each reason.
+fn effect(t, overrides: jt.Tree) -> jt.Tree! {
+	if jt.whole_of(t, "version", 0)!=2 { return _first(t, overrides) }
+	let errors: [str] = []
+	if let first = _second(t, overrides, errors) {
+		return _first(first, jt.object([], []))
+	} else e {
+		if e!="" { push(errors, e) }
+		fail(join(errors, "\n"))
+	}
+}
+
+fn compiled(text, overrides: str) -> str! = jt.write(effect(jt.read(text)?, jt.read(overrides)?)?)
+
+test "a graph with a value and a module" {
+	let t = compiled("{\"version\":2,\"parameters\":{\"speed\":4},\"nodes\":[{\"id\":\"speed\",\"type\":\"Parameter\",\"name\":\"speed\"},{\"id\":\"double\",\"type\":\"Multiply\",\"properties\":{\"a\":{\"$node\":\"speed\"},\"b\":2}},{\"id\":\"sp\",\"type\":\"Spawn\",\"properties\":{\"burst\":12}},{\"id\":\"init\",\"type\":\"Initialize\",\"properties\":{}},{\"id\":\"noise\",\"type\":\"NoiseModule\",\"properties\":{\"strength\":0.2}},{\"id\":\"out\",\"type\":\"SpriteOutput\",\"properties\":{\"texture\":\"builtin:soft\"}}],\"links\":[{\"from\":\"sp\",\"to\":\"init\"},{\"from\":\"init\",\"to\":\"noise\"},{\"from\":\"noise\",\"to\":\"out\"},{\"from\":\"double\",\"to\":\"init\",\"toPort\":\"speed\"}],\"outputs\":[\"out\"]}", "{}")?
+	assert t=="{\"emitters\":[{\"burst\":12,\"speed\":8,\"noise\":{\"strength\":0.2},\"texture\":\"builtin:soft\"}]}"
+}

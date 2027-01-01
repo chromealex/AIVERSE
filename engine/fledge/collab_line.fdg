@@ -1,0 +1,252 @@
+// The lines that the two sides of an edited document send each other, and how they are sealed (docs/collab.md).
+use game_data as data
+use sealing
+
+// How much a side takes from the other.
+struct Limits { ops, label, presence, selection, people, name: int }
+
+const PROTOCOL = 1
+const FRAME = 1048576 // the longest part of a line in one message
+const _LONGEST = 268435456 // of a line
+const _ONCE = 24
+const _MARK = 16
+
+fn text_node(s: str) -> data.Node = data.text_of(s)
+
+fn count_node(n: long) -> data.Node = data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+
+fn flag_node(on: bool) -> data.Node = data.Node { kind: data.TRUTH, text: on ? "true" : "false", names: [], items: [] }
+
+fn is_true(at: data.Node, name: str, other: bool) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH ? x.text=="true" : other
+}
+
+fn message(kind: str) -> data.Node {
+	let j = data.new_object()
+	data.put(j, "t", text_node(kind))
+	return j
+}
+
+fn trouble(what: str) -> str {
+	let j = message("error")
+	if what!="" { data.put(j, "error", text_node(what)) }
+	return data.write(j)
+}
+
+// The first letters of a UTF-8 text, at most `most` bytes, in memory of its own.
+fn first_of(s: str, most: int) -> str {
+	var n = min(len(s), most)
+	while n>0&&n<len(s)&&(s[n]&0xc0)==0x80 { n-- }
+	return str(data.bytes_of(s[0..n]))
+}
+
+// The whole number under a name, without a fraction. What is none or too large for a counter is -1.
+fn count_in(at: data.Node, name: str, other: long) -> long {
+	let x = data.member(at, name)
+	if x.kind!=data.NUMBER { return other }
+	let dot = find(x.text, ".")
+	let whole = dot<0 ? x.text : x.text[0..dot]
+	return is_long(whole)&&long(whole)>=0 ? long(whole) : -1
+}
+
+// ---- sealed messages: 24 random bytes, then the mark of the last part ('E') or of one before it ('M') and the part, sealed
+
+fn seal_frame(key, extra: str, once: [u8], more: int, part: str) -> str {
+	let plain: [u8] = array(len(part)+1, 0)
+	plain[0] = more
+	for i in 0..len(part) { plain[i+1] = part[i] }
+	let hidden: [u8] = array(len(plain)+_MARK, 0)
+	sealing.seal(hidden, data.bytes_of(key), once, data.bytes_of(extra), plain)
+	return str(once)+str(hidden)
+}
+
+// The mark and the part, "" if the message was not sealed with this key for this place.
+fn open_frame(key, extra, sealed: str) -> str {
+	if len(sealed)<_ONCE+_MARK+1 { return "" }
+	let plain: [u8] = array(len(sealed)-_ONCE-_MARK, 0)
+	if !sealing.unseal(plain, data.bytes_of(key), data.bytes_of(sealed[0.._ONCE]), data.bytes_of(extra), data.bytes_of(sealed[_ONCE..])) { return "" }
+	return plain[0]=='M'||plain[0]=='E' ? str(plain) : ""
+}
+
+fn seal_line(key, extra, line: str, chance: fn(ptr, int), send: fn(str)) {
+	var at = 0
+	while true {
+		let to = min(at+FRAME, len(line))
+		send(seal_frame(key, extra, random(chance, _ONCE), to==len(line) ? 'E' : 'M', line[at..to]))
+		at = to
+		if at==len(line) { return }
+	}
+}
+
+// Parts of a line that is not whole yet.
+struct Reader { parts: [str], size: int }
+
+fn new_reader() -> Reader = Reader { parts: [], size: 0 }
+
+// The line if the message ends one, "" if there is more to come; fails for a message that nobody with the key sent.
+fn read_frame(r: Reader, key, extra, sealed: str) -> str! {
+	let got = open_frame(key, extra, sealed)
+	if got==""||r.size>_LONGEST-len(got) { fail("not for this link") }
+	push(r.parts, got[1..])
+	r.size += len(got)
+	if got[0]=='M' { return "" }
+	let line = join(r.parts, "")
+	r.parts = []
+	r.size = 0
+	return line
+}
+
+extern fn _bytes_at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+fn random(chance: fn(ptr, int), n: int) -> [u8] {
+	let out: [u8] = array(n, 0)
+	chance(_bytes_at(out, 0), n)
+	return out
+}
+
+fn hex(bytes: [u8]) -> str = join(map(bytes, b => "0123456789abcdef"[b/16..b/16+1]+"0123456789abcdef"[b%16..b%16+1]), "")
+
+fn token(chance: fn(ptr, int)) -> str = hex(random(chance, 16))
+
+// What the additional data of a sealed message says: which way it goes and on which connection, so that a recorded one opens nowhere else.
+const CHALLENGE = "collab1|challenge"
+
+fn up(challenge: str) -> str = "collab1|c2h|"+challenge
+
+fn down(challenge: str) -> str = "collab1|h2c|"+challenge
+
+// ---- through a relay
+
+fn relay_message(kind: str, channel: int, rest: str) -> str = kind+chr(channel>>24&255)+chr(channel>>16&255)+chr(channel>>8&255)+chr(channel&255)+rest
+
+// The channel of a message of a relay, 0 for none.
+fn channel_of(m: str) -> int = len(m)<5||m[1]>127 ? 0 : m[1]<<24|m[2]<<16|m[3]<<8|m[4]
+
+fn relay_hello(role, room: str) -> str {
+	let h = data.new_object()
+	data.put(h, "aiverseRelay", data.number_of(1))
+	data.put(h, "role", text_node(role))
+	data.put(h, "room", text_node(room))
+	return data.write(h)
+}
+
+fn _in_name(c: int) -> bool = c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='-'||c=='_'
+
+fn is_room(s: str) -> bool {
+	if len(s)<16||len(s)>64 { return false }
+	for i in 0..len(s) {
+		if !_in_name(s[i]) { return false }
+	}
+	return true
+}
+
+// "relay+ws://host:port/room" -> "ws://host:port room", or "".
+fn relay_address(s: str) -> str {
+	let head = "relay+ws://"
+	if !starts_with(s, head) { return "" }
+	let parts = split(s[len(head)..], "/")
+	if len(parts)!=2||parts[0]==""||contains(parts[0], "@")||!is_room(parts[1]) { return "" }
+	return "ws://"+parts[0]+" "+parts[1]
+}
+
+// ---- who is there
+
+struct Person {
+	actor: int // 1, 2, ...
+	name, color, kind: str // kind: "human" or "agent"
+	state: data.Node // what `known_state` leaves
+	online: bool
+}
+
+fn default_color(actor: long) -> str = ["#4f8cff", "#ff6b5b", "#34c47c", "#f5b83d", "#b06bff", "#20c5d6", "#ff7ac6", "#8bc34a", "#ff9f43", "#5c6bc0", "#26a69a", "#ec407a"][int(actor%12)]
+
+fn _is_hex(c: int) -> bool = c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F'
+
+fn known_color(s: str) -> str {
+	if len(s)!=7||s[0]!='#' { return "" }
+	for i in 1..7 {
+		if !_is_hex(s[i]) { return "" }
+	}
+	return first_of(s, 7)
+}
+
+fn known_kind(s: str) -> str = s=="agent" ? "agent" : "human"
+
+fn person_node(p: Person) -> data.Node {
+	let j = data.new_object()
+	data.put(j, "actor", data.number_of(p.actor))
+	data.put(j, "name", text_node(p.name))
+	data.put(j, "color", text_node(p.color))
+	data.put(j, "kind", text_node(p.kind))
+	data.put(j, "online", flag_node(p.online))
+	data.put(j, "state", p.state)
+	return j
+}
+
+fn person_of(j: data.Node, limits: Limits) -> Person {
+	let n = count_in(j, "actor", 0)
+	let actor = n<0||n>2147483647 ? 0 : int(n)
+	let color = known_color(data.text_in(j, "color", ""))
+	return Person {
+		actor
+		name: first_of(data.text_in(j, "name", ""), limits.name)
+		color: color=="" ? default_color(actor) : color
+		kind: known_kind(data.text_in(j, "kind", ""))
+		state: known_state(data.member(j, "state"), limits)
+		online: is_true(j, "online", true)
+	}
+}
+
+fn _numbers(at: data.Node, names: [str]) -> bool = all(names, n => data.member(at, n).kind==data.NUMBER)
+
+fn _part(at: data.Node, names: [str]) -> data.Node {
+	let out = data.new_object()
+	for n in names {
+		if data.has_name(at, n) { data.put(out, n, data.member(at, n)) }
+	}
+	return out
+}
+
+fn _is_point(at: data.Node) -> bool = at.kind==data.LIST&&len(at.items)==3&&all(at.items, x => x.kind==data.NUMBER)
+
+fn _names(at: data.Node, most: int) -> data.Node {
+	let out = data.new_list()
+	for x in at.items {
+		if len(out.items)<most&&x.kind==data.TEXT&&len(x.text)>0&&len(x.text)<=256 { push(out.items, x) }
+	}
+	return out
+}
+
+// Only what others may be told: cursor {x,y,z}, pointer {panel,x,y}, selection and lease [ids], camera {pos,target,fov},
+// agent {name,status}, panel, field, status.
+fn known_state(s: data.Node, limits: Limits) -> data.Node {
+	let out = data.new_object()
+	let cursor = data.member(s, "cursor")
+	if _numbers(cursor, ["x", "y", "z"]) { data.put(out, "cursor", _part(cursor, ["x", "y", "z"])) }
+	let pointer = data.member(s, "pointer")
+	let panel = data.member(pointer, "panel")
+	if panel.kind==data.TEXT&&len(panel.text)<=64&&_numbers(pointer, ["x", "y"]) { data.put(out, "pointer", _part(pointer, ["panel", "x", "y"])) }
+	for name in ["selection", "lease"] {
+		let list = data.member(s, name)
+		if list.kind==data.LIST { data.put(out, name, _names(list, limits.selection)) }
+	}
+	let camera = data.member(s, "camera")
+	if _is_point(data.member(camera, "pos"))&&_is_point(data.member(camera, "target")) {
+		data.put(out, "camera", _part(camera, _numbers(camera, ["fov"]) ? ["pos", "target", "fov"] : ["pos", "target"]))
+	}
+	let agent = data.member(s, "agent")
+	let called = data.member(agent, "name")
+	if called.kind==data.TEXT {
+		let a = data.new_object()
+		data.put(a, "name", text_node(first_of(called.text, limits.name)))
+		let status = data.member(agent, "status")
+		if status.kind==data.TEXT { data.put(a, "status", text_node(first_of(status.text, 256))) }
+		data.put(out, "agent", a)
+	}
+	for name in ["panel", "field", "status"] {
+		let x = data.member(s, name)
+		if x.kind==data.TEXT { data.put(out, name, text_node(first_of(x.text, 256))) }
+	}
+	return len(data.write(out))>limits.presence ? data.without(data.without(out, "selection"), "lease") : out
+}

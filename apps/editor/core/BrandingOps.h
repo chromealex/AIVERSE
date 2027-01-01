@@ -1,16 +1,10 @@
-// Branding operations of the editor core (MCP agents and the Branding window): game icons
-// (game.json "icons") and the splash / loading screen ("splash"). Formats: tools/branding/Icons.h,
-// engine/splash/SplashData.h, docs/game-format.md "Icons and splash".
-//   branding_get    both blocks + what they resolve to + warnings
-//   branding_set    replace / merge / remove the blocks (validated before saving)
-//   icons_preview   PNG contact sheet of every generated icon size per platform (image content)
-//   splash_preview  PNG strip of splash frames at a few times (image content)
+// The host side of branding_*, icons_preview and splash_preview (apps/editor/fledge/branding_ops.fdg).
 #pragma once
 #include "Workspace.h"
+#include <optional>
 
 namespace nemi::editor {
-
-void registerBrandingOps(Workspace& ws);
+// The answer to a question "branding..." of those operations; nothing for other questions.
+std::optional<Json> brandingAnswer(Workspace& ws, const std::string& what, const Json& with);
 std::string base64Encode(const std::string& bytes);
-
-} // namespace nemi::editor
+}

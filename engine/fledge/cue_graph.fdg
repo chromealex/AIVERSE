@@ -1,0 +1,426 @@
+// Graphs of cues (played by fx_signal_graphs.fdg): what happens to a cue of a game on its way to an effect. Nodes stand after those they come
+// from. The files of such graphs, and the order in which waiting cues go.
+use asset_fields as fields
+use collections
+use encoding
+use game_data as data
+use game_rows as doc
+use json
+
+const MOST = 128
+
+const INPUT = 0
+const SCALE = 1
+const TINT = 2
+const EMIT = 3
+const NAMED_SCALE = 4
+const NAMED_TINT = 5
+const OFFSET = 6
+const GATE = 7
+const FILTER = 8
+
+const _KINDS = 9
+
+// `source` and `cue` are 32 bits without a sign. The name of a node stands elsewhere, in a list of texts.
+value struct CueNode {
+	kind, source, letters: int // `letters`: how long its name is
+	factor, r, g, b, a: f32
+	cue: int
+	x, y, z: f32
+}
+
+// What changes on the way, and whether the way ends here.
+value struct CuePart { id, ends: int, x, y, z, scale, r, g, b, a: f32 }
+
+fn _is_scale(x: f32) -> bool = x>=0.0&&x<=1000.0
+
+fn _is_share(x: f32) -> bool = x>=0.0&&x<=8.0
+
+fn _is_colour(r, g, b, a: f32) -> bool = _is_share(r)&&_is_share(g)&&_is_share(b)&&_is_share(a)
+
+fn _is_finite(x: f32) -> bool = x-x==0.0
+
+fn _is_length(n: int) -> bool = n>0&&n<=128
+
+// What is wrong with a graph, as a line of `faults`; 0 is nothing. The first `n` rows are the nodes.
+const FAULT_EMPTY = 1
+const FAULT_LONG = 2
+const FAULT_START = 3
+const FAULT_INPUTS = 4
+const FAULT_SOURCE = 5
+const FAULT_SCALE = 6
+const FAULT_TINT = 7
+const FAULT_OFFSET = 8
+const FAULT_NAME = 9
+const FAULT_KIND = 10
+const FAULT_SILENT = 11
+const FAULT_FIRST = 12
+const FAULT_CREATE = 13
+const FAULT_SECOND = 14
+const FAULT_PLACE = 15
+const FAULT_KEEP = 16
+const FAULT_REMOVE = 17
+const FAULT_USED = 18
+const FAULT_CONNECT = 19
+
+fn faults() -> [str] = [
+	"", "SpectraFX graph has no nodes", "SpectraFX graph node limit exceeded", "SpectraFX graph must begin with Input", "SpectraFX graph has multiple Input nodes",
+	"SpectraFX graph source must precede node", "SpectraFX graph scale out of bounds", "SpectraFX graph tint out of bounds", "SpectraFX graph offset is not finite",
+	"SpectraFX graph parameter name invalid", "SpectraFX graph unknown node kind", "SpectraFX graph has no Emit node", "first SpectraFX node must be Input",
+	"create a graph with Input and Emit before editing", "cannot append a second Input", "node index out of range", "cannot replace graph Input",
+	"cannot remove Input or invalid node", "node has downstream connections", "SpectraFX connection must reference earlier node"
+]
+
+fn fault(nodes: [CueNode], n: int) -> int {
+	if n==0 { return FAULT_EMPTY }
+	if n>MOST { return FAULT_LONG }
+	if nodes[0].kind!=INPUT { return FAULT_START }
+	var outputs = 0
+	for i in 1..n {
+		let kind = nodes[i].kind
+		if kind==INPUT { return FAULT_INPUTS }
+		if nodes[i].source<0||nodes[i].source>=i { return FAULT_SOURCE }
+		match kind {
+			SCALE => if !_is_scale(nodes[i].factor) { return FAULT_SCALE }
+			TINT => if !_is_colour(nodes[i].r, nodes[i].g, nodes[i].b, nodes[i].a) { return FAULT_TINT }
+			OFFSET => if !(_is_finite(nodes[i].x)&&_is_finite(nodes[i].y)&&_is_finite(nodes[i].z)) { return FAULT_OFFSET }
+			NAMED_SCALE|NAMED_TINT|GATE => if !_is_length(nodes[i].letters) { return FAULT_NAME }
+			EMIT => outputs++
+			FILTER => {}
+			_ => return FAULT_KIND
+		}
+	}
+	return outputs==0 ? FAULT_SILENT : 0
+}
+
+// The cues that a sound graph sends for one cue, and how many: they stand in order behind the first `n` places of `at`, which has room for
+// twice as many cues as there are nodes; at[0] is the cue. `values` has four numbers for each node with a name: a scale, a colour, or 1 for an
+// open gate; -1 if there is no such value. A cue with a key has one life, so only one node may send it: -1.
+fn run(nodes: [CueNode], is_keyed: bool, values: [f32], at: [CuePart]) -> int {
+	let n = len(nodes)
+	if is_keyed {
+		var outputs = 0
+		for i in 0..n { if nodes[i].kind==EMIT { outputs++ } }
+		if outputs>1 { return -1 }
+	}
+	var sent = 0
+	for i in 1..n {
+		var c = at[nodes[i].source]
+		if c.ends!=0 {
+			at[i].ends = 1
+			continue
+		}
+		let k = 4*i
+		var goes = true
+		match nodes[i].kind {
+			SCALE => c.scale *= nodes[i].factor
+			TINT => c = _tinted(c, nodes[i].r, nodes[i].g, nodes[i].b, nodes[i].a)
+			OFFSET => {
+				c.x += nodes[i].x
+				c.y += nodes[i].y
+				c.z += nodes[i].z
+			}
+			NAMED_SCALE => {
+				goes = _is_scale(values[k])
+				c.scale *= values[k]
+			}
+			NAMED_TINT => {
+				goes = _is_colour(values[k], values[k+1], values[k+2], values[k+3])
+				c = _tinted(c, values[k], values[k+1], values[k+2], values[k+3])
+			}
+			GATE => goes = values[k]>0.0
+			FILTER => goes = c.id==nodes[i].cue
+			_ => {
+				if nodes[i].cue!=0 { c.id = nodes[i].cue }
+				at[n+sent] = c
+				sent++
+			}
+		}
+		c.ends = goes ? 0 : 1
+		at[i] = c
+	}
+	return sent
+}
+
+fn _tinted(c: CuePart, r, g, b, a: f32) -> CuePart = CuePart { id: c.id, ends: c.ends, x: c.x, y: c.y, z: c.z, scale: c.scale, r: c.r*r, g: c.g*g, b: c.b*b, a: c.a*a }
+
+// Changes of a graph by a person: `nodes` has room for one more than the `n` that there are and is changed in place. The result says what is
+// wrong, 0 if nothing; else the nodes are of no use any more.
+const APPEND = 0
+const REPLACE = 1
+const REMOVE = 2
+const CONNECT = 3
+
+fn edit(nodes: [CueNode], n, what, place: int, node: CueNode, source: int) -> int {
+	var now = n
+	match what {
+		APPEND => {
+			if n==0 { return node.kind!=INPUT ? FAULT_FIRST : FAULT_CREATE }
+			if node.kind==INPUT { return FAULT_SECOND }
+			nodes[n] = node
+			now++
+		}
+		REPLACE => {
+			if place<0||place>=n { return FAULT_PLACE }
+			if place==0&&node.kind!=INPUT { return FAULT_KEEP }
+			nodes[place] = node
+		}
+		REMOVE => {
+			if place<1||place>=n { return FAULT_REMOVE }
+			for i in place+1..n { if nodes[i].source==place { return FAULT_USED } }
+			for i in place+1..n {
+				var moved = nodes[i]
+				if moved.source>place { moved.source-- }
+				nodes[i-1] = moved
+			}
+			now--
+		}
+		_ => {
+			if place<1||place>=n||source<0||source>=place { return FAULT_CONNECT }
+			nodes[place].source = source
+		}
+	}
+	return fault(nodes, now)
+}
+
+fn _kind_names() -> [str] = ["input", "scale", "tint", "emit", "parameterScale", "parameterTint", "offset", "gate", "eventFilter"]
+
+// A file of a graph. `nodes` has room for MOST of them, `values` for four numbers of each usual value, at most one for each letter of the
+// file; `counts`: nodes, scales, colours, flags. Gives "" or what is wrong, then the name of the graph, the names of its nodes and those of the usual values.
+fn read(d: doc.Doc, nodes: [CueNode], values: [f32], counts: [int]) -> [str] {
+	let texts = [""]
+	texts[0] = _read(d, nodes, values, counts, texts)
+	return texts
+}
+
+fn _read(d: doc.Doc, nodes: [CueNode], values: [f32], counts: [int], texts: [str]) -> str {
+	let root = doc.At { row: 0 }
+	if !fields.is_object(d, root) { return "SpectraFX asset must be an object" }
+	let f = fields.fields(d)
+	if !fields.enter(f, root, ["version", "name", "nodes", "defaults"]) { return "SpectraFX asset has unknown field" }
+	let version = fields.find_in(f, "version")
+	if doc.kind_of(d, version)!=data.NUMBER||floor(doc.number(d, version))!=1.0 { return "SpectraFX asset version must be 1" }
+	let name = fields.text(f, "name", "")
+	if !_is_length(len(name)) { return "SpectraFX invalid graph name" }
+	push(texts, name)
+	let list = fields.find_in(f, "nodes")
+	let usual = fields.find_in(f, "defaults")
+	let n = doc.kind_of(d, list)==data.LIST ? d.rows[list.row].count : 0
+	if n==0||n>MOST { return "SpectraFX invalid node list" }
+	counts[0] = n
+	let kinds = _kind_names()
+	let known = ["kind", "source", "factor", "tint", "cueId", "parameter", "offset"]
+	let four: [f32] = array(4, 0.0)
+	var row = list.row+1
+	for i in 0..n {
+		let at = doc.At { row }
+		row = doc.after(d, row)
+		if !fields.is_object(d, at)||!fields.enter(f, at, known) { return "SpectraFX invalid node object at "+str(i) }
+		let kind = fields.choice(f, "kind", kinds, -2)
+		if kind==-2 { return "SpectraFX node kind missing" }
+		if kind<0 { return "SpectraFX unknown node kind at "+str(i) }
+		var node = CueNode { kind, source: 0, letters: 0, factor: 1.0, r: 1.0, g: 1.0, b: 1.0, a: 1.0, cue: 0, x: 0.0, y: 0.0, z: 0.0 }
+		node.source = fields.whole(f, "source", 0)
+		if f.wrong { return "SpectraFX source index invalid" }
+		node.cue = fields.whole(f, "cueId", 0)
+		if f.wrong { return "SpectraFX cue ID invalid" }
+		node.factor = fields.number(f, "factor", 1.0)
+		if f.wrong { return "SpectraFX factor invalid" }
+		if fields.numbers(f, "tint", 4, four, 0) {
+			node.r = four[0]
+			node.g = four[1]
+			node.b = four[2]
+			node.a = four[3]
+		}
+		if f.wrong { return "SpectraFX tint invalid" }
+		if fields.numbers(f, "offset", 3, four, 0) {
+			node.x = four[0]
+			node.y = four[1]
+			node.z = four[2]
+		}
+		if f.wrong { return "SpectraFX offset invalid" }
+		let label = fields.find_in(f, "parameter")
+		if label.row>=0&&doc.kind_of(d, label)!=data.TEXT { return "SpectraFX parameter must be a string" }
+		push(texts, label.row<0 ? "" : doc.text_of(d, label.row))
+		node.letters = len(texts[len(texts)-1])
+		nodes[i] = node
+	}
+	let wrong = fault(nodes, n)
+	return wrong!=0 ? faults()[wrong] : _usual(d, usual, values, counts, texts)
+}
+
+fn _usual(d: doc.Doc, all: doc.At, values: [f32], counts: [int], texts: [str]) -> str {
+	if doc.kind_of(d, all)==data.NOTHING { return "" }
+	let kinds = ["scalars", "colors", "flags"]
+	let f = fields.fields(d)
+	if !fields.is_object(d, all)||!fields.enter(f, all, kinds) { return "SpectraFX invalid defaults" }
+	var to = 0
+	for k in 0..3 {
+		let group = fields.find_in(f, kinds[k])
+		if doc.kind_of(d, group)==data.NOTHING { continue }
+		if !fields.is_object(d, group) { return "SpectraFX "+kinds[k]+" must be object" }
+		let n = d.rows[group.row].count
+		counts[1+k] = n
+		var row = group.row+1
+		for _ in 0..n {
+			let name = doc.text_of(d, row)
+			let at = doc.At { row: row+1 }
+			row = doc.after(d, row+1)
+			var good = _is_length(len(name))
+			match k {
+				0 => {
+					let x = fields.number_at(f, at, 0.0)
+					good = good&&!f.wrong&&_is_scale(x)
+					values[to] = x
+				}
+				1 => {
+					good = good&&fields.numbers_at(f, at, 4, values, to)&&!f.wrong&&_is_colour(values[to], values[to+1], values[to+2], values[to+3])
+				}
+				_ => {
+					good = good&&doc.kind_of(d, at)==data.TRUTH
+					values[to] = good&&doc.says(d, at.row, "true") ? 1.0 : 0.0
+				}
+			}
+			if !good { return "SpectraFX "+["scalar", "color", "flag"][k]+" default invalid: "+name }
+			to += k==1 ? 4 : 1
+			push(texts, name)
+		}
+	}
+	return ""
+}
+
+// The text of a graph; the usual values in the order of their names. `values` and `names` are as `read` gives them, `counts` too.
+fn write(name: str, nodes: [CueNode], labels: [str], values: [f32], names: [str], counts: [int]) -> str {
+	let kinds = _kind_names()
+	let out = ["{\"version\":1,\"name\":", json.quote(name), ",\"nodes\":["]
+	for i in 0..len(nodes) {
+		let v = nodes[i]
+		push(out, i>0 ? ",{\"kind\":\"" : "{\"kind\":\"")
+		push(out, v.kind>=0&&v.kind<_KINDS ? kinds[v.kind] : "")
+		if v.kind!=INPUT { push(out, "\",\"source\":"+_plain(v.source)) } else { push(out, "\"") }
+		match v.kind {
+			SCALE => push(out, ",\"factor\":"+_six(v.factor))
+			TINT => push(out, ",\"tint\":"+_four(v.r, v.g, v.b, v.a))
+			OFFSET => push(out, ",\"offset\":["+_six(v.x)+","+_six(v.y)+","+_six(v.z)+"]")
+			EMIT|FILTER => push(out, ",\"cueId\":"+_plain(v.cue))
+			NAMED_SCALE|NAMED_TINT|GATE => push(out, ",\"parameter\":"+json.quote(labels[i]))
+			_ => {}
+		}
+		push(out, "}")
+	}
+	push(out, "],\"defaults\":{")
+	var first = 0
+	var at = 0
+	for k in 0..3 {
+		push(out, ["\"scalars\":{", ",\"colors\":{", ",\"flags\":{"][k])
+		let order = array(counts[1+k], 0)
+		for i in 0..len(order) { order[i] = i }
+		sort_by(order, i => names[first+i])
+		for j in 0..len(order) {
+			let i = order[j]
+			if j>0 { push(out, ",") }
+			push(out, json.quote(names[first+i])+":")
+			let v = at+(k==1 ? 4*i : i)
+			push(out, k==0 ? _six(values[v]) : k==1 ? _four(values[v], values[v+1], values[v+2], values[v+3]) : values[v]!=0.0 ? "true" : "false")
+		}
+		push(out, "}")
+		first += len(order)
+		at += k==1 ? 4*len(order) : len(order)
+	}
+	push(out, "}}")
+	return join(out, "")
+}
+
+fn _plain(bits: int) -> str = str(bits<0 ? long(bits)+4294967296 : long(bits))
+
+fn _six(x: f32) -> str = fields.six(x)
+
+fn _four(r, g, b, a: f32) -> str = "["+_six(r)+","+_six(g)+","+_six(b)+","+_six(a)+"]"
+
+const _STOP = 2 // SpectraFxCue::Action: Play, Move, Stop, Kill
+
+// The order in which at most `most` waiting cues go, by their scores: ends before all else, then cues whose end waits too. Cues with
+// the same key keep their order; key 0 stands for a cue of its own. Gives how many places are in `out`.
+fn rank(keys: [long], actions: [u8], scores: [f64], most: int, out: [int]) -> int {
+	let n = len(keys)
+	let next = array(n, -1) // the next cue with the same key
+	let ends = array(n, false) // of the group that begins here
+	let head = array(n, 0)
+	let last: {long: int} = {}
+	let heads: [int] = []
+	for i in 0..n {
+		var h = i
+		if keys[i]!=0 {
+			let before = get(last, keys[i], -1)
+			if before>=0 {
+				next[before] = i
+				h = head[before]
+			}
+			last[keys[i]] = i
+		}
+		head[i] = h
+		if h==i { push(heads, i) }
+		if actions[i]>=_STOP { ends[h] = true }
+	}
+	let ready = array(len(heads), u128(0))
+	for i in 0..len(heads) { ready[i] = _place(heads[i], n, scores[heads[i]], actions[heads[i]], ends[heads[i]]) }
+	let h = collections.max_heap_of(ready)
+	var sent = 0
+	while sent<most {
+		if let best = collections.heap_pop(h) {
+			let i = n-1-int(long(best&u128(0xffffffff)))
+			out[sent] = i
+			sent++
+			let j = next[i]
+			if j>=0 { collections.heap_push(h, _place(j, n, scores[j], actions[j], ends[head[j]])) }
+		} else { break }
+	}
+	return sent
+}
+
+fn _place(i, n: int, score: f64, action: int, ends: bool) -> u128 {
+	let s = score-score==0.0 ? min(max(score, 0.0), 1000000.0) : 0.0
+	let all = s+(action>=_STOP ? 4000000.0 : ends ? 2000000.0 : 0.0)
+	return u128(encoding.f64_bits(all+0.0))<<64|u128(n-1-i)
+}
+
+fn _node(kind, source: int, factor: f32, cue: int) -> CueNode {
+	return CueNode { kind, source, letters: 2, factor, r: 1.0, g: 1.0, b: 1.0, a: 1.0, cue, x: 0.0, y: 0.0, z: 0.0 }
+}
+
+test "a cue through a graph" {
+	let nodes = [_node(INPUT, 0, 1.0, 0), _node(SCALE, 0, 2.0, 0), _node(EMIT, 1, 1.0, 9), _node(FILTER, 0, 1.0, 5), _node(EMIT, 3, 1.0, 0), _node(NAMED_SCALE, 1, 1.0, 0), _node(EMIT, 5, 1.0, 0)]
+	assert fault(nodes, 7)==0
+	let at = array(14, CuePart { id: 4, ends: 0, x: 0.0, y: 0.0, z: 0.0, scale: 3.0, r: 1.0, g: 1.0, b: 1.0, a: 1.0 })
+	let values: [f32] = array(28, -1.0)
+	values[20] = 0.5
+	assert run(nodes, false, values, at)==2
+	assert at[7].id==9&&at[7].scale==6.0&&at[8].id==4&&at[8].scale==3.0
+	assert run(nodes, true, values, at)==-1
+}
+
+test "changes of a graph" {
+	let nodes = [_node(INPUT, 0, 1.0, 0), _node(SCALE, 0, 2.0, 0), _node(EMIT, 0, 1.0, 9), _node(EMIT, 0, 1.0, 0)]
+	assert edit(nodes, 3, REMOVE, 1, nodes[0], 0)==0&&nodes[1].cue==9
+	assert edit(nodes, 2, CONNECT, 1, nodes[0], 1)==FAULT_CONNECT&&edit(nodes, 2, APPEND, 0, _node(GATE, 1, 1.0, 0), 0)==0&&nodes[2].kind==GATE
+	assert faults()[edit(nodes, 3, REPLACE, 1, _node(TINT, 0, 1.0, 0), 0)]=="SpectraFX graph has no Emit node"
+}
+
+test "a graph as a file" {
+	let text = "{\"version\":1,\"name\":\"a\",\"nodes\":[{\"kind\":\"input\"},{\"kind\":\"tint\",\"source\":0,\"tint\":[1,0.5,0,1]},{\"kind\":\"gate\",\"source\":1,\"parameter\":\"on\"},{\"kind\":\"emit\",\"source\":2,\"cueId\":4294967295}],\"defaults\":{\"scalars\":{\"b\":2,\"a\":0.25},\"colors\":{\"c\":[0,1,2,3]},\"flags\":{\"on\":true}}}"
+	if let d = doc.open(data.bytes_of(text)) {
+		let nodes = array(MOST, _node(INPUT, 0, 1.0, 0))
+		let values: [f32] = array(len(text), 0.0)
+		let counts = array(4, 0)
+		let t = read(d, nodes, values, counts)
+		assert join(t, ",")==",a,,,on,,b,a,c,on"&&counts[1]==2&&counts[2]==1&&counts[3]==1
+		assert write(t[1], nodes[0..4], t[2..6], values, t[6..10], counts)==replace(text, "\"b\":2,\"a\":0.25", "\"a\":0.25,\"b\":2")
+	} else { assert false }
+}
+
+test "the order of waiting cues" {
+	let out = array(5, 0)
+	let actions: [u8] = [0, 0, 1, 2, 0]
+	assert rank([0, 7, 7, 7, 0], actions, [5.0, 1.0, 1.0, 1.0, 9.0], 5, out)==5
+	assert out[0]==1&&out[1]==2&&out[2]==3&&out[3]==4&&out[4]==0
+}

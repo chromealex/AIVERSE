@@ -1,0 +1,396 @@
+// The languages of a game or of the engine, for nemi_i18n and the editor: tables of its folder, new languages, characters that no font of
+// the interface can draw, texts much wider than those they translate. Files come from the host, see Files. Tables: string_table.
+use fonts
+use json_compose
+use game_data
+use glyphs
+use locale_text
+use string_table
+use text_direction
+
+// What the host has read so far. A file that is not known yet goes into `wanted`, and what was made without it does not count: the host
+// reads it and asks again. The name of a folder ends in '/', its text is the names in it, a line each.
+struct Files {
+	texts: {str: str}
+	missing: {str: bool}
+	wanted: [str]
+}
+
+fn files_of(paths, texts: [str], found: [u8]) -> Files {
+	let out = Files { texts: {}, missing: {}, wanted: [] }
+	for i in 0..len(paths) { if found[i]!=0 { out.texts[paths[i]] = texts[i] } else { out.missing[paths[i]] = true } }
+	return out
+}
+
+fn read(f: Files, path: str) -> str? {
+	if has(f.texts, path) { return f.texts[path] }
+	if !has(f.missing, path)&&!contains(f.wanted, path) { push(f.wanted, path) }
+	return none
+}
+
+fn is_there(f: Files, path: str) -> bool {
+	if let _ = read(f, path) { return true }
+	return false
+}
+
+fn document(f: Files, path: str) -> game_data.Node! {
+	if let text = read(f, path) {
+		match game_data.parse(text) {
+			ok(x) => return x
+			err(e) => fail(path+": "+e)
+		}
+	}
+	fail(path+": cannot read")
+}
+
+// Names of files with this ending in a folder, sorted.
+fn listed(f: Files, folder, ending: str) -> [str] {
+	let names = split(read(f, folder+"/")??"", "\n")
+	let out = filter(names, x => ends_with(x, ending))
+	sort(out)
+	return out
+}
+
+fn _source(f: Files, path: str) -> str! {
+	if let text = read(f, path) { return text }
+	fail(path+": cannot read")
+}
+
+fn composed(f: Files, first: str) -> game_data.Node! = json_compose.read_composed(first, path => _source(f, path))?
+
+struct Languages { source: str, available: [str] }
+
+fn languages_of(manifest: game_data.Node) -> Languages {
+	let out = Languages { source: "en", available: [] }
+	let source = locale_text.tag_of(game_data.text_in(manifest, "sourceLanguage", "en"))
+	if source!="" { out.source = source }
+	for l in game_data.member(manifest, "languages").items {
+		let tag = locale_text.tag_of(l.text)
+		if tag!=""&&!contains(out.available, tag) { push(out.available, tag) }
+	}
+	if len(out.available)==0 { push(out.available, out.source) }
+	return out
+}
+
+struct Project {
+	files: Files
+	dir, assets: str // folder of the game (empty: only the engine), engine/assets
+	manifest: game_data.Node
+	languages: Languages
+	strings: [string_table.Source] // texts in the data of the game
+	base: string_table.Table // these, then lang/<source>.json
+	engine: string_table.Table // engine/assets/lang/en.json
+}
+
+fn _merge_file(f: Files, t: string_table.Table, path: str) -> ! {
+	if is_there(f, path) { string_table.merge(t, document(f, path)?)? }
+}
+
+// With `whole` every file that the game names has to be there.
+fn load(files: Files, dir, assets: str, whole: bool) -> Project! {
+	let p = Project {
+		files, dir, assets, manifest: game_data.new_object(), languages: Languages { source: "en", available: [] }, strings: [],
+		base: string_table.new_table(), engine: string_table.new_table(),
+	}
+	_merge_file(files, p.engine, assets+"/lang/en.json")?
+	if dir=="" { return p }
+	p.manifest = document(files, dir+"/game.json")?
+	let first = dir+"/"+game_data.text_in(p.manifest, "rules", "rules.json")
+	let rules = whole||is_there(files, first) ? composed(files, first)? : game_data.new_object()
+	let names: [str] = []
+	let maps: [game_data.Node] = []
+	for m in game_data.member(p.manifest, "maps").items {
+		let name = game_data.text_in(m, "file", "")
+		if whole&&name=="" { fail(dir+"/: cannot read") }
+		if !whole&&(name==""||!is_there(files, dir+"/"+name)) { continue }
+		push(names, name)
+		push(maps, document(files, dir+"/"+name)?)
+	}
+	p.languages = languages_of(p.manifest)
+	p.strings = string_table.sources(p.manifest, rules, names, maps)
+	for s in p.strings { p.base.entries[s.key] = string_table.Entry { plural: false, text: s.text, forms: [] } }
+	_merge_file(files, p.base, dir+"/lang/"+p.languages.source+".json")?
+	return p
+}
+
+fn base_tag(p: Project, of_engine: bool) -> str = of_engine ? "en" : p.languages.source
+
+fn all_languages(p: Project, of_engine: bool) -> [str] {
+	if !of_engine { return copy(p.languages.available) }
+	let out = ["en"]
+	for name in listed(p.files, p.assets+"/lang", ".json") { if name!="en.json" { push(out, name[0..len(name)-5]) } }
+	return out
+}
+
+// `tag`, or every language that is translated.
+fn targets(p: Project, of_engine: bool, tag: str) -> [str] {
+	return tag!="" ? [tag] : filter(all_languages(p, of_engine), x => x!=base_tag(p, of_engine))
+}
+
+// The table of a language beside the one that it translates.
+struct Opened {
+	file, tag, base_tag, text: str
+	base, target: string_table.Table
+	todo: [str]
+	of_engine: bool
+}
+
+fn open(p: Project, language: str, of_engine: bool) -> Opened! {
+	let tag = locale_text.tag_of(language)
+	if tag=="" { fail("bad language tag '"+language+"'") }
+	if !of_engine&&p.dir=="" { fail("no project: game tables need --project") }
+	let file = (of_engine ? p.assets : p.dir)+"/lang/"+tag+".json"
+	let out = Opened {
+		file, tag, base_tag: base_tag(p, of_engine), text: read(p.files, file)??"", base: of_engine ? p.engine : p.base, target: string_table.new_table(),
+		todo: [], of_engine,
+	}
+	if is_there(p.files, file) {
+		match string_table.read(out.text) {
+			ok(t) => out.target = t
+			err(e) => fail(file+": "+e)
+		}
+		out.todo = string_table.todo_keys(out.text)
+	}
+	return out
+}
+
+// lang/<tag>.json with every text of the game.
+fn extract(p: Project, language: str) -> string_table.Extracted! {
+	let tag = locale_text.tag_of(language)
+	let old = read(p.files, p.dir+"/lang/"+tag+".json")??""
+	let have = string_table.read(old=="" ? "{}" : old)?
+	return string_table.extract(game_data.text_in(p.manifest, "name", ""), p.languages.source, tag, p.strings, p.base, have, string_table.todo_keys(old))
+}
+
+struct Added { languages: [str], paths, texts: [str] }
+
+// New languages of a game: its game.json, if there are any, and the tables of all in `tags`; "site" stands for those of the project site.
+fn add(p: Project, tags: [str]) -> Added! {
+	if p.dir=="" { fail("no project") }
+	let all: [str] = []
+	for t in tags {
+		if t=="site" {
+			for x in split(string_table.SITE, " ") { push(all, x) }
+			continue
+		}
+		let tag = locale_text.tag_of(t)
+		if tag=="" { fail("bad language tag '"+t+"'") }
+		push(all, tag)
+	}
+	let out = Added { languages: [], paths: [], texts: [] }
+	let languages = copy(p.languages.available)
+	for tag in all {
+		if contains(languages, tag) { continue }
+		push(languages, tag)
+		push(out.languages, tag)
+	}
+	if len(out.languages)>0 {
+		let list = game_data.new_list()
+		for l in languages { push(list.items, game_data.text_of(l)) }
+		game_data.put(p.manifest, "languages", list)
+		if !game_data.has_name(p.manifest, "sourceLanguage") { game_data.put(p.manifest, "sourceLanguage", game_data.text_of(p.languages.source)) }
+		push(out.paths, p.dir+"/game.json")
+		push(out.texts, game_data.indented(p.manifest, 2)+"\n")
+		p.languages = languages_of(p.manifest)
+	}
+	for tag in all {
+		if tag==p.languages.source { continue }
+		let path = p.dir+"/lang/"+tag+".json"
+		if contains(out.paths, path) { continue }
+		push(out.paths, path)
+		push(out.texts, extract(p, tag)?.text)
+	}
+	return out
+}
+
+// ---- fonts
+
+// Fonts of the interface in the order in which they are asked for a character.
+struct Face { name: str, font: glyphs.Font }
+
+fn add_face(faces: [Face], name: str, data: [u8]) -> bool {
+	if len(data)==0 { return false }
+	if let tables = fonts.open(data, 0) {
+		push(faces, Face { name, font: glyphs.Font { data, tables } })
+		return true
+	}
+	return false
+}
+
+// The first font that has the character, -1 without one.
+fn face_for(faces: [Face], c: int) -> int {
+	for i in 0..len(faces) { if glyphs.find(faces[i].font, c)!=0 { return i } }
+	return -1
+}
+
+// Spaces, controls, joiners and marks of direction draw nothing.
+fn _draws(c: int) -> bool {
+	return !(c<=0x20||c>=0x7F&&c<=0xA0||c>=0x200B&&c<=0x200F||c>=0x202A&&c<=0x202E||c>=0x2060&&c<=0x206F||c==0xFEFF||c>=0xFE00&&c<=0xFE0F||c==0x3000)
+}
+
+// Characters that no font can draw, sorted. The joined forms of Arabic letters count too: the interface draws those.
+fn undrawn(faces: [Face], text: str) -> [int] {
+	let bytes = game_data.bytes_of(text)
+	let all = text_direction.decode(bytes)
+	if text_direction.has_rtl(bytes) { for c in text_direction.shape(all) { push(all, c) } }
+	let out = filter(all, c => _draws(c)&&face_for(faces, c)<0)
+	sort(out)
+	return unique(out)
+}
+
+// How wide a line is with letters of `size`. A character without a font takes the empty box of the first one.
+fn width(faces: [Face], line: str, size: f32) -> f32 {
+	if len(faces)==0 { return 0.0 }
+	let bytes = game_data.bytes_of(line)
+	let text = text_direction.decode(text_direction.has_rtl(bytes) ? text_direction.drawn(bytes, text_direction.AUTO) : bytes)
+	var out: f32 = 0.0
+	var last_face = -1
+	var last = 0
+	for c in text {
+		let i = max(face_for(faces, c), 0)
+		let font = faces[i].font
+		let scale: f32 = size/f32(glyphs.em(font))
+		let glyph = glyphs.find(font, c)
+		if i==last_face { out += f32(glyphs.kern(font, last, glyph))*scale }
+		out += f32(glyphs.advance(font, glyph))*scale
+		last_face = i
+		last = glyph
+	}
+	return out
+}
+
+fn _widest(faces: [Face], text: str) -> f32 {
+	var out: f32 = 0.0
+	for line in split(text, "\n") { out = max(out, width(faces, line, 16.0)) }
+	return out
+}
+
+fn _load_face(p: Project, faces: [Face], path, name: str) {
+	if let data = read(p.files, path) { add_face(faces, name, game_data.bytes_of(data)) }
+}
+
+// Those of the game and of the engine, then "@font" of the language and of the one that it belongs to, first as the game has it.
+fn faces_of(p: Project, language: str) -> [Face] {
+	let out: [Face] = []
+	if p.dir!="" { _load_face(p, out, p.dir+"/fonts/ui.ttf", "fonts/ui.ttf") }
+	_load_face(p, out, p.assets+"/fonts/ui.ttf", "engine/fonts/ui.ttf")
+	if p.dir!="" { _load_face(p, out, p.dir+"/fonts/title.ttf", "fonts/title.ttf") }
+	let tag = locale_text.tag_of(language)
+	let base = locale_text.base_of(tag)
+	for one in base!=tag ? [tag, base] : [tag] {
+		for dir in p.dir=="" ? [p.assets] : [p.dir, p.assets] {
+			let text = read(p.files, dir+"/lang/"+one+".json")??""
+			let table = string_table.read(text)??string_table.new_table()
+			if !has(table.meta, "@font") { continue }
+			for part in split(replace(table.meta["@font"], ";", ","), ",") {
+				let path = _bare(part)
+				if path=="" { continue }
+				let own = p.dir+"/"+path
+				if starts_with(path, "engine/") {
+					_load_face(p, out, p.assets+"/"+path[7..], path)
+				} else {
+					_load_face(p, out, p.dir!=""&&is_there(p.files, own) ? own : p.assets+"/"+path, path)
+				}
+			}
+		}
+	}
+	return out
+}
+
+fn _bare(s: str) -> str {
+	var from = 0
+	var end = len(s)
+	while from<end&&s[from]==' ' { from++ }
+	while end>from&&s[end-1]==' ' { end-- }
+	return s[from..end]
+}
+
+struct Lacking {
+	characters: [int]
+	keys, fonts: [str] // up to 20 keys whose texts have them; the fonts that were asked
+	advice: str // a family of fonts that has the letters of this language
+}
+
+struct _Search { faces: [Face], missing: {str: int}, keys: [str] }
+
+fn _scan(s: _Search, key, text: str) {
+	let lacking = undrawn(s.faces, locale_text.visible(text))
+	if len(lacking)==0 { return }
+	for c in lacking { s.missing[str(c)] = c }
+	if len(s.keys)<20&&!contains(s.keys, key) { push(s.keys, key) }
+}
+
+fn _scan_table(s: _Search, t: string_table.Table, before: str) {
+	for key in string_table.sorted_keys(t.entries) {
+		let e = t.entries[key]
+		if !e.plural { _scan(s, before+key, e.text) }
+		for form in e.forms { if form!="" { _scan(s, before+key, form) } }
+	}
+}
+
+fn lacking(p: Project, t: Opened) -> Lacking {
+	let s = _Search { faces: faces_of(p, t.tag), missing: {}, keys: [] }
+	if has(t.target.meta, "@language") { _scan(s, "@language", t.target.meta["@language"]) }
+	_scan_table(s, t.target, "")
+	// A game shows the texts of the engine in the same language. A broken table of the engine is told where that one is checked.
+	if !t.of_engine&&p.assets!="" {
+		if let own = open(p, t.tag, true) { _scan_table(s, own.target, "engine:") }
+	}
+	let characters: [int] = []
+	for c in keys(s.missing) { push(characters, s.missing[c]) }
+	sort(characters)
+	return Lacking { characters, keys: s.keys, fonts: map(s.faces, x => x.name), advice: len(characters)==0 ? "" : font_for(t.tag) }
+}
+
+// The first `most` characters as text.
+fn shown(characters: [int], most: int) -> str = str(text_direction.encode(characters[0..min(len(characters), most)]))
+
+// A free family of fonts for the letters of a language, empty if the font of the engine has them.
+fn font_for(tag: str) -> str {
+	let whole = lower(tag)
+	let parts = split(whole, "-")
+	return match parts[0] {
+		"zh" => contains(whole, "hant")||contains(whole, "-tw")||contains(whole, "-hk") ? "Noto Sans TC" : "Noto Sans SC"
+		"ja" => "Noto Sans JP"
+		"ko" => "Noto Sans KR"
+		"ar"|"fa"|"ur"|"ps"|"sd"|"ug"|"ckb" => "Noto Sans Arabic"
+		"he"|"iw"|"yi" => "Noto Sans Hebrew"
+		"th" => "Noto Sans Thai"
+		"hi"|"mr"|"ne" => "Noto Sans Devanagari"
+		"bn" => "Noto Sans Bengali"
+		"ta" => "Noto Sans Tamil"
+		"ka" => "Noto Sans Georgian"
+		"hy" => "Noto Sans Armenian"
+		_ => ""
+	}
+}
+
+// ---- how wide texts are
+
+struct Wide {
+	key, source, text: str
+	source_width, width, ratio: f32
+}
+
+const _SHORT = 24.0 // pixels: a word this short may grow
+
+// Texts wider than `ratio` times their source, the widest first, at most `most`. The widest line counts.
+fn wide(p: Project, t: Opened, ratio: f32, most: int) -> [Wide] {
+	let out: [Wide] = []
+	let faces = faces_of(p, t.tag)
+	if len(faces)==0 { return out }
+	let base_faces = faces_of(p, t.base_tag)
+	for key in string_table.sorted_keys(t.target.entries) {
+		let e = t.target.entries[key]
+		if e.plural||contains(t.todo, key)||!has(t.base.entries, key) { continue }
+		let from = t.base.entries[key]
+		if from.plural||from.text==e.text { continue }
+		let before = _widest(base_faces, locale_text.visible(from.text))
+		if before<_SHORT { continue }
+		let after = _widest(faces, locale_text.visible(e.text))
+		if after<=before*ratio { continue }
+		push(out, Wide { key, source: from.text, text: e.text, source_width: before, width: after, ratio: after/before })
+	}
+	sort_by(out, (a, b) => a.ratio>b.ratio)
+	return out[0..min(len(out), most)]
+}

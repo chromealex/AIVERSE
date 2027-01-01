@@ -1,0 +1,45 @@
+use game/components
+use game/units
+use game/pairs
+use game/vec
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+
+fn _match(team: int) -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules:"{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}",
+		map_:"{\"size\":[8,8],\"players\":[{\"team\":1},{\"team\":"+str(team)+"}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]},{\"type\":\"pawn\",\"owner\":2,\"pos\":[2,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "order workspace keeps queued moves independent and refreshes obstacles" {
+	let r = _match(2)?
+	let g = r.g
+	let grid = pairs.the(g.state).grid
+	let first = g.mobile.owner[0]
+	let second = g.mobile.owner[1]
+	let q = pools.get(g.orders,first).queue
+	let other = pools.get(g.orders,second).queue
+	let order = components.new_order()
+	order.type_ = components.OrderType.Move
+	order.point = vec.V3 {x:num.of(6),y:num.zero(),z:num.of(6)}
+	push(q,order)
+	push(q,order)
+	push(other,order)
+	units.sys_orders(g)
+	assert len(grid.soft_cells)==2
+	assert len(q)==2&&q[0].state==1&&q[1].state==0&&order.state==0
+	assert len(other)==1&&other[0].state==1
+	q[0].param = 97
+	assert other[0].param!=97&&q[1].param!=97
+	units.sys_orders(g)
+	assert len(grid.soft_cells)==0
+	g.mobile.data[0].moving = false
+	units.sys_orders(g)
+	assert len(grid.soft_cells)==1&&len(q)==1&&q[0].state==0
+	assert len(other)==1&&other[0].state==1
+}

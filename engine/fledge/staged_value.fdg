@@ -1,0 +1,68 @@
+// A setting that may change while things run: the new one is read and checked at once, and comes into force only at a moment that is safe for it.
+// For views and tools; what changes the rules of a game has to go as a command.
+
+struct Staged[T] {
+	live: T
+	waiting: T // equal to live when nothing is staged
+	pending: bool
+	revision: u64
+}
+
+fn staged[T](first: T) -> Staged[T] = Staged { live: first, waiting: first, pending: false, revision: 0 }
+
+fn current[T](s: Staged[T]) -> T = s.live
+
+fn cancel[T](s: Staged[T]) { if s.pending { s.waiting = s.live; s.pending = false } }
+
+// Like HotReload::stage, discard the previous candidate before invoking the parser.
+fn stage_input[T,I](s: Staged[T], input: I, parse: fn(I) -> T?, good: fn(T) -> bool) -> bool {
+	cancel(s)
+	if let v = parse(input) {
+		if good(v) {
+			s.waiting = v
+			s.pending = true
+			return true
+		}
+	}
+	cancel(s)
+	return false
+}
+
+// `value` is none if it could not be read. What waited before is gone in any case.
+fn stage[T](s: Staged[T], value: T?, good: fn(T) -> bool) -> bool {
+	cancel(s)
+	if let v = value {
+		if good(v) {
+			s.waiting = v
+			s.pending = true
+			return true
+		}
+	}
+	cancel(s)
+	return false
+}
+
+// `revision` is the one that the caller has seen last.
+fn commit[T](s: Staged[T], safe: bool, revision: u64) -> bool {
+	if !safe||revision!=s.revision||s.revision==0xffffffffffffffff { return false }
+	if s.pending {
+		s.live = s.waiting
+		s.pending = false
+		s.revision += 1
+		return true
+	}
+	return false
+}
+
+test "a value waits for its moment" {
+	let s = staged(3)
+	assert stage(s, 5, x => x>0)
+	assert !commit(s, false, 0)&&!commit(s, true, 1)&&current(s)==3
+	assert commit(s, true, 0)&&current(s)==5&&s.revision==1
+	assert !commit(s, true, 1)
+	assert stage(s, 7, x => x>0)&&!stage(s, -1, x => x>0)&&!commit(s, true, 1)
+	assert !stage(s, none, x => x>0)&&current(s)==5
+	assert stage(s, 8, x => x>0)
+	cancel(s)
+	assert !commit(s, true, 1)
+}

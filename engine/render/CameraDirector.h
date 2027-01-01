@@ -57,19 +57,11 @@ public:
         else {
             elapsed_+=dt;
             const float t=std::clamp(elapsed_/blendDuration_,0.f,1.f);
-            const float smooth=t*t*(3.f-2.f*t);
-            current_=desired;
             auto src=previous_;
             if(!src.usePose)src.setPose(src.eye(),cameraLookRotation(src.eye(),src.target));
             if(!desired.usePose)desired.setPose(desired.eye(),cameraLookRotation(desired.eye(),desired.target));
-            current_.setPose(lerp(src.eye(),desired.eye(),smooth),
-                slerp(src.rotation,desired.rotation,smooth));
-            current_.fovY=src.fovY+(desired.fovY-src.fovY)*smooth;
-            current_.orthoHalfHeightOverride=src.orthoHalfHeight()+
-                (desired.orthoHalfHeight()-src.orthoHalfHeight())*smooth;
-            current_.zNear=src.zNear+(desired.zNear-src.zNear)*smooth;
-            current_.zFar=src.zFar+(desired.zFar-src.zFar)*smooth;
-            output.blendWeight=smooth;
+            current_=cameraBlend(src,desired,t);
+            output.blendWeight=t*t*(3.f-2.f*t);
             if(t>=1)blending_=false;
         }
         output.camera=current_;output.source=active_;output.valid=true;

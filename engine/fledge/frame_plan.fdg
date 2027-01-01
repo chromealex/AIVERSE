@@ -1,0 +1,221 @@
+// The order of the passes of a frame from what they read and write, and which pictures may share memory because they are never needed at
+// the same time (frame_graph.fdg draws them).
+use graphs
+
+const MOST = 65535 // passes, pictures
+const MOST_SIDE = 16384
+const FEW = 24 // names that are compared with each other faster than with a table
+
+// The bits of `flags`.
+const OUTSIDE = 1 // the caller gives the picture
+const HISTORY = 2 // it stays for the next frame
+const SHARES = 4 // its memory may be used for another picture
+
+value struct FramePicture {
+	format, width, height, flags: int
+}
+
+// Where a picture is used in the order of the passes, and its memory; -1: nowhere.
+value struct FrameUse {
+	first, last, slot: int
+}
+
+value struct FrameSlot {
+	bytes: long
+	format, width, height, last: int
+	own: int // 1: for one picture only
+}
+
+struct FramePlan {
+	order: [int]
+	uses: [FrameUse]
+	slots: [FrameSlot]
+	bytes: long
+}
+
+fn pixel_bytes(format: int) -> int = format==1 ? 8 : format>=0&&format<=4 ? 4 : 0
+
+fn _same_names(names: [str]) -> int {
+	if len(names)<=FEW {
+		for i in 0..len(names) {
+			if names[i]=="" { return i }
+			for k in 0..i { if names[k]==names[i] { return i } }
+		}
+		return -1
+	}
+	let seen: {str: bool} = {}
+	for i in 0..len(names) {
+		if names[i]==""||has(seen, names[i]) { return i }
+		seen[names[i]] = true
+	}
+	return -1
+}
+
+// `links`: for each pass how many pictures it reads, writes, and how many passes it waits for, then these.
+fn plan(pictures: [FramePicture], picture_names, pass_names: [str], links: [int]) -> FramePlan! {
+	let count = len(pictures)
+	let passes = len(pass_names)
+	if count>MOST||passes>MOST { fail("PRISMA graph: node count exceeds 65535") }
+	let twice = _same_names(picture_names)
+	for i in 0..count {
+		if i==twice { fail($"PRISMA graph: duplicate/empty resource name '{picture_names[i]}'") }
+		let p = pictures[i]
+		if p.width<=0||p.height<=0||p.width>MOST_SIDE||p.height>MOST_SIDE { fail($"PRISMA graph: resource '{picture_names[i]}' has invalid dimensions") }
+	}
+	let same = _same_names(pass_names)
+	if same>=0 { fail($"PRISMA graph: duplicate/empty pass name '{pass_names[same]}'") }
+	let starts: [int] = []
+	var at = 0
+	for i in 0..passes {
+		push(starts, at)
+		at += 3+links[at]+links[at+1]+links[at+2]
+	}
+	let writer = array(count, -1)
+	for i in 0..passes {
+		let s = starts[i]
+		let reads = s+3
+		let writes = reads+links[s]
+		for k in writes..writes+links[s+1] {
+			let w = links[k]
+			if w<0||w>=count { fail($"PRISMA graph: pass '{pass_names[i]}' writes an invalid resource") }
+			if writer[w]>=0 { fail($"PRISMA graph: multiple writers for resource '{picture_names[w]}'") }
+			writer[w] = i
+		}
+		for k in reads..writes {
+			let r = links[k]
+			if r<0||r>=count { fail($"PRISMA graph: pass '{pass_names[i]}' reads an invalid resource") }
+			if writer[r]==i { fail($"PRISMA graph: pass '{pass_names[i]}' reads and writes '{picture_names[r]}' (use a new ping-pong resource)") }
+		}
+	}
+	for i in 0..count {
+		if writer[i]<0&&pictures[i].flags&OUTSIDE==0 { fail($"PRISMA graph: transient/history resource '{picture_names[i]}' has no producer") }
+	}
+	// Mostly each pass stands behind what it needs. Then their order is that of the list.
+	let after: [[int]] = []
+	var sorted = true
+	for i in 0..passes {
+		let s = starts[i]
+		let waits = s+3+links[s]+links[s+1]
+		for k in waits..waits+links[s+2] {
+			let w = links[k]
+			if w<0||w>=passes||w==i { fail($"PRISMA graph: pass '{pass_names[i]}' has invalid/self after dependency") }
+			if w>i { sorted = false }
+		}
+		for k in s+3..s+3+links[s] { if writer[links[k]]>i { sorted = false } }
+	}
+	if !sorted {
+		for _ in 0..passes { push(after, []) }
+		for i in 0..passes {
+			let s = starts[i]
+			let waits = s+3+links[s]+links[s+1]
+			for k in waits..waits+links[s+2] { push(after[links[k]], i) }
+			for k in s+3..s+3+links[s] {
+				let w = writer[links[k]]
+				if w>=0 { push(after[w], i) }
+			}
+		}
+	}
+	let out = FramePlan { order: [], uses: array(count, FrameUse { first: -1, last: -1, slot: -1 }), slots: [], bytes: 0 }
+	if sorted {
+		for i in 0..passes { push(out.order, i) }
+	} else if let order = graphs.topological(after) { out.order = order } else { fail("PRISMA graph: cycle detected in pass dependencies") }
+	for i in 0..passes {
+		let s = starts[out.order[i]]
+		for k in s+3..s+3+links[s]+links[s+1] {
+			let r = links[k]
+			if out.uses[r].first<0 { out.uses[r].first = i }
+			out.uses[r].last = i
+		}
+	}
+	_share(pictures, out)
+	return out
+}
+
+// Pictures of one size and format share memory if one is no longer needed when the other begins.
+fn _share(pictures: [FramePicture], out: FramePlan) {
+	let used: [int] = []
+	for i in 0..len(pictures) { if pictures[i].flags&OUTSIDE==0&&out.uses[i].first>=0 { push(used, i) } }
+	sort_by(used, (a, b) => out.uses[a].first<out.uses[b].first||out.uses[a].first==out.uses[b].first&&a<b)
+	for i in used {
+		let p = pictures[i]
+		let u = out.uses[i]
+		let own = p.flags&HISTORY!=0||p.flags&SHARES==0
+		var slot = -1
+		if !own {
+			for k in 0..len(out.slots) {
+				let s = out.slots[k]
+				if s.own==0&&s.last<u.first&&s.format==p.format&&s.width==p.width&&s.height==p.height {
+					slot = k
+					break
+				}
+			}
+		}
+		if slot<0 {
+			slot = len(out.slots)
+			let bytes = long(p.width)*long(p.height)*long(pixel_bytes(p.format))
+			push(out.slots, FrameSlot { bytes, format: p.format, width: p.width, height: p.height, last: u.last, own: own ? 1 : 0 })
+			out.bytes += bytes
+		} else { out.slots[slot].last = u.last }
+		out.uses[i].slot = slot
+	}
+}
+
+test "blur in two directions shares memory" {
+	let p = FramePicture { format: 1, width: 8, height: 4, flags: SHARES }
+	var scene = p
+	scene.flags = OUTSIDE
+	let r = plan([scene, p, p, p], ["scene", "x", "y", "end"], ["last", "x", "y"], [1, 1, 0, 2, 3, 1, 1, 0, 0, 1, 1, 1, 0, 1, 2])?
+	assert r.order[0]==1&&r.order[1]==2&&r.order[2]==0
+	assert r.uses[1].slot==0&&r.uses[2].slot==1&&r.uses[3].slot==0
+	assert r.bytes==512
+}
+
+test "a pass can not read what it writes, and nobody waits in a circle" {
+	let p = FramePicture { format: 0, width: 8, height: 4, flags: SHARES }
+	match plan([p], ["x"], ["a"], [1, 1, 0, 0, 0]) {
+		ok(r) => { assert false }
+		err(e) => { assert e=="PRISMA graph: pass 'a' reads and writes 'x' (use a new ping-pong resource)" }
+	}
+	match plan([p, p], ["x", "y"], ["a", "b"], [1, 1, 0, 0, 1, 1, 1, 0, 1, 0]) {
+		ok(r) => { assert false }
+		err(e) => { assert e=="PRISMA graph: cycle detected in pass dependencies" }
+	}
+}
+
+test "graphs that make no sense" {
+	let p = FramePicture { format: 1, width: 8, height: 4, flags: SHARES }
+	var given = p
+	given.flags = OUTSIDE
+	var empty = given
+	empty.width = 0
+	assert _fails([p], ["x"], ["a", "b"], [0, 1, 0, 0, 0, 1, 0, 0]) // written twice
+	assert _fails([p], ["x"], ["a"], [1, 0, 0, 0]) // read, never written
+	assert _fails([p], ["x"], [], [])
+	assert _fails([], [], ["a", "b"], [0, 0, 1, 1, 0, 0, 1, 0]) // after each other
+	assert _fails([], [], ["a"], [0, 0, 1, 0])
+	assert _fails([], [], ["a"], [1, 0, 0, 65535])
+	assert _fails([given, given], ["x", "x"], [], [])
+	assert _fails([], [], ["a", "a"], [0, 0, 0, 0, 0, 0])
+	assert _fails([empty], ["x"], [], [])
+}
+
+fn _fails(pictures: [FramePicture], names, passes: [str], links: [int]) -> bool {
+	match plan(pictures, names, passes, links) {
+		ok(r) => { return false }
+		err(e) => { return e!="" }
+	}
+}
+
+test "history and pictures of their own share with nobody" {
+	let p = FramePicture { format: 1, width: 8, height: 4, flags: SHARES }
+	var given = p
+	given.flags = OUTSIDE
+	var history = p
+	history.flags = HISTORY|SHARES
+	var own = p
+	own.flags = 0
+	let r = plan([given, history, own, p, given], ["in", "history", "own", "later", "out"], ["a", "b", "c", "d"], [1, 1, 0, 0, 1, 1, 1, 0, 1, 2, 1, 1, 0, 2, 3, 1, 1, 0, 3, 4])?
+	assert len(r.slots)==3
+	let free = plan([], [], ["a", "b", "c"], [0, 0, 0, 0, 0, 0, 0, 0, 0])?
+	assert free.order[0]==0&&free.order[1]==1&&free.order[2]==2 // as they were added
+}

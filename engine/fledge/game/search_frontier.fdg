@@ -1,0 +1,134 @@
+use game/clones
+use game/game
+use game/graph_search
+use game/pairs
+
+struct SearchFrontier {
+	heap: [pairs.Pair[long, int]]
+}
+
+enum SearchStep { Skip, Expand, Stop }
+
+fn ordinal_search_step(x: SearchStep) -> int {
+	return match x {
+		Skip => 0
+		Expand => 1
+		Stop => 2
+	}
+}
+
+fn search_step_of(n: int) -> SearchStep {
+	if n==1 { return SearchStep.Expand }
+	if n==2 { return SearchStep.Stop }
+	return SearchStep.Skip
+}
+
+struct SearchStats {
+	popped: long
+	settled: long
+	stopped: bool
+	exhausted: bool
+}
+
+struct SearchFrontier2 {
+	heap: [graph_search.QueueNode]
+	after: graph_search.QueueOrder
+}
+
+fn new_search_stats() -> SearchStats {
+	return SearchStats {
+		popped: 0,
+		settled: 0,
+		stopped: false,
+		exhausted: false
+	}
+}
+
+fn new_search_frontier() -> SearchFrontier {
+	return SearchFrontier {
+		heap: []
+	}
+}
+
+fn new_search_frontier2() -> SearchFrontier2 {
+	return SearchFrontier2 {
+		heap: [],
+		after: graph_search.new_queue_order()
+	}
+}
+
+fn run_best_first_search(g: game.Game, open: SearchFrontier, visit: fn(pairs.Pair[long, int]) -> SearchStep, expand: fn(pairs.Pair[long, int], SearchFrontier)) -> SearchStats {
+	return run_best_first_search2(g, open, 2147483647, visit, expand)
+}
+
+fn run_best_first_search2(g: game.Game, open: SearchFrontier, max_settled: int, visit: fn(pairs.Pair[long, int]) -> SearchStep, expand: fn(pairs.Pair[long, int], SearchFrontier)) -> SearchStats {
+	let st = new_search_stats()
+	while !search_frontier_empty(open)&&st.settled<max_settled {
+		let e = pop_(open)
+		st.popped += 1
+		let step = visit(e)
+		if step==SearchStep.Skip {
+			continue
+		}
+		st.settled += 1
+		if step==SearchStep.Stop {
+			st.stopped = true
+			return st
+		}
+		expand(e, open)
+	}
+	st.exhausted = search_frontier_empty(open)
+	return st
+}
+
+fn pop_(me: SearchFrontier) -> pairs.Pair[long, int] {
+	pairs.pop_heap(me.heap, (a, b) => clones.before_pair_long_int(b, a))
+	let e = clones.clone_pair_long_int(me.heap[len(me.heap)-1])
+	pop(me.heap)
+	return e
+}
+
+fn search_frontier_empty(me: SearchFrontier) -> bool {
+	return len(me.heap)==0
+}
+
+fn search_frontier_push(me: SearchFrontier, e: pairs.Pair[long, int]) {
+	push(me.heap, clones.clone_pair_long_int(e))
+	pairs.push_heap(me.heap, (a, b) => clones.before_pair_long_int(b, a))
+}
+
+fn run_best_first_search3(open: SearchFrontier2, max_settled: long, visit: fn(graph_search.QueueNode) -> SearchStep, expand: fn(graph_search.QueueNode, SearchFrontier2)) -> SearchStats {
+	let st = new_search_stats()
+	while !search_frontier_empty2(open)&&st.settled<max_settled {
+		let e = search_frontier_pop(open)
+		st.popped += 1
+		let step = visit(e)
+		if step==SearchStep.Skip {
+			continue
+		}
+		st.settled += 1
+		if step==SearchStep.Stop {
+			st.stopped = true
+			return st
+		}
+		expand(e, open)
+	}
+	st.exhausted = search_frontier_empty2(open)
+	return st
+}
+
+fn search_frontier_pop(me: SearchFrontier2) -> graph_search.QueueNode {
+	pairs.pop_heap(me.heap, (a, b) => graph_search.op_call(graph_search.clone_queue_order(me.after), a, b))
+	let e = graph_search.clone_queue_node(me.heap[len(me.heap)-1])
+	pop(me.heap)
+	return e
+}
+
+fn search_frontier_empty2(me: SearchFrontier2) -> bool {
+	return len(me.heap)==0
+}
+
+fn search_frontier_push2(me: SearchFrontier2, e: graph_search.QueueNode) {
+	push(me.heap, graph_search.clone_queue_node(e))
+	pairs.push_heap(me.heap, (a, b) => graph_search.op_call(graph_search.clone_queue_order(me.after), a, b))
+}

@@ -28,10 +28,11 @@ The host's callback gets a `SunVirtualShadowRegion`: a rectangle of the light's 
 its casters with `region.clip` and an ordinary depth-only pipeline; `region.touches(centre, radius)` leaves out what
 cannot cast into it. The viewport and the scissor are set. `false` means "not ready": the region is drawn again later.
 
-In the shader, after `SunVirtualShadows::glsl(atlasSlot, tableSlot, uniformSlot)` (or `msl()`):
+The shader of the scene is written in Fledge and has `use sun_own` (`engine/render/shaders/sun_own.fdg`):
 
-```glsl
-float lit = sunVirtualShadow(p, n, -1.0);  // p from the eye in units of the scene; -1: no page yet, use your fallback
+```
+@slot(1) own: sun_own.Own, @slot(3) picture: texture2d, @slot(5) table: texture2d_array   // the slots given to bind()
+let lit = sun_own.light(own, p, n, -1.0, picture, table)  // p from the eye in units of the scene; -1: no page yet, use your fallback
 ```
 
 ## Rules for the host
@@ -43,7 +44,8 @@ float lit = sunVirtualShadow(p, n, -1.0);  // p from the eye in units of the sce
   again, over the kept depth of the still things. `config.moving = false` saves the second atlas.
 - The casters must not depend on where the camera looks, only on where it stands.
 - Bind every frame, also when `render()` returned false: the block then says "nothing" and the shader gives the fallback.
-- A scene that squeezes its depth gives `config.point`, the way from the depth back to the true place.
+- A scene that squeezes its depth gives `config.asks`, a program that asks for pages with its own way from the depth back to the true
+  place: three lines around `sun_own.shown` and `sun_own.wanted`, as `squeezed` in `engine/render/shaders/page_probe.fdg`.
 - The slots are the host's. Two textures and one uniform block are used.
 
 ## What it does by itself

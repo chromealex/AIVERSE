@@ -1,0 +1,292 @@
+// Spaces of navigation/volume as rows for the kernels that search in them: brick_paths.fdg (from brick to brick),
+// sparse_paths.fdg (straight lines) and brick_field.fdg (the cost to the nearest goal), all in engine/compute/shaders.
+use link_rows
+use navigation/volume
+use navigation/volume_field
+use navigation/volume_regions
+use spatial/bricks
+use spatial/voxels
+
+const NONE: long = 4294967295
+const OFF: long = 2147483648
+
+fn _add(out: [u32], v: long) { push(out, v) }
+fn _add_cell(out: [u32], c: volume.Cell) {
+	for x in [c.x, c.y, c.z] { push(out, long(x)) }
+}
+
+// The cells from `low` to before `high` of values in bricks as a space whose cell 0, 0, 0 is `low`: `solid` says which values block, and
+// `filled` whether cells without a value do.
+fn of_bricks[T](b: bricks.Bricks[T], low, high: bricks.Cell, filled: bool, solid: fn(T) -> bool) -> volume.Space? {
+	let made = volume.space(high.x-low.x, high.y-low.y, high.z-low.z, filled)
+	if let s = made {
+		bricks.within(b, low, bricks.cell(high.x-1, high.y-1, high.z-1), (c, v) => volume.set(s, volume.cell(c.x-low.x, c.y-low.y, c.z-low.z), solid(v)))
+	}
+	return made
+}
+
+// The same for all of a tree of voxels.
+fn of_voxels(t: voxels.Tree, filled: bool, solid: fn(int) -> bool) -> volume.Space? {
+	let side = 1<<t.levels
+	let made = volume.space(side, side, side, filled)
+	if let s = made { voxels.each(t, (x, y, z, v) => volume.set(s, volume.cell(x, y, z), solid(v))) }
+	return made
+}
+
+// The first cell 0, 0, 0; the sizes; 1 if bricks that are not there are blocked; how many there are; their places; for each 0 for
+// free, 1 for blocked or 2 and four times the place of its mask; the masks of 16 words, cell x+8*y+64*z.
+fn words(s: volume.Space) -> [u32] {
+	let out: [u32] = []
+	_add_cell(out, volume.cell(0, 0, 0))
+	_add_cell(out, volume.cell(s.width, s.height, s.depth))
+	_add(out, long(int(s.filled)))
+	let order = filter(keys(s._bricks), k => s._bricks[k].count!=(s.filled ? 512 : 0))
+	sort(order)
+	_add(out, long(len(order)))
+	for k in order { _add_cell(out, volume._cell(k)) }
+	var at: long = 0
+	for k in order {
+		let count = s._bricks[k].count
+		_add(out, count==0 ? 0 : count==512 ? 1 : 2+4*at)
+		if count!=0&&count!=512 { at += 16 }
+	}
+	for k in order {
+		let b = s._bricks[k]
+		if b.count!=0&&b.count!=512 { _add_mask(out, b.bits) }
+	}
+	return out
+}
+
+fn _add_mask(out: [u32], bits: [u64]) {
+	for b in bits {
+		_add(out, long(b&4294967295))
+		_add(out, long(b>>32))
+	}
+}
+
+// The cells where links start or end, sorted.
+fn ends(s: volume.Space) -> [volume.Cell] {
+	let there: {long: bool} = {}
+	for l in s.links {
+		there[volume._key(l.from)] = true
+		there[volume._key(l.to)] = true
+	}
+	let order = keys(there)
+	sort(order)
+	return map(order, k => volume._cell(k))
+}
+
+// The table of links.fdg. Places are the numbers in `ends`.
+fn _add_links(out: [u32], s: volume.Space, all: [volume.Cell]) {
+	let number: {long: int} = {}
+	for i in 0..len(all) { number[volume._key(all[i])] = i }
+	link_rows.add(out, map(s._edges, e => number[volume._key(e.from)]), map(s._edges, e => number[volume._key(e.to)]), map(s._edges, e => e.cost), map(s._edges, e => e.link), s.open)
+}
+
+// For sparse_paths.fdg: `words`, then from `links` on how many ends there are, each with the two halves of its key and its number,
+// the keys again, and the table of links. Only a 0 without links.
+struct Lines {
+	words: [u32]
+	links: int
+}
+
+fn lines(s: volume.Space) -> Lines {
+	let out = words(s)
+	let at = len(out)
+	let all = ends(s)
+	_add(out, long(len(all)))
+	if len(all)==0 { return Lines { words: out, links: at } }
+	for i in 0..len(all) {
+		_add_key(out, all[i])
+		_add(out, long(i))
+	}
+	for c in all { _add_key(out, c) }
+	_add_links(out, s, all)
+	return Lines { words: out, links: at }
+}
+
+fn _add_key(out: [u32], c: volume.Cell) {
+	let k = volume._key(c)
+	_add(out, k&NONE)
+	_add(out, k>>32)
+}
+
+// For brick_paths.fdg: `words`; the bricks with something in or beside them and their doors; the ends of links; the links.
+struct Rooms {
+	words: [u32]
+	costs: [u32] // from door to door in each brick, what the kernel `costs_within` writes
+	bricks, ends, links: int // where these start in `words`
+	count, doors: int // of bricks, of all their doors
+	most: int // doors of one brick
+}
+
+fn rooms(s: volume.Space) -> Rooms {
+	let out = words(s)
+	let at = len(out)
+	let near: {long: bool} = {}
+	for key in keys(s._bricks) {
+		let b = volume._cell(key)
+		for i in 0..27 {
+			let n = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
+			if n.x>=0&&n.y>=0&&n.z>=0 { near[volume._key(n)] = true }
+		}
+	}
+	let all = ends(s)
+	let number: {long: int} = {}
+	for i in 0..len(all) {
+		near[volume._brick(all[i])] = true
+		number[volume._key(all[i])] = i
+	}
+	let places = map(keys(near), k => volume._cell(k))
+	sort_by(places, c => volume._key(c))
+	let there = filter(places, c => volume_regions._kind(s, c)!=volume_regions._Kind.Blocked)
+	let r = volume_regions.regions(s)
+	let list = map(there, c => volume_regions._region(r, c))
+	var doors = 0
+	var most = 0
+	var steps = 0
+	for g in list {
+		doors += len(g.doors)
+		most = max(most, len(g.doors))
+		steps += len(g.outs)
+	}
+	for n in [len(list), doors, steps] { _add(out, long(n)) }
+	for c in there { _add_cell(out, c) }
+	var sum = 0
+	for g in list {
+		_add(out, long(sum))
+		sum += len(g.doors)
+	}
+	_add(out, long(sum))
+	for g in list { _add(out, g.free ? 1 : 2) }
+	let costs: [u32] = []
+	for i in 0..len(list) {
+		let g = list[i]
+		_add(out, long(len(costs)))
+		if g.free {
+			for a in g.doors {
+				for b in g.doors { _add(costs, volume._open_cost(volume_regions._in(there[i], a), volume_regions._in(there[i], b))) }
+			}
+		} else {
+			for c in g.costs { push(costs, c) }
+		}
+	}
+	for i in 0..len(list) {
+		for door in list[i].doors {
+			_add(out, long(door|(get(number, volume._key(volume_regions._in(there[i], door)), -1)+1)<<9))
+		}
+	}
+	sum = 0
+	for g in list {
+		for i in 0..len(g.doors) { _add(out, long(sum+g.first[i])) }
+		sum += len(g.outs)
+	}
+	_add(out, long(sum))
+	for g in list {
+		for o in g.outs {
+			_add_cell(out, o.to)
+			_add(out, o.cost)
+		}
+	}
+	let ends_at = len(out)
+	for c in all { _add_cell(out, c) }
+	let links_at = len(out)
+	_add_links(out, s, all)
+	return Rooms { words: out, costs: costs, bricks: at, ends: ends_at, links: links_at, count: len(list), doors: doors, most: most }
+}
+
+// The bricks that a field of volume_field can reach by its area alone and that are not all blocked, sorted: brick n of the kernels is
+// number n here. None without a limit of the area or for more than `most` of it.
+fn reached(s: volume.Space, goals: [volume.Cell], area: volume_field.Area) -> [volume.Cell]? {
+	if area.near<0&&len(area.along)==0 { return none }
+	let small = volume_field.Area { near: area.near, along: area.along, wide: area.wide, most: 2147483647 }
+	let f = volume_field.Field { space: s, goals: filter(goals, g => volume.inside(s, g)), area: small, looked: 0, _ends: {}, _line: {}, _inside: {}, _costs: {}, _need: [], _back: [], _version: 0, _open: [] }
+	for i in 0..len(area.along) { volume_field._draw(f, area.along[max(i-1, 0)], area.along[i]) }
+	let there: {long: bool} = {}
+	if len(area.along)>0 {
+		for k in keys(f._line) { there[k] = true }
+	} else {
+		let last = volume.cell((s.width-1)>>3, (s.height-1)>>3, (s.depth-1)>>3)
+		for g in f.goals {
+			let b = volume_regions._brick(g)
+			let low = volume.cell(max(b.x-area.near, 0), max(b.y-area.near, 0), max(b.z-area.near, 0))
+			let high = volume.cell(min(b.x+area.near, last.x), min(b.y+area.near, last.y), min(b.z+area.near, last.z))
+			if f64(high.x-low.x+1)*f64(high.y-low.y+1)*f64(high.z-low.z+1)>16777216.0 { return none }
+			for x in low.x..high.x+1 {
+				for y in low.y..high.y+1 {
+					for z in low.z..high.z+1 { there[volume._key(volume.cell(x, y, z))] = true }
+				}
+			}
+		}
+	}
+	let order = keys(there)
+	sort(order)
+	let out: [volume.Cell] = []
+	for k in order {
+		let b = volume._cell(k)
+		if b.x*8>=s.width||b.y*8>=s.height||b.z*8>=s.depth||!volume_field._covers(f, volume.cell(b.x*8, b.y*8, b.z*8)) { continue }
+		if volume_regions._kind(s, b)!=volume_regions._Kind.Blocked { push(out, b) }
+	}
+	return len(out)>area.most ? none : out
+}
+
+// The number of a cell for brick_field.fdg, or 4294967295 if it is blocked or in none of the bricks.
+fn place(s: volume.Space, number: {long: int}, c: volume.Cell) -> long {
+	let b = get(number, volume._brick(c), -1)
+	if b<0||volume.blocked(s, c) { return NONE }
+	return long(b)*512+long(volume_regions._local(c))
+}
+
+fn numbers(slots: [volume.Cell]) -> {long: int} {
+	let out: {long: int} = {}
+	for i in 0..len(slots) { out[volume._key(slots[i])] = i }
+	return out
+}
+
+// The words of brick_field.fdg for the bricks from `reached`.
+fn field(s: volume.Space, slots: [volume.Cell]) -> [u32] {
+	let number = numbers(slots)
+	let out: [u32] = array(8, 0)
+	let n = len(slots)
+	let edges = len(s._edges)
+	out[0] = n
+	out[1] = edges
+	for b in slots {
+		let bits: [u64] = array(8, 0)
+		if has(s._bricks, volume._key(b)) {
+			let k = s._bricks[volume._key(b)]
+			for z in 0..8 { bits[z] = k.bits[z] }
+		} else if s.filled {
+			for z in 0..8 { bits[z] = 0xFFFFFFFFFFFFFFFF }
+		}
+		if b.x*8+8>s.width||b.y*8+8>s.height||b.z*8+8>s.depth {
+			for i in 0..512 {
+				if !volume.inside(s, volume_regions._in(b, i)) { bits[i>>6] = bits[i>>6]|u64(1)<<(i&63) }
+			}
+		}
+		_add_mask(out, bits)
+	}
+	out[2] = len(out)
+	for b in slots {
+		for i in 0..27 {
+			let c = volume.cell(b.x+i%3-1, b.y+i/3%3-1, b.z+i/9-1)
+			let there = c.x>=0&&c.y>=0&&c.z>=0 ? get(number, volume._key(c), -1) : -1
+			_add(out, there<0 ? NONE : long(there))
+		}
+	}
+	out[3] = len(out)
+	let rows: [[long]] = []
+	for i in 0..edges {
+		let e = s._edges[i]
+		let row = [place(s, number, e.from), place(s, number, e.to), e.cost, long(i)+(s.open[e.link] ? 0 : OFF)]
+		for v in row { _add(out, v) }
+		if row[0]!=NONE&&row[1]!=NONE { push(rows, row) }
+	}
+	sort_by(rows, r => r[0])
+	out[4] = len(out)
+	out[5] = len(rows)
+	for r in rows {
+		for v in r { _add(out, v) }
+	}
+	return out
+}

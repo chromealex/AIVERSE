@@ -1,0 +1,274 @@
+// The shadow of the sun in a scene: soft shadows from a map of depths, and a second map for what is far away.
+//
+// A shader calls `sun_place` for each pixel, not under a condition: it looks at the pixels next to this one. `sun_light` may then stand
+// under any condition. The parameter with the map is always called sun_map: tools/fledge/shaders.py makes it one that compares while it
+// reads for phones that need this (NEMI_HW_SHADOW).
+
+use scene
+
+const HARDWARE = feature("hardware_shadow")
+
+// The surface has bones or comes from a baked animation.
+// shaders.py: open bends = defined(SKINNED) || defined(BAKED)
+fn bends() -> bool { return true }
+
+// shaders.py: open tests_once = defined(NEMI_MOBILE_SINGLE_COMPARE)
+fn tests_once() -> bool { return true }
+// The backends that have the map for what is far away: `whole_sun_light` stands under `if sun_shadow.has_far_map()`.
+// shaders.py: open has_far_map = defined(NEMI_VULKAN) || defined(__METAL_VERSION__)
+fn has_far_map() -> bool { return true }
+
+struct SunPlace {
+	uv: vec2
+	depth: float
+	outside: bool
+	slope: vec2 // how the depth of the surface changes with uv
+	footprint: float // size of a pixel in the map
+}
+
+fn sun_depth(sun_map: texture2d, uv: vec2) -> float {
+	if HARDWARE { return 1.0 }
+	let all = size(sun_map)
+	return load(sun_map, clamp(ivec2(floor(uv*vec2(all))), ivec2(0), all-1)).x
+}
+
+// How much of 2x2 texels is lit.
+fn compared(sun_map: texture2d, uv: vec2, depth: float) -> float {
+	let all = vec2(size(sun_map))
+	let p = uv*all-0.5
+	let f = fract(p)
+	let base = (floor(p)+0.5)/all
+	let t = 1.0/all
+	return mix(mix(step(depth, sun_depth(sun_map, base)), step(depth, sun_depth(sun_map, base+vec2(t.x, 0.0))), f.x),
+		mix(step(depth, sun_depth(sun_map, base+vec2(0.0, t.y))), step(depth, sun_depth(sun_map, base+t)), f.x), f.y)
+}
+
+fn sun_compare(sun_map: texture2d, sun_sampler: sampler, uv: vec2, depth: float) -> float {
+	if HARDWARE { return sample_level(sun_map, sun_sampler, uv, depth).x }
+	return compared(sun_map, uv, depth)
+}
+
+// 24 places in a circle.
+fn disk(i: int) -> vec2 {
+	let two = i/2
+	var row = vec4(0.0)
+	if two<4 {
+		row = mat4(vec4(-0.613, 0.617, 0.170, -0.040), vec4(-0.299, 0.791, 0.645, 0.493), vec4(-0.651, 0.717, 0.421, 0.027),
+			vec4(-0.817, -0.271, -0.705, -0.668))[two]
+	} else if two<8 {
+		row = mat4(vec4(0.977, -0.108, 0.063, -0.233), vec4(0.346, -0.894, -0.272, 0.416), vec4(-0.025, 0.919, -0.389, -0.144),
+			vec4(0.733, -0.627, 0.282, 0.512))[two-4]
+	} else {
+		row = mat4(vec4(-0.900, 0.160, 0.880, 0.250), vec4(-0.480, -0.860, 0.490, 0.860), vec4(-0.080, -0.980, 0.970, -0.360),
+			vec4(-0.960, -0.360, 0.410, -0.730))[two-8]
+	}
+	return select(row.xy, row.zw, i%2==1)
+}
+
+fn first_row(m: mat4) -> vec3 { return vec3(m[0].x, m[1].x, m[2].x) }
+fn second_row(m: mat4) -> vec3 { return vec3(m[0].y, m[1].y, m[2].y) }
+fn third_row(m: mat4) -> vec3 { return vec3(m[0].z, m[1].z, m[2].z) }
+
+fn uv_in_metre(frame: scene.Frame) -> float { return 0.5*length(first_row(frame.sun_projection)) }
+fn depth_in_metre(frame: scene.Frame) -> float { return length(third_row(frame.sun_projection))*frame.shadow.y }
+
+fn map_place(projection: mat4, shadow: vec4, place: vec3) -> vec3 {
+	let clip = projection*vec4(place, 1.0)
+	let p = clip.xyz/clip.w
+	let uv = p.xy*0.5+0.5
+	return vec3(uv.x, select(uv.y, 1.0-uv.y, shadow.x>0.5), p.z*shadow.y+shadow.z)
+}
+
+fn is_outside(p: vec3) -> bool { return p.x<=0.0||p.x>=1.0||p.y<=0.0||p.y>=1.0||p.z>=1.0 }
+
+// `flat`: the surface is a plane with the normal n, also where the pixels next to this one show another height of it.
+fn sun_place(frame: scene.Frame, place: vec3, n: vec3, flat: bool) -> SunPlace {
+	let back = 1.0-clamp(dot(n, normalize(frame.sun.xyz)), 0.0, 1.0) // surfaces along the light need the most distance
+	var off = frame.quality.w
+	// A surface that bends has many small planes in one wide filter: keep the distance to 4 texels.
+	if bends() {
+		if frame.quality.y<1.5 { off = off*clamp(frame.quality.z/max(frame.shadow.w, 0.0000001)*0.15, 1.0, 4.0) }
+	}
+	let p = map_place(frame.sun_projection, frame.shadow, place+n*off*(0.35+back))
+	let outside = is_outside(p)
+	let simple = SunPlace { uv: p.xy, depth: p.z, outside: outside, slope: vec2(0.0), footprint: 1.0 }
+	if tests_once() { return simple }
+	if frame.quality.x<2.0||frame.quality.y<0.5 { return simple }
+	let dx = dpdx(p.xy)
+	let dy = dpdy(p.xy)
+	let zx = dpdx(p.z)
+	let zy = dpdy(p.z)
+	let det = dx.x*dy.y-dx.y*dy.x
+	var slope = select(vec2(0.0), vec2(dy.y*zx-dx.y*zy, dx.x*zy-dy.x*zx)/det, abs(det)>0.0000000001)
+	if bends() {
+		if frame.quality.y<1.5 { slope = vec2(0.0) }
+	}
+	if flat { slope = plane_slope(frame, n) }
+	// A wall along the light has a depth without a limit in the filter, and the sun would shine through a roof in bands: at most
+	// 2 metres of depth for each metre across.
+	let steepest = 2.0*depth_in_metre(frame)/max(uv_in_metre(frame), 0.000001)
+	let steep = length(slope)
+	if steep>steepest { slope = slope*(steepest/steep) }
+	return SunPlace { uv: p.xy, depth: p.z, outside: outside, slope: slope, footprint: max(length(dx), length(dy)) }
+}
+
+fn plane_slope(frame: scene.Frame, n: vec3) -> vec2 {
+	let ax = 0.5*first_row(frame.sun_projection)
+	let up = 0.5*second_row(frame.sun_projection)
+	let ay = select(up, -up, frame.shadow.x>0.5)
+	let az = frame.shadow.y*third_row(frame.sun_projection)
+	let turned = dot(n, az)
+	if abs(turned)>0.00000001 { return -vec2(dot(n, ax)/max(dot(ax, ax), 0.000000000001), dot(n, ay)/max(dot(ay, ay), 0.000000000001))*dot(az, az)/turned }
+	return vec2(0.0)
+}
+
+// Depth to what stands before the surface and how many texels it has, both weighed. Each of the 4 texels has its own depth of the surface.
+fn before_surface(sun_map: texture2d, uv: vec2, depth: float, slope: vec2) -> vec2 {
+	if HARDWARE { return vec2(0.0) }
+	let all = vec2(size(sun_map))
+	let p = uv*all-0.5
+	let f = fract(p)
+	var sums = vec2(0.0)
+	for i in 0..4 {
+		let corner = vec2(float(i%2), float(i/2))
+		let weight = mix(1.0-f, f, corner)
+		let tap = (clamp(floor(p)+corner, vec2(0.0), all-1.0)+0.5)/all
+		let gap = depth+dot(slope, tap-uv)-sun_depth(sun_map, tap)
+		let hidden = smoothstep(0.0, max(0.000002, 0.25*dot(abs(slope), 1.0/all)), gap)
+		sums += weight.x*weight.y*hidden*vec2(max(gap, 0.0), 1.0)
+	}
+	return sums
+}
+
+// How much of 2x2 texels is lit when each has its own depth of the surface.
+fn plane_compare(sun_map: texture2d, sun_sampler: sampler, uv: vec2, depth: float, slope: vec2) -> float {
+	if HARDWARE { return sun_compare(sun_map, sun_sampler, uv, depth) }
+	let all = vec2(size(sun_map))
+	let p = uv*all-0.5
+	let f = fract(p)
+	var lit = float(0.0)
+	for i in 0..4 {
+		let corner = vec2(float(i%2), float(i/2))
+		let tap = (clamp(floor(p)+corner, vec2(0.0), all-1.0)+0.5)/all
+		let weight = mix(1.0-f, f, corner)
+		lit += weight.x*weight.y*step(depth+dot(slope, tap-uv), sun_depth(sun_map, tap))
+	}
+	return lit
+}
+
+// 1: the sun reaches the surface. `soft` is how far light goes inside it, in metres. `pixel` is the place on the screen.
+fn sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, at: SunPlace, pixel: vec2, soft: float, flat: bool) -> float {
+	if frame.quality.y<0.5||at.outside { return 1.0 }
+	if tests_once() { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
+	if frame.quality.x<0.9 { return step(at.depth, sun_depth(sun_map, at.uv)) }
+	if frame.quality.x<2.0 { return sun_compare(sun_map, sun_sampler, at.uv, at.depth) }
+	var r = frame.quality.z
+	if frame.quality.x<5.0 { // slow GPUs: 4 tests, no search
+		var few = float(0.0)
+		for i in 0..4 {
+			let o = (vec2(float(i%2), float(i/2))-0.5)*r
+			few += sun_compare(sun_map, sun_sampler, at.uv+o, at.depth+dot(at.slope, o))
+		}
+		return few*0.25
+	}
+	let texel = frame.shadow.w
+	if frame.quality.y>1.5 {
+		// The farther away what casts the shadow, the softer. The search has the centre too, so nothing thin is lost where it stands, and
+		// goes only over six texels: with more between its places, blades of grass would be hit or missed in a pattern.
+		let large = flat&&at.footprint<texel // a texel has several pixels
+		let search = min(r, texel*6.0)
+		var found = vec2(0.0)
+		for i in -1..16 {
+			var o = vec2(0.0)
+			if i>=0 { o = disk(i)*search }
+			if large {
+				found += before_surface(sun_map, at.uv+o, at.depth+dot(at.slope, o), at.slope)
+			} else {
+				var tap = at.uv+o
+				if flat { tap = clamp((floor(tap/texel)+0.5)*texel, vec2(0.5*texel), vec2(1.0-0.5*texel)) }
+				let gap = at.depth+dot(at.slope, tap-at.uv)-sun_depth(sun_map, tap)
+				if gap>0.000001 { found += vec2(gap, 1.0) }
+			}
+		}
+		if found.y==0.0&&soft<=0.0 {
+			if flat { return plane_compare(sun_map, sun_sampler, at.uv, at.depth, at.slope) }
+			return 1.0
+		}
+		let half_shade = found.x/max(found.y, 1.0)/max(depth_in_metre(frame), 0.000001)*0.05*uv_in_metre(frame)
+		// Large texels would show as steps along the edge, so filter 1.5 of them. Never wider than the search: a pixel that found nothing is
+		// lit, and the one next to it would draw the pattern of the search.
+		r = min(clamp(half_shade, min(r, texel*select(0.5, 1.5, large)), r), search)
+		if flat&&!large&&soft<=0.0&&r<=texel { return plane_compare(sun_map, sun_sampler, at.uv, at.depth, at.slope) }
+	}
+	if soft>0.0 {
+		let inside = clamp(soft, 0.0, 1.0)*uv_in_metre(frame)
+		r = sqrt(r*r+inside*inside)
+	}
+	let part = fract(frame.quality.x)
+	if part<=0.25 {
+		// Without noise: 64 or 128 places, denser in the middle, each with the same weight. They turn by the golden angle, and
+		// 2r^2-r^4 of a place is its number.
+		let count = select(64, 128, frame.quality.x>16.0)
+		var way = vec2(1.0, 0.0)
+		let turn = select(vec2(0.0874257, -0.9961710), vec2(-0.7373689, 0.6754903), count==128)
+		var total = float(0.0)
+		for i in 0..count {
+			let square = 1.0-sqrt(1.0-(float(i*(128/count))+0.5)/128.0)
+			let o = way*sqrt(square)*r
+			total += sun_compare(sun_map, sun_sampler, at.uv+o, at.depth+dot(at.slope, o))
+			way = vec2(way.x*turn.x-way.y*turn.y, way.x*turn.y+way.y*turn.x)
+		}
+		return total/float(count)
+	}
+	// With frames that are mixed over time the circle turns; at 0.75 (phones) it stays.
+	var turn = vec2(1.0, 0.0)
+	if part<=0.6&&r>=texel*3.2 {
+		let angle = 6.2831855*fract(52.982918*fract(dot(pixel, vec2(0.06711056, 0.00583715)))+floor(frame.eye.w*60.0)*0.618034)
+		turn = vec2(cos(angle), sin(angle))
+	}
+	let count = int(frame.quality.x)
+	var lit = float(0.0)
+	for i in 0..min(count, 24) {
+		let p = disk(i)
+		let o = vec2(p.x*turn.x-p.y*turn.y, p.x*turn.y+p.y*turn.x)*r
+		lit += sun_compare(sun_map, sun_sampler, at.uv+o, at.depth+dot(at.slope, o))
+	}
+	return lit/float(count)
+}
+
+// The map for what is far away; 1 where there is none.
+fn far_sun_light(frame: scene.Frame, far_sun_map: texture2d, place: vec3, n: vec3) -> float {
+	if frame.far_sun.x<0.5 { return 1.0 }
+	let back = 1.0-clamp(dot(n, normalize(frame.sun.xyz)), 0.0, 1.0)
+	let p = map_place(frame.far_sun_projection, frame.shadow, place+n*frame.far_sun.w*(0.35+back))
+	let depth = p.z-frame.far_sun.y
+	if is_outside(vec3(p.xy, depth)) { return 1.0 }
+	let all = size(far_sun_map)
+	var lit = float(0.0)
+	for i in 0..8 { lit += far_compare(far_sun_map, all, p.xy+disk(i)*frame.far_sun.z, depth) }
+	return mix(lit*0.125, 1.0, smoothstep(0.85, 1.0, from_middle(p.xy)))
+}
+
+fn from_middle(uv: vec2) -> float { return max(abs(uv.x-0.5), abs(uv.y-0.5))*2.0 }
+
+fn far_depth(far_sun_map: texture2d, all: ivec2, uv: vec2) -> float { return load(far_sun_map, clamp(ivec2(floor(uv*vec2(all))), ivec2(0), all-1)).x }
+
+fn far_compare(far_sun_map: texture2d, all: ivec2, uv: vec2, depth: float) -> float {
+	let p = uv*vec2(all)-0.5
+	let f = fract(p)
+	let base = (floor(p)+0.5)/vec2(all)
+	let t = 1.0/vec2(all)
+	return mix(mix(step(depth, far_depth(far_sun_map, all, base)), step(depth, far_depth(far_sun_map, all, base+vec2(t.x, 0.0))), f.x),
+		mix(step(depth, far_depth(far_sun_map, all, base+vec2(0.0, t.y))), step(depth, far_depth(far_sun_map, all, base+t)), f.x), f.y)
+}
+
+// Both maps: the last tenth of the near one goes over into the far one.
+fn whole_sun_light(frame: scene.Frame, sun_map: texture2d, sun_sampler: sampler, far_sun_map: texture2d, at: SunPlace, place: vec3, n: vec3, pixel: vec2, soft: float, flat: bool) -> float {
+	let near = sun_light(frame, sun_map, sun_sampler, at, pixel, soft, flat)
+	if frame.far_sun.x<0.5 { return near }
+	if frame.quality.y>=0.5&&at.outside { return far_sun_light(frame, far_sun_map, place, n) }
+	if frame.quality.y<0.5 { return near }
+	let w = smoothstep(0.9, 1.0, from_middle(at.uv))
+	if w>0.0 { return mix(near, far_sun_light(frame, far_sun_map, place, n), w) }
+	return near
+}

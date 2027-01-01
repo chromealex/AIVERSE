@@ -1,0 +1,434 @@
+// The texts and small rules of gRPC: addresses, times, results, headers, the pieces that messages stand in, when a call is tried
+// again, and HTTP/1.1 read as it comes in (engine/grpc/Grpc.h, Transport.h, Http1.h).
+use net_web as web
+
+const MOST_MESSAGE = 16777216
+const MOST_HEAD = 65536
+const UNKNOWN = 2
+const INTERNAL = 13
+const HEXES = "0123456789ABCDEF"
+
+// "https://host[:port][/path]" or "http://…" as host and path, which has no "/" at its end; nothing for all else.
+fn target(s: str, port: [int], safe: [bool]) -> [str] {
+	safe[0] = starts_with(s, "https://")
+	if !safe[0]&&!starts_with(s, "http://") { return [] }
+	let from = safe[0] ? 8 : 7
+	let slash = find(s[from..], "/")
+	let host = slash<0 ? s[from..] : s[from..from+slash]
+	if host==""||s[len(host)+from-1]==':' { return [] }
+	port[0] = safe[0] ? 443 : 80
+	let name = web.host_of(host, port)
+	if name=="" { return [] }
+	var end = len(s)
+	while end>from+len(host)&&s[end-1]=='/' { end-- }
+	return [name, s[from+len(host)..end]]
+}
+
+// The time that a call may take: at most eight digits and the unit.
+fn timeout(ms: u64) -> str {
+	if ms<100000000 { return str(ms)+"m" }
+	if ms/1000<100000000 { return str(ms/1000)+"S" }
+	return str(ms/60000)+"M"
+}
+
+// The result that stands for a number of HTTP.
+fn from_http(status: int) -> int {
+	return match status {
+		400 => INTERNAL
+		401 => 16
+		403 => 7
+		404 => 12
+		429|502|503|504 => 14
+		_ => UNKNOWN
+	}
+}
+
+// The number of a text that is only digits, or -1.
+fn _digits(s: str) -> long {
+	if s==""||len(s)>18 { return -1 }
+	for c in s {
+		if c<'0'||c>'9' { return -1 }
+	}
+	return web.leading(s)
+}
+
+// The value of grpc-status.
+fn status(s: str) -> int {
+	let x = _digits(s)
+	return x<0||x>16 ? UNKNOWN : int(x)
+}
+
+fn _bare(c: int) -> bool = c>=0x20&&c<=0x7E&&c!='%'
+
+// The text of grpc-message: only what can stand in a header, the rest as %XX. `out` has place for three times the text; gives the bytes.
+fn escape(s: str, out: [u8]) -> int {
+	var at = 0
+	for i in 0..len(s) {
+		let c: int = s[i]
+		if _bare(c) {
+			out[at] = c
+			at++
+		} else {
+			out[at] = '%'
+			out[at+1] = HEXES[c>>4]
+			out[at+2] = HEXES[c&15]
+			at += 3
+		}
+	}
+	return at
+}
+
+// Back, in place; what is no %XX stays. Gives the bytes that are left.
+fn unescape(s: [u8]) -> int {
+	var n = 0
+	var i = 0
+	while i<len(s) {
+		var c: int = s[i]
+		if c=='%'&&i+2<len(s) {
+			let a = web.hex_digit(s[i+1])
+			let b = web.hex_digit(s[i+2])
+			if a>=0&&b>=0 {
+				c = a*16+b
+				i += 2
+			}
+		}
+		s[n] = c
+		n++
+		i++
+	}
+	return n
+}
+
+value struct HeadLine { // Places in the bytes of a head
+	name: int
+	name_size: int
+	value: int
+	value_size: int
+}
+
+fn _bare_part(d: [u8], from, to: int) -> HeadLine {
+	var a = from
+	var b = to
+	while a<b&&(d[a]==32||d[a]==9) { a++ }
+	while a<b&&(d[b-1]==32||d[b-1]==9) { b-- }
+	return HeadLine { name: a, name_size: b-a, value: 0, value_size: 0 }
+}
+
+// Finds the lines of "name: value" from `from` to `to`, puts them into `out` from place `first` on and writes the names in small
+// letters. Gives the number of all lines with those before; if that is more than `out` holds, the host asks again with more.
+fn lines(d: [u8], from, to: int, out: [HeadLine], first: int) -> int {
+	var n = first
+	var at = from
+	while at<to {
+		var end = at
+		var colon = -1
+		while end<to&&(d[end]!=13||end+1>=to||d[end+1]!=10) {
+			if d[end]==58&&colon<0 { colon = end }
+			end++
+		}
+		if colon>=0 {
+			if n<len(out) {
+				var line = _bare_part(d, at, colon)
+				for i in line.name..line.name+line.name_size {
+					if d[i]>=65&&d[i]<=90 { d[i] = d[i]+32 }
+				}
+				let value = _bare_part(d, colon+1, end)
+				line.value = value.name
+				line.value_size = value.name_size
+				out[n] = line
+			}
+			n++
+		}
+		at = end+2
+	}
+	return n
+}
+
+// The name under which a header of the caller is sent, or "" if gRPC writes that one itself.
+fn own_header(name: str) -> str {
+	let s = lower(name)
+	if starts_with(s, ":") { return "" }
+	return match s {
+		"content-type"|"te"|"user-agent"|"host"|"connection"|"grpc-timeout"|"grpc-encoding"|"grpc-accept-encoding"|"content-length"|"transfer-encoding"|"upgrade" => ""
+		_ => s
+	}
+}
+
+// After how many ms a call that failed `tries` times is tried again; -1: never. `said`: the wish of the server, or "" with
+// `asked` false.
+fn again(tries: int, first, most, percent: long, asked: bool, said: str) -> long {
+	if asked { return _digits(said) }
+	var wait = first
+	for i in 1..tries { wait = min(most, wait*percent/100) }
+	return wait
+}
+
+enum PieceKind { Message, Block, TooLarge, Packed }
+
+value struct Piece {
+	start: int
+	size: int
+	kind: PieceKind
+}
+
+// The whole messages of a stream from `from` on; each has 5 bytes before it. Block: headers in gRPC-Web. Nothing follows a wrong one.
+fn pieces(d: [u8], from: int, out: [Piece]) -> int {
+	var at = from
+	var n = 0
+	while n<len(out)&&len(d)-at>=5 {
+		let size = long(d[at+1])<<24|long(d[at+2])<<16|long(d[at+3])<<8|long(d[at+4])
+		if size>MOST_MESSAGE {
+			out[n] = Piece { start: at+5, size: 0, kind: TooLarge }
+			return n+1
+		}
+		if len(d)-at-5<size { break }
+		let kind = d[at]>=0x80 ? Block : (d[at]&1)!=0 ? Packed : Message
+		out[n] = Piece { start: at+5, size: int(size), kind: kind }
+		n++
+		if kind==Packed { break }
+		at += 5+int(size)
+	}
+	return n
+}
+
+enum HttpStage { Head, Body, Chunks, Ready }
+
+// An HTTP message that comes in.
+value struct HttpRead {
+	rest: long // bytes of the body or of the chunk; -1: up to the end of the connection
+	status: int
+	stage: HttpStage
+	answer: bool // of a server
+	keep: bool // the connection stays open
+	gap: bool // the line end after a chunk is still to come
+}
+
+value struct HttpTake { // The host adds `size` bytes from `start` on to the body and drops `used`
+	start: int
+	size: int
+	used: int
+	fault: int
+}
+
+fn http_start(answer: bool) -> HttpRead {
+	return HttpRead { rest: -1, status: 0, stage: Head, answer: answer, keep: true, gap: false }
+}
+
+fn http_fault(i: int) -> str {
+	return match i {
+		1 => "HTTP head too large"
+		2 => "bad HTTP status line"
+		3 => "bad HTTP request line"
+		4 => "bad chunk terminator"
+		5 => "bad chunk size"
+		_ => "connection closed mid-response"
+	}
+}
+
+// Reads the head. The first line gives the reason of an answer as its name, or method and address of a question; the headers follow
+// as in `lines`. Gives their number, 0 while the head is not whole; the host asks again with a longer `out` if that has no place.
+// `only`: nobody asks for the body.
+fn http_head(h: [HttpRead], d: [u8], only: bool, take: [HttpTake], out: [HeadLine]) -> int {
+	let end = web.head_end(d)-4
+	if end<0 {
+		if len(d)>MOST_HEAD { take[0].fault = 1 }
+		return 0
+	}
+	var eol = 0
+	while d[eol]!=13||d[eol+1]!=10 { eol++ }
+	let n = lines(d, eol+2, end, out, 1)
+	if n>len(out) { return n }
+	out[0] = HeadLine { name: 0, name_size: 0, value: 0, value_size: 0 }
+	if h[0].answer {
+		if eol<12||!_says(d, 0, 5, "HTTP/") {
+			take[0].fault = 2
+			return 0
+		}
+		h[0].status = int(max(_number(d, 9, 12), 0))
+		h[0].keep = _says(d, 5, 3, "1.1")
+		if eol>13 {
+			out[0].name = 13
+			out[0].name_size = eol-13
+		}
+	} else {
+		var a = 0
+		while a<eol&&d[a]!=32 { a++ }
+		var b = eol-1
+		while b>a&&d[b]!=32 { b-- }
+		if b<=a {
+			take[0].fault = 3
+			return 0
+		}
+		out[0] = HeadLine { name: 0, name_size: a, value: a+1, value_size: b-a-1 }
+	}
+	take[0].used = end+4
+	_kind(h, d, out, n, only)
+	return n
+}
+
+fn _says(d: [u8], at, size: int, text: str) -> bool {
+	if size!=len(text) { return false }
+	for i in 0..size {
+		if d[at+i]!=text[i] { return false }
+	}
+	return true
+}
+
+// Is the word, in small letters, in this part of `d`?
+fn _holds(d: [u8], line: HeadLine, word: str) -> bool {
+	for at in line.value..line.value+line.value_size-len(word)+1 {
+		var i = 0
+		while i<len(word)&&(d[at+i]==word[i]||d[at+i]>=65&&d[at+i]<=90&&d[at+i]+32==word[i]) { i++ }
+		if i==len(word) { return true }
+	}
+	return false
+}
+
+// The number at the start of a part, or -1.
+fn _number(d: [u8], from, to: int) -> long {
+	var x: long = -1
+	for i in from..to {
+		if d[i]<48||d[i]>57 { break }
+		if x>100000000000000000 { return 9000000000000000000 }
+		x = max(x, 0)*10+d[i]-48
+	}
+	return x
+}
+
+// What follows the head.
+fn _kind(h: [HttpRead], d: [u8], all: [HeadLine], n: int, only: bool) {
+	let status = h[0].status
+	var chunks = false
+	var size: long = -1
+	var i = n-1
+	while i>0 { // from the end: the first of a name counts
+		let line = all[i]
+		if _says(d, line.name, line.name_size, "connection") {
+			if _holds(d, line, "close") { h[0].keep = false }
+			if _holds(d, line, "keep-alive") { h[0].keep = true }
+		} else if _says(d, line.name, line.name_size, "transfer-encoding") {
+			chunks = _holds(d, line, "chunked")
+		} else if _says(d, line.name, line.name_size, "content-length") { size = max(_number(d, line.value, line.value+line.value_size), 0) }
+		i--
+	}
+	h[0].stage = Body
+	h[0].rest = 0
+	if only||status==101 {
+		h[0].stage = Ready
+	} else if chunks {
+		h[0].stage = Chunks
+	} else if size>=0 {
+		h[0].rest = size
+	} else if h[0].answer&&status!=204&&status!=304&&status/100!=1 {
+		h[0].rest = -1
+		h[0].keep = false
+	}
+}
+
+// The next bytes of the body from `from` on. If `size` and `used` are 0, more has to come or the message is whole.
+fn http_body(h: [HttpRead], d: [u8], from: int) -> HttpTake {
+	var t = HttpTake { start: from, size: 0, used: 0, fault: 0 }
+	let have = len(d)-from
+	if h[0].stage==Body {
+		t.size = h[0].rest<0 ? have : int(min(h[0].rest, have))
+		t.used = t.size
+		if h[0].rest>=0 {
+			h[0].rest -= t.size
+			if h[0].rest==0 { h[0].stage = Ready }
+		}
+	} else if h[0].stage==Chunks {
+		var at = from
+		if h[0].rest<=0 {
+			if h[0].gap {
+				if have<2 { return t }
+				if d[at]!=13||d[at+1]!=10 {
+					t.fault = 4
+					return t
+				}
+				at += 2
+			}
+			let line = _line_end(d, at)
+			if line<0 { return t }
+			let size = _chunk(d, at, line)
+			if size<0 {
+				t.fault = 5
+				return t
+			}
+			if size==0 {
+				// Headers may follow; they have no meaning for us. Then an empty line.
+				var end = line
+				while true {
+					let next = _line_end(d, end+2)
+					if next<0 { return t }
+					end = next
+					if d[end-1]==10 { break }
+				}
+				h[0].stage = Ready
+				t.used = end+2-from
+				return t
+			}
+			h[0].rest = size
+			h[0].gap = false
+			at = line+2
+		}
+		t.start = at
+		t.size = int(min(h[0].rest, len(d)-at))
+		t.used = at+t.size-from
+		h[0].rest -= t.size
+		if h[0].rest==0 { h[0].gap = true }
+	}
+	return t
+}
+
+fn _line_end(d: [u8], from: int) -> int {
+	for i in from..len(d)-1 {
+		if d[i]==13&&d[i+1]==10 { return i }
+	}
+	return -1
+}
+
+fn _chunk(d: [u8], from, to: int) -> long {
+	var size: long = 0
+	var at = from
+	while at<to&&web.hex_digit(d[at])>=0 {
+		if size>0xFFFFFFFF { return -1 }
+		size = size*16+web.hex_digit(d[at])
+		at++
+	}
+	return at==from ? -1 : size
+}
+
+test "addresses and times" {
+	let port = [0]
+	let safe = [false]
+	assert join(target("https://[::1]:50051/a/b//", port, safe), "|")=="::1|/a/b"&&port[0]==50051&&safe[0]
+	assert join(target("http://h", port, safe), "|")=="h|"&&port[0]==80&&!safe[0]
+	for s in ["h:80", "http://", "http://h:", "http://h:0", "http://h:70000", "http://[::1", "ftp://h"] { assert len(target(s, port, safe))==0 }
+	assert timeout(99999999)=="99999999m"&&timeout(100000000)=="100000S"&&timeout(100000000000)=="1666666M"
+	let d: [u8] = array(20, 0)
+	let coded = "a%25b%0A"
+	assert escape("a%b\n", d)==len(coded)&&str(d[..len(coded)])==coded
+	assert unescape(d)==len(d)-4&&str(d[..4])=="a%b\n"
+	assert own_header("Te")==""&&own_header("X-A")=="x-a"
+	assert again(3, 100, 350, 200, false, "")==350&&again(1, 100, 350, 200, true, "7")==7&&again(1, 100, 350, 200, true, "x")==-1
+}
+
+test "a body in chunks" {
+	let s = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x\r\nde\r\n0\r\nq: 1\r\n\r\nrest"
+	let h = [http_start(true)]
+	let take = [HttpTake { start: 0, size: 0, used: 0, fault: 0 }]
+	let d: [u8] = array(len(s), 0)
+	for i in 0..len(s) { d[i] = s[i] }
+	let out = array(2, HeadLine { name: 0, name_size: 0, value: 0, value_size: 0 })
+	assert http_head(h, d, false, take, [])==2&&http_head(h, d, false, take, out)==2
+	assert h[0].status==200&&h[0].keep&&out[0].name_size==2&&_says(d, out[1].name, out[1].name_size, "transfer-encoding")&&_holds(d, out[1], "chunked")
+	var at = take[0].used
+	var body = ""
+	while h[0].stage!=Ready {
+		let t = http_body(h, d, at)
+		assert t.used>0&&t.fault==0
+		body += s[t.start..t.start+t.size]
+		at += t.used
+	}
+	assert body=="abcde"&&s[at..]=="rest"
+}

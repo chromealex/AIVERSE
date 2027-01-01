@@ -1,0 +1,69 @@
+use game/game
+use game/pairs
+use game/pools
+use game/triggers
+
+struct MapZone {
+	slot: long
+	name: str
+	bounds: triggers.TrigArea
+}
+
+fn new_map_zone() -> MapZone {
+	return MapZone {
+		slot: 0,
+		name: "",
+		bounds: triggers.new_trig_area()
+	}
+}
+
+struct MapZoneIndex {
+	by_slot: [pools.Entity]
+}
+
+fn map_zone2(g: game.Game, slot: int) -> MapZone {
+	let index = g.map_zone_index
+	if index==none||slot>=len(pairs.the(index).by_slot) {
+		pairs.stop("map zone slot")
+		return new_map_zone()
+	}
+	let zone = pools.look(g.map_zone, pairs.the(index).by_slot[slot])
+	if zone==none||pairs.the(zone).slot!=slot {
+		pairs.stop("missing map zone entity")
+		return new_map_zone()
+	}
+	return pairs.the(zone)
+}
+
+fn new_map_zone_index() -> MapZoneIndex {
+	return MapZoneIndex {
+		by_slot: []
+	}
+}
+
+fn become_map_zone(x, from: MapZone) {
+	x.slot = from.slot
+	x.name = from.name
+	x.bounds = triggers.clone_trig_area(from.bounds)
+}
+
+fn map_zone_with(name: str, bounds: triggers.TrigArea) -> MapZone {
+	let it = new_map_zone()
+	it.name = name
+	it.bounds = bounds
+	return it
+}
+
+// Also used after restoring a pre-E5 allocator, which can reuse setup indices.
+fn create_map_zones(g: game.Game, input: triggers.TriggerSet) {
+	if len(input.areas)==0 {
+		return
+	}
+	g.map_zone_index = new_map_zone_index()
+	let slots = pairs.the(g.map_zone_index).by_slot
+	for i in 0..len(input.areas) {
+		let entity = game.create(g)
+		become_map_zone(pools.place(g.map_zone, entity, new_map_zone()), MapZone { slot: i, name: input.area_names[i], bounds: input.areas[i] })
+		push(slots, entity)
+	}
+}

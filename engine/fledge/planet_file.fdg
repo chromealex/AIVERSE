@@ -1,0 +1,226 @@
+// The planets of a map as its file describes them: the block "world" (docs/planets.md) without what the simulation knows about them.
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+use view_fields as look
+
+const PLANE = 0
+const PLANET = 1
+const MOON = 2
+const STAR = 3
+
+value struct PlanetRow {
+	kind, size, parent: int // `size`: cells along an edge of a face, 0 without a surface; `parent`: -1 if it stands still
+	radius, sea, shell: f32 // `sea`: the height of an ocean, -1e9 without one; `shell`: the height of orbits
+	orbit, period, phase: f32
+	place, colour: look.Rgb
+	air: int
+	air_colour: look.Rgb
+	air_height: f32
+	plants, plant_size: f32
+	style: int // -1: as the game, 0 classic, 1 smooth
+	detail: int // samples per cell that it wants
+	roughness, craters: f32 // -1: as the game
+	own_detail: int // samples per cell of its own heights
+	ground, heights: int // rows of the document: its block "terrain", and the text with its own heights, or -1
+}
+
+const _PLANTS: f32 = 0.22
+const _NO_SEA: f32 = -1000000000.0
+
+// Numbers up to 1 are shares, larger ones bytes.
+fn _colour(d: doc.Doc, v: doc.At, other: look.Rgb) -> look.Rgb {
+	let c = look.colour_at(d, v, other)
+	if doc.kind_of(d, v)!=data.LIST||doc.size_of(d, v)<3||c.r<=1.0&&c.g<=1.0&&c.b<=1.0 { return c }
+	let share: f32 = 1.0/255.0
+	return look.Rgb { r: c.r*share, g: c.g*share, b: c.b*share }
+}
+
+fn _whole(t: look.Block, name: str, other: long, low, high: long) -> int! {
+	return int(min(max(fields.whole_at(t.doc, look.part(t, name), other)?, low), high))
+}
+
+// Numbers of its own heights: a grid with `scale` samples per cell on each of the six faces.
+fn detail_count(size, scale: int) -> long = 6*(long(size)*scale+1)*(long(size)*scale+1)
+
+// What is wrong with a text of so many bytes, or nothing.
+fn detail_fault(bytes: long, size, scale: int) -> str {
+	let wanted = detail_count(size, scale)*2
+	return bytes==wanted ? "" : $"terrain.detail: expected {wanted} bytes (6 * (faceSize*scale+1)^2 int16), got {bytes}"
+}
+
+fn _body(b: look.Block, id: str, warn: fn(str)) -> PlanetRow! {
+	let d = b.doc
+	let name = look.word(b, "kind", "planet")
+	let kind = name=="star" ? STAR : name=="moon" ? MOON : name=="plane" ? PLANE : PLANET
+	let radius = max(1.0, look.number(b, "radius", 32.0))
+	let grey: f32 = 0.7
+	let nothing = look.Rgb { r: 0.0, g: 0.0, b: 0.0 }
+	var p = PlanetRow {
+		kind, size: 0, parent: -1, radius, sea: _NO_SEA, shell: look.number(b, "orbitAltitude", radius*0.15), orbit: 0.0, period: 0.0, phase: 0.0, place: nothing
+		colour: kind==STAR ? look.Rgb { r: 1.0, g: 0.86, b: 0.63 } : look.Rgb { r: grey, g: grey, b: grey }, air: 0, air_colour: look.Rgb { r: 0.45, g: 0.65, b: 1.0 }
+		air_height: 0.06, plants: kind==PLANET ? _PLANTS : 0.0, plant_size: 0.06, style: -1, detail: 0, roughness: -1.0, craters: -1.0, own_detail: 0, ground: -1, heights: -1
+	}
+	if kind!=STAR { p.size = _whole(b, "faceSize", 0, 0, 1024)? }
+	if look.has(b, "seaLevel") { p.sea = look.number(b, "seaLevel", 0.0) }
+	let orbit = look.below(b, "orbit")
+	p.orbit = look.number(orbit, "radius", 0.0)
+	p.period = look.number(orbit, "period", 0.0)
+	p.phase = look.number(orbit, "phase", 0.0)
+	p.place = look.colour(b, "pos", p.place)
+	let seen = look.below(b, "visual")
+	p.colour = _colour(d, look.part(seen, "color"), p.colour)
+	let air = look.below(seen, "atmosphere")
+	if look.is_object(d, air.at)||look.is_true(d, air.at) {
+		p.air = 1
+		p.air_colour = _colour(d, look.part(air, "color"), p.air_colour)
+		p.air_height = look.within(look.number(air, "height", p.air_height), 0.005, 0.5)
+	} else if air.at.row<0&&kind==PLANET { p.air = 1 }
+	let plants = look.below(seen, "flora")
+	if doc.kind_of(d, plants.at)==data.TRUTH {
+		p.plants = look.is_true(d, plants.at) ? _PLANTS : 0.0
+	} else if look.is_object(d, plants.at) {
+		p.plants = look.within(look.number(plants, "density", _PLANTS), 0.0, 1.0)
+		p.plant_size = look.within(look.number(plants, "scale", p.plant_size), 0.001, 10.0)
+	}
+	if p.size==0 { return p }
+	let ground = look.below(b, "terrain")
+	p.ground = ground.at.row
+	let corners = look.part(ground, "corners")
+	let count = doc.kind_of(d, corners)==data.LIST ? doc.size_of(d, corners) : 0
+	let wanted = 6*(p.size+1)*(p.size+1)
+	if count>0&&count!=wanted { warn($"world: body '{id}': terrain.corners has {count} values, expected {wanted}") }
+	let style = look.word(ground, "style", "")
+	p.style = style=="smooth" ? 1 : style=="classic" ? 0 : -1
+	let relief = look.below(ground, "detailLook")
+	if look.is_object(d, relief.at) {
+		p.detail = _whole(relief, "scale", 0, 0, 16)?
+		p.roughness = look.number(relief, "roughness", -1.0)
+		p.craters = look.number(relief, "craters", -1.0)
+	}
+	let own = look.below(ground, "detail")
+	if look.is_object(d, own.at) {
+		p.own_detail = _whole(own, "scale", 4, 1, 16)?
+		let heights = look.part(own, "blob")
+		if look.is_text(d, heights) {
+			let x = d.rows[heights.row]
+			let fault = detail_fault(x.to-x.from, p.size, p.own_detail)
+			if fault=="" { p.heights = heights.row } else { warn($"world: body '{id}': {fault}") }
+		}
+	}
+	return p
+}
+
+// The bodies of the block "world"; `name` gets the id of each of them. Only a body with a surface has a row for `ground`.
+fn bodies(d: doc.Doc, name, warn: fn(str)) -> [PlanetRow]! {
+	let out: [PlanetRow] = []
+	let ids: [str] = []
+	let around: [str] = []
+	let world = look.open(d, doc.At { row: 0 })
+	for item in doc.list_of(d, look.part(world, "bodies")) {
+		let b = look.open(d, item)
+		let id = look.word(b, "id", "body"+str(len(out)))
+		push(out, _body(b, id, warn)?)
+		push(ids, id)
+		push(around, look.word(look.below(b, "orbit"), "around", ""))
+		name(id)
+	}
+	for i in 0..len(out) {
+		if around[i]=="" { continue }
+		let parent = find(ids, around[i])
+		if parent<0||parent==i {
+			warn($"world: body '{ids[i]}': unknown orbit.around '{around[i]}'")
+		} else {
+			out[i].parent = parent
+		}
+	}
+	return out
+}
+
+// The body where a game begins: the one that the block names, or the first with a surface.
+fn start(d: doc.Doc, all: [PlanetRow], ids: [str]) -> int {
+	let name = look.word(look.open(d, doc.At { row: 0 }), "start", "")
+	if name!="" { return max(0, find(ids, name)) }
+	for i in 0..len(all) { if all[i].size>0 { return i } }
+	return 0
+}
+
+// The heights of the corners and what can be done on the cells of a body whose block "terrain" is in `ground`. `kinds`: the flags of each letter.
+fn ground(d: doc.Doc, ground, size: int, kinds, corners: [i16], cells: [u8]) -> bool! {
+	let t = look.open(d, doc.At { row: ground })
+	let heights = look.part(t, "corners")
+	if doc.kind_of(d, heights)==data.LIST {
+		let count = min(doc.size_of(d, heights), len(corners))
+		var row = heights.row+1
+		var i = 0
+		while i<count {
+			let plain = _plain_heights(d.text, d.rows, row, count-i, i, corners)
+			i += plain
+			row += plain
+			if i<count {
+				corners[i] = _short(fields.whole_at(d, doc.At { row }, 0)?)
+				row = doc.after(d, row)
+				i++
+			}
+		}
+	}
+	let faces = doc.list_of(d, look.part(t, "faces"))
+	for f in 0..min(len(faces), 6) {
+		let lines = doc.list_of(d, look.part(look.open(d, faces[f]), "rows"))
+		for y in 0..min(len(lines), size) {
+			if !look.is_text(d, lines[y]) { continue }
+			let x = d.rows[lines[y].row]
+			let line = x.count>0 ? d.plain : d.text
+			let first = (f*size+y)*size
+			let shift = x.from-first
+			for i in first..first+min(x.to-x.from, size) { cells[i] = kinds[int(line[i+shift])] }
+		}
+	}
+	return true
+}
+
+// Reads whole numbers of a few digits, as heights are, from `row` on into to[at..]; ends at the first value that is something else and gives how many it read.
+fn _plain_heights(text: [u8], rows: [data.TextSpot], row, count, at: int, to: [i16]) -> int {
+	for i in 0..count {
+		let x = rows[row+i]
+		if x.kind!=data.NUMBER||x.to-x.from>6 { return i }
+		let sign = text[x.from]=='-' ? 1 : 0 // half of the heights: no branch
+		var n = 0
+		var bad = 0 // below 0 after something that is no digit
+		for k in x.from+sign..x.to {
+			let digit = int(text[k])-'0'
+			n = n*10+digit
+			bad |= digit|9-digit
+		}
+		if bad<0||x.to-x.from<=sign { return i }
+		to[at+i] = ((n^-sign)+sign&65535^32768)-32768 // the lowest 16 bits
+	}
+	return count
+}
+
+// The lowest 16 bits, as an i16 of C++ keeps them.
+fn _short(n: long) -> int {
+	let low = int(n&65535)
+	return low>=32768 ? low-65536 : low
+}
+
+// Heights of 16 bits as a file has them, the lower byte first: so they stand in the memory of every machine that the engine runs on.
+fn copy_heights(from, to: [u8]) { for i in 0..min(len(from), len(to)) { to[i] = from[i] } }
+
+test "a world" {
+	let text = @"{""start"":""b"",""bodies"":[{""id"":""a"",""kind"":""star"",""orbit"":{""around"":""?""}},{""id"":""b"",""faceSize"":1,""orbit"":{""around"":""a"",""radius"":9},
+""visual"":{""color"":[255,0,51],""flora"":false},""terrain"":{""corners"":[1,-2,70000],""faces"":[{""rows"":[""#""]}]}}]}"
+	let names: [str] = []
+	let said: [str] = []
+	let d = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+	let all = bodies(d, s => push(names, s), s => push(said, s))?
+	assert len(all)==2&&len(said)==2&&all[1].parent==0&&all[1].orbit==9.0&&all[1].plants==0.0&&all[1].air==1&&all[1].colour.r==1.0&&start(d, all, names)==1
+	let corners: [i16] = array(24, 0)
+	let kinds: [i16] = array(256, 1)
+	kinds[35] = 7
+	let cells: [u8] = array(6, 1)
+	assert ground(d, all[1].ground, 1, kinds, corners, cells)?&&corners[1]==-2&&corners[2]==4464&&cells[0]==7&&cells[1]==1
+	let bytes: [u8] = array(3, 0)
+	copy_heights([1, 2, 3, 4], bytes)
+	assert bytes[0]==1&&bytes[2]==3
+}

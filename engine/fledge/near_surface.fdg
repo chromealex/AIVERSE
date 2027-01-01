@@ -1,0 +1,328 @@
+// The place on a surface of triangles that lies nearest to a point. The triangles stand along a curve that fills the space (Morton),
+// and a tree of boxes cuts it where its cells end, which is made several times as fast as a tree that looks for the best cuts.
+use face_shapes
+use vectors
+
+const _LEAF = 8
+const DEEP = 64
+
+// With count 0 the nodes `first` and `first`+1 are below it, else these are triangles.
+value struct NearNode {
+	low, high: vectors.Vec
+	first, count: int
+}
+
+value struct _Range {
+	node, first, end, bit: int
+}
+
+struct Surface {
+	nodes: [NearNode] // the root first, each before those below it
+	points: [vectors.Vec]
+	corners, ids: [int] // three corners for each triangle, in the order of the leaves, and which triangle that was
+}
+
+fn _lower(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x<b.x ? a.x : b.x, a.y<b.y ? a.y : b.y, a.z<b.z ? a.z : b.z)
+
+fn _higher(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x>b.x ? a.x : b.x, a.y>b.y ? a.y : b.y, a.z>b.z ? a.z : b.z)
+
+fn finite(all: [vectors.Vec]) -> bool {
+	var bad = 0
+	for p in all { bad |= int(!(abs(p.x)<=f32(3.4028235e38)))|int(!(abs(p.y)<=f32(3.4028235e38)))|int(!(abs(p.z)<=f32(3.4028235e38))) }
+	return bad==0
+}
+
+// Whether all triangles stand on points that are there and none of them is only a line.
+fn sound(points: [vectors.Vec], triangles: [int]) -> bool {
+	let n = len(points)
+	for i in triangles {
+		if i<0||i>=n { return false }
+	}
+	for t in 0..len(triangles)/3 {
+		let a = points[triangles[t*3]]
+		let b = points[triangles[t*3+1]]
+		let c = points[triangles[t*3+2]]
+		let across = vectors.cross(b-a, c-a)
+		if sqrt(vectors.dot(across, across))<f32(1e-8) { return false }
+	}
+	return true
+}
+
+// Two free bits after each of ten.
+fn _apart(x: int) -> long {
+	var v = long(x)
+	v = (v|v<<16)&0x30000ff
+	v = (v|v<<8)&0x300f00f
+	v = (v|v<<4)&0x30c30c3
+	return (v|v<<2)&0x9249249
+}
+
+fn surface(points: [vectors.Vec], triangles: [int]) -> Surface {
+	let n = len(triangles)/3
+	let nothing = NearNode { low: vectors.up(0.0), high: vectors.up(0.0), first: 0, count: 0 }
+	let s = Surface { nodes: array(max(1, n*2), nothing), points, corners: array(n*3, 0), ids: array(n, 0) }
+	grow(s, triangles)
+	return s
+}
+
+// Fills a surface whose lists have room: 2 nodes, 3 corners and an id for each triangle. Gives how many nodes there are.
+fn grow(s: Surface, triangles: [int]) -> int {
+	let points = s.points
+	let nodes = s.nodes
+	let corners = s.corners
+	let ids = s.ids
+	let n = len(triangles)/3
+	let far: f32 = 3.4028235e38
+	var low = vectors.vec(far, far, far)
+	var high = vectors.vec(-far, -far, -far)
+	for i in 0..len(points) {
+		low = _lower(low, points[i])
+		high = _higher(high, points[i])
+	}
+	// three corners together reach three times as far
+	let size = max(max(high.x-low.x, high.y-low.y), max(high.z-low.z, f32(1e-30)))
+	let k = f32(341.0)/size
+	let keys = array(n, long(0))
+	for t in 0..n {
+		let sum = points[triangles[t*3]]-low+(points[triangles[t*3+1]]-low)+(points[triangles[t*3+2]]-low)
+		keys[t] = (_apart(int(sum.x*k))|_apart(int(sum.y*k))<<1|_apart(int(sum.z*k))<<2)<<32|long(t)
+	}
+	sort(keys)
+	for i in 0..n {
+		let t = int(keys[i]&0xffffffff)
+		ids[i] = t
+		for c in 0..3 { corners[i*3+c] = triangles[t*3+c] }
+	}
+	var made = 1
+	let todo = [_Range { node: 0, first: 0, end: n, bit: 61 }]
+	while len(todo)>0 {
+		let r = pop(todo)
+		var bit = r.bit
+		var cut = r.end
+		if r.end-r.first>_LEAF {
+			// where the first key with this bit stands
+			while bit>=32 {
+				if (keys[r.first]^keys[r.end-1])>>bit&1!=0 {
+					var low_end = r.first
+					cut = r.end-1
+					while cut-low_end>1 {
+						let middle = (low_end+cut)/2
+						if keys[middle]>>bit&1!=0 { cut = middle } else { low_end = middle }
+					}
+					break
+				}
+				bit--
+			}
+			if bit<32 { cut = (r.first+r.end)/2 }
+		}
+		if cut==r.end {
+			nodes[r.node] = NearNode { low, high, first: r.first, count: r.end-r.first }
+			continue
+		}
+		nodes[r.node] = NearNode { low, high, first: made, count: 0 }
+		push(todo, _Range { node: made+1, first: cut, end: r.end, bit: bit-1 })
+		push(todo, _Range { node: made, first: r.first, end: cut, bit: bit-1 })
+		made += 2
+	}
+	fit(s, made)
+	return made
+}
+
+// Makes the boxes of the first `made` nodes anew, after points have moved.
+fn fit(s: Surface, made: int) {
+	let nodes = s.nodes
+	let points = s.points
+	let corners = s.corners
+	let far: f32 = 3.4028235e38
+	for back in 1..made+1 {
+		let i = made-back
+		let first = nodes[i].first
+		let count = nodes[i].count
+		if count==0&&len(corners)>0 {
+			let a = nodes[first]
+			let b = nodes[first+1]
+			nodes[i] = NearNode { low: _lower(a.low, b.low), high: _higher(a.high, b.high), first, count }
+			continue
+		}
+		var x0 = far
+		var y0 = far
+		var z0 = far
+		var x1 = -far
+		var y1 = -far
+		var z1 = -far
+		for c in first*3..(first+count)*3 {
+			let p = points[corners[c]]
+			let x = p.x
+			let y = p.y
+			let z = p.z
+			x0 = x<x0 ? x : x0
+			y0 = y<y0 ? y : y0
+			z0 = z<z0 ? z : z0
+			x1 = x>x1 ? x : x1
+			y1 = y>y1 ? y : y1
+			z1 = z>z1 ? z : z1
+		}
+		nodes[i] = NearNode { low: vectors.vec(x0, y0, z0), high: vectors.vec(x1, y1, z1), first, count }
+	}
+}
+
+fn _out(low, x, high: f32) -> f32 {
+	let a = low-x
+	let b = x-high
+	let far = a>b ? a : b
+	return far>0.0 ? far : f32(0.0)
+}
+
+fn _far(n: NearNode, p: vectors.Vec) -> f32 {
+	let dx = _out(n.low.x, p.x, n.high.x)
+	let dy = _out(n.low.y, p.y, n.high.y)
+	let dz = _out(n.low.z, p.z, n.high.z)
+	return dx*dx+dy*dy+dz*dz
+}
+
+fn _spot(id: int, p, at: vectors.Vec, a, b, c: f32) -> face_shapes.ShapeSpot {
+	let d = p-at
+	return face_shapes.ShapeSpot { triangle: id, a, b, c, square: vectors.dot(d, d) }
+}
+
+// The place on one triangle that is nearest to `p`.
+fn on_triangle(id: int, p, a, b, c: vectors.Vec) -> face_shapes.ShapeSpot {
+	let ab = b-a
+	let ac = c-a
+	let ap = p-a
+	let d1 = vectors.dot(ab, ap)
+	let d2 = vectors.dot(ac, ap)
+	if d1<=0.0&&d2<=0.0 { return _spot(id, p, a, 1.0, 0.0, 0.0) }
+	let bp = p-b
+	let d3 = vectors.dot(ab, bp)
+	let d4 = vectors.dot(ac, bp)
+	if d3>=0.0&&d4<=d3 { return _spot(id, p, b, 0.0, 1.0, 0.0) }
+	let vc = d1*d4-d3*d2
+	if vc<=0.0&&d1>=0.0&&d3<=0.0 {
+		let t = d1/(d1-d3)
+		return _spot(id, p, a+ab*t, f32(1.0)-t, t, 0.0)
+	}
+	let cp = p-c
+	let d5 = vectors.dot(ab, cp)
+	let d6 = vectors.dot(ac, cp)
+	if d6>=0.0&&d5<=d6 { return _spot(id, p, c, 0.0, 0.0, 1.0) }
+	let vb = d5*d2-d1*d6
+	if vb<=0.0&&d2>=0.0&&d6<=0.0 {
+		let t = d2/(d2-d6)
+		return _spot(id, p, a+ac*t, f32(1.0)-t, 0.0, t)
+	}
+	let va = d3*d6-d5*d4
+	if va<=0.0&&d4-d3>=0.0&&d5-d6>=0.0 {
+		let t = (d4-d3)/((d4-d3)+(d5-d6))
+		return _spot(id, p, b+(c-b)*t, 0.0, f32(1.0)-t, t)
+	}
+	let k = f32(1.0)/(va+vb+vc)
+	let v = vb*k
+	let w = vc*k
+	return _spot(id, p, a+ab*v+ac*w, f32(1.0)-v-w, v, w)
+}
+
+// Of triangles that are equally near the first one. `stack` has room for DEEP numbers.
+fn nearest(s: Surface, p: vectors.Vec, stack: [int]) -> face_shapes.ShapeSpot {
+	var best = face_shapes.ShapeSpot { triangle: 0, a: 1.0, b: 0.0, c: 0.0, square: 3.4028235e38 }
+	var top = 0
+	var now = 0
+	var far = _far(s.nodes[0], p)
+	while true {
+		// a little more than the best, because places are rounded
+		if far<=best.square*f32(1.00001) {
+			let first = s.nodes[now].first
+			let count = s.nodes[now].count
+			if count==0 {
+				let a = _far(s.nodes[first], p)
+				let b = _far(s.nodes[first+1], p)
+				let second = int(a>b)
+				stack[top] = first+1-second
+				top++
+				now = first+second
+				far = a<=b ? a : b
+				continue
+			}
+			for i in first..first+count {
+				let one = on_triangle(s.ids[i], p, s.points[s.corners[i*3]], s.points[s.corners[i*3+1]], s.points[s.corners[i*3+2]])
+				if one.square<best.square||one.square==best.square&&one.triangle<best.triangle { best = one }
+			}
+		}
+		if top==0 { return best }
+		top--
+		now = stack[top]
+		far = _far(s.nodes[now], p)
+	}
+	return best
+}
+
+// A place for each of `asked`; false when one lies farther away than `most`.
+fn project(points: [vectors.Vec], triangles: [int], asked: [vectors.Vec], most: f32, out: [face_shapes.ShapeSpot]) -> bool {
+	let s = surface(points, triangles)
+	let stack = array(DEEP, 0)
+	for i in 0..len(out) {
+		out[i] = nearest(s, asked[i], stack)
+		if out[i].square>most*most { return false }
+	}
+	return true
+}
+
+const MISSING = -1
+const TWO = -2
+
+// For each of `asked` the one point that lies within `most` of it, else MISSING or TWO.
+fn same_places(points, asked: [vectors.Vec], most: f32) -> [int] {
+	let order = range(0, len(points))
+	sort_by(order, (a, b) => points[a].x<points[b].x)
+	let out = array(len(asked), MISSING)
+	let near = most*f32(1.001)
+	for i in 0..len(out) {
+		let x = asked[i].x
+		var low = 0
+		var high = len(order)
+		while low<high {
+			let mid = (low+high)/2
+			if x-points[order[mid]].x>near { low = mid+1 } else { high = mid }
+		}
+		while low<len(order) {
+			let j = order[low]
+			low++
+			if points[j].x-x>near { break }
+			let dx = x-points[j].x
+			let dy = asked[i].y-points[j].y
+			let dz = asked[i].z-points[j].z
+			if dx*dx+dy*dy+dz*dz>most*most { continue }
+			out[i] = out[i]==MISSING ? j : TWO
+		}
+	}
+	return out
+}
+
+fn _next(seed: [int], from, to: f32) -> f32 {
+	seed[0] = (seed[0]*171+11213)%53125
+	return from+(to-from)*f32(seed[0])/f32(53125.0)
+}
+
+test "the tree finds what a look at every triangle finds" {
+	let seed = [7]
+	let points = map(range(0, 100), i => vectors.vec(_next(seed, -3.0, 3.0), _next(seed, -3.0, 3.0), _next(seed, -3.0, 3.0)))
+	let triangles = map(range(0, 600), i => (i*37+i/3)%100)
+	let s = surface(points, triangles)
+	let stack = array(DEEP, 0)
+	for _ in 0..500 {
+		let p = vectors.vec(_next(seed, -4.0, 4.0), _next(seed, -4.0, 4.0), _next(seed, -4.0, 4.0))
+		var best = face_shapes.ShapeSpot { triangle: 0, a: 1.0, b: 0.0, c: 0.0, square: 3.4028235e38 }
+		for t in 0..200 {
+			let one = on_triangle(t, p, points[triangles[t*3]], points[triangles[t*3+1]], points[triangles[t*3+2]])
+			if one.square<best.square { best = one }
+		}
+		let found = nearest(s, p, stack)
+		assert found.triangle==best.triangle&&found.square==best.square
+	}
+}
+
+test "points at the same place" {
+	let points = [vectors.up(0.0), vectors.vec(1.0, 0.0, 0.0), vectors.vec(1.0, 0.0, 0.0)]
+	let found = same_places(points, [vectors.up(0.0), vectors.vec(1.0, 0.0, 0.0), vectors.vec(5.0, 0.0, 0.0)], 0.01)
+	assert found[0]==0&&found[1]==TWO&&found[2]==MISSING
+}

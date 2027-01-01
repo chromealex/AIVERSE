@@ -228,6 +228,7 @@ public:
     bool updateBrushCursor(double x, double y, double w, double h);
     void brushAdjust(double factor, bool disarm);
     bool splineDrag(int phase, double x, double y, double w, double h);
+    std::vector<int> nearOnScreen(const std::vector<render::float3>& places, double x, double y, double w, double h, double reach);
     bool worldProcessDrag(int phase, double x, double y, double w, double h, bool symmetric = false, bool snap = false);
     bool terrainStroke(int phase, double x, double y, double w, double h, bool shift = false);
     bool placeAsset(const std::string& asset, double x, double y, double w, double h);
@@ -601,16 +602,8 @@ private:
     // on pointer release via the existing StudioSession Undoable RPC.
     struct WorldProcessDrag {
         bool active=false;
-        std::uint8_t mode=0;
-        std::string owner,component,key,targetType,previewTarget,label;
-        render::float3 previewPoint{};
-        float baseline=1.f,value=0.f,valueZ=0.f;
-        bool symmetric=false;
-        bool snap=false;
-        bool neighborSnap=false;
-        std::string snapTarget;
-        render::float3 snapGuideA{},snapGuideB{};
-        bool valid=false;
+        enum class Of {Map,PlanetArea,PlanetGravity} of=Of::Map;
+        Json state; // the handle and where it is now, see apps/editor/fledge/process_drag.fdg
     } wpDrag_;
     // Repeated clicks at overlapping handles cycle through stable candidates.
     std::string wpHitOwner_;
@@ -644,8 +637,9 @@ private:
     std::int64_t wpPreviewRevision_=-1;
     std::string wpPreviewOwner_;
     std::string wpPreviewSelection_;
-    bool wpCustomPivot_=false;
-    render::float3 wpGroupPivot_{};
+    Json wpGroupPivot_; // the pivot that the author gave a group of areas, null for its middle
+    std::string wpMapMarksOf_; // the document and layer of the marks below
+    Json wpMapMarks_;
     std::vector<std::string> wpPivotSelection_;
     unsigned lightingStatusTicks_ = 0;
     int lastLoadDone_ = -1, lastLoadTotal_ = -1;

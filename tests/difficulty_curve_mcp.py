@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def hero_fixture(game):
@@ -223,7 +224,7 @@ def verify(server, engine, game, *, full=False, heroes=False, waves=False):
             call("balance_curve_study",fail=True,**dict(remote,**extra))
         fixture = os.environ.get("NEMI_TEST_DIFFICULTY_REPORT")
         if fixture:
-            snapshot.write_bytes(subprocess.check_output([fixture,str(path)]))
+            snapshot.write_bytes(subprocess.check_output([fixture,str(path),str(int(time.time()))]))
             actual = call("balance_curve_study",**remote)
             assert actual["capturedAt"] > 0 and len(actual["levels"]) == 4
             for stage in actual["levels"]:

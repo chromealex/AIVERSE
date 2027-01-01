@@ -1,17 +1,17 @@
-#include "tools/nemibuild/WebExceptions.h"
+#include "apps/editor/fledge/BuildSettings.h"
 #include <iostream>
-using nemi::Json;
-using nemi::build::webExceptionCmakeVars;
+#include <stdexcept>
+using nemi::fledge::webExceptions;
 int main(){
     for(const char* json:{"{}",R"({"packaging":{"targets":{"web":{"exceptions":"off"}}}})",
                          R"({"packaging":{"targets":{"linux":{"exceptions":"wasm"}}}})"}){
-        if(webExceptionCmakeVars(Json::parse(json))!=" -DNEMI_WEB_EXCEPTIONS=off")return 1;
+        if(webExceptions(json)!="off")return 1;
     }
-    if(webExceptionCmakeVars(Json::parse(R"({"packaging":{"targets":{"web":{"exceptions":"wasm"}}}})"))
-       !=" -DNEMI_WEB_EXCEPTIONS=wasm")return 2;
+    if(webExceptions(R"({"packaging":{"targets":{"web":{"exceptions":"wasm"}}}})")
+       !="wasm")return 2;
     for(const char* value:{"null","true","12","[]","{}","\"js\"","\"-fexceptions\"","\"WASM\""}){
         bool rejected=false;
-        try{(void)webExceptionCmakeVars(Json::parse(std::string("{\"packaging\":{\"targets\":{\"web\":{\"exceptions\":")+value+"}}}}"));}
+        try{(void)webExceptions(std::string("{\"packaging\":{\"targets\":{\"web\":{\"exceptions\":")+value+"}}}}");}
         catch(const std::runtime_error&){rejected=true;}
         if(!rejected)return 3;
     }

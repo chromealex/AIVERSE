@@ -1,0 +1,77 @@
+// What a change of a running game may ask for (engine/fledge/patch_payloads.fdg).
+use patch_payloads as p
+
+fn bytes(s: str) -> [u8] {
+	let out: [u8] = []
+	for i in 0..len(s) { push(out, s[i]) }
+	return out
+}
+
+fn packet(magic, header, files: str) -> [u8] {
+	let out = bytes(magic)
+	for i in 0..4 { push(out, len(header)>>(8*i)&255) }
+	for b in bytes(header+files) { push(out, b) }
+	return out
+}
+
+fn same(a, b: [str]) -> bool = join(a, "|")==join(b, "|")
+
+test "addresses" {
+	assert same(map(p.numbers("material:1:20:3", "material:", 3, 65535), x => str(x)), map([long(1), 20, 3], x => str(x)))
+	for wrong in ["material:1:20", "material:1:20:3:4", "material:01:2:3", "material:1:2:65536", "material:1::3", "effect:1:2:3", "material:1:2:x"] {
+		assert len(p.numbers(wrong, "material:", 3, 65535))==0
+	}
+	assert same(map(p.numbers("prisma:18446744073709551615", "prisma:", 1, -1), x => str(x)), map([long(-1)], x => str(x)))
+	assert len(p.numbers("prisma:18446744073709551616", "prisma:", 1, -1))==0
+	assert p.look_type("look:tank.v2")=="tank.v2"
+	assert p.look_type("look:tank v2")==""
+	assert p.model_place("model:tank:12").index==12
+	assert p.model_place("model:tank:100").kind==""
+	assert p.ui_path("ui:hud:score.rml")=="ui/hud/score.rml"
+	for wrong in ["ui:main.lua", "ui:..:a.rml", "ui:a..b.rml", "ui:a.png", "ui:.rml", "ui:", "ui:a b.rml"] { assert p.ui_path(wrong)=="" }
+}
+
+test "numbers and documents" {
+	let ids = [long(0), 0]
+	let out = [f32(0.0), f32(0.0), f32(0.0), f32(0.0), f32(0.0)]
+	assert p.values(p.EFFECT, "{\"publication\":\"7\",\"version\":\"9\",\"tint\":[1,0.5,0,1],\"size\":4}", ids, out)
+	assert same(map(ids, x => str(x)), map([long(7), 9], x => str(x)))
+	assert same(map(out, x => str(x)), map([f32(1.0), f32(0.5), f32(0.0), f32(1.0), f32(4.0)], x => str(x)))
+	assert !p.values(p.EFFECT, "{\"publication\":\"7\",\"version\":\"9\",\"tint\":[1,0.5,0,1],\"size\":4.1}", ids, out)
+	assert !p.values(p.EFFECT, "{\"publication\":7,\"version\":\"9\",\"tint\":[1,0.5,0,1],\"size\":4}", ids, out)
+	assert !p.values(p.EFFECT, "{\"publication\":\"7\",\"version\":\"18446744073709551614\",\"tint\":[1,0.5,0,1],\"size\":4}", ids, out)
+	let found: [str] = []
+	assert p.documents(p.POST_STACK, "{\"publication\":\"7\",\"version\":\"9\",\"effects\":{\"bloom\":{\"a\":1.0},\"grain\":null}}", ids, found)
+	assert same(map(found, x => str(x)), map(["bloom", "{\"a\":1.0,\"type\":\"bloom\"}", "grain", "null"], x => str(x)))
+	assert !p.documents(p.POST_GRAPH, "{\"publication\":\"7\",\"version\":\"9\",\"shaderGraph\":{\"domain\":\"material\",\"nodes\":[]}}", ids, found)
+}
+
+test "looks, types and strokes" {
+	assert p.look("{\"scale\":1.50,\"model\":\"a\",\"yaw\":2}", "{\"set\":{\"scale\":2.0},\"remove\":[\"yaw\"]}")=="{\"scale\":2.0,\"model\":\"a\"}"
+	assert p.look("{}", "{\"set\":{\"model\":\"b\"}}")==""
+	let found: [str] = []
+	let out = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	assert p.entity_look("{\"type\":null,\"variant\":3,\"materials\":{\"*\":\"steel\",\"Body\":null}}", out, found)
+	assert same(map(out, x => str(x)), map([1.0, 2.0, 3.0, 0.0, 0.0, 0.0, 0.0, 2.0], x => str(x)))
+	assert same(map(found, x => str(x)), map(["", "*", "steel", "Body", ""], x => str(x)))
+	let made: [str] = []
+	assert same(map(p.new_types("{\"add\":{\"b\":{\"hp\":1}},\"spawn\":[{\"type\":\"b\",\"x\":1,\"z\":-2}]}", made)?, x => str(x)), map([1.0, 0.0, 1.0, -2.0], x => str(x)))
+	assert p.with_types("{\"types\":{\"a\":{}},\"z\":1}", ["b"], [made[1]], ["b"])?=="{\"types\":{\"a\":{},\"b\":{\"hp\":1}},\"z\":1}"
+	if let t = p.with_types("{\"types\":{\"b\":{}}}", ["b"], [made[1]], []) { assert t=="refused" } else e { assert starts_with(str(e), "type 'b' already exists") }
+	assert same(map(p.strokes("{\"strokes\":[{\"tool\":\"sculpt\",\"op\":\"stamp\",\"stamp\":\"mesa\",\"radius\":2,\"points\":[[1,2]]}]}")?, x => str(x)), map([0.0, 7.0, 0.0, 2.0, 1.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 2.0], x => str(x)))
+	if let t = p.strokes("{\"strokes\":[{\"tool\":\"paint\",\"layer\":4,\"radius\":2,\"points\":[[1,2]]}]}") { assert len(t)<0 } else e { assert str(e)=="stroke 0: layer 0..3" }
+}
+
+test "files" {
+	let found: [str] = []
+	assert same(map(p.model(packet("LPMDL1\n", "{\"format\":\"glb\",\"bytes\":12}", "glTF12345678"), found), x => str(x)), map([long(38), 12], x => str(x)))
+	assert same(map(found, x => str(x)), map(["glb"], x => str(x)))
+	assert len(p.model(packet("LPMDL1\n", "{\"format\":\"glb\",\"bytes\":12}", "ply\n12345678"), found))==0
+	assert len(p.sounds(packet("LPSND1\n", "{\"clips\":[12,12]}", "RIFF12345678OggS12345678")))==4
+	assert len(p.sounds(packet("LPSND1\n", "{\"clips\":[12]}", "RIFF12345678OggS12345678")))==0
+	assert p.made_sound(packet("LPSGEN1\n", "{\"generate\":\"rain\",\"preview\":true}", ""))=="{\"generate\":\"rain\",\"preview\":true}"
+	assert p.made_sound(packet("LPSGEN1\n", "{\"generate\":\"rain\",\"synth\":[]}", ""))==""
+	assert p.is_ui_text(bytes("<rml>é€😀</rml>"))
+	assert !p.is_ui_text([195, 40])
+	assert !p.is_ui_text([97, 0])
+}

@@ -69,7 +69,7 @@ static void kernels() {
     // Shared load on the diamond: chunk 3 (mass 5) rests on 1 and 2 -> 3 to the lower support (remainder), 2 to the other.
     r = ds::loadPathsReference(d, true);
     NEMI_TEST_CHECK(r.parent[3] == 1 && r.load[1] == 4 && r.load[2] == 3 && r.load[0] == 8);
-    NEMI_TEST_CHECK(ds::loadShare(d, r, 3, 1) == 3 && ds::loadShare(d, r, 3, 2) == 2 && ds::loadShare(d, r, 3, 0) == 0);
+    NEMI_TEST_CHECK(ds::loadShare(d, ds::loadShares(d, r), 3, 1) == 3 && ds::loadShare(d, ds::loadShares(d, r), 3, 2) == 2 && ds::loadShare(d, ds::loadShares(d, r), 3, 0) == 0);
     // A slab (mass 400) on four columns (mass 10, each on its own anchored footing): a quarter on each column.
     ds::LoadGraph slab;
     slab.mass = {1, 1, 1, 1, 10, 10, 10, 10, 400};
@@ -78,7 +78,7 @@ static void kernels() {
     slab.adjacency = {4, 5, 6, 7, 0, 8, 1, 8, 2, 8, 3, 8, 4, 5, 6, 7};
     NEMI_TEST_CHECK(ds::validLoadGraph(slab));
     r = ds::loadPathsReference(slab, true);
-    for (std::uint32_t c = 4; c < 8; ++c) NEMI_TEST_CHECK(r.load[c] == 110 && ds::loadShare(slab, r, 8, c) == 100);
+    for (std::uint32_t c = 4; c < 8; ++c) NEMI_TEST_CHECK(r.load[c] == 110 && ds::loadShare(slab, ds::loadShares(slab, r), 8, c) == 100);
     const auto tree = ds::loadPathsReference(slab);
     NEMI_TEST_CHECK(tree.load[4] == 410 && tree.load[5] == 10);  // the tree sends the whole slab down one column
     // Gravity: a slab between a column below (footing 0) and a column above it. The upper column stands on the
@@ -95,7 +95,7 @@ static void kernels() {
     gv.height = {0, 7, 5, 6};  // the "column" now sits above the slab: the slab cannot rest on it
     r = ds::loadPathsReference(gv, true);
     NEMI_TEST_CHECK(r.level[1] == 1 && r.level[2] == ds::kNone && r.level[3] == ds::kNone);
-    NEMI_TEST_CHECK(ds::loadShare(gv, r, 2, 1) == 0);
+    NEMI_TEST_CHECK(ds::loadShare(gv, ds::loadShares(gv, r), 2, 1) == 0);
     // Gravity, longest support chains: footing 0; columns 1 and 2 on it; a stub 3 on column 1 (one layer higher);
     // slab 4 on column 2 and on the stub. Breadth-first layers reach the slab through column 2 at the stub's layer;
     // with heights every supported chunk below counts, so the stub carries its half and the slab is one level up.
@@ -108,7 +108,7 @@ static void kernels() {
     NEMI_TEST_CHECK(ds::validLoadGraph(st));
     r = ds::loadPathsReference(st, true);
     NEMI_TEST_CHECK(r.level[3] == 2 && r.level[4] == 3 && r.parent[4] == 2);
-    NEMI_TEST_CHECK(ds::loadShare(st, r, 4, 2) == 50 && ds::loadShare(st, r, 4, 3) == 50 && r.load[1] == 65);
+    NEMI_TEST_CHECK(ds::loadShare(st, ds::loadShares(st, r), 4, 2) == 50 && ds::loadShare(st, ds::loadShares(st, r), 4, 3) == 50 && r.load[1] == 65);
     // Bending: a 4 x 4 m slab (0.4 m thick) on columns at two opposite corners carries a column standing on a third
     // corner: its load acts far from the line between its supports and the joints see the moment. Under all four
     // corners the same load is over the supports: no bending.

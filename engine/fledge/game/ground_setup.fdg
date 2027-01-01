@@ -1,0 +1,208 @@
+// The ground of a flat map at the start of a match: letters of the terrain, levels, heights, resources in the ground, painted regions.
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/match_start as start
+use game/num
+use game/pairs
+use game/rule_book as book
+use game/vec
+use game_data as data
+use game_rows as doc
+use rules_doc
+
+const _LEAST_SIDE = 4
+const _MOST_SIDE = 2048 // cells
+
+fn _place(s: start.Start, j: doc.At, i: int) -> int! = rules_doc.int_of(start.whole_at(s, j, i)?)
+
+fn _named(kind: str) -> int = match kind {
+	"water" => int('~')
+	"blocked" => int('#')
+	"nobuild" => int(',')
+	"rock" => int('R')
+	"ramp" => int('/')
+	_ => len(kind)==1 ? int(kind[0]) : int('.')
+}
+
+// Steepness that units and buildings bear, from the rules.
+fn slopes(s: start.Start, g: map_grid.MapGrid) {
+	let t = start.rules_of(s).terrain
+	g.slope_limit[0] = map_grid.slope_units(t.max_slope_ground)
+	g.sand_limit = map_grid.slope_units(t.max_slope_sand<num.zero() ? t.max_slope_ground : t.max_slope_sand)
+	g.build_limit = map_grid.slope_units(t.build_slope)
+	for k in 0..min(len(t.slope_classes), 15) { g.slope_limit[k+1] = map_grid.slope_units(t.slope_classes[k]) }
+}
+
+fn _corners(s: start.Start, terrain: doc.At, g: map_grid.MapGrid) -> ! {
+	let many = (g.w+1)*(g.h+1)
+	let listed = rules_doc.items(s.r.b, book.at(s.r, terrain, "corners"))
+	if len(listed)>0 {
+		let out = array(many, 0)
+		for i in 0..min(len(listed), many) { out[i] = _short(rules_doc.as_whole(s.r.b, listed[i], 0)?) }
+		g.corner = map(out, x => x)
+	} else if book.has_key(s.r, terrain, "cornersFile") {
+		// Large maps: whole numbers of two bytes that the reader of the map put beside it.
+		let file = "map terrain.cornersFile '"+book.word(s.r, terrain, "cornersFile", "")+"'"
+		let blob = book.at(s.r, terrain, "cornersBlob")
+		if !book.is_text(s.r, blob) { fail(file+" was not loaded (applyCornersFile)") }
+		let b = data.bytes_of(book.text(s.r, blob))
+		if len(b)!=many*2 { fail($"{file}: expected {many*2} bytes ((w+1)*(h+1) int16), got {len(b)}") }
+		g.corner = map(range(0, many), i => _short(long(b[2*i])|long(b[2*i+1])<<8))
+	}
+	return
+}
+
+fn _short(n: long) -> int = (int(n&65535)^32768)-32768
+
+fn flat(s: start.Start) -> ! {
+	let g = pairs.the(s.g.state).grid
+	let rules_ = start.rules_of(s)
+	let size = start.part(s, "size")
+	let w = rules_doc.int_of(rules_doc.as_whole(s.r.b, rules_doc.item(s.r.b, size, 0), 64)?)
+	let h = rules_doc.int_of(rules_doc.as_whole(s.r.b, rules_doc.item(s.r.b, size, 1), 64)?)
+	if w<_LEAST_SIDE||h<_LEAST_SIDE||w>_MOST_SIDE||h>_MOST_SIDE { fail($"map: size must be {_LEAST_SIDE}..{_MOST_SIDE}") }
+	map_grid.map_grid_init(g, w, h)
+	let terrain = start.part(s, "terrain")
+	let rows = start.rows_of(s, book.at(s.r, terrain, "rows"))
+	for y in 0..min(len(rows), h) {
+		for x in 0..min(len(rows[y]), w) {
+			let c = int(rows[y][x])
+			let i = map_grid.index(g, x, y)
+			let dug = game_data.find_diggable(rules_, c)
+			g.flags[i] = dug>=0 ? 0 : map_grid.cell_flags_from_char(c)
+			if dug>=0 {
+				g.dig[i] = dug+1
+				g.dig_hp[i] = rules_.diggables[dug].hardness
+			}
+		}
+	}
+	for r in book.items(s.r, terrain, "rects") {
+		let box = book.at(s.r, r, "rect")
+		let x0 = _place(s, box, 0)?
+		let y0 = _place(s, box, 1)?
+		let flags = map_grid.cell_flags_from_char(_named(book.word(s.r, r, "type", ".")))
+		for y in range(y0, y0+_place(s, box, 3)?) {
+			for x in range(x0, x0+_place(s, box, 2)?) { if map_grid.inside(g, x, y) { g.flags[map_grid.index(g, x, y)] = flags } }
+		}
+	}
+	let levels = start.rows_of(s, book.at(s.r, terrain, "levels"))
+	for y in 0..min(len(levels), h) {
+		for x in 0..min(len(levels[y]), w) {
+			let n = int(levels[y][x])-int('0')
+			if n>=0&&n<=9 { g.level[map_grid.index(g, x, y)] = n }
+		}
+	}
+	let heights = rules_doc.items(s.r.b, book.at(s.r, terrain, "heights"))
+	for i in 0..min(len(heights), len(g.height)) { g.height[i] = _short(rules_doc.as_whole(s.r.b, heights[i], 0)?) }
+	_corners(s, terrain, g)?
+	if rules_.terrain.model==game_data.TerrainModel.Flat { pairs.assign(g.level, w*h, 0) }
+	if rules_.terrain.model==game_data.TerrainModel.Heightfield&&len(g.corner)>0 {
+		slopes(s, g)
+		map_grid.enable_heightfield(g, rules_.level_height)
+	}
+	return
+}
+
+fn _fill(g: map_grid.MapGrid, res: int, most: num.Num, x, y: int, amount: num.Num) {
+	if !map_grid.inside(g, x, y)||amount<=num.zero() { return }
+	let i = map_grid.index(g, x, y)
+	if g.flags[i]&map_grid.CELL_GROUND==0 { return }
+	g.field_res[i] = res
+	g.field_amt[i] = num.least(most, g.field_amt[i]+amount)
+}
+
+// Less towards the edge of a disc, with a quarter that stays everywhere.
+fn _share(amount: num.Num, r, far: int) -> num.Num = num.part(num.times(amount, r*r+1-far), r*r+1)+num.part(amount, 4)
+
+fn riches(s: start.Start) -> ! {
+	let g = pairs.the(s.g.state).grid
+	let rules_ = start.rules_of(s)
+	for f in rules_doc.items(s.r.b, start.part(s, "fields")) {
+		let id = book.word(s.r, f, "resource", "")
+		let res = game_data.find_resource(rules_, id)
+		if res<0 { fail("map field: unknown resource '"+id+"'") }
+		let most = rules_.resources[res].field_cell_max
+		if book.has_key(s.r, f, "rows") {
+			let rows = start.rows_of(s, book.at(s.r, f, "rows"))
+			for y in 0..len(rows) {
+				for x in 0..len(rows[y]) {
+					let n = int(rows[y][x])-int('0')
+					if n>=1&&n<=9 { _fill(g, res, most, x, y, num.part(num.times(most, n), 9)) }
+				}
+			}
+			continue
+		}
+		let c = start.map_pos(s, book.at(s.r, f, "center"))?
+		let r = rules_doc.int_of(book.whole(s.r, f, "radius", 3)?)
+		let amount = book.number(s.r, f, "amount", most)?
+		let round = g.surf!=none // a disc of cells across the seams of the faces
+		let at = round ? map_grid.cell_of(g, c) : 0
+		let cx = [0]
+		let cy = [0]
+		if !round { map_grid.cell_xy(g, c, cx, cy) }
+		for dy in range(-r, r+1) {
+			for dx in range(-r, r+1) {
+				let far = dx*dx+dy*dy
+				if far>r*r { continue }
+				let n = round ? map_grid.offset_cell(g, at, dx, dy) : 0
+				if n<0 { continue }
+				_fill(g, res, most, round ? n%g.w : cx[0]+dx, round ? n/g.w : cy[0]+dy, _share(amount, r, far))
+			}
+		}
+	}
+	return
+}
+
+// Regions are painted with letters; they are numbered as they first appear.
+fn regions(s: start.Start) -> [game_state.MapRegion] {
+	let own = start.part(s, "regions")
+	if !book.is_object(s.r, own) { return [] }
+	let g = pairs.the(s.g.state).grid
+	let letters: [int] = []
+	let rows = start.rows_of(s, book.at(s.r, own, "rows"))
+	for y in 0..min(len(rows), g.h) {
+		for x in 0..min(len(rows[y]), g.w) {
+			let c = int(rows[y][x])
+			if c==int('.')||c==int(' ') { continue }
+			var at = -1
+			for i in 0..len(letters) { if letters[i]==c { at = i } }
+			if at<0 {
+				at = len(letters)
+				push(letters, c)
+			}
+			g.region[map_grid.index(g, x, y)] = at
+		}
+	}
+	let many = len(letters)
+	let wide = array(many, long(0))
+	let high = array(many, long(0))
+	let cells = array(many, long(0))
+	let near: [[int]] = map(letters, _ => [])
+	for y in 0..g.h {
+		for x in 0..g.w {
+			let a = g.region[map_grid.index(g, x, y)]
+			if a<0 { continue }
+			wide[a] += x
+			high[a] += y
+			cells[a] += 1
+			if x+1<g.w { _join(near, a, g.region[map_grid.index(g, x+1, y)]) }
+			if y+1<g.h { _join(near, a, g.region[map_grid.index(g, x, y+1)]) }
+		}
+	}
+	return map(range(0, many), i => _region(s, own, letters[i], i, near[i], wide[i], high[i], max(long(1), cells[i])))
+}
+
+fn _region(s: start.Start, own: doc.At, letter, slot: int, near: [int], wide, high, cells: long) -> game_state.MapRegion {
+	let key = chr(letter)
+	sort(near)
+	let half = num.ratio(1, 2)
+	let center = vec.V3 { x: num.part(num.of(wide), cells)+half, y: num.zero(), z: num.part(num.of(high), cells)+half }
+	return game_state.MapRegion { slot, owner: 0, name: book.word(s.r, book.at(s.r, own, "names"), key, key), adjacent: map(near, x => x), center }
+}
+
+fn _join(near: [[int]], a, b: int) {
+	if b<0||b==a||contains(near[a], b) { return }
+	push(near[a], b)
+	push(near[b], a)
+}

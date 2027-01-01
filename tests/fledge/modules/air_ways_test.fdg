@@ -1,0 +1,97 @@
+// The sums are those of the C++ that did this before (engine/nav/VolumeNavigation.h), with both kinds of numbers.
+use air_ways
+use real
+use space
+
+struct Sum {
+	h: u64
+	draws: u64
+}
+
+fn add(s: Sum, v: long) {
+	s.h = unchecked((s.h^u64(v))*1099511628211)
+	s.h = s.h^s.h>>29
+}
+
+fn point[T: real.Real](s: Sum, p: space.Three[T]) {
+	add(s, real.steps(p.x))
+	add(s, real.steps(p.y))
+	add(s, real.steps(p.z))
+}
+
+fn below(s: Sum, n: int) -> int {
+	var x = s.draws
+	x = unchecked(x^x<<13)
+	x = x^x>>7
+	x = unchecked(x^x<<17)
+	s.draws = x
+	return int(long((x>>11&0xffffffff)%u64(n)))
+}
+
+fn drawn[T: real.Real](s: Sum, one: T, low, high, parts: int) -> T = real.ratio(one, low*parts+below(s, (high-low)*parts), parts)
+fn place[T: real.Real](s: Sum, one: T, low, high, parts: int) -> space.Three[T] {
+	let x = drawn(s, one, low, high, parts)
+	let y = drawn(s, one, low, high/2, parts)
+	return space.Three { x: x, y: y, z: drawn(s, one, low, high, parts) }
+}
+
+fn look[T: real.Real](s: Sum, a: air_ways.Air[T], c: air_ways.Cells, joined: air_ways.Cells) {
+	let one = real.whole(a.cell, 1)
+	for i in 0..200 {
+		point(s, air_ways.middle(a, below(s, len(a.blocked))))
+		let from = space.plus(a.low, place(s, one, -1, 31, 11))
+		let to = space.plus(a.low, place(s, one, -1, 31, 11))
+		add(s, air_ways.is_clear(a, from, to) ? 1 : 0)
+		add(s, air_ways.cell_at(a, from))
+	}
+	for q in 0..60 {
+		let from = space.plus(a.low, place(s, one, 0, 30, 2))
+		let to = space.plus(a.low, place(s, one, 0, 30, 2))
+		if let w = air_ways.way(a, q%2==1 ? joined : c, from, to, q%5!=0 ? 200000 : 60, q%3!=0) {
+			add(s, w.looked)
+			add(s, w.reached ? 0 : 1)
+			for p in w.points { point(s, p) }
+			for i in w.cells { add(s, i) }
+			if q%2==1 { for j in w.joins { add(s, j+1) } }
+		} else {
+			add(s, 97)
+		}
+	}
+}
+
+fn all_of[T: real.Real](one: T) -> u64 {
+	let s = Sum { h: 1469598103934665603, draws: 0 }
+	for seed in 1..7 {
+		s.draws = unchecked(u64(seed)*0x9e3779b97f4a7c15+1)
+		let low = space.Three { x: real.whole(one, -3), y: real.ratio(one, 1, 3), z: real.whole(one, seed) }
+		let size = space.Three { x: real.whole(one, 30), y: real.whole(one, 12+seed), z: real.whole(one, 25) }
+		let blocks: [air_ways.Block[T]] = []
+		for i in 0..40 {
+			let at = space.plus(low, place(s, one, -4, 34, 7))
+			push(blocks, air_ways.Block { low: at, high: space.plus(at, place(s, one, 0, 8, 5)) })
+		}
+		if let a = air_ways.air(low, space.plus(low, size), real.ratio(one, 3+seed%3, 3), real.ratio(one, seed, 9), blocks) {
+			add(s, a.wide)
+			add(s, a.high)
+			add(s, a.deep)
+			for b in a.blocked { add(s, int(b)) }
+			let joins: [air_ways.Join] = []
+			for k in 0..6 {
+				let from = below(s, len(a.blocked))
+				var to = below(s, len(a.blocked))
+				if from==to { to = (to+1)%len(a.blocked) }
+				push(joins, air_ways.Join { from: from, to: to, cost: 15+below(s, 50), both_ways: k%2==1, open: k!=4 })
+			}
+			if let c = air_ways.cells(a, []) { if let joined = air_ways.cells(a, joins) { look(s, a, c, joined) } }
+		}
+	}
+	return s.h
+}
+
+test "the same air, lines and ways as in C++" {
+	assert all_of(real.Fix { raw: 65536 })==0xcc2454dac8c4d421
+}
+
+test "the same with other numbers" {
+	assert all_of(real.Float { v: 1.0 })==0x5d6e73083aea70f7
+}

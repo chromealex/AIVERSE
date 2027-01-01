@@ -1,0 +1,1014 @@
+// Documents of game data (rules.json, maps, tables of texts): JSON with comments. A number stays the text that the file
+// has, so the simulation reads it without f64, and the members of an object keep their order. That is why this is not the
+// `json` of the standard library. engine/data/JsonCompose.h says what `compose`, `resolve` and `split_up` are for.
+
+const NOTHING = 0
+const TRUTH = 1
+const NUMBER = 2
+const TEXT = 3
+const LIST = 4
+const OBJECT = 5
+const DEEPEST = 256 // Json::kMaxParseDepth
+
+// The name of the next item of an object, in rows only.
+const NAME = 6
+
+// One value or name of a text, in the order in which they stand there: the items of a LIST or an OBJECT follow it. Rows cost little
+// memory and one call, which matters: every file of a game goes through here.
+value struct TextSpot {
+	kind: int
+	from, to: int // its text; that of a TEXT or a NAME without the quotes; `to` of a LIST or an OBJECT is the row after it, or 0 if that is not known
+	count: int // items of a LIST or an OBJECT; 1 if a TEXT or a NAME has escapes: then its text without them is in `plain` of `scan`
+}
+
+// `text` is that of a TEXT, a NUMBER or a TRUTH ("true"), `names` are those of the items of an OBJECT. Documents share
+// their parts, so a function changes only what it made.
+struct Node { kind: int, text: str, names: [str], items: [Node] }
+
+struct _Reader { s: [u8], i, depth: int, wrong: str, rows: [TextSpot], used: int, plain: [u8], filled: int }
+
+fn _plain(kind: int, text: str) -> Node {
+	return Node { kind: kind, text: text, names: [], items: [] }
+}
+
+fn nothing() -> Node = _plain(NOTHING, "")
+
+fn text_of(s: str) -> Node {
+	return _plain(TEXT, s)
+}
+
+fn number_of(n: int) -> Node {
+	return _plain(NUMBER, str(n))
+}
+
+fn new_list() -> Node {
+	return _plain(LIST, "")
+}
+
+fn new_object() -> Node {
+	return _plain(OBJECT, "")
+}
+
+// Place of a name in an object, or -1.
+fn place(at: Node, name: str) -> int {
+	for i in 0..len(at.names) {
+		if at.names[i]==name { return i }
+	}
+	return -1
+}
+
+fn has_name(at: Node, name: str) -> bool {
+	return place(at, name)>=0
+}
+
+fn member(at: Node, name: str) -> Node {
+	let i = place(at, name)
+	return i<0 ? _plain(NOTHING, "") : at.items[i]
+}
+
+fn text_in(at: Node, name, otherwise: str) -> str {
+	let x = member(at, name)
+	return x.kind==TEXT ? x.text : otherwise
+}
+
+fn put(at: Node, name: str, value: Node) {
+	let i = place(at, name)
+	if i>=0 {
+		at.items[i] = value
+	} else {
+		push(at.names, name)
+		push(at.items, value)
+	}
+}
+
+// The same object with this member; `at` stays as it is.
+fn with_member(at: Node, name: str, value: Node) -> Node {
+	let out = Node { kind: OBJECT, text: "", names: at.names[..], items: at.items[..] }
+	put(out, name, value)
+	return out
+}
+
+// Nothing in it is shared with `at`.
+fn twin(at: Node) -> Node = Node { kind: at.kind, text: at.text, names: at.names[..], items: map(at.items, x => twin(x)) }
+
+fn without(at: Node, name: str) -> Node {
+	let gone = place(at, name)
+	if gone<0 { return at }
+	let out = new_object()
+	for i in 0..len(at.names) {
+		if i!=gone {
+			push(out.names, at.names[i])
+			push(out.items, at.items[i])
+		}
+	}
+	return out
+}
+
+// Json::operator== preserves member order and numeric spelling. The
+// semantic comparison in collab_document deliberately has other rules.
+fn equal(a,b:Node) -> bool {
+	if a.kind!=b.kind { return false }
+	if a.kind==NOTHING { return true }
+	if a.kind<LIST { return a.text==b.text }
+	if len(a.items)!=len(b.items) { return false }
+	for i in 0..len(a.items) {
+		if a.kind==OBJECT&&a.names[i]!=b.names[i]||!equal(a.items[i],b.items[i]) { return false }
+	}
+	return true
+}
+
+// ---- reading
+
+// Keeps the first error; always false.
+fn _wrong(r: _Reader, message: str) -> bool {
+	if r.wrong!="" { return false }
+	var line = 1
+	var column = 1
+	for i in 0..min(r.i, len(r.s)) {
+		if r.s[i]=='\n' {
+			line++
+			column = 1
+		} else {
+			column++
+		}
+	}
+	r.wrong = $"JSON error at {line}:{column}: {message}"
+	return false
+}
+
+fn _at(r: _Reader, c: int) -> bool {
+	return r.i<len(r.s)&&r.s[r.i]==c
+}
+
+fn _skip(r: _Reader) {
+	let s = r.s
+	var i = r.i
+	while i<len(s) {
+		let c = s[i]
+		if c==' '||c=='\t'||c=='\n'||c=='\r' {
+			i++
+		} else if c=='/'&&i+1<len(s)&&s[i+1]=='/' {
+			while i<len(s)&&s[i]!='\n' { i++ }
+		} else {
+			break
+		}
+	}
+	r.i = i
+}
+
+fn _digit(c: int) -> bool {
+	return c>='0'&&c<='9'
+}
+
+fn _hex(c: int) -> int {
+	if _digit(c) { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	return c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+fn _give(r: _Reader, kind, from, to, count: int) {
+	r.rows[r.used] = TextSpot { kind: kind, from: from, to: to, count: count }
+	r.used++
+}
+
+// `kind`: TEXT or NAME.
+fn _string(r: _Reader, kind: int) -> bool {
+	let s = r.s
+	let from = r.i+1
+	var i = from
+	while i<len(s)&&s[i]!='"'&&s[i]!='\\' { i++ }
+	if i<len(s)&&s[i]=='\\' { return _escaped_string(r, kind, from, i) }
+	r.i = i
+	if i>=len(s) { return _wrong(r, "unterminated string") }
+	r.i = i+1
+	_give(r, kind, from, i, 0)
+	return true
+}
+
+// A text with its first escape at `first`. Half of a pair of \u escapes stays by itself, three bytes that are no valid UTF-8, as the
+// engine always read them.
+fn _escaped_string(r: _Reader, kind, from, first: int) -> bool {
+	let s = r.s
+	let out = r.plain
+	let start = r.filled
+	var n = start
+	for k in from..first {
+		out[n] = s[k]
+		n++
+	}
+	var i = first
+	while i<len(s) {
+		let c = s[i]
+		if c=='"' { break }
+		i++
+		if c!='\\' {
+			out[n] = c
+			n++
+			continue
+		}
+		r.i = i
+		if i>=len(s) { return _wrong(r, "bad escape") }
+		let e = s[i]
+		i++
+		if e!='u' {
+			out[n] = e=='n' ? 10 : e=='t' ? 9 : e=='r' ? 13 : e=='b' ? 8 : e=='f' ? 12 : int(e)
+			n++
+			continue
+		}
+		r.i = i
+		var code = 0
+		for k in 0..4 {
+			let digit = i+4<=len(s) ? _hex(int(s[i+k])) : -1
+			if digit<0 { return _wrong(r, "bad \\u escape") }
+			code = code*16+digit
+		}
+		i += 4
+		if code>=0x800 {
+			out[n] = 0xE0|code>>12
+			out[n+1] = 0x80|code>>6&0x3F
+			n += 2
+		} else if code>=0x80 {
+			out[n] = 0xC0|code>>6
+			n++
+		}
+		out[n] = code<0x80 ? code : 0x80|code&0x3F
+		n++
+	}
+	r.i = i
+	if i>=len(s) { return _wrong(r, "unterminated string") }
+	r.i = i+1
+	r.filled = n
+	_give(r, kind, start, n, 1)
+	return true
+}
+
+fn _word(r: _Reader, word: str) -> bool {
+	if r.i+len(word)>len(r.s) { return false }
+	for k in 0..len(word) {
+		if r.s[r.i+k]!=word[k] { return false }
+	}
+	r.i += len(word)
+	return true
+}
+
+fn _value(r: _Reader) -> bool {
+	_skip(r)
+	if r.i>=len(r.s) { return _wrong(r, "unexpected end") }
+	let c = int(r.s[r.i])
+	if c=='{'||c=='[' { return _many(r, c=='{' ? OBJECT : LIST) }
+	if c=='"' { return _string(r, TEXT) }
+	let from = r.i
+	if _digit(c)||c=='-' {
+		let s = r.s
+		var i = from+1
+		while i<len(s) {
+			let d = int(s[i])
+			if !_digit(d)&&d!='.'&&d!='e'&&d!='E'&&d!='+'&&d!='-' { break }
+			i++
+		}
+		r.i = i
+		_give(r, NUMBER, from, i, 0)
+	} else if c=='t'&&_word(r, "true")||c=='f'&&_word(r, "false") {
+		_give(r, TRUTH, from, r.i, 0)
+	} else if c=='n'&&_word(r, "null") {
+		_give(r, NOTHING, from, from, 0)
+	} else {
+		return _wrong(r, "unexpected character '"+chr(c)+"'")
+	}
+	return true
+}
+
+// An object or an array. A comma may stand after the last item.
+fn _many(r: _Reader, kind: int) -> bool {
+	if r.depth>=DEEPEST { return _wrong(r, $"nesting deeper than {DEEPEST} levels") }
+	let row = r.used
+	var count = 0
+	let from = r.i
+	_give(r, kind, from, 0, 0)
+	let end = int(kind==OBJECT ? '}' : ']')
+	r.depth++
+	r.i++
+	_skip(r)
+	while !_at(r, end) {
+		if kind==OBJECT {
+			if !_at(r, '"') { return _wrong(r, "expected key") }
+			if !_string(r, NAME) { return false }
+			_skip(r)
+			if !_at(r, ':') { return _wrong(r, "expected ':'") }
+			r.i++
+		}
+		if !_value(r) { return false }
+		count++
+		_skip(r)
+		if _at(r, ',') {
+			r.i++
+			_skip(r)
+			// the end of the text where a value should be: _value says so
+			if kind==LIST&&r.i>=len(r.s) { return _value(r) }
+		} else if !_at(r, end) {
+			return _wrong(r, "expected ',' or '"+chr(end)+"'")
+		}
+	}
+	r.depth--
+	r.i++
+	r.rows[row] = TextSpot { kind, from, to: r.used, count }
+	return true
+}
+
+fn bytes_of(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = int(s[i]) }
+	return out
+}
+
+// As many rows as a text of that size can need: a value takes two letters with its comma, brackets that only open are at most DEEPEST.
+fn most_rows(size: int) -> int = size/2+DEEPEST+2
+
+// Puts every value of a document into `rows`, which has room for most_rows, and texts that had escapes into `plain`, which is as long as
+// the text; gives the error or an empty text.
+fn scan(text: [u8], rows: [TextSpot], plain: [u8]) -> str {
+	let r = _Reader { s: text, i: 0, depth: 0, wrong: "", rows: rows, used: 0, plain: plain, filled: 0 }
+	if _value(r) {
+		_skip(r)
+		if r.i!=len(text) { _wrong(r, "trailing characters") }
+	}
+	return r.wrong
+}
+
+struct _Builder { s, plain: [u8], rows: [TextSpot], at: int }
+
+fn _text(b: _Builder) -> str {
+	let x = b.rows[b.at]
+	b.at++
+	return str((x.count>0 ? b.plain : b.s)[x.from..x.to])
+}
+
+fn _node(b: _Builder) -> Node {
+	let x = b.rows[b.at]
+	if x.kind<LIST { return _plain(x.kind, _text(b)) }
+	b.at++
+	let made = _plain(x.kind, "")
+	for _ in 0..x.count {
+		if x.kind==OBJECT { push(made.names, _text(b)) }
+		push(made.items, _node(b))
+	}
+	return made
+}
+
+// One value of a scanned document, whose first row is `row`.
+fn tree(s, plain: [u8], rows: [TextSpot], row: int) -> Node = _node(_Builder { s: s, plain: plain, rows: rows, at: row })
+
+// What is wrong with a document, "" for a good one: without a tree.
+fn fault(text: [u8]) -> str {
+	return scan(text, array(most_rows(len(text)), TextSpot { kind: 0, from: 0, to: 0, count: 0 }), array(len(text), 0))
+}
+
+fn parse(text: str) -> Node! {
+	let rows = array(most_rows(len(text)), TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	let s = bytes_of(text)
+	let plain: [u8] = array(len(s), 0)
+	let wrong = scan(s, rows, plain)
+	if wrong!="" { fail(wrong) }
+	return tree(s, plain, rows, 0)
+}
+
+// ---- writing
+
+// A text that is written. What does not fit into `to` is only counted.
+struct _Out { to: [u8], size: int }
+
+fn _say(out: _Out, s: str) {
+	let to = out.to
+	let at = out.size
+	if at+len(s)<=len(to) {
+		for i in 0..len(s) { to[at+i] = s[i] }
+	}
+	out.size = at+len(s)
+}
+
+fn _say_part(out: _Out, s: [u8], from, end: int) {
+	let to = out.to
+	let at = out.size-from
+	if end+at<=len(to) {
+		for i in from..end { to[i+at] = s[i] }
+	}
+	out.size = end+at
+}
+
+fn _say_byte(out: _Out, c: int) {
+	if out.size<len(out.to) { out.to[out.size] = c }
+	out.size++
+}
+
+fn _escape(out: _Out, c: int) {
+	_say_byte(out, '\\')
+	if c=='"'||c=='\\' {
+		_say_byte(out, c)
+	} else if c=='\n'||c=='\r'||c=='\t' {
+		_say_byte(out, c=='\n' ? 'n' : c=='\r' ? 'r' : 't')
+	} else {
+		_say(out, c<16 ? "u000" : "u001")
+		_say_byte(out, "0123456789abcdef"[c%16])
+	}
+}
+
+fn _is_marked(c: int) -> bool = c<32||c=='"'||c=='\\'
+
+// Copies the text without marks that need an escape; false: there is one, and `to` has only a part.
+fn _copy_plain(to: [u8], at: int, s: [u8], from, end: int) -> bool {
+	let away = at-from
+	if end-from<24 {
+		for i in from..end {
+			let c = int(s[i])
+			if _is_marked(c) { return false }
+			to[i+away] = c
+		}
+		return true
+	}
+	var marks = 0
+	for i in from..end {
+		let c = s[i]
+		to[i+away] = c
+		marks |= c<32||c=='"'||c=='\\' ? 1 : 0
+	}
+	return marks==0
+}
+
+// In quotes.
+fn _quote(out: _Out, s: [u8], from, end: int) {
+	let to = out.to
+	let at = out.size
+	let last = at+1+end-from
+	if last<len(to)&&_copy_plain(to, at+1, s, from, end) {
+		to[at] = '"'
+		to[last] = '"'
+		out.size = last+1
+		return
+	}
+	_say_byte(out, '"')
+	for i in from..end {
+		let c = int(s[i])
+		if _is_marked(c) { _escape(out, c) } else { _say_byte(out, c) }
+	}
+	_say_byte(out, '"')
+}
+
+// The text that `put` writes. The first try has room for most texts, a longer one is written again.
+fn _written(put: fn(_Out)) -> str {
+	let first = _Out { to: array(4096, 0), size: 0 }
+	put(first)
+	if first.size<=len(first.to) { return str(first.to[0..first.size]) }
+	let out = _Out { to: array(first.size, 0), size: 0 }
+	put(out)
+	return str(out.to)
+}
+
+fn quoted(s: str) -> str = _written(out => _quote_all(out, s))
+
+fn _quote_all(out: _Out, s: str) {
+	_quote(out, bytes_of(s), 0, len(s))
+}
+
+fn _write(out: _Out, at: Node) {
+	if at.kind==TEXT {
+		_quote_all(out, at.text)
+	} else if at.kind==NOTHING {
+		_say(out, "null")
+	} else if at.kind<LIST {
+		_say(out, at.text)
+	} else {
+		_say_byte(out, at.kind==OBJECT ? '{' : '[')
+		for i in 0..len(at.items) {
+			if i>0 { _say_byte(out, ',') }
+			if at.kind==OBJECT {
+				_quote_all(out, at.names[i])
+				_say_byte(out, ':')
+			}
+			_write(out, at.items[i])
+		}
+		_say_byte(out, at.kind==OBJECT ? '}' : ']')
+	}
+}
+
+// Without spaces and new lines.
+fn write(at: Node) -> str = _written(out => _write(out, at))
+
+// One value of a document for `dump`, in the order of `scan`; an item of an object has its name in a row of its own before it.
+value struct ShortRow {
+	kind: int
+	size: int // of its text, which follows that of the row before; items of a LIST or an OBJECT; 1 for a TRUTH that is true
+}
+
+// `at`: the next row, `from`: its text.
+struct _Writer { out: _Out, rows: [ShortRow], texts: [u8], step, at, from: int }
+
+fn _line(w: _Writer, deep: int) {
+	let to = w.out.to
+	let at = w.out.size
+	let end = at+1+deep*w.step
+	if end<=len(to) {
+		to[at] = '\n'
+		for i in at+1..end { to[i] = ' ' }
+	}
+	w.out.size = end
+}
+
+// Lists of simple values stay on one line, long rows of texts do not. `at`: the first item.
+fn _one_line_list(w: _Writer, at, count: int) -> bool {
+	let rows = w.rows
+	if count>0&&rows[at].kind==TEXT {
+		var size = 0
+		for i in at..at+count {
+			let x = rows[i]
+			size += (x.kind==TRUTH ? 0 : x.size)+2
+			if x.kind>=LIST||size>=80 { return false }
+		}
+		return true
+	}
+	for i in at..at+count {
+		if rows[i].kind>=LIST { return false }
+	}
+	return true
+}
+
+// So do small objects ({"x": 1, "y": 2}) with nothing deeper than a short list.
+fn _one_line_object(w: _Writer, at, count: int) -> bool {
+	if count>4 { return false }
+	let rows = w.rows
+	var size = 0
+	var i = at
+	for _ in 0..count {
+		let x = rows[i+1]
+		if x.kind==OBJECT||x.kind==LIST&&x.size>4 { return false }
+		size += rows[i].size+(x.kind==NUMBER||x.kind==TEXT ? x.size : 0)+6
+		i += 2
+		if x.kind==LIST {
+			for _ in 0..x.size {
+				if rows[i].kind>=LIST { return false }
+				i++
+			}
+		}
+	}
+	return size<=90
+}
+
+// The next value, which is not a list or an object.
+fn _dump_simple(w: _Writer, r: ShortRow) {
+	w.at++
+	if r.kind==NUMBER||r.kind==TEXT {
+		let from = w.from
+		w.from = from+r.size
+		if r.kind==TEXT { _quote(w.out, w.texts, from, from+r.size) } else { _say_part(w.out, w.texts, from, from+r.size) }
+	} else {
+		_say(w.out, r.kind==NOTHING ? "null" : r.size>0 ? "true" : "false")
+	}
+}
+
+// The numbers that a list of `count` items begins with, as long as there is room and more texts follow; gives how many. `spaced`: a space after each comma.
+fn _dump_numbers(w: _Writer, count: int, spaced: bool) -> int {
+	let rows = w.rows
+	let texts = w.texts
+	let to = w.out.to
+	let first = w.at
+	var size = w.out.size
+	var from = w.from
+	var n = 0
+	while n<count {
+		let r = rows[first+n]
+		if r.kind!=NUMBER||size+r.size+10>len(to)||from+r.size+8>len(texts) { break }
+		if n>0 {
+			to[size] = ','
+			size++
+			if spaced {
+				to[size] = ' '
+				size++
+			}
+		}
+		// eight letters at once, some of them too many
+		for part in 0..(r.size+7)/8 {
+			for i in 0..8 { to[size+8*part+i] = texts[from+8*part+i] }
+		}
+		size += r.size
+		from += r.size
+		n++
+	}
+	w.at = first+n
+	w.from = from
+	w.out.size = size
+	return n
+}
+
+// The next value. `lines`: it may take several lines.
+fn _dump(w: _Writer, deep: int, lines: bool) {
+	let rows = w.rows
+	let r = rows[w.at]
+	if r.kind<LIST {
+		_dump_simple(w, r)
+		return
+	}
+	w.at++
+	let out = w.out
+	let named = r.kind==OBJECT
+	let small = lines&&(named ? _one_line_object(w, w.at, r.size) : _one_line_list(w, w.at, r.size))
+	let more = lines&&!small&&r.size>0
+	_say_byte(out, named ? '{' : '[')
+	for n in (named||more ? 0 : _dump_numbers(w, r.size, small))..r.size {
+		if n>0 {
+			_say_byte(out, ',')
+			if small { _say_byte(out, ' ') }
+		}
+		if more { _line(w, deep+1) }
+		if named {
+			let from = w.from
+			w.from = from+rows[w.at].size
+			w.at++
+			_quote(out, w.texts, from, w.from)
+			_say_byte(out, ':')
+			if lines { _say_byte(out, ' ') }
+		}
+		let x = rows[w.at]
+		if x.kind<LIST { _dump_simple(w, x) } else { _dump(w, deep+1, more) }
+	}
+	if more { _line(w, deep) }
+	_say_byte(out, named ? '}' : ']')
+}
+
+// Writes into `to` and gives the size of the whole text: if it is more than there is room, `to` is of no use. `step`: spaces for one level,
+// less than 0: everything in one line without spaces.
+fn dump(rows: [ShortRow], texts: [u8], step: int, to: [u8]) -> int {
+	let w = _Writer { out: _Out { to: to, size: 0 }, rows: rows, texts: texts, step: max(0, step), at: 0, from: 0 }
+	if len(rows)>0 { _dump(w, 0, step>=0) }
+	return w.out.size
+}
+
+// Rows and texts of a document that are put into arrays; without room they are only counted.
+struct _Listing { rows: [ShortRow], texts: [u8], count, size: int }
+
+fn _list_row(to: _Listing, kind, size: int) {
+	if to.count<len(to.rows) { to.rows[to.count] = ShortRow { kind: kind, size: size } }
+	to.count++
+}
+
+fn _list_text(to: _Listing, kind: int, s: str) {
+	_list_row(to, kind, len(s))
+	let texts = to.texts
+	let at = to.size
+	if at+len(s)<=len(texts) {
+		for i in 0..len(s) { texts[at+i] = s[i] }
+	}
+	to.size = at+len(s)
+}
+
+fn _list(to: _Listing, at: Node) {
+	if at.kind>=LIST {
+		_list_row(to, at.kind, len(at.items))
+		for i in 0..len(at.items) {
+			if at.kind==OBJECT { _list_text(to, NAME, at.names[i]) }
+			_list(to, at.items[i])
+		}
+	} else if at.kind==NUMBER||at.kind==TEXT {
+		_list_text(to, at.kind, at.text)
+	} else {
+		_list_row(to, at.kind, at.kind==TRUTH&&at.text=="true" ? 1 : 0)
+	}
+}
+
+// Over several lines, as the files of a game are saved: what `dump` gives for the rows of a document.
+fn indented(at: Node, step: int) -> str {
+	if step<0 { return write(at) }
+	let sizes = _Listing { rows: [], texts: [], count: 0, size: 0 }
+	_list(sizes, at)
+	let rows = array(sizes.count, ShortRow { kind: 0, size: 0 })
+	let texts: [u8] = array(sizes.size, 0)
+	_list(_Listing { rows: rows, texts: texts, count: 0, size: 0 }, at)
+	// Room for most documents; one with deep lines or many escapes is written again.
+	// JsonText::written caps only its estimate, never the indentation.
+	let to: [u8] = array(len(texts)+len(texts)/8+len(rows)*(8+3*min(step,64)), 0)
+	let size = dump(rows, texts, step, to)
+	if size<=len(to) { return str(to[0..size]) }
+	let more: [u8] = array(size, 0)
+	dump(rows, texts, step, more)
+	return str(more)
+}
+
+// ---- one document of several files
+
+// "a/./b//../c" -> "a/c". The empty path is the folder that the program reads from.
+fn clean(path: str) -> str {
+	if path=="" { return "" }
+	let rooted = path[0]=='/'
+	let kept: [str] = []
+	var folder = false
+	for part in split(path, "/") {
+		folder = part==""||part=="."||part==".."
+		if part==""||part=="." { continue }
+		if part!=".." {
+			push(kept, part)
+		} else if len(kept)>0&&kept[len(kept)-1]!=".." {
+			pop(kept)
+		} else if !rooted {
+			push(kept, part)
+		}
+	}
+	if len(kept)==0 { return rooted ? "/" : "." }
+	return (rooted ? "/" : "")+join(kept, "/")+(folder&&kept[len(kept)-1]!=".." ? "/" : "")
+}
+
+// Of "a/b" it is "a/", and nothing of "b".
+fn folder_of(path: str) -> str {
+	var end = len(path)
+	while end>0&&path[end-1]!='/' { end-- }
+	return path[0..end]
+}
+
+fn _inside(path, root: str) -> bool {
+	let names = split(path, "/")
+	var of: [str] = []
+	if root!=""&&root!="." { of = split(ends_with(root, "/") ? root[0..len(root)-1] : root, "/") }
+	if len(names)<=len(of) { return false }
+	for i in 0..len(of) {
+		if names[i]!=of[i] { return false }
+	}
+	return names[len(of)]!=".."
+}
+
+fn _joined(from, included, root: str) -> str! {
+	let drive = len(included)>1&&included[1]==':'
+	if included==""||included[0]=='/'||drive { fail(from+": include '"+included+"' must be a relative path") }
+	let path = clean(folder_of(from)+included)
+	if !_inside(path, root) { fail(from+": include '"+included+"' points outside the game folder") }
+	return path
+}
+
+fn _included(path: str, doc: Node) -> [str]! {
+	let list = member(doc, "include")
+	if list.kind==NOTHING { return [] }
+	if list.kind==TEXT { return [list.text] }
+	if list.kind!=LIST { fail(path+": include must be a path or a list of paths") }
+	let out: [str] = []
+	for x in list.items {
+		if x.kind!=TEXT { fail(path+": include must list file paths") }
+		push(out, x.text)
+	}
+	return out
+}
+
+// The other files that this one asks for, without those that `compose` will refuse. Without a path: `first` as `compose`
+// asks for it.
+fn wanted(path, text, first: str) -> [str] {
+	if path=="" { return [clean(first)] }
+	let out: [str] = []
+	if let doc = parse(text) {
+		for file in _included(path, doc)??[] {
+			if let full = _joined(path, file, clean(folder_of(first))) { push(out, full) }
+		}
+	}
+	return out
+}
+
+struct Composed {
+	doc: Node
+	files: [str]
+	places: {str: int} // where every piece came from, see _piece
+	includes: {str: Node} // the "include" of the files, by their number
+	texts: {str: str}
+	root: str
+	open: [str]
+}
+
+// The names of pieces: "types", then "types", 31, "knight" for a member of an object, "types", 31, "#knight" or
+// "types", 31, "[3]" for an item of an array.
+fn _piece(section, name: str) -> str {
+	return section+chr(31)+name
+}
+
+fn _item_piece(section: str, item: Node, i: int) -> str {
+	let id = member(item, "id")
+	return _piece(section, id.kind==TEXT ? "#"+id.text : $"[{i}]")
+}
+
+fn _claim(c: Composed, piece: str, file: int) -> ! {
+	if has(c.places, piece) { fail(_twice(c, piece, file)) }
+	c.places[piece] = file
+}
+
+fn _twice(c: Composed, piece: str, file: int) -> str {
+	return c.files[file]+": '"+replace(piece, chr(31), ".")+"' is already defined in "+c.files[c.places[piece]]
+}
+
+fn _merge(c: Composed, name: str, value: Node, file: int) -> ! {
+	if value.kind<LIST {
+		_claim(c, name, file)?
+		push(c.doc.names, name)
+		push(c.doc.items, value)
+		return
+	}
+	if !has(c.places, name) {
+		c.places[name] = file
+		push(c.doc.names, name)
+		push(c.doc.items, _plain(value.kind, ""))
+	}
+	let section = member(c.doc, name)
+	if section.kind!=value.kind { fail(_twice(c, name, file)) }
+	for i in 0..len(value.items) {
+		if value.kind==OBJECT {
+			_claim(c, _piece(name, value.names[i]), file)?
+			push(section.names, value.names[i])
+		} else {
+			_claim(c, _item_piece(name, value.items[i], len(section.items)), file)?
+		}
+		push(section.items, value.items[i])
+	}
+}
+
+fn _add(c: Composed, path: str) -> ! {
+	let last = len(c.open)==0 ? "" : c.open[len(c.open)-1]
+	for file in c.open {
+		if file==path { fail(path+": included from itself ("+last+")") }
+	}
+	if !has(c.texts, path) { fail(last=="" ? "cannot open "+path : last+": include '"+path+"' not found") }
+	let doc = match parse(c.texts[path]) {
+		ok(x) => x
+		err(e) => fail(path+": "+e)
+	}
+	if doc.kind!=OBJECT { fail(path+": must hold a JSON object") }
+	let file = len(c.files)
+	push(c.files, path)
+	let includes = _included(path, doc)?
+	if has_name(doc, "include") { c.includes[str(file)] = member(doc, "include") }
+	for i in 0..len(doc.names) {
+		if doc.names[i]!="include" { _merge(c, doc.names[i], doc.items[i], file)? }
+	}
+	push(c.open, path)
+	for name in includes { _add(c, _joined(path, name, c.root)?)? }
+	let _ = pop(c.open)
+}
+
+// The first file with its includes. `texts` are those of `paths`; a file that is not there was not found.
+fn compose(first: str, paths, texts: [str]) -> Composed! {
+	let c = Composed { doc: new_object(), files: [], places: {}, includes: {}, texts: {}, root: clean(folder_of(first)), open: [] }
+	for i in 0..len(paths) { c.texts[paths[i]] = texts[i] }
+	_add(c, clean(first))?
+	return c
+}
+
+// What `split_up` needs of a composed document besides its files.
+fn origin_of(c: Composed) -> str {
+	let places = new_object()
+	for piece in keys(c.places) {
+		push(places.names, piece)
+		push(places.items, number_of(c.places[piece]))
+	}
+	let includes = new_object()
+	for file in keys(c.includes) { put(includes, file, c.includes[file]) }
+	return write(Node { kind: OBJECT, text: "", names: ["places", "includes"], items: [places, includes] })
+}
+
+// The document of each of `count` files again. New entries go to the file of the entry before them.
+fn split_up(doc: Node, origin: str, count: int) -> [Node]! {
+	let out: [Node] = []
+	for _ in 0..count { push(out, new_object()) }
+	let places: {str: int} = {}
+	if origin!="" {
+		let from = parse(origin)?
+		let list = member(from, "places")
+		for i in 0..len(list.names) { places[list.names[i]] = int(list.items[i].text) }
+		let includes = member(from, "includes")
+		for i in 0..len(includes.names) {
+			let file = int(includes.names[i])
+			if file<count { put(out[file], "include", includes.items[i]) }
+		}
+	}
+	for k in 0..len(doc.names) {
+		let name = doc.names[k]
+		let value = doc.items[k]
+		if name=="include" { continue }
+		var file = has(places, name)&&places[name]<count ? places[name] : 0
+		if value.kind<LIST||len(value.items)==0 { put(out[file], name, value) }
+		for i in 0..len(value.items) {
+			let piece = value.kind==OBJECT ? _piece(name, value.names[i]) : _item_piece(name, value.items[i], i)
+			if has(places, piece)&&places[piece]<count { file = places[piece] }
+			var section = member(out[file], name)
+			if section.kind!=value.kind {
+				section = _plain(value.kind, "")
+				put(out[file], name, section)
+			}
+			if value.kind==OBJECT {
+				put(section, value.names[i], value.items[i])
+			} else {
+				push(section.items, value.items[i])
+			}
+		}
+	}
+	return out
+}
+
+// ---- entries that extend others
+
+fn _is_entry(x: Node) -> bool {
+	return x.kind==OBJECT&&(has_name(x, "extends")||has_name(x, "abstract"))
+}
+
+fn _over(base, top: Node) -> Node {
+	if base.kind!=OBJECT||top.kind!=OBJECT { return top }
+	let out = Node { kind: OBJECT, text: "", names: copy(base.names), items: copy(base.items) }
+	for i in 0..len(top.names) { put(out, top.names[i], _over(member(base, top.names[i]), top.items[i])) }
+	return out
+}
+
+struct _Family { section: str, entries, done: {str: Node}, open: [str] }
+
+fn _whole(f: _Family, name: str) -> Node! {
+	if has(f.done, name) { return f.done[name] }
+	if contains(f.open, name) {
+		fail(f.section+": extends cycle "+join(map(f.open, x => "'"+x+"' -> "), "")+"'"+name+"'")
+	}
+	let entry = f.entries[name]
+	push(f.open, name)
+	let list = member(entry, "extends")
+	var out = new_object()
+	if list.kind!=NOTHING&&list.kind!=TEXT&&list.kind!=LIST {
+		fail(f.section+" '"+name+"': extends must be a name or a list of names")
+	}
+	for base in list.kind==TEXT ? [list] : list.items {
+		let from = base.kind==TEXT ? base.text : ""
+		if !has(f.entries, from) { fail(f.section+" '"+name+"': extends unknown '"+from+"'") }
+		out = _over(out, without(_whole(f, from)?, "abstract"))
+	}
+	out = without(_over(out, entry), "extends")
+	pop(f.open)
+	f.done[name] = out
+	return out
+}
+
+fn _section(name: str, all: Node) -> Node! {
+	if len(filter(all.items, x => _is_entry(x)))==0 { return all }
+	let f = _Family { section: name, entries: {}, done: {}, open: [] }
+	for i in 0..len(all.items) {
+		let x = all.items[i]
+		if all.kind==OBJECT {
+			if x.kind==OBJECT { f.entries[all.names[i]] = x }
+		} else if member(x, "id").kind==TEXT {
+			let id = member(x, "id").text
+			if has(f.entries, id) { fail(name+": id '"+id+"' is used twice") }
+			f.entries[id] = x
+		}
+	}
+	let out = _plain(all.kind, "")
+	let places: {str: int} = {}
+	for i in 0..len(all.items) {
+		var x = all.items[i]
+		let known = all.kind==OBJECT ? x.kind==OBJECT : member(x, "id").kind==TEXT
+		if known {
+			x = _whole(f, all.kind==OBJECT ? all.names[i] : member(x, "id").text)?
+			if member(x, "abstract").text=="true"&&member(x, "abstract").kind==TRUTH { continue }
+			x = without(x, "abstract")
+		} else if _is_entry(x) {
+			fail(name+": an entry with extends / abstract needs an \"id\"")
+		}
+		if all.kind==OBJECT {
+			if has(places, all.names[i]) {
+				out.items[places[all.names[i]]] = x
+				continue
+			}
+			places[all.names[i]] = len(out.items)
+			push(out.names, all.names[i])
+		}
+		push(out.items, x)
+	}
+	return out
+}
+
+// Puts what every entry extends into it and leaves out the abstract ones.
+fn resolve(doc: Node) -> Node! {
+	let out = Node { kind: doc.kind, text: doc.text, names: doc.names, items: [] }
+	for i in 0..len(doc.items) {
+		let x = doc.items[i]
+		push(out.items, doc.kind==OBJECT&&x.kind>=LIST ? (_section(doc.names[i], x)?) : x)
+	}
+	return out
+}
+
+test "reads, writes and names the place of an error" {
+	assert write(parse("{ // a\n \"a\\u0041\": [1.50, true,], \"b\": {} }")?)=="{\"aA\":[1.50,true],\"b\":{}}"
+	if let _ = parse("{\n\"a\" 1}") { assert false } else e { assert e=="JSON error at 2:5: expected ':'" }
+}
+
+test "includes come together and go back" {
+	let first = "{\"include\":[\"a/b.json\"],\"types\":{\"x\":{\"hp\":1,\"abstract\":true}}}"
+	let second = "{\"types\":{\"y\":{\"extends\":\"x\",\"speed\":2}}}"
+	assert join(wanted("r.json", first, "r.json"), " ")=="a/b.json"
+	let c = compose("r.json", ["r.json", "a/b.json"], [first, second])?
+	assert write(resolve(c.doc)?)=="{\"types\":{\"y\":{\"hp\":1,\"speed\":2}}}"
+	let parts = split_up(c.doc, origin_of(c), 2)?
+	assert write(parts[0])==first&&write(parts[1])==second
+	assert clean("a/./b//../c")=="a/c"&&clean("../x/..")==".."&&!_inside("../x", "")
+}
+
+test "Json dump negative indentation and large allocation estimates" {
+	let x = parse(@"{""a"":{""nested"":1},""b"":""c""}")?
+	assert indented(x,-500)==write(x)
+	assert indented(x,-1)==write(x)
+	assert indented(number_of(0),2147483647)=="0"
+	assert contains(indented(x,72),chr(10)+join(array(72," "),"")+chr(34)+"a"+chr(34))
+}

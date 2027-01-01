@@ -1,0 +1,79 @@
+// Turns the nodes of a tree of boxes so that rays meet fewer of them (engine/fledge/float_tree.fdg): from the
+// deepest nodes up, one dispatch for each depth.
+use boxes
+
+struct Params {
+	info: uvec4 // nodes, the depth of this dispatch
+	low: vec4 // whole numbers for areas: (x-low)*scale is 0 to 1024
+	scale: vec4
+}
+
+// The depth of each node, none() if the root is not above it. counter[1] is the most.
+@compute(64)
+fn depths(@builtin(global_invocation_id) id: uvec3, parents, depth, counter: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	var d = u32(0)
+	var at = i
+	while d<4096 {
+		if parents[at]==boxes.none() { break }
+		at = parents[at]
+		d += 1
+	}
+	depth[i] = select(boxes.none(), d, at==0)
+	if at==0 { atomic_max(counter[1], d) }
+}
+
+fn area(low, high, from, scale: vec4) -> u32 {
+	let a = clamp(floor((low.xyz-from.xyz)*scale.xyz), vec3(0.0), vec3(1024.0))
+	let b = clamp(ceil((high.xyz-from.xyz)*scale.xyz), vec3(0.0), vec3(1024.0))
+	let x = u32(b.x)-u32(a.x)
+	let y = u32(b.y)-u32(a.y)
+	let z = u32(b.z)-u32(a.z)
+	return x*y+y*z+z*x
+}
+
+// A child of one side changes places with a node on the other side if that makes the box around the rest smaller. counter[0]
+// counts the turns.
+@compute(64)
+fn turns(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], parents, depth, counter: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	if depth[i]!=params.info.y { return }
+	let left = nodes[i].info.z
+	let right = nodes[i].info.w
+	if left==boxes.none() { return }
+	var best = 0
+	var best_area = u32(0)
+	for turn in 1..5 {
+		let inner = select(left, right, turn<=2)
+		let moved = select(right, left, turn<=2)
+		if nodes[inner].info.z==boxes.none() { continue }
+		let keep = select(nodes[inner].info.z, nodes[inner].info.w, (turn&1)!=0)
+		let now = area(nodes[inner].low, nodes[inner].high, params.low, params.scale)
+		let next = area(min(nodes[moved].low, nodes[keep].low), max(nodes[moved].high, nodes[keep].high), params.low, params.scale)
+		if next<now&&(best==0||next<best_area) {
+			best = turn
+			best_area = next
+		}
+	}
+	if best==0 { return }
+	let inner = select(left, right, best<=2)
+	let other = select(right, left, best<=2)
+	var below = nodes[inner].info
+	var up = u32(0)
+	if (best&1)!=0 {
+		up = below.z
+		below.z = other
+	} else {
+		up = below.w
+		below.w = other
+	}
+	nodes[inner].info = below
+	nodes[inner].low = vec4(min(nodes[below.z].low.xyz, nodes[below.w].low.xyz), nodes[inner].low.w)
+	nodes[inner].high = vec4(max(nodes[below.z].high.xyz, nodes[below.w].high.xyz), nodes[inner].high.w)
+	if best<=2 { nodes[i].info.z = up } else { nodes[i].info.w = up }
+	parents[up] = i
+	parents[other] = inner
+	atomic_add(counter[0], u32(1))
+}

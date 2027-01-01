@@ -1,0 +1,52 @@
+buffer input e6aec 0 17b766 0 2c1ca 3*0 87f6a 0 26a18c 0 b65c 3*0 6e748 0 68d62 0 dcd8 3*0 2b1392 0 1f097b 0 4e1b 3*0 26ab74 0 2be55b 0 302a9 3*0 162f09 0 55445 0 1dd4c 3*0 2b0f56 0 15ae0 0 1fa6e 3*0 c5c37 0 e1244 0 ad95 3*0 2c4153 0 1a0632 0 29879 3*0 4285b 0 167098 0 1ad690 0 185d38 0 1fe5a6 0 131822 0 2133e6 0 4e05 0
+buffer nodes 2912*0
+buffer blocks 324*0
+buffer costs 222*0
+buffer arcs 728*0
+run circles points 364 9 4 16c de 400 3*0 : input nodes
+run circles lines 222 9 4 16c de 400 3*0 : input nodes costs
+run circles crossings 81 9 4 16c de 400 3*0 : input blocks
+run circles arcs 364 9 4 16c de 400 3*0 : input nodes blocks arcs
+check nodes 2912 1099257741447
+check blocks 324 846120315855
+check costs 222 432109573132
+check arcs 728 22554402283
+buffer input e8452 0 2eefc3 0 30ad5 3*0 11f952 0 13f14 0 22057 3*0 53fb9 0 211662 0 11800 3*0 9c884 0 2330d9 0 9df4 3*0 20bf08 0 1f8fad 0 17647 3*0 1d810d 0 2c8962 0 2c177 3*0 177f59 0 145ef0 0 e581 3*0 2c71c4 0 19a6a3 0 10921 3*0 1a4f1a 0 2b20ba 0 205f7 3*0 288765 0 15c320 0 11ebc 3*0 1eca6b 0 179bbf 0 9b3c7 0 1c706f 0
+buffer nodes 3216*0
+buffer blocks 400*0
+buffer costs 221*0
+buffer arcs 804*0
+run circles points 402 a 2 192 dd 400 3*0 : input nodes
+run circles lines 221 a 2 192 dd 400 3*0 : input nodes costs
+run circles crossings 100 a 2 192 dd 400 3*0 : input blocks
+run circles arcs 402 a 2 192 dd 400 3*0 : input nodes blocks arcs
+check nodes 3216 220323146006
+check blocks 400 473918067454
+check costs 221 221786777081
+check arcs 804 862918723531
+buffer input e9db8 0 16281f 0 153df 3*0 1b7339 0 bdc9d 0 8a52 3*0 13982a 0 b9f62 0 25327 3*0 187d76 0 75836 0 1edce 3*0 1ad29c 0 1339ff 0 1e9e5 3*0 4d311 0 13be80 0 a5a2 3*0 3ef5d 0 276300 0 d095 3*0 2c8751 0 253b01 0 164ae 3*0 85ce1 0 c3b42 0 17376 3*0 1ce66f 0 1515a7 0 326e8 3*0 15379e 0 f51d7 0 8f6b 3*0 27acf8 0 2bc29f 0 2cffbb 0 1444f2 0 11a165 0 2e0fdc 0
+buffer nodes 4072*0
+buffer blocks 484*0
+buffer costs 289*0
+buffer arcs 1018*0
+run circles points 509 b 3 1fd 121 400 3*0 : input nodes
+run circles lines 289 b 3 1fd 121 400 3*0 : input nodes costs
+run circles crossings 121 b 3 1fd 121 400 3*0 : input blocks
+run circles arcs 509 b 3 1fd 121 400 3*0 : input nodes blocks arcs
+check nodes 4072 939658277726
+check blocks 484 1079671260244
+check costs 289 713818194868
+check arcs 1018 863443103571
+buffer input eb71e 0 2d607c 0 19cea 3*0 24ed21 0 267a25 0 2f44d 3*0 11f09c 0 262862 0 28e4f 3*0 273268 0 b7f93 0 23da8 3*0 14e630 0 6e451 0 5d83 3*0 c2516 0 af39d 0 189cc 3*0 105f61 0 a6710 0 2bba9 3*0 1c9cde 0 10cf60 0 1c03a 3*0 266aa8 0 d55ca 0 1e0f4 3*0 114579 0 14682e 0 12f14 3*0 1ba4d2 0 707f0 0 32b10 3*0 22e981 0 217cec 0 17903 3*0 1f8d60 0 141014 0 141078 0 2f4e56 0 12a075 0 2bfc11 0 173fea 0 de5ce 0
+buffer nodes 5024*0
+buffer blocks 576*0
+buffer costs 366*0
+buffer arcs 1256*0
+run circles points 628 c 4 274 16e 400 3*0 : input nodes
+run circles lines 366 c 4 274 16e 400 3*0 : input nodes costs
+run circles crossings 144 c 4 274 16e 400 3*0 : input blocks
+run circles arcs 628 c 4 274 16e 400 3*0 : input nodes blocks arcs
+check nodes 5024 114640087964
+check blocks 576 636817240666
+check costs 366 242961630816
+check arcs 1256 291111338287

@@ -1,0 +1,57 @@
+// Calls for drawings that stand in the world (sprite_file.fdg, sprite_lay.fdg; engine/view/fledge/SpriteFile.cpp and SpriteLay.cpp).
+// Documents come as JsonRows of engine/data/Json.h.
+use game_data
+use game_rows
+use sprite_file
+use sprite_lay
+use view_ground
+
+fn _sprite_doc(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_sprites_usual) fn usual(texts: [u8], spots: [game_data.TextSpot], now: int) -> int {
+	return sprite_file.usual(_sprite_doc(texts, spots), game_rows.At { row: 0 }, now)
+}
+
+@export(nemi_fdg_sprite_shade) fn shade(
+	texts: [u8], spots: [game_data.TextSpot], fixed: bool, u: sprite_file.SpriteUsual, flat: bool, width, height: f32
+) -> sprite_file.SpriteShade {
+	return sprite_file.shade(_sprite_doc(texts, spots), game_rows.At { row: 0 }, fixed, u, flat, width, height)
+}
+
+@export(nemi_fdg_sprite_form) fn form(
+	texts: [u8], spots: [game_data.TextSpot], fixed: bool, u: sprite_file.SpriteUsual, clips: [sprite_file.SpriteClip]
+) -> sprite_file.SpriteForm {
+	let d = _sprite_doc(texts, spots)
+	sprite_file.clips(d, game_rows.At { row: 0 }, fixed, clips)
+	return sprite_file.form(d, game_rows.At { row: 0 }, fixed, u)
+}
+
+@export(nemi_fdg_sprite_eye) fn eye(from, target, sun: vec3, turn, raised: f32, in_tiles, quality: int) -> sprite_lay.SpriteEye {
+	return sprite_lay.eye(from, target, sun, turn, raised, in_tiles, quality)
+}
+
+@export(nemi_fdg_sprite_cell) fn cell(
+	f: sprite_file.SpriteForm, c: sprite_file.SpriteClip, e: sprite_lay.SpriteEye, way: vec3, since: f64, picture_w, picture_h: int
+) -> sprite_lay.SpriteCell {
+	return sprite_lay.cell(f, c, e, way, since, picture_w, picture_h)
+}
+
+@export(nemi_fdg_sprite_top) fn top(f: sprite_file.SpriteForm, e: sprite_lay.SpriteEye, at: vec3) -> vec3 {
+	let c = sprite_lay.corners(f, e, at, [])
+	return (c.a+c.b)*0.5
+}
+
+@export(nemi_fdg_sprite_hit) fn hit(
+	f: sprite_file.SpriteForm, e: sprite_lay.SpriteEye, at, way: vec3, frame: [f32], view: mat4, x, y, w, h: f32, net: [f32], columns, rows: int, bend: f32
+) -> bool {
+	let flip = len(frame)==0&&sprite_lay.facing(f, e, way)<0
+	return sprite_lay.hit(view, sprite_lay.corners(f, e, at, frame), x, y, w, h, net, columns, rows, bend, flip)
+}
+
+@export(nemi_fdg_sprite_lay) fn lay(
+	w, h: int, flags: [u8], level: [i8], height: [i16], corner: [i16], e: sprite_lay.SpriteEye, f: sprite_file.SpriteForm, s: sprite_file.SpriteShade,
+	show: sprite_lay.SpriteShow, frame, net: [f32], shape: [vec2], sheet: [f32], spots: [sprite_lay.SpriteSpot], pieces: [sprite_lay.LaidPiece]
+) -> long {
+	let g = view_ground.Ground { w: w, h: h, flags: flags, level: level, height: height, dig: [], corner: corner, raised: e.raised }
+	return sprite_lay.lay(g, e, f, s, show, frame, net, shape, sheet, spots, pieces)
+}

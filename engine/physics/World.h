@@ -1,7 +1,7 @@
 #pragma once
 #include "engine/data/Json.h"
 #include "engine/physics/PhysicsComponents.h"
-#include "engine/physics/JointJson.h"
+#include "engine/physics/SceneFile.h"
 #include <box3d/box3d.h>
 #include <memory>
 #include <stdexcept>

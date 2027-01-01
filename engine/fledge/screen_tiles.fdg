@@ -1,0 +1,502 @@
+// Which squares of 32 x 32 pixels of the screen get the fine surfaces of MACRO in a frame, with how many samples, and which view may draw how many
+// (engine/render/MacroScreenTiles.h, MacroAdaptiveReplay.h, MacroReplayFairness.h, MacroScreenResolve.h).
+// Squares are numbered by rows; those at the right and bottom edge are smaller.
+// GPU-TWIN: engine/compute draws and resolves the squares; to choose them is work of a frame for the few that ask. SIMD: exempt, sorting
+use macro_screen
+use math
+
+const SIDE = 32
+const MOST_SIDE = 16384 // pixels of a picture
+const MOST_WISHES = 65536
+const MOST_JOBS = 2048
+const MOST_SAMPLES: long = 64*1024*1024
+const PATIENCE = 2 // frames with few samples before a square gets many
+const STICKY: long = 4*SIDE*SIDE // how much nearer to the middle a square counts that was drawn before
+const _INDEX: long = 65536 // the number of wishes
+const _TILES: long = 262144 // the number of squares
+const _FEW = 12 // so many are looked for one by one before all are sorted
+
+value struct TileWish {
+	id, priority, each: u32 // each: samples along a side of a pixel, 2 or 4
+}
+
+value struct PlacedTile {
+	id, x, y, width, height, each: u32
+}
+
+value struct TileBefore {
+	id, each, low_frames: u32
+}
+
+value struct TileCount {
+	samples: long
+	tiles: int // -1: the wishes are not valid
+	unique, skipped, lowered, kept, put_off: int
+}
+
+fn _across(n: int) -> int = (n+SIDE-1)/SIDE
+
+fn good_size(w, h: int) -> bool = w>0&&h>0&&w<=MOST_SIDE&&h<=MOST_SIDE
+
+fn _tile(w, h, id, each: int) -> PlacedTile {
+	let columns = _across(w)
+	let x = id%columns*SIDE
+	let y = id/columns*SIDE
+	return PlacedTile { id: id, x: x, y: y, width: min(SIDE, w-x), height: min(SIDE, h-y), each: each }
+}
+
+// `each` 0: there is no such square.
+fn tile(w, h: int, id: long, each: int) -> PlacedTile {
+	if !good_size(w, h)||each!=1&&each!=2&&each!=4||id<0||id>=long(_across(w))*_across(h) { return PlacedTile { id: 0, x: 0, y: 0, width: 0, height: 0, each: 0 } }
+	return _tile(w, h, int(id), each)
+}
+
+// Squares that may be drawn if every drawing of all surfaces, three for a square, costs `draws`.
+fn within(jobs: int, draws, budget: u64) -> int = draws==0 ? 0 : int(min(u64(jobs), budget/3/draws))
+
+// From the middle of the picture, squared, in half pixels.
+fn _from_middle(w, h, id: int) -> long {
+	let t = _tile(w, h, id, 2)
+	let dx = long(2*t.x+t.width)-w
+	let dy = long(2*t.y+t.height)-h
+	return dx*dx+dy*dy
+}
+
+fn from_middle(w, h: int, id: long) -> long = tile(w, h, id, 2).each==0 ? -1 : _from_middle(w, h, int(id))
+
+fn _good_before(before: [TileBefore], tiles: int) -> bool {
+	if len(before)>MOST_JOBS { return false }
+	for i in 0..len(before) {
+		let b = before[i]
+		if b.id>=tiles||b.each!=2&&b.each!=4||b.low_frames>PATIENCE||b.each==4&&b.low_frames>0||i>0&&b.id<=before[i-1].id { return false }
+	}
+	return true
+}
+
+fn _find(before: [TileBefore], id: int) -> int {
+	var low = 0
+	var high = len(before)
+	while low<high {
+		let middle = (low+high)/2
+		if before[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(before)&&before[low].id==id ? low : -1
+}
+
+value struct _Wish {
+	priority, far: long
+	id, each, before: int
+	left: bool
+}
+
+// One wish for each square: the highest priority and the most samples that were asked for.
+fn _once(wishes: [TileWish], tiles: int) -> [_Wish] {
+	let at = array(tiles, 0)
+	let out: [_Wish] = []
+	for w in wishes {
+		let id = int(w.id)
+		let n = at[id]
+		if n==0 {
+			push(out, _Wish { priority: long(w.priority), far: 0, id: id, each: int(w.each), before: -1, left: true })
+			at[id] = len(out)
+		} else {
+			let o = out[n-1]
+			out[n-1] = _Wish { priority: max(o.priority, long(w.priority)), far: 0, id: id, each: max(o.each, int(w.each)), before: -1, left: true }
+		}
+	}
+	return out
+}
+
+// Whether `a` comes before `b`: by priority, then from the middle if asked, then by number.
+fn _first(a, b: _Wish) -> bool {
+	if a.priority!=b.priority { return a.priority>b.priority }
+	return a.far!=b.far ? a.far<b.far : a.id<b.id
+}
+
+fn _best(all: [_Wish]) -> int {
+	var best = -1
+	var top = _Wish { priority: -1, far: 0, id: 0, each: 0, before: 0, left: false }
+	for i in 0..len(all) {
+		let w = all[i]
+		if w.left&&_first(w, top) {
+			top = w
+			best = i
+		}
+	}
+	return best
+}
+
+// All that are left, in order.
+fn _order(all: [_Wish]) -> [int] {
+	let keys: [long] = []
+	for i in 0..len(all) {
+		if all[i].left { push(keys, (all[i].far*_TILES+all[i].id)*_INDEX+i) }
+	}
+	sort(keys)
+	let first: [long] = []
+	for i in 0..len(keys) { push(first, (long(4294967295)-all[int(keys[i]%_INDEX)].priority)*_INDEX+i) }
+	sort(first)
+	let out: [int] = []
+	for k in first { push(out, int(keys[int(k%_INDEX)]%_INDEX)) }
+	return out
+}
+
+fn _refused() -> TileCount = TileCount { samples: 0, tiles: -1, unique: 0, skipped: 0, lowered: 0, kept: 0, put_off: 0 }
+
+// Writes the squares of a frame, at most `jobs` with at most `budget` samples together, into `out`. `before`: those of the last frame by number;
+// they stay chosen more easily, and a square with few samples waits two frames before it gets many. `cover`: first all squares with few
+// samples, then more for the first ones; else each square gets what it asks for as long as there is room.
+fn choose(w, h: int, wishes: [TileWish], budget: long, jobs: int, middle, cover: bool, before: [TileBefore], out: [PlacedTile]) -> TileCount {
+	if !good_size(w, h)||len(wishes)>MOST_WISHES||budget<0||budget>MOST_SAMPLES||jobs<0||jobs>MOST_JOBS { return _refused() }
+	let tiles = _across(w)*_across(h)
+	if !_good_before(before, tiles) { return _refused() }
+	for d in wishes {
+		if d.id>=tiles||d.each!=2&&d.each!=4 { return _refused() }
+	}
+	let all = _once(wishes, tiles)
+	for i in 0..len(all) {
+		if len(before)>0 { all[i].before = _find(before, all[i].id) }
+		if middle {
+			let far = _from_middle(w, h, all[i].id)
+			all[i].far = all[i].before>=0 ? max(far-STICKY, long(0)) : far
+		}
+	}
+	var c = TileCount { samples: 0, tiles: 0, unique: len(all), skipped: 0, lowered: 0, kept: 0, put_off: 0 }
+	let more: [int] = []
+	var rest: [int] = []
+	for n in 0..len(all) {
+		if c.tiles>=jobs {
+			c.skipped += len(all)-n
+			break
+		}
+		if n==_FEW { rest = _order(all) }
+		let i = n<_FEW ? _best(all) : rest[n-_FEW]
+		let d = all[i]
+		all[i].left = false
+		var t = _tile(w, h, d.id, d.each)
+		let pixels = long(t.width)*long(t.height)
+		let old = d.before>=0
+		let wait = old&&d.each==4&&before[d.before].each==2&&before[d.before].low_frames<PATIENCE
+		var each = wait||cover ? 2 : d.each
+		if each==4&&pixels*16>budget-c.samples { each = 2 }
+		if pixels*each*each>budget-c.samples {
+			c.skipped += 1
+			continue
+		}
+		if each!=d.each { c.lowered += 1 }
+		if wait { c.put_off += 1 }
+		if old { c.kept += 1 }
+		if cover&&!wait&&d.each==4 { push(more, c.tiles) }
+		c.samples += pixels*each*each
+		t.each = each
+		out[c.tiles] = t
+		c.tiles += 1
+	}
+	for i in more {
+		let extra = long(out[i].width)*long(out[i].height)*12
+		if extra>budget-c.samples { continue }
+		out[i].each = 4
+		c.samples += extra
+		c.lowered -= 1
+	}
+	return c
+}
+
+// A square was drawn: what to remember of it, `each` 0 if it is none of this picture or was there already.
+fn drawn(w, h: int, t: PlacedTile, before, now: [TileBefore]) -> TileBefore {
+	let wrong = TileBefore { id: 0, each: 0, low_frames: 0 }
+	if len(now)>=MOST_JOBS||t.each!=2&&t.each!=4 { return wrong }
+	let own = tile(w, h, long(t.id), int(t.each))
+	if own.each==0||t.x!=own.x||t.y!=own.y||t.width!=own.width||t.height!=own.height { return wrong }
+	for b in now {
+		if b.id==t.id { return wrong }
+	}
+	var frames = 0
+	if t.each==2 {
+		let i = _find(before, int(t.id))
+		frames = i>=0&&before[i].each==2 ? min(PATIENCE, int(before[i].low_frames)+1) : 1
+	}
+	return TileBefore { id: t.id, each: t.each, low_frames: frames }
+}
+
+fn by_number(now: [TileBefore]) { sort_by(now, b => b.id) }
+
+// Work of one view by the time that the graphics card needs for all of it.
+const STEADY_JOBS = 2
+const BURST_JOBS = 3
+const BURST_FREE = 2 // places that a burst leaves free
+const VIEW_MS = 1000.0/60.0
+const OLD = 8 // frames
+
+const LOW = 0
+const MEDIUM = 1
+const BALANCED = 2
+const BURST = 3
+
+value struct ReplayState {
+	ms: f64 // of the last good measurement
+	number: u64 // its number, 0 none
+	seen, accepted_frame, frame: u64
+	view_jobs, jobs, samples: int
+	slow, fast, pause: int
+	tier: u8
+	fresh: bool
+}
+
+fn replay(seen: u64) -> ReplayState = ReplayState { ms: 0.0, number: 0, seen: seen, accepted_frame: 0, frame: 0, view_jobs: 2, jobs: 2, samples: 16, slow: 0, fast: 0, pause: 0, tier: BALANCED, fresh: false }
+
+// How many more squares fit: `free` places that nothing uses, `taken` of this frame, `limit` for the frame.
+fn room(free, taken, limit: int) -> int {
+	let cap = min(limit, BURST_JOBS)
+	if taken>=cap { return 0 }
+	let steady_cap = min(cap, STEADY_JOBS)
+	let steady = taken<steady_cap ? min(free, steady_cap-taken) : 0
+	return cap<=STEADY_JOBS ? steady : max(steady, min(max(free-BURST_FREE, 0), cap-taken))
+}
+
+fn _forget(s: ReplayState) -> ReplayState {
+	var o = s
+	o.fresh = false
+	o.ms = 0.0
+	o.number = 0
+	o.accepted_frame = 0
+	return o
+}
+
+// A frame of a view with the newest measurement that the host has.
+fn measured(before: ReplayState, frame, number: u64, ms: f64, read, done: u64) -> ReplayState {
+	if frame==0||frame<before.frame { return replay(number) }
+	if frame==before.frame { return before }
+	var s = before
+	s.frame = frame
+	let newer = number>s.seen
+	let good = number!=0&&ms>0.0&&ms<=250.0&&read!=0&&done>=read&&done-read<=u64(OLD)
+	let recent = s.accepted_frame!=0&&frame-s.accepted_frame<=u64(OLD)
+	let again = number==s.number&&recent
+	if !good||!newer&&!again||!recent {
+		s.slow = 0
+		s.fast = 0
+		s.pause = 0
+		if s.tier==BURST { s.tier = BALANCED }
+	}
+	if newer {
+		s.seen = number
+		if good {
+			s.number = number
+			s.accepted_frame = frame
+			s.fresh = true
+			s.ms = ms
+			s = _judged(s)
+		} else {
+			s = _forget(s)
+		}
+	} else if !good||!again {
+		s = _forget(s)
+	}
+	s.view_jobs = s.tier==BURST ? 3 : s.tier==BALANCED ? 2 : 1
+	s.jobs = s.tier==BURST ? BURST_JOBS : STEADY_JOBS
+	s.samples = s.tier==LOW ? 4 : 16
+	return s
+}
+
+fn _judged(before: ReplayState) -> ReplayState {
+	var s = before
+	if s.pause>0 {
+		s.pause -= 1
+		return s
+	}
+	s.slow = s.ms>VIEW_MS*1.15 ? s.slow+1 : 0
+	s.fast = s.ms<VIEW_MS*0.75 ? s.fast+1 : 0
+	let tier = s.tier
+	if s.slow>=4 {
+		if tier>LOW { s.tier = tier-1 }
+		s.slow = 0
+	} else if s.fast>=24 {
+		if tier<BURST { s.tier = tier+1 }
+		s.fast = 0
+	}
+	if s.tier!=tier { s.pause = 6 }
+	return s
+}
+
+// Views of one renderer take turns: `ids` holds those of the last frame, 32, those of this one, 32, and the two that have a place now.
+const VIEWS = 32
+
+value struct ViewTurns {
+	frame, last: u64
+	before, now, kept: int
+}
+
+value struct ViewTurn {
+	state: ViewTurns
+	jobs, before: int
+	put_off, twice, full: bool
+}
+
+fn _has(ids: [u64], from, count: int, id: u64) -> bool {
+	for i in from..from+count {
+		if ids[i]==id { return true }
+	}
+	return false
+}
+
+fn _next_frame(was: ViewTurns, ids: [u64], frame: u64, free: int) -> ViewTurns {
+	var s = was
+	if s.frame!=0&&frame>s.frame&&frame-s.frame==1 {
+		s.before = s.now
+		let sorted = ids[VIEWS..VIEWS+s.now]
+		sort(sorted)
+		for i in 0..s.now { ids[i] = sorted[i] }
+	} else {
+		s.before = 0
+		s.last = 0
+	}
+	s.frame = frame
+	s.now = 0
+	s.kept = 0
+	if s.before<=1 { return s }
+	var i = 0
+	while i<s.before&&ids[i]<=s.last { i += 1 }
+	for _ in 0..min(free, min(STEADY_JOBS, s.before)) {
+		if i>=s.before { i = 0 }
+		s.last = ids[i]
+		ids[2*VIEWS+s.kept] = s.last
+		s.kept += 1
+		i += 1
+	}
+	return s
+}
+
+fn turn(was: ViewTurns, ids: [u64], frame, id: u64, wanted, steady, burst: int) -> ViewTurn {
+	if frame==0||wanted==0 { return ViewTurn { state: was, jobs: 0, before: 0, put_off: false, twice: false, full: false } }
+	var s = frame==was.frame ? was : _next_frame(was, ids, frame, steady)
+	if _has(ids, VIEWS, s.now, id) { return ViewTurn { state: s, jobs: 0, before: s.before, put_off: true, twice: true, full: false } }
+	if s.now==VIEWS { return ViewTurn { state: s, jobs: 0, before: s.before, put_off: true, twice: false, full: true } }
+	ids[VIEWS+s.now] = id
+	s.now += 1
+	var jobs = 0
+	if s.before==0||s.before==1&&ids[0]==id {
+		jobs = min(wanted, min(burst, BURST_JOBS))
+	} else if s.before>1&&_has(ids, 2*VIEWS, s.kept, id) {
+		jobs = min(wanted, min(steady, 1))
+	}
+	return ViewTurn { state: s, jobs: jobs, before: s.before, put_off: jobs<wanted, twice: false, full: false }
+}
+
+// The samples of a pixel become one colour. Owners are surfaces, two words, 0 is the background.
+const WHOLE = 1
+const ONE_DEPTH = 2
+const ONE_OWNER = 4
+const ELIGIBLE = 1
+const STAMPED = 2
+
+value struct TileSample {
+	base, fine: vec4 // colours
+	depths: vec4 // base, fine, whether base and fine are there
+	owners: ivec4 // base, fine
+	sites: ivec4 // number of the base and of the fine sample, flags, 0
+}
+
+value struct TilePixel {
+	color: vec4
+	depths: vec4 // nearest, farthest, share of surfaces and of fine ones
+	masks: ivec4 // fine ones, surfaces, flags, samples; flags 0: a sample is not valid
+}
+
+fn _good_depth(d: f32) -> bool = d>=0.0&&d<=1.0
+
+fn _good_color(c: vec4) -> bool = c.x>=0.0&&c.x<=65504.0&&c.y>=0.0&&c.y<=65504.0&&c.z>=0.0&&c.z<=65504.0&&c.w>=0.0&&c.w<=1.0
+
+fn good_base(s: TileSample) -> bool {
+	let surface = s.owners.x!=0||s.owners.y!=0
+	return s.depths.z==1.0&&_good_color(s.base)&&_good_depth(s.depths.x)&&(s.sites.z|3)==3&&s.sites.w==0&&(surface||s.depths.x==1.0&&s.sites.z&ELIGIBLE==0)
+}
+
+fn _takes_fine(s: TileSample) -> bool {
+	return (s.owners.x!=0||s.owners.y!=0)&&s.sites.z&3==3&&s.sites.x==s.sites.y&&s.owners.x==s.owners.z&&s.owners.y==s.owners.w&&s.depths.w==1.0&&_good_color(s.fine)&&_good_depth(s.depths.y)&&s.depths.y<=s.depths.x
+}
+
+fn takes_fine(s: TileSample) -> bool = good_base(s)&&_takes_fine(s)
+
+fn _no_pixel() -> TilePixel = TilePixel { color: vec4(0.0), depths: vec4(0.0), masks: ivec4(0) }
+
+fn resolved(samples: [TileSample]) -> TilePixel {
+	let n = len(samples)
+	if n!=1&&n!=4&&n!=16 { return _no_pixel() }
+	let one: f32 = 1.0
+	let share = one/f32(n)
+	var color = vec4(0.0)
+	var nearest: f32 = 1.0
+	var farthest: f32 = 0.0
+	var surfaces: f32 = 0.0
+	var fine_share: f32 = 0.0
+	var fine = 0
+	var there = 0
+	var flags = WHOLE|ONE_OWNER
+	for i in 0..n {
+		let s = samples[i]
+		if !good_base(s) { return _no_pixel() }
+		let f = _takes_fine(s)
+		let depth = f ? s.depths.y : s.depths.x
+		if f {
+			fine = fine|(1<<i)
+			fine_share += share
+		}
+		if s.owners.x!=0||s.owners.y!=0 {
+			there = there|(1<<i)
+			surfaces += share
+		}
+		if s.owners.x!=samples[0].owners.x||s.owners.y!=samples[0].owners.y { flags = WHOLE }
+		let c: vec4 = f ? s.fine : s.base
+		color = color+c*share
+		nearest = min(nearest, depth)
+		farthest = max(farthest, depth)
+	}
+	if nearest==farthest { flags = flags|ONE_DEPTH }
+	return TilePixel { color: color, depths: vec4(nearest, farthest, surfaces, fine_share), masks: ivec4(fine, there, flags, n) }
+}
+
+// The number of a sample of a pixel among all of the picture, -1 none.
+fn site(g: macro_screen.ScreenRaster, pixel: long, part: int) -> long {
+	let each = g.each
+	if g.step!=1||g.width<1||g.height<1||each!=1&&each!=2&&each!=4||pixel<0||pixel>=long(g.width)*long(g.height)||part<0||part>=each*each { return -1 }
+	let x = pixel%g.width*each+part%each
+	let y = pixel/g.width*each+part/each
+	let id = y*g.columns+x
+	return macro_screen.place(g, id)==none ? -1 : id
+}
+
+// As `resolved`, only if the samples are those of this pixel.
+fn resolved_at(g: macro_screen.ScreenRaster, pixel: long, samples: [TileSample]) -> TilePixel {
+	if len(samples)!=g.each*g.each { return _no_pixel() }
+	for i in 0..len(samples) {
+		let id = site(g, pixel, i)
+		if id<0||samples[i].sites.z&STAMPED==0||long(samples[i].sites.x)&4294967295!=id { return _no_pixel() }
+	}
+	return resolved(samples)
+}
+
+test "squares near the middle come first and keep their place" {
+	let wishes: [TileWish] = []
+	for i in 0..20 { push(wishes, TileWish { id: i, priority: 5, each: 4 }) }
+	let out: [PlacedTile] = array(4, PlacedTile { id: 0, x: 0, y: 0, width: 0, height: 0, each: 0 })
+	let c = choose(160, 128, wishes, MOST_SAMPLES, 4, true, false, [], out)
+	assert(c.tiles==4&&c.skipped==16&&c.samples==4*32*32*16)
+	assert(out[0].id==7&&out[1].id==12)
+	let few = choose(160, 128, wishes, 5000, 4, true, true, [], out)
+	assert(few.tiles==1&&few.samples==4096&&out[0].each==2)
+}
+
+test "views take turns" {
+	var s = ViewTurns { frame: 0, last: 0, before: 0, now: 0, kept: 0 }
+	let ids: [u64] = array(66, u64(0))
+	let got = array(4, 0)
+	for f in 1..13 {
+		for v in 0..3 {
+			let t = turn(s, ids, u64(f), u64(v+1), 3, 2, 3)
+			s = t.state
+			if f>1 { got[v] += t.jobs }
+		}
+	}
+	assert(got[0]>=7&&got[1]>=7&&got[2]>=7&&got[0]+got[1]+got[2]==22)
+}

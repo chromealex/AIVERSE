@@ -1,13 +1,17 @@
 #include "MsgPack.h"
 #include "Encoding.h"
+#include "engine/fledge/Call.h"
 
+#include <cstring>
+#include <bit>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 namespace nemi::meta::msgpack {
+
+using namespace fledge::detail;
 
 // ---------------------------------------------------------------- Value
 
@@ -84,254 +88,125 @@ bool Value::operator==(const Value& o) const {
     }
 }
 
-// ---------------------------------------------------------------- Writer
-
-void Writer::be(uint64_t v, int bytes) {
-    for (int i = bytes - 1; i >= 0; --i) out_.push_back(uint8_t(v >> (8 * i)));
-}
-Writer& Writer::nil() { out_.push_back(0xc0); return *this; }
-Writer& Writer::boolean(bool b) { out_.push_back(b ? 0xc3 : 0xc2); return *this; }
-Writer& Writer::integer(int64_t v) {
-    if (v >= 0) return uinteger(uint64_t(v));
-    if (v >= -32) out_.push_back(uint8_t(int8_t(v)));
-    else if (v >= INT8_MIN) { out_.push_back(0xd0); be(uint64_t(v), 1); }
-    else if (v >= INT16_MIN) { out_.push_back(0xd1); be(uint64_t(v), 2); }
-    else if (v >= INT32_MIN) { out_.push_back(0xd2); be(uint64_t(v), 4); }
-    else { out_.push_back(0xd3); be(uint64_t(v), 8); }
-    return *this;
-}
-Writer& Writer::uinteger(uint64_t v) {
-    if (v < 128) out_.push_back(uint8_t(v));
-    else if (v < 256) { out_.push_back(0xcc); be(v, 1); }
-    else if (v < 65536) { out_.push_back(0xcd); be(v, 2); }
-    else if (v <= 0xffffffffull) { out_.push_back(0xce); be(v, 4); }
-    else { out_.push_back(0xcf); be(v, 8); }
-    return *this;
-}
-Writer& Writer::float32(float v) {
-    uint32_t bits;
-    std::memcpy(&bits, &v, 4);
-    out_.push_back(0xca);
-    be(bits, 4);
-    return *this;
-}
-Writer& Writer::float64(double v) {
-    uint64_t bits;
-    std::memcpy(&bits, &v, 8);
-    out_.push_back(0xcb);
-    be(bits, 8);
-    return *this;
-}
-Writer& Writer::str(std::string_view s) {
-    const size_t n = s.size();
-    if (n <= 31) out_.push_back(uint8_t(0xa0 | n));
-    else if (n <= 255 && !opt_.legacyRaw) { out_.push_back(0xd9); be(n, 1); }
-    else if (n <= 65535) { out_.push_back(0xda); be(n, 2); }
-    else { out_.push_back(0xdb); be(n, 4); }
-    out_.insert(out_.end(), s.begin(), s.end());
-    return *this;
-}
-Writer& Writer::bin(const uint8_t* p, size_t n) {
-    if (opt_.legacyRaw) return str(std::string_view(reinterpret_cast<const char*>(p), n));
-    if (n <= 255) { out_.push_back(0xc4); be(n, 1); }
-    else if (n <= 65535) { out_.push_back(0xc5); be(n, 2); }
-    else { out_.push_back(0xc6); be(n, 4); }
-    out_.insert(out_.end(), p, p + n);
-    return *this;
-}
-Writer& Writer::ext(int8_t type, const uint8_t* p, size_t n) {
-    if (opt_.legacyRaw) return bin(p, n);   // the old spec has no ext: keep the payload as raw
-    switch (n) {
-    case 1: out_.push_back(0xd4); break;
-    case 2: out_.push_back(0xd5); break;
-    case 4: out_.push_back(0xd6); break;
-    case 8: out_.push_back(0xd7); break;
-    case 16: out_.push_back(0xd8); break;
-    default:
-        if (n <= 255) { out_.push_back(0xc7); be(n, 1); }
-        else if (n <= 65535) { out_.push_back(0xc8); be(n, 2); }
-        else { out_.push_back(0xc9); be(n, 4); }
-    }
-    out_.push_back(uint8_t(type));
-    out_.insert(out_.end(), p, p + n);
-    return *this;
-}
-Writer& Writer::arrayHeader(uint32_t n) {
-    if (n <= 15) out_.push_back(uint8_t(0x90 | n));
-    else if (n <= 65535) { out_.push_back(0xdc); be(n, 2); }
-    else { out_.push_back(0xdd); be(n, 4); }
-    return *this;
-}
-Writer& Writer::mapHeader(uint32_t n) {
-    if (n <= 15) out_.push_back(uint8_t(0x80 | n));
-    else if (n <= 65535) { out_.push_back(0xde); be(n, 2); }
-    else { out_.push_back(0xdf); be(n, 4); }
-    return *this;
-}
-Writer& Writer::value(const Value& v) {
-    switch (v.type()) {
-    case Type::Nil: return nil();
-    case Type::Bool: return boolean(v.asBool());
-    case Type::Int: return integer(v.asInt());
-    case Type::UInt: return uinteger(v.asUInt());
-    case Type::Float32: return float32(float(v.asDouble()));
-    case Type::Float64: return float64(v.asDouble());
-    case Type::Str: return str(v.asStr());
-    case Type::Bin: return bin(v.asBin().data(), v.asBin().size());
-    case Type::Ext: return ext(v.extType(), v.asBin().data(), v.asBin().size());
-    case Type::Array:
-        arrayHeader(uint32_t(v.size()));
-        for (auto& e : v.items()) value(e);
-        return *this;
-    case Type::Map:
-        mapHeader(uint32_t(v.size()));
-        for (auto& e : v.items()) value(e);   // alternating key/value
-        return *this;
-    }
-    return *this;
-}
-
-Bytes encode(const Value& v, EncodeOptions o) {
-    Writer w(o);
-    w.value(v);
-    return w.take();
-}
-
-// ---------------------------------------------------------------- decoder
+// ---------------------------------------------------------------- bytes
 
 namespace {
-struct Reader {
-    const uint8_t* p;
-    size_t n, pos = 0;
-    DecodeLimits lim;
-    uint32_t items = 0;
-    std::string err;
+// As in msgpack.fdg, where the kinds of values have the numbers of Type.
+struct Item {
+    int64_t bits, size;
+    int32_t kind, extra;
+};
+constexpr int32_t kTrouble = 11;
+constexpr size_t kKept = size_t(1) << 20;
 
-    bool fail(const std::string& e) { if (err.empty()) err = e + " at byte " + std::to_string(pos); return false; }
-    bool need(size_t k) { return k <= n - pos ? true : fail("unexpected end of data"); }
-    uint64_t be(int bytes) {
-        uint64_t v = 0;
-        for (int i = 0; i < bytes; ++i) v = v << 8 | p[pos++];
-        return v;
+// The values of a message in the order in which they are written, handed over a few at a time.
+struct Row {
+    static constexpr size_t kItems = 512, kText = 16384;
+    std::vector<Item> items = std::vector<Item>(kItems);
+    Bytes bytes = Bytes(kText), space, out;
+    size_t count = 0, used = 0;
+    bool old = false;
+
+    void write() {
+        const size_t most = count * 9 + used;   // as `room` in msgpack.fdg
+        if (space.size() < most) space.resize(most);
+        const int32_t size = nemi_fdg_msgpack_write(fledge::detail::items(std::span(items.data(), count)), fledge::detail::items(std::span(bytes.data(), used)), old,
+                                                    fledge::detail::items(std::span(space)));
+        out.insert(out.end(), space.begin(), space.begin() + size);
+        count = used = 0;
     }
-    bool len(int bytes, uint64_t& out) {
-        if (!need(size_t(bytes))) return false;
-        out = be(bytes);
-        return true;
-    }
-    bool raw(uint64_t k, std::string& s) {
-        if (!need(k)) return false;
-        s.assign(reinterpret_cast<const char*>(p + pos), size_t(k));
-        pos += size_t(k);
-        return true;
-    }
-    bool rawBytes(uint64_t k, Bytes& b) {
-        if (!need(k)) return false;
-        b.assign(p + pos, p + pos + size_t(k));
-        pos += size_t(k);
-        return true;
-    }
-    bool container(uint64_t count, bool isMap, uint32_t depth, Value& out) {
-        if (depth >= lim.maxDepth) return fail("nesting too deep");
-        // Every element needs at least one byte: reject absurd counts before allocating.
-        if (count > n - pos || items + count > lim.maxItems) return fail("container too large");
-        items += uint32_t(count);
-        out = isMap ? Value::map() : Value::array();
-        for (uint64_t i = 0; i < count; ++i) {
-            if (isMap) {
-                Value k, v;
-                if (!read(k, depth + 1) || !read(v, depth + 1)) return false;
-                out.set(std::move(k), std::move(v));
-            } else {
-                Value v;
-                if (!read(v, depth + 1)) return false;
-                out.push(std::move(v));
-            }
+    template <class Text> void text(Item& item, const Text& t) {
+        const size_t n = t.size();
+        if (used + n > bytes.size()) {
+            if (count) write();
+            if (n > bytes.size()) bytes.resize(n);
         }
-        return true;
+        item.bits = int64_t(used);
+        item.size = int64_t(n);
+        if (n) std::memcpy(bytes.data() + used, t.data(), n);
+        used += n;
     }
-    bool ext(uint64_t k, Value& out) {
-        if (!need(1)) return false;
-        const int8_t t = int8_t(p[pos++]);
-        Bytes b;
-        if (!rawBytes(k, b)) return false;
-        out = Value::ext(t, std::move(b));
-        return true;
-    }
-    bool read(Value& out, uint32_t depth) {
-        if (!need(1)) return false;
-        const uint8_t b = p[pos++];
-        uint64_t k = 0;
-        std::string s;
-        Bytes bin;
-        if (b <= 0x7f) { out = Value::uinteger(b); return true; }
-        if (b >= 0xe0) { out = Value::integer(int8_t(b)); return true; }
-        if (b >= 0x80 && b <= 0x8f) return container(b & 0x0f, true, depth, out);
-        if (b >= 0x90 && b <= 0x9f) return container(b & 0x0f, false, depth, out);
-        if (b >= 0xa0 && b <= 0xbf) { if (!raw(b & 0x1f, s)) return false; out = Value::str(std::move(s)); return true; }
-        switch (b) {
-        case 0xc0: out = Value::nil(); return true;
-        case 0xc2: out = Value::boolean(false); return true;
-        case 0xc3: out = Value::boolean(true); return true;
-        case 0xc4: case 0xc5: case 0xc6:
-            if (!len(b == 0xc4 ? 1 : b == 0xc5 ? 2 : 4, k) || !rawBytes(k, bin)) return false;
-            out = Value::bin(std::move(bin));
-            return true;
-        case 0xc7: case 0xc8: case 0xc9:
-            return len(b == 0xc7 ? 1 : b == 0xc8 ? 2 : 4, k) && ext(k, out);
-        case 0xca: {
-            if (!need(4)) return false;
-            const uint32_t bits = uint32_t(be(4));
-            float f;
-            std::memcpy(&f, &bits, 4);
-            out = Value::float32(f);
-            return true;
+    void add(const Value& v) {
+        const Type type = v.type();
+        Item item{0, 0, int32_t(type), 0};
+        switch (type) {
+        case Type::Nil: break;
+        case Type::Bool: item.bits = v.asBool(); break;
+        case Type::Int: item.bits = v.asInt(); break;
+        case Type::UInt: item.bits = int64_t(v.asUInt()); break;
+        case Type::Float32: item.bits = std::bit_cast<uint32_t>(float(v.asDouble())); break;
+        case Type::Float64: item.bits = std::bit_cast<int64_t>(v.asDouble()); break;
+        case Type::Str: text(item, v.asStr()); break;
+        case Type::Ext: item.extra = v.extType(); [[fallthrough]];
+        case Type::Bin: text(item, v.asBin()); break;
+        case Type::Array: case Type::Map: item.bits = int64_t(v.size()); break;
         }
-        case 0xcb: {
-            if (!need(8)) return false;
-            const uint64_t bits = be(8);
-            double d;
-            std::memcpy(&d, &bits, 8);
-            out = Value::float64(d);
-            return true;
-        }
-        case 0xcc: if (!len(1, k)) return false; out = Value::uinteger(k); return true;
-        case 0xcd: if (!len(2, k)) return false; out = Value::uinteger(k); return true;
-        case 0xce: if (!len(4, k)) return false; out = Value::uinteger(k); return true;
-        case 0xcf: if (!len(8, k)) return false; out = Value::uinteger(k); return true;
-        case 0xd0: if (!len(1, k)) return false; out = Value::integer(int8_t(k)); return true;
-        case 0xd1: if (!len(2, k)) return false; out = Value::integer(int16_t(k)); return true;
-        case 0xd2: if (!len(4, k)) return false; out = Value::integer(int32_t(k)); return true;
-        case 0xd3: if (!len(8, k)) return false; out = Value::integer(int64_t(k)); return true;
-        case 0xd4: return ext(1, out);
-        case 0xd5: return ext(2, out);
-        case 0xd6: return ext(4, out);
-        case 0xd7: return ext(8, out);
-        case 0xd8: return ext(16, out);
-        case 0xd9: case 0xda: case 0xdb:   // str8 (new spec) / raw16 / raw32 (both specs)
-            if (!len(b == 0xd9 ? 1 : b == 0xda ? 2 : 4, k) || !raw(k, s)) return false;
-            out = Value::str(std::move(s));
-            return true;
-        case 0xdc: return len(2, k) && container(k, false, depth, out);
-        case 0xdd: return len(4, k) && container(k, false, depth, out);
-        case 0xde: return len(2, k) && container(k, true, depth, out);
-        case 0xdf: return len(4, k) && container(k, true, depth, out);
-        default: --pos; return fail("reserved byte 0xc1");
-        }
+        items[count++] = item;
+        if (count == kItems) write();
+        if (type == Type::Array || type == Type::Map)
+            for (const Value& e : v.items()) add(e);   // of a map: keys and values in turn
     }
 };
+
+Value built(const Item*& at, const uint8_t* data) {
+    const Item& item = *at++;
+    const uint8_t* text = data + item.bits;
+    switch (Type(item.kind)) {
+    case Type::Nil: break;
+    case Type::Bool: return Value::boolean(item.bits != 0);
+    case Type::Int: return Value::integer(item.bits);
+    case Type::UInt: return Value::uinteger(uint64_t(item.bits));
+    case Type::Float32: return Value::float32(std::bit_cast<float>(uint32_t(item.bits)));
+    case Type::Float64: return Value::float64(std::bit_cast<double>(item.bits));
+    case Type::Str: return Value::str(std::string(text, text + item.size));
+    case Type::Bin: return Value::bin(Bytes(text, text + item.size));
+    case Type::Ext: return Value::ext(int8_t(item.extra), Bytes(text, text + item.size));
+    case Type::Array: {
+        Value out = Value::array();
+        for (int64_t i = 0; i < item.bits; ++i) out.push(built(at, data));
+        return out;
+    }
+    case Type::Map: {
+        Value out = Value::map();
+        for (int64_t i = 0; i < item.bits; ++i) {
+            Value key = built(at, data);
+            out.set(std::move(key), built(at, data));
+        }
+        return out;
+    }
+    }
+    return {};
+}
 } // namespace
 
+Bytes encode(const Value& v, EncodeOptions o) {
+    thread_local Row row;   // kept: messages are many and small
+    row.old = o.legacyRaw;
+    row.out.clear();
+    row.count = row.used = 0;
+    const ThreadMemory memory;
+    row.add(v);
+    if (row.count) row.write();
+    Bytes out(row.out);
+    if (row.out.capacity() + row.space.capacity() + row.bytes.capacity() > kKept) row = {};
+    return out;
+}
+
 bool decode(const uint8_t* data, size_t n, Value& out, std::string* error, size_t* consumed, DecodeLimits limits) {
-    Reader r{data, n, 0, limits, 0, {}};
-    Value v;
-    if (!data && n) { if (error) *error = "null data"; return false; }
-    if (!r.read(v, 0)) {
-        if (error) *error = r.err;
+    const auto refused = [&](std::string why) {
+        if (error) *error = std::move(why);
         return false;
-    }
-    out = std::move(v);
-    if (consumed) *consumed = r.pos;
+    };
+    if (!data && n) return refused("null data");
+    if (n > kMost) return refused("more than 2 GB of data");
+    const ThreadMemory memory;
+    const auto read = nemi_fdg_msgpack_read(items(std::span(data, n)), limits.maxDepth, limits.maxItems);
+    static_assert(sizeof(*read.ptr) == sizeof(Item));
+    const std::span list(reinterpret_cast<const Item*>(read.ptr), size_t(read.len));
+    if (list.front().kind == kTrouble) return refused(text(nemi_fdg_msgpack_trouble(list.front().extra, list.front().bits)));
+    const Item* at = list.data();
+    out = built(at, data);
+    if (consumed) *consumed = size_t(list.back().bits);
     return true;
 }
 

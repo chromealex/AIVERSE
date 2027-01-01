@@ -1,0 +1,487 @@
+// The lamps of one frame: the ground that their map covers, the lamp that gets a shadow, the few that are shaded for each pixel, the squares of
+// all others in the map, glows, beams and dark spots under things, and the block of numbers for the shaders (engine/render/Lights.h,
+// InteriorVolumes.h; shaders: lamp_map.fdg, lamp_draw.fdg).
+// GPU-TWIN: exempt, at most 1024 lamps and the result goes to the card as it is; sky() is the twin of the shaders' own function. SIMD: exempt
+use math
+use model_draft
+
+const MOST_DETAIL = 8 // lamps that are shaded for each pixel
+const MOST_ROOMS = 12
+const RANGE: f32 = 4.0 // the light that 1 in the map stands for
+
+// Rows of the block for the shaders
+const MAP = 0
+const INFO = 1
+const CLOUD = 2
+const SKY = 3
+const AROUND = 4
+const PLACES = 5
+const COLORS = 13
+const GRID = 21
+const BAKED = 23
+const CONES = 26
+const ROOMS = 34
+
+// As PointLight in memory
+value struct PointLamp {
+	place: vec3
+	radius: f32
+	color: vec3
+	power, priority, halo, halo_light: f32
+	way: vec3
+	outer, inner, ground, beam: f32 // cosines of the cone, outer below -1.5 for a lamp without one
+	key: u32
+	rank, source, half: f32
+	life, life_high: u32
+	shadow, p1, p2, p3, p4, p5, p6, p7: u8
+}
+
+value struct LampArea {
+	x, z, extent: f32
+}
+
+fn _low(a, b: f32) -> f32 = b<a ? b : a
+
+fn _high(a, b: f32) -> f32 = a<b ? b : a
+
+fn _within(x, low, high: f32) -> f32 = x<low ? low : high<x ? high : x
+
+fn _long(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _cone(l: PointLamp) -> bool = l.outer>-1.5
+
+fn _weight(l: PointLamp) -> f32 = l.rank>=0.0 ? l.rank : l.power
+
+fn _aside(l: PointLamp, focus: vec3) -> f32 {
+	let dx = l.place.x-focus.x
+	let dz = l.place.z-focus.z
+	return sqrt(dx*dx+dz*dz)
+}
+
+// How high it hangs over the ground
+fn _height(l: PointLamp) -> f32 {
+	let ground: f32 = l.ground>f32(-1e8) ? l.ground : l.place.y-1.0
+	return _high(l.place.y-ground, 0.1)
+}
+
+fn _edge(l: PointLamp) -> f32 = _cone(l) ? l.outer : f32(-2.0)
+
+fn _one(yes: bool) -> f32 = yes ? f32(1.0) : f32(0.0)
+
+// The colour without its brightness
+fn _hue(l: PointLamp) -> vec3 {
+	let m = _high(_high(_high(l.color.x, l.color.y), l.color.z), 0.001)
+	return vec3(l.color.x/m, l.color.y/m, l.color.z/m)
+}
+
+fn _through(m: mat4, x, y, z: f32) -> vec3 {
+	let c = m*vec4(x, y, z, 1.0)
+	return vec3(c.x/c.w, c.y/c.w, c.z/c.w)
+}
+
+// ---- the map of the ground
+
+// The square of ground that the camera sees, with a border: lamps and long beams just outside still reach into the picture. It moves by whole
+// texels, so that the light does not flicker while the camera moves.
+fn area(screen: mat4, focus: vec3, distance: f32, size: int) -> LampArea {
+	let back = model_draft.inverse(screen)
+	var low_x: f32 = 1e9
+	var high_x: f32 = -1e9
+	var low_z: f32 = 1e9
+	var high_z: f32 = -1e9
+	for i in 0..4 {
+		let x: f32 = i&1==0 ? -1.0 : 1.0
+		let y: f32 = i<2 ? 1.0 : -1.0
+		let from = _through(back, x, y, -1.0)
+		let way = model_draft.unit(_through(back, x, y, 1.0)-from)
+		let t = (f32(0.0)-from.y)/way.y
+		var at = from+way*t
+		if abs(way.y)<f32(1e-6)||t<0.0||_long(at-focus)>distance*3.0 {
+			at = focus+model_draft.unit(vec3(way.x, 0.0, way.z))*(distance*1.6)
+		}
+		low_x = _low(low_x, at.x)
+		high_x = _high(high_x, at.x)
+		low_z = _low(low_z, at.z)
+		high_z = _high(high_z, at.z)
+	}
+	let extent = _within(_high(high_x-low_x, high_z-low_z)*1.15+12.0, 16.0, 256.0)
+	let texel = extent/f32(max(size, 16))
+	return LampArea { x: floor(((low_x+high_x)*0.5-extent*0.5)/texel)*texel, z: floor(((low_z+high_z)*0.5-extent*0.5)/texel)*texel, extent }
+}
+
+// Whether a map drawn for `then` still fits: two pictures of a frame look at different ground.
+fn same_area(then, now: LampArea, size: int) -> bool {
+	let e: f32 = now.extent/f32(max(size, 16))*0.5
+	return abs(now.x-then.x)<e&&abs(now.z-then.z)<e&&abs(now.extent-then.extent)<e
+}
+
+fn _corner(out: [vec4], at: int, place, light, way, cone, foot: vec4) {
+	unchecked {
+		out[at] = place
+		out[at+1] = light
+		out[at+2] = way
+		out[at+3] = cone
+		out[at+4] = foot
+	}
+}
+
+// Two triangles for each lamp that reaches the map, five rows for a corner. All lamps are in the map, those shaded for each pixel too, which
+// only add detail. `routes`: a number for each lamp, handed on in `drawn` for those in the map. Gives how many there are.
+fn squares(lamps: [PointLamp], a: LampArea, shadowed: int, routes: [int], out: [vec4], drawn: [int]) -> int {
+	let scale = f32(2.0)/a.extent
+	let k = f32(1.0)/RANGE
+	var n = 0
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		let x = (l.place.x-a.x)*scale-1.0
+		let y = (l.place.z-a.z)*scale-1.0
+		let r = l.radius*scale
+		if x+r<-1.0||x-r>1.0||y+r<-1.0||y-r>1.0 { continue }
+		let at = n*30
+		if at+30>len(out) { break }
+		let light = vec4(_low(l.color.x*l.power*k, 1.0), _low(l.color.y*l.power*k, 1.0), _low(l.color.z*l.power*k, 1.0), 1.0)
+		let h = _height(l)
+		let way = vec4(l.way, h)
+		let cone = vec4(_edge(l), l.inner, l.radius, 0.0)
+		let foot = vec4(l.place.x, l.place.z, l.place.y-h, _one(i==shadowed))
+		let first = vec4(x-r, y-r, -1.0, -1.0)
+		let third = vec4(x+r, y+r, 1.0, 1.0)
+		_corner(out, at, first, light, way, cone, foot)
+		_corner(out, at+5, vec4(x+r, y-r, 1.0, -1.0), light, way, cone, foot)
+		_corner(out, at+10, third, light, way, cone, foot)
+		_corner(out, at+15, first, light, way, cone, foot)
+		_corner(out, at+20, third, light, way, cone, foot)
+		_corner(out, at+25, vec4(x-r, y+r, -1.0, 1.0), light, way, cone, foot)
+		if len(routes)>0 { drawn[n] = routes[i] }
+		n += 1
+	}
+	return n
+}
+
+// ---- which lamps are special
+
+// The cone that gets a shadow map, or -1. The one of the frame before stays while it is nearly the best.
+fn shadowed(lamps: [PointLamp], focus: vec3, kept: u32) -> int {
+	var best: f32 = 0.0
+	var found = -1
+	for i in 0..len(lamps) {
+		if !(lamps[i].outer>-1.5)||lamps[i].shadow==4 { continue }
+		let l = lamps[i]
+		if l.power<0.2 { continue }
+		var score = _weight(l)*l.radius/(1.0+_aside(l, focus)*0.08)
+		if l.key!=0&&l.key==kept { score *= 1.6 }
+		if score>best {
+			best = score
+			found = i
+		}
+	}
+	return found
+}
+
+// What the shadow map of a cone sees.
+fn cone_view(l: PointLamp, zero_to_one: bool) -> mat4 {
+	let angle = _low(f32(2.0)*math.acos(_within(l.outer, -1.0, 1.0))*1.1, 2.6)
+	let up = abs(l.way.y)>0.95 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0)
+	let near_end: f32 = 0.25
+	let far_end: f32 = l.radius*1.05
+	let t: f32 = f32(1.0)/math.tan(angle*0.5)
+	let deep: f32 = zero_to_one ? far_end/(near_end-far_end) : (far_end+near_end)/(near_end-far_end)
+	let shift: f32 = zero_to_one ? near_end*far_end/(near_end-far_end) : f32(2.0)*far_end*near_end/(near_end-far_end)
+	return mat4(vec4(t, 0.0, 0.0, 0.0), vec4(0.0, t, 0.0, 0.0), vec4(0.0, 0.0, deep, -1.0), vec4(0.0, 0.0, shift, 0.0))*
+		model_draft.view(l.place, l.place+l.way, up)
+}
+
+fn _holds(keys: [u32], key: u32) -> bool {
+	for k in keys {
+		if k==key { return true }
+	}
+	return false
+}
+
+// The lamps that are shaded for each pixel: bright and large ones near the middle, those of the frame before stay a little longer. Writes them
+// into the block and their keys into `kept`, which holds those of the frame before. `routes[i]>=0`: only in the map.
+fn detail(lamps: [PointLamp], focus: vec3, shadowed: int, routes: [int], kept: [u32], block: [vec4]) -> int {
+	let best = array(MOST_DETAIL, 0)
+	let scores: [f32] = array(MOST_DETAIL, 0.0)
+	var n = 0
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		if i==shadowed||len(routes)>0&&routes[i]>=0 { continue }
+		let bright = l.color.x*0.3+l.color.y*0.55+l.color.z*0.15
+		let cone: f32 = _cone(l) ? 1.5 : 1.0
+		let stay: f32 = l.key!=0&&_holds(kept, l.key) ? 1.6 : 1.0
+		let score = bright*_weight(l)*l.radius*cone*stay*(1.0+l.priority)/(1.0+_aside(l, focus)*0.08)
+		if n==MOST_DETAIL&&!(score>scores[n-1]) { continue }
+		var at = n<MOST_DETAIL ? n : n-1
+		while at>0&&score>scores[at-1] {
+			scores[at] = scores[at-1]
+			best[at] = best[at-1]
+			at -= 1
+		}
+		scores[at] = score
+		best[at] = i
+		if n<MOST_DETAIL { n += 1 }
+	}
+	for k in 0..(len(lamps)>0 ? MOST_DETAIL : 0) { // without lamps the keys stay for a later frame
+		kept[k] = 0
+		if k>=n { continue }
+		let l = lamps[best[k]]
+		kept[k] = l.key
+		block[PLACES+k] = vec4(l.place, l.radius)
+		block[COLORS+k] = vec4(l.color*l.power, l.inner)
+		block[CONES+k] = vec4(l.way, _edge(l))
+	}
+	block[INFO].x = f32(n)
+	return n
+}
+
+// ---- glows, beams and dark spots: six corners each
+
+value struct GlowCorner {
+	place: vec3
+	u, v: f32
+	color: vec3
+	power: f32
+}
+
+// Two triangles with the corners p0 p1 p2 p3, from `v0` to 1 along the side; nothing if there is no room.
+fn _square(out: [GlowCorner], n: int, p0, p1, p2, p3: vec3, v0: f32, color: vec3, power: f32) {
+	let at = n*6
+	if at<0||at+6>len(out) { return }
+	let first = GlowCorner { place: p0, u: -1.0, v: v0, color, power }
+	let third = GlowCorner { place: p2, u: 1.0, v: 1.0, color, power }
+	unchecked {
+		out[at] = first
+		out[at+1] = GlowCorner { place: p1, u: 1.0, v: v0, color, power }
+		out[at+2] = third
+		out[at+3] = first
+		out[at+4] = third
+		out[at+5] = GlowCorner { place: p3, u: -1.0, v: 1.0, color, power }
+	}
+}
+
+// Glows that look at the camera; the first `from` squares of `out` stay. Gives how many there are now.
+fn glows(lamps: [PointLamp], right, up: vec3, out: [GlowCorner], from: int) -> int {
+	var n = from
+	for l in lamps {
+		if l.halo<=0.0||l.halo_light<=0.0 { continue }
+		let r = right*l.halo
+		let u = up*l.halo
+		let c = _hue(l)
+		let a = _low(l.halo_light, 1.5)
+		_square(out, n, l.place-r-u, l.place+r-u, l.place+r+u, l.place-r+u, -1.0, c, a)
+		n += 1
+	}
+	return n
+}
+
+// Beams of cones: a strip from the lamp to where it meets the ground.
+fn beams(lamps: [PointLamp], right, up: vec3, out: [GlowCorner]) -> int {
+	let ahead = model_draft.unit(cross(up, right))
+	var n = 0
+	for l in lamps {
+		if !_cone(l)||l.beam<=0.0 { continue }
+		let far: f32 = l.way.y<-0.05 ? _low(_height(l)/-l.way.y, l.radius) : l.radius*0.6
+		let slope = sqrt(_high(f32(1.0)-l.outer*l.outer, 0.0))/_high(l.outer, 0.05)
+		let w0: f32 = 0.25
+		let w1 = _high(far*slope*1.2, w0*2.0)
+		let end = l.place+l.way*far
+		let across = cross(l.way, ahead)
+		let side: vec3 = _long(across)<0.001 ? right : model_draft.unit(across)
+		let c = _hue(l)
+		let a = _low(l.beam, 1.0)
+		_square(out, n, l.place-side*w0, l.place+side*w0, end+side*w1, end-side*w1, 0.0, c, a)
+		n += 1
+	}
+	return n
+}
+
+// The dark spot on the ground under a thing
+value struct DarkSpot {
+	center: vec3
+	half_x, half_z, strength, soft: f32
+	box: bool
+}
+
+fn dark_spots(spots: [DarkSpot], out: [GlowCorner]) {
+	for i in 0..len(spots) {
+		let s = spots[i]
+		let c = vec3(_one(s.box), s.soft, 0.0)
+		let y = s.center.y+0.025
+		let x0 = s.center.x-s.half_x
+		let x1 = s.center.x+s.half_x
+		let z0 = s.center.z-s.half_z
+		let z1 = s.center.z+s.half_z
+		_square(out, i, vec3(x0, y, z0), vec3(x1, y, z0), vec3(x1, y, z1), vec3(x0, y, z1), -1.0, c, s.strength)
+	}
+}
+
+// ---- the block for the shaders
+
+value struct LampFrame {
+	grid_from, grid_size: vec4 // of the baked lamps, size 0: there are none
+	area: LampArea
+	night, view_w, view_h: f32
+	tint, points, sun, sky: vec3 // for pictures without light; how much the baked light of each kind counts
+	quality: int // 0 off, 1 low, 2 medium, 3 high
+	indirect: int
+	calm, mix: f32 // how much less water mirrors; the part of the second mirror
+	mapped, flipped, mirrored: bool // the map holds light, pictures are upside down, there is a mirror picture
+}
+
+fn block(b: [vec4], f: LampFrame) {
+	b[MAP] = vec4(f.area.x, f.area.z, f32(1.0)/f.area.extent, _one(f.mapped))
+	let detailed: f32 = f.quality==0 ? 0.0 : b[INFO].x
+	b[INFO] = vec4(detailed, RANGE, _one(f.flipped), f.night)
+	b[SKY] = vec4(b[SKY].x, _one(f.mirrored)*0.9, f32(1.0)/f.view_w, f32(1.0)/f.view_h)
+	b[AROUND] = vec4(_one(f.quality>=2), f.tint.x, f.tint.y, f.tint.z)
+	b[GRID] = f.grid_from
+	b[GRID+1] = f.grid_size
+	b[BAKED] = vec4(f.points, f32(f.indirect))
+	b[BAKED+1] = vec4(f.sun, 0.0)
+	b[BAKED+2] = vec4(f.sky, 0.0)
+	b[ROOMS].y = f.calm
+	b[ROOMS].z = f.mix
+}
+
+// Shadows of clouds; one is 20 to 40 metres wide.
+fn clouds(b: [vec4], cover, strength, scale, x, z: f32) {
+	let k = f32(0.11)*_high(scale, 0.05)
+	b[CLOUD] = vec4(x*k, z*k, k, _within(cover, 0.0, 1.0))
+	b[SKY].x = cover>0.0 ? _within(strength, 0.0, 1.0) : f32(0.0)
+}
+
+// How much baked light may count.
+fn good_scale(v: vec3) -> bool = v.x>=0.0&&v.y>=0.0&&v.z>=0.0&&v.x<=10000.0&&v.y<=10000.0&&v.z<=10000.0
+
+// A colour of the screen as light.
+fn as_light(c: vec3) -> vec3 = vec3(_as_light(c.x), _as_light(c.y), _as_light(c.z))
+
+fn _as_light(x: f32) -> f32 {
+	let c = _high(x, 0.0)
+	return c<=0.04045 ? c/12.92 : math.pow((c+0.055)/1.055, 2.4)
+}
+
+// Rows of a picture of `width` that hold the given texels: first and count of each run. None if one is outside.
+fn rows(changed: [u32], texels, width: int) -> [int]? {
+	let hit = array((texels+width-1)/width, false)
+	for t in changed {
+		if long(t)>=long(texels) { return none }
+		hit[int(t)/width] = true
+	}
+	let out: [int] = []
+	for y in 0..len(hit) {
+		if !hit[y] { continue }
+		if y>0&&hit[y-1] { out[len(out)-1] += 1 } else {
+			push(out, y)
+			push(out, 1)
+		}
+	}
+	return out
+}
+
+// ---- rooms: how much of the open sky is seen in them
+
+value struct LampRoom {
+	center, half: vec3
+	turn, open, blend: f32 // open: the part of the sky that is seen deep inside; blend: metres around it where it ends
+	door: vec3
+	reach, least: f32 // how far the sky reaches in through the door; at least this much
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _finite3(v: vec3) -> bool = _finite(v.x)&&_finite(v.y)&&_finite(v.z)
+
+// What is wrong with a room, "" if nothing is.
+fn fault(r: LampRoom) -> str {
+	if !_finite3(r.center)||!_finite3(r.half)||!_finite3(r.door)||!_finite(r.turn)||!_finite(r.open)||!_finite(r.blend)||!_finite(r.reach)||!_finite(r.least) {
+		return "interior volume: non-finite value"
+	}
+	if !(r.half.x>0.0&&r.half.y>0.0&&r.half.z>0.0) { return "interior volume: halfSize must be positive" }
+	if r.open<0.0||r.open>1.0 { return "interior volume: skyVisibility must be 0..1" }
+	if r.least<0.0||r.least>16.0 { return "interior volume: fill must be 0..16" }
+	if r.blend<0.01||r.blend>10.0 { return "interior volume: blend must be 0.01..10 m" }
+	if r.reach<0.0||r.reach>100.0 { return "interior volume: portal radius must be 0..100 m" }
+	return ""
+}
+
+fn _soft(from, to, x: f32) -> f32 {
+	let t = _within((x-from)/(to-from), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// The part of the sky that counts at a point with a normal.
+fn sky(rooms: [LampRoom], p, n: vec3) -> f32 {
+	var seen: f32 = 1.0
+	for i in 0..min(len(rooms), MOST_ROOMS) {
+		let r = rooms[i]
+		let q = p-r.center
+		let c: f32 = math.cos(r.turn)
+		let s: f32 = math.sin(r.turn)
+		let ox = _high(abs(q.x*c+q.z*s)-r.half.x, 0.0)
+		let oy = _high(abs(q.y)-r.half.y, 0.0)
+		let oz = _high(abs(-q.x*s+q.z*c)-r.half.z, 0.0)
+		let w = f32(1.0)-_soft(0.0, _high(r.blend, 0.001), sqrt(ox*ox+oy*oy+oz*oz))
+		if w<=0.0 { continue }
+		var inside = r.open
+		if r.reach>0.0 {
+			let d = r.door-p
+			let far = _long(d)
+			let close = f32(1.0)-_soft(0.0, r.reach, far)
+			let facing: f32 = f32(0.5)+f32(0.5)*(far>0.0001 ? dot(n, d)/far : f32(1.0))
+			inside = inside+(1.0-inside)*close*close*facing
+		}
+		seen = _low(seen, 1.0+(inside-1.0)*w)
+	}
+	return seen
+}
+
+// How many there are, and four rows for each of the twelve; `info` keeps nothing.
+fn rooms(all: [LampRoom], info, out: [vec4]) {
+	let count = min(len(all), MOST_ROOMS)
+	info[0] = vec4(f32(count), 0.0, 0.0, 0.0)
+	for i in 0..MOST_ROOMS*4 { out[i] = vec4(0.0) }
+	for i in 0..count {
+		let r = all[i]
+		out[i*4] = vec4(r.center, r.open)
+		out[i*4+1] = vec4(r.half, r.blend)
+		out[i*4+2] = vec4(r.door, r.reach)
+		let c: f32 = math.cos(r.turn)
+		let s: f32 = math.sin(r.turn)
+		out[i*4+3] = vec4(c, s, r.least, 0.0)
+	}
+}
+
+// A white-red lamp for tests.
+fn lamp(x, z, power: f32) -> PointLamp {
+	return PointLamp { place: vec3(x, 3.0, z), radius: 5.0, color: vec3(1.0, 0.5, 0.25), power, priority: 0.0, halo: 0.0, halo_light: 1.0, way: vec3(0.0, -1.0, 0.0),
+		outer: -2.0, inner: -2.0, ground: -1e9, beam: 0.0, key: 0, rank: -1.0, source: 0.0, half: 0.0, life: 0, life_high: 0, shadow: 0, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0,
+		p6: 0, p7: 0 }
+}
+
+test "the brightest lamps come first and those outside are not in the map" {
+	let lamps: [PointLamp] = []
+	for i in 0..12 { push(lamps, lamp(f32(i), 0.0, i==5 ? 9.0 : 1.0)) }
+	let b = array(83, vec4(0.0))
+	let kept: [u32] = array(8, 0)
+	let none_: [int] = []
+	assert detail(lamps, vec3(0.0), -1, none_, kept, b)==8
+	assert b[PLACES].x==5.0&&b[PLACES+1].x==0.0&&b[INFO].x==8.0
+	assert detail(lamps, vec3(0.0), 5, none_, kept, b)==8&&b[PLACES].x==0.0
+	push(lamps, lamp(500.0, 0.0, 1.0))
+	let out = array(13*30, vec4(0.0))
+	assert squares(lamps, LampArea { x: -32.0, z: -32.0, extent: 64.0 }, -1, none_, out, none_)==12
+	assert out[11*30+4].x==11.0&&out[29].y==0.0
+}
+
+test "rows that changed are joined" {
+	let r = rows([5, 4095, 2048, 8200], 10240, 2048)
+	if let all = r { assert len(all)==4&&all[1]==2&&all[2]==4&&all[3]==1 } else { assert false }
+	assert rows([10240], 10240, 2048)==none
+}
+
+test "a room without a door shows its own part of the sky" {
+	let r = LampRoom { center: vec3(0.0), half: vec3(2.0), turn: 0.0, open: 0.25, blend: 0.5, door: vec3(0.0), reach: 0.0, least: 0.0 }
+	assert fault(r)==""&&sky([r], vec3(0.0), vec3(0.0, 1.0, 0.0))==0.25&&sky([r], vec3(9.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0))==1.0
+}

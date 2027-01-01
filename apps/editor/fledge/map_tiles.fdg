@@ -1,0 +1,111 @@
+// Layers of a map in a document that several people edit at once (docs/collab.md): squares of 32 by 32 cells, so two who paint in
+// different ones never meet. A square is the base64 of its bytes, row by row; one that has only the usual byte is left out.
+use encoding
+
+const SIDE = 32
+const MOST = 16385 // cells along a side
+
+// `size`: bytes of a cell.
+struct Grid { bytes: [u8], w, h, size: int }
+
+value struct _Square { x, y, w, h: int } // in cells
+
+fn _square(g: Grid, tx, ty: int) -> _Square {
+	let x = tx*SIDE
+	let y = ty*SIDE
+	return _Square { x: x, y: y, w: min(SIDE, g.w-x), h: min(SIDE, g.h-y) }
+}
+
+// Without an early end, so that they take many bytes at once.
+fn _same(a, b: [u8]) -> bool {
+	var seen = 0
+	for i in 0..len(a) { seen |= a[i]^b[i] }
+	return seen==0
+}
+
+fn _only(a: [u8], byte: int) -> bool {
+	var seen = 0
+	for x in a { seen |= x^byte }
+	return seen==0
+}
+
+// "x_y" of each square that ships and its text; "" if it is as in `before`, the bytes of the last time or none.
+fn squares(g: Grid, before: [u8], usual: int) -> [str] {
+	let known = len(before)==len(g.bytes)
+	let out: [str] = []
+	let room: [u8] = array(SIDE*SIDE*g.size, 0)
+	for ty in 0..(g.h+SIDE-1)/SIDE {
+		for tx in 0..(g.w+SIDE-1)/SIDE {
+			let s = _square(g, tx, ty)
+			let wide = s.w*g.size
+			var same = known
+			var plain = true
+			for y in s.y..s.y+s.h {
+				let from = (y*g.w+s.x)*g.size
+				let row = g.bytes[from..from+wide]
+				same = same&&_same(row, before[from..from+wide])
+				plain = plain&&_only(row, usual)
+				if !same&&!plain { break }
+			}
+			if plain { continue }
+			push(out, str(tx)+"_"+str(ty))
+			if same {
+				push(out, "")
+				continue
+			}
+			for y in 0..s.h {
+				let from = ((s.y+y)*g.w+s.x)*g.size
+				for i in 0..wide { room[y*wide+i] = g.bytes[from+i] }
+			}
+			push(out, encoding.base64(str(room[0..wide*s.h])))
+		}
+	}
+	return out
+}
+
+// Whether a document can have such a layer.
+fn fits(w, h, size, usual: long) -> bool {
+	return w>=1&&h>=1&&w<=MOST&&h<=MOST&&(size==1||size==2||size==4)&&usual>=0&&usual<=255
+}
+
+fn _number(s: str) -> int { // -1: it is none
+	if s==""||len(s)>5 { return -1 }
+	var n = 0
+	for c in s {
+		if c<'0'||c>'9' { return -1 }
+		n = n*10+c-'0'
+	}
+	return n
+}
+
+// Puts the squares of a document into `g`, which is full of the usual byte. "" or what is wrong.
+fn put(g: Grid, names, texts: [str]) -> str {
+	for i in 0..len(names) {
+		let parts = split(names[i], "_")
+		if len(parts)!=2 { return "bad grid tile" }
+		let tx = _number(parts[0])
+		let ty = _number(parts[1])
+		if tx<0||ty<0 { return "bad grid tile key" }
+		if tx*SIDE>=g.w||ty*SIDE>=g.h { return "grid tile outside the layer" }
+		let s = _square(g, tx, ty)
+		let wide = s.w*g.size
+		let bytes = encoding.from_base64(texts[i])??""
+		if len(bytes)!=wide*s.h { return "bad grid tile bytes" }
+		for y in 0..s.h {
+			let to = ((s.y+y)*g.w+s.x)*g.size
+			for k in 0..wide { g.bytes[to+k] = bytes[y*wide+k] }
+		}
+	}
+	return ""
+}
+
+test "there and back" {
+	let g = Grid { bytes: array(40*35*2, 7), w: 40, h: 35, size: 2 }
+	g.bytes[(33*40+39)*2+1] = 9
+	let sent = squares(g, [], 7)
+	assert len(sent)==2&&sent[0]=="1_1"
+	let made = Grid { bytes: array(len(g.bytes), 7), w: 40, h: 35, size: 2 }
+	assert put(made, [sent[0]], [sent[1]])==""&&_same(g.bytes, made.bytes)
+	assert squares(g, made.bytes, 7)[1]==""
+	assert put(made, ["2_0"], [sent[1]])=="grid tile outside the layer"&&put(made, ["0_0"], [sent[1]])=="bad grid tile bytes"&&put(made, ["a_0"], [""])=="bad grid tile key"
+}

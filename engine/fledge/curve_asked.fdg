@@ -1,0 +1,256 @@
+// Curves and the surfaces along them from their descriptions in documents (docs/modeling.md, "Curves"): point lists, Catmull-Rom,
+// Bezier, circles, rounded rectangles and lines; sweeps, lofts and turned bodies. curves.fdg makes the points.
+// GPU-TWIN: exempt: built once for a document from a bounded description, and the frames along a path come one after the other.
+use answer
+use curves
+use game_data as data
+use math
+use mesh_edit
+use shapes
+use solids
+
+const _PI: f32 = 3.14159265358979323846
+const _MOST_PATH = 4096
+const _MOST_PROFILE = 512
+
+struct Sampled {
+	points: [solids.Vec3]
+	far: [f32] // how far along each point is; if closed one more: the whole length
+	closed: bool
+}
+
+fn vec(v: vec3) -> solids.Vec3 = solids.Vec3 { x: v.x, y: v.y, z: v.z }
+
+fn _point(v: data.Node, dims: int, what: str) -> solids.Vec3! {
+	if v.kind!=data.LIST||len(v.items)!=dims { fail(what+" point needs "+str(dims)+" coordinates") }
+	let x = answer.small_of(v.items[0], 0.0, what)?
+	let y = answer.small_of(v.items[1], 0.0, what)?
+	let z = dims==3 ? answer.small_of(v.items[2], 0.0, what)? : f32(0.0)
+	return solids.Vec3 { x, y, z }
+}
+
+fn _points(v: data.Node, dims, least: int, what: str) -> [solids.Vec3]! {
+	if v.kind!=data.LIST||len(v.items)<least||len(v.items)>1024 { fail(what+" needs "+str(least)+"..1024 points") }
+	let out: [solids.Vec3] = []
+	for x in v.items { push(out, _point(x, dims, what)?) }
+	return out
+}
+
+fn _samples(s: data.Node, other, low, high: int, what: str) -> int! {
+	let n = answer.whole(s, "samples", other)
+	if n<low||n>high { fail(what+" samples outside "+str(low)+".."+str(high)) }
+	return n
+}
+
+fn flag(s: data.Node, name: str, other: bool) -> bool! {
+	if !data.has_name(s, name) { return other }
+	let x = data.member(s, name)
+	if x.kind!=data.TRUTH { fail(name+" must be boolean") }
+	return x.text=="true"
+}
+
+fn sample(spec: data.Node, dims: int, closed: bool) -> Sampled! {
+	if dims!=2&&dims!=3 { fail("curve dimension must be 2 or 3") }
+	var style = curves.CurveStyle { kind: curves.POINTS, closed: closed ? 1 : 0, flat: dims==2 ? 1 : 0, steps: 0, radius: 0.0, arc: 0.0, centre: mesh_edit.zero(), mirrored: 0, resample: 0, offset: 0.0, moved: 0 }
+	var given: [solids.Vec3] = []
+	if spec.kind==data.LIST { given = _points(spec, dims, 2, "curve")? } else {
+		if spec.kind!=data.OBJECT { fail("curve must be a point list or an object") }
+		let type = data.text_in(spec, "type", "polyline")
+		let tells = data.has_name(spec, "closed")
+		if tells {
+			if data.member(spec, "closed").kind!=data.TRUTH { fail("curve closed must be boolean") }
+			style.closed = answer.truth(spec, "closed", false) ? 1 : 0
+		}
+		let centre = data.has_name(spec, "center") ? _point(data.member(spec, "center"), dims, "curve center")? : mesh_edit.zero()
+		match type {
+			"polyline" => {
+				given = _points(data.member(spec, "points"), dims, 2, "polyline")?
+				if data.has_name(spec, "round") {
+					style.kind = curves.LINE
+					style.radius = answer.small(spec, "round", 0.0)?
+					if style.radius<0.0 { fail("round must be nonnegative") }
+					if style.radius>0.0 { style.steps = _samples(spec, 6, 1, 64, "round")? }
+				}
+			}
+			"catmullRom" => {
+				style.kind = curves.CATMULL_ROM
+				given = _points(data.member(spec, "points"), dims, 2, "catmullRom")?
+				style.steps = _samples(spec, 8, 1, 64, "catmullRom")?
+				// An end on the axis x = 0 meets it at a right angle, so that a turned body gets a dome, not a point.
+				style.mirrored = answer.truth(spec, "axisEnds", false) ? 1 : 0
+			}
+			"bezier" => {
+				style.kind = curves.BEZIER
+				given = _points(data.member(spec, "points"), dims, 3, "bezier")?
+				style.steps = _samples(spec, 12, 1, 64, "bezier")?
+				if len(given)%3!=(style.closed==1 ? 0 : 1) { fail("bezier needs anchor, handle, handle, anchor ... (3k+1 points open, 3k closed)") }
+			}
+			"circle" => {
+				style.kind = curves.CIRCLE
+				style.radius = answer.small_as(spec, "radius", 0.5, "circle radius")?
+				if !(style.radius>0.0) { fail("circle radius must be positive") }
+				style.steps = _samples(spec, 32, 3, 1024, "circle")?
+				style.arc = answer.small_as(spec, "angle", 360.0, "circle angle")?
+				if !(style.arc>0.0&&style.arc<=360.0) { fail("circle angle outside (0, 360]") }
+				style.centre = centre
+				if style.arc>=360.0&&!tells { style.closed = 1 }
+			}
+			"rect" => {
+				let size = data.member(spec, "size")
+				if size.kind!=data.LIST||len(size.items)!=2 { fail("rect size must be [width, height]") }
+				let w: f32 = answer.small_of(size.items[0], 1.0, "rect size")?*0.5
+				let h: f32 = answer.small_of(size.items[1], 1.0, "rect size")?*0.5
+				if !(w>0.0&&h>0.0) { fail("rect size must be positive") }
+				if !tells { style.closed = 1 }
+				let r = answer.small_as(spec, "radius", 0.0, "rect radius")?
+				if r<0.0 { fail("rect radius must be nonnegative") }
+				given = [_beside(centre, -w, -h, dims), _beside(centre, w, -h, dims), _beside(centre, w, h, dims), _beside(centre, -w, h, dims)]
+				style.kind = curves.LINE
+				style.radius = min(r, min(w, h))
+				if r>0.0 { style.steps = _samples(spec, 6, 1, 64, "rect")? }
+			}
+			_ => fail("unknown curve type "+type+" (polyline, catmullRom, bezier, circle, rect)")
+		}
+		if data.has_name(spec, "resample") {
+			style.resample = answer.whole(spec, "resample", 0)
+			if style.resample<2||style.resample>_MOST_PATH { fail("resample outside 2..4096") }
+		}
+		if data.has_name(spec, "offset") {
+			style.moved = 1
+			style.offset = answer.small_as(spec, "offset", 0.0, "curve offset")?
+			if abs(style.offset)>1000.0 { fail("curve offset must be within +/-1000") }
+		}
+	}
+	let points = curves.curve(given, style)?
+	return Sampled { points: points, far: curves.lengths(points, style.closed==1), closed: style.closed==1 }
+}
+
+fn _beside(c: solids.Vec3, a, b: f32, dims: int) -> solids.Vec3 {
+	let away = dims==2 ? solids.Vec3 { x: a, y: b, z: 0.0 } : solids.Vec3 { x: a, y: 0.0, z: b }
+	return mesh_edit.plus(c, away)
+}
+
+fn _is_smooth(spec: data.Node) -> bool {
+	if spec.kind!=data.OBJECT { return false }
+	let type = data.text_in(spec, "type", "polyline")
+	return type=="catmullRom"||type=="bezier"||type=="circle"||type=="polyline"&&data.has_name(spec, "round")
+}
+
+fn _size(v: data.Node, what: str) -> curves.Flat! {
+	if v.kind==data.NOTHING { return curves.Flat { x: 1.0, y: 1.0 } }
+	if v.kind==data.NUMBER {
+		let s = answer.small_of(v, 1.0, what)?
+		if !(s>0.0) { fail(what+" must be positive") }
+		return curves.Flat { x: s, y: s }
+	}
+	if v.kind!=data.LIST||len(v.items)!=2 { fail(what+" must be a number or [x, y]") }
+	let x = answer.small_of(v.items[0], 1.0, what)?
+	let y = answer.small_of(v.items[1], 1.0, what)?
+	if !(x>0.0&&y>0.0) { fail(what+" must be positive") }
+	return curves.Flat { x, y }
+}
+
+struct _Profile {
+	points: [curves.Flat] // against the clock if closed
+	closed: bool
+}
+
+fn _profile(spec: data.Node, closed: bool) -> _Profile! {
+	let c = sample(spec, 2, closed)?
+	let n = len(c.points)
+	if n<(c.closed ? 3 : 2)||n>_MOST_PROFILE { fail("profile needs 3..512 samples") }
+	let p = map(c.points, q => curves.Flat { x: q.x, y: q.y })
+	if !c.closed { return _Profile { points: p, closed: false } }
+	var twice: f32 = 0.0
+	for i in 0..n {
+		let u = p[i]
+		let v = p[(i+1)%n]
+		twice += u.x*v.y-u.y*v.x
+	}
+	let area: f32 = twice*0.5
+	if !(abs(area)>1e-9) { fail("profile has zero area") }
+	return _Profile { points: area<0.0 ? map(range(0, n), i => p[n-1-i]) : p, closed: true }
+}
+
+// `straight` is a path of two points, or empty.
+fn sweep(s: data.Node, straight: [solids.Vec3]) -> mesh_edit.Surface! {
+	let p = _profile(data.member(s, "profile"), true)?
+	let path = data.member(s, "path")
+	var way = Sampled { points: straight, far: [], closed: false }
+	if len(straight)>0 { way.far = [0.0, solids.length(solids.less(straight[1], straight[0]))] } else {
+		if path.kind==data.NOTHING { fail("sweep needs a path") }
+		way = sample(path, 3, false)?
+	}
+	if len(way.points)<(way.closed ? 3 : 2) { fail("sweep path needs at least 2 points (3 when closed)") }
+	let twist: f32 = answer.small(s, "twist", 0.0)?*_PI/180.0
+	// one size, or that at the start and that at the end
+	let size = data.member(s, "scale")
+	let two = size.kind==data.LIST&&len(size.items)==2&&(size.items[0].kind==data.LIST||size.items[0].kind==data.NUMBER)
+	let first = _size(two ? size.items[0] : size, "scale")?
+	let last = two ? _size(size.items[1], "scale")? : first
+	let fixed = data.has_name(s, "up")
+	let up = vec(answer.vector_as(s, "up", vec3(0.0, 1.0, 0.0), "up")?)
+	if fixed&&!(solids.length(up)>1e-6) { fail("up must be nonzero") }
+	let smooth = flag(s, "smooth", _is_smooth(data.member(s, "profile"))||_is_smooth(path))?
+	let caps = p.closed&&!way.closed&&flag(s, "caps", true)?
+	return curves.sweep(p.points, way.points, way.far, curves.Sweep {
+		twist: twist, first: first, last: last, up: up, fixed: fixed ? 1 : 0, open_outline: p.closed ? 0 : 1, closed_path: way.closed ? 1 : 0, smooth: smooth ? 1 : 0, caps: caps ? 1 : 0,
+	})
+}
+
+fn _turn(degrees: vec3) -> shapes.Turn {
+	let k: f32 = _PI/180.0
+	let x = shapes.around(vec(vec3(1.0, 0.0, 0.0)), degrees.x*k)
+	let y = shapes.around(vec(vec3(0.0, 1.0, 0.0)), degrees.y*k)
+	let z = shapes.around(vec(vec3(0.0, 0.0, 1.0)), degrees.z*k)
+	return shapes.after(shapes.after(y, x), z)
+}
+
+fn loft(s: data.Node) -> mesh_edit.Surface! {
+	let given = data.member(s, "sections")
+	if given.kind!=data.LIST||len(given.items)<2||len(given.items)>64 { fail("loft needs 2..64 sections") }
+	let sections: [curves.Section] = []
+	let outlines: [curves.Flat] = []
+	var closed = true
+	var most = 0
+	for i in 0..len(given.items) {
+		let x = given.items[i]
+		if x.kind!=data.OBJECT { fail("loft section must be an object") }
+		let p = _profile(data.member(x, "profile"), true)?
+		let at = answer.vector_as(x, "at", vec3(0.0, 0.0, f32(i)), "section at")?
+		let q = _turn(answer.vector_as(x, "rotate", vec3(0.0, 0.0, 0.0), "section rotate")?)
+		push(sections, curves.Section { at: vec(at), x: q.x, y: q.y, z: q.z, w: q.w, size: _size(data.member(x, "scale"), "section scale")?, points: len(p.points) })
+		if i>0&&p.closed!=closed { fail("loft sections must all be closed or all open") }
+		closed = p.closed
+		most = max(most, len(p.points))
+		for v in p.points { push(outlines, v) }
+	}
+	let least = closed ? 3 : 2
+	let count = answer.whole(s, "samples", max(most, least))
+	if count<least||count>_MOST_PROFILE { fail("loft samples outside 3..512") }
+	let smooth = flag(s, "smooth", true)?
+	let steps = smooth&&len(sections)>2 ? answer.whole(s, "steps", 8) : 1
+	if steps<1||steps>64 { fail("loft steps outside 1..64") }
+	let shaded = flag(s, "smoothNormals", smooth)?
+	let caps = closed&&flag(s, "caps", true)?
+	return curves.loft(outlines, sections, curves.Loft { samples: count, steps: steps, open_outline: closed ? 0 : 1, smooth: shaded ? 1 : 0, caps: caps ? 1 : 0 })
+}
+
+fn lathe(s: data.Node) -> mesh_edit.Surface! {
+	let given = data.member(s, "profile")
+	var spec = given
+	if given.kind==data.OBJECT&&data.text_in(given, "type", "")=="catmullRom"&&!data.has_name(given, "axisEnds") {
+		spec = data.Node { kind: data.OBJECT, text: "", names: copy(given.names), items: copy(given.items) }
+		data.put(spec, "axisEnds", data.Node { kind: data.TRUTH, text: "true", names: [], items: [] })
+	}
+	let p = _profile(spec, false)?
+	for q in p.points { if q.x<0.0 { fail("lathe radius must be nonnegative") } }
+	let segments = answer.whole(s, "segments", 24)
+	if segments<3||segments>256 { fail("segments outside limits") }
+	let angle = answer.small(s, "angle", 360.0)?
+	if !(angle>0.0&&angle<=360.0) { fail("angle outside (0, 360]") }
+	let full = angle>=360.0
+	let smooth = flag(s, "smooth", _is_smooth(given))?
+	let caps = !full&&flag(s, "caps", true)?
+	return curves.lathe(p.points, curves.Lathe { segments: segments, angle: angle*_PI/180.0, full: full ? 1 : 0, open_outline: p.closed ? 0 : 1, smooth: smooth ? 1 : 0, caps: caps ? 1 : 0 })
+}

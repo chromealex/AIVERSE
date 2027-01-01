@@ -1,0 +1,347 @@
+// Trees, bushes and rocks as documents of models.
+
+use math
+use model_text
+use solids
+
+const _BARK = "bark"
+const _LEAVES = "leaves"
+const _CANOPY = "canopy"
+const _STEMS = "stems"
+const _STONE = "stone"
+const _MOST_SEGMENTS = 3000
+const _MOST_CARDS = 2500
+
+const _BROADLEAF = 0
+const _CONIFER = 1
+const _LOW_POLY = 2
+const _BARE = 3
+
+fn _vec(x, y, z: f32) -> solids.Vec3 {
+	return model_text.vec(x, y, z)
+}
+
+// As solids.unit, but it divides, as the engine does for the meshes of the parts.
+fn _unit(a: solids.Vec3) -> solids.Vec3 {
+	let long = solids.length(a)
+	return long>0.000000000001 ? _vec(a.x/long, a.y/long, a.z/long) : _vec(0.0, 1.0, 0.0)
+}
+
+// At a right angle to `d`, turned around it.
+fn _beside(d: solids.Vec3, turn: f32) -> solids.Vec3 {
+	let a = _unit(d)
+	let u = _unit(solids.cross(abs(a.y)<0.99 ? _vec(0.0, 1.0, 0.0) : _vec(1.0, 0.0, 0.0), a))
+	return _blend(u, solids.cross(a, u), turn)
+}
+
+// From a towards b by an angle.
+fn _blend(a, b: solids.Vec3, angle: f32) -> solids.Vec3 {
+	let c = math.cos(angle)
+	let s = math.sin(angle)
+	return _vec(a.x*c+b.x*s, a.y*c+b.y*s, a.z*c+b.z*s)
+}
+
+struct _Tree {
+	m: model_text.Draft
+	d: model_text.Dice
+	style, levels, children: int
+	spread, bend, leaf_size, leaf_density: f32
+	tips: [solids.Vec3]
+}
+
+fn _any_turn(d: model_text.Dice) -> f32 {
+	return model_text.between(d, 0.0, 2.0*model_text.PI)
+}
+
+fn _leaves(t: _Tree, p, way: solids.Vec3, scale: f32) {
+	if t.style!=_BROADLEAF { return }
+	let d = t.d
+	let n = max(1, int(math.round(t.leaf_density*2.0*model_text.between(d, 0.6, 1.4))))
+	for _ in 0..n {
+		if model_text.count(t.m, model_text.CARDS, _LEAVES)>=_MOST_CARDS { return }
+		let x = p.x+model_text.between(d, -0.3, 0.3)*scale
+		let y = p.y+model_text.between(d, -0.15, 0.25)*scale
+		let z = p.z+model_text.between(d, -0.3, 0.3)*scale
+		let side = way.x*0.5+model_text.between(d, -0.3, 0.3)
+		let up = _unit(_vec(side, 1.0, way.z*0.5+model_text.between(d, -0.3, 0.3)))
+		let size = t.leaf_size*model_text.between(d, 0.75, 1.25)*max(0.5, scale)
+		model_text.card(t.m, _LEAVES, _vec(x, y, z), up, size, _any_turn(d))
+	}
+}
+
+// One branch with all that grows on it.
+fn _grow(t: _Tree, start, way: solids.Vec3, long, wide, narrow: f32, level: int) {
+	let trunk = level==0
+	let last = level==t.levels
+	let pieces = trunk ? 6 : 4
+	let d = t.d
+	var p = start
+	var dir = _unit(way)
+	let up: f32 = t.style==_BARE ? 0.05 : trunk ? 0.25 : 0.12
+	// The branches start on the upper pieces.
+	let first = trunk ? 2 : 1
+	let count = last ? 0 : trunk ? t.children+1 : t.children
+	let at = array(pieces, 0)
+	for k in 0..count { at[min(pieces-1, first+int((f32(k)+model_text.between(d, 0.0, 0.9))*f32(pieces-first)/f32(count)))] += 1 }
+	for s in 0..pieces {
+		if model_text.count(t.m, model_text.TUBES, _BARK)>=_MOST_SEGMENTS { return }
+		let from = f32(s)/f32(pieces)
+		let a = wide+(narrow-wide)*from
+		let b = wide+(narrow-wide)*(f32(s+1)/f32(pieces))
+		let x = dir.x+model_text.between(d, -t.bend, t.bend)*0.5
+		let y = dir.y+model_text.between(d, -t.bend, t.bend)*0.3+up*(trunk ? 1.0 : 0.5)
+		dir = _unit(_vec(x, y, dir.z+model_text.between(d, -t.bend, t.bend)*0.5))
+		if !trunk&&t.style!=_BARE { dir = _unit(_vec(dir.x, dir.y-0.04*f32(level), dir.z)) }
+		let q = _vec(p.x+dir.x*long/f32(pieces), p.y+dir.y*long/f32(pieces), p.z+dir.z*long/f32(pieces))
+		model_text.tube(t.m, _BARK, p, q, a, b)
+		for _ in 0..at[s] {
+			let turn = _any_turn(d)
+			let open = t.spread*model_text.between(d, 0.7, 1.2)
+			let branch = _blend(dir, _beside(dir, turn), open)
+			_grow(t, q, branch, long*model_text.between(d, 0.45, 0.65)*(1.1-from*0.5), b*0.6, max(0.004, b*0.12), level+1)
+		}
+		if last&&s>=pieces/2 { _leaves(t, q, dir, 1.0) }
+		p = q
+	}
+	push(t.tips, p)
+	if last { _leaves(t, p, dir, 1.2) }
+}
+
+fn _seed(d: model_text.Dice) -> str {
+	return str(model_text.whole(d, 0, 999999))
+}
+
+fn tree(m: model_text.Draft, v: {str: f32}, d: model_text.Dice) {
+	let high = v["height"]
+	let wide = v["trunkRadius"]
+	let style = int(v["style"])
+	model_text.material(m, _BARK, model_text.varied_of(d, [_vec(0.36, 0.27, 0.2), _vec(0.45, 0.4, 0.34), _vec(0.28, 0.22, 0.18), _vec(0.75, 0.74, 0.7)], 0.08), 0.9, 0.0)
+	let leaf = model_text.varied_of(d, [_vec(0.25, 0.45, 0.16), _vec(0.35, 0.52, 0.2), _vec(0.18, 0.36, 0.14), _vec(0.5, 0.55, 0.18), _vec(0.62, 0.4, 0.12)], 0.1)
+	if style==_CONIFER {
+		_conifer(m, d, high, wide)
+		return
+	}
+	if style==_BROADLEAF { model_text.material(m, _LEAVES, leaf, 0.7, 0.0) }
+	let levels = int(v["levels"])
+	let t = _Tree { m: m, d: d, style: style, levels: levels, children: _fitting(levels, int(v["branches"])), spread: v["spread"], bend: v["gnarl"], leaf_size: v["leafSize"], leaf_density: v["leafDensity"], tips: [] }
+	let x = model_text.between(d, -0.08, 0.08)
+	let way = _vec(x, 1.0, model_text.between(d, -0.08, 0.08))
+	_grow(t, _vec(0.0, 0.0, 0.0), way, high*(style==_LOW_POLY ? 0.6 : 0.55), wide, wide*0.5, 0)
+	if style==_LOW_POLY {
+		model_text.material(m, _CANOPY, leaf, 0.8, 0.0)
+		var top = high*0.65
+		for p in t.tips { top = max(top, p.y) }
+		_canopy(m, d, high, top)
+	}
+}
+
+// Fewer branches if else the last ones would get no pieces.
+fn _fitting(levels, wanted: int) -> int {
+	var n = wanted
+	while n>2 {
+		var pieces = 6
+		var branches = n+1
+		for _ in 0..levels {
+			pieces += 4*branches
+			branches = branches*n
+		}
+		if pieces<=_MOST_SEGMENTS { break }
+		n--
+	}
+	return n
+}
+
+// A few balls with dents around the top of the branches.
+fn _canopy(m: model_text.Draft, d: model_text.Dice, high, top: f32) {
+	let radius = high*0.26
+	let middle = max(top-radius*0.7, high*0.55)
+	for i in 0..model_text.whole(d, 4, 7) {
+		let first = i==0
+		let a = _any_turn(d)
+		var out: f32 = 0.0
+		var up: f32 = 0.0
+		if !first {
+			out = model_text.between(d, 0.45, 0.8)
+			up = model_text.between(d, -0.35, 0.45)*radius
+		}
+		let at = _vec(math.cos(a)*radius*out, middle+up, math.sin(a)*radius*out)
+		let size = radius*(first ? 0.85 : model_text.between(d, 0.5, 0.7))
+		push(m.nodes, _node("blob"+str(i), _CANOPY, ["translation", model_text.place(at), "geometry", _ball(d, 9, size, radius*0.12, 1.5/radius)]))
+	}
+}
+
+fn _node(name, material: str, rest: [str]) -> str {
+	let pairs = ["id", model_text.text(name), "material", model_text.text(material)]
+	for x in rest { push(pairs, x) }
+	return model_text.object(pairs)
+}
+
+fn _ball(d: model_text.Dice, segments: int, radius, dent, often: f32) -> str {
+	let dents = model_text.object(["kind", model_text.text("displace"), "octaves", "2", "amplitude", model_text.number(dent), "frequency", model_text.number(often), "seed", _seed(d)])
+	return model_text.object(["kind", model_text.text("sphere"), "segments", str(segments), "rings", "6", "modifiers", model_text.list([dents]), "radius", model_text.number(radius)])
+}
+
+// A straight trunk through cones that stand in each other.
+fn _conifer(m: model_text.Draft, d: model_text.Dice, high, wide: f32) {
+	model_text.material(m, "needles", model_text.varied(d, _vec(0.16, 0.32, 0.17), 0.12), 0.85, 0.0)
+	let x = model_text.between(d, -0.05, 0.05)*high
+	model_text.tube(m, _BARK, _vec(0.0, 0.0, 0.0), _vec(x, high*0.97, model_text.between(d, -0.05, 0.05)*high), wide, wide*0.1)
+	let n = min(max(int(math.round(high/1.3)), 3), 9)
+	let crown = high*model_text.between(d, 0.18, 0.26)
+	for i in 0..n {
+		let f = f32(i)/f32(n)
+		let h = high*0.75/f32(n)*1.7
+		let left = model_text.between(d, -0.03, 0.03)*high
+		let at = _vec(left, high*(0.22+0.7*f)+h*0.5-h*0.3, model_text.between(d, -0.03, 0.03)*high)
+		let radius = crown*(1.1-f*0.85)*model_text.between(d, 0.9, 1.1)
+		let dents = model_text.object(["kind", model_text.text("displace"), "amplitude", model_text.number(crown*0.06), "frequency", model_text.number(3.0/crown), "seed", _seed(d), "octaves", "2"])
+		let cone = model_text.object(["kind", model_text.text("cone"), "radius", model_text.number(radius), "height", model_text.number(h), "segments", "10", "modifiers", model_text.list([dents])])
+		push(m.nodes, _node("tier"+str(i), "needles", ["translation", model_text.place(at), "geometry", cone]))
+	}
+}
+
+fn bush(m: model_text.Draft, v: {str: f32}, d: model_text.Dice) {
+	let radius = v["radius"]
+	let high = v["height"]
+	model_text.material(m, _STEMS, model_text.varied(d, _vec(0.35, 0.28, 0.2), 0.1), 0.9, 0.0)
+	let leaf = model_text.varied_of(d, [_vec(0.22, 0.42, 0.16), _vec(0.3, 0.48, 0.2), _vec(0.4, 0.45, 0.15), _vec(0.5, 0.25, 0.2)], 0.1)
+	m.sides = 5
+	for _ in 0..model_text.whole(d, 4, 8) {
+		let a = _any_turn(d)
+		let lean = model_text.between(d, 0.2, 0.7)
+		let top = _vec(math.cos(a)*radius*lean, high*model_text.between(d, 0.6, 0.9), math.sin(a)*radius*lean)
+		let knee = _vec(top.x*0.5, top.y*0.55, top.z*0.5)
+		model_text.tube(m, _STEMS, _vec(0.0, 0.0, 0.0), knee, 0.025*radius+0.01, 0.018*radius+0.006)
+		model_text.tube(m, _STEMS, knee, top, 0.018*radius+0.006, 0.004)
+	}
+	if int(v["style"])==1 {
+		model_text.material(m, _CANOPY, leaf, 0.8, 0.0)
+		_balls(m, d, radius, high)
+		return
+	}
+	model_text.material(m, _LEAVES, leaf, 0.7, 0.0)
+	for _ in 0..min(max(int(math.round(28.0*v["density"]*radius*high)), 6), 1500) {
+		// In a flat dome, more of them near its outside.
+		let a = _any_turn(d)
+		let e = math.acos(model_text.between(d, 0.0, 1.0))
+		let k = f32(math.pow(f64(model_text.between(d, 0.35, 1.0)), 1.0/3.0))
+		let c = _vec(math.cos(a)*math.sin(e)*radius*k, high*0.2+math.cos(e)*(high*0.8)*k, math.sin(a)*math.sin(e)*radius*k)
+		let size = v["leafSize"]*model_text.between(d, 0.7, 1.3)
+		model_text.card(m, _LEAVES, _vec(c.x, max(c.y, size*0.72), c.z), _unit(_vec(c.x*0.4, 1.0, c.z*0.4)), size, _any_turn(d))
+	}
+}
+
+fn _balls(m: model_text.Draft, d: model_text.Dice, radius, high: f32) {
+	for i in 0..model_text.whole(d, 3, 5) {
+		let a = _any_turn(d)
+		var out: f32 = 0.0
+		var size: f32 = 0.75
+		if i>0 {
+			out = model_text.between(d, 0.3, 0.55)*radius
+			size = model_text.between(d, 0.45, 0.65)
+		}
+		size = min(size*radius, high*0.55)
+		let at = _vec(math.cos(a)*out, max(size*1.18, high-size*1.1), math.sin(a)*out)
+		push(m.nodes, model_text.object(["material", model_text.text(_CANOPY), "geometry", _ball(d, 8, size, size*0.14, 1.6/size), "id", model_text.text("blob"+str(i)), "translation", model_text.place(at)]))
+	}
+}
+
+const _SLAB = 1
+const _SPIRE = 2
+const _CLUSTER = 3
+
+struct _Rock {
+	geometry: str
+	lift: f32 // puts its flat bottom on y = 0
+}
+
+// One step of a body made of distances, such as "op" plane.
+fn _field(name, op: str, rest: [str]) -> str {
+	let pairs = ["id", model_text.text(name), "op", model_text.text(op)]
+	for x in rest { push(pairs, x) }
+	return model_text.object(pairs)
+}
+
+fn _joined(name, op, a, b: str, soft: f32) -> str {
+	return _field(name, op, ["a", model_text.text(a), "b", model_text.text(b), "k", model_text.number(soft)])
+}
+
+// An egg with lumps and flat cuts.
+fn _rock(d: model_text.Dice, v: {str: f32}, size: f32, style: int) -> _Rock {
+	var y = size*model_text.between(d, 0.55, 0.8)
+	var s = _vec(size, y, size*model_text.between(d, 0.7, 1.0))
+	if style==_SLAB {
+		y = size*model_text.between(d, 0.22, 0.35)
+		s = _vec(size, y, size*model_text.between(d, 0.6, 0.9))
+	} else if style==_SPIRE {
+		let x = size*model_text.between(d, 0.45, 0.6)
+		y = size*model_text.between(d, 1.4, 2.2)
+		s = _vec(x, y, size*model_text.between(d, 0.45, 0.6))
+	}
+	let fields = [_field("body", "ellipsoid", ["center", "[0,0,0]", "size", model_text.place(s)])]
+	var root = "body"
+	for i in 0..int(v["lumps"]) {
+		let name = "lump"+str(i)
+		let cx = model_text.between(d, -0.3, 0.3)*s.x
+		let cy = model_text.between(d, -0.1, 0.25)*s.y
+		let c = _vec(cx, cy, model_text.between(d, -0.3, 0.3)*s.z)
+		let sx = s.x*model_text.between(d, 0.45, 0.75)
+		let sy = s.y*model_text.between(d, 0.45, 0.75)
+		let lump = _vec(sx, sy, s.z*model_text.between(d, 0.45, 0.75))
+		push(fields, _field(name, "ellipsoid", ["center", model_text.place(c), "size", model_text.place(lump)]))
+		push(fields, _joined("u"+str(i), "smoothUnion", root, name, size*0.12))
+		root = "u"+str(i)
+	}
+	for i in 0..int(v["facets"]) {
+		// A plane is full below; (0, 1, 0) turned around x, then z looks out of it.
+		var rx = model_text.between(d, -1.3, 1.3)
+		if model_text.chance(d, 0.5) { rx = rx+model_text.PI }
+		let rz = model_text.between(d, -1.3, 1.3)
+		let n = _vec(-math.sin(rz)*math.cos(rx), math.cos(rz)*math.cos(rx), math.sin(rx))
+		// How far the egg goes that way; a part of that is cut off.
+		let whole = 0.5*math.sqrt(n.x*n.x*s.x*s.x+n.y*n.y*s.y*s.y+n.z*n.z*s.z*s.z)
+		let far = whole*model_text.between(d, 0.55, 0.8)
+		let name = "cut"+str(i)
+		push(fields, _field(name, "plane", ["center", model_text.place(solids.times(n, far)), "rotation", model_text.numbers([rx, 0.0, rz])]))
+		push(fields, _joined("c"+str(i), "smoothIntersect", root, name, size*0.035))
+		root = "c"+str(i)
+	}
+	let rough = v["roughness"]
+	if rough>0.0 {
+		push(fields, _field("rough", "noise", ["input", model_text.text(root), "frequency", model_text.number(2.2/size), "amplitude", model_text.number(rough*size), "seed", _seed(d)]))
+		root = "rough"
+	}
+	let bottom = -s.y*0.3
+	push(fields, _field("ground", "plane", ["center", model_text.numbers([0.0, bottom, 0.0]), "rotation", model_text.numbers([model_text.PI, 0.0, 0.0])]))
+	push(fields, _field("rock", "intersect", ["a", model_text.text(root), "b", model_text.text("ground")]))
+	let room = 1.25+rough*2.0
+	let low = _vec(-s.x*0.5*room, bottom-size*0.02, -s.z*0.5*room)
+	let high = _vec(s.x*0.5*room, s.y*0.5*room, s.z*0.5*room)
+	let geometry = model_text.object([
+		"kind", model_text.text("volumeCsg"), "resolution", str(int(v["resolution"])),
+		"min", model_text.place(low), "max", model_text.place(high),
+		"fields", model_text.list(fields), "root", model_text.text("rock")
+	])
+	return _Rock { geometry: geometry, lift: -bottom }
+}
+
+fn rock(m: model_text.Draft, v: {str: f32}, d: model_text.Dice) {
+	let style = int(v["style"])
+	model_text.material(m, _STONE, model_text.varied_of(d, [_vec(0.5, 0.49, 0.47), _vec(0.58, 0.53, 0.46), _vec(0.42, 0.41, 0.4), _vec(0.55, 0.45, 0.38)], 0.07), 0.95, 0.0)
+	let n = style==_CLUSTER ? model_text.whole(d, 3, 5) : 1
+	for i in 0..n {
+		// The others of a cluster are smaller and lie around the first.
+		let size = v["size"]*(i==0 ? 1.0 : model_text.between(d, 0.35, 0.65))
+		let shape = style!=_CLUSTER ? style : i==0 ? 0 : model_text.whole(d, 0, 1)
+		let r = _rock(d, v, size, shape)
+		let a = _any_turn(d)
+		let out: f32 = i==0 ? 0.0 : v["size"]*model_text.between(d, 0.55, 0.85)
+		let turn = _any_turn(d)*0.5
+		let name = n==1 ? "rock" : "rock"+str(i)
+		push(m.nodes, _node(name, _STONE, [
+			"translation", model_text.place(_vec(math.cos(a)*out, r.lift, math.sin(a)*out)),
+			"rotation", model_text.numbers([0.0, math.sin(turn), 0.0, math.cos(turn)]),
+			"geometry", r.geometry
+		]))
+	}
+}

@@ -1,0 +1,78 @@
+// ECHO: who hears what through rooms and doors (libraries/include/nemilib/world/EchoEcs.h). Not the sound that is played.
+use ecs
+use graphs
+use processes
+
+const LOUDEST: long = 1000000
+
+@c value struct EchoZone { on: bool }
+
+@c value struct EchoPortal {
+	source, target: ecs.Entity
+	loss: long
+	both_ways, on: bool
+}
+
+@c value struct EchoEmitter {
+	zone: ecs.Entity
+	loudness: long
+	on: bool
+}
+
+@c value struct EchoReceiver {
+	zone: ecs.Entity
+	threshold: long
+	on: bool
+}
+
+@c value struct EchoHearing {
+	source: ecs.Entity
+	loudness: long // -1 for nothing
+	tick: u32
+	audible, valid: bool
+}
+
+// Writes all of `hearings`. False if there are too many zones, doors or sounds: then nobody hears anything.
+fn propagate(zones: ecs.Column[EchoZone], portals: ecs.Column[EchoPortal], emitters: ecs.Column[EchoEmitter], receivers: ecs.Column[EchoReceiver], hearings: ecs.Column[EchoHearing], tick: long) -> bool {
+	for i in 0..len(hearings.data) { hearings.data[i] = EchoHearing { source: ecs.nobody(), loudness: -1, tick: u32(tick), audible: false, valid: false } }
+	let n = len(zones.owner)
+	if n>4096||len(portals.owner)>16384||len(emitters.owner)>256 { return false }
+	let near: [[graphs.Edge]] = []
+	for _ in 0..n { push(near, []) }
+	for p in portals.data {
+		let a = _zone(zones, p.source)
+		let b = _zone(zones, p.target)
+		if !p.on||!processes.within(p.loss, LOUDEST)||a<0||b<0 { continue }
+		push(near[a], graphs.Edge { to: b, cost: p.loss })
+		if p.both_ways { push(near[b], graphs.Edge { to: a, cost: p.loss }) }
+	}
+	// The loudest is the one with the least cost, at equal loudness the one with the smallest entity.
+	let sources: [graphs.Source] = []
+	for i in 0..len(emitters.owner) {
+		let e = emitters.data[i]
+		let z = _zone(zones, e.zone)
+		if !e.on||e.loudness<=0||e.loudness>LOUDEST||z<0 { continue }
+		push(sources, graphs.Source { vertex: z, cost: LOUDEST-e.loudness, id: long(emitters.owner[i].gen)<<32|long(emitters.owner[i].index) })
+	}
+	if let found = graphs.nearest(near, sources, LOUDEST-1) {
+		for i in 0..len(hearings.owner) {
+			let r = ecs.row(receivers, hearings.owner[i])
+			if r<0||!receivers.data[r].on||!processes.within(receivers.data[r].threshold, LOUDEST) { continue }
+			let z = _zone(zones, receivers.data[r].zone)
+			if z<0 { continue }
+			hearings.data[i].valid = true
+			let loudness = LOUDEST-found.distance[z]
+			if found.id[z]<0||loudness<receivers.data[r].threshold { continue }
+			hearings.data[i].audible = true
+			hearings.data[i].source = ecs.Entity { index: int(found.id[z]&0xffffffff), gen: int(found.id[z]>>32) }
+			hearings.data[i].loudness = loudness
+		}
+		return true
+	}
+	return false
+}
+
+fn _zone(zones: ecs.Column[EchoZone], e: ecs.Entity) -> int {
+	let r = ecs.row(zones, e)
+	return r>=0&&zones.data[r].on ? r : -1
+}

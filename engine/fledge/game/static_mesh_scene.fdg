@@ -1,0 +1,55 @@
+// GPU-TWIN: exempt, level-load decoding of a single baked static mesh.
+// Vertices pass through the selected simulation number before geometry.
+use data_fields as fields
+use game_data as data
+use game/num
+use navigation/mesh
+use navigation/ground
+
+fn _coordinate(n:data.Node) -> f64! {
+	if n.kind!=data.NUMBER { fail("invalid mesh coordinate") }
+	let v=fields.number(n,num.zero())?
+	if v<num.of(-100000)||v>num.of(100000) { fail("invalid mesh coordinate") }
+	return num.float(v)
+}
+
+fn _vertex(points:[mesh.Vec],n:data.Node) -> mesh.Vec! {
+	// Json::integer reports numeric errors before checking integral spelling.
+	if contains(n.text,".")||contains(n.text,"e")||contains(n.text,"E") {
+		fields.number(n,num.zero())?
+		fail("invalid static mesh index")
+	}
+	let i=fields.whole(n,-1)?
+	if i<0||i>=len(points) { fail("invalid static mesh index") }
+	return points[i]
+}
+
+fn triangles(scene:data.Node) -> [ground.Triangle]! {
+	let bodies=data.member(scene,"bodies")
+	if bodies.kind!=data.LIST||len(bodies.items)!=1 { fail("expected one static mesh") }
+	let body=bodies.items[0]
+	if data.text_in(body,"id","")==""||data.text_in(body,"motion","")!="static"||data.text_in(body,"shape","")!="mesh"||
+		data.has_name(body,"position")||data.has_name(body,"axis")||data.has_name(body,"angle")||fields.flag_in(body,"sensor",false) {
+		fail("expected a static mesh with baked coordinates")
+	}
+	let v=data.member(body,"vertices")
+	let ix=data.member(body,"indices")
+	if v.kind!=data.LIST||len(v.items)<3||len(v.items)>65536||ix.kind!=data.LIST||len(ix.items)==0||len(ix.items)%3!=0||len(ix.items)/3>131072 {
+		fail("invalid static mesh size")
+	}
+	let points:[mesh.Vec]=[]
+	for p in v.items {
+		if p.kind!=data.LIST||len(p.items)!=3 { fail("expected a three-component vertex") }
+		let x=_coordinate(p.items[0])?
+		let y=_coordinate(p.items[1])?
+		push(points,mesh.vec(x,y,_coordinate(p.items[2])?))
+	}
+	let out:[ground.Triangle]=[]
+	for i in 0..len(ix.items)/3 {
+		let a=_vertex(points,ix.items[3*i])?
+		let b=_vertex(points,ix.items[3*i+1])?
+		let c=_vertex(points,ix.items[3*i+2])?
+		push(out,ground.Triangle {a,b,c,area:0})
+	}
+	return out
+}

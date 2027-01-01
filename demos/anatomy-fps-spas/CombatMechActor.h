@@ -28,10 +28,7 @@ struct MechOutcomeSummary {
 
 class CombatMechActor final : public IRangeTarget {
 public:
-    static constexpr float kPi = 3.14159265f;
-    static constexpr float kTwoPi = 6.2831853f;
     static constexpr float kBaseMoveSpeed = 1.35f;
-    static constexpr float kCollisionRadius = 0.95f;
 
     bool init(gfx::Device& device,
               const SchismMaterialBank& bank,
@@ -92,9 +89,8 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::CombatMech;
         st.displayName = "Combat Mech (Mk-IV)";
-        st.stateTag = isObliterated() ? "WRECKED"
-            : (dead_ ? (isRagdollActive() ? "DESTROYED/TOPPL" : "DESTROYED")
-                : (isRagdollActive() ? "TOPPLED" : (poseCtrl_.speedMultiplier() < 0.9f ? "LIMPING" : "OPERATIONAL")));
+        st.stateTag = called::text(nemi_anatomy_state(1, int(dead_) | int(isRagdollActive()) << 1 |
+                                                             int(poseCtrl_.speedMultiplier() < 0.9f) << 4 | int(isObliterated()) << 5));
         st.woundOrShardCount = debris_.armorHoleCount() + debris_.detachedPartCount();
         st.locomotionMilli = static_cast<int32_t>(std::round(poseCtrl_.speedMultiplier() * 1000.0f));
         st.supportActive = (anatomy_.zones.contains(5) && anatomy_.zones.at(5).isAlive() ? 1 : 0) +
@@ -180,11 +176,10 @@ public:
         return res;
     }
 
-    template <typename SlideFn>
     void update(float dt, const render::float3& playerPos, EnemyBehaviorMode behavior,
-                SchismPhysicsWorld* physWorld, SlideFn&& slideOnYard) {
+                SchismPhysicsWorld* physWorld, const SofArenaLevel& level) {
         if (!rigBundle_.model) return;
-        const float moveRatio = stepMovement(dt, playerPos, behavior, std::forward<SlideFn>(slideOnYard));
+        const float moveRatio = stepMovement(dt, playerPos, behavior, level);
         render::bindPose(*rigBundle_.model, pose_);
         poseCtrl_.evaluatePose(dt, *rigBundle_.model, bodyFrameMatrix(), moveRatio, pose_);
         render::worldMatrices(*rigBundle_.model, pose_, liveNodeWorld_);
@@ -216,44 +211,10 @@ public:
     }
 
 private:
-    void steerYaw(float dx, float dz, float rate, float dt) noexcept {
-        float diff = std::atan2(dx, dz) - yawRad_;
-        while (diff > kPi) diff -= kTwoPi;
-        while (diff < -kPi) diff += kTwoPi;
-        yawRad_ += diff * std::min(1.0f, dt * rate);
-    }
-
-    template <typename SlideFn>
-    float stepMovement(float dt, const render::float3& playerPos, EnemyBehaviorMode behavior, SlideFn&& slideOnYard) {
+    float stepMovement(float dt, const render::float3& playerPos, EnemyBehaviorMode behavior, const SofArenaLevel& level) {
         if (dead_ || poseCtrl_.isToppling()) return 0.0f;
-        const float speed = kBaseMoveSpeed * poseCtrl_.speedMultiplier();
-        if (behavior == EnemyBehaviorMode::StandTarget) {
-            const render::float3 toP = playerPos - worldPos_;
-            if (std::hypot(toP.x, toP.z) > 0.1f) steerYaw(toP.x, toP.z, 2.8f, dt);
-            return 0.0f;
-        }
-        if (behavior == EnemyBehaviorMode::PatrolYard && speed > 0.1f) {
-            patrolPhase_ += dt * 0.42f * poseCtrl_.speedMultiplier();
-            const render::float3 d{homePos_.x + std::sin(patrolPhase_) * 2.2f - worldPos_.x, 0.0f,
-                                   homePos_.z + std::cos(patrolPhase_ * 0.7f) * 1.4f - worldPos_.z};
-            const float dist = std::hypot(d.x, d.z);
-            if (dist > 0.12f) {
-                steerYaw(d.x, d.z, 2.5f, dt);
-                worldPos_ = slideOnYard({worldPos_.x + (d.x / dist) * speed * dt, 0.0f,
-                                         worldPos_.z + (d.z / dist) * speed * dt}, kCollisionRadius);
-                return 1.0f;
-            }
-        } else if (behavior == EnemyBehaviorMode::AdvanceToPlayer && speed > 0.1f) {
-            const render::float3 toP = playerPos - worldPos_;
-            const float dist = std::hypot(toP.x, toP.z);
-            if (dist > 0.1f) steerYaw(toP.x, toP.z, 3.0f, dt);
-            if (dist > 3.2f) {
-                worldPos_ = slideOnYard({worldPos_.x + (toP.x / dist) * speed * dt, 0.0f,
-                                         worldPos_.z + (toP.z / dist) * speed * dt}, kCollisionRadius);
-                return 1.0f;
-            }
-        }
-        return 0.0f;
+        const float ease = poseCtrl_.speedMultiplier();
+        return level.walk(1, behavior, playerPos, homePos_, kBaseMoveSpeed * ease, ease, dt, worldPos_, yawRad_, patrolPhase_) ? 1.0f : 0.0f;
     }
 
     void processDetachedPartsAndOil(const lib::mechanics::AnatomyStepResult& result,

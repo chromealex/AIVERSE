@@ -1,0 +1,570 @@
+// Single controls of a kit for games: a frame, a button, check marks, sliders or all buttons at once, as a sheet with its parts, the styles
+// for them and the places of the parts. docs/ui-scripting.md says more.
+
+use game_data as data
+use math
+use pictures
+use ui_art
+use ui_icons
+use ui_patch as patch
+use ui_tiles as ui
+
+struct Source {
+	frame, button: pictures.Picture
+	accent, base, trim: pictures.Color
+	painted, flat: bool
+}
+
+struct _Asked {
+	kind, state, across, down, middle: str
+	w, h, value: int
+	checked, transparent: bool
+	dyes: ui_art.Dyes
+	mark: pictures.Color
+	has_mark: bool
+}
+
+struct Sheet {
+	image: pictures.Picture
+	styles: str
+	parts: [pictures.Picture]
+	places, sprites: data.Node
+	patch: [pictures.Picture] // one or none: the source of a frame or button that the game stretches itself
+}
+
+struct _Maker {
+	to: Sheet
+	from: Source
+	scale: int
+	recorded: bool
+	rules, runtime: str
+}
+
+fn _states() -> [str] = ["normal", "hover", "pressed", "disabled"]
+
+fn _none() -> pictures.Color = pictures.Color { r: 0.0, g: 0.0, b: 0.0, a: 1.0 }
+
+fn _empty(w, h: int) -> pictures.Picture {
+	return pictures.Picture { w: max(1, w), h: max(1, h), px: array(max(1, w)*max(1, h)*4, 0) }
+}
+
+// ---- the request
+
+fn _whole(q: data.Node, key: str, otherwise, low, high: int) -> int! {
+	if !data.has_name(q, key) { return otherwise }
+	let x = data.member(q, key)
+	let v = x.kind==data.NUMBER ? f64(x.text) : -1.0
+	if !(v>=f64(low)&&v<=f64(high))||v!=floor(v) { fail("Invalid component "+key) }
+	return int(v)
+}
+
+fn _mode(q: data.Node, key, kind: str) -> str! {
+	if !data.has_name(q, key) { return kind=="frame" ? "mirror" : "stretch" }
+	let name = data.text_in(q, key, "")
+	let m = patch.mode(name)
+	if m<0||m==patch.HIDDEN { fail("Invalid component mode "+key) }
+	return name
+}
+
+fn _hex(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	let low = c|32
+	return low>='a'&&low<='f' ? low-'a'+10 : -1
+}
+
+fn colour(s: str) -> pictures.Color? {
+	if let c = _colour(s, "") { return c }
+	return none
+}
+
+fn _colour(s, key: str) -> pictures.Color! {
+	let c: [f32] = [0.0, 0.0, 0.0]
+	var sound = len(s)==7&&starts_with(s, "#")
+	for i in 0..(sound ? 3 : 0) {
+		let high = _hex(s[1+2*i])
+		let low = _hex(s[2+2*i])
+		sound = sound&&high>=0&&low>=0
+		c[i] = f32(high*16+low)/255.0
+	}
+	if !sound { fail("Expected #RRGGBB for "+key) }
+	return pictures.Color { r: c[0], g: c[1], b: c[2], a: 1.0 }
+}
+
+// May this kind of control be asked for with this switch or number?
+fn _fits(kind, key: str, v: data.Node) -> bool {
+	if kind=="buttons" { return false }
+	return match key {
+		"width"|"height"|"state" => true
+		"value" => kind=="slider"||kind=="progress"
+		"transparent" => kind=="frame"&&v.kind==data.TRUTH
+		"checked" => (kind=="checkbox"||kind=="radio"||kind=="switch")&&v.kind==data.TRUTH
+		_ => false
+	}
+}
+
+fn _yes(q: data.Node, key: str, otherwise: bool) -> bool {
+	let x = data.member(q, key)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _asked(q: data.Node, from: Source, scale: int) -> _Asked! {
+	if q.kind!=data.OBJECT { fail("Expected component object") }
+	let kind = data.text_in(q, "kind", "")
+	if find(["frame", "button", "buttons", "checkbox", "radio", "switch", "slider", "progress"], kind)<0 { fail("Unknown component kind") }
+	let across = _mode(q, "horizontal", kind)?
+	let down = _mode(q, "vertical", kind)?
+	let middle = _mode(q, "centerMode", kind)?
+	let large = kind=="frame"||kind=="button"
+	var dyes = ui_art.Dyes {
+		border: _none(),
+		surface: _none(),
+		ornament: _none(),
+		has_border: 0,
+		has_surface: 0,
+		has_ornament: 0,
+		panel: 0,
+		painted: from.painted ? 1 : 0,
+		flat: from.flat ? 1 : 0,
+	}
+	var mark = _none()
+	var has_mark = false
+	for i in 0..len(q.names) {
+		let key = q.names[i]
+		let v = q.items[i]
+		match key {
+			"kind" => {}
+			"border" => {
+				dyes.border = _colour(v.kind==data.TEXT ? v.text : "", key)?
+				dyes.has_border = 1
+			}
+			"surface" => {
+				dyes.surface = _colour(v.kind==data.TEXT ? v.text : "", key)?
+				dyes.has_surface = 1
+			}
+			"ornament" => {
+				dyes.ornament = _colour(v.kind==data.TEXT ? v.text : "", key)?
+				dyes.has_ornament = 1
+			}
+			"mark" => {
+				mark = _colour(v.kind==data.TEXT ? v.text : "", key)?
+				has_mark = true
+			}
+			_ => {
+				let edge = key=="horizontal"||key=="vertical"||key=="centerMode"
+				if !(large&&edge)&&!_fits(kind, key, v) { fail("Unsupported component option "+key) }
+			}
+		}
+	}
+	let state = data.has_name(q, "state") ? data.text_in(q, "state", "") : "normal"
+	if find(_states(), state)<0 { fail("Invalid component state") }
+	let usual = match kind {
+		"frame" => 520
+		"button" => 240
+		"radio"|"checkbox" => 64
+		"switch" => 112
+		_ => 360
+	}
+	return _Asked {
+		kind,
+		state,
+		across,
+		down,
+		middle,
+		w: _whole(q, "width", usual, 1, 4096/scale)?*scale,
+		h: _whole(q, "height", kind=="frame" ? 300 : kind=="button" ? 80 : 64, 1, 4096/scale)?*scale,
+		value: _whole(q, "value", 65, 0, 100)?,
+		checked: _yes(q, "checked", true),
+		transparent: _yes(q, "transparent", false),
+		dyes,
+		mark,
+		has_mark,
+	}
+}
+
+// ---- parts
+
+fn _crop(p: pictures.Picture, r: patch.Rect) -> pictures.Picture {
+	let out = _empty(r.w, r.h)
+	for y in 0..r.h {
+		let from = ((r.y+y)*p.w+r.x)*4
+		let to = y*out.w*4
+		for i in 0..r.w*4 { out.px[to+i] = p.px[from+i] }
+	}
+	return out
+}
+
+fn _sized(p: pictures.Picture, w, h: int) -> pictures.Picture {
+	if p.w==w&&p.h==h { return p }
+	return pictures.Picture { w, h, px: pictures.resized(p, w, h) }
+}
+
+// A number with up to seven digits after the point.
+fn _digits(v: f32) -> str {
+	let x = f64(v)*10000000.0 // exact
+	var n = long(x)
+	let over = x-f64(n)
+	if over>0.5||over==0.5&&n%2==1 { n++ }
+	let whole = str(n/10000000)
+	var rest = n%10000000
+	if rest==0 { return whole }
+	var places = 7
+	while rest%10==0 {
+		rest /= 10
+		places--
+	}
+	let s = str(rest)
+	return whole+"."+_zeros(places-len(s))+s
+}
+
+fn _zeros(n: int) -> str = "0000000"[..n]
+
+fn _rect(x, y, w, h: int) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "x", data.number_of(x))
+	data.put(out, "y", data.number_of(y))
+	data.put(out, "width", data.number_of(w))
+	data.put(out, "height", data.number_of(h))
+	return out
+}
+
+// `mode` is patch.STRETCH, patch.HIDDEN or how the part repeats, in the directions of `along`: "-x", "-y" or "-xy".
+fn _add(m: _Maker, id: str, part: pictures.Picture, at: patch.Rect, mode: int, along: str, unit: f32) {
+	let to = m.to
+	if m.recorded {
+		let place = _rect(at.x, at.y, at.w, at.h)
+		data.put(place, "index", data.number_of(len(to.parts)))
+		data.put(place, "file", data.text_of("part-"+id+".png"))
+		data.put(place, "mode", data.text_of(_name(mode)+along))
+		data.put(place, "sourceWidth", data.number_of(part.w))
+		data.put(place, "sourceHeight", data.number_of(part.h))
+		let size = data.number_of(0)
+		size.text = _digits(unit)
+		data.put(place, "unit", size)
+		data.put(to.places, id, place)
+		push(to.parts, part)
+	}
+	if at.w<=0||at.h<=0||mode==patch.HIDDEN { return }
+	if mode==patch.STRETCH {
+		pictures.blit(to.image, _sized(part, at.w, at.h), at.x, at.y, 1.0)
+		return
+	}
+	let x_axis = along!="-y"
+	let y_axis = along!="-x"
+	let p = _sized(part, x_axis ? part.w : at.w, y_axis ? part.h : at.h)
+	let xs = x_axis ? patch.samples(mode, at.w, part.w, unit) : range(0, at.w)
+	let ys = y_axis ? patch.samples(mode, at.h, part.h, unit) : range(0, at.h)
+	for row in 0..at.h {
+		let from = ys[row]*p.w
+		let line = ((at.y+row)*to.image.w+at.x)*4
+		for col in 0..at.w {
+			let s = (from+xs[col])*4
+			for c in 0..4 { to.image.px[line+col*4+c] = p.px[s+c] }
+		}
+	}
+}
+
+fn _name(mode: int) -> str {
+	return match mode {
+		patch.REPEAT => "repeat"
+		patch.ROUND => "round"
+		patch.MIRROR => "mirror"
+		patch.HIDDEN => "hidden"
+		_ => "fit"
+	}
+}
+
+fn _four(a, b, c, d: int) -> str = $" {a}px {b}px {c}px {d}px;\n"
+
+fn _sprite(m: _Maker, id: str, x, y, w, h: int, selector: str) {
+	let place = _rect(x, y, w, h)
+	data.put(place, "border", data.number_of(0))
+	data.put(m.to.sprites, id, place)
+	m.to.styles += "  "+id+":"+_four(x, y, w, h)
+	m.rules += selector+" { decorator: image("+id+" contain); }\n"
+}
+
+// The frame or the button in the colours asked for, before it is hovered or pressed.
+fn _dyed(m: _Maker, o: _Asked, panel: bool) -> pictures.Picture {
+	let from = panel ? m.from.frame : m.from.button
+	let p = pictures.Picture { w: from.w, h: from.h, px: copy(from.px) }
+	var dyes = o.dyes
+	dyes.panel = panel ? 1 : 0
+	ui_art.dye(p, dyes)
+	return p
+}
+
+fn _in_state(p: pictures.Picture, state: str) -> pictures.Picture {
+	if state=="normal" { return p }
+	let out = pictures.Picture { w: p.w, h: p.h, px: copy(p.px) }
+	ui_art.state(out.px, state)
+	return out
+}
+
+fn _box(x, y, w, h: int) -> patch.Rect = patch.Rect { x, y, w, h }
+
+fn _cuts(painted, panel: bool) -> patch.Cuts {
+	if panel {
+		let border = painted ? 68 : 48
+		let crest = painted ? 84 : 48
+		let at = (256-crest)/2
+		return patch.Cuts { outer: _box(0, 0, 256, 256), inner: _box(border, border, 256-2*border, 256-2*border), crest: _box(at, at, crest, crest), fill: _box(96, 96, 64, 64) }
+	}
+	let side = painted ? 121 : 48
+	let band = painted ? 36 : 20
+	return patch.Cuts { outer: _box(0, 0, 320, 128), inner: _box(side, band, 320-2*side, 128-2*band), crest: _box(0, 0, 0, 0), fill: _box(0, 0, 0, 0) }
+}
+
+fn _cell_name(c: patch.Cell, panel: bool) -> str {
+	if panel {
+		let columns = ["left", "west", "crest", "east", "right"]
+		let rows = ["top", "north", "crest", "south", "bottom"]
+		if c.column==2&&c.row==2 { return "center" }
+		return c.row==0||c.row==4 ? rows[c.row]+"-"+columns[c.column] : columns[c.column]+"-"+rows[c.row]
+	}
+	let row = c.row==0 ? "top" : c.row==4 ? "bottom" : "middle"
+	return row+"-"+(c.column==0 ? "left" : c.column==4 ? "right" : "face")
+}
+
+fn _cut(name: str, r: patch.Rect) -> str = "  "+name+":"+_four(r.x, r.y, r.w, r.h)
+
+// A frame or a button of any size: corners and crests keep their form.
+fn _stretched(m: _Maker, o: _Asked, dyed: pictures.Picture, panel: bool) {
+	let cuts = _cuts(m.from.painted, panel)
+	let fine = panel||!m.from.painted ? 2 : 1
+	let art = _in_state(dyed, o.state)
+	let middle = o.transparent ? "hidden" : o.middle
+	for c in patch.cells(cuts, o.w, o.h, f32(m.scale)/f32(fine)) {
+		let face = c.column==2&&c.row==2
+		let name = face ? middle : c.column%2==1 ? o.across : c.row%2==1 ? o.down : "stretch"
+		let mode = patch.mode(name)
+		let plain = mode==patch.STRETCH||mode==patch.HIDDEN
+		_add(m, _cell_name(c, panel), _crop(art, c.from), c.to, mode, plain ? "" : face ? "-xy" : c.column%2==1 ? "-x" : "-y", c.unit)
+	}
+	if !m.recorded { return }
+	push(m.to.patch, art)
+	let id = "kit-"+o.kind
+	var s = $"@spritesheet {id}-patch {{\n  src: patch.png;\n  resolution: {fine}x;\n"+_cut(id+"-outer", cuts.outer)+_cut(id+"-inner", cuts.inner)
+	if panel { s += _cut(id+"-crest", cuts.crest)+_cut(id+"-fill", cuts.fill) }
+	s += "}\n\n."+id+" { decorator: patch("+id+"-outer, "+id+"-inner, "+o.across+", "+o.down+", "+middle
+	if panel { s += ", "+id+"-crest, "+id+"-fill" }
+	m.runtime = s+"); }\n"
+}
+
+// ---- marks and bars
+
+fn _plate(m: _Maker, o: _Asked, w, h: int, color, rim: pictures.Color) -> pictures.Picture {
+	let px = ui_art.plate(w, h, m.scale, m.from.flat, color, rim)
+	ui_art.state(px, o.state)
+	return pictures.Picture { w, h, px }
+}
+
+fn _sign(name: str, c: pictures.Color, state: str) -> pictures.Picture! {
+	let px = ui_icons.sign(name, c)?
+	ui_art.state(px, state)
+	return pictures.Picture { w: 128, h: 128, px }
+}
+
+fn _marked(m: _Maker, o: _Asked, color, rim, back: pictures.Color) -> ! {
+	let d = min(o.w, o.h)
+	let at = _box((o.w-d)/2, (o.h-d)/2, d, d)
+	let check = o.kind=="checkbox"
+	if check {
+		_add(m, "box", _in_state(_dyed(m, o, true), o.state), at, patch.STRETCH, "", 1.0)
+	} else {
+		_add(m, "ring", _plate(m, o, d, d, back, rim), at, patch.STRETCH, "", 1.0)
+	}
+	let name = check ? "tick" : "dot"
+	let size = max(1, d*(check ? 68 : 60)/100)
+	_add(m, name, _sign(name, color, o.state)?, _box((o.w-size)/2, (o.h-size)/2, size, size), o.checked ? patch.STRETCH : patch.HIDDEN, "", 1.0)
+}
+
+// One piece of a bar: `thick` across, in the middle.
+fn _layer(m: _Maker, o: _Asked, name: str, pos, size, thick: int, face, outline: pictures.Color, seen: bool) {
+	let off = (min(o.w, o.h)-thick)/2
+	let at = o.h>o.w ? _box(off, pos, thick, size) : _box(pos, off, size, thick)
+	_add(m, name, _plate(m, o, at.w, at.h, face, outline), at, seen ? patch.STRETCH : patch.HIDDEN, "", 1.0)
+}
+
+fn _bar(m: _Maker, o: _Asked, color, rim, back: pictures.Color) {
+	let toggle = o.kind=="switch"
+	let bar = o.kind=="progress"
+	let tall = o.h>o.w
+	let length = max(o.w, o.h)
+	let d = min(o.w, o.h)
+	let track = bar||toggle ? d : max(1, d*2/5)
+	_layer(m, o, "track", 0, length, track, back, rim, true)
+	let pad = min(3*m.scale, (track-1)/2)
+	let value = toggle ? o.checked ? 100 : 0 : o.value
+	let part = f64(value)/100.0
+	let filled = max(1, int(math.round(f64(length-2*pad)*part)))
+	_layer(m, o, "fill", tall ? length-pad-filled : pad, filled, track-2*pad, color, m.from.flat ? color : _between(color, ui.white(), 0.15), value>0)
+	if bar { return }
+	let thumb = toggle ? d-2*pad : d
+	let pos = int(math.round(f64(length-d)*part))+(toggle ? pad : 0)
+	_layer(m, o, "thumb", tall ? length-thumb-pos : pos, thumb, thumb, o.dyes.has_ornament==1 ? o.dyes.ornament : ui.white(), rim, true)
+}
+
+// ---- all buttons
+
+fn _between(a, b: pictures.Color, t: f32) -> pictures.Color {
+	return pictures.Color { r: ui.between(a.r, b.r, t), g: ui.between(a.g, b.g, t), b: ui.between(a.b, b.b, t), a: 1.0 }
+}
+
+fn _rgb(r, g, b: f32) -> pictures.Color = pictures.Color { r, g, b, a: 1.0 }
+
+struct _Role {
+	id: str
+	w, h: int
+	color: pictures.Color
+}
+
+fn _role(id: str, w, h: int, color: pictures.Color) -> _Role = _Role { id, w, h, color }
+
+fn _roles(a, base: pictures.Color) -> [_Role] {
+	return [
+		_role("primary", 272, 80, a),
+		_role("secondary", 244, 72, _between(a, base, 0.68)),
+		_role("confirm", 208, 64, _between(_rgb(0.1, 0.77, 0.41), a, 0.14)),
+		_role("cancel", 184, 60, _between(base, ui.white(), 0.19)),
+		_role("danger", 216, 68, _between(_rgb(0.92, 0.12, 0.18), a, 0.1)),
+		_role("buy", 232, 76, _between(_rgb(1.0, 0.57, 0.06), a, 0.16)),
+		_role("tab", 176, 52, _between(a, base, 0.32)),
+		_role("compact", 128, 44, a),
+		_role("back", 64, 64, base),
+		_role("next", 64, 64, a),
+		_role("play", 76, 76, a),
+		_role("pause", 76, 76, base),
+		_role("plus", 52, 52, a),
+		_role("minus", 52, 52, base),
+		_role("menu", 60, 60, a),
+		_role("close", 60, 60, _rgb(0.76, 0.11, 0.2)),
+	]
+}
+
+fn _on(image: pictures.Picture) -> Sheet {
+	return Sheet { image, styles: "", parts: [], places: data.new_object(), sprites: data.new_object(), patch: [] }
+}
+
+// Four columns share one layout for each role. No text is baked into the art, so labels can be translated.
+fn _buttons(m: _Maker, o: _Asked) -> ! {
+	let s = m.scale
+	let roles = _roles(o.dyes.has_surface==1 ? o.dyes.surface : m.from.accent, m.from.base)
+	let suffixes = ["", ":hover", ":active", ":disabled"]
+	let states = _states()
+	var row = 0
+	for role in roles {
+		let w = role.w*s
+		let h = role.h*s
+		let dyed: [pictures.Picture] = [] // the same for all four
+		for i in 0..4 {
+			var dyes = o.dyes
+			dyes.surface = role.color
+			dyes.has_surface = 1
+			let one = _Asked {
+				kind: o.kind,
+				state: states[i],
+				across: o.across,
+				down: o.down,
+				middle: o.middle,
+				w,
+				h,
+				value: o.value,
+				checked: o.checked,
+				transparent: o.transparent,
+				dyes,
+				mark: o.mark,
+				has_mark: o.has_mark,
+			}
+			if i==0 { push(dyed, _dyed(m, one, w==h)) }
+			var layer: pictures.Picture = _empty(1, 1)
+			if w!=h {
+				let alone = _Maker { to: _on(_empty(w, h)), from: m.from, scale: s, recorded: false, rules: "", runtime: "" }
+				_stretched(alone, one, dyed[0], false)
+				layer = alone.to.image
+			} else {
+				layer = _sized(_in_state(dyed[0], states[i]), w, h)
+				let size = w*(m.from.painted ? 48 : 65)/100
+				let icon = _sign(role.id, o.has_mark ? o.mark : ui.white(), states[i])?
+				pictures.blit(layer, _sized(icon, size, size), (w-size)/2, (h-size)/2, 1.0)
+			}
+			let id = role.id+"-"+states[i]
+			let x = (i*280+4)*s
+			let y = row+3*s
+			_add(m, id, layer, _box(x, y, w, h), patch.STRETCH, "", 1.0)
+			_sprite(m, "kit-"+id, x, y, w, h, ".kit-"+id+", .kit-"+role.id+suffixes[i])
+		}
+		row += (role.h+6)*s
+	}
+}
+
+// How wide and tall the sheet is.
+fn size(q: data.Node, from: Source, scale: int) -> [int]! {
+	let o = _asked(q, from, scale)?
+	if o.kind!="buttons" { return [o.w, o.h] }
+	var height = 0
+	for role in _roles(from.accent, from.base) { height += (role.h+6)*scale }
+	return [4*280*scale, height]
+}
+
+// Draws on `image`, which is as large as `size` says and has no pixel yet.
+fn sheet(q: data.Node, from: Source, scale: int, image: pictures.Picture) -> Sheet! {
+	let o = _asked(q, from, scale)?
+	let m = _Maker { to: _on(image), from, scale, recorded: true, rules: "", runtime: "" }
+	m.to.styles = $"@spritesheet kit {{\n  src: sprites.png;\n  resolution: {scale}x;\n"
+	if o.kind=="buttons" {
+		_buttons(m, o)?
+	} else {
+		let color = o.has_mark ? o.mark : from.accent
+		let rim = o.dyes.has_border==1 ? o.dyes.border : from.trim
+		let back = o.dyes.has_surface==1 ? o.dyes.surface : from.base
+		match o.kind {
+			"frame"|"button" => _stretched(m, o, _dyed(m, o, o.kind=="frame"), o.kind=="frame")
+			"checkbox"|"radio" => _marked(m, o, color, rim, back)?
+			_ => _bar(m, o, color, rim, back)
+		}
+		_sprite(m, "kit-"+o.kind, 0, 0, o.w, o.h, ".kit-"+o.kind+(m.runtime=="" ? "" : "-baked"))
+	}
+	m.to.styles += "}\n\n"+m.runtime+m.rules
+	return m.to
+}
+
+fn _word(out: [u8], at, v: int) -> int {
+	for i in 0..4 { out[at+i] = v>>(8*i)&255 }
+	return at+4
+}
+
+fn _bytes(out: [u8], at: int, from: [u8]) -> int {
+	for i in 0..len(from) { out[at+i] = from[i] }
+	return at+len(from)
+}
+
+// The length of the styles, the styles, the same for the document with "parts" and "sprites"; then pictures: width, height,
+// pixels. The parts come first, then the patch if there is one.
+fn packed(s: Sheet, about: data.Node) -> [u8] {
+	let texts = [data.bytes_of(s.styles), data.bytes_of(data.write(about))]
+	let shown = copy(s.parts)
+	for p in s.patch { push(shown, p) }
+	var size = 0
+	for t in texts { size += 4+len(t) }
+	for p in shown { size += 8+len(p.px) }
+	let out: [u8] = array(size, 0)
+	var at = 0
+	for t in texts { at = _bytes(out, _word(out, at, len(t)), t) }
+	for p in shown { at = _bytes(out, _word(out, _word(out, at, p.w), p.h), p.px) }
+	return out
+}
+
+test "numbers of the places" {
+	assert _digits(1.0)=="1"&&_digits(0.5)=="0.5"&&_digits(0.0625)=="0.0625"&&_digits(0.1)=="0.1"
+}
+
+test "a switch" {
+	let q = data.parse("{\"kind\":\"switch\",\"width\":40,\"height\":20,\"checked\":false}")?
+	let c = ui.white()
+	let from = Source { frame: _empty(256, 256), button: _empty(320, 128), accent: c, base: c, trim: c, painted: false, flat: true }
+	let s = sheet(q, from, 1, _empty(40, 20))?
+	assert len(s.parts)==3&&s.image.w==40&&s.places.names[2]=="thumb"
+	assert ends_with(s.styles, "}\n\n.kit-switch { decorator: image(kit-switch contain); }\n")
+	let wrong = data.parse("{\"kind\":\"switch\",\"value\":4}")?
+	if let _x = size(wrong, from, 1) { assert false }
+}

@@ -1,0 +1,31 @@
+// The rays of macro_trace.fdg by themselves, for a test against the processor (tests/render/texture_graph_gpu_acceptance.h).
+// shaders.py: hole relief: relief_morph
+// shaders.py: hole relief_limits
+// shaders.py: hole relief_size
+
+use macro_trace
+
+struct Params { count: uvec4 }
+
+@compute(64)
+fn one(@builtin(global_invocation_id) id: uvec3, results, rays: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let r = macro_trace.trace(rays[i*2], rays[i*2+1], 0)
+	results[i*2] = r.hit
+	results[i*2+1] = r.normal
+}
+
+@compute(64)
+fn both(@builtin(global_invocation_id) id: uvec3, results, rays: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let from = i*4
+	let r = macro_trace.trace_both(rays[from], rays[from+1], rays[from+2], rays[from+3], 0)
+	let to = i*5
+	results[to] = r.now.hit
+	results[to+1] = r.now.normal
+	results[to+2] = r.before.hit
+	results[to+3] = r.before.normal
+	results[to+4] = r.same
+}

@@ -1,0 +1,955 @@
+// Which tiles of the ground the squares around the eye may draw instead of the meshes that the tiles have, without a gap at their edges
+// (engine/render/GeometryClipmapCoverage.h, GeometryClipmapMaskedCoverage.h, GeometryClipmapSeamTransition.h), the heights of the squares where they
+// change to the coarser one, and their triangles for the light (GeometryClipmapBakedMorph.h, GeometryClipmapOccluderTriangles.h).
+// GPU-TWIN: exempt, decides on the CPU what the graphics card draws. SIMD: exempt, asks for heights point by point
+use ground_heights
+use ground_rings
+
+const HIGHEST: long = 1000000 // cm, up and down
+
+// Of a tile
+const EMPTY = 1
+const FIELD = 2
+
+// Why the tiles keep their own meshes, or 0
+const SELECTED = 0
+const DISABLED = 1
+const NO_ROSTER = 2
+const STALE = 3
+const UNALIGNED = 4
+const TOO_MANY = 5
+const MISSING = 6
+const PROTECTED = 7
+const UNREADY = 8
+const EDGE = 9
+const COST = 10
+
+// A point of an edge: its place along it and its height, cm.
+value struct EdgePoint {
+	along: long
+	height: int
+}
+
+// `first` and `points`: the edges at the west, east, north and south among all points.
+value struct GroundTile {
+	triangles, draws: long
+	x, z: int
+	first, points: ivec4
+	kind: u8
+	now: bool // it is what is drawn now, and its kind is known
+}
+
+value struct CoverLimits {
+	tiles, blocks: long
+	triangles, draws: long // of 1000 that the meshes have
+	span: long // side of a tile, cm
+	delta, split: int // how far an edge may be moved, cm, and how many triangles that may give
+	cells: f32 // width of the change to the coarser square
+	always: bool // whatever it costs
+	mend: bool // edges may be moved
+}
+
+value struct SeamVertex {
+	x_high, z_high, x_low, z_low, height, spare: f32
+}
+
+value struct SeamPoint {
+	x, z: long
+	height: f32
+}
+
+value struct MorphHeight {
+	height: f32
+	sure: bool // the same on every graphics card
+}
+
+// Triangles and blocks of the five shapes, one after another.
+struct GroundMesh {
+	indices: [int]
+	blocks: [ground_rings.GroundBlock]
+	starts: [int] // for each shape its first index and its first block, then the ends
+}
+
+struct TileMap {
+	slots: [int]
+	tiles: [GroundTile]
+}
+
+fn good_height(h: long) -> bool = h>=-HIGHEST&&h<=HIGHEST
+
+fn metres(cm: long) -> f32 = f32(cm)*0.01
+
+// The height of a line at `x`, times its length.
+fn _line(a, b, first, last, x: long) -> long = a*(last-x)+b*(x-first)
+
+// Whether an edge goes from `from` to `to` without a step back.
+fn good_edge(points: [EdgePoint], first, count: int, from, to: long) -> bool {
+	if count<2||count>1025||points[first].along!=from||points[first+count-1].along!=to { return false }
+	for i in first..first+count {
+		if !good_height(points[i].height)||i>first&&points[i].along<=points[i-1].along { return false }
+	}
+	return true
+}
+
+// Whether every point of one edge is on the line of the other, or at most `delta` cm from it.
+fn _on_line(a: [EdgePoint], a0, an: int, b: [EdgePoint], b0, bn: int, delta: long) -> bool {
+	var j = b0+1
+	let end = b0+bn
+	for i in a0..a0+an {
+		let x = a[i].along
+		while j<end&&b[j].along<x { j += 1 }
+		if j==end { return false }
+		let u = b[j-1]
+		let v = b[j]
+		let d = v.along-u.along
+		let off = _line(u.height, v.height, u.along, v.along, x)-long(a[i].height)*d
+		if off<-delta*d||off>delta*d { return false }
+	}
+	return true
+}
+
+fn _alike(a: [EdgePoint], a0, an: int, b: [EdgePoint], b0, bn: int, delta: long) -> bool = _on_line(a, a0, an, b, b0, bn, delta)&&_on_line(b, b0, bn, a, a0, an, delta)
+
+// Whether the edge of a mesh is the edge of the outermost square: `side` 0 west, 1 east, 2 north, 3 south.
+fn edge_matches(g: ground_heights.Ground, r: ground_rings.Ring, side: int, from, to: long, points: [EdgePoint], first, count: int) -> bool {
+	let most = ground_rings.LIMIT
+	if side<0||side>3||r.step<=0||r.step>most||r.size<=0||r.size>2*most||r.x<-most||r.z<-most||r.x>most-r.size||r.z>most-r.size { return false }
+	let start = side<2 ? r.z : r.x
+	let step = 2*r.step
+	let end = start+r.size
+	if from<start||to>end||from>=to||r.size%step!=0||r.size/step>128||!good_edge(points, first, count, from, to) { return false }
+	let fixed = (side<2 ? r.x : r.z)+(side&1==1 ? r.size : 0)
+	for i in first..first+count {
+		let p = points[i]
+		let a = start+(p.along-start)/step*step
+		let h = _along(g, side, fixed, a)
+		if g.wrong!=0 { return false }
+		if a==end {
+			if !good_height(h)||h!=p.height { return false }
+		} else {
+			let h2 = _along(g, side, fixed, a+step)
+			if g.wrong!=0||!good_height(h)||!good_height(h2)||_line(h, h2, a, a+step, p.along)!=long(p.height)*step { return false }
+		}
+	}
+	var i = first+1
+	var knot = start+((from-start)/step+1)*step
+	while knot<to {
+		while i<first+count&&points[i].along<knot { i += 1 }
+		if i==first+count { return false }
+		let a = points[i-1]
+		let b = points[i]
+		let h = _along(g, side, fixed, knot)
+		if g.wrong!=0||!good_height(h)||_line(a.height, b.height, a.along, b.along, knot)!=h*(b.along-a.along) { return false }
+		knot += step
+	}
+	return true
+}
+
+fn _along(g: ground_heights.Ground, side: int, fixed, at: long) -> long = side<2 ? ground_heights.at(g, 0, fixed, at) : ground_heights.at(g, 0, at, fixed)
+
+fn _slot(x, z, mask: int) -> int {
+	let h = long(x)*73856093^long(z)*19349663
+	return int((h^(h>>15))&long(mask))
+}
+
+// None twice, or an error.
+fn _tile_map(tiles: [GroundTile], twice: str) -> TileMap! {
+	var n = 16
+	while n<2*len(tiles) { n *= 2 }
+	let slots: [int] = array(n, -1)
+	for i in 0..len(tiles) {
+		let t = tiles[i]
+		var s = _slot(t.x, t.z, n-1)
+		while slots[s]>=0 {
+			let o = slots[s]
+			if tiles[o].x==t.x&&tiles[o].z==t.z { fail(twice) }
+			s = (s+1)&(n-1)
+		}
+		slots[s] = i
+	}
+	return TileMap { slots: slots, tiles: tiles }
+}
+
+fn _find(m: TileMap, x, z: int) -> int {
+	let mask = len(m.slots)-1
+	var s = _slot(x, z, mask)
+	while m.slots[s]>=0 {
+		let i = m.slots[s]
+		if m.tiles[i].x==x&&m.tiles[i].z==z { return i }
+		s = (s+1)&mask
+	}
+	return -1
+}
+
+fn _too_dear(limits: CoverLimits, triangles, draws, old_triangles, old_draws: long) -> bool {
+	if limits.always { return false }
+	return triangles*1000>old_triangles*limits.triangles||draws*1000>old_draws*limits.draws
+}
+
+fn _limits_wrong(l: CoverLimits) -> bool = l.tiles<1||l.tiles>65536||l.triangles<1||l.triangles>4000||l.draws<1||l.draws>4000||l.span<1||l.span>409600
+
+// All tiles under the squares, when each of them can be left out: `keys` gets their x and z, `stats` their number, the triangles and draws of the meshes and
+// those of the squares. `fresh`: the squares have the heights of now. Gives the reason.
+fn cover(g: ground_heights.Ground, rings: [ground_rings.Ring], q: int, tiles: [GroundTile], points: [EdgePoint], limits: CoverLimits, version, fresh: bool, keys: [int], stats: [long]) -> int! {
+	if _limits_wrong(limits) { fail("GeometryClipmap coverage settings") }
+	if !version||len(tiles)==0 { return NO_ROSTER }
+	if len(tiles)>65536 { return TOO_MANY }
+	if !fresh { return STALE }
+	for i in 0..len(rings) { ground_rings.check_draw(rings, q, i, 0.0, 0)? }
+	if len(rings)==0 { ground_rings.check(rings, q, ground_rings.LIMIT)? }
+	let outer = rings[len(rings)-1]
+	let span = limits.span
+	if outer.x%span!=0||outer.z%span!=0||outer.size%span!=0 { return UNALIGNED }
+	let n = outer.size/span
+	if n<1||n>254||n*n>limits.tiles { return TOO_MANY }
+	let most = ground_rings.LIMIT
+	if outer.x<span-most||outer.z<span-most||outer.x+outer.size>most-span||outer.z+outer.size>most-span { return UNALIGNED }
+	let map = _tile_map(tiles, "GeometryClipmap duplicate coverage tile")?
+	let x0 = int(outer.x/span)
+	let z0 = int(outer.z/span)
+	let side = int(n)
+	var made = 0
+	for x in x0..x0+side {
+		for z in z0..z0+side {
+			let i = _find(map, x, z)
+			if i<0 { return MISSING }
+			let t = tiles[i]
+			if t.kind!=FIELD { return PROTECTED }
+			if !t.now||t.triangles==0||t.draws==0 { return UNREADY }
+			keys[2*made] = x
+			keys[2*made+1] = z
+			made += 1
+			stats[1] += t.triangles
+			stats[2] += t.draws
+		}
+	}
+	// The tiles around must be empty or have the same edge.
+	for x in x0-1..x0+side+1 {
+		for z in z0-1..z0+side+1 {
+			let west = x<x0
+			let east = x>=x0+side
+			let north = z<z0
+			let south = z>=z0+side
+			if !west&&!east&&!north&&!south { continue }
+			let i = _find(map, x, z)
+			if i<0 { return MISSING }
+			let t = tiles[i]
+			if !t.now { return UNREADY }
+			if t.kind==EMPTY { continue }
+			if (west||east)&&(north||south) {
+				let face = west ? 1 : 0
+				let first = t.first[face]
+				let count = t.points[face]
+				if !good_edge(points, first, count, long(z)*span, long(z+1)*span) { return EDGE }
+				let h = ground_heights.at(g, 0, long(west ? x0 : x0+side)*span, long(north ? z0 : z0+side)*span)
+				if g.wrong!=0 { return EDGE }
+				if !good_height(h)||long(points[north ? first+count-1 : first].height)!=h { return EDGE }
+			} else {
+				let s = west ? 0 : (east ? 1 : (north ? 2 : 3))
+				let from = long(west||east ? z : x)*span
+				if !edge_matches(g, outer, s, from, from+span, points, t.first[s^1], t.points[s^1]) { return EDGE }
+			}
+		}
+	}
+	let mine = ground_rings.count(q, len(rings))
+	stats[0] = made
+	stats[3] = mine
+	stats[4] = len(rings)
+	return _too_dear(limits, mine, long(len(rings)), stats[1], stats[2]) ? COST : SELECTED
+}
+
+const BAD_MORPH = "GeometryClipmap morph input"
+
+// The height of a point of a square, m, where it goes over to the coarser square: none of that at the edges of tiles (`span`; 0: no tiles).
+fn morph(g: ground_heights.Ground, rings: [ground_rings.Ring], q, level, vx, vz: int, span: long, cells: f32) -> MorphHeight! {
+	let r = rings[level]
+	if r.step<=0||r.step>ground_rings.LIMIT { fail("GeometryClipmap morph spacing") }
+	let x = r.x+long(vx)*r.step
+	let z = r.z+long(vz)*r.step
+	let fine = _read(g, r.step, x, z)
+	if cells<=0.0||level+1>=len(rings) { return MorphHeight { height: fine, sure: true } }
+	let m = 4*q
+	let edge = f32(min(min(vx, vz), min(m-vx, m-vz)))
+	if edge>=cells { return MorphHeight { height: fine, sure: true } }
+	var distance: long = 0
+	if span!=0 {
+		let tx = ground_rings.over(x, span)
+		let tz = ground_rings.over(z, span)
+		distance = min(min(tx, tz), min(span-tx, span-tz))
+		if distance==0 { return MorphHeight { height: fine, sure: true } }
+	}
+	let p = rings[level+1]
+	if p.step!=2*r.step||(x-p.x)%r.step!=0||(z-p.z)%r.step!=0 { fail("GeometryClipmap morph parent alignment") }
+	let dx = (x-p.x)/r.step
+	let dz = (z-p.z)/r.step
+	if dx<0||dz<0||dx/2>=m||dz/2>=m { fail("GeometryClipmap morph parent coverage") }
+	if dx%2==0&&dz%2==0 { return MorphHeight { height: fine, sure: true } }
+	let px = p.x+dx/2*p.step
+	let pz = p.z+dz/2*p.step
+	let a = _read(g, p.step, px, pz)
+	let b = _read(g, p.step, px+p.step, pz)
+	let c = _read(g, p.step, px+p.step, pz+p.step)
+	let d = _read(g, p.step, px, pz+p.step)
+	if a==fine&&b==fine&&c==fine&&d==fine { return MorphHeight { height: fine, sure: true } }
+	let coarse = ground_rings.coarse(a, b, c, d, f32(dx%2)*0.5, f32(dz%2)*0.5)
+	var weight: f32 = 1.0-ground_rings.smooth(edge/cells)
+	if span!=0 { weight *= ground_rings.smooth(f32(distance)/(f32(r.step)*cells)) }
+	return MorphHeight { height: min(max(fine+(coarse-fine)*weight, min(fine, coarse)), max(fine, coarse)), sure: false }
+}
+
+fn check_morph(rings: [ground_rings.Ring], q, level, vx, vz: int, span: long, cells: f32) -> ! {
+	if len(rings)<1||len(rings)>ground_rings.MOST||q<4||q>64||level<0||level>=len(rings)||vx<0||vz<0||vx>4*q||vz>4*q||span<0||span>409600||!(cells>=0.0&&cells<=f32(q-1)) { fail(BAD_MORPH) }
+}
+
+fn _read(g: ground_heights.Ground, step, x, z: long) -> f32 {
+	let h = ground_heights.at(g, step, x, z)
+	if !good_height(h) {
+		if g.wrong==0 { g.wrong = ground_heights.STEEP }
+		return 0.0
+	}
+	return metres(h)
+}
+
+// What went wrong with a height, as an error.
+fn settled(g: ground_heights.Ground) -> ! {
+	if g.wrong==ground_heights.STOP { fail("stopped") }
+	if g.wrong==ground_heights.AWAY { fail("GeometryClipmap height sample range/alignment") }
+	if g.wrong==ground_heights.STEEP { fail("GeometryClipmap morph height") }
+}
+
+// All heights of all squares with their changes, m, into the picture `out`; `ends` gets the lowest and highest, cm. False when a height is not usable.
+fn bake(g: ground_heights.Ground, rings: [ground_rings.Ring], q: int, span: long, cells: f32, out: [f32], ends: [int]) -> bool! {
+	let n = 4*q+1
+	for i in 0..len(rings) { ground_rings.check_draw(rings, q, i, cells, span)? }
+	var low: f32 = 3.0e38
+	var high: f32 = -3.0e38
+	let tx: [int] = array(n, 0)
+	for level in 0..len(rings) {
+		let r = rings[level]
+		for x in 0..n { tx[x] = ground_rings.texel(r.x+long(x)*r.step, r.step, n)? }
+		for z in 0..n {
+			let row = (level*n+ground_rings.texel(r.z+long(z)*r.step, r.step, n)?)*n
+			for x in 0..n {
+				let h = morph(g, rings, q, level, x, z, span, cells)?.height
+				if !(abs(h)<=10000.0) { return false }
+				out[row+tx[x]] = h
+				low = min(low, h)
+				high = max(high, h)
+			}
+			settled(g)?
+		}
+	}
+	// Heights go to cm once more when it is decided what can be seen.
+	ends[0] = int(floor(f64(low)*100.0))-2
+	ends[1] = 2-int(floor(-100.0*f64(high)))
+	return true
+}
+
+// Places are split so that the shaders get whole centimetres.
+fn seam_vertex(p: SeamPoint) -> SeamVertex! {
+	let most = ground_rings.LIMIT
+	if p.x<-most||p.x>most||p.z<-most||p.z>most||!(abs(p.height)<=10000.0) { fail("GeometryClipmap transition vertex range") }
+	return SeamVertex { x_high: f32(p.x/65536), z_high: f32(p.z/65536), x_low: f32(p.x%65536), z_low: f32(p.z%65536), height: p.height, spare: 0.0 }
+}
+
+fn _area(a, b, c: SeamPoint) -> long = (b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x)
+
+fn _same_place(a, b: SeamPoint) -> bool = a.x==b.x&&a.z==b.z
+
+// Splits a triangle at the points that `extra` has on its sides (`starts`: the first of each side, and the end), in place, one side after another.
+fn _split(corners: [SeamPoint], extra: [SeamPoint], starts: [int], most: int, out: [SeamPoint]) -> bool {
+	if most<1||_area(corners[0], corners[1], corners[2])>=0 { return false }
+	for k in 0..3 { push(out, corners[k]) }
+	for e in 0..3 {
+		let count = starts[e+1]-starts[e]
+		if count==0 { continue }
+		if count>most-len(out)/3 { return false }
+		let a = corners[e]
+		let b = corners[(e+1)%3]
+		var found = -1
+		var apex = a
+		for i in 0..len(out)/3 {
+			for j in 0..3 {
+				if found<0&&_same_place(out[3*i+j], a)&&_same_place(out[3*i+(j+1)%3], b) {
+					found = 3*i
+					apex = out[3*i+(j+2)%3]
+				}
+			}
+		}
+		if found<0 { return false }
+		var last = a
+		for k in 0..count+1 {
+			let next = k<count ? extra[starts[e]+k] : b
+			if _area(last, next, apex)>=0 { return false }
+			if k==0 {
+				out[found] = last
+				out[found+1] = next
+				out[found+2] = apex
+			} else {
+				push(out, last)
+				push(out, next)
+				push(out, apex)
+			}
+			last = next
+		}
+	}
+	return true
+}
+
+// The same for a caller that has no list: nothing when it can't be split.
+fn split(corners, extra: [SeamPoint], starts: [int], most: int) -> [SeamPoint] {
+	let out: [SeamPoint] = []
+	return _split(corners, extra, starts, most, out) ? out : []
+}
+
+// Work of `mask`: tiles that the squares can cover, in order of x and z.
+struct _Work {
+	g: ground_heights.Ground
+	rings: [ground_rings.Ring]
+	q: int
+	tiles: [GroundTile]
+	points: [EdgePoint]
+	mesh: GroundMesh
+	limits: CoverLimits
+	map: TileMap
+	own: [EdgePoint] // the edges that the squares have there
+	own_first, own_count: [int] // 4 for each tile that can be covered
+	mended: [int] // tile whose edge is taken instead, or -1
+	seams: [SeamVertex]
+}
+
+fn _good_block(b: ground_rings.GroundBlock, r: ground_rings.Ring, span: long) -> ivec2 {
+	let x0 = r.x+long(b.x0)*r.step
+	let z0 = r.z+long(b.z0)*r.step
+	let tx = ground_rings.floor_div(x0, span)
+	let tz = ground_rings.floor_div(z0, span)
+	let most = ground_rings.LIMIT
+	if r.x+long(b.x1)*r.step>(tx+1)*span||r.z+long(b.z1)*r.step>(tz+1)*span { return ivec2(2147483647, 0) }
+	if tx*span<span-most||tz*span<span-most||(tx+1)*span>most-span||(tz+1)*span>most-span { return ivec2(2147483647, 0) }
+	return ivec2(int(tx), int(tz))
+}
+
+// The edges of a tile made of blocks. False when they have gaps.
+fn _own_edges(w: _Work, t: int, tile: GroundTile, levels, blocks: [int], first, end: int) -> bool {
+	let span = w.limits.span
+	let x0 = long(tile.x)*span
+	let z0 = long(tile.z)*span
+	let n = 4*w.q+1
+	let parts: [[long]] = [[], [], [], []]
+	for k in first..end {
+		let r = w.rings[levels[k]]
+		let b = w.mesh.blocks[w.mesh.starts[2*int(r.shape)+1]+blocks[k]]
+		if r.x+long(b.x0)*r.step>x0&&r.x+long(b.x1)*r.step<x0+span&&r.z+long(b.z0)*r.step>z0&&r.z+long(b.z1)*r.step<z0+span { continue }
+		let start = w.mesh.starts[2*int(r.shape)]+b.first
+		for i in 0..b.count {
+			let p = w.mesh.indices[start+i]
+			let s = w.mesh.indices[start+(i%3==2 ? i-2 : i+1)]
+			let ax = r.x+long(p%n)*r.step-x0
+			let az = r.z+long(p/n)*r.step-z0
+			let bx = r.x+long(s%n)*r.step-x0
+			let bz = r.z+long(s/n)*r.step-z0
+			if ax==bx&&az!=bz {
+				if ax==0 { push(parts[0], (min(az, bz)<<20)+max(az, bz)) }
+				if ax==span { push(parts[1], (min(az, bz)<<20)+max(az, bz)) }
+			}
+			if az==bz&&ax!=bx {
+				if az==0 { push(parts[2], (min(ax, bx)<<20)+max(ax, bx)) }
+				if az==span { push(parts[3], (min(ax, bx)<<20)+max(ax, bx)) }
+			}
+		}
+	}
+	for side in 0..4 {
+		let list = parts[side]
+		sort(list)
+		if len(list)==0||len(list)>1024 { return false }
+		w.own_first[4*t+side] = len(w.own)
+		if !_own_point(w, side, x0, z0, 0) { return false }
+		var at: long = 0
+		for s in list {
+			if s>>20!=at { return false }
+			at = s&1048575
+			if !_own_point(w, side, x0, z0, at) { return false }
+		}
+		if at!=span { return false }
+		w.own_count[4*t+side] = len(list)+1
+	}
+	return true
+}
+
+fn _own_point(w: _Work, side: int, x0, z0, at: long) -> bool {
+	let span = w.limits.span
+	let x = side<2 ? x0+(side==1 ? span : 0) : x0+at
+	let z = side<2 ? z0+at : z0+(side==3 ? span : 0)
+	let h = ground_heights.at(w.g, 0, x, z)
+	if w.g.wrong!=0||!good_height(h) { return false }
+	push(w.own, EdgePoint { along: side<2 ? z : x, height: int(h) })
+	return true
+}
+
+fn _around_x(i: int) -> int = i==0||i==4||i==5 ? -1 : (i==1||i>5 ? 1 : 0)
+fn _around_z(i: int) -> int = i==2||i==4||i==6 ? -1 : (i==3||i==5||i==7 ? 1 : 0)
+
+// Whether tile `t` has the edges of what stays around it; where only the heights differ a little it takes theirs.
+fn _fits(w: _Work, t: int, tile: GroundTile, chosen: [bool], place: [int]) -> bool {
+	let span = w.limits.span
+	for i in 0..4 { w.mended[4*t+i] = -1 }
+	for i in 0..8 {
+		let dx = _around_x(i)
+		let dz = _around_z(i)
+		let j = _find(w.map, tile.x+dx, tile.z+dz)
+		if j<0 { return false }
+		if place[j]>=0&&chosen[place[j]] { continue }
+		let o = w.tiles[j]
+		if !o.now { return false }
+		if o.kind==EMPTY { continue }
+		if i<4 {
+			let from = long(i<2 ? tile.z : tile.x)*span
+			let a0 = w.own_first[4*t+i]
+			let an = w.own_count[4*t+i]
+			let b0 = o.first[i^1]
+			let bn = o.points[i^1]
+			if !good_edge(w.own, a0, an, from, from+span)||!good_edge(w.points, b0, bn, from, from+span) { return false }
+			if _alike(w.own, a0, an, w.points, b0, bn, 0) { continue }
+			if !w.limits.mend||w.own[a0].height!=w.points[b0].height||w.own[a0+an-1].height!=w.points[b0+bn-1].height||!_alike(w.own, a0, an, w.points, b0, bn, long(w.limits.delta)) {
+				return false
+			}
+			w.mended[4*t+i] = j
+		} else {
+			let side = dx<0 ? 0 : 1
+			let b0 = o.first[side^1]
+			let bn = o.points[side^1]
+			let from = long(tile.z+dz)*span
+			if !good_edge(w.points, b0, bn, from, from+span) { return false }
+			let a = w.own_first[4*t+side]
+			if w.own[dz<0 ? a : a+w.own_count[4*t+side]-1].height!=w.points[dz<0 ? b0+bn-1 : b0].height { return false }
+		}
+	}
+	return true
+}
+
+// The height of an edge at a place on it, cm.
+fn _edge_height(points: [EdgePoint], first, count: int, at: long) -> f64! {
+	var low = first
+	var high = first+count
+	while low<high {
+		let mid = (low+high)/2
+		if points[mid].along<at { low = mid+1 } else { high = mid }
+	}
+	if low==first+count||low==first&&points[low].along!=at { fail("GeometryClipmap correction outside profile") }
+	let b = points[low]
+	if b.along==at { return f64(b.height) }
+	let a = points[low-1]
+	return f64(_line(a.height, b.height, a.along, b.along, at))/f64(b.along-a.along)
+}
+
+fn _on_side(p: SeamPoint, side: int, x0, z0, span: long) -> bool {
+	if side<2 { return p.x==x0+(side==1 ? span : 0) }
+	return p.z==z0+(side==3 ? span : 0)
+}
+
+// The triangles of a block whose edge takes the points of the mesh outside. False when there are too many.
+fn _mend(w: _Work, t: int, tile: GroundTile, level, block: int, cells: f32) -> bool! {
+	let r = w.rings[level]
+	let b = w.mesh.blocks[w.mesh.starts[2*int(r.shape)+1]+block]
+	let start = w.mesh.starts[2*int(r.shape)]+b.first
+	let span = w.limits.span
+	let x0 = long(tile.x)*span
+	let z0 = long(tile.z)*span
+	let n = 4*w.q+1
+	let corners: [SeamPoint] = array(3, SeamPoint { x: 0, z: 0, height: 0.0 })
+	let starts = [0, 0, 0, 0]
+	for i in 0..b.count/3 {
+		for k in 0..3 {
+			let v = w.mesh.indices[start+3*i+k]
+			var p = SeamPoint { x: r.x+long(v%n)*r.step, z: r.z+long(v/n)*r.step, height: morph(w.g, w.rings, w.q, level, v%n, v/n, span, cells)?.height }
+			settled(w.g)?
+			for side in 0..4 {
+				let j = w.mended[4*t+side]
+				if j<0||!_on_side(p, side, x0, z0, span) { continue }
+				let o = w.tiles[j]
+				p.height = f32(_edge_height(w.points, o.first[side^1], o.points[side^1], side<2 ? p.z : p.x)?)*0.01
+			}
+			corners[k] = p
+		}
+		let extra: [SeamPoint] = []
+		for e in 0..3 {
+			let p = corners[e]
+			let s = corners[(e+1)%3]
+			for side in 0..4 {
+				let j = w.mended[4*t+side]
+				if j<0||!_on_side(p, side, x0, z0, span)||!_on_side(s, side, x0, z0, span) { continue }
+				let u = side<2 ? p.z : p.x
+				let v = side<2 ? s.z : s.x
+				let first = w.tiles[j].first[side^1]
+				let count = w.tiles[j].points[side^1]
+				for k in 0..count {
+					let o = w.points[u<v ? first+k : first+count-1-k]
+					if o.along<=min(u, v)||o.along>=max(u, v) { continue }
+					push(extra, SeamPoint { x: side<2 ? p.x : o.along, z: side<2 ? o.along : p.z, height: metres(o.height) })
+				}
+				break // an edge lies on one side only
+			}
+			starts[e+1] = len(extra)
+		}
+		let left = w.limits.split-len(w.seams)/3
+		let made: [SeamPoint] = []
+		if left<1||!_split(corners, extra, starts, left, made) { return false }
+		for p in made { push(w.seams, seam_vertex(p)?) }
+	}
+	return true
+}
+
+// Tiles of which the squares can draw every cell: `keys` gets their x and z, `draws` the blocks for them, the result the triangles that go in the place of
+// blocks at an edge that had to be moved. `stats`: reason, tiles, blocks, moved blocks, triangles and draws of the meshes, those of the squares, and what to
+// do with the change to the coarser square: 0 nothing known, 1 as wanted, 2 none.
+fn masked(g: ground_heights.Ground, rings: [ground_rings.Ring], q: int, mesh: GroundMesh, mesh_q: int, tiles: [GroundTile], points: [EdgePoint], limits: CoverLimits, version, fresh: bool, keys: [int], draws: [ground_rings.BlockDraw], stats: [long]) -> [SeamVertex]! {
+	for i in 0..9 { stats[i] = 0 }
+	let none: [SeamVertex] = []
+	if limits.blocks<1||limits.blocks>262144||_limits_wrong(limits) { fail("GeometryClipmap masked settings") }
+	stats[0] = _refused(tiles, version, fresh)
+	if stats[0]!=SELECTED { return none }
+	ground_rings.check(rings, q, ground_rings.LIMIT)?
+	if !(limits.cells>=0.0&&limits.cells<=f32(q-1))||limits.delta<0||limits.delta>100000||limits.split<1||limits.split>262144 { fail("GeometryClipmap transition settings") }
+	stats[8] = 1
+	if mesh_q!=q { fail("GeometryClipmap masked templates mismatch") }
+	var work: long = 0
+	for i in 0..len(rings) {
+		ground_rings.check_draw(rings, q, i, 0.0, 0)?
+		let s = 2*int(rings[i].shape)
+		work += mesh.starts[s+3]-mesh.starts[s+1]
+		if work>limits.blocks {
+			stats[0] = TOO_MANY
+			return none
+		}
+	}
+	let map = _tile_map(tiles, "GeometryClipmap duplicate masked tile")?
+	// Blocks inside of one tile that has a mesh of its own, and the area that they have together.
+	let span = limits.span
+	let area: [long] = array(len(tiles), 0)
+	let found: [int] = array(len(tiles), 0)
+	var all_level: [int] = []
+	var all_block: [int] = []
+	var all_tile: [int] = []
+	var count = 0
+	for i in 0..len(rings) {
+		let r = rings[i]
+		let s = 2*int(r.shape)
+		var last = ivec2(2147483647, 0)
+		var tile = -1
+		for j in 0..mesh.starts[s+3]-mesh.starts[s+1] {
+			let b = mesh.blocks[mesh.starts[s+1]+j]
+			let key = _good_block(b, r, span)
+			if key.x==2147483647 { continue }
+			if key.x!=last.x||key.y!=last.y {
+				last = key
+				tile = _find(map, key.x, key.y)
+				if tile>=0&&(tiles[tile].kind!=FIELD||!tiles[tile].now||tiles[tile].triangles==0||tiles[tile].draws==0) { tile = -1 }
+			}
+			if tile<0 { continue }
+			if found[tile]==0 {
+				count += 1
+				if long(count)>limits.tiles {
+					stats[0] = TOO_MANY
+					return none
+				}
+			}
+			found[tile] += 1
+			area[tile] += long(b.area)*r.step*r.step
+			push(all_level, i)
+			push(all_block, j)
+			push(all_tile, tile)
+		}
+	}
+	// By x, then z.
+	let order: [long] = []
+	for i in 0..len(tiles) {
+		if found[i]>0 { push(order, (long(tiles[i].x)<<32)+long(tiles[i].z)+2147483648) }
+	}
+	sort(order)
+	let list: [int] = array(count, 0)
+	let place: [int] = array(len(tiles), -1)
+	let starts: [int] = array(count+1, 0)
+	for t in 0..count {
+		let i = _find(map, int(order[t]>>32), int((order[t]&4294967295)-2147483648))
+		list[t] = i
+		place[i] = t
+		starts[t+1] = starts[t]+found[i]
+	}
+	let levels: [int] = array(len(all_tile), 0)
+	let blocks: [int] = array(len(all_tile), 0)
+	let from: [int] = array(len(all_tile), 0)
+	let next: [int] = array(count, 0)
+	for k in 0..len(all_tile) {
+		let t = place[all_tile[k]]
+		let at = starts[t]+next[t]
+		next[t] += 1
+		levels[at] = all_level[k]
+		blocks[at] = all_block[k]
+		from[k] = at
+	}
+	let w = _Work {
+		g: g, rings: rings, q: q, tiles: tiles, points: points, mesh: mesh, limits: limits, map: map, own: [], own_first: array(4*count, 0), own_count: array(4*count, 0)
+		mended: array(4*count, -1), seams: []
+	}
+	let chosen: [bool] = array(count, false)
+	let queue: [int] = []
+	for t in 0..count {
+		if area[list[t]]!=2*span*span { continue }
+		chosen[t] = _own_edges(w, t, tiles[list[t]], levels, blocks, starts[t], starts[t+1])
+		settled(g)?
+		if chosen[t] { push(queue, t) }
+	}
+	// A tile that falls out makes its neighbours look again: they have to fit its mesh now.
+	var head = 0
+	while head<len(queue) {
+		let t = queue[head]
+		head += 1
+		if !chosen[t] { continue }
+		let tile = tiles[list[t]]
+		if _fits(w, t, tile, chosen, place) { continue }
+		chosen[t] = false
+		for i in 0..8 {
+			let j = _find(map, tile.x+_around_x(i), tile.z+_around_z(i))
+			if j>=0&&place[j]>=0&&chosen[place[j]] { push(queue, place[j]) }
+		}
+	}
+	// The points of a moved edge are calculated here, so the points beside it must have the heights of the picture just so.
+	var cells = limits.cells
+	for t in 0..count {
+		if chosen[t]&&(w.mended[4*t]>=0||w.mended[4*t+1]>=0||w.mended[4*t+2]>=0||w.mended[4*t+3]>=0) {
+			cells = 0.0
+			stats[8] = 2
+			break
+		}
+	}
+	let ends = _heights(w, chosen, list, starts, levels, blocks, cells, stats)?
+	if stats[0]!=SELECTED { return none }
+	var made = 0
+	for t in 0..count {
+		if !chosen[t] { continue }
+		let tile = tiles[list[t]]
+		keys[2*made] = tile.x
+		keys[2*made+1] = tile.z
+		made += 1
+		stats[4] += tile.triangles
+		stats[5] += tile.draws
+	}
+	stats[1] = made
+	// The blocks were found in the order in which they are drawn; blocks in a row are one draw.
+	var n = 0
+	var last_level = -1
+	var last_block = -1
+	for k in 0..len(from) {
+		let at = from[k]
+		if ends[2*at]>ends[2*at+1] { continue }
+		let level = levels[at]
+		let block = blocks[at]
+		draws[n] = ground_rings.BlockDraw { level: level, block: block, low: ends[2*at], high: ends[2*at+1] }
+		n += 1
+		stats[6] += mesh.blocks[mesh.starts[2*int(rings[level].shape)+1]+block].count/3
+		if level!=last_level||block!=last_block+1 { stats[7] += 1 }
+		last_level = level
+		last_block = block
+	}
+	stats[2] = n
+	if n==0&&len(w.seams)==0 {
+		stats[0] = EDGE
+		return none
+	}
+	if len(w.seams)>0 {
+		stats[6] += len(w.seams)/3
+		stats[7] += 1
+	}
+	if _too_dear(limits, stats[6], stats[7], stats[4], stats[5]) { stats[0] = COST }
+	return w.seams
+}
+
+fn _refused(tiles: [GroundTile], version, fresh: bool) -> int {
+	if !version||len(tiles)==0 { return NO_ROSTER }
+	if len(tiles)>65536 { return TOO_MANY }
+	return fresh ? SELECTED : STALE
+}
+
+// The lowest and highest point of every block that is drawn, cm; the others have them the wrong way round. Moved edges become triangles.
+fn _heights(w: _Work, chosen: [bool], list, starts, levels, blocks: [int], cells: f32, stats: [long]) -> [int]! {
+	let n = 4*w.q+1
+	let ends: [int] = array(2*len(levels), 0)
+	let known: [[int]] = []
+	let low: [[int]] = []
+	let high: [[int]] = []
+	for i in 0..len(w.rings) {
+		push(known, [])
+		push(low, [])
+		push(high, [])
+	}
+	let span = w.limits.span
+	for t in 0..len(list) {
+		let tile = w.tiles[list[t]]
+		let x0 = long(tile.x)*span
+		let z0 = long(tile.z)*span
+		for k in starts[t]..starts[t+1] {
+			ends[2*k] = 1
+			if !chosen[t] { continue }
+			let level = levels[k]
+			let r = w.rings[level]
+			let b = w.mesh.blocks[w.mesh.starts[2*int(r.shape)+1]+blocks[k]]
+			if w.mended[4*t]>=0&&r.x+long(b.x0)*r.step==x0||w.mended[4*t+1]>=0&&r.x+long(b.x1)*r.step==x0+span||w.mended[4*t+2]>=0&&r.z+long(b.z0)*r.step==z0||w.mended[4*t+3]>=0&&r.z+long(b.z1)*r.step==z0+span {
+				if !_mend(w, t, tile, level, blocks[k], cells)? {
+					stats[0] = COST
+					return ends
+				}
+				stats[3] += 1
+				continue
+			}
+			if len(known[level])==0 {
+				known[level] = array(n*n, 0)
+				low[level] = array(n*n, 0)
+				high[level] = array(n*n, 0)
+			}
+			let done = known[level]
+			let bottom = low[level]
+			let top = high[level]
+			var lowest = 2147483647
+			var highest = -2147483648
+			let start = w.mesh.starts[2*int(r.shape)]+b.first
+			for i in start..start+b.count {
+				let v = w.mesh.indices[i]
+				if done[v]==0 {
+					let h = ground_heights.at(w.g, 0, r.x+long(v%n)*r.step, r.z+long(v/n)*r.step)
+					settled(w.g)?
+					if !good_height(h) {
+						stats[0] = EDGE
+						return ends
+					}
+					done[v] = 1
+					bottom[v] = int(h)
+					top[v] = int(h)
+					if cells>0.0 {
+						// With room for the rounding of the graphics card.
+						let m = f64(morph(w.g, w.rings, w.q, level, v%n, v/n, span, cells)?.height)*100.0
+						settled(w.g)?
+						bottom[v] = min(int(h), int(max(-1000000.0, floor(m)-2.0)))
+						top[v] = max(int(h), int(min(1000000.0, 2.0-floor(-m))))
+					}
+				}
+				lowest = min(lowest, bottom[v])
+				highest = max(highest, top[v])
+			}
+			ends[2*k] = lowest
+			ends[2*k+1] = highest
+		}
+	}
+	return ends
+}
+
+// What `masked` chose, as triangles for the light, 9 numbers each. `keys` are its tiles in order, `lift` heights to add and `baked` the heights
+// themselves, both as pictures of all squares and either may be empty. Gives how many, or -1 when the triangles would not be just what is drawn.
+fn triangles(g: ground_heights.Ground, rings: [ground_rings.Ring], q: int, mesh: GroundMesh, keys: [int], draws: [ground_rings.BlockDraw], seams: [SeamVertex], order: [int], span: long, cells: f32, x, y, z: long, lift, baked: [f32], count: int, out: [f32]) -> int! {
+	ground_rings.check(rings, q, g.limit)?
+	for i in 0..len(rings) { ground_rings.draw(rings, q, i, x, y, z, cells, span)? }
+	let n = 4*q+1
+	let area: [long] = array(len(keys)/2, 0)
+	let s = _Casters { g: g, keys: keys, area: area, span: span, x: x, z: z, y: f32(y)*0.01, tile: 0, out: out, made: 0, most: count }
+	let corners: [SeamPoint] = array(3, SeamPoint { x: 0, z: 0, height: 0.0 })
+	for d in 0..len(draws) {
+		let level = draws[d].level
+		if level<0||level>=len(rings)||d>0&&(draws[d-1].level>level||draws[d-1].level==level&&draws[d-1].block>=draws[d].block) { return -1 }
+		let r = rings[level]
+		let first = mesh.starts[2*int(r.shape)+1]
+		if draws[d].block<0||draws[d].block>=mesh.starts[2*int(r.shape)+3]-first { return -1 }
+		let b = mesh.blocks[first+draws[d].block]
+		let start = mesh.starts[2*int(r.shape)]+b.first
+		for i in 0..b.count {
+			let v = mesh.indices[start+i]
+			let px = r.x+long(v%n)*r.step
+			let pz = r.z+long(v/n)*r.step
+			var h: f32 = 0.0
+			var texel = 0
+			if len(baked)+len(lift)>0 { texel = (level*n+ground_rings.texel(pz, r.step, n)?)*n+ground_rings.texel(px, r.step, n)? }
+			if len(baked)>0 { h = baked[texel] } else {
+				let m = morph(g, rings, q, level, v%n, v/n, span, cells)?
+				settled(g)?
+				if !m.sure { return -1 }
+				h = m.height
+			}
+			if len(lift)>0 {
+				if !(abs(lift[texel])<=10.0) { return -1 }
+				if lift[texel]!=0.0 { h += lift[texel] }
+			}
+			corners[i%3] = SeamPoint { x: px, z: pz, height: h }
+			if i%3==2&&!_cast(s, corners) { return -1 }
+		}
+	}
+	for i in 0..len(order) {
+		if order[i]<0||order[i]>=len(seams) { return -1 }
+		let v = seams[order[i]]
+		if !_whole(v.x_high, 32768.0)||!_whole(v.z_high, 32768.0)||!_whole(v.x_low, 65535.0)||!_whole(v.z_low, 65535.0) { return -1 }
+		let p = SeamPoint { x: long(v.x_high)*65536+long(v.x_low), z: long(v.z_high)*65536+long(v.z_low), height: v.height }
+		let same = seam_vertex(p)?
+		if same.x_high!=v.x_high||same.z_high!=v.z_high||same.x_low!=v.x_low||same.z_low!=v.z_low||v.spare!=0.0 { return -1 }
+		corners[i%3] = p
+		if i%3==2&&!_cast(s, corners) { return -1 }
+	}
+	if s.made!=count { return -1 }
+	for a in area {
+		if a!=2*span*span { return -1 }
+	}
+	return s.made
+}
+
+fn _whole(x, most: f32) -> bool = abs(x)<=most&&floor(x)==x
+
+struct _Casters {
+	g: ground_heights.Ground
+	keys: [int]
+	area: [long] // that each tile has so far, twice
+	span: long
+	x, z: long
+	y: f32
+	tile: int // of the last triangle
+	out: [f32]
+	made, most: int
+}
+
+// Adds a triangle that lies in a chosen tile and faces up.
+fn _cast(s: _Casters, t: [SeamPoint]) -> bool {
+	if s.made>=s.most { return false }
+	let x0 = min(min(t[0].x, t[1].x), t[2].x)
+	let x1 = max(max(t[0].x, t[1].x), t[2].x)
+	let z0 = min(min(t[0].z, t[1].z), t[2].z)
+	let z1 = max(max(t[0].z, t[1].z), t[2].z)
+	let limit = s.g.limit
+	if x0<-limit||z0<-limit||x1>limit||z1>limit||x0>=x1||z0>=z1 { return false }
+	let k = s.tile
+	var tx = long(s.keys[2*k])
+	var tz = long(s.keys[2*k+1])
+	if x0<tx*s.span||x1>(tx+1)*s.span||z0<tz*s.span||z1>(tz+1)*s.span {
+		tx = ground_rings.floor_div(x0, s.span)
+		tz = ground_rings.floor_div(z0, s.span)
+		if x1>(tx+1)*s.span||z1>(tz+1)*s.span { return false }
+		var low = 0
+		var high = len(s.keys)/2
+		while low<high {
+			let mid = (low+high)/2
+			if long(s.keys[2*mid])<tx||long(s.keys[2*mid])==tx&&long(s.keys[2*mid+1])<tz { low = mid+1 } else { high = mid }
+		}
+		if low==len(s.keys)/2||long(s.keys[2*low])!=tx||long(s.keys[2*low+1])!=tz { return false }
+		s.tile = low
+	}
+	let area = -_area(t[0], t[1], t[2])
+	if area<=0||area>2*s.span*s.span-s.area[s.tile] { return false }
+	let at = 9*s.made
+	for i in 0..3 {
+		if !(abs(t[i].height)<=10010.0) { return false }
+		s.out[at+3*i] = f32(t[i].x-s.x)*0.01
+		s.out[at+3*i+1] = t[i].height-s.y
+		s.out[at+3*i+2] = f32(t[i].z-s.z)*0.01
+	}
+	// Far from the middle a narrow triangle can lose its width.
+	let o = s.out
+	let cross = (f64(o[at+3])-f64(o[at]))*(f64(o[at+8])-f64(o[at+2]))-(f64(o[at+5])-f64(o[at+2]))*(f64(o[at+6])-f64(o[at]))
+	if !(cross<0.0) { return false }
+	s.area[s.tile] += area
+	s.made += 1
+	return true
+}

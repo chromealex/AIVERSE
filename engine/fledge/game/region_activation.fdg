@@ -1,0 +1,58 @@
+// RegionLifecycleRuntime.h. One ordered request per cell.
+// GPU-TWIN and SIMD exempt for canonical archive order and queue mutation.
+use archive
+use game/pairs
+
+const SCHEMA = 1
+const MOST = 1024
+value struct Wish { x,y,z,hot:int }
+struct Queue { pending:[Wish], applied:u64 }
+
+fn empty()->Queue = Queue {pending:[],applied:0}
+fn before(a,b:Wish)->bool = a.x!=b.x ? a.x<b.x : a.y!=b.y ? a.y<b.y : a.z<b.z
+
+fn find(q:Queue,w:Wish)->int {
+	let i = pairs.lower_by(q.pending,w,before)
+	return i<len(q.pending)&&!before(w,q.pending[i]) ? i : -1
+}
+
+fn request(q:Queue,w:Wish)->bool {
+	if w.hot<0||w.hot>1 { return false }
+	let i = pairs.lower_by(q.pending,w,before)
+	if i<len(q.pending)&&!before(w,q.pending[i]) {
+		if q.pending[i].hot!=w.hot { q.pending[i] = w }
+		return true
+	}
+	if len(q.pending)>=MOST { return false }
+	insert(q.pending,i,w)
+	return true
+}
+fn cancel(q:Queue,w:Wish) {
+	let i = find(q,w)
+	if i>=0 { remove(q.pending,i) }
+}
+
+fn through(a:archive.Archive,q:Queue) {
+	if archive.wide(a,SCHEMA,4)!=SCHEMA { a.ok = false; return }
+	let applied = archive.unsigned(a,q.applied)
+	let n = archive.count(a,len(q.pending),13)
+	if !a.ok||n>MOST { a.ok = false; return }
+	let rows:[Wish] = []
+	for i in 0..n {
+		let w = a.writing ? q.pending[i] : Wish {x:0,y:0,z:0,hot:0}
+		let x = archive.signed(a,w.x,4)
+		let y = archive.signed(a,w.y,4)
+		let z = archive.signed(a,w.z,4)
+		let hot = int(archive.wide(a,w.hot,1))
+		if !a.ok||hot>1||w.hot<0||w.hot>1 { a.ok = false; return }
+		if a.writing {
+			if i>0&&!before(q.pending[i-1],w) { a.ok = false; return }
+		} else { push(rows,Wish {x,y,z,hot}) }
+	}
+	if !a.writing {
+		sort_by(rows,(a,b) => before(a,b))
+		for i in 1..len(rows) { if !before(rows[i-1],rows[i]) { a.ok = false; return } }
+		q.applied = applied
+		q.pending = rows
+	}
+}

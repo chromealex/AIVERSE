@@ -8,7 +8,7 @@
 // kind 201.
 //
 // The searches themselves take links natively: GridLinks.h (grids, graphs, multi-agent), Mesh::findRoute
-// (navigation mesh), PathCorridor (following). This header is the point-to-point planner over any owner mesh and
+// (navigation mesh), the Fledge package navigation/corridor (following). This header is the point-to-point planner over any owner mesh and
 // the tick-by-tick traversal.
 #include <engine/mechanics/PolicyCommon.h>
 #include <map>

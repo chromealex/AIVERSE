@@ -17,7 +17,7 @@ module with different channel rules in data.
 | Piece | Where | Used for |
 |---|---|---|
 | Audio device, mixer, 3D attenuation, reverb sends | `engine/audio/` (miniaudio) | playback of remote voices as streaming mixer voices; capture device |
-| Reliable + latest-only UDP, secure UDP, WebSocket, loopback, simulated mobile network | `engine/net/Udp.cpp`, `SecureUdp.cpp`, `WebSocket.cpp`, `Loopback.cpp`, `SimNet.*` | voice transport; loss/jitter tests on a virtual clock |
+| Reliable + latest-only UDP, secure UDP, WebSocket, loopback, simulated mobile network | `engine/net/NetEnd.cpp`, `WebSocket.cpp`, `Loopback.cpp`, `SimNet.*` | voice transport; loss/jitter tests on a virtual clock |
 | Match server and extensions | `engine/net/server/Server.*`, `ServerExtension.h` | the voice relay runs as a server extension inside `nemi_server` |
 | Online backend 4.1 (accounts, matchmaking, parties) | `tools/online/server.py`, `engine/net/online/Online.h` | voice room tokens, lobby/party voice, block lists, reports |
 | InputFlow, voice commands | `engine/platform/input/`, `VoiceInput.h` | push-to-talk, mute and channel actions; rebinding |
@@ -156,7 +156,7 @@ sessions starting and stopping.
 
 | Algorithm | Twin | Check |
 |---|---|---|
-| `voice.denoise` spectral noise suppression (per-bin minimum statistics + Wiener gain, `denoiseBinUpdate`) | `engine/voice/GpuDenoise.h`: one thread per (stream, bin) runs a batch of hops; FFTs stay with the caller. For batches (server/offline cleanup, Studio previews); the client's own microphone stays on the CPU (about 0.2 ms per 20 ms frame) | Tolerance: max gain error 1e-4, max relative state error 1e-3 after 64 hops (`tests/render/compute_gpu_voice_fixture.h`); measured 0 on lavapipe and llvmpipe GLES |
+| `voice.denoise` spectral noise suppression (per-bin minimum statistics + Wiener gain, `denoiseHops`) | `engine/voice/GpuDenoise.h`: one thread per (stream, bin) runs a batch of hops; FFTs stay with the caller. For batches (server/offline cleanup, Studio previews); the client's own microphone stays on the CPU (about 0.2 ms per 20 ms frame) | Tolerance: max gain error 1e-4, max relative state error 1e-3 after 64 hops (`tests/render/compute_gpu_voice_fixture.h`); measured 0 on lavapipe and llvmpipe GLES |
 | Opus encode/decode | none | `GPU-TWIN: exempt — third-party bitstream codec with sequential range coding on 20 ms frames; latency-bound` |
 | Jitter buffer, VAD, AGC, packet routing | none | control code, out of scope of the twin rule |
 

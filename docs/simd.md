@@ -56,20 +56,15 @@ Write new small fixed-size nests on members the same way, or use the explicit SI
 
 | Kernel | Header | Scalar reference | Parity test | GPU twin |
 |---|---|---|---|---|
-| SPATIUM bounded neighbour cube rejection (4 lanes, 8 with AVX2) | `engine/spatial/NeighborDistance.h` | `neighbor_detail::inside` | `simd_neighbor` | `GpuNeighborGrid.h` |
-| SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/spatial/SpatialSimd.h` `spatialQueryFlags`, `spatialQueryCollect` | `gpuQueryVisible`, `validGpuBounds` | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
-| Grid max-field propagation (4/8 neighbours) | `libraries/include/nemilib/algorithms/GridSimd.h` `propagateRow`, used by `gridPropagate` | per-neighbour loop in `gridPropagate` | `simd_grid` | `GpuGridFields.h` |
-| Grid morphology dilate/erode (4/8 neighbours) | `GridSimd.h` `morphRow`, used by `gridMorphology` | per-neighbour loop in `gridMorphology` | `simd_grid` | - (not a twin algorithm) |
-| Grid A* step masks (8 moves, cliff levels and ramps, no corner cutting) | `engine/nav/GridStepMasks.h` `gridStepMasks`, cached per movement layer by `MapGrid::stepMasksFor` and read by `MapGrid::flatSteps` | `gridStepMaskRef` (the `canStep` / `stepOk` tests) | `simd_nav_step_mask` | exempt: rebuilt on small dirty rectangles |
-| Sphere A* step masks (planet maps, neighbour table) | `engine/nav/GridStepMasks.h` `sphereStepMasks` (neighbour planes gathered per direction, 64-cell blocks), cached by `MapGrid::stepMasksFor` and read by `MapGrid::astarSphere` | `sphereStepMaskRef` (`MapGrid::canMoveDir`) | `simd_nav_step_mask` | exempt: rebuilt around reported cells |
-| Slopes of soft ground, load carried by a patch | `engine/world/ground/GroundKernels.inl`, used by `groundSlide`, `GroundField::press` | `slideScalar`, `carryScalar` in `SoftGround.cpp` | `soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
-| Heat conduction between cells (integer enthalpy) | `engine/world/heat/HeatKernels.inl`, used by `heatTemperatures`, `heatExchange` | the scalar loop in `HeatField.cpp` | `heat_field` | `engine/world/heat/GpuHeat.h` |
-| Contact sound: bank of resonators | `engine/audio/contact/ContactSound.cpp` `resonatorBank` | `bankScalar` | `contact_sound` | exempt: every sample needs the one before it |
-| Contact sound: products of the shape analysis (double) | `engine/audio/contact/ModalShape.cpp` `dot`, `add` | the loops without a vector | `contact_sound` | exempt: a sequential direct solve |
-| Noise interpolation (Q16 value noise) | `libraries/include/nemilib/algorithms/NoiseSimd.h` (before this rule: SSE2/AVX2/NEON, no WASM yet) | `Noise.h` | `library_noise` | `GpuNoise.h` |
+| SPATIUM neighbours within a radius | `engine/fledge/near_points.fdg`: plain loops that the C compiler turns into SIMD of the target | an independent count of all pairs | `simd_neighbor` | `GpuNeighborGrid.h` |
+| SPATIUM flat query scan (AABB and conservative frustum, invalid bounds fail open) | `engine/fledge/box_tests.fdg` behind `spatialQueryFlags`, `spatialQueryCollect` of `engine/spatial/SpatialSimd.h` | the question of one box | `simd_spatial_query` | `engine/spatial/GpuQuery.h` |
+| Steps possible from the cells of a map (8 directions, levels and ramps, no corner cutting) | `engine/fledge/map_steps.fdg`, cached per movement layer by `MapGrid::stepsFor`; one byte per cell read by every search | the recorded digests | `fledge_map_grid` | exempt: only changed cells are asked again |
+| Slopes of soft ground, load carried by a patch | `engine/fledge/soft_ground.fdg` `_move`, `_push`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_soft_ground` | `engine/world/ground/GpuGround.h` (slopes) |
+| Heat conduction between cells (integer enthalpy) | `engine/fledge/heat.fdg` `_exchange`: plain loops that the C compiler turns into SIMD of the target | the recorded digests | `fledge_heat` | `engine/world/heat/GpuHeat.h` |
+| Contact sound: bank of resonators | `engine/fledge/contact_sound.fdg` `_bank` | the same loop, made into vectors by the C compiler | `fledge_contact` | exempt: every sample needs the one before it |
+| Contact sound: steps of the shape analysis (double) | `engine/fledge/contact_modes.fdg` `_add`, `_scale` | the same loops, made into vectors by the C compiler | `fledge_contact` | exempt: a sequential direct solve |
 
-Callers: the full refresh of `TemporalVisibilityCpu` (engine/spatial/TemporalVisibilityTypes.h) uses the batch query; every
-`gridPropagate` / `gridMorphology` / `gridBoundary` call runs the vector rows.
+The same in Fledge, which also keeps the answers between frames: `engine/fledge/kept_seen.fdg`.
 
 ## Measurements
 
@@ -83,27 +78,13 @@ cloud VM (Intel Xeon 2.1 GHz, 4 vCPU, shared, so ±30% noise), GCC 13 `-O2`.
 | SPATIUM flat scan, AABB query | 65,536 boxes | avx2 (x86-64 GCC 13) | 561 | 194 | 2.90x |
 | SPATIUM flat scan, 6-plane frustum | 65,536 boxes | sse2 (x86-64 GCC 13) | 2,725 | 938 | 2.91x |
 | SPATIUM flat scan, 6-plane frustum | 65,536 boxes | avx2 (x86-64 GCC 13) | 2,725 | 458 | 5.95x |
-| gridPropagate, 4 neighbours | 512x512, 16 passes | sse2 (x86-64 GCC 13) | 109,555 | 6,651 | 16.47x |
-| gridMorphology dilate, 4 | 512x512, 4 passes | sse2 (x86-64 GCC 13) | 26,629 | 1,245 | 21.39x |
-| gridPropagate, 4 neighbours | 512x512, 16 passes | avx2 (x86-64 GCC 13) | 109,555 | 2,972 | 36.86x |
-| gridMorphology dilate, 4 | 512x512, 4 passes | avx2 (x86-64 GCC 13) | 26,629 | 1,240 | 21.47x |
-| gridPropagate, 8 neighbours | 512x512, 16 passes | sse2 (x86-64 GCC 13) | 146,335 | 17,507 | 8.36x |
-| gridMorphology dilate, 8 | 512x512, 4 passes | sse2 (x86-64 GCC 13) | 40,361 | 2,012 | 20.06x |
-| gridPropagate, 8 neighbours | 512x512, 16 passes | avx2 (x86-64 GCC 13) | 146,335 | 5,494 | 26.64x |
-| gridMorphology dilate, 8 | 512x512, 4 passes | avx2 (x86-64 GCC 13) | 40,361 | 1,874 | 21.53x |
 | SPATIUM flat scan, AABB query | 65,536 boxes | wasm128 (WASM, node 24 (V8)) | 1,444 | 252 | 5.73x |
 | SPATIUM flat scan, 6-plane frustum | 65,536 boxes | wasm128 (WASM, node 24 (V8)) | 3,022 | 533 | 5.67x |
-| gridPropagate, 4 neighbours | 512x512, 16 passes | wasm128 (WASM, node 24 (V8)) | 55,978 | 5,952 | 9.41x |
-| gridMorphology dilate, 4 | 512x512, 4 passes | wasm128 (WASM, node 24 (V8)) | 24,167 | 1,158 | 20.87x |
-| gridPropagate, 8 neighbours | 512x512, 16 passes | wasm128 (WASM, node 24 (V8)) | 81,825 | 6,983 | 11.72x |
-| gridMorphology dilate, 8 | 512x512, 4 passes | wasm128 (WASM, node 24 (V8)) | 31,868 | 1,420 | 22.45x |
 | Contact sound resonator bank | 64 modes, 48,000 samples | sse2 (x86-64 GCC 13) | 4,043 | 922 | 4.39x |
 | Soft ground, one move of all slopes | 512x512 cells | avx2 (x86-64 GCC 13) | 1,840 | 380 | 4.84x |
 | Heat conduction, one step | 96x32x96 cells | avx2 (x86-64 GCC 13) | 2,350 | 1,080 | 2.18x |
 
-The grid speedups are large because the scalar reference visits neighbours through a bounds-checked callback per
-cell; the vector rows read eight neighbours with unaligned loads. WASM timings come from the same bench built with
-`em++ -O2 -msimd128` and run under node (V8 compiles SIMD128 to SSE/AVX). NEON timings: NOT RUN on this machine
+WASM timings come from the same bench built with `em++ -O2 -msimd128` and run under node (V8 compiles SIMD128 to SSE/AVX). NEON timings: NOT RUN on this machine
 (qemu emulation timings are meaningless); NEON parity PASS under qemu with GCC and Clang.
 
 Profile of the headless runner (perf, RelWithDebInfo, templates skirmish / wildfire / fourages / planets, seed 7):
@@ -111,7 +92,7 @@ about 45% of simulation time is grid A* (`SearchFrontier::pop`, `MapGrid::canSte
 `MapGrid::stepPath`; on planets `astarSphere` / `canMoveDir`). The priority queue is sequential; the SIMD-friendly part
 is the per-neighbour step test.
 
-Stage 2 replaced it with per-cell step masks (`GridStepMasks.h`): up to 24 `canStep` calls per expanded node became
+Stage 2 replaced it with per-cell step masks (now `engine/fledge/map_steps.fdg`, without SIMD kernels of its own): up to 24 `canStep` calls per expanded node became
 one byte. Same 16 headless matches before and after (8 templates x seeds 7 and 11): every checksum equal; total
 simulation time 62.1 s -> 49.5 s (1.26x; skirmish 1.2-1.4x, wildfire 1.3-1.45x, fourages 1.1-1.25x on repeated
 interleaved runs). `canStep` / `passable` left the profile; the A* frontier (`SearchFrontier::pop`) is now the top
@@ -126,7 +107,7 @@ also with `NEMI_SIMD=scalar`. Planets, three interleaved repeats: seed 7 2255 ->
 
 ## Running the parity tests
 
-CTest label `SIMD` (`simd_spatial_query`, `simd_grid`, `simd_bench`) covers the host backends.
+CTest label `SIMD` (`simd_spatial_query`, `simd_bench`) covers the host backends.
 `tools/simd/run_parity.sh [bench]` compiles the same tests for every backend this machine can reach: x86-64 GCC and
 Clang, AArch64 GCC and Clang under `qemu-aarch64` (Linux: `apt install qemu-user g++-aarch64-linux-gnu`), and
 WebAssembly with and without `-msimd128` under node (emsdk 6.0.13). Missing toolchains print NOT RUN.

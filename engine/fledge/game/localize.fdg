@@ -1,0 +1,25 @@
+// Localize.cpp. Presentation only. Pass a display copy of the rules.
+// GPU-TWIN and SIMD exempt for string table lookups.
+use game/game_data
+use game_texts as texts
+use string_table
+
+fn _name(loc:texts.Texts,key,name:str) -> str {
+	let args = texts.no_values()
+	if len(name)>1&&name[0]=='@' { return texts.data_text(loc,name,args) }
+	return texts.say_or(loc,key,name,args)
+}
+
+fn localized_player_name(loc:texts.Texts,map_file:str,index:int,data_name:str) -> str {
+	return _name(loc,"map."+string_table.map_stem(map_file)+".player."+str(index+1),data_name)
+}
+
+fn localize_rules(rules:game_data.Rules,loc:texts.Texts) {
+	for r in rules.resources { r.name = _name(loc,"resource."+r.id,r.name) }
+	for t in rules.types {
+		t.name = _name(loc,"type."+t.id,t.name)
+		for a in t.abilities { a.name = _name(loc,"ability."+a.id,a.name) }
+	}
+	for t in rules.techs { t.name = _name(loc,"tech."+t.id,t.name) }
+	for f in rules.factions { f.name = _name(loc,"faction."+f.id,f.name) }
+}

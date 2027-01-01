@@ -1,0 +1,375 @@
+// Messages over a way that loses, repeats and swaps packets (engine/net/Reliable.h). The host keeps the state and the
+// bytes between calls; a packet begins with a head of seven bytes that says its kind and whose it is.
+use encoding
+use math
+
+const MARK = 0x4E52
+const MOST_BYTES = 1200      // of a packet: stays under what common ways take, with mobile and IPv6 tunnels
+const HEAD = 7
+const DATA_HEAD = 5          // the number up to which all arrived, and how many pieces follow
+const PIECE_HEAD = 6         // the number of the piece, its size, does the message go on
+const PIECE = 1182           // bytes of a message in one packet
+const GOES_ON = 0x8000
+const DATA = 2
+const LATEST = 4
+const KINDS = 6
+const STAY_MS = 250          // a sign of life after this time without a packet
+const IN_FLIGHT = 2048       // pieces on their way
+const GIVE_UP = 16384        // pieces without an answer after which the other side counts as gone
+const EARLY = 4096           // pieces that wait for one before them
+const SMALL = 256            // bytes of a piece that may be repeated early
+const MOST_MESSAGE = 4194304
+const FAR: long = 1000000000000000
+const TURN: long = 0x100000000
+
+// One side of a link.
+value struct NetLink {
+	last_sent: long  // when the last packet went out
+	base: long       // place of the first kept byte in the stream of all bytes sent
+	next: u32        // number of the next piece to send
+	expect: u32      // number of the next piece to get
+	round: u32       // time there and back in ms
+	uneven: u32      // how much that time varies
+	repeat_ms: u32   // small pieces go again after this time; 0: only after the time limit
+	partial: int     // bytes of the message that is coming in
+	waiting: int     // pieces that wait for one before them
+	held: int        // bytes in use where these are kept
+	owes: bool       // something arrived that has no answer yet
+	failed: bool
+	damaged: bool    // the last packet was
+}
+
+// A piece on its way out.
+value struct NetPiece {
+	start: long // place in the stream of all bytes sent
+	first_sent: long
+	last_sent: long
+	number: u32
+	sends: u32
+	size: u16
+	more: bool
+}
+
+// A piece that came in; `start` is its place in the held bytes.
+value struct NetPart {
+	number: u32
+	start: int
+	size: u16
+	more: bool
+}
+
+// One round of sending.
+value struct NetRound {
+	at: int
+	packets: int
+	done: bool
+}
+
+fn _since(now, then: long) -> long {
+	return now<then ? FAR : now-then
+}
+
+// Is number a before b, where numbers of 32 bits start again from 0?
+fn _before(a, b: long) -> bool {
+	return ((a-b)&(TURN-1))>=TURN/2
+}
+
+fn head(kind: int, token: long, out: [u8]) {
+	encoding.put_le(out, 0, u64(MARK), 2)
+	out[2] = kind
+	encoding.put_le(out, 3, u64(token), 4)
+}
+
+// The kind of a packet, or -1 if it is none of ours.
+fn kind(d: [u8], token: [u32]) -> int {
+	if len(d)<HEAD||long(encoding.get_le(d, 0, 2))!=MARK||d[2]>=KINDS { return -1 }
+	token[0] = long(encoding.get_le(d, 3, 4))
+	return d[2]
+}
+
+fn new_link() -> NetLink {
+	return NetLink { last_sent: 0, base: 0, next: 0, expect: 0, round: 100, uneven: 50, repeat_ms: 0, partial: 0, waiting: 0, held: 0, owes: false, failed: false, damaged: false }
+}
+
+fn pieces_of(size: int) -> int {
+	return max(1, (size+PIECE-1)/PIECE)
+}
+
+// Cuts a message whose bytes start at `start` into n pieces of `sent` from `at` on; `on_way` pieces are there with them.
+fn queue(net: [NetLink], sent: [NetPiece], at, n: int, start: long, size, on_way: int) {
+	for i in 0..n {
+		sent[at+i] = NetPiece { start: start+i*PIECE, first_sent: 0, last_sent: 0, number: (net[0].next+i)&(TURN-1), sends: 0, size: min(PIECE, size-i*PIECE), more: i+1<n }
+	}
+	net[0].next = (net[0].next+n)&(TURN-1)
+	if on_way>GIVE_UP { net[0].failed = true }
+}
+
+// Drops what the other side has, and learns the time there and back. Gives how many pieces.
+fn _confirmed(net: [NetLink], sent: [NetPiece], first, last: int, ack, now: long) -> int {
+	var n = 0
+	while first+n<last&&_before(sent[first+n].number, ack) {
+		let p = sent[first+n]
+		// With repeats most pieces go twice; the first time still bounds the round from below.
+		if (p.sends==1||net[0].repeat_ms!=0)&&p.first_sent!=0 {
+			let took = min(_since(now, p.first_sent), 10000)
+			let l = net[0]
+			net[0].uneven = (l.uneven*3+math.abs(took-l.round))/4
+			net[0].round = (l.round*7+took)/8
+		}
+		n++
+	}
+	return n
+}
+
+// Puts the bytes of the waiting pieces together, so that `held` does not grow without end.
+fn _tidy(net: [NetLink], waiting: [NetPart], held: [u8]) {
+	let n = net[0].waiting
+	if n==0 {
+		net[0].held = 0
+		return
+	}
+	var used = 0
+	for i in 0..n { used += waiting[i].size }
+	if net[0].held<=2*used+65536 { return }
+	let kept: [u8] = array(used, 0)
+	var at = 0
+	for i in 0..n {
+		let p = waiting[i]
+		for k in 0..p.size { kept[at+k] = held[p.start+k] }
+		waiting[i].start = at
+		at += p.size
+	}
+	for i in 0..used { held[i] = kept[i] }
+	net[0].held = used
+}
+
+// Keeps a piece in its place. The same number again changes nothing.
+fn _wait(net: [NetLink], waiting: [NetPart], number: long, d: [u8], from, size: int, more: bool, held: [u8]) {
+	let n = net[0].waiting
+	if n>=EARLY { return }
+	var at = n
+	while at>0&&_before(number, waiting[at-1].number) { at-- }
+	if at>0&&waiting[at-1].number==number { return }
+	for i in 0..n-at { waiting[n-i] = waiting[n-i-1] }
+	let start = net[0].held
+	for k in 0..size { held[start+k] = d[from+k] }
+	waiting[at] = NetPart { number: number, start: start, size: size, more: more }
+	net[0].held = start+size
+	net[0].waiting = n+1
+}
+
+// Reads the pieces of a data packet, the first `bytes` of d. Of the sent ones those from `first` to `last` have no answer yet. Gives how many of the waiting ones have their turn now: they stay first in `waiting`, for the host to
+// take out, and link.waiting counts only those after them. `gone` gets how many of the sent ones have arrived. `waiting` has room for 255
+// more pieces and `held` for the bytes of the packet.
+fn receive(net: [NetLink], sent: [NetPiece], first, last: int, d: [u8], bytes: int, now: long, waiting: [NetPart], held: [u8], gone: [int]) -> int {
+	gone[0] = 0
+	net[0].damaged = true
+	if bytes<DATA_HEAD { return 0 }
+	gone[0] = _confirmed(net, sent, first, last, long(encoding.get_le(d, 0, 4)), now)
+	_tidy(net, waiting, held)
+	var at = DATA_HEAD
+	for i in 0..d[4] {
+		if bytes<at+PIECE_HEAD { return 0 }
+		let number = long(encoding.get_le(d, at, 4))
+		let size = int(encoding.get_le(d, at+4, 2))
+		let plain = size&(GOES_ON-1)
+		at += PIECE_HEAD
+		if plain>PIECE||bytes<at+plain { return 0 }
+		net[0].owes = true
+		if !_before(number, net[0].expect) { _wait(net, waiting, number, d, at, plain, size>=GOES_ON, held) }
+		at += plain
+	}
+	let all = net[0].waiting
+	var n = 0
+	net[0].damaged = false
+	while n<all&&waiting[n].number==net[0].expect {
+		let p = waiting[n]
+		n++
+		net[0].expect = (net[0].expect+1)&(TURN-1)
+		net[0].partial += p.size
+		if net[0].partial>MOST_MESSAGE {
+			net[0].failed = true
+			net[0].damaged = true
+			break
+		}
+		if !p.more { net[0].partial = 0 }
+	}
+	net[0].waiting = all-n
+	return n
+}
+
+// The time after which a piece without an answer goes again.
+fn _limit(l: NetLink) -> long {
+	return math.clamp(l.round+4*l.uneven, 40, 1000)
+}
+
+fn _due(l: NetLink, p: NetPiece, now, limit: long, packets: int) -> bool {
+	if p.sends==0||_since(now, p.last_sent)>=limit { return true }
+	// Copies at a growing interval: a few cheap ones within one round, so that a burst of lost packets costs little time while
+	// a long silence does not flood the link.
+	return l.repeat_ms!=0&&packets==0&&p.size<=SMALL&&_since(now, p.last_sent)>=l.repeat_ms*p.sends
+}
+
+// The next data packet of this round in `out`, which has room for MOST_BYTES; gives its size, 0 if there is none. `bytes` starts at
+// link.base of the stream.
+fn packet(net: [NetLink], sent: [NetPiece], last: int, bytes: [u8], now, token: long, turn: [NetRound], out: [u8]) -> int {
+	let round = turn[0]
+	if round.done { return 0 }
+	let l = net[0]
+	let limit = _limit(l)
+	var count = 0
+	var to = HEAD+DATA_HEAD
+	var at = round.at
+	let end = min(last, at+IN_FLIGHT)
+	while at<end {
+		let p = sent[at]
+		if _due(l, p, now, limit, round.packets) {
+			let size = int(p.size)
+			if to+PIECE_HEAD+size>MOST_BYTES||count==255 { break }
+			encoding.put_le(out, to, u64(p.number), 4)
+			encoding.put_le(out, to+4, u64(size|(p.more ? GOES_ON : 0)), 2)
+			to += PIECE_HEAD
+			let from = int(p.start-l.base)
+			for k in 0..size { out[to+k] = bytes[from+k] }
+			to += size
+			if p.sends==0 { sent[at].first_sent = now }
+			sent[at].last_sent = now
+			sent[at].sends = p.sends+1
+			count++
+		}
+		at++
+	}
+	turn[0] = NetRound { at: at, packets: round.packets+1, done: count==0||at>=last||round.packets+1>=64 }
+	if count==0&&!l.owes&&_since(now, l.last_sent)<STAY_MS { return 0 }
+	head(DATA, token, out)
+	encoding.put_le(out, HEAD, u64(l.expect), 4)
+	out[HEAD+4] = count
+	net[0].owes = false
+	net[0].last_sent = now
+	return to
+}
+
+// Snapshots of which only the newest counts: a lost one never holds up the messages.
+const SNAPSHOT = 131072
+const SLICE = 1000
+const SLICE_HEAD = 10
+const SLICES = 132
+
+value struct NetLatest {
+	sent: u32      // number of the last snapshot sent
+	coming: u32    // number of the one that is coming in
+	delivered: u32 // number of the last whole one
+	slices: int    // of the one that is coming in
+	missing: int
+	last: int      // bytes of its last slice
+	wanted: int    // slices that NoRoom asks for
+}
+
+enum NetNews { Damaged, Old, Partly, Whole, NoRoom }
+
+// Begins a snapshot of `size` bytes. Gives its number of slices.
+fn new_snapshot(latest: [NetLatest], size: int) -> int {
+	latest[0].sent = latest[0].sent==TURN-1 ? 1 : latest[0].sent+1
+	return slices_of(size)
+}
+
+fn slices_of(size: int) -> int {
+	return max(1, (size+SLICE-1)/SLICE)
+}
+
+// Slice i of a snapshot as a packet in `out`; gives its size.
+fn slice(l: NetLatest, message: [u8], bytes, i: int, token: long, out: [u8]) -> int {
+	let from = i*SLICE
+	let size = min(SLICE, bytes-from)
+	head(LATEST, token, out)
+	encoding.put_le(out, HEAD, u64(l.sent), 4)
+	encoding.put_le(out, HEAD+4, u64(i), 2)
+	encoding.put_le(out, HEAD+6, u64(slices_of(bytes)), 2)
+	encoding.put_le(out, HEAD+8, u64(size), 2)
+	for k in 0..size { out[HEAD+SLICE_HEAD+k] = message[from+k] }
+	return HEAD+SLICE_HEAD+size
+}
+
+// Takes a slice in, the first `bytes` of d. `room` needs SLICE bytes and `have` one entry for each slice; NoRoom asks for `wanted` of them.
+fn news(latest: [NetLatest], d: [u8], bytes: int, room: [u8], have: [bool]) -> NetNews {
+	if bytes<SLICE_HEAD { return Damaged }
+	let number = long(encoding.get_le(d, 0, 4))
+	let i = int(encoding.get_le(d, 4, 2))
+	let n = int(encoding.get_le(d, 6, 2))
+	let size = int(encoding.get_le(d, 8, 2))
+	if number==0||n==0||n>SLICES||i>=n||size>SLICE||i+1<n&&size!=SLICE||bytes!=SLICE_HEAD+size { return Damaged }
+	let l = latest[0]
+	if number<=l.delivered||number<l.coming { return Old }
+	if number>l.coming {
+		if len(room)<n*SLICE||len(have)<n {
+			latest[0].wanted = n
+			return NoRoom
+		}
+		latest[0].coming = number
+		latest[0].slices = n
+		latest[0].missing = n
+		for k in 0..n { have[k] = false }
+	} else if n!=l.slices {
+		return Damaged
+	}
+	for k in 0..size { room[i*SLICE+k] = d[SLICE_HEAD+k] }
+	if i+1==n { latest[0].last = size }
+	if !have[i] {
+		have[i] = true
+		latest[0].missing--
+	}
+	if latest[0].missing>0 { return Partly }
+	if (n-1)*SLICE+latest[0].last>SNAPSHOT { return Damaged }
+	latest[0].delivered = number
+	return Whole
+}
+
+test "a message in pieces, one of them lost" {
+	let a = [new_link()]
+	let b = [new_link()]
+	let message: [u8] = array(3000, 7)
+	message[2999] = 9
+	let none_yet = NetPiece { start: 0, first_sent: 0, last_sent: 0, number: 0, sends: 0, size: 0, more: false }
+	let sent = array(pieces_of(3000), none_yet)
+	queue(a, sent, 0, 3, 0, 3000, 3)
+	assert sent[2].number==2&&sent[2].size==636&&!sent[2].more
+	let waiting = array(300, NetPart { number: 0, start: 0, size: 0, more: false })
+	let held: [u8] = array(9000, 0)
+	let gone = [0]
+	let d: [u8] = array(MOST_BYTES, 0)
+	for now in [1000, 2000] {
+		let turn = [NetRound { at: 0, packets: 0, done: false }]
+		var n = 0
+		while true {
+			let size = packet(a, sent, 3, message, now, 5, turn, d)
+			if size==0 { break }
+			let who: [u32] = [0]
+			assert kind(d, who)==DATA&&who[0]==5
+			let ready = receive(b, [], 0, 0, d[HEAD..size], size-HEAD, now, waiting, held, gone)
+			if now==1000&&n==0 { assert ready==1 }
+			for i in 0..b[0].waiting { waiting[i] = waiting[ready+i] }
+			n++
+		}
+	}
+	assert b[0].expect==3&&b[0].owes&&!b[0].damaged&&!b[0].failed
+	let size = packet(b, [], 0, [], 2010, 5, [NetRound { at: 0, packets: 0, done: false }], d)
+	receive(a, sent, 0, 3, d[HEAD..size], size-HEAD, 2020, waiting, held, gone)
+	assert gone[0]==3&&!b[0].owes
+}
+
+test "the newest snapshot wins" {
+	let to = [NetLatest { sent: 0, coming: 0, delivered: 0, slices: 0, missing: 0, last: 0, wanted: 0 }]
+	let from = copy(to)
+	let message: [u8] = array(1500, 3)
+	assert new_snapshot(from, 1500)==2
+	let room: [u8] = array(2000, 0)
+	let have = array(2, false)
+	let first: [u8] = array(MOST_BYTES, 0)
+	assert slice(from[0], message, 1500, 0, 1, first)==1017
+	assert news(to, first[HEAD..], 1010, [], [])==NoRoom&&to[0].wanted==2
+	assert news(to, first[HEAD..], 1010, room, have)==Partly
+	let second = copy(first)
+	assert slice(from[0], message, 1500, 1, 1, second)==517
+	assert news(to, second[HEAD..], 510, room, have)==Whole&&to[0].last==500
+	assert news(to, first[HEAD..], 1010, room, have)==Old
+}

@@ -5,10 +5,7 @@
 #include <iostream>
 #include <string_view>
 #include "engine/render/WebShaderSource.h"
-#ifndef NEMI_SHADER_SOURCE_HEADER
-#define NEMI_SHADER_SOURCE_HEADER "engine/render/Shaders.h"
-#endif
-#include NEMI_SHADER_SOURCE_HEADER
+#include "engine/render/shaders/generated/lit.h"
 
 // Exercise the exact-size compiler transform even on a native test runner.
 constexpr char kCompactionInput[] =
@@ -83,14 +80,14 @@ static_assert(std::string_view(kFragmentAnchorOutput.data())==
     "// SG_COLOR\r\n\n    } // lit material\nfloat a=1; \n");
 
 int main(int argc,char** argv){
-    using namespace nemi::render::shaders;
-    const std::string_view glsl(kLitFS),msl(kLitMSL);
+    using namespace nemi::render::lit::whole;
+    const std::string_view glsl(kFragment),msl(kMetal);
     if(glsl.size()<24000||msl.size()<15000||
        glsl.find("void main()")==std::string_view::npos||
        msl.find("fs_main")==std::string_view::npos||
-       glsl.find("nereidRapidField")==std::string_view::npos||
-       msl.find("nereidRapidField")==std::string_view::npos||
-       kLitFS[glsl.size()]!='\0'||kLitMSL[msl.size()]!='\0'){
+       glsl.find("seen_foam")==std::string_view::npos||
+       msl.find("seen_foam")==std::string_view::npos||
+       kFragment[glsl.size()]!='\0'||kMetal[msl.size()]!='\0'){
         std::cerr<<"FAIL shader source storage: incomplete shader\n";return 1;
     }
     if(argc==3){

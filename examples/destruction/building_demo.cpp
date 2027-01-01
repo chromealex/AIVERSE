@@ -9,6 +9,9 @@
 // the load paths (D3) re-route, bonds give way and whole sections lose support. Detached chunks fall as separate
 // bodies (brittle debris), spin and collide; debris that lands on the car damages it (demo rule below).
 //
+// Both buildings, the joints between their parts, the car, the aim script and the picture around them are in Fledge
+// (examples/destruction/fledge); this file puts them into the engine.
+//
 // Shooting, the aim script, the gun on screen and the debris-on-car rule are demo logic, not engine code.
 //
 // usage: nemi_shatter_building_demo [--layout L.json] [--export E.json] OUT_DIR [frames=450] [width=960] [height=540]
@@ -29,6 +32,7 @@
 #include <nemilib/modeling/Generators.h>
 #include <nemilib/modeling/Modeling.h>
 #include "engine/data/Json.h"
+#include "examples/destruction/Rows.h"
 #include <fstream>
 #include <cmath>
 #include <cstdio>
@@ -43,6 +47,7 @@ using namespace nemi;
 namespace ds = nemi::destruction;
 namespace md = nemi::modeling;
 using V = ds::ShardVec;
+using wreck::lines, wreck::list, wreck::row;
 
 namespace {
 struct Host final {
@@ -61,6 +66,11 @@ std::uint32_t pack(Rgb c) {
     auto q = [](double v) { return std::uint32_t(std::clamp(v, 0.0, 1.0) * 255 + .5); };
     return q(c.r) | q(c.g) << 8 | q(c.b) << 16 | 0xff000000u;
 }
+// 0xRRGGBB as the colour of a vertex.
+std::uint32_t pack(double rgb) {
+    const auto c = std::uint32_t(rgb);
+    return c >> 16 | (c & 0xff00) | (c & 0xff) << 16 | 0xff000000u;
+}
 // A piece of visible geometry: a convex solid with an outside colour and a colour for its broken (cut) faces.
 struct Element {
     ds::ConvexShape shape;
@@ -76,6 +86,7 @@ struct Region {
     std::vector<Element> elements;
     enum Kind { Any, Ground, Column, Infill, Slab };
     int kind = Any, floor = -1;  // frame building: slab f is the floor of storey f
+    double top = 0;              // car: what it keeps reaches this high, above its own box
     double load = 0;             // load carried in the intact building (authoring solve)
 };
 
@@ -109,14 +120,7 @@ world::Bounds bounds(const V& lo, const V& hi) {
 }
 
 // ---- the building
-double kWidth = 12, kDepth = 9, kFloorHeight = 3, kWall = .3, kPlinth = .4;
-double kCentreX = 0, kCentreZ = 0, kGroundTop = -1;  // --layout; groundTop < 0: one floor above the plinth
-int kFloors = 8;
-// Bottom of floor f (f == kFloors: top of the walls).
-double floorBase(int f) {
-    const double ground = kGroundTop > 0 ? kGroundTop : kPlinth + kFloorHeight;
-    return f == 0 ? kPlinth : ground + (f - 1) * kFloorHeight;
-}
+WreckTower kTower{.width = 12, .depth = 9, .high = 3, .wall = .3, .plinth = .4, .x = 0, .z = 0, .ground_top = -1, .floors = 8};
 void moveShape(ds::ConvexShape& s, const V& by) {
     for (auto& f : s.faces)
         for (auto& p : f.loop) p = {p[0] + by[0], p[1] + by[1], p[2] + by[2]};
@@ -130,7 +134,6 @@ void scaleShape(ds::ConvexShape& s, const V& c, const V& k) {
         f.normal = {n[0] / l, n[1] / l, n[2] / l};
     }
 }
-constexpr int kColumnsX = 8, kColumnsZ = 6, kRows = 2, kSlabs = 3;
 const Rgb kConcrete{.62, .60, .57};
 
 struct Built {
@@ -169,102 +172,56 @@ std::vector<Element> generatorElements(const Json& doc) {
 }
 
 Json kFrame, kDebris;  // --layout "frame" / "debris"
-void finishTower(Built& b, bool shared = false);
+std::vector<Region> regionsOf(const std::vector<double>& rows, const std::vector<std::string>& names) {
+    std::vector<Region> out;
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const double* r = &rows[i * 11];
+        out.push_back({names[i], {r[0], r[1], r[2]}, {r[3], r[4], r[5]}, r[6] != 0, std::int64_t(r[7]), r[8], {}, int(r[9]), int(r[10])});
+    }
+    return out;
+}
+void finishTower(Built& b, const std::vector<double>& rows, bool shared = false);
 Built buildBuilding() {
     Json params = Json::object();
     auto set = [&](const char* k, double v) { params.set(k, Json::number(v, 4)); };
-    set("width", kWidth);
-    set("depth", kDepth);
-    set("floors", kFloors);
-    set("floorHeight", kFloorHeight);
+    set("width", kTower.width);
+    set("depth", kTower.depth);
+    set("floors", kTower.floors);
+    set("floorHeight", kTower.high);
     set("style", 0);
-    set("wallThickness", kWall);
-    set("plinth", kPlinth);
+    set("wallThickness", kTower.wall);
+    set("plinth", kTower.plinth);
     set("windowSpacing", 2.4);
     set("windowWidth", 1.3);
     set("windowHeight", 1.5);
     const Json doc = md::generateDocument("building", params, 41);
     auto elements = generatorElements(doc);
     // Floor slabs inside the shell (the generator draws only the outer floor bands).
-    for (int f = 1; f < kFloors; ++f) {
-        const double y = floorBase(f);
-        elements.push_back({ds::boxShape(V{-kWidth / 2 + kWall, y - .13, -kDepth / 2 + kWall}, V{kWidth / 2 - kWall, y + .13, kDepth / 2 - kWall}),
+    const auto floors = list<double>(nemi_wreck_floors(kTower));
+    for (std::size_t i = 0; i < floors.size(); i += 6)
+        elements.push_back({ds::boxShape(V{floors[i], floors[i + 1], floors[i + 2]}, V{floors[i + 3], floors[i + 4], floors[i + 5]}),
                             pack({.7, .68, .64}), pack(kConcrete)});
-    }
-
+    for (auto& e : elements) moveShape(e.shape, {kTower.x, 0, kTower.z});
     Built b;
-    auto& R = b.regions;
-    const double top = floorBase(kFloors), hw = kWidth / 2, hd = kDepth / 2;
-    R.push_back({"plinth", {-hw - .4, 0, -hd - .4}, {hw + .4, kPlinth, hd + 1.2}, true, 100000000, 100, {}});
-    for (int f = 0; f < kFloors * kRows; ++f) {
-        const double fb = floorBase(f / kRows), fh = floorBase(f / kRows + 1) - fb;
-        const double y0 = fb + fh * (f % kRows) / kRows, y1 = f + 1 == kFloors * kRows ? top + .8 : fb + fh * (f % kRows + 1) / kRows;
-        const std::string fl = "f" + std::to_string(f / kRows) + "r" + std::to_string(f % kRows);
-        for (int s = 0; s < 2; ++s) {  // front (+Z) and back (-Z) span the width, corners included
-            const double z0 = s ? -hd - .4 : hd - kWall, z1 = s ? -hd + kWall : hd + .4;
-            for (int c = 0; c < kColumnsX; ++c) {
-                const double x0 = c ? -hw + kWidth * c / kColumnsX : -hw - .4, x1 = c + 1 < kColumnsX ? -hw + kWidth * (c + 1) / kColumnsX : hw + .4;
-                R.push_back({fl + (s ? ".back" : ".front") + std::to_string(c), {x0, y0, z0}, {x1, y1, z1}, false, 160, 100, {}});
-            }
-        }
-        for (int s = 0; s < 2; ++s) {  // right (+X) and left (-X) fit between them
-            const double x0 = s ? -hw - .4 : hw - kWall, x1 = s ? -hw + kWall : hw + .4;
-            for (int c = 0; c < kColumnsZ; ++c) {
-                const double z0 = -hd + kWall + (kDepth - 2 * kWall) * c / kColumnsZ, z1 = -hd + kWall + (kDepth - 2 * kWall) * (c + 1) / kColumnsZ;
-                R.push_back({fl + (s ? ".left" : ".right") + std::to_string(c), {x0, y0, z0}, {x1, y1, z1}, false, 160, 100, {}});
-            }
-        }
-    }
-    for (int f = 1; f <= kFloors; ++f) {  // slab quarters (the last one is the roof)
-        const double y = floorBase(f), y0 = y - .2, y1 = f == kFloors ? y + .3 : y + .2;
-        for (int q = 0; q < kSlabs * kSlabs; ++q) {
-            const double sx = (kWidth - 2 * kWall) / kSlabs, sz = (kDepth - 2 * kWall) / kSlabs;
-            const double x0 = -hw + kWall + sx * (q % kSlabs), x1 = x0 + sx, z0 = -hd + kWall + sz * (q / kSlabs), z1 = z0 + sz;
-            R.push_back({"slab" + std::to_string(f) + "." + std::to_string(q), {x0, y0, z0}, {x1, y1, z1}, false, 300, 60, {}});
-        }
-    }
-    const V offset{kCentreX, 0, kCentreZ};
-    for (auto& e : elements) moveShape(e.shape, offset);
-    for (auto& r : R)
-        for (int a : {0, 2}) r.lo[std::size_t(a)] += offset[std::size_t(a)], r.hi[std::size_t(a)] += offset[std::size_t(a)];
-    for (auto& r : R)
+    const auto rows = list<double>(nemi_wreck_shell(kTower));
+    b.regions = regionsOf(rows, lines(nemi_wreck_shell_names(kTower)));
+    for (auto& r : b.regions)
         for (const auto& e : elements) {
             auto piece = e;
             if (clipToBox(piece.shape, r.lo, r.hi) && ds::shapeVolume(piece.shape) > 1e-6) r.elements.push_back(std::move(piece));
         }
-    finishTower(b);
+    finishTower(b, rows);
     return b;
 }
 
 // Bonds where regions share a face; strength = base per m^2 plus a safety factor on the load the bond carries in the
 // intact building (load paths solved once at authoring time, like a structural pre-check). Chunks and runtime fracture.
-void finishTower(Built& b, bool shared) {
+void finishTower(Built& b, const std::vector<double>& rows, bool shared) {
     auto& R = b.regions;
     const std::size_t n = R.size();
+    const auto met = list<double>(nemi_wreck_touching(row(rows)));
     std::vector<std::tuple<std::size_t, std::size_t, double>> touch;
-    for (std::size_t i = 0; i < n; ++i)
-        for (std::size_t j = i + 1; j < n; ++j) {
-            double ov[3];
-            int flat = 0;
-            for (int a = 0; a < 3; ++a) {
-                ov[a] = std::min(R[i].hi[std::size_t(a)], R[j].hi[std::size_t(a)]) - std::max(R[i].lo[std::size_t(a)], R[j].lo[std::size_t(a)]);
-                flat += std::abs(ov[a]) < 1e-6;
-            }
-            double area = 1;
-            bool ok = flat >= 1;
-            for (int a = 0; a < 3; ++a)
-                if (std::abs(ov[a]) >= 1e-6) ok = ok && ov[a] > .05, area *= ov[a];
-            // Slabs overlap the wall ring vertically; they touch it across the inner wall face.
-            // Frame building: an infill panel is held by the slab under it, its own storey's panels and the columns
-            // beside it; it never carries the storey above (non-bearing), so the slab over it is not bonded to it.
-            if (ok && flat == 1 && (R[i].kind == Region::Infill || R[j].kind == Region::Infill)) {
-                const Region& p = R[i].kind == Region::Infill ? R[i] : R[j];
-                const Region& o = R[i].kind == Region::Infill ? R[j] : R[i];
-                if (o.kind == Region::Infill && o.floor != p.floor) ok = false;
-                if (o.kind == Region::Slab && o.floor != p.floor) ok = false;
-            }
-            if (ok && flat == 1) touch.emplace_back(i, j, area);
-        }
+    for (std::size_t k = 0; k < met.size(); k += 3) touch.emplace_back(std::size_t(met[k]), std::size_t(met[k + 1]), met[k + 2]);
     ds::LoadGraph g;
     std::vector<std::vector<std::uint32_t>> next(n);
     for (const auto& [i, j, a] : touch) {
@@ -295,35 +252,29 @@ void finishTower(Built& b, bool shared) {
     // Shared load (frame building): every support carries its share of what rests on it, so a column under the
     // middle of the slabs is far stronger than a corner one, and the joints are sized to the weight they hold.
     const auto solved = ds::loadPathsReference(g, shared);
+    const auto shares = ds::loadShares(g, solved);
     const auto bend = ds::bendingStress(g, solved);  // the engine adds the same bending (Settings::bendingLoad)
     auto supports = [&](std::size_t c, std::size_t s) {
-        return ds::supports(g, solved, std::uint32_t(s), std::uint32_t(c));
+        return ds::supports(g, shares, std::uint32_t(s), std::uint32_t(c));
     };
-    const double basePerM2 = 900, safety = 1.7;
+    std::vector<double> loads;
     for (const auto& [i, j, area] : touch) {
         double load = 0;
         if (shared) {
-            load = double(ds::loadShare(g, solved, std::uint32_t(i), std::uint32_t(j))) +
-                   double(ds::loadShare(g, solved, std::uint32_t(j), std::uint32_t(i)));
+            load = double(ds::loadShare(g, shares, std::uint32_t(i), std::uint32_t(j))) +
+                   double(ds::loadShare(g, shares, std::uint32_t(j), std::uint32_t(i)));
             if (supports(i, j)) load += bend[i];
             if (supports(j, i)) load += bend[j];
         } else {
             if (solved.parent[i] == j) load = solved.load[i];
             if (solved.parent[j] == i) load = solved.load[j];
         }
-        // Infill hangs on the frame: a light joint (mortar, ties), only what the panel itself needs.
-        const bool infill = R[i].kind == Region::Infill || R[j].kind == Region::Infill;
-        // Columns are designed with a larger reserve than the slab joints: when a column is lost, the slab over
-        // it shears off (partial collapse of that bay) before the neighbouring columns give.
-        const bool column = R[i].kind == Region::Column || R[j].kind == Region::Column;
-        const bool slabJoint = R[i].kind == Region::Slab && R[j].kind == Region::Slab;
-        // A slab joint is a short span: little reserve of its own, so a slab that lost its column cannot hang
-        // from its neighbours for long.
-        const double base = infill ? 250 : shared && slabJoint ? kFrame["slabJointPerM2"].toDouble(300) : basePerM2;
-        const double factor = infill ? 1.2 : !shared ? safety : column ? kFrame["columnSafety"].toDouble(2.5)
-                                                       : slabJoint ? kFrame["slabSafety"].toDouble(1.3) : safety;
-        b.asset.bonds.push_back({int(i), int(j), std::max<std::int64_t>(1, std::llround(area * base + load * factor))});
+        loads.push_back(load);
     }
+    const WreckReserve reserve{kFrame["slabJointPerM2"].toDouble(300), kFrame["slabSafety"].toDouble(1.3), kFrame["columnSafety"].toDouble(2.5)};
+    const fl_arr_long strengths = nemi_wreck_strengths(row(rows), row(met), row(loads), shared, reserve);
+    for (std::size_t k = 0; k < touch.size(); ++k)
+        b.asset.bonds.push_back({int(std::get<0>(touch[k])), int(std::get<1>(touch[k])), strengths.ptr[k]});
     for (std::size_t i = 0; i < n; ++i) R[i].load = solved.load[i];
     // Debug: NEMI_SHATTER_ANALYZE=<region id>[,id...] removes those regions and replays the load rule statically
     // (what loadStage would sever, round by round) and prints what falls.
@@ -357,6 +308,7 @@ void finishTower(Built& b, bool shared) {
                 h.offsets.push_back(std::uint32_t(h.adjacency.size()));
             }
             const auto s2 = ds::loadPathsReference(h, true);
+            const auto p2 = ds::loadShares(h, s2);
             const auto b2 = ds::bendingStress(h, s2);
             int severed = 0, fallen = 0;
             std::vector<double> stress(touch.size(), 0);
@@ -368,10 +320,10 @@ void finishTower(Built& b, bool shared) {
                 const bool fi = s2.level[i] == ds::kNone, fj = s2.level[j] == ds::kNone;
                 double st = 0;
                 const auto sup = [&](std::size_t c, std::size_t sp) {
-                    return ds::supports(h, s2, std::uint32_t(sp), std::uint32_t(c));
+                    return ds::supports(h, p2, std::uint32_t(sp), std::uint32_t(c));
                 };
-                if (sup(i, j)) st += ds::loadShare(h, s2, std::uint32_t(i), std::uint32_t(j)) + double(b2[i]);
-                if (sup(j, i)) st += ds::loadShare(h, s2, std::uint32_t(j), std::uint32_t(i)) + double(b2[j]);
+                if (sup(i, j)) st += ds::loadShare(h, p2, std::uint32_t(i), std::uint32_t(j)) + double(b2[i]);
+                if (sup(j, i)) st += ds::loadShare(h, p2, std::uint32_t(j), std::uint32_t(i)) + double(b2[j]);
                 if (pass == 0) {
                     stress[e] = st;
                     if (st > double(strength[e])) worst = std::max(worst, st / double(strength[e]));
@@ -414,79 +366,25 @@ void finishTower(Built& b, bool shared) {
 
 // ---- a frame building (--layout "frame"): reinforced-concrete columns per floor carry the slabs; the walls are
 // non-bearing infill between the columns; the front of the ground floor can be open (columns only).
-Built buildFrameBuilding() {
-    Built b;
-    auto& R = b.regions;
-    const double hw = kWidth / 2, hd = kDepth / 2, x0 = kCentreX - hw, x1 = kCentreX + hw, z0 = kCentreZ - hd, z1 = kCentreZ + hd;
-    const double m = .4;  // margin outside the walls
-    const bool openGround = kFrame["openGround"].boolean();
-    auto add = [&](std::string id, V lo, V hi, std::int64_t health, double density, int kind, int floor) {
-        Region r{std::move(id), lo, hi, false, health, density, {}};
-        r.kind = kind, r.floor = floor;
-        r.elements.push_back({ds::boxShape(lo, hi), pack(kConcrete), pack(kConcrete)});
-        R.push_back(std::move(r));
-    };
-    add("plinth", {x0 - m, 0, z0 - m}, {x1 + m, kPlinth, z1 + 1.2}, 100000000, 100, Region::Ground, -1);
-    R.back().anchored = true;
-    struct Rect { double lo[2], hi[2]; bool perimeter; };
-    std::vector<Rect> cols;
+std::vector<double> frameColumns() {
+    std::vector<double> out;
     for (const auto& c : kFrame["columns"].items())
-        cols.push_back({{c[0].toDouble(), c[1].toDouble()}, {c[2].toDouble(), c[3].toDouble()}, c[4].boolean()});
-    // Each storey between two slabs: columns (they carry the slabs) and infill panels in the wall ring between the
-    // perimeter columns (they only stand on the slab below and lean on the columns: non-bearing).
-    struct Band { int axis; double a0, a1, d0, d1; const char* name; };  // axis: run along X (0) or Z (2)
-    const Band bands[4] = {{0, x0 - m, x1 + m, z1 - kWall, z1 + m, "front"}, {0, x0 - m, x1 + m, z0 - m, z0 + kWall, "back"},
-                           {2, z0 + kWall, z1 - kWall, x1 - kWall, x1 + m, "right"}, {2, z0 + kWall, z1 - kWall, x0 - m, x0 + kWall, "left"}};
-    for (int f = 0; f < kFloors; ++f) {
-        const double fb = f == 0 ? kPlinth : floorBase(f) + .2, ft = floorBase(f + 1) - .2;
-        for (std::size_t i = 0; i < cols.size(); ++i) {
-            const auto& c = cols[i];
-            add("col" + std::to_string(i) + ".f" + std::to_string(f), {c.lo[0], fb, c.lo[1]}, {c.hi[0], ft, c.hi[1]}, 420, 240,
-                Region::Column, f);
-        }
-        if (f == 0 && openGround) {}  // the front of the ground floor stands on its columns only
-        for (const auto& bd : bands) {
-            if (f == 0 && openGround && std::string(bd.name) == "front") continue;
-            const int run = bd.axis == 0 ? 0 : 1, across = 1 - run;  // index into Rect lo/hi (x, z)
-            std::vector<std::pair<double, double>> cuts;
-            for (const auto& c : cols) {
-                if (!c.perimeter || c.hi[across] <= bd.d0 + 1e-6 || c.lo[across] >= bd.d1 - 1e-6) continue;
-                if (c.hi[run] <= bd.a0 + 1e-6 || c.lo[run] >= bd.a1 - 1e-6) continue;
-                cuts.emplace_back(std::max(bd.a0, c.lo[run]), std::min(bd.a1, c.hi[run]));
-            }
-            std::sort(cuts.begin(), cuts.end());
-            cuts.emplace_back(bd.a1, bd.a1);
-            double at = bd.a0;
-            int k = 0;
-            for (const auto& [a, e] : cuts) {
-                if (a - at > .05) {
-                    const int pieces = std::max(1, int(std::round((a - at) / 2.2)));
-                    for (int p = 0; p < pieces; ++p)
-                        for (int row = 0; row < kRows; ++row) {
-                            V lo{0, fb + (ft - fb) * row / kRows, 0}, hi{0, fb + (ft - fb) * (row + 1) / kRows, 0};
-                            lo[std::size_t(bd.axis)] = at + (a - at) * p / pieces, hi[std::size_t(bd.axis)] = at + (a - at) * (p + 1) / pieces;
-                            lo[std::size_t(2 - bd.axis)] = bd.d0, hi[std::size_t(2 - bd.axis)] = bd.d1;
-                            add("f" + std::to_string(f) + "r" + std::to_string(row) + "." + bd.name + std::to_string(k++), lo, hi, 90, 55,
-                                Region::Infill, f);
-                        }
-                }
-                at = std::max(at, e);
-            }
-        }
-    }
-    // Slabs with their edge beams: cells between the slab lines over the whole footprint, the wall ring included.
-    std::vector<double> sx{x0 - m}, sz{z0 - m};
-    for (const auto& v : kFrame["slabX"].items()) sx.push_back(v.toDouble());
-    for (const auto& v : kFrame["slabZ"].items()) sz.push_back(v.toDouble());
-    sx.push_back(x1 + m), sz.push_back(z1 + m);
-    for (int f = 1; f <= kFloors; ++f) {
-        const double y = floorBase(f), y0 = y - .2, y1 = f == kFloors ? y + .3 : y + .2;
-        for (std::size_t i = 0; i + 1 < sx.size(); ++i)
-            for (std::size_t j = 0; j + 1 < sz.size(); ++j)
-                add("slab" + std::to_string(f) + "." + std::to_string(i) + "." + std::to_string(j), {sx[i], y0, sz[j]},
-                    {sx[i + 1], y1, sz[j + 1]}, 300, 140, Region::Slab, f);
-    }
-    finishTower(b, true);
+        for (int k = 0; k < 5; ++k) out.push_back(k == 4 ? c[4].boolean() : c[std::size_t(k)].toDouble());
+    return out;
+}
+Built buildFrameBuilding() {
+    const auto numbers = [](const char* key) {
+        std::vector<double> out;
+        for (const auto& v : kFrame[key].items()) out.push_back(v.toDouble());
+        return out;
+    };
+    const auto columns = frameColumns(), x = numbers("slabX"), z = numbers("slabZ");
+    const bool open = kFrame["openGround"].boolean();
+    Built b;
+    const auto rows = list<double>(nemi_wreck_frame(kTower, row(columns), row(x), row(z), open));
+    b.regions = regionsOf(rows, lines(nemi_wreck_frame_names(kTower, row(columns), row(x), row(z), open)));
+    for (auto& r : b.regions) r.elements.push_back({ds::boxShape(r.lo, r.hi), pack(kConcrete), pack(kConcrete)});
+    finishTower(b, rows, true);
     // Falling chunks break into Voronoi pieces on impact. Three sites per split keep the whole building inside the
     // 4096-chunk budget: with five the budget ran out mid-collapse, the big slabs stopped splitting and stacked into
     // a heap half as tall as the house.
@@ -495,71 +393,34 @@ Built buildFrameBuilding() {
 }
 
 // ---- the car: body in three parts, cabin, roof, four wheels; long axis X
-double kCarX = 2.6, kCarZ = 6.7;
-V kCarScale{1, 1, 1};  // --layout: car size over the authored 4.6 x 1.5 x 1.8 m
+WreckCar kCar{.x = 2.6, .z = 6.7, .length = 1, .height = 1, .width = 1};  // --layout: its size over the authored 4.6 x 1.5 x 1.8 m
 Built buildCar() {
-    const Rgb paint{.72, .12, .1}, dark{.12, .12, .13}, glass{.2, .26, .32}, chrome{.75, .75, .72};
     std::vector<Element> e;
-    auto box = [&](V lo, V hi, Rgb c, Rgb in) {
-        e.push_back({ds::boxShape(V{kCarX + lo[0], lo[1], kCarZ + lo[2]}, V{kCarX + hi[0], hi[1], kCarZ + hi[2]}), pack(c), pack(in)});
-    };
-    box({-2.15, .32, -.86}, {2.15, .86, .86}, paint, {.5, .48, .46});    // body
-    box({-2.22, .32, -.8}, {-2.15, .58, .8}, dark, dark);                // bumpers
-    box({2.15, .32, -.8}, {2.22, .58, .8}, dark, dark);
-    box({-2.17, .66, -.74}, {-2.15, .78, -.46}, chrome, chrome);         // lights
-    box({-2.17, .66, .46}, {-2.15, .78, .74}, chrome, chrome);
-    {   // cabin: a box with sloped windscreen and rear window, glass, with a paint roof
-        auto s = ds::boxShape(V{kCarX - 1.05, .86, kCarZ - .78}, V{kCarX + 1.15, 1.42, kCarZ + .78});
-        ds::clipShape(s, V{-.56, .5, 0}, -.56 * (kCarX - 1.05) + .5 * 1.0, false);  // windscreen towards -X
-        ds::clipShape(s, V{.56, .7, 0}, .56 * (kCarX + 1.15) + .7 * 1.02, false);
-        e.push_back({s, pack(glass), pack(dark)});
-    }
-    box({-.55, 1.36, -.76}, {.75, 1.44, .76}, paint, {.5, .48, .46});    // roof panel
-    for (int w = 0; w < 4; ++w) {   // wheels: octagonal prisms along Z
-        const double cx = kCarX + (w % 2 ? 1.35 : -1.35), cz = kCarZ + (w / 2 ? .78 : -.78), r = .33;
-        auto s = ds::boxShape(V{cx - r, 0, cz - .13}, V{cx + r, 2 * r, cz + .13});
-        const double k = r * std::sqrt(2.0);
-        for (int q = 0; q < 4; ++q) {
-            const double nx = q % 2 ? 1 : -1, ny = q / 2 ? 1 : -1;
-            ds::clipShape(s, V{nx, ny, 0}, nx * cx + ny * r + k, false);
-        }
-        e.push_back({s, pack(dark), pack({.2, .2, .2})});
-    }
+    const auto solids = list<double>(nemi_wreck_car_solids(kCar.x, kCar.z));
+    for (std::size_t i = 0; i < solids.size(); i += 8)
+        e.push_back({ds::boxShape(V{solids[i], solids[i + 1], solids[i + 2]}, V{solids[i + 3], solids[i + 4], solids[i + 5]}),
+                     pack(solids[i + 6]), pack(solids[i + 7])});
+    const auto cuts = list<double>(nemi_wreck_car_cuts(kCar.x));
+    for (std::size_t i = 0; i < cuts.size(); i += 5)
+        ds::clipShape(e[std::size_t(cuts[i])].shape, V{cuts[i + 1], cuts[i + 2], cuts[i + 3]}, cuts[i + 4], false);
+    for (auto& el : e) scaleShape(el.shape, {kCar.x, 0, kCar.z}, {kCar.length, kCar.height, kCar.width});
     Built b;
     auto& R = b.regions;
-    auto region = [&](const char* id, V lo, V hi, bool anchored, std::int64_t health, double density) {
-        R.push_back({id, V{kCarX + lo[0], lo[1], kCarZ + lo[2]}, V{kCarX + hi[0], hi[1], kCarZ + hi[2]}, anchored, health, density, {}});
-    };
-    for (int w = 0; w < 4; ++w) {
-        const double cx = w % 2 ? 1.35 : -1.35, cz = w / 2 ? .78 : -.78;
-        region(("wheel" + std::to_string(w)).c_str(), {cx - .34, 0, cz - .14}, {cx + .34, .32, cz + .14}, true, 600, 30);
+    const auto names = lines(nemi_wreck_car_names());
+    const auto parts = list<double>(nemi_wreck_car_parts(kCar.x, kCar.z, kCar.length, kCar.height, kCar.width));
+    for (std::size_t i = 0; i < names.size(); ++i) {
+        const double* r = &parts[i * 10];
+        R.push_back({names[i], {r[0], r[1], r[2]}, {r[3], r[4], r[5]}, r[6] != 0, std::int64_t(r[7]), r[8], {}});
+        R.back().top = r[9];
     }
-    region("front", {-2.3, .32, -.9}, {-.75, .86, .9}, false, 260, 30);
-    region("middle", {-.75, .32, -.9}, {.75, .86, .9}, false, 260, 30);
-    region("rear", {.75, .32, -.9}, {2.3, .86, .9}, false, 260, 30);
-    region("cabin", {-1.1, .86, -.9}, {1.2, 1.36, .9}, false, 140, 20);
-    region("roof", {-1.1, 1.36, -.9}, {1.2, 1.5, .9}, false, 120, 30);
-    // Wheel tops reach into the body regions: clip the wheel elements to the wheel boxes extended upwards.
-    R[0].hi[1] = R[1].hi[1] = R[2].hi[1] = R[3].hi[1] = .32;
-    const V carAt{kCarX, 0, kCarZ};
-    for (auto& el : e) scaleShape(el.shape, carAt, kCarScale);
-    for (auto& r : R)
-        for (int a = 0; a < 3; ++a) {
-            const auto i = std::size_t(a);
-            r.lo[i] = carAt[i] + (r.lo[i] - carAt[i]) * kCarScale[i];
-            r.hi[i] = carAt[i] + (r.hi[i] - carAt[i]) * kCarScale[i];
-        }
     for (auto& r : R)
         for (const auto& el : e) {
             auto piece = el;
-            V lo = r.lo, hi = r.hi;
-            if (r.id.rfind("wheel", 0) == 0) hi[1] = .7 * kCarScale[1];
-            if (clipToBox(piece.shape, lo, hi) && ds::shapeVolume(piece.shape) > 1e-6) r.elements.push_back(std::move(piece));
+            if (clipToBox(piece.shape, r.lo, {r.hi[0], r.top, r.hi[2]}) && ds::shapeVolume(piece.shape) > 1e-6) r.elements.push_back(std::move(piece));
         }
     // 0-3 wheels (even: front axle), 4 front, 5 middle, 6 rear, 7 cabin, 8 roof.
-    const int bonds[][3] = {{0, 4, 900}, {2, 4, 900}, {1, 6, 900}, {3, 6, 900}, {4, 5, 700}, {5, 6, 700},
-                            {5, 7, 500}, {4, 7, 300}, {6, 7, 300}, {7, 8, 300}};
-    for (const auto& bd : bonds) b.asset.bonds.push_back({bd[0], bd[1], bd[2]});
+    const fl_arr_int bonds = nemi_wreck_car_bonds();
+    for (const std::int32_t* k = bonds.ptr; k != bonds.ptr + bonds.len; k += 3) b.asset.bonds.push_back({k[0], k[1], k[2]});
     for (std::size_t i = 0; i < R.size(); ++i) {
         ds::AssetChunk c;
         c.id = c.node = R[i].id;
@@ -586,19 +447,12 @@ struct Tri {
     std::vector<std::uint32_t> c;
 };
 void appendShape(Tri& t, const ds::ConvexShape& s, std::uint32_t outside, std::uint32_t inside, const V* shrinkTo, double shrink) {
-    const auto mesh = ds::shardMesh(s);
+    auto mesh = ds::shardMesh(s);
+    if (shrinkTo) nemi_wreck_pull(row(mesh.positions), {const_cast<double*>(shrinkTo->data()), 3}, shrink, 3 * shrink, .7);
     for (int pass = 0; pass < 2; ++pass)
         for (auto k : pass ? mesh.interior : mesh.exterior) {
-            double q[3] = {mesh.positions[k * 3], mesh.positions[k * 3 + 1], mesh.positions[k * 3 + 2]};
-            if (shrinkTo) {
-                double d[3], len = 0;
-                for (int a = 0; a < 3; ++a) d[a] = q[a] - (*shrinkTo)[std::size_t(a)], len += d[a] * d[a];
-                len = std::sqrt(len);
-                const double f = len > 3 * shrink ? (len - shrink) / len : .7;
-                for (int a = 0; a < 3; ++a) q[a] = (*shrinkTo)[std::size_t(a)] + d[a] * f;
-            }
             for (int a = 0; a < 3; ++a) {
-                t.p.push_back(float(q[a]));
+                t.p.push_back(mesh.positions[k * 3 + std::size_t(a)]);
                 t.n.push_back(mesh.normals[k * 3 + std::size_t(a)]);
             }
             t.c.push_back(pass ? inside : outside);
@@ -616,19 +470,17 @@ struct Painter {
             m.vertices.push_back(v);
         }
     }
-    void triColours(const render::float3 (&p)[3], const std::uint32_t (&c)[3], const render::float3& n) {
-        for (int i = 0; i < 3; ++i) {
-            render::ModelVertex v;
-            v.pos = p[i];
-            v.nrm = n;
-            v.color = c[i];
-            m.indices.push_back(std::uint32_t(m.vertices.size()));
-            m.vertices.push_back(v);
-        }
-    }
-    void quad(const render::float3& a, const render::float3& b, const render::float3& c, const render::float3& d, const render::float3& n, std::uint32_t col) {
-        tri(a, b, c, n, col);
-        tri(a, c, d, n, col);
+    // Triangles of picture.fdg: three corners with their colours, a normal.
+    void sheet(const fl_arr_vec4& rows) {
+        for (const vec4* r = rows.ptr; r != rows.ptr + rows.len; r += 4)
+            for (int i = 0; i < 3; ++i) {
+                render::ModelVertex v;
+                v.pos = {r[i].x, r[i].y, r[i].z};
+                v.nrm = {r[3].x, r[3].y, r[3].z};
+                v.color = pack(double(r[i].w));
+                m.indices.push_back(std::uint32_t(m.vertices.size()));
+                m.vertices.push_back(v);
+            }
     }
     std::unique_ptr<render::Model> finish() {
         auto out = std::make_unique<render::Model>(std::move(m));
@@ -645,8 +497,7 @@ struct Painter {
         return out;
     }
 };
-// Full-bright normal: the capture shades by dot(n, sun); facing the sun gives the colour unchanged.
-const render::float3 kSun = render::normalize(render::float3{.3f, .8f, .5f});
+vec3 row(const render::float3& v) { return {v.x, v.y, v.z}; }
 
 struct Scene {
     std::vector<Region> regions;                 // building regions then car regions
@@ -715,91 +566,20 @@ struct View {
     }
 };
 
-void addWorld(Painter& p) {
-    // Sky: a large box with a vertical gradient, shaded full-bright.
-    const float S = 300, top = 160;
-    const std::uint32_t horizon = pack({.80, .86, .92}), zenith = pack({.42, .60, .84});
-    const render::float3 c[8] = {{-S, -5, -S}, {S, -5, -S}, {S, -5, S}, {-S, -5, S}, {-S, top, -S}, {S, top, -S}, {S, top, S}, {-S, top, S}};
-    const int sides[4][4] = {{0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}};
-    for (const auto& s : sides) {
-        p.triColours({c[s[0]], c[s[1]], c[s[2]]}, {horizon, horizon, zenith}, kSun);
-        p.triColours({c[s[0]], c[s[2]], c[s[3]]}, {horizon, zenith, zenith}, kSun);
-    }
-    p.quad(c[4], c[5], c[6], c[7], kSun, zenith);
-    const render::float3 up{0, 1, 0};
-    p.quad({-S, 0, -S}, {S, 0, -S}, {S, 0, S}, {-S, 0, S}, up, pack({.42, .47, .36}));                  // grass
-    p.quad({-S, .01f, 5.6f}, {S, .01f, 5.6f}, {S, .01f, 9.4f}, {-S, .01f, 9.4f}, up, pack({.27, .27, .29}));  // road
-    p.quad({-S, .02f, 4.9f}, {S, .02f, 4.9f}, {S, .02f, 5.6f}, {-S, .02f, 5.6f}, up, pack({.6, .6, .58}));   // kerb
-    for (int k = -20; k < 20; ++k)  // lane marks
-        p.quad({k * 4.f, .015f, 7.42f}, {k * 4.f + 2, .015f, 7.42f}, {k * 4.f + 2, .015f, 7.58f}, {k * 4.f, .015f, 7.58f}, up, pack({.9, .88, .8}));
-    // Neighbouring blocks far behind, so the frame has depth.
-    for (int k = 0; k < 6; ++k) {
-        const float x = -60 + k * 24.f, h = 10 + float((k * 7) % 5) * 5, z = -30 - float(k % 2) * 12;
-        const auto shape = ds::boxShape(V{x, 0, z - 10}, V{x + 16, h, z});
+// Boxes of picture.fdg as they stand (blocks) or as the eye sees them (the gun).
+void boxes(Painter& p, const fl_arr_f32& rows, const View* v) {
+    for (const float* b = rows.ptr; b != rows.ptr + rows.len; b += 7) {
         Tri t;
-        appendShape(t, shape, pack({.66, .66, .68}), pack({.6, .6, .6}), nullptr, 0);
-        for (std::size_t i = 0; i < t.c.size(); i += 3)
-            p.tri({t.p[i * 3], t.p[i * 3 + 1], t.p[i * 3 + 2]}, {t.p[i * 3 + 3], t.p[i * 3 + 4], t.p[i * 3 + 5]},
-                  {t.p[i * 3 + 6], t.p[i * 3 + 7], t.p[i * 3 + 8]}, {t.n[i * 3], t.n[i * 3 + 1], t.n[i * 3 + 2]}, t.c[i]);
+        appendShape(t, ds::boxShape(V{b[0], b[1], b[2]}, V{b[3], b[4], b[5]}), pack(double(b[6])), 0, nullptr, 0);
+        const auto at = [&](std::size_t i) {
+            const render::float3 c{t.p[i * 3], t.p[i * 3 + 1], t.p[i * 3 + 2]};
+            return v ? v->eye + v->rotation().rotate(c) : c;
+        };
+        for (std::size_t i = 0; i < t.c.size(); i += 3) {
+            const render::float3 n{t.n[i * 3], t.n[i * 3 + 1], t.n[i * 3 + 2]};
+            p.tri(at(i), at(i + 1), at(i + 2), v ? v->rotation().rotate(n) : n, t.c[i]);
+        }
     }
-}
-// A thin ribbon from a to b facing the eye (tracer).
-void ribbon(Painter& p, render::float3 a, render::float3 b, render::float3 eye, float width, std::uint32_t col) {
-    const auto d = b - a;
-    auto side = render::cross(d, eye - a);
-    const float l = render::length(side);
-    if (l < 1e-6f) return;
-    side = side * (width / l);
-    p.quad(a - side, b - side, b + side, a + side, kSun, col);
-}
-void star(Painter& p, render::float3 at, float r, std::uint32_t col) {
-    const render::float3 ax[3] = {{r, 0, 0}, {0, r, 0}, {0, 0, r}};
-    for (int i = 0; i < 3; ++i)
-        for (int s = 0; s < 2; ++s) {
-            const auto u = ax[(i + 1) % 3] * .35f, v = ax[(i + 2) % 3] * .35f, tip = at + ax[i] * (s ? 1.f : -1.f);
-            p.tri(at + u, tip, at - u, kSun, col);
-            p.tri(at + v, tip, at - v, kSun, col);
-        }
-}
-// The gun on screen: boxes in camera space (x right, y up, -z forward).
-void addGun(Painter& p, const View& v, float recoil, bool flash) {
-    const auto q = v.rotation();
-    auto world = [&](render::float3 c) { return v.eye + q.rotate(c); };
-    auto box = [&](render::float3 lo, render::float3 hi, Rgb col) {
-        const auto s = ds::boxShape(V{lo.x, lo.y, lo.z + recoil}, V{hi.x, hi.y, hi.z + recoil});
-        const auto mesh = ds::shardMesh(s);
-        for (std::size_t i = 0; i + 2 < mesh.exterior.size(); i += 3) {
-            render::float3 pt[3];
-            for (int k = 0; k < 3; ++k) {
-                const auto j = mesh.exterior[i + std::size_t(k)];
-                pt[k] = world({mesh.positions[j * 3], mesh.positions[j * 3 + 1], mesh.positions[j * 3 + 2]});
-            }
-            const auto j = mesh.exterior[i];
-            const auto n = q.rotate({mesh.normals[j * 3], mesh.normals[j * 3 + 1], mesh.normals[j * 3 + 2]});
-            p.tri(pt[0], pt[1], pt[2], n, pack(col));
-        }
-    };
-    const Rgb metal{.2, .21, .23}, grip{.3, .22, .15};
-    box({.1f, -.17f, -.36f}, {.14f, -.12f, -.12f}, metal);     // receiver
-    box({.11f, -.155f, -.54f}, {.13f, -.135f, -.36f}, metal);  // barrel
-    box({.105f, -.25f, -.22f}, {.135f, -.17f, -.17f}, grip);   // grip
-    box({.11f, -.12f, -.3f}, {.13f, -.105f, -.25f}, metal);    // sight
-    if (flash) star(p, world({.12f, -.145f, -.58f + recoil}), .05f, pack({1, .9, .55}));
-}
-void crosshair(std::vector<std::uint8_t>& px, int w, int h) {
-    auto put = [&](int x, int y, std::uint8_t v) {
-        if (x < 0 || y < 0 || x >= w || y >= h) return;
-        auto* c = &px[(std::size_t(y) * std::size_t(w) + std::size_t(x)) * 4];
-        c[0] = c[1] = c[2] = v;
-    };
-    const int cx = w / 2, cy = h / 2, s = std::max(4, h / 60);
-    for (int pass = 0; pass < 2; ++pass)
-        for (int k = 3; k <= s + 3; ++k)
-            for (int o = -pass; o <= pass; ++o) {
-                const std::uint8_t v = pass ? 20 : 240;
-                put(cx + k, cy + o, v), put(cx - k, cy + o, v), put(cx + o, cy + k, v), put(cx + o, cy - k, v);
-            }
-    for (int k = 3; k <= s + 3; ++k) put(cx + k, cy, 240), put(cx - k, cy, 240), put(cx, cy + k, 240), put(cx, cy - k, 240);
 }
 
 // Ray against a convex shape: entry distance or -1.
@@ -845,11 +625,12 @@ int main(int argc, char** argv) {
     if (!layoutPath.empty()) {
         const Json l = Json::parseFile(layoutPath), b = l["building"], c = l["car"];
         const double x0 = b["x0"].toDouble(), x1 = b["x1"].toDouble(), z0 = b["z0"].toDouble(), z1 = b["z1"].toDouble();
-        kWidth = x1 - x0, kDepth = z1 - z0, kCentreX = (x0 + x1) / 2, kCentreZ = (z0 + z1) / 2;
-        kPlinth = b["plinth"].toDouble(kPlinth), kGroundTop = b["groundTop"].toDouble(-1), kFloorHeight = b["floorHeight"].toDouble(kFloorHeight);
-        kFloors = int(b["floors"].toDouble(kFloors)), kWall = b["wall"].toDouble(kWall);
-        kCarX = c["x"].toDouble(kCarX), kCarZ = c["z"].toDouble(kCarZ);
-        kCarScale = {c["length"].toDouble(4.6) / 4.6, c["height"].toDouble(1.5) / 1.5, c["width"].toDouble(1.8) / 1.8};
+        kTower.width = x1 - x0, kTower.depth = z1 - z0, kTower.x = (x0 + x1) / 2, kTower.z = (z0 + z1) / 2;
+        kTower.plinth = b["plinth"].toDouble(kTower.plinth), kTower.ground_top = b["groundTop"].toDouble(-1);
+        kTower.high = b["floorHeight"].toDouble(kTower.high);
+        kTower.floors = int(b["floors"].toDouble(kTower.floors)), kTower.wall = b["wall"].toDouble(kTower.wall);
+        kCar.x = c["x"].toDouble(kCar.x), kCar.z = c["z"].toDouble(kCar.z);
+        kCar.length = c["length"].toDouble(4.6) / 4.6, kCar.height = c["height"].toDouble(1.5) / 1.5, kCar.width = c["width"].toDouble(1.8) / 1.8;
         if (l.has("frame")) kFrame = l["frame"];
         if (l.has("debris")) kDebris = l["debris"];
     }
@@ -904,47 +685,20 @@ int main(int argc, char** argv) {
     };
 
     // Aim script: the car first, then the ground floor of the front wall, column by column.
-    const float front = float(kCentreZ + kDepth / 2), cx = float(kCentreX), sx = float(kWidth / 12);
-    const auto& cs = kCarScale;
-    const render::float3 eye0{cx - 2.5f, 1.7f, front + 16.5f};
-    std::vector<render::float3> targets = {{float(kCarX + .2 * cs[0]), float(1.15 * cs[1]), float(kCarZ + .9 * cs[2])},
-                                           {float(kCarX - 1.4 * cs[0]), float(.7 * cs[1]), float(kCarZ + .9 * cs[2])},
-                                           {float(kCarX + .1 * cs[0]), float(1.25 * cs[1]), float(kCarZ + .9 * cs[2])}};
-    const float fz = front + .3f;
-    if (kFrame.isObject()) {  // shoot the front columns of the ground floor, left to right, until they give
-        std::vector<float> xs;
-        for (const auto& c : kFrame["columns"].items())
-            if (c[4].boolean() && c[3].toDouble() > front - .5) xs.push_back(float((c[0].toDouble() + c[2].toDouble()) / 2));
-        // Left to right, a burst at each column until it is cut through: the bays give one after another.
-        std::sort(xs.begin(), xs.end());
-        const int burst = int(kFrame["burst"].toDouble(4));
-        // "shootColumns": [i, ...] picks columns from that left-to-right list (default: all of them).
-        if (kFrame["shootColumns"].isArray()) {
-            std::vector<float> pick;
-            for (const auto& v : kFrame["shootColumns"].items())
-                if (const auto i = std::size_t(v.toDouble()); i < xs.size()) pick.push_back(xs[i]);
-            xs = pick;
-        }
-        for (float x : xs)
-            for (int k = 0; k < burst; ++k) targets.push_back({x, .8f + float((k * 5) % 4) * .35f, fz});
-    } else
-    for (int round = 0; round < 6; ++round)
-        for (float x : {.8f, 1.9f, -.6f, -1.9f, 3.6f, 5.0f})
-            targets.push_back({cx + (x + float((round * 37) % 7) * .1f - .3f) * sx, 1.0f + float((round * 3 + int(x * 10)) % 4) * .45f, fz});
+    std::vector<float> targets;
+    if (kFrame.isObject()) {  // the front columns of the ground floor, a burst at each: the bays give one after another
+        // "shootColumns": [i, ...] picks columns from the left-to-right list (default: all of them).
+        std::vector<std::int32_t> chosen;
+        const bool choose = kFrame["shootColumns"].isArray();
+        if (choose) for (const auto& v : kFrame["shootColumns"].items()) chosen.push_back(int(v.toDouble()));
+        targets = list<float>(nemi_wreck_aim_columns(kTower, kCar, row(frameColumns()), int(kFrame["burst"].toDouble(4)), row(chosen), choose));
+    } else targets = list<float>(nemi_wreck_aim_wall(kTower, kCar));
     std::size_t next = 0;
     constexpr int kFirstShot = 26, kShotEvery = 5;
     std::vector<Shot> shots;
     std::uint64_t key = 1;
-    View view{eye0, 0, 0};
-    float aimYaw = 0, aimPitch = 0, kick = 0;
-    auto aimAt = [&](render::float3 t, float& yaw, float& pitch) {
-        const auto d = t - view.eye;
-        yaw = std::atan2(-d.x, -d.z);
-        pitch = std::atan2(d.y, std::sqrt(d.x * d.x + d.z * d.z));
-    };
-    aimAt({cx, 9, front - .5f}, view.yaw, view.pitch);
-    aimYaw = view.yaw;
-    aimPitch = view.pitch;
+    WreckPlayer player = nemi_wreck_start(kTower);
+    std::vector<float> wanted{player.yaw, player.pitch};
     int collapseTick = -1;
     std::map<std::uint64_t, render::float3> lastCentre;
     std::set<std::uint64_t> crushed;
@@ -963,16 +717,12 @@ int main(int argc, char** argv) {
     for (int f = 0; f < frames; ++f) {
         const int t = int(sim->tick());
         // 1. The player: aim at the next target, fire every few ticks until the tower comes down, then look up.
-        const bool firing = next < targets.size();  // the whole aim script, also after a partial collapse
-        if (firing && next < targets.size()) aimAt(targets[next], aimYaw, aimPitch);
-        else if (collapseTick >= 0) aimAt({cx + sx, std::max(2.5f, 10.f - float(t - collapseTick) * .05f), front - 4.5f}, aimYaw, aimPitch);
-        const float follow = firing ? .45f : .06f;
-        view.yaw += (aimYaw - view.yaw) * follow;
-        view.pitch += (aimPitch - view.pitch) * follow;
-        if (!firing) view.eye.z += .02f;  // stepping back
-        kick *= .7f;
+        const bool firing = next * 3 < targets.size();  // the whole aim script, also after a partial collapse
+        player = nemi_wreck_turn(player, kTower, row(targets), int(next), collapseTick < 0 ? -1 : t - collapseTick, row(wanted));
+        View view{{player.x, player.y, player.z}, player.yaw, player.pitch};
+        float& kick = player.kick;
         bool fired = false;
-        if (firing && t >= kFirstShot && (t - kFirstShot) % kShotEvery == 0 && next < targets.size()) {
+        if (firing && t >= kFirstShot && (t - kFirstShot) % kShotEvery == 0) {
             const auto q = View{view.eye, view.yaw, view.pitch + kick}.rotation();
             const auto fwd = q.rotate({0, 0, -1});
             const V o{view.eye.x, view.eye.y, view.eye.z}, d{fwd.x, fwd.y, fwd.z};
@@ -1078,7 +828,8 @@ int main(int argc, char** argv) {
 
         // 3. Frame: world, every drawn chunk with its pose, shots, the gun, the crosshair.
         Painter p;
-        addWorld(p);
+        p.sheet(nemi_wreck_yard());
+        boxes(p, nemi_wreck_blocks(), nullptr);
         w.eachExistingConst<ds::Chunk>([&](Entity e, const ds::Chunk&) {
             if (!drawn(w, e)) return;
             const auto& g = scene.geometry(w, e);
@@ -1094,13 +845,10 @@ int main(int argc, char** argv) {
                 p.tri(pt[0], pt[1], pt[2], {float(r[0]), float(r[1]), float(r[2])}, g.c[i]);
             }
         });
-        for (const auto& s : shots) {
-            const int age = t - s.tick;
-            if (age < 0 || age > 3) continue;
-            if (age <= 1) ribbon(p, s.muzzle, s.hit, view.eye, .025f, pack({1, .85, .5}));
-            star(p, s.hit, .45f - age * .08f, pack({1, .8 - age * .12, .45 - age * .1}));
-        }
-        addGun(p, view, kick * 2.5f, fired);
+        for (const auto& s : shots) p.sheet(nemi_wreck_shot(row(s.muzzle), row(s.hit), row(view.eye), t - s.tick));
+        const float back = kick * 2.5f;
+        boxes(p, nemi_wreck_gun(back), &view);
+        if (fired) p.sheet(nemi_wreck_flash(row(view.eye + view.rotation().rotate({.12f, -.145f, -.58f + back}))));
         auto model = p.finish();
         render::Camera cam;
         cam.fovY = 1.05f;
@@ -1108,7 +856,7 @@ int main(int argc, char** argv) {
         cam.zFar = 700;
         cam.setPose(view.eye, View{view.eye, view.yaw, view.pitch + kick}.rotation());
         auto pixels = render::renderHeadlessModelFrame(*model, "cpu", width, height, cam);
-        crosshair(pixels, width, height);
+        nemi_wreck_cross({pixels.data(), std::int64_t(pixels.size())}, width, height);
         char name[32];
         std::snprintf(name, sizeof name, "frame_%03d.png", f);
         if (!render::cameraWritePngRgba8((out / name).string(), width, height, pixels)) return 1;

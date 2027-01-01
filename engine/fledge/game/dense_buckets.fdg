@@ -1,0 +1,229 @@
+use game/game
+use game/map_grid
+use game/pairs
+use game/pools
+
+value struct BucketRect {
+	x0: int
+	x1: int
+	y0: int
+	y1: int
+}
+
+value struct BucketCell {
+	x: int
+	y: int
+}
+
+fn new_bucket_rect() -> BucketRect {
+	return BucketRect {
+		x0: 0,
+		x1: -1,
+		y0: 0,
+		y1: -1
+	}
+}
+
+fn new_bucket_cell() -> BucketCell {
+	return BucketCell {
+		x: 0,
+		y: 0
+	}
+}
+
+fn _step(g: game.Game, me: map_grid.SpatialHash, fn_: fn(pools.Entity), index: int) {
+	for id in me.buckets[index] {
+		fn_(id)
+	}
+}
+
+fn query_planar(g: game.Game, me: map_grid.SpatialHash, x: long, y: long, radius: long, fn_: fn(pools.Entity)) {
+	let rect = planar_window(me, x, y, radius)
+	if bucket_rect_empty(rect) {
+		return
+	}
+	let area = u64(rect.x1-rect.x0+1)*u64(rect.y1-rect.y0+1)
+	// Same deterministic threshold and row-major order as GameCore.
+	if area>u64(len(me.used))*4+16 {
+		let hit: [int] = []
+		for i in me.used {
+			if contains_(rect, i%me.w, i/me.w) {
+				push(hit, i)
+			}
+		}
+		sort(hit)
+		query_buckets(g, me, hit, fn_)
+		return
+	}
+	for_each_bucket_cell(g, rect, me.w, p1 => _step(g, me, fn_, p1))
+}
+
+// Row-major enumeration, with int64 index arithmetic to avoid overflow.
+// Rect is already clipped by its owner.
+fn for_each_bucket_cell(g: game.Game, rect: BucketRect, width: int, fn_: fn(int)) {
+	if bucket_rect_empty(rect) {
+		return
+	}
+	for y in rect.y0..rect.y1+1 {
+		for x in rect.x0..rect.x1+1 {
+			fn_(int(y)*width+int(x))
+		}
+	}
+}
+
+fn contains_(me: BucketRect, x: int, y: int) -> bool {
+	return x>=me.x0&&x<=me.x1&&y>=me.y0&&y<=me.y1
+}
+
+fn bucket_rect_empty(me: BucketRect) -> bool {
+	return me.x0>me.x1||me.y0>me.y1
+}
+
+fn planar_window(me: map_grid.SpatialHash, x: long, y: long, radius: long) -> BucketRect {
+	return planar_bucket_window(x, y, radius, me.cell, me.w, me.h)
+}
+
+fn planar_bucket_window(x: long, y: long, radius: long, cell: int, w: int, h: int) -> BucketRect {
+	if cell<=0||w<=0||h<=0 {
+		return new_bucket_rect()
+	}
+	let r = saturating_bucket_add(radius/cell, 1)
+	if r<0 {
+		return new_bucket_rect()
+	}
+	let cx = x/cell
+	let cy = y/cell
+	let x0 = max(saturating_bucket_add(cx, -r), 0)
+	let x1 = min(w-1, saturating_bucket_add(cx, r))
+	let y0 = max(saturating_bucket_add(cy, -r), 0)
+	let y1 = min(h-1, saturating_bucket_add(cy, r))
+	if x0>x1||y0>y1 {
+		return new_bucket_rect()
+	}
+	return BucketRect { x0: int(x0), x1: int(x1), y0: int(y0), y1: int(y1) }
+}
+
+fn saturating_bucket_add(a: long, b: long) -> long {
+	if b>0&&a>9223372036854775807-b {
+		return 9223372036854775807
+	}
+	if b<0&&a<-9223372036854775807-b {
+		return -9223372036854775807
+	}
+	return a+b
+}
+
+// Preserve order (and duplicates) supplied by an external topology.
+fn query_buckets(g: game.Game, me: map_grid.SpatialHash, ids: [int], fn_: fn(pools.Entity)) {
+	for index in ids {
+		for id in me.buckets[index] {
+			fn_(id)
+		}
+	}
+}
+
+fn _step_query_planar31(me: map_grid.SpatialHash, fn_: fn(pools.Entity), index: int) {
+	for id in me.buckets[index] {
+		fn_(id)
+	}
+}
+
+fn query_planar32(me: map_grid.SpatialHash, x: long, y: long, radius: long, fn_: fn(pools.Entity)) {
+	let rect = planar_window(me, x, y, radius)
+	if bucket_rect_empty(rect) {
+		return
+	}
+	let area = u64(rect.x1-rect.x0+1)*u64(rect.y1-rect.y0+1)
+	// Same deterministic threshold and row-major order as GameCore.
+	if area>u64(len(me.used))*4+16 {
+		let hit: [int] = []
+		for i in me.used {
+			if contains_(rect, i%me.w, i/me.w) {
+				push(hit, i)
+			}
+		}
+		sort(hit)
+		query_buckets32(me, hit, fn_)
+		return
+	}
+	for_each_bucket_cell32(rect, me.w, p1 => _step_query_planar31(me, fn_, p1))
+}
+
+// Row-major enumeration, with int64 index arithmetic to avoid overflow.
+// Rect is already clipped by its owner.
+fn for_each_bucket_cell32(rect: BucketRect, width: int, fn_: fn(int)) {
+	if bucket_rect_empty(rect) {
+		return
+	}
+	for y in rect.y0..rect.y1+1 {
+		for x in rect.x0..rect.x1+1 {
+			fn_(int(y)*width+int(x))
+		}
+	}
+}
+
+// Preserve order (and duplicates) supplied by an external topology.
+fn query_buckets32(me: map_grid.SpatialHash, ids: [int], fn_: fn(pools.Entity)) {
+	for index in ids {
+		for id in me.buckets[index] {
+			fn_(id)
+		}
+	}
+}
+
+fn planar_cell(me: map_grid.SpatialHash, x: long, y: long) -> BucketCell {
+	return clamped_planar_bucket(x, y, me.cell, me.w, me.h)
+}
+
+fn clamped_planar_bucket(x: long, y: long, cell: int, w: int, h: int) -> BucketCell {
+	if cell<=0||w<=0||h<=0 {
+		pairs.stop("invalid planar bucket dimensions")
+		return new_bucket_cell()
+	}
+	return BucketCell { x: int(min(max(x/cell, 0), w-1)), y: int(min(max(y/cell, 0), h-1)) }
+}
+
+fn insert_planar(me: map_grid.SpatialHash, id: pools.Entity, x: long, y: long) {
+	let c = planar_cell(me, x, y)
+	insert_bucket(me, c.y*me.w+c.x, id)
+}
+
+fn insert_bucket(me: map_grid.SpatialHash, index: int, id: pools.Entity) {
+	let b = me.buckets[index]
+	if len(b)==0 {
+		push(me.used, index)
+	}
+	push(b, id)
+}
+
+fn reset_planar(me: map_grid.SpatialHash, world_w: int, world_h: int, cell_size: int) {
+	if world_w<0||world_h<0||cell_size<=0 {
+		pairs.stop("invalid planar bucket configuration")
+		return
+	}
+	let nw = (world_w+cell_size-1)/cell_size+1
+	let nh = (world_h+cell_size-1)/cell_size+1
+	if nw*nh>2147483647 {
+		pairs.stop("too many planar buckets")
+		return
+	}
+	reset_buckets(me, int(nw*nh))
+	me.cell = cell_size
+	me.w = int(nw)
+	me.h = int(nh)
+}
+
+fn reset_buckets(me: map_grid.SpatialHash, count_: int) {
+	if count_>2147483647 {
+		pairs.stop("too many dense buckets")
+		return
+	}
+	if len(me.buckets)!=count_ {
+		pairs.assign_with(me.buckets, count_, () => [])
+		pairs.clear(me.used)
+	}
+	for i in me.used {
+		pairs.clear(me.buckets[i])
+	}
+	pairs.clear(me.used)
+}

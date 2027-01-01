@@ -1,0 +1,62 @@
+use game/headless_cli as cli
+use game/headless_rules
+use game_data as data
+use match_bytes as bytes
+use twin_loop_fixture as fixture
+
+const GOOD=@"function tick(s)
+ if game.tick()~=0 then return end
+ for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ local function pair() return 7, 'abcdef' end
+ print(string.format('%%[%+06i/%#08x/%u/%s/%q/%q/%q/%q/%04d/%-5.3s]',-3,10,-1,fx(2),nil,true,{},math.mininteger,pair()))
+ print(string.format('%#o|%#X|%.0d|%#.0o|% 4d|%+05.3d|%c|%i',9,-1,0,0,5,8,321,math.mininteger))
+ local calls=0
+ local function show(t) calls=calls+1 return 'label'..calls end
+ local o=setmetatable({},{__tostring=show})
+ print(string.format('%q/%s',o,o,o),calls)
+ print(string.format('%q', 'a\t7\\b'))
+ local string={format=pair}
+ print(string.format('%.4f'))
+end"
+
+const PROJECT=@"on('start',function() game.log(string.format('unit %04d/%s',5,fx(2))) end)
+on('tick',function(t) if t==1 then print(string.format(""%d"",true)) end end)
+on('tick',function(t) if t==2 then print(string.format(""%%p"",{})) end end)
+on('tick',function(t) if t==3 then print(string.format(""%s"")) end end)"
+
+test "format matches Lua integer flags, literal quoting, result expansion and safe metatables" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=[
+		"%[-00003/0x00000a/18446744073709551615/2/nil/true/\"table\"/0x8000000000000000/0007/abc  ]",
+		"011|0XFFFFFFFFFFFFFFFF||0|   5| +008|A|-9223372036854775808",
+		"\"label1\"/label2\t3","\"a\\0097\\\\b\"","7\tabcdef"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "headless format logs and errors match the native script prelude" {
+	let files={
+		"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(replace(fixture.RULES,"\"nativeModules\":[{\"id\":\"income\"}]","\"scripts\":[\"scripts/test.lua\"]")),
+		"p/a.json":bytes.letters(fixture.MAP),
+		"p/scripts/test.lua":bytes.letters(PROJECT)}
+	let r=cli.run(["--seed","37","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if r.code!=0 { fail(r.error+r.out) }
+	for line in ["[script t=0] unit 0005/2",
+		"[script error t=1] prelude:31: bad argument #2 to 'fmt' (number expected, got boolean) [tick handler scripts/test.lua:2 disabled]",
+		"[script error t=2] scripts/test.lua:3: string.format: %p shows addresses [tick handler scripts/test.lua:3 disabled]",
+		"[script error t=3] prelude:31: bad argument #2 to 'fmt' (no value) [tick handler scripts/test.lua:4 disabled]"] {
+		if !contains(r.out,line) { fail(r.out) }
+	}
+}
+
+test "unsupported string formats keep AUTO on the native runner" {
+	for arg in ["'%.3f'","'%100d'","'%#s'","'%8q'","'%a'","t"] {
+		let sources=data.new_object()
+		let name="scripts/test.lua"
+		data.put(sources,name,data.text_of("on('tick',function(t) game.log(string.format("+arg+",t)) end)"))
+		if let _=headless_rules.factory([name],none,sources,"headless") { fail(arg) }
+	}
+}

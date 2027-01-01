@@ -1,0 +1,137 @@
+// Edits of the layers of a map: one item for each cell, w to a row, h rows from top to bottom.
+struct Layer {
+	w, h: int
+	at: [u8]
+}
+
+// Cells of a disc around x, y.
+fn disc(at: [u8], w, h, x, y, radius, item: int) {
+	var wide = radius
+	for off in 0..radius+1 {
+		while wide*wide+off*off>radius*radius+radius { wide -= 1 }
+		_row(at, w, h, y+off, x-wide, x+wide+1, item)
+		if off>0 { _row(at, w, h, y-off, x-wide, x+wide+1, item) }
+	}
+}
+
+fn _row(at: [u8], w, h, y, first, end, item: int) {
+	if y<0||y>=h { return }
+	for i in y*w+max(first, 0)..y*w+min(end, w) { at[i] = item }
+}
+
+// Cells between two corners, in any order, with both.
+fn rect(at: [u8], w, h, x0, y0, x1, y1, item: int) {
+	for y in max(0, min(y0, y1))..min(h, max(y0, y1)+1) { _row(at, w, h, y, min(x0, x1), max(x0, x1)+1, item) }
+}
+
+fn _nearest(x: f32) -> int {
+	let whole = int(x)
+	let rest = x-f32(whole)
+	return whole+(rest>=0.5 ? 1 : 0)-(rest<=-0.5 ? 1 : 0)
+}
+
+// A soft hill of `by` in the middle, in heights of 1/16 metre from -160 to 320.
+fn raise(at: [i16], w, h, x, y, radius, by: int) {
+	for j in max(0, y-radius)..min(h, y+radius+1) {
+		for i in max(0, x-radius)..min(w, x+radius+1) {
+			let away = (i-x)*(i-x)+(j-y)*(j-y)
+			if away>radius*radius+radius { continue }
+			let k = 1.0-sqrt(f32(away))/f32(radius+1)
+			at[j*w+i] = min(max(int(at[j*w+i])+_nearest(f32(by)*k), -160), 320)
+		}
+	}
+}
+
+const _GROUND = 46 // '.'
+const _RAMP = 47 // '/'
+
+// A ramp goes on over the edge to ground that is one level higher or lower. `out` starts as a copy of `cells`.
+fn ramps(cells: [u8], w, h: int, levels: [i8], out: [u8]) {
+	for y in 0..h {
+		let row = y*w
+		if !_any(cells, row, w, _RAMP) { continue }
+		_go_on(cells, levels, out, row, row+1, w-1)
+		_go_on(cells, levels, out, row+1, row, w-1)
+		if y>0 { _go_on(cells, levels, out, row, row-w, w) }
+		if y<h-1 { _go_on(cells, levels, out, row, row+w, w) }
+	}
+}
+
+// Whether `item` is among `count` items from `from` on.
+fn _any(items: [u8], from, count, item: int) -> bool {
+	var found = 0
+	for i in 0..count { found |= int(items[from+i]==item) }
+	return found!=0
+}
+
+// From `count` cells, `from` on, to those next to them. A ramp is ground with one bit more.
+fn _go_on(cells: [u8], levels: [i8], out: [u8], from, to, count: int) {
+	for i in 0..count {
+		let off = int(levels[to+i])-int(levels[from+i])
+		out[to+i] = (int(out[to+i])|int(cells[to+i]==_GROUND)&int(cells[from+i]==_RAMP)&int(off*off==1))&255
+	}
+}
+
+// Copies the left half over the right one, from column `first` on; `turned`: around the middle point, else only left to right.
+fn mirror[T](at: [T], w, h, first: int, turned: bool) {
+	for y in 0..h {
+		let to = y*w
+		let from = (turned ? h-1-y : y)*w+w-1
+		for x in first..w { at[to+x] = at[from-x] }
+	}
+}
+
+// The layer at another size, written to `out`, which has the filling already; `edge`: new cells get what is at the edge next to them.
+fn resized[T](at: [T], old_w, old_h: int, out: [T], w, h: int, edge: bool) {
+	let same = min(w, old_w)
+	for y in 0..(edge ? h : min(h, old_h)) {
+		let to = y*w
+		let from = min(y, old_h-1)*old_w
+		for x in 0..same { out[to+x] = at[from+x] }
+		if !edge { continue }
+		for x in same..w { out[to+x] = at[from+old_w-1] }
+	}
+}
+
+// A map of letters for people and agents, each `step`-th cell: fields with riches over cliff levels over cells, then the letters of
+// things at x, y. Rows end with a line feed.
+fn letters(cells: [u8], map_w, map_h: int, levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
+	let w = (map_w+step-1)/step
+	let h = (map_h+step-1)/step
+	let out: [u8] = array(h*(w+1), 10)
+	for y in 0..h {
+		for x in 0..w {
+			let i = y*step*map_w+x*step
+			var c = int(cells[i])
+			if c==_GROUND&&levels[i]>0 { c = 48+int(levels[i]) }
+			if fields[i]>=0&&amounts[i]>0 { c = 36 }
+			out[y*(w+1)+x] = c
+		}
+	}
+	for i in 0..len(names) {
+		let x = things[2*i]
+		let y = things[2*i+1]
+		if x>=0&&y>=0&&x<w&&y<h { out[y*(w+1)+x] = names[i] }
+	}
+	return out
+}
+
+test "a mirrored map is the same from both sides" {
+	let l: [u8] = [1, 2, 3, 4, 5, 6]
+	mirror(l, 3, 2, 1, true)
+	let right = [1, 5, 4, 4, 5, 1]
+	for i in 0..6 { assert l[i]==right[i] }
+}
+
+test "a larger layer keeps its cells and its edge" {
+	let l: [u8] = [7, 8]
+	let filled: [u8] = array(6, 0)
+	let kept: [u8] = array(6, 0)
+	resized(l, 2, 1, filled, 3, 2, false)
+	resized(l, 2, 1, kept, 3, 2, true)
+	assert filled[2]==0&&filled[3]==0&&kept[2]==8&&kept[3]==7&&kept[5]==8
+}
+
+test "half a unit goes away from zero" {
+	assert _nearest(0.5)==1&&_nearest(-0.5)==-1&&_nearest(0.49999997)==0&&_nearest(-2.4)==-2
+}

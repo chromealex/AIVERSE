@@ -2,7 +2,7 @@
 """Pack translated WGSL for the WebGPU web backend (docs/webgpu.md, stage W2).
 
 Input: the --out directory of tools/webgpu/wgsl_corpus.py (run with --glsl-tool on a corpus with .pair
-markers). Output: one pack file the runtime loads (engine/gfx/webgpu/WgslPack.h):
+markers). Output: one pack file the runtime loads (engine/fledge/wgsl_pack.fdg):
 
     AIVERSE-WGSL 2\\n
     M <bytes>\\n<WGSL>                                  stage module, numbered from 0; identical texts stored once

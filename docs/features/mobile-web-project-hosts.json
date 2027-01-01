@@ -38,7 +38,7 @@
     "engine/platform/PlatformCommon.cpp",
     "engine/platform/PlatformCommon.h",
     "engine/platform/android/PlatformAndroid.cpp",
-    "engine/platform/ios/PlatformIOS.mm",
+    "engine/platform/ios/PlatformIOS.cpp",
     "engine/platform/web/PlatformWeb.cpp",
     "engine/render/TerraWeaveGrownTreeModel.h",
     "engine/ui/RaceHud.h",

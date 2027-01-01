@@ -13,6 +13,8 @@
 // phase and linear F0 of the frame, harmonic amplitudes (formant envelope already applied) and a band-pass FIR
 // kernel for the noise source. Every output sample depends only on the track and its index, so the GPU twin
 // (audio.speech_render, Stage S2) evaluates samples in parallel and is compared to renderSample by tolerance.
+//
+// The code is Fledge: engine/fledge/speech_words.fdg, speech_plan.fdg, speech_ipa.fdg and speech_voice.fdg.
 #pragma once
 #include <array>
 #include <cstdint>
@@ -81,13 +83,13 @@ struct SpeakOptions {
 };
 
 // One phoneme of the planned utterance.
-struct Phone {
-    Ph ph = Ph::Sil;
+struct Phone {                      // SpeechPhone in speech_plan.fdg
     float start = 0, duration = 0;  // seconds
     float pitch = 1;                // F0 multiplier at the phone centre (prosody)
     float amp = 1;                  // loudness multiplier
-    bool stressed = false, soft = false;   // soft: palatalised (Russian)
     int word = -1;                  // index into Utterance::words, -1 for pauses
+    Ph ph = Ph::Sil;
+    bool stressed = false, soft = false;   // soft: palatalised (Russian)
 };
 struct Word {
     std::string text;
@@ -140,8 +142,8 @@ std::vector<IpaToken> ipaTokens(const Utterance& u, std::string_view text);
 // The symbols joined (tests, Studio).
 std::string ipaString(std::span<const IpaToken> tokens);
 
-struct VisemeKey { float time = 0; Viseme viseme = Viseme::Silence; float weight = 0; };
-// Keys at every phone start (same layout as libraries LipSync VisemeKey); closes with Silence at the end.
+struct VisemeKey { float time = 0, weight = 0; Viseme viseme = Viseme::Silence; };   // SpeechMouth in speech_plan.fdg
+// Keys at every phone start; closes with Silence at the end.
 std::vector<VisemeKey> visemeKeys(const Utterance& u);
 // Blend weights at `time`: a key holds, then blends into the next over its last 60 ms (same rule as LipSync).
 std::array<float, kVisemes> sampleVisemes(std::span<const VisemeKey> keys, float time);

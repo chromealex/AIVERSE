@@ -7,10 +7,11 @@
 //     "shape": {"type": "grid", "radius": 4, "predicate": "buildable"},
 //     "style": {"colors": {"true": "#40ff6060", "false": "#ff404060"}, "lineColor": "#ffffff30"} }
 //
-// The full schema and recipes are in docs/game-format.md ("Overlays"). This file has no GPU or ImGui
+// The full schema and recipes are in docs/game-format.md ("Overlays"). This file has no GPU
 // code: the editor core / MCP server validate overlays with it, the view renders them.
 #pragma once
 #include <cstdint>
+#include <span>
 #include <string>
 #include <vector>
 #include "../../data/Json.h"
@@ -60,27 +61,27 @@ struct OvCondition {
     bool entityScoped() const;        // uses the anchored entity (entity anchors evaluate it per entity)
 };
 
-enum class OvAnchor : uint8_t { Cursor, Selected, Hovered, Entities, Ghost, Area, Point, Screen, Orders, Route, Rally, Markers, Map, Event };
-enum class OvShape : uint8_t { Grid, Circle, Ring, Rect, Footprint, Line, Arrow, Path, Cells, Text, Icon, Bar };
-enum class OvPred : uint8_t {
+// The structs whose names end with Row have the fields of OverlayStyle, OverlayEvent and OverlayRow in engine/fledge/overlay_look.fdg.
+enum class OvAnchor : int32_t { Cursor, Selected, Hovered, Entities, Ghost, Area, Point, Screen, Orders, Route, Rally, Markers, Map, Event };
+enum class OvShape : int32_t { Grid, Circle, Ring, Rect, Footprint, Line, Arrow, Path, Cells, Text, Icon, Bar };
+enum class OvPred : int32_t {
     None, Ok, Buildable, Blocked, BuildRadius, Walkable, Water, Resource, Creep, Road, Region,
     Territory, EnemyTerritory, AnyTerritory, TerritoryEdge, Visible, Explored, Fogged, Unexplored,
 };
-enum class OvRadius : uint8_t { Fixed, Range, MinRange, Sight, Aura, BuildRadius, Selection, Capture, Claim, Footprint, Ability, Leash };
-enum class OvValue : uint8_t { Hp, Energy, Build, Garrison, Production, Carry, Capture };
-enum class OvSpace : uint8_t { Ground, Billboard, Screen, Minimap };
-enum class OvGround : uint8_t { Follow, Flat, Zero };
-enum class OvTo : uint8_t { None, Target, Rally, Cursor, Point, Order };
+enum class OvRadius : int32_t { Fixed, Range, MinRange, Sight, Aura, BuildRadius, Selection, Capture, Claim, Footprint, Ability, Leash };
+enum class OvValue : int32_t { Hp, Energy, Build, Garrison, Production, Carry, Capture };
+enum class OvSpace : int32_t { Ground, Billboard, Screen, Minimap };
+enum class OvGround : int32_t { Follow, Flat, Zero };
+enum class OvTo : int32_t { None, Target, Rally, Cursor, Point, Order };
 enum OvColorKey : uint8_t { kColTrue, kColFalse, kColOwn, kColAlly, kColEnemy, kColNeutral, kColCount };
 
-struct OvStyle {
+struct OvStyleRow {
     render::float4 color{1, 1, 1, 1};
-    bool playerColor = false;                     // "color": "player": the entity owner's colour
     render::float4 colors[kColCount];             // per predicate result / relation ("colors")
-    uint8_t hasColor = 0;                         // bit per OvColorKey
-    std::vector<std::pair<float, render::float4>> stops;   // value thresholds (bars): first stop >= value
     render::float4 fillColor, lineColor, background;
-    bool hasFill = false, hasLine = false, hasBackground = false, backgroundPlayer = false;
+    int32_t hasColor = 0;                         // bit per OvColorKey
+    int32_t playerColor = false;                  // "color": "player": the entity owner's colour
+    int32_t hasFill = false, hasLine = false, hasBackground = false, backgroundPlayer = false;
     float backgroundShade = 1, backgroundAlpha = 1;
     float alpha = 1;
     float thickness = 0;                          // world units (ground / billboard) or points (screen); 0 = hairline
@@ -92,55 +93,60 @@ struct OvStyle {
     float rounding = 0, padX = 0, padY = 0, border = 1;
     float offsetX = 0, offsetY = 0;               // screen points
     float outerAlpha = 1;                         // grid: alpha of cells outside the ghost footprint
-    int segments = 40;
-    bool fill = false, outline = true, onTop = false, additive = false, shadow = true, falloff = true;
+    int32_t segments = 40;
+    int32_t fill = false, outline = true, onTop = false, additive = false, shadow = true, falloff = true;
     OvSpace space = OvSpace::Ground;
     OvGround ground = OvGround::Follow;
 };
+struct OvStyle : OvStyleRow {
+    std::vector<std::pair<float, render::float4>> stops;   // value thresholds (bars): first stop >= value
+};
 
-struct OvEvent {
-    std::vector<uint16_t> kinds;     // GameEvent values, kOvEventPing
+struct OvEventRow {
     float lifetime = 1.2f;           // seconds
     float rise = 0;                  // world units per second upwards (floating text)
     float grow = 0;                  // radius growth per second (expanding rings)
     float spread = 0;                // random-looking sideways offset (world units), stable per event
-    uint8_t by = 0, on = 0;          // relation masks: event player / owner of the entity hit (0 = any)
-    OvFilter types;                  // type filter of the event entity (types / tags only)
-    int max = 32;                    // live popups of this overlay
-    int8_t critical = -1;            // -1 any, 0 ordinary hit, 1 critical hit
+    int32_t by = 0, on = 0;          // relation masks: event player / owner of the entity hit (0 = any)
+    int32_t max = 32;                // live popups of this overlay
+    int32_t critical = -1;           // -1 any, 0 ordinary hit, 1 critical hit
     int32_t bountyResource = -1;     // actual credited resource; skip zero/unpaid
 };
+struct OvEvent : OvEventRow {
+    std::vector<uint16_t> kinds;     // GameEvent values, kOvEventPing
+    OvFilter types;                  // type filter of the event entity (types / tags only)
+};
 
-struct OverlayDef {
-    std::string id;
-    bool enabled = true, builtin = false;
-    int order = 0;
-    OvCondition when;
-    // anchor
+struct OverlayRow {
+    int32_t enabled = true, builtin = false;
+    int32_t order = 0;
     OvAnchor anchor = OvAnchor::Selected;
-    OvFilter anchorFilter;           // Entities (and an optional filter for Selected / Hovered)
-    std::string areaName;            // Area: a named map area ("areas" in the map)
     float rect[4] = {0, 0, 0, 0};    // Area: x, z, w, h (when no name)
     float point[2] = {0, 0};         // Point: x, z; Screen: x, y points (negative: from the right / bottom)
-    bool snap = false;               // Cursor: snap to the cell centre
-    // shape
+    int32_t snap = false;            // Cursor: snap to the cell centre
     OvShape shape = OvShape::Ring;
     OvPred pred = OvPred::None;
     OvRadius radiusFrom = OvRadius::Fixed;
     float radius = 1, radiusAdd = 0, radiusScale = 1;
-    int index = 0;                   // weapon / ability index for range radii
+    int32_t index = 0;               // weapon / ability index for range radii
     float size[2] = {1, 1};          // rect / icon size (world units, or points in screen space)
     float margin = 0;                // footprint / grid around the ghost: extra cells
-    bool square = false;             // grid: square instead of round
-    bool highlightFootprint = true;  // grid around a footprint: cells under it at full alpha
-    std::string text, image;
+    int32_t square = false;          // grid: square instead of round
+    int32_t highlightFootprint = true;  // grid around a footprint: cells under it at full alpha
     OvValue value = OvValue::Hp;
     float barW = 26, barWStructure = 26, barH = 4;
     OvTo to = OvTo::None;
     float toPoint[2] = {0, 0};
     float head = 0.6f;               // arrow head length
+    int32_t hasEvent = false;
+};
+struct OverlayDef : OverlayRow {
+    std::string id;
+    OvCondition when;
+    OvFilter anchorFilter;           // Entities (and an optional filter for Selected / Hovered)
+    std::string areaName;            // Area: a named map area ("areas" in the map)
+    std::string text, image;
     OvStyle style;
-    bool hasEvent = false;
     OvEvent event;
     Json source;                     // merged JSON entry (editor round trip)
 };
@@ -166,10 +172,10 @@ Json overlayTemplates();
 
 // Player slot colours (0 = neutral); GameView::playerColor returns these.
 render::float4 overlayPlayerColor(int player);
+std::span<const render::float4, 9> overlayPlayerColors();
 // game.json "playerColors": [neutral, slot 1, ... slot 8] (overlay colour syntax, null keeps a slot). Resets to the
 // defaults first (call it whenever a game is loaded). Returns the first error (bad entries keep their default).
 std::string configurePlayerColors(const Json& list);
-render::float4 parseOverlayColor(const Json& j, const std::string& where, bool* player = nullptr);
 uint16_t overlayEventKind(const std::string& name);   // 0 = unknown
 const char* overlayEventName(uint16_t kind);
 

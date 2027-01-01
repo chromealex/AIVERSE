@@ -1,0 +1,275 @@
+// The loop of frames: two slots, each with its commands, fence and memory that the frame uses up. Only a fence proves that the GPU
+// is done: the serial of a frame counts what was sent.
+use vk
+use vulkan/draw
+use vulkan/memory
+use vulkan/reads
+use vulkan/state as s
+use vulkan/swapchain
+use vulkan/textures
+use vulkan/timing
+
+const PHASE_SLOT = 0
+const PHASE_PRESENT = 2
+
+// Waits for the slot and makes it ready for a new frame.
+fn prepare(d: s.Device) {
+	if !d.healthy { return }
+	let f = s.slot(d)
+	vk.set_ptr_at(d.w.fence, 0, f.fence)
+	d.host.phase(PHASE_SLOT, true)
+	let r = vk.WaitForFences(d.dev, 1, d.w.fence, true, d.timeout)
+	d.host.phase(PHASE_SLOT, false)
+	if r!=vk.SUCCESS {
+		if r==vk.TIMEOUT { d.host.say("[gfx] Vulkan: frame fence wait timed out (GPU hung?), device marked unhealthy") }
+		s.lose(d)
+		timing.collect(d, f, false)
+		return
+	}
+	timing.collect(d, f, true)
+	s.complete(d, f.serial)
+	timing.collect_log(d, f)
+	reads.deliver(d, false)
+	memory.collect(d)
+	vk.ResetCommandPool(d.dev, f.pool, 0)
+	for p in f.pools { vk.ResetDescriptorPool(d.dev, p, 0) }
+	f.pool_at = 0
+	f.uniform_at = 0
+	f.pre_open = false
+	for k in d.chunks {
+		if k.serial<=d.completed { k.used = 0 }
+	}
+}
+
+fn _back(d: s.Device, t: s.Texture, format, native, w, h: int) {
+	s.clear_texture(t)
+	t.format = format
+	t.native = native
+	t.width = w
+	t.height = h
+	t.target = true
+	t.depth = format==s.DEPTH
+	let both = vk.IMAGE_USAGE_SAMPLED_BIT|vk.IMAGE_USAGE_TRANSFER_DST_BIT
+	let colour = vk.IMAGE_USAGE_COLOR_ATTACHMENT_BIT|vk.IMAGE_USAGE_TRANSFER_SRC_BIT
+	if textures.make_image(d, t, both|(t.depth ? vk.IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : colour)) {
+		textures.first_layout(d, t, memory.transfer(d), true)
+	}
+}
+
+fn _back_buffer(d: s.Device, w, h: int) {
+	if !vk.is_null(d.back.image)&&d.back.width==w&&d.back.height==h { return }
+	memory.later_texture(d, d.back)
+	memory.later_texture(d, d.back_depth)
+	textures.drop_frames(d, s.BACK_COLOR)
+	_back(d, d.back, s.RGBA8, vk.FORMAT_R8G8B8A8_UNORM, w, h)
+	_back(d, d.back_depth, s.DEPTH, d.depth_format, w, h)
+}
+
+// C++ has let the callbacks of finished reads run before.
+fn begin(d: s.Device, w, h: int, offscreen: bool) -> bool {
+	if !d.healthy||d.recording||offscreen&&!s.supports_compute(d) { return false }
+	d.offscreen = offscreen
+	if !offscreen {
+		d.fb_width = w
+		d.fb_height = h
+	}
+	let f = s.slot(d)
+	if vk.BeginCommandBuffer(f.main, d.w.begin)!=vk.SUCCESS {
+		s.lose(d)
+		d.offscreen = false
+		return false
+	}
+	s.set_recording(d, true)
+	timing.begin_frame(d, f)
+	timing.begin_log(d, f)
+	draw.forget_uniforms(d)
+	d.dirty = true
+	if !offscreen { _back_buffer(d, max(1, w), max(1, h)) }
+	swapchain.acquire(d, w, h)
+	return true
+}
+
+fn _submit(d: s.Device, f: s.Slot) -> int {
+	let m = s.scratch(d)
+	let lists = vk.alloc(m, 16)
+	var count = 0
+	var ended = vk.SUCCESS
+	if f.pre_open {
+		ended = vk.EndCommandBuffer(f.pre)
+		vk.set_ptr_at(lists, 0, f.pre)
+		count = 1
+		f.pre_open = false
+	}
+	timing.end_frame(f)
+	let last = vk.EndCommandBuffer(f.main)
+	if ended==vk.SUCCESS { ended = last }
+	vk.set_ptr_at(lists, count, f.main)
+	s.set_recording(d, false)
+	if ended!=vk.SUCCESS { // submitted anyway, it crashes some drivers
+		d.host.say($"[vulkan] the driver could not record the frame (VkResult {ended})")
+		return ended
+	}
+	let i = vk.new_SubmitInfo(m)
+	if d.acquired {
+		vk.SubmitInfo_waitSemaphoreCount(i, 1)
+		vk.SubmitInfo_pWaitSemaphores(i, vk.ptrs(m, [f.acquired]))
+		// a blit fills the image of the window, or a compute pass that turns it
+		vk.SubmitInfo_pWaitDstStageMask(i, vk.u32s(m, [vk.PIPELINE_STAGE_TRANSFER_BIT|(d.rotate!=0 ? vk.PIPELINE_STAGE_COMPUTE_SHADER_BIT : 0)]))
+		vk.SubmitInfo_signalSemaphoreCount(i, 1)
+		vk.SubmitInfo_pSignalSemaphores(i, vk.ptrs(m, [d.swap_done[d.swap_index]]))
+	}
+	vk.SubmitInfo_commandBufferCount(i, long(count+1))
+	vk.SubmitInfo_pCommandBuffers(i, lists)
+	vk.set_ptr_at(d.w.fence, 0, f.fence)
+	vk.ResetFences(d.dev, 1, d.w.fence)
+	let r = vk.QueueSubmit(d.queue, 1, i, f.fence)
+	timing.sent(f)
+	return r
+}
+
+fn _present(d: s.Device) {
+	let m = s.scratch(d)
+	let i = vk.new_PresentInfoKHR(m)
+	vk.PresentInfoKHR_waitSemaphoreCount(i, 1)
+	vk.PresentInfoKHR_pWaitSemaphores(i, vk.ptrs(m, [d.swap_done[d.swap_index]]))
+	vk.PresentInfoKHR_swapchainCount(i, 1)
+	vk.PresentInfoKHR_pSwapchains(i, vk.ptrs(m, [d.swapchain]))
+	vk.PresentInfoKHR_pImageIndices(i, vk.u32s(m, [long(d.swap_index)]))
+	d.host.phase(PHASE_PRESENT, true)
+	let r = vk.QueuePresentKHR(d.queue, i)
+	d.host.phase(PHASE_PRESENT, false)
+	if r==vk.ERROR_OUT_OF_DATE_KHR||r==vk.SUBOPTIMAL_KHR&&swapchain.changed(d) { d.swap_dirty = true }
+	d.acquired = false
+}
+
+// Copies the back buffer to the CPU. Null if that cannot be done.
+fn _capture(d: s.Device, f: s.Slot, mem: s.Memory) -> ptr {
+	let t = d.back
+	if vk.is_null(t.image) { return vk.null() }
+	let buffer = memory.make_read(d, long(t.width)*long(t.height)*4, mem)
+	if vk.is_null(buffer) { return vk.null() }
+	memory.layout(d, f.main, t.image, false, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL)
+	let r = memory.image_copy(d, 0, false, 0, 0, 1, 0, 0, t.width, t.height, 1)
+	vk.CmdCopyImageToBuffer(f.main, t.image, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, r)
+	memory.layout(d, f.main, t.image, false, vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	return buffer
+}
+
+fn _give_capture(d: s.Device, f: s.Slot, buffer: ptr, mem: s.Memory, ticket: long) {
+	vk.set_ptr_at(d.w.fence, 0, f.fence)
+	let r = vk.is_null(buffer) ? vk.INCOMPLETE : vk.WaitForFences(d.dev, 1, d.w.fence, true, d.timeout)
+	let w = d.back.width
+	let h = d.back.height
+	if r==vk.SUCCESS {
+		reads.hand_over(d, mem.mapped, ticket, long(w)*long(h)*4, w, h, true)
+	} else {
+		let why = vk.is_null(d.back.image) ? "no back buffer" : vk.is_null(buffer) ? "no memory for it" : "fence wait failed"
+		d.host.say($"[vulkan] frame capture failed: {why} (back buffer {w}x{h}, fence {r})")
+		d.host.room(ticket, 0, 0, 0)
+	}
+	memory.free_buffer(d, buffer, mem)
+}
+
+// `ticket`: of the callback that waits for the picture of this frame, or 0.
+fn end(d: s.Device, ticket: long) {
+	if !d.recording { return }
+	if d.in_pass { draw.end_pass(d) }
+	let f = s.slot(d)
+	if d.acquired { swapchain.draw(d) }
+	let wanted = d.offscreen ? 0 : ticket
+	let mem = s.no_memory()
+	let picture = wanted!=0 ? _capture(d, f, mem) : vk.null()
+	if _submit(d, f)!=vk.SUCCESS {
+		s.lose(d)
+		d.acquired = false
+		timing.collect(d, f, false)
+		memory.free_buffer(d, picture, mem)
+		if ticket!=0 { d.host.room(ticket, 0, 0, 0) }
+		return // the fence was reset and nothing will signal it
+	}
+	f.serial = d.serial
+	if d.acquired { _present(d) }
+	if wanted!=0 { _give_capture(d, f, picture, mem, wanted) }
+	d.offscreen = false
+	d.serial++
+	s.see(d, s.SEEN_SERIAL, d.serial)
+	d.slot = (d.slot+1)%s.FRAMES
+	prepare(d)
+}
+
+// ---- waiting
+
+fn wait_idle(d: s.Device) -> bool {
+	if d.recording||d.in_pass { return false }
+	if vk.DeviceWaitIdle(d.dev)!=vk.SUCCESS {
+		s.lose(d)
+		return false
+	}
+	s.complete(d, d.serial-1)
+	reads.deliver(d, false)
+	memory.collect(d)
+	return true
+}
+
+// For the start of a frame, before commands that use what is to be destroyed.
+fn wait_resources(d: s.Device) -> bool {
+	if d.in_pass||!d.healthy { return false }
+	let r = vk.DeviceWaitIdle(d.dev)
+	if r==vk.ERROR_DEVICE_LOST { s.lose(d) }
+	if r!=vk.SUCCESS { return false }
+	s.complete(d, d.serial-1)
+	memory.collect(d)
+	return true
+}
+
+fn wait_submitted(d: s.Device) -> bool {
+	if !d.healthy { return false }
+	if vk.QueueWaitIdle(d.queue)!=vk.SUCCESS {
+		s.lose(d)
+		return false
+	}
+	s.complete(d, d.serial-1)
+	reads.deliver(d, false)
+	memory.collect(d)
+	return true
+}
+
+// A fence after everything that has been sent to the queue so far; its token, or 0.
+fn begin_retirement(d: s.Device) -> long {
+	if !d.healthy||d.in_pass||vk.CreateFence(d.dev, vk.new_FenceCreateInfo(s.scratch(d)), vk.null(), d.w.out)!=vk.SUCCESS { return 0 }
+	let fence = vk.ptr_at(d.w.out, 0)
+	let r = vk.QueueSubmit(d.queue, 0, vk.null(), fence)
+	if r!=vk.SUCCESS {
+		if r==vk.ERROR_DEVICE_LOST { s.lose(d) }
+		vk.DestroyFence(d.dev, fence, vk.null())
+		return 0
+	}
+	let token = d.next_token
+	d.next_token++
+	push(d.fences, s.Fence { token, fence })
+	return token
+}
+
+fn _fence(d: s.Device, token: long) -> int {
+	for i in 0..len(d.fences) {
+		if d.fences[i].token==token { return i }
+	}
+	return -1
+}
+
+// ResourceRetirementStatus: 0 pending, 1 complete, 2 failed.
+fn retirement(d: s.Device, token: long) -> long {
+	let i = _fence(d, token)
+	if i<0||!d.healthy { return 2 }
+	let r = vk.GetFenceStatus(d.dev, d.fences[i].fence)
+	if r==vk.ERROR_DEVICE_LOST { s.lose(d) }
+	return r==vk.SUCCESS ? 1 : r==vk.NOT_READY ? 0 : 2
+}
+
+// `idle`: the caller has waited for the whole device, so the fence needs no asking.
+fn end_retirement(d: s.Device, token: long, idle: bool) {
+	let i = _fence(d, token)
+	if i<0||!idle&&vk.GetFenceStatus(d.dev, d.fences[i].fence)!=vk.SUCCESS { return }
+	vk.DestroyFence(d.dev, d.fences[i].fence, vk.null())
+	remove(d.fences, i)
+}

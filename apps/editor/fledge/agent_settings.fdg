@@ -1,0 +1,260 @@
+// The engine's MCP server in the settings files of AI clients (McpInstall.h): adding, renewing, removing and finding its entry. Such a
+// file belongs to the user, so it is changed as text and the rest of it stays byte for byte. Comments are allowed.
+
+// `put` goes in place of from..to. The text itself, which can be long, stays where it is.
+struct Change {
+	from, to: int
+	put: str
+}
+
+fn _change(from, to: int, put: str) -> Change = Change { from, to, put }
+
+// ---- JSON
+
+// The next place after spaces and comments.
+fn _next(s: [u8], at: int) -> int {
+	var i = at
+	while i<len(s) {
+		let c = s[i]
+		if c==' '||c=='\t'||c=='\n'||c=='\r' {
+			i++
+		} else if c=='/'&&i+1<len(s)&&s[i+1]=='/' {
+			while i<len(s)&&s[i]!='\n' { i++ }
+		} else if c=='/'&&i+1<len(s)&&s[i+1]=='*' {
+			i += 2
+			while i+1<len(s)&&!(s[i]=='*'&&s[i+1]=='/') { i++ }
+			i = i+1<len(s) ? i+2 : len(s)
+		} else {
+			break
+		}
+	}
+	return i
+}
+
+// After the text that starts at `at`; -1 if it has no end.
+fn _text_end(s: [u8], at: int) -> int {
+	var i = at+1
+	while i<len(s) {
+		let c = s[i]
+		if c=='"' { return i+1 }
+		i += c=='\\' ? 2 : 1
+	}
+	return -1
+}
+
+// After the value that starts at `at`; -1 if it has no end.
+fn _value_end(s: [u8], at: int) -> int {
+	if at>=len(s) { return -1 }
+	if s[at]=='"' { return _text_end(s, at) }
+	var i = at
+	if s[at]!='{'&&s[at]!='[' {
+		while i<len(s) {
+			let c = s[i]
+			if c==','||c=='}'||c==']'||c==' '||c=='\n'||c=='\r'||c=='\t' { break }
+			i++
+		}
+		return i
+	}
+	var depth = 0
+	while i<len(s) {
+		let c = s[i]
+		if c=='"' {
+			i = _text_end(s, i)
+			if i<0 { return -1 }
+			continue
+		}
+		if c=='{'||c=='[' {
+			depth++
+		} else if c=='}'||c==']' {
+			depth--
+			if depth==0 { return i+1 }
+		}
+		i++
+	}
+	return -1
+}
+
+// The text between the quotes from..to.
+fn _plain(s: [u8], from, to: int) -> str {
+	var bare = from+1
+	while bare+1<to&&s[bare]!='\\' { bare++ }
+	let out = s[from+1..bare]
+	if bare+1>=to { return str(out) }
+	var i = bare
+	while i+1<to {
+		var c = int(s[i])
+		if c=='\\'&&i+2<to {
+			i++
+			c = int(s[i])
+			if c=='n' { c = '\n' } else if c=='t' { c = '\t' }
+		}
+		push(out, c)
+		i++
+	}
+	return str(out)
+}
+
+struct _Member {
+	key, from, to: int // the key starts, the value starts and ends there
+	name: str
+}
+
+// The members of the object that opens at `open`; fails with `wrong`.
+fn _members(s: [u8], open: int, wrong: str) -> [_Member]! {
+	let out: [_Member] = []
+	var i = _next(s, open+1)
+	if i<len(s)&&s[i]=='}' { return out }
+	while i<len(s)&&s[i]=='"' {
+		let key = i
+		let named = _text_end(s, i)
+		if named<0 { break }
+		i = _next(s, named)
+		if i>=len(s)||s[i]!=':' { break }
+		let from = _next(s, i+1)
+		let to = _value_end(s, from)
+		if to<0 { break }
+		push(out, _Member { key, from, to, name: _plain(s, key, named) })
+		i = _next(s, to)
+		if i>=len(s) { break }
+		if s[i]=='}' { return out }
+		if s[i]!=',' { break }
+		i = _next(s, i+1)
+	}
+	fail(wrong)
+}
+
+const _SERVERS = "mcpServers"
+
+fn _quoted(v: str) -> str {
+	return "\""+replace(replace(replace(v, "\\", "\\\\"), "\"", "\\\""), "\n", "\\n")+"\""
+}
+
+fn _list(all: [str]) -> str = "["+join(map(all, x => _quoted(x)), ", ")+"]"
+
+// How the server is started, as the value of its entry.
+fn json_entry(command: str, args: [str], indent: str) -> str {
+	return "{\n"+indent+"  \"command\": "+_quoted(command)+",\n"+indent+"  \"args\": "+_list(args)+"\n"+indent+"}"
+}
+
+// The entry in place of an older one; an empty entry takes it out.
+fn json_change(s: [u8], name, entry: str) -> Change! {
+	let line = "\n    "+_quoted(name)+": "+entry
+	let root = _next(s, 0)
+	if root>=len(s) { return entry=="" ? _change(0, 0, "") : _change(0, len(s), "{\n  \""+_SERVERS+"\": {"+line+"\n  }\n}\n") }
+	if s[root]!='{' { fail("файл настроек — не JSON-объект") }
+	let top = _members(s, root, "файл настроек повреждён (не удалось разобрать JSON)")?
+	for m in top {
+		if m.name!=_SERVERS { continue }
+		if s[m.from]!='{' { fail("\"mcpServers\" — не объект") }
+		let servers = _members(s, m.from, "не удалось разобрать \"mcpServers\"")?
+		for k in 0..len(servers) {
+			let x = servers[k]
+			if x.name!=name { continue }
+			if entry!="" { return _change(x.from, x.to, entry) }
+			// with one of the commas around it
+			var from = x.key
+			var to = x.to
+			let after = _next(s, to)
+			if after<len(s)&&s[after]==',' {
+				to = _next(s, after+1)
+			} else if k>0 {
+				while from>servers[k-1].to&&s[from]!=',' { from-- }
+				if s[from]!=',' { from = x.key }
+			}
+			return _change(from, to, "")
+		}
+		return entry=="" ? _change(0, 0, "") : _change(m.from+1, m.from+1, line+(len(servers)==0 ? "\n  " : ","))
+	}
+	return entry=="" ? _change(0, 0, "") : _change(root+1, root+1, "\n  \""+_SERVERS+"\": {"+line+"\n  }"+(len(top)==0 ? "\n" : ","))
+}
+
+fn _command(s: [u8], name: str) -> str! {
+	let root = _next(s, 0)
+	if root>=len(s)||s[root]!='{' { return "" }
+	for m in _members(s, root, "")? {
+		if m.name!=_SERVERS||s[m.from]!='{' { continue }
+		for x in _members(s, m.from, "")? {
+			if x.name!=name||s[x.from]!='{' { continue }
+			for field in _members(s, x.from, "")? {
+				if field.name=="command"&&s[field.from]=='"' { return _plain(s, field.from, field.to) }
+			}
+			return "?"
+		}
+	}
+	return ""
+}
+
+// The program that the entry starts: "" without an entry, "?" if it names none.
+fn json_command(s: [u8], name: str) -> str {
+	return match _command(s, name) {
+		ok(command) => command,
+		err(_) => "",
+	}
+}
+
+// ---- TOML
+
+fn _stands(s: [u8], at: int, part: str) -> bool {
+	if at+len(part)>len(s) { return false }
+	for i in 0..len(part) {
+		if s[at+i]!=part[i] { return false }
+	}
+	return true
+}
+
+// Where the section of the server is, or -1; one after the other, start and end.
+fn _section(s: [u8], name: str) -> [int] {
+	let head = "[mcp_servers."+name+"]"
+	var from = 0
+	while !_stands(s, from, head) {
+		while from<len(s)&&s[from]!='\n' { from++ }
+		if from>=len(s) { return [-1, -1] }
+		from++
+	}
+	var to = from+len(head)
+	while to<len(s)&&!(s[to]=='['&&s[to-1]=='\n') { to++ }
+	return [from, to]
+}
+
+// 0: no entry, 1: there is one, 2: and it starts `command`.
+fn toml_state(s: [u8], name, command: str) -> int {
+	let at = _section(s, name)
+	if at[0]<0 { return 0 }
+	let named = _quoted(command)
+	for i in at[0]..at[1]-len(named)+1 {
+		if _stands(s, i, named) { return 2 }
+	}
+	return 1
+}
+
+fn toml_change(s: [u8], name, command: str, args: [str], remove: bool) -> Change {
+	let at = _section(s, name)
+	let entry = remove ? "" : "[mcp_servers."+name+"]\ncommand = "+_quoted(command)+"\nargs = "+_list(args)+"\n"
+	if at[0]>=0 { return _change(at[0], at[1], entry) }
+	return _change(len(s), len(s), remove ? "" : (len(s)==0||s[len(s)-1]=='\n' ? "\n" : "\n\n")+entry)
+}
+
+fn _bytes(s: str) -> [u8] = map(range(0, len(s)), i => int(s[i]))
+
+fn _changed(s: str, x: Change) -> str = s[..x.from]+x.put+s[x.to..]
+
+fn _json(s, entry: str) -> str! = _changed(s, json_change(_bytes(s), "nemi", entry)?)
+
+fn _toml(s: str, args: [str], remove: bool) -> str = _changed(s, toml_change(_bytes(s), "nemi", "x", args, remove))
+
+test "an entry comes, changes and goes" {
+	let first = _json("{ // mine\n  \"a\": 1.50\n}", "{}")?
+	assert(first=="{\n  \"mcpServers\": {\n    \"nemi\": {}\n  }, // mine\n  \"a\": 1.50\n}")
+	let entry = json_entry("/x/\"y", ["--a", "b"], "    ")
+	let second = _json(first, entry)?
+	assert(json_command(_bytes(second), "nemi")=="/x/\"y")
+	assert(_json(second, "")?=="{\n  \"mcpServers\": {\n    \n  }, // mine\n  \"a\": 1.50\n}")
+	assert(json_command(_bytes("{\"mcpServers\":{\"nemi\":{}}}"), "nemi")=="?")
+}
+
+test "only its own section of a TOML file" {
+	let s = _toml("[a]\nb = 1", ["y"], false)
+	assert(s=="[a]\nb = 1\n\n[mcp_servers.nemi]\ncommand = \"x\"\nargs = [\"y\"]\n")
+	assert(toml_state(_bytes(s), "nemi", "x")==2&&toml_state(_bytes(s), "nemi", "z")==1&&toml_state(_bytes(s), "nem", "x")==0)
+	assert(_toml(s+"[c]\n", [], true)=="[a]\nb = 1\n\n[c]\n")
+}

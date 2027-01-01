@@ -1,0 +1,74 @@
+// Matrices (16 numbers each) of things that lie on a surface or fly along their speed.
+use math
+
+fn _long(v: vec3) -> f32 { return sqrt(dot(v, v)) }
+
+fn _unit(v: vec3) -> vec3 {
+	let far = _long(v)
+	return far>0.000001 ? v*(1.0/far) : v*0.0
+}
+
+fn _put(out: [f32], first: int, x, y, z, at: vec3) {
+	var k = first
+	for v in [x, y, z, at] {
+		out[k] = v.x
+		out[k+1] = v.y
+		out[k+2] = v.z
+		k += 4
+	}
+	out[first+15] = 1.0
+}
+
+fn _beside(n: vec3) -> vec3 {
+	let up: vec3 = abs(n.y)<0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)
+	return _unit(cross(up, n))
+}
+
+// Something `wide` and `deep` that lies `over` a surface at p that looks to `normal`
+fn laid(p, normal: vec3, over, wide, deep: f32) -> [f32] {
+	let out: [f32] = array(16, 0.0)
+	let n = _unit(normal)
+	let x = _beside(n)
+	_put(out, 0, x*wide, cross(n, x)*wide, n*deep, p+n*over)
+	return out
+}
+
+// Drops and sparks: `rows` have place and speed first and `stride` numbers each. How thick one is stands at `thick` in its row, or is
+// `scale` for all when that is -1. Those that fly fast are long, those that lie are flat
+fn drops(rows: [f32], stride, thick: int, scale: f32) -> [f32] {
+	let count = len(rows)/stride
+	let out: [f32] = array(count*16, 0.0)
+	for i in 0..count {
+		let at = i*stride
+		let p = vec3(rows[at], rows[at+1], rows[at+2])
+		let v = vec3(rows[at+3], rows[at+4], rows[at+5])
+		let size: f32 = thick<0 ? scale : rows[at+thick]*scale
+		let speed = _long(v)
+		if speed<0.15 {
+			_put(out, i*16, vec3(size*1.15, 0.0, 0.0), vec3(0.0, size*0.4, 0.0), vec3(0.0, 0.0, size*1.15), p)
+			continue
+		}
+		let z = v*(1.0/speed)
+		let x = _beside(z)
+		let thin = size*0.72
+		let long: f32 = size*math.clamp(1.2+speed*0.55, 1.2, 3.2)
+		_put(out, i*16, x*thin, cross(z, x)*thin, z*long, p)
+	}
+	return out
+}
+
+// The plane of the slicer that is turned by `roll`: along the cut, and across it
+fn cut(right, up: vec3, roll: f32) -> [f32] {
+	let c: f32 = f32(math.cos(roll))
+	let s: f32 = f32(math.sin(roll))
+	let along = _unit(right*c+up*s)
+	let across = _unit(up*c-right*s)
+	return [along.x, along.y, along.z, across.x, across.y, across.z]
+}
+
+test "a drop that flies along z" {
+	let m = drops([1.0, 2.0, 3.0, 0.0, 0.0, 10.0], 6, -1, 0.1)
+	assert(len(m)==16&&abs(m[10]-0.32)<0.0001&&m[13]==2.0&&m[15]==1.0)
+	assert(laid(vec3(0.0, 0.0, 0.0), vec3(0.0, 2.0, 0.0), 0.5, 1.0, 1.0)[13]==0.5)
+	assert(cut(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), 0.0)[4]==1.0)
+}

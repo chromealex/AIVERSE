@@ -1,0 +1,514 @@
+// Shaders and pipelines, compiled at once or by threads of Metal, and their variants: for targets with linear colours, and for indirect
+// command buffers, which cannot bind textures, only an argument buffer with them.
+use c
+use metal/api as m
+use metal/assets
+use metal/state as s
+use objc
+
+// ---- shaders
+
+const DEFINES = "#define "
+
+fn _defines(text, name: str) -> bool { return contains(text, DEFINES+name) }
+
+// The digit after a name that is defined, 0 without the name, -1 if it is not one of low..high.
+fn _digit(text, name: str, low, high: int) -> int {
+	let at = find(text, DEFINES+name+" ")
+	if at<0 { return 0 }
+	let rest = slice(text, at+len(DEFINES)+len(name)+1, min(len(text), at+len(DEFINES)+len(name)+3))
+	for v in low..high+1 {
+		if rest==$"{v}\n" { return v }
+	}
+	return -1
+}
+
+fn _number(text: str) -> int { return is_int(text) ? int(text) : 0 }
+
+fn _rows(text: str) -> int {
+	if !contains(text, "// NEMI_RIGID_MESH_ENTRY") { return 0 }
+	let first = DEFINES+"NEMI_INST "
+	let at = find(text, first)
+	if at<0 { return 0 }
+	let rest = slice(text, at+len(first), min(len(text), at+len(first)+8))
+	let end = find(rest, "\n")
+	return end<1 ? 0 : _number(slice(rest, 0, end))
+}
+
+fn _marks(text: str) -> long {
+	var all: long = 0
+	let names = [
+		"GPU_INSTANCE_BUFFER 1", "NEMI_MODEL_SSR 1", "NEMI_MACRO_NATIVE_RECEIVER_ICB 1", "NEMI_MACRO_MDI_HEIGHT 1", "NEMI_SURFACE_GBUFFER 1",
+		"DYNAMIC_GI 1", "NEMI_MODEL_VT 1", "NEMI_MODEL_ENVIRONMENT 1", "NEMI_SG_ICB_GRAPH 1", "NEMI_REFLECTION_PROBES"
+	]
+	for i in 0..len(names) {
+		if _defines(text, names[i]) { all |= long(1)<<i }
+	}
+	for name in ["LIGHTMAP 1", "PROBES 1", "SKINNED 1", "BAKED 1", "MORPH 1"] {
+		if _defines(text, name) { all |= s.HAS_UNFIT }
+	}
+	if _defines(text, "VIRTUAL_ALPHA_MASK 1") { all |= s.HAS_ALPHA }
+	if _defines(text, "MATERIAL_PALETTE 1") { all |= s.HAS_PALETTE }
+	if _defines(text, "SG_SAMPLE(") { all |= s.HAS_SAMPLES }
+	return all
+}
+
+fn _of(text: str, linear: bool, library: objc.id) -> s.Shader {
+	let one = len(split(text, DEFINES+"NEMI_MACRO_GPU_ICB_MODE "))<3
+	return s.Shader {
+		live: true, vertex: m.new_function(library, objc.nsstr("vs_main")), fragment: m.new_function(library, objc.nsstr("fs_main")),
+		source: text, linear, marks: _marks(text), macro: _digit(text, "NEMI_MACRO", 0, 4),
+		icb_macro: one ? _digit(text, "NEMI_MACRO_GPU_ICB_MODE", 1, 4) : -1, graph: _digit(text, "NEMI_SG_TEXTURE_COUNT", 0, 4),
+		rows: _rows(text)
+	}
+}
+
+fn has_shader(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.shaders)&&d.shaders[id-1].live }
+
+fn _add(d: s.Device, shader: s.Shader) -> int {
+	if len(d.free_shaders)>0 {
+		let id = pop(d.free_shaders)
+		d.shaders[id-1] = shader
+		return id
+	}
+	push(d.shaders, shader)
+	return len(d.shaders)
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !has_shader(d, id) { return }
+	let h = d.shaders[id-1]
+	h.live = false
+	h.vertex = objc.nil()
+	h.fragment = objc.nil()
+	h.source = ""
+	push(d.free_shaders, id)
+}
+
+fn full(d: s.Device, text: str, linear: bool) -> str { return (linear ? d.linear_prefix : d.prefix)+text }
+
+// The message of Metal, and the line that it means: its numbers count the lines before the shader too.
+fn _wrong(source, message: str) -> str {
+	let mark = "program_source:"
+	let at = find(message, mark)
+	if at<0 { return message }
+	let rest = slice(message, at+len(mark), len(message))
+	let end = find(rest, ":")
+	let line = end<1 ? 0 : _number(slice(rest, 0, end))
+	let lines = split(source, "\n")
+	return line<1||line>len(lines) ? message : $"{message} | line: {lines[line-1]}"
+}
+
+// A library that was made before for this text, or nil.
+fn _ready(d: s.Device, source: str) -> objc.id { return assets.library(d, source) }
+
+fn create(d: s.Device, text: str, linear: bool, label: str) -> int {
+	let source = full(d, text, linear)
+	var library = _ready(d, source)
+	var why = "?"
+	if objc.is_nil(library)&&!d.set.strict {
+		let e = s.no_error(d)
+		library = m.new_library(d.device, objc.nsstr(source), objc.nil(), e)
+		why = s.error_text(e, "?")
+	}
+	if objc.is_nil(library) {
+		d.host.fault($"MSL compile ({label=="" ? "unnamed" : label}): "+_wrong(source, why))
+		return 0
+	}
+	let made = _of(text, linear, library)
+	if objc.is_nil(made.vertex) {
+		d.host.fault("MSL: vs_main not found")
+		return 0
+	}
+	return _add(d, made)
+}
+
+// A number for shader_job. One text is compiled once, however many shaders ask for it at the same time.
+fn start(d: s.Device, text: str, linear: bool) -> int {
+	let key = (linear ? "1" : "0")+text
+	if !has(d.compile_of, key) {
+		let source = full(d, text, linear)
+		let library = _ready(d, source)
+		let ready = !objc.is_nil(library)
+		var job = c.null()
+		if !ready&&!d.set.strict {
+			job = m.job()
+			m.job_library(d.device, objc.nsstr(source), job)
+		}
+		let made = _of(text, linear, library)
+		let wrong = ready ? "precompiled library: vs_main not found" : "required precompiled Metal library missing"
+		push(d.compiles, s.Compile { key, job, wrong: c.is_null(job)&&objc.is_nil(made.vertex) ? wrong : "", shader: made })
+		d.compile_of[key] = len(d.compiles)-1
+	}
+	push(d.shader_jobs, s.ShaderJob { compile: d.compile_of[key], shader: 0 })
+	return len(d.shader_jobs)
+}
+
+fn _again(h: s.Shader) -> s.Shader {
+	return s.Shader {
+		live: true, vertex: h.vertex, fragment: h.fragment, source: h.source, linear: h.linear, marks: h.marks, macro: h.macro,
+		icb_macro: h.icb_macro, graph: h.graph, rows: h.rows
+	}
+}
+
+const WAITING = -1
+
+// WAITING, a shader, or 0 when it is wrong.
+fn job_done(d: s.Device, number: int) -> int {
+	if number<1||number>len(d.shader_jobs) { return 0 }
+	let j = d.shader_jobs[number-1]
+	let k = d.compiles[j.compile]
+	if !c.is_null(k.job) {
+		if m.job_done(k.job)==0 { return WAITING }
+		let library = objc.take(m.job_result(k.job))
+		let error = objc.take(m.job_error(k.job))
+		k.shader = _of(k.shader.source, k.shader.linear, library)
+		if objc.is_nil(k.shader.vertex) { k.wrong = objc.is_nil(error) ? "MSL: vs_main not found" : objc.text(m.description(error)) }
+		m.job_free(k.job)
+		k.job = c.null()
+	}
+	if k.wrong!="" {
+		d.host.fault(k.wrong)
+		return 0
+	}
+	if j.shader==0 { j.shader = _add(d, _again(k.shader)) }
+	return j.shader
+}
+
+// ---- pipelines
+
+fn has_pipeline(d: s.Device, id: int) -> bool { return id>0&&id<=len(d.pipelines)&&d.pipelines[id-1].live }
+
+fn _attribute(kind: long) -> long {
+	return match int(kind) {
+		0 => m.ATTRIBUTE_FLOAT2,
+		2 => m.ATTRIBUTE_FLOAT4,
+		3 => m.ATTRIBUTE_BYTES_NORMALIZED,
+		4 => m.ATTRIBUTE_BYTES,
+		_ => m.ATTRIBUTE_FLOAT3
+	}
+}
+
+fn native_color(format: int) -> long {
+	return match format {
+		s.RGBA16F => m.PF_RGBA16_FLOAT,
+		s.RGBA32F => m.PF_RGBA32_FLOAT,
+		s.RGBA8_SRGB => m.PF_BGRA8_UNORM_SRGB,
+		_ => m.PF_BGRA8_UNORM
+	}
+}
+
+fn _factors(a: objc.id, op, from, to, alpha_from, alpha_to: long) {
+	m.set_blending(a, true)
+	m.set_blend_op(a, op)
+	m.set_alpha_op(a, m.BLEND_ADD)
+	m.set_from(a, from)
+	m.set_to(a, to)
+	m.set_alpha_from(a, alpha_from)
+	m.set_alpha_to(a, alpha_to)
+}
+
+// BlendMode: opaque, alpha, additive, premultiplied, multiply, subtract, screen, additive without weights
+fn _blend(a: objc.id, mode: int) {
+	let zero = m.FACTOR_ZERO
+	let one = m.FACTOR_ONE
+	let alpha = m.FACTOR_SOURCE_ALPHA
+	let rest = m.FACTOR_ONE_MINUS_SOURCE_ALPHA
+	match mode {
+		1 => _factors(a, m.BLEND_ADD, alpha, rest, one, rest)
+		2 => _factors(a, m.BLEND_ADD, alpha, one, one, one)
+		3 => _factors(a, m.BLEND_ADD, one, rest, one, rest)
+		4 => _factors(a, m.BLEND_ADD, m.FACTOR_DESTINATION_COLOR, zero, zero, one)
+		5 => _factors(a, m.BLEND_REVERSE_SUBTRACT, alpha, one, zero, one)
+		6 => _factors(a, m.BLEND_ADD, one, m.FACTOR_ONE_MINUS_SOURCE_COLOR, one, rest)
+		7 => _factors(a, m.BLEND_ADD, one, one, one, one)
+		_ => {}
+	}
+}
+
+// The state takes indirect command buffers. They cannot bind textures, so a shader with textures is refused with this and made without:
+// only shaders of depth, those whose textures are elsewhere, or all when the GPU is to write its commands.
+fn _wants_indirect(d: s.Device, h: s.Shader) -> bool {
+	if d.multi&&(objc.is_nil(h.fragment)||d.set.encoded) { return true }
+	return h.marks&(s.HAS_GPU_INSTANCES|s.HAS_SSR)==s.HAS_GPU_INSTANCES&&d.tier2
+}
+
+fn _about(d: s.Device, row: ptr, h: s.Shader) -> objc.id {
+	let p = objc.new("MTLRenderPipelineDescriptor")
+	m.set_vertex_function(p, h.vertex)
+	m.set_fragment_function(p, h.fragment)
+	let attributes = s.int_at(row, s.P_ATTRIBUTES)
+	if attributes>0 {
+		let v = m.vertex_descriptor(objc.cls("MTLVertexDescriptor"))
+		for i in 0..attributes {
+			let a = m.at_index(m.attributes(v), s.at(row, s.P_ATTRIBUTE+3*i))
+			m.set_format(a, _attribute(s.at(row, s.P_ATTRIBUTE+3*i+1)))
+			m.set_offset(a, s.at(row, s.P_ATTRIBUTE+3*i+2))
+			m.set_buffer_index(a, 0)
+		}
+		let l = m.at_index(m.layouts(v), 0)
+		m.set_stride(l, s.at(row, s.P_STRIDE))
+		m.set_step(l, s.flag_at(row, s.P_PER_INSTANCE) ? m.STEP_PER_INSTANCE : m.STEP_PER_VERTEX)
+		m.set_vertex_descriptor(p, v)
+	}
+	m.set_raster_samples(p, max(1, s.at(row, s.P_SAMPLES)))
+	if _wants_indirect(d, h) { m.set_indirect(p, true) }
+	m.set_depth_format(p, m.PF_DEPTH32_FLOAT)
+	if !s.flag_at(row, s.P_DEPTH_ONLY) {
+		for i in 0..s.int_at(row, s.P_COLORS) {
+			let a = m.at_index(m.colors(p), i)
+			m.set_pixel_format(a, native_color(s.int_at(row, s.P_FORMATS+i)))
+			if !s.flag_at(row, s.P_COLOR_WRITE) { m.set_write_mask(a, 0) }
+			_blend(a, s.int_at(row, s.P_BLEND))
+		}
+	}
+	assets.prepare(d, p)
+	return p
+}
+
+fn _depth(d: s.Device, row: ptr) -> objc.id {
+	let about = objc.new("MTLDepthStencilDescriptor")
+	let tests = s.flag_at(row, s.P_DEPTH_TEST)&&!s.flag_at(row, s.P_ALWAYS)
+	m.set_depth_compare(about, !tests ? m.COMPARE_ALWAYS : s.flag_at(row, s.P_EQUAL) ? m.COMPARE_EQUAL : m.COMPARE_LESS_EQUAL)
+	m.set_depth_write(about, s.flag_at(row, s.P_DEPTH_WRITE))
+	return m.new_depth_state(d.device, about)
+}
+
+fn _refused(d: s.Device, row: ptr) -> str {
+	let samples = s.at(row, s.P_SAMPLES)
+	let colors = s.at(row, s.P_COLORS)
+	let writes = s.flag_at(row, s.P_DEPTH_ONLY)&&s.flag_at(row, s.P_DEPTH_TEST)&&s.flag_at(row, s.P_DEPTH_WRITE)&&!s.flag_at(row, s.P_EQUAL)
+	if s.flag_at(row, s.P_ALWAYS)&&!writes { return "Metal pipeline: invalid depth-only overwrite state" }
+	if colors<1||colors>s.COLORS { return "Metal pipeline: color attachment count must be 1..4" }
+	if samples<1||!m.supports_samples(d.device, samples) { return "Metal pipeline: unsupported raster sample count" }
+	return has_shader(d, s.int_at(row, s.P_SHADER)) ? "" : "pipeline: invalid shader"
+}
+
+fn _cull(kind: int) -> long { return kind==0 ? m.CULL_NONE : kind==1 ? m.CULL_BACK : m.CULL_FRONT }
+
+fn _publish(d: s.Device, state: objc.id, row: ptr) -> int {
+	let colors = s.int_at(row, s.P_COLORS)
+	var same = true
+	for i in 1..colors { same = same&&s.at(row, s.P_FORMATS+i)==s.at(row, s.P_FORMATS) }
+	let kept = c.alloc(s.P_ROW)
+	m.copy(kept, row, s.P_ROW)
+	let kind = s.int_at(row, s.P_INDEX)
+	let p = s.Pipeline {
+		live: true, state, depth: _depth(d, row), row: kept, shader: s.int_at(row, s.P_SHADER), lines: s.flag_at(row, s.P_LINES),
+		index: kind==1 ? 2 : kind==2 ? 4 : 0, cull: _cull(s.int_at(row, s.P_CULL)), depth_only: s.flag_at(row, s.P_DEPTH_ONLY), colors,
+		bias: s.float_at(row, s.P_BIAS), slope: s.float_at(row, s.P_SLOPE), samples: s.int_at(row, s.P_SAMPLES), same_formats: same,
+		format: s.int_at(row, s.P_FORMATS), indirect: m.takes_indirect(state), icb_state: objc.nil(), icb_encoder: objc.nil(),
+		mesh_state: objc.nil(), mesh_tried: false, mesh_rows: 0, hdr: 0, hdr_shader: 0, hdr_failed: false, hdr_shader_job: 0, hdr_job: 0
+	}
+	_indirect_variant(d, p)
+	if len(d.free_pipelines)>0 {
+		let id = pop(d.free_pipelines)
+		d.pipelines[id-1] = p
+		return id
+	}
+	push(d.pipelines, p)
+	return len(d.pipelines)
+}
+
+fn create_pipeline(d: s.Device, row: ptr) -> int {
+	let why = _refused(d, row)
+	if why!="" {
+		d.host.fault(why)
+		return 0
+	}
+	let about = _about(d, row, d.shaders[s.int_at(row, s.P_SHADER)-1])
+	let e = s.no_error(d)
+	var state = m.new_render_state(d.device, about, assets.options(d), m.pointer(0), e)
+	if objc.is_nil(state)&&m.takes_indirect(about) {
+		m.set_indirect(about, false)
+		s.no_error(d)
+		state = m.new_render_state(d.device, about, assets.options(d), m.pointer(0), e)
+	}
+	if objc.is_nil(state) {
+		let text = "pipeline: "+s.error_text(e, "?")
+		d.host.fault(text)
+		assets.failed(d, text)
+		return 0
+	}
+	assets.remember(d, about)
+	return _publish(d, state, row)
+}
+
+// A number for pipeline_job.
+fn start_pipeline(d: s.Device, row: ptr) -> int {
+	let why = _refused(d, row)
+	let kept = c.alloc(s.P_ROW)
+	m.copy(kept, row, s.P_ROW)
+	var job = c.null()
+	var about = objc.nil()
+	if why=="" {
+		about = _about(d, row, d.shaders[s.int_at(row, s.P_SHADER)-1])
+		job = m.job()
+		m.job_pipeline(d.device, about, assets.options(d), job)
+	}
+	push(d.pipeline_jobs, s.PipelineJob { job, about, row: kept, plain: false, pipeline: 0, wrong: why })
+	return len(d.pipeline_jobs)
+}
+
+// WAITING, a pipeline, or 0 when it is wrong.
+fn pipeline_done(d: s.Device, number: int) -> int {
+	if number<1||number>len(d.pipeline_jobs) { return 0 }
+	let j = d.pipeline_jobs[number-1]
+	if !c.is_null(j.job) {
+		if m.job_done(j.job)==0 { return WAITING }
+		let state = objc.take(m.job_result(j.job))
+		let error = objc.take(m.job_error(j.job))
+		m.job_free(j.job)
+		j.job = c.null()
+		if objc.is_nil(state)&&!j.plain&&m.takes_indirect(j.about) {
+			j.plain = true
+			m.set_indirect(j.about, false)
+			j.job = m.job()
+			m.job_pipeline(d.device, j.about, assets.options(d), j.job)
+			return WAITING
+		}
+		if objc.is_nil(state) {
+			j.wrong = objc.is_nil(error) ? "Metal pipeline compilation failed" : objc.text(m.description(error))
+			assets.failed(d, j.wrong)
+		} else {
+			assets.remember(d, j.about)
+			j.pipeline = _publish(d, state, j.row)
+		}
+		j.about = objc.nil()
+	}
+	if j.wrong!="" { d.host.fault(j.wrong) }
+	return j.pipeline
+}
+
+fn destroy_pipeline(d: s.Device, id: int) {
+	if !has_pipeline(d, id) { return }
+	let p = d.pipelines[id-1]
+	p.live = false
+	p.state = objc.nil()
+	p.depth = objc.nil()
+	p.icb_state = objc.nil()
+	p.icb_encoder = objc.nil()
+	p.mesh_state = objc.nil()
+	c.free(p.row)
+	push(d.free_pipelines, id)
+	if p.hdr!=0 { destroy_pipeline(d, p.hdr) }
+	if p.hdr_shader!=0 { destroy(d, p.hdr_shader) }
+}
+
+// ---- the variant for indirect commands
+
+fn _fits_indirect(d: s.Device, p: s.Pipeline, h: s.Shader) -> bool {
+	let k = h.marks
+	if k&s.HAS_GPU_INSTANCES==0&&!d.multi||objc.is_nil(h.fragment)||p.depth_only||d.set.strict||!d.tier2 { return false }
+	let receiver = k&s.HAS_RECEIVER!=0&&p.colors==2&&p.format==s.RGBA16F&&p.same_formats
+	if p.colors>1&&!receiver||p.format==s.RGBA32F||k&s.HAS_GBUFFER!=0 { return false }
+	let others = s.HAS_GI|s.HAS_VT|s.HAS_ENVIRONMENT|s.HAS_GRAPH|s.HAS_REFLECTIONS
+	if k&s.HAS_HEIGHT!=0&&k&others!=0||k&s.HAS_GI!=0&&k&s.HAS_VT!=0 { return false }
+	return k&s.HAS_SSR!=0&&k&(s.HAS_UNFIT|s.HAS_PALETTE)==0&&(k&s.HAS_SAMPLES==0||k&s.HAS_GRAPH!=0)
+}
+
+fn _variant(d: s.Device, h: s.Shader) -> objc.id {
+	let key = (h.linear ? "1" : "0")+h.source
+	for v in d.variants {
+		if v.key==key { return v.fragment }
+	}
+	let e = s.no_error(d)
+	let source = slice(full(d, "", h.linear), len(d.set.salt), len(full(d, "", h.linear)))+"#define NEMI_ICB_PBR 1\n"+h.source
+	let library = m.new_library(d.device, objc.nsstr(source), objc.nil(), e)
+	let fragment = m.new_function(library, objc.nsstr("fs_main"))
+	if objc.is_nil(fragment)&&d.set.trace { d.host.say("[metal-icb] PBR variant failed: "+s.error_text(e, "missing fs_main")) }
+	push(d.variants, s.Variant { key, fragment })
+	return fragment
+}
+
+fn _indirect_variant(d: s.Device, p: s.Pipeline) {
+	let h = d.shaders[p.shader-1]
+	if !_fits_indirect(d, p, h) { return }
+	let fragment = _variant(d, h)
+	if objc.is_nil(fragment) { return }
+	let about = _about(d, p.row, h)
+	m.set_fragment_function(about, fragment)
+	m.set_indirect(about, true)
+	let e = s.no_error(d)
+	let state = m.new_render_state(d.device, about, 0, m.pointer(0), e)
+	if objc.is_nil(state) {
+		if d.set.trace { d.host.say("[metal-icb] PBR pipeline rejected: "+s.error_text(e, "unknown")) }
+		return
+	}
+	let encoder = m.new_argument_encoder(fragment, 8)
+	if objc.is_nil(encoder) { return }
+	p.icb_state = state
+	p.icb_encoder = encoder
+}
+
+// ---- the variant for targets with linear colours
+
+const WARM_FAILED = 0
+const WARM_READY = 1
+const WARM_WAITING = 2
+
+fn _warm_failed(d: s.Device, p: s.Pipeline, why: str) -> int {
+	p.hdr_failed = true
+	d.host.say(why)
+	return WARM_FAILED
+}
+
+fn _hdr_row(d: s.Device, p: s.Pipeline) -> ptr {
+	m.copy(d.cell, p.row, s.P_ROW)
+	s.put(d.cell, s.P_SHADER, p.hdr_shader)
+	s.put(d.cell, s.P_FORMATS, s.RGBA16F)
+	return d.cell
+}
+
+fn warm(d: s.Device, id, format: int) -> int {
+	if !has_pipeline(d, id) {
+		d.host.fault("HDR warmup: invalid pipeline handle")
+		return WARM_FAILED
+	}
+	let p = d.pipelines[id-1]
+	if format!=s.RGBA16F||p.depth_only||p.format==format||p.hdr!=0 { return WARM_READY }
+	if p.hdr_failed { return WARM_FAILED }
+	if p.hdr_shader==0 {
+		if p.hdr_shader_job==0 {
+			if !has_shader(d, p.shader) {
+				d.host.fault("HDR warmup: missing source shader")
+				p.hdr_failed = true
+				return WARM_FAILED
+			}
+			p.hdr_shader_job = start(d, d.shaders[p.shader-1].source, true)
+		}
+		let made = job_done(d, p.hdr_shader_job)
+		if made==WAITING { return WARM_WAITING }
+		if made==0 { return _warm_failed(d, p, "[gfx] HDR warmup shader failed") }
+		p.hdr_shader = made
+	}
+	if p.hdr_job==0 { p.hdr_job = start_pipeline(d, _hdr_row(d, p)) }
+	let made = pipeline_done(d, p.hdr_job)
+	if made==WAITING { return WARM_WAITING }
+	if made==0 { return _warm_failed(d, p, "[gfx] HDR warmup pipeline failed") }
+	p.hdr = made
+	return WARM_READY
+}
+
+// The pipeline to draw with on a target with linear colours, 0: not now.
+fn for_hdr(d: s.Device, id: int) -> int {
+	let p = d.pipelines[id-1]
+	if p.hdr!=0||p.hdr_failed { return p.hdr }
+	if d.background { return warm(d, id, s.RGBA16F)==WARM_READY ? p.hdr : 0 }
+	p.hdr_failed = true // once; a wrong variant must not stop every frame
+	if !has_shader(d, p.shader) { return 0 }
+	let shader = create(d, d.shaders[p.shader-1].source, true, "HDR")
+	if shader==0 {
+		d.host.say("[gfx] HDR shader failed")
+		return 0
+	}
+	p.hdr_shader = shader
+	p.hdr = create_pipeline(d, _hdr_row(d, p))
+	p.hdr_failed = p.hdr==0
+	if p.hdr_failed {
+		d.host.say("[gfx] HDR pipeline failed")
+		destroy(d, shader)
+		p.hdr_shader = 0
+	}
+	return p.hdr
+}

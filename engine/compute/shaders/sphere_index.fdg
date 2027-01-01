@@ -1,0 +1,91 @@
+// Points on a sphere near a place (cells: engine/fledge/space_rows.fdg), by the exact square of the chord. The points
+// lie in cells, each with a ball around it: xyz and radius.
+use wide
+use rows
+
+struct Params {
+	info: uvec4 // queries, how many results at most, cells
+}
+
+fn square(a: u32) -> wide.Wide { return wide.product_u32(a, a) }
+fn square_between(a, b: int) -> wide.Wide {
+	if a>=b { return square(u32(a-b)) }
+	return square(u32(b-a))
+}
+fn chord2(a, b: ivec4) -> wide.Wide { return square_between(a.x, b.x)+square_between(a.y, b.y)+square_between(a.z, b.z) }
+
+// All points within the chord q.w: how many, then the smallest numbers in order.
+@compute(64)
+fn within(@builtin(global_invocation_id) id: uvec3, cells: [ivec4], first: [u32], points, queries: [ivec4], results: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let q = queries[i]
+	let chord = u32(q.w)
+	let near = square(chord)
+	let most = params.info.y
+	let row = i*(most+1)
+	var count = u32(0)
+	if q.x!=0||q.y!=0||q.z!=0 {
+		for n in 0..int(params.info.z) {
+			let c = u32(n)
+			let cell = cells[c]
+			if wide.below(square(u32(cell.w)+chord), chord2(cell, q)) { continue }
+			for j in int(first[c])..int(first[c+1]) {
+				let p = points[j]
+				if wide.below(near, chord2(p, q)) { continue }
+				count = rows.keep(results, row, most, count, u32(p.w))
+			}
+		}
+	}
+	results[row] = count
+}
+
+fn before(d: wide.Wide, point: u32, other: uvec4) -> bool {
+	let o = wide.Wide { low: other.y, high: other.z }
+	return wide.below(d, o)||d.low==o.low&&d.high==o.high&&point<other.x
+}
+
+// The nearest points in order: {number, square of the chord, 0}. The best so far are in the row of the results itself: a phone
+// (Adreno, Galaxy A05s) lost the device with a local array here.
+@compute(64)
+fn nearest(@builtin(global_invocation_id) id: uvec3, cells: [ivec4], first: [u32], points, queries: [ivec4], results: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let q = queries[i]
+	let most = params.info.y
+	let row = i*most
+	var count = u32(0)
+	for s in 0..int(most) { results[row+u32(s)] = uvec4(u32(4294967295), u32(0), u32(0), u32(0)) }
+	if q.x==0&&q.y==0&&q.z==0 { return }
+	for n in 0..int(params.info.z) {
+		let c = u32(n)
+		if count==most {
+			// A cell that is farther than the last of them. The root is rounded up: a cell too many
+			// does no harm. An f32 has 2^32 for 4294967300.
+			let last = results[row+most-1]
+			let far = u32(sqrt(float(last.z)*4294967300.0+float(last.y)))+2
+			let cell = cells[c]
+			if wide.below(square(u32(cell.w)+far), chord2(cell, q)) { continue }
+		}
+		for j in int(first[c])..int(first[c+1]) {
+			let p = points[j]
+			let d = chord2(p, q)
+			let point = u32(p.w)
+			var at = most-1
+			if count==most {
+				if !before(d, point, results[row+at]) { continue }
+			} else {
+				at = count
+				count += 1
+			}
+			for t in 0..int(most) {
+				if at==0 { break }
+				let other = results[row+at-1]
+				if !before(d, point, other) { break }
+				results[row+at] = other
+				at -= 1
+			}
+			results[row+at] = uvec4(point, d.low, d.high, u32(0))
+		}
+	}
+}

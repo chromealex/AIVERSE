@@ -1,0 +1,358 @@
+// Who hears whom: the server passes the packets of voice chat on without decoding them (engine/voice/VoiceRelay.h says more). An object in
+// a memory of its own: no operation may leave data behind.
+// GPU-TWIN: exempt — a few comparisons for each packet and listener.
+// SIMD: exempt — the same.
+use voice_net as net
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+extern fn _take(to: [f32], from: ptr, n: long) = "memcpy"
+// The address inside an array.
+extern fn _bytes(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const OWN_CHANNELS = 16 // channels from here on are those of the game
+const ROOM = 1024       // bytes of a packet that are looked at; a longer one is none of ours
+
+value struct RelayRules {
+	radius: f32 // of the channel Proximity
+	rate: u32   // packets a second
+	burst: u32
+	watchers_talk: bool // to players
+	watchers_hear: bool // players
+}
+
+value struct RelayMember {
+	tokens: f64
+	refilled: long
+	id: u32
+	group: u32
+	whisper: u32 // 0: nobody
+	x: f32
+	y: f32
+	z: f32
+	team: u8
+	watches: bool
+	silenced: bool // by the server
+	placed: bool
+	primed: bool
+}
+
+value struct RelayTraffic {
+	received: long
+	forwarded: long
+	malformed: long
+	limited: long
+	refused: long
+	unknown: long
+}
+
+// Two numbers in one, for sorted lists: who muted whom, who blocked whom (the smaller first), who listens to which channel.
+fn pair(a, b: long) -> long {
+	return a<<32|b
+}
+
+// Where x is in a list in order, or belongs.
+fn _spot(list: [long], x: long) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let mid = (low+high)/2
+		if list[mid]<x { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _has(list: [long], x: long) -> bool {
+	let at = _spot(list, x)
+	return at<len(list)&&list[at]==x
+}
+
+fn _member_spot(members: [RelayMember], id: long) -> int {
+	var low = 0
+	var high = len(members)
+	while low<high {
+		let mid = (low+high)/2
+		if members[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _find(members: [RelayMember], id: long) -> int {
+	let at = _member_spot(members, id)
+	return at<len(members)&&members[at].id==id ? at : -1
+}
+
+fn _hears(rules: RelayRules, from, to: RelayMember, channel: int, muted, blocked, channels: [long]) -> bool {
+	if to.id==from.id||to.group!=from.group { return false }
+	if from.watches&&!to.watches&&!rules.watchers_talk { return false }
+	if !from.watches&&to.watches&&!rules.watchers_hear { return false }
+	if _has(muted, pair(to.id, from.id))||_has(blocked, pair(min(from.id, to.id), max(from.id, to.id))) { return false }
+	return match channel {
+		0 => true
+		1 => to.team==from.team&&to.watches==from.watches
+		2 => from.placed&&to.placed&&_near(rules.radius, from, to)
+		3 => from.whisper==to.id
+		_ => channel>=OWN_CHANNELS&&_has(channels, pair(to.id, channel))
+	}
+}
+
+fn _near(radius: f32, a, b: RelayMember) -> bool {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	let z = b.z-a.z
+	return x*x+y*y+z*z<=radius*radius
+}
+
+struct Relay {
+	give: fn(long, ptr, int)
+	rules: RelayRules
+	members: [RelayMember]   // in the order of their ids
+	muted: [long]            // pairs, in order: listener, speaker
+	blocked: [long]          // the smaller id, the larger
+	channels: [long]         // member, channel
+	traffic: [RelayTraffic]  // one item, in the memory of the host
+	hearing: [u32]
+	packet: [u8]
+}
+
+fn new_relay(give: fn(long, ptr, int), rules: RelayRules, traffic: [RelayTraffic]) -> Relay {
+	return Relay { give, rules, members: [], muted: [], blocked: [], channels: [], traffic, hearing: [], packet: array(ROOM, 0) }
+}
+
+fn _put(list: [long], x: long, on: bool) {
+	let at = _spot(list, x)
+	let here = at<len(list)&&list[at]==x
+	if on&&!here { insert(list, at, x) }
+	if !on&&here { remove(list, at) }
+}
+
+// A member that is there already keeps its place and who it muted.
+fn join(r: Relay, id, group: long, team: int, watches: bool) {
+	let at = _member_spot(r.members, id)
+	if at==len(r.members)||r.members[at].id!=id {
+		insert(r.members, at, RelayMember { tokens: 0.0, refilled: 0, id, group: 0, whisper: 0, x: 0.0, y: 0.0, z: 0.0, team: 0, watches: false, silenced: false, placed: false, primed: false })
+	}
+	r.members[at].group = group
+	r.members[at].team = team
+	r.members[at].watches = watches
+}
+
+fn _without(list: [long], id: long, both: bool) {
+	var n = 0
+	for x in list {
+		if x>>32&0xFFFFFFFF==id||both&&x&0xFFFFFFFF==id { continue }
+		list[n] = x
+		n++
+	}
+	while len(list)>n { pop(list) }
+}
+
+fn leave(r: Relay, id: long) {
+	let at = find_member(r, id)
+	if at>=0 { remove(r.members, at) }
+	_without(r.blocked, id, true)
+	_without(r.muted, id, true)
+	_without(r.channels, id, false)
+	for i in 0..len(r.members) {
+		if r.members[i].whisper==id { r.members[i].whisper = 0 }
+	}
+}
+
+fn find_member(r: Relay, id: long) -> int {
+	return _find(r.members, id)
+}
+
+fn place(r: Relay, id: long, x, y, z: f32) {
+	let at = find_member(r, id)
+	if at<0 { return }
+	r.members[at].x = x
+	r.members[at].y = y
+	r.members[at].z = z
+	r.members[at].placed = true
+}
+
+fn no_place(r: Relay, id: long) {
+	let at = find_member(r, id)
+	if at>=0 { r.members[at].placed = false }
+}
+
+// The server lets nobody hear this member.
+fn silence(r: Relay, id: long, on: bool) {
+	let at = find_member(r, id)
+	if at>=0 { r.members[at].silenced = on }
+}
+
+fn mute(r: Relay, listener, speaker: long, on: bool) {
+	if find_member(r, listener)>=0 { _put(r.muted, pair(listener, speaker), on) }
+}
+
+fn block(r: Relay, a, b: long, on: bool) {
+	if a!=b { _put(r.blocked, pair(min(a, b), max(a, b)), on) }
+}
+
+// Who alone hears the channel for one; 0: nobody.
+fn whisper(r: Relay, id, to: long) {
+	let at = find_member(r, id)
+	if at>=0 { r.members[at].whisper = to==id ? 0 : to }
+}
+
+fn listen(r: Relay, id: long, channel: long, on: bool) {
+	if channel>=OWN_CHANNELS&&channel<=255&&find_member(r, id)>=0 { _put(r.channels, pair(id, channel), on) }
+}
+
+// Those who hear `speaker` on a channel, in the order of their ids, into r.hearing.
+fn listeners(r: Relay, speaker: long, channel: int) {
+	while len(r.hearing)>0 { pop(r.hearing) }
+	let at = find_member(r, speaker)
+	if at<0 { return }
+	let from = r.members[at]
+	for to in r.members {
+		if _hears(r.rules, from, to, channel, r.muted, r.blocked, r.channels) { push(r.hearing, to.id) }
+	}
+}
+
+// Who gets the first `n` bytes of `d`, which `sender` sent: into r.hearing. Its number is put into the packet.
+fn route(r: Relay, sender: long, d: [u8], n: int, now: long) {
+	while len(r.hearing)>0 { pop(r.hearing) }
+	let t = r.traffic
+	t[0].received += 1
+	let head = net.read_first(d, n)??net.PacketHead { speaker: 0, seq: 0, size: net.MOST+1, channel: 0, flags: 0 }
+	let at = find_member(r, sender)
+	if head.size>net.MOST {
+		t[0].malformed += 1
+		return
+	}
+	if at<0 {
+		t[0].unknown += 1
+		return
+	}
+	var m = r.members[at]
+	if !m.primed {
+		m.primed = true
+		m.tokens = f64(r.rules.burst)
+		m.refilled = now
+	}
+	if now>m.refilled {
+		m.tokens = min(f64(r.rules.burst), m.tokens+f64(now-m.refilled)*f64(r.rules.rate)/1000.0)
+		m.refilled = now
+	}
+	let may = m.tokens>=1.0
+	if may { m.tokens -= 1.0 }
+	r.members[at] = m
+	if !may {
+		t[0].limited += 1
+	} else if m.silenced {
+		t[0].refused += 1
+	} else {
+		listeners(r, sender, head.channel)
+		t[0].forwarded += len(r.hearing)
+		for i in 0..4 { d[2+i] = int((sender>>(8*i))&255) }
+	}
+}
+
+const WISH = 18 // most bytes of a message about voices after its kind (VoiceControl in net_message.fdg)
+const PLACE = 4 // the only wish with a place: the others have six bytes
+
+fn _whole(d: [u8], at: int) -> long {
+	return long(d[at])|long(d[at+1])<<8|long(d[at+2])<<16|long(d[at+3])<<24
+}
+
+fn _metres(d: [u8], at: int) -> f32 {
+	return f32(int(_whole(d, at)<<32>>32))/100.0
+}
+
+// Does what member `from` wants, which is said by the bytes of `d` from `at` to `end`. Gives whether it was such a message. Only one who
+// `rules` may silence others for all.
+fn wish(r: Relay, from: long, d: [u8], at, end: int, rules: bool) -> bool {
+	if end-at<6 { return false }
+	let what = d[at]
+	if end-at!=(what==PLACE ? WISH : 6) { return false }
+	let whom = _whole(d, at+1)
+	let on = d[at+5]==1
+	if what<1||what>8||d[at+5]>1 { return false }
+	match what {
+		1 => mute(r, from, whom, on)
+		2 => block(r, from, whom, on)
+		3 => whisper(r, from, on ? whom : 0)
+		PLACE => place(r, from, _metres(d, at+6), _metres(d, at+10), _metres(d, at+14))
+		5 => no_place(r, from)
+		6 => listen(r, from, whom, on)
+		7 => { if rules { silence(r, whom, on) } }
+		_ => {}
+	}
+	return true
+}
+
+enum RelayOp {
+	JOIN       // x, y: group<<9|team<<1, and 1 for one who watches
+	LEAVE      // x
+	RULES      // three numbers at p, y: 1 watchers talk, 2 they hear
+	PLACED     // x, three numbers at p
+	UNPLACED   // x
+	SILENCE    // x, y: on
+	MUTED      // listener x, y: speaker<<1, and 1 for on
+	PARTED     // the same for two that do not hear each other
+	WHISPER    // x to y
+	LISTENING  // x, y: channel<<1, and 1 for on
+	ROUTE      // x: size<<32|sender, y: when, p: the packet; gives how many hear it
+	WISHED     // x: size<<32|member, y: may it rule, p: the bytes after the kind; gives 1 if it was a wish
+	WHO_HEARS  // x on channel y: `give` gets each with a size of 0
+	WHO_IS     // the same for all members
+	IS_THERE   // x
+}
+
+// `give(to, packet, size)`.
+fn open(give: fn(long, ptr, int), traffic: [RelayTraffic]) -> fn(RelayOp, long, long, ptr) -> long {
+	let r = new_relay(give, RelayRules { radius: 30.0, rate: 60, burst: 20, watchers_talk: false, watchers_hear: true }, traffic)
+	let numbers = array(3, f32(0.0))
+	return (op, x, y, p) => _call(r, numbers, op, x, y, p)
+}
+
+fn _tell(r: Relay) {
+	for id in r.hearing { r.give(id, _bytes(r.packet, 0), 0) }
+}
+
+fn _low(x: long) -> long {
+	return x&0xFFFFFFFF
+}
+
+fn _call(r: Relay, numbers: [f32], op: RelayOp, x, y: long, p: ptr) -> long {
+	match op {
+		RelayOp.JOIN => join(r, x, y>>9, int(y>>1&255), y&1!=0)
+		RelayOp.LEAVE => leave(r, x)
+		RelayOp.RULES => {
+			_take(numbers, p, 12)
+			r.rules = RelayRules { radius: numbers[0], rate: long(numbers[1]), burst: long(numbers[2]), watchers_talk: y&1!=0, watchers_hear: y&2!=0 }
+		}
+		RelayOp.PLACED => {
+			_take(numbers, p, 12)
+			place(r, x, numbers[0], numbers[1], numbers[2])
+		}
+		RelayOp.UNPLACED => no_place(r, x)
+		RelayOp.SILENCE => silence(r, x, y!=0)
+		RelayOp.MUTED => mute(r, x, y>>1, y&1!=0)
+		RelayOp.PARTED => block(r, x, y>>1, y&1!=0)
+		RelayOp.WHISPER => whisper(r, x, y)
+		RelayOp.LISTENING => listen(r, x, y>>1, y&1!=0)
+		RelayOp.ROUTE => {
+			let size = x>>32
+			let n = size>ROOM ? 0 : int(size)
+			if n>0 { _copy(_bytes(r.packet, 0), p, n) }
+			route(r, _low(x), r.packet, n, y)
+			for id in r.hearing { r.give(id, _bytes(r.packet, 0), n) }
+			return len(r.hearing)
+		}
+		RelayOp.WISHED => {
+			let size = x>>32
+			if size<=0||size>WISH { return 0 }
+			_copy(_bytes(r.packet, 0), p, size)
+			return wish(r, _low(x), r.packet, 0, int(size), y!=0) ? 1 : 0
+		}
+		RelayOp.WHO_HEARS => {
+			listeners(r, x, int(y))
+			_tell(r)
+		}
+		RelayOp.WHO_IS => { for m in r.members { r.give(m.id, _bytes(r.packet, 0), 0) } }
+		RelayOp.IS_THERE => { return find_member(r, x)>=0 ? 1 : 0 }
+	}
+	return 0
+}

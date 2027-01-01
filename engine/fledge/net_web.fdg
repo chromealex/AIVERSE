@@ -1,0 +1,480 @@
+// What travels over TCP: the handshake and the frames of WebSocket (RFC 6455), plain HTTP/1.1, and the addresses of both
+// (engine/net/WebSocket.h, PlainHttp.h). Sockets, times and limits of connections are the host's.
+use digests
+use url as address
+
+const MOST_MESSAGE = 4194304
+const LAST = 0x80
+const MASKED = 0x80
+const LINE = "\r\n"
+const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+const LOW: long = 0xFFFFFFFF
+
+fn _turned(x: long, by: int) -> long {
+	return ((x<<by)|(x>>(32-by)))&LOW
+}
+
+// SHA-1. Only the handshake of WebSocket asks for it; it keeps no secrets.
+fn sha1(text: str) -> [u8] {
+	let size = len(text)
+	let d: [u8] = array((size+72)/64*64, 0)
+	for i in 0..size { d[i] = text[i] }
+	d[size] = 0x80
+	let bits = long(size)*8
+	for i in 0..8 { d[len(d)-1-i] = int((bits>>(8*i))&255) }
+	let h: [long] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0]
+	let w: [long] = array(80, 0)
+	for block in 0..len(d)/64 {
+		for i in 0..16 {
+			let p = block*64+i*4
+			w[i] = long(d[p])<<24|long(d[p+1])<<16|long(d[p+2])<<8|long(d[p+3])
+		}
+		for i in 16..80 { w[i] = _turned(w[i-3]^w[i-8]^w[i-14]^w[i-16], 1) }
+		var a = h[0]
+		var b = h[1]
+		var c = h[2]
+		var e = h[3]
+		var f = h[4]
+		for i in 0..80 {
+			var mix: long = 0
+			if i<20 {
+				mix = ((b&c)|((b^LOW)&e))+0x5A827999
+			} else if i<40 {
+				mix = (b^c^e)+0x6ED9EBA1
+			} else if i<60 {
+				mix = ((b&c)|(b&e)|(c&e))+0x8F1BBCDC
+			} else {
+				mix = (b^c^e)+0xCA62C1D6
+			}
+			let next = (_turned(a, 5)+mix+f+w[i])&LOW
+			f = e
+			e = c
+			c = _turned(b, 30)
+			b = a
+			a = next
+		}
+		let sums = [a, b, c, e, f]
+		for i in 0..5 { h[i] = (h[i]+sums[i])&LOW }
+	}
+	let out: [u8] = array(20, 0)
+	for i in 0..20 { out[i] = int((h[i/4]>>(24-8*(i%4)))&255) }
+	return out
+}
+
+// Sec-WebSocket-Accept for the key of a client.
+fn accept_key(key: str) -> str {
+	return str(digests.base64(sha1(key+GUID), false, true))
+}
+
+// The value of a header without spaces around it, or "". The head goes up to the last line end.
+fn header(head, name: str) -> str {
+	let wanted = lower(name)+":"
+	for line in _lines(head) {
+		if starts_with(lower(line), wanted) { return plain(line[len(wanted)..]) }
+	}
+	return ""
+}
+
+// The lines after the first.
+fn _lines(head: str) -> [str] {
+	let all = split(head, LINE)
+	return all[1..]
+}
+
+fn plain(s: str) -> str {
+	var a = 0
+	var b = len(s)
+	while a<b&&(s[a]==' '||s[a]=='\t') { a++ }
+	while a<b&&(s[b-1]==' '||s[b-1]=='\t') { b-- }
+	return s[a..b]
+}
+
+fn question(host, path, key: str) -> str {
+	return $"GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+}
+
+// What a server says to the head of a client; `good` tells whether the connection goes on.
+fn answer(head: str, good: [bool]) -> str {
+	let key = header(head, "Sec-WebSocket-Key")
+	good[0] = starts_with(head, "GET ")&&key!=""
+	if !good[0] { return "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" }
+	return $"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept_key(key)}\r\n\r\n"
+}
+
+fn agreed(head, key: str) -> bool {
+	return contains(head, " 101")&&header(head, "Sec-WebSocket-Accept")==accept_key(key)
+}
+
+// Where the head of a message ends, after the empty line; -1 while it is not whole.
+fn head_end(d: [u8]) -> int = head_end_in(d, 0, len(d))
+
+// The same for the bytes from `from` to `to`.
+fn head_end_in(d: [u8], from, to: int) -> int {
+	for i in from..to-3 {
+		if d[i]==13&&d[i+1]==10&&d[i+2]==13&&d[i+3]==10 { return i+4 }
+	}
+	return -1
+}
+
+enum WebFrameKind { More, Text, Bytes, Close, Ping, Pong, Other }
+
+value struct WebFrame {
+	start: int
+	size: int
+	kind: WebFrameKind
+	last: bool // of its message
+}
+
+fn _kind(x: int) -> WebFrameKind {
+	return match x {
+		0 => More
+		1 => Text
+		2 => Bytes
+		8 => Close
+		9 => Ping
+		10 => Pong
+		_ => Other
+	}
+}
+
+// The first frame of the bytes from `from` to `to`, with its mask taken off in place. `start` is 0 while more has to come, and -1
+// for a damaged one.
+fn next_frame(d: [u8], from, to: int, server: bool) -> WebFrame {
+	var f = WebFrame { start: 0, size: 0, kind: Other, last: false }
+	if to-from<2 { return f }
+	let masked = d[from+1]>=MASKED
+	var size: long = d[from+1]&127
+	let wide = size==126 ? 2 : size==127 ? 8 : 0
+	if to-from<2+wide { return f }
+	if wide>0 {
+		size = 0
+		for i in 0..wide { size = size<<8|long(d[from+2+i]) }
+	}
+	// Clients always mask.
+	if size<0||size>MOST_MESSAGE||server&&!masked {
+		f.start = -1
+		return f
+	}
+	let start = from+2+wide+(masked ? 4 : 0)
+	if to-start<size { return f }
+	f.start = start
+	f.size = int(size)
+	f.kind = _kind(d[from]&15)
+	f.last = d[from]>=LAST
+	if masked { _cross(d, start, f.size) }
+	return f
+}
+
+// The first frame of `d` for gRPC, which allows no extensions, wants masks from a client only and has short, whole frames of the
+// other kinds. Its mask stays on; it stands before `start`. `start` is 0 while more has to come, and -1 for a wrong frame.
+fn first_frame(d: [u8], masked: bool, most: long) -> WebFrame {
+	var f = WebFrame { start: 0, size: 0, kind: Other, last: false }
+	if len(d)<2 { return f }
+	f.start = -1
+	if (d[0]&0x70)!=0||(d[1]>=MASKED)!=masked { return f }
+	var size: long = d[1]&127
+	let wide = size==126 ? 2 : size==127 ? 8 : 0
+	f.start = 0
+	if len(d)<2+wide { return f }
+	if wide>0 {
+		size = 0
+		for i in 0..wide { size = size<<8|long(d[2+i]) }
+	}
+	f.start = -1
+	if size<0||size>most { return f }
+	let start = 2+wide+(masked ? 4 : 0)
+	f.start = 0
+	if len(d)-start<size { return f }
+	f.last = d[0]>=LAST
+	f.start = (d[0]&8)!=0&&(size>125||!f.last) ? -1 : start
+	f.size = int(size)
+	f.kind = _kind(d[0]&15)
+	return f
+}
+
+const MOST_START = 14 // bytes of a frame before its message
+
+// The start of a frame with a message of n bytes, to d[at..]; gives where the message goes. A client's has room for its mask.
+fn frame_head(code, n: int, server: bool, d: [u8], at: int) -> int {
+	let wide = n<126 ? 0 : n<65536 ? 2 : 8
+	d[at] = LAST|code
+	d[at+1] = (server ? 0 : MASKED)|(wide==0 ? n : wide==2 ? 126 : 127)
+	for i in 0..wide { d[at+1+wide-i] = int((long(n)>>(8*i))&255) }
+	return at+2+wide+(server ? 0 : 4)
+}
+
+// A client's masks: each from the one before.
+fn next_mask(mask: long) -> long = (mask*1664525+1013904223)&LOW
+
+// Puts the mask before the message at `start`, and over it.
+fn masked(d: [u8], start, n: int, mask: long) {
+	for i in 0..4 { d[start-4+i] = int((mask>>(8*i))&255) }
+	_cross(d, start, n)
+}
+
+// The four bytes before `start` over the n bytes from there.
+fn _cross(d: [u8], start, n: int) {
+	if n<64 {
+		for i in 0..n { d[start+i] = d[start+i]^d[start-4+(i&3)] }
+		return
+	}
+	// The round of one frees the key: this runs in the memory of connections too.
+	for _ in 0..1 {
+		let key: [u8] = array(64, 0)
+		for i in 0..64 { key[i] = d[start-4+(i&3)] }
+		for b in 0..n/64 {
+			let at = start+b*64
+			for i in 0..64 { d[at+i] = d[at+i]^key[i] }
+		}
+	}
+	for i in n/64*64..n { d[start+i] = d[start+i]^d[start-4+(i&3)] }
+}
+
+// A whole message as one frame into the memory of the host, which has place for MOST_START bytes more than the message; gives the
+// bytes. A client passes the state of its masks.
+fn frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
+	let n = len(d)
+	let start = frame_head(code, n, server, out, 0)
+	for i in 0..n { out[start+i] = d[i] }
+	if !server {
+		masks[0] = next_mask(masks[0])
+		masked(out, start, n, masks[0])
+	}
+	return start+n
+}
+
+fn _nowhere() -> address.Url {
+	return address.Url{scheme: "", user: "", password: "", host: "", port: 0, path: "", query: "", fragment: ""}
+}
+
+// "host", "host:80", "[::1]" and "[::1]:80" as the host; the port goes to `port`, which keeps its value if none is named.
+// More than one colon without brackets is an address without a port. "" if it is none of these.
+fn host_of(s: str, port: [int]) -> str {
+	let colon = find(s, ":")
+	if colon>=0&&s[0]!='['&&contains(s[colon+1..], ":") { return s }
+	let u = address.parse("tcp://"+s)??_nowhere()
+	return u.user+u.password+u.path+u.query+u.fragment==""&&u.host!="" ? _host(s, u, port) : ""
+}
+
+// The host without its brackets. A port that is named has to be one: "" for "host:" and "host:0".
+fn _host(said: str, u: address.Url, port: [int]) -> str {
+	if u.port==0&&_names_port(said) { return "" }
+	if u.port!=0 { port[0] = u.port }
+	return starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host
+}
+
+fn _names_port(host: str) -> bool {
+	return contains(host[(starts_with(host, "[") ? find(host, "]") : 0)..], ":")
+}
+
+// "scheme://host[:port][/path]" as scheme, host and path with the query; nothing if it is no such address.
+fn url(s: str, port: [int]) -> [str] {
+	let u = address.parse(s)??_nowhere()
+	if u.host==""||u.user!="" { return [] }
+	let host = s[len(u.scheme)+3..]
+	let slash = find(host, "/")
+	if u.port==0&&_names_port(split(slash<0 ? host : host[..slash], "?")[0]) { return [] }
+	port[0] = u.port!=0 ? u.port : u.scheme=="https" ? 443 : 80
+	let path = (u.path=="" ? "/" : u.path)+(u.query=="" ? "" : "?"+u.query)
+	return [u.scheme, starts_with(u.host, "[") ? u.host[1..len(u.host)-1] : u.host, path]
+}
+
+// The headers of a head: name, value, name, value.
+fn headers(head: str) -> [str] {
+	let out: [str] = []
+	for line in _lines(head) {
+		let colon = find(line, ":")
+		if colon<0 { continue }
+		push(out, line[..colon])
+		push(out, _after_spaces(line[colon+1..]))
+	}
+	return out
+}
+
+fn _after_spaces(s: str) -> str {
+	var i = 0
+	while i<len(s)&&s[i]==' ' { i++ }
+	return s[i..]
+}
+
+// The place of a header in the list, or -1.
+fn _place(all: [str], name: str) -> int {
+	for i in 0..len(all)/2 {
+		if lower(all[i*2])==name { return i*2 }
+	}
+	return -1
+}
+
+fn _named(all: [str], name: str) -> str {
+	let i = _place(all, name)
+	return i<0 ? "" : all[i+1]
+}
+
+// The number that a text begins with, or 0. More than a long can hold counts as the largest.
+fn leading(s: str) -> long {
+	var x: long = 0
+	for c in _after_spaces(s) {
+		if c<'0'||c>'9' { break }
+		if x>100000000000000000 { return 9000000000000000000 }
+		x = x*10+c-'0'
+	}
+	return x
+}
+
+fn hex_digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	let small = c|32
+	return small>='a'&&small<='f' ? small-'a'+10 : -1
+}
+
+// Puts a body of chunks together: into `out` the parts, or false.
+fn _chunks(body: str, out: [str]) -> bool {
+	var at = 0
+	while true {
+		var size: long = 0
+		var digits = 0
+		while at<len(body)&&hex_digit(body[at])>=0 {
+			if size>0xFFFFFFFF { return false }
+			size = size*16+hex_digit(body[at])
+			at++
+			digits++
+		}
+		if digits==0 { return false }
+		// What follows the size up to the end of the line has no meaning for us.
+		while at<len(body)&&body[at]!=13 { at++ }
+		if at+1>=len(body)||body[at+1]!=10 { return false }
+		at += 2
+		if size==0 { return true }
+		if size>len(body)-at||len(body)-at-size<2 { return false }
+		push(out, body[at..at+int(size)])
+		at += int(size)+2
+	}
+	return false
+}
+
+// Reads the answer of a server: its body, then name and value of each header; nothing while it is not whole. `closed`: no more
+// comes. `status` gets the number of the answer.
+fn response(raw: str, closed: bool, status: [int]) -> [str] {
+	let end = find(raw, "\r\n\r\n")
+	if end<0||!starts_with(raw, "HTTP/") { return [] }
+	let head = raw[..end]
+	let space = find(head, " ")
+	status[0] = space<0 ? 0 : int(min(leading(head[space+1..]), 99999))
+	let all = headers(head)
+	let body = raw[end+4..]
+	let out = [""]
+	if contains(lower(_named(all, "transfer-encoding")), "chunked") {
+		let parts: [str] = []
+		if !_chunks(body, parts) { return [] }
+		out[0] = join(parts, "")
+	} else {
+		let length = _named(all, "content-length")
+		if length!="" {
+			let n = leading(length)
+			if len(body)<n { return [] }
+			out[0] = body[..int(n)]
+		} else if status[0]!=204&&status[0]!=304 {
+			if !closed { return [] }
+			out[0] = body
+		}
+	}
+	for x in all { push(out, x) }
+	return out
+}
+
+// A question to a server.
+fn request(method, host: str, port: int, path: str, names: [str], body: str) -> str {
+	let out = [$"{method} {path} HTTP/1.1\r\nHost: {host}:{port}\r\n"]
+	_named_lines(names, out)
+	if method!="GET"||body!="" { push(out, $"Content-Length: {len(body)}\r\n") }
+	push(out, "Connection: close\r\n\r\n")
+	push(out, body)
+	return join(out, "")
+}
+
+fn _named_lines(names, out: [str]) {
+	var i = 0
+	while i+1<len(names) {
+		push(out, $"{names[i]}: {names[i+1]}\r\n")
+		i += 2
+	}
+}
+
+// Reads the question of a client: method, path, then the headers. `length` gets the size of its body.
+fn question_of(head: str, length: [long]) -> [str] {
+	let a = find(head, " ")
+	let rest = a<0 ? "" : head[a+1..]
+	let b = find(rest, " ")
+	let out = [a<0 ? head : head[..a], a<0 ? "/" : b<0 ? rest : rest[..b]]
+	let all = headers(head)
+	for x in all { push(out, x) }
+	length[0] = leading(_named(all, "content-length"))
+	return out
+}
+
+fn _reason(status: int) -> str {
+	return match status {
+		200 => "OK"
+		201 => "Created"
+		204 => "No Content"
+		304 => "Not Modified"
+		400 => "Bad Request"
+		401 => "Unauthorized"
+		404 => "Not Found"
+		409 => "Conflict"
+		413 => "Payload Too Large"
+		500 => "Internal Server Error"
+		503 => "Service Unavailable"
+		_ => "Status"
+	}
+}
+
+fn reply(status: int, names: [str], body: str) -> str {
+	let out = [$"HTTP/1.1 {status} {_reason(status)}\r\n"]
+	_named_lines(names, out)
+	if _place(names, "content-type")<0 { push(out, "Content-Type: application/json; charset=utf-8\r\n") }
+	push(out, $"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n")
+	push(out, body)
+	return join(out, "")
+}
+
+test "handshake" {
+	assert accept_key("dGhlIHNhbXBsZSBub25jZQ==")=="s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+	let good = [false]
+	let head = question("h", "/", "dGhlIHNhbXBsZSBub25jZQ==")
+	let back = answer(head[..len(head)-2], good)
+	assert good[0]&&agreed(back, "dGhlIHNhbXBsZSBub25jZQ==")&&!agreed(back, "x")
+}
+
+test "frames there and back" {
+	for n in [0, 5, 125, 126, 70000] {
+		let d: [u8] = array(n, 7)
+		let masks: [u32] = [1]
+		let f: [u8] = array(n+MOST_START, 0)
+		let whole = frame_into(2, d, false, masks, f)
+		let one = first_frame(f[..whole], true, 100000)
+		let same = next_frame(f, 0, whole, true)
+		assert same.size==n&&same.last&&same.start+n==whole&&same.kind==Bytes
+		if n>0 { assert f[same.start+n-1]==7 }
+		assert next_frame(f, 0, whole-1, true).start==0
+		assert one.start==same.start&&one.size==n&&one.last&&first_frame(f[..whole], false, 100000).start==-1
+		let served = frame_into(2, d, true, masks, f)
+		assert next_frame(f, 0, served, true).start==-1&&next_frame(f, 0, served, false).size==n
+	}
+}
+
+test "addresses" {
+	let port = [0]
+	assert join(url("http://[::1]:8080/a/b?c", port), "|")=="http|::1|/a/b?c"&&port[0]==8080
+	assert len(url("https://host/x", port))==3&&port[0]==443
+	assert len(url("host/x", port))==0&&len(url("http://h:0", port))==0&&len(url("http://h:99999", port))==0
+	assert host_of("fe80::1", port)=="fe80::1"&&host_of("[::1", port)==""&&host_of("h:0", port)==""
+}
+
+test "answers" {
+	let status = [0]
+	let back = response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;x\r\nde\r\n0\r\n\r\n", false, status)
+	assert back[0]=="abcde"&&status[0]==200
+	assert len(response("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nffffffffffffffff\r\nabc", true, status))==0
+	assert response(reply(404, [], "no"), false, status)[0]=="no"&&status[0]==404
+}

@@ -1,0 +1,196 @@
+// Costs from all cells of a map to the nearest of some goals, and the way down, for many bodies with the same goals.
+// On a large map only the tiles where someone looks get costs; first the doors of the tiles do (map_ways.fdg).
+
+use collections
+use map_steps
+use map_ways
+
+const NEVER: long = 0xffffffff
+
+// A cell or a door with its cost, in the order of the cost or of the cell.
+fn by_cost(cost: long, id: int) -> long = cost<<32|long(id)
+fn by_cell(cell: int, cost: long) -> long = long(cell)<<32|cost
+
+fn part(t: map_ways.Tiles, tile: int) -> map_ways.Part =
+	tile<0 ? map_ways.Part { x: 0, y: 0, width: t.land.width, height: t.height } : map_ways.part(t, tile)
+
+// If a body can go from a cell to one beside it.
+fn _enters(l: map_steps.Land, from, to, back: int) -> int {
+	let way = map_steps.is_flat(l) ? map_steps.opposite(back) : map_steps.towards(l, from, to)
+	return way>=0&&map_steps.can(l, from, way) ? way : -1
+}
+
+// The cells of a part from which a step leads to this one, as places in the part, with the cost.
+fn into(t: map_ways.Tiles, p: map_ways.Part, at, size: int, room: [u8]) -> [map_ways.Step] {
+	let out: [map_ways.Step] = []
+	let w = t.land.width
+	let cell = (at/p.width+p.y)*w+at%p.width+p.x
+	let more = map_steps.lack(size, room, cell)
+	for back in 0..8 {
+		let from = map_steps.next_to(t.land, cell, back)
+		if from<0 { continue }
+		let x = from%w-p.x
+		let y = from/w-p.y
+		if x<0||y<0||x>=p.width||y>=p.height { continue }
+		let way = _enters(t.land, from, cell, back)
+		if way>=0 { push(out, map_ways.Step { to: y*p.width+x, cost: map_steps.length(way)+more }) }
+	}
+	return out
+}
+
+// Costs of the cells of a tile, or of the whole map for -1, to the seeds (by_cell) inside.
+fn costs(t: map_ways.Tiles, tile: int, seeds: [long], size: int, room: [u8]) -> [u32] {
+	let p = part(t, tile)
+	let w = t.land.width
+	let out: [u32] = array(p.width*p.height, NEVER)
+	let open = collections.heap[long]()
+	for s in seeds {
+		let cell = int(s>>32)
+		let x = cell%w-p.x
+		let y = cell/w-p.y
+		if x<0||y<0||x>=p.width||y>=p.height||(s&0xffffffff)>=out[y*p.width+x] { continue }
+		out[y*p.width+x] = s&0xffffffff
+		collections.heap_push(open, by_cost(s&0xffffffff, y*p.width+x))
+	}
+	while len(open.a)>0 {
+		let top = collections.heap_pop(open)??0
+		let at = int(top&0xffffffff)
+		if out[at]!=top>>32 { continue }
+		for s in into(t, p, at, size, room) {
+			let sum = (top>>32)+s.cost
+			if sum>=out[s.to] { continue }
+			out[s.to] = sum
+			collections.heap_push(open, by_cost(sum, s.to))
+		}
+	}
+	return out
+}
+
+// What is known of the doors of all tiles; `base` has the number of the first door of each tile.
+struct Field {
+	tiles: map_ways.Tiles
+	doors: map_ways.Doors
+	base: [int]
+	goals: [int] // cells
+	cost: [u32]
+	done: [u8] // 1 for doors whose cost will not change
+	open: collections.Heap[long]
+}
+
+fn _goals_in(f: Field, tile: int) -> [long] {
+	let out: [long] = []
+	for g in f.goals { if map_ways.tile_of(f.tiles, g)==tile { push(out, by_cell(g, 0)) } }
+	return out
+}
+
+fn _goal_tiles(f: Field) -> [int] {
+	let out: [int] = []
+	for g in f.goals {
+		let tile = map_ways.tile_of(f.tiles, g)
+		if tile>=0&&!contains(out, tile) { push(out, tile) }
+	}
+	return out
+}
+
+// The doors of the tiles with goals.
+fn start(f: Field) {
+	for tile in _goal_tiles(f) {
+		let near = costs(f.tiles, tile, _goals_in(f, tile), 0, [])
+		let p = map_ways.part(f.tiles, tile)
+		for i in 0..map_ways.doors(f.doors, tile) {
+			let cost = near[map_ways.inside(p, f.tiles.land.width, map_ways.door(f.doors, tile, i))]
+			_better(f, f.base[tile]+i, cost)
+		}
+	}
+}
+
+fn _better(f: Field, id: int, cost: long) {
+	if cost>=f.cost[id] { return }
+	f.cost[id] = cost
+	collections.heap_push(f.open, by_cost(cost, id))
+}
+
+// The doors from which steps or ways through the tile lead to a door.
+fn before(t: map_ways.Tiles, d: map_ways.Doors, base: [int], id: int) -> [map_ways.Step] {
+	let out: [map_ways.Step] = []
+	let tile = map_ways.owner(base, id)
+	let i = id-base[tile]
+	for j in 0..map_ways.doors(d, tile) {
+		let cost = map_ways.between(d, tile, j, i)
+		if j!=i&&cost>=0 { push(out, map_ways.Step { to: base[tile]+j, cost: long(cost) }) }
+	}
+	for k in 0..4 {
+		let from = map_ways.beyond(d, tile, i, k)
+		if from<0 { break }
+		let n = map_ways.number(t, d, base, 0, from)
+		if n>=0 { push(out, map_ways.Step { to: n, cost: map_steps.STRAIGHT }) }
+	}
+	return out
+}
+
+// Goes on until the costs of the doors of a tile are known.
+fn settle(f: Field, tile: int) {
+	var left = 0
+	for i in f.base[tile]..f.base[tile+1] { if f.done[i]==0 { left += 1 } }
+	while left>0&&len(f.open.a)>0 {
+		let top = collections.heap_pop(f.open)??0
+		let id = int(top&0xffffffff)
+		if f.done[id]!=0||f.cost[id]!=top>>32 { continue }
+		f.done[id] = 1
+		if id>=f.base[tile]&&id<f.base[tile+1] { left -= 1 }
+		for s in before(f.tiles, f.doors, f.base, id) { _better(f, s.to, (top>>32)+s.cost) }
+	}
+}
+
+// From where the costs of a tile start, in the order of the cells: its doors, its goals, and in a tile beside one with
+// goals the cells at the border to that one, for the way through a door can be much longer than the straight one.
+fn seeds(f: Field, tile: int) -> [long] {
+	let out = _doors_and_goals(f, tile)
+	let goal_tiles = _goal_tiles(f)
+	if !contains(goal_tiles, tile) {
+		let known: {int: [u32]} = {}
+		let p = map_ways.part(f.tiles, tile)
+		let l = f.tiles.land
+		for y in p.y..p.y+p.height {
+			for x in p.x..p.x+p.width {
+				if x>p.x&&y>p.y&&x<p.x+p.width-1&&y<p.y+p.height-1 { continue }
+				let cell = y*l.width+x
+				for beside in 0..8 {
+					let to = map_steps.next_to(l, cell, beside)
+					if to<0||!contains(goal_tiles, map_ways.tile_of(f.tiles, to)) { continue }
+					let way = map_steps.towards(l, cell, to)
+					if !map_steps.can(l, cell, way) { continue }
+					let other = map_ways.tile_of(f.tiles, to)
+					if !has(known, other) { known[other] = costs(f.tiles, other, _doors_and_goals(f, other), 0, []) }
+					let cost = known[other][map_ways.inside(map_ways.part(f.tiles, other), l.width, to)]
+					if cost!=NEVER { push(out, by_cell(cell, cost+map_steps.length(way))) }
+				}
+			}
+		}
+	}
+	sort(out)
+	return out
+}
+
+fn _doors_and_goals(f: Field, tile: int) -> [long] {
+	settle(f, tile)
+	let out = _goals_in(f, tile)
+	for i in 0..map_ways.doors(f.doors, tile) {
+		let cost = f.cost[f.base[tile]+i]
+		if cost!=NEVER { push(out, by_cell(map_ways.door(f.doors, tile, i), cost)) }
+	}
+	return out
+}
+
+// The step down from a cell: to a neighbour with less cost, the one with the least cost and price; -1 for none.
+// `around` has the costs of the neighbours in the 8 directions.
+fn down(l: map_steps.Land, cell: int, cost: long, around: [u32], size: int, room: [u8]) -> int {
+	var best = -1
+	var least: long = 0
+	for way in 0..8 {
+		if !map_steps.can(l, cell, way)||around[way]>=cost { continue }
+		let sum = around[way]+map_steps.length(way)+map_steps.lack(size, room, map_steps.after(l, cell, way))
+		if best<0||sum<least { best = way; least = sum }
+	}
+	return best
+}

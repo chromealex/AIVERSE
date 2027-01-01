@@ -199,7 +199,7 @@ coarser heightfield. Shared outer edge vertices coincide with coarse samples,
 and the coarse inner boundary is outside its own morph band. This is spatial
 geomorphing, not yet temporal snap-transition smoothing or velocity parity.
 
-`GeometryClipmapGpuShaders.h` supplies shared vertex code for both colour
+`land.fdg` supplies shared vertex code for both colour
 and depth-only variants, in GLSL and MSL. The diagnostic colour uses a
 geometric derivative normal and simple fixed light. It is not a production
 PBR shader. The requested colour target is RGBA8/RGBA8_sRGB/RGBA16F; current
@@ -239,7 +239,7 @@ positions. Spatial morph in a narrow outer band samples the actual coarse
 triangle plane (not a bilinear surface); the parent inner edge is unmorphed.
 This is spatial LOD morph, not a fully validated temporal snap crossfade.
 
-`GeometryClipmapGpuShaders.h` provides GLSL/MSL vertex lookup using nearest
+`land.fdg` provides GLSL/MSL vertex lookup using nearest
 integer reads of the toroidal R32F array; the diagnostic colour and depth-only
 passes share the vertex code. Colour is a simple diagnostic light, not
 production PBR or shadow receiving.
@@ -547,7 +547,7 @@ The numerical helpers provide monotone height-weighted blending (preserve
 paint endpoints, equal heights and zero contrast), 16 rotations, eight scale
 codes (frequency = 2^((code-3)/2)), double-precision world UV phase at the
 integer rebased origin, absolute 4-repeat patch identity and stable uint32 hash.
-`TerrainControlSamplingShaders.h` supplies matching GLSL/MSL functions for
+`land_layers.fdg` supplies matching GLSL/MSL functions for
 exact control decoding/nearest fetch, direct-array base/normal/roughness/AO/
 height reads with explicit UV gradients, smooth four-anchor detiling, random
 quarter-turn and inverse normal rotation, and height-weighted material blend.
@@ -561,9 +561,9 @@ production shader.
 
 Stage 5b will wire the atlas and material palette into GeometryClipmap's
 main and transition colour shaders, including a GPU-accessible rebased
-UV phase table, shared TerrainPbrShaders GGX lighting, correct normal frame,
+UV phase table, shared ground_light.fdg GGX lighting, correct normal frame,
 receiving shadows and later GI/RT/motion/capture parity. Reuse canonical
-VirtualTextureSampling helpers for virtual layers instead of creating a
+the functions of `virtual_pages.fdg` for virtual layers instead of creating a
 second page table. Studio/MCP, actual project persistence and texture asset
 loading remain pending. Existing renderer remains default.
 
@@ -608,7 +608,7 @@ lease and rejects stale source stamps. Before every actual GPU read the
 material binding pins its three texture arrays and the control/phase
 textures against the current submission fence.
 
-`GeometryClipmapPbrShaders.h` composes the existing regular and transition
+`land.fdg` composes the existing regular and transition
 vertex code with a shared direct-array color fragment implementation.
 Slots: tex0 = canonical Renderer3D sun shadow, tex1 = geometry height
 array (vertex-only in regular geometry), tex2 = nearest RGBA8 control,
@@ -635,7 +635,7 @@ precision at extreme relative coordinates; it is origin-relative and
 not a final world-streaming/far-material solution. Outside-window painted
 data is not yet streamed; only the explicit default is shown.
 
-Lighting reuses TerrainPbrShaders dielectric GGX, canonical shadowAt,
+Lighting reuses ground_light.fdg dielectric GGX, canonical shadowAt,
 the existing scene HDR/LDR encode/tone helpers and scene fog. The
 Renderer3D bindCustomSunFrame hook binds U1 plus the sun shadow without
 overwriting the custom material/height slots with the point-light ABI.
@@ -700,9 +700,9 @@ pairs and a 640-byte U3 with slot layers, domain topology, logical
 texture dimensions, gutter, mip bias and feedback selection. Unsupported
 fragment texture budgets do not force VT.
 
-`GeometryClipmapVirtualShaders.h` composes the existing regular/seam
+`land.fdg` composes the existing regular/seam
 vertex geometry and shared terrain PBR fragment with the canonical
-gfx::kVirtualTextureGLSL/MSL trilinear helpers. Each weighted detile tap
+functions of `virtual_pages.fdg` for places between levels. Each weighted detile tap
 uses the same transformed UV and analytic gradients in the color and
 feedback variants. Addressing is Repeat in the virtual domain and
 edge-safe in the physical page; parent fallback and mip selection are
@@ -1007,7 +1007,7 @@ offset is relative to the current render origin; the canonical float
 precision floor fades unresolvable far-chart detail. This is not a
 submicron-precision world chart rebase system.
 
-GeometryClipmapMacroShaders.h composes the canonical macroRefineAlbedo
+land.fdg composes the canonical macroRefineAlbedo
 GLSL/MSL function with the existing direct/VT PBR color fragments,
 including near/far and regular/transition variants. Only the canonical
 single-model U6 declaration is adapted to the terrain's per-slot U5
@@ -1135,7 +1135,7 @@ TerrainControlMacroGrains.h packs the canonical analytic MACRO profile
 into 32 112-byte U6 slots (3584 bytes). The existing U5 fixed chart
 offset is retained. The initial grain-only path refuses baked relief,
 already displaced bases and caps below Macro3.
-GeometryClipmapMacroGrainShaders.h builds four source phases for each
+land_relief.fdg builds four source phases for each
 regular/seam, direct/VT and near/far PBR route. Per-fragment eligibility
 requires valid near control, a single effective slot, no detile, neutral
 rotation/scale, nearly flat geometry and sufficient cell-boundary and
@@ -1764,7 +1764,7 @@ dispatched posed vertices per packet. Duplicate copied captures and multiple
 deformation owners refuse. Deform -> immediate indexed expansion repeats
 before the one shared root refit and status-gated PBR pass. No vertex/index
 readback, new mesh, second animation kernel or hard RtDeform link dependency
-in header-only Luma users. Optional captureLumaRtDeformCasters wraps the
+in header-only Luma users. Fledge `cast_roster.hear_posed` captures the
 explicit disjoint ModelDraw owners once. Host must keep source/owner resources
 alive and release RtDeform only after actual GPU completion. No automatic
 whole-scene ownership enumeration, Vulkan, pooled posed sources/auto LOD,

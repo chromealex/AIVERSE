@@ -1,0 +1,285 @@
+// The rules of a match of people as the host keeps them (struct Config of engine/actor/ActorModule.h), read by match_config.fdg.
+use game/actor_gear
+use game/num
+use game/num_packet
+use game/vec
+use game_data as data
+use game_rows as doc
+use match_config
+use packet
+use rule_reader
+use rule_rows
+use rules_data
+use rules_doc as rules
+use rules_packets
+
+struct Weapon {
+	damage, magazine, reserve, interval, reload, switch: int
+	damage_type: str
+	range, spread, hip, moves, recoil, speed, falls: num.Num
+	flight: rules_data.ProjectileFlight[num.Num]
+	through, head, limb: num.Num
+	price, pellets: int
+	automatic: bool
+	name: str
+}
+
+struct Motor { radius, height, crouch, speed, sprint, gravity, jump, step: num.Num }
+
+struct Mechanics {
+	enabled, knockdown: bool
+	armor, money, kill, win, loss, heal, revive, bleed, freeze, buy, plant, defuse, bomb, fuse, smoke, flash, rounds: int
+	reach, blast, smoke_wide, flash_wide: num.Num
+}
+
+struct Blades {
+	enabled: bool
+	damage, windup, active, recovery, buffer, parry, stagger: int
+	range, radius, guard, lock: num.Num
+}
+
+struct Rules {
+	rate, snapshots, most_people, rewind, timeout: int
+	interest, limit: num.Num
+	mode: str
+	friendly, commanders: bool
+	round, respawn: int
+	motor: Motor
+	weapons: [Weapon]
+	zone: vec.V3
+	zone_wide, zone_end: num.Num
+	zone_start, zone_long, zone_damage: int
+	crate: [long] // what and how many
+	mechanics: Mechanics
+	gear: [actor_gear.Def]
+	bounce: num.Num // of cars, below 0 if they do not touch
+	melee: Blades
+	// Blocks that have modules of their own, as text; empty if they are not there.
+	locomotion, standing, vehicles, bots: str
+	lod: [long] // on, cells near and farther, ticks near and farther
+}
+
+fn _shared() -> [str] = ["lastStanding", "gear", "crate", "vehicleTypes", "bots", "weapons", "weapon", "locomotion"]
+
+fn _nothing(what, row: int, key, value: str) { return }
+
+fn book(text: str) -> rules.Book[num.Num]! = book_of(data.bytes_of(text))?
+
+fn book_of(text: [u8]) -> rules.Book[num.Num]! {
+	let d = doc.read(text)?
+	return rules.Book { doc: d, one: num.one(), hears: false, tell: _nothing, given: len(d.rows) }
+}
+
+// Several values, one behind the other, as match_map.fdg takes them.
+fn books(b: rules.Book[num.Num], all: [doc.At]) -> rules.Book[num.Num]! {
+	let one = book("["+join(map(all, j => rules.json(b, j)), ",")+"]")?
+	let rows: [data.TextSpot] = []
+	for i in 1..(one.doc.rows[0].to>0 ? one.doc.rows[0].to : len(one.doc.rows)) { push(rows, _moved(one.doc.rows[i], -1)) }
+	return rules.Book { doc: doc.Doc { text: one.doc.text, plain: one.doc.plain, rows }, one: num.one(), hears: false, tell: _nothing, given: len(rows) }
+}
+
+// Lists and objects know the row behind them.
+fn _moved(s: data.TextSpot, by: int) -> data.TextSpot = (s.kind==data.LIST||s.kind==data.OBJECT)&&s.to>0 ? data.TextSpot { kind: s.kind, from: s.from, to: s.to+by, count: s.count } : s
+
+// `rules.actor` with the blocks that may stand beside it.
+fn _joined(b: rules.Book[num.Num]) -> str! {
+	let root = doc.At { row: 0 }
+	let own = rules.at(b, root, "actor")
+	if !rules.is_object(b, own) { fail("rules.actor: expected object") }
+	for j in [root, own] { if rules.has(b, j, "royale")&&rules.has(b, j, "lastStanding") { fail("royale and lastStanding: keep one of them") } }
+	let parts: [str] = []
+	for x in rules.members(b, own) { push(parts, data.quoted(x.name=="royale" ? "lastStanding" : x.name)+":"+rules.json(b, x.value)) }
+	for key in _shared() {
+		var from = rules.at(b, root, key)
+		if key=="lastStanding"&&from.row<0 { from = rules.at(b, root, "royale") }
+		if from.row<0 { continue }
+		if rules.has(b, own, key)||key=="lastStanding"&&rules.has(b, own, "royale") { fail("rules."+key+" and rules.actor."+key+": keep one of them") }
+		push(parts, data.quoted(key)+":"+rules.json(b, from))
+	}
+	return "{"+join(parts, ",")+"}"
+}
+
+// A block by one of the readers of rule_reader.fdg.
+fn row_of(text: str, what: int, path: str) -> rule_rows.Row! {
+	if let d = doc.open(data.bytes_of(text)) { return rule_rows.Row { row: rule_reader.read(d, !feature("float"), what, path, [])?, at: 0, exact: !feature("float") } }
+	fail(path+": broken document")
+}
+
+// The next number, or the usual one if it was left out.
+fn next(r: rule_rows.Row, usual: long) -> long {
+	let v = rule_rows.taken(r)
+	return v==rule_rows.ABSENT ? usual : v
+}
+
+fn _gear(text: str) -> [actor_gear.Def]! {
+	let r = row_of(text, 28, "actor.gear")?
+	let out: [actor_gear.Def] = []
+	for _ in 0..int(rule_rows.taken(r)) {
+		let id = next(r, 0)
+		let slot = int(next(r, 0))
+		let tier = int(next(r, 1))
+		let durability = next(r, 100)
+		let shield = next(r, 0)
+		let wear = next(r, 1000)
+		let zones = next(r, 0)
+		var at = 0
+		while at<len(out)&&out[at].id<id { at++ }
+		insert(out, at, actor_gear.Def { id, slot, tier, durability, shield, wear, zones, room: next(r, 0) })
+		if id>55 { fail("actor.gear: ids must be 1..55 (loot type 200 + id)") }
+	}
+	return out
+}
+
+fn _lod(text: str) -> [long]! {
+	let r = row_of(text, 32, "simulationLod")?
+	return [next(r, 0), next(r, 4), next(r, 16), next(r, 4), next(r, 16)]
+}
+
+fn _real(p: packet.Packet) -> num.Num = packet.real_in(p, num.one())
+
+fn _place(p: packet.Packet) -> vec.V3 {
+	let x = _real(p)
+	let y = _real(p)
+	return vec.V3 { x, y, z: _real(p) }
+}
+
+fn _weapon(p: packet.Packet) -> Weapon {
+	return Weapon {
+		damage: packet.number(p)
+		magazine: packet.number(p)
+		reserve: packet.number(p)
+		interval: packet.number(p)
+		reload: packet.number(p)
+		switch: packet.number(p)
+		damage_type: packet.word(p)
+		range: _real(p)
+		spread: _real(p)
+		hip: _real(p)
+		moves: _real(p)
+		recoil: _real(p)
+		speed: _real(p)
+		falls: _real(p)
+		flight: rules_packets.take_projectile_flight(p, num.one())
+		through: _real(p)
+		head: _real(p)
+		limb: _real(p)
+		price: packet.number(p)
+		pellets: packet.number(p)
+		automatic: packet.truth(p)
+		name: packet.word(p)
+	}
+}
+
+fn _mechanics(p: packet.Packet) -> Mechanics {
+	return Mechanics {
+		enabled: packet.truth(p)
+		knockdown: packet.truth(p)
+		armor: packet.number(p)
+		money: packet.number(p)
+		kill: packet.number(p)
+		win: packet.number(p)
+		loss: packet.number(p)
+		heal: packet.number(p)
+		revive: packet.number(p)
+		bleed: packet.number(p)
+		freeze: packet.number(p)
+		buy: packet.number(p)
+		plant: packet.number(p)
+		defuse: packet.number(p)
+		bomb: packet.number(p)
+		fuse: packet.number(p)
+		smoke: packet.number(p)
+		flash: packet.number(p)
+		rounds: packet.number(p)
+		reach: _real(p)
+		blast: _real(p)
+		smoke_wide: _real(p)
+		flash_wide: _real(p)
+	}
+}
+
+fn _melee(p: packet.Packet) -> Blades {
+	return Blades {
+		enabled: packet.truth(p)
+		damage: packet.number(p)
+		windup: packet.number(p)
+		active: packet.number(p)
+		recovery: packet.number(p)
+		buffer: packet.number(p)
+		parry: packet.number(p)
+		stagger: packet.number(p)
+		range: _real(p)
+		radius: _real(p)
+		guard: _real(p)
+		lock: _real(p)
+	}
+}
+
+fn _crate(p: packet.Packet) -> [long] {
+	let n = packet.number(p)
+	return map(range(0, 2*n), i => packet.take(p))
+}
+
+// Of the text of the rules.
+fn read(text: str) -> Rules! {
+	let root = book(text)?
+	let b = book(_joined(root)?)?
+	let texts = ["", "", "", ""]
+	let none_yet: [actor_gear.Def] = []
+	let gear = [none_yet]
+	let wrong = [""]
+	let p = packet.new_packet()
+	if let n = match_config.read(b, (part, row) => _part(b, part, row, texts, gear, wrong)) { p.n = n } else e { fail(wrong[0]!="" ? wrong[0] : e) }
+	let top = doc.At { row: 0 }
+	let lod = rules.at(root, top, "simulationLod")
+	return Rules {
+		rate: packet.number(p)
+		snapshots: packet.number(p)
+		most_people: packet.number(p)
+		rewind: packet.number(p)
+		timeout: packet.number(p)
+		interest: _real(p)
+		limit: _real(p)
+		mode: packet.word(p)
+		friendly: packet.truth(p)
+		commanders: packet.truth(p)
+		round: packet.number(p)
+		respawn: packet.number(p)
+		motor: Motor { radius: _real(p), height: _real(p), crouch: _real(p), speed: _real(p), sprint: _real(p), gravity: _real(p), jump: _real(p), step: _real(p) }
+		weapons: map(range(0, packet.number(p)), i => _weapon(p))
+		zone: _place(p)
+		zone_wide: _real(p)
+		zone_end: _real(p)
+		zone_start: packet.number(p)
+		zone_long: packet.number(p)
+		zone_damage: packet.number(p)
+		crate: _crate(p)
+		mechanics: _mechanics(p)
+		bots: _sent(b, p)
+		bounce: _real(p)
+		melee: _melee(p)
+		gear: gear[0]
+		locomotion: texts[match_config.LOCOMOTION]
+		standing: texts[match_config.STANDING]
+		vehicles: texts[match_config.VEHICLES]
+		lod: _lod(rules.json(root, lod))?
+	}
+}
+
+fn _sent(b: rules.Book[num.Num], p: packet.Packet) -> str {
+	let row = packet.number(p)
+	return row>=0 ? rules.json(b, rules.sent(row)) : row==-2 ? packet.word(p) : ""
+}
+
+fn _part(b: rules.Book[num.Num], part, row: int, texts: [str], gear: [[actor_gear.Def]], wrong: [str]) -> bool {
+	if part==match_config.HAS_GEAR { return actor_gear.find(gear[0], row)!=none }
+	let text = rules.json(b, doc.At { row: row })
+	texts[part] = text
+	if part==match_config.GEAR {
+		if let g = _gear(text) { gear[0] = g } else e {
+			wrong[0] = e
+			return false
+		}
+	}
+	return true
+}

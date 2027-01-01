@@ -1,0 +1,153 @@
+// Walking by a network, as a maker of motion (engine/animation/director/NeuralLocomotionProvider.h): the network gives a pose for a speed and a part of a round,
+// and how fast the round goes; the root follows its way. What goes in and comes out is neural_walk.fdg, examples to teach it come from clips.
+// Wishes of a sequence: `model`, the file of the network, with its note beside it in `<file>.json`; `speed` in metres a second where the root has no way;
+// `rootBone`; `phase`, the part of a round at the start.
+use fs
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use model_draft
+use motion_director as director
+use motion_file as sheet
+use motion_maker
+use neural_examples
+use neural_model as net
+use neural_onnx
+use neural_plan as plans
+use neural_session as session
+use neural_walk
+use pose
+use skeleton
+
+// How many numbers come out of the network.
+fn outputs(w: neural_walk.Walk) -> int = 4*len(w.turned)+3*len(w.moved)+1
+
+// A clip in place that goes round, and the speed over the ground that it is for.
+struct Round {
+	clip: skeleton.SkeletonClip
+	speed: f32
+}
+
+// Adds `samples` moments of each clip to the examples; an episode is a clip.
+fn teach(s: skeleton.Skeleton, rounds: [Round], w: neural_walk.Walk, samples: int, to: neural_examples.Examples) -> ! {
+	let list = neural_walk.joints(w, s.names)?
+	let seen: [f32] = array(3, 0.0)
+	let done: [f32] = array(outputs(w), 0.0)
+	let now = skeleton.at_rest(s)
+	for e in 0..len(rounds) {
+		let c = rounds[e].clip
+		if !(c.length>0.0) { fail("clip without duration") }
+		for k in 0..samples {
+			let part = f32(k)/f32(samples)
+			skeleton.put(now, s.bind, false)
+			pose.sample(now, c.tracks, c.numbers, part*c.length, 1.0, [])
+			neural_walk.ask(rounds[e].speed, w.scale, part, seen)
+			neural_walk.example(now.rows, s.bind.rows, list, len(w.turned), c.length, done)
+			if !neural_examples.add(to, long(k), long(e), long(e), 0.0, seen, done) { fail("dataset row size mismatch") }
+		}
+	}
+}
+
+struct _Ready {
+	walk: neural_walk.Walk
+	joints: [int]
+	runs: session.Session
+	seen, done: str // names of the input and the output
+}
+
+fn _note(file: str) -> neural_walk.Walk! {
+	if let text = fs.read(file+".json", 0, 2147483647) {
+		if let d = doc.read(data.bytes_of(text)) { return neural_walk.read(d)? } else e { fail("sidecar: "+e) }
+	}
+	fail("sidecar .onnx.json not found")
+}
+
+fn _ready(file: str, s: skeleton.Skeleton) -> _Ready! {
+	if let w = _note(file) {
+		let joints = neural_walk.joints(w, s.names)?
+		if let m = neural_onnx.load(file) {
+			if len(m.inputs)!=1||len(m.outputs)==0 { fail("locomotion model needs one input and one output") }
+			let o = session.options()
+			push(o.shapes, plans.Given { name: m.inputs[0].name, shape: [1, 3] })
+			if let runs = session.open(m, o) {
+				let done = m.outputs[0].name
+				if net.elements(session.output_shape(runs, done)??[0])!=outputs(w) { fail($"locomotion model output size does not match its sidecar ({outputs(w)} values)") }
+				return _Ready { walk: w, joints, runs, seen: m.inputs[0].name, done }
+			} else e { fail("locomotion model: "+e) }
+		} else e { fail("providerParams.model: "+e) }
+	} else e { fail("providerParams.model: "+e) }
+}
+
+fn _number(wishes: jt.Tree, name: str) -> f32 {
+	let told = jt.part(wishes, name)
+	return told.kind==jt.NUMBER ? f32(jt.number_of(told)) : 0.0
+}
+
+fn _make(find_file: fn(str) -> str, q: motion_maker.Request, p: motion_maker.Progress) -> motion_maker.Result {
+	let f = q.sequence.file
+	let s = q.skeleton
+	let wishes = q.sequence.wishes
+	let many = motion_maker.frames(f)
+	if many<2 { return motion_maker.failed("sequence needs a positive duration and fps") }
+	let file = jt.text_of(wishes, "model", "")
+	if file=="" { return motion_maker.failed("providerParams.model: path of the locomotion model is missing") }
+	if let ready = _ready(find_file(file), s) {
+		let bone = jt.text_of(wishes, "rootBone", "")
+		let root = bone=="" ? find(map(s.parents, x => x<0), true) : find(s.names, bone)
+		let r = motion_maker.result()
+		if bone!=""&&root<0 { return motion_maker.failed("providerParams.rootBone: bone '"+bone+"' not found") }
+		if let _ = _walk(ready, q, p, root, r) {} else e { r.error = e }
+		return r
+	} else e { return motion_maker.failed(e) }
+}
+
+fn _walk(n: _Ready, q: motion_maker.Request, p: motion_maker.Progress, root: int, r: motion_maker.Result) -> bool! {
+	let f = q.sequence.file
+	let bind = q.skeleton.bind
+	let many = motion_maker.frames(f)
+	let along = motion_maker.root_of(f)
+	let moves = along.r.on&&len(along.way.far)>0
+	let speed = _number(q.sequence.wishes, "speed")
+	var part = _number(q.sequence.wishes, "phase")
+	let step: f32 = 1.0/f.rate
+	let now = skeleton.at_rest(q.skeleton)
+	let seen: [f32] = array(3, 0.0)
+	let poses: [f32] = array(len(now.rows)*many*director.BONE, 0.0)
+	for i in 0..many {
+		if p.cancelled() {
+			motion_maker.stopped(r)
+			return false
+		}
+		let t = director.frame_time(i, f.seconds, f.rate)
+		var goes = speed
+		if moves {
+			let from: f32 = max(0.0, t-step*0.5)
+			let to: f32 = min(f.seconds, t+step*0.5)
+			goes = to>from ? (director.far_at(along, to)-director.far_at(along, from))/(to-from) : 0.0
+		}
+		neural_walk.ask(goes, n.walk.scale, part, seen)
+		session.give(n.runs, n.seen, seen)
+		if let _ = session.run(n.runs) {} else e { fail("locomotion model: "+e) }
+		skeleton.put(now, bind, false)
+		let rate = neural_walk.take(session.taken(n.runs, n.done), n.joints, len(n.walk.turned), now.rows)
+		if along.r.on&&root>=0 {
+			let at = director.root_at(along, t)
+			neural_walk.lead(now.rows, bind.rows, root, at.place, at.yaw)
+		}
+		motion_maker.keep(now.rows, i, many, poses)
+		part = neural_walk.on(part, rate, step)
+		p.tell(f32(i+1)/f32(many))
+	}
+	r.clip = director.clip_of(f.name, f.seconds, f.rate, bind.rows, poses, many)
+	r.called = f.called
+	r.ok = true
+	return true
+}
+
+// `find_file` gives the path of the network that a sequence names.
+fn maker(find_file: fn(str) -> str) -> motion_maker.Maker {
+	return motion_maker.Maker {
+		about: motion_maker.About { id: "neural.locomotion", name: "Neural locomotion (SYNAPSE)", version: "1", can: [false, true, false, false, false, true], remote: false }
+		make: (q, p) => _make(find_file, q, p)
+	}
+}

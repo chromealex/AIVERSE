@@ -1,0 +1,138 @@
+// Matter that melts and freezes (engine/world/heat, docs/heat.md) for agents and Studio: the materials, the map section "heat", and what a
+// run without a game tells about it. The host checks the section and runs it, see apps/editor/core/HeatOps.cpp.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _RATE = 20 // ticks of a second
+const _MOST = 2.0e9 // cells times ticks
+
+fn _number(v: f64, places: int) -> data.Node = sound.digits(amounts.short(v, places))
+
+fn _of(at: data.Node, key: str) -> f64 = sound.number(data.member(at, key))
+
+fn _materials(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let list = data.new_list()
+		for m in all.items {
+			let one = data.new_object()
+			data.put(one, "name", data.member(m, "name"))
+			if _of(m, "melts")>0.0 {
+				data.put(one, "melts", _number(_of(m, "melts")-273.0, 0))
+				data.put(one, "latentMJm3", _number(_of(m, "latent"), 0))
+			}
+			if _of(m, "boils")>0.0 { data.put(one, "boils", _number(_of(m, "boils")-273.0, 0)) }
+			data.put(one, "capacityMJm3K", _number(_of(m, "capacity"), 2))
+			data.put(one, "conductsWmK", _number(_of(m, "conducts"), 2))
+			push(list.items, one)
+		}
+		let out = data.new_object()
+		data.put(out, "materials", list)
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "heat.materials", data.nothing())
+}
+
+fn _second(tick: data.Node) -> data.Node = _number(sound.number(tick)/f64(_RATE), 2)
+
+fn _moment(m: data.Node) -> data.Node {
+	let matter = data.new_object()
+	for x in data.member(m, "matter").items {
+		let one = data.new_object()
+		data.put(one, "solid", data.member(x, "solid"))
+		data.put(one, "liquid", data.member(x, "liquid"))
+		data.put(matter, data.text_in(x, "name", ""), one)
+	}
+	let out = data.new_object()
+	data.put(out, "matter", matter)
+	if len(matter.items)>0 {
+		data.put(out, "coldest", _number(_of(m, "coldest"), 1))
+		data.put(out, "hottest", _number(_of(m, "hottest"), 1))
+	}
+	data.put(out, "second", _second(data.member(m, "tick")))
+	return out
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let section = data.member(ops.has_param(a, "heat") ? a.params : a.around, ops.has_param(a, "heat") ? "heat" : "map.heat")
+	if section.kind==data.NOTHING { fail("the open map has no \"heat\"; pass one here or set it with heat_set") }
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "heat.check", section) }
+	let asked = data.member(a.params, "seconds")
+	let seconds = min(max(asked.kind==data.NUMBER ? f64(asked.text) : 30.0, 0.1), 600.0)
+	let ticks = max(1, amounts.nearest(seconds*f64(_RATE)))
+	if len(got)==1 {
+		if _of(got[0], "cells")*f64(ticks)>_MOST { fail("heat_preview: too much work, use fewer seconds or larger cells") }
+		let with = data.new_object()
+		data.put(with, "heat", section)
+		data.put(with, "ticks", data.number_of(ticks))
+		return ops.hand_over("ask", "heat.run", with)
+	}
+	let ran = got[1]
+	let out = data.new_object()
+	data.put(out, "cells", data.member(got[0], "cells"))
+	for key in ["melted", "frozen", "boiled"] { data.put(out, key, data.member(ran, key)) }
+	for key in ["firstMelting", "firstFreezing"] {
+		if data.has_name(ran, key) { data.put(out, key, _second(data.member(ran, key))) }
+	}
+	let moments = data.new_list()
+	for m in data.member(ran, "moments").items { push(moments.items, _moment(m)) }
+	data.put(out, "moments", moments)
+	let how = $"{data.member(ran, "melted").text} cells melted, {data.member(ran, "frozen").text} froze, {data.member(ran, "boiled").text} boiled away"
+	data.put(out, "summary", data.text_of($"{amounts.decimal(seconds, 0)} s of the game: {how}"))
+	return ops.result(out)
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let section = data.member(a.params, "heat")
+	if !ops.has_param(a, "heat") { return ops.map_part("heat", data.nothing(), [], "", ops.done("map heat removed")) }
+	if let counts = ops.answer(a) {
+		let how = $"map heat: {data.member(counts, "volumes").text} volumes, {data.member(counts, "sources").text} sources"
+		return ops.map_part("heat", section, [], "", ops.done(how))
+	}
+	return ops.hand_over("ask", "heat.check", section)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "heat_materials",
+			about: "Materials of the map section 'heat': melting and boiling point in degrees Celsius, latent heat, capacity, "+
+				"conductivity.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _materials,
+		},
+		ops.Op {
+			name: "heat_preview",
+			about: "Run the map section 'heat' (or the one given here) without a game for some seconds and tell what melts, freezes "+
+				"and boils away: state at the start, at ten moments and at the end, and the second of the first melting and "+
+				"freezing. Saves nothing.",
+			schema: @"{""properties"":{""heat"":{""type"":""object"",""description"":""{volumes: [{at, size: [x, y, z] in metres, "+
+				@"cell (0.25), ambient (20), speed (60 times nature), climate: follow the weather, walls: solid matter and deep "+
+				@"liquid stop walkers, drains: liquid runs out over the sides (a melting wall needs it, a pond does not), ground: "+
+				@"the ground takes heat, airExchange (12 W/m2K), matter: [{is: material or water or air, at, size: metres from "+
+				@"the corner of the volume, temperature}]}], sources: [{at, radius (1), temperature (900), wind (6), enabled}]}, "+
+				@"degrees Celsius""},""seconds"":{""type"":""number"",""minimum"":0.1,""maximum"":600}},"+
+				@"""additionalProperties"":false}",
+			needs: "map.heat",
+			run: _preview,
+		},
+		ops.Op {
+			name: "heat_set",
+			about: "Set or remove the section 'heat' of the open map: volumes of ice, wax, metal, lava and other matter that "+
+				"conduct heat, melt, run down, freeze and boil, and sources that warm or cool them. With 'walls' a wall of ice "+
+				"blocks the way until it melts and a frozen pond carries. Checked by the engine first, undoable. Omit 'heat' to "+
+				"remove it.",
+			schema: @"{""properties"":{""heat"":{""type"":""object"",""description"":""{volumes: [{at, size: [x, y, z] in metres, "+
+				@"cell (0.25), ambient (20), speed (60 times nature), climate: follow the weather, walls: solid matter and deep "+
+				@"liquid stop walkers, drains: liquid runs out over the sides (a melting wall needs it, a pond does not), ground: "+
+				@"the ground takes heat, airExchange (12 W/m2K), matter: [{is: material or water or air, at, size: metres from "+
+				@"the corner of the volume, temperature}]}], sources: [{at, radius (1), temperature (900), wind (6), enabled}]}, "+
+				@"degrees Celsius""}},""additionalProperties"":false}",
+			needs: "",
+			run: _set,
+		},
+	]
+}

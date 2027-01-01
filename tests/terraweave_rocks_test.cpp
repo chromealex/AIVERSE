@@ -7,7 +7,8 @@
 #include <algorithm>
 using namespace nemi::terraweave;
 int main(int argc,char** argv){
-    using namespace rock_detail;
+    using nemi::render::float3;
+    const auto rcross=[](float3 a,float3 b){return nemi::render::cross(a,b);};const auto rdot=[](float3 a,float3 b){return nemi::render::dot(a,b);};
     std::set<uint64_t> signatures;
     for(auto shape:{RockShape::Rounded,RockShape::Boulder,RockShape::Slab,RockShape::Shard})for(uint64_t seed:{1,2,42}){
         RockProfile p;p.shape=shape;auto m=makeRockModel(p,seed),again=makeRockModel(p,seed);

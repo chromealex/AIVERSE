@@ -1,0 +1,478 @@
+// How far the nearest triangle of a scene is: a tree of boxes that follows triangles that move, for the processor and for the card
+// (engine/render/LumaWeaveHybridSdfBvh.h). Each node halves its triangles by their middles along its longest side. A parent comes before its
+// children, the left half first. Where a query looked at too much it knows nothing, that is not the same as far away.
+// GPU-TWIN: field_make.fdg and ao_trace.fdg in engine/compute/shaders read the nodes that `pack` makes.
+use encoding
+use geometry/space
+use math
+use simd
+
+const LEAF = 8
+const DEEP = 64
+const FAR = 1e9 // of a coordinate
+const FAR_CARD = 1e6 // of one that the card gets, from the origin
+
+// Of a leaf: the first triangle and how many, else count is 0.
+value struct DistNode {
+	low, high: space.Vec
+	first, count, left, right: int
+}
+
+// The same in memory of the card
+value struct DistRow {
+	low, high: vec4
+	first, count, left, right: int
+}
+
+value struct DistTri {
+	a, b, c: vec4
+}
+
+value struct _Key {
+	key: f64
+	at: int
+}
+
+struct _Room {
+	lows, highs: [simd.f64x4]
+	order: [int]
+	keys: [_Key]
+	nodes: [DistNode]
+	made: int
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _finite_point(p: space.Vec) -> bool = _finite(p.x)&&_finite(p.y)&&_finite(p.z)
+
+fn _near(p: space.Vec) -> bool = abs(p.x)<=FAR&&abs(p.y)<=FAR&&abs(p.z)<=FAR
+
+fn valid(tris: [space.Triangle]) -> bool {
+	for t in tris {
+		if !_near(t.a)||!_near(t.b)||!_near(t.c) { return false }
+	}
+	return true
+}
+
+fn _low(a, b: simd.f64x4) -> simd.f64x4 = simd.f64x4_mask_select(simd.f64x4_lt(b, a), b, a)
+
+fn _high(a, b: simd.f64x4) -> simd.f64x4 = simd.f64x4_mask_select(simd.f64x4_lt(a, b), b, a)
+
+fn _wide(p: space.Vec) -> simd.f64x4 = simd.f64x4(p.x, p.y, p.z, 0.0)
+
+fn _narrow(v: simd.f64x4) -> space.Vec = space.Vec { x: v.a, y: v.b, z: v.c }
+
+fn _before(a, b: _Key) -> bool = a.key==b.key ? a.at<b.at : a.key<b.key
+
+// Puts the smaller half before `half`. Two keys are never the same, so the halves do not depend on how it is done.
+fn _halve(keys: [_Key], first, end, half: int) {
+	var from = first
+	var to = end-1
+	var step = 0
+	while to-from>12 {
+		// The middle one of three; after many bad turns from other places
+		let wide = to-from
+		let shift = step<24 ? 0 : step*7919%(wide/2)
+		let a = keys[from+shift]
+		let b = keys[from+wide/2]
+		let c = keys[to-shift]
+		let p = _before(a, b) ? (_before(b, c) ? b : _before(a, c) ? c : a) : (_before(a, c) ? a : _before(b, c) ? c : b)
+		step += 1
+		var i = from
+		var j = to
+		while i<=j {
+			while _before(keys[i], p) { i += 1 }
+			while _before(p, keys[j]) { j -= 1 }
+			if i<=j {
+				let k = keys[i]
+				keys[i] = keys[j]
+				keys[j] = k
+				i += 1
+				j -= 1
+			}
+		}
+		if half<=j {
+			to = j
+		} else if half>=i {
+			from = i
+		} else {
+			return
+		}
+	}
+	for i in from+1..to+1 {
+		let k = keys[i]
+		var at = i
+		while at>from&&_before(k, keys[at-1]) {
+			keys[at] = keys[at-1]
+			at -= 1
+		}
+		keys[at] = k
+	}
+}
+
+fn _node(r: _Room, tris: [space.Triangle], first, end: int) -> int {
+	let order = r.order
+	var low = r.lows[order[first]]
+	var high = r.highs[order[first]]
+	for i in first+1..end {
+		low = _low(low, r.lows[order[i]])
+		high = _high(high, r.highs[order[i]])
+	}
+	let at = r.made
+	r.made += 1
+	let n = end-first
+	if n<=LEAF {
+		r.nodes[at] = DistNode { low: _narrow(low), high: _narrow(high), first: first, count: n, left: 0, right: 0 }
+		return at
+	}
+	let size = high-low
+	let third = 1.0/3.0
+	let keys = r.keys
+	if size.a>=size.b&&size.a>=size.c {
+		for i in first..end {
+			let t = tris[order[i]]
+			keys[i] = _Key { key: t.a.x*third+t.b.x*third+t.c.x*third, at: order[i] }
+		}
+	} else if size.b>=size.c {
+		for i in first..end {
+			let t = tris[order[i]]
+			keys[i] = _Key { key: t.a.y*third+t.b.y*third+t.c.y*third, at: order[i] }
+		}
+	} else {
+		for i in first..end {
+			let t = tris[order[i]]
+			keys[i] = _Key { key: t.a.z*third+t.b.z*third+t.c.z*third, at: order[i] }
+		}
+	}
+	let half = first+n/2
+	_halve(keys, first, end, half)
+	for i in first..end { order[i] = keys[i].at }
+	let left = _node(r, tris, first, half)
+	let right = _node(r, tris, half, end)
+	r.nodes[at] = DistNode { low: _narrow(low), high: _narrow(high), first: first, count: 0, left: left, right: right }
+	return at
+}
+
+// Writes the nodes, room for two of each triangle, and the triangles in the order of the leaves. Gives how many nodes, 0 if the triangles are
+// not valid.
+fn build(tris: [space.Triangle], nodes: [DistNode], order: [int]) -> int {
+	let many = len(tris)
+	if many==0||!valid(tris) { return 0 }
+	let none = simd.f64x4_splat(0.0)
+	let r = _Room { lows: array(many, none), highs: array(many, none), order: order, keys: array(many, _Key { key: 0.0, at: 0 }), nodes: nodes, made: 0 }
+	for i in 0..many {
+		order[i] = i
+		let a = _wide(tris[i].a)
+		let b = _wide(tris[i].b)
+		let c = _wide(tris[i].c)
+		r.lows[i] = _low(_low(a, b), c)
+		r.highs[i] = _high(_high(a, b), c)
+	}
+	_node(r, tris, 0, many)
+	return r.made
+}
+
+fn _area(n: DistNode) -> f64 {
+	let x = n.high.x-n.low.x
+	let y = n.high.y-n.low.y
+	let z = n.high.z-n.low.z
+	return 2.0*(x*y+y*z+z*x)
+}
+
+// How much a query has to look at, about: it grows when the triangles move apart.
+fn cost(nodes: [DistNode], tris: int) -> f64 {
+	if len(nodes)==0 { return 0.0 }
+	let root = _area(nodes[0])
+	if !(root>0.0) { return f64(tris) }
+	var out = 0.0
+	for n in nodes { out += _area(n)/root*(n.count>0 ? f64(n.count) : 1.0) }
+	return out
+}
+
+// The boxes for triangles that moved; which triangles a node has stays.
+fn refit(tris: [space.Triangle], nodes: [DistNode], order: [int]) -> bool {
+	if len(nodes)==0||len(tris)!=len(order)||!valid(tris) { return false }
+	var i = len(nodes)
+	while i>0 {
+		i -= 1
+		let n = nodes[i]
+		var low = simd.f64x4_splat(math.INF)
+		var high = simd.f64x4_splat(-math.INF)
+		if n.count>0 {
+			for j in n.first..n.first+n.count {
+				let t = tris[order[j]]
+				let a = _wide(t.a)
+				let b = _wide(t.b)
+				let c = _wide(t.c)
+				low = _low(low, _low(_low(a, b), c))
+				high = _high(high, _high(_high(a, b), c))
+			}
+		} else {
+			low = _low(_wide(nodes[n.left].low), _wide(nodes[n.right].low))
+			high = _high(_wide(nodes[n.left].high), _wide(nodes[n.right].high))
+		}
+		nodes[i].low = _narrow(low)
+		nodes[i].high = _narrow(high)
+	}
+	return true
+}
+
+// As SdfBvhUpdate
+const REFUSED = 0
+const SAME = 1
+const MOVED = 2
+const BUILD = 3
+const LATER = 4
+
+// What `follow` keeps between two geometries
+value struct DistState {
+	topology, geometry: long // 0: none yet
+	base: f64 // the cost when it was built
+	step: int // REFUSED to LATER
+	late: bool // it should be built again
+}
+
+// What to do for the next geometry: the boxes are moved here; BUILD asks for `build` and then `built`, because other triangles came or the
+// cost grew by `ratio`. Where building is not `allowed` now it is done with a later call.
+fn follow(old: DistState, tris: [space.Triangle], nodes: [DistNode], order: [int], topology, geometry: long, allowed: bool, ratio: f64) -> DistState {
+	var s = old
+	s.step = REFUSED
+	if topology==0||geometry==0||!_finite(ratio)||ratio<=1.0||(old.topology!=0&&_before_long(geometry, old.geometry)) { return s }
+	if topology!=old.topology {
+		if allowed { s.step = BUILD }
+		return s
+	}
+	if geometry!=old.geometry {
+		if !refit(tris, nodes, order) { return s }
+		s.geometry = geometry
+		s.late = cost(nodes, len(tris))>max(s.base, 1e-12)*ratio
+		s.step = MOVED
+	} else {
+		s.step = SAME
+	}
+	if s.late { s.step = allowed ? BUILD : LATER }
+	return s
+}
+
+// Numbers of 64 bits without a sign
+fn _before_long(a, b: long) -> bool = (a<0)==(b<0) ? a<b : b<0
+
+fn built(nodes: [DistNode], tris: int, topology, geometry: long) -> DistState {
+	return DistState { topology: topology, geometry: geometry, base: cost(nodes, tris), step: BUILD, late: false }
+}
+
+value struct _Card {
+	v: vec4
+	error: f64 // below 0: too far away
+}
+
+fn _card(p, origin: space.Vec) -> _Card {
+	let d = p-origin
+	if !(abs(d.x)<=FAR_CARD&&abs(d.y)<=FAR_CARD&&abs(d.z)<=FAR_CARD) { return _Card { v: vec4(0.0), error: -1.0 } }
+	let x = f32(d.x)
+	let y = f32(d.y)
+	let z = f32(d.z)
+	let ex = f64(x)-d.x
+	let ey = f64(y)-d.y
+	let ez = f64(z)-d.z
+	return _Card { v: vec4(x, y, z, 0.0), error: math.sqrt(ex*ex+ey*ey+ez*ez) }
+}
+
+// The next number of 32 bits below or above one that is finite
+fn _next(x: f32, up: bool) -> f32 {
+	if x==0.0 { return up ? 1e-45 : -1e-45 }
+	let i = encoding.f32_bits(f64(x))
+	return f32(encoding.f32_from_bits((x>0.0)==up ? i+u64(1) : i-u64(1)))
+}
+
+fn _wider(v: vec4, up: bool) -> vec4 {
+	let x: f32 = _next(v.x, up)
+	let y: f32 = _next(v.y, up)
+	let z: f32 = _next(v.z, up)
+	return vec4(x, y, z, 0.0)
+}
+
+// The tree for the card, from `origin`; the boxes are a bit larger. Gives how far a corner is off, below 0 if one is too far away.
+fn pack(nodes: [DistNode], tris: [space.Triangle], order: [int], origin: space.Vec, rows: [DistRow], out: [DistTri]) -> f64 {
+	if len(nodes)==0||!_finite_point(origin) { return -1.0 }
+	var error = 0.0
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		let low = _card(n.low, origin)
+		let high = _card(n.high, origin)
+		if low.error<0.0||high.error<0.0 { return -1.0 }
+		error = max(error, max(low.error, high.error))
+		rows[i] = DistRow { low: _wider(low.v, false), high: _wider(high.v, true), first: n.first, count: n.count, left: n.left, right: n.right }
+	}
+	for i in 0..len(order) {
+		let t = tris[order[i]]
+		let a = _card(t.a, origin)
+		let b = _card(t.b, origin)
+		let c = _card(t.c, origin)
+		if a.error<0.0||b.error<0.0||c.error<0.0 { return -1.0 }
+		error = max(error, max(a.error, max(b.error, c.error)))
+		out[i] = DistTri { a: a.v, b: b.v, c: c.v }
+	}
+	return error
+}
+
+// One tree for the card out of two of the same origin: a new root, then the nodes and triangles of `a`, then those of `b`. False if a node
+// is not valid.
+fn join(a: [DistRow], a_tris: [DistTri], b: [DistRow], b_tris: [DistTri], rows: [DistRow], out: [DistTri]) -> bool {
+	if len(a)==0||len(b)==0||len(a_tris)==0||len(b_tris)==0 { return false }
+	let low: vec4 = min(a[0].low, b[0].low)
+	let high: vec4 = max(a[0].high, b[0].high)
+	rows[0] = DistRow { low: low, high: high, first: 0, count: 0, left: 1, right: len(a)+1 }
+	return _join(a, a_tris, rows, out, 1, 0)&&_join(b, b_tris, rows, out, len(a)+1, len(a_tris))
+}
+
+fn _join(from: [DistRow], tris: [DistTri], rows: [DistRow], out: [DistTri], node, tri: int) -> bool {
+	for i in 0..len(from) {
+		var n = from[i]
+		if n.count!=0 {
+			if n.first<0||n.first>=len(tris)||n.count<0||n.count>len(tris)-n.first||n.count>LEAF { return false }
+			n.first += tri
+		} else {
+			if n.left<0||n.left>=len(from)||n.right<0||n.right>=len(from) { return false }
+			n.left += node
+			n.right += node
+		}
+		rows[node+i] = n
+	}
+	for i in 0..len(tris) { out[tri+i] = tris[i] }
+	return true
+}
+
+fn _more(a, b: f64) -> f64 = a<b ? b : a
+
+fn _less(a, b: f64) -> f64 = b<a ? b : a
+
+fn _to_box(nodes: [DistNode], i: int, p: space.Vec) -> f64 {
+	let x = _more(_more(nodes[i].low.x-p.x, p.x-nodes[i].high.x), 0.0)
+	let y = _more(_more(nodes[i].low.y-p.y, p.y-nodes[i].high.y), 0.0)
+	let z = _more(_more(nodes[i].low.z-p.z, p.z-nodes[i].high.z), 0.0)
+	return x*x+y*y+z*z
+}
+
+fn _to_side(p, a, b: space.Vec) -> f64 {
+	let d = b-a
+	let all = space.dot(d, d)
+	let t = all>0.0 ? _less(_more(space.dot(p-a, d)/all, 0.0), 1.0) : 0.0
+	let q = p-(a+d*t)
+	return space.dot(q, q)
+}
+
+// Whether a card may measure a brick of `side` points from every triangle.
+fn card_may_measure(side, tris: int, most: long) -> bool = side>=7&&side<=35&&tris>0&&long(side)*side*side<=most/tris
+
+// The square of the way to a triangle. One without a surface is its sides. Not a number if a coordinate is not finite.
+fn to_triangle(p: space.Vec, t: space.Triangle) -> f64 {
+	if !_finite_point(p)||!_finite_point(t.a)||!_finite_point(t.b)||!_finite_point(t.c) { return math.NAN }
+	return _to_triangle(p, t, math.INF)
+}
+
+// The square of the way to a triangle, or `best` if it is not nearer than that
+fn _to_triangle(p: space.Vec, t: space.Triangle, best: f64) -> f64 {
+	let ab = t.b-t.a
+	let ac = t.c-t.a
+	let ap = p-t.a
+	let n = space.cross(ab, ac)
+	let nn = space.dot(n, n)
+	let plane = space.dot(ap, n)
+	// Its plane is already too far away; a triangle that is almost a line has none that is sure
+	if plane*plane*0.999999>best*nn&&nn>1e-8*space.dot(ab, ab)*space.dot(ac, ac) { return best }
+	let sides = _less(_less(_to_side(p, t.a, t.b), _to_side(p, t.b, t.c)), _to_side(p, t.c, t.a))
+	if nn>0.0&&_finite(nn) {
+		let q = ap-n*(plane/nn)
+		let u = space.dot(space.cross(q, ac), n)/nn
+		let v = space.dot(space.cross(ab, q), n)/nn
+		if u>=0.0&&v>=0.0&&u+v<=1.0 { return _less(best, _less(sides, plane*plane/nn)) }
+	}
+	return _less(best, sides)
+}
+
+// The way to the nearest triangle, below 0 if it is not known after `most` nodes. `stack` and `ways` have
+// room for DEEP numbers.
+fn nearest(nodes: [DistNode], tris: [space.Triangle], order: [int], p: space.Vec, most: long, stack: [int], ways: [f64]) -> f64 {
+	if len(nodes)==0||!_near(p) { return -1.0 }
+	stack[0] = 0
+	ways[0] = 0.0
+	var top = 1
+	var looked: long = 0
+	var best = math.INF
+	while top>0 {
+		if looked>=most { return -1.0 }
+		looked += 1
+		top -= 1
+		if ways[top]>best { continue }
+		let at = stack[top]
+		let count = nodes[at].count
+		if count>0 {
+			let first = nodes[at].first
+			for i in first..first+count { best = _to_triangle(p, tris[order[i]], best) }
+		} else {
+			if top+2>DEEP { return -1.0 }
+			let left = nodes[at].left
+			let right = nodes[at].right
+			let to_left = _to_box(nodes, left, p)
+			let to_right = _to_box(nodes, right, p)
+			let later = to_left<=to_right ? 0 : 1 // the nearer one comes first
+			stack[top+later] = right
+			ways[top+later] = to_right
+			stack[top+1-later] = left
+			ways[top+1-later] = to_left
+			top += 2
+		}
+	}
+	return _finite(best) ? math.sqrt(best) : -1.0
+}
+
+fn _some(many: int) -> [space.Triangle] {
+	let zero = space.vec(0.0, 0.0, 0.0)
+	let out = array(many, space.Triangle { a: zero, b: zero, c: zero })
+	for i in 0..many {
+		let a = space.vec(f64(i*37%50), f64(i*i%31), f64(i%7))
+		out[i] = space.Triangle { a: a, b: a+space.vec(1.0, 0.0, 0.0), c: a+space.vec(0.0, 1.0, 0.5) }
+	}
+	return out
+}
+
+test "the tree finds what all triangles give, also after they moved" {
+	let tris = _some(300)
+	let nodes = array(600, DistNode { low: space.vec(0.0, 0.0, 0.0), high: space.vec(0.0, 0.0, 0.0), first: 0, count: 0, left: 0, right: 0 })
+	let order = array(300, 0)
+	let many = build(tris, nodes, order)
+	assert many>300/LEAF
+	let tree = nodes[..many]
+	let stack = array(DEEP, 0)
+	let ways = array(DEEP, 0.0)
+	for turn in 0..2 {
+		for i in 0..50 {
+			let p = space.vec(f64(i)*1.1, f64(i*7%30), f64(i%9)-1.0)
+			var best = math.INF
+			for t in tris { best = min(best, to_triangle(p, t)) }
+			assert nearest(tree, tris, order, p, 10000, stack, ways)==math.sqrt(best)
+			assert nearest(tree, tris, order, p, 1, stack, ways)<0.0
+		}
+		for i in 0..300 { tris[i].b.y += f64(i%5) }
+		assert refit(tris, tree, order)
+	}
+}
+
+test "a tree is built again when its boxes grew" {
+	let tris = _some(100)
+	let nodes = array(200, DistNode { low: space.vec(0.0, 0.0, 0.0), high: space.vec(0.0, 0.0, 0.0), first: 0, count: 0, left: 0, right: 0 })
+	let order = array(100, 0)
+	let none = DistState { topology: 0, geometry: 0, base: 0.0, step: 0, late: false }
+	assert follow(none, tris, nodes[..0], order[..0], 1, 1, false, 1.5).step==REFUSED
+	assert follow(none, tris, nodes[..0], order[..0], 1, 1, true, 1.5).step==BUILD
+	let tree = nodes[..build(tris, nodes, order)]
+	let s = built(tree, 100, 1, 1)
+	assert follow(s, tris, tree, order, 1, 1, true, 1.5).step==SAME
+	assert follow(s, tris, tree, order, 1, 2, true, 1.5).step==MOVED
+	for i in 0..100 { tris[i].a.x += f64(i%3)*200.0 }
+	let late = follow(s, tris, tree, order, 1, 3, false, 1.5)
+	assert late.step==LATER&&late.late
+	assert follow(late, tris, tree, order, 1, 3, true, 1.5).step==BUILD
+	assert follow(late, tris, tree, order, 1, 2, true, 1.5).step==REFUSED
+}

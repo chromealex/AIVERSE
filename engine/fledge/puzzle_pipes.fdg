@@ -1,0 +1,198 @@
+// Pipes to turn until water gets from the sources to every sink (engine/fledge/Puzzles.h). The openings of a pipe are a sum of 1 left, 2
+// right, 4 up and 8 down.
+use puzzles
+
+// What is said of a cell
+const TURNS = 1 // the player may turn it
+const SOURCE = 2
+const SINK = 4
+
+struct Level {
+	width, height: int
+	closed: bool // solved only when no opening leads nowhere
+	openings: [u8] // before a pipe is turned
+	flags: [u8]
+}
+
+value struct PipeCount {
+	moves, last: long
+	solved: bool
+}
+
+value struct PipeTurn {
+	cell, turns: int
+}
+
+// The openings after quarter turns clockwise.
+fn turn(openings, turns: int) -> int {
+	var m = openings
+	for _ in 0..turns { m = (m&1)<<2|(m>>1&1)<<3|(m>>2&1)<<1|m>>3&1 }
+	return m
+}
+
+fn valid(l: Level) -> bool {
+	if !puzzles.grid(l.width, l.height)||len(l.openings)!=l.width*l.height||len(l.flags)!=len(l.openings) { return false }
+	var bits = 0
+	var openings = 0
+	for f in l.flags { bits |= f }
+	for o in l.openings { openings |= o }
+	return openings<=15&&bits<=7&&bits&SOURCE!=0&&bits&SINK!=0
+}
+
+fn valid_board(turned: [u8], count: PipeCount) -> bool = len(turned)>=1&&len(turned)<=puzzles.MAX_CELLS&&count.last>=count.moves&&all(turned, t => t<=3)
+
+fn fits(l: Level, turned: [u8], count: PipeCount) -> bool {
+	if !valid(l)||!valid_board(turned, count)||len(turned)!=len(l.flags) { return false }
+	for c in 0..len(turned) { if turned[c]>0&&l.flags[c]&TURNS==0 { return false } }
+	return true
+}
+
+// The openings of all pipes as they are turned.
+fn _now(l: Level, turned: [u8]) -> [int] {
+	let open = array(len(turned), 0)
+	for c in 0..len(turned) { open[c] = turn(l.openings[c], turned[c]) }
+	return open
+}
+
+fn _joined(l: Level, open: [int], c, d: int) -> bool {
+	let q = _next(l, c, d)
+	return q>=0&&open[q]>>puzzles.opposite(d)&1==1
+}
+
+// The neighbour of a cell of the grid, or -1.
+fn _next(l: Level, c, d: int) -> int {
+	if d>=2 {
+		let q = d==2 ? c-l.width : c+l.width
+		return q<l.width*l.height ? max(q, -1) : -1
+	}
+	return d==0 ? (c%l.width>0 ? c-1 : -1) : ((c+1)%l.width>0 ? c+1 : -1)
+}
+
+// Marks the cells that water from a source gets to.
+fn _reach(l: Level, open: [int], wet: [u8]) {
+	let queue: [int] = []
+	for c in 0..len(wet) {
+		wet[c] = 0
+		if l.flags[c]&SOURCE!=0 {
+			wet[c] = 1
+			push(queue, c)
+		}
+	}
+	var i = 0
+	while i<len(queue) {
+		let c = queue[i]
+		i += 1
+		for d in 0..4 {
+			if open[c]>>d&1==0 { continue }
+			let q = _next(l, c, d)
+			if q<0||wet[q]!=0||open[q]>>puzzles.opposite(d)&1==0 { continue }
+			wet[q] = 1
+			push(queue, q)
+		}
+	}
+}
+
+fn reached(l: Level, turned, wet: [u8]) {
+	_reach(l, _now(l, turned), wet)
+}
+
+fn _solved(l: Level, open: [int], wet: [u8]) -> bool {
+	_reach(l, open, wet)
+	for c in 0..len(wet) {
+		if l.flags[c]&SINK!=0&&wet[c]==0 { return false }
+		if !l.closed { continue }
+		for d in 0..4 { if open[c]>>d&1==1&&!_joined(l, open, c, d) { return false } }
+	}
+	return true
+}
+
+fn solved(l: Level, turned: [u8]) -> bool = len(turned)==len(l.openings)&&_solved(l, _now(l, turned), copy(turned))
+
+// Turns a pipe clockwise, 1 to 3 quarters, as the move `number`; false if that is not allowed.
+fn play(l: Level, turned: [u8], counts: [PipeCount], number: long, cell, turns: int) -> bool {
+	let count = counts[0]
+	if count.solved||number<=count.last||!fits(l, turned, count)||cell<0||cell>=len(turned) { return false }
+	if l.flags[cell]&TURNS==0||turns<1||turns>3 { return false }
+	turned[cell] = (turned[cell]+turns)%4
+	counts[0] = PipeCount { moves: count.moves+1, last: number, solved: solved(l, turned) }
+	return true
+}
+
+struct _Search {
+	l: Level
+	nodes: puzzles.Nodes
+	turned, wet: [u8]
+	open: [int]
+}
+
+// Whether the openings of a cell agree with the edge and with the neighbours to the left and above.
+fn _agrees(s: _Search, c, open: int) -> bool {
+	let w = s.l.width
+	let x = c%w
+	if x==0&&open&1!=0||x==w-1&&open&2!=0||c<w&&open&4!=0||c>=len(s.open)-w&&open&8!=0 { return false }
+	if x>0&&open&1!=s.open[c-1]>>1&1 { return false }
+	return c<w||open>>2&1==s.open[c-w]>>3&1
+}
+
+fn _search(s: _Search, c: int) -> int {
+	if c==len(s.turned) { return int(_solved(s.l, s.open, s.wet)) }
+	if !puzzles.take(s.nodes) { return -1 }
+	var before = 0 // the openings that were tried, a bit for each
+	for t in 0..(s.l.flags[c]&TURNS!=0 ? 4 : 1) {
+		let open = turn(s.l.openings[c], t)
+		if before>>open&1==1 { continue }
+		before |= 1<<open
+		if s.l.closed&&!_agrees(s, c, open) { continue }
+		s.turned[c] = t
+		s.open[c] = open
+		let r = _search(s, c+1)
+		if r!=0 { return r }
+	}
+	s.turned[c] = 0
+	return 0
+}
+
+// Turns that solve the level from its beginning, into `turned`. Without `closed` every way to turn is tried: for small boards.
+fn solve(l: Level, most, used: long, turned: [u8]) -> puzzles.PuzzleEnd {
+	if !valid(l)||!puzzles.good_nodes(most, used) { return puzzles.wrong() }
+	for c in 0..len(turned) { turned[c] = 0 }
+	let s = _Search { l, nodes: puzzles.Nodes { most, used }, turned, wet: copy(turned), open: map(l.openings, o => int(o)) }
+	let r = _search(s, 0)
+	return puzzles.PuzzleEnd { nodes: s.nodes.used, outcome: r==1 ? puzzles.SOLVED : (r==0 ? puzzles.UNSOLVABLE : puzzles.UNKNOWN), ways: max(r, 0) }
+}
+
+// The first pipe that differs from a solution; cell is -1 if there is none.
+fn hint(l: Level, turned: [u8], count: PipeCount, most, used: long) -> PipeTurn {
+	let none_at = PipeTurn { cell: -1, turns: 0 }
+	if count.solved||!fits(l, turned, count) { return none_at }
+	let right = copy(turned)
+	if solve(l, most, used, right).outcome!=puzzles.SOLVED { return none_at }
+	for c in 0..len(turned) {
+		let wanted = turn(l.openings[c], right[c])
+		let now = turn(l.openings[c], turned[c])
+		for t in 0..4 {
+			if turn(now, t)!=wanted { continue }
+			if t>0 { return PipeTurn { cell: c, turns: t } }
+			break
+		}
+	}
+	return none_at
+}
+
+test "pipes" {
+	assert turn(1, 1)==4&&turn(1, 2)==2&&turn(1, 3)==8&&turn(9, 4)==9
+	let l = Level { width: 2, height: 2, closed: true, openings: [1, 5, 0, 1], flags: [TURNS+SOURCE, TURNS, TURNS, TURNS] }
+	assert !valid(l)
+	l.flags[3] = TURNS+SINK
+	let b = array(4, 0)
+	let turned: [u8] = [0, 0, 0, 0]
+	let found: [u8] = [0, 0, 0, 0]
+	let count = [PipeCount { moves: 0, last: 0, solved: false }]
+	assert solve(l, 1000, 0, found).outcome==puzzles.SOLVED&&found[0]==2&&found[1]==3&&found[2]==0&&found[3]==1&&len(b)==4
+	let t = hint(l, turned, count[0], 1000, 0)
+	assert t.cell==0&&t.turns==2
+	assert play(l, turned, count, 1, 0, 2)&&!play(l, turned, count, 2, 0, 4)&&play(l, turned, count, 2, 3, 1)&&!count[0].solved
+	assert !play(l, turned, count, 2, 1, 3)&&play(l, turned, count, 3, 1, 3)&&count[0].solved&&!play(l, turned, count, 4, 1, 1)
+	l.openings[2] = 1
+	assert solve(l, 1000, 0, found).outcome==puzzles.UNSOLVABLE&&solve(l, 2, 0, found).outcome==puzzles.UNKNOWN
+}

@@ -1,0 +1,43 @@
+// Shared settings and records of the native library startup examples.
+use feeds
+use game_data as doc
+use gameplay_settings as settings
+use stored_bytes
+
+// Read the complete document once per installation, as LibraryDemo does.
+struct Config { value:settings.Settings }
+
+fn parse(document:str) -> Config! = _read(doc.parse(document)??doc.nothing())?
+
+fn project(cfg:doc.Node) -> Config! {
+	// LibraryDemo::setup treats an empty config as schemaVersion 1.
+	if len(cfg.items)==0 { return Config {value:settings.defaults()?} }
+	return _read(cfg)?
+}
+
+fn _read(root:doc.Node) -> Config! {
+	let result = settings.load(root)?
+	if let value = result.value { return Config {value} }
+	fail(result.errors[0])
+}
+
+fn section(c:Config,name:str) -> {str:long} = settings.named(c.value,name)
+
+fn feed_rules(f:{str:long}) -> [u32] {
+	let feed:[u32] = []
+	for key in ["kind","capacity","ammoPerShot","intervalTicks","reloadTicks","emptyReloadTicks","reloadStartTicks","shellTicks",
+		"spinupTicks","heatPerShot","heatCapacity","coolPerTick","overheatTicks","recoverHeat"] { push(feed,u32(f[key])) }
+	push(feed,u32(f["autoReload"]|f["interruptible"]<<8))
+	return feed
+}
+
+fn loaded(feed:[u32]) -> [u32] {
+	let state:[u32] = array(8,0)
+	if feeds._loads(feed) { state[feeds.LOADED] = feed[feeds.HOLDS] }
+	return state
+}
+
+fn stored(data:[u8]) -> [long]! {
+	if let bytes = stored_bytes.stored(data) { return bytes }
+	fail("library demo: invalid record")
+}

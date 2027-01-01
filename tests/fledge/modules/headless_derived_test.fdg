@@ -1,0 +1,186 @@
+// tests/game/ecs_derived.cpp flat. Observe the actual match scratch, not
+// the C++ mirror of data that no longer crosses the language boundary.
+use game/vision
+use game/components as unit
+use game/game
+use game/game_data as kinds
+use game/map_grid as grid
+use game/nereid_sphere_water as sea
+use game/pairs
+use game/game_core as core
+use game/match_run as run
+use game/match_audit
+use game/match_setup as setup
+use game/originals
+use game/pools
+
+fn _match() -> setup.Played! {
+	let rows = join(array(8,"\"........................\""),",")
+	let w = setup._small(@"{""size"":[24,8],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""worker"",""owner"":1,""pos"":[5,4]},{""type"":""worker"",""owner"":1,""pos"":[7,4]},
+		{""type"":""mine"",""pos"":[6,4]},{""type"":""worker"",""owner"":2,""pos"":[20,4]}],""terrain"":{""rows"":["+rows+"]}}")
+	w.rules = @"{""matchStats"":true,""victory"":{""mode"":""survive"",""seconds"":120},""resources"":{""gold"":{""kind"":""stock""}},
+		""fogOfWar"":{""mode"":""full"",""lineOfSight"":true},
+		""types"":{""worker"":{""health"":{""max"":100},""sight"":6,""move"":{""speed"":3},
+		""gather"":{""gold"":{""carry"":10,""time"":10}}},
+		""mine"":{""resourceNode"":{""resource"":""gold"",""amount"":1000,""maxGatherers"":1},
+		""invulnerable"":true,""vision"":{""blocks"":3}}}}"
+	return setup.begin(w)?
+}
+
+fn _order(node:pools.Entity,state:int) -> unit.Order {
+	let o = unit.new_order()
+	o.type_ = unit.OrderType.Gather
+	o.target_ = node
+	o.state = state
+	return o
+}
+
+fn _busy(g:game.Game,e,node:pools.Entity) -> bool {
+	let q = pools.get(g.orders,e).queue
+	return len(q)>0&&q[0].state==2&&q[0].target_==node
+}
+
+fn _flat(cow:bool) -> ! {
+	let p = _match()?
+	let r = p.run
+	match_audit.watch(r)
+	let g = r.g
+	for name in ["fields","capture","creep","movement","matchstats","construction","neutrals","orders"] {
+		var count = 0
+		for system in r.systems {
+			if system.name!=name { continue }
+			count++
+			let a = pairs.the(system.access)
+			assert contains(a.world_reads,"RulesConfig")&&contains(a.world_writes,"GameState")
+			if name=="matchstats" {
+				assert a.structural&&contains(a.writes,"ModePointStats")&&contains(a.world_reads,"ModesConfig")
+			}
+		}
+		assert count==1
+	}
+	let node = p.placed[2]
+	let wrong = pools.Entity {index:node.index,gen:node.gen+1}
+	for i in 0..2 { pools.get(g.orders,p.placed[i]).queue = [_order(node,1)] }
+	let stale = game.create(g)
+	pools.place(g.orders,stale,unit.new_orders()).queue = [_order(wrong,2)]
+	assert run.step(r)
+	game.destroy(g,stale)
+	assert _busy(g,p.placed[0],node)!=_busy(g,p.placed[1],node)
+	assert pools.get(core.core_scratch(g).gather_count,node)==1
+	assert core.state(g).vision_token!=0
+	let old = p.placed[3]
+	let u = pools.get(g.unit,old)
+	let owner = pools.get(g.owner,old)
+	let tr = pools.get(g.transform,old)
+	game.destroy(g,old)
+	let next = game.create(g)
+	assert next.index==old.index&&next!=old
+	pools.put(g.unit,next,u)
+	pools.put(g.owner,next,owner)
+	pools.put(g.transform,next,tr)
+	g.transform.data[pools.row(g.transform,node)].pos = tr.pos
+	for i in 0..6 { assert run.step(r) }
+	assert core.state(g).vision_token!=0&&originals.gatherers_at(g,node)==1
+	let bytes = run.write(r)
+	let scratch = core.core_scratch(g)
+	core.note_gatherer(scratch,wrong)
+	assert !pools.has(scratch.gather_count,node)&&pools.has(scratch.gather_count,wrong)
+	assert str(run.write(r))==str(bytes)
+	assert run.read(r,bytes)==""&&originals.gatherers_at(g,node)==1
+	for i in 0..2 { pools.get(g.orders,p.placed[i]).queue = [] }
+	let idle = run.write(r)
+	assert run.read(r,idle)==""&&originals.gatherers_at(g,node)==0
+	assert run.read(r,bytes)==""&&originals.gatherers_at(g,node)==1
+	let peer = _match()?.run
+	match_audit.watch(peer)
+	assert run.read(peer,bytes)==""&&run.checksum(peer)==run.checksum(r)
+	let m = cow ? run.share_moment(r) : run.moment(r)
+	for i in 0..12 {
+		run.before_write(r)
+		assert run.step(r)&&run.step(peer)&&run.checksum(r)==run.checksum(peer)
+	}
+	let end = run.checksum(r)
+	run.go_back(r,m)
+	for i in 0..12 { assert run.step(r) }
+	assert run.checksum(r)==end&&str(run.write(r))==str(run.write(peer))
+	match_audit.check(r)
+	match_audit.check(peer)
+}
+
+test "derived flat match with eager snapshot" { _flat(false)? }
+test "derived flat match with shared snapshot" { _flat(true)? }
+
+fn _planet(height:bool) -> setup.Played! {
+	let rows = join(array(32,"\"~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\""),",")
+	let face = "{\"rows\":["+rows+"]}"
+	let terrain = height ? "" : ",\"terrain\":{\"faces\":["+join(array(6,face),",")+"]}"
+	let conserve = height ? ",\"conserveVolume\":true" : ""
+	let w = setup._small(@"{""world"":{""start"":""terra"",""bodies"":[{""id"":""terra"",""kind"":""planet"",""radius"":64,""faceSize"":32,
+		""seaLevel"":4,""nereid"":{""current"":5,""drift"":true"+conserve+"}"+terrain+@"}]},
+		""players"":[{""start"":{""body"":""terra"",""face"":0,""x"":8,""y"":8}},{""start"":{""body"":""terra"",""face"":2,""x"":8,""y"":8}}],
+		""entities"":[{""type"":""boat"",""owner"":1,""at"":{""body"":""terra"",""face"":4,""x"":31,""y"":16}}]}")
+	let model = height ? "\"terrain\":{\"model\":\"heightfield\"}," : ""
+	w.rules = "{"+model+@"""victory"":{""mode"":""survive"",""seconds"":300},""fogOfWar"":{""mode"":""full"",""lineOfSight"":true},
+		""types"":{""boat"":{""health"":{""max"":100},""sight"":8,""move"":{""speed"":3,""layer"":""naval""}}}}"
+	return setup.begin(w)?
+}
+
+fn _drift(height:bool) -> ! {
+	let p = _planet(height)?
+	let r = p.run
+	match_audit.watch(r)
+	let g = r.g
+	let boat = p.placed[0]
+	let tr = pools.get(g.transform,boat)
+	let start = tr.pos
+	pools.put(g.water_drifter,boat,sea.new_water_drifter())
+	let debris = game.create(g)
+	pools.put(g.transform,debris,tr)
+	pools.put(g.water_drifter,debris,sea.new_water_drifter())
+	assert run.step(r)
+	let m = core.state(g).grid
+	let cell = grid.cell_of(m,start)
+	assert cell>=0&&grid.passable(m,cell%m.w,cell/m.w,kinds.LAYER_NAVAL)
+	let pos = pools.get(g.transform,boat).pos
+	assert pos!=start&&pos==pools.get(g.transform,debris).pos
+	var found = 0
+	for s in r.systems {
+		if s.name!="nereid.sphere.drift" { continue }
+		found++
+		let a = pairs.the(s.access)
+		assert !a.structural&&len(a.world_writes)==0&&join(a.writes,",")=="Transform"
+		assert join(a.world_reads,",")=="GameState,RulesConfig"
+		assert join(a.reads,",")=="Mobile,Unit,WaterDrifterComponent,WaterSphereComponent,WaterSphereWavesComponent"
+	}
+	assert found==1
+	let peer = _planet(height)?.run
+	match_audit.watch(peer)
+	assert run.read(peer,run.write(r))==""&&run.checksum(peer)==run.checksum(r)
+	let snapshot = run.share_moment(r)
+	for i in 0..12 { assert run.step(r)&&run.step(peer)&&run.checksum(r)==run.checksum(peer) }
+	run.go_back(r,snapshot)
+	for i in 0..12 { assert run.step(r) }
+	assert run.checksum(r)==run.checksum(peer)&&str(run.write(r))==str(run.write(peer))
+	match_audit.check(r)
+	match_audit.check(peer)
+	assert core.state(g).vision_token!=0
+}
+
+test "derived planet shell drift" { _drift(false)? }
+test "derived planet conserved water drift" { _drift(true)? }
+
+fn _compare_vision(a,b:setup.Played) {
+	a.run.g.core.vision_debug = vision.debug_mode("check")
+	b.run.g.core.vision_debug = vision.debug_mode("ref")
+	assert a.run.g.core.vision_debug==2&&b.run.g.core.vision_debug==1
+	assert vision.debug_mode("REF")==0&&vision.debug_mode("")==0
+	for i in 0..12 {
+		assert run.step(a.run)&&run.step(b.run)
+		assert run.checksum(a.run)==run.checksum(b.run)
+	}
+	assert str(run.write(a.run))==str(run.write(b.run))
+}
+
+test "vision diagnostics flat" { _compare_vision(_match()?,_match()?) }
+test "vision diagnostics planet" { _compare_vision(_planet(false)?,_planet(false)?) }

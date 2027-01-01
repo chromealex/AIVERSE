@@ -15,7 +15,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `n
 | A scan in a game map, no code | the placed object's `components.SplatScene` in the map: `{"path": "scans/room.aspl", "offset": [0, 0, 0], "rotation": [yaw, pitch, roll], "scale": 1, "lodBias": 1}` (`SplatSceneDocument.h`); the game client draws it (`apps/client/ClientSplats.cpp`). Only `path` is required |
 | Read a scan file | `importSplats(name, bytes, options)` (`SplatImport.h`): .ply (3DGS), .splat, .spz (v2-v4), .aspl, .gltf/.glb (KHR_gaussian_splatting); axes converted to engine RUB, SH capped by `maxShDegree` |
 | Stream a local scan | Store uncompressed for streaming in Scans, `splat_convert` with `"compress":false`, or splatconv `--no-compress`. Native loose-file reader `streamSplatAspl` can display the first 65,536 samples during load. Budget the entire final cloud. |
-| Ship a scan | convert to `.aspl` (`SplatAspl.h`, CLI `tools/splat/splatconv.cpp`, MCP `splat_convert`): chunked draw order, quantized, zstd; 5-10x smaller than PLY |
+| Ship a scan | convert to `.aspl` (`SplatAspl.h`, CLI `tools/programs/fledge/splatconv.fdg`, MCP `splat_convert`): chunked draw order, quantized, zstd; 5-10x smaller than PLY |
 | Draw in your own renderer loop | `SplatRenderer` (`SplatRenderer.h`): `init(device)`, `upload(instance, cloud, false, &chunks)`, then `drawSplats(renderer3D, sr, instance, model)` (`SplatRenderer3D.h`) after `beginScene`, before `render` |
 | ECS component in code | `SplatScene` (`SplatComponents.h`, schema `aiverse.splat.scene` v1, integers: mm, milli-degrees, permille) + `splatSceneLocal(s)` for the local transform |
 | Ground / collision / placement on a scan | proxy surface `buildSplatProxy(cloud, params, grid)` + `grid.heightAt(x, z, y)` and `splatProxyMesh(grid)` (`SplatProxy.h`; GPU twin `GpuSplatProxy.h` for big scans), MCP `splat_proxy` (OBJ or .proxy.json) |
@@ -32,7 +32,7 @@ Guide and stage state: `docs/splats.md`. Code: `engine/render/splat/` (target `n
    `lodBias` 0 draws every splat; higher drops low-importance splats of far chunks first.
 4. For glTF, export a static KHR_gaussian_splatting scene (POINTS, ellipse). Bundle external buffers
    under the scan directory or embed them. Check warnings with `splat_info` and convert to .aspl before shipping.
-   Ordinary glTF models stay with the model importer. Mesh `.ply` files belong to the model importer (`ModelPly.cpp`); `detectSplatFormat` tells them apart.
+   Ordinary glTF models stay with the model importer. Mesh `.ply` files belong to the model importer (`engine/fledge/model_ply.fdg`); `detectSplatFormat` tells them apart.
 5. A new splat algorithm needs a GPU twin (Vulkan/GLES/Metal from one body) checked against the CPU reference by
    a stated tolerance; load-time code is exempt with a `GPU-TWIN: exempt` comment and a catalog row.
 

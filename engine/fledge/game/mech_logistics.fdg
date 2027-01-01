@@ -1,0 +1,348 @@
+use game/command
+use game/components
+use game/digest
+use game/events
+use game/game
+use game/game_core
+use game/gate_lock
+use game/map_grid
+use game/mech
+use game/mech_data
+use game/mech_society
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+
+fn bdx() -> [int] = [0, 1, 0, -1, 0]
+fn bdy() -> [int] = [0, 0, 1, 0, -1]
+
+struct Recv {
+	e: pools.Entity
+	owner: int
+	mt: mech_data.MechType?
+}
+
+fn dir_from_name(s: str) -> int {
+	if s=="e"||s=="east"||s==">" {
+		return 1
+	}
+	if s=="s"||s=="south"||s=="v" {
+		return 2
+	}
+	if s=="w"||s=="west"||s=="<" {
+		return 3
+	}
+	if s=="n"||s=="north"||s=="^" {
+		return 4
+	}
+	return 0
+}
+
+fn apply_mech_logistics_command(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_==components.CMD_LOCK {
+		// doors with a lock: a locked gate is a wall for everyone
+		gate_lock.apply_gate_lock_command(g, game_core.state(g).grid, pairs.the(g.core.rules).types, cmd)
+		return true
+	}
+	if cmd.type_!=components.CMD_ROTATE {
+		return false
+	}
+	for e in cmd.units {
+		if !pools.alive(g.living, e)||!pools.has(g.belt, e)||g.owner.data[pools.row(g.owner, e)].player!=cmd.player {
+			continue
+		}
+		let b = pools.row(g.belt, e)
+		g.belt.data[b].dir = cmd.param>=1&&cmd.param<=4 ? int(cmd.param) : g.belt.data[b].dir%4+1
+	}
+	return true
+}
+
+fn mech_tick_logistics(g: game.Game) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let m = gs.mech
+	let dt = g.dt
+	let n = g_.w*g_.h
+	if len(m.belt_res)!=n {
+		return
+	}
+	// belts and receivers on the grid this tick
+	let dir_at: [u8] = array(n, 0)
+	let speed_at: [num.Num] = []
+	let recv_at = array(n, -1)
+	// index into `recv`
+	let recv: [Recv] = []
+	let add_belt: [pools.Entity] = []
+	let add_crafter: [pools.Entity] = []
+	pairs.assign(speed_at, n, num.zero())
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		if g.unit.data[i].hp<=num.zero()||(g.unit.data[i].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[i].type_]
+		let mt = t.mech
+		if mt.belt_speed>num.zero() {
+			let b = pools.row(g.belt, e)
+			if b<0 {
+				push(add_belt, e)
+				continue
+			}
+			let x: [int] = [0]
+			let y: [int] = [0]
+			map_grid.cell_xy(g_, g.transform.data[tr].pos, x, y)
+			if !map_grid.inside(g_, x[0], y[0]) {
+				continue
+			}
+			dir_at[map_grid.index(g_, x[0], y[0])] = g.belt.data[b].dir
+			speed_at[map_grid.index(g_, x[0], y[0])] = mt.belt_speed
+			continue
+		}
+		if mt.belt_accepts==0&&mt.out_res<0&&len(mt.craft_in)==0 {
+			continue
+		}
+		if (mt.out_res>=0||len(mt.craft_in)>0)&&!pools.has(g.crafter, e) {
+			push(add_crafter, e)
+		}
+		let fp = pools.row(g.footprint, e)
+		if fp>=0 {
+			for y in g.footprint.data[fp].y..g.footprint.data[fp].y+g.footprint.data[fp].h {
+				for x in g.footprint.data[fp].x..g.footprint.data[fp].x+g.footprint.data[fp].w {
+					if map_grid.inside(g_, x, y) {
+						recv_at[map_grid.index(g_, x, y)] = len(recv)
+					}
+				}
+			}
+		}
+		push(recv, Recv { e: e, owner: g.owner.data[o].player, mt: mt })
+	}
+	for e in add_belt {
+		let x: [int] = [0]
+		let y: [int] = [0]
+		map_grid.cell_xy(g_, g.transform.data[pools.row(g.transform, e)].pos, x, y)
+		var d = 1
+		if map_grid.inside(g_, x[0], y[0]) {
+			for p in m.belt_plan {
+				if p.a==map_grid.index(g_, x[0], y[0]) {
+					d = p.b
+				}
+			}
+		}
+		pools.put(g.belt, e, mech.Belt { dir: d })
+	}
+	for e in add_crafter {
+		let mt = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].mech
+		let c = mech.new_crafter()
+		pairs.assign(c.in_, len(pairs.the(g.core.rules).resources), num.zero())
+		pairs.assign(c.out, len(pairs.the(g.core.rules).resources), num.zero())
+		pools.place(g.crafter, e, mech.clone_crafter(c))
+	}
+	// packets: advance, then hand over in cell order (a packet moves at most one cell per tick)
+	for c in 0..n {
+		if m.belt_res[c]<0 {
+			continue
+		}
+		if dir_at[c]==0 {
+			m.belt_res[c] = -1
+			m.belt_amt[c] = num.zero()
+			m.belt_prog[c] = num.zero()
+			continue
+		}
+		// belt gone: packet lost
+		m.belt_prog[c] = num.least(num.one(), m.belt_prog[c]+speed_at[c]*dt)
+	}
+	let moved: [u8] = array(n, 0)
+	for c in 0..n {
+		if m.belt_res[c]<0||moved[c]!=0||m.belt_prog[c]<num.one() {
+			continue
+		}
+		let x = c%g_.w+bdx()[dir_at[c]]
+		let y = c/g_.w+bdy()[dir_at[c]]
+		if !map_grid.inside(g_, x, y) {
+			continue
+		}
+		let nc = map_grid.index(g_, x, y)
+		let res = m.belt_res[c]
+		if dir_at[nc]!=0 {
+			if m.belt_res[nc]>=0 {
+				continue
+			}
+			// next piece busy
+			m.belt_res[nc] = res
+			m.belt_amt[nc] = m.belt_amt[c]
+			m.belt_prog[nc] = num.zero()
+			moved[nc] = 1
+		} else if recv_at[nc]>=0 {
+			let r = recv[recv_at[nc]]
+			if (pairs.the(r.mt).belt_accepts&(1<<u64(res)))==0 {
+				continue
+			}
+			var taken = false
+			let cr = pools.find(g.crafter, r.e)
+			if cr!=none&&len(pairs.the(r.mt).craft_in)>0 {
+				for a in pairs.the(r.mt).craft_in {
+					if a.res==res&&pairs.the(cr).in_[res]<num.times(a.value_, 2) {
+						let it = pairs.the(cr)
+						it.in_[res] += m.belt_amt[c]
+						taken = true
+					}
+				}
+				if !taken&&pairs.the(r.mt).belt_accepts==0 {
+					continue
+				}
+			}
+			if !taken {
+				var for_stock = true
+				for a in pairs.the(r.mt).craft_in {
+					if a.res==res {
+						for_stock = false
+					}
+				}
+				// a full crafter waits
+				if !for_stock {
+					continue
+				}
+				let it = sides.of(g, g.player_economy, r.owner)
+				it.stock[res] += m.belt_amt[c]
+				events.emit(g, simulation.sim_event_with(components.EV_DELIVERED, r.owner, pools.nobody(), r.e, res, g.transform.data[pools.row(g.transform, r.e)].pos))
+			}
+		} else {
+			continue
+			// end of the line: the packet waits
+		}
+		m.belt_res[c] = -1
+		m.belt_amt[c] = num.zero()
+		m.belt_prog[c] = num.zero()
+	}
+	// producers and crafters
+	for r in recv {
+		let cr = pools.find(g.crafter, r.e)
+		if cr==none {
+			continue
+		}
+		let mt = pairs.the(r.mt)
+		if mt.out_res>=0 {
+			let it = pairs.the(cr)
+			it.out_timer += dt
+			if pairs.the(cr).out_timer>=mt.out_interval&&pairs.the(cr).out[mt.out_res]<num.times(mt.out_amount, 4) {
+				pairs.the(cr).out_timer = num.zero()
+				let it2 = pairs.the(cr)
+				let at = mt.out_res
+				it2.out[at] += mt.out_amount
+			}
+		}
+		if len(mt.craft_in)>0 {
+			var have = true
+			for a in mt.craft_in {
+				if pairs.the(cr).in_[a.res]<a.value_ {
+					have = false
+				}
+			}
+			var room = true
+			for a in mt.craft_out {
+				if pairs.the(cr).out[a.res]>=num.times(a.value_, 4) {
+					room = false
+				}
+			}
+			if have&&room {
+				let it = pairs.the(cr)
+				it.timer += dt*mech_society.mech_income_mult(g, r.e)
+				if pairs.the(cr).timer>=mt.craft_time {
+					pairs.the(cr).timer = num.zero()
+					for a in mt.craft_in {
+						let it2 = pairs.the(cr)
+						let at = a.res
+						it2.in_[at] -= a.value_
+					}
+					for a in mt.craft_out {
+						let it2 = pairs.the(cr)
+						let at = a.res
+						it2.out[at] += a.value_
+					}
+				}
+			}
+		}
+		// put one packet on a free adjacent belt that does not point back into this structure
+		let fp = pools.row(g.footprint, r.e)
+		if fp<0 {
+			continue
+		}
+		var res = -1
+		for k in 0..len(pairs.the(cr).out) {
+			if pairs.the(cr).out[k]>num.zero() {
+				res = k
+				break
+			}
+		}
+		if res<0 {
+			continue
+		}
+		var amount = mt.out_res==res ? mt.out_amount : num.zero()
+		for a in mt.craft_out {
+			if a.res==res {
+				amount = a.value_
+			}
+		}
+		amount = num.least(amount>num.zero() ? amount : pairs.the(cr).out[res], pairs.the(cr).out[res])
+		// ring around the footprint: top row, right column, bottom row, left column (fixed order)
+		let ring: [pairs.Pair[int, int]] = []
+		for x in g.footprint.data[fp].x..g.footprint.data[fp].x+g.footprint.data[fp].w {
+			push(ring, pairs.Pair { a: x, b: g.footprint.data[fp].y-1 })
+		}
+		for y in g.footprint.data[fp].y..g.footprint.data[fp].y+g.footprint.data[fp].h {
+			push(ring, pairs.Pair { a: g.footprint.data[fp].x+g.footprint.data[fp].w, b: y })
+		}
+		var x = g.footprint.data[fp].x+g.footprint.data[fp].w-1
+		while x>=g.footprint.data[fp].x {
+			push(ring, pairs.Pair { a: x, b: g.footprint.data[fp].y+g.footprint.data[fp].h })
+			x -= 1
+		}
+		var y = g.footprint.data[fp].y+g.footprint.data[fp].h-1
+		while y>=g.footprint.data[fp].y {
+			push(ring, pairs.Pair { a: g.footprint.data[fp].x-1, b: y })
+			y -= 1
+		}
+		for row in ring {
+			if !map_grid.inside(g_, row.a, row.b) {
+				continue
+			}
+			let c = map_grid.index(g_, row.a, row.b)
+			if dir_at[c]==0||m.belt_res[c]>=0 {
+				continue
+			}
+			let tx = row.a+bdx()[dir_at[c]]
+			let ty = row.b+bdy()[dir_at[c]]
+			if tx>=g.footprint.data[fp].x&&tx<g.footprint.data[fp].x+g.footprint.data[fp].w&&ty>=g.footprint.data[fp].y&&ty<g.footprint.data[fp].y+g.footprint.data[fp].h {
+				continue
+			}
+			// points back in
+			m.belt_res[c] = res
+			m.belt_amt[c] = amount
+			m.belt_prog[c] = num.zero()
+			let it = pairs.the(cr)
+			let at = res
+			it.out[at] -= amount
+			break
+		}
+	}
+}
+
+fn hash_logistics(g: game.Game, h: digest.Hasher) {
+	let m = game_core.state(g).mech
+	digest.narrow(h, 0x10C1)
+	for c in 0..len(m.belt_res) {
+		if m.belt_res[c]>=0 {
+			digest.narrow(h, c)
+			digest.signed_narrow(h, m.belt_res[c])
+			digest.number(h, m.belt_amt[c])
+			digest.number(h, m.belt_prog[c])
+		}
+	}
+}

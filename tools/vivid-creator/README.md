@@ -79,7 +79,7 @@ The package manifest is an open JSON file, for example:
 The three referenced file paths must be **relative to the manifest's folder**
 and cannot contain `..`. The loader uses the Nemi model import pipeline;
 GLB/glTF can include PBR textures and skeletons, FBX needs the optional
-`ufbx` build, OBJ supports a morph-only root/head reference without skinning.
+`fbx` module, OBJ supports a morph-only root/head reference without skinning.
 Imported image/albedo, normal, metallic-roughness, AO and emissive texture
 indices are preserved when installing VIVID skin/eye/hair BRDFs.
 
@@ -592,7 +592,7 @@ virtual bool gfx::Device::readTexturePixelAsync(
 ```
 
 It returns `false` on unsupported implementations. For now only
-`engine/gfx/metal/GfxMetal.mm` overrides it, using a Metal
+`engine/gfx/metal/fledge/MetalDevice.mm` overrides it, using a Metal
 texture-to-shared-buffer blit with a 256-byte padded row, asynchronous
 command-buffer completion, owner-thread callback on a later frame,
 and explicit **BGRA8 → canonical RGBA8** channel conversion.
@@ -745,7 +745,7 @@ GPU confirmation: the existing CPU BVH picker remains active.
 
 ### Renderer / texture compatibility
 
-The mask shader matches the ordinary ModelShaders alpha test only
+The mask shader matches the ordinary model shader's alpha test only
 when the conventional base-colour sampling path is representable.
 Custom ShaderGraph alpha, team blending, local AO/back-occlusion
 vertex-color overrides and missing base texture references still
@@ -1008,7 +1008,7 @@ read CPU morph positions from `Model::vertices`. Only topology,
 source IDs, immutable skin weight metadata, and current joint
 transforms are prepared on CPU.
 
-The new `kSculptGpuSourceExpandMSL` kernel reads the first three
+The new `sculpt_corners` kernel reads the first three
 IEEE754 float words from the **borrowed GPU ModelVertex[vertexID]**
 at the same 15×uint (= 60-byte) stride used by
 `GpuMorphMeshStream`. It applies the current source node world
@@ -1107,7 +1107,7 @@ material case. If every selected primitive uses **the same supported
 
 Implementation: `SculptGpuVertexSource::maskedSelection`,
 `maskBaseTexture`, `maskUniform`, `maskInputs`;
-`kSculptGpuSourceMaskExpandMSL`;
+`sculpt_masked_corners`;
 `SculptGpuIdPass::supportsActualGpuMaskedStream()`. The Creator checks
 that the additional native compute pipeline is available before
 recording; the CPU BVH authoring hit is not overwritten by the ID reply.
@@ -1135,7 +1135,7 @@ vertex displacement remain unfinished.
 
 Metal selected GPU triangle IDs now evaluate the same **three float4
 matrix rows per skin palette entry** used in
-`engine/render/ModelShaders.h` (`SKINNED` and non-baked path).
+`engine/render/shaders/model_draw.fdg` (`SKINNED` and non-baked path).
 `sculptGpuRendererSkinRows` packs one model-space joint
 `nodeWorld[joint] * inverseBind[joint]` into 48B
 `SculptGpuSkinRows`. The GPU kernels for both opaque 16B and

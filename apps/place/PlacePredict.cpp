@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include "apps/place/PlaceServer.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "engine/physics/Character.h"
 
 namespace nemi::place {
@@ -14,24 +15,12 @@ b3Vec3 mul(b3Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
 float dot(b3Vec3 a, b3Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 b3Vec3 vec(const replica::Value& v) { return {v.f[0], v.f[1], v.f[2]}; }
 b3Quat quat(const replica::Value& v) { return {{v.f[0], v.f[1], v.f[2]}, v.f[3]}; }
-b3Quat normalized(b3Quat q) {
-    float l = std::sqrt(dot(q.v, q.v) + q.s * q.s);
-    return l > 1e-6f ? b3Quat{mul(q.v, 1 / l), q.s / l} : b3Quat_identity;
-}
-// Angular velocity turning `from` into `to` over `seconds`.
-b3Vec3 spinBetween(b3Quat from, b3Quat to, float seconds) {
-    b3Quat d = b3MulQuat(to, b3Conjugate(from));
-    if (d.s < 0) d = {mul(d.v, -1), -d.s};
-    float s = std::sqrt(dot(d.v, d.v));
-    if (s < 1e-6f || seconds <= 0) return {0, 0, 0};
-    float angle = 2 * std::atan2(s, d.s);
-    return mul(d.v, angle / (s * seconds));
-}
-b3Quat integrate(b3Quat q, b3Vec3 w, float dt) {
-    float l = std::sqrt(dot(w, w));
-    if (l * dt < 1e-7f) return q;
-    return normalized(b3MulQuat(b3MakeQuatFromAxisAngle(mul(w, 1 / l), l * dt), q));
-}
+render::float3 f3(b3Vec3 v) { return {v.x, v.y, v.z}; }
+b3Vec3 b3(render::float3 v) { return {v.x, v.y, v.z}; }
+fledge::Turned turned(b3Quat q) { return {q.v.x, q.v.y, q.v.z, q.s}; }
+b3Quat b3(const fledge::Turned& q) { return {{q.x, q.y, q.z}, q.w}; }
+fledge::Stand stand(b3Vec3 at, b3Quat turn) { return {f3(at), turned(turn)}; }
+b3Quat normalized(b3Quat q) { return b3(fledge::unitTurn(turned(q))); }
 bool finite(b3Vec3 v, float limit) { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::abs(v.x) <= limit && std::abs(v.y) <= limit && std::abs(v.z) <= limit; }
 }
 
@@ -89,9 +78,7 @@ void PredictionWorld::record(const replica::Client& c, const Schema& schema, rep
             auto q = c.latest(id, Schema::kCharYaw).f;
             t.yaw = 2 * std::atan2(q[1], q[3]);
             if (fresh) t.prevYaw = t.yaw;
-            uint32_t span = t.tick - t.prevTick;
-            float dy = std::remainder(t.yaw - t.prevYaw, 6.2831853f);
-            t.yawRate = span > 0 && span <= 15 ? std::clamp(dy / float(span), -0.2f, 0.2f) : 0.0f;
+            t.yawRate = fledge::guessedTurn(t.yaw, t.prevYaw, int(std::min(t.tick - t.prevTick, 1000u)));
             t.spin = {0, 0, 0};
             continue;
         }
@@ -100,17 +87,15 @@ void PredictionWorld::record(const replica::Client& c, const Schema& schema, rep
         t.sleeping = c.latest(id, Schema::kBodySleeping).i != 0;
         t.density = std::clamp(c.latest(id, Schema::kBodyDensity).f[0], 0.01f, 100000.0f);
         t.friction = std::clamp(c.latest(id, Schema::kBodyFriction).f[0], 0.0f, 2.0f);
-        const b3Vec3& s = t.size;
-        float volume = t.shape == int(Shape::Box) ? s.x * s.y * s.z : t.shape == int(Shape::Sphere) ? 4.18879f * s.x * s.x * s.x
-                                                                       : 3.14159f * s.x * s.x * (2 * s.y + 1.33333f * s.x);
-        t.mass = std::max(0.01f, volume * t.density);
-        t.extent = t.shape == int(Shape::Box) ? 0.5f * std::sqrt(dot(s, s)) : t.shape == int(Shape::Sphere) ? s.x : s.y + s.x;
+        const auto bulk = fledge::bodyBulk(t.shape, f3(t.size), t.density);
+        t.mass = bulk.mass;
+        t.extent = bulk.extent;
         uint32_t span = t.tick - t.prevTick;
         if (t.sleeping || span == 0 || span > 30) { t.vel = {0, 0, 0}; t.spin = {0, 0, 0}; }
         else {
             float sec = float(span) * dt;
             t.vel = vec(c.latest(id, Schema::kBodyVelocity));   // the server's; differences of 1 cm positions are too noisy
-            t.spin = spinBetween(t.prevRot, t.rot, sec);
+            t.spin = b3(fledge::turnSpeed(turned(t.prevRot), turned(t.rot), sec));
             if (!finite(t.vel, 100) || !finite(t.spin, 100)) { t.vel = {0, 0, 0}; t.spin = {0, 0, 0}; }
         }
     }
@@ -125,26 +110,21 @@ void PredictionWorld::finishBodyReplay() {
     for (auto& [id,p] : proxies_) {
         if (!p.correcting) continue;
         p.correcting = false;
-        const auto delta = sub(p.before, scene_->position(p.handle));
-        if (dot(delta,delta) > 0.0001f) ++bodyStats_.corrections;
-        p.offset = add(p.offset,delta);
-        if (!finite(p.offset,3) || dot(p.offset,p.offset) > 9) {
-            p.offset = {};
-            p.offsetRot = b3Quat_identity;
-        } else {
-            p.offsetRot = normalized(b3MulQuat(b3MulQuat(p.offsetRot,p.beforeRot),
-                                               b3Conjugate(scene_->rotation(p.handle))));
-        }
+        const auto slip = fledge::slipped(stand(p.offset, p.offsetRot), stand(p.before, p.beforeRot),
+                                          stand(scene_->position(p.handle), scene_->rotation(p.handle)));
+        bodyStats_.corrections += slip.wrong;
+        p.offset = b3(slip.off.at);
+        p.offsetRot = b3(slip.off.turn);
     }
 }
 
 void PredictionWorld::advanceBodySmoothing(float dtMs) {
     if (displayRadius_ <= 0 || !(dtMs > 0)) return;
-    const float keep = std::exp2(-dtMs / 50.0f);
     for (auto& [id,p] : proxies_) {
         if (!p.simulated) continue;
-        p.offset = mul(p.offset,keep);
-        p.offsetRot = b3NLerp(b3Quat_identity,p.offsetRot,keep);
+        const auto off = fledge::slipFaded(stand(p.offset, p.offsetRot), dtMs);
+        p.offset = b3(off.at);
+        p.offsetRot = b3(off.turn);
     }
 }
 
@@ -155,14 +135,13 @@ bool PredictionWorld::bodyPose(const replica::Client& client, replica::ObjectId 
     if (it == proxies_.end()) return false;
     const Proxy& p = it->second;
     if (!p.simulated || p.incarnation != client.incarnation(id)) return false;
-    const auto pos = scene_->position(p.handle);
-    const auto d = sub(pos,centre);
-    if (!finite(pos,1e5f) || dot(d,d) >= displayRadius_*displayRadius_) return false;
-    // Fade back into the regular interpolation clock over the outer metre.
-    const float weight = std::min(1.0f, displayRadius_ - std::sqrt(dot(d,d)));
-    position = b3Lerp(vec(client.sample(id,Schema::kBodyPos)),add(pos,p.offset),weight);
-    rotation = b3NLerp(normalized(quat(client.sample(id,Schema::kBodyRot))),
-                       normalized(b3MulQuat(p.offsetRot,scene_->rotation(p.handle))),weight);
+    // Over the outer metre it goes over to the regular interpolation clock.
+    const auto sight = fledge::bodySight(stand(vec(client.sample(id, Schema::kBodyPos)), quat(client.sample(id, Schema::kBodyRot))),
+                                         stand(scene_->position(p.handle), scene_->rotation(p.handle)), stand(p.offset, p.offsetRot),
+                                         f3(centre), displayRadius_);
+    if (!sight.seen) return false;
+    position = b3(sight.stand.at);
+    rotation = b3(sight.stand.turn);
     return true;
 }
 
@@ -259,17 +238,12 @@ void PredictionWorld::rewind(b3Vec3 centre, float reach) {
             p.state.velocity = t.charVel;
             p.state.yaw = t.yaw;
             p.state.grounded = t.grounded;
-            float sp = std::sqrt(t.charVel.x * t.charVel.x + t.charVel.z * t.charVel.z);
-            bool run = sp > params_.walkSpeed + 0.2f;
-            float full = run ? params_.runSpeed : params_.walkSpeed;
-            b3Vec3 wish = full > 0 ? mul(b3Vec3{t.charVel.x, 0, t.charVel.z}, 1 / full) : b3Vec3{0, 0, 0};
-            float sy = std::sin(t.yaw), cy = std::cos(t.yaw);
+            const auto steps = fledge::guessedSteps(f3(t.charVel), t.yaw, params_.walkSpeed, params_.runSpeed);
             p.guess = {};
             p.guess.yaw = t.yaw;
-            p.guess.run = run;
-            p.guess.moveX = std::clamp(wish.x * cy - wish.z * sy, -1.0f, 1.0f);    // right = (cos, 0, -sin)
-            p.guess.moveZ = std::clamp(-wish.x * sy - wish.z * cy, -1.0f, 1.0f);   // forward = (-sin, 0, -cos)
-            if (sp < 0.3f) p.guess.moveX = p.guess.moveZ = 0;
+            p.guess.run = steps.run != 0;
+            p.guess.moveX = steps.right;
+            p.guess.moveZ = steps.ahead;
             p.yawRate = t.yawRate;
         }
         if (p.simulated) {   // back to the snapshot state (asleep if the server's body sleeps)
@@ -325,8 +299,9 @@ void PredictionWorld::advance() {
         if (p.simulated || p.ahead >= kMaxAheadTicks || (p.character && stepOthers)) continue;
         ++p.ahead;
         if (dot(p.vel, p.vel) < 1e-10f && dot(p.spin, p.spin) < 1e-10f) continue;
-        p.pos = add(p.pos, mul(p.vel, dt));
-        p.rot = integrate(p.rot, p.spin, dt);
+        const auto next = fledge::onward(stand(p.pos, p.rot), f3(p.vel), f3(p.spin), dt);
+        p.pos = b3(next.at);
+        p.rot = b3(next.turn);
         p.dirty = true;
         if (p.ahead == kMaxAheadTicks) { p.vel = {0, 0, 0}; p.spin = {0, 0, 0}; }   // hold from here
     }
@@ -336,13 +311,11 @@ void PredictionWorld::pushAction(const physics::CharacterState& st) {
     if (!pushTicks_.empty() && int32_t(tick_ - pushTicks_.back()) < int32_t(push_.cooldown)) return;
     pushTicks_.push_back(tick_);
     // PlaceServer::push: a mass-scaled impulse to the dynamic bodies in a sphere in front of the character.
-    float s = std::sin(st.yaw), c = std::cos(st.yaw);
-    b3Vec3 fwd{-s, 0, -c};
-    b3Vec3 centre = add(add(st.position, mul(fwd, push_.reach)), {0, params_.height * 0.5f, 0});
-    b3Vec3 dir{fwd.x * 0.94f, 0.34f, fwd.z * 0.94f};
+    const auto shove = fledge::shoveFrom(f3(st.position), st.yaw, push_.reach, params_.height);
+    const b3Vec3 dir = b3(shove.way);
     physics::QueryFilter f;
     f.mask = physics::kCategoryDynamic;
-    for (BodyHandle h : scene_->overlapSphere(centre, push_.radius, f)) {
+    for (BodyHandle h : scene_->overlapSphere(b3(shove.centre), push_.radius, f)) {
         auto o = byHandle_.find(h);
         if (o == byHandle_.end()) continue;
         Proxy& p = proxies_[o->second];

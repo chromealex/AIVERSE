@@ -1,0 +1,267 @@
+// One picture for a whole building: every triangle gets a place of its own on a square page, with its part of the pattern of its material
+// (engine/buildings/BuildingTextureAtlas.h), and the triangles of every room by material (engine/buildings/BuildingVisualGroups.h).
+//
+// GPU-TWIN: exempt. Made once for a building; the places depend on one another.
+use math
+
+const EDGE = 4 // pixels around a chart that repeat its border
+const _MOST = 128 // above every side of a chart, which are at most 65
+
+
+value struct PageChart {
+	u, v, du, dv: f32
+	wide, high, x, y: int // pixels, without the edge
+	material: int
+}
+
+value struct PagePlace {
+	u, v: f32
+}
+
+fn _size(du, dv: f32, density: int) -> f32 = min(f32(density), f32(63.0)/max(max(du, dv), f32(1e-6)))
+
+// The highest first, then the widest, equal ones in their order.
+fn _order(charts: [PageChart]) -> [int] {
+	let starts = array(_MOST*_MOST+1, 0)
+	for c in charts { starts[_rank(c)+1] += 1 }
+	for i in 0.._MOST*_MOST { starts[i+1] += starts[i] }
+	let out = array(len(charts), 0)
+	for i in 0..len(charts) {
+		let r = _rank(charts[i])
+		out[starts[r]] = i
+		starts[r] += 1
+	}
+	return out
+}
+fn _rank(c: PageChart) -> int = (_MOST-1-c.high)*_MOST+_MOST-1-c.wide
+
+fn _shelve(charts: [PageChart], order: [int], size: int) -> bool {
+	var x = 0
+	var y = 0
+	var row = 0
+	for i in order {
+		let wide = charts[i].wide+2*EDGE
+		let high = charts[i].high+2*EDGE
+		if x+wide>size {
+			x = 0
+			y += row
+			row = 0
+		}
+		if y+high>size { return false }
+		charts[i].x = x+EDGE
+		charts[i].y = y+EDGE
+		x += wide
+		row = max(row, high)
+	}
+	return true
+}
+
+// Three corners to a chart, whose material is there already. Sets the charts and the new corners and gives the side of the page; 0 if they
+// do not fit even with 4 pixels to a unit, -1 if a corner is too far away or no number.
+fn lay(corners: [PagePlace], charts: [PageChart], out: [PagePlace]) -> int {
+	for i in 0..len(charts) {
+		let a = corners[3*i]
+		let b = corners[3*i+1]
+		let c = corners[3*i+2]
+		for p in [a, b, c] { if !(abs(p.u)<=f32(100000.0)&&abs(p.v)<=f32(100000.0)) { return -1 } }
+		charts[i].u = min(min(a.u, b.u), c.u)
+		charts[i].v = min(min(a.v, b.v), c.v)
+		charts[i].du = max(max(a.u, b.u), c.u)-charts[i].u
+		charts[i].dv = max(max(a.v, b.v), c.v)-charts[i].v
+	}
+	for density in [32, 16, 8, 4] {
+		var area = 0
+		for i in 0..len(charts) {
+			let c = charts[i]
+			let scale = _size(c.du, c.dv, density)
+			charts[i].wide = max(2, int(math.ceilf(c.du*scale))+1)
+			charts[i].high = max(2, int(math.ceilf(c.dv*scale))+1)
+			area += (charts[i].wide+2*EDGE)*(charts[i].high+2*EDGE)
+		}
+		let order = _order(charts)
+		for size in [256, 512, 1024, 2048] {
+			if area>size*size||!_shelve(charts, order, size) { continue }
+			for i in 0..len(charts) {
+				for k in 0..3 { out[3*i+k] = _corner(charts[i], corners[3*i+k], f32(size)) }
+			}
+			return size
+		}
+	}
+	return 0
+}
+
+fn _corner(c: PageChart, p: PagePlace, size: f32) -> PagePlace {
+	let half = f32(0.5)
+	let u = c.du>f32(1e-7) ? (p.u-c.u)/c.du : half
+	let v = c.dv>f32(1e-7) ? (p.v-c.v)/c.dv : half
+	return PagePlace { u: (f32(c.x)+half+u*f32(c.wide-1))/size, v: (f32(c.y)+half+v*f32(c.high-1))/size }
+}
+
+fn fill(page: [u8], r, g, b, a: int) {
+	for i in 0..len(page)/4 {
+		page[4*i] = r
+		page[4*i+1] = g
+		page[4*i+2] = b
+		page[4*i+3] = a
+	}
+}
+
+value struct _Step {
+	near, far: int // of the pattern, which repeats
+	part: f64
+}
+
+// Where the pixels of one side of a chart look into a pattern of n pixels.
+fn _steps(low, wide: f32, many, n: int) -> [_Step] {
+	let out: [_Step] = []
+	for i in 0..many {
+		let at = f64(low+wide*f32(i)/f32(many-1))
+		let x = (at-math.floor(at))*f64(n)-0.5
+		let first = int(math.floor(x))
+		push(out, _Step { near: (first+n)%n, far: (first+1)%n, part: x-f64(first) })
+	}
+	return out
+}
+
+fn _byte(a, b, c, d: int, fx, fy: f64) -> int {
+	let gx = 1.0-fx
+	return int((f64(a)*gx+f64(b)*fx)*(1.0-fy)+(f64(c)*gx+f64(d)*fx)*fy+0.5)
+}
+
+// Paints the charts of one material on a page `size` wide with its pattern of n times n pixels.
+fn paint(page: [u8], size: int, charts: [PageChart], material: int, pattern: [u8], n: int) {
+	for c in charts {
+		if c.material!=material { continue }
+		let across = _steps(c.u, c.du, c.wide, n)
+		let down = _steps(c.v, c.dv, c.high, n)
+		for y in 0..c.high {
+			let one = down[y].near*n*4
+			let two = down[y].far*n*4
+			let fy = down[y].part
+			let row = ((c.y+y)*size+c.x)*4
+			for x in 0..c.wide {
+				let s = across[x]
+				let a = one+s.near*4
+				let b = one+s.far*4
+				let d = two+s.near*4
+				let e = two+s.far*4
+				let to = row+x*4
+				page[to] = _byte(int(pattern[a]), int(pattern[b]), int(pattern[d]), int(pattern[e]), s.part, fy)
+				page[to+1] = _byte(int(pattern[a+1]), int(pattern[b+1]), int(pattern[d+1]), int(pattern[e+1]), s.part, fy)
+				page[to+2] = _byte(int(pattern[a+2]), int(pattern[b+2]), int(pattern[d+2]), int(pattern[e+2]), s.part, fy)
+				page[to+3] = _byte(int(pattern[a+3]), int(pattern[b+3]), int(pattern[d+3]), int(pattern[e+3]), s.part, fy)
+			}
+			for x in 1..EDGE+1 {
+				for k in 0..4 {
+					page[row-4*x+k] = page[row+k]
+					page[row+4*(c.wide-1+x)+k] = page[row+4*(c.wide-1)+k]
+				}
+			}
+		}
+		// The edges above and below repeat the first and the last row.
+		let first = (c.y*size+c.x-EDGE)*4
+		let last = ((c.y+c.high-1)*size+c.x-EDGE)*4
+		for y in 1..EDGE+1 {
+			for i in 0..(c.wide+2*EDGE)*4 {
+				page[first-y*size*4+i] = page[first+i]
+				page[last+y*size*4+i] = page[last+i]
+			}
+		}
+	}
+}
+
+value struct RoomRange {
+	first, count: int // vertices
+	room: int // from 1 on
+}
+
+value struct RoomPart {
+	material: int
+	count: int // corners
+}
+
+value struct RoomGroup {
+	room, material: int
+	count: int
+}
+
+// The corners of `after` by room and material, where the same triangle of `before` tells the room; room 0 is the rest of the building. Fills
+// `out` and gives the groups in its order, or one group with a room below 0: -1 rooms share vertices, -2 a triangle belongs to two rooms or to
+// none, -3 a corner is not there.
+fn rooms(ranges: [RoomRange], vertices: int, parts: [RoomPart], materials: int, before, after: [int], limit: int, out: [int]) -> [RoomGroup] {
+	let owner = array(vertices, 0)
+	var many = 1
+	for r in ranges {
+		many = max(many, r.room+1)
+		for i in r.first..r.first+r.count {
+			if owner[i]!=0 { return _wrong(-1) }
+			owner[i] = r.room
+		}
+	}
+	let counts = array(many*materials, 0)
+	var at = 0
+	for p in parts {
+		for i in at/3..(at+p.count)/3 {
+			let x = before[3*i]
+			let y = before[3*i+1]
+			let z = before[3*i+2]
+			if x<0||y<0||z<0||x>=vertices||y>=vertices||z>=vertices||owner[x]!=owner[y]||owner[x]!=owner[z] { return _wrong(-2) }
+			for k in 0..3 { if after[3*i+k]<0||after[3*i+k]>=limit { return _wrong(-3) } }
+			counts[owner[x]*materials+p.material] += 3
+		}
+		at += p.count
+	}
+	let groups: [RoomGroup] = []
+	var first = 0
+	for i in 0..len(counts) {
+		let n = counts[i]
+		if n>0 { push(groups, RoomGroup { room: i/materials, material: i%materials, count: n }) }
+		counts[i] = first
+		first += n
+	}
+	at = 0
+	for p in parts {
+		for i in at/3..(at+p.count)/3 {
+			let g = owner[before[3*i]]*materials+p.material
+			let to = counts[g]
+			for k in 0..3 { out[to+k] = after[3*i+k] }
+			counts[g] = to+3
+		}
+		at += p.count
+	}
+	return groups
+}
+fn _wrong(why: int) -> [RoomGroup] = [RoomGroup { room: why, material: 0, count: 0 }]
+
+fn _blank(material: int) -> PageChart = PageChart { u: 0.0, v: 0.0, du: 0.0, dv: 0.0, wide: 0, high: 0, x: 0, y: 0, material }
+
+test "charts lie apart and repeat their borders" {
+	let corners: [PagePlace] = []
+	for i in 0..60 {
+		let s = f32(i%7+1)*f32(0.25)
+		for p in [vec2(0.0, 0.0), vec2(s, 0.0), vec2(0.0, 1.0)] { push(corners, PagePlace { u: p.x, v: p.y }) }
+	}
+	let charts = map(range(0, 60), i => _blank(i%2))
+	let out = map(corners, p => p)
+	assert lay(corners, charts, out)==512
+	assert all(out, p => p.u>f32(0.0)&&p.u<f32(1.0)&&p.v>f32(0.0)&&p.v<f32(1.0))
+	let page: [u8] = array(512*512*4, 7)
+	let pattern: [u8] = array(16*16*4, 0)
+	for i in 0..len(pattern) { pattern[i] = 100+i/4%100 }
+	paint(page, 512, charts, 1, pattern, 16)
+	let c = charts[1]
+	let at = (c.y*512+c.x)*4
+	assert page[at]!=7&&page[at-4*EDGE]==page[at]&&page[at-4*EDGE*512]==page[at]
+	let d = charts[0]
+	assert page[(d.y*512+d.x)*4]==7
+	assert lay([PagePlace { u: 1e9, v: 0.0 }, corners[0], corners[1]], [_blank(0)], out)==-1
+}
+
+test "triangles by room" {
+	let out = array(9, 0)
+	let parts = [RoomPart { material: 1, count: 6 }, RoomPart { material: 0, count: 3 }]
+	let g = rooms([RoomRange { first: 3, count: 3, room: 1 }], 9, parts, 2, range(0, 9), range(10, 19), 20, out)
+	assert len(g)==3&&g[0].room==0&&g[0].material==0&&g[2].room==1&&out[0]==16&&out[8]==15
+	let one = [RoomPart { material: 0, count: 6 }]
+	assert rooms([RoomRange { first: 3, count: 2, room: 1 }], 6, one, 1, range(0, 6), range(0, 6), 6, out)[0].room==-2
+}

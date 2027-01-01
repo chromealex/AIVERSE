@@ -1,7 +1,7 @@
 // Stage 104: real Renderer3D + SpectraFxSceneHost on production Metal RHI.
 // Compares four independently rendered offscreen scenes for two cameras,
 // verifies scene-depth occlusion and live reset, without FPS/RTS game code.
-// Production GfxMetal/Renderer3D/ParticleSystem are linked via nemi_runtime.
+// Production MetalDevice/Renderer3D/ParticleSystem are linked via nemi_runtime.
 // No AppKit window is created; PlatformMac's regular main calls nemiMain.
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>

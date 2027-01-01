@@ -1,0 +1,129 @@
+// Volumes of samples in packs (engine/fledge/volumes.fdg). The hashes are those of the files that the C++ before it wrote.
+use encoding
+use fixed
+use frames
+use linear
+use volumes
+
+fn _v(x, y, z: fixed.Q32) -> linear.Vec3 = linear.v3(x, y, z)
+
+fn _marks() -> frames.Marks {
+	let o = fixed.q32(0)
+	return frames.Marks { origin: _v(o, o, o), x: _v(fixed.ratio32(1, 2), o, o), y: _v(o, fixed.q32(1), o), z: _v(o, o, fixed.q32(2)) }
+}
+
+fn _field(kind: volumes.Kind) -> volumes.Field {
+	let l = volumes.Layout { size: volumes.Size { x: 33, y: 19, z: 17 }, channels: 2, frames: 3, kind, marks: _marks(), scale: 0.25, offset: -42.0 }
+	let wide = volumes.sample_bytes(kind)
+	let bytes: [u8] = []
+	for frame in 0..3 {
+		for z in 0..17 {
+			for y in 0..19 {
+				for x in 0..33 {
+					for c in 0..2 {
+						let n = x+3*y+7*z+61*frame+13*c
+						let raw = kind==F32 ? long(encoding.f32_bits(f64(n)-123.5)) : long(n-100)
+						for b in 0..wide { push(bytes, int(raw>>(8*b)&255)) }
+					}
+				}
+			}
+		}
+	}
+	return volumes.Field { layout: l, bytes }
+}
+
+fn _hash(b: [u8]) -> u64 {
+	var h: u64 = 14695981039346656037
+	for x in b { h = (h^u64(x))*1099511628211 }
+	return h
+}
+
+fn _stored(files: [volumes.File]) -> {str: [u8]} {
+	let all: {str: [u8]} = {}
+	for f in files { all[f.path] = f.bytes }
+	return all
+}
+
+fn _load(all: {str: [u8]}, path: str) -> [u8]! {
+	if !has(all, path) { fail("not there yet: "+path) }
+	return all[path]
+}
+
+fn _wrong[T](x: T!) -> bool {
+	if let y = x { return false } else e { return e!="" }
+}
+
+test "the files of a volume" {
+	let made = volumes.files(_field(I16))?
+	assert len(made)==58&&made[0].path=="volume/index.bin"&&len(made[0].bytes)==145
+	for row in [["volume/0/0/0_0_0.bin", "138e89b5c15d255d"], ["volume/0/1/0_0_1.bin", "c77dd9d64c838ed9"], ["volume/2/0/1_1_2.bin", "392387e691e47d5a"], ["volume/2/6/0_0_0.bin", "0c63ecf454595548"]] {
+		assert has(_stored(made), row[0])&&_hash(_stored(made)[row[0]])==_hex(row[1])
+	}
+}
+
+fn _hex(s: str) -> u64 {
+	var n: u64 = 0
+	for i in 0..len(s) { n = n*16+u64(s[i]<58 ? s[i]-48 : s[i]-87) }
+	return n
+}
+
+test "an index with marks in steps of 1/65536" {
+	let text = "564f4c310100000010000000210000001300000011000000020000000300000003000000000000000000000000000000000000000000000000008000000000000000000000000000000000000000000000000000000000000000000100000000000000000000000000000000000000000000000000000000000000020000000000000000000000d03f00000000000045c0"
+	let old: [u8] = []
+	for i in 0..len(text)/2 { push(old, int(_hex(slice(text, i*2, i*2+2)))) }
+	let l = volumes.read_index(old)?
+	let m = _marks()
+	assert l.marks.x==m.x&&l.marks.y==m.y&&l.marks.z==m.z&&l.scale==0.25&&l.offset==-42.0&&l.kind==I16&&l.size.y==19
+	for k in [0, 4, 8, 32] {
+		let bad = copy(old)
+		bad[k] = 9
+		assert _wrong(volumes.read_index(bad))
+	}
+}
+
+test "every kind of sample, every level, a small cache" {
+	for kind in [U8, I8, U16, I16, U32, I32, F32] {
+		let f = _field(kind)
+		let all = _stored(volumes.files(f)?)
+		let load: fn(str) -> [u8]! = path => _load(all, path)
+		let budget = 4096*volumes.stride(f.layout)
+		let r = volumes.reader(load, budget)?
+		assert r.loads==0&&_wrong(volumes.reader(load, budget-1))
+		for t in [0, 2, 0] {
+			for level in 0..volumes.levels(f.layout) {
+				let whole = volumes.frame(r, t, level, 1<<28)?
+				let s = whole.layout.size
+				for z in 0..s.z { for y in 0..s.y { for x in 0..s.x { for c in 0..2 { assert volumes.sample(whole, x, y, z, c, 0)?==volumes.sample(f, x<<level, y<<level, z<<level, c, t)? } } } }
+				assert whole.layout.marks.z.z==fixed.q32(2<<level)
+			}
+			for x in [0, 15, 16, 31, 32] { for c in 0..2 { assert volumes.sample_at(r, x, 16, 16, c, t, 0)?==volumes.sample(f, x, 16, 16, c, t)? } }
+		}
+		assert r.resident<=budget&&r.evictions>0&&r.hits>0
+		assert _wrong(volumes.frame(r, 0, 0, 128))&&_wrong(volumes.sample_at(r, 33, 0, 0, 0, 0, 0))&&_wrong(volumes.sample_at(r, 0, 0, 0, 2, 0, 0))
+		assert _wrong(volumes.frame(r, 3, 0, 1<<28))&&_wrong(volumes.frame(r, 0, volumes.levels(f.layout), 1<<28))
+	}
+}
+
+test "a part that comes later" {
+	let f = _field(I16)
+	let made = volumes.files(f)?
+	let all = _stored([made[0], made[len(made)-1]])
+	let r = volumes.reader(path => _load(all, path), 1<<20)?
+	assert volumes.sample_at(r, 0, 0, 0, 1, 2, 6)?==volumes.sample(f, 0, 0, 0, 1, 2)?&&_wrong(volumes.sample_at(r, 0, 0, 0, 0, 0, 0))
+	all[made[1].path] = made[1].bytes
+	assert volumes.sample_at(r, 0, 0, 0, 0, 0, 0)?==volumes.sample(f, 0, 0, 0, 0, 0)?&&r.loads==2
+}
+
+test "volumes that are none" {
+	let l = volumes.Layout { size: volumes.Size { x: 1, y: 1, z: 1 }, channels: 1, frames: 1, kind: I8, marks: _marks(), scale: 1.0, offset: 0.0 }
+	let f = volumes.Field { layout: l, bytes: [255] }
+	assert volumes.sample(f, 0, 0, 0, 0, 0)?==-1.0
+	f.bytes = []
+	assert _wrong(volumes.files(f))
+	f.bytes = [255]
+	l.size.x = 0
+	assert _wrong(volumes.files(f))
+	l.size.x = 1
+	l.marks = frames.Marks { origin: l.marks.origin, x: l.marks.x, y: l.marks.x, z: l.marks.z }
+	assert _wrong(volumes.files(f))
+}

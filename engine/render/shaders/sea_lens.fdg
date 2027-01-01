@@ -1,0 +1,205 @@
+// What the eye sees around the NEREID sea: rays, how far the ground is, and how high it lies over the sea at a point of the picture.
+//
+// All places are metres from the eye in the axes of the body. `depth` is the picture of the depth without the sea, `sheet` one of two things:
+// - a sheet of the ground, colour and height over the sea, 60000 where no ground is seen. It works at any distance;
+// - with the feature `sees` the picture of the scene of the engine without the sea, in its own light. Then the height comes from the depth.
+
+use colour
+use sea_space
+
+const SEES = feature("sees")
+
+struct Lens {
+	clip: mat4
+	wide: vec4 // half width and height of the view at one metre, shift of its middle
+	x: vec4 // axes of the lens; z points back
+	y: vec4
+	z: vec4
+	depth: vec4 // from a depth to units along z; w: metres in one
+	up: vec4 // w: height of the eye over the still sea
+	a: vec4 // level axes; w: radius of the sea
+	b: vec4 // w: a pixel at one metre
+	sun: vec4 // w: sine of its height
+	grid: vec4
+	size: vec4 // of the picture; sectors, rings
+	down: vec4 // daylight lost per metre of depth; w: water over the eye
+	lost: vec4 // light lost per metre of a ray; w, 1: the eye is under water
+	more: vec4 // 1: there is a sheet; 1: there are marks; 1: the learnt bed counts here; 1: there is wind
+	rows: vec4 // 1: pictures stand on their head; 1: no heights but those of the pictures
+	tint: vec4 // colour of the light that water throws back
+}
+
+// Between a place in a picture and the same place in the view, y up.
+fn rows(lens: Lens, uv: vec2) -> vec2 { return select(uv, vec2(uv.x, 1.0-uv.y), lens.rows.x>0.5) }
+
+fn ray(lens: Lens, uv: vec2) -> vec3 {
+	let s = (uv*2.0-1.0-lens.wide.zw)*lens.wide.xy
+	return normalize(lens.x.xyz*s.x+lens.y.xyz*s.y-lens.z.xyz)
+}
+
+fn along(lens: Lens, d: vec3) -> float { return max(-dot(d, lens.z.xyz), 0.0001) }
+
+// Where in the view a place is seen.
+fn seen_at(lens: Lens, p: vec3) -> vec2 {
+	return (vec2(dot(p, lens.x.xyz), dot(p, lens.y.xyz))/max(-dot(p, lens.z.xyz), 0.001)/lens.wide.xy+lens.wide.zw)*0.5+0.5
+}
+
+// Metres to what the depth of a picture shows along a ray; back: one less depth.
+fn far(lens: Lens, back, along: float) -> float {
+	if back<=0.0 { return 1e30 }
+	return sea_space.way(lens.depth.x/(back+lens.depth.y)/along)*lens.depth.w
+}
+
+fn back_at(depth: texture2d, i, last: ivec2) -> float { return 1.0-load(depth, clamp(i, ivec2(0), last)).x }
+
+// How far the ground is that a pixel sees. The depth of a plane is even across the picture, so it is mixed unless an edge runs there.
+fn ground_far(lens: Lens, depth: texture2d, uv: vec2, d: vec3) -> float {
+	let z = size(depth)
+	let at = uv*vec2(z)-0.5
+	let f = floor(at)
+	let q = at-f
+	let i = ivec2(f)
+	let h = vec4(back_at(depth, i, z-1), back_at(depth, i+ivec2(1, 0), z-1), back_at(depth, i+ivec2(0, 1), z-1), back_at(depth, i+ivec2(1, 1), z-1))
+	let low = min(min(h.x, h.y), min(h.z, h.w))
+	let high = max(max(h.x, h.y), max(h.z, h.w))
+	var b = mix(mix(h.x, h.y, q.x), mix(h.z, h.w, q.x), q.y)
+	if high>low*1.15 { b = select(select(h.w, h.z, q.x<0.5), select(h.y, h.x, q.x<0.5), q.y<0.5) }
+	return far(lens, b, along(lens, d))
+}
+
+// Height of the ground among four points of its sheet. A ray that meets the sea close under the horizon passes over the deep bed and sees no
+// ground at all: such points say nothing of a shore. -61 where all four are so: open sea.
+fn shore_mix(h: vec4, q: vec2) -> float {
+	let w = vec4((1.0-q.x)*(1.0-q.y), q.x*(1.0-q.y), (1.0-q.x)*q.y, q.x*q.y)*(1.0-step(vec4(50000.0), h))
+	let n = w.x+w.y+w.z+w.w
+	if n<0.001 { return -61.0 }
+	return dot(clamp(h, vec4(-60.0), vec4(60.0)), w)/n
+}
+
+// Does a point of the picture with ground of height h say anything of the water at `dist`? Not where no ground is seen, and not where land lies
+// far behind: the ray passes over the deep and meets an island, or its shallows, under the horizon. Nor land far before it, or a little before it
+// and high: a rock is no shore of the sea behind it.
+fn tells(lens: Lens, depth: texture2d, uv: vec2, h: float, d: vec3, dist: float) -> bool {
+	if h>50000.0 { return false }
+	if h<-90.0||dist>200000.0 { return true }
+	let z = size(depth)
+	let steep = max(-dot(d, normalize(lens.up.xyz*(lens.up.w+lens.a.w)+d*dist)), 0.002)
+	let t = far(lens, back_at(depth, ivec2(uv*vec2(z)), z-1), along(lens, d))
+	if h>0.0&&t<dist*select(0.85, 0.985, h>4.0) { return false }
+	return t<dist*1.05+max(-h, 0.0)*1.3/steep
+}
+
+// The ground of this very point of the picture stands far before the water at `dist`: there it hides the sea.
+fn land_before(lens: Lens, depth: texture2d, uv: vec2, d: vec3, dist: float) -> bool {
+	let z = size(depth)
+	return far(lens, back_at(depth, ivec2(uv*vec2(z)), z-1), along(lens, d))<dist*0.85
+}
+
+// No sheet of the ground: its height comes from the depth of the picture.
+fn depth_height(lens: Lens, depth: texture2d, at: ivec2) -> float {
+	let z = size(depth)
+	let i = clamp(at, ivec2(0), z-1)
+	let d = ray(lens, rows(lens, (vec2(i)+0.5)/vec2(z)))
+	let back = 1.0-load(depth, i).x
+	if back<=0.0000001 { return 60000.0 }
+	let t = far(lens, back, along(lens, d))
+	let c = dot(d, lens.up.xyz)*t
+	return lens.up.w+c+(t*t-c*c)/(2.0*lens.a.w)
+}
+
+fn sheet_at(lens: Lens, depth, sheet: texture2d, sheet_sampler: sampler, uv: vec2) -> vec4 {
+	let s = sample_level(sheet, sheet_sampler, uv, 0.0)
+	if SEES { return vec4(s.xyz, depth_height(lens, depth, ivec2(uv*vec2(size(depth))))) }
+	return s
+}
+
+// The heights at the four points around a place. xy of `at`: the first one, zw: the place among them.
+fn corners(depth, sheet: texture2d, uv: vec2) -> vec4 {
+	var z = size(sheet)
+	if SEES { z = size(depth) }
+	let at = uv*vec2(z)-0.5
+	return vec4(floor(at), at-floor(at))
+}
+
+fn corner_height(lens: Lens, depth, sheet: texture2d, i: ivec2) -> float {
+	if SEES { return depth_height(lens, depth, i) }
+	return load(sheet, clamp(i, ivec2(0), size(sheet)-1)).w
+}
+
+fn shore_at(lens: Lens, depth, sheet: texture2d, uv: vec2) -> float {
+	let at = corners(depth, sheet, uv)
+	let i = ivec2(at.xy)
+	let h = vec4(
+		corner_height(lens, depth, sheet, i),
+		corner_height(lens, depth, sheet, i+ivec2(1, 0)),
+		corner_height(lens, depth, sheet, i+ivec2(0, 1)),
+		corner_height(lens, depth, sheet, i+ivec2(1, 1)),
+	)
+	return shore_mix(h, at.zw)
+}
+
+struct Far {
+	sheet: vec4
+	shore: float
+}
+
+// Both far away, at metres `dist` along d: mixed only from points that say something of the shore there, see tells().
+fn sheet_far(lens: Lens, depth, sheet: texture2d, sheet_sampler: sampler, uv: vec2, d: vec3, dist: float) -> Far {
+	if SEES {
+		let s = sheet_at(lens, depth, sheet, sheet_sampler, uv)
+		if tells(lens, depth, uv, s.w, d, dist) { return Far { sheet: s, shore: shore_at(lens, depth, sheet, uv) } }
+		return Far { sheet: vec4(0.0, 0.0, 0.0, 60000.0), shore: -61.0 }
+	}
+	let z = size(sheet)
+	let at = uv*vec2(z)-0.5
+	let f = floor(at)
+	let q = at-f
+	var s = vec4(0.0)
+	var h = vec4(60000.0)
+	var n = float(0.0)
+	for i in 0..4 {
+		let c = clamp(ivec2(f)+ivec2(i&1, i>>1), ivec2(0), z-1)
+		let t = load(sheet, c)
+		if tells(lens, depth, (vec2(c)+0.5)/vec2(z), t.w, d, dist) {
+			let w = select(1.0-q.x, q.x, (i&1)==1)*select(1.0-q.y, q.y, i>1)
+			s += t*w
+			n += w
+			h[i] = t.w
+		}
+	}
+	if n<0.001 { return Far { sheet: vec4(0.0, 0.0, 0.0, 60000.0), shore: shore_mix(h, q) } }
+	return Far { sheet: s/n, shore: shore_mix(h, q) }
+}
+
+// shore_at() from points that say something of the water at `dist`.
+fn shore_far(lens: Lens, depth, sheet: texture2d, sheet_sampler: sampler, uv: vec2, d: vec3, dist: float) -> float {
+	let z = vec2(size(sheet))
+	let at = uv*z-0.5
+	let f = floor(at)
+	var h = vec4(60000.0)
+	for i in 0..4 {
+		let c = (clamp(f+vec2(float(i&1), float(i>>1)), vec2(0.0), z-1.0)+0.5)/z
+		let a = sheet_at(lens, depth, sheet, sheet_sampler, c).w
+		if tells(lens, depth, c, a, d, dist) { h[i] = a }
+	}
+	return shore_mix(h, at-f)
+}
+
+// The light a bed of this colour throws back; light: that falls on it. The picture of a scene has its own light in it already.
+// toned: that picture went through the curve of the display.
+fn bed_light(rgb, light: vec3, toned: bool) -> vec3 {
+	if !SEES { return rgb/3.14159*light }
+	if colour.HDR { return rgb }
+	let c = rgb*rgb
+	if !toned { return c }
+	let y = min(c, vec3(0.98))
+	let a = 2.51-2.43*y
+	let b = 0.03-0.59*y
+	return (sqrt(b*b+0.56*y*a)-b)/(2.0*a)
+}
+
+// Colour of the silt in thick water.
+fn murk_of(s: vec4) -> vec3 {
+	if !SEES&&s.w>-3000.0&&s.w<4.0 { return s.xyz }
+	return vec3(0.108, 0.107, 0.072)
+}

@@ -202,12 +202,12 @@ class TextureGraphGpuOwner {
     size_t residentRadianceBpp_=0;
     std::string gpuBcFormat_;
     bool gpuBcMipmaps_=false;
-    gfx::BufferHandle bcBuffer_{};std::vector<gfx::BufferHandle> bcMips_;std::vector<gfx::ComputeHandle> bcPipelines_;
+    gfx::BufferHandle bcBuffer_{};std::vector<gfx::BufferHandle> bcMips_;std::optional<bc_encode::GpuBcEncoder> bcEncoder_;
     size_t resultByteCount()const{return gpuBcFormat_.empty()?size_t(size_)*size_*(rawRadiance_?16u:4u):bc_encode::gpuBcBytes(size_,bc_encode::parseFormat(gpuBcFormat_),gpuBcMipmaps_);}
-    void releaseBc(gfx::Device& dev){if(bcBuffer_.valid())dev.destroyBuffer(bcBuffer_);for(auto h:bcMips_)if(h.valid())dev.destroyBuffer(h);for(auto h:bcPipelines_)if(h.valid())dev.destroyCompute(h);bcBuffer_={};bcMips_.clear();bcPipelines_.clear();}
-    bool ownsActiveResources()const{return buffer_.valid()||scratch_.valid()||compute_.valid()||secondCompute_.valid()||matSources_.has_value()||bcBuffer_.valid()||!bcMips_.empty()||!bcPipelines_.empty();}
+    void releaseBc(gfx::Device& dev){if(bcBuffer_.valid())dev.destroyBuffer(bcBuffer_);for(auto h:bcMips_)if(h.valid())dev.destroyBuffer(h);if(bcEncoder_)bcEncoder_->shutdown(dev);bcBuffer_={};bcMips_.clear();bcEncoder_.reset();}
+    bool ownsActiveResources()const{return buffer_.valid()||scratch_.valid()||compute_.valid()||secondCompute_.valid()||matSources_.has_value()||bcBuffer_.valid()||!bcMips_.empty()||bcEncoder_.has_value();}
     bool ownsResources()const{return ownsActiveResources()||idlePipelines_.size()!=0||matIdleBuffers_.bytes()!=0||matIdlePipelines_.size()!=0||!gpuCandidates_.empty();}
-    void abandonActive(){bcBuffer_={};bcMips_.clear();bcPipelines_.clear();matKeys_.clear();matDirty_.clear();textureRead_.reset();matActivePipelines_.clear();matLayout_.clear();matLastFence_=0;matSources_.reset();matSlots_.clear();matImageInputs_.clear();matImageBytes_=0;matNodes_.clear();matPacks_.clear();matSerial_=0;matBytes_=0;matEncoded_=false;sharedScratch_.invalidate();reusedScratch_=false;buffer_={};scratch_={};compute_={};secondCompute_={};read_.reset();fence_=0;capacity_=0;activeKey_={};activePlanAccepted_=false;idlePipelines_.abandon();inFlight_=false;}
+    void abandonActive(){bcBuffer_={};bcMips_.clear();bcEncoder_.reset();matKeys_.clear();matDirty_.clear();textureRead_.reset();matActivePipelines_.clear();matLayout_.clear();matLastFence_=0;matSources_.reset();matSlots_.clear();matImageInputs_.clear();matImageBytes_=0;matNodes_.clear();matPacks_.clear();matSerial_=0;matBytes_=0;matEncoded_=false;sharedScratch_.invalidate();reusedScratch_=false;buffer_={};scratch_={};compute_={};secondCompute_={};read_.reset();fence_=0;capacity_=0;activeKey_={};activePlanAccepted_=false;idlePipelines_.abandon();inFlight_=false;}
     void abandon(){matIdleKeys_.clear();matIdleLease_={};abandonActive();gpuCandidates_.clear();gpuAcceptedTextures_=0;matIdleBuffers_.abandon();matIdlePipelines_.abandon();matCacheDevice_=nullptr;matCacheProject_.clear();}
     void release(gfx::Device& dev,bool afterIdle=false){
         if(!clearGpuCandidates(dev,afterIdle))return;
@@ -494,24 +494,21 @@ class TextureGraphGpuOwner {
                 bcBuffer_=dev.createBuffer(bd);
                 // Pre-reserve every handle before allocation so ownership remains
                 // recoverable if a later compiler/encoder dispatch fails.
-                bcMips_.reserve(10);bcPipelines_.reserve(21);
-                auto create=[&](const std::string& code){
-                    const auto h=dev.createCompute({metal?code.c_str():nullptr,metal?nullptr:code.c_str(),"TextureGraph BC encoder/mip"});
-                    bcPipelines_.push_back(h);return h;
-                };
-                auto run=[&](gfx::ComputeHandle pipeline,gfx::BufferHandle dst,gfx::BufferHandle src,uint32_t count){
-                    const std::array<gfx::BufferHandle,1> in{src};
-                    if(!dispatchMaterializedPass(dev,pipeline,dst,std::span<const gfx::BufferHandle>(in),count,metal))throw std::runtime_error("GPU BC/mip dispatch rejected");
+                bcMips_.reserve(10);
+                bcEncoder_.emplace();
+                if(!bcEncoder_->initialize(dev))throw std::runtime_error("GPU BC encoder rejected");
+                auto check=[&](bool encoded){
+                    if(!encoded||!dev.gpuHealthy()||(metal&&!dev.computeDispatchSucceeded()))throw std::runtime_error("GPU BC/mip dispatch rejected");
                     ++passes_;
                 };
                 auto src=buffer_;size_t wordOffset=0;int n=size_;
                 for(;;){
-                    run(create(bc_encode::gpuBcSource(metal,n,format,wordOffset)),bcBuffer_,src,uint32_t(bc_encode::gpuBlockCount(n)));
+                    check(bcEncoder_->encode(dev,n,n,format,src,bcBuffer_,wordOffset));
                     wordOffset+=bc_encode::gpuBlockCount(n)*bc_encode::bytes(format)/4u;
                     if(!gpuBcMipmaps_||n==1)break;
                     const int next=std::max(1,n/2);bd.size=size_t(next)*next*4u;bd.label="TextureGraph BC mip scratch";
                     const auto mip=dev.createBuffer(bd);bcMips_.push_back(mip);
-                    run(create(bc_encode::gpuBcDownsampleSource(metal,n,kind==Kind::Color,kind==Kind::Normal)),mip,src,uint32_t(next*next));
+                    check(bcEncoder_->downsample(dev,n,n,kind==Kind::Color,kind==Kind::Normal,src,mip));
                     src=mip;n=next;
                 }
                 if(!queueRange(dev))throw std::runtime_error("GPU BC readback rejected");

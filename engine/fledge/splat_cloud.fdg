@@ -1,0 +1,443 @@
+// Clouds of soft points ("Gaussian splats") as scans have them. Each has a place, a size along three axes of its own (a standard deviation, in
+// metres), a turn, how much it covers, a colour, and up to 15 colours more by which it looks different from each side: the numbers of spherical
+// harmonics. Y is up, -Z is ahead. This is what the engine shows, never what a game decides by.
+// GPU-TWIN: exempt — an order is made once, when a cloud is loaded or converted.
+use encoding
+use spatial/curve
+
+const COLOUR: f32 = 0.2820948 // of the first of the harmonics
+const MOST = 67108864
+const MOST_DEGREE = 3
+
+// The numbers of a cloud: six lists of an engine, or one list `n` with one kind after another, so that an engine gets it at once. Then `room`
+// is for how many points it was made; the first `count` of each kind are in use.
+struct Cloud {
+	count, room: int
+	degree: int // of the harmonics, 0 to 3
+	smoothed: bool // made with a filter for sizes near a pixel
+	n: [f32]
+	places, sizes, turns, covers, colours, more: [f32]
+}
+
+fn more_of(degree: int) -> int {
+	return degree<=0 ? 0 : (degree+1)*(degree+1)-1
+}
+
+// The largest degree that has all its harmonics.
+fn degree_of(more: int) -> int {
+	return more>=15 ? 3 : more>=8 ? 2 : more>=3 ? 1 : 0
+}
+
+const _FAR: f32 = 3.4028235e38
+
+const _FIXED = 14 // numbers of a point without the harmonics
+
+fn cloud(count, degree: int) -> Cloud! {
+	let numbers = long(count)*(_FIXED+more_of(degree)*3)
+	if numbers>2147483000 { fail("the scan has too many points for one cloud") }
+	let n: [f32] = array(int(numbers), 0.0)
+	return Cloud { count: count, room: count, degree: degree, smoothed: false, n: n, places: n, sizes: n, turns: n, covers: n, colours: n, more: n }
+}
+
+// The points of lists that an engine has.
+fn of_lists(count, degree: int, smoothed: bool, places, sizes, turns, covers, colours, more: [f32]) -> Cloud {
+	return Cloud { count: count, room: 0, degree: degree, smoothed: smoothed, n: [], places: places, sizes: sizes, turns: turns, covers: covers, colours: colours, more: more }
+}
+
+// The points of a cloud in one list as six lists.
+fn apart(c: Cloud) -> Cloud {
+	let more = more_of(c.degree)*3
+	return of_lists(c.count, c.degree, c.smoothed, c.n[..c.count*3], c.n[size_at(c, 0)..size_at(c, c.count)], c.n[turn_at(c, 0)..turn_at(c, c.count)],
+		c.n[cover_at(c, 0)..cover_at(c, c.count)], c.n[colour_at(c, 0)..colour_at(c, c.count)], c.n[more_at(c, 0)..more_at(c, 0)+c.count*more])
+}
+
+// Where the numbers of point `i` begin.
+fn size_at(c: Cloud, i: int) -> int { return (c.room+i)*3 }
+
+fn turn_at(c: Cloud, i: int) -> int { return c.room*6+i*4 }
+
+fn cover_at(c: Cloud, i: int) -> int { return c.room*10+i }
+
+fn colour_at(c: Cloud, i: int) -> int { return c.room*11+i*3 }
+
+fn more_at(c: Cloud, i: int) -> int { return c.room*_FIXED+i*more_of(c.degree)*3 }
+
+fn set_turn(c: Cloud, i: int, q: vec4) {
+	let at = turn_at(c, i)
+	c.turns[at] = q.x
+	c.turns[at+1] = q.y
+	c.turns[at+2] = q.z
+	c.turns[at+3] = q.w
+}
+
+// All turns of length 1 with w not under 0; what is no turn becomes none.
+fn clean_turns(c: Cloud) {
+	let n = c.turns
+	let first = turn_at(c, 0)
+	for i in 0..c.count {
+		let x = n[first+i*4]
+		let y = n[first+i*4+1]
+		let z = n[first+i*4+2]
+		let w = n[first+i*4+3]
+		let size = x*x+y*y+z*z+w*w
+		let sign: f32 = w<0.0 ? -1.0 : 1.0
+		let part = sign/sqrt(size)
+		let good = size>1e-20&&size<=_FAR
+		let ax = x*part
+		let ay = y*part
+		let az = z*part
+		let aw = w*part
+		n[first+i*4] = good ? ax : 0.0
+		n[first+i*4+1] = good ? ay : 0.0
+		n[first+i*4+2] = good ? az : 0.0
+		n[first+i*4+3] = good ? aw : 1.0
+	}
+}
+
+// The first points as a cloud of their own.
+fn first_of(c: Cloud, count: int) -> Cloud! {
+	let out = cloud(count, c.degree)?
+	out.smoothed = c.smoothed
+	let more = more_of(c.degree)*3
+	_move(out.n, 0, c.n, 0, count*3)
+	_move(out.n, size_at(out, 0), c.n, size_at(c, 0), count*3)
+	_move(out.n, turn_at(out, 0), c.n, turn_at(c, 0), count*4)
+	_move(out.n, cover_at(out, 0), c.n, cover_at(c, 0), count)
+	_move(out.n, colour_at(out, 0), c.n, colour_at(c, 0), count*3)
+	_move(out.n, more_at(out, 0), c.n, more_at(c, 0), count*more)
+	return out
+}
+
+// Whether a harmonic changes its sign when x, y or z does: 1, 2 and 4.
+let _ODD = [2, 4, 1, 3, 6, 0, 5, 0, 2, 7, 2, 4, 1, 4, 1]
+
+// Mirrors axes: `by` has 1 or -1 for each. Turns stay turns, also for an odd number of mirrors.
+fn mirror(c: Cloud, by: vec3) {
+	if by.x==1.0&&by.y==1.0&&by.z==1.0 { return }
+	let both = by.x*by.y*by.z
+	let signs = [by.x, by.y, by.z]
+	let more = more_of(c.degree)
+	let odd: [f32] = array(more, 1.0)
+	for j in 0..more {
+		for k in 0..3 {
+			if (_ODD[j]>>k&1)!=0 { odd[j] *= signs[k] }
+		}
+	}
+	let turns = turn_at(c, 0)
+	let rest = more_at(c, 0)
+	let places = c.places
+	for i in 0..c.count {
+		places[i*3] *= by.x
+		places[i*3+1] *= by.y
+		places[i*3+2] *= by.z
+	}
+	let all = c.turns
+	let x = both*by.x
+	let y = both*by.y
+	let z = both*by.z
+	for i in 0..c.count {
+		all[turns+i*4] *= x
+		all[turns+i*4+1] *= y
+		all[turns+i*4+2] *= z
+	}
+	let others = c.more
+	for i in 0..c.count {
+		let at = rest+i*more*3
+		for j in 0..more {
+			let sign = odd[j]
+			others[at+j*3] *= sign
+			others[at+j*3+1] *= sign
+			others[at+j*3+2] *= sign
+		}
+	}
+}
+
+// Only the harmonics up to a degree.
+fn cut(c: Cloud, degree: int) {
+	let to = max(0, min(degree, c.degree))
+	if to==c.degree { return }
+	let had = more_of(c.degree)*3
+	let have = more_of(to)*3
+	let from = c.room*_FIXED
+	for i in 0..c.count { for k in 0..have { c.more[from+i*have+k] = c.more[from+i*had+k] } }
+	c.degree = to
+}
+
+// Removes points that cover nothing, have no size or are no numbers. How many; the others keep their order.
+fn drop_bad(c: Cloud) -> int {
+	let bad: [u8] = array(c.count, 0)
+	let more = more_of(c.degree)*3
+	let a = _mark(bad, c.covers, cover_at(c, 0), 1, true)
+	let b = _mark(bad, c.sizes, size_at(c, 0), 3, true)
+	let d = _mark(bad, c.places, 0, 3, false)
+	let e = _mark(bad, c.colours, colour_at(c, 0), 3, false)
+	let f = _mark(bad, c.more, more_at(c, 0), more, false)
+	if !(a||b||d||e||f) { return 0 }
+	var to = 0
+	var i = 0
+	while i<c.count {
+		if bad[i]!=0 {
+			i++
+			continue
+		}
+		var end = i+1
+		while end<c.count&&bad[end]==0 { end++ }
+		let run = end-i
+		if to!=i {
+			_move(c.places, to*3, c.places, i*3, run*3)
+			_move(c.sizes, size_at(c, to), c.sizes, size_at(c, i), run*3)
+			_move(c.turns, turn_at(c, to), c.turns, turn_at(c, i), run*4)
+			_move(c.covers, cover_at(c, to), c.covers, cover_at(c, i), run)
+			_move(c.colours, colour_at(c, to), c.colours, colour_at(c, i), run*3)
+			_move(c.more, more_at(c, to), c.more, more_at(c, i), run*more)
+		}
+		to += run
+		i = end
+	}
+	let gone = c.count-to
+	c.count = to
+	return gone
+}
+
+// Marks the points of which one of their `width` numbers is not finite, or not above 0 if they must be. Whether there are any.
+fn _mark(bad: [u8], n: [f32], from, width: int, above: bool) -> bool {
+	if _fine(n, from, len(bad)*width, above) { return false }
+	let low: f32 = above ? 1e-45 : -_FAR
+	for i in 0..len(bad) {
+		let at = from+i*width
+		var some = 0
+		for k in at..at+width {
+			let v = n[k]
+			some = some|(v>=low ? 0 : 1)|(v<=_FAR ? 0 : 1)
+		}
+		bad[i] = bad[i]|some
+	}
+	return true
+}
+
+// Whether numbers are all finite, and above 0 if they must be.
+fn _fine(n: [f32], from, count: int, above: bool) -> bool {
+	let low: f32 = above ? 1e-45 : -_FAR
+	var bad = 0
+	for i in from..from+count {
+		let v = n[i]
+		bad = bad|(v>=low ? 0 : 1)|(v<=_FAR ? 0 : 1)
+	}
+	return bad==0
+}
+
+fn _move(out: [f32], to: int, n: [f32], from, count: int) {
+	for k in 0..count { out[to+k] = n[from+k] }
+}
+
+const _C1: f32 = 0.4886025119029199
+let _C2: [f32] = [1.0925484305920792, -1.0925484305920792, 0.31539156525252005, -1.0925484305920792, 0.5462742152960396]
+let _C3: [f32] = [-0.5900435899266435, 2.890611442640554, -0.4570457994644658, 0.3731763325901154, -0.4570457994644658, 1.445305721320277, -0.5900435899266435]
+
+// The harmonics of the degrees from 1 to `degree` in a direction, into `out`.
+fn harmonics(d: vec3, degree: int, out: [f32]) {
+	let x = d.x
+	let y = d.y
+	let z = d.z
+	if degree>=1 {
+		out[0] = -_C1*y
+		out[1] = _C1*z
+		out[2] = -_C1*x
+	}
+	if degree<2 { return }
+	let xx = x*x
+	let yy = y*y
+	let zz = z*z
+	out[3] = _C2[0]*x*y
+	out[4] = _C2[1]*y*z
+	out[5] = _C2[2]*(2.0*zz-xx-yy)
+	out[6] = _C2[3]*x*z
+	out[7] = _C2[4]*(xx-yy)
+	if degree<3 { return }
+	out[8] = _C3[0]*y*(3.0*xx-yy)
+	out[9] = _C3[1]*x*y*z
+	out[10] = _C3[2]*y*(4.0*zz-xx-yy)
+	out[11] = _C3[3]*z*(2.0*zz-3.0*xx-3.0*yy)
+	out[12] = _C3[4]*x*(4.0*zz-xx-yy)
+	out[13] = _C3[5]*z*(xx-yy)
+	out[14] = _C3[6]*x*(xx-3.0*yy)
+}
+
+// Points are drawn in an order: near ones follow one another, 256 are a chunk, and in it those that show most come first, so that a chunk that is
+// far away draws only the first of them.
+const CHUNK = 256
+
+value struct SplatChunk {
+	x, y, z: f32
+	radius: f32 // around all its points, each with three times its largest size
+	first, count: int
+}
+
+fn chunks_of(count: int) -> int {
+	return (count+CHUNK-1)/CHUNK
+}
+
+fn _shows(c: Cloud, i: int) -> f32 {
+	let at = size_at(c, i)
+	let x = c.sizes[at]
+	let y = c.sizes[at+1]
+	let z = c.sizes[at+2]
+	return c.covers[cover_at(c, i)]*max(min(x, y), min(max(x, y), z))*max(x, max(y, z))
+}
+
+// How far a point reaches from the middle of a chunk.
+fn _far(c: Cloud, i: int, chunk: SplatChunk) -> f32 {
+	let x = c.places[i*3]-chunk.x
+	let y = c.places[i*3+1]-chunk.y
+	let z = c.places[i*3+2]-chunk.z
+	let size = size_at(c, i)
+	return sqrt(x*x+y*y+z*z)+3.0*max(c.sizes[size], max(c.sizes[size+1], c.sizes[size+2]))
+}
+
+// A little more, because numbers are rounded.
+fn _more(far: f32) -> f32 {
+	return far*1.0001+0.000001
+}
+
+// The radius of a chunk whose points follow one another.
+fn radius(c: Cloud, chunk: SplatChunk) -> f32 {
+	var far: f32 = 0.0
+	for i in chunk.first..chunk.first+chunk.count { far = max(far, _far(c, i, chunk)) }
+	return _more(far)
+}
+
+value struct Bounds {
+	low, high: vec3
+}
+
+fn bounds(c: Cloud) -> Bounds {
+	let places = c.places
+	var low = vec3(_FAR)
+	var high = vec3(-_FAR)
+	for i in 0..c.count {
+		let p = vec3(places[i*3], places[i*3+1], places[i*3+2])
+		low = min(low, p)
+		high = max(high, p)
+	}
+	return Bounds { low: low, high: high }
+}
+
+fn _cell(v, low, by: f32) -> int {
+	return int(min(max((v-low)*by, 0.0), 1023.0))
+}
+
+// The order to draw points in, into `order`, and the chunks. The same cloud always has the same one.
+fn arrange(c: Cloud, order: [int], chunks: [SplatChunk]) {
+	let count = c.count
+	if count==0 { return }
+	let places = c.places
+	let b = bounds(c)
+	let by = vec3(1023.0)/max(b.high-b.low, vec3(0.000001))
+	let keys: [long] = array(count, 0)
+	for i in 0..count {
+		let key = curve.morton3(_cell(places[i*3], b.low.x, by.x), _cell(places[i*3+1], b.low.y, by.y), _cell(places[i*3+2], b.low.z, by.z))
+		keys[i] = key<<32|long(i)
+	}
+	sort(keys)
+	let one: [long] = []
+	for k in 0..chunks_of(count) {
+		let first = k*CHUNK
+		let end = min(first+CHUNK, count)
+		while len(one)>end-first { pop(one) }
+		while len(one)<end-first { push(one, 0) }
+		for r in first..end { one[r-first] = _rank(_shows(c, int(keys[r]&long(0x7fffffff))), r-first) }
+		sort(one)
+		var low = vec3(1e30)
+		var high = vec3(-1e30)
+		for r in first..end {
+			let i = int(keys[first+int(one[r-first]&long(255))]&long(0x7fffffff))
+			order[r] = i
+			let p = vec3(places[i*3], places[i*3+1], places[i*3+2])
+			low = min(low, p)
+			high = max(high, p)
+		}
+		let middle = (low+high)*0.5
+		var chunk = SplatChunk { x: middle.x, y: middle.y, z: middle.z, radius: 0.0, first: first, count: end-first }
+		var far: f32 = 0.0
+		for r in first..end { far = max(far, _far(c, order[r], chunk)) }
+		chunk.radius = _more(far)
+		chunks[k] = chunk
+	}
+}
+
+// A number that is the smaller the more a point shows; those that show the same keep their order.
+fn _rank(shows: f32, at: int) -> long {
+	let bits = long(encoding.f32_bits(f64(shows)))
+	return (long(0xffffffff)-bits)<<8|long(at)
+}
+
+// Changes to a scan before it is written: only the points in a box that cover enough, another size, its lowest point on the ground at 0.
+value struct SplatEdit {
+	low, high: vec3
+	cover, size: f32
+	boxed, grounded: bool
+}
+
+// Points beside the box or with less cover go; how many. What stays is moved and sized.
+fn edit(c: Cloud, e: SplatEdit) -> int! {
+	if !(e.cover>=0.0&&e.cover<=1.0) { fail("minOpacity must be in [0,1]") }
+	if !(e.size>0.0)||e.size-e.size!=0.0 { fail("scale must be positive and finite") }
+	if e.boxed {
+		for k in 0..3 { if e.low[k]-e.low[k]!=0.0||e.high[k]-e.high[k]!=0.0||e.low[k]>e.high[k] { fail("crop requires ordered finite XYZ bounds") } }
+	}
+	for i in 0..c.count {
+		var stays = c.covers[cover_at(c, i)]>=e.cover
+		if e.boxed { for k in 0..3 { stays = stays&&c.places[i*3+k]>=e.low[k]&&c.places[i*3+k]<=e.high[k] } }
+		if !stays { c.covers[cover_at(c, i)] = 0.0 }
+	}
+	let gone = drop_bad(c)
+	if c.count==0 { fail("crop or opacity filter removed every splat") }
+	if !e.grounded&&e.size==1.0 { return gone }
+	let from: [f64] = [0.0, 0.0, 0.0]
+	if e.grounded {
+		let b = bounds(c)
+		from[0] = (f64(b.low.x)+f64(b.high.x))*0.5
+		from[1] = f64(b.low.y)
+		from[2] = (f64(b.low.z)+f64(b.high.z))*0.5
+	}
+	for i in 0..c.count {
+		let at = size_at(c, i)
+		for k in 0..3 {
+			let place = (f64(c.places[i*3+k])-from[k])*f64(e.size)
+			let size = f64(c.sizes[at+k])*f64(e.size)
+			if abs(place)>f64(_FAR)||size>f64(_FAR)||!(f32(size)>0.0) { fail("scale exceeds scan precision") }
+			c.places[i*3+k] = f32(place)
+			c.sizes[at+k] = f32(size)
+		}
+	}
+	return gone
+}
+
+test "points in chunks, mirrored twice, and edited" {
+	let c = cloud(300, 1)?
+	for i in 0..300 {
+		for k in 0..3 {
+			c.places[i*3+k] = f32((i*(k*2+7))%31)
+			c.sizes[size_at(c, i)+k] = 0.5
+			c.more[more_at(c, i)+k] = 1.0
+		}
+		c.covers[cover_at(c, i)] = f32(i%5)*0.25
+		set_turn(c, i, vec4(0.0, 3.0, 0.0, -4.0))
+	}
+	clean_turns(c)
+	assert abs(c.turns[turn_at(c, 9)+3]-0.8)<0.000001&&abs(c.turns[turn_at(c, 9)+1]+0.6)<0.000001
+	let was = copy(c.n)
+	mirror(c, vec3(1.0, -1.0, -1.0))
+	assert c.places[4]==-was[4]&&c.more[more_at(c, 0)]==-1.0
+	mirror(c, vec3(1.0, -1.0, -1.0))
+	for i in 0..len(was) { assert c.n[i]==was[i] }
+	let six = apart(c)
+	assert len(six.turns)==1200&&six.turns[4*9+3]==c.turns[turn_at(c, 9)+3]&&six.more[0]==1.0&&len(six.more)==2700
+	assert drop_bad(c)==60&&c.count==240&&c.places[0]==was[3]
+	let order: [int] = array(240, 0)
+	let chunks = array(1, SplatChunk { x: 0.0, y: 0.0, z: 0.0, radius: 0.0, first: 0, count: 0 })
+	arrange(c, order, chunks)
+	assert chunks[0].count==240&&chunks[0].radius>1.5&&c.covers[cover_at(c, order[0])]==1.0&&c.covers[cover_at(c, order[239])]==0.25
+	assert edit(c, SplatEdit { low: vec3(0.0), high: vec3(0.0), cover: 0.9, size: 2.0, boxed: false, grounded: true })?==180
+	assert c.count==60&&bounds(c).low.y==0.0&&c.sizes[size_at(c, 0)]==1.0
+}

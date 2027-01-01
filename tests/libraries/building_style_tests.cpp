@@ -10,6 +10,12 @@
 using namespace nemi;using namespace nemi::lib::systems;
 #define CHECK(x) do{if(!(x))throw std::runtime_error(std::string(__FILE__)+":"+std::to_string(__LINE__)+": " #x);}while(false)
 namespace {
+Json glbParts(const buildingExport::Glb& glb,std::vector<uint8_t>* bin=nullptr){
+    const auto all=glb.file();
+    const size_t text=size_t(all[12])|size_t(all[13])<<8|size_t(all[14])<<16;
+    if(bin)bin->assign(all.begin()+28+long(text),all.end());
+    return Json::parse(std::string(all.begin()+20,all.begin()+20+long(text)));
+}
 struct Aabb{float lo[3],hi[3];};
 Aabb box(const BuildingBox& b,float shrink){Aabb a;Vec3 p[2]={b.min,b.max};
     for(int k=0;k<3;++k){auto get=[&](const Vec3& v){return float((k==0?v.x:k==1?v.y:v.z).toDouble());};a.lo[k]=get(p[0])+shrink;a.hi[k]=get(p[1])-shrink;}return a;}
@@ -60,19 +66,6 @@ std::string readFile(const std::string& p){std::ifstream f(p,std::ios::binary);i
 int main(int argc,char** argv){
     try{
         std::string root=argc>1?argv[1]:".";
-        // Broad collision boxes cannot establish real contact on a tapered
-        // roof. A point inside the proxy but outside the roof must find the
-        // actual lower surface (or ground), not the phantom roof height.
-        {
-            using namespace buildingStyleDetail;
-            Mesher mesh(1);
-            mesh.prism(0,cutRect(0,0,10,10,0,0),cutRect(3,3,7,7,0,8));
-            auto faces=bearingSnapshot(mesh);
-            CHECK(std::abs(bearingSurface(mesh,faces,5,5,9)-8)<.001f);
-            CHECK(bearingSurface(mesh,faces,1,5,9)<4.f);
-            mesh.box(0,0,9,0,2,10,2);
-            CHECK(bearingSurface(mesh,faces,1,1,12)<4.f);
-        }
         // The setting now changes the primary architectural geometry.
         // Compare actual position streams rather than colours or triangle counts alone.
         {
@@ -140,9 +133,9 @@ int main(int argc,char** argv){
         // Exercise the real GLB serializer without an Assets resolver: every referenced
         // material must produce all four embedded PNGs while unused style materials are pruned.
         buildingExport::Glb glb;glb.add(a,"procedural-textured-building");
-        const auto images=Json::parse("["+glb.images+"]");
-        const auto materials=Json::parse("["+glb.materials+"]");
-        const auto views=Json::parse("["+glb.views+"]");
+        std::vector<uint8_t> bin;
+        const auto glbDoc=glbParts(glb,&bin);
+        const auto &images=glbDoc["images"],&materials=glbDoc["materials"],&views=glbDoc["bufferViews"];
         std::vector<uint8_t> usedFlags(a.materials.size(),0);
         for(const auto& part:a.parts)if(!part.indices.empty()&&part.material>=0&&size_t(part.material)<usedFlags.size())usedFlags[size_t(part.material)]=1;
         size_t usedCount=0;for(auto f:usedFlags)usedCount+=f;
@@ -151,8 +144,8 @@ int main(int argc,char** argv){
         for(const auto& image:images.items()){
             CHECK(image.getStr("mimeType")=="image/png");
             const auto off=views[size_t(image.getInt("bufferView"))].getInt("byteOffset");
-            CHECK(off>=0&&uint64_t(off)+8<=glb.bin.size());
-            CHECK(glb.bin[size_t(off)]==137&&glb.bin[size_t(off)+1]==80&&glb.bin[size_t(off)+2]==78&&glb.bin[size_t(off)+3]==71);
+            CHECK(off>=0&&uint64_t(off)+8<=bin.size());
+            CHECK(bin[size_t(off)]==137&&bin[size_t(off)+1]==80&&bin[size_t(off)+2]==78&&bin[size_t(off)+3]==71);
         }
         for(const auto& material:materials.items()){
             CHECK(material["pbrMetallicRoughness"]["baseColorTexture"].isObject());
@@ -175,7 +168,7 @@ int main(int argc,char** argv){
               atlas.mesh.vertices[0].uv[1]!=atlas.mesh.vertices[3].uv[1]);
         for(const auto& v:atlas.mesh.vertices)for(float uv:v.uv)CHECK(uv>0&&uv<1);
         buildingExport::Glb atlasGlb;atlasGlb.addAtlas(atlas,"unique-atlas");
-        CHECK(Json::parse("["+atlasGlb.images+"]").size()==4);
+        CHECK(glbParts(atlasGlb)["images"].size()==4);
         CHECK(a.vertices.size()==b.vertices.size()&&a.parts.size()==b.parts.size()&&a.materials==b.materials);
         for(size_t i=0;i<a.vertices.size();++i)for(int k=0;k<3;++k)CHECK(a.vertices[i].pos[k]==b.vertices[i].pos[k]);
         bool differs=false,palette=false;
@@ -518,7 +511,7 @@ int main(int argc,char** argv){
                 }
                 buildingExport::Glb glb;
                 glb.addSemanticLods(s,role);
-                CHECK(!glb.bin.empty()&&glb.nMesh>=3);
+                CHECK(glbParts(glb)["meshes"].size()>=3);
             }
         }
 

@@ -46,59 +46,44 @@ FixedQuaternion.h: bounded Q16 normalization, normalized Hamilton product, axis-
 
 FixedQuaternion.h adds normalized rotation inverse, shortest-arc SLERP with NLERP fallback, right-handed rotation basis conversion and look rotation (+Z forward/+Y up). Parallel up/forward rejected; approximate orthonormal basis required. No float or tests.
 
-FixedMatrix.h: row-major 3x3/4x4, column-vector convention, bounded multiply, transpose, TRS, affine point/direction transform and inverse TRS without shear. Near-zero scales rejected; no general inverse yet. Q16 only. No build/tests.
-
-FixedCurves.h: cubic Hermite and derivative, uniform Catmull–Rom, uniform cubic B-spline, sampled arc length table and distance-to-parameter lookup. Bounded Q16 coordinates, 1–4096 samples; approximate constant speed, not exact arc length. No builds/tests.
-
-FixedNumerical.h: bounded trapezoid quadrature, bracketed bisection (continuous function precondition, explicit convergence), scalar Euler/midpoint/RK4 ODE step and constant-step position Verlet. Callbacks return optional<Fixed>; deterministic Q16, quantization limits apply. No build/tests.
-
-FixedLinear.h: bounded Gauss-Jordan with partial pivoting, multiple RHS, general inverse, packed pivoted LU and determinant (nullopt on singular/near-singular or range rejection). Dimensions 1–16, Q16 rounding; no accuracy guarantee for ill-conditioned matrices. No tests.
-
-FixedLinear.h adds fxLUSolve (validated permutation and bounded substitutions), fxCholesky (exactly symmetric input, positive pivots), fxResidualInfinity (absolute Q16 residual, not relative error). Dimensions 1–16. No build/tests. QR and least squares remain.
-
-FixedQR.h: thin modified Gram-Schmidt QR, full-rank least squares (rows <=64, columns <=16), symmetric power iteration with caller seed and explicit eigenpair residual/convergence. Not a full eigensolver; Q16 conditioning limits apply. No build/tests.
+Matrices, systems of equations, curves and numerical integration are in the package `linear` of Fledge, in fixed.Q32: `linear` (vectors,
+quaternions, 3x3 and 4x4 matrices, placing and its inverse), `linear/solve` (LU, inverse, determinant, Cholesky, QR, least squares, the
+largest eigenvalue), `linear/curve` (Hermite, Catmull-Rom, B-spline, Bezier, length along a curve), `linear/numeric` (trapezoids, a root
+between two bounds, Euler, midpoint, Runge-Kutta, Verlet).
 
 ## Calibrating coordinate frames
 
-Include `engine/core/CoordinateFrames.h` and use the existing engine Fixed implementation.
-Choose a nonzero shared world ID. Keep one `nemi::frames::History` per frame in
-the host's state. World, object, device, image and anatomical frames use the same API.
-Use `Frame::aligned` for an axis-aligned length unit or `Frame::calibrate` with the
-world positions in millimetres of the local origin and the three positive unit points.
-These are absolute positions. For a voxel grid specify whether the origin is a voxel
-centre or corner in the importer. Axis steps encode scale, shear and handedness.
+`engine/fledge/frames.fdg`. Choose a world number from 1. Use `aligned` for axes along
+those of the world with a unit of length, or `calibrate` with the positions in
+millimetres of the local origin and of the three unit points. For a voxel grid say
+in the importer whether the origin is a voxel centre or corner.
 
-```cpp
-using namespace nemi;
-auto image = frames::Frame::calibrate(7, {{}, {0_fx, 1_fx, 0_fx},
-                                         {2_fx, 0_fx, 0_fx}, {0_fx, 0_fx, 3_fx}});
-auto object = frames::Frame::aligned(7, {}, units::Unit::Centimeter);
-if (image && object) {
-    auto point = image->mapTo(*object, {10_fx, 5_fx, 0_fx});
-    // Check point before use. This example gives (1, 1, 0) in centimetres.
+```fledge
+use fixed
+use frames
+use linear
+
+fn in_centimetres(image: frames.Frame, p: linear.Vec3) -> linear.Vec3? {
+	let zero = fixed.q32(0)
+	let object = frames.aligned(image.world, linear.v3(zero, zero, zero), "cm")?
+	return frames.between(image, object, p)
 }
 ```
 
-Use `Kind::Displacement` to omit translation. Normals require a separate inverse
-transpose. A different world ID, invalid calibration or out-of-range result returns
-an empty optional. The local coordinates, world coordinates and relative offsets
-are bounded by 2^20 per component. Each axis maximum absolute component must be
-in [16/65536, 16384] mm. The normalized inverse residual is limited to 16 Q16 steps
-per element and the recovered local unit landmarks to 32 steps per component.
-Errors can grow with distance. Check independent landmarks over the intended domain.
+`turned_to_world`, `turned_from_world` and `turned_between` leave the translation out.
+Normals require a separate inverse transpose. Another world, marks almost in one
+plane or a coordinate above 2^20 give none. Errors can grow with distance: check
+independent landmarks over the intended domain.
 
-Append strictly increasing ticks, at most 4096 entries per history. Query `at(tick)`
-for the last calibration effective at that tick. There is no implicit identity before
-the first tick. Persist `encode()` bytes with the host frame ID and check `restore()`
-before continuing. Version 1 stores tick, world ID and landmarks per record, rebuilding
-derived transforms on load. The enclosing store is responsible for integrity checks.
-Run CTest `^(physical_units|coordinate_frames)$` for the two foundation APIs.
+`History` keeps at most 4096 calibrations with rising ticks; `at(tick)` is the last one
+at or before the tick, none before the first. `encode` and `decode` save the marks only.
+Tests: `python3 tools/fledge/module_tests.py units frames recordings volumes`.
 
 ## Synchronized channels
 
-Use `engine/core/TimeSeries.h` and the [recording guide](../../../docs/time-series.md).
+Use `engine/fledge/recordings.fdg` and the [recording guide](../../../docs/time-series.md).
 Add each named source once with an explicit physical unit, microsecond offset and
-maximum interpolation gap. Check every record call. Pass nullopt for missing samples.
+maximum interpolation gap. Check every record call. Pass none for missing samples.
 Replay on the session clock and check Quality before consuming values. For Studio
 or MCP use `time_series_preview` with AITS1 text. Preserve the returned canonical
 recording for export. The preview has no filesystem or project mutations.

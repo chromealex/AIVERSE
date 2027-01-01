@@ -1,0 +1,501 @@
+load 
+state 2
+speak kid 1 0 1 0 0 -14.181 5.226|The gate is closed; go north.
+say narrator 0 0 5 0 0 0.293 13.428|Hello there, traveller.
+render 0.103
+update 
+speak guard 3 0 0 1 0 7.889 16.046|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+update 
+speak whisper 7 0 1 0 0 3.076 13.094|1995 and 7
+state 0
+line whisper 2|Привет.
+render 0.288
+who 7
+state 4
+render 0.149
+render 0.382
+state 3
+say guard 0 0 5 0 1 10.406 -2.688|Wait… what?
+captions 
+move 7 -7.993 -0.513
+update 
+speak nobody 2 0 0 0 1 16.947 10.030|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+say kid 0 5 0 0 0 8.040 -10.404|А
+silence 1 0.173
+captions 
+speak guard 1 1 0 0 0 -13.539 -14.034|Стой! Кто идёт?
+captions 
+speak kid 7 5 5 0 1 3.931 15.415|Срочно!
+update 
+line narrator 1|Срочно!
+who 1
+update 
+speak whisper 0 0 0 1 0 0.416 7.149|1995 and 7
+render 0.099
+update 
+line radio 2|Ёлка, щука — люди
+stop 3 0.019
+who 7
+who 3
+who 1
+who 3
+line guard 1|*Очень* важно: [pause 200] молчи.
+state 5
+render 0.387
+state 4
+render 0.291
+captions 
+speak nobody 7 1 0 0 0 -14.199 -5.618|1995 and 7
+update 
+speak nobody 7 99 0 0 0 5.578 12.927|Wait… what?
+state 5
+captions 
+say nobody 0 99 5 1 1 -16.848 -1.848|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+state 0
+say whisper 0 0 5 0 0 -2.806 -15.617|Второе.
+state 0
+silence 3 0.164
+silence 2 0.109
+update 
+say nobody 0 5 0 0 1 -11.840 2.712|Ёлка, щука — люди
+line radio 0|Мне 12 лет, а ему 40!
+render 0.246
+update 
+state 4
+state 3
+update 
+speak whisper 7 1 1 0 1 -12.347 0.027|1995 and 7
+update 
+speak guard 1 1 0 0 1 -8.303 -0.296|Ёлка, щука — люди
+captions 
+render 0.357
+line guard 0|Wait… what?
+update 
+render 0.286
+render 0.230
+who 1
+update 
+stop 2 0.047
+move 2 -2.053 6.612
+render 0.388
+say nobody 0 1 1 0 1 7.226 -19.183|Привет.
+render 0.458
+render 0.170
+load 
+speak guard 2 0 5 0 0 -13.380 -0.288|Wait… what?
+render 0.476
+who 3
+state 1
+speak whisper 3 0 5 0 1 -10.734 8.789|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+say radio 0 0 5 0 0 -18.799 9.026|Срочно!
+render 0.233
+speak nobody 1 1 0 0 0 6.513 11.749|Ёлка, щука — люди
+update 
+speak kid 7 0 1 0 1 -17.898 1.816|Привет.
+render 0.215
+render 0.346
+captions 
+speak radio 3 5 5 0 0 -5.210 -15.104|Срочно!
+speak narrator 7 1 1 0 1 9.562 -10.838|1995 and 7
+say guard 0 99 0 0 0 -3.075 -16.359|Мне 12 лет, а ему 40!
+state 5
+captions 
+speak whisper 3 0 1 0 0 5.879 -0.451|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+render 0.477
+render 0.234
+speak guard 0 0 0 0 1 -9.812 -1.281|Привет.
+who 7
+silence 1 0.122
+move 1 -6.559 -2.388
+captions 
+speak nobody 1 1 1 0 0 18.773 -5.266|ok
+render 0.057
+line radio 0|Второе.
+speak guard 2 0 5 0 0 8.403 6.845|1995 and 7
+update 
+state 5
+render 0.224
+stop 1 0.012
+line guard 1|Wait… what?
+speak radio 7 0 1 0 0 -14.881 11.008|Привет.
+render 0.062
+line guard 1|Wait… what?
+update 
+speak guard 7 5 0 0 0 10.817 -2.729|Второе.
+update 
+captions 
+speak nobody 0 0 5 0 0 -16.177 -13.861|ok
+update 
+silence 2 0.033
+line whisper 0|Привет.
+render 0.082
+render 0.411
+silence 7 0.059
+move 2 4.239 -0.815
+say kid 0 5 5 0 1 14.254 15.329|Стой! Кто идёт?
+captions 
+speak guard 2 99 0 0 1 -16.228 10.512|Мне 12 лет, а ему 40!
+who 3
+speak narrator 0 5 1 0 1 -8.093 -7.810|А
+line guard 0|А
+move 7 0.027 -6.810
+who 7
+silence 1 0.178
+update 
+who 3
+speak kid 7 99 0 0 0 -4.346 17.868|Стой! Кто идёт?
+render 0.347
+silence 3 0.125
+line guard 0|The gate is closed; go north.
+state 1
+render 0.437
+move 2 -1.938 -0.715
+captions 
+render 0.487
+render 0.430
+render 0.060
+silence 7 0.087
+say kid 0 0 0 1 1 -8.217 -6.476|Wait… what?
+speak kid 7 0 1 0 1 -5.870 15.792|Стой! Кто идёт?
+speak radio 1 5 5 0 0 13.189 12.264|The gate is closed; go north.
+update 
+render 0.404
+update 
+update 
+who 2
+captions 
+render 0.345
+render 0.360
+speak radio 1 0 0 0 1 14.901 0.700|Срочно!
+render 0.067
+line radio 1|Стой! Кто идёт?
+say whisper 0 99 0 0 0 -5.396 18.520|Ёлка, щука — люди
+render 0.054
+update 
+speak radio 0 1 0 0 1 17.637 -7.267|Ёлка, щука — люди
+speak whisper 7 5 5 0 0 -14.231 -18.204|Привет.
+say narrator 0 5 5 1 1 -10.504 19.457|Wait… what?
+update 
+render 0.193
+render 0.065
+render 0.127
+captions 
+update 
+render 0.147
+speak kid 1 1 0 0 1 -17.831 -18.551|*Очень* важно: [pause 200] молчи.
+render 0.130
+update 
+who 2
+state 5
+say whisper 0 1 5 0 1 -17.069 -7.181|А
+say nobody 0 0 0 0 1 -18.301 14.761|Hello there, traveller.
+captions 
+update 
+captions 
+captions 
+move 1 -4.288 -0.192
+move 7 8.792 1.080
+speak kid 0 5 5 0 0 16.447 -0.673|ok
+render 0.447
+silence 3 0.073
+update 
+render 0.496
+render 0.351
+who 2
+render 0.326
+move 2 1.348 -3.182
+line radio 0|Срочно!
+update 
+line nobody 2|Стой! Кто идёт?
+speak narrator 7 99 5 0 0 17.222 2.518|The gate is closed; go north.
+update 
+render 0.057
+update 
+speak guard 2 5 5 0 0 4.791 16.046|1995 and 7
+speak radio 7 5 0 0 1 -19.470 5.087|1995 and 7
+update 
+captions 
+state 2
+state 4
+render 0.273
+render 0.081
+speak kid 3 0 0 0 1 14.445 15.847|Hello there, traveller.
+say narrator 0 5 0 1 0 -3.298 -12.680|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+captions 
+state 0
+line narrator 1|The gate is closed; go north.
+speak whisper 2 1 0 0 1 -17.148 15.604|Привет.
+who 3
+captions 
+line nobody 2|Привет.
+captions 
+line guard 0|Стой! Кто идёт?
+render 0.143
+say whisper 0 5 5 0 1 -2.108 -4.470|Wait… what?
+who 3
+update 
+speak narrator 1 0 0 1 1 -15.426 -5.986|А
+captions 
+speak whisper 3 0 1 0 0 4.840 19.638|Стой! Кто идёт?
+update 
+say guard 0 0 5 0 0 -16.975 -13.532|Привет.
+update 
+update 
+line kid 1|*Очень* важно: [pause 200] молчи.
+speak guard 7 0 0 0 1 -7.076 -11.023|The gate is closed; go north.
+captions 
+speak guard 1 99 0 0 0 -9.863 6.833|1995 and 7
+update 
+update 
+move 3 6.581 -2.586
+update 
+state 3
+line kid 2|Привет.
+state 0
+line guard 1|Мне 12 лет, а ему 40!
+who 7
+who 3
+render 0.348
+silence 1 0.139
+say whisper 0 99 0 0 0 -1.362 -18.771|1995 and 7
+speak radio 1 99 0 0 0 -0.863 -13.238|Wait… what?
+speak radio 3 5 0 0 0 14.516 -14.228|Привет.
+render 0.202
+speak nobody 7 0 0 1 0 6.052 -12.806|The gate is closed; go north.
+captions 
+line narrator 0|ok
+who 1
+say guard 0 0 0 0 0 -3.875 6.386|Ёлка, щука — люди
+line narrator 1|ok
+render 0.234
+speak whisper 3 0 1 0 0 -16.933 -12.061|Wait… what?
+render 0.305
+speak narrator 7 99 1 0 1 19.765 12.932|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+speak guard 7 5 5 0 0 -4.362 -9.890|Стой! Кто идёт?
+render 0.230
+render 0.077
+line guard 1|Wait… what?
+render 0.473
+who 3
+render 0.497
+speak guard 7 0 1 0 1 18.617 -5.188|Hello there, traveller.
+render 0.104
+update 
+render 0.212
+update 
+update 
+who 7
+speak kid 0 0 0 0 1 -5.596 -8.984|Wait… what?
+say whisper 0 0 0 0 0 4.923 -2.126|Hello there, traveller.
+move 7 3.617 -0.814
+render 0.196
+speak whisper 7 99 5 0 0 4.359 0.760|1995 and 7
+line radio 0|Hello there, traveller.
+update 
+line guard 0|Второе.
+speak guard 7 0 0 0 0 -11.741 -15.636|Второе.
+update 
+render 0.467
+render 0.354
+line nobody 1|Wait… what?
+line nobody 1|Мне 12 лет, а ему 40!
+update 
+move 2 0.731 -8.411
+line narrator 2|Срочно!
+speak guard 0 0 1 0 0 15.421 -15.763|Hello there, traveller.
+render 0.237
+render 0.294
+captions 
+say radio 0 0 0 1 0 10.035 -3.157|А
+who 1
+render 0.315
+render 0.424
+render 0.226
+speak kid 1 99 0 0 1 18.894 8.497|ok
+render 0.086
+render 0.354
+captions 
+line nobody 0|Привет.
+captions 
+update 
+render 0.230
+speak whisper 7 99 0 1 0 -9.730 -3.135|Срочно!
+say kid 0 0 1 0 1 -13.711 12.617|Wait… what?
+line guard 0|А
+render 0.215
+update 
+say guard 0 0 0 0 0 -18.657 -14.338|1995 and 7
+render 0.207
+update 
+speak kid 0 1 1 1 0 -17.525 -17.315|Wait… what?
+say whisper 0 0 0 0 1 13.461 14.058|The gate is closed; go north.
+render 0.386
+render 0.360
+line narrator 0|Срочно!
+state 5
+update 
+render 0.275
+move 7 8.276 -2.309
+speak narrator 2 0 0 0 0 6.777 -9.744|Стой! Кто идёт?
+line guard 2|The gate is closed; go north.
+render 0.374
+captions 
+line nobody 0|Срочно!
+who 7
+update 
+who 1
+speak whisper 3 1 0 0 0 5.118 -13.016|Стой! Кто идёт?
+render 0.466
+update 
+render 0.141
+render 0.357
+state 5
+update 
+speak narrator 1 0 0 0 1 -5.914 -2.320|Второе.
+render 0.077
+speak kid 7 0 0 0 0 -1.613 -8.033|Мне 12 лет, а ему 40!
+speak nobody 2 0 0 0 0 -9.608 14.874|Wait… what?
+update 
+render 0.089
+speak kid 7 99 0 0 0 3.293 1.441|Wait… what?
+who 7
+render 0.282
+say narrator 0 0 0 0 0 19.443 -17.018|А
+update 
+move 7 -8.612 -8.402
+speak guard 7 99 5 0 1 13.352 -9.152|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+speak kid 7 5 0 1 1 -10.808 6.291|Мне 12 лет, а ему 40!
+speak kid 1 1 0 1 1 19.756 -15.949|*Очень* важно: [pause 200] молчи.
+update 
+move 3 -5.234 -7.917
+update 
+render 0.263
+who 2
+speak guard 2 5 1 0 0 10.530 15.692|Стой! Кто идёт?
+render 0.449
+line radio 2|Ёлка, щука — люди
+captions 
+render 0.430
+speak nobody 7 0 0 0 1 16.509 -0.548|*Очень* важно: [pause 200] молчи.
+speak nobody 3 99 1 0 0 -19.302 8.022|Hello there, traveller.
+move 2 -4.627 2.993
+who 7
+speak whisper 2 5 1 0 1 -0.755 -7.891|Привет.
+speak radio 7 5 5 0 1 -5.212 1.725|1995 and 7
+move 7 8.019 -3.675
+render 0.305
+render 0.263
+speak nobody 2 99 1 0 0 17.733 10.744|*Очень* важно: [pause 200] молчи.
+update 
+speak narrator 7 0 0 0 1 3.702 19.030|Стой! Кто идёт?
+update 
+speak narrator 1 0 5 0 0 -4.678 -0.944|Срочно!
+speak nobody 3 0 1 1 0 1.755 16.459|Привет.
+say whisper 0 5 5 0 1 -2.181 -8.136|Стой! Кто идёт?
+who 7
+render 0.363
+captions 
+update 
+speak narrator 2 5 1 0 1 2.279 18.122|А
+captions 
+who 3
+render 0.384
+render 0.403
+update 
+speak kid 7 0 5 0 0 17.090 10.294|ok
+state 5
+speak nobody 1 99 0 0 1 -4.640 -13.130|Стой! Кто идёт?
+update 
+who 7
+state 3
+speak nobody 2 5 0 0 0 -19.930 -9.715|*Очень* важно: [pause 200] молчи.
+update 
+render 0.467
+update 
+render 0.436
+line whisper 1|ok
+speak guard 7 5 5 0 1 18.743 -8.154|Мне 12 лет, а ему 40!
+update 
+stop 1 0.034
+speak guard 7 1 5 0 0 13.885 -4.191|ok
+move 3 -6.939 -0.564
+who 7
+move 1 -2.592 -4.458
+render 0.241
+render 0.177
+render 0.159
+captions 
+who 7
+render 0.251
+say kid 0 5 1 0 1 -18.745 5.455|Wait… what?
+captions 
+state 1
+captions 
+update 
+state 4
+state 3
+line guard 0|Срочно!
+render 0.450
+move 7 -8.195 -1.188
+render 0.485
+state 5
+speak guard 7 0 1 0 0 0.178 -17.623|Ёлка, щука — люди
+speak guard 0 99 0 0 0 -10.101 -9.289|Hello there, traveller.
+render 0.442
+render 0.191
+render 0.457
+state 1
+render 0.269
+move 7 -3.555 -1.946
+say nobody 0 1 5 0 1 -8.427 12.393|Второе.
+line whisper 2|ok
+render 0.457
+speak guard 7 1 1 1 0 -14.270 2.940|Ёлка, щука — люди
+move 3 3.260 -1.217
+silence 2 0.136
+say kid 0 99 5 0 1 -0.827 14.175|ok
+render 0.420
+say nobody 0 99 0 0 0 4.632 0.304|Hello there, traveller.
+render 0.123
+stop 2 0.072
+render 0.281
+stop 1 0.008
+render 0.323
+speak radio 0 99 1 1 1 -12.616 -9.156|*Очень* важно: [pause 200] молчи.
+speak kid 7 0 5 0 1 2.328 -5.347|Hello there, traveller.
+render 0.229
+speak nobody 3 0 0 0 0 18.179 -16.484|Мне 12 лет, а ему 40!
+speak radio 1 1 0 0 0 4.185 -7.916|ok
+line narrator 0|Hello there, traveller.
+say guard 0 0 5 0 1 12.216 -0.773|А
+render 0.068
+render 0.330
+state 5
+render 0.096
+update 
+speak radio 0 99 0 0 1 3.571 4.759|Wait… what?
+speak guard 1 0 1 0 1 -3.164 -16.370|Wait… what?
+update 
+update 
+speak nobody 0 1 0 1 0 2.422 -0.347|Стой! Кто идёт?
+state 0
+update 
+captions 
+update 
+speak nobody 7 1 0 0 0 14.974 -2.440|А
+update 
+update 
+update 
+captions 
+speak nobody 3 0 0 0 1 5.999 -13.098|[rate 1.3]Быстро бежим [pitch 0.8]и тихо.
+captions 
+captions 
+say guard 0 1 0 0 0 5.275 6.518|Стой! Кто идёт?
+update 
+captions 
+line narrator 0|Ёлка, щука — люди
+state 3
+render 0.474
+update 
+say narrator 0 5 5 0 1 2.763 -7.537|The gate is closed; go north.
+speak whisper 0 0 0 0 0 5.312 9.531|Hello there, traveller.

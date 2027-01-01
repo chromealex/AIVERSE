@@ -377,7 +377,7 @@ API void aiv_view(uint32_t target, float x, float y, float z, float distance, fl
 API void aiv_shake(float amount) { view.shake = std::min(1.5f, view.shake + amount); }
 API int aiv_effect(const char* name, const char* text) {
     fx::EffectDef def; std::vector<std::string> errors;
-    if (!fx::parseEffect(Json::parse(text), name, def, errors)) { for (const auto& e : errors) std::fprintf(stderr, "effect %s: %s\n", name, e.c_str()); return -1; }
+    if (!fx::parseEffectText(text, name, def, errors)) { for (const auto& e : errors) std::fprintf(stderr, "effect %s: %s\n", name, e.c_str()); return -1; }
     return effects.define(name, def);
 }
 API uint32_t aiv_play_effect(int effect, float x, float y, float z, float scale, uint32_t rgb) {

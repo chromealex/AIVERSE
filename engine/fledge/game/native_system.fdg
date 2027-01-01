@@ -1,0 +1,248 @@
+// NativeSystem.h and Native.cpp. Typed modules own their setup state,
+// legacy modules always write NativeStore. A setup-only installer has
+// no implicit tick. GPU-TWIN and SIMD exempt for serial setup metadata.
+use game/archive as ar
+use game/command as orders
+use game/rule_scripts as scripts
+use game/script_commands as cards
+use game/core_access as ops
+use game/crossing
+use game/digest
+use game/game
+use game/native
+use game/native_views as views
+use game/native_registry as reg
+use game/pools
+use game_data as data
+use game/native_fields as wire
+use game/pairs
+use game/persistent_ecs as saved
+use match_bytes
+use game/match_run as run
+use game/system_access as access
+
+fn legacy(a:access.Access?) -> access.Access! {
+	let out = access.named("")
+	if let d = a { access.include(out,d); out.stage = d.stage }
+	else { access.include(out,ops.native_ops(ops.ALL)?) }
+	out.ordered = true
+	return access.write_world(out,["NativeStore"])
+}
+
+fn command(r:run.Run,d:access.Access) -> ! {
+	if let a = r.command_access { access.include(a,d); return }
+	fail("native host has no command system")
+}
+
+// NativeSystem::installer owns no state or implicit tick. The callbacks
+// close over the installed ECS owners and are local to this one match.
+struct Installer {
+	setup:fn()->!
+	access:access.Access?
+	scripted:(fn(cards.ScriptCommandDef,orders.Command)->bool)?
+	viewer:(fn(int,[views.Body]))?
+	snapshot:(fn(int)->data.Node)?
+	inspect:(fn(pools.Entity,data.Node,data.Node))?
+}
+
+fn installer(x:reg.Context,version:long,logic:Installer) -> native.Entry! {
+	let id = x.id
+	let n = x.r.g.core.native
+	if x.r.ready||native.loaded(n,id) { fail("native module already registered") }
+	if logic.scripted!=none {
+		if x.r.command_access==none { fail("native host has no command system") }
+		if logic.access==none { fail("declare command access") }
+	}
+	let setup = logic.setup
+	setup()?
+	if let call = logic.scripted {
+		command(x.r,pairs.the(logic.access))?
+		x.s.native_orders[id] = (def,c)=>call(cards.detached(def),c)
+	}
+	if let show = logic.viewer {
+		n.scene.viewers[id] = show
+		n.declared[id] = get(n.declared,id,long(0))|native.HOOK_SCENE
+	}
+	if let read = logic.snapshot { n.views.snapshots[id] = read }
+	if let inspect = logic.inspect { n.views.inspectors[id] = inspect }
+	return native.Entry {id,version,command:x.command,config:data.write(x.config),fields:{},valid:(a,b)=>len(b)==0}
+}
+
+// Called once per activated script command owner. The workshop installer
+// keeps its state in the registered ECS pools rather than a scalar map.
+fn workshop(r:run.Run) -> ! {
+	let a = ops.native_ops(ops.WORLD)?
+	access.read(a,["PlayerInfo","Owner","Unit","ChronosSource","ParallaxPolicy","Transform","Mobile","Buffs","LaneWalker",
+		"polaris::Magnet","resonance::Resonator","umbra::Projection","NexusDamageLink","Footprint","InventoryComponent",
+		"Inventory","ItemBag","rules_actions::InterviewSlot","society::ForensicFile","society::Person","society::DisclosureScope"])
+	access.read_world(a,["PlayerRoster","GameState","ScriptCommandsConfig"])
+	access.write(a,["ActionCursor","Unit","Mobile","Orders","Combat","Transform","ChronosClip","TimeDouble","TimeOrigin",
+		"StructureState","PalimpsestHistory","TimeClaim","FoldPair","FoldBudget","CarryableDef","CarryObjectPose",
+		"MagnetGrip","ShadowHold","ResonanceDrive","GlyphGateCursor","GlyphBook","BridgeLaid","InventoryEquipment","systems::OathState","society::Contact"])
+	access.write_world(a,["NexusDamageCursor","GameState"])
+	a.structural = true
+	command(r,a)?
+}
+
+fn card(r:run.Run,id:str) -> ! {
+	let a = ops.native_ops(ops.MATCH|ops.UNITS|ops.WORLD)?
+	command(r,access.write_world(a,["native."+id+".State"]))?
+}
+
+fn tick(id:str,configured,waves:bool) -> access.Access! {
+	let state = "native."+id+".State"
+	if id=="income" { return ops.native_ops(ops.MATCH|ops.ECONOMY)? }
+	if configured {
+		let a = access.named("")
+		access.read(a,["PlayerInfo","PlayerEconomy"])
+		access.read_world(a,["PlayerRoster","SideRoster",state])
+		return access.write_world(a,["GameState"])
+	}
+	let a = ops.native_ops(waves ? ops.MATCH : ops.MATCH|ops.UNITS|ops.WORLD)?
+	return access.write_world(a,[state])
+}
+
+// Always fetch the current owner. Persistent ECS replaces it on load.
+struct Slot[T] { r:run.Run, id,key:str, value:T? }
+
+// The access label names the State type, separately from its wire schema.
+// The slot retains the match it belongs to across ECS replacements.
+fn _claim[T](r:run.Run,id,key:str,initial:T) -> Slot[T]! {
+	let me = r.g.core.native
+	if r.ready||id==""||key==""||has(me.resources,key)||has(me.persistent,id)||has(me.encoded,id) {
+		fail("native system already owns this resource type")
+	}
+	return Slot {r,id,key,value:initial}
+}
+
+fn current[T](slot:Slot[T]) -> T {
+	if let x = slot.value { return x }
+	pairs.stop("missing native system state")
+	return pairs.the(slot.value)
+}
+
+fn _assign[T](slot:Slot[T],v:T?) { slot.value = v }
+
+fn _validate[T](slot:Slot[T],check:fn(T)->str) -> str {
+	if let x = slot.value { return check(x) }
+	return "missing native system state"
+}
+
+// Audit the same field stream used by the resource owner. These samples
+// are requested only when the optional access audit is running.
+fn _persistent_sample[T](slot:Slot[T],io:fn(ar.Archive,T)->T,words:[long]) {
+	let a = ar.writer()
+	saved._write_one(a,slot.value,io)
+	if !a.ok { pairs.stop("invalid native resource sample") }
+	crossing.give_list_u8(words,a.data)
+}
+
+fn create[T](r:run.Run,id,key,schema:str,version:long,initial:T,fresh:fn()->T,
+		io:fn(ar.Archive,T)->T,check:fn(T)->str) -> Slot[T]! {
+	let me = r.g.core.native
+	if any(r.parts.all,s=>s.id==schema) {
+		fail("native system already owns this resource type")
+	}
+	let slot = _claim(r,id,key,initial)?
+	saved.resource(r.parts,schema,version,()=>slot.value,x=>_assign(slot,x),fresh,io)
+	saved.validator(r.parts,schema,()=>_validate(slot,check))
+	me.resources[key] = words=>_persistent_sample(slot,io,words)
+	me.persistent[id] = true
+	return slot
+}
+
+fn step[T](slot:Slot[T],a:access.Access,tick_:fn(game.Game,T)) {
+	let label = "native."+slot.id
+	let declared = access.named(label)
+	access.include(declared,a)
+	declared.stage = a.stage
+	access.write_world(declared,[slot.key])
+	push(slot.r.systems,run.System {name:label,always:false,access:declared,run:g=>tick_(g,current(slot))})
+}
+
+// Both routes share commandAccess. The regular dispatchers already
+// isolate the command and own script validation, cooldown and payment.
+fn bind_commands[T](slot:Slot[T],a:access.Access,direct:(fn(game.Game,T,orders.Command))?,
+		scripted:(fn(game.Game,T,cards.ScriptCommandDef,orders.Command)->bool)?) -> ! {
+	let r = slot.r
+	let id = slot.id
+	let me = r.g.core.native
+	let rules = scripts.of(r.g)
+	if r.ready||has(me.commands,id) { fail("invalid native command registration") }
+	if scripted!=none {
+		if rules==none||has(pairs.the(rules).native_orders,id) { fail("invalid native script command registration") }
+	}
+	let declared = access.include(access.named(""),a)
+	command(r,access.write_world(declared,[slot.key]))?
+	if let call = direct { me.commands[id] = c=>call(r.g,current(slot),c) }
+	if let call = scripted {
+		pairs.the(rules).native_orders[id] = (d,c)=>call(r.g,current(slot),cards.detached(d),c)
+	}
+}
+
+// The decoder builds a detached candidate. Pass it its own maps so even
+// a decoder that consumes its input cannot erase unrecognized wire fields.
+fn _stage[T](slot:Slot[T],v:wire.Projection,clone:fn(T)->T,encode:fn(T)->wire.Projection,
+		decode:fn(wire.Projection,T)->bool) -> (fn())? {
+	let candidate = clone(current(slot))
+	if decode(wire.clone(v),candidate)&&wire.same(v,encode(candidate)) { return ()=>_assign(slot,candidate) }
+	return none
+}
+
+fn _keep(c:wire.Codec,words:[long]) {
+	let project = c.project
+	let x = project()
+	let a = ar.writer()
+	if !wire.write(a,x.fields,x.arrays) { pairs.stop("invalid native snapshot") }
+	crossing.give_str(words,str(a.data))
+}
+
+fn _restore(c:wire.Codec,row:crossing.Row) {
+	let a = ar.reader(match_bytes.letters(crossing.take_str(row)))
+	let x = wire.empty()
+	if wire.read(a,x.fields,x.arrays)&&ar.left(a)==0 {
+		let stage = c.stage
+		if let apply = stage(x) { apply(); return }
+	}
+	pairs.stop("invalid native snapshot")
+}
+
+fn encoded[T](r:run.Run,id,key:str,initial:T,clone:fn(T)->T,encode:fn(T)->wire.Projection,
+		decode:fn(wire.Projection,T)->bool,hash_encoded:(fn(T,digest.Hasher))?) -> Slot[T]! {
+	let me = r.g.core.native
+	let slot = _claim(r,id,key,initial)?
+	let codec = wire.Codec {
+		project:()=>encode(current(slot)),stage:v=>_stage(slot,v,clone,encode,decode),hash_encoded:none
+	}
+	if let custom = hash_encoded { codec.hash_encoded = h=>custom(current(slot),h) }
+	me.resources[key] = words=>_keep(codec,words)
+	me.encoded[id] = codec
+	run.add_snapshot(r,words=>_keep(codec,words),row=>_restore(codec,row))
+	return slot
+}
+
+// Two-argument declarations pin a setting. Counters have inclusive limits.
+struct Scalar { key:str, value,low,high:long }
+fn setting(key:str,value:long) -> Scalar = Scalar {key,value,low:value,high:value}
+
+fn _valid(rows:[Scalar],incoming:{str:long}) -> bool {
+	if len(rows)!=len(incoming) { return false }
+	for x in rows {
+		if !has(incoming,x.key)||incoming[x.key]<x.low||incoming[x.key]>x.high { return false }
+	}
+	return true
+}
+
+fn scalars(id,config:str,version:long,cmd:int,fields:[Scalar],configured:bool) -> native.Entry! {
+	let out:{str:long} = {}
+	let rows:[Scalar] = []
+	var last = ""
+	for x in fields {
+		if x.key<=last { fail((configured ? "legacy" : "v1")+" scalar keys must be unique and sorted") }
+		if x.value<x.low||x.value>x.high { fail("invalid v1 scalar default") }
+		last = x.key
+		out[x.key] = x.value
+		push(rows,configured ? setting(x.key,x.value) : Scalar {key:x.key,value:x.value,low:x.low,high:x.high})
+	}
+	return native.Entry {id,config,version,command:cmd,fields:out,valid:(old,incoming)=>_valid(rows,incoming)}
+}

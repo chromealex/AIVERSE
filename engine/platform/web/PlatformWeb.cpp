@@ -6,222 +6,27 @@
 #include "../../gfx/GpuTier.h"
 #include "../../gfx/webgpu/WebGPU.h"
 #include "../GraphicsSettings.h"
+#include "../KeyNames.h"
 #include <algorithm>
+
+#include "fledge/Page.h"
 
 #include <emscripten.h>
 #include <emscripten/html5.h>
 
-#include <chrono>
-#include <cmath>
 #include <cstdlib>
-#include <cstring>
 #include <memory>
-#include <sys/stat.h>
-
-// ------------------------------------------------------------------ on-screen keyboard
-// Mobile browsers open their keyboard only for a focused editable element, so a transparent
-// <input> is placed over the UI field and focused. Its `input` events carry the final text after
-// IME composition (Cyrillic, CJK, autocorrect, swipe typing). The input always holds one sentinel
-// space: if it disappears the user pressed Backspace, anything after it is typed text.
-// Desktop browsers keep using the canvas key events (no hidden input, no double characters).
-EM_JS(void, nemi_web_text_input, (int show, float x, float y, float w, float h, int touch), {
-    var R = Module.nemiText || (Module.nemiText = {});
-    if (!R.el) {
-        var el = document.createElement('input');
-        el.type = 'text';
-        el.setAttribute('autocomplete', 'off'); el.setAttribute('autocorrect', 'off');
-        el.setAttribute('autocapitalize', 'off'); el.setAttribute('spellcheck', 'false');
-        el.setAttribute('enterkeyhint', 'done'); el.setAttribute('aria-hidden', 'true');
-        // 16px: iOS Safari zooms the page into inputs with a smaller font
-        el.style.cssText = 'position:fixed;opacity:0;font-size:16px;border:0;padding:0;margin:0;' +
-                           'background:transparent;color:transparent;caret-color:transparent;outline:none;z-index:-1';
-        var sentinel = function () { el.value = ' '; el.setSelectionRange(1, 1); };
-        var flush = function () {
-            var v = el.value;
-            if (v.length === 0) _nemi_web_key(8);
-            else for (var t of v.substring(1)) _nemi_web_char(t.codePointAt(0));
-            sentinel();
-        };
-        el.addEventListener('input', function (e) { if (!e.isComposing) flush(); });
-        el.addEventListener('compositionend', flush);
-        el.addEventListener('blur', function () { if (R.active) { R.active = false; _nemi_web_ended(); } });
-        var vv = window.visualViewport;
-        var report = function () {
-            var covered = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
-            _nemi_web_keyboard(R.active ? covered : 0);
-        };
-        if (vv) { vv.addEventListener('resize', report); vv.addEventListener('scroll', report); }
-        document.body.appendChild(el);
-        R.el = el; R.sentinel = sentinel; R.report = report;
-    }
-    var coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    if (show && (touch || coarse)) {
-        var r = Module.canvas.getBoundingClientRect();
-        var s = R.el.style;
-        s.left = (r.left + x) + 'px'; s.top = (r.top + y) + 'px';
-        s.width = Math.max(1, w) + 'px'; s.height = Math.max(1, h) + 'px';
-        R.active = true;
-        if (document.activeElement !== R.el) { R.el.focus({preventScroll: true}); R.sentinel(); }
-    } else if (!show && R.active) {
-        R.active = false;
-        R.el.blur();
-        Module.canvas.focus();
-        R.report();
-    }
-});
-// Safe area from CSS env(safe-area-inset-*) (needs viewport-fit=cover in the shell's meta tag).
-EM_JS(void, nemi_web_safe_area, (float* out), {
-    var p = Module.nemiSafeProbe;
-    if (!p) {
-        p = Module.nemiSafeProbe = document.createElement('div');
-        p.style.cssText = 'position:fixed;left:0;top:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
-            'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
-        document.body.appendChild(p);
-    }
-    var s = getComputedStyle(p);
-    HEAPF32[(out >> 2) + 0] = parseFloat(s.paddingLeft) || 0;
-    HEAPF32[(out >> 2) + 1] = parseFloat(s.paddingTop) || 0;
-    HEAPF32[(out >> 2) + 2] = parseFloat(s.paddingRight) || 0;
-    HEAPF32[(out >> 2) + 3] = parseFloat(s.paddingBottom) || 0;
-});
-
-// Clipboard. Writing works from a key/click handler; reading silently is forbidden, so Ctrl/Cmd+V
-// is held back until the browser's `paste` event hands over the text, then delivered to the game.
-EM_JS(void, nemi_web_clipboard_write, (const char* text), {
-    var s = UTF8ToString(text);
-    Module.nemiClip = s;
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(s).catch(function () {});
-});
-EM_JS(void, nemi_web_open_url, (const char* url), { window.open(UTF8ToString(url), '_blank', 'noopener'); });
-EM_JS(void, nemi_web_clipboard_init, (), {
-    document.addEventListener('paste', function (e) {
-        if (Module.nemiText && document.activeElement === Module.nemiText.el) return; // hidden input types it
-        var t = (e.clipboardData || window.clipboardData).getData('text') || "";
-        e.preventDefault();
-        _nemi_web_clip_begin();
-        for (var ch of t) _nemi_web_clip_char(ch.codePointAt(0));
-        _nemi_web_clip_end();
-    });
-});
-
-// Fullscreen with orientation lock; `fullscreenchange` keeps isFullscreen() honest (Esc, swipe).
-EM_JS(void, nemi_web_fullscreen, (int on, const char* orientation), {
-    var o = UTF8ToString(orientation);
-    var el = document.documentElement;
-    if (!Module.nemiFsInit) {
-        Module.nemiFsInit = true;
-        var onChange = function () { _nemi_web_fullscreen_changed((document.fullscreenElement || document.webkitFullscreenElement) ? 1 : 0); };
-        document.addEventListener('fullscreenchange', onChange);
-        document.addEventListener('webkitfullscreenchange', onChange);
-    }
-    if (on) {
-        var req = el.requestFullscreen ? el.requestFullscreen({navigationUI: 'hide'}) : el.webkitRequestFullscreen ? el.webkitRequestFullscreen() : null;
-        Promise.resolve(req).then(function () {
-            if (o !== 'any' && screen.orientation && screen.orientation.lock) screen.orientation.lock(o).catch(function () {});
-        }).catch(function (err) { console.warn('fullscreen refused: ' + err); });
-    } else if (document.fullscreenElement || document.webkitFullscreenElement) {
-        if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock();
-        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    }
-});
-
-// userDataDir() on IndexedDB: load, then start the game; flush periodically and on page hide.
-// One flush at a time: a request during a flush runs once it ends, so the last writes are still saved
-// and Emscripten does not warn about overlapping syncfs calls when frames are slow.
-EM_JS(void, nemi_web_storage_init, (const char* path), {
-    var dir = UTF8ToString(path);
-    try { FS.mkdir(dir); } catch (e) {}
-    try { FS.mount(IDBFS, {}, dir); } catch (e) { console.warn('IDBFS unavailable, saves are per-session: ' + e); }
-    FS.syncfs(true, function (err) {
-        if (err) console.warn('loading saved data failed: ' + err);
-        var syncing = false, again = false;
-        Module.nemiSync = function () {
-            if (syncing) { again = true; return; }
-            syncing = true;
-            FS.syncfs(false, function (e) {
-                syncing = false;
-                if (e) console.warn('saving data failed: ' + e);
-                if (again) { again = false; Module.nemiSync(); }
-            });
-        };
-        setInterval(Module.nemiSync, 5000);
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'hidden') Module.nemiSync(); });
-        window.addEventListener('pagehide', Module.nemiSync);
-        _nemi_web_start();
-    });
-});
-EM_JS(void, nemi_web_storage_sync, (), { if (Module.nemiSync) Module.nemiSync(); });
-
-// JavaScript plugins: window.NemiPlugins.register(name, { init(config), products(args), ... }).
-// Methods may return a value or a Promise; a rejected Promise / thrown error is a failed call.
-// The shell defines a small NemiPlugins stub so plugin scripts can load before the engine.
-EM_JS_DEPS(nemi_web_plugins, "$stringToNewUTF8");
-EM_JS(void, nemi_web_plugins_init, (), {
-    var R = window.NemiPlugins = window.NemiPlugins || {};
-    R.plugins = R.plugins || {};
-    R.register = R.register || function (name, impl) { R.plugins[name] = impl; };
-    var queued = R.queue || [];
-    R.emit = function (plugin, event, data) {
-        var s = function (v) { return stringToNewUTF8(String(v)); };
-        _nemi_web_plugin_event(s(plugin), s(event), s(JSON.stringify(data === undefined ? {} : data)));
-    };
-    R.queue = [];
-    queued.forEach(function (e) { R.emit(e[0], e[1], e[2]); });
-});
-EM_JS(int, nemi_web_plugin_available, (const char* name), {
-    var R = window.NemiPlugins;
-    return R && R.plugins && R.plugins[UTF8ToString(name)] ? 1 : 0;
-});
-EM_JS(void, nemi_web_plugin_call, (const char* name, const char* method, const char* args, double id), {
-    var n = UTF8ToString(name), m = UTF8ToString(method), a = UTF8ToString(args);
-    var reply = function (ok, text) { _nemi_web_plugin_reply(id, ok ? 1 : 0, stringToNewUTF8(text)); };
-    Promise.resolve().then(function () {
-        var p = window.NemiPlugins.plugins[n];
-        if (!p) throw new Error("plugin '" + n + "' is not in this build");
-        if (typeof p[m] !== "function") {
-            if (m === "init" || m === "lifecycle") return null; // optional
-            throw new Error(n + ": unknown method " + m);
-        }
-        return p[m](JSON.parse(a || "{}"));
-    }).then(function (res) {
-        reply(true, JSON.stringify(res === undefined ? null : res));
-    }, function (err) {
-        reply(false, err && err.message ? err.message : String(err));
-    });
-});
-
-EM_JS(int, nemi_web_text_focused, (), {
-    return Module.nemiText && Module.nemiText.el && document.activeElement === Module.nemiText.el ? 1 : 0;
-});
 
 namespace nemi::platform {
+namespace page = web::page;
+
 bool setCursorImage(const uint8_t* pixels, int w, int h, int x, int y) {
     if (pixels && (w < 1 || h < 1 || w > 256 || h > 256 || x < 0 || y < 0 || x >= w || y >= h)) return false;
-    EM_ASM({
-        if (!$0) { Module.canvas.style.cursor = ""; return; }
-        var surface = document.createElement("canvas");
-        surface.width = $1; surface.height = $2;
-        var ctx = surface.getContext("2d");
-        var img = ctx.createImageData($1,$2);
-        img.data.set(HEAPU8.subarray($0,$0+$1*$2*4));
-        ctx.putImageData(img,0,0);
-        Module.canvas.style.cursor = "url(" + surface.toDataURL() + ") " + $3 + " " + $4 + ", auto";
-    }, pixels,w,h,x,y);
+    page::setPointer(pixels, w, h, x, y);
     return true;
 }
-bool pointerLocked() { EmscriptenPointerlockChangeEvent status{}; return emscripten_get_pointerlock_status(&status) == EMSCRIPTEN_RESULT_SUCCESS && status.isActive; }
-bool setPointerLock(bool enabled) {
-    if (!enabled) return emscripten_exit_pointerlock() == EMSCRIPTEN_RESULT_SUCCESS;
-    return EM_ASM_INT({
-        const canvas = Module.canvas;
-        if (!document.hasFocus() || !canvas.requestPointerLock) return 0;
-        try {
-            const request = canvas.requestPointerLock();
-            if (request && request.catch) request.catch(() => {});
-            return 1;
-        } catch (_) { return 0; }
-    }) != 0;
-}
+bool pointerLocked() { return page::pointerLocked(); }
+bool setPointerLock(bool enabled) { return page::lockPointer(enabled); }
 
 using detail::state;
 
@@ -244,37 +49,7 @@ constexpr double kContextLostNoticeMs = 4000.0;
 void showContextLostNotice(bool show) {
     if (g_contextLostNotice == show) return;
     g_contextLostNotice = show;
-    EM_ASM({
-        var id = "nemi-context-lost";
-        var old = document.getElementById(id);
-        if (!$0) { if (old) old.remove(); return; }
-        if (old) return;
-        var ru = (navigator.language || "").toLowerCase().indexOf("ru") === 0;
-        var d = document.createElement("div");
-        d.id = id;
-        d.setAttribute("role", "alert");
-        d.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;" +
-            "justify-content:center;padding:24px;background:#111418;color:#e8eaed;" +
-            "font:16px/1.5 system-ui,sans-serif;text-align:center";
-        var box = document.createElement("div");
-        box.style.maxWidth = "420px";
-        var h = document.createElement("div");
-        h.style.cssText = "font-size:20px;font-weight:600;margin-bottom:8px";
-        h.textContent = ru ? "Сбой видеодрайвера"
-                           : "Graphics driver error";
-        var t = document.createElement("div");
-        t.textContent = ru ? "Браузер отключил WebGL. " +
-                             "Перезапустите браузер и откройте игру снова."
-                           : "The browser turned off WebGL. Restart the browser and open the game again.";
-        var b = document.createElement("button");
-        b.textContent = ru ? "Перезагрузить" : "Reload";
-        b.style.cssText = "margin-top:16px;padding:8px 20px;font:inherit;border:0;border-radius:6px;" +
-            "background:#3b82f6;color:#fff;cursor:pointer";
-        b.onclick = function() { location.reload(); };
-        box.appendChild(h); box.appendChild(t); box.appendChild(b);
-        d.appendChild(box);
-        document.body.appendChild(d);
-    }, show ? 1 : 0);
+    page::showTrouble(show);
 }
 #if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
 // Read-only counters for the opt-in browser recovery probe.
@@ -300,150 +75,62 @@ EM_BOOL onWebGLContextRestored(int, const void*, void*) {
     return EM_TRUE;
 }
 
-uint8_t g_pasteMods = kModCtrl;
-std::string g_pasteText;
 detail::FrameClock g_clock; // rAF stops in hidden tabs; the clamp keeps the first frame back sane
 const char* kCanvas = "#canvas";
 
-uint8_t modsOf(bool shift, bool ctrl, bool alt, bool meta) {
-    return uint8_t((shift ? kModShift : 0) | (ctrl ? kModCtrl : 0) | (alt ? kModAlt : 0) | (meta ? kModSuper : 0));
-}
-
 bool mobileCanvas = false;
+double setting(const char* name) {
+    const char* value = std::getenv(name);
+    return value ? std::atof(value) : 0;
+}
 void updateSize() {
     auto& S = state();
-    double cssW = 0, cssH = 0;
-    emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
-    double dpr = S.cfg.highDpi ? emscripten_get_device_pixel_ratio() : 1.0;
     // CSS coordinates stay unchanged. Explicit scale overrides the automatic
     // mobile short-side limit, while the host pixel budget remains an upper bound.
-    const char* scale = std::getenv("NEMI_RENDER_SCALE");
-    const double requested = scale ? std::atof(scale) : 0;
-    if (std::isfinite(requested) && requested > 0) {
-        dpr *= std::clamp(requested, 0.25, 1.0);
-    } else if (mobileCanvas && cssW > 0 && cssH > 0) {
-        const bool weak = g_device && gfx::isWeakMobileGpu(g_device->info().name);
-        dpr = std::min(dpr, (weak ? 540.0 : 720.0) / std::min(cssW, cssH));
-    }
-    if (const char* limit = std::getenv("NEMI_WEB_MAX_PIXELS")) {
-        const double pixels = std::atof(limit);
-        if (pixels >= 1 && cssW * cssH * dpr * dpr > pixels)
-            dpr = std::sqrt(pixels / (cssW * cssH));
-    }
-    S.winW = float(cssW); S.winH = float(cssH); S.scale = float(dpr);
-    S.fbW = int(cssW * dpr); S.fbH = int(cssH * dpr);
-    emscripten_set_canvas_element_size(kCanvas, S.fbW, S.fbH);
-    float in[4] = {};
-    nemi_web_safe_area(in);
-    detail::setSafeArea({in[0], in[1], in[2], in[3]});
+    const bool weak = mobileCanvas && g_device && gfx::isWeakMobileGpu(g_device->info().name);
+    const page::Picture p = page::picture(S.cfg.highDpi, setting("NEMI_RENDER_SCALE"), mobileCanvas, weak, setting("NEMI_WEB_MAX_PIXELS"));
+    S.winW = float(p.width); S.winH = float(p.height); S.scale = float(p.scale);
+    S.fbW = int(p.width * p.scale); S.fbH = int(p.height * p.scale);
+    page::setPixels(S.fbW, S.fbH);
+    detail::setSafeArea(page::safeArea());
 }
-
-Key mapCode(const char* code) {
-    if (std::strncmp(code, "Key", 3) == 0 && code[3] && !code[4]) return detail::keyFromAscii(code[3]);
-    if (std::strncmp(code, "Digit", 5) == 0 && code[5] && !code[6]) return detail::keyFromAscii(code[5]);
-    if (code[0] == 'F' && code[1] >= '1' && code[1] <= '9') { int n = std::atoi(code + 1); if (n >= 1 && n <= 12) return Key(int(Key::F1) + n - 1); }
-    static const struct { const char* c; Key k; } t[] = {
-        {"Escape", Key::Escape}, {"Enter", Key::Enter}, {"Tab", Key::Tab}, {"Backspace", Key::Backspace}, {"Delete", Key::Delete},
-        {"Insert", Key::Insert}, {"Space", Key::Space}, {"ArrowLeft", Key::Left}, {"ArrowRight", Key::Right}, {"ArrowUp", Key::Up},
-        {"ArrowDown", Key::Down}, {"Home", Key::Home}, {"End", Key::End}, {"PageUp", Key::PageUp}, {"PageDown", Key::PageDown},
-        {"ShiftLeft", Key::LeftShift}, {"ShiftRight", Key::RightShift}, {"ControlLeft", Key::LeftCtrl}, {"ControlRight", Key::RightCtrl},
-        {"AltLeft", Key::LeftAlt}, {"AltRight", Key::RightAlt}, {"MetaLeft", Key::LeftSuper}, {"MetaRight", Key::RightSuper},
-        {"Minus", Key::Minus}, {"Equal", Key::Equal}, {"Comma", Key::Comma}, {"Period", Key::Period}, {"Slash", Key::Slash},
-    };
-    for (auto& e : t) if (std::strcmp(e.c, code) == 0) return e.k;
-    return Key::Unknown;
-}
-
-EM_BOOL onMouse(int type, const EmscriptenMouseEvent* m, void*) {
-    Event e;
-    e.x = float(m->targetX); e.y = float(m->targetY);
-    if (type == EMSCRIPTEN_EVENT_MOUSEUP) {
-        // Mouse-up is listened to on the document (a drag released outside the canvas still ends), so its target
-        // coordinates are page coordinates. Make them canvas-relative like mouse-down / move: a page that does
-        // not put the canvas at the top-left corner (a centred column) otherwise releases a press elsewhere.
-        e.x = float(m->clientX - EM_ASM_DOUBLE({ return Module.canvas.getBoundingClientRect().left; }));
-        e.y = float(m->clientY - EM_ASM_DOUBLE({ return Module.canvas.getBoundingClientRect().top; }));
-    }
-    e.deltaX = float(m->movementX); e.deltaY = float(m->movementY);
-    e.button = m->button == 0 ? 0 : m->button == 2 ? 1 : 2;
-    e.mods = modsOf(m->shiftKey, m->ctrlKey, m->altKey, m->metaKey);
-    if (type == EMSCRIPTEN_EVENT_MOUSEDOWN) e.type = EventType::MouseDown;
-    else if (type == EMSCRIPTEN_EVENT_MOUSEUP) e.type = EventType::MouseUp;
-    else e.type = EventType::MouseMove;
-    detail::dispatch(e);
-    return EM_TRUE;
-}
-EM_BOOL onWheel(int, const EmscriptenWheelEvent* w, void*) {
-    Event e; e.type = EventType::MouseWheel;
-    e.x = float(w->mouse.targetX); e.y = float(w->mouse.targetY);
-    float k = w->deltaMode == DOM_DELTA_PIXEL ? 0.01f : 1.0f;
-    e.wheelX = float(-w->deltaX) * k; e.wheelY = float(-w->deltaY) * k;
-    detail::dispatch(e);
-    return EM_TRUE;
-}
-EM_BOOL onKey(int type, const EmscriptenKeyboardEvent* k, void*) {
-    if (nemi_web_text_focused()) {
-        // The hidden input produces the text and Backspace itself; only pass navigation/Enter/Escape
-        // and let the browser deliver the key to the input (no preventDefault).
-        Key key = mapCode(k->code);
-        bool passthrough = key == Key::Enter || key == Key::Escape || key == Key::Tab || key == Key::Left ||
-                           key == Key::Right || key == Key::Up || key == Key::Down || key == Key::Home || key == Key::End;
-        if (passthrough) {
-            Event e; e.type = type == EMSCRIPTEN_EVENT_KEYDOWN ? EventType::KeyDown : EventType::KeyUp;
-            e.key = key; e.mods = modsOf(k->shiftKey, k->ctrlKey, k->altKey, k->metaKey); e.repeat = k->repeat;
-            detail::dispatch(e);
-        }
-        return passthrough ? EM_TRUE : EM_FALSE;
-    }
-    if (type == EMSCRIPTEN_EVENT_KEYDOWN && !k->repeat && std::strcmp(k->code, "F11") == 0) {
-        detail::applyFullscreen(!state().fullscreen); // a key press is a user gesture: allowed
-    }
-    if ((k->ctrlKey || k->metaKey) && std::strcmp(k->code, "KeyV") == 0) {
-        g_pasteMods = modsOf(k->shiftKey, k->ctrlKey, k->altKey, k->metaKey);
-        return EM_FALSE; // the browser fires `paste` next; the game gets Ctrl+V from there
-    }
-    Event e;
-    e.type = type == EMSCRIPTEN_EVENT_KEYDOWN ? EventType::KeyDown : EventType::KeyUp;
-    e.key = mapCode(k->code);
-    e.mods = modsOf(k->shiftKey, k->ctrlKey, k->altKey, k->metaKey);
-    e.repeat = k->repeat;
-    detail::dispatch(e);
-    if (type == EMSCRIPTEN_EVENT_KEYDOWN && !k->ctrlKey && !k->metaKey) {
-        // k->key holds the produced character for printable keys (UTF-8, single code point)
-        const unsigned char* p = reinterpret_cast<const unsigned char*>(k->key);
-        size_t len = std::strlen(k->key);
-        uint32_t cp = 0;
-        if (len == 1) cp = p[0];
-        else if (len == 2 && p[0] >= 0xC0) cp = ((p[0] & 31u) << 6) | (p[1] & 63u);
-        else if (len == 3 && p[0] >= 0xE0) cp = ((p[0] & 15u) << 12) | ((p[1] & 63u) << 6) | (p[2] & 63u);
-        if (cp >= 32 && cp != 127) { Event c; c.type = EventType::Char; c.codepoint = cp; detail::dispatch(c); }
-    }
-    // Let the browser keep shortcuts like Cmd+R, but stop Tab/Backspace/arrows from scrolling the page.
-    return (k->ctrlKey || k->metaKey) ? EM_FALSE : EM_TRUE;
-}
-EM_BOOL onTouch(int type, const EmscriptenTouchEvent* t, void*) {
-    state().touch = true;
-    for (int i = 0; i < t->numTouches; ++i) {
-        const auto& p = t->touches[i];
-        if (!p.isChanged) continue;
-        Event e;
-        e.type = type == EMSCRIPTEN_EVENT_TOUCHSTART ? EventType::TouchBegin
-               : type == EMSCRIPTEN_EVENT_TOUCHMOVE ? EventType::TouchMove
-               : type == EMSCRIPTEN_EVENT_TOUCHEND ? EventType::TouchEnd : EventType::TouchCancel;
-        e.x = float(p.targetX); e.y = float(p.targetY); e.touchId = p.identifier;
-        detail::dispatch(e);
-    }
-    return EM_TRUE;
-}
-EM_BOOL onResize(int, const EmscriptenUiEvent*, void*) {
+void resized() {
     updateSize();
     Event e; e.type = EventType::Resized; detail::dispatch(e);
-    return EM_FALSE;
 }
+
+} // namespace
+void startAfterStorage();
+namespace {
+// What the page hears, for the game.
+struct Heard final : page::Ear {
+    void event(const Event& e) override {
+        if (e.type == EventType::Resized) return resized();
+        if (e.type >= EventType::TouchBegin && e.type <= EventType::TouchCancel) state().touch = true;
+        detail::dispatch(e);
+    }
+    void toggleFullscreen() override { detail::applyFullscreen(!state().fullscreen); }
+    void backspace() override { detail::dispatchKeyPress(Key::Backspace); }
+    void keyboardClosed() override { detail::textInputEndedByUser(); }
+    void keyboardHeight(float points) override { detail::setKeyboardHeight(points); }
+    void pasted(const std::string& text, uint8_t mods) override {
+        state().clipboard = text;
+        Event e; e.type = EventType::KeyDown; e.key = Key::V; e.mods = mods; detail::dispatch(e);
+        e.type = EventType::KeyUp; detail::dispatch(e);
+    }
+    void fullscreenChanged(bool on) override {
+        state().fullscreen = on;
+        Event e; e.type = EventType::Resized; detail::dispatch(e);
+    }
+    void filesLoaded() override { startAfterStorage(); }
+    void pluginAnswer(uint64_t id, bool ok, const std::string& text) override { plugins::detail::completeCall(id, ok, text); }
+    void pluginEvent(const std::string& plugin, const std::string& event, const std::string& data) override { plugins::emit(plugin, event, data); }
+} g_heard;
 
 void requestWebGPUThen(bool startLoop);  // below: WebGPU device request with WebGL2 fallback
 void frame(void*) {
     auto& S = state();
+    web::breathe();
     double dt = g_clock.tick(emscripten_get_now() / 1000.0);
     if (g_webgpuRequestPending) return;
     // A lost WebGPU device, or a program the WGSL pack lacks (stale pack: re-record it with
@@ -457,11 +144,7 @@ void frame(void*) {
                                          : "Nemi: WGSL pack misses a program (stale pack); reloading on WebGL2");
         g_initialized = false;
         emscripten_cancel_main_loop();
-        EM_ASM({
-            var u = new URL(location.href);
-            u.searchParams.set("gfx", "webgl2");
-            location.replace(u.toString());
-        });
+        page::restartWithWebGL2();
         return;
     }
     // Browser-owned objects are already invalid during loss. Release the
@@ -505,9 +188,7 @@ void frame(void*) {
        emscripten_get_now() - g_contextLostAt > kContextLostNoticeMs)
         showContextLostNotice(true);
     if(g_contextLost || !g_device) return;
-    double cssW = 0, cssH = 0;
-    emscripten_get_element_css_size(kCanvas, &cssW, &cssH);
-    if (int(cssW) != int(S.winW) || int(cssH) != int(S.winH)) onResize(0, nullptr, nullptr);
+    if (!page::sizeIs(int(S.winW), int(S.winH))) resized();
     nemi::pulse::timed(nemi::pulse::Phase::Begin, [&] { g_device->beginFrame(S.fbW, S.fbH); });
     if (S.cb.frame) S.cb.frame(*g_device, dt);
     nemi::pulse::timed(nemi::pulse::Phase::End, [&] { g_device->endFrame(); });
@@ -521,58 +202,30 @@ void frame(void*) {
 namespace detail {
 // One frame of the window loop's work, for hosts that drive frames themselves (WebXR session loop, X9b).
 void runWebFrame() { frame(nullptr); }
-void applyFullscreen(bool on) { nemi_web_fullscreen(on ? 1 : 0, state().cfg.orientation.c_str()); }
+void applyFullscreen(bool on) { page::setFullscreen(on, state().cfg.orientation); }
 void showSoftKeyboard(bool show, const TextInputArea& a) {
-    nemi_web_text_input(show ? 1 : 0, a.x, a.y, a.w, a.h, state().touch ? 1 : 0);
+    page::showKeyboard(show, a, state().touch);
 }
 } // namespace detail
 
 const char* name() { return "web"; }
-void setTitle(const std::string& t) { emscripten_set_window_title(t.c_str()); }
+void setTitle(const std::string& t) { page::setTitle(t); }
 
 struct WebPluginBackend : plugins::detail::Backend {
-    bool available(const std::string& n) override { return nemi_web_plugin_available(n.c_str()) != 0; }
+    bool available(const std::string& n) override { return page::hasPlugin(n); }
     void call(const std::string& n, const std::string& m, const std::string& a, uint64_t id) override {
-        nemi_web_plugin_call(n.c_str(), m.c_str(), a.c_str(), double(id)); // ids stay far below 2^53
+        page::callPlugin(n, m, a, id);   // ids stay far below 2^53
     }
 } g_pluginBackend;
 
 namespace {
-std::string urlGraphicsOverride() {
-    char buf[32] = {};
-    EM_ASM({
-        var v = "";
-        try { v = new URLSearchParams(location.search).get("gfx") || ""; } catch (e) {}
-        stringToUTF8(v.toLowerCase(), $0, $1);
-    }, buf, int(sizeof buf));
-    return buf;
-}
-void registerInputCallbacks() {
-    emscripten_set_mousedown_callback(kCanvas, nullptr, EM_TRUE, onMouse);
-    emscripten_set_mouseup_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, nullptr, EM_TRUE, onMouse);
-    emscripten_set_mousemove_callback(kCanvas, nullptr, EM_TRUE, onMouse);
-    emscripten_set_wheel_callback(kCanvas, nullptr, EM_TRUE, onWheel);
-    emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, onKey);
-    emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_TRUE, onKey);
-    emscripten_set_touchstart_callback(kCanvas, nullptr, EM_TRUE, onTouch);
-    emscripten_set_touchmove_callback(kCanvas, nullptr, EM_TRUE, onTouch);
-    emscripten_set_touchend_callback(kCanvas, nullptr, EM_TRUE, onTouch);
-    emscripten_set_touchcancel_callback(kCanvas, nullptr, EM_TRUE, onTouch);
-    emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, nullptr, EM_FALSE, onResize);
-}
 // WebGL2 context on #canvas. After a WebGPU attempt that already took the canvas, the element is
 // replaced by a clone (same id, size, classes) first; input callbacks are then registered again.
 bool createWebGLContext() {
     if (g_canvasHasWebGPU) {
-        EM_ASM({
-            var old = document.querySelector("#canvas");
-            if (!old) return;
-            var fresh = old.cloneNode(false);
-            old.parentNode.replaceChild(fresh, old);
-            if (typeof Module !== "undefined") Module.canvas = fresh;
-        });
+        page::freshCanvas();
         g_canvasHasWebGPU = false;
-        registerInputCallbacks();
+        page::listen();
     }
     EmscriptenWebGLContextAttributes a;
     emscripten_webgl_init_context_attributes(&a);
@@ -608,25 +261,23 @@ int run(const AppConfig& cfg, AppCallbacks cb) {
     S.userDir = "/user";
     // Phones and tablets are known before init, so the first quality defaults already use the mobile
     // tiers. A touch laptop has a fine primary pointer: it stays a desktop until its first touch event.
-    if (EM_ASM_INT({ return navigator.maxTouchPoints > 0 && matchMedia("(pointer: coarse)").matches ? 1 : 0; }))
-        S.touch = true;
+    page::open(g_heard);
+    if (page::isMobile()) S.touch = true;
     mobileCanvas = S.touch;
     updateSize();
-    nemi_web_clipboard_init();
-    nemi_web_plugins_init();
     plugins::detail::setBackend(&g_pluginBackend);
 
     resolveGpuPreference(cfg);
-    g_wantWebGPU = wantWebGPU(cfg, urlGraphicsOverride());
-    g_webGPUExplicit = webGPUAskedExplicitly(cfg, urlGraphicsOverride());
+    g_wantWebGPU = wantWebGPU(cfg, page::graphicsWish());
+    g_webGPUExplicit = webGPUAskedExplicitly(cfg, page::graphicsWish());
     if (!g_wantWebGPU && !createWebGLContext()) return 1;
-    registerInputCallbacks();
+    page::listen();
 
     // userDataDir lives in IndexedDB (IDBFS). The game starts after the saved files are loaded, so
     // init() sees settings from the last visit; writes are flushed every few seconds and when the
     // page is hidden or closed (syncUserData() flushes right away).
-    nemi_web_storage_init(S.userDir.c_str());
-    return 0; // main returns; the runtime stays alive (EXIT_RUNTIME=0) and nemi_web_start runs the loop
+    page::openStorage(S.userDir);
+    return 0; // main returns; the runtime stays alive (EXIT_RUNTIME=0) and startAfterStorage runs the loop
 }
 
 namespace {
@@ -686,24 +337,23 @@ void startAfterStorage() {
     emscripten_set_main_loop_arg(frame, nullptr, 0, EM_FALSE);
 }
 
-void syncUserData() { nemi_web_storage_sync(); }
+void syncUserData() { page::save(); }
 
 std::string clipboardText() { return state().clipboard; }
 bool openUrl(const std::string& url) {
     if (!detail::urlAllowed(url)) return false;
-    nemi_web_open_url(url.c_str());
+    page::openAddress(url);
     return true;
 }
 void setClipboardText(const std::string& s) {
     state().clipboard = s;
-    nemi_web_clipboard_write(s.c_str());
+    page::copy(s);
 }
 
 } // namespace nemi::platform
 
-// Called from the hidden input's JS handlers.
-extern "C" {
 #if defined(NEMI_WEBGL_CONTEXT_ACCEPTANCE)
+extern "C" {
 EMSCRIPTEN_KEEPALIVE int nemi_web_test_generation() {
     return int(nemi::platform::g_testDeviceGeneration);
 }
@@ -716,47 +366,7 @@ EMSCRIPTEN_KEEPALIVE int nemi_web_test_losses() {
 EMSCRIPTEN_KEEPALIVE int nemi_web_test_suspended() {
     return nemi::platform::g_contextLost ? 1 : 0;
 }
+}
 #endif
-EMSCRIPTEN_KEEPALIVE void nemi_web_char(int cp) {
-    nemi::platform::Event e; e.type = nemi::platform::EventType::Char; e.codepoint = uint32_t(cp);
-    nemi::platform::detail::dispatch(e);
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_key(int code) {
-    if (code == 8) nemi::platform::detail::dispatchKeyPress(nemi::platform::Key::Backspace);
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_ended() { nemi::platform::detail::textInputEndedByUser(); }
-EMSCRIPTEN_KEEPALIVE void nemi_web_keyboard(float h) { nemi::platform::detail::setKeyboardHeight(h); }
-EMSCRIPTEN_KEEPALIVE void nemi_web_start() { nemi::platform::startAfterStorage(); }
-// Called from JS with strings allocated by stringToNewUTF8: copy, then free.
-EMSCRIPTEN_KEEPALIVE void nemi_web_plugin_reply(double id, int ok, char* text) {
-    std::string s = text ? text : "";
-    std::free(text);
-    nemi::plugins::detail::completeCall(uint64_t(id), ok != 0, s);
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_plugin_event(char* plugin, char* event, char* data) {
-    std::string p = plugin ? plugin : "", e = event ? event : "", d = data ? data : "{}";
-    std::free(plugin); std::free(event); std::free(data);
-    nemi::plugins::emit(p, e, d);
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_fullscreen_changed(int on) {
-    nemi::platform::detail::state().fullscreen = on != 0;
-    nemi::platform::Event e; e.type = nemi::platform::EventType::Resized; nemi::platform::detail::dispatch(e);
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_clip_begin() { nemi::platform::g_pasteText.clear(); }
-EMSCRIPTEN_KEEPALIVE void nemi_web_clip_char(int cp) {
-    uint32_t c = uint32_t(cp);
-    std::string& s = nemi::platform::g_pasteText;
-    if (c < 0x80) s += char(c);
-    else if (c < 0x800) { s += char(0xC0 | (c >> 6)); s += char(0x80 | (c & 63)); }
-    else if (c < 0x10000) { s += char(0xE0 | (c >> 12)); s += char(0x80 | ((c >> 6) & 63)); s += char(0x80 | (c & 63)); }
-    else { s += char(0xF0 | (c >> 18)); s += char(0x80 | ((c >> 12) & 63)); s += char(0x80 | ((c >> 6) & 63)); s += char(0x80 | (c & 63)); }
-}
-EMSCRIPTEN_KEEPALIVE void nemi_web_clip_end() {
-    using namespace nemi::platform;
-    detail::state().clipboard = g_pasteText;
-    Event e; e.type = EventType::KeyDown; e.key = Key::V; e.mods = g_pasteMods; detail::dispatch(e);
-    e.type = EventType::KeyUp; detail::dispatch(e);
-}
-}
 
 int main(int argc, char** argv) { return nemiMain(argc, argv); }

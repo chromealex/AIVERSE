@@ -1,0 +1,420 @@
+// Water of the simulation (engine/world/nereid): the shape of a lake or a river, its current with eddies, the slope of a river, what flows in
+// where rivers meet, what stands in the way, seas around planets and what water does to a body in it. Numbers of the simulation (real.fdg),
+// metres and seconds; x and z lie flat.
+//
+// Shapes and forces are lists of the caller, in the order of its structs. `out` is a list for the result.
+//
+// GPU-TWIN: exempt. Asked for single places by the systems of the simulation.
+use real
+use space
+use winds
+
+const NODE = 3 // of a shape: x, z, half of the width of a river
+const CURRENT = 3 // of a node: along the river, to the right bank, difference from bank to bank
+const EDDY = 5 // middle, radius, speed around, speed outwards
+const FALL = 4 // of a waterfall: place, half of the width
+const MOST_NODES = 256
+const MOST_EDDIES = 16
+const MOST_FALLS = 128
+const FASTEST = 1000
+
+fn _capped[T: real.Real](v: T, most: long) -> T = real.within(v, real.whole(v, -most), real.whole(v, most))
+
+// v is not between -most and most
+fn _beyond[T: real.Real](v: T, most: long) -> bool = v<real.whole(v, -most)||real.whole(v, most)<v
+
+fn good_shape[T: real.Real](nodes: [T], river: bool) -> bool {
+	let n = len(nodes)/NODE
+	if n>MOST_NODES||n<(river ? 2 : 3) { return false }
+	if river {
+		for i in 0..n { if !(real.whole(nodes[0], 0)<nodes[NODE*i+2]) { return false } }
+	}
+	return true
+}
+
+// Is (x, z) in the water? The edge belongs to it, so that two waters with one bank agree.
+fn covers[T: real.Real](nodes: [T], river: bool, x, z: T) -> bool {
+	if !good_shape(nodes, river) { return false }
+	return river ? _in_river(nodes, x, z) : _in_lake(nodes, x, z)
+}
+
+fn _in_lake[T: real.Real](nodes: [T], x, z: T) -> bool {
+	let zero = real.whole(x, 0)
+	var inside = false
+	var a = len(nodes)-NODE
+	for i in 0..len(nodes)/NODE {
+		let b = NODE*i
+		let ax = nodes[a]
+		let az = nodes[a+1]
+		let bx = nodes[b]
+		let bz = nodes[b+1]
+		let dx = bx-ax
+		let dz = bz-az
+		if (x-ax)*dz-(z-az)*dx==zero&&_between(x, ax, bx)&&_between(z, az, bz) { return true }
+		if (z<az)!=(z<bz)&&x<ax+dx*((z-az)/dz) { inside = !inside }
+		a = b
+	}
+	return inside
+}
+fn _between[T: real.Real](v, a, b: T) -> bool = !(v<real.least(a, b))&&!(real.most(a, b)<v)
+
+// The nearest place of a piece of a river.
+struct _Near[T] {
+	t: T // 0 to 1 along the piece
+	x, z: T
+	far: T // squared
+	known: bool // false: the piece has no length
+}
+
+fn _nearest[T: real.Real](nodes: [T], piece: int, x, z: T) -> _Near[T] {
+	let a = NODE*piece
+	let ax = nodes[a]
+	let az = nodes[a+1]
+	let dx = nodes[a+3]-ax
+	let dz = nodes[a+4]-az
+	let zero = real.whole(x, 0)
+	let square = dx*dx+dz*dz
+	if !(zero<square) { return _Near { t: zero, x: zero, z: zero, far: zero, known: false } }
+	let t = real.within(((x-ax)*dx+(z-az)*dz)/square, zero, real.whole(x, 1))
+	let px = ax+dx*t
+	let pz = az+dz*t
+	return _Near { t, x: px, z: pz, far: (x-px)*(x-px)+(z-pz)*(z-pz), known: true }
+}
+
+fn _half_width[T: real.Real](nodes: [T], piece: int, t: T) -> T {
+	let a = nodes[NODE*piece+2]
+	return a+(nodes[NODE*piece+5]-a)*t
+}
+
+fn _in_river[T: real.Real](nodes: [T], x, z: T) -> bool {
+	for i in 0..len(nodes)/NODE-1 {
+		let near = _nearest(nodes, i, x, z)
+		if !near.known { continue }
+		let wide = _half_width(nodes, i, near.t)
+		if !(wide*wide<near.far) { return true }
+	}
+	return false
+}
+
+// How far (x, z) is from the bank, below 0 in the water, to `out`. False where a shape has no bank.
+fn bank[T: real.Real](nodes: [T], river: bool, x, z: T, out: [T]) -> bool {
+	if !good_shape(nodes, river) { return false }
+	let zero = real.whole(x, 0)
+	let n = len(nodes)/NODE
+	var found = false
+	for i in 0..(river ? n-1 : n) {
+		let a = NODE*i
+		let b = NODE*((i+1)%n)
+		let dx = nodes[b]-nodes[a]
+		let dz = nodes[b+1]-nodes[a+1]
+		let square = dx*dx+dz*dz
+		if !(zero<square) { continue }
+		let px = x-nodes[a]
+		let pz = z-nodes[a+1]
+		let t = real.within((px*dx+pz*dz)/square, zero, real.whole(x, 1))
+		let ex = px-dx*t
+		let ez = pz-dz*t
+		var far = real.root(ex*ex+ez*ez)
+		if river { far = far-(nodes[a+2]+(nodes[b+2]-nodes[a+2])*t) }
+		if !found||far<out[0] { out[0] = far }
+		found = true
+	}
+	if found&&!river&&_in_lake(nodes, x, z) { out[0] = real.minus(out[0]) }
+	return found
+}
+
+// How far (x, z) is from a box around its middle.
+fn box_bank[T: real.Real](x, z, half_x, half_z: T) -> T {
+	let zero = real.whole(x, 0)
+	let dx = real.size(x)-half_x
+	let dz = real.size(z)-half_z
+	let ox = real.most(dx, zero)
+	let oz = real.most(dz, zero)
+	return real.root(ox*ox+oz*oz)+real.least(real.most(dx, dz), zero)
+}
+
+fn good_current[T: real.Real](nodes, currents: [T], fade: T) -> bool {
+	if !good_shape(nodes, true)||len(currents)!=len(nodes)||fade<real.whole(fade, 0)||real.whole(fade, 1)<fade { return false }
+	for v in currents { if _beyond(v, FASTEST) { return false } }
+	return true
+}
+
+// Adds to the current in `flow` (3 numbers) that of a river with `currents` at its nodes. It fades out over the share `fade` at the banks.
+fn current[T: real.Real](flow, nodes, currents: [T], fade, x, z: T) {
+	let zero = real.whole(x, 0)
+	let one = real.whole(x, 1)
+	if !good_current(nodes, currents, fade) { return }
+	var piece = -1
+	var best = _Near { t: zero, x: zero, z: zero, far: zero, known: false }
+	for i in 0..len(nodes)/NODE-1 {
+		let near = _nearest(nodes, i, x, z)
+		if !near.known||piece>=0&&!(near.far<best.far) { continue }
+		piece = i
+		best = near
+	}
+	if piece<0 { return }
+	let a = NODE*piece
+	let dx = nodes[a+3]-nodes[a]
+	let dz = nodes[a+4]-nodes[a+1]
+	let length = real.root(dx*dx+dz*dz)
+	if !(zero<length) { return }
+	let tx = dx/length
+	let tz = dz/length
+	let ahead = currents[a]+(currents[a+3]-currents[a])*best.t
+	let aside = currents[a+1]+(currents[a+4]-currents[a+1])*best.t
+	let shear = currents[a+2]+(currents[a+5]-currents[a+2])*best.t
+	let wide = _half_width(nodes, piece, best.t)
+	let side = _capped(((x-best.x)*tz+(z-best.z)*real.minus(tx))/wide, 1)
+	let edge = zero<fade ? real.within((one-real.size(side))/fade, zero, one) : one
+	let along = (ahead+shear*side)*edge
+	let across = aside*edge
+	flow[0] = flow[0]+(tx*along+tz*across)
+	flow[2] = flow[2]+(tz*along+real.minus(tx)*across)
+}
+
+// Adds eddies and keeps the current below 1000 m/s.
+fn swirl[T: real.Real](flow, eddies: [T], x, z: T) {
+	let zero = real.whole(x, 0)
+	var sx = zero
+	var sz = zero
+	if good_eddies(eddies) {
+		for i in 0..len(eddies)/EDDY {
+			let e = EDDY*i
+			let dx = x-eddies[e]
+			let dz = z-eddies[e+1]
+			let far = real.root(dx*dx+dz*dz)
+			if !(zero<far)||!(far<eddies[e+2]) { continue }
+			let nx = dx/far
+			let nz = dz/far
+			let left = real.whole(x, 1)-far/eddies[e+2]
+			let weight = left*left
+			let around = eddies[e+3]*weight
+			let outwards = eddies[e+4]*weight
+			sx = sx+(real.minus(nz)*around+nx*outwards)
+			sz = sz+(nx*around+nz*outwards)
+		}
+	}
+	flow[0] = _capped(flow[0]+_capped(sx, FASTEST), FASTEST)
+	flow[2] = _capped(flow[2]+_capped(sz, FASTEST), FASTEST)
+}
+
+fn good_eddies[T: real.Real](eddies: [T]) -> bool {
+	if len(eddies)/EDDY>MOST_EDDIES { return false }
+	for i in 0..len(eddies)/EDDY {
+		let e = EDDY*i
+		if !(real.whole(eddies[e], 0)<eddies[e+2])||real.whole(eddies[e], 10000)<eddies[e+2]||_beyond(eddies[e+3], FASTEST)||_beyond(eddies[e+4], FASTEST) { return false }
+	}
+	return true
+}
+
+// The slope of a river: where it is measured from, how much it rises for a metre of x and z, how long the water takes to reach its speed,
+// and the most speed. It moves the surface and the bottom in `level`, and gives the current of the slope to `flow` if `flows`.
+fn slope[T: real.Real](grade, nodes: [T], river, flows: bool, x, z: T, level, flow: [T]) {
+	let zero = real.whole(x, 0)
+	if !good_slope(grade) { return }
+	let rise = (x-grade[0])*grade[2]+(z-grade[1])*grade[3]
+	level[0] = level[0]+rise
+	level[1] = level[1]+rise
+	if !flows { return }
+	let pull = real.minus(real.ratio(x, 981, 100))*grade[4]
+	var vx = grade[2]*pull
+	var vz = grade[3]*pull
+	if river&&good_shape(nodes, true) {
+		var best = real.whole(x, 1000000000)
+		var tx = zero
+		var tz = zero
+		for i in 0..len(nodes)/NODE-1 {
+			let a = NODE*i
+			let dx = nodes[a+3]-nodes[a]
+			let dz = nodes[a+4]-nodes[a+1]
+			let px = x-nodes[a]
+			let pz = z-nodes[a+1]
+			let square = dx*dx+dz*dz
+			if !(zero<square) { continue }
+			let t = real.within((px*dx+pz*dz)/square, zero, real.whole(x, 1))
+			let ex = px-dx*t
+			let ez = pz-dz*t
+			let far = ex*ex+ez*ez
+			if far<best {
+				best = far
+				let length = real.root(square)
+				tx = dx/length
+				tz = dz/length
+			}
+		}
+		let along = vx*tx+vz*tz
+		vx = tx*along
+		vz = tz*along
+	}
+	let speed = real.root(vx*vx+vz*vz)
+	if grade[5]<speed {
+		let k = grade[5]/speed
+		vx = vx*k
+		vz = vz*k
+	}
+	flow[0] = vx
+	flow[1] = zero
+	flow[2] = vz
+}
+
+fn good_slope[T: real.Real](g: [T]) -> bool {
+	let zero = real.whole(g[0], 0)
+	return !_beyond(g[0], 100000)&&!_beyond(g[1], 100000)&&!_beyond(g[2], 1)&&!_beyond(g[3], 1)&&zero<g[4]&&!(real.whole(zero, 60)<g[4])&&zero<g[5]&&
+		!(real.whole(zero, 100)<g[5])
+}
+
+// Something in the water at `at` (middle, radius) holds back 1000-`passes` parts of the current and turns `turns` parts of that aside. In the
+// line through its middle `name` says to which side.
+fn deflect[T: real.Real](flow, at: [T], passes, turns: int, name: u64, x, z: T) {
+	let zero = real.whole(x, 0)
+	let dx = x-at[0]
+	let dz = z-at[1]
+	let far = real.most(real.size(dx), real.size(dz))
+	if !(far<at[2]) { return }
+	let slows = real.ratio(x, 1000-passes, 1000)*((at[2]-far)/at[2])
+	if !(zero<slows) { return }
+	let cross = flow[0]*dz-flow[2]*dx
+	let side = real.whole(x, zero<cross||cross==zero&&name&1==1 ? 1 : -1)
+	let aside = real.ratio(x, turns, 1000)*slows
+	let left = real.whole(x, 1)-slows
+	let vx = flow[0]
+	flow[0] = _capped(vx*left-flow[2]*aside*side, FASTEST)
+	flow[2] = _capped(flow[2]*left+vx*aside*side, FASTEST)
+}
+
+// How much a mouth at distance (dx, dz) counts: `blend` in its middle, smoothly down to 0 at the radius.
+fn mouth[T: real.Real](dx, dz, radius, blend: T) -> T {
+	let zero = real.whole(dx, 0)
+	let far = real.root(dx*dx+dz*dz)
+	if !(far<radius) { return zero }
+	let t = real.within(real.whole(zero, 1)-far/radius, zero, real.whole(zero, 1))
+	return blend*t*t*(real.whole(zero, 3)-real.times(t, 2))
+}
+
+// Mixes into the current what comes from mouths: for each wanted x and z, weight and most speed. Added up in the order of `names`, so that
+// the order in which they were found does not matter.
+fn mix[T: real.Real](flow, mouths: [T], names: [u64]) {
+	let n = len(names)
+	if n==0 { return }
+	let zero = real.whole(flow[0], 0)
+	let one = real.whole(flow[0], 1)
+	var x = zero
+	var z = zero
+	var sum = zero
+	var most = real.whole(zero, FASTEST)
+	for i in 0..n {
+		var least = i // sorts the names as it goes
+		for j in i+1..n { if names[j]<names[least] { least = j } }
+		if least!=i {
+			let name = names[i]
+			names[i] = names[least]
+			names[least] = name
+			for k in 0..4 {
+				let v = mouths[4*i+k]
+				mouths[4*i+k] = mouths[4*least+k]
+				mouths[4*least+k] = v
+			}
+		}
+		let weight = mouths[4*i+2]
+		x = x+mouths[4*i]*weight
+		z = z+mouths[4*i+1]*weight
+		sum = sum+weight
+		most = real.least(most, mouths[4*i+3])
+	}
+	if !(zero<sum) { return }
+	let a = real.within(sum, zero, one)
+	flow[0] = real.within(flow[0]*(one-a)+x/sum*a, real.minus(most), most)
+	flow[2] = real.within(flow[2]*(one-a)+z/sum*a, real.minus(most), most)
+}
+
+fn good_fall[T: real.Real](points: [T], axis_x, axis_z, foam, speed: T) -> bool {
+	let zero = real.whole(foam, 0)
+	let n = len(points)/FALL
+	if n<2||n>MOST_FALLS||axis_x==zero&&axis_z==zero||foam<zero||real.whole(foam, 1)<foam||speed<zero||real.whole(foam, 1000)<speed { return false }
+	for i in 0..n {
+		let p = FALL*i
+		if !(zero<points[p+3])||real.whole(zero, 1000)<points[p+3] { return false }
+		if i>0&&(points[p-3]<points[p+1]||points[p]==points[p-4]&&points[p+1]==points[p-3]&&points[p+2]==points[p-2]) { return false }
+	}
+	return points[FALL*(n-1)+1]<points[1]
+}
+
+// Which way a waterfall flows at its top or at its foot, as x and z to `out`; 0 if it has no way.
+fn heading[T: real.Real](points: [T], axis_x, axis_z: T, foot: bool, out: [T]) {
+	let zero = real.whole(axis_x, 0)
+	let a = foot ? len(points)-2*FALL : 0
+	var dx = points[a+4]-points[a]
+	var dz = points[a+6]-points[a+2]
+	if !(zero<dx*dx+dz*dz) {
+		dx = real.minus(axis_z)
+		dz = axis_x
+	}
+	let length = real.root(dx*dx+dz*dz)
+	out[0] = zero<length ? dx/length : zero
+	out[1] = zero<length ? dz/length : zero
+}
+
+// What water at `depth` does to a body with `speed` that is `high` metres high: push upwards at full depth, and drag to the current. The
+// acceleration goes to `out`, then the share of the body in the water.
+fn push[T: real.Real](depth, high, lift, drag: T, up, speed, flow, out: [T]) {
+	let zero = real.whole(depth, 0)
+	let share = real.within(depth/high, zero, real.whole(depth, 1))
+	let relative = space.gap(winds.point(speed, 0), winds.point(flow, 0))
+	winds.put(out, 0, space.plus(space.scaled(winds.point(up, 0), lift*share), space.scaled(relative, real.minus(drag)*share)))
+	out[3] = share
+}
+
+// A sea around a planet: middle, radius of the surface, radius of the bottom, axis of the current, its speed. `waves`: height, seconds and
+// waves around, the way they go. To `out`: up, radius of the surface here, depth, current, the place on the surface. 0: this is the middle,
+// 1: the place is not in the water, 2: it is.
+fn sea[T: real.Real](s, waves: [T], at: [T], seconds: T, out: [T]) -> int {
+	let zero = real.whole(seconds, 0)
+	let middle = winds.point(s, 0)
+	let r = space.gap(winds.point(at, 0), middle)
+	let far = winds.long_of(r)
+	if !(zero<far) { return 0 }
+	let up = space.over(r, far)
+	var surface = s[3]+_wave(waves, up, seconds)
+	if !(s[4]<surface) { surface = s[4]+real.from_steps(zero, 1) }
+	winds.put(out, 0, up)
+	out[3] = surface
+	out[4] = real.within(surface-far, zero, surface-s[4])
+	winds.put(out, 5, space.Three { x: zero, y: zero, z: zero })
+	if !(s[8]==zero) {
+		let east = space.cross(winds.point(s, 5), up)
+		let length = winds.long_of(east)
+		if zero<length { winds.put(out, 5, space.over(space.scaled(east, s[8]), length)) }
+	}
+	winds.put(out, 8, space.plus(middle, space.scaled(up, surface)))
+	return far<surface&&!(far<s[4]) ? 2 : 1
+}
+
+fn _wave[T: real.Real](w: [T], up: space.Three[T], seconds: T) -> T {
+	let zero = real.whole(seconds, 0)
+	if len(w)==0||!(zero<w[0])||!(zero<w[1])||w[2]<zero { return zero }
+	let way = winds.point(w, 3)
+	if !(zero<space.dot(way, way)) { return zero }
+	return w[0]*real.sine(seconds/w[1]+w[2]*(space.dot(up, way)/winds.long_of(way)))
+}
+
+test "a river and a lake" {
+	let f: fn(int) -> real.Fix = n => real.Fix { raw: long(n)*65536 }
+	let river = map([0, 0, 2, 10, 0, 4], f)
+	assert covers(river, true, f(5), f(3))
+	assert !covers(river, true, f(5), f(4))
+	let lake = map([0, 0, 0, 10, 0, 0, 10, 10, 0, 0, 10, 0], f)
+	assert covers(lake, false, f(10), f(5))&&covers(lake, false, f(5), f(5))&&!covers(lake, false, f(11), f(5))
+	let out = [f(0)]
+	assert bank(lake, false, f(5), f(4), out)&&out[0]==f(-4)
+	assert bank(river, true, f(10), f(9), out)&&out[0]==f(5)
+}
+
+test "mouths count in the order of their names" {
+	let f: fn(int) -> real.Fix = n => real.Fix { raw: long(n)*65536 }
+	let a = map([1, 0, 0], f)
+	let b = map([1, 0, 0], f)
+	let third = real.Fix { raw: 21845 }
+	mix(a, [f(3), f(1), third, f(9), f(5), f(2), third, f(8)], [u64(7), u64(3)])
+	mix(b, [f(5), f(2), third, f(8), f(3), f(1), third, f(9)], [u64(3), u64(7)])
+	assert a[0]==b[0]&&a[2]==b[2]&&f(2)<a[0]
+}

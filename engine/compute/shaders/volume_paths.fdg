@@ -1,0 +1,176 @@
+// Paths through a small volume where each cell has a word, as navigation/volume finds them; sparse_paths.fdg is for large ones. One
+// invocation answers one query. The number of a cell is z+depth*(y+height*x): engine/fledge/grid_rows.fdg.
+use heap
+use links
+use volume_steps
+
+struct Params {
+	size: uvec4 // cells along x, y, z; where the links start in `cells`
+	info: uvec4 // queries, 1 if there are links, words of `scratch` and places of `items` for each query
+	extra: uvec4 // places of `path` for each query
+}
+
+fn solid(cells: [u32], size: uvec4, at: ivec3) -> bool {
+	if at.x<0||at.y<0||at.z<0||at.x>=int(size.x)||at.y>=int(size.y)||at.z>=int(size.z) { return true }
+	return cells[number_of(size, at)]!=0
+}
+
+fn number_of(size: uvec4, at: ivec3) -> u32 { return u32(at.z)+size.z*(u32(at.y)+size.y*u32(at.x)) }
+
+fn place(size: uvec4, cell: u32) -> ivec3 {
+	return ivec3(int(cell/(size.z*size.y)), int((cell/size.z)%size.y), int(cell%size.z))
+}
+
+fn distance(size: uvec4, a, b: u32) -> u32 { return volume_steps.distance(place(size, a), place(size, b)) }
+
+// What is left behind each link, as in grid_links.fdg: `count` weights from `at` on, then the marks of the finished ones.
+fn weigh(cells, scratch: [u32], size: uvec4, count, at, goal: u32) {
+	for e in 0..int(count) {
+		let link = links.row(cells, size.w, u32(2), u32(e))
+		scratch[at+u32(e)] = links.sum(link.z, distance(size, link.y, goal))
+		scratch[at+count+u32(e)] = u32(0)
+	}
+	for turn in 0..int(count) {
+		var best = count
+		var least = links.none()
+		for e in 0..int(count) {
+			if scratch[at+count+u32(e)]!=0||scratch[at+u32(e)]>=least { continue }
+			least = scratch[at+u32(e)]
+			best = u32(e)
+		}
+		if best==count { break }
+		scratch[at+count+best] = u32(1)
+		let done = links.row(cells, size.w, u32(2), best).x
+		for f in 0..int(count) {
+			if scratch[at+count+u32(f)]!=0 { continue }
+			let link = links.row(cells, size.w, u32(2), u32(f))
+			let sum = links.sum(links.sum(link.z, distance(size, link.y, done)), least)
+			if sum<scratch[at+u32(f)] { scratch[at+u32(f)] = sum }
+		}
+	}
+}
+
+fn guess(cells, scratch: [u32], size: uvec4, count, at, goal, cell: u32) -> u32 {
+	var best = distance(size, cell, goal)
+	for e in 0..int(count) {
+		let start = links.row(cells, size.w, u32(2), u32(e)).x
+		best = min(best, links.sum(distance(size, cell, start), scratch[at+u32(e)]))
+	}
+	return best
+}
+
+fn across(cells: [u32], size: uvec4, at, d: ivec3) -> bool {
+	if volume_steps.axes(d)==1 { return true }
+	if d.x!=0 {
+		if solid(cells, size, at+ivec3(d.x, 0, 0)) { return false }
+	}
+	if d.y!=0 {
+		if solid(cells, size, at+ivec3(0, d.y, 0)) { return false }
+	}
+	if d.z!=0 {
+		if solid(cells, size, at+ivec3(0, 0, d.z)) { return false }
+	}
+	return true
+}
+
+// cells: 0 for a free one. A query is {start, goal, settle at most, 0}. A result is {1 if found, settled, cells of the path, state}: 2
+// `items` was full, 4 `path` was full. Without a way the path goes to the cell with the least guess. A cell has links.flag() if a link
+// led there. scratch: the costs, the cells before, the weights of the links.
+@compute(64)
+fn search(@builtin(global_invocation_id) id: uvec3, cells: [u32], queries: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let size = params.size
+	let count = size.x*size.y*size.z
+	let query = queries[i]
+	let start = query.x
+	let goal = query.y
+	let costs = i*params.info.z
+	let before = costs+count
+	let weights = before+count
+	let base = i*params.info.w
+	let room = params.info.w
+	var edges = u32(0)
+	if params.info.y!=0 { edges = cells[size.w] }
+	for c in 0..int(count) {
+		scratch[costs+u32(c)] = links.none()
+		scratch[before+u32(c)] = links.none()
+	}
+	weigh(cells, scratch, size, edges, weights, goal)
+	scratch[costs+start] = u32(0)
+	var least = guess(cells, scratch, size, edges, weights, goal, start)
+	var nearest = start
+	var n = heap.offer(items, base, room, u32(0), uvec4(least, 0, start, 0))
+	var state = u32(0)
+	var settled = u32(0)
+	var found = false
+	while n>0 {
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let here = scratch[costs+u]
+		if top.y!=here { continue }
+		if u==goal {
+			found = true
+			break
+		}
+		settled += 1
+		if settled>query.z { break }
+		let left = guess(cells, scratch, size, edges, weights, goal, u)
+		if left<least||left==least&&u<nearest {
+			nearest = u
+			least = left
+		}
+		let at = place(size, u)
+		for k in 0..26 {
+			let d = volume_steps.way(k)
+			if solid(cells, size, at+d) { continue }
+			if !across(cells, size, at, d) { continue }
+			let next = here+volume_steps.length(d)
+			let v = number_of(size, at+d)
+			if next>=scratch[costs+v] { continue }
+			scratch[costs+v] = next
+			scratch[before+v] = u
+			let h = guess(cells, scratch, size, edges, weights, goal, v)
+			let m = heap.offer(items, base, room, n, uvec4(next+h, next, v, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+		if edges==0 { continue }
+		for j in int(links.first(cells, size.w, u32(0), u))..int(edges) {
+			let link = links.row(cells, size.w, u32(0), u32(j))
+			if link.x!=u { break }
+			if (link.w&links.flag())!=0||link.y>=count { continue }
+			if cells[link.y]!=0 { continue }
+			let next = here+link.z
+			if next>=scratch[costs+link.y] { continue }
+			scratch[costs+link.y] = next
+			scratch[before+link.y] = u|links.flag()
+			let h = guess(cells, scratch, size, edges, weights, goal, link.y)
+			let m = heap.offer(items, base, room, n, uvec4(next+h, next, link.y, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+	}
+	let end = select(nearest, goal, found)
+	var length = u32(1)
+	var c = end
+	while c!=start {
+		length += 1
+		c = scratch[before+c]&2147483647
+	}
+	if length>params.extra.x {
+		state = state|4
+	} else {
+		var k = i*params.extra.x+length
+		c = end
+		while c!=start {
+			let p = scratch[before+c]
+			k -= 1
+			path[k] = c|(p&links.flag())
+			c = p&2147483647
+		}
+		path[k-1] = start
+	}
+	results[i] = uvec4(select(u32(0), u32(1), found), settled, length, state)
+}

@@ -1,0 +1,177 @@
+// Script.cpp simulation sandbox. GPU-TWIN and SIMD exempt for serial
+// argument adjustment, deterministic byte scanning and Lua table access.
+use game/twin_tick as vm
+use game/num
+use script_numbers as numbers
+
+fn kind(v:vm.Value) -> str {
+	if v.kind==vm.NIL { return "nil" }
+	if v.kind==vm.INTEGER { return "number" }
+	if v.kind==vm.FIXED||v.kind==vm.USERDATA { return "userdata" }
+	if v.kind==vm.STRING { return "string" }
+	if v.kind==vm.BOOLEAN { return "boolean" }
+	if v.kind==vm.FUNCTION { return "function" }
+	return "table"
+}
+
+// luaO_str2num first attempts a decimal signed integer or a wrapping
+// hexadecimal integer. Valid nonintegers are forbidden in simulation.
+// Script.cpp's explicit-base loop instead wraps for every base and only
+// recognizes a minus sign. It consumes the entire length, including NULs.
+fn _parse(s:str,base:int,as_base:bool) -> vm.Value! {
+	let result = numbers.scan(s,base)
+	if result.valid { return vm._number(result.value) }
+	if base!=0 { return vm._nil() }
+	var i = result.next
+	let end = result.end
+	let hex = result.hex
+	let radix = hex ? 16 : 10
+	var digits = i-result.start
+	if i<end&&s[i]=='.' {
+		i++
+		while i<end&&numbers.digit(s[i])<radix {
+			digits++
+			i++
+		}
+	}
+	if digits==0 { return vm._nil() }
+	if i<end&&(s[i]|32)==(hex ? 'p' : 'e') {
+		i++
+		if i<end&&(s[i]=='+'||s[i]=='-') { i++ }
+		let from = i
+		while i<end&&numbers.digit(s[i])<10 { i++ }
+		if i==from { return vm._nil() }
+	}
+	if i!=end { return vm._nil() }
+	if as_base {
+		// lua_tointeger accepts numeric strings whose value is integral.
+		let text = trim(s)
+		if is_f64(text) {
+			let f = f64(text)
+			if f>=2.0&&f<=36.0&&f==f64(long(f)) { return vm._number(long(f)) }
+		}
+		return vm._nil()
+	}
+	fail("tonumber('"+s+"') is a float: use fx('"+s+"')")
+}
+
+fn _convert(v,base:vm.Value) -> vm.Value! {
+	if v.kind==vm.INTEGER { return v }
+	if v.kind==vm.FIXED { return vm._fx(vm._amount(v)?) }
+	if v.kind!=vm.STRING { return vm._nil() }
+	if base.kind==vm.NIL { return _parse(split(v.text,"\0")[0],0,false)? }
+	let b = base.kind==vm.STRING ? (_parse(base.text,0,true)?) : base
+	if b.kind!=vm.INTEGER||b.n<2||b.n>36 { return vm._nil() }
+	return _parse(v.text,int(b.n),false)?
+}
+
+fn _real(name:str,v:vm.Value,missing:bool) -> num.Num! {
+	if v.kind!=vm.INTEGER&&v.kind!=vm.FIXED {
+		fail(name+": number expected, got "+(missing ? "no value" : kind(v)))
+	}
+	if let x = vm._amount(v) { return x } else why { fail(name+": "+why) }
+}
+
+// min/max compare as Real but return the winning argument unchanged.
+fn scalar(name:str,args:[vm.Value]) -> vm.Value! {
+	let first = vm._at(args,0)
+	if name=="tonumber" { return _convert(first,vm._at(args,1))? }
+	if name=="type" {
+		if len(args)==0 { fail("bad argument #1 to 'type' (value expected)") }
+		return vm._text(kind(first))
+	}
+	if name=="math.type" {
+		if first.kind==vm.INTEGER { return vm._text("integer") }
+		if first.kind==vm.FIXED { return vm._text("fx") }
+		return vm._nil()
+	}
+	if name=="math.tointeger" {
+		if first.kind==vm.INTEGER { return first }
+		if first.kind==vm.FIXED {
+			let x = vm._amount(first)?
+			if num.is_whole(x) { return vm._number(num.floored(x)) }
+		}
+		return vm._nil()
+	}
+	if name=="math.min"||name=="math.max" {
+		if len(args)==0 { fail("math.min/max: value expected") }
+		var best = first
+		var b = _real("math.min/max",first,false)?
+		for i in 1..len(args) {
+			let x = _real("math.min/max",args[i],false)?
+			if name=="math.min" ? x<b : b<x {
+				best = args[i]
+				b = x
+			}
+		}
+		return best
+	}
+	if name=="math.sqrt" { return vm._fx(num.root(_real(name,first,len(args)==0)?)) }
+	if first.kind==vm.INTEGER {
+		if name=="math.abs"&&first.n<0 { return vm._number(unchecked(-first.n)) }
+		return first
+	}
+	if first.kind!=vm.FIXED { fail(name+": integer expected") }
+	let value = vm._amount(first)?
+	if name=="math.abs" { return vm._fx(num.size(value)) }
+	return vm._number(name=="math.ceil" ? num.ceiled(value) : num.floored(value))
+}
+
+fn _table(v:vm.Value) -> bool = v.kind==vm.RECORD||v.kind==vm.LIST
+fn _id(h:vm.Hook,v:vm.Value,create:bool) -> int {
+	if v.kind==vm.RECORD { return int(v.n) }
+	if let r = v.items {
+		if r.named<0&&create { r.named = int(vm._record(h,{}).n) }
+		return r.named
+	}
+	return -1
+}
+
+fn _meta(h:vm.Hook,t:vm.Value) -> vm.Value = get(h.meta,_id(h,t,false),vm._nil())
+
+fn metatable(h:vm.Hook,name:str,args:[vm.Value]) -> vm.Value! {
+	let t = vm._at(args,0)
+	let prev = _meta(h,t)
+	let lock = prev.kind==vm.NIL ? vm._nil() : (vm._index(h,prev,vm._text("__metatable"))?)
+	if name=="getmetatable" {
+		if len(args)==0 { fail("bad argument #1 to 'getmetatable' (value expected)") }
+		if t.kind==vm.FIXED||t.kind==vm.STRING { fail("twin: built-in metatable unavailable") }
+		return lock.kind==vm.NIL ? prev : lock
+	}
+	if !_table(t) { fail("setmetatable: table expected") }
+	let m = vm._at(args,1)
+	if _table(m) {
+		let fields = vm._fields(h,m)?
+		for k in ["__gc","__mode"] {
+			if has(fields,k) { fail("setmetatable: "+k+" is not allowed in simulation scripts") }
+		}
+		for k in keys(fields) {
+			if !starts_with(k,"__")||k=="__metatable"||k=="__name"||k=="__tostring" { continue }
+			if k=="__close"&&fields[k].kind==vm.FUNCTION { continue }
+			if (k=="__index"||k=="__newindex")&&_table(fields[k]) { continue }
+			fail("twin: unsupported metamethod "+k)
+		}
+	} else if len(args)<2||m.kind!=vm.NIL { fail("setmetatable: nil or table expected") }
+	if lock.kind!=vm.NIL { fail("cannot change a protected metatable") }
+	let id = _id(h,t,true)
+	if m.kind==vm.NIL {
+		if has(h.meta,id) { remove(h.meta,id) }
+	} else { h.meta[id] = m }
+	return t
+}
+
+// Keep raw lookups (including the IEEE grid and NativeState) separate.
+fn access(h:vm.Hook,t,k:vm.Value,writing:bool) -> vm.Value! {
+	let name = writing ? "__newindex" : "__index"
+	var current = t
+	for _ in 0..2000 {
+		let m = _meta(h,current)
+		if m.kind==vm.NIL||vm._index(h,current,k)?.kind!=vm.NIL { return current }
+		let next = vm._index(h,m,vm._text(name))?
+		if next.kind==vm.NIL { return current }
+		if !_table(next) { fail("twin: unsupported metamethod "+name) }
+		vm._spend(h)?
+		current = next
+	}
+	fail("'"+name+"' chain too long; possible loop")
+}

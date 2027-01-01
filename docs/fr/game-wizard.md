@@ -7,7 +7,7 @@ améliorations, boutique, récompense quotidienne, profil, réglages, résultat)
 identité visuelle et une vérification par des bots. Tout ce qu’il écrit, ce sont des données de jeu ordinaires, modifiables
 ensuite.
 
-Code : `apps/editor/core/GameWizard*.cpp` (sans UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Code : `apps/editor/fledge/wizard_*.fdg` (sans UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (la page du hub). Kit d’exécution copié dans chaque jeu : `tools/wizard/kit/` (Lua + RmlUi, voir son README).
 
 ## Réponses (`WizardSpec`, toutes facultatives)
@@ -46,7 +46,7 @@ Code : `apps/editor/core/GameWizard*.cpp` (sans UI), `apps/editor/core/WizardOps
   et la flèche sont dessinés par le script de vue, les ressources de l’étape sont complétées pour qu’on ne reste pas bloqué.
   Pas pour les économies de routes à la Knights and Merchants (forme générique là-bas).
 - **Tutoriel discret** : des conseils uniques (caméra, ouvriers inactifs, ressources insuffisantes, limite de
-  ravitaillement, armée, garnisons, attaque en cours) depuis `scripts/wizard/hints_config.lua` ; les conseils vus sont
+  ravitaillement, armée, garnisons, attaque en cours) depuis `scripts/wizard/hints.json` ; les conseils vus sont
   mémorisés dans le profil, les réglages les désactivent.
 - **Niveaux** : `maps/wiz_level_N.json` = la carte de base + `generate` (le preset du modèle, un seed par niveau, la carte de
   base comme modèle) ; difficulté 0..2 selon la courbe, un boss tous les N niveaux ; récompenses, récompenses de première

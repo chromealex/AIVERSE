@@ -1,0 +1,190 @@
+// A picture as a list of simple solids in metres: x right, y up, z towards the viewer. ShapeView.h draws it, tests read it.
+use math
+
+const BOX = 0 // sharp edges, any size
+const ROUNDED = 1 // a box with round edges
+const CYLINDER = 2
+const CONE = 3
+const BALL = 4
+const RING = 5
+const CRYSTAL = 6
+const WEDGE = 7
+// One solid is ROWS times four numbers: the four columns of its matrix, its size and the detail of its mesh, colour, glow, alpha and gloss,
+// which solid
+const ROWS = 7
+const PI: f32 = 3.1415927
+let SIDES: [f32] = [-1.0, 1.0]
+const _GLOSS: f32 = 0.25
+const _EDGE: f32 = 0.05
+
+// `rgb`: 0xRRGGBB. `glow` 0..1 is light of its own, `alpha` below 1 is glass.
+value struct Paint {
+	rgb: int
+	glow, alpha, gloss: f32
+}
+
+value struct Frame { x, y, z, middle: vec3 }
+
+struct Solids {
+	rows: [vec4]
+	here: Frame // what is added now stands in this frame
+}
+
+fn each(list: [f32]) -> [f32] { return list }
+
+fn none_yet() -> Solids { return Solids { rows: [], here: at(vec3(0.0, 0.0, 0.0)) } }
+
+fn plain(rgb: int) -> Paint { return Paint { rgb: rgb, glow: 0.0, alpha: 1.0, gloss: _GLOSS } }
+
+fn lit(rgb: int, glow: f32) -> Paint { return Paint { rgb: rgb, glow: glow, alpha: 1.0, gloss: _GLOSS } }
+
+fn glass(rgb: int, glow, alpha: f32) -> Paint { return Paint { rgb: rgb, glow: glow, alpha: alpha, gloss: _GLOSS } }
+
+fn paint(rgb: int, glow, alpha, gloss: f32) -> Paint { return Paint { rgb: rgb, glow: glow, alpha: alpha, gloss: gloss } }
+
+fn at(p: vec3) -> Frame { return Frame { x: vec3(1.0, 0.0, 0.0), y: vec3(0.0, 1.0, 0.0), z: vec3(0.0, 0.0, 1.0), middle: p } }
+
+fn turned(p: vec3, yaw: f32) -> Frame { return sized(p, yaw, 1.0) }
+
+fn sized(p: vec3, yaw, size: f32) -> Frame {
+	let c: f32 = math.cos(yaw)*size
+	let s: f32 = math.sin(yaw)*size
+	return Frame { x: vec3(c, 0.0, -s), y: vec3(0.0, size, 0.0), z: vec3(s, 0.0, c), middle: p }
+}
+
+// Leaned about z
+fn leaned(p: vec3, angle: f32) -> Frame {
+	let c: f32 = math.cos(angle)
+	let s: f32 = math.sin(angle)
+	return Frame { x: vec3(c, s, 0.0), y: vec3(-s, c, 0.0), z: vec3(0.0, 0.0, 1.0), middle: p }
+}
+
+fn _along(f: Frame, v: vec3) -> vec3 { return f.x*v.x+f.y*v.y+f.z*v.z }
+
+// Everything added after this is placed by `f`, until `s.here` gets back what this returns
+fn enter(s: Solids, f: Frame) -> Frame {
+	let before = s.here
+	s.here = _in(before, f)
+	return before
+}
+
+fn _in(a, b: Frame) -> Frame {
+	return Frame { x: _along(a, b.x), y: _along(a, b.y), z: _along(a, b.z), middle: _along(a, b.middle)+a.middle }
+}
+
+fn _add(s: Solids, solid: int, f: Frame, p: Paint, size: vec3, detail: f32) {
+	let w = _in(s.here, f)
+	push(s.rows, vec4(w.x, 0.0))
+	push(s.rows, vec4(w.y, 0.0))
+	push(s.rows, vec4(w.z, 0.0))
+	push(s.rows, vec4(w.middle, 1.0))
+	push(s.rows, vec4(size, detail))
+	push(s.rows, vec4(f32(p.rgb), p.glow, p.alpha, p.gloss))
+	push(s.rows, vec4(f32(solid), 0.0, 0.0, 0.0))
+}
+
+fn _one() -> vec3 { return vec3(1.0, 1.0, 1.0) }
+
+fn sin(a: f32) -> f32 { return math.sin(a) }
+
+fn cos(a: f32) -> f32 { return math.cos(a) }
+
+fn rest_long(x, by: f64) -> f64 { return x-math.trunc(x/by)*by }
+
+fn rest(x, by: f32) -> f32 { return f32(rest_long(f64(x), f64(by))) }
+
+fn cross(a, b: vec3) -> vec3 { return vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x) }
+
+fn unit(v: vec3) -> vec3 {
+	let length: f32 = sqrt(dot(v, v))
+	if length<=0.0 { return vec3(0.0, 1.0, 0.0) }
+	return v*(1.0/length)
+}
+
+// Local y becomes `axis`
+fn _turn(axis, middle: vec3) -> Frame {
+	let y = unit(axis)
+	let helper = abs(y.y)>0.99 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)
+	let x = unit(cross(helper, y))
+	return Frame { x: x, y: y, z: cross(x, y), middle: middle }
+}
+
+fn box(s: Solids, middle, size: vec3, p: Paint) { block(s, middle, size, p, 0.0, _EDGE) }
+
+// A box turned by `yaw` with edges of the radius `edge`
+fn block(s: Solids, middle, size: vec3, p: Paint, yaw, edge: f32) {
+	if size.x<=0.0||size.y<=0.0||size.z<=0.0 { return }
+	_add(s, ROUNDED, turned(middle, yaw), p, size, min(min(edge, size.x*0.45), min(size.y*0.45, size.z*0.45)))
+}
+
+// A box of changing size: sharp edges, one shared mesh
+fn bar(s: Solids, middle, size: vec3, p: Paint) {
+	if size.x<=0.0||size.y<=0.0||size.z<=0.0 { return }
+	_add(s, BOX, Frame { x: vec3(size.x, 0.0, 0.0), y: vec3(0.0, size.y, 0.0), z: vec3(0.0, 0.0, size.z), middle: middle }, p, _one(), 0.0)
+}
+
+fn _from_to(s: Solids, solid: int, a, b: vec3, radius: f32, p: Paint) {
+	let d = b-a
+	let length: f32 = sqrt(dot(d, d))
+	if length<=0.0001 { return }
+	let f = _turn(d, a)
+	_add(s, solid, Frame { x: f.x*radius, y: f.y*length, z: f.z*radius, middle: a }, p, _one(), 0.0)
+}
+
+fn rod(s: Solids, a, b: vec3, radius: f32, p: Paint) { _from_to(s, CYLINDER, a, b, radius, p) }
+
+fn cone(s: Solids, base, tip: vec3, radius: f32, p: Paint) { _from_to(s, CONE, base, tip, radius, p) }
+
+fn crystal(s: Solids, bottom, top: vec3, radius: f32, p: Paint) { _from_to(s, CRYSTAL, bottom, top, radius, p) }
+
+fn ball(s: Solids, middle: vec3, radius: f32, p: Paint) { ellipsoid(s, middle, vec3(radius, radius, radius), p) }
+
+fn ellipsoid(s: Solids, middle, radii: vec3, p: Paint) {
+	_add(s, BALL, Frame { x: vec3(radii.x, 0.0, 0.0), y: vec3(0.0, radii.y, 0.0), z: vec3(0.0, 0.0, radii.z), middle: middle }, p, _one(), 0.0)
+}
+
+// `tube`: radius of the ring's body
+fn ring(s: Solids, middle, axis: vec3, radius, tube: f32, p: Paint) {
+	let f = _turn(axis, middle)
+	let share: f32 = floor(tube/radius*100.0+0.5)
+	_add(s, RING, Frame { x: f.x*radius, y: f.y*radius, z: f.z*radius, middle: middle }, p, vec3(0.0, 0.0, 0.0), share*0.01)
+}
+
+// A plate with three corners, `thick` downwards
+fn wedge(s: Solids, a, b, c: vec3, thick: f32, p: Paint) {
+	_add(s, WEDGE, Frame { x: b-a, y: vec3(0.0, thick, 0.0), z: c-a, middle: a }, p, _one(), 0.0)
+}
+
+fn arrow(s: Solids, a, b: vec3, radius: f32, p: Paint) {
+	let neck = b-unit(b-a)*(radius*5.0)
+	rod(s, a, neck, radius, p)
+	cone(s, neck, b, radius*2.6, p)
+}
+
+// A small robot that looks along z before `yaw`. `stride`: the phase of its walk, 0 stands still
+fn robot(s: Solids, feet: vec3, yaw: f32, p: Paint, stride, size: f32) {
+	let before = enter(s, sized(feet, yaw, size))
+	let dark = paint(0x16202c, 0.0, p.alpha, 0.5)
+	let eye = glass(0xeaf6ff, 0.9, p.alpha)
+	let phase: f32 = math.sin(stride)
+	let swing = phase*0.22
+	let hop = abs(phase)*0.04
+	for i in 0..2 {
+		let side: f32 = i==0 ? -1.0 : 1.0
+		rod(s, vec3(side*0.17, 0.62+hop, 0.0), vec3(side*0.17, 0.10, side*swing), 0.085, p)
+		box(s, vec3(side*0.17, 0.06, side*swing+0.05), vec3(0.21, 0.12, 0.34), dark)
+		rod(s, vec3(side*0.40, 1.12+hop, 0.0), vec3(side*0.48, 0.70+hop, -side*swing), 0.075, p)
+		ball(s, vec3(side*0.48, 0.68+hop, -side*swing), 0.10, dark)
+	}
+	block(s, vec3(0.0, 0.92+hop, 0.0), vec3(0.68, 0.66, 0.46), p, 0.0, 0.14)
+	ball(s, vec3(0.0, 0.96+hop, 0.23), 0.08, eye)
+	rod(s, vec3(0.0, 1.2+hop, 0.0), vec3(0.0, 1.34+hop, 0.0), 0.09, dark)
+	block(s, vec3(0.0, 1.58+hop, 0.0), vec3(0.74, 0.54, 0.56), p, 0.0, 0.17)
+	block(s, vec3(0.0, 1.58+hop, 0.245), vec3(0.58, 0.30, 0.12), dark, 0.0, 0.06)
+	ball(s, vec3(-0.14, 1.59+hop, 0.30), 0.055, eye)
+	ball(s, vec3(0.14, 1.59+hop, 0.30), 0.055, eye)
+	s.here = before
+}
+
+// How far a motion that repeats `speed` times a second is, 0..1
+fn beat(seconds: f64, speed: f32) -> f32 { return f32(rest_long(seconds*f64(speed), 1.0)) }

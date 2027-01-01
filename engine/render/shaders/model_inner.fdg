@@ -1,0 +1,78 @@
+// Materials that light goes into: skin, leaves, wax, thin sheets (engine/render/Subsurface.h). RtHitShading.h has the same for shaders that
+// are not in Fledge.
+
+use lamp_light
+
+struct Inner {
+	colour: vec4 // colour of what comes out, strength
+	tint: vec4 // colour of what goes through, how far light goes around the edge
+	depth: vec4 // how much of each colour the thickness takes, the thickness in metres or 0
+	thin: vec4 // of 255: share of the light that goes through a sheet; how fast the light behind fades, 0: as the light around the edge says; way it is thrown; index of refraction
+	map: vec4 // how bright the light from behind is, which texture has the thickness and which part of it, flags: 1 lamps, 2 light from everywhere, 4 shade in corners
+}
+
+fn flag(inner: Inner, bit: int) -> bool { return int(inner.map.w)/bit%2==1 }
+
+// What is left of light that went through the material to the eye.
+fn through(inner: Inner, way, eye: vec3, facing: float) -> vec3 {
+	var left = inner.tint.rgb
+	let g = inner.thin.z
+	if g!=0.0 {
+		let k = 1.0+g*g-2.0*g*dot(-way, eye)
+		left = left*min((1.0-g*g)/(k*sqrt(k)), 16.0)
+	}
+	if inner.thin.w>1.0001 {
+		let edge = (inner.thin.w-1.0)/(inner.thin.w+1.0)
+		let straight = edge*edge
+		left = left*(1.0-(straight+(1.0-straight)*pow(1.0-clamp(facing, 0.0, 1.0), 5.0)))
+	}
+	return left
+}
+
+fn around_edge(inner: Inner) -> float { return clamp(inner.tint.w, 0.0, 1.0) }
+
+// The light of something behind the surface.
+fn from_behind(inner: Inner, n, way: vec3) -> float {
+	return pow(max(dot(-n, way), 0.0), select(mix(8.0, 2.0, around_edge(inner)), inner.thin.y, inner.thin.y>0.0))
+}
+
+// What the sun adds, before the colours of the surface and of the sun.
+fn from_sun(inner: Inner, n, way: vec3, facing, lit, behind: float, passes, left: vec3) -> vec3 {
+	let around = around_edge(inner)
+	let wide = max((dot(n, way)+around)/(1.0+around), 0.0)
+	return (vec3(max(wide-facing, 0.0)*lit)+behind*inner.map.x*passes*left)*inner.colour.w
+}
+
+fn from_lamp(inner: Inner, n, way, eye: vec3, sheet, depth: float, tint: vec3) -> vec3 {
+	let behind = max(-dot(n, way), 0.0)
+	if behind<=0.0 { return vec3(0.0) }
+	var sum = vec3(sheet*behind)
+	if inner.colour.w>0.0 {
+		let passes = select(vec3(1.0), exp(-inner.depth.rgb*depth/max(inner.depth.w, 0.000001)), inner.depth.w>0.0)
+		sum += tint*(from_behind(inner, n, way)*inner.map.x*inner.colour.w)*passes
+	}
+	return sum*through(inner, way, eye, max(dot(n, eye), 0.0001))
+}
+
+// The lamps behind the surface, as lamp_light.material_light has those in front.
+fn from_lamps(inner: Inner, lamps: [vec4], light_map: texture2d, place, n, eye: vec3, sheet, depth: float, tint: vec3) -> vec3 {
+	var sum = vec3(0.0)
+	if lamp_light.has_grid(lamps) {
+		let cell = floor((place-lamps[lamp_light.GRID].xyz)*lamps[lamp_light.GRID].w)
+		if !lamp_light.inside_grid(cell, lamps[lamp_light.CELLS].xyz) { return sum }
+		let width = int(lamps[lamp_light.CELLS].w)
+		let head = lamp_light.number(light_map, width, lamp_light.cell_number(cell, lamps[lamp_light.CELLS].xyz))
+		for i in 0..int(head.y) {
+			let lamp = lamp_light.grid_lamp(lamps, light_map, width, int(head.x)+i*2, place, -n, false, 1)
+			if lamp.facing<=0.0 { continue }
+			sum += lamp.light*from_lamp(inner, n, lamp.way, eye, sheet, depth, tint)
+		}
+		return sum
+	}
+	for i in 0..min(int(lamps[lamp_light.INFO].x), 8) {
+		let lamp = lamp_light.near_lamp(lamps, i, place)
+		if lamp.fade<=0.0 { continue }
+		sum += lamps[lamp_light.COLOURS+i].rgb*(lamp.fade*0.6)*from_lamp(inner, n, lamp.way, eye, sheet, depth, tint)
+	}
+	return sum
+}

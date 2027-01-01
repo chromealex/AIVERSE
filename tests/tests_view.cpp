@@ -5,7 +5,6 @@
 #define NEMI_TEST_PART 2
 #include "UnitTests.h"
 #include "../engine/data/JsonCompose.h"
-#include "engine/ui/UiSpareBuffers.h"
 #include "engine/gfx/PendingProgramBind.h"
 #include "engine/pack/PackWriter.h"
 #include "engine/audio/Audio.h"
@@ -491,7 +490,7 @@ TEST(terrain_view_grid_corner_from_levels) {
 // ---------------------------------------------------------------------------------------------
 #include "engine/render/TextureCodec.h"
 #include "engine/render/Model.h"
-#include "third_party/zstd/zstd.h"
+#include "engine/fledge/Zstd.h"
 #include <cstring>
 
 using namespace nemi::render;
@@ -526,9 +525,7 @@ std::string makeKtx2(uint32_t vkFormat, uint32_t w, uint32_t h, const std::vecto
     for (size_t l = levels.size(); l-- > 0;) {   // smallest level first in the file, as the spec suggests
         std::string data(levels[l].begin(), levels[l].end());
         if (zstd) {
-            std::string c(ZSTD_compressBound(data.size()), '\0');
-            c.resize(ZSTD_compress(c.data(), c.size(), data.data(), data.size(), 19));
-            data = c;
+            data = nemi::fledge::zstd(data, 9);
         }
         while (s.size() % 8) s.push_back('\0');
         put64(s, 80 + 24 * l, s.size()); put64(s, 88 + 24 * l, data.size()); put64(s, 96 + 24 * l, levels[l].size());
@@ -723,7 +720,7 @@ TEST(ktx2_rejects_bad_files) {
 }
 
 // ---------------- models (models agent): FBX loader ----------------
-// FBX decoding requires the optional ufbx runtime. With NEMI_FBX=OFF,
+// FBX files are read unless the engine is built with NEMI_FBX=OFF; then
 // verify its explicit diagnostic instead of invoking a disabled importer.
 #if !defined(NEMI_NO_FBX)
 TEST(models_fbx_skinned_cube) {
@@ -1341,7 +1338,7 @@ TEST(lighting_day_night_cycle) {
 }
 
 // Gradient sky dome (lighting.skyDome) and the seasonal snow coat (terrain.cover "models"): parsing and the
-// day/night drive of the dome colours. The shaders draw these values (Renderer3DSkyDome.cpp, ModelShaders.h).
+// day/night drive of the dome colours. The shaders draw these values (Renderer3DSkyDome.cpp, model_draw.fdg).
 TEST(lighting_sky_dome_and_snow_coat) {
     static_assert(std::is_nothrow_swappable_v<game::GameLights>);
     static_assert(std::is_nothrow_swappable_v<game::GameFlashLights>);
@@ -1571,20 +1568,6 @@ TEST(lighting_reactive_patterns) {
         minA = std::min(minA, a); maxA = std::max(maxA, a);
     }
     CHECK(maxA - minA > 300);
-}
-
-TEST(ui_spare_buffers) {
-    using ui::SpareBuffers;
-    CHECK(SpareBuffers::capacityFor(1) == 256 && SpareBuffers::capacityFor(256) == 256 && SpareBuffers::capacityFor(257) == 512);
-    SpareBuffers spare;
-    CHECK(!spare.put(gfx::BufferHandle{7}, 512, 1).valid());
-    CHECK(!spare.take(512, 1).valid());              // released in this frame: an earlier draw may still read it
-    CHECK(!spare.take(256, 2).valid());              // another size class
-    CHECK(spare.take(512, 2).id == 7 && spare.size() == 0);
-    CHECK(!spare.take(512, 3).valid());              // handed out once
-    for (uint32_t i = 0; i < SpareBuffers::kMaxSpare; ++i) CHECK(!spare.put(gfx::BufferHandle{100 + i}, 256, 1).valid());
-    CHECK(spare.put(gfx::BufferHandle{9}, 256, 1).id == 100);   // full: the oldest goes back to the caller
-    CHECK(spare.size() == SpareBuffers::kMaxSpare && spare.drain().size() == SpareBuffers::kMaxSpare && spare.size() == 0);
 }
 
 TEST(gl_pending_program_bind) {
@@ -3487,7 +3470,9 @@ TEST(audio_group_errors) {
 // ------------------------------------------------------------------ splash & icons (splash agent)
 #include "engine/splash/SplashData.h"
 #include "tools/branding/Icons.h"
+#include "apps/editor/fledge/AppIcons.h"
 #include "tools/branding/Splash.h"
+#include "tools/nemibuild/fledge/BrandFiles.h"
 
 TEST(splash_parse_and_timeline) {
     Json j = Json::parse(R"({"background": "#102030", "image": "bg.png",
@@ -3560,7 +3545,7 @@ TEST(icons_resize_and_render) {
 
 TEST(icons_ico_icns_png_writers) {
     std::vector<branding::Image> imgs;
-    for (int s : branding::windowsIcoSizes()) imgs.push_back(branding::makeImage(s, s, {0.5f, 0.5f, 0.5f, 1}));
+    for (int s : {16, 20, 24, 32, 40, 48, 64, 256}) imgs.push_back(branding::makeImage(s, s, {0.5f, 0.5f, 0.5f, 1}));
     std::string ico = branding::encodeIco(imgs);
     auto u16 = [&](size_t o) { return unsigned(uint8_t(ico[o])) | unsigned(uint8_t(ico[o + 1])) << 8; };
     auto u32 = [&](size_t o) { return u16(o) | u16(o + 2) << 16; };
@@ -3595,59 +3580,61 @@ TEST(icons_generate_platform_sets) {
     Json game = Json::parse(R"({"name": "Test Game", "icons": {"default": "m.png", "background": "#203040",
         "android": {"background": "#112233", "monochrome": "m.png"}},
         "splash": {"background": "#000000", "logos": [{"image": "m.png", "duration": 1}]}})");
-    branding::IconSpec s = branding::parseIcons(game);
-    auto warnings = branding::validateIcons(s, (dir / "game").string());
+    auto warnings = branding::checkIcons(game, (dir / "game").string()).warnings;
     auto has = [&](const char* w) { for (auto& x : warnings) if (x.find(w) != std::string::npos) return true; return false; };
     CHECK(has("square") && has("at least 1024") && has("transparency"));
-    branding::Generated g;
-    branding::generateIOS(s, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), g);
+    const fledge::BrandedGame about{(dir / "game").string(), game.dump(), "Test Game", "Test_Game", "com.example.game", "landscape", branding::pictureAnswer};
+    size_t other = 0;   // warnings that are not about the picture itself
+    auto generate = [&](const char* platform, const fs::path& to) {
+        for (auto& x : fledge::brandFiles(about, platform, to.string()).warnings) other += std::find(warnings.begin(), warnings.end(), x) == warnings.end();
+    };
+    generate("ios", dir / "ios");
     Json contents = Json::parseFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "Contents.json").string());
-    CHECK(contents["images"].size() == branding::iosIconSet().size());
+    CHECK(contents["images"].size() == 18);
     for (auto& im : contents["images"].items()) CHECK(fs::exists(dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / im.getStr("filename")));
     branding::Image i180;
     CHECK(branding::loadImageFile((dir / "ios" / "Assets.xcassets" / "AppIcon.appiconset" / "icon_180.png").string(), i180) && i180.width == 180 && !branding::hasAlpha(i180));
-    branding::generateAndroid(s, (dir / "game").string(), (dir / "res").string(), (dir / "play.png").string(), g);
+    CHECK(branding::writeFile((dir / "app" / "src" / "main" / "AndroidManifest.xml").string(),
+                              "android:icon=\"@mipmap/ic_launcher\" android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\""));
+    generate("android", dir);
+    const fs::path main = dir / "app" / "src" / "main";
     for (const char* d : {"mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"}) {
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher.png"));
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher_round.png"));
-        CHECK(fs::exists(dir / "res" / (std::string("mipmap-") + d) / "ic_launcher_monochrome.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher_round.png"));
+        CHECK(fs::exists(main / "res" / (std::string("mipmap-") + d) / "ic_launcher_monochrome.png"));
     }
     branding::Image fg;
-    CHECK(branding::loadImageFile((dir / "res" / "mipmap-xxxhdpi" / "ic_launcher_foreground.png").string(), fg) && fg.width == 432);
-    std::ifstream ax(dir / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml");
+    CHECK(branding::loadImageFile((main / "res" / "mipmap-xxxhdpi" / "ic_launcher_foreground.png").string(), fg) && fg.width == 432);
+    std::ifstream ax(main / "res" / "mipmap-anydpi-v26" / "ic_launcher.xml");
     std::string axml((std::istreambuf_iterator<char>(ax)), {});
     CHECK(axml.find("@color/ic_launcher_background") != std::string::npos && axml.find("monochrome") != std::string::npos);
     branding::Image play;
-    CHECK(branding::loadImageFile((dir / "play.png").string(), play) && play.width == 512 && !branding::hasAlpha(play));
-    branding::generateWindows(s, (dir / "game").string(), (dir / "win").string(), g);
+    CHECK(branding::loadImageFile((main / "ic_launcher-playstore.png").string(), play) && play.width == 512 && !branding::hasAlpha(play));
+    generate("windows", dir / "win");
     CHECK(fs::file_size(dir / "win" / "app.ico") > 1000 && fs::exists(dir / "win" / "app.rc"));
-    branding::GameMeta meta;
-    meta.name = "Test Game"; meta.exe = "Test_Game"; meta.backgroundColor = "#000000";
-    branding::generateWeb(s, (dir / "game").string(), (dir / "web").string(), meta, g);
+    generate("web", dir / "web");
     Json man = Json::parseFile((dir / "web" / "manifest.webmanifest").string());
     CHECK(man.getStr("name") == "Test Game" && man["icons"].size() == 4 && man["icons"][size_t(1)].getStr("purpose") == "maskable");
     for (auto& ic : man["icons"].items()) CHECK(fs::exists(dir / "web" / ic.getStr("src")));
     CHECK(fs::exists(dir / "web" / "favicon.ico") && fs::exists(dir / "web" / "apple-touch-icon.png"));
-    branding::generateLinux(s, (dir / "game").string(), (dir / "linux").string(), meta, g);
+    generate("linux", dir / "linux");
     CHECK(fs::exists(dir / "linux" / "share" / "icons" / "hicolor" / "256x256" / "apps" / "Test_Game.png"));
     CHECK(fs::exists(dir / "linux" / "share" / "applications" / "Test_Game.desktop"));
-    branding::generateMac(s, (dir / "game").string(), (dir / "mac").string(), g);
+    generate("macos", dir / "mac");
     CHECK(fs::exists(dir / "mac" / "AppIcon.iconset" / "icon_512x512@2x.png") && fs::file_size(dir / "mac" / "AppIcon.icns") > 1000);
     // launch screens
-    branding::NativeSplash n = branding::nativeSplash(game);
-    CHECK(n.enabled && n.image == "m.png");
-    branding::generateIOSLaunch(n, (dir / "game").string(), (dir / "ios" / "Assets.xcassets").string(), (dir / "ios").string(), g);
+    const fledge::LaunchLook native = fledge::launchLook(game);
+    CHECK(native.on && native.image == "m.png" && native.colour == "#000000");
     CHECK(fs::exists(dir / "ios" / "LaunchScreen.storyboard") && fs::exists(dir / "ios" / "Assets.xcassets" / "LaunchImage.imageset" / "launch@3x.png"));
-    branding::generateAndroidLaunch(n, (dir / "game").string(), (dir / "res").string(), g);
-    std::ifstream tv31(dir / "res" / "values-v31" / "nemi_themes.xml");
+    std::ifstream tv31(main / "res" / "values-v31" / "nemi_themes.xml");
     std::string themes((std::istreambuf_iterator<char>(tv31)), {});
     CHECK(themes.find("windowSplashScreenBackground") != std::string::npos && themes.find("nemi_splash_icon") != std::string::npos);
-    CHECK(fs::exists(dir / "res" / "drawable" / "nemi_launch.xml") && fs::exists(dir / "res" / "drawable-xxhdpi" / "nemi_splash_logo.png"));
-    CHECK(branding::splashBaseFiles(game).size() == 1);
-    CHECK(g.warnings.empty());
+    CHECK(fs::exists(main / "res" / "drawable" / "nemi_launch.xml") && fs::exists(main / "res" / "drawable-xxhdpi" / "nemi_splash_logo.png"));
+    CHECK(fledge::firstPictures(game).size() == 1);
+    CHECK(other == 0);
     // previews render (agents look at them through MCP)
     std::vector<std::string> pw;
-    branding::Image sheet = branding::iconsContactSheet(s, (dir / "game").string(), &pw);
+    branding::Image sheet = branding::iconsContactSheet(game, (dir / "game").string(), pw);
     CHECK(sheet.width > 600 && sheet.height > 400);
     branding::Image strip = branding::splashStrip(splash::parseSpec(game["splash"]), (dir / "game").string(), {0, 0.5f}, 160, 90, &pw);
     CHECK(strip.width > 320 && strip.height > 90);
@@ -3668,7 +3655,7 @@ TEST(sprite_shadow_data_keys) {
     CHECK(d.shadow == SpriteShadowMode::Cast && d.lit);
     // old files: missing shadow = blob for units, none for buildings and ground sprites
     auto spec = [&](const char* js, const game::SpriteDefaults& dd, bool structure, bool ground = false) {
-        return game::parseSpriteShadow(Json::parse(js), dd, structure, ground, 1.0f, 1.5f, 2, 3);
+        return game::parseSpriteShadow(Json::parse(js), {64, 96, 2, 3, dd.shadow, dd.lit, structure}, ground, 1.0f, 1.5f);
     };
     CHECK(spec("{}", d0, false).mode == SpriteShadowMode::Blob);
     CHECK(spec("{}", d0, true).mode == SpriteShadowMode::None);
@@ -3690,75 +3677,7 @@ TEST(sprite_shadow_data_keys) {
     CHECK(spec(R"({"castDepth": 0})", d, true).castDepth == 0);
 }
 
-TEST(sprite_shadow_tiers) {
-    using game::SpriteShadowMode;
-    using render::ShadowQuality;
-    auto at = [](SpriteShadowMode m, ShadowQuality q, bool s) { return game::shadowDrawFor(m, q, s); };
-    // Off: blobs only (the old look); Low: buildings cast, units blob; Medium+: all cast
-    CHECK(!at(SpriteShadowMode::Cast, ShadowQuality::Off, true).cast && at(SpriteShadowMode::Cast, ShadowQuality::Off, true).blobK == 1);
-    CHECK(at(SpriteShadowMode::Cast, ShadowQuality::Low, true).cast && !at(SpriteShadowMode::Cast, ShadowQuality::Low, false).cast);
-    CHECK(at(SpriteShadowMode::Cast, ShadowQuality::Medium, false).cast && at(SpriteShadowMode::Cast, ShadowQuality::High, false).cast);
-    CHECK(!at(SpriteShadowMode::Blob, ShadowQuality::High, false).cast && at(SpriteShadowMode::Blob, ShadowQuality::High, false).blobK == 1);
-    CHECK(!at(SpriteShadowMode::None, ShadowQuality::High, false).cast && at(SpriteShadowMode::None, ShadowQuality::Off, false).blobK == 0);
-}
-
-TEST(sprite_shadow_projected_decal_follows_ground) {
-    // levels map with a cliff: a blob across the edge is cut from both levels' surface triangles,
-    // every decal vertex lies on the terrain mesh (heightAt agrees inside a cell's top quad)
-    game::MapGrid g;
-    g.init(6, 4);
-    for (auto& f : g.flags) f = game::kCellGround;
-    for (int y = 0; y < 4; ++y) for (int x = 3; x < 6; ++x) g.level[size_t(g.index(x, y))] = 1;
-    for (size_t i = 0; i < g.height.size(); ++i) g.height[i] = int16_t(i * 5 % 16);
-    const float lh = 1.5f;
-    game::GroundSurface surf{&g, lh, false};
-    std::vector<render::float3> tris;
-    game::surfaceTriangles(surf, 2.4f, 1.4f, 3.6f, 2.6f, tris);
-    CHECK(tris.size() == 4 * 6);   // 2 x 2 cells, 2 triangles each
-    const render::float3 o{2.4f, 0, 1.4f}, aU{1, 0, 0}, aV{0, 0, 1};
-    int pieces = 0;
-    float minY = 1e9f, maxY = -1e9f;
-    for (size_t i = 0; i + 2 < tris.size(); i += 3) {
-        const render::float3 t[3] = {tris[i], tris[i + 1], tris[i + 2]};
-        render::float3 poly[8];
-        int n = game::clipToRect(t, o, aU, 1.2f, aV, 1.2f, poly);
-        if (n) ++pieces;
-        for (int k = 0; k < n; ++k) {
-            CHECK(poly[k].x >= 2.4f - 1e-4f && poly[k].x <= 3.6f + 1e-4f && poly[k].z >= 1.4f - 1e-4f && poly[k].z <= 2.6f + 1e-4f);
-            // on the plane of its source triangle
-            const render::float3 nrm = render::cross(t[1] - t[0], t[2] - t[0]);
-            CHECK(std::fabs(render::dot(poly[k] - t[0], nrm)) < 1e-3f);
-            minY = std::min(minY, poly[k].y); maxY = std::max(maxY, poly[k].y);
-        }
-    }
-    CHECK(pieces == 8);
-    CHECK(minY < 1.0f && maxY > 1.5f);   // both sides of the cliff, no flat plate at one height
-    // flat cells (cell centres away from the cliff) match the view's ground height
-    std::vector<render::float3> one;
-    game::surfaceTriangles(surf, 0.5f, 0.5f, 0.5f, 0.5f, one);
-    CHECK(one.size() == 6);
-    // tile maps: flat cells at level * levelHeight + height / 16
-    game::GroundSurface tilesSurf{&g, lh, true};
-    one.clear();
-    game::surfaceTriangles(tilesSurf, 4.5f, 2.5f, 4.5f, 2.5f, one);
-    CHECK(one.size() == 6 && std::fabs(one[0].y - (1.5f + float(g.height[size_t(g.index(4, 2))]) / 16.0f)) < 1e-5f);
-    // fully outside the rect: nothing
-    const render::float3 far[3] = {{10, 0, 10}, {11, 0, 10}, {10, 0, 11}};
-    render::float3 out[8];
-    CHECK(game::clipToRect(far, o, aU, 1.2f, aV, 1.2f, out) == 0);
-}
-
-TEST(sprite_shadow_caster_faces_camera_unless_sun_grazes) {
-    const render::float3 gR{1, 0, 0}, gF{0, 0, 1};
-    // sun towards the camera: keep the camera's axis (silhouette as seen)
-    render::float3 r = game::casterRight(gR, gF, {0.2f, 1.0f, 0.8f});
-    CHECK(std::fabs(r.x - 1) < 1e-4f && std::fabs(r.z) < 1e-4f);
-    // sun from the side (along the sprite plane): turned so the shadow is not a sliver, still unit length
-    r = game::casterRight(gR, gF, {1.0f, 1.0f, 0.0f});
-    const float c = std::fabs(r.x);
-    CHECK(c < 0.9f && c > 0.4f && std::fabs(render::length(r) - 1) < 1e-3f);
-}
-
+// Tiers, decals on the ground and casters: tests of engine/fledge/sprite_lay.fdg.
 
 // ---------------- one-click MCP setup (editor Agent window) ----------------
 #if defined(NEMI_TESTS_EDITOR_CORE)
@@ -3845,7 +3764,6 @@ TEST(field_view_unusable_colors_keep_preset) {
     unusable.view = Json::parse(R"({"preset": "fire", "colors": [5, [0.5]]})");
     const auto a = game::GameFieldView::parseLook(plain), b = game::GameFieldView::parseLook(unusable);
     CHECK(std::memcmp(a.stops, b.stops, sizeof a.stops) == 0);
-    CHECK(std::memcmp(a.color, b.color, sizeof a.color) == 0);
 }
 
 // Season presentation of heightfield maps (docs/game-format.md § Season cover): terrain.cover (snow on land

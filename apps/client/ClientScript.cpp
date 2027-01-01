@@ -6,7 +6,7 @@
 //   game.*     client: language, maps, match start / pause / menu, events (game.on in ui/lib/meta.lua)
 //   storage.*  per-game JSON saves in the user folder (profile, progress)
 //   store.*    in-app purchases (engine/services/Store.h), ads.* (Ads.h), analytics.* / privacy.* (ServicesLua.h)
-// engine/ui/lib/meta.lua builds the meta-game layer on top (screens, profile, shop); a game's own code
+// engine/ui/GameMenus.h has the menus on top (screens, profile, shop), engine/ui/lib/meta.lua gives them to Lua; a game's own code
 // goes into ui/*.lua (ui/main.lua runs once the documents are loaded; require('x') loads ui/x.lua).
 // Reference: docs/ui-scripting.md.
 //
@@ -289,9 +289,13 @@ struct LuaApi {
     static int notice(lua_State* L) { client(L).notice(luaL_checkstring(L, 1), luaL_optnumber(L, 2, 2.5), luaL_optstring(L, 3, "")); return 0; }
     static int lastResult(lua_State* L) { ui::luaPushJson(L, client(L).lastResult_); return 1; }
     // game.safeArea() -> {left, top, right, bottom} in dp: notch, home indicator, ad banner (NEMI_UI_SAFE_AREA="l,t,r,b" for previews)
-    static int safeArea(lua_State* L) {
+    static platform::Insets insets() {
         platform::Insets in = platform::safeAreaInsets();
         if (const char* e = std::getenv("NEMI_UI_SAFE_AREA"); e && *e) std::sscanf(e, "%f,%f,%f,%f", &in.left, &in.top, &in.right, &in.bottom);
+        return in;
+    }
+    static int safeArea(lua_State* L) {
+        const platform::Insets in = insets();
         lua_createtable(L, 0, 4);
         lua_pushnumber(L, in.left); lua_setfield(L, -2, "left");
         lua_pushnumber(L, in.top); lua_setfield(L, -2, "top");
@@ -413,18 +417,9 @@ struct LuaApi {
         luaL_checktype(L, 2, LUA_TTABLE);
         const std::string text = ui::luaToJson(L, 2).dump(2);
         if (text.size() > (4u << 20)) return luaL_error(L, "storage.save: '%s' is larger than 4 MB", n.c_str());
-        std::error_code ec;
-        std::filesystem::create_directories(c.saveDir(), ec);
-        const std::filesystem::path file = saveFile(c, n);
-        const std::string tmp = file.string() + ".tmp";
-        {
-            std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
-            f << text;
-            if (!f) { lua_pushboolean(L, 0); lua_pushstring(L, "write failed"); return 2; }
-        }
-        std::filesystem::rename(tmp, file, ec);   // atomic: a crash never leaves half a save
-        if (ec) { lua_pushboolean(L, 0); lua_pushstring(L, ec.message().c_str()); return 2; }
-        platform::syncUserData();
+        std::string error;
+        c.saveUserFile(n, text, &error);
+        if (!error.empty()) { lua_pushboolean(L, 0); lua_pushstring(L, error.c_str()); return 2; }
         lua_pushboolean(L, 1);
         return 1;
     }
@@ -473,12 +468,15 @@ struct LuaApi {
     static int storeFinish(lua_State* L) {
         GameClient& c = client(L);
         const std::string token = luaL_checkstring(L, 1);
+        lua_pushboolean(L, finish(c, token));
+        return 1;
+    }
+    static bool finish(GameClient& c, const std::string& token) {
         auto it = c.purchases_.find(token);
-        if (it == c.purchases_.end()) { lua_pushboolean(L, 0); return 1; }
+        if (it == c.purchases_.end()) return false;
         store::finish(it->second);
         c.purchases_.erase(it);
-        lua_pushboolean(L, 1);
-        return 1;
+        return true;
     }
     static int storeRestore(lua_State* L) {
         GameClient& c = client(L);
@@ -543,6 +541,116 @@ std::string GameClient::saveDir() const {
     return platform::userDataDir() + "/" + id;
 }
 
+void GameClient::saveUserFile(const std::string& name, const std::string& json, std::string* error) {
+    std::error_code ec;
+    std::filesystem::create_directories(saveDir(), ec);
+    const std::filesystem::path file = LuaApi::saveFile(*this, name);
+    const std::string tmp = file.string() + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
+        f << json;
+        if (!f) { *error = "write failed"; return; }
+    }
+    std::filesystem::rename(tmp, file, ec);   // atomic: a crash never leaves half a save
+    if (ec) { *error = ec.message(); return; }
+    platform::syncUserData();
+}
+
+// What the profile, the shop and the screens of the game (engine/ui/GameMenus.h) need of the client
+void GameClient::initMenus() {
+    ui::GameMenus::Host host;
+    host.file = [](const std::string& path, std::string& out) { return safeDataPath(path) && platform::readContentFile(path, out); };
+    host.saved = [this] {
+        std::ifstream f(LuaApi::saveFile(*this, "profile"), std::ios::binary);
+        std::stringstream text;
+        text << f.rdbuf();
+        return text.str();
+    };
+    host.save = [this](const Json& profile) {
+        std::string error;
+        saveUserFile("profile", profile.dump(2), &error);
+        if (!error.empty()) std::fprintf(stderr, "[ui] the profile was not saved: %s\n", error.c_str());
+    };
+    host.text = [this](const std::string& key, const std::string& name, double n) {
+        i18n::Args a;
+        if (!name.empty()) a.num(name, int64_t(n));
+        return tr(key, a);
+    };
+    host.hasText = [this](const std::string& key) { return loc_.has(key.c_str()); };
+    host.is = [this](const std::string& what) { return what == "store" ? store::available() : what == "ads" ? ads::available() : uiPreview_; };
+    host.facts = [this](const std::string& what) {
+        Json j = Json::object();
+        if (what == "safe") {
+            const platform::Insets in = LuaApi::insets();
+            j.set("left", Json::number(double(in.left))); j.set("top", Json::number(double(in.top)));
+            j.set("right", Json::number(double(in.right))); j.set("bottom", Json::number(double(in.bottom)));
+            return j;
+        }
+        if (what == "languages") {
+            Json all = Json::array();
+            for (size_t i = 0; i < langs_.available.size(); ++i) {
+                Json one = Json::object();
+                one.set("id", Json::string(langs_.available[i]));
+                one.set("name", Json::string(i < langNames_.size() ? langNames_[i] : langs_.available[i]));
+                all.push(one);
+            }
+            return all;
+        }
+        Json maps = Json::array();
+        for (const auto& m : maps_) maps.push(Json::string(m.title));
+        j.set("name", Json::string(gameName_)); j.set("maps", maps);
+        j.set("language", Json::string(loc_.language())); j.set("touch", Json::fromBool(platform::isTouchDevice()));
+        return j;
+    };
+    host.engineMenu = [this](bool on) { engineMenu_ = on; };
+    host.service = [this, alive = luaAlive_](const std::string& what, const std::string& id, int done) {
+        const auto keep = [this, alive](const store::Purchase& p) {
+            if (!p.token.empty()) purchases_[p.token] = p;
+            return purchaseJson(p);
+        };
+        const auto answer = [this, alive, done](const char* name, const std::string& of, const char* key, const Json& value) {
+            Json j = Json::object();
+            j.set("done", Json::number(int64_t(done)));
+            j.set(key, value);
+            menus_.answer(name, of, j);
+        };
+        if (what == "finish") LuaApi::finish(*this, id);
+        else if (what == "products") store::products([this, alive](bool, const std::vector<store::Product>& list, const std::string&) {
+            if (!*alive) return;
+            Json prices = Json::array();
+            for (const auto& p : list) {
+                Json j = Json::object();
+                j.set("id", Json::string(p.id)); j.set("price", Json::string(p.price));
+                prices.push(j);
+            }
+            menus_.answer("prices", "", prices);
+        });
+        else if (what == "buy") store::purchase(id, [alive, keep, answer, id](const store::Purchase& p) { if (*alive) answer("bought", id, "purchase", keep(p)); });
+        else if (what == "restore") store::restore([alive, keep, answer](bool, const std::vector<store::Purchase>& list, const std::string&) {
+            if (!*alive) return;
+            Json all = Json::array();
+            for (const auto& p : list) all.push(keep(p));
+            answer("restored", "", "list", all);
+        });
+        else if (what == "notice") notice(id, 2.5f, "");
+        else if (what == "sound") { if (scriptSound_) scriptSound_->play(id, {}); }
+        else if (what == "interstitial") ads::show(ads::Format::Interstitial, [](const ads::ShowResult&) {}, id);
+        else if (what == "howto") howtoOpen_ = true;
+        else if (what == "language") applyLanguage(id, true);
+        else if (what == "start") {
+            const Json asked = Json::parse(id);
+            const size_t map = size_t(asked.isObject() ? asked.getInt("map") : asked.fx().toInt());
+            if (map < 1 || map > maps_.size() || uiPreview_) return;   // previews never start a match
+            startRuleSets_.clear();
+            startPlayers_ = startDeck_ = Json();
+            difficulty_ = std::clamp(done, 0, 2);
+            startMatch(map - 1, asked.isObject() ? asked["initialVars"] : Json());
+        }
+        else if (what == "watch") ads::show(ads::Format::Rewarded, [alive, answer, id](const ads::ShowResult& r) { if (*alive) answer("watched", id, "rewarded", Json::fromBool(r.rewarded)); }, id);
+    };
+    menus_.init(ui_.context(), lua_, std::move(host));
+}
+
 void GameClient::initLua() {
     lua_ = luaL_newstate();
     if (!lua_) return;
@@ -602,6 +710,7 @@ void GameClient::initLua() {
 
 // Calls game._emit(name, data) (ui/lib/meta.lua dispatches to game.on handlers).
 void GameClient::luaEmit(const char* name, const Json& data) {
+    menus_.event(name, data);   // before the handlers of the game
     if (!lua_) return;
     lua_getglobal(lua_, "game");
     if (lua_istable(lua_, -1)) {
@@ -656,6 +765,7 @@ void GameClient::runGameScript() {
     }, 0);
     lua_setglobal(lua_, "_nemiStartup");
 #endif
+    initMenus();
     if (!ui::luaRunFile(lua_, readContent, "engine/ui/lib/meta.lua", &err)) std::fprintf(stderr, "[lua] %s\n", err.c_str());
     if (pulse_) {
         lua_pushnil(lua_);

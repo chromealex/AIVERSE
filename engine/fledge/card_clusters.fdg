@@ -1,0 +1,316 @@
+// Clusters of STRATA that the card has chosen, drawn in place of the part of a model that they belong to: whether they still are of this very picture and
+// thing, choices for lamps and mirrors, and the commands that a card with Metal writes for itself (engine/render/Renderer3DModelGpu.cpp).
+// GPU-TWIN: exempt, it orders the work of the card. SIMD: exempt, for the same reason.
+use card_draws
+use drawn_model
+use gpu
+use gpu_draw as draw
+use item_rows
+use look_match
+use look_rows
+use model_batches
+use model_choice
+use model_draft
+use model_queue
+use selected_draws
+use strata_chooser
+use strata_costs
+use strata_cull
+use strata_icb
+use strata_source
+
+// The other pictures of a frame, and who chose for the scene.
+struct Views {
+	sun: bool // it throws shadows
+	light: mat4 // of the map of the sun or of the lamp that is being drawn
+	sun_size, lamp_size: int // pixels
+	choosers: [strata_chooser.Chooser] // `drawn_model.Chosen.by`
+}
+
+const _MOST_PARTS = 16
+const _MOST_ROOM = 2048 // commands of one choice
+
+fn _same_numbers(a, b: mat4) -> bool {
+	for k in 0..4 { if a[k].x!=b[k].x||a[k].y!=b[k].y||a[k].z!=b[k].z||a[k].w!=b[k].w { return false } }
+	return true
+}
+
+fn _same_bits(a, b: mat4) -> bool {
+	let x = strata_chooser.cells(a)
+	let y = strata_chooser.cells(b)
+	for i in 0..16 { if gpu.bits(x[i])!=gpu.bits(y[i]) { return false } }
+	return true
+}
+
+fn _words(m: mat4) -> [u32] = map(strata_chooser.cells(m), x => gpu.bits(x))
+
+fn whole(x: drawn_model.Chosen?) -> bool {
+	if let c = x { return _whole(c) }
+	return false
+}
+
+fn _whole(x: drawn_model.Chosen) -> bool {
+	return x.commands!=0&&x.vertices!=0&&x.indices!=0&&x.frame!=0&&x.room>0&&x.room<=_MOST_ROOM&&x.count!=0&&x.width>0&&x.height>0
+}
+
+// The clusters of one picture are never drawn in another one, though it shows the same shape.
+fn _for(x: drawn_model.Chosen, seen: drawn_model.Seen, clip: mat4, width, height: int) -> bool {
+	return x.seen==seen&&x.width==width&&x.height==height&&_same_numbers(x.clip, clip)
+}
+
+fn _throws(n: model_queue.ItemNumbers) -> bool = n.casts&&n.flags&(drawn_model.NO_SHADOW|drawn_model.UNLIT)==0
+
+fn _right_picture(d: model_batches.Drawing, v: Views, it: model_queue.Item, x: drawn_model.Chosen, phase: item_rows.Phase) -> bool {
+	let p = d.pass
+	let e = d.eye
+	if phase==item_rows.Phase.Shadow {
+		if !_throws(it.n) { return false }
+		return p.aside ? _for(x, drawn_model.Seen.Lamp, v.light, v.lamp_size, v.lamp_size) : v.sun&&_for(x, drawn_model.Seen.Sun, v.light, v.sun_size, v.sun_size)
+	}
+	if phase!=item_rows.Phase.Solid { return false }
+	if p.main { return !p.aside&&_for(x, drawn_model.Seen.Main, e.clip, e.width, e.height)&&(!v.sun||whole(it.chosen_shadow)) }
+	return p.aside&&_for(x, drawn_model.Seen.Mirror, e.clip, e.width, e.height)
+}
+
+// With one mask for many instances whoever chose has to say that the commands are for exactly this.
+fn _group_holds(d: model_batches.Drawing, v: Views, it: model_queue.Item, x: drawn_model.Chosen, phase: item_rows.Phase) -> bool {
+	let first = long(it.model.first_index)+long(x.first)
+	if phase!=item_rows.Phase.Solid||x.seen!=drawn_model.Seen.Main||d.pass.aside||v.sun||x.for_lamps||x.for_mirrors||first>4294967295||x.by<0||x.by>=len(v.choosers) {
+		return false
+	}
+	let hand = strata_cull.CullDraw { draws: x.commands, metadata: x.metadata, most: u32(x.room), primitive: x.part, token: x.token, first, count: x.count,
+		base: x.base, width: x.width, height: x.height }
+	return strata_cull.holds_draws(v.choosers[x.by].cull, hand, _words(x.world), _words(x.clip))
+}
+
+// The model and the look that it was chosen for.
+fn _same_thing(it: model_queue.Item, x: drawn_model.Chosen) -> bool {
+	let m = it.model
+	let n = it.n
+	return m.vertices==x.vertices&&m.indices==x.indices&&m.shape_change==x.shape_change&&m.look_change==x.look_change&&len(m.meshes)==1&&x.mesh==0&&
+		int(x.part)<len(m.meshes[0].parts)&&n.mesh==0&&n.part==int(x.part)&&int(x.material)<len(m.looks)&&n.material==int(x.material)&&!n.look_given
+}
+
+// Solid, still and as the model has it.
+fn _plain_thing(it: model_queue.Item) -> bool {
+	let n = it.n
+	return n.rigid&&n.joints<0&&n.shapes<0&&!n.baked&&it.look.graph==none&&it.look.alpha==model_draft.Alpha.Opaque&&!it.look.clear&&n.light==0&&
+		n.colour_role==model_queue.WHOLE&&len(it.looks)==0&&n.flags&drawn_model.STATIC!=0&&n.flags&drawn_model.CLEAR==0&&n.burnt<=0.0&&n.tint.w>=0.99
+}
+
+// Whether the commands may be drawn in place of the thing, which else is drawn as always. `listed`: the card has written commands for whole things.
+fn may_draw(d: model_batches.Drawing, v: Views, it: model_queue.Item, x: drawn_model.Chosen, phase: item_rows.Phase, listed: bool) -> bool {
+	let g = d.g
+	if !_whole(x)||x.grouped&&!_group_holds(d, v, it, x, phase)||!_right_picture(d, v, it, x, phase) { return false }
+	if d.pass.calls||gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||!gpu.can(g, gpu.MULTI_DRAW)||!gpu.healthy(g)||gpu.frame(g)!=x.frame||listed { return false }
+	let m = it.model
+	let n = it.n
+	return _same_thing(it, x)&&_plain_thing(it)&&x.base>=0&&long(m.base_vertex)==long(x.base)&&n.first==x.first&&n.count==x.count&&m.page!=0&&!m.in_clusters&&
+		len(m.nodes)==1&&len(m.meshes[0].parts)<=_MOST_PARTS&&n.shadow_role!=2&&n.fade>=1.0&&!n.fades_out&&n.outline.w==0.0&&_same_bits(n.world, x.world)
+}
+
+// ---- lamps and mirrors
+
+fn _again(it: model_queue.Item, x: drawn_model.Chosen, seen: drawn_model.Seen) -> bool {
+	if !_whole(x)||x.grouped||x.metadata==0||!(seen==drawn_model.Seen.Lamp ? x.for_lamps&&it.n.casts : x.for_mirrors) { return false }
+	return _same_thing(it, x)&&_plain_thing(it)&&_same_bits(it.n.world, x.world)&&long(it.model.first_index)+long(x.first)<=4294967295
+}
+
+fn _watch(g: gpu.Gpu, x: drawn_model.Chosen, first: long, seen: drawn_model.Seen, clip: mat4, width, height: int) -> strata_chooser.Watch {
+	let kept = x.hysteresis>0.0
+	let pass: u32 = !kept ? 0 : seen==drawn_model.Seen.Lamp ? 3 : 4 // other pictures than the main one and that of the sun, so other histories
+	return strata_chooser.watch(strata_cull.CullView { revision: kept ? x.revision : 0, width, height, threshold: x.pixels, hysteresis: kept ? x.hysteresis : 0.0,
+		most: u32(x.room), base_vertex: x.base, fallback_first: first, fallback_count: x.count, fallback_base: x.base, pass, nodes: kept ? x.nodes : 0,
+		most_indices: 0, from_zero: gpu.fact(g, gpu.CLIP_FROM_ZERO)!=0, frustum: true, fallback: true }, clip)
+}
+
+// Before the picture of a lamp or a mirror begins: for each thing what the card has chosen for it, or none.
+fn choose_aside(d: model_batches.Drawing, v: Views, seen: drawn_model.Seen, clip: mat4, width, height: int) -> [drawn_model.Chosen?] {
+	let g = d.g
+	let out: [drawn_model.Chosen?] = array(len(d.items), none)
+	if !gpu.healthy(g)||gpu.fact(g, gpu.BACKEND)!=gpu.VULKAN||!gpu.can(g, gpu.COMPUTE)||!gpu.can(g, gpu.MULTI_DRAW)||gpu.frame(g)==0||width<=0||height<=0||
+		seen!=drawn_model.Seen.Lamp&&seen!=drawn_model.Seen.Mirror { return out }
+	for i in 0..len(d.items) {
+		let it = d.items[i]
+		if let x = it.chosen {
+			if x.by<0||x.by>=len(v.choosers)||!_again(it, x, seen) { continue }
+			let w = _watch(g, x, long(it.model.first_index)+long(x.first), seen, clip, width, height)
+			strata_chooser.add(w, it.n.world, int(x.part), long(x.token), true)
+			let frame = gpu.frame(g)
+			if let c = strata_chooser.plain(v.choosers[x.by], x.metadata, w, frame) {
+				if c.draws==0||c.instances!=1||int(c.most)!=x.room||c.frame!=gpu.frame(g) { continue }
+				out[i] = drawn_model.chosen_for(x, c.draws, seen, clip, width, height)
+			}
+		}
+	}
+	return out
+}
+
+// ---- commands that Metal writes for itself, to check that way: one thing in place of its usual draw
+
+const MOST_CHECKED = 16 // things of a frame that is checked
+
+struct Check {
+	item, things: int // of the queue as it was when it was asked for
+	by: strata_icb.Icbs
+	group: strata_chooser.Group
+	rows: strata_source.SourceRows
+	watch: strata_chooser.Watch // of one instance
+	chosen: strata_cull.Chosen
+	row: [f32]
+	ready: bool
+}
+
+struct Checks {
+	list: [Check]
+	frame: long // whose view was given for the check, 0: none
+	quiet: bool // nothing else goes on in it: no mirrors, rays, tiles, captures, no picture of surfaces, no selection
+	prepared, drawn, failed: long
+}
+
+fn checks() -> Checks = Checks { list: [], frame: 0, quiet: false, prepared: 0, drawn: 0, failed: 0 }
+
+// The one thing of this model in this place, or -1: things in the same place cannot be told apart.
+fn find_item(items: [model_queue.Item], model: u64, world: mat4) -> int {
+	if len(items)==0||len(items)>MOST_CHECKED { return -1 }
+	for x in strata_chooser.cells(world) { if x-x!=0.0 { return -1 } }
+	var found = -1
+	for i in 0..len(items) {
+		if items[i].model.id!=model||!_same_bits(items[i].n.world, world) { continue }
+		if found>=0 { return -1 }
+		found = i
+	}
+	return found
+}
+
+fn _token(w: strata_chooser.Watch) -> u32 = w.words[18]
+
+// One thing and one instance for each check. A maker of commands that is given twice writes only the first ones: the other thing is drawn as usual.
+fn is_new(s: Checks, item, things: int, token: u32) -> bool {
+	if things<=0||things>MOST_CHECKED||len(s.list)>=things||item<0||item>=things||token==0 { return false }
+	for old in s.list { if old.item==item||_token(old.watch)==token { return false } }
+	return true
+}
+
+fn _place(w: strata_chooser.Watch) -> mat4 {
+	let n = w.numbers
+	return mat4(vec4(n[0], n[1], n[2], n[3]), vec4(n[4], n[5], n[6], n[7]), vec4(n[8], n[9], n[10], n[11]), vec4(n[12], n[13], n[14], n[15]))
+}
+
+fn _still_quiet(d: model_batches.Drawing, v: Views, s: Checks, things: int) -> bool {
+	let g = d.g
+	let p = d.pass
+	return s.quiet&&s.frame!=0&&s.frame==gpu.frame(g)&&gpu.healthy(g)&&gpu.can(g, gpu.ICB)&&gpu.fact(g, gpu.BACKEND)==gpu.METAL&&len(d.items)==things&&p.main&&!p.aside&&
+		!v.sun&&!p.rooms&&!p.sky&&!p.around&&!p.calls&&p.view==0&&!p.mask&&!p.rays&&!p.again&&!d.rays&&!d.tracked&&!d.repeats&&
+		p.extra==model_choice.Extra.None&&p.capture==model_choice.Capture.None
+}
+
+fn _checked_thing(d: model_batches.Drawing, it: model_queue.Item) -> bool {
+	let n = it.n
+	let m = it.model
+	let l = it.look
+	if !n.in_view||!n.rigid||n.node!=0||n.mesh!=0||n.part!=0||len(m.meshes)!=1||len(m.meshes[0].parts)!=1 { return false }
+	let p = m.meshes[0].parts[0]
+	return p.material>=0&&p.material<len(m.looks)&&n.material==p.material&&!n.look_given&&n.first==p.first&&n.count==p.count&&n.joints<0&&n.shapes<0&&!n.baked&&
+		n.light==0&&len(it.looks)==0&&n.colour_role==model_queue.WHOLE&&n.shadow_role==model_queue.WHOLE&&n.side==0&&n.card_count==0&&it.stream==none&&!n.bends&&
+		!n.asks_hidden&&!whole(it.chosen)&&!whole(it.chosen_shadow)&&l.light==drawn_model.Light.Real&&l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none&&
+		!l.graphed&&!look_match.is_fine(l)&&!look_rows.has_inside(l)&&d.pass.pages(m, l)==0&&
+		n.flags&(drawn_model.CLEAR|drawn_model.UNLIT|drawn_model.FADES_SOLID|drawn_model.REVEALS)==0&&n.tint.w>=0.99&&n.outline.w==0.0&&n.burnt<=0.0&&n.fade>=1.0&&
+		!n.fades_out
+}
+
+// Whether a thing of the queue is still what a check was asked for: this model in this place, seen like that.
+fn fits_view(d: model_batches.Drawing, v: Views, s: Checks, item, things: int, model: u64, w: strata_chooser.Watch) -> bool {
+	if item<0||item>=len(d.items)||!_still_quiet(d, v, s, things) { return false }
+	let it = d.items[item]
+	return it.model.id==model&&_checked_thing(d, it)&&w.view.width==d.eye.width&&w.view.height==d.eye.height&&w.view.from_zero==(gpu.fact(d.g, gpu.CLIP_FROM_ZERO)!=0)&&
+		strata_costs.same_bits(w.matrix_words, _words(d.eye.clip))&&strata_costs.same_bits(w.words[..16], _words(it.n.world))
+}
+
+fn fits(d: model_batches.Drawing, v: Views, s: Checks, item: int, k: Check) -> bool = item==k.item&&fits_view(d, v, s, item, k.things, k.rows.model, k.watch)
+
+// Asks for a check before the main pass. `proved`: somebody knows for this build that the choice, the picture and the time are right.
+fn check(d: model_batches.Drawing, v: Views, s: Checks, by: strata_icb.Icbs, group: strata_chooser.Group, rows: strata_source.SourceRows, w: strata_chooser.Watch, chosen: strata_cull.Chosen, proved: bool) -> bool {
+	let g = d.g
+	let n = len(d.items)
+	if !proved||len(s.list)>=MOST_CHECKED||d.closed||gpu.fact(g, gpu.BACKEND)!=gpu.METAL||!gpu.can(g, gpu.ICB)||gpu.fact(g, gpu.EXECUTION)!=strata_cull.PHYSICAL||
+		s.frame!=gpu.frame(g)||n==0||n>MOST_CHECKED||strata_chooser.instances(w)!=1 { return false }
+	let c = rows.clusters
+	if !c.certified||len(c.parts)!=1||!c.parts[0].certified||!strata_chooser.holds_metal(group, rows, w, chosen) { return false }
+	let item = find_item(d.items, rows.model, _place(w))
+	if !is_new(s, item, n, _token(w)) { return false }
+	let k = Check { item, things: n, by, group, rows, watch: w, chosen, row: [], ready: false }
+	if !fits(d, v, s, item, k) { return false }
+	push(s.list, k)
+	return true
+}
+
+fn _row(d: model_batches.Drawing, item: int) -> [f32] {
+	let out = array(item_rows.ROW, f32(0.0))
+	card_draws.put_row(d, item, 0, out, 0)
+	return out
+}
+
+// Before the pass and before `card_draws.prepare`. True: some have commands, so the lists have to leave out `reserved`.
+fn prepare(d: model_batches.Drawing, v: Views, s: Checks) -> bool {
+	var any = false
+	for k in s.list {
+		if !fits(d, v, s, k.item, k) { continue }
+		if !k.ready {
+			k.row = _row(d, k.item)
+			let it = d.items[k.item]
+			k.ready = strata_icb.prepare(d.g, k.by, k.group, k.rows, it.model, k.watch, k.chosen, k.row, it.look.graphed)
+			if k.ready { s.prepared += 1 }
+		}
+		any = any||k.ready
+		if !gpu.healthy(d.g) { break }
+	}
+	return any
+}
+
+fn reserved(s: Checks) -> [int] = map(s.list, k => k.item)
+
+fn _find(s: Checks, item: int) -> Check? {
+	for k in s.list { if k.item==item { return k } }
+	return none
+}
+
+fn _bind_and_draw(d: model_batches.Drawing, k: Check) -> bool {
+	let it = d.items[k.item]
+	let row = _row(d, k.item)
+	if !strata_icb.matches(d.g, k.by, k.rows, it.model, k.watch, row) { return false }
+	model_batches.forget(d)
+	let c = model_batches.call(item_rows.Phase.Solid)
+	c.submit = false
+	c.card = true
+	c.safe = true
+	// The program, its pictures and numbers are those of an ordinary draw; only the row and the commands are the card's.
+	gpu.switch_to(d.g, gpu.ICB_UNIFORMS, 1)
+	let bound = model_batches.batch(d, [k.item], c)
+	let good = bound.good&&bound.fine==0&&gpu.healthy(d.g)&&strata_icb.draw(d.g, k.by, k.rows, it.model, k.watch, row)
+	gpu.switch_to(d.g, gpu.ICB_UNIFORMS, 0)
+	return good
+}
+
+// Within the main pass, in place of the usual draw of a thing. False: it still has to be drawn.
+fn submit(d: model_batches.Drawing, v: Views, s: Checks, item: int, phase: item_rows.Phase) -> bool {
+	if phase!=item_rows.Phase.Solid||!d.pass.main||d.pass.aside { return false }
+	if let k = _find(s, item) {
+		let error = d.programs.error
+		if !k.ready||!fits(d, v, s, item, k)||!_bind_and_draw(d, k) {
+			s.failed += 1
+			model_batches.forget(d)
+			if gpu.healthy(d.g) { d.programs.error = error }
+			return false
+		}
+		s.drawn += 1
+		let it = d.items[item]
+		d.others.sent(model_batches.Sent { item, kind: selected_draws.CUSTOM, pipeline: d.pipeline, vertices: it.model.vertices, indices: it.model.indices,
+			count: long(it.n.count), instances: 1, first: long(it.n.first)+long(it.model.first_index), base: long(it.model.base_vertex), first_instance: 0, member: 0,
+			fine: 0, palette: false, ray: 0 })
+		model_batches.forget(d) // the card has set things of its own
+		model_batches.count(d, phase, 0, 1)
+		return true
+	}
+	return false
+}

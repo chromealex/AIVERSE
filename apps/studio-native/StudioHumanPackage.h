@@ -11,9 +11,8 @@
 #include <iterator>
 namespace nemi::studio {
 inline std::string studioUnbase64(const std::string& in) {
-    auto val=[](char c)->int{if(c>='A'&&c<='Z')return c-'A';if(c>='a'&&c<='z')return c-'a'+26;if(c>='0'&&c<='9')return c-'0'+52;if(c=='+')return 62;if(c=='/')return 63;return -1;};
-    std::string out;out.reserve(in.size()*3/4);unsigned buf=0;int bits=0;
-    for(char c:in){if(c=='=')break;const int v=val(c);if(v<0)throw std::runtime_error("Broken package data");buf=(buf<<6)|unsigned(v);bits+=6;if(bits>=8){bits-=8;out.push_back(char((buf>>bits)&255));}}
+    std::string out;
+    if(!data::base64DecodeLenient(in,out))throw std::runtime_error("Broken package data");
     return out;
 }
 inline std::string studioReadSmallFile(const std::filesystem::path& p,std::uintmax_t limit) {
@@ -45,13 +44,13 @@ inline Json exportStudioHumanPackage(const std::string& project,const std::strin
     const auto lookFile=studioHumanLookFile(project,look);
     pkg.set("look",Json::string(look));pkg.set("lookJson",Json::parse(studioReadSmallFile(lookFile,vivid::HumanLookPreset::maxBytes)));
     const auto thumb=studioHumanLookThumbnailFile(project,look);
-    if(fs::exists(thumb))pkg.set("thumbnail",Json::string(studioBase64(studioReadSmallFile(thumb,512*1024))));
+    if(fs::exists(thumb))pkg.set("thumbnail",Json::string(data::base64Encode(studioReadSmallFile(thumb,512*1024))));
     if(!character.empty()) {
         if(!validStudioHumanLookName(character))throw std::invalid_argument("Invalid character name");
         const fs::path dir=studioContentRoot(project)/"Characters"/character;
         auto files=Json::object();
         for(const char* f:{"model.glb","source.json","appearance.json"})
-            if(fs::exists(dir/f))files.set(f,Json::string(studioBase64(studioReadSmallFile(dir/f,256u*1024u*1024u))));
+            if(fs::exists(dir/f))files.set(f,Json::string(data::base64Encode(studioReadSmallFile(dir/f,256u*1024u*1024u))));
         if(!files.has("model.glb"))throw std::runtime_error("Characters/"+character+"/model.glb not found");
         pkg.set("character",Json::string(character));pkg.set("files",files);
     }

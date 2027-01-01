@@ -5,7 +5,7 @@
 //   particles.render(...);       // still part of the scene
 //   r3d.resolvePrisma();         // effects -> `pass`, which stays open for UI
 //
-// Every effect has GLSL + MSL code (PrismaShaders.h, one body for both) and runs per quality tier
+// Every effect is written once in Fledge (shaders/prisma_*.fdg) and runs per quality tier
 // (PrismaQuality, PrismaData plans). RGBA16F on capable High-tier devices, RGBA8 fallback; no compute.
 #pragma once
 #include <chrono>
@@ -30,10 +30,7 @@
 #include "WeatherVolumes.h"
 #include "PostFxData.h" // legacy aliases used by existing clients and editor
 #include "PrismaVolumes.h"
-#include "PrismaRenderGraph.h" // GPU-free post-pass graph planner; executor follows later
-#include "PrismaBloomGraph.h" // persistent compiled Bloom topology per viewport
-#include "PrismaRhiExecutor.h" // opt-in per-view graph GPU context
-#include "PrismaGpuRetirement.h"
+#include "PrismaStore.h"
 #include "PrismaAdaptiveResolution.h"
 #include "MacroRasterSampling.h"
 #include "MacroSurfaceRayPlanarSchedule.h"
@@ -159,65 +156,40 @@ struct PrismaUnderwaterState {
 };
 
 // Pure presentation transition policy, testable without a GPU device.
-inline PrismaUnderwaterState advancePrismaUnderwater(
-        PrismaUnderwaterState state,PrismaUnderwater target,float seconds) {
-    const float dt=std::isfinite(seconds)?std::clamp(seconds,0.f,0.25f):0.f;
-    const float alpha=1.f-std::exp(-dt*6.f);
-    auto smooth=[alpha](float& v,float goal){v+=alpha*(goal-v);};
-    auto finite=[](float v,float lo,float hi) {
-        return std::isfinite(v)?std::clamp(v,lo,hi):lo;
-    };
-    if(target.submerged!=state.wasSubmerged && dt>0.f)
-        state.crossing=1.f;
-    state.wasSubmerged=target.submerged;
-    state.crossing*=std::exp(-dt*8.f);
-    const float opacity=target.surfaceBlend>=0.f ?
-        finite(target.surfaceBlend,0.f,1.f) : (target.submerged?1.f:0.f);
-    smooth(state.blend,opacity);
-    state.surfaceBlend=opacity;
-    if(target.submerged || opacity>0.f) {
-        smooth(state.tintR,finite(target.tintR,0.f,1.f));
-        smooth(state.tintG,finite(target.tintG,0.f,1.f));
-        smooth(state.tintB,finite(target.tintB,0.f,1.f));
-        smooth(state.absorption,finite(target.absorption,0.f,4.f));
-        smooth(state.depthMetres,finite(target.depthMetres,0.f,10000.f));
-        // Signed distance is required by the depth compositor to clip each
-        // scene ray against the water plane instead of tinting air segments.
-        state.surfaceOffset=finite(target.surfaceOffset,-10000.f,10000.f);
-        smooth(state.distortion,finite(target.distortion,0.f,1.f));
-        smooth(state.scattering,finite(target.scattering,0.f,1.f));
-    }
-    if(state.blend<0.0001f && state.crossing<0.0001f && !target.submerged)
-        state={};
-    return state;
-}
+PrismaUnderwaterState advancePrismaUnderwater(
+        PrismaUnderwaterState state,PrismaUnderwater target,float seconds);
 
 // Fraction of a camera-to-scene segment below the water plane.
 // a/b are signed (surfaceY - endpointY). Handles partial crossings in
 // either direction, a fully submerged ray, and a fully airborne ray.
-inline float prismaUnderwaterRayFraction(float a,float b) {
-    if(!std::isfinite(a)||!std::isfinite(b))return 0.f;
-    if(a>=0.f&&b>=0.f)return 1.f;
-    if(a<=0.f&&b<=0.f)return 0.f;
-    return std::clamp(std::max(a,b)/(std::abs(a)+std::abs(b)),0.f,1.f);
-}
+float prismaUnderwaterRayFraction(float a,float b);
 
 struct PrismaUnderwaterBudget {
     float distortion=0,scattering=0,crossing=0;
     uint32_t samples=0;
 };
 // Explicit mobile-friendly quality policy: no extra scene passes or textures.
-inline PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality) {
-    switch(quality) {
-        case PrismaQuality::Off:return {};
-        case PrismaQuality::Low:return {0.2f,0.25f,0.3f,1};
-        case PrismaQuality::Medium:return {0.6f,0.7f,0.7f,2};
-        case PrismaQuality::High:return {1.f,1.f,1.f,3};
-    }
-    return {};
-}
+PrismaUnderwaterBudget prismaUnderwaterBudget(PrismaQuality quality);
+
+// How the focus of close views follows the distance, see post_lens.LensEye.
+struct PrismaLensEye {
+    gfx::TextureHandle history[2]; // one point of RGBA32F: metres and the most that is blurred
+    int current = 0;
+    bool valid = false, orthographic = false;
+    float depthNear = 0, depthFar = 0, spotPixels = 0;
+    double time = 0;
+};
 
 class PrismaVolumeStack;
+struct PrismaStep; // PrismaFrame.h
+// How the eye of a view got used to the light: engine/fledge/post_eye.fdg.
+struct PrismaEye {
+    gfx::TextureHandle history[2];   // factors, one point each
+    int current = 0;
+    bool valid = false;
+    double time = 0;
+    int skipped = 0;                 // frames since the light was measured
+};
 
 // Screen distortion ring of an explosion / impact (heatHaze effect). Presentation only:
 // the game sends the live waves of a view every frame (radius grows, strength fades).
@@ -226,6 +198,17 @@ struct PrismaShockwave {
     float radius = 1.0f;     // current ring radius, world units
     float thickness = 0.6f;  // ring width, world units
     float strength = 1.0f;   // 0..1 (fade it out as the wave expands)
+};
+
+// By how much the picture of a view is shifted, and with which lens: frames that are brought together (engine/fledge/post_view.fdg).
+struct PrismaShift {
+    uint64_t jitterSequence = 0;
+    float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
+    bool jitterActive = false;
+    float lastJitterPixels = 0;
+    bool projectionKnown = false;
+    bool previousOrtho = false;
+    float previousFovY = 0, previousNear = 0, previousFar = 0;
 };
 
 // Inputs of an external temporal upscaler (DLSS through the NVIDIA NGX SDK, or any other
@@ -272,7 +255,7 @@ public:
     // For hosts that can guarantee a truly idle GPU: drain quarantined
     // prior viewport-size render targets (never infer idle from CPU frames).
     void releaseRetiredSizesAfterGpuIdle();
-    size_t pendingRetiredSizes() const { return retiredSizes_.size(); }
+    size_t pendingRetiredSizes() const { return size_t(store_.waiting().retiredSizes); }
     // Close a presentation view without touching size-shared scene targets.
     // Exposure history is owned per view; borrowed velocity/reactive handles
     // are not destroyed. The current GPU submission fences owned textures.
@@ -714,37 +697,10 @@ public:
     const std::string& lastError() const { return error_; }
 
 private:
-    struct Target { gfx::TextureHandle tex; int w = 0, h = 0; gfx::PixelFormat format = gfx::PixelFormat::RGBA8;
-        bool macroStorageAttempted=false,macroStorage=false;
-    };
-    struct Sized {                         // targets for one output size (editor: Scene + Game views)
-        int w = 0, h = 0;
-        uint64_t lastUse = 0;
-        std::map<int, Target> targets;     // by role
-        std::map<uint64_t, gfx::TextureHandle> depths;   // Metal: every pass has a depth attachment, shared per size
-        PrismaBloomGraphCache bloomGraph; // invalidates on size, mip count or HDR format changes
-        std::unique_ptr<PrismaRhiExecutor> graphExecutor; // size-shared graph cache, NOT view-owned
-    };
-    Target runCompositor(Sized&, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
-    struct RetiredSized {
-        Sized resources;
-        uint64_t lastSubmittedFence = 0; // 0 = no backend proof, await GPU idle
-    };
-    struct ExposureView {
-        gfx::TextureHandle history[2];
-        int current = 0;
-        bool valid = false;
-        double time = 0;
-        int skipped = 0;   // frames since the last meter (AutoExposure meterInterval)
-    };
-    struct MacroFocusView {
-        gfx::TextureHandle history[2]; // 1x1 RGBA32F, metric focus + cap
-        int current=0;
-        bool valid=false,orthographic=false;
-        float depthNear=0,depthFar=0,spotPixels=0;
-        double time=0;
-    };
-    struct TemporalView {
+    using Target = PrismaTarget;
+    using Size = PrismaStore::Size;
+    Target runCompositor(Size, Target scene, const PrismaCompositor&, const CameraInputs&, float flip, int& encoded);
+    struct TemporalView : PrismaShift {
         gfx::TextureHandle history[2]; // RGBA16F: HDR RGB + previous hardware depth in A
         int width = 0, height = 0;
         int inputWidth = 0, inputHeight = 0;
@@ -758,15 +714,8 @@ private:
         bool receiverNativeJitterGrid=false; // last stored route-4 native index grid
         macro::ReceiverReplayGovernor receiverReplayGovernor{};
         macro::SurfaceRayPlanarBudgetGovernor planarBudget{};
-        uint64_t jitterSequence = 0;
-        float2 currentJitterUv{}, previousJitterUv{}; // NDC jitter / 2, unflipped UV
-        bool jitterActive = false;
-        float lastJitterPixels = 0;
         bool preflightRejected = false;
         unsigned preflightCooldown = 0;
-        bool projectionKnown = false;
-        bool previousOrtho = false;
-        float previousFovY = 0, previousNear = 0, previousFar = 0;
     };
     struct MotionView {
         mat4 previousViewProj;
@@ -778,7 +727,7 @@ private:
         MotionTextureInput reactiveMask; // borrowed for this frame only
         StaticSurfaceHistoryState staticSurfaces;
     };
-    struct Lut { gfx::TextureHandle tex; int n = 0; bool failed = false; };
+    struct Lut { gfx::TextureHandle tex; int n = 0; };
     enum Prog { kPrefilter, kDown, kUp, kBlur, kShaftsPre, kShafts, kFxaa, kDepthOfField, kExposureLog, kExposureReduce, kExposureAdapt, kMotionVectors, kMotionBlur, kTemporalResolve,
                 kAo, kAoApply, kSsr, kFlareGhost, kSmaaEdge, kSmaaWeight, kSmaaBlend, kFsrEasu, kFsrRcas, kHistogram, kHistogramResolve, kSsrGbuffer,
                 kSsrHit, kRtTemporal, kRtComposite, kMacroBoxResolve, kMacroReceiverResolve, kMacroReceiverStore, kMacroFocus, kMacroFocusMeter, kProgCount };
@@ -792,14 +741,10 @@ private:
     };
     bool dlssActive(std::string* reason = nullptr) const;
     bool spatialUpscaleActive() const;
-    Target ldrTarget(Sized& s, int role, int w, int h);
     gfx::TextureHandle imageTexture(const std::string& path);
     bool smaaTextures();
 
-    Target& target(Sized& s, int role, int w, int h,bool compactReceiver=false);
-    gfx::TextureHandle depthFor(Sized& s, int w, int h, bool scratch = false);
-    Sized& sized(int w, int h);
-    void destroySized(Sized& s);
+    Target target(Size s, int role, int w, int h,bool compactReceiver=false);
     bool preflightUpscale(int outputW, int outputH, int renderW, int renderH);
     bool preflightMacroRaster(const macro::RasterSamplingPlan& plan);
     bool macroRasterCompatible() const;
@@ -813,10 +758,10 @@ private:
     // graphKey: optional precomputed graph->dump(-1) (one dump per frame).
     gfx::PipelineHandle composite(uint32_t mask, const Json* graph = nullptr,
                                   const std::string* graphKey = nullptr);
-    void draw(Sized& s, const Target& dst, gfx::PipelineHandle pipe, const void* u, size_t size,
-              std::initializer_list<std::pair<int, gfx::TextureHandle>> tex,
-              std::span<const gfx::TextureHandle> graphImages = {});
     const Lut* lut(const std::string& path);
+    gfx::PipelineHandle makeProgram(int which, const char* vertex, const char* fragment, const char* metal, gfx::ShaderHandle& shader); // see post_programs.fdg
+    gfx::TextureHandle fileTexture(int use, const std::string& path, int& height);
+    void complain(const std::string& why);
     void release(gfx::TextureHandle& t);
     void retireTarget(gfx::TextureHandle& t); // holds until real GPU fence
     void retireMacroReceiverHistory(TemporalView& view);
@@ -873,6 +818,7 @@ private:
     gfx::TextureHandle specularWeight_, specularEnvironment_;
     int specularW_ = 0, specularH_ = 0;
     std::shared_ptr<RtReflectionPass> rtPass_;
+    friend struct PrismaDrawing;
     struct RtView {
         gfx::TextureHandle reflection, aux, history[2];
         int width = 0, height = 0, current = 0;
@@ -887,13 +833,13 @@ private:
     std::map<uint64_t, RtView> rtViews_;
     // Per-view RT quality governor (QualityGovernor.h): device tier ceiling + load steps from the view's
     // completed GPU timings (acceptViewGpuTiming). Without timings it stays at the authored settings.
+    // The same as post_traced.TracedGovernor.
     struct RtGovernorView {
-        RtQualityGovernor governor;
-        RtReflectionSettings authored{};
-        gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
-        uint64_t lastSample = 0, lastFrameSample = 0;
-        bool initialized = false;
+        RtQualityGovernor::State state;
+        uint64_t seenView = 0, seenFrame = 0;   // the last measurements that counted
+        bool known = false;
     };
+    void governTraced(RtGovernorView&, PrismaEffect&, const struct PrismaTracedTimes&);
     std::map<uint64_t, RtGovernorView> rtGovernors_;
     // Whole-frame GPU timings for the governor where the host feeds no per-view scoped timing (renderbench, game
     // client, tools): one request per view and device frame through the device's GpuTimingRouter (Metal command
@@ -913,6 +859,12 @@ private:
     std::shared_ptr<RtPathStats> rtPathStats_;
     bool rtFrameFresh_ = false;   // acceptRayTracing since the last resolve
     void releaseRtView(RtView& v);
+    // The end of a frame (PrismaPicture.cpp).
+    struct PrismaGlow drawGlow(const struct PrismaDrawing&, std::span<const PrismaEffect* const>, const struct PrismaPassView&, const Lighting&, const Target& picture);
+    bool smoothEdges(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, bool graph, Target& picture);
+    struct PrismaShown showPicture(const struct PrismaDrawing&, const gfx::PassDesc& out, const struct PrismaEndAsk&, const struct PrismaGlow&);
+    gfx::TextureHandle bringTogether(const struct PrismaDrawing&, const PrismaEffect&, const struct PrismaPassView&, const PostFrame&, const struct PrismaTogetherAsk&);
+    void readTracedPaths(gfx::Device&, gfx::TextureHandle distances, float shadowFactor, int samples);
     gfx::ShaderHandle shaders_[kProgCount];
     gfx::PipelineHandle pipes_[kProgCount];
     bool failed_[kProgCount] = {};
@@ -928,19 +880,16 @@ private:
         uint64_t lastUseFence=0;
     };
     std::array<MacroVirtualTrianglePage,8> macroVirtualTrianglePages_{};
-    std::vector<Sized> sizes_;
-    std::vector<RetiredSized> retiredSizes_; // retains GPU resources until verified safe
-    PrismaGpuRetirementQueue<gfx::TextureHandle> retiredTargets_;
-    std::vector<gfx::TextureHandle> unfencedTargets_;
+    PrismaStore store_;
     // Temporal state is keyed by view identity, NOT by render target size.
-    std::map<uint64_t, ExposureView> exposureViews_;
+    std::map<uint64_t, PrismaEye> exposureViews_;
     std::map<uint64_t, bool> viewExposureFreeze_;
     std::map<uint64_t, ExposureMeterRegion> viewExposureMeterRegions_;
     struct ManualExposureOverride { bool enabled = false; float ev = 0; };
     std::map<uint64_t, ManualExposureOverride> viewManualExposure_;
     std::map<uint64_t, DepthOfFieldOverride> viewDepthOfField_;
     std::map<uint64_t, MacroFocusSettings> viewMacroFocus_;
-    std::map<uint64_t, MacroFocusView> macroFocusViews_;
+    std::map<uint64_t, PrismaLensEye> macroFocusViews_;
     struct MacroBokehView {
         macro::MacroBokehGovernor governor;
         bool valid=false;
@@ -998,7 +947,6 @@ private:
     std::map<std::string,std::vector<std::string>> graphPaths_;
     gfx::TextureHandle graphTexture(const std::string& path);
     double graphEpoch_ = -1;
-    uint64_t frame_ = 0;
     bool fixedSamplingSeed_=false;
     PrismaStats stats_;
     std::string error_;

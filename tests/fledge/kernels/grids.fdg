@@ -1,0 +1,535 @@
+// The kernels that search in a grid of cells against the package navigation, all on the CPU: grid_field.fdg (the cost to the nearest goal),
+// grid_paths.fdg (ways of five kinds) and grid_planner.fdg (ways that are kept while the grid changes).
+use grid_field
+use grid_paths
+use grid_planner
+use grid_rows
+use navigation
+use navigation/repair
+use record
+use words
+
+const NONE: long = 4294967295
+const LINK: long = 2147483648
+
+fn _at(x: int) -> uvec3 = uvec3(u32(x), 0, 0)
+fn _four(a, b, c, d: long) -> uvec4 = uvec4(u32(a), u32(b), u32(c), u32(d))
+fn _word(x: int) -> u32 { return u32(x) }
+fn _blank(n: int) -> [u32] = array(n, u32(0))
+fn _items(n: int) -> [uvec4] = array(n, uvec4(0, 0, 0, 0))
+
+// Cells of cost 1 to `highest`, some walls, long ones too, and links between open cells; every third link is closed.
+fn _grid(d: words.Dice, width, height, walls, highest, joins: int) -> navigation.Grid {
+	let cost: [u8] = []
+	for i in 0..width*height { push(cost, words.roll(d, 100)<walls ? 0 : 1+words.roll(d, highest)) }
+	var x = 8
+	while x<width {
+		for y in 0..height {
+			if words.roll(d, 9)>0 { cost[y*width+x] = 0 }
+		}
+		x += 13
+	}
+	let g = navigation.grid(width, height, cost)??navigation.Grid { width: 0, height: 0, cost: [], links: [], open: [], edges: [], out: {}, into: {} }
+	for i in 0..joins {
+		let from = _open(d, g)
+		var to = _open(d, g)
+		while to==from { to = _open(d, g) }
+		let _ = navigation.link(g, navigation.Link { from: from, to: to, cost: 20+words.roll(d, 200), both_ways: i%2==0, ticks: 1 })
+		g.open[i] = i%3!=2
+	}
+	return g
+}
+
+fn _open(d: words.Dice, g: navigation.Grid) -> int {
+	while true {
+		let c = words.roll(d, len(g.cost))
+		if g.cost[c]!=0 { return c }
+	}
+	return 0
+}
+
+// The costs of all cells and the table of links after them.
+fn _rows(g: navigation.Grid) -> [u32] {
+	let out = grid_rows.costs(g)
+	for w in grid_rows.links(g) { push(out, w) }
+	return out
+}
+
+test "the cost to the nearest goal" {
+	let d = words.Dice { x: 200 }
+	var ways = 0
+	var over = 0
+	for round in 0..4 {
+		let width = [7, 60, 44, 40][round]
+		let height = [5, 40, 36, 30][round]
+		let g = _grid(d, width, height, round==0 ? 10 : 22, round==1 ? 5 : 1, round>=2 ? 12 : 0)
+		let n = width*height
+		let goals: [int] = []
+		for i in 0..1+round { push(goals, words.roll(d, n)) }
+		let starts: [u32] = map(goals, x => _word(x))
+		let cost = _rows(g)
+		let values = _blank(n)
+		let counter = _blank(4)
+		let linked: int = round>=2 ? 1 : 0
+		let info = _four(long(width), long(height), long(n), long(len(goals)))
+		let extra = _four(0, long(n), long(linked), 0)
+		let p = grid_field.Params { info: info, extra: extra }
+		for i in 0..n { grid_field.clear(_at(i), values, counter, p) }
+		for i in 0..len(goals) { grid_field.plant(_at(i), cost, starts, values, p) }
+		counter[0] = 1
+		while int(counter[0])>0 {
+			counter[0] = 0
+			for i in 0..n { grid_field.sweep(_at(i), cost, values, counter, p) }
+		}
+		let out = _blank(n)
+		for i in 0..n { grid_field.directions(_at(i), cost, values, out, p) }
+		let right = navigation.distances(g, goals)
+		let next = navigation.next(g, right)??[]
+		let nowhere: long = linked==1 ? NONE : 255
+		for c in 0..n {
+			assert(long(values[c])==(right[c]==navigation.INFINITE ? NONE : right[c]))
+			if next[c]<0 {
+				assert(long(out[c])==nowhere)
+				continue
+			}
+			ways++
+			let way: int = int(out[c])
+			if way<8 {
+				assert(navigation.step(g, c, way)==next[c])
+			} else {
+				assert(g.edges[way-8].from==c&&g.edges[way-8].to==next[c])
+				over++
+			}
+		}
+		if round==0||round==3 {
+			let name = $"{round}"
+			record.numbers($"cost{name}", cost)
+			record.numbers($"goals{name}", starts)
+			record.numbers($"values{name}", _blank(n))
+			record.numbers($"counter{name}", _blank(4))
+			record.numbers($"out{name}", _blank(n))
+			record.run("grid_field clear", n, [info, extra], $"values{name} counter{name}")
+			record.run("grid_field plant", len(goals), [info, extra], $"cost{name} goals{name} values{name}")
+			// Threads that run at the same time need more sweeps than one after another.
+			for i in 0..(round==0 ? 12 : 100) { record.run("grid_field sweep", n, [info, extra], $"cost{name} values{name} counter{name}") }
+			record.run("grid_field directions", n, [info, extra], $"cost{name} values{name} out{name}")
+			record.check_numbers($"values{name}", values)
+			record.check_numbers($"out{name}", out)
+		}
+	}
+	assert(ways>1000&&over>0)
+}
+
+test "costs inside clusters" {
+	let d = words.Dice { x: 201 }
+	let g = _grid(d, 45, 30, 20, 4, 0)
+	let side = 8
+	let cells: [int] = []
+	for i in 0..24 { push(cells, _open(d, g)) }
+	let from = grid_rows.sources(g, side, cells)
+	let cost = grid_rows.costs(g)
+	let n = len(cells)*side*side
+	let values = _blank(n)
+	let counter = _blank(4)
+	let info = _four(45, 30, 1350, long(len(cells)))
+	let extra = _four(long(side), 0, 0, 0)
+	let p = grid_field.Params { info: info, extra: extra }
+	for i in 0..n { grid_field.cluster_clear(_at(i), from, values, counter, p) }
+	counter[0] = 1
+	while int(counter[0])>0 {
+		counter[0] = 0
+		for i in 0..n { grid_field.cluster_sweep(_at(i), cost, from, values, counter, p) }
+	}
+	var found = 0
+	for i in 0..len(cells) {
+		let x: int = cells[i]%45/side*side
+		let y: int = cells[i]/45/side*side
+		let inside: fn(int) -> bool = c => c%45/side*side==x&&c/45/side*side==y
+		for k in 0..side*side {
+			let c = (y+k/side)*45+x+k%side
+			var right = NONE
+			if x+k%side<45&&y+k/side<30 {
+				if let way = navigation.path_within(g, cells[i], c, inside) {
+					right = way.cost
+					found++
+				}
+			}
+			assert(long(values[i*side*side+k])==right)
+		}
+	}
+	assert(found>200)
+	record.numbers("cost", cost)
+	record.buffer("sources", from)
+	record.numbers("values", _blank(n))
+	record.numbers("counter", _blank(4))
+	record.run("grid_field clusterClear", n, [info, extra], "sources values counter")
+	for i in 0..40 { record.run("grid_field clusterSweep", n, [info, extra], "cost sources values counter") }
+	record.check_numbers("values", values)
+}
+
+// ---- Ways ----
+
+struct Asked {
+	g: navigation.Grid
+	cost: [u32]
+	queries: [uvec4]
+	results: [uvec4]
+	path: [u32]
+	info, caps, extra: uvec4
+	stride, room, most: int
+	both: bool
+}
+
+fn _ask(g: navigation.Grid, ends: [uvec4], both: bool, unit: int) -> Asked {
+	let n = len(g.cost)
+	let edges = len(g.edges)
+	let stride = grid_rows.scratch(n, edges, both)
+	let room = grid_rows.items(n, edges)
+	let asked = len(ends)
+	return Asked {
+		g: g, cost: _rows(g), queries: ends, results: _items(asked), path: _blank(asked*n), both: both, stride: stride, room: room, most: n,
+		info: _four(long(g.width), long(g.height), long(asked), long(n)), caps: _four(long(stride), long(room), long(n), long(unit)),
+		extra: _four(0, 0, long(n), long(len(g.links)))
+	}
+}
+
+fn _record(name, kernel: str, a: Asked) {
+	record.numbers($"cost{name}", a.cost)
+	record.buffer($"queries{name}", a.queries)
+	record.numbers($"scratch{name}", _blank(a.stride*len(a.queries)))
+	record.buffer($"items{name}", _items(a.room*len(a.queries)*(a.both ? 2 : 1)))
+	record.buffer($"results{name}", _items(len(a.queries)))
+	record.numbers($"path{name}", _blank(len(a.path)))
+	record.run($"grid_paths {kernel}", len(a.queries), [a.info, a.caps, a.extra], $"cost{name} queries{name} scratch{name} items{name} results{name} path{name}")
+	record.check($"results{name}", a.results)
+	record.check_numbers($"path{name}", a.path)
+}
+
+fn _cells(a: Asked, i: int) -> [long] = map(a.path[i*a.most..i*a.most+int(a.results[i].z)], w => long(w))
+fn _state(a: Asked, i: int) -> int = int(a.results[i].w)
+
+// The cells of a way of the package, with a mark where a link led.
+fn _marked(p: navigation.Path) -> [long] = map(range(0, len(p.cells)), i => long(p.cells[i])+(p.links[i]<0 ? 0 : LINK))
+
+// What a marked way costs: -1 if a step of it is not allowed.
+fn _cost(g: navigation.Grid, way: [long]) -> long {
+	var sum: long = 0
+	for i in 1..len(way) {
+		let from = int(way[i-1]%LINK)
+		let to = int(way[i]%LINK)
+		var best = NONE
+		if way[i]>=LINK {
+			for e in g.edges {
+				if e.from==from&&e.to==to&&g.open[e.link] { best = min(best, e.cost) }
+			}
+		} else {
+			for k in 0..8 {
+				if navigation.step(g, from, k)==to { best = navigation._price(g, k, to) }
+			}
+		}
+		if best==NONE { return -1 }
+		sum += best
+	}
+	return sum
+}
+
+// The same way with all cells between two that lie in one of the 8 directions.
+fn _filled(g: navigation.Grid, way: [long]) -> [long] {
+	let out = [way[0]]
+	for i in 1..len(way) {
+		let to = int(way[i]%LINK)
+		var c = int(way[i-1]%LINK)
+		while way[i]<LINK&&c!=to {
+			c += navigation._sign(to%g.width-c%g.width)+g.width*navigation._sign(to/g.width-c/g.width)
+			push(out, long(c))
+		}
+		if way[i]>=LINK { push(out, way[i]) }
+	}
+	return out
+}
+
+fn _ends(d: words.Dice, g: navigation.Grid, asked: int) -> [uvec4] {
+	let out: [uvec4] = []
+	for i in 0..asked {
+		let start = _open(d, g)
+		let goal = i%9==0 ? start : i%9==1 ? words.roll(d, len(g.cost)) : _open(d, g)
+		push(out, _four(long(start), long(goal), i%7==3 ? 40 : 0, 0))
+	}
+	return out
+}
+
+struct Seen { found, cut, linked: int }
+
+// Whether this way ended at the limit; then there is nothing to compare.
+fn _cut(a: Asked, i: int, seen: Seen) -> bool {
+	assert(_state(a, i)&14==0)
+	if int(a.queries[i].z)>0&&_state(a, i)&1==0 {
+		seen.cut++
+		return true
+	}
+	if _state(a, i)&1!=0 {
+		seen.found++
+		if any(_cells(a, i), c => c>=LINK) { seen.linked++ }
+	}
+	return false
+}
+
+fn _same(a: Asked, i: int, right: navigation.Path?) {
+	if let p = right {
+		assert(_state(a, i)==1&&long(a.results[i].x)==p.cost)
+		let got = _cells(a, i)
+		let want = _marked(p)
+		assert(len(got)==len(want)&&all(range(0, len(got)), k => got[k]==want[k]))
+	} else {
+		assert(_state(a, i)==0&&long(a.results[i].x)==NONE)
+	}
+}
+
+fn _scene(d: words.Dice, round, highest: int) -> navigation.Grid = _grid(d, 24+8*round, 20+5*round, round==2 ? 8 : 20, highest, round%2==1 ? 6 : 0)
+
+fn _all_seen(s: Seen) { assert(s.found>40&&s.linked>0) }
+
+test "the cheapest ways" {
+	let d = words.Dice { x: 210 }
+	let seen = Seen { found: 0, cut: 0, linked: 0 }
+	for round in 0..4 {
+		let g = _scene(d, round, 4)
+		let a = _ask(g, _ends(d, g, 24), false, 0)
+		let scratch = _blank(a.stride*24)
+		let items = _items(a.room*24)
+		let p = grid_paths.Params { info: a.info, caps: a.caps, extra: a.extra }
+		for i in 0..24 {
+			grid_paths.a_star(_at(i), a.cost, a.queries, scratch, items, a.results, a.path, p)
+			let start = int(a.queries[i].x)
+			let goal = int(a.queries[i].y)
+			let walk = navigation.walk(g, start, goal)
+			let most: int = int(a.queries[i].z)
+			let _ = navigation.go_on(walk, most==0 ? 1000000 : most)
+			assert(int(a.results[i].y)==walk.work)
+			if !_cut(a, i, seen) { _same(a, i, walk.path) }
+		}
+		if round==1 { _record("", "aStar", a) }
+	}
+	_all_seen(seen)
+	assert(seen.cut>0)
+}
+
+test "ways of straight lines" {
+	let d = words.Dice { x: 211 }
+	let seen = Seen { found: 0, cut: 0, linked: 0 }
+	for round in 0..4 {
+		let g = _scene(d, round, 1)
+		let a = _ask(g, _ends(d, g, 24), false, 0)
+		let scratch = _blank(a.stride*24)
+		let items = _items(a.room*24)
+		let p = grid_paths.Params { info: a.info, caps: a.caps, extra: a.extra }
+		for i in 0..24 {
+			grid_paths.any_angle(_at(i), a.cost, a.queries, scratch, items, a.results, a.path, p)
+			if !_cut(a, i, seen) { _same(a, i, navigation.free_path(g, int(a.queries[i].x), int(a.queries[i].y))) }
+		}
+		if round==1 { _record("", "anyAngle", a) }
+	}
+	_all_seen(seen)
+}
+
+test "leaps where all cells cost the same" {
+	let d = words.Dice { x: 212 }
+	let seen = Seen { found: 0, cut: 0, linked: 0 }
+	for round in 0..4 {
+		let g = _scene(d, round, 1)
+		if round==3 { g.cost = map(g.cost, c => c==0 ? 0 : 3) }
+		let a = _ask(g, _ends(d, g, 24), false, grid_rows.same_cost(g))
+		let scratch = _blank(a.stride*24)
+		let items = _items(a.room*24)
+		let p = grid_paths.Params { info: a.info, caps: a.caps, extra: a.extra }
+		for i in 0..24 {
+			grid_paths.leap(_at(i), a.cost, a.queries, scratch, items, a.results, a.path, p)
+			if _cut(a, i, seen) { continue }
+			if let way = navigation.jump_path(g, int(a.queries[i].x), int(a.queries[i].y)) {
+				assert(_state(a, i)==1&&long(a.results[i].x)==way.cost)
+				let got = _filled(g, _cells(a, i))
+				let want = _marked(way)
+				assert(len(got)==len(want)&&all(range(0, len(got)), k => got[k]==want[k]))
+			} else {
+				assert(_state(a, i)==0)
+			}
+		}
+		if round==1 { _record("", "leap", a) }
+	}
+	_all_seen(seen)
+	let g = _scene(d, 0, 4)
+	assert(grid_rows.same_cost(g)==0)
+	let a = _ask(g, _ends(d, g, 1), false, 0)
+	grid_paths.leap(_at(0), a.cost, a.queries, _blank(a.stride), _items(a.room), a.results, a.path, grid_paths.Params { info: a.info, caps: a.caps, extra: a.extra })
+	assert(_state(a, 0)==8)
+}
+
+test "ways from both ends" {
+	let d = words.Dice { x: 213 }
+	let seen = Seen { found: 0, cut: 0, linked: 0 }
+	for round in 0..4 {
+		let g = _scene(d, round, 4)
+		let a = _ask(g, _ends(d, g, 24), true, 0)
+		let scratch = _blank(a.stride*24)
+		let items = _items(2*a.room*24)
+		let p = grid_paths.Params { info: a.info, caps: a.caps, extra: a.extra }
+		for i in 0..24 {
+			grid_paths.both_ends(_at(i), a.cost, a.queries, scratch, items, a.results, a.path, p)
+			if _cut(a, i, seen) { continue }
+			let start = int(a.queries[i].x)
+			let goal = int(a.queries[i].y)
+			if let way = navigation.path(g, start, goal) {
+				// Of equal ones it may be another way.
+				let got = _cells(a, i)
+				assert(_state(a, i)==1&&long(a.results[i].x)==way.cost&&_cost(g, got)==way.cost)
+				assert(got[0]==start&&got[len(got)-1]%LINK==goal)
+			} else {
+				assert(_state(a, i)==0)
+			}
+		}
+		if round==1 { _record("", "bothEnds", a) }
+	}
+	_all_seen(seen)
+}
+
+test "a way without the cells it does not need" {
+	let d = words.Dice { x: 214 }
+	let g = _grid(d, 44, 34, 12, 1, 0)
+	let cells: [u32] = []
+	let queries: [uvec4] = []
+	let right: [[int]] = []
+	for i in 0..24 {
+		if let way = navigation.path(g, _open(d, g), _open(d, g)) {
+			let most = [3, 48, 1000000][i%3]
+			push(queries, _four(long(len(cells)), long(len(way.cells)), long(most), 0))
+			for c in way.cells { push(cells, _word(c)) }
+			push(right, navigation.pull(g, way.cells, most))
+		}
+	}
+	let n = len(g.cost)
+	let asked = len(queries)
+	assert(asked>12)
+	let cost = grid_rows.costs(g)
+	let results = _items(asked)
+	let path = _blank(asked*n)
+	let info = _four(44, 34, long(asked), long(n))
+	let caps = _four(0, 0, long(n), 0)
+	let extra = _four(0, 0, 0, 0)
+	let p = grid_paths.Params { info: info, caps: caps, extra: extra }
+	for i in 0..asked {
+		grid_paths.pull(_at(i), cost, queries, cells, results, path, p)
+		assert(int(results[i].w)==1&&int(results[i].z)==len(right[i]))
+		for k in 0..len(right[i]) { assert(int(path[i*n+k])==right[i][k]) }
+	}
+	record.numbers("cost", cost)
+	record.buffer("queries", queries)
+	record.numbers("cells", cells)
+	record.buffer("results", _items(asked))
+	record.numbers("path", _blank(asked*n))
+	record.run("grid_paths pull", asked, [info, caps, extra], "cost queries cells results path")
+	record.check("results", results)
+	record.check_numbers("path", path)
+}
+
+// ---- Ways that are kept ----
+
+fn _keep(d: words.Dice, name: str, width, height, highest, joins: int) -> int {
+	let g = _grid(d, width, height, 15, highest, joins)
+	let n = len(g.cost)
+	let asked = 8
+	let edges = len(g.edges)
+	let stride = grid_rows.planner(n, joins, edges)
+	let room = 32*n+64
+	let base = grid_rows.costs(g)
+	let ends: [uvec4] = []
+	let kept: [repair.Search] = []
+	for i in 0..asked {
+		let start = _open(d, g)
+		let goal = _open(d, g)
+		push(ends, _four(long(start), long(goal), long(i%2), 0))
+		let own = navigation.Grid { width: width, height: height, cost: copy(g.cost), links: g.links, open: copy(g.open), edges: g.edges, out: g.out, into: g.into }
+		if let s = i%2==0 ? repair.search(own, start, goal) : repair.search_from_start(own, start, goal) { push(kept, s) }
+	}
+	assert(len(kept)==asked)
+	let cost = _blank(n*asked)
+	for w in grid_rows.links(g) { push(cost, w) }
+	let first = copy(cost)
+	let scratch = _blank(stride*asked)
+	let items = _items(room*asked)
+	let results = _items(asked)
+	let path = _blank(asked*n)
+	let info = _four(long(width), long(height), long(asked), long(n))
+	let caps = _four(long(stride), long(room), long(n), 0)
+	let table = long(n*asked)
+	let still = _four(0, 0, table, long(joins))
+	let begin = grid_planner.Params { info: info, caps: caps, extra: still }
+	for i in 0..asked { grid_planner.begin(_at(i), base, ends, cost, scratch, items, begin) }
+	if name!="" {
+		record.numbers("base", base)
+		record.buffer("ends", ends)
+		record.numbers("cost", first)
+		record.numbers("scratch", _blank(stride*asked))
+		record.buffer("items", _items(room*asked))
+		record.buffer("results", _items(asked))
+		record.numbers("path", _blank(asked*n))
+		record.run("grid_planner begin", asked, [info, caps, still], "base ends cost scratch items")
+	}
+	var found = 0
+	for round in 0..8 {
+		for i in 0..asked { grid_planner.search(_at(i), cost, scratch, items, results, begin) }
+		let walk = _four(0, long(round+1), table, long(joins))
+		let on = grid_planner.Params { info: info, caps: caps, extra: walk }
+		if name!="" {
+			record.run("grid_planner search", asked, [info, caps, still], "cost scratch items results")
+			record.check("results", results)
+		}
+		for i in 0..asked {
+			let s = kept[i]
+			let sum = repair.cost(s)
+			assert(long(results[i].x)==(sum??NONE)&&int(results[i].w)&2==0)
+			let way = repair.path(s)
+			grid_planner.follow(_at(i), cost, scratch, results, path, on)
+			if let right = way {
+				found++
+				let want = _marked(right)
+				assert(int(results[i].z)==len(want)&&int(results[i].w)&5==1)
+				for k in 0..len(want) { assert(long(path[i*n+k])==want[k]) }
+				if i%2==0&&len(want)>2 { assert(repair.move(s, right.cells[min(len(want)-1, 1+(round+i)%4)])) }
+			} else {
+				assert(int(results[i].z)==0)
+			}
+		}
+		let changes: [uvec2] = []
+		for k in 0..8 {
+			if joins>0&&k%3==2 {
+				let link = words.roll(d, joins)
+				let open = words.roll(d, 2)
+				let marked: long = LINK+long(link)
+				push(changes, uvec2(u32(marked), _word(open)))
+				for s in kept { assert(repair.set_open(s, link, open==1)) }
+				continue
+			}
+			let cell = words.roll(d, n)
+			if any(kept, s => s.start==cell||s.goal==cell) { continue }
+			let price = words.roll(d, 3)==0 ? 0 : 1+words.roll(d, highest)
+			push(changes, uvec2(_word(cell), _word(price)))
+			for s in kept { assert(repair.set_cost(s, cell, price)) }
+		}
+		let change = _four(long(len(changes)), 0, table, long(joins))
+		for i in 0..asked { grid_planner.change(_at(i), changes, cost, scratch, items, grid_planner.Params { info: info, caps: caps, extra: change }) }
+		if name!="" {
+			record.run("grid_planner follow", asked, [info, caps, walk], "cost scratch results path")
+			record.check("results", results)
+			record.check_numbers("path", path)
+			record.numbers($"changes{round}", map(range(0, 2*len(changes)), k => k%2==0 ? changes[k/2].x : changes[k/2].y))
+			record.run("grid_planner change", asked, [info, caps, change], $"changes{round} cost scratch items")
+		}
+	}
+	return found
+}
+
+test "ways that are kept while the grid changes" {
+	let d = words.Dice { x: 220 }
+	assert(_keep(d, "", 28, 22, 1, 0)>30)
+	assert(_keep(d, "kept", 24, 20, 4, 6)>30)
+}

@@ -5,12 +5,17 @@
 #include "../core/ECS.h"
 #include "engine/core/HashPrimitives.h"
 #include "../core/Fixed.h"
+#include "engine/fledge/Weather.h"
 #include "PhysisParallel.h"
 #include "PhysisChunkMask.h"
 #include "PhysisSnowpack.h"
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
+#include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace nemi::physis {
@@ -77,6 +82,10 @@ inline std::int64_t floorDiv(std::int64_t numerator, std::int64_t denominator) {
     return numerator % denominator < 0 ? quotient - 1 : quotient;
 }
 
+// Components of nothing but Real as the lists of numbers that the Fledge rules (engine/fledge/Weather.h) read and write.
+template<class T> std::span<Real> physisNumbers(T* first, std::size_t count) { return fledge::numbersOf<Real>(std::span<T>(first, count)); }
+template<class T> std::span<const Real> physisNumbers(const T* first, std::size_t count) { return fledge::numbersOf<Real>(std::span<const T>(first, count)); }
+
 inline void initialize(World& world, const Settings& config = {}) {
     if (world.resourceConst<State>()) {
         throw std::logic_error("PHYSIS already initialized in this World");
@@ -100,14 +109,9 @@ inline void initialize(World& world, const Settings& config = {}) {
             const auto z = config.originZ + row;
             Entity entity = world.create();
             world.add<Cell>(entity, Cell{x, z, {}});
-            const std::uint64_t key = cellKey(config.seed, x, z);
-            const auto temperatureNoise = std::int64_t(key & 1023ull) - 512;
-            const auto humidityNoise = std::int64_t((key >> 10) & 1023ull) - 512;
+            const std::int32_t at[2] = {x, z};
             Atmosphere atmosphere;
-            atmosphere.temperature = fxClamp(config.baseTemperature +
-                fromQ16(temperatureNoise * 64), Real::fromInt(-80), Real::fromInt(80));
-            atmosphere.humidity = fxClamp(config.baseHumidity +
-                fromQ16(humidityNoise * 16), Real{}, Real::fromInt(1));
+            fledge::startClimate(physisNumbers(&atmosphere, 1), std::span(at), config.seed, config.baseTemperature, config.baseHumidity);
             world.add<Atmosphere>(entity, atmosphere);
             world.add<Surface>(entity, Surface{});
             state.cells.push_back(entity);
@@ -230,16 +234,6 @@ inline bool snowSurfaceAt(const World& world,Vec3 position,SnowSurfaceSample& ou
     return snowSurfaceAt(world,cellAtPosition(world,position),output);
 }
 
-namespace detail_snowpack {
-struct Work {
-    SnowColumn original{},next{};
-    SnowpackLayer layer{};
-    Real request{};
-    std::size_t target=0;
-    bool active=false;
-};
-}
-
 // Native equal-area PHYSIS grid adapter. The pure column/transfer policy
 // has no global coordinate assumptions. This adapter is explicitly planar;
 // planetary hosts need body/face-aware links and unequal-area accounting.
@@ -265,13 +259,16 @@ inline void advanceSnowpack(World& world,SurfaceProvider&& getParameters) {
     if(snow->lastTick==nextTick)return; // same-tick explicit repeat is idempotent
     if(snow->lastTick!=climate->tick)throw std::logic_error("PHYSIS snowpack tick mismatch");
     const auto config=snow->config;
-    const auto width=std::size_t(climate->settings.width),height=std::size_t(climate->settings.height);
+    const auto width=std::size_t(climate->settings.width);
     const auto* mask=read.resourceConst<ActiveChunks>();
     const auto& cells=climate->cells;
-    std::vector<detail_snowpack::Work> work(cells.size());
-    const auto maxTemp=Real::fromInt(80),maxWind=Real::fromInt(100);
-    for(std::size_t i=0;i<cells.size();++i){
-        auto& w=work[i];w.target=i;
+    // Lists for snow.fdg: a column has water, depth, new snow, snow without room and what melted.
+    const auto count=cells.size();
+    std::vector<Real> columns(count*5),freezing(count);
+    std::vector<int64_t> rest(count*4);
+    std::vector<Atmosphere> airs(count);
+    std::vector<uint8_t> live(count);
+    for(std::size_t i=0;i<count;++i){
         if(!cellSimulated(mask,climate->settings.width,i)||!read.alive(cells[i]))continue;
         const auto* coord=read.tryGetConst<Cell>(cells[i]);
         const auto* air=read.tryGetConst<Atmosphere>(cells[i]);
@@ -280,42 +277,25 @@ inline void advanceSnowpack(World& world,SurfaceProvider&& getParameters) {
         if(!coord||!air||!surface||!layer||
            coord->x!=climate->settings.originX+int32_t(i%width)||
            coord->z!=climate->settings.originZ+int32_t(i/width)||
-           !validSnowLayer(surface->snowpack,*layer,config)||layer->lastTick>climate->tick)
+           layer->lastTick>climate->tick)
             throw std::logic_error("PHYSIS invalid active snowpack cell");
-        w.active=true;w.original={surface->snowpack,layer->depth};w.layer=*layer;
-        const auto params=getParameters(*coord);
-        const auto wx=fxClamp(air->wind.x,-maxWind,maxWind);
-        const auto wz=fxClamp(air->wind.y,-maxWind,maxWind);
-        const bool alongX=fxAbs(wx)>=fxAbs(wz); // deterministic tie policy
-        const Real speed=alongX?wx:wz;
-        const Real warm=fxClamp(air->temperature,-maxTemp,maxTemp)-
-                         fxClamp(params.freezingPoint,-maxTemp,maxTemp);
-        w.request=advanceSnowColumn(w.original,w.layer,{air->snow,warm,fxAbs(speed)},config);
-        w.next=w.original;w.layer.lastTick=nextTick;
-        if(w.request>Real{}){
-            if(alongX&&speed>Real{}&&i%width+1<width)w.target=i+1;
-            else if(alongX&&speed<Real{}&&i%width>0)w.target=i-1;
-            else if(!alongX&&speed>Real{}&&i/width+1<height)w.target=i+width;
-            else if(!alongX&&speed<Real{}&&i/width>0)w.target=i-width;
-        }
+        live[i]=1;airs[i]=*air;freezing[i]=getParameters(*coord).freezingPoint;
+        columns[i*5]=surface->snowpack;columns[i*5+1]=layer->depth;
+        const int64_t carries[4]={layer->snowfallCarry,layer->meltCarry,layer->compactCarry,layer->driftCarry};
+        std::copy_n(carries,4,&rest[i*4]);
+        columns[i*5+2]=layer->snowfallAccepted;columns[i*5+3]=layer->snowfallRejected;columns[i*5+4]=layer->meltedSWE;
     }
-    for(std::size_t i=0;i<work.size();++i){
-        auto& w=work[i];
-        if(!w.active||w.target==i||!work[w.target].active)continue;
-        auto& dst=work[w.target];
-        const auto transfer=planSnowTransfer(w.original,dst.next,w.request);
-        applySnowTransfer(w.next,dst.next,transfer);
-    }
+    if(!fledge::tickSnow<Real>(columns,rest,live,physisNumbers(std::as_const(airs).data(),count),freezing,int32_t(width),snowRules(config)))
+        throw std::logic_error("PHYSIS invalid active snowpack cell");
     // Detach writable pools before obtaining any pointers. This is a serial
     // authoritative barrier even when the ordinary atmosphere pass is parallel.
     (void)world.pool<Surface>();
     (void)world.pool<SnowpackLayer>();
-    for(std::size_t i=0;i<work.size();++i){
-        auto& w=work[i];if(!w.active)continue;
-        normalizeSnowDepth(w.next,config);
-        w.layer.depth=w.next.depth;
-        world.tryGet<Surface>(cells[i])->snowpack=w.next.swe;
-        *world.tryGet<SnowpackLayer>(cells[i])=w.layer;
+    for(std::size_t i=0;i<count;++i){
+        if(!live[i])continue;
+        const Real* column=&columns[i*5];
+        world.tryGet<Surface>(cells[i])->snowpack=column[0];
+        *world.tryGet<SnowpackLayer>(cells[i])={column[1],rest[i*4],rest[i*4+1],rest[i*4+2],rest[i*4+3],column[2],column[3],column[4],nextTick};
     }
     world.resource<SnowpackState>()->lastTick=nextTick;
 }
@@ -357,6 +337,9 @@ inline void writeSnowIce(World& world, Real snowpack, Real ice) {
         }
 }
 
+// Cells of one call into Fledge: enough that the call costs nothing, few enough for the stack.
+inline constexpr std::size_t kCellBlock = 256;
+
 // Standalone system pass: call only after atmosphere and before tick increment.
 // Hosts that bypass advanceWith() may call this once with their own scheduling.
 template<class SurfaceProvider>
@@ -372,36 +355,45 @@ inline void advanceSurface(World& world, SurfaceProvider&& getParameters) {
     if (cellPassIsParallel(cells.size())) world.prepareExistingWrite<Surface>();
     const auto* mask = world.resourceConst<ActiveChunks>();   // PhysisStreaming.h
     const auto width = state->settings.width;
+    const auto owner = external ? fledge::SnowOwner::Outside : advancedSnow ? fledge::SnowOwner::Layers : fledge::SnowOwner::Simple;
     forEachCellRange(cells.size(), [&](std::size_t begin, std::size_t end) {
-    for (std::size_t index = begin; index < end; ++index) {
-        if (!cellSimulated(mask, width, index)) continue;   // dormant chunk
-        const Entity entity = cells[index];
-        if (!world.alive(entity)) continue;
-        const auto* coord = world.tryGetConst<Cell>(entity);
-        const auto* atmosphere = world.tryGetConst<Atmosphere>(entity);
-        if (!coord || !atmosphere) continue;
-        auto* surface = world.tryGet<Surface>(entity);
-        if (!surface) continue;
-        const SurfaceParameters parameters = getParameters(*coord);
-        surface->wetness = fxClamp(
-            surface->wetness + atmosphere->rain * parameters.wettingRate -
-            parameters.dryingRate, Real{}, Real::fromInt(1));
-        const bool frozen = atmosphere->temperature <= parameters.freezingPoint;
-        if(external)continue;
-        if(!advancedSnow)surface->snowpack = fxClamp(
-            surface->snowpack + atmosphere->snow * parameters.snowAccumulationRate -
-            (frozen ? Real{} : parameters.meltRate),
-            Real{}, Real::fromInt(10));
-        surface->ice = fxClamp(
-            surface->ice + (frozen ? surface->wetness * parameters.freezingRate :
-                            -parameters.thawingRate),
-            Real{}, Real::fromInt(1));
-    }
+        std::array<Surface*, kCellBlock> targets;
+        std::array<Surface, kCellBlock> ground;
+        std::array<Atmosphere, kCellBlock> air;
+        std::array<SurfaceParameters, kCellBlock> matter;
+        std::size_t many = 0;
+        const auto step = [&] {
+            fledge::settleClimate(physisNumbers(ground.data(), many), physisNumbers(std::as_const(air).data(), many),
+                                  physisNumbers(std::as_const(matter).data(), many), owner);
+            for (std::size_t i = 0; i < many; ++i) *targets[i] = ground[i];
+            many = 0;
+        };
+        for (std::size_t index = begin; index < end; ++index) {
+            if (!cellSimulated(mask, width, index)) continue;   // dormant chunk
+            const Entity entity = cells[index];
+            if (!world.alive(entity)) continue;
+            const auto* coord = world.tryGetConst<Cell>(entity);
+            const auto* atmosphere = world.tryGetConst<Atmosphere>(entity);
+            if (!coord || !atmosphere) continue;
+            auto* surface = world.tryGet<Surface>(entity);
+            if (!surface) continue;
+            targets[many] = surface; ground[many] = *surface; air[many] = *atmosphere;
+            matter[many] = getParameters(*coord);
+            if (++many == kCellBlock) step();
+        }
+        if (many) step();
     });
 }
 
-// A single deterministic scheduler entry point, independently extendable by
-// any data-only forcing provider. Each grid cell is written exactly once per pass.
+// Cells of one call of a forcing provider.
+struct ForcedCells {
+    std::span<const Cell> cells;
+    std::span<const std::int32_t> at; // their x and z
+    std::uint64_t tick = 0;
+};
+
+// A single deterministic scheduler entry point. getForcing(ForcedCells, span<Forcing> base, span<Forcing> more) writes what acts on
+// the air of up to kCellBlock cells; both lists come empty and count together. Each grid cell is written exactly once per pass.
 template<class ForcingProvider, class SurfaceProvider>
 inline void advanceWith(World& world, ForcingProvider&& getForcing,
                         SurfaceProvider&& getSurfaceParameters) {
@@ -409,57 +401,44 @@ inline void advanceWith(World& world, ForcingProvider&& getForcing,
     if (!state) throw std::logic_error("PHYSIS not initialized");
     if (state->tick == std::numeric_limits<std::uint64_t>::max())
         throw std::overflow_error("PHYSIS tick overflow");
-    const auto seed = state->settings.seed;
+    const auto& settings = state->settings;
     const auto tick = state->tick;
-    const auto baselineTemperature = state->settings.baseTemperature;
-    const auto baselineHumidity = state->settings.baseHumidity;
     const auto& cells = state->cells;
     // Each cell reads only its own Atmosphere and read-only forcing data, so
     // lanes (PhysisParallel.h) give bit-identical results to serial order.
     if (cellPassIsParallel(cells.size())) world.prepareExistingWrite<Atmosphere>();
     const auto* mask = world.resourceConst<ActiveChunks>();   // PhysisStreaming.h
-    const auto width = state->settings.width;
+    const auto width = settings.width;
     forEachCellRange(cells.size(), [&](std::size_t begin, std::size_t end) {
-    for (std::size_t index = begin; index < end; ++index) {
-        if (!cellSimulated(mask, width, index)) continue;   // dormant chunk
-        const Entity entity = cells[index];
-        if (!world.alive(entity)) continue;
-        const auto* coord = world.tryGetConst<Cell>(entity);
-        if (!coord) continue;
-        auto* atmosphere = world.tryGet<Atmosphere>(entity);
-        if (!atmosphere) continue;
-        const Forcing forcing = getForcing(*coord, tick);
-        const auto key = mix64(cellKey(seed, coord->x, coord->z) ^
-                               mix64(tick + 0x6a09e667f3bcc909ull));
-        const auto a = std::int64_t(key & 1023ull) - 512;
-        const auto b = std::int64_t((key >> 10) & 1023ull) - 512;
-        const auto c = std::int64_t((key >> 20) & 1023ull) - 512;
-        atmosphere->temperature = fxClamp(
-            atmosphere->temperature + (baselineTemperature + forcing.temperatureOffset -
-                 atmosphere->temperature) / 64 +
-                fromQ16(a * 8), Real::fromInt(-80), Real::fromInt(80));
-        atmosphere->humidity = fxClamp(
-            atmosphere->humidity + (fxClamp(baselineHumidity + forcing.humidityOffset,
-                 Real{}, Real::fromInt(1)) - atmosphere->humidity) / 32 +
-                fromQ16(b * 4), Real{}, Real::fromInt(1));
-        atmosphere->wind.x = fxClamp(
-            atmosphere->wind.x + (forcing.wind.x - atmosphere->wind.x) / 32 +
-                fromQ16(b * 32),
-            Real::fromInt(-30), Real::fromInt(30));
-        atmosphere->wind.y = fxClamp(
-            atmosphere->wind.y + (forcing.wind.y - atmosphere->wind.y) / 32 +
-                fromQ16(c * 32),
-            Real::fromInt(-30), Real::fromInt(30));
-        atmosphere->pressure = fxClamp(
-            atmosphere->pressure + (Real::fromInt(1013) + forcing.pressureOffset -
-                atmosphere->pressure) / 64,
-            Real::fromInt(800), Real::fromInt(1200));
-        const auto precipitation = fxClamp(
-            (atmosphere->humidity - Real::fromRatio(3, 4)) * 4 + forcing.precipitationBoost,
-            Real{}, Real::fromInt(1));
-        atmosphere->rain = atmosphere->temperature > Real{} ? precipitation : Real{};
-        atmosphere->snow = atmosphere->temperature <= Real{} ? precipitation : Real{};
-    }
+        std::array<Atmosphere*, kCellBlock> targets;
+        std::array<Atmosphere, kCellBlock> air;
+        std::array<Cell, kCellBlock> coords;
+        std::array<std::int32_t, 2 * kCellBlock> at;
+        std::array<Forcing, kCellBlock> base, more;
+        std::size_t many = 0;
+        const auto step = [&] {
+            const std::span places = std::span<const std::int32_t>(at).first(2 * many);
+            std::fill_n(base.begin(), many, Forcing{});
+            std::fill_n(more.begin(), many, Forcing{});
+            getForcing(ForcedCells{std::span<const Cell>(coords).first(many), places, tick}, std::span(base).first(many), std::span(more).first(many));
+            fledge::blowClimate(physisNumbers(air.data(), many), physisNumbers(std::as_const(base).data(), many),
+                                physisNumbers(std::as_const(more).data(), many), places, settings.seed, tick, settings.baseTemperature, settings.baseHumidity);
+            for (std::size_t i = 0; i < many; ++i) *targets[i] = air[i];
+            many = 0;
+        };
+        for (std::size_t index = begin; index < end; ++index) {
+            if (!cellSimulated(mask, width, index)) continue;   // dormant chunk
+            const Entity entity = cells[index];
+            if (!world.alive(entity)) continue;
+            const auto* coord = world.tryGetConst<Cell>(entity);
+            if (!coord) continue;
+            auto* atmosphere = world.tryGet<Atmosphere>(entity);
+            if (!atmosphere) continue;
+            targets[many] = atmosphere; air[many] = *atmosphere; coords[many] = *coord;
+            at[2 * many] = coord->x; at[2 * many + 1] = coord->z;
+            if (++many == kCellBlock) step();
+        }
+        if (many) step();
     });
     advanceSurface(world, getSurfaceParameters);
     ++state->tick;
@@ -473,7 +452,7 @@ inline void advanceWith(World& world, ForcingProvider&& getForcing) {
 
 // Simple seeded environment: no forcing source or game-specific behavior.
 inline void advance(World& world) {
-    advanceWith(world, [](const Cell&, std::uint64_t) { return Forcing{}; });
+    advanceWith(world, [](const ForcedCells&, std::span<Forcing>, std::span<Forcing>) {});
 }
 
 } // namespace nemi::physis

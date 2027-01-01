@@ -1,0 +1,18 @@
+// C functions of the particles of a graph on the GPU (graph_cloud.fdg), to be made and called in a memory of their own. `door` is that of the
+// graphics device (engine/compute/fledge/DeviceDoor.h), `at` the numbers that an operation wants. FACTS gives the address of its numbers for C.
+use gpu
+use graph_cloud
+
+@export(nemi_fdg_cloud_text) fn cloud_text(code: int) -> str = graph_cloud.cloud_text(code)
+@export(nemi_fdg_cloud_room) fn cloud_room(room, needed, limit: long) -> long = graph_cloud.next_room(room, needed, limit)
+
+@export(nemi_fdg_graph_cloud) fn graph_cloud_of(door: ptr, numbers: [long], wish: [f32], vertex, fragment, metal: str, host: ptr) -> fn(graph_cloud.CloudDo, ptr, long, long, ptr) -> long {
+	let s = graph_cloud.cloud(gpu.Gpu { door }, numbers, wish, vertex, fragment, metal, host)
+	return (what, by, a, b, at) => graph_cloud.operate(s, what, by, a, b, at)
+}
+
+// A copy of all particles as the GPU keeps them, in rows of 32 numbers. The second is for places that the GPU gave: false if its lists are wrong.
+@export(nemi_fdg_cloud_weave) fn cloud_weave(states, params, attributes, to: [f32]) { graph_cloud.weave(states, params, attributes, to) }
+@export(nemi_fdg_cloud_weave_owned) fn cloud_weave_owned(slots: [f32], raw, owners, free, alive: [u32], left: [f32], tokens: [long]) -> bool {
+	return graph_cloud.weave_owned(slots, raw, owners, free, alive, left, tokens)
+}

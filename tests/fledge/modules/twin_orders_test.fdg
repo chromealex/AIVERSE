@@ -1,0 +1,113 @@
+use game/command
+use game/components
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/rule_scripts as script
+use game/sides
+use game_data as data
+
+fn _match(s:script.Scripts,source:str) -> run.Run! {
+	let rules = data.parse(@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""hp"":40}},""victory"":{""mode"":""survive"",""seconds"":600},""nativeModules"":[{""id"":""income"",""command"":40000}],""commands"":{""buy"":{""native"":""income"",""args"":{""choice"":{""min"":0,""max"":3}},""cost"":{""gold"":10},""cooldown"":0.5}}}")?
+	data.put(data.member(rules,"nativeModules").items[0],"modTwin",data.text_of(source))
+	let m = setup.begin(setup.Wish {
+		rules:data.write(rules),map_:@"{""size"":[8,8],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]},{""type"":""pawn"",""owner"":2,""pos"":[6,6]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:s,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+fn _send(r:run.Run,kind:int,seq,value:long) {
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = kind
+	c.seq = seq
+	c.tick = r.g.tick
+	c.args_ = [value]
+	run.inject(r,c)
+}
+
+fn _gold(r:run.Run) -> num.Num = sides.of(r.g,r.g.player_economy,1).stock[0]
+
+fn _base(calls:[int],which:int) -> bool {
+	push(calls,which)
+	return true
+}
+
+test "twin orders route only the registered command and retain the original income tick" {
+	let s = script.scripts()
+	let r = _match(s,"function command(s,c) s.a.info={c.type,c.player,c.args[1],c.seq} end")?
+	_send(r,40000,1,71)
+	_send(r,40001,2,72)
+	assert run.step(r)
+	assert _gold(r)==num.of(22)
+	let row = r.g.core.native.legacy["income"]
+	let info = row["info"]
+	assert len(info)==4&&info[0]==40000&&info[1]==1&&info[2]==71&&info[3]==1
+}
+
+fn _batch(r:run.Run) {
+	// Invalid, refused, failed, nil, accepted, still cooling down.
+	for i in 0..6 { _send(r,components.CMD_SCRIPT,long(i+1),[9,0,2,3,1,1][i]) }
+}
+
+test "twin orders validate before dispatch and pay once on acceptance" {
+	let s = script.scripts()
+	let calls:[int] = []
+	s.native_orders["income"] = (d,c)=>_base(calls,1)
+	script.on_order(s,"income",(g,o)=>_base(calls,2))
+	let source = "function tick(s) end function script_command(s,id,c) "+
+		"if id~='buy' then return false end if s.v.trace==nil then s.v.trace=0 end "+
+		"s.v.trace=s.v.trace*10+c.args[1]+1 if c.args[1]==2 then error('refused') end "+
+		"if c.args[1]==3 then return nil end return c.args[1]==1 end"
+	let r = _match(s,source)?
+	let fields = r.g.core.native.entries[0].fields
+	_batch(r)
+	assert run.step(r)
+	assert len(calls)==0&&fields["trace"]==1342
+	assert any(s.said,x=>x.wrong&&contains(x.text,"script_command: income.twin.lua:1: refused"))
+	assert _gold(r)==num.of(7)&&s.ready[0][0]==10
+	while r.g.tick<10 { assert run.step(r) }
+	_send(r,components.CMD_SCRIPT,7,1)
+	assert run.step(r)&&fields["trace"]==1342&&_gold(r)==num.of(7)&&len(calls)==0
+}
+
+test "twin orders reject the whole income twin if it declares an unsupported filter" {
+	let s = script.scripts()
+	let r = _match(s,"function tick(s) end function command(s,c) s.v.hit=1 end function filter_command(s,c) return false end")?
+	assert !has(r.g.core.native.commands,"income")
+	assert !has(r.g.core.native.filters,"income")
+	assert any(s.said,x=>x.wrong&&contains(x.text,"filter_command"))
+	_send(r,40000,1,1)
+	assert run.step(r)&&_gold(r)==num.of(22)&&!has(r.g.core.native.entries[0].fields,"hit")
+}
+
+test "twin orders restore empty and active player cooldowns in shared and ordinary moments" {
+	for user in [false,true] {
+		let s = script.scripts()
+		if user { script.on_order(s,"income",(g,o)=>false) }
+		let r = _match(s,"function tick(s) end function script_command(s,id,c) s.v.last=c.player return true end")?
+		let fields = r.g.core.native.entries[0].fields
+		let before = run.moment(r)
+		_send(r,components.CMD_SCRIPT,1,1)
+		assert run.step(r)&&_gold(r)==num.of(7)&&s.ready[0][0]==10
+		let after = run.checksum(r)
+		run.go_back(r,before)
+		assert !has(fields,"last")&&_gold(r)==num.of(17)
+		assert len(s.ready)==0&&script.cooldown(r.g,1,0)==num.zero()
+		_send(r,components.CMD_SCRIPT,1,1)
+		assert run.step(r)&&run.checksum(r)==after
+		let bought = run.share_moment(r)
+		let c = command.new_command()
+		c.player = 2
+		c.type_ = components.CMD_SCRIPT
+		c.args_ = [1]
+		c.seq = 1
+		c.tick = r.g.tick
+		run.inject(r,c)
+		assert run.step(r)&&fields["last"]==2&&s.ready[1][0]==11
+		run.go_back(r,bought)
+		assert fields["last"]==1&&s.ready[0][0]==10&&s.ready[1][0]==0
+		assert run.checksum(r)==after
+	}
+}

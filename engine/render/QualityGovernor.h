@@ -53,68 +53,60 @@ public:
     static constexpr int kResolutionLevels = 3;
     static constexpr float kResolutionScales[kResolutionLevels] = {1.0f, 0.8f, 2.0f / 3.0f};
     void setResolutionSteps(int steps);
-    int resolutionSteps() const { return resolutionSteps_; }
-    int resolutionLevel() const { return resolution_; }
-    float resolutionScale() const { return kResolutionScales[resolution_]; }
+    int resolutionSteps() const { return state_.levels; }
+    int resolutionLevel() const { return state_.level; }
+    float resolutionScale() const { return kResolutionScales[state_.level]; }
     float minFps() const { return minFps_; }
-    float absoluteSlowMs() const { return absoluteMs_; }   // 0 when off
+    float absoluteSlowMs() const { return state_.longest; }   // 0 when off
     // tiers as ints: ShadowQuality / LightQuality (0 off .. 3 high), MaterialQuality (0 low .. 2 high);
     // materials < 0: the host keeps the material tier out of the ladder.
     // sunVsmPageJobs < 0: no VSM budget rung (legacy behavior). Opt in only
     // for a host that actually requests certified VSM and consumes the cap.
     // 0 is an authored no-new-jobs cap, not a request to enable VSM.
     void reset(int shadows, int lights, int materials = -1, int sunVsmPageJobs = -1);
-    bool managesSunVsmPageJobs() const { return startSunVsmPageJobs_>=0; }
+    bool managesSunVsmPageJobs() const { return state_.firstPages>=0; }
     // Unmanaged callers retain the reference cap; the host still chooses
     // whether to request VSM. Below High the renderer refuses VSM anyway.
-    int sunVsmPageJobs() const { return managesSunVsmPageJobs()?sunVsmPageJobs_:kSunVsmMaxPageJobs; }
+    int sunVsmPageJobs() const { return managesSunVsmPageJobs()?state_.pages:kSunVsmMaxPageJobs; }
     // Feed frame time (seconds); true when a tier, page cap or resolution changed.
     bool update(double dt);
-    void lock() { locked_ = true; }
-    bool locked() const { return locked_; }
-    int shadows() const { return shadows_; }
-    int lights() const { return lights_; }
-    int materials() const { return materials_; }   // -1 when not managed
-    int stepsDown() const { return down_; }
-    int stepsUp() const { return ups_; }
-    int netStepsDown() const { return down_ - ups_; }   // steps currently applied
+    void lock() { state_.locked = true; }
+    bool locked() const { return state_.locked; }
+    int shadows() const { return state_.shadows; }
+    int lights() const { return state_.lights; }
+    int materials() const { return state_.materials; }   // -1 when not managed
+    int stepsDown() const { return state_.downs; }
+    int stepsUp() const { return state_.ups; }
+    int netStepsDown() const { return state_.downs - state_.ups; }   // steps currently applied
     // VSM page-work changes must not implicitly reduce unrelated post effects.
     int sunVsmPageStepsDown() const {
-        return int(startSunVsmPageJobs_>16&&sunVsmPageJobs_<=16)+
-               int(startSunVsmPageJobs_>kSunVsmMinAdaptivePageJobs&&sunVsmPageJobs_<=kSunVsmMinAdaptivePageJobs);
+        return int(state_.firstPages>16&&state_.pages<=16)+
+               int(state_.firstPages>kSunVsmMinAdaptivePageJobs&&state_.pages<=kSunVsmMinAdaptivePageJobs);
     }
     int netNonVsmStepsDown() const { return netStepsDown()-sunVsmPageStepsDown(); }
-    bool lastChangeDown() const { return lastDown_; }
-    float bestFrameMs() const { return bestMs_; }
+    bool lastChangeDown() const { return state_.lastDown; }
+    float bestFrameMs() const { return state_.best; }
     // Mean frame time of the last complete 2 s window (ms, 0 before the first one).
-    float windowMeanMs() const { return windowMeanMs_; }
+    float windowMeanMs() const { return state_.mean; }
     // Diagnostics: mean frame time of the first settled window after the last step down against the window
     // that triggered it, in percent (positive = faster); valid when hasStepGain().
-    float lastStepGainPct() const { return gainPct_; }
-    bool hasStepGain() const { return gainMeasured_; }
+    float lastStepGainPct() const { return state_.gain; }
+    bool hasStepGain() const { return state_.gainKnown; }
 
 private:
-    bool stepDown(float windowMs = 0);
-    bool stepUp(bool measuredNoGain = false);
-    bool tiersAtFloor() const;
-
-    int shadows_ = 2, lights_ = 2, materials_ = -1, startShadows_ = 2, startLights_ = 2, startMaterials_ = -1;
-    int sunVsmPageJobs_=-1,startSunVsmPageJobs_=-1;
-    int down_ = 0, ups_ = 0, resolution_ = 0, resolutionSteps_ = 0;
-    int frames_ = 0, windowFrames_ = 0, windowSlow_ = 0, slowWindows_ = 0, longRun_ = 0;
-    double windowTime_ = 0, windowFrameMs_ = 0, sinceChange_ = 0, fastTime_ = 0;
-    float minFps_ = kDefaultMinFps, absoluteMs_ = 1000.0f / kDefaultMinFps * kFrameJitter, envMinFps_ = -1;
-    float bestMs_ = 1e9f, fakeMs_ = 0, windowMeanMs_ = 0, beforeStepMs_ = 0, gainPct_ = 0;
-    bool locked_ = false, disabled_ = false, gainPending_ = false, gainMeasured_ = false, lastDown_ = false;
-    float ladderBaselineMs_ = 0, relativeHoldMs_ = 0, recoveryBeforeMs_ = 0;
-    double noGainTime_ = 0, noGainSumMs_ = 0;   // settle period length and its frame time integral (ms*s)
-    bool restoringNoGain_ = false;
-    int missWindows_ = 0;           // windows in a row under the minimum or off the held workload
-    int gainWindows_ = 0;           // windows in a row clearly faster than the ladder baseline
-    float slowRunMs_[3] = {};       // means of the last kSustainedWindows windows of the current slow run
-    // At most six quality and two resolution rungs. Each failed recovery
-    // records the lower-tier cost at that depth; reset clears it per match.
-    float failedRecoveryMs_[9]{};
+    // The same fields in the same order as QualityState of engine/fledge/quality_steps.fdg.
+    struct State {
+        double windowTime = 0, windowMs = 0, sinceChange = 0, shortTime = 0, noGainTime = 0, noGainSum = 0;
+        float longest = 1000.0f / kDefaultMinFps * kFrameJitter, added = 0, best = 1e9f, mean = 0, beforeStep = 0, gain = 0;
+        float baseline = 0, held = 0, beforeUp = 0, slow[3] = {};
+        int shadows = 2, lights = 2, materials = -1, pages = -1, firstShadows = 2, firstLights = 2, firstMaterials = -1, firstPages = -1;
+        int downs = 0, ups = 0, level = 0, levels = 0;
+        int frames = 0, windowFrames = 0, windowSlow = 0, slowWindows = 0, longRun = 0, missWindows = 0, gainWindows = 0;
+        bool locked = false, disabled = false, gainWanted = false, gainKnown = false, lastDown = false, restoring = false;
+    } state_;
+    float minFps_ = kDefaultMinFps, envMinFps_ = -1;
+    // At most six quality and two resolution rungs: ms at which a step up from this many steps down did not last.
+    float failed_[9]{};
 };
 
 // Ray-traced reflections under load (PRISMA rayTracedReflections, rt/shading-complete). Pure logic like
@@ -128,10 +120,10 @@ private:
 // at least 20 samples between changes. The device ceiling (gfx::rayTracingTierFor) caps the tier: Hybrid keeps
 // full mode off, Off keeps the effect off. lock() freezes the current level.
 struct RtReflectionSettings {
-    bool full = false;
     float resolutionScale = 0.5f;
     int bounces = 1, denoiseIterations = 3, samplesPerPixel = 1;
     float maxRoughness = 0.5f;
+    bool full = false;
     bool shadowRays = false;
     bool operator==(const RtReflectionSettings&) const = default;
 };
@@ -141,25 +133,28 @@ public:
     void reset(const RtReflectionSettings& authored, gfx::RayTracingTier ceiling);
     // One completed GPU timing (ms) against the budget (ms). True when the applied level changed.
     bool update(double gpuMs, double budgetMs);
-    int level() const { return level_; }
+    int level() const { return state_.level; }
     gfx::RayTracingTier tier() const;          // tier of the applied settings
-    const RtReflectionSettings& applied() const { return applied_; }
-    const RtReflectionSettings& authored() const { return authored_; }
-    gfx::RayTracingTier ceiling() const { return ceiling_; }
-    void lock() { locked_ = true; }
-    bool locked() const { return locked_; }
-    double smoothedMs() const { return ema_; }
-    int changes() const { return changes_; }
+    const RtReflectionSettings& applied() const { return state_.applied; }
+    const RtReflectionSettings& authored() const { return state_.authored; }
+    gfx::RayTracingTier ceiling() const { return state_.ceiling; }
+    void lock() { state_.locked = true; }
+    bool locked() const { return state_.locked; }
+    double smoothedMs() const { return state_.smooth; }
+    int changes() const { return state_.changes; }
     // Settings of a ladder level (capped by the ceiling); level 7 / ceiling Off -> tier Off.
     RtReflectionSettings settingsAt(int level) const;
-    bool offAt(int level) const { return level >= kLevels - 1 || ceiling_ == gfx::RayTracingTier::Off; }
+    bool offAt(int level) const { return level >= kLevels - 1 || state_.ceiling == gfx::RayTracingTier::Off; }
+    // The same fields in the same order as RayState of engine/fledge/quality_steps.fdg.
+    struct State {
+        double smooth = 0;
+        RtReflectionSettings authored{}, applied{};
+        int level = 0, slow = 0, quick = 0, sinceChange = 0, penalty = 1, changes = 0, lastUp = -1;
+        gfx::RayTracingTier ceiling = gfx::RayTracingTier::Full;
+        bool started = false, locked = false;
+    };
 private:
-    bool apply(int level);
-    RtReflectionSettings authored_{}, applied_{};
-    gfx::RayTracingTier ceiling_ = gfx::RayTracingTier::Full;
-    int level_ = 0, slow_ = 0, fast_ = 0, sinceChange_ = 0, upPenalty_ = 1, changes_ = 0, lastUpLevel_ = -1;
-    double ema_ = 0;
-    bool primed_ = false, locked_ = false;
+    State state_;
 };
 
 } // namespace nemi::render

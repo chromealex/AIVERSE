@@ -90,7 +90,8 @@ done
 preview_contracts
 inputflow_contracts
 echo "==== C++20 contract: owner history and agent policy ===="
+NEMI_FLEDGE_OPT=-O2 bash tools/fledge/object.sh "$TEMP_DIR/nemi_fdg.o"
 c++ -std=c++20 -Wall -Wextra -Werror -pedantic -I . \
-  apps/studio-native/tests/StudioOwnerHistoryTests.cpp engine/core/Fixed.cpp engine/data/Json.cpp engine/pack/Sha256.cpp -o "$TEMP_DIR/StudioOwnerHistoryTests"
+  apps/studio-native/tests/StudioOwnerHistoryTests.cpp engine/core/Fixed.cpp engine/data/Json.cpp engine/pack/fledge/Digests.cpp "$TEMP_DIR/nemi_fdg.o" -lm -o "$TEMP_DIR/StudioOwnerHistoryTests"
 "$TEMP_DIR/StudioOwnerHistoryTests"
 echo "Headless contracts PASS. macOS Metal / React Vite still require separate builds."

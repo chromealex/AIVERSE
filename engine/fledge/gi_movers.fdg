@@ -1,0 +1,372 @@
+// What moves on the card and still stops light from walls and lamps: draws whose vertices a kernel wrote, groups of triangles that the card chose, bodies
+// that it bends. All of them go with the triangles that the processor knows into one tree there, within one frame (engine/render/
+// GiGpuCasterRefitMetal.h, GiGpuClusterCasterBatch.h, GiGpuDeformedCasterBatch.h, GiGpuCasterStatus.h, GiGpuCasterTriangleBudget.h).
+// The calls of the kernels are in caster_refit.fdg. Nothing here says that the card has done it: a number in a buffer does.
+// GPU-TWIN: exempt, it orders the work of the card. SIMD: exempt, for the same reason.
+use caster_refit
+use drawn_model
+use gi_pages
+use gi_tree
+use gpu
+use macro_look
+use macro_profile
+use model_draft
+use model_moves
+use moved_vertices
+use relief_rays
+
+const DONE = -2147483648 // the number of the card when all went well; anything else: it did not
+const MOST_GROUPS = 64 // choices of groups
+const MOST_CHOSEN = 2048 // groups in one of them
+const MOST_POSED = 1024
+const MOST_VERTICES = 1048576 // of all bent bodies
+const MOST_NODES = 1400834 // with what stands after them
+const _NODE = 48 // bytes
+
+// In which frame something was made, and for which scene and geometry
+struct Stamp {
+	frame, fence, scene, revision: long
+}
+
+fn stamp(g: gpu.Gpu, scene, revision: long) -> Stamp = Stamp { frame: gpu.frame(g), fence: gpu.fence(g), scene, revision }
+
+fn is_whole(s: Stamp) -> bool = s.frame!=0&&s.fence!=0&&s.scene!=0&&s.revision!=0
+
+fn holds_now(s: Stamp, g: gpu.Gpu, scene, revision: long) -> bool = is_whole(s)&&s.frame==gpu.frame(g)&&s.fence==gpu.fence(g)&&s.scene==scene&&s.revision==revision
+
+fn _is_vulkan(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.VULKAN
+
+fn _is_metal(g: gpu.Gpu) -> bool = gpu.fact(g, gpu.BACKEND)==gpu.METAL
+
+// Kernels can read vertices and indices.
+fn can_read_streams(g: gpu.Gpu) -> bool = _is_metal(g)||_is_vulkan(g)&&gpu.can(g, gpu.GEOMETRY_READ)
+
+fn can_take_groups(g: gpu.Gpu) -> bool = _is_metal(g)||_is_vulkan(g)&&gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0)&&gpu.can(g, gpu.STORAGE_COPY)
+
+// The card as model_moves.fdg asks about it.
+fn now(g: gpu.Gpu) -> model_moves.Now {
+	return model_moves.Now {
+		streams: can_read_streams(g), trusts: _is_metal(g), healthy: gpu.healthy(g), frame: u64(gpu.frame(g)), fence: u64(gpu.fence(g))
+		vertices_ready: b => gpu.readable(g, b, gpu.VERTEX_STREAM), indices_ready: b => gpu.readable(g, b, gpu.INDEX_STREAM), bytes: b => _bytes(g, b)
+	}
+}
+
+fn _bytes(g: gpu.Gpu, buffer: int) -> long {
+	if let i = gpu.buffer_info(g, buffer) { return i.bytes }
+	return -1
+}
+
+// ---- parts of models whose vertices a kernel wrote for a draw
+
+struct Span {
+	model: drawn_model.Model
+	node, part: int
+	span: caster_refit.CasterSpan
+	world: mat4
+	frame, fence, scene: long
+	shape_change, look_change: u64
+	door: long // the device
+}
+
+fn is_span_now(g: gpu.Gpu, s: Span, scene: long) -> bool {
+	let m = s.model
+	let r = s.span
+	if scene==0||s.scene!=scene||s.frame==0||s.frame!=gpu.frame(g)||s.fence==0||s.fence!=gpu.fence(g) { return false }
+	if m.shape_change!=s.shape_change||m.look_change!=s.look_change||m.indices!=r.indices||len(m.skins)>0 { return false }
+	if s.node<0||s.node>=len(m.nodes)||m.nodes[s.node].skin>=0||_is_vulkan(g)&&s.door!=gpu.address(g.door)||!moved_vertices.plain(s.world) { return false }
+	if !caster_refit.good_span(r)||!model_moves.stream_ready(now(g), m, drawn_model.Stream { buffer: r.vertices, count: u32(r.stream) }) { return false }
+	let mesh = m.nodes[s.node].mesh
+	if mesh<0||mesh>=len(m.meshes)||s.part<0||s.part>=len(m.meshes[mesh].parts) { return false }
+	let p = m.meshes[mesh].parts[s.part]
+	return len(p.joints)==0&&long(p.first)==long(r.first)&&long(p.count)==long(r.count)&&long(p.first_vertex)==long(r.first_vertex)&&long(p.vertices)==long(r.vertex_count)&&
+		caster_refit.span_fits(g, r)
+}
+
+// Nothing shines through it and its triangles are where they seem to be.
+fn is_solid(l: drawn_model.Look) -> bool {
+	let grains = l.fine.mode==macro_profile.MacroMode.Granular&&macro_look.grains_shown(l.fine)
+	return l.alpha==model_draft.Alpha.Opaque&&!l.clear&&l.graph==none&&!grains&&!relief_rays.relief_shown(l.fine)
+}
+
+// A draw that is none of what this can bring into the tree
+fn _is_odd(d: drawn_model.Draw) -> bool {
+	let m = d.model
+	let known = drawn_model.UNLIT|drawn_model.NOT_SHADED|drawn_model.KEEPS_SHADOW
+	return d.flags&~known!=0||!(d.tint.w-d.tint.w==0.0)||d.tint.w<0.99||d.burnt!=0.0||d.still!=none||d.moves||d.baked!=none||d.variant>=0||len(d.node_looks)>0||
+		len(d.nodes)>0||m.sight!=none||len(m.rules)>0||len(m.skins)>0||d.chosen!=none||len(d.chosen_parts)>0||len(d.chosen_shadows)>0||
+		len(d.places)>0&&len(d.places)!=len(m.nodes)||len(d.looks)>0&&len(d.looks)<len(m.looks)||len(m.rest)!=len(m.nodes)||len(m.nodes)>65536
+}
+
+// Adds the parts of a draw that throw a shadow to `out`. True with nothing added: it throws none. False: this draw cannot be in the tree, `out`
+// is as it was. `limit`: triangles of all.
+fn add_spans(g: gpu.Gpu, d: drawn_model.Draw, layers, scene: long, limit: int, out: [Span]) -> bool {
+	if scene==0||gpu.frame(g)==0||gpu.fence(g)==0||!can_read_streams(g)||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE)||limit<=0||limit>gi_tree.MOST { return false }
+	if d.layers&layers==0||d.flags&(drawn_model.NO_SHADOW|drawn_model.CLEAR)!=0 { return true }
+	if _is_odd(d) { return false }
+	let m = d.model
+	var used: long = 0
+	if let s = d.stream {
+		if !model_moves.stream_ready(now(g), m, s) { return false }
+		for x in out {
+			used += long(x.span.count/3)
+			if used>long(limit)||!is_span_now(g, x, scene) { return false }
+		}
+		let places = len(d.places)>0 ? d.places : m.rest
+		let looks = len(d.looks)>0 ? d.looks : m.looks
+		let next: [Span] = []
+		for n in 0..len(m.nodes) {
+			let node = m.nodes[n]
+			if node.skin>=0 { return false }
+			if node.mesh<0 { continue }
+			if node.mesh>=len(m.meshes) { return false }
+			let world = drawn_model.times(d.world, places[n])
+			if !moved_vertices.plain(world) { return false }
+			let parts = m.meshes[node.mesh].parts
+			for i in 0..len(parts) {
+				let p = parts[i]
+				if d.only_material>=0&&p.material!=d.only_material { continue }
+				if len(d.materials)>0&&(p.material<0||p.material>=len(d.materials)||d.materials[p.material]==0) { continue }
+				if p.material<0||p.material>=len(looks) { return false }
+				let look = looks[p.material]
+				if !look.casts||p.count==0 { continue }
+				used += long(p.count/3)
+				if used>long(limit)||!is_solid(look) { return false }
+				if long(p.first)>2147483647||long(p.first_vertex)>2147483647||long(p.vertices)>2147483647||long(s.count)>2147483647 { return false }
+				let x = Span {
+					model: m, node: n, part: i, world, frame: gpu.frame(g), fence: gpu.fence(g), scene, shape_change: m.shape_change, look_change: m.look_change, door: gpu.address(g.door)
+					span: caster_refit.CasterSpan { vertices: s.buffer, indices: m.indices, first: int(p.first), count: int(p.count), first_vertex: int(p.first_vertex), vertex_count: int(p.vertices), stream: int(s.count) }
+				}
+				if !is_span_now(g, x, scene) { return false }
+				push(next, x)
+			}
+		}
+		for x in next { push(out, x) }
+		return true
+	}
+	return false
+}
+
+// For its kernel: the world, then the first index, the triangles, where they go (written later), the vertices of the buffer and of the part
+fn _put_span(s: Span, out: [int]) {
+	for k in 0..4 { for x in [s.world[k].x, s.world[k].y, s.world[k].z, s.world[k].w] { push(out, gpu_word(x)) } }
+	for n in [s.span.first, s.span.count/3, 0, s.span.stream, s.span.first_vertex, s.span.vertex_count, 0, 0] { push(out, n) }
+}
+
+fn gpu_word(x: f32) -> int = unchecked(int(gpu.bits(x)))
+
+// ---- groups that the card chose
+
+struct Groups {
+	stamp: Stamp
+	numbers: [int] // 32 for the kernels: the world, then as caster_refit.fdg names them
+	buffers: caster_refit.CasterGroups
+	still: fn(gpu.Gpu, long, long) -> bool // whether its owner still has it for this scene and revision
+}
+
+fn room(c: Groups) -> int = c.numbers[18]
+
+fn _list(b: caster_refit.CasterGroups) -> [int] = [b.pool, b.facts, b.ranges, b.counters, b.offsets]
+
+fn _has(all: [int], x: int) -> bool {
+	for y in all { if x==y { return true } }
+	return false
+}
+
+fn _are_groups(c: Groups) -> bool = is_whole(c.stamp)&&!_has(_list(c.buffers), 0)&&c.numbers[16]>0&&c.numbers[16]<=MOST_CHOSEN&&room(c)>0&&room(c)<=gi_tree.MOST
+
+// Two choices that would write over each other
+fn clash(a, b: Groups) -> bool = _has(_list(b.buffers), a.buffers.offsets)||_has(_list(a.buffers), b.buffers.offsets)||a.buffers.ranges==b.buffers.ranges||a.buffers.counters==b.buffers.counters
+
+fn are_groups_now(g: gpu.Gpu, c: Groups, scene, revision: long) -> bool {
+	let still = c.still
+	return _are_groups(c)&&can_take_groups(g)&&gpu.healthy(g)&&holds_now(c.stamp, g, scene, revision)&&still(g, scene, revision)&&caster_refit.groups_fit(g, c.buffers, c.numbers)
+}
+
+// ---- bodies that the card bends
+
+// Where the triangles go
+struct Place {
+	triangles, state: int // buffers
+	first, total: int
+}
+
+struct Posed {
+	stamp: Stamp
+	owner, capture: long // numbers of who bends it and of this body in this frame, not 0
+	tris, vertices: int
+	sources: [int] // three buffers that are read: the vertices of the model, those that are bent, the indices
+	still: fn(gpu.Gpu, long, long) -> bool
+	owns: fn(int) -> bool // whether a buffer is one of the owner's
+	write: fn(gpu.Gpu, int, long, long, Place) -> bool // bends it and writes its triangles with the kernel for spans
+}
+
+fn _is_posed(p: Posed) -> bool = is_whole(p.stamp)&&p.owner!=0&&p.capture!=0&&p.tris>0&&p.vertices>0&&p.tris<=gi_tree.MOST&&p.vertices<=MOST_VERTICES&&!_has(p.sources, 0)
+
+fn _owns(p: Posed, buffer: int) -> bool {
+	let owns = p.owns
+	return buffer!=0&&owns(buffer)
+}
+
+fn is_posed_now(g: gpu.Gpu, p: Posed, scene, revision: long) -> bool {
+	let still = p.still
+	if !_is_posed(p)||!can_read_streams(g)||!gpu.healthy(g)||!holds_now(p.stamp, g, scene, revision)||!still(g, scene, revision) { return false }
+	for x in p.sources { if _owns(p, x) { return false } }
+	return true
+}
+
+fn _write_posed(g: gpu.Gpu, p: Posed, kernel: int, scene, revision: long, to: Place) -> bool {
+	if !is_posed_now(g, p, scene, revision)||!gpu.can_update_shared(g)||kernel==0||to.triangles==0||to.state==0||to.triangles==to.state { return false }
+	for x in [to.triangles, to.state] { if _has(p.sources, x)||_owns(p, x) { return false } }
+	if to.total<=0||to.total>gi_tree.MOST||to.first<0||to.first>to.total||p.tris>to.total-to.first { return false }
+	let write = p.write
+	return write(g, kernel, scene, revision, to)
+}
+
+// ---- all together
+
+struct Movers {
+	known: [gi_tree.GiTri] // of the processor, the first in the tree
+	spans: [Span]
+	groups: [Groups]
+	posed: [Posed]
+}
+
+// How many triangles they can become, or -1 if they cannot be together. Groups count with all the room they were given.
+fn count(m: Movers, limit: int) -> int {
+	if limit<=0||limit>gi_tree.MOST||len(m.spans)>limit||len(m.groups)>min(MOST_GROUPS, limit)||len(m.posed)>min(MOST_POSED, limit)||len(m.known)>limit { return -1 }
+	var n = long(len(m.known))
+	for s in m.spans {
+		if s.span.count<=0||s.span.count%3!=0 { return -1 }
+		n += long(s.span.count/3)
+	}
+	for i in 0..len(m.groups) {
+		if !_are_groups(m.groups[i]) { return -1 }
+		n += long(room(m.groups[i]))
+		for j in 0..i { if clash(m.groups[i], m.groups[j]) { return -1 } }
+	}
+	var vertices = 0
+	for i in 0..len(m.posed) {
+		let p = m.posed[i]
+		if !_is_posed(p)||p.vertices>MOST_VERTICES-vertices||p.owner!=m.posed[0].owner { return -1 }
+		n += long(p.tris)
+		vertices += p.vertices
+		for j in 0..i { if p.capture==m.posed[j].capture { return -1 } }
+	}
+	return n>long(limit) ? -1 : int(n)
+}
+
+// Whether all of it is still what it was, and nobody writes what another one reads. To be asked before room is taken on the card.
+fn are_sources_now(g: gpu.Gpu, m: Movers, scene, revision: long) -> bool {
+	for t in m.known { if !gi_tree.good_tri(t) { return false } }
+	for p in m.posed { if !is_posed_now(g, p, scene, revision) { return false } }
+	for s in m.spans {
+		if !is_span_now(g, s, scene) { return false }
+		for x in [s.span.vertices, s.span.indices, s.model.vertices] {
+			if len(m.posed)>0&&_owns(m.posed[0], x) { return false }
+			for c in m.groups { if x==c.buffers.offsets { return false } }
+		}
+	}
+	for c in m.groups {
+		if !are_groups_now(g, c, scene, revision) { return false }
+		if len(m.posed)>0 { for x in _list(c.buffers) { if _owns(m.posed[0], x) { return false } } }
+	}
+	for p in m.posed { for c in m.groups { if _has(p.sources, c.buffers.offsets) { return false } } }
+	return true
+}
+
+// What the kernels of the light read after the tree about holes, grains and relief on the triangles of the processor
+struct Beside {
+	words: [int] // of nodes
+	fits: fn([gi_tree.GiTri]) -> bool // whether it was made for these triangles
+	still: fn(gpu.Gpu, long, long) -> bool
+}
+
+struct Made {
+	frame, fence, scene, revision: long
+	tris, nodes: int
+	buffers: caster_refit.CasterBuffers
+}
+
+fn _free(m: Movers, b: caster_refit.CasterBuffers) -> bool {
+	for x in [b.triangles, b.nodes, b.state] {
+		if len(m.posed)>0&&_owns(m.posed[0], x) { return false }
+		for s in m.spans { if x==s.span.vertices||x==s.span.indices||x==s.model.vertices { return false } }
+		for c in m.groups { if _has(_list(c.buffers), x) { return false } }
+		for p in m.posed { if _has(p.sources, x) { return false } }
+	}
+	return true
+}
+
+fn _allowed(g: gpu.Gpu, m: Movers, k: caster_refit.CasterKernels, b: caster_refit.CasterBuffers, scene, revision: long) -> bool {
+	if !can_take_groups(g)||len(m.spans)+len(m.posed)>0&&!can_read_streams(g)||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE)||!gpu.can_update_shared(g) { return false }
+	if gpu.fence(g)==0||gpu.frame(g)==0||scene==0||revision==0||len(m.spans)+len(m.groups)+len(m.posed)==0 { return false }
+	return caster_refit.good_kernels(k, b, len(m.spans)+len(m.posed)>0, len(m.groups)>0)
+}
+
+// Writes down the work of the card for one tree into buffers that no frame reads. All is looked at before the first of them is written. None: it
+// was refused, and what is in the buffers is not to be used. `limit`: of triangles.
+fn encode(g: gpu.Gpu, m: Movers, k: caster_refit.CasterKernels, b: caster_refit.CasterBuffers, scene, revision: long, limit: int, beside: Beside?) -> Made? {
+	let frame = gpu.frame(g)
+	let fence = gpu.fence(g)
+	if !_allowed(g, m, k, b, scene, revision) { return none }
+	let total = count(m, limit)
+	if total<=0||!are_sources_now(g, m, scene, revision)||!_free(m, b) { return none }
+	let levels = array(gi_tree.STACK, gi_tree.GiRow { first: 0, count: 0 })
+	let nodes = gi_tree.shape(total, levels)
+	let tail = len(nodes)+1
+	var more: [int] = []
+	if let x = beside {
+		more = x.words
+		if !_is_beside(g, m, x, total, scene, revision)||tail>MOST_NODES||len(more)/12>MOST_NODES-tail { return none }
+	}
+	if !caster_refit.holds(g, b.triangles, 64*long(total))||!caster_refit.holds(g, b.nodes, _NODE*long(tail+len(more)/12))||!caster_refit.holds(g, b.state, 4) { return none }
+	if !caster_refit.begin(g, b, gi_pages.tri_words(m.known, 0, len(m.known)), gi_pages.node_words(nodes, 0, len(nodes)), more) { return none }
+	if !_write(g, m, k, b, scene, revision, total) { return none }
+	var deep = 0
+	while deep<len(levels)&&levels[deep].count>0 { deep++ }
+	if !caster_refit.finish(g, k.refit, b, levels[..deep], _NODE*long(len(nodes))+32) { return none }
+	if let x = beside {
+		let still = x.still
+		if !still(g, scene, revision) { return none }
+	}
+	return Made { frame, fence, scene, revision, tris: total, nodes: len(nodes), buffers: b }
+}
+
+fn _is_beside(g: gpu.Gpu, m: Movers, x: Beside, total: int, scene, revision: long) -> bool {
+	let fits = x.fits
+	let still = x.still
+	return len(x.words)>=12&&len(x.words)%12==0&&x.words[9]==total&&still(g, scene, revision)&&fits(m.known)
+}
+
+fn _write(g: gpu.Gpu, m: Movers, k: caster_refit.CasterKernels, b: caster_refit.CasterBuffers, scene, revision: long, total: int) -> bool {
+	let numbers: [int] = []
+	for s in m.spans { _put_span(s, numbers) }
+	var at = caster_refit.spans(g, k.spans, b, map(m.spans, s => s.span), numbers, len(m.known), _is_vulkan(g))
+	if at<0 { return false }
+	for c in m.groups {
+		if !are_groups_now(g, c, scene, revision)||!caster_refit.groups(g, k, c.buffers, b, c.numbers, at, total) { return false }
+		at += room(c)
+	}
+	for p in m.posed {
+		if !_write_posed(g, p, k.spans, scene, revision, Place { triangles: b.triangles, state: b.state, first: at, total }) { return false }
+		at += p.tris
+	}
+	return at==total
+}
+
+test "what cannot be together" {
+	let s = Stamp { frame: 1, fence: 1, scene: 1, revision: 1 }
+	let p = Posed { stamp: s, owner: 5, capture: 1, tris: 10, vertices: 30, sources: [1, 2, 3], still: (g, a, b) => true, owns: b => b==9, write: (g, k, a, b, to) => true }
+	let m = Movers { known: [], spans: [], groups: [], posed: [p] }
+	assert count(m, 10)==10&&count(m, 9)==-1
+	push(m.posed, p)
+	assert count(m, 100)==-1
+	let n = array(32, 0)
+	n[16] = 4
+	n[18] = 20
+	let c = Groups { stamp: s, numbers: n, buffers: caster_refit.CasterGroups { pool: 1, facts: 2, ranges: 3, counters: 4, offsets: 5 }, still: (g, a, b) => true }
+	let other = Groups { stamp: s, numbers: n, buffers: caster_refit.CasterGroups { pool: 1, facts: 2, ranges: 6, counters: 7, offsets: 8 }, still: (g, a, b) => true }
+	assert count(Movers { known: [], spans: [], groups: [c, other], posed: [] }, 100)==40
+	assert count(Movers { known: [], spans: [], groups: [c, c], posed: [] }, 100)==-1
+	assert !_free(m, caster_refit.CasterBuffers { triangles: 9, nodes: 10, state: 11 })&&_free(m, caster_refit.CasterBuffers { triangles: 12, nodes: 10, state: 11 })
+}

@@ -1,72 +1,36 @@
+// The client of the online service (Online.h). What is asked and what an answer means is Fledge (engine/fledge/online.fdg); here are the
+// ways out, the callbacks and what a game reads.
 #include "Online.h"
 
+#include <array>
 #include <chrono>
-#include <thread>
-#include "engine/net/SecureUdp.h"
 #include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
-
 #include "engine/core/SaveFormat.h"
+#include "engine/fledge/Call.h"
 #include "engine/meta/Encoding.h"
 #include "engine/net/Crypto.h"
+#include "engine/net/SecureUdp.h"
 
 namespace nemi::online {
-
+using namespace fledge::detail;
 namespace {
+constexpr bool kFloats = kNumericMode == NumericMode::Float;
+NumericMode modeOf(bool floats) { return floats ? NumericMode::Float : NumericMode::Deterministic; }
 
-uint64_t readLe(std::string_view b, size_t at, int n) {
-    uint64_t v = 0;
-    for (int i = 0; i < n; ++i) v |= uint64_t(uint8_t(b[at + size_t(i)])) << (8 * i);
-    return v;
-}
+// What a function of online.fdg gives: texts, and numbers beside them.
+struct Facts {
+    const BriefMemory memory;
+    std::array<int64_t, 5> n{};
+    std::vector<std::string> s;
+    template <class Read> explicit Facts(Read read) { s = texts(read(items(std::span(n)))); }
+};
 
-// URL path segment: slots, boards, queues and request ids are [A-Za-z0-9_.:-] on the server; anything else is
-// percent-encoded so a hostile value cannot change the path.
-std::string segment(const std::string& s) {
-    static const char* hex = "0123456789ABCDEF";
-    std::string out;
-    for (unsigned char c : s) {
-        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == ':') out += char(c);
-        else { out += '%'; out += hex[c >> 4]; out += hex[c & 15]; }
-    }
-    return out;
-}
-
-Reply toReply(const pack::HttpReply& r) {
-    Reply out;
-    out.status = r.status;
-    if (r.status == 0) {
-        out.code = "transport";
-        out.detail = r.timeout ? "timeout" : (r.error.empty() ? "no answer from the online server" : r.error);
-        return out;
-    }
-    try {
-        if (!r.body.empty()) out.data = Json::parse(r.body);
-    } catch (const std::exception&) {
-        out.data = Json::object();
-        if (out.ok()) { out.status = 502; out.code = "invalid"; out.detail = "the online server answered with invalid JSON"; }
-    }
-    if (!out.data.isObject()) out.data = Json::object();
-    if (!out.ok()) {
-        if (out.code.empty()) out.code = out.data.getStr("code", "http");
-        if (out.detail.empty()) out.detail = out.data.getStr("detail", "HTTP " + std::to_string(r.status));
-    }
-    return out;
-}
-
-CloudSave saveFromJson(const Json& j) {
-    CloudSave s;
-    s.slot = j.getStr("slot");
-    s.revision = replyInt(j, "revision");
-    s.numericMode = j.getStr("numericMode") == "float" ? NumericMode::Float : NumericMode::Deterministic;
-    s.format = uint32_t(replyInt(j, "format"));
-    s.build = j.getStr("build");
-    s.label = j.getStr("label");
-    s.sha256 = j.getStr("sha256");
-    s.updated = replyInt(j, "updated");
-    s.size = uint64_t(replyInt(j, "size"));
-    return s;
+Session sessionOf(const std::string& body) {
+    Facts f([&](auto n) { return nemi_fdg_online_session(given(body), n); });
+    return {std::move(f.s[0]), std::move(f.s[1]), std::move(f.s[2]), std::move(f.s[3]), f.n[0] != 0, f.n[1]};
 }
 } // namespace
 
@@ -92,34 +56,21 @@ Json Session::toJson() const {
     return j;
 }
 
-Session Session::fromJson(const Json& j) {
-    Session s;
-    s.account = j.getStr("account");
-    s.name = j["name"].str();
-    s.display = j.getStr("display");
-    s.token = j.getStr("token");
-    s.guest = j.getBool("guest");
-    s.expires = replyInt(j, "expires");
-    return s;
-}
+Session Session::fromJson(const Json& j) { return sessionOf(j.dump(-1)); }
 
 bool saveReadable(NumericMode saved, NumericMode build, std::string* why) {
-    if (saved == build || (build == NumericMode::Float && saved == NumericMode::Deterministic)) return true;
-    if (why) *why = std::string("the save was written by a ") + numericModeName(saved) + " build; this build is " + numericModeName(build) +
-                    " and cannot read it";
+    const BriefMemory memory;
+    std::string wrong = text(nemi_fdg_online_unreadable(saved == NumericMode::Float, build == NumericMode::Float));
+    if (wrong.empty()) return true;
+    if (why) *why = std::move(wrong);
     return false;
 }
 
 std::optional<SaveHeader> inspectSimulationSave(std::string_view b) {
-    // magic u32, version u32, seed u64, tick rate u32, then (version >= 15) the numeric mode byte.
-    if (b.size() < 20 || readLe(b, 0, 4) != kSimulationSaveMagic) return std::nullopt;
-    SaveHeader h;
-    h.version = uint32_t(readLe(b, 4, 4));
-    if (h.version >= 15) {
-        if (b.size() < 21 || uint8_t(b[20]) > uint8_t(NumericMode::Float)) return std::nullopt;
-        h.numericMode = NumericMode(uint8_t(b[20]));
-    }
-    return h;
+    const BriefMemory memory;
+    const int64_t head = nemi_fdg_online_save_header(items(std::span(reinterpret_cast<const uint8_t*>(b.data()), std::min(b.size(), size_t(21)))), kSimulationSaveMagic);
+    if (head < 0) return std::nullopt;
+    return SaveHeader{uint32_t(head >> 1), modeOf(head & 1)};
 }
 
 std::optional<CloudSave> cloudSaveFromSimulation(std::string slot, std::string bytes, std::string build, std::string label) {
@@ -142,6 +93,13 @@ struct OnlineClient::Queue {
     std::vector<std::function<void()>> ready;
     size_t inFlight = 0;
     bool probing = false;  // accessed only on the owning thread
+
+    // A completion without a request before it.
+    void add(std::function<void()> done) {
+        std::lock_guard lock(mutex);
+        ++inFlight;
+        ready.push_back(std::move(done));
+    }
 };
 
 OnlineClient::OnlineClient(std::string baseUrl, Transport transport)
@@ -159,19 +117,22 @@ std::string OnlineClient::newDeviceSecret() {
     return s;
 }
 
-void OnlineClient::call(const std::string& method, const std::string& path, const Json* body, std::function<void(Reply)> done) {
+// `done` gets the answer and its text, from which the functions of online.fdg read.
+void OnlineClient::call(int what, std::vector<std::string> words, std::function<void(Reply, const std::string&)> done, int64_t n, int64_t format) {
     pack::HttpCall c;
-    c.method = method;
-    c.url = base_ + path;
+    {
+        const BriefMemory memory;
+        auto r = texts(nemi_fdg_online_request(OnlineCall(what), GivenTexts(words), n, format));
+        c.method = std::move(r[0]);
+        c.url = base_ + r[1];
+        c.body = std::move(r[2]);
+    }
     c.timeoutMs = 20000;
     c.forbidRedirects = true;            // a redirect must not carry the bearer token elsewhere
     c.maxReplyBytes = 8u << 20;
     c.headers.push_back({"Accept", "application/json"});
     if (session_.valid()) c.headers.push_back({"Authorization", "Bearer " + session_.token});
-    if (body) {
-        c.headers.push_back({"Content-Type", "application/json"});
-        c.body = body->dump(-1);
-    }
+    if (!c.body.empty()) c.headers.push_back({"Content-Type", "application/json"});
     std::weak_ptr<Queue> weak = queue_;
     {
         std::lock_guard lock(queue_->mutex);
@@ -180,10 +141,15 @@ void OnlineClient::call(const std::string& method, const std::string& path, cons
     transport_(c, [weak, done = std::move(done)](pack::HttpReply r) mutable {
         auto q = weak.lock();
         if (!q) return;
-        Reply reply = toReply(r);
+        Facts f([&](auto n) { return nemi_fdg_online_answer(r.status, r.timeout, given(r.error), given(r.body), n); });
+        Reply reply{int(f.n[0]), std::move(f.s[0]), std::move(f.s[1]), f.n[1] ? Json::parse(r.body) : Json::object()};
         std::lock_guard lock(q->mutex);
-        q->ready.push_back([done = std::move(done), reply = std::move(reply)]() mutable { done(std::move(reply)); });
+        q->ready.push_back([done = std::move(done), reply = std::move(reply), body = std::move(r.body)]() mutable { done(std::move(reply), body); });
     });
+}
+
+void OnlineClient::call(int what, std::vector<std::string> words, Done done, int64_t n) {
+    call(what, std::move(words), [done = std::move(done)](Reply r, const std::string&) { if (done) done(r); }, n, 0);
 }
 
 void OnlineClient::pump() {
@@ -201,49 +167,41 @@ size_t OnlineClient::pending() const {
     return queue_->inFlight;
 }
 
-void OnlineClient::authCall(const std::string& path, Json body, Done done) {
-    call("POST", path, &body, [this, done = std::move(done)](Reply r) {
-        if (r.ok() && !r.data.getStr("token").empty()) {
-            session_ = Session::fromJson(r.data);
-            r.data.erase("token");       // the token stays in session(); callers persist it through onSession
-            if (onSession) onSession(session_);
-        }
+// The token stays in session(); callers persist it through onSession.
+bool OnlineClient::enter(Reply& r, const std::string& body) {
+    if (!r.ok()) return false;
+    Session s = sessionOf(body);
+    if (!s.valid()) return false;
+    session_ = std::move(s);
+    r.data.erase("token");
+    if (onSession) onSession(session_);
+    return true;
+}
+
+void OnlineClient::signInGuest(const std::string& deviceSecret, Done done) {
+    call(OnlineCall_GUEST, {deviceSecret}, [this, done = std::move(done)](Reply r, const std::string& body) {
+        enter(r, body);
         if (done) done(r);
     });
 }
 
-void OnlineClient::signInGuest(const std::string& deviceSecret, Done done) {
-    Json b = Json::object();
-    b.set("device", Json::string(deviceSecret));
-    authCall("/v1/auth/guest", std::move(b), std::move(done));
-}
-
 void OnlineClient::registerAccount(const std::string& name, const std::string& password, Done done) {
-    Json b = Json::object();
-    b.set("name", Json::string(name));
-    b.set("password", Json::string(password));
-    authCall("/v1/auth/register", std::move(b), std::move(done));
+    call(OnlineCall_REGISTER, {name, password}, [this, done = std::move(done)](Reply r, const std::string& body) {
+        enter(r, body);
+        if (done) done(r);
+    });
 }
 
 void OnlineClient::login(const std::string& name, const std::string& password, Done done) {
-    Json b = Json::object();
-    b.set("name", Json::string(name));
-    b.set("password", Json::string(password));
-    const Session keep = session_;
-    session_ = {};                       // a login never sends another account's token
-    call("POST", "/v1/auth/login", &b, [this, keep, done = std::move(done)](Reply r) {
-        if (r.ok() && !r.data.getStr("token").empty()) {
-            session_ = Session::fromJson(r.data);
-            r.data.erase("token");
-            if (onSession) onSession(session_);
-        } else if (!session_.valid()) session_ = keep;
+    const Session keep = std::exchange(session_, {});   // a login never sends another account's token
+    call(OnlineCall_LOGIN, {name, password}, [this, keep, done = std::move(done)](Reply r, const std::string& body) {
+        if (!enter(r, body) && !session_.valid()) session_ = keep;
         if (done) done(r);
     });
 }
 
 void OnlineClient::logout(Done done) {
-    Json b = Json::object();
-    call("POST", "/v1/auth/logout", &b, [this, done = std::move(done)](Reply r) {
+    call(OnlineCall_LOGOUT, {}, [this, done = std::move(done)](Reply r, const std::string&) {
         session_ = {};
         match_ = {};
         party_ = {};
@@ -253,73 +211,50 @@ void OnlineClient::logout(Done done) {
 }
 
 void OnlineClient::me(Done done) {
-    call("GET", "/v1/me", nullptr, [this, done = std::move(done)](Reply r) {
+    call(OnlineCall_ME, {}, [this, done = std::move(done)](Reply r, const std::string&) {
         if (r.status == 401) { session_ = {}; if (onSession) onSession(session_); }
         if (done) done(r);
     });
 }
 
-void OnlineClient::listSaves(Done done) { call("GET", "/v1/saves", nullptr, [done = std::move(done)](Reply r) { if (done) done(r); }); }
+void OnlineClient::listSaves(Done done) { call(OnlineCall_SAVES, {}, std::move(done)); }
 
 void OnlineClient::loadSave(const std::string& slot, std::function<void(const Reply&, const CloudSave&)> done) {
-    call("GET", "/v1/saves/" + segment(slot), nullptr, [done = std::move(done)](Reply r) {
+    call(OnlineCall_LOAD, {slot}, [done = std::move(done)](Reply r, const std::string& body) {
         CloudSave s;
         if (r.ok()) {
-            s = saveFromJson(r.data);
+            Facts f([&](auto n) { return nemi_fdg_online_save(given(body), n); });
+            s.slot = std::move(f.s[0]), s.build = std::move(f.s[1]), s.label = std::move(f.s[2]), s.sha256 = std::move(f.s[3]);
+            s.revision = f.n[0], s.updated = f.n[1], s.size = uint64_t(f.n[2]), s.format = uint32_t(f.n[3]);
+            s.numericMode = modeOf(f.n[4] != 0);
             auto bytes = meta::enc::unbase64(r.data.getStr("data"));
             if (!bytes) { r.status = 502; r.code = "invalid"; r.detail = "save data is not base64"; }
             else s.data.assign(bytes->begin(), bytes->end());
             r.data.erase("data");
-            std::string why;
-            if (r.ok() && !saveReadable(s.numericMode, kNumericMode, &why)) { r.code = "numeric_mode"; r.detail = why; s.data.clear(); }
+            if (r.ok() && !saveReadable(s.numericMode, modeOf(kFloats), &r.detail)) { r.code = "numeric_mode"; s.data.clear(); }
         }
         if (done) done(r, s);
     });
 }
 
 void OnlineClient::storeSave(const CloudSave& save, Done done) {
-    Json b = Json::object();
-    b.set("data", Json::string(meta::enc::base64(save.data)));
-    b.set("revision", Json::number(save.revision));
-    b.set("numericMode", Json::string(numericModeName(save.numericMode)));
-    b.set("format", Json::number(int64_t(save.format)));
-    b.set("build", Json::string(save.build));
-    b.set("label", Json::string(save.label));
-    call("PUT", "/v1/saves/" + segment(save.slot), &b, [done = std::move(done)](Reply r) { if (done) done(r); });
+    call(OnlineCall_STORE, {save.slot, meta::enc::base64(save.data), numericModeName(save.numericMode), save.build, save.label},
+         [done = std::move(done)](Reply r, const std::string&) { if (done) done(r); }, save.revision, save.format);
 }
 
-void OnlineClient::deleteSave(const std::string& slot, int64_t revision, Done done) {
-    call("DELETE", "/v1/saves/" + segment(slot) + "?revision=" + std::to_string(revision), nullptr,
-         [done = std::move(done)](Reply r) { if (done) done(r); });
-}
-
-void OnlineClient::leaderboard(const std::string& board, int limit, Done done) {
-    call("GET", "/v1/leaderboards/" + segment(board) + "?limit=" + std::to_string(limit < 1 ? 1 : limit > 100 ? 100 : limit), nullptr,
-         [done = std::move(done)](Reply r) { if (done) done(r); });
-}
-
+void OnlineClient::deleteSave(const std::string& slot, int64_t revision, Done done) { call(OnlineCall_ERASE, {slot}, std::move(done), revision); }
+void OnlineClient::leaderboard(const std::string& board, int limit, Done done) { call(OnlineCall_BOARD, {board}, std::move(done), limit); }
 void OnlineClient::submitScore(const std::string& board, int64_t score, const std::string& operation, Done done) {
-    Json b = Json::object();
-    b.set("score", Json::number(score));
-    b.set("operation", Json::string(operation));
-    call("POST", "/v1/leaderboards/" + segment(board) + "/scores", &b, [done = std::move(done)](Reply r) { if (done) done(r); });
+    call(OnlineCall_SCORE, {board, operation}, std::move(done), score);
 }
 
-void OnlineClient::applyMatch(const Json& d) {
-    if (d.getStr("request").empty()) return;
-    MatchStatus m;
-    m.request = d.getStr("request");
-    m.queue = d.getStr("queue");
-    m.state = d.getStr("state");
-    m.match = d.getStr("match");
-    m.server = d.getStr("server");
-    m.ticket = d.getStr("ticket");
-    m.slot = int(replyInt(d, "slot"));
-    m.team = int(replyInt(d, "team"));
-    m.waitedSec = int(replyInt(d, "waitedSec"));
-    m.inQueue = int(replyInt(d, "inQueue"));
-    m.players = d["players"].isArray() ? d["players"] : Json::array();
-    match_ = std::move(m);
+void OnlineClient::applyMatch(const Reply& r, const std::string& body) {
+    if (!r.ok()) return;
+    Facts f([&](auto n) { return nemi_fdg_online_match(given(body), n); });
+    if (f.s[0].empty()) return;
+    const Json& players = r.data["players"];
+    match_ = {std::move(f.s[0]), std::move(f.s[1]), std::move(f.s[2]), std::move(f.s[3]), std::move(f.s[4]), std::move(f.s[5]),
+              int(f.n[0]), int(f.n[1]), int(f.n[2]), int(f.n[3]), players.isArray() ? players : Json::array()};
 }
 
 #ifndef __EMSCRIPTEN__
@@ -329,92 +264,64 @@ static Json measureHosts(const Json& nodes) {
         Json node;
         net::Address address;
         std::unique_ptr<net::DatagramPort> socket;
-        uint32_t best = 1000;
     };
     std::vector<Probe> probes;
     for (const auto& node : nodes.items()) {
         const auto endpoint = node.getStr("address");
-        auto colon = endpoint.rfind(':');
-        if (colon == std::string::npos || !colon || colon > 253) continue;
-        auto port = endpoint.substr(colon + 1);
-        if (port.empty() || port.size() > 5 || port.find_first_not_of("0123456789") != std::string::npos) continue;
-        int value = std::stoi(port);
+        const auto colon = endpoint.rfind(':');
+        const int port = colon == std::string::npos ? 0 : nemi_fdg_online_port(given(endpoint), int32_t(colon));
         net::Address address;
-        if (!value || value > 65535 || !net::Address::resolve(endpoint.substr(0, colon), uint16_t(value), address)) continue;
-        auto sock = net::openUdpPort(0, address.family());
-        if (sock) probes.push_back({node, address, std::move(sock)});
+        if (!port || !net::Address::resolve(endpoint.substr(0, colon), uint16_t(port), address)) continue;
+        if (auto sock = net::openUdpPort(0, address.family())) probes.push_back({node, address, std::move(sock)});
     }
-    const auto start = net::nowMs();
-    for (int round = 1; round <= 2 && !probes.empty(); ++round) {
-        for (auto& p : probes) net::sendBattlePing(*p.socket, p.address, net::nowMs());
-        while (net::nowMs() - start < uint64_t(round * 240)) {
-            for (auto& p : probes) {
-                uint8_t bytes[64], load;
-                uint32_t ms;
-                net::Address from;
-                int n = p.socket->recvFrom(from, bytes, sizeof(bytes));
-                if (n > 0 && from == p.address && net::readBattlePong(bytes, size_t(n), net::nowMs(), ms, load))
-                    p.best = std::min(p.best, ms);
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        }
-    }
+    std::vector<int32_t> best(probes.size());
+    const BriefMemory memory;
+    nemi_fdg_online_measure(items(std::span(best)), {[](void*) { return int64_t(net::nowMs()); }, nullptr},
+        {[](void* list, int32_t i) {
+            auto& p = (*static_cast<std::vector<Probe>*>(list))[size_t(i)];
+            net::sendBattlePing(*p.socket, p.address, net::nowMs());
+        }, &probes},
+        {[](void* list, int32_t i) {
+            auto& p = (*static_cast<std::vector<Probe>*>(list))[size_t(i)];
+            uint8_t bytes[64], load;
+            uint32_t ms;
+            net::Address from;
+            const int n = p.socket->recvFrom(from, bytes, sizeof(bytes));
+            return n > 0 && from == p.address && net::readBattlePong(bytes, size_t(n), net::nowMs(), ms, load) ? int32_t(std::min(ms, 1000u)) : -1;
+        }, &probes},
+        {[](void*) { std::this_thread::sleep_for(std::chrono::milliseconds(2)); }, nullptr});
     Json samples = Json::array();
-    for (auto& p : probes) if (p.best < 1000) {
-        p.node.set("ms", Json::number(int64_t(p.best)));
-        samples.push(std::move(p.node));
+    for (size_t i = 0; i < probes.size(); ++i) if (best[i] < 1000) {
+        probes[i].node.set("ms", Json::number(int64_t(best[i])));
+        samples.push(std::move(probes[i].node));
     }
     return samples;
 }
 #endif
 
 void OnlineClient::probeRegions(const std::string& queue, Done done) {
+    const auto refuse = [this, &done](const char* code) { queue_->add([done, code] { if (done) done({0, code, {}, Json::object()}); }); };
 #ifdef __EMSCRIPTEN__
     (void)queue;
-    std::lock_guard lock(queue_->mutex);
-    ++queue_->inFlight;
-    queue_->ready.push_back([done] {
-        Reply r;
-        r.code = "unsupported";
-        if (done) done(r);
-    });
+    refuse("unsupported");
 #else
-    if (queue_->probing) {
-        std::lock_guard lock(queue_->mutex);
-        ++queue_->inFlight;
-        queue_->ready.push_back([done] {
-            Reply r;
-            r.code = "busy";
-            if (done) done(r);
-        });
-        return;
-    }
+    if (queue_->probing) return refuse("busy");
     queue_->probing = true;
     done = [this, callback = std::move(done)](const Reply& r) {
         queue_->probing = false;
         if (callback) callback(r);
     };
-    const auto token = session_.token;
-    call("GET", "/v1/match/probes/" + segment(queue), nullptr, [this, token, queue, done](Reply r) {
-        if (!r.ok()) { if (done) done(r); return; }
+    call(OnlineCall_PROBES, {queue}, [this, token = session_.token, queue, done](Reply r, const std::string&) {
+        if (!r.ok()) return done(r);
         auto nodes = r.data["nodes"];
         if (!nodes.isArray() || nodes.items().size() > 16 || token != session_.token) {
             r.status = 409;
             r.code = "invalid_probes";
-            if (done) done(r);
-            return;
+            return done(r);
         }
-        auto finish = [this, token, queue, done](Json samples) {
-            if (session_.token != token) {
-                Reply error;
-                error.code = "session_changed";
-                if (done) done(error);
-                return;
-            }
-            Json body = Json::object();
-            body.set("queue", Json::string(queue));
-            body.set("samples", std::move(samples));
-            call("POST", "/v1/match/latency", &body, done);
+        auto finish = [this, token, queue, done](const Json& samples) {
+            if (session_.token != token) return done({0, "session_changed", {}, Json::object()});
+            call(OnlineCall_LATENCY, {queue, samples.dump(-1)}, done);
         };
         std::weak_ptr<Queue> weak = queue_;
         std::lock_guard lock(queue_->mutex);
@@ -423,150 +330,89 @@ void OnlineClient::probeRegions(const std::string& queue, Done done) {
             auto samples = measureHosts(nodes);
             if (auto q = weak.lock()) {
                 std::lock_guard guard(q->mutex);
-                q->ready.push_back([finish, samples = std::move(samples)]() mutable { finish(std::move(samples)); });
+                q->ready.push_back([finish, samples = std::move(samples)] { finish(samples); });
             }
         };
         try {
             std::thread(std::move(worker)).detach();
         } catch (const std::system_error&) {
-            queue_->ready.push_back([done] {
-                Reply error;
-                error.code = "probe_unavailable";
-                done(error);
-            });
+            queue_->ready.push_back([done] { done({0, "probe_unavailable", {}, Json::object()}); });
         }
     });
 #endif
 }
 
 void OnlineClient::joinQueue(const std::string& queue, const std::string& compatibilityKey, Done done) {
-    Json b = Json::object();
-    b.set("queue", Json::string(queue));
-    b.set("compatibilityKey", Json::string(compatibilityKey));
-    call("POST", "/v1/match/queue", &b, [this, done = std::move(done)](Reply r) {
-        if (r.ok()) applyMatch(r.data);
+    call(OnlineCall_QUEUE, {queue, compatibilityKey}, [this, done = std::move(done)](Reply r, const std::string& body) {
+        applyMatch(r, body);
         if (done) done(r);
     });
 }
 
 void OnlineClient::pollMatch(Done done) {
     if (match_.request.empty()) {
-        Reply r; r.status = 400; r.code = "invalid"; r.detail = "not in a queue";
-        if (done) done(r);
+        if (done) done({400, "invalid", "not in a queue", Json::object()});
         return;
     }
-    call("GET", "/v1/match/requests/" + segment(match_.request), nullptr, [this, done = std::move(done)](Reply r) {
-        if (r.ok()) applyMatch(r.data);
+    call(OnlineCall_POLL, {match_.request}, [this, done = std::move(done)](Reply r, const std::string& body) {
+        applyMatch(r, body);
         if (done) done(r);
     });
 }
 
 void OnlineClient::cancelMatch(Done done) {
-    if (match_.request.empty()) { if (done) done(Reply{200, {}, {}, Json::object()}); return; }
-    call("DELETE", "/v1/match/requests/" + segment(match_.request), nullptr, [this, done = std::move(done)](Reply r) {
-        if (r.ok()) { if (r.data.getStr("state") == "cancelled") match_.state = "cancelled"; else applyMatch(r.data); }
+    if (match_.request.empty()) { if (done) done({200, {}, {}, Json::object()}); return; }
+    call(OnlineCall_CANCEL, {match_.request}, [this, done = std::move(done)](Reply r, const std::string& body) {
+        if (r.ok() && r.data.getStr("state") == "cancelled") match_.state = "cancelled";
+        else applyMatch(r, body);
         if (done) done(r);
     });
 }
 
-void OnlineClient::rating(const std::string& queue, Done done) {
-    call("GET", "/v1/ratings/" + segment(queue), nullptr, [done = std::move(done)](Reply r) { if (done) done(r); });
-}
+void OnlineClient::rating(const std::string& queue, Done done) { call(OnlineCall_RATING, {queue}, std::move(done)); }
 
-void OnlineClient::applyParty(const Json& d) {
-    PartyStatus p;
-    p.party = d["party"].str();
-    if (!p.party.empty()) {
-        p.leader = d.getStr("leader");
-        p.code = d.getStr("code");
-        p.listingRoom = d["listing"].getStr("room");
-        p.listingQueue = d["listing"].getStr("queue");
-        p.maxSize = int(replyInt(d, "maxSize"));
-        p.voice = d.getBool("voice");
-        const Json& ms = d["members"];
-        for (size_t i = 0; i < ms.size(); ++i)
-            p.members.push_back({ms[i].getStr("account"), ms[i].getStr("display"), ms[i].getBool("leader"), ms[i].getBool("ready")});
-        const Json& rq = d["request"];
-        if (rq.isObject()) {
-            p.request = rq.getStr("request");
-            p.requestQueue = rq.getStr("queue");
-            p.requestState = rq.getStr("state");
+void OnlineClient::partyCall(int what, std::vector<std::string> words, Done done) {
+    call(what, std::move(words), [this, done = std::move(done)](Reply r, const std::string& body) {
+        if (r.ok()) {
+            PartyStatus p;
+            Facts f([&](auto n) {
+                return nemi_fdg_online_party(given(body), {[](void* list, fl_str account, fl_str display, bool leader, bool ready) {
+                    static_cast<std::vector<PartyMember>*>(list)->push_back({text(account), text(display), leader, ready});
+                }, &p.members}, n);
+            });
+            p.party = std::move(f.s[0]), p.leader = std::move(f.s[1]), p.code = std::move(f.s[2]);
+            p.listingRoom = std::move(f.s[3]), p.listingQueue = std::move(f.s[4]);
+            p.request = std::move(f.s[5]), p.requestQueue = std::move(f.s[6]), p.requestState = std::move(f.s[7]);
+            p.maxSize = int(f.n[0]), p.voice = f.n[1] != 0;
             // The leader queued the party: adopt the request so pollMatch() follows it on this member too.
             if (!p.request.empty() && p.request != match_.request) {
-                MatchStatus m;
-                m.request = p.request;
-                m.queue = p.requestQueue;
-                m.state = p.requestState;
-                match_ = std::move(m);
+                match_ = {};
+                match_.request = p.request, match_.queue = p.requestQueue, match_.state = p.requestState;
             }
+            party_ = std::move(p);
         }
-    }
-    party_ = std::move(p);
-}
-
-void OnlineClient::partyCall(const std::string& path, Json body, Done done) {
-    call("POST", path, &body, [this, done = std::move(done)](Reply r) {
-        if (r.ok()) applyParty(r.data);
         if (done) done(r);
     });
 }
 
-namespace {
-Json compatBody(const std::string& compatibilityKey) {
-    Json b = Json::object();
-    if (!compatibilityKey.empty()) b.set("compatibilityKey", Json::string(compatibilityKey));
-    return b;
-}
-Json accountBody(const std::string& account) {
-    Json b = Json::object();
-    b.set("account", Json::string(account));
-    return b;
-}
-} // namespace
-
-void OnlineClient::createParty(const std::string& compatibilityKey, Done done) { partyCall("/v1/party", compatBody(compatibilityKey), std::move(done)); }
-void OnlineClient::joinParty(const std::string& code, const std::string& compatibilityKey, Done done) {
-    Json b = compatBody(compatibilityKey);
-    b.set("code", Json::string(code));
-    partyCall("/v1/party/join", std::move(b), std::move(done));
-}
-void OnlineClient::setPartyListing(const std::string& queue, Done done) {
-    Json body = Json::object();
-    body.set("queue", Json::string(queue));
-    partyCall("/v1/party/listing", std::move(body), std::move(done));
-}
-void OnlineClient::browseRooms(const std::string& queue, const std::string& compatibilityKey, Done done) {
-    auto body = compatBody(compatibilityKey);
-    body.set("queue", Json::string(queue));
-    call("POST", "/v1/party/browse", &body, [done = std::move(done)](Reply r) { if (done) done(r); });
-}
-void OnlineClient::enterRoom(const std::string& room, const std::string& compatibilityKey, Done done) {
-    auto body = compatBody(compatibilityKey);
-    body.set("room", Json::string(room));
-    partyCall("/v1/party/enter", std::move(body), std::move(done));
-}
-void OnlineClient::setPartyReady(const std::string& compatibilityKey, Done done) { partyCall("/v1/party/ready", compatBody(compatibilityKey), std::move(done)); }
-void OnlineClient::leaveParty(Done done) { partyCall("/v1/party/leave", Json::object(), std::move(done)); }
-void OnlineClient::kickFromParty(const std::string& account, Done done) { partyCall("/v1/party/kick", accountBody(account), std::move(done)); }
-void OnlineClient::promoteInParty(const std::string& account, Done done) { partyCall("/v1/party/promote", accountBody(account), std::move(done)); }
-void OnlineClient::newPartyCode(Done done) { partyCall("/v1/party/code", Json::object(), std::move(done)); }
-void OnlineClient::refreshParty(Done done) {
-    call("GET", "/v1/party", nullptr, [this, done = std::move(done)](Reply r) {
-        if (r.ok()) applyParty(r.data);
-        if (done) done(r);
-    });
-}
+void OnlineClient::createParty(const std::string& key, Done done) { partyCall(OnlineCall_PARTY_NEW, {key}, std::move(done)); }
+void OnlineClient::joinParty(const std::string& code, const std::string& key, Done done) { partyCall(OnlineCall_PARTY_JOIN, {key, code}, std::move(done)); }
+void OnlineClient::setPartyListing(const std::string& queue, Done done) { partyCall(OnlineCall_PARTY_LISTING, {queue}, std::move(done)); }
+void OnlineClient::browseRooms(const std::string& queue, const std::string& key, Done done) { call(OnlineCall_PARTY_BROWSE, {key, queue}, std::move(done)); }
+void OnlineClient::enterRoom(const std::string& room, const std::string& key, Done done) { partyCall(OnlineCall_PARTY_ENTER, {key, room}, std::move(done)); }
+void OnlineClient::setPartyReady(const std::string& key, Done done) { partyCall(OnlineCall_PARTY_READY, {key}, std::move(done)); }
+void OnlineClient::leaveParty(Done done) { partyCall(OnlineCall_PARTY_LEAVE, {}, std::move(done)); }
+void OnlineClient::kickFromParty(const std::string& account, Done done) { partyCall(OnlineCall_PARTY_KICK, {account}, std::move(done)); }
+void OnlineClient::promoteInParty(const std::string& account, Done done) { partyCall(OnlineCall_PARTY_PROMOTE, {account}, std::move(done)); }
+void OnlineClient::newPartyCode(Done done) { partyCall(OnlineCall_PARTY_CODE, {}, std::move(done)); }
+void OnlineClient::refreshParty(Done done) { partyCall(OnlineCall_PARTY, {}, std::move(done)); }
 
 void OnlineClient::partyVoiceTicket(std::function<void(const Reply&, const VoiceTicket&)> done) {
-    Json b = Json::object();
-    call("POST", "/v1/party/voice", &b, [done = std::move(done)](Reply r) {
+    call(OnlineCall_PARTY_VOICE, {}, [done = std::move(done)](Reply r, const std::string& body) {
         VoiceTicket t;
         if (r.ok()) {
-            t.party = r.data.getStr("party");
-            t.room = r.data.getStr("room");
-            t.relay = r.data.getStr("relay");
-            t.ticket = r.data.getStr("ticket");
-            t.expiresInSec = int(replyInt(r.data, "expiresInSec"));
+            Facts f([&](auto n) { return nemi_fdg_online_voice(given(body), n); });
+            t = {std::move(f.s[0]), std::move(f.s[1]), std::move(f.s[2]), std::move(f.s[3]), int(f.n[0])};
             if (!t.decode()) { r.status = 502; r.code = "invalid"; r.detail = "the online server sent an unreadable voice ticket"; }
         }
         if (done) done(r, t);
@@ -580,13 +426,8 @@ std::optional<net::ClientTicket> OnlineClient::matchTicket() const {
 
 meta::RemoteBackend::Transport OnlineClient::metaTransport() {
     return [this](const meta::ServiceRequest& req, meta::Backend::Callback cb) {
-        Json b = Json::object();
-        b.set("service", Json::string(req.service));
-        b.set("action", Json::string(req.action));
-        b.set("operation", Json::string(req.operation));
-        b.set("arguments", req.arguments);
         // Runs in this client's pump(); RemoteBackend queues it again for its own pump on the same thread.
-        call("POST", "/rpc", &b, [cb = std::move(cb)](Reply r) {
+        call(OnlineCall_SERVICE, {req.service, req.action, req.operation, req.arguments.dump(-1)}, [cb = std::move(cb)](const Reply& r) {
             if (r.status == 0 || r.status >= 500) { cb(meta::transportFailure(r.detail)); return; }
             meta::ServiceReply out;
             if (!r.ok()) { out.result = {meta::Code::Denied, r.detail}; cb(out); return; }

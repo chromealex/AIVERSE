@@ -32,7 +32,7 @@
     "engine/render/RtDenoise.cpp",
     "engine/render/RtDenoise.h",
     "engine/render/RtDenoiseShaders.h",
-    "engine/render/RtReflectionComposite.h",
+    "engine/render/shaders/prisma_rays.fdg",
     "engine/render/RtReflectionShaders.h",
     "engine/render/RtReflectionShadersMetal.h",
     "engine/render/RtReflections.cpp",

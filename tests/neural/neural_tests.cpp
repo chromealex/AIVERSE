@@ -3,6 +3,7 @@
 #include "engine/neural/NeuralSession.h"
 #include "engine/neural/OnnxReader.h"
 #include "engine/compute/ComputeProfile.h"
+#include "engine/core/HashPrimitives.h"
 #include "engine/core/WorkerPool.h"
 
 #include <chrono>
@@ -17,6 +18,10 @@
 #include <vector>
 
 using namespace nemi::neural;
+using nemi::fledge::neural::requantize;
+
+namespace networks = nemi::neural;
+#include "plan_digests.inc"
 
 namespace {
 
@@ -285,7 +290,7 @@ void fastPathTest(const std::string& dir) {
             if (t.kind == 0) std::copy(t.data.begin(), t.data.end(), s.input(t.name).begin());
         std::vector<float> a(s.arena().begin(), s.arena().end());
         s.run();
-        const StepMemory<float> mem{s.plan().weights.data(), a.data()};
+        const StepMemory<float> mem{s.plan().weights, a};
         for (const StepParams& p : s.plan().steps) runStep(p, mem);
         for (const PlanIo& io : s.plan().outputs)
             if (!(io.slot & kSlotConst))
@@ -406,6 +411,39 @@ void profilerTest(const std::string& dir) {
               << " catalog rows counted on the CPU path\n";
 }
 
+// Files and plans, bit for bit as they were in C++.
+void planDigests(const std::string& dir) {
+    const std::pair<const char*, uint64_t> wants[] = {
+        {"attention_block", 0xbd1b901cf7a027ef},
+        {"cnn_pose", 0x565e771eda5ca254},
+        {"conv1d_vocoder", 0xef1b1adb572fa234},
+        {"dyn_len_a", 0x59d690c4a9c09f77},
+        {"dyn_len_b", 0x96c14dbcf1260423},
+        {"humanoid_locomotion", 0xca64666f0c83be3a},
+        {"image_ops", 0xd826f46b1a6dc730},
+        {"legacy_fp16", 0x78ac29b63043c5c1},
+        {"mlp_policy", 0x8a29f28eead76433},
+        {"quant_policy", 0x30aba9b3a2a5f26a},
+        {"recurrent", 0x91afa2df2f2f9c4c},
+        {"reduce_pointwise", 0x6807746f94e42196},
+        {"scatter_scan", 0x7827bc3d90e41e2b},
+        {"seek_policy", 0x469a1d0bf863931f},
+        {"seek_policy_q", 0xe84035e611e27b43},
+        {"stft_atan", 0xe7493ead6d8ddb8f},
+        {"upscale_x2", 0x5b1054c01776ce3f},
+    };
+    std::vector<std::vector<uint8_t>> files;
+    for (const auto& [name, want] : wants) {
+        files.push_back(readFile(dir + "/" + name + ".onnx"));
+        PlanDigest digest;
+        digest.file(files.back());
+        check(digest.sum == want, std::string("the plans of ") + name + " differ");
+    }
+    PlanDigest damaged;
+    for (size_t i = 0; i < 2000; ++i) damaged.damaged(files[i % files.size()]);
+    check(damaged.sum == 0xbb0f022ff4c058a8, "damaged files are read differently");
+}
+
 }  // namespace
 
 // --compare <model.onnx> <reference.ref>: one model against onnxruntime outputs written by
@@ -464,6 +502,7 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::string(argv[1]) == "--compare") return compareMain(argv[2], argv[3]);
     const std::string dir = argc > 1 ? argv[1] : "tests/neural/fixtures";
     readerTests();
+    planDigests(dir);
     arenaReuseTest();
     for (const char* f : {"mlp_policy", "cnn_pose", "conv1d_vocoder", "attention_block", "image_ops", "reduce_pointwise", "recurrent", "legacy_fp16", "scatter_scan", "stft_atan"})
         runFixture(dir, f);
@@ -491,7 +530,7 @@ int main(int argc, char** argv) {
     }
     {   // integer multiplier: r = M / 2^n within 2^-31 relative
         for (double r : {0.75, 1e-3, 3.2e-5, 1.0 / 3.0, 0.0123456789}) {
-            const QuantMultiplier q = quantizeMultiplier(r);
+            const auto q = quantizeMultiplier(r);
             check(std::fabs(double(q.m) / std::ldexp(1.0, q.n) - r) <= r * 1e-9, "quantizeMultiplier " + std::to_string(r));
         }
         check(requantize(1000, 1 << 30, 31) == 500 && requantize(-1001, 1 << 30, 31) == -500 && requantize(3, 1 << 30, 31) == 2,

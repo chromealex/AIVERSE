@@ -1,90 +1,208 @@
-// Map generator entry points: requests, presets, the pipeline and the match-time hook.
-#include "GenInternal.h"
+// Maps from a seed: engine/fledge/map_maker.fdg makes them. This file hands it the types of the rules, and answers from the engine how far bases are
+// from each other: on a grid of the cells of a flat map, or in a match that starts on a new world.
+#include "MapGen.h"
+#include "GenNoise.h"
 #include "GenSeed.h"
 #include "engine/core/Hash.h"
+#include "engine/fledge/RulesDoc.h"
+#include "engine/game/GameCore.h"
+#include "engine/nav/MapGrid.h"
+#include "engine/sim/Simulation.h"
 
 namespace nemi::gen {
 
 namespace {
+using fledge::detail::given;
+using fledge::detail::GivenTexts;
+using fledge::detail::items;
+using fledge::detail::ThreadMemory;
 
-// Built-in presets (data). "shape" picks the terrain pipeline; every other key is a param documented in
-// docs/game-format.md "Map generation". Games add or override presets with rules "mapgen": {"presets": {...}}.
-const char* kPresets = R"JSON({
-  "metropolis": {"title": "Большой город: центр, кольца, пригород, холмы", "hint": "city: centre, rings, suburbs", "params": {"shape": "city", "layout": "organic", "size": [384, 384], "arterialSpacing": 26, "blockWidth": 14, "blockDepth": 12, "downtown": 0.38, "suburbs": 0.88, "river": true, "relief": 8, "roundabouts": 0.2, "parks": 0.15, "parking": 0.08, "trees": 0.18, "props": 0.06, "people": 0.04, "cars": 0.22, "treeBudget": 1500}},
-  "city":       {"title": "Город", "hint": "city grid", "params": {"shape": "city", "size": [96, 72], "arterialSpacing": 26, "blockWidth": 14, "blockDepth": 12, "river": true, "roundabouts": 0.25, "parks": 0.15, "parking": 0.08, "trees": 0.18, "props": 0.06, "people": 0.04, "cars": 0.22}},
-  "continents": {"title": "Континенты", "hint": "land and sea", "params": {"shape": "continents", "size": [96, 96], "water": 0.4, "rivers": 0.5, "levels": 1, "connect": "shallows", "shallows": 0.6}},
-  "islands":    {"title": "Архипелаг", "hint": "islands and shallows", "params": {"shape": "islands", "size": [96, 96], "water": 0.62, "islands": 4, "levels": 1, "connect": "shallows", "shallows": 0.8}},
-  "highlands":  {"title": "Нагорье", "hint": "relief, two levels", "params": {"shape": "highlands", "size": [80, 80], "water": 0.08, "ridged": 0.7, "levels": 2, "peaks": 0.9, "relief": 10}},
-  "canyons":    {"title": "Каньоны", "hint": "ridged plateaus", "params": {"shape": "canyons", "size": [80, 80], "water": 0.0, "ridged": 1.0, "levels": 2, "plateau": 0.6, "peaks": 0.97, "scale": 30}},
-  "classic":    {"title": "Классика: суша, реки, лес", "hint": "land, rivers, forest", "params": {"shape": "classic", "size": [64, 64], "water": 0.1, "rivers": 0.4, "levels": 1, "plateau": 0.3, "trees": 1.0}},
-  "metal":      {"title": "Металлическая карта: рельеф без воды", "hint": "heightfield, resources", "params": {"shape": "highlands", "size": [72, 72], "water": 0.0, "ridged": 0.5, "relief": 6, "levels": 0, "peaks": 1.0, "rivers": 0, "erosion": 4, "thermal": 10, "resources": 1.0, "baseRadius": 12, "nearRadius": 18}},
-  "caves":      {"title": "Пещеры", "hint": "diggable rock", "params": {"shape": "caves", "size": [48, 32], "gold": 0.03, "gems": 0.004, "bedrock": 0.06, "caverns": 0.06, "baseRadius": 4}},
-  "lanes":      {"title": "Линии", "hint": "three lanes between bases", "params": {"shape": "lanes", "size": [32, 64], "lanes": 3, "laneWidth": 4, "bend": 0.35, "baseRadius": 5}},
-  "field":      {"title": "Поле", "hint": "open field, one lane", "params": {"shape": "lanes", "open": true, "size": [44, 28], "obstacles": 0.12, "lanes": 1, "laneWidth": 3, "baseRadius": 3}},
-  "rocky":      {"title": "Каменная планета", "hint": "planet", "params": {"shape": "planet", "faceSize": 32, "water": 0.25, "relief": 8, "ice": 0.12}},
-  "ocean":      {"title": "Океанический мир", "hint": "planet", "params": {"shape": "planet", "faceSize": 32, "water": 0.7, "relief": 6, "ice": 0.1}},
-  "moon":       {"title": "Луна", "hint": "planet", "params": {"shape": "planet", "faceSize": 16, "water": 0.0, "relief": 3, "craters": 10, "ice": 0.0, "baseRadius": 11}}
-})JSON";
-
-const Json& builtin() { static const Json j = Json::parse(kPresets); return j; }
-
-void merge(Json& dst, const Json& src) {
-    for (auto& [k, v] : src.members()) dst.set(k, v);
+// What a maker of maps gives, or the error. Numbers that cannot be read are thrown, as Json does it.
+template <class Call> bool called(std::string& out, std::string* err, Call&& call) {
+    fl_str made{};
+    if (!call(&made)) {
+        out = fledge::detail::text(made);
+        return true;
+    }
+    const std::string wrong = nemi_fdg_error();
+    if (wrong.starts_with("number '") || wrong.starts_with("integer '") || wrong.find("keep one of them") != std::string::npos) throw JsonError(wrong);
+    if (err) *err = wrong;
+    return false;
 }
 
-std::string lower(std::string s) { for (char& ch : s) if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a'); return s; }
+// Questions of map_build.fdg.
+enum Ask : int32_t { Grid, Cell, Corner, Ready, Block, Way };
 
+struct Host {
+    const game::Rules& rules;
+    const Json& rulesJson;
+    game::MapGrid grid;
+    std::unique_ptr<Simulation> match;
+    std::vector<Vec3> starts;
+    std::string wrong;
+
+    static int64_t way(game::MapGrid& g, int ax, int ay, int bx, int by, bool flat) {
+        g.nearestPassable(ax, ay, game::kLayerGround, 8);
+        g.nearestPassable(bx, by, game::kLayerGround, 8);
+        const Vec3 from = g.cellCenter(ax, ay);
+        std::vector<Vec3> path;
+        if (!g.findPath(from, g.cellCenter(bx, by), game::kLayerGround, path, g.w * g.h * 2)) return -1;
+        if (!path.empty() && g.cellOf(path.back()) != g.index(bx, by)) return -1;
+        int64_t length = 0;
+        Vec3 last = from;
+        for (const Vec3& p : path) {
+            length += q16(flat ? (p - last).xz().length() : (p - last).length());
+            last = p;
+        }
+        return length;
+    }
+
+    int64_t ask(int32_t what, int64_t a, int64_t b, int64_t c, int64_t d) {
+        const auto i = size_t(a);
+        switch (what) {
+            case Grid:
+                match.reset();
+                grid = {};
+                grid.init(int(a), int(b));
+                if (rules.terrain.model == game::TerrainModel::Heightfield) grid.corner.resize(size_t(a + 1) * size_t(b + 1));
+                return 0;
+            case Cell: {
+                const int dug = rules.findDiggable(char(b));
+                grid.flags[i] = dug >= 0 ? 0 : game::cellFlagsFromChar(char(b));
+                if (dug >= 0) grid.dig[i] = uint8_t(dug + 1);
+                grid.level[i] = int8_t(c);
+                return 0;
+            }
+            case Corner: grid.corner[i] = int16_t(b); return 0;
+            case Ready: {
+                if (rules.terrain.model != game::TerrainModel::Heightfield) return 0;
+                const game::TerrainRules& t = rules.terrain;
+                grid.slopeLimit[0] = game::MapGrid::slopeUnits(t.maxSlopeGround);
+                grid.sandLimit = game::MapGrid::slopeUnits(t.maxSlopeSand < Real{} ? t.maxSlopeGround : t.maxSlopeSand);
+                grid.buildLimit = game::MapGrid::slopeUnits(t.buildSlope);
+                for (size_t k = 0; k < t.slopeClasses.size() && k < 15; ++k) grid.slopeLimit[k + 1] = game::MapGrid::slopeUnits(t.slopeClasses[k]);
+                grid.enableHeightfield(rules.levelHeight);
+                return 0;
+            }
+            case Block: grid.block(int(a), int(b), int(c), int(d), 1); return 0;
+            case Way: {
+                if (!match) return way(grid, int(a), int(b), int(c), int(d), true);
+                game::MapGrid& g = match->module().getIf<game::GameCore>()->state(*match).grid;
+                const int from = g.cellOf(starts[i]), to = g.cellOf(starts[size_t(b)]);
+                return way(g, from % g.w, from / g.w, to % g.w, to / g.w, false);
+            }
+        }
+        return 0;
+    }
+
+    // Starts a match on a new world.
+    fl_str start(const std::string& text) {
+        wrong.clear();
+        try {
+            const Json map = Json::parse(text);
+            match = std::make_unique<Simulation>(SimConfig{}, std::make_unique<game::GameCore>());
+            match->setup(rulesJson, map);
+            const game::Surface* ground = match->module().getIf<game::GameCore>()->surface(*match);
+            starts.clear();
+            for (const Json& p : map["players"].items()) {
+                const Json& at = p["start"];
+                const int body = ground->findBody(at.getStr("body"));
+                starts.push_back(game::Surface::anchor(body) + ground->facePoint(body, int(at.getInt("face")), at.getFx("x"), at.getFx("y")));
+            }
+        } catch (const std::exception& e) { wrong = *e.what() ? e.what() : "error"; }
+        return given(wrong);
+    }
+};
+
+// The rules as the makers of maps see them.
+struct Facts {
+    ::MapFacts all{};
+    std::vector<::MapThing> things;
+    GivenTexts names, resources, tags;
+    std::vector<uint8_t> fields, letters;
+
+    explicit Facts(const game::Rules& r) : tags(r.tagNames) {
+        for (const auto& d : r.diggables) {
+            letters.push_back(uint8_t(d.ch));
+            int32_t& letter = d.yields.empty() ? all.plain : d.infinite && !all.gem ? all.gem : all.gold;
+            if (!letter) letter = d.ch;
+        }
+        for (const auto& x : r.resources) {
+            resources.list.push_back(given(x.id));
+            fields.push_back(x.field);
+        }
+        const game::TerrainRules& t = r.terrain;
+        all.walk = q16(t.maxSlopeGround);
+        all.build = q16(t.buildSlope);
+        all.walk_units = game::MapGrid::slopeUnits(t.maxSlopeGround);
+        all.build_units = game::MapGrid::slopeUnits(t.buildSlope);
+        all.levels = t.model == game::TerrainModel::Levels;
+        all.smooth = t.model == game::TerrainModel::Heightfield;
+        all.kits = std::any_of(r.factions.begin(), r.factions.end(), [](const auto& f) { return !f.start.empty(); });
+        all.exact = std::is_same_v<Real, Fixed>;
+        for (const game::UnitType& u : r.types) {
+            names.list.push_back(given(u.id));
+            ::MapThing x{.tags = int64_t(u.tags), .amount = q16(u.resourceAmount), .wide = u.footprintW, .high = u.footprintH, .resource = u.resourceNode,
+                         .field = u.fieldSpawnRes, .garrison = u.garrisonMax, .worker = -1, .building = u.structure, .key = u.key, .below = false,
+                         .wanders = u.wanders, .yard = u.garrisonMax > 0 || u.portalInterval > Real{} || u.claimedByTerritory,
+                         .neutral = u.captureTime > Real{} || u.garrisonMax > 0 || u.capturable || u.claimedByTerritory || u.portalInterval > Real{},
+                         .rock = u.terrainReq == game::TerrainReq::Rock, .orbit = (u.layer & game::kLayerOrbit) != 0};
+            for (uint16_t p : u.produces)
+                if (x.worker < 0 && r.types[p].worker && !r.types[p].structure) x.worker = p;
+            things.push_back(x);
+        }
+        for (const game::UnitType& u : r.types)
+            if (u.placeOn < things.size()) things[u.placeOn].below = true;
+    }
+};
+
+// Calls a maker; `more` are the arguments behind those that all have.
+template <class Fn, class... More> bool make(Fn&& fn, const fledge::RulesDoc& doc, const game::Rules& rules, const Json& rulesJson, std::string& out, std::string* err,
+                                             const More&... more) {
+    Host host{rules, rulesJson, {}, {}, {}, {}};
+    Facts facts(rules);
+    fl_fn_int_long_long_long_long__long ask{};
+    ask.ctx = &host;
+    ask.fn = [](void* user, int32_t what, int64_t a, int64_t b, int64_t c, int64_t d) { return static_cast<Host*>(user)->ask(what, a, b, c, d); };
+    fl_fn_str__str start{};
+    start.ctx = &host;
+    start.fn = [](void* user, fl_str map) { return static_cast<Host*>(user)->start(fledge::detail::text(map)); };
+    return called(out, err, [&](fl_str* made) {
+        return fn(doc.texts(), doc.spots(), doc.hears(), doc.tell(), facts.all, items(std::span(facts.things)), facts.names, facts.resources, items(std::span(facts.fields)),
+                  facts.tags, items(std::span(facts.letters)), ask, start, more..., made);
+    });
+}
 } // namespace
 
 Json presetList(const Json& rulesJson) {
-    Json out = Json::array();
-    auto add = [&](const std::string& id, const Json& p, bool game) {
-        for (size_t i = 0; i < out.size(); ++i)
-            if (out[i].getStr("id") == id) { out.itemsMut().erase(out.itemsMut().begin() + std::ptrdiff_t(i)); break; }
-        Json e = Json::object();
-        e.set("id", Json::string(id));
-        e.set("title", Json::string(p.getStr("title", id)));
-        e.set("hint", Json::string(p.getStr("hint", "")));
-        e.set("source", Json::string(game ? "game" : "engine"));
-        e.set("params", p["params"]);
-        out.push(e);
-    };
-    for (auto& [id, p] : builtin().members()) add(id, p, false);
-    for (auto& [id, p] : rulesJson["mapgen"]["presets"].members()) add(id, p, true);
-    return out;
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc(rulesJson);
+    return Json::parse(fledge::detail::text(nemi_fdg_map_presets(doc.texts(), doc.spots())));
 }
 
 bool presetParams(const std::string& id, const Json& rulesJson, Json& out, std::string* err) {
-    const Json& game = rulesJson["mapgen"]["presets"][id];
-    const Json& eng = builtin()[id];
-    if (!game.isObject() && !eng.isObject()) {
-        std::string names;
-        const Json list = presetList(rulesJson);
-        for (auto& p : list.items()) names += (names.empty() ? "" : ", ") + p.getStr("id");
-        if (err) *err = "generate: unknown preset '" + id + "' (" + names + ")";
-        return false;
-    }
-    out = Json::object();
-    if (game.isObject() && game.has("base")) {   // a game preset can extend a built-in one
-        if (!presetParams(game.getStr("base"), Json::object(), out, err)) return false;
-    } else if (eng.isObject()) merge(out, eng["params"]);
-    if (game.isObject()) merge(out, game["params"]);
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc(rulesJson);
+    std::string text;
+    if (!called(text, err, [&](fl_str* made) { return nemi_fdg_map_preset(doc.texts(), doc.spots(), given(id), made); })) return false;
+    out = Json::parse(text);
     return true;
 }
 
-bool parseRequest(const Json& b, uint64_t matchSeed, int defaultPlayers, GenRequest& r, std::string* err) {
-    if (!b.isObject()) { if (err) *err = "generate: expected an object {\"preset\", \"seed\", \"players\", \"symmetry\", \"params\"}"; return false; }
-    r.preset = b.getStr("preset", "continents");
-    const Json& s = b["seed"];
-    if (s.isString()) {
-        if (s.str() != "match") { if (err) *err = "generate.seed: a number or \"match\""; return false; }
-        r.seed = matchSeed;
-    } else if (s.isNumber()) r.seed = uint64_t(integerSeed(s,1));
-    else r.seed = matchSeed;
-    r.players = int(b.getInt("players", defaultPlayers));
-    if (r.players < 1 || r.players > 8) { if (err) *err = "generate.players: 1..8"; return false; }
-    r.symmetry = b.getStr("symmetry", "auto");
-    r.params = b["params"].isObject() ? b["params"] : Json::object();
+bool parseRequest(const Json& block, uint64_t matchSeed, int defaultPlayers, GenRequest& r, std::string* err) {
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc(block);
+    int64_t numbers[2]{};
+    fl_arr_str words{};
+    if (nemi_fdg_map_request(doc.texts(), doc.spots(), matchSeed, defaultPlayers, items(std::span(numbers)), &words)) {
+        std::string none;
+        return called(none, err, [](fl_str*) { return 1; });
+    }
+    r.preset = fledge::detail::text(words.ptr[0]);
+    r.symmetry = fledge::detail::text(words.ptr[1]);
+    r.seed = uint64_t(numbers[0]);
+    r.players = int(numbers[1]);
+    r.params = block["params"].isObject() ? block["params"] : Json::object();
     return true;
 }
 
@@ -95,203 +213,48 @@ uint64_t mapHash(const Json& map) {
     return h.value();
 }
 
-// ------------------------------------------------------------------ the pipeline
-
-
-bool generateMap(const GenRequest& req, const game::Rules& rules, const Json& rulesJson, Json& map, std::string* err, const Json* visual) {
-    Ctx c(rules, rulesJson);
-    c.preset = req.preset;
-    if (!presetParams(req.preset, rulesJson, c.P, err)) return false;
-    merge(c.P, req.params);
-    c.seed64 = mix64(req.seed ^ 0x6d6170676e6e6e31ull);
-    c.seed = uint32_t(c.seed64 ^ (c.seed64 >> 32));
-    c.np = req.players;
-    c.shape = lower(c.pstr("shape", "classic"));
-    c.model = rules.terrain.model;
-    // template map: player 1's kit + neutral object counts
-    if (map["generate"]["templateData"].isObject()) c.tmpl = map["generate"]["templateData"];
-    else { c.tmpl = map; c.tmpl.erase("generate"); }
-    if (c.shape == "planet") {   // whole planet map (GenWorld.cpp)
-        for (auto& l : map["generate"]["layerIds"].items()) c.layerIds.push_back(l.str());
-        if (visual) for (auto& l : (*visual)["layers"].items()) c.layerIds.push_back(l.getStr("id"));
-        if (c.layerIds.empty()) for (auto& l : rulesJson["terrain"]["layers"].items()) c.layerIds.push_back(l.getStr("id"));
-        return generateWorld(c, req, map, err);
-    }
-    if (c.shape == "city") return generateCity(c, req, map, err);   // street network, blocks, buildings (GenCity.cpp)
-    const Json& sz = c.P["size"];
-    c.w = int(sz.isArray() ? sz[size_t(0)].integer(64) : map["size"][size_t(0)].integer(64));
-    c.h = int(sz.isArray() ? sz[size_t(1)].integer(64) : map["size"][size_t(1)].integer(64));
-    if (req.params["size"].isNull() && map["size"].isArray() && !c.P["keepPresetSize"].boolean(false) && !map["generate"]["templateData"].isObject()) {
-        c.w = int(map["size"][size_t(0)].integer(c.w)); c.h = int(map["size"][size_t(1)].integer(c.h));
-    }
-    if (c.w < 16 || c.h < 16 || c.w > 1024 || c.h > 1024) { if (err) *err = "generate: size must be 16..1024 cells per side"; return false; }
-    std::string sym = req.symmetry;
-    if (sym == "auto" && c.np == 4 && c.w != c.h) sym = "mirror4";
-    if (!Sym::make(sym, c.np, c.w, c.h, c.sym, err)) return false;
-    c.baseRadius = std::clamp(c.pint("baseRadius", std::max(4, std::min(c.w, c.h) / 10)), 2, 16);
-    c.levels = std::clamp(c.pint("levels", 1), 0, 9);
-    c.connect = c.pstr("connect", "ground");
-    if (c.connect != "ground" && c.connect != "shallows" && c.connect != "none") { if (err) *err = "generate.params.connect: ground, shallows or none"; return false; }
-    for (auto& t : rules.types) if (t.structure && t.terrainReq == game::TerrainReq::Rock) c.rockBases = true;
-    for (auto& d : rules.diggables) {
-        if (d.yields.empty() && !c.digPlain) c.digPlain = d.ch;
-        else if (!d.yields.empty() && d.infinite && !c.digGem) c.digGem = d.ch;
-        else if (!d.yields.empty() && !c.digGold) c.digGold = d.ch;
-    }
-    if (c.shape == "caves" && !c.digPlain) c.digPlain = c.digGold;   // no plain rock: veins only
-    if (c.shape != "caves") c.digPlain = c.digGold = c.digGem = 0;
-    for (auto& l : map["generate"]["layerIds"].items()) c.layerIds.push_back(l.str());
-    if (visual) for (auto& l : (*visual)["layers"].items()) c.layerIds.push_back(l.getStr("id"));
-    if (c.layerIds.empty()) for (auto& l : rulesJson["terrain"]["layers"].items()) c.layerIds.push_back(l.getStr("id"));
-
-    // pipeline
-    if (c.shape == "caves") { chooseStarts(c); genCavesTerrain(c); }
-    else if (c.shape == "lanes") { chooseStarts(c); genLanesTerrain(c); }
-    else {
-        genHeights(c);
-        chooseStarts(c);
-        flattenBases(c);
-        classifyCells(c);
-    }
-    ensureConnectivity(c);
-    if (c.model == game::TerrainModel::Heightfield && c.shape != "caves" && c.shape != "lanes") {
-        // the corners moved (roads): water cells follow the final heights
-        for (int y = 0; y < c.h; ++y)
-            for (int x = 0; x < c.w; ++x) {
-                char& ch = c.cell[size_t(c.ci(x, y))];
-                if (ch == '~' && c.hg.cell(x, y) >= c.sea) ch = '.';
-            }
-    }
-    placeContent(c);
-    unblockStarts(c);
-    genRegions(c);
-    validateFairness(c);
-
-    // ---- write the map
-    Json out = Json::object();
-    out.set("name", Json::string(map.getStr("name", "Generated")));
-    Json size = Json::array(); size.push(Json::number(int64_t(c.w))); size.push(Json::number(int64_t(c.h)));
-    Json players = Json::array();
-    for (int p = 0; p < c.np; ++p) {
-        Json pj = p < int(map["players"].size()) ? map["players"][size_t(p)] : Json::object();
-        if (!pj.has("name")) pj.set("name", Json::string("Player " + std::to_string(p + 1)));
-        if (!pj.has("team")) pj.set("team", Json::number(int64_t(p + 1)));
-        Json st = Json::array();
-        st.push(Json::numberText(fmtQ16(c.starts[size_t(p)].x))); st.push(Json::numberText(fmtQ16(c.starts[size_t(p)].y)));
-        pj.set("start", st);
-        players.push(pj);
-    }
-    for (auto& [k, v] : map.members()) {      // keep every block the generator does not own
-        if (k == "generate" || k == "terrain" || k == "fields" || k == "entities" || k == "regions" || k == "roads" || k == "terrainMaterial" ||
-            k == "size" || k == "players" || k == "name" || k == "tiles" || k == "territory" || k == "generated") continue;
-        out.set(k, v);
-    }
-    out.set("size", size);
-    out.set("players", players);
-    Json terrain = Json::object();
-    Json rows = Json::array();
-    for (int y = 0; y < c.h; ++y) rows.push(Json::string(std::string(c.cell.begin() + y * c.w, c.cell.begin() + (y + 1) * c.w)));
-    terrain.set("rows", rows);
-    if (c.model == game::TerrainModel::Levels) {
-        bool any = false;
-        Json lv = Json::array();
-        for (int y = 0; y < c.h; ++y) {
-            std::string r(size_t(c.w), '0');
-            for (int x = 0; x < c.w; ++x) { r[size_t(x)] = char('0' + c.lvl[size_t(c.ci(x, y))]); any = any || r[size_t(x)] != '0'; }
-            lv.push(Json::string(r));
-        }
-        if (any) terrain.set("levels", lv);
-        if (Json hs = heightsOut(c); hs.isArray()) terrain.set("heights", hs);
-    }
-    if (c.model == game::TerrainModel::Heightfield || c.pbool("visualCorners", false)) {
-        Json cs = Json::array();
-        for (int16_t v : cornersOut(c)) cs.push(Json::number(int64_t(v)));
-        terrain.set("corners", cs);
-    }
-    out.set("terrain", terrain);
-    if (c.fields.size()) out.set("fields", c.fields);
-    if (c.regions.isObject()) out.set("regions", c.regions);
-    out.set("entities", c.entities);
-    if (c.roads.size()) { out.set("roads", c.roads); if (map.has("roadsOnly")) out.set("roadsOnly", map["roadsOnly"]); }
-    if (Json mr = materialRows(c); mr.isArray()) out.set("terrainMaterial", mr);
-    Json g = Json::object();
-    g.set("preset", Json::string(req.preset));
-    g.set("seed", Json::number(int64_t(req.seed & 0x7fffffffffffffffull)));
-    g.set("players", Json::number(int64_t(c.np)));
-    g.set("symmetry", Json::string(c.sym.name()));
-    for (auto& [k, v] : c.info.members()) g.set(k, v);
-    if (!c.warnings.empty()) { Json w = Json::array(); for (auto& s : c.warnings) w.push(Json::string(s)); g.set("warnings", w); }
-    out.set("generated", g);
-    map = std::move(out);
-    return true;
-}
-
-bool prepareGenerate(Json& map, const std::function<bool(const std::string&, std::string&)>& read, std::string* err) {
-    Json* gen = map.find("generate");
-    bool any = false;
-    if (gen && gen->isObject()) {
-        any = true;
-        const int np = int(gen->getInt("players", int64_t(std::max<size_t>(map["players"].size(), 2))));
-        if (np < 1 || np > 8) { if (err) *err = "generate.players: 1..8"; return false; }
-        Json players = map["players"].isArray() ? map["players"] : Json::array();
-        static const char* kNames[] = {"Синие", "Красные", "Зелёные", "Жёлтые", "Фиолетовые", "Оранжевые", "Бирюзовые", "Серые"};
-        while (int(players.size()) < np) {
-            Json p = Json::object();
-            p.set("name", Json::string(kNames[players.size() % 8]));
-            p.set("team", Json::number(int64_t(players.size() + 1)));
-            if (players.size() > 0 && players[size_t(0)].has("faction")) p.set("faction", players[size_t(players.size() % 2)]["faction"]);
-            players.push(p);
-        }
-        while (int(players.size()) > np) players.itemsMut().pop_back();
-        map.set("players", players);
-        gen = map.find("generate");
-        if (gen->has("template") && !gen->has("templateData")) {
-            std::string text, file = gen->getStr("template");
-            if (!read(file, text)) { if (err) *err = "generate.template: cannot read '" + file + "'"; return false; }
-            try { gen->set("templateData", Json::parse(text)); }
-            catch (const std::exception& e) { if (err) *err = "generate.template '" + file + "': " + e.what(); return false; }
-        }
-    }
-    for (auto& b : map["world"]["bodies"].items()) if (b["generate"].isObject()) any = true;
-    if (any && !(gen && gen->has("layerIds"))) {   // visual material layers (game.json terrain.layers)
-        std::string text;
-        Json ids = Json::array();
-        if (read("game.json", text)) {
-            try { const Json man = Json::parse(text); for (auto& l : man["terrain"]["layers"].items()) ids.push(Json::string(l.getStr("id"))); }
-            catch (const std::exception&) {}
-        }
-        if (gen && gen->isObject()) gen->set("layerIds", ids);
-    }
+bool generateMap(const GenRequest& q, const game::Rules& rules, const Json& rulesJson, Json& map, std::string* err, const Json* visual) {
+    const ThreadMemory memory;
+    const Json none;
+    const fledge::RulesDoc doc({&rulesJson, &map, &q.params, visual ? visual : &none});
+    std::string text;
+    if (!make(fledge::detail::pick<Real>(nemi_fdg_map_generate, nemi_fdg_map_generate_float), doc, rules, rulesJson, text, err, given(q.preset), given(q.symmetry), q.seed, q.players))
+        return false;
+    map = Json::parse(text);
     return true;
 }
 
 bool applyGenerate(Json& map, const game::Rules& rules, const Json& rulesJson, uint64_t matchSeed, int players, std::string* err) {
-    if (map["generate"].isObject()) {
-        GenRequest req;
-        if (!parseRequest(map["generate"], matchSeed, players, req, err)) return false;
-        req.players = players;   // the simulation's player list is authoritative (prepareGenerate sized it)
-        if (!generateMap(req, rules, rulesJson, map, err)) return false;
-    }
-    if (map["world"]["bodies"].isArray()) {
-        Json* world = map.find("world");
-        Json* bodies = world->find("bodies");
-        for (size_t i = 0; i < bodies->size(); ++i) {
-            Json& b = bodies->at(i);
-            if (!b["generate"].isObject()) continue;
-            GenRequest req;
-            if (!parseRequest(b["generate"], matchSeed ^ (uint64_t(i + 1) * 0x9e3779b97f4a7c15ull), players, req, err)) return false;
-            Ctx c(rules, rulesJson);
-            c.preset = req.preset;
-            if (!presetParams(req.preset, rulesJson, c.P, err)) return false;
-            merge(c.P, req.params);
-            c.seed64 = mix64(req.seed ^ 0x706c616e6574ull);
-            c.seed = uint32_t(c.seed64 ^ (c.seed64 >> 32));
-            c.np = req.players;
-            c.model = rules.terrain.model;
-            for (auto& l : map["generate"]["layerIds"].items()) c.layerIds.push_back(l.str());
-            if (!generatePlanet(c, b, err)) return false;
-        }
-    }
+    bool wanted = map["generate"].isObject();
+    for (const Json& b : map["world"]["bodies"].items()) wanted = wanted || b["generate"].isObject();
+    if (!wanted) return true;
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc({&rulesJson, &map});
+    std::string text;
+    if (!make(fledge::detail::pick<Real>(nemi_fdg_map_apply, nemi_fdg_map_apply_float), doc, rules, rulesJson, text, err, matchSeed, players)) return false;
+    if (!text.empty()) map = Json::parse(text);
+    return true;
+}
+
+bool prepareGenerate(Json& map, const std::function<bool(const std::string&, std::string&)>& read, std::string* err) {
+    if (!map["generate"].isObject()) return true;
+    const ThreadMemory memory;
+    const fledge::RulesDoc doc(map);
+    struct Files {
+        const std::function<bool(const std::string&, std::string&)>& read;
+        std::string text;
+    } files{read, {}};
+    fl_fn_str__str file{};
+    file.ctx = &files;
+    file.fn = [](void* user, fl_str name) {
+        Files& all = *static_cast<Files*>(user);
+        std::string got;
+        all.text = all.read(fledge::detail::text(name), got) ? " " + got : "";
+        return given(all.text);
+    };
+    std::string text;
+    if (!called(text, err, [&](fl_str* made) { return nemi_fdg_map_prepared(doc.texts(), doc.spots(), file, made); })) return false;
+    if (!text.empty()) map = Json::parse(text);
     return true;
 }
 

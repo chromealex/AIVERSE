@@ -1,0 +1,222 @@
+// Pictures of the real sprigs for cards of leaves, seen straight from above and without light: brightness with no hue, opacity, normal,
+// light that comes through, roughness, and where wood is. Row 0 is the top. For drawing only.
+//
+// GPU-TWIN: exempt. Painted once for each species.
+use leaf
+use math
+use sprig
+use tree_curves
+use trees
+use vectors
+
+// Four bytes a pixel. colour: brightness three times, opacity. normal: x right, y up, z to the viewer. surface: light through, roughness,
+// wood, dry.
+struct Atlas {
+	size: int
+	colour, normal, surface: [u8]
+}
+
+fn byte(v: f32) -> int = int(tree_curves.within(v*255.0+0.5, 0.0, 255.0))
+fn put(to: [u8], pixel: int, a, b, c, d: f32) {
+	to[4*pixel] = byte(a)
+	to[4*pixel+1] = byte(b)
+	to[4*pixel+2] = byte(c)
+	to[4*pixel+3] = byte(d)
+}
+fn put_normal(to: [u8], pixel: int, n: vectors.Vec) { put(to, pixel, n.x*0.5+0.5, n.y*0.5+0.5, n.z*0.5+0.5, 1.0) }
+
+// What is nearest to the viewer at each sample: depth, the first corner of its triangle, and the shares of the other two points.
+struct Screen {
+	wide, high: int
+	z: [f32]
+	face: [int]
+	b, c: [f32]
+}
+
+const EMPTY: f32 = -1000000000.0
+
+fn screen(wide, high: int) -> Screen {
+	let n = wide*high
+	return Screen { wide, high, z: array(n, EMPTY), face: array(n, 0), b: array(n, 0.0), c: array(n, 0.0) }
+}
+
+fn low3(a, b, c: f32) -> int = int(floor(min(min(a, b), c)))
+fn high3(a, b, c: f32) -> int = int(math.ceil(max(max(a, b), c)))
+
+fn _fill(s: Screen, p, q, r: vectors.Vec, face: int) {
+	let area = (q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x)
+	if abs(area)<0.000000001 { return }
+	let left = max(0, low3(p.x, q.x, r.x))
+	let right = min(s.wide-1, high3(p.x, q.x, r.x))
+	for y in max(0, low3(p.y, q.y, r.y))..min(s.high-1, high3(p.y, q.y, r.y))+1 {
+		let dy = f32(y)+0.5-p.y
+		for x in left..right+1 {
+			let dx = f32(x)+0.5-p.x
+			let b = (dx*(r.y-p.y)-dy*(r.x-p.x))/area
+			let c = ((q.x-p.x)*dy-(q.y-p.y)*dx)/area
+			if b<0.0||c<0.0||b+c>1.0 { continue }
+			let z = p.z+(q.z-p.z)*b+(r.z-p.z)*c
+			let i = y*s.wide+x
+			if z>s.z[i] {
+				s.z[i] = z
+				s.face[i] = face
+				s.b[i] = b
+				s.c[i] = c
+			}
+		}
+	}
+}
+
+struct _Sum {
+	hits, shade, through, rough, wood, dry: f32
+	normal: vectors.Vec
+}
+
+fn _clear(s: _Sum) {
+	s.hits = 0.0
+	s.shade = 0.0
+	s.through = 0.0
+	s.rough = 0.0
+	s.wood = 0.0
+	s.dry = 0.0
+	s.normal = vectors.up(0.0)
+}
+
+// Paints a sprig into a cell of the atlas; `width` is how many centimetres the cell shows.
+fn paint(a: Atlas, s: sprig.Sprig, left, top, wide, high: int, width: f32, samples: int) {
+	let feathered = s.leaf.form.kind==leaf.FEATHERED
+	let m = sprig.mesh(s, s.leaf.form.kind==leaf.NEEDLE ? 1 : 2)
+	let screen = screen(wide*samples, high*samples)
+	let scale = f32(screen.wide)/width
+	let floor_at = f32(screen.high)-3.0*f32(samples)
+	let flat = map(m.points, p => vectors.vec(p.at.x*scale+f32(screen.wide)*0.5, floor_at-p.at.y*scale, p.at.z))
+	for i in 0..len(m.corners)/3 { _fill(screen, flat[m.corners[3*i]], flat[m.corners[3*i+1]], flat[m.corners[3*i+2]], 3*i) }
+	let skin = sprig.skin(s.leaf.form)
+	let skins = map([0, 1, 2, 3], k => sprig.skin_seed(s, k))
+	let sum = _Sum { hits: 0.0, shade: 0.0, through: 0.0, rough: 0.0, wood: 0.0, dry: 0.0, normal: vectors.up(0.0) }
+	for cy in 0..high {
+		for cx in 0..wide {
+			_clear(sum)
+			for sy in 0..samples {
+				for sx in 0..samples {
+					let i = (cy*samples+sy)*screen.wide+cx*samples+sx
+					if screen.z[i]>-100000000.0 { _sample(sum, s, m, skin, skins, feathered, screen.face[i], screen.b[i], screen.c[i]) }
+				}
+			}
+			let pixel = (top+cy)*a.size+left+cx
+			if sum.hits<0.5 {
+				put(a.colour, pixel, 0.0, 0.0, 0.0, 0.0)
+				put(a.normal, pixel, 0.5, 0.5, 1.0, 1.0)
+				put(a.surface, pixel, 0.0, 0.0, 0.0, 0.0)
+				continue
+			}
+			let f = 1.0/sum.hits
+			let light = sum.shade*f
+			put(a.colour, pixel, light, light, light, sum.hits/f32(samples*samples))
+			put_normal(a.normal, pixel, tree_curves.unit(sum.normal))
+			put(a.surface, pixel, sum.through*f, sum.rough*f, sum.wood*f, sum.dry*f)
+		}
+	}
+}
+
+fn _sample(sum: _Sum, s: sprig.Sprig, m: sprig.Mesh, skin: leaf.Leaf, skins: [u64], feathered: bool, face: int, sb, sc: f32) {
+	let a = m.points[m.corners[face]]
+	let b = m.points[m.corners[face+1]]
+	let c = m.points[m.corners[face+2]]
+	let sa = 1.0-sb-sc
+	let t = a.t*sa+b.t*sb+c.t*sc
+	let x = a.x*sa+b.x*sb+c.x*sc
+	var q = tree_curves.unit(a.normal*sa+b.normal*sb+c.normal*sc)
+	if q.z<0.0 { q = q*-1.0 }
+	sum.hits += 1.0
+	if a.kind!=sprig.LEAF {
+		let grain = leaf.noise(x*9.0, t*60.0, 3)-0.5
+		if s.green {
+			sum.shade += 0.74+0.08*grain
+			sum.rough += 0.45
+			sum.through += 0.05
+		} else {
+			sum.shade += a.kind==sprig.THORN ? 0.86 : 0.46+0.16*grain
+			sum.rough += 0.8
+			sum.wood += 1.0
+		}
+	} else {
+		let blade = s.blades[a.blade]
+		let seed = feathered ? sprig.skin_seed(s, int(trees.mix(blade.seed^u64(face/24))&3)) : skins[blade.skin]
+		let l = leaf.look(skin, t, x, seed)
+		let dt = 0.06/skin.form.length // 0.6 mm: what a card can show
+		let dx = 0.06/skin.form.width
+		let along = (leaf.look(skin, min(1.0, t+dt), x, seed).height-l.height)/0.6
+		let across = (leaf.look(skin, t, x+dx, seed).height-l.height)/0.6
+		let y = tree_curves.unit(blade.along)
+		let side = tree_curves.unit(vectors.cross(y, q))
+		q = tree_curves.unit(q-(y*along+side*across)*0.8)
+		if q.z<0.05 { q.z = 0.05 }
+		sum.shade += l.shade
+		sum.through += l.through
+		sum.rough += l.rough
+		sum.dry += l.dry
+	}
+	sum.normal = sum.normal+q
+}
+
+struct _Level {
+	n: int
+	v: [f32] // of each pixel ten channels times opacity, and the opacity
+}
+
+const _PARTS = 11
+
+// Colours under clear pixels: spread from the leaves outwards, so that smaller levels of the picture have no dark rims.
+fn bleed(a: Atlas) {
+	let n = a.size
+	let v: [f32] = array(n*n*_PARTS, 0.0)
+	let pictures = [a.colour, a.normal, a.surface]
+	for i in 0..n*n {
+		let open = f32(a.colour[4*i+3])/255.0
+		if open==0.0 { continue }
+		for k in 0.._PARTS-1 { v[i*_PARTS+k] = f32(pictures[min(k/3, 2)][_channel(i, k)])*open }
+		v[i*_PARTS+_PARTS-1] = open
+	}
+	let levels = [_Level { n, v }]
+	while levels[len(levels)-1].n>1 {
+		let up = levels[len(levels)-1]
+		let half = (up.n+1)/2
+		let next: [f32] = array(half*half*_PARTS, 0.0)
+		for y in 0..up.n {
+			for x in 0..up.n {
+				let from = (y*up.n+x)*_PARTS
+				if up.v[from+_PARTS-1]==0.0 { continue }
+				let to = (y/2*half+x/2)*_PARTS
+				for k in 0.._PARTS { next[to+k] += up.v[from+k] }
+			}
+		}
+		push(levels, _Level { n: half, v: next })
+	}
+	for i in 0..n*n {
+		if a.colour[4*i+3]>250 { continue }
+		var shift = 0
+		for l in levels {
+			let at = ((i/n>>shift)*l.n+(i%n>>shift))*_PARTS
+			shift += 1
+			let open = l.v[at+_PARTS-1]
+			if open<0.02 { continue }
+			for k in 0.._PARTS-1 { pictures[min(k/3, 2)][_channel(i, k)] = int(tree_curves.within(l.v[at+k]/open+0.5, 0.0, 255.0)) }
+			break
+		}
+	}
+}
+
+// Three channels of the colour, three of the normal, four of the surface.
+fn _channel(pixel, k: int) -> int = 4*pixel+(k<6 ? k%3 : k-6)
+
+test "a sprig has leaves in its picture, and clear pixels take their colour" {
+	let n = 32
+	let a = Atlas { size: n, colour: array(4*n*n, 0), normal: array(4*n*n, 0), surface: array(4*n*n, 0) }
+	paint(a, sprig.sprig("birch", 2), 0, 0, n, n, 40.0, 1)
+	var full = 0
+	for i in 0..n*n { if a.colour[4*i+3]>200 { full += 1 } }
+	assert full>30&&full<n*n*3/4
+	bleed(a)
+	for i in 0..n*n { assert a.colour[4*i]>20 }
+}

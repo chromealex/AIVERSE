@@ -1,6 +1,6 @@
 # Stage 2B — screen traversal reference
 
-Implementation: b6a5ab8a95137ad9243b08716cc3ace0b3281b04, engine/render/LumaWeaveScreenTrace.h.
+Implementation: b6a5ab8a95137ad9243b08716cc3ace0b3281b04, engine/render/LumaWeaveScreenTrace.h, since 6.0.0 engine/fledge/screen_trace.fdg.
 
 API traceScreen accepts projected pixel endpoints, normalized device depth, thickness, visit budget and start bias. It clips hierarchical cells, rejects nonoverlapping depth ranges, visits children in entry order and returns earliest confirmed hit, miss, invalid or budget exceeded. Confidence fades near screen edges.
 

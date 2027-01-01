@@ -1,0 +1,76 @@
+use game/game
+use game/map_grid
+use game/num
+use game/planet_sea_volume
+use game/pools
+use game/surface
+use game/vec
+
+fn place_planet_naval(surface_: surface.Surface, grid: map_grid.MapGrid, pos: vec.V3) -> vec.V3 {
+	let b = surface.body_at(surface_, pos)
+	let radius = map_grid.live_sea_radius(grid, b)
+	if radius<=num.zero() {
+		return surface.project(surface_, pos, num.zero())
+	}
+	let ground = surface_.bodies[b].radius+surface.height_at(surface_, pos)
+	// A dry/stranded ship stays on the ground, never teleports to water.
+	if ground>=radius {
+		return surface.project(surface_, pos, num.zero())
+	}
+	// The gameplay probe uses strict submergence. Keep the reference just
+	// below the surface, but not below the actual terrain.
+	return surface.to_shell(surface_, pos, num.most(ground, radius-num.ratio(1, 256)))
+}
+
+fn refresh_planet_sea_grid(g: game.Game, surface_: surface.Surface, grid: map_grid.MapGrid) -> bool {
+	if grid.w!=surface_.w||grid.h!=surface_.h||len(grid.flags)!=grid.w*grid.h {
+		return false
+	}
+	let radii = array(len(surface_.bodies), num.zero())
+	let valid: [bool] = [true]
+	for i in 0..len(g.planet_sea_volume_component.owner) {
+		if i>=len(g.planet_sea_volume_component.owner) { break }
+		let e = g.planet_sea_volume_component.owner[i]
+		if !pools.alive(g.living, e) {
+			continue
+		}
+		let sea = pools.row(g.water_sphere_component, e)
+		let body = sea>=0 ? planet_sea_volume.sea_body(g, surface_, sea) : -1
+		if body<0||radii[body]>num.zero()||g.water_sphere_component.data[sea].surface_radius>num.of(1500) {
+			valid[0] = false
+			continue
+		}
+		radii[body] = g.water_sphere_component.data[sea].surface_radius
+	}
+	if !valid[0] {
+		return false
+	}
+	var changed = false
+	for b in 0..len(radii) {
+		if radii[b]<=num.zero() {
+			continue
+		}
+		let def = surface_.bodies[b]
+		for f in 0..6 {
+			for y in 0..def.face_size {
+				for x in 0..def.face_size {
+					let c = surface.grid_cell(surface_, b, f, x, y)
+					if (grid.flags[c]&(map_grid.CELL_GROUND|map_grid.CELL_WATER))==0 {
+						continue
+					}
+					let wet = def.radius+surface.cell_height(surface_, c)<radii[b]
+					let next = grid.flags[c]&~(map_grid.CELL_GROUND|map_grid.CELL_WATER)|(wet ? map_grid.CELL_WATER : map_grid.CELL_GROUND)
+					if grid.flags[c]!=next {
+						grid.flags[c] = next
+						changed = true
+					}
+				}
+			}
+		}
+	}
+	grid.planet_sea_radii = radii
+	if changed {
+		map_grid.invalidate_sphere_terrain(grid)
+	}
+	return true
+}

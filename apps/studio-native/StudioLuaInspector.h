@@ -1,6 +1,7 @@
 // Project-local declarative inspectors. Only data crosses the Studio bridge.
 #pragma once
 #include "apps/editor/core/MapDoc.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include <algorithm>
 #include <cctype>
 #include <cmath>
@@ -73,83 +74,6 @@ class StudioLuaInspector {
         lua_rawget(L, -2);
         lua_remove(L, -2);
         return lua_type(L, -1);
-    }
-    static bool safePath(const std::string& path) {
-        if (path.empty() || path.size() > 192) return false;
-        for (unsigned char c : path) if (!std::isalnum(c) && c != '_' && c != '-' && c != '.' && c != '[' && c != ']') return false;
-        if (path.find("..") != std::string::npos || path.front() == '.' || path.back() == '.') return false;
-        return true;
-    }
-    struct Token { std::string key; int arrayIndex = -1; }; // Lua arrays: 1-based
-    static bool tokenize(const std::string& path, std::vector<Token>& tokens) {
-        if (!safePath(path)) return false;
-        size_t i = 0;
-        while (i < path.size()) {
-            size_t start = i;
-            while (i < path.size() && path[i] != '.' && path[i] != '[') ++i;
-            if (start == i) return false;
-            tokens.push_back({path.substr(start, i - start), -1});
-            while (i < path.size() && path[i] == '[') {
-                ++i;
-                const size_t from = i;
-                while (i < path.size() && std::isdigit(static_cast<unsigned char>(path[i]))) ++i;
-                if (from == i || i >= path.size() || path[i] != ']') return false;
-                int index = 0;
-                for (size_t j = from; j < i; ++j) {
-                    index = index * 10 + (path[j] - '0');
-                    if (index > 4096) return false;
-                }
-                if (index < 1) return false;
-                tokens.push_back({{}, index});
-                ++i;
-            }
-            if (i < path.size()) {
-                if (path[i++] != '.' || i == path.size()) return false;
-            }
-            if (tokens.size() > 32) return false;
-        }
-        return !tokens.empty();
-    }
-    static const Json& getPath(const Json& root, const std::string& path) {
-        static const Json nil;
-        std::vector<Token> tokens;
-        if (!tokenize(path, tokens)) return nil;
-        const Json* p = &root;
-        for (auto& t : tokens) {
-            if (t.arrayIndex > 0) {
-                if (!p->isArray() || p->size() < size_t(t.arrayIndex)) return nil;
-                p = &(*p)[size_t(t.arrayIndex - 1)];
-            } else {
-                if (!p->isObject()) return nil;
-                p = &(*p)[t.key];
-            }
-        }
-        return *p;
-    }
-    static bool setPath(Json& root, const std::string& path, const Json& value, std::string& error) {
-        std::vector<Token> ts;
-        if (!tokenize(path, ts)) { error = "Invalid property path: " + path; return false; }
-        Json* dst = &root;
-        for (size_t i = 0; i < ts.size(); ++i) {
-            const bool last = i + 1 == ts.size();
-            auto& t = ts[i];
-            if (t.arrayIndex > 0) {
-                if (!dst->isArray()) { error = "Property is not an array: " + path; return false; }
-                if (size_t(t.arrayIndex) > dst->size()) { error = "Array index out of range: " + path; return false; }
-                if (last) dst->at(size_t(t.arrayIndex - 1)) = value;
-                else dst = &dst->at(size_t(t.arrayIndex - 1));
-            } else {
-                if (!dst->isObject()) { error = "Property is not an object: " + path; return false; }
-                if (last) dst->set(t.key, value);
-                else {
-                    if (const Json* found = &(*dst)[t.key]; found->isNull()) {
-                        dst->set(t.key, ts[i + 1].arrayIndex > 0 ? Json::array() : Json::object());
-                    }
-                    dst = &dst->member(t.key);
-                }
-            }
-        }
-        return true;
     }
     // Raw, allocation-free (on the Lua side) conversion; `nodes` bounds the total work
     // so shared / self-referencing tables cannot blow up (t = {t, t, ...}).
@@ -276,35 +200,22 @@ class StudioLuaInspector {
         if (!found) lua_pop(L_, 1);
         return LUA_OK;
     }
-    struct Edit { std::string path; Json value; std::string op = "set"; };
-    static bool applyEdit(Json& object, const Edit& e, std::string& error) {
-        if (e.op == "set") return setPath(object, e.path, e.value, error);
-        std::vector<Token> tokens;
-        if (!tokenize(e.path, tokens)) { error = "Invalid path: " + e.path; return false; }
-        // Immutable lookup + mutable traversal: no partial changes to document (transaction uses a copy).
-        Json* p = &object;
-        for (size_t i = 0; i < tokens.size(); ++i) {
-            const auto& t = tokens[i];
-            const bool final = i + 1 == tokens.size();
-            if (t.arrayIndex > 0) {
-                if (!p->isArray() || p->size() < size_t(t.arrayIndex)) { error = "Array index out of range: " + e.path; return false; }
-                if (final) { if (e.op != "remove") return false; p->eraseAt(size_t(t.arrayIndex - 1)); return true; }
-                p = &p->at(size_t(t.arrayIndex - 1));
-            } else {
-                if (!p->isObject()) { error = "Expected object: " + e.path; return false; }
-                if (final) {
-                    if (e.op == "remove") { p->erase(t.key); return true; }
-                    Json array = (*p)[t.key];
-                    if (!array.isArray()) { if (!array.isNull()) { error = "Expected array: " + e.path; return false; } array = Json::array(); }
-                    if (array.size() >= 4096) { error = "Array exceeds 4096 entries"; return false; }
-                    array.push(e.value); p->set(t.key, std::move(array)); return true;
-                }
-                Json* found = p->find(t.key);
-                if (!found) { error = "Missing property: " + e.path; return false; }
-                p = found;
-            }
+    // The controls and edits themselves: apps/editor/fledge/inspector_edits.fdg.
+    static Json step(const char* name, std::initializer_list<std::pair<const char*, const Json*>> with) {
+        Json params = Json::object();
+        for (const auto& [key, value] : with) params.set(key, *value);
+        return fledge::editorStep("inspector_edits", name, params);
+    }
+    void needFile(const std::string& asset) const {
+        namespace fs = std::filesystem;
+        auto path = project_;
+        std::error_code ec;
+        for (const auto& part : fs::path(asset)) {
+            path /= part;
+            if (fs::is_symlink(fs::symlink_status(path, ec)) || ec)
+                throw std::runtime_error("Invalid project asset");
         }
-        return false;
+        if (!fs::is_regular_file(path, ec) || ec) throw std::runtime_error("Expected a project asset");
     }
 
 public:
@@ -408,122 +319,30 @@ public:
         return out;
     }
 
-    std::vector<Edit> changes(const DocEntity& entity, size_t count, const std::string& key, const Json* value) {
+    // Edits are a list of {"path", "op", "value"}; none of them for a cancelled change.
+    Json changes(const DocEntity& entity, size_t count, const std::string& key, const Json* value) {
         if (value) {
-            if (!safePath(key)) throw std::runtime_error("Invalid inspector key");
             auto valid = call(Call::Validate, entity, count, key, value);
             if (valid.isString()) throw std::runtime_error(valid.str());
             if (!valid.boolean(true)) throw std::runtime_error("Inspector rejected the edit");
         }
-        auto result = call(value ? Call::Change : Call::Action, entity, count, key, value);
-        if (result.str() == "cancel") return {};
-        std::vector<Edit> edits;
-        auto append = [&](const Json& item) {
-            auto path = item.getStr("key", item.getStr("path"));
-            auto op = item.getStr("op", "set");
-            if (!safePath(path) || (op != "set" && op != "remove" && op != "append"))
-                throw std::runtime_error("Invalid inspector edit");
-            edits.push_back({path, item["value"], op});
-        };
-        if (result.has("edits")) {
-            const auto& list = result["edits"];
-            if (!list.isArray() || list.size() > kMaxEdits) throw std::runtime_error("Invalid inspector edits");
-            for (size_t i = 0; i < list.size(); ++i) append(list[i]);
-        } else if (result.has("key") || result.has("path")) append(result);
-        else if (value) edits.push_back({key, result.isNull() ? *value : result});
-        return edits;
+        const Json answer = call(value ? Call::Change : Call::Action, entity, count, key, value), name = Json::string(key);
+        if (value) return step("wishes", {{"answer", &answer}, {"key", &name}, {"value", value}});
+        return step("wishes", {{"answer", &answer}, {"key", &name}});
     }
 
     // Resolve only controls declared for the primary selection. Array paths in
     // inspector Lua are one-based, including nested element controls.
-private:
-    static const Json* findWidget(const Json& widget, const Json& values, const std::string& prefix,
-                                  const std::string& key, const std::string& op, int& left) {
-        if (--left < 0 || !widget.isObject() || widget.getBool("hidden") || widget.getBool("readonly")) return nullptr;
-        const auto kind = widget.getStr("kind", "label");
-        const auto raw = widget.getStr("key");
-        if (kind == "button")
-            return op == "action" && key == (raw.empty() ? widget.getStr("label") : raw) ? &widget : nullptr;
-        const auto path = prefix.empty() ? raw : raw.empty() ? prefix : prefix + "." + raw;
-        if (kind == "row" || kind == "group" || kind == "foldout") {
-            const auto& children = widget["children"];
-            for (size_t i = 0; i < children.size() && left > 0; ++i)
-                if (auto* found = findWidget(children[i], values, path, key, op, left)) return found;
-            return nullptr;
-        }
-        if (!safePath(path)) return nullptr;
-        if (kind == "array") {
-            if (op == "append" && path == key) return &widget;
-            const auto& items = getPath(values, path);
-            if (!items.isArray()) return nullptr;
-            for (size_t i = 0; i < std::min<size_t>(items.size(), 128) && left > 0; ++i) {
-                const auto child = path + "[" + std::to_string(i + 1) + "]";
-                if (op == "remove" && child == key) return &widget;
-                if (auto* found = findWidget(widget["element"], values, child, key, op, left)) return found;
-            }
-            return nullptr;
-        }
-        if (op != "set" || key != path) return nullptr;
-        for (auto type : {"checkbox", "bool", "slider", "number", "int", "text", "multiline",
-                          "asset", "enum", "dropdown", "vector2", "vector3", "vector4", "color"})
-            if (kind == type) return &widget;
-        return nullptr;
+    Json request(const Json& controls, const DocEntity& entity, size_t count, const std::string& key, const Json& context) {
+        const Json name = Json::string(key);
+        const Json wanted = step("request", {{"controls", &controls}, {"values", &entity.extra}, {"key", &name}, {"context", &context}});
+        if (wanted.has("edits")) return wanted["edits"];
+        if (wanted.has("asset")) needFile(wanted.getStr("asset"));
+        return changes(entity, count, key, wanted.getStr("ask") == "action" ? nullptr : &context["value"]);
     }
 
-public:
-    std::vector<Edit> request(const Json& controls, const DocEntity& entity, size_t count,
-                              const std::string& key, const Json& context) {
-        const auto op = context.getStr("op", context.has("value") ? "set" : "action");
-        int left = 384;
-        const Json* widget = nullptr;
-        for (size_t i = 0; i < controls.size() && !widget && left > 0; ++i)
-            widget = findWidget(controls[i], entity.extra, "", key, op, left);
-        if (!widget) throw std::runtime_error("Inspector control unavailable");
-        if (op == "append") return {{key, (*widget)["default"], "append"}};
-        if (op == "remove") return {{key, {}, "remove"}};
-        if (op == "action") return changes(entity, count, key, nullptr);
-        const auto& value = context["value"];
-        const auto kind = widget->getStr("kind");
-        if (kind == "asset") {
-            const auto asset = value.str();
-            if (asset.find_first_of("\\:") != std::string::npos || asset.find('\0') != std::string::npos ||
-                asset.starts_with('/') || asset == ".." || asset.starts_with("../") ||
-                asset.find("/../") != std::string::npos || asset.ends_with("/.."))
-                throw std::runtime_error("Invalid asset path");
-            if (!asset.empty()) {
-                namespace fs = std::filesystem;
-                auto path = project_;
-                std::error_code ec;
-                for (const auto& part : fs::path(asset)) {
-                    path /= part;
-                    if (fs::is_symlink(fs::symlink_status(path, ec)) || ec)
-                        throw std::runtime_error("Invalid project asset");
-                }
-                if (!fs::is_regular_file(path, ec) || ec) throw std::runtime_error("Expected a project asset");
-            }
-        }
-        if (kind == "bool" || kind == "checkbox") {
-            if (value.type() != Json::Type::Bool) throw std::runtime_error("Expected a boolean");
-        } else if (kind == "int" || kind == "number" || kind == "slider") {
-            const double n = value.toDouble();
-            if (!value.isNumber() || !std::isfinite(n) || (kind == "int" && n != std::round(n)) ||
-                (kind == "slider" && (n < (*widget)["min"].toDouble() || n > (*widget)["max"].toDouble(100))))
-                throw std::runtime_error("Invalid inspector number");
-        } else if (kind.starts_with("vector") || kind == "color") {
-            const size_t n = kind == "vector2" ? 2 : kind == "vector3" ? 3 : 4;
-            if (!value.isArray() || value.size() != n) throw std::runtime_error("Invalid inspector vector");
-            for (size_t i = 0; i < n; ++i)
-                if (!value[i].isNumber() || !std::isfinite(value[i].toDouble())) throw std::runtime_error("Invalid vector field");
-        } else if (!value.isString() || value.str().size() > 65536) throw std::runtime_error("Invalid inspector text");
-        return changes(entity, count, key, &value);
-    }
-
-    static Json edited(const DocEntity& entity, const std::vector<Edit>& edits) {
-        auto extra = entity.extra.isObject() ? entity.extra : Json::object();
-        std::string error;
-        for (const auto& edit : edits)
-            if (!applyEdit(extra, edit, error)) throw std::runtime_error(error.empty() ? "Invalid inspector edit" : error);
-        return extra;
+    static Json edited(const DocEntity& entity, const Json& edits) {
+        return step("edited", {{"values", &entity.extra}, {"edits", &edits}});
     }
 };
 } // namespace nemi::studio

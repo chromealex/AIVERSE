@@ -1,0 +1,94 @@
+// Web requests of macOS and iOS with NSURLSession: the answer goes to the engine as it comes, on a thread of the system. A task carries the number of its
+// request. GPU-TWIN: exempt - calls of the operating system.
+use apple/api as a
+use objc
+
+const NO_CACHE = 1 // NSURLRequestReloadIgnoringLocalCacheData
+const STOP = 0 // NSURLSessionResponseCancel
+const GO_ON = 1
+
+fn _call(task: objc.id) -> long { return a.as_number(a.note(task)) }
+
+fn _redirect(self, session, task, response, request: objc.id, handler: ptr) {
+	a.answer(handler, a.http_redirects(_call(task)) ? objc.key(request) : 0)
+}
+
+fn _response(self, session, task, response: objc.id, handler: ptr) {
+	let call = _call(task)
+	let web = objc.is_a(response, "NSHTTPURLResponse")
+	if !a.http_accepts(call, web ? int(a.status(response)) : 0, a.expected(response)) {
+		a.answer(handler, STOP)
+		return
+	}
+	if web {
+		let headers = objc.send(response, "allHeaderFields")
+		let names = objc.send(headers, "allKeys")
+		for i in 0..int(a.count(names)) {
+			let key = a.at(names, i)
+			let name = objc.describe(key)
+			let value = objc.describe(a.header(headers, key))
+			a.http_header(call, name, len(name), value, len(value))
+		}
+	}
+	a.answer(handler, GO_ON)
+}
+
+fn _data(self, session, task, data: objc.id) {
+	if !a.http_body(_call(task), a.bytes(data), a.length(data)) { a.cancel(task) }
+}
+
+fn _ended(self, session, task, error: objc.id) {
+	let text = objc.is_nil(error) ? "" : objc.text(objc.send(error, "localizedDescription"))
+	a.http_ended(_call(task), objc.is_nil(error) ? 0 : a.error_code(error), text, len(text))
+}
+
+extern fn _block_redirect(f: fn(objc.id, objc.id, objc.id, objc.id, objc.id, ptr)) -> ptr = "fdg_objc_block"
+extern fn _block_response(f: fn(objc.id, objc.id, objc.id, objc.id, ptr)) -> ptr = "fdg_objc_block"
+extern fn _block_four(f: fn(objc.id, objc.id, objc.id, objc.id)) -> ptr = "fdg_objc_block"
+
+// Once: the class that hears of all requests, and an object of it for the whole run. `host` is a NemiAppleHttp of api.c.
+fn start(host: ptr) -> ptr {
+	a.set_http(host)
+	let c = objc.subclass("NSObject", "NemiHttp", ["NSURLSessionDataDelegate"])??objc.nil()
+	objc.method(c, "URLSession:task:willPerformHTTPRedirection:newRequest:completionHandler:", "v@:@@@@@?", objc.take(_block_redirect(_redirect)))
+	objc.method(c, "URLSession:dataTask:didReceiveResponse:completionHandler:", "v@:@@@@?", objc.take(_block_response(_response)))
+	objc.method(c, "URLSession:dataTask:didReceiveData:", "v@:@@@", objc.take(_block_four(_data)))
+	objc.method(c, "URLSession:task:didCompleteWithError:", "v@:@@@", objc.take(_block_four(_ended)))
+	objc.register(c)
+	return objc.lend(objc.new("NemiHttp"))
+}
+
+// The session of all ordinary requests, with the cookies of the program
+fn common(listener: ptr) -> ptr {
+	return objc.lend(a.session(objc.send(objc.cls("NSURLSessionConfiguration"), "defaultSessionConfiguration"), objc.borrow(listener), objc.nil()))
+}
+
+// Begins a request; nil when the address is none. `headers` holds names and values by turns. `alone`: a session of its own without cookies, passwords
+// and cache, and `seconds` for everything. `release` the task that comes back.
+fn send(listener, common: ptr, call: long, address, method: str, headers: [str], body: ptr, size: long, seconds: f64, alone: bool) -> ptr {
+	let url = a.url(objc.nsstr(address))
+	if objc.is_nil(url) { return a.no_planes() }
+	let request = a.request(url, NO_CACHE, seconds)
+	a.set_method(request, objc.nsstr(method))
+	for i in 0..len(headers)/2 { a.set_header(request, objc.nsstr(headers[2*i+1]), objc.nsstr(headers[2*i])) }
+	if size>0 { a.set_body(request, a.data(body, size)) }
+	var session = objc.borrow(common)
+	if alone {
+		let c = objc.send(objc.cls("NSURLSessionConfiguration"), "ephemeralSessionConfiguration")
+		a.set_cookies(c, false)
+		a.set_credentials(c, objc.nil())
+		a.set_cache(c, objc.nil())
+		a.set_most_time(c, seconds)
+		session = a.session(c, objc.borrow(listener), objc.nil())
+	}
+	let task = a.data_task(session, request)
+	a.set_note(task, objc.nsstr($"{call}"))
+	let kept = objc.lend(task)
+	objc.send(task, "resume")
+	if alone { objc.send(session, "finishTasksAndInvalidate") } // after its only task
+	return kept
+}
+
+fn cancel(task: ptr) { a.cancel(objc.borrow(task)) }
+
+fn release(task: ptr) { objc.release(task) }

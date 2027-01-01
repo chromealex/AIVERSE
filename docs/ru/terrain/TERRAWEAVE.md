@@ -275,16 +275,8 @@ LegacyHeightfieldOptions)`. Входные данные задаются в са
 отсчёт. Координаты и диапазоны результата проверяются; при переполнении или насыщении
 выбрасывается исключение, а не портятся высоты карты. Смещение и шаг можно настроить.
 
-`apps/editor/core/TerraWeaveMapAdapter.h` предоставляет:
-```cpp
-#include "apps/editor/core/TerraWeaveMapAdapter.h"
-nemi::editor::bakeTerraWeaveTerrain(
-    mapDoc, terrainSettings, {0, 0, 100});
-// For intentional regeneration replacing authored corner data:
-nemi::editor::bakeTerraWeaveTerrain(
-    mapDoc, terrainSettings, {0, 0, 100},
-    nemi::editor::TerraWeaveExistingTerrain::ReplaceExplicitly);
-```
+Холмы делает операция `terraweave_generate` (`apps/editor/fledge/terraweave_ops.fdg`, высоты в
+`apps/editor/core/TerraWeaveOps.cpp`); `overwrite` заменяет то, что вылеплено вручную.
 
 Адаптер редактора записывает через `MapDoc::beginEdit()` и
 `MapDoc::touched()` после построения всех сгенерированных высот, сохраняя
@@ -500,7 +492,7 @@ seed, средней высотой, рельефностью, периодом 
   очищенные метаданные генератора в `map.extra.terraweave` (версия 1).
 
 Обе операции зарегистрированы в
-`apps/editor/core/TerraWeaveOps.h` через `registerTerrainOps`
+`apps/editor/fledge/terraweave_ops.fdg`
 и доступны через существующий реестр редактора и MCP. Пример:
 
 ```json
@@ -685,7 +677,7 @@ JSON-адаптер `world::forestSceneFromManifest`, а
 корневой манифест `WorldScene`, в котором `async`, `assets` и
 `chunks` заполнены согласно `docs/large-worlds.md`.
 Это не подразумевает нового формата мира для устаревших карт RTS `MapDoc`;
-их генератор в редакторе находится в `TerraWeaveOps.h` и отделён.
+их генератор в редакторе находится в `TerraWeaveOps.cpp` и отделён.
 Лес здесь **только для рендеринга**: он не создаёт авторитетных
 коллайдеров, препятствий navmesh, сущностей собранных ресурсов и не меняет
 контрольные суммы симуляции RTS/FPS. Высоты рельефа выводятся из

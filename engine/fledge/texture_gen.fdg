@@ -1,0 +1,490 @@
+// Pictures drawn from a description: noise, bricks, tiles, planks, scales and others, the same for the same description.
+//
+//   {"pattern": "brick", "size": 256, "colors": [[0.55, 0.25, 0.2], [0.8, 0.78, 0.72]], "scale": 8, "seed": 3}
+//
+// "output" is "color", "normal" (from the relief of the pattern) or "mask" (white where the second colour is). They repeat
+// without a seam but for "gradient". engine/render/shaders/texture_patterns.fdg draws them on the graphics card.
+use json
+use json_values as js
+use noise/picture
+
+enum Kind { Solid, Noise, Stripes, Checker, Brick, Tiles, Panels, Metal, Wood, Camo, Gradient, Dots, Hex, Scales }
+
+struct Pattern {
+	kind: Kind
+	name: str
+	help: str
+	colours: [vec3]
+}
+
+// What `pattern` of a description may be. The shader has the numbers of this order.
+fn patterns() -> [Pattern] {
+	return [
+		Pattern { kind: Kind.Solid, name: "solid", help: "one colour (colors[0])", colours: [vec3(0.6)] },
+		Pattern {
+			kind: Kind.Noise,
+			name: "noise",
+			help: "cloudy noise between two colours; scale = blob count, width = contrast 0..1, octaves",
+			colours: [vec3(0.35, 0.33, 0.3), vec3(0.6, 0.57, 0.52)]
+		},
+		Pattern {
+			kind: Kind.Stripes,
+			name: "stripes",
+			help: "stripes; scale = count, width = share of the first colour, angle 0 / 45 / 90",
+			colours: [vec3(0.85, 0.75, 0.1), vec3(0.1)]
+		},
+		Pattern {
+			kind: Kind.Checker,
+			name: "checker",
+			help: "checkerboard; scale = squares per side, variation",
+			colours: [vec3(0.8), vec3(0.25)]
+		},
+		Pattern {
+			kind: Kind.Brick,
+			name: "brick",
+			help: "bricks in offset rows; colors = [brick, mortar], scale = rows, width = mortar, variation",
+			colours: [vec3(0.55, 0.27, 0.2), vec3(0.78, 0.75, 0.7)]
+		},
+		Pattern {
+			kind: Kind.Tiles,
+			name: "tiles",
+			help: "square tiles; colors = [tile, grout], scale = tiles per side, width = grout, variation",
+			colours: [vec3(0.75, 0.72, 0.66), vec3(0.35, 0.33, 0.3)]
+		},
+		Pattern {
+			kind: Kind.Panels,
+			name: "panels",
+			help: "riveted metal plates (vehicles, sci-fi); colors = [plate, seam], scale = grid, width = seam",
+			colours: [vec3(0.45, 0.48, 0.5), vec3(0.15, 0.16, 0.17)]
+		},
+		Pattern {
+			kind: Kind.Metal,
+			name: "metal",
+			help: "brushed metal streaks; colors[0], scale, variation = streak strength",
+			colours: [vec3(0.62, 0.63, 0.65)]
+		},
+		Pattern {
+			kind: Kind.Wood,
+			name: "wood",
+			help: "planks with rings; colors = [wood, grain], scale = 2 x planks",
+			colours: [vec3(0.6, 0.42, 0.25), vec3(0.35, 0.22, 0.12)]
+		},
+		Pattern {
+			kind: Kind.Camo,
+			name: "camo",
+			help: "camouflage blobs, one band per colour (2..4 colours); scale = blob size",
+			colours: [vec3(0.33, 0.36, 0.22), vec3(0.48, 0.45, 0.3), vec3(0.2, 0.2, 0.14)]
+		},
+		Pattern {
+			kind: Kind.Gradient,
+			name: "gradient",
+			help: "vertical gradient colors[0] (top) -> colors[1] (bottom); not tileable vertically",
+			colours: [vec3(0.9), vec3(0.3)]
+		},
+		Pattern {
+			kind: Kind.Dots,
+			name: "dots",
+			help: "dots on a grid; scale = dots per side, width = dot size 0..1",
+			colours: [vec3(0.9), vec3(0.2, 0.2, 0.25)]
+		},
+		Pattern {
+			kind: Kind.Hex,
+			name: "hex",
+			help: "hexagon cells (shields, sci-fi floors); scale = cells, width = line",
+			colours: [vec3(0.3, 0.5, 0.7), vec3(0.1, 0.15, 0.2)]
+		},
+		Pattern {
+			kind: Kind.Scales,
+			name: "scales",
+			help: "overlapping round scales (dragons, armour); scale = scales per row, variation",
+			colours: [vec3(0.25, 0.45, 0.3), vec3(0.08, 0.12, 0.08)]
+		}
+	]
+}
+
+fn _lit(c: vec3, k: f32) -> vec3 { return c*k }
+
+fn _between(a, b: vec3, t: f32) -> vec3 { return a+(b-a)*t }
+
+// The colours of a pattern, two at least.
+fn palette(from: [vec3]) -> [vec3] {
+	let out = copy(from)
+	while len(out)<2 { push(out, len(out)==0 ? vec3(0.5) : _lit(out[0], 0.5)) }
+	return out
+}
+
+struct Spec {
+	kind: Kind
+	output: str
+	size: int
+	colours: [vec3]
+	scale: f32
+	width: f32
+	variation: f32
+	strength: f32
+	angle: f32
+	octaves: int
+	seed: u32
+}
+
+fn _limited(x: f32) -> f32 {
+	if x>0.0 { return min(x, 1.0) }
+	return 0.0 // of what is not a number too
+}
+
+fn _ramp(from, to, x: f32) -> f32 {
+	let t = _limited((x-from)/(to-from))
+	return t*t*(3.0-2.0*t)
+}
+
+// The whole number below x, and what x has above it.
+fn _below(x: f32) -> int {
+	let i = int(x)
+	return f32(i)>x ? max(i, -2147483647)-1 : i
+}
+
+fn _part(x: f32) -> f32 {
+	return abs(x)<8388608.0 ? x-f32(_below(x)) : x-floor(x)
+}
+
+fn _far(x, y: f32) -> f32 {
+	let a = f64(x)
+	let b = f64(y)
+	return f32(sqrt(a*a+b*b))
+}
+
+fn noise(u, v: f32, period, octaves: int, seed: u32) -> f32 {
+	return picture.fractal(u, v, clamp(period, 1, 256), clamp(octaves, 1, 6), seed)
+}
+
+// The distance to the nearest of the points, one in each cell.
+fn cells(u, v: f32, period: int, seed: u32) -> f32 { return _limited(picture.cells(u, v, clamp(period, 1, 256), long(seed))) }
+
+// One place of a pattern: how far from the first colour to the second or which colour, the relief from 0 to 1, how light.
+value struct Spot {
+	t: f32
+	colour: int // or -1
+	height: f32
+	shade: f32
+}
+
+fn _count(s: Spec) -> int { return max(1, int(s.scale)) }
+
+// How much lighter or darker one stone, plate or plank is.
+fn _varied(s: Spec, x, y: int, seed: u32) -> f32 {
+	return (picture.chance(x, y, seed)-0.5)*s.variation
+}
+
+fn _cloudy(s: Spec, u, v: f32) -> Spot {
+	let n = picture.fractal(u, v, _count(s), s.octaves, s.seed)
+	return Spot { colour: -1, t: _ramp(0.5-s.width*0.5, 0.5+s.width*0.5, n), height: n, shade: 1.0 }
+}
+
+fn _stripes(s: Spec, u, v: f32) -> Spot {
+	let n = f32(_count(s))
+	let along = s.angle>=67.5 ? v : s.angle>=22.5 ? u+v : u // these three repeat without a seam
+	let f = _part(along*n)
+	let edge = 0.5/f32(s.size)*n*2.0
+	let t = 1.0-_ramp(s.width-edge, s.width+edge, f)*(1.0-_ramp(1.0-edge, 1.0, f))
+	return Spot { colour: -1, t: t, height: t, shade: 1.0 }
+}
+
+fn _checker(s: Spec, u, v: f32) -> Spot {
+	let n = f32(_count(s))
+	let x = _below(u*n)
+	let y = _below(v*n)
+	let t = f32(x+y&1)
+	return Spot { colour: -1, t: t, height: t, shade: 1.0+_varied(s, x, y, s.seed) }
+}
+
+// Bricks, whose rows are moved by a half, or tiles.
+fn _stones(s: Spec, u, v: f32, bricks: bool) -> Spot {
+	let rows = _count(s)
+	let columns = bricks ? max(1, rows/2) : rows
+	let y = v*f32(rows)
+	let row = _below(y)
+	let moved: f32 = bricks&&row&1!=0 ? 0.5 : 0.0
+	let x = u*f32(columns)+moved
+	let column = _below(x)
+	let fx = _part(x)
+	let fy = _part(y)
+	let mortar = max(0.02, s.width*0.15)
+	let d = min(min(fx, 1.0-fx)*f32(rows)/f32(columns), min(fy, 1.0-fy))
+	let grain = (picture.fractal(u, v, rows*4, 3, s.seed+7)-0.5)*0.12
+	return Spot {
+		colour: -1,
+		t: 1.0-_ramp(mortar*0.6, mortar, d),
+		height: _ramp(mortar, mortar*2.5, d)*0.85+grain,
+		shade: 1.0+_varied(s, picture.wrap(column, columns), row, s.seed)*2.0+grain
+	}
+}
+
+// Metal plates with seams and rivets; some are two cells wide or high.
+fn _panels(s: Spec, u, v: f32) -> Spot {
+	let n = _count(s)
+	let x = u*f32(n)
+	let y = v*f32(n)
+	let ix = _below(x)
+	let iy = _below(y)
+	var fx = _part(x)
+	var fy = _part(y)
+	let wide = picture.chance(ix/2, iy, s.seed+3)>0.5
+	let tall = !wide&&picture.chance(ix, iy/2, s.seed+5)>0.6
+	if wide { fx = (fx+f32(ix&1))*0.5 }
+	if tall { fy = (fy+f32(iy&1))*0.5 }
+	let sx: f32 = wide ? 0.5 : 1.0
+	let sy: f32 = tall ? 0.5 : 1.0
+	let d = min(min(fx, 1.0-fx)/sx, min(fy, 1.0-fy)/sy)
+	let seam = max(0.015, s.width*0.06)
+	let t = 1.0-_ramp(seam*0.5, seam, d)
+	var rivet: f32 = 0.0
+	for a in 0..2 {
+		for b in 0..2 {
+			let cx = a==0 ? 0.08*sx : 1.0-0.08*sx
+			let cy = b==0 ? 0.08*sy : 1.0-0.08*sy
+			rivet = max(rivet, 1.0-_ramp(0.02, 0.035, _far((fx-cx)/sx, (fy-cy)/sy)))
+		}
+	}
+	let scratches = (picture.fractal(u, v, n*8, 2, s.seed+11)-0.5)*0.08
+	return Spot {
+		colour: -1,
+		t: t,
+		height: (1.0-t)*0.7+rivet*0.3+scratches,
+		shade: 1.0+_varied(s, wide ? ix/2 : ix, tall ? iy/2 : iy, s.seed)+rivet*0.25
+	}
+}
+
+fn _metal(s: Spec, u, v: f32) -> Spot {
+	let n = _count(s)
+	let streak = picture.fractal(u*0.0625, v, n*16, 3, s.seed)*0.7+picture.fractal(u, v, n*2, 2, s.seed+9)*0.3
+	return Spot { colour: -1, t: 0.0, height: streak*0.3, shade: 1.0+(streak-0.5)*s.variation*2.0 }
+}
+
+fn _wood(s: Spec, u, v: f32) -> Spot {
+	let planks = max(1, int(s.scale)/2)
+	let y = v*f32(planks)
+	let plank = _below(y)
+	let fy = _part(y)
+	let warp = picture.fractal(u, v, 4, 3, s.seed+u32(plank))*3.0
+	let rings = _part((fy+warp)*6.0+picture.chance(plank, 0, s.seed)*4.0)
+	let grain = picture.fractal(u*0.125, v, 64, 2, s.seed+21)
+	let t = _limited(_ramp(0.6, 1.0, rings)*0.7+(grain-0.5)*0.6)
+	let gap = _ramp(0.0, 0.04, min(fy, 1.0-fy))
+	return Spot { colour: -1, t: t, height: gap*(0.8-t*0.2), shade: (0.75+0.25*gap)*(1.0+_varied(s, plank, 1, s.seed)*2.0) }
+}
+
+fn _camouflage(s: Spec, u, v: f32) -> Spot {
+	let n = picture.fractal(u, v, max(1, int(s.scale)/2), 3, s.seed)
+	let k = max(2, len(s.colours))
+	let low: f32 = 0.3
+	let high: f32 = 0.7
+	let i = clamp(int((n-low)/(high-low)*f32(k)), 0, k-1)
+	return Spot { colour: i, t: 0.0, height: f32(i)/f32(k-1), shade: 1.0 }
+}
+
+fn _dots(s: Spec, u, v: f32) -> Spot {
+	let n = f32(_count(s))
+	let r = _far(_part(u*n)-0.5, _part(v*n)-0.5)
+	let most = _limited(s.width)*0.5
+	let t = 1.0-_ramp(most-0.03, most, r)
+	let part = r/max(most, 0.001)
+	return Spot { colour: -1, t: t, height: t*sqrt(max(0.0, 1.0-part*part)), shade: 1.0 }
+}
+
+// Cells around points whose every other row is moved by a half: hexagons.
+fn _hexagons(s: Spec, u, v: f32) -> Spot {
+	let n = max(2, int(s.scale))
+	let rows = max(2, _below(f32(n)*1.1547/2.0+0.5)*2) // even, so it repeats
+	let x = u*f32(n)
+	let y = v*f32(rows)
+	let stretch = 0.866*f32(rows)/(f32(n)*1.1547)
+	var first: f32 = 1e9
+	var second: f32 = 1e9
+	var column = 0
+	var row = 0
+	for j in _below(y)-1.._below(y)+2 {
+		let moved: f32 = j&1!=0 ? 1.0 : 0.5
+		for i in _below(x)-1.._below(x)+2 {
+			let d = _far(x-(f32(i)+moved), (y-(f32(j)+0.5))*stretch)
+			if d<first {
+				second = first
+				first = d
+				column = i
+				row = j
+			} else if d<second {
+				second = d
+			}
+		}
+	}
+	let edge = (second-first)*0.5
+	let line = 0.02+s.width*0.08
+	return Spot {
+		colour: -1,
+		t: 1.0-_ramp(line*0.5, line, edge),
+		height: _ramp(line, line*3.0, edge)*0.8,
+		shade: 1.0+_varied(s, picture.wrap(column, n), picture.wrap(row, rows), s.seed)
+	}
+}
+
+// Round scales, each row over the one above.
+fn _scales(s: Spec, u, v: f32) -> Spot {
+	let n = _count(s)
+	let rows = n*2
+	let x = u*f32(n)
+	let y = v*f32(rows)
+	let radius: f32 = 0.62
+	let none_yet = -1000000
+	var column = 0
+	var row = none_yet
+	var near: f32 = 1.0
+	for j in _below(y)-2.._below(y)+2 {
+		let moved: f32 = j&1!=0 ? 1.0 : 0.5
+		for i in _below(x)-1.._below(x)+2 {
+			let d = _far(x-(f32(i)+moved), (y-f32(j))*0.5)
+			if d<radius&&(j>row||j==row&&d<near) {
+				row = j
+				column = i
+				near = d
+			}
+		}
+	}
+	if row==none_yet { return Spot { colour: -1, t: 1.0, height: 0.0, shade: 1.0 } }
+	return Spot {
+		colour: -1,
+		t: _ramp(radius*0.82, radius, near),
+		height: 1.0-near/radius,
+		shade: 1.0+_varied(s, picture.wrap(column, n), picture.wrap(row, rows), s.seed)*2.0
+	}
+}
+
+fn _spot(s: Spec, u, v: f32) -> Spot {
+	return match s.kind {
+		Noise => _cloudy(s, u, v)
+		Stripes => _stripes(s, u, v)
+		Checker => _checker(s, u, v)
+		Brick => _stones(s, u, v, true)
+		Tiles => _stones(s, u, v, false)
+		Panels => _panels(s, u, v)
+		Metal => _metal(s, u, v)
+		Wood => _wood(s, u, v)
+		Camo => _camouflage(s, u, v)
+		Gradient => Spot { colour: -1, t: v, height: v, shade: 1.0 }
+		Dots => _dots(s, u, v)
+		Hex => _hexagons(s, u, v)
+		Scales => _scales(s, u, v)
+		Solid => Spot { colour: -1, t: 0.0, height: 0.0, shade: 1.0 }
+	}
+}
+
+fn _byte(x: f32) -> int {
+	return int(f64(_limited(x)*255.0)+0.5)
+}
+
+fn _colour(v: json.Value) -> vec3 {
+	return js.count(v)<3 ? vec3(0.5) : js.vec3_of(v, 0.5)
+}
+
+fn _spec(j: json.Value, p: Pattern) -> Spec! {
+	let output = js.text(j["output"], "color")
+	if output!="color"&&output!="normal"&&output!="mask" { fail("output must be color, normal or mask") }
+	let size = js.whole(j["size"], 256)
+	if size<8||size>2048 { fail("size must be 8..2048") }
+	var colours = p.colours
+	let own = j["colors"]
+	if js.is_array(own)&&js.count(own)>0 {
+		colours = []
+		for i in 0..min(js.count(own), 8) { push(colours, _colour(json.at(own, i))) }
+	}
+	let seed = long(min(max(js.number(j["seed"], 1.0), -9e18), 9e18))
+	return Spec {
+		kind: p.kind,
+		output: output,
+		size: size,
+		colours: palette(colours),
+		scale: min(js.small(j["scale"], 8.0), 65536.0),
+		width: js.small(j["width"], 0.5),
+		variation: js.small(j["variation"], 0.15),
+		strength: js.small(j["strength"], 2.0),
+		angle: js.small(j["angle"], 0.0),
+		octaves: clamp(js.whole(j["octaves"], 4), 1, 8),
+		seed: u32(unchecked(int(seed)))
+	}
+}
+
+fn _pattern(name: str) -> Pattern! {
+	var names: [str] = []
+	for p in patterns() {
+		if p.name==name { return p }
+		push(names, p.name)
+	}
+	let list = join(names, ", ")
+	fail($"unknown pattern '{name}' ({list})")
+}
+
+struct Picture {
+	pattern: str
+	size: int
+	rgba: [u8]
+}
+
+fn make(text: str) -> Picture! {
+	let j = json.parse(text)?
+	let name = js.text(j["pattern"], "noise")
+	let s = _spec(j, _pattern(name)?)?
+	let n = s.size
+	let rgba: [u8] = array(n*n*4, 255)
+	let step = f32(n)
+	let relief: [f32] = array(s.output=="normal" ? n*n : 0, 0.0)
+	for y in 0..n {
+		for x in 0..n {
+			let spot = _spot(s, (f32(x)+0.5)/step, (f32(y)+0.5)/step)
+			let i = y*n+x
+			if s.output=="normal" {
+				relief[i] = spot.height
+			} else if s.output=="mask" {
+				let v = _byte(spot.colour<0 ? spot.t : spot.colour==1 ? 1.0 : 0.0)
+				for c in 0..3 { rgba[i*4+c] = v }
+			} else {
+				let plain = spot.colour<0 ? _between(s.colours[0], s.colours[1], _limited(spot.t)) : s.colours[min(spot.colour, len(s.colours)-1)]
+				let shade: f32 = spot.shade>0.0 ? spot.shade : 0.0
+				let lit = _lit(plain, shade)
+				rgba[i*4] = _byte(lit.x)
+				rgba[i*4+1] = _byte(lit.y)
+				rgba[i*4+2] = _byte(lit.z)
+			}
+		}
+	}
+	if s.output=="normal" { _normals(relief, n, s.strength*f32(n)/256.0, rgba) }
+	return Picture { pattern: name, size: n, rgba: rgba }
+}
+
+// Directions of the surface from its relief; green goes up in the picture, as in glTF.
+fn _normals(relief: [f32], n: int, strength: f32, rgba: [u8]) {
+	for y in 0..n {
+		let above = (y+n-1)%n*n
+		let below = (y+1)%n*n
+		for x in 0..n {
+			let dx = (relief[y*n+(x+1)%n]-relief[y*n+(x+n-1)%n])*strength
+			let dy = (relief[below+x]-relief[above+x])*strength
+			let far = sqrt(dx*dx+dy*dy+1.0)
+			let i = (y*n+x)*4
+			rgba[i] = _byte(-dx/far*0.5+0.5)
+			rgba[i+1] = _byte(dy/far*0.5+0.5)
+			rgba[i+2] = _byte(1.0/far*0.5+0.5)
+		}
+	}
+}
+
+test "a picture is the same again and repeats" {
+	let text = "{\"pattern\": \"brick\", \"size\": 16, \"seed\": 3}"
+	let a = make(text)?
+	let b = make(text)?
+	assert(str(a.rgba)==str(b.rgba)&&len(a.rgba)==16*16*4)
+	assert(abs(noise(0.0, 0.25, 8, 4, 1)-noise(1.0, 0.25, 8, 4, 1))<0.00001)
+	assert(abs(cells(0.0, 0.5, 4, 1)-cells(1.0, 0.5, 4, 1))<0.00001)
+}
+
+test "a description that is wrong" {
+	if let p = make("{\"pattern\": \"plaid\"}") { assert(p.size<0) } else e { assert(contains(str(e), "brick")) }
+	if let p = make("{\"size\": 4}") { assert(p.size<0) } else e { assert(contains(str(e), "8..2048")) }
+}

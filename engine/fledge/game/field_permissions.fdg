@@ -1,0 +1,204 @@
+// apps/editor/PhysisLiveEdit.h. A local editor requests commands. Only
+// the registered module may execute one, during the authoritative tick.
+use field_changes as fields
+use game/command
+use game/match_run as run
+use game/nature_setup
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/system_registration as systems
+use nature_parts
+use rules_doc
+
+struct FieldEditHost {
+	registry: fields.Editable
+	allowed: fn(run.Run)->bool
+	kind: fn()->int
+}
+impl systems.Owner for FieldEditHost {}
+
+fn _cast(o: systems.Owner) -> FieldEditHost? {
+	match o {
+		FieldEditHost(h) => { return h }
+		_ => { return none }
+	}
+}
+
+fn host(r: run.Run) -> FieldEditHost? = systems.get_if(run.module_binding(r), _cast)
+
+// Project callbacks bind to the same owner as the command handler. Never
+// publish the service through a nested actor or a temporary grid binding.
+fn install(r: run.Run, book: rules_doc.Book[num.Num], allowed: fn(run.Run)->bool, kind: fn()->int) -> ! {
+	if r.ready||r.module==none||r.g.nature!=none { fail("expected one editable PHYSIS project during setup") }
+	if let b=run.module_binding(r) {
+		if b.service!=none||host(r)!=none { fail("simulation service already registered") }
+		let registry=fields.editable()
+		let n=nature_parts.nature(r.g.world,num.zero())
+		let all=fields.open_editable(n,registry,book,r.g.tick_rate)?
+		if !all.there { fail("PHYSIS отсутствует или отключена в редактируемой карте.") }
+		nature_setup.publish(r,n,all)
+		persistent_ecs.part(r.parts,fields.editable_part(registry),persistent_ecs.RESOURCE)
+		b.service=FieldEditHost {registry,allowed,kind}
+		return
+	}
+	fail("missing project module binding")
+}
+
+// Replays use the same validated packet, independent of the current UI policy.
+fn apply(r: run.Run, c: command.Command) -> bool {
+	if let h=host(r) {
+		let k=h.kind()
+		if k<=0||k>65535||k!=c.type_ { return false }
+		if let n=r.g.nature {
+			let packet=fields.FieldCommand {kind:c.type_,player:c.player,flags:c.flags,tick:c.tick,
+				bare:len(c.units)==0&&c.target_==pools.nobody(),words:c.args_}
+			if let _=fields.obey(n,h.registry,packet,k,r.g.tick) { return true }
+		}
+	}
+	return false
+}
+
+fn denied(source: run.Run?) -> str {
+	if let r=source {
+		if r.g.nature==none { return "PHYSIS не установлена в текущем игровом World." }
+		if !has(r.parts.world_parts,"physis.field_runtime") { return "GameModule должен использовать installEditableFromMap." }
+		let offered=host(r)
+		if let h=offered {
+			if !h.registry.there { return "GameModule должен использовать installEditableFromMap." }
+		}
+		if !run.has_authority(r) { return "Сетевая Simulation: необходим авторизованный серверный канал." }
+		if let h=offered {
+			if h.allowed(r) {
+				let k=h.kind()
+				if k>0&&k<=65535 { return "" }
+			}
+		}
+		return "GameModule не разрешает PHYSIS Live Editing."
+	}
+	return "Запустите локальную Simulation с PHYSIS."
+}
+
+enum Status { Unavailable, Idle, Queued, Applied, Conflict, Rejected }
+struct Desired {kind:int, print:str}
+struct Session {
+	source: run.Run?
+	status: Status
+	expected: u64
+	submitted, scheduled: long
+	desired: {str:Desired}
+	message: str
+}
+
+// A session belongs to one source. Explicit replacement drops outstanding
+// UI expectations. Neither the session nor its permissions enter saves.
+fn session(r: run.Run?) -> Session = Session {source:r,status:Status.Unavailable,expected:0,submitted:0,scheduled:0,desired:{},message:""}
+
+fn replace_source(s: Session, source: run.Run?) {
+	s.source=source
+	s.desired={}
+	s.status=Status.Unavailable
+	s.message="Активная Simulation отсутствует или была заменена."
+}
+
+fn _matches(s: Session, t: fields.Editable) -> bool {
+	if len(t.fields)!=len(s.desired) { return false }
+	for f in t.fields {
+		if !has(s.desired,f.name) { return false }
+		let d=s.desired[f.name]
+		if f.kind!=d.kind||f.print!=d.print { return false }
+	}
+	return true
+}
+
+fn _current(r: run.Run) -> fields.Editable? {
+	if let h=host(r) {
+		if h.registry.there { return h.registry }
+	}
+	return none
+}
+
+fn _pending(s: Session, r: run.Run, t: fields.Editable) {
+	if r.g.tick<s.submitted||t.revision<s.expected {
+		s.status=Status.Rejected
+		s.message="Simulation была откатана; требуется повторная отправка."
+	} else if t.revision>s.expected {
+		let same=t.revision==s.expected+1&&_matches(s,t)
+		s.status=same ? Status.Applied : Status.Conflict
+		s.message=same ? "Ревизия и содержимое полей совпали с отправленным запросом." : "Ревизия сменилась, но состояние не соответствует запросу."
+	} else if r.g.tick>s.scheduled {
+		s.status=Status.Rejected
+		s.message="Тик прошёл без обновления ревизии; проверьте обработчик GameModule."
+	}
+}
+
+fn observe(s: Session) {
+	if s.source==none {
+		replace_source(s,none)
+		return
+	}
+	let r=pairs.the(s.source)
+	if s.status==Status.Queued {
+		if let t=_current(r) {
+			_pending(s,r,t)
+		} else {
+			s.status=Status.Rejected
+			s.message="PHYSIS runtime registry исчез из активной Simulation."
+		}
+		return
+	}
+	if s.status==Status.Applied {
+		var confirmed=false
+		if let t=_current(r) {
+			confirmed=r.g.tick>=s.submitted&&t.revision>s.expected&&_matches(s,t)
+		}
+		if !confirmed {
+			s.status=Status.Conflict
+			s.message="PHYSIS применённые поля изменились или были откатаны."
+			return
+		}
+	}
+	let why=denied(r)
+	if why!="" {
+		s.status=Status.Unavailable
+		s.message=why
+	} else if s.status==Status.Unavailable {
+		s.status=Status.Idle
+		s.message=""
+	}
+}
+
+fn _queue(s: Session, r: run.Run, book: rules_doc.Book[num.Num]) -> ! {
+	let h=pairs.the(host(r))
+	let e=fields.edit_of(pairs.the(r.g.nature),h.registry,book)?
+	let c=command.new_command()
+	c.type_=h.kind()
+	if c.type_<=0||c.type_>65535 { fail("Некорректная команда PHYSIS") }
+	c.args_=fields.encode(num.zero(),e)?
+	let desired:{str:Desired}={}
+	for f in e.fields { desired[f.name]=Desired {kind:f.kind,print:fields._print(num.zero(),f)?} }
+	s.submitted=r.g.tick
+	s.scheduled=run.submit(r,c)
+	s.expected=e.expects
+	s.desired=desired
+	s.status=Status.Queued
+	s.message="Команда поставлена в очередь Simulation; применение ещё не подтверждено."
+}
+
+fn submit(s: Session, book: rules_doc.Book[num.Num]) -> bool {
+	if s.status==Status.Queued { return false }
+	let why=denied(s.source)
+	if why!="" {
+		s.status=Status.Unavailable
+		s.message=why
+		return false
+	}
+	if let _=_queue(s,pairs.the(s.source),book) { return true } else reason {
+		s.status=Status.Rejected
+		s.message=reason
+		if reason=="PHYSIS field-only edit cannot replace climate/grid settings" { s.message="Live Editing поддерживает только поля, не изменение сетки/климата." }
+		if reason=="PHYSIS map is disabled or absent" { s.message="PHYSIS отсутствует или отключена в редактируемой карте." }
+		return false
+	}
+}

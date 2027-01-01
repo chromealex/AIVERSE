@@ -47,7 +47,7 @@
       "note": "Existing nemi-view recipe documents author/readback/Studio workflow, bounded generation-safe local requests and the browser/native-verified F7 demo. Catalog check validated 303 skills.",
       "evidence": [
         "skills/gameplay/nemi-view/SKILL.md",
-        "demos/client-command-controls/scripts/view/controls.lua",
+        "demos/client-command-controls/scripts/view/controls.fdg",
         "docs/evidence/issues-client-controls-web-20261127/result.json"
       ]
     },
@@ -117,7 +117,7 @@
       "status": "pass",
       "note": "Controls demo F7 uses view.select on the tower, verified in the actual native client and browser.",
       "evidence": [
-        "demos/client-command-controls/scripts/view/controls.lua",
+        "demos/client-command-controls/scripts/view/controls.fdg",
         "docs/evidence/issues-client-controls-web-20261127/result.json"
       ]
     },

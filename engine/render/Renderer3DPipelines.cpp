@@ -1,25 +1,18 @@
 // Model shader permutations, pipelines and warm-up of the forward renderer (Renderer3DPipelines.h).
 #include "Renderer3D.h"
+#include "VirtualShadowSurfaceLights.h"
+#include "SunShadowSampling.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
 #endif
-#include "SurfaceGBuffer.h"
-#include "SunShadowSamplingShaders.h"
-#include "VirtualShadowSurfaceShaders.h"
 #include "../gfx/GpuTier.h"
-#include "SubsurfaceShaders.h"
-#include "ModelShaders.h"
-#include "MacroCompositeShaders.h"
-#include "MacroParticleMixShaders.h"
-#include "MacroSedimentSampling.h"
-#include "MacroSlabTransmissionShaders.h"
+#include "ModelProgram.h"
 #include "MacroMicroOptics.h"
 #include "MacroProjectedDetail.h"
-#include "MacroModelReceiverShaders.h"
 #include "MacroUploadedRelief.h"
-#include "MacroTileModelShaders.h"
+#include "MacroTileModel.h"
 #include "MacroSurfaceRayBinding.h"
-#include "MacroSurfaceRayModelShaders.h"
+#include "MacroSurfaceRaySources.h"
 #include "ModelVirtualTextureSampling.h"
 #include "ModelSamplingPolicy.h"
 #include "GpuIcbPolicy.h"
@@ -53,11 +46,6 @@ constexpr uint32_t kKeyModelVirtualTrilinear = 1u << 31; // opt-in indexed page-
 constexpr uint32_t kKeySkinned = 1, kKeyNormalMap = 2, kKeyAlphaMask = 4, kKeyShadow = 8, kKeyBaked = 64, kKeyMorph = 128,
                    kKeyInstanced = 256, kKeyOutline = 512, kKeyLightmap = 2048, kKeyProbes = 4096, kKeyLodFade = 8192, kKeyMaterialPalette = 16384;   // GI keys: agent-lightbake
 // Model fragment slots 0..6, 9..12 are taken (12: SSR scene depth); up to four graph textures follow.
-// Metal has sampler slots 0..15 only, so graph slots from 16 use a constexpr repeat/linear sampler.
-constexpr int kGraphTextureSlot = 13;
-std::string metalGraphSampler(int slot) {
-    return slot < 16 ? ", sampler s"+std::to_string(slot)+" [[sampler("+std::to_string(slot)+")]]" : std::string();
-}
 } // namespace
 
 void ModelPipelineCache::retirePrograms(Renderer3D& r) {
@@ -397,283 +385,58 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
     for (auto& [k, s] : modelShaders_) if (k == skey) entry = &s;
     if (!entry) {
         if(std::getenv("NEMI_STREAM_TRACE"))std::fprintf(stderr,"[stream-pipeline] shader=%u graph=%d\n",shaderKey,graph?1:0);
-        std::string defs;
-        defs += "#define NEMI_INST " + std::to_string(instanced ? r.instanceLimit_ : 1) + "\n";
-        if (gpuInstances && r.dev_->info().backend == gfx::Backend::Metal){
-            defs += "#define GPU_INSTANCE_BUFFER 1\n";
-            if(macroAppearance)defs+=gfx::gpuIcbMacroModeDefine(macroAppearance);
-        }
-        if (opaqueUnlit) defs += "#define NEMI_OPAQUE_UNLIT 1\n";
-        if (singleCompare) defs += "#define NEMI_MOBILE_SINGLE_COMPARE 1\n";
-        if (skinned) defs += "#define SKINNED 1\n";
-        if (baked) defs += "#define BAKED 1\n";
-        if (morph) defs += "#define MORPH 1\n";
-        if(particleSide)defs+="#define MACRO_PARTICLE_SIDE "+std::to_string(particleSide)+"\n";
-        if (normalMap) defs += "#define NORMALMAP 1\n";
-        if (environment) defs += "#define NEMI_MODEL_ENVIRONMENT 1\n";
-        if (probeSlot >= 0) defs += reflection_probe::defines(probeSlot);
-        if (mask) defs += "#define ALPHAMASK 1\n";
-        if (alphaR8) defs += "#define VIRTUAL_ALPHA_MASK 1\n";
-        if (vtSampling) defs += "#define NEMI_MODEL_VT 1\n";
+        ModelVariant variant;
+        variant.instances=instanced?r.instanceLimit_:1;
+        variant.quality=int(r.matQuality_);
+        variant.shadow=shadow;
+        variant.gpuBuffer=gpuInstances&&r.dev_->info().backend==gfx::Backend::Metal;
+        variant.opaqueUnlit=opaqueUnlit;variant.singleCompare=singleCompare;
+        variant.skinned=skinned;variant.baked=baked;variant.morph=morph;
+        variant.normalMap=normalMap;variant.environment=environment;variant.mask=mask;variant.alphaR8=alphaR8;
+        variant.materialPalette=materialPalette;variant.instancePalette=instancePalette;variant.lodFade=lodFade;
+        variant.outline=outline;variant.maskPass=maskPass;variant.drawCallView=(shaderKey&kKeyDrawCallView)!=0;
+        variant.studioView=materialCapture?0:int(studioShaderBits>>17);
+        variant.lightmap=lightmap;variant.probes=probes;variant.bakedLow=r.bakedGi_.bakedQuality()==BakedQuality::Low;
+        variant.boxes=dynamicGi;variant.boxesSlot=dynamicGiTextureSlot;
+        variant.subsurface=subsurface!=0;variant.pictures=gbufferMrt;variant.oldPose=aoPreviousDeformation;
+        variant.sunPages=sunVsmReceiver;variant.sunPagesSplit=splitSunVsm;variant.pageLamps=localSurfaceReceiver;
+        if(materialCapture)variant.capture=surfaceCapture?ModelVariant::Capture::Surface:ModelVariant::Capture::Material;
+        if(vtSampling)variant.pages=vtTrilinear?ModelVariant::Pages::Levels:ModelVariant::Pages::One;
+        variant.atlasSlot=virtualAtlasSlot;variant.roomsSlot=probeSlot;
+        variant.graph=graph;variant.graphSlot=graphTextureSlot;variant.graphOnlyPoints=macroWind;
         // Only fragment-only, opaque Shader Graph permutations can have
         // their direct texture slots remapped into the Metal PBR ICB
         // argument table. Vertex-graph texture arguments stay on CPU draws.
-        const bool graphIcbCandidate = graph && !dynamicGi && !shadow && !outline &&
+        variant.graphInTable = graph && !dynamicGi && !shadow && !outline &&
             !depthAfter && !mask && !blend && !lodFade &&
             !skinned && !baked && !morph && !materialPalette &&
             graph->vertexMsl.empty() && graph->vertexGlsl.empty() &&
             !graph->outputs.count("vertexOffset") &&
             !graph->outputs.count("vertexNormal") &&
             graph->textures.size() <= 4 && !vtTrilinear;
-        if (graphIcbCandidate) {
-            defs += "#define NEMI_SG_ICB_GRAPH 1\n";
-            defs += "#define NEMI_SG_TEXTURE_COUNT " +
-                std::to_string(graph->textures.size()) + "\n";
-        }
-        if (materialPalette) defs += "#define MATERIAL_PALETTE 1\n";
-        if (instancePalette) defs += "#define MATERIAL_INSTANCE_PALETTE 1\n";
-        if (lodFade) defs += "#define LODFADE 1\n";
-        if (outline) defs += "#define OUTLINE 1\n";
-        if (maskPass) defs += "#define SELECTION_MASK 1\n";
-        if (shaderKey & kKeyDrawCallView) defs += "#define DRAW_CALL_VIEW 1\n";
-        if (materialCapture) defs += surfaceCapture ? "#define LUMAWEAVE_SURFACE 1\n" : "#define LUMAWEAVE_MATERIAL 1\n";
-        if (studioShaderBits && !materialCapture) defs += "#define STUDIO_DEBUG_VIEW " + std::to_string(studioShaderBits >> 17) + "\n";
-        if (lightmap) defs += "#define LIGHTMAP 1\n";
-        if (probes) defs += "#define PROBES 1\n";
-        if (dynamicGi) {
-            defs += "#define DYNAMIC_GI 1\n";
-            defs += "#define DYNAMIC_GI_TEXTURE tex"+std::to_string(dynamicGiTextureSlot)+"\n";
-            defs += "#define DYNAMIC_GI_SLOT "+std::to_string(dynamicGiTextureSlot)+"\n";
-            defs += "#define DYNAMIC_GI_BUFFER "+std::to_string((vtSampling||macroGi)?8:7)+"\n";
-            defs += std::string("#define DYNAMIC_GI_UNIFORM U")+((vtSampling||macroGi)?"7":"6")+"\n";
-        }
-        if (lightmap || probes) defs += "#define NEMI_GIQ " + std::to_string(r.bakedGi_.bakedQuality() == BakedQuality::Low ? 1 : 2) + "\n";
-        defs += "#define NEMI_Q " + std::to_string(int(r.matQuality_)) + "\n";
-        std::string vs = defs + (shadow ? shaders::kModelShadowVS : shaders::kModelVS);
-        std::string fs = defs + (probeSlot >= 0 ? reflection_probe::glslAtlasDeclaration(probeSlot) : std::string()) +
-            (shadow ? shaders::kModelShadowFS : shaders::kModelFS);
-        // WebGL does not consume MSL. Keep it only for the existing paired
-        // source-injection contracts until those are split into backend stages.
+        variant.macro={.mode=macroAppearance,.side=particleSide,.owner=particleOwnerMode,.kind=nativeLayout,
+            .ownerKind=ownerLayout,.tile=int(tilePhase),.sediment=sediment,.slab=macroSlab,.graph=bool(surfaceRay)};
+        if(surfaceRay){variant.rayGlsl=&surfaceRay->glsl;variant.rayMetal=&surfaceRay->msl;}
+        const bool macroText=variant.usesMacro();
 #if defined(__EMSCRIPTEN__)
-        constexpr bool buildMsl = false;
+        constexpr bool buildMsl = false; // WebGL does not consume MSL
 #else
         constexpr bool buildMsl = true;
 #endif
-        std::string msl;
-        if (buildMsl) msl = defs + (shadow ? shaders::kModelShadowMSL : shaders::kModelMSL);
-        if(dynamicGi && (vtSampling||macroGi)) {
-            // Resolve names before the Vulkan source binding translator sees them.
-            auto rename=[](std::string& text,const std::string& from,const std::string& to) {
-                size_t at=0;while((at=text.find(from,at))!=std::string::npos) {
-                    text.replace(at,from.size(),to);at+=to.size();
-                }
-            };
-            rename(fs,"uniform U6 {","uniform U7 {");
-            rename(fs,"tex13","tex"+std::to_string(dynamicGiTextureSlot));
-        }
-        // Before the graph: its subsurface outputs assign the variables this injection declares.
-        if (subsurface && (!subsurface::injectGlslVertex(vs) || !subsurface::injectGlsl(fs) || (buildMsl && !subsurface::injectMsl(msl)))) {
-            r.modelError_ = "subsurface model shader injection failed";
-            ShaderEntry failedEntry;
-            failedEntry.failed = true;
-            modelShaders_.push_back({skey, failedEntry});
-            modelPipes_.push_back({pkey, {}});
-            return {};
-        }
-        if (graph) {
-            auto replace = [](std::string& source,const std::string& marker,const std::string& text) {
-                const auto at=source.find(marker);if(at!=std::string::npos)source.replace(at,marker.size(),text);
-            };
-            auto inject = [&](std::string& source,bool metal,bool vertexOnly) {
-                const std::string v=metal?"float4":"vec4", v3=metal?"float3":"vec3";
-                if(!vertexOnly&&!macroWind) {
-                    std::string declarations, args, macros;
-                    for(size_t i=0;i<graph->textures.size();++i) {
-                        const auto slot=std::to_string(graphTextureSlot+int(i)), index=std::to_string(i);
-                        declarations+="uniform sampler2D tex"+slot+";\n";
-                        args+=", texture2d<float> tex"+slot+" [[texture("+slot+")]]"+metalGraphSampler(graphTextureSlot+int(i));
-                        macros+="#define SG_TEXTURE"+index+"(uv) "+(metal?"tex"+slot+".sample(s"+slot+",uv)":"texture(tex"+slot+",uv)")+"\n";
-                        macros+="#define SG_TEXTURE_LOD"+index+"(uv,lod) "+(metal?"tex"+slot+".sample(s"+slot+",uv,level(lod))":"textureLod(tex"+slot+",uv,lod)")+"\n";
-                        macros+="#define SG_TEXTURE_GRAD"+index+"(uv,dx,dy) "+(metal?"tex"+slot+".sample(s"+slot+",uv,gradient2d(dx,dy))":"textureGrad(tex"+slot+",uv,dx,dy)")+"\n";
-                        macros+="#define SG_TEXEL"+index+"(x,y) "+(metal?"tex"+slot+".read(uint2(uint(x),uint(y)))":"texelFetch(tex"+slot+",ivec2(x,y),0)")+"\n";
-                    }
-                    if(metal) {
-                        // The entry point starts a line ("fragment float4 fs_main("): a bare "fragment " also
-                        // matches comments, and the parameter list would then be appended to a helper inserted
-                        // before the entry (the subsurface block's nemiSssThrough: Metal compile error).
-                        const auto f=source.find("\nfragment ");
-                        const auto at=f==std::string::npos?f:source.find(") {",f);
-                        // Direct Metal graph parameters are not valid in a
-                        // GPU-encoded ICB. Its fragment instead reads the
-                        // same resources from IcbPbrTextures [[buffer(8)]].
-                        if(at!=std::string::npos)
-                            source.insert(at,
-                                "#if !defined(NEMI_ICB_PBR)\n"+
-                                args+"\n#endif\n");
-                    } else source=declarations+source;
-                    const auto uv=metal?"in.uv":"v_uv", wp=metal?"in.wpos":"v_wpos", np=metal?"in.nrm":"v_nrm";
-                    std::string code;
-                    if(metal && graphIcbCandidate) {
-                        code+="#if defined(NEMI_ICB_PBR)\n";
-                        for(size_t i=0;i<graph->textures.size();++i) {
-                            const auto slot=std::to_string(kGraphTextureSlot+int(i));
-                            code+="#define tex"+slot+" icbTextures.tex"+slot+"\n";
-                            if(kGraphTextureSlot+int(i)<16)
-                                code+="#define s"+slot+" icbTextures.s"+slot+"\n";
-                        }
-                        code+="#endif\n";
-                    }
-                    code+="\n#define SG_SAMPLE(uv) "+std::string(metal?"tex1.sample(s1,uv)":"texture(tex1,uv)")+"\n"+macros;
-                    if (graph->usesVirtualTexture) {
-                        if (vtSampling) {
-                            const std::string sampled =
-                                modelVirtualSampleExpression(metal,vtTrilinear,
-                                    "tex"+std::to_string(virtualAtlasSlot),
-                                    "tex"+std::to_string(virtualTableSlot),
-                                    "uv",metal ? "tex1.sample(s1,(uv))" :
-                                                 "texture(tex1,(uv))");
-                            code+="#define SG_SAMPLE_VIRTUAL(uv) "+sampled+"\n";
-                        } else
-                            code+="#define SG_SAMPLE_VIRTUAL(uv) SG_SAMPLE(uv)\n";
-                    }
-                    code+=std::string(metal?"float2":"vec2")+" sg_uv="+uv+"; "+v+" sg_input=base;\n";
-                    code+=v3+" sg_world="+wp+", sg_object="+(metal?"in.opos":"v_opos")+", sg_normal="+np+", sg_view="+(metal?"f.camPos.xyz":"u_camPos.xyz")+"-"+wp+";\n";
-                    code+=v+" sg_color="+(metal?"in.col":"v_col")+"; float sg_time="+(metal?"f.camPos.w":"u_camPos.w")+";\n";
-                    // Projected world position gives the same normalized screen coordinates in colour/shadow passes.
-                    code+=v+" sg_clip="+(metal?"f.viewProj":"u_viewProj")+"*"+v+"("+wp+",1.0); "+(metal?"float2":"vec2")+" sg_screen=sg_clip.xy/max(abs(sg_clip.w),0.00001)*0.5+0.5;\n";
-                    code+=graph::statements(*graph,metal)+"base="+graph->outputs.at("color")+";\n";
-                    if (graph->usesVirtualTexture) code+="#undef SG_SAMPLE_VIRTUAL\n";
-                    code+="#undef SG_SAMPLE\n";
-                    replace(source,"// SG_COLOR",code);
-                    std::string surface;
-                    for(auto name:{"roughness","metallic","occlusion","emission","normal"}) {
-                        auto it=graph->outputs.find(name);if(it==graph->outputs.end())continue;
-                        const std::string key=name;
-                        if(key=="normal") surface+="n="+it->second+".xyz/max(length("+it->second+".xyz),0.00001);\n";
-                        else if(key=="occlusion") surface+="ao=clamp("+it->second+".r,0.0,1.0);\n";
-                        else surface+=(key=="roughness"?"rough":key=="emission"?"emis":"metallic")+std::string(" = ")+it->second+(key=="emission"?".rgb;\n":".r;\n");
-                    }
-                    // Subsurface outputs exist only in the SUBSURFACE permutation (SubsurfaceShaders.h).
-                    if(subsurface) {
-                        if(auto it=graph->outputs.find("subsurfaceColor");it!=graph->outputs.end())surface+="sss_color=max("+it->second+".rgb,"+v3+"(0.0));\n";
-                        if(auto it=graph->outputs.find("thickness");it!=graph->outputs.end())surface+="sss_thickness=clamp("+it->second+".r,0.0,1.0);\n";
-                        if(auto it=graph->outputs.find("transmission");it!=graph->outputs.end())surface+="sss_transmission=clamp("+it->second+".r,0.0,1.0);\n";
-                    }
-                    replace(source,"// SG_SURFACE",surface);
-                }
-                // Do not inject unused texture arguments into the Metal
-                // vertex entry point of a fragment-only graph ICB shader.
-                // A GPU-encoded ICB does not bind per-command vertex textures.
-                if(vertexOnly || (metal && !graphIcbCandidate)) {
-                    const std::string pos=metal?"d.p":"p", normal=metal?"d.n":"n";
-                    std::string code="{\n"+std::string(metal?"float2 sg_uv=uvTransform(m,in.uv);":"vec2 sg_uv=uvTransform(a_uv);");
-                    code+=v3+" sg_object="+pos+".xyz, sg_world=(I.model*"+pos+").xyz;\n";
-                    code+=v3+" sg_c0=I.model[0].xyz,sg_c1=I.model[1].xyz,sg_c2=I.model[2].xyz;\n";
-                    code+=v3+" sg_normal="+(metal?"float3x3":"mat3")+"(cross(sg_c1,sg_c2),cross(sg_c2,sg_c0),cross(sg_c0,sg_c1))*"+normal+"*(dot(sg_c0,cross(sg_c1,sg_c2))<0.0?-1.0:1.0);\n";
-                    code+=v3+" sg_view="+(metal?"f.camPos.xyz":"u_camPos.xyz")+"-sg_world; "+v+" sg_color="+(metal?"in.col":"a_col")+"; float sg_time="+(metal?"f.camPos.w":"u_camPos.w")+";\n";
-                    std::string args,declarations,macros;
-                    for(size_t i=0;i<graph->textures.size();++i) {
-                        const auto slot=std::to_string(graphTextureSlot+int(i)),index=std::to_string(i);
-                        declarations+="uniform sampler2D tex"+slot+";\n";
-                        args+=", texture2d<float> tex"+slot+" [[texture("+slot+")]]"+metalGraphSampler(graphTextureSlot+int(i));
-                        macros+="#define SG_TEXTURE_LOD"+index+"(uv,lod) "+(metal?"tex"+slot+".sample(s"+slot+",uv,level(lod))":"textureLod(tex"+slot+",uv,lod)")+"\n";
-                        // Exact integer texel fetch for vertex data tables (hierarchical
-                        // wind rigs, WindRigShader.h): no filtering, wrapping or mips.
-                        macros+="#define SG_TEXEL"+index+"(x,y) "+(metal?"tex"+slot+".read(uint2(uint(x),uint(y)))":"texelFetch(tex"+slot+",ivec2(x,y),0)")+"\n";
-                    }
-                    if(metal)replace(source,"vs_main(VERTEX_ARGS)","vs_main(VERTEX_ARGS"+args+")");else source=declarations+source;
-                    code+=macros;
-                    code+=metal?graph->vertexMsl:graph->vertexGlsl;
-                    if(auto it=graph->outputs.find("vertexOffset");it!=graph->outputs.end())code+=pos+".xyz += "+it->second+".xyz;\n";
-                    if(auto it=graph->outputs.find("vertexNormal");it!=graph->outputs.end())code+=normal+" = "+it->second+".xyz;\n";
-                    code+="}\n";replace(source,"// SG_VERTEX",code);
-                }
-            };
-            inject(vs,false,true);inject(fs,false,false);
-            if (buildMsl) {
-                inject(msl,true,false);
-                for(int slot=16;slot<graphTextureSlot+int(graph->textures.size());++slot) {
-                    const auto at=msl.find("using namespace metal;");
-                    if(at!=std::string::npos)msl.insert(at+22,"\nconstexpr sampler s"+std::to_string(slot)+"(coord::normalized, address::repeat, filter::linear, mip_filter::linear);");
-                }
-            }
-        }
-        const bool extendedVtSlots = r.dev_->info().backend == gfx::Backend::Metal &&
-                                     r.dev_->maxFragmentTextureSlots() > 16;
-        if (vtSampling && !(buildMsl ?
-            injectModelVirtualTextureSampling(fs,msl,virtualAtlasSlot,virtualTableSlot,
-                                              extendedVtSlots,vtTrilinear) :
-            injectModelVirtualTextureGlsl(fs,virtualAtlasSlot,virtualTableSlot,
-                                          extendedVtSlots,vtTrilinear))) {
-            r.modelError_ = "model virtual-texture shader insertion failed";
-            return {};
-        }
-        // Inject before MRT rewriting; the existing surface G-buffer still
-        // receives the ordinary PBR normal/roughness and the refined colour.
-        const bool displacedReceiver=materialCapture&&macroAppearance>=2;
-        if(surfaceRay?!macro::injectSurfaceRayModelShaders(fs,msl,*surfaceRay,buildMsl):
-           ((displacedReceiver&&!macro::injectCheckedMacroModelReceiverShaders(fs,msl,macroAppearance,buildMsl))||
-           (!displacedReceiver&&((macroAppearance==4&&!macro::injectCompositeReliefShaders(fs,msl,buildMsl))||
-           (macroAppearance==3&&!macro::injectHeightReliefShaders(fs,msl,buildMsl))||
-           (macroAppearance==2&&!macro::injectAnalyticShaders(fs,msl,buildMsl))||
-           (macroAppearance==1&&!macro::injectAppearanceShaders(fs,msl,buildMsl))))||
-           (sediment&&!macro::injectSedimentSampling(fs,msl,buildMsl))||
-           (macroSlab&&!macro::injectSlabTransmissionShaders(fs,msl,buildMsl)))){
-            ShaderEntry failedEntry;failedEntry.failed=true;
-            modelShaders_.push_back({skey,failedEntry});
-            modelPipes_.push_back({pkey,{}});
-            return {};
-        }
-        // Surface G-buffer: second colour output derived from the final sources (graph/VT included).
-        // The request-free path never reaches this, so its sources stay byte-for-byte unchanged.
-        const bool certifyDiffuse=!subsurface&&!graph&&!vtSampling&&!lightmap&&!probes;
-        if (gbufferMrt && (!gbuffer::injectModelGlsl(fs) || (buildMsl && !gbuffer::injectModelMsl(msl)) ||
-                           (gbufferMrt == 2 && (!gbuffer::injectSpecularGlsl(fs) || (buildMsl && !gbuffer::injectSpecularMsl(msl)))) ||
-                            (gbufferMrt >= 3 && (!gbuffer::injectIndirectDiffuseGlsl(fs,certifyDiffuse) ||
-                                                (buildMsl && !gbuffer::injectIndirectDiffuseMsl(msl,certifyDiffuse)))) ||
-                            (gbufferMrt >= 4 && (!gbuffer::injectAoMotionIdentityGlsl(fs)||(buildMsl && !gbuffer::injectAoMotionIdentityMsl(msl)))) ||
-                            (gbufferMrt == 5 && (!gbuffer::injectAoMotionFloat32Glsl(vs,fs,aoPreviousDeformation)||(buildMsl && !gbuffer::injectAoMotionFloat32Msl(msl,aoPreviousDeformation)))))) {
-            r.modelError_ = "surface G-buffer model shader injection failed";
-            ShaderEntry failedEntry;
-            failedEntry.failed = true;
-            modelShaders_.push_back({skey, failedEntry});
-            modelPipes_.push_back({pkey, {}});
-            return {};
-        }
-        if(tileReplay&&!macro::injectTileModelShaders(vs,fs,msl,tilePhase,macroAppearance,buildMsl)){
-            r.modelError_="MACRO tile model shader injection failed";
-            ShaderEntry failedEntry;failedEntry.failed=true;
-            modelShaders_.push_back({skey,failedEntry});
-            modelPipes_.push_back({pkey,{}});
-            return {};
-        }
-        if(particleSide&&!macro::injectParticleMix(vs,fs,msl,particleSide,macroAppearance,particleOwnerMode,nativeLayout,ownerLayout,buildMsl)){
-            r.modelError_="particle material shader interface mismatch";
-            return {};
-        }
-        if(sunVsmReceiver&&!(localSurfaceReceiver?local_vsm_surface_shader::injectCombined(vs,fs,msl,true,splitSunVsm):
-           sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,true,splitSunVsm))){
-            ShaderEntry failedEntry;failedEntry.failed=true;
-            modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
-            return {};
-        }
-        if(localSurfaceReceiver&&!sunVsmReceiver&&!local_vsm_surface_shader::injectModel(fs,msl)){
-            ShaderEntry failedEntry;failedEntry.failed=true;
-            modelShaders_.push_back({skey,failedEntry});modelPipes_.push_back({pkey,{}});
-            return {};
-        }
+        auto [vs,fs,msl]=modelTexts(variant,buildMsl);
         gfx::ShaderDesc sd;
         // A separate mesh compilation is safe only for the unmodified rigid
         // permutation. Graphs, displacement and additional vertex bindings stay indexed.
         if (r.dev_->info().backend==gfx::Backend::Metal && !shadow && (!instanced || !lodFade) &&
             !gpuInstances && !skinned && !baked && !morph &&
             !lightmap && !probes && !materialPalette && !outline && !maskPass &&
-            !materialCapture && !gbufferMrt && msl==defs+shaders::kModelMSL) {
-            msl += "\n// NEMI_RIGID_MESH_ENTRY\n";
+            !materialCapture && !gbufferMrt && !macroText && !graph && !vtSampling && !subsurface &&
+            !sunVsmReceiver && !localSurfaceReceiver) {
+            msl = model_draw_text::withMesh(msl);
         }
         sd.glslVertex = vs.c_str(); sd.glslFragment = fs.c_str(); sd.msl = msl.c_str();
-        sd.linearTarget = gbufferMrt||tileReplay||displacedReceiver;   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
-        // tex11/tex12: SSR scene colour/depth; graph textures follow at kGraphTextureSlot.
+        sd.linearTarget = gbufferMrt||tileReplay||(materialCapture&&macroAppearance>=2);   // MRT pipelines declare RGBA16F directly (no backend HDR variant)
+        // tex11/tex12: SSR scene colour/depth; graph textures follow at 13.
         sd.uniformSlots = aoPreviousDeformation ? 8 : dynamicGi ? ((vtSampling||macroGi) ? 8 : 7) : (vtSampling||environment||macroAppearance||macroSlab) ? 7 : (shadow ? 5 : 6);
         if(tileReplay)sd.uniformSlots=tilePhase==macro::TileModelPass::NativeReceiver?7:8;
         sd.textureSlots = alphaR8 ? 16 : vtSampling ? virtualTableSlot+1 :
@@ -695,7 +458,7 @@ gfx::PipelineHandle ModelPipelineCache::get(Renderer3D& r, const ModelItem& it, 
         if (!e.job && !e.shader.valid()) {
             e.failed = true;
             if(warmingPipelines_)warmingFailed_=true;
-            r.modelError_ = "model shader (" + defs + "): " + r.dev_->lastError();
+            r.modelError_ = "model shader (" + modelDefines(variant) + "): " + r.dev_->lastError();
             std::fprintf(stderr, "%s\n", r.modelError_.c_str());
         }
         modelShaders_.push_back({skey, e});

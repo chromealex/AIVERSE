@@ -1,0 +1,92 @@
+// An archer, and a knight whose oath is a shield of light
+use palette
+use solids
+
+const _ARCHER: f32 = -5.2
+const _AIM: f32 = 1.35
+
+fn _limb(u: f32) -> vec3 {
+	return vec3(_ARCHER+1.25-0.55*u*u, _AIM+1.15*u, 0.18)
+}
+
+fn _sword(s: solids.Solids, grip: vec3, tip: vec3) {
+	let d = solids.unit(tip-grip)
+	let cross = solids.unit(solids.cross(d, vec3(1.0, 0.0, 0.01)))
+	solids.rod(s, grip-d*0.18, grip+d*0.18, 0.05, solids.plain(palette.WOOD))
+	solids.rod(s, grip+d*0.2-cross*0.24, grip+d*0.2+cross*0.24, 0.045, solids.plain(palette.GOLD))
+	solids.cone(s, grip+d*0.2, tip, 0.075, solids.paint(palette.WHITE, 0.1, 1.0, 0.9))
+	solids.ball(s, grip-d*0.2, 0.07, solids.plain(palette.GOLD))
+}
+
+// `flight`: ticks left of the arrow, which is over the last 24 of 54 in the air. `burst`: ticks left of the broken oath
+fn picture(s: solids.Solids, time: f32, ward, equipped, stopped: bool, flight, burst: int) {
+	let accent = ward ? palette.MINT : palette.CORAL
+	let archer = _ARCHER
+	let hero: f32 = 3.6
+	let aim = _AIM
+	let p: f32 = flight!=0 ? min(1.0, (54.0-f32(flight))/24.0) : 0.0
+	// The archer holds a bow bent by the string.
+	solids.robot(s, vec3(archer, 0.0, 0.0), solids.PI/2.0, solids.plain(palette.AMBER), 0.0, 1.1)
+	for i in -6..6 {
+		solids.rod(s, _limb(f32(i)/6.0), _limb(f32(i+1)/6.0), 0.055-0.004*abs(f32(i)), solids.plain(palette.WOOD))
+	}
+	let pull: f32 = flight!=0 ? 0.0 : 0.42
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		solids.rod(s, _limb(side), vec3(archer+0.7-pull, aim, 0.18), 0.012, solids.plain(palette.WHITE))
+	}
+	// quiver
+	solids.box(s, vec3(archer-0.9, 0.3, -1.0), vec3(0.5, 0.6, 0.5), solids.plain(palette.WOOD))
+	for i in 0..4 {
+		solids.rod(s, vec3(archer-1.0+0.08*f32(i), 0.4, -1.0), vec3(archer-1.05+0.12*f32(i), 1.3, -1.05), 0.02, solids.plain(palette.STEEL))
+	}
+	// The knight under the oath: armour, a crest and a shield of light.
+	solids.rod(s, vec3(hero, 0.0, 0.0), vec3(hero, 0.16, 0.0), 1.35, solids.plain(palette.SLATE))
+	solids.robot(s, vec3(hero, 0.16, 0.0), -solids.PI/2.0, solids.paint(0x7ea6da, 0.0, 1.0, 0.8), 0.0, 1.25)
+	solids.box(s, vec3(hero, 2.62, 0.0), vec3(0.62, 0.22, 0.12), solids.plain(palette.AMBER))
+	for each_z in solids.each([-0.55, 0.55]) {
+		let z: f32 = each_z
+		solids.ball(s, vec3(hero, 1.68, z), 0.24, solids.paint(palette.STEEL, 0.0, 1.0, 0.9))
+	}
+	solids.ball(s, vec3(hero-0.36, 1.36, 0.0), 0.15, solids.lit(accent, 0.9))
+	if ward {
+		solids.ball(s, vec3(hero, 1.55, 0.0), 2.05, solids.paint(palette.MINT, 0.35, 0.16, 0.9))
+		for i in 0..3 {
+			let a: f32 = time*0.5+f32(i)*1.047
+			solids.ring(s, vec3(hero, 1.55, 0.0), vec3(solids.cos(a), 0.45, solids.sin(a)), 2.06, 0.02, solids.lit(palette.MINT, 0.9))
+		}
+	}
+	// The sword waits in a stand until the knight draws it.
+	if equipped {
+		_sword(s, vec3(hero-0.35, 1.05, 0.72), vec3(hero-1.1, 2.75, 0.95))
+	} else {
+		solids.box(s, vec3(hero+0.4, 0.3, 2.6), vec3(0.8, 0.6, 0.5), solids.plain(palette.STONE))
+		_sword(s, vec3(hero+0.4, 1.75, 2.6), vec3(hero+0.4, 0.45, 2.6))
+	}
+	// the broken oath scatters
+	if burst!=0 {
+		for i in 0..14 {
+			let a: f32 = f32(i)*0.449
+			let up: f32 = solids.sin(f32(i)*2.3)
+			let d: f32 = 2.05+f32(40-burst)*0.035
+			let at = vec3(hero+d*solids.cos(a), 1.7+up*d*0.6, d*solids.sin(a))
+			solids.crystal(s, at, vec3(at.x, at.y+0.35, at.z), 0.1, solids.lit(palette.CORAL, 0.9))
+		}
+	}
+	// The arrow stops at the shield or reaches the armour.
+	let end: f32 = stopped ? hero-2.05 : hero-0.5
+	let start: f32 = archer+1.3
+	let x: f32 = start+p*(end-start)
+	if flight==0||p<1.0||flight>8 {
+		let drop: f32 = stopped&&p==1.0 ? f32(30-flight)*0.035 : 0.0
+		solids.rod(s, vec3(x-1.1, aim-drop*0.6, 0.18), vec3(x-0.1, aim-drop, 0.18), 0.022, solids.plain(palette.WOOD))
+		solids.cone(s, vec3(x-0.12, aim-drop, 0.18), vec3(x+0.05, aim-drop, 0.18), 0.055, solids.paint(palette.WHITE, 0.0, 1.0, 0.9))
+		for each_side in solids.SIDES {
+			let side: f32 = each_side
+			solids.box(s, vec3(x-1.02, aim-drop*0.6+side*0.05, 0.18), vec3(0.2, 0.08, 0.015), solids.plain(palette.CORAL))
+		}
+	}
+	if flight!=0&&p==1.0 {
+		solids.ring(s, vec3(end, aim, 0.1), vec3(1.0, 0.0, 0.0), 0.2+f32(30-flight)*0.035, 0.03, solids.glass(stopped ? palette.MINT : palette.CORAL, 1.0, f32(flight)/30.0))
+	}
+}

@@ -1,0 +1,746 @@
+// What stands on maps made from a seed (engine/game/gen): what each player starts with, mines, forests, camps and fields, the same for every player,
+// and which of these have to go when they shut a base in. Whole numbers only: 16 bits after the point unless a name says otherwise.
+//
+// GPU-TWIN: exempt. Made once when a match starts; each thing takes the place that those before it left.
+use map_ground
+use map_join
+use map_noise
+use map_shape
+use real
+use soft_ground
+
+// Kinds of things.
+const MINE = 0
+const TREE = 1
+const SPOT = 2 // something can be built on it
+const SPAWNER = 3
+const CREEP = 4
+const WANDERER = 5
+const NEUTRAL = 6
+const OTHER = 7
+
+// What stands on a cell.
+const FREE = 0
+const TAKEN = 1
+const PASSAGE = 2 // between bases, nothing is built there
+const HOME = 3 // only for a player's own things
+
+value struct FillType {
+	building: bool
+	wide, high: int // cells of a building
+	yard: bool // in caves with free ground around
+}
+
+// What each player starts with, from the start.
+value struct FillItem {
+	kind, count: int // of FillType
+	x, y: long
+}
+
+// Things for all.
+value struct FillSort {
+	kind, sort, owner: int // of FillType; MINE and so on; 0 for nobody, -1 against all
+	near, far, middle: int // for each player, for each player, in all
+	places, placed: int // first and number of given places near a start
+}
+
+// Fields of one resource.
+value struct FillField {
+	resource: int
+	places, placed: int // first and number of given places near a start
+	radius, near: int // of all others; 1 for one near each start by chance
+	far, far_radius: int
+}
+
+value struct FillPlace {
+	x, y: long // from the start
+	radius: int
+}
+
+value struct FillPlan {
+	seed: u64
+	base: int // radius of a base
+	near: long // so far from a start is near
+	turn: long // from the frame of the given places to that of the first player; 65536 is a whole one
+	trees, riches, area: long // how many times more
+	steepest: int // for buildings, 1/256 of a step of the world for each cell
+	anywhere: bool // bases need not hang together
+}
+
+// The turn from the direction to the middle in a template to that of the first player; `whole`: only quarters, so that buildings stay straight.
+fn frame(m: map_ground.MapFold, start: map_ground.MapPlace, x, y: long, whole: bool) -> long {
+	let turn = map_ground.bearing(m, (long(m.wide)<<15)-start.x, (long(m.high)<<15)-start.y)-map_ground.bearing(m, x, y)
+	return whole ? (turn+(turn>=0 ? 8192 : -8192))/16384*16384 : turn
+}
+
+// The cells of a building.
+value struct FillBlock {
+	x, y, wide, high: int
+}
+
+// What came of it, in order.
+const PUT = 0 // a thing: number of its FillType, owner, item or sort, first cell, x and y
+const NO_ROOM = 1 // for an item of the start
+const FEW = 2 // of a sort near bases: how many there are, how many there should be
+const COUNT = 3 // of a sort: how many
+const FIELD = 4 // of a resource: radius, x and y of a cell
+const SHUT = 5 // a base stays shut in
+
+value struct FillEvent {
+	what, kind, owner: int
+	from: int // number of the sort, or below 0 that of the item: -1, -2 and so on
+	cx, cy: int
+	x, y: long
+	gone: bool // was in the way
+}
+
+struct _Fill {
+	l: map_join.MapLand
+	p: FillPlan
+	types: [FillType]
+	starts: [map_ground.MapPlace]
+	taken: [u8]
+	flat: [bool] // for buildings
+	dry: [bool] // for all on the ground
+	reach: [bool]
+	biomes: [u8]
+	random: u64
+	undo: [int] // cell, what was taken and its letter, of what is being put
+	out: [FillEvent]
+}
+
+fn _next(f: _Fill) -> u64 {
+	f.random = map_shape.next(f.random)
+	return f.random
+}
+fn _below(f: _Fill, n: int) -> int = map_shape.below(_next(f), n)
+
+// Fills a map. `ways` are cells that have to stay free. Cells change only in caves, where things stand in dug ground.
+fn fill(
+	l: map_join.MapLand, p: FillPlan, types: [FillType], starts: [map_ground.MapPlace], ways: [int], biomes: [u8],
+	items: [FillItem], sorts: [FillSort], places: [FillPlace], fields: [FillField], spawns: [int]
+) -> [FillEvent] {
+	let n = len(l.cells)
+	map_join.renew(l)
+	let f = _Fill {
+		l, p, types, starts, taken: array(n, FREE), flat: array(n, false), dry: array(n, false), reach: [], biomes, random: p.seed^0xc0ffee11, undo: [], out: []
+	}
+	for i in 0..n {
+		let c = l.cells[i]
+		f.dry[i] = !l.loose[i]&&c!=map_shape.WATER&&c!=map_shape.WALL
+		f.flat[i] = f.dry[i]&&c!=map_shape.FORD&&c!=map_shape.MUD&&c!=map_join.RAMP&&(!l.foot.smooth||l.slope[i]<=p.steepest)
+	}
+	_reserve(f, ways)
+	if len(starts)>0 { f.reach = map_join.reached(l, int(starts[0].x>>16), int(starts[0].y>>16)) }
+	for i in 0..len(items) { _item(f, items[i], i) }
+	_sorts(f, sorts, places)
+	for d in fields { _fields(f, d, places, spawns) }
+	return f.out
+}
+
+fn _reserve(f: _Fill, ways: [int]) {
+	let m = f.l.fold
+	let r = max(3, f.p.base-3)
+	for s in f.starts { _cover(f, int(s.x>>16)-r, int(s.y>>16)-r, 2*r+1, 2*r+1, HOME) }
+	for i in ways { for j in map_join.alike(m, i%m.wide, i/m.wide) { _cover(f, j%m.wide-1, j/m.wide-1, 3, 3, PASSAGE) } }
+}
+
+fn _cover(f: _Fill, x0, y0, wide, high, what: int) {
+	let m = f.l.fold
+	for y in max(y0, 0)..min(y0+high, m.high) {
+		for x in max(x0, 0)..min(x0+wide, m.wide) {
+			let i = y*m.wide+x
+			if f.taken[i]!=HOME { f.taken[i] = what }
+		}
+	}
+}
+
+// --- Whether there is room ---------------------------------------------------------------------------------------------------------------------
+
+fn _near_way(f: _Fill, x, y: int) -> bool {
+	let m = f.l.fold
+	if len(f.reach)==0||!map_join.inside(f.l, x, y)||f.p.anywhere { return true }
+	for j in max(y-2, 0)..min(y+3, m.high) {
+		for i in max(x-2, 0)..min(x+3, m.wide) { if f.reach[j*m.wide+i] { return true } }
+	}
+	return false
+}
+
+fn _fits_at(f: _Fill, t: FillType, x0, y0: int, home, apart: bool) -> bool {
+	let m = f.l.fold
+	if t.wide>0&&t.high>0 {
+		if x0<1||y0<1||x0+t.wide>m.wide-1||y0+t.high>m.high-1 { return false }
+		let level = f.l.levels[y0*m.wide+x0]
+		for y in y0..y0+t.high {
+			for x in x0..x0+t.wide {
+				let i = y*m.wide+x
+				let taken = f.taken[i]
+				if taken==TAKEN||taken==PASSAGE||taken==HOME&&!home { return false }
+				if f.l.foot.digs { continue }
+				if !f.flat[i]||!f.l.foot.smooth&&f.l.levels[i]!=level { return false }
+			}
+		}
+	}
+	if !apart { return true }
+	for y in max(y0-1, 0)..min(y0+t.high+1, m.high) {
+		for x in max(x0-1, 0)..min(x0+t.wide+1, m.wide) { if f.taken[y*m.wide+x]==TAKEN { return false } }
+	}
+	return true
+}
+
+value struct _Spot {
+	found: bool
+	cx, cy: int
+	x, y: long
+}
+fn _nowhere() -> _Spot = _Spot { found: false, cx: 0, cy: 0, x: 0, y: 0 }
+
+fn _corner(at: long, cells: int) -> int = int(at-(long(cells)<<15)+32768>>16)
+
+fn _fits(f: _Fill, kind: int, x, y: long, home, apart: bool) -> _Spot {
+	let t = f.types[kind]
+	if t.building {
+		let cx = _corner(x, t.wide)
+		let cy = _corner(y, t.high)
+		return _Spot { found: _fits_at(f, t, cx, cy, home, apart), cx, cy, x, y }
+	}
+	let cx = int(x>>16)
+	let cy = int(y>>16)
+	if !map_join.inside(f.l, cx, cy) { return _nowhere() }
+	let i = cy*f.l.fold.wide+cx
+	return _Spot { found: (f.l.foot.digs ? f.l.cells[i]==map_shape.OPEN : f.l.open[i])&&f.taken[i]!=TAKEN, cx, cy, x, y }
+}
+
+// The nearest place with room, ring by ring.
+fn _find(f: _Fill, kind: int, x, y: long, home, apart: bool, radius: int) -> _Spot {
+	for r in 0..radius+1 {
+		for dy in -r..r+1 {
+			var dx = -r
+			while dx<=r {
+				let s = _fits(f, kind, x+(long(dx)<<16), y+(long(dy)<<16), home, apart)
+				if s.found { return s }
+				dx += abs(dy)==r||r==0 ? 1 : 2*r
+			}
+		}
+	}
+	return _nowhere()
+}
+
+// --- Putting things ----------------------------------------------------------------------------------------------------------------------------
+
+fn _write(f: _Fill, i, taken, letter: int) {
+	push(f.undo, i)
+	push(f.undo, f.taken[i])
+	push(f.undo, f.l.cells[i])
+	f.taken[i] = taken
+	f.l.cells[i] = letter
+}
+
+fn _take_back(f: _Fill) {
+	var k = len(f.undo)-3
+	while k>=0 {
+		f.taken[f.undo[k]] = f.undo[k+1]
+		f.l.cells[f.undo[k]] = f.undo[k+2]
+		k -= 3
+	}
+	f.undo = []
+}
+
+fn _mark(f: _Fill, kind, cx, cy: int) {
+	let t = f.types[kind]
+	if !t.building { return }
+	let m = f.l.fold
+	let digs = f.l.foot.digs
+	for y in max(cy, 0)..min(cy+t.high, m.high) {
+		for x in max(cx, 0)..min(cx+t.wide, m.wide) { _write(f, y*m.wide+x, TAKEN, digs ? map_shape.OPEN : f.l.cells[y*m.wide+x]) }
+	}
+	if !digs||!t.yard { return }
+	for y in max(cy-1, 1)..min(cy+t.high+1, m.high-1) {
+		for x in max(cx-1, 1)..min(cx+t.wide+1, m.wide-1) {
+			let i = y*m.wide+x
+			if f.l.cells[i]!=map_shape.WALL { _write(f, i, f.taken[i], map_shape.OPEN) }
+		}
+	}
+}
+
+fn _emit(f: _Fill, kind, owner, from: int, s: _Spot) {
+	let t = f.types[kind]
+	let x = t.building ? (long(s.cx)<<16)+(long(t.wide)<<15) : s.x
+	let y = t.building ? (long(s.cy)<<16)+(long(t.high)<<15) : s.y
+	push(f.out, FillEvent { what: PUT, kind, owner, from, cx: s.cx, cy: s.cy, x, y, gone: false })
+}
+
+fn _say(f: _Fill, what, kind, a, b: int) { push(f.out, FillEvent { what, kind, owner: 0, from: a, cx: b, cy: 0, x: 0, y: 0, gone: false }) }
+
+fn _put(f: _Fill, kind, owner, from: int, s: _Spot) {
+	_mark(f, kind, s.cx, s.cy)
+	_emit(f, kind, owner, from, s)
+}
+
+fn _image(f: _Fill, k: int, p: map_ground.MapPlace) -> map_ground.MapPlace = k==0 ? p : map_ground.image(f.l.fold, k, p)
+
+// One thing and all those like it, or nothing at all. `own`: each belongs to its player. `single`: in the middle there is only one.
+fn _put_all(f: _Fill, kind: int, x, y: long, own: bool, owner, from: int, home, apart: bool, radius: int, single: bool) -> bool {
+	let m = f.l.fold
+	let t = f.types[kind]
+	let first = _find(f, kind, x, y, home, apart, radius)
+	if !first.found { return false }
+	var p = map_ground.MapPlace { x: first.x, y: first.y }
+	if t.building { p = map_ground.MapPlace { x: (long(first.cx)<<16)+(long(t.wide)<<15), y: (long(first.cy)<<16)+(long(t.high)<<15) } }
+	let whole = m.kind!=map_ground.TURN_N // cells become whole cells
+	f.undo = []
+	let before = len(f.out)
+	for k in 0..(m.kind==map_ground.NONE ? 1 : m.n) {
+		let q = _image(f, k, p)
+		if single&&k>0&&map_noise.far(q.x-p.x, q.y-p.y)<65536 { break }
+		var s = _nowhere()
+		if t.building&&whole {
+			let cx = int(q.x-(long(t.wide)<<15)>>16)
+			let cy = int(q.y-(long(t.high)<<15)>>16)
+			s = _Spot { found: _fits_at(f, t, cx, cy, home, apart), cx, cy, x: q.x, y: q.y }
+			if !s.found&&k>0 { s = _find(f, kind, q.x, q.y, home, apart, 1) } // a long building after a quarter of a turn
+		} else { s = _find(f, kind, q.x, q.y, home, apart, whole ? 0 : 2) }
+		if !s.found {
+			_take_back(f)
+			while len(f.out)>before { pop(f.out) }
+			return false
+		}
+		_put(f, kind, own ? k+1 : owner, from, s)
+	}
+	return true
+}
+
+// --- What each player starts with --------------------------------------------------------------------------------------------------------------
+
+fn _turned(f: _Fill, x, y, turn: long) -> map_ground.MapPlace = map_ground.turned(f.l.fold, turn, x, y)
+fn _bearing(f: _Fill, x, y: long) -> long = map_ground.bearing(f.l.fold, x, y)
+
+// The place of player k for a place in the frame of the template.
+fn _for_player(f: _Fill, k: int, x, y: long) -> map_ground.MapPlace {
+	let m = f.l.fold
+	let o = _turned(f, x, y, f.p.turn)
+	let s = f.starts[0]
+	if m.kind!=map_ground.NONE { return _image(f, k, map_ground.MapPlace { x: s.x+o.x, y: s.y+o.y }) }
+	let own = f.starts[k]
+	let cx = long(m.wide)<<15
+	let cy = long(m.high)<<15
+	let r = _turned(f, o.x, o.y, _bearing(f, cx-own.x, cy-own.y)-_bearing(f, cx-s.x, cy-s.y))
+	return map_ground.MapPlace { x: own.x+r.x, y: own.y+r.y }
+}
+
+fn _item(f: _Fill, it: FillItem, number: int) {
+	for n in 0..it.count {
+		let x = it.x+long(n%4)*52428
+		let y = it.y+long(n/4)*52428
+		if f.l.fold.kind!=map_ground.NONE {
+			let p = _for_player(f, 0, x, y)
+			if !_put_all(f, it.kind, p.x, p.y, true, 0, -1-number, true, false, 3, false) { _say(f, NO_ROOM, it.kind, 0, 0) }
+			continue
+		}
+		for k in 0..len(f.starts) {
+			let p = _for_player(f, k, x, y)
+			let s = _find(f, it.kind, p.x, p.y, true, false, 3)
+			if s.found { _put(f, it.kind, k+1, -1-number, s) } else { _say(f, NO_ROOM, it.kind, 0, 0) }
+		}
+	}
+}
+
+// --- Things for all ----------------------------------------------------------------------------------------------------------------------------
+
+fn _sorts(f: _Fill, sorts: [FillSort], places: [FillPlace]) {
+	let equal = f.l.fold.kind!=map_ground.NONE
+	let players = len(f.starts)
+	for order in [MINE, SPOT, SPAWNER, NEUTRAL, OTHER, CREEP, WANDERER, TREE] { // trees fill what is left
+		for i in 0..len(sorts) {
+			let s = sorts[i]
+			if s.sort!=order { continue }
+			let more = order==TREE ? f.p.trees : (order==MINE||order==SPOT||order==SPAWNER ? f.p.riches : 65536)
+			let near = int(s.near*more+32768>>16)
+			let far = int((s.far*more>>16)*(order==TREE ? f.p.area : 65536)+32768>>16)
+			var got = 0
+			if near>0 {
+				let n = _near(f, s, i, near, places)
+				if n<near&&order!=TREE { _say(f, FEW, s.kind, n, near) }
+				got += n*(equal ? players : 1)
+			}
+			if far>0 { got += equal ? _far(f, s, i, far)*players : _far(f, s, i, far*players) }
+			for _ in 0..s.middle {
+				if _put_all(f, s.kind, long(f.l.fold.wide)<<15, long(f.l.fold.high)<<15, false, s.owner, i, true, true, 3, true) { got += 1 }
+			}
+			if got>0 { _say(f, COUNT, s.kind, got, 0) }
+		}
+	}
+}
+
+// Where the n-th thing near a base goes, from the start.
+fn _beside_base(f: _Fill, s: FillSort, n, placed: int, places: [FillPlace]) -> map_ground.MapPlace {
+	let ring = long(f.p.base+1)<<16
+	var off = map_ground.MapPlace { x: 0, y: 0 }
+	if n<s.placed&&s.sort!=TREE { off = _turned(f, places[s.places+n].x, places[s.places+n].y, f.p.turn) } else {
+		let r = ring+map_shape.chance(_next(f))*4
+		off = _turned(f, r, 0, _below(f, 65536))
+	}
+	if s.sort!=MINE||f.types[s.kind].wide!=1||n==0||placed==0 { return off }
+	// a row of minerals: next to the last one
+	let first = s.placed>0 ? places[s.places] : FillPlace { x: ring, y: 0, radius: 0 }
+	let from = _turned(f, first.x, first.y, f.p.turn)
+	let along = _turned(f, long(n)<<16, 0, 16384+_bearing(f, from.x, from.y))
+	return map_ground.MapPlace { x: from.x+along.x/2, y: from.y+along.y/2 }
+}
+
+fn _near(f: _Fill, s: FillSort, from, count: int, places: [FillPlace]) -> int {
+	let loose = s.sort==TREE // trees stand close to each other
+	let m = f.l.fold
+	let start = f.starts[0]
+	var placed = 0
+	for n in 0..count {
+		let off = _beside_base(f, s, n, placed, places)
+		var ok = false
+		if m.kind!=map_ground.NONE {
+			ok = _put_all(f, s.kind, start.x+off.x, start.y+off.y, false, s.owner, from, !loose, !loose, 4, false)
+			if m.kind==map_ground.TURN_N {
+				for a in 1..8 {
+					if ok { break }
+					let o = _turned(f, off.x, off.y, a*8192)
+					ok = _put_all(f, s.kind, start.x+o.x, start.y+o.y, false, s.owner, from, !loose, !loose, 3, false)
+				}
+			}
+		} else {
+			ok = true
+			let o = _turned(f, off.x, off.y, -f.p.turn)
+			for k in 0..len(f.starts) {
+				let p = _for_player(f, k, o.x, o.y)
+				let spot = _find(f, s.kind, p.x, p.y, !loose, !loose, 4)
+				if spot.found { _put(f, s.kind, s.owner, from, spot) } else { ok = false }
+			}
+		}
+		if ok { placed += 1 }
+	}
+	return placed
+}
+
+fn _away(f: _Fill, x, y, least: long) -> bool = all(f.starts, s => map_noise.far(x-s.x, y-s.y)>=least)
+
+fn _first_part(f: _Fill, x, y: long) -> bool {
+	return f.l.fold.kind==map_ground.NONE||map_ground.part_of(f.l.fold, map_ground.MapPlace { x, y })==0
+}
+
+// One thing for each player, or a single one where players are not equal.
+fn _one(f: _Fill, s: FillSort, from: int, x, y: long, apart: bool, radius: int) -> _Spot {
+	if f.l.fold.kind!=map_ground.NONE {
+		return _Spot { found: _put_all(f, s.kind, x, y, false, s.owner, from, false, apart, radius, false), cx: 0, cy: 0, x, y }
+	}
+	let spot = _find(f, s.kind, x, y, false, apart, radius)
+	if spot.found { _put(f, s.kind, s.owner, from, spot) }
+	return spot.found ? spot : _Spot { found: false, cx: 0, cy: 0, x, y }
+}
+
+// Far from bases, by chance; camps have some more of the kind, and forests grow around a tree.
+fn _far(f: _Fill, s: FillSort, from, count: int) -> int {
+	let m = f.l.fold
+	let equal = m.kind!=map_ground.NONE
+	let tree = s.sort==TREE
+	var placed = 0
+	for _ in 0..count*60+60 {
+		if placed>=count { break }
+		let x = (long(1+_below(f, m.wide-2))<<16)+32768
+		let y = (long(1+_below(f, m.high-2))<<16)+32768
+		if !_first_part(f, x, y)||!_away(f, x, y, f.p.near+131072) { continue }
+		if tree {
+			let b = f.biomes[int(y>>16)*m.wide+int(x>>16)]
+			if b!=map_shape.FOREST&&b!=map_shape.SWAMP&&!(b==map_shape.GRASS&&_below(f, 4)==0)&&!(b==map_shape.SNOW&&_below(f, 3)==0) { continue }
+		} else if !_near_way(f, int(x>>16), int(y>>16)) { continue }
+		let first = _one(f, s, from, x, y, !tree, 1)
+		if first.found { placed += 1 }
+		if tree&&placed<count {
+			for _ in 0..2+_below(f, 6) {
+				if placed>=count { break }
+				let tx = first.x+(long(_below(f, 5)-2)<<16)
+				let ty = first.y+(long(_below(f, 5)-2)<<16)
+				if _first_part(f, tx, ty)&&_one(f, s, from, tx, ty, false, 0).found { placed += 1 }
+			}
+		}
+		if s.sort!=CREEP { continue }
+		var mate = 0
+		while mate<1+_below(f, 2) { // asked anew each time
+			if equal { _put_all(f, s.kind, x+(long(mate+1)<<16)*4/5, y, false, s.owner, from, false, false, 1, false) }
+			mate += 1
+		}
+	}
+	return placed
+}
+
+// --- Fields ------------------------------------------------------------------------------------------------------------------------------------
+
+fn _field(f: _Fill, resource, radius: int, x, y: long) {
+	push(f.out, FillEvent { what: FIELD, kind: resource, owner: 0, from: radius, cx: 0, cy: 0, x: x>>16, y: y>>16, gone: false })
+}
+
+// Whether three quarters of a field here are free ground.
+fn _good_field(f: _Fill, x, y, radius: int) -> bool {
+	let m = f.l.fold
+	var good = 0
+	var all_of = 0
+	for j in max(y-radius, 0)..min(y+radius+1, m.high) {
+		for i in max(x-radius, 0)..min(x+radius+1, m.wide) {
+			if (i-x)*(i-x)+(j-y)*(j-y)>radius*radius { continue }
+			all_of += 1
+			if f.dry[j*m.wide+i]&&f.taken[j*m.wide+i]!=TAKEN { good += 1 }
+		}
+	}
+	return all_of>0&&good*4>=all_of*3
+}
+
+fn _field_spot(f: _Fill, x, y: long, radius: int) -> _Spot {
+	for r in 0..7 {
+		for dy in -r..r+1 {
+			var dx = -r
+			while dx<=r {
+				let cx = int(x>>16)+dx
+				let cy = int(y>>16)+dy
+				if map_join.inside(f.l, cx, cy)&&_near_way(f, cx, cy)&&_good_field(f, cx, cy, radius) {
+					return _Spot { found: true, cx, cy, x: long(cx)<<16, y: long(cy)<<16 }
+				}
+				dx += abs(dy)==r||r==0 ? 1 : 2*r
+			}
+		}
+	}
+	return _nowhere()
+}
+
+// Around what makes the resource (`spawns` has pairs of a resource and a FillType), near bases and far from them.
+fn _fields(f: _Fill, d: FillField, places: [FillPlace], spawns: [int]) {
+	let m = f.l.fold
+	let equal = m.kind!=map_ground.NONE
+	for i in 0..len(spawns)/2 {
+		if spawns[2*i]!=d.resource { continue }
+		for k in 0..len(f.out) { if f.out[k].what==PUT&&f.out[k].kind==spawns[2*i+1] { _field(f, d.resource, d.radius, f.out[k].x, f.out[k].y) } }
+	}
+	let near = map(range(d.places, d.places+d.placed), i => places[i])
+	if d.near!=0 {
+		let o = _turned(f, long(f.p.base+d.radius+2)<<16, 0, _below(f, 65536))
+		push(near, FillPlace { x: o.x, y: o.y, radius: d.radius })
+	}
+	for one in near {
+		let o = _turned(f, one.x, one.y, f.p.turn)
+		let s = _field_spot(f, f.starts[0].x+o.x, f.starts[0].y+o.y, one.radius)
+		if !s.found { continue }
+		let back = _turned(f, o.x, o.y, -f.p.turn)
+		for k in 0..len(f.starts) {
+			let q = equal ? _image(f, k, map_ground.MapPlace { x: s.x, y: s.y }) : _for_player(f, k, back.x, back.y)
+			_field(f, d.resource, one.radius, q.x, q.y)
+		}
+	}
+	let r = d.far_radius
+	var made = 0
+	for _ in 0..200 {
+		if made>=d.far { break }
+		let x = long(r+1+_below(f, max(1, m.wide-2*r-2)))<<16
+		let y = long(r+1+_below(f, max(1, m.high-2*r-2)))<<16
+		if !_first_part(f, x, y)||!_away(f, x, y, f.p.near) { continue }
+		let s = _field_spot(f, x, y, r)
+		if !s.found { continue }
+		for k in 0..(equal ? len(f.starts) : 1) {
+			let q = _image(f, k, map_ground.MapPlace { x: s.x, y: s.y })
+			_field(f, d.resource, r, q.x, q.y)
+		}
+		made += 1
+	}
+}
+
+// --- What is in the way ------------------------------------------------------------------------------------------------------------------------
+
+// Removes things of nobody that shut a base in, and all like them.
+fn clear_ways(l: map_join.MapLand, types: [FillType], starts: [map_ground.MapPlace], things: [FillEvent]) -> bool {
+	let m = l.fold
+	map_join.renew(l)
+	let bare = copy(l.open)
+	for _ in 0..24 {
+		let kept = _covered(l, types, things)
+		for i in 0..len(bare) { l.open[i] = bare[i]&&kept[i]==0 }
+		let from = _nearest_open(l, starts[0], 8)
+		let seen = map_join.reached(l, from%m.wide, from/m.wide)
+		var to = -1
+		for k in 1..len(starts) {
+			let s = _nearest_open(l, starts[k], 8)
+			if to<0&&!seen[s] { to = s }
+		}
+		for i in 0..len(bare) { l.open[i] = bare[i] }
+		if to<0 { return true }
+		let hit = array(len(bare), false)
+		for i in map_join.cheapest(l, from, to, kept) { for j in map_join.alike(m, i%m.wide, i/m.wide) { hit[j] = true } }
+		var gone = 0
+		for k in 0..len(things) {
+			let t = things[k]
+			if t.what!=PUT||t.gone||t.owner>0||!types[t.kind].building||!any(_cells(m, types[t.kind], t), i => hit[i]) { continue }
+			things[k].gone = true
+			gone += 1
+		}
+		if gone==0 { return false }
+	}
+	return true
+}
+
+// 1 on cells of buildings of nobody, 2 on those of players.
+fn _covered(l: map_join.MapLand, types: [FillType], things: [FillEvent]) -> [u8] {
+	let out: [u8] = array(len(l.cells), 0)
+	for t in things {
+		if t.what!=PUT||t.gone||!types[t.kind].building { continue }
+		let what = t.owner>0 ? 2 : 1
+		for i in _cells(l.fold, types[t.kind], t) { out[i] = max(int(out[i]), what) }
+	}
+	return out
+}
+
+// For each pair of starts, 0 and 1, 0 and 2 to the last, whether one can be reached from the other through ground that can be dug.
+fn dug_ways(l: map_join.MapLand, starts: [map_ground.MapPlace], things: [FillBlock]) -> [bool] {
+	map_join.renew(l)
+	let m = l.fold
+	for t in things {
+		for y in max(t.y, 0)..min(t.y+t.high, m.high) { for x in max(t.x, 0)..min(t.x+t.wide, m.wide) { l.open[y*m.wide+x] = false } }
+	}
+	let out: [bool] = []
+	for a in 0..len(starts) {
+		let from = _nearest_open(l, starts[a], 8)
+		let seen = map_join.reached(l, from%l.fold.wide, from/l.fold.wide)
+		for b in a+1..len(starts) { push(out, seen[_nearest_open(l, starts[b], 6)]) }
+	}
+	return out
+}
+
+fn _cells(m: map_ground.MapFold, t: FillType, at: FillEvent) -> [int] {
+	let out: [int] = []
+	for y in max(at.cy, 0)..min(at.cy+t.high, m.high) { for x in max(at.cx, 0)..min(at.cx+t.wide, m.wide) { push(out, y*m.wide+x) } }
+	return out
+}
+
+fn _nearest_open(l: map_join.MapLand, p: map_ground.MapPlace, radius: int) -> int {
+	let w = l.fold.wide
+	let x = int(p.x>>16)
+	let y = int(p.y>>16)
+	for r in 0..radius+1 {
+		for j in y-r..y+r+1 { for i in x-r..x+r+1 { if max(abs(i-x), abs(j-y))==r&&map_join.inside(l, i, j)&&l.open[j*w+i] { return j*w+i } } }
+	}
+	return y*w+x
+}
+
+// --- Roads and lands ---------------------------------------------------------------------------------------------------------------------------
+
+// Pairs of places, each joined with the two nearest to it.
+fn neighbours(places: [map_ground.MapPlace]) -> [int] {
+	let n = len(places)
+	let joined = array(n*n, false)
+	for a in 0..n {
+		var last: long = -1
+		var last_b = -1
+		for _ in 0..min(2, n-1) {
+			var best: long = 9223372036854775807
+			var best_b = -1
+			for b in 0..n {
+				let d = map_noise.far(places[a].x-places[b].x, places[a].y-places[b].y)
+				if b==a||d<last||d==last&&b<=last_b||d>=best { continue }
+				best = d
+				best_b = b
+			}
+			last = best
+			last_b = best_b
+			joined[min(a, best_b)*n+max(a, best_b)] = true
+		}
+	}
+	let out: [int] = []
+	for i in 0..n*n {
+		if !joined[i] { continue }
+		push(out, i/n)
+		push(out, i%n)
+	}
+	return out
+}
+
+// Lands around homes, `each` for a player: the number of the land of each cell, -1 for water and walls, and at the end how many lands there are.
+fn lands(m: map_ground.MapFold, cells: [u8], seed: u64, starts: [map_ground.MapPlace], each: int) -> [int] {
+	var random = seed^0x4e6e0123
+	let homes = copy(starts)
+	let apart = long(max(6, min(m.wide, m.high)/6))<<16
+	var n = 0
+	for _ in 0..400 {
+		if n>=each-1 { break }
+		random = map_shape.next(random)
+		let x = (long(2+map_shape.below(random, max(1, m.wide-4)))<<16)+32768
+		random = map_shape.next(random)
+		let y = (long(2+map_shape.below(random, max(1, m.high-4)))<<16)+32768
+		let p = map_ground.MapPlace { x, y }
+		if m.kind!=map_ground.NONE&&map_ground.part_of(m, p)!=0 { continue }
+		if any(homes, q => map_noise.far(p.x-q.x, p.y-q.y)<apart) { continue }
+		for k in 0..(m.kind==map_ground.NONE ? 1 : m.n) { push(homes, map_ground.image(m, k, p)) }
+		n += 1
+	}
+	push(homes, map_ground.MapPlace { x: long(m.wide)<<15, y: long(m.high)<<15 })
+	while len(homes)>52 { pop(homes) }
+	let out = map(range(0, len(cells)), i => cells[i]==map_shape.WATER||cells[i]==map_shape.WALL ? -1 : _home(homes, map_ground.middle(i%m.wide, i/m.wide)))
+	push(out, len(homes))
+	return out
+}
+
+fn _home(homes: [map_ground.MapPlace], p: map_ground.MapPlace) -> int {
+	var best: long = 9223372036854775807
+	var at = 0
+	for i in 0..len(homes) {
+		let d = map_noise.far(p.x-homes[i].x, p.y-homes[i].y)
+		if d<best {
+			best = d
+			at = i
+		}
+	}
+	return at
+}
+
+test "players get the same" {
+	for kind in [map_ground.POINT, map_ground.TURN_4] {
+		let m = map_ground.MapFold { kind, n: kind==map_ground.POINT ? 2 : 4, wide: 40, high: 40, exact: true }
+		let cells: [u8] = array(1600, map_shape.OPEN)
+		let levels: [u8] = array(1600, 0)
+		let biomes: [u8] = array(1600, map_shape.FOREST)
+		let l = map_join.land(m, map_join.MapFooting { smooth: false, steepest: 0, digs: false }, [], cells, levels, [])
+		let first = map_ground.middle(8, 8)
+		let starts = map(range(0, m.n), k => map_ground.image(m, k, first))
+		let plan = FillPlan { seed: 7, base: 5, near: 14<<16, turn: 0, trees: 65536, riches: 65536, area: 65536, steepest: 0, anywhere: false }
+		let types = [
+			FillType { building: true, wide: 3, high: 3, yard: false }, FillType { building: false, wide: 0, high: 0, yard: false },
+			FillType { building: true, wide: 1, high: 1, yard: false }
+		]
+		let items = [FillItem { kind: 0, count: 1, x: 0, y: 0 }, FillItem { kind: 1, count: 4, x: 196608, y: 196608 }]
+		let sorts = [FillSort { kind: 2, sort: TREE, owner: 0, near: 6, far: 20, middle: 0, places: 0, placed: 0 }]
+		let field = FillField { resource: 1, places: 0, placed: 0, radius: 3, near: 1, far: 1, far_radius: 2 }
+		let made = fill(l, plan, types, starts, [], biomes, items, sorts, [], [field], [])
+		let trees = filter(made, e => e.what==PUT&&e.kind==2)
+		assert len(filter(made, e => e.what==PUT&&e.kind==0))==m.n&&len(filter(made, e => e.what==PUT&&e.kind==1))==4*m.n
+		assert len(trees)>0&&len(trees)%m.n==0
+		assert len(filter(made, e => e.what==FIELD))%m.n==0
+		assert clear_ways(l, types, starts, made)
+	}
+}
+
+test "trees between bases go" {
+	let m = map_ground.MapFold { kind: map_ground.POINT, n: 2, wide: 20, high: 6, exact: true }
+	let cells: [u8] = array(120, map_shape.OPEN)
+	let levels: [u8] = array(120, 0)
+	let l = map_join.land(m, map_join.MapFooting { smooth: false, steepest: 0, digs: false }, [], cells, levels, [])
+	let things = map(range(0, 12), i => FillEvent {
+		what: PUT, kind: 0, owner: 0, from: 0, cx: i<6 ? 7 : 12, cy: i%6, x: 0, y: 0, gone: false
+	})
+	assert clear_ways(l, [FillType { building: true, wide: 1, high: 1, yard: false }], [map_ground.middle(2, 2), map_ground.middle(17, 3)], things)
+	let gone = len(filter(things, t => t.gone))
+	assert gone==2||gone==4 // the way may turn between the rows
+}
+
+test "places are joined and lands are found" {
+	let at = map([0, 1, 2, 10], x => map_ground.MapPlace { x: long(x)<<16, y: 0 })
+	let pairs = neighbours(at)
+	assert len(pairs)==10&&pairs[0]==0&&pairs[1]==1&&pairs[8]==2&&pairs[9]==3
+	let m = map_ground.MapFold { kind: map_ground.POINT, n: 2, wide: 30, high: 30, exact: true }
+	let cells: [u8] = map(range(0, 900), i => i<30 ? map_shape.WATER : map_shape.OPEN)
+	let lands_of = lands(m, cells, 5, [map_ground.middle(4, 4), map_ground.middle(25, 25)], 3)
+	assert lands_of[3]==-1&&lands_of[4*30+4]==0
+	assert lands_of[25*30+25]==1
+	assert lands_of[900]==7
+}

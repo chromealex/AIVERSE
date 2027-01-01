@@ -1,0 +1,131 @@
+// A clock of ticks for a world (engine/fledge/Calendar.h): days of 1440 minutes, weekdays, shifts of work that may go over midnight, sleep, needs, and errands that some people have once a day. Whole
+// numbers only, and everything follows from the tick and what the caller saved.
+use chances
+
+const DAY = 1440
+const DAY_LONG: long = 1440
+
+// `ticks` of a day, `start` minute at tick 0, `first` weekday (0 is the first working day), `days` of work in a week.
+value struct DayClock {
+	ticks: u32
+	start, first, days: int
+}
+
+value struct DayShift {
+	from, to: int
+}
+
+value struct DayErrand {
+	person: long
+	due: int
+	started: bool
+}
+
+fn weekday(day: long, first: int) -> int = int(((day+first)%7+7)%7)
+
+// Since minute 0 of day 0. In two parts, so that long matches do not go past the end of the numbers.
+fn minutes(tick: u64, c: DayClock) -> long {
+	let ticks = u64(max(c.ticks, 1))
+	return long(tick/ticks)*DAY_LONG+long(tick%ticks*1440/ticks)+c.start
+}
+
+// The day; minute + 4096 * weekday goes to `out`.
+fn at(tick: u64, c: DayClock, out: [long]) {
+	let m = minutes(tick, c)
+	out[0] = m/DAY_LONG
+	out[1] = m%DAY_LONG
+	out[2] = weekday(out[0], c.first)
+}
+
+// The first tick at which the clock shows a minute.
+fn tick_of(minute: long, c: DayClock) -> u64 {
+	let since = max(minute-c.start, 0)
+	let ticks = u64(max(c.ticks, 1))
+	return u64(since/DAY_LONG)*ticks+(u64(since%DAY_LONG)*ticks+1439)/1440
+}
+
+fn overnight(s: DayShift) -> bool = s.from>s.to
+fn length(s: DayShift) -> int = overnight(s) ? DAY-s.from+s.to : s.to-s.from
+
+// After midnight it is still the shift of the day before.
+fn day_of(day: long, minute: int, s: DayShift) -> long = overnight(s)&&minute<s.to ? day-1 : day
+
+// With `rotating` the days off are different for each person.
+fn works(day, person: long, rotating: bool, c: DayClock) -> bool {
+	let d = weekday(day, c.first)
+	return (rotating ? int((d+(person%7+7)%7)%7) : d)<max(0, min(7, c.days))
+}
+
+fn on_shift(day: long, minute: int, s: DayShift, person: long, rotating: bool, c: DayClock) -> bool {
+	if s.from==s.to { return false }
+	let end = s.from+length(s)
+	return minute>=s.from-DAY&&minute<end-DAY&&works(day-1, person, rotating, c)||minute>=s.from&&minute<end&&works(day, person, rotating, c)
+}
+
+// 0 on a shift, -1 if there is none in `horizon` days.
+fn until_shift(day: long, minute: int, s: DayShift, person: long, rotating: bool, c: DayClock, horizon: int) -> long {
+	if on_shift(day, minute, s, person, rotating, c) { return 0 }
+	if s.from==s.to { return -1 }
+	for i in 0..horizon+1 {
+		let start = long(i)*DAY_LONG+s.from
+		if start>=minute&&works(day+i, person, rotating, c) { return start-minute }
+	}
+	return -1
+}
+
+// Minutes until bedtime, 0 while asleep. After a shift over midnight somebody sleeps `rest` minutes.
+fn awake(minute: int, s: DayShift, wake, sleep, rest: int) -> int {
+	if overnight(s) { return minute<s.to+rest ? 0 : max(0, sleep-minute) }
+	return minute>=wake&&minute<sleep ? sleep-minute : 0
+}
+
+// Thousandths of the period since a need was met.
+fn need(now, had, period: long, cap: int) -> int = period<=0 ? cap : int(max(0, min((now-had)*1000/period, long(cap))))
+
+fn most(urgency: [int], least: int) -> int {
+	var best = -1
+	for i in 0..len(urgency) { if urgency[i]>=least&&(best<0||urgency[i]>urgency[best]) { best = i } }
+	return best
+}
+
+// Draws who has an errand today: one of `one_in`, at a minute from `from` to `to`; what would be over by now is left out.
+fn draw(chance: [long], minute: int, people: long, one_in, from, to: int) -> [DayErrand] {
+	let out: [DayErrand] = []
+	let n: long = max(one_in, 1)
+	let low = min(from, to)
+	let high = max(from, to)
+	let wide = long(high)-low+1
+	let g = chances.stream(chance)
+	let whose = chances.die(n)
+	let when = chances.die(wide)
+	for i in 0..people {
+		if !chances.zero(g, whose) { continue }
+		let due = low+int(chances.drawn(g, when))
+		if due>=minute { push(out, DayErrand { person: i, due, started: false }) }
+	}
+	chances.keep(chance, g)
+	return out
+}
+
+fn ready(pending: [DayErrand], minute, active, today, per_day, at_once: int) -> [int] {
+	let out: [int] = []
+	let room = min(at_once-active, per_day-today)
+	if room<=0 { return out }
+	for i in 0..len(pending) {
+		if pending[i].started||pending[i].due>minute { continue }
+		push(out, i)
+		if len(out)==room { break }
+	}
+	return out
+}
+
+test "clock" {
+	let c = DayClock { ticks: 1000, start: 480, first: 0, days: 5 }
+	let out = array(3, long(0))
+	at(5700, c, out)
+	assert out[0]==6&&out[1]==48&&out[2]==6
+	assert tick_of(minutes(4321, c), c)<=4321
+	let night = DayShift { from: 1320, to: 360 }
+	assert length(night)==480&&on_shift(5, 100, night, 0, false, c)&&!on_shift(5, 1400, night, 0, false, c)
+	assert until_shift(5, 1400, night, 0, false, c, 8)==1440+1360&&awake(720, night, 480, 1320, 360)==600
+}

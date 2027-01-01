@@ -2,7 +2,7 @@
 //
 // Every voice is a closed-form function of the note's local sample index: oscillator phase, pitch drop, vibrato,
 // envelope and noise are computed analytically (no running phase, no filter state). That makes each output frame
-// independent of the others, so the same body runs on the CPU (this file, the reference) and on the GPU
+// independent of the others, so the same body runs on the CPU (engine/fledge/sound.fdg, the reference) and on the GPU
 // (GpuNoteRender.h, one thread per frame) and the two agree within a stated tolerance.
 //
 // Notes are bucketed into blocks of kNoteBlockFrames frames (CSR: blockOffsets / blockNotes, in note order). Both
@@ -10,6 +10,7 @@
 //
 // Presentation only: audio never reaches the simulation, so this stays float in both numeric modes.
 #pragma once
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -52,8 +53,8 @@ struct Score {
     std::vector<Note> notes;
 };
 
-// Frames the note sounds for (gate + release, clipped to the score).
-uint32_t noteSpan(const Score& s, const Note& n);
+// Frames each note sounds for (gate + release, clipped to the score).
+std::vector<uint32_t> noteSpans(const Score& s);
 
 // CSR bucket of note indices per block of kNoteBlockFrames frames; notes listed in ascending index order.
 struct NoteBlocks {
@@ -69,8 +70,26 @@ bool validateScore(const Score& s, std::string& error);
 std::vector<float> renderScore(const Score& s);
 std::vector<float> renderScore(const Score& s, const NoteBlocks& blocks);
 
-// The per-frame body shared in spirit with the GPU kernel (exposed for tests).
-void renderFrame(const Score& s, const NoteBlocks& blocks, uint32_t frame, float& left, float& right);
+// Only `count` frames from `first` on; nothing for a range outside the score.
+std::vector<float> renderFrames(const Score& s, const NoteBlocks& blocks, uint32_t first, uint32_t count);
+
+// How far a note turns in a frame, where 2^32 is one turn. Products of it wrap, so late frames and the ends of chunks
+// lose nothing. The error of the pitch is at most sampleRate / 2^33 Hz.
+uint32_t phaseIncrement(float freq, int sampleRate);
+
+// An Instrument as the kernel reads it (std430, 112 bytes). The strengths of the partials are computed once, 1 together
+// and zero above the partial count, so both sides use the same bits.
+struct alignas(16) PackedInstrument {
+    std::array<float, 4> adsr{};      // attack, decay, sustain, release
+    std::array<float, 4> motion{};    // pitchDrop, dropTime, vibratoRate, vibratoDepth
+    std::array<float, 4> mix{};       // noise, volume, partial step (1 or 2), partial count
+    std::array<float, 16> amps{};     // amplitude of partial k (index k - 1, step applied)
+};
+static_assert(sizeof(PackedInstrument) == 112);
+std::vector<PackedInstrument> packInstruments(const std::vector<Instrument>& list);
+
+// Adds everything after loopFrames to the start (seamless loop) and gives loopFrames * 2 values.
+std::vector<float> foldLoop(const std::vector<float>& stereo, uint32_t loopFrames);
 
 // Peak-normalise to `peak` (0 = leave) and convert to 16-bit interleaved PCM.
 std::vector<int16_t> toPcm16(const std::vector<float>& stereo, float peak);

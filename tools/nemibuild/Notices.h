@@ -1,4 +1,5 @@
 #pragma once
+#include "apps/editor/fledge/BuildFiles.h"
 #include <algorithm>
 #include <cctype>
 #include <filesystem>
@@ -24,13 +25,7 @@ inline void collectProjectNotices(const std::filesystem::path& project,
             continue;
         }
         if (!it->is_regular_file() || it->is_symlink()) continue;
-        std::string upper = name;
-        std::transform(upper.begin(), upper.end(), upper.begin(), [](unsigned char c) { return char(std::toupper(c)); });
-        auto legalName = [&](const std::string& base) {
-            return upper == base || upper.rfind(base + ".", 0) == 0 || upper.rfind(base + "-", 0) == 0 || upper.rfind(base + "_", 0) == 0;
-        };
-        if (legalName("LICENSE") || legalName("LICENCE") || legalName("COPYING") || legalName("NOTICE") ||
-            legalName("OFL") || legalName("LICENSES") || legalName("NOTICES") || upper == "THIRD_PARTY_NOTICES.TXT") files.push_back(it->path());
+        if (fledge::isNotice(name)) files.push_back(it->path());
     }
     std::sort(files.begin(), files.end());
     std::string text = "Game asset and native-module notices supplied with this project.\n";

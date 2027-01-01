@@ -1,0 +1,118 @@
+use game/game
+use game/game_core
+use game/heat_ecs
+use game/heat_field
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/physis_environment
+use game/pools
+use game/vec
+
+fn step() -> f32 = 0.45
+fn head() -> f32 = 1.8
+fn deep() -> f32 = 0.45
+
+struct Area__HeatMap {
+	x: int
+	y: int
+	w: int
+	h: int
+}
+
+fn _first(g: game.Game, c: heat_field.HeatConfig, k: int, o: f32) -> int {
+	return max(int(math.ceil((f32(k)-o)/c.cell-0.5)), 0)
+}
+
+fn _last(g: game.Game, c: heat_field.HeatConfig, k: int, o: f32, n: int) -> int {
+	return min(n, int(math.ceil((f32(k+1)-o)/c.cell-0.5)))
+}
+
+fn update_walls(g: game.Game) {
+	let g_ = game_core.state(g).grid
+	if g_.surf!=none {
+		return
+	}
+	// planets: no walls of heat yet
+	for i in 0..len(g.heat_volume.owner) {
+		if i>=len(g.heat_volume.owner) { break }
+		let v = pools.at(g.heat_volume, i)
+		if !v.walls||v.seen==outside.heat_field_version(v.field) {
+			continue
+		}
+		v.seen = outside.heat_field_version(v.field)
+		let a = area_of(v)
+		let c = outside.heat_field_config(v.field)
+		let ox = f32(num.float(v.origin.x))
+		let oz = f32(num.float(v.origin.z))
+		if len(v.stopped)!=a.w*a.h {
+			pairs.assign(v.stopped, a.w*a.h, 0)
+		}
+		for cy in 0..a.h {
+			for cx in 0..a.w {
+				if !map_grid.inside(g_, a.x+cx, a.y+cy) {
+					continue
+				}
+				let ground = f32(map_grid.level_at(g_, a.x+cx, a.y+cy))*f32(num.float(game_core.rules(g).level_height))
+				var bad = 0
+				var all_ = 0
+				for z in _first(g, c, a.y+cy, oz).._last(g, c, a.y+cy, oz, c.size[2]) {
+					for x in _first(g, c, a.x+cx, ox).._last(g, c, a.x+cx, ox, c.size[0]) {
+						all_ += 1
+						bad += !passes(v, x, z, ground) ? 1 : 0
+					}
+				}
+				let stop = bad*3>all_ ? 1 : 0
+				// a third of the cell in the way
+				let at = cy*a.w+cx
+				if stop!=v.stopped[at] {
+					map_grid.block(g_, a.x+cx, a.y+cy, 1, 1, stop-v.stopped[at])
+					v.stopped[at] = stop
+				}
+			}
+		}
+	}
+}
+
+fn area_of(v: heat_ecs.HeatVolume) -> Area__HeatMap {
+	let c = outside.heat_field_config(v.field)
+	let x = f32(num.float(v.origin.x))
+	let z = f32(num.float(v.origin.z))
+	let x0 = int(floor(x))
+	let z0 = int(floor(z))
+	return Area__HeatMap { x: x0, y: z0, w: int(math.ceil(x+f32(c.size[0])*c.cell))-x0, h: int(math.ceil(z+f32(c.size[2])*c.cell))-z0 }
+}
+
+fn weather2(g: game.Game, at: vec.V3, kelvin: [f32]) -> bool {
+	let air = physis_environment.new_environmental_response()
+	if !outside.physis_environment_environment_at(g, int(num.floored(at.x)), int(num.floored(at.z)), air) {
+		return false
+	}
+	kelvin[0] = f32(num.float(air.temperature))+273.15
+	return true
+}
+
+// Can a walker on the ground (y 0 of the map cell) pass this column of the volume?
+fn passes(v: heat_ecs.HeatVolume, x: int, z: int, ground: f32) -> bool {
+	let f = v.field
+	let cell = outside.heat_field_config(f).cell
+	let base = f32(num.float(v.origin.y))-ground
+	var deep: f32 = 0.0
+	for y in 0..outside.heat_field_config(f).size[1] {
+		let top = base+f32(y+1)*cell
+		if outside.heat_field_heat_field_at(f, x, y, z)==0 {
+			continue
+		}
+		if outside.heat_field_solid(f, x, y, z) {
+			deep = 0.0
+			// a floor of ice over the water carries
+			if top>step()&&base+f32(y)*cell<head() {
+				return false
+			}
+		} else if base+f32(y)*cell<head() {
+			deep += cell
+		}
+	}
+	return deep<deep()
+}

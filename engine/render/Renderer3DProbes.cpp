@@ -11,6 +11,7 @@
 #include "CameraCaptureViews.h"
 #include "ModelVisibility.h"
 #include "ReflectionProbeShaders.h"
+#include "shaders/generated/probe_filter.h"
 #include <chrono>
 #include <cstring>
 
@@ -77,9 +78,9 @@ bool ReflectionProbePass::initPasses(Renderer3D& r) {
     gfx::BufferDesc bd; bd.data = v; bd.size = sizeof v; bd.label = "reflection probe filter triangle";
     probeFilterVB_ = r.dev_->createBuffer(bd);
     gfx::ShaderDesc sd;
-    sd.glslVertex = reflection_probe::kPrefilterVS;
-    sd.glslFragment = reflection_probe::kPrefilterFS;
-    sd.msl = reflection_probe::kPrefilterMSL;
+    sd.glslVertex = probe_filter::kVertex;
+    sd.glslFragment = probe_filter::kFragment;
+    sd.msl = probe_filter::kMetal;
     sd.textureSlots = 6; sd.uniformSlots = 1;
     sd.label = "reflection probe GGX prefilter";
     probeFilterShader_ = r.dev_->createShader(sd);

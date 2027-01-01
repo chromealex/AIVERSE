@@ -13,7 +13,7 @@ namespace nemi::physis {
 enum class StormKind : std::uint8_t { Hurricane = 0, Tornado = 1, MeasuredHurricane = 2 };
 
 struct StormEvent {
-    StormKind kind = StormKind::Hurricane;
+    // The numbers come first, in the order of tornado.fdg.
     Vec3 center{};                   // Fixed world metres
     Vec3 driftPerTick{};             // Fixed metres per committed climate tick
     Real eyeRadiusMeters = Real::fromInt(200);
@@ -26,6 +26,7 @@ struct StormEvent {
     Real pressureDrop = Real::fromInt(30);  // positive hPa decrease
     std::uint64_t startTick = 0;
     std::uint32_t durationTicks = 0;         // zero = indefinite
+    StormKind kind = StormKind::Hurricane;
     bool clockwise = false;
     bool enabled = true;
 };
@@ -41,85 +42,23 @@ inline bool stormActive(const StormEvent& event, std::uint64_t tick) {
                                        event.durationTicks);
 }
 
-// Share of the peak wind of a measured hurricane at `rings` radii of the peak:
-// calm in the eye, then the wind dies away as rings^-0.62. x^-0.62 between the
-// points of a table (error under 1 %); the outer fifth fades to still air.
-inline Real measuredHurricaneRing(Real rings, Real rimRings) {
-    const Real one = Real::fromInt(1);
-    if (rings <= one) return rings * rings * rings;
-    static constexpr struct { std::int32_t at16, value4096; } points[] = {
-        {16, 4096}, {18, 3807}, {20, 3567}, {24, 3186}, {28, 2895}, {32, 2665}, {40, 2321}, {48, 2073},
-        {64, 1734}, {80, 1510}, {96, 1349}, {128, 1128}, {160, 983}, {192, 877}, {256, 734}, {320, 639},
-        {384, 571}, {512, 478}, {640, 416}, {768, 371}, {1024, 311}, {1600, 236}};
-    constexpr std::size_t count = sizeof(points) / sizeof(points[0]);
-    const Real x = rings * 16;
-    Real value = Real::fromRatio(points[count - 1].value4096, 4096);
-    for (std::size_t i = 1; i < count; ++i)
-        if (x <= Real::fromInt(points[i].at16)) {
-            const Real k = (x - Real::fromInt(points[i - 1].at16)) / std::int64_t(points[i].at16 - points[i - 1].at16);
-            const Real a = Real::fromRatio(points[i - 1].value4096, 4096), b = Real::fromRatio(points[i].value4096, 4096);
-            value = a + (b - a) * k;
-            break;
-        }
-    const Real left = (one - rings / rimRings) * 5;
-    return left >= one ? value : value * fxMax(left, Real{});
+// The storm as the numbers of winds.fdg.
+inline void addStorm(WindRows& rows, const StormEvent& e) {
+    if (!stormActive(e, rows.tick)) return;
+    rows.storms.insert(rows.storms.end(), {e.center.x, e.center.y, e.center.z, e.eyeRadiusMeters, e.outerRadiusMeters, e.heightMeters,
+                                           e.tangentialWind, e.radialInflow, e.updraft, e.precipitationBoost, e.pressureDrop});
+    rows.words.insert(rows.words.end(), {std::int32_t(e.kind), e.clockwise ? 1 : 0});
 }
 
 inline StormInfluence stormContribution(const StormEvent& event,
                                          Vec3 position,
                                          std::uint64_t tick) {
-    StormInfluence out;
-    if (!stormActive(event, tick) ||
-        event.eyeRadiusMeters <= Real{} ||
-        event.outerRadiusMeters <= event.eyeRadiusMeters ||
-        event.heightMeters <= Real{}) return out;
-    const Vec3 delta = position - event.center;
-    const Real ax = fxAbs(delta.x), az = fxAbs(delta.z);
-    if (ax >= event.outerRadiusMeters || az >= event.outerRadiusMeters ||
-        fxAbs(delta.y) >= event.heightMeters) return out;
-    // Normalize before squaring to avoid Q47.16 overflow for wide hurricanes.
-    const Real normX = delta.x / event.outerRadiusMeters;
-    const Real normZ = delta.z / event.outerRadiusMeters;
-    const Real normalizedDistance = fxSqrt(normX * normX + normZ * normZ);
-    if (normalizedDistance >= Real::fromInt(1)) return out;
-    const Real distance = normalizedDistance * event.outerRadiusMeters;
-    const Real vertical = Real::fromInt(1) -
-        fxAbs(delta.y) / event.heightMeters;
-    const Real edgeWeight = fxClamp((event.outerRadiusMeters - distance) /
-                                      (event.outerRadiusMeters - event.eyeRadiusMeters),
-                                      Real{}, Real::fromInt(1));
-    const bool measured = event.kind == StormKind::MeasuredHurricane;
-    const Real ringWeight = measured ?
-        measuredHurricaneRing(distance / event.eyeRadiusMeters,
-                              event.outerRadiusMeters / event.eyeRadiusMeters) :
-        distance < event.eyeRadiusMeters ? distance / event.eyeRadiusMeters : edgeWeight;
-    const Real weatherWeight = fxClamp(Real::fromInt(1) -
-                                      distance / event.outerRadiusMeters,
-                                      Real{}, Real::fromInt(1)) * vertical;
-    // No rain inside half the radius of the fiercest wind: that is the eye.
-    const Real wall = measured ? fxClamp(distance * 2 / event.eyeRadiusMeters - Real::fromInt(1),
-                                         Real{}, Real::fromInt(1)) : Real::fromInt(1);
-    out.precipitationBoost = fxClamp(event.precipitationBoost, Real{},
-                                     Real::fromInt(1)) * weatherWeight * wall;
-    out.pressureOffset = -fxClamp(event.pressureDrop, Real{},
-                                  Real::fromInt(150)) * weatherWeight;
-    if (distance == Real{}) {
-        out.wind.y = fxClamp(event.updraft, Real{}, Real::fromInt(150)) * vertical;
-        return out;
-    }
-    const Vec2 radial = Vec2{delta.x, delta.z} / distance;
-    const Real tangential = fxClamp(event.tangentialWind, Real{},
-                                     Real::fromInt(200)) * ringWeight * vertical;
-    const Real inflow = fxClamp(event.radialInflow, Real{},
-                                 Real::fromInt(100)) * weatherWeight;
-    // Counter-clockwise around +Y by default; clockwise reverses swirl.
-    const Real direction = event.clockwise ? Real::fromInt(-1) : Real::fromInt(1);
-    out.wind.x = -radial.y * tangential * direction - radial.x * inflow;
-    out.wind.z = radial.x * tangential * direction - radial.y * inflow;
-    out.wind.y = fxClamp(event.updraft, Real{}, Real::fromInt(150)) *
-                 (event.kind == StormKind::Tornado ? edgeWeight : weatherWeight) *
-                 vertical;
-    return out;
+    WindRows rows;
+    rows.tick = tick;
+    addStorm(rows, event);
+    if (rows.storms.empty()) return {};
+    const auto out = fledge::stormAt<Real>(rows.storms, rows.words, position);
+    return {out.wind, out.rain, out.pressure};
 }
 
 // Read-only physical wind contribution; storms do not modify WindZone or physics.
@@ -127,22 +66,12 @@ template<class StormVisitor>
 inline StormInfluence stormsAtWith(const World& world, Vec3 position,
                                    std::uint64_t tick, StormVisitor&& visitStorms) {
     (void)world; // visitor supplies candidates; keeping World mirrors reference API.
-    StormInfluence total;
-    visitStorms([&](Entity, const StormEvent& event) {
-        const auto influence = stormContribution(event, position, tick);
-        total.wind = total.wind + influence.wind;
-        total.precipitationBoost += influence.precipitationBoost;
-        total.pressureOffset += influence.pressureOffset;
-    });
-    const auto maxSpeed = Real::fromInt(200);
-    total.wind.x = fxClamp(total.wind.x, -maxSpeed, maxSpeed);
-    total.wind.y = fxClamp(total.wind.y, -maxSpeed, maxSpeed);
-    total.wind.z = fxClamp(total.wind.z, -maxSpeed, maxSpeed);
-    total.precipitationBoost = fxClamp(total.precipitationBoost,
-                                       Real{}, Real::fromInt(1));
-    total.pressureOffset = fxClamp(total.pressureOffset,
-                                   Real::fromInt(-150), Real{});
-    return total;
+    WindRows rows;
+    rows.tick = tick;
+    visitStorms([&](Entity, const StormEvent& event) { addStorm(rows, event); });
+    if (rows.storms.empty()) return {};
+    const auto out = fledge::stormsAt<Real>(rows.storms, rows.words, position);
+    return {out.wind, out.rain, out.pressure};
 }
 
 inline StormInfluence stormsAt(const World& world, Vec3 position,
@@ -151,60 +80,73 @@ inline StormInfluence stormsAt(const World& world, Vec3 position,
         [&](auto&& callback) { world.eachExistingConst<StormEvent>(callback); });
 }
 
-inline Vec3 windWithStormsAt(const World& world, Vec3 position) {
+// All wind fields of the world in this tick: zones, shelters and storms.
+inline WindRows windRows(const World& world) {
     const auto* state = world.resourceConst<State>();
-    const Vec3 base = windAt(world, position);
-    if (!state) return base;
-    const Vec3 storm = stormsAt(world, position, state->tick).wind;
-    const Real cap = Real::fromInt(200);
-    return {fxClamp(base.x + storm.x, -cap, cap),
-            fxClamp(base.y + storm.y, -cap, cap),
-            fxClamp(base.z + storm.z, -cap, cap)};
+    WindRows rows = emptyWindRows(world, state ? state->tick : 0);
+    if (!state) return rows;
+    world.eachExistingConst<WindZone>([&](Entity, const WindZone& zone) { rows.add(zone); });
+    world.eachExistingConst<WindShelter>([&](Entity, const WindShelter& shelter) { rows.add(shelter); });
+    world.eachExistingConst<StormEvent>([&](Entity, const StormEvent& event) { addStorm(rows, event); });
+    return rows;
 }
 
-inline Forcing stormForcingAt(const World& world,
-                              const Cell& cell, std::uint64_t tick) {
-    Forcing result{};
+// The full wind at many points; still air without PHYSIS.
+inline void windsWithStorms(const World& world, const WindRows& rows, std::span<const Vec3> places, std::span<Vec3> out) {
+    std::fill(out.begin(), out.end(), Vec3{});
+    if (!world.resourceConst<State>()) return;
+    std::array<Vec3, kCellBlock> base;
+    for (std::size_t from = 0; from < places.size(); from += kCellBlock) {
+        const auto some = places.subspan(from, std::min(kCellBlock, places.size() - from));
+        for (std::size_t i = 0; i < some.size(); ++i) base[i] = cellWindAt(world, some[i]);
+        fledge::fullWinds<Real>(rows.fields(), std::span<const Vec3>(base).first(some.size()), some, out.subspan(from, some.size()));
+    }
+}
+
+inline Vec3 windWithStormsAt(const World& world, const WindRows& rows, Vec3 position) {
+    Vec3 out{};
+    windsWithStorms(world, rows, std::span(&position, 1), std::span(&out, 1));
+    return out;
+}
+inline Vec3 windWithStormsAt(const World& world, Vec3 position) { return windWithStormsAt(world, windRows(world), position); }
+
+// The middles of cells on their ground, in metres.
+inline void cellMiddles(const World& world, const ForcedCells& cells, std::span<Vec3> out) {
     const auto* state = world.resourceConst<State>();
-    if (!state) return result;
-    const auto side = std::int64_t(state->settings.cellSizeMeters);
-    const auto mx = std::int64_t(cell.x) * side + side / 2;
-    const auto mz = std::int64_t(cell.z) * side + side / 2;
+    const auto side = std::int64_t(state ? state->settings.cellSizeMeters : 0);
     // Fixed::fromInt converts to raw; prevent signed overflow on invalid maps.
     constexpr std::int64_t kMaxMetres =
         (std::numeric_limits<std::int64_t>::max() / kQ16One) / 2;
-    if (mx < -kMaxMetres || mx > kMaxMetres ||
-        mz < -kMaxMetres || mz > kMaxMetres) return result;
-    const Vec3 position{Real::fromInt(mx), cell.elevation, Real::fromInt(mz)};
-    const auto influence = stormsAt(world, position, tick);
-    result.pressureOffset = influence.pressureOffset;
-    // Climate's precipitation formula multiplies the humidity excess by 4;
-    // normalize authored storm intensity into that same forcing scale.
-    result.precipitationBoost = influence.precipitationBoost * 4;
-    // Physical storm wind is added by windWithStormsAt, not also to the
-    // slowly relaxing climate wind. Avoid double-applying storm velocity.
-    return result;
+    const auto middle = [&](std::int32_t at) { return Real::fromInt(std::clamp(std::int64_t(at) * side + side / 2, -kMaxMetres, kMaxMetres)); };
+    for (std::size_t i = 0; i < cells.cells.size(); ++i)
+        out[i] = {middle(cells.cells[i].x), cells.cells[i].elevation, middle(cells.cells[i].z)};
+}
+
+// What the storms add to the climate of cells. Their wind is added by windWithStormsAt,
+// not also to the slowly relaxing climate wind.
+inline void stormForcing(const World& world, const WindRows& rows, const ForcedCells& cells, std::span<Forcing> out) {
+    const auto* state = world.resourceConst<State>();
+    if (!state || rows.storms.empty()) return;
+    std::array<Vec3, kCellBlock> places;
+    cellMiddles(world, cells, places);
+    fledge::pushStorms<Real>(physisNumbers(out.data(), out.size()), rows.storms, rows.words, std::span<const Vec3>(places).first(out.size()));
 }
 
 // Moves tracks once after climate has consumed their previous-tick positions.
-inline void advanceStormTracks(World& world, std::uint64_t processedTick) {
-    world.eachExisting<StormEvent>([&](Entity, StormEvent& event) {
-        if (stormActive(event, processedTick))
-            event.center = event.center + event.driftPerTick;
-    });
-}
+void advanceStormTracks(World& world, std::uint64_t processedTick);
 
 // Single climate tick, including pressure/rain from storms, no physics step.
 inline void advanceEnvironmentWithStorms(World& world) {
     const auto* state = world.resourceConst<State>();
     if (!state) throw std::logic_error("PHYSIS not initialized");
     const auto tick = state->tick;
+    const auto storms = windRows(world);
     advanceClimateWithSurfaceAndForcing(world,
         [&](const Cell& cell) {
             return materialParametersAt(static_cast<const World&>(world), cell);
         },
-        [&](const Cell& cell, std::uint64_t time) {
-            return stormForcingAt(static_cast<const World&>(world), cell, time);
+        [&](const ForcedCells& cells, std::span<Forcing> more) {
+            stormForcing(static_cast<const World&>(world), storms, cells, more);
         });
     advanceStormTracks(world, tick);
 }

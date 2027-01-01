@@ -1,0 +1,383 @@
+// The images of a window. The back buffer is bottom-up as in GL and is put into them by a flipped blit, or by a compute pass that
+// also turns it: Android's compositor would otherwise turn every frame of a phone held sideways.
+use vk
+use vulkan/memory
+use vulkan/state as s
+use vulkan/timing
+
+const ANDROID = 3 // VulkanWindow::Kind
+const FREE_SIZE = 0xFFFFFFFF
+const PHASE_DRAWABLE = 1
+
+
+fn close(d: s.Device) {
+	if !d.has_swapchain { return }
+	vk.DeviceWaitIdle(d.dev)
+	for x in d.swap_done { vk.DestroySemaphore(d.dev, x, vk.null()) }
+	for x in d.swap_views { memory.destroy(d, s.T_VIEW, x) }
+	while len(d.swap_done)>0 { pop(d.swap_done) }
+	while len(d.swap_views)>0 { pop(d.swap_views) }
+	while len(d.swap_images)>0 { pop(d.swap_images) }
+	vk.DestroySwapchainKHR(d.dev, d.swapchain, vk.null())
+	d.swapchain = vk.null()
+	d.has_swapchain = false
+}
+
+// Display values as the back buffer has them, so UNORM. `exact`: only RGBA8, or null.
+fn _format(d: s.Device, exact: bool) -> ptr {
+	let m = s.scratch(d)
+	let count = vk.alloc(m, 4)
+	vk.GetPhysicalDeviceSurfaceFormatsKHR(d.gpu, d.surface, count, vk.null())
+	let n = int(vk.u32_at(count, 0))
+	if n==0 { return vk.null() }
+	let list = vk.array_SurfaceFormatKHR(m, n)
+	vk.GetPhysicalDeviceSurfaceFormatsKHR(d.gpu, d.surface, count, list)
+	for i in 0..int(vk.u32_at(count, 0)) {
+		let f = vk.at_SurfaceFormatKHR(list, i)
+		let is = vk.get_SurfaceFormatKHR_format(f)
+		if vk.get_SurfaceFormatKHR_colorSpace(f)!=vk.COLOR_SPACE_SRGB_NONLINEAR_KHR { continue }
+		if is==vk.FORMAT_R8G8B8A8_UNORM||is==vk.FORMAT_B8G8R8A8_UNORM&&!exact { return f }
+	}
+	if exact { return vk.null() }
+	if vk.get_SurfaceFormatKHR_format(list)==vk.FORMAT_UNDEFINED {
+		vk.SurfaceFormatKHR_format(list, vk.FORMAT_B8G8R8A8_UNORM)
+		vk.SurfaceFormatKHR_colorSpace(list, vk.COLOR_SPACE_SRGB_NONLINEAR_KHR)
+	}
+	return list
+}
+
+fn _mode(d: s.Device) -> int {
+	if d.vsync { return vk.PRESENT_MODE_FIFO_KHR }
+	let m = s.scratch(d)
+	let count = vk.alloc(m, 4)
+	vk.GetPhysicalDeviceSurfacePresentModesKHR(d.gpu, d.surface, count, vk.null())
+	let list = vk.alloc(m, (vk.u32_at(count, 0)+1)*4)
+	vk.GetPhysicalDeviceSurfacePresentModesKHR(d.gpu, d.surface, count, list)
+	var mode = vk.PRESENT_MODE_FIFO_KHR
+	for i in 0..int(vk.u32_at(count, 0)) {
+		let is = int(vk.u32_at(list, i))
+		if is==vk.PRESENT_MODE_MAILBOX_KHR||is==vk.PRESENT_MODE_IMMEDIATE_KHR&&mode==vk.PRESENT_MODE_FIFO_KHR { mode = is }
+	}
+	return mode
+}
+
+// 1 for a quarter turn, 2 for three, if this device can turn the images itself. NEMI_VK_PRE_ROTATE=0 turns that off.
+fn _turn(d: s.Device, caps: ptr) -> int {
+	let now = vk.get_SurfaceCapabilitiesKHR_currentTransform(caps)
+	let turned = vk.SURFACE_TRANSFORM_ROTATE_90_BIT_KHR|vk.SURFACE_TRANSFORM_ROTATE_270_BIT_KHR
+	if d.window!=ANDROID||d.rotate_failed||now&turned==0 { return 0 }
+	if vk.get_SurfaceCapabilitiesKHR_supportedTransforms(caps)&now==0 { return 0 }
+	if vk.get_SurfaceCapabilitiesKHR_supportedUsageFlags(caps)&vk.IMAGE_USAGE_STORAGE_BIT==0 { return 0 }
+	let off = s.env("NEMI_VK_PRE_ROTATE")
+	if len(off)>0&&off[0]=='0' { return 0 }
+	if vk.is_null(_format(d, true)) { return 0 }
+	if s.image_features(d, vk.FORMAT_R8G8B8A8_UNORM)&vk.FORMAT_FEATURE_STORAGE_IMAGE_BIT==0 { return 0 }
+	return now&vk.SURFACE_TRANSFORM_ROTATE_90_BIT_KHR!=0 ? 1 : 2
+}
+
+fn _alpha(caps: ptr) -> long {
+	let can = vk.get_SurfaceCapabilitiesKHR_supportedCompositeAlpha(caps)
+	for a in [vk.COMPOSITE_ALPHA_OPAQUE_BIT_KHR, vk.COMPOSITE_ALPHA_INHERIT_BIT_KHR, vk.COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR,
+		vk.COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR] {
+		if can&a!=0 { return long(a) }
+	}
+	return long(vk.COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
+}
+
+fn _images(d: s.Device) {
+	let m = s.scratch(d)
+	let count = vk.alloc(m, 4)
+	vk.GetSwapchainImagesKHR(d.dev, d.swapchain, count, vk.null())
+	let list = vk.alloc(m, (vk.u32_at(count, 0)+1)*8)
+	vk.GetSwapchainImagesKHR(d.dev, d.swapchain, count, list)
+	for i in 0..int(vk.u32_at(count, 0)) {
+		push(d.swap_images, vk.ptr_at(list, i))
+		vk.CreateSemaphore(d.dev, vk.new_SemaphoreCreateInfo(m), vk.null(), d.w.out)
+		push(d.swap_done, vk.ptr_at(d.w.out, 0))
+	}
+	if d.rotate==0 { return }
+	for image in d.swap_images {
+		let v = vk.new_ImageViewCreateInfo(m)
+		vk.ImageViewCreateInfo_image(v, image)
+		vk.ImageViewCreateInfo_viewType(v, vk.IMAGE_VIEW_TYPE_2D)
+		vk.ImageViewCreateInfo_format(v, d.swap_format)
+		let r = vk.ImageViewCreateInfo_subresourceRange(v)
+		vk.ImageSubresourceRange_aspectMask(r, vk.IMAGE_ASPECT_COLOR_BIT)
+		vk.ImageSubresourceRange_levelCount(r, 1)
+		vk.ImageSubresourceRange_layerCount(r, 1)
+		if vk.CreateImageView(d.dev, v, vk.null(), d.w.out)!=vk.SUCCESS {
+			d.rotate = 0
+			d.rotate_failed = true
+			break
+		}
+		push(d.swap_views, vk.ptr_at(d.w.out, 0))
+	}
+	d.host.say($"[gfx] Vulkan: swapchain pre-rotated ({d.rotate==1 ? "90" : "270"}), {d.swap_width}x{d.swap_height}")
+}
+
+fn make(d: s.Device) -> bool {
+	let m = s.scratch(d)
+	let caps = vk.new_SurfaceCapabilitiesKHR(m)
+	if vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(d.gpu, d.surface, caps)!=vk.SUCCESS { return false }
+	let size = vk.SurfaceCapabilitiesKHR_currentExtent(caps)
+	let least = vk.SurfaceCapabilitiesKHR_minImageExtent(caps)
+	let most = vk.SurfaceCapabilitiesKHR_maxImageExtent(caps)
+	d.caps_width = vk.get_Extent2D_width(size)
+	d.caps_height = vk.get_Extent2D_height(size)
+	var w = d.caps_width
+	var h = d.caps_height
+	// On Android the compositor scales any size: frames may be smaller than the screen, and the images follow the frame.
+	if w==FREE_SIZE||d.window==ANDROID&&d.fb_width>0&&d.fb_height>0 {
+		w = long(max(1, d.fb_width))
+		h = long(max(1, d.fb_height))
+	}
+	w = max(vk.get_Extent2D_width(least), min(w, vk.get_Extent2D_width(most)))
+	h = max(vk.get_Extent2D_height(least), min(h, vk.get_Extent2D_height(most)))
+	if w==0||h==0 { return false } // minimized
+	let turn = _turn(d, caps)
+	let format = _format(d, turn!=0)
+	if vk.is_null(format) { return false }
+	let now = vk.get_SurfaceCapabilitiesKHR_currentTransform(caps)
+	let upright = vk.get_SurfaceCapabilitiesKHR_supportedTransforms(caps)&vk.SURFACE_TRANSFORM_IDENTITY_BIT_KHR!=0
+	let i = vk.new_SwapchainCreateInfoKHR(m)
+	vk.SwapchainCreateInfoKHR_surface(i, d.surface)
+	let few = max(vk.get_SurfaceCapabilitiesKHR_minImageCount(caps), 2)
+	let many = vk.get_SurfaceCapabilitiesKHR_maxImageCount(caps)
+	vk.SwapchainCreateInfoKHR_minImageCount(i, many>0 ? min(few+1, many) : few)
+	vk.SwapchainCreateInfoKHR_imageFormat(i, vk.get_SurfaceFormatKHR_format(format))
+	vk.SwapchainCreateInfoKHR_imageColorSpace(i, vk.get_SurfaceFormatKHR_colorSpace(format))
+	let e = vk.SwapchainCreateInfoKHR_imageExtent(i)
+	vk.Extent2D_width(e, turn!=0 ? h : w)
+	vk.Extent2D_height(e, turn!=0 ? w : h)
+	vk.SwapchainCreateInfoKHR_imageArrayLayers(i, 1)
+	vk.SwapchainCreateInfoKHR_imageUsage(i, vk.IMAGE_USAGE_TRANSFER_DST_BIT|(turn!=0 ? vk.IMAGE_USAGE_STORAGE_BIT : 0))
+	vk.SwapchainCreateInfoKHR_imageSharingMode(i, vk.SHARING_MODE_EXCLUSIVE)
+	vk.SwapchainCreateInfoKHR_preTransform(i, upright&&turn==0 ? long(vk.SURFACE_TRANSFORM_IDENTITY_BIT_KHR) : long(now))
+	vk.SwapchainCreateInfoKHR_compositeAlpha(i, _alpha(caps))
+	vk.SwapchainCreateInfoKHR_presentMode(i, _mode(d))
+	vk.SwapchainCreateInfoKHR_clipped(i, true)
+	vk.SwapchainCreateInfoKHR_oldSwapchain(i, d.swapchain)
+	vk.set_ptr_at(d.w.out, 0, vk.null())
+	let made = vk.CreateSwapchainKHR(d.dev, i, vk.null(), d.w.out)
+	let next = vk.ptr_at(d.w.out, 0)
+	close(d)
+	if made!=vk.SUCCESS { return false }
+	d.swapchain = next
+	d.has_swapchain = true
+	d.rotate = turn
+	d.swap_format = vk.get_SurfaceFormatKHR_format(format)
+	d.swap_width = turn!=0 ? h : w
+	d.swap_height = turn!=0 ? w : h
+	d.swap_transform = long(now)
+	_images(d)
+	if s.image_features(d, d.swap_format)&vk.FORMAT_FEATURE_BLIT_DST_BIT==0 {
+		d.host.say("[gfx] Vulkan: swapchain format can't be a blit target")
+	}
+	d.swap_dirty = false
+	return true
+}
+
+fn changed(d: s.Device) -> bool {
+	let caps = vk.new_SurfaceCapabilitiesKHR(s.scratch(d))
+	if vk.is_null(d.surface)||vk.GetPhysicalDeviceSurfaceCapabilitiesKHR(d.gpu, d.surface, caps)!=vk.SUCCESS { return true }
+	if long(vk.get_SurfaceCapabilitiesKHR_currentTransform(caps))!=d.swap_transform { return true }
+	let size = vk.SurfaceCapabilitiesKHR_currentExtent(caps)
+	let w = vk.get_Extent2D_width(size)
+	return w!=FREE_SIZE&&(w!=d.caps_width||vk.get_Extent2D_height(size)!=d.caps_height)
+}
+
+// The image for this frame.
+fn acquire(d: s.Device, w, h: int) {
+	d.acquired = false
+	if d.offscreen||vk.is_null(d.surface)||w<=0||h<=0 { return }
+	if w!=d.swap_for_width||h!=d.swap_for_height { d.swap_dirty = true } // X11 does not report a new size
+	if d.swap_dirty||!d.has_swapchain {
+		d.swap_for_width = w
+		d.swap_for_height = h
+		make(d)
+	}
+	for attempt in 0..2 {
+		if !d.has_swapchain { return }
+		d.host.phase(PHASE_DRAWABLE, true)
+		let r = vk.AcquireNextImageKHR(d.dev, d.swapchain, -1, s.slot(d).acquired, vk.null(), d.w.out)
+		d.host.phase(PHASE_DRAWABLE, false)
+		if r==vk.SUCCESS||r==vk.SUBOPTIMAL_KHR {
+			d.swap_index = int(vk.u32_at(d.w.out, 0))
+			d.acquired = true
+			if r==vk.SUBOPTIMAL_KHR&&changed(d) { d.swap_dirty = true }
+			return
+		}
+		if r!=vk.ERROR_OUT_OF_DATE_KHR||!make(d) { return }
+	}
+}
+
+// ---- the turn
+
+fn _binding(p: ptr, i, kind: int) {
+	let b = vk.at_DescriptorSetLayoutBinding(p, i)
+	vk.DescriptorSetLayoutBinding_binding(b, long(i))
+	vk.DescriptorSetLayoutBinding_descriptorType(b, kind)
+	vk.DescriptorSetLayoutBinding_descriptorCount(b, 1)
+	vk.DescriptorSetLayoutBinding_stageFlags(b, vk.SHADER_STAGE_COMPUTE_BIT)
+}
+
+fn _pool_size(p: ptr, i, kind: int, count: long) {
+	let z = vk.at_DescriptorPoolSize(p, i)
+	vk.DescriptorPoolSize_type(z, kind)
+	vk.DescriptorPoolSize_descriptorCount(z, count)
+}
+
+fn _turn_layout(d: s.Device, m: ptr) -> bool {
+	let b = vk.array_DescriptorSetLayoutBinding(m, 2)
+	_binding(b, 0, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	_binding(b, 1, vk.DESCRIPTOR_TYPE_STORAGE_IMAGE)
+	let i = vk.new_DescriptorSetLayoutCreateInfo(m)
+	vk.DescriptorSetLayoutCreateInfo_bindingCount(i, 2)
+	vk.DescriptorSetLayoutCreateInfo_pBindings(i, b)
+	if vk.CreateDescriptorSetLayout(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	d.rotate_set_layout = vk.ptr_at(d.w.out, 0)
+	let range = vk.new_PushConstantRange(m)
+	vk.PushConstantRange_stageFlags(range, vk.SHADER_STAGE_COMPUTE_BIT)
+	vk.PushConstantRange_size(range, 4)
+	let l = vk.new_PipelineLayoutCreateInfo(m)
+	vk.PipelineLayoutCreateInfo_setLayoutCount(l, 1)
+	vk.PipelineLayoutCreateInfo_pSetLayouts(l, vk.ptrs(m, [d.rotate_set_layout]))
+	vk.PipelineLayoutCreateInfo_pushConstantRangeCount(l, 1)
+	vk.PipelineLayoutCreateInfo_pPushConstantRanges(l, range)
+	if vk.CreatePipelineLayout(d.dev, l, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	d.rotate_layout = vk.ptr_at(d.w.out, 0)
+	return true
+}
+
+fn _turn_pipeline(d: s.Device, m: ptr) -> bool {
+	let i = vk.new_ShaderModuleCreateInfo(m)
+	vk.ShaderModuleCreateInfo_codeSize(i, d.rotate_bytes)
+	vk.ShaderModuleCreateInfo_pCode(i, d.rotate_code)
+	if vk.CreateShaderModule(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	let module = vk.ptr_at(d.w.out, 0)
+	let p = vk.new_ComputePipelineCreateInfo(m)
+	let stage = vk.ComputePipelineCreateInfo_stage(p)
+	vk.set_u32_at(stage, 0, vk.STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO)
+	vk.PipelineShaderStageCreateInfo_stage(stage, vk.SHADER_STAGE_COMPUTE_BIT)
+	vk.PipelineShaderStageCreateInfo_module(stage, module)
+	vk.PipelineShaderStageCreateInfo_pName(stage, vk.cstr(m, "main"))
+	vk.ComputePipelineCreateInfo_layout(p, d.rotate_layout)
+	let r = vk.CreateComputePipelines(d.dev, vk.null(), 1, p, vk.null(), d.w.out)
+	vk.DestroyShaderModule(d.dev, module, vk.null())
+	if r!=vk.SUCCESS { return false }
+	d.rotate_pipeline = vk.ptr_at(d.w.out, 0)
+	return true
+}
+
+fn _turn_sets(d: s.Device, m: ptr) -> bool {
+	let sizes = vk.array_DescriptorPoolSize(m, 2)
+	_pool_size(sizes, 0, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, long(s.FRAMES))
+	_pool_size(sizes, 1, vk.DESCRIPTOR_TYPE_STORAGE_IMAGE, long(s.FRAMES))
+	let i = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_maxSets(i, long(s.FRAMES))
+	vk.DescriptorPoolCreateInfo_poolSizeCount(i, 2)
+	vk.DescriptorPoolCreateInfo_pPoolSizes(i, sizes)
+	if vk.CreateDescriptorPool(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	d.rotate_pool = vk.ptr_at(d.w.out, 0)
+	let k = vk.new_SamplerCreateInfo(m)
+	vk.SamplerCreateInfo_magFilter(k, vk.FILTER_LINEAR)
+	vk.SamplerCreateInfo_minFilter(k, vk.FILTER_LINEAR)
+	vk.SamplerCreateInfo_addressModeU(k, vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+	vk.SamplerCreateInfo_addressModeV(k, vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+	vk.SamplerCreateInfo_addressModeW(k, vk.SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE)
+	if vk.CreateSampler(d.dev, k, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	d.rotate_sampler = vk.ptr_at(d.w.out, 0)
+	let a = vk.new_DescriptorSetAllocateInfo(m)
+	vk.DescriptorSetAllocateInfo_descriptorPool(a, d.rotate_pool)
+	vk.DescriptorSetAllocateInfo_descriptorSetCount(a, long(s.FRAMES))
+	vk.DescriptorSetAllocateInfo_pSetLayouts(a, vk.ptrs(m, array(s.FRAMES, d.rotate_set_layout)))
+	if vk.AllocateDescriptorSets(d.dev, a, d.w.out)!=vk.SUCCESS { return false }
+	for n in 0..s.FRAMES { push(d.rotate_sets, vk.ptr_at(d.w.out, n)) }
+	return true
+}
+
+fn _can_turn(d: s.Device) -> bool {
+	if d.rotate_ready { return true }
+	if d.rotate_failed { return false }
+	let m = s.scratch(d)
+	d.rotate_ready = !vk.is_null(d.rotate_code)&&_turn_layout(d, m)&&_turn_pipeline(d, m)&&_turn_sets(d, m)
+	if !d.rotate_ready {
+		d.host.say("[gfx] Vulkan: pre-rotation pipeline unavailable, compositor rotates")
+		d.rotate_failed = true
+	}
+	return d.rotate_ready
+}
+
+fn close_turn(d: s.Device) {
+	memory.destroy(d, s.T_POOL, d.rotate_pool)
+	memory.destroy(d, s.T_SAMPLER, d.rotate_sampler)
+	memory.destroy(d, s.T_PIPELINE, d.rotate_pipeline)
+	memory.destroy(d, s.T_LAYOUT, d.rotate_layout)
+	memory.destroy(d, s.T_SET_LAYOUT, d.rotate_set_layout)
+}
+
+fn _image_write(m, p: ptr, i, kind: int, set, sampler, view: ptr, layout: int) {
+	let info = vk.new_DescriptorImageInfo(m)
+	vk.DescriptorImageInfo_sampler(info, sampler)
+	vk.DescriptorImageInfo_imageView(info, view)
+	vk.DescriptorImageInfo_imageLayout(info, layout)
+	let w = vk.at_WriteDescriptorSet(p, i)
+	vk.WriteDescriptorSet_dstSet(w, set)
+	vk.WriteDescriptorSet_dstBinding(w, long(i))
+	vk.WriteDescriptorSet_descriptorCount(w, 1)
+	vk.WriteDescriptorSet_descriptorType(w, kind)
+	vk.WriteDescriptorSet_pImageInfo(w, info)
+}
+
+fn _present_turned(d: s.Device, cb, to: ptr) {
+	let m = s.scratch(d)
+	let read = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	memory.layout(d, cb, d.back.image, false, read, read) // its writes are seen by the pass
+	memory.layout(d, cb, to, false, vk.IMAGE_LAYOUT_UNDEFINED, vk.IMAGE_LAYOUT_GENERAL)
+	let set = d.rotate_sets[d.slot]
+	let w = vk.array_WriteDescriptorSet(m, 2)
+	_image_write(m, w, 0, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, set, d.rotate_sampler, d.back.view, read)
+	_image_write(m, w, 1, vk.DESCRIPTOR_TYPE_STORAGE_IMAGE, set, vk.null(), d.swap_views[d.swap_index], vk.IMAGE_LAYOUT_GENERAL)
+	vk.UpdateDescriptorSets(d.dev, 2, w, 0, vk.null())
+	vk.CmdBindPipeline(cb, vk.PIPELINE_BIND_POINT_COMPUTE, d.rotate_pipeline)
+	vk.CmdBindDescriptorSets(cb, vk.PIPELINE_BIND_POINT_COMPUTE, d.rotate_layout, 0, 1, vk.ptrs(m, [set]), 0, vk.null())
+	vk.CmdPushConstants(cb, d.rotate_layout, vk.SHADER_STAGE_COMPUTE_BIT, 0, 4, vk.u32s(m, [long(d.rotate)]))
+	vk.CmdDispatch(cb, (d.swap_width+7)/8, (d.swap_height+7)/8, 1)
+	memory.layout(d, cb, to, false, vk.IMAGE_LAYOUT_GENERAL, vk.IMAGE_LAYOUT_PRESENT_SRC_KHR)
+}
+
+fn _corner(p: ptr, i, x, y, z: int) {
+	let o = vk.at_Offset3D(p, i)
+	vk.Offset3D_x(o, x)
+	vk.Offset3D_y(o, y)
+	vk.Offset3D_z(o, z)
+}
+
+fn _present_flipped(d: s.Device, cb, to: ptr) {
+	let read = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	let from = vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+	let gets = vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+	memory.layout(d, cb, d.back.image, false, read, from)
+	memory.layout(d, cb, to, false, vk.IMAGE_LAYOUT_UNDEFINED, gets)
+	let b = vk.new_ImageBlit(s.scratch(d))
+	memory.layers_of(vk.ImageBlit_srcSubresource(b), false, 0, 0, 1)
+	memory.layers_of(vk.ImageBlit_dstSubresource(b), false, 0, 0, 1)
+	_corner(vk.ImageBlit_srcOffsets(b), 1, d.back.width, d.back.height, 1)
+	// the last row of the back buffer is the top of the screen
+	_corner(vk.ImageBlit_dstOffsets(b), 0, 0, int(d.swap_height), 0)
+	_corner(vk.ImageBlit_dstOffsets(b), 1, int(d.swap_width), 0, 1)
+	let same = long(d.back.width)==d.swap_width&&long(d.back.height)==d.swap_height
+	vk.CmdBlitImage(cb, d.back.image, from, to, gets, 1, b, same ? vk.FILTER_NEAREST : vk.FILTER_LINEAR)
+	memory.layout(d, cb, to, false, gets, vk.IMAGE_LAYOUT_PRESENT_SRC_KHR)
+	memory.layout(d, cb, d.back.image, false, from, read)
+}
+
+// Puts the back buffer into the image of the window.
+fn draw(d: s.Device) {
+	timing.stamp(d, "~", vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT) // end of the last pass
+	let cb = s.main_commands(d)
+	let to = d.swap_images[d.swap_index]
+	let turned = d.rotate!=0&&d.swap_index<len(d.swap_views)&&_can_turn(d)
+	if turned { _present_turned(d, cb, to) } else { _present_flipped(d, cb, to) }
+	timing.stamp(d, turned ? "present-rotate" : "present-blit", vk.PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT)
+}

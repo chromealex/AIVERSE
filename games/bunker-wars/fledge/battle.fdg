@@ -1,0 +1,295 @@
+// The battle as a computer player of Bunker Wars sees it: points with garrisons, players, groups on their way, the ways between the points
+// and what towers do to a group on its way. The host (native/bw-ai/BwAIWorld.cpp) fills the rows from the simulation.
+use real
+
+const HOUSE = 1
+const TOWER = 2
+const SMITHY = 3
+
+const NEUTRAL = 0
+const ROW = 6 // units of a row
+
+// A point. In three parts, as an array holds structs of up to 64 bytes in place.
+struct BwSpot[T] {
+	defense, next_defense: T // the second one with the next level of morale
+	production: T // units a second
+	screen_time: T // seconds that the point is on the screen
+	kind, owner, role, level: int
+	units, room, leaving: int // inside, how many fit, sent but still inside
+	on_screen: int // 1 or 0
+}
+
+// What can be built of it
+struct BwPlan {
+	upgrading, dominates, hill: int // 1 or 0
+	next_level: int // type, or -1
+	to_house, to_tower, to_smithy: int // types to convert into, or -1
+	upgrade_cost, house_cost, tower_cost, smithy_cost: int
+	smithies: int // that still count for a player, 0: all
+}
+
+// Its place and its tower
+struct BwGun[T] {
+	x, height, z: T
+	range, cooldown: T
+	shoots, spare: int
+}
+
+// A player
+struct BwSide[T] {
+	damage, speed, morale: T
+	alive, neutral, team, units, room, smithies, morale_level, unit: int
+}
+
+// A group on its way
+struct BwMarch[T] {
+	nearest, farthest, length: T // to the target along the way; length of the whole way
+	id, owner, from, to: int
+	outside, inside: int // units on the way and still in the source
+	fake, spare: int
+}
+
+struct Battle[T] {
+	spots: [BwSpot[T]]
+	plans: [BwPlan]
+	guns: [BwGun[T]]
+	sides: [BwSide[T]] // by slot
+	marches: [BwMarch[T]]
+	ways: Ways[T]
+	allied: [u8] // slots*slots
+	slots: int
+	me: int
+	time: T
+	row_distance, release: T // between rows; units a second out of a point
+	rows: bool
+}
+
+// The ways between n points
+struct Ways[T] {
+	length: [T] // n*n, below 0: no way
+	open: [u8] // n*n: a group can go now
+	at: [int] // n*n+1: where the corners of the way i-j with i<j begin
+	corners: [real.Flat[T]]
+	cover: [int] // n*n*n: how much of a way a tower reaches in 1/65536, -1: not known yet
+	beside: [int] // ways that a tower reaches, -1: not known yet
+}
+
+// The numbers of a battle that are not lists
+struct BwScene[T] {
+	time, row_distance, release: T
+	rows, slots, me: int
+}
+
+fn battle_of[T: real.Real](s: BwScene[T], spots: [BwSpot[T]], plans: [BwPlan], guns: [BwGun[T]], sides: [BwSide[T]], marches: [BwMarch[T]], allied: [u8], ways: Ways[T]) -> Battle[T] {
+	return Battle { spots: spots, plans: plans, guns: guns, sides: sides, marches: marches, ways: ways, allied: allied, slots: s.slots, me: s.me, time: s.time, row_distance: s.row_distance, release: s.release, rows: s.rows!=0 }
+}
+
+fn above[T: real.Real](a, b: T) -> bool = b<a
+fn zero[T: real.Real](b: Battle[T]) -> T = real.whole(b.time, 0)
+fn number[T: real.Real](b: Battle[T], n: long) -> T = real.whole(b.time, n)
+fn least[T: real.Real](a, b: T) -> T = b<a ? b : a
+fn most[T: real.Real](a, b: T) -> T = a<b ? b : a
+fn endless[T: real.Real](b: Battle[T]) -> T = real.whole(b.time, 1073741824)
+// The smallest whole number that is not below a
+fn ceiled[T: real.Real](a: T) -> int = int(real.floored(a+real.from_steps(a, 65535)))
+
+fn ally[T: real.Real](b: Battle[T], one, other: int) -> bool {
+	if one==other { return true }
+	if one==0||other==0||one>=b.slots||other>=b.slots { return false }
+	return b.allied[one*b.slots+other]!=0
+}
+
+fn hostile[T: real.Real](b: Battle[T], one, other: int) -> bool = one!=0&&other!=0&&!ally(b, one, other)
+
+// The length of the way between two points, below 0: there is none
+fn distance[T: real.Real](b: Battle[T], i, j: int) -> T {
+	let n = len(b.spots)
+	if i<0||j<0||i>=n||j>=n { return number(b, -1) }
+	return i==j ? zero(b) : b.ways.length[i*n+j]
+}
+
+// The longest way between two points
+fn longest[T: real.Real](b: Battle[T]) -> T {
+	var best = zero(b)
+	for way in b.ways.length { best = most(best, way) }
+	return best
+}
+
+fn can_go[T: real.Real](b: Battle[T], i, j: int) -> bool = i!=j&&b.ways.open[i*len(b.spots)+j]!=0
+
+fn _span[T: real.Real](a, b: real.Flat[T]) -> T {
+	let x = b.x-a.x
+	let y = b.y-a.y
+	return real.root(x*x+y*y)
+}
+
+fn _reaches[T: real.Real](s: BwGun[T], a, b: real.Flat[T], step, steps: int) -> bool {
+	let t = real.part(real.whole(a.x, step), steps)
+	let x = a.x+(b.x-a.x)*t-s.x
+	let y = a.y+(b.y-a.y)*t-s.z
+	return !(s.range*s.range<x*x+y*y)
+}
+
+// How much of the way i-j is in the range of tower k, looked at every quarter of a cell
+fn _covered[T: real.Real](b: Battle[T], way, k: int) -> int {
+	let at = way*len(b.spots)+k
+	if b.ways.cover[at]>=0 { return b.ways.cover[at] }
+	let s = b.guns[k]
+	var inside = zero(b)
+	let quarter = real.ratio(b.time, 1, 4)
+	for c in b.ways.at[way]+1..b.ways.at[way+1] {
+		let from = b.ways.corners[c-1]
+		let to = b.ways.corners[c]
+		let span = _span(from, to)
+		let steps = max(1, int(real.cut(span/quarter)))
+		let piece = real.part(span, steps)
+		for step in 0..steps {
+			if _reaches(s, from, to, step, steps) { inside = inside+piece }
+		}
+	}
+	b.ways.cover[at] = int(min(real.steps(inside), 2147483647))
+	return b.ways.cover[at]
+}
+
+// Units that hostile towers kill of `count` units of `owner` on their way; 0 units: of a group without an end. each: gets every tower and its number.
+fn losses[T: real.Real](b: Battle[T], from, to, count, owner: int, each: [int]?) -> int {
+	if from==to||distance(b, from, to)<zero(b) { return 0 }
+	let n = len(b.spots)
+	let way = min(from, to)*n+max(from, to)
+	let speed = b.sides[owner].speed
+	var total = zero(b)
+	for k in 0..n {
+		let theirs = b.spots[k].owner
+		if b.guns[k].shoots==0||theirs==0||ally(b, theirs, b.me) { continue }
+		let covered = _covered(b, way, k)
+		if covered<=0 { continue }
+		let reach = real.from_steps(b.time, covered)
+		var killed: long = 0
+		if count<=0 {
+			let gain = speed-real.part(b.row_distance*b.guns[k].cooldown, 8)
+			killed = zero(b)<gain ? real.floored(reach/gain) : 1000000
+		} else {
+			let shots = (reach+real.times(b.row_distance, max(0, (count-1)/8)))/speed/b.guns[k].cooldown
+			killed = ceiled(shots)
+		}
+		if killed>0 {
+			if let list = each {
+				push(list, k)
+				push(list, int(killed))
+			}
+		}
+		total = total+number(b, killed)
+	}
+	return int(real.floored(total))
+}
+
+fn dead[T: real.Real](b: Battle[T], from, to, count, owner: int) -> int = losses(b, from, to, count, owner, none)
+
+// The number of losses, then each tower that kills and its number
+fn losses_by_tower[T: real.Real](b: Battle[T], from, to, count, owner: int) -> [int] {
+	let out = [0]
+	out[0] = losses(b, from, to, count, owner, out)
+	return out
+}
+
+fn _beside[T: real.Real](b: Battle[T], way, k: int) -> bool {
+	for c in b.ways.at[way]+1..b.ways.at[way+1] {
+		let from = b.ways.corners[c-1]
+		let to = b.ways.corners[c]
+		let steps = max(1, int(real.cut(real.times(_span(from, to), 2))))
+		for step in 0..steps+1 {
+			if _reaches(b.guns[k], from, to, step, steps) { return true }
+		}
+	}
+	return false
+}
+
+// Ways that tower k reaches
+fn ways_beside[T: real.Real](b: Battle[T], k: int) -> int {
+	if b.ways.beside[k]>=0 { return b.ways.beside[k] }
+	let n = len(b.spots)
+	var count = 0
+	for i in 0..n {
+		for j in i+1..n {
+			if !(b.ways.length[i*n+j]<zero(b))&&_beside(b, i*n+j, k) { count += 1 }
+		}
+	}
+	b.ways.beside[k] = count
+	return count
+}
+
+struct Spread[T] {
+	nearest, middle, farthest: T // 0 when there are none
+}
+
+// The ways from a point to the points that `wanted` takes by their owner. As in the game a point without a way counts for the middle.
+fn _ways[T: real.Real](b: Battle[T], from: int, wanted: fn(int) -> bool) -> Spread[T] {
+	var least_yet = endless(b)
+	var most_yet = zero(b)
+	var sum = zero(b)
+	var count = 0
+	if from>=0&&from<len(b.spots)&&b.spots[from].on_screen!=0 {
+		for q in 0..len(b.spots) {
+			if q==from||!wanted(b.spots[q].owner) { continue }
+			count += 1
+			let d = distance(b, from, q)
+			if d<zero(b) { continue }
+			least_yet = least(least_yet, d)
+			most_yet = most(most_yet, d)
+			sum = sum+d
+		}
+	}
+	return Spread {
+		nearest: least_yet==endless(b) ? zero(b) : least_yet
+		middle: count>0 ? real.part(sum, count) : zero(b)
+		farthest: most_yet
+	}
+}
+
+fn ways_to_own[T: real.Real](b: Battle[T], from, player: int) -> Spread[T] = _ways(b, from, o => o==player)
+fn ways_to_enemies[T: real.Real](b: Battle[T], from, player: int) -> Spread[T] = _ways(b, from, o => o!=NEUTRAL&&!ally(b, o, player))
+
+// The shortest way between a point of the player and one of an enemy
+fn front[T: real.Real](b: Battle[T], player: int) -> T {
+	var best = endless(b)
+	for i in 0..len(b.spots) {
+		let one = b.spots[i].owner
+		if one==0 { continue }
+		for j in i..len(b.spots) {
+			let other = b.spots[j].owner
+			if other==0||!(one==player&&!ally(b, other, player)||other==player&&!ally(b, one, player)) { continue }
+			let d = distance(b, i, j)
+			if !(d<zero(b)) { best = least(best, d) }
+		}
+	}
+	return best==endless(b) ? zero(b) : best
+}
+
+// Seconds between two rows of a player's units
+fn row_time[T: real.Real](b: Battle[T], player: int) -> T {
+	return b.rows ? b.row_distance/b.sides[player].speed : number(b, ROW)/b.release
+}
+
+// Points of a role; player -1: of everyone
+fn count_role[T: real.Real](b: Battle[T], player, role: int) -> int {
+	var count = 0
+	for s in b.spots {
+		if s.role==role&&(player<0||s.owner==player) { count += 1 }
+	}
+	return count
+}
+
+fn upgrades[T: real.Real](b: Battle[T], player: int) -> bool {
+	for i in 0..len(b.spots) {
+		if b.spots[i].owner==player&&b.plans[i].upgrading!=0 { return true }
+	}
+	return false
+}
+
+fn count_objectives[T: real.Real](b: Battle[T], player: int) -> int {
+	var count = 0
+	for i in 0..len(b.spots) {
+		if b.plans[i].dominates!=0&&(player<0||b.spots[i].owner==player) { count += 1 }
+	}
+	return count
+}

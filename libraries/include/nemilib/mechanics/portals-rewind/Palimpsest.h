@@ -22,21 +22,16 @@ inline constexpr uint32_t maxTicks = 3600;
 inline constexpr size_t sampleBytes = 18;
 
 inline std::string encode(PalimpsestSample s) {
-    std::string bytes;
-    Archive out(&bytes);
-    out(s.present, s.health, s.armor, s.anchored);
+    std::string bytes(sampleBytes, '\0');
+    fledge::writePieceSample({s.present, s.health, s.armor, s.anchored},
+        std::span<uint8_t, sampleBytes>(reinterpret_cast<uint8_t*>(bytes.data()), sampleBytes));
     return bytes;
 }
 
 inline std::optional<PalimpsestSample> decode(const std::string& bytes) {
-    if (bytes.size() != sampleBytes) return std::nullopt;
-    PalimpsestSample s;
-    Archive in(bytes);
-    in(s.present, s.health, s.armor, s.anchored);
-    if (!in.ok() || in.remaining() || encode(s) != bytes) return std::nullopt;
-    if (s.present ? s.health < 1 || s.health > 1000000000 || s.armor < 0
-                  : s != PalimpsestSample{}) return std::nullopt;
-    return s;
+    std::array<int64_t, 4> w{};
+    if (!fledge::readPieceSample({reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size()}, w)) return std::nullopt;
+    return PalimpsestSample{w[0] != 0, w[1], w[2], w[3] != 0};
 }
 } // namespace palimpsest
 
@@ -83,14 +78,13 @@ public:
     // Sparse recording evicts old samples only on a write. Recheck the live
     // window on admission even when a broken piece has had no later events.
     [[nodiscard]] bool inWindow(uint32_t sample, uint32_t now) const {
-        return sample <= now && now - sample < window_;
+        return fledge::inPieceWindow(window_, sample, now);
     }
 
     bool consistent() const {
-        if (!owner_.valid() || piece_ <= 0 || !window_ || window_ > palimpsest::maxTicks ||
-            !data_.initialized || data_.energy || data_.snapshots.empty() ||
-            data_.snapshots.size() > window_ || data_.snapshots.rbegin()->first != data_.lastTick ||
-            data_.lastTick - data_.snapshots.begin()->first >= window_ || !valid(data_)) return false;
+        if (!owner_.valid() || piece_ <= 0 || data_.snapshots.empty() ||
+            !fledge::soundPieceHistory(window_, rewindDetail::words(data_), data_.snapshots.size(),
+                data_.snapshots.begin()->first, data_.snapshots.rbegin()->first) || !valid(data_)) return false;
         for (const auto& entry : data_.snapshots)
             if (!palimpsest::decode(entry.second)) return false;
         return true;
@@ -131,33 +125,32 @@ template<class Collision, class Authorize>
     if (!history || !state) return {R::MissingHistory};
     const auto sample = history->at(world, owner, original.id, tick);
     if (!sample || !sample->present) return {R::MissingHistory};
-    if (state->pieces.contains(original.id)) return {R::AlreadyPresent};
-    if (state->pieces.size() >= config.maxPieces) return {R::Capacity};
     original.health = sample->health;
     original.armor = sample->armor;
     original.anchored = sample->anchored;
-    if (original.id >= state->nextId || !valid(config) || config.contactTolerance > kPolicyCoordLimit ||
-        original.fractureX > 64 || original.fractureY > 64 || original.fractureZ > 64 ||
-        !valid(original)) return {R::InvalidTemplate};
-    const DebrisBody* debris = nullptr;
+    const bool sound = valid(config) && config.contactTolerance <= kPolicyCoordLimit && original.fractureX <= 64 &&
+        original.fractureY <= 64 && original.fractureZ <= 64 && valid(original);
+    std::vector<int64_t> rows;
+    std::vector<const DebrisBody*> bodies;
     for (const auto& [id, body] : state->debris) {
         if (body.piece != original.id) continue;
-        if (debris) return {R::AmbiguousDebris};
-        if (id <= 0 || id >= state->nextDebris || body.id != id || body.spawnTick <= tick ||
-            body.spawnTick > state->lastTick) return {R::MissingDebris};
-        debris = &body;
+        rows.insert(rows.end(), {id, body.id, body.piece, int64_t(body.spawnTick)});
+        bodies.push_back(&body);
     }
-    if (!debris) return {R::MissingDebris};
-    if (!authorize(world, owner, *debris)) return {R::OwnershipDenied};
-    if (!collision.overlapping(original.box, std::span<const uint32_t>{}).empty()) return {R::Occupied};
-    if (!original.anchored && config.collapseUnsupported) {
+    // What the rules ask: the rights, the room, the support.
+    auto answer = [&](int32_t what, int32_t which) -> bool {
+        if (what == 0) return authorize(world, owner, *bodies[size_t(which)]);
+        if (what == 1) return !collision.overlapping(original.box, std::span<const uint32_t>{}).empty();
         StructureState candidate;
         candidate.pieces = state->pieces;
         candidate.pieces.emplace(original.id, original);
-        if (!supportedPieces(candidate, config.contactTolerance).contains(original.id))
-            return {R::Unsupported};
-    }
-    return {R::None, debris->id};
+        return supportedPieces(candidate, config.contactTolerance).contains(original.id);
+    };
+    const auto verdict = fledge::restoresPiece({state->pieces.contains(original.id), state->pieces.size() >= config.maxPieces,
+        !sound, original.id, state->nextId, int64_t(tick), int64_t(state->lastTick), state->nextDebris,
+        original.anchored || !config.collapseUnsupported}, rows,
+        [](void* self, int32_t what, int32_t which) { return (*static_cast<decltype(answer)*>(self))(what, which); }, &answer);
+    return {R(verdict.reason), verdict.debris < 0 ? 0 : bodies[size_t(verdict.debris)]->id};
 }
 
 

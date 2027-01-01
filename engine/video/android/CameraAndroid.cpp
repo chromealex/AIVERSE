@@ -1,205 +1,103 @@
-// REEL CameraCapture backend for Android (CameraCapture.h): NDK Camera2 (libcamera2ndk, API 24+) with an
-// AImageReader in YUV_420_888. Each image is copied as NV12 using the planes' row and pixel strides (handles
-// both the semi-planar and the planar layouts vendors deliver). The CAMERA permission must be granted first
-// (engine/platform/CameraPermission.h; manifest entry from game.json "camera"); otherwise opening fails.
+// REEL CameraCapture backend for Android (CameraCapture.h): NDK Camera2 with an AImageReader in YUV_420_888, in Fledge
+// (engine/system/fledge/camera_ndk.fdg). Here are the functions that Android calls on its threads, and the frames: every image is copied as NV12,
+// whatever layout the maker delivers. The CAMERA permission must be granted first (engine/platform/CameraPermission.h; manifest entry from
+// game.json "camera"); otherwise opening fails.
 //
 // No GPU twin: device / system codec I/O and plane copies, under the exemption video.camera_capture (CameraCapture.h).
 #include "../CameraCapture.h"
-
-#include <camera/NdkCameraDevice.h>
-#include <camera/NdkCameraManager.h>
-#include <camera/NdkCameraMetadata.h>
-#include <media/NdkImage.h>
-#include <media/NdkImageReader.h>
-
-#include <algorithm>
-#include <cstring>
-#include <cstdlib>
+#include "../VideoPlanes.h"
+#include "engine/system/fledge/Glue.h"
 
 namespace nemi::video {
 namespace {
+using namespace native;
 
-CameraFacing facingOf(ACameraMetadata* meta) {
-    ACameraMetadata_const_entry e{};
-    if (ACameraMetadata_getConstEntry(meta, ACAMERA_LENS_FACING, &e) != ACAMERA_OK || e.count == 0) return CameraFacing::Unknown;
-    switch (e.data.u8[0]) {
-    case ACAMERA_LENS_FACING_FRONT: return CameraFacing::Front;
-    case ACAMERA_LENS_FACING_BACK: return CameraFacing::Back;
-    default: return CameraFacing::External;
-    }
+using Modes = std::vector<CameraMode>;
+fl_fn_int_int_int__void into(Modes& modes) {
+    return {[](void* to, int32_t w, int32_t h, int32_t fps) { static_cast<Modes*>(to)->push_back({w, h, fps, "nv12"}); }, &modes};
 }
 
-std::vector<CameraMode> modesOf(ACameraMetadata* meta) {
-    std::vector<CameraMode> modes;
-    ACameraMetadata_const_entry e{};
-    if (ACameraMetadata_getConstEntry(meta, ACAMERA_SCALER_AVAILABLE_STREAM_CONFIGURATIONS, &e) != ACAMERA_OK) return modes;
-    int fps = 30;
-    ACameraMetadata_const_entry r{};
-    if (ACameraMetadata_getConstEntry(meta, ACAMERA_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES, &r) == ACAMERA_OK)
-        for (uint32_t i = 0; i + 1 < r.count; i += 2) fps = std::max(fps, int(r.data.i32[i + 1]));
-    for (uint32_t i = 0; i + 3 < e.count; i += 4) {
-        const int32_t format = e.data.i32[i], w = e.data.i32[i + 1], h = e.data.i32[i + 2], input = e.data.i32[i + 3];
-        if (input || format != AIMAGE_FORMAT_YUV_420_888) continue;
-        modes.push_back({w, h, fps, "nv12"});
-    }
-    return modes;
+// Camera2 YUV_420_888 is JFIF (full-range BT.601) on most devices.
+VideoFrame frame(const uint8_t* y, const uint8_t* u, const uint8_t* v, int sy, int su, int sv, int step, int w, int h, int64_t us) {
+    const YuvColorSpace cs{YuvMatrix::Bt601, YuvRange::Full};
+    if (step == 1) return i420Frame(w, h, cs, y, size_t(sy), u, size_t(su), v, size_t(sv), us);
+    if (step == 2 && su == sv && (v == u + 1 || u == v + 1)) return nv12Frame(w, h, cs, y, size_t(sy), std::min(u, v), size_t(su), us, v < u);
+    VideoFrame f = nv12Room(w, h, cs, us);
+    const int ch = chromaHeight(h);
+    nemi_fdg_video_rows(planeView(y, size_t(sy), h), sy, w, h, planeView(f.yuv.y), f.yuv.strideY);
+    nemi_fdg_video_stepped(planeView(u, size_t(su), ch), su, planeView(v, size_t(sv), ch), sv, step, chromaWidth(w), ch, planeView(f.yuv.u), f.yuv.strideC);
+    return f;
 }
 
 class AndroidCamera final : public CameraStream {
 public:
     ~AndroidCamera() override {
-        if (session_) { ACameraCaptureSession_stopRepeating(session_); ACameraCaptureSession_close(session_); }
-        if (request_) ACaptureRequest_free(request_);
-        if (target_) ACameraOutputTarget_free(target_);
-        if (outputs_) ACaptureSessionOutputContainer_free(outputs_);
-        if (output_) ACaptureSessionOutput_free(output_);
-        if (device_) ACameraDevice_close(device_);
-        if (reader_) AImageReader_delete(reader_);   // after the device: no image callback runs past this point
-        if (manager_) ACameraManager_delete(manager_);
+        const Memory memory;
+        nemi_system_fdg_camera2_stop(row());
     }
 
     bool open(const std::string& id, const CameraConfig& cfg, CameraFrameSink& sink, std::string* error) {
-        auto fail = [&](const std::string& why) { if (error) *error = why; return false; };
+        struct Wish {
+            const CameraConfig& cfg;
+            Modes modes;
+            static int32_t choose(void* self, int32_t what) {   // 0 width, 1 height
+                const Wish& w = *static_cast<const Wish*>(self);
+                const CameraMode* m = chooseCameraMode(w.modes, w.cfg.width, w.cfg.height, w.cfg.fps);
+                return !m ? 0 : what ? m->height : m->width;
+            }
+        } wish{cfg, {}};
         sink_ = &sink;
-        manager_ = ACameraManager_create();
-        ACameraMetadata* meta = nullptr;
-        if (ACameraManager_getCameraCharacteristics(manager_, id.c_str(), &meta) != ACAMERA_OK) return fail("camera " + id + " not found");
-        const auto modes = modesOf(meta);
-        ACameraMetadata_free(meta);
-        const CameraMode* mode = chooseCameraMode(modes, cfg.width, cfg.height, cfg.fps);
-        if (!mode) return fail("camera has no YUV output");
-        w_ = mode->width;
-        h_ = mode->height;
         fps_ = cfg.fps;
-        cs_.range = YuvRange::Full;   // Camera2 YUV_420_888 is JFIF (full-range BT.601) on most devices
-        cs_.matrix = YuvMatrix::Bt601;
-        if (AImageReader_new(w_, h_, AIMAGE_FORMAT_YUV_420_888, 3, &reader_) != AMEDIA_OK) return fail("AImageReader_new failed");
-        listener_ = {};
-        listener_.context = this;
-        listener_.onImageAvailable = &AndroidCamera::onImage;
-        AImageReader_setImageListener(reader_, &listener_);
-        deviceCb_ = {};   // newer NDKs add fields: set by name
-        deviceCb_.context = this;
-        deviceCb_.onDisconnected = &AndroidCamera::onDisconnected;
-        deviceCb_.onError = &AndroidCamera::onError;
-        const camera_status_t st = ACameraManager_openCamera(manager_, id.c_str(), &deviceCb_, &device_);
-        if (st == ACAMERA_ERROR_PERMISSION_DENIED) return fail("camera permission not granted (engine/platform/CameraPermission.h)");
-        if (st != ACAMERA_OK) return fail("ACameraManager_openCamera failed (" + std::to_string(int(st)) + ")");
-        ANativeWindow* window = nullptr;
-        if (AImageReader_getWindow(reader_, &window) != AMEDIA_OK) return fail("AImageReader_getWindow failed");
-        ACaptureSessionOutputContainer_create(&outputs_);
-        ACaptureSessionOutput_create(window, &output_);
-        ACaptureSessionOutputContainer_add(outputs_, output_);
-        ACameraOutputTarget_create(window, &target_);
-        if (ACameraDevice_createCaptureRequest(device_, TEMPLATE_RECORD, &request_) != ACAMERA_OK) return fail("createCaptureRequest failed");
-        ACaptureRequest_addTarget(request_, target_);
-        if (cfg.fps > 0) {
-            const int32_t range[2] = {std::min(cfg.fps, 15), cfg.fps};
-            ACaptureRequest_setEntry_i32(request_, ACAMERA_CONTROL_AE_TARGET_FPS_RANGE, 2, range);
-        }
-        sessionCb_ = {};
-        sessionCb_.context = this;
-        sessionCb_.onClosed = &AndroidCamera::onSession;
-        sessionCb_.onReady = &AndroidCamera::onSession;
-        sessionCb_.onActive = &AndroidCamera::onSession;
-        if (ACameraDevice_createCaptureSession(device_, outputs_, &sessionCb_, &session_) != ACAMERA_OK) return fail("createCaptureSession failed");
-        if (ACameraCaptureSession_setRepeatingRequest(session_, nullptr, 1, &request_, nullptr) != ACAMERA_OK) return fail("setRepeatingRequest failed");
-        return true;
+        const Memory memory;
+        const std::string why = text(nemi_system_fdg_camera2_start(row(), given(id), cfg.fps, into(wish.modes), {Wish::choose, &wish}, pictures_, device_, session_));
+        if (error && !why.empty()) *error = why;
+        return why.empty();
     }
 
     std::string_view backend() const override { return "camera2"; }
-    int width() const override { return w_; }
-    int height() const override { return h_; }
+    int width() const override { return int(row_[8]); }
+    int height() const override { return int(row_[9]); }
     int fps() const override { return fps_; }
 
 private:
-    static void onDisconnected(void* self, ACameraDevice*) { static_cast<AndroidCamera*>(self)->sink_->fail("camera disconnected"); }
-    static void onError(void* self, ACameraDevice*, int err) {
-        static_cast<AndroidCamera*>(self)->sink_->fail("camera error " + std::to_string(err));
+    static AndroidCamera& of(void* self) { return *static_cast<AndroidCamera*>(self); }
+    static void onDisconnected(void* self, void*) { of(self).sink_->fail("camera disconnected"); }
+    static void onError(void* self, void*, int err) { of(self).sink_->fail("camera error " + std::to_string(err)); }
+    static void onSession(void*, void*) {}
+    static void onImage(void* self, void* reader) {
+        const Memory memory;
+        nemi_system_fdg_camera2_picture(reader, {[](void* to, void* y, void* u, void* v, int32_t sy, int32_t su, int32_t sv, int32_t step, int32_t w,
+                                                    int32_t h, int64_t us) {
+            of(to).sink_->push(frame(static_cast<uint8_t*>(y), static_cast<uint8_t*>(u), static_cast<uint8_t*>(v), sy, su, sv, step, w, h, us));
+        }, self});
     }
-    static void onSession(void*, ACameraCaptureSession*) {}
+    fl_arr_long row() { return {row_, 10}; }
 
-    static void onImage(void* self, AImageReader* reader) {
-        auto* c = static_cast<AndroidCamera*>(self);
-        AImage* img = nullptr;
-        if (AImageReader_acquireLatestImage(reader, &img) != AMEDIA_OK || !img) return;
-        c->copy(img);
-        AImage_delete(img);
-    }
-
-    void copy(AImage* img) {
-        int32_t w = 0, h = 0;
-        int64_t ns = 0;
-        AImage_getWidth(img, &w);
-        AImage_getHeight(img, &h);
-        AImage_getTimestamp(img, &ns);
-        uint8_t *py = nullptr, *pu = nullptr, *pv = nullptr;
-        int ly = 0, lu = 0, lv = 0, sy = 0, su = 0, sv = 0, ps = 0;
-        if (AImage_getPlaneData(img, 0, &py, &ly) != AMEDIA_OK || AImage_getPlaneData(img, 1, &pu, &lu) != AMEDIA_OK ||
-            AImage_getPlaneData(img, 2, &pv, &lv) != AMEDIA_OK) return;
-        AImage_getPlaneRowStride(img, 0, &sy);
-        AImage_getPlaneRowStride(img, 1, &su);
-        AImage_getPlaneRowStride(img, 2, &sv);
-        AImage_getPlanePixelStride(img, 1, &ps);
-        if (w <= 0 || h <= 0 || sy < w || ps < 1) return;
-        VideoFrame f;
-        f.width = w; f.height = h; f.ptsUs = ns / 1000;
-        f.layout = PixelLayout::Nv12;
-        f.yuv = YuvImage::allocate(w, h, YuvLayout::Nv12, cs_);
-        for (int y = 0; y < h; ++y) std::memcpy(&f.yuv.y[size_t(y) * size_t(f.yuv.strideY)], py + size_t(y) * size_t(sy), size_t(w));
-        const int cw = chromaWidth(w), ch = chromaHeight(h);
-        for (int y = 0; y < ch; ++y) {
-            uint8_t* dst = &f.yuv.u[size_t(y) * size_t(f.yuv.strideC)];
-            const size_t ru = size_t(y) * size_t(su), rv = size_t(y) * size_t(sv);
-            for (int x = 0; x < cw; ++x) {
-                const size_t ou = ru + size_t(x) * size_t(ps), ov = rv + size_t(x) * size_t(ps);
-                if (ou >= size_t(lu) || ov >= size_t(lv)) return;   // truncated plane: drop the frame
-                dst[2 * x] = pu[ou];
-                dst[2 * x + 1] = pv[ov];
-            }
-        }
-        sink_->push(std::move(f));
-    }
-
+    int64_t row_[10] = {};   // camera_ndk.fdg
     CameraFrameSink* sink_ = nullptr;
-    ACameraManager* manager_ = nullptr;
-    ACameraDevice* device_ = nullptr;
-    AImageReader* reader_ = nullptr;
-    ACaptureSessionOutputContainer* outputs_ = nullptr;
-    ACaptureSessionOutput* output_ = nullptr;
-    ACameraOutputTarget* target_ = nullptr;
-    ACaptureRequest* request_ = nullptr;
-    ACameraCaptureSession* session_ = nullptr;
-    AImageReader_ImageListener listener_{};
-    ACameraDevice_StateCallbacks deviceCb_{};          // kept alive for the device and session lifetime
-    ACameraCaptureSession_stateCallbacks sessionCb_{};
-    YuvColorSpace cs_{};
-    int w_ = 0, h_ = 0, fps_ = 0;
+    int fps_ = 0;
+    // AImageReader_ImageListener, ACameraDevice_StateCallbacks and ACameraCaptureSession_stateCallbacks with room for what newer Androids add
+    void* pictures_[2] = {this, reinterpret_cast<void*>(&onImage)};
+    void* device_[8] = {this, reinterpret_cast<void*>(&onDisconnected), reinterpret_cast<void*>(&onError)};
+    void* session_[8] = {this, reinterpret_cast<void*>(&onSession), reinterpret_cast<void*>(&onSession), reinterpret_cast<void*>(&onSession)};
 };
 
 } // namespace
 
 std::vector<CameraDevice> androidCameraList() {
-    std::vector<CameraDevice> front, rest;
-    ACameraManager* mgr = ACameraManager_create();
-    ACameraIdList* ids = nullptr;
-    if (mgr && ACameraManager_getCameraIdList(mgr, &ids) == ACAMERA_OK && ids) {
-        for (int i = 0; i < ids->numCameras; ++i) {
-            ACameraMetadata* meta = nullptr;
-            if (ACameraManager_getCameraCharacteristics(mgr, ids->cameraIds[i], &meta) != ACAMERA_OK) continue;
-            CameraDevice d;
-            d.id = std::string("camera2:") + ids->cameraIds[i];
-            d.facing = facingOf(meta);
-            d.name = std::string(cameraFacingName(d.facing)) + " camera " + ids->cameraIds[i];
-            d.modes = modesOf(meta);
-            ACameraMetadata_free(meta);
-            (d.facing == CameraFacing::Front ? front : rest).push_back(std::move(d));
-        }
-        ACameraManager_deleteCameraIdList(ids);
-    }
-    if (mgr) ACameraManager_delete(mgr);
-    front.insert(front.end(), std::make_move_iterator(rest.begin()), std::make_move_iterator(rest.end()));
-    return front;   // front camera first (selfie use: mocap, face filters)
+    std::vector<CameraDevice> out;
+    const Memory memory;
+    nemi_system_fdg_camera2_list({[](void* to, fl_str id, int32_t side) {
+        static constexpr CameraFacing kSides[] = {CameraFacing::Front, CameraFacing::Back, CameraFacing::External, CameraFacing::Unknown};
+        CameraDevice d;
+        d.id = "camera2:" + text(id);
+        d.facing = kSides[side];
+        d.name = std::string(cameraFacingName(d.facing)) + " camera " + text(id);
+        static_cast<std::vector<CameraDevice>*>(to)->push_back(std::move(d));
+    }, &out}, {[](void* to, int32_t w, int32_t h, int32_t fps) {
+        static_cast<std::vector<CameraDevice>*>(to)->back().modes.push_back({w, h, fps, "nv12"});
+    }, &out});
+    return out;
 }
 
 std::unique_ptr<CameraStream> androidCameraOpen(std::string_view localId, const CameraConfig& cfg, CameraFrameSink& sink, std::string* error) {

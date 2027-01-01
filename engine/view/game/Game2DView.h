@@ -31,27 +31,24 @@ struct SceneObject;
 
 enum SpriteAction : uint8_t { kActIdle, kActMove, kActAttack, kActWork, kActBuild, kActDie, kActCount };
 
-struct SpriteLook {
-    enum Mode : uint8_t { Billboard, Upright, Ground };
-    struct Anim { int start = 0, count = 1; float fps = 8; bool loop = true; bool defined = false; };
-    bool valid = false;
+struct SpriteLook : SpriteForm {
+    bool valid = false, nearest = true;
     std::string sheet;
     render::TextureRef tex;
-    int frameW = 32, frameH = 32, facings = 1;
-    bool mirror = false, team = true, nearest = true;
-    Mode mode = Billboard;
-    bool rotate = false;                    // ground mode: the quad turns with the object (image top = its facing)
-    float anchorX = 0.5f, anchorY = 1.0f;   // pivot in the frame (0..1 from the top-left)
-    float width = 1, height = 1;            // world size (cells)
-    float offsetRight = 0, offsetFront = 0; // anchor point relative to the object centre (screen right / towards the camera)
-    float depthBias = 0;                    // pull towards the camera so terrain does not cut the sprite
-    float lift = 0;                         // air units: drawn above the ground, shadow stays
-    float corpseTime = 4;                   // seconds the last die frame stays (then fades)
-    bool structure = false;
     std::shared_ptr<const render::SpriteDeformation> deformation;
     std::optional<render::mat4> meshFrame;
     SpriteShadowSpec shadow;                // blob / cast shadow, lit (GameSpriteShadow.h)
-    Anim anims[kActCount];
+    SpriteClip anims[kSpriteClips];
+};
+
+// A camera as sprites see it, a row of sprite_lay.fdg.
+struct SpriteView {
+    render::float3 right, up, forward;
+    render::float3 groundRight, groundFront;   // on the ground, `groundFront` towards the camera
+    render::float3 casterRight;                // caster quad axis: turned to the sun if it shines along the sprite
+    float levelHeight = 0;
+    int32_t tiles = 0;
+    render::ShadowQuality quality = render::ShadowQuality::Off;
 };
 
 // Two generations can appear together while a sprite disappears. Expire
@@ -181,16 +178,9 @@ private:
     };
     struct Corpse { uint16_t type; uint8_t owner; render::float3 pos, facing; double start; };
     void loadLook(SpriteLook& L, const UnitType& t, const Json& s);
+    // engine/view/game/fledge/SpriteLay.cpp
+    SpriteView viewOf(const render::Camera& cam, render::float3 sun, render::ShadowQuality quality) const;
     void emit(const SpriteLook& L, render::float3 ground, render::float3 facing, int act, double t0, uint32_t team, uint32_t tint, bool loopHold, float fade, const SpriteLook* sourceLook,float hp);
-    void corners(const SpriteLook& L, render::float3 ground, render::float3 (&c)[4], float& sortKey) const;
-    int facingIndex(const SpriteLook& L, render::float3 facing, bool& flip) const;
-    float groundAt(float x, float z) const;   // the ground decals are cut from (surface_)
-    // projected decal: the rect origin + [0,lenU] * aU + [0,lenV] * aV (XZ) cut from the ground
-    void decal(const render::TextureRef& tex, render::float4 uv, render::float3 origin, render::float3 aU, float lenU, render::float3 aV, float lenV,
-               uint32_t color, uint32_t team, int layer, float key, uint32_t flags);
-    void decalShape(const render::TextureRef& tex, render::float4 uv, render::float3 origin, render::float3 aU, float lenU, render::float3 aV, float lenV,
-               uint32_t color, uint32_t team, int layer, float key, uint32_t flags);
-
     bool preparingFrame_=false, frameTilesReplaced_=false, preparedGpuFrame_=false;
     render::NativePresentationRetirement tileRetirement_;
     std::string base_;
@@ -204,9 +194,7 @@ private:
     // only by translation/projection. The last renderer still supplies its
     // own view-projection, light map, and post-processing.
     bool secondaryGeometryValid_ = false;
-    render::float3 secondaryRight_{}, secondaryUp_{}, secondaryFwd_{};
-    render::float3 secondaryGroundRight_{}, secondaryGroundFront_{}, secondaryCasterRight_{};
-    render::ShadowQuality secondaryQuality_ = render::ShadowQuality::Off;
+    SpriteView secondaryView_;
     render::TextureRef shadowTex_;
     std::vector<SpriteLook> looks_;
     std::vector<bool> loadedTypes_;
@@ -215,15 +203,12 @@ private:
     gfx::Device* resourceDevice_ = nullptr;
     bool ready_ = false;
 
-    render::Camera cam_;
-    render::float3 camRight_, camUp_, camFwd_, groundRight_, groundFront_;
+    SpriteView view_;
+    const MapGrid* grid_ = nullptr;         // the ground decals are cut from; null: none known
+    float levelHeight_ = 0;
     double time_ = 0;
     uint32_t frame_ = 0;
     SpriteDefaults defaults_;
-    render::ShadowQuality quality_ = render::ShadowQuality::Off;
-    render::float3 casterRight_;            // caster quad axis this frame (GameSpriteShadow casterRight)
-    GroundSurface surface_;
-    std::vector<render::float3> surfTris_;
     double cpuMs_ = 0;                      // NEMI_SPRITE_STATS
     SpriteHistory seen_;
     std::vector<Corpse> corpses_;

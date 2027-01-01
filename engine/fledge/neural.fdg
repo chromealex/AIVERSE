@@ -1,0 +1,1721 @@
+// The kernels of SYNAPSE (engine/neural) on the processor: what one step of a neural network does. The GPU twin
+// (engine/neural/GpuNeural.h) computes one item per thread with the same formulas; sums run in the same order here and
+// there. `f32` runs the networks, `f64` works out constants while a network is planned.
+//
+// A step has 64 numbers `i` and 8 numbers `f`, whose meaning stands at each kernel. Shapes go from the outer axis to the
+// inner one. A stride counts items; 0 repeats the item along the axis.
+
+use math
+use simd
+
+extern fn tanh(x: f64) -> f64
+extern fn tanhf(x: f32) -> f32
+extern fn fmod(x: f64, y: f64) -> f64
+extern fn fmodf(x: f32, y: f32) -> f32
+
+// The number of an item of a network.
+interface Number {
+	fn +(a: Self, b: Self) -> Self
+	fn -(a: Self, b: Self) -> Self
+	fn *(a: Self, b: Self) -> Self
+	fn /(a: Self, b: Self) -> Self
+	fn ==(a: Self, b: Self) -> bool
+	fn <(a: Self, b: Self) -> bool
+	fn num(a: Self, x: f64) -> Self // x as a number of the type of a
+	fn minus(a: Self) -> Self
+	fn whole(a: Self) -> int // without what is behind the point
+	fn single(a: Self) -> f32
+	fn size(a: Self) -> Self
+	fn root(a: Self) -> Self
+	fn power(a: Self, b: Self) -> Self
+	fn rest(a: Self, b: Self) -> Self // of a/b, with the sign of a
+	fn raised(a: Self) -> Self // e to the power a
+	fn logarithm(a: Self) -> Self
+	fn tangent(a: Self) -> Self // hyperbolic
+	fn sine(a: Self) -> Self
+	fn cosine(a: Self) -> Self
+	fn arc(a: Self) -> Self
+	fn below(a: Self) -> Self // the whole number that is not above a
+	fn above(a: Self) -> Self
+	fn cut(a: Self) -> Self
+	fn nearest(a: Self) -> Self // a half goes away from zero
+	fn tile(zero: Self, x, weights: [Self], way: Way, at: int, out: [Self]) // see Way
+}
+
+// A tile of a convolution or of a product of matrices: four results for each of eight columns. Every one is the sum of
+// planes x lines x taps products in this order. The number of x for column 0 stands at `at`, plus `plane`, `line` and
+// `tap` for each step of the three loops; the next column is `column` items on. The four weights of a tap stand side by
+// side, those of the first tap at `first`; `skip` numbers are left out behind each plane. out[row*8+column] is written.
+value struct Way {
+	planes, lines, taps: int
+	plane, line, tap, column: int
+	first, skip: int
+}
+
+fn _tile[T: Number](zero: T, x, weights: [T], way: Way, at: int, out: [T]) {
+	for j in 0..32 { out[j] = zero }
+	var w = way.first
+	for p in 0..way.planes {
+		for l in 0..way.lines {
+			for t in 0..way.taps {
+				for j in 0..32 { out[j] = out[j]+x[at+p*way.plane+l*way.line+t*way.tap+j%8*way.column]*weights[w+j/8] }
+				w += 4
+			}
+		}
+		w += way.skip
+	}
+}
+
+// The same with the vectors of the processor, for columns side by side; the sums stay in its registers.
+fn _tile_wide(x, weights: [f32], way: Way, at: int, out: [f32]) {
+	var a = simd.f32x4(0.0, 0.0, 0.0, 0.0)
+	var b = a
+	var c = a
+	var d = a
+	var e = a
+	var f = a
+	var g = a
+	var h = a
+	var w = way.first
+	for p in 0..way.planes {
+		for l in 0..way.lines {
+			var i = at+p*way.plane+l*way.line
+			for _ in 0..way.taps {
+				let k = simd.f32x4_load(weights, w)
+				let u = simd.f32x4_load(x, i)
+				let v = simd.f32x4_load(x, i+4)
+				a = a+u*k.a
+				b = b+v*k.a
+				c = c+u*k.b
+				d = d+v*k.b
+				e = e+u*k.c
+				f = f+v*k.c
+				g = g+u*k.d
+				h = h+v*k.d
+				i += way.tap
+				w += 4
+			}
+		}
+		w += way.skip
+	}
+	simd.f32x4_store(a, out, 0)
+	simd.f32x4_store(b, out, 4)
+	simd.f32x4_store(c, out, 8)
+	simd.f32x4_store(d, out, 12)
+	simd.f32x4_store(e, out, 16)
+	simd.f32x4_store(f, out, 20)
+	simd.f32x4_store(g, out, 24)
+	simd.f32x4_store(h, out, 28)
+}
+
+// The same for columns that are not side by side.
+fn _tile_apart(x, weights: [f32], way: Way, at: int, out: [f32]) {
+	let step = way.column
+	var a = simd.f32x4(0.0, 0.0, 0.0, 0.0)
+	var b = a
+	var c = a
+	var d = a
+	var e = a
+	var f = a
+	var g = a
+	var h = a
+	var w = way.first
+	for p in 0..way.planes {
+		for l in 0..way.lines {
+			var i = at+p*way.plane+l*way.line
+			for _ in 0..way.taps {
+				let k = simd.f32x4_load(weights, w)
+				let u = simd.f32x4(x[i], x[i+step], x[i+2*step], x[i+3*step])
+				let v = simd.f32x4(x[i+4*step], x[i+5*step], x[i+6*step], x[i+7*step])
+				a = a+u*k.a
+				b = b+v*k.a
+				c = c+u*k.b
+				d = d+v*k.b
+				e = e+u*k.c
+				f = f+v*k.c
+				g = g+u*k.d
+				h = h+v*k.d
+				i += way.tap
+				w += 4
+			}
+		}
+		w += way.skip
+	}
+	simd.f32x4_store(a, out, 0)
+	simd.f32x4_store(b, out, 4)
+	simd.f32x4_store(c, out, 8)
+	simd.f32x4_store(d, out, 12)
+	simd.f32x4_store(e, out, 16)
+	simd.f32x4_store(f, out, 20)
+	simd.f32x4_store(g, out, 24)
+	simd.f32x4_store(h, out, 28)
+}
+
+impl Number for f32 {
+	fn num(a: f32, x: f64) -> f32 = f32(x)
+	fn minus(a: f32) -> f32 = -a
+	fn whole(a: f32) -> int = int(a)
+	fn single(a: f32) -> f32 = a
+	fn size(a: f32) -> f32 = abs(a)
+	fn root(a: f32) -> f32 = sqrt(a)
+	fn power(a: f32, b: f32) -> f32 = math.powf(a, b)
+	fn rest(a: f32, b: f32) -> f32 = fmodf(a, b)
+	fn raised(a: f32) -> f32 = math.expf(a)
+	fn logarithm(a: f32) -> f32 = math.logf(a)
+	fn tangent(a: f32) -> f32 = tanhf(a)
+	fn sine(a: f32) -> f32 = math.sinf(a)
+	fn cosine(a: f32) -> f32 = math.cosf(a)
+	fn arc(a: f32) -> f32 = math.atanf(a)
+	fn below(a: f32) -> f32 = floor(a)
+	fn above(a: f32) -> f32 = math.ceilf(a)
+	fn cut(a: f32) -> f32 = math.truncf(a)
+	fn nearest(a: f32) -> f32 = math.roundf(a)
+	fn tile(zero: f32, x, weights: [f32], way: Way, at: int, out: [f32]) {
+		if way.column==1 { _tile_wide(x, weights, way, at, out) } else { _tile_apart(x, weights, way, at, out) }
+	}
+}
+
+impl Number for f64 {
+	fn num(a: f64, x: f64) -> f64 = x
+	fn minus(a: f64) -> f64 = -a
+	fn whole(a: f64) -> int = int(a)
+	fn single(a: f64) -> f32 = f32(a)
+	fn size(a: f64) -> f64 = abs(a)
+	fn root(a: f64) -> f64 = sqrt(a)
+	fn power(a: f64, b: f64) -> f64 = math.pow(a, b)
+	fn rest(a: f64, b: f64) -> f64 = fmod(a, b)
+	fn raised(a: f64) -> f64 = math.exp(a)
+	fn logarithm(a: f64) -> f64 = math.log(a)
+	fn tangent(a: f64) -> f64 = tanh(a)
+	fn sine(a: f64) -> f64 = math.sin(a)
+	fn cosine(a: f64) -> f64 = math.cos(a)
+	fn arc(a: f64) -> f64 = math.atan(a)
+	fn below(a: f64) -> f64 = floor(a)
+	fn above(a: f64) -> f64 = math.ceil(a)
+	fn cut(a: f64) -> f64 = math.trunc(a)
+	fn nearest(a: f64) -> f64 = math.round(a)
+	fn tile(zero: f64, x, weights: [f64], way: Way, at: int, out: [f64]) = _tile(zero, x, weights, way, at, out)
+}
+
+// The numbers of `enum class Kernel` in engine/neural/NeuralOps.h.
+const POINTWISE = 1
+const MAT_MUL = 2
+const CONV = 3
+const CONV_TRANSPOSE = 4
+const POOL = 5
+const ROW_STATS = 6
+const ROW_APPLY = 7
+const REDUCE = 8
+const COPY = 9
+const GATHER = 10
+const PAD = 11
+const RESIZE = 12
+const LSTM = 13
+const GRU = 14
+const QUANTIZE = 15
+const Q_MAT_MUL = 16
+const Q_CONV = 17
+const GATHER_ELEMENTS = 18
+const GATHER_ND = 19
+const SCATTER_ND = 20
+const CUM_SUM = 21
+const NON_ZERO = 22
+const RANDOM = 23
+
+// The entry of engine/compute/ComputeTwinCatalog.h with the GPU twin of a kernel.
+fn twin(kernel: int) -> str {
+	return match kernel {
+		MAT_MUL => "neural.gemm"
+		CONV|CONV_TRANSPOSE => "neural.conv"
+		POINTWISE|RANDOM => "neural.pointwise"
+		POOL|ROW_STATS|ROW_APPLY|REDUCE|CUM_SUM => "neural.reduce"
+		COPY|GATHER|PAD|RESIZE|GATHER_ELEMENTS|GATHER_ND|SCATTER_ND|NON_ZERO => "neural.layout"
+		LSTM|GRU => "neural.recurrent"
+		QUANTIZE => "neural.quantize"
+		Q_MAT_MUL|Q_CONV => "neural.int_gemm"
+		_ => ""
+	}
+}
+
+const OUT = 7 // the operand that most kernels write
+const LEAST = -3.4028234663852886e38
+
+// The two memories of a network and the numbers of a step. An operand k starts at slot[k] of `a`, where values are read
+// and written; with the highest bit set, at the other bits of `w`, the constants. `bits` is the memory of `w` read as
+// ints: factors, shifts and sums of the kernels of whole numbers stand there bit for bit.
+struct Step[T] {
+	w, a: [T]
+	bits: [int]
+	slot, i: [int]
+	f: [f32]
+}
+
+fn _at[T: Number](s: Step[T], k, i: int) -> T {
+	let from = s.slot[k]
+	return from<0 ? s.w[(from&2147483647)+i] : s.a[from+i]
+}
+
+// The memory of operand k and where it begins there.
+fn _memory[T: Number](s: Step[T], k: int) -> [T] = s.slot[k]<0 ? s.w : s.a
+fn _base[T: Number](s: Step[T], k: int) -> int = s.slot[k]&2147483647
+
+fn _bits[T: Number](s: Step[T], k, i: int) -> int = s.bits[(s.slot[k]&2147483647)+i]
+fn _f[T: Number](s: Step[T], zero: T, k: int) -> T = num(zero, f64(s.f[k]))
+
+// ---- Functions of single numbers
+
+// Abramowitz and Stegun 7.1.26, at most 1.5e-7 off.
+fn _erf[T: Number](x: T) -> T {
+	let one = num(x, 1.0)
+	let a = size(x)
+	let t = one/(one+num(x, 0.3275911)*a)
+	let y = one-((((num(x, 1.061405429)*t-num(x, 1.453152027))*t+num(x, 1.421413741))*t-num(x, 0.284496736))*t+num(x, 0.254829592))*t*raised(minus(a)*a)
+	return (x<num(x, 0.0) ? num(x, -1.0) : one)*y
+}
+
+fn _sigmoid[T: Number](x: T) -> T = num(x, 1.0)/(num(x, 1.0)+raised(minus(x)))
+fn _softplus[T: Number](x: T) -> T = x>num(x, 20.0) ? x : logarithm(num(x, 1.0)+raised(x))
+
+// Of a negative number only with a whole power.
+fn _pow[T: Number](a, b: T) -> T {
+	if a>=num(a, 0.0) { return power(a, b) }
+	let r = nearest(b)
+	if r!=b { return num(a, math.NAN) }
+	let m = power(minus(a), b)
+	return rest(size(r), num(a, 2.0))==num(a, 1.0) ? minus(m) : m
+}
+
+// A half goes to the even side.
+fn _round_even[T: Number](x: T) -> T {
+	let low = below(x)
+	let d = x-low
+	let half = num(x, 0.5)
+	return d>half||d==half&&rest(low, num(x, 2.0))!=num(x, 0.0) ? low+num(x, 1.0) : low
+}
+
+fn _yes[T: Number](a: T, yes: bool) -> T = yes ? num(a, 1.0) : num(a, 0.0)
+fn _least[T: Number](a, b: T) -> T = b<a ? b : a
+fn _most[T: Number](a, b: T) -> T = a<b ? b : a
+fn _held[T: Number](x, low, high: T) -> T = _most(low, _least(high, x))
+
+// The numbers of `enum class PwOp` in engine/neural/NeuralOps.h.
+fn apply[T: Number](op: int, a, b, c, alpha, beta: T) -> T {
+	let zero = num(a, 0.0)
+	let one = num(a, 1.0)
+	return match op {
+		1 => a+b
+		2 => a-b
+		3 => a*b
+		4 => a/b
+		5 => b==zero ? zero : cut(a/b)
+		6 => _pow(a, b)
+		7 => a>b ? a : b
+		8 => a<b ? a : b
+		9 => a<zero ? a*b : a
+		10 => _yes(a, a==b)
+		11 => _yes(a, a<b)
+		12 => _yes(a, b<a)
+		13 => _yes(a, a<b||a==b)
+		14 => _yes(a, b<a||a==b)
+		15 => _yes(a, a!=zero&&b!=zero)
+		16 => _yes(a, a!=zero||b!=zero)
+		17 => _modulo(a, b, alpha)
+		18 => a!=zero ? b : c
+		19 => a*b+c
+		20 => a>zero ? a : zero
+		21 => a<zero ? a*alpha : a
+		22 => _sigmoid(a)
+		23 => tangent(a)
+		24 => num(a, 0.5)*a*(one+_erf(a*num(a, 0.70710678118654752)))
+		25 => num(a, 0.5)*a*(one+tangent(num(a, 0.79788456080286536)*(a+num(a, 0.044715)*a*a*a)))
+		26 => a<zero ? alpha*(raised(a)-one) : a
+		27 => a<zero||a==zero ? beta*(alpha*raised(a)-alpha) : beta*a
+		28 => _held(alpha*a+beta, zero, one)
+		29 => a*_held(a/num(a, 6.0)+num(a, 0.5), zero, one)
+		30 => _held(a, alpha, beta)
+		31 => root(a)
+		32 => raised(a)
+		33 => logarithm(a)
+		34 => minus(a)
+		35 => size(a)
+		36 => one/a
+		37 => _erf(a)
+		38 => _softplus(a)
+		39 => _yes(a, a==zero)
+		40 => below(a)
+		41 => above(a)
+		42 => _round_even(a)
+		43 => cut(a)
+		44 => sine(a)
+		45 => cosine(a)
+		46 => a>zero ? one : a<zero ? num(a, -1.0) : zero
+		47 => a*tangent(_softplus(a))
+		48 => a/(one+size(a))
+		49 => arc(a)
+		_ => a
+	}
+}
+
+// With alpha the sign is that of a, else that of b.
+fn _modulo[T: Number](a, b, alpha: T) -> T {
+	let zero = num(a, 0.0)
+	if b==zero { return zero }
+	let m = rest(a, b)
+	if alpha!=zero { return m }
+	return m!=zero&&(m<zero)!=(b<zero) ? m+b : m
+}
+
+// ---- Kernels. Each writes the items from..to of its result.
+
+// i: 0 operation, 1 rank, 2 inputs, 8.. shape, 16.. 24.. 32.. strides of a, b, c; f: 0 alpha, 1 beta. Operands: a, b, c.
+fn _pointwise[T: Number](s: Step[T], zero: T, from, to: int) {
+	let op = s.i[0]
+	let rank = s.i[1]
+	let inputs = s.i[2]
+	let alpha = _f(s, zero, 0)
+	let beta = _f(s, zero, 1)
+	let row = rank>0 ? s.i[7+rank] : 1
+	let step_a = rank>0 ? s.i[15+rank] : 0
+	let step_b = rank>0 ? s.i[23+rank] : 0
+	let step_c = rank>0 ? s.i[31+rank] : 0
+	let out = s.slot[OUT]
+	let a = _memory(s, 0)
+	let b = inputs>1 ? _memory(s, 1) : a
+	var at = from
+	while at<to {
+		var left = at
+		var ia = 0
+		var ib = 0
+		var ic = 0
+		for back in 0..rank {
+			let d = rank-1-back
+			let k = left%s.i[8+d]
+			left /= s.i[8+d]
+			ia += k*s.i[16+d]
+			ib += k*s.i[24+d]
+			ic += k*s.i[32+d]
+		}
+		let many = min(row-at%row, to-at)
+		ia += _base(s, 0)
+		ib += _base(s, 1)
+		let to_j = out+at
+		if inputs==1&&step_a==1 {
+			// The frequent ones with a loop of their own, so that nothing is chosen for each item.
+			match op {
+				20 => for j in 0..many { s.a[to_j+j] = apply(20, a[ia+j], zero, zero, alpha, beta) }
+				21 => for j in 0..many { s.a[to_j+j] = apply(21, a[ia+j], zero, zero, alpha, beta) }
+				22 => {
+					// In three rounds, so that only the power of e is worked out number by number.
+					for j in 0..many { s.a[to_j+j] = minus(a[ia+j]) }
+					for j in 0..many { s.a[to_j+j] = raised(s.a[to_j+j]) }
+					let one = num(zero, 1.0)
+					for j in 0..many { s.a[to_j+j] = one/(one+s.a[to_j+j]) }
+				}
+				23 => for j in 0..many { s.a[to_j+j] = apply(23, a[ia+j], zero, zero, alpha, beta) }
+				24 => for j in 0..many { s.a[to_j+j] = apply(24, a[ia+j], zero, zero, alpha, beta) }
+				30 => for j in 0..many { s.a[to_j+j] = apply(30, a[ia+j], zero, zero, alpha, beta) }
+				_ => for j in 0..many { s.a[to_j+j] = apply(op, a[ia+j], zero, zero, alpha, beta) }
+			}
+		} else if inputs==1 {
+			for j in 0..many { s.a[to_j+j] = apply(op, a[ia+j*step_a], zero, zero, alpha, beta) }
+		} else if inputs==2&&op==1&&step_a==1&&step_b==1 {
+			for j in 0..many { s.a[to_j+j] = a[ia+j]+b[ib+j] }
+		} else if inputs==2&&op==3&&step_a==1&&step_b==1 {
+			for j in 0..many { s.a[to_j+j] = a[ia+j]*b[ib+j] }
+		} else if inputs==2&&op==2&&step_a==1&&step_b==1 {
+			for j in 0..many { s.a[to_j+j] = a[ia+j]-b[ib+j] }
+		} else if inputs==2&&op==4&&step_a==1&&step_b==1 {
+			for j in 0..many { s.a[to_j+j] = a[ia+j]/b[ib+j] }
+		} else if inputs==2 {
+			for j in 0..many { s.a[to_j+j] = apply(op, a[ia+j*step_a], b[ib+j*step_b], zero, alpha, beta) }
+		} else {
+			for j in 0..many { s.a[to_j+j] = apply(op, a[ia+j*step_a], b[ib+j*step_b], _at(s, 2, ic+j*step_c), alpha, beta) }
+		}
+		at += many
+	}
+}
+
+// Where the matrix number `batch` of an operand begins, its strides from i[strides] on.
+fn _batch[T: Number](s: Step[T], batch, strides: int) -> int {
+	var left = batch
+	var at = 0
+	for back in 0..s.i[3] {
+		let d = s.i[3]-1-back
+		at += left%s.i[8+d]*s.i[strides+d]
+		left /= s.i[8+d]
+	}
+	return at
+}
+
+fn _add_times[T: Number](k: T, from: [T], at: int, out: [T], to, many: int) {
+	for j in 0..many { out[to+j] = out[to+j]+k*from[at+j] }
+}
+
+// a (m x k) times b (k x n), k from the first to the last for each item. i: 0 m, 1 n, 2 k, 3 rank of the batches, 4 and 5
+// a and b are turned, 6 with c, 7 operation at the end, 8.. batches, 16.. 24.. strides of the batches of a and b, 30 31
+// strides of c; f: 0 factor, 1 factor of c, 2 alpha, 3 beta. Operands: a, b, c.
+fn _mat_mul[T: Number](s: Step[T], zero: T, from, to: int) {
+	let rows = s.i[0]
+	let n = s.i[1]
+	let many = s.i[2]
+	let turned = s.i[5]!=0
+	let left = _memory(s, 0)
+	let right = _memory(s, 1)
+	let next_row = s.i[4]!=0 ? 1 : many // in a
+	let next = s.i[4]!=0 ? rows : 1
+	let column = turned ? many : 1 // in b
+	let down = turned ? 1 : n
+	var sums: [T] = map(range(0, max(32, n)), _ => zero)
+	var weights: [T] = map(range(0, 4*many), _ => zero)
+	var at = from
+	while at<to {
+		let row = at/n
+		let first = at%n
+		let m = row%rows
+		let ia = _base(s, 0)+_batch(s, row/rows, 16)+m*next_row
+		let ib = _base(s, 1)+_batch(s, row/rows, 24)
+		// Up to four whole rows at once, eight columns after eight; the last eight may cover columns that are done.
+		let whole_rows = first==0 ? min(4, min(rows-m, (to-at)/n)) : 0
+		if n>=8&&(whole_rows>1||whole_rows==1&&turned) {
+			for r in 0..whole_rows {
+				for k in 0..many { weights[k*4+r] = left[ia+r*next_row+k*next] }
+			}
+			let way = Way { planes: 1, lines: 1, taps: many, plane: 0, line: 0, tap: down, column, first: 0, skip: 0 }
+			var done = 0
+			while done<n {
+				let c = min(done, n-8)
+				tile(zero, right, weights, way, ib+c*column, sums)
+				for r in 0..whole_rows { _products(s, zero, row+r, done, c+8, sums, r*8-c) }
+				done = c+8
+			}
+			at += whole_rows*n
+			continue
+		}
+		let last = min(n, first+to-at)
+		if turned||n<8 {
+			for c in first..last {
+				var sum = zero
+				for k in 0..many { sum = sum+left[ia+k*next]*right[ib+c*column+k*down] }
+				sums[c] = sum
+			}
+		} else {
+			for c in first..last { sums[c] = zero }
+			for k in 0..many { _add_times(left[ia+k*next], right, ib+k*n+first, sums, first, last-first) }
+		}
+		_products(s, zero, row, first, last, sums, 0)
+		at += last-first
+	}
+}
+
+// Finishes the columns first..last of a row of a product; the sum of column c stands in sums[at+c].
+fn _products[T: Number](s: Step[T], zero: T, row, first, last: int, sums: [T], at: int) {
+	let n = s.i[1]
+	let alpha = _f(s, zero, 0)
+	let beta = _f(s, zero, 1)
+	let post_a = _f(s, zero, 2)
+	let post_b = _f(s, zero, 3)
+	let out = s.slot[OUT]+row*n
+	for c in first..last {
+		var v = sums[at+c]*alpha
+		if s.i[6]!=0 { v = v+beta*_at(s, 2, row%s.i[0]*s.i[30]+c*s.i[31]) }
+		s.a[out+c] = apply(s.i[7], v, zero, zero, post_a, post_b)
+	}
+}
+
+const TILE = 512 // of a long row, so that it stays near the processor
+
+// Adds eight products to each item, in their order: what stands in x from places[t] on, every step-th item, times weights[t].
+fn _add_eight[T: Number](weights, x: [T], places: [int], t, first, step: int, out: [T], many: int) {
+	let a = weights[t]
+	let b = weights[t+1]
+	let c = weights[t+2]
+	let d = weights[t+3]
+	let e = weights[t+4]
+	let f = weights[t+5]
+	let g = weights[t+6]
+	let h = weights[t+7]
+	let pa = places[t]+first*step
+	let pb = places[t+1]+first*step
+	let pc = places[t+2]+first*step
+	let pd = places[t+3]+first*step
+	let pe = places[t+4]+first*step
+	let pf = places[t+5]+first*step
+	let pg = places[t+6]+first*step
+	let ph = places[t+7]+first*step
+	if step==1 {
+		for j in 0..many { out[j] = out[j]+x[pa+j]*a+x[pb+j]*b+x[pc+j]*c+x[pd+j]*d+x[pe+j]*e+x[pf+j]*f+x[pg+j]*g+x[ph+j]*h }
+	} else {
+		for j in 0..many {
+			let k = j*step
+			out[j] = out[j]+x[pa+k]*a+x[pb+k]*b+x[pc+k]*c+x[pd+k]*d+x[pe+k]*e+x[pf+k]*f+x[pg+k]*g+x[ph+k]*h
+		}
+	}
+}
+
+// A convolution. i: 0 n, 1 channels, 2 height, 3 width, 4 channels of the result, 5 6 its height and width, 7 8 the
+// window, 9 10 steps, 11 12 edges above and left, 13 14 distances in the window, 15 groups, 16 with bias, 17 operation at
+// the end; f: 2 alpha, 3 beta. Operands: x, weights, bias. A part is one row of the result for up to four channels.
+fn _conv[T: Number](s: Step[T], zero: T, from, to: int) {
+	if s.i[4]==s.i[15] {
+		_conv_rows(s, zero, from, to)
+		return
+	}
+	let i = s.i
+	let high = i[2]
+	let wide = i[3]
+	let out_high = i[5]
+	let out_wide = i[6]
+	let step = i[10]
+	let group = i[1]/i[15]
+	let made = i[4]/i[15] // channels of the result in a group
+	let blocks = (made+3)/4
+	let line_taps = i[8]*4
+	let x = _memory(s, 0)
+	let from_weights = _memory(s, 1)
+	let inside = _inside(i)
+	let first = inside.first
+	let last = inside.last
+	var sums: [T] = map(range(0, 32), _ => zero)
+	var weights: [T] = map(range(0, group*i[7]*line_taps), _ => zero)
+	var ready = -1
+	for part in from..to {
+		let oh = part%out_high
+		let block = part/out_high%blocks
+		let g = part/out_high/blocks // groups of all n
+		let mo = g%i[15]*made+block*4
+		let many = min(4, made-block*4)
+		if mo!=ready {
+			ready = mo
+			for t in 0..group*i[7]*i[8] {
+				for j in 0..4 { weights[t*4+j] = j<many ? from_weights[_base(s, 1)+(mo+j)*group*i[7]*i[8]+t] : zero }
+			}
+		}
+		// The lines above..below of the window are inside.
+		let top = oh*i[9]-i[11]
+		let above = min(i[7], top<0 ? (i[13]-1-top)/i[13] : 0)
+		let below = top<high ? max(above, min(i[7], (high-1-top)/i[13]+1)) : above
+		let at = _base(s, 0)+(g*group*high+top+above*i[13])*wide-i[12]
+		let way = Way { planes: group, lines: below-above, taps: i[8], plane: high*wide, line: i[13]*wide, tap: i[14], column: step, first: above*line_taps, skip: (i[7]-below+above)*line_taps }
+		// A window of one number: the planes are the taps.
+		let one = i[7]==1&&i[8]==1&&below>above
+		let inner = one ? Way { planes: 1, lines: 1, taps: group, plane: 0, line: 0, tap: high*wide, column: step, first: 0, skip: 0 } : way
+		var o = 0
+		while o<out_wide {
+			let edge = o<first||o>=last||last-first<8
+			let start = edge ? o : min(o, last-8)
+			let end = edge ? o+1 : start+8
+			if edge {
+				_column(zero, x, weights, way, at+o*step, o*step-i[12], wide, sums)
+			} else {
+				tile(zero, x, weights, inner, at+start*step, sums)
+			}
+			for j in 0..many { _finish(s, zero, mo+j, ((g*made+block*4+j)*out_high+oh)*out_wide, o, end, sums, j*8-start) }
+			o = end
+		}
+	}
+}
+
+// The columns of a result, without the last.
+value struct Columns {
+	first, last: int
+}
+
+// The columns whose window is inside, as far as its width goes.
+fn _inside(i: [int]) -> Columns {
+	let first = min(i[6], max(0, i[12]+i[10]-1)/i[10])
+	let room = i[3]-1+i[12]-(i[8]-1)*i[14]
+	return Columns { first, last: max(first, min(i[6], room>=0 ? room/i[10]+1 : 0)) }
+}
+
+// Column 0 of a tile whose window goes over the edge; tap 0 stands `left` items behind the edge of a row of x.
+fn _column[T: Number](zero: T, x, weights: [T], way: Way, at, left, wide: int, out: [T]) {
+	var a = zero
+	var b = zero
+	var c = zero
+	var d = zero
+	for p in 0..way.planes {
+		for l in 0..way.lines {
+			let w = way.first+p*(way.lines*way.taps*4+way.skip)+l*way.taps*4
+			let line = at+p*way.plane+l*way.line
+			for t in 0..way.taps {
+				let k = left+t*way.tap
+				if k<0||k>=wide { continue }
+				let v = x[line+t*way.tap]
+				a = a+v*weights[w+t*4]
+				b = b+v*weights[w+t*4+1]
+				c = c+v*weights[w+t*4+2]
+				d = d+v*weights[w+t*4+3]
+			}
+		}
+	}
+	out[0] = a
+	out[8] = b
+	out[16] = c
+	out[24] = d
+}
+
+// Finishes the items first..last of a row of a convolution that begins at `out`; the sum of item o stands in sums[at+o].
+fn _finish[T: Number](s: Step[T], zero: T, channel, out, first, last: int, sums: [T], at: int) {
+	let post_a = _f(s, zero, 2)
+	let post_b = _f(s, zero, 3)
+	let to = s.slot[OUT]+out
+	let bias = s.i[16]!=0 ? _at(s, 2, channel) : zero
+	let biased = s.i[16]!=0
+	if s.i[17]==20&&biased {
+		for o in first..last { s.a[to+o] = apply(20, sums[at+o]+bias, zero, zero, post_a, post_b) }
+	} else {
+		for o in first..last { s.a[to+o] = apply(s.i[17], biased ? sums[at+o]+bias : sums[at+o], zero, zero, post_a, post_b) }
+	}
+}
+
+// A convolution whose groups make one channel each. A part is a row of the result.
+fn _conv_rows[T: Number](s: Step[T], zero: T, from, to: int) {
+	let i = s.i
+	let wide = i[3]
+	let out_wide = i[6]
+	let step = i[10]
+	let group = i[1]/i[15]
+	let x = _memory(s, 0)
+	let from_weights = _memory(s, 1)
+	let inside = _inside(i)
+	let first = inside.first
+	let last = inside.last
+	var sums: [T] = map(range(0, TILE), _ => zero)
+	var weights: [T] = map(range(0, group*i[7]*i[8]), _ => zero)
+	var places = map(range(0, group*i[7]*i[8]), _ => 0)
+	for row in from..to {
+		let oh = row%i[5]
+		let mo = row/i[5]%i[4]
+		let channel = row/i[5]/i[4]*i[1]+mo/(i[4]/i[15])*group
+		// What the window touches, in the order of the sum: weights, and where x stands for item 0 of the row.
+		var taps = 0
+		for c in 0..group {
+			for h in 0..i[7] {
+				let ih = oh*i[9]-i[11]+h*i[13]
+				if ih<0||ih>=i[2] { continue }
+				let line = _base(s, 0)+((channel+c)*i[2]+ih)*wide-i[12]
+				let w = _base(s, 1)+((mo*group+c)*i[7]+h)*i[8]
+				for k in 0..i[8] {
+					weights[taps+k] = from_weights[w+k]
+					places[taps+k] = line+k*i[14]
+				}
+				taps += i[8]
+			}
+		}
+		var o = 0
+		while o<out_wide {
+			let edge = o<first||o>=last
+			let many = edge ? 1 : min(TILE, last-o)
+			for j in 0..many { sums[j] = zero }
+			if edge {
+				for t in 0..taps {
+					let iw = o*step-i[12]+t%i[8]*i[14]
+					if iw>=0&&iw<wide { sums[0] = sums[0]+x[places[t]+o*step]*weights[t] }
+				}
+			} else {
+				var t = 0
+				while t+8<=taps {
+					_add_eight(weights, x, places, t, o, step, sums, many)
+					t += 8
+				}
+				while t<taps {
+					let place = places[t]+o*step
+					let w = weights[t]
+					if step==1 {
+						_add_times(w, x, place, sums, 0, many)
+					} else {
+						for j in 0..many { sums[j] = sums[j]+x[place+j*step]*w }
+					}
+					t += 1
+				}
+			}
+			_finish(s, zero, mo, row*out_wide, o, o+many, sums, -o)
+			o += many
+		}
+	}
+}
+
+// The same for a transposed convolution; the weights go channels, channels of the result in a group, window.
+fn _conv_transposed[T: Number](s: Step[T], zero: T, from, to: int) {
+	let i = s.i
+	let wide = i[3]
+	let out_wide = i[6]
+	let step = i[10]
+	let group = i[1]/i[15]
+	let out_group = i[4]/i[15]
+	let x = _memory(s, 0)
+	// The sums of the columns that a weight reaches stand side by side: column o is number o/step of part o%step.
+	let part = (out_wide+step-1)/step
+	var sums: [T] = map(range(0, part*step), _ => zero)
+	var row_sums: [T] = map(range(0, out_wide), _ => zero)
+	for row in from..to {
+		let mo = row/i[5]%i[4]
+		for o in 0..part*step { sums[o] = zero }
+		for c in 0..group {
+			let from_channel = mo/out_group*group+c
+			for h in 0..i[7] {
+				let up = row%i[5]+i[11]-h*i[13]
+				if up<0||up%i[9]!=0||up/i[9]>=i[2] { continue }
+				let line = _base(s, 0)+((row/i[5]/i[4]*i[1]+from_channel)*i[2]+up/i[9])*wide
+				let weights = ((from_channel*out_group+mo%out_group)*i[7]+h)*i[8]
+				for k in 0..i[8] {
+					let off = k*i[14]-i[12] // the column that x[line] reaches
+					let first = off<0 ? (step-1-off)/step : 0
+					let last = off<out_wide ? min(wide, (out_wide-1-off)/step+1) : 0
+					let o = first*step+off
+					if last>first { _add_times(_at(s, 1, weights+k), x, line+first, sums, o%step*part+o/step, last-first) }
+				}
+			}
+		}
+		if step==1 {
+			_finish(s, zero, mo, row*out_wide, 0, out_wide, sums, 0)
+			continue
+		}
+		for p in 0..step {
+			for q in 0..(out_wide-p+step-1)/step { row_sums[q*step+p] = sums[p*part+q] }
+		}
+		_finish(s, zero, mo, row*out_wide, 0, out_wide, row_sums, 0)
+	}
+}
+
+// i: 2 height, 3 width, 5 6 of the result, 7 8 the window, 9 10 steps, 11 12 edges above and left, 13 14 distances, 15 mode
+// (0 most, 1 mean of what is inside, 2 mean with the edges, 3 the norm of power f[0]), 16 17 edges below and right.
+fn _pool[T: Number](s: Step[T], zero: T, from, to: int) {
+	let i = s.i
+	let mode = i[15]
+	let one = num(zero, 1.0)
+	let x = _memory(s, 0)
+	for at in from..to {
+		let left = at%i[6]*i[10]-i[12]
+		let top = at/i[6]%i[5]*i[9]-i[11]
+		let high = _window(top, i[7], i[13], 0, i[2])
+		let wide = _window(left, i[8], i[14], 0, i[3])
+		let plane = _base(s, 0)+at/i[6]/i[5]*i[2]*i[3]
+		var v = mode==0 ? num(zero, LEAST) : zero
+		for h in high.first..high.last {
+			let line = plane+(top+h*i[13])*i[3]+left
+			for k in wide.first..wide.last {
+				let a = x[line+k*i[14]]
+				if mode==0 {
+					v = a>v ? a : v
+				} else if mode==3 {
+					v = v+_pow(size(a), _f(s, zero, 0))
+				} else {
+					v = v+a
+				}
+			}
+		}
+		if mode==1 {
+			let inside = (high.last-high.first)*(wide.last-wide.first)
+			v = inside>0 ? v/num(zero, f64(inside)) : zero
+		} else if mode==2 {
+			let rows = _window(top, i[7], i[13], -i[11], i[2]+i[16])
+			let columns = _window(left, i[8], i[14], -i[12], i[3]+i[17])
+			let padded = (rows.last-rows.first)*(columns.last-columns.first)
+			v = padded>0 ? v/num(zero, f64(padded)) : zero
+		} else if mode==3 {
+			v = _pow(v, one/_f(s, zero, 0))
+		}
+		s.a[s.slot[OUT]+at] = v
+	}
+}
+
+// Which of `many` places start, start+step, ... lie in low..high.
+fn _window(start, many, step, low, high: int) -> Columns {
+	let first = min(many, start<low ? (low-start+step-1)/step : 0)
+	return Columns { first, last: start<high ? max(first, min(many, (high-1-start)/step+1)) : first }
+}
+
+// Two numbers for each row. i: 0 mode (0 softmax: the most and the sum of the powers of e; 1: the mean and 1/deviation), 1
+// length of a row, 2 its stride; f: 0 what is added to the variance.
+fn _row_stats[T: Number](s: Step[T], zero: T, from, to: int) {
+	let many = s.i[1]
+	let step = s.i[2]
+	let count = num(zero, f64(many))
+	let x = _memory(s, 0)
+	// Several rows at once: with a stride those that lie side by side.
+	var a: [T] = map(range(0, 64), _ => zero)
+	var b: [T] = map(range(0, 64), _ => zero)
+	let softmax = s.i[0]==0
+	let added = _f(s, zero, 0)
+	let next = step==1 ? many : 1
+	var at = from
+	while at<to {
+		let rows = min(to-at, step==1 ? 8 : min(64, step-at%step))
+		let first = _base(s, 0)+at/step*many*step+at%step
+		let least = softmax ? num(zero, LEAST) : zero
+		for r in 0..rows {
+			a[r] = least
+			b[r] = zero
+		}
+		if softmax {
+			for j in 0..many {
+				for r in 0..rows {
+					let v = x[first+j*step+r*next]
+					a[r] = v>a[r] ? v : a[r]
+				}
+			}
+			for j in 0..many {
+				for r in 0..rows { b[r] = b[r]+raised(x[first+j*step+r*next]-a[r]) }
+			}
+		} else {
+			if step==1&&rows==8 {
+				_four_rows(x, first, many, count, a, b, 0)
+				_four_rows(x, first+4*many, many, count, a, b, 4)
+			} else {
+				for j in 0..many { _add_row(x, first+j*step, next, a, rows) }
+				for r in 0..rows { a[r] = a[r]/count }
+				for j in 0..many { _add_squares(x, first+j*step, next, a, b, rows) }
+			}
+			for r in 0..rows { b[r] = num(zero, 1.0)/root(b[r]/count+added) }
+		}
+		for r in 0..rows {
+			s.a[s.slot[OUT]+(at+r)*2] = a[r]
+			s.a[s.slot[OUT]+(at+r)*2+1] = b[r]
+		}
+		at += rows
+	}
+}
+
+// The means of four rows of x and the sums of the squares of how far their items are from them.
+fn _four_rows[T: Number](x: [T], at, many: int, count: T, means, squares: [T], to: int) {
+	var a = num(count, 0.0)
+	var b = a
+	var c = a
+	var d = a
+	for j in 0..many {
+		a = a+x[at+j]
+		b = b+x[at+many+j]
+		c = c+x[at+2*many+j]
+		d = d+x[at+3*many+j]
+	}
+	let mean_a = a/count
+	let mean_b = b/count
+	let mean_c = c/count
+	let mean_d = d/count
+	a = num(count, 0.0)
+	b = a
+	c = a
+	d = a
+	for j in 0..many {
+		let e = x[at+j]-mean_a
+		let f = x[at+many+j]-mean_b
+		let g = x[at+2*many+j]-mean_c
+		let h = x[at+3*many+j]-mean_d
+		a = a+e*e
+		b = b+f*f
+		c = c+g*g
+		d = d+h*h
+	}
+	means[to] = mean_a
+	means[to+1] = mean_b
+	means[to+2] = mean_c
+	means[to+3] = mean_d
+	squares[to] = a
+	squares[to+1] = b
+	squares[to+2] = c
+	squares[to+3] = d
+}
+
+fn _add_row[T: Number](x: [T], at, step: int, out: [T], many: int) {
+	if step==1 {
+		for r in 0..many { out[r] = out[r]+x[at+r] }
+	} else {
+		for r in 0..many { out[r] = out[r]+x[at+r*step] }
+	}
+}
+
+// Adds to each sum the square of how far an item is from its mean.
+fn _add_squares[T: Number](x: [T], at, step: int, means, out: [T], many: int) {
+	if step==1 {
+		for r in 0..many {
+			let d = x[at+r]-means[r]
+			out[r] = out[r]+d*d
+		}
+	} else {
+		for r in 0..many {
+			let d = x[at+r*step]-means[r]
+			out[r] = out[r]+d*d
+		}
+	}
+}
+
+// i: 0 mode (0 softmax, 1 its logarithm, 2 and 3 with the mean and the deviation: factors by the place in the row or by the
+// channel), 1 length of a row, 2 its stride, 3 with bias, 4 channels. Operands: x, the numbers of the rows, factors, bias.
+fn _row_apply[T: Number](s: Step[T], zero: T, from, to: int) {
+	let mode = s.i[0]
+	let many = s.i[1]
+	let step = s.i[2]
+	let x = _memory(s, 0)
+	let numbers = _memory(s, 1)
+	var at = from
+	while at<to {
+		// Items side by side: the rest of a row, or with a stride the same place of neighbouring rows.
+		let run = min(step==1 ? many-at%many : step-at%step, to-at)
+		let row = at/(many*step)*step+at%step
+		let place = at/step%many
+		let ia = _base(s, 0)+at
+		let ib = _base(s, 1)+row*2
+		let out = s.slot[OUT]+at
+		if step==1 {
+			let a = numbers[ib]
+			let b = numbers[ib+1]
+			if mode==0 {
+				for j in 0..run { s.a[out+j] = raised(x[ia+j]-a)/b }
+			} else if mode==1 {
+				let c = logarithm(b)
+				for j in 0..run { s.a[out+j] = x[ia+j]-a-c }
+			} else {
+				for j in 0..run { s.a[out+j] = _scaled(s, (x[ia+j]-a)*b, mode==2 ? place+j : row%s.i[4]) }
+			}
+		} else if mode==2 {
+			let factors = _memory(s, 2)
+			let factor = factors[_base(s, 2)+place]
+			let bias = s.i[3]!=0 ? _at(s, 3, place) : zero
+			for j in 0..run {
+				let y = (x[ia+j]-numbers[ib+j*2])*numbers[ib+j*2+1]*factor
+				s.a[out+j] = s.i[3]!=0 ? y+bias : y
+			}
+		} else if mode==3 {
+			let factors = _memory(s, 2)
+			let biases = _memory(s, 3)
+			let channels = s.i[4]
+			var k = row%channels
+			for j in 0..run {
+				let y = (x[ia+j]-numbers[ib+j*2])*numbers[ib+j*2+1]*factors[_base(s, 2)+k]
+				s.a[out+j] = s.i[3]!=0 ? y+biases[_base(s, 3)+k] : y
+				k = k+1<channels ? k+1 : 0
+			}
+		} else {
+			for j in 0..run {
+				let a = numbers[ib+j*2]
+				let b = numbers[ib+j*2+1]
+				let d = x[ia+j]-a
+				s.a[out+j] = mode==0 ? raised(d)/b : d-logarithm(b)
+			}
+		}
+		at += run
+	}
+}
+
+// With factor k and, if there is one, bias k.
+fn _scaled[T: Number](s: Step[T], v: T, k: int) -> T {
+	let y = v*_at(s, 2, k)
+	return s.i[3]!=0 ? y+_at(s, 3, k) : y
+}
+
+// i: 0 mode (0 sum, 1 mean, 2 most, 3 least, 4 product, 5 sum of squares, 6 of sizes, 7 length, 8 logarithm of the sum of the
+// powers of e, 9 10 place of the most and the least), 1 rank, 2 items for each result, 3 the last place counts, 8.. shape,
+// 16.. axes to reduce.
+fn _reduce[T: Number](s: Step[T], zero: T, from, to: int) {
+	let mode = s.i[0]
+	let rank = s.i[1]
+	let total = s.i[2]
+	var strides = map(range(0, rank), _ => 1)
+	for back in 1..rank {
+		let d = rank-1-back
+		strides[d] = strides[d+1]*s.i[9+d]
+	}
+	let x = _memory(s, 0)
+	let places = map(range(0, total), r => _reduce_offset(s, strides, r, true)) // of the items of a result
+	let start = mode==2||mode==9 ? num(zero, LEAST) : mode==3||mode==10 ? num(zero, -LEAST) : mode==4 ? num(zero, 1.0) : zero
+	for at in from..to {
+		let first = _base(s, 0)+_reduce_offset(s, strides, at, false)
+		var top = num(zero, LEAST)
+		if mode==8 {
+			for r in 0..total {
+				let v = x[first+places[r]]
+				top = v>top ? v : top
+			}
+		}
+		var sum = start
+		var best = 0
+		for r in 0..total {
+			let v = x[first+places[r]]
+			match mode {
+				0|1 => sum = sum+v
+				2 => sum = v>sum ? v : sum
+				3 => sum = v<sum ? v : sum
+				4 => sum = sum*v
+				5|7 => sum = sum+v*v
+				6 => sum = sum+size(v)
+				8 => sum = sum+raised(v-top)
+				_ => {
+					if (mode==9 ? v>sum : v<sum)||s.i[3]!=0&&v==sum {
+						sum = v
+						best = r
+					}
+				}
+			}
+		}
+		if mode==1 {
+			sum = sum/num(zero, f64(total))
+		} else if mode==7 {
+			sum = root(sum)
+		} else if mode==8 {
+			sum = top+logarithm(sum)
+		} else if mode>=9 {
+			sum = num(zero, f64(best))
+		}
+		s.a[s.slot[OUT]+at] = sum
+	}
+}
+
+// Where item `at` of the axes that are reduced, or of the others, stands in x.
+fn _reduce_offset[T: Number](s: Step[T], strides: [int], at: int, reduced: bool) -> int {
+	var left = at
+	var o = 0
+	for back in 0..len(strides) {
+		let d = len(strides)-1-back
+		if (s.i[16+d]!=0)!=reduced { continue }
+		o += left%s.i[8+d]*strides[d]
+		left /= s.i[8+d]
+	}
+	return o
+}
+
+// i: 0 rank, 1 2 first item of the source and the result, 8.. shape, 16.. 24.. strides of the source and the result.
+fn _copy[T: Number](s: Step[T], from, to: int) {
+	let rank = s.i[0]
+	let row = rank>0 ? s.i[7+rank] : 1
+	let step = rank>0 ? s.i[15+rank] : 0
+	let out_step = rank>0 ? s.i[23+rank] : 0
+	let x = _memory(s, 0)
+	var at = from
+	while at<to {
+		var left = at
+		var source = _base(s, 0)+s.i[1]
+		var target = s.slot[OUT]+s.i[2]
+		for back in 0..rank {
+			let d = rank-1-back
+			let k = left%s.i[8+d]
+			left /= s.i[8+d]
+			source += k*s.i[16+d]
+			target += k*s.i[24+d]
+		}
+		let many = min(row-at%row, to-at)
+		if step==1&&out_step==1 {
+			for j in 0..many { s.a[target+j] = x[source+j] }
+		} else if out_step==1 {
+			for j in 0..many { s.a[target+j] = x[source+j*step] }
+		} else {
+			for j in 0..many { s.a[target+j*out_step] = x[source+j*step] }
+		}
+		at += many
+	}
+}
+
+// The place that item `at` of an operand names on an axis of n items; a negative one counts from the end.
+fn _named[T: Number](s: Step[T], operand, at, n: int) -> int {
+	let k = whole(_at(s, operand, at))
+	return max(0, min(n-1, k<0 ? k+n : k))
+}
+
+// i: 0 length of the axis, 1 items inside it, 2 places. Operands: data, places.
+fn _gather[T: Number](s: Step[T], from, to: int) {
+	let inner = s.i[1]
+	let x = _memory(s, 0)
+	var at = from
+	while at<to {
+		let k = _named(s, 1, at/inner%s.i[2], s.i[0])
+		let many = min(inner-at%inner, to-at)
+		let source = _base(s, 0)+(at/(inner*s.i[2])*s.i[0]+k)*inner+at%inner
+		let out = s.slot[OUT]+at
+		for j in 0..many { s.a[out+j] = x[source+j] }
+		at += many
+	}
+}
+
+// i: 0 rank, 1 mode (0 the number f[0], 1 mirror, 2 edge, 3 around), 8.. shape of the result, 16.. of x, 24.. items before x.
+fn _pad[T: Number](s: Step[T], zero: T, from, to: int) {
+	let mode = s.i[1]
+	let rank = s.i[0]
+	let row = rank>0 ? s.i[7+rank] : 1
+	let many = rank>0 ? s.i[15+rank] : 1
+	let before = rank>0 ? s.i[23+rank] : 0
+	let x = _memory(s, 0)
+	let filled = _f(s, zero, 0)
+	var at = from
+	while at<to {
+		// The place of the row among the outer axes; -1 is outside.
+		var left = at/row
+		var o = 0
+		var stride = many
+		for back in 1..rank {
+			let d = rank-1-back
+			let k = _pad_place(mode, left%s.i[8+d]-s.i[24+d], s.i[16+d])
+			left /= s.i[8+d]
+			o = k<0||o<0 ? -1 : o+k*stride
+			stride *= s.i[16+d]
+		}
+		let first = at%row
+		let last = min(row, first+to-at)
+		let out = s.slot[OUT]+at-first
+		let source = _base(s, 0)+o
+		if o<0 {
+			for j in first..last { s.a[out+j] = filled }
+		} else {
+			let inside = max(first, min(last, before))
+			let behind = max(inside, min(last, before+many))
+			for j in first..last {
+				if j>=inside&&j<behind { continue }
+				let k = _pad_place(mode, j-before, many)
+				s.a[out+j] = k<0 ? filled : x[source+k]
+			}
+			for j in inside..behind { s.a[out+j] = x[source-before+j] }
+		}
+		at += last-first
+	}
+}
+
+// Where place k of an axis of `many` items is taken from; -1 from nowhere.
+fn _pad_place(mode, k, many: int) -> int {
+	if k>=0&&k<many { return k }
+	return match mode {
+		0 => -1
+		1 => _mirrored(k, many)
+		2 => k<0 ? 0 : many-1
+		_ => (k%many+many)%many
+	}
+}
+
+fn _mirrored(k, many: int) -> int {
+	let period = many>1 ? 2*(many-1) : 1
+	let m = (k%period+period)%period
+	return m>=many ? period-m : m
+}
+
+// The place in the source of place o of the result.
+fn _resize_place[T: Number](mode, o: int, scale: T, many, results: int) -> T {
+	let x = num(scale, f64(o))
+	let half = num(scale, 0.5)
+	return match mode {
+		1 => x/scale
+		2 => results>1 ? x*num(scale, f64(many-1))/num(scale, f64(results-1)) : num(scale, 0.0)
+		3 => results>1 ? (x+half)/scale-half : num(scale, 0.0)
+		4 => (x+half)/scale
+		_ => (x+half)/scale-half
+	}
+}
+
+fn _resize_nearest[T: Number](mode: int, x: T, many: int) -> int {
+	let half = num(x, 0.5)
+	let k = match mode {
+		1 => whole(below(x+half))
+		2 => whole(below(x))
+		3 => whole(above(x))
+		_ => whole(above(x-half))
+	}
+	return max(0, min(many-1, k))
+}
+
+// The last two axes. i: 0 mode (0 nearest, 1 straight lines), 1 how places are counted, 2 how the nearest is taken, 4 5 height and
+// width, 6 7 of the result; f: 0 1 scales.
+fn _resize[T: Number](s: Step[T], zero: T, from, to: int) {
+	let high = s.i[4]
+	let wide = s.i[5]
+	let out_high = s.i[6]
+	let out_wide = s.i[7]
+	let one = num(zero, 1.0)
+	let x = _memory(s, 0)
+	// What each column takes: two columns of x and how much of the second.
+	var lefts = map(range(0, out_wide), _ => 0)
+	var rights = map(range(0, out_wide), _ => 0)
+	var parts: [T] = map(range(0, out_wide), _ => zero)
+	for c in 0..out_wide {
+		let place = _resize_place(s.i[1], c, _f(s, zero, 1), wide, out_wide)
+		if s.i[0]==0 {
+			lefts[c] = _resize_nearest(s.i[2], place, wide)
+			continue
+		}
+		let held = _held(place, zero, num(zero, f64(wide-1)))
+		lefts[c] = whole(below(held))
+		rights[c] = min(lefts[c]+1, wide-1)
+		parts[c] = held-num(zero, f64(lefts[c]))
+	}
+	var at = from
+	while at<to {
+		let first = at%out_wide
+		let last = min(out_wide, first+to-at)
+		let out = s.slot[OUT]+at-first
+		let plane = _base(s, 0)+at/(out_high*out_wide)*high*wide
+		let y = _resize_place(s.i[1], at/out_wide%out_high, _f(s, zero, 0), high, out_high)
+		if s.i[0]==0 {
+			let line = plane+_resize_nearest(s.i[2], y, high)*wide
+			for c in first..last { s.a[out+c] = x[line+lefts[c]] }
+		} else {
+			let held = _held(y, zero, num(zero, f64(high-1)))
+			let y0 = whole(below(held))
+			let upper = plane+y0*wide
+			let lower = plane+min(y0+1, high-1)*wide
+			let fy = held-num(zero, f64(y0))
+			for c in first..last {
+				let l = lefts[c]
+				let r = rights[c]
+				let fx = parts[c]
+				let above = x[upper+l]*(one-fx)+x[upper+r]*fx
+				let under = x[lower+l]*(one-fx)+x[lower+r]*fx
+				s.a[out+c] = above*(one-fy)+under*fy
+			}
+		}
+		at += last-first
+	}
+}
+
+fn _clipped[T: Number](v, limit: T) -> T = limit>num(v, 0.0) ? _held(v, minus(limit), limit) : v
+
+// The sum of many products of items of operand a from ia on and of operand b from ib on.
+fn _dot[T: Number](s: Step[T], start: T, a, ia, b, ib, many: int) -> T {
+	let x = _memory(s, a)
+	let y = _memory(s, b)
+	let from_x = _base(s, a)+ia
+	let from_y = _base(s, b)+ib
+	var sum = start
+	for k in 0..many { sum = sum+x[from_x+k]*y[from_y+k] }
+	return sum
+}
+
+// What goes into gate k of item `at`.
+fn _lstm_gate[T: Number](s: Step[T], limit: T, k, at: int) -> T {
+	let inputs = s.i[2]
+	let units = s.i[3]
+	let first = s.i[4]*4*units
+	let row = first+k*units+at%units
+	var sum = _dot(s, num(limit, 0.0), 0, (s.i[0]*s.i[1]+at/units)*inputs, 1, row*inputs, inputs)
+	sum = _dot(s, sum, 4, at/units*units, 2, row*units, units)
+	if s.i[6]!=0 { sum = sum+(_at(s, 3, first+row)+_at(s, 3, first+row+4*units)) }
+	return _clipped(sum, limit)
+}
+
+// One step in time of an LSTM in one direction, gates in the order i, o, f, c. i: 0 time, 1 batches, 2 inputs, 3 units, 4 direction,
+// 5 directions, 6 with bias, 7 the input gate forgets too; f: 0 limit. Operands: x, w, r, bias, h and c before, h and c after, y.
+fn _lstm[T: Number](s: Step[T], zero: T, from, to: int) {
+	let t = s.i[0]
+	let inputs = s.i[2]
+	let units = s.i[3]
+	let first = s.i[4]*4*units
+	let limit = _f(s, zero, 0)
+	for at in from..to {
+		let b = at/units
+		let h = at%units
+		let input = _sigmoid(_lstm_gate(s, limit, 0, at))
+		let output = _sigmoid(_lstm_gate(s, limit, 1, at))
+		let forget = s.i[7]!=0 ? num(zero, 1.0)-input : _sigmoid(_lstm_gate(s, limit, 2, at))
+		let c = forget*_at(s, 5, at)+input*tangent(_lstm_gate(s, limit, 3, at))
+		let hidden = output*tangent(c)
+		s.a[s.slot[6]+at] = hidden
+		s.a[s.slot[6]+s.i[1]*units+at] = c
+		s.a[s.slot[OUT]+((t*s.i[5]+s.i[4])*s.i[1]+b)*units+h] = hidden
+	}
+}
+
+// What goes into gate k of item `at`, from the state before only when asked.
+fn _gru_gate[T: Number](s: Step[T], zero: T, k, at: int, with_state: bool) -> T {
+	let inputs = s.i[2]
+	let units = s.i[3]
+	let first = s.i[4]*3*units
+	let row = first+k*units+at%units
+	var sum = _dot(s, zero, 0, (s.i[0]*s.i[1]+at/units)*inputs, 1, row*inputs, inputs)
+	if s.i[6]!=0 { sum = sum+_at(s, 3, first+row) }
+	if with_state {
+		sum = _dot(s, sum, 4, at/units*units, 2, row*units, units)
+		if s.i[6]!=0 { sum = sum+_at(s, 3, first+row+3*units) }
+	}
+	return sum
+}
+
+// One step in time of a GRU in one direction, gates in the order z, r, h. i: 0..6 as above, 7 reset after the product, 8 phase (0 writes
+// the reset state, 1 the new one); f: 0 limit. Operands: x, w, r, bias, h before, reset state, h after, y.
+fn _gru[T: Number](s: Step[T], zero: T, from, to: int) {
+	let t = s.i[0]
+	let inputs = s.i[2]
+	let units = s.i[3]
+	let first = s.i[4]*3*units
+	let bias = s.i[6]!=0
+	let limit = _f(s, zero, 0)
+	for at in from..to {
+		let b = at/units
+		let h = at%units
+		if s.i[8]==0 {
+			s.a[s.slot[5]+at] = _sigmoid(_clipped(_gru_gate(s, zero, 1, at, true), limit))*_at(s, 4, at)
+			continue
+		}
+		let z = _sigmoid(_clipped(_gru_gate(s, zero, 0, at, true), limit))
+		let later = s.i[7]!=0
+		let reset = later ? _sigmoid(_clipped(_gru_gate(s, zero, 1, at, true), limit)) : zero
+		var state = _dot(s, zero, later ? 4 : 5, b*units, 2, (first+2*units+h)*units, units)
+		if bias { state = state+_at(s, 3, first*2+5*units+h) }
+		if later { state = state*reset }
+		let fresh = tangent(_clipped(_gru_gate(s, zero, 2, at, false)+state, limit))
+		let hidden = (num(zero, 1.0)-z)*fresh+z*_at(s, 4, at)
+		s.a[s.slot[6]+at] = hidden
+		s.a[s.slot[OUT]+((t*s.i[5]+s.i[4])*s.i[1]+b)*units+h] = hidden
+	}
+}
+
+// i: 0 rank, 1 axis, 2 its length in the data, 8.. shape, 16.. strides of the data. Operands: data, places.
+fn _gather_elements[T: Number](s: Step[T], from, to: int) {
+	for at in from..to {
+		var left = at
+		var o = _named(s, 1, at, s.i[2])*s.i[16+s.i[1]]
+		for back in 0..s.i[0] {
+			let d = s.i[0]-1-back
+			if d!=s.i[1] { o += left%s.i[8+d]*s.i[16+d] }
+			left /= s.i[8+d]
+		}
+		s.a[s.slot[OUT]+at] = _at(s, 0, o)
+	}
+}
+
+// Where row `row` of the places points: i[0] numbers each, their axes from i[8] on and strides from i[16] on.
+fn _pointed[T: Number](s: Step[T], row: int) -> int {
+	var o = 0
+	for t in 0..s.i[0] { o += _named(s, 1, row*s.i[0]+t, s.i[8+t])*s.i[16+t] }
+	return o
+}
+
+// i: 0 numbers of a place, 1 items inside, 2 places of a batch, 3 data of a batch, 8.. 16.. see above. Operands: data, places.
+fn _gather_nd[T: Number](s: Step[T], from, to: int) {
+	for at in from..to {
+		let row = at/s.i[1]
+		s.a[s.slot[OUT]+at] = _at(s, 0, row/s.i[2]*s.i[3]+at%s.i[1]+_pointed(s, row))
+	}
+}
+
+// i: 0 numbers of a place, 1 items inside, 2 rows of updates, 3 what they do (0 replace, 1 add, 2 multiply, 3 most, 4 least), 8.. 16..
+// see above. Operands: data, places, updates. The rows count in their order.
+fn _scatter_nd[T: Number](s: Step[T], from, to: int) {
+	for at in from..to {
+		var v = _at(s, 0, at)
+		for r in 0..s.i[2] {
+			if _pointed(s, r)!=at/s.i[1] { continue }
+			let u = _at(s, 2, r*s.i[1]+at%s.i[1])
+			v = match s.i[3] {
+				0 => u
+				1 => v+u
+				2 => v*u
+				3 => u>v ? u : v
+				_ => u<v ? u : v
+			}
+		}
+		s.a[s.slot[OUT]+at] = v
+	}
+}
+
+// i: 0 length of the axis, 1 items inside it, 2 without the item itself, 3 from the end.
+fn _cum_sum[T: Number](s: Step[T], zero: T, from, to: int) {
+	let many = s.i[0]
+	let inner = s.i[1]
+	for at in from..to {
+		let a = at/inner%many
+		let first = at/(inner*many)*many*inner+at%inner
+		let back = s.i[3]!=0
+		var sum = zero
+		for k in 0..(back ? many-a : a+1)-(s.i[2]!=0 ? 1 : 0) { sum = sum+_at(s, 0, first+(back ? many-1-k : k)*inner) }
+		s.a[s.slot[OUT]+at] = sum
+	}
+}
+
+// The places of the items that are not zero, first all places on the outer axis. i: 0 rank, 1 items, 2 places, 8.. shape.
+fn _non_zero[T: Number](s: Step[T], zero: T, from, to: int) {
+	let places = max(1, s.i[2])
+	for at in from..to {
+		var left = max(s.i[1]-1, 0)
+		var seen = 0
+		for q in 0..s.i[1] {
+			if _at(s, 0, q)==zero { continue }
+			if seen==at%places {
+				left = q
+				break
+			}
+			seen += 1
+		}
+		var c = 0
+		for back in 0..s.i[0] {
+			let d = s.i[0]-1-back
+			if d==at/places { c = left%s.i[8+d] }
+			left /= s.i[8+d]
+		}
+		s.a[s.slot[OUT]+at] = num(zero, f64(c))
+	}
+}
+
+// 32 bits that look random, the same everywhere.
+fn _hash(from: long) -> long {
+	let mask: long = 4294967295
+	var x = from&mask
+	x = (x^x>>16)*0x7feb352d&mask
+	x = (x^x>>15)*0x846ca68b&mask
+	return x^x>>16
+}
+
+// i: 0 mode (0 normal, 1 even), 1 seed; f: 0 mean or lowest, 1 width or highest.
+fn _random[T: Number](s: Step[T], zero: T, from, to: int) {
+	let unit = num(zero, 1.0/16777216.0)
+	let a = _f(s, zero, 0)
+	let b = _f(s, zero, 1)
+	for at in from..to {
+		let u = num(zero, f64((_hash(long(s.i[1])^_hash(long(at)*2+1))>>8)+1))*unit
+		let v = num(zero, f64(_hash(long(s.i[1])^_hash(long(at)*2+2))>>8))*unit
+		s.a[s.slot[OUT]+at] = s.i[0]==0 ? a+b*root(num(zero, -2.0)*logarithm(u))*cosine(num(zero, 6.283185307179586)*v) : a+(b-a)*v
+	}
+}
+
+// ---- Whole numbers of 8 bits, kept as floats. The results are the same to the bit on every machine.
+
+value struct WholeFactor {
+	m, n: int
+}
+
+// r as m/2^n with m from 2^30 to 2^31; n stays in 1 to 62. 0/2^31 for what is not above 0.
+fn factor(r: f64) -> WholeFactor {
+	if !(r>0.0)||r==math.INF { return WholeFactor { m: 0, n: 31 } }
+	var part = r
+	var n = 31
+	while part>=1.0 {
+		part *= 0.5
+		n -= 1
+	}
+	while part<0.5 {
+		part *= 2.0
+		n += 1
+	}
+	var m = long(math.round(part*2147483648.0))
+	if m==2147483648 {
+		m /= 2
+		n -= 1
+	}
+	while n>62 {
+		m >>= 1
+		n -= 1
+	}
+	while n<1 {
+		m = min(m*2, 2147483647)
+		n += 1
+	}
+	return WholeFactor { m: int(m), n: n }
+}
+
+// sum*m/2^n, a half goes up.
+fn requantize(sum, m, n: int) -> int = unchecked(int(long(sum)*long(m)+(long(1)<<n-1)>>n))
+
+fn _byte(v: long, unsigned: bool) -> f64 = f64(unsigned ? max(0, min(255, v)) : max(-128, min(127, v)))
+
+// i: 0 mode (0 to whole numbers, 1 back), 1 length of the axis with factors of its own or 1, 2 items inside it, 3 without a sign.
+// Operands: x, factors, zero points.
+fn _quantize[T: Number](s: Step[T], zero: T, from, to: int) {
+	let x = _memory(s, 0)
+	var at = from
+	while at<to {
+		let run = s.i[1]>1 ? min(s.i[2]-at%s.i[2], to-at) : to-at
+		let c = s.i[1]>1 ? at/s.i[2]%s.i[1] : 0
+		let scale = single(_at(s, 1, c))
+		let point = long(whole(_at(s, 2, c)))
+		let ia = _base(s, 0)+at
+		let out = s.slot[OUT]+at
+		if s.i[0]==0&&abs(point)<1000000 {
+			let low = s.i[3]!=0 ? 0 : -128
+			for j in 0..run {
+				// Behind +-4000000 every result is the last byte. In between the sum with 1.5*2^23 has no bits left for
+				// what is behind the point: it rounds, a half to the even number.
+				let r = single(x[ia+j])*scale
+				let known = r==r ? r : f32(0.0)
+				let near = max(f32(-4000000.0), min(f32(4000000.0), known))
+				let k = int(near+f32(12582912.0)-f32(12582912.0))+int(point)
+				s.a[out+j] = num(zero, f64(max(low, min(low+255, k))))
+			}
+		} else if s.i[0]==0 {
+			for j in 0..run { s.a[out+j] = num(zero, _byte(long(whole(_round_even(single(x[ia+j])*scale)))+point, s.i[3]!=0)) }
+		} else {
+			for j in 0..run { s.a[out+j] = num(zero, f64(f32(long(whole(x[ia+j]))-point)*scale)) }
+		}
+		at += run
+	}
+}
+
+// i: 0 m, 1 n, 2 k, 3 rank of the batches, 4 5 zero points of a and y, 6 without a sign, 7 numbers for each column, 8.. batches, 16..
+// 24.. strides. Operands: a, b, zero points of b, factors, shifts.
+fn _q_mat_mul[T: Number](s: Step[T], zero: T, from, to: int) {
+	let n = s.i[1]
+	let many = s.i[2]
+	let left = _memory(s, 0)
+	let right = _memory(s, 1)
+	let points = map(range(0, n), c => whole(_at(s, 2, s.i[7]!=0 ? c : 0)))
+	var sums = map(range(0, n), _ => 0)
+	var weights = map(range(0, n*many), _ => 0) // b without its zero points
+	var ready = -1
+	var at = from
+	while at<to {
+		let row = at/n
+		let batch = row/s.i[0]
+		if batch!=ready {
+			ready = batch
+			let ib = _base(s, 1)+_batch(s, batch, 24)
+			for k in 0..many {
+				for c in 0..n {
+					let v = whole(right[ib+k*n+c])
+					let point = points[c]
+					weights[k*n+c] = unchecked(v-point)
+				}
+			}
+		}
+		let first = at%n
+		let last = min(n, first+to-at)
+		let ia = _base(s, 0)+_batch(s, batch, 16)+row%s.i[0]*many
+		for c in 0..n { sums[c] = 0 }
+		for k in 0..many { _add_whole(unchecked(whole(left[ia+k])-s.i[4]), weights, k*n, sums, n) }
+		for c in first..last {
+			let column = s.i[7]!=0 ? c : 0
+			let v = unchecked(requantize(sums[c], _bits(s, 3, column), _bits(s, 4, column))+s.i[5])
+			s.a[s.slot[OUT]+row*n+c] = num(zero, _byte(long(v), s.i[6]!=0))
+		}
+		at += last-first
+	}
+}
+
+fn _add_whole(k: int, from: [int], at: int, out: [int], many: int) {
+	for j in 0..many {
+		let a = from[at+j]
+		let b = out[j]
+		out[j] = unchecked(b+a*k)
+	}
+}
+
+// i: 0..15 as for the convolution, 16 with bias, 17 18 zero points of x and y, 19 without a sign, 20 numbers for each channel. Operands:
+// x, weights, bias, factors, shifts, zero points of the weights.
+fn _q_conv[T: Number](s: Step[T], zero: T, from, to: int) {
+	let i = s.i
+	let wide = i[3]
+	let step = i[10]
+	let group = i[1]/i[15]
+	let window = group*i[7]*i[8]
+	let x = _memory(s, 0)
+	var sums = map(range(0, i[6]), _ => 0)
+	var weights = map(range(0, window), _ => 0) // without their zero point
+	var values = map(range(0, group*i[2]*wide), _ => 0) // x of a group without its zero point
+	var ready = -1
+	var ready_group = -1
+	var at = from
+	while at<to {
+		let row = at/i[6]
+		let oh = row%i[5]
+		let mo = row/i[5]%i[4]
+		let g = row/i[5]/i[4]*i[15]+mo/(i[4]/i[15])
+		let channel = i[20]!=0 ? mo : 0
+		if g!=ready_group {
+			ready_group = g
+			let source = _base(s, 0)+g*len(values)
+			let zero_point = i[17]
+			for j in 0..len(values) {
+				let v = whole(x[source+j])
+				values[j] = unchecked(v-zero_point)
+			}
+		}
+		if mo!=ready {
+			ready = mo
+			let point = whole(_at(s, 5, channel))
+			for j in 0..window { weights[j] = unchecked(whole(_at(s, 1, mo*window+j))-point) }
+		}
+		let first = at%i[6]
+		let last = min(i[6], first+to-at)
+		let bias = i[16]!=0 ? _bits(s, 2, mo) : 0
+		for o in 0..i[6] { sums[o] = bias }
+		let top = oh*i[9]-i[11]
+		let high = _window(top, i[7], i[13], 0, i[2])
+		for c in 0..group {
+			for h in high.first..high.last {
+				let line = (c*i[2]+top+h*i[13])*wide
+				for k in 0..i[8] {
+					let left = k*i[14]-i[12]
+					let inside = _window(left, i[6], step, 0, wide)
+					let w = weights[(c*i[7]+h)*i[8]+k]
+					if step==1 {
+						_add_whole_at(w, values, line+left, sums, inside)
+					} else {
+						for o in inside.first..inside.last { sums[o] = unchecked(sums[o]+values[line+left+o*step]*w) }
+					}
+				}
+			}
+		}
+		for o in first..last {
+			let v = unchecked(requantize(sums[o], _bits(s, 3, channel), _bits(s, 4, channel))+i[18])
+			s.a[s.slot[OUT]+row*i[6]+o] = num(zero, _byte(long(v), i[19]!=0))
+		}
+		at += last-first
+	}
+}
+
+fn _add_whole_at(k: int, from: [int], at: int, out: [int], columns: Columns) {
+	for j in columns.first..columns.last {
+		let a = from[at+j]
+		let b = out[j]
+		out[j] = unchecked(b+a*k)
+	}
+}
+
+// ---- Steps
+
+// The parts of a step with `count` items that can run at the same time: rows of a convolution, for four channels at once
+// where a group makes more than one, else items.
+fn parts(kernel, count: int, i: [int]) -> int {
+	if kernel!=CONV&&kernel!=CONV_TRANSPOSE { return count }
+	let rows = count/max(1, i[6])
+	if kernel==CONV_TRANSPOSE||i[4]==i[15] { return rows }
+	let made = i[4]/i[15]
+	return rows/made*((made+3)/4)
+}
+
+// The parts from..to of a step.
+fn run(s: Step[f32], kernel, from, to: int) = _run(s, 0.0, kernel, from, to)
+
+// All of a step whose operands are constants, in f64.
+fn fold(s: Step[f64], kernel, count: int) = _run(s, 0.0, kernel, 0, parts(kernel, count, s.i))
+
+fn _run[T: Number](s: Step[T], zero: T, kernel, from, to: int) {
+	match kernel {
+		POINTWISE => _pointwise(s, zero, from, to)
+		MAT_MUL => _mat_mul(s, zero, from, to)
+		CONV => _conv(s, zero, from, to)
+		CONV_TRANSPOSE => _conv_transposed(s, zero, from, to)
+		POOL => _pool(s, zero, from, to)
+		ROW_STATS => _row_stats(s, zero, from, to)
+		ROW_APPLY => _row_apply(s, zero, from, to)
+		REDUCE => _reduce(s, zero, from, to)
+		COPY => _copy(s, from, to)
+		GATHER => _gather(s, from, to)
+		PAD => _pad(s, zero, from, to)
+		RESIZE => _resize(s, zero, from, to)
+		LSTM => _lstm(s, zero, from, to)
+		GRU => _gru(s, zero, from, to)
+		QUANTIZE => _quantize(s, zero, from, to)
+		Q_MAT_MUL => _q_mat_mul(s, zero, from, to)
+		Q_CONV => _q_conv(s, zero, from, to)
+		GATHER_ELEMENTS => _gather_elements(s, from, to)
+		GATHER_ND => _gather_nd(s, from, to)
+		SCATTER_ND => _scatter_nd(s, from, to)
+		CUM_SUM => _cum_sum(s, zero, from, to)
+		NON_ZERO => _non_zero(s, zero, from, to)
+		RANDOM => _random(s, zero, from, to)
+		_ => {}
+	}
+}
+
+test "factors" {
+	for r in [0.75, 1.0, 0.001, 3.5, 1e-6] {
+		let q = factor(r)
+		assert abs(f64(q.m)/math.pow(2.0, f64(q.n))-r)<=r*1e-9
+	}
+	assert factor(0.0).m==0
+	assert requantize(100, factor(0.5).m, factor(0.5).n)==50
+	assert requantize(-3, factor(0.5).m, factor(0.5).n)==-1
+}
+
+test "a product of matrices and a sum" {
+	var i = map(range(0, 64), _ => 0)
+	i[0] = 2
+	i[1] = 2
+	i[2] = 2
+	let s = Step[f32] { w: [1.0, 2.0, 3.0, 4.0], a: [1.0, 1.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0], bits: [0], slot: [0, -2147483648, 0, 0, 0, 0, 0, 4], i, f: [1.0, 0.0, 0.0, 0.0] }
+	run(s, MAT_MUL, 0, 4)
+	for k in 0..4 { assert s.a[4+k]==[f32(4.0), 6.0, 6.0, 8.0][k] }
+}

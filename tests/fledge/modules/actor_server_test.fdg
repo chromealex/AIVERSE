@@ -1,0 +1,79 @@
+use game/actor_server as server
+use game/actor_authority as authority
+use game/actor_admission as admission
+use net_conn as net
+use net_admission as auth
+
+fn _read(name:str) -> str! {
+	if name=="rules.json" { return @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200}}" }
+	if name=="map.json" { return @"{""players"":[{""name"":""Alice"",""team"":1},{""name"":""Bob"",""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}]}" }
+	fail("no file")
+}
+fn _tickets(name:str) -> str! = @"{""version"":1,""tickets"":[{""token"":""a"",""player"":""alice"",""audience"":""match"",""slot"":1,""expires"":1500}]}"
+fn _empty(name:str) -> str! = @"{""version"":1,""tickets"":[]}"
+
+test "actor server strict options and unsigned limits" {
+	let a = server.parse(["--port","65534","--loopback","--ticks","4294967295","--world-seed","18446744073709551615"])?
+	assert a.loopback&&a.port==65534&&a.ticks==4294967295&&a.seed==0xffffffffffffffff
+	for args in [["--ticks","1x"],["--port","0"],["--port","65535"],["--port","-1"],["--world-dir","x"],
+		["--world-seed","18446744073709551616"],["--ticks","4294967296"],["--port"]] {
+		if let _ = server.parse(args) { assert false } else _ {}
+	}
+}
+
+test "actor server catches up at most eight ticks and stops at ceiling" {
+	let s = server.open(server.parse(["--ticks","10"])?,_read)?
+	server.update(s,1000,1,1000,[],[])?
+	assert s.game.m.g.tick==8&&server.running(s)
+	server.update(s,1001,1,1,[],[])?
+	assert s.game.m.g.tick==10&&!server.running(s)
+	server.close(s)
+}
+
+test "actor server verifies credentials before binding the seat and supports revocation" {
+	let s = server.open(server.parse(["--audience","match","--admission-file","tickets"])?,_read)?
+	assert admission.reload(s.gate,0,1000,_tickets)
+	let p = net.pair(net.usual_pair())
+	let c = authority.client(auth.client(p[0],"a"),s.game.content)
+	authority.update(c,0)
+	server.update(s,0,1000,0,[p[1]],[])?
+	assert authority.occupied(s.game,1)&&!authority.occupied(s.game,2)
+	for i in 1..21 {
+		authority.update(c,i*10)
+		server.update(s,i*10,1000,10,[],[])?
+	}
+	assert c.latest?.slot==1&&s.game.rejected==0
+	assert admission.reload(s.gate,1000,1001,_empty)
+	server.update(s,1000,1001,1,[],[])?
+	assert !authority.occupied(s.game,1)&&c.conn.state()==net.ConnState.Closed
+	server.close(s)
+}
+
+fn _mixed(name,extra:str) -> str! {
+	if name=="rules.json" {
+		return @"{""actor"":{""mode"":""deathmatch"",""maxPlayers"":2,""tickRate"":60,""snapshotRate"":20,""interestRadius"":200},""types"":{""pawn"":{""health"":{""max"":40},""sight"":8}},""victory"":{""mode"":""survive"",""seconds"":600}"+extra+"}"
+	}
+	if name=="map.json" {
+		return @"{""players"":[{""name"":""Alice"",""team"":1},{""name"":""Bob"",""team"":2}],""spawns"":[[0,1,0],[10,1,0]],""colliders"":[{""id"":1,""min"":[-100,-2,-100],""max"":[100,0,100]}],""size"":[32,32],""entities"":[{""type"":""pawn"",""pos"":[4,4],""owner"":1}]}"
+	}
+	fail("no file")
+}
+
+test "actor server shares grid units with a connected player" {
+	let a = server.parse(["--audience","match","--admission-file","tickets"])?
+	let s = server.open(a,name=>_mixed(name,"")?)?
+	assert admission.reload(s.gate,0,1000,_tickets)
+	let p = net.pair(net.usual_pair())
+	let c = authority.client(auth.client(p[0],"a"),s.game.content)
+	authority.update(c,0)
+	server.update(s,0,1000,0,[p[1]],[])?
+	for i in 1..21 {
+		authority.update(c,i*10)
+		server.update(s,i*10,1000,10,[],[])?
+	}
+	if let view = c.latest {
+		assert len(view.grid)==1&&view.grid[0].owner==1&&view.grid[0].hp==255
+	} else { assert false }
+	server.close(s)
+	if let _ = server.open(a,name=>_mixed(name,@", ""scripts"":[""unknown.lua""]")?) { assert false } else _ {}
+}

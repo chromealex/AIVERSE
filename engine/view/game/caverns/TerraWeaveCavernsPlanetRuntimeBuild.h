@@ -25,10 +25,8 @@ inline bool samePlanetRuntimeSnapshot(const CaveVolumeSnapshot& a,const CaveVolu
        x.seed!=y.seed||x.cellCm!=y.cellCm||x.tunnelRadiusCm!=y.tunnelRadiusCm||
        x.chamberRadiusCm!=y.chamberRadiusCm||x.tunnelChance!=y.tunnelChance||
        x.chamberChance!=y.chamberChance||x.minYcm!=y.minYcm||x.maxYcm!=y.maxYcm||
-       a.entrances!=b.entrances||a.stamps.size()!=b.stamps.size())return false;
-    for(size_t i=0;i<a.stamps.size();++i)
-        if(!authority_detail::sameStamp(a.stamps[i],b.stamps[i]))return false;
-    return true;
+       a.entrances!=b.entrances)return false;
+    return a.stamps==b.stamps;
 }
 struct CavePlanetRuntimeCandidate {
     uint64_t generation=0,nativeRevision=0;
@@ -219,7 +217,7 @@ inline std::vector<CavePlanetNativeSlot> preparePlanetRuntimeVolume(CavePlanetBu
         all.insert(all.end(),tris.begin(),tris.end());
         CavePlanetNativeSlot slot;slot.id.region=region.id;slot.id.volume=key;
         slot.payload=prepareCavePlanetNativeTriangles(region.frame,tris,cells(region.id,key),
-            nativeRevision,rimChunkOrigin(key,span));out.push_back(std::move(slot));
+            nativeRevision,CavePlanetFrame::metres({key.x*span,key.y*span,key.z*span}));out.push_back(std::move(slot));
     }
     // No fabricated boundary caps: an open edge other than a certified
     // shaft mouth means the selected interior coverage is insufficient.

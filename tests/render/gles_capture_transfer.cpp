@@ -2,7 +2,7 @@
 // EGL + raw GL are used only to prepare nonuniform fixtures and inspect the
 // actual RHI attachments. No raw glBlitFramebuffer call in this test.
 #include "engine/gfx/Gfx.h"
-#include "engine/render/Shaders.h"
+#include "engine/render/shaders/generated/scene_copy.h"
 #include <EGL/egl.h>
 #include <GLES3/gl3.h>
 #include <array>
@@ -162,8 +162,8 @@ void invalidateCachedPair(Device& d,Pair src) {
 void fallbackDraw(Device& d,Pair dst,Pair source,int w,int h) {
     // Test the production shader and RHI, not a second restore shader.
     ShaderDesc desc{};
-    desc.glslVertex=nemi::render::shaders::kBlitVS;
-    desc.glslFragment=nemi::render::shaders::kBlitFS;
+    desc.glslVertex=nemi::render::scene_copy::kVertex;
+    desc.glslFragment=nemi::render::scene_copy::kFragment;
     desc.uniformSlots=1;desc.textureSlots=2;
     desc.requireLinkedProgram=true;desc.label="NEREID production restore acceptance";
     const auto program=d.createShader(desc);require(program.valid(),"production restore shader",&d);
@@ -320,6 +320,7 @@ int main() {
         bool timerAvailable=false;
         for(uint64_t tag:{101u,102u}){
             dev->beginFrame(16,16);
+            require(dev->framebufferWidth()==16&&dev->framebufferHeight()==16,"size of the frame");
             const bool accepted=dev->timeGpuFrame(tag);
             if(accepted){
                 timerAvailable=true;

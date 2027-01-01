@@ -1,15 +1,11 @@
 #include "engine/game/MapZone.h"
 #include "GameOverlays.h"
-#include "GameOverlayShaders.h"
 #include "GameView.h"   // SceneObject / GameScene (data only: nothing here links the renderer)
 #include "../../game/GameCore.h"
 #include "../../platform/Platform.h"
 
 #include <algorithm>
-#include <cmath>
-#include <cstdio>
 #include <cstdlib>
-#include <cstring>
 
 namespace nemi::game {
 
@@ -17,20 +13,7 @@ using namespace render;
 
 namespace {
 float3 toF(const Vec3& v) { return {float(v.x.toDouble()), float(v.y.toDouble()), float(v.z.toDouble())}; }
-bool contains(const std::vector<uint16_t>& v, uint16_t x) { return std::find(v.begin(), v.end(), x) != v.end(); }
 GameCore* moduleOf(Simulation* sim) { return sim ? sim->module().getIf<GameCore>() : nullptr; }
-// stable pseudo-random in [-1, 1] (popup jitter): presentation only
-float hash01(uint32_t a, uint32_t b) {
-    uint32_t h = a * 2654435761u ^ (b + 0x9e3779b9u + (a << 6) + (a >> 2));
-    h ^= h >> 15; h *= 2246822519u; h ^= h >> 13;
-    return float(h & 0xffff) / 32767.5f - 1.0f;
-}
-void appendNumber(std::string& out, double v) {
-    char buf[32];
-    if (std::fabs(v - std::round(v)) < 0.05) std::snprintf(buf, sizeof buf, "%lld", (long long)std::llround(v));
-    else std::snprintf(buf, sizeof buf, "%.1f", v);
-    out += buf;
-}
 } // namespace
 
 // ------------------------------------------------------------------ setup
@@ -48,15 +31,16 @@ void GameOverlays::initPrepared(const Rules& rules, OverlaySet prepared, const s
         if (d.id == "selection") outlineSelected_ = d.enabled;
         else if (d.id == "hover") outlineHovered_ = d.enabled;
     }
-    state_.assign(set_.defs.size(), {});
+    fades_.assign(set_.defs.size(), {});
     popups_.clear();
+    bounties_.clear();
     lastTick_ = ~0u;
     worldDefs_.clear(); screenEntityDefs_.clear(); screenOtherDefs_.clear();
     for (size_t i = 0; i < set_.defs.size(); ++i) {
         const OverlayDef& d = set_.defs[i];
         const bool ent = d.anchor == OvAnchor::Selected || d.anchor == OvAnchor::Hovered || d.anchor == OvAnchor::Entities;
         if (d.style.space != OvSpace::Screen) worldDefs_.push_back(uint16_t(i));
-        else if (ent) screenEntityDefs_.push_back(uint16_t(i));
+        else if (ent) screenEntityDefs_.push_back(int32_t(i));
         else screenOtherDefs_.push_back(uint16_t(i));
     }
     if (const char* q = std::getenv("NEMI_OVERLAYS")) {
@@ -66,503 +50,221 @@ void GameOverlays::initPrepared(const Rules& rules, OverlaySet prepared, const s
         else if (s == "high") setQuality(OverlayQuality::High);
     }
     images_.assign(set_.defs.size(), {});
+    rows_.set(set_.defs);
+    tests_ = {};
+    parts_.clear();
+    for (const OverlayDef& d : set_.defs) parts_.push_back(tests_.add(d));
+    setGame();
+}
+
+// What the elements need of the rules: the kinds of units, and the words of labels.
+void GameOverlays::setGame() {
+    kinds_.clear();
+    for (const UnitType& t : rules_->types) {
+        uint32_t f = t.structure ? kOvStructure : kOvUnit;
+        if (t.hero) f |= kOvHero;
+        if (t.worker) f |= kOvWorker;
+        if (t.invulnerable) f |= kOvInvulnerable;
+        if (t.layer & kLayerAir) f |= kOvAir;
+        if (t.resourceNode >= 0) f |= kOvResource;
+        if (t.maxEnergy > Real{}) f |= kOvEnergy;
+        if (std::any_of(t.weapons.begin(), t.weapons.end(), [](const auto& w) { return w.range > Real::fromRatio(3, 2); })) f |= kOvRanged;
+        if (std::any_of(t.abilities.begin(), t.abilities.end(), [](const auto& a) { return a.aura; })) f |= kOvAura;
+        const bool base = rules_->buildRadius > 0 && t.structure && t.extendsBase;
+        kinds_.push_back({t.tags, base ? float(rules_->buildRadius) + float(t.radius.toDouble()) : -1.0f, int32_t(f)});
+    }
+    words_ = {};
+    words_.list(3);
+    words_.list(rules_->resources.size());
+    for (const auto& r : rules_->resources) words_.add(std::string_view(r.name));
+    words_.list(rules_->resources.size());
+    for (const auto& r : rules_->resources) words_.add(std::string_view(r.id));
+    words_.list(rules_->types.size());
+    for (const UnitType& t : rules_->types) words_.add(std::string_view(t.name));
 }
 
 // ------------------------------------------------------------------ frame state
 
 void GameOverlays::prepare(const GameScene& s, double time, const std::vector<uint8_t>* vision, const MapGrid& grid, float zoom) {
     scene_ = &s; grid_ = &grid; vision_ = vision; time_ = time; zoom_ = zoom;
-    selected_.clear();
-    hovered_ = -1;
-    bases_.clear();
-    for (size_t i = 0; i < s.objects.size(); ++i) {
-        const SceneObject& o = s.objects[i];
-        if (o.isProjectile || !o.visible || o.type >= rules_->types.size()) continue;
-        if (o.selected) selected_.push_back(int(i));
-        if (o.hovered && hovered_ < 0) hovered_ = int(i);
-        const UnitType& t = rules_->types[o.type];
-        if (rules_->buildRadius > 0 && t.structure && t.extendsBase && o.owner == ctx_.player && ctx_.player != 0)
-            bases_.push_back({o.pos.x, o.pos.z, float(rules_->buildRadius) + float(t.radius.toDouble())});
-    }
+    refresh();
+    setThings(tests_.statuses);
+    fledge::overlayAround(eyes_, bases_);
     processEvents(s);
 }
 
 uint8_t GameOverlays::relation(uint8_t owner) const {
-    if (owner == 0) return kRelNeutral;
-    if (ctx_.player != 0 && owner == ctx_.player) return kRelOwn;
-    if (ctx_.player != 0 && owner != kHostileNeutral && ctx_.sim && ctx_.sim->allied(owner, ctx_.player)) return kRelAlly;
-    return kRelEnemy;
+    const bool allied = ctx_.player != 0 && owner != kHostileNeutral && ctx_.sim && ctx_.sim->allied(owner, ctx_.player);
+    return uint8_t(fledge::overlayKin(ctx_.player, owner, allied));
 }
 
-uint32_t GameOverlays::entityFlags(const SceneObject& o) const {
-    if (o.type >= rules_->types.size()) return 0;
-    const UnitType& t = rules_->types[o.type];
-    uint32_t f = t.structure ? kOvStructure : kOvUnit;
-    if (o.build < 1.0f) f |= kOvConstructing;
-    if (o.hp < 0.999f) f |= kOvDamaged;
-    if (o.garrison >= 0) f |= kOvGarrison;
-    if (o.moving) f |= kOvMoving;
-    if (o.producing) f |= kOvProducing;
-    if (!o.moving && !o.order && !o.producing && !o.hasTarget) f |= kOvIdle;
-    if (t.hero) f |= kOvHero;
-    if (t.worker) f |= kOvWorker;
-    if (t.invulnerable) f |= kOvInvulnerable;
-    if (t.layer & kLayerAir) f |= kOvAir;
-    if (o.carry > 0) f |= kOvCarrying;
-    if (o.hasTarget) f |= kOvAttacking;
-    if (t.resourceNode >= 0) f |= kOvResource;
-    if (t.maxEnergy > Real{}) f |= kOvEnergy;
-    for (auto& wd : t.weapons) if (wd.range > Real::fromRatio(3, 2)) { f |= kOvRanged; break; }
-    for (auto& ab : t.abilities) if (ab.aura) { f |= kOvAura; break; }
-    return f;
+// The input of the player, the time and the values of the names, as they are now.
+void GameOverlays::refresh() {
+    fledge::OverlayNow& now = eyes_.now;
+    eyes_.kinds = kinds_;
+    eyes_.keys = {reinterpret_cast<const uint8_t*>(ctx_.keys), ctx_.keys ? size_t(ctx_.keyCount) : 0};
+    now.time = time_; now.zoom = zoom_; now.player = ctx_.player;
+    now.place = ctx_.placeType >= 0 && size_t(ctx_.placeType) < kinds_.size() ? ctx_.placeType : -1;
+    now.placeTags = now.place >= 0 ? kinds_[size_t(now.place)].tags : 0;
+    now.placeAt = ctx_.placeAt; now.placeOk = ctx_.placeOk;
+    now.hasCursor = ctx_.hasCursor; now.cursor = ctx_.cursor;
+    now.camera = camTarget_;
+    now.middle = grid_ ? float3{grid_->w * 0.5f, 0, grid_->h * 0.5f} : float3{};
+    now.state = ctx_.over ? 4 : ctx_.paused ? 2 : 1;
+    now.kinds = int32_t(kinds_.size()); now.resources = int32_t(rules_->resources.size());
+    now.quality = int32_t(quality_);
+    shown_.clear();
+    if (ctx_.preview && !ctx_.preview->empty())
+        for (const OverlayDef& d : set_.defs) shown_.push_back(std::find(ctx_.preview->begin(), ctx_.preview->end(), d.id) != ctx_.preview->end());
+    setNames(tests_);
 }
 
-bool GameOverlays::matches(const OvFilter& f, const SceneObject& o) const {
-    if (o.type >= rules_->types.size()) return false;
-    if (!f.types.empty() || f.tags) {
-        if (!contains(f.types, o.type) && !(f.tags & rules_->types[o.type].tags)) return false;
-    }
-    if (f.relations && !(f.relations & relation(o.owner))) return false;
-    if (f.flagsOn || f.flagsOff) {
-        const uint32_t fl = entityFlags(o);
-        if ((fl & f.flagsOn) != f.flagsOn || (fl & f.flagsOff)) return false;
-    }
-    if (o.hp < f.hpMin || o.hp >= f.hpMax) return false;
-    if (!f.statuses.empty()) {
-        if (!ctx_.sim || !o.entity.valid()) return false;
-        auto* st = ctx_.sim->world().tryGet<Statuses>(o.entity);
-        if (!st) return false;
-        bool any = false;
-        for (auto& si : st->list) if (std::find(f.statuses.begin(), f.statuses.end(), int16_t(si.def)) != f.statuses.end()) { any = true; break; }
-        if (!any) return false;
-    }
-    return true;
+double GameOverlays::variable(const std::string& name) const {
+    if (!moduleOf(ctx_.sim)) return 0;
+    const auto& vars = game::triggerState(ctx_.sim->world()).vars;
+    const auto it = vars.find(name);
+    return it != vars.end() ? it->second.toDouble() : 0;
 }
 
-namespace {
-bool keyHeld(const OverlayContext& c, uint16_t k) {
-    using platform::Key;
-    auto at = [&](Key key) { return int(key) < c.keyCount && c.keys[int(key)]; };
-    if (!c.keys) return false;
-    switch (k) {
-    case kOvKeyShift: return at(Key::LeftShift) || at(Key::RightShift);
-    case kOvKeyCtrl: return at(Key::LeftCtrl) || at(Key::RightCtrl);
-    case kOvKeyAlt: return at(Key::LeftAlt) || at(Key::RightAlt);
-    case kOvKeySuper: return at(Key::LeftSuper) || at(Key::RightSuper);
-    default: return k < c.keyCount && c.keys[k];
-    }
-}
-} // namespace
-
-bool GameOverlays::test(const OvCondition& c, const SceneObject* o) const {
-    switch (c.kind) {
-    case OvCondition::All: for (auto& k : c.kids) if (!test(k, o)) return false; return true;
-    case OvCondition::Any: for (auto& k : c.kids) if (test(k, o)) return true; return false;
-    case OvCondition::Not: return c.kids.empty() || !test(c.kids[0], o);
-    case OvCondition::Always: return true;
-    case OvCondition::Never: return false;
-    case OvCondition::Placing: {
-        if (ctx_.placeType < 0 || size_t(ctx_.placeType) >= rules_->types.size()) return false;
-        if (c.filter.types.empty() && !c.filter.tags) return true;
-        return contains(c.filter.types, uint16_t(ctx_.placeType)) || (c.filter.tags & rules_->types[size_t(ctx_.placeType)].tags);
-    }
-    case OvCondition::Selected: case OvCondition::Hovered: {
-        const bool sel = c.kind == OvCondition::Selected;
-        if (o) {
-            const bool on = sel ? o->selected : o->hovered;
-            if (!c.want) return !on;
-            return on && matches(c.filter, *o);
-        }
-        bool any = false;
-        if (scene_) {
-            if (sel) { for (int i : selected_) if (matches(c.filter, scene_->objects[size_t(i)])) { any = true; break; } }
-            else any = hovered_ >= 0 && matches(c.filter, scene_->objects[size_t(hovered_)]);
-        }
-        return any == c.want;
-    }
-    case OvCondition::Entity: {
-        if (o) return matches(c.filter, *o);
-        if (!scene_) return false;
-        for (auto& so : scene_->objects) if (so.visible && !so.isProjectile && matches(c.filter, so)) return true;
-        return false;
-    }
-    case OvCondition::Key: for (uint16_t k : c.keys) if (!keyHeld(ctx_, k)) return false; return true;
-    case OvCondition::State: return (c.states & (ctx_.over ? 4 : ctx_.paused ? 2 : 1)) != 0;
-    case OvCondition::Var: {
-        double v = 0;
-        if (GameCore* m = moduleOf(ctx_.sim); m && !c.names.empty()) {
-            auto& vars = game::triggerState(ctx_.sim->world()).vars;
-            auto it = vars.find(c.names[0]);
-            if (it != vars.end()) v = it->second.toDouble();
-        }
-        switch (c.cmp) {
-        case 1: return v == c.value;
-        case 2: return v != c.value;
-        case 3: return v < c.value;
-        case 4: return v <= c.value;
-        case 5: return v > c.value;
-        case 6: return v >= c.value;
-        default: return v != 0;
-        }
-    }
-    case OvCondition::Zoom: return zoom_ >= c.lo && zoom_ <= c.hi;
-    case OvCondition::Cursor: return ctx_.hasCursor == c.want;
-    case OvCondition::Mode: for (auto& n : c.names) if (n == (ctx_.mode ? ctx_.mode : "normal")) return true; return false;
-    }
-    return false;
+void GameOverlays::setNames(fledge::OverlayTests& tests) const {
+    tests.values.clear();
+    for (const auto& [name, isVariable] : tests.names) tests.values.push_back(isVariable ? variable(name) : name == (ctx_.mode ? ctx_.mode : "normal"));
 }
 
-bool GameOverlays::cellTest(OvPred p, int x, int y) const {
-    const MapGrid& g = *grid_;
-    if (!g.inside(x, y)) return false;
-    const size_t i = size_t(g.index(x, y));
-    const uint8_t pl = ctx_.player;
-    auto vis = [&]() -> uint8_t {
-        if (!vision_ || vision_->size() <= i) return 2;
-        return (*vision_)[i];
-    };
-    switch (p) {
-    case OvPred::None: case OvPred::Ok: return true;
-    case OvPred::Buildable: case OvPred::Blocked: {
-        bool ok = g.areaBuildable(x, y, 1, 1) && vis() >= 1;
-        if (ok && ctx_.placeType >= 0 && size_t(ctx_.placeType) < rules_->types.size()) {
-            const UnitType& t = rules_->types[size_t(ctx_.placeType)];
-            if (t.terrainReq == TerrainReq::Rock && !(g.flags[i] & kCellRock)) ok = false;
-            if (t.terrainReq == TerrainReq::Creep && (g.creep.size() <= i || !g.creep[i])) ok = false;
-        }
-        if (ok && rules_->territory.enabled && rules_->territory.buildOnlyOwned && pl && g.territory.size() > i && g.territory[i] != pl) ok = false;
-        if (ok && rules_->buildRadius > 0 && !bases_.empty()) ok = cellTest(OvPred::BuildRadius, x, y);
-        return p == OvPred::Buildable ? ok : !ok;
+void GameOverlays::setThings(bool statuses) {
+    using Thing = fledge::OverlayThing;
+    eyes_.things.clear(); eyes_.statuses.clear();
+    std::array<uint8_t, 256> kin{};
+    for (const SceneObject& o : scene_->objects) {
+        if (!kin[o.owner]) kin[o.owner] = relation(o.owner);
+        Thing t{.pos = o.pos, .hp = o.hp, .build = o.build, .carry = o.carry, .garrison = o.garrison, .kind = o.type < kinds_.size() ? o.type : -1, .owner = o.owner,
+                .kin = kin[o.owner]};
+        t.bits = (o.moving ? Thing::Moving : 0) | (o.producing ? Thing::Producing : 0) | (o.order ? Thing::Ordered : 0) | (o.hasTarget ? Thing::Aiming : 0) |
+                 (o.visible && !o.isProjectile ? Thing::Seen : 0) | (o.selected ? Thing::Selected : 0) | (o.hovered ? Thing::Hovered : 0);
+        t.statusesFrom = int32_t(eyes_.statuses.size());
+        if (statuses && ctx_.sim && o.entity.valid())
+            if (const auto* list = ctx_.sim->world().tryGet<Statuses>(o.entity))
+                for (const auto& status : list->list) eyes_.statuses.push_back(int32_t(status.def));
+        t.statuses = int32_t(eyes_.statuses.size()) - t.statusesFrom;
+        eyes_.things.push_back(t);
     }
-    case OvPred::BuildRadius: {
-        if (rules_->buildRadius <= 0) return true;
-        const float cx = x + 0.5f, cz = y + 0.5f;
-        float extra = 0;
-        if (ctx_.placeType >= 0 && size_t(ctx_.placeType) < rules_->types.size()) extra = float(rules_->types[size_t(ctx_.placeType)].radius.toDouble());
-        for (auto& b : bases_) {
-            const float dx = cx - b.x, dz = cz - b.z, r = b.r + extra;
-            if (dx * dx + dz * dz <= r * r) return true;
-        }
-        return false;
-    }
-    case OvPred::Walkable: return (g.flags[i] & kCellGround) && (g.blocked.size() <= i || !g.blocked[i]);
-    case OvPred::Water: return (g.flags[i] & kCellWater) != 0;
-    case OvPred::Resource: return g.fieldRes.size() > i && g.fieldRes[i] >= 0 && g.fieldAmt[i] > Real{} && vis() >= 1;
-    case OvPred::Creep: return g.creep.size() > i && g.creep[i] != 0;
-    case OvPred::Road: return (g.flags[i] & kCellRoad) != 0;
-    case OvPred::Region: return g.region.size() > i && g.region[i] >= 0;
-    case OvPred::Territory: return pl && g.territory.size() > i && g.territory[i] == pl && vis() >= 1;
-    case OvPred::EnemyTerritory: return g.territory.size() > i && g.territory[i] && (relation(g.territory[i]) & kRelEnemy) && vis() >= 1;
-    case OvPred::AnyTerritory: case OvPred::TerritoryEdge: return g.territory.size() > i && g.territory[i] && vis() >= 1;
-    case OvPred::Visible: return vis() == 2;
-    case OvPred::Explored: return vis() >= 1;
-    case OvPred::Fogged: return vis() == 1;
-    case OvPred::Unexplored: return vis() == 0;
-    }
-    return false;
+}
+
+bool GameOverlays::test(const OvCondition& c, const SceneObject* o) {
+    fledge::OverlayTests tests;
+    tests.add(c);
+    refresh();
+    setNames(tests);
+    if (scene_) setThings(tests.statuses || tests_.statuses);
+    int thing = -1;
+    for (size_t i = 0; o && i < scene_->objects.size(); ++i) if (&scene_->objects[i] == o) thing = int(i);
+    return fledge::overlayHolds(tests, eyes_, 0, thing);
 }
 
 // ------------------------------------------------------------------ events -> popups
 
 void GameOverlays::processEvents(const GameScene& s) {
-    // expire popups (compaction keeps the vector's storage)
-    popups_.erase(std::remove_if(popups_.begin(), popups_.end(), [&](const Popup& p) {
-        return p.def >= set_.defs.size() || time_ - p.born > double(set_.defs[p.def].event.lifetime); }), popups_.end());
-    const size_t globalCap = quality_ == OverlayQuality::Low ? 24 : quality_ == OverlayQuality::Medium ? 96 : 256;
-    using BountyRows = std::vector<std::pair<uint16_t, Real>>;
-    view::SceneRows<BountyRows> rewards;
-    if (s.tick != lastTick_) for (const auto& ev : s.events)
-        if (ev.type == kEvBounty && ev.subjectKey != UINT64_MAX &&
-            ev.resource < rules_->resources.size() && ev.value > 0) {
-            auto& rows = rewards[ev.subjectKey];
-            auto it = std::find_if(rows.begin(), rows.end(), [&](const auto& row) { return row.first == ev.resource; });
-            if (it == rows.end()) rows.push_back({ev.resource, fromQ16(ev.value)});
-            else it->second += fromQ16(ev.value);
+    fledge::overlayExpire(rows_, time_, popups_, bounties_);
+    news_.clear();
+    World* const w = ctx_.sim ? &ctx_.sim->world() : nullptr;
+    auto tell = [&](const SimEvent& ev, uint32_t salt) {
+        fledge::OverlayNews n{.value = ev.value, .subject = ev.subjectKey, .pos = {}, .event = ev.type, .player = ev.player, .owner = ev.player, .salt = int32_t(salt)};
+        Vec3 pos = ev.pos;
+        if (w && ev.a.valid()) {
+            if (auto* ow = w->tryGet<Owner>(ev.a)) n.owner = ow->player;
+            if (auto* u = w->tryGet<Unit>(ev.a)) n.kind = u->type;
+            if (ev.type != kViewEventOrder && pos.x == Real{} && pos.z == Real{}) if (auto* tr = w->tryGet<Transform>(ev.a)) pos = tr->pos;
         }
-    auto spawn = [&](size_t di, const SimEvent& ev, uint32_t salt) {
-        const uint16_t kind = ev.type; const uint8_t player = ev.player;
-        const Entity a = ev.a; const int64_t value = ev.value; Vec3 pos = ev.pos;
-        const OverlayDef& d = set_.defs[di];
-        if (!d.enabled || !d.hasEvent || !contains(d.event.kinds, kind)) return;
-        uint8_t owner = player;
-        uint16_t type = kNoType;
-        World* w = ctx_.sim ? &ctx_.sim->world() : nullptr;
-        if (w && a.valid()) {
-            if (auto* ow = w->tryGet<Owner>(a)) owner = ow->player;
-            if (auto* u = w->tryGet<Unit>(a)) type = u->type;
-            if (kind != kViewEventOrder && pos.x == Real{} && pos.z == Real{}) if (auto* tr = w->tryGet<Transform>(a)) pos = tr->pos;
-        }
-        if (ev.subjectType < rules_->types.size()) type = ev.subjectType;
-        if (ev.subjectOwner <= UINT8_MAX) owner = uint8_t(ev.subjectOwner);
-        if (kind == kEvDied && value >= 0 && size_t(value) < rules_->types.size()) type = uint16_t(value);
-        const bool critical = kind == kEvHit && (ev.flags & kHitCritical);
-        if (d.event.critical >= 0 && (kind != kEvHit || critical != (d.event.critical == 1))) return;
-        BountyRows bounty;
-        if (kind == kEvDied) {
-            if (const auto* rows = rewards.get(ev.subjectKey)) bounty = *rows;
-        } else if (kind == kEvBounty && ev.resource < rules_->resources.size() && value > 0)
-            bounty.push_back({ev.resource, fromQ16(value)});
-        Real selectedBounty{};
-        if (d.event.bountyResource >= 0) {
-            for (const auto& row : bounty) if (row.first == d.event.bountyResource) selectedBounty += row.second;
-            if (selectedBounty <= Real{}) return;
-        }
-        if (d.event.by && !(d.event.by & relation(player))) return;
-        if (d.event.on && !(d.event.on & relation(owner))) return;
-        if (!d.event.types.types.empty() || d.event.types.tags) {
-            if (type >= rules_->types.size()) return;
-            if (!contains(d.event.types.types, type) && !(d.event.types.tags & rules_->types[type].tags)) return;
-        }
-        if (kind != kViewEventOrder && grid_ && vision_ && ctx_.player) {   // local input is visible even in unexplored terrain
-            const int cx = int(pos.x.floorInt()), cy = int(pos.z.floorInt());
-            if (!grid_->inside(cx, cy) || vision_->size() <= size_t(grid_->index(cx, cy)) || (*vision_)[size_t(grid_->index(cx, cy))] != 2) return;
-        }
-        int live = 0;
-        for (auto& p : popups_) if (p.def == di) ++live;
-        if (live >= d.event.max || (!d.builtin && popups_.size() >= globalCap)) return;
-        Popup p;
-        p.def = uint16_t(di); p.kind = kind; p.born = time_; p.value = value; p.owner = owner; p.player = player; p.type = type;
-        p.pos = toF(pos); p.critical = critical; p.bounty = std::move(bounty);
-        if (kind == kEvBounty) { p.res = int16_t(ev.resource); p.amount = float(fromQ16(value).toDouble()); }
-        if (d.event.bountyResource >= 0) { p.res = int16_t(d.event.bountyResource); p.amount = float(selectedBounty.toDouble()); }
-        if (kind == kEvHit) p.amount = float(fromQ16(value).toDouble());
-        if (kind == kEvGathered) {
-            p.res = int16_t(value);
-            if (const auto* amount = carry_.find(a.packed())) p.amount = *amount;
-        }
-        if (d.event.spread > 0) { p.jx = hash01(salt, 1) * d.event.spread; p.jz = hash01(salt, 2) * d.event.spread; }
-        popups_.push_back(p);
+        if (ev.subjectType < rules_->types.size()) n.kind = ev.subjectType;
+        if (ev.subjectOwner <= UINT8_MAX) n.owner = uint8_t(ev.subjectOwner);
+        if (ev.resource < rules_->resources.size()) n.resource = ev.resource;
+        n.playerKin = relation(uint8_t(n.player)); n.ownerKin = relation(uint8_t(n.owner));
+        n.critical = (ev.flags & kHitCritical) != 0;
+        n.pos = toF(pos); n.cellX = int(pos.x.floorInt()); n.cellZ = int(pos.z.floorInt());
+        if (ev.type == kEvGathered) if (const auto* amount = carry_.find(ev.a.packed())) n.carried = *amount;
+        news_.push_back(n);
     };
     if (s.tick != lastTick_) {
         lastTick_ = s.tick;
-        for (size_t ei = 0; ei < s.events.size(); ++ei) {
-            const SimEvent& ev = s.events[ei];
-            for (size_t di = 0; di < set_.defs.size(); ++di)
-                if (set_.defs[di].hasEvent) spawn(di, ev, s.tick * 977u + uint32_t(ei));
-        }
+        for (size_t i = 0; i < s.events.size(); ++i) tell(s.events[i], s.tick * 977u + uint32_t(i));
     }
-    if (ctx_.orders)
-        for (size_t i = 0; i < ctx_.orders->size(); ++i)
-            for (size_t di = 0; di < set_.defs.size(); ++di)
-                spawn(di, (*ctx_.orders)[i], uint32_t(time_ * 1000) + uint32_t(i));
+    const uint32_t now = uint32_t(time_ * 1000);
+    if (ctx_.orders) for (size_t i = 0; i < ctx_.orders->size(); ++i) tell((*ctx_.orders)[i], now + uint32_t(i));
     if (ctx_.pings)
-        for (size_t pi = 0; pi < ctx_.pings->size(); ++pi) {
-            const OverlayPing& pg = (*ctx_.pings)[pi];
-            Vec3 pos{Real::fromRatio(int64_t(pg.pos.x * 256), 256), Real{}, Real::fromRatio(int64_t(pg.pos.z * 256), 256)};
-            for (size_t di = 0; di < set_.defs.size(); ++di)
-                if (set_.defs[di].hasEvent) spawn(di, SimEvent{kOvEventPing, pg.player, kNullEntity, kNullEntity, 0, pos}, uint32_t(time_ * 1000) + uint32_t(pi));
+        for (size_t i = 0; i < ctx_.pings->size(); ++i) {
+            const OverlayPing& ping = (*ctx_.pings)[i];
+            const Vec3 pos{Real::fromRatio(int64_t(ping.pos.x * 256), 256), Real{}, Real::fromRatio(int64_t(ping.pos.z * 256), 256)};
+            tell(SimEvent{kOvEventPing, ping.player, kNullEntity, kNullEntity, 0, pos}, now + uint32_t(i));
         }
+    fledge::overlayHappened(tests_, eyes_, rows_, parts_, news_, grid_ ? grid_->w : 0, grid_ ? grid_->h : 0, grid_ && ctx_.player ? vision_ : nullptr, shown_, popups_, bounties_);
     carry_.clear();
     for (auto& o : s.objects) if (o.entity.valid() && o.carry > 0) carry_.replace(o.entity.packed(), float(o.carry));
-    spawnPreviewPopups();
-}
-
-bool GameOverlays::previewed(const OverlayDef& d) const {
-    if (!ctx_.preview) return false;
-    for (auto& id : *ctx_.preview) if (id == d.id) return true;
-    return false;
-}
-
-// Editor preview of event overlays: a sample popup at the cursor (or the first object) every lifetime.
-void GameOverlays::spawnPreviewPopups() {
-    if (!ctx_.preview || ctx_.preview->empty() || !scene_) return;
-    for (size_t di = 0; di < set_.defs.size(); ++di) {
-        const OverlayDef& d = set_.defs[di];
-        if (!d.hasEvent || !previewed(d)) continue;
-        bool live = false;
-        for (auto& p : popups_) if (p.def == di) { live = true; break; }
-        if (live) continue;
-        Popup p;
-        p.def = uint16_t(di); p.born = time_; p.kind = d.event.kinds.empty() ? 0 : d.event.kinds[0];
-        p.value = 12; p.amount = 12; p.res = 0; p.owner = p.player = ctx_.player;
-        p.critical = d.event.critical == 1;
-        if ((p.kind == kEvDied || p.kind == kEvBounty) && !rules_->resources.empty()) {
-            p.res = int16_t(d.event.bountyResource >= 0 ? d.event.bountyResource : 0);
-            p.bounty.push_back({uint16_t(p.res), Real::fromInt(12)});
-        }
-        if (ctx_.hasCursor) p.pos = ctx_.cursor;
-        else if (!scene_->objects.empty()) { p.pos = scene_->objects[0].pos; p.type = scene_->objects[0].type; }
-        else if (grid_) p.pos = {grid_->w * 0.5f, 0, grid_->h * 0.5f};
-        popups_.push_back(p);
-    }
 }
 
 // ------------------------------------------------------------------ anchors
 
-size_t GameOverlays::instCap(const OverlayDef& d) const {
-    if (d.builtin) return SIZE_MAX;
-    return quality_ == OverlayQuality::Low ? 48 : quality_ == OverlayQuality::Medium ? 192 : 1024;
-}
-
-bool GameOverlays::defVisible(const OverlayDef& d, size_t di, bool cond, float& alpha) {
-    DefState& st = state_[di];
-    alpha = 1;
-    if (cond) {
-        if (!st.on) { st.on = true; st.since = time_; }
-        st.lastTrue = time_;
-        if (d.style.fadeIn > 0) alpha = float(std::clamp((time_ - st.since) / d.style.fadeIn, 0.0, 1.0));
+// The rectangle of a named area of the map, or of the element itself.
+bool GameOverlays::areaOf(const OverlayDef& d, float (&r)[4]) const {
+    std::copy(std::begin(d.rect), std::end(d.rect), r);
+    if (d.areaName.empty()) return true;
+    if (moduleOf(ctx_.sim)) {
+        const int at = triggerSet(ctx_.sim->world()).findArea(d.areaName);
+        if (at < 0) return false;
+        const TrigArea& a = mapZone(ctx_.sim->world(), size_t(at)).bounds;
+        const Real from[4] = {a.x, a.z, a.w, a.h};
+        for (int i = 0; i < 4; ++i) r[i] = float(from[i].toDouble());
         return true;
     }
-    st.on = false;
-    if (d.style.fadeOut > 0 && st.lastTrue >= 0 && time_ - st.lastTrue < d.style.fadeOut) {
-        alpha = float(1.0 - (time_ - st.lastTrue) / d.style.fadeOut);
-        return true;
-    }
-    return false;
+    if (!ctx_.areas) return false;
+    const Json& a = (*ctx_.areas)[d.areaName];
+    if (!a.isArray() || a.size() < 2) return false;
+    for (size_t i = 0; i < 4; ++i) r[i] = i < a.size() ? float(i < 2 ? a[i].toDouble() : a[i].toDouble(1)) : 1.0f;
+    return true;
 }
 
-bool GameOverlays::gather(const OverlayDef& d, size_t di, bool screenPass) {
-    insts_.clear();
+// Where the unit of `in` goes: its orders, the rest of its way, or the place where new units gather.
+void GameOverlays::wayOf(OvAnchor anchor, Entity e, std::vector<float3>& to) const {
+    World& w = ctx_.sim->world();
+    auto place = [&](Vec3 p, Entity target) {
+        if (target.valid()) if (auto* tt = w.tryGet<Transform>(target)) p = tt->pos;
+        return p;
+    };
+    if (anchor == OvAnchor::Orders) {
+        if (auto* od = w.tryGet<Orders>(e))
+            for (auto& order : od->queue)
+                if (const Vec3 p = place(order.point, order.target); p.x != Real{} || p.z != Real{}) to.push_back(toF(p));
+    } else if (anchor == OvAnchor::Route) {
+        if (auto* mb = w.tryGet<Mobile>(e); mb && mb->moving)
+            for (size_t k = mb->pathPos; k < mb->path.size(); ++k) to.push_back(toF(mb->path[k]));
+    } else if (auto* pr = w.tryGet<Production>(e); pr && pr->hasRally) to.push_back(toF(place(pr->rally, pr->rallyTarget)));
+}
+
+// The places of an element go to spots_, and the ways of units to pathPts_.
+bool GameOverlays::gather(const OverlayDef& d, size_t di) {
+    spots_.clear();
     pathPts_.clear();
     if (!scene_ || !rules_) return false;
-    const GameScene& s = *scene_;
-    const bool pv = previewed(d);
-    const bool ent = d.anchor == OvAnchor::Selected || d.anchor == OvAnchor::Hovered || d.anchor == OvAnchor::Entities;
-    float defAlpha = 1;
-    if (!ent && d.anchor != OvAnchor::Event) {
-        if (!defVisible(d, di, pv || test(d.when, nullptr), defAlpha)) return false;
-    } else if (d.anchor == OvAnchor::Event) {
-        if (!pv && !test(d.when, nullptr)) return false;
+    refresh();
+    float area[4];
+    const bool known = d.anchor == OvAnchor::Area && areaOf(d, area);
+    fledge::overlaySpots(tests_, eyes_, rows_, parts_[di], di, di < shown_.size() && shown_[di], fades_, popups_, scene_->moveMarkers,
+                         known ? std::span<const float>(area) : std::span<const float>(), spots_);
+    if (d.anchor != OvAnchor::Orders && d.anchor != OvAnchor::Route && d.anchor != OvAnchor::Rally) return !spots_.empty();
+    size_t count = 0;
+    const size_t most = fledge::overlayMost(d.builtin, int(quality_));
+    for (const fledge::OverlaySpot& from : spots_) {
+        const Entity e = scene_->objects[size_t(from.thing)].entity;
+        if (count >= most || !ctx_.sim || !e.valid() || !ctx_.sim->world().alive(e)) continue;
+        fledge::OverlaySpot in = from;
+        in.wayFrom = int32_t(pathPts_.size());
+        pathPts_.push_back(in.pos);
+        wayOf(d.anchor, e, pathPts_);
+        in.way = int32_t(pathPts_.size()) - in.wayFrom;
+        if (in.way >= 2) spots_[count++] = in;
+        else pathPts_.resize(size_t(in.wayFrom));
     }
-    const size_t cap = instCap(d);
-    auto addObj = [&](int i) {
-        if (insts_.size() >= cap) return;
-        const SceneObject& o = s.objects[size_t(i)];
-        if (!matches(d.anchorFilter, o) || (!pv && !test(d.when, &o))) return;
-        Inst in;
-        in.pos = o.pos; in.obj = i; in.type = o.type; in.owner = o.owner;
-        insts_.push_back(in);
-    };
-    Inst one;
-    one.owner = ctx_.player;
-    World* w = ctx_.sim ? &ctx_.sim->world() : nullptr;
-    switch (d.anchor) {
-    case OvAnchor::Selected:
-        for (int i : selected_) addObj(i);
-        if (pv && selected_.empty())
-            for (size_t i = 0; i < s.objects.size(); ++i) if (s.objects[i].visible && !s.objects[i].isProjectile) addObj(int(i));
-        break;
-    case OvAnchor::Hovered: if (hovered_ >= 0) addObj(hovered_); break;
-    case OvAnchor::Entities:
-        for (size_t i = 0; i < s.objects.size(); ++i) if (s.objects[i].visible && !s.objects[i].isProjectile) addObj(int(i));
-        break;
-    case OvAnchor::Cursor:
-        if (!ctx_.hasCursor) return false;
-        one.pos = ctx_.cursor;
-        if (d.snap) { one.pos.x = std::floor(one.pos.x) + 0.5f; one.pos.z = std::floor(one.pos.z) + 0.5f; }
-        insts_.push_back(one);
-        break;
-    case OvAnchor::Ghost:
-        if (ctx_.placeType < 0 || size_t(ctx_.placeType) >= rules_->types.size()) return false;
-        one.pos = ctx_.placeAt; one.type = uint16_t(ctx_.placeType); one.ok = ctx_.placeOk;
-        insts_.push_back(one);
-        break;
-    case OvAnchor::Area: {
-        float r[4] = {d.rect[0], d.rect[1], d.rect[2], d.rect[3]};
-        if (!d.areaName.empty()) {
-            bool found = false;
-            if (moduleOf(ctx_.sim)) {
-                const TriggerSet& ts = triggerSet(ctx_.sim->world());
-                int ai = ts.findArea(d.areaName);
-                if (ai >= 0) {
-                    const TrigArea& a = mapZone(ctx_.sim->world(), size_t(ai)).bounds;
-                    r[0] = float(a.x.toDouble()); r[1] = float(a.z.toDouble()); r[2] = float(a.w.toDouble()); r[3] = float(a.h.toDouble());
-                    found = true;
-                }
-            } else if (ctx_.areas) {
-                const Json& a = (*ctx_.areas)[d.areaName];
-                if (a.isArray() && a.size() >= 2) {
-                    r[0] = float(a[size_t(0)].toDouble()); r[1] = float(a[size_t(1)].toDouble());
-                    r[2] = float(a.size() > 2 ? a[size_t(2)].toDouble(1) : 1); r[3] = float(a.size() > 3 ? a[size_t(3)].toDouble(1) : 1);
-                    found = true;
-                }
-            }
-            if (!found) return false;
-        }
-        std::memcpy(one.rect, r, sizeof r);
-        one.pos = {r[0] + r[2] * 0.5f, 0, r[1] + r[3] * 0.5f};
-        insts_.push_back(one);
-        break;
-    }
-    case OvAnchor::Point: one.pos = {d.point[0], 0, d.point[1]}; insts_.push_back(one); break;
-    case OvAnchor::Screen: one.sx = d.point[0]; one.sy = d.point[1]; insts_.push_back(one); break;
-    case OvAnchor::Map: one.pos = camTarget_; insts_.push_back(one); break;
-    case OvAnchor::Markers:
-        for (auto& m : s.moveMarkers) { one.pos = m; insts_.push_back(one); if (insts_.size() >= cap) break; }
-        break;
-    case OvAnchor::Orders: case OvAnchor::Route: case OvAnchor::Rally: {
-        if (!w) return false;
-        for (int i : selected_) {
-            if (insts_.size() >= cap) break;
-            const SceneObject& o = s.objects[size_t(i)];
-            if (!o.entity.valid() || !w->alive(o.entity) || (!pv && !test(d.when, &o))) continue;
-            Inst in;
-            in.obj = i; in.type = o.type; in.owner = o.owner; in.pos = o.pos;
-            in.pathBegin = uint32_t(pathPts_.size());
-            pathPts_.push_back(o.pos);
-            if (d.anchor == OvAnchor::Orders) {
-                if (auto* od = w->tryGet<Orders>(o.entity))
-                    for (auto& ord : od->queue) {
-                        Vec3 p = ord.point;
-                        if (ord.target.valid()) if (auto* tt = w->tryGet<Transform>(ord.target)) p = tt->pos;
-                        if (p.x == Real{} && p.z == Real{}) continue;
-                        pathPts_.push_back(toF(p));
-                    }
-            } else if (d.anchor == OvAnchor::Route) {
-                if (auto* mb = w->tryGet<Mobile>(o.entity); mb && mb->moving)
-                    for (size_t k = mb->pathPos; k < mb->path.size(); ++k) pathPts_.push_back(toF(mb->path[k]));
-            } else if (auto* pr = w->tryGet<Production>(o.entity); pr && pr->hasRally) {
-                Vec3 p = pr->rally;
-                if (pr->rallyTarget.valid()) if (auto* tt = w->tryGet<Transform>(pr->rallyTarget)) p = tt->pos;
-                pathPts_.push_back(toF(p));
-            }
-            in.pathCount = uint32_t(pathPts_.size()) - in.pathBegin;
-            if (in.pathCount >= 2) insts_.push_back(in);
-            else pathPts_.resize(in.pathBegin);
-        }
-        break;
-    }
-    case OvAnchor::Event:
-        for (size_t pi = 0; pi < popups_.size(); ++pi) {
-            const Popup& p = popups_[pi];
-            if (p.def != di) continue;
-            Inst in;
-            in.popup = int(pi);
-            in.age = float(time_ - p.born);
-            in.pos = {p.pos.x + p.jx, p.pos.y, p.pos.z + p.jz};
-            in.owner = p.owner; in.type = p.type;
-            const float life = d.event.lifetime;
-            in.alpha = 1;
-            if (d.style.fadeOut > 0) in.alpha = std::clamp((life - in.age) / d.style.fadeOut, 0.0f, 1.0f);
-            if (d.style.fadeIn > 0) in.alpha *= std::clamp(in.age / d.style.fadeIn, 0.0f, 1.0f);
-            insts_.push_back(in);
-        }
-        break;
-    }
-    (void)screenPass;
-    if (defAlpha < 1) for (auto& in : insts_) in.alpha *= defAlpha;
-    return !insts_.empty();
-}
-
-float GameOverlays::animAlpha(const OverlayDef& d, const Inst& in) const {
-    float a = d.style.alpha * in.alpha;
-    if (d.style.pulse > 0) {
-        const float k = 0.5f + 0.5f * std::sin(float(time_) * 6.2831853f * d.style.pulse);
-        a *= d.style.pulseMin + (1 - d.style.pulseMin) * k;
-    }
-    return a;
-}
-
-float4 GameOverlays::colorFor(const OverlayDef& d, const Inst& in, int pred) const {
-    const OvStyle& s = d.style;
-    float4 c = s.color;
-    if (s.playerColor) { float4 p = overlayPlayerColor(in.owner); c = {p.x, p.y, p.z, s.color.w}; }
-    const uint8_t rel = relation(in.owner);
-    const int rk = rel == kRelOwn ? kColOwn : rel == kRelAlly ? kColAlly : rel == kRelEnemy ? kColEnemy : kColNeutral;
-    if (s.hasColor & (1u << rk)) c = s.colors[rk];
-    if (pred >= 0 && (s.hasColor & (1u << (pred ? kColTrue : kColFalse)))) c = s.colors[pred ? kColTrue : kColFalse];
-    c.w *= animAlpha(d, in);
-    return c;
+    spots_.resize(count);
+    return count > 0;
 }
 
 float GameOverlays::valueOf(const OverlayDef& d, const SceneObject& o) const {
@@ -590,65 +292,23 @@ float GameOverlays::valueOf(const OverlayDef& d, const SceneObject& o) const {
     return 0;
 }
 
-// Text with placeholders: {value} {amount} {resource} {name} {hp} {maxHp} {energy} {garrison} {build}
-// {selected} {owner} {player} {var:NAME}. Unknown placeholders stay as written.
-const std::string& GameOverlays::format(const OverlayDef& d, const Inst& in) {
-    text_.clear();
-    const std::string& t = d.text;
-    const SceneObject* o = in.obj >= 0 && scene_ ? &scene_->objects[size_t(in.obj)] : nullptr;
-    const Popup* p = in.popup >= 0 ? &popups_[size_t(in.popup)] : nullptr;
-    const UnitType* ty = in.type < rules_->types.size() ? &rules_->types[in.type] : nullptr;
-    for (size_t i = 0; i < t.size(); ++i) {
-        if (t[i] != '{') { text_ += t[i]; continue; }
-        size_t end = t.find('}', i);
-        if (end == std::string::npos) { text_.append(t, i, std::string::npos); break; }
-        const std::string key = t.substr(i + 1, end - i - 1);
-        const size_t before = text_.size();
-        if (key == "value") { if (p) { if (p->kind == kEvHit || p->kind == kEvBounty) appendNumber(text_, p->amount); else appendNumber(text_, double(p->value)); } }
-        else if (key == "amount") { if (p) appendNumber(text_, p->amount); else if (o) appendNumber(text_, o->carry); }
-        else if (key == "resource") {
-            int r = p ? p->res : o ? o->carryRes : -1;
-            if (r >= 0 && size_t(r) < rules_->resources.size()) text_ += rules_->resources[size_t(r)].name;
-        }
-        else if (key == "critical") { if (p) appendNumber(text_, p->critical ? 1 : 0); }
-        else if (key == "bounty") {
-            if (p) for (size_t n = 0; n < p->bounty.size(); ++n) {
-                const auto& row = p->bounty[n];
-                if (n) text_ += ", ";
-                appendNumber(text_, row.second.toDouble());
-                if (row.first < rules_->resources.size()) { text_ += ' '; text_ += rules_->resources[row.first].name; }
-            }
-        }
-        else if (key.rfind("bounty:", 0) == 0) {
-            const int resource = rules_->findResource(key.substr(7));
-            Real amount{};
-            if (p && resource >= 0) for (const auto& row : p->bounty) if (row.first == resource) amount += row.second;
-            appendNumber(text_, amount.toDouble());
-        }
-        else if (key == "name") { if (ty) text_ += ty->name; }
-        else if (key == "hp") { if (o && ty) appendNumber(text_, std::round(o->hp * ty->maxHp.toDouble())); }
-        else if (key == "maxHp") { if (ty) appendNumber(text_, ty->maxHp.toDouble()); }
-        else if (key == "energy") {
-            if (o && ctx_.sim && o->entity.valid()) if (auto* u = ctx_.sim->world().tryGet<Unit>(o->entity)) appendNumber(text_, std::floor(u->energy.toDouble()));
-        }
-        else if (key == "garrison") { if (o) appendNumber(text_, o->garrison); }
-        else if (key == "build") { if (o) appendNumber(text_, std::floor(o->build * 100)); }
-        else if (key == "selected") appendNumber(text_, double(selected_.size()));
-        else if (key == "owner") appendNumber(text_, in.owner);
-        else if (key == "player") appendNumber(text_, ctx_.player);
-        else if (key.rfind("var:", 0) == 0) {
-            double v = 0;
-            if (moduleOf(ctx_.sim)) {
-                auto& vars = game::triggerState(ctx_.sim->world()).vars;
-                auto it = vars.find(key.substr(4));
-                if (it != vars.end()) v = it->second.toDouble();
-            }
-            appendNumber(text_, v);
-        } else text_.append(t, i, end - i + 1);
-        (void)before;
-        i = end;
+std::string GameOverlays::format(const OverlayDef& d, const fledge::OverlaySpot& in) const {
+    const SceneObject* o = in.thing >= 0 && scene_ ? &scene_->objects[size_t(in.thing)] : nullptr;
+    const fledge::OverlayPopup* p = in.popup >= 0 ? &popups_[size_t(in.popup)] : nullptr;
+    fledge::OverlayFacts f{.selected = int32_t(eyes_.selected.size()), .owner = in.owner, .player = ctx_.player, .kind = in.kind};
+    if (size_t(in.kind) < rules_->types.size()) f.mostHp = rules_->types[size_t(in.kind)].maxHp.toDouble();
+    if (o) {
+        f.thing = true;
+        f.hp = o->hp; f.garrison = o->garrison; f.build = o->build * 100; f.carry = o->carry; f.resource = o->carryRes;
+        if (ctx_.sim && o->entity.valid()) if (auto* u = ctx_.sim->world().tryGet<Unit>(o->entity)) f.live = true, f.energy = u->energy.toDouble();
     }
-    return text_;
+    std::span<const fledge::OverlayBounty> gifts;
+    if (p) {
+        f.event = p->event; f.value = p->value; f.amount = p->amount; f.resource = p->resource; f.critical = p->critical;
+        const auto of = std::equal_range(bounties_.begin(), bounties_.end(), fledge::OverlayBounty{.popup = in.popup}, [](const auto& a, const auto& b) { return a.popup < b.popup; });
+        gifts = {of.first, of.second};
+    }
+    return fledge::overlaySaid(d.text, f, words_, gifts, [&](const std::string& name) { return variable(name); });
 }
 
 } // namespace nemi::game

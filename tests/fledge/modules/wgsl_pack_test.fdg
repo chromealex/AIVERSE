@@ -1,0 +1,57 @@
+// The reader of the WGSL pack and of the bindings that a module declares, engine/fledge/wgsl_pack.fdg.
+use wgsl_pack as pack
+
+// What Tint writes for a fragment program of the engine.
+const FRAGMENT = @"struct U0 { u_tint : vec4f, }
+@group(0) @binding(0) var<uniform> x_12 : U0;
+@group(0) @binding(8) var tex0 : texture_2d<f32>;
+@group(1) @binding(8) var tex0_sampler : sampler;
+@group(0) @binding(9) var tex1 : texture_depth_2d;
+@group(1) @binding(9) var tex1_sampler : sampler_comparison;
+@group(0) @binding(10) var tex2 : texture_cube<f32>;
+@group(0) @binding(11) var tex3 : texture_2d<u32>;
+@group(0) @binding(0) var img : texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(12) var<storage, read_write> buf : array<u32>;
+@group(0) @binding(13) var<storage, read> ro : array<u32>;
+@fragment fn main() {}
+"
+
+fn list(a: [int]) -> str { return join(map(a, x => str(x)), " ") }
+
+test "bindings of a module" {
+	let b = pack.bindings(FRAGMENT)
+	assert len(b)==10
+	assert list(map(b, x => x.kind))==list([pack.UNIFORM, pack.TEXTURE, pack.SAMPLER, pack.DEPTH_TEXTURE, pack.COMPARISON, pack.TEXTURE, pack.TEXTURE, pack.STORAGE_TEXTURE,
+		pack.STORAGE, pack.READ_STORAGE])
+	assert list(map(b, x => x.group*100+x.binding))=="0 8 108 9 109 10 11 0 12 13"
+	assert b[1].dim==pack.FLAT&&b[5].dim==pack.CUBE
+	assert b[6].sample==pack.UINT
+	assert b[7].format=="rgba8unorm"&&b[7].access=="write"
+}
+
+fn texts(p: pack.Pack, vertex, fragment: long) -> str {
+	let k = pack.program(p, vertex, fragment)
+	return k<0 ? "" : pack.module(p, int(k&0xFFFFFFFF))+" "+pack.module(p, int(k>>32))
+}
+
+test "a pack with the texts in place" {
+	let p = pack.parse("AIVERSE-WGSL 1\nP 00000000000000ab 00000000000000cd 3 4\nVVVFFFFC 0000000000000001 2\nCC")
+	assert len(p.programs)==1&&len(p.kernels)==1
+	assert texts(p, 0xab, 0xcd)=="VVV FFFF"
+	assert texts(p, 0xcd, 0xab)==""
+	assert pack.module(p, pack.kernel(p, 1))=="CC"
+}
+
+test "a pack with modules that programs share" {
+	let modules = "AIVERSE-WGSL 2\nM 3\nVVVM 2\nF1M 2\nF2M 2\nCC"
+	let p = pack.parse(modules+"P 00000000000000ab 00000000000000c1 0 1\nP 00000000000000ab 00000000000000c2 0 2\nC 0000000000000007 3\n")
+	assert len(p.programs)==2&&len(p.kernels)==1&&len(p.starts)==4
+	assert texts(p, 0xab, 0xc1)=="VVV F1"&&texts(p, 0xab, 0xc2)=="VVV F2"
+	assert pack.module(p, pack.kernel(p, 7))=="CC"
+}
+
+test "what is no pack is empty" {
+	for text in ["AIVERSE-WGSL 1\nP 1 2 100 100\nshort", "not a pack", "AIVERSE-WGSL 2\nM 1\nVP 1 2 0 5\n", "AIVERSE-WGSL 2\nP 1 2 0 0\n"] {
+		assert len(pack.parse(text).programs)==0
+	}
+}

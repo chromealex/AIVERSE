@@ -1,11 +1,16 @@
 #pragma once
 #include "engine/core/ECS.h"
-#include "engine/core/PhysicalUnits.h"
+#include "engine/core/Fixed.h"
 #include "engine/mechanics/Namespace.h"
 #include <cmath>
 #include <cstdint>
 #include <limits>
 #include <utility>
+
+namespace nemi::units {
+// The units of properties that can be exchanged. Conversions: engine/fledge/units.fdg.
+enum class Unit : uint8_t { Kilogram, Ratio, Count };
+} // namespace nemi::units
 
 namespace nemi::lib::mechanics::transmute {
 
@@ -120,28 +125,8 @@ Result inspect(const World& world, Entity first, Entity second, Validate validat
 
 struct Balances { Real source{}, target{}; };
 
-inline Result calculate(Real x, Real y, Real amount, Balances& next) {
-    if (!finite(amount) || amount <= Real{}) return Result::InvalidAmount;
-#if !NEMI_NUMERIC_FLOAT
-    // Both thresholds are representable because amount is strictly positive.
-    constexpr Real lowest = realFromBits(uint64_t(std::numeric_limits<int64_t>::min()));
-    constexpr Real highest = realFromBits(uint64_t(std::numeric_limits<int64_t>::max()));
-    if (x < lowest + amount || y > highest - amount)
-        return Result::Overflow;
-#endif
-    next = {x - amount, y + amount};
-#if NEMI_NUMERIC_FLOAT
-    if (!finite(next.source) || !finite(next.target)) return Result::Overflow;
-    // FastTwoSum residual: subtract the larger-magnitude operand first.
-    // Reject a debit or credit that loses even part of the requested amount.
-    const auto exact = [](Real a, Real b, Real sum) {
-        return fxAbs(a) >= fxAbs(b) ? sum - a == b : sum - b == a;
-    };
-    if (!exact(x, -amount, next.source) || !exact(y, amount, next.target))
-        return Result::Inexact;
-#endif
-    return Result::Allowed;
-}
+// x - amount and y + amount, if both are exact. In Fledge: engine/fledge/trades.fdg.
+Result calculate(Real x, Real y, Real amount, Balances& next);
 
 inline Result checkBudget(const World& world, Entity source, Entity target, uint32_t duration) {
     const auto* payer = world.tryGetConst<ActionBudget>(source);

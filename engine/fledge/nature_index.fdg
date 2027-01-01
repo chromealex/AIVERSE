@@ -1,0 +1,222 @@
+// The winds, storms and pulls of a world in tiles, for questions about many places (engine/physis/PhysisSpatialIndex.h), and the pictures of
+// the fields (PhysisDiagnostics.h, PhysisSceneGeometry.h). It keeps what the fields were when it was made: make another after they changed.
+// The cells below are asked in the world itself.
+use cell_stores as stores
+use climate_picture as pictures
+use ecs_world
+use nature_air as skies
+use nature_parts as parts
+use nature_world as nw
+use real
+use space
+use spatial
+use winds
+
+struct Settings {
+	side: int // metres of a tile
+	each, all: long // tiles of one field, and of all of a kind; what needs more is asked about everywhere
+}
+
+fn settings() -> Settings = Settings { side: 256, each: 1024, all: 65536 }
+
+struct Index[T] {
+	n: parts.Nature[T]
+	fields: winds.Fields[T] // of the whole world, for the seed and the tick
+	pulls: skies.Pulls[T]
+	gusts, shelters, storms, holds: stores.Budget
+	// what stands behind the numbers of the tiles
+	gust_rows: [parts.Gust]
+	shelter_rows: [parts.Shelter]
+	storm_at: [int] // in `fields`, -1 for one that is not active
+}
+
+fn index[T: real.Real](n: parts.Nature[T], s: Settings) -> Index[T]! {
+	if s.side<=0||s.side>1000000||s.each<=0||s.each>4096||s.all<=0||s.all>1048576 { fail("PHYSIS spatial index settings") }
+	let zero = n.zero
+	let none_there: [T] = []
+	let x = Index {
+		n, fields: skies.fields(n), pulls: skies.Pulls { list: none_there, words: [], ids: [] },
+		gusts: _budget(s), shelters: _budget(s), storms: _budget(s), holds: _budget(s), gust_rows: [], shelter_rows: [], storm_at: []
+	}
+	for g in n.gust.data {
+		if _add(x.gusts, zero, g.x, g.z, g.radius, false) { push(x.gust_rows, g) }
+	}
+	for h in n.shelter.data {
+		if _add(x.shelters, zero, h.x, h.z, h.radius, false) { push(x.shelter_rows, h) }
+	}
+	for r in 0..len(n.pull.data) {
+		let p = n.pull.data[r]
+		if !p.on { continue }
+		if _add(x.holds, zero, p.x, p.z, p.radius, int(p.kind)==winds.EVEN&&real.held(zero, p.radius)==zero) { skies.add_pull(n, x.pulls, n.pull.owner[r], p) }
+	}
+	_storms(n, x)
+	return x
+}
+
+fn _budget(s: Settings) -> stores.Budget = stores.budget(long(s.side)*65536, s.each, s.all)??stores.Budget { size: 1, each: 1, all: 1, places: stores.places(), lists: [], everywhere: [], count: 0, filled: 0 } // the settings are sound
+
+fn _storms[T: real.Real](n: parts.Nature[T], x: Index[T]) {
+	let zero = n.zero
+	var active = 0
+	for s in n.storm.data {
+		let runs = skies.blows(x.fields.tick, s)
+		let eye = real.held(zero, s.eye)
+		if s.on&&eye<real.held(zero, s.rim)&&zero<eye&&zero<real.held(zero, s.height)&&_add(x.storms, zero, s.x, s.z, s.rim, false) { push(x.storm_at, runs ? active : -1) }
+		if runs { active += 1 }
+	}
+}
+
+fn _add[T: real.Real](b: stores.Budget, zero: T, x, z, radius: long, everywhere: bool) -> bool {
+	if everywhere {
+		stores.add_everywhere(b)
+		return true
+	}
+	let r = real.held(zero, radius)
+	if real.at_most(r, zero) { return false }
+	// the box is flat: tiles have no height
+	let wide = real.steps(r)
+	let p = _tile(real.held(zero, x), real.held(zero, z))
+	let far = spatial.LIMIT-wide
+	if abs(p.x)>far||abs(p.z)>far {
+		stores.add_everywhere(b)
+	} else {
+		stores.add(b, spatial.Box { low: spatial.Point { x: p.x-wide, y: 0, z: p.z-wide }, high: spatial.Point { x: p.x+wide, y: 0, z: p.z+wide } })
+	}
+	return true
+}
+
+// Tiles lie in x and z, in steps of 1/65536 of a metre.
+fn _tile[T: real.Real](x, z: T) -> spatial.Point = spatial.Point { x: real.steps(x), y: 0, z: real.steps(z) }
+
+// How many tiles hold a field, how many fields are asked about everywhere, and how many come into question at a place.
+fn filled[T: real.Real](x: Index[T]) -> long = x.gusts.filled+x.shelters.filled+x.holds.filled+x.storms.filled
+fn everywhere[T: real.Real](x: Index[T]) -> int = len(x.gusts.everywhere)+len(x.shelters.everywhere)+len(x.holds.everywhere)+len(x.storms.everywhere)
+fn candidates[T: real.Real](x: Index[T], at: space.Three[T]) -> int {
+	let p = _tile(at.x, at.z)
+	return len(stores.candidates(x.gusts, p))+len(stores.candidates(x.shelters, p))+len(stores.candidates(x.holds, p))+len(stores.candidates(x.storms, p))
+}
+
+// The fields that may reach a place, in the order of the world.
+fn _near[T: real.Real](x: Index[T], at: space.Three[T]) -> winds.Fields[T] {
+	let p = _tile(at.x, at.z)
+	let f = skies.still(x.n)
+	f.tick = x.fields.tick
+	for i in stores.candidates(x.gusts, p) { skies.add_gust(x.n, f, x.gust_rows[i]) }
+	for i in stores.candidates(x.shelters, p) { skies.add_shelter(x.n, f, x.shelter_rows[i]) }
+	for i in stores.candidates(x.storms, p) {
+		let k = x.storm_at[i]
+		if k<0 { continue }
+		for j in 0..winds.STORM { push(f.storms, x.fields.storms[winds.STORM*k+j]) }
+		for j in 0..winds.STORM_WORDS { push(f.words, x.fields.words[winds.STORM_WORDS*k+j]) }
+	}
+	return f
+}
+
+fn wind_at[T: real.Real](x: Index[T], at: space.Three[T]) -> space.Three[T] = winds.point(skies.winds_at(x.n, _near(x, at), [at.x, at.y, at.z]), 0)
+fn wind_without_storms[T: real.Real](x: Index[T], at: space.Three[T]) -> space.Three[T] = skies.wind_without_storms(x.n, _near(x, at), at)
+
+fn pull_at[T: real.Real](x: Index[T], at: space.Three[T]) -> space.Three[T] {
+	let none_there: [T] = []
+	let some = skies.Pulls { list: none_there, words: [], ids: [] }
+	for i in stores.candidates(x.holds, _tile(at.x, at.z)) {
+		for j in 0..winds.PULL { push(some.list, x.pulls.list[winds.PULL*i+j]) }
+		for j in 0..winds.PULL_WORDS { push(some.words, x.pulls.words[winds.PULL_WORDS*i+j]) }
+		push(some.ids, x.pulls.ids[i])
+	}
+	return skies.pull_at(x.n, some, at)
+}
+
+fn felt[T: real.Real](x: Index[T], at: space.Three[T]) -> skies.Felt[T]? {
+	if !x.n.begun { return none }
+	let f = _near(x, at)
+	return skies.felt_of(x.n, at, wind_at(x, at), pull_at(x, at), winds.storms(f.storms, f.words, at))
+}
+
+// ---- pictures of the fields ----
+
+struct Picture {
+	view: pictures.ClimateView
+	wide, high: int // points
+	tick: u64
+	values: [long]
+	there: [u8]
+	range: pictures.ClimateRange
+}
+
+// One layer over a part of the grid; none without weather or if nobody can draw it. `wind` and `pull`: what blows and pulls at a place.
+fn picture[T: real.Real](n: parts.Nature[T], v: pictures.ClimateView, wind, pull: fn(space.Three[T]) -> space.Three[T]) -> Picture? {
+	if !n.begun||!pictures.sound(v) { return none }
+	let wide = int(pictures.points(v.wide, v.step))
+	let high = int(pictures.points(v.deep, v.step))
+	let count = wide*high
+	let far = pictures.in_space(v.layer)
+	let values = array(count, long(0))
+	let there: [u8] = array(count, 0)
+	let rows = array(far ? count : 0, 0)
+	let places = array(far ? 3*count : 0, n.zero)
+	let many = pictures.look(v, skies.grid(n), values, there, rows, places, n.zero)
+	if many>0 {
+		let field = array(3*many, n.zero)
+		for i in 0..many {
+			let p = winds.point(places, 3*i)
+			winds.put(field, 3*i, v.layer==pictures.PULL ? pull(p) : wind(p))
+		}
+		pictures.look_in_space(v.layer, values, there, rows[0..many], field, n.zero)
+	}
+	return Picture { view: v, wide, high, tick: n.tick, values, there, range: pictures.range(values, there) }
+}
+
+fn picture_of[T: real.Real](n: parts.Nature[T], v: pictures.ClimateView) -> Picture? {
+	let f = skies.fields(n)
+	let p = skies.pulls(n)
+	return picture(n, v, at => winds.point(skies.winds_at(n, f, [at.x, at.y, at.z]), 0), at => skies.pull_at(n, p, at))
+}
+
+fn picture_in[T: real.Real](x: Index[T], v: pictures.ClimateView) -> Picture? = picture(x.n, v, at => wind_at(x, at), at => pull_at(x, at))
+
+fn _same(a, b: space.Three[real.Fix]) -> bool = a.x.raw==b.x.raw&&a.y.raw==b.y.raw&&a.z.raw==b.z.raw
+
+test "tiles give what the whole world gives" {
+	let zero = real.Fix { raw: 0 }
+	let n = parts.nature(ecs_world.world(), zero)
+	let o = nw.options(zero)
+	o.winds = true
+	o.pulls = true
+	nw.begin(n, o, 20)?
+	for i in 0..12 {
+		let m = long(65536)
+		var g = parts.no_gust()
+		g.x = (i*37%90-20)*m
+		g.z = (i*53%80-20)*m
+		g.radius = (5+i*3)*m
+		g.speed_x = (i%5-2)*m
+		g.speed_z = 3*m
+		ecs_world.put(n.gust, ecs_world.create(n.w.entities), g)
+		var p = parts.no_pull()
+		p.x = (i*41%90-20)*m
+		p.z = (i*29%80-20)*m
+		p.radius = (4+i*2)*m
+		p.kind = 1
+		p.strength = i*m
+		p.on = i%4!=0
+		ecs_world.put(n.pull, ecs_world.create(n.w.entities), p)
+	}
+	for side in [1, 7, 256] {
+		for each in [2, 1024] {
+			let x = index(n, Settings { side, each, all: 400 })?
+			for i in 0..40 {
+				let at = space.Three { x: real.from_steps(zero, i*170001-1500000), y: real.whole(zero, i%6), z: real.from_steps(zero, i*i*4099-1500000) }
+				let whole = skies.felt(n, at)
+				let tiled = felt(x, at)
+				assert (whole==none)==(tiled==none)
+				if let a = whole {
+					if let b = tiled { assert _same(a.wind, b.wind)&&_same(a.pull, b.pull) }
+				}
+			}
+		}
+	}
+	match index(n, Settings { side: 0, each: 1, all: 1 }) {
+		ok(v) => { assert false }
+		err(e) => { assert str(e)=="PHYSIS spatial index settings" }
+	}
+}

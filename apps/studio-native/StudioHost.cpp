@@ -19,9 +19,8 @@
 #include "apps/editor/core/LegacyCameraBookmarks.h"
 #include "StudioNetworkPlay.h"
 #include "apps/editor/core/NativeBuildOps.h"
-#include "StudioGameWizard.h"
+#include "apps/editor/core/GameWizard.h"
 #include "apps/editor/core/PortOps.h"
-#include "apps/editor/core/WizardOps.h"
 #include "engine/game/Script.h"
 #include "apps/editor/core/StudioPlayTools.h"
 #include "apps/studio-native/StudioHost.h"
@@ -34,11 +33,15 @@
 #include "StudioLightBakeFiles.h"
 #include "apps/editor/core/AnimationPreviewSession.h"
 #include "apps/studio-native/StudioSpectraPackageImport.h"
-#include "apps/studio-native/StudioWorldProcessesGizmos.h"
-#include "apps/studio-native/StudioWorldProcessesEditing.h"
+#include "apps/studio-native/StudioSceneMarks.h"
+#include "apps/editor/fledge/AreaEdit.h"
 #include "apps/studio-native/StudioHumanLookDocument.h"
 #include "apps/studio-native/StudioGameInput.h"
 #include "apps/studio-native/StudioMarkupDraft.h"
+#include "apps/editor/core/SoundGenOps.h"
+#include "apps/editor/fledge/EditorOps.h"
+#include "apps/editor/fledge/Pictures.h"
+#include "apps/editor/fledge/StudioPanels.h"
 #include "apps/studio-native/StudioMarkupHistory.h"
 #if !defined(NDEBUG) && __has_include("StudioMarkupBuildIdentity.generated.h")
 #include "StudioMarkupBuildIdentity.generated.h"
@@ -70,18 +73,13 @@
 namespace nemi::studio {
 // Old ImGui/HTML panel ids still accepted by editor_window and editor_ui.
 static std::string currentPanelId(const std::string& id) {
-    static const std::map<std::string,std::string> migratedPanels{
-        {"animation_assets","anim_assets"}, {"animation_graph","anim_graph"},
-        {"animation_rig","anim_rig"}, {"animation_attachments","attachments"},
-        {"animation_authoring","animation"}, {"studio_asset_audit","asset_audit"},
-        {"lens_cameras","actor"}, {"studio_camera_bookmarks","scene"}, {"tools","scene"},
-        {"FpsWindow","actor"}, {"ModelingWindow","modeling"}, {"AnimationWindow","model_anim"},
-        {"spectrafx_gpu_assets","fx_functions"}, {"spectrafx_graph","fx_graph"},
-        {"spectrafx_vfx_graph","fx_graph"}, {"static-geometry","static_geometry"}, {"studio_extensions","extensions"},
-        {"studio_frame_capture","frame_capture"}, {"studio_snapshot_diff","snapshot_diff"}
-    };
-    const auto migrated=migratedPanels.find(id);
-    return migrated==migratedPanels.end()?id:migrated->second;
+    Json asked=Json::object();asked.set("id",Json::string(id));
+    return fledge::editorStep("host_requests","panel",asked)["result"].str();
+}
+// Checks a request and gives what the host has to do; rules: apps/editor/fledge/host_requests.fdg.
+static Json checked(const char* what,const Json& params,Json asked=Json::object()) {
+    asked.set("params",params);
+    return fledge::editorStep("host_requests",what,asked)["result"];
 }
 namespace fs = std::filesystem;
 
@@ -273,26 +271,13 @@ void appendBytes(void* context, void* data, int size) {
     auto* out = static_cast<std::string*>(context);
     out->append(static_cast<const char*>(data), size_t(size));
 }
-// Box-filtered downscale to fit maxSide (never upscales). RGBA8.
+Json panelRule(const char* name,const Json& params){return fledge::editorStep("panel_rules",name,params)["result"];}
+// A smaller picture of at most maxSide. RGBA8.
 std::vector<uint8_t> fitImage(const std::vector<uint8_t>& rgba, int w, int h, int maxSide, int& ow, int& oh) {
     const double k = std::min(1.0, double(maxSide) / double(std::max(w, h)));
     ow = std::max(1, int(w * k)); oh = std::max(1, int(h * k));
     if (ow == w && oh == h) return rgba;
-    std::vector<uint8_t> out(size_t(ow) * size_t(oh) * 4);
-    for (int y = 0; y < oh; ++y) {
-        const int y0 = int(int64_t(y) * h / oh), y1 = std::max(y0 + 1, int(int64_t(y + 1) * h / oh));
-        for (int x = 0; x < ow; ++x) {
-            const int x0 = int(int64_t(x) * w / ow), x1 = std::max(x0 + 1, int(int64_t(x + 1) * w / ow));
-            uint32_t sum[4] = {0, 0, 0, 0}, n = 0;
-            for (int sy = y0; sy < y1; ++sy) for (int sx = x0; sx < x1; ++sx, ++n) {
-                const uint8_t* p = &rgba[(size_t(sy) * size_t(w) + size_t(sx)) * 4];
-                for (int c = 0; c < 4; ++c) sum[c] += p[c];
-            }
-            uint8_t* q = &out[(size_t(y) * size_t(ow) + size_t(x)) * 4];
-            for (int c = 0; c < 4; ++c) q[c] = uint8_t(sum[c] / n);
-        }
-    }
-    return out;
+    return fledge::averagedPicture({rgba, w, h}, ow, oh, true);
 }
 std::string encodePng(const std::vector<uint8_t>& rgba, int w, int h) {
     std::string out;
@@ -314,17 +299,6 @@ std::string lowerExt(const fs::path& p) {
 bool finite(std::initializer_list<double> values) {
     for (double v : values) if (!std::isfinite(v)) return false;
     return true;
-}
-const std::set<std::string>& documentChangingMethods() {
-    static const std::set<std::string> methods = {
-        "studio.openMap", "studio.newMap", "studio.entityCreate", "studio.entityDelete", "studio.entityDuplicate",
-        "studio.mapPropertiesSet", "studio.mapPlayer", "studio.mapArea", "studio.mapRegionName", "studio.setProperty", "studio.save", "studio.undo", "studio.redo", "studio.nereidFlowSet",
-        "studio.planetForestPlant", "studio.planetForestMove", "studio.planetForestSet", "studio.renderLightingSet", "studio.lightingSet", "studio.lightAdd", "studio.lightUpdate", "studio.lightDelete",
-        "studio.materialPatch", "studio.materialCreate", "studio.buildingPublishMaterial", "studio.setProperties", "studio.componentAdd",
-        "studio.componentRemove", "studio.entityMove", "studio.entitiesAssign", "studio.entitiesDelete", "studio.entitiesDuplicate",
-        "studio.assetPlace", "studio.worldProcessAreaSet", "studio.worldProcessAreaBatchMove", "studio.worldProcessAreaBatchResize", "studio.entityFlags", "studio.rulesSet", "studio.rulesDocumentSave", "studio.entitiesAlign", "studio.historyJump",
-        "studio.projectHistoryStep", "studio.assetMetaPatch", "studio.assetHistoryStep", "studio.assetTransferCommit", "studio.assetDelete", "studio.assetFolderCreate", "studio.assetTrashApply", "studio.assetHistoryResetApply", "studio.agentHistoryStep", "studio.agentUndoAll", "studio.agentBatchApply"};
-    return methods;
 }
 } // namespace
 
@@ -954,7 +928,7 @@ void StudioHost::shutdown() {
     wpPreviewSelection_.clear();
     wpPreviewRevision_=-1;
     wpPivotSelection_.clear();
-    wpCustomPivot_=false;
+    wpGroupPivot_=Json();
     wpDrag_={};
     game_.reset(); // hosted client and its device retire before the native surface
     if(previewRenderer_){
@@ -1664,20 +1638,12 @@ void StudioHost::registerEditorToolPorts() {
     replace("device_set",[this](const Json& p){
         if (!game_) game_=std::make_unique<StudioGameSurface>(platform_.createDevice(StudioSurface::Game));
         auto device=game_->device();
-        if (p.has("device")) {
-            if (!p["device"].isString()) throw std::runtime_error("device must be a preset id (device_list) or 'none'");
-            device.id=p.getStr("device");
-            if (!editor::findDevice(device.id)) throw std::runtime_error("unknown device (see device_list)");
-        }
-        if (p.has("orientation")) {
-            const auto orientation=p.getStr("orientation");
-            if (orientation!="portrait" && orientation!="landscape") throw std::runtime_error("orientation: portrait or landscape");
-            device.landscape=orientation=="landscape";
-        }
-        if (p.has("safeArea")) {
-            if (p["safeArea"].type()!=Json::Type::Bool) throw std::runtime_error("safeArea must be boolean");
-            device.safeArea=p["safeArea"].boolean();
-        }
+        Json asked=Json::object();
+        asked.set("known",Json::fromBool(editor::findDevice(p.getStr("device"))!=nullptr));
+        const Json next=checked("device",p,std::move(asked));
+        if (next.has("device")) device.id=next.getStr("device");
+        if (next.has("landscape")) device.landscape=next.getBool("landscape");
+        if (next.has("safeArea")) device.safeArea=next.getBool("safeArea");
         game_->setDevice(device);
         platform_.gameDeviceChanged(gameState());
         Json out=Json::object();
@@ -1704,75 +1670,36 @@ void StudioHost::registerEditorToolPorts() {
     });
     replace("view_lighting",[this,panelAction,requireProject](const Json& p){
         requireProject();
-        Json args=Json::object();
-        if (p.getBool("off")) args.set("off",Json::fromBool(true));
-        else for (const char* key:{"time","clouds","storm"}) if (p.has(key)) {
-            const double v=p[key].toDouble(-1);
-            if (!p[key].isNumber() || !(v>=0 && v<=1)) throw std::runtime_error(std::string(key)+" must be between 0 and 1");
-            args.set(key,Json::number(v));
-        }
+        const Json args=checked("weather",p);
         return panelAction("lighting","view_lighting",args,p.getBool("off")?"Weather preview closing":"Weather preview in Lighting");
     });
     replace("fx_preview",[this,panelAction,requireProject](const Json& p){
         requireProject();
-        Json args=Json::object();
-        if (p.getBool("stop")) {args.set("stop",Json::fromBool(true));return panelAction("effects","fx_preview",args,"Effect preview closing");}
         const auto effect=p.getStr("effect");
-        if (effect.empty() || effect=="fx") throw std::runtime_error("'effect' must be an effect name (fx_list)");
-        Json read=Json::object();read.set("name",Json::string(effect));
-        const auto file=session_->workspace().call("fx_get",read);
-        if (file.has("error")) throw std::runtime_error(file.getStr("error"));
-        if (file.has("parseError")) throw std::runtime_error("fx/"+effect+".json: "+file.getStr("parseError"));
-        args.set("effect",Json::string(effect));
-        for (const char* key:{"loop","moving"}) if (p.has(key)) {
-            if (p[key].type()!=Json::Type::Bool) throw std::runtime_error(std::string(key)+" must be boolean");
-            args.set(key,p[key]);
+        Json asked=Json::object();
+        if (!p.getBool("stop") && !effect.empty() && effect!="fx") {
+            Json read=Json::object();read.set("name",Json::string(effect));
+            asked.set("file",session_->workspace().call("fx_get",read));
         }
-        if (p.has("speed")) {
-            const double v=p["speed"].toDouble(-1);
-            if (!p["speed"].isNumber() || !(v>=.1 && v<=2)) throw std::runtime_error("speed must be between 0.1 and 2");
-            args.set("speed",Json::number(v));
-        }
-        if (p.has("quality")) {
-            const auto q=p.getStr("quality");
-            if (q!="off" && q!="low" && q!="medium" && q!="high") throw std::runtime_error("quality: off, low, medium or high");
-            args.set("quality",Json::string(q));
-        }
-        for (const char* legacy:{"x","y","z","scale","color","advance","freeze","pitch","distance"})
-            if (p.has(legacy)) throw std::runtime_error(std::string("'")+legacy+"' was an ImGui editor option; the Studio Effects preview plays at its own origin (loop, moving, speed, quality)");
-        return panelAction("effects","fx_preview",args,"Effect "+effect+" playing in Effects");
+        const Json args=checked("effect",p,std::move(asked));
+        return panelAction("effects","fx_preview",args,args.has("stop")?"Effect preview closing":"Effect "+effect+" playing in Effects");
     });
     replace("material_preview",[this,panelAction,requireProject](const Json& p){
         requireProject();
-        Json args=Json::object();
-        if (p.has("material")) {
-            if (!p["material"].isString()) throw std::runtime_error("material must be a library material name; save inline materials with material_set first");
-            const auto name=p.getStr("material");
-            if (!editor::loadMaterialLibrary(session_->workspace())[name].isObject()) throw std::runtime_error("unknown material (material_list)");
-            args.set("material",Json::string(name));
-        }
-        if (p.has("shape")) throw std::runtime_error("'shape' was an ImGui editor option; the Studio Materials preview uses its own mesh");
+        Json asked=Json::object();
+        asked.set("known",Json::fromBool(p["material"].isString() && editor::loadMaterialLibrary(session_->workspace())[p.getStr("material")].isObject()));
+        const Json args=checked("material",p,std::move(asked));
         return panelAction("materials","material_preview",args,"Material preview in Materials");
     });
     replace("shader_graph_preview",[this,panelAction,requireProject](const Json& p){
         requireProject();
         auto& ws=session_->workspace();
-        Json args=Json::object();
-        if (p.has("graph")) {
-            if (!p["graph"].isObject()) throw std::runtime_error("graph must be an object");
-            Json check=Json::object();check.set("graph",p["graph"]);
-            const auto valid=ws.call("shader_graph_validate",check);
-            if (valid.has("error")) throw std::runtime_error(valid.getStr("error"));
-            if (valid.has("ok") && !valid.getBool("ok")) throw std::runtime_error("invalid shader graph: "+valid.dump(-1));
-            args.set("graph",p["graph"]);
-        } else {
-            const auto name=p.getStr("name");
-            if (name.empty()) throw std::runtime_error("give name (shader_graph_list) or graph");
-            Json read=Json::object();read.set("name",Json::string(name));
-            const auto asset=ws.call("shader_graph_get",read);
-            if (asset.has("error")) throw std::runtime_error(asset.getStr("error"));
-        }
-        if (p.has("name")) args.set("name",Json::string(p.getStr("name")));
+        Json asked=Json::object(),read=Json::object();
+        const char* key=p.has("graph")?"graph":"name";
+        read.set(key,p[key]);
+        if (p["graph"].isObject()) asked.set("answer",ws.call("shader_graph_validate",read));
+        else if (!p.has("graph") && !p.getStr("name").empty()) asked.set("answer",ws.call("shader_graph_get",read));
+        const Json args=checked("graph",p,std::move(asked));
         shaderGraphReport_=Json();
         return panelAction("shader_graph","shader_graph_preview",args,"Shader graph opening in Shader Graph");
     });
@@ -1831,59 +1758,36 @@ Json StudioHost::natureCommand(const Json& p,bool showcase) {
     auto& target=live?liveNatureView_:naturePreview_;
     auto settings=target?target->preview.settings:editor::PhysisNaturePreviewSettings{};
     const bool wasEnabled=settings.enabled;
-    for (const char* key:{"enabled","playing","grass","flames","sound","reset"})
-        if (p.has(key) && p[key].type()!=Json::Type::Bool) throw std::invalid_argument(std::string("Expected boolean: ")+key);
-    auto number=[&](const char* key,double initial,double lo,double hi,bool integer=false){
-        if (!p.has(key)) return initial;
-        const double v=p[key].toDouble();
-        if (!p[key].isNumber() || !std::isfinite(v) || (integer && v!=std::floor(v)))
-            throw std::invalid_argument(std::string("Invalid nature setting: ")+key);
-        if (showcase && (v<lo || v>hi)) throw std::invalid_argument(std::string("Out of range: ")+key);
-        return std::clamp(v,lo,hi);
-    };
-    Json displayPatch=Json::object();
-    bool showNature=target?target->showNature && settings.enabled:false;
+    Json asked=Json::object();
+    asked.set("showcase",Json::fromBool(showcase));asked.set("live",Json::fromBool(live.has_value()));
+    asked.set("enabled",Json::fromBool(settings.enabled));
+    asked.set("nature",Json::fromBool(target && target->showNature && settings.enabled));
+    asked.set("forest",Json::fromBool(target && target->forestEnabled));
+    const Json next=checked("nature",p,std::move(asked));
+    const Json &given=next["settings"],&displayPatch=next["display"],&at=p["ignite"];
+    const bool showNature=next.getBool("nature");
     if (showcase) {
-        for (const char* key:{"forest","hierarchical","horizon","nature"})
-            if (p.has(key) && p[key].type()!=Json::Type::Bool) throw std::invalid_argument(std::string("Expected boolean: ")+key);
-        for (const char* key:{"forest","hierarchical","horizon","treeGeometry","lodScale"})
-            if (p.has(key)) displayPatch.set(key,p[key]);
-        if (p.has("debug")) displayPatch.set("forestMask",p["debug"]);
-        if (p.has("grassQuality")) displayPatch.set("quality",p["grassQuality"]);
         // Validate the full display patch before replacing a simulation or changing playback.
         StudioNaturePreview validation(epoch,ws.map,0,settings,false);
         validation.setDisplay(displayPatch);
         if (p.has("grassMeadow")) {
             const auto& value=p["grassMeadow"];
-            if (!value.isString() && !value.isObject()) throw std::invalid_argument("Expected grass meadow preset or object");
             auto meadow=value.isString()?value.str():value.dump(0);
             if (meadow.empty()) meadow="auto";
             if (meadow!="auto") (void)terraweave::parseGrassMeadow(meadow.front()=='{'?Json::parse(meadow):Json::string(meadow),"grassMeadow");
             settings.grassMeadow=meadow;
         }
-        showNature=p.getBool("nature",showNature);
-        settings.enabled=showNature || p.getBool("forest",target && target->forestEnabled);
-    } else settings.enabled=p.getBool("enabled",settings.enabled);
-    settings.playing=p.getBool("playing",settings.playing);
-    settings.grass=p.getBool("grass",settings.grass);
-    settings.flames=p.getBool("flames",settings.flames);
-    settings.sound=p.getBool("sound",settings.sound);
-    settings.speed=float(number("speed",settings.speed,0,8));
-    settings.volume=float(number("volume",settings.volume,0,1));
-    settings.windSpeed=float(number("windSpeed",settings.windSpeed,0,60));
-    settings.windDirectionDeg=float(number("windDirection",settings.windDirectionDeg,-360,360));
-    settings.previewCellMeters=int(number("cellMeters",settings.previewCellMeters,0,64,true));
-    settings.humidity=float(number("humidity",settings.humidity,0,1));
-    settings.shoreSandMeters=float(number("shoreSand",settings.shoreSandMeters,0,40));
-    const int steps=int(number("advanceTicks",0,0,600,true));
-    const auto& at=p["ignite"];
-    if (p.has("ignite") && (!at["x"].isNumber() || !at["z"].isNumber() ||
-        std::abs(at["x"].toDouble())>1e9 || std::abs(at["z"].toDouble())>1e9))
-        throw std::invalid_argument("Ignition requires world coordinates x and z.");
-    if (p.has("ignite") || steps) {
-        if (live) throw std::runtime_error("The running game's PHYSIS is read-only.");
-        if (!settings.enabled) throw std::runtime_error("Enable the nature preview first.");
     }
+    settings.enabled=next.getBool("enabled");
+    settings.playing=given.getBool("playing",settings.playing);
+    settings.grass=given.getBool("grass",settings.grass);
+    settings.flames=given.getBool("flames",settings.flames);
+    settings.sound=given.getBool("sound",settings.sound);
+    const std::pair<const char*,float*> amounts[]={{"speed",&settings.speed},{"volume",&settings.volume},{"windSpeed",&settings.windSpeed},
+        {"windDirection",&settings.windDirectionDeg},{"humidity",&settings.humidity},{"shoreSand",&settings.shoreSandMeters}};
+    for (const auto& [key,to]:amounts) if (given.has(key)) *to=float(given[key].toDouble());
+    settings.previewCellMeters=int(given["cellMeters"].toDouble(settings.previewCellMeters));
+    const int steps=int(given["advanceTicks"].toDouble());
     Json out=Json::object();
     if (p.size()) {
         if (ws.map.data.planet()) throw std::runtime_error("Nature preview requires a terrain map.");
@@ -3094,48 +2998,42 @@ void StudioHost::moveEnd() {
         return;
     }
     using Tool = StudioScene::TransformTool;
-    const bool unchanged = !commit ||
-        (commit->tool == Tool::Move && std::abs(commit->move.x) + std::abs(commit->move.y) + std::abs(commit->move.z) < 1e-4f) ||
-        (commit->tool == Tool::Rotate && (!std::isfinite(commit->degrees) || std::abs(commit->degrees) < 1e-3f)) ||
-        (commit->tool == Tool::Scale && (!std::isfinite(commit->factor) || std::abs(commit->factor - 1.0f) < 1e-4f));
-    if (unchanged) { onScene([&] { preview_->clearTransformPreview(); }); return; }
+    Json drag = Json::object();
+    if (commit) {
+        Json by = Json::array();
+        for (const float d : {commit->move.x, commit->move.y, commit->move.z}) by.push(editor::exactNumber(double(d)));
+        drag.set("move", std::move(by));
+        drag.set("tool", Json::string(commit->tool == Tool::Move ? "move" : commit->tool == Tool::Rotate ? "rotate" : "scale"));
+        drag.set("degrees", editor::exactNumber(double(commit->degrees)));
+        drag.set("factor", editor::exactNumber(double(std::isfinite(commit->factor) ? commit->factor : 1.f)));
+        drag.set("axis", Json::number(int64_t(commit->axis)));
+    }
+    if (!commit || !fledge::editorStep("host_requests", "moved", drag)["result"].boolean()) {
+        onScene([&] { preview_->clearTransformPreview(); });
+        return;
+    }
     // Read current Transform values through the same inspector API the UI uses, then
     // write ONE undoable studio.setProperties (y promotes legacy units; lights use height).
     Json params = Json::object();
     params.set("entityId", Json::string(commit->id));
     const auto inspected = request("studio.inspect", params);
     Json colliderScope;
-    std::map<std::string, double> current;
+    Json current = Json::object();
     for (const auto& component : inspected["result"]["components"].items()) {
         const bool box=component.getStr("id")=="OrientedBoxCollider" && commit->tool!=Tool::Move;
         if(box)colliderScope=component["scope"];
         if (!box && component.getStr("id") != "Transform") continue;
         for (const auto& field : component["properties"].items())
-            if (field.getBool("editable", true) && field["value"].isNumber()) current[field.getStr("key")] = field["value"].toDouble();
+            if (field.getBool("editable", true) && field["value"].isNumber()) current.set(field.getStr("key"), field["value"]);
     }
-    Json values = Json::object();
-    auto add = [&](std::initializer_list<const char*> keys, auto apply, int digits) {
-        for (const char* key : keys) if (current.count(key)) { values.set(key, Json::number(apply(current[key]), digits)); return; }
-    };
-    if (commit->tool == Tool::Move) {
-        const float d[3] = {commit->move.x, commit->move.y, commit->move.z};
-        if (std::abs(d[0]) > 1e-5f) add({"x"}, [&](double v) { return v + d[0]; }, 4);
-        if (std::abs(d[1]) > 1e-5f) add({"y", "height"}, [&](double v) { return v + d[1]; }, 4);
-        if (std::abs(d[2]) > 1e-5f) add({"z"}, [&](double v) { return v + d[2]; }, 4);
-        // Surface snap: the moved object rests on the terrain at its new spot.
-        if (surfaceSnap_ && commit->id.rfind("entity:", 0) == 0 && current.count("x") && current.count("z") && current.count("y")) {
-            const auto& ws = session_->workspace();
-            const float nx = float(current["x"] + d[0]), nz = float(current["z"] + d[2]);
-            values.set("y", Json::number(double(terrainPreviewHeight(ws.map.data, nx, nz, float(ws.project.rules.levelHeight.toDouble()))), 4));
-        }
-    } else if (commit->tool == Tool::Rotate && commit->axis >= 0 && commit->axis < 3) {
-        static const char* keys[3] = {"rotationX", "rotationY", "rotationZ"};
-        add({keys[commit->axis]}, [&](double v) { return std::remainder(v + double(commit->degrees), 360.0); }, 3);
-    } else if (commit->tool == Tool::Scale) {
-        static const char* keys[3] = {"scaleX", "scaleY", "scaleZ"};
-        for (int a = 0; a < 3; ++a) if (commit->axis == 3 || commit->axis == a || (commit->axis >= 4 && commit->axis - 4 != a))
-            add({keys[a]}, [&](double v) { return std::clamp(v * double(commit->factor), 0.001, 10000.0); }, 4);
+    // Surface snap: the moved object rests on the terrain at its new spot.
+    if (commit->tool == Tool::Move && surfaceSnap_ && commit->id.rfind("entity:", 0) == 0 && current.has("x") && current.has("z") && current.has("y")) {
+        const auto& ws = session_->workspace();
+        const float nx = float(current["x"].toDouble() + commit->move.x), nz = float(current["z"].toDouble() + commit->move.z);
+        drag.set("ground", editor::exactNumber(double(terrainPreviewHeight(ws.map.data, nx, nz, float(ws.project.rules.levelHeight.toDouble())))));
     }
+    drag.set("current", std::move(current));
+    const Json values = fledge::editorStep("host_requests", "transform", drag)["result"];
     if (!values.members().empty()) {
         Json set = Json::object();
         set.set("entityId", Json::string(commit->id));
@@ -3361,19 +3259,11 @@ Json StudioHost::sceneViewAgentRequest(const std::string& name,const Json& param
             throw std::runtime_error("Finish the active Scene gesture first");
         const auto body=worldProcessSceneBody();
         if(body.empty()||params.getStr("body")!=body)throw std::runtime_error("Wait for the requested rendered body");
-        if(!params["target"].isArray()||params["target"].size()!=3||params["ortho"].type()!=Json::Type::Bool)
-            throw std::runtime_error("Camera target and orthographic flag required");
-        const auto bounded=[](const Json& j,double lo,double hi){
-            if(!j.isNumber())throw std::runtime_error("Numeric camera field required");
-            const double v=j.toDouble();
-            if(!std::isfinite(v)||v<lo||v>hi)throw std::runtime_error("Camera field out of range");
-            return float(v);
-        };
+        const Json place=checked("orbit",params);
+        const auto at=[&](size_t i){return float(place[i].toDouble());};
         StudioScene::CameraState camera;
-        camera.target={bounded(params["target"][0],-8192,8192),bounded(params["target"][1],-8192,8192),bounded(params["target"][2],-8192,8192)};
-        camera.distance=bounded(params["distance"],2,8192);
-        camera.yaw=std::remainder(bounded(params["yaw"],-1000,1000),6.28318530718f);
-        camera.pitch=bounded(params["pitch"],-1.5707963,1.5707963);camera.ortho=params.getBool("ortho");
+        camera.target={at(0),at(1),at(2)};
+        camera.distance=at(3);camera.yaw=at(4);camera.pitch=at(5);camera.ortho=params.getBool("ortho");
         onScene([&]{
             if(preview_->planetSceneBody(ws.project.dir,ws.map.path,ws.map.revision)!=body||preview_->transformDragActive())
                 throw std::runtime_error("Scene changed or transform gesture active");
@@ -3404,327 +3294,54 @@ bool StudioHost::worldProcessPlanetMapCurrent() const {
 void StudioHost::rebuildOverlay() {
     if (!preview_) return;
     auto shapes = extShapes_;
-    // World-process authoring overlays use the existing native Scene
-    // OverlayShape renderer. This is a read-only projection of MapDoc,
-    // never a second ECS simulation or a new viewport.
+    const auto add=[&](const char* step,Json facts){marks::draw(fledge::editorStep("scene_marks",step,facts)["result"],shapes);};
     if(session_ && !session_->workspace().project.dir.empty()) {
-        auto worldShapes=worldprocess_gizmos::collect(session_->workspace().map,{},wpLiveOptions_.layer);
-        shapes.reserve(shapes.size()+worldShapes.size());
-        for(auto& shape:worldShapes)shapes.push_back(std::move(shape));
+        const auto& map=session_->workspace().map;
+        const auto document=session_->graphDocumentScope().dump(-1)+wpLiveOptions_.layer;
+        if(document!=wpMapMarksOf_){
+            wpMapMarks_=marks::ofMap(map,wpLiveOptions_.layer);
+            wpMapMarksOf_=document;
+        }
+        marks::draw(wpMapMarks_,shapes);
         if(wpLiveOptions_.live&&wpLiveSnapshot_.getBool("active")){
-            for(const auto& r:wpLiveSnapshot_["regions"].items()){
-                if(shapes.size()+5>=1390)break;
-                const float x0=float(r.getInt("minXcm",0))/100.f,z0=float(r.getInt("minZcm",0))/100.f;
-                const float x1=float(r.getInt("maxXcm",0))/100.f,z1=float(r.getInt("maxZcm",0))/100.f;
-                const auto u=[&](const char* key){return std::clamp(float(r.getInt(key,0))/1e9f,0.f,1.f);};
-                float red=u("pollution"),green=u("fertility"),blue=.35f;
-                if(wpLiveOptions_.layer=="fertility")red=.15f;
-                if(wpLiveOptions_.layer=="pollution")green=.15f;
-                if(wpLiveOptions_.layer=="succession"){red=.15f;green=u("succession");blue=.85f;}
-                if(wpLiveOptions_.layer=="durability"){green=u("durability");red=1-green;}
-                if(wpLiveOptions_.layer=="off")continue;
-                const auto rr=uint8_t(red*255),gg=uint8_t(green*255),bb=uint8_t(blue*255);
-                render::float3 center{(x0+x1)*.5f,.9f,(z0+z1)*.5f};
-                worldprocess_gizmos::rectangle(shapes,center,x1-x0,z1-z0,rr,gg,bb);
-                shapes.push_back(worldprocess_gizmos::makeLabel(
-                    {center.x,1.3f,center.z},"LIVE F:"+std::to_string(int(u("fertility")*100))+
-                    "% P:"+std::to_string(int(u("pollution")*100))+"%",rr,gg,bb));
-            }
+            Json facts=Json::object();
+            facts.set("live",wpLiveSnapshot_);
+            facts.set("layer",Json::string(wpLiveOptions_.layer));
+            facts.set("before",Json::number(int64_t(shapes.size())));
+            add("game",std::move(facts));
         }
-        if(wpLiveOptions_.live&&wpLiveSnapshot_.getBool("active")){
-            for(const auto& p:wpLiveSnapshot_["plants"].items()){
-                if(shapes.size()>=1250)break;
-                const bool fallen=p.getBool("fallen"),dead=p.getBool("dead");
-                const bool juvenile=p.has("mature")&&!p.getBool("mature");
-                shapes.push_back(worldprocess_gizmos::makePoint(
-                    float(p.getInt("x",0))/100.f,1.f,float(p.getInt("z",0))/100.f,
-                    dead?160:fallen?240:100,dead?95:fallen?150:230,juvenile?240:80,juvenile?3.f:5.f));
-            }
-            for(const auto& c:wpLiveSnapshot_["weather"].items()){
-                if(shapes.size()+4>=1300)break;
-                const float size=float(c.getInt("size",0))/100.f;
-                if(size<=0)continue;
-                const float wet=std::clamp(float(c["wetness"].toDouble(0)),0.f,1.f);
-                if(wet<.05f)continue;
-                worldprocess_gizmos::rectangle(shapes,
-                    {float(c.getInt("x",0))/100.f+size*.5f,1.1f,
-                     float(c.getInt("z",0))/100.f+size*.5f},
-                    size,size,60,uint8_t(80+wet*120),240);
-            }
-        }
-        const auto selected=session_->selectedObjectId();
-        const auto pivotSelection=session_->selectedObjectIds();
-        std::string currentPreviewSelection;
-        for(const auto& id:pivotSelection){
-            currentPreviewSelection+=id;
-            currentPreviewSelection.push_back('|');
-        }
-        if(wpNumericPreview_.isObject()&&pivotSelection.size()>1&&
-           currentPreviewSelection==wpPreviewSelection_){
-            render::float3 center{};
-            if(worldprocess_edit::groupCentroid(session_->workspace().map,
-                                                pivotSelection,center)){
-                std::int64_t pivotX=std::llround(double(center.x)*100.);
-                std::int64_t pivotZ=std::llround(double(center.z)*100.);
-                if(wpNumericPreview_.getStr("pivot")=="custom"){
-                    pivotX=wpNumericPreview_["pivotXcm"].integer();
-                    pivotZ=wpNumericPreview_["pivotZcm"].integer();
-                }
-                std::vector<worldprocess_edit::AreaPreview> numeric;
-                if(worldprocess_edit::previewGroupScale2D(
-                       session_->workspace().map,pivotSelection,
-                       wpNumericPreview_["scaleNumerator"].integer(),100,
-                       wpNumericPreview_["scaleNumeratorZ"].integer(),100,
-                       pivotX,pivotZ,numeric,
-                       wpNumericPreview_.getStr("pivot")=="individual") &&
-                   shapes.size()+numeric.size()*4+2<1390){
-                    for(const auto& region:numeric)
-                        worldprocess_gizmos::rectangle(shapes,
-                            {float(region.centerX),.62f,float(region.centerZ)},
-                            float(region.halfWidth*2.),
-                            float(region.halfDepth*2.),90,210,255);
-                    shapes.push_back(worldprocess_gizmos::makePoint(
-                        float(pivotX)/100.f,.8f,float(pivotZ)/100.f,
-                        90,210,255,11.f));
-                }
-            }
-        }
-
-        if(pivotSelection!=wpPivotSelection_){
-            wpPivotSelection_=pivotSelection;
-            wpCustomPivot_=false;
-            // Never retain an old numeric overlay across a new selection.
+        const auto selection=session_->selectedObjectIds();
+        std::string key;
+        for(const auto& id:selection)key+=id+'|';
+        const Json asked=selection.size()>1&&key==wpPreviewSelection_?wpNumericPreview_:Json();
+        if(selection!=wpPivotSelection_){
+            // A new selection keeps neither the pivot nor the preview of the one before.
+            wpPivotSelection_=selection;
+            wpGroupPivot_=Json();
             wpNumericPreview_=Json();
             wpPreviewOwner_.clear();
             wpPreviewSelection_.clear();
         }
-        render::float3 centroid{};
-        if(worldprocess_edit::groupCentroid(session_->workspace().map,
-                                            pivotSelection,centroid)){
-            const auto pivot=wpCustomPivot_?wpGroupPivot_:centroid;
-            if(shapes.size()+3<1390){
-                shapes.push_back(worldprocess_gizmos::makePoint(
-                    pivot.x,pivot.y,pivot.z,100,195,255,12.f));
-                shapes.push_back(worldprocess_gizmos::makeLabel(
-                    {pivot.x,pivot.y+.6f,pivot.z},
-                    "Group pivot X "+std::to_string(std::llround(double(pivot.x)*100.))+
-                    " Z "+std::to_string(std::llround(double(pivot.z)*100.))+" cm",
-                    100,195,255));
-            }
-        }
-        if(selected.rfind("entity:@",0)==0){
-            auto handles=worldprocess_edit::handles(
-                session_->workspace().map,selected);
-            for(const auto& handle:handles){
-                if(shapes.size()>=1400)break;
-                auto marker=worldprocess_gizmos::makePoint(
-                    handle.position.x,handle.position.y,handle.position.z,
-                    (wpDrag_.active&&wpDrag_.owner==handle.owner&&
-                     wpDrag_.component==handle.component&&wpDrag_.key==handle.key)?100:245,
-                    (wpDrag_.active&&wpDrag_.owner==handle.owner&&
-                     wpDrag_.component==handle.component&&wpDrag_.key==handle.key)?255:245,
-                    (wpDrag_.active&&wpDrag_.owner==handle.owner&&
-                     wpDrag_.component==handle.component&&wpDrag_.key==handle.key)?160:245,
-                    8.f);
-                shapes.push_back(std::move(marker));
-            }
-            if(wpDrag_.active && wpDrag_.valid && shapes.size()<1398){
-                const auto index=session_->workspace().map.findEntity(wpDrag_.owner);
-                if(index>=0){
-                    const auto origin=worldprocess_edit::point(
-                        session_->workspace().map.data.entities[std::size_t(index)]);
-                    if(wpDrag_.neighborSnap && shapes.size()+2<1398){
-                        shapes.push_back(worldprocess_gizmos::makeLine(
-                            wpDrag_.snapGuideA,wpDrag_.snapGuideB,255,205,90,4.f));
-                        shapes.push_back(worldprocess_gizmos::makeLabel(
-                            wpDrag_.snapGuideA,
-                            "Snap: "+wpDrag_.snapTarget,255,205,90));
-                    }
-                    // Read-only candidate gameplay rectangle during drag.
-                    const auto& owner=session_->workspace().map.data.entities[std::size_t(index)];
-                    worldprocess_edit::AreaPreview areaPreview;
-                    if(wpDrag_.component=="EvolveArea" &&
-                       worldprocess_edit::previewArea(owner,
-                           static_cast<worldprocess_edit::Handle::Mode>(wpDrag_.mode),
-                           double(wpDrag_.value),wpDrag_.symmetric,areaPreview) &&
-                       shapes.size()+4<1398){
-                        worldprocess_gizmos::rectangle(shapes,
-                            {float(areaPreview.centerX),.38f,float(areaPreview.centerZ)},
-                            float(areaPreview.halfWidth*2.),
-                            float(areaPreview.halfDepth*2.),100,255,160);
-                    }
-                    if(wpDrag_.component=="EvolveArea" &&
-                       wpDrag_.key=="cornerXZ"){
-                        const auto selected=session_->selectedObjectIds();
-                        const auto& authored=owner.extra["components"]["EvolveArea"];
-                        const auto oldX=authored.getInt("halfWidthCm",0);
-                        const auto oldZ=authored.getInt("halfDepthCm",0);
-                        const auto newX=std::llround(std::abs(
-                            double(wpDrag_.value)-authored.getInt("offsetXcm",0)));
-                        const auto newZ=std::llround(std::abs(
-                            double(wpDrag_.valueZ)-authored.getInt("offsetZcm",0)));
-                        render::float3 centroid{};
-                        if(selected.size()>1 && oldX>=50 && oldZ>=50 &&
-                           newX>=50 && newZ>=50 &&
-                           worldprocess_edit::groupCentroid(
-                               session_->workspace().map,selected,centroid)){
-                            const auto pivot=wpCustomPivot_&&!wpDrag_.symmetric?
-                                wpGroupPivot_:centroid;
-                            std::vector<worldprocess_edit::AreaPreview> group;
-                            if(worldprocess_edit::previewGroupScale2D(
-                                session_->workspace().map,selected,
-                                newX,oldX,newZ,oldZ,
-                                std::llround(double(pivot.x)*100.),
-                                std::llround(double(pivot.z)*100.),group,
-                                wpDrag_.symmetric) &&
-                               shapes.size()+group.size()*4+2<1390){
-                                for(const auto& region:group)
-                                    worldprocess_gizmos::rectangle(shapes,
-                                        {float(region.centerX),.5f,float(region.centerZ)},
-                                        float(region.halfWidth*2.),
-                                        float(region.halfDepth*2.),255,195,90);
-                                shapes.push_back(worldprocess_gizmos::makePoint(
-                                    pivot.x,pivot.y,pivot.z,255,195,90,11.f));
-                                shapes.push_back(worldprocess_gizmos::makeLabel(
-                                    {pivot.x,pivot.y+.6f,pivot.z},
-                                    "Scale X "+std::to_string(newX*100/oldX)+
-                                    "% Z "+std::to_string(newZ*100/oldZ)+"%",
-                                    255,195,90));
-                            }
-                        }
-                    }
-                    // One group preview: individual, shared centroid or
-                    // explicit custom pivot. Never draw conflicting overlays.
-                    if(wpDrag_.component=="EvolveArea" &&
-                       (wpDrag_.key=="halfWidthCm"||wpDrag_.key=="halfDepthCm")){
-                        const auto selected=session_->selectedObjectIds();
-                        if(selected.size()>1){
-                            std::vector<worldprocess_edit::AreaPreview> group;
-                            render::float3 pivot{};
-                            bool valid=false;
-                            const auto mode=static_cast<worldprocess_edit::Handle::Mode>(wpDrag_.mode);
-                            if(wpDrag_.symmetric||!wpCustomPivot_){
-                                valid=worldprocess_edit::previewGroupResize(
-                                    session_->workspace().map,selected,wpDrag_.owner,
-                                    mode,double(wpDrag_.value),wpDrag_.symmetric,
-                                    group,pivot);
-                            }else{
-                                worldprocess_edit::AreaPreview active;
-                                const auto& authored=owner.extra["components"]["EvolveArea"];
-                                if(worldprocess_edit::previewArea(
-                                       owner,mode,double(wpDrag_.value),false,active)){
-                                    const bool x=wpDrag_.key=="halfWidthCm";
-                                    const auto oldHalf=authored.getInt(wpDrag_.key.c_str(),0);
-                                    const auto newHalf=std::llround(
-                                        (x?active.halfWidth:active.halfDepth)*100.);
-                                    if(oldHalf>0){
-                                        pivot=wpGroupPivot_;
-                                        valid=worldprocess_edit::previewGroupScale2D(
-                                            session_->workspace().map,selected,
-                                            x?newHalf:1,x?oldHalf:1,
-                                            x?1:newHalf,x?1:oldHalf,
-                                            std::llround(double(pivot.x)*100.),
-                                            std::llround(double(pivot.z)*100.),group);
-                                    }
-                                }
-                            }
-                            if(valid && shapes.size()+group.size()*4+2<1390){
-                                for(const auto& region:group)
-                                    worldprocess_gizmos::rectangle(shapes,
-                                        {float(region.centerX),.47f,float(region.centerZ)},
-                                        float(region.halfWidth*2.),
-                                        float(region.halfDepth*2.),255,195,90);
-                                shapes.push_back(worldprocess_gizmos::makePoint(
-                                    pivot.x,pivot.y,pivot.z,255,195,90,11.f));
-                                shapes.push_back(worldprocess_gizmos::makeLabel(
-                                    {pivot.x,pivot.y+.6f,pivot.z},
-                                    wpDrag_.symmetric?"Individual centers":
-                                    (wpCustomPivot_?"Custom group pivot":"Group centroid"),
-                                    255,195,90));
-                            }
-                        }
-                    }
-                    shapes.push_back(worldprocess_gizmos::makeLine(
-                        origin,wpDrag_.previewPoint,245,245,245,3.f));
-                    shapes.push_back(worldprocess_gizmos::makePoint(
-                        wpDrag_.previewPoint.x,wpDrag_.previewPoint.y,
-                        wpDrag_.previewPoint.z,100,255,160,10.f));
-                    if(wpDrag_.component=="EvolveArea" &&
-                       worldprocess_edit::previewArea(owner,
-                           static_cast<worldprocess_edit::Handle::Mode>(wpDrag_.mode),
-                           double(wpDrag_.value),wpDrag_.symmetric,areaPreview) &&
-                       shapes.size()<1395){
-                        shapes.push_back(worldprocess_gizmos::makeLabel(
-                            {float(areaPreview.centerX),.95f,float(areaPreview.centerZ)},
-                            "W "+std::to_string(int(std::lround(areaPreview.halfWidth*2.*100.)))+
-                            "cm / D "+std::to_string(int(std::lround(areaPreview.halfDepth*2.*100.)))+
-                            "cm",100,255,160));
-                    }
-                    if(shapes.size()<1399)
-                        shapes.push_back(worldprocess_gizmos::makeLabel(
-                            {wpDrag_.previewPoint.x,
-                             wpDrag_.previewPoint.y+0.8f,
-                             wpDrag_.previewPoint.z},
-                            wpDrag_.label+(wpDrag_.component=="EvolveArea" &&
-                               (wpDrag_.key=="halfWidthCm"||wpDrag_.key=="halfDepthCm")?
-                               (wpDrag_.symmetric?" [symmetric]":" [opposite fixed]"):"")+
-                             (wpDrag_.snap?" [1m snap]":""),
-                             245,245,245));
-                }
-            }
+        const auto selected=session_->selectedObjectId();
+        const std::string owner=selected.rfind("entity:@",0)==0?selected:std::string();
+        if(!map.data.planet()&&(!owner.empty()||selection.size()>1)){
+            auto facts=marks::dragFacts(map,owner,selection,wpGroupPivot_,wpDrag_.active?wpDrag_.state:Json());
+            facts.set("asked",asked);
+            facts.set("before",Json::number(int64_t(shapes.size())));
+            marks::draw(marks::dragStep("draw",facts),shapes);
         }
     }
     if(buildingGraphOverlayScene_){
-        const auto snapshot=session_->buildingGraphSnapshot(buildingGraphOverlayScene_);
-        size_t boxes=0;
-        auto drawBounds=[&](const Json& row,uint8_t r,uint8_t g,uint8_t bl){
-            if(boxes>=128)return;
-            const auto& lo=row["min"];const auto& hi=row["max"];
-            if(!lo.isArray()||!hi.isArray()||lo.size()!=3||hi.size()!=3)return;
-            float a[3]{},b[3]{};
-            for(size_t i=0;i<3;++i){
-                const double x=lo[i].toDouble(),y=hi[i].toDouble();
-                if(!lo[i].isNumber()||!hi[i].isNumber()||!std::isfinite(x)||!std::isfinite(y)||x>y||std::abs(x)>1e7||std::abs(y)>1e7)return;
-                a[i]=float(x);b[i]=float(y);
-            }
-            ++boxes;
-            auto corner=[&](unsigned c){return render::float3{c&1?b[0]:a[0],c&2?b[1]:a[1],c&4?b[2]:a[2]};};
-            for(unsigned c=0;c<8;++c)for(unsigned bit:{1u,2u,4u})if(!(c&bit)){
-                if((a[1]==b[1])&&(bit==2u||(c&2u)))continue;
-                StudioScene::OverlayShape sh;sh.kind=1;sh.thickness=2.f;
-                sh.r=r;sh.g=g;sh.bl=bl;sh.a=corner(c);sh.b=corner(c|bit);
-                shapes.push_back(sh);
-            }
-        };
-        if(buildingGraphOverlayLayers_&1u)drawBounds(snapshot["lastChange"],255,120,40);
-        const auto& owners=snapshot["ownerTelemetry"];
-        if(owners.isObject())for(const auto& [name,report]:owners.members()){
-            (void)name;
-            const auto& rows=report["overlayBounds"];
-            if(!rows.isArray())continue;
-            size_t inspected=0;
-            for(const auto& row:rows.items()){
-                if(++inspected>128||boxes>=128)break;
-                const auto kind=row.getStr("kind",report.getStr("overlayKind"));
-                if(kind=="nav-tiles"&&(buildingGraphOverlayLayers_&2u))drawBounds(row,70,200,255);
-                if(kind=="grid-cells"&&(buildingGraphOverlayLayers_&4u))drawBounds(row,80,230,130);
-                if(kind=="hpa-clusters"&&(buildingGraphOverlayLayers_&8u))drawBounds(row,185,120,255);
-                if(kind=="owner-bounds"&&(buildingGraphOverlayLayers_&16u))drawBounds(row,255,210,70);
-            }
-        }
+        Json facts=Json::object();
+        facts.set("graph",session_->buildingGraphSnapshot(buildingGraphOverlayScene_));
+        facts.set("layers",Json::number(int64_t(buildingGraphOverlayLayers_)));
+        add("graph",std::move(facts));
     }
-    for (const auto& seg : splineCache_["segments"].items()) {
-        StudioScene::OverlayShape sh; sh.kind = 1; sh.thickness = 2; sh.r = 255; sh.g = 200; sh.bl = 80;
-        sh.a = {float(seg[0].toDouble()), 0.15f, float(seg[1].toDouble())};
-        sh.b = {float(seg[2].toDouble()), 0.15f, float(seg[3].toDouble())};
-        shapes.push_back(sh);
-    }
-    for (const auto& hd : splineCache_["handles"].items()) {
-        const bool active = hd.getStr("id") == splineDrag_;
-        StudioScene::OverlayShape sh; sh.kind = 3; sh.radius = active ? 6 : 4;
-        sh.r = 255; sh.g = active ? 255 : 220; sh.bl = active ? 255 : 120;
-        sh.a = {float(hd["x"].toDouble()), 0.2f, float(hd["z"].toDouble())};
-        shapes.push_back(sh);
+    if(splineCache_.isObject()){
+        Json facts=Json::object();
+        facts.set("curve",splineCache_);
+        facts.set("held",Json::string(splineDrag_));
+        add("curve",std::move(facts));
     }
     onScene([&] {
         preview_->setOverlayShapes(std::move(shapes));
@@ -3756,13 +3373,13 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
             const auto id=session_->selectedObjectId();
             if(id.empty()&&session_->selectedObjectIds().empty()){
                 if(!onScene([&]{return preview_->beginPlanetGravityDrag(map,float(x),float(y),float(w),float(h));}))return false;
-                wpDrag_.active=true;wpDrag_.component="PlanetGravity";return true;
+                wpDrag_.active=true;wpDrag_.of=WorldProcessDrag::Of::PlanetGravity;return true;
             }
             if(session_->lockedIds().contains(id)||session_->hiddenIds().contains(id))return false;
             if(!onScene([&]{return preview_->beginPlanetRegionDrag(map,id,float(x),float(y),float(w),float(h));}))return false;
-            wpDrag_.active=true;wpDrag_.component="PlanetEvolveArea";return true;
+            wpDrag_.active=true;wpDrag_.of=WorldProcessDrag::Of::PlanetArea;return true;
         }
-        if(wpDrag_.active&&wpDrag_.component=="PlanetGravity"){
+        if(wpDrag_.active&&wpDrag_.of==WorldProcessDrag::Of::PlanetGravity){
             auto params=onScene([&]{return preview_->updatePlanetGravityDrag(map,float(x),float(y),float(w),float(h),snap,phase==2);});
             if(phase==2){
                 wpDrag_={};
@@ -3774,7 +3391,7 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
             }
             return true;
         }
-        if(!wpDrag_.active||wpDrag_.component!="PlanetEvolveArea")return false;
+        if(!wpDrag_.active||wpDrag_.of!=WorldProcessDrag::Of::PlanetArea)return false;
         auto params=onScene([&]{return preview_->updatePlanetRegionDrag(map,
             float(x),float(y),float(w),float(h),symmetric,snap,phase==2);});
         if(phase==2){
@@ -3793,351 +3410,75 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
         if(selected.rfind("entity:@",0)!=0)return false;
         if(session_->lockedIds().contains(selected)||
            session_->hiddenIds().contains(selected))return false;
-        auto handles=worldprocess_edit::handles(map,selected);
         const auto selection=session_->selectedObjectIds();
         if(selection!=wpPivotSelection_){
             wpPivotSelection_=selection;
-            wpCustomPivot_=false;
+            wpGroupPivot_=Json();
         }
-        render::float3 centroid{};
-        if(worldprocess_edit::groupCentroid(map,selection,centroid)){
-            const auto pivot=wpCustomPivot_?wpGroupPivot_:centroid;
-            handles.push_back({worldprocess_edit::Handle::Mode::GroupPivotX,
-                               selected.substr(8),"EvolveGroupPivot","pivotXcm",
-                               {},pivot,0});
-            handles.push_back({worldprocess_edit::Handle::Mode::GroupPivotZ,
-                               selected.substr(8),"EvolveGroupPivot","pivotZcm",
-                               {},{pivot.x,pivot.y+.25f,pivot.z},0});
-        }
-        if(selection.size()>1){
-            const int ownerIndex=map.findEntity(selected.substr(8));
-            if(ownerIndex>=0){
-                const auto& entity=map.data.entities[std::size_t(ownerIndex)];
-                const auto& area=entity.extra["components"]["EvolveArea"];
-                if(area.isObject()&&
-                   worldprocess_edit::groupCentroid(map,selection,centroid)){
-                    const float cx=entity.x+float(area.getInt("offsetXcm",0))/100.f;
-                    const float cz=entity.z+float(area.getInt("offsetZcm",0))/100.f;
-                    handles.push_back({worldprocess_edit::Handle::Mode::GroupCornerXZ,
-                        entity.id,"EvolveArea","cornerXZ",{},
-                        {cx+float(area.getInt("halfWidthCm",0))/100.f,.35f,
-                         cz+float(area.getInt("halfDepthCm",0))/100.f},0});
-                }
-            }
-        }
-        if(handles.empty())return false;
-        const auto candidates=onScene([&]{
-            return worldprocess_edit::hitCandidates(
-                handles,*preview_,x,y,w,h);
-        });
-        if(candidates.empty())return false;
-        // Repeated presses at one screen location cycle deterministic
-        // overlapping endpoints, even when multiple links point to
-        // precisely the same world object.
-        if(wpHitOwner_==selected&&std::hypot(x-wpHitX_,y-wpHitY_)<=9.)
-            ++wpHitOrdinal_;
+        const Json handles=marks::dragStep("handles",marks::dragFacts(map,selected,selection,wpGroupPivot_));
+        if(!handles.size())return false;
+        std::vector<render::float3> places;
+        for(const auto& handle:handles.items())places.push_back(marks::place(handle["at"]));
+        const auto near=nearOnScreen(places,x,y,w,h,11.);
+        if(near.empty())return false;
+        // Presses at the same place take the handles that lie over each other one after another.
+        if(wpHitOwner_==selected&&std::hypot(x-wpHitX_,y-wpHitY_)<=9.)++wpHitOrdinal_;
         else wpHitOrdinal_=0;
         wpHitOwner_=selected;
         wpHitX_=x;wpHitY_=y;
-        const int index=candidates[wpHitOrdinal_%candidates.size()];
-        const auto& hit=handles[std::size_t(index)];
+        const size_t turn=wpHitOrdinal_%near.size();
         wpDrag_.active=true;
-        wpDrag_.mode=static_cast<std::uint8_t>(hit.mode);
-        wpDrag_.owner=hit.owner;
-        wpDrag_.component=hit.component;
-        wpDrag_.key=hit.key;
-        wpDrag_.targetType=hit.targetType;
-        wpDrag_.label=hit.component+"."+hit.key+
-            (candidates.size()>1?
-                 " ("+std::to_string(wpHitOrdinal_%candidates.size()+1)+
-                 "/"+std::to_string(candidates.size())+")":"");
-        wpDrag_.baseline=hit.baseline;
-        wpDrag_.previewPoint=hit.position;
-        wpDrag_.valid=false;
+        wpDrag_.state=handles[size_t(near[turn])];
+        auto label=wpDrag_.state.getStr("component")+"."+wpDrag_.state.getStr("key");
+        if(near.size()>1)label+=" ("+std::to_string(turn+1)+"/"+std::to_string(near.size())+")";
+        wpDrag_.state.set("label",Json::string(label));
         rebuildOverlay();
         return true;
     }
     if(!wpDrag_.active)return false;
-    wpDrag_.symmetric=symmetric;
-    wpDrag_.snap=snap;
+    const auto facts=[&]{return marks::dragFacts(map,wpDrag_.state.getStr("owner"),session_->selectedObjectIds(),wpGroupPivot_,wpDrag_.state);};
+    wpDrag_.state.set("both",Json::fromBool(symmetric));
+    wpDrag_.state.set("snap",Json::fromBool(snap));
     if(phase==1||phase==2){
-        if(wpDrag_.mode==static_cast<std::uint8_t>(
-                worldprocess_edit::Handle::Mode::Reference)){
-            // A dropped endpoint must be an actual stable authored map
-            // entity with the required compatible component.
-            worldprocess_edit::Handle handle;
-            handle.targetType=wpDrag_.targetType;
-            const auto* candidate=onScene([&]{
-                return worldprocess_edit::nearestTarget(
-                    map,handle,*preview_,x,y,w,h);
-            });
-            wpDrag_.previewTarget=candidate?candidate->id:std::string{};
-            wpDrag_.valid=candidate!=nullptr;
-            if(candidate)wpDrag_.previewPoint=
-                worldprocess_edit::point(*candidate);
-        }else{
-            const int ownerIndex=map.findEntity(wpDrag_.owner);
-            render::float3 ground{};
-            const bool groundOK=ownerIndex>=0&&onScene([&]{
-                return preview_->groundPoint(
-                    float(x),float(y),float(w),float(h),ground);
-            });
-            if(!groundOK)wpDrag_.valid=false;
-            else{
-                worldprocess_edit::Handle handle;
-                handle.mode=static_cast<worldprocess_edit::Handle::Mode>(
-                    wpDrag_.mode);
-                handle.baseline=wpDrag_.baseline;
-                float value=0;
-                if(wpDrag_.component=="EvolveGroupPivot"){
-                    wpDrag_.valid=std::isfinite(ground.x)&&std::isfinite(ground.z);
-                    value=wpDrag_.key=="pivotXcm"?
-                        float(std::llround(double(ground.x)*100.)):
-                        float(std::llround(double(ground.z)*100.));
-                }else wpDrag_.valid=worldprocess_edit::extent(
-                    map.data.entities[std::size_t(ownerIndex)],handle,
-                    ground,value);
-                if(wpDrag_.valid){
-                    wpDrag_.neighborSnap=false;
-                    wpDrag_.snapTarget.clear();
-                    if(wpDrag_.component=="EvolveArea"&&wpDrag_.snap){
-                        // Snap only to overlapping neighboring edge segments.
-                        const auto snap=worldprocess_edit::snapNeighborEdge(
-                            map,map.data.entities[std::size_t(ownerIndex)],
-                            handle.mode,value,100.f);
-                        if(snap.found){
-                            value=snap.valueCm;
-                            wpDrag_.neighborSnap=true;
-                            wpDrag_.snapTarget=snap.targetId;
-                            const auto& owner=map.data.entities[std::size_t(ownerIndex)];
-                            const bool x=handle.mode==worldprocess_edit::Handle::Mode::AreaWidth||
-                                handle.mode==worldprocess_edit::Handle::Mode::AreaWidthNegative;
-                            const float edge=(x?owner.x:owner.z)+value/100.f;
-                            wpDrag_.snapGuideA=x?
-                                render::float3{edge,.42f,snap.guideStart}:
-                                render::float3{snap.guideStart,.42f,edge};
-                            wpDrag_.snapGuideB=x?
-                                render::float3{edge,.42f,snap.guideEnd}:
-                                render::float3{snap.guideEnd,.42f,edge};
-                        }else value=std::round(value/100.f)*100.f;
-                    }
-                    wpDrag_.value=value;
-                    if(handle.mode==worldprocess_edit::Handle::Mode::GroupCornerXZ){
-                        const auto& entity=map.data.entities[std::size_t(ownerIndex)];
-                        wpDrag_.valueZ=float(std::round((double(ground.z)-entity.z)*100.));
-                        if(wpDrag_.snap)
-                            wpDrag_.valueZ=std::round(wpDrag_.valueZ/100.f)*100.f;
-                    }
-                    wpDrag_.previewPoint=ground;
-                }
+        Json now=facts();
+        if(const auto target=wpDrag_.state.getStr("target");!target.empty()){
+            std::vector<const editor::DocEntity*> seen;
+            std::vector<render::float3> places;
+            for(const auto& e:map.data.entities){
+                if(e.id.empty()||(target!="Entity"&&!e.extra["components"].has(target)))continue;
+                seen.push_back(&e);
+                places.push_back({e.x,.35f,e.z});
             }
+            if(const auto near=nearOnScreen(places,x,y,w,h,14.);!near.empty()){
+                const auto& over=*seen[size_t(near.front())];
+                now.member("objects").push(marks::object(over));
+                now.set("over",Json::string(over.id));
+            }
+        }else{
+            render::float3 ground{};
+            if(onScene([&]{return preview_->groundPoint(float(x),float(y),float(w),float(h),ground);})&&std::isfinite(ground.x)&&std::isfinite(ground.z))
+                now.set("ground",marks::point(ground));
         }
+        wpDrag_.state=marks::dragStep("move",now);
     }
     if(phase==1){
         rebuildOverlay();
         return true;
     }
-    // Pointer release: the preview is still the current drag result.
-    const auto current=wpDrag_;
+    const Json made=marks::dragStep("release",facts());
     wpDrag_={};
-    rebuildOverlay();
-    if(!current.valid)return true;
-    if(current.component=="EvolveGroupPivot"){
-        render::float3 centroid{};
-        if(!worldprocess_edit::groupCentroid(map,session_->selectedObjectIds(),centroid))
-            return true;
-        if(!wpCustomPivot_)wpGroupPivot_=centroid;
-        const float metres=current.value/100.f;
-        if(current.key=="pivotXcm")wpGroupPivot_.x=metres;
-        else wpGroupPivot_.z=metres;
-        wpCustomPivot_=true;
-        Json payload=Json::object();
-        payload.set("pivotXcm",Json::number(
-            std::int64_t(std::llround(double(wpGroupPivot_.x)*100.))));
-        payload.set("pivotZcm",Json::number(
-            std::int64_t(std::llround(double(wpGroupPivot_.z)*100.))));
+    if(made.has("pivot")){ // only the editor knows it, no object changes
+        wpGroupPivot_=made["pivot"];
+        Json payload=marks::dragStep("group",marks::dragFacts(map,{},session_->selectedObjectIds(),wpGroupPivot_));
+        payload.erase("custom");
         sendEventPayload("worldProcess.pivotChanged",payload);
-        rebuildOverlay();
-        return true; // editor-only pivot; never write an ECS or MapDoc component
     }
-    Json params=Json::object();
-    params.set("entityId",Json::string("entity:@"+current.owner));
-    params.set("componentId",Json::string(current.component));
-    params.set("key",Json::string(current.key));
-    if(current.mode==static_cast<std::uint8_t>(
-           worldprocess_edit::Handle::Mode::Reference)){
-        if(current.previewTarget.empty())return true;
-        params.set("value",Json::string(current.previewTarget));
-    }else{
-        if(current.mode==static_cast<std::uint8_t>(
-               worldprocess_edit::Handle::Mode::Radius))
-            params.set("value",Json::number(double(current.value),3));
-        else
-            params.set("value",Json::number(int64_t(std::lround(current.value))));
-    }
-    // Explicit edge operation: existing numeric extent RPC remains backward
-    // compatible for inspectors and automation clients.
-    const auto mode=static_cast<worldprocess_edit::Handle::Mode>(current.mode);
-    if(!current.symmetric && (mode==worldprocess_edit::Handle::Mode::AreaWidth||
-       mode==worldprocess_edit::Handle::Mode::AreaDepth||
-       mode==worldprocess_edit::Handle::Mode::AreaWidthNegative||
-       mode==worldprocess_edit::Handle::Mode::AreaDepthNegative)){
-        params.set("edgeSide",Json::string(
-            (mode==worldprocess_edit::Handle::Mode::AreaWidthNegative||
-             mode==worldprocess_edit::Handle::Mode::AreaDepthNegative)?"negative":"positive"));
-    }
-    if(current.symmetric && current.component=="EvolveArea" &&
-       (current.key=="halfWidthCm"||current.key=="halfDepthCm")){
-        const int index=map.findEntity(current.owner);
-        if(index<0)return true;
-        worldprocess_edit::AreaPreview areaPreview;
-        if(!worldprocess_edit::previewArea(
-               map.data.entities[std::size_t(index)],mode,
-               double(current.value),true,areaPreview))return true;
-        const double half=current.key=="halfWidthCm"?
-            areaPreview.halfWidth:areaPreview.halfDepth;
-        params.set("value",Json::number(int64_t(std::lround(half*100.))));
-    }
-    if(current.component=="EvolveArea" &&
-       mode==worldprocess_edit::Handle::Mode::GroupCornerXZ){
-        const auto selected=session_->selectedObjectIds();
-        if(selected.size()<2)return true;
-        const int index=map.findEntity(current.owner);
-        if(index<0)return true;
-        const auto& owner=map.data.entities[std::size_t(index)];
-        const auto& area=owner.extra["components"]["EvolveArea"];
-        const auto oldX=area.getInt("halfWidthCm",0);
-        const auto oldZ=area.getInt("halfDepthCm",0);
-        const auto centerX=area.getInt("offsetXcm",0);
-        const auto centerZ=area.getInt("offsetZcm",0);
-        if(oldX<50||oldZ<50)return true;
-        const std::int64_t newX=std::llround(std::abs(double(current.value)-centerX));
-        const std::int64_t newZ=std::llround(std::abs(double(current.valueZ)-centerZ));
-        if(newX<50||newZ<50)return true;
-        Json ids=Json::array();
-        for(const auto& id:selected)ids.push(Json::string(id));
-        Json batch=Json::object();
-        batch.set("entityIds",std::move(ids));
-        batch.set("axis",Json::string("both"));
-        const bool custom=wpCustomPivot_&&!current.symmetric;
-        batch.set("pivot",Json::string(current.symmetric?"individual":
-                                      (custom?"custom":"shared")));
-        if(custom){
-            batch.set("pivotXcm",Json::number(
-                std::int64_t(std::llround(double(wpGroupPivot_.x)*100.))));
-            batch.set("pivotZcm",Json::number(
-                std::int64_t(std::llround(double(wpGroupPivot_.z)*100.))));
-        }
-        batch.set("scaleNumerator",Json::number(newX));
-        batch.set("scaleDenominator",Json::number(oldX));
-        batch.set("scaleNumeratorZ",Json::number(newZ));
-        batch.set("scaleDenominatorZ",Json::number(oldZ));
-        const auto response=request("studio.worldProcessAreaBatchResize",std::move(batch));
-        if(response.has("error")){
-            Json error=Json::object();
-            error.set("message",Json::string(
-                "EVOLVE corner resize: "+response.getStr("error")));
-            sendEventPayload("assets.importError",error);
-        }else{
-            sendEvent("document.changed","");
-            sendEvent("selection.changed","");
-            rebuildOverlay();
-        }
-        return true;
-    }
-    // Group edge scaling is one atomic MapDoc operation. Shift selects
-    // individual pivots; default group scaling uses the shared centroid.
-    if(current.component=="EvolveArea" &&
-       (mode==worldprocess_edit::Handle::Mode::AreaWidth||
-        mode==worldprocess_edit::Handle::Mode::AreaWidthNegative||
-        mode==worldprocess_edit::Handle::Mode::AreaDepth||
-        mode==worldprocess_edit::Handle::Mode::AreaDepthNegative)){
-        const auto selected=session_->selectedObjectIds();
-        if(selected.size()>1){
-            const int index=map.findEntity(current.owner);
-            if(index<0)return true;
-            const auto& owner=map.data.entities[std::size_t(index)];
-            const auto& area=owner.extra["components"]["EvolveArea"];
-            worldprocess_edit::AreaPreview candidate;
-            if(!worldprocess_edit::previewArea(owner,mode,
-                    double(current.value),current.symmetric,candidate))return true;
-            const bool x=current.key=="halfWidthCm";
-            const auto oldHalf=area.getInt(current.key.c_str(),0);
-            const auto newHalf=std::int64_t(std::llround(
-                (x?candidate.halfWidth:candidate.halfDepth)*100.));
-            if(oldHalf<50||newHalf<50)return true;
-            Json ids=Json::array();
-            for(const auto& id:selected)ids.push(Json::string(id));
-            Json batch=Json::object();
-            batch.set("entityIds",std::move(ids));
-            batch.set("axis",Json::string(x?"x":"z"));
-            const bool custom=wpCustomPivot_&&!current.symmetric;
-            batch.set("pivot",Json::string(current.symmetric?"individual":
-                                          (custom?"custom":"shared")));
-            if(custom){
-                batch.set("pivotXcm",Json::number(
-                    std::int64_t(std::llround(double(wpGroupPivot_.x)*100.))));
-                batch.set("pivotZcm",Json::number(
-                    std::int64_t(std::llround(double(wpGroupPivot_.z)*100.))));
-            }
-            batch.set("scaleNumerator",Json::number(newHalf));
-            batch.set("scaleDenominator",Json::number(oldHalf));
-            const auto response=request("studio.worldProcessAreaBatchResize",std::move(batch));
-            if(response.has("error")){
-                Json error=Json::object();
-                error.set("message",Json::string(
-                    "EVOLVE group resize: "+response.getStr("error")));
-                sendEventPayload("assets.importError",error);
-            }else{
-                sendEvent("document.changed","");
-                sendEvent("selection.changed","");
-                rebuildOverlay();
-            }
-            return true;
-        }
-    }
-    // Multi-selected EVOLVE areas translate by the same center delta.
-    // A dedicated RPC validates all candidates before one MapDoc Undo entry.
-    if(current.component=="EvolveArea" &&
-       (mode==worldprocess_edit::Handle::Mode::AreaCenterX||
-        mode==worldprocess_edit::Handle::Mode::AreaCenterZ)){
-        const auto selected=session_->selectedObjectIds();
-        if(selected.size()>1){
-            const int index=map.findEntity(current.owner);
-            if(index<0)return true;
-            const auto& area=map.data.entities[std::size_t(index)]
-                                .extra["components"]["EvolveArea"];
-            const auto old=area.getInt(current.key.c_str(),0);
-            const auto delta=std::int64_t(std::lround(current.value))-old;
-            Json ids=Json::array();
-            for(const auto& id:selected)ids.push(Json::string(id));
-            Json batch=Json::object();
-            batch.set("entityIds",std::move(ids));
-            batch.set("axis",Json::string(
-                mode==worldprocess_edit::Handle::Mode::AreaCenterX?"x":"z"));
-            batch.set("deltaCm",Json::number(delta));
-            const auto reply=request("studio.worldProcessAreaBatchMove",std::move(batch));
-            if(reply.has("error")){
-                Json error=Json::object();
-                error.set("message",Json::string(
-                    "EVOLVE group move: "+reply.getStr("error")));
-                sendEventPayload("assets.importError",error);
-            }else{
-                sendEvent("document.changed","");
-                sendEvent("selection.changed","");
-                rebuildOverlay();
-            }
-            return true;
-        }
-    }
-    const char* method=current.mode==static_cast<std::uint8_t>(
-        worldprocess_edit::Handle::Mode::Reference)?
-        "studio.setProperty":"studio.worldProcessAreaSet";
-    const auto reply=request(method,std::move(params));
+    rebuildOverlay();
+    if(!made.has("method"))return true;
+    const auto reply=request(made.getStr("method").c_str(),made["params"]);
     if(reply.has("error")){
         Json error=Json::object();
-        error.set("message",Json::string(
-            "World Processes gizmo: "+reply.getStr("error")));
+        error.set("message",Json::string(made.getStr("what")+reply.getStr("error")));
         sendEventPayload("assets.importError",error);
     }else{
         sendEvent("document.changed","");
@@ -4145,6 +3486,19 @@ bool StudioHost::worldProcessDrag(int phase,double x,double y,
         rebuildOverlay();
     }
     return true;
+}
+// The points that lie within `reach` pixels of the mouse, the nearest first.
+std::vector<int> StudioHost::nearOnScreen(const std::vector<render::float3>& places,double x,double y,double w,double h,double reach){
+    std::vector<float> points;
+    points.reserve(places.size()*2);
+    onScene([&]{
+        for(const auto& place:places){
+            render::float2 at{};
+            if(!preview_->projectPoint(place,float(w),float(h),at))at.x=at.y=std::numeric_limits<float>::quiet_NaN(); // behind the camera
+            points.insert(points.end(),{at.x,at.y});
+        }
+    });
+    return fledge::nearPoints(points,x,y,reach);
 }
 
 // phase 0 press (true when a handle was hit), 1 drag, 2 release (commits the move).
@@ -4958,16 +4312,8 @@ Json StudioHost::captureSpectraFrame(const Json& params) {
     if(!fxPreview_ || !fxPlacement_.visible ||
        !platform_.surfaceDrawable(StudioSurface::Fx))
         throw std::runtime_error("Open the native SpectraFX GPU viewport before capture");
-    const Json& raw=params["maxSide"];
-    if(!raw.isNull() &&
-       (!raw.isNumber()||raw.numberLiteral().find_first_of(".eE-")!=std::string::npos||
-        raw.integer(0)<128||raw.integer(0)>768))
-        throw std::runtime_error("FX snapshot maxSide must be an integer in 128..768");
-    if(!params["requireReplayReady"].isNull() &&
-       params["requireReplayReady"].type()!=Json::Type::Bool)
-        throw std::runtime_error("requireReplayReady must be boolean");
+    const int maxSide=int(checked("capture",params).integer());
     const bool requireReplayReady=params.getBool("requireReplayReady");
-    const int maxSide=int(raw.isNull()?512:raw.integer());
     if(fxShot_) {
         std::lock_guard<std::mutex> lock(fxShot_->mutex);
         if(!fxShot_->done && platform_.now()-fxShotStartedAt_<=10.)
@@ -5127,19 +4473,15 @@ Json StudioHost::dispatchSpectraPreview(const Json& params) {
                 return fxPreview_->spectraPreviewCommand(Json::parse(R"({"action":"status"})"),project);
             });
         }
+        checked("effect_camera",params);
         if(action=="cameraOrbit") {
             const double dx=params["dx"].toDouble(),dy=params["dy"].toDouble();
-            if(!params["dx"].isNumber()||!params["dy"].isNumber()||
-               !finite({dx,dy})||std::abs(dx)>250||std::abs(dy)>250)
-                throw std::runtime_error("FX cameraOrbit requires finite dx/dy within +/-250");
             return onScene([&] {
                 fxPreview_->orbit(float(dx),float(dy));
                 return fxPreview_->spectraPreviewCommand(Json::parse(R"({"action":"status"})"),project);
             });
         }
         const double amount=params["amount"].toDouble();
-        if(!params["amount"].isNumber()||!finite({amount})||std::abs(amount)>250)
-            throw std::runtime_error("FX cameraZoom amount must be finite within +/-250");
         return onScene([&] {
             fxPreview_->zoom(float(amount));
             return fxPreview_->spectraPreviewCommand(Json::parse(R"({"action":"status"})"),project);
@@ -5217,17 +4559,14 @@ Json StudioHost::viewportInput(const Json& input) {
            input.getStr("epoch")!=std::to_string(document.epoch) || input.getStr("revision")!=std::to_string(document.revision))
             throw std::runtime_error("Map changed. Reopen Scene overlays.");
         const auto& zones=session_->workspace().map.data.extra["erosionZones"];
-        const size_t count=zones.isArray()?zones.size():0;
-        if(input.has("index")){
-            const double index=input["index"].toDouble();
-            if(!input["index"].isNumber() || !std::isfinite(index) || index!=std::floor(index) || index< -2 || index>=double(count))
-                throw std::runtime_error("Unknown erosion zone");
-            erosionHighlight_=int(index);
+        Json asked=Json::object();asked.set("zones",zones);asked.set("params",input);
+        const Json picked=panelRule("erosion",asked);
+        if(picked.has("index")){
+            erosionHighlight_=int(picked.getInt("index"));
             erosionHighlightDocument_=document;
         }
-        Json result=Json::object(),names=Json::array();
-        for(size_t i=0;i<count;++i)names.push(Json::string(zones[i].getStr("id")));
-        result.set("zones",std::move(names));
+        Json result=Json::object();
+        result.set("zones",picked["zones"]);
         result.set("highlight",Json::number(int64_t(erosionHighlightDocument_ && *erosionHighlightDocument_==document?erosionHighlight_:-2)));
         return result;
     }
@@ -5358,56 +4697,27 @@ Json StudioHost::viewportInput(const Json& input) {
     if (!preview_ || (!htmlComposite_ && !toolbarCommand) ||
         (kind != "tool" && (!placement_.visible || !platform_.surfaceDrawable(StudioSurface::Scene))))
         throw std::runtime_error("Viewport input unavailable");
-    auto delta = [&](const char* a, const char* b, double limit, const char* what) {
-        const double x = input[a].toDouble(), y = input[b].toDouble();
-        if (!input[a].isNumber() || !input[b].isNumber() || !finite({x, y}) || std::abs(x) > limit || std::abs(y) > limit)
-            throw std::runtime_error(what);
-        return std::pair<double, double>{x, y};
-    };
+    // Values are checked in apps/editor/fledge/studio_viewport.fdg; what is read below is right.
+    auto checked = [&] { return fledge::editorStep("studio_viewport", "check", input)["result"]; };
+    auto at = [&](const char* key) { return input[key].toDouble(); };
+    auto scenePlace = [](const Json& place) { return int(place.toDouble()); };
     auto ok = [&] { result.set("ok", Json::fromBool(true)); return result; };
     auto realBool = [&](const char* k) { return input[k].boolean(false) == input[k].boolean(true); };
     if(kind=="sceneKey"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
-        for(auto k:{"shift","ctrl","alt","command","down","repeat"})if(!realBool(k))
-            throw std::invalid_argument("Invalid Scene key modifiers");
-        const auto key=input.getStr("key");
         using K=StudioSceneKey;
-        K code=K::Other;
-        if(key.size()==1&&key[0]>='a'&&key[0]<='z'){
-            constexpr std::array<K,26> letters{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,
-                K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,K::V,K::W,K::X,K::Y,K::Z};
-            code=letters[size_t(key[0]-'a')];
-        }else if(key=="escape")code=K::Escape;
-        else if(key=="delete"||key=="backspace")code=K::Delete;
-        else if(key=="["||key=="bracketleft")code=K::BracketLeft;
-        else if(key=="]"||key=="bracketright")code=K::BracketRight;
-        else if(key=="home")code=K::Home;
-        else if(key=="arrowleft")code=K::Left;
-        else if(key=="arrowright")code=K::Right;
-        else if(key=="arrowup")code=K::Up;
-        else if(key=="arrowdown")code=K::Down;
-        if(code==K::Other)throw std::invalid_argument("Unknown Scene physical key");
-        const double buttons=input["buttons"].toDouble();
-        if(!input["buttons"].isNumber()||!std::isfinite(buttons)||std::floor(buttons)!=buttons||buttons<0||buttons>7)
-            throw std::invalid_argument("Invalid Scene key buttons");
+        constexpr std::array<K,35> codes{K::A,K::B,K::C,K::D,K::E,K::F,K::G,K::H,K::I,K::J,K::K,K::L,K::M,K::N,K::O,K::P,K::Q,K::R,K::S,K::T,K::U,
+            K::V,K::W,K::X,K::Y,K::Z,K::Home,K::Left,K::Right,K::Up,K::Down,K::Escape,K::Delete,K::BracketLeft,K::BracketRight};
+        const K code=codes[size_t(scenePlace(checked()))];
         StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
-        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(buttons),input.getBool("repeat"),true)));
+        result.set("handled",Json::fromBool(sceneKey(code,input.getBool("down"),mods,unsigned(at("buttons")),input.getBool("repeat"),true)));
         return ok();
     }
     if(kind=="scenePointer"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
-        const auto phase=input.getStr("phase");
-        const int p=phase=="down"?0:phase=="move"?1:phase=="up"?2:-1;
-        const double button=input["button"].toDouble();
-        if(p<0||!input["button"].isNumber()||!std::isfinite(button)||std::floor(button)!=button||button<0||button>2)
-            throw std::invalid_argument("Invalid Scene pointer phase/button");
-        auto [x,y]=delta("x","y",40000,"Invalid Scene pointer location");
-        auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene pointer delta");
-        auto [w,h]=delta("width","height",20000,"Invalid Scene pointer extent");
-        if(w<2||h<2||(p==0&&(x<0||y<0||x>w||y>h)))throw std::invalid_argument("Invalid Scene pointer bounds");
-        for(auto k:{"shift","ctrl","alt","command"})if(!realBool(k))throw std::invalid_argument("Invalid Scene pointer modifiers");
+        const int phase=scenePlace(checked());
         StudioSceneMods mods{input.getBool("shift"),input.getBool("ctrl"),input.getBool("alt"),input.getBool("command")};
-        sceneMouse(p,int(button),x,y,dx,dy,w,h,mods);
+        sceneMouse(phase,int(at("button")),at("x"),at("y"),at("dx"),at("dy"),at("width"),at("height"),mods);
         return ok();
     }
     if(kind=="cameraDevice"){
@@ -5441,44 +4751,26 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if(kind=="cameraPhysical"){
         if(projectLoading_)throw std::runtime_error("Scene input unavailable during project load");
+        const Json keys=checked();
         StudioSceneNavigationInput::Sample sample;
-        const auto& buttons=input["buttons"];
-        const double mask=buttons.toDouble();
-        if(!buttons.isNumber()||!std::isfinite(mask)||std::floor(mask)!=mask||mask<0||mask>7)
-            throw std::invalid_argument("Invalid Scene physical buttons");
-        sample.buttons=unsigned(mask);
-        for(const auto* name:{"alt","command","ctrl","shift"})if(!realBool(name))
-            throw std::invalid_argument("Invalid Scene physical modifiers");
+        sample.buttons=unsigned(at("buttons"));
         sample.alt=input.getBool("alt");sample.command=input.getBool("command");sample.ctrl=input.getBool("ctrl");sample.shift=input.getBool("shift");
         const auto device=input.getStr("device");
         sample.globe=onScene([&]{return preview_->caveGlobeRequested();});
         if(device=="pointer"){
-            auto [dx,dy]=delta("dx","dy",1000,"Invalid Scene physical motion");
-            sample.dx=float(dx);sample.dy=float(dy);
+            sample.dx=float(at("dx"));sample.dy=float(at("dy"));
             sample.hand=tool()==0;
         }else if(device=="wheel"){
-            const double wheel=input["wheel"].toDouble();
-            if(!input["wheel"].isNumber()||!std::isfinite(wheel)||std::abs(wheel)>8192)
-                throw std::invalid_argument("Invalid Scene wheel");
-            sample.webWheel=true;sample.wheel=float(wheel);
-        }else if(device=="keyboard"){
-            const auto& keys=input["keys"];
-            const double ms=input["elapsedMs"].toDouble();
-            if(!keys.isArray()||keys.size()>16||!input["elapsedMs"].isNumber()||!std::isfinite(ms)||ms<0||ms>100)
-                throw std::invalid_argument("Invalid Scene keyboard sample");
+            sample.webWheel=true;sample.wheel=float(at("wheel"));
+        }else{
             using K=platform::Key;
+            constexpr std::array<K,5> others{K::Home,K::Left,K::Right,K::Up,K::Down};
             for(const auto& item:keys.items()){
-                if(!item.isString())throw std::invalid_argument("Invalid Scene key");
-                const auto k=item.str();K key=K::Unknown;
-                if(k.size()==1&&k[0]>='a'&&k[0]<='z')key=K(int(K::A)+k[0]-'a');
-                else if(k=="arrowup")key=K::Up;else if(k=="arrowdown")key=K::Down;
-                else if(k=="arrowleft")key=K::Left;else if(k=="arrowright")key=K::Right;
-                else if(k=="home")key=K::Home;
-                if(key==K::Unknown)throw std::invalid_argument("Unknown Scene key");
-                sample.keys[size_t(key)]=true;
+                const int place=scenePlace(item);
+                sample.keys[size_t(place<26?K(int(K::A)+place):others[size_t(place-26)])]=true;
             }
-            sample.webTick=true;sample.elapsedMs=float(ms);
-        }else throw std::invalid_argument("Unknown Scene physical device");
+            sample.webTick=true;sample.elapsedMs=float(at("elapsedMs"));
+        }
         if(sceneEditInput_.held()||sceneNavigation_.touchActive())return ok();
         if(!transformDragScope_.empty())return ok();
         const float oldSpeed=sceneNavigation_.flySpeed();
@@ -5488,29 +4780,21 @@ Json StudioHost::viewportInput(const Json& input) {
         return ok();
     }
     // Explicit programmatic camera commands remain for existing tools/agents.
-    if (kind == "orbit") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid orbit delta"); orbit(dx, dy); return ok(); }
-    if (kind == "look") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid look delta"); look(dx, dy); return ok(); }
-    if (kind == "pan") { auto [dx, dy] = delta("dx", "dy", 1000, "Invalid pan delta"); pan(dx, dy); return ok(); }
-    if (kind == "move") {
-        const double r = input["right"].toDouble(), u = input["up"].toDouble(), f = input["forward"].toDouble();
-        if (!input["right"].isNumber() || !input["up"].isNumber() || !input["forward"].isNumber() || !finite({r, u, f}) ||
-            std::abs(r) > 50 || std::abs(u) > 50 || std::abs(f) > 50) throw std::runtime_error("Invalid camera movement");
-        moveCamera(r, u, f);
-        return ok();
-    }
+    if (kind == "orbit") { checked(); orbit(at("dx"), at("dy")); return ok(); }
+    if (kind == "look") { checked(); look(at("dx"), at("dy")); return ok(); }
+    if (kind == "pan") { checked(); pan(at("dx"), at("dy")); return ok(); }
+    if (kind == "move") { checked(); moveCamera(at("right"), at("up"), at("forward")); return ok(); }
     if (kind == "focus") { focusSelection(); return ok(); }
     if (kind == "reset") { resetView(); return ok(); }
     if (kind == "view") {
-        auto [yaw, pitch] = delta("yaw", "pitch", 100, "Invalid camera orientation");
-        if (std::abs(pitch) > 1.5708) throw std::runtime_error("Invalid camera orientation");
-        onScene([&] { preview_->setOrientation(float(yaw), float(pitch)); });
+        checked();
+        onScene([&] { preview_->setOrientation(float(at("yaw")), float(at("pitch"))); });
         return ok();
     }
     if (kind == "areaGesture" || kind == "handle") {
-        const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
+        checked();
+        const double x = at("x"), y = at("y"), w = at("width"), h = at("height");
         const std::string phase = input.getStr("phase");
-        if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
-            !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000) throw std::runtime_error("Invalid move coordinates");
         if(kind=="areaGesture"){
             if(!pickingArea_ || input.getStr("token")!=scenePickerToken_)return ok();
             if(phase=="down")updateAreaPick(0,x,y,w,h);
@@ -5526,22 +4810,19 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if (kind == "hover") {
         // Hierarchy row hover highlights the object in the Scene.
-        const std::string id = input["id"].isString() ? input["id"].str() : "";
-        if (id.size() > 256) throw std::runtime_error("Invalid hover id");
-        hoverId_ = id;
+        checked();
+        hoverId_ = input["id"].isString() ? input["id"].str() : "";
         return ok();
     }
     if (kind == "frameAll") { frameAll(); return ok(); }
     if (kind == "camera") {
         // Camera bookmarks: read the Scene camera, or tween to a stored one.
         const auto& set = input["set"];
+        checked();
         if (set.isObject()) {
             const double x = set["x"].toDouble(), y = set["y"].toDouble(), z = set["z"].toDouble(), dist = set["distance"].toDouble(),
                          yaw = set["yaw"].toDouble(), pitch = set["pitch"].toDouble();
-            for (double v : {x, y, z, dist, yaw, pitch}) if (!std::isfinite(v) || std::abs(v) > 1e6) throw std::runtime_error("Invalid camera");
             const double fov = set["fov"].toDouble();
-            if (set.has("fov") && (!set["fov"].isNumber() || !std::isfinite(fov) || fov <= 0 || fov >= 3.141592653589793))
-                throw std::runtime_error("Invalid camera field of view");
             onScene([&] {
                 if (set.has("fov")) preview_->setFieldOfView(float(fov));
                 preview_->setOrthographic(set.getBool("ortho"));
@@ -5581,16 +4862,13 @@ Json StudioHost::viewportInput(const Json& input) {
     }
     if (kind == "projection" && realBool("ortho")) { onScene([&] { preview_->setOrthographic(input["ortho"].boolean()); }); return ok(); }
     if (kind == "zoom" && input["amount"].isNumber()) {
-        const double wheel = input["amount"].toDouble();
-        if (!std::isfinite(wheel) || std::abs(wheel) > 1000) throw std::runtime_error("Invalid zoom delta");
-        zoom(wheel);
+        checked();
+        zoom(at("amount"));
         return ok();
     }
     if (kind == "pick" || kind == "placeAsset") {
-        const double x = input["x"].toDouble(), y = input["y"].toDouble(), w = input["width"].toDouble(), h = input["height"].toDouble();
-        if (!input["x"].isNumber() || !input["y"].isNumber() || !input["width"].isNumber() || !input["height"].isNumber() ||
-            !finite({x, y, w, h}) || w < 2 || h < 2 || w > 20000 || h > 20000 || x < 0 || y < 0 || x > w || y > h)
-            throw std::runtime_error("Invalid pick coordinates");
+        checked();
+        const double x = at("x"), y = at("y"), w = at("width"), h = at("height");
         if (kind=="placeAsset") {
             // A resolved in-window Assets drag uses the same scene placement
             // and document validation as a native file drop on the GPU view.
@@ -5760,20 +5038,11 @@ Json StudioHost::localPlayOperation(const std::string& method, const Json& param
             throw std::runtime_error("Pause a local saved-map session with unchanged source before reviewing changes");
         if(params.getStr("expectedProject")!=session_->workspace().project.dir)
             throw std::runtime_error("Play review project changed");
-        for(const char* flag:{"positions","amounts","removeDead"})
-            if(params[flag].type()!=Json::Type::Bool)throw std::runtime_error("Invalid play review options");
         const auto states=game_->mapEntityStates();
-        Json p=Json::object(),r=Json::object();
-        if(states.has("spawn")) {
-            if(!params.getBool("actorSpawn") || params.getBool("positions") ||
-               params.getBool("amounts") || params.getBool("removeDead"))
-                throw std::runtime_error("Choose only the local player spawn for an actor map");
-            p.set("actorSpawn",states["spawn"]);
-        } else if(params.getBool("actorSpawn")) {
-            throw std::runtime_error("Spawn review requires an actor map");
-        }
-        p.set("entities",states["entities"]);p.set("positions",params["positions"]);
-        p.set("amounts",params["amounts"]);p.set("removeDead",params["removeDead"]);p.set("dryRun",Json::fromBool(true));
+        Json asked=Json::object(),r=Json::object();
+        asked.set("params",params);asked.set("states",states);
+        Json p=panelRule("play_review",asked);
+        p.set("dryRun",Json::fromBool(true));
         r.set("id",Json::number(int64_t(0)));
         r.set("method",Json::string("studio.keepPlayChanges"));r.set("params",p);
         const auto preview=session_->dispatch(r);
@@ -6276,22 +5545,13 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         return Json::object();
     });
     if(method=="studio.worldProcessGroupPivot")return answer([&]{
-        Json result=Json::object();
         const auto selection=session_->selectedObjectIds();
-        render::float3 centroid{};
-        if(!worldprocess_edit::groupCentroid(session_->workspace().map,
-                                             selection,centroid))
-            throw std::runtime_error("Select at least two EVOLVE regions");
         if(selection!=wpPivotSelection_){
             wpPivotSelection_=selection;
-            wpCustomPivot_=false;
+            wpGroupPivot_=Json();
         }
-        const auto pivot=wpCustomPivot_?wpGroupPivot_:centroid;
-        result.set("pivotXcm",Json::number(
-            std::int64_t(std::llround(double(pivot.x)*100.))));
-        result.set("pivotZcm",Json::number(
-            std::int64_t(std::llround(double(pivot.z)*100.))));
-        result.set("custom",Json::fromBool(wpCustomPivot_));
+        const Json result=marks::dragStep("group",marks::dragFacts(session_->workspace().map,{},selection,wpGroupPivot_));
+        if(result.isNull())throw std::runtime_error("Select at least two EVOLVE regions");
         return result;
     });
     if(method=="studio.worldProcessDiagnostics")return answer([&]{
@@ -6540,10 +5800,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                    params["pivotXcm"].numberLiteral()!=std::to_string(px) ||
                    params["pivotZcm"].numberLiteral()!=std::to_string(pz))
                     throw std::runtime_error("Invalid custom EVOLVE preview pivot");
-                wpGroupPivot_={
-                    float(params["pivotXcm"].integer())/100.f,.65f,
-                    float(params["pivotZcm"].integer())/100.f};
-                wpCustomPivot_=true;
+                wpGroupPivot_=marks::point({float(px)/100.f,.65f,float(pz)/100.f});
                 wpPivotSelection_=selected;
             }
             wpNumericPreview_=params;
@@ -7648,7 +6905,7 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
                     else if (method == "studio.pluginRuntime") *result = editor::studioPluginRuntime();
                     else if (method == "studio.pluginModule") *result = editor::studioPluginModule(params.getStr("plugin"));
                     else if (method == "studio.pluginWindow") *result = editor::studioPluginWindow(params.getStr("plugin"), params.getStr("window"));
-                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, studioWizardSpec(engineDir, params, approvedArt));
+                    else if (method == "studio.wizardPlan") *result = editor::planGame(engineDir, editor::wizardStudioAnswers(engineDir, params, approvedArt));
                     else *result = hubTemplatesJson(engineDir, params);
                 }
                 catch (const std::exception& e) { *error = e.what(); }
@@ -7709,16 +6966,16 @@ bool StudioHost::handleHostMethod(const Json& req,StudioPreviewWebOwners::View s
         const auto id = req["id"];
         if (wizardCreating_) { sendError(id, "A game is already being created"); return true; }
         const auto engine = session_->workspace().engineDir;
-        auto spec = studioWizardSpec(engine, params, session_->wizardArtDir());
-        if (spec.title.empty() || spec.title.size() > 120) { sendError(id, "Give the game a title of up to 120 bytes"); return true; }
+        auto spec = editor::wizardStudioAnswers(engine, params, session_->wizardArtDir());
+        if (spec.getStr("title").empty() || spec.getStr("title").size() > 120) { sendError(id, "Give the game a title of up to 120 bytes"); return true; }
         wizardCreating_ = true;
         auto alive = alive_;
         const auto epoch = packageProjectEpoch_;
-        platform_.chooseFolder("Choose the parent folder for " + spec.title, editor::defaultProjectsDir(),
+        platform_.chooseFolder("Choose the parent folder for " + spec.getStr("title"), editor::defaultProjectsDir(),
             [this, alive, id, engine, epoch, spec](std::string parent) mutable {
                 if (!*alive) return;
                 if (parent.empty()) { wizardCreating_ = false; sendProjectCancelled(id.integer()); return; }
-                spec.location = parent;
+                spec.set("location", Json::string(parent));
                 auto dir = std::make_shared<std::string>();
                 auto error = std::make_shared<std::string>();
                 platform_.runInBackground([engine, spec, dir, error] {
@@ -7924,44 +7181,39 @@ void StudioHost::afterSessionReply(const Json& req, const Json& reply) {
         sendEvent("material.preview", req["params"].getStr("name"));
     }
     if(method=="studio.assetMetaPatch"||method=="studio.assetHistoryStep"||method=="studio.assetTransferCommit"||method=="studio.assetDelete"||method=="studio.assetFolderCreate"||method=="studio.assetTrashApply"||method=="studio.assetHistoryResetApply"||method=="studio.agentBatchApply"||(method=="studio.agentHistoryStep"&&req["params"].getStr("scope")=="assets"))sendEvent("assets.changed", "");
-    if (documentChangingMethods().count(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
+    if (fledge::studioRequestChanges(method) || (method=="studio.projectRule" && req["params"].has("value")) || ((method == "studio.op" || method == "studio.contextAction") && reply["result"].getBool("changed")))
         sendEvent("document.changed", "");
 }
 Json StudioHost::openInstalledPreviewPackage(const Json& params){
-    if(!*alive_||projectLoading_||!params.isObject()||!params["package"].isString()||
-       !params["expectedProject"].isString()||!params["maps"].isArray()||
-       params["picking"].type()!=Json::Type::Bool||params.size()!=4)
-        throw std::invalid_argument("Invalid installed preview request");
+    if(!*alive_||projectLoading_)throw std::invalid_argument("Invalid installed preview request");
     const auto& ws=session_->workspace();
     const auto project=ws.project.dir;
     const auto lifetime=ws.projectLifetime();
-    if(project.empty()||params.getStr("expectedProject")!=project)
-        throw std::invalid_argument("Installed preview project changed");
+    Json asked=Json::object();
+    asked.set("params",params);asked.set("project",Json::string(project));
+    asked.set("most",Json::number(int64_t(StudioPreviewPackageScopes::maxMaps)));
+    panelRule("package",asked);
     const auto& requested=params["maps"];
-    if(!requested.size()||requested.size()>StudioPreviewPackageScopes::maxMaps)
-        throw std::invalid_argument("Approve between one and 32 saved maps");
     StudioPreviewPackageScopes::Grant grant{params.getStr("package"),project,{},params.getBool("picking")};
     editor::PreviewMapReadScope reader(project);
-    std::string list;
     for(const auto& item:requested.items()){
         if(!item.isString())throw std::invalid_argument("Invalid approved map");
         const auto map=item.str();
         const auto rel=editor::PreviewMapReadScope::relative(map);
         if(rel.generic_string()!=map||!grant.maps.insert(map).second)
             throw std::invalid_argument("Duplicate or noncanonical approved map");
-        for(unsigned char c:map)if(c<32||c==127)throw std::invalid_argument("Invalid map name");
+        Json line=Json::object();line.set("map",item);panelRule("package_map",line);
         (void)reader.mapPath(map); // verify actual saved file before prompting
-        list+="\n  "+map;
     }
     const auto installed=editor::readInstalledStudioPreviewPackage(editor::studioInstalledPluginRoot(),grant.package);
     if(grant.picking&&!installed.picking)throw std::invalid_argument("Package does not declare picking capability");
     // No persistent authorization and no package-provided project/permission
     // grant. The native user confirmation binds the exact captured HTML bytes.
-    const auto description="Open installed SDK "+installed.id+" "+installed.version+
-        "\nProject: "+project+"\nRead-only saved maps:"+list+
-        "\nPicking / Inspector: "+(grant.picking?"allowed":"denied")+
-        "\nHTML SHA-256: "+installed.bodyDigest+
-        "\nOpen only if you trust this installation. The package can read the approved rendered maps. No authored edits.";
+    Json facts=Json::object();
+    facts.set("id",Json::string(installed.id));facts.set("version",Json::string(installed.version));
+    facts.set("project",Json::string(project));facts.set("maps",requested);
+    facts.set("picking",Json::fromBool(grant.picking));facts.set("digest",Json::string(installed.bodyDigest));
+    const auto description=panelRule("package_question",facts).str();
     Json out=Json::object();
     if(!platform_.confirmDiscardChanges("Allow installed SDK preview?",description,"Open Preview")){
         out.set("opened",Json::fromBool(false));return out;
@@ -8032,99 +7284,57 @@ void StudioHost::closePreviewWebView(StudioPreviewWebOwners::View sender){
     }
 }
 namespace {
+// What a page may ask of a preview is checked in apps/editor/fledge/studio_preview.fdg; the messages for the page come from there.
+Json previewStep(const char* name,const Json& asked){
+    try{return fledge::editorStep("studio_preview",name,asked)["result"];}
+    catch(const std::runtime_error& e){throw std::invalid_argument(e.what());}
+}
 StudioHost::PreviewId readPreviewId(const Json& p,const char* key){
-            const auto v=p.getStr(key);
-            if(!p[key].isString()||v.empty()||v.size()>16||v.find_first_not_of("0123456789")!=std::string::npos)
-                throw std::invalid_argument("Invalid preview session id");
-            const auto id=std::stoull(v);
-            if(!id||id>9007199254740991ULL)throw std::invalid_argument("Invalid preview session id");
-            return id;
+    Json asked=Json::object();asked.set("id",p[key]);
+    return StudioHost::PreviewId(previewStep("id",asked).toDouble());
 }
 StudioHost::PreviewCamera readPreviewCamera(const Json& p){
-            const auto& c=p["camera"];
-            if(!c.isObject())throw std::invalid_argument("Preview camera required");
-            StudioHost::PreviewCamera out;
-            auto number=[&](const char* key){
-                if(!c[key].isNumber())throw std::invalid_argument("Invalid preview camera field");
-                const auto n=c[key].toDouble();
-                if(!std::isfinite(n)||std::abs(n)>1000000)throw std::invalid_argument("Invalid preview camera extent");
-                return n;
-            };
-            out.x=number("x");out.y=number("y");out.z=number("z");out.distance=number("distance");
-            out.yaw=number("yaw");out.pitch=number("pitch");
-            if(c["ortho"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview projection");
-            out.ortho=c.getBool("ortho");
-            return out;
+    Json asked=Json::object();asked.set("camera",p["camera"]);
+    const auto c=previewStep("camera",asked);
+    StudioHost::PreviewCamera out;
+    out.x=c["x"].toDouble();out.y=c["y"].toDouble();out.z=c["z"].toDouble();out.distance=c["distance"].toDouble();
+    out.yaw=c["yaw"].toDouble();out.pitch=c["pitch"].toDouble();out.ortho=c.getBool("ortho");
+    return out;
 }
-
-platform::Key previewDomKey(const std::string& code){
+platform::Key previewKey(int place){
     using K=platform::Key;
-    if(code.size()==4&&code.rfind("Key",0)==0&&code[3]>='A'&&code[3]<='Z')return K(int(K::A)+code[3]-'A');
-    if(code=="ShiftLeft")return K::LeftShift;
-    if(code=="ShiftRight")return K::RightShift;
-    return K::Unknown;
+    return place<0?K::Unknown:place<26?K(int(K::A)+place):place==26?K::LeftShift:K::RightShift;
 }
+platform::Key previewDomKey(const std::string& code){return previewKey(fledge::studioPreviewKey(code));}
 std::vector<StudioPreviewInput::Sample> readPreviewInput(const Json& p){
-    const auto& samples=p["samples"];
-    if(samples.type()!=Json::Type::Array||samples.size()>64)throw std::invalid_argument("Invalid preview input batch");
+    StudioPreviewInput::Pad shape;
+    Json asked=Json::object(),layout=Json::array();
+    layout.push(Json::number(int64_t(shape.axes.size())));layout.push(Json::number(int64_t(shape.buttons.size())));
+    asked.set("samples",p["samples"]);asked.set("layout",std::move(layout));
+    const auto samples=previewStep("samples",asked);
     std::vector<StudioPreviewInput::Sample> out;
     for(const auto& item:samples.items()){
-        if(!item.isObject()||item["cancel"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview input sample");
-        StudioPreviewInput::Sample s;s.cancel=item.getBool("cancel");
-        if(s.cancel){out.push_back(s);continue;}
-        auto number=[&](const char* k){if(!item[k].isNumber())throw std::invalid_argument("Invalid preview input field");return item[k].toDouble();};
-        const double buttons=number("buttons");
-        if(!std::isfinite(buttons)||buttons<0||buttons>7||std::floor(buttons)!=buttons)throw std::invalid_argument("Invalid preview buttons");
-        s.buttons=unsigned(buttons);s.dx=number("dx");s.dy=number("dy");s.wheel=number("wheel");s.height=number("height");s.seconds=number("seconds");
-        const auto& keys=item["keys"];
-        if(keys.type()!=Json::Type::Array||keys.size()>32)throw std::invalid_argument("Invalid preview input keys");
-        for(const auto& key:keys.items()){
-            if(!key.isString())throw std::invalid_argument("Invalid preview key");
-            const auto code=previewDomKey(key.str());
-            if(code==platform::Key::Unknown)throw std::invalid_argument("Unsupported preview key");
-            s.keys[size_t(code)]=true;
-        }
+        auto& s=out.emplace_back();
+        s.cancel=item.getBool("cancel");
+        if(s.cancel)continue;
+        s.buttons=unsigned(item.getInt("buttons"));
+        s.dx=item["dx"].toDouble();s.dy=item["dy"].toDouble();s.wheel=item["wheel"].toDouble();
+        s.height=item["height"].toDouble();s.seconds=item["seconds"].toDouble();
+        for(const auto& key:item["keys"].items())s.keys[size_t(previewKey(int(key.toDouble())))]=true;
         if(item.has("touch")){
             const auto& t=item["touch"];
-            if(!t.isObject()||!t["id"].isNumber()||!t["x"].isNumber()||!t["y"].isNumber())
-                throw std::invalid_argument("Invalid preview touch");
-            StudioPreviewInput::Touch touch;
-            const auto phase=t.getStr("phase");
-            using P=StudioPreviewInput::Touch::Phase;
-            if(phase=="begin")touch.phase=P::Begin;
-            else if(phase=="move")touch.phase=P::Move;
-            else if(phase=="end")touch.phase=P::End;
-            else if(phase=="cancel")touch.phase=P::Cancel;
-            else throw std::invalid_argument("Unknown preview touch phase");
-            const double id=t["id"].toDouble();
-            if(!std::isfinite(id)||id<0||id>2147483647||std::floor(id)!=id)
-                throw std::invalid_argument("Invalid preview touch ID");
-            touch.id=int64_t(id);touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();s.touch=touch;
+            auto& touch=s.touch.emplace();
+            touch.phase=StudioPreviewInput::Touch::Phase(t.getInt("phase"));
+            touch.id=int64_t(t["id"].toDouble());touch.x=t["x"].toDouble();touch.y=t["y"].toDouble();
         }
-        if(item.has("nativePad")){
-            if(item["nativePad"].type()!=Json::Type::Bool||item.has("pad"))throw std::invalid_argument("Invalid native pad request");
-            s.nativePad=item.getBool("nativePad");
-        }
+        s.nativePad=item.getBool("nativePad");
         if(item.has("pad")){
-            const auto& p=item["pad"];
-            if(!p.isObject()||p["connected"].type()!=Json::Type::Bool)throw std::invalid_argument("Invalid preview pad");
-            StudioPreviewInput::Pad pad;pad.connected=p.getBool("connected");
-            if(pad.connected){
-                const auto& axes=p["axes"];const auto& buttons=p["buttons"];
-                if(!axes.isArray()||axes.size()!=pad.axes.size()||!buttons.isArray()||buttons.size()!=pad.buttons.size())
-                    throw std::invalid_argument("Invalid preview pad layout");
-                for(size_t i=0;i<pad.axes.size();++i){
-                    if(!axes[i].isNumber())throw std::invalid_argument("Invalid preview pad axis");
-                    pad.axes[i]=axes[i].toDouble();
-                }
-                for(size_t i=0;i<pad.buttons.size();++i){
-                    if(!buttons[i].isNumber())throw std::invalid_argument("Invalid preview pad button");
-                    pad.buttons[i]=buttons[i].toDouble();
-                }
-            }
-            s.pad=pad;
+            auto& pad=s.pad.emplace();
+            pad.connected=item["pad"].getBool("connected");
+            const auto& axes=item["pad"]["axes"];const auto& buttons=item["pad"]["buttons"];
+            for(size_t i=0;pad.connected&&i<pad.axes.size();++i)pad.axes[i]=axes[i].toDouble();
+            for(size_t i=0;pad.connected&&i<pad.buttons.size();++i)pad.buttons[i]=buttons[i].toDouble();
         }
-        out.push_back(s);
     }
     return out;
 }
@@ -8218,15 +7428,9 @@ Json StudioHost::dispatchPreviewOperation(PreviewId owner,PreviewId id,const std
             else if(action=="close"){
                 closePreviewSession(owner,id);
             }else if(action=="submit"){
-                const auto dimension=[&](const char* key){
-                    const auto n=p[key].toDouble();
-                    if(!p[key].isNumber()||!std::isfinite(n)||n<2||n>512||std::floor(n)!=n)
-                        throw std::invalid_argument("Preview bridge dimensions must be integer 2..512");
-                    return int(n);
-                };
-                const int w=dimension("width"),h=dimension("height");
-                // Limit the encoded reply to one bounded image per request.
-                if(w*h>384*384)throw std::invalid_argument("Preview bridge pixel budget exceeded");
+                Json asked=Json::object();asked.set("width",p["width"]);asked.set("height",p["height"]);
+                const auto size=previewStep("size",asked);
+                const int w=int(size[0].toDouble()),h=int(size[1].toDouble());
                 auto& binding=requirePreviewBinding(owner,id);
                 const auto now=std::chrono::steady_clock::now();
                 std::optional<PreviewId> ticket;

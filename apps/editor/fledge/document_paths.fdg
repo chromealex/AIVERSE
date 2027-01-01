@@ -1,0 +1,140 @@
+// Places in documents, written as "types.footman.weapons[0].damage"; "/" stands for "." too. Nothing here changes a document: the ones that
+// come back share all other parts with it.
+use game_data as data
+
+struct Step { name: str, at: long } // `at` is the place in a list, or below 0 for the member `name`
+
+const _MOST = 1000000
+
+fn steps(path: str) -> [Step] {
+	let out: [Step] = []
+	let s = path
+	var from = 0
+	var i = 0
+	while i<=len(s) {
+		let c = i<len(s) ? int(s[i]) : int('.')
+		if c!='.'&&c!='/'&&c!='[' {
+			i += 1
+			continue
+		}
+		if i>from { push(out, Step { name: path[from..i], at: -1 }) }
+		if c=='[' {
+			let end = find(path[i..], "]")
+			if end<0 { return out }
+			push(out, Step { name: "", at: _whole(path[i+1..i+end]) })
+			i += end
+		}
+		i += 1
+		from = i
+	}
+	return out
+}
+
+// The whole number that a text begins with, 0 without one.
+fn _whole(text: str) -> long {
+	let s = trim(text)
+	let minus = starts_with(s, "-")
+	var value: long = 0
+	let digits = minus||starts_with(s, "+") ? s[1..] : s
+	for i in 0..len(digits) {
+		let c = int(digits[i])
+		if c<'0'||c>'9'||value>_MOST { break }
+		value = value*10+c-'0'
+	}
+	return minus ? -value : value
+}
+
+fn _child(doc: data.Node, step: Step) -> data.Node? {
+	if step.at>=0 { return doc.kind==data.LIST&&step.at<len(doc.items) ? doc.items[int(step.at)] : none }
+	let i = doc.kind==data.OBJECT ? data.place(doc, step.name) : -1
+	return i<0 ? none : doc.items[i]
+}
+
+fn found(doc: data.Node, path: [Step]) -> data.Node? {
+	var at = doc
+	for step in path { at = _child(at, step)? }
+	return at
+}
+
+// With `value` at that place. What is not there yet, or is no list or object, becomes one.
+fn with_value(doc: data.Node, path: [Step], value: data.Node) -> data.Node! {
+	if len(path)==0 { return value }
+	let step = path[0]
+	if step.at>_MOST { fail("place in a list is too far: "+str(step.at)) }
+	let next = with_value(_child(doc, step)??data.nothing(), path[1..], value)?
+	if step.at<0 {
+		let out = doc.kind==data.OBJECT ? _copy(doc) : data.new_object()
+		data.put(out, step.name, next)
+		return out
+	}
+	let out = doc.kind==data.LIST ? _copy(doc) : data.new_list()
+	while len(out.items)<=step.at { push(out.items, data.nothing()) }
+	out.items[int(step.at)] = next
+	return out
+}
+
+fn _copy(doc: data.Node) -> data.Node {
+	let out = data.Node { kind: doc.kind, text: doc.text, names: [], items: [] }
+	for x in doc.names { push(out.names, x) }
+	for x in doc.items { push(out.items, x) }
+	return out
+}
+
+// Without that place; nothing if it is not there.
+fn without(doc: data.Node, path: [Step]) -> data.Node? {
+	if len(path)==0 { return none }
+	let step = path[0]
+	let child = _child(doc, step)?
+	let gone = len(path)==1
+	let next = gone ? child : without(child, path[1..])?
+	let out = data.Node { kind: doc.kind, text: "", names: [], items: [] }
+	for i in 0..len(doc.items) {
+		let here = step.at>=0 ? i==step.at : doc.names[i]==step.name
+		if here&&gone { continue }
+		if doc.kind==data.OBJECT { push(out.names, doc.names[i]) }
+		push(out.items, here ? next : doc.items[i])
+	}
+	return out
+}
+
+// `over` laid over `base`: objects are joined member by member, everything else is replaced.
+fn merged(base, over: data.Node) -> data.Node {
+	if base.kind!=data.OBJECT||over.kind!=data.OBJECT { return over }
+	let out = _copy(base)
+	for i in 0..len(over.names) {
+		let at = data.place(out, over.names[i])
+		if at<0 { data.put(out, over.names[i], over.items[i]) } else { out.items[at] = merged(out.items[at], over.items[i]) }
+	}
+	return out
+}
+
+fn _shown(path: [Step]) -> str = join(map(path, s => s.at<0 ? s.name : "#"+str(s.at)), " ")
+
+fn _text(x: data.Node?) -> str {
+	if let x = x { return data.write(x) }
+	return "-"
+}
+
+test "a path has names and places" {
+	assert _shown(steps("types.archer/weapons[12].damage"))=="types archer weapons #12 damage"
+	assert _shown(steps("[1][2]..a["))=="#1 #2 a"
+	assert _shown(steps("a[x]"))=="a #0"
+	assert len(steps(""))==0
+}
+
+test "values are put, found and taken out" {
+	let doc = data.parse("{\"a\":[1,{\"b\":2}],\"c\":3}")?
+	assert data.write(with_value(doc, steps("a[1].b"), data.number_of(5))?)=="{\"a\":[1,{\"b\":5}],\"c\":3}"
+	assert data.write(with_value(doc, steps("a[3]"), data.number_of(5))?)=="{\"a\":[1,{\"b\":2},null,5],\"c\":3}"
+	assert data.write(with_value(doc, steps("c.d[0]"), data.number_of(5))?)=="{\"a\":[1,{\"b\":2}],\"c\":{\"d\":[5]}}"
+	assert _text(without(doc, steps("a[0]")))=="{\"a\":[{\"b\":2}],\"c\":3}"
+	assert _text(without(doc, steps("a.b")))=="-"
+	assert _text(found(doc, steps("a[1].b")))=="2"
+	assert data.write(doc)=="{\"a\":[1,{\"b\":2}],\"c\":3}"
+}
+
+test "objects are joined deep down" {
+	let base = data.parse("{\"a\":{\"x\":1,\"y\":2},\"b\":[1]}")?
+	let over = data.parse("{\"a\":{\"y\":3},\"b\":[2],\"c\":4}")?
+	assert data.write(merged(base, over))=="{\"a\":{\"x\":1,\"y\":3},\"b\":[2],\"c\":4}"
+}

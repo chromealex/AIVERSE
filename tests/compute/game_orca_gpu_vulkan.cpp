@@ -1,6 +1,6 @@
 // Runtime CPU/GPU switch of the game's ORCA solve on Vulkan: checksums must not depend on the path. Exit 77 = no Vulkan.
 // As in the game client, the compute device is a second Vulkan device next to a first ("render") one: the first must
-// keep working after the second loaded its entry points (engine/gfx/vulkan/VkApi.cpp).
+// keep working after the second loaded its entry points (engine/gfx/fledge/vulkan/open.fdg).
 #include "GameOrcaGpuCheck.h"
 #include "engine/gfx/vulkan/Vulkan.h"
 int nemiMain(int, char**) {   // entry point of nemi_runtime (PlatformLinux.cpp)

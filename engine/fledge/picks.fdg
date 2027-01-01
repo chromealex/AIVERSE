@@ -1,0 +1,79 @@
+// What a player means by keys and fingers: which action a key stands for, what is picked, whether a finger drags.
+// GPU-TWIN: exempt, one event at a time. SIMD: exempt, the same
+
+value struct PickKey {
+	code, with, context, value: long // with: keys that are held
+	phase: int
+}
+
+value struct PickBinding {
+	id, action, code, with, context, priority: long
+	phase: int
+	on: bool
+}
+
+// The binding that wins, or -1: the highest priority, then the lowest id.
+fn meant(bindings: [PickBinding], key: PickKey) -> int {
+	var best = -1
+	for i in 0..len(bindings) {
+		let b = bindings[i]
+		if !b.on||b.code!=key.code||b.with!=key.with||b.context!=key.context||b.phase!=key.phase { continue }
+		if best<0||b.priority>bindings[best].priority||b.priority==bindings[best].priority&&b.id<bindings[best].id { best = i }
+	}
+	return best
+}
+
+// How far a stick is pushed (-1000 to 1000) without the part around its middle that counts as still.
+fn past_still(value, still: long) -> long {
+	let v = min(max(value, -1000), 1000)
+	let t = min(max(still, 0), 999)
+	let far = abs(v)
+	return far<=t ? 0 : (v<0 ? -1 : 1)*(far-t)*1000/(1000-t)
+}
+
+const REPLACE = 0
+const ADD = 1
+const TOGGLE = 2
+
+fn _once(ids: [long]) -> [long] {
+	let all = copy(ids)
+	sort(all)
+	let out: [long] = []
+	for x in all {
+		if len(out)==0||out[len(out)-1]!=x { push(out, x) }
+	}
+	return out
+}
+
+// What is picked after `more` is, in order and each once.
+fn picked(now, more: [long], mode: int) -> [long] {
+	let old = _once(mode==REPLACE ? [] : now)
+	let new = _once(more)
+	let out: [long] = []
+	var i = 0
+	for x in new {
+		while i<len(old)&&old[i]<x {
+			push(out, old[i])
+			i++
+		}
+		let both = i<len(old)&&old[i]==x
+		if both { i++ }
+		if !both||mode!=TOGGLE { push(out, x) }
+	}
+	while i<len(old) {
+		push(out, old[i])
+		i++
+	}
+	return out
+}
+
+fn drags(from_x, from_y, x, y: int, slack: long) -> bool = slack>=0&&(abs(long(x)-from_x)>slack||abs(long(y)-from_y)>slack)
+
+fn _said(s: [long]) -> str = join(map(s, x => str(x)), " ")
+
+test "picks" {
+	assert _said(picked([3, 1], [3, 2, 2], TOGGLE))=="1 2"
+	assert _said(picked([3, 1], [3, 2, 2], ADD))=="1 2 3"&&_said(picked([3, 1], [5, 5], REPLACE))=="5"
+	assert past_still(-1000, 100)==-1000&&past_still(99, 100)==0&&past_still(550, 100)==500
+	assert drags(0, 0, 5, 0, 4)&&!drags(0, 0, 4, -4, 4)&&!drags(0, 0, 9, 9, -1)
+}

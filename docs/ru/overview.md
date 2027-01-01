@@ -13,7 +13,7 @@ engine/
   net/authority/ авторитетные сетевые сессии для FPS
   world/     пространственные структуры и загрузка мира по чанкам
   gfx/       RHI + бэкенды Metal и GL (ES3/WebGL2/GL3.3), рендер в текстуру
-  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; Dear ImGui через RHI;
+  render/    3D-рендер: свет, тени (shadow map + PCF), туман, тонмаппинг; окна и оверлеи (`FlatWindow`, `FlatDraw`) через RHI;
              модели glTF/OBJ, материалы PBR, скелетная и процедурная анимация
   platform/  окно/ввод/цикл: macos, ios, android, web, windows, linux
   assets/    общие ресурсы движка (шрифт Noto Sans с кириллицей, OFL)
@@ -128,7 +128,7 @@ nemibuild --project ... --target web --install-missing   # поставить и
 
 ```bash
 nemibuild ... --no-pack          # класть папки как есть (отладка)
-nemibuild ... --pack-level 9     # уровень zstd (по умолчанию 19 для Release, 3 для Debug)
+nemibuild ... --pack-level 9     # уровень zstd (по умолчанию 9 для Release, 3 для Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # собрать пак вручную
 assetpipe list content.rpak       # файлы, размеры, сжатие
@@ -318,7 +318,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames
 
 Меню, HUD, командная карточка, миникарта и пауза клиента — это документы RmlUi
 (`.rml` — разметка, `.rcss` — стили), а не код. Движок рисует их через свой RHI
-(GL/Metal), шрифты — через stb_truetype (латиница + кириллица).
+(GL/Metal), шрифты — через engine/fledge/Font.h (латиница + кириллица).
 
 - Стандартные документы: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Игра переопределяет любой файл, положив `ui/<то же имя>` в свою папку: например,
@@ -334,7 +334,7 @@ python3 tools/importers/ta/import.py --source "~/Games/TotalA" --out ~/NemiGames
   на ПК проверяется флагом `--size 540x960`.
 - Тексты в документах пишутся ключами `@menu.play`: перевод берётся из `engine/assets/lang` (и `lang/`
   игры) при загрузке документа, смена языка в меню перезагружает документы.
-- Экранная клавиатура (`engine/ui/UiKeyboard.*`): своя, на RmlUi, открывается при фокусе в поле
+- Экранная клавиатура (`engine/fledge/ui_keyboard.fdg`): своя, на RmlUi, открывается при фокусе в поле
   ввода на сенсорных устройствах (на ПК — `NEMI_OSK=1`). Раскладки (en, ru, символы; Shift, Caps по
   двойному нажатию, смена языка) — в `keyboard.json`, вид — `keyboard.rml` / `keyboard.rcss`; игра
   заменяет любой из файлов в своей `ui/`. Если курсор внизу экрана, клавиатура встаёт сверху.
@@ -469,7 +469,7 @@ docker build -f apps/server/Dockerfile -t nemi-server .             # серве
   частиц.
 - **Стадии**: строительные леса и стадии постройки, повреждённый вариант по здоровью, появление и
   смерть растворением, обводка выделения, полупрозрачный призрак при постановке здания, портреты.
-- **Форматы**: ещё **FBX** (ufbx) и сжатые текстуры **KTX2** (ETC2/BC/ASTC, остаются сжатыми на GPU);
+- **Форматы**: ещё **FBX** и сжатые текстуры **KTX2** (ETC2/BC/ASTC, остаются сжатыми на GPU);
   **Collada**, **3DS**, **PLY**, **STL**; воксели **MagicaVoxel .vox** и **.vxl/.hva** (Tiberian Sun,
   Red Alert 2); модели классических RTS из копии игры пользователя: **Warcraft III .mdx/.mdl** (+ BLP),
   **Total Annihilation .3do**, **C&C Generals .w3d** (+ DDS). Остальное, что читает assimp (.blend,

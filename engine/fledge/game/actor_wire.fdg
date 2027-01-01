@@ -1,0 +1,634 @@
+// Wire.h and Session.cpp for an arena. GPU-TWIN and SIMD exempt
+// for ordered archive fields and the per-recipient privacy boundary.
+use archive as io
+use data_fields
+use game/actor
+use game/archive as grid_io
+use game/saved_parts
+use game/shared_match as shared
+use game/actor_gear
+use game/actor_host as host
+use game/actor_modes
+use game/actor_save
+use locomotion as loco
+use game/actor_people as people
+use game/actor_standing
+use game/actor_vehicles
+use game/race_session
+use game/command
+use game/fnv_sum
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game_data as data
+use match_people as m
+use net_tickets as tickets
+use snapshot_delta as delta
+
+const HELLO = 1
+const INPUT = 2
+const SNAPSHOT = 3
+const SNAPSHOT_DELTA = 4
+const WORLD_HELLO = 5
+const COMMANDER_HELLO = 6
+const MATCH = 7
+const MATCH_PART = 8
+const FRAMES = 9
+const ORDER = 10
+const CONFIRM = 11
+const HEADER_BYTES = 9
+const CHAR = 268435456
+const SHOT = 2*CHAR
+const LOOT = 3*CHAR
+const VEHICLE = 4*CHAR
+const MOVEMENT = 5*CHAR
+const POSE = 6*CHAR
+const GRID = 7*CHAR
+const MAX_GRID = 512
+const WALL_RUN = 1
+const GRAPPLE = 2
+const MASK = CHAR-1
+const MAX_SHOTS = 128
+const MAX_LOOT = 128
+const MAX_CARS = 32
+const MAX_BYTES = 131072
+
+fn content(rules,map_:data.Node) -> u64 {
+	let sum = fnv_sum.sum()
+	for n in [rules,map_] { fnv_sum.bytes(sum,data.bytes_of(data.write(n))) }
+	if data_fields.flag_in(data.member(map_,"world"),"async",false) { fnv_sum.bytes(sum,data.bytes_of("world-stream-v1")) }
+	if data.has_name(rules,"locomotion")||data.has_name(data.member(rules,"actor"),"locomotion") { fnv_sum.bytes(sum,data.bytes_of("traversal-pose-v1")) }
+	if setup.grid_content(rules,map_) { fnv_sum.bytes(sum,data.bytes_of("grid-objects-v1")) }
+	return sum.at
+}
+
+fn header(a:io.Archive,kind:int) -> int {
+	let magic = io.wide(a,0x46505331,4)
+	let protocol = io.wide(a,6,4)
+	let got = int(io.wide(a,kind,1))
+	if magic!=0x46505331||protocol!=6 { a.ok = false }
+	return got
+}
+
+fn hello(id:u64) -> [u8] {
+	let a = io.writer()
+	header(a,HELLO)
+	io.unsigned(a,id)
+	return a.data
+}
+
+fn world_id(text:str) -> [u8]? {
+	if len(text)!=32 { return none }
+	let id=tickets.unhex(text)?
+	if !any(id,b=>b!=0) { return none }
+	return id
+}
+
+fn world_hello(content_id:u64,id:[u8],tick,ack:long) -> [u8] {
+	let a=io.writer()
+	header(a,WORLD_HELLO)
+	io.unsigned(a,content_id)
+	for b in id { io.wide(a,b,1) }
+	io.wide(a,tick,4)
+	io.wide(a,ack,4)
+	return a.data
+}
+
+fn last(p:people.Crowd,k:int) -> long = people.as_long(people.key(p,k,m.I_LAST_SEQUENCE))
+
+// Input has no slot. The admitted connection supplies it during decode.
+fn keys(slot:int,seq:long,args:[long]) -> command.Command {
+	let c = command.command_with([],args)
+	c.type_ = 1
+	c.player = slot
+	c.seq = seq
+	return c
+}
+
+fn input_packet(seq:long,args:[long]) -> [u8] {
+	let a = io.writer()
+	header(a,INPUT)
+	for i in 0..2 { io.wide(a,args[i],4) }
+	for i in 2..4 { io.number(a,num.from_steps(args[i])) }
+	for i in 4..6 { io.wide(a,args[i],4) }
+	io.wide(a,seq,4)
+	io.wide(a,args[6],1)
+	io.wide(a,args[7],4)
+	return a.data
+}
+
+fn read_input(a:io.Archive,slot:int) -> command.Command? {
+	let args:[long] = array(8,0)
+	for i in 0..2 { args[i] = io.signed(a,0,4) }
+	for i in 2..4 {
+		let n = io.number(a,num.zero())
+		if !(n>=num.of(-1)&&n<=num.one()) { return none }
+		args[i] = num.steps(n)
+	}
+	for i in 4..6 { args[i] = io.wide(a,0,4) }
+	let seq = io.wide(a,0,4)
+	args[6] = io.wide(a,0,1)
+	args[7] = io.wide(a,0,4)
+	if !a.ok||io.left(a)!=0 { return none }
+	return keys(slot,seq,args)
+}
+
+fn _hide(p:people.Crowd,k:int) {
+	let i = k-1
+	for field in [m.I_AHEAD,m.I_ASIDE,m.I_KEYS,m.I_VIEW,m.I_SEQUENCE,m.I_ARGUMENT] { people.set_key(p,k,field,0) }
+	p.keys[i*m.KEYS+m.I_YAW] = num.zero()
+	p.keys[i*m.KEYS+m.I_PITCH] = num.zero()
+	p.keys1[i*m.KEYS1+m.I_ACTION] = 0
+	for field in [m.ROUNDS,m.RESERVE,m.HITS] { people.set_arm(p,k,field,0) }
+	for j in 0..8 { people.set_arm(p,k,m.KEPT_ROUNDS+j,0) }
+	p.bags[i] = []
+	p.money[i] = 0
+	p.act1[i*m.ACT1] = 0
+	p.act4[i*m.ACT4+m.A_UNTIL] = 0
+	p.act4[i*m.ACT4+m.A_TARGET] = 0
+}
+
+fn supported(h:host.Host) -> bool = h.shared==none||h.g.core.grid&&h.g.shared_match!=none
+
+// ActorModule.cpp orders each collection by unsigned object id once per
+// broadcast. The distance test and cap precede truncation to the wire id.
+value struct Object { id:long, row:int, pos:vec.V3 }
+struct Objects { shots,loot,cars:[Object] }
+
+fn objects(h:host.Host) -> Objects {
+	let shots:[Object] = []
+	for row in 0..len(h.shots.owner) {
+		let p = pools.at(h.shots,row)
+		push(shots,Object {id:people.as_long(p.w[0]),row,pos:people.three(p.n,m.F_AT)})
+	}
+	sort_by(shots,p=>p.id)
+	let loot:[Object] = []
+	for e in host.things_in_order(h) {
+		let t = pools.get(h.things,e)
+		push(loot,Object {id:t.id,row:pools.row(h.things,e),pos:t.pos})
+	}
+	let cars:[Object] = []
+	for row in host.rows_of_cars(h) {
+		push(cars,Object {id:host.car_id(h.cars,row),row,pos:host.car_pos(h.cars,row)})
+	}
+	return Objects {shots,loot,cars}
+}
+
+// A RecordSet uses ascending keys and the last row for each key. A
+// negative key omits a distant object before charging the visibility cap.
+fn _ordered(n,limit:int,key:fn(int)->long,emit:fn(long,int)) {
+	if n==0 { return }
+	let ids:[long] = []
+	let visible:{long:int} = {}
+	var count = 0
+	for i in 0..n {
+		let k = key(i)
+		if k<0 { continue }
+		if !has(visible,k) { push(ids,k) }
+		visible[k] = i
+		count+=1
+		if count==limit { break }
+	}
+	sort(ids)
+	for k in ids { emit(k,visible[k]) }
+}
+
+fn _row(r:delta.Records,key:long,i:int,write:fn(io.Archive,int)) {
+	let a = io.writer()
+	write(a,i)
+	delta.add(r,key,a.data,0,len(a.data))
+}
+
+fn _nearby(r:delta.Records,from:vec.V3,radius:num.Num,rows:[Object],kind,limit:int,write:fn(io.Archive,int)) {
+	if len(rows)==0 { return }
+	_ordered(len(rows),limit,i=>vec.square(rows[i].pos-from)>radius*radius ? -1 : kind|(rows[i].id&MASK),
+		(k,i)=>_row(r,k,rows[i].row,write))
+}
+
+fn _vector(r:delta.Records,kind,n:int,id:fn(int)->long,write:fn(io.Archive,int)) {
+	_ordered(n,n,i=>kind|(id(i)&MASK),(k,i)=>_row(r,k,i,write))
+}
+
+// ActorLastStanding.cpp and VehiclePersistence.h. Both views belong to the
+// receiving seat and are separated by the owner's GearLoadout in record 0.
+fn _blank_standing() -> actor_standing.View = actor_standing.View {
+	stage:0,phase:0,dive:3,left:0,alive:0,teams_in:0,place:0,kills:0,teams:0,
+	circle:array(3,num.zero()),target:array(3,num.zero()),strike:array(3,num.zero()),
+	under_fire:false,carrier:vec.new_v3(),crates:[],feed:[],over:false,door:false,outside:false,winner:0
+}
+
+fn _position(a:io.Archive,v:vec.V3) -> vec.V3 = host.of_three(io.point(a,host.three(v)))
+
+fn _standing(a:io.Archive,value:actor_standing.View?) -> actor_standing.View? {
+	if !io.flag(a,value!=none) { return none }
+	let v = value??_blank_standing()
+	v.stage = int(io.wide(a,v.stage,1))
+	v.phase = int(io.wide(a,v.phase,1))
+	v.dive = int(io.wide(a,v.dive,1))
+	if v.dive>3 { a.ok = false; return none }
+	v.left = io.wide(a,v.left,4)
+	v.alive = int(io.wide(a,v.alive,2))
+	v.teams_in = int(io.wide(a,v.teams_in,2))
+	v.place = int(io.wide(a,v.place,2))
+	v.kills = int(io.wide(a,v.kills,2))
+	people.spot(a,v.circle,0)
+	people.spot(a,v.target,0)
+	v.carrier = _position(a,v.carrier)
+	v.under_fire = io.flag(a,v.under_fire)
+	people.spot(a,v.strike,0)
+	let crates = io.count(a,len(v.crates),24)
+	if crates>8 { a.ok = false; return none }
+	if !a.writing { v.crates = array(crates,vec.new_v3()) }
+	for i in 0..crates { v.crates[i] = _position(a,v.crates[i]) }
+	let lines = io.count(a,len(v.feed)/5,29)
+	if lines>6||len(v.feed)%5!=0 { a.ok = false; return none }
+	if !a.writing { v.feed = array(5*lines,long(0)) }
+	for i in 0..lines {
+		let k = 5*i
+		v.feed[k] = io.wide(a,v.feed[k],1)
+		for j in k+1..k+4 { v.feed[j] = io.wide(a,v.feed[j],8) }
+		v.feed[k+4] = io.wide(a,v.feed[k+4],4)
+	}
+	v.over = io.flag(a,v.over)
+	v.door = io.flag(a,v.door)
+	v.outside = io.flag(a,v.outside)
+	v.winner = io.signed(a,unchecked(int(v.winner)),4)
+	v.teams = int(io.wide(a,v.teams,2))
+	return v
+}
+
+fn _race(a:io.Archive,v:race_session.RaceView) {
+	v.enabled = io.flag(a,v.enabled)
+	if !v.enabled { return }
+	v.phase = int(io.wide(a,v.phase,1))
+	v.racer = io.wide(a,v.racer,8)
+	v.place = int(io.wide(a,v.place,2))
+	v.racers = int(io.wide(a,v.racers,2))
+	v.lap = int(io.wide(a,v.lap,2))
+	v.laps = int(io.wide(a,v.laps,2))
+	v.checkpoint = int(io.wide(a,v.checkpoint,2))
+	v.checkpoints = int(io.wide(a,v.checkpoints,2))
+	v.countdown_ticks = io.wide(a,v.countdown_ticks,4)
+	v.wrong_way = io.flag(a,v.wrong_way)
+	v.finished = io.flag(a,v.finished)
+	v.winner = io.wide(a,v.winner,8)
+	let count = io.count(a,len(v.order),8)
+	if count>32 { a.ok = false; return }
+	if !a.writing { v.order = array(count,long(0)) }
+	for i in 0..count { v.order[i] = io.wide(a,v.order[i],8) }
+}
+
+// The local body has private contact points, keys and timers. Other seats
+// only publish a sparse pose if the character made it into this exact view.
+fn _own(r:delta.Records,body:actor_modes.Ways) {
+	let own = io.writer()
+	actor_modes.bytes(own,body)
+	delta.add(r,MOVEMENT,own.data,0,len(own.data))
+}
+
+fn _movement(h:host.Host,modes:actor_modes.Modes,r:delta.Records,slot:int) {
+	_own(r,modes.who[slot-1])
+	for i in 1..len(r.ids) {
+		if r.ids[i]>=SHOT { break }
+		let k = int(r.ids[i]-CHAR)
+		if k==slot||people.health(h.people,k)<=0||people.vehicle(h.people,k)!=0 { continue }
+		let remote = modes.who[k-1]
+		if remote.life!=people.life(h.people,k) { continue }
+		let mode = remote.m.f[loco.MODE]
+		if mode==loco.WALL_RUN { delta.add(r,POSE+k,[WALL_RUN],0,1) }
+		if mode==loco.GRAPPLE { delta.add(r,POSE+k,[GRAPPLE],0,1) }
+	}
+}
+
+// The character snapshot takes priority. Session.cpp reserves space for
+// the channel envelope and charges the complete record size plus five bytes.
+fn full_size(r:delta.Records) -> int = len(r.bytes)+5*len(r.ids)
+
+fn grid_limit(r:delta.Records) -> int {
+	let room = MAX_BYTES-1024-full_size(r)
+	return min(MAX_GRID,max(0,room)/160)
+}
+
+fn _grid_object(a:grid_io.Archive,o:shared.GridObject) {
+	o.entity = grid_io.entity(a,o.entity)
+	o.type_ = grid_io.small(a,o.type_,2)
+	o.owner = grid_io.small(a,o.owner,1)
+	o.flags = grid_io.small(a,o.flags,1)
+	o.weapon = grid_io.signed(a,o.weapon,1)
+	o.hp = grid_io.small(a,o.hp,1)
+	o.build = grid_io.small(a,o.build,1)
+	o.pos = grid_io.point(a,o.pos)
+	o.facing = grid_io.point(a,o.facing)
+	if o.flags&shared.SOLID!=0 { o.body = saved_parts._grid_body(a,o.body) }
+}
+
+fn _valid_grid(o:shared.GridObject) -> bool {
+	if o.entity.index>MASK||o.flags&~15!=0||!_inside(o.pos) { return false }
+	for x in [o.facing.x,o.facing.y,o.facing.z] {
+		if !(x>=num.of(-2)&&x<=num.of(2)) { return false }
+	}
+	if o.flags&shared.SOLID==0 { return true }
+	let b = o.body
+	return o.flags&shared.PROJECTILE==0&&_inside(b.min_)&&_inside(b.max_)&&
+		b.radius>=num.zero()&&b.radius<=num.of(1000)&&
+		b.min_.x<b.max_.x&&b.min_.y<b.max_.y&&b.min_.z<b.max_.z
+}
+
+fn _grid_row(r:delta.Records,o:shared.GridObject) {
+	let row = grid_io.writer()
+	_grid_object(row,o)
+	delta.add(r,GRID|(o.entity.index&MASK),row.data,0,len(row.data))
+}
+
+fn _grid(r:delta.Records,h:host.Host,slot:int,center:vec.V3,radius:num.Num) {
+	let limit = grid_limit(r)
+	if limit==0 { return }
+	for o in shared.grid_objects(h.g,slot,center,radius,limit) {
+		_grid_row(r,o)
+	}
+}
+
+fn records(h:host.Host,slot,winner:int) -> delta.Records? {
+	return view(h,objects(h),slot,winner)
+}
+
+fn view(h:host.Host,all_:Objects,slot,winner:int) -> delta.Records? {
+	if !supported(h)||slot<1||slot>h.people.count { return none }
+	let r = delta.no_records()
+	let a = io.writer()
+	_prefix(a,h.g.tick,last(h.people,slot),slot,winner)
+	_tail_fields(a,h.round,h.round4,h.round1,h.state[0],actor_standing.view(h,slot),
+		len(h.gear)>0 ? h.gear[slot-1] : actor_gear.bare(),actor_vehicles.race_view(h,slot),none)
+	if !a.ok { return none }
+	delta.add(r,0,a.data,0,len(a.data))
+	let copy = people.copied(h.people)
+	let radius = h.rules.interest
+	for k in 1..copy.count+1 {
+		if k!=slot {
+			if vec.square(people.pos(copy,k)-people.pos(copy,slot))>radius*radius { continue }
+			_hide(copy,k)
+		}
+		let row = io.writer()
+		people.person(row,copy,k)
+		delta.add(r,CHAR+k,row.data,0,len(row.data))
+	}
+	let center = people.pos(copy,slot)
+	_nearby(r,center,radius,all_.shots,SHOT,MAX_SHOTS,(out,i)=>actor.shot_bytes(out,pools.at(h.shots,i)))
+	_nearby(r,center,radius,all_.loot,LOOT,MAX_LOOT,(out,i)=>actor.thing_bytes(out,pools.at(h.things,i)))
+	_nearby(r,center,radius,all_.cars,VEHICLE,MAX_CARS,(out,i)=>actor.car_bytes(out,h.cars,i))
+	if let modes = h.modes { _movement(h,modes,r,slot) }
+	if h.shared!=none { _grid(r,h,slot,center,radius) }
+	return r
+}
+
+struct Snapshot {
+	tick,ack:long
+	slot,winner,round:int
+	match_:[num.Num], match4:[int], match1:[u8]
+	standing:actor_standing.View?, gear:actor_gear.Loadout, race:race_session.RaceView
+	shots:[host.Shot], loot:[host.Lying], cars:host.Cars
+	locomotion:actor_modes.Ways?, traversal:[u8] // remote pose indexed by visible slot
+	grid:[shared.GridObject]
+	characters:people.Crowd // packed in visible slot order
+}
+
+fn _inside(pos:vec.V3) -> bool {
+	let edge = num.of(100000)
+	for n in [pos.x,pos.y,pos.z] { if !(n>=num.of(-100000)&&n<=edge) { return false } }
+	return true
+}
+
+fn _valid(p:people.Crowd,k:int) -> bool {
+	if !_inside(people.pos(p,k)) { return false }
+	if people.team(p,k)==0||people.health(p,k)<0||people.health(p,k)>100||people.arm1(p,k,0)>=4||people.arm1(p,k,m.OWNED)>15 { return false }
+	let armor = people.hurt(p,k,m.ARMOR)
+	if armor<0||armor>100||p.money[k-1]<0||p.money[k-1]>16000||len(p.bags[k-1])>24 { return false }
+	for item in p.bags[k-1] { if item.kind<1||item.kind>9||item.count<1||item.count>20 { return false } }
+	for i in 0..5 {
+		let ammo = people.arm(p,k,i==4 ? m.ROUNDS : m.KEPT_ROUNDS+i)
+		let spare = people.arm(p,k,i==4 ? m.RESERVE : m.KEPT_RESERVE+i)
+		if ammo<0||ammo>1500||spare<0||spare>100000 { return false }
+	}
+	return true
+}
+
+// Classic packets store characters and object vectors between the header
+// and round. Delta packets keep the latter in record zero. The validators
+// and compact field layouts are common to both.
+fn _start_view(a:io.Archive,count:int) -> Snapshot? {
+	let tick = io.wide(a,0,4)
+	let ack = io.wide(a,0,4)
+	let slot = int(io.wide(a,0,1))
+	let winner = io.signed(a,0,4)
+	let n = count==0 ? io.count(a,0,1) : count
+	if !a.ok||n<1||n>200||slot<1||slot>200 { return none }
+	return Snapshot {tick,ack,slot,winner,round:0,match_:array(8,num.zero()),match4:array(16,0),match1:array(64,0),
+		standing:none,gear:actor_gear.bare(),race:race_session.new_race_view(),characters:people.crowd(n),
+		shots:[],loot:[],cars:host.cars(),locomotion:none,traversal:array(201,0),grid:[]}
+}
+
+fn _prefix(a:io.Archive,tick,ack:long,slot,winner:int) {
+	io.wide(a,tick,4)
+	io.wide(a,ack,4)
+	io.wide(a,slot,1)
+	io.signed(a,winner,4)
+}
+
+// Live views, standalone records and classic packets share the same
+// field order. Only a reader replaces the optional view and round number.
+fn _tail_fields(a:io.Archive,match_:[num.Num],match4:[int],match1:[u8],round:int,
+	standing:actor_standing.View?,gear:actor_gear.Loadout,race:race_session.RaceView,read:Snapshot?) {
+	actor.round_bytes(a,match_,match4,match1)
+	let number = io.signed(a,round,4)
+	let status = _standing(a,standing)
+	if !a.ok { return }
+	if let v = read { v.round=number; v.standing=status }
+	actor_gear.bytes(a,gear)
+	_race(a,race)
+}
+
+fn _tail(a:io.Archive,v:Snapshot) -> bool {
+	_tail_fields(a,v.match_,v.match4,v.match1,v.round,v.standing,v.gear,v.race,a.writing ? none : v)
+	return a.ok&&len(v.gear.pieces)<=16
+}
+
+fn _character(a:io.Archive,v:Snapshot,k:int) -> int {
+	let c = v.characters
+	people.person(a,c,k)
+	let id = int(c.id1[(k-1)*m.ID1])
+	if !a.ok||id<1||id>200||k>1&&id<=c.id1[(k-2)*m.ID1]||!_valid(c,k) { return 0 }
+	return id
+}
+
+// Classic vectors have no record key. Their order and repeated ids matter.
+fn _object(a:io.Archive,v:Snapshot,kind,key:long) -> bool {
+	if kind==SHOT {
+		if len(v.shots)>=MAX_SHOTS { return false }
+		let p = host.empty_shot()
+		actor.shot_bytes(a,p)
+		if !a.ok||key>=0&&(people.as_long(p.w[0])&MASK)!=(key&MASK)||p.b[m.F_KIND]>4||p.b[m.F_GUN]>=4||p.b[m.F_OWNER]>200||p.b[m.F_COUNT]>8||!_inside(people.three(p.n,m.F_AT)) { return false }
+		push(v.shots,p)
+	} else if kind==LOOT {
+		if len(v.loot)>=MAX_LOOT { return false }
+		let t = host.blank_thing()
+		actor.thing_bytes(a,t)
+		if !a.ok||key>=0&&(t.id&MASK)!=(key&MASK)||t.count<1||t.count>20||!_inside(t.pos) { return false }
+		push(v.loot,t)
+	} else {
+		if len(v.cars.owner)>=MAX_CARS { return false }
+		let c = host.blank_car()
+		actor.car_bytes(a,c,0)
+		if !a.ok||key>=0&&(host.car_id(c,0)&MASK)!=(key&MASK)||host.car_driver(c,0)>200||host.car_health(c,0)<0||host.car_health(c,0)>500||!_inside(host.car_pos(c,0)) { return false }
+		push(v.cars.owner,pools.nobody())
+		pairs.append(v.cars.n,c.n)
+		pairs.append(v.cars.w,c.w)
+		pairs.append(v.cars.b,c.b)
+	}
+	return true
+}
+
+fn _pose(v:Snapshot,at,k:int,pose:long) -> int {
+	if k<1||k>200||k==v.slot||(pose!=WALL_RUN&&pose!=GRAPPLE) { return 0 }
+	let c = v.characters
+	var i = at
+	while i<=c.count&&c.id1[(i-1)*m.ID1]<k { i+=1 }
+	if i>c.count||c.id1[(i-1)*m.ID1]!=k||people.health(c,i)<=0 { return 0 }
+	v.traversal[k] = int(pose)
+	return i
+}
+
+fn encode_snapshot(v:Snapshot) -> [u8] {
+	let a = io.writer()
+	header(a,SNAPSHOT)
+	_prefix(a,v.tick,v.ack,v.slot,v.winner)
+	io.count(a,v.characters.count,1)
+	for k in 1..v.characters.count+1 { people.person(a,v.characters,k) }
+	io.count(a,len(v.shots),1)
+	for shot in v.shots { actor.shot_bytes(a,shot) }
+	io.count(a,len(v.loot),1)
+	for item in v.loot { actor.thing_bytes(a,item) }
+	io.count(a,len(v.cars.owner),1)
+	for i in 0..len(v.cars.owner) { actor.car_bytes(a,v.cars,i) }
+	if !_tail(a,v) { return [] }
+	for k in 1..len(v.traversal) {
+		if v.traversal[k]==0 { continue }
+		io.wide(a,k,1)
+		io.wide(a,v.traversal[k],1)
+	}
+	return a.data
+}
+
+fn decode_snapshot(b:[u8]) -> Snapshot? {
+	if len(b)>MAX_BYTES { return none }
+	let a = io.reader(b)
+	if header(a,0)!=SNAPSHOT||!a.ok { return none }
+	return classic(a,none)
+}
+
+// Save only the local character slice for prediction. A classic snapshot
+// can never become a base in the delta receiver.
+fn classic(a:io.Archive,local:delta.Records?) -> Snapshot? {
+	let start = _start_view(a,0)
+	if start==none { return none }
+	let v = pairs.the(start)
+	var own = false
+	for k in 1..v.characters.count+1 {
+		let from = a.at
+		let id = _character(a,v,k)
+		if id==0 { return none }
+		if id==v.slot {
+			own = true
+			if let r = local { delta.add(r,CHAR+id,a.data,from,a.at) }
+		}
+	}
+	if !own { return none }
+	for kind in [SHOT,LOOT,VEHICLE] {
+		let count = io.count(a,0,1)
+		if !a.ok||count>(kind==SHOT ? MAX_SHOTS : kind==LOOT ? MAX_LOOT : MAX_CARS) { return none }
+		for _ in 0..count { if !_object(a,v,kind,-1) { return none } }
+	}
+	if !_tail(a,v) { return none }
+	var previous = 0
+	var visible = 1
+	while io.left(a)>0 {
+		let k = int(io.wide(a,0,1))
+		let pose = io.wide(a,0,1)
+		if !a.ok||k<=previous { return none }
+		visible = _pose(v,visible,k,pose)
+		if visible==0 { return none }
+		previous = k
+	}
+	return v
+}
+
+// Session.cpp snapshotRecords works on the received view, without
+// selecting nearby objects again or changing the recipient's private fields.
+fn snapshot_records(v:Snapshot) -> delta.Records {
+	let r = delta.no_records()
+	let a = io.writer()
+	_prefix(a,v.tick,v.ack,v.slot,v.winner)
+	if !_tail(a,v) { return r }
+	delta.add(r,0,a.data,0,len(a.data))
+	_vector(r,CHAR,v.characters.count,i=>long(v.characters.id1[i*m.ID1]),(out,i)=>people.person(out,v.characters,i+1))
+	_vector(r,SHOT,len(v.shots),i=>people.as_long(v.shots[i].w[0]),(out,i)=>actor.shot_bytes(out,v.shots[i]))
+	_vector(r,LOOT,len(v.loot),i=>v.loot[i].id,(out,i)=>actor.thing_bytes(out,v.loot[i]))
+	_vector(r,VEHICLE,len(v.cars.owner),i=>host.car_id(v.cars,i),(out,i)=>actor.car_bytes(out,v.cars,i))
+	if let body = v.locomotion { _own(r,body) }
+	for k in 1..len(v.traversal) {
+		if v.traversal[k]!=0 { delta.add(r,POSE+k,[v.traversal[k]],0,1) }
+	}
+	_ordered(len(v.grid),len(v.grid),i=>GRID|(v.grid[i].entity.index&MASK),(k,i)=>_grid_row(r,v.grid[i]))
+	return r
+}
+
+fn snapshot(r:delta.Records) -> Snapshot? {
+	if len(r.ids)<2||len(r.ids)>401+MAX_SHOTS+MAX_LOOT+MAX_CARS+MAX_GRID||r.ids[0]!=0||len(r.bytes)>MAX_BYTES { return none }
+	var end = 1
+	while end<len(r.ids)&&r.ids[end]<SHOT { end+=1 }
+	if end<2||end>201 { return none }
+	let a = io.reader(r.bytes[0..r.ends[0]])
+	let start = _start_view(a,end-1)
+	if start==none { return none }
+	let v = pairs.the(start)
+	if !_tail(a,v)||io.left(a)!=0 { return none }
+	var own = false
+	for k in 1..end {
+		let record = io.reader(r.bytes[r.ends[k-1]..r.ends[k]])
+		let id = _character(record,v,k)
+		if id==0||io.left(record)!=0||r.ids[k]!=CHAR+id { return none }
+		if id==v.slot { own = true }
+	}
+	if !own { return none }
+	var visible = 1
+	for i in end..len(r.ids) {
+		let row = io.reader(r.bytes[r.ends[i-1]..r.ends[i]])
+		let key = r.ids[i]
+		if key<=r.ids[i-1] { return none }
+		let kind = key&~MASK
+		if kind==SHOT||kind==LOOT||kind==VEHICLE {
+			if !_object(row,v,kind,key) { return none }
+		} else if key==MOVEMENT {
+			let body = actor_modes.new_ways()
+			actor_modes.bytes(row,body)
+			if !row.ok||!actor_save.sound_ways(body) { return none }
+			v.locomotion = body
+		} else if kind==POSE {
+			let k = int(key&MASK)
+			let pose = io.wide(row,0,1)
+			visible = _pose(v,visible,k,pose)
+			if visible==0 { return none }
+		} else if kind==GRID {
+			if len(v.grid)>=MAX_GRID { return none }
+			let part = grid_io.reader(row.data)
+			let o = shared.new_grid_object()
+			_grid_object(part,o)
+			if !part.ok||grid_io.left(part)!=0||o.entity.index!=(key&MASK)||!_valid_grid(o) { return none }
+			push(v.grid,o)
+			continue
+		} else { return none }
+		if !row.ok||io.left(row)!=0 { return none }
+	}
+	return v
+}

@@ -1,0 +1,105 @@
+// The distance to the nearest of many simple bodies through a tree of boxes, and the way of a ray to them
+// (the tree: engine/fledge/float_tree.fdg).
+
+use boxes
+
+const FAR = 3.4e38
+
+struct Body {
+	a: vec4 // w: 0 ball, 1 box with round edges, 2 capsule
+	b: vec4
+	c: vec4 // x: the radius
+}
+
+struct Params {
+	info: uvec4 // queries, nodes, 0 for distances or 1 for rays, steps
+	trace: vec4 // x: near enough
+}
+
+value struct Found {
+	distance: float
+	body: u32
+}
+
+fn length_of(d: vec3) -> float { return sqrt(d.x*d.x+d.y*d.y+d.z*d.z) }
+
+fn to_body(s: Body, p: vec3) -> float {
+	let kind = u32(s.a.w)
+	if kind==1 {
+		var outside = 0.0
+		var inside = -FAR
+		for k in 0..3 {
+			let q = abs(p[k]-s.a[k])-s.b[k]
+			let m = max(q, 0.0)
+			outside += m*m
+			inside = max(inside, q)
+		}
+		return sqrt(outside)+min(inside, 0.0)-s.c.x
+	}
+	if kind==2 {
+		let pa = p-s.a.xyz
+		let ba = s.b.xyz-s.a.xyz
+		let along = pa.x*ba.x+pa.y*ba.y+pa.z*ba.z
+		let whole = ba.x*ba.x+ba.y*ba.y+ba.z*ba.z
+		var h = 0.0
+		if whole>0.0 { h = clamp(along/whole, 0.0, 1.0) }
+		return length_of(pa-ba*h)-s.c.x
+	}
+	return length_of(p-s.a.xyz)-s.c.x
+}
+
+fn nearest(nodes: [boxes.Node], order: [u32], bodies: [Body], count: u32, p: vec3) -> Found {
+	var best = FAR
+	var body = boxes.none()
+	var stack = array(64, u32(0))
+	var top = 0
+	if count>0 { top = 1 }
+	while top>0 {
+		top -= 1
+		let n = nodes[stack[top]]
+		if sqrt(boxes.to_box(n, p))>best { continue }
+		if n.info.z==boxes.none() {
+			for j in 0..int(n.info.y) {
+				let which = order[n.info.x+u32(j)]
+				let d = to_body(bodies[which], p)
+				if d<best||d==best&&which<body {
+					best = d
+					body = which
+				}
+			}
+			continue
+		}
+		if top+2>64 { break }
+		let z_first = boxes.to_box(nodes[n.info.z], p)<=boxes.to_box(nodes[n.info.w], p)
+		stack[top] = select(n.info.z, n.info.w, z_first)
+		stack[top+1] = select(n.info.w, n.info.z, z_first)
+		top += 2
+	}
+	return Found { distance: best, body: body }
+}
+
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], order: [u32], bodies: [Body], queries, results: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let from = queries[2*i].xyz
+	let ray = queries[2*i+1]
+	if params.info.z==0 {
+		let r = nearest(nodes, order, bodies, params.info.y, from)
+		results[i] = vec4(r.distance, bitcast_float(r.body), 0.0, 0.0)
+		return
+	}
+	var t = 0.0
+	var hit = -1.0
+	var step = u32(0)
+	while step<params.info.w&&t<=ray.w {
+		let r = nearest(nodes, order, bodies, params.info.y, from+ray.xyz*t)
+		if r.distance<=params.trace.x {
+			hit = t
+			break
+		}
+		t += max(r.distance, params.trace.x)
+		step += 1
+	}
+	results[i] = vec4(hit, 0.0, 0.0, 0.0)
+}

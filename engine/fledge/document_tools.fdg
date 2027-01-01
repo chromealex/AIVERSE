@@ -1,0 +1,192 @@
+// What a tool asks of a model document (docs/modeling.md): the names of all requests that take documents and give one.
+// GPU-TWIN: exempt: once for an edit.
+use answer
+use document_edit
+use document_joints
+use document_parts
+use game_data as data
+use mesh_brush
+use mesh_change
+use model_measure
+use model_moments
+use model_pack
+use model_place
+use model_recipes
+
+const _MOST_CHANGES = 64
+const _MOST_STROKES = 4096
+
+fn axis_of(name, what: str) -> int! {
+	if name!="x"&&name!="y"&&name!="z" { fail(what+" axis must be x, y or z") }
+	return int(name[0])-'x'
+}
+
+fn _last_of(nodes: [data.Node], id: str) -> int {
+	var out = -1
+	for i in 0..len(nodes) {
+		if data.text_in(nodes[i], "id", "")==id { out = i }
+	}
+	return out
+}
+
+fn with_node(doc: data.Node, i: int, node: data.Node) -> data.Node {
+	let nodes = copy(answer.items_in(doc, "nodes"))
+	if i<len(nodes) { nodes[i] = node } else { push(nodes, node) }
+	return answer.with(doc, "nodes", answer.list(nodes))
+}
+
+fn _opposite(x: data.Node, places: [int], wrong: str) -> data.Node! {
+	let out = answer.copied(x)
+	for i in places {
+		if x.items[i].kind!=data.NUMBER { fail(wrong) }
+		out.items[i] = answer.num(-(is_f64(x.items[i].text) ? f64(x.items[i].text) : 0.0), 8)
+	}
+	return out
+}
+
+// Another node beside, as a mirror through the origin of the parent shows it. What hangs on the node does not come with it.
+fn mirrored(doc: data.Node, id, new_id, axis: str) -> data.Node! {
+	let a = axis_of(axis, "mirror")?
+	if new_id==""||new_id==id { fail("mirror needs a new node id") }
+	let nodes = answer.items_in(doc, "nodes")
+	if answer.place_of(nodes, new_id)>=0 { fail("node '"+new_id+"' already exists") }
+	let i = _last_of(nodes, id)
+	if i<0 { fail("unknown node '"+id+"'") }
+	if data.has_name(nodes[i], "instance") { fail("mirror an instance by mirroring its pattern or part instead") }
+	let out = answer.text_with(nodes[i], "id", new_id)
+	let at = data.member(out, "translation")
+	if at.kind==data.LIST {
+		if len(at.items)!=3 { fail("mirror needs a plain numeric translation") }
+		data.put(out, "translation", _opposite(at, [a], "mirror needs a plain numeric translation")?)
+	}
+	let turn = data.member(out, "rotation")
+	if turn.kind==data.LIST {
+		if len(turn.items)!=4 { fail("mirror needs a plain numeric rotation") }
+		data.put(out, "rotation", _opposite(turn, filter([0, 1, 2], k => k!=a), "mirror needs a plain numeric rotation")?)
+	}
+	let g = data.member(out, "geometry")
+	if g.kind==data.OBJECT {
+		let changes = copy(answer.items_in(g, "modifiers"))
+		push(changes, answer.object(["kind", "axis"], [data.text_of("reflect"), data.text_of(axis)]))
+		data.put(out, "geometry", answer.with(g, "modifiers", answer.list(changes)))
+	}
+	return with_node(doc, len(nodes), out)
+}
+
+struct _Brush {
+	name: str
+	kind: int
+	sign: f32
+}
+
+fn _brushes() -> [_Brush] = [
+	_Brush { name: "pull", kind: mesh_brush.RAISE, sign: 1.0 }, _Brush { name: "push", kind: mesh_brush.RAISE, sign: -1.0 },
+	_Brush { name: "smooth", kind: mesh_brush.SMOOTH, sign: 1.0 }, _Brush { name: "flatten", kind: mesh_brush.FLATTEN, sign: 1.0 },
+	_Brush { name: "mask", kind: mesh_brush.PROTECT, sign: 1.0 }, _Brush { name: "unmask", kind: mesh_brush.PROTECT, sign: -1.0 },
+	_Brush { name: "maskInvert", kind: mesh_brush.PROTECT_OTHERS, sign: 1.0 }, _Brush { name: "maskClear", kind: mesh_brush.PROTECT_NONE, sign: 1.0 }
+]
+
+fn _point(p: mesh_brush.BrushPoint) -> data.Node {
+	return answer.list(map([p.at.x, p.at.y, p.at.z, p.normal.x, p.normal.y, p.normal.z, p.pressure], v => answer.num(f64(v), 6)))
+}
+
+// A stroke as documents keep it.
+fn stroke_node(s: mesh_brush.BrushStroke, points: [mesh_brush.BrushPoint]) -> data.Node {
+	let out = data.new_object()
+	for b in _brushes() {
+		if b.kind==s.brush&&b.sign==s.way { data.put(out, "brush", data.text_of(b.name)) }
+	}
+	if s.brush==mesh_brush.PROTECT_OTHERS||s.brush==mesh_brush.PROTECT_NONE { return out }
+	data.put(out, "radius", answer.num(f64(s.radius), 6))
+	data.put(out, "strength", answer.num(f64(s.strength), 6))
+	data.put(out, "spacing", answer.num(f64(s.spacing), 6))
+	let sides = (s.mirrors&1!=0 ? "x" : "")+(s.mirrors&2!=0 ? "y" : "")+(s.mirrors&4!=0 ? "z" : "")
+	if sides!="" { data.put(out, "symmetry", data.text_of(sides)) }
+	data.put(out, "points", answer.list(map(points, p => _point(p))))
+	return out
+}
+
+// The document with one more stroke of a brush on a node.
+fn sculpted(doc: data.Node, id: str, stroke: data.Node) -> data.Node! {
+	let s = mesh_change.stroke_of(stroke)?
+	let nodes = answer.items_in(doc, "nodes")
+	let i = _last_of(nodes, id)
+	if i<0 { fail("unknown node '"+id+"'") }
+	if data.has_name(nodes[i], "instance") { fail("sculpt an instance's part nodes, not the instance node '"+id+"'") }
+	let g = data.member(nodes[i], "geometry")
+	if g.kind!=data.OBJECT { fail("node '"+id+"' has no geometry to sculpt") }
+	let changes = copy(answer.items_in(g, "modifiers"))
+	if len(changes)==0||data.text_in(changes[len(changes)-1], "kind", "")!="sculpt" {
+		if len(changes)>=_MOST_CHANGES { fail("node has too many modifiers") }
+		push(changes, answer.object(["kind", "strokes"], [data.text_of("sculpt"), data.new_list()]))
+	}
+	let last = changes[len(changes)-1]
+	let strokes = copy(answer.items_in(last, "strokes"))
+	if len(strokes)>=_MOST_STROKES { fail("sculpt modifier holds 4096 strokes; remesh and start a new one") }
+	push(strokes, stroke_node(s.stroke, s.points))
+	changes[len(changes)-1] = answer.with(last, "strokes", answer.list(strokes))
+	return with_node(doc, i, answer.with(nodes[i], "geometry", answer.with(g, "modifiers", answer.list(changes))))
+}
+
+fn _text(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+fn _yes(x: data.Node) -> bool = x.kind==data.TRUTH&&x.text=="true"
+fn _count(x: data.Node) -> long = x.kind==data.NUMBER&&is_f64(x.text) ? long(f64(x.text)) : 0
+
+// The document that `what` asks for with these values.
+fn done(what: str, a: [data.Node]) -> data.Node! {
+	return match what {
+		"empty" => document_edit.empty()
+		"robot" => document_edit.robot()
+		"catalog" => document_edit.catalog()
+		"parts" => document_parts.builtin()
+		"generators" => document_parts.generator_catalog()
+		"bakes" => document_edit.bakes()
+		"joint kinds" => document_joints.catalog()
+		"values" => document_edit.resolved(a[0])?
+		"expand" => document_parts.expanded(a[0])?
+		"grow" => document_parts.grown(a[0])?
+		"ready" => document_edit.ready(a[0])?
+		"joined" => document_joints.applied(a[0])?
+		"edit" => document_edit.edited(a[0], a[1])?
+		"generate" => document_parts.generated(_text(a[0]), a[1], _count(a[2]), a[3], document_edit.empty())?
+		"variants" => document_parts.variants(_text(a[0]), a[1], _count(a[2]), int(_count(a[3])), a[4], document_edit.empty())?
+		"mirror" => mirrored(a[0], _text(a[1]), _text(a[2]), _text(a[3]))?
+		"sculpt" => sculpted(a[0], _text(a[1]), a[2])?
+		"joints" => document_joints.listed(a[0], document_edit.plain(a[0])?)?
+		"joint values" => _with_values(a[0], a[1], _yes(a[2]))?
+		"joint" => _still_good(document_joints.with_joint(a[0], _if_needed(a[0], a[2], _text(a[1]))?, _text(a[1]), a[2])?, true)?
+		"bodies" => model_measure.bodies(a[0], _text(a[1]), _text(a[2]), a[3])?
+		"dressed" => model_recipes.dressed(a[0], a[1])?
+		"picked" => model_place.told(_text(a[0]), a[1])
+		"moments" => model_moments.times(a[0], a[1])?
+		"sampled" => model_moments.sampled(a[0], a[1])
+		"baked" => model_moments.baked(a[0], a[1], a[2], a[3])
+		"pack spec" => model_pack.spec(a[0])?
+		"pack document" => model_pack.document(a[0], a[1])
+		"pack papers" => model_pack.papers(a[0], a[1], a[2], a[3])
+		"joint clip" => _with_clip(a[0], a[1])?
+		_ => fail("unknown request "+what)
+	}
+}
+
+// Only what is given in the space of the model needs the places of the nodes.
+fn _if_needed(doc, spec: data.Node, node: str) -> data.Node! = document_joints.index_of(doc, node)>=0&&(data.has_name(spec, "pivotWorld")||data.has_name(spec, "axisWorld")) ? document_edit.plain(doc)? : doc
+
+fn _with_values(doc, values: data.Node, clamped: bool) -> data.Node! {
+	if values.kind!=data.OBJECT||len(values.names)==0 { fail("values must be an object {node: value}") }
+	return _still_good(document_joints.with_values(doc, document_edit.plain(doc)?, values, clamped)?, false)
+}
+
+// Joints that do not fit any more are an error of the edit.
+fn _still_good(doc: data.Node, clips: bool) -> data.Node! {
+	let plain = document_edit.plain(doc)?
+	document_joints.joints_of(plain)?
+	if clips { document_joints.applied(plain)? }
+	return doc
+}
+
+fn _with_clip(doc, ask: data.Node) -> data.Node! {
+	let clip = document_joints.clip_of(ask)?
+	let put = answer.object(["op", "collection", "id", "value"], [data.text_of("put"), data.text_of("clips"), data.member(clip, "id"), clip])
+	return _still_good(document_edit.edited(doc, answer.list([put]))?, true)
+}

@@ -1,8 +1,10 @@
 #include "engine/render/MacroAppearance.h"
+#include "engine/render/MacroMaterial.h"
 #include "engine/render/MacroAnalytic.h"
 #include "engine/render/MacroMicrofacet.h"
 #include "engine/render/MacroMicroOptics.h"
 #include "engine/render/MacroCoating.h"
+#include "engine/data/Json.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <limits>
@@ -61,7 +63,7 @@ static void testMicrofacets(){
     const float3 V{0,0,1},L=normalize(float3{.65f,0,.76f}),H=normalize(L+V);
     constexpr float rough=.4f;
     const float a=rough*rough,a2=a*a,d=H.z*H.z*(a2-1.f)+1.f;
-    const float D=a2/(microfacetPi*d*d),k=(rough+1.f)*(rough+1.f)*.125f;
+    const float D=a2/(3.14159265f*d*d),k=(rough+1.f)*(rough+1.f)*.125f;
     const float vis=.25f/((L.z*(1.f-k)+k)*(V.z*(1.f-k)+k));
     const float isotropic=D*vis;
     NEMI_TEST_CHECK(microfacetDirectLobe(D,vis,rough,0.f,H,L,V)==isotropic);
@@ -177,8 +179,9 @@ static void testCoatings(){
     for(unsigned k=1;k<=4;++k){
         p.coating={static_cast<CoatingKind>(k),.5f,.002f,.01f};
         NEMI_TEST_CHECK(validMaterialProfile(p)&&coatingEnabled(p)&&appearanceEnabled(p));
-        CoatingKind parsed=CoatingKind::None;
-        NEMI_TEST_CHECK(parseCoatingKind(coatingKindName(p.coating.kind),parsed)&&parsed==p.coating.kind);
+        MaterialProfile read;
+        NEMI_TEST_CHECK(parseMaterialProfile(nemi::Json::parse(R"({"version":1,"tileMetres":[1,1],"coating":{"kind":")"+
+            std::string(coatingKindName(p.coating.kind))+"\"}}"),-1,read)&&read.coating.kind==p.coating.kind);
         NEMI_TEST_CHECK(packAppearanceGpu(p,0,packed)&&sizeof(packed)==48);
         NEMI_TEST_CHECK((packed.keys[2]&255u)==1u&&(packed.keys[2]>>24u)==k&&(packed.keys[3]&255u)==0u);
         NEMI_TEST_CHECK(((packed.keys[3]>>8u)&255u)==128u&&((packed.keys[3]>>16u)&255u)==coatingThicknessByte(.002f));
@@ -254,9 +257,11 @@ static void testSedimentPigments(){
     }
     sample.footprintMetres=.08;AppearanceResult far;
     NEMI_TEST_CHECK(evaluateAppearance(p,sample,far)&&same(far.baseLinear,sample.baseLinear));
-    AppearancePattern parsed;
-    NEMI_TEST_CHECK(parseAppearancePattern("sedimentLight",parsed)&&parsed==AppearancePattern::SedimentLight);
-    NEMI_TEST_CHECK(parseAppearancePattern("sedimentDark",parsed)&&parsed==AppearancePattern::SedimentDark);
+    for(const auto kind:{AppearancePattern::SedimentLight,AppearancePattern::SedimentDark}){
+        MaterialProfile read;
+        NEMI_TEST_CHECK(parseMaterialProfile(nemi::Json::parse(R"({"version":1,"tileMetres":[1,1],"appearance":{"pattern":")"+
+            std::string(appearancePatternName(kind))+"\"}}"),-1,read)&&read.appearance.pattern==kind);
+    }
 }
 
 int main(){

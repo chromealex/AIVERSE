@@ -1,0 +1,138 @@
+// What the settings of single files do to a pack that is built (tools/nemibuild/FileRules.h): a file is left out, has a zstd level of its own, or its
+// picture becomes smaller or ASTC. build_files.fdg reads the settings.
+use build_files as parts
+use fs
+use pictures
+use texture_files as textures
+
+extern fn _take(to: [u8], from: ptr, bytes: long) = "memcpy"
+extern fn _give(to: ptr, from: [u8], bytes: long) = "memcpy"
+
+// The files of the pack, by their place in the list, and pictures. `size` of a file, -1 when it cannot be read; `bytes` are those of the last
+// one. `open` reads a picture of such bytes and gives width << 32 | height, 0 for none; `pixels` are its own. `room` is for the pixels of a PNG,
+// which `png` gives, "" for none. `put` takes the place of a file and gives what went wrong. `note`: a line for the user.
+struct Pack {
+	size: fn(int) -> long
+	bytes: fn() -> str
+	open: fn(str) -> long
+	pixels: fn() -> ptr
+	room: fn(int, int) -> ptr
+	png: fn() -> str
+	put: fn(int, str) -> str
+	note: fn(str)
+}
+
+struct Encoder { tool: textures.Tool, cache, dir, quality: str }
+struct Item { path, what: str, before, after: long }
+struct Made { items: [Item], left_out: [int], levels: [int] } // `levels`: a place and its level, one after another
+
+fn _digest(s: str) -> u64 {
+	var h: u64 = 0xcbf29ce484222325
+	for i in 0..len(s) { h = (h^u64(s[i]))*0x100000001b3 }
+	return h
+}
+
+fn _opened(p: Pack, bytes: str) -> pictures.Picture? {
+	let size = p.open(bytes)
+	if size==0 { return none }
+	let w = int(size>>32)
+	let h = int(size&0x7fffffff)
+	let px: [u8] = array(w*h*4, 0)
+	_take(px, p.pixels(), len(px))
+	return pictures.Picture { w: w, h: h, px: px }
+}
+
+// The picture as KTX 2.0, kept in a folder under what made it; "" when it cannot be done.
+fn _compressed(p: Pack, path, bytes: str, o: parts.Order, e: Encoder) -> str {
+	let made = $"{o.block}{o.srgb==1 ? "s" : "l"}{o.mipmaps==1 ? "m" : "-"}{o.alpha==1 ? "a" : "-"}{e.quality}|{e.tool.path}"
+	let key = _digest(bytes)^_digest(made)*0x9E3779B97F4A7C15
+	let kept = e.cache=="" ? "" : e.cache+"/"+_hex(key)+".ktx2"
+	if kept!="" {
+		if let i = fs.info(kept) {
+			if let old = fs.read(kept, 0, i.size) { if old!="" { return old } }
+		}
+	}
+	if let px = _opened(p, bytes) {
+		let wish = textures.Wish { block: o.block, srgb: o.srgb==1, mipmaps: o.mipmaps==1, alpha: o.alpha==1, careful: false, normal: false, quality: e.quality }
+		if let file = textures.astc_file(e.tool, px.px, px.w, px.h, wish, e.dir) {
+			if kept!="" {
+				if let _ = fs.make_dir(e.cache) { let _ = fs.write(kept, file) }
+			}
+			return file
+		} else why {
+			p.note(path+": ASTC: "+why+" — оставлен PNG")
+		}
+	} else {
+		p.note(path+": не удалось прочитать картинку для ASTC, оставлена как есть")
+	}
+	return ""
+}
+
+fn _hex(n: u64) -> str {
+	let out: [u8] = array(16, 0)
+	for i in 0..16 { out[i] = "0123456789abcdef"[int(n>>(60-4*i)&15)] }
+	return str(out)
+}
+
+// `encoder`: none when the build makes no ASTC.
+fn apply(p: Pack, paths: [str], orders: [parts.Order], encoder: Encoder?) -> Made! {
+	let made = Made { items: [], left_out: [], levels: [] }
+	var warned = false
+	for i in 0..len(orders) {
+		let path = paths[i]
+		let o = orders[i]
+		if o.excluded==1 {
+			push(made.items, Item { path: path, what: "исключён", before: max(long(0), p.size(i)), after: 0 })
+			push(made.left_out, i)
+			continue
+		}
+		if o.level>=0 {
+			push(made.levels, i)
+			push(made.levels, o.level)
+		}
+		if o.fixed==1 { p.note(path+": спрайт-лист или атлас тайлов (кадры в пикселях) — размер и формат не меняются") }
+		if o.resize==0&&o.block==0 { continue }
+		let before = p.size(i)
+		if before<0 { continue }
+		var bytes = p.bytes()
+		var what = ""
+		if o.resize==1 {
+			if let px = _opened(p, bytes) {
+				let to = parts.shrunk(px.w, px.h, o)
+				if to.w<px.w||to.h<px.h {
+					let out = pictures.shrunk(px, to.w, to.h)
+					_give(p.room(to.w, to.h), out, len(out))
+					bytes = p.png()
+					if bytes=="" { fail(path+": PNG encode failed") }
+					what = $"{px.w}×{px.h} → {to.w}×{to.h}"
+				}
+			} else {
+				p.note(path+": не удалось прочитать картинку, оставлена как есть")
+				continue
+			}
+		}
+		if o.block!=0 {
+			var file = ""
+			if let e = encoder {
+				if e.tool.path!="" { file = _compressed(p, path, bytes, o, e) }
+			}
+			if !_has_tool(encoder) {
+				if !warned { p.note("ASTC: astcenc не найден (NEMI_ASTCENC, ~/.nemi/toolchains/astcenc, PATH) — текстуры остаются PNG") }
+				warned = true
+			} else if file!="" {
+				bytes = file
+				what += $"{what=="" ? "" : ", "}ASTC {o.block==6 ? "6x6" : "4x4"}{o.srgb==1 ? " sRGB" : " linear"}{o.mipmaps==1 ? " + mips" : ""}"
+			}
+		}
+		if what=="" { continue }
+		let wrong = p.put(i, bytes)
+		if wrong!="" { fail(wrong) }
+		push(made.items, Item { path: path, what: what, before: before, after: len(bytes) })
+	}
+	return made
+}
+
+fn _has_tool(e: Encoder?) -> bool {
+	if let x = e { return x.tool.path!="" }
+	return false
+}

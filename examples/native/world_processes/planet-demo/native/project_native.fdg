@@ -1,0 +1,13 @@
+// Default project. The explicit physics installer is a separate build input.
+use game/match_run as run
+use game/native
+use game/pools
+use game/process_demo as demo
+use game/process_module
+use game/rule_scripts
+use game_data as data
+
+fn handles(id: str) -> bool = id==process_module.ID
+
+fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int) -> native.Entry! =
+	demo.install(r,s,id,cfg,map_,placed,command,none)

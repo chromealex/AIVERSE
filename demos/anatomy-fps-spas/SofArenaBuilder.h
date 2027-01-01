@@ -3,6 +3,7 @@
 // ground apron, 4-bay props (delegated to SofArenaBayStructures), RuntimeBuildingGenerator
 // industrial warehouses, and TerraWeaveArbor botanical trees.
 
+#include "EmbeddedAnatomyPresets.h"
 #include "SofArenaBayStructures.h"
 #include "engine/buildings/BuildingMaterialAssets.h"
 #include "engine/render/TerraWeaveModelAdapter.h"
@@ -30,55 +31,16 @@ struct SofArenaBuilder final {
         buildTerraWeaveTrees(device, out);
     }
 
-    static void appendBoxToModel(render::Model& model, int materialIndex,
-                                 render::float3 center, render::float3 size, float uvTile = 1.0f) {
-        const uint32_t firstV = static_cast<uint32_t>(model.vertices.size());
-        const uint32_t firstI = static_cast<uint32_t>(model.indices.size());
-        SofMaterialBoxBatcher::emitBoxGeometry(model.vertices, model.indices, center, size, uvTile);
-        render::Primitive prim;
-        prim.material = materialIndex;
-        prim.firstVertex = firstV;
-        prim.vertexCount = static_cast<uint32_t>(model.vertices.size()) - firstV;
-        prim.firstIndex = firstI;
-        prim.indexCount = static_cast<uint32_t>(model.indices.size()) - firstI;
-        model.meshes[0].primitives.push_back(prim);
-    }
-
 private:
     static void buildGroundModel(gfx::Device& device, SofArenaSceneData& out) {
-        using namespace render;
-        out.groundModel = std::make_unique<Model>();
-        out.groundModel->path = "sof-arena/ground";
-        out.groundModel->batching.autoLod = false;
-        out.groundModel->meshes.push_back({"ground"});
-        out.groundModel->images.push_back(SofArenaTextures::makeAsphaltTexture(256));
-        out.groundModel->images.push_back(SofArenaTextures::makeGrassTexture(128));
-
-        Material asphalt;
-        asphalt.name = "sof.asphalt"; asphalt.baseColor = {1, 1, 1, 1}; asphalt.roughness = 0.86f; asphalt.baseTex = 0;
-        out.groundModel->materials.push_back(asphalt);
-        Material grass;
-        grass.name = "sof.grass"; grass.baseColor = {1, 1, 1, 1}; grass.roughness = 0.92f; grass.baseTex = 1;
-        out.groundModel->materials.push_back(grass);
-
-        SofMaterialBoxBatcher batcher;
-        batcher.add(0, {0.0f, -0.10f, 1.0f},   {36.0f, 0.20f, 34.0f},  0.22f);
-        batcher.add(1, {0.0f, -0.14f, 2.0f},   {120.0f, 0.20f, 120.0f}, 0.14f);
-        batcher.add(1, {-13.5f, 0.03f, 13.5f}, {4.2f, 0.06f, 4.2f},    0.40f);
-        batcher.add(1, { 13.5f, 0.03f, 13.5f}, {4.2f, 0.06f, 4.2f},    0.40f);
-        batcher.add(1, {-13.8f, 0.03f, -11.2f},{3.8f, 0.06f, 4.0f},    0.40f);
-        batcher.add(1, { 13.8f, 0.03f, -11.2f},{3.8f, 0.06f, 4.0f},    0.40f);
-        batcher.flushToModel(*out.groundModel);
-
-        Node root;
-        root.name = "ground";
-        root.mesh = 0;
-        out.groundModel->nodes.push_back(root);
-        for (const auto& p : out.groundModel->meshes[0].primitives) {
-            generateTangents(out.groundModel->vertices, out.groundModel->indices, p.firstIndex, p.indexCount);
-        }
+        out.groundModel = SofArenaBayStructures::yardModel("ground", [](int id) -> SofArenaBayStructures::Look {
+            if (id == 0) return {"sof.asphalt", {1, 1, 1, 1}, 0.0f, 0.86f, 0};
+            return {"sof.grass", {1, 1, 1, 1}, 0.0f, 0.92f, 1};
+        });
+        out.groundModel->images.push_back(SofArenaBayStructures::picture("asphalt", 256));
+        out.groundModel->images.push_back(SofArenaBayStructures::picture("grass", 128));
         out.groundModel->finalize();
-        (void)uploadModel(device, *out.groundModel);
+        (void)render::uploadModel(device, *out.groundModel);
     }
 
     static std::string readTextFile(const std::filesystem::path& path) {
@@ -89,34 +51,12 @@ private:
         return ss.str();
     }
 
-    static std::string embeddedIndustrialStyleJson() {
-        return R"({
-  "id": "industrial-steel",
-  "name": "Industrial Tactical Warehouse",
-  "materials": {
-    "hull":     {"color": [0.46, 0.50, 0.54], "metallic": 0.42, "roughness": 0.52, "surfacePattern": "corrugated", "surfaceSeed": 7101, "uvScale": [0.95, 0.95], "normalScale": 0.9, "occlusionStrength": 1},
-    "steel":    {"color": [0.22, 0.25, 0.29], "metallic": 0.78, "roughness": 0.42, "surfacePattern": "metal",      "surfaceSeed": 7102, "uvScale": [1.0, 1.0],   "normalScale": 0.6, "occlusionStrength": 1},
-    "concrete": {"color": [0.48, 0.48, 0.46], "metallic": 0.04, "roughness": 0.86, "surfacePattern": "concrete",   "surfaceSeed": 7104, "uvScale": [0.75, 0.75], "normalScale": 0.85,"occlusionStrength": 1},
-    "trim":     {"color": [0.16, 0.18, 0.20], "metallic": 0.72, "roughness": 0.44, "surfacePattern": "metal",      "surfaceSeed": 7106, "uvScale": [2.0, 2.0],   "normalScale": 0.6, "occlusionStrength": 1},
-    "deck":     {"color": [0.30, 0.34, 0.39], "metallic": 0.55, "roughness": 0.50, "surfacePattern": "corrugated", "surfaceSeed": 7108, "uvScale": [1.0, 1.0],   "normalScale": 0.9, "occlusionStrength": 1},
-    "glass":    {"color": [0.14, 0.21, 0.26], "metallic": 0.18, "roughness": 0.14, "surfacePattern": "glass",      "surfaceSeed": 7109, "uvScale": [2.0, 2.0],   "normalScale": 0.4, "occlusionStrength": 1},
-    "glassLit": {"color": [0.58, 0.62, 0.55], "metallic": 0.10, "roughness": 0.18, "surfacePattern": "glass",      "surfaceSeed": 7110, "uvScale": [2.0, 2.0],   "normalScale": 0.4, "occlusionStrength": 1, "emissive": [0.90, 0.86, 0.66], "emissiveStrength": 1.1}
-  },
-  "palette": { "shell": "hull", "roof": "deck", "trim": "trim", "accent": "steel", "base": "concrete", "glass": "glass", "glassLit": "glassLit", "door": "steel" },
-  "functions": {
-    "workshop":   {"size": [18, 12], "height": [7.5, 9.0], "massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 1.8, "bands": 2, "door": {"width": 0.22, "height": 0.55, "count": 1}, "pad": 0.4, "body": "shed",  "facadeBay": 6.0, "facadeStorey": 3.8, "glazingFraction": 0.65, "profileRoofScale": 0.75},
-    "hall":       {"size": [22, 14], "height": [9.0, 11.0],"massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 2.4, "bands": 2, "door": {"width": 0.18, "height": 0.50, "count": 2}, "pad": 0.4, "body": "gable", "facadeBay": 6.0, "facadeStorey": 4.2, "glazingFraction": 0.70, "profileRoofScale": 0.85},
-    "watchtower": {"size": [8, 8],   "height": [11.5,13.5],"massing": "bastion", "taper": 0, "chamfer": 0.08, "roofRise": 0.6, "bands": 3, "door": {"width": 0.24, "height": 0.26, "count": 1}, "pad": 0.6, "body": "flat",  "facadeBay": 4.0, "facadeStorey": 3.6, "glazingFraction": 0.60, "profileRoofScale": 0.60}
-  }
-})";
-    }
-
     static void buildProceduralBuildings(gfx::Device& device, const std::string& stylesDir, SofArenaSceneData& out) {
         using namespace lib::systems;
         RuntimeBuildingGenerator gen;
         std::string err;
         std::string styleJson = stylesDir.empty() ? std::string{} : readTextFile(std::filesystem::path(stylesDir) / "industrial-steel.json");
-        if (styleJson.empty() || !gen.registerStyleJson(styleJson, &err)) (void)gen.registerStyleJson(embeddedIndustrialStyleJson(), &err);
+        if (styleJson.empty() || !gen.registerStyleJson(styleJson, &err)) (void)gen.registerStyleJson(embeddedText(files::industrial_steel), &err);
 
         bool hasModern = false;
         if (!stylesDir.empty()) {
@@ -167,8 +107,8 @@ private:
                 model = makeArborModel(preset->profile, kSpecies[i].seed, fb);
             }
             if (!model) continue;
-            model->images.push_back(SofArenaTextures::makeBarkTexture(128));
-            model->images.push_back(SofArenaTextures::makeFoliageCutoutTexture(128, kSpecies[i].conifer, 900u + uint32_t(i) * 31u));
+            model->images.push_back(SofArenaBayStructures::picture("bark", 128));
+            model->images.push_back(SofArenaBayStructures::picture(kSpecies[i].conifer ? "needles" : "leaves", 128, 900u + uint32_t(i) * 31u));
             if (model->materials.size() >= 2) {
                 model->materials[0].baseColor = {1, 1, 1, 1}; model->materials[0].baseTex = 0; model->materials[0].roughness = 0.90f;
                 model->materials[1].baseColor = {1, 1, 1, 1}; model->materials[1].baseTex = 1;

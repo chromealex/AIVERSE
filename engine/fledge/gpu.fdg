@@ -1,0 +1,648 @@
+// A graphics device for code in Fledge: buffers, computing, reads, time. Pictures and drawing are in gpu_draw.fdg, ray tracing in
+// gpu_rays.fdg. What an operation does and when it may be called is written at gfx::Device in engine/gfx/Gfx.h: the names are the same.
+// C++ gives the device as a `ptr`, see engine/compute/fledge/DeviceDoor.h. Ids are 0 for nothing.
+link "gpu.c"
+
+extern fn ask(door: ptr, op: int, a, b: long) -> long = "nemi_gpu_ask"
+extern fn row(door: ptr, op: int, a, b: long, row: [long]) -> long = "nemi_gpu_row"
+extern fn _bytes(door: ptr, op: int, a, b: long, data: [u8], bytes: long) -> long = "nemi_gpu_data"
+extern fn _words(door: ptr, op: int, a, b: long, data: [u32], bytes: long) -> long = "nemi_gpu_data"
+extern fn _floats(door: ptr, op: int, a, b: long, data: [f32], bytes: long) -> long = "nemi_gpu_data"
+extern fn data_at(door: ptr, op: int, a, b: long, data: ptr, bytes: long) -> long = "nemi_gpu_data" // from an address inside an array
+extern fn word_uniforms(door: ptr, op, slot: int, data: [u32], bytes: long) -> long = "nemi_gpu_uniforms"
+extern fn float_uniforms(door: ptr, op, slot: int, data: [f32], bytes: long) -> long = "nemi_gpu_uniforms"
+extern fn answer(door: ptr, op: int, a, b: long, to: [long], bytes: long) -> long = "nemi_gpu_data"
+extern fn _ints(door: ptr, op: int, a, b: long, data: [int], bytes: long) -> long = "nemi_gpu_data"
+extern fn make(door: ptr, op: int, a: long, row: [long], none: ptr, bytes: long, label: str) -> long = "nemi_gpu_make"
+extern fn make_of(door: ptr, op: int, a: long, row: [long], data: [u8], bytes: long, label: str) -> long = "nemi_gpu_make"
+extern fn _make_words(door: ptr, op: int, a: long, row: [long], data: [u32], bytes: long, label: str) -> long = "nemi_gpu_make"
+extern fn _make_floats(door: ptr, op: int, a: long, row: [long], data: [f32], bytes: long, label: str) -> long = "nemi_gpu_make"
+extern fn sources(door: ptr, op: int, row: [long], label, a, b, c, d, e: str) -> long = "nemi_gpu_shader"
+extern fn _text(door: ptr, op: int) -> str = "nemi_gpu_text"
+extern fn bits(x: f32) -> long = "nemi_gpu_bits" // of a float, for a row or for uniforms of [u32]
+extern fn number(bits: long) -> f32 = "nemi_gpu_float"
+extern fn address(p: ptr) -> long = "nemi_gpu_address"
+extern fn nothing() -> ptr = "nemi_gpu_none"
+extern fn pointer(address: long) -> ptr = "nemi_gpu_pointer"
+// Where a part of an array lies, `from` bytes after its start: for data that goes to the device without a copy.
+extern fn inside(a: [u8], from: long) -> ptr = "fdg_c_offset"
+extern fn copy(to, from: ptr, n: long) = "memcpy"
+extern fn inside_ints(a: [int], from: long) -> ptr = "fdg_c_offset"
+extern fn inside_floats(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn inside_longs(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// The order is that of the enum in engine/compute/fledge/DeviceDoor.cpp.
+const CREATE_BUFFER = 0
+const UPDATE_BUFFER = 1
+const UPDATE_SHARED = 2
+const UPDATE_STORAGE = 3
+const COPY_STORAGE = 4
+const DESTROY_BUFFER = 5
+const BUFFER_INFO = 6
+const BUFFER_STATS = 7
+const BUFFER_ADDRESS = 8
+const CREATE_KERNEL = 9
+const CREATE_COMPUTE = 10
+const DESTROY_COMPUTE = 11
+const BEGIN_COMPUTE = 12
+const COMPUTE_BUFFER = 13
+const COMPUTE_GEOMETRY = 14
+const COMPUTE_TEXTURE = 15
+const COMPUTE_IMAGE = 16
+const COMPUTE_UNIFORMS = 17
+const DISPATCH = 18
+const DISPATCH_INDIRECT = 19
+const END_COMPUTE = 20
+const READABLE = 21
+const USE_BUFFERS = 22
+const READ_NOW = 23
+const READ_BUFFER = 24
+const READ_TEXTURE = 25
+const READ_COLOR = 26
+const READ_DEPTH = 27
+const READ_PIXEL = 28
+const READ_DEPTH_PIXEL = 29
+const READ_CAPTURE = 30
+const CAPTURE_FRAME = 31
+const READ_SIZE = 32
+const READ_TAKE = 33
+const BEGIN_FRAME = 34
+const BEGIN_OFFSCREEN = 35
+const END_FRAME = 36
+const STATE = 37
+const CAN = 38
+const FACT = 39
+const NAME = 40
+const LAST_ERROR = 41
+const WAIT = 42
+const BEGIN_RETIREMENT = 43
+const RETIREMENT = 44
+const END_RETIREMENT = 45
+const TIME_FRAME = 46
+const BEGIN_SCOPE = 47
+const END_SCOPE = 48
+const TAKE_TIMES = 49
+const SWITCH = 50
+
+// BufferType
+const VERTEX = 0
+const INDEX = 1
+const STORAGE = 2
+const INDIRECT = 3
+
+// What a buffer is for, added up.
+const DYNAMIC = 1 // written in frames
+const SNAPSHOTS = 2 // draws before an update see what was there
+const DISCARD = 4 // an update from 0 gives everything that is read later
+
+struct Gpu {
+	door: ptr
+}
+
+struct BufferInfo {
+	bytes: long
+	versions: long
+	storage: bool // a kernel can take all of it
+}
+
+struct Time {
+	tag: long
+	ms: f64
+	valid: bool
+}
+
+// Numbers of C as an array of their own. An object with state takes `ptr` and a count rather than arrays: each array that crosses the
+// border leaves 16 bytes in the memory of the object, for each call.
+fn bytes_at(p: ptr, n: int) -> [u8] {
+	let a: [u8] = array(n, 0)
+	if n>0 { copy(inside(a, 0), p, n) }
+	return a
+}
+
+fn floats_at(p: ptr, n: int) -> [f32] {
+	let a: [f32] = array(n, 0.0)
+	if n>0 { copy(inside_floats(a, 0), p, 4*long(n)) }
+	return a
+}
+
+fn longs_at(p: ptr, n: int) -> [long] {
+	let a: [long] = array(n, 0)
+	if n>0 { copy(inside_longs(a, 0), p, 8*long(n)) }
+	return a
+}
+
+fn yes(v: bool) -> long {
+	return v ? 1 : 0
+}
+
+fn pair(low, high: long) -> long {
+	return low&0xFFFFFFFF|high<<32
+}
+
+// ---- buffers
+
+fn create_buffer(g: Gpu, kind: int, bytes: long, flags: int, label: str) -> int {
+	return int(make(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), bytes], nothing(), 0, label))
+}
+
+fn create_bytes(g: Gpu, kind: int, data: [u8], flags: int, label: str) -> int {
+	let n = long(len(data))
+	return int(make_of(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), n], data, n, label))
+}
+
+fn create_words(g: Gpu, kind: int, data: [u32], flags: int, label: str) -> int {
+	let n = 4*long(len(data))
+	return int(_make_words(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), n], data, n, label))
+}
+
+fn create_floats(g: Gpu, kind: int, data: [f32], flags: int, label: str) -> int {
+	let n = 4*long(len(data))
+	return int(_make_floats(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), n], data, n, label))
+}
+
+fn create_buffer_at(g: Gpu, kind: int, data: ptr, bytes: long, flags: int, label: str) -> int {
+	return int(make(g.door, CREATE_BUFFER, 0, [long(kind), long(flags), bytes], data, bytes, label))
+}
+
+fn destroy_buffer(g: Gpu, buffer: int) {
+	ask(g.door, DESTROY_BUFFER, buffer, 0)
+}
+
+// `n` is how many items of the array to take, `at` where they go in bytes. A dynamic buffer grows if it has to.
+fn update_bytes(g: Gpu, buffer: int, data: [u8], n, at: long) {
+	assert n<=long(len(data))
+	_bytes(g.door, UPDATE_BUFFER, buffer, at, data, n)
+}
+
+fn update_words(g: Gpu, buffer: int, data: [u32], n, at: long) {
+	assert n<=long(len(data))
+	_words(g.door, UPDATE_BUFFER, buffer, at, data, 4*n)
+}
+
+fn update_floats(g: Gpu, buffer: int, data: [f32], n, at: long) {
+	assert n<=long(len(data))
+	_floats(g.door, UPDATE_BUFFER, buffer, at, data, 4*n)
+}
+
+// The same with an answer: whether the copy was written down. For geometry that many share, and for storage buffers.
+fn update_shared(g: Gpu, buffer: int, data: [u8], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _bytes(g.door, UPDATE_SHARED, buffer, at, data, n)!=0
+}
+
+fn update_shared_words(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _words(g.door, UPDATE_SHARED, buffer, at, data, 4*n)!=0
+}
+
+fn update_storage(g: Gpu, buffer: int, data: [u32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _words(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0
+}
+
+fn update_storage_floats(g: Gpu, buffer: int, data: [f32], n, at: long) -> bool {
+	assert n<=long(len(data))
+	return _floats(g.door, UPDATE_STORAGE, buffer, at, data, 4*n)!=0
+}
+
+fn update_storage_at(g: Gpu, buffer: int, data: ptr, bytes, at: long) -> bool {
+	return data_at(g.door, UPDATE_STORAGE, buffer, at, data, bytes)!=0
+}
+
+fn copy_storage(g: Gpu, from, to: int, bytes, from_at, to_at: long) -> bool {
+	return row(g.door, COPY_STORAGE, from, to, [bytes, from_at, to_at])!=0
+}
+
+fn buffer_info(g: Gpu, buffer: int) -> BufferInfo? {
+	let to: [long] = [0, 0, 0]
+	if answer(g.door, BUFFER_INFO, buffer, 0, to, 24)==0 { return none }
+	return BufferInfo { bytes: to[0], versions: to[1], storage: to[2]!=0 }
+}
+
+// Whether a kernel can take the buffer whole and it has at least so many bytes.
+fn fits(g: Gpu, buffer: int, bytes: long) -> bool {
+	if buffer==0 { return false }
+	if let i = buffer_info(g, buffer) { return i.storage&&i.bytes>=bytes }
+	return false
+}
+
+// Calls, bytes asked for, bytes written, bytes of the copy on the CPU, compared, skipped, kept from before, allocations, used again,
+// bytes held, bytes held on the CPU; empty where the device does not count.
+fn buffer_stats(g: Gpu, buffer: int) -> [long] {
+	let to: [long] = array(11, 0)
+	return answer(g.door, BUFFER_STATS, buffer, 0, to, 88)!=0 ? to : []
+}
+
+fn buffer_address(g: Gpu, buffer: int) -> long {
+	return ask(g.door, BUFFER_ADDRESS, buffer, 0)
+}
+
+// ---- computing
+
+// Of a kernel that tools/fledge/shaders.py made: `kernel` is a compute::Kernel, compiled as compute::createPipeline does.
+const PLAIN = 0
+const VERTICES = 1 // a draw or a ray tracing structure reads what it writes
+const PICTURES = 2 // compute::createPortablePicturePipeline
+
+fn create_kernel(g: Gpu, kernel: ptr, kind: int, label: str) -> int {
+	return int(make(g.door, CREATE_KERNEL, address(kernel), [long(kind)], nothing(), 0, label))
+}
+
+// Of texts: what ComputeDesc says.
+struct ComputeDesc {
+	metal: str
+	glsl: str
+	label: str
+	layout: int // VulkanComputeLayout
+	group_x: int
+	group_y: int
+	sampled: int // texture slots on Vulkan
+	storage_slots: int
+	table: int // textures of a table without bindings
+	gles: bool // runs on OpenGL ES 3.1 too
+	gles_buffers: int // logical slots, as bits
+	gles_sampled: int
+	gles_image: bool // writes a picture of rgba16f
+	writes_vertices: bool
+}
+
+fn compute_desc(metal, glsl, label: str) -> ComputeDesc {
+	return ComputeDesc { metal, glsl, label, layout: 0, group_x: 64, group_y: 1, sampled: 8, storage_slots: 19, table: 0, gles: false, gles_buffers: 0, gles_sampled: 0, gles_image: false, writes_vertices: false }
+}
+
+fn create_compute(g: Gpu, d: ComputeDesc) -> int {
+	let cells: [long] = [d.layout, d.group_x, d.group_y, d.sampled, d.storage_slots, d.table, yes(d.gles), d.gles_buffers, d.gles_sampled, yes(d.gles_image), yes(d.writes_vertices)]
+	return int(sources(g.door, CREATE_COMPUTE, cells, d.label, d.metal, d.glsl, "", "", ""))
+}
+
+fn destroy_compute(g: Gpu, kernel: int) {
+	ask(g.door, DESTROY_COMPUTE, kernel, 0)
+}
+
+fn begin_compute(g: Gpu, kernel: int) -> bool {
+	return ask(g.door, BEGIN_COMPUTE, kernel, 0)!=0
+}
+
+fn compute_buffer(g: Gpu, slot, buffer: int) {
+	ask(g.door, COMPUTE_BUFFER, slot, buffer)
+}
+
+// Only read: vertices or indices. `now`: a buffer that changes, as a draw at this point would read it.
+fn compute_geometry(g: Gpu, slot, buffer: int, now: bool) -> bool {
+	return ask(g.door, COMPUTE_GEOMETRY, pair(slot, yes(now)), buffer)!=0
+}
+
+fn compute_texture(g: Gpu, slot, texture: int) {
+	ask(g.door, COMPUTE_TEXTURE, slot, texture)
+}
+
+fn compute_image(g: Gpu, slot, texture: int) -> bool {
+	return ask(g.door, COMPUTE_IMAGE, slot, texture)!=0
+}
+
+fn compute_words(g: Gpu, data: [u32]) {
+	word_uniforms(g.door, COMPUTE_UNIFORMS, 0, data, 4*long(len(data)))
+}
+
+fn compute_floats(g: Gpu, data: [f32]) {
+	float_uniforms(g.door, COMPUTE_UNIFORMS, 0, data, 4*long(len(data)))
+}
+
+// In threads. False when it could not be written down.
+fn dispatch(g: Gpu, x, y: long) -> bool {
+	return ask(g.door, DISPATCH, x, y)!=0
+}
+
+// The three numbers of groups are in a buffer.
+fn dispatch_indirect(g: Gpu, buffer: int, at: long) -> bool {
+	return ask(g.door, DISPATCH_INDIRECT, buffer, at)!=0
+}
+
+fn end_compute(g: Gpu) {
+	ask(g.door, END_COMPUTE, 0, 0)
+}
+
+// One kernel over some buffers, from slot 0 on, with numbers at the place for uniforms.
+fn run(g: Gpu, kernel: int, buffers: [int], numbers: [u32], x, y: long) -> bool {
+	if !begin_compute(g, kernel) { return false }
+	for i in 0..len(buffers) { compute_buffer(g, i, buffers[i]) }
+	if len(numbers)>0 { compute_words(g, numbers) }
+	let ok = dispatch(g, x, y)
+	end_compute(g)
+	return ok
+}
+
+const GEOMETRY = 0
+const VERTEX_STREAM = 1
+const INDEX_STREAM = 2
+
+// Whether a kernel can read the buffer as one of these.
+fn readable(g: Gpu, buffer, how: int) -> bool {
+	return ask(g.door, READABLE, buffer, how)!=0
+}
+
+// Buffers that a kernel reads only through their addresses.
+fn use_buffers(g: Gpu, buffers: [u32]) -> bool {
+	return _words(g.door, USE_BUFFERS, len(buffers), 0, buffers, 4*long(len(buffers)))!=0
+}
+
+// ---- reads
+// Between frames `now` waits for the GPU. The others give a ticket, 0 if the device refuses; `ready` says what became of it: -1 not
+// yet, 0 it failed, else bytes. Taking them ends the ticket, `drop` does so without them.
+
+fn now(g: Gpu, buffer: int, to: [u32]) -> bool {
+	return _words(g.door, READ_NOW, buffer, 0, to, 4*long(len(to)))!=0
+}
+
+fn now_floats(g: Gpu, buffer: int, to: [f32]) -> bool {
+	return _floats(g.door, READ_NOW, buffer, 0, to, 4*long(len(to)))!=0
+}
+
+fn read_buffer(g: Gpu, buffer: int, at, bytes: long) -> long {
+	return ask(g.door, READ_BUFFER, pair(buffer, bytes), at)
+}
+
+fn read_texture(g: Gpu, texture, level, layer: int) -> long {
+	return ask(g.door, READ_TEXTURE, texture, pair(level, layer))
+}
+
+fn read_color(g: Gpu, texture: int) -> long {
+	return ask(g.door, READ_COLOR, texture, 0)
+}
+
+fn read_depth(g: Gpu, texture: int) -> long {
+	return ask(g.door, READ_DEPTH, texture, 0)
+}
+
+// Four bytes, RGBA.
+fn read_pixel(g: Gpu, texture, x, y: int) -> long {
+	return ask(g.door, READ_PIXEL, texture, pair(x, y))
+}
+
+// One f32 from 0 to 1; texture 0 is the depth of the screen.
+fn read_depth_pixel(g: Gpu, texture, x, y: int) -> long {
+	return ask(g.door, READ_DEPTH_PIXEL, texture, pair(x, y))
+}
+
+fn read_capture(g: Gpu, texture: int) -> long {
+	return ask(g.door, READ_CAPTURE, texture, 0)
+}
+
+// The next frame as it is shown.
+fn capture_frame(g: Gpu) -> long {
+	return ask(g.door, CAPTURE_FRAME, 0, 0)
+}
+
+struct Reading {
+	bytes: long
+	width: int // of a picture
+	height: int
+	format: int
+	frame: long // of a captured frame, where the device knows it
+}
+
+fn ready(g: Gpu, ticket: long) -> long {
+	return ask(g.door, READ_SIZE, ticket, 0)
+}
+
+fn reading(g: Gpu, ticket: long) -> Reading {
+	let to: [long] = [0, 0, 0, 0]
+	let bytes = answer(g.door, READ_SIZE, ticket, 0, to, 32)
+	return Reading { bytes, width: int(to[0]), height: int(to[1]), format: int(to[2]), frame: to[3] }
+}
+
+fn take(g: Gpu, ticket: long) -> [u8] {
+	let to: [u8] = array(int(max(ready(g, ticket), 0)), 0)
+	_bytes(g.door, READ_TAKE, ticket, 0, to, len(to))
+	return to
+}
+
+fn take_words(g: Gpu, ticket: long) -> [u32] {
+	let to: [u32] = array(int(max(ready(g, ticket), 0)/4), 0)
+	_words(g.door, READ_TAKE, ticket, 0, to, 4*long(len(to)))
+	return to
+}
+
+fn take_floats(g: Gpu, ticket: long) -> [f32] {
+	let to: [f32] = array(int(max(ready(g, ticket), 0)/4), 0.0)
+	_floats(g.door, READ_TAKE, ticket, 0, to, 4*long(len(to)))
+	return to
+}
+
+// The first bytes into an array of the caller; false if there are fewer.
+fn take_into(g: Gpu, ticket: long, to: [u32]) -> bool {
+	let n = 4*long(len(to))
+	let ok = ready(g, ticket)>=n
+	_words(g.door, READ_TAKE, ticket, 0, to, ok ? n : 0)
+	return ok
+}
+
+// `n` numbers from the place `from` on, which have to be there. The ticket stays: `drop` it at the end.
+fn take_part(g: Gpu, ticket, from: long, to: [int], n: int) {
+	assert n<=len(to)
+	_ints(g.door, READ_TAKE, ticket, 1+4*from, to, 4*long(n))
+}
+
+fn drop(g: Gpu, ticket: long) {
+	ask(g.door, READ_TAKE, ticket, 0)
+}
+
+// ---- frames and what the device says
+
+fn begin_frame(g: Gpu, width, height: int) {
+	ask(g.door, BEGIN_FRAME, width, height)
+}
+
+fn begin_offscreen(g: Gpu) -> bool {
+	return ask(g.door, BEGIN_OFFSCREEN, 0, 0)!=0
+}
+
+fn end_frame(g: Gpu) {
+	ask(g.door, END_FRAME, 0, 0)
+}
+
+fn healthy(g: Gpu) -> bool {
+	return ask(g.door, STATE, 0, 0)!=0
+}
+
+// The number of the frame, 0 outside of one; and up to which one the GPU is done.
+fn frame(g: Gpu) -> long {
+	return ask(g.door, STATE, 1, 0)
+}
+
+fn done_frame(g: Gpu) -> long {
+	return ask(g.door, STATE, 2, 0)
+}
+
+fn fence(g: Gpu) -> long {
+	return ask(g.door, STATE, 3, 0)
+}
+
+fn done_fence(g: Gpu) -> long {
+	return ask(g.door, STATE, 4, 0)
+}
+
+fn dispatched(g: Gpu) -> bool {
+	return ask(g.door, STATE, 5, 0)!=0
+}
+
+fn can_update_shared(g: Gpu) -> bool {
+	return ask(g.door, STATE, 6, 0)!=0
+}
+
+fn gpu_frame_ms(g: Gpu) -> f32 {
+	return number(ask(g.door, STATE, 7, 0))
+}
+
+// Screen as this frame draws it.
+fn width(g: Gpu) -> int {
+	return int(ask(g.door, STATE, 8, 0))
+}
+
+fn height(g: Gpu) -> int {
+	return int(ask(g.door, STATE, 9, 0))
+}
+
+// What a device can do: the functions `supports...` of gfx::Device.
+const COMPUTE = 0
+const RESIDENT_COMPUTE = 1 // results stay on the GPU or come back by ticket
+const STORAGE_UNIFORMS = 2 // a: storage buffers of a kernel
+const PUSH_CONSTANTS = 3 // a: buffers
+const GLES_RESOURCES = 4 // a: buffers, b: textures
+const COMPUTE_INDIRECT = 5
+const GEOMETRY_READ = 6
+const STORAGE_COPY = 7
+const STORAGE_TO_TEXTURE = 8
+const HDR_MIPS = 9 // a: format
+const FORMAT = 10 // a: format
+const DIMENSION = 11 // a: dimension
+const STORAGE_TEXTURE = 12 // a: format, b: dimension
+const TEXTURE_VIEWS = 13
+const OFFSCREEN_FRAMES = 14
+const TARGET_PASSES = 15
+const DEPTH_ATLAS = 16
+const DEPTH_REPLAY = 17
+const MULTI_DRAW = 18
+const GPU_DRAWS = 19 // arguments of a draw from a kernel
+const MESHLETS = 20
+const RAYS = 21
+const TABLES = 22
+const ICB = 23 // draws written down by a kernel
+const SLICED_WARMUP = 24
+const DEFERRED_SHADERS = 25
+
+fn can(g: Gpu, what: int) -> bool {
+	return ask(g.door, CAN, what, 0)!=0
+}
+
+fn can_with(g: Gpu, what, a, b: int) -> bool {
+	return ask(g.door, CAN, what, pair(a, b))!=0
+}
+
+// Numbers that stay as they are.
+const BACKEND = 0
+const CLIP_FROM_ZERO = 1 // depth from 0 to 1, not from -1
+const TARGET_FLIPS = 2 // v of a target grows downwards
+const EXECUTION = 3 // GpuExecutionKind
+const FRAGMENT_TEXTURES = 4
+const FRAGMENT_SAMPLERS = 5
+const UNIFORM_BYTES = 6
+const TABLE_TEXTURES = 7
+const RAY_HARDWARE = 8
+const RAY_INSTANCES = 9
+const RAY_TRIANGLES = 10
+const RAY_GEOMETRIES = 11
+const RAY_ALIGN = 12
+const RAY_COMPACTS = 13
+const RAY_REFITS = 14
+
+// Backend
+const METAL = 0
+const GLES = 1
+const GL = 2
+const VULKAN = 3
+const CPU = 4
+const D3D9 = 5
+const D3D11 = 6
+const WEBGPU = 7
+
+fn fact(g: Gpu, what: int) -> long {
+	return ask(g.door, FACT, what, 0)
+}
+
+fn name(g: Gpu) -> str {
+	return _text(g.door, NAME)
+}
+
+fn last_error(g: Gpu) -> str {
+	return _text(g.door, LAST_ERROR)
+}
+
+// ---- waiting for the GPU
+
+fn wait_idle(g: Gpu) -> bool {
+	return ask(g.door, WAIT, 0, 0)!=0
+}
+
+fn wait_submitted(g: Gpu) -> bool {
+	return ask(g.door, WAIT, 1, 0)!=0
+}
+
+fn wait_resources(g: Gpu) -> bool {
+	return ask(g.door, WAIT, 2, 0)!=0
+}
+
+const PENDING = 0
+const COMPLETE = 1
+const FAILED = 2
+
+// A mark after all work that was sent: once it is COMPLETE, nothing on the GPU uses what was retired before it.
+fn begin_retirement(g: Gpu) -> long {
+	return ask(g.door, BEGIN_RETIREMENT, 0, 0)
+}
+
+fn retirement(g: Gpu, token: long) -> int {
+	return int(ask(g.door, RETIREMENT, token, 0))
+}
+
+// `idle`: after wait_resources, also for a mark that failed.
+fn end_retirement(g: Gpu, token: long, idle: bool) {
+	ask(g.door, END_RETIREMENT, token, yes(idle))
+}
+
+// ---- time
+
+fn time_frame(g: Gpu, tag: long) -> bool {
+	return ask(g.door, TIME_FRAME, tag, 0)!=0
+}
+
+fn begin_scope(g: Gpu, tag: long) -> bool {
+	return ask(g.door, BEGIN_SCOPE, tag, 0)!=0
+}
+
+fn end_scope(g: Gpu) {
+	ask(g.door, END_SCOPE, 0, 0)
+}
+
+// What came since the last call: of scopes, or of whole frames.
+fn take_times(g: Gpu, scopes: bool) -> [Time] {
+	let out: [Time] = []
+	let to: [long] = array(3, 0)
+	while answer(g.door, TAKE_TIMES, yes(scopes), 0, to, 24)!=0 {
+		push(out, Time { tag: to[0], ms: f64(to[1])*1e-6, valid: to[2]!=0 })
+	}
+	return out
+}
+
+// ---- switches
+
+const ASYNC_VARIANTS = 0
+const SCREEN_READABLE = 1
+const DEFER_SHADERS = 2
+const BINDING_CACHE = 3
+const LOADING_WARMUP = 4 // so many links that wait; -1 ends it
+const ICB_UNIFORMS = 5
+
+fn switch_to(g: Gpu, what: int, value: long) {
+	ask(g.door, SWITCH, what, value)
+}

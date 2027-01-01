@@ -1,0 +1,84 @@
+// What stands around a place, for surfaces that shine: pictures of rooms, each on the walls of a box (engine/render/ReflectionProbes.h).
+//
+// A picture has 4 bands for more and more rough surfaces, each 128x64 texels with a rim of one.
+
+const TURN = 6.2831855
+const HALF_TURN = 3.1415927
+
+// Three rows for each of 8 rooms: lowest corner, strength; highest corner, how far it goes over into what is around; the place where the picture
+// was taken, its number. As matrices, for functions cannot take a struct with an array.
+struct Rooms {
+	head: vec4 // how many, how many pictures in a row, 1/size of the texture
+	rows_a: mat4
+	rows_b: mat4
+	rows_c: mat4
+	rows_d: mat4
+	rows_e: mat4
+	rows_f: mat4
+}
+
+struct Room {
+	light: vec3
+	share: float // 0: no room has the place
+}
+
+fn row(rooms: Rooms, i: int) -> vec4 {
+	if i<4 { return rooms.rows_a[i] }
+	if i<8 { return rooms.rows_b[i-4] }
+	if i<12 { return rooms.rows_c[i-8] }
+	if i<16 { return rooms.rows_d[i-12] }
+	if i<20 { return rooms.rows_e[i-16] }
+	return rooms.rows_f[i-20]
+}
+
+// Where a way is in a band: from one side round to it, from the top down.
+fn on_ball(way: vec3) -> vec2 { return vec2(fract(atan2(way.z, way.x)/TURN+0.5), acos(clamp(way.y, -1.0, 1.0))/HALF_TURN) }
+
+fn band(head: vec4, pictures: texture2d, pictures_sampler: sampler, way: vec3, number: float, picture: float) -> vec3 {
+	let at = on_ball(way)
+	let line = floor((picture+0.5)/head.y)
+	let texel = vec2((picture-line*head.y)*130.0+1.0+at.x*128.0, line*264.0+number*66.0+1.0+at.y*64.0)
+	return sample_level(pictures, pictures_sampler, texel*head.zw, 0.0).rgb
+}
+
+fn share_of(place, low, high: vec3, edge: float) -> float {
+	let off = length(max(max(low-place, place-high), vec3(0.0)))
+	if off<=0.0 { return 1.0 }
+	if edge<=0.0 { return 0.0 }
+	return clamp(1.0-off/edge, 0.0, 1.0)
+}
+
+fn not_zero(x: float) -> float { return select(x, select(0.000001, -0.000001, x<0.0), abs(x)<0.000001) }
+
+// From where the picture was taken to what the ray meets on the box. A rough surface sees all around, so there the box says less.
+fn way_from_picture(place, ray, low, high, taken: vec3, rough: float) -> vec3 {
+	let r = vec3(not_zero(ray.x), not_zero(ray.y), not_zero(ray.z))
+	let far = max((high-place)/r, (low-place)/r)
+	let to = place+ray*max(min(min(far.x, far.y), far.z), 0.0)-taken
+	let long = length(to)
+	let way = select(ray, to/max(long, 0.00001), long>0.00001)
+	let a = clamp(rough, 0.0, 1.0)
+	let mixed = way+(ray-way)*(a*a)
+	let size = length(mixed)
+	return select(ray, mixed/max(size, 0.000001), size>0.000001)
+}
+
+fn seen(rooms: Rooms, pictures: texture2d, pictures_sampler: sampler, place, ray: vec3, rough: float) -> Room {
+	var room = Room { light: vec3(0.0), share: 0.0 }
+	let at = clamp(rough, 0.0, 1.0)*3.0
+	let fine = floor(at)
+	for i in 0..8 {
+		if i>=int(rooms.head.x+0.5)||room.share>=1.0 { break }
+		let low = row(rooms, i*3)
+		let high = row(rooms, i*3+1)
+		let taken = row(rooms, i*3+2)
+		let w = share_of(place, low.xyz, high.xyz, high.w)*(1.0-room.share)
+		if w<=0.0 { continue }
+		let way = way_from_picture(place, ray, low.xyz, high.xyz, taken.xyz, rough)
+		let light = mix(band(rooms.head, pictures, pictures_sampler, way, fine, taken.w), band(rooms.head, pictures, pictures_sampler, way, min(fine+1.0, 3.0), taken.w), at-fine)
+		room.light += light*(low.w*w)
+		room.share += w
+	}
+	if room.share>0.0 { room.light = room.light/room.share }
+	return room
+}

@@ -16,7 +16,6 @@ bool still = false;
 float turn = 0, light = .35f;
 enum Widget { Surface, Look, Light, Turn };
 constexpr float kGap = 1.75f, kPlinth = .55f;
-constexpr uint32_t kBand[]{0xe8e2d6, 0x6ee7c0, 0xffb35c};   // the colours the page gives the three columns
 demo::float3 place(int i) { return {float(i - 1) * kGap, 0, 0}; }
 
 void look(int i) {
@@ -61,17 +60,14 @@ void frame(gfx::Device&, double dt) {
     const float a = (light - .5f) * 2.6f;              // the light goes around: relief shows in moving shine
     stage.renderer.lighting.sunDir = render::normalize(demo::float3{std::sin(a), .62f, std::cos(a)});
     ground.draw(stage, {1.02f, 1.f, .92f, 1}, {0, 0, 0, 0}, {});
-    demo::Shapes shapes;
     for (int i = 0; i < kVariants; ++i) {
         const auto at = place(i);
-        shapes.box(at + demo::float3{0, kPlinth / 2, 0}, {.98f, kPlinth, .98f}, {0x6b665f, 0, 1, .3f});
-        shapes.box(at + demo::float3{0, kPlinth - .06f, 0}, {1.0f, .05f, 1.0f}, {kBand[i], .25f}, 0, .02f);
         render::ModelDraw d;
         d.model = exhibits.model.get(); d.materials = &looks[surface][i];
         d.world = render::mat4::translate(at + demo::float3{0, kPlinth, 0}) * render::mat4::rotateY(turn);
         stage.renderer.drawModel(d);
     }
-    view.draw(stage.renderer, shapes);
+    view.draw(stage.renderer, nemi_demos_plinths(kGap, kPlinth));
 }
 } // namespace
 DEMO_API void cancelInput() { stage.cancelInput(); }

@@ -1,0 +1,390 @@
+// What a player feels: effects with a strength and a sharpness over time, rules that turn events into effects, the mix of
+// everything that plays, and what goes to the devices in a frame. The devices themselves are engine/platform/haptics/.
+//
+// Presentation only: nothing here is read by a tick of the game.
+use math
+
+// A point of an effect; between two points everything changes evenly. Sharpness 0 is the heavy motor, 1 the light one.
+value struct HapKey { time, intensity, sharpness: f32 }
+
+value struct HapSample { intensity, sharpness: f32 }
+
+value struct HapMotors { low, high: f32 }
+
+struct Effect {
+	id: str
+	duration: f32 // seconds
+	intensity: f32
+	sharpness: f32
+	keys: [HapKey] // without any the effect is flat
+}
+
+// The numbers of a rule that are looked at for each event.
+value struct HapRule {
+	last: f64 // when it gave an effect
+	low: f32
+	high: f32
+	curve: f32
+	gain: f32
+	threshold: f32
+	cooldown: f32
+	event: int
+	held: bool // the level of a channel, not an effect that starts
+}
+
+const AUTO = 0
+
+const GAMEPAD = 1
+
+const PHONE = 2
+
+const ALL = 3
+
+fn _unit(v: f32) -> f32 = v>=0.0&&v<=1.0 ? v : v>1.0&&v-v==0.0 ? 1.0 : 0.0
+
+fn _top(v: f32) -> f32 = v<1.0 ? v : 1.0
+
+fn _most(a, b: f32) -> f32 = a<b ? b : a
+
+fn _sample(keys: [HapKey], first, n: int, duration, intensity, sharpness, t: f32) -> HapSample {
+	if !(t>=0.0)||t>duration { return HapSample { intensity: 0.0, sharpness: 0.0 } }
+	if n==0 { return HapSample { intensity: _unit(intensity), sharpness: _unit(sharpness) } }
+	var a = keys[first]
+	if t<=a.time { return HapSample { intensity: _unit(a.intensity), sharpness: _unit(a.sharpness) } }
+	for i in 1..n {
+		let b = keys[first+i]
+		if !(t>b.time) {
+			let span = b.time-a.time
+			let u: f32 = span>1e-6 ? (t-a.time)/span : 1.0
+			return HapSample { intensity: _unit(a.intensity+(b.intensity-a.intensity)*u), sharpness: _unit(a.sharpness+(b.sharpness-a.sharpness)*u) }
+		}
+		a = b
+	}
+	return HapSample { intensity: _unit(a.intensity), sharpness: _unit(a.sharpness) }
+}
+
+fn sample(keys: [HapKey], duration, intensity, sharpness, t: f32) -> HapSample = _sample(keys, 0, len(keys), duration, intensity, sharpness, t)
+
+// The strength may be above one, so that a scale can be taken away later.
+fn _split(strength, sharpness: f32) -> HapMotors {
+	let s = _unit(sharpness)
+	return HapMotors { low: strength*_top(2.0*(1.0-s)), high: strength*_top(2.0*s) }
+}
+
+// Sharpness 0 moves only the heavy motor, 1 only the light one, 0.5 both of them fully.
+fn motors(intensity, sharpness: f32) -> HapMotors = _split(_unit(intensity), sharpness)
+
+// To the nearest whole number; ties away from zero, for numbers that are not below zero.
+fn _near(v: f32) -> int = int(floor(f64(v)+0.5))
+
+// The steps of a phone for an effect: how long, how strong and how sharp (0 to 255). Steps that are the same become one. The arrays
+// need room for one step in `step` milliseconds. Gives how many there are.
+fn pattern(keys: [HapKey], duration, intensity, sharpness, scale: f32, step: int, ms: [u16], strong, sharp: [u8]) -> int {
+	let long = math.clamp(step, 1, 1000)
+	let total = max(1, _near(duration*1000.0))
+	var n = 0
+	var at = 0
+	while at<total {
+		let part = min(long, total-at)
+		let s = sample(keys, duration, intensity, sharpness, (f32(at)+f32(part)*0.5)/1000.0)
+		let a = _near(_unit(s.intensity*scale)*255.0)
+		let b = _near(_unit(s.sharpness)*255.0)
+		at += long
+		if n>0&&int(strong[n-1])==a&&int(sharp[n-1])==b&&int(ms[n-1])+part<=65535 {
+			ms[n-1] = int(ms[n-1])+part
+			continue
+		}
+		if n>=len(ms)||n>=len(strong)||n>=len(sharp) { return n }
+		ms[n] = part
+		strong[n] = a
+		sharp[n] = b
+		n += 1
+	}
+	return n
+}
+
+// How strong a rule answers to an event of this size: 0 is not at all.
+fn level(low, high, curve, gain, threshold, magnitude: f32) -> f32 {
+	if magnitude-magnitude!=0.0 { return 0.0 }
+	let span = high-low
+	var u = _unit(span>1e-9 ? (magnitude-low)/span : magnitude>=high ? 1.0 : 0.0)
+	if curve!=1.0&&u>0.0 { u = pow(u, curve) }
+	if u<threshold||u<=0.0 { return 0.0 }
+	return math.clamp(u*gain, 0.0, 2.0)
+}
+
+// The rules from `first` on that answer to an event now: their numbers and levels. Gives how many; the arrays need room for all.
+fn fire(rules: [HapRule], first, n, event: int, magnitude: f32, now: f64, which: [int], levels: [f32]) -> int {
+	var found = 0
+	for i in max(first, 0)..min(first+n, len(rules)) {
+		if event>=0&&rules[i].event!=event { continue }
+		let r = rules[i]
+		let l = level(r.low, r.high, r.curve, r.gain, r.threshold, magnitude)
+		if l<=0.0 { continue }
+		if !r.held {
+			if now-r.last<f64(r.cooldown) { continue }
+			rules[i].last = now
+		}
+		which[found] = i
+		levels[found] = l
+		found += 1
+	}
+	return found
+}
+
+// ---------------------------------------------------------------- the mix
+
+// An effect that plays; `id` 0 is a free place. Its points are at `stride` times its place.
+value struct HapVoice {
+	id: long
+	time: f32
+	scale: f32
+	duration: f32
+	intensity: f32
+	sharpness: f32
+	keys: int
+	target: int
+	priority: int
+}
+
+// A level that is held for a while.
+value struct HapChannel {
+	intensity: f32
+	sharpness: f32
+	hold: f32
+	target: int
+}
+
+// The strongest value for each motor: motors have an end, and a sum of two blows would only be cut off.
+value struct HapMix {
+	low: f32
+	high: f32
+	phone_low: f32
+	phone_high: f32
+}
+
+// The place for a new voice, or -1 when all that play are more important. The least important goes, then the one that is on for longest.
+fn room(voices: [HapVoice], priority: int) -> int {
+	var worst = 0
+	for i in 0..len(voices) {
+		let v = voices[i]
+		if v.id==0 { return i }
+		let w = voices[worst]
+		if v.priority!=w.priority ? v.priority<w.priority : v.time!=w.time ? v.time>w.time : v.id<w.id { worst = i }
+	}
+	return len(voices)==0||voices[worst].priority>priority ? -1 : worst
+}
+
+fn _route(m: HapMix, t: int, pad: bool, v: HapMotors) -> HapMix {
+	var out = m
+	if t==GAMEPAD||t==ALL||t==AUTO&&pad {
+		out.low = _most(out.low, v.low)
+		out.high = _most(out.high, v.high)
+	}
+	if t==PHONE||t==ALL||t==AUTO&&!pad {
+		out.phone_low = _most(out.phone_low, v.low)
+		out.phone_high = _most(out.phone_high, v.high)
+	}
+	return out
+}
+
+// The mix of this moment; then `dt` seconds pass. Voices that end give their places back, and channels that nobody holds stay with a
+// `hold` that is not above zero.
+fn advance(voices: [HapVoice], keys: [HapKey], stride: int, channels: [HapChannel], dt: f32, pad: bool) -> HapMix {
+	var out = HapMix { low: 0.0, high: 0.0, phone_low: 0.0, phone_high: 0.0 }
+	let step = _most(0.0, dt)
+	for i in 0..len(voices) {
+		let v = voices[i]
+		if v.id==0 { continue }
+		let s = _sample(keys, i*stride, v.keys, v.duration, v.intensity, v.sharpness, v.time)
+		out = _route(out, v.target, pad, _split(_most(0.0, s.intensity*v.scale), s.sharpness))
+		voices[i].time = v.time+step
+		if v.time+step>v.duration { voices[i].id = 0 }
+	}
+	for i in 0..len(channels) {
+		let c = channels[i]
+		out = _route(out, c.target, pad, _split(_most(0.0, c.intensity), c.sharpness))
+		channels[i].hold = c.hold-step
+	}
+	return out
+}
+
+// ---------------------------------------------------------------- the devices
+
+value struct HapState {
+	clock: f64
+	low: f32 // sent last
+	high: f32
+	since: f32 // seconds since then
+	slice: f32 // seconds until the phone needs the next one
+	strength: f32
+	enabled: bool
+	gamepad: bool
+	phone: bool
+}
+
+value struct HapStep {
+	low: f32
+	high: f32
+	phone: f32
+	sharpness: f32
+	send: bool // the motors get new values
+	slice: bool // the phone gets a slice
+}
+
+const KEEP = 0.1 // seconds after which a level that is held is sent again
+
+const SLICE = 0.08 // seconds of a slice of a held level for the phone
+
+fn strength(v: f32) -> f32 = v-v==0.0 ? math.clamp(v, 0.0, 2.0) : 1.0
+
+const PLAYS = 1
+
+const TO_PAD = 2
+
+const TO_PHONE = 4
+
+// Where something for `target` goes with these settings: PLAYS if it plays at all, TO_PAD, TO_PHONE.
+fn ways(s: [HapState], target: int, pad: bool) -> int {
+	let on = s[0]
+	if !on.enabled||on.strength<=0.0 { return 0 }
+	let a = on.gamepad&&(target==GAMEPAD||target==ALL||target==AUTO&&pad)
+	let b = on.phone&&(target==PHONE||target==ALL||target==AUTO&&!pad)
+	return (a||b ? PLAYS : 0)+(a ? TO_PAD : 0)+(b ? TO_PHONE : 0)
+}
+
+// A frame: mixes what plays (`advance`) and says what the devices get. `pad` and `phone` are there; `motors`: the pads can be moved.
+fn turn(state: [HapState], voices: [HapVoice], keys: [HapKey], stride: int, channels: [HapChannel], seconds: f32, pad, motors, phone: bool) -> HapStep {
+	let dt: f32 = seconds-seconds==0.0 ? math.clamp(seconds, 0.0, 0.25) : 0.0
+	let m = advance(voices, keys, stride, channels, dt, pad)
+	var s = state[0]
+	s.clock += f64(dt)
+	let k: f32 = s.enabled ? s.strength : 0.0
+	var out = HapStep { low: 0.0, high: 0.0, phone: 0.0, sharpness: 0.5, send: false, slice: false }
+	if s.gamepad {
+		out.low = math.clamp(m.low*k, 0.0, 1.0)
+		out.high = math.clamp(m.high*k, 0.0, 1.0)
+	}
+	s.since += dt
+	let changed = abs(out.low-s.low)>0.01||abs(out.high-s.high)>0.01
+	if motors&&(changed||(out.low>0.0||out.high>0.0)&&s.since>=KEEP) {
+		out.send = true
+		s.low = out.low
+		s.high = out.high
+		s.since = 0.0
+	}
+	if s.phone { out.phone = math.clamp(_most(m.phone_low, m.phone_high)*k, 0.0, 1.0) }
+	s.slice -= dt
+	if phone&&out.phone>0.03&&s.slice<=0.0 {
+		let sum = m.phone_low+m.phone_high
+		if sum>0.0 { out.sharpness = math.clamp(m.phone_high/sum, 0.0, 1.0) }
+		out.slice = true
+		s.slice = SLICE
+	}
+	state[0] = s
+	return out
+}
+
+// ---------------------------------------------------------------- where events come from
+
+// What a wheel of a vehicle did, for the next frame.
+value struct HapWheel {
+	surface: long
+	compression: f32
+	grounded: bool
+	slips: bool // slides or stands still under brakes
+}
+
+value struct HapRide {
+	road: f32
+	kerb: f32
+	landing: f32
+	surface: f32
+	skid: f32
+	given: int // which of them happened: bits in this order
+	seen: bool
+	airborne: bool
+}
+
+// What the player feels of a vehicle: the road, kerbs, landings, a change of the ground, slides. `before` has the wheels of the last
+// frame and takes over those of this one.
+fn ride(before, now: [HapWheel], last: HapRide, speed, heave, dt, kerb: f32) -> HapRide {
+	var out = HapRide { road: 0.0, kerb: 0.0, landing: 0.0, surface: 0.0, skid: 0.0, given: 0, seen: last.seen, airborne: last.airborne }
+	if !(dt>0.0)||dt-dt!=0.0 { return out }
+	let n = min(len(now), len(before))
+	var active: f32 = 0.0
+	var strike: f32 = 0.0
+	var grounded = 0
+	var slipping = 0
+	var landed = false
+	var other = false
+	for i in 0..n {
+		let w = now[i]
+		let b = before[i]
+		if w.grounded {
+			grounded += 1
+			if last.seen {
+				let rate = abs(w.compression-b.compression)/dt
+				active += rate
+				strike = _most(strike, rate)
+				if !b.grounded { landed = true } else if b.surface!=w.surface { other = true }
+			}
+			if w.slips { slipping += 1 }
+		}
+		before[i] = w
+	}
+	if last.seen&&grounded>0 {
+		out.road = active/f32(grounded)
+		out.given = 1
+		if strike>=kerb {
+			out.kerb = strike
+			out.given += 2
+		}
+		if landed&&last.airborne {
+			out.landing = _most(abs(heave), strike)
+			out.given += 4
+		}
+		if other {
+			out.surface = abs(speed)
+			out.given += 8
+		}
+		let skid = f32(slipping)/f32(grounded)*_top(abs(speed)/10.0)
+		if skid>0.0 {
+			out.skid = skid
+			out.given += 16
+		}
+	}
+	out.airborne = n>0&&grounded==0
+	out.seen = n>0
+	return out
+}
+
+// What a player had in the last frame.
+value struct HapBody {
+	health: long
+	shots: long
+	life: long // another number after a new start
+	seen: bool
+}
+
+value struct HapHurt { damage, shots: f32 }
+
+// The health that the player lost and the shots since the last frame; nothing in the first frame of a life.
+fn hurt(state: [HapBody], health, shots, life: long) -> HapHurt {
+	let b = state[0]
+	state[0] = HapBody { health, shots, life, seen: true }
+	if !b.seen||b.life!=life { return HapHurt { damage: 0.0, shots: 0.0 } }
+	return HapHurt { damage: health<b.health ? f32(b.health-health) : 0.0, shots: shots>b.shots ? f32(shots-b.shots) : 0.0 }
+}
+
+// The speed at which two bodies meet along the normal of their contact.
+fn closing(a, b, normal: vec3) -> f32 {
+	return abs((b.x-a.x)*normal.x+(b.y-a.y)*normal.y+(b.z-a.z)*normal.z)
+}
+
+// An earthquake `away` metres from its middle: weaker towards its edge.
+fn quake(magnitude, dx, dz, radius: f32) -> f32 {
+	if !(radius>0.0) { return 0.0 }
+	let d = sqrt(dx*dx+dz*dz)
+	return d>=radius ? 0.0 : _most(0.0, magnitude)*(1.0-d/radius)
+}

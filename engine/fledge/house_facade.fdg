@@ -1,0 +1,1807 @@
+// A building with an architecture: walls with bays and storeys, arches, timber frames, quoins, buttresses, dormers, chimneys, signs, and every kind
+// of roof over them.
+
+use house_kit
+use house_mesh
+use math
+use random
+
+fn window_arch_of(x: int) -> house_kit.WindowArch {
+	return match x {
+		1 => house_kit.WindowArch.Round
+		2 => house_kit.WindowArch.Pointed
+		_ => house_kit.WindowArch.None
+	}
+}
+
+fn u_of(g: random.Pcg) -> f32 {
+	return house_kit.part(g)
+}
+
+fn detail_u(custom: bool, details, g: random.Pcg) -> f32 {
+	return custom ? house_kit.part(details) : u_of(g)
+}
+
+fn add_box(out: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, x0, y0, z0, x1, y1, z1: f32) {
+	push(out.boxes, house_kit.SpotBox { min_: house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(x0*1000.0))), y: house_kit.thousandths(opts.exact, long(math.round(y0*1000.0))), z: house_kit.thousandths(opts.exact, long(math.round(z0*1000.0))) }, max_: house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(x1*1000.0))), y: house_kit.thousandths(opts.exact, long(math.round(y1*1000.0))), z: house_kit.thousandths(opts.exact, long(math.round(z1*1000.0))) } })
+}
+
+fn _near_door(door_spans: [vec2], u0, u1, margin: f32) -> bool {
+	for sp in door_spans {
+		if u1>sp.x-margin&&u0<sp.y+margin {
+			return true
+		}
+	}
+	return false
+}
+
+fn _pick_window_glass(glass_lit, glass: int, opts: house_kit.BuildingGenerationOptions, seed: long, st: house_kit.BuildingStyle, row, side, col, cols: int) -> int {
+	if glass_lit==glass||glass_lit<0 {
+		return glass
+	}
+	if opts.window_lighting==house_kit.WindowLightingMode.Day {
+		return glass
+	}
+	if opts.window_lighting==house_kit.WindowLightingMode.AllLit {
+		return glass_lit
+	}
+	// EveningZones: group adjacent windows (2-3 bays) on the same storey into coherent rooms!
+	let zone = col/max(min(cols, 3), 2)
+	let zh = house_kit.mixed(seed^(row*97+side*19+zone*7))
+	let zf = (f32(zh&1023))/1023.0
+	return (zf<st.window.lit_chance) ? glass_lit : glass
+}
+
+fn _add_solid_hollow_shell(is_lod2, is_lod3: bool, m: house_mesh.Mesher, int_finish_mat, ext_mat: int, sx0, sy0, sz0, sx1, sy1, sz1: f32, n_storeys: int) {
+	let sw = sx1-sx0
+	let sd = sz1-sz0
+	let sh2 = sy1-sy0
+	if is_lod2||is_lod3||sw<1.2||sd<1.2||sh2<0.8 {
+		house_mesh.mesher_box(m, ext_mat, sx0, sy0, sz0, sx1, sy1, sz1, 0)
+		return
+	}
+	let wt = min(min(sw*0.12, sd*0.12), 0.26)
+	let lin: f32 = 0.03
+	// Four thick exterior walls (both outward & inward faces emitted cleanly).
+	house_mesh.mesher_box(m, ext_mat, sx0, sy0, sz0, sx1, sy1, sz0+wt, 0)
+	house_mesh.mesher_box(m, ext_mat, sx0, sy0, sz1-wt, sx1, sy1, sz1, 0)
+	house_mesh.mesher_box(m, ext_mat, sx0, sy0, sz0+wt, sx0+wt, sy1, sz1-wt, 0)
+	house_mesh.mesher_box(m, ext_mat, sx1-wt, sy0, sz0+wt, sx1, sy1, sz1-wt, 0)
+	// Interior wall finish skin + solid floor slabs & ceiling slab.
+	let ix0 = sx0+wt
+	let ix1 = sx1-wt
+	let iz0 = sz0+wt
+	let iz1 = sz1-wt
+	if int_finish_mat>=0&&int_finish_mat!=ext_mat&&ix1-ix0>0.4&&iz1-iz0>0.4 {
+		house_mesh.mesher_box(m, int_finish_mat, ix0, sy0, iz0, ix1, sy1, iz0+lin, 32)
+		house_mesh.mesher_box(m, int_finish_mat, ix0, sy0, iz1-lin, ix1, sy1, iz1, 16)
+		house_mesh.mesher_box(m, int_finish_mat, ix0, sy0, iz0+lin, ix0+lin, sy1, iz1-lin, 2)
+		house_mesh.mesher_box(m, int_finish_mat, ix1-lin, sy0, iz0+lin, ix1, sy1, iz1-lin, 1)
+	}
+	let slab_t: f32 = 0.18
+	house_mesh.mesher_box(m, int_finish_mat, ix0, sy0, iz0, ix1, sy0+slab_t, iz1, 0)
+	house_mesh.mesher_box(m, int_finish_mat, ix0, sy1-slab_t, iz0, ix1, sy1, iz1, 0)
+	if n_storeys>=2 {
+		let st_h = sh2/f32(n_storeys)
+		for r in 1..n_storeys {
+			let fy = sy0+st_h*f32(r)
+			house_mesh.mesher_box(m, int_finish_mat, ix0, fy-slab_t*0.5, iz0, ix1, fy+slab_t*0.5, iz1, 0)
+		}
+	}
+}
+
+fn _panel(side: int, m: house_mesh.Mesher, w, d: f32, mat: int, lo, hi, bottom, upper_, inset, proud: f32) {
+	if side==0 {
+		house_mesh.mesher_box(m, mat, lo, bottom, -proud, hi, upper_, inset, 0)
+	} else if side==1 {
+		house_mesh.mesher_box(m, mat, w-inset, bottom, lo, w+proud, upper_, hi, 0)
+	} else if side==2 {
+		house_mesh.mesher_box(m, mat, lo, bottom, d-inset, hi, upper_, d+proud, 0)
+	} else {
+		house_mesh.mesher_box(m, mat, -proud, bottom, lo, inset, upper_, hi, 0)
+	}
+}
+
+fn _add_pilotis_column(m: house_mesh.Mesher, eng_frame_mat: int, base, col_w, storey_h: f32, col_sides, eng_sec_mat: int, is_strata: bool, px, pz, beam_h: f32) {
+	house_mesh.cylinder(m, eng_frame_mat, vec3(px, base, pz), 1, col_w*0.46, storey_h-beam_h+0.04, col_sides, true)
+	// Bronze architectural base collar + flared rectangular RC capital under transfer girder.
+	house_mesh.cylinder(m, eng_sec_mat, vec3(px, base, pz), 1, col_w*0.54, 0.16, col_sides, true)
+	house_mesh.mesher_box(m, eng_frame_mat, px-col_w*0.56, base+storey_h-beam_h-0.14, pz-col_w*0.56, px+col_w*0.56, base+storey_h, pz+col_w*0.56, 0)
+	if is_strata {
+		house_mesh.cylinder(m, eng_sec_mat, vec3(px, base+storey_h-beam_h-0.18, pz), 1, col_w*0.5, 0.06, col_sides, true)
+	}
+}
+
+fn _tier(m: house_mesh.Mesher, out: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, x, z, w, d, y, h: f32, mat: int) {
+	house_mesh.mesher_box(m, mat, x, y, z, x+w, y+h, z+d, 0)
+	add_box(out, opts, x, y, z, x+w, y+h, z+d)
+}
+
+fn _roof_prism(m: house_mesh.Mesher, roof: int, out: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, x, z, w, d, y, h, inset: f32) {
+	house_mesh.prism(m, roof, cut_rect(x, z, x+w, z+d, 0.0, y), cut_rect(x+w*inset, z+d*inset, x+w*(1.0-inset), z+d*(1.0-inset), 0.0, y+h), true, false)
+	add_box(out, opts, x, y, z, x+w, y+h, z+d)
+}
+
+fn _add_chimney_stack(base: f32, m: house_mesh.Mesher, chimney_mat: int, is_lod2, is_lod3: bool, wall_top: f32, sm: house_kit.StructureMaterials, ch_x, ch_z, base_y, top_y: f32) {
+	let ch_w: f32 = 0.96
+	let ch_d: f32 = 0.96
+	let x0 = ch_x-ch_w*0.5
+	let x1 = ch_x+ch_w*0.5
+	let z0 = ch_z-ch_d*0.5
+	let z1 = ch_z+ch_d*0.5
+	// Full continuous masonry chimney flue running from ground floor (base) all the way above roof!
+	let shaft_bot = min(base_y, base)
+	house_mesh.mesher_box(m, chimney_mat, x0, shaft_bot, z0, x1, top_y, z1, 0)
+	// Ground-floor fireplace / hearth breast inside floor 0 so interior inspection sees real masonry!
+	if !is_lod2&&!is_lod3 {
+		house_mesh.mesher_box(m, chimney_mat, x0-0.22, base, z0-0.18, x1+0.22, min(base+1.45, wall_top-0.3), z1+0.18, 0)
+		house_mesh.mesher_box(m, sm.dark, ch_x-0.34, base+0.14, z0-0.2, ch_x+0.34, base+0.92, z0-0.06, 0)
+	}
+	// Stepped brick/stone corbelled crown.
+	house_mesh.mesher_box(m, chimney_mat, x0-0.08, top_y-0.24, z0-0.08, x1+0.08, top_y-0.1, z1+0.08, 0)
+	house_mesh.mesher_box(m, chimney_mat, x0-0.14, top_y-0.1, z0-0.14, x1+0.14, top_y+0.05, z1+0.14, 0)
+	house_mesh.mesher_box(m, sm.dark, x0+0.08, top_y+0.03, z0+0.08, x1-0.08, top_y+0.08, z1-0.08, 0)
+	// Twin terracotta/stone chimney pots.
+	let pot_h: f32 = 0.32
+	let pot_r: f32 = 0.14
+	house_mesh.cylinder(m, chimney_mat, vec3(ch_x-0.2, top_y+0.05, ch_z), 1, pot_r, pot_h, 8, true)
+	house_mesh.cylinder(m, chimney_mat, vec3(ch_x+0.2, top_y+0.05, ch_z), 1, pot_r, pot_h, 8, true)
+	house_mesh.cylinder(m, sm.dark, vec3(ch_x-0.2, top_y+0.05+pot_h-0.04, ch_z), 1, pot_r*1.18, 0.05, 8, true)
+	house_mesh.cylinder(m, sm.dark, vec3(ch_x+0.2, top_y+0.05+pot_h-0.04, ch_z), 1, pot_r*1.18, 0.05, 8, true)
+}
+
+fn _add_merlon_row(m: house_mesh.Mesher, ground_mat: int, breast_top, merlon_top, p_t: f32, quoin_mat: int, along_x: bool, fixed_pos, u_start, u_end: f32) {
+	let len__2 = u_end-u_start
+	let n_m = max(int(math.round(len__2/1.55)), 3)
+	let step = len__2/f32(n_m)
+	for mi in 0..n_m {
+		let m0: f32 = u_start+step*f32(mi)+(mi==0 ? 0.0 : step*0.18)
+		let m1: f32 = u_start+step*(f32(mi+1))-(mi+1==n_m ? 0.0 : step*0.18)
+		if along_x {
+			house_mesh.mesher_box(m, ground_mat, m0, breast_top, fixed_pos, m1, merlon_top, fixed_pos+p_t, 0)
+			house_mesh.mesher_box(m, quoin_mat, m0-0.04, merlon_top, fixed_pos-0.04, m1+0.04, merlon_top+0.08, fixed_pos+p_t+0.04, 0)
+		} else {
+			house_mesh.mesher_box(m, ground_mat, fixed_pos, breast_top, m0, fixed_pos+p_t, merlon_top, m1, 0)
+			house_mesh.mesher_box(m, quoin_mat, fixed_pos-0.04, merlon_top, m0-0.04, fixed_pos+p_t+0.04, merlon_top+0.08, m1+0.04, 0)
+		}
+	}
+}
+
+fn architectural_body(pad_h, hh: f32, k: house_kit.StructureKind, st: house_kit.BuildingStyle, sm: house_kit.StructureMaterials, arch_rows: int, opts: house_kit.BuildingGenerationOptions, seed: long, is_lod2, is_lod3: bool, m: house_mesh.Mesher, eff_system: house_kit.StructuralSystem, w, d: f32, out: house_kit.StyledStructure, ground_inset: f32, door_spans: [vec2], eff_portal: house_kit.PortalKind, eff_diagrid, custom: bool, details, g: random.Pcg, detail: house_kit.BuildingDetailMode, is_lod1, is_strata: bool, strata_scale, eff_cantilever: f32, eff_billboard: bool) -> house_kit.Top {
+	let base = pad_h
+	let wall_top = base+hh
+	let wall_mat: int = k.wall_material>=0 ? k.wall_material : (st.facade.upper_material>=0 ? st.facade.upper_material : sm.hull)
+	let ground_mat: int = k.wall_material>=0 ? k.wall_material : (st.facade.ground_material>=0 ? st.facade.ground_material : wall_mat)
+	let roof: int = k.roof_material>=0 ? k.roof_material : (st.roof>=0 ? st.roof : (sm.plate>=0 ? sm.plate : wall_mat))
+	let frame: int = st.window.frame>=0 ? st.window.frame : sm.dark
+	let glass: int = st.window.glass>=0 ? st.window.glass : sm.window
+	let glass_lit: int = st.window.lit>=0 ? st.window.lit : glass
+	let timber_mat: int = st.facade.timber_material>=0 ? st.facade.timber_material : (sm.plate>=0 ? sm.plate : sm.dark)
+	let corbel_mat: int = st.facade.corbel_material>=0 ? st.facade.corbel_material : timber_mat
+	let quoin_mat: int = st.facade.quoin_material>=0 ? st.facade.quoin_material : (st.facade.ground_material>=0 ? st.facade.ground_material : (st.corners.material>=0 ? st.corners.material : wall_mat))
+	let shutter_mat: int = st.window.shutter_material>=0 ? st.window.shutter_material : timber_mat
+	let roof_trim_mat: int = st.roof_style.trim_material>=0 ? st.roof_style.trim_material : timber_mat
+	let gable_mat: int = k.wall_material>=0 ? k.wall_material : (st.roof_style.gable_material>=0 ? st.roof_style.gable_material : wall_mat)
+	let chimney_mat: int = st.roof_style.chimney_material>=0 ? st.roof_style.chimney_material : (ground_mat>=0 ? ground_mat : wall_mat)
+	let buttress_mat: int = st.facade.buttress_material>=0 ? st.facade.buttress_material : ground_mat
+	let use_timber: bool = k.timber_frame>=0 ? (k.timber_frame!=0) : st.facade.timber_frame
+	let use_quoins_full: bool = k.quoins_full_height>=0 ? (k.quoins_full_height!=0) : st.facade.quoins_upper
+	let use_buttresses: bool = k.buttresses>=0 ? (k.buttresses!=0) : st.facade.buttresses
+	let use_battlements: bool = k.battlements>=0 ? (k.battlements!=0) : st.roof_style.battlements
+	let use_chimney: bool = k.chimney>=0 ? (k.chimney!=0) : st.roof_style.chimney
+	let use_dormers: bool = k.dormers>=0 ? (k.dormers!=0) : st.roof_style.dormers
+	let use_shutters: bool = k.shutters>=0 ? (k.shutters!=0) : st.window.shutters
+	let win_arch: house_kit.WindowArch = k.window_arch>=0 ? window_arch_of(k.window_arch) : st.window.arch
+	let use_parapet: bool = k.parapet>=0 ? (k.parapet!=0) : st.roof_style.parapet
+	let v2_windows = st.window.recess>0.0||st.window.sill_depth>0.0||st.window.lintel_height>0.0||st.window.mullion_cols>1||st.window.mullion_rows>1||use_shutters||win_arch!=house_kit.WindowArch.None
+	let rows = arch_rows
+	let storey_h = hh/f32(rows)
+	// Primary wall volume: split ground vs upper storeys when groundMaterial
+	// differs or upper storeys overhang (jettying), OR recessed glass lobby
+	// behind exposed freestanding structural columns on modern RC frames!
+	let eng = st.engineering
+	let eng_frame_mat: int = eng.frame_material>=0 ? eng.frame_material : (sm.plate>=0 ? sm.plate : sm.dark)
+	let eng_sec_mat: int = eng.secondary_material>=0 ? eng.secondary_material : sm.dark
+	let eng_clad_mat: int = eng.cladding_material>=0 ? eng.cladding_material : wall_mat
+	let int_finish_mat: int = st.interior>=0 ? st.interior : wall_mat
+	// Coherent room/storey window lighting: Day = reflective glass everywhere (no random yellow stickers!),
+	// EveningZones = whole room/storey zones lit together deterministically, AllLit = warm interior glow.
+	// EveningZones: group adjacent windows (2-3 bays) on the same storey into coherent rooms!
+	// Build solid thick structural outer walls + interior finish + intermediate floor slabs & ceiling slab
+	// so looking or walking inside ANY preset building never shows see-through back-face-culled walls!
+	// Four thick exterior walls (both outward & inward faces emitted cleanly).
+	// Interior wall finish skin + solid floor slabs & ceiling slab.
+	let rc_colonnade = (eff_system==house_kit.StructuralSystem.RcFrame&&rows>=2&&min(w, d)>=10.0)
+	let rc_lobby_inset: f32 = rc_colonnade ? min(min(w, d)*0.12, 1.85) : 0.0
+	if rc_colonnade {
+		let split_y = base+storey_h
+		let lobby_glass: int = (opts.window_lighting!=house_kit.WindowLightingMode.Day&&glass_lit>=0) ? glass_lit : glass
+		// Recessed transparent glass lobby core inside freestanding perimeter RC columns!
+		_add_solid_hollow_shell(is_lod2, is_lod3, m, int_finish_mat, lobby_glass, rc_lobby_inset, base, rc_lobby_inset, w-rc_lobby_inset, split_y-0.18, d-rc_lobby_inset, 1)
+		// Recessed bright concrete soffit ceiling under the perimeter colonnade gallery.
+		house_mesh.mesher_box(m, eng_frame_mat, 0.02, split_y-0.22, 0.02, w-0.02, split_y, d-0.02, 0)
+		// Crisp vertical bronze curtain-wall mullions around the recessed lobby glass atrium.
+		if !is_lod2&&!is_lod3 {
+			for side in 0..4 {
+				let lw = house_kit.ArchWall { side: side, w: w, d: d, inset: rc_lobby_inset }
+				let l_span = house_mesh.arch_wall_span(lw)-2.0*rc_lobby_inset
+				let nm = min(max(int(math.round(l_span/1.85)), 2), 16)
+				for mi in 0..nm+1 {
+					let lu = rc_lobby_inset+l_span*f32(mi)/f32(nm)
+					house_mesh.arch_wall_box(lw, m, eng_sec_mat, lu-0.045, base, -0.02, lu+0.045, split_y-0.18, 0.07)
+				}
+				house_mesh.arch_wall_box(lw, m, eng_sec_mat, rc_lobby_inset, base+storey_h*0.58, -0.02, house_mesh.arch_wall_span(lw)-rc_lobby_inset, base+storey_h*0.58+0.07, 0.06)
+			}
+		}
+		// Upper glazed/architectural tower stem resting on the deep transfer girder.
+		_add_solid_hollow_shell(is_lod2, is_lod3, m, int_finish_mat, wall_mat, 0.0, split_y, 0.0, w, wall_top, d, max(rows-1, 1))
+		add_box(out, opts, 0.0, base, 0.0, w, wall_top, d)
+	} else if rows>=2&&(ground_mat!=wall_mat||ground_inset>0.01) {
+		let split_y2 = base+storey_h
+		_add_solid_hollow_shell(is_lod2, is_lod3, m, int_finish_mat, ground_mat, ground_inset, base, ground_inset, w-ground_inset, split_y2, d-ground_inset, 1)
+		add_box(out, opts, ground_inset, base, ground_inset, w-ground_inset, split_y2, d-ground_inset)
+		_add_solid_hollow_shell(is_lod2, is_lod3, m, int_finish_mat, wall_mat, 0.0, split_y2, 0.0, w, wall_top, d, max(rows-1, 1))
+		add_box(out, opts, 0.0, split_y2, 0.0, w, wall_top, d)
+		if ground_inset>0.02 {
+			// Jetty bressummer beam + angled timber corbel brackets underneath overhang.
+			let bm_h: f32 = 0.22
+			let bm_out: f32 = 0.05
+			house_mesh.mesher_box(m, corbel_mat, -bm_out, split_y2-0.14, -bm_out, w+bm_out, split_y2+bm_h-0.14, d+bm_out, 0)
+			for side in 0..4 {
+				let gw = house_kit.ArchWall { side: side, w: w, d: d, inset: ground_inset }
+				let sp = house_mesh.arch_wall_span(gw)
+				let u_start = ground_inset+0.35
+				let u_end = sp-ground_inset-0.35
+				let count_ = max(int(math.round((u_end-u_start)/1.45))+1, 2)
+				for c in 0..count_ {
+					let u: f32 = count_==1 ? (u_start+u_end)*0.5 : u_start+(u_end-u_start)*f32(c)/(f32(count_-1))
+					if side==0&&_near_door(door_spans, u-0.25, u+0.25, 0.65) {
+						continue
+					}
+					let cw: f32 = 0.14
+					let ch = min(storey_h*0.24, 0.54)
+					let a0 = pt(gw, u-cw*0.5, split_y2-ch, -0.02)
+					let a1 = pt(gw, u+cw*0.5, split_y2-ch, -0.02)
+					let a2 = pt(gw, u+cw*0.5, split_y2-0.12, ground_inset+0.02)
+					let a3 = pt(gw, u-cw*0.5, split_y2-0.12, ground_inset+0.02)
+					let b0 = pt(gw, u-cw*0.5, split_y2-0.12, -0.02)
+					let b1 = pt(gw, u+cw*0.5, split_y2-0.12, -0.02)
+					// Wedge bracket prism: vertical against ground wall, horizontal under jetty, sloped hypotenuse.
+					house_mesh.prism(m, corbel_mat, [a0, b0, a3], [a1, b1, a2], true, false)
+				}
+			}
+		}
+	} else {
+		let main_mat: int = (rows==1&&ground_mat!=wall_mat) ? ground_mat : wall_mat
+		_add_solid_hollow_shell(is_lod2, is_lod3, m, int_finish_mat, main_mat, 0.0, base, 0.0, w, wall_top, d, rows)
+		add_box(out, opts, 0.0, base, 0.0, w, wall_top, d)
+	}
+	// Dressed corner quoins (alternating long/short ashlar blocks).
+	if st.facade.quoins&&!is_lod2&&!is_lod3 {
+		let full_h = use_quoins_full||rows==1||(ground_inset<=0.01&&!use_timber)
+		let q_top: f32 = full_h ? wall_top : (base+storey_h)
+		let qi: f32 = full_h ? 0.0 : ground_inset
+		let q_w = st.facade.quoin_width
+		let q_h = st.facade.quoin_height
+		let q_d = st.facade.quoin_depth
+		let q_short = q_w*0.55
+		var course = 0
+		var y = base+0.02
+		while y+0.12<q_top {
+			let y12 = min(y+q_h, q_top-0.02)
+			let lx: f32 = (course%2==0) ? q_w : q_short
+			let lz: f32 = (course%2==0) ? q_short : q_w
+			// Four vertical building corners.
+			house_mesh.mesher_box(m, quoin_mat, qi-q_d, y, qi-q_d, qi+lx, y12, qi+0.02, 0)
+			house_mesh.mesher_box(m, quoin_mat, qi-q_d, y, qi-q_d, qi+0.02, y12, qi+lz, 0)
+			house_mesh.mesher_box(m, quoin_mat, w-qi-lx, y, qi-q_d, w-qi+q_d, y12, qi+0.02, 0)
+			house_mesh.mesher_box(m, quoin_mat, w-qi-0.02, y, qi-q_d, w-qi+q_d, y12, qi+lz, 0)
+			house_mesh.mesher_box(m, quoin_mat, qi-q_d, y, d-qi-0.02, qi+lx, y12, d-qi+q_d, 0)
+			house_mesh.mesher_box(m, quoin_mat, qi-q_d, y, d-qi-lz, qi+0.02, y12, d-qi+q_d, 0)
+			house_mesh.mesher_box(m, quoin_mat, w-qi-lx, y, d-qi-0.02, w-qi+q_d, y12, d-qi+q_d, 0)
+			house_mesh.mesher_box(m, quoin_mat, w-qi-0.02, y, d-qi-lz, w-qi+q_d, y12, d-qi+q_d, 0)
+			y += q_h+0.03
+			course++
+		}
+	}
+	// Half-timber framing (posts, horizontal plates, sill girts, and diagonal 3D knee-braces).
+	if use_timber&&!is_lod3 {
+		let tw = st.facade.timber_width
+		let td = st.facade.timber_depth
+		for row in 0..rows {
+			if row==0&&!st.facade.timber_on_ground&&rows>=2 {
+				continue
+			}
+			let r_inset: f32 = (row==0) ? ground_inset : 0.0
+			let y0 = base+storey_h*f32(row)
+			let y13 = base+storey_h*(f32(row+1))
+			let win_h = min(storey_h*0.52, 2.2)
+			let y_win0 = (y0+y13)*0.5-win_h*0.5
+			let y_sill = max(y0+tw*1.4, y_win0-0.12)
+			for side in 0..4 {
+				let fw = house_kit.ArchWall { side: side, w: w, d: d, inset: r_inset }
+				let sp2 = house_mesh.arch_wall_span(fw)
+				let u0 = r_inset
+				let u1 = sp2-r_inset
+				let usable = u1-u0
+				let cols = min(max((int(usable/k.facade_bay)), 1), 24)
+				let bay = usable/f32(cols)
+				// Horizontal sill plate, wall plate and window sill rail.
+				if side!=0||row>0||!(k.doors!=0) {
+					house_mesh.arch_wall_box(fw, m, timber_mat, u0-td, y0, -0.02, u1+td, y0+tw, td)
+					house_mesh.arch_wall_box(fw, m, timber_mat, u0-td, y_sill-tw*0.65, -0.02, u1+td, y_sill, td*0.9)
+				}
+				house_mesh.arch_wall_box(fw, m, timber_mat, u0-td, y13-tw, -0.02, u1+td, y13, td)
+				// Corner and inter-bay vertical posts.
+				for col in 0..cols+1 {
+					let pu = u0+bay*f32(col)
+					let p0: f32 = (col==0) ? u0-td : ((col==cols) ? u1-tw : pu-tw*0.5)
+					let p1: f32 = (col==0) ? u0+tw : ((col==cols) ? u1+td : pu+tw*0.5)
+					if side==0&&row==0&&k.doors!=0&&_near_door(door_spans, p0, p1, 0.55) {
+						continue
+					}
+					house_mesh.arch_wall_box(fw, m, timber_mat, p0, y0, -0.02, p1, y13, td)
+				}
+				// Diagonal 3D knee-braces (in spandrels below sill and clear corner piers).
+				if st.facade.timber_braces&&!is_lod2 {
+					let bw2 = tw*0.72
+					let bd = td*0.88
+					for col in 0..cols {
+						let bu0 = u0+bay*f32(col)+tw*0.5
+						let bu1 = u0+bay*(f32(col+1))-tw*0.5
+						if side==0&&row==0&&k.doors!=0&&_near_door(door_spans, bu0, bu1, 0.55) {
+							continue
+						}
+						if bu1-bu0<0.55 {
+							continue
+						}
+						let mid2 = (bu0+bu1)*0.5
+						// Spandrel V/X braces below windowsill rail (never crosses glass!).
+						if y_sill-tw*0.65-(y0+tw)>=0.2 {
+							let by0 = y0+tw*0.75
+							let by1 = y_sill-tw*0.35
+							if col==0||col+1==cols||(col%2==0) {
+								arch_wall_beam(fw, m, timber_mat, bu0, by0, mid2, by1, bw2, bd)
+								arch_wall_beam(fw, m, timber_mat, bu1, by0, mid2, by1, bw2, bd)
+							} else {
+								arch_wall_beam(fw, m, timber_mat, mid2, by0, bu0, by1, bw2, bd)
+								arch_wall_beam(fw, m, timber_mat, mid2, by0, bu1, by1, bw2, bd)
+							}
+						}
+						// Upper corner diagonal knee-braces flanking the window opening.
+						let w_span: f32 = min(bay*k.glazing_fraction, k.body==house_kit.StructureBody.Spire ? f32(0.8) : 3.8)
+						let win_left = mid2-w_span*0.5-0.2
+						let win_right = mid2+w_span*0.5+0.2
+						let pier_l = win_left-bu0
+						let pier_r = bu1-win_right
+						if col==0&&pier_l>=0.34 {
+							arch_wall_beam(fw, m, timber_mat, bu0, y13-tw-min(storey_h*0.32, 0.95), bu0+min(pier_l, 0.72), y13-tw*0.6, bw2, bd)
+						}
+						if col+1==cols&&pier_r>=0.34 {
+							arch_wall_beam(fw, m, timber_mat, bu1, y13-tw-min(storey_h*0.32, 0.95), bu1-min(pier_r, 0.72), y13-tw*0.6, bw2, bd)
+						}
+					}
+				}
+			}
+		}
+	}
+	// Continuous vertical structural pilasters (e.g. modern commercial & classical facades).
+	if st.facade.pilasters&&!is_lod3&&eff_system!=house_kit.StructuralSystem.RcFrame&&eff_system!=house_kit.StructuralSystem.SteelFrame {
+		let p_mat2: int = st.facade.pilaster_material>=0 ? st.facade.pilaster_material : frame
+		let pw = st.facade.pilaster_width
+		let pd = st.facade.pilaster_depth
+		for side in 0..4 {
+			let fw2 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+			let sp3 = house_mesh.arch_wall_span(fw2)
+			let cols2 = min(max((int(sp3/k.facade_bay)), 1), 24)
+			for col in 0..cols2+1 {
+				let pu2 = sp3*f32(col)/f32(cols2)
+				let p02: f32 = (col==0) ? -pd*0.5 : ((col==cols2) ? sp3-pw*0.6 : pu2-pw*0.5)
+				let p12: f32 = (col==0) ? pw*0.6 : ((col==cols2) ? sp3+pd*0.5 : pu2+pw*0.5)
+				let start_y: f32 = (side==0&&k.doors!=0&&_near_door(door_spans, p02, p12, 0.45)) ? (base+storey_h) : base
+				if wall_top-start_y>0.3 {
+					house_mesh.arch_wall_box(fw2, m, p_mat2, p02, start_y, -0.02, p12, wall_top, pd)
+				}
+			}
+		}
+	}
+	// Stepped stone wall buttresses (e.g. stone halls, churches, fortifications).
+	if use_buttresses&&ground_inset<=0.01&&!is_lod3 {
+		let bw3 = st.facade.buttress_width
+		let bo = st.facade.buttress_out
+		let h_mid = base+hh*0.44
+		let h_top = base+hh*0.82
+		for side in 1..4 {
+			let fw3 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+			let sp4 = house_mesh.arch_wall_span(fw3)
+			let cols3 = min(max((int(sp4/k.facade_bay)), 2), 12)
+			for col in 1..cols3 {
+				let c2 = sp4*f32(col)/f32(cols3)
+				let hw = bw3*0.5
+				house_mesh.arch_wall_box(fw3, m, buttress_mat, c2-hw, base, -0.04, c2+hw, h_mid, bo)
+				// Weathered sloped mid-cap.
+				house_mesh.prism(m, buttress_mat, [pt(fw3, c2-hw, h_mid, -0.02), pt(fw3, c2-hw, h_mid, bo), pt(fw3, c2-hw, h_mid+0.34, bo*0.52), pt(fw3, c2-hw, h_mid+0.34, -0.02)], [pt(fw3, c2+hw, h_mid, -0.02), pt(fw3, c2+hw, h_mid, bo), pt(fw3, c2+hw, h_mid+0.34, bo*0.52), pt(fw3, c2+hw, h_mid+0.34, -0.02)], true, false)
+				if h_top>h_mid+0.6 {
+					house_mesh.arch_wall_box(fw3, m, buttress_mat, c2-hw*0.86, h_mid+0.34, -0.04, c2+hw*0.86, h_top-0.36, bo*0.52)
+					house_mesh.prism(m, buttress_mat, [pt(fw3, c2-hw*0.86, h_top-0.36, -0.02), pt(fw3, c2-hw*0.86, h_top-0.36, bo*0.52), pt(fw3, c2-hw*0.86, h_top, 0.03), pt(fw3, c2-hw*0.86, h_top, -0.02)], [pt(fw3, c2+hw*0.86, h_top-0.36, -0.02), pt(fw3, c2+hw*0.86, h_top-0.36, bo*0.52), pt(fw3, c2+hw*0.86, h_top, 0.03), pt(fw3, c2+hw*0.86, h_top, -0.02)], true, false)
+				}
+			}
+		}
+	}
+	// Track window & front-door holes per wall so STRATA 3D stone courses,
+	// corrugated steel ribs and overlapping scrap sheets never cover openings.
+	let wall_holes: [[vec4]] = [[], [], [], []]
+	for sp in door_spans {
+		let dh_est = min(k.door_height*(k.height.lo+k.height.hi)*0.5, hh-0.8)
+		push(wall_holes[0], vec4(sp.x-0.38, sp.y+0.38, base, base+dh_est+0.45))
+	}
+	let is_pgs_grid = (eff_system==house_kit.StructuralSystem.RcFrame||eff_system==house_kit.StructuralSystem.SteelFrame)
+	// Actual façade rhythm: glazing / deep trim on the four faces (skipped on Lod3 silhouette).
+	if !is_lod3 {
+		for row in 0..rows {
+			let row_bot = base+f32(row)*storey_h
+			let row_top = row_bot+storey_h
+			let y2 = (row_bot+row_top)*0.5
+			let h: f32 = min(storey_h*(v2_windows ? f32(0.5) : 0.55), 2.4)
+			let r_inset2: f32 = (row==0) ? ground_inset : 0.0
+			for side in 0..4 {
+				// Legacy shutter portals skip the whole front ground floor;
+				// architectural portals allow flanking ground-floor windows.
+				if side==0&&row==0&&k.doors!=0&&eff_portal==house_kit.PortalKind.Shutter {
+					continue
+				}
+				// Recessed RC-frame ground colonnade already exposes a full-height glass lobby behind freestanding columns!
+				if rc_colonnade&&row==0 {
+					continue
+				}
+				// Renaissance curved diagrid facade replaces flat upper front curtain-wall windows cleanly!
+				if eff_diagrid&&side==0&&row>0 {
+					continue
+				}
+				// Steel-frame industrial halls place clerestory ribbon glazing high up (not low rows on sides).
+				if eff_system==house_kit.StructuralSystem.SteelFrame&&rows>=2&&row==0&&side!=0 {
+					continue
+				}
+				let fw4 = house_kit.ArchWall { side: side, w: w, d: d, inset: r_inset2 }
+				let span = house_mesh.arch_wall_span(fw4)
+				let u_min = r_inset2
+				let u_max = span-r_inset2
+				let usable2 = u_max-u_min
+				var cols4 = min(max((int(usable2/k.facade_bay)), 1), 24)
+				if is_pgs_grid {
+					cols4 = house_mesh.pgs_column_grid(usable2, eng.column_grid_min, eng.column_grid_max).a
+				}
+				let bay_w = usable2/f32(cols4)
+				for col in 0..cols4 {
+					let centre = u_min+(f32(col)+0.5)*bay_w
+					let max_w: f32 = (eff_system==house_kit.StructuralSystem.RcFrame) ? (bay_w*0.9) : (is_pgs_grid ? (bay_w*0.84) : (k.body==house_kit.StructureBody.Spire ? f32(0.8) : 4.2))
+					let w2 = min(bay_w*k.glazing_fraction, max_w)
+					let a = centre-w2*0.5
+					let b = centre+w2*0.5
+					let y02: f32 = (eff_system==house_kit.StructuralSystem.SteelFrame) ? (row_bot+storey_h*0.52) : (eff_system==house_kit.StructuralSystem.RcFrame ? (row_bot+0.16) : (y2-h*0.5))
+					let y14: f32 = (eff_system==house_kit.StructuralSystem.SteelFrame) ? (row_top-storey_h*0.14) : (eff_system==house_kit.StructuralSystem.RcFrame ? (row_top-0.32) : (y2+h*0.5))
+					if side==0&&row==0&&k.doors!=0&&_near_door(door_spans, a-0.35, b+0.35, 0.85) {
+						continue
+					}
+					if eff_system==house_kit.StructuralSystem.ScrapFrame&&detail_u(custom, details, g)<0.38 {
+						continue
+					}
+					push(wall_holes[side], vec4(a-0.18, b+0.18, y02-0.18, y14+0.26))
+					if !v2_windows||is_lod2 {
+						let pane_mat: int = v2_windows ? _pick_window_glass(glass_lit, glass, opts, seed, st, row, side, col, cols4) : glass
+						_panel(side, m, w, d, frame, a-0.09, b+0.09, y02-0.09, y14+0.09, 0.04, 0.1)
+						_panel(side, m, w, d, pane_mat, a, b, y02, y14, 0.02, 0.12)
+					} else {
+						let pane_mat2 = _pick_window_glass(glass_lit, glass, opts, seed, st, row, side, col, cols4)
+						let bay_min = max(u_min+0.08, u_min+f32(col)*bay_w+0.04)
+						let bay_max = min(u_max-0.08, u_min+f32((col+1))*bay_w-0.04)
+						let m_cols: int = (eff_system==house_kit.StructuralSystem.SteelFrame) ? max(st.window.mullion_cols, 3) : st.window.mullion_cols
+						add_recessed_window(m, fw4, frame, sm.dark, pane_mat2, shutter_mat, timber_mat, a, b, y02, y14, row_top, st.window.width, st.window.depth, st.window.sill_depth, st.window.lintel_height, m_cols, st.window.mullion_rows, win_arch, use_shutters, bay_min, bay_max, detail)
+						// Spider-glazing 4-arm brackets at curtain-wall pane intersections.
+						if eng.spider_glazing&&!is_lod1 {
+							let sc = max(m_cols, 2)
+							let sr = max(st.window.mullion_rows, 2)
+							for ci in 1..sc {
+								for ri in 1..sr {
+									add_spider_bracket(m, fw4, eng_sec_mat, a+(b-a)*f32(ci)/f32(sc), y02+(y14-y02)*f32(ri)/f32(sr), 0.045, is_strata)
+								}
+							}
+						}
+						// Boarded / barred salvage window grates for scrap-frame shacks.
+						if eff_system==house_kit.StructuralSystem.ScrapFrame {
+							arch_wall_beam(fw4, m, eng_frame_mat, a-0.05, y02+0.12, b+0.05, y14-0.18, 0.08, 0.12)
+							arch_wall_beam(fw4, m, eng_sec_mat, a-0.05, y14-0.14, b+0.05, y02+0.16, 0.06, 0.13)
+						}
+					}
+				}
+			}
+		}
+	}
+	// --- ARCHON Structural Systems: RcFrame, SteelFrame, ScrapFrame ---
+	if eff_system==house_kit.StructuralSystem.RcFrame&&!is_lod3 {
+		// Monolithic reinforced-concrete frame: real ARCHON 5.0-6.5m column grid,
+		// exposed freestanding ground-floor pilotis colonnade, deep L/10 transfer girder,
+		// crisp vertical structural exo-columns, cantilevered glass-railed sky-terraces.
+		let col_w = min(max(eng.column_base_size+f32(max(rows-1, 0))*0.045, 0.36), 0.92)
+		let col_d = col_w*0.56
+		let col_sides: int = is_strata ? min(max(int(math.round(20.0*strata_scale)), 12), 36) : (is_lod2 ? 8 : 14)
+		let col_off = col_w*0.58
+		// Bronze architectural base collar + flared rectangular RC capital under transfer girder.
+		let ref_span = max(house_mesh.pgs_column_grid(w, eng.column_grid_min, eng.column_grid_max).b, house_mesh.pgs_column_grid(d, eng.column_grid_min, eng.column_grid_max).b)
+		let ref_beam_h = min(max(ref_span/max(eng.beam_span_ratio, 4.0), 0.4), 1.25)
+		if rc_colonnade {
+			// Place the 4 corner pilotis columns once cleanly so adjacent faces never double-stack them.
+			_add_pilotis_column(m, eng_frame_mat, base, col_w, storey_h, col_sides, eng_sec_mat, is_strata, col_off, col_off, ref_beam_h)
+			_add_pilotis_column(m, eng_frame_mat, base, col_w, storey_h, col_sides, eng_sec_mat, is_strata, w-col_off, col_off, ref_beam_h)
+			_add_pilotis_column(m, eng_frame_mat, base, col_w, storey_h, col_sides, eng_sec_mat, is_strata, w-col_off, d-col_off, ref_beam_h)
+			_add_pilotis_column(m, eng_frame_mat, base, col_w, storey_h, col_sides, eng_sec_mat, is_strata, col_off, d-col_off, ref_beam_h)
+		}
+		for side in 0..4 {
+			let fw5 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+			let sp5 = house_mesh.arch_wall_span(fw5)
+			let bays_bay_l_ = house_mesh.pgs_column_grid(sp5, eng.column_grid_min, eng.column_grid_max)
+			let bays = bays_bay_l_.a
+			let bay_l = bays_bay_l_.b
+			let beam_h2 = min(max(bay_l/max(eng.beam_span_ratio, 4.0), 0.4), 1.25)
+			// Strictly vertically aligned RC columns from foundation to roof.
+			for col in 0..bays+1 {
+				let pu3 = sp5*f32(col)/f32(bays)
+				let c0: f32 = (col==0) ? -col_d*0.55 : ((col==bays) ? sp5-col_w*0.65 : pu3-col_w*0.5)
+				let c1: f32 = (col==0) ? col_w*0.65 : ((col==bays) ? sp5+col_d*0.55 : pu3+col_w*0.5)
+				if rc_colonnade {
+					// Intermediate freestanding cylindrical concrete pilotis columns along the perimeter.
+					if col>0&&col<bays {
+						if !(side==0&&k.doors!=0&&_near_door(door_spans, pu3-col_w, pu3+col_w, 0.45)) {
+							let col_pos = pt(fw5, pu3, base, -col_off)
+							_add_pilotis_column(m, eng_frame_mat, base, col_w, storey_h, col_sides, eng_sec_mat, is_strata, col_pos.x, col_pos.z, beam_h2)
+						}
+					}
+					// Crisp vertical structural RC exo-columns on upper storeys aligned over the pilotis!
+					if wall_top-(base+storey_h)>0.3 {
+						house_mesh.arch_wall_box(fw5, m, eng_frame_mat, c0, base+storey_h, -0.02, c1, wall_top, col_d)
+						if is_strata {
+							house_mesh.arch_wall_box(fw5, m, eng_sec_mat, c0+0.04, base+storey_h, col_d-0.02, c1-0.04, wall_top, col_d+0.04)
+						}
+					}
+				} else {
+					let start_y2: f32 = (side==0&&k.doors!=0&&_near_door(door_spans, c0, c1, 0.35)) ? (base+storey_h) : base
+					if wall_top-start_y2>0.3 {
+						house_mesh.arch_wall_box(fw5, m, eng_frame_mat, c0, start_y2, -0.02, c1, wall_top, col_d)
+					}
+				}
+			}
+			// Deep RC transfer girder at 1st floor (h = L/10!) and thin airy floor-slab brows above.
+			for r in 1..rows+1 {
+				let y_top = base+storey_h*f32(r)
+				let h_beam: f32 = (r==1) ? beam_h2 : 0.24
+				let y_bot = max(base+0.2, y_top-h_beam)
+				let brow_out: f32 = (r==1) ? (col_d*1.12) : (col_d*1.28)
+				house_mesh.arch_wall_box(fw5, m, eng_frame_mat, -col_d*0.55, y_bot, -0.02, sp5+col_d*0.55, y_top, brow_out)
+				// Slim anodized bronze drip fascia along each floor slab brow.
+				if !is_lod2 {
+					house_mesh.arch_wall_box(fw5, m, eng_sec_mat, -col_d*0.55, y_top-0.06, brow_out-0.02, sp5+col_d*0.55, y_top+0.02, brow_out+0.045)
+					if r==1 {
+						house_mesh.arch_wall_box(fw5, m, eng_sec_mat, -col_d*0.55, y_bot-0.04, brow_out-0.04, sp5+col_d*0.55, y_bot+0.02, brow_out+0.02)
+					}
+				}
+			}
+			// STRATA subtle architectural bronze vertical mullion fins + transom shadow-rails scaled by targetTriangles!
+			if is_strata&&rc_colonnade {
+				let mul_div = min(max(int(math.round(f32(max(st.window.mullion_cols, 3))*strata_scale)), 3), 14)
+				for b in 0..bays {
+					let bu02 = sp5*f32(b)/f32(bays)
+					let bu12 = sp5*(f32(b+1))/f32(bays)
+					for mi in 1..mul_div {
+						let fu = bu02+(bu12-bu02)*f32(mi)/f32(mul_div)
+						house_mesh.arch_wall_box(fw5, m, eng_sec_mat, fu-0.024, base+storey_h, 0.04, fu+0.024, wall_top, 0.15)
+					}
+					if strata_scale>0.85 {
+						// Fine horizontal curtain-wall glass clamping transoms & rosette bolts per floor.
+						let h_div = min(max(int(math.round(2.0*strata_scale)), 2), 8)
+						for r in 1..rows {
+							let ry0 = base+storey_h*f32(r)+0.16
+							let ry1 = base+storey_h*(f32(r+1))-0.32
+							for hi in 1..h_div {
+								let fy2 = ry0+(ry1-ry0)*f32(hi)/f32(h_div)
+								house_mesh.arch_wall_box(fw5, m, eng_sec_mat, bu02+col_w*0.5, fy2-0.018, 0.04, bu12-col_w*0.5, fy2+0.018, 0.11)
+								for mi in 1..mul_div {
+									let fu2 = bu02+(bu12-bu02)*f32(mi)/f32(mul_div)
+									house_mesh.arch_wall_box(fw5, m, eng_frame_mat, fu2-0.032, fy2-0.032, 0.09, fu2+0.032, fy2+0.032, 0.165)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		// Sculptural cantilevered RC sky-terrace deck with transparent glass balustrade & bronze handrail.
+		if eff_cantilever>0.05&&rows>=2&&!eff_diagrid {
+			let c_out = min(eff_cantilever, 1.35)
+			let terrace_row: int = (rows>=4) ? (rows-2) : 1
+			let y_slab = base+storey_h*f32(terrace_row)
+			let s_t: f32 = 0.28
+			house_mesh.mesher_box(m, eng_frame_mat, -c_out, y_slab-s_t, -c_out, w+c_out, y_slab+0.04, d+c_out, 0)
+			house_mesh.mesher_box(m, eng_sec_mat, -c_out-0.02, y_slab-s_t, -c_out-0.02, w+c_out+0.02, y_slab-s_t+0.07, d+c_out+0.02, 0)
+			if !is_lod2 {
+				let rail_h: f32 = 1.1
+				house_mesh.mesher_box(m, glass, -c_out+0.04, y_slab+0.04, -c_out+0.04, w+c_out-0.04, y_slab+rail_h, -c_out+0.09, 0)
+				house_mesh.mesher_box(m, glass, -c_out+0.04, y_slab+0.04, d+c_out-0.09, w+c_out-0.04, y_slab+rail_h, d+c_out-0.04, 0)
+				house_mesh.mesher_box(m, glass, -c_out+0.04, y_slab+0.04, -c_out+0.09, -c_out+0.09, y_slab+rail_h, d+c_out-0.09, 0)
+				house_mesh.mesher_box(m, glass, w+c_out-0.09, y_slab+0.04, -c_out+0.09, w+c_out-0.04, y_slab+rail_h, d+c_out-0.09, 0)
+				house_mesh.mesher_box(m, eng_sec_mat, -c_out+0.02, y_slab+rail_h, -c_out+0.02, w+c_out-0.02, y_slab+rail_h+0.06, -c_out+0.11, 0)
+				house_mesh.mesher_box(m, eng_sec_mat, -c_out+0.02, y_slab+rail_h, d+c_out-0.11, w+c_out-0.02, y_slab+rail_h+0.06, d+c_out-0.02, 0)
+				house_mesh.mesher_box(m, eng_sec_mat, -c_out+0.02, y_slab+rail_h, -c_out+0.02, -c_out+0.11, y_slab+rail_h+0.06, d+c_out-0.02, 0)
+				house_mesh.mesher_box(m, eng_sec_mat, w+c_out-0.11, y_slab+rail_h, -c_out+0.02, w+c_out-0.02, y_slab+rail_h+0.06, d+c_out-0.02, 0)
+				// Vertical balustrade stanchion posts along cantilevered edge.
+				let n_posts_x = max(int(math.round((w+2.0*c_out)/1.8)), 3)
+				let n_posts_z = max(int(math.round((d+2.0*c_out)/1.8)), 3)
+				for pi in 0..n_posts_x+1 {
+					let px2 = -c_out+0.06+(w+2.0*c_out-0.12)*f32(pi)/f32(n_posts_x)
+					house_mesh.mesher_box(m, eng_sec_mat, px2-0.03, y_slab+0.04, -c_out+0.03, px2+0.03, y_slab+rail_h, -c_out+0.1, 0)
+					house_mesh.mesher_box(m, eng_sec_mat, px2-0.03, y_slab+0.04, d+c_out-0.1, px2+0.03, y_slab+rail_h, d+c_out-0.03, 0)
+				}
+				for pi in 1..n_posts_z {
+					let pz2 = -c_out+0.06+(d+2.0*c_out-0.12)*f32(pi)/f32(n_posts_z)
+					house_mesh.mesher_box(m, eng_sec_mat, -c_out+0.03, y_slab+0.04, pz2-0.03, -c_out+0.1, y_slab+rail_h, pz2+0.03, 0)
+					house_mesh.mesher_box(m, eng_sec_mat, w+c_out-0.1, y_slab+0.04, pz2-0.03, w+c_out-0.03, y_slab+rail_h, pz2+0.03, 0)
+				}
+			}
+		}
+		if eff_diagrid&&!is_lod3 {
+			curved_facade_builder_build(house_kit.CurvedFacadeBuilder { m: m, ribbon_mat: eng_frame_mat, glass_mat: glass, steel_mat: eng_sec_mat, dark_mat: sm.dark, w: w, base: base, wall_top: wall_top, storey_h: storey_h, rows: rows, is_strata: is_strata, is_lod2: is_lod2 })
+		}
+	} else if eff_system==house_kit.StructuralSystem.SteelFrame&&!is_lod3 {
+		// Industrial steel frame: real 3D I-beam columns on 5.5-6.5m ARCHON grid,
+		// steel girts (L/12), vertical X-bracing in end bays, corrugated sheet cladding.
+		let col_w2 = min(max(eng.column_base_size+f32(max(rows-1, 0))*0.04, 0.26), 0.68)
+		let col_d2 = col_w2*0.72
+		for side in 0..4 {
+			let fw6 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+			let sp6 = house_mesh.arch_wall_span(fw6)
+			let bays_bay_l_2 = house_mesh.pgs_column_grid(sp6, eng.column_grid_min, eng.column_grid_max)
+			let bays2 = bays_bay_l_2.a
+			let bay_l2 = bays_bay_l_2.b
+			let girt_h = min(max(bay_l2/max(eng.beam_span_ratio, 6.0), 0.18), 0.75)
+			// 3D I-beam columns + bolted baseplates.
+			for col in 0..bays2+1 {
+				let pu4: f32 = (col==0) ? col_w2*0.5 : ((col==bays2) ? sp6-col_w2*0.5 : sp6*f32(col)/f32(bays2))
+				if side==0&&k.doors!=0&&_near_door(door_spans, pu4-col_w2, pu4+col_w2, 0.4) {
+					continue
+				}
+				house_mesh.add_i_beam_column(m, fw6, eng_frame_mat, eng_sec_mat, pu4, base, wall_top, col_w2, col_d2, is_strata)
+			}
+			// Eave steel girder & mid-height wall girt.
+			house_mesh.arch_wall_box(fw6, m, eng_frame_mat, -0.04, wall_top-girt_h, -0.02, sp6+0.04, wall_top, col_d2*0.75)
+			if hh>=4.8&&side!=0 {
+				house_mesh.arch_wall_box(fw6, m, eng_sec_mat, 0.0, base+hh*0.46, -0.02, sp6, base+hh*0.46+girt_h*0.55, col_d2*0.45)
+			}
+			// Vertical steel X-bracing (связи жёсткости) in end structural bays of side walls.
+			if eng.cross_bracing&&!is_lod2&&bays2>=2&&(side==1||side==3) {
+				for bc in [0, bays2-1] {
+					let u_a = sp6*f32(bc)/f32(bays2)+col_w2*0.55
+					let u_b = sp6*(f32(bc+1))/f32(bays2)-col_w2*0.55
+					if u_b-u_a<1.2 {
+						continue
+					}
+					let y_hi = base+hh*0.46
+					arch_wall_beam(fw6, m, eng_sec_mat, u_a, base+0.15, u_b, y_hi, 0.11, col_d2*0.55)
+					arch_wall_beam(fw6, m, eng_sec_mat, u_b, base+0.15, u_a, y_hi, 0.11, col_d2*0.55)
+					if is_strata {
+						house_mesh.arch_wall_box(fw6, m, eng_frame_mat, (u_a+u_b)*0.5-0.16, (base+0.15+y_hi)*0.5-0.16, 0.0, (u_a+u_b)*0.5+0.16, (base+0.15+y_hi)*0.5+0.16, col_d2*0.62)
+					}
+				}
+			}
+			// Corrugated steel sheet cladding (3D П-profile in STRATA, accent ribs in Standard).
+			if eng.corrugated_cladding&&!is_lod2 {
+				add_corrugated_ribs(m, fw6, eng_clad_mat, 0.12, sp6-0.12, base+0.06, wall_top-girt_h-0.04, 0.01, is_strata, wall_holes[side], strata_scale)
+			}
+		}
+	} else if eff_system==house_kit.StructuralSystem.ScrapFrame&&!is_lod3 {
+		// Improvised wasteland shack: exposed salvage timber/pipe framing + overlapping tilted corrugated sheets!
+		let scrap_rng = house_kit.stream(seed, 0x5c2a9f1)
+		let scrap_mats: [int] = [wall_mat, eng_clad_mat>=0 ? eng_clad_mat : wall_mat, sm.plate>=0 ? sm.plate : wall_mat, st.facade.ground_material>=0 ? st.facade.ground_material : eng_frame_mat]
+		let irreg: f32 = min(max(eng.scrap_irregularity>0.0 ? eng.scrap_irregularity : 0.65, 0.1), 1.0)
+		for side in 0..4 {
+			let fw7 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+			add_scrap_wall_cladding(m, fw7, scrap_mats, eng_frame_mat, 0.05, house_mesh.arch_wall_span(fw7)-0.05, base+0.02, wall_top-0.02, wall_holes[side], irreg, is_strata, is_lod2, scrap_rng, strata_scale)
+		}
+	}
+	// STRATA high-poly 3D stone masonry courses on stone walls (medieval houses, halls, watchtowers).
+	if is_strata&&eff_system!=house_kit.StructuralSystem.RcFrame&&eff_system!=house_kit.StructuralSystem.SteelFrame&&eff_system!=house_kit.StructuralSystem.ScrapFrame {
+		let ground_is_stone = (ground_mat>=0&&ground_mat<len(st.materials)&&st.materials[ground_mat].surface_pattern=="stone")
+		let upper_is_stone = (wall_mat>=0&&wall_mat<len(st.materials)&&st.materials[wall_mat].surface_pattern=="stone")
+		if ground_is_stone {
+			let stone_top: f32 = (upper_is_stone||rows==1) ? wall_top : (base+storey_h)
+			let s_inset: f32 = (upper_is_stone||rows==1) ? 0.0 : ground_inset
+			for side in 0..4 {
+				let sw2 = house_kit.ArchWall { side: side, w: w, d: d, inset: s_inset }
+				add_strata_stone_courses(m, sw2, ground_mat, s_inset+0.04, house_mesh.arch_wall_span(sw2)-s_inset-0.04, base+0.02, stone_top-0.02, wall_holes[side], seed, strata_scale)
+			}
+		}
+	}
+	// Whole-body stringcourses between storeys (skipped when timber framing,
+	// jetty bressummer beams or ARCHON structural girders already articulate floors).
+	let band_h = min(max(k.facade_storey*0.035, 0.07), 0.22)
+	let band_out = min(max(k.facade_bay*0.025, 0.04), 0.18)
+	if !is_lod3&&!use_timber&&ground_inset<=0.01&&eff_system!=house_kit.StructuralSystem.RcFrame&&eff_system!=house_kit.StructuralSystem.SteelFrame&&eff_system!=house_kit.StructuralSystem.ScrapFrame {
+		for row in 1..rows {
+			let y3 = base+hh*f32(row)/f32(rows)
+			let material: int = st.band.material>=0 ? st.band.material : frame
+			if !(k.doors!=0)||y3>base+min(k.door_height*(k.height.lo+k.height.hi)*0.5, hh-0.8)+0.5 {
+				house_mesh.mesher_box(m, material, 0.0, y3-band_h, -band_out, w, y3+band_h, 0.045, 0)
+			}
+			house_mesh.mesher_box(m, material, 0.0, y3-band_h, d-0.045, w, y3+band_h, d+band_out, 0)
+			house_mesh.mesher_box(m, material, -band_out, y3-band_h, 0.0, 0.045, y3+band_h, d, 0)
+			house_mesh.mesher_box(m, material, w-0.045, y3-band_h, 0.0, w+band_out, y3+band_h, d, 0)
+		}
+	}
+	// Eave cornice molding around wallTop (when configured and not replaced by battlements).
+	if st.facade.cornice_material>=0&&!use_battlements {
+		let ch2 = st.facade.cornice_height
+		let co = st.facade.cornice_out
+		house_mesh.mesher_box(m, st.facade.cornice_material, -co*0.5, wall_top-ch2, -co*0.5, w+co*0.5, wall_top-ch2*0.45, d+co*0.5, 0)
+		house_mesh.mesher_box(m, st.facade.cornice_material, -co, wall_top-ch2*0.45, -co, w+co, wall_top+0.02, d+co, 0)
+	}
+	// Full continuous masonry chimney flue running from ground floor (base) all the way above roof!
+	// Ground-floor fireplace / hearth breast inside floor 0 so interior inspection sees real masonry!
+	// Stepped brick/stone corbelled crown.
+	// Twin terracotta/stone chimney pots.
+	let cx2 = w*0.5
+	let cz = d*0.5
+	let scale = min(w, d)
+	var rise = min(max(hh*0.45*k.profile_roof_scale, 0.8), scale*0.8)
+	let eave = st.roof_style.eave_overhang
+	let gable_o = st.roof_style.gable_overhang
+	let r_thick = st.roof_style.thickness
+	let v2_roof = eave>0.0||gable_o>0.0||st.roof_style.bargeboard||st.roof_style.ridge_beam||st.roof_style.rafter_tails||st.roof_style.gable_timber||use_chimney||use_dormers||use_battlements||use_parapet
+	if k.body==house_kit.StructureBody.Gable {
+		if !v2_roof {
+			let high = wall_top+rise
+			let a4 = [vec3(0.0, wall_top, 0.0), vec3(w, wall_top, 0.0), vec3(cx2, high, 0.0)]
+			let b2 = copy(a4)
+			for at_p in 0..len(b2) {
+				b2[at_p].z = d
+			}
+			house_mesh.prism(m, roof, a4, b2, true, false)
+			add_box(out, opts, 0.0, wall_top, 0.0, w, high, d)
+			return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: high }
+		}
+		let slope_len = math.hypotf(cx2, rise)
+		let th_v = r_thick*slope_len/max(cx2, 0.5)
+		let eave_drop = eave*(rise/max(cx2, 0.5))
+		let ridge_top = wall_top+rise+th_v
+		let z02 = -gable_o
+		let z12 = d+gable_o
+		// Solid triangular gable attic wall infill in wall/gable material.
+		house_mesh.prism(m, gable_mat, [vec3(0.0, wall_top, 0.0), vec3(w, wall_top, 0.0), vec3(cx2, wall_top+rise, 0.0)], [vec3(0.0, wall_top, d), vec3(w, wall_top, d), vec3(cx2, wall_top+rise, d)], true, false)
+		// Half-timbering, industrial steel roof truss & attic window on both triangular gables.
+		let do_steel_truss = (eff_system==house_kit.StructuralSystem.SteelFrame||eng.exposed_trusses)&&!is_lod3
+		let do_gable_timber: bool = (k.timber_frame==0||do_steel_truss||is_lod3) ? false : (st.roof_style.gable_timber||use_timber)
+		if do_steel_truss {
+			add_gable_steel_truss(m, eng_frame_mat, eng_sec_mat, w, 0.0, wall_top, rise, vec3(0.0, 0.0, f32(-1)), is_strata, is_lod2)
+			add_gable_steel_truss(m, eng_frame_mat, eng_sec_mat, w, d, wall_top, rise, vec3(0.0, 0.0, 1.0), is_strata, is_lod2)
+		} else if do_gable_timber||(rise>=2.0&&w>=6.0&&v2_windows&&!is_lod2&&!is_lod3) {
+			let tw2 = st.facade.timber_width*0.92
+			let td2 = st.facade.timber_depth
+			for gz_side in 0..2 {
+				let gz: f32 = gz_side==0 ? 0.0 : d
+				let gn: vec3 = gz_side==0 ? vec3(0.0, 0.0, f32(-1)) : vec3(0.0, 0.0, 1.0)
+				if do_gable_timber {
+					// Horizontal tie-beam, vertical king-post, collar beam and diagonal struts.
+					house_mesh.add_beam3_d(m, roof_trim_mat, vec3(0.0, wall_top+tw2*0.4, gz), vec3(w, wall_top+tw2*0.4, gz), gn, tw2, td2, 0.02)
+					house_mesh.add_beam3_d(m, roof_trim_mat, vec3(cx2, wall_top, gz), vec3(cx2, wall_top+rise-0.1, gz), gn, tw2, td2, 0.02)
+					let cy = wall_top+rise*0.54
+					let c_half = cx2*(f32(1.0)-0.54)
+					if c_half>0.5&&!is_lod2 {
+						house_mesh.add_beam3_d(m, roof_trim_mat, vec3(cx2-c_half, cy, gz), vec3(cx2+c_half, cy, gz), gn, tw2*0.85, td2, 0.02)
+						house_mesh.add_beam3_d(m, roof_trim_mat, vec3(cx2, wall_top+tw2*0.5, gz), vec3(cx2-c_half*0.88, cy, gz), gn, tw2*0.75, td2*0.9, 0.02)
+						house_mesh.add_beam3_d(m, roof_trim_mat, vec3(cx2, wall_top+tw2*0.5, gz), vec3(cx2+c_half*0.88, cy, gz), gn, tw2*0.75, td2*0.9, 0.02)
+					}
+				}
+				// Small centered attic window below collar beam.
+				if rise>=2.0&&w>=6.0&&!is_lod2 {
+					let gw2: house_kit.ArchWall = house_kit.ArchWall { side: gz_side==0 ? 0 : 2, w: w, d: d, inset: 0.0 }
+					let aw = min(w*0.11, 1.1)
+					let ah = min(rise*0.36, 1.15)
+					let ay0 = wall_top+0.42
+					let g_mat: int = _pick_window_glass(glass_lit, glass, opts, seed, st, rows, gz_side==0 ? 0 : 2, 0, 1)
+					add_recessed_window(m, gw2, frame, sm.dark, g_mat, shutter_mat, roof_trim_mat, cx2-aw*0.5, cx2+aw*0.5, ay0, ay0+ah, wall_top+rise-0.25, 0.09, 0.14, 0.06, 0.1, 2, 2, win_arch, false, 0.5, w-0.5, detail)
+				}
+			}
+		}
+		// Thick pitched left & right roof slabs meeting cleanly at ridge miter.
+		let l_a = [vec3(-eave, wall_top-eave_drop, z02), vec3(-eave, wall_top-eave_drop+th_v, z02), vec3(cx2, ridge_top, z02), vec3(cx2, wall_top+rise, z02)]
+		let l_b = copy(l_a)
+		for at_p in 0..len(l_b) {
+			l_b[at_p].z = z12
+		}
+		house_mesh.prism(m, roof, l_a, l_b, true, false)
+		let r_a = [vec3(cx2, wall_top+rise, z02), vec3(cx2, ridge_top, z02), vec3(w+eave, wall_top-eave_drop+th_v, z02), vec3(w+eave, wall_top-eave_drop, z02)]
+		let r_b = copy(r_a)
+		for at_p in 0..len(r_b) {
+			r_b[at_p].z = z12
+		}
+		house_mesh.prism(m, roof, r_a, r_b, true, false)
+		// STRATA high-poly physical 3D roof tiles or 3D corrugated roof sheets!
+		if is_strata {
+			let roof_is_shingle = (roof>=0&&roof<len(st.materials)&&st.materials[roof].surface_pattern=="shingles")
+			if roof_is_shingle {
+				house_mesh.add_strata_roof_tiles(m, roof, -eave, wall_top-eave_drop+th_v, cx2, ridge_top, z02, z12, seed, strata_scale)
+				house_mesh.add_strata_roof_tiles(m, roof, w+eave, wall_top-eave_drop+th_v, cx2, ridge_top, z02, z12, seed^0x33, strata_scale)
+			} else if eng.corrugated_cladding||eff_system==house_kit.StructuralSystem.SteelFrame||eff_system==house_kit.StructuralSystem.ScrapFrame {
+				house_mesh.add_strata_corrugated_roof(m, roof, -eave, wall_top-eave_drop+th_v, cx2, ridge_top, z02, z12, strata_scale)
+				house_mesh.add_strata_corrugated_roof(m, roof, w+eave, wall_top-eave_drop+th_v, cx2, ridge_top, z02, z12, strata_scale)
+			}
+		}
+		// Bargeboards along front/back rakes and timber eave fascia boards.
+		if st.roof_style.bargeboard&&!is_lod2&&!is_lod3 {
+			let bt: f32 = 0.07
+			for gz in [z02, z12] {
+				let zn0: f32 = gz<0.0 ? gz-bt : gz-0.01
+				let zn1: f32 = gz<0.0 ? gz+0.01 : gz+bt
+				let bl_a = [vec3(-eave-0.02, wall_top-eave_drop-0.04, zn0), vec3(-eave-0.02, wall_top-eave_drop+th_v+0.04, zn0), vec3(cx2, ridge_top+0.04, zn0), vec3(cx2, wall_top+rise-0.04, zn0)]
+				let bl_b = copy(bl_a)
+				for at_p in 0..len(bl_b) {
+					bl_b[at_p].z = zn1
+				}
+				house_mesh.prism(m, roof_trim_mat, bl_a, bl_b, true, false)
+				let br_a = [vec3(cx2, wall_top+rise-0.04, zn0), vec3(cx2, ridge_top+0.04, zn0), vec3(w+eave+0.02, wall_top-eave_drop+th_v+0.04, zn0), vec3(w+eave+0.02, wall_top-eave_drop-0.04, zn0)]
+				let br_b = copy(br_a)
+				for at_p in 0..len(br_b) {
+					br_b[at_p].z = zn1
+				}
+				house_mesh.prism(m, roof_trim_mat, br_a, br_b, true, false)
+			}
+			house_mesh.mesher_box(m, roof_trim_mat, -eave-0.04, wall_top-eave_drop-0.02, z02, -eave+0.03, wall_top-eave_drop+th_v+0.02, z12, 0)
+			house_mesh.mesher_box(m, roof_trim_mat, w+eave-0.03, wall_top-eave_drop-0.02, z02, w+eave+0.04, wall_top-eave_drop+th_v+0.02, z12, 0)
+		}
+		// Ridge beam + pointed front/back timber gable finials.
+		var highest_y = ridge_top
+		if st.roof_style.ridge_beam {
+			let rh: f32 = 0.16
+			let rw_half: f32 = 0.14
+			house_mesh.mesher_box(m, roof_trim_mat, cx2-rw_half, ridge_top-0.06, z02-0.06, cx2+rw_half, ridge_top+rh, z12+0.06, 0)
+			for gz in [z02-0.02, z12+0.02] {
+				house_mesh.prism(m, roof_trim_mat, cut_rect(cx2-0.07, gz-0.07, cx2+0.07, gz+0.07, 0.0, ridge_top+rh-0.02), cut_rect(cx2-0.015, gz-0.015, cx2+0.015, gz+0.015, 0.0, ridge_top+rh+0.42), true, false)
+			}
+			highest_y = ridge_top+rh+0.42
+		}
+		// Exposed sloped timber rafter tails spaced underneath left & right eaves.
+		if st.roof_style.rafter_tails&&eave>0.18&&!is_lod1&&!is_lod2&&!is_lod3 {
+			let n_raft = max(int(math.round(d/0.95))+1, 3)
+			for ri in 0..n_raft {
+				let rz = 0.25+(d-0.5)*f32(ri)/f32(max(n_raft-1, 1))
+				let rw: f32 = 0.09
+				let rh2: f32 = 0.13
+				let drop = eave_drop*0.92
+				house_mesh.prism(m, roof_trim_mat, [vec3(0.04, wall_top-rh2, rz-rw*0.5), vec3(0.04, wall_top+0.02, rz-rw*0.5), vec3(-eave+0.06, wall_top-drop+0.02, rz-rw*0.5), vec3(-eave+0.06, wall_top-drop-rh2, rz-rw*0.5)], [vec3(0.04, wall_top-rh2, rz+rw*0.5), vec3(0.04, wall_top+0.02, rz+rw*0.5), vec3(-eave+0.06, wall_top-drop+0.02, rz+rw*0.5), vec3(-eave+0.06, wall_top-drop-rh2, rz+rw*0.5)], true, false)
+				house_mesh.prism(m, roof_trim_mat, [vec3(w-0.04, wall_top-rh2, rz-rw*0.5), vec3(w-0.04, wall_top+0.02, rz-rw*0.5), vec3(w+eave-0.06, wall_top-drop+0.02, rz-rw*0.5), vec3(w+eave-0.06, wall_top-drop-rh2, rz-rw*0.5)], [vec3(w-0.04, wall_top-rh2, rz+rw*0.5), vec3(w-0.04, wall_top+0.02, rz+rw*0.5), vec3(w+eave-0.06, wall_top-drop+0.02, rz+rw*0.5), vec3(w+eave-0.06, wall_top-drop-rh2, rz+rw*0.5)], true, false)
+			}
+		}
+		// Gabled dormer windows projecting from left & right roof slopes (strictly below main ridge).
+		if use_dormers&&!is_lod2&&!is_lod3&&d>=7.0&&rise>=2.1&&cx2>=3.2 {
+			let d_count: int = (d>=13.5) ? 2 : 1
+			let dm_w = min(d*0.18, 1.65)
+			let dm_h = min(rise*0.36, 1.45)
+			let dm_rise = dm_w*0.42
+			let x_front = cx2*0.24
+			let dm_base_y = wall_top+rise*0.24
+			let dm_peak_y = dm_base_y+dm_h+dm_rise
+			if dm_peak_y<wall_top+rise-0.18 {
+				let x_back = min(cx2-0.1, cx2*((dm_peak_y-wall_top)/rise)+0.2)
+				for di in 0..d_count {
+					let dz_c: f32 = (d_count==1) ? cz : (d*(di==0 ? f32(0.3) : 0.7))
+					for d_side in 0..2 {
+						let left = (d_side==0)
+						let xf: f32 = left ? x_front : (w-x_front)
+						let xb: f32 = left ? x_back : (w-x_back)
+						let bx0 = min(xf, xb)
+						let bx1 = max(xf, xb)
+						let bz0 = dz_c-dm_w*0.5
+						let bz1 = dz_c+dm_w*0.5
+						house_mesh.mesher_box(m, gable_mat, bx0, dm_base_y-0.15, bz0, bx1, dm_base_y+dm_h, bz1, 0)
+						// Dormer triangular front gable + overhanging mini-gable roof.
+						let d_over: f32 = 0.22
+						let d_side_over: f32 = 0.18
+						let d_slab: f32 = 0.12
+						let rx0: f32 = left ? (xf-d_over) : (xb-0.1)
+						let rx1: f32 = left ? (xb+0.1) : (xf+d_over)
+						let drop_z = d_side_over*(dm_rise/(dm_w*0.5))
+						house_mesh.prism(m, gable_mat, [vec3(bx0, dm_base_y+dm_h, bz0), vec3(bx0, dm_base_y+dm_h, bz1), vec3(bx0, dm_peak_y, dz_c)], [vec3(bx1, dm_base_y+dm_h, bz0), vec3(bx1, dm_base_y+dm_h, bz1), vec3(bx1, dm_peak_y, dz_c)], true, false)
+						house_mesh.prism(m, roof, [vec3(rx0, dm_base_y+dm_h-drop_z, bz0-d_side_over), vec3(rx0, dm_base_y+dm_h-drop_z+d_slab, bz0-d_side_over), vec3(rx0, dm_peak_y+d_slab, dz_c), vec3(rx0, dm_peak_y, dz_c)], [vec3(rx1, dm_base_y+dm_h-drop_z, bz0-d_side_over), vec3(rx1, dm_base_y+dm_h-drop_z+d_slab, bz0-d_side_over), vec3(rx1, dm_peak_y+d_slab, dz_c), vec3(rx1, dm_peak_y, dz_c)], true, false)
+						house_mesh.prism(m, roof, [vec3(rx0, dm_peak_y, dz_c), vec3(rx0, dm_peak_y+d_slab, dz_c), vec3(rx0, dm_base_y+dm_h-drop_z+d_slab, bz1+d_side_over), vec3(rx0, dm_base_y+dm_h-drop_z, bz1+d_side_over)], [vec3(rx1, dm_peak_y, dz_c), vec3(rx1, dm_peak_y+d_slab, dz_c), vec3(rx1, dm_base_y+dm_h-drop_z+d_slab, bz1+d_side_over), vec3(rx1, dm_base_y+dm_h-drop_z, bz1+d_side_over)], true, false)
+						if st.roof_style.bargeboard {
+							let bx_trim0: f32 = left ? (rx0-0.04) : (rx1-0.02)
+							let bx_trim1: f32 = left ? (rx0+0.02) : (rx1+0.04)
+							house_mesh.prism(m, roof_trim_mat, [vec3(bx_trim0, dm_base_y+dm_h-drop_z-0.02, bz0-d_side_over-0.02), vec3(bx_trim0, dm_base_y+dm_h-drop_z+d_slab+0.02, bz0-d_side_over-0.02), vec3(bx_trim0, dm_peak_y+d_slab+0.02, dz_c), vec3(bx_trim0, dm_peak_y-0.02, dz_c)], [vec3(bx_trim1, dm_base_y+dm_h-drop_z-0.02, bz0-d_side_over-0.02), vec3(bx_trim1, dm_base_y+dm_h-drop_z+d_slab+0.02, bz0-d_side_over-0.02), vec3(bx_trim1, dm_peak_y+d_slab+0.02, dz_c), vec3(bx_trim1, dm_peak_y-0.02, dz_c)], true, false)
+							house_mesh.prism(m, roof_trim_mat, [vec3(bx_trim0, dm_peak_y-0.02, dz_c), vec3(bx_trim0, dm_peak_y+d_slab+0.02, dz_c), vec3(bx_trim0, dm_base_y+dm_h-drop_z+d_slab+0.02, bz1+d_side_over+0.02), vec3(bx_trim0, dm_base_y+dm_h-drop_z-0.02, bz1+d_side_over+0.02)], [vec3(bx_trim1, dm_peak_y-0.02, dz_c), vec3(bx_trim1, dm_peak_y+d_slab+0.02, dz_c), vec3(bx_trim1, dm_base_y+dm_h-drop_z+d_slab+0.02, bz1+d_side_over+0.02), vec3(bx_trim1, dm_base_y+dm_h-drop_z-0.02, bz1+d_side_over+0.02)], true, false)
+						}
+						// Dormer front window (recessed with 2x2 mullions).
+						let dw_wall: house_kit.ArchWall = house_kit.ArchWall { side: left ? 3 : 1, w: w, d: d, inset: x_front }
+						let ww = dm_w*0.54
+						let wh = dm_h*0.64
+						let g_mat2: int = _pick_window_glass(glass_lit, glass, opts, seed, st, rows, left ? 3 : 1, di, d_count)
+						add_recessed_window(m, dw_wall, frame, sm.dark, g_mat2, shutter_mat, roof_trim_mat, dz_c-ww*0.5, dz_c+ww*0.5, dm_base_y+0.2, dm_base_y+0.2+wh, dm_base_y+dm_h, 0.08, 0.12, 0.06, 0.08, 2, 2, house_kit.WindowArch.None, false, bz0, bz1, house_kit.BuildingDetailMode.Standard)
+					}
+				}
+			}
+		}
+		// Brick/stone hearth chimney rising cleanly above the ridge.
+		if use_chimney&&w>=5.0&&d>=5.0 {
+			let ch_x = cx2+min(cx2*0.4, cx2-0.75)
+			let ch_z = min(max(d*0.74, 1.2), d-1.2)
+			let ch_top = ridge_top+0.88
+			_add_chimney_stack(base, m, chimney_mat, is_lod2, is_lod3, wall_top, sm, ch_x, ch_z, wall_top-0.25, ch_top)
+			highest_y = max(highest_y, ch_top+0.37)
+		}
+		add_box(out, opts, 0.0, wall_top, 0.0, w, ridge_top, d)
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: highest_y }
+	} else if k.body==house_kit.StructureBody.Shed {
+		if !v2_roof {
+			let high2 = wall_top+rise
+			let low = wall_top+0.12
+			let a5 = [vec3(0.0, wall_top, 0.0), vec3(w, wall_top, 0.0), vec3(w, low, 0.0), vec3(0.0, high2, 0.0)]
+			let b3 = copy(a5)
+			for at_p in 0..len(b3) {
+				b3[at_p].z = d
+			}
+			house_mesh.prism(m, roof, a5, b3, true, false)
+			add_box(out, opts, 0.0, wall_top, 0.0, w, high2, d)
+			return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: high2 }
+		}
+		let low_y = wall_top+0.15
+		let high_y = wall_top+rise
+		let slope = (high_y-low_y)/max(w, 0.5)
+		let th_v2 = r_thick*math.hypotf(w, high_y-low_y)/max(w, 0.5)
+		let z03 = -gable_o
+		let z13 = d+gable_o
+		// Side infill wall wedge.
+		house_mesh.prism(m, gable_mat, [vec3(0.0, wall_top, 0.0), vec3(w, wall_top, 0.0), vec3(w, low_y, 0.0), vec3(0.0, high_y, 0.0)], [vec3(0.0, wall_top, d), vec3(w, wall_top, d), vec3(w, low_y, d), vec3(0.0, high_y, d)], true, false)
+		// Thick overhanging sloped shed roof slab.
+		let s_a = [vec3(-eave, high_y+eave*slope, z03), vec3(-eave, high_y+eave*slope+th_v2, z03), vec3(w+eave, low_y-eave*slope+th_v2, z03), vec3(w+eave, low_y-eave*slope, z03)]
+		let s_b = copy(s_a)
+		for at_p in 0..len(s_b) {
+			s_b[at_p].z = z13
+		}
+		house_mesh.prism(m, roof, s_a, s_b, true, false)
+		if is_strata {
+			let roof_is_shingle2 = (roof>=0&&roof<len(st.materials)&&st.materials[roof].surface_pattern=="shingles")
+			if roof_is_shingle2 {
+				house_mesh.add_strata_roof_tiles(m, roof, w+eave, low_y-eave*slope+th_v2, -eave, high_y+eave*slope+th_v2, z03, z13, seed, strata_scale)
+			} else if eng.corrugated_cladding||eff_system==house_kit.StructuralSystem.SteelFrame||eff_system==house_kit.StructuralSystem.ScrapFrame {
+				house_mesh.add_strata_corrugated_roof(m, roof, w+eave, low_y-eave*slope+th_v2, -eave, high_y+eave*slope+th_v2, z03, z13, strata_scale)
+			}
+		}
+		if st.roof_style.bargeboard&&!is_lod2&&!is_lod3 {
+			house_mesh.mesher_box(m, roof_trim_mat, -eave-0.04, high_y+eave*slope-0.02, z03, -eave+0.03, high_y+eave*slope+th_v2+0.02, z13, 0)
+			house_mesh.mesher_box(m, roof_trim_mat, w+eave-0.03, low_y-eave*slope-0.02, z03, w+eave+0.04, low_y-eave*slope+th_v2+0.02, z13, 0)
+		}
+		var highest_y2 = high_y+eave*slope+th_v2
+		if eff_system==house_kit.StructuralSystem.ScrapFrame&&w>=4.0&&d>=4.0 {
+			// Salvaged iron stovepipe chimney (труба-буржуйка) connected all the way down to a floor-0 potbelly stove!
+			let ch_x2 = w*0.26
+			let ch_z2 = d*0.7
+			let ch_h: f32 = 1.55
+			let pipe_y = high_y-ch_x2*slope+th_v2
+			let stove_top = base+0.92
+			// Continuous vertical iron flue from stove top straight through roof to rain cap!
+			house_mesh.cylinder(m, eng_sec_mat, vec3(ch_x2, stove_top, ch_z2), 1, 0.14, pipe_y+ch_h-stove_top, is_lod2||is_lod3 ? 6 : 10, true)
+			// Cast-iron potbelly stove (буржуйка) on a steel fireproof hearth plate with solidly seated legs & firebox!
+			if !is_lod2&&!is_lod3 {
+				house_mesh.mesher_box(m, eng_frame_mat, ch_x2-0.54, base, ch_z2-0.58, ch_x2+0.54, base+0.03, ch_z2+0.5, 0)
+				// fireproof sheet-metal hearth
+				house_mesh.cylinder(m, eng_sec_mat, vec3(ch_x2, base+0.18, ch_z2), 1, 0.34, 0.76, 10, true)
+				house_mesh.cylinder(m, eng_frame_mat, vec3(ch_x2, base+0.9, ch_z2), 1, 0.37, 0.06, 10, true)
+				house_mesh.mesher_box(m, sm.dark, ch_x2-0.16, base+0.34, ch_z2-0.37, ch_x2+0.16, base+0.68, ch_z2-0.28, 0)
+				// firebox door
+				house_mesh.mesher_box(m, eng_frame_mat, ch_x2-0.2, base+0.26, ch_z2-0.44, ch_x2+0.2, base+0.31, ch_z2-0.31, 0)
+				// ash lip
+				for lx in [f32(-0.21), 0.21] {
+					for lz in [f32(-0.21), 0.21] {
+						house_mesh.mesher_box(m, eng_frame_mat, ch_x2+lx-0.045, base+0.025, ch_z2+lz-0.045, ch_x2+lx+0.045, base+0.25, ch_z2+lz+0.045, 0)
+					}
+				}
+			}
+			house_mesh.cylinder(m, eng_sec_mat, vec3(ch_x2, pipe_y+ch_h-0.12, ch_z2), 1, 0.22, 0.08, is_lod2||is_lod3 ? 6 : 10, true)
+			house_mesh.prism(m, eng_frame_mat, cut_rect(ch_x2-0.3, ch_z2-0.3, ch_x2+0.3, ch_z2+0.3, 0.08, pipe_y+ch_h+0.12), cut_rect(ch_x2-0.05, ch_z2-0.05, ch_x2+0.05, ch_z2+0.05, 0.0, pipe_y+ch_h+0.32), true, false)
+			highest_y2 = max(highest_y2, pipe_y+ch_h+0.32)
+		} else if use_chimney&&w>=5.0&&d>=5.0 {
+			let ch_x3 = min(max(w*0.24, 1.0), w-1.0)
+			let ch_z3 = min(max(d*0.72, 1.0), d-1.0)
+			let ch_top2 = highest_y2+0.95
+			_add_chimney_stack(base, m, chimney_mat, is_lod2, is_lod3, wall_top, sm, ch_x3, ch_z3, wall_top-0.25, ch_top2)
+			highest_y2 = ch_top2+0.37
+		}
+		add_box(out, opts, 0.0, wall_top, 0.0, w, high_y+th_v2, d)
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: highest_y2 }
+	} else if k.body==house_kit.StructureBody.Spire||k.body==house_kit.StructureBody.Pyramid {
+		rise = min(max(hh*(k.body==house_kit.StructureBody.Spire ? f32(0.9) : 0.62)*k.profile_roof_scale, 1.0), scale)
+		if use_battlements {
+			// Fortified stone machicolation corbels + overhanging walkway + crenellated battlements.
+			let corb_out: f32 = 0.34
+			let corb_h: f32 = 0.52
+			for side in 0..4 {
+				let bw4 = house_kit.ArchWall { side: side, w: w, d: d, inset: 0.0 }
+				let sp7 = house_mesh.arch_wall_span(bw4)
+				let n_corb = max(int(math.round(sp7/1.15)), 3)
+				for ci in 0..n_corb {
+					let cu = (f32(ci)+0.5)*sp7/f32(n_corb)
+					house_mesh.arch_wall_box(bw4, m, ground_mat, cu-0.14, wall_top-corb_h, -0.02, cu+0.14, wall_top-corb_h*0.45, corb_out*0.55)
+					house_mesh.arch_wall_box(bw4, m, ground_mat, cu-0.16, wall_top-corb_h*0.45, -0.02, cu+0.16, wall_top, corb_out)
+				}
+			}
+			let deck_top = wall_top+0.24
+			house_mesh.mesher_box(m, ground_mat, -corb_out, wall_top, -corb_out, w+corb_out, deck_top, d+corb_out, 0)
+			// Continuous breastwork + alternating crenellated merlons with coping caps.
+			let p_t: f32 = 0.36
+			let breast_top = deck_top+0.46
+			let merlon_top = breast_top+0.68
+			let px0 = -corb_out
+			let px1 = w+corb_out
+			let pz0 = -corb_out
+			let pz1 = d+corb_out
+			house_mesh.mesher_box(m, ground_mat, px0, deck_top, pz0, px1, breast_top, pz0+p_t, 0)
+			house_mesh.mesher_box(m, ground_mat, px0, deck_top, pz1-p_t, px1, breast_top, pz1, 0)
+			house_mesh.mesher_box(m, ground_mat, px0, deck_top, pz0+p_t, px0+p_t, breast_top, pz1-p_t, 0)
+			house_mesh.mesher_box(m, ground_mat, px1-p_t, deck_top, pz0+p_t, px1, breast_top, pz1-p_t, 0)
+			_add_merlon_row(m, ground_mat, breast_top, merlon_top, p_t, quoin_mat, true, pz0, px0, px1)
+			_add_merlon_row(m, ground_mat, breast_top, merlon_top, p_t, quoin_mat, true, pz1-p_t, px0, px1)
+			_add_merlon_row(m, ground_mat, breast_top, merlon_top, p_t, quoin_mat, false, px0, pz0+p_t, pz1-p_t)
+			_add_merlon_row(m, ground_mat, breast_top, merlon_top, p_t, quoin_mat, false, px1-p_t, pz0+p_t, pz1-p_t)
+			// Steep spire/pyramidal roof rising cleanly from inside the battlements + finial.
+			let r_in: f32 = 0.22
+			_roof_prism(m, roof, out, opts, r_in, r_in, w-2.0*r_in, d-2.0*r_in, deck_top+0.2, rise, 0.48)
+			let spire_top = deck_top+0.2+rise
+			house_mesh.cylinder(m, sm.dark, vec3(cx2, spire_top-0.08, cz), 1, 0.07, 0.72, 8, true)
+			return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: spire_top+0.64 }
+		}
+		if !v2_roof {
+			_roof_prism(m, roof, out, opts, 0.0, 0.0, w, d, wall_top, rise, 0.48)
+			return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+		}
+		// Overhanging pyramidal/hip roof with solid soffit eaves and apex finial.
+		let e_drop = eave*(rise/max(scale*0.5, 0.5))
+		let e_y = wall_top-e_drop
+		house_mesh.prism(m, roof, cut_rect(-eave, -eave, w+eave, d+eave, 0.0, e_y), cut_rect(cx2-0.14, cz-0.14, cx2+0.14, cz+0.14, 0.0, wall_top+rise), true, false)
+		if st.roof_style.bargeboard {
+			house_mesh.mesher_box(m, roof_trim_mat, -eave-0.03, e_y-0.04, -eave-0.03, w+eave+0.03, e_y+0.12, -eave+0.04, 0)
+			house_mesh.mesher_box(m, roof_trim_mat, -eave-0.03, e_y-0.04, d+eave-0.04, w+eave+0.03, e_y+0.12, d+eave+0.03, 0)
+			house_mesh.mesher_box(m, roof_trim_mat, -eave-0.03, e_y-0.04, -eave, -eave+0.04, e_y+0.12, d+eave, 0)
+			house_mesh.mesher_box(m, roof_trim_mat, w+eave-0.04, e_y-0.04, -eave, w+eave+0.03, e_y+0.12, d+eave, 0)
+		}
+		var highest_y3 = wall_top+rise
+		if st.roof_style.ridge_beam {
+			house_mesh.cylinder(m, roof_trim_mat, vec3(cx2, wall_top+rise-0.05, cz), 1, 0.09, 0.58, 8, true)
+			highest_y3 = wall_top+rise+0.53
+		}
+		if use_chimney&&w>=6.0&&d>=6.0 {
+			let ch_top3 = highest_y3+0.55
+			_add_chimney_stack(base, m, chimney_mat, is_lod2, is_lod3, wall_top, sm, cx2+w*0.18, cz+d*0.18, wall_top-0.2, ch_top3)
+			highest_y3 = max(highest_y3, ch_top3+0.37)
+		}
+		add_box(out, opts, 0.0, wall_top, 0.0, w, wall_top+rise, d)
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: highest_y3 }
+	} else if k.body==house_kit.StructureBody.Barrel||k.body==house_kit.StructureBody.Greenhouse {
+		let a6: [vec3] = []
+		let pi: f32 = 3.1415927
+		let ex: f32 = (v2_roof&&k.body==house_kit.StructureBody.Barrel) ? eave*0.5 : 0.0
+		let gz02: f32 = (v2_roof&&k.body==house_kit.StructureBody.Barrel) ? -gable_o : 0.0
+		let gz12: f32 = (v2_roof&&k.body==house_kit.StructureBody.Barrel) ? d+gable_o : d
+		for q in 0..16+1 {
+			let t = pi*f32(q)/16.0
+			push(a6, vec3(cx2+(cx2+ex)*math.cosf(t), wall_top+rise*math.sinf(t), gz02))
+		}
+		let b4 = copy(a6)
+		for at_p in 0..len(b4) {
+			b4[at_p].z = gz12
+		}
+		house_mesh.prism(m, k.body==house_kit.StructureBody.Greenhouse&&glass>=0 ? glass : roof, a6, b4, true, false)
+		if v2_roof&&k.body==house_kit.StructureBody.Barrel {
+			// Arched end tympanum walls + proud structural ribs.
+			let end_front: [vec3] = []
+			let end_back: [vec3] = []
+			for q in 0..12+1 {
+				let t2 = pi*f32(q)/12.0
+				push(end_front, vec3(cx2+cx2*math.cosf(t2), wall_top+rise*0.97*math.sinf(t2), 0.02))
+				push(end_back, vec3(cx2+cx2*math.cosf(t2), wall_top+rise*0.97*math.sinf(t2), d-0.02))
+			}
+			house_mesh.poly(m, gable_mat, copy(end_front), vec3(0.0, 0.0, f32(-1)))
+			house_mesh.poly(m, gable_mat, copy(end_back), vec3(0.0, 0.0, 1.0))
+			if st.roof_style.bargeboard {
+				let ribs = max(int(math.round(d/3.2)), 2)
+				for ri in 0..ribs+1 {
+					let rz2 = gz02+(gz12-gz02)*f32(ri)/f32(ribs)
+					let ra2: [vec3] = []
+					for q in 0..16+1 {
+						let t3 = pi*f32(q)/16.0
+						push(ra2, vec3(cx2+(cx2+ex+0.06)*math.cosf(t3), wall_top+(rise+0.06)*math.sinf(t3), rz2-0.08))
+					}
+					let rb2 = copy(ra2)
+					for at_p in 0..len(rb2) {
+						rb2[at_p].z = rz2+0.08
+					}
+					house_mesh.prism(m, roof_trim_mat, ra2, rb2, false, false)
+				}
+			}
+		}
+		add_box(out, opts, 0.0, wall_top, 0.0, w, wall_top+rise, d)
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+	} else if k.body==house_kit.StructureBody.Dome||k.body==house_kit.StructureBody.Bulb {
+		rise = min(max(hh*0.82*k.profile_roof_scale, 1.0), scale*0.85)
+		// Large pressure shell / organic bulb, directly seated on the stem.
+		add_dome(m, k.body==house_kit.StructureBody.Dome&&glass>=0 ? glass : roof, cx2, wall_top, cz, w, rise, d)
+		add_box(out, opts, 0.0, wall_top, 0.0, w, wall_top+rise, d)
+		if k.body==house_kit.StructureBody.Bulb {
+			let r2 = scale*0.105
+			house_mesh.cylinder(m, frame, vec3(cx2, wall_top+rise-0.12, cz), 1, r2, rise*0.35, 12, true)
+			add_box(out, opts, cx2-r2, wall_top+rise-0.12, cz-r2, cx2+r2, wall_top+rise+rise*0.35, cz+r2)
+		}
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+	} else if k.body==house_kit.StructureBody.Ziggurat||k.body==house_kit.StructureBody.Terrace||k.body==house_kit.StructureBody.Stacked {
+		let levels: int = k.body==house_kit.StructureBody.Ziggurat ? 4 : k.body==house_kit.StructureBody.Stacked ? 3 : 2
+		let step_h = rise/f32(levels)
+		for n in 0..levels {
+			let f2 = 1.0-0.17*(f32(n+1))
+			let w3 = w*f2
+			let d2 = d*f2
+			let x2: f32 = k.body==house_kit.StructureBody.Stacked ? w*(1.0-f2)*0.2 : w*(1.0-f2)*0.5
+			_tier(m, out, opts, x2, d*(1.0-f2)*0.5, w3, d2, wall_top+f32(n)*step_h, step_h, (n%2)!=0 ? wall_mat : roof)
+		}
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+	} else if k.body==house_kit.StructureBody.Pagoda {
+		let step_h2 = rise/3.0
+		for n in 0..3 {
+			let f3 = 1.0-0.23*f32(n)
+			let w4 = w*f3
+			let d3 = d*f3
+			let x3 = (w-w4)*0.5
+			let z2 = (d-d3)*0.5
+			let y4 = wall_top+f32(n)*step_h2
+			let stem = step_h2*0.55
+			_tier(m, out, opts, x3+w4*0.16, z2+d3*0.16, w4*0.68, d3*0.68, y4, stem, wall_mat)
+			_roof_prism(m, roof, out, opts, x3, z2, w4, d3, y4+stem, step_h2-stem, 0.2)
+			// Next tier is narrower and its base overlaps the roof cap.
+		}
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+	} else if k.body==house_kit.StructureBody.Facet {
+		_roof_prism(m, roof, out, opts, 0.0, 0.0, w, d, wall_top, rise, 0.28)
+		return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top+rise }
+	} else if k.body==house_kit.StructureBody.Flat||k.body==house_kit.StructureBody.Armour {
+		_tier(m, out, opts, 0.0, 0.0, w, d, wall_top, 0.25, roof)
+		if use_parapet {
+			let p_mat3: int = st.roof_style.parapet_material>=0 ? st.roof_style.parapet_material : wall_mat
+			let c_mat: int = st.roof_style.coping_material>=0 ? st.roof_style.coping_material : roof_trim_mat
+			let p_h = st.roof_style.parapet_height
+			let p_t2: f32 = 0.32
+			let y03 = wall_top+0.25
+			let y15 = y03+p_h
+			house_mesh.mesher_box(m, p_mat3, 0.0, y03, 0.0, w, y15, p_t2, 0)
+			house_mesh.mesher_box(m, p_mat3, 0.0, y03, d-p_t2, w, y15, d, 0)
+			house_mesh.mesher_box(m, p_mat3, 0.0, y03, p_t2, p_t2, y15, d-p_t2, 0)
+			house_mesh.mesher_box(m, p_mat3, w-p_t2, y03, p_t2, w, y15, d-p_t2, 0)
+			// Crisp metallic/stone coping cap around the parapet top.
+			let c_o: f32 = 0.04
+			let c_h: f32 = 0.07
+			house_mesh.mesher_box(m, c_mat, -c_o, y15, -c_o, w+c_o, y15+c_h, p_t2+c_o, 0)
+			house_mesh.mesher_box(m, c_mat, -c_o, y15, d-p_t2-c_o, w+c_o, y15+c_h, d+c_o, 0)
+			house_mesh.mesher_box(m, c_mat, -c_o, y15, p_t2+c_o, p_t2+c_o, y15+c_h, d-p_t2-c_o, 0)
+			house_mesh.mesher_box(m, c_mat, w-p_t2-c_o, y15, p_t2+c_o, w+c_o, y15+c_h, d-p_t2-c_o, 0)
+			// Setback glazed architectural sky-pavilion / penthouse with floating cantilevered roof canopy!
+			// Omitted when a rooftop steel-truss billboard owns the roofline so the space-frame truss stands unobstructed.
+			if eff_system==house_kit.StructuralSystem.RcFrame&&!eff_billboard&&!is_lod3&&w>=10.0&&d>=10.0 {
+				let p_w = w*0.6
+				let p_d = d*0.52
+				let p_h2 = min(storey_h*0.9, 3.1)
+				let px02 = (w-p_w)*0.5
+				let pz02 = (d-p_d)*0.55
+				let can_out: f32 = 0.8
+				let p_glass: int = (opts.window_lighting!=house_kit.WindowLightingMode.Day&&glass_lit>=0) ? glass_lit : glass
+				house_mesh.mesher_box(m, p_glass, px02, y03, pz02, px02+p_w, y03+p_h2, pz02+p_d, 0)
+				house_mesh.mesher_box(m, eng_frame_mat, px02-can_out, y03+p_h2, pz02-can_out, px02+p_w+can_out, y03+p_h2+0.26, pz02+p_d+can_out, 0)
+				house_mesh.mesher_box(m, eng_sec_mat, px02-can_out-0.02, y03+p_h2+0.2, pz02-can_out-0.02, px02+p_w+can_out+0.02, y03+p_h2+0.28, pz02+p_d+can_out+0.02, 0)
+				if !is_lod2 {
+					for sx in [px02, px02+p_w*0.33, px02+p_w*0.67, px02+p_w] {
+						for sz in [pz02, pz02+p_d] {
+							house_mesh.mesher_box(m, eng_sec_mat, sx-0.07, y03, sz-0.07, sx+0.07, y03+p_h2, sz+0.07, 0)
+						}
+					}
+					// Slender exterior canopy support columns at the floating overhang corners.
+					for sx in [px02-can_out+0.18, px02+p_w+can_out-0.18] {
+						for sz in [pz02-can_out+0.18, pz02+p_d+can_out-0.18] {
+							house_mesh.cylinder(m, eng_sec_mat, vec3(sx, y03, sz), 1, 0.075, p_h2, is_strata ? 12 : 8, true)
+						}
+					}
+					if is_strata {
+						// Architectural rooftop pergola louvers along the floating canopy soffit.
+						let n_louv = min(max((int(p_w/0.35)), 6), 60)
+						for li in 0..n_louv+1 {
+							let lx2 = px02-can_out+0.12+(p_w+2.0*can_out-0.24)*f32(li)/f32(n_louv)
+							house_mesh.mesher_box(m, eng_sec_mat, lx2-0.025, y03+p_h2-0.08, pz02-can_out+0.08, lx2+0.025, y03+p_h2, pz02+0.02, 0)
+						}
+					}
+				}
+				add_box(out, opts, px02, y03, pz02, px02+p_w, y03+p_h2+0.28, pz02+p_d)
+			}
+			return house_kit.Top { x0: p_t2+0.15, z0: p_t2+0.15, x1: w-p_t2-0.15, z1: d-p_t2-0.15, y: y03 }
+		}
+		return house_kit.Top { x0: 0.0, z0: 0.0, x1: w, z1: d, y: wall_top+0.25 }
+	}
+	return house_kit.Top { x0: cx2, z0: cz, x1: cx2, z1: cz, y: wall_top }
+}
+
+// Rectangle with cut corners (8 points; 4 when the cut is 0) at height y, counter-clockwise from -Z.
+fn cut_rect(x0, z0, x1, z1, from_c, y: f32) -> [vec3] {
+	var c = from_c
+	c = min(max(c, 0.0), min(x1-x0, z1-z0)*0.45)
+	if c<=0.0001 {
+		return [vec3(x0, y, z0), vec3(x1, y, z0), vec3(x1, y, z1), vec3(x0, y, z1)]
+	}
+	return [vec3(x0+c, y, z0), vec3(x1-c, y, z0), vec3(x1, y, z0+c), vec3(x1, y, z1-c), vec3(x1-c, y, z1), vec3(x0+c, y, z1), vec3(x0, y, z1-c), vec3(x0, y, z0+c)]
+}
+
+fn pt(self: house_kit.ArchWall, u, y, n: f32) -> vec3 {
+	if self.side==0 {
+		return vec3(u, y, self.inset-n)
+	} else if self.side==1 {
+		return vec3(self.w-self.inset+n, y, u)
+	} else if self.side==2 {
+		return vec3(u, y, self.d-self.inset+n)
+	} else {
+		return vec3(self.inset-n, y, u)
+	}
+}
+
+fn arch_wall_beam(self: house_kit.ArchWall, m: house_mesh.Mesher, mat: int, u0, y0, u1, y1, width, depth: f32) {
+	house_mesh.add_beam3_d(m, mat, pt(self, u0, y0, 0.0), pt(self, u1, y1, 0.0), arch_wall_outward(self), width, depth, 0.02)
+}
+
+fn _draw_shutter(w: house_kit.ArchWall, m: house_mesh.Mesher, shutter_mat: int, y0, s_n0, sh_top, s_n1: f32, detail: house_kit.BuildingDetailMode, dark_mat, frame_mat: int, win_h, su0, su1: f32) {
+	house_mesh.arch_wall_box(w, m, shutter_mat, su0, y0, s_n0, su1, sh_top, s_n1)
+	if detail!=house_kit.BuildingDetailMode.Lod1 {
+		let b_mat: int = dark_mat>=0 ? dark_mat : frame_mat
+		house_mesh.arch_wall_box(w, m, b_mat, su0+0.02, y0+win_h*0.18, s_n1, su1-0.02, y0+win_h*0.18+0.06, s_n1+0.022)
+		house_mesh.arch_wall_box(w, m, b_mat, su0+0.02, sh_top-win_h*0.18-0.06, s_n1, su1-0.02, sh_top-win_h*0.18, s_n1+0.022)
+	}
+	if detail==house_kit.BuildingDetailMode.Strata {
+		// Real 3D angled louver slats + frame stiles for STRATA close-ups.
+		let st_w: f32 = 0.045
+		house_mesh.arch_wall_box(w, m, shutter_mat, su0, y0, s_n1, su0+st_w, sh_top, s_n1+0.018)
+		house_mesh.arch_wall_box(w, m, shutter_mat, su1-st_w, y0, s_n1, su1, sh_top, s_n1+0.018)
+		let n_slats = min(max((int(win_h/0.11)), 4), 18)
+		for si in 0..n_slats {
+			let sy = y0+0.06+(sh_top-y0-0.12)*f32(si)/f32(max(n_slats-1, 1))
+			house_mesh.arch_wall_box(w, m, shutter_mat, su0+st_w, sy, s_n1-0.004, su1-st_w, sy+0.042, s_n1+0.02)
+		}
+	}
+}
+
+// Recessed architectural window with deep shadow reveal, 3D mullions, sill,
+// lintel or round/pointed arch crown, and optional paired hinged shutters.
+fn add_recessed_window(m: house_mesh.Mesher, w: house_kit.ArchWall, frame_mat, dark_mat, glass_mat, shutter_mat, trim_mat: int, a, b, y0, y1, max_top_y, frame_w, frame_d, sill_out, lintel_h: f32, mul_cols, mul_rows: int, arch: house_kit.WindowArch, shutters: bool, min_wall_u, max_wall_u: f32, detail: house_kit.BuildingDetailMode) {
+	let win_w = b-a
+	let win_h = y1-y0
+	if win_w<0.2||win_h<0.25 {
+		return
+	}
+	let f_d = max(frame_d, 0.11)
+	let f_w = max(frame_w, 0.07)
+	let arch_rise: f32 = (arch!=house_kit.WindowArch.None) ? min(min(win_w*0.42, win_h*0.38), max(max_top_y-y1-f_w-0.06, 0.0)) : 0.0
+	let has_arch = arch_rise>=0.12
+	// Deep recessed glass plane (cleanly behind the proud frame, proud of wall face).
+	let g_n0: f32 = 0.015
+	let g_n1: f32 = 0.036
+	house_mesh.arch_wall_box(w, m, glass_mat, a, y0, g_n0, b, y1, g_n1)
+	// Dark inner reveal shadow strip along inside of frame jambs & head.
+	if dark_mat>=0 {
+		let r_t: f32 = 0.025
+		house_mesh.arch_wall_box(w, m, dark_mat, a, y0, g_n1, a+r_t, y1, f_d-0.015)
+		house_mesh.arch_wall_box(w, m, dark_mat, b-r_t, y0, g_n1, b, y1, f_d-0.015)
+		if !has_arch {
+			house_mesh.arch_wall_box(w, m, dark_mat, a, y1-r_t, g_n1, b, y1, f_d-0.015)
+		}
+	}
+	// Outer stone/timber side jambs.
+	house_mesh.arch_wall_box(w, m, frame_mat, a-f_w, y0-f_w*0.4, -0.02, a, y1+(has_arch ? 0.02 : f_w), f_d)
+	house_mesh.arch_wall_box(w, m, frame_mat, b, y0-f_w*0.4, -0.02, b+f_w, y1+(has_arch ? 0.02 : f_w), f_d)
+	// Sill + drip apron below window.
+	let sill_d = f_d+max(sill_out, 0.02)
+	let sill_ext: f32 = sill_out>0.01 ? f32(0.08) : 0.0
+	house_mesh.arch_wall_box(w, m, frame_mat, a-f_w-sill_ext, y0-f_w*1.05, -0.02, b+f_w+sill_ext, y0, sill_d)
+	if sill_out>0.04 {
+		house_mesh.arch_wall_box(w, m, trim_mat>=0 ? trim_mat : frame_mat, a-f_w*0.7, y0-f_w*1.65, -0.01, b+f_w*0.7, y0-f_w*1.05, f_d*0.65)
+	}
+	// Head: round/pointed arch OR proud lintel header.
+	if has_arch {
+		add_wall_arch(m, w, frame_mat, glass_mat, a, b, y1, arch_rise, f_w, f_d+0.02, arch==house_kit.WindowArch.Pointed, 6)
+	} else {
+		let lh = max(f_w, lintel_h)
+		let l_ext: f32 = lintel_h>0.01 ? f32(0.07) : 0.0
+		house_mesh.arch_wall_box(w, m, frame_mat, a-f_w-l_ext, y1, -0.02, b+f_w+l_ext, y1+lh, f_d+(lintel_h>0.01 ? f32(0.035) : 0.0))
+	}
+	// 3D Mullions & Transoms in front of recessed glass.
+	let m_mat: int = trim_mat>=0 ? trim_mat : frame_mat
+	let bar_t = min(max(min(win_w, win_h)*0.045, 0.032), 0.065)
+	let bar_n0 = g_n1-0.005
+	let bar_n1 = min(f_d-0.02, g_n1+0.06)
+	for c in 1..mul_cols {
+		let u = a+win_w*f32(c)/f32(mul_cols)
+		house_mesh.arch_wall_box(w, m, m_mat, u-bar_t*0.5, y0, bar_n0, u+bar_t*0.5, y1+(has_arch ? arch_rise*0.85 : 0.0), bar_n1)
+	}
+	for r in 1..mul_rows {
+		let yy = y0+win_h*f32(r)/f32(mul_rows)
+		house_mesh.arch_wall_box(w, m, m_mat, a, yy-bar_t*0.5, bar_n0, b, yy+bar_t*0.5, bar_n1)
+	}
+	// Paired hinged timber shutters with horizontal battens (or 3D louvers in STRATA) flanking the window.
+	if shutters&&shutter_mat>=0 {
+		let left_avail = (a-f_w)-min_wall_u
+		let right_avail = max_wall_u-(b+f_w)
+		let sh_w = min(min(win_w*0.46, left_avail-0.04), right_avail-0.04)
+		if sh_w>=0.2 {
+			let sh_top: f32 = y1-(has_arch ? f32(0.02) : 0.0)
+			let s_n0: f32 = 0.015
+			let s_n1: f32 = 0.075
+			// Real 3D angled louver slats + frame stiles for STRATA close-ups.
+			_draw_shutter(w, m, shutter_mat, y0, s_n0, sh_top, s_n1, detail, dark_mat, frame_mat, win_h, a-f_w-sh_w, a-f_w-0.015)
+			_draw_shutter(w, m, shutter_mat, y0, s_n0, sh_top, s_n1, detail, dark_mat, frame_mat, win_h, b+f_w+0.015, b+f_w+sh_w)
+		}
+	}
+}
+
+// 4-arm stainless steel spider-glazing fitting at curtain glass panel corners.
+fn add_spider_bracket(mesh: house_mesh.Mesher, wall: house_kit.ArchWall, mat: int, u, y, n_glass: f32, strata: bool) {
+	if mat<0 {
+		return
+	}
+	let k_hub: f32 = 0.045
+	let k_arm: f32 = 0.14
+	let n0 = n_glass
+	let n1 = n_glass+0.07
+	house_mesh.arch_wall_box(wall, mesh, mat, u-k_hub, y-k_hub, n0, u+k_hub, y+k_hub, n1)
+	if strata {
+		for su in [f32(-1.0), 1.0] {
+			for sy in [f32(-1.0), 1.0] {
+				arch_wall_beam(wall, mesh, mat, u, y, u+su*k_arm, y+sy*k_arm, 0.032, n1)
+				house_mesh.arch_wall_box(wall, mesh, mat, u+su*k_arm-0.028, y+sy*k_arm-0.028, n0, u+su*k_arm+0.028, y+sy*k_arm+0.028, n1+0.015)
+			}
+		}
+	} else {
+		house_mesh.arch_wall_box(wall, mesh, mat, u-k_arm, y-0.022, n1-0.025, u+k_arm, y+0.022, n1)
+		house_mesh.arch_wall_box(wall, mesh, mat, u-0.022, y-k_arm, n1-0.025, u+0.022, y+k_arm, n1)
+	}
+}
+
+fn curved_facade_builder_build(self: house_kit.CurvedFacadeBuilder) {
+	if self.rows<2||self.wall_top-pod_top(self)<2.5 {
+		return
+	}
+	let n_seg: int = self.is_strata ? 20 : (self.is_lod2 ? 8 : 14)
+	for i in 0..n_seg {
+		let t0 = f32(i)/f32(n_seg)
+		let t1 = (f32(i+1))/f32(n_seg)
+		let x0 = self.w*t0
+		let x1 = self.w*t1
+		let z_l0 = wave_z(self, t0, -0.45)
+		let z_l1 = wave_z(self, t1, -0.45)
+		let z_u0 = wave_z(self, t0, 0.35)-0.3
+		let z_u1 = wave_z(self, t1, 0.35)-0.3
+		add_cantilevered_ribbons(self, x0, x1, z_l0, z_l1, z_u0, z_u1)
+		add_glazing_column(self, x0, x1, z_l0, z_l1, z_u0, z_u1)
+	}
+	add_entrance_portal_pylon(self)
+}
+
+fn _emit_span(strata: bool, wall: house_kit.ArchWall, mesh: house_mesh.Mesher, mat: int, rib_w, n_base, rib_d, course_h, uc, a_y, b_y: f32) {
+	if !strata {
+		house_mesh.arch_wall_box(wall, mesh, mat, uc-rib_w*0.5, a_y, n_base, uc+rib_w*0.5, b_y, n_base+rib_d)
+		return
+	}
+	let courses = min(max(int(math.round((b_y-a_y)/course_h)), 1), 36)
+	let ch = (b_y-a_y)/f32(courses)
+	for ci in 0..courses {
+		let cy0 = a_y+ch*f32(ci)
+		let cy1 = a_y+ch*(f32(ci+1))-0.015
+		if cy1-cy0<0.06 {
+			continue
+		}
+		let lap: f32 = ((ci&1))!=0 ? f32(0.008) : 0.0
+		let bot = [pt(wall, uc-rib_w*0.65, cy0, n_base+lap), pt(wall, uc-rib_w*0.32, cy0, n_base+lap+rib_d), pt(wall, uc+rib_w*0.32, cy0, n_base+lap+rib_d), pt(wall, uc+rib_w*0.65, cy0, n_base+lap)]
+		let top = [pt(wall, uc-rib_w*0.65, cy1, n_base+lap), pt(wall, uc-rib_w*0.32, cy1, n_base+lap+rib_d), pt(wall, uc+rib_w*0.32, cy1, n_base+lap+rib_d), pt(wall, uc+rib_w*0.65, cy1, n_base+lap)]
+		house_mesh.prism(mesh, mat, bot, top, true, false)
+		house_mesh.arch_wall_box(wall, mesh, mat, uc-0.014, cy0+0.06, n_base+lap+rib_d-0.003, uc+0.014, cy0+0.09, n_base+lap+rib_d+0.014)
+	}
+}
+
+// Vertical corrugated / trapezoidal sheet-metal profile ribs with opening cutouts.
+fn add_corrugated_ribs(mesh: house_mesh.Mesher, wall: house_kit.ArchWall, mat: int, u0, u1, y0, y1, n_base: f32, strata: bool, holes: [vec4], strata_scale: f32) {
+	if mat<0||u1-u0<0.25||y1-y0<0.25 {
+		return
+	}
+	let sc: f32 = strata ? min(max(strata_scale, 0.45), 3.2) : 1.0
+	let pitch: f32 = strata ? min(max(0.12/sc, 0.042), 0.28) : 0.62
+	let rib_w: f32 = strata ? (pitch*0.48) : 0.06
+	let rib_d: f32 = strata ? f32(0.038) : 0.026
+	let course_h: f32 = strata ? min(max(1.85/sc, 0.45), 3.2) : 1.85
+	let num_ribs = min(max((int((u1-u0)/pitch)), 1), 640)
+	for i in 0..num_ribs {
+		let uc = u0+(f32(i)+0.5)*(u1-u0)/f32(num_ribs)
+		let cuts: [vec2] = []
+		for h in holes {
+			if uc+rib_w*0.5>h.x&&uc-rib_w*0.5<h.y {
+				push(cuts, vec2(h.z, h.w))
+			}
+		}
+		sort_by(cuts, x => x.y)
+		sort_by(cuts, x => x.x)
+		var cur = y0
+		for c in cuts {
+			if c.x>cur+0.08 {
+				_emit_span(strata, wall, mesh, mat, rib_w, n_base, rib_d, course_h, uc, cur, min(y1, c.x))
+			}
+			cur = max(cur, c.y)
+		}
+		if cur<y1-0.08 {
+			_emit_span(strata, wall, mesh, mat, rib_w, n_base, rib_d, course_h, uc, cur, y1)
+		}
+	}
+}
+
+// Salvage/wasteland wall cladding: overlapping tilted corrugated scrap sheets on timber/pipe framing.
+fn add_scrap_wall_cladding(mesh: house_mesh.Mesher, wall: house_kit.ArchWall, mats: [int], frame_mat: int, u0, u1, y0, y1: f32, holes: [vec4], irregularity: f32, strata, simplified: bool, rng: random.Pcg, strata_scale: f32) {
+	let span_ = u1-u0
+	let height = y1-y0
+	if span_<0.5||height<0.5 {
+		return
+	}
+	let cols = min(max(int(math.round(span_/2.15)), 2), 18)
+	let rows = min(max(int(math.round(height/1.65)), 1), 10)
+	let cw = span_/f32(cols)
+	let rh = height/f32(rows)
+	for c in 0..cols+1 {
+		let pu = u0+cw*f32(c)
+		let pw = 0.12+0.04*house_kit.part(rng)
+		house_mesh.arch_wall_box(wall, mesh, frame_mat, pu-pw*0.5, y0, -0.02, pu+pw*0.5, y1, 0.11)
+	}
+	for r in 0..rows+1 {
+		let py = y0+rh*f32(r)
+		house_mesh.arch_wall_box(wall, mesh, frame_mat, u0, py-0.06, -0.02, u1, py+0.06, 0.09)
+	}
+	if !simplified {
+		var c = 0
+		while c<cols {
+			let pu0 = u0+cw*f32(c)+0.06
+			let pu1 = u0+cw*(f32(c+1))-0.06
+			var blocked = false
+			for hl in holes {
+				if pu1>hl.x&&pu0<hl.y&&y1>hl.z&&y0<hl.w {
+					blocked = true
+					break
+				}
+			}
+			if !blocked {
+				arch_wall_beam(wall, mesh, frame_mat, pu0, y0+0.1, pu1, y1-0.1, 0.09, 0.1)
+			}
+			c += 2
+		}
+	}
+	for r in 0..rows {
+		for c in 0..cols {
+			let su0 = u0+cw*f32(c)-0.04
+			let su1 = u0+cw*(f32(c+1))+0.04
+			let sy0 = y0+rh*f32(r)-0.03
+			let sy1 = y0+rh*(f32(r+1))+0.03
+			var blocked2 = false
+			for hl in holes {
+				if su1>hl.x+0.05&&su0<hl.y-0.05&&sy1>hl.z+0.05&&sy0<hl.w-0.05 {
+					blocked2 = true
+					break
+				}
+			}
+			if blocked2 {
+				continue
+			}
+			let mat = mats[house_kit.below(rng, 4)]
+			let n_off = 0.025+0.048*house_kit.part(rng)*max(irregularity, 0.25)
+			let tilt_y = (house_kit.part(rng)-0.5)*0.16*irregularity
+			let tilt_u = (house_kit.part(rng)-0.5)*0.08*irregularity
+			let k_thick: f32 = 0.026
+			let back = [pt(wall, su0+tilt_u, sy0-tilt_y, n_off), pt(wall, su1+tilt_u, sy0+tilt_y, n_off), pt(wall, su1-tilt_u, sy1+tilt_y, n_off), pt(wall, su0-tilt_u, sy1-tilt_y, n_off)]
+			let front = [pt(wall, su0+tilt_u, sy0-tilt_y, n_off+k_thick), pt(wall, su1+tilt_u, sy0+tilt_y, n_off+k_thick), pt(wall, su1-tilt_u, sy1+tilt_y, n_off+k_thick), pt(wall, su0-tilt_u, sy1-tilt_y, n_off+k_thick)]
+			house_mesh.prism(mesh, mat, back, front, true, false)
+			if !simplified {
+				let sc: f32 = strata ? min(max(strata_scale, 0.45), 3.2) : 1.0
+				let rib_pitch: f32 = strata ? min(max(0.16/sc, 0.052), 0.34) : 0.42
+				let n_ribs = min(max((int((su1-su0)/rib_pitch)), 2), 48)
+				let rib_d: f32 = strata ? f32(0.036) : 0.022
+				for ri in 0..n_ribs {
+					let t = (f32(ri)+0.5)/f32(n_ribs)
+					let ru = su0+(su1-su0)*t
+					let ry_lo = sy0+tilt_y*(2.0*t-1.0)
+					let ry_hi = sy1+tilt_y*(2.0*t-1.0)
+					let rw: f32 = strata ? (rib_pitch*0.28) : 0.032
+					house_mesh.arch_wall_box(wall, mesh, mat, ru-rw, ry_lo+0.02, n_off+k_thick-0.004, ru+rw, ry_hi-0.02, n_off+k_thick+rib_d)
+					if strata&&sc>1.15 {
+						for rv_y in [ry_lo+0.12, ry_hi-0.12] {
+							house_mesh.arch_wall_box(wall, mesh, frame_mat, ru-0.015, rv_y-0.015, n_off+k_thick+rib_d-0.003, ru+0.015, rv_y+0.015, n_off+k_thick+rib_d+0.014)
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// STRATA high-poly: individual staggered 3D ashlar stone courses on a masonry wall face.
+fn add_strata_stone_courses(mesh: house_mesh.Mesher, wall: house_kit.ArchWall, stone_mat: int, u0, u1, y0, y1: f32, holes: [vec4], seed: long, strata_scale: f32) {
+	if stone_mat<0||u1-u0<0.4||y1-y0<0.3 {
+		return
+	}
+	let sc = min(max(strata_scale, 0.45), 3.2)
+	let course_h = min(max(0.29/sc, 0.085), 0.55)
+	let block_w = min(max(0.54/sc, 0.16), 0.95)
+	let gap = min(max(0.018/sqrt(sc), 0.008), 0.025)
+	let rows = min(max(int(math.round((y1-y0)/course_h)), 2), 180)
+	let r_h = (y1-y0)/f32(rows)
+	for r in 0..rows {
+		let by0 = y0+r_h*f32(r)+gap*0.5
+		let by1 = y0+r_h*(f32(r+1))-gap*0.5
+		let stagger: f32 = ((r&1))!=0 ? block_w*0.5 : 0.0
+		let cols = min(max(int(math.ceilf((u1-u0+stagger)/block_w)), 1), 220)
+		for c in 0..cols {
+			let bu0 = max(u0, u0+block_w*f32(c)-stagger+gap*0.5)
+			let bu1 = min(u1, u0+block_w*(f32(c+1))-stagger-gap*0.5)
+			if bu1-bu0<0.12 {
+				continue
+			}
+			var blocked = false
+			for h in holes {
+				if bu1>h.x&&bu0<h.y&&by1>h.z&&by0<h.w {
+					blocked = true
+					break
+				}
+			}
+			if blocked {
+				continue
+			}
+			let hash_ = house_kit.mixed_pixel((seed^0x8a2f), c+wall.side*131, r)
+			let proud = 0.018+(f32(hash_&31))*0.00095
+			house_mesh.arch_wall_box(wall, mesh, stone_mat, bu0, by0, -0.005, bu1, by1, proud)
+		}
+	}
+}
+
+fn _top_y(wall_top, rise, cx, x: f32) -> f32 {
+	return wall_top+rise*(1.0-abs(x-cx)/max(cx, 0.5))
+}
+
+// Exposed Pratt/Howe triangular industrial steel roof truss with optional bolted gusset plates.
+fn add_gable_steel_truss(mesh: house_mesh.Mesher, steel_mat, gusset_mat: int, width, z, wall_top, rise: f32, outward: vec3, strata, simplified: bool) {
+	if steel_mat<0||width<3.0||rise<0.5 {
+		return
+	}
+	let cx = width*0.5
+	let chord_w = min(max(width*0.011, 0.12), 0.28)
+	let k_depth: f32 = 0.14
+	house_mesh.add_beam3_d(mesh, steel_mat, vec3(0.0, wall_top+chord_w*0.5, z), vec3(width, wall_top+chord_w*0.5, z), outward, chord_w, k_depth, 0.02)
+	house_mesh.add_beam3_d(mesh, steel_mat, vec3(0.0, wall_top+chord_w*0.5, z), vec3(cx, wall_top+rise, z), outward, chord_w, k_depth, 0.02)
+	house_mesh.add_beam3_d(mesh, steel_mat, vec3(width, wall_top+chord_w*0.5, z), vec3(cx, wall_top+rise, z), outward, chord_w, k_depth, 0.02)
+	if simplified {
+		return
+	}
+	let half_panels = min(max(int(math.round(cx/2.1)), 2), 6)
+	let web_w = chord_w*0.68
+	let web_d = k_depth*0.86
+	let g_mat: int = gusset_mat>=0 ? gusset_mat : steel_mat
+	for i in 1..half_panels+1 {
+		let xl = cx*f32(i)/f32(half_panels)
+		let xr = width-xl
+		let y_b = wall_top+chord_w*0.5
+		let y_tl = _top_y(wall_top, rise, cx, xl)
+		let y_tr = _top_y(wall_top, rise, cx, xr)
+		if i==half_panels {
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(cx, y_b, z), vec3(cx, wall_top+rise-0.06, z), outward, web_w, web_d, 0.02)
+		} else {
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(xl, y_b, z), vec3(xl, y_tl-0.05, z), outward, web_w, web_d, 0.02)
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(xr, y_b, z), vec3(xr, y_tr-0.05, z), outward, web_w, web_d, 0.02)
+		}
+		let prev_xl = cx*(f32(i-1))/f32(half_panels)
+		let prev_xr = width-prev_xl
+		house_mesh.add_beam3_d(mesh, steel_mat, vec3(prev_xl, _top_y(wall_top, rise, cx, prev_xl), z), vec3(xl, y_b, z), outward, web_w*0.88, web_d*0.92, 0.02)
+		house_mesh.add_beam3_d(mesh, steel_mat, vec3(prev_xr, _top_y(wall_top, rise, cx, prev_xr), z), vec3(xr, y_b, z), outward, web_w*0.88, web_d*0.92, 0.02)
+		if strata {
+			let gs = chord_w*1.35
+			let gz0: f32 = z+(outward.z<0.0 ? -k_depth-0.025 : 0.0)
+			let gz1: f32 = z+(outward.z<0.0 ? 0.0 : k_depth+0.025)
+			house_mesh.mesher_box(mesh, g_mat, xl-gs*0.5, y_b-gs*0.35, gz0, xl+gs*0.5, y_b+gs*0.65, gz1, 0)
+			if i<half_panels {
+				house_mesh.mesher_box(mesh, g_mat, xr-gs*0.5, y_b-gs*0.35, gz0, xr+gs*0.5, y_b+gs*0.65, gz1, 0)
+			}
+			house_mesh.mesher_box(mesh, g_mat, xl-gs*0.45, y_tl-gs*0.65, gz0, xl+gs*0.45, y_tl+gs*0.25, gz1, 0)
+			if i<half_panels {
+				house_mesh.mesher_box(mesh, g_mat, xr-gs*0.45, y_tr-gs*0.65, gz0, xr+gs*0.45, y_tr+gs*0.25, gz1, 0)
+			}
+		}
+	}
+}
+
+fn _point(pi: f32, sides, bands: int, cx, rx, y0, height, cz, rz: f32, side, ring_: int) -> vec3 {
+	let phi = 2.0*pi*f32(side)/f32(sides)
+	let theta = (pi*0.5-0.06)*f32(ring_)/f32(bands)
+	let radius = math.cosf(theta)
+	return vec3(cx+rx*radius*math.cosf(phi), y0+height*math.sinf(theta), cz+rz*radius*math.sinf(phi))
+}
+
+fn add_dome(m: house_mesh.Mesher, material: int, cx, y0, cz, width, height, depth: f32) {
+	let sides = 16
+	let bands = 7
+	let pi: f32 = 3.1415927
+	let rx = width*0.5
+	let rz = depth*0.5
+	for band in 0..bands {
+		for side in 0..sides {
+			let a = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, side, band)
+			let b = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, (side+1)%sides, band)
+			let c = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, (side+1)%sides, band+1)
+			let d = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, side, band+1)
+			let phi2 = 2.0*pi*(f32(side)+0.5)/f32(sides)
+			house_mesh.quad(m, material, [a, b, c, d], vec3(math.cosf(phi2), (f32(band+1))/f32(bands), math.sinf(phi2)), false)
+		}
+	}
+	let apex = vec3(cx, y0+height, cz)
+	for side in 0..sides {
+		let a2 = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, side, bands)
+		let b2 = _point(pi, sides, bands, cx, rx, y0, height, cz, rz, (side+1)%sides, bands)
+		let phi3 = 2.0*pi*(f32(side)+0.5)/f32(sides)
+		house_mesh.poly(m, material, [a2, b2, apex], vec3(math.cosf(phi3), 1.0, math.sinf(phi3)))
+	}
+	let base: [vec3] = []
+	for side in 0..sides {
+		push(base, _point(pi, sides, bands, cx, rx, y0, height, cz, rz, side, 0))
+	}
+	house_mesh.poly(m, material, base, vec3(0.0, f32(-1), 0.0))
+}
+
+fn _eval(hw, rise_h: f32, pointed: bool, pi, uc, spring_y, t, rad_off, rise_off: f32) -> vec2 {
+	let r = hw+rad_off
+	let ry = rise_h+rise_off
+	if !pointed {
+		let a = pi*(1.0-t)
+		return vec2(uc+math.cosf(a)*r, spring_y+math.sinf(a)*ry)
+	}
+	if t<=0.5 {
+		let s = t*2.0
+		let om = 1.0-s
+		let p0u = uc-r
+		let p1u = uc-r*0.8
+		let p2u = uc
+		let p0y = spring_y
+		let p1y = spring_y+ry*0.74
+		let p2y = spring_y+ry
+		return vec2(om*om*p0u+2.0*om*s*p1u+s*s*p2u, om*om*p0y+2.0*om*s*p1y+s*s*p2y)
+	} else {
+		let s2 = (t-0.5)*2.0
+		let om2 = 1.0-s2
+		let p0u2 = uc
+		let p1u2 = uc+r*0.8
+		let p2u2 = uc+r
+		let p0y2 = spring_y+ry
+		let p1y2 = spring_y+ry*0.74
+		let p2y2 = spring_y
+		return vec2(om2*om2*p0u2+2.0*om2*s2*p1u2+s2*s2*p2u2, om2*om2*p0y2+2.0*om2*s2*p1y2+s2*s2*p2y2)
+	}
+}
+
+// 3D segmented round or Gothic pointed arch crown + recessed tympanum + keystone.
+fn add_wall_arch(m: house_mesh.Mesher, w: house_kit.ArchWall, frame_mat, recess_mat: int, u0, u1, spring_y, rise_h, frame_w, depth: f32, pointed: bool, segs: int) {
+	if frame_mat<0||u1-u0<0.15||rise_h<0.08 {
+		return
+	}
+	let uc = (u0+u1)*0.5
+	let hw = (u1-u0)*0.5
+	let pi: f32 = 3.1415927
+	let n_seg: int = (segs%2==0) ? segs : segs+1
+	let tympanum: [vec3] = []
+	for i in 0..n_seg+1 {
+		let iu_iy_ = _eval(hw, rise_h, pointed, pi, uc, spring_y, f32(i)/f32(n_seg), 0.0, 0.0)
+		let iu = iu_iy_.x
+		let iy = iu_iy_.y
+		push(tympanum, pt(w, iu, iy, 0.025))
+	}
+	if recess_mat>=0&&len(tympanum)>=3 {
+		house_mesh.poly(m, recess_mat, copy(tympanum), arch_wall_outward(w))
+	}
+	for i in 0..n_seg {
+		let t0 = f32(i)/f32(n_seg)
+		let t1 = (f32(i+1))/f32(n_seg)
+		let i0u_i0y_ = _eval(hw, rise_h, pointed, pi, uc, spring_y, t0, 0.0, 0.0)
+		let i0u = i0u_i0y_.x
+		let i0y = i0u_i0y_.y
+		let i1u_i1y_ = _eval(hw, rise_h, pointed, pi, uc, spring_y, t1, 0.0, 0.0)
+		let i1u = i1u_i1y_.x
+		let i1y = i1u_i1y_.y
+		let o0u_o0y_ = _eval(hw, rise_h, pointed, pi, uc, spring_y, t0, frame_w, frame_w*1.12)
+		let o0u = o0u_o0y_.x
+		let o0y = o0u_o0y_.y
+		let o1u_o1y_ = _eval(hw, rise_h, pointed, pi, uc, spring_y, t1, frame_w, frame_w*1.12)
+		let o1u = o1u_o1y_.x
+		let o1y = o1u_o1y_.y
+		let back = [pt(w, o0u, o0y, -0.02), pt(w, o1u, o1y, -0.02), pt(w, i1u, i1y, -0.02), pt(w, i0u, i0y, -0.02)]
+		let front = [pt(w, o0u, o0y, depth), pt(w, o1u, o1y, depth), pt(w, i1u, i1y, depth), pt(w, i0u, i0y, depth)]
+		house_mesh.prism(m, frame_mat, back, front, true, false)
+	}
+	// Proud keystone at the arch apex.
+	let kw = min(max(frame_w*0.75, 0.06), 0.18)
+	house_mesh.arch_wall_box(w, m, frame_mat, uc-kw, spring_y+rise_h-0.02, -0.01, uc+kw, spring_y+rise_h+frame_w*1.3, depth+0.045)
+}
+
+fn arch_wall_outward(self: house_kit.ArchWall) -> vec3 {
+	if self.side==0 {
+		return vec3(0.0, 0.0, f32(-1))
+	} else if self.side==1 {
+		return vec3(1.0, 0.0, 0.0)
+	} else if self.side==2 {
+		return vec3(0.0, 0.0, 1.0)
+	} else {
+		return vec3(f32(-1), 0.0, 0.0)
+	}
+}
+
+fn pod_top(self: house_kit.CurvedFacadeBuilder) -> f32 {
+	return self.base+self.storey_h
+}
+
+fn wave_z(self: house_kit.CurvedFacadeBuilder, t, phase: f32) -> f32 {
+	let k_two_pi: f32 = 6.2831855
+	return -(0.72+amp(self)*(0.5+0.5*math.sinf(k_two_pi*t+phase)))
+}
+
+fn add_cantilevered_ribbons(self: house_kit.CurvedFacadeBuilder, x0, x1, z_l0, z_l1, z_u0, z_u1: f32) {
+	let k_ribbon_t: f32 = 0.58
+	let pt_ = pod_top(self)
+	house_mesh.prism(self.m, self.ribbon_mat, [vec3(x0, pt_-k_ribbon_t, z_l0), vec3(x1, pt_-k_ribbon_t, z_l1), vec3(x1, pt_-k_ribbon_t, 0.08), vec3(x0, pt_-k_ribbon_t, 0.08)], [vec3(x0, pt_+0.12, z_l0-0.08), vec3(x1, pt_+0.12, z_l1-0.08), vec3(x1, pt_+0.12, 0.08), vec3(x0, pt_+0.12, 0.08)], true, false)
+	house_mesh.prism(self.m, self.ribbon_mat, [vec3(x0, self.wall_top-0.18, z_u0), vec3(x1, self.wall_top-0.18, z_u1), vec3(x1, self.wall_top-0.18, 0.08), vec3(x0, self.wall_top-0.18, 0.08)], [vec3(x0, self.wall_top+k_ribbon_t+0.15, z_u0-0.16), vec3(x1, self.wall_top+k_ribbon_t+0.15, z_u1-0.16), vec3(x1, self.wall_top+k_ribbon_t+0.15, 0.08), vec3(x0, self.wall_top+k_ribbon_t+0.15, 0.08)], true, false)
+}
+
+fn add_glazing_column(self: house_kit.CurvedFacadeBuilder, x0, x1, z_l0, z_l1, z_u0, z_u1: f32) {
+	let pt_ = pod_top(self)
+	let n_vert = max(self.rows-1, 2)
+	for r in 0..n_vert {
+		let v0 = f32(r)/f32(n_vert)
+		let v1 = (f32(r+1))/f32(n_vert)
+		let y_a = pt_+0.08+(self.wall_top-0.14-(pt_+0.08))*v0
+		let y_b = pt_+0.08+(self.wall_top-0.14-(pt_+0.08))*v1
+		let za0 = z_l0+(z_u0-z_l0)*v0+0.1
+		let za1 = z_l1+(z_u1-z_l1)*v0+0.1
+		let zb0 = z_l0+(z_u0-z_l0)*v1+0.1
+		let zb1 = z_l1+(z_u1-z_l1)*v1+0.1
+		house_mesh.quad(self.m, self.glass_mat, [vec3(x1, y_a, za1), vec3(x0, y_a, za0), vec3(x0, y_b, zb0), vec3(x1, y_b, zb1)], vec3(0.0, 0.0, f32(-1)), true)
+		if !self.is_lod2 {
+			let bm: f32 = self.is_strata ? f32(0.095) : 0.08
+			house_mesh.add_beam3_d(self.m, self.steel_mat, vec3(x0, y_a, za0-0.02), vec3(x1, y_b, zb1-0.02), vec3(0.0, 0.0, f32(-1)), bm, bm, 0.02)
+			house_mesh.add_beam3_d(self.m, self.steel_mat, vec3(x1, y_a, za1-0.02), vec3(x0, y_b, zb0-0.02), vec3(0.0, 0.0, f32(-1)), bm, bm, 0.02)
+			house_mesh.add_beam3_d(self.m, self.dark_mat, vec3(x0, y_a, za0-0.01), vec3(x1, y_a, za1-0.01), vec3(0.0, 0.0, f32(-1)), bm*0.7, bm*0.7, 0.02)
+			let mx = (x0+x1)*0.5
+			let my = (y_a+y_b)*0.5
+			let mz = (za0+za1+zb0+zb1)*0.25-0.045
+			house_mesh.mesher_box(self.m, self.steel_mat, mx-0.09, my-0.09, mz-0.04, mx+0.09, my+0.09, mz+0.04, 0)
+			if self.is_strata {
+				house_mesh.mesher_box(self.m, self.ribbon_mat, mx-0.04, my-0.04, mz-0.07, mx+0.04, my+0.04, mz, 0)
+			}
+		}
+	}
+}
+
+fn add_entrance_portal_pylon(self: house_kit.CurvedFacadeBuilder) {
+	if self.is_lod2 {
+		return
+	}
+	let px0 = self.w*0.76
+	let px1 = min(self.w-0.3, px0+min(max(self.w*0.14, 2.8), 4.4))
+	let z_top = wave_z(self, 0.82, -0.45)
+	let z_bot = z_top-0.55
+	let pt_ = pod_top(self)
+	house_mesh.prism(self.m, self.ribbon_mat, [vec3(px0, self.base, z_bot), vec3(px1, self.base, z_bot), vec3(px1, self.base, 0.12), vec3(px0, self.base, 0.12)], [vec3(px0, pt_+0.12, z_top), vec3(px1, pt_+0.12, z_top), vec3(px1, pt_+0.12, 0.12), vec3(px0, pt_+0.12, 0.12)], true, false)
+}
+
+fn amp(self: house_kit.CurvedFacadeBuilder) -> f32 {
+	return min(self.w*0.055, 1.45)
+}

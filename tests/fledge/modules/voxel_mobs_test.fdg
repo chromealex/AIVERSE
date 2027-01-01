@@ -1,0 +1,119 @@
+use game/digest
+use game/num as n
+use game/vec
+use game/voxel_content as rules
+use game/voxel_mobs as mobs
+use game/voxel_nav as nav
+use game/voxel_roster as roster
+use game/voxel_world as world
+use game_data as data
+use voxel_ticks as t
+
+fn _content() -> rules.Content! {
+	return rules.read(data.parse("{\"blocks\":[{\"name\":\"stone\"}],\"voxelGen\":{\"stone\":\"stone\",\"biomes\":[{\"surface\":\"stone\",\"filler\":\"stone\"}]},\"voxelGame\":{\"dayTicks\":600,\"maxMobs\":3,\"spawnEvery\":20,\"playerHealth\":1000}}")?)
+}
+
+fn _floor() -> world.World! {
+	let w = world.world(0, 0, 2)?
+	for x in -2..2 {
+		for z in -2..2 {
+			let v = world.empty(x, 0, z)
+			v.light = array(4096, 240)
+			for i in 0..256 { v.blocks[i] = 1 }
+			if x==0&&z==0 {
+				for i in 0..12 { v.blocks[256+i*16+3] = 1 }
+			}
+			assert world.insert(w, v)
+		}
+	}
+	return w
+}
+
+fn _team(c: rules.Content) -> roster.Roster {
+	let r = roster.start(c, vec.V3 { x: n.ratio(1,2), y: n.one(), z: n.ratio(1,2) }, 1)
+	let m = roster.mob()
+	m.pos = r.spawn
+	push(r.mobs, m)
+	return r
+}
+
+fn _check(r: roster.Roster, rng: [long], count, health: int, state, expected: u64) {
+	let h = digest.new_hasher()
+	roster.hash(h, r)
+	assert len(r.mobs)==count
+	assert r.players[0].health==health
+	assert unchecked(u64(rng[0]))==state&&rng[1]==77
+	if !feature("float") { assert unchecked(u64(digest.value_of(h)))==expected }
+}
+
+test "native tickMobs across four days, first day without active players" {
+	let c = _content()?
+	let w = _floor()?
+	let r = _team(c)
+	let rng: [long] = [12345, 77]
+	for i in 1..2401 {
+		r.time = u64(i)
+		if i==601 { r.players[0].active = true }
+		mobs.tick(r, w, c, rng)
+		if i==1 { _check(r, rng, 0, 1000, 12345, 10038020475873199279) }
+		if i==300 { _check(r, rng, 0, 1000, 12345, 771947844604674937) }
+		if i==600 { _check(r, rng, 0, 1000, 12345, 13508216088839028950) }
+		if i==900 { _check(r, rng, 0, 1000, 9463534834884940628, 10573199346997157542) }
+		if i==940 { _check(r, rng, 2, 1000, 9315490956724842272, 9688144190683126704) }
+		if i==980 { _check(r, rng, 3, 1000, 2099315680227020247, 12410156131783650179) }
+		if i==1200 { _check(r, rng, 3, 964, 2099315680227020247, 1448887958794536777) }
+		if i==1500 { _check(r, rng, 0, 880, 17417013112328902273, 17154199222417792305) }
+		if i==1800 { _check(r, rng, 3, 847, 18109403139460663668, 17609185473857167350) }
+		if i==2100 { _check(r, rng, 0, 757, 3839720273460739446, 17748194273689308889) }
+		if i==2400 { _check(r, rng, 3, 700, 13007947934793705386, 6960721837657467826) }
+	}
+}
+
+test "lethal hit, next tick with no surviving target and creative immunity" {
+	let c = _content()?
+	let w = _floor()?
+	for creative in [false, true] {
+		c.creative = creative
+		let r = _team(c)
+		let p = r.players[0]
+		p.health = 3
+		p.active = true
+		r.time = 8
+		mobs.tick(r, w, c, [12345, 77])
+		assert r.mobs[0].attack_at==28
+		if creative {
+			assert p.health==3&&p.deaths==0&&p.hurt_at==0
+		} else {
+			assert p.health==0&&p.deaths==1&&p.hurt_at==8&&p.respawn_at==68
+			r.time = 9
+			mobs.tick(r, w, c, [12345, 77])
+			assert len(r.mobs)==0
+		}
+	}
+}
+
+fn _route(path: [t.Spot], xs, ys: [int]) {
+	assert len(path)==len(xs)
+	for i in 0..len(path) { assert path[i].x==xs[i]&&path[i].y==ys[i]&&path[i].z==1 }
+}
+
+test "VoxelNav native climb, swim, three-block drop, budget and edited ceiling" {
+	let c = _content()?
+	push(c.solid, false)
+	push(c.fluid, true)
+	let w = world.world(0, 0, 3)?
+	let chunk = world.empty(0, 0, 0)
+	for x in 1..10 { chunk.blocks[16+x] = 1 }
+	chunk.blocks[256+16+3] = 1
+	for y in 1..6 { chunk.blocks[256*y+16+8] = 2 }
+	assert world.insert(w, chunk)
+	let a = t.Spot { x: 1, y: 1, z: 1 }
+	let b = t.Spot { x: 8, y: 5, z: 1 }
+	_route(nav.mob_path(w, c, a, b), [1,2,3,4,5,6,7,8,8,8], [1,1,2,1,1,1,1,2,3,4])
+	_route(nav.mob_path(w, c, b, a), [8,8,7,6,5,4,3,2], [5,4,1,1,1,1,2,1])
+	c.mob_path_nodes = 2
+	assert len(nav.mob_path(w, c, a, b))==0
+	c.mob_path_nodes = 600
+	assert world.set(w, 2, 3, 1, 1, 0)>=0
+	assert len(nav.mob_path(w, c, a, b))==0
+}

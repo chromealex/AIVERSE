@@ -28,9 +28,9 @@ inline constexpr uint32_t kMaxComputeCaptureFrames = 600;
 // One algorithm in one frame. `gpuNs` is the GPU timeline of the timed GPU scopes (it arrives a few frames late and
 // is written back into the frame that issued it); `gpuHostNs` is the CPU time spent encoding / waiting on the GPU path.
 struct TwinFrameStats {
-    uint32_t cpuCalls = 0, gpuCalls = 0, gpuTimed = 0, gpuUntimed = 0;
-    uint64_t cpuNs = 0, gpuHostNs = 0, gpuNs = 0;
+    uint64_t cpuNs = 0, gpuHostNs = 0, gpuNs = 0;   // the order of ComputeStats in engine/fledge/compute_policy.fdg
     uint64_t uploadBytes = 0, readbackBytes = 0;
+    uint32_t cpuCalls = 0, gpuCalls = 0, gpuTimed = 0, gpuUntimed = 0;
     uint32_t calls() const { return cpuCalls + gpuCalls; }
 };
 
@@ -128,13 +128,13 @@ public:
         for (size_t i = 0; i < kComputeTwinCount; ++i) {
             Live& l = live_[i];
             TwinFrameStats& s = last_.twins[i];
-            s.cpuCalls = l.cpuCalls.exchange(0, std::memory_order_relaxed);
-            s.gpuCalls = l.gpuCalls.exchange(0, std::memory_order_relaxed);
-            s.gpuUntimed = l.gpuUntimed.exchange(0, std::memory_order_relaxed);
-            s.cpuNs = l.cpuNs.exchange(0, std::memory_order_relaxed);
-            s.gpuHostNs = l.gpuHostNs.exchange(0, std::memory_order_relaxed);
-            s.uploadBytes = l.upload.exchange(0, std::memory_order_relaxed);
-            s.readbackBytes = l.readback.exchange(0, std::memory_order_relaxed);
+            s.cpuCalls = taken(l.cpuCalls);
+            s.gpuCalls = taken(l.gpuCalls);
+            s.gpuUntimed = taken(l.gpuUntimed);
+            s.cpuNs = taken(l.cpuNs);
+            s.gpuHostNs = taken(l.gpuHostNs);
+            s.uploadBytes = taken(l.upload);
+            s.readbackBytes = taken(l.readback);
             s.gpuNs = openFrameGpu_[i].gpuNs;   // GPU samples that finished before their frame closed
             s.gpuTimed = openFrameGpu_[i].gpuTimed;
         }
@@ -182,18 +182,7 @@ public:
     }
 
     // Sum over the captured frames per algorithm (Studio summary, MCP, policy priors).
-    std::array<TwinFrameStats, kComputeTwinCount> totals() const {
-        std::array<TwinFrameStats, kComputeTwinCount> t{};
-        for (const ComputeFrame& f : frames_)
-            for (size_t i = 0; i < kComputeTwinCount; ++i) {
-                const TwinFrameStats& s = f.twins[i];
-                TwinFrameStats& o = t[i];
-                o.cpuCalls += s.cpuCalls; o.gpuCalls += s.gpuCalls; o.gpuTimed += s.gpuTimed; o.gpuUntimed += s.gpuUntimed;
-                o.cpuNs += s.cpuNs; o.gpuHostNs += s.gpuHostNs; o.gpuNs += s.gpuNs;
-                o.uploadBytes += s.uploadBytes; o.readbackBytes += s.readbackBytes;
-            }
-        return t;
-    }
+    std::array<TwinFrameStats, kComputeTwinCount> totals() const;
 
 private:
     struct Live {
@@ -204,6 +193,10 @@ private:
     static constexpr size_t kMaxPendingGpu = 64;          // = GpuScopeTimingRouter capacity
     static constexpr uint32_t kGpuRetentionPolls = 240;   // = router retention in completed fences
 
+    // Most algorithms do not run in a frame, and a load costs much less than an exchange.
+    template <class T> static T taken(std::atomic<T>& n) {
+        return n.load(std::memory_order_relaxed) ? n.exchange(0, std::memory_order_relaxed) : T(0);
+    }
     static bool valid(int twin) { return twin >= 0 && size_t(twin) < kComputeTwinCount; }
     void resetLive() {
         for (Live& l : live_) {

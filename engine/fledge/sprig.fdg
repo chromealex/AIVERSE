@@ -1,0 +1,574 @@
+// A shoot with its leaves, which crowns are covered with, and a bough of shoots. The same sprig is a mesh next to the camera and a picture
+// on a card further away, so nothing changes its shape as one comes near. Centimetres; the stem goes from 0 up along y, and the upper sides
+// of the leaves look along z. For drawing only.
+//
+// GPU-TWIN: exempt. Made once for the pictures of a species.
+use leaf
+use math
+use tree_curves
+use trees
+use vectors
+
+value struct Blade {
+	base, along, up: vectors.Vec
+	scale: f32
+	seed: u64 // of its shape
+	skin: int // 0 to 3, which of the surfaces of the species it has
+}
+
+struct Stem {
+	path: [vectors.Vec]
+	foot, end: f32 // radius
+	thorn: bool
+}
+
+struct Sprig {
+	leaf: leaf.Leaf
+	stems: [Stem]
+	blades: [Blade]
+	skins: u64 // surfaces of the species, the same for each sprig of it
+	green: bool // stems are stalks of leaves, not wood
+	size: f32 // side of the square that it fits in, with the stem in the middle of the bottom edge
+}
+
+const WOOD = 0
+const LEAF = 1
+const THORN = 2
+
+value struct Point {
+	at, normal: vectors.Vec
+	t, x: f32 // for leaf.look
+	blade, kind: int
+}
+
+struct Mesh {
+	points: [Point]
+	corners: [int]
+}
+
+struct Dice {
+	state: u64
+}
+
+fn unit(d: Dice) -> f32 {
+	d.state += u64(0x9e3779b97f4a7c15)
+	return leaf.share(trees.mix(d.state))
+}
+fn range(d: Dice, a, b: f32) -> f32 = a+(b-a)*unit(d)
+fn bell(d: Dice, wide: f32) -> f32 {
+	let a = unit(d)
+	let b = unit(d)
+	return (a+b+unit(d)-1.5)*wide*1.15
+}
+fn _bells(d: Dice, x, y, z: f32) -> vectors.Vec {
+	let a = bell(d, x)
+	let b = bell(d, y)
+	return vectors.vec(a, b, bell(d, z))
+}
+
+// Like a face to the light, but not quite.
+fn _face_up(d: Dice, loose: f32) -> vectors.Vec {
+	let a = bell(d, loose)
+	return vectors.vec(a, bell(d, loose)+0.1, 1.0)
+}
+
+fn flat(v, n: vectors.Vec) -> vectors.Vec = tree_curves.unit(v-n*vectors.dot(v, n))
+fn turned(v, axis: vectors.Vec, a: f32) -> vectors.Vec {
+	return v*math.cos(a)+vectors.cross(axis, v)*math.sin(a)+axis*(vectors.dot(axis, v)*(1.0-math.cos(a)))
+}
+
+fn _shoot(d: Dice, at, way: vectors.Vec, length: f32, steps: int, wander: f32, pull: vectors.Vec) -> [vectors.Vec] {
+	let out = [at]
+	var p = at
+	var line = tree_curves.unit(way)
+	for _ in 0..steps {
+		line = tree_curves.unit(line+_bells(d, wander, wander, wander*0.6)+pull*(1.0/f32(steps)))
+		p = p+line*(length/f32(steps))
+		push(out, p)
+	}
+	return out
+}
+
+value struct _On {
+	at, way: vectors.Vec
+}
+
+fn _on(p: [vectors.Vec], t: f32) -> _On {
+	let s = leaf.whole(t)*f32(len(p)-1)
+	let i = min(len(p)-2, int(s))
+	let step = p[i+1]-p[i]
+	return _On { at: p[i]+step*(s-f32(i)), way: tree_curves.unit(step) }
+}
+
+fn _side_of(way: vectors.Vec) -> vectors.Vec = tree_curves.unit(vectors.cross(way, vectors.vec(0.0, 0.0, 1.0)))
+fn _hand(i: int) -> f32 = i%2!=0 ? 1.0 : -1.0
+
+// `point` makes a thorn of it.
+fn tube(m: Mesh, path: [vectors.Vec], foot, end: f32, sides, kind: int, point: f32) {
+	let first = len(m.points)
+	let last = len(path)-1
+	var x = vectors.up(0.0)
+	for i in 0..len(path) {
+		let way = tree_curves.unit(path[min(i+1, last)]-path[max(i-1, 0)])
+		x = i>0 ? flat(x, way) : tree_curves.unit(vectors.cross(way, abs(way.z)<0.9 ? vectors.vec(0.0, 0.0, 1.0) : vectors.vec(1.0, 0.0, 0.0)))
+		let y = vectors.cross(way, x)
+		let t = f32(i)/f32(last)
+		let r = (foot+(end-foot)*t)*(1.0-point*t)
+		for k in 0..sides+1 {
+			let a = 6.2831855*f32(k)/f32(sides)
+			let n = x*math.cos(a)+y*math.sin(a)
+			push(m.points, Point { at: path[i]+n*r, normal: n, t, x: f32(k)/f32(sides), blade: 0, kind })
+		}
+	}
+	_net(m, first, last, sides+1)
+}
+
+fn _net(m: Mesh, first, rows, wide: int) {
+	for i in 0..rows {
+		for k in 0..wide-1 {
+			let a = first+i*wide+k
+			push(m.corners, a)
+			push(m.corners, a+1)
+			push(m.corners, a+wide)
+			push(m.corners, a+1)
+			push(m.corners, a+wide+1)
+			push(m.corners, a+wide)
+		}
+	}
+}
+
+// A card of a pinna: its size against the length of the pinna, and the number of rows that asks for it.
+const PINNA_LENGTH: f32 = 1.10
+const PINNA_HALF: f32 = 0.21
+const PINNA_CARDS = -1
+
+// A sheet over points of a blade; `f` gives the place for a share of the length, one of the width, and half of the width there.
+fn _grid(m: Mesh, l: leaf.Leaf, id, rows, columns: int, square: bool, f: fn(f32, f32, f32) -> vectors.Vec) {
+	let first = len(m.points)
+	let e: f32 = 0.004
+	for i in 0..rows+1 {
+		let t = f32(i)/f32(rows)
+		let above = min(1.0, t+e)
+		let below = max(0.0, t-e)
+		let mid = t*0.98+0.01
+		let half: f32 = square ? 0.5 : leaf.half_width(l, t)
+		let half_above = leaf.half_width(l, above)
+		let half_below = leaf.half_width(l, below)
+		let half_mid = leaf.half_width(l, mid)
+		for k in 0..2*columns+1 {
+			let s = f32(k-columns)/f32(columns)
+			let along = f(above, s*0.98, half_above)-f(below, s*0.98, half_below)
+			let across = f(mid, min(1.0, s+e), half_mid)-f(mid, max(-1.0, s-e), half_mid)
+			push(m.points, Point { at: f(t, s, half), normal: tree_curves.unit(vectors.cross(across, along)), t, x: s*half, blade: id, kind: LEAF })
+		}
+	}
+	_net(m, first, rows, 2*columns+1)
+}
+
+// Where the points of a leaf are in the frame of its sprig.
+value struct Frame {
+	base, x, y, z: vectors.Vec
+	stalk, scale: f32
+}
+
+fn frame(b: Blade, stalk: f32) -> Frame {
+	let y = tree_curves.unit(b.along)
+	let z = flat(b.up, y)
+	return Frame { base: b.base, x: vectors.cross(y, z), y, z, stalk, scale: b.scale }
+}
+
+fn put(r: Frame, p: vectors.Vec) -> vectors.Vec = r.base+(r.x*p.x+r.y*(p.y+r.stalk)+r.z*p.z)*r.scale
+
+// 1 by 1 is a folded card; 28 by 6 follows each lobe.
+fn add_blade(m: Mesh, l: leaf.Leaf, b: Blade, id, rows, columns: int) {
+	let f = l.form
+	let r = frame(b, f.stalk)
+	if f.stalk>0.1&&rows>2 {
+		let path = [b.base, put(r, vectors.vec(0.0, -f.stalk*0.4, -0.02)), put(r, vectors.vec(0.0, 0.02, 0.0))]
+		tube(m, path, f.length*0.009*b.scale, f.length*0.007*b.scale, 4, WOOD, 0.0)
+	}
+	if f.kind==leaf.FEATHERED {
+		_feather(m, l, b, id, rows, r)
+	} else {
+		let pose = leaf.pose(l, b.seed)
+		_grid(m, l, id, rows, columns, false, (t, s, half) => put(r, leaf.place(f, pose, t, s, half)))
+	}
+}
+
+// Pairs of pinnae on a midrib, and pairs of leaflets on each.
+fn _feather(m: Mesh, l: leaf.Leaf, b: Blade, id, rows: int, r: Frame) {
+	let f = l.form
+	let d = Dice { state: b.seed }
+	let droop = f.curl*range(d, 0.4, 1.4)
+	let rib: fn(f32) -> vectors.Vec = t => vectors.vec(0.0, f.length*t*(1.0-0.15*droop*t), -f.length*droop*t*t)
+	tube(m, map(range_of(5), i => put(r, rib(f32(i)/4.0))), 0.035*b.scale, 0.018*b.scale, 4, WOOD, 0.0)
+	var small = f
+	small.kind = leaf.BROAD
+	small.lobes = 0
+	small.tooth_count = 0
+	small.stalk = 0.0
+	small.shoulder = 0.55
+	small.widest = 0.5
+	let leaflet = leaf.leaf(small)
+	for i in 0..f.pinnae {
+		for hand in 0..2 {
+			let side: f32 = hand>0 ? 1.0 : -1.0
+			let t = (f32(i)+0.9)/f32(f.pinnae)
+			let reach = f.width*0.5*(0.62+0.38*math.sin(3.14*min(1.0, 0.25+0.7*t)))*range(d, 0.9, 1.1)
+			let at = rib(t)
+			let way = tree_curves.unit(vectors.vec(side, 0.42+0.35*t, 0.28))
+			let tip = at+way*reach+vectors.vec(0.0, 0.0, -reach*0.25)
+			let line = tip-at
+			let out = tree_curves.unit(vectors.cross(way, vectors.vec(0.0, 0.0, 1.0)))
+			if rows==PINNA_CARDS { // its leaflets are a picture
+				let card: fn(f32, f32, f32) -> vectors.Vec = (v, w, half) => put(r, _on_card(at, line, out, reach, v*PINNA_LENGTH, w))
+				_grid(m, l, id, 2, 1, true, card)
+				continue
+			}
+			tube(m, [put(r, at), put(r, (at+tip)*0.5+vectors.vec(0.0, 0.0, reach*0.05)), put(r, tip)], 0.014*b.scale, 0.008*b.scale, 3, WOOD, 0.0)
+			let gap = reach/f32(f.leaflets)
+			let wide = gap*0.84
+			for j in 0..f.leaflets {
+				for flank in 0..2 {
+					let u = (f32(j)+0.8)/f32(f.leaflets)
+					let root = at+line*u+vectors.vec(0.0, 0.0, reach*0.1*u*(1.0-u)*4.0)
+					let far = tree_curves.within(gap*2.1, 0.12, 0.6)*(0.7+0.5*math.sin(3.14*u))
+					let along = tree_curves.unit(out*_hand(flank)+way*0.35+vectors.vec(0.0, 0.0, 0.25+bell(d, 0.3)))
+					let across = tree_curves.unit(vectors.cross(along, vectors.vec(0.0, 0.0, 1.0)))
+					let up = tree_curves.unit(vectors.cross(across, along))
+					let on: fn(f32, f32, f32) -> vectors.Vec = (a, w, half) => put(r, root+along*(far*a)+across*(w*half*wide)+up*(abs(w)*wide*0.06))
+					_grid(m, leaflet, id, max(2, rows/7), 1, false, on)
+				}
+			}
+		}
+	}
+}
+
+fn _on_card(at, line, out: vectors.Vec, reach, u, w: f32) -> vectors.Vec {
+	return at+line*u+vectors.vec(0.0, 0.0, reach*(0.4*u*(1.0-u)+abs(w)*PINNA_HALF*0.25))+out*(w*reach*PINNA_HALF)
+}
+
+fn range_of(n: int) -> [int] {
+	let out: [int] = []
+	for i in 0..n { push(out, i) }
+	return out
+}
+
+struct _Work {
+	out: Sprig
+	d: Dice
+	seed: u64
+	count: int
+}
+
+fn _blade(w: _Work, at, way, up: vectors.Vec, scale: f32) {
+	w.count += 1
+	let k = u64(w.count)
+	push(w.out.blades, Blade {
+		base: at, along: tree_curves.unit(way), up: tree_curves.unit(up), scale, seed: trees.mix(w.seed*131+k), skin: int(trees.mix(w.seed+k*7)&3)
+	})
+}
+fn _stem(w: _Work, path: [vectors.Vec], foot, end: f32) {
+	push(w.out.stems, Stem { path, foot, end, thorn: false })
+}
+fn _wander(w: _Work, at, way: vectors.Vec, length: f32, steps: int, wander: f32) -> [vectors.Vec] {
+	return _shoot(w.d, at, way, length, steps, wander, vectors.up(0.0))
+}
+fn _v(x, y, z: f32) -> vectors.Vec = vectors.vec(x, y, z)
+
+fn sprig(species: str, seed: u64) -> Sprig {
+	let form = leaf.form_of(species)
+	var skins = u64(0)
+	for i in 0..len(species) { skins = trees.mix(skins*257+u64(species[i])) }
+	let out = Sprig { leaf: leaf.leaf(form), stems: [], blades: [], skins, green: false, size: 40.0 }
+	let w = _Work { out, d: Dice { state: trees.mix(seed^u64(0x51d7a3c9b2e8f064)) }, seed, count: 0 }
+	match species {
+		"spruce" => _spruce(w)
+		"pine" => _pine(w)
+		"palm" => _palm(w)
+		"acacia" => _acacia(w)
+		_ => {
+			if form.fingers>0 { _chestnut(w, form.fingers) } else { _broad(w, species) }
+		}
+	}
+	return out
+}
+
+fn _spruce(w: _Work) {
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(bell(w.d, 0.1), 1.0, 0.0), 37.0, 10, 0.05)
+	_stem(w, main, 0.28, 0.10)
+	_spruce_needles(w, main, 37.0, 0.12)
+	for i in 0..15 {
+		let t = 0.10+0.80*f32(i)/15.0
+		let at = _on(main, t).at
+		let length = (15.5-11.0*t)*range(w.d, 0.8, 1.12)
+		let side = _shoot(w.d, at, _v(_hand(i)*0.92, 0.72, bell(w.d, 0.3)), length, 5, 0.07, _v(0.0, 0.25, -0.12))
+		_stem(w, side, 0.14, 0.07)
+		_spruce_needles(w, side, length, 0.04)
+	}
+}
+
+fn _spruce_needles(w: _Work, path: [vectors.Vec], length, from: f32) {
+	let n = int(length*17.0)
+	for i in 0..n {
+		let t = from+(1.0-from)*(f32(i)+unit(w.d))/f32(n)
+		let p = _on(path, t)
+		let x = _side_of(p.way)
+		let a = f32(i)*2.39996
+		var r = x*math.cos(a)+vectors.cross(x, p.way)*math.sin(a)
+		if r.z<-0.35 { r.z *= 0.3 } // those below turn to the light
+		_blade(w, p.at, tree_curves.unit(r)+p.way*(0.75+0.5*t), vectors.cross(r, p.way)+r*0.2, range(w.d, 0.75, 1.1)*(t>0.96 ? 0.7 : 1.0))
+	}
+}
+
+fn _pine(w: _Work) {
+	w.out.size = 42.0
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(bell(w.d, 0.1), 1.0, 0.0), 33.0, 8, 0.07)
+	_stem(w, main, 0.42, 0.22)
+	_pine_needles(w, main, 33.0, 0.45)
+	for i in 0..6 {
+		let t = 0.18+0.13*f32(i)
+		let at = _on(main, t).at
+		let length = range(w.d, 9.0, 14.0)*(1.1-0.4*t)
+		let side = _shoot(w.d, at, _v(_hand(i), 0.75, bell(w.d, 0.5)), length, 5, 0.09, _v(0.0, 0.5, 0.1))
+		_stem(w, side, 0.26, 0.17)
+		_pine_needles(w, side, length, 0.25)
+	}
+}
+
+fn _pine_needles(w: _Work, path: [vectors.Vec], length, from: f32) {
+	let n = int(length*(1.0-from)*7.0)
+	for i in 0..n {
+		let t = from+(1.0-from)*(f32(i)+unit(w.d))/f32(n)
+		let a = f32(i)*2.39996
+		let p = _on(path, t)
+		let x = _side_of(p.way)
+		let r = x*math.cos(a)+vectors.cross(x, p.way)*math.sin(a)
+		for twin in 0..2 {
+			let way = r*range(w.d, 0.5, 0.8)+p.way*(0.6+0.9*t)+x*(_hand(twin)*0.09)
+			_blade(w, p.at, way, vectors.cross(r, p.way), range(w.d, 0.8, 1.15))
+		}
+	}
+}
+
+// A piece of the frond of a coconut palm: two rows of long leaflets that hang from a stalk. Pieces lie over each other along the frond.
+fn _palm(w: _Work) {
+	w.out.size = 110.0
+	w.out.green = true
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(0.0, 1.0, 0.0), 74.0, 6, 0.012)
+	_stem(w, main, 1.1, 0.45)
+	let n = 19
+	for i in 0..n {
+		for flank in 0..2 {
+			let side: f32 = flank>0 ? 1.0 : -1.0
+			let t = leaf.whole((f32(i)+0.5+0.25*side+bell(w.d, 0.25))/f32(n))
+			// Neighbours leave the stalk at angles that differ a little, and wind has turned some of them.
+			let far = side*range(w.d, 0.72, 0.92)
+			let ahead = 0.52+0.34*t+bell(w.d, 0.14)
+			let way = _v(far, ahead, 0.02+bell(w.d, 0.26))
+			let lean = -side*(0.15+bell(w.d, 0.5))
+			let up = _v(lean, bell(w.d, 0.3), 1.0)
+			_blade(w, _on(main, t).at+_v(side*0.5, 0.0, 0.2), way, up, range(w.d, 0.82, 1.04)*(1.0-0.22*t*t))
+		}
+	}
+	for i in -1..2 {
+		let side = f32(i)*0.28+bell(w.d, 0.1)
+		let way = _v(side, 1.0, bell(w.d, 0.15))
+		let up = _face_up(w.d, 0.3)
+		_blade(w, main[len(main)-1], way, up, range(w.d, 0.5, 0.58))
+	}
+}
+
+fn _acacia(w: _Work) {
+	w.out.size = 34.0
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(bell(w.d, 0.15), 1.0, 0.0), 30.0, 12, 0.16)
+	_stem(w, main, 0.26, 0.10)
+	_acacia_leaves(w, main, 30.0)
+	for i in 0..6 {
+		let t = 0.12+0.13*f32(i)
+		let at = _on(main, t).at
+		let length = (15.0-9.0*t)*range(w.d, 0.75, 1.15)
+		let side = _shoot(w.d, at, _v(_hand(i), 0.7, bell(w.d, 0.5)), length, 7, 0.17, _v(0.0, 0.2, 0.0))
+		_stem(w, side, 0.15, 0.07)
+		_acacia_leaves(w, side, length)
+	}
+}
+
+fn _inwards(k: int) -> f32 = k==2 ? 1.6 : 0.0
+
+fn _acacia_leaves(w: _Work, path: [vectors.Vec], length: f32) {
+	let n = max(3, int(length/1.7))
+	for i in 0..n {
+		let p = _on(path, (f32(i)+0.7)/f32(n))
+		let x = _side_of(p.way)*_hand(i)
+		let spines = unit(w.d)<0.55
+		for k in 0..1+int(unit(w.d)*2.8) {
+			let ahead = x+p.way*range(w.d, -0.2, 1.0)
+			let way = ahead+_v(0.0, 0.0, range(w.d, -0.1, 0.6))+x*(f32(k)*0.1)-x*_inwards(k)
+			let up = _face_up(w.d, 0.6)
+			_blade(w, p.at, way, up, range(w.d, 0.62, 1.1))
+		}
+		if !spines { continue }
+		for twin in 0..2 { // straight ones in pairs
+			let s: f32 = twin>0 ? 1.0 : -1.0
+			let far = range(w.d, 1.2, 4.2)
+			let way = tree_curves.unit(x*0.9+p.way*(s*0.55)+_v(0.0, 0.0, s*0.45))
+			push(w.out.stems, Stem { path: [p.at, p.at+way*(far*0.5), p.at+way*far], foot: 0.075, end: 0.006, thorn: true })
+		}
+	}
+}
+
+// Horse chestnut: pairs of hands, each on a long stalk and held level like a plate.
+fn _chestnut(w: _Work, fingers: int) {
+	w.out.size = 58.0
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(bell(w.d, 0.15), 1.0, 0.0), 30.0, 7, 0.07)
+	_stem(w, main, 0.55, 0.32)
+	for i in 0..3 {
+		for flank in 0..2 {
+			let at = _on(main, 0.25+0.34*f32(i)).at
+			let way = _v(flank>0 ? 1.0 : -1.0, 0.30+0.28*f32(i), bell(w.d, 0.5))
+			_fingers(w, at, way, range(w.d, 0.72, 0.95)*(1.0-0.10*f32(i)), fingers)
+		}
+	}
+	_fingers(w, main[len(main)-1], _v(bell(w.d, 0.3), 1.0, 0.1), 0.85, fingers)
+}
+
+fn _fingers(w: _Work, at, way: vectors.Vec, size: f32, fingers: int) {
+	let line = tree_curves.unit(way)
+	let stalk = _shoot(w.d, at, line, 11.0*size, 4, 0.05, _v(0.0, 0.0, 0.1))
+	_stem(w, stalk, 0.16, 0.11)
+	let lean = bell(w.d, 0.3)
+	let up = tree_curves.unit(_v(lean, bell(w.d, 0.3), 1.0))
+	let y = flat(line, up)
+	let x = vectors.cross(y, up)
+	for i in 0..fingers {
+		let k = f32(i)-0.5*f32(fingers-1)
+		let a = k*0.62+bell(w.d, 0.06)
+		let out = y*math.cos(a)+x*math.sin(a)
+		_blade(w, stalk[len(stalk)-1], out+up*-0.14, up+out*0.15, size*(1.02-0.13*abs(k))*range(w.d, 0.92, 1.06))
+	}
+}
+
+// Shoots in turn on both sides, leaves in turn on them, and one at each tip.
+fn _broad(w: _Work, species: str) {
+	let f = w.out.leaf.form
+	let long_leaf = f.length+f.stalk
+	let size = f.hand>0 ? long_leaf*3.0 : tree_curves.within(long_leaf*3.9, 16.0, 44.0)
+	w.out.size = size
+	let reach = size-long_leaf*0.95
+	let main = _wander(w, _v(0.0, 0.0, 0.0), _v(bell(w.d, 0.18), 1.0, 0.0), reach, 9, 0.10)
+	_stem(w, main, 0.010*size, 0.0035*size)
+	_broad_leaves(w, main, reach, 0.30, 1.0, long_leaf)
+	let many = species=="birch"||species=="linden"||species=="poplar"||species=="shrub"||species=="apple"||species=="salvadora"
+	let sides = many ? 5 : 3
+	for i in 0..sides {
+		let t = 0.10+0.62*f32(i)/f32(sides)
+		let at = _on(main, t).at
+		let length = reach*(0.42-0.20*t)*range(w.d, 0.8, 1.15)
+		let side = _shoot(w.d, at, _v(_hand(i), 0.8, bell(w.d, 0.6)), length, 5, 0.12, _v(0.0, 0.2, 0.0))
+		_stem(w, side, 0.006*size, 0.003*size)
+		_broad_leaves(w, side, length, 0.35, 0.9, long_leaf)
+	}
+}
+
+fn _broad_leaves(w: _Work, path: [vectors.Vec], length, from, size, long_leaf: f32) {
+	let n = max(2, int(length/(long_leaf*0.30)))
+	for i in 0..n {
+		let t = from+(1.0-from)*(f32(i)+0.35)/f32(n)
+		let p = _on(path, t)
+		let out = _side_of(p.way)*_hand(i)*range(w.d, 0.75, 1.15)
+		let way = out+p.way*(0.45+0.6*t)+_v(0.0, 0.0, bell(w.d, 0.45))
+		let up = _face_up(w.d, 0.65)
+		_blade(w, p.at, way, up, size*range(w.d, 0.68, 1.08))
+	}
+	let p = _on(path, 1.0)
+	let off = bell(w.d, 0.3)
+	let way = p.way+_v(off, 0.0, bell(w.d, 0.3))
+	let up = _face_up(w.d, 0.5)
+	_blade(w, p.at, way, up, size*range(w.d, 0.85, 1.05))
+}
+
+// Sprigs along one stem, a picture for a card about a metre long. A level that has room for few cards shows leaves of their true size
+// with it, where a sprig made larger would show leaves like plates.
+fn bough(species: str, seed: u64, sides: int, length: f32) -> Sprig {
+	let model = sprig(species, seed)
+	let d = Dice { state: trees.mix(seed^u64(0xB0467)) }
+	let size = model.size*length
+	let reach = size-model.size*0.80
+	let main = _shoot(d, _v(0.0, 0.0, 0.0), _v(bell(d, 0.12), 1.0, 0.0), reach, 12, 0.07, vectors.up(0.0))
+	let out = Sprig { leaf: model.leaf, stems: [Stem { path: main, foot: 0.0085*size, end: 0.003*size, thorn: false }], blades: [], skins: model.skins, green: model.green, size }
+	for i in 0..sides {
+		let t = 0.20+0.72*f32(i)/f32(sides)
+		let way = _v(_hand(i)*(1.15-0.45*t), 0.62+0.30*t, bell(d, 0.35)) // those below reach out, those above go forward
+		let lean = bell(d, 0.3)
+		let up = _v(lean, bell(d, 0.3), 1.0)
+		_graft(out, sprig(species, seed*31+u64(i+1)), _on(main, t).at, way, up, (1.05-0.28*t)*range(d, 0.9, 1.08), i+1)
+	}
+	let way = _v(bell(d, 0.2), 1.0, 0.0)
+	_graft(out, sprig(species, seed*31+77), main[len(main)-1], way, _v(bell(d, 0.2), 0.0, 1.0), 0.8, 77)
+	// Nothing may leave the square.
+	let f = model.leaf.form
+	var over: f32 = 1.0
+	for b in out.blades {
+		let tip = b.base+tree_curves.unit(b.along)*((f.length+f.stalk)*b.scale)
+		over = max(max(over, abs(tip.x)/(size*0.49)), tip.y/(size*0.98))
+	}
+	out.size *= over
+	return out
+}
+
+fn _graft(out, s: Sprig, at, way, up: vectors.Vec, scale: f32, k: int) {
+	let y = tree_curves.unit(way)
+	let z = flat(up, y)
+	let x = vectors.cross(y, z)
+	let turn: fn(vectors.Vec) -> vectors.Vec = p => x*p.x+y*p.y+z*p.z
+	for stem in s.stems { push(out.stems, Stem { path: map(stem.path, p => at+turn(p)*scale), foot: stem.foot*scale, end: stem.end*scale, thorn: stem.thorn }) }
+	let f = s.leaf.form
+	for b in s.blades {
+		let base = at+turn(b.base)*scale
+		let along = turn(b.along)
+		let size = b.scale*scale
+		if base.y+min(0.0, tree_curves.unit(along).y)*(f.length+f.stalk)*size>f.width*0.5 {
+			push(out.blades, Blade { base, along, up: turn(b.up), scale: size, seed: trees.mix(b.seed+u64(k)*977), skin: b.skin })
+		}
+	}
+}
+
+// `sides` 0 is a sprig, otherwise a bough with that many of them.
+fn card(species: str, seed: u64, sides: int, length: f32) -> Sprig = sides>0 ? bough(species, seed, sides, length) : sprig(species, seed)
+
+// `detail` 0 has folded cards, 1 follows the outline, 2 is a close-up.
+fn mesh(s: Sprig, detail: int) -> Mesh {
+	let m = Mesh { points: [], corners: [] }
+	let needle = s.leaf.form.kind==leaf.NEEDLE
+	for stem in s.stems { tube(m, stem.path, stem.foot, stem.end, detail>1 ? 10 : detail>0 ? 5 : 3, stem.thorn ? THORN : WOOD, stem.thorn ? 0.9 : 0.0) }
+	let rows = needle ? (detail>1 ? 8 : 2) : detail>1 ? 34 : detail>0 ? 14 : 2
+	let columns = needle ? 1 : detail>1 ? 7 : detail>0 ? 2 : 1
+	for i in 0..len(s.blades) { add_blade(m, s.leaf, s.blades[i], i, rows, columns) }
+	return m
+}
+
+fn skin_seed(s: Sprig, skin: int) -> u64 = trees.mix(s.skins+u64(skin&3))
+
+// The blade that a skin shows: of a feathered leaf one leaflet.
+fn skin(form: leaf.LeafForm) -> leaf.Leaf {
+	var f = form
+	if f.kind==leaf.FEATHERED {
+		f.kind = leaf.BROAD
+		f.length = 0.32
+		f.width = 0.10
+		f.stalk = 0.0
+		f.veins = 3
+		f.shoulder = 0.55
+		f.widest = 0.5
+	}
+	return leaf.leaf(f)
+}
+
+test "a bough keeps its leaves in its square" {
+	let s = bough("oak", 3, 6, 2.0)
+	assert len(s.blades)>30
+	for b in s.blades { assert abs(b.base.x)<s.size*0.5&&b.base.y<s.size }
+	let m = mesh(sprig("acacia", 1), 0)
+	assert len(m.corners)%6==0&&len(m.points)>100
+}

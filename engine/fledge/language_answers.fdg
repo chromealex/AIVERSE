@@ -1,0 +1,171 @@
+// What the operations i18n_* of the editor ask about the languages of a game or of the engine (apps/editor/fledge/language_ops.fdg).
+use game_data as data
+use locale_text
+use places
+use project_texts as texts
+use string_table
+use text_direction
+
+fn _put_whole(at: data.Node, name: str, n: int) { data.put(at, name, data.number_of(n)) }
+
+fn _put_text(at: data.Node, name, value: str) { data.put(at, name, data.text_of(value)) }
+
+fn _truth(value: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(value), names: [], items: [] }
+
+fn _words(list: [str]) -> data.Node {
+	let out = data.new_list()
+	for x in list { push(out.items, data.text_of(x)) }
+	return out
+}
+
+// The language that was asked for, or all that are translated.
+fn _asked(p: texts.Project, of_engine: bool, with: data.Node) -> [str] {
+	return data.has_name(with, "lang") ? [locale_text.tag_of(data.text_in(with, "lang", ""))] : texts.targets(p, of_engine, "")
+}
+
+fn _status(p: texts.Project, of_engine: bool) -> data.Node! {
+	let source = texts.base_tag(p, of_engine)
+	let languages = data.new_list()
+	for tag in texts.all_languages(p, of_engine) {
+		let o = data.new_object()
+		push(languages.items, o)
+		_put_text(o, "language", tag)
+		_put_text(o, "name", string_table.self_name(tag))
+		_put_text(o, "direction", text_direction.is_rtl_language(tag) ? "rtl" : "ltr")
+		if tag==source {
+			data.put(o, "source", _truth(true))
+			_put_whole(o, "total", len(of_engine ? p.engine.entries : p.base.entries))
+			continue
+		}
+		let t = texts.open(p, tag, of_engine)?
+		let n = string_table.status(t.base, t.target, t.todo)
+		let names = ["total", "translated", "todo", "missing"]
+		for i in 0..len(names) { _put_whole(o, names[i], n[i]) }
+		data.put(o, "hasTable", _truth(t.text!=""))
+		let without = texts.lacking(p, t)
+		_put_whole(o, "missingGlyphs", len(without.characters))
+		if without.advice!="" { _put_text(o, "suggestedFont", without.advice) }
+	}
+	let out = data.new_object()
+	_put_text(out, "sourceLanguage", source)
+	data.put(out, "languages", languages)
+	data.put(out, "siteLanguages", _words(split(string_table.SITE, " ")))
+	return out
+}
+
+// Languages of the game; "tags": of each word asked for the tags that it means, "" for a wrong one.
+fn _game(p: texts.Project, asked: data.Node) -> data.Node {
+	let out = data.new_object()
+	let tags = data.new_list()
+	_put_text(out, "source", p.languages.source)
+	data.put(out, "available", _words(p.languages.available))
+	data.put(out, "languages", _words(texts.all_languages(p, false)))
+	for x in asked.items { push(tags.items, _words(x.text=="site" ? split(string_table.SITE, " ") : [locale_text.tag_of(x.text)])) }
+	data.put(out, "tags", tags)
+	return out
+}
+
+fn _extracted(p: texts.Project, tags: data.Node) -> data.Node! {
+	let out = data.new_list()
+	for tag in tags.items {
+		let table = texts.extract(p, tag.text)?
+		let o = data.new_object()
+		_put_text(o, "text", table.text)
+		data.put(o, "language", tag)
+		_put_whole(o, "todo", table.missing)
+		push(out.items, o)
+	}
+	return out
+}
+
+fn _pending(p: texts.Project, of_engine: bool, with: data.Node) -> data.Node! {
+	let t = texts.open(p, data.text_in(with, "lang", ""), of_engine)?
+	if t.tag==t.base_tag { fail(t.tag+" is the source language") }
+	let limit = data.member(with, "limit")
+	let most = limit.kind==data.NUMBER ? int(min(max(f64(limit.text), 0.0), 1.0e9)) : 0
+	return string_table.pending(t.base, t.base_tag, t.target, t.tag, t.todo, most)
+}
+
+fn _issues(of: [string_table.Issue]) -> data.Node {
+	let out = data.new_list()
+	for x in of {
+		let o = data.new_object()
+		_put_text(o, "severity", x.wrong ? "error" : "warning")
+		_put_text(o, "key", x.key)
+		_put_text(o, "message", x.message)
+		push(out.items, o)
+	}
+	return out
+}
+
+fn _apply(p: texts.Project, of_engine: bool, with: data.Node, write: [str]) -> data.Node! {
+	let t = texts.open(p, data.text_in(with, "lang", ""), of_engine)?
+	let done = string_table.apply(t.text, t.base, t.base_tag, t.tag, data.member(with, "translations"))
+	var target = t.target
+	var todo = t.todo
+	if len(done.keys)>0 {
+		push(write, t.file)
+		push(write, done.text)
+		target = string_table.read(done.text)?
+		todo = string_table.todo_keys(done.text)
+	}
+	let n = string_table.status(t.base, target, todo)
+	let out = data.new_object()
+	_put_text(out, "language", t.tag)
+	data.put(out, "applied", _words(done.keys))
+	data.put(out, "issues", _issues(done.issues))
+	_put_whole(out, "remaining", n[2]+n[3])
+	return out
+}
+
+fn _fonts(p: texts.Project, of_engine: bool, with: data.Node) -> data.Node! {
+	let out = data.new_list()
+	for tag in _asked(p, of_engine, with) {
+		let without = texts.lacking(p, texts.open(p, tag, of_engine)?)
+		let o = data.new_object()
+		_put_text(o, "language", tag)
+		_put_whole(o, "missingCount", len(without.characters))
+		if len(without.characters)>0 {
+			_put_text(o, "missing", texts.shown(without.characters, 40))
+			data.put(o, "keys", _words(without.keys))
+			if without.advice!="" { _put_text(o, "suggestedFont", without.advice) }
+		}
+		data.put(o, "fonts", _words(without.fonts))
+		push(out.items, o)
+	}
+	return out
+}
+
+fn _estimate(p: texts.Project, of_engine: bool, with: data.Node) -> data.Node! {
+	let asked = data.member(with, "ratio")
+	let ratio: f32 = asked.kind==data.NUMBER ? f32(f64(asked.text)) : 1.5
+	let out = data.new_list()
+	for tag in _asked(p, of_engine, with) {
+		for x in texts.wide(p, texts.open(p, tag, of_engine)?, ratio, 30) {
+			let o = data.new_object()
+			_put_text(o, "language", tag)
+			_put_text(o, "key", x.key)
+			_put_text(o, "source", x.source)
+			_put_text(o, "text", x.text)
+			data.put(o, "ratio", data.Node { kind: data.NUMBER, text: places.text(f64(x.ratio), 2), names: [], items: [] })
+			push(out.items, o)
+		}
+	}
+	return out
+}
+
+// `write` gets a path and the new text of each file to write. No answer: this question is not for here.
+fn answer(what: str, with: data.Node, dir, assets: str, files: texts.Files, write: [str]) -> data.Node! {
+	let of_engine = data.text_in(with, "scope", "")=="engine"
+	let p = texts.load(files, of_engine ? "" : dir, assets, false)?
+	return match what {
+		"i18n.status" => _status(p, of_engine)?
+		"i18n.game" => _game(p, data.member(with, "languages"))
+		"i18n.extract" => _extracted(p, with)?
+		"i18n.pending" => _pending(p, of_engine, with)?
+		"i18n.apply" => _apply(p, of_engine, with, write)?
+		"i18n.fonts" => _fonts(p, of_engine, with)?
+		"i18n.estimate" => _estimate(p, of_engine, with)?
+		_ => fail("unknown question "+what)
+	}
+}

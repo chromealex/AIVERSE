@@ -1,0 +1,293 @@
+// The cards and variants of rules of card_game.fdg: what is wrong with them, and how JSON files say them (docs/mechanics-packages.md).
+use json
+use json_fields as fields
+use json_values as js
+
+const MOST_SEATS = 4
+const MOST_VALUE = 1000000
+const MOST_CARDS = 1024
+const MOST_EFFECTS = 8
+const MOST_DECK = 200
+
+// Kinds of cards. An instant may answer others, the rest only comes in the own main phase.
+const UNIT = 0
+const SPELL = 1
+const INSTANT = 2
+
+const TO_NONE = 0
+const TO_PLAYER = 1
+const TO_UNIT = 2
+const TO_CHARACTER = 3 // a player or a unit
+const TO_ITEM = 4 // of the stack
+
+const ANY = 0
+const ENEMY = 1
+const FRIENDLY = 2
+
+// What an effect does
+const DAMAGE = 0
+const HEAL = 1
+const DRAW = 2
+const ENERGY = 3
+const BUFF = 4
+const COUNTER = 5
+const REVEAL = 6
+const MILL = 7
+
+// Whom an effect meets
+const AT_TARGET = 0
+const AT_CONTROLLER = 1
+const AT_OPPONENTS = 2
+const AT_ENEMY_UNITS = 3
+const AT_FRIENDLY_UNITS = 4
+
+// The exchange of cards of the first hand
+const NO_EXCHANGE = 0
+const PARTIAL = 1
+const FULL = 2
+
+value struct CardVariant {
+	seats, starting_hand, max_hand, starting_health, energy_start, energy_gain, energy_max, draw_per_turn, board_limit, turn_limit, mulligan_penalty, deck_min, deck_max, mulligan: int
+	first_skips_draw, fatigue, separate_combat, attack_at_once: bool
+}
+
+value struct CardLaw {
+	id: long
+	kind, cost, power, health, target, side: int
+	from, effects: int // its effects among all; -1 for a card under a wrong number
+	guard, rush: bool
+}
+
+value struct CardWork {
+	op: int // its lowest byte
+	amount: int
+	to: int // its lowest byte
+}
+
+struct Library {
+	r: CardVariant
+	cards: [CardLaw] // by number
+	works: [CardWork]
+}
+
+fn find(l: Library, id: long) -> int {
+	let n = len(l.cards)
+	if id>=1&&id<=n&&l.cards[int(id)-1].id==id { return int(id)-1 }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if l.cards[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<n&&l.cards[low].id==id ? low : -1
+}
+
+struct _Faults {
+	texts: [str]
+	many: int
+	quiet: bool // only counts
+}
+
+fn _fault(f: _Faults, text: str) {
+	f.many += 1
+	if !f.quiet { push(f.texts, text) }
+}
+
+fn _range(f: _Faults, x, low, high: int, name: str) {
+	if x<low||x>high { _fault(f, f.quiet ? "" : $"cards.rules.{name}: must be in {low}..{high}") }
+}
+
+fn _look(l: Library, f: _Faults) {
+	let r = l.r
+	_range(f, r.seats, 2, MOST_SEATS, "seats")
+	_range(f, r.max_hand, 1, 20, "maxHand")
+	_range(f, r.starting_hand, 0, r.max_hand, "startingHand")
+	_range(f, r.starting_health, 1, MOST_VALUE, "startingHealth")
+	_range(f, r.energy_max, 0, 1000, "energyMax")
+	_range(f, r.energy_start, 0, r.energy_max, "energyStart")
+	_range(f, r.energy_gain, 0, 1000, "energyGain")
+	_range(f, r.draw_per_turn, 0, 10, "drawPerTurn")
+	_range(f, r.board_limit, 1, 12, "boardLimit")
+	_range(f, r.turn_limit, 0, 100000, "turnLimit")
+	_range(f, r.mulligan_penalty, 0, r.starting_hand, "mulliganPenalty")
+	_range(f, r.deck_min, 0, MOST_DECK, "deckMin")
+	_range(f, r.deck_max, r.deck_min, MOST_DECK, "deckMax")
+	if r.mulligan<0||r.mulligan>FULL { _fault(f, "cards.rules.mulligan: unknown variant") }
+	if len(l.cards)<1||len(l.cards)>MOST_CARDS { _fault(f, $"cards.cards: expected 1..{MOST_CARDS} definitions") }
+	for d in l.cards { _look_card(l, d, f) }
+}
+
+// A fault of a card, or of one of its effects from 0 on
+fn _card_fault(f: _Faults, d: CardLaw, effect: int, text: str) {
+	f.many += 1
+	if f.quiet { return }
+	let at = $"cards.card {d.id}"
+	push(f.texts, effect<0 ? at+text : at+$".effects[{effect}]"+text)
+}
+
+fn _look_card(l: Library, d: CardLaw, f: _Faults) {
+	if d.id<=0||d.effects<0 {
+		_card_fault(f, d, -1, ".id: must be positive and match its key")
+		return
+	}
+	if d.kind<0||d.kind>INSTANT||d.target<0||d.target>TO_ITEM||d.side<0||d.side>FRIENDLY { _card_fault(f, d, -1, ": unknown kind/target/side") }
+	if d.cost<0||d.cost>1000 { _card_fault(f, d, -1, ".cost: must be in 0..1000") }
+	if d.kind==UNIT {
+		if d.power<0||d.power>MOST_VALUE||d.health<1||d.health>MOST_VALUE { _card_fault(f, d, -1, ": units need power 0.. and health 1..1000000") }
+		if d.target!=TO_NONE { _card_fault(f, d, -1, ".target: units enter play without a target") }
+	} else if d.power!=0||d.health!=0||d.guard||d.rush { _card_fault(f, d, -1, ": power/health/guard/rush are only for units") }
+	if d.effects>MOST_EFFECTS { _card_fault(f, d, -1, $".effects: at most {MOST_EFFECTS}") }
+	var uses = d.target==TO_NONE
+	for i in d.from..d.from+d.effects { uses = uses||l.works[i].to&255==AT_TARGET }
+	if !uses { _card_fault(f, d, -1, ".target: no effect uses the chosen target") }
+	for i in 0..d.effects {
+		let e = l.works[d.from+i]
+		let op = e.op&255
+		let to = e.to&255
+		if op>MILL||to>AT_FRIENDLY_UNITS {
+			_card_fault(f, d, i, ": unknown op/to")
+			continue
+		}
+		if e.amount<0||e.amount>1000 { _card_fault(f, d, i, ".amount: must be in 0..1000") }
+		let units = to==AT_ENEMY_UNITS||to==AT_FRIENDLY_UNITS
+		let target = to==AT_TARGET
+		if target&&d.target==TO_NONE { _card_fault(f, d, i, ".to: card has no target") }
+		if op==COUNTER {
+			if !target||d.target!=TO_ITEM { _card_fault(f, d, i, ": counter needs a stackItem target") }
+		} else if op==BUFF {
+			if !units&&!(target&&d.target==TO_UNIT) { _card_fault(f, d, i, ": buff needs units") }
+		} else if op==DAMAGE||op==HEAL {
+			if target&&d.target==TO_ITEM { _card_fault(f, d, i, ": cannot damage/heal a stack item") }
+		} else if units||target&&d.target!=TO_PLAYER { _card_fault(f, d, i, ": player effect needs controller, opponents or a player target") }
+		if op!=COUNTER&&target&&d.target==TO_ITEM { _card_fault(f, d, i, ": only counter uses a stackItem target") }
+	}
+}
+
+fn faults(l: Library) -> [str] {
+	let f = _Faults { texts: [], many: 0, quiet: false }
+	_look(l, f)
+	return f.texts
+}
+
+fn valid(l: Library) -> bool {
+	let f = _Faults { texts: [], many: 0, quiet: true }
+	_look(l, f)
+	return f.many==0
+}
+
+fn _rules(j: json.Value, r: CardVariant) -> CardVariant! {
+	let p = "cards.rules"
+	fields.only(j, p, " seats startingHand maxHand startingHealth energy drawPerTurn boardLimit turnLimit deck mulligan mulliganPenalty firstPlayerSkipsDraw fatigue separateCombat unitsAttackImmediately ")?
+	let seats = fields.whole_or(j, "seats", p, 2, MOST_SEATS, r.seats)?
+	let max_hand = fields.whole_or(j, "maxHand", p, 1, 20, r.max_hand)?
+	let starting_hand = fields.whole_or(j, "startingHand", p, 0, 20, r.starting_hand)?
+	let starting_health = fields.whole_or(j, "startingHealth", p, 1, MOST_VALUE, r.starting_health)?
+	let draw_per_turn = fields.whole_or(j, "drawPerTurn", p, 0, 10, r.draw_per_turn)?
+	let board_limit = fields.whole_or(j, "boardLimit", p, 1, 12, r.board_limit)?
+	let turn_limit = fields.whole_or(j, "turnLimit", p, 0, 100000, r.turn_limit)?
+	let mulligan_penalty = fields.whole_or(j, "mulliganPenalty", p, 0, 20, r.mulligan_penalty)?
+	let energy = _some(j, "energy", p, 1000, [r.energy_start, r.energy_gain, r.energy_max], "expected [start, gainPerTurn, max]")?
+	let deck = _some(j, "deck", p, MOST_DECK, [r.deck_min, r.deck_max], "expected [min, max] cards")?
+	return CardVariant { seats, starting_hand, max_hand, starting_health, energy_start: energy[0], energy_gain: energy[1], energy_max: energy[2], draw_per_turn, board_limit, turn_limit,
+		mulligan_penalty, deck_min: deck[0], deck_max: deck[1], mulligan: js.has_key(j, "mulligan") ? (fields.choice(j["mulligan"], p+".mulligan", ["none", "partial", "full"])?) : r.mulligan,
+		first_skips_draw: fields.flag(j, "firstPlayerSkipsDraw", p, r.first_skips_draw)?, fatigue: fields.flag(j, "fatigue", p, r.fatigue)?,
+		separate_combat: fields.flag(j, "separateCombat", p, r.separate_combat)?, attack_at_once: fields.flag(j, "unitsAttackImmediately", p, r.attack_at_once)? }
+}
+
+// As many numbers as `other` has, from 0 to `most`.
+fn _some(j: json.Value, key, path: str, most: int, other: [int], text: str) -> [int]! {
+	if !js.has_key(j, key) { return other }
+	let v = fields.items(j[key])??[]
+	if len(v)!=len(other) { fail($"{path}.{key}: {text}") }
+	let out: [int] = []
+	for i in 0..len(other) { push(out, fields.whole(v[i], $"{path}.{key}[{i}]", 0, most)?) }
+	return out
+}
+
+fn _card(j: json.Value, p: str, l: Library) -> CardLaw! {
+	fields.only(j, p, " id name kind cost power health target side guard rush effects ")?
+	let id = fields.whole(j["id"], p+".id", 1, 2147483647)?
+	let name = js.text(j["name"], "")
+	if len(name)<1||len(name)>128 { fail(p+".name: expected a localization key (1..128 chars)") }
+	let kind = fields.choice(j["kind"], p+".kind", ["unit", "spell", "instant"])?
+	let cost = fields.whole(j["cost"], p+".cost", 0, 1000)?
+	let power = fields.whole_or(j, "power", p, 0, MOST_VALUE, 0)?
+	let health = fields.whole_or(j, "health", p, 1, MOST_VALUE, 0)?
+	let target = js.has_key(j, "target") ? (fields.choice(j["target"], p+".target", ["none", "player", "unit", "character", "stackItem"])?) : TO_NONE
+	let side = js.has_key(j, "side") ? (fields.choice(j["side"], p+".side", ["any", "enemy", "friendly"])?) : ANY
+	let guard = fields.flag(j, "guard", p, false)?
+	let rush = fields.flag(j, "rush", p, false)?
+	let from = len(l.works)
+	if js.has_key(j, "effects") {
+		let list = fields.items(j["effects"])??[]
+		if !js.is_array(j["effects"])||len(list)>MOST_EFFECTS { fail($"{p}.effects: expected an array of at most {MOST_EFFECTS}") }
+		for i in 0..len(list) {
+			let ep = $"{p}.effects[{i}]"
+			let e = list[i]
+			fields.only(e, ep, " op amount to ")?
+			let op = fields.choice(e["op"], ep+".op", ["damage", "heal", "draw", "energy", "buff", "counter", "reveal", "mill"])?
+			let amount = fields.whole_or(e, "amount", ep, 0, 1000, 0)?
+			let to = js.has_key(e, "to") ? (fields.choice(e["to"], ep+".to", ["target", "controller", "opponents", "enemyUnits", "friendlyUnits"])?) : AT_TARGET
+			push(l.works, CardWork { op, amount, to })
+		}
+	}
+	return CardLaw { id, kind, cost, power, health, target, side, from, effects: len(l.works)-from, guard, rush }
+}
+
+// The library of a file, its cards in the order of the file. Variants that the file does not name are those of `r`.
+fn read(root: json.Value, r: CardVariant) -> Library! {
+	fields.only(root, "cards", " rules cards decks ")?
+	let l = Library { r: js.has_key(root, "rules") ? (_rules(root["rules"], r)?) : r, cards: [], works: [] }
+	let list = fields.items(root["cards"])??[]
+	let many = len(list)
+	if many<1||many>MOST_CARDS { fail($"cards.cards: expected 1..{MOST_CARDS} definitions") }
+	let seen: {long: bool} = {}
+	for i in 0..many {
+		let d = _card(list[i], $"cards.cards[{i}]", l)?
+		if has(seen, d.id) { fail($"cards.cards[{i}].id: duplicate id {d.id}") }
+		seen[d.id] = true
+		push(l.cards, d)
+	}
+	let order = copy(l.cards)
+	sort_by(order, d => d.id)
+	let wrong = faults(Library { r: l.r, cards: order, works: l.works })
+	if len(wrong)>0 { fail(wrong[0]) }
+	return l
+}
+
+// The decks of a file, one for each seat: the sizes and then the numbers of the cards.
+fn decks(root: json.Value, l: Library) -> [long]! {
+	let list = fields.items(root["decks"])??[]
+	if len(list)!=l.r.seats { fail($"cards.decks: expected one deck per seat ({l.r.seats})") }
+	let out: [long] = []
+	for s in 0..l.r.seats {
+		let deck = fields.items(list[s])??[]
+		let p = $"cards.decks[{s}]"
+		if !js.is_array(list[s])||len(deck)<l.r.deck_min||len(deck)>l.r.deck_max { fail($"{p}: expected {l.r.deck_min}..{l.r.deck_max} cards") }
+		push(out, len(deck))
+		for i in 0..len(deck) {
+			let id = fields.whole(deck[i], $"{p}[{i}]", 1, 2147483647)?
+			if find(l, id)<0 { fail($"{p}[{i}]: unknown card {id}") }
+			push(out, id)
+		}
+	}
+	return out
+}
+
+test "a library" {
+	let r = CardVariant { seats: 2, starting_hand: 4, max_hand: 10, starting_health: 20, energy_start: 1, energy_gain: 1, energy_max: 10, draw_per_turn: 1, board_limit: 6, turn_limit: 60,
+		mulligan_penalty: 0, deck_min: 1, deck_max: 60, mulligan: PARTIAL, first_skips_draw: true, fatigue: true, separate_combat: false, attack_at_once: false }
+	assert _reads("{\"rules\":{\"energy\":[1,2,3]},\"cards\":[{\"id\":3,\"name\":\"a\",\"kind\":\"spell\",\"cost\":0,\"target\":\"player\",\"effects\":[{\"op\":\"mill\",\"amount\":2}]}]}", r)==""
+	assert _reads("{\"cards\":[{\"id\":1,\"name\":\"a\",\"kind\":\"spell\",\"cost\":0,\"foo\":1}]}", r)=="cards.cards[0]: unknown key 'foo'"
+	assert _reads("{\"cards\":[{\"id\":1,\"name\":\"a\",\"kind\":\"spell\",\"cost\":0,\"effects\":[{\"op\":\"counter\",\"to\":\"controller\"}]}]}", r)=="cards.card 1.effects[0]: counter needs a stackItem target"
+	assert _reads("{\"rules\":{\"seats\":9},\"cards\":[]}", r)=="cards.rules.seats: must be in 2..4"
+}
+
+fn _reads(text: str, r: CardVariant) -> str {
+	return match _library(text, r) {
+		ok(l) => valid(l) ? "" : "wrong"
+		err(e) => e
+	}
+}
+
+fn _library(text: str, r: CardVariant) -> Library! = read(json.parse(text)?, r)

@@ -1,0 +1,503 @@
+// The tutorial that the game wizard writes from the rules of the game: what the workers gather and build, who trains whom, which
+// buildings take troops. The hard one is a map of its own where scripts/wizard/tutorial.lua leads the player step by step:
+//   economy   workers, resources and a producer (Warcraft, Red Alert, StarCraft): gather, build, train, attack
+//   garrison  buildings that hold troops (Mushroom Wars, State.io): send to a neutral one, take more, take the enemy's
+//   autobuild a button that builds, and waves that go by themselves
+//   generic   anything else: move the army, attack
+// The soft one is hints in ordinary matches (scripts/view/wizard/hints.fdg).
+
+use game_data as data
+use wizard_kit as kit
+
+struct _Lesson {
+	g: kit.Game
+	steps: data.Node
+	faction: str
+	mine, neutral: {str: int} // how many of each type
+	builds: [str] // what can be built, by `worker` or in `yard`
+	worker, yard: int // places in g.types, or -1
+	built: int
+}
+
+fn _has(all: {str: int}, id: str) -> bool {
+	return has(all, id)&&all[id]>0
+}
+
+fn _more(all: {str: int}, id: str, n: int) {
+	all[id] = n+(has(all, id) ? all[id] : 0)
+}
+
+fn _ids(all: {str: int}) -> [str] {
+	let out = keys(all)
+	sort(out)
+	return out
+}
+
+fn _owned(map: data.Node, owner: long) -> {str: int} {
+	let out: {str: int} = {}
+	for e in kit.items(map, "entities") {
+		if kit.whole_in(e, "owner", 0)==owner { _more(out, data.text_in(e, "type", ""), 1) }
+	}
+	return out
+}
+
+fn _named(l: _Lesson, id: str, lang: str) -> str {
+	return kit.type_name(l.g, id, lang)
+}
+
+fn _step(l: _Lesson, step: data.Node, ru, en: str) {
+	let key = "wiz.tut."+data.text_in(step, "id", "")
+	data.put(step, "text", data.text_of(key))
+	kit.say(l.g, key, ru, en)
+	push(l.steps.items, step)
+}
+
+fn _price(t: kit.WizardType, times: long) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(t.cost.names) { data.put(out, t.cost.names[i], kit.count(kit.whole(t.cost.items[i], 0)*times)) }
+	return out
+}
+
+fn _makes_buildings(g: kit.Game, t: kit.WizardType) -> bool {
+	for id in t.produces {
+		let at = kit.type_at(g, id)
+		if at>=0&&g.types[at].can.structure { return true }
+	}
+	return false
+}
+
+fn _is_soldier(t: kit.WizardType) -> bool {
+	return t.can.combat&&t.can.mobile&&!t.can.worker
+}
+
+fn _worker(l: _Lesson) -> int {
+	let all = l.g.types
+	for i in 0..len(all) {
+		if all[i].can.worker&&all[i].can.mobile&&_has(l.mine, all[i].id)&&kit.is_for(all[i], l.faction) { return i }
+	}
+	// a builder that gathers nothing, such as the commander of Total Annihilation
+	for i in 0..len(all) {
+		if all[i].can.mobile&&len(all[i].builds)>0&&_has(l.mine, all[i].id)&&kit.is_for(all[i], l.faction) { return i }
+	}
+	return -1
+}
+
+// What makes the buildings when no worker does, or -1.
+fn _yard(l: _Lesson) -> int {
+	for id in _ids(l.mine) {
+		let at = kit.type_at(l.g, id)
+		if at>=0&&l.g.types[at].can.structure&&_makes_buildings(l.g, l.g.types[at]) { return at }
+	}
+	return -1
+}
+
+fn _becomes(l: _Lesson, unit: int) -> int {
+	let to = unit<0||l.g.types[unit].deploys_to=="" ? -1 : kit.type_at(l.g, l.g.types[unit].deploys_to)
+	return to>=0&&_makes_buildings(l.g, l.g.types[to]) ? to : -1
+}
+
+// A unit that becomes such a building (the MCV of Red Alert), or -1.
+fn _deployer(l: _Lesson) -> int {
+	for id in _ids(l.mine) {
+		let at = kit.type_at(l.g, id)
+		if _becomes(l, at)>=0 { return at }
+	}
+	return -1
+}
+
+fn _deploy(l: _Lesson, unit: str) -> ! {
+	let yard = l.g.types[l.yard].id
+	let step = kit.doc(@"{'id':'deploy','focus':{'type':'$0'},'allow':['deploy','move'],'done':{'command':'deploy'},
+		'auto':{'type':'deploy','units':'$0','bare':true}}", [data.text_of(unit)])?
+	_step(l, step, $"Выделите «{_named(l, unit, "ru")}» и разверните его: так появится «{_named(l, yard, "ru")}», из которого строится база.",
+		$"Select the {_named(l, unit, "en")} and deploy it: it becomes the {_named(l, yard, "en")} that builds your base.")
+	_more(l.mine, yard, 1)
+}
+
+// A resource with a place on the map where it is gathered.
+fn _gather(l: _Lesson) -> ! {
+	let worker = l.g.types[l.worker]
+	for res in worker.gathers {
+		for t in l.g.types {
+			if !t.can.node||t.node_resource!=res||!_has(l.neutral, t.id) { continue }
+			let step = kit.doc(@"{'id':'gather','focus':{'type':'$0'},'allow':['gather','smart','move'],
+				'done':{'event':'gathered','owner':'me','count':1},
+				'auto':{'type':'gather','units':'$0','target':{'owner':'neutral','type':'$1'}}}", [data.text_of(worker.id), data.text_of(t.id)])?
+			let ru = kit.resource_name(l.g, res, "ru")
+			let en = kit.resource_name(l.g, res, "en")
+			_step(l, step, $"Выделите работника («{_named(l, worker.id, "ru")}») и укажите ему «{_named(l, t.id, "ru")}»: он начнёт добывать «{ru}». Дождитесь первой доставки.",
+				$"Select a worker ({_named(l, worker.id, "en")}) and point at the {_named(l, t.id, "en")}: it will gather {en}. Wait for the first delivery.")
+			return
+		}
+	}
+	return
+}
+
+fn _can_build(l: _Lesson, id: str) -> bool {
+	let at = kit.type_at(l.g, id)
+	return at>=0&&kit.is_for(l.g.types[at], l.faction)&&contains(l.builds, id)
+}
+
+fn _build(l: _Lesson, t: kit.WizardType, id, ru, en: str) -> ! {
+	let by_worker = l.worker>=0
+	let builder = l.g.types[by_worker ? l.worker : l.yard].id
+	let k = l.built
+	let step = kit.doc(@"{'id':'$0','focus':{'type':'$1'},'allow':'$2','param':'$3','give':'$4','done':{'event':'built','type':'$3','count':1},
+		'auto':{'type':'$5','units':'$1','param':'$3','near':['$6','$7']}}", [
+			data.text_of(id), data.text_of(builder),
+			kit.list(by_worker ? ["build", "smart", "move", "gather"] : ["train", "place", "cancel"]), data.text_of(t.id), _price(t, 1),
+			data.text_of(by_worker ? "build" : "train"), kit.count(k%2!=0 ? -6 : 6), kit.count(k<2 ? 6 : -6)
+	])?
+	if !by_worker {
+		data.put(data.member(step, "auto"), "bare", kit.truth(true))
+		data.put(data.member(step, "auto"), "place", kit.truth(true))
+	}
+	let name_ru = _named(l, t.id, "ru")
+	let name_en = _named(l, t.id, "en")
+	let how_ru = by_worker ? ($"Выделите работника, выберите «{name_ru}» в меню стройки и укажите место рядом с базой.") : $"Выделите «{_named(l, builder, "ru")}», закажите «{name_ru}», а когда будет готово — поставьте рядом с базой."
+	let how_en = by_worker ? ($"Select a worker, pick the {name_en} in the build menu and place it near the base.") : $"Select the {_named(l, builder, "en")}, order the {name_en} and place it near the base when it is ready."
+	_step(l, step, $"{ru} {how_ru} Ресурсы мы выдали.", $"{en} {how_en} We gave you the resources.")
+	_more(l.mine, t.id, 1)
+	l.built++
+}
+
+// A soldier that a building trains without further buildings, better one that walks; or -1.
+fn _trained(l: _Lesson, t: kit.WizardType) -> int {
+	for flying in 0..2 {
+		for id in t.produces {
+			let at = kit.type_at(l.g, id)
+			if at<0 { continue }
+			let u = l.g.types[at]
+			if _is_soldier(u)&&(flying==1||!u.can.air)&&kit.is_for(u, l.faction)&&len(u.needs)==0 { return at }
+		}
+	}
+	return -1
+}
+
+// Adds what has to be built before a type; false when that is not possible.
+fn _before(l: _Lesson, t: kit.WizardType, all: [int], deep: int) -> bool {
+	for id in t.needs {
+		if _has(l.mine, id) { continue }
+		let at = kit.type_at(l.g, id)
+		if at<0||!_can_build(l, id)||deep>3||!_before(l, l.g.types[at], all, deep+1) { return false }
+		if !contains(all, at) { push(all, at) }
+	}
+	return true
+}
+
+// Room for two more units, when there is none.
+fn _room(l: _Lesson, soldier: kit.WizardType) -> ! {
+	var room = 0
+	var used = 0
+	for id in keys(l.mine) {
+		let at = kit.type_at(l.g, id)
+		if at>=0 {
+			room += l.g.types[at].supply*l.mine[id]
+			used += l.g.types[at].supply_cost*l.mine[id]
+		}
+	}
+	if room<=0||soldier.supply_cost<=0||room-used>=2*soldier.supply_cost { return }
+	var best = -1 // the cheapest house; a town hall is none
+	var least: long = 0
+	for id in l.builds {
+		let at = kit.type_at(l.g, id)
+		if at<0||l.g.types[at].supply<=0||!_can_build(l, id) { continue }
+		var price: long = len(l.g.types[at].produces)>0 ? 1000000 : 0
+		for x in l.g.types[at].cost.items { price += kit.whole(x, 0) }
+		if best<0||price<least {
+			best = at
+			least = price
+		}
+	}
+	if best<0 { return }
+	let t = l.g.types[best]
+	_build(l, t, "supply", $"Войскам нужно место: постройте «{_named(l, t.id, "ru")}».", $"Your army needs room: build a {_named(l, t.id, "en")}.")?
+}
+
+fn _economy(l: _Lesson, deployer: int, army: [str]) -> [str]! {
+	if deployer>=0 { _deploy(l, l.g.types[deployer].id)? }
+	if l.worker>=0 {
+		_gather(l)?
+		l.builds = l.g.types[l.worker].builds
+	} else {
+		l.builds = filter(l.g.types[l.yard].produces, id => kit.type_at(l.g, id)>=0&&l.g.types[kit.type_at(l.g, id)].can.structure)
+	}
+	// buildings that stand only in a field of power, such as the pylons of StarCraft
+	if l.worker>=0&&l.g.types[l.worker].build_mode=="warp" {
+		for id in l.builds {
+			let at = kit.type_at(l.g, id)
+			if at<0||!l.g.types[at].can.field||!_can_build(l, id)||_has(l.mine, id) { continue }
+			_build(l, l.g.types[at], "power", $"Здания ставятся только в поле «{_named(l, id, "ru")}». Постройте его.",
+				$"Buildings stand only in the field of a {_named(l, id, "en")}. Build one.")?
+			break
+		}
+	}
+	var trainer = -1
+	var soldier = -1
+	for id in _ids(l.mine) {
+		let at = kit.type_at(l.g, id)
+		if at<0||!l.g.types[at].can.structure { continue }
+		soldier = _trained(l, l.g.types[at])
+		if soldier>=0 {
+			trainer = at
+			break
+		}
+	}
+	var chain: [int] = [] // to build, in this order
+	if trainer<0 {
+		var least = 99
+		for id in l.builds {
+			let at = kit.type_at(l.g, id)
+			let unit = at>=0&&_can_build(l, id) ? _trained(l, l.g.types[at]) : -1
+			let before: [int] = []
+			if unit<0||!_before(l, l.g.types[at], before, 0)||len(before)>=least { continue }
+			least = len(before)
+			trainer = at
+			soldier = unit
+			chain = before
+			push(chain, at)
+		}
+	}
+	if trainer<0 { return army }
+	let unit = l.g.types[soldier].id
+	_room(l, l.g.types[soldier])?
+	for i in 0..len(chain) {
+		let t = l.g.types[chain[i]]
+		let ru = _named(l, t.id, "ru")
+		let en = _named(l, t.id, "en")
+		if i==len(chain)-1 {
+			_build(l, t, "build", $"Постройте «{ru}» — там обучают войска.", $"Build a {en}: it trains troops.")?
+		} else {
+			_build(l, t, "build_"+t.id, $"Для казарм нужно «{ru}». Постройте его.", $"Troops need a {en} first. Build it.")?
+		}
+	}
+	let from = l.g.types[trainer].id
+	let step = kit.doc(@"{'id':'train','focus':{'type':'$0'},'allow':['train','rally','gather','smart','place'],'param':'$1','give':'$2',
+		'done':{'event':'trained','type':'$1','owner':'me','count':2},'auto':{'type':'train','units':'$0','param':'$1','bare':true}}", [
+			data.text_of(from), data.text_of(unit), _price(l.g.types[soldier], 2)
+	])?
+	_step(l, step, $"Выделите «{_named(l, from, "ru")}» и обучите двух «{_named(l, unit, "ru")}».",
+		$"Select the {_named(l, from, "en")} and train two {_named(l, unit, "en")}.")
+	let out = [unit]
+	for id in army { push(out, id) }
+	return out
+}
+
+fn _garrison(l: _Lesson) -> ! {
+	let holds = map(filter(l.g.types, t => t.can.garrison), t => t.id)
+	if len(filter(holds, id => _has(l.neutral, id)))>0 {
+		for k in 0..2 {
+			let step = kit.doc(@"{'id':'$0','focus':{'type':'$1','owner':'me','kind':'structure'},'allow':['send','smart','move','attack','upgrade'],
+				'done':{'event':'captured','owner':'me','count':'$2'},
+				'auto':{'type':'send','units':'$1','param':100,'target':{'owner':'neutral','kind':'structure'}}}", [
+					data.text_of(k==0 ? "capture" : "capture_more"), kit.list(holds), kit.count(k+1)
+			])?
+			if k==0 {
+				_step(l, step, "Это ваше здание: в нём растут войска. Проведите от него к нейтральному зданию (или выделите и нажмите на цель) — отряд пойдёт захватывать.",
+					"This is your building: troops grow inside. Drag from it to a neutral building (or select it and tap the target) to send a squad.")
+			} else {
+				_step(l, step, "Отлично! Больше зданий — быстрее растёт армия. Захватите ещё два.", "Great! More buildings, faster growth. Take two more.")
+			}
+		}
+	}
+	let step = kit.doc(@"{'id':'attack','focus':{'owner':'enemy','kind':'structure'},'allow':['send','smart','move','attack','upgrade'],'free':true,
+		'done':{'event':'captured','owner':'me','from':'enemy','count':1},
+		'auto':{'type':'send','units':'$0','param':100,'target':{'owner':'enemy','kind':'structure'}}}", [kit.list(holds)])?
+	_step(l, step, "Враг тоже растёт. Соберите силы и захватите его здание — отправляйте войска из нескольких зданий сразу.",
+		"The enemy grows too. Gather your forces and take one of its buildings: send troops from several buildings at once.")
+}
+
+fn _auto_build(l: _Lesson) -> ! {
+	let own = data.member(l.g.rules, "autoBuild")
+	let give = data.new_object()
+	let cost = data.member(own, "cost")
+	for i in 0..len(cost.names) { data.put(give, cost.names[i], kit.count(kit.whole(cost.items[i], 0)*4)) }
+	_step(l, kit.doc(@"{'id':'autobuild','focus':{'owner':'me','kind':'structure'},'allow':['auto_build','upgrade'],'give':'$0',
+		'done':{'command':'auto_build','count':1},'auto':{'type':'auto_build','bare':true}}", [give])?,
+		"Нажмите «Строить»: рядом с базой появится здание, и оно само будет выпускать войска на линию с каждой волной.",
+		"Press Build: a building appears next to your base and sends troops down the lane with every wave.")
+	_step(l, kit.doc(@"{'id':'autobuild_more','focus':{'owner':'me','kind':'structure'},'allow':['auto_build','upgrade'],
+		'done':{'command':'auto_build','count':2},'auto':{'type':'auto_build','bare':true}}", [])?,
+		"Больше зданий — больше войск в каждой волне. Постройте ещё два.", "More buildings, bigger waves. Build two more.")
+	let types = data.member(l.g.rules, "types")
+	let better: [int] = []
+	for i in 0..len(types.names) {
+		if len(kit.items(types.items[i], "upgrades"))>0 { push(better, i) }
+	}
+	for i in better {
+		if !contains(kit.texts_in(own, "pool"), types.names[i]) { continue }
+		let to = kit.texts_in(types.items[i], "upgrades")[0]
+		let at = kit.type_at(l.g, to)
+		let step = kit.doc(@"{'id':'upgrade','focus':{'owner':'me','kind':'structure','type':'$0'},'allow':['upgrade','auto_build'],'give':'$1',
+			'done':{'event':'upgraded','owner':'me','count':1},'auto':{'type':'upgrade','units':'$0','param':'$2','bare':true}}", [
+				kit.list(map(better, k => types.names[k])), at>=0 ? _price(l.g.types[at], 1) : data.new_object(), data.text_of(to)
+		])?
+		_step(l, at>=0 ? step : data.without(step, "give"), "Выделите здание и улучшите его: улучшенное выпускает больше войск.",
+			"Select a building and upgrade it: upgraded ones send more troops.")
+		break
+	}
+	_step(l, kit.doc(@"{'id':'hold','focus':{'owner':'enemy','kind':'structure'},'allow':['auto_build','upgrade','player_ability','ability'],
+		'free':true,'done':{'event':'unit_died','owner':'enemy','count':6}}", [])?,
+		"Враг тоже строит. Стройте и улучшайте здания — ваши волны сами пойдут на его ядро. Уничтожьте 6 вражеских бойцов.",
+		"The enemy builds too. Keep building and upgrading: your waves push to its core by themselves. Destroy 6 enemy troops.")
+}
+
+fn _move(l: _Lesson, army: [str]) -> ! {
+	_step(l, kit.doc(@"{'id':'move','focus':{'owner':'me','kind':'unit'},'allow':['move','attack','smart','patrol','stance','formation'],
+		'done':{'command':['move','attack','patrol']},'auto':{'type':'move','units':'$0','near':[4,0]}}", [kit.list(army)])?,
+		"Выделите свои войска (рамкой или нажатием) и укажите точку на карте — они пойдут туда.",
+		"Select your troops (drag a box or tap) and point at the map: they move there.")
+}
+
+// The first fight, against a building that does not shoot back. The enemy keeps waiting.
+fn _attack(l: _Lesson, army: [str]) -> ! {
+	let step = kit.doc(@"{'id':'attack','focus':{'owner':'enemy','kind':'structure'},
+		'allow':['attack','move','smart','patrol','stance','formation','train','gather','build'],'weaken':80,'weaken_units':50,
+		'done':{'event':'unit_died','owner':'enemy'},
+		'auto':{'type':'attack','units':'$0','target':{'owner':'enemy','kind':'structure'}}}", [kit.list(army)])?
+	let buildings = filter(l.g.types, t => t.can.structure&&!t.can.node)
+	let soft = filter(buildings, t => !t.can.combat&&!t.can.garrison)
+	if len(soft)>0 {
+		let ids = kit.list(map(soft, t => t.id))
+		data.put(data.member(step, "focus"), "type", ids)
+		data.put(data.member(data.member(step, "auto"), "target"), "type", ids)
+	}
+	let done = data.member(step, "done")
+	if len(buildings)>0 {
+		data.put(done, "type", kit.list(map(buildings, t => t.id)))
+		data.put(done, "anyIfNone", kit.truth(true))
+	}
+	data.put(done, "count", kit.count(1))
+	_step(l, step, "Армия готова! Выделите воинов и атакуйте отмеченное вражеское здание.",
+		"Your army is ready! Select your soldiers and attack the marked enemy building.")
+}
+
+fn _army(l: _Lesson) -> [str] {
+	let out = map(filter(l.g.types, t => _is_soldier(t)&&_has(l.mine, t.id)), t => t.id)
+	return len(out)>0 ? out : map(filter(l.g.types, t => _is_soldier(t)&&kit.is_for(t, l.faction)), t => t.id)
+}
+
+fn _files(l: _Lesson, shape: str) -> ! {
+	let g = l.g
+	let config = kit.doc("{'player':1,'mode':'hard','skippable':'$0','dim':'$1','always':['stop','cancel','hold','rally'],'steps':'$2'}", [
+		kit.truth(kit.chosen(g, "tutorialSkippable")), kit.truth(kit.chosen(g, "tutorialDim")), l.steps
+	])?
+	let head = "-- Tutorial steps (game wizard: written from this game's rules; edit freely). Runtime and keys: scripts/wizard/tutorial.lua\n-- Texts: lang/<language>.json wiz.tut.<id>. archetype: "+shape
+	data.put(g.files, "scripts/wizard/tutorial_steps.lua", data.text_of($"{head}\nreturn {kit.lua(config)}\n"))
+	data.put(g.maps, "maps/wiz_tutorial.json", kit.doc("{'generate':null,'name':'$0','scripts':'$1','viewScripts':'$2'}", [
+		data.text_of(kit.ours(g, "Обучение", "Tutorial")), kit.longer(g.map, "scripts", "scripts/wizard/tutorial.lua"),
+		kit.longer(g.map, "viewScripts", "scripts/view/wizard/tutorial_view.fdg")
+		])?)
+	let old = data.member(g.rules, "commands") // the hidden commands of the panel
+	let commands = old.kind==data.OBJECT ? old : data.new_object()
+	for id in ["wiz_tut_next", "wiz_tut_skip", "wiz_tut_off"] {
+		data.put(commands, id, kit.doc("{'label':'$0','card':false,'fn':'wiz_tutorial_command'}", [data.text_of(id)])?)
+	}
+	kit.set_rule(g, "commands", commands)
+}
+
+fn tutorial(g: kit.Game) -> ! {
+	let mode = kit.word(g, "tutorial")
+	if mode=="none"||mode=="soft" {
+		kit.did(g, $"обучение: без отдельной карты ({mode})")
+		return
+	}
+	if !kit.is_true(g.given, "hasMap") {
+		kit.warn(g, "обучение: у шаблона нет карты")
+		return
+	}
+	let players = kit.items(g.map, "players")
+	let faction = len(players)>0 ? data.text_in(players[0], "faction", "") : ""
+	let l = _Lesson {
+		g: g, steps: data.new_list(), faction: faction, mine: _owned(g.map, 1), neutral: _owned(g.map, 0), builds: [], worker: -1, yard: -1
+		built: 0
+	}
+	if faction!="" { // it starts with these besides what stands on the map
+		for x in kit.items(data.member(data.member(g.rules, "factions"), faction), "start") {
+			_more(l.mine, data.text_in(x, "type", ""), int(kit.whole_in(x, "count", 1)))
+		}
+	}
+	var army = _army(l)
+	let title = kit.word(g, "title")
+	_step(l, kit.doc("{'id':'intro','done':{'next':true}}", [])?, $"Добро пожаловать в «{title}»! Пара минут — и вы знаете главное. Нажмите «Далее».",
+		$"Welcome to {title}! A couple of minutes and you know the basics. Press Next.")
+	var deployer = -1
+	if !data.has_name(g.rules, "roadNetwork") { // steps cannot lead through roads and carried goods yet
+		l.worker = _worker(l)
+		l.yard = _yard(l)
+		if l.yard<0 {
+			deployer = _deployer(l)
+			l.yard = _becomes(l, deployer)
+		}
+	}
+	var shape = "generic"
+	if l.worker>=0||l.yard>=0 {
+		shape = "economy"
+		army = _economy(l, deployer, army)?
+	} else if len(filter(g.types, t => t.can.enters))>0 {
+		shape = "garrison"
+		_garrison(l)?
+	} else if data.member(g.rules, "autoBuild").kind==data.OBJECT {
+		shape = "autobuild"
+		_auto_build(l)?
+	} else {
+		_move(l, army)?
+	}
+	if shape=="economy"||shape=="generic" { _attack(l, army)? }
+	_files(l, shape)?
+	data.put(g.answer, "tutorialMap", kit.count(1))
+	data.put(g.answer, "steps", l.steps)
+	kit.did(g, $"обучение: {len(l.steps.items)} шагов ({shape}), карта maps/wiz_tutorial.json")
+}
+
+fn _hint(g: kit.Game, hints: data.Node, text, ru, en: str) -> ! {
+	let hint = kit.doc(text, [])?
+	let key = "wiz.hint."+data.text_in(hint, "id", "")
+	data.put(hint, "text", data.text_of(key))
+	kit.say(g, key, ru, en)
+	push(hints.items, hint)
+}
+
+fn hints(g: kit.Game) -> ! {
+	let mode = kit.word(g, "tutorial")
+	if !kit.chosen(g, "hints")||mode!="both"&&mode!="soft" { return }
+	let all = data.new_list()
+	_hint(g, all, "{'id':'camera','when':'start','delay':3}",
+		"Камера: тяните карту (на телефоне — пальцем), колесо мыши или щипок — приблизить и отдалить.",
+		"Camera: drag the map (a finger on phones), the mouse wheel or a pinch zooms.")?
+	let workers = map(filter(g.types, t => t.can.worker&&t.can.mobile), t => t.id)
+	if len(workers)>0 {
+		_hint(g, all, "{'id':'workers','when':'idle','type':[],'after':15}",
+			"Работники стоят без дела — отправьте их добывать: ресурсы решают всё.",
+			"Workers are idle: send them to gather. Resources decide everything.")?
+		data.put(all.items[len(all.items)-1], "type", kit.list(workers))
+		_hint(g, all, "{'id':'resources','when':'event','event':'not_enough','owner':'me'}",
+			"Не хватает ресурсов. Больше работников — быстрее добыча.", "Not enough resources. More workers gather faster.")?
+	}
+	let houses = filter(g.types, t => t.supply>0)
+	if len(houses)>0 {
+		_hint(g, all, "{'id':'supply','when':'supply'}",
+			$"Лимит войск исчерпан: постройте «{kit.type_name(g, houses[0].id, "ru")}», чтобы обучать больше.",
+			$"Unit limit reached: build a {kit.type_name(g, houses[0].id, "en")} to train more.")?
+	}
+	let army = map(filter(g.types, t => t.can.combat&&t.can.mobile), t => t.id)
+	if len(army)>0 {
+		_hint(g, all, "{'id':'army','when':'event','event':'trained','owner':'me','type':[]}",
+			"Выделяйте войска рамкой, двойной клик — все такого типа. Укажите врага, чтобы атаковать.",
+			"Drag a box to select troops, double click selects every unit of a type. Point at an enemy to attack.")?
+		data.put(all.items[len(all.items)-1], "type", kit.list(army))
+	}
+	if len(filter(g.types, t => t.can.enters))>0 {
+		_hint(g, all, "{'id':'send','when':'start','delay':6}",
+			"Проведите от своего здания к другому — уйдёт часть войск. Чем больше зданий, тем быстрее растёт армия.",
+			"Drag from your building to another to send troops. More buildings grow a bigger army.")?
+		_hint(g, all, "{'id':'captured','when':'event','event':'captured','owner':'me'}",
+			"Здание ваше! Не оставляйте его пустым — враг заберёт.", "The building is yours! Don't leave it empty, the enemy will take it.")?
+	}
+	_hint(g, all, "{'id':'under_attack','when':'event','event':'alert','owner':'me'}", "Нас атакуют! Мини-карта показывает, где.",
+		"We are under attack! The minimap shows where.")?
+	let config = kit.doc("{'duration':7,'hints':'$0'}", [all])?
+	data.put(g.files, "scripts/wizard/hints.json", config) // scripts/view/wizard/hints.fdg says what may stand there
+	kit.set_rule(g, "viewScripts", kit.longer(g.rules, "viewScripts", "scripts/view/wizard/hints.fdg"))
+	kit.did(g, $"подсказки: {len(all.items)}")
+}

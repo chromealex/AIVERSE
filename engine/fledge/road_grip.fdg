@@ -1,0 +1,63 @@
+// What roads are made of for the wheels of a vehicle (engine/mechanics/VehicleSurfaces.h): grip and resistance by name, and which one is where.
+use real
+
+// A surface in the memory of the owner: `step` numbers of 64 bits, the id first, grip and resistance at `grip`. They rise by id.
+// A zone: least x and z, most x and z, the surface.
+const ZONE = 5
+
+// Names, then grip and resistance in hundredths, as every project starts: ids count from 0.
+const NAMES = "default\nasphalt\nconcrete\nwet_asphalt\ngravel\ndirt\ngrass\nsand\nmud\nsnow\nice"
+let _USUAL: [int] = [100, 100, 100, 100, 95, 100, 70, 110, 65, 300, 70, 200, 55, 300, 50, 600, 40, 500, 35, 150, 12, 100]
+
+fn usual[T: real.Real](out: [T]) {
+	for i in 0..len(out) { out[i] = real.ratio(out[i], long(_USUAL[i]), 100) }
+}
+
+fn sound[T: real.Real](words: [long], n: [T], step, grip: int, names: [str]) -> bool {
+	let many = len(names)
+	if many==0||many>256||words[0]!=0 { return false }
+	for i in 0..many {
+		let a = step*i
+		let zero = real.whole(n[a], 0)
+		if names[i]==""||len(names[i])>64||n[a+grip]<zero||real.whole(zero, 4)<n[a+grip]||n[a+grip+1]<zero||real.whole(zero, 16)<n[a+grip+1]||i>0&&words[a-step]>=words[a] { return false }
+	}
+	let sorted = names[0..many]
+	sort(sorted)
+	for i in 1..many { if sorted[i]==sorted[i-1] { return false } }
+	return true
+}
+
+// The place of a surface, -1 if there is none.
+fn found(words: [long], step: int, id: long) -> int {
+	var low = 0
+	var high = len(words)/step
+	if id>=0&&id<high&&words[step*int(id)]==id { return int(id) }
+	while low<high {
+		let middle = (low+high)/2
+		if words[step*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return step*low<len(words)&&words[step*low]==id ? low : -1
+}
+
+// The surface at a place: that of the last zone around it, or `other`.
+fn at[T: real.Real](zones: [T], what: [long], x, z: T, other: long) -> long {
+	var i = len(zones)-ZONE
+	while i>=0 {
+		if !(x<zones[i])&&!(zones[i+2]<x)&&!(z<zones[i+1])&&!(zones[i+3]<z) { return what[i+4] }
+		i -= ZONE
+	}
+	return other
+}
+
+// The places of the surfaces under wheels, whose offsets are the first three of each `step` numbers of `wheels`. `metres`: how many are a unit of the zones.
+fn under[T: real.Real](words: [long], row: int, zones: [T], what: [long], x, z, yaw: T, wheels: [T], step: int, other: long, metres: T, out: [int]) {
+	let fx = real.sine(yaw)
+	let fz = real.cosine(yaw)
+	for i in 0..len(out) {
+		let side = wheels[step*i]
+		let ahead = wheels[step*i+2]
+		let wx = (x+(fz*side+fx*ahead))/metres
+		let wz = (z+(real.minus(fx)*side+fz*ahead))/metres
+		out[i] = found(words, row, at(zones, what, wx, wz, other))
+	}
+}

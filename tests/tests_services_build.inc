@@ -1,7 +1,7 @@
 // ---------------- nemibuild plugin step for iOS (agent-sdk-plugins): Info.plist keys, SKAdNetworkItems, Podfile.
 // The Xcode project itself is only generated on a Mac; this checks what nemibuild writes for it.
-#include "tools/nemibuild/Plugins.h"
-#include "tools/nemibuild/BridgeNetwork.h"
+#include "tools/nemibuild/fledge/PluginFiles.h"
+#include "apps/editor/fledge/BuildSettings.h"
 
 namespace {
 std::string readText(const std::filesystem::path& p) { std::ifstream f(p, std::ios::binary); std::stringstream ss; ss << f.rdbuf(); return ss.str(); }
@@ -29,9 +29,9 @@ TEST(nemibuild_ios_sdk_plugins_plist_and_skadnetwork) {
         "admob": { "appId": { "ios": "ca-app-pub-3940256099942544~1458002511" }, "notices": ["NOTICE.txt"] }
       }
     })";
-    build::PluginSet set = build::loadPlugins(engine, out / "project", game, "ios", "");
+    const auto set = fledge::preparePlugins(engine, out / "project", game, "ios", "", out);
     CHECK((set.names == std::vector<std::string>{"gameanalytics", "facebook", "att", "admob"}));
-    const std::string cm = readText(build::writePluginsCMake(set, out));
+    const std::string cm = readText(out / "plugins.cmake");
     // the ATT usage text is XML-escaped (then CMake-quoted: \" inside the set() string)
     CHECK(cm.find("<key>NSUserTrackingUsageDescription</key><string>We use &quot;your&quot; data for ads &amp; offers &lt;3</string>") != std::string::npos);
     CHECK(cm.find("<key>FacebookAppID</key><string>1347344110825377</string>") != std::string::npos);
@@ -46,18 +46,18 @@ TEST(nemibuild_ios_sdk_plugins_plist_and_skadnetwork) {
     CHECK(cm.find("<key>att</key><string>NemiAttPlugin</string>") != std::string::npos);
     CHECK(cm.find("plugins/att/ios/NemiAttPlugin.mm") != std::string::npos);
     CHECK(cm.find("\"AppTrackingTransparency\"") != std::string::npos);
-    const std::string pods = build::podfile(set, "15.0");
+    const std::string& pods = set.podfile;
     CHECK(pods.find("pod 'GA-SDK-IOS', '~> 5.0'") != std::string::npos && pods.find("pod 'FBSDKCoreKit', '~> 18.0'") != std::string::npos);
     CHECK(pods.find("= '15.0' if asked && Gem::Version.new(asked) < Gem::Version.new('15.0')") != std::string::npos);   // no pod below the app
 
     // only what is listed: GameAnalytics alone brings no tracking prompt, no ad network ids, no Facebook keys
-    build::PluginSet ga = build::loadPlugins(engine, out / "project", game, "ios", "gameanalytics");
-    const std::string cm2 = readText(build::writePluginsCMake(ga, out / "ga"));
+    const auto ga = fledge::preparePlugins(engine, out / "project", game, "ios", "gameanalytics", out / "ga");
+    const std::string cm2 = readText(out / "ga" / "plugins.cmake");
     CHECK(cm2.find("NSUserTrackingUsageDescription") == std::string::npos && cm2.find("SKAdNetworkItems") == std::string::npos);
     CHECK(cm2.find("Facebook") == std::string::npos && cm2.find("AppTrackingTransparency") == std::string::npos);
-    CHECK(build::podfile(ga, "15.0").find("FBSDKCoreKit") == std::string::npos);
+    CHECK(ga.podfile.find("FBSDKCoreKit") == std::string::npos);
     // ATT has no Android part: an Android build never gets it
-    build::PluginSet android = build::loadPlugins(engine, out / "project", game, "android", "att,gameanalytics");
+    const auto android = fledge::preparePlugins(engine, out / "project", game, "android", "att,gameanalytics", out / "android");
     CHECK((android.names == std::vector<std::string>{"gameanalytics"}));
     fs::remove_all(out);
 }
@@ -71,20 +71,20 @@ TEST(nemibuild_voice_microphone_permission) {
     fs::create_directories(out / "project");
     const std::string game = R"({"voice": {"microphoneReason": "Talk & plan <together>"}})";
     for (const char* platform : {"ios", "macos"}) {
-        build::PluginSet set = build::loadPlugins(engine, out / "project", game, platform, "");
+        const auto set = fledge::preparePlugins(engine, out / "project", game, platform, "", out / platform);
         CHECK(set.voice);
-        const std::string cm = readText(build::writePluginsCMake(set, out / platform));
+        const std::string cm = readText(out / platform / "plugins.cmake");
         CHECK(countOf(cm, "<key>NSMicrophoneUsageDescription</key><string>Talk &amp; plan &lt;together&gt;</string>") == 1);
     }
-    const auto android = build::androidPlaceholders(build::loadPlugins(engine, out / "project", game, "android", ""));
+    const auto android = fledge::preparePlugins(engine, out / "project", game, "android", "", out / "android").android;
     CHECK(android.at("@PLUGIN_MANIFEST_ROOT@").find("android.permission.RECORD_AUDIO") != std::string::npos);
     // "voice": true uses the default prompt; absent or disabled adds nothing.
-    build::PluginSet dflt = build::loadPlugins(engine, out / "project", R"({"voice": true})", "ios", "");
-    CHECK(readText(build::writePluginsCMake(dflt, out / "d")).find(build::kDefaultMicrophoneReason) != std::string::npos);
+    fledge::preparePlugins(engine, out / "project", R"({"voice": true})", "ios", "", out / "d");
+    CHECK(readText(out / "d" / "plugins.cmake").find("Talk to other players with voice chat.") != std::string::npos);
     for (const char* g : {"{}", R"({"voice": {"enabled": false}})", R"({"voice": false})"}) {
-        build::PluginSet none = build::loadPlugins(engine, out / "project", g, "ios", "");
-        CHECK(!none.voice && readText(build::writePluginsCMake(none, out / "n")).find("NSMicrophoneUsageDescription") == std::string::npos);
-        CHECK(build::androidPlaceholders(build::loadPlugins(engine, out / "project", g, "android", "")).at("@PLUGIN_MANIFEST_ROOT@").find("RECORD_AUDIO") == std::string::npos);
+        const auto none = fledge::preparePlugins(engine, out / "project", g, "ios", "", out / "n");
+        CHECK(!none.voice && readText(out / "n" / "plugins.cmake").find("NSMicrophoneUsageDescription") == std::string::npos);
+        CHECK(fledge::preparePlugins(engine, out / "project", g, "android", "", out / "a").android.at("@PLUGIN_MANIFEST_ROOT@").find("RECORD_AUDIO") == std::string::npos);
     }
     fs::remove_all(out);
 }
@@ -98,87 +98,54 @@ TEST(nemibuild_camera_permission_continuity) {
     fs::remove_all(out);
     fs::create_directories(out / "project");
     const std::string game = R"({"camera": {"cameraReason": "Mocap"}})";
-    const std::string mac = readText(build::writePluginsCMake(build::loadPlugins(engine, out / "project", game, "macos", ""), out / "macos"));
+    fledge::preparePlugins(engine, out / "project", game, "macos", "", out / "macos");
+    const std::string mac = readText(out / "macos" / "plugins.cmake");
     CHECK(countOf(mac, "<key>NSCameraUsageDescription</key><string>Mocap</string>") == 1);
     CHECK(countOf(mac, "<key>NSCameraUseContinuityCameraDeviceType</key><true/>") == 1);
-    const std::string ios = readText(build::writePluginsCMake(build::loadPlugins(engine, out / "project", game, "ios", ""), out / "ios"));
+    fledge::preparePlugins(engine, out / "project", game, "ios", "", out / "ios");
+    const std::string ios = readText(out / "ios" / "plugins.cmake");
     CHECK(countOf(ios, "<key>NSCameraUsageDescription</key><string>Mocap</string>") == 1);
     CHECK(ios.find("NSCameraUseContinuityCameraDeviceType") == std::string::npos);
-    const std::string none = readText(build::writePluginsCMake(build::loadPlugins(engine, out / "project", "{}", "macos", ""), out / "n"));
+    fledge::preparePlugins(engine, out / "project", "{}", "macos", "", out / "n");
+    const std::string none = readText(out / "n" / "plugins.cmake");
     CHECK(none.find("NSCamera") == std::string::npos);
     // The same block frames the view: a look without "enabled" or "cameraReason" asks for nothing.
     for (const char* view : {R"({"camera": {"pitch": 50, "distance": 30}})", R"({"camera": {"enabled": false, "cameraReason": "Mocap"}})"}) {
-        CHECK(!build::loadPlugins(engine, out / "project", view, "ios", "").camera);
-        const auto android = build::androidPlaceholders(build::loadPlugins(engine, out / "project", view, "android", ""));
+        CHECK(!fledge::preparePlugins(engine, out / "project", view, "ios", "", out / "i").camera);
+        const auto android = fledge::preparePlugins(engine, out / "project", view, "android", "", out / "a").android;
         CHECK(android.at("@PLUGIN_MANIFEST_ROOT@").find("android.permission.CAMERA") == std::string::npos);
     }
-    CHECK(build::loadPlugins(engine, out / "project", R"({"camera": {"enabled": true, "pitch": 50}})", "android", "").camera);
+    CHECK(fledge::preparePlugins(engine, out / "project", R"({"camera": {"enabled": true, "pitch": 50}})", "android", "", out / "a").camera);
     fs::remove_all(out);
 }
 
-// Every folder exportSources copies (iOS / Android exports) must exist: copyTree fails on a missing one.
-// The Visual Studio path of buildWindows ships what the game runs with (exe, plugin runtime, notices, content), as the
-// MinGW path does, not the whole build/<Config> folder with every engine .lib and exes of earlier game names.
-TEST(nemibuild_windows_output_is_runtime_only) {
-    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
-    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
-    CHECK(from != std::string::npos && to != std::string::npos && from < to);
-    if (from == std::string::npos || to == std::string::npos || from >= to) return;
-    const std::string body = code.substr(from, to - from);
-    CHECK(countOf(body, "copyDir(dir, out / g.exe)") == 0);
-    CHECK(countOf(body, "copyPluginRuntime(o, \"windows\", out / g.exe)") == 2);
-    CHECK(countOf(body, "placeContent(o, out / g.exe / \"content\")") == 2);
-}
-
+// What goes with the sources of a game (iOS, Android) must exist: a missing path fails the build.
 TEST(nemibuild_export_sources_folders_exist) {
     namespace fs = std::filesystem;
     const fs::path engine = NEMI_SOURCE_DIR;
-    const std::string code = readText(engine / "tools" / "nemibuild" / "main.cpp");
-    const std::string loop = "for (const char* d : {";
-    const size_t at = code.find(loop, code.find("void exportSources("));
+    const std::string code = readText(engine / "tools/nemibuild/fledge/game_sources.fdg");
+    const std::string start = "let _always = [";
+    const size_t at = code.find(start);
     CHECK(at != std::string::npos);
     if (at == std::string::npos) return;
-    const std::string list = code.substr(at + loop.size(), code.find('}', at) - at - loop.size());
-    size_t dirs = 0;
-    for (size_t q = list.find('"'); q != std::string::npos; q = list.find('"', list.find('"', q + 1) + 1), ++dirs) {
-        const std::string dir = list.substr(q + 1, list.find('"', q + 1) - q - 1);
-        if (!fs::is_directory(engine / dir)) std::printf("  exportSources copies missing folder: %s\n", dir.c_str());
-        CHECK(fs::is_directory(engine / dir));
+    const std::string list = code.substr(at + start.size(), code.find(']', at) - at - start.size());
+    size_t paths = 0;
+    for (size_t q = list.find('"'); q != std::string::npos; q = list.find('"', list.find('"', q + 1) + 1), ++paths) {
+        const std::string path = list.substr(q + 1, list.find('"', q + 1) - q - 1);
+        if (!fs::exists(engine / path)) std::printf("  an export copies what is not there: %s\n", path.c_str());
+        CHECK(fs::exists(engine / path));
     }
-    CHECK(dirs >= 4);
-    const auto end = code.find("// Native plugins", at);
-    const auto body = code.substr(at, end - at);
-    CHECK(body.find("tools/ecs/check_ecs.py") != std::string::npos);
-    CHECK(body.find("copyFile(o.engine / ecsCheck, dst / ecsCheck)") != std::string::npos);
-    CHECK(fs::is_regular_file(engine / "tools/ecs/check_ecs.py"));
+    CHECK(paths >= 8);
+    CHECK(list.find("\"tools/ecs/check_ecs.py\"") != std::string::npos);
 }
 
-// The Visual Studio build of a game compiles in parallel: MultiToolTask with a global cl.exe cap, -j, and no
-// MSBuild worker nodes or idle PDB server left behind. Both the native Windows build and the exported build.bat.
-TEST(nemibuild_windows_build_is_parallel) {
-    const std::string code = readText(std::filesystem::path(NEMI_SOURCE_DIR) / "tools" / "nemibuild" / "main.cpp");
-    const size_t from = code.find("void buildWindows("), to = code.find("void buildLinux(");
-    CHECK(from != std::string::npos && to != std::string::npos && from < to);
-    if (from == std::string::npos || to == std::string::npos || from >= to) return;
-    const std::string body = code.substr(from, to - from);
-    auto count = [&](const std::string& s) {
-        size_t n = 0;
-        for (size_t p = body.find(s); p != std::string::npos; p = body.find(s, p + 1)) ++n;
-        return n;
-    };
-    CHECK(count("CMAKE_VS_GLOBALS=UseMultiToolTask=true;EnforceProcessCountAcrossBuilds=true") == 2);
-    CHECK(count("/p:CL_MPCount=") == 2);
-    CHECK(count("MSBUILDDISABLENODEREUSE") == 2);
-    CHECK(count("_MSPDBSRV_=-shutdowntime 30") == 1 && count("\"_MSPDBSRV_\", \"-shutdowntime 30\"") == 1);
-    CHECK(body.find("msvcCompileJobs(o)") != std::string::npos);
-    CHECK(body.find("-j %NUMBER_OF_PROCESSORS%") != std::string::npos);
-}
+// How the commands of each platform look and what goes into its folder: tests/fledge/build_platforms.cpp.
 
 // Android's resource merger refuses an XML comment containing "--" (Mac report 2026-12-13: --markup Debug APK failed
 // in :app:mergeDebugResources). The network security config nemibuild writes must stay valid XML.
 TEST(nemibuild_bridge_network_xml_is_valid_for_android) {
     for (bool release : {false, true}) {
-        const std::string x = nemi::build::bridgeNetworkSecurityXml(release);
+        const std::string x = nemi::fledge::bridgeNetworkSecurityXml(release);
         size_t at = 0;
         while ((at = x.find("<!--", at)) != std::string::npos) {
             const size_t end = x.find("-->", at + 4);

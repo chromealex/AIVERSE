@@ -31,7 +31,7 @@ struct Snapshot {
     std::vector<game::GridObject> grid;   // shared match: units, buildings and their shots this player sees, entity order; in records only
 };
 constexpr size_t kMaxGridObjects=512;       // the nearest ones, fewer when a snapshot would outgrow the transport
-constexpr size_t kMaxSnapshotBytes=131072;   // LatestChannel drops longer messages
+constexpr size_t kMaxSnapshotBytes=131072;   // a Channel drops longer messages
 Bytes encodeSnapshot(const Snapshot& snapshot);
 bool decodeSnapshot(const Bytes&,Snapshot& out);
 // Snapshot <-> stable records (0 = globals, kind << 28 | id: characters by slot, projectiles / loot / vehicles by id)

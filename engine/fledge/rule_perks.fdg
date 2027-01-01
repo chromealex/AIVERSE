@@ -1,0 +1,222 @@
+// Rules of perks, of places where allies are called and of decks for a battle (engine/mechanics/PerksData.h).
+use file_kit as kit
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _DEFS = 4096
+const _VALUE: long = 1000000000000
+const _LEVELS = 1000
+const _WEIGHT: long = 1000000
+const _COST: long = 1000000000
+const _TICKS: long = 10000000
+const _TRUTH = "expected boolean"
+
+fn _most(path: str, most: int) -> str = path+$": expected an array of at most {most} entries"
+
+fn _ids(s: rows.Sheet, p: kit.Place, key: str) {
+	let path = p.path+"."+key
+	rows.ids(s, rows.items_if(s, kit.at(p, key), 64, path+": expected an array of at most 64 ids"), path, 1)
+}
+
+fn _once(s: rows.Sheet, seen: {long: bool}, id: long, path: str) {
+	if has(seen, id) { rows.say(s, path) }
+	seen[id] = true
+}
+
+fn stat_names() -> [str] = ["incomingDamage", "outgoingDamage", "moveSpeed", "fireInterval", "fireCount", "attackRange", "maxHealth", "splashRadius", "pickupRadius", "pickupXp", "critChance", "critDamage", "summonCharges", "summonCooldown", "healthRegen"]
+
+// The number of a stat that is told by its name or its number.
+fn stat(s: rows.Sheet, v: doc.At, path: str) {
+	if kit.is_text(s.r, v) {
+		let n = rows.which(s, v, stat_names())
+		if n<0 { rows.say(s, path+": unknown stat '"+rows.text(s, v)+"'") }
+		rows.put(s, long(n+1))
+	} else { rows.num_at(s, v, path, "", 1, rules.HIGHEST) }
+}
+
+fn _variants(s: rows.Sheet, v: doc.At, path: str) {
+	let all = rows.items_if(s, v, 8, _most(path, 8))
+	rows.put(s, long(len(all)))
+	for i in 0..len(all) {
+		let at = path+$"[{i}]"
+		let plain = kit.is_text(s.r, all[i])
+		let p = plain ? kit.Place { o: doc.object_of(s.r.doc, all[i]), path: at } : rows.place(s, all[i], at, ["type", "perk"])
+		if !plain&&!kit.is_text(s.r, kit.at(p, "type")) { rows.say(s, at+".type: expected string") }
+		let kind = rows.which(s, plain ? all[i] : kit.at(p, "type"), ["recruit", "slotPerk", "playerPerk", "anyPerk"])
+		if kind<0 { rows.say(s, at+(plain ? "" : ".type")+": variant must be recruit, slotPerk, playerPerk or anyPerk") }
+		rows.put(s, long(kind))
+		rows.num_or(s, p, "perk", 1, rules.HIGHEST, 0)
+	}
+}
+
+fn _effect(s: rows.Sheet, v: doc.At, path: str) {
+	let p = rows.place(s, v, path, ["stat", "op", "value", "stage", "bearer"])
+	stat(s, kit.at(p, "stat"), path+".stat")
+	let how = kit.at(p, "op")
+	let op = kit.is_text(s.r, how) ? rows.which(s, how, ["add", "multiply", "set"]) : 0
+	if op<0 { rows.say(s, path+".op: must be add, multiply or set") }
+	rows.put(s, long(op))
+	rows.num(s, p, "value", op==1 ? 0 : -_VALUE, op==1 ? 1000000 : _VALUE)
+	rows.maybe(s, p, "stage", 0, 15)
+	rows.maybe(s, p, "bearer", 0, rules.HIGHEST)
+}
+
+fn _perk(s: rows.Sheet, v: doc.At, seen: {long: bool}) {
+	let p0 = rows.place(s, v, "perks.perks[]", ["id", "key", "hook", "scope", "bearer", "effects", "maxSelections", "minLevel", "weight", "requires", "excludes", "units", "tags", "upgrades", "offerable", "aiPriority", "aiPriorityLowHealth"])
+	let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+	let path = $"perks.perk {id}"
+	let p = kit.Place { o: p0.o, path }
+	_once(s, seen, id, path+": duplicate id")
+	rows.put_text(s, rows.text(s, kit.at(p, "key")))
+	rows.put_text(s, rows.text(s, kit.at(p, "hook")))
+	rows.word_or(s, p, "scope", ["player", "slot"], -1, "must be player or slot")
+	rows.maybe(s, p, "bearer", 0, rules.HIGHEST)
+	let effects = rows.items_if(s, kit.at(p, "effects"), 32, _most(path+".effects", 32))
+	rows.put(s, long(len(effects)))
+	for i in 0..len(effects) { _effect(s, effects[i], path+$".effects[{i}]") }
+	rows.maybe(s, p, "maxSelections", 0, 1000)
+	rows.maybe(s, p, "minLevel", 0, long(_LEVELS))
+	rows.maybe(s, p, "weight", 0, _WEIGHT)
+	rows.maybe(s, p, "upgrades", 1, rules.HIGHEST)
+	rows.flag(s, p, "offerable", _TRUTH)
+	rows.maybe(s, p, "aiPriority", 0, 1000)
+	rows.maybe(s, p, "aiPriorityLowHealth", 0, 1000)
+	for key in ["requires", "excludes", "units", "tags"] { _ids(s, p, key) }
+}
+
+fn _deck(s: rows.Sheet, v: doc.At) {
+	let p = rows.place(s, v, "perks.deck", ["maxSlots", "maxSameUnit", "budget", "heroSlot0", "choices"])
+	rows.maybe(s, p, "maxSlots", 1, 64)
+	rows.maybe(s, p, "maxSameUnit", 0, 64)
+	rows.maybe(s, p, "budget", 0, _COST)
+	rows.flag(s, p, "heroSlot0", _TRUTH)
+	let choices = rows.items_if(s, kit.at(p, "choices"), 32, _most("perks.deck.choices", 32))
+	rows.put(s, long(len(choices)))
+	for c in choices {
+		let q = rows.place(s, c, "perks.deck.choices[]", ["minTech", "count"])
+		rows.num(s, q, "minTech", 0, 1000)
+		rows.num(s, q, "count", 1, 8)
+	}
+}
+
+fn _growth(s: rows.Sheet, v: doc.At) {
+	let p = rows.place(s, v, "perks.xp", ["toNext", "curve", "kill"])
+	let next = rows.items_if(s, kit.at(p, "toNext"), _LEVELS, _most("perks.xp.toNext", _LEVELS))
+	rows.put(s, long(len(next)))
+	for i in 0..len(next) { rows.num_at(s, next[i], "perks.xp.toNext", $"[{i}]", 1, _VALUE) }
+	let curve = rows.items_if(s, kit.at(p, "curve"), _LEVELS, _most("perks.xp.curve", _LEVELS))
+	rows.put(s, long(len(curve)))
+	for i in 0..len(curve) {
+		let at = $"perks.xp.curve[{i}]"
+		let two = doc.list_of(s.r.doc, curve[i])
+		if len(two)!=2 {
+			rows.say(s, at+": expected [level, xp]")
+			continue
+		}
+		rows.num_at(s, two[0], at, "[0]", 0, long(_LEVELS))
+		rows.num_at(s, two[1], at, "[1]", 1, _VALUE)
+	}
+	let kills = rows.items_if(s, kit.at(p, "kill"), _DEFS, _most("perks.xp.kill", _DEFS))
+	rows.put(s, long(len(kills)))
+	let seen: {long: bool} = {}
+	for k in kills {
+		let q = rows.place(s, k, "perks.xp.kill[]", ["kind", "xp"])
+		let kind = rows.num(s, q, "kind", 1, rules.HIGHEST)
+		_once(s, seen, kind, $"perks.xp.kill: duplicate kind {kind}")
+		rows.num(s, q, "xp", 0, _VALUE)
+	}
+}
+
+fn _offers(s: rows.Sheet, v: doc.At) {
+	let p = rows.place(s, v, "perks.offers", ["default", "levels", "preferNewRecruitAtLevel", "recruitWeight", "recruitAiPriority"])
+	_variants(s, kit.at(p, "default"), "perks.offers.default")
+	let levels = rows.items_if(s, kit.at(p, "levels"), _LEVELS, _most("perks.offers.levels", _LEVELS))
+	rows.put(s, long(len(levels)))
+	let seen: {long: bool} = {}
+	for l in levels {
+		let q = rows.place(s, l, "perks.offers.levels[]", ["level", "variants"])
+		let level = rows.num(s, q, "level", 1, long(_LEVELS))
+		_once(s, seen, level, $"perks.offers.levels: duplicate level {level}")
+		_variants(s, kit.at(q, "variants"), $"perks.offers.level {level}.variants")
+	}
+	rows.maybe(s, p, "preferNewRecruitAtLevel", 0, long(_LEVELS))
+	rows.maybe(s, p, "recruitWeight", 0, _WEIGHT)
+	rows.maybe(s, p, "recruitAiPriority", 0, 1000)
+}
+
+fn definitions(s: rows.Sheet, file: doc.At) {
+	let all = rows.place(s, file, "perks", ["stats", "perks", "units", "deck", "xp", "offers", "summonPoints"])
+	let stats = rows.items_if(s, kit.at(all, "stats"), _DEFS, _most("perks.stats", _DEFS))
+	rows.put(s, long(len(stats)))
+	let seen: {long: bool} = {}
+	for v in stats {
+		let p = rows.place(s, v, "perks.stats[]", ["id", "name", "min", "max"])
+		let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+		let q = kit.Place { o: p.o, path: $"perks.stat {id}" }
+		_once(s, seen, id, q.path+": duplicate id")
+		rows.put_text(s, rows.text(s, kit.at(p, "name")))
+		let low = rows.num_or(s, q, "min", -_VALUE, _VALUE, -_VALUE)
+		let high = rows.num_or(s, q, "max", -_VALUE, _VALUE, _VALUE)
+		if low>high { rows.say(s, q.path+": min must not exceed max") }
+	}
+	let units = rows.items_if(s, kit.at(all, "units"), _DEFS, _most("perks.units", _DEFS))
+	rows.put(s, long(len(units)))
+	let known: {long: bool} = {}
+	for v in units {
+		let p = rows.place(s, v, "perks.units[]", ["id", "cost", "hero", "perks"])
+		let id = rows.num(s, p, "id", 1, rules.HIGHEST)
+		let q = kit.Place { o: p.o, path: $"perks.unit {id}" }
+		_once(s, known, id, q.path+": duplicate id")
+		rows.maybe(s, q, "cost", 0, _COST)
+		rows.flag(s, q, "hero", _TRUTH)
+		_ids(s, q, "perks")
+	}
+	let perks = rows.items_if(s, kit.at(all, "perks"), _DEFS, _most("perks.perks", _DEFS))
+	rows.put(s, long(len(perks)))
+	let had: {long: bool} = {}
+	for v in perks { _perk(s, v, had) }
+	for key in ["deck", "xp", "offers"] {
+		let there = kit.has(all, key)
+		rows.put(s, there ? 1 : 0)
+		if !there { continue }
+		let v = kit.at(all, key)
+		if key=="deck" { _deck(s, v) } else if key=="xp" { _growth(s, v) } else { _offers(s, v) }
+	}
+}
+
+fn summons(s: rows.Sheet, file: doc.At) {
+	let all = rows.items_if(s, rows.below(s, file, "summonPoints"), _DEFS, _most("perks.summonPoints", _DEFS))
+	rows.put(s, long(len(all)))
+	for v in all {
+		let p0 = rows.place(s, v, "perks.summonPoints[]", ["id", "team", "position", "radiusMilli", "progressTicks", "cooldownTicks", "singleUse", "action"])
+		let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+		let p = kit.Place { o: p0.o, path: $"perks.summonPoint {id}" }
+		rows.maybe(s, p, "team", 0, rules.HIGHEST)
+		rows.spot(s, kit.at(p, "position"), p.path+".position", 3, -100000000, 100000000, "expected [x,y,z] in milli-metres")
+		rows.maybe(s, p, "radiusMilli", 1, 1000000)
+		rows.maybe(s, p, "progressTicks", 0, _TICKS)
+		rows.maybe(s, p, "cooldownTicks", 0, _TICKS)
+		rows.flag(s, p, "singleUse", _TRUTH)
+		rows.word_or(s, p, "action", ["restore", "recruit", "restoreOrRecruit"], -1, "must be restore, recruit or restoreOrRecruit")
+	}
+}
+
+fn battle_deck(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "deck", ["player", "techLevel", "choiceCount", "enforceUnlocks", "slots"])
+	rows.num(s, p, "player", 1, rules.HIGHEST)
+	rows.maybe(s, p, "techLevel", 0, 1000)
+	rows.maybe(s, p, "choiceCount", 0, 8)
+	rows.flag(s, p, "enforceUnlocks", _TRUTH)
+	let slots = rows.items_if(s, kit.at(p, "slots"), 64, _most("deck.slots", 64))
+	rows.put(s, long(len(slots)))
+	for i in 0..len(slots) {
+		let q = rows.place(s, slots[i], $"deck.slots[{i}]", ["slot", "unit", "level", "opened", "inTeam", "perks"])
+		rows.num_or(s, q, "slot", 0, 63, long(i))
+		rows.num(s, q, "unit", 1, rules.HIGHEST)
+		rows.maybe(s, q, "level", 1, 1000)
+		rows.flag(s, q, "opened", _TRUTH)
+		rows.flag(s, q, "inTeam", _TRUTH)
+		_ids(s, q, "perks")
+	}
+}

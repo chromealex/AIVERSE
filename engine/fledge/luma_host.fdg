@@ -1,0 +1,680 @@
+// Whoever owns the light of LUMA for a program (engine/render/LumaHost.h, LumaWeaveHybridHost.h, VirtualShadowHostSettings.h): reads what a map asks for,
+// takes its lamps and its triangles, sends them again when they change, and says so when the card cannot do it, so that the older light stays.
+// CPU-ONLY: choices, lists for the card and order of calls; the grid of the lamps is in lamp_cells.fdg, the tree in gi_tree.fdg
+use ao_layer
+use game_data as data
+use gi_pages
+use gi_tree
+use gi_world
+use gpu
+use lamp_cells
+use lit_scene
+use luma_layer
+use luma_lights
+use luma_owner
+use luma_screen
+use luma_view
+use math
+use mixed_plan
+use mixed_screen
+use node_values as js
+use probe_rooms
+use shadow_packet
+
+// ---- shadows of single lamps
+
+const AUTO = 0
+const MAPS = 1
+const RAYS = 2
+const BOTH = 3
+const NONE = 4
+
+// LocalShadowHostPolicy
+value struct LampShadows {
+	mode: int
+	certified, diagnostics: bool // certified: the maps are drawn from the same triangles that rays meet
+	faces, jobs: int // of maps in a frame
+}
+
+fn wants_maps(mode: int) -> bool = mode==AUTO||mode==MAPS||mode==BOTH
+
+fn shadow_mode(s: str) -> int! {
+	let i = find(["auto", "vsm", "rayTraced", "hybrid", "off"], s)
+	if i<0 { fail("shadow mode must be auto, vsm, rayTraced, hybrid or off") }
+	return i
+}
+
+fn _truth(v: data.Node) -> bool! {
+	if !js.is_truth(v) { fail("localShadows certified must be boolean") }
+	return js.truth(v)
+}
+
+fn _budget(v: data.Node, key: str, low, high: f64) -> int! {
+	let n = js.number(v, 0.0)
+	if !js.is_number(v)||n-n!=0.0||n!=floor(n)||n<low||n>high { fail("localShadows budget out of range: "+key) }
+	return int(n)
+}
+
+fn lamp_shadows(j: data.Node) -> LampShadows! {
+	var p = LampShadows { mode: RAYS, certified: false, diagnostics: false, faces: 16, jobs: 32 }
+	if js.is_nothing(j) { return p }
+	if !js.is_object(j) { fail("localShadows must be an object") }
+	for i in 0..len(j.names) {
+		let key = j.names[i]
+		let v = j.items[i]
+		match key {
+			"mode" => {
+				if !js.is_text(v) { fail("localShadows mode must be text") }
+				p.mode = shadow_mode(v.text)?
+			}
+			"certified" => { p.certified = _truth(v)? }
+			"diagnostics" => { p.diagnostics = _truth(v)? }
+			"faceBudget" => { p.faces = _budget(v, key, 1.0, 16.0)? }
+			"pageJobs" => { p.jobs = _budget(v, key, 0.0, 32.0)? }
+			_ => fail("unknown localShadows field: "+key)
+		}
+	}
+	return p
+}
+
+// ---- what a map asks for, the block "luma":
+//   backend    "auto" | "gpu"; "gpu": fail where the card cannot
+//   quality    "balanced" | "high" | "ultra" | "exact" (every lamp for every pixel, no noise)
+//   compose    "exclusive": LUMA owns all lamps | "staticGrid": the grid of the older light keeps those of the scene, LUMA lights only what comes and goes
+//   region     { "min", "max" } or a list of such boxes, one for each lit room: only triangles that touch one give shadows and only what is in one gets light
+//   cellSize   m, of the grid of lamps; it encloses all of them
+//   exactShadowResolution  "full" | "half": of "exact", rays for each pixel or for 2x2 of them
+
+struct LumaWish {
+	must: bool
+	quality: int
+	with_grid, has_rooms: bool
+	rooms: [luma_view.LumaRoom]
+	each: int
+	cell: f32
+	shadows: LampShadows
+	j: data.Node
+}
+
+fn _point(j: data.Node) -> vec3? {
+	let xs = j.items
+	if !js.is_list(j)||len(xs)!=3 { return none }
+	let v: [f32] = array(3, 0.0)
+	for i in 0..3 {
+		v[i] = f32(js.number(xs[i], 0.0))
+		if v[i]-v[i]!=0.0 { return none }
+	}
+	return vec3(v[0], v[1], v[2])
+}
+
+fn _room(j: data.Node) -> luma_view.LumaRoom? {
+	if !js.is_object(j) { return none }
+	if let low = _point(data.member(j, "min")) {
+		if let high = _point(data.member(j, "max")) {
+			if low.x>high.x||low.y>high.y||low.z>high.z { return none }
+			return luma_view.LumaRoom { low: low, high: high }
+		}
+	}
+	return none
+}
+
+fn _rooms(j: data.Node, wrong: str) -> [luma_view.LumaRoom]! {
+	let out: [luma_view.LumaRoom] = []
+	let all = js.is_list(j) ? j.items : [j]
+	for x in all {
+		if let r = _room(x) { push(out, r) } else { fail(wrong) }
+	}
+	return out
+}
+
+fn _pick(j: data.Node, key: str, names: [str], first: int, wrong: str) -> int! {
+	let i = find(names, js.text(data.member(j, key), names[first]))
+	if i<0 { fail(wrong) }
+	return i
+}
+
+fn wish(j: data.Node) -> LumaWish! {
+	let shadows = lamp_shadows(data.member(j, "localShadows"))?
+	let must = _pick(j, "backend", ["auto", "gpu"], 0, "luma backend must be auto or gpu")?==1
+	let quality = [luma_lights.BALANCED, luma_lights.HIGH, luma_lights.ULTRA, luma_lights.EXACT][_pick(j, "quality", ["balanced", "high", "ultra", "exact"], 1, "luma quality must be balanced, high, ultra or exact")?]
+	let with_grid = _pick(j, "compose", ["exclusive", "staticGrid"], 0, "luma compose must be exclusive or staticGrid")?==1
+	let has_rooms = data.has_name(j, "region")
+	let rooms: [luma_view.LumaRoom] = has_rooms ? (_rooms(data.member(j, "region"), "luma region needs min/max xyz with min <= max")?) : []
+	if has_rooms&&len(rooms)==0 { fail("luma region array is empty") }
+	let each = _pick(j, "exactShadowResolution", ["full", "half"], 0, "luma exactShadowResolution must be full or half")?+1
+	let cell = f32(js.number(data.member(j, "cellSize"), 1.0))
+	if !(cell>=0.25&&cell<=64.0) { fail("luma cellSize must be 0.25..64 m") }
+	return LumaWish { must, quality, with_grid, has_rooms, rooms, each, cell, shadows, j }
+}
+
+// ---- lamps
+
+// A lamp of a map: colours as the screen shows them, a tube is never a cone.
+value struct MapLamp {
+	place, way, color: vec3
+	range, strength: f32
+	inner, outer: f32 // cosines, outer above -1: a cone
+	radius, half: f32
+	life: u64
+	shadow: int
+}
+
+fn linear(v: f32) -> f32 {
+	if v<=f32(0.04045) { return v/f32(12.92) }
+	return math.powf((v+f32(0.055))/f32(1.055), 2.4)
+}
+
+fn _direction(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>f32(1e-8) ? v*(f32(1.0)/l) : vec3(0.0)
+}
+
+fn lamp(l: MapLamp, key: int, p: LampShadows) -> lamp_cells.SceneLamp {
+	var kind: int = l.outer>-1.0 ? lamp_cells.CONE : lamp_cells.POINT
+	var way = l.way
+	var radius: f32 = 0.0
+	var half: f32 = 0.0
+	if l.half>0.0 {
+		kind = lamp_cells.TUBE
+		half = l.half
+		way = _direction(l.way)
+		radius = lit_scene.low(l.radius, l.range*0.5)
+	} else if l.radius>0.0 {
+		kind = lamp_cells.BALL
+		radius = lit_scene.low(l.radius, l.range*0.5)
+	}
+	let shadow = l.shadow==AUTO ? p.mode : l.shadow
+	// The list of a map stays until the next one; lamps that come and go tell their own lives.
+	let life = l.life==0&&p.certified&&wants_maps(shadow) ? u64(1) : l.life
+	return lamp_cells.SceneLamp {
+		key: u64(key), shadow_life: life, place: l.place, way: way, color: vec3(linear(l.color.x), linear(l.color.y), linear(l.color.z)), range: l.range, strength: l.strength
+		inner: l.inner, outer: l.outer, radius: radius, half: half, weight: 1.0, kind: kind, shadows: true, gives_indirect: false, shadow_kind: shadow
+	}
+}
+
+// LumaWeaveRegistry and LumaWeaveClusters
+struct Lamps {
+	all: [lamp_cells.SceneLamp]
+	revision, cluster: u64
+	grid: lamp_cells.LampGrid
+	cells: [lamp_cells.LampCell]
+	list: [u32]
+	stats: [lamp_cells.LampStats]
+	closed: bool
+}
+
+fn _no_stats() -> lamp_cells.LampStats = lamp_cells.LampStats { tests: 0, lamps: 0, occupied: 0, full: 0, most: 0, closed: false }
+
+fn no_lamps() -> Lamps = Lamps { all: [], revision: 0, cluster: 0, grid: lamp_cells.fitted([], 1.0, lamp_cells.MOST_IN_CELL), cells: [], list: [], stats: [_no_stats()], closed: false }
+
+fn _box() -> lamp_cells.LampBox = lamp_cells.LampBox { low: vec3(0.0), high: vec3(0.0) }
+
+// Puts `next` in order. Lamps that are not good are said and nothing changes.
+fn set_lamps(l: Lamps, next: [lamp_cells.SceneLamp], cell: f32) -> ! {
+	if len(next)>lamp_cells.MOST_LAMPS { fail("LumaWeave light count exceeds 4096") }
+	let edits = array(len(l.all)+len(next), lamp_cells.LampEdit { key: 0, before: _box(), now: _box(), was: false, is_there: false, indirect: false })
+	let c = lamp_cells.change(l.all, next, edits)
+	if c.code!=0 { fail(c.code==3 ? "duplicate LumaWeave stable source ID" : "invalid LumaWeave source") }
+	if c.added+c.removed+c.changed>0 {
+		l.all = next
+		l.revision += 1
+	}
+	let g = lamp_cells.fitted(l.all, cell, lamp_cells.MOST_IN_CELL)
+	if !lamp_cells.good_grid(g) { fail("invalid LumaWeave cluster budget/volume") }
+	let cells = array(g.x*g.y*g.z, lamp_cells.LampCell { first: 0, count: 0, total: 0, full: false })
+	l.stats[0] = _no_stats()
+	l.list = lamp_cells.cells(g, l.all, cells, l.stats)
+	l.cells = cells
+	l.grid = g
+	l.closed = l.stats[0].closed
+	l.cluster += 1
+}
+
+fn _bytes(words: [int]) -> [u8] {
+	let out: [u8] = array(4*len(words), 0)
+	if len(words)>0 { gpu.copy(gpu.inside(out, 0), gpu.inside_ints(words, 0), long(4*len(words))) }
+	return out
+}
+
+fn _put(out: [int], v: vec4) {
+	for x in [v.x, v.y, v.z, v.w] { push(out, luma_lights.low(u64(gpu.bits(x)))) }
+}
+
+// As the card reads them.
+fn packed(l: Lamps) -> luma_owner.LumaGiven {
+	let n = len(l.all)
+	let none = vec4(0.0)
+	let rows = array(n, luma_lights.LumaRow { place: none, color: none, way: none, more: none, id: ivec4(0) })
+	luma_lights.rows(l.all, rows)
+	let lamps: [int] = []
+	for r in rows {
+		_put(lamps, r.place)
+		_put(lamps, r.color)
+		_put(lamps, r.way)
+		_put(lamps, r.more)
+		for x in [r.id.x, r.id.y, r.id.z, r.id.w] { push(lamps, x) }
+	}
+	let cells: [int] = []
+	for c in l.cells {
+		let full: int = c.full ? 1 : 0
+		for x in [int(c.first), int(c.count), int(c.total), full] { push(cells, x) }
+	}
+	let g = l.grid
+	let grid: [u32] = array(16, 0)
+	let far = [g.origin.x, g.origin.y, g.origin.z, 0.0, g.size.x, g.size.y, g.size.z, l.closed ? 1.0 : 0.0]
+	for i in 0..8 { grid[i] = gpu.bits(f32(far[i])) }
+	grid[8] = g.x
+	grid[9] = g.y
+	grid[10] = g.z
+	grid[11] = len(l.cells)
+	grid[12] = n
+	grid[13] = len(l.list)
+	return luma_owner.LumaGiven {
+		lamps: rows, policies: map(l.all, x => shadow_packet.ShadowPolicy { key: x.key, lifetime: x.shadow_life, mode: x.shadow_kind }), cells: l.cells, list: l.list, grid
+		raw_lamps: _bytes(lamps), raw_cells: _bytes(cells), raw_list: _bytes(map(l.list, x => int(x))), revision: l.revision, cluster: l.cluster
+	}
+}
+
+// ---- several sources at once
+
+// HybridHost
+struct MixedHost {
+	kernel: fn(int) -> int
+	s: [mixed_screen.MixedAll]
+	k: [mixed_screen.MixedKernels]
+	v: [mixed_screen.MixedView]
+	textures: [u32]
+	on, open: bool
+	now: int // the view that is lit, -1: none
+}
+
+const _MOST_VIEWS = 32
+
+fn _no_view() -> mixed_screen.MixedView = mixed_screen.MixedView {
+	world: 0, camera: 0, device: 0, width: 0, height: 0, reversed: false, w: 0, h: 0, modes: 0, streaming: false, levels: 0, bytes: 0, serial: 0, limit: 0, shown: 0
+}
+
+fn mixed_host(kernel: fn(int) -> int) -> MixedHost = MixedHost {
+	kernel, s: [mixed_screen.nothing()], k: [mixed_screen.MixedKernels { depth: 0, pack: 0, trace: 0, colours: 0, streaming: 0 }], v: array(_MOST_VIEWS, _no_view())
+	textures: array(_MOST_VIEWS*mixed_screen.TEXTURES, 0), on: false, open: false, now: -1
+}
+
+// ---- the owner
+
+struct LumaHost {
+	g: gpu.Gpu
+	make: fn() -> luma_view.LumaView
+	texts: luma_view.LumaTexts
+	view: luma_view.LumaView?
+	mixed: MixedHost
+	probes: probe_rooms.ProbeHost?
+	lamps: Lamps
+	tris: [gi_tree.GiTri]
+	nodes: [gi_tree.GiNode]
+	w: LumaWish
+	still, moving: [lamp_cells.SceneLamp] // of the map, keys below 2^32; and those that come and go, above
+	on, sent, alone, dirty: bool // `alone`: only shadows in corners; the older light keeps all lamps
+	fallback, corner_error, shadows_say: str
+	tree: u64
+	shown, missed: long // frames
+	patient: bool // a frame without light is counted and does not end the program: shaders may still be compiled
+}
+
+const _FIRST_MOVING: u64 = 4294967296
+
+fn host(g: gpu.Gpu, texts: luma_view.LumaTexts, make: fn() -> luma_view.LumaView, mixed: MixedHost) -> LumaHost {
+	return LumaHost {
+		g, make, texts, view: none, mixed, probes: none, lamps: no_lamps(), tris: [], nodes: [], w: _wish(), still: [], moving: [], on: false, sent: false, alone: false, dirty: false
+		fallback: "", corner_error: "", shadows_say: "rayTraced", tree: 1, shown: 0, missed: 0, patient: false
+	}
+}
+
+fn _wish() -> LumaWish = LumaWish {
+	must: false, quality: luma_lights.HIGH, with_grid: false, has_rooms: false, rooms: [], each: 1, cell: 1.0
+	shadows: LampShadows { mode: RAYS, certified: false, diagnostics: false, faces: 16, jobs: 32 }, j: data.nothing()
+}
+
+fn _in_room(h: LumaHost, a, b, c: vec3) -> bool {
+	if !h.w.has_rooms { return true }
+	let low = _low(_low(a, b), c)
+	let high = _high(_high(a, b), c)
+	for r in h.w.rooms {
+		if low.x<=r.high.x&&high.x>=r.low.x&&low.y<=r.high.y&&high.y>=r.low.y&&low.z<=r.high.z&&high.z>=r.low.z { return true }
+	}
+	return false
+}
+
+fn _low(a, b: vec3) -> vec3 = vec3(lit_scene.low(a.x, b.x), lit_scene.low(a.y, b.y), lit_scene.low(a.z, b.z))
+
+fn _high(a, b: vec3) -> vec3 = vec3(lit_scene.high(a.x, b.x), lit_scene.high(a.y, b.y), lit_scene.high(a.z, b.z))
+
+fn _solid(tris: [lit_scene.LitTri], colors: [vec3]) -> gi_world.World! {
+	let b = gi_world.new_builder()
+	if !gi_world.replace_chunk(b, 1, tris, colors) { fail("invalid GI triangle") }
+	return gi_world.publish(b)
+}
+
+fn _flat(w: gi_world.World) -> gi_world.Packet! {
+	if let p = gi_world.flat(w) { return p }
+	fail("GPU GI BVH triangle budget exceeded")
+}
+
+// `j`: the block of the map. `tris` and `colors`: all that does not move. `hdr`: the effects work on linear light. Without LUMA `fallback` says why.
+fn start(h: LumaHost, j: data.Node, tris: [lit_scene.LitTri], colors: [vec3], lamps: [MapLamp], hdr: bool) -> ! {
+	h.w = wish(j)?
+	let w = h.w
+	let count = w.with_grid ? 0 : len(lamps)
+	let near = filter(tris, t => _in_room(h, t.a, t.b, t.c))
+	let backend = gpu.fact(h.g, gpu.BACKEND)
+	if !hdr { h.fallback = "Luma requires HDR; legacy direct fallback" }
+	else if backend!=gpu.METAL&&backend!=gpu.VULKAN { h.fallback = "Luma GPU backend unavailable; legacy direct fallback" }
+	else if len(near)>_MOST_TRIS||count>lamp_cells.MOST_LAMPS { h.fallback = "Luma GPU capacity exceeded; legacy direct fallback" }
+	if h.fallback!="" {
+		if w.must { fail(h.fallback) }
+		return
+	}
+	let next: [lamp_cells.SceneLamp] = []
+	for i in 0..count { push(next, lamp(lamps[i], i+1, w.shadows)) }
+	h.still = copy(next)
+	set_lamps(h.lamps, next, w.cell)?
+	let p = _flat(_solid(near, colors)?)?
+	h.tris = p.tris
+	h.nodes = p.nodes
+	let v = h.make()
+	h.view = v
+	if !luma_view.start(v, h.texts) { fail("Luma initialization failed: "+gpu.last_error(h.g)) }
+	luma_view.set_on(v, true)
+	luma_layer.set_quality(v.l, w.quality)
+	v.l.o.s[0].each = w.each
+	v.l.with_grid = w.with_grid
+	v.l.o.count = w.shadows.diagnostics
+	h.on = true
+	// Lamps without shadows may also light what is outside of the rooms of the triangles.
+	let rooms = copy(w.rooms)
+	if w.has_rooms&&data.has_name(j, "additionalReceiverRegions") {
+		let more = data.member(j, "additionalReceiverRegions")
+		if !js.is_list(more) { fail("additionalReceiverRegions must be an array") }
+		for r in _rooms(more, "invalid additional Luma receiver bounds")? { push(rooms, r) }
+	}
+	v.rooms = rooms
+}
+
+const _MOST_TRIS = 8192
+
+fn _send_tree(h: LumaHost, v: luma_view.LumaView, tris: [gi_tree.GiTri], nodes: [gi_tree.GiNode], revision: u64) -> bool {
+	let l = v.l
+	let may = luma_layer.may_tree(l, revision)
+	if may!=luma_screen.GO { return may==luma_screen.SAME }
+	if gi_tree.check(nodes, tris, _MOST_TRIS).fault!=0 { return false }
+	if !luma_owner.set_flat(l.o, _bytes(gi_pages.tri_words(tris, 0, len(tris))), _bytes(gi_pages.node_words(nodes, 0, len(nodes))), revision) { return false }
+	luma_layer.tree_set(l)
+	return true
+}
+
+// The triangles as they are now, for `revision` above the last one.
+fn set_world(h: LumaHost, w: gi_world.World, revision: u64) -> ! {
+	if !h.on||revision<=h.tree { return }
+	if !h.w.has_rooms { return _set_flat(h, w, revision) }
+	let tris: [lit_scene.LitTri] = []
+	let colors: [vec3] = []
+	for c in w.chunks {
+		let s = c.solid.scene
+		for t in s.tris {
+			if !_in_room(h, t.a, t.b, t.c) { continue }
+			var x = t
+			x.surface = len(colors)
+			push(colors, long(t.surface)<len(s.colors) ? s.colors[int(t.surface)] : vec3(0.0))
+			push(tris, x)
+		}
+	}
+	_set_flat(h, _solid(tris, colors)?, revision)?
+}
+
+fn _set_flat(h: LumaHost, w: gi_world.World, revision: u64) -> ! {
+	let p = _flat(w)? // none is ever left out
+	if !gpu.wait_submitted(h.g) { fail("animated Luma GPU fence failed") }
+	if let v = h.view {
+		luma_owner.poll(v.l.o)
+		if h.sent&&!_send_tree(h, v, p.tris, p.nodes, revision) { fail("animated Luma geometry publication failed") }
+	}
+	h.tris = p.tris
+	h.nodes = p.nodes
+	h.tree = revision
+}
+
+// Lamps that come and go, sent with the next `update`. False: LUMA does not light, the older light has to take them.
+fn set_moving(h: LumaHost, lamps: [lamp_cells.SceneLamp]) -> bool! {
+	if !h.on { return false }
+	let n = min(len(lamps), lamp_cells.MOST_LAMPS-len(h.still))
+	let next = lamps[0..n]
+	for l in next {
+		if l.key<_FIRST_MOVING { fail("dynamic Luma keys must be >= 2^32") }
+	}
+	h.moving = next
+	h.dirty = true
+	return true
+}
+
+// Once a frame. `settle` false: it is called again in this frame after `set_moving`, so that the wait for the card comes as late as it can.
+fn update(h: LumaHost, settle: bool) -> ! {
+	if !h.on { return }
+	if let v = h.view {
+		let o = v.l.o
+		luma_owner.poll(o)
+		if !settle&&!h.dirty&&h.sent { return }
+		// Only for work that was really given to the card. A view that moves is never left without light.
+		if o.s[0].pending {
+			if !gpu.wait_submitted(h.g) { fail("Luma prior GPU submission failed") }
+			luma_owner.poll(o)
+			if o.s[0].pending { fail("Luma pending work did not complete") }
+		}
+		if h.dirty {
+			let all = copy(h.still)
+			for l in h.moving { push(all, l) }
+			set_lamps(h.lamps, all, h.w.cell)?
+			h.dirty = false
+			if h.sent&&!_send_lamps(h, v) { fail("Luma dynamic source publication failed") }
+		}
+		if !h.sent {
+			if !_send_lamps(h, v)||!_send_tree(h, v, h.tris, h.nodes, h.tree) { fail("Luma source publication failed") }
+			h.sent = true
+		}
+	}
+}
+
+fn _send_lamps(h: LumaHost, v: luma_view.LumaView) -> bool {
+	let l = v.l
+	if !luma_layer.ready(l) { return false }
+	if l.has_lamps&&l.o.s[0].source==h.lamps.revision&&l.o.given.cluster==h.lamps.cluster { return true }
+	return luma_layer.set_lamps(l, packed(h.lamps))
+}
+
+// ---- maps for the shadows of lamps
+
+fn asks_maps(h: LumaHost) -> bool {
+	if wants_maps(h.w.shadows.mode) { return true }
+	for l in h.lamps.all {
+		let k = int(l.shadow_kind)
+		if l.shadows&&(l.kind==lamp_cells.POINT||l.kind==lamp_cells.CONE)&&(k==BOTH||k==MAPS||k==AUTO&&l.shadow_life!=0) { return true }
+	}
+	return false
+}
+
+// What the renderer knows at the beginning of a scene, before anything is drawn.
+struct MapsAsk {
+	low, high: vec3 // of all that is in the world
+	known: bool // `low` and `high` are good
+	world: u64
+	same: bool // the host has proved that maps and rays know the same triangles
+	jobs: int // left by the sun, -1: nobody asked
+	lamps, still_lamps: bool // the older light has some
+	bounds: fn(vec3, vec3) -> bool
+	pages: fn([lamp_cells.SceneLamp], u64, int, int, u64) -> bool // lamps, their revision, faces, jobs, revision of the triangles
+}
+
+fn ask_maps(h: LumaHost, a: MapsAsk) -> bool {
+	h.shadows_say = _ask_maps(h, a)
+	return h.shadows_say=="requested"
+}
+
+fn _ask_maps(h: LumaHost, a: MapsAsk) -> str {
+	if !asks_maps(h) { return "rayTraced" }
+	let p = h.w.shadows
+	if !p.certified||!a.same||h.w.has_rooms||!a.known { return "uncertified" }
+	if !h.on||!h.sent||h.dirty||a.world==0 { return "unpublished" }
+	if let v = h.view {
+		let s = v.l.o.s[0]
+		if s.source!=h.lamps.revision||s.geometry!=h.tree { return "unpublished" }
+	} else { return "unpublished" }
+	if a.lamps||a.still_lamps&&!h.w.with_grid { return "direct_owner_conflict" }
+	let jobs = a.jobs<0 ? p.jobs : min(a.jobs, p.jobs)
+	let bounds = a.bounds
+	let pages = a.pages
+	return bounds(a.low, a.high)&&pages(h.lamps.all, h.lamps.revision, p.faces, jobs, h.tree) ? "requested" : "renderer_refused"
+}
+
+fn maps_status(h: LumaHost) -> str {
+	if h.shadows_say=="requested" {
+		if let v = h.view { return v.l.last.sent.maps ? "hybrid_encoded" : "ray_fallback_or_pending" }
+	}
+	return h.shadows_say
+}
+
+// ---- shadows in corners
+
+// For a card that cannot do more, GLES for one. The older light keeps all lamps.
+fn start_corners(h: LumaHost) -> bool {
+	h.corner_error = "existing lighting owner is not AO-ready"
+	if h.on||h.alone { return false }
+	if let v = h.view { return false }
+	let v = h.make()
+	h.corner_error = luma_view.start_alone(v)
+	if h.corner_error!="" { return false }
+	h.view = v
+	h.alone = true
+	return true
+}
+
+// The view that can be asked for shadows in corners (ao_layer.ask_now, ask_later, ask_shared).
+fn corners(h: LumaHost) -> luma_view.LumaView? {
+	if !h.on&&!h.alone { return none }
+	if let v = h.view {
+		if luma_view.corners(v) { return v }
+	}
+	return none
+}
+
+// ---- several sources at once
+
+fn start_mixed(h: LumaHost, budget: long) -> bool {
+	let m = h.mixed
+	if !h.on { return false }
+	m.on = mixed_screen.start(h.g, m.kernel, m.s, m.k, budget)
+	return m.on
+}
+
+fn begin_mixed(h: LumaHost, ms, wanted: f32, hot: bool) -> bool {
+	let m = h.mixed
+	if !m.on||m.open { return false }
+	mixed_screen.took(m.s, ms, wanted, hot)
+	m.open = true
+	return true
+}
+
+// `a`: whose view it is and how large; `p` and `u`: the same memory, see mixed_screen.look; `out`: the picture that takes both.
+fn view_mixed(h: LumaHost, a: mixed_screen.MixedView, p: [f32], u: [u32], steps: long, light: mixed_screen.MixedLight, out: int) -> bool {
+	let m = h.mixed
+	let modes = long(a.modes)
+	if !m.on||!m.open||modes==0||modes>7||steps<1||steps>256||out==0||long(light.neutral)==0 { return false }
+	if let v = h.view {
+		let size = mixed_screen.size(m.s[0], long(a.width), long(a.height), -1)
+		var x = a
+		x.w = size.w
+		x.h = size.h
+		let i = mixed_screen.camera(h.g, m.s, m.k, m.v, m.textures, x, gpu.done_fence(h.g))
+		if i<0 { return false }
+		m.now = i
+		let t = mixed_screen.TEXTURES
+		v.mixed = ao_layer.AoMixedLight {
+			kernels: m.k[0], v: [m.v[i]], textures: m.textures[i*t..i*t+t], p, u, steps, modes, kernel: int(m.s[0].all), guided: m.s[0].guided, light, out
+		}
+		return true
+	}
+	return false
+}
+
+// `fence`: of all that was given to the card, also of a view that was not finished.
+fn end_mixed(h: LumaHost, fence: long) -> bool {
+	let m = h.mixed
+	if !m.on||!m.open { return false }
+	mixed_screen.submitted(m.s, fence)
+	m.open = false
+	return true
+}
+
+// ---- light from walls that probes gather
+
+fn start_probes(h: LumaHost, kernel: fn(int) -> int, memory, bytes: long, least, most: u64) -> bool {
+	if !h.on||most==0||least>most { return false }
+	if let p = h.probes { return false }
+	let p = probe_rooms.host(h.g, kernel, least, most)
+	if !probe_rooms.start_host(p, memory, bytes) { return false }
+	h.probes = p
+	return true
+}
+
+// ---- the end
+
+// After a frame was shown.
+fn presented(h: LumaHost) -> ! {
+	if !h.on { return }
+	if let v = h.view {
+		if v.l.last.drawn { h.shown += 1 }
+		else if h.patient { h.missed += 1 }
+		else { fail("Luma did not compose the requested view") }
+	}
+}
+
+// False: the card may still use something.
+fn stop(h: LumaHost) -> bool {
+	let g = h.g
+	if let v = h.view {
+		if !gpu.wait_submitted(g)||!gpu.wait_resources(g) { return false }
+		let m = h.mixed
+		if m.on {
+			if m.open||!mixed_screen.stop(g, m.s, m.k, m.v, m.textures, gpu.done_fence(g), false) { return false }
+			m.on = false
+		}
+		if let p = h.probes { probe_rooms.drop_host(p) }
+		h.probes = none
+		luma_owner.poll(v.l.o)
+		if !luma_view.drain(v)||!luma_view.stop(v) { return false }
+		h.view = none
+		h.on = false
+		h.alone = false
+		h.sent = false
+	}
+	return true
+}
+
+test "what a map asks for" {
+	if let w = wish(data.nothing()) { assert !w.must&&w.quality==luma_lights.HIGH&&!w.has_rooms&&w.each==1&&w.shadows.mode==RAYS } else { assert false }
+	if let j = data.parse("{\"backend\":\"gpu\",\"quality\":\"ultra\",\"exactShadowResolution\":\"half\",\"region\":{\"min\":[0,0,0],\"max\":[1,2,3]},\"localShadows\":{\"mode\":\"auto\",\"pageJobs\":0}}") {
+		if let w = wish(j) { assert w.must&&w.quality==luma_lights.ULTRA&&w.each==2&&len(w.rooms)==1&&w.rooms[0].high.z==3.0&&w.shadows.mode==AUTO&&w.shadows.jobs==0 } else { assert false }
+	} else { assert false }
+	for bad in ["{\"quality\":\"best\"}", "{\"cellSize\":0.1}", "{\"region\":[]}", "{\"localShadows\":{\"faceBudget\":17}}", "{\"localShadows\":{\"other\":1}}"] {
+		if let j = data.parse(bad) { if let w = wish(j) { assert false } } else { assert false }
+	}
+}
+
+test "a lamp of the map" {
+	let p = LampShadows { mode: MAPS, certified: true, diagnostics: false, faces: 16, jobs: 32 }
+	let l = MapLamp { place: vec3(0.0), way: vec3(0.0, 0.0, 1.0), color: vec3(1.0), range: 4.0, strength: 2.0, inner: 0.9, outer: 0.5, radius: 0.0, half: 0.0, life: 0, shadow: AUTO }
+	let a = lamp(l, 3, p)
+	assert a.kind==lamp_cells.CONE&&a.key==3&&a.shadow_life==1&&a.shadow_kind==MAPS
+	var ball = l
+	ball.radius = 3.0
+	ball.shadow = RAYS
+	let b = lamp(ball, 1, p)
+	assert b.kind==lamp_cells.BALL&&b.radius==2.0&&b.shadow_life==0
+}

@@ -24,9 +24,9 @@ Contract: `docs/planets.md`. A map without `world` / `generate` behaves exactly 
    `visual.flora` `{"density": 0..1 (0.22 planets, 0 moons), "scale": world units per metre (0.06)}` or `false`.
    Check them on a close screenshot (`NEMI_PLANET_CAM=40,20`): trees on land, none in the sea or on steep rock.
 5. Water: oceans of planets belong to NEREID (`skills/gameplay/nemi-nereid-water/SKILL.md`). The planet sea
-   uses NEREID's wave model (`engine/render/NereidWaveShaders.h`, the same functions as plane water) sampled
+   uses NEREID's wave model (`engine/render/shaders/nereid_waves.fdg`, the same functions as plane water) sampled
    triplanar on the sphere, with colour by depth, shallow water and foam along the coast, cut per pixel where
-   the ground is above `seaLevel`. Change waves or foam in `NereidWaveShaders.h`, not in the planet shader.
+   the ground is above `seaLevel`. Change waves or foam in `nereid_waves.fdg`, not in the planet shader.
    Set the sea with `seaLevel` / the generator's `water`; check the coast on a close screenshot. For gameplay in
    the sea (ships, swimmers, floating wrecks) add `"nereid": true` or `{"depth", "current", "axis"}` to the body:
    the sea becomes a NEREID sphere water body (`NereidSphereWater.h`, docs/planets.md §1). Give the floating

@@ -1,0 +1,31 @@
+// Grid host for VehicleSystems.h. Bind once per tick, including the race.
+// The driver, traffic and parked callbacks are shared by the race and
+// ordinary controls. No callback captures the binding itself.
+use game/driving
+use game/game
+use game/pools
+use game/vehicle_controllers as vc
+use game/vehicle_host as host
+use game/vehicles
+
+fn binding(g: game.Game, ctx: driving.Tick) -> host.Binding {
+	let bot: fn(pools.Entity, vehicles.VehicleDrive, vc.VehicleInput) -> bool = (e,d,to) => driving.bot_pedals(g,ctx,e,d,to)
+	let driver: fn(pools.Entity, vehicles.VehicleDrive, vc.VehicleInput) -> bool = (e,d,to) => driving.driver_pedals(g,ctx,e,d,to)
+	let parked: fn(pools.Entity, vehicles.VehicleDrive) -> vc.VehicleInput = (e,d) => driving.parked(ctx,e,d)
+	return host.Binding {
+		active: (e,d) => driving.active(g,ctx,e,d),
+		bot_pedals: bot, driver_pedals: driver, parked,
+		controllable: (e,d) => driving.controllable(ctx,e,d),
+		ground: (e,d) => driving.ground(ctx,e,d),
+		sweep: (e,d,step,hit) => driving.sweep(g,ctx,e,d,step,hit),
+		stepped: (e,d,step) => driving.stepped(ctx,e,d,step),
+		placed: (e,d) => driving.placed(g,ctx,e,d),
+		damage: (e,amount,by,player) => driving.grid_vehicle_systems_damage(g,ctx,e,amount,by,player),
+		place_on_grid: (i,e,d,slot) => driving.place_on_grid(g,ctx,i,e,d,slot),
+		seat: (i,e,d) => driving.seat(g,ctx,i,e,d),
+		pedals: (i,e,d) => host.select_pedals(e,d,bot,driver,parked),
+		wants_respawn: (i,e,d) => driving.wants_respawn(ctx,i,e,d),
+		respawned: (i,e,d) => driving.respawned(g,ctx,i,e,d),
+		race_over: winner => driving.race_over(g,ctx,winner)
+	}
+}

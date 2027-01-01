@@ -10,12 +10,12 @@
 // Any other model works with explicit options (set, decoder, input size, mean / std, BGR).
 // Person crop: the whole picture on the first frame, then the box of the previous frame's confident keypoints
 // (padding 1.25), back to the whole picture when the person is lost. One person per estimator.
-// The image side (crop tensor, decoding) is PoseImage.h, with GPU twins in GpuPoseImage.h.
+// The image side (crop tensor, decoding) is PoseImage.h, with GPU twins in GpuPoseImage.h. Settings from words, presets and the checks of
+// a model are engine/fledge/capture_net.fdg.
 #include "PoseEstimator.h"
+#include "engine/animation/fledge/CaptureNet.h"
 #include "engine/neural/OnnxReader.h"
 #include "engine/neural/NeuralSession.h"
-#include <cstdlib>
-#include <sstream>
 
 namespace nemi::animation::capture {
 
@@ -35,14 +35,6 @@ struct NeuralPoseSettings {
     gfx::Device* device = nullptr;       // for Backend::Gpu / Auto
 };
 
-inline bool neuralPosePreset(std::string_view preset, NeuralPoseSettings& s) {
-    if (preset == "rtmpose-coco17") { s.set = coco17(); s.decoder = PoseDecoder::SimCC; s.tensor.width = 192; s.tensor.height = 256; s.simccRatio = 2; return true; }
-    if (preset == "rtmpose-halpe26") { s.set = halpe26(); s.decoder = PoseDecoder::SimCC; s.tensor.width = 192; s.tensor.height = 256; s.simccRatio = 2; return true; }
-    if (preset == "rtmw-wholebody133") { s.set = wholeBody133(); s.decoder = PoseDecoder::SimCC; s.tensor.width = 288; s.tensor.height = 384; s.simccRatio = 2; return true; }
-    if (preset == "vitpose-coco17") { s.set = coco17(); s.decoder = PoseDecoder::Heatmap; s.tensor.width = 192; s.tensor.height = 256; return true; }
-    return false;
-}
-
 struct NeuralPoseResources {
     NeuralPoseSettings settings;
     neural::NeuralSession session;
@@ -57,39 +49,26 @@ inline bool openNeuralPose(PoseEstimator& state, const neural::NeuralModel& mode
     net.settings = settings;
     auto fail = [&](const std::string& e) { if (error) *error = e; return false; };
     if (model.inputs.empty()) return fail("pose model has no input");
+    std::string err;
     net.input = model.inputs[0].name;
-    const neural::Shape& in = model.inputs[0].shape;
-    if (in.size() != 4) return fail("pose model input must be NCHW (rank 4)");
-    if (in[1] > 0 && in[1] != 3) return fail("pose model input must have 3 channels");
-    if (in[3] > 0) net.settings.tensor.width = int(in[3]);
-    if (in[2] > 0) net.settings.tensor.height = int(in[2]);
-    if (net.settings.tensor.width <= 0 || net.settings.tensor.height <= 0) return fail("pose model input size unknown: give input_width / input_height");
+    if (!fledge::captureNetSize(model.inputs[0].shape, net.settings.tensor.width, net.settings.tensor.height, err)) return fail(err);
     neural::SessionOptions opt;
     opt.backend = net.settings.backend;
     opt.device = net.settings.device;
     opt.inputShapes = {{net.input, {1, 3, net.settings.tensor.height, net.settings.tensor.width}}};
-    std::string err;
     if (!net.session.create(model, opt, err)) return fail("pose model: " + err);
-    const auto& outs = net.session.plan().outputs;
-    auto find = [&](std::string_view n) { for (const auto& o : outs) if (o.name == n) return o.name; return std::string(); };
-    if (net.settings.decoder == PoseDecoder::SimCC) {
-        net.outX = find("simcc_x"); net.outY = find("simcc_y");
-        if (net.outX.empty() || net.outY.empty()) {
-            if (outs.size() < 2) return fail("SimCC model needs two outputs (simcc_x, simcc_y)");
-            net.outX = outs[0].name; net.outY = outs[1].name;
-        }
-        const neural::Shape* sx = net.session.outputShape(net.outX);
-        const neural::Shape* sy = net.session.outputShape(net.outY);
-        if (!sx || !sy || sx->size() != 3 || sy->size() != 3 || (*sx)[1] != (*sy)[1]) return fail("SimCC outputs must be (1, K, W*r) and (1, K, H*r)");
-        net.K = int((*sx)[1]); net.outW = int((*sx)[2]); net.outH = int((*sy)[2]);
-    } else {
-        if (outs.empty()) return fail("heatmap model has no output");
-        net.outX = outs[0].name;
-        const neural::Shape* sh = net.session.outputShape(net.outX);
-        if (!sh || sh->size() != 4) return fail("heatmap output must be (1, K, H, W)");
-        net.K = int((*sh)[1]); net.outH = int((*sh)[2]); net.outW = int((*sh)[3]);
-    }
-    if (size_t(net.K) < net.settings.set.pointCount) return fail("model gives " + std::to_string(net.K) + " keypoints, set '" + net.settings.set.id + "' needs " + std::to_string(net.settings.set.pointCount));
+    std::vector<std::string> names;
+    for (const auto& o : net.session.plan().outputs) names.push_back(o.name);
+    std::array<int, 2> used{};
+    std::array<int, 3> sizes{};
+    if (!fledge::captureNetOutputs(int(net.settings.decoder), names, used, err)) return fail(err);
+    net.outX = names[size_t(used[0])];
+    net.outY = names[size_t(used[1])];
+    const auto shapeOf = [&](const std::string& name) { const auto* s = net.session.outputShape(name); return s ? std::span<const int64_t>(*s) : std::span<const int64_t>(); };
+    if (!fledge::captureNetLayout(int(net.settings.decoder), shapeOf(net.outX), shapeOf(net.outY), net.settings.set.id, int(net.settings.set.pointCount), sizes, err)) return fail(err);
+    net.K = sizes[0];
+    net.outW = sizes[1];
+    net.outH = sizes[2];
     state.backend = "neural";
     state.set = net.settings.set;
     state.neural = std::move(resources);
@@ -111,13 +90,10 @@ inline bool estimateNeuralPose(PoseEstimator& state, const ImageView& img, Estim
     else kp = decodeHeatmaps(net.session.output(net.outX).data(), net.K, net.outH, net.outW, net.settings.tensor);
     out.box = box;
     out.body.time = float(double(img.ptsUs) * 1e-6);
-    int confident = 0;
-    for (const auto& k : kp) {
-        out.body.points.push_back({tensorToDisplayX(box, net.settings.tensor, k.u), tensorToDisplayY(box, net.settings.tensor, k.v), 0.f});
-        const float c = std::clamp(k.score, 0.f, 1.f);
-        out.body.confidence.push_back(c);
-        if (c >= net.settings.minScore) ++confident;
-    }
+    out.body.points.resize(kp.size());
+    out.body.confidence.resize(kp.size());
+    const int confident = fledge::capturePlaces({reinterpret_cast<const float*>(kp.data()), kp.size() * 3}, std::span<const float, 4>(&box.cx, 4), net.settings.tensor.width,
+                                                net.settings.tensor.height, net.settings.minScore, {reinterpret_cast<float*>(out.body.points.data()), kp.size() * 3}, out.body.confidence);
     out.person = confident >= std::min(net.settings.minTrackPoints, net.K);
     if (net.settings.set.id == "wholebody133" && net.K >= 133) {
         out.face68.assign(out.body.points.begin() + 23, out.body.points.begin() + 91);
@@ -136,47 +112,25 @@ inline bool estimateNeuralPose(PoseEstimator& state, const ImageView& img, Estim
     return true;
 }
 
-namespace neural_pose_detail {
-inline bool floats3(const std::string& v, std::array<float, 3>& out) {
-    std::stringstream ss(v);
-    std::string item;
-    for (size_t i = 0; i < 3; ++i) {
-        if (!std::getline(ss, item, ',')) return false;
-        out[i] = std::strtof(item.c_str(), nullptr);
-    }
-    return true;
-}
-} // namespace neural_pose_detail
-
 // Options → settings: model, preset, set, decoder (simcc | heatmap), input_width, input_height, simcc_ratio, padding,
 // min_score, track (0 / 1), bgr (0 / 1), mean / std ("r,g,b"), backend (cpu | gpu | auto; GPU needs a device given
 // in code, the options path stays on the CPU).
 inline bool neuralPoseSettingsFromOptions(const EstimatorOptions& o, NeuralPoseSettings& s, std::string* error) {
-    auto get = [&](const char* k) -> const std::string* { auto it = o.find(k); return it == o.end() ? nullptr : &it->second; };
-    if (auto v = get("preset"); v && !neuralPosePreset(*v, s)) { if (error) *error = "unknown preset '" + *v + "'"; return false; }
-    if (auto v = get("model")) s.model = *v;
-    if (s.model.empty()) { if (error) *error = "neural pose estimator needs a model (ONNX path)"; return false; }
-    if (auto v = get("set")) {
-        const LandmarkSet* set = findLandmarkSet(*v);
-        if (!set) { if (error) *error = "unknown landmark set '" + *v + "'"; return false; }
-        s.set = *set;
-    }
-    if (auto v = get("decoder")) {
-        if (*v == "simcc") s.decoder = PoseDecoder::SimCC;
-        else if (*v == "heatmap") s.decoder = PoseDecoder::Heatmap;
-        else { if (error) *error = "decoder must be simcc or heatmap"; return false; }
-    }
-    if (auto v = get("input_width")) s.tensor.width = std::atoi(v->c_str());
-    if (auto v = get("input_height")) s.tensor.height = std::atoi(v->c_str());
-    if (auto v = get("simcc_ratio")) s.simccRatio = std::strtof(v->c_str(), nullptr);
-    if (auto v = get("padding")) s.padding = std::strtof(v->c_str(), nullptr);
-    if (auto v = get("min_score")) s.minScore = std::strtof(v->c_str(), nullptr);
-    if (auto v = get("track")) s.track = *v != "0";
-    if (auto v = get("bgr")) s.tensor.bgr = *v == "1";
-    if (auto v = get("mean"); v && !neural_pose_detail::floats3(*v, s.tensor.mean)) { if (error) *error = "mean must be r,g,b"; return false; }
-    if (auto v = get("std"); v && !neural_pose_detail::floats3(*v, s.tensor.stdev)) { if (error) *error = "std must be r,g,b"; return false; }
-    if (auto v = get("backend")) s.backend = *v == "gpu" ? neural::Backend::Gpu : (*v == "auto" ? neural::Backend::Auto : neural::Backend::Cpu);
-    if (s.simccRatio <= 0 || s.padding <= 0) { if (error) *error = "simcc_ratio and padding must be positive"; return false; }
+    std::vector<std::string> sets;
+    for (const auto& k : landmarkSets()) sets.push_back(k.id);
+    fledge::CaptureWishes w{s.model, s.set.id, int(s.decoder), s.tensor.width, s.tensor.height, s.backend == neural::Backend::Gpu ? 1 : s.backend == neural::Backend::Auto ? 2 : 0,
+                            s.simccRatio, s.padding, s.minScore, s.track, s.tensor.bgr, s.tensor.mean, s.tensor.stdev};
+    std::string err;
+    if (!fledge::readCaptureWishes(o, sets, w, err)) { if (error) *error = err; return false; }
+    s.model = w.model;
+    if (const LandmarkSet* set = findLandmarkSet(w.set); set && w.set != s.set.id) s.set = *set;
+    s.decoder = PoseDecoder(w.decoder);
+    s.tensor = {w.width, w.height, w.mean, w.spread, w.bgr};
+    s.simccRatio = w.ratio;
+    s.padding = w.padding;
+    s.minScore = w.least;
+    s.track = w.follows;
+    s.backend = w.runs == 1 ? neural::Backend::Gpu : w.runs == 2 ? neural::Backend::Auto : neural::Backend::Cpu;
     return true;
 }
 

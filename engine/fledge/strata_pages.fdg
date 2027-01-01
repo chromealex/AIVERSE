@@ -1,0 +1,605 @@
+// Archives of STRATA models (.strataidx): each cluster is a page that can be read alone, so that a scene has only the clusters in memory that it
+// shows. A page is the indices of the cluster into the vertices of the model (version 1), or its own vertices and indices into them, as they are
+// (version 2) or packed (version 3). engine/render/StrataDiskPages.h says how they are used.
+//
+// All numbers have the lowest byte first: "STRIDX03", version, number of pages, signature of the model, where the list of pages begins and where
+// the pages do; 32 bytes for each page: part, cluster, indices, vertices, place, checksum; in version 3 the grid; the pages.
+use encoding
+use strata_tree
+use zstd
+
+const MAGIC = "STRIDX03"
+const HEAD = 40 // bytes
+const ENTRY = 7 // numbers of a page in the list that open() gives: part, cluster, indices, vertices, place, checksum, bytes in the file
+const _BYTES = 32 // of a page in a file
+const _GRID = 64
+const _SMALL: long = 268435456 // bytes of an archive without vertices
+const _LARGE: long = 17179869184
+const _PAGES = 2000000
+const _VERTEX = 60 // bytes
+const _WORDS = 15
+const _PACKED = 45 // bytes of a vertex in version 3 before zstd
+const _PLACE = 16777215.0 // steps of the grid for places
+const _PICTURE = 1048575.0
+const _HALF = 4503599627370496.0 // a number between 0 and this that is added and taken away is rounded to the nearest whole one, a tie to the even
+const _START: u64 = 0xcbf29ce484222325
+
+fn _add(h, v: u64) -> u64 {
+	let a = (h^v&255)*0x100000001b3
+	let b = (a^v>>8&255)*0x100000001b3
+	let c = (b^v>>16&255)*0x100000001b3
+	return (c^v>>24&255)*0x100000001b3
+}
+
+fn _all(from: u64, words: [u32], count: int) -> u64 {
+	var h = from
+	for i in 0..count { h = _add(h, u64(words[i])) }
+	return h
+}
+
+// The signature of a model: start with the number of its parts and go through them. `about` is the mesh of the part, its place in it and its material.
+fn signature_of(parts: int) -> u64 { return _add(_START, u64(parts)) }
+
+fn signature(from: u64, about, nodes, roots, indices: [u32]) -> u64 {
+	var h = _all(from, about, 3)
+	h = _add(_add(_add(h, u64(len(nodes)/strata_tree.WIDTH)), u64(len(indices))), u64(len(roots)))
+	h = _all(h, roots, len(roots))
+	for i in 0..len(nodes)/strata_tree.WIDTH {
+		for k in 0..6 { h = _add(h, u64(nodes[i*strata_tree.WIDTH+k])) }
+	}
+	return _all(h, indices, len(indices))
+}
+
+fn checksum(vertices, indices: [u32]) -> u64 { return _all(_all(_START, vertices, len(vertices)), indices, len(indices)) }
+
+// The vertices of a cluster in the order in which its indices use them, and its indices into those: how many vertices, or -1 if there is no such
+// vertex. `marks` has two numbers for each vertex of the model and stays from page to page; `mark` is another number for each page, not 0.
+fn gather(indices, vertices, marks: [int], mark: int, own, places: [int]) -> int {
+	var count = 0
+	for i in 0..len(indices) {
+		let id = indices[i]
+		if id<0||id>=len(marks)/2 { return -1 }
+		if marks[id*2]!=mark {
+			marks[id*2] = mark
+			marks[id*2+1] = count
+			for k in 0.._WORDS { own[count*_WORDS+k] = vertices[id*_WORDS+k] }
+			count += 1
+		}
+		places[i] = marks[id*2+1]
+	}
+	return count
+}
+
+// Whether a page is the triangles of a cluster, with the vertices in the order in which they are used first.
+fn first_used(indices, places: [int], count: int) -> bool {
+	if len(indices)!=len(places) { return false }
+	let own: [int] = array(count, 0)
+	var many = 0
+	for i in 0..len(indices) {
+		let at = places[i]
+		if at<0||at>many||at==many&&many==count { return false }
+		if at==many {
+			own[many] = indices[i]
+			many += 1
+		} else {
+			if own[at]!=indices[i] { return false }
+		}
+	}
+	if many!=count { return false }
+	// no vertex twice
+	sort(own)
+	for i in 1..count {
+		if own[i]==own[i-1] { return false }
+	}
+	return true
+}
+
+// One grid for a whole archive, so that a vertex of two pages comes back as the same numbers in both.
+value struct StrataGrid {
+	x, y, z, step: f64
+	u, v, picture: f64
+}
+
+fn grid(vertices: [f32]) -> StrataGrid! {
+	let low: [f64] = array(5, 1e300)
+	let high: [f64] = array(5, -1e300)
+	for i in 0..len(vertices)/_WORDS {
+		for k in 0..5 {
+			let x = f64(vertices[i*_WORDS+(k<3 ? k : k+3)])
+			if x-x!=0.0 { fail("STRATA compact pages need finite positions and UVs") }
+			low[k] = min(low[k], x)
+			high[k] = max(high[k], x)
+		}
+	}
+	let place = max(max(max(0.0, high[0]-low[0]), high[1]-low[1]), high[2]-low[2])
+	let picture = max(max(0.0, high[3]-low[3]), high[4]-low[4])
+	return StrataGrid {
+		x: low[0], y: low[1], z: low[2], step: place>0.0 ? place/_PLACE : 1.0,
+		u: low[3], v: low[4], picture: picture>0.0 ? picture/_PICTURE : 1.0
+	}
+}
+
+fn _snapped(x: f32, base, step, most: f64) -> int {
+	return int(min(max((f64(x)-base)/step+_HALF-_HALF, 0.0), most))
+}
+
+fn _whole(x: f64) -> int { return int((min(max(x, -1.0), 1.0)*0.5+0.5)*65535.0+_HALF-_HALF) }
+
+// A direction as two numbers of 16 bits, or -1 if it is too short.
+fn _folded(fx, fy, fz: f32) -> long {
+	let x = f64(fx)
+	let y = f64(fy)
+	let z = f64(fz)
+	let l = abs(x)+abs(y)+abs(z)
+	if !(l>1e-20)||l-l!=0.0 { return -1 }
+	let px = x/l
+	let py = y/l
+	if z>=0.0 { return _pair(_whole(px), _whole(py)) }
+	return _pair(_whole((1.0-abs(py))*(px>=0.0 ? 1.0 : -1.0)), _whole((1.0-abs(px))*(py>=0.0 ? 1.0 : -1.0)))
+}
+
+fn _pair(a, b: int) -> long { return long(a)|long(b)<<16 }
+
+fn _unfolded(a, b: int, out: [f32], at: int) {
+	let u = f64(a)/65535.0*2.0-1.0
+	let v = f64(b)/65535.0*2.0-1.0
+	let z = 1.0-abs(u)-abs(v)
+	let x = z<0.0 ? (1.0-abs(v))*(u>=0.0 ? 1.0 : -1.0) : u
+	let y = z<0.0 ? (1.0-abs(u))*(v>=0.0 ? 1.0 : -1.0) : v
+	let l: f64 = sqrt(x*x+y*y+z*z)
+	out[at] = f32(x/l)
+	out[at+1] = f32(y/l)
+	out[at+2] = f32(z/l)
+}
+
+// The bytes of a column of numbers, all lowest ones first, then the next.
+fn _split(raw: [u8], at: int, column: [int], count, bytes: int) {
+	for b in 0..bytes {
+		let to = at+b*count
+		for i in 0..count { raw[to+i] = column[i]>>(8*b)&255 }
+	}
+}
+
+fn _joined(raw: [u8], at: int, column: [int], count, bytes: int) {
+	for i in 0..count { column[i] = raw[at+i] }
+	for b in 1..bytes {
+		let from = at+b*count
+		for i in 0..count { column[i] = column[i]|unchecked(int(raw[from+i])<<(8*b)) }
+	}
+}
+
+// What a number is more than the one before, with the sign in the lowest bit.
+fn _steps(column: [int], count: int) {
+	var last = 0
+	for i in 0..count {
+		let v = column[i]
+		let d = v-last
+		column[i] = unchecked(d<<1^d>>31)
+		last = v
+	}
+}
+
+// Back again; whether all of them are 0 to `most`.
+fn _sums(column: [int], count: int, most: long) -> bool {
+	var last: long = 0
+	for i in 0..count {
+		let d = long(column[i])&0xffffffff
+		last += d>>1^-(d&1)
+		if last<0||last>most { return false }
+		column[i] = int(last)
+	}
+	return true
+}
+
+fn _raw_size(vertices, indices: int) -> long { return long(vertices)*_PACKED+long(indices)*4 }
+
+// The columns of the vertices, then the indices: places and pictures as steps on the grid, normals and tangents folded, the rest as it is.
+// `words` is the same memory as `vertices`.
+fn _packed(vertices: [f32], words, indices: [int], g: StrataGrid, count: int) -> [u8] {
+	let raw: [u8] = array(int(_raw_size(count, len(indices))), 0)
+	let column: [int] = array(max(count, len(indices)), 0)
+	for k in 0..5 {
+		let base = k==0 ? g.x : k==1 ? g.y : k==2 ? g.z : k==3 ? g.u : g.v
+		let step = k<3 ? g.step : g.picture
+		let most = k<3 ? _PLACE : _PICTURE
+		let from = k<3 ? k : k+3
+		for i in 0..count { column[i] = _snapped(vertices[i*_WORDS+from], base, step, most) }
+		_steps(column, count)
+		_split(raw, k*4*count, column, count, 4)
+	}
+	let folded: [long] = array(count, 0)
+	let flags: [int] = array(count, 0)
+	for k in 0..2 {
+		let from = 3+k*5
+		for i in 0..count {
+			let at = i*_WORDS+from
+			let f = _folded(vertices[at], vertices[at+1], vertices[at+2])
+			if f<0 { flags[i] = flags[i]|1<<k }
+			folded[i] = max(f, 0)
+		}
+		for half in 0..2 {
+			var last = 0
+			for i in 0..count {
+				let v = int(folded[i]>>(16*half)&65535)
+				column[i] = v-last&65535
+				last = v
+			}
+			_split(raw, (20+(k*2+half)*2)*count, column, count, 2)
+		}
+	}
+	_split(raw, 28*count, flags, count, 1)
+	for k in 0..4 {
+		for i in 0..count { column[i] = words[i*_WORDS+11+k] }
+		_split(raw, (29+k*4)*count, column, count, 4)
+	}
+	for i in 0..len(indices) { column[i] = indices[i] }
+	_steps(column, len(indices))
+	_split(raw, _PACKED*count, column, len(indices), 4)
+	return raw
+}
+
+const _NEAR = 8.881784197001252e-16 // 2^-50: more than two roundings can be off
+
+// q*step+base rounded once to 53 bits and then to 24, for a whole q of the grid.
+fn _on_grid(q, step, base: f64) -> f32 {
+	let product = q*step
+	let sum = product+base
+	let off = (abs(product)+abs(base))*_NEAR
+	let low = f32(sum-off)
+	return low==f32(sum+off) ? low : f32(_once(q, step, product, base))
+}
+
+// a*b+c with one rounding, as Boldo and Melquiond do it: `p` is a*b rounded, and a has at most 24 bits.
+fn _once(a, b, p, c: f64) -> f64 {
+	let high = b*16777217.0-(b*16777217.0-b) // the upper 29 bits of b
+	let rest = a*high-p+a*(b-high)
+	let t = c+rest
+	let t_off = _lost(c, rest, t)
+	let v = p+t
+	let v_off = _lost(p, t, v)
+	let z = t_off+v_off
+	let z_off = _lost(t_off, v_off, z)
+	if z_off==0.0 { return v+z }
+	let bits = encoding.f64_bits(z)
+	if bits&1==1 { return v+z }
+	return v+encoding.f64_from_bits((z_off>0.0)==(z>0.0) ? bits+1 : bits-1) // the odd neighbour on the side of what was lost
+}
+
+// What the sum s of a and b lost.
+fn _lost(a, b, s: f64) -> f64 {
+	let from_b = s-a
+	return a-(s-from_b)+(b-from_b)
+}
+
+// Back again; whether the bytes can be a page.
+fn _unpacked(raw: [u8], g: StrataGrid, count: int, vertices: [f32], words, indices: [int]) -> bool {
+	let column: [int] = array(max(count, len(indices)), 0)
+	for k in 0..5 {
+		let base = k==0 ? g.x : k==1 ? g.y : k==2 ? g.z : k==3 ? g.u : g.v
+		let step = k<3 ? g.step : g.picture
+		let to = k<3 ? k : k+3
+		_joined(raw, k*4*count, column, count, 4)
+		if !_sums(column, count, k<3 ? 16777215 : 1048575) { return false }
+		for i in 0..count { vertices[i*_WORDS+to] = _on_grid(f64(column[i]), step, base) }
+	}
+	let second: [int] = array(count, 0)
+	let flags: [int] = array(count, 0)
+	_joined(raw, 28*count, flags, count, 1)
+	for k in 0..2 {
+		_joined(raw, (20+k*4)*count, column, count, 2)
+		_joined(raw, (22+k*4)*count, second, count, 2)
+		var a = 0
+		var b = 0
+		for i in 0..count {
+			a = a+column[i]&65535
+			b = b+second[i]&65535
+			let at = i*_WORDS+3+k*5
+			if flags[i]&1<<k==0 {
+				_unfolded(a, b, vertices, at)
+			} else {
+				vertices[at] = 0.0
+				vertices[at+1] = 0.0
+				vertices[at+2] = 0.0
+			}
+		}
+	}
+	for i in 0..count {
+		if flags[i]>3 { return false }
+	}
+	for k in 0..4 {
+		_joined(raw, (29+k*4)*count, column, count, 4)
+		for i in 0..count { words[i*_WORDS+11+k] = column[i] }
+	}
+	_joined(raw, _PACKED*count, indices, len(indices), 4)
+	return _sums(indices, len(indices), long(count)-1)
+}
+
+const _PLAIN = 0
+const _ZSTD = 1
+
+// A page in the memory of the caller: `words` and `all` are the same memory as `vertices`, `corners` as `indices`.
+struct Page {
+	vertices: [f32]
+	words, indices: [int]
+	all, corners: [u32]
+}
+
+// A page for a file of version 3: how it is packed, and its bytes. `back` gets what comes back from them, `sum` its checksum.
+fn pack(p, back: Page, g: StrataGrid, sum: [u64]) -> [u8]! {
+	let count = len(p.vertices)/_WORDS
+	let raw = _packed(p.vertices, p.words, p.indices, g, count)
+	if !_unpacked(raw, g, count, back.vertices, back.words, back.indices) { fail("STRATA compact page failed to round-trip") }
+	sum[0] = checksum(back.all, back.corners)
+	return _squeezed(raw)
+}
+
+fn _squeezed(raw: [u8]) -> [u8] {
+	let small = zstd.encode(str(raw), 6)
+	let plain = small==""||len(small)>=len(raw)
+	let out: [u8] = array(1+(plain ? len(raw) : len(small)), plain ? _PLAIN : _ZSTD)
+	if plain {
+		for i in 0..len(raw) { out[i+1] = raw[i] }
+	} else {
+		for i in 0..len(small) { out[i+1] = small[i] }
+	}
+	return out
+}
+
+// Reads a page of version 3 into the memory of the caller: whether it is good and has the checksum.
+fn unpack(stored: [u8], g: StrataGrid, sum: u64, p: Page) -> bool {
+	let count = len(p.vertices)/_WORDS
+	let size = _raw_size(count, len(p.indices))
+	let raw = _loose(stored, size)
+	return len(raw)==size&&_unpacked(raw, g, count, p.vertices, p.words, p.indices)&&checksum(p.all, p.corners)==sum
+}
+
+// The columns of a page of `size` bytes, or [].
+fn _loose(stored: [u8], size: long) -> [u8] {
+	if len(stored)<2||len(stored)>size+1 { return [] }
+	if stored[0]==_ZSTD { return zstd.bytes(str(stored[1..]), size)??[] }
+	return stored[0]==_PLAIN ? stored[1..] : []
+}
+
+// Whether a page of the other versions, which is in a file as it is in memory, is good.
+fn good(vertices, indices: [u32], sum: u64) -> bool {
+	let count = len(vertices)/_WORDS
+	if count>0 {
+		for i in indices {
+			if i>=count { return false }
+		}
+	}
+	return checksum(vertices, indices)==sum
+}
+
+// ---- pages that Fledge owns: a vertex is 15 words
+
+struct StrataPage {
+	words: [u32] // none in version 1
+	indices: [int] // into the vertices of the page, in version 1 into those of the model
+}
+
+fn vertices_of(p: StrataPage) -> int = len(p.words)/_WORDS
+fn page_bytes(p: StrataPage) -> long = (long(len(p.words))+len(p.indices))*4
+
+// The page of a cluster: its vertices in the order in which its indices use them. none: there is no such vertex. `marks` as in gather().
+fn page_of(words: [u32], indices, marks: [int], mark: int) -> StrataPage? {
+	let p = StrataPage { words: [], indices: array(len(indices), 0) }
+	var count = 0
+	for i in 0..len(indices) {
+		let id = indices[i]
+		if id<0||id>=len(marks)/2 { return none }
+		if marks[id*2]!=mark {
+			marks[id*2] = mark
+			marks[id*2+1] = count
+			for k in 0.._WORDS { push(p.words, words[id*_WORDS+k]) }
+			count += 1
+		}
+		p.indices[i] = marks[id*2+1]
+	}
+	return p
+}
+
+fn page_sum(p: StrataPage) -> u64 {
+	var h = _all(_START, p.words, len(p.words))
+	for i in p.indices { h = _add(h, u64(long(i)&0xffffffff)) }
+	return h
+}
+
+fn _float(w: u32) -> f32 = f32(encoding.f32_from_bits(u64(w)))
+
+// The bytes of a page for version 3; `back` gets the page that comes back from them.
+fn packed_page(p, back: StrataPage, g: StrataGrid) -> [u8]! {
+	let count = vertices_of(p)
+	let raw = _packed(map(p.words, w => _float(w)), map(p.words, w => unchecked(int(w))), p.indices, g, count)
+	if !_opened(raw, g, count, len(p.indices), back) { fail("STRATA compact page failed to round-trip") }
+	return _squeezed(raw)
+}
+
+fn _opened(raw: [u8], g: StrataGrid, count, indices: int, p: StrataPage) -> bool {
+	let floats: [f32] = array(count*_WORDS, 0.0)
+	let rest: [int] = array(count*_WORDS, 0)
+	p.indices = array(indices, 0)
+	if !_unpacked(raw, g, count, floats, rest, p.indices) { return false }
+	p.words = array(count*_WORDS, 0)
+	for i in 0..count*_WORDS { p.words[i] = i%_WORDS<11 ? long(encoding.f32_bits(f64(floats[i]))) : long(rest[i])&0xffffffff }
+	return true
+}
+
+// Back again. none: the bytes are not that page.
+fn unpacked_page(stored: [u8], g: StrataGrid, sum: u64, count, indices: int) -> StrataPage? {
+	let size = _raw_size(count, indices)
+	let raw = _loose(stored, size)
+	let p = StrataPage { words: [], indices: [] }
+	return len(raw)==size&&_opened(raw, g, count, indices, p)&&page_sum(p)==sum ? p : none
+}
+
+// The bytes of a page in the other versions, and back again.
+fn plain_bytes(p: StrataPage) -> [u8] {
+	let o: [u8] = array(int(page_bytes(p)), 0)
+	var at = 0
+	for w in p.words {
+		encoding.put_le(o, at, u64(w), 4)
+		at += 4
+	}
+	for i in p.indices {
+		encoding.put_le(o, at, u64(long(i)&0xffffffff), 4)
+		at += 4
+	}
+	return o
+}
+
+fn plain_page(stored: [u8], sum: u64, count, indices: int) -> StrataPage? {
+	if long(len(stored))!=(long(count)*_WORDS+indices)*4 { return none }
+	let p = StrataPage { words: array(count*_WORDS, 0), indices: array(indices, 0) }
+	for i in 0..len(p.words) { p.words[i] = long(encoding.get_le(stored, i*4, 4)) }
+	for i in 0..indices {
+		let x = long(encoding.get_le(stored, (len(p.words)+i)*4, 4))
+		if count>0&&x>=count { return none }
+		p.indices[i] = unchecked(int(x))
+	}
+	return page_sum(p)==sum ? p : none
+}
+
+struct _Out {
+	bytes: [u8]
+	at: int
+}
+
+fn _put(o: _Out, v: u64, size: int) {
+	encoding.put_le(o.bytes, o.at, v, size)
+	o.at += size
+}
+
+fn _pages_at(version, pages: int) -> long { return HEAD+long(pages)*_BYTES+(version==3 ? _GRID : 0) }
+
+fn most_bytes(version: int) -> long { return version==1 ? _SMALL : _LARGE }
+
+// Everything before the pages; `pages` has part, cluster, indices, vertices, place and checksum of each.
+fn start(version: int, sign: u64, g: StrataGrid, pages: [long]) -> [u8]! {
+	let count = len(pages)/6
+	if count>_PAGES { fail("STRATA archive too many pages") }
+	let o = _Out { bytes: array(int(_pages_at(version, count)), 0), at: 8 }
+	for i in 0..len(MAGIC) { o.bytes[i] = MAGIC[i] }
+	_put(o, u64(version), 4)
+	_put(o, u64(count), 4)
+	_put(o, sign, 8)
+	_put(o, u64(HEAD), 8)
+	_put(o, u64(_pages_at(version, count)), 8)
+	for i in 0..count {
+		for k in 0..4 { _put(o, u64(pages[i*6+k]), 4) }
+		_put(o, u64(pages[i*6+4]), 8)
+		_put(o, u64(pages[i*6+5]), 8)
+	}
+	if version==3 {
+		for v in [g.x, g.y, g.z, g.step, g.u, g.v, g.picture] { _put(o, encoding.f64_bits(v), 8) }
+	}
+	return o.bytes
+}
+
+// How many bytes of a file of `size` bytes come before its pages, from its first HEAD bytes. `sign` is the signature of the model.
+fn start_size(file: [u8], size: long, sign: u64) -> long! {
+	let version = encoding.get_le(file, 8, 4)
+	let count = encoding.get_le(file, 12, 4)
+	let begin = encoding.get_le(file, 24, 8)
+	var good = version>=1&&version<=3&&count>0&&count<=u64(_PAGES)&&encoding.get_le(file, 16, 8)==sign&&begin==u64(HEAD)
+	for i in 0..len(MAGIC) { good = good&&file[i]==MAGIC[i] }
+	good = good&&size<=most_bytes(int(version))
+	let at = good ? _pages_at(int(version), int(count)) : 0
+	if !good||encoding.get_le(file, 32, 8)!=u64(at)||at>size { fail("STRATA archive header/signature is invalid") }
+	return at
+}
+
+// The pages of a file of `size` bytes from what comes before them, ENTRY numbers for each, for a model that has parts of `counts` clusters
+// (`nodes` has all of them, one part after the other). `room` is how many bytes of pages may wait: the children of a cluster must fit.
+fn open(file: [u8], size: long, counts, nodes: [int], room: long, found: [f64]) -> [long]! {
+	let version = int(encoding.get_le(file, 8, 4))
+	let count = int(encoding.get_le(file, 12, 4))
+	let begins: [int] = []
+	var all = 0
+	for c in counts {
+		push(begins, all)
+		all += c
+	}
+	if all!=count { fail("STRATA archive page count differs from source") }
+	let packed = version==3
+	let begin = _pages_at(version, count)
+	let sizes: [long] = array(count, 0) // 0 for a page that was not there yet
+	let out: [long] = array(count*ENTRY, 0)
+	var end = begin
+	for i in 0..count {
+		let at = HEAD+i*_BYTES
+		let part = long(encoding.get_le(file, at, 4))
+		let node = long(encoding.get_le(file, at+4, 4))
+		let indices = long(encoding.get_le(file, at+8, 4))
+		let vertices = long(encoding.get_le(file, at+12, 4))
+		let place = long(encoding.get_le(file, at+16, 8))
+		if part>=len(counts)||node>=counts[int(part)] { fail(_CORRUPT) }
+		let id = begins[int(part)]+int(node)
+		let bytes = vertices*_VERTEX+indices*4
+		if indices!=long(nodes[id*strata_tree.WIDTH+3])||(version==1 ? vertices!=0 : vertices==0||vertices>indices)||place<0||(packed ? place<end : place!=end)||place>size||!packed&&bytes>size-place||sizes[id]!=0 {
+			fail(_CORRUPT)
+		}
+		sizes[id] = bytes
+		let to = i*ENTRY
+		out[to] = part
+		out[to+1] = node
+		out[to+2] = indices
+		out[to+3] = vertices
+		out[to+4] = place
+		out[to+5] = long(encoding.get_le(file, at+24, 8))
+		out[to+6] = bytes
+		end = packed ? place+2 : place+bytes
+	}
+	if packed {
+		if out[4]!=begin { fail(_CORRUPT) }
+		for i in 0..count {
+			let to = i*ENTRY
+			let stored = (i+1<count ? out[to+ENTRY+4] : size)-out[to+4]
+			if stored<2||stored>out[to+3]*_PACKED+out[to+2]*4+1 { fail(_CORRUPT) }
+			out[to+6] = stored
+		}
+		end = size
+		var good = encoding.get_le(file, int(begin)-8, 8)==0
+		for k in 0..7 {
+			found[k] = encoding.f64_from_bits(encoding.get_le(file, int(begin)-_GRID+k*8, 8))
+			good = good&&found[k]-found[k]==0.0
+		}
+		if !good||found[3]<=0.0||found[6]<=0.0 { fail("STRATA archive quantisation grid is invalid") }
+	}
+	if end!=size { fail("STRATA archive payload length mismatch") }
+	var most: long = 0
+	for p in 0..len(counts) {
+		for i in begins[p]..begins[p]+counts[p] {
+			let child = begins[p]+nodes[i*strata_tree.WIDTH]
+			var sum: long = 0
+			for k in 0..nodes[i*strata_tree.WIDTH+1] { sum += sizes[child+k] }
+			most = max(most, sum)
+		}
+	}
+	if room<most { fail("STRATA disk staging budget smaller than sibling group") }
+	return out
+}
+
+let _CORRUPT = "STRATA archive directory is corrupt"
+
+test "a page comes back" {
+	let vertices: [f32] = array(3*_WORDS, 0.0)
+	for i in 0..3 {
+		vertices[i*_WORDS+i] = 1.0
+		vertices[i*_WORDS+5] = 1.0
+	}
+	if let g = grid(vertices) {
+		let raw = _packed(vertices, array(3*_WORDS, 7), [0, 1, 2], g, 3)
+		assert len(raw)==3*_PACKED+12
+		let back: [f32] = array(3*_WORDS, 0.0)
+		let words: [int] = array(3*_WORDS, 0)
+		let indices = [0, 0, 0]
+		assert _unpacked(raw, g, 3, back, words, indices)
+		assert back[0]==1.0&&back[1]==0.0&&back[5]>0.9999&&words[12]==7&&indices[2]==2
+	} else {
+		assert false
+	}
+	assert first_used([5, 6, 7, 5], [0, 1, 2, 0], 3)
+	assert !first_used([5, 6, 7, 6], [0, 1, 2, 0], 3)
+	assert !first_used([5, 6, 5], [0, 1, 2], 3)
+}

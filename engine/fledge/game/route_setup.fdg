@@ -1,0 +1,112 @@
+// Map "routes" and "screen" at the start of a match: ways between garrisons, and what the players see of the map.
+use game/components
+
+use game/game_state
+use game/match_start as start
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/routes
+use game/routes_data as ways
+use game/rule_book as book
+use game/sides
+use game/vec
+use game_rows as doc
+use routes_data as engine_ways
+use rules_doc
+
+const _RANGES = 21 // ranges of a tower that a route tells the covered length for
+
+fn _screen(s: start.Start, j: doc.At, wide, high: int) -> ways.ScreenDef! {
+	let usual = ways.new_screen_def()
+	if book.is_null(s.r, j) { return usual }
+	let x = engine_ways.read_screen(s.r.b, j, wide, high, usual.smooth)?
+	return ways.ScreenDef { enabled: true, size: ways.spot(x.size), center: ways.spot(x.middle), left: x.left, right: x.right, top: x.top, bottom: x.bottom, smooth: x.smooth }
+}
+
+// The number of an entity of the map, by its id or as "#number".
+fn _find(s: start.Start, ids: [str], many: int, id: str, route: int) -> int! {
+	if starts_with(id, "#") {
+		let i = rules_doc.leading(id[1..])
+		if i>=0&&i<many { return i }
+	} else {
+		for i in 0..min(len(ids), many) { if ids[i]==id { return i } }
+	}
+	fail($"map route {route}: unknown entity '{id}'")
+}
+
+fn _groups(s: start.Start, j: doc.At) -> [int]! {
+	let out: [int] = []
+	for x in rules_doc.items(s.r.b, book.at(s.r, j, "screenGroups")) { push(out, rules_doc.int_of(rules_doc.as_whole(s.r.b, x, 0)?)) }
+	return out
+}
+
+// The last value holds for all longer ranges.
+fn _covered(d: [num.Num]) -> [num.Num] = map(range(0, _RANGES), k => len(d)==0 ? num.zero() : d[min(k, len(d)-1)])
+
+fn setup(s: start.Start, placed: [pools.Entity]) -> ! {
+	let g = s.g
+	let state = pairs.the(g.state)
+	let rs = state.routes
+	let d = routes.new_routes_data()
+	d.screen = _screen(s, start.part(s, "screen"), state.grid.w, state.grid.h)?
+	let entities = rules_doc.items(s.r.b, start.part(s, "entities"))
+	let ids = map(entities, e => book.word(s.r, e, "id", ""))
+	let given = start.part(s, "routes")
+	if !book.is_null(s.r, given)&&!book.is_list(s.r, given) { fail("map routes: expected an array") }
+	let rules_ = start.rules_of(s)
+	let all = rules_doc.items(s.r.b, given)
+	for i in 0..len(all) {
+		let r = ways.of_route(engine_ways.read_route(s.r.b, all[i], i)?)
+		let a = _find(s, ids, len(placed), r.from, i)?
+		let b = _find(s, ids, len(placed), r.to, i)?
+		if !pools.has(g.garrison, placed[a])||!pools.has(g.garrison, placed[b]) { fail($"map route {i}: '{r.from}' and '{r.to}' must both be garrison structures") }
+		// Points of different screens have no way between them.
+		if !engine_ways.together(_groups(s, entities[a])?, _groups(s, entities[b])?) { continue }
+		if any(d.defs, x => x.from==r.from&&x.to==r.to||x.from==r.to&&x.to==r.from) { fail($"map route {i}: a second route between '{r.from}' and '{r.to}'") }
+		let blockers: [pools.Entity] = []
+		for id in r.blockers { push(blockers, placed[_find(s, ids, len(placed), id, i)?]) }
+		let covered: [pairs.Pair[pools.Entity, [num.Num]]] = []
+		for c in r.coverage { push(covered, pairs.Pair { a: placed[_find(s, ids, len(placed), c.a, i)?], b: _covered(c.b) }) }
+		push(d.lines, outside.routes_data_build_route_lines(r, rules_.routes))
+		for e in [placed[a], placed[b]] {
+			push(d.anchors, pools.get(g.transform, e).pos)
+			push(rs.ends, e)
+		}
+		push(d.blockers, blockers)
+		push(d.coverage, covered)
+		push(d.defs, r)
+	}
+	g.routes_config = len(d.defs)>0||d.screen.enabled ? routes.RoutesConfig { data: d } : none
+	if len(d.defs)>0 { rules_.lanes.enabled = true } // routes are lanes: walkers, skills along them, the view
+	rs.active = !book.is_null(s.r, given)||d.screen.enabled||rules_.routes.groups
+	rs.screen_center = vec.V3 { x: d.screen.center.x, y: num.zero(), z: d.screen.center.y }
+	if len(d.defs)==0 { return }
+	_lanes(s, d)
+	return
+}
+
+// Every route keeps its lanes for the whole match: the numbers of lanes stay for those who walk; a closed route only sends no one.
+fn _lanes(s: start.Start, d: routes.RoutesData) {
+	let g = s.g
+	let rs = pairs.the(g.state).routes
+	let net = game_state.lane_network(g)
+	net.lanes = []
+	rs.lane_route = []
+	rs.lane_scale = []
+	rs.lane_flying = []
+	for r in 0..len(d.defs) {
+		let lines = d.lines[r]
+		let first = outside.routes_data_polyline_length(lines[0])
+		for k in 0..len(lines) {
+			let points = map(lines[k], p => vec.V3 { x: p.x, y: num.zero(), z: p.y })
+			push(net.lanes, components.Lane { a: rs.ends[2*r], b: rs.ends[2*r+1], offset: ways.route_line_offset(k), points })
+			push(rs.lane_route, r)
+			push(rs.lane_scale, first>num.zero() ? outside.routes_data_polyline_length(lines[k])/first : num.one())
+			push(rs.lane_flying, 0)
+		}
+	}
+	rs.route_open = array(len(d.defs), 1)
+	routes.rebuild_routes(g)
+}

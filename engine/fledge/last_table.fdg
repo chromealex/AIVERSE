@@ -1,0 +1,314 @@
+// Who is still in when the last team standing wins: knocked down, helped up, out, whose hit it was, places of the teams and the lines about it that everybody sees.
+// A team is out when nobody of it stands. Its place is one more than the teams still in; teams that go in one tick share the better place. Also the
+// waiting room before such a match.
+const TICKS: long = 100000000
+const MOST = 1024
+
+// Everybody, in order of their numbers: number, team, life, hits that ended one, that knocked one down, whom one helped up, tick when out, damage, who knocked one
+// down and with what.
+const ID = 0
+const TEAM = 1
+const LIFE = 2
+const KILLS = 3
+const KNOCKS = 4
+const HELPED = 5
+const OUT_AT = 6
+const DAMAGE = 7
+const BY = 8
+const WITH = 9
+const PLAYER = 10
+
+const STANDS = 0
+const KNOCKED = 1
+const OUT = 2
+
+// Teams, in order: number, place (0: still in), tick when out.
+const T_ID = 0
+const T_PLACE = 1
+const T_OUT = 2
+const TEAMS = 3
+
+// The match: who won (-1: nobody), begun, over, last tick.
+const M_WINNER = 0
+const M_BEGUN = 1
+const M_OVER = 2
+const M_LAST = 3
+
+// Lines: kind, whom, by whom, with what or which place.
+const L_KNOCKED = 0
+const L_OUT = 1
+const L_HELPED = 2
+const L_TEAM_OUT = 3
+const L_WINNER = 4
+const L_DRAW = 5
+const LINE = 4
+
+struct Table {
+	m, players, teams, lines: [long]
+	count: int // lines
+	knocks, finish, friends: bool // one may be knocked down first; those left are finished when the team is out; hits on one's own team count
+}
+
+fn _find(list: [long], width: int, id: long) -> int {
+	var low = 0
+	var high = len(list)/width
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle*width]<id { low = middle+1 } else { high = middle }
+	}
+	return low*width<len(list)&&list[low*width]==id ? low*width : -1
+}
+
+// Ordered insertion matches the native maps even when seats join out of order.
+fn _admit(rows:[long], width:int, id, team:long) {
+	var at = len(rows)
+	while at>0&&rows[at-width]>id { at -= width }
+	for i in 0..width { insert(rows, at+i, i==0 ? id : i==1 ? team : long(0)) }
+}
+
+fn join(m, players, teams:[long], id, team:long) -> bool {
+	if len(m)!=4||m[M_BEGUN]!=0||id<=0||team<=0||len(players)%PLAYER!=0||len(teams)%TEAMS!=0||len(players)>=MOST*PLAYER { return false }
+	if _find(players,PLAYER,id)>=0 { return false }
+	_admit(players,PLAYER,id,team)
+	if _find(teams,TEAMS,team)<0 { _admit(teams,TEAMS,team,0) }
+	return true
+}
+
+fn sound(m, players, teams: [long]) -> bool {
+	if len(m)!=4||len(players)%PLAYER!=0||len(teams)%TEAMS!=0 { return false }
+	let count = len(teams)/TEAMS
+	if len(players)/PLAYER>MOST||count>MOST||m[M_LAST]>TICKS||m[M_OVER]!=0&&m[M_BEGUN]==0 { return false }
+	for i in 0..len(players)/PLAYER {
+		let p = i*PLAYER
+		if players[p+ID]<=0||players[p+TEAM]<=0||_find(teams, TEAMS, players[p+TEAM])<0||players[p+LIFE]>OUT||players[p+DAMAGE]<0||players[p+BY]<0 { return false }
+	}
+	for i in 0..count { if teams[i*TEAMS]<=0||teams[i*TEAMS+T_PLACE]>count { return false } }
+	return m[M_WINNER]>=-1&&(m[M_WINNER]==0||m[M_OVER]!=0)
+}
+
+fn _line(t: Table, kind: int, whom, by, what: long) {
+	let at = t.count*LINE
+	t.lines[at] = kind
+	t.lines[at+1] = whom
+	t.lines[at+2] = by
+	t.lines[at+3] = what
+	t.count += 1
+}
+
+// Nobody joins after it. With less than two teams it is over at once.
+fn begin(t: Table, tick: long) -> bool {
+	if !sound(t.m, t.players, t.teams)||t.m[M_BEGUN]!=0||tick>TICKS { return false }
+	t.m[M_BEGUN] = 1
+	t.m[M_LAST] = tick
+	if len(t.teams)<2*TEAMS {
+		t.m[M_OVER] = 1
+		if len(t.teams)==TEAMS {
+			t.m[M_WINNER] = t.teams[T_ID]
+			t.teams[T_PLACE] = 1
+			_line(t, L_WINNER, t.teams[T_ID], 0, 1)
+		}
+	}
+	return true
+}
+
+fn teams_in(teams: [long]) -> int {
+	var n = 0
+	for i in 0..len(teams)/TEAMS { if teams[i*TEAMS+T_PLACE]==0 { n++ } }
+	return n
+}
+
+fn stands(players: [long], team: long) -> bool {
+	for i in 0..len(players)/PLAYER { if players[i*PLAYER+TEAM]==team&&players[i*PLAYER+LIFE]==STANDS { return true } }
+	return false
+}
+
+fn _open(t: Table, tick: long) -> bool = sound(t.m, t.players, t.teams)&&t.m[M_BEGUN]!=0&&t.m[M_OVER]==0&&tick>=t.m[M_LAST]&&tick<=TICKS
+
+fn _credit(t: Table, victim: int, by: long, what: int) {
+	let a = _find(t.players, PLAYER, by)
+	if a<0||a==victim||!t.friends&&t.players[a+TEAM]==t.players[victim+TEAM] { return }
+	t.players[a+what] = t.players[a+what]+1&0xffffffff
+}
+
+fn _out(t: Table, victim: int, by, with, tick: long) {
+	t.players[victim+LIFE] = OUT
+	t.players[victim+OUT_AT] = tick
+	_credit(t, victim, by, KILLS)
+	_line(t, L_OUT, t.players[victim+ID], by, with)
+}
+
+// What it means for the teams whose people went out, a number each of `touched`: the place in the list of teams.
+fn _settle(t: Table, touched: [bool], tick: long) {
+	let going: [int] = []
+	for i in 0..len(touched) { if touched[i]&&t.teams[i*TEAMS+T_PLACE]==0&&!stands(t.players, t.teams[i*TEAMS]) { push(going, i*TEAMS) } }
+	if len(going)==0 { return }
+	for g in going { for i in 0..len(t.players)/PLAYER {
+		let p = i*PLAYER
+		if t.players[p+TEAM]!=t.teams[g]||t.players[p+LIFE]!=KNOCKED { continue }
+		if t.finish { _out(t, p, t.players[p+BY], t.players[p+WITH], tick) } else {
+			t.players[p+LIFE] = OUT
+			t.players[p+OUT_AT] = tick
+			_line(t, L_OUT, t.players[p+ID], 0, 0)
+		}
+		} }
+	let place = long(teams_in(t.teams)-len(going)+1)
+	for i in 0..len(touched) { // those that an earlier report of this tick put out share it
+		let o = i*TEAMS
+		if t.teams[o+T_PLACE]>place&&t.teams[o+T_OUT]==tick { t.teams[o+T_PLACE] = place }
+	}
+	for g in going {
+		t.teams[g+T_PLACE] = place
+		t.teams[g+T_OUT] = tick
+		_line(t, L_TEAM_OUT, t.teams[g], 0, place)
+	}
+	let left = teams_in(t.teams)
+	if left>1 { return }
+	t.m[M_OVER] = 1
+	if left==0 {
+		t.m[M_WINNER] = -1
+		_line(t, L_DRAW, 0, 0, place)
+		return
+	}
+	for i in 0..len(touched) { if t.teams[i*TEAMS+T_PLACE]==0 {
+		t.teams[i*TEAMS+T_PLACE] = 1
+		t.m[M_WINNER] = t.teams[i*TEAMS]
+		_line(t, L_WINNER, t.teams[i*TEAMS], 0, 1)
+		} }
+}
+
+fn _touch(t: Table, touched: [bool], victim: int) { touched[_find(t.teams, TEAMS, t.players[victim+TEAM])/TEAMS] = true }
+
+fn _none(t: Table) -> [bool] = array(len(t.teams)/TEAMS, false)
+
+// Somebody has no health left: knocked down if one of the team still stands, else out.
+fn down(t: Table, victim, by, with, tick: long) -> bool {
+	let v = _find(t.players, PLAYER, victim)
+	if v<0||by<0||!_open(t, tick)||t.players[v+LIFE]==OUT { return false }
+	t.m[M_LAST] = tick
+	if t.players[v+LIFE]==KNOCKED { _out(t, v, by!=0 ? by : t.players[v+BY], with, tick) } else {
+		t.players[v+LIFE] = KNOCKED
+		if t.knocks&&stands(t.players, t.players[v+TEAM]) {
+			t.players[v+BY] = by
+			t.players[v+WITH] = with
+			_credit(t, v, by, KNOCKS)
+			_line(t, L_KNOCKED, victim, by, with)
+		} else { _out(t, v, by, with, tick) }
+	}
+	let touched = _none(t)
+	_touch(t, touched, v)
+	_settle(t, touched, tick)
+	return true
+}
+
+fn _by(t: Table, v: int, by: long) -> long = by!=0||t.players[v+LIFE]!=KNOCKED ? by : t.players[v+BY]
+
+// Several out in one tick (who, by whom), settled at once: if the last teams go together, nobody has won. `with`: for all of them.
+fn out(t: Table, victims: [long], with, tick: long) -> bool {
+	let count = len(victims)/2
+	if count==0||count>MOST||len(victims)%2!=0||!_open(t, tick) { return false }
+	// The native adapter publishes its temporary rows only on success.
+	// Validate the full request before touching shared actor state or feed.
+	let seen = array(len(t.players)/PLAYER, false)
+	let rows = array(count, 0)
+	for i in 0..count {
+		let v = _find(t.players, PLAYER, victims[2*i])
+		if v<0||victims[2*i+1]<0||t.players[v+LIFE]==OUT||seen[v/PLAYER] { return false }
+		seen[v/PLAYER] = true
+		rows[i] = v
+	}
+	let touched = _none(t)
+	for i in 0..count {
+		let v = rows[i]
+		_out(t, v, _by(t, v, victims[2*i+1]), with, tick)
+		_touch(t, touched, v)
+	}
+	t.m[M_LAST] = tick
+	_settle(t, touched, tick)
+	return true
+}
+
+fn help(t: Table, victim, by, tick: long) -> bool {
+	let v = _find(t.players, PLAYER, victim)
+	let h = _find(t.players, PLAYER, by)
+	if v<0||h<0||v==h||!_open(t, tick)||t.players[v+LIFE]!=KNOCKED||t.players[h+LIFE]!=STANDS||t.players[v+TEAM]!=t.players[h+TEAM] { return false }
+	t.players[v+LIFE] = STANDS
+	t.players[v+BY] = 0
+	t.players[v+WITH] = 0
+	t.players[h+HELPED] = t.players[h+HELPED]+1&0xffffffff
+	t.m[M_LAST] = tick
+	_line(t, L_HELPED, victim, by, 0)
+	return true
+}
+
+fn hurt(t: Table, by, victim, much, tick: long) -> bool {
+	let a = _find(t.players, PLAYER, by)
+	let v = _find(t.players, PLAYER, victim)
+	if much<=0||much>1000000||a<0||v<0||a==v||!_open(t, tick)||t.players[a+TEAM]==t.players[v+TEAM]||t.players[a+DAMAGE]>4611686018427387903 { return false }
+	t.players[a+DAMAGE] += much
+	t.m[M_LAST] = tick
+	return true
+}
+
+// The teams by their places, equal ones by their numbers: team and place. One still in counts as first.
+fn ranking(teams: [long]) -> [long] {
+	let order = array(len(teams)/TEAMS, 0)
+	for i in 0..len(order) { order[i] = i*TEAMS }
+	sort_by(order, (a, b) => _rank(teams, a)!=_rank(teams, b) ? _rank(teams, a)<_rank(teams, b) : a<b)
+	let out: [long] = []
+	for i in order {
+		push(out, teams[i])
+		push(out, _rank(teams, i))
+	}
+	return out
+}
+
+fn _rank(teams: [long], i: int) -> long = max(teams[i+T_PLACE], 1)
+
+// ---- The waiting room. Rules: least people, enough to begin, most, longest wait, countdown, whether machines fill it. State: stage, opened, since when it counts,
+// last tick, whether it has begun.
+const W_LEAST = 0
+const W_ENOUGH = 1
+const W_MOST = 2
+const W_WAIT = 3
+const W_COUNT = 4
+const W_FILL = 5
+
+const GATHERS = 0
+const COUNTS = 1
+const GONE = 2
+
+fn ticks_left(d,s:[long],tick:long) -> long {
+	if len(d)<6||len(s)<5||s[0]!=COUNTS { return 0 }
+	let end = (s[2]+d[W_COUNT])&0xffffffff
+	return max(long(0),end-tick)
+}
+
+fn sound_room(d: [long]) -> bool = len(d)==6&&d[W_WAIT]>=0&&d[W_COUNT]>=0&&d[W_LEAST]>=1&&d[W_LEAST]<=d[W_ENOUGH]&&d[W_ENOUGH]<=d[W_MOST]&&d[W_MOST]<=MOST&&d[W_WAIT]<=TICKS&&d[W_COUNT]<=TICKS
+
+fn sound_room_state(s: [long]) -> bool = len(s)==6&&s[0]>=0&&s[0]<=GONE&&s[1]<=s[3]&&(s[4]!=0||s[3]==0)
+
+// Bits: 1 the countdown begins, 2 it stops, 4 the match begins; -1 for something wrong. `s` gets how many machines come behind the state.
+fn room(d, s: [long], people, tick: long) -> int {
+	if !sound_room(d)||!sound_room_state(s)||people<0||tick<0||people>d[W_MOST]||tick>TICKS||s[4]!=0&&tick<=s[3] { return -1 }
+	var told = 0
+	if s[4]==0 {
+		s[4] = 1
+		s[1] = tick
+	}
+	s[3] = tick
+	s[5] = 0
+	if s[0]==GATHERS&&people>=d[W_LEAST]&&(people>=d[W_ENOUGH]||tick>=s[1]+d[W_WAIT]) {
+		s[0] = COUNTS
+		s[2] = tick
+		told = 1
+	} else if s[0]==COUNTS&&people<d[W_LEAST] {
+		s[0] = GATHERS
+		told = 2
+	}
+	if s[0]==COUNTS&&tick>=s[2]+d[W_COUNT] {
+		s[0] = GONE
+		told |= 4
+		if d[W_FILL]!=0 { s[5] = max(d[W_ENOUGH]-people, 0) }
+	}
+	return told
+}

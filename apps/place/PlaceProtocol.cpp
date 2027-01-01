@@ -1,4 +1,5 @@
 #include "apps/place/PlaceProtocol.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "engine/net/replica/EcsEntities.h"
 #include <algorithm>
 #include <cmath>
@@ -112,9 +113,8 @@ Json staticPart(const Json& scene) {
 }
 
 b3Vec3 moverPosition(b3Vec3 start, b3Vec3 offset, float period, uint64_t tick, float dt) {
-    double t = double(tick) * dt;
-    float k = float(0.5 - 0.5 * std::cos(2 * 3.14159265358979 * t / period));
-    return {start.x + offset.x * k, start.y + offset.y * k, start.z + offset.z * k};
+    const auto at = fledge::liftAt({start.x, start.y, start.z}, {offset.x, offset.y, offset.z}, period, tick, dt);
+    return {at.x, at.y, at.z};
 }
 
 physics::CharacterParams characterParams() {

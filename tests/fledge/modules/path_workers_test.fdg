@@ -1,0 +1,59 @@
+// MapGrid.cpp::solvePaths chooses min(lanes, jobs, memory limit).
+use game/map_grid as grid
+use game/game_data as kinds
+use game/pairs
+use game/vec
+use process
+
+fn _batch(count,width,n:int) -> int {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,n,n)
+	grid.block(g,n/2,0,1,n-2,1)
+	let jobs:[grid.MapPathJob?]=[]
+	let lanes:[grid.PathSearch?]=[]
+	let expected:[[vec.V3]]=[]
+	for i in 0..count {
+		let j=grid.new_map_path_job()
+		j.from=grid.cell_center(g,1,1+i%(n/4))
+		j.to=grid.cell_center(g,n-2,1+(i*3)%(n/4))
+		j.layer=kinds.LAYER_GROUND
+		j.max_nodes=n*n
+		let points:[vec.V3]=[]
+		assert grid.find_path(g,j.from,j.to,j.layer,points,j.max_nodes,0,false)
+		push(expected,points)
+		assert !grid.open_path(g,j)
+		push(jobs,j)
+	}
+	grid.solve_paths(g,jobs,width,lanes)
+	assert len(lanes)==min(count,width)
+	for i in 0..count {
+		let j=pairs.the(jobs[i])
+		assert j.found&&len(j.out)==len(expected[i])
+		for k in 0..len(j.out) { assert j.out[k]==expected[i][k] }
+	}
+	var peak=0
+	if feature("path_workers") {
+		for lane in lanes { peak=max(peak,pairs.the(lane).peak_overlap) }
+	}
+	return peak
+}
+
+test "path worker short batches use the requested lanes and preserve serial answers" {
+	for count in 1..4 {
+		assert _batch(count,1,24)==0
+		_batch(count,2,24)
+		_batch(count,7,24)
+	}
+}
+
+if feature("path_workers") {
+	test "path worker overlap is measured around real deferred searches" {
+		var peak=0
+		for _ in 0..3 { peak=max(peak,_batch(24,7,96)) }
+		print($"concurrent grid solves {peak}")
+		assert peak>=1&&peak<=7
+		if (process.env("FLEDGE_THREADS")??"")=="1" { assert peak==1 }
+		// Opt in only on a host that has worker capacity.
+		if (process.env("NEMI_EXPECT_PATH_OVERLAP")??"")=="1" { assert peak>1 }
+	}
+}

@@ -1,0 +1,56 @@
+// What the examples of breaking things have in Fledge (examples/destruction). Every @export is a C function that building_demo.cpp or gate_demo.cpp calls.
+use aim
+use car
+use gate
+use joints
+use picture
+use tower
+
+@export(nemi_wreck_floor_base) fn floor_base(t: tower.WreckTower, f: int) -> f64 { return tower.floor_base(t, f) }
+@export(nemi_wreck_floors) fn floors(t: tower.WreckTower) -> [f64] { return tower.floors(t) }
+// Parts of the shell and of the frame, rows of tower.PART numbers, and their names, a line for each
+@export(nemi_wreck_shell) fn shell(t: tower.WreckTower) -> [f64] { return tower.shell(t).rows }
+@export(nemi_wreck_shell_names) fn shell_names(t: tower.WreckTower) -> str { return join(tower.shell(t).names, "\n") }
+@export(nemi_wreck_frame) fn frame(t: tower.WreckTower, posts, cuts_x, cuts_z: [f64], open_ground: bool) -> [f64] {
+	return tower.frame(t, posts, cuts_x, cuts_z, open_ground).rows
+}
+@export(nemi_wreck_frame_names) fn frame_names(t: tower.WreckTower, posts, cuts_x, cuts_z: [f64], open_ground: bool) -> str {
+	return join(tower.frame(t, posts, cuts_x, cuts_z, open_ground).names, "\n")
+}
+
+@export(nemi_wreck_touching) fn touching(parts: [f64]) -> [f64] { return joints.touching(parts) }
+@export(nemi_wreck_strengths) fn strengths(parts, touch, loads: [f64], shares: bool, r: joints.WreckReserve) -> [long] {
+	return joints.strengths(parts, touch, loads, shares, r)
+}
+
+@export(nemi_wreck_car_solids) fn car_solids(x, z: f64) -> [f64] { return car.solids(x, z) }
+@export(nemi_wreck_car_cuts) fn car_cuts(x: f64) -> [f64] { return car.cuts(x) }
+@export(nemi_wreck_car_parts) fn car_parts(x, z, sx, sy, sz: f64) -> [f64] { return car.parts(x, z, sx, sy, sz) }
+@export(nemi_wreck_car_names) fn car_names() -> str { return car.NAMES }
+@export(nemi_wreck_car_bonds) fn car_bonds() -> [int] { return car.bonds() }
+
+@export(nemi_wreck_aim_wall) fn aim_wall(t: tower.WreckTower, c: aim.WreckCar) -> [f32] { return aim.wall(t, c) }
+@export(nemi_wreck_aim_columns) fn aim_columns(t: tower.WreckTower, c: aim.WreckCar, posts: [f64], burst: int, chosen: [int], choose: bool) -> [f32] {
+	return aim.columns(t, c, posts, burst, chosen, choose)
+}
+@export(nemi_wreck_start) fn start(t: tower.WreckTower) -> aim.WreckPlayer { return aim.start(t) }
+@export(nemi_wreck_turn) fn turn(p: aim.WreckPlayer, t: tower.WreckTower, targets: [f32], at, falling: int, wanted: [f32]) -> aim.WreckPlayer {
+	return aim.turn(p, t, targets, at, falling, wanted)
+}
+
+@export(nemi_wreck_yard) fn yard() -> [vec4] { return picture.yard() }
+@export(nemi_wreck_blocks) fn blocks() -> [f32] { return picture.blocks() }
+@export(nemi_wreck_gun) fn gun(back: f32) -> [f32] { return picture.gun(back) }
+@export(nemi_wreck_flash) fn flash(at: vec3) -> [vec4] { return picture.flash(at) }
+@export(nemi_wreck_shot) fn shot(muzzle, hit, eye: vec3, age: int) -> [vec4] { return picture.shot(muzzle, hit, eye, age) }
+@export(nemi_wreck_cross) fn cross_hair(pixels: [u8], w, h: int) { picture.cross_hair(pixels, w, h) }
+// `centre`: three numbers, none for the middle of the corners
+@export(nemi_wreck_pull) fn pull(points: [f32], centre: [f64], by, near, rest: f64) {
+	picture.pull(points, len(centre)==3 ? centre : picture.middle(points), by, near, rest)
+}
+
+@export(nemi_wreck_gate_blocks) fn gate_blocks() -> [f64] { return gate.blocks() }
+@export(nemi_wreck_gate_names) fn gate_names() -> str { return gate.NAMES }
+@export(nemi_wreck_gate_strengths) fn gate_strengths(areas: [f64], lintel: [int]) -> [long] { return gate.strengths(areas, lintel) }
+@export(nemi_wreck_gate_seats) fn gate_seats(boxes: [f64]) -> [long] { return gate.seats(boxes) }
+@export(nemi_wreck_gate_tint) fn gate_tint(number: u32) -> f64 { return gate.tint(number) }

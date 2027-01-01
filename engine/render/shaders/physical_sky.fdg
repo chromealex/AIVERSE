@@ -1,0 +1,248 @@
+// The sky with clouds that have a body, shafts of light and the night (engine/render/PhysicalSky.h), along the ray of each pixel. The
+// same shader makes the maps that it needs: light under the clouds, and the clouds at a lower resolution.
+
+use air
+use night_sky
+use sun_shadow
+
+struct Sky {
+	from_clip: mat4
+	sun_projection: mat4
+	screen: vec4 // size of a pixel, 1: the picture is upside down, 1: depth from 0 to 1, 2: from -1
+	world: vec4 // metres in a unit, height of the sea, how far the depth is moved against the picture
+	sun: vec4 // the way to it; how much clouds throw light forward
+	sun_colour: vec4
+	kind: vec4 // as in air.Air
+	layer: vec4 // of clouds: height, how thick, size of a cloud, how many
+	weather: vec4 // how far the wind has gone, what clouds take of light in a metre, haze near the ground
+	steps: vec4 // of the air, clouds, light in clouds, shafts
+	options: vec4 // 1: there are shafts, how far, 1: there is a map of the shadows; 0: draw all, 1 or 2: with a picture of the clouds or of the clouds and the day, -1 or -2: draw that picture
+	x_axis: vec4 // of the stars; w of the three: place of the camera
+	y_axis: vec4
+	z_axis: vec4
+	moon: vec4 // as in night_sky.Night
+	moon_light: vec4
+	stars: vec4
+	glow: vec4
+	shaft_map: vec4 // its middle, size in metres; 1: there is one, -1: draw it
+	globe: vec4
+	dust: vec4
+	ground: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) screen: vec2
+	@location(1) sunlight: vec3 // at the foot of the clouds
+	@location(2) moonlight: vec3
+	@location(3) around: vec3
+}
+
+fn air_of(sky: Sky) -> air.Air { return air.Air { kind: sky.kind, globe: sky.globe, dust: sky.dust, ground: sky.ground } }
+
+fn night_of(sky: Sky) -> night_sky.Night {
+	return night_sky.Night { x_axis: sky.x_axis, y_axis: sky.y_axis, z_axis: sky.z_axis, moon: sky.moon, moon_light: sky.moon_light, stars: sky.stars, glow: sky.glow }
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2, @slot(0) sky: Sky) -> Corner {
+	let foot = sky.layer.x
+	let a = air_of(sky)
+	let without_land = air.Air { kind: sky.kind, globe: sky.globe, dust: sky.dust, ground: vec4(0.0) }
+	return Corner {
+		position: vec4(at, 0.0, 1.0), screen: at*0.5+0.5, sunlight: sky.sun_colour.rgb*air.to_sun(foot, sky.sun.xyz, a), moonlight: night_sky.moonlight(night_of(sky), a, foot),
+		around: air.sky(vec3(0.0, foot, 0.0), vec3(0.0, 1.0, 0.0), sky.sun.xyz, without_land, sky.steps.x)*sky.sun_colour.rgb*0.65
+	}
+}
+
+fn picture_uv(sky: Sky, p: vec2) -> vec2 { return vec2(p.x, select(p.y, 1.0-p.y, sky.screen.z>0.5)) }
+
+// Where a line is in the layer of clouds, also from inside or above it and if it goes level.
+fn in_layer(o: vec3, way: vec3, layer: vec4, reach: float) -> vec2 {
+	if abs(way.y)<0.00001 { return select(vec2(1.0, -1.0), vec2(0.0, reach), o.y>=layer.x&&o.y<=layer.x+layer.y) }
+	let a = (layer.x-o.y)/way.y
+	let b = (layer.x+layer.y-o.y)/way.y
+	return vec2(max(0.0, min(a, b)), min(reach, max(a, b)))
+}
+
+fn cloud(p: vec3, layer: vec4, wind: vec2) -> float {
+	let h = (p.y-layer.x)/layer.y
+	if h<=0.0||h>=1.0||layer.w<=0.0 { return 0.0 }
+	let q = (p+vec3(wind.x, 0.0, wind.y))/layer.z*vec3(1.0, 2.0, 1.0)
+	// The noise is from 0 to 1. It stops where the sizes that are left cannot bring a cloud.
+	let least = 1.0-layer.w
+	var n = 0.57*air.noise(q)
+	if n+0.430001<least { return 0.0 }
+	n += 0.28*air.noise(q*2.03)
+	if n+0.150001<least { return 0.0 }
+	n += 0.15*air.noise(q*4.11)
+	if n<least { return 0.0 }
+	return clamp((n-least-0.12*air.noise(q*9.3))/0.2, 0.0, 1.0)*smoothstep(0.0, 0.18, h)*(1.0-smoothstep(0.65, 1.0, h))
+}
+
+// What clouds leave of a light far away.
+fn through_clouds(p: vec3, to_light: vec3, sky: Sky, wind: vec2) -> float {
+	if to_light.y<=0.0 { return 0.0 }
+	let hit = in_layer(p, to_light, sky.layer, 50000.0)
+	if hit.y<=hit.x { return 1.0 }
+	let step_size = (hit.y-hit.x)/sky.steps.z
+	var all = 0.0
+	for j in 0..6 {
+		if float(j)>=sky.steps.z { break }
+		all += cloud(p+to_light*(hit.x+(float(j)+0.5)*step_size), sky.layer, wind)*step_size*sky.weather.z
+	}
+	return exp(-all)
+}
+
+fn from_clip(sky: Sky, p: vec2, z: float) -> vec3 {
+	let at = sky.from_clip*vec4(p*2.0-1.0, z*sky.screen.w+1.0-sky.screen.w, 1.0)
+	return at.xyz/at.w
+}
+
+fn in_scene(sky: Sky, p: vec3) -> vec3 { return (p+vec3(0.0, sky.world.y, 0.0))/sky.world.x }
+
+// Whether the map of the shadows can have a shadow on this part of a ray. It is a straight line there too, so one side is enough.
+fn may_be_shaded(sky: Sky, from: vec3, to: vec3) -> bool {
+	let a = sky.sun_projection*vec4(in_scene(sky, from), 1.0)
+	let b = sky.sun_projection*vec4(in_scene(sky, to), 1.0)
+	let low = min(a.xyz/a.w, b.xyz/b.w)
+	let high = max(a.xyz/a.w, b.xyz/b.w)
+	return a.w*b.w<=0.0||!(high.x<-1.0||high.y<-1.0||high.z<1.0-sky.screen.w||low.x>1.0||low.y>1.0||low.z>1.0)
+}
+
+const SUN_DISC = 0.99985
+
+@fragment
+fn fs_main(corner: Corner, @slot(0) sky: Sky, @slot(0) picture: texture2d, @slot(0) picture_sampler: sampler, @slot(1) depths: texture2d, @slot(1) depths_sampler: sampler, @slot(2) sun_map: texture2d, @slot(3) shafts: texture2d, @slot(3) shafts_sampler: sampler, @slot(4) far_clouds: texture2d, @slot(4) far_clouds_sampler: sampler) -> vec4 {
+	let s = corner.screen
+	let sun = sky.sun.xyz
+	let layer = sky.layer
+	let wind = sky.weather.xy
+	if sky.shaft_map.w<0.0 { // what comes through the clouds to each place of their foot
+		let at = sky.shaft_map.xy+(s-0.5)*sky.shaft_map.z
+		return vec4(vec3(through_clouds(vec3(at.x, layer.x, at.y), sun, sky, vec2(0.0))), 1.0)
+	}
+	let uv = picture_uv(sky, s)
+	let behind = sample_level(picture, picture_sampler, uv, 0.0)
+	let depth = sample_level(depths, depths_sampler, picture_uv(sky, s+sky.world.zw), 0.0).x
+	let options = sky.options
+	let only_far = options.w<0.0
+	let with_day = abs(options.w)>1.5
+	// Only a depth that nothing was drawn to is the sky: with the near side at a few microns all that is far has almost the same.
+	let is_sky = only_far||depth>=1.0
+	let origin = from_clip(sky, s, 0.0)
+	let whole = from_clip(sky, s, select(depth, 0.99999, is_sky))-origin
+	let way = normalize(whole)
+	let reach = select(length(whole)*sky.world.x, 50000.0, is_sky)
+	// The place of the camera is added last, for far from 0 a float has few digits left.
+	let o = (origin+vec3(sky.x_axis.w, sky.y_axis.w, sky.z_axis.w))*sky.world.x-vec3(0.0, sky.world.y, 0.0)
+	let hit = in_layer(o, way, layer, reach)
+	let has_cloud = hit.y>hit.x&&layer.w>0.0
+	let along = dot(way, sun)
+	let has_shafts = options.x>0.5&&sky.weather.w>0.0
+	let shaft_reach = min(reach, options.y)
+	let shaft_step = shaft_reach/sky.steps.w
+	// The picture of the day is smooth, so it cannot have a sharp shadow in it.
+	var from_day = false
+	if options.w>1.5&&is_sky&&along<SUN_DISC&&abs(way.y)>0.012 {
+		from_day = true
+		if has_shafts&&options.z>0.5 { from_day = !may_be_shaded(sky, o+way*(0.5*shaft_step), o+way*(shaft_reach-0.5*shaft_step)) }
+	}
+	if !is_sky&&!has_cloud {
+		// Here is only haze before a surface. If it cannot change the picture by a quarter of the last digit of a half float, it is left out.
+		let all = select(0.0, shaft_reach*sky.weather.w, options.x>0.5)
+		let surface = max(behind.rgb, vec3(0.0))
+		let most = all*air.phase(along, 0.65)*sky.kind.z*abs(sky.sun_colour.rgb*sky.dust.rgb)
+		let least = surface*(1.0/16384.0)
+		if most.x<=least.x&&most.y<=least.y&&most.z<=least.z { return vec4(surface*exp(-all), behind.a) }
+	}
+	let a = air_of(sky)
+	let night = night_of(sky)
+	var sunlight = corner.sunlight
+	var lunar = corner.moonlight
+	if o.y>layer.x {
+		sunlight = sky.sun_colour.rgb*air.to_sun(o.y, sun, a)
+		lunar = night_sky.moonlight(night, a, o.y)
+	}
+	var c = behind.rgb
+	if is_sky&&(!only_far||with_day) {
+		let beside = s+vec2(sky.screen.x, 0.0)
+		let next = normalize(from_clip(sky, beside, 0.99999)-from_clip(sky, beside, 0.0))
+		let day = air.sky(o, way, sun, a, sky.steps.x)*sky.sun_colour.rgb
+		// The moon and the stars are drawn in full resolution, also by day.
+		var over = vec3(0.0)
+		if !only_far { over = night_sky.sky(way, max(o.y, 1.0), day, a, sun, sky.sun_colour.rgb, night, length(cross(way, next)), lunar) }
+		if from_day {
+			let ready = sample_level(far_clouds, far_clouds_sampler, uv, 0.0)
+			return vec4(ready.rgb+ready.a*over, behind.a)
+		}
+		c = day+over
+	}
+	// The haze near the ground has steps of its own, so shafts of light do not lose theirs to a cloud far away.
+	var shaft = vec3(0.0)
+	var haze = 1.0
+	if (!only_far||with_day)&&has_shafts {
+		let kept = exp(-sky.weather.w*shaft_step)
+		let strength = (1.0-kept)*air.phase(along, 0.65)*sky.kind.z
+		var before = 1.0
+		for i in 0..32 {
+			if float(i)>=sky.steps.w { break }
+			let p = o+way*((float(i)+0.5)*shaft_step)
+			var lit = 1.0
+			if options.z>0.5 {
+				let place = sky.sun_projection*vec4(in_scene(sky, p), 1.0)
+				let q = place.xyz/place.w
+				let at = picture_uv(sky, q.xy*0.5+0.5)
+				let z = q.z/sky.screen.w+(sky.screen.w-1.0)/sky.screen.w
+				if min(at.x, at.y)>0.0&&max(at.x, at.y)<1.0&&z>0.0&&z<1.0 { lit = sun_shadow.compared(sun_map, at, z) }
+			}
+			if lit>0.0 {
+				var known = false
+				if sky.shaft_map.w>0.0&&p.y<=layer.x&&layer.x+layer.y-p.y<50000.0*sun.y {
+					let entry = p.xz+sun.xz*((layer.x-p.y)/sun.y)+wind
+					let at = 0.5+(entry-sky.shaft_map.xy)/sky.shaft_map.z
+					let edge = 0.5/512.0 // up to here all 4 texels are there
+					if min(at.x, at.y)>=edge&&max(at.x, at.y)<=1.0-edge {
+						lit = lit*sample_level(shafts, shafts_sampler, picture_uv(sky, at), 0.0).x
+						known = true
+					}
+				}
+				if !known { lit = lit*through_clouds(p, sun, sky, wind) }
+			}
+			let cloud_left = sqrt(exp(-cloud(p, layer, wind)*sky.weather.z*shaft_step))
+			before = before*cloud_left
+			shaft += before*haze*strength*lit*sunlight*sky.dust.rgb
+			before = before*cloud_left
+			haze = haze*kept
+		}
+	}
+	var light = vec3(0.0)
+	var left = 1.0
+	if options.w==1.0&&is_sky&&has_cloud&&along<SUN_DISC {
+		// Of the picture in low resolution only the clouds are taken; the scene, the shafts, the air and the sun are drawn here.
+		let ready = sample_level(far_clouds, far_clouds_sampler, uv, 0.0)
+		light = ready.rgb
+		left = ready.a
+	} else if has_cloud {
+		let around = corner.around+sky.glow.x*sky.glow.w*vec3(0.0012, 0.0018, 0.003)+lunar*vec3(0.012, 0.016, 0.024)
+		let to_moon = sky.moon.xyz
+		let by_moon = dot(lunar, lunar)>0.00000001&&to_moon.y>0.0
+		let moon_phase = 0.85*air.phase(dot(way, to_moon), sky.sun.w)+0.15*air.phase(dot(way, to_moon), -0.2)
+		let sun_phase = 0.85*air.phase(along, sky.sun.w)+0.15*air.phase(along, -0.2)
+		let offset = 0.2+0.6*air.random(vec3(floor(s/sky.screen.xy), 0.0))
+		let step_size = (hit.y-hit.x)/sky.steps.y
+		for i in 0..96 {
+			if float(i)>=sky.steps.y||left<0.005 { break }
+			let p = o+way*(hit.x+(float(i)+offset)*step_size)
+			let dense = cloud(p, layer, wind)
+			if dense<=0.001 { continue }
+			var there = sunlight*(sky.kind.z*through_clouds(p, sun, sky, wind)*sun_phase)+around
+			if by_moon { there += lunar*(moon_phase*through_clouds(p, to_moon, sky, wind)) }
+			let kept = exp(-dense*sky.weather.z*step_size)
+			light += left*(1.0-kept)*there
+			left = left*kept
+		}
+	}
+	if only_far&&!with_day { return vec4(light, left) }
+	return vec4(max((c*left+light)*haze+shaft, vec3(0.0)), select(behind.a, left*haze, only_far))
+}

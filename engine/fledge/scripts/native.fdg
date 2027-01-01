@@ -1,0 +1,29 @@
+// What a native module of the game shows to its view scripts: a tree of named fields, lists, numbers and texts.
+// A value here is a number of the host for a place in that tree, 0 for nothing; it ends with the call of the script.
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_native_snapshot(module: str) -> int
+extern fn nemi_native_field(value: int, key: str) -> int
+extern fn nemi_native_item(value: int, at: int) -> int
+extern fn nemi_native_count(value: int) -> int
+extern fn nemi_native_number(value: int) -> f64
+extern fn nemi_native_whole(value: int) -> long
+extern fn nemi_native_text(value: int) -> str
+
+// The state that module shows to the player of this device, 0 when it shows nothing
+fn snapshot(module: str) -> int = nemi_native_snapshot(module)
+
+// 0 when there is no such field
+fn field(value: int, key: str) -> int = nemi_native_field(value, key)
+
+// Item `at` of a list, from 0
+fn item(value: int, at: int) -> int = nemi_native_item(value, at)
+
+// Of a list; 0 for anything else
+fn count(value: int) -> int = nemi_native_count(value)
+
+fn number(value: int) -> f64 = nemi_native_number(value)
+
+// Also a unit, which modules write as a text of digits
+fn whole(value: int) -> long = nemi_native_whole(value)
+
+fn text(value: int) -> str = nemi_native_text(value)

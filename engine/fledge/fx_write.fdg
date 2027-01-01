@@ -1,0 +1,469 @@
+// Writes an effect of particles as JSON: only the fields that differ from what a missing one means, always in the same order.
+use fx_effect as fx
+use json
+
+// The nearest number with three places. A thousand times an f32 is exact in f64, so ties are real ones and go to the even side.
+fn _real(v: f32) -> str {
+	let x = abs(f64(v))*1000.0
+	if x!=x||x>9e18 { return x!=x ? "0" : (v<0.0 ? "-" : "")+str(u64(min(abs(f64(v)), 1.8e19))) }
+	var n = u64(x)
+	let rest = x-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n += 1 }
+	if n==0 { return "0" }
+	let whole = (v<0.0 ? "-" : "")+str(n/1000)
+	let part = int(n%1000)
+	if part==0 { return whole }
+	let places = part%100==0 ? str(part/100) : part%10==0 ? (part<100 ? "0" : "")+str(part/10) : (part<100 ? "0" : "")+(part<10 ? "0" : "")+str(part)
+	return whole+"."+places
+}
+
+fn _list(parts: [str]) -> str = "["+join(parts, ",")+"]"
+
+fn _pair(a, b: str) -> str = "["+a+","+b+"]"
+
+fn _three(v: fx.Triple) -> str = _list([_real(v.x), _real(v.y), _real(v.z)])
+
+fn _keys(list: [fx.Key]) -> str = _list(map(list, x => _pair(_real(x.t), _real(x.k))))
+
+fn _range(r: fx.Range) -> str {
+	if fx.curved(r) { return "{\"curve\":"+_keys(r.curve)+(len(r.lower)>0 ? ",\"curveMin\":"+_keys(r.lower) : "")+"}" }
+	return r.low==r.high ? _real(r.low) : _pair(_real(r.low), _real(r.high))
+}
+
+const _HEX = "0123456789abcdef"
+
+fn _channel(v: f32) -> str {
+	let n = int(floor(f64(min(max(v, 0.0), 1.0)*255.0)+0.5))
+	return chr(_HEX[n/16])+chr(_HEX[n%16])
+}
+
+fn colour(c: fx.Paint) -> str = "#"+_channel(c.r)+_channel(c.g)+_channel(c.b)+_channel(c.a)
+
+fn _colours(list: [fx.ColourKey]) -> str = _list(map(list, x => _pair(_real(x.t), json.quote(colour(x.colour)))))
+
+// The fields of an object, one text for each.
+struct Out { parts: [str] }
+
+fn _new() -> Out = Out { parts: [] }
+
+fn _put(o: Out, key, value: str) { push(o.parts, "\""+key+"\":"+value) }
+
+fn _text(o: Out) -> str = "{"+join(o.parts, ",")+"}"
+
+fn _word(o: Out, key, value: str) { _put(o, key, json.quote(value)) }
+
+fn _choice(o: Out, key: str, i, usual: int, words: str) {
+	if i!=usual { _word(o, key, fx.word(words, i)) }
+}
+
+fn _number(o: Out, key: str, v, usual: f32) {
+	if v!=usual { _put(o, key, _real(v)) }
+}
+
+fn _whole(o: Out, key: str, v, usual: int) {
+	if v!=usual { _put(o, key, str(v)) }
+}
+
+fn _flag(o: Out, key: str, v, usual: bool) {
+	if v!=usual { _put(o, key, str(v)) }
+}
+
+fn _place(o: Out, key: str, v: fx.Triple) {
+	if v.x!=0.0||v.y!=0.0||v.z!=0.0 { _put(o, key, _three(v)) }
+}
+
+fn _between(o: Out, key: str, r: fx.Range, low, high: f32) {
+	if !fx.same(r, low, high) { _put(o, key, _range(r)) }
+}
+
+fn _amount(o: Out, key: str, r: fx.Range) {
+	if fx.curved(r)||r.low!=0.0||r.high!=0.0 { _put(o, key, _range(r)) }
+}
+
+fn _curve(o: Out, key: str, list: [fx.Key]) {
+	if len(list)>0 { _put(o, key, _keys(list)) }
+}
+
+fn _gradient(o: Out, key: str, list: [fx.ColourKey]) {
+	if len(list)>0 { _put(o, key, _colours(list)) }
+}
+
+fn _names(o: Out, key: str, list: [str]) {
+	if len(list)>0 { _put(o, key, _list(map(list, x => json.quote(x)))) }
+}
+
+fn _by_speed(o: Out, key, value: str, b: fx.BySpeed) {
+	if b.on { _put(o, key, $"{{\"speed\":{_range(b.speed)},\"{value}\":{_keys(b.keys)}}}") }
+}
+
+fn _bursts(o: Out, list: [fx.Burst]) {
+	if len(list)==0 { return }
+	let texts: [str] = []
+	for b in list {
+		if b.cycles==1&&!fx.curved(b.count)&&b.count.low==b.count.high&&b.chance==1.0 {
+			push(texts, _pair(_real(b.time), _real(b.count.low)))
+			continue
+		}
+		let x = _new()
+		_put(x, "time", _real(b.time))
+		_put(x, "count", _range(b.count))
+		if b.cycles!=1 {
+			_put(x, "cycles", str(b.cycles))
+			_put(x, "interval", _real(b.interval))
+		}
+		_number(x, "chance", b.chance, 1.0)
+		push(texts, _text(x))
+	}
+	_put(o, "bursts", _list(texts))
+}
+
+fn _start_colour(o: Out, e: fx.Emitter) {
+	let list = e.start_colour
+	if len(e.start_colour_min)>0||e.start_over_time {
+		let x = _new()
+		_put(x, "gradient", _colours(list))
+		_gradient(x, "gradientMin", e.start_colour_min)
+		_flag(x, "overTime", e.start_over_time, false)
+		_put(o, "startColor", _text(x))
+	} else if len(list)==1 {
+		_word(o, "startColor", colour(list[0].colour))
+	} else if e.start_pair&&len(list)==2 {
+		_names(o, "startColor", map(list, x => colour(x.colour)))
+	} else {
+		_gradient(o, "startColor", list)
+	}
+}
+
+fn _noise(o: Out, n: fx.Noise) {
+	if !fx.noisy(n) { return }
+	let x = _new()
+	_put(x, "strength", _range(n.strength))
+	_put(x, "frequency", _real(n.frequency))
+	_number(x, "scroll", n.scroll, 0.0)
+	if n.axes.x!=1.0||n.axes.y!=1.0||n.axes.z!=1.0 { _put(x, "axes", _three(n.axes)) }
+	if n.octaves!=1 {
+		_put(x, "octaves", str(n.octaves))
+		_put(x, "octaveMultiplier", _real(n.octave_multiplier))
+		_put(x, "octaveScale", _real(n.octave_scale))
+	}
+	_flag(x, "damping", n.damping, false)
+	_number(x, "position", n.position, 1.0)
+	_number(x, "rotation", n.rotation, 0.0)
+	_number(x, "size", n.size, 0.0)
+	_curve(x, "remap", n.remap)
+	_put(o, "noise", _text(x))
+}
+
+fn _collision(o: Out, c: fx.Collision) {
+	if !c.on { return }
+	let x = _new()
+	_number(x, "height", c.height, 0.0)
+	_put(x, "bounce", _real(c.bounce))
+	_number(x, "dampen", c.dampen, 0.0)
+	_number(x, "lifeLoss", c.life_loss, 0.0)
+	_number(x, "minKillSpeed", c.min_kill_speed, 0.0)
+	_number(x, "maxKillSpeed", c.max_kill_speed, 0.0)
+	_flag(x, "ground", c.ground, true)
+	_flag(x, "scene", c.scene, false)
+	if c.sphere_radius>0.0 {
+		_put(x, "staticSphereRadius", _real(c.sphere_radius))
+		_put(x, "staticSphereCenter", _three(c.sphere_centre))
+	}
+	let d = c.distances
+	if c.distances_file!="" {
+		_word(x, "staticSdf", c.distances_file)
+	} else if d.dimension>0 {
+		let y = _new()
+		_put(y, "origin", _three(d.origin))
+		_put(y, "spacing", _real(d.spacing))
+		_put(y, "dimension", str(d.dimension))
+		_put(y, "samples", _list(map(d.samples, v => _real(v))))
+		_put(x, "staticSdf", _text(y))
+	}
+	_number(x, "radius", c.radius, 0.0)
+	if len(c.planes)>0 { _put(x, "planes", _list(map(c.planes, p => $"{{\"point\":{_three(p.point)},\"normal\":{_three(p.normal)}}}"))) }
+	_put(o, "collision", _text(x))
+}
+
+fn _sub_emitter(s: fx.SubEmitter) -> str {
+	let x = _new()
+	_word(x, "on", fx.word(fx.SUB_EVENTS, s.on))
+	_word(x, "effect", s.effect)
+	_number(x, "chance", s.chance, 1.0)
+	if s.size||s.rotation||s.lifetime||s.duration {
+		let words: [str] = []
+		if s.colour { push(words, "color") }
+		if s.size { push(words, "size") }
+		if s.rotation { push(words, "rotation") }
+		if s.lifetime { push(words, "lifetime") }
+		if s.duration { push(words, "duration") }
+		_names(x, "inherit", words)
+	} else {
+		_flag(x, "inheritColor", s.colour, false)
+	}
+	return _text(x)
+}
+
+fn _trail(o: Out, t: fx.Trail) {
+	if !t.on { return }
+	let x = _new()
+	if t.ribbon {
+		_word(x, "mode", "ribbon")
+		_whole(x, "ribbons", t.ribbons, 1)
+	}
+	_number(x, "time", t.time, 0.3)
+	if t.life_fraction>0.0 { _put(x, "lifeFraction", _real(t.life_fraction)) }
+	_put(x, "width", _keys(t.width))
+	_put(x, "color", _colours(t.colour))
+	_gradient(x, "lifeColor", t.life_colour)
+	if t.texture!="builtin:soft" { _word(x, "texture", t.texture) }
+	_word(x, "blend", fx.word(fx.BLENDS, t.blend))
+	_word(x, "blendSpace", fx.word(fx.BLEND_SPACES, t.blend_space))
+	_flag(x, "inheritColor", t.inherit_colour, true)
+	_flag(x, "sizeAffectsWidth", t.size_affects_width, true)
+	_flag(x, "sizeAffectsLifetime", t.size_affects_lifetime, false)
+	_number(x, "ratio", t.ratio, 1.0)
+	_number(x, "minDistance", t.min_distance, 0.0)
+	_choice(x, "textureMode", t.texture_mode, 0, fx.TEXTURE_MODES)
+	_flag(x, "dieWithParticles", t.die_with_particles, true)
+	_choice(x, "minQuality", t.min_quality, 2, fx.QUALITIES)
+	_put(o, "trail", _text(x))
+}
+
+fn _light(o: Out, l: fx.Light) {
+	if !l.on { return }
+	let x = _new()
+	_word(x, "color", colour(l.colour)[0..7])
+	_put(x, "radius", _real(l.radius))
+	_put(x, "intensity", _real(l.intensity))
+	_number(x, "ratio", l.ratio, 1.0)
+	_whole(x, "max", l.most, 8)
+	_flag(x, "useParticleColor", l.particle_colour, true)
+	_flag(x, "sizeAffectsRadius", l.size_affects_radius, false)
+	_flag(x, "alphaAffectsIntensity", l.alpha_affects_intensity, true)
+	_curve(x, "radiusOverLife", l.radius_over_life)
+	_curve(x, "intensityOverLife", l.intensity_over_life)
+	_put(o, "light", _text(x))
+}
+
+fn _motion(o: Out, e: fx.Emitter) {
+	let v = e.velocity_over_life
+	if v.on {
+		let x = _new()
+		_amount(x, "x", v.x)
+		_amount(x, "y", v.y)
+		_amount(x, "z", v.z)
+		if v.world { _word(x, "space", "world") }
+		_amount(x, "orbitalX", v.orbital_x)
+		_amount(x, "orbitalY", v.orbital_y)
+		_amount(x, "orbitalZ", v.orbital_z)
+		_place(x, "orbitalOffset", v.orbital_offset)
+		_amount(x, "radial", v.radial)
+		_between(x, "speedModifier", v.speed_modifier, 1.0, 1.0)
+		_put(o, "velocityOverLife", _text(x))
+	}
+	let f = e.force
+	if f.on {
+		let x = _new()
+		_amount(x, "x", f.x)
+		_amount(x, "y", f.y)
+		_amount(x, "z", f.z)
+		if !f.world { _word(x, "space", "local") }
+		_flag(x, "randomize", f.randomize, false)
+		_put(o, "force", _text(x))
+	}
+	let l = e.limits
+	if l.on {
+		let x = _new()
+		_put(x, "x", _range(l.x))
+		_put(x, "y", _range(l.y))
+		_put(x, "z", _range(l.z))
+		if l.world { _word(x, "space", "world") }
+		_put(o, "speedLimitAxes", _text(x))
+	}
+	_number(o, "limitDampen", e.limit_dampen, 1.0)
+	_flag(o, "dragBySize", e.drag_by_size, false)
+	_flag(o, "dragBySpeed", e.drag_by_speed, false)
+	if e.inherit.on { _put(o, "inheritVelocity", $"{{\"mode\":\"{fx.word(fx.INHERIT_MODES, int(e.inherit.current))}\",\"amount\":{_range(e.inherit.amount)}}}") }
+	_by_speed(o, "lifeBySpeed", "factor", e.life_by_speed)
+	_number(o, "externalForces", e.external_forces, 0.0)
+}
+
+fn _trigger(o: Out, t: fx.Trigger) {
+	if !t.on { return }
+	let x = _new()
+	_put(x, "volumes", _list(map(t.volumes, s => $"{{\"center\":{_three(s.centre)},\"radius\":{_real(s.radius)}}}")))
+	_choice(x, "inside", t.inside, 0, fx.TRIGGER_ACTIONS)
+	_choice(x, "outside", t.outside, 0, fx.TRIGGER_ACTIONS)
+	_choice(x, "enter", t.enter, 0, fx.TRIGGER_ACTIONS)
+	_choice(x, "exit", t.exit, 0, fx.TRIGGER_ACTIONS)
+	_number(x, "radius", t.radius, 0.0)
+	_put(o, "trigger", _text(x))
+}
+
+fn _modules(o: Out, e: fx.Emitter) {
+	_between(o, "aspect", e.aspect, 1.0, 1.0)
+	_place(o, "offset", e.offset)
+	_bursts(o, e.bursts)
+	_start_colour(o, e)
+	if e.local { _word(o, "space", "local") }
+	_whole(o, "maxParticles", e.max_particles, 0)
+	_place(o, "velocity", e.velocity)
+	_amount(o, "speedLimit", e.speed_limit)
+	if len(e.colour_by_speed)>0 { _put(o, "colorBySpeed", $"{{\"speed\":{_range(e.colour_speed)},\"color\":{_colours(e.colour_by_speed)}}}") }
+	if len(e.size_by_speed)>0 { _put(o, "sizeBySpeed", $"{{\"speed\":{_range(e.size_speed)},\"size\":{_keys(e.size_by_speed)}}}") }
+	_noise(o, e.noise)
+	_number(o, "cycles", e.cycles, 1.0)
+	_between(o, "startFrame", e.start_frame, 0.0, 0.0)
+	_number(o, "arc", e.arc, 360.0)
+	_number(o, "thickness", e.thickness, 1.0)
+	_number(o, "radial", e.radial, 0.0)
+	_flag(o, "hidden", e.hidden, false)
+	if e.shape==fx.SHAPE_BOX||e.box.x!=1.0||e.box.y!=1.0||e.box.z!=1.0 { _put(o, "box", _three(e.box)) }
+	_collision(o, e.collision)
+	if len(e.sub_emitters)>0 { _put(o, "subEmitters", _list(map(e.sub_emitters, s => _sub_emitter(s)))) }
+	_trail(o, e.trail)
+	_light(o, e.light)
+
+	// the rest of the modules of Unity
+	_flag(o, "prewarm", e.prewarm, false)
+	if e.shape==fx.SHAPE_DONUT||e.donut_radius!=0.2 { _put(o, "donutRadius", _real(e.donut_radius)) }
+	_number(o, "length", e.length, 0.0)
+	_choice(o, "emitFrom", e.emit_from, 0, fx.EMIT_PLACES)
+	if e.mesh!="" { _word(o, "mesh", e.mesh) }
+	_place(o, "shapeRotation", e.shape_rotation)
+	_number(o, "randomDirection", e.random_direction, 0.0)
+	_number(o, "sphericalDirection", e.spherical_direction, 0.0)
+	_number(o, "randomPosition", e.random_position, 0.0)
+	_flag(o, "alignToDirection", e.align_to_direction, false)
+	_number(o, "flipRotation", e.flip_rotation, 0.0)
+	if e.arc_mode!=0 {
+		_word(o, "arcMode", fx.word(fx.ARCS, e.arc_mode))
+		_put(o, "arcSpeed", _real(e.arc_speed))
+		_number(o, "arcSpread", e.arc_spread, 0.0)
+	}
+	if e.size_3d {
+		_put(o, "sizeY", _range(e.size_y))
+		_between(o, "sizeZ", e.size_z, 1.0, 1.0)
+	}
+	if e.rotation_3d { _put(o, "rotation3D", $"{{\"x\":{_range(e.rotation_x)},\"y\":{_range(e.rotation_y)}}}") }
+	_between(o, "gravityScale", e.gravity_scale, 1.0, 1.0)
+	_gradient(o, "colorMin", e.colour_min)
+	_curve(o, "sizeOverLifeMin", e.size_over_life_min)
+	_curve(o, "sizeOverLifeY", e.size_over_life_y)
+	_curve(o, "sizeOverLifeZ", e.size_over_life_z)
+	if e.spin_3d { _put(o, "spin3D", $"{{\"x\":{_range(e.spin_x)},\"y\":{_range(e.spin_y)}}}") }
+	_by_speed(o, "spinBySpeed", "spin", e.spin_by_speed)
+	_motion(o, e)
+	if e.row==-2 { _word(o, "row", "random") } else if e.row>=0 { _put(o, "row", str(e.row)) }
+	_amount(o, "frameOverTime", e.frame_over_time)
+	if e.frames_by_speed.high>0.0 { _put(o, "framesBySpeed", _range(e.frames_by_speed)) }
+	if e.flip_x!=0.0||e.flip_y!=0.0 { _put(o, "flip", _pair(_real(e.flip_x), _real(e.flip_y))) }
+	_names(o, "sprites", e.sprites)
+	_place(o, "pivot", e.pivot)
+	_number(o, "cameraStretch", e.camera_stretch, 0.0)
+	_choice(o, "sort", e.sort, 0, fx.SORTS)
+	_whole(o, "sortOrder", e.sort_order, 0)
+	_number(o, "minScreenSize", e.min_screen_size, 0.0)
+	_number(o, "maxScreenSize", e.max_screen_size, 0.0)
+	_names(o, "meshes", e.meshes)
+	_flag(o, "ringBuffer", e.ring_buffer, false)
+	_trigger(o, e.trigger)
+}
+
+fn _emitter(e: fx.Emitter) -> str {
+	let o = _new()
+	if e.texture!="builtin:soft" { _word(o, "texture", e.texture) }
+	if e.columns!=1||e.rows!=1 { _put(o, "frames", _pair(str(e.columns), str(e.rows))) }
+	_number(o, "fps", e.fps, 0.0)
+	_word(o, "blend", fx.word(fx.BLENDS, e.blend))
+	_choice(o, "blendSpace", e.blend_space, 0, fx.BLEND_SPACES)
+	_choice(o, "align", e.align, 0, fx.ALIGNS)
+	_whole(o, "burst", e.burst, 0)
+	_amount(o, "rate", e.rate)
+	_amount(o, "perMeter", e.per_meter)
+	_amount(o, "delay", e.delay)
+	_number(o, "duration", e.duration, 0.0)
+	_flag(o, "loop", e.loop, false)
+	_put(o, "life", _range(e.life))
+	_put(o, "speed", _range(e.speed))
+	_put(o, "size", _range(e.size))
+	_between(o, "rotation", e.rotation, 0.0, 0.0)
+	_between(o, "spin", e.spin, 0.0, 0.0)
+	if e.direction.x!=0.0||e.direction.y!=1.0||e.direction.z!=0.0 { _put(o, "direction", _three(e.direction)) }
+	_number(o, "spread", e.spread, 180.0)
+	_choice(o, "shape", e.shape, 0, fx.SHAPES)
+	_number(o, "radius", e.radius, 0.0)
+	_place(o, "gravity", e.gravity)
+	_amount(o, "drag", e.drag)
+	_number(o, "stretch", e.stretch, 0.0)
+	_put(o, "sizeOverLife", _keys(e.size_over_life))
+	_put(o, "color", _colours(e.colour))
+	_choice(o, "minQuality", e.min_quality, 1, fx.QUALITIES)
+	_modules(o, e)
+	return _text(o)
+}
+
+fn _track(t: fx.MaterialTrack) -> str {
+	let o = _new()
+	if t.material!="" { _word(o, "material", t.material) }
+	_gradient(o, "color", t.colour)
+	if t.blend!="" { _word(o, "blend", t.blend) }
+	_put(o, "uvSpeed", _pair(_real(t.uv_x), _real(t.uv_y)))
+	_names(o, "textures", t.textures)
+	return _text(o)
+}
+
+fn _model(m: fx.Model) -> str {
+	let o = _new()
+	_word(o, "source", m.source)
+	_put(o, "duration", _real(m.duration))
+	_flag(o, "castShadow", m.shadow, true)
+	_flag(o, "loop", m.loop, false)
+	if m.clip!="" { _word(o, "clip", m.clip) }
+	if len(m.materials)>0 { _put(o, "materials", _list(map(m.materials, t => _track(t)))) }
+	return _text(o)
+}
+
+fn _field(f: fx.ForceField) -> str {
+	let o = _new()
+	_place(o, "position", f.position)
+	if f.cylinder {
+		_word(o, "shape", "cylinder")
+		_number(o, "length", f.length, 0.0)
+	}
+	_put(o, "radius", _real(f.radius))
+	_number(o, "startRadius", f.start_radius, 0.0)
+	_place(o, "direction", f.direction)
+	if f.gravity!=0.0 {
+		_put(o, "gravity", _real(f.gravity))
+		_number(o, "gravityFocus", f.gravity_focus, 0.0)
+	}
+	if f.rotation!=0.0 {
+		_put(o, "rotation", _real(f.rotation))
+		_number(o, "rotationAttraction", f.rotation_attraction, 0.0)
+	}
+	_number(o, "drag", f.drag, 0.0)
+	return _text(o)
+}
+
+fn write(e: fx.Effect) -> str {
+	let o = _new()
+	_put(o, "emitters", _list(map(e.emitters, x => _emitter(x))))
+	if e.model.source!="" { _put(o, "model", _model(e.model)) }
+	if len(e.fields)>0 { _put(o, "forceFields", _list(map(e.fields, f => _field(f)))) }
+	return _text(o)
+}
+
+test "numbers with three places" {
+	assert _list(map([1.0, 0.5, -0.0004, -2.25, 0.0625, 0.1875, 100.04, 7.001, 1e9], v => _real(f32(v))))=="[1,0.5,0,-2.25,0.062,0.188,100.04,7.001,1000000000]"
+}
+
+test "only what is not usual" {
+	let e = fx.effect()
+	let x = fx.emitter(0)
+	x.burst = 5
+	x.start_colour = [fx.ColourKey { t: 0.0, colour: fx.Paint { r: 1.0, g: 0.5, b: 0.0, a: 1.0 } }]
+	push(e.emitters, x)
+	assert write(e)=="{\"emitters\":[{\"blend\":\"additive\",\"burst\":5,\"life\":[0.5,1],\"speed\":[1,2],\"size\":[0.3,0.5],\"sizeOverLife\":[[0,1],[1,1]],\"color\":[[0,\"#ffffffff\"],[1,\"#ffffff00\"]],\"startColor\":\"#ff8000ff\"}]}"
+}

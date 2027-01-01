@@ -1,0 +1,280 @@
+// The forms and pictures that particles have without a file (engine/fx/FxMeshes.cpp, FxNoise.h): cube, sphere, capsule, cylinder, plane, quad in the
+// sizes of Unity, and the picture with soft, spark, ring and smoke. Few triangles on purpose: the processor places each one.
+//
+// GPU-TWIN and SIMD: exempt: made once when the program starts.
+use math
+use vectors
+
+const _PI: f32 = 3.1415927
+
+value struct _Ring {
+	radius, height, out, up: f32
+}
+
+// `row` begins with the count of the numbers of the vertices. These follow, eight for each: place, normal, place in the picture.
+// Then come the corners of the triangles. `next`: the next vertex and the next place for a corner.
+struct Shape {
+	row: [f32]
+	next: [int]
+}
+
+fn _new(vertices, corners: int) -> Shape {
+	let s = Shape { row: array(1+vertices*8+corners, 0.0), next: [0, 1+vertices*8] }
+	s.row[0] = f32(vertices*8)
+	return s
+}
+
+fn _add(s: Shape, p, n: vectors.Vec, u, v: f32) {
+	let row = s.row
+	let i = 1+s.next[0]*8
+	s.next[0] += 1
+	row[i] = p.x
+	row[i+1] = p.y
+	row[i+2] = p.z
+	row[i+3] = n.x
+	row[i+4] = n.y
+	row[i+5] = n.z
+	row[i+6] = u
+	row[i+7] = v
+}
+
+fn _three(s: Shape, a, b, c: int) {
+	let row = s.row
+	let i = s.next[1]
+	s.next[1] = i+3
+	row[i] = f32(a)
+	row[i+1] = f32(b)
+	row[i+2] = f32(c)
+}
+
+// `u` and `v` are half the sides.
+fn _face(s: Shape, middle, u, v, n: vectors.Vec) {
+	let base = s.next[0]
+	_add(s, middle-u-v, n, 0.0, 1.0)
+	_add(s, middle+u-v, n, 1.0, 1.0)
+	_add(s, middle+u+v, n, 1.0, 0.0)
+	_add(s, middle-u+v, n, 0.0, 0.0)
+	_three(s, base, base+1, base+2)
+	_three(s, base, base+2, base+3)
+}
+
+// A profile turned around the y axis: its points are the radius, the height, then the normal out and up.
+fn _turned(s: Shape, profile: [_Ring], parts: int) {
+	let base = s.next[0]
+	let cosines: [f32] = []
+	let sines: [f32] = []
+	for i in 0..parts+1 {
+		let a = f32(i)/f32(parts)*2.0*_PI
+		push(cosines, math.cos(a))
+		push(sines, math.sin(a))
+	}
+	for r in 0..len(profile) {
+		let p = profile[r]
+		for i in 0..parts+1 {
+			let c = cosines[i]
+			let d = sines[i]
+			_add(s, vectors.vec(p.radius*c, p.height, p.radius*d), vectors.unit(vectors.vec(p.out*c, p.up, p.out*d)), f32(i)/f32(parts), f32(r)/f32(len(profile)-1))
+		}
+	}
+	for r in 0..len(profile)-1 {
+		for i in 0..parts {
+			let a = base+r*(parts+1)+i
+			let b = a+parts+1
+			_three(s, a, b, a+1)
+			_three(s, a+1, b, b+1)
+		}
+	}
+}
+
+fn _disc(s: Shape, y, radius, up: f32, parts: int) {
+	let base = s.next[0]
+	_add(s, vectors.up(y), vectors.up(up), 0.5, 0.5)
+	for i in 0..parts+1 {
+		let a = f32(i)/f32(parts)*2.0*_PI
+		let c = math.cos(a)
+		let d = math.sin(a)
+		_add(s, vectors.vec(radius*c, y, radius*d), vectors.up(up), 0.5+0.5*c, 0.5+0.5*d)
+	}
+	for i in base+1..base+parts+1 {
+		if up>0.0 {
+			_three(s, base, i+1, i)
+		} else {
+			_three(s, base, i, i+1)
+		}
+	}
+}
+
+// Points of an arc from angle `from`, `sweep` long.
+fn _arc(profile: [_Ring], from, sweep, middle: f32, parts: int) {
+	for r in 0..parts+1 {
+		let a = from+sweep*f32(r)/f32(parts)
+		let c = math.cos(a)
+		let d = math.sin(a)
+		push(profile, _Ring { radius: 0.5*c, height: middle+0.5*d, out: c, up: d })
+	}
+}
+
+// Without vertices for a name that there is not.
+fn shape(name: str) -> Shape {
+	var s = Shape { row: [0.0], next: [] }
+	let x = vectors.vec(0.5, 0.0, 0.0)
+	let y = vectors.vec(0.0, 0.5, 0.0)
+	let z = vectors.vec(0.0, 0.0, 0.5)
+	let zero = vectors.vec(0.0, 0.0, 0.0)
+	let profile: [_Ring] = []
+	match name {
+		"cube" => {
+			s = _new(24, 36)
+			_face(s, x, zero-z, y, x*2.0)
+			_face(s, zero-x, z, y, zero-x*2.0)
+			_face(s, y, x, zero-z, y*2.0)
+			_face(s, zero-y, x, z, zero-y*2.0)
+			_face(s, z, x, y, z*2.0)
+			_face(s, zero-z, zero-x, y, zero-z*2.0)
+		}
+		"quad" => {
+			s = _new(4, 6)
+			_face(s, zero, x, y, z*2.0)
+		}
+		"plane" => {
+			s = _new(4, 6)
+			_face(s, zero, x*10.0, zero-z*10.0, y*2.0)
+		}
+		"sphere" => {
+			s = _new(9*13, 8*12*6)
+			_arc(profile, -_PI*0.5, _PI, 0.0, 8)
+			_turned(s, profile, 12)
+		}
+		"capsule" => {
+			s = _new(10*13, 9*12*6)
+			_arc(profile, -_PI*0.5, _PI*0.5, -0.5, 4)
+			_arc(profile, 0.0, _PI*0.5, 0.5, 4)
+			_turned(s, profile, 12)
+		}
+		"cylinder" => {
+			s = _new(2*17+2*18, 16*6+2*16*3)
+			push(profile, _Ring { radius: 0.5, height: -1.0, out: 1.0, up: 0.0 })
+			push(profile, _Ring { radius: 0.5, height: 1.0, out: 1.0, up: 0.0 })
+			_turned(s, profile, 16)
+			_disc(s, 1.0, 0.5, 1.0, 16)
+			_disc(s, -1.0, 0.5, -1.0, 16)
+		}
+		_ => {}
+	}
+	return s
+}
+
+const CELL = 64 // pixels of a side of one picture
+const _KINDS = 4
+
+// TODO(fledge PR 76): `hash` of noise/picture with the seed 0, when the engine has that package.
+fn _random(x, y: int) -> f32 {
+	var h = (long(x)&0xffffffff)*374761393+(long(y)&0xffffffff)*668265263&0xffffffff
+	h = (h^h>>13)*1274126177&0xffffffff
+	return f32((h^h>>16)&0xffff)/65535.0
+}
+
+fn _smooth(t: f32) -> f32 = t*t*(3.0-2.0*t)
+
+const _LAYERS = 4 // of the smoke, each finer than the one before
+
+// Adds the layers of the smoke for a row of pixels to `out`. A square of random corners is read once for all its pixels.
+fn _cloud(v: f32, out: [f32]) {
+	var share: f32 = 0.5
+	var f: f32 = 3.0
+	for o in 0.._LAYERS {
+		let y = v*f+7.1
+		let j = int(floor(y))
+		let down = _smooth(y-f32(j))
+		var at = -1000000
+		var a: f32 = 0.0
+		var b: f32 = 0.0
+		var c: f32 = 0.0
+		var d: f32 = 0.0
+		for k in 0..CELL {
+			let x = _side(k)*f+11.3
+			let i = int(floor(x))
+			if i!=at {
+				let next = i==at+1
+				a = next ? b : _random(i, j)
+				c = next ? d : _random(i, j+1)
+				b = _random(i+1, j)
+				d = _random(i+1, j+1)
+				at = i
+			}
+			let u = _smooth(x-f32(i))
+			out[k] += share*(a+(b-a)*u+(c+(d-c)*u-(a+(b-a)*u))*down)
+		}
+		share *= 0.5
+		f *= 2.1
+	}
+}
+
+fn _side(pixel: int) -> f32 = (f32(pixel)+0.5)/f32(CELL)*2.0-1.0
+
+fn _byte(x: f32) -> int = int(math.clamp(x, 0.0, 1.0)*255.0+0.5)
+
+fn _pixel(out: [u8], at: int, light: f32) {
+	let level = _byte(light)
+	for c in 0..3 { out[at+c] = level }
+}
+
+// Four pictures side by side, RGBA: soft, spark, ring, smoke. White with the form in alpha, as a particle brings its colour.
+fn pictures() -> [u8] {
+	let wide = CELL*_KINDS
+	let out: [u8] = array(wide*CELL*4, 0)
+	let smoke: [f32] = array(CELL, 0.0)
+	for y in 0..CELL {
+		let v = _side(y)
+		for k in 0..CELL { smoke[k] = 0.0 }
+		_cloud(v, smoke)
+		for x in 0..CELL {
+			let u = _side(x)
+			let r = sqrt(u*u+v*v)
+			let p = (y*wide+x)*4
+			_pixel(out, p, 1.0)
+			_pixel(out, p+CELL*4, 1.0)
+			_pixel(out, p+CELL*8, 1.0)
+			_pixel(out, p+CELL*12, 0.78+0.22*smoke[x])
+			if r>=0.98 { continue } // nothing at the border, or it would show in the picture next to it
+			let soft = _smooth(math.clamp(1.0-r, 0.0, 1.0))
+			let d = (r-0.72)/0.13
+			out[p+3] = _byte(soft)
+			out[p+CELL*4+3] = _byte(math.exp(-r*r*14.0)+0.3*math.exp(-r*r*4.0))
+			out[p+CELL*8+3] = _byte(math.exp(-d*d))
+			out[p+CELL*12+3] = _byte(soft*math.clamp(0.35+smoke[x]*1.1, 0.0, 1.0))
+		}
+	}
+	return out
+}
+
+test "closed forms whose triangles look outwards" {
+	for name in ["cube", "sphere", "capsule", "cylinder"] {
+		let s = shape(name)
+		let row = s.row
+		let first = 1+int(row[0])
+		assert s.next[0]*8+1==first&&s.next[1]==len(row)
+		let place: fn(int) -> vectors.Vec = i => vectors.vec(row[i], row[i+1], row[i+2])
+		let at: fn(int) -> vectors.Vec = k => place(1+int(row[k])*8)
+		var volume: f32 = 0.0
+		for t in 0..(len(row)-first)/3 {
+			let k = first+t*3
+			volume += vectors.dot(at(k), vectors.cross(at(k+1), at(k+2)))/6.0
+		}
+		assert volume>0.4&&volume<1.7
+	}
+	assert len(shape("plane").row)==1+32+6&&len(shape("other").row)==1
+	var corners = 0
+	for name in ["cube", "sphere", "capsule", "cylinder", "plane", "quad"] { corners += len(shape(name).row)-1-int(shape(name).row[0]) }
+	assert corners==1464
+}
+
+test "pictures end before their border" {
+	let p = pictures()
+	assert len(p)==256*64*4
+	for y in 0..64 { assert p[(y*256+64)*4+3]==0&&p[(y*256+63)*4+3]==0 }
+	assert p[(32*256+32)*4+3]>240
+	var hash = 2166136261
+	for x in p { hash = (hash^long(x))*16777619&0xffffffff }
+	assert hash==0x552cc2e1
+}

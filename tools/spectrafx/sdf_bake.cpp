@@ -10,7 +10,7 @@ int main(int argc,char** argv){
     try{
         if(argc!=4)throw std::runtime_error("usage: nemi_sdf_bake MODEL DIMENSION OUT.json|OUT.sdfbin");
         size_t parsed=0;const auto n=std::stoul(argv[2],&parsed);
-        if(parsed!=std::string(argv[2]).size()||n<4||n>bake::kMeshDistanceMaxDimension)throw std::runtime_error("dimension must be 4..128");
+        if(parsed!=std::string(argv[2]).size()||n<4||n>fledge::kMeshFieldMostSize)throw std::runtime_error("dimension must be 4..128");
         const std::string path=argv[3];
         const bool binary=path.size()>=7&&path.compare(path.size()-7,7,".sdfbin")==0;
         if(n>fx::kStaticSdfInlineMaxDimension&&!binary)

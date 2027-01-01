@@ -1,0 +1,130 @@
+// Initial state only, matching play and replaySimulation in apps/headless/main.cpp.
+use actor_project
+use game/battle_map
+use game/headless_hosts as hosts
+use game/headless_rules
+use game/map_made
+use game/match_run
+use game/match_setup
+use game/replay
+use game_data as data
+use game/headless_json
+use game/headless_paths as paths
+use headless_binding
+use headless_options as cli
+use game/game_core
+
+struct Prepared { wish: match_setup.Wish, module, rules_path, map_path: str }
+struct Project { run: match_run.Run, module, rules_path, map_path, generated: str }
+
+// The flow switch replaces the entire flowField object before setup.
+fn _flow(rules: data.Node, on: int) {
+	let movement = data.member(rules, "movement")
+	let m = movement.kind==data.OBJECT ? movement : data.new_object()
+	let flow = data.new_object()
+	data.put(flow, "minGroup", data.number_of(on==1 ? 2 : 0))
+	data.put(m, "flowField", flow)
+	data.put(rules, "movement", m)
+}
+
+// makeModule in apps/headless/main.cpp runs before --generate opens
+// the template or creates the map next to the recording.
+fn _require_module(module:str) -> ! {
+	if module!="game"&&module!="voxel" { fail("unknown module "+module) }
+}
+
+fn _wish(module, rules_path, map_path, root: str, read: fn(str) -> str!, seed: u64, rate, delay: long, role: match_run.Role, flow, ways: int) -> match_setup.Wish! {
+	_require_module(module)?
+	let asset: fn(str) -> str! = name => read(root+name)
+	// Only the initial Json::parseFile failure carries the map path.
+	let m = battle_map.prepare_loaded(headless_json.parse_text_file(map_path,read)?, asset)?
+	let rules = actor_project.rules_of(paths.generic(rules_path,target.os=="windows"), read)?
+	let script = headless_rules.load(rules, m, asset, headless_binding.compiled())?.script
+	if flow>=0 { _flow(rules, flow) }
+	return match_setup.Wish {
+		rules: data.write(rules), map_: data.write(m), seed, rate, delay, record: true, role, script, ways, host: none
+	}
+}
+
+fn source(a: cli.Args, read: fn(str) -> str!) -> str! {
+	let root = a.project+"/"
+	let manifest = headless_json.parse_text_file(root+"game.json",read)?
+	_require_module(data.text_in(manifest,"module","game"))?
+	return _source(a, manifest)?
+}
+
+fn _source(a: cli.Args, manifest: data.Node) -> str! {
+	let maps = data.member(manifest, "maps")
+	let first = maps.kind==data.LIST&&len(maps.items)>0 ? data.text_in(maps.items[0], "file", "") : ""
+	let file = a.map_file!="" ? a.map_file : first
+	if file=="" { fail("headless: missing map file") }
+	return a.project+"/"+file
+}
+
+fn prepare(a: cli.Args, read: fn(str) -> str!) -> Prepared! {
+	if a.generate!=""&&a.generated_path=="" { fail("headless: --generate needs a generated map file") }
+	let root = a.project+"/"
+	let manifest = headless_json.parse_text_file(root+"game.json",read)?
+	let module = data.text_in(manifest, "module", "game")
+	_require_module(module)?
+	let rules_path = root+data.text_in(manifest, "rules", "rules.json")
+	let map_path = a.generated_path!="" ? a.generated_path : _source(a, manifest)?
+	let wish = _wish(module, rules_path, map_path, root, read, a.seed, 20, 2, match_run.Role.Offline, a.bench_flow, a.planet_hpa)?
+	return Prepared { wish, module, rules_path, map_path }
+}
+
+// HostSystems.cpp checks the map before it consults registered modules.
+fn _launch(w:match_setup.Wish, asset:fn(str)->str!) -> hosts.Started! {
+	return _from_nodes(w,data.parse(w.map_)?,data.parse(w.rules)?,asset)
+}
+
+fn _from_nodes(w:match_setup.Wish,m,rules:data.Node,asset:fn(str)->str!) -> hosts.Started! {
+	if let found = hosts.make(hosts.registry(true,true),w,rules,m,asset)?.found { return found }
+	let played = match_setup.begin_loaded(w,rules,m)?
+	let generated = map_made.wanted(m) ? game_core.match_map(played.g) : ""
+	return hosts.Started {run:played.run,generated,actor:none}
+}
+
+fn start(w:match_setup.Wish, asset:fn(str)->str!) -> match_run.Run! = _launch(w,asset)?.run
+
+// verifyRestore constructs its third world from the original setup documents.
+// Recreate the scripts from embedded sources without sharing live callbacks.
+fn restart(w:match_setup.Wish,asset:fn(str)->str!) -> match_run.Run! {
+	if w.script==none { return start(w,asset) }
+	let m = data.parse(w.map_)?
+	let rules = data.parse(w.rules)?
+	let scripts = headless_rules.bind(rules,m,headless_binding.compiled())?
+	let fresh = match_setup.Wish {
+		rules:w.rules,map_:w.map_,seed:w.seed,rate:w.rate,ways:w.ways,host:w.host,
+		script:scripts.script,delay:w.delay,record:w.record,role:w.role
+	}
+	return _from_nodes(fresh,m,rules,asset)?.run
+}
+
+fn open(a: cli.Args, read: fn(str) -> str!) -> Project! = open_prepared(a,prepare(a,read)?,read)
+
+fn open_prepared(a:cli.Args,p:Prepared,read:fn(str)->str!) -> Project! {
+	let game = _launch(p.wish,name=>read(a.project+"/"+name))?
+	game.run.g.core.vision_debug = a.vision_debug
+	match_run.set_path_workers(game.run, a.workers)
+	return Project {run:game.run,module:p.module,rules_path:p.rules_path,map_path:p.map_path,generated:game.generated}
+}
+
+// A replay names its two files itself. Tile and script references use the
+// parent of the recorded rules path, without consulting the current manifest.
+fn restore(rep: replay.Replay, read: fn(str) -> str!) -> match_run.Run! = restore_configured(rep, read, -1, -1)
+
+fn restore_configured(rep: replay.Replay, read: fn(str) -> str!, workers, ways: int) -> match_run.Run! =
+	restore_diagnostic(rep, read, workers, ways, 0)
+
+fn restore_diagnostic(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int) -> match_run.Run! =
+	restore_role(rep,read,workers,ways,debug,match_run.Role.Replay)
+
+fn restore_role(rep: replay.Replay, read: fn(str) -> str!, workers, ways, debug: int, role: match_run.Role) -> match_run.Run! {
+	let root = paths.assets(rep.rules_path,target.os=="windows")
+	let wish = _wish(rep.module, rep.rules_path, rep.map_path, root, read, rep.seed, rep.tick_rate==0 ? 20 : rep.tick_rate, rep.delay, role, -1, ways)?
+	let run = start(wish,name=>read(root+name))?
+	run.g.core.vision_debug = debug
+	match_run.set_path_workers(run, workers)
+	return run
+}

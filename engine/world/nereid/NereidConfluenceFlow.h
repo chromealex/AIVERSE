@@ -25,10 +25,8 @@ inline WaterConfluenceFlowContribution waterConfluenceMouthContribution(
         Vec2 upstreamMean,Vec3 position) {
     WaterConfluenceFlowContribution out;
     if(!validWaterConfluenceFlowPolicy(junction))return out;
-    const Real distance=(position.xz()-junction.mouth.xz()).length();
-    if(distance>=junction.radius)return out;
-    const Real t=fxClamp(1_fx-distance/junction.radius,0_fx,1_fx);
-    const Real weight=junction.blend*t*t*(3_fx-2_fx*t);
+    const Vec2 from=position.xz()-junction.mouth.xz();
+    const Real weight=WaterMath::mouth(from.x,from.y,junction.radius,junction.blend);
     if(weight<=Real{})return out;
     return {id,upstreamMean,weight,junction.speedLimit};
 }
@@ -38,27 +36,14 @@ inline Vec3 blendWaterConfluenceContributions(
         Vec3 base,std::array<WaterConfluenceFlowContribution,N>& entries,
         size_t count) {
     count=std::min(count,N);
-    if(!count)return base;
-    std::sort(entries.begin(),entries.begin()+count,
-        [](const auto& a,const auto& b){
-            return a.confluenceId<b.confluenceId;
-        });
-    Vec2 weighted{};
-    Real weightSum{};
-    Real clampLimit=1000_fx;
-    // A discarded higher-ID junction must not constrain flow from
-    // the 32 retained, lowest-ID eligible contributions.
+    std::array<Real,4*N> mouths;
+    std::array<uint64_t,N> names;
     for(size_t i=0;i<count;++i) {
-        weighted+=entries[i].desired*entries[i].weight;
-        weightSum+=entries[i].weight;
-        clampLimit=fxMin(clampLimit,entries[i].speedLimit);
+        const Real mouth[]={entries[i].desired.x,entries[i].desired.y,entries[i].weight,entries[i].speedLimit};
+        std::copy_n(mouth,4,mouths.data()+4*i);
+        names[i]=entries[i].confluenceId;
     }
-    if(weightSum<=Real{})return base;
-    const Vec2 desired=weighted/weightSum;
-    const Real alpha=fxClamp(weightSum,0_fx,1_fx);
-    const Vec2 mixed=base.xz()*(1_fx-alpha)+desired*alpha;
-    base.x=fxClamp(mixed.x,-clampLimit,clampLimit);
-    base.z=fxClamp(mixed.y,-clampLimit,clampLimit);
+    if(count)WaterMath::mix(base,{mouths.data(),4*count},{names.data(),count});
     return base;
 }
 

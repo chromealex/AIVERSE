@@ -1,0 +1,338 @@
+// The game layer of a match: library nemi_game_fdg. C++ (engine/game/fledge/MatchSession.cpp) hands a match over, lets systems, commands and
+// computer players run on it, and takes it back. The modules are in the folder `game`; how they came from C++ is in docs/fledge/world.md.
+use c as std_c
+use script_numbers
+use game/calls
+use game/combat
+use game/command
+use game/commerce
+use game/computer_player_host
+use game/crossing
+use game/dungeon
+use game/economy
+use game/effects
+use game/encounters
+use game/environment
+use game/fidelity
+use game/field_ops
+use game/game
+use game/game_core
+use game/grid_fields
+use game/headless_bench
+use game/offline_reports as offline
+use game/headless_softlock as locks
+use encoding
+use fs
+use game/lua_tokens
+use game/script_event_names
+use game/match_transfer as transfer
+use game/outcome as match_report
+use game/tables
+use required_files
+use generation_cli as gen
+use replay_checks as checks
+use game/heat_map
+use game/lanes
+use game/mech
+use game/modes
+use game/num
+use game/originals
+use game/planets
+use game/pools
+use game/progression
+use game/raid
+use game/script
+use game/settlers
+use game/traffic
+use game/units
+use game/vec
+use game/vision
+use game/world
+use headless_bot_file as sidecar
+use headless_options as cli
+use game/twin_parity
+use playtest_output as output
+use game_data as data
+
+let _KEPT = std_c.is_null(std_c.null()) // the module of C has to be in use, for _longs_at
+
+// A match lies in a memory of its own; C++ holds the function and calls it with an operation.
+struct Match { saved: transfer.Saved?, g: game.Game, out: [long], names: [str] }
+
+extern fn _move(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+fn _taken(at: ptr, n: long) -> [long] {
+	let out = array(int(n), long(0))
+	_move(_longs_at(out, 0), at, n*8)
+	return out
+}
+
+// `standard`: which of the standard functions of a script are the engine's own rules, a bit each. Bit 30 of `hooks`: the game has scripts of its own. `host` answers for the scripts and native modules.
+@export(nemi_game_fdg_match) fn match_of(hooks, standard, modules: int, host: fn(int, ptr, long) -> long) -> fn(int, long, ptr, long) -> long {
+	let m = Match { saved: none, g: game.new_game(), out: [], names: [] }
+	m.g.core.script = script.new_engine(hooks&0x3FFFFFFF, standard, hooks>>30&1!=0, host)
+	m.g.core.native.hooks = modules
+	return (what, a, at, n) => _operate(m, what, a, at, n)
+}
+
+fn _operate(m: Match, what: int, a: long, at: ptr, n: long) -> long {
+	let g = m.g
+	if what==0 { crossing.load(g, crossing.Row { w: _taken(at, n), at: 0 }) } // the match from C++
+	if what==6 { crossing.refresh(g, crossing.Row { w: _taken(at, n), at: 0 }) } // and what a script did to it
+	if what==1 { // RunSystem passes the current worker count instead of a buffer.
+		let batch = g.core.path_batch
+		let before = game_core.set_path_workers(batch, int(n))
+		_run_at(g, int(a))
+		game.flush(g)
+		return long(batch.solved-before)
+	}
+	if what==2 { game_core.apply_command(g, _command_at(_taken(at, n), 0)) }
+	if what==3 { // a computer player
+		computer_player_host.computer_player_update(g, int(a), _taken(at, n)[0])
+	}
+	if what==4 { // how many words the match has: their number, that of the sections, the sections, the words; then the commands
+		let words: [long] = []
+		let cuts: [long] = []
+		crossing.save(g, words, cuts)
+		let saved = transfer.Saved { words:words, cuts:cuts, commands:[] }
+		_sent(g, saved.commands)
+		m.saved = saved
+		return transfer.size(saved)
+	}
+	if what==7 { // something else that C++ asks for; what it gives is behind the result
+		m.saved = none
+		m.out = [0]
+		m.out[0] = calls.call(g, int(a), crossing.Row { w: _taken(at, n), at: 0 }, m.out)
+		return len(m.out)
+	}
+	if what==5 {
+		if let saved = m.saved { transfer.write(saved,at,n) }
+		else { _move(at, _longs_at(m.out, 0), n*8) }
+	}
+	return 1
+}
+
+fn _command_at(words: [long], at: int) -> command.Command {
+	let c = command.new_command()
+	c.tick = words[at]
+	c.player = int(words[at+1])
+	c.flags = int(words[at+2])
+	c.type_ = int(words[at+3])
+	c.seq = words[at+4]
+	c.target_ = pools.unpacked(unchecked(u64(words[at+5])))
+	c.point = vec.V3 { x: num.of_bits(unchecked(u64(words[at+6]))), y: num.of_bits(unchecked(u64(words[at+7]))), z: num.of_bits(unchecked(u64(words[at+8]))) }
+	c.param = words[at+9]
+	var i = at+11
+	for _ in 0..int(words[at+10]) {
+		push(c.units, pools.unpacked(unchecked(u64(words[i]))))
+		i += 1
+	}
+	for k in i..len(words) { push(c.args_, words[k]) }
+	return c
+}
+
+fn _sent(g: game.Game, out: [long]) {
+	for c in g.sent {
+		for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), unchecked(long(num.bits(c.point.x))), unchecked(long(num.bits(c.point.y))), unchecked(long(num.bits(c.point.z))), c.param, len(c.units)] { push(out, v) }
+		for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
+		push(out, len(c.args_))
+		for a in c.args_ { push(out, a) }
+	}
+	g.sent = []
+}
+
+// The numbers are those of MatchSystem in engine/game/fledge/MatchSession.h.
+fn _run_at(g: game.Game, i: int) {
+	if i==0 { economy.sys_economy(g) }
+	if i==1 { economy.sys_fields(g) }
+	if i==2 { economy.sys_production(g) }
+	if i==3 { economy.sys_construction(g) }
+	if i==4 { settlers.sys_settlers(g) }
+	if i==5 { lanes.sys_lanes(g) }
+	if i==6 { economy.sys_garrison(g) }
+	if i==7 { game_core.sys_script_waves(g) }
+	if i==8 { world.sys_neutrals(g) }
+	if i==9 { units.sys_orders(g) }
+	if i==10 { mech.sys_mech(g) }
+	if i==11 { combat.sys_abilities(g) }
+	if i==12 { effects.sys_effects(g) }
+	if i==13 { originals.sys_originals(g) }
+	if i==14 { combat.sys_targeting(g) }
+	if i==15 { field_ops.tick_field_ops(g) }
+	if i==16 { game_core.sys_weapon_cadence(g) }
+	if i==17 { units.sys_movement(g) }
+	if i==18 { combat.sys_weapons(g) }
+	if i==19 { combat.sys_projectiles(g) }
+	if i==20 { encounters.tick_encounters(g) }
+	if i==21 { commerce.tick_commerce(g) }
+	if i==22 { raid.tick_raid(g) }
+	if i==23 { progression.tick_progression(g) }
+	if i==24 { environment.tick_environment(g) }
+	if i==25 { combat.sys_death(g) }
+	if i==26 { world.sys_capture(g) }
+	if i==27 { world.sys_creep(g) }
+	if i==28 { grid_fields.tick_grid_fields(g) }
+	if i==29 { vision.sys_vision(g) }
+	if i==30 { environment.tick_environment_fog(g) }
+	if i==31 { modes.sys_modes(g) }
+	if i==32 { game_core.sys_script_victory(g) }
+	if i==33 { game_core.sys_script_triggers(g) }
+	if i==34 { traffic.tick_traffic_collect(g) }
+	if i==35 { dungeon.sys_dungeon(g) }
+	if i==36 { fidelity.sys_fidelity(g) }
+	if i==37 { planets.sys_transit(g) }
+	if i==38 { heat_map.update_walls(g) }
+	if i==39 { game_core.freeze_outcome(g) }
+	if i==40 { game_core.gameplay_clock(g) }
+}
+
+// Native project factories still need a C++ host. Numbers cross by value,
+// strings are copied by the host before the next game library call.
+@c value struct HeadlessFlags {
+	seed, twinTicks, ratioBits: u64
+	stuckSeconds, deadEndSeconds, idleSeconds, frozenSeconds: f64
+	desyncAt, maxSeconds, saveAt, restoreAt, restoreTicks: u32
+	desyncDetail, players, benchPaths, benchClear, benchNav, benchBody, benchGroup, benchFlow, planetHpa, workers, difficulty: int
+	desyncState, verifyRestore, cowSnapshots, profile, quiet, dump, luaTwinParity, requireTwins, playtestFrames, playtestTwin: bool
+}
+
+@export(nemi_game_fdg_options) fn headless_args(argv:[str], project:str, flags:[HeadlessFlags]) -> [str] {
+	if let a = cli.parse(argv,project) {
+		flags[0] = HeadlessFlags {
+			seed:a.seed, twinTicks:a.twin_ticks, ratioBits:num.bits(a.bench_ratio)
+			stuckSeconds:a.stuck_seconds, deadEndSeconds:a.dead_end_seconds, idleSeconds:a.idle_seconds, frozenSeconds:a.frozen_seconds
+			desyncAt:u32(a.desync_at), maxSeconds:u32(a.max_seconds), saveAt:u32(a.save_at), restoreAt:u32(a.restore_at), restoreTicks:u32(a.restore_ticks)
+			desyncDetail:a.desync_detail, players:a.players, benchPaths:a.bench_paths, benchClear:a.bench_clear, benchNav:a.bench_nav
+			benchBody:a.bench_body, benchGroup:a.bench_group, benchFlow:a.bench_flow, planetHpa:a.planet_hpa, workers:a.workers, difficulty:a.difficulty
+			desyncState:a.desync_state, verifyRestore:a.verify_restore, cowSnapshots:a.cow_snapshots, profile:a.profile, quiet:a.quiet
+			dump:a.dump, luaTwinParity:a.lua_twin_parity, requireTwins:a.require_twins, playtestFrames:a.playtest_frames, playtestTwin:a.playtest_twin
+		}
+		return [a.project,a.map_file,a.replay,a.record,a.desync_report,a.desync_diff_a,a.desync_diff_b,
+			a.generate,a.symmetry,a.gen_out,a.gen_params,a.save_file,a.load_file,a.checksum_log,a.tick_times,a.playtest,a.playtest_report,a.softlock]
+	} else why { return cli.diagnostic(why) }
+}
+
+// Each live unit contributes three Real displacement words and a motion bit.
+// The arrival threshold uses the original group size, even after casualties.
+@export(nemi_game_fdg_group_sample) fn group_sample(n:int, tick,rate:long, mean,histogram:bool, words:[long], near:[long]) -> str {
+	let s = headless_bench.sample(n,mean,histogram)
+	for i in 0..len(words)/4 {
+		let k = 4*i
+		let delta = vec.V3 {x:num.of_bits(unchecked(u64(words[k]))), y:num.of_bits(unchecked(u64(words[k+1]))), z:num.of_bits(unchecked(u64(words[k+2])))}
+		headless_bench.observe(s,delta,words[k+3]!=0)
+	}
+	let lines:[str] = []
+	headless_bench.describe(s,tick,rate,lines)
+	near[0] = s.near
+	return join(lines,"\n")
+}
+
+@export(nemi_game_fdg_checkpoint_log) fn checkpoint_log(rate:long, last:checks.ReplayMark, count:int,
+	get_mark:fn(int)->checks.ReplayMark) -> str = checks.log(rate,last,count,get_mark)
+
+@export(nemi_game_fdg_play_recording) fn play_recording(start:long, last:checks.ReplayMark, commands:long, count:int,
+	get_mark:fn(int)->checks.ReplayMark, advance:fn(long)->checks.ReplayMark, code:[long]) -> str {
+	let result = checks.play(start,last,commands,count,get_mark,advance)
+	code[0] = result.code
+	return result.line
+}
+
+// The native host retains its own simulation, snapshots and file handles.
+// Plan once after loading. No call across the ABI for a successful tick.
+@export(nemi_game_fdg_actor_mode) fn actor_mode(record,generate:bool) -> str = cli.actor_mode(record,generate)
+
+@export(nemi_game_fdg_actor_plan) fn actor_plan(tick,rate,seconds:long,verify:bool,restore_at:long,save:bool,save_at:long) -> [cli.ActorBoundary] =
+	cli.actor_plan(tick,rate,seconds,verify,restore_at,save,save_at)
+
+@export(nemi_game_fdg_actor_stall) fn actor_stall(elapsed_ns:long) -> str = cli.actor_stall(elapsed_ns)
+
+@export(nemi_game_fdg_actor_result) fn actor_result(winner:int,tick,ms:long,sum:u64) -> str =
+	cli.actor_result(winner,tick,ms,sum)
+
+// Native projects still construct Simulation instances and run their C++
+// factories. The host copies every returned string before another call.
+
+@export(nemi_game_fdg_twin_plan) fn twin_plan(project,override_,manifest:str) -> [str] =
+	twin_parity.native_plan(project,override_,manifest)
+
+@export(nemi_game_fdg_twin_ids) fn twin_ids(modules:str) -> [str] =
+	twin_parity.native_ids(modules)
+
+@export(nemi_game_fdg_twin_report) fn twin_report(report:str,seed:u64,require_twins:bool,code:[long]) -> str =
+	twin_parity.native_answer(report,seed,require_twins,code)
+
+// Native project hosts retain the files and simulation. The same Fledge
+// owner supplies the augmented run document and the command-line verdict.
+@export(nemi_game_fdg_playtest_output) fn playtest_output(json,id,path,project,map_file,relative,dir,saved:str,seed:u64,seconds:long,code:[long]) -> [str] {
+	if let run = data.parse(json) {
+		let answer = output.observed(run,id,path,project,map_file,relative,dir,saved,seed,seconds)
+		code[0] = answer.code
+		return [data.indented(run,2),answer.out]
+	} else why { return [why] }
+}
+
+@export(nemi_game_fdg_softlock_output) fn softlock_output(words:[long],map_text,dir:str,frames:bool,png:fn(int,int,[u8])->[u8],code:[long]) -> str! {
+	let g = game.new_game()
+	crossing.load(g,crossing.Row {w:words,at:0})
+	// Own the compressed bytes before the host reuses its encoder buffer.
+	let encode:fn(int,int,[u8])->[u8]! = (w,h,pixels) => png(w,h,pixels)[..]
+	let result = locks.check_match(g,map_text,frames,encode)?
+	let reply = offline.softlock(dir,result.report,result.frames,_write_report)?
+	code[0] = reply.code
+	return reply.out
+}
+
+@export(nemi_game_fdg_bot_save) fn bot_save(slots:[long],states:[str]) -> str =
+	sidecar.archive(slots,states)
+
+@export(nemi_game_fdg_bot_load) fn bot_load(text:str,slots:[long],apply:fn(int,str)->bool) -> str! =
+	sidecar.restore(text,slots,apply)
+
+@export(nemi_game_fdg_generate_request) fn generate_request(preset,symmetry,params,name:str,players,slots:int) -> str! =
+	data.write(gen.request(preset,symmetry,params,name,players,slots)?)
+
+@export(nemi_game_fdg_generate_summary) fn generate_summary(info,dimensions:str,planet:bool,count:long,digest:u64) -> str! =
+	gen.summary(data.parse(info)?,data.parse(dimensions)?,planet,count,digest)
+
+// Native Lua shares source admission, dependency paths and serialized key
+// probes with standalone matches. Pass lengths for arbitrary byte strings.
+@export(nemi_game_fdg_float_literal) fn float_literal(text:str) -> str = lua_tokens.float_literal(text)
+@export(nemi_game_fdg_blob_has_key) fn blob_has_key(blob,key:[u8]) -> bool = tables.blob_has_key_bytes(blob,key)
+@export(nemi_game_fdg_required_files) fn script_dependencies(text:[u8],first:int,next_at:fn(int)->int) -> [str] =
+	required_files.borrowed(text,first,next_at)
+
+@export(nemi_game_fdg_event_names) fn event_names() -> [str] = script_event_names.by_type()
+@export(nemi_game_fdg_outcome_write) fn outcome_write(result:int,tick:long,rows:[match_report.OutcomeRow],out:[u8]) -> bool =
+	match_report.write(result,tick,rows,out)
+
+@export(nemi_game_fdg_fx_text) fn fx_text(raw:long,out:[u8]) -> int = script_numbers.fx_text(raw,out)
+@export(nemi_game_fdg_parse_base) fn parse_base(text:[u8],base:int,out:[long]) -> bool =
+	script_numbers.parse_base(text,base,out)
+
+// These commands need no project, Simulation, native scripts or match state.
+fn _read_report(file:str) -> [u8]! {
+	let info = fs.info(file)?
+	if !info.is_file { fail("expected a file") }
+	return encoding.bytes(fs.read(file,0,info.size)?)
+}
+
+fn _write_report(file:str,bytes:[u8]) -> bool {
+	if let _ = fs.write(file,str(bytes)) { return true }
+	return false
+}
+
+@export(nemi_game_fdg_offline_report) fn offline_report(first,second,dir:str,code:[long]) -> [str] {
+	if first!="" {
+		let r = offline.compare(first,second,_read_report)
+		code[0] = r.code
+		return [r.out,r.error]
+	}
+	if let r = offline.report(dir,_read_report,_write_report) {
+		code[0] = r.code
+		return [r.out,r.error]
+	} else why {
+		code[0] = 2
+		return ["","error: "+why]
+	}
+}

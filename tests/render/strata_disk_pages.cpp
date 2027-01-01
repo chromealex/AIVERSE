@@ -578,12 +578,10 @@ static void runCompactPages() {
                                         MeshPageCodec::Compact));
     const auto rawSize=std::filesystem::file_size(rawPath);
     const auto compactSize=std::filesystem::file_size(path);
-    std::printf("compact pages: %llu -> %llu bytes (%.2fx, zstd %s)\n",
+    std::printf("compact pages: %llu -> %llu bytes (%.2fx)\n",
                 (unsigned long long)rawSize,(unsigned long long)compactSize,
-                double(rawSize)/double(compactSize),
-                DiskIndexPages::compactCompression() ? "on" : "off");
-    assert(compactSize*4<rawSize*3); // byte planes alone already drop 25%
-    if(DiskIndexPages::compactCompression())assert(compactSize*3<rawSize);
+                double(rawSize)/double(compactSize));
+    assert(compactSize*3<rawSize);
     {
         std::ifstream in(path,std::ios::binary);
         char head[12]{};

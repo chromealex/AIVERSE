@@ -1,0 +1,462 @@
+// The sky of a planet as people set it up and as the processor sees it: the settings with their limits, the pole, the stars and the moon over the
+// day, and the light of the clear air (engine/render/PhysicalSky.h). Only for what is seen.
+// GPU-TWIN: engine/render/shaders/air.fdg (light); the rest is worked out once a frame.
+use game_data as data
+use game_rows as doc
+use math
+use model_draft as places
+use seen_frame as seen
+
+const _DEGREE: f32 = 0.017453292
+const _ROUND: f32 = 6.2831855
+
+// The order of fields is that of PhysicalSkySettings.
+value struct AirSettings {
+	metre, sea: f32
+	air, haze, sun: f32
+	base, thick, scale: f32
+	cover, loss, forward: f32
+	wind_x, wind_z, mist, reach: f32
+	stars, crowd, twinkle, milky, glow: f32
+	latitude, north, turned: f32 // degrees
+	phase, moon, moon_light, moon_tilt: f32
+	radius, shell, air_high, haze_high: f32
+	tint: vec3
+	ground: vec3
+	on, clouds, rays, has_stars, has_moon: bool
+}
+
+fn usual() -> AirSettings = AirSettings {
+	metre: 1.0, sea: 0.0, air: 1.0, haze: 1.0, sun: 20.0, base: 1500.0, thick: 1500.0, scale: 2400.0, cover: 0.45, loss: 0.003, forward: 0.65,
+	wind_x: 12.0, wind_z: 4.0, mist: 0.00001, reach: 8000.0, stars: 1.0, crowd: 1.0, twinkle: 1.0, milky: 1.0, glow: 1.0, latitude: 45.0, north: 0.0,
+	turned: 0.0, phase: 0.4, moon: 2.5, moon_light: 1.0, moon_tilt: 5.0, radius: 6360000.0, shell: 100000.0, air_high: 8000.0, haze_high: 1200.0,
+	tint: vec3(1.0, 1.0, 1.0), ground: vec3(0.0, 0.0, 0.0), on: false, clouds: true, rays: true, has_stars: true, has_moon: true
+}
+
+fn within_limits(from: AirSettings) -> AirSettings {
+	let d = usual()
+	var s = from
+	s.metre = seen.held(s.metre, d.metre, 0.001, 1000.0)
+	s.sea = seen.held(s.sea, d.sea, -100000.0, 100000.0)
+	s.air = seen.held(s.air, d.air, 0.0, 8.0)
+	s.haze = seen.held(s.haze, d.haze, 0.0, 8.0)
+	s.sun = seen.held(s.sun, d.sun, 0.0, 100.0)
+	s.base = seen.held(s.base, d.base, 100.0, 15000.0)
+	s.thick = seen.held(s.thick, d.thick, 100.0, 8000.0)
+	s.scale = seen.held(s.scale, d.scale, 100.0, 50000.0)
+	s.cover = seen.held(s.cover, d.cover, 0.0, 1.0)
+	s.loss = seen.held(s.loss, d.loss, 0.0, 0.1)
+	s.forward = seen.held(s.forward, d.forward, -0.9, 0.9)
+	s.wind_x = seen.held(s.wind_x, d.wind_x, -200.0, 200.0)
+	s.wind_z = seen.held(s.wind_z, d.wind_z, -200.0, 200.0)
+	s.mist = seen.held(s.mist, d.mist, 0.0, 0.002)
+	s.reach = seen.held(s.reach, d.reach, 1.0, 50000.0)
+	s.stars = seen.held(s.stars, d.stars, 0.0, 20.0)
+	s.crowd = seen.held(s.crowd, d.crowd, 0.0, 4.0)
+	s.twinkle = seen.held(s.twinkle, d.twinkle, 0.0, 4.0)
+	s.milky = seen.held(s.milky, d.milky, 0.0, 8.0)
+	s.glow = seen.held(s.glow, d.glow, 0.0, 10.0)
+	s.latitude = seen.held(s.latitude, d.latitude, -90.0, 90.0)
+	s.north = seen.held(s.north, d.north, -360.0, 360.0)
+	s.turned = seen.held(s.turned, d.turned, -360.0, 360.0)
+	s.phase = seen.held(s.phase, d.phase, 0.0, 1.0)
+	s.moon = seen.held(s.moon, d.moon, 0.2, 8.0)
+	s.moon_light = seen.held(s.moon_light, d.moon_light, 0.0, 20.0)
+	s.moon_tilt = seen.held(s.moon_tilt, d.moon_tilt, -30.0, 30.0)
+	s.radius = seen.held(s.radius, d.radius, 100000.0, 100000000.0)
+	s.air_high = seen.held(s.air_high, d.air_high, 100.0, 200000.0)
+	s.haze_high = seen.held(s.haze_high, d.haze_high, 10.0, 50000.0)
+	// The shell holds several heights of gas.
+	s.shell = max(seen.held(s.shell, d.shell, 1000.0, 2000000.0), 6.0*max(s.air_high, s.haze_high))
+	s.tint = vec3(seen.held(s.tint.x, 1.0, 0.0, 1.0), seen.held(s.tint.y, 1.0, 0.0, 1.0), seen.held(s.tint.z, 1.0, 0.0, 1.0))
+	s.ground = vec3(seen.held(s.ground.x, 0.0, 0.0, 1.0), seen.held(s.ground.y, 0.0, 0.0, 1.0), seen.held(s.ground.z, 0.0, 0.0, 1.0))
+	return s
+}
+
+const _NUMBER = 1
+const _FLAG = 2
+const _COLOUR = 3
+
+// What a key takes; 0 if there is no such key.
+fn _takes(key: str) -> int = match key {
+	"enabled"|"clouds"|"godRays"|"stars"|"moon" => _FLAG,
+	"mieTint"|"groundAlbedo" => _COLOUR,
+	"metersPerUnit"|"seaLevel"|"rayleigh"|"mie"|"sunRadiance"|"cloudBase"|"cloudThickness"|"cloudScale" => _NUMBER,
+	"coverage"|"extinction"|"anisotropy"|"windX"|"windZ"|"haze"|"rayDistance"|"starBrightness" => _NUMBER,
+	"starDensity"|"twinkle"|"milkyWay"|"nightGlow"|"latitude"|"north"|"starRotation"|"moonPhase" => _NUMBER,
+	"moonSize"|"moonBrightness"|"moonTilt"|"planetRadius"|"atmosphereHeight"|"rayleighHeight"|"mieHeight" => _NUMBER,
+	_ => 0
+}
+
+fn _with_flag(from: AirSettings, key: str, v: bool) -> AirSettings {
+	var s = from
+	match key {
+		"enabled" => { s.on = v }
+		"clouds" => { s.clouds = v }
+		"godRays" => { s.rays = v }
+		"stars" => { s.has_stars = v }
+		_ => { s.has_moon = v }
+	}
+	return s
+}
+
+fn _with_number(from: AirSettings, key: str, v: f32) -> AirSettings {
+	var s = from
+	match key {
+		"metersPerUnit" => { s.metre = v }
+		"seaLevel" => { s.sea = v }
+		"rayleigh" => { s.air = v }
+		"mie" => { s.haze = v }
+		"sunRadiance" => { s.sun = v }
+		"cloudBase" => { s.base = v }
+		"cloudThickness" => { s.thick = v }
+		"cloudScale" => { s.scale = v }
+		"coverage" => { s.cover = v }
+		"extinction" => { s.loss = v }
+		"anisotropy" => { s.forward = v }
+		"windX" => { s.wind_x = v }
+		"windZ" => { s.wind_z = v }
+		"haze" => { s.mist = v }
+		"rayDistance" => { s.reach = v }
+		"starBrightness" => { s.stars = v }
+		"starDensity" => { s.crowd = v }
+		"twinkle" => { s.twinkle = v }
+		"milkyWay" => { s.milky = v }
+		"nightGlow" => { s.glow = v }
+		"latitude" => { s.latitude = v }
+		"north" => { s.north = v }
+		"starRotation" => { s.turned = v }
+		"moonPhase" => { s.phase = v }
+		"moonSize" => { s.moon = v }
+		"moonBrightness" => { s.moon_light = v }
+		"moonTilt" => { s.moon_tilt = v }
+		"planetRadius" => { s.radius = v }
+		"atmosphereHeight" => { s.shell = v }
+		"rayleighHeight" => { s.air_high = v }
+		_ => { s.haze_high = v }
+	}
+	return s
+}
+
+// The settings with a block over them; what is wrong in it is said in `wrong`.
+fn _over(from: AirSettings, d: doc.Doc, wrong: [str]) -> AirSettings {
+	var s = from
+	let top = doc.At { row: 0 }
+	let kind = doc.kind_of(d, top)
+	if kind==data.NOTHING { return s }
+	if kind!=data.OBJECT {
+		push(wrong, "physicalSky: expected object")
+		return s
+	}
+	let all = doc.object_of(d, top)
+	for i in 0..len(all.values) {
+		let at = all.values[i]
+		let key = doc.text_of(d, all.names[i])
+		let what = doc.kind_of(d, at)
+		let takes = _takes(key)
+		if takes==0 { push(wrong, $"physicalSky: unknown key '{key}'") }
+		if takes==_FLAG {
+			if what==data.TRUTH { s = _with_flag(s, key, doc.flag(d, at, false)) } else { push(wrong, $"physicalSky.{key}: expected boolean") }
+		}
+		if takes==_NUMBER {
+			if what==data.NUMBER { s = _with_number(s, key, f32(doc.number(d, at))) } else { push(wrong, $"physicalSky.{key}: expected number") }
+		}
+		if takes==_COLOUR {
+			let list = doc.list_of(d, at)
+			var good = what==data.LIST&&len(list)==3
+			for x in list { if doc.kind_of(d, x)!=data.NUMBER { good = false } }
+			if good {
+				let c = vec3(f32(doc.number(d, list[0])), f32(doc.number(d, list[1])), f32(doc.number(d, list[2])))
+				if key=="mieTint" { s.tint = c } else { s.ground = c }
+			} else {
+				push(wrong, $"physicalSky.{key}: expected [r, g, b]")
+			}
+		}
+	}
+	return s
+}
+
+// The settings of a game with those of a map over them.
+fn read(game, map: doc.Doc, wrong: [str]) -> AirSettings = within_limits(_over(_over(usual(), game, wrong), map, wrong))
+
+// Stars and the moon
+
+value struct AirBodies {
+	pole, across, along: vec3 // the pole of the sky and the two ways that turn with the stars
+	moon: vec3
+	lit, wide: f32 // the lit part of the moon; half of its angle
+}
+
+fn _up() -> vec3 = vec3(0.0, 1.0, 0.0)
+
+// Up for what has no length.
+fn _way(v: vec3) -> vec3 {
+	let l = seen.long(v)
+	return l>0.000001&&l<1.0/0.0 ? v*(1.0/l) : _up()
+}
+
+fn turn(v, round: vec3, angle: f32) -> vec3 {
+	let c: f32 = cos(angle)
+	let s: f32 = sin(angle)
+	return v*c+seen.crossed(round, v)*s+round*(seen.dotted(round, v)*(1.0-c))
+}
+
+fn bodies(s: AirSettings, sun_way: vec3) -> AirBodies {
+	let north = s.north*_DEGREE
+	let high = min(max(s.latitude, -89.9), 89.9)*_DEGREE
+	let pole = seen.unit(vec3(sin(north), 0.0, cos(north))*cos(high)+_up()*sin(high))
+	let noon = seen.unit(_up()-pole*seen.dotted(_up(), pole))
+	// North by up is east. Stars go west, against the way round the pole, as the hour grows.
+	let east = seen.crossed(pole, noon)
+	let sun = _way(sun_way)
+	let hour: f32 = atan2(-seen.dotted(sun, east), seen.dotted(sun, noon))
+	let spin = hour+s.turned*_DEGREE
+	// The moon: on the great circle through the sun to the east, a full one opposite to the sun, a little off that circle.
+	let part = (s.phase-floor(s.phase))*_ROUND
+	var round = pole-sun*seen.dotted(pole, sun)
+	round = seen.long(round)>0.0001 ? seen.unit(round) : noon
+	let moon = turn(turn(sun, round, part), sun, s.moon_tilt*_DEGREE)
+	return AirBodies {
+		pole, across: turn(noon, pole, -spin), along: turn(east, pole, -spin), moon: seen.unit(moon), lit: 0.5*(1.0-cos(part)), wide: 0.0045*s.moon
+	}
+}
+
+// The light of clear air
+
+value struct _Meet { near, far: f32 }
+
+fn _ball(o, d: vec3, r: f32) -> _Meet {
+	let b = seen.dotted(o, d)
+	let c = seen.dotted(o, o)-r*r
+	let h = b*b-c
+	if h<0.0 { return _Meet { near: 1.0, far: -1.0 } }
+	let q = sqrt(h)
+	return _Meet { near: 0.0-b-q, far: 0.0-b+q }
+}
+
+fn _times(a, b: vec3) -> vec3 = vec3(a.x*b.x, a.y*b.y, a.z*b.z)
+
+fn _exp3(v: vec3) -> vec3 = vec3(exp(v.x), exp(v.y), exp(v.z))
+
+// Air and haze on the way from `p` to the sun, in metres at the ground.
+fn _on_the_way(p, sun: vec3, step_size: f32, steps: int, s: AirSettings) -> vec2 {
+	var air: f32 = 0.0
+	var haze: f32 = 0.0
+	for j in 0..steps {
+		let h = max(seen.long(p+sun*((f32(j)+0.5)*step_size))-s.radius, 0.0)
+		air += exp(-h/s.air_high)*step_size
+		haze += exp(-h/s.haze_high)*step_size
+	}
+	return vec2(air, haze)
+}
+
+// The light that comes from `way` to an eye `high` metres over the ground, before the colour of the sun.
+fn light(s: AirSettings, sun_way, look: vec3, high: f32, steps, sun_steps: int) -> vec3 {
+	let top = s.radius+s.shell
+	let d = _way(look)
+	let sun = _way(sun_way)
+	let o = vec3(0.0, s.radius+max(high, 1.0), 0.0)
+	let out = _ball(o, d, top)
+	if out.far<=0.0 { return vec3(0.0, 0.0, 0.0) }
+	let land = _ball(o, d, s.radius)
+	let end: f32 = land.near>0.0 ? min(out.far, land.near) : out.far
+	let step_size = end/f32(max(steps, 1))
+	let by_air = vec3(0.000005802, 0.000013558, 0.0000331)*s.air
+	let by_haze = 0.000003996*s.haze
+	var air: f32 = 0.0
+	var haze: f32 = 0.0
+	var from_air = vec3(0.0, 0.0, 0.0)
+	var from_haze = vec3(0.0, 0.0, 0.0)
+	let ones = vec3(1.0, 1.0, 1.0)
+	for i in 0..steps {
+		let p = o+d*((f32(i)+0.5)*step_size)
+		let h = max(seen.long(p)-s.radius, 0.0)
+		let thin_air: f32 = exp(-h/s.air_high)
+		let thin_haze: f32 = exp(-h/s.haze_high)
+		air += thin_air*step_size*0.5
+		haze += thin_haze*step_size*0.5
+		if _ball(p, sun, s.radius).near<=0.0 {
+			let far = max(_ball(p, sun, top).far, 0.0)/f32(max(sun_steps, 1))
+			let there = _on_the_way(p, sun, far, sun_steps, s)
+			let gone = by_air*(air+there.x)+ones*(by_haze*1.1*(haze+there.y))
+			let left = _exp3(vec3(0.0-gone.x, 0.0-gone.y, 0.0-gone.z))
+			from_air += left*(thin_air*step_size)
+			from_haze += left*(thin_haze*step_size)
+		}
+		air += thin_air*step_size*0.5
+		haze += thin_haze*step_size*0.5
+	}
+	let along = seen.dotted(d, sun)
+	let g: f32 = 0.76
+	let forward = (1.0-g*g)/(12.566371*pow(max(1.0+g*g-2.0*g*along, 0.001), 1.5))
+	var c = _times(from_air, by_air)*(0.0596831*(1.0+along*along))+_times(from_haze, s.tint*by_haze)*forward
+	if land.near>0.0&&(s.ground.x>0.0||s.ground.y>0.0||s.ground.z>0.0) {
+		let lit = max(seen.dotted(_way(o+d*land.near), sun), 0.0)
+		if lit>0.0 {
+			let foot = vec3(0.0, s.radius+1.0, 0.0)
+			let there = _on_the_way(foot, sun, max(_ball(foot, sun, top).far, 0.0)/8.0, 8, s)
+			let to_sun = by_air*there.x+ones*(by_haze*1.1*there.y)
+			let to_eye = by_air*air+ones*(by_haze*1.1*haze)
+			let left = _exp3(vec3(0.0-to_sun.x-to_eye.x, 0.0-to_sun.y-to_eye.y, 0.0-to_sun.z-to_eye.z))
+			c += _times(s.ground, left)*(0.3183099*lit)
+		}
+	}
+	return c*s.sun
+}
+
+value struct AirSteps { air, clouds, sun, rays: int }
+
+fn steps_of(quality: int) -> AirSteps {
+	if quality<=0 { return AirSteps { air: 0, clouds: 0, sun: 0, rays: 0 } }
+	if quality==1 { return AirSteps { air: 8, clouds: 24, sun: 3, rays: 8 } }
+	if quality==2 { return AirSteps { air: 12, clouds: 48, sun: 4, rays: 16 } }
+	return AirSteps { air: 20, clouds: 96, sun: 6, rays: 32 }
+}
+
+// The numbers of the pass
+
+const ROWS = 28 // of the pass
+const GRID = 512 // cells of the map of shafts along a side
+
+// What a frame has besides `SeenFrame`.
+value struct AirFrame {
+	near_view: mat4 // the view from the eye, or the whole one again
+	seconds: f64
+	drifted, jitter: vec2 // metres that the air has moved
+	quality: int // after the limit of the device
+	is_near, has_drifted, rays: bool
+}
+
+// What the pass does: whether it needs the map of shafts and the small picture of clouds.
+value struct AirPlan {
+	middle: vec2 // of the map
+	span: f32
+	steps: int // to the sun
+	shafts, deck, smooth: bool
+}
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+fn _drift(at: AirFrame, wind, scale: f32) -> f32 {
+	let seconds = abs(at.seconds)<1.0/0.0 ? at.seconds : 0.0
+	return f32(fmod(seconds*f64(wind), f64(scale)*65536.0))
+}
+
+fn _back(v, scale: f32) -> f32 = abs(v)<1.0/0.0 ? -fmodf(v, scale*65536.0) : 0.0
+
+fn _flag(on: bool) -> f32 = on ? 1.0 : 0.0
+
+fn _fourth(m: mat4, x, y: f32) -> mat4 {
+	let a = m[0]
+	let b = m[1]
+	let c = m[2]
+	let d = m[3]
+	return mat4(vec4(a.x-x*a.w, a.y-y*a.w, a.z, a.w), vec4(b.x-x*b.w, b.y-y*b.w, b.z, b.w), vec4(c.x-x*c.w, c.y-y*c.w, c.z, c.w), vec4(d.x-x*d.w, d.y-y*d.w, d.z, d.w))
+}
+
+fn rows_of(from: AirSettings, f: seen.SeenFrame, at: AirFrame, out: [vec4]) -> AirPlan {
+	var s = within_limits(from)
+	s.rays = at.rays
+	let steps = steps_of(at.quality)
+	let sun = seen.unit(f.sun)
+	// Bound numbers during long sessions: they start again only after 65536 cells of weather.
+	let dx: f32 = at.has_drifted ? _back(at.drifted.x, s.scale) : _drift(at, s.wind_x, s.scale)
+	let dz: f32 = at.has_drifted ? _back(at.drifted.y, s.scale) : _drift(at, s.wind_z, s.scale)
+	let power = seen.power(f)
+	let lit = f.sun_colour*power
+	// A picture without the jitter of the camera needs ways without it, and depth is read where the jitter has put it.
+	let fine = abs(at.jitter.x)<1.0/0.0&&abs(at.jitter.y)<1.0/0.0
+	let jx: f32 = fine ? at.jitter.x : 0.0
+	let jy: f32 = fine ? at.jitter.y : 0.0
+	let view = _fourth(at.near_view, jx, jy)
+	let origin = at.is_near ? f.eye : vec3(0.0, 0.0, 0.0)
+	let back = places.inverse(view)
+	for i in 0..4 {
+		out[i] = back[i]
+		out[4+i] = f.shadow[i]
+	}
+	out[8] = seen.shape(f)
+	out[9] = vec4(s.metre, s.sea, jx*0.5, jy*0.5)
+	out[10] = seen.row(sun, s.forward)
+	out[11] = seen.row(lit, 0.0)
+	out[12] = vec4(s.air, s.haze, s.sun, 0.0)
+	let cover: f32 = s.clouds ? s.cover : 0.0
+	out[13] = vec4(s.base, s.thick, s.scale, cover)
+	out[14] = vec4(dx, dz, s.loss, s.mist)
+	out[15] = vec4(f32(steps.air), f32(steps.clouds), f32(steps.sun), f32(steps.rays))
+	out[16] = vec4(_flag(s.rays), s.reach, _flag(f.has_shadow), 0.0)
+	let sky = bodies(s, sun)
+	// A clock for twinkling that starts again, so that 32 bits do.
+	let clock = f32(fmod(abs(at.seconds)<1.0/0.0 ? max(at.seconds, 0.0) : 0.0, 3600.0))
+	out[17] = seen.row(sky.across, origin.x)
+	out[18] = seen.row(sky.along, origin.y)
+	out[19] = seen.row(sky.pole, origin.z)
+	out[20] = seen.row(sky.moon, sky.wide)
+	// 0 under a bright sun above the horizon, 1 at night. A dimmed sun that stays up as moonlight counts as night too.
+	let bright = seen.within((0.2126*f.sun_colour.x+0.7152*f.sun_colour.y+0.0722*f.sun_colour.z)*power, 0.0, 1.0)
+	let t = seen.within((sun.y+0.1)/0.15, 0.0, 1.0)
+	let night = 1.0-t*t*(3.0-2.0*t)*bright
+	out[21] = vec4(sky.lit, s.moon_light, night, _flag(s.has_moon))
+	out[22] = vec4(s.stars, s.crowd, s.milky, s.twinkle)
+	out[23] = vec4(s.glow, clock, _flag(s.has_stars), night)
+	out[24] = vec4(0.0, 0.0, 0.0, 0.0)
+	out[25] = vec4(s.radius, s.radius+s.shell, s.air_high, s.haze_high)
+	out[26] = seen.row(s.tint, 0.0)
+	out[27] = seen.row(s.ground, 0.0)
+	// Below the clouds rays of light that go one way share a place at their underside. What gets through is kept for places that move with the
+	// air, whatever the eye, the clock and the picture.
+	let high = f.eye.y*s.metre-s.sea
+	let size = long(f.wide)*long(f.tall)
+	let has_clouds = s.clouds&&s.cover>0.0&&s.loss>0.0
+	let shafts = s.rays&&has_clouds&&s.mist>0.0&&sun.y>0.02&&high<s.base&&s.base+s.thick-high<50000.0*sun.y&&size>=786432
+	let up = (s.base-high)/sun.y
+	let middle = vec2(f.eye.x*s.metre+sun.x*up+dx, f.eye.z*s.metre+sun.z*up+dz)
+	// The last row of a view with perspective is the way ahead. Views to the ground, flat ones and small pictures do without a pass for clouds.
+	let ahead = vec3(view[0].w, view[1].w, view[2].w)
+	let far = seen.long(ahead)
+	let sees = far>0.5&&ahead.y>-0.06*far
+	// Clouds under the moon cost light marches with the sun below the horizon too, so they get their pass in pictures of medium size.
+	let least = night>0.99&&s.has_moon&&sky.moon.y>0.0 ? 307200 : 786432
+	return AirPlan {
+		middle, span: 512.0*(s.scale/64.0), steps: steps.sun, shafts, deck: sees&&high<s.base&&has_clouds&&size>=least,
+		smooth: sun.y>0.08&&night<=0.00001
+	}
+}
+
+// Where the map of shafts is made again for `to`: whole cells, so that it does not shimmer.
+fn on_grid(to: vec2, span: f32) -> vec2 {
+	let cell = span/512.0
+	let x: f32 = math.round(to.x/cell)
+	let y: f32 = math.round(to.y/cell)
+	return vec2(cell*x, cell*y)
+}
+
+test "limits" {
+	var s = usual()
+	s.thick = 0.0
+	s.cover = 2.0
+	s.loss = 0.0/0.0
+	s.air_high = 1.0/0.0
+	let r = within_limits(s)
+	assert r.thick==100.0&&r.cover==1.0&&r.air_high==8000.0
+	assert abs(r.loss-0.003)<0.0000001
+}
+
+test "a full moon is opposite to the sun" {
+	var s = usual()
+	s.phase = 0.5
+	s.moon_tilt = 0.0
+	let sun = seen.unit(vec3(0.2, -0.4, -1.0))
+	let b = bodies(s, sun)
+	assert b.lit>0.9999&&b.moon.y>0.0&&seen.dotted(b.moon, sun)<-0.6
+}
+
+test "the zenith is blue and the horizon pale" {
+	let sun = vec3(0.3, 0.8, 0.2)
+	let up = light(usual(), sun, _up(), 1.0, 16, 4)
+	let far = light(usual(), sun, vec3(0.0, 0.02, -1.0), 1.0, 16, 4)
+	assert up.z>up.y&&up.y>up.x&&up.x>0.0
+	assert far.x/far.z>up.x/up.z
+}

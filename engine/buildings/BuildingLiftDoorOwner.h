@@ -13,6 +13,7 @@
 #include <cmath>
 #include <compare>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -37,6 +38,23 @@ struct BuildingLiftDoorPose {
 };
 
 class BuildingLiftDoorOwner {
+private:
+    struct Door {
+        BuildingLiftDoorIds ids;
+        uint32_t feature=0,floor=0;
+        float x0=0,x1=0,frontZ=0,width=0,depth=0;
+        int64_t yMm=0;
+        Vec3 origin{};
+        uint32_t yaw=0;
+        bool open=false;
+        uint64_t revision=0;
+    };
+    // Leaves are numbered door by door, left before right.
+    static auto answers(world::SpatialWorld& spatial,const std::vector<Door*>& list,const std::function<void(int32_t)>& changed){
+        return rules::inWorld(spatial,[&list](int32_t i){const auto& two=list[size_t(i/2)]->ids;return i%2?two.right:two.left;},
+            [&list](int32_t i,int32_t){const auto both=leafBounds(*list[size_t(i/2)]);return i%2?both.second:both.first;},
+            [&changed](int32_t what,int32_t a,int32_t){if(what==rules::LeafChange)changed(a);return int64_t(0);});
+    }
 public:
     bool attach(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                 const BuildingStructureGraph& graph,
@@ -92,24 +110,14 @@ public:
             if(spatial.colliders().contains(id))return fail("Landing door collider ID occupied");
         // Register closed leaves; open landing doors are absent from
         // SpatialWorld. Roll back ALL new colliders on any failure.
-        std::vector<uint32_t> added;
-        for(auto& [key,door]:staged){
-            (void)key;
-            if(door.open)continue;
-            const auto bounds=leafBounds(door);
-            if(!spatial.add({door.ids.left,bounds.first})){
-                rollback(spatial,added);return fail("Could not register left lift door");
-            }
-            added.push_back(door.ids.left);
-            if(!spatial.add({door.ids.right,bounds.second})){
-                rollback(spatial,added);return fail("Could not register right lift door");
-            }
-            added.push_back(door.ids.right);
-            if(navmesh){
-                markBuildingNavCollisionChanged(*navmesh,bounds.first);
-                markBuildingNavCollisionChanged(*navmesh,bounds.second);
-            }
-        }
+        std::vector<Door*> list;
+        std::vector<uint8_t> open;
+        for(auto& [key,door]:staged){(void)key;list.push_back(&door);open.push_back(door.open);}
+        const std::function<void(int32_t)> none=[](int32_t){};
+        const auto put=answers(spatial,list,none);
+        if(const auto refused=rules::holdLeaves(open,2,rules::asker(put));refused>=0)
+            return fail(refused%2?"Could not register right lift door":"Could not register left lift door");
+        for(const auto* door:list)if(!door->open)mark(navmesh,*door);
         entries_=std::move(staged);
         if(error)error->clear();
         return true;
@@ -120,38 +128,22 @@ public:
     // navmesh revision. Scene integration marks all navigation dirty.
     bool synchronize(world::SpatialWorld& spatial,nav::Mesh* navmesh,
                      const std::map<uint32_t,BuildingLiftController>& controllers) {
+        std::vector<Door*> list;
+        std::vector<uint8_t> open,now;
+        std::vector<uint64_t> revisions;
         for(auto& [key,door]:entries_){
-            auto it=controllers.find(key.feature);
+            const auto it=controllers.find(key.feature);
             if(it==controllers.end())return false;
-            const auto& lift=it->second;
-            const bool open=lift.readyAt(key.floor);
-            const auto bounds=leafBounds(door);
-            const auto a=spatial.colliders().find(door.ids.left);
-            const auto b=spatial.colliders().find(door.ids.right);
-            if(door.open){
-                if(a!=spatial.colliders().end()||b!=spatial.colliders().end())return false;
-            }else if(a==spatial.colliders().end()||b==spatial.colliders().end()||
-                     !sameBounds(a->second.bounds,bounds.first)||
-                     !sameBounds(b->second.bounds,bounds.second))return false;
-            if(open==door.open)continue;
-            if(open){
-                spatial.remove(door.ids.left);
-                spatial.remove(door.ids.right);
-            }else{
-                if(!spatial.add({door.ids.left,bounds.first}))return false;
-                if(!spatial.add({door.ids.right,bounds.second})){
-                    spatial.remove(door.ids.left);
-                    return false;
-                }
-            }
-            door.open=open;
-            door.revision=lift.snapshot().revision;
-            if(navmesh){
-                markBuildingNavCollisionChanged(*navmesh,bounds.first);
-                markBuildingNavCollisionChanged(*navmesh,bounds.second);
-            }
+            list.push_back(&door);open.push_back(door.open);now.push_back(it->second.readyAt(key.floor));
+            revisions.push_back(it->second.snapshot().revision);
         }
-        return true;
+        const std::function<void(int32_t)> changed=[&](int32_t i){
+            auto& door=*list[size_t(i)];
+            door.open=now[size_t(i)]!=0;door.revision=revisions[size_t(i)];
+            mark(navmesh,door);
+        };
+        const auto moves=answers(spatial,list,changed);
+        return rules::swapLandings(open,now,rules::asker(moves));
     }
 
     bool openAt(uint32_t feature,uint32_t floor)const {
@@ -192,51 +184,22 @@ public:
         for(const auto& [key,door]:entries_){
             (void)key;
             if(door.open)continue;
-            const auto b=leafBounds(door);
             spatial.remove(door.ids.left);
             spatial.remove(door.ids.right);
-            if(navmesh){
-                markBuildingNavCollisionChanged(*navmesh,b.first);
-                markBuildingNavCollisionChanged(*navmesh,b.second);
-            }
+            mark(navmesh,door);
         }
         entries_.clear();
     }
 private:
-    static bool sameBounds(const world::Bounds& a,const world::Bounds& b){
-        return a.min.x==b.min.x&&a.min.y==b.min.y&&a.min.z==b.min.z&&
-               a.max.x==b.max.x&&a.max.y==b.max.y&&a.max.z==b.max.z;
-    }
-    struct Door {
-        BuildingLiftDoorIds ids;
-        uint32_t feature=0,floor=0;
-        float x0=0,x1=0,frontZ=0,width=0,depth=0;
-        int64_t yMm=0;
-        Vec3 origin{};
-        uint32_t yaw=0;
-        bool open=false;
-        uint64_t revision=0;
-    };
-    static void rollback(world::SpatialWorld& spatial,
-                         const std::vector<uint32_t>& ids) {
-        for(const auto id:ids)spatial.remove(id);
+    static void mark(nav::Mesh* navmesh,const Door& door){
+        if(!navmesh)return;
+        const auto both=leafBounds(door);
+        markBuildingNavCollisionChanged(*navmesh,both.first);
+        markBuildingNavCollisionChanged(*navmesh,both.second);
     }
     static std::pair<world::Bounds,world::Bounds> leafBounds(const Door& door){
-        const float mid=(door.x0+door.x1)*0.5f;
-        const float z=door.frontZ-0.06f;
-        const float h=2.3f;
-        const auto p=[&](float x,float y,float zz){
-            return buildingLocalToWorld(x,y,zz,door.width,door.depth,
-                                        door.origin,door.yaw);
-        };
-        const float y=float(door.yMm)/1000.f;
-        const auto l0=p(door.x0,y,z),l1=p(mid,y+h,z+0.12f);
-        const auto r0=p(mid,y,z),r1=p(door.x1,y+h,z+0.12f);
-        auto box=[](Vec3 a,Vec3 b)->world::Bounds{
-            return {{fxMin(a.x,b.x),fxMin(a.y,b.y),fxMin(a.z,b.z)},
-                    {fxMax(a.x,b.x),fxMax(a.y,b.y),fxMax(a.z,b.z)}};
-        };
-        return {box(l0,l1),box(r0,r1)};
+        return buildingLiftDoorHalves(door.x0,door.x1,door.frontZ,door.yMm,
+                                      door.width,door.depth,door.origin,door.yaw);
     }
     std::map<BuildingLiftDoorKey,Door> entries_;
 };

@@ -1,0 +1,279 @@
+// Lab: snow and what presses on it, on a flat map or on planets.
+use archive
+use climate_chunks as chunks
+use climate_grid as cells
+use ecs
+use ecs_world
+use game/num
+use game/planet_snow_world as ps
+use game/surface
+use game/vec
+use nature_parts as parts
+use nature_prints as flat
+use nature_world as nw
+use nature_tornadoes as tornadoes
+use real
+use snow_prints as prints
+use space
+use world_saves as saves
+
+fn _w(a: archive.Archive) -> long = archive.wide(a, 0, 8)
+fn _u(a: archive.Archive) -> long = archive.wide(a, 0, 4)
+fn _s(a: archive.Archive) -> int = archive.signed(a, 0, 4)
+fn _f(a: archive.Archive) -> bool = archive.flag(a, false)
+fn _n(a: archive.Archive) -> num.Num = archive.number(a, num.zero())
+fn _e(a: archive.Archive) -> ecs.Entity = archive.entity(a, ecs.nobody())
+fn _v(a: archive.Archive) -> vec.V3 {
+	let x = _n(a)
+	let y = _n(a)
+	return vec.V3 { x, y, z: _n(a) }
+}
+fn _vo(o: archive.Archive, v: vec.V3) { for n in [v.x, v.y, v.z] { archive.number(o, n) } }
+
+struct Lab {
+	n: parts.Nature[num.Num]
+	p: ps.Snow
+	t: prints.Prints
+	s: surface.Surface
+	o: nw.Options[num.Num]
+	seeds: [ps.Seed]
+	rules, press: [u32]
+	rate: long
+	planet, tracks: bool
+}
+
+fn _site(o: archive.Archive, s: prints.Site) {
+	archive.entity(o, s.column)
+	archive.wide(o, s.u, 2)
+	archive.wide(o, s.v, 2)
+}
+fn _load(a: archive.Archive) -> prints.Load {
+	let column = _e(a)
+	let u = int(archive.wide(a, 0, 2))
+	let v = int(archive.wide(a, 0, 2))
+	let tick = archive.unsigned(a, 0)
+	let force = archive.unsigned(a, 0)
+	let area = archive.unsigned(a, 0)
+	return prints.Load { site: prints.Site { column, u, v }, tick, force, area, on: _f(a) }
+}
+
+fn _parts(l: Lab) -> [saves.Part] {
+	let out: [saves.Part] = []
+	if l.planet { for p in ps.saved(l.p) { push(out, p) } } else {
+		for p in parts.parts(l.n, nw.kept(l.o)) { push(out, p) }
+	}
+	if l.tracks { for p in prints.parts(l.t) { push(out, p) } }
+	return out
+}
+fn _save(l: Lab, o: archive.Archive) {
+	for p in _parts(l) {
+		let a = archive.writer()
+		p.go(a)
+		archive.text(o, p.name)
+		archive.count(o, len(a.data), 1)
+		for v in a.data { push(o.data, v) }
+	}
+}
+fn _fits(l: Lab) -> bool {
+	if l.planet&&!ps.fits(l.p, l.s, l.seeds, l.rules) { return false }
+	if !l.planet&&!nw.sound_snow(l.n, l.rules) { return false }
+	if !l.tracks { return true }
+	return l.planet ? ps.tracks_fit(l.p, l.t, l.s, l.press, l.rate) : flat.fits(l.n, l.t, l.press, l.rate)
+}
+fn _key(a: archive.Archive) -> ps.Key {
+	let body = archive.text(a, "")
+	let face = _s(a)
+	let x = _s(a)
+	return ps.Key { body, face, x, y: _s(a) }
+}
+
+fn _weather(a: archive.Archive, o: archive.Archive, at: ps.Spot, now: u64) -> ps.Weather? {
+	// what C++ was asked, in the same order
+	archive.text(o, at.key.body)
+	for n in [at.key.face, at.key.x, at.key.y, at.body, at.cell] { archive.signed(o, n, 4) }
+	_vo(o, at.ground)
+	_vo(o, at.up)
+	if !_f(a) { return none }
+	let tick = archive.unsigned(a, 0)
+	let snowfall = _n(a)
+	let warm = _n(a)
+	let freezes = _n(a)
+	return ps.Weather { key: at.key, tick, snowfall, warm, freezes, wind: _v(a) }
+}
+
+fn _op(l: Lab, a: archive.Archive, o: archive.Archive) -> int! {
+	let what = int(archive.wide(a, 0, 1))
+	if what==1 { // a tick
+		let now = archive.unsigned(a, 0)
+		if l.planet {
+			if let r = ps.tick(l.p, l.s, now, (at, t) => _weather(a, o, at, t)) {
+				archive.flag(o, true)
+				for n in [r.before, r.after, r.taken, r.refused, r.melted, r.moved, long(len(r.moves))] { archive.wide(o, n, 8) }
+				for m in r.moves {
+					archive.entity(o, m.from)
+					archive.entity(o, m.to)
+					archive.wide(o, m.water, 8)
+				}
+			} else { archive.flag(o, false) }
+		} else {
+			nw.wake(l.n)
+			nw.climate_tick(l.n, false, false)?
+		}
+	} else if what==2 { // press
+		let now = archive.unsigned(a, 0)
+		if l.planet { archive.flag(o, ps.press(l.p, l.t, l.s, now)) } else {
+			match flat.tick(l.n, l.t, now) {
+				ok(v) => { archive.flag(o, true) }
+				err(e) => { archive.flag(o, false) }
+			}
+		}
+	} else if what==3 { _save(l, o) }
+	else if what==4 {
+		let who = ecs_world.create(l.n.w.entities)
+		ecs_world.put(l.t.load, who, prints.no_load())
+		archive.entity(o, who)
+	} else if what==5 {
+		let now = archive.unsigned(a, 0)
+		let slots: [ecs.Entity] = []
+		for _ in 0.._s(a) { push(slots, _e(a)) }
+		let loads: [prints.Load] = []
+		for _ in 0.._s(a) { push(loads, _load(a)) }
+		archive.flag(o, prints.publish(l.t, now, slots, loads))
+	} else if what==6 {
+		let e = _e(a)
+		l.t.load.data[ecs_world.row(l.t.load, e)] = _load(a)
+	} else if what==7 {
+		let name = archive.text(a, "")
+		let at = _v(a)
+		if l.planet {
+			if let f = ps.site_at(l.p, l.t, l.s, name, at) {
+				archive.flag(o, true)
+				_site(o, f.site)
+				archive.wide(o, f.u, 4)
+				archive.wide(o, f.v, 4)
+				archive.wide(o, prints.depth(l.t, f.site), 4)
+			} else { archive.flag(o, false) }
+			archive.number(o, ps.relief(l.p, l.t, l.s, name, at))
+		} else if let s = flat.site_at(l.n, l.t, space.Three { x: at.x, y: at.y, z: at.z }) {
+			archive.flag(o, true)
+			_site(o, s)
+			archive.wide(o, prints.depth(l.t, s), 4)
+		} else { archive.flag(o, false) }
+	} else if what==8 {
+		let e = _e(a)
+		let list = [_u(a), _u(a), _u(a), _u(a)]
+		let force = _w(a)
+		let area = _w(a)
+		let out = prints.footprint(l.press, e, list[0], list[1], list[2], list[3], force, area, archive.unsigned(a, 0))
+		archive.count(o, len(out), 1)
+		for v in out {
+			_site(o, v.site)
+			archive.unsigned(o, v.force)
+			archive.unsigned(o, v.area)
+		}
+	} else if what==9 { ecs_world.destroy(l.n.w, _e(a)) }
+	else if what==10 { // a save with changes
+		let name = archive.text(a, "")
+		let n = archive.count(a, 0, 1)
+		let bytes = a.data[a.at..a.at+n]
+		a.at += n
+		for p in _parts(l) {
+			if p.name!=name { continue }
+			let before = archive.writer()
+			p.go(before)
+			let r = archive.reader(bytes)
+			p.go(r)
+			let good = r.ok&&archive.left(r)==0&&_fits(l)
+			archive.flag(o, good)
+			if !good {
+				let again = archive.reader(before.data)
+				p.go(again)
+				assert again.ok&&archive.left(again)==0
+			}
+		}
+	} else if what==11 {
+		if let s = ps.seen(l.p, l.s, _e(a)) {
+			archive.flag(o, true)
+			_vo(o, s.spot.ground)
+			_vo(o, s.spot.up)
+			_vo(o, s.top)
+			for n in [s.water, s.depth, s.density, s.melted] { archive.number(o, n) }
+			for n in [s.area, s.volume, s.lost] { archive.wide(o, n, 8) }
+			archive.unsigned(o, s.tick)
+		} else { archive.flag(o, false) }
+	} else if what==12 { archive.wide(o, ps.area(l.s, _key(a))??0, 8) }
+	else if what==13 {
+		let at = ps.Spot { key: _key(a), body: 0, cell: 0, ground: vec.new_v3(), up: vec.new_v3() }
+		let now = archive.unsigned(a, 0)
+		let k = _key(a)
+		let from = _e(a)
+		if let w = ps.mapped(l.p, at, now, k, from, _v(a)) {
+			archive.flag(o, true)
+			for n in [w.snowfall, w.warm, w.freezes] { archive.number(o, n) }
+		} else { archive.flag(o, false) }
+	} else { fail("op") }
+	return 0
+}
+
+fn _run(bytes: [u8], o: archive.Archive) -> int! {
+	let a = archive.reader(bytes)
+	let z = num.zero()
+	let n = parts.nature(ecs_world.world(), z)
+	let s = surface.Surface { bodies: [], start_body: 0, w: 0, h: 0, corners: [], tab: none }
+	let l = Lab { n, p: ps.snow_on(n), t: prints.prints(n.w), s, o: nw.options(z), seeds: [], rules: array(9, 0), press: array(7, 0), rate: 0, planet: _f(a), tracks: false }
+	l.rate = _u(a)
+	for i in 0..9 { l.rules[i] = _u(a) }
+	for i in 0..7 { l.press[i] = _u(a) }
+	let nature = _f(a)
+	if nature {
+		let x0 = _s(a)
+		let z0 = _s(a)
+		let wide = _s(a)
+		let deep = _s(a)
+		l.o.grid = cells.ClimateGrid { x0, z0, wide, deep, side: _s(a) }
+		l.o.seed = archive.unsigned(a, 0)
+		l.o.warm = _n(a)
+		l.o.snow = !l.planet
+		l.o.chunk = _s(a)
+		if l.o.chunk>0 { push(l.o.anchors, chunks.ClimateAnchor { x: real.bits(_n(a)), y: real.bits(_n(a)), z: real.bits(_n(a)), radius: real.bits(_n(a)) }) }
+		l.o.snow_rules = l.rules[..]
+		nw.begin(n, l.o, l.rate)?
+	}
+	if l.planet {
+		for _ in 0.._s(a) {
+			let id = archive.text(a, "")
+			let kind = surface.body_kind_of(_s(a))
+			let radius = _n(a)
+			push(s.bodies, surface.BodyDef { id, kind, radius, face_size: _s(a), sea_level: z, orbit_altitude: num.of(10), parent: -1, orbit_radius: z, orbit_period: z, orbit_phase: z, pos: vec.new_v3(), row_base: 0, corner_base: 0 })
+		}
+		surface.surface_build(s)
+		for i in 0..len(s.corners) { s.corners[i] = archive.signed(a, 0, 2) }
+		for _ in 0.._s(a) {
+			let key = _key(a)
+			let water = _n(a)
+			push(l.seeds, ps.Seed { key, water, depth: _n(a) })
+		}
+		let good = ps.begin(l.p, s, l.seeds, l.rules)
+		archive.flag(o, good)
+		if !good { return 0 }
+	}
+	let begun = l.planet ? ps.begin_tracks(l.p, l.t, s, l.press, l.rate) : flat.begin(n, l.t, l.press, l.rate)
+	l.press[6] = l.rate
+	match begun {
+		ok(v) => { l.tracks = true }
+		err(e) => {}
+	}
+	archive.flag(o, l.tracks)
+	while a.at<len(bytes) { _op(l, a, o)? }
+	if !a.ok { fail("lab: data") }
+	return 0
+}
+
+@export(nemi_fdg_lab_prints) fn lab_prints(bytes: [u8]) -> [u8] {
+	let out = archive.writer()
+	match _run(bytes, out) {
+		ok(v) => { return out.data }
+		err(e) => { archive.text(out, "error: "+str(e)) }
+	}
+	return out.data
+}

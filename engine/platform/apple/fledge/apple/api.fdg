@@ -1,0 +1,325 @@
+// Written by bind.py from head.fdg and messages.txt. Do not edit.
+use objc
+
+link "api.c"
+
+struct Pair {
+	x: f64
+	y: f64
+}
+
+struct Rect {
+	x: f64
+	y: f64
+	width: f64
+	height: f64
+}
+
+extern fn _constant(name: str) -> ptr = "nemi_apple_constant"
+// an object that a framework has under a name, nil when this system does not have it
+fn constant(name: str) -> objc.id { return objc.borrow(_constant(name)) }
+// a function with one number that only some of the systems have, -1 without it
+extern fn ask(name: str, a: int) -> int = "nemi_apple_ask"
+extern fn is_desktop() -> bool = "nemi_apple_is_desktop"
+extern fn keep_place(of: objc.id) = "nemi_apple_keep_place"
+// the method of the class above `of`
+extern fn above(o, of: objc.id, s: ptr) = "nemi_apple_super"
+extern fn above_yes(o, of: objc.id, s: ptr) -> bool = "nemi_apple_super_yes"
+extern fn above_pair(o, of: objc.id, s: ptr, x, y: f64) = "nemi_apple_super_pair"
+extern fn above_bool(o, of: objc.id, s: ptr, v: bool) = "nemi_apple_super_bool"
+// an object that lives as long as `o`
+extern fn attach(o: objc.id, name: ptr, value: objc.id) = "nemi_apple_attach"
+extern fn _attached(o: objc.id, name: ptr) -> ptr = "nemi_apple_attached"
+fn attached(o: objc.id, name: ptr) -> objc.id { return objc.take(_attached(o, name)) }
+extern fn copy(to: ptr, from: [u8], n: long) = "nemi_apple_copy"
+extern fn null(p: ptr) -> bool = "nemi_apple_null"
+extern fn no_planes() -> ptr = "nemi_apple_nothing"
+// the paths of a kind of folder of the user
+extern fn _folders(kind, whose: long, full: bool) -> ptr = "NSSearchPathForDirectoriesInDomains"
+fn folders(kind: long) -> objc.id { return objc.take(_folders(kind, 1, true)) }
+extern fn frame_rate(o: objc.id, least, most, wished: f32) = "nemi_apple_rate"
+extern fn start_phone(argc: int, argv: ptr, of: objc.id) -> int = "nemi_apple_main"
+extern fn _class_of(o: objc.id) -> ptr = "object_getClass"
+fn class_of(o: objc.id) -> objc.id { return objc.borrow(_class_of(o)) }
+extern fn answer(block: ptr, value: long) = "nemi_apple_answer"
+extern fn set_http(host: ptr) = "nemi_apple_set_http"
+extern fn http_redirects(call: long) -> bool = "nemi_apple_http_redirects"
+extern fn http_accepts(call: long, status: int, size: long) -> bool = "nemi_apple_http_accepts"
+extern fn http_header(call: long, name: str, name_size: long, value: str, value_size: long) = "nemi_apple_http_header"
+extern fn http_body(call: long, bytes: ptr, size: long) -> bool = "nemi_apple_http_body"
+extern fn http_ended(call, error: long, text: str, text_size: long) = "nemi_apple_http_ended"
+extern fn set_plugins(host: ptr) = "nemi_apple_set_plugins"
+extern fn plugin_answered(call: long, ok: bool, text: str, size: long) = "nemi_apple_plugin_answered"
+extern fn _plugin_call(plugin, method, args, reply: objc.id) -> ptr = "nemi_apple_plugin_call"
+fn plugin_call(plugin, method, args, reply: objc.id) -> objc.id { return objc.take(_plugin_call(plugin, method, args, reply)) }
+extern fn _claim(o: objc.id, name: ptr) -> ptr = "nemi_apple_claim"
+fn claim(o: objc.id, name: ptr) -> objc.id { return objc.own(_claim(o, name)) }
+fn utf8_text(data: objc.id) -> str { return objc.text(new_text(objc.cls("NSString"), data, 4)) } // NSUTF8StringEncoding
+// matrices go to `row` from `at` on, column by column
+extern fn transform(o: objc.id, row: [f32], at: int) = "nemi_apple_transform"
+extern fn projection(o: objc.id, orientation: long, width, height, near, far: f64, row: [f32], at: int) = "nemi_apple_projection"
+extern fn picture_place(o: objc.id, orientation: long, width, height: f64, six: [f32]) = "nemi_apple_picture_place"
+extern fn point(o: objc.id, name: ptr, row: [f32], at: int) = "nemi_apple_point"
+extern fn _anchor(of: objc.id, place: [f32]) -> ptr = "nemi_apple_anchor"
+fn anchor(of: objc.id, place: [f32]) -> objc.id { return objc.own(_anchor(of, place)) }
+extern fn outline(geometry: objc.id, row: [f32], at, most: int) -> int = "nemi_apple_outline"
+extern fn lock(picture: ptr, planes: bool, format: long, sizes: [int]) -> bool = "nemi_apple_lock"
+extern fn unlock(picture: ptr) = "nemi_apple_unlock"
+extern fn pixels(picture: ptr, planes: bool, plane: int) -> ptr = "nemi_apple_pixels"
+extern fn count(o: objc.id) -> long = "nemi_apple_count"
+extern fn _at(o: objc.id, a0: long) -> ptr = "nemi_apple_at"
+fn at(o: objc.id, a0: long) -> objc.id { return objc.take(_at(o, a0)) }
+extern fn _list() -> ptr = "nemi_apple_list"
+fn list() -> objc.id { return objc.take(_list()) }
+extern fn add(o: objc.id, a0: objc.id) = "nemi_apple_add"
+extern fn _value_of(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_value_of"
+fn value_of(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_value_of(o, a0)) }
+extern fn _dictionary_of(a0: objc.id, a1: objc.id) -> ptr = "nemi_apple_dictionary_of"
+fn dictionary_of(a0: objc.id, a1: objc.id) -> objc.id { return objc.take(_dictionary_of(a0, a1)) }
+extern fn utf8(o: objc.id, a0: long) -> long = "nemi_apple_utf8"
+extern fn length(o: objc.id) -> long = "nemi_apple_length"
+extern fn unit(o: objc.id, a0: long) -> int = "nemi_apple_unit"
+extern fn _joined(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_joined"
+fn joined(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_joined(o, a0)) }
+extern fn path_exists(o: objc.id, a0: objc.id) -> bool = "nemi_apple_path_exists"
+extern fn _data(a0: ptr, a1: long) -> ptr = "nemi_apple_data"
+fn data(a0: ptr, a1: long) -> objc.id { return objc.take(_data(a0, a1)) }
+extern fn _url(a0: objc.id) -> ptr = "nemi_apple_url"
+fn url(a0: objc.id) -> objc.id { return objc.take(_url(a0)) }
+extern fn is_file(o: objc.id) -> bool = "nemi_apple_is_file"
+extern fn _application() -> ptr = "nemi_apple_application"
+fn application() -> objc.id { return objc.take(_application()) }
+extern fn set_policy(o: objc.id, a0: long) -> bool = "nemi_apple_set_policy"
+extern fn set_menu(o: objc.id, a0: objc.id) = "nemi_apple_set_menu"
+extern fn set_submenu(o: objc.id, a0: objc.id) = "nemi_apple_set_submenu"
+extern fn _new_menu_item(o: objc.id, a0: objc.id, a1: ptr, a2: objc.id) -> ptr = "nemi_apple_new_menu_item"
+fn new_menu_item(o: objc.id, a0: objc.id, a1: ptr, a2: objc.id) -> objc.id { return objc.own(_new_menu_item(o, a0, a1, a2)) }
+extern fn add_item(o: objc.id, a0: objc.id) = "nemi_apple_add_item"
+extern fn set_delegate(o: objc.id, a0: objc.id) = "nemi_apple_set_delegate"
+extern fn activate(o: objc.id, a0: bool) = "nemi_apple_activate"
+extern fn is_active(o: objc.id) -> bool = "nemi_apple_is_active"
+extern fn register_defaults(o: objc.id, a0: objc.id) = "nemi_apple_register_defaults"
+extern fn open_url(o: objc.id, a0: objc.id) -> bool = "nemi_apple_open_url"
+extern fn _begin_activity(o: objc.id, a0: long, a1: objc.id) -> ptr = "nemi_apple_begin_activity"
+fn begin_activity(o: objc.id, a0: long, a1: objc.id) -> objc.id { return objc.take(_begin_activity(o, a0, a1)) }
+extern fn end_activity(o: objc.id, a0: objc.id) = "nemi_apple_end_activity"
+extern fn _timer(a0: f64, a1: objc.id, a2: ptr, a3: objc.id, a4: bool) -> ptr = "nemi_apple_timer"
+fn timer(a0: f64, a1: objc.id, a2: ptr, a3: objc.id, a4: bool) -> objc.id { return objc.take(_timer(a0, a1, a2, a3, a4)) }
+extern fn add_timer(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_apple_add_timer"
+extern fn _new_window(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: long, a5: long, a6: bool) -> ptr = "nemi_apple_new_window"
+fn new_window(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: long, a5: long, a6: bool) -> objc.id { return objc.own(_new_window(o, a0, a1, a2, a3, a4, a5, a6)) }
+extern fn _new_view(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64) -> ptr = "nemi_apple_new_view"
+fn new_view(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64) -> objc.id { return objc.own(_new_view(o, a0, a1, a2, a3)) }
+extern fn _new_area(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: long, a5: objc.id, a6: objc.id) -> ptr = "nemi_apple_new_area"
+fn new_area(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: long, a5: objc.id, a6: objc.id) -> objc.id { return objc.own(_new_area(o, a0, a1, a2, a3, a4, a5, a6)) }
+extern fn add_area(o: objc.id, a0: objc.id) = "nemi_apple_add_area"
+extern fn first_front(o: objc.id) = "nemi_apple_first_front"
+extern fn center(o: objc.id) = "nemi_apple_center"
+extern fn hide() = "nemi_apple_hide"
+extern fn unhide() = "nemi_apple_unhide"
+extern fn set_least_size(o: objc.id, a0: f64, a1: f64) = "nemi_apple_set_least_size"
+extern fn set_aspect(o: objc.id, a0: f64, a1: f64) = "nemi_apple_set_aspect"
+extern fn set_behavior(o: objc.id, a0: long) = "nemi_apple_set_behavior"
+extern fn set_title(o: objc.id, a0: objc.id) = "nemi_apple_set_title"
+extern fn set_released(o: objc.id, a0: bool) = "nemi_apple_set_released"
+extern fn set_moves(o: objc.id, a0: bool) = "nemi_apple_set_moves"
+extern fn set_background(o: objc.id, a0: objc.id) = "nemi_apple_set_background"
+extern fn _color(a0: f64, a1: f64, a2: f64, a3: f64) -> ptr = "nemi_apple_color"
+fn color(a0: f64, a1: f64, a2: f64, a3: f64) -> objc.id { return objc.take(_color(a0, a1, a2, a3)) }
+extern fn set_view(o: objc.id, a0: objc.id) = "nemi_apple_set_view"
+extern fn _content_view(o: objc.id) -> ptr = "nemi_apple_content_view"
+fn content_view(o: objc.id) -> objc.id { return objc.take(_content_view(o)) }
+extern fn frame(o: objc.id) -> Rect = "nemi_apple_frame"
+extern fn visible_frame(o: objc.id) -> Rect = "nemi_apple_visible_frame"
+extern fn bounds(o: objc.id) -> Rect = "nemi_apple_bounds"
+extern fn set_origin(o: objc.id, a0: f64, a1: f64) = "nemi_apple_set_origin"
+extern fn set_frame(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: bool) = "nemi_apple_set_frame"
+extern fn order_back(o: objc.id, a0: objc.id) = "nemi_apple_order_back"
+extern fn order_front(o: objc.id, a0: objc.id) = "nemi_apple_order_front"
+extern fn make_first(o: objc.id, a0: objc.id) -> bool = "nemi_apple_make_first"
+extern fn toggle_fullscreen(o: objc.id, a0: objc.id) = "nemi_apple_toggle_fullscreen"
+extern fn style(o: objc.id) -> long = "nemi_apple_style"
+extern fn is_miniaturized(o: objc.id) -> bool = "nemi_apple_is_miniaturized"
+extern fn is_visible(o: objc.id) -> bool = "nemi_apple_is_visible"
+extern fn _window_of(o: objc.id) -> ptr = "nemi_apple_window_of"
+fn window_of(o: objc.id) -> objc.id { return objc.take(_window_of(o)) }
+extern fn _screen_of(o: objc.id) -> ptr = "nemi_apple_screen_of"
+fn screen_of(o: objc.id) -> objc.id { return objc.take(_screen_of(o)) }
+extern fn scale_of(o: objc.id) -> f64 = "nemi_apple_scale_of"
+extern fn _layer_of(o: objc.id) -> ptr = "nemi_apple_layer_of"
+fn layer_of(o: objc.id) -> objc.id { return objc.take(_layer_of(o)) }
+extern fn set_layer_scale(o: objc.id, a0: f64) = "nemi_apple_set_layer_scale"
+extern fn set_wants_layer(o: objc.id, a0: bool) = "nemi_apple_set_wants_layer"
+extern fn set_redraw(o: objc.id, a0: long) = "nemi_apple_set_redraw"
+extern fn set_sync(o: objc.id, a0: bool) = "nemi_apple_set_sync"
+extern fn safe_insets(o: objc.id) -> Rect = "nemi_apple_safe_insets"
+extern fn add_cursor_area(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: objc.id) = "nemi_apple_add_cursor_area"
+extern fn renew_cursors(o: objc.id, a0: objc.id) = "nemi_apple_renew_cursors"
+extern fn place_of(o: objc.id) -> Pair = "nemi_apple_place_of"
+extern fn place_in(o: objc.id, a0: f64, a1: f64, a2: objc.id) -> Pair = "nemi_apple_place_in"
+extern fn flags(o: objc.id) -> long = "nemi_apple_flags"
+extern fn delta_x(o: objc.id) -> f64 = "nemi_apple_delta_x"
+extern fn delta_y(o: objc.id) -> f64 = "nemi_apple_delta_y"
+extern fn scroll_x(o: objc.id) -> f64 = "nemi_apple_scroll_x"
+extern fn scroll_y(o: objc.id) -> f64 = "nemi_apple_scroll_y"
+extern fn is_precise(o: objc.id) -> bool = "nemi_apple_is_precise"
+extern fn magnification(o: objc.id) -> f64 = "nemi_apple_magnification"
+extern fn key_code(o: objc.id) -> int = "nemi_apple_key_code"
+extern fn is_repeat(o: objc.id) -> bool = "nemi_apple_is_repeat"
+extern fn _characters(o: objc.id) -> ptr = "nemi_apple_characters"
+fn characters(o: objc.id) -> objc.id { return objc.take(_characters(o)) }
+extern fn _new_bitmap(o: objc.id, a0: ptr, a1: long, a2: long, a3: long, a4: long, a5: bool, a6: bool, a7: objc.id, a8: long, a9: long, a10: long) -> ptr = "nemi_apple_new_bitmap"
+fn new_bitmap(o: objc.id, a0: ptr, a1: long, a2: long, a3: long, a4: long, a5: bool, a6: bool, a7: objc.id, a8: long, a9: long, a10: long) -> objc.id { return objc.own(_new_bitmap(o, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10)) }
+extern fn bitmap_data(o: objc.id) -> ptr = "nemi_apple_bitmap_data"
+extern fn _new_image(o: objc.id, a0: f64, a1: f64) -> ptr = "nemi_apple_new_image"
+fn new_image(o: objc.id, a0: f64, a1: f64) -> objc.id { return objc.own(_new_image(o, a0, a1)) }
+extern fn add_picture(o: objc.id, a0: objc.id) = "nemi_apple_add_picture"
+extern fn _new_cursor(o: objc.id, a0: objc.id, a1: f64, a2: f64) -> ptr = "nemi_apple_new_cursor"
+fn new_cursor(o: objc.id, a0: objc.id, a1: f64, a2: f64) -> objc.id { return objc.own(_new_cursor(o, a0, a1, a2)) }
+extern fn _text_of_kind(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_text_of_kind"
+fn text_of_kind(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_text_of_kind(o, a0)) }
+extern fn clear(o: objc.id) -> long = "nemi_apple_clear"
+extern fn set_text(o: objc.id, a0: objc.id, a1: objc.id) -> bool = "nemi_apple_set_text"
+extern fn set_data(o: objc.id, a0: objc.id, a1: objc.id) -> bool = "nemi_apple_set_data"
+extern fn is_speaking(o: objc.id) -> bool = "nemi_apple_is_speaking"
+extern fn stop_speaking(o: objc.id, a0: long) -> bool = "nemi_apple_stop_speaking"
+extern fn _utterance(a0: objc.id) -> ptr = "nemi_apple_utterance"
+fn utterance(a0: objc.id) -> objc.id { return objc.take(_utterance(a0)) }
+extern fn _voice(a0: objc.id) -> ptr = "nemi_apple_voice"
+fn voice(a0: objc.id) -> objc.id { return objc.take(_voice(a0)) }
+extern fn set_voice(o: objc.id, a0: objc.id) = "nemi_apple_set_voice"
+extern fn speak(o: objc.id, a0: objc.id) = "nemi_apple_speak"
+extern fn voice_over(o: objc.id) -> bool = "nemi_apple_voice_over"
+extern fn allowed(a0: objc.id) -> long = "nemi_apple_allowed"
+extern fn ask_for(a0: objc.id, a1: objc.id) = "nemi_apple_ask_for"
+extern fn is_pressed(o: objc.id) -> bool = "nemi_apple_is_pressed"
+extern fn value(o: objc.id) -> f32 = "nemi_apple_value"
+extern fn _name_of(o: objc.id) -> ptr = "nemi_apple_name_of"
+fn name_of(o: objc.id) -> objc.id { return objc.take(_name_of(o)) }
+extern fn _new_phone_window(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_new_phone_window"
+fn new_phone_window(o: objc.id, a0: objc.id) -> objc.id { return objc.own(_new_phone_window(o, a0)) }
+extern fn _new_recognizer(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_apple_new_recognizer"
+fn new_recognizer(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.own(_new_recognizer(o, a0, a1)) }
+extern fn add_recognizer(o: objc.id, a0: objc.id) = "nemi_apple_add_recognizer"
+extern fn set_scrolls(o: objc.id, a0: long) = "nemi_apple_set_scrolls"
+extern fn set_touches(o: objc.id, a0: objc.id) = "nemi_apple_set_touches"
+extern fn set_many_touches(o: objc.id, a0: bool) = "nemi_apple_set_many_touches"
+extern fn set_content_scale(o: objc.id, a0: f64) = "nemi_apple_set_content_scale"
+extern fn native_scale(o: objc.id) -> f64 = "nemi_apple_native_scale"
+extern fn place_of_touch(o: objc.id, a0: objc.id) -> Pair = "nemi_apple_place_of_touch"
+extern fn moved_by(o: objc.id, a0: objc.id) -> Pair = "nemi_apple_moved_by"
+extern fn set_moved_by(o: objc.id, a0: f64, a1: f64, a2: objc.id) = "nemi_apple_set_moved_by"
+extern fn touch_type(o: objc.id) -> long = "nemi_apple_touch_type"
+extern fn buttons(o: objc.id) -> long = "nemi_apple_buttons"
+extern fn hid_code(o: objc.id) -> long = "nemi_apple_hid_code"
+extern fn is_first(o: objc.id) -> bool = "nemi_apple_is_first"
+extern fn become_first(o: objc.id) -> bool = "nemi_apple_become_first"
+extern fn resign_first(o: objc.id) -> bool = "nemi_apple_resign_first"
+extern fn observe(o: objc.id, a0: objc.id, a1: ptr, a2: objc.id, a3: objc.id) = "nemi_apple_observe"
+extern fn rect_of(o: objc.id) -> Rect = "nemi_apple_rect_of"
+extern fn rect_from(o: objc.id, a0: f64, a1: f64, a2: f64, a3: f64, a4: objc.id) -> Rect = "nemi_apple_rect_from"
+extern fn _display_link(a0: objc.id, a1: ptr) -> ptr = "nemi_apple_display_link"
+fn display_link(a0: objc.id, a1: ptr) -> objc.id { return objc.take(_display_link(a0, a1)) }
+extern fn add_link(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_apple_add_link"
+extern fn set_paused(o: objc.id, a0: bool) = "nemi_apple_set_paused"
+extern fn layout_now(o: objc.id) = "nemi_apple_layout_now"
+extern fn set_scene(o: objc.id, a0: objc.id) = "nemi_apple_set_scene"
+extern fn set_root(o: objc.id, a0: objc.id) = "nemi_apple_set_root"
+extern fn show_window(o: objc.id) = "nemi_apple_show_window"
+extern fn later(o: objc.id, a0: ptr, a1: objc.id, a2: bool) = "nemi_apple_later"
+extern fn answers(o: objc.id, a0: ptr) -> bool = "nemi_apple_answers"
+extern fn _number_of(a0: bool) -> ptr = "nemi_apple_number_of"
+fn number_of(a0: bool) -> objc.id { return objc.take(_number_of(a0)) }
+extern fn put(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_apple_put"
+extern fn open_in_place(o: objc.id) -> bool = "nemi_apple_open_in_place"
+extern fn give_url(o: objc.id, a0: objc.id, a1: objc.id, a2: objc.id) -> bool = "nemi_apple_give_url"
+extern fn give_activity(o: objc.id, a0: objc.id, a1: objc.id, a2: objc.id) -> bool = "nemi_apple_give_activity"
+extern fn open_outside(o: objc.id, a0: objc.id, a1: objc.id, a2: objc.id) = "nemi_apple_open_outside"
+extern fn paste(o: objc.id, a0: objc.id) = "nemi_apple_paste"
+extern fn paste_data(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_apple_paste_data"
+extern fn contains(o: objc.id, a0: objc.id) -> bool = "nemi_apple_contains"
+extern fn set_only(o: objc.id, a0: bool) = "nemi_apple_set_only"
+extern fn set_shutdown(o: objc.id, a0: bool) = "nemi_apple_set_shutdown"
+extern fn start_engine(o: objc.id, a0: ptr) -> bool = "nemi_apple_start_engine"
+extern fn _new_engine(o: objc.id, a0: ptr) -> ptr = "nemi_apple_new_engine"
+fn new_engine(o: objc.id, a0: ptr) -> objc.id { return objc.own(_new_engine(o, a0)) }
+extern fn _engine_for(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_engine_for"
+fn engine_for(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_engine_for(o, a0)) }
+extern fn _new_parameter(o: objc.id, a0: objc.id, a1: f32) -> ptr = "nemi_apple_new_parameter"
+fn new_parameter(o: objc.id, a0: objc.id, a1: f32) -> objc.id { return objc.own(_new_parameter(o, a0, a1)) }
+extern fn _new_change(o: objc.id, a0: objc.id, a1: f32, a2: f64) -> ptr = "nemi_apple_new_change"
+fn new_change(o: objc.id, a0: objc.id, a1: f32, a2: f64) -> objc.id { return objc.own(_new_change(o, a0, a1, a2)) }
+extern fn _new_event(o: objc.id, a0: objc.id, a1: objc.id, a2: f64, a3: f64) -> ptr = "nemi_apple_new_event"
+fn new_event(o: objc.id, a0: objc.id, a1: objc.id, a2: f64, a3: f64) -> objc.id { return objc.own(_new_event(o, a0, a1, a2, a3)) }
+extern fn _new_pattern(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> ptr = "nemi_apple_new_pattern"
+fn new_pattern(o: objc.id, a0: objc.id, a1: objc.id, a2: ptr) -> objc.id { return objc.own(_new_pattern(o, a0, a1, a2)) }
+extern fn _looped_player(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_apple_looped_player"
+fn looped_player(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.take(_looped_player(o, a0, a1)) }
+extern fn _player_of(o: objc.id, a0: objc.id, a1: ptr) -> ptr = "nemi_apple_player_of"
+fn player_of(o: objc.id, a0: objc.id, a1: ptr) -> objc.id { return objc.take(_player_of(o, a0, a1)) }
+extern fn set_loop(o: objc.id, a0: bool) = "nemi_apple_set_loop"
+extern fn play(o: objc.id, a0: f64, a1: ptr) -> bool = "nemi_apple_play"
+extern fn stop_player(o: objc.id, a0: f64, a1: ptr) -> bool = "nemi_apple_stop_player"
+extern fn change(o: objc.id, a0: objc.id, a1: f64, a2: ptr) -> bool = "nemi_apple_change"
+extern fn has_haptics(o: objc.id) -> bool = "nemi_apple_has_haptics"
+extern fn end_engine(o: objc.id, a0: objc.id) = "nemi_apple_end_engine"
+extern fn _request(a0: objc.id, a1: long, a2: f64) -> ptr = "nemi_apple_request"
+fn request(a0: objc.id, a1: long, a2: f64) -> objc.id { return objc.take(_request(a0, a1, a2)) }
+extern fn set_method(o: objc.id, a0: objc.id) = "nemi_apple_set_method"
+extern fn set_header(o: objc.id, a0: objc.id, a1: objc.id) = "nemi_apple_set_header"
+extern fn set_body(o: objc.id, a0: objc.id) = "nemi_apple_set_body"
+extern fn set_cookies(o: objc.id, a0: bool) = "nemi_apple_set_cookies"
+extern fn set_credentials(o: objc.id, a0: objc.id) = "nemi_apple_set_credentials"
+extern fn set_cache(o: objc.id, a0: objc.id) = "nemi_apple_set_cache"
+extern fn set_most_time(o: objc.id, a0: f64) = "nemi_apple_set_most_time"
+extern fn _session(a0: objc.id, a1: objc.id, a2: objc.id) -> ptr = "nemi_apple_session"
+fn session(a0: objc.id, a1: objc.id, a2: objc.id) -> objc.id { return objc.take(_session(a0, a1, a2)) }
+extern fn _data_task(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_data_task"
+fn data_task(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_data_task(o, a0)) }
+extern fn set_note(o: objc.id, a0: objc.id) = "nemi_apple_set_note"
+extern fn _note(o: objc.id) -> ptr = "nemi_apple_note"
+fn note(o: objc.id) -> objc.id { return objc.take(_note(o)) }
+extern fn as_number(o: objc.id) -> long = "nemi_apple_as_number"
+extern fn expected(o: objc.id) -> long = "nemi_apple_expected"
+extern fn status(o: objc.id) -> long = "nemi_apple_status"
+extern fn _header(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_header"
+fn header(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_header(o, a0)) }
+extern fn bytes(o: objc.id) -> ptr = "nemi_apple_bytes"
+extern fn error_code(o: objc.id) -> long = "nemi_apple_error_code"
+extern fn cancel(o: objc.id) = "nemi_apple_cancel"
+extern fn _info(o: objc.id, a0: objc.id) -> ptr = "nemi_apple_info"
+fn info(o: objc.id, a0: objc.id) -> objc.id { return objc.take(_info(o, a0)) }
+extern fn conforms(o: objc.id, a0: ptr) -> bool = "nemi_apple_conforms"
+extern fn _new_object(o: objc.id) -> ptr = "nemi_apple_new_object"
+fn new_object(o: objc.id) -> objc.id { return objc.own(_new_object(o)) }
+extern fn _of_json(a0: objc.id, a1: long, a2: ptr) -> ptr = "nemi_apple_of_json"
+fn of_json(a0: objc.id, a1: long, a2: ptr) -> objc.id { return objc.take(_of_json(a0, a1, a2)) }
+extern fn _json(a0: objc.id, a1: long, a2: ptr) -> ptr = "nemi_apple_json"
+fn json(a0: objc.id, a1: long, a2: ptr) -> objc.id { return objc.take(_json(a0, a1, a2)) }
+extern fn _long_of(a0: long) -> ptr = "nemi_apple_long_of"
+fn long_of(a0: long) -> objc.id { return objc.take(_long_of(a0)) }
+extern fn is_key(o: objc.id) -> bool = "nemi_apple_is_key"
+extern fn _new_text(o: objc.id, a0: objc.id, a1: long) -> ptr = "nemi_apple_new_text"
+fn new_text(o: objc.id, a0: objc.id, a1: long) -> objc.id { return objc.own(_new_text(o, a0, a1)) }
+extern fn is_supported(o: objc.id) -> bool = "nemi_apple_is_supported"
+extern fn can_see(o: objc.id, a0: long) -> bool = "nemi_apple_can_see"
+extern fn set_seen(o: objc.id, a0: long) = "nemi_apple_set_seen"
+extern fn set_planes(o: objc.id, a0: long) = "nemi_apple_set_planes"
+extern fn set_light(o: objc.id, a0: bool) = "nemi_apple_set_light"
+extern fn run_session(o: objc.id, a0: objc.id, a1: long) = "nemi_apple_run_session"
+extern fn add_anchor(o: objc.id, a0: objc.id) = "nemi_apple_add_anchor"
+extern fn remove_anchor(o: objc.id, a0: objc.id) = "nemi_apple_remove_anchor"
+extern fn taken_at(o: objc.id) -> f64 = "nemi_apple_taken_at"
+extern fn tracking(o: objc.id) -> long = "nemi_apple_tracking"
+extern fn brightness(o: objc.id) -> f64 = "nemi_apple_brightness"
+extern fn warmth(o: objc.id) -> f64 = "nemi_apple_warmth"
+extern fn picture(o: objc.id) -> ptr = "nemi_apple_picture"
+extern fn depth_map(o: objc.id) -> ptr = "nemi_apple_depth_map"
+extern fn sureness(o: objc.id) -> ptr = "nemi_apple_sureness"
+extern fn alignment(o: objc.id) -> long = "nemi_apple_alignment"
+extern fn class_of_plane(o: objc.id) -> long = "nemi_apple_class_of_plane"
+extern fn wide(o: objc.id) -> f32 = "nemi_apple_wide"
+extern fn high(o: objc.id) -> f32 = "nemi_apple_high"
+extern fn is_tracked(o: objc.id) -> bool = "nemi_apple_is_tracked"
+extern fn orientation(o: objc.id) -> long = "nemi_apple_orientation"
+extern fn remove(o: objc.id, a0: objc.id) = "nemi_apple_remove"

@@ -1,0 +1,215 @@
+// Small rules between the system and the game: typed text, addresses and paths, pictures of the window, which GPU a Linux laptop should
+// use, how a window comes to the screen, what fingers and keys are still held, how much memory there is.
+// GPU-TWIN: exempt — a few numbers and texts; pictures are only for tests and the pointer of the mouse.
+// SIMD: exempt — as above; the rows of pictures are plain loops that the C compiler widens.
+
+const _ENTER = 38 // Key in Platform.h
+
+const _TAB = 39
+
+const _BACKSPACE = 40
+
+// A sign as its number, a key as minus its own. Signs that are cut off, and control characters, are left out.
+fn typed(text: str) -> [int] {
+	let out: [int] = []
+	let n = len(text)
+	var i = 0
+	while i<n {
+		var c = text[i]
+		i += 1
+		var more = c>=0xf0 ? 3 : c>=0xe0 ? 2 : c>=0xc0 ? 1 : 0
+		if more>0 { c = c&(0x3f>>more) }
+		while more>0&&i<n&&(text[i]&0xc0)==0x80 {
+			c = c<<6|text[i]&0x3f
+			i += 1
+			more -= 1
+		}
+		if more>0 { continue }
+		if c==10||c==13 { push(out, -_ENTER) } else if c==8 { push(out, -_BACKSPACE) } else if c==9 { push(out, -_TAB) } else if c>=32&&c!=127 { push(out, c) }
+	}
+	return out
+}
+
+// Only web pages and mails are opened outside, and only addresses without control characters.
+fn may_open(url: str) -> bool {
+	if !(starts_with(url, "https://")||starts_with(url, "http://")||starts_with(url, "mailto:")) { return false }
+	for c in url { if c<32||c==127 { return false } }
+	return true
+}
+
+// A file of the content by its name: inside of it, without a way out.
+fn is_inside(path: str) -> bool {
+	if path==""||path[0]=='/' { return false }
+	for i in 0..len(path) {
+		let c = path[i]
+		if c==0||c==':'||c=='\\'||c=='.'&&i+1<len(path)&&path[i+1]=='.' { return false }
+	}
+	return true
+}
+
+// The name of the file in the content if `path` is a whole path below `root`, "" if not.
+fn below(path, root: str) -> str {
+	let n = len(root)
+	if n==0||len(path)<=n+1||!(path[n]=='/'||path[n]=='\\')||path[0..n]!=root { return "" }
+	return replace(path[n+1..len(path)], "\\", "/")
+}
+
+// A path from the start of a disk stays, others are below the content.
+fn whole(path, root: str) -> str = path!=""&&(path[0]=='/'||contains(path, ":")) ? path : root+"/"+path
+
+// Where a file of the content may be, the best place first. `hosted` and `own` have the files of engine/.
+fn places(path, root, hosted, own: str) -> [str] {
+	let out = [root+"/"+path]
+	if starts_with(path, "engine/") {
+		let rest = path[7..len(path)]
+		if hosted!="" { push(out, hosted+"/"+rest) }
+		if own!="" { push(out, own+"/"+rest) }
+	}
+	push(out, path)
+	return out
+}
+
+// How long a frame counts, so that a stop of the program does not make things jump. `last` below 0: the first frame.
+fn frame_time(now, last: f64, fixed: bool) -> f64 {
+	if fixed||last<0.0 { return 1.0/60.0 }
+	return min(max(now-last, 0.0), 0.25)
+}
+
+// The colours of a picture for a PPM file, whose first row is the upper one.
+fn picture(rgba: [u8], width, height: int, upward: bool, out: [u8]) {
+	for y in 0..height {
+		let from = (upward ? height-1-y : y)*width*4
+		let to = y*width*3
+		for x in 0..width {
+			out[to+x*3] = rgba[from+x*4]
+			out[to+x*3+1] = rgba[from+x*4+1]
+			out[to+x*3+2] = rgba[from+x*4+2]
+		}
+	}
+}
+
+// A pointer of the mouse as systems take it: blue, green, red and how much it covers, the colours times that.
+fn pointer(rgba, out: [u8], count: int) {
+	for i in 0..count {
+		let a = int(rgba[i*4+3])
+		let r = (int(rgba[i*4])*a+127)/255
+		let g = (int(rgba[i*4+1])*a+127)/255
+		let b = (int(rgba[i*4+2])*a+127)/255
+		out[i*4] = b
+		out[i*4+1] = g
+		out[i*4+2] = r
+		out[i*4+3] = rgba[i*4+3]
+	}
+}
+
+fn pointer_fits(width, height, x, y: int) -> bool = width>=1&&height>=1&&width<=256&&height<=256&&x>=0&&y>=0&&x<width&&y<height
+
+// A window that is dragged at an edge or a corner keeps its shape. rect: left, top, right, bottom, changed in place; edge as Windows says
+// it: 1 left, 2 right, 3 top, 4 top left, 5 top right, 6 bottom, 7 bottom left, 8 bottom right. border: what is around the picture.
+fn keep_shape(rect: [int], edge, border_x, border_y: int, aspect: f32) {
+	var w = rect[2]-rect[0]-border_x
+	var h = rect[3]-rect[1]-border_y
+	if edge==3||edge==6 { w = int(f32(h)*aspect) } else { h = int(f32(w)/aspect) }
+	if edge==3||edge==4||edge==5 { rect[1] = rect[3]-h-border_y } else { rect[3] = rect[1]+h+border_y }
+	if edge==1||edge==4||edge==7 { rect[0] = rect[2]-w-border_x } else { rect[2] = rect[0]+w+border_x }
+}
+
+fn _on(flag: str) -> bool = flag!=""&&flag!="0"
+
+// How the window opens: 0 as the active one, 1 without the focus, 2 in the background. `agent`: a program or a test started it.
+fn presence(background, no_focus: str, agent: bool) -> int {
+	if _on(background) { return 2 }
+	return _on(no_focus) ? 1 : no_focus!="" ? 0 : agent ? 1 : 0
+}
+
+// Do the variables that agents and tests set say so?
+fn is_agent(flags: [str]) -> bool {
+	for f in flags { if _on(f)&&f!="false" { return true } }
+	return false
+}
+
+fn asked_presence(argument: str) -> int = argument=="--no-focus" ? 1 : argument=="--background" ? 2 : 0
+
+value struct HeldTouch {
+	id: int
+	x: f32
+	y: f32
+}
+
+// A finger that is on the screen; the list has room for one more. How many there are now.
+fn touched(list: [HeldTouch], count: int, touch: HeldTouch) -> int {
+	for i in 0..count {
+		if list[i].id==touch.id {
+			list[i] = touch
+			return count
+		}
+	}
+	list[count] = touch
+	return count+1
+}
+
+fn let_go(list: [HeldTouch], count, id: int) -> int {
+	var n = 0
+	for i in 0..count {
+		if list[i].id!=id {
+			list[n] = list[i]
+			n += 1
+		}
+	}
+	return n
+}
+
+fn pressed(keys: [int], count, key: int) -> int {
+	for i in 0..count { if keys[i]==key { return count } }
+	keys[count] = key
+	return count+1
+}
+
+fn released(keys: [int], count, key: int) -> int {
+	var n = 0
+	for i in 0..count {
+		if keys[i]!=key {
+			keys[n] = keys[i]
+			n += 1
+		}
+	}
+	return n
+}
+
+// Nanoseconds since the game took its input are too many: the system would call it dead.
+fn is_stalled(last, now, most: long) -> bool = last>0&&now-last>=most
+
+// card0 and so on; card0-eDP-1 is where a screen is connected.
+fn is_card(name: str) -> bool {
+	if len(name)<5||!starts_with(name, "card") { return false }
+	for i in 4..len(name) { if name[i]<'0'||name[i]>'9' { return false } }
+	return true
+}
+
+// GpuKind: 0 unknown, 3 a part of the processor, 4 a card. An AMD processor shows a small part of the memory of the computer as its own.
+// One set up with 3 GB or more counts as a card here, so the choice of the system stays.
+fn gpu_kind(address: str, vendor: int, memory: long) -> int {
+	if vendor==0x10de { return 4 }
+	if vendor==0x8086 { return contains(address, ":00:02.") ? 3 : 4 }
+	return vendor==0x1002&&memory!=0 ? (memory>0&&memory<3221225472 ? 3 : 4) : 0
+}
+
+// The variable, its value and the address of the card that OpenGL should use instead of the processor; nothing to leave it as it is.
+fn offload(addresses, drivers: [str], vendors: [int], memory: [long], boot: [bool]) -> [str] {
+	let none_of: [str] = []
+	var first = -1
+	var best = -1
+	for i in 0..len(addresses) {
+		if boot[i]&&first<0 { first = i }
+		if gpu_kind(addresses[i], vendors[i], memory[i])==4&&drivers[i]!=""&&drivers[i]!="vfio-pci"&&(best<0||memory[i]>memory[best]) { best = i }
+	}
+	if first<0||best<0||gpu_kind(addresses[first], vendors[first], memory[first])!=3 { return none_of }
+	if drivers[best]=="nvidia" { return ["__NV_PRIME_RENDER_OFFLOAD", "1", addresses[best]] }
+	return ["DRI_PRIME", "pci-"+replace(replace(addresses[best], ":", "_"), ".", "_"), addresses[best]]
+}
+
+// ThermalState: 0 unknown, 1 as it should be, 2 fair, 3 serious, 4 critical. Android counts from 0 to 6, Apple from 0 to 3.
+fn heat(status: int, android: bool) -> int {
+	if android { return status<0||status>6 ? 0 : status<=1 ? 1 : status<=3 ? status : 4 }
+	return status<0||status>3 ? 0 : status+1
+}

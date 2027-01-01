@@ -1,0 +1,296 @@
+// A graph of an effect that has more than particles: a branch of gas and a field of fire or smoke, each with an output of its own.
+// The branches are taken out here; what is left is a graph of particles (effect_graph.fdg).
+use effect_graph
+use graph_volume as volume
+use json_tree as jt
+use records as rec
+use volume_records as shapes
+
+const _FIELD = "FunctionalVolumeOutput"
+const _CLOUD = "VolumetricParticleOutput"
+
+struct Rows {
+	field, gas, coupling, cloud: rec.Row
+}
+
+// `particles` is the graph without its other branches and `effect` what it means; both NOTHING if no particles are left.
+struct Branches {
+	field, gas, cloud: bool
+	gas_place, gas_wall, cloud_texture: str
+	particles, effect: jt.Tree
+}
+
+fn _items(t: jt.Tree, name: str) -> [jt.Tree] {
+	let v = jt.part(t, name)
+	return v.kind==jt.LIST ? v.items : []
+}
+
+fn _kind(node: jt.Tree) -> str = jt.text_of(node, "type", "")
+
+fn _id(node: jt.Tree) -> str = jt.text_of(node, "id", "")
+
+fn has_field(g: jt.Tree) -> bool = any(_items(g, "nodes"), n => _kind(n)==_FIELD)
+
+fn has_cloud(g: jt.Tree) -> bool = any(_items(g, "nodes"), n => _kind(n)==_CLOUD)
+
+fn _once(t: jt.Tree) -> bool {
+	for i in 0..len(t.names) {
+		if jt.place(t, t.names[i])!=i { return false }
+	}
+	return t.kind==jt.OBJECT
+}
+
+fn _only(t: jt.Tree, names: [str]) -> bool = t.kind==jt.OBJECT&&all(t.names, n => contains(names, n))
+
+fn _is_empty(t: jt.Tree) -> bool = (t.kind==jt.LIST||t.kind==jt.OBJECT)&&len(t.items)==0
+
+// Whether nothing at the root of a graph speaks of particles. Gives the first name that does, or "".
+fn _of_particles(g: jt.Tree) -> str {
+	for i in 0..len(g.names) {
+		if contains(["version", "nodes", "links", "outputs", "metadata", "description"], g.names[i]) { continue }
+		if contains(["parameters", "instanceParameters", "dataInterfaces", "functions", "forceFields"], g.names[i])&&_is_empty(g.items[i]) { continue }
+		return g.names[i]
+	}
+	return ""
+}
+
+fn _position_is_fine(node: jt.Tree) -> bool = !jt.has_name(node, "position")||effect_graph.is_position(jt.part(node, "position"))
+
+// The ids of all nodes by their place, with the size of a graph checked.
+fn _ids(g: jt.Tree) -> {str: int}! {
+	if jt.whole_of(g, "version", 0)!=2||jt.part(g, "nodes").kind!=jt.LIST||jt.part(g, "links").kind!=jt.LIST||jt.part(g, "outputs").kind!=jt.LIST||len(_items(g, "nodes"))>256||len(_items(g, "links"))>512||len(_items(g, "outputs"))>16 { fail("a graph needs version 2, nodes, links and outputs, at most 256, 512 and 16") }
+	var out: {str: int} = {}
+	let nodes = _items(g, "nodes")
+	for i in 0..len(nodes) {
+		let id = _id(nodes[i])
+		if id==""||len(id)>64||has(out, id) { fail("invalid or duplicate node ID") }
+		out[id] = i
+	}
+	return out
+}
+
+fn _place(ids: {str: int}, id: str) -> int = has(ids, id) ? ids[id] : -1
+
+// Takes the field out of a graph: the row gets it, and the rest of the graph is given back.
+fn split_field(g: jt.Tree, to: rec.Row) -> jt.Tree! {
+	if !_once(g) { fail("invalid graph") }
+	let ids = _ids(g)?
+	let nodes = _items(g, "nodes")
+	let mine = filter(nodes, n => _kind(n)==_FIELD)
+	if len(mine)!=1 { fail(len(mine)==0 ? "missing functional output" : "only one functional output in a graph") }
+	let node = mine[0]
+	let id = _id(node)
+	let outputs = map(_items(g, "outputs"), o => o.kind==jt.TEXT ? o.text : "")
+	for i in 0..len(outputs) {
+		if !has(ids, outputs[i])||find(outputs, outputs[i])!=i { fail("invalid or duplicate graph output") }
+	}
+	if !contains(outputs, id) { fail("the functional output must be among the outputs") }
+	for l in _items(g, "links") {
+		let from = jt.text_of(l, "from", "")
+		let to_id = jt.text_of(l, "to", "")
+		if !_once(l)||!has(ids, from)||!has(ids, to_id) { fail("invalid graph link") }
+		if from==id||to_id==id { fail("a functional output has no execution or data ports") }
+	}
+	if !_once(node)||!_only(node, ["id", "type", "properties", "position"])||!_position_is_fine(node) { fail("invalid functional output node") }
+	if len(nodes)==1 {
+		let other = _of_particles(g)
+		if other!="" { fail("unsupported functional graph root property "+other) }
+	} else if len(outputs)==1 { fail("other branches need an output of their own") }
+	shapes.read_field(jt.part(node, "properties"), to)?
+	let rest = jt.with(g, "nodes", jt.list(filter(nodes, n => _id(n)!=id)))
+	return jt.with(rest, "outputs", jt.list(filter(_items(g, "outputs"), o => o.text!=id)))
+}
+
+// The graph with other properties of its field.
+fn with_field_properties(g: jt.Tree, id: str, properties: jt.Tree) -> jt.Tree! {
+	let nodes = copy(_items(g, "nodes"))
+	for i in 0..len(nodes) {
+		if _id(nodes[i])==id&&_kind(nodes[i])==_FIELD&&properties.kind==jt.OBJECT {
+			nodes[i] = jt.with(nodes[i], "properties", properties)
+			let out = jt.with(g, "nodes", jt.list(nodes))
+			split_field(out, rec.row(shapes.field_table()))?
+			return out
+		}
+	}
+	fail("Select a functional output and provide asset properties")
+}
+
+fn _field_node(id: str, field: jt.Tree) -> jt.Tree = jt.object(["id", "type", "properties", "position"], [jt.text(id), jt.text(_FIELD), field, jt.list([jt.literal("160"), jt.literal("160")])])
+
+// A graph of nothing but a field.
+fn graph_of_field(field: jt.Tree) -> jt.Tree = jt.object(["version", "nodes", "links", "outputs"], [jt.literal("2"), jt.list([_field_node("functional", field)]), jt.list([]), jt.list([jt.text("functional")])])
+
+// The graph with one more branch, a field.
+fn with_field(g, field: jt.Tree) -> jt.Tree! {
+	let nodes = _items(g, "nodes")
+	if has_field(g) { fail("the graph has a functional output already") }
+	let ids = map(nodes, _id)
+	var id = "functional"
+	var i = 2
+	while contains(ids, id) {
+		id = "functional_"+str(i)
+		i += 1
+	}
+	let more = jt.with(g, "nodes", jt.added(jt.part(g, "nodes"), _field_node(id, field)))
+	let out = jt.with(more, "outputs", jt.added(jt.part(g, "outputs"), jt.text(id)))
+	split_field(out, rec.row(shapes.field_table()))?
+	return out
+}
+
+// What the nodes of the gas say together, as one document of gas.
+struct _Gas {
+	names: [str] // of the root
+	items: [jt.Tree]
+	settings: jt.Tree
+	sources: [jt.Tree]
+}
+
+fn _put(gas: _Gas, name: str, value: jt.Tree) {
+	push(gas.names, name)
+	push(gas.items, value)
+}
+
+let _settings = ["dimension origin cellSize gravity wind", "", "buoyancy smokeWeight velocityDecay smokeDecay temperatureDecay fuelDecay maxVelocity", "ignition burnRate heatYield smokeYield", "pressureIterations", ""]
+let _root = ["obstacle", "physisWindResponse", "physisGravityBlend", "attachment"]
+let _pushes = ["particleDrag", "particleDeposit"]
+
+fn _add_stage(gas: _Gas, stage: int, node: jt.Tree, rows: Rows) -> ! {
+	let p = jt.part(node, "properties")
+	if stage==1 {
+		let mode = jt.has_name(p, "mode") ? jt.text_of(p, "mode", "") : "continuous"
+		let source = jt.without(jt.without(p, "mode"), "duration")
+		let short = mode=="impulse"
+		if !short&&(mode!="continuous"||jt.has_name(p, "duration")) { fail("VolumeSource: mode must be continuous, or impulse with a duration") }
+		if !short { push(gas.sources, source) } else {
+			if contains(gas.names, "impulse") { fail("one impulse source per volume") }
+			_put(gas, "impulse", source)
+			if jt.has_name(p, "duration") { _put(gas, "impulseSeconds", jt.part(p, "duration")) }
+		}
+		return
+	}
+	if stage==5 {
+		if jt.has_name(p, "lights") { _put(gas, "lights", jt.part(p, "lights")) }
+		_put(gas, "material", jt.without(p, "lights"))
+		return
+	}
+	let mine = split(_settings[stage], " ")
+	let push_names: [str] = []
+	let push_items: [jt.Tree] = []
+	for i in 0..len(p.names) {
+		let name = p.names[i]
+		if contains(mine, name) {
+			push(gas.settings.names, name)
+			push(gas.settings.items, p.items[i])
+		} else if stage==0&&contains(_root, name) { _put(gas, name, p.items[i]) }
+		else if stage==0&&contains(_pushes, name) {
+			push(push_names, name)
+			push(push_items, p.items[i])
+		} else { fail(_kind(node)+": unknown property "+name) }
+	}
+	if stage==0 { rec.read(shapes.coupling_table(), jt.object(push_names, push_items), rows.coupling, 0, "VolumeDomain")? }
+}
+
+// Takes the gas out of a graph: the rows get it, and the rest of the graph is given back.
+fn _split_gas(g: jt.Tree, rows: Rows, out: Branches) -> jt.Tree! {
+	let ids = _ids(g)?
+	let nodes = _items(g, "nodes")
+	let stages = map(nodes, n => volume.stage(_kind(n)))
+	if len(filter(stages, s => s==0))!=1||len(filter(stages, s => s==5))!=1 { fail("a graph with gas needs one VolumeDomain and one VolumeOutput") }
+	for i in 0..len(nodes) {
+		if stages[i]>=0&&(!_only(nodes[i], ["id", "type", "properties", "position"])||jt.part(nodes[i], "properties").kind!=jt.OBJECT||!_position_is_fine(nodes[i])) { fail("invalid volume node "+_id(nodes[i])) }
+	}
+	let next = map(nodes, _n => -1)
+	let before = map(nodes, _n => -1)
+	let links: [jt.Tree] = []
+	for l in _items(g, "links") {
+		let a = _place(ids, jt.text_of(l, "from", ""))
+		let b = _place(ids, jt.text_of(l, "to", ""))
+		if a<0||b<0||a==b { fail("invalid link") }
+		if stages[a]<0&&stages[b]<0 {
+			push(links, l)
+			continue
+		}
+		if !volume.follows(stages[a], stages[b])||!_only(l, ["from", "to"])||next[a]>=0||before[b]>=0 { fail("volume stages require one ordered execution chain, no cross-domain/data links") }
+		next[a] = b
+		before[b] = a
+	}
+	let outputs: [jt.Tree] = []
+	let seen: [str] = []
+	var published = false
+	for o in _items(g, "outputs") {
+		if o.kind!=jt.TEXT||!has(ids, o.text)||contains(seen, o.text) { fail("invalid output") }
+		push(seen, o.text)
+		let stage = stages[ids[o.text]]
+		if stage>=0&&stage!=5 { fail("only VolumeOutput can publish a volume") }
+		if stage==5 { published = true } else { push(outputs, o) }
+	}
+	if !published { fail("VolumeOutput must be listed in outputs") }
+	// A link leads only to a later stage or from a source to a source, so that only sources can go round in a circle, and nothing leads
+	// into a circle.
+	let gas = _Gas { names: [], items: [], settings: jt.object([], []), sources: [] }
+	var at = find(stages, 0)
+	var count = 0
+	while at>=0 {
+		_add_stage(gas, stages[at], nodes[at], rows)?
+		count += 1
+		at = next[at]
+	}
+	if count!=len(filter(stages, s => s>=0)) { fail("disconnected volume nodes") }
+	_put(gas, "simulation", gas.settings)
+	_put(gas, "sources", jt.list(gas.sources))
+	let document = jt.object(gas.names, gas.items)
+	rec.read(shapes.gas_table(), document, rows.gas, 0, "volume")?
+	out.gas = true
+	out.gas_place = jt.text_of(document, "attachment", "world")
+	out.gas_wall = jt.text_of(document, "obstacle", "")
+	if len(nodes)>count {
+		if len(outputs)==0 { fail("particle nodes require a particle output") }
+	} else {
+		let r = rows.coupling
+		if r.f[0]>0.0||r.f[1]>0.0||r.f[2]>0.0||r.f[3]>0.0 { fail("particle volume coupling requires a particle branch") }
+		let other = _of_particles(g)
+		if other!="" { fail("particle-only root property in volume graph: "+other) }
+	}
+	let rest = jt.with(g, "nodes", jt.list(filter(nodes, n => volume.stage(_kind(n))<0)))
+	return jt.with(jt.with(rest, "links", jt.list(links)), "outputs", jt.list(outputs))
+}
+
+// The graph with little clouds as plain sprites; the row and `out` get what the clouds look like.
+fn _split_cloud(g: jt.Tree, rows: Rows, out: Branches) -> jt.Tree! {
+	if !has_cloud(g) { return g }
+	let nodes = copy(_items(g, "nodes"))
+	let mine = filter(range(0, len(nodes)), i => _kind(nodes[i])==_CLOUD)
+	let i = mine[0]
+	let id = _id(nodes[i])
+	if len(mine)!=1||id=="" { fail("one volumetric particle output required") }
+	if jt.whole_of(g, "version", 0)!=2||len(_items(g, "outputs"))!=1||_items(g, "outputs")[0].text!=id { fail("requires graph v2 and exactly one particle output") }
+	if any(_items(g, "links"), l => jt.text_of(l, "to", "")==id&&jt.has_name(l, "toPort")) { fail("material data links not supported yet") }
+	let p = jt.part(nodes[i], "properties")
+	rec.read(shapes.cloud_table(), p, rows.cloud, 0, "properties")?
+	out.cloud = true
+	out.cloud_texture = jt.text_of(p, "densityTexture", "")
+	let look = jt.object(["texture", "blend"], [jt.text("builtin:soft"), jt.text("additive")])
+	nodes[i] = jt.with(jt.with(nodes[i], "type", jt.text("SpriteOutput")), "properties", look)
+	return jt.with(g, "nodes", jt.list(nodes))
+}
+
+fn _named(what: str, t: jt.Tree!) -> jt.Tree! {
+	if let x = t { return x } else e { fail(what+": "+e) }
+}
+
+// All branches of a graph. `overrides` are for the parameters of the particles.
+fn compiled(g, overrides: jt.Tree, rows: Rows) -> Branches! {
+	let out = Branches { field: has_field(g), gas: false, cloud: false, gas_place: "world", gas_wall: "", cloud_texture: "", particles: jt.nothing(), effect: jt.nothing() }
+	var rest = g
+	if out.field { rest = _named("functional graph", split_field(g, rows.field))? }
+	if volume.has_volume(rest) { rest = _named("volume graph", _split_gas(rest, rows, out))? }
+	if (out.field||out.gas)&&len(_items(rest, "nodes"))==0 {
+		if !_is_empty(overrides)||overrides.kind!=jt.OBJECT { fail("a graph without particles has no parameters to override") }
+		return out
+	}
+	out.particles = rest
+	out.effect = effect_graph.effect(_named("volumetric particle output", _split_cloud(rest, rows, out))?, overrides)?
+	return out
+}
+
+fn rows() -> Rows = Rows { field: rec.row(shapes.field_table()), gas: rec.row(shapes.gas_table()), coupling: rec.row(shapes.coupling_table()), cloud: rec.row(shapes.cloud_table()) }

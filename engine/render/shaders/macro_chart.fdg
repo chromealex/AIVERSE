@@ -1,0 +1,57 @@
+// A flat piece of a material of MACRO, some millimetres wide: demos/macro-sand-grass/web draws it to look at the grains.
+
+use macro_grains
+use macro_hit
+use macro_look
+
+struct Chart {
+	metric: vec4 // from here as macro::AnalyticGpuParams
+	detail: vec4
+	keys: uvec4
+	grain: vec4
+	shape: vec4
+	view: vec4
+	pigment: vec4
+	picture: vec4 // width and height in pixels, width in metres, angle of the light
+	base: vec4 // colour; 1: with the grains
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) at: vec2
+}
+
+struct Pixel {
+	@location(0) colour: vec4
+	@builtin(frag_depth) depth: float
+}
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), at: at } }
+
+@fragment
+fn fs_main(corner: Corner, chart: Chart, normals: texture2d, normal_sampler: sampler) -> Pixel {
+	let place = vec3(corner.at*0.5*chart.picture.z*vec2(1.0, chart.picture.y/chart.picture.x), 0.0)
+	var n = vec3(0.0, 0.0, 1.0)
+	var uv = place.xy/chart.metric.xy+0.5
+	let ux = dpdx(uv)
+	let uy = dpdy(uv)
+	let px = dpdx(place)
+	let py = dpdy(place)
+	let light = normalize(vec3(cos(chart.picture.w), sin(chart.picture.w), 0.55))
+	var in_sun = float(1.0)
+	var depth = float(0.5)
+	if chart.base.w>0.5 {
+		let clip = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, -100.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+		let hit = macro_grains.trace_grains(place, n, uv, px, py, ux, uy, chart.view.xyz, true, 0.5, clip, chart.metric, chart.keys, chart.grain, chart.shape, chart.view, light, chart.pigment.z, normals, normal_sampler, vec2(0.0), false, normals, normal_sampler, macro_hit.missed(place, n, uv, 0.5), 0.0)
+		if hit.hit {
+			n = hit.normal
+			uv = hit.uv
+			depth = hit.depth
+		}
+		in_sun = hit.sun_visibility
+	}
+	let base = macro_look.refine_albedo(chart.base.rgb, uv, ux, uy, chart.metric, chart.detail, chart.keys)
+	let lit = base*(0.23+1.35*max(dot(n, light), 0.0)*in_sun)
+	return Pixel { colour: vec4(pow(lit/(1.0+lit), vec3(1.0/2.2)), 1.0), depth: depth }
+}

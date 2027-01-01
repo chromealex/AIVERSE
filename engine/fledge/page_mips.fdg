@@ -1,0 +1,133 @@
+// The mip levels of one page of a virtual texture: 2x2 texels averaged in linear light and with alpha multiplied in, so that neither
+// clear texels nor the curve of sRGB darken an edge.
+use math
+
+const GUESSES = 4096 // of the search for the nearest code
+
+// Bytes of the levels together; 0 for sizes that a page cannot have.
+fn chain_bytes(side, levels: int) -> long {
+	if side<1||side>4096||levels<1||levels>32 { return 0 }
+	var bytes: long = 0
+	var size = side
+	for level in 0..levels {
+		if level>0 {
+			if size==1 { return 0 }
+			size /= 2
+		}
+		bytes += long(size)*long(size)*4
+	}
+	return bytes
+}
+
+// Light of each code of sRGB.
+fn _lights() -> [f64] {
+	let light = array(256, 0.0)
+	for i in 0..256 {
+		let v = f64(i)/255.0
+		light[i] = v<=0.04045 ? v/12.92 : math.pow((v+0.055)/1.055, 2.4)
+	}
+	return light
+}
+
+// For each step of light the first code that is not darker.
+fn _guesses(light: [f64]) -> [int] {
+	let first = array(GUESSES+1, 0)
+	var code = 0
+	for i in 0..GUESSES+1 {
+		while code<255&&light[code]<f64(i)/f64(GUESSES) { code++ }
+		first[i] = code
+	}
+	return first
+}
+
+fn _rounded(x: f64) -> int {
+	let whole = int(x)
+	return min(255, x-f64(whole)>=0.5 ? whole+1 : whole)
+}
+
+fn _nearest(light: [f64], first: [int], x: f64) -> int {
+	let v = min(1.0, max(0.0, x))
+	var code = first[int(v*f64(GUESSES))]
+	while code<255&&light[code]<v { code++ }
+	return code>0&&v-light[code-1]<=light[code]-v ? code-1 : code
+}
+
+// The page itself, side*side RGBA8, is in `out` from `at` on; the other levels get there one behind the other.
+fn build(out: [u8], at, side, levels: int, srgb: bool) {
+	if levels<2 { return }
+	let even = map(range(0, 256), i => f64(i)/255.0)
+	let light = srgb ? _lights() : even
+	let first = srgb ? _guesses(light) : [0]
+	var from = at
+	var size = side
+	for level in 1..levels {
+		let to = from+size*size*4
+		for y in 0..max(1, size/2) {
+			let top = from+y*2*size*4
+			let low = from+min(size-1, y*2+1)*size*4
+			let row = to+y*max(1, size/2)*4
+			if srgb { _light_row(out, top, low, row, size, light, first, even) } else { _even_row(out, top, low, row, size, even) }
+		}
+		from = to
+		size = max(1, size/2)
+	}
+}
+
+fn _light_row(out: [u8], top, low, to, size: int, light: [f64], first: [int], even: [f64]) {
+	for x in 0..max(1, size/2) {
+		let left = x*8
+		let right = min(size-1, x*2+1)*4
+		let a = even[out[top+left+3]]
+		let b = even[out[top+right+3]]
+		let c = even[out[low+left+3]]
+		let d = even[out[low+right+3]]
+		let sum = a+b+c+d
+		for k in 0..3 {
+			let mean = (a*light[out[top+left+k]]+b*light[out[top+right+k]]+c*light[out[low+left+k]]+d*light[out[low+right+k]])/sum
+			out[to+x*4+k] = sum>0.0 ? _nearest(light, first, mean) : 0
+		}
+		out[to+x*4+3] = _rounded(sum*255.0/4.0)
+	}
+}
+
+// Without the curve the mean is a fraction of whole numbers. Only half way between two codes it matters how f64 rounds it.
+fn _even_row(out: [u8], top, low, to, size: int, even: [f64]) {
+	for x in 0..max(1, size/2) {
+		let i = top+x*8
+		let j = top+min(size-1, x*2+1)*4
+		let k = low+x*8
+		let l = low+min(size-1, x*2+1)*4
+		let a: int = out[i+3]
+		let b: int = out[j+3]
+		let c: int = out[k+3]
+		let d: int = out[l+3]
+		let sum = a+b+c+d
+		let at = to+x*4
+		if sum==0 {
+			for n in 0..4 { out[at+n] = 0 }
+			continue
+		}
+		for n in 0..3 {
+			let twice = 2*(a*out[i+n]+b*out[j+n]+c*out[k+n]+d*out[l+n])+sum
+			let code = twice/(2*sum)
+			out[at+n] = code*2*sum==twice ? _half_way(even, a, b, c, d, out[i+n], out[j+n], out[k+n], out[l+n]) : code
+		}
+		out[at+3] = sum%4==2 ? _rounded((even[a]+even[b]+even[c]+even[d])*255.0/4.0) : (sum+2)/4
+	}
+}
+
+fn _half_way(even: [f64], a, b, c, d, p, q, r, s: int) -> int {
+	let mean = (even[a]*even[p]+even[b]*even[q]+even[c]*even[r]+even[d]*even[s])/(even[a]+even[b]+even[c]+even[d])
+	return _rounded(min(1.0, mean)*255.0)
+}
+
+test "a clear texel gives no colour" {
+	let page: [u8] = [200, 100, 0, 255, 0, 0, 0, 0, 200, 100, 0, 255, 0, 0, 0, 0, 0, 0, 0, 0]
+	build(page, 0, 2, 2, true)
+	assert page[16]==200&&page[17]==100&&page[18]==0&&page[19]==128
+}
+
+test "sizes of a chain" {
+	assert chain_bytes(128, 8)==87380
+	assert chain_bytes(128, 9)==0&&chain_bytes(1, 1)==4&&chain_bytes(5, 3)==(25+4+1)*4
+}

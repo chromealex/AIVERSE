@@ -1,0 +1,839 @@
+// The objects of an FBX file with their properties, and the links between them. Files of all versions come out in the form of version 7:
+// what older ones keep inside a model becomes objects of its own.
+use fbx_file
+use fbx_mesh
+use fbx_curve
+use model_draft
+
+enum Kind { unknown, node, mesh, curves, other, light, camera, skin, cluster, morph, channel, shape, points_file, material, texture, layers, video, shader, binding, stack, layer, value, curve, rest }
+
+// Properties have up to four numbers, a whole number and a text.
+struct Prop {
+	kind: int
+	flags: int
+	wide: int // how many numbers it has
+	whole: long
+	x: f64
+	y: f64
+	z: f64
+	w: f64
+	text: str
+}
+
+const NUMBER = 1
+const WHOLE = 2
+const ANIMATED = 1
+const CONNECTED = 2
+const NO_VALUE = 4
+const OWN = 8 // of the user
+
+struct Object {
+	kind: Kind
+	index: int
+	order: int // among the objects of its kind
+	key: str
+	name: str
+	about: str // the sub type
+	props: {str: Prop}
+	base: {str: Prop} // what holds for properties that are not given
+	from: fbx_file.Element?
+	mesh: fbx_mesh.Mesh?
+	shape: fbx_mesh.Shape?
+	curve: fbx_curve.Curve?
+	level: f64 // the first number of a value that no curve gives
+	level_y: f64
+	level_z: f64
+}
+
+struct Link {
+	from: str
+	to: str
+	from_prop: str
+	to_prop: str
+}
+
+struct _Template {
+	type: str
+	about: str
+	props: {str: Prop}
+}
+
+struct Objects {
+	version: int
+	of_text: bool
+	blender: int // 1 for its files of text, 2 for binary ones
+	second: f64 // the ticks of one
+	settings: {str: Prop}
+	all: [Object]
+	places: {str: int} // by key
+	links: [Link]
+	parts: {str: str} // the key of the part of a node, in files before version 7
+	templates: [_Template]
+	counts: {str: int}
+	made: int
+	stacks: {str: int}
+	url: str // where the file was written
+}
+
+let _TYPES: {str: int} = {
+	"Boolean": 3, "bool": 3, "Bool": 3, "Integer": 2, "int": 2, "enum": 2, "Enum": 2, "Visibility": 2, "Visibility Inheritance": 2, "KTime": 2, "Number": 1, "double": 1, "Real": 1, "Float": 1,
+	"Intensity": 1, "Vector": 4, "Vector3D": 4, "Color": 4, "ColorAndAlpha": 4, "ColorRGB": 4, "String": 5, "KString": 5, "object": 5, "DateTime": 5, "Lcl Translation": 4,
+	"Lcl Rotation": 4, "Lcl Scaling": 4, "Distance": 6, "Compound": 7, "Blob": 8, "Reference": 9
+}
+
+let _NODE_PROPS: {str: int} = {
+	"AxisLen": 1, "DefaultAttributeIndex": 1, "Freeze": 1, "GeometricRotation": 1, "GeometricScaling": 1, "GeometricTranslation": 1, "InheritType": 1, "LODBox": 1, "Lcl Rotation": 1,
+	"Lcl Scaling": 1, "Lcl Translation": 1, "LookAtProperty": 1, "MaxDampRangeX": 1, "MaxDampRangeY": 1, "MaxDampRangeZ": 1, "MaxDampStrengthX": 1, "MaxDampStrengthY": 1,
+	"MaxDampStrengthZ": 1, "MinDampRangeX": 1, "MinDampRangeY": 1, "MinDampRangeZ": 1, "MinDampStrengthX": 1, "MinDampStrengthY": 1, "MinDampStrengthZ": 1, "NegativePercentShapeSupport": 1,
+	"PostRotation": 1, "PreRotation": 1, "PreferedAngleX": 1, "PreferedAngleY": 1, "PreferedAngleZ": 1, "QuaternionInterpolate": 1, "RotationActive": 1, "RotationMax": 1,
+	"RotationMaxX": 1, "RotationMaxY": 1, "RotationMaxZ": 1, "RotationMin": 1, "RotationMinX": 1, "RotationMinY": 1, "RotationMinZ": 1, "RotationOffset": 1, "RotationOrder": 1,
+	"RotationPivot": 1, "RotationSpaceForLimitOnly": 1, "RotationStiffnessX": 1, "RotationStiffnessY": 1, "RotationStiffnessZ": 1, "ScalingActive": 1, "ScalingMax": 1, "ScalingMaxX": 1,
+	"ScalingMaxY": 1, "ScalingMaxZ": 1, "ScalingMin": 1, "ScalingMinX": 1, "ScalingMinY": 1, "ScalingMinZ": 1, "ScalingOffset": 1, "ScalingPivot": 1, "Show": 1, "TranslationActive": 1,
+	"TranslationMax": 1, "TranslationMaxX": 1, "TranslationMaxY": 1, "TranslationMaxZ": 1, "TranslationMin": 1, "TranslationMinX": 1, "TranslationMinY": 1, "TranslationMinZ": 1,
+	"UpVectorProperty": 1, "Visibility Inheritance": 1, "Visibility": 1, "notes": 1
+}
+
+const _TICKS = 46186158000.0
+const _NEW_TICKS = 141120000.0
+
+fn is_node_prop(name: str) -> bool {
+	return has(_NODE_PROPS, name)
+}
+
+// Properties
+
+fn prop(kind: int, whole: long, x: f64, y: f64, z: f64, wide: int) -> Prop {
+	return Prop { kind: kind, flags: 0, wide: wide, whole: whole, x: x, y: y, z: z, w: 0.0, text: "" }
+}
+
+fn number(v: f64) -> Prop {
+	return prop(NUMBER, long(v), v, 0.0, 0.0, 1)
+}
+
+fn vector(x: f64, y: f64, z: f64) -> Prop {
+	return prop(4, long(x), x, y, z, 3)
+}
+
+fn _real(e: fbx_file.Element, i: int) -> f64 {
+	return fbx_file.is_number(e, i) ? e.values[i].real : 0.0
+}
+
+fn _text(e: fbx_file.Element, i: int) -> str? {
+	if fbx_file.is_text(e, i) { return fbx_file.clean(e.values[i].text) }
+	return none
+}
+
+fn _child_text(e: fbx_file.Element, name: str) -> str? {
+	if let k = fbx_file.kid(e, name) { return _text(k, 0) }
+	return none
+}
+
+fn _prop(e: fbx_file.Element, new: bool) -> Prop! {
+	if !fbx_file.is_text(e, 1)||new&&!fbx_file.is_text(e, 2) { fail("a property without a type") }
+	var at = new ? 3 : 2
+	let flags = _text(e, at)??""
+	at++
+	var kind = get(_TYPES, _text(e, 1)??"", 0)
+	if kind==0&&new { kind = get(_TYPES, _text(e, 2)??"", 0) }
+	var wide = 0
+	while wide<4&&fbx_file.is_number(e, at+wide) { wide++ }
+	let p = Prop { kind: kind, flags: contains(flags, "U") ? OWN : 0, wide: wide, whole: wide>0 ? e.values[at].whole : long(0), x: _real(e, at), y: wide>1 ? _real(e, at+1) : 0.0,
+		z: wide>2 ? _real(e, at+2) : 0.0, w: wide>3 ? _real(e, at+3) : 0.0, text: "" }
+	p.text = _text(e, fbx_file.is_text(e, at) ? at : at+1)??""
+	return p
+}
+
+fn _props(e: fbx_file.Element) -> {str: Prop}! {
+	let out: {str: Prop} = {}
+	let new = fbx_file.kid(e, "Properties70")!=none
+	if let list = fbx_file.kid(e, new ? "Properties70" : "Properties60") {
+		for k in list.kids {
+			if !fbx_file.is_text(k, 0) { fail("a property without a name") }
+			out[_text(k, 0)??""] = _prop(k, new)?
+		}
+	}
+	return out
+}
+
+// The property of an object, or what holds if it is not given.
+fn look(o: Object, name: str) -> Prop? {
+	if let p = own(o, name) { return p }
+	if has(o.base, name) { return o.base[name] }
+	return none
+}
+
+fn own(o: Object, name: str) -> Prop? {
+	if has(o.props, name) {
+		let p = o.props[name]
+		if p.flags&NO_VALUE==0 { return p }
+	}
+	return none
+}
+
+fn real(o: Object, name: str, other: f64) -> f64 {
+	if let p = look(o, name) { return p.x }
+	return other
+}
+
+fn whole(o: Object, name: str, other: long) -> long {
+	if let p = look(o, name) { return p.whole }
+	return other
+}
+
+// A whole number from 0 to `most`.
+fn choice(o: Object, name: str, other: int, most: int) -> int {
+	let v = whole(o, name, long(other))
+	return v>=0&&v<=most ? int(v) : other
+}
+
+// Objects and links
+
+fn _object(all: Objects, kind: Kind, key: str, name: str, props: {str: Prop}, from: fbx_file.Element?) -> Object {
+	let sort = str(kind==Kind.layers ? Kind.texture : kind)
+	let order = get(all.counts, sort, 0)
+	all.counts[sort] = order+1
+	let o = Object { kind: kind, index: len(all.all), order: order, key: key, name: name, about: "", props: props, base: {}, from: from, mesh: none, shape: none, curve: none, level: 0.0,
+		level_y: 0.0, level_z: 0.0 }
+	push(all.all, o)
+	// of two with the same key the first counts
+	if !has(all.places, key) { all.places[key] = o.index }
+	return o
+}
+
+fn new_key(all: Objects) -> str {
+	all.made++
+	return "#"+str(all.made)
+}
+
+fn made(all: Objects, kind: Kind, name: str, from: fbx_file.Element?) -> Object {
+	return _object(all, kind, new_key(all), name, {}, from)
+}
+
+fn join(all: Objects, from: str, to: str) {
+	push(all.links, Link { from: from, to: to, from_prop: "", to_prop: "" })
+}
+
+fn _link_prop(all: Objects, from: str, to: str, prop: str) {
+	push(all.links, Link { from: from, to: to, from_prop: "", to_prop: prop })
+}
+
+fn _id(v: long) -> str {
+	return "="+str(v)
+}
+
+// "Type::Name" in text, "Name\0\1Type" in binary files.
+struct _Name {
+	type: str
+	name: str
+}
+
+fn _split(all: Objects, s: str) -> _Name {
+	let mark = all.of_text ? "::" : chr(0)+chr(1)
+	let at = find(s, mark)
+	if at<0 { return _Name { type: "", name: fbx_file.clean(s) } }
+	let a = fbx_file.clean(s[0..at])
+	let b = fbx_file.clean(s[(at+2)..len(s)])
+	return all.of_text ? _Name { type: a, name: b } : _Name { type: b, name: a }
+}
+
+fn _template(all: Objects, type: str, about: str) -> {str: Prop} {
+	for t in all.templates {
+		if t.type==type {
+			let any = type=="Material"||type=="Model"||type=="AnimationStack"||type=="AnimationLayer"
+			return any||t.about==about ? t.props : {}
+		}
+	}
+	return {}
+}
+
+fn _read_templates(all: Objects, e: fbx_file.Element) -> ! {
+	for k in e.kids {
+		if k.name!="ObjectType" { continue }
+		if !fbx_file.is_text(k, 0) { fail("a type of objects without a name") }
+		let t = _Template { type: _text(k, 0)??"", about: "", props: {} }
+		if let p = fbx_file.kid(k, "PropertyTemplate") {
+			if !fbx_file.is_text(p, 0) { fail("a template without a name") }
+			var about = _text(p, 0)??""
+			if len(about)>3&&starts_with(about, "Fbx") {
+				about = about[3..len(about)]
+				if about=="LODGroup" { about = "LodGroup" }
+			}
+			t.about = about
+			t.props = _props(p)?
+		}
+		push(all.templates, t)
+	}
+}
+
+// Parts of nodes
+
+// Blend shapes up to version 7.1 are inside their mesh.
+fn _inner_shapes(all: Objects, e: fbx_file.Element, key: str, props: {str: Prop}) -> ! {
+	var morph = ""
+	for k in e.kids {
+		if k.name!="Shape" { continue }
+		if !fbx_file.is_text(k, 0) { fail("a shape without a name") }
+		let name = _text(k, 0)??""
+		if morph=="" {
+			morph = made(all, Kind.morph, name, k).key
+			join(all, morph, key)
+		}
+		let c = made(all, Kind.channel, name, k)
+		let percent = number(0.0)
+		let known = has(props, name)&&(props[name].kind==NUMBER||props[name].kind==WHOLE)
+		if known { percent.x = props[name].x }
+		if known||all.version<6000 { push(all.links, Link { from: key, to: c.key, from_prop: name, to_prop: "DeformPercent" }) }
+		c.props["DeformPercent"] = percent
+		let shape = new_key(all)
+		_read_shape(all, k, shape, name, {}, {})?
+		join(all, c.key, morph)
+		join(all, shape, c.key)
+	}
+}
+
+fn _read_shape(all: Objects, e: fbx_file.Element, key: str, name: str, props: {str: Prop}, base: {str: Prop}) -> ! {
+	if fbx_file.kid(e, "Vertices")==none||fbx_file.kid(e, "Indexes")==none { return }
+	let o = _object(all, Kind.shape, key, name, props, e)
+	o.base = base
+	o.shape = fbx_mesh.shape(e)?
+}
+
+fn _read_mesh(all: Objects, e: fbx_file.Element, key: str, name: str, props: {str: Prop}, base: {str: Prop}) -> ! {
+	let o = _object(all, Kind.mesh, key, name, props, e)
+	o.base = base
+	if all.version<=7100 { _inner_shapes(all, e, key, props)? }
+	o.mesh = fbx_mesh.read(e)?
+}
+
+fn _part_kind(about: str) -> Kind {
+	return match about {
+		"Light" => Kind.light
+		"Camera" => Kind.camera
+		"Line"|"NurbsCurve"|"NurbsSurface" => Kind.curves
+		"LimbNode"|"Limb"|"Root"|"Null"|"Marker"|"CameraStereo"|"CameraSwitcher"|"FKEffector"|"IKEffector"|"LodGroup"|"TrimNurbsSurface"|"Boundary" => Kind.other
+		_ => Kind.unknown
+	}
+}
+
+// Before version 7 a model has its mesh, light and so on in itself.
+fn _inner_part(all: Objects, e: fbx_file.Element, key: str, name: str, type: str, given: str, props: {str: Prop}) -> ! {
+	var about = given
+	if about==""&&fbx_file.kid(e, "Vertices")!=none&&fbx_file.kid(e, "PolygonVertexIndex")!=none { about = "Mesh" }
+	if (about==""||about=="Model")&&type=="Model" { return }
+	var part = new_key(all)
+	var part_name = name
+	if let full = fbx_file.text(e, "NodeAttributeName") {
+		let own_name = _split(all, full).name
+		if own_name!="" {
+			part_name = own_name
+			if key!="'"+full&&!has(all.places, "'"+full) { part = "'"+full }
+		}
+	}
+	if !has(all.parts, key) { all.parts[key] = part }
+	let mine: {str: Prop} = {}
+	for k in keys(props) {
+		if !is_node_prop(k)&&props[k].flags&OWN==0 {
+			mine[k] = props[k]
+			remove(props, k)
+		}
+	}
+	let needs = match about {
+		"NurbsCurve" => ["KnotVector"]
+		"NurbsSurface" => ["KnotVectorU", "KnotVectorV"]
+		"Line" => ["Points", "PointsIndex"]
+		"TrimNurbsSurface" => ["Layer"]
+		_ => []
+	}
+	for n in needs { if fbx_file.kid(e, n)==none { return } }
+	if about=="Mesh" {
+		_read_mesh(all, e, part, part_name, mine, _template(all, "Model", given))?
+	} else {
+		let o = _object(all, _part_kind(about), part, part_name, mine, e)
+		o.base = _template(all, "Model", given)
+	}
+	join(all, part, key)
+}
+
+fn _nodeattribute_kind(about: str) -> Kind {
+	return match about {
+		"Line"|"NurbsCurve"|"NurbsSurface"|"TrimNurbsSurface"|"Boundary" => Kind.unknown
+		_ => _part_kind(about)
+	}
+}
+
+fn _geometry_kind(about: str) -> Kind {
+	return match about {
+		"Mesh" => Kind.mesh
+		"Shape" => Kind.shape
+		"Line"|"NurbsCurve"|"NurbsSurface" => Kind.curves
+		"TrimNurbsSurface"|"Boundary" => Kind.other
+		_ => Kind.unknown
+	}
+}
+
+fn _deformer_kind(about: str) -> Kind {
+	return match about {
+		"Skin" => Kind.skin
+		"Cluster" => Kind.cluster
+		"BlendShape" => Kind.morph
+		"BlendShapeChannel" => Kind.channel
+		"VertexCacheDeformer" => Kind.points_file
+		_ => Kind.unknown
+	}
+}
+
+// The kind of an object by the name of its element and its sub type.
+fn _kind(name: str, about: str) -> Kind {
+	return match name {
+		"Model" => Kind.node
+		"NodeAttribute" => _nodeattribute_kind(about)
+		"Geometry" => _geometry_kind(about)
+		"Deformer" => _deformer_kind(about)
+		"Material" => Kind.material
+		"Texture" => Kind.texture
+		"LayeredTexture" => Kind.layers
+		"Video" => Kind.video
+		"AnimationStack" => Kind.stack
+		"AnimationLayer" => Kind.layer
+		"AnimationCurveNode" => Kind.value
+		"AnimationCurve" => Kind.curve
+		"Implementation" => Kind.shader
+		"BindingTable" => Kind.binding
+		"Pose"|"SelectionNode"|"Constraint"|"Cache"|"ObjectMetaData"|"AudioLayer"|"Audio" => Kind.rest
+		_ => Kind.unknown
+	}
+}
+
+fn _cluster(e: fbx_file.Element) -> ! {
+	let at = fbx_file.wholes(e, "Indexes")
+	let weights = fbx_file.reals(e, "Weights")
+	if at!=none&&weights!=none&&len(at??[])!=len(weights??[]) { fail("a bone with another number of weights than of points") }
+	let a = fbx_file.reals(e, "Transform")
+	let b = fbx_file.reals(e, "TransformLink")
+	if a!=none&&b!=none&&(len(a??[])<16||len(b??[])<16) { fail("a bone with a short matrix") }
+}
+
+fn _read_object(all: Objects, e: fbx_file.Element) -> ! {
+	if e.name=="GlobalSettings" {
+		all.settings = _props(e)?
+		return
+	}
+	let new = all.version>=7000
+	let at = new ? 1 : 0
+	// strange objects are no error
+	if new&&!fbx_file.is_number(e, 0)||!fbx_file.is_text(e, at)||!fbx_file.is_text(e, at+1) { return }
+	let full = e.values[at].text
+	let key = new ? _id(e.values[0].whole) : "'"+full
+	var about = fbx_file.clean(e.values[at+1].text)
+	if len(about)>3&&starts_with(about, "Fbx") { about = about[3..len(about)] }
+	let split = _split(all, full)
+	let type = split.type
+	let name = split.name
+	let props = _props(e)?
+	if e.name=="SceneInfo" {
+		_info(all, props)
+		return
+	}
+	if e.name=="Collection"&&about!="SelectionSet"||e.name=="CollectionExclusive"&&about!="DisplayLayer" { return }
+	let base = _template(all, e.name, about)
+	let kind = _kind(e.name, about)
+	if kind==Kind.mesh {
+		_read_mesh(all, e, key, name, props, base)?
+		return
+	}
+	if kind==Kind.shape {
+		_read_shape(all, e, key, name, props, base)?
+		return
+	}
+	if kind==Kind.node&&!new { _inner_part(all, e, key, name, type, about, props)? }
+	let o = _object(all, kind, key, name, props, e)
+	o.base = base
+	o.about = about
+	if kind==Kind.curve {
+		o.curve = fbx_curve.read(e, all.second)?
+	} else if kind==Kind.cluster {
+		_cluster(e)?
+	} else if kind==Kind.stack {
+		if !has(all.stacks, name) { all.stacks[name] = o.index }
+	} else if kind==Kind.channel {
+		// Blender writes it as an element
+		if let k = fbx_file.kid(e, "DeformPercent") { if len(props)==0 { props["DeformPercent"] = _percent(k) } }
+	}
+}
+
+fn _percent(e: fbx_file.Element) -> Prop {
+	let p = number(fbx_file.is_number(e, 0) ? e.values[0].real : 100.0)
+	p.whole = 0
+	return p
+}
+
+fn _read_links(all: Objects, e: fbx_file.Element) {
+	let new = all.version>=7000
+	for k in e.kids {
+		let type = _text(k, 0)??""
+		// the places of: from, its property, to, its property
+		let at = match type {
+			"OO" => [1, 0, 2, 0]
+			"OP" => [1, 0, 2, 3]
+			"PO" => [1, 2, 3, 0]
+			"PP" => [1, 2, 3, 4]
+			_ => []
+		}
+		if len(at)==0 { continue }
+		var good = at[1]==0||fbx_file.is_text(k, at[1])
+		if at[3]>0&&!fbx_file.is_text(k, at[3]) { good = false }
+		for i in [at[0], at[2]] { if new ? !fbx_file.is_number(k, i) : !fbx_file.is_text(k, i) { good = false } }
+		if !good { continue }
+		push(all.links, Link { from: _end(k, at[0], new), to: _end(k, at[2], new), from_prop: at[1]>0 ? _text(k, at[1])??"" : "", to_prop: at[3]>0 ? _text(k, at[3])??"" : "" })
+	}
+}
+
+fn _end(e: fbx_file.Element, i: int, new: bool) -> str {
+	return new ? _id(e.values[i].whole) : "'"+e.values[i].text
+}
+
+// Movements before version 7
+
+fn _old_curve(all: Objects, e: fbx_file.Element, value: str, name: str) -> f64! {
+	let level = _child_real(e, "Default")
+	if fbx_file.reals(e, "Key")!=none {
+		let o = made(all, Kind.curve, name, e)
+		_link_prop(all, o.key, value, name)
+		o.curve = fbx_curve.read_old(e, all.second, all.version)?
+	}
+	return level
+}
+
+fn _child_real(e: fbx_file.Element, name: str) -> f64 {
+	if let k = fbx_file.kid(e, name) { return _real(k, 0) }
+	return 0.0
+}
+
+fn _has_curve(e: fbx_file.Element) -> bool {
+	return fbx_file.kid(e, "Key")!=none||fbx_file.kid(e, "Default")!=none
+}
+
+fn _old_channel(all: Objects, e: fbx_file.Element, node: str, layer: str, given: str) -> ! {
+	if given=="Transform" {
+		for k in e.kids {
+			if k.name!="Channel" { continue }
+			if !fbx_file.is_text(k, 0) { fail("a channel without a name") }
+			let name = match _text(k, 0)??"" {
+				"T" => "Lcl Translation"
+				"R" => "Lcl Rotation"
+				"S" => "Lcl Scaling"
+				_ => ""
+			}
+			if name!="" { _old_channel(all, k, node, layer, name)? }
+		}
+		return
+	}
+	var name = given
+	if all.version<6000&&len(name)>8&&ends_with(name, " (Shape)") { name = name[0..(len(name)-8)] }
+	let parts: [fbx_file.Element] = []
+	let names: [str] = []
+	if _has_curve(e) {
+		push(parts, e)
+		push(names, name)
+	} else {
+		for k in e.kids {
+			if len(parts)<3&&k.name=="Channel"&&_has_curve(k)&&fbx_file.is_text(k, 0) {
+				push(parts, k)
+				push(names, _text(k, 0)??"")
+			}
+		}
+	}
+	if len(parts)==0 { return }
+	let value = made(all, Kind.value, name, e)
+	join(all, value.key, layer)
+	_link_prop(all, value.key, node, name)
+	for i in 0..len(parts) {
+		let level = _old_curve(all, parts[i], value.key, names[i])?
+		if i==0 { value.level = level } else if i==1 { value.level_y = level } else { value.level_z = level }
+	}
+}
+
+fn _times(e: fbx_file.Element, name: str, prop_name: str, out: {str: Prop}) {
+	if let k = fbx_file.kid(e, name) {
+		if fbx_file.is_number(k, 0)&&fbx_file.is_number(k, 1) {
+			let a = k.values[0].whole
+			let b = k.values[1].whole
+			out[prop_name+"Start"] = prop(WHOLE, a, f64(a), 0.0, 0.0, 1)
+			out[prop_name+"Stop"] = prop(WHOLE, b, f64(b), 0.0, 0.0, 1)
+		}
+	}
+}
+
+fn _read_takes(all: Objects, e: fbx_file.Element) -> ! {
+	for take in e.kids {
+		if take.name!="Take" { continue }
+		if !fbx_file.is_text(take, 0) { fail("a take without a name") }
+		let name = _text(take, 0)??""
+		let times: {str: Prop} = {}
+		_times(take, "LocalTime", "Local", times)
+		_times(take, "ReferenceTime", "Reference", times)
+		if all.version>=7000 {
+			// only the times of stacks that have nothing
+			if has(all.stacks, name) {
+				let s = all.all[all.stacks[name]]
+				if len(s.props)==0 { s.props = times }
+			}
+			continue
+		}
+		let stack = made(all, Kind.stack, name, take)
+		stack.props = times
+		let layer = made(all, Kind.layer, "BaseLayer", take)
+		join(all, layer.key, stack.key)
+		for k in take.kids {
+			if k.name!="Model" { continue }
+			if !fbx_file.is_text(k, 0) { fail("a take of a model without a name") }
+			for c in k.kids { if c.name=="Channel"&&fbx_file.is_text(c, 0) { _old_channel(all, c, "'"+k.values[0].text, layer.key, _text(c, 0)??"")? } }
+		}
+	}
+}
+
+// Header and settings
+
+fn _info(all: Objects, props: {str: Prop}) {
+	all.url = has(props, "DocumentUrl") ? props["DocumentUrl"].text : ""
+}
+
+fn _header(all: Objects, e: fbx_file.Element) -> str! {
+	var maker = ""
+	var definition: long = -1
+	var has_definition = false
+	var header: long = 0
+	for k in e.kids {
+		if k.name=="Creator" { maker = _text(k, 0)??maker }
+		if k.name=="FBXVersion"&&all.version<6000&&fbx_file.is_number(k, 0) {
+			let v = k.values[0].whole
+			if v>all.version&&v<6000 { all.version = int(v) }
+		}
+		if k.name=="FBXHeaderVersion"&&fbx_file.is_number(k, 0) { header = k.values[0].whole }
+		if k.name=="OtherFlags" {
+			if let d = fbx_file.kid(k, "TCDefinition") {
+				if fbx_file.is_number(d, 0) {
+					has_definition = true
+					definition = d.values[0].whole
+				}
+			}
+		}
+		if k.name=="SceneInfo" { _info(all, _props(k)?) }
+	}
+	let old = header>=1004&&has_definition ? definition==127 : all.version<8000
+	all.second = old ? _TICKS : _NEW_TICKS
+	return maker
+}
+
+fn _digits(s: str, from: int) -> int {
+	var at = from
+	while at<len(s)&&s[at]>='0'&&s[at]<='9' { at++ }
+	return at
+}
+
+// "Blender (stable FBX IO) - 2.79 (sub 0) - 3.7.13" and the like.
+fn _of_blender(maker: str) -> bool {
+	if lower(maker[0..min(7, len(maker))])!="blender" { return false }
+	var at = 7
+	while at<len(maker)&&maker[at]!='-' { at++ }
+	at++
+	while at<len(maker)&&(maker[at]==' '||maker[at]=='\t') { at++ }
+	let dot = _digits(maker, at)
+	return at<dot&&dot<len(maker)&&maker[dot]=='.'&&_digits(maker, dot+1)>dot+1||_twice(maker)
+}
+
+fn _twice(maker: str) -> bool {
+	var at = 7
+	for i in 0..2 {
+		while at<len(maker)&&maker[at]!='-' { at++ }
+		if at>=len(maker) { return false }
+		at++
+	}
+	while at<len(maker)&&(maker[at]==' '||maker[at]=='\t') { at++ }
+	for i in 0..3 {
+		let to = _digits(maker, at)
+		if to==at||i<2&&(to>=len(maker)||maker[to]!='.') { return false }
+		at = to+1
+	}
+	return true
+}
+
+fn _old_settings(all: Objects, e: fbx_file.Element) {
+	if let k = fbx_file.kid(e, "FrameRate") {
+		var rate = _real(k, 0)
+		if let s = _text(k, 0) {
+			let t = model_draft.text(s, 0)
+			rate = model_draft.number(t)&&t.at==len(s) ? t.value : 0.0
+		}
+		if rate>0.0 {
+			if !has(all.settings, "CustomFrameRate") { all.settings["CustomFrameRate"] = number(rate) }
+			if !has(all.settings, "TimeMode") { all.settings["TimeMode"] = number(14.0) }
+		}
+	}
+}
+
+fn _top(f: fbx_file.File, name: str) -> fbx_file.Element? {
+	for e in f.all { if e.name==name { return e } }
+	return none
+}
+
+fn _read_all(all: Objects, f: fbx_file.File) -> ! {
+	var maker = ""
+	if let e = _top(f, "FBXHeaderExtension") { maker = _header(all, e)? }
+	if f.blender {
+		all.blender = 1
+		if let e = _top(f, "Creator") { maker = _text(e, 0)??maker }
+	}
+	if _of_blender(maker) {
+		all.blender = 2
+	} else if starts_with(lower(maker), "blender") {
+		let s = trim(maker[7..len(maker)])
+		if starts_with(lower(s), "version") {
+			let v = trim(s[7..len(s)])
+			let dot = _digits(v, 0)
+			if dot>0&&dot<len(v)&&v[dot]=='.'&&_digits(v, dot+1)>dot+1 { all.blender = 1 }
+		}
+	}
+	var root = all.of_text ? "'Model::Scene" : "'Scene"+chr(0)+chr(1)+"Model"
+	if all.version>=7000 {
+		root = _id(0)
+		if let e = _top(f, "Documents") {
+			for k in e.kids {
+				if k.name=="Document" {
+					if let r = fbx_file.kid(k, "RootNode") {
+						if fbx_file.is_number(r, 0) {
+							root = _id(r.values[0].whole)
+							break
+						}
+					}
+				}
+			}
+		}
+	}
+	_object(all, Kind.node, root, "", {}, none)
+	if let e = _top(f, "Definitions") { _read_templates(all, e)? }
+	if let e = _top(f, "Objects") {
+		for k in e.kids { _read_object(all, k)? }
+	} else {
+		if !f.sure { fail("Not an FBX file") }
+	}
+	if let e = _top(f, "Connections") { _read_links(all, e) }
+	if let e = _top(f, "Takes") { _read_takes(all, e)? }
+	if let e = _top(f, "GlobalSettings") { all.settings = _props(e)? }
+	if let e = _top(f, "Version5") { if let s = fbx_file.kid(e, "Settings") { _old_settings(all, s) } }
+}
+
+// Files before version 6
+
+let _COLOURS: {str: str} = { "Ambient": "AmbientColor", "Diffuse": "DiffuseColor", "Emissive": "EmissiveColor", "Specular": "SpecularColor" }
+
+fn _old_material(all: Objects, e: fbx_file.Element, name: str) -> Object {
+	let o = made(all, Kind.material, name, e)
+	for k in keys(_COLOURS) {
+		if let c = fbx_file.kid(e, k) {
+			if fbx_file.is_number(c, 0)&&fbx_file.is_number(c, 1)&&fbx_file.is_number(c, 2) { o.props[_COLOURS[k]] = vector(_real(c, 0), _real(c, 1), _real(c, 2)) }
+		}
+	}
+	if let c = fbx_file.kid(e, "Shininess") { if fbx_file.is_number(c, 0) { o.props["Shininess"] = number(_real(c, 0)) } }
+	if let s = _child_text(e, "ShadingModel") {
+		let p = prop(4, 0, 0.0, 0.0, 0.0, 0)
+		p.text = s
+		o.props["ShadingModel"] = p
+	}
+	return o
+}
+
+fn _old_mesh(all: Objects, e: fbx_file.Element, key: str, name: str) -> ! {
+	if fbx_file.kid(e, "PolygonVertexIndex")==none { return }
+	let o = _object(all, Kind.mesh, key, name, {}, e)
+	_inner_shapes(all, e, key, {})?
+	o.mesh = fbx_mesh.read_old(e, all.version)?
+	var skin = ""
+	for k in e.kids {
+		if k.name!="Material"&&k.name!="Link" { continue }
+		if !fbx_file.is_text(k, 0) { fail("a part of a mesh without a name") }
+		let full = k.values[0].text
+		let own_name = _split(all, full).name
+		if k.name=="Material" {
+			join(all, _old_material(all, k, own_name).key, key)
+			continue
+		}
+		let c = made(all, Kind.cluster, own_name, k)
+		_cluster(k)?
+		join(all, "'"+full, c.key)
+		if skin=="" {
+			skin = made(all, Kind.skin, name, none).key
+			join(all, skin, key)
+		}
+		join(all, c.key, skin)
+	}
+}
+
+fn _old_model(all: Objects, e: fbx_file.Element, given: str) -> str! {
+	var layer = given
+	if !fbx_file.is_text(e, 0) { fail("a model without a name") }
+	let key = "'"+e.values[0].text
+	let name = _split(all, e.values[0].text).name
+	_object(all, Kind.node, key, name, {}, e)
+	let part = new_key(all)
+	join(all, part, key)
+	let type = _child_text(e, "Type")??""
+	var there = true
+	if type=="Light" {
+		_object(all, Kind.light, part, name, {}, e)
+	} else if type=="Camera" {
+		_object(all, Kind.camera, part, name, {}, e)
+	} else if type=="LimbNode" {
+		_object(all, Kind.other, part, name, {}, e)
+	} else if fbx_file.kid(e, "Vertices")!=none {
+		_old_mesh(all, e, part, name)?
+	} else {
+		there = false
+	}
+	if there&&!has(all.parts, key) { all.parts[key] = part }
+	if let l = fbx_file.list(e, "Children", fbx_file.TEXTS) { for k in l.texts { join(all, "'"+k, key) } }
+	for k in e.kids {
+		if k.name=="Channel"&&fbx_file.is_text(k, 0) {
+			if layer=="" { layer = new_key(all) }
+			_old_channel(all, k, key, layer, _text(k, 0)??"")?
+		}
+	}
+	return layer
+}
+
+fn _read_old(all: Objects, f: fbx_file.File) -> ! {
+	made(all, Kind.node, "", none)
+	var layer = ""
+	var settings = false
+	for e in f.all {
+		if e.name=="FBXHeaderExtension" {
+			_header(all, e)?
+		} else if e.name=="Media" {
+			if let videos = fbx_file.kid(e, "Video") {
+				for k in videos.kids {
+					if !fbx_file.is_text(k, 0) { fail("a picture without a name") }
+					made(all, Kind.video, _text(k, 0)??"", k)
+				}
+			}
+		} else if e.name=="Takes" {
+			_read_takes(all, e)?
+		} else if e.name=="Model" {
+			layer = _old_model(all, e, layer)?
+		} else if e.name=="Settings"&&!settings {
+			settings = true
+			_old_settings(all, e)
+		}
+	}
+	if layer!="" {
+		_object(all, Kind.layer, layer, "(internal)", {}, none)
+		join(all, layer, made(all, Kind.stack, "(internal)", none).key)
+	}
+}
+
+fn read(data: str) -> Objects! {
+	let f = fbx_file.read(data)?
+	let all = Objects { version: f.version, of_text: f.of_text, blender: 0, second: f.version<8000 ? _TICKS : _NEW_TICKS, settings: {}, all: [], places: {}, links: [], parts: {}, templates: [],
+		counts: {}, made: 0, stacks: {}, url: "" }
+	if f.version<6000 { _read_old(all, f)? } else { _read_all(all, f)? }
+	return all
+}

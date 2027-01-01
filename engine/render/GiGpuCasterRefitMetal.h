@@ -5,14 +5,14 @@
 // an encoded receipt alone cannot certify GPU status or native parity.
 // A GPU consumer must require the complete bit and no error/unknown bits.
 #pragma once
-#include "engine/gfx/MetalShaderSource.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/ray_casters.h"
 #include "GiGpuCasterRefitTopology.h"
 #include "GiGpuCasterStatus.h"
 #include "GiGpuCasterStatusTail.h"
 #include "LumaGpuAlphaPacket.h"
 #include "LumaGpuReliefPacket.h"
 #include "LumaGpuTerrainReliefNativePacket.h"
-#include "GiGpuCasterVulkanShaders.h"
 #include "GiGpuClusterCasterBatch.h"
 #include "GiGpuDeformedCasterBatch.h"
 #include "GiGpuCasterTriangleBudget.h"
@@ -124,79 +124,13 @@ inline bool appendGiGpuVertexOverrideCasters(const gfx::Device& dev,const ModelD
     }catch(const std::exception&){return false;}
 }
 
+// The kernels are in engine/compute/shaders/ray_casters.fdg.
 struct alignas(16) GiGpuCasterExpandUniforms {
     mat4 world{};
     std::array<uint32_t,4> range{}; // first index, triangles, destination, stream vertices
     std::array<uint32_t,4> span{};  // primitive first vertex, vertex count
 };
 static_assert(sizeof(GiGpuCasterExpandUniforms)==96);
-#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-inline constexpr const char* kGiGpuCasterExpandMsl = "";
-#else
-inline constexpr const char* kGiGpuCasterExpandMsl=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct Tri { float4 a,b,c,albedo; };
-struct Params { float4x4 world; uint4 range,span; };
-kernel void cs_main(device Tri* tris [[buffer(0)]],device const uint* vertices [[buffer(1)]],
-                    device const uint* indices [[buffer(2)]],device atomic_uint* status [[buffer(3)]],
-                    constant Params& p [[buffer(8)]],uint id [[thread_position_in_grid]]){
-    if(id>=p.range.y)return;
-    float4 v[3];
-    bool good=true;
-    for(uint k=0;k<3;++k){
-        uint index=indices[p.range.x+id*3u+k];
-        if(index>=p.range.w||index<p.span.x||index-p.span.x>=p.span.y){good=false;break;}
-        uint at=index*15u;
-        float4 w=p.world*float4(as_type<float>(vertices[at]),as_type<float>(vertices[at+1]),as_type<float>(vertices[at+2]),1.f);
-        if(!all(isfinite(w))||any(abs(w.xyz)>float3(50000000.f))){good=false;break;}
-        v[k]=float4(w.xyz,0.f);
-    }
-    Tri result;
-    result.albedo=float4(0.f);
-    if(good){result.a=v[0];result.b=v[1];result.c=v[2];}
-    else{
-        atomic_fetch_or_explicit(status,1u,memory_order_relaxed);
-        result.a=result.b=result.c=float4(0.f);
-    }
-    tris[p.range.z+id]=result;
-}
-)MSL";
-#endif
-#if !NEMI_MSL_SOURCE_KEPT  // engine/gfx/MetalShaderSource.h: web and size-optimised non-Apple builds
-inline constexpr const char* kGiGpuCasterRefitMsl = "";
-#else
-inline constexpr const char* kGiGpuCasterRefitMsl=R"MSL(
-#include <metal_stdlib>
-using namespace metal;
-struct Tri { float4 a,b,c,albedo; };
-struct Node { float4 lo,hi; uint4 meta; };
-kernel void cs_main(device const Tri* tris [[buffer(0)]],device Node* nodes [[buffer(1)]],
-                    device atomic_uint* status [[buffer(2)]],
-                    constant uint4& range [[buffer(8)]],uint id [[thread_position_in_grid]]){
-    if(id>=range.y)return;
-    uint index=range.x+id;
-    Node node=nodes[index];
-    float3 lo=float3(1e30f),hi=float3(-1e30f);
-    if(node.meta.w){
-        for(uint k=0;k<node.meta.w;++k){
-            Tri t=tris[node.meta.z+k];
-            // Exact coincident triangles, including reserved cluster tails,
-            // cannot intersect any ray. Empty leaves use an inverted box.
-            if(all(t.a.xyz==t.b.xyz)&&all(t.a.xyz==t.c.xyz))continue;
-            lo=min(lo,min(t.a.xyz,min(t.b.xyz,t.c.xyz)));
-            hi=max(hi,max(t.a.xyz,max(t.b.xyz,t.c.xyz)));
-        }
-    }else{
-        lo=min(nodes[node.meta.x].lo.xyz,nodes[node.meta.y].lo.xyz);
-        hi=max(nodes[node.meta.x].hi.xyz,nodes[node.meta.y].hi.xyz);
-    }
-    node.lo=float4(lo,0.f);node.hi=float4(hi,0.f);nodes[index]=node;
-    // The root is dispatched last, after all expansion/refit encoders.
-    if(index==0u)atomic_fetch_or_explicit(status,0x80000000u,memory_order_relaxed);
-}
-)MSL";
-#endif
 struct GiGpuCasterCandidateBuffers {gfx::BufferHandle triangles{},nodes{},status{};};
 struct GiGpuCasterCandidateReceipt {
     uint64_t frameSerial=0,fence=0,sceneToken=0,geometryRevision=0;
@@ -316,8 +250,8 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
     GiGpuCasterRefitTopology topology;
     if(!makeGiGpuCasterRefitTopology(total,topology))return false;
     GiGpuCasterStatusTail tail{topology.nodes.size(),0};
-    if(vulkan&&!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
-                                    offsetof(GiGpuBvhNode,meta),tail))return false;
+    if(!giGpuCasterStatusTail(topology.nodes.size(),sizeof(GiGpuBvhNode),
+                              offsetof(GiGpuBvhNode,meta),tail))return false;
     const std::span<const GiGpuBvhNode> sidecar=terrain?terrain->nodes():relief?relief->nodes():
         alpha?alpha->nodes():std::span<const GiGpuBvhNode>{};
     const size_t extra=sidecar.size();
@@ -384,10 +318,10 @@ inline bool encodeGiGpuMixedCasterCandidate(gfx::Device& dev,
         const bool ok=dev.dispatchChecked(level->count);dev.endCompute();
         if(!ok||!dev.gpuHealthy())return false;
     }
-    // Vulkan has four screen storage bindings. Mirror the finished status
+    // The screen kernels have four storage bindings. Mirror the finished status
     // into the reserved tail uint after all refit dispatches, in queue order.
     // The logical node count and traversal never include this service record.
-    if(vulkan&&!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
+    if(!dev.copyStorageBufferChecked(buffers.status,buffers.nodes,sizeof(uint32_t),0,tail.statusOffset))return false;
     if(terrain&&!terrain->current(dev,sceneToken,revision))return false;
     receipt={frame,fence,sceneToken,revision,uint32_t(total),uint32_t(topology.nodes.size()),buffers,true};
     return true;

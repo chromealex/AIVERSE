@@ -1,0 +1,235 @@
+// CommunityPresentation.h. Only the authored observer can read this
+// aggregate, and only while every participant and both nodes are visible.
+// GPU-TWIN and SIMD exempt for read-only ECS inspection and JSON output.
+use ecs
+use ecs_world as world
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/gather_community as community
+use game/gather_evolution as trials
+use game/gather_journal as journal
+use game/gather_lab as lab
+use game/gather_offices as offices
+use game/gather_story as story
+use game/mech_units as units
+use game/pairs
+use game/pools
+use game_data as data
+use mind_groups as groups
+use quests
+use temper
+
+fn _num(row:data.Node,key:str,n:long) { data.put(row,key,data._plain(data.NUMBER,str(n))) }
+fn _id(row:data.Node,key:str,e:pools.Entity) { data.put(row,key,data.text_of(str(pools.packed(e)))) }
+
+fn _visible(g:game.Game,e:pools.Entity) -> bool {
+	return pools.alive(g.living,e)&&pools.has(g.transform,e)&&pools.has(g.owner,e)&&
+		core.is_visible(g,1,pools.get(g.transform,e).pos)&&units.can_see(g,e,1)
+}
+
+fn _role(c:community.Community,e:ecs.Entity) -> str {
+	let k = world.row(c.d.group.houses,c.d.base)
+	if k<0 { return "Member" }
+	let h = c.d.group.houses.data[k]
+	if groups.sound_house(h) {
+		for i in 0..len(h.ids)/10 {
+			let id = long(h.ids[10*i])
+			if let who = offices._occupant(h,id) {
+				if ecs.same(e,who) { return id==1 ? "Foreman" : id==2 ? "Coordinator" : "Worker" }
+			}
+		}
+	}
+	return "Member"
+}
+
+fn _action(g:game.Game,e:pools.Entity) -> str {
+	if let o = pools.find(g.orders,e) {
+		if len(o.queue)>0 {
+			let t = o.queue[0].type_
+			return t==unit.OrderType.Gather ? "Gather order" : t==unit.OrderType.Return ? "Return order" : "Other order"
+		}
+	}
+	return "Idle"
+}
+
+fn _speech(row:data.Node,j:journal.Journal,tick:long) {
+	let s = j.scene
+	if s.inside {
+		if s.node==1 { data.put(row,"speech",data.text_of("How should we review the deliveries?")) }
+		return
+	}
+	let q = s.taken
+	let words = ["Delivery review acknowledged.","Node 1 has a successful delivery history.","Node 2 has a successful delivery history."]
+	for i in 0..len(q.a) {
+		if q.a[i]==1&&q.b[i]>=1&&q.b[i]<=3&&q.v[i]<=tick&&tick-q.v[i]<=80 {
+			data.put(row,"speech",data.text_of(words[int(q.b[i])-1]))
+		}
+	}
+}
+
+fn _worker(l:lab.Lab,actor:pools.Entity) -> data.Node {
+	let c = l.c
+	let g = c.l.m.g
+	let e = pools.in_world(actor)
+	let p = c.l.progress.data[world.row(c.l.progress,e)]
+	let sights = c.l.planner.sights
+	let i = world.row(sights,e)
+	let row = data.new_object()
+	_id(row,"entity",actor)
+	_num(row,"definition",i<0 ? long(0) : sights.data[i].plan)
+	_num(row,"delivered",p.delivered)
+	_num(row,"accepted",p.accepted)
+	data.put(row,"action",data.text_of(_action(g,actor)))
+	if p.in_flight { _num(row,"node",p.key) }
+	data.put(row,"role",data.text_of(_role(c,e)))
+	let k = world.row(c.people,e)
+	if k>=0 {
+		let person = c.people.data[k]
+		let values:[u16] = array(temper.FEELINGS,0)
+		if temper.feelings(person.small,person.big,u64(g.tick),values) {
+			let affect = data.new_list()
+			for v in values { push(affect.items,data.number_of(int(v))) }
+			data.put(row,"affect",affect)
+		}
+	}
+	let at = world.row(l.e.trials,e)
+	if at>=0 {
+		let t = l.e.trials.data[at]
+		if t.active&&trials._valid(t) {
+			_num(row,"genome",t.genome)
+			_num(row,"generation",t.generation)
+		}
+	}
+	return row
+}
+
+fn _contacts(c:community.Community,actors:[pools.Entity]) -> data.Node {
+	let out = data.new_list()
+	let pool = c.s.contacts
+	if len(pool.owner)>32768 { return out }
+	let trust = array(9,-1)
+	for k in 0..len(pool.owner) {
+		let contact = pool.data[k]
+		if !world.alive(c.l.m.g.living,pool.owner[k])||!contact.on||contact.trust>1000 { continue }
+		let i = pairs.place_where(actors,e=>e==pools.of_world(contact.source))
+		let j = pairs.place_where(actors,e=>e==pools.of_world(contact.target))
+		if i<3&&j<3&&i!=j { trust[3*i+j] = max(trust[3*i+j],int(contact.trust)) }
+	}
+	for i in 0..9 {
+		if trust[i]<0 { continue }
+		let row = data.new_object()
+		_num(row,"from",i/3+1)
+		_num(row,"to",i%3+1)
+		_num(row,"trust",trust[i])
+		push(out.items,row)
+	}
+	return out
+}
+
+fn _quest(out:data.Node,j:journal.Journal) {
+	let q = j.log.quests
+	for i in 0..len(q)/quests.PROGRESS {
+		let k = i*quests.PROGRESS
+		if q[k]!=1 { continue }
+		var count:long = 0
+		for a in int(q[k+6])..int(q[k+7]) { if j.log.counts[2*a]==1 { count = j.log.counts[2*a+1] } }
+		let row = data.new_object()
+		_num(row,"status",q[k+1])
+		_num(row,"count",count)
+		_num(row,"target",3)
+		data.put(out,"quest",row)
+		break
+	}
+	data.put(out,"sceneActive",data._plain(data.TRUTH,j.scene.inside ? "true" : "false"))
+	_num(out,"scenesStarted",j.scene.begun)
+}
+
+fn _population(out:data.Node,e:trials.Evolution) {
+	let at = world.row(e.populations,e.base)
+	if at<0 { return }
+	let p = e.populations.data[at]
+	if !trials._sound(p) { return }
+	_num(out,"generation",p.mid[10])
+	let rows = data.new_list()
+	for i in 0..len(p.sums)/4 {
+		let row = data.new_object()
+		let samples = long(p.ids[8*i+5])
+		_num(row,"id",p.ids[8*i])
+		_num(row,"samples",samples)
+		_num(row,"target",p.mid[2])
+		if samples>0 { _num(row,"fitness",p.sums[4*i+3]/samples) }
+		push(rows.items,row)
+	}
+	data.put(out,"genomes",rows)
+}
+
+struct Event { tick, kind, value: long, ordinal:int }
+
+fn _timeline(r:story.Runtime,j:journal.Journal,base:u64) -> data.Node {
+	let all:[Event] = []
+	for i in max(0,len(j.notes)/6-6)..len(j.notes)/6 {
+		push(all,Event {tick:j.notes[6*i],kind:j.notes[6*i+5],value:j.notes[6*i+4],ordinal:len(all)})
+	}
+	let k = world.row(r.histories,r.base)
+	if k>=0&&story._valid(r.histories.data[k]) {
+		let events = r.histories.data[k].events
+		for i in max(0,len(events)-6)..len(events) {
+			let ev = events[i]
+			if ev.kind==1&&ev.object==base { push(all,Event {tick:ev.tick,kind:8,value:0,ordinal:len(all)}) }
+		}
+	}
+	let t = j.scene.taken
+	for i in 0..len(t.a) {
+		if t.a[i]==1&&t.b[i]>=1&&t.b[i]<=3 { push(all,Event {tick:t.v[i],kind:9,value:t.b[i],ordinal:len(all)}) }
+	}
+	pairs.sort_with(all,(a,b)=>a.tick!=b.tick ? a.tick<b.tick : a.ordinal<b.ordinal)
+	let rows = data.new_list()
+	for i in max(0,len(all)-6)..len(all) {
+		let row = data.new_object()
+		_num(row,"tick",all[i].tick)
+		_num(row,"kind",all[i].kind)
+		_num(row,"value",all[i].value)
+		push(rows.items,row)
+	}
+	return rows
+}
+
+fn view_snapshot(state:lab.Lab?,viewer:int) -> data.Node {
+	if viewer!=1||state==none { return data.nothing() }
+	let l = pairs.the(state)
+	let c = l.c
+	let g = c.l.m.g
+	let placed = c.l.placed
+	if len(placed)<7||placed[1]!=c.l.base||!community.depot(c.l) { return data.nothing() }
+	let r = c.narrative
+	let k = world.row(r.journals,r.base)
+	if k<0||!journal.valid(r.journals.data[k]) { return data.nothing() }
+	for i in 1..7 { if !_visible(g,placed[i]) { return data.nothing() } }
+	let actors = copy(placed[2..5])
+	pairs.sort_with(actors,(a,b)=>pools.packed(a)<pools.packed(b))
+	for actor in actors {
+		if !community.member(c.d,actor)||!world.has(c.l.progress,pools.in_world(actor)) { return data.nothing() }
+	}
+	let j = r.journals.data[k]
+	let out = data.new_object()
+	_num(out,"tick",g.tick)
+	_id(out,"depot",c.l.base)
+	let limit = c.l.community.deliveries
+	if limit>0&&limit<=1000&&any(g.core.native.entries,e=>e.id=="ai_gather_lab") { _num(out,"deliveryTarget",limit) }
+	let workers = data.new_list()
+	var delivered:long = 0
+	for actor in actors {
+		let row = _worker(l,actor)
+		delivered = (delivered+c.l.progress.data[world.row(c.l.progress,pools.in_world(actor))].delivered)&4294967295
+		if len(workers.items)==0 { _speech(row,j,g.tick) }
+		push(workers.items,row)
+	}
+	data.put(out,"workers",workers)
+	_num(out,"delivered",delivered)
+	data.put(out,"contacts",_contacts(c,actors))
+	_quest(out,j)
+	_population(out,l.e)
+	data.put(out,"journal",_timeline(r,j,pools.packed(c.l.base)))
+	return out
+}

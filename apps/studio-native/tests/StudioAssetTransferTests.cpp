@@ -4,6 +4,7 @@
 #include "apps/studio-native/StudioAssetFileDigest.h"
 #include "apps/studio-native/StudioMoveJournal.h"
 #include "engine/pack/Sha256.h"
+#include "apps/studio-native/tests/GlbWords.h"
 #include "tests/TestCheck.h"
 #include <chrono>
 #include <filesystem>
@@ -116,10 +117,14 @@ int main(){
             const auto incoming=studioTraverseAssetDependencies(edges,"D",false,true,16);
             NEMI_TEST_CHECK(incoming.size()==6);
             const StudioAssetReference ref{"content/Pack/model.gltf","glTF resource","/images/0/uri","content/Pack/tex.png","",false,"tex.png"};
-            NEMI_TEST_CHECK(studioGltfRelocationSafe(ref,{{"content/Pack","content/Renamed",true}}));
-            NEMI_TEST_CHECK(studioGltfRelocationSafe(ref,{{"content/Pack/model.gltf","content/Pack/renamed.gltf",false}}));
-            NEMI_TEST_CHECK(!studioGltfRelocationSafe(ref,{{"content/Pack/tex.png","content/Pack/renamed.png",false}}));
-            NEMI_TEST_CHECK(!studioGltfRelocationSafe(ref,{{"content/Pack/model.gltf","content/Else/model.gltf",false}}));
+            const auto stays=[&](const StudioReferenceRelocation& move){
+                const StudioReferenceRelocation moves[]={move};
+                return nemi::fledge::linksStay(studioAssetLinks({ref}),moves)[0]!=0;
+            };
+            NEMI_TEST_CHECK(stays({"content/Pack","content/Renamed",true}));
+            NEMI_TEST_CHECK(stays({"content/Pack/model.gltf","content/Pack/renamed.gltf",false}));
+            NEMI_TEST_CHECK(!stays({"content/Pack/tex.png","content/Pack/renamed.png",false}));
+            NEMI_TEST_CHECK(!stays({"content/Pack/model.gltf","content/Else/model.gltf",false}));
             fs::create_directories(project/"content"/"Pack");
             write(project/"content"/"Pack"/"model.gltf",R"({"images":[{"uri":"tex.png"}]})");
             write(project/"content"/"Pack"/"tex.png","texture");db.rebuild();
@@ -361,11 +366,11 @@ int main(){
             NEMI_TEST_CHECK(read(mtl).find("../Models/repair-texture.png")!=std::string::npos);
             studioReplayAssetMove(project,*recorded,false);
             NEMI_TEST_CHECK(read(obj)==objBytes&&read(mtl)==mtlBytes);
-            const auto utf16=studioDaeEncodeUtf16(daeBytes,1);
+            const auto utf16=fledge::toUtf16(daeBytes,1);
             write(dae,utf16);
             move=StudioTransferPlan::internal(project,"Other",{"Models/repair-texture.png"});
             (void)move.apply(move.token(),{},{},&recorded,true);
-            NEMI_TEST_CHECK(studioDaeUtf16Endian(read(dae))==1);
+            NEMI_TEST_CHECK(fledge::utf16Order(read(dae))==1);
             NEMI_TEST_CHECK(studioDaeRepairText(read(dae)).find("../Other/repair-texture.png")!=std::string::npos);
             studioReplayAssetMove(project,*recorded,false);
             NEMI_TEST_CHECK(read(dae)==utf16);
@@ -1313,8 +1318,8 @@ int main(){
             for(const auto& m:interrupted.relocations){
                 Json row=Json::object();row.set("from",Json::string(m.from));row.set("to",Json::string(m.to));
                 row.set("digest",Json::string(m.digest));row.set("directory",Json::fromBool(m.directory));
-                row.set("parent",Json::string(m.parent));row.set("parentBefore",Json::string(m.parentBefore));
-                row.set("parentAfter",Json::string(m.parentAfter));payloadRows.push(std::move(row));
+                row.set("parent",Json::string(m.parent));row.set("parentBefore",Json::string(m.before));
+                row.set("parentAfter",Json::string(m.after));payloadRows.push(std::move(row));
             }
             Json payloadBody=Json::object();payloadBody.set("baseVersion",Json::number(int64_t(2)));
             payloadBody.set("moves",std::move(payloadRows));payloadBody.set("documents",Json::array());

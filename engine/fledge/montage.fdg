@@ -1,0 +1,145 @@
+// Animations made of sections that play over others (engine/animation/AnimationMontage.h): what a montage may be, how it goes on, how much of it shows.
+// GPU-TWIN: exempt — a few numbers for each figure.
+// SIMD: exempt — a few numbers for each figure.
+use root_motion
+
+value struct MontagePart {
+	begin, end: f32 // seconds in its clip
+	whole: f32 // of the clip
+	next: int // the section after it, -1 for none
+	first, many: int // its marks
+}
+
+value struct MontageNow {
+	section: int
+	time, speed: f32
+	enters, active: bool
+}
+
+value struct MontageMark {
+	time: f64
+	cycle: long
+	section, key: int
+}
+
+const FINE = 0
+const NO_TIME = 1
+const TOO_FAR = 2
+const TOO_MANY = 3
+
+const MOST_MARKS = 4096
+const _MOST_CHANGES = 64
+
+const _LONGEST_SLOT = 128
+const _MOST_SECTIONS = 128
+
+// Whether the place where a montage plays, its number of sections and its seconds of blending are of use.
+fn possible(slot: str, sections: int, blend_in, blend_out: f32) -> bool {
+	return slot!=""&&len(slot)<=_LONGEST_SLOT&&sections>0&&sections<=_MOST_SECTIONS&&blend_in>=0.0&&blend_out>=0.0&&_finite(blend_in)&&_finite(blend_out)
+}
+
+// What is wrong with a montage, "" for nothing. `clips` has the length of the clip of each section, below 0 if there is none. `named` tells which marks have a name.
+fn fault(names: [str], parts: [MontagePart], clips, times: [f32], named: [bool]) -> str {
+	let seen: {str: bool} = {}
+	for i in 0..len(parts) {
+		let s = parts[i]
+		if names[i]==""||has(seen, names[i])||!(clips[i]>=0.0)||!_finite(s.begin)||!_finite(s.end)||s.begin<0.0||s.end<=s.begin||s.end>clips[i]||s.next<-1||s.next>=len(parts) {
+			return "montage: invalid section"
+		}
+		seen[names[i]] = true
+		for k in s.first..s.first+s.many {
+			if !named[k]||!_finite(times[k])||times[k]<s.begin||times[k]>s.end { return "montage: invalid notify" }
+		}
+	}
+	return ""
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// Goes on for `dt` seconds. `out` gets the marks that were passed, up to MOST_MARKS; `many[0]` is how many. The answer is FINE or what stopped the montage.
+fn go(parts: [MontagePart], times: [f32], p: [MontageNow], dt: f32, out: [MontageMark], many: [int]) -> int {
+	many[0] = 0
+	var now = p[0]
+	if !now.active||!_finite(dt)||dt<=0.0 { return FINE }
+	var left: f32 = dt*now.speed
+	var fault = _finite(left) ? FINE : NO_TIME
+	let marks = array(16, root_motion.PassedMark { time: 0.0, cycle: 0, key: 0 })
+	var changes = 0
+	while fault==FINE&&now.active&&left>0.0 {
+		if changes>=_MOST_CHANGES {
+			fault = TOO_FAR
+			break
+		}
+		changes++
+		let s = parts[now.section]
+		let step: f32 = min(left, max(0.0, s.end-now.time))
+		let from = f64(now.time)
+		let to = f64(now.time+step)
+		if s.many>0 {
+			let own = times[s.first..s.first+s.many]
+			// A section that starts also passes the marks at its start.
+			let n = _passed(own, s.whole, now.enters ? from-from*0.000000000001-0.000000000001*0.000000000001 : from, to, MOST_MARKS-many[0], marks, s, now.section, out, many)
+			if n<0 {
+				fault = TOO_MANY
+				break
+			}
+		} else if !_known(s.whole) {
+			fault = TOO_MANY
+			break
+		}
+		now.enters = false
+		now.time += step
+		left -= step
+		if now.time+0.000001<s.end { break }
+		if s.next<0 {
+			now.active = false
+			break
+		}
+		now.section = s.next
+		now.time = parts[s.next].begin
+		now.enters = true
+	}
+	if fault!=FINE {
+		now.active = false
+		many[0] = 0
+	}
+	p[0] = now
+	return fault
+}
+
+fn _known(whole: f32) -> bool = whole>0.0&&_finite(whole)
+
+fn _passed(own: [f32], whole: f32, from, to: f64, most: int, small: [root_motion.PassedMark], s: MontagePart, section: int, out: [MontageMark], many: [int]) -> int {
+	var marks = small
+	var n = root_motion.passed(own, whole, from, to, false, most, marks)
+	if n>len(marks) {
+		marks = array(n, small[0])
+		n = root_motion.passed(own, whole, from, to, false, most, marks)
+	}
+	for i in 0..n { out[many[0]+i] = MontageMark { time: marks[i].time, cycle: marks[i].cycle, section, key: marks[i].key } }
+	if n>0 { many[0] += n }
+	return n
+}
+
+// How much of the montage shows, 0 to 1.
+fn weight(s: MontagePart, time, blend_in, blend_out: f32) -> f32 {
+	var w: f32 = 1.0
+	if blend_in>0.0 { w = min(w, (time-s.begin)/blend_in) }
+	if s.next<0&&blend_out>0.0 { w = min(w, (s.end-time)/blend_out) }
+	return min(max(w, 0.0), 1.0)
+}
+
+test "sections one after the other" {
+	let parts = [MontagePart { begin: 0.0, end: 1.0, whole: 2.0, next: 1, first: 0, many: 2 }, MontagePart { begin: 0.5, end: 1.0, whole: 1.0, next: -1, first: 2, many: 1 }]
+	let times: [f32] = [0.0, 0.9, 0.5]
+	assert fault(["a", "b"], parts, [2.0, 1.0], times, [true, true, true])==""
+	assert fault(["a", "a"], parts, [2.0, 1.0], times, [true, true, true])=="montage: invalid section"
+	assert fault(["a", "b"], parts, [2.0, 1.0], times, [true, false, true])=="montage: invalid notify"
+	let p = [MontageNow { section: 0, time: 0.0, speed: 2.0, enters: true, active: true }]
+	let out = array(MOST_MARKS, MontageMark { time: 0.0, cycle: 0, section: 0, key: 0 })
+	let many = [0]
+	assert go(parts, times, p, 0.25, out, many)==FINE&&many[0]==1&&p[0].time==0.5
+	assert weight(parts[0], 0.5, 1.0, 1.0)==0.5
+	assert go(parts, times, p, 0.35, out, many)==FINE&&many[0]==2&&out[1].section==1&&p[0].section==1
+	assert go(parts, times, p, 1.0, out, many)==FINE&&!p[0].active
+}

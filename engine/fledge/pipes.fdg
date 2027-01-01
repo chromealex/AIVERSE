@@ -1,0 +1,194 @@
+// Networks of pipes, and rooms that warm each other (nemilib/mechanics/UtilityNetworks.h). Whole numbers in thousandths. A pipe or a wall names
+// its ends by their rows here, the owner finds those once.
+
+const SOURCE = 0
+const SINK = 1
+const TANK = 2
+const JOINT = 3
+
+// A node: kind, head, most that it gives, demand, room, height, level of a tank, pressure, 1 if it had a pressure.
+const NODE = 9
+// A pipe: row of a, row of b, conductance, most flow, head of its pump, 1 for open, flow.
+const PIPE = 7
+
+fn sound(sweeps: long, nodes, pipes: [long]) -> bool {
+	if sweeps<1||sweeps>256||len(nodes)/NODE>4096||len(pipes)/PIPE>4096 { return false }
+	for i in 0..len(nodes)/NODE {
+		let a = NODE*i
+		if nodes[a]>JOINT||nodes[a+2]<0||nodes[a+3]<0||nodes[a+4]<0||nodes[a]==TANK&&nodes[a+4]==0 { return false }
+	}
+	for i in 0..len(pipes)/PIPE {
+		let a = PIPE*i
+		if pipes[a]<0||pipes[a+1]<0||pipes[a]==pipes[a+1]||pipes[a+2]<0||pipes[a+3]<0 { return false }
+	}
+	return true
+}
+
+fn _pressure(n: [long], a: int) -> long {
+	let kind = n[a]
+	if kind==JOINT { return n[a+8]!=0 ? n[a+7] : n[a+5] }
+	if kind==SOURCE { return n[a+1]+n[a+5] }
+	return kind==TANK ? n[a+1]*n[a+6]/n[a+4]+n[a+5] : n[a+5]
+}
+
+// Which pipes are open at each node: `from[i]` to `from[i+1]` in `at`, twice the pipe and 1 if the node is its end b.
+struct _Ends {
+	from, at: [int]
+}
+
+fn _ends(many: int, pipes: [long]) -> _Ends {
+	let from = array(many+1, 0)
+	for i in 0..len(pipes)/PIPE {
+		if pipes[PIPE*i+5]==0 { continue }
+		from[int(pipes[PIPE*i])] += 1
+		from[int(pipes[PIPE*i+1])] += 1
+	}
+	var sum = 0
+	for i in 0..many+1 {
+		sum += from[i]
+		from[i] = sum
+	}
+	let at = array(sum, 0)
+	var i = len(pipes)/PIPE-1
+	while i>=0 {
+		if pipes[PIPE*i+5]!=0 {
+			for side in 0..2 {
+				let n = int(pipes[PIPE*i+side])
+				from[n] -= 1
+				at[from[n]] = 2*i+side
+			}
+		}
+		i -= 1
+	}
+	return _Ends { from, at }
+}
+
+// One tick, in place. Gives for each node what a sink got, what it lacked and what was too much, or none if something is out of its limits.
+fn flow(sweeps: long, nodes, pipes: [long]) -> [long]? {
+	if !sound(sweeps, nodes, pipes) { return none }
+	let many = len(nodes)/NODE
+	let count = len(pipes)/PIPE
+	for i in 0..many { if nodes[NODE*i]==TANK&&(nodes[NODE*i+6]<0||nodes[NODE*i+6]>nodes[NODE*i+4]) { return none } }
+	let now = array(many, long(0))
+	var joints = 0
+	for i in 0..many {
+		now[i] = _pressure(nodes, NODE*i)
+		if nodes[NODE*i]==JOINT { joints += 1 }
+	}
+	if joints>0 {
+		let ends = _ends(many, pipes)
+		for _ in 0..int(sweeps) {
+			for i in 0..many {
+				if nodes[NODE*i]!=JOINT { continue }
+				var sum: long = 0
+				var share: long = 0
+				for j in ends.from[i]..ends.from[i+1] {
+					let side = ends.at[j]%2
+					let p = PIPE*(ends.at[j]/2)
+					let over = now[int(pipes[p+1-side])]+(side==0 ? -pipes[p+4] : pipes[p+4])
+					sum += over*pipes[p+2]
+					share += pipes[p+2]
+				}
+				now[i] = share!=0 ? sum/share : nodes[NODE*i+5]
+			}
+		}
+	}
+	// What would flow from a to b, then less where a source or a tank cannot give it.
+	let leaves = array(many, long(0))
+	for i in 0..count {
+		let p = PIPE*i
+		if pipes[p+5]==0 {
+			pipes[p+6] = 0
+			continue
+		}
+		let a = int(pipes[p])
+		let b = int(pipes[p+1])
+		let f = max(-pipes[p+3], min(pipes[p+3], (now[a]+pipes[p+4]-now[b])*pipes[p+2]/1000))
+		pipes[p+6] = f
+		if f>0 { leaves[a] += f } else if f<0 { leaves[b] -= f }
+	}
+	let net = array(many, long(0))
+	for i in 0..count {
+		let p = PIPE*i
+		var f = pipes[p+6]
+		if f==0 { continue }
+		let from = f>0 ? int(pipes[p]) : int(pipes[p+1])
+		let n = NODE*from
+		let kind = nodes[n]
+		if kind!=JOINT {
+			let has: long = kind==SOURCE ? nodes[n+2] : kind==TANK ? nodes[n+6] : 0
+			if has<leaves[from] { f = f*has/leaves[from] }
+			pipes[p+6] = f
+		}
+		net[int(pipes[p+1])] += f
+		net[int(pipes[p])] -= f
+	}
+	let told = array(3*many, long(0))
+	for i in 0..many {
+		let a = NODE*i
+		let into = net[i]
+		let kind = nodes[a]
+		if kind==TANK {
+			let level = nodes[a+6]+into
+			told[3*i+2] = max(0, level-nodes[a+4])
+			nodes[a+6] = max(0, min(level, nodes[a+4]))
+		} else if kind==SINK {
+			let got = max(0, min(into, nodes[a+3]))
+			told[3*i+2] = max(0, into-nodes[a+3])
+			told[3*i+1] = nodes[a+3]-got
+			told[3*i] = got
+		} else if kind==JOINT {
+			told[3*i+2] = into
+			nodes[a+7] = now[i]
+			nodes[a+8] = 1
+		}
+		nodes[a+7] = kind==JOINT ? now[i] : _pressure(nodes, a)
+	}
+	return told
+}
+
+// A room: energy for a thousandth of a degree, temperature. A wall: row of a, row of b or -1 for outside, conductance, conductance of an open door or 0,
+// 1 for open. A device: row of its room, power, 1 if it keeps to a temperature, that one, 1 for on, the power that it used.
+const ROOM = 2
+const WALL = 5
+const DEVICE = 6
+
+fn sound_rooms(rooms, walls, devices: [long]) -> bool {
+	for i in 0..len(rooms)/ROOM { if rooms[ROOM*i]<=0 { return false } }
+	for i in 0..len(walls)/WALL {
+		let a = WALL*i
+		if walls[a]<0||walls[a+1]<-1||walls[a]==walls[a+1]||walls[a+2]<0||walls[a+3]<0 { return false }
+	}
+	for i in 0..len(devices)/DEVICE { if devices[DEVICE*i]<0 { return false } }
+	return true
+}
+
+// One tick, in place. Gives what went out of doors.
+fn warm(rooms, walls, devices: [long], outside: long) -> long? {
+	if !sound_rooms(rooms, walls, devices) { return none }
+	let energy = array(len(rooms)/ROOM, long(0))
+	var gone: long = 0
+	for i in 0..len(walls)/WALL {
+		let w = WALL*i
+		let a = int(walls[w])
+		let b = int(walls[w+1])
+		let lets = walls[w+4]!=0&&walls[w+3]!=0 ? walls[w+3] : walls[w+2]
+		let more = (b<0 ? outside : rooms[ROOM*b+1])-rooms[ROOM*a+1]
+		let room = b<0 ? rooms[ROOM*a] : min(rooms[ROOM*a], rooms[ROOM*b])
+		let most = abs(more)*room/4 // so that they never pass each other
+		let q = max(-most, min(most, more*lets/1000))
+		energy[a] += q
+		if b<0 { gone -= q } else { energy[b] -= q }
+	}
+	for i in 0..len(devices)/DEVICE {
+		let d = DEVICE*i
+		let at = int(devices[d])
+		let power = devices[d+1]
+		let now = rooms[ROOM*at+1]
+		if devices[d+4]==0||devices[d+2]!=0&&(power>0&&now>=devices[d+3]||power<0&&now<=devices[d+3]) { continue }
+		energy[at] += power
+		devices[d+5] = 1
+	}
+	for i in 0..len(energy) { rooms[ROOM*i+1] = max(-273150, min(10000000, rooms[ROOM*i+1]+energy[i]/rooms[ROOM*i])) }
+	return gone
+}

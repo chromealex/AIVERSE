@@ -49,7 +49,7 @@ constexpr const char* kGraphAbiShader=R"MSL(
 #include <metal_stdlib>
 using namespace metal;
 
-// IDs must match GfxMetal.mm's fragment argument encoder slot*2 layout.
+// IDs must match MetalDevice.mm's fragment argument encoder slot*2 layout.
 // The ordinary pipeline uses direct bindings; the GPU-ICB variant
 // binds this structure separately for every indexed command.
 struct IcbGraphSources {

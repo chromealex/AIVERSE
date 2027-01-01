@@ -1,4 +1,4 @@
-// GPU cloth (ClothGpu.h / ClothComputeShaders.h) against the CPU XPBD solver (Cloth.cpp) on a real device.
+// GPU cloth (ClothGpu.h) against the CPU XPBD solver (Cloth.cpp) on a real device.
 // Cloth is presentation-only float simulation (no lockstep dependency), so the check is a stated tolerance
 // (docs/cloth.md "GPU parity"). The GPU solves the constraints in graph-colour order (no two edges of one colour
 // share a particle). The CPU reference runs the unchanged CPU solver on a grid whose edge list is put in that
@@ -8,6 +8,7 @@
 // for the same reason: a 0.1 m first-frame jump of a 48x48 grid amplifies rounding to ~2 cm, 0.02 m stays ~0.02 mm.
 #pragma once
 #include "engine/cloth/ClothGpu.h"
+#include "engine/cloth/Volume.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -89,6 +90,28 @@ inline std::vector<ParityCase> parityCases() {
     return cases;
 }
 
+// The block of soft matter (Volume.h) that a sphere presses for a second: the kernel does the same sums in the same order as the CPU,
+// apart from what a driver fuses or rounds in its own way. Returns the largest distance between two points.
+inline double runVolume(gfx::Device& d, unsigned cells, float pushGpu = 0) {
+    Lattice block;
+    block.cells = cells;
+    block.lower.fiber = {1, 1, 0};
+    block.lower.fiberRatio = 3;
+    block.upper.youngPa = 30000;
+    std::vector<Probe> down, other;
+    for (int i = 0; i < 120; ++i) {
+        const float y = block.side + .03f - .0004f * float(std::min(i, 30));
+        down.push_back({{.004f, y, -.003f}, .03f});
+        other.push_back({{.004f, y - pushGpu, -.003f}, .03f});
+    }
+    const auto cpu = simulateVolume(block, down), gpu = simulateVolume(block, other, &d);
+    if (!cpu.frames.back().contacts || cpu.frames.back().volumeRatio >= 1) throw std::runtime_error("the sphere does not press the volume");
+    double worst = 0;
+    for (size_t f = 0; f < cpu.frames.size(); ++f)
+        for (size_t i = 0; i < cpu.rest.size(); ++i) worst = std::max(worst, double(length(cpu.frames[f].positions[i] - gpu.frames[f].positions[i])));
+    return worst;
+}
+
 inline int runParity(gfx::Device& d) {
     try {
         if (!d.supportsCompute()) { std::cout << "SKIP compute unavailable\n"; return 77; }
@@ -129,6 +152,12 @@ inline int runParity(gfx::Device& d) {
         std::cout << "  negative check (one GPU frame at 1.5 dt): max " << bad.maxError << " rms " << bad.rmsError << '\n';
         if (bad.maxError <= cases[0].maxError && bad.rmsError <= cases[0].rmsError)
             throw std::runtime_error("negative check passed the tolerance");
+        {
+            const double small = runVolume(d, 2), large = runVolume(d, 4), moved = runVolume(d, 2, .001f);
+            std::cout << "  volume: max " << small << " m for 2 cells, " << large << " m for 4; negative check (sphere 1 mm lower) " << moved << '\n';
+            if (small > 1e-4 || large > 1e-4) throw std::runtime_error("GPU volume outside tolerance");
+            if (moved <= 1e-4) throw std::runtime_error("negative check of the volume passed the tolerance");
+        }
         std::cout << "GPU cloth parity PASS (tolerance: max <= 5 mm and rms <= 0.5 mm per particle, stretch within 0.01; worst max "
                   << worst << ")\n";
         return 0;

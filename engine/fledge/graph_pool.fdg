@@ -1,0 +1,1337 @@
+// Many sources of graph particles that share clouds (graph_cloud.fdg): one cloud for all sources of the same effect, or none if the effect runs
+// on the processor. Here is who owns what: the effects, the groups with a cloud, the sources with their births by time and way, looks and
+// programs that change while a source lives, and the reset. Clouds, texts and effects on the processor are C's: it is asked by number.
+use gpu
+use math
+
+// Places in `now`.
+const IS_READY = 0
+const OPEN = 1 // a frame
+const STEPPED = 2
+const DRAWN = 3
+const DIRTY = 4 // an effect or source changed: look which groups nobody uses
+const HAS_DEVICE = 5
+const RETRY = 6 // a reset is not done yet
+const IS_LOST = 7
+const RESET_GROUPS = 8
+const ACCEPTED = 9
+const FAILED = 10
+const ATTEMPTS = 11
+const TOKEN = 12 // of the source whose births C is asked for
+const HANDLE = 13 // of the effect that the processor started
+const SAMPLED = 14 // C has counts of the last samples
+const GIVEN = 15 // generation of the source that was made
+const SEEN_AT = 16 // addresses for C
+const TOKENS_AT = 17
+const TINTS_AT = 18
+const LIST_AT = 19
+const FACTS_AT = 20
+const SHAPE_AT = 21
+const NOW = 22
+
+// Places in `stats`, in the order of PoolWorldStats.
+const GROUPS = 0
+const CPU_EFFECTS = 1
+const SOURCES = 2
+const AUTO_BIRTHS = 3
+const AUTO_SKIPPED = 4
+const PRESSED = 5 // births left out because of pressure
+const AUTO_BUDGET = 6
+const PRESSURE = 7
+const MANY = 8 // particles, until there are clearly fewer
+const READING = 9 // bytes, as before
+const PRESSED_FRAMES = 10
+const SOURCE_ROOM = 11
+const KILLS = 12
+const CHILD_ASKS = 13
+const CHILDREN = 14
+const CHILDREN_LOST = 15
+const BIRTHS = 16
+const REFUSED = 17
+const FRAME_BIRTHS = 18
+const CPU_DRAWS = 19
+const GPU_DRAWS = 20
+const CPU_PARTICLES = 21
+const GPU_PARTICLES = 22
+const BYTES = 23
+const SHARED = 24 // five numbers of the distances that clouds share
+const STATS = 29
+
+// Places in the limits.
+const MOST_GROUPS = 0
+const MOST_BIRTHS = 1
+const MOST_SOURCES = 2
+const SHEDS = 3
+const MOST_AUTO = 4
+const KEPT = 5 // births for those that ask by hand
+const SOFT = 6
+const MOST_READING = 7
+const RECOVER = 8
+const LIMITS = 9
+
+// What LOOK tells of a cloud, in `seen`.
+const S_ALIVE = 0
+const S_BYTES = 1
+const S_ACTIVE = 2
+const S_PUBLISHED = 3
+const S_ELIGIBLE = 4
+const S_EMPTY = 5
+const S_DRAINED = 6
+const S_SHARED = 8 // what SHARE tells: SHARED numbers, then the particles of the processor
+const SEEN = 16
+
+// What an effect can do, after the flags of DEFINE.
+const WANTS = 1
+const ELIGIBLE = 2
+const AVAILABLE = 4
+const REQUIRED = 8
+const USES = 16 // the numbers of a source
+const DATA = 32 // takes numbers from outside
+const CHILD = 64 // plays another effect where particles hit
+const CAN_MOVE = 256 // to another program while it lives
+const PROGRAM = 512 // small enough to show
+const GRAPH = 1024 // known
+const SMALL_GRAPH = 2048
+const GRAPHS = 3072
+
+const LOOKS = 16 // tinted sources in one group
+const MOST_PRIOR = 4 // private programs of one source
+const NOBODY: long = -1
+
+// What C is asked, through a door as in gpu.c, so that an operation can free what it makes. engine/fx/fledge/GraphPool.cpp has the same list.
+const ASK_SAY = 0
+const ASK_SAY_IF_SILENT = 1
+const ASK_EXPLAIN = 2
+const ASK_OUT_OF_RANGE = 3
+const ASK_MATCH = 4
+const ASK_MAKE = 5
+const ASK_CPU_DEFINE = 6
+const ASK_CPU_RELEASE = 7
+const ASK_LOOK = 8
+const ASK_SHARE = 9
+const ASK_SAMPLE = 10
+const ASK_BIRTH = 11
+const ASK_CPU_PLAY = 12
+const ASK_CPU_ALIVE = 13
+const ASK_CPU_KILL = 14
+const ASK_KILL = 15
+const ASK_VIEW = 16
+const ASK_CPU_VIEW = 17
+const ASK_COLLECT = 18
+const ASK_READING = 19
+const ASK_PROVE = 20
+const ASK_RETIRE = 21
+const ASK_FREE = 22
+const ASK_CPU_STEP = 23
+const ASK_STEP = 24
+const ASK_ASK_CHILDREN = 25
+const ASK_CPU_DRAW = 26
+const ASK_DRAW = 27
+const ASK_CLEAR = 28
+const ASK_CPU_CLEAR = 29
+const ASK_PUBLICATION = 30
+
+enum SwarmDo {
+	FACTS, DEFINE, GRAPH_KNOWN, SHED, DEFAULT, DEFAULTS, MAKE_SOURCE, EXISTS, IS_CURRENT, IS_ACTIVE, PAUSE, RESUME, RETIRE, CAN_STOP, KILL, STOP, PLACE,
+	DETACH, FLOW, DEFINITION, VALUE, EMIT, BURST, BEGIN, STEP, DRAW, REDRAW, END, TARGETS, FIND, SOURCE, VALUES, SET_LOOK, SET_BIRTH, SUCCEED, BACK, SHOWN,
+	RESET, GROUP, ON_GPU, CHILDREN
+}
+
+struct Rules {
+	flags: int
+	slots: [int]
+	lows, highs: [f32]
+}
+
+struct Effect {
+	cpu, group: int // one of them is -1
+	rules: Rules
+	defaults: [f32]
+	revision: long
+}
+
+struct Group {
+	made, retired, stepped: bool
+	child, own: bool // `own`: made for one source
+	ticket: long // of the device: when it is done, nothing uses the cloud
+	proof: int // frames since the GPU was asked whether anything lives
+	life, speed: f32
+	rules: Rules
+}
+
+struct Source {
+	effect: int
+	values: [f32]
+	revision, generation: long
+	active, paused, worn: bool
+	token: long
+	group: int // -1 on the processor
+	placed: bool
+	place, last, toward: vec3
+	tint: vec4
+	per_second, per_metre, seconds: f32
+	most: long
+	by_time, by_way, age: f32
+	handles: [long]
+	prune: int
+	publication, look_version: long
+	look: vec4
+	emitted, unseen, flows: bool // `unseen`: a look that no frame has shown
+	birth_version: long
+	changed: bool // births are as `birth` says: how many per second, life, speed
+	birth: vec3
+	moved: int // group of its own, -1 for none
+	prior: [int]
+	program: long
+	started: bool
+	before: [f32]
+}
+
+struct Pool {
+	now, stats, seen, tokens, facts, limits: [long]
+	tints, shape, row: [f32]
+	list: [long]
+	g: gpu.Gpu
+	host: ptr // answers the questions ASK_…
+	effects: [Effect]
+	cpu: [int]
+	groups: [Group]
+	accepted: [bool] // groups that the last reset emptied
+	sources: [Source]
+	free: [int]
+	revision, token: long
+	first_group, first_source: int
+	many, reading: bool
+}
+
+extern fn _rest_of(a, b: f64) -> f64 = "fmod"
+extern fn _bring(to, from: ptr, bytes: long) = "memcpy"
+extern fn _float_at(a: [f32], from: long) -> ptr = "fdg_c_offset" // `from` in bytes
+extern fn _long_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// ---- what is said
+
+const CLEAR_TEXT = 0
+
+fn pool_text(code: int) -> str {
+	return match code {
+		1 => "invalid SpectraFX pool burst, missing frame/effect or frame budget reached"
+		2 => "nonfinite or unbounded SpectraFX pool instance parameters"
+		3 => "SpectraFX emission rejected: retired, paused or stale source"
+		4 => "shared CPU pooled one-shot was rejected"
+		5 => "SpectraFX pool begin frame requires a healthy, unblocked world and viewport"
+		6 => "SpectraFX pool step must run once before render with dt in [0,1]"
+		7 => "SpectraFX createSource: unready/blocked pool or unknown effect"
+		8 => "SpectraFX maximum active/reusable source slots exceeded"
+		9 => "SpectraFX selective GPU kill must be before the scene render pass"
+		10 => "SpectraFX max unique GPU resource groups reached"
+		11 => "GPU compute or required quality unavailable for pooled GPU emitter"
+		12 => "GPU resource group required but unsupported"
+		13 => "SpectraFX load policy must fit global burst budget and change between frames"
+		14 => "Live graph successor exceeds GPU group budget"
+		15 => "SpectraFX graphics Device lost; do not replay ECS VFX. Shutdown this pool while old Device still lives, then rebuild the effect definitions on a recovered graphics Device"
+		16 => "SpectraFX GPU resources were lost; explicit renderer recreation required"
+		17 => "SpectraFX rollback must execute inside Device::beginFrame, outside render/compute encoders"
+		_ => ""
+	}
+}
+
+fn _tell(s: Pool, what: int, a, b: long) -> long = gpu.data_at(s.host, what, a, b, gpu.nothing(), 0)
+
+fn _say(s: Pool, code: int) -> bool {
+	_tell(s, ASK_SAY, code, 0)
+	return code==CLEAR_TEXT
+}
+
+// ---- small questions
+
+fn _number(x: f32) -> bool = abs(x)<=1e7
+
+fn _numbers(v: [f32], from, n: int) -> bool {
+	for i in from..from+n {
+		if !_number(v[i]) { return false }
+	}
+	return true
+}
+
+fn is_blocked(s: Pool) -> bool = s.now[RETRY]!=0||s.now[IS_LOST]!=0||s.now[HAS_DEVICE]!=0&&!gpu.healthy(s.g)
+
+fn _lives(g: Group) -> bool = g.made&&!g.retired
+
+fn _is_group(s: Pool, i: int) -> bool = i>=0&&i<len(s.groups)&&_lives(s.groups[i])
+
+fn _look(s: Pool, group: int) { _tell(s, ASK_LOOK, group, 0) }
+
+fn _is_drained(s: Pool, group: int) -> bool {
+	_look(s, group)
+	return s.seen[S_DRAINED]!=0
+}
+
+// Below this, what stood at `threshold` or more counts as few again.
+fn recovered_at(threshold, percent: long) -> long = threshold/100*percent+threshold%100*percent/100
+
+fn _live_groups(s: Pool) -> long {
+	var n: long = 0
+	for g in s.groups {
+		if _lives(g) { n += 1 }
+	}
+	return n
+}
+
+fn _empty_rules() -> Rules = Rules { flags: 0, slots: [], lows: [], highs: [] }
+
+// `v`: 8 values, life, speed, how many limits, and for each its place, least and most.
+fn _rules(flags: int, v: [f32]) -> Rules {
+	let r = _empty_rules()
+	r.flags = flags
+	for i in 0..int(v[10]) {
+		push(r.slots, int(v[11+3*i]))
+		push(r.lows, v[12+3*i])
+		push(r.highs, v[13+3*i])
+	}
+	return r
+}
+
+fn pool(g: gpu.Gpu, has_device: bool, limits: [long], host: ptr) -> Pool {
+	let own: [long] = array(LIMITS, 0)
+	for i in 0..LIMITS { own[i] = limits[i] }
+	let s = Pool {
+		now: array(NOW, 0), stats: array(STATS, 0), seen: array(SEEN, 0), tokens: array(LOOKS, 0), facts: array(8, 0), limits: own,
+		tints: array(LOOKS*4, 0.0), shape: array(8, 0.0), row: array(24, 0.0), list: array(16, 0), g, host, effects: [], cpu: [], groups: [], accepted: [],
+		sources: [], free: [], revision: 1, token: 1, first_group: 0, first_source: 0, many: false, reading: false
+	}
+	s.now[IS_READY] = 1
+	s.now[HAS_DEVICE] = gpu.yes(has_device)
+	s.now[FAILED] = 0xFFFFFFFF
+	s.now[SEEN_AT] = gpu.address(_long_at(s.seen, 0))
+	s.now[TOKENS_AT] = gpu.address(_long_at(s.tokens, 0))
+	s.now[TINTS_AT] = gpu.address(_float_at(s.tints, 0))
+	s.now[LIST_AT] = gpu.address(_long_at(s.list, 0))
+	s.now[FACTS_AT] = gpu.address(_long_at(s.facts, 0))
+	s.now[SHAPE_AT] = gpu.address(_float_at(s.shape, 0))
+	s.stats[SOURCE_ROOM] = own[MOST_SOURCES]
+	return s
+}
+
+// ---- effects
+
+// Groups that nobody uses are found at the next frame. Effects of the processor that no name has any more are freed now.
+fn _recount(s: Pool) {
+	s.now[DIRTY] = 1
+	s.stats[GROUPS] = _live_groups(s)
+	let ids: [int] = []
+	for e in s.effects {
+		if e.group<0&&e.cpu>=0 { push(ids, e.cpu) }
+	}
+	sort(ids)
+	let used: [int] = []
+	for id in ids {
+		if len(used)==0||used[len(used)-1]!=id { push(used, id) }
+	}
+	s.stats[CPU_EFFECTS] = len(used)
+	var at = 0
+	for id in s.cpu {
+		while at<len(used)&&used[at]<id { at++ }
+		if at==len(used)||used[at]!=id { _tell(s, ASK_CPU_RELEASE, id, 0) }
+	}
+	s.cpu = used
+}
+
+fn _bind(s: Pool, effect: int, e: Effect) -> bool {
+	e.revision = s.revision
+	s.revision += 1
+	if effect<len(s.effects) { s.effects[effect] = e } else { push(s.effects, e) }
+	_recount(s)
+	return _say(s, CLEAR_TEXT)
+}
+
+// A place for a new cloud: the first that was freed, or one more.
+fn _free_group(s: Pool) -> int {
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		if !g.made { return i }
+	}
+	return len(s.groups)
+}
+
+fn _put_group(s: Pool, at: int, g: Group) {
+	if at==len(s.groups) { push(s.groups, g) } else { s.groups[at] = g }
+}
+
+fn _group(flags: int, own: bool, v: [f32]) -> Group {
+	return Group {
+		made: true, retired: false, stepped: false, child: flags&CHILD!=0, own, ticket: 0, proof: 0, life: v[8], speed: v[9],
+		rules: own ? _rules(flags, v) : _empty_rules()
+	}
+}
+
+// C has the effect ready and says what it knows of it. An effect that is there already gets another meaning.
+fn define(s: Pool, effect, flags: int, v: [f32]) -> bool {
+	let e = Effect { cpu: -1, group: -1, rules: _rules(flags, v), defaults: v[0..8], revision: 0 }
+	if flags&WANTS!=0 {
+		if flags&ELIGIBLE!=0&&flags&AVAILABLE!=0 {
+			for i in 0..len(s.groups) {
+				let g = s.groups[i]
+				if _lives(g)&&_tell(s, ASK_MATCH, i, 0)!=0 {
+					e.group = i
+					return _bind(s, effect, e)
+				}
+			}
+			let at = _free_group(s)
+			if _live_groups(s)<s.limits[MOST_GROUPS] {
+				if _tell(s, ASK_MAKE, at, 0)!=0 {
+					_put_group(s, at, _group(flags, false, v))
+					e.group = at
+					return _bind(s, effect, e)
+				}
+			} else { _say(s, 10) }
+		} else if flags&ELIGIBLE==0 { _tell(s, ASK_EXPLAIN, NOBODY, 0) } else { _say(s, 11) }
+	}
+	if flags&REQUIRED!=0 {
+		_tell(s, ASK_SAY_IF_SILENT, 12, 0)
+		return false
+	}
+	let id = _tell(s, ASK_CPU_DEFINE, 0, 0)
+	if id<0 { return false }
+	e.cpu = int(id)
+	return _bind(s, effect, e)
+}
+
+fn shed(s: Pool, v: [long]) -> bool {
+	if s.now[OPEN]!=0||v[0]!=0&&(v[1]>s.limits[MOST_BIRTHS]||v[2]>s.limits[MOST_BIRTHS]||v[5]<1||v[5]>100) { return _say(s, 13) }
+	for i in 0..6 { s.limits[SHEDS+i] = v[i] }
+	s.many = false
+	s.reading = false
+	s.stats[MANY] = 0
+	s.stats[READING] = 0
+	return _say(s, CLEAR_TEXT)
+}
+
+// ---- sources
+
+fn _source(s: Pool, slot: long, generation: long) -> Source? {
+	if slot<0||slot>=len(s.sources) { return none }
+	let x = s.sources[int(slot)]
+	return x.active&&x.generation==generation ? x : none
+}
+
+fn _is_current(s: Pool, x: Source) -> bool = s.effects[x.effect].revision==x.revision
+
+fn _new_source(s: Pool, effect: int, generation: long) -> Source {
+	let e = s.effects[effect]
+	let x = Source {
+		effect, values: copy(e.defaults), revision: e.revision, generation, active: true, paused: false, worn: false, token: s.token, group: e.group,
+		placed: false, place: vec3(0.0), last: vec3(0.0), toward: vec3(0.0, 1.0, 0.0), tint: vec4(1.0), per_second: 0.0, per_metre: 0.0, seconds: 0.0, most: 8,
+		by_time: 0.0, by_way: 0.0, age: 0.0, handles: [], prune: 64, publication: 0, look_version: 1, look: vec4(1.0), emitted: false, unseen: false,
+		flows: false, birth_version: 1, changed: false, birth: vec3(0.0), moved: -1, prior: [], program: 1, started: false, before: []
+	}
+	s.token += 1
+	if x.group>=0 { x.publication = _tell(s, ASK_PUBLICATION, 0, 0) }
+	s.stats[SOURCES] += 1
+	s.now[GIVEN] = generation
+	_say(s, CLEAR_TEXT)
+	return x
+}
+
+fn make_source(s: Pool, effect: int) -> long {
+	if is_blocked(s)||effect<0 {
+		_say(s, 7)
+		return NOBODY
+	}
+	while len(s.free)>0 {
+		let slot = pop(s.free)
+		let old = s.sources[slot]
+		if old.worn||old.generation==0xFFFFFFFF {
+			old.worn = true
+			continue
+		}
+		s.sources[slot] = _new_source(s, effect, old.generation+1)
+		return slot
+	}
+	if len(s.sources)>=s.limits[MOST_SOURCES] {
+		_say(s, 8)
+		return NOBODY
+	}
+	push(s.sources, _new_source(s, effect, 1))
+	return len(s.sources)-1
+}
+
+fn _drop(s: Pool, slot: int) {
+	let x = s.sources[slot]
+	x.active = false
+	x.paused = false
+	x.revision = 0
+	x.token = 0
+	x.handles = []
+	x.publication = 0
+	x.look_version = 1
+	x.look = vec4(1.0)
+	x.emitted = false
+	x.unseen = false
+	x.flows = false
+	x.changed = false
+	x.moved = -1
+	x.prior = []
+	x.started = false
+	x.placed = false
+	if !x.worn { push(s.free, slot) }
+}
+
+fn _rest(x: Source) {
+	x.paused = true
+	x.by_time = 0.0
+	x.by_way = 0.0
+	x.last = x.place
+}
+
+fn _can_kill(s: Pool, i: int) -> bool {
+	if !_is_group(s, i) { return false }
+	_look(s, i)
+	return s.seen[S_ACTIVE]!=0
+}
+
+fn can_stop(s: Pool, x: Source, kills: bool) -> bool {
+	if !kills||x.group<0 { return true }
+	if s.now[HAS_DEVICE]==0||!gpu.healthy(s.g)||!gpu.can_update_shared(s.g)||!_can_kill(s, x.group) { return false }
+	if x.moved>=0&&!_can_kill(s, x.moved) { return false }
+	for i in x.prior {
+		if !_can_kill(s, i) { return false }
+	}
+	return true
+}
+
+fn _kill_clouds(s: Pool, x: Source) -> bool {
+	if !can_stop(s, x, true)||_tell(s, ASK_KILL, x.group, x.token)==0 { return false }
+	if x.moved>=0&&_tell(s, ASK_KILL, x.moved, x.token)==0 { return false }
+	for i in x.prior {
+		if _tell(s, ASK_KILL, i, x.token)==0 { return false }
+	}
+	return true
+}
+
+fn kill(s: Pool, x: Source) -> bool {
+	if x.group>=0 {
+		if !_kill_clouds(s, x) { return _say(s, 9) }
+	} else {
+		for h in x.handles { _tell(s, ASK_CPU_KILL, h, 0) }
+		x.handles = []
+	}
+	s.stats[KILLS] += 1
+	return _say(s, CLEAR_TEXT)
+}
+
+fn _place(v: [f32], at: int) -> vec3 = vec3(v[at], v[at+1], v[at+2])
+
+fn put(x: Source, v: [f32]) -> bool {
+	if !_numbers(v, 0, 10) { return false }
+	let place = _place(v, 0)
+	if !x.placed { x.last = place }
+	x.place = place
+	x.toward = _place(v, 3)
+	x.tint = vec4(v[6], v[7], v[8], v[9])
+	x.placed = true
+	return true
+}
+
+fn flow(x: Source, per_second, per_metre, seconds: f32, most: long) -> bool {
+	if !(per_second>=0.0&&per_second<=120.0&&per_metre>=0.0&&per_metre<=1e5&&seconds>=0.0&&seconds<=86400.0&&most>=1&&most<=64) { return false }
+	x.birth_version += 1
+	x.changed = false
+	x.flows = true
+	x.per_second = per_second
+	x.per_metre = per_metre
+	x.seconds = seconds
+	x.most = most
+	x.by_time = 0.0
+	x.by_way = 0.0
+	x.age = 0.0
+	x.last = x.place
+	return true
+}
+
+// Whose rules hold for the births of a source: an effect, or a group of its own, which is counted from 1 above the 32 low bits.
+fn _definition(x: Source) -> long = x.moved>=0 ? long(x.moved+1)<<32 : x.effect
+
+// ---- births
+
+fn _is_valid_birth(b: vec3) -> bool = b.x>=0.0&&b.x<=120.0&&b.y>=0.01&&b.y<=60.0&&b.z>=0.0&&b.z<=500.0
+
+fn _refuse(s: Pool, code: int) -> bool {
+	s.stats[REFUSED] += 1
+	return code==0 ? false : _say(s, code)
+}
+
+// `v`: place, direction, tint. The numbers of the source, or those of the effect if there are none.
+fn _burst(s: Pool, effect: int, v, values: [f32], whose: Source?) -> bool {
+	if effect<0||is_blocked(s)||s.now[OPEN]==0||s.now[STEPPED]!=0||s.stats[FRAME_BIRTHS]>=s.limits[MOST_BIRTHS]||!_numbers(v, 0, 10) { return _refuse(s, 1) }
+	let e = s.effects[effect]
+	var rules = e.rules
+	var group = e.group
+	var from: long = effect
+	var changed = false
+	var token: long = 0
+	var birth = vec3(0.0)
+	if let x = whose {
+		changed = x.changed
+		token = x.token
+		birth = x.birth
+		if x.moved>=0 {
+			if e.group<0||!_is_group(s, x.moved)||!s.groups[x.moved].own { return false }
+			group = x.moved
+			rules = s.groups[group].rules
+			from = _definition(x)
+		}
+	}
+	let row = s.row
+	let own = len(values)>0 ? values : e.defaults
+	for i in 0..10 { row[i] = v[i] }
+	for i in 0..8 { row[10+i] = own[i] }
+	if !_numbers(row, 10, 8) { return _refuse(s, 2) }
+	for i in 0..len(rules.slots) {
+		let slot = rules.slots[i]
+		let value = row[10+slot]
+		if !(value>=rules.lows[i]&&value<=rules.highs[i]) {
+			_tell(s, ASK_OUT_OF_RANGE, from, i)
+			return _refuse(s, 0)
+		}
+	}
+	let at = _float_at(row, 0)
+	if rules.flags&DATA!=0 {
+		s.now[SAMPLED] = 1
+		if gpu.data_at(s.host, ASK_SAMPLE, from, 0, at, 0)==0 { return _refuse(s, 0) }
+	} else if s.now[SAMPLED]!=0 {
+		s.now[SAMPLED] = 0
+		_tell(s, ASK_SAMPLE, NOBODY, 0)
+	}
+	s.now[HANDLE] = 0
+	if group>=0 {
+		if changed {
+			if !_is_valid_birth(birth) { return false }
+			row[18] = birth.x
+			row[19] = birth.y
+			row[20] = birth.z
+		}
+		if !_is_group(s, group) { return false }
+		s.now[TOKEN] = token
+		if gpu.data_at(s.host, ASK_BIRTH, group, (rules.flags&USES!=0 ? 1 : 0)+(changed ? 2 : 0), at, 0)==0 { return _refuse(s, 0) }
+	} else {
+		if changed { return false }
+		s.now[HANDLE] = gpu.data_at(s.host, ASK_CPU_PLAY, e.cpu, 0, at, 0)
+		if s.now[HANDLE]==0 { return _refuse(s, 4) }
+	}
+	s.stats[BIRTHS] += 1
+	s.stats[FRAME_BIRTHS] += 1
+	return _say(s, CLEAR_TEXT)
+}
+
+fn _is_active(s: Pool, x: Source) -> bool = !x.paused&&_is_current(s, x)
+
+fn emit(s: Pool, x: Source, v: [f32]) -> bool {
+	if !_is_active(s, x) { return _say(s, 3) }
+	if !_burst(s, x.effect, v, x.values, x) { return false }
+	if x.group>=0 {
+		x.emitted = true
+		if x.moved>=0 { x.started = true }
+		return true
+	}
+	// Effects that are over are forgotten now and then, so the list stays short.
+	let handle = s.now[HANDLE]
+	if len(x.handles)>=x.prune {
+		let left: [long] = []
+		for h in x.handles {
+			if _tell(s, ASK_CPU_ALIVE, h, 0)!=0 { push(left, h) }
+		}
+		x.handles = left
+		x.prune = max(64, len(left)*2)
+	}
+	if len(x.handles)>=65536 {
+		_tell(s, ASK_CPU_KILL, x.handles[0], 0)
+		remove(x.handles, 0)
+	}
+	push(x.handles, handle)
+	return true
+}
+
+// ---- frames
+
+fn begin(s: Pool, can_see: bool) -> bool {
+	if is_blocked(s)||s.now[OPEN]!=0||!can_see { return _say(s, 5) }
+	// From now on a program that was put in cannot be taken back.
+	for x in s.sources {
+		if x.active&&x.moved>=0 { x.started = true }
+	}
+	_retire(s)
+	_tell(s, ASK_COLLECT, 0, 0)
+	s.now[OPEN] = 1
+	s.now[STEPPED] = 0
+	s.now[DRAWN] = 0
+	s.stats[FRAME_BIRTHS] = 0
+	s.stats[GPU_DRAWS] = 0
+	s.stats[CPU_DRAWS] = 0
+	_tell(s, ASK_CPU_VIEW, 0, 0)
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		g.stepped = false
+		if _lives(g) { _tell(s, ASK_VIEW, i, 0) }
+	}
+	return _say(s, CLEAR_TEXT)
+}
+
+const PROOF_FRAMES = 30
+const PROOFS = 4 // questions in one frame
+
+fn _has_own(s: Pool) -> bool {
+	for g in s.groups {
+		if g.own&&_lives(g) { return true }
+	}
+	return false
+}
+
+// Groups that nobody uses any more, once the GPU is done with them, give back what they had.
+fn _retire(s: Pool) {
+	if s.now[DIRTY]!=0||_has_own(s) {
+		s.now[DIRTY] = 0
+		let n = len(s.groups)
+		let used: [bool] = array(n, false)
+		let drains: [bool] = array(n, false)
+		for e in s.effects {
+			if e.group>=0 { used[e.group] = true }
+		}
+		for x in s.sources {
+			if !x.active||x.group<0 { continue }
+			used[x.group] = true
+			if x.moved>=0 { used[x.moved] = true }
+			if len(x.prior)==0 { continue }
+			// The program before the last one may still come back until the new one has given births.
+			if x.started {
+				let left: [int] = []
+				for i in x.prior {
+					if !(_is_group(s, i)&&s.groups[i].own&&_is_drained(s, i)) { push(left, i) }
+				}
+				x.prior = left
+			}
+			for i in x.prior {
+				used[i] = true
+				drains[i] = true
+			}
+		}
+		var asked = 0
+		for i in 0..len(s.groups) {
+			let g = s.groups[i]
+			if !g.own||!_lives(g)||!drains[i]&&used[i]||_is_drained(s, i) { continue }
+			if g.proof<PROOF_FRAMES { g.proof += 1 }
+			if g.proof>=PROOF_FRAMES&&asked<PROOFS&&_tell(s, ASK_PROVE, i, 0)!=0 {
+				g.proof = 0
+				asked++
+			}
+		}
+		for i in 0..len(s.groups) {
+			let g = s.groups[i]
+			if !_lives(g)||used[i]||g.own&&!_is_drained(s, i) { continue }
+			g.retired = true
+			g.stepped = false
+			_tell(s, ASK_RETIRE, i, 0)
+		}
+		s.stats[GROUPS] = _live_groups(s)
+	}
+	if s.now[HAS_DEVICE]==0 { return }
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		if !g.retired||!g.made { continue }
+		if g.ticket==0 {
+			g.ticket = gpu.begin_retirement(s.g)
+			continue
+		}
+		if gpu.retirement(s.g, g.ticket)!=gpu.COMPLETE { continue }
+		gpu.end_retirement(s.g, g.ticket, false)
+		g.ticket = 0
+		g.made = false
+		_tell(s, ASK_FREE, i, 0)
+	}
+}
+
+// Whether something is too much: from `most` on, until it has fallen well below.
+fn _latch(was: bool, value, most, recover: long) -> bool {
+	if most==0 { return false }
+	return was ? value>recovered_at(most, recover) : value>=most
+}
+
+// How many births sources may give by themselves in this frame.
+fn _auto_budget(s: Pool, left: long) -> long {
+	let l = s.limits
+	s.stats[PRESSURE] = 0
+	if l[SHEDS]==0 {
+		s.many = false
+		s.reading = false
+		return left
+	}
+	var budget = left
+	if l[MOST_AUTO]>0 { budget = min(budget, l[MOST_AUTO]) }
+	budget = min(budget, max(left-l[KEPT], 0))
+	s.many = _latch(s.many, s.stats[CPU_PARTICLES]+s.stats[GPU_PARTICLES], l[SOFT], l[RECOVER])
+	s.reading = _latch(s.reading, _tell(s, ASK_READING, 0, 0), l[MOST_READING], l[RECOVER])
+	if s.many||s.reading { budget = 0 }
+	s.stats[PRESSURE] = gpu.yes(s.many||s.reading||budget<left)
+	return budget
+}
+
+const MOST_U32: f64 = 4294967295.0
+
+// Births that sources give by themselves. What does not fit is left out, never saved up.
+fn _tick(s: Pool, dt: f32) {
+	let budget = _auto_budget(s, max(s.limits[MOST_BIRTHS]-s.stats[FRAME_BIRTHS], 0))
+	s.stats[MANY] = gpu.yes(s.many)
+	s.stats[READING] = gpu.yes(s.reading)
+	if s.many||s.reading { s.stats[PRESSED_FRAMES] += 1 }
+	s.stats[AUTO_BUDGET] = budget
+	let n = len(s.sources)
+	if n==0 { return }
+	// Another source is the first each time, so none always takes all.
+	let first = s.first_source%n
+	s.first_source = (first+1)%n
+	var given: long = 0
+	for k in 0..n {
+		let i = first+k<n ? first+k : first+k-n
+		let x = s.sources[i]
+		if !x.active { continue }
+		given += _tick_source(s, x, dt, budget-given)
+		x.last = x.place
+	}
+}
+
+fn _tick_source(s: Pool, x: Source, dt: f32, budget: long) -> long {
+	if x.paused||!x.placed { return 0 }
+	let per_second = x.changed ? x.birth.x : x.per_second
+	if per_second<=0.0&&x.per_metre<=0.0 { return 0 }
+	var time = dt
+	if x.seconds>0.0 {
+		time = min(dt, max(0.0, x.seconds-x.age))
+		x.age = min(x.seconds, x.age+dt)
+	}
+	let is_over = x.seconds>0.0&&x.age>=x.seconds
+	if time<=0.0 {
+		if is_over { x.paused = true }
+		return 0
+	}
+	if !_is_current(s, x) {
+		x.paused = true // an effect with another meaning gives no births to old sources
+		return 0
+	}
+	let part: f32 = dt>0.0 ? time/dt : 0.0
+	let way = (x.place-x.last)*part
+	let distance: f32 = math.sqrt(way.x*way.x+way.y*way.y+way.z*way.z)
+	if !_number(distance) { return 0 }
+	let by_time = f64(x.by_time)+f64(time)*f64(per_second)
+	let whole = math.floor(by_time)
+	let timed = long(min(whole, MOST_U32))
+	x.by_time = f32(by_time-whole)
+	var wanted = timed
+	let before = x.by_way
+	x.by_way = 0.0
+	if x.per_metre>0.0 {
+		let total = f64(before)+f64(distance)
+		let step = f64(x.per_metre)
+		wanted += long(min(math.floor(total/step), MOST_U32))
+		x.by_way = f32(_rest_of(total, step))
+	}
+	let base = min(x.most, max(s.limits[MOST_BIRTHS]-s.stats[FRAME_BIRTHS], 0))
+	let allowed = min(wanted, min(base, max(budget, 0)))
+	if s.limits[SHEDS]!=0 { s.stats[PRESSED] += min(wanted, base)-allowed }
+	s.stats[AUTO_SKIPPED] += wanted-allowed
+	var given: long = 0
+	let v: [f32] = [0.0, 0.0, 0.0, x.toward.x, x.toward.y, x.toward.z, x.tint.x, x.tint.y, x.tint.z, x.tint.w]
+	for i in 0..int(allowed) {
+		var at = x.place
+		if i>=timed&&x.per_metre>0.0&&distance>1e-6 {
+			let along = x.per_metre-before+f32(i-timed)*x.per_metre
+			at = x.last+way*clamp(along/distance, 0.0, 1.0)
+		}
+		v[0] = at.x
+		v[1] = at.y
+		v[2] = at.z
+		if !emit(s, x, v) {
+			s.stats[AUTO_SKIPPED] += allowed-i
+			break
+		}
+		s.stats[AUTO_BIRTHS] += 1
+		given += 1
+	}
+	if is_over { x.paused = true }
+	return given
+}
+
+const CHILDREN_ASKS = 8 // in one step
+
+fn step(s: Pool, dt: f32) -> bool {
+	if is_blocked(s)||s.now[OPEN]==0||s.now[STEPPED]!=0||!(dt>=0.0&&dt<=1.0) { return _say(s, 6) }
+	_tick(s, dt)
+	s.now[STEPPED] = 1
+	_tell(s, ASK_CPU_STEP, 0, 0)
+	var ok = true
+	var asked = 0
+	let n = len(s.groups)
+	// Another group is the first each time, so all get their turn to be read back.
+	let first = n>0 ? s.first_group%n : 0
+	if n>0 { s.first_group = (first+1)%n }
+	for k in 0..n {
+		let i = (first+k)%n
+		let g = s.groups[i]
+		g.stepped = _lives(g)&&_tell(s, ASK_STEP, i, 0)!=0
+		if !_lives(g) { continue }
+		if !g.stepped {
+			ok = false
+		} else if dt>0.0&&asked<CHILDREN_ASKS&&g.child&&_tell(s, ASK_ASK_CHILDREN, i, 0)!=0 {
+			asked++
+			s.stats[CHILD_ASKS] += 1
+		}
+	}
+	s.stats[GPU_PARTICLES] = 0
+	s.stats[BYTES] = 0
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		if !_lives(g) { continue }
+		_look(s, i)
+		s.stats[GPU_PARTICLES] += s.seen[S_ALIVE]
+		s.stats[BYTES] += s.seen[S_BYTES]
+	}
+	_tell(s, ASK_SHARE, 0, 0)
+	for i in 0..5 { s.stats[SHARED+i] = s.seen[S_SHARED+i] }
+	s.stats[BYTES] += s.seen[S_SHARED]
+	s.stats[CPU_PARTICLES] = s.seen[S_SHARED+5]
+	return ok
+}
+
+// ---- looks that change while a source lives
+
+fn _is_plain(look: vec4) -> bool = look.x==1.0&&look.y==1.0&&look.z==1.0&&look.w==1.0
+
+fn _owns(x: Source, group: int) -> bool {
+	if !x.active||x.group<0 { return false }
+	return x.group==group||x.moved==group||contains(x.prior, group)
+}
+
+// All groups that may have particles of a source, or none if that is not clear.
+fn _groups_of(x: Source) -> [int] {
+	if !x.active||x.group<0 { return [] }
+	let all: [int] = [x.group]
+	for i in x.prior {
+		if contains(all, i) { return [] }
+		push(all, i)
+	}
+	if x.moved>=0 {
+		if contains(all, x.moved) { return [] }
+		push(all, x.moved)
+	}
+	return len(all)>MOST_PRIOR+1 ? [] : all
+}
+
+fn _has_look(s: Pool, x: Source) -> bool {
+	if !x.active||!x.emitted||x.group<0||x.token==0||x.publication==0||x.moved>=0&&!x.started||!_is_current(s, x) { return false }
+	var draws = false
+	let all = _groups_of(x)
+	for i in all {
+		if !_is_group(s, i)||!s.groups[i].stepped { return false }
+		_look(s, i)
+		if s.seen[S_PUBLISHED]==0 { return false }
+		if s.seen[S_ELIGIBLE]!=0 { draws = true }
+	}
+	return draws
+}
+
+fn _set_look(s: Pool, slot: int, version: long, look: vec4) -> bool {
+	let x = s.sources[slot]
+	if !_has_look(s, x) { return false }
+	if !_is_plain(look) {
+		for i in _groups_of(x) {
+			var used = 0
+			for k in 0..len(s.sources) {
+				let other = s.sources[k]
+				if k!=slot&&_owns(other, i)&&!_is_plain(other.look)&&_is_current(s, other) { used++ }
+			}
+			if used>=LOOKS { return false }
+		}
+	}
+	if version!=x.look_version { return false }
+	x.look = look
+	x.look_version += 1
+	x.unseen = true
+	return true
+}
+
+fn is_shown(s: Pool) -> bool {
+	for x in s.sources {
+		if x.active&&x.unseen { return false }
+	}
+	return true
+}
+
+fn _paint(s: Pool) -> bool {
+	s.stats[GPU_DRAWS] = 0
+	var ok = true
+	let checks = !is_shown(s)
+	let accepted: [bool] = array(checks ? len(s.groups) : 0, false)
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		if !_lives(g)||!g.stepped { continue }
+		var count = 0
+		var unseen = false
+		var fits = true
+		for x in s.sources {
+			if !_owns(x, i)||!_is_current(s, x) { continue }
+			if x.unseen { unseen = true }
+			if _is_plain(x.look) { continue }
+			if count>=LOOKS {
+				fits = false
+				continue
+			}
+			s.tokens[count] = x.token
+			for k in 0..4 { s.tints[count*4+k] = x.look[k] }
+			count++
+		}
+		if !fits {
+			ok = false
+			continue
+		}
+		if unseen||count>0 {
+			_look(s, i)
+			// Nothing to draw is not the same as a draw that failed.
+			if s.seen[S_EMPTY]!=0 {
+				if checks { accepted[i] = true }
+				continue
+			}
+		}
+		let draws = _tell(s, ASK_DRAW, i, count)
+		s.stats[GPU_DRAWS] += draws
+		if draws==0 {
+			if unseen||count>0 { ok = false }
+		} else if checks&&unseen { accepted[i] = true }
+	}
+	if !checks { return ok }
+	for x in s.sources {
+		if !x.active||!x.unseen { continue }
+		let mine = _groups_of(x)
+		if _is_current(s, x)&&len(mine)>0&&all(mine, i => i<len(accepted)&&accepted[i]) { x.unseen = false } else { ok = false }
+	}
+	return ok&&is_shown(s)
+}
+
+fn draw(s: Pool) {
+	if is_blocked(s)||s.now[OPEN]==0||s.now[STEPPED]==0||s.now[DRAWN]!=0 { return }
+	s.now[DRAWN] = 1
+	s.stats[CPU_DRAWS] = _tell(s, ASK_CPU_DRAW, 0, 0)
+	_paint(s)
+}
+
+// What was drawn last, once more, without a new frame.
+fn redraw(s: Pool) -> bool {
+	if is_blocked(s)||s.now[OPEN]!=0 { return false }
+	_tell(s, ASK_CPU_DRAW, 0, 0)
+	return _paint(s)
+}
+
+// ---- births and programs that change while a source lives
+
+fn _births_of(s: Pool, x: Source) -> vec3 {
+	if x.changed { return x.birth }
+	let g = s.groups[x.moved>=0 ? x.moved : x.group]
+	return vec3(x.per_second, g.life, g.speed)
+}
+
+fn _has_births(s: Pool, x: Source) -> bool {
+	if !x.active||x.paused||x.group<0||!x.placed||!x.flows||x.publication==0||!_is_current(s, x) { return false }
+	let i = x.moved>=0 ? x.moved : x.group
+	if !_is_group(s, i)||!s.groups[i].stepped { return false }
+	_look(s, i)
+	return s.seen[S_ACTIVE]!=0&&_is_valid_birth(_births_of(s, x))
+}
+
+fn _set_birth(s: Pool, x: Source, version: long, b: vec3) -> bool {
+	if !_has_births(s, x)||x.birth_version!=version { return false }
+	x.changed = false
+	let authored = _births_of(s, x)
+	if !(b.x==authored.x&&b.y==authored.y&&b.z==authored.z) {
+		x.changed = true
+		x.birth = b
+	}
+	x.birth_version += 1
+	return true
+}
+
+fn _flags(s: Pool, x: Source) -> int = x.moved>=0 ? s.groups[x.moved].rules.flags : s.effects[x.effect].rules.flags
+
+fn can_add(prior: int, has: bool) -> bool = prior<MOST_PRIOR&&prior+(has ? 1 : 0)<MOST_PRIOR
+
+fn _can_move(s: Pool, x: Source) -> bool {
+	if !_has_births(s, x)||x.unseen||x.moved>=0&&!x.started||!can_add(len(x.prior), x.moved>=0) { return false }
+	return (x.moved<0||s.groups[x.moved].own)&&_flags(s, x)&CAN_MOVE!=0
+}
+
+// Whether the graph of the effect itself is the one to show, as only the program of the source was changed.
+fn _is_base(s: Pool, x: Source) -> bool = _flags(s, x)&GRAPH==0
+
+fn _has_graph(s: Pool, x: Source) -> bool = _can_move(s, x)&&(_is_base(s, x) ? s.effects[x.effect].rules.flags : _flags(s, x))&GRAPHS==GRAPHS
+
+const T_LOOK = 0
+const T_BIRTHS = 1
+const T_PROGRAM = 2
+const T_GRAPH = 3
+
+fn _is_target(s: Pool, x: Source, kind: long) -> bool {
+	if is_blocked(s) { return false }
+	if kind==T_LOOK { return _has_look(s, x) }
+	if kind==T_BIRTHS { return _has_births(s, x) }
+	return kind==T_PROGRAM ? _can_move(s, x)&&_flags(s, x)&PROGRAM!=0 : _has_graph(s, x)
+}
+
+// Sources that something can be done with, the oldest first.
+fn _targets(s: Pool, kind, limit: long) -> long {
+	let found: [int] = []
+	for i in 0..len(s.sources) {
+		let x = s.sources[i]
+		if _is_target(s, x, kind) { push(found, i) }
+	}
+	sort_by(found, i => s.sources[i].publication)
+	let n = min(long(len(found)), limit)
+	if n>len(s.list) {
+		s.list = array(int(n)*2, 0)
+		s.now[LIST_AT] = gpu.address(_long_at(s.list, 0))
+	}
+	for i in 0..int(n) { s.list[i] = found[i] }
+	return n
+}
+
+fn _find(s: Pool, publication, kind: long) -> long {
+	if publication==0 { return NOBODY }
+	for i in 0..len(s.sources) {
+		let x = s.sources[i]
+		if x.publication==publication { return kind<0||_is_target(s, x, kind) ? i : NOBODY }
+	}
+	return NOBODY
+}
+
+// What C needs to describe a source.
+fn _describe(s: Pool, x: Source) {
+	s.facts[0] = x.publication
+	s.facts[1] = x.look_version
+	s.facts[2] = x.birth_version
+	s.facts[3] = x.program
+	s.facts[4] = x.effect
+	s.facts[5] = _definition(x)
+	s.facts[6] = gpu.yes(_is_base(s, x))
+	for k in 0..4 { s.shape[k] = x.look[k] }
+	if x.group<0 { return }
+	let b = _births_of(s, x)
+	s.shape[4] = b.x
+	s.shape[5] = b.y
+	s.shape[6] = b.z
+}
+
+// C has another program ready for one source: births go there, and what lives stays where it is.
+fn _succeed(s: Pool, x: Source, flags: int, v: [f32]) -> bool {
+	if _live_groups(s)>=s.limits[MOST_GROUPS] { return _say(s, 14) }
+	let at = _free_group(s)
+	if _tell(s, ASK_MAKE, at, 1)==0 { return false }
+	_put_group(s, at, _group(flags, true, v))
+	if x.moved>=0 { push(x.prior, x.moved) }
+	x.before = x.values
+	x.values = v[0..8]
+	x.moved = at
+	x.started = false
+	x.program += 1
+	x.birth_version += 1
+	s.now[DIRTY] = 1
+	s.stats[GROUPS] += 1
+	return _say(s, CLEAR_TEXT)
+}
+
+fn _take_back(s: Pool, x: Source, version: long) -> bool {
+	if s.now[OPEN]!=0||is_blocked(s)||!x.active||x.moved<0||x.started||x.program!=version { return false }
+	if !_is_group(s, x.moved)||!s.groups[x.moved].own||!_is_drained(s, x.moved) { return false }
+	if len(x.prior)==0 { x.moved = -1 } else {
+		let before = x.prior[len(x.prior)-1]
+		if !_is_group(s, before)||!s.groups[before].own { return false }
+		x.moved = pop(x.prior)
+	}
+	x.started = x.moved>=0
+	x.values = copy(x.before)
+	x.program += 1
+	x.birth_version += 1
+	s.now[DIRTY] = 1
+	return true
+}
+
+// ---- reset
+
+// All clouds are emptied. If one refuses, nothing starts until another try has done the rest.
+fn reset(s: Pool) -> bool {
+	let now = s.now
+	if now[RETRY]==0 {
+		s.accepted = array(len(s.groups), false)
+		now[ACCEPTED] = 0
+	}
+	now[RETRY] = 1
+	now[RESET_GROUPS] = len(s.groups)
+	now[FAILED] = 0xFFFFFFFF
+	now[ATTEMPTS] += 1
+	if now[HAS_DEVICE]==0||!gpu.healthy(s.g) {
+		now[IS_LOST] = 1
+		return _say(s, 15)
+	}
+	if now[IS_LOST]!=0 { return _say(s, 16) }
+	if now[OPEN]!=0||!gpu.can_update_shared(s.g) { return _say(s, 17) }
+	for i in 0..len(s.groups) {
+		let g = s.groups[i]
+		g.stepped = false
+		if s.accepted[i] { continue }
+		if _lives(g)&&_tell(s, ASK_CLEAR, i, now[ACCEPTED])==0 {
+			now[FAILED] = i
+			return false
+		}
+		s.accepted[i] = true
+		now[ACCEPTED] += 1
+	}
+	_tell(s, ASK_CPU_CLEAR, 0, 0)
+	for k in [FRAME_BIRTHS, GPU_DRAWS, CPU_DRAWS, CPU_PARTICLES, GPU_PARTICLES, SOURCES] { s.stats[k] = 0 }
+	for i in 0..len(s.sources) {
+		let x = s.sources[i]
+		if x.active { _drop(s, i) }
+	}
+	now[DIRTY] = 1
+	now[RETRY] = 0
+	return _say(s, CLEAR_TEXT)
+}
+
+// ---- for C
+
+// `at` has the numbers that an operation wants, `a` and `b` whole ones. A source is its place and generation.
+fn operate(s: Pool, what: SwarmDo, door: ptr, a, b: long, at: ptr) -> long {
+	if what==SwarmDo.FACTS { return gpu.address(_long_at(a==0 ? s.now : s.stats, 0)) }
+	// C may ask again while it answers.
+	let before = s.g.door
+	s.g.door = door
+	var r: long = 0
+	// What makes an effect or a group keeps it: nothing of that is freed before the pool is.
+	if what==SwarmDo.DEFINE {
+		r = gpu.yes(define(s, int(a), int(b), _definition_at(at)))
+	} else if what==SwarmDo.SUCCEED {
+		r = gpu.yes(_succeed(s, s.sources[int(a)], int(b), _definition_at(at)))
+	} else {
+		for _ in 0..1 { r = _work(s, what, a, b, at) }
+	}
+	s.g.door = before
+	return r
+}
+
+fn _floats(at: ptr, n: int) -> [f32] {
+	let v: [f32] = array(n, 0.0)
+	_bring(_float_at(v, 0), at, 4*long(n))
+	return v
+}
+
+const DEFINITION = 11 // numbers of an effect before its limits
+
+fn _definition_at(at: ptr) -> [f32] = _floats(at, DEFINITION+3*int(_floats(at, DEFINITION)[DEFINITION-1]))
+
+fn _work(s: Pool, what: SwarmDo, a, b: long, at: ptr) -> long {
+	match what {
+		FACTS => {}
+		GRAPH_KNOWN => { s.effects[int(a)].rules.flags |= int(b) }
+		SHED => {
+			let v: [long] = array(6, 0)
+			_bring(_long_at(v, 0), at, 48)
+			return gpu.yes(shed(s, v))
+		}
+		DEFAULT => { s.effects[int(a)].defaults[int(b)] = _floats(at, 1)[0] }
+		DEFAULTS => { _bring(_float_at(s.effects[int(a)].defaults, 0), at, 32) }
+		MAKE_SOURCE => { return make_source(s, int(a)) }
+		BURST => { return gpu.yes(_burst(s, int(a), _floats(at, 10), b!=0 ? _floats(at, 18)[10..18] : [], none)) }
+		BEGIN => { return gpu.yes(begin(s, a!=0)) }
+		STEP => { return gpu.yes(step(s, _floats(at, 1)[0])) }
+		DRAW => { draw(s) }
+		REDRAW => { return gpu.yes(redraw(s)) }
+		END => {
+			s.now[OPEN] = 0
+			s.now[STEPPED] = 0
+			s.now[DRAWN] = 0
+		}
+		TARGETS => { return _targets(s, a, b) }
+		FIND => { return _find(s, a, b) }
+		SOURCE => { _describe(s, s.sources[int(a)]) }
+		VALUES => { _bring(at, _float_at(s.sources[int(a)].values, 0), 32) }
+		SET_LOOK => {
+			let v = _floats(at, 4)
+			return gpu.yes(!is_blocked(s)&&_set_look(s, int(a), b, vec4(v[0], v[1], v[2], v[3])))
+		}
+		SET_BIRTH => { return gpu.yes(!is_blocked(s)&&_set_birth(s, s.sources[int(a)], b, _place(_floats(at, 3), 0))) }
+		BACK => { return gpu.yes(_take_back(s, s.sources[int(a)], b)) }
+		SHOWN => { return gpu.yes(is_shown(s)) }
+		RESET => { return gpu.yes(reset(s)) }
+		GROUP => {
+			if a<0||a>=len(s.groups) { return 0 }
+			let g = s.groups[int(a)]
+			return gpu.yes(_lives(g))+2*gpu.yes(g.stepped)+4*gpu.yes(a<len(s.accepted)&&s.accepted[int(a)])
+		}
+		ON_GPU => { return gpu.yes(_can_kill(s, s.effects[int(a)].group)) }
+		CHILDREN => {
+			s.stats[CHILDREN] += a
+			s.stats[CHILDREN_LOST] += b
+		}
+		_ => { return _work_source(s, what, a, b, at) }
+	}
+	return 1
+}
+
+fn _work_source(s: Pool, what: SwarmDo, a, b: long, at: ptr) -> long {
+	if let x = _source(s, a, b) { return _with_source(s, x, what, a, at) }
+	return what==SwarmDo.EMIT ? gpu.yes(_say(s, 3)) : what==SwarmDo.DEFINITION ? NOBODY : 0
+}
+
+fn _with_source(s: Pool, x: Source, what: SwarmDo, a: long, at: ptr) -> long {
+	match what {
+		EXISTS => {}
+		IS_CURRENT => { return gpu.yes(_is_current(s, x)) }
+		IS_ACTIVE => { return gpu.yes(_is_active(s, x)) }
+		PAUSE => { _rest(x) }
+		RESUME => {
+			if !_is_current(s, x) { return 0 }
+			x.paused = false
+		}
+		RETIRE => {
+			_drop(s, int(a))
+			if s.stats[SOURCES]>0 { s.stats[SOURCES] -= 1 }
+			if x.group>=0 { s.now[DIRTY] = 1 }
+		}
+		CAN_STOP => { return gpu.yes(can_stop(s, x, true)) }
+		KILL => { return gpu.yes(kill(s, x)) }
+		STOP => { _rest(x) }
+		PLACE => { return gpu.yes(put(x, _floats(at, 10))) }
+		DETACH => {
+			x.placed = false
+			x.by_time = 0.0
+			x.by_way = 0.0
+		}
+		FLOW => {
+			let v = _floats(at, 4)
+			return gpu.yes(flow(x, v[0], v[1], v[2], long(v[3])))
+		}
+		DEFINITION => { return _is_current(s, x) ? _definition(x) : NOBODY }
+		VALUE => {
+			let v = _floats(at, 2)
+			x.values[int(v[0])] = v[1]
+		}
+		EMIT => { return gpu.yes(emit(s, x, _floats(at, 10))) }
+		_ => { return 0 }
+	}
+	return 1
+}
+
+test "few again" {
+	assert recovered_at(1000, 85)==850&&recovered_at(7, 50)==3&&recovered_at(9223372036854775807, 100)==9223372036854775807
+	assert !_latch(false, 9, 10, 80)&&_latch(false, 10, 10, 80)&&_latch(true, 9, 10, 80)&&!_latch(true, 8, 10, 80)&&!_latch(true, 5, 0, 80)
+}
+
+test "programs of one source" {
+	assert can_add(0, false)&&can_add(2, true)&&!can_add(3, true)&&can_add(3, false)&&!can_add(4, false)
+}
+
+test "what the pool says" { assert pool_text(CLEAR_TEXT)==""&&pool_text(12)=="GPU resource group required but unsupported" }

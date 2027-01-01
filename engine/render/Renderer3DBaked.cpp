@@ -1,5 +1,5 @@
 // Renderer3D: baked lighting (agent-lightbake) — which model items take a lightmap or the light
-// probes, and the GI bindings of their draws. Shader side: ModelShaders.h LIGHTMAP / PROBES, BakedShaders.h.
+// probes, and the GI bindings of their draws. Shader side: LIGHTMAP and PROBES in model_draw.fdg.
 #include "Renderer3D.h"
 #include "BakedLighting.h"
 #include "BspVisibility.h"

@@ -67,7 +67,6 @@ public:
     struct Endpoint;
 private:
     friend class SimPort;
-    bool lose(Endpoint& e);
     void send(Endpoint& from, const Address& to, const uint8_t* data, size_t n);
     int recv(Endpoint& at, Address& from, uint8_t* buf, size_t cap);
     Endpoint* find(const Address& a);

@@ -1,0 +1,29 @@
+use project_lists as lists
+
+@export(try33_lists) fn run(root: str, wanted: [str], paths: [str]) -> str {
+	let out: [str] = []
+	if let all = lists.content_files(root, 2000) { for x in all { push(out, $"{x.path} {x.bytes}") } } else e { push(out, "!"+e) }
+	let all = lists.texts(root, 6000)
+	sort_by(all, x => x.path)
+	for t in all { push(out, $"text {t.path} {len(t.text)}") }
+	for x in lists.named(all) { push(out, "named "+x) }
+	for p in paths { for l in lists.lines_with(all, p, 200) { push(out, $"line {p} {l.file} {l.line} {l.text}") } }
+	let s = lists.who_names(root, wanted)
+	push(out, $"scan {s.visited} {s.scanned} {s.skipped} {s.truncated}")
+	let m = map(s.mentions, x => x.file+" "+x.name)
+	sort(m)
+	for x in m { push(out, x) }
+	return join(out, "\n")
+}
+
+struct _Kept { v: lists.Versions }
+
+@export(try33_versions) fn versions(root: str, names: [str], step: fn(int)) -> str {
+	let out: [str] = []
+	let v = lists.versions()
+	for i in 0..len(names) {
+		step(i)
+		push(out, str(lists.observe(v, root, names[i]))+str(lists.is_current(v))+str(len(v.seen)))
+	}
+	return join(out, " ")
+}

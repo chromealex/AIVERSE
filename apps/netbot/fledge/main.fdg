@@ -1,0 +1,74 @@
+// GPU-TWIN and SIMD exempt for console, environment and socket access.
+use c
+use cli
+use fs
+use game/netbot
+use game/netbot_random
+use game/standalone_templates
+use native
+use net_ways
+use process
+use tls_apple
+
+link "SocketHost.c"
+link "NativeCall.c"
+link "AppleCalls.c"
+
+extern fn _stderr(text: str) = "fdg_cli_eprint"
+
+extern fn _flush(stream:ptr) -> int = "fflush"
+
+fn _out(text:str) {
+	print(text)
+	_flush(c.null())
+}
+
+// SystemLanguage.cpp, through the same CoreFoundation calls as Secure Transport.
+fn _apple(all: [str]) {
+	let list = tls_apple._core("CFLocaleCopyPreferredLanguages",0,0,0,0)
+	if list==0 { return }
+	let n = tls_apple._core("CFArrayGetCount",list,0,0,0)
+	let buf: [u8] = array(64,0)
+	var i: long = 0
+	while i<n {
+		let tag = tls_apple._core("CFArrayGetValueAtIndex",list,i,0,0)
+		if tag!=0&&(tls_apple._core("CFStringGetCString",tag,native.at_bytes(buf),64,0x08000100)&255)!=0 {
+			push(all,native.from_text(native.at_bytes(buf),64))
+		}
+		i++
+	}
+	tls_apple._release(list)
+}
+
+fn _windows(all: [str]) {
+	let f = native.symbol(native.library(["kernel32.dll"]),"GetUserPreferredUILanguages")
+	let n = [0]
+	let size = [0]
+	if f==0||native.small(native.call(f,8,native.at_ints(n),0,native.at_ints(size),0))==0||size[0]<=0 { return }
+	let buf: [u16] = array(size[0],0)
+	if native.small(native.call(f,8,native.at_ints(n),native.at_shorts(buf),native.at_ints(size),0))==0 { return }
+	var tag: [u8] = []
+	for v in buf {
+		if v==0 {
+			if len(tag)==0 { break }
+			push(all,str(tag))
+			tag = []
+		} else { push(tag,v<128 ? int(v) : '?') }
+	}
+}
+
+fn _languages() -> [str] {
+	let all = split(process.env("NEMI_LANG")??"", ",")
+	if target.os=="macos"||target.os=="ios" { _apple(all); return all }
+	if target.os=="windows" { _windows(all); return all }
+	for tag in split(process.env("LANGUAGE")??"", ":") { push(all, tag) }
+	for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+		if let locale = process.env(name) { if locale!="" { push(all,locale); break } }
+	}
+	return all
+}
+
+fn main() {
+	let project = fs.join(standalone_templates.folder(), "skirmish")
+	exit(netbot.run(args(), project, _languages(), net_ways.connect, netbot_random.stream(net_ways.random), _out, s => _stderr(s+"\n")))
+}

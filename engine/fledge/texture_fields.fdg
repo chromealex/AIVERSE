@@ -1,0 +1,68 @@
+// How the properties of the places in a texture graph are read. A value of another kind is an error here, not a missing one.
+use game_data as data
+use data_fields
+use math
+
+fn is_finite(x: f64) -> bool = x-x==0.0
+
+// A number that is spelt wrong, like `1-2`, is none.
+fn double_of(x: data.Node) -> f64 = x.kind==data.NUMBER ? (is_f64(x.text) ? f64(x.text) : math.INF) : 0.0
+
+fn number(x: data.Node, other, low, high: f32) -> f32! {
+	if x.kind==data.NOTHING { return other }
+	let v = double_of(x)
+	if x.kind!=data.NUMBER||!is_finite(v)||v<f64(low)||v>f64(high) { fail("texture graph numeric parameter out of range") }
+	return f32(v)
+}
+
+fn number_in(q: data.Node, name: str, other, low, high: f32) -> f32! = number(data.member(q, name), other, low, high)
+
+fn part_in(q: data.Node, name: str, other: f32) -> f32! = number(data.member(q, name), other, 0.0, 1.0)
+
+fn whole(x: data.Node, other, low, high: int) -> int! {
+	if x.kind==data.NOTHING { return other }
+	let wrong = "texture graph integer parameter out of range"
+	if x.kind!=data.NUMBER { fail(wrong) }
+	let n = data_fields.whole(x, 0)?
+	if double_of(x)!=f64(n)||n<long(low)||n>long(high) { fail(wrong) }
+	return int(n)
+}
+
+fn whole_in(q: data.Node, name: str, other, low, high: int) -> int! = whole(data.member(q, name), other, low, high)
+
+fn seed_in(q: data.Node) -> long! {
+	let x = data.member(q, "seed")
+	if x.kind==data.NOTHING { return 1 }
+	let wrong = "invalid texture seed"
+	if x.kind!=data.NUMBER { fail(wrong) }
+	let n = data_fields.whole(x, 0)?
+	if double_of(x)!=f64(n)||n<0||n>4294967295 { fail(wrong) }
+	return n
+}
+
+fn is_text(q: data.Node, name: str) -> bool = data.member(q, name).kind==data.TEXT
+
+// One of a few words; the first, if there is none.
+fn word_in(q: data.Node, name: str, words: [str], wrong: str) -> int! {
+	if !data.has_name(q, name) { return 0 }
+	let at = is_text(q, name) ? find(words, data.text_in(q, name, "")) : -1
+	if at<0 { fail(wrong) }
+	return at
+}
+
+// The name of a place or of an output.
+fn is_name(s: str) -> bool {
+	if len(s)<1||len(s)>64 { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return true
+}
+
+test "numbers of places" {
+	let q = data.parse("{\"a\":0.25,\"b\":3.0,\"c\":2.5,\"d\":\"x\",\"seed\":4294967295,\"e\":2}")?
+	assert part_in(q, "a", 0.5)?==0.25&&part_in(q, "none", 0.5)?==0.5&&whole_in(q, "b", 1, 1, 4)?==3&&seed_in(q)?==4294967295
+	if let _ = whole_in(q, "c", 1, 1, 4) { assert false } else e { assert contains(e, "integer parameter") }
+	if let _ = part_in(q, "d", 0.0) { assert false } else e { assert contains(e, "numeric parameter") }
+	if let _ = part_in(q, "e", 0.0) { assert false } else e { assert contains(e, "numeric parameter") }
+	assert word_in(q, "d", ["y", "x"], "")?==1&&word_in(q, "z", ["y", "x"], "")?==0
+	assert is_name("a_B-9")&&!is_name("")&&!is_name("a b")&&!is_name("ä")
+}

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes a small Warcraft III style test unit (CC0, made from scratch) as .mdx, .mdl and a .blp texture.
 
-It exercises the MDX / MDL / BLP loaders (engine/render/ModelMdx.cpp, ImageBlp.cpp) without any
+It exercises the MDX / MDL / BLP loaders (engine/fledge/model_mdx.fdg, engine/fledge/texture_blp.fdg) without any
 Blizzard asset:
   footguy.mdx / footguy.mdl   same content in binary and text form: 5 bones + 2 attachments
                               ("Hand Right Ref", "Overhead Ref"), vertex groups with 1 and 2

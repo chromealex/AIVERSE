@@ -1,0 +1,62 @@
+// Where a box is on a pyramid of the farthest depths (engine/fledge/occlusion.fdg). It is hidden if it is nearer than
+// none of the texels there, by more than 0.0001. What is not certain is not hidden.
+
+value struct Cover {
+	from: uvec2
+	to: uvec2 // the last texels, not after them
+	level: u32
+	nearest: float
+	good: bool
+}
+
+struct Steps {
+	first: u32 // the first level has a texel for each 1<<first pixels
+	next: u32 // and each level one for each 1<<next texels of the level before
+	fine: u32 // go up while the box is wider than so many texels
+	most: u32 // and give up if it is still wider than these
+}
+
+fn number(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
+
+fn nowhere() -> Cover { return Cover { from: uvec2(0, 0), to: uvec2(0, 0), level: u32(0), nearest: 0.0, good: false } }
+
+// from_zero: depth in clip space goes from 0, and y of the pyramid down.
+fn cover(clip: mat4, low, high: vec3, size: uvec2, levels: u32, steps: Steps, from_zero: bool) -> Cover {
+	for k in 0..3 {
+		if !number(low[k])||!number(high[k])||!(low[k]<=high[k]) { return nowhere() }
+	}
+	var from = vec2(1.0)
+	var to = vec2(0.0)
+	var nearest = 1.0
+	for k in 0..8 {
+		let q = clip*vec4(select(low.x, high.x, k%2!=0), select(low.y, high.y, k/2%2!=0), select(low.z, high.z, k/4!=0), 1.0)
+		if !number(q.x)||!number(q.y)||!number(q.z)||!number(q.w)||q.w<=1e-5 { return nowhere() }
+		var p = vec3(0.0)
+		if from_zero {
+			if q.z<=0.0||q.z>=q.w||abs(q.x)>q.w||abs(q.y)>q.w { return nowhere() }
+			p = vec3(q.xy/q.w*vec2(0.5, -0.5)+vec2(0.5), q.z/q.w)
+		} else {
+			if abs(q.x)>=q.w||abs(q.y)>=q.w||abs(q.z)>=q.w { return nowhere() }
+			p = q.xyz/q.w*0.5+vec3(0.5)
+		}
+		from = min(from, p.xy)
+		to = max(to, p.xy)
+		nearest = min(nearest, p.z)
+	}
+	let pixels = vec2(float(size.x), float(size.y))
+	let down = floor(from*pixels)
+	let up = ceil(to*pixels)
+	var x0 = u32(max(int(down.x)-1, 0))>>steps.first
+	var y0 = u32(max(int(down.y)-1, 0))>>steps.first
+	var x1 = u32(min(int(up.x)+1, int(size.x)-1))>>steps.first
+	var y1 = u32(min(int(up.y)+1, int(size.y)-1))>>steps.first
+	var l = u32(0)
+	while l+1<levels&&(x1-x0>steps.fine||y1-y0>steps.fine) {
+		x0 = x0>>steps.next
+		y0 = y0>>steps.next
+		x1 = x1>>steps.next
+		y1 = y1>>steps.next
+		l += 1
+	}
+	return Cover { from: uvec2(x0, y0), to: uvec2(x1, y1), level: l, nearest: nearest, good: x1-x0<=steps.most&&y1-y0<=steps.most }
+}

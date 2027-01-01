@@ -1,0 +1,255 @@
+// What of the ground and the forests near the horizon has to go to the graphics card again after a change (engine/render/TerraWeaveHorizonGpuPatch.h,
+// TerraWeaveHorizonVertexPatch.h, TerraWeaveHorizonWindPatch.h), and small copies of forests that nobody sees now (TerraWeaveHorizonWindCompression.h).
+// GPU-TWIN: exempt, compares what the program keeps with what it made. SIMD: the loops over bytes and pixels are vectorised by the compiler
+use far_ground
+use model_draft
+
+value struct FarRect {
+	x, y, wide, tall: int
+}
+
+value struct FarRange {
+	first, count: int
+}
+
+fn _same_place(a, b: far_ground.FarPoint) -> bool = a.x==b.x&&a.z==b.z
+
+// Whether two horizons have their squares and forests at the same places, so that triangles and pictures stay where they are.
+fn same_layout(grid, grid2: [far_ground.FarPoint], near, near2: [far_ground.FarBox], forests, forests2: [far_ground.FarForest]) -> bool {
+	if len(grid)!=len(grid2)||len(near)!=len(near2)||len(forests)!=len(forests2) { return false }
+	for i in 0..len(near) {
+		let a = near[i]
+		let b = near2[i]
+		if a.x0!=b.x0||a.z0!=b.z0||a.x1!=b.x1||a.z1!=b.z1 { return false }
+	}
+	for i in 0..len(grid) {
+		if !_same_place(grid[i], grid2[i]) { return false }
+	}
+	for i in 0..len(forests) {
+		let a = forests[i]
+		let b = forests2[i]
+		if a.x!=b.x||a.z!=b.z||a.side!=b.side||a.bottom!=b.bottom||a.top!=b.top||a.u!=b.u||a.v!=b.v||a.side_u!=b.side_u||a.side_v!=b.side_v||a.size!=b.size { return false }
+	}
+	return true
+}
+
+// Whether the ground is the same too: heights, colours, slopes, and its seam with the near ground.
+fn same_ground(grid, grid2: [far_ground.FarPoint], seam, seam2: [far_ground.FarSeam]) -> bool {
+	if len(grid)!=len(grid2)||len(seam)!=len(seam2) { return false }
+	for i in 0..len(seam) {
+		let a = seam[i]
+		let b = seam2[i]
+		if a.x!=b.x||a.z!=b.z||a.height!=b.height||a.slope_x!=b.slope_x||a.slope_z!=b.slope_z||a.sloped!=b.sloped { return false }
+	}
+	for i in 0..len(grid) {
+		let a = grid[i]
+		let b = grid2[i]
+		if a.height!=b.height||a.colour!=b.colour||a.slope_x!=b.slope_x||a.slope_z!=b.slope_z { return false }
+	}
+	return true
+}
+
+// Whether two rows of numbers are equal from `first` to `end`.
+fn _same(a, b: [int], first, end: int) -> bool {
+	var i = first
+	while i<end {
+		let stop = min(i+512, end)
+		var d = 0
+		for k in i..stop { d |= a[k]^b[k] }
+		if d!=0 { return false }
+		i = stop
+	}
+	return true
+}
+
+// The parts of a square picture of `side` pixels that changed, in whole tiles. An error if that is more than `most` parts or `percent` of the picture:
+// then all of it goes at once.
+fn picture(was, now: [int], side, tile, most, percent: int) -> [FarRect]! {
+	let tiles = side/tile
+	let changed: [u8] = array(tiles*tiles, 0)
+	for y in 0..side {
+		if _same(was, now, y*side, (y+1)*side) { continue }
+		for x in 0..tiles {
+			if !_same(was, now, y*side+x*tile, y*side+(x+1)*tile) { changed[y/tile*tiles+x] = 1 }
+		}
+	}
+	let out: [FarRect] = []
+	for y in 0..tiles {
+		var x = 0
+		while x<tiles {
+			if changed[y*tiles+x]==0 {
+				x += 1
+				continue
+			}
+			let first = x
+			while x<tiles&&changed[y*tiles+x]!=0 { x += 1 }
+			var joined = false
+			for r in 0..len(out) {
+				if out[r].x==first*tile&&out[r].wide==(x-first)*tile&&out[r].y+out[r].tall==y*tile {
+					out[r].tall += tile
+					joined = true
+					break
+				}
+			}
+			if !joined { push(out, FarRect { x: first*tile, y: y*tile, wide: (x-first)*tile, tall: tile }) }
+			if len(out)>most { fail("too many parts") }
+		}
+	}
+	var bytes: long = 0
+	for r in out { bytes += long(r.wide)*long(r.tall)*4 }
+	if bytes>long(side)*long(side)*4*long(percent)/100 { fail("too much") }
+	return out
+}
+
+const _NUMBERS = 15 // of 4 bytes in a vertex
+
+// The runs of vertices that changed among the first `ground`. An error if a later one did, or if there are more than `most` runs or `percent` of the ground.
+fn vertices(was, now: [int], ground, most, percent: int) -> [FarRange]! {
+	if !_same(was, now, ground*_NUMBERS, len(was)) { fail("a forest changed") }
+	let out: [FarRange] = []
+	var changed: long = 0
+	var i = 0
+	while i<ground {
+		if i%16==0&&i+16<=ground&&_same(was, now, i*_NUMBERS, (i+16)*_NUMBERS) {
+			i += 16
+			continue
+		}
+		if _same(was, now, i*_NUMBERS, (i+1)*_NUMBERS) {
+			i += 1
+			continue
+		}
+		i += 1
+		changed += 1
+		let n = len(out)
+		if n>0&&out[n-1].first+out[n-1].count==i-1 {
+			out[n-1].count += 1
+			continue
+		}
+		if n>=most { fail("too many runs") }
+		push(out, FarRange { first: i-1, count: 1 })
+	}
+	if changed*100>long(ground)*long(percent) { fail("too much") }
+	return out
+}
+
+fn same_indices(a, b: [int]) -> bool = len(a)==len(b)&&_same(a, b, 0, len(a))
+
+// The wind of forests
+
+value struct FarWind {
+	x, z: int // cm/s
+	gust: int // of 1000
+	cycle: int // ticks
+	lean: int // of 1000 of a degree
+	flex: int // of 1000
+}
+
+value struct FarPlace {
+	x, z: long // cm
+}
+
+fn _speed(v: int) -> int {
+	let s = min(max(v, -5000), 5000)
+	return 128+(s>=0 ? (s*127+2500)/5000 : -((-s*127+2500)/5000))
+}
+
+// The colour that says how the wind moves the lower corners of a forest; the upper ones have alpha 255.
+fn wind_colour(w: FarWind) -> int = min((w.gust*255+500)/1000, 255)<<16|_speed(w.z)<<8|_speed(w.x)
+
+// Colours the 8 vertices of each forest: by its wind, or by its place if there are no winds.
+fn colour(out: [model_draft.DraftVertex], places: [FarPlace], winds: [FarWind], seed: u64) {
+	for i in 0..len(places) {
+		let low = len(winds)>0 ? wind_colour(winds[i]) : far_ground.sway_colour(places[i].x, places[i].z, seed, false)
+		for k in 0..8 { out[i*8+k].colour = k%4<2 ? low : low|-16777216 }
+	}
+}
+
+struct FarWinds {
+	ranges: [FarRange]
+	changed: int // forests
+	whole: bool // everything goes, as the changes are too many or too scattered
+}
+
+// Which vertices have other colours, in runs of whole forests (8 vertices).
+fn winds(was, now: [model_draft.DraftVertex], most, percent: int) -> FarWinds {
+	let out = FarWinds { ranges: [], changed: 0, whole: false }
+	let forests = len(was)/8
+	for i in 0..forests {
+		var d = 0
+		for k in i*8..i*8+8 { d |= was[k].colour^now[k].colour }
+		if d==0 { continue }
+		out.changed += 1
+		let n = len(out.ranges)
+		if n>0&&out.ranges[n-1].first+out.ranges[n-1].count==i*8 {
+			out.ranges[n-1].count += 8
+		} else {
+			push(out.ranges, FarRange { first: i*8, count: 8 })
+		}
+	}
+	if out.changed>0&&(len(out.ranges)>most||long(out.changed)*100>=long(forests)*long(percent)) {
+		out.ranges = [FarRange { first: 0, count: len(was) }]
+		out.whole = true
+	}
+	return out
+}
+
+// Copies of vertices that wait. A byte with the high bit stands for up to 128 zeros, another one goes before up to 128 bytes that are not packed.
+
+// Packs into `out`, which has room for 1 byte more for every 128 and 16 more, and gives the length.
+fn pack(from: [u8], out: [u8]) -> int {
+	let n = len(from)
+	var at = 0
+	var to = 0
+	while at<n {
+		if from[at]==0 {
+			let end = min(at+128, n)
+			var stop = at+1
+			while stop<end&&from[stop]==0 { stop += 1 }
+			if stop-at>=3 {
+				out[to] = 128|stop-at-1
+				to += 1
+				at = stop
+				continue
+			}
+		}
+		// Until three zeros follow. What is at the third place tells how far to go on.
+		let end = min(at+128, n)
+		var stop = at
+		while stop<end&&stop+2<n {
+			if from[stop+2]!=0 { stop += 3 } else if from[stop+1]!=0 { stop += 2 } else if from[stop]!=0 { stop += 1 } else { break }
+		}
+		if stop>end||stop+2>=n { stop = end }
+		out[to] = stop-at-1
+		var i = at
+		// By 16, what is over gets overwritten.
+		while i<stop&&i+16<=n {
+			for k in 0..16 { out[to+1-at+i+k] = from[i+k] }
+			i += 16
+		}
+		for k in i..stop { out[to+1-at+k] = from[k] }
+		to += 1+stop-at
+		at = stop
+	}
+	return to
+}
+
+// Whether `from` was whole and filled `out` exactly.
+fn unpack(from, out: [u8]) -> bool {
+	var at = 0
+	var to = 0
+	while at<len(from) {
+		let mark = from[at]
+		let n = (mark&127)+1
+		at += 1
+		if n>len(out)-to { return false }
+		if mark>=128 {
+			for i in to..to+n { out[i] = 0 }
+		} else {
+			if n>len(from)-at { return false }
+			for i in 0..n { out[to+i] = from[at+i] }
+			at += n
+		}
+		to += n
+	}
+	return to==len(out)
+}

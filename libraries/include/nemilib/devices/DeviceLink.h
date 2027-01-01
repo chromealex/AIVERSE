@@ -57,32 +57,14 @@ public:
 
     // Vendor profiles first (more specific), then standard formats; an unrecognized advertisement still yields a
     // presence reading keyed by its address so unknown devices can be discovered and registered.
+    // Ready readings from an app or service get no presence, the sender reports what it measured.
     Reading decode(const Sighting &s) const {
-        Reading r{"", s.address, s.receiver, "", "", s.rssi, s.timeMs, {}};
-        if (!s.identity.empty()) {
-            // Ready readings from an app or service: no presence implied, the sender reports what it measured.
-            r.device = s.identity;
-            r.format = "values";
-            r.values = s.values;
-            return r;
-        }
-        const auto ads = parseAd(s.advertisement);
-        std::optional<Frame> f;
-        for (auto &p : frames_)
-            if ((f = p.decode(ads))) { r.profile = p.id; break; }
-        if (!f) f = decodeStandard(s.advertisement);
-        if (f) {
-            r.format = f->format;
-            r.device = f->identity;
-            r.values = f->values;
-        } else {
-            r.format = "unknown";
-        }
-        if (r.device.empty()) r.device = "mac:" + s.address;
-        bool presence = false;
-        for (auto &v : r.values) presence |= v.kind == Kind::Presence;
-        if (!presence) r.values.insert(r.values.begin(), Value{Kind::Presence, 1});
-        return r;
+        detail::RuleRow w;
+        w(s.address)(s.receiver)(detail::chars(s.advertisement))(s.identity)(s.rssi)(s.timeMs)(int64_t(s.values.size()));
+        for (auto &v : s.values) w(int64_t(v.kind))(v.value);
+        writeFrames(w);
+        auto r = detail::ask(detail::RuleFile::DeviceReading, w);
+        return reading(r);
     }
 
     // One upload from a receiver: envelope -> sightings -> readings.
@@ -90,12 +72,29 @@ public:
                                 int64_t transportTimeMs, int *rejected = nullptr) const {
         const auto *e = envelope(envelopeId);
         require(e != nullptr, "unknown envelope profile " + envelopeId);
+        auto w = e->upload(transportReceiver, transportTimeMs);
+        writeFrames(w);
+        detail::RuleRows r(body, detail::RuleFile::DeviceReadings, {}, w);
+        const auto bad = int(r.next());
         std::vector<Reading> out;
-        for (auto &s : e->read(body, transportReceiver, transportTimeMs, rejected)) out.push_back(decode(s));
+        r.list(out, [&](Reading &x) { x = reading(r); });
+        if (rejected) *rejected = bad;
         return out;
     }
 
 private:
+    void writeFrames(detail::RuleRow &w) const {
+        w(int64_t(frames_.size()));
+        for (auto &f : frames_) f.write(w);
+    }
+    static Reading reading(detail::RuleRows &r) {
+        Reading x;
+        r(x.address, x.receiver, x.rssi);
+        x.timeMs = r.next();
+        r(x.device, x.format, x.profile);
+        x.values = detail::values(r);
+        return x;
+    }
     std::vector<FrameProfile> frames_;
     std::vector<EnvelopeProfile> envelopes_;
 };

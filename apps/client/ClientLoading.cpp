@@ -2,6 +2,7 @@
 #include "GameClient.h"
 #include "ClientPulse.h"
 #include "engine/view/game/GameView.h"
+#include "engine/fledge/LoadPlan.h"
 #include <algorithm>
 // Build option packaging.targets.web.shaderWarmup (nemibuild): 0 all, 1 visible, 2 after-first-frame (default all, #427).
 #if !defined(NEMI_WEB_SHADER_WARMUP)
@@ -11,7 +12,6 @@
 #include <cstdlib>
 #include <cmath>
 #include <limits>
-#include <imgui.h>
 
 namespace nemi::client {
 namespace {
@@ -28,6 +28,22 @@ uint16_t appearanceType(const game::SceneObject& o,const game::Rules& rules) {
     if(!o.isProjectile)return o.modelType();
     return o.firerType<rules.types.size() && rules.types[o.firerType].view.has("projectiles") ?
         o.firerType : game::kNoType;
+}
+// Large objects count although their centres lie outside the loading ring.
+float reachOf(const game::UnitType& type) {
+    return fledge::loading::reach(float(type.view["streamingRadius"].toDouble()), float(type.footprintW), float(type.footprintH));
+}
+std::vector<fledge::loading::Kind> kindsOf(const game::Rules& rules, const game::GameView& view) {
+    std::vector<fledge::loading::Kind> out;
+    out.reserve(rules.types.size());
+    for (size_t i = 0; i < rules.types.size(); ++i) out.push_back({reachOf(rules.types[i]), view.typeLoaded(uint16_t(i))});
+    return out;
+}
+std::vector<fledge::loading::Thing> thingsOf(const game::GameScene& scene, const game::Rules& rules) {
+    std::vector<fledge::loading::Thing> out;
+    out.reserve(scene.objects.size());
+    for (const auto& o : scene.objects) out.push_back({o.pos.x, o.pos.z, appearanceType(o, rules)});
+    return out;
 }
 float visibleRadius(const render::Camera& camera) {
     const float w = float(platform::windowWidth()), h = float(platform::windowHeight());
@@ -46,22 +62,21 @@ std::string GameClient::initLabel(int step) const {
     return tr(keys[std::clamp(step, 0, 6)]);
 }
 
-void GameClient::drawLoadingStatus(gfx::Device& dev, double dt, float progress, const std::string& label) {
-    overlay_.newFrame(std::max(dt, 0.001));
-    auto* draw = ImGui::GetForegroundDrawList();
-    const float w = ImGui::GetIO().DisplaySize.x, h = ImGui::GetIO().DisplaySize.y;
+void GameClient::drawLoadingStatus(gfx::Device& dev, float progress, const std::string& label) {
+    overlay_.newFrame();
+    const float w = overlay_.width(), h = overlay_.height(), line = overlay_.fontSize();
     const auto percent = tr("loading.progress", i18n::Args().num("percent", int(progress * 100 + 0.5f)));
     const float y = h * 0.80f;
     // Clip long resource paths; never let them run outside a narrow phone window.
-    draw->PushClipRect({w * 0.06f, y - 4}, {w * 0.94f, h}, true);
-    const auto size = ImGui::CalcTextSize(label.c_str());
-    draw->AddText({std::max(w * 0.07f, (w - size.x) * 0.5f), y}, IM_COL32(235,235,235,255), label.c_str());
-    draw->AddText({(w - ImGui::CalcTextSize(percent.c_str()).x) * 0.5f, y + ImGui::GetTextLineHeight() + 6}, IM_COL32(180,180,180,255), percent.c_str());
+    overlay_.pushClip(w * 0.06f, y - 4, w * 0.94f, h);
+    const auto size = overlay_.textSize(line, label);
+    overlay_.text(line, std::max(w * 0.07f, (w - size.x) * 0.5f), y, rgba(235,235,235,255), label);
+    overlay_.text(line, (w - overlay_.textSize(line, percent).x) * 0.5f, y + line + 6, rgba(180,180,180,255), percent);
     if (platform::hostedView()) {
-        draw->AddRectFilled({w*.1f, h*.9f}, {w*.9f, h*.9f+4}, IM_COL32(50,50,50,255));
-        draw->AddRectFilled({w*.1f, h*.9f}, {w*(.1f+.8f*progress), h*.9f+4}, IM_COL32(255,120,30,255));
+        overlay_.rect(w*.1f, h*.9f, w*.9f, h*.9f+4, rgba(50,50,50,255));
+        overlay_.rect(w*.1f, h*.9f, w*(.1f+.8f*progress), h*.9f+4, rgba(255,120,30,255));
     }
-    draw->PopClipRect();
+    overlay_.popClip();
     gfx::PassDesc pass;
     pass.clearColorEnabled = false; pass.clearDepthEnabled = false;
     pass.colorTarget = hostColor_; pass.depthTarget = hostDepth_;
@@ -105,12 +120,8 @@ void GameClient::updateBackgroundLoading() {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
         while (!backgroundTypes_.empty()) {
             if (backgroundType_ < 0) {
-                std::vector<float> distance(rules_.types.size(), std::numeric_limits<float>::max());
-                for (const auto& o : scene_->objects) {
-                    const auto type=appearanceType(o,rules_);
-                    if(type<distance.size())distance[type]=std::min(distance[type],assetDistance(o));
-                }
-                backgroundType_ = *std::min_element(backgroundTypes_.begin(), backgroundTypes_.end(), [&](auto a, auto b) { return distance[a] < distance[b]; });
+                const std::vector<int> waiting(backgroundTypes_.begin(), backgroundTypes_.end());
+                backgroundType_ = waiting[size_t(fledge::loading::nearest(thingsOf(*scene_, rules_), kindsOf(rules_, *view_), {cam_.target.x, cam_.target.z}, waiting))];
             }
             const auto type = uint16_t(backgroundType_);
             auto* sample = pulse_ ? pulse_->pending() : nullptr;
@@ -139,9 +150,7 @@ void GameClient::updateBackgroundLoading() {
 
 float GameClient::assetDistance(const SceneObject& o) const {
     const auto& type = rules_.types[o.isProjectile ? o.firerType : o.modelType()];
-    // Include large objects whose centres lie outside the loading ring.
-    const float extent = std::max({8.0f, float(type.view["streamingRadius"].toDouble()), .5f * std::hypot(float(type.footprintW), float(type.footprintH))});
-    return std::max(0.0f, std::hypot(o.pos.x - cam_.target.x, o.pos.z - cam_.target.z) - extent);
+    return fledge::loading::far(o.pos.x - cam_.target.x, o.pos.z - cam_.target.z, reachOf(type));
 }
 float GameClient::assetRadius() const {
     // Initial ring is deliberately wider than the normal camera footprint.
@@ -177,51 +186,34 @@ void GameClient::beginMapLoading() {
     firstViewTypes_.assign(rules_.types.size(), false);
     { // read per map load: the client --shader-warmup argument is parsed after init
         const char* env=std::getenv("NEMI_SHADER_WARMUP");
-        const std::string mode=env?env:"";
-        int m=NEMI_WEB_SHADER_WARMUP;
-        if(mode=="all")m=0;else if(mode=="visible")m=1;else if(mode=="after-first-frame")m=2;
-        shaderWarmup_=m==1?ShaderWarmup::Visible:m==2?ShaderWarmup::AfterFirstFrame:ShaderWarmup::All;
+        shaderWarmup_=ShaderWarmup(fledge::loading::warmup(env?env:"",NEMI_WEB_SHADER_WARMUP));
     }
     // Include hidden units too. Fog visibility must not decide what is ready for the map.
     backgroundTypes_.clear(); backgroundType_ = -1;
     view_->setStreamingTypes(initialAssetRadius_ > 0 && !planet());
-    std::vector<bool> near(rules_.types.size(), false), present(rules_.types.size(), false);
-    // The camera is fixed throughout this synchronous scan. Project its four
-    // corners once, and only measure an object's distance if it can affect a queue.
-    const bool global = bool(planet());
-    const float visible = visibleRadius(cam_);
-    const float initial = std::max(initialAssetRadius_, visible + 12.0f);
-    for (const auto& o : scene_->objects) {
-        const auto type=appearanceType(o,rules_);
-        if(type>=near.size())continue;
-        present[type] = true;
-        if (global || initialAssetRadius_ <= 0) near[type] = true;
-        if (global) firstViewTypes_[type] = true;
-        if (near[type] && firstViewTypes_[type]) continue;
-        const float distance = assetDistance(o);
-        if (distance <= initial) near[type] = true;
-        if (distance <= visible) firstViewTypes_[type] = true;
-    }
-    sim_->world().each<Unit>([&](Entity, Unit& u) { if (u.type < present.size()) present[u.type] = firstViewTypes_[u.type] = true; });
+    const auto kinds = kindsOf(rules_, *view_);
+    const fledge::loading::Look look{cam_.target.x, cam_.target.z, initialAssetRadius_, visibleRadius(cam_), bool(planet())};
+    std::vector<int> marks(kinds.size());
+    fledge::loading::marks(thingsOf(*scene_, rules_), kinds, look, marks);
+    using namespace fledge::loading;
+    sim_->world().each<Unit>([&](Entity, Unit& u) { if (u.type < marks.size()) marks[u.type] |= kPresent | kFirst; });
     // Types from nearby dynamic spawners must be ready before their first simulation tick.
-    for (const auto& id : manifest_["loading"]["warmTypes"].items()) for(size_t type=0;type<rules_.types.size();++type)
-        if(rules_.types[type].id==id.str()) near[type]=present[type]=firstViewTypes_[type]=true;
-    for (size_t type = 0; type < present.size(); ++type) if (present[type]) {
-        const bool required=initialAssetRadius_ <= 0 || global || near[type];
-        if (!view_->typeLoaded(uint16_t(type))) {
-            if (required) loadingTypes_.push_back(uint16_t(type));
-            else backgroundTypes_.push_back(uint16_t(type));
-        } else if (required && warmDuringLoad(initialAssetRadius_)) {
-            // A cancelled loading screen may leave models uploaded but compilation pending.
-            queueLoadingWarm(uint16_t(type));
-        }
+    for (const auto& id : manifest_["loading"]["warmTypes"].items()) for (size_t type = 0; type < marks.size(); ++type)
+        if (rules_.types[type].id == id.str()) marks[type] = kNear | kPresent | kFirst;
+    for (size_t type = 0; type < marks.size(); ++type) firstViewTypes_[type] = marks[type] & kFirst;
+    const auto tasks = fledge::loading::tasks(marks, kinds, look, warmDuringLoad(initialAssetRadius_));
+    for (size_t type = 0; type < tasks.size(); ++type) switch (tasks[type]) {
+        case Task::Load: loadingTypes_.push_back(uint16_t(type)); break;
+        case Task::Later: backgroundTypes_.push_back(uint16_t(type)); break;
+        case Task::Warm: queueLoadingWarm(uint16_t(type)); break; // a cancelled loading screen may leave models uploaded but compilation pending
+        case Task::None: break;
     }
     std::sort(loadingTypes_.begin(), loadingTypes_.end());
     loadingTypes_.erase(std::unique(loadingTypes_.begin(), loadingTypes_.end()), loadingTypes_.end());
     loadingStarted_ = std::chrono::steady_clock::now();
     mapLoading_ = !loadingTypes_.empty() || !warmingTypes_.empty();
     loadingPrimed_ = false;
-    std::printf("[streaming] initial=%zu background=%zu radius=%.1f focus=%.1f,%.1f\n",loadingTypes_.size(),backgroundTypes_.size(),initial,cam_.target.x,cam_.target.z);
+    std::printf("[streaming] initial=%zu background=%zu radius=%.1f focus=%.1f,%.1f\n",loadingTypes_.size(),backgroundTypes_.size(),assetRadius(),cam_.target.x,cam_.target.z);
     if (!mapLoading_) return;
     loadingSplash_.shutdown();
     // The project decides (game.json "splash" / "splash.mapLoading", splash::resolveMapBlock): engine screen,
@@ -323,10 +315,7 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
     if (pulse_ && pulse_->pending() && !pulse_->pending()->streaming)
         pulseStreaming(view_->pendingModelVariants());
     loadingPrimed_ = true;
-    const float modelsProgress = loadingTypes_.empty() ? 1.0f :
-        (float(loadingCursor_) + view_->typePreparationProgress()) / float(loadingTypes_.size());
-    const float p = .9f * std::min(1.0f,modelsProgress) + (shadersReady ? .1f : 0.0f);
-    loadingSplash_.setProgress(p);
+    loadingSplash_.setProgress(fledge::loading::progress(loadingCursor_, view_->typePreparationProgress(), loadingTypes_.size(), shadersReady));
     loadingSplash_.update(dt, true);
     const bool assetsReady = shadersReady && loadingCursor_ == loadingTypes_.size();
 #if defined(__EMSCRIPTEN__)
@@ -341,7 +330,7 @@ void GameClient::frameMapLoading(gfx::Device& dev, double dt) {
     } else loadingSplash_.draw(dev, 1, true, platform::dpiScale());
     const auto label = loadingCursor_ < loadingTypes_.size()
         ? tr("loading.resource", i18n::Args().str("name", (view_->preparingResource().empty() ? view_->typeResource(loadingTypes_[loadingCursor_]) : view_->preparingResource()))) : tr(shadersReady ? "loading.ready" : "loading.shaders");
-    if (!mapSplashOff_) drawLoadingStatus(dev, dt, loadingSplash_.shownProgress(), label);
+    if (!mapSplashOff_) drawLoadingStatus(dev, loadingSplash_.shownProgress(), label);
     if (assetsReady && (mapSplashOff_ || (loadingSplash_.imagesLoaded() && loadingSplash_.shownProgress() >= 0.98f))) {
         const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - loadingStarted_).count();
         std::printf("[loading] map assets ready in %.1f ms (%zu types)\n", ms, loadingTypes_.size());

@@ -7,11 +7,23 @@
 namespace nemi::game {
 
 constexpr Real kBwInf = Real::fromInt(int64_t(1) << 30);
-constexpr int kBwRowUnits = 6;    // AI6Shared.maxUnitsInOneRow
+
+// What fledge/ranks.fdg is told of the bot and answers (BwMind, BwOrder there)
+struct BwMind {
+    Real safety, reserve, scan, defendTime, towerFactor, smithyFactor, distanceFactor, upgradeAfter, frostEvery, frostRest, develop, near, far, hillGoal;
+    int32_t minGroup, attacks, defenses, oneUpgrade, structured, converts, frostAttacks, frostDefenses, custom, mode, state, target, attacking, ownPoints, players, spare;
+};
+struct BwOrder {
+    enum Kind : int32_t { Send, Upgrade, Wait, State };
+    Real wait;
+    int32_t kind, from, to, units;
+};
+
+struct BwRows;
 
 struct BwAI::Ctx {
-    Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d)
-        : sim(s), m(mod), R(mod.rules()), ai(bot), cfg(c), prof(p), dt(d) {}
+    Ctx(Simulation& s, GameCore& mod, BwAI& bot, const BwAIConfig& c, const BwProfile& p, Real d);
+    ~Ctx();
     Simulation& sim;
     GameCore& m;
     const Rules& R;
@@ -23,6 +35,10 @@ struct BwAI::Ctx {
     BwWorld store;
     bool built = false;
     BwWorld& world();
+    std::unique_ptr<BwRows> rows_;   // what of it goes to the Fledge code (BwAIFledge.h)
+    bool rowsNow_ = false;                   // false: the player's own commands have changed points since
+    const BwRows& rows() { return rowsToFill(); }   // as it is now
+    BwRows& rowsToFill();
     uint8_t me() const { return ai.player_; }
     // ---- relations and routes (AIBase / AI6Shared)
     bool neutral(uint8_t p) const { return p == 0; }
@@ -32,17 +48,6 @@ struct BwAI::Ctx {
     bool route(int i, int j);                                     // an open route now (RoutesModule.FindUnlocked)
     bool screen(int i) { return i >= 0 && size_t(i) < world().pts.size() && world().pts[size_t(i)].onScreen; }   // IsPointInsideScreen
     Real px(int pixels) const { return Real::fromInt(pixels) / cfg.pxPerCell; }
-    int towerKillsOnRoute(int from, int to, int count, uint8_t owner, std::vector<std::pair<int, int>>* byTower = nullptr);
-    int roadsInTowerRange(int tower);
-    // AI6Shared.GetUnitsRowSpawnTime: rowsOffset / unitsSpeed with BW groups, else the engine's release stream
-    Real rowTime(uint8_t player) { BwWorld& W = world(); return W.rows ? W.rowDistance / W.players[player].speed : Real::fromInt(kBwRowUnits) / W.releaseRate; }
-    // reducers over points (AI6Shared.Get{Min,Max,Avg}DistanceTo{Own,Enemy}Points)
-    Real minDistOwn(int p, uint8_t player), maxDistOwn(int p, uint8_t player), avgDistOwn(int p, uint8_t player);
-    Real minDistEnemy(int p, uint8_t player), maxDistEnemy(int p, uint8_t player), avgDistEnemy(int p, uint8_t player);
-    Real minDistEnemyFromOwn(uint8_t player);
-    int countRole(int player, BwRole r);                           // player < 0: everyone
-    int objectiveCount(bool dom, int player);                      // player: -1 any, else owner
-    bool anyUpgrading(uint8_t player);
     Real kothScore(uint8_t player);
     Real kothMax();
     bool blizzard();
@@ -55,15 +60,15 @@ struct BwAI::Ctx {
 };
 
 BwRole bwRoleOf(const Rules& R, const BwAIConfig& cfg, uint16_t type);
-bool bwCompare(BwCmp c, Real a, Real b);
 
 struct BwImpl {
     using Ctx = BwAI::Ctx;
     // BwAIWorld.cpp
     static void buildWorld(Ctx& c, BwWorld& w);
     static void refreshRoutes(Ctx& c);
-    // BwAI.cpp (AIBase, AI6MapState, AI6 ranker / worker / modes / custom)
-    static void updateMapState(Ctx& c);
+    static void updateMapState(Ctx& c);                            // AI6MapState
+    static std::vector<BwOrder> think(Ctx& c, const BwMind& mind, const std::vector<int32_t>& side);
+    // BwAI.cpp (AIBase, AI6 modes / custom)
     static void ai6(Ctx& c);
     static void ai6Worker(Ctx& c);                                 // deferred sends (every tick)
     static void checkDefeat(Ctx& c);
@@ -72,12 +77,14 @@ struct BwImpl {
     // BwAIBots.cpp
     static void ashley(Ctx& c);
     static void bishop(Ctx& c);
-    static int needCount(Ctx& c, int source, int target);          // AIBase.GetNeedCount
     // BwAISkills.cpp
     static void initCasters(Ctx& c);
     static void skills(Ctx& c);
-    static void prepareToSend(Ctx& c, int from, int to, int count);
+    static void prepareToSend(Ctx& c, int from, int to);
     // BwAIScript.cpp
+    static BwMode mode(Ctx& c);
+    static bool givesUp(Ctx& c, const BwDefeat& d);               // all its checks hold
+    static void testAttack(Ctx& c);                                // AI6Map11001 events
     static void initDebut(Ctx& c);
     static bool debut(Ctx& c);                                     // true: the debut played this tick
     static void triggers(Ctx& c);

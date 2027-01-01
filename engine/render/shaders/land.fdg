@@ -1,0 +1,479 @@
+// The ground of a large world (engine/render/GeometryClipmapGpuRenderer.h): square grids around the eye, each twice as coarse as the one inside
+// it, take their heights from layers of a texture. Seams between them are meshes of their own.
+//
+// The engine makes many variants: what `open` names is chosen there, with defines before the text (engine/render/LandProgram.h).
+// `whole`: the materials in the light of the sun. `plain`: one colour, to see the grids. `depth`: only depth, for shadows.
+// `pages`: which pages of the virtual textures of the materials the picture needs.
+// shaders.py: program whole = land_vertex land_fragment
+// shaders.py: program plain = land_vertex plain_fragment
+// shaders.py: program depth = land_vertex depth_fragment
+// shaders.py: program pages = land_vertex pages_fragment
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+// shaders.py: only land_vertex.height = defined(NEMI_LAND_SEAM)
+// shaders.py: only Drawn.shown = !defined(NEMI_LAND_CENTRE)
+// shaders.py: only Drawn.about = defined(NEMI_LAND_TILE)
+// shaders.py: only Drawn.depth = defined(NEMI_LAND_TRACE)
+// shaders.py: only Corner.old = NEMI_LAND_GRAINS == 3
+
+use colour
+use ground_light
+use lamp_light
+use land_cells
+use land_layers
+use land_relief
+use loose_tiles
+use macro_grains
+use macro_hit
+use macro_look
+use page_feedback
+use scene
+use sun_shadow
+
+// shaders.py: open is_seam = defined(NEMI_LAND_SEAM)
+fn is_seam() -> bool { return true }
+
+// The materials are virtual textures.
+// shaders.py: open has_pages = defined(NEMI_LAND_PAGES)
+fn has_pages() -> bool { return true }
+
+// shaders.py: open has_far_maps = defined(NEMI_LAND_FAR)
+fn has_far_maps() -> bool { return true }
+
+// Fine colours of MACRO on the materials.
+// shaders.py: open has_look = defined(NEMI_LAND_LOOK)
+fn has_look() -> bool { return true }
+
+// shaders.py: open has_lamps = defined(NEMI_LAND_LAMPS)
+fn has_lamps() -> bool { return true }
+
+// What the material is, in place of its light: for reflections and light from everywhere.
+// shaders.py: open shows_colour = NEMI_LAND_CAPTURE == 1
+fn shows_colour() -> bool { return true }
+
+// shaders.py: open shows_slope = NEMI_LAND_CAPTURE == 2
+fn shows_slope() -> bool { return true }
+
+// Grains of MACRO; `has_heights`: also its heights; `is_rest`: what the mesh left out of the heights that it has (land_relief.fdg).
+// shaders.py: open has_grains = NEMI_LAND_GRAINS >= 1
+fn has_grains() -> bool { return true }
+
+// shaders.py: open has_heights = NEMI_LAND_GRAINS == 2
+fn has_heights() -> bool { return true }
+
+// shaders.py: open is_rest = NEMI_LAND_GRAINS == 3
+fn is_rest() -> bool { return true }
+
+// Look for them, not only say where they may be.
+// shaders.py: open traces = defined(NEMI_LAND_TRACE)
+fn traces() -> bool { return true }
+
+// The tile is drawn over another one and counts only where they are.
+// shaders.py: open is_candidate = defined(NEMI_LAND_CANDIDATE)
+fn is_candidate() -> bool { return true }
+
+// A part of the picture is drawn again with more pixels.
+// shaders.py: open is_tile = defined(NEMI_LAND_TILE)
+fn is_tile() -> bool { return true }
+
+// Not where only what is told about the parts is drawn.
+// shaders.py: open has_colour = !defined(NEMI_LAND_CENTRE)
+fn has_colour() -> bool { return true }
+
+struct Grid {
+	view_projection: mat4
+	level: ivec4 // its corner from the eye in cm, cm between two points, layer of its heights
+	atlas: vec4 // where the layer begins, points along a side, points over which it goes into the next grid
+	parent: vec4 // of this corner in the next grid; where its layer begins
+	options: vec4 // height of the eye, colour of the plain one
+	mask: ivec4 // cm of a tile of the game whose edges stay (0: none), the corner in it, layer of the heights without MACRO
+}
+
+struct Materials {
+	palette: [vec4; 32] // layers of colour, relief and height
+	control: ivec4 // first cell of the near map, its cells along a side, cm of a cell
+	origin: ivec4 // the cell at the eye, cm in it
+	flags: uvec4 // the cell where there is no map, bits: materials there are, those that repeat loosely
+	params: vec4 // how much the higher material stays on top; last level of colour, relief and height
+}
+
+struct Pages {
+	layers: [ivec4; 32]
+	how: [vec4; 3] // of colour, relief and height: size, rim, what is added to the level
+	plan: [ivec4; 3] // tiles of the finest level, levels
+	wanted: ivec4 // of colour, relief or height; 1: of the second material; tap; how much coarser
+	scale: vec4 // of steps between pixels, for this picture is smaller
+}
+
+struct FarMaps {
+	maps: [ivec4; 24] // first page, cells of the near map in one of its own, row in the texture
+	range: ivec4 // how many, least and last cell there is
+}
+
+struct Look {
+	metric: vec4
+	detail: vec4
+	keys: uvec4
+}
+
+struct Looks {
+	all: [Look; 32]
+	chart: vec4
+	origins: [uvec4; 128]
+}
+
+struct Grains {
+	all: [land_relief.Grain; 32]
+	lattices: [land_relief.Lattice; 32]
+}
+
+struct Tile {
+	crop: vec4
+	screen: vec4
+	owner: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) place: vec3 // from the eye, metres
+	@location(1) old: vec3 // the point in the grid, and the height without what MACRO added to it
+}
+
+struct Drawn {
+	@location(0) shown: vec4
+	@location(1) about: vec4 // depth, whose it is, what one knows of it
+	@builtin(frag_depth) depth: float
+}
+
+fn height_at(heights: texture2d_array, p, base: ivec2, layer, side: int) -> float { return load(heights, (p+base)%side, layer).r }
+
+@vertex
+fn land_vertex(@location(0) at: vec4, @location(1) height: vec2, @slot(0) grid: Grid, @slot(7) tile: Tile, @slot(41) grid_heights: texture2d_array) -> Corner {
+	var place = vec3(0.0)
+	var old = vec3(0.0)
+	if is_seam() { // at: 65536 cm and cm
+		let xz = vec2(ivec2(at.xy)*65536+ivec2(at.zw)-grid.level.xy)*0.01
+		place = vec3(xz.x, height.x-grid.options.x, xz.y)
+	} else {
+		let p = ivec2(at.xy)
+		let side = int(grid.atlas.z)
+		let layer = grid.level.w
+		var h = height_at(grid_heights, p, ivec2(grid.atlas.xy), layer, side)
+		let edge = float(min(min(p.x, p.y), min(side-1-p.x, side-1-p.y)))
+		if grid.atlas.w>0.0&&edge<grid.atlas.w { // go over to the grid_heights of the next grid
+			var part = 1.0-smoothstep(0.0, grid.atlas.w, edge)
+			if grid.mask.x>0 {
+				let phase = (grid.mask.yz+p*grid.level.z)%grid.mask.x
+				let distance = min(min(phase.x, phase.y), min(grid.mask.x-phase.x, grid.mask.x-phase.y))
+				part = part*smoothstep(0.0, float(grid.level.z)*grid.atlas.w, float(distance))
+			}
+			let q = p+ivec2(grid.parent.xy)
+			let odd = q%2
+			let base = ivec2(grid.parent.zw)
+			let f = vec2(odd)*0.5
+			let a = height_at(grid_heights, q/2, base, layer+1, side)
+			let b = height_at(grid_heights, q/2+ivec2(1, 0), base, layer+1, side)
+			let c = height_at(grid_heights, q/2+ivec2(1, 1), base, layer+1, side)
+			let d = height_at(grid_heights, q/2+ivec2(0, 1), base, layer+1, side)
+			let coarse = select(a+(d-a)*f.y+(c-d)*f.x, a+(b-a)*f.x+(c-b)*f.y, f.x>=f.y)
+			if part>0.0&&(odd.x!=0||odd.y!=0) { h = clamp(h+(coarse-h)*part, min(h, coarse), max(h, coarse)) }
+		}
+		let xz = vec2(grid.level.xy+p*grid.level.z)*0.01
+		place = vec3(xz.x, h-grid.options.x, xz.y)
+		if is_rest() {
+			old = vec3(vec2(p), place.y)
+			if grid.level.w==0&&grid.mask.w>0&&grid.atlas.w==0.0 { old.z = height_at(grid_heights, p, ivec2(grid.atlas.xy), grid.mask.w, side)-grid.options.x }
+		}
+	}
+	var position = grid.view_projection*vec4(place, 1.0)
+	if is_tile() { position = vec4(position.xy*tile.crop.xy+position.w*tile.crop.zw, position.zw) }
+	return Corner { position: position, place: place, old: old }
+}
+
+@fragment
+fn depth_fragment(corner: Corner) {}
+
+@fragment
+fn plain_fragment(corner: Corner, @slot(0) grid: Grid) -> vec4 {
+	var n = normalize(cross(dpdx(corner.place), dpdy(corner.place)))
+	if n.y<0.0 { n = -n }
+	return vec4(grid.options.yzw*(0.28+0.72*max(0.0, dot(n, normalize(vec3(0.45, 0.85, 0.30))))), 1.0)
+}
+
+fn there_is(materials: u32, slot: u32) -> bool { return ((materials>>slot)&1)!=0 }
+
+// The way up from the mesh, from the steps to the next pixels. They are made long first: the square of a step of a millimetre is too small
+// to tell a direction from nothing.
+fn up_from_ground(px, py: vec3) -> vec3 {
+	let n = cross(px/max(length(px), 0.00000000000000000001), py/max(length(py), 0.00000000000000000001))
+	if !(dot(n, n)>0.0000000001) { return vec3(0.0, 1.0, 0.0) }
+	return normalize(n)*select(1.0, -1.0, n.y<0.0)
+}
+
+// Where a place is in the pictures of a material.
+struct Chart {
+	uv: vec2
+	dx: vec2
+	dy: vec2
+	anchor: ivec2 // the tile of 4x4 pictures at uv 0
+	along: vec2 // how the pictures are turned
+}
+
+// `charts`: for each material a row, for each turn and scale three texels.
+fn chart_of(charts: texture2d, slot: int, cell: land_cells.Cell, p, dx, dy: vec2) -> Chart {
+	let x = int(cell.turn*8+cell.scale)*3
+	let rows = load(charts, ivec2(x, slot))
+	let phase = load(charts, ivec2(x+1, slot)).xy
+	let tiles = load(charts, ivec2(x+2, slot))
+	return Chart {
+		uv: phase+vec2(dot(rows.xy, p), dot(rows.zw, p))
+		dx: vec2(dot(rows.xy, dx), dot(rows.zw, dx))
+		dy: vec2(dot(rows.xy, dy), dot(rows.zw, dy))
+		anchor: ivec2(tiles.xy)*65536+ivec2(tiles.zw)
+		along: normalize(rows.xy)
+	}
+}
+
+fn cell_at(control, origin: ivec4, p: vec2) -> ivec2 { return origin.xy+ivec2(floor((p*100.0+vec2(origin.zw))/float(control.w))) }
+
+@fragment
+fn land_fragment(corner: Corner, @slot(0) grid: Grid, @slot(1) frame: scene.Frame, @slot(2) materials: Materials, @slot(3) pages: Pages, @slot(4) far_maps: FarMaps, @slot(5) looks: Looks, @slot(6) @uniform(83) lamps: [vec4], @slot(7) tile: Tile, @slot(8) grains: Grains, @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(2) near_map: texture2d, @slot(3) colours: texture2d_array, @slot(4) reliefs: texture2d_array, @slot(5) heights: texture2d_array, @slot(6) charts: texture2d, @slot(7) colour_pages: texture2d_array, @slot(8) colour_table: texture2d_array, @slot(9) relief_pages: texture2d_array, @slot(10) relief_table: texture2d_array, @slot(11) height_pages: texture2d_array, @slot(12) height_table: texture2d_array, @slot(43) far_map: texture2d, @slot(44) light_map: texture2d, @slot(44) light_sampler: sampler, @slot(45) relief_atlas: texture2d_array, linear_repeat: sampler, linear_clamp: sampler) -> Drawn {
+	let place = corner.place
+	let px = dpdx(place)
+	let py = dpdy(place)
+	let at = cell_at(materials.control, materials.origin, place.xz)
+	var word = materials.flags.x
+	if land_cells.is_near(at, materials.control.xy, materials.control.z) { word = land_cells.near_word(near_map, at, materials.control.z) }
+	if has_far_maps() {
+		if !land_cells.is_near(at, materials.control.xy, materials.control.z)&&min(at.x, at.y)>=far_maps.range.y&&max(at.x, at.y)<=far_maps.range.z {
+			for i in 0..24 {
+				if i>=far_maps.range.x { break }
+				if land_cells.is_far(far_maps.maps[i], at) {
+					word = land_cells.far_word(far_map, far_maps.maps[i], at)
+					break
+				}
+			}
+		}
+	}
+	var cell = land_cells.cell_of(word)
+	let is_known = there_is(materials.flags.y, cell.base)&&there_is(materials.flags.y, cell.top)
+	if !is_known { cell = land_cells.cell_of(materials.flags.x) }
+	let g = up_from_ground(px, py)
+
+	// Where the ray meets grains and heights.
+	var p = place.xz
+	var dx = px.xz
+	var dy = py.xz
+	var hit = macro_hit.missed(place, g, p, corner.position.z)
+	var may_be = false // that it meets some here
+	if has_grains() {
+		let number = select(cell.base, cell.top, cell.share>=1.0)
+		let grain = grains.all[int(number)]
+		let lattice = grains.lattices[int(number)]
+		let second = grains.all[int(cell.top)]
+		let from_zero = grain.shape.z
+		if is_rest() {
+			let old_x = dpdx(corner.old.z)
+			let old_y = dpdy(corner.old.z)
+			if is_known {
+				let ray = land_relief.prepared_rest(charts, near_map, materials.flags.x, cell, at, materials.control, materials.origin, materials.params.x, grid.level, grid.atlas, grid.mask, grid.options.x, place, g, px, py, corner.old, old_x, old_y, frame.eye.xyz, grain, second)
+				may_be = ray.good
+				if traces() {
+					if ray.good { hit = land_relief.trace_layers(relief_atlas, heights, linear_repeat, ray, place, g, corner.position.z, frame.view_projection, from_zero, true) }
+				}
+			}
+		} else {
+			var is_plain = true // one material that repeats as it is
+			if has_heights() {
+				is_plain = land_relief.is_simple(cell)
+				if is_known&&!is_plain {
+					var sure = true
+					if has_pages() {
+						let a = pages.layers[int(number)]
+						let b = pages.layers[int(cell.top)]
+						sure = (a.z==-1||a.w==1)&&(b.z==-1||b.w==1)
+					}
+					let ray = land_relief.prepared(charts, ivec2(int(materials.palette[int(number)].z), int(materials.palette[int(cell.top)].z)), cell, at, materials.control, materials.origin, materials.params.x, place, g, px, py, frame.eye.xyz, sure, land_relief.below_grains(grain), land_relief.below_grains(second))
+					may_be = ray.good
+					if traces() {
+						if ray.good { hit = land_relief.trace_layers(relief_atlas, heights, linear_repeat, ray, place, g, corner.position.z, frame.view_projection, from_zero, false) }
+					}
+				}
+				if is_known&&is_plain&&grain.keys.w!=0 {
+					is_plain = false
+					let below = land_relief.below_grains(grain)
+					let chart = chart_of(charts, int(number), cell, p, dx, dy)
+					may_be = land_relief.heights_fit(cell, at, materials.control, materials.origin, p, dx, dy, g, below, chart.uv, chart.dx, chart.dy)
+					if traces() {
+						if may_be {
+							hit = land_relief.trace_heights(place, g, px, py, chart.uv, chart.dx, chart.dy, frame.eye.xyz, corner.position.z, frame.view_projection, below, relief_atlas)
+							if hit.trace_complete&&land_relief.both_fit(cell, at, materials.control, materials.origin, p, dx, dy, g, grain) {
+								let on = land_relief.Below { layer: int(grain.keys.w)-1, wide: ivec2(below.shape.xy), uv: chart.uv, ux: chart.dx, uy: chart.dy, metric: below.metric.xy, rows: load(charts, ivec2(int(cell.turn*8+cell.scale)*3, int(number))) }
+								hit = land_relief.trace_grains(hit, place, g, px, py, p, dx, dy, frame.eye.xyz, corner.position.z, frame.view_projection, vec2(1.0), grain, lattice, relief_atlas, on, true)
+							}
+						}
+					}
+				}
+			}
+			if is_known&&is_plain {
+				may_be = land_relief.grains_fit(cell, at, materials.control, materials.origin, p, dx, dy, g, grain)
+				if traces() {
+					if may_be {
+						let on = land_relief.Below { layer: 0, wide: ivec2(0), uv: vec2(0.0), ux: vec2(0.0), uy: vec2(0.0), metric: vec2(0.0), rows: vec4(0.0) }
+						hit = land_relief.trace_grains(hit, place, g, px, py, p, dx, dy, frame.eye.xyz, corner.position.z, frame.view_projection, grain.metric.xy, grain, lattice, heights, on, false)
+					}
+				}
+			}
+		}
+		hit.hit = hit.hit&&hit.trace_complete
+		if hit.hit {
+			p = hit.position.xz
+			// Mixed heights were compared with these steps between pixels, so the colours have to be too.
+			if land_relief.is_simple(cell) {
+				let more = max(1.0, hit.local_footprint/max(max(length(dx), length(dy)), 0.00000000000000000001))
+				dx = dx*more
+				dy = dy*more
+			}
+		}
+	}
+	var raw = vec3(0.0) // the colour without what MACRO did to it
+
+	// One or both materials.
+	var s = land_layers.nothing()
+	for i in 0..2 {
+		if i==1&&(cell.share<=0.0||cell.share>=1.0||cell.base==cell.top) { break }
+		let number = select(cell.base, cell.top, i==1||cell.share>=1.0)
+		let slot = int(number)
+		let layers = ivec3(materials.palette[slot].xyz)
+		let chart = chart_of(charts, slot, cell, p, dx, dy)
+		// Far away, or where pixels are larger than the pictures, only the mean of the material is left. Numbers too large for the tiles
+		// do not reach them.
+		let far = max(smoothstep(1024.0, 2048.0, max(abs(chart.uv.x), abs(chart.uv.y))), smoothstep(1.0, 4.0, max(length(chart.dx), length(chart.dy))))
+		var one = land_layers.nothing()
+		if far<1.0 {
+			let is_loose = there_is(materials.flags.z, number)
+			if has_pages() {
+				let how = land_layers.Paged { layers: pages.layers[slot], colour: pages.how[0], relief: pages.how[1], height: pages.how[2], levels: ivec3(pages.plan[0].z, pages.plan[1].z, pages.plan[2].z), last_level: materials.params.w }
+				one = land_layers.paged(colours, reliefs, heights, linear_repeat, colour_pages, colour_table, relief_pages, relief_table, height_pages, height_table, linear_clamp, how, layers, chart.anchor, chart.uv, chart.dx, chart.dy, number, cell.plain, is_loose)
+			} else {
+				one = land_layers.direct(colours, reliefs, heights, linear_repeat, layers, chart.anchor, chart.uv, chart.dx, chart.dy, number, cell.plain, is_loose)
+			}
+			// Back from the turn of the pictures.
+			one.n = vec3(chart.along.x*one.n.x-chart.along.y*one.n.y, chart.along.y*one.n.x+chart.along.x*one.n.y, one.n.z)
+			raw = one.base
+			if has_look() {
+				let look = looks.all[slot]
+				let from = macro_look.Origins { pocket: looks.origins[4*slot], even: looks.origins[4*slot+1], odd: looks.origins[4*slot+2], fine: looks.origins[4*slot+3] }
+				one.base = macro_look.refine_albedo_from(from, one.base, p, dx, dy, look.metric, look.detail, look.keys)
+			}
+		}
+		if far>0.0 {
+			let paint = sample_level(colours, linear_repeat, vec2(0.5), layers.x, materials.params.y)
+			let relief = sample_level(reliefs, linear_repeat, vec2(0.5), layers.y, materials.params.z)
+			let height = sample_level(heights, linear_repeat, vec2(0.5), layers.z, materials.params.w).r
+			raw = mix(raw, paint.rgb, far)
+			one = land_layers.mixed(one, land_layers.Surface { base: paint.rgb, n: vec3(0.0, 0.0, 1.0), open: paint.a, rough: relief.a, height: height }, far)
+		}
+		if i==0 { s = one } else { s = land_layers.mixed(s, one, land_layers.share_by_height(cell.share, s.height, one.height, materials.params.x)) }
+	}
+	if has_grains() {
+		if hit.hit&&hit.grain_hit {
+			let number = int(select(cell.base, cell.top, cell.share>=1.0))
+			let look = looks.all[number]
+			let grain = grains.all[number]
+			s.base = macro_grains.coloured(s.base, raw, hit, look.metric, look.detail, uvec4(grain.keys.x, look.keys.yzw), grain.pigment)
+		}
+	}
+	var flat = g
+	if is_rest() {
+		if hit.hit { flat = hit.normal }
+	}
+
+	var along = vec3(1.0, 0.0, 0.0)-flat*flat.x
+	if dot(along, along)<0.00000001 { along = vec3(0.0, 0.0, 1.0)-flat*flat.z }
+	along = normalize(along)
+	let across = normalize(cross(along, flat))
+	var n = land_layers.way_or_up(along*s.n.x+across*s.n.y+flat*max(s.n.z, 0.001))
+	if has_grains() {
+		if hit.hit&&hit.grain_hit { n = macro_grains.rotate_normal(n, flat, hit.normal) }
+	}
+	let rough = clamp(s.rough, 0.045, 1.0)
+	let base = max(s.base, vec3(0.0))
+	var drawn = Drawn { shown: vec4(0.0), about: vec4(0.0), depth: hit.depth }
+	if has_colour() {
+		if shows_colour() {
+			drawn.shown = vec4(base, 0.0)
+		} else if shows_slope() {
+			drawn.shown = vec4(n, rough)
+		} else {
+			var pixel = corner.position.xy
+			if is_tile() { pixel = tile.screen.xy+pixel*tile.screen.z }
+			let way = land_layers.way_or_up(frame.sun.xyz)
+			let to_eye = frame.eye.xyz-hit.position
+			let eye = land_layers.way_or_up(to_eye)
+			let open = clamp(s.open, 0.0, 1.0)
+			var lit = float(1.0)
+			let in_sun = sun_shadow.sun_place(frame, hit.position, flat, false)
+			if dot(flat, way)>0.0 { lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, in_sun, pixel, 0.0, false) }
+			let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+			var around = mix(colour.decode(frame.ground.rgb), colour.decode(frame.sky.rgb), n.y*0.5+0.5)
+			var more = vec3(0.0)
+			if has_lamps() {
+				let near = lamp_light.material_light(lamps, light_map, light_sampler, place, n, eye, rough, open)
+				around = around*near.open
+				lit = lit*lamp_light.cloud_shade(lamps, place)
+				more = base*near.diffuse+(0.04+0.15*(1.0-rough))*near.shine
+			}
+			let c = ground_light.material_light(base, n, way, eye, sun, around, lit, rough, open)+more
+			drawn.shown = vec4(colour.encode(colour.tone(scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, length(to_eye)), frame.sky.w>0.5)), 1.0)
+		}
+	}
+	if is_tile() {
+		drawn.about = vec4(hit.depth, tile.owner.xyw)
+		if has_grains() {
+			drawn.about.w = select(1.0, 2.0, may_be)
+			if is_candidate() { drawn.about.w = select(0.0, 1.0, hit.hit) }
+		}
+	}
+	return drawn
+}
+
+// Which page one of the taps of land_layers.paged reads here. Each picture asks for one kind, material, tap and level.
+@fragment
+fn pages_fragment(corner: Corner, @slot(2) materials: Materials, @slot(3) pages: Pages, @slot(4) far_maps: FarMaps, @slot(2) near_map: texture2d, @slot(6) charts: texture2d, @slot(43) far_map: texture2d) -> vec4 {
+	let p = corner.place.xz
+	let dx = dpdx(p)*pages.scale.x
+	let dy = dpdy(p)*pages.scale.y
+	let at = cell_at(materials.control, materials.origin, p)
+	var word = materials.flags.x
+	if land_cells.is_near(at, materials.control.xy, materials.control.z) { word = land_cells.near_word(near_map, at, materials.control.z) }
+	if has_far_maps() {
+		if !land_cells.is_near(at, materials.control.xy, materials.control.z)&&min(at.x, at.y)>=far_maps.range.y&&max(at.x, at.y)<=far_maps.range.z {
+			for i in 0..24 {
+				if i>=far_maps.range.x { break }
+				if land_cells.is_far(far_maps.maps[i], at) {
+					word = land_cells.far_word(far_map, far_maps.maps[i], at)
+					break
+				}
+			}
+		}
+	}
+	var cell = land_cells.cell_of(word)
+	if !there_is(materials.flags.y, cell.base)||!there_is(materials.flags.y, cell.top) { cell = land_cells.cell_of(materials.flags.x) }
+	let number = select(cell.base, cell.top, cell.share>=1.0||(pages.wanted.y!=0&&cell.share>0.0))
+	let kind = clamp(pages.wanted.x, 0, 2)
+	let ids = pages.layers[int(number)]
+	let layer = select(select(ids.z, ids.y, kind==1), ids.x, kind==0)
+	if layer<0 { return vec4(0.0) }
+	let chart = chart_of(charts, int(number), cell, p, dx, dy)
+	if max(abs(chart.uv.x), abs(chart.uv.y))>=2048.0||max(length(chart.dx), length(chart.dy))>=4.0 { return vec4(0.0) }
+	var t = land_layers.tap(chart.anchor, chart.uv, chart.dx, chart.dy, number, cell.plain, select(pages.wanted.z, 0, cell.plain))
+	if kind<2&&!cell.plain&&there_is(materials.flags.z, number) {
+		t = land_layers.loose_tap(land_layers.loose(chart.anchor, chart.uv, chart.dx, chart.dy, number), chart.dx, chart.dy, min(pages.wanted.z, 2))
+	}
+	if t.weight<=0.0 { return vec4(0.0) }
+	let how = pages.how[kind]
+	let plan = pages.plan[kind]
+	let level = clamp(land_layers.level_of(t, how.xy, how.w), 0.0, float(plan.z-1))
+	return page_feedback.page(t.uv, min(int(floor(level))+pages.wanted.w, plan.z-1), layer, plan.xy, ivec2(1))
+}

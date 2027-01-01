@@ -1,0 +1,211 @@
+// A finger that moves a list of the interface (ui_layer.fdg). Up to `slop` it stays a tap, past it the list follows,
+// and when the finger leaves in motion the list glides on and slows down as exp(-friction t).
+//
+// GPU-TWIN and SIMD: exempt: a few numbers for each event of one finger.
+use math
+
+const IDLE = 0
+const PENDING = 1
+const PANNING = 2
+const FLINGING = 3
+
+const _KEPT = 16 // places of the finger that are remembered
+
+// The memory is one row. Its places:
+const _PHASE = 0
+const _COUNT = 1 // places kept
+const _NEXT = 2 // the next one
+const _CAUGHT = 3 // 1 if the touch caught a glide
+const _GONE = 4 // the way so far, x and y
+const _SPEED = 6
+const _WAY = 8 // the answer of `move` and `step`
+const _MOVED = 10 // when the finger moved last
+const _SLOP = 11 // the settings
+const _FRICTION = 12
+const _LEAST = 13 // speed below which there is no glide
+const _MOST = 14
+const _STOP = 15
+const _WINDOW = 16 // seconds over which the speed is measured
+const _PAUSE = 17 // a finger that rested so long does not throw
+const _CATCH = 18 // speed of a glide above which a touch only stops it
+const _TIMES = 19
+const _SPOTS = _TIMES+_KEPT // x and y of each
+const SIZE = _SPOTS+2*_KEPT
+
+fn fresh() -> [f64] {
+	let m = array(SIZE, 0.0)
+	m[_SLOP] = 8.0 // points
+	m[_FRICTION] = f64(f32(2.6)) // about 1.5 s to rest
+	m[_LEAST] = 120.0 // points a second
+	m[_MOST] = 7000.0
+	m[_STOP] = 12.0
+	m[_WINDOW] = f64(f32(0.1))
+	m[_PAUSE] = f64(f32(0.08)) // more than a frame at 15 a second
+	m[_CATCH] = 220.0
+	return m
+}
+
+fn _speed(m: [f64]) -> f32 = math.hypot(f32(m[_SPEED]), f32(m[_SPEED+1]))
+
+fn _pair(m: [f64], at: int, x, y: f32) {
+	m[at] = f64(x)
+	m[at+1] = f64(y)
+}
+
+fn _keep(m: [f64], at: f64) {
+	let i = int(m[_NEXT])
+	m[_TIMES+i] = at
+	m[_SPOTS+i*2] = m[_GONE]
+	m[_SPOTS+i*2+1] = m[_GONE+1]
+	m[_NEXT] = f64(i+1&_KEPT-1)
+	m[_COUNT] = min(f64(_KEPT), m[_COUNT]+1.0)
+}
+
+fn begin(m: [f64], at: f64) -> bool {
+	let caught = int(m[_PHASE])==FLINGING&&_speed(m)>f32(m[_CATCH])
+	m[_PHASE] = f64(PENDING)
+	m[_COUNT] = 0.0
+	m[_NEXT] = 0.0
+	m[_CAUGHT] = caught ? 1.0 : 0.0
+	_pair(m, _GONE, 0.0, 0.0)
+	_pair(m, _SPEED, 0.0, 0.0)
+	m[_MOVED] = at
+	_keep(m, at)
+	return caught
+}
+
+// How far the list goes: nothing up to the slop, then the whole way at once, so that it does not lag behind the finger.
+fn move(m: [f64], dx, dy: f32, at: f64) {
+	_pair(m, _WAY, 0.0, 0.0)
+	let phase = int(m[_PHASE])
+	if phase!=PENDING&&phase!=PANNING { return }
+	let x = f32(m[_GONE])+dx
+	let y = f32(m[_GONE+1])+dy
+	_pair(m, _GONE, x, y)
+	if dx!=0.0||dy!=0.0 { m[_MOVED] = at }
+	_keep(m, at)
+	if phase==PANNING {
+		_pair(m, _WAY, dx, dy)
+	} else if !(math.hypot(x, y)<f32(m[_SLOP])) {
+		m[_PHASE] = f64(PANNING)
+		_pair(m, _WAY, x, y)
+	}
+}
+
+fn _measure(m: [f64], at: f64) {
+	let count = int(m[_COUNT])
+	if count<2 { return }
+	let newest = (int(m[_NEXT])+_KEPT-1)%_KEPT
+	var oldest = newest
+	for i in 1..count {
+		let k = (newest+_KEPT-i)%_KEPT
+		if at-m[_TIMES+k]>m[_WINDOW] { break }
+		oldest = k
+	}
+	let time = m[_TIMES+newest]-m[_TIMES+oldest]
+	if oldest==newest||time<=0.0001 { return }
+	let dx = f32(m[_SPOTS+newest*2])-f32(m[_SPOTS+oldest*2])
+	let dy = f32(m[_SPOTS+newest*2+1])-f32(m[_SPOTS+oldest*2+1])
+	_pair(m, _SPEED, f32(f64(dx)/time), f32(f64(dy)/time))
+}
+
+// The finger leaves. True if the list glides on.
+fn end(m: [f64], at: f64) -> bool {
+	let panned = int(m[_PHASE])==PANNING
+	m[_PHASE] = f64(IDLE)
+	if !panned { return false }
+	_pair(m, _SPEED, 0.0, 0.0)
+	if at-m[_MOVED]<=m[_PAUSE] { _measure(m, at) }
+	let speed = _speed(m)
+	if speed<f32(m[_LEAST]) {
+		_pair(m, _SPEED, 0.0, 0.0)
+		return false
+	}
+	let most = f32(m[_MOST])
+	if speed>most { _pair(m, _SPEED, f32(m[_SPEED])*(most/speed), f32(m[_SPEED+1])*(most/speed)) }
+	m[_PHASE] = f64(FLINGING)
+	return true
+}
+
+// The way of `dt` seconds of the glide: the integral, so that it ends in the same place at every frame rate.
+fn step(m: [f64], dt: f32) {
+	_pair(m, _WAY, 0.0, 0.0)
+	if int(m[_PHASE])!=FLINGING||dt<=0.0 { return }
+	let friction = f32(m[_FRICTION])
+	let decay = math.exp(-friction*dt)
+	let k = (1.0-decay)/friction
+	let x = f32(m[_SPEED])
+	let y = f32(m[_SPEED+1])
+	_pair(m, _WAY, x*k, y*k)
+	_pair(m, _SPEED, x*decay, y*decay)
+	if _speed(m)<f32(m[_STOP]) {
+		m[_PHASE] = f64(IDLE)
+		_pair(m, _SPEED, 0.0, 0.0)
+	}
+}
+
+test "a glide goes as far at 30 as at 120 frames" {
+	let ends: [f64] = []
+	for rate in [30, 120] {
+		let m = fresh()
+		assert !begin(m, 0.0)
+		move(m, 0.0, 5.0, 0.01)
+		assert m[_WAY+1]==0.0
+		move(m, 0.0, 15.0, 0.02)
+		assert m[_WAY+1]==20.0
+		assert end(m, 0.02)
+		var way = 0.0
+		for i in 0..rate*4 {
+			step(m, 1.0/f32(rate))
+			way += m[_WAY+1]
+		}
+		assert int(m[_PHASE])==IDLE
+		push(ends, way)
+	}
+	assert abs(ends[0]-ends[1])<5.0&&ends[0]>300.0
+}
+
+fn _drag(m: [f64], from: f64, steps: int, way: f32, pause: f64) -> f64 {
+	begin(m, from)
+	var t = from
+	for i in 0..steps {
+		t += pause
+		move(m, 0.0, way, t)
+	}
+	return t
+}
+
+test "below the slop it stays a tap, past it the list gets the whole way" {
+	let m = fresh()
+	begin(m, 0.0)
+	move(m, 3.0, 4.0, 0.01)
+	assert m[_WAY]==0.0&&m[_WAY+1]==0.0&&int(m[_PHASE])==PENDING
+	assert !end(m, 0.02)&&int(m[_PHASE])==IDLE
+	begin(m, 0.0)
+	move(m, 0.0, -5.0, 0.01)
+	move(m, 0.0, -5.0, 0.02)
+	assert int(m[_PHASE])==PANNING&&m[_WAY+1]==-10.0
+	move(m, 0.0, -2.0, 0.03)
+	assert m[_WAY+1]==-2.0
+}
+
+test "a flick of 2000 points a second goes 2000 through the friction" {
+	let m = fresh()
+	let t = _drag(m, 0.0, 10, -20.0, 0.01)
+	assert end(m, t+0.005)&&int(m[_PHASE])==FLINGING&&abs(m[_SPEED+1]+2000.0)<1.0
+	var way = 0.0
+	for i in 0..600 {
+		step(m, 1.0/60.0)
+		way += m[_WAY+1]
+	}
+	assert int(m[_PHASE])==IDLE&&abs(way+(2000.0-m[_STOP])/m[_FRICTION])<2.0
+}
+
+test "a finger that rested or was slow does not throw, a wild one is held back, a touch catches" {
+	let m = fresh()
+	assert !end(m, _drag(m, 0.0, 10, -20.0, 0.01)+0.2)
+	assert !end(m, _drag(m, 0.0, 20, -0.6, 0.01))
+	let t = _drag(m, 1.0, 10, -40.0, 0.001)
+	assert end(m, t)&&abs(m[_SPEED+1])<=m[_MOST]+0.5
+	assert begin(m, t+0.01)&&m[_CAUGHT]==1.0&&int(m[_PHASE])==PENDING
+}

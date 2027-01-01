@@ -1,0 +1,167 @@
+// What the Direct3D backend knows, and how it speaks to COM: objects are plain pointers with one reference each, descriptions are
+// written into scratch memory that lasts for one operation. windows.fdg is made by `fledge bind`; its functions with an underscore are
+// the methods themselves, which take null where Windows allows it.
+use com
+use direct3d/windows as w
+
+const LARGEST = 8192 // of a side
+const MOST = 16777216 // pixels
+const TEXTURES = 16
+const BLOCKS = 14 // uniform blocks
+const BLOCK_BYTES = 4096
+const REGISTERS_9 = 224 // float4 that shader model 3 leaves to uniforms
+const FAILED = -2147467259 // E_FAIL
+
+// Row of 8-byte values that C++ gives.
+fn at(row: ptr, i: long) -> long { return com.get_i64(row, i*8) }
+
+fn flag_at(row: ptr, i: long) -> bool { return com.get_i64(row, i*8)!=0 }
+
+fn ptr_at(row: ptr, i: long) -> ptr { return com.get_ptr(row, i*8) }
+
+fn high(v: long) -> int { return int(v>>32) }
+
+fn low(v: long) -> int { return int(v<<32>>32) }
+
+fn count(v: long) -> long { return v&0xffffffff }
+
+struct Buffer {
+	index: bool
+	dynamic: bool
+	bytes: ptr // the engine's copy; the GPU gets it at the first draw after a change
+	size: long
+	room: long
+	native: ptr
+	short: bool // Direct3D 9: the native index buffer has 16-bit numbers
+}
+
+struct Texture {
+	width: int
+	height: int
+	linear: bool
+	repeat: bool
+	image: ptr
+	view: ptr
+	sampler: ptr
+}
+
+struct Shader {
+	code: ptr // of the vertex shader: an input layout is checked against it
+	vertex: ptr
+	pixel: ptr
+}
+
+struct Pipeline {
+	stride: int
+	triangles: bool
+	index_bytes: int // 0: no indices
+	cull: int // CullMode
+	depth_test: bool
+	depth_write: bool
+	color: bool
+	alpha: bool
+	vertex: ptr
+	pixel: ptr
+	layout: ptr
+	raster: ptr
+	depth: ptr
+	blend: ptr
+	strides: ptr // for IASetVertexBuffers
+}
+
+// The picture that is drawn and the window that shows it.
+struct Target {
+	width: int
+	height: int
+	active: bool
+	filled: bool
+	color: ptr // texture (11), surface (9)
+	view: ptr
+	staging: ptr
+	chain: ptr
+	window: ptr
+	owned: ptr // a hidden window of ours: Direct3D 9 wants one
+}
+
+struct Device {
+	fault: fn(str)
+	modern: bool // Direct3D 11, else 9
+	device: ptr
+	context: ptr
+	api: ptr // IDirect3D9
+	target: Target
+	depth: ptr
+	windowed: bool
+	frame: bool
+	pass: bool
+	next: int
+	buffers: {int: Buffer}
+	written: Buffer // the one that changed last, `written_id`; 0: none
+	written_id: int
+	textures: {int: Texture}
+	shaders: {int: Shader}
+	pipelines: {int: Pipeline}
+	bound_textures: [int]
+	uniforms: [ptr]
+	pipeline: int
+	vertex: int
+	vertex_offset: long
+	index: int
+	index_offset: long
+	states: [long] // Direct3D 9: the render states set last
+	cell: ptr // 128 bytes for arguments: on Windows scratch memory costs more than most calls of Direct3D
+	block: ptr // uniforms filled up to whole registers
+}
+
+fn no(d: Device, message: str) -> bool {
+	d.fault(message)
+	return false
+}
+
+fn failed(hr: int, what: str) -> str {
+	let digits = "0123456789abcdef"
+	var x = long(hr)&0xFFFFFFFF
+	var h = ""
+	for _ in 0..8 {
+		h = chr(digits[int(x&15)])+h
+		x = x>>4
+	}
+	return what+" failed (0x"+h+")"
+}
+
+fn ok(d: Device, hr: int, what: str) -> bool { return hr>=0 ? true : no(d, failed(hr, what)) }
+
+extern fn copy(to, from: ptr, n: long) = "memcpy"
+
+fn drop(p: ptr) {
+	if !com.is_null(p) { com.release(p) }
+}
+
+// Where a call writes the object that it makes.
+fn slot() -> ptr { return com.scratch(8) }
+
+// The object of a call that went well, null otherwise.
+fn made(d: Device, hr: int, place: ptr, what: str) -> ptr {
+	let p = com.get_ptr(place, 0)
+	if !ok(d, hr, what)||com.is_null(p) { return com.null() }
+	return com.adopt(p)
+}
+
+fn new_id(d: Device) -> int {
+	d.next += 1
+	return d.next-1
+}
+
+fn fits(width, height: int) -> bool {
+	return width>0&&height>0&&width<=LARGEST&&height<=LARGEST&&long(width)*height<=MOST
+}
+
+// The numbers of these are DWORDs in the metadata of Windows, without names.
+const MANAGED = 1 // D3DPOOL_MANAGED
+const SYSTEM_MEMORY = 2
+const SINGLE_LEVEL = 1
+const CLEAR_TARGET = 1
+const CLEAR_DEPTH = 2
+const READ_ONLY = 16 // D3DLOCK_READONLY
+const WRAP = 1 // D3DTADDRESS_WRAP
+const CLAMP = 3

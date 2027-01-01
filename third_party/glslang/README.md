@@ -2,9 +2,10 @@
 
 - Upstream: https://github.com/KhronosGroup/glslang
 - Version: 16.6.0, commit e1b562a8bed273a02f30b59b66a5d499793cede5
-- Used by: the Vulkan RHI backend (`engine/gfx/vulkan/VkShaderCompiler.cpp`) to compile the engine's GLSL to SPIR-V at run time.
-- Kept: `glslang/{GenericCodeGen,MachineIndependent,Include,Public,ResourceLimits,OSDependent}`, `SPIRV/`.
-- Removed: HLSL front end, C interfaces, the grammar source `glslang.y` (the generated `glslang_tab.cpp` is kept),
+- Used by: the Vulkan RHI backend (`engine/gfx/fledge/vulkan/shaders.fdg`) to compile the engine's GLSL to SPIR-V at run time.
+- Kept: `glslang/{GenericCodeGen,MachineIndependent,Include,Public,ResourceLimits,OSDependent}`, `SPIRV/`, both C
+  interfaces with `StandAlone/DirStackFileIncluder.h`.
+- Removed: HLSL front end, the grammar source `glslang.y` (the generated `glslang_tab.cpp` is kept),
   tests, standalone tool, external dependencies, upstream build files.
 - `generated/glslang/build_info.h` was produced by upstream `build_info.py` for this version.
 - Build: `CMakeLists.txt` here (target `nemi_glslang`), no optimizer (`ENABLE_OPT` off), no HLSL.

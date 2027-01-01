@@ -1,0 +1,68 @@
+// A safe, two levers wired to it, the player and the double
+use palette
+use solids
+
+fn _actor(s: solids.Solids, time, at: f32, running: int, tint: solids.Paint, z: f32) {
+	let run: f32 = abs(at)<4.0 ? f32(running) : 0.0
+	solids.robot(s, vec3(at*1.2, 0.0, z), run*solids.PI/2.0, tint, run!=0.0 ? time*11.0 : 0.0, 1.0)
+}
+
+// `share`: how much of the walk is recorded. `running`: -1 to the left, 1 to the right
+fn picture(s: solids.Solids, time, player: f32, running: int, echo: bool, echo_at: f32, echo_running: int, unlocked: bool, share: f32) {
+	let left = unlocked||player==-4.0||(echo&&echo_at==-4.0)
+	let right = player==4.0
+	// The safe: a room of steel behind a round door on a hinge.
+	for each_x in solids.each([-2.05, 2.05]) {
+		let x: f32 = each_x
+		solids.block(s, vec3(x, 1.9, -3.2), vec3(0.5, 3.8, 2.4), solids.plain(palette.SLATE), 0.0, 0.1)
+	}
+	solids.block(s, vec3(0.0, 3.75, -3.2), vec3(4.6, 0.5, 2.4), solids.plain(palette.SLATE), 0.0, 0.1)
+	solids.block(s, vec3(0.0, 0.2, -3.2), vec3(4.6, 0.4, 2.4), solids.plain(palette.SLATE), 0.0, 0.1)
+	solids.box(s, vec3(0.0, 1.95, -4.25), vec3(4.0, 3.4, 0.3), solids.plain(palette.INK))
+	for row in 0..3 {
+		for i in 0..6-row {
+			solids.block(s, vec3(-1.2+0.46*f32(i)+0.23*f32(row), 0.53+0.25*f32(row), -3.3), vec3(0.42, 0.24, 0.9), solids.paint(palette.GOLD, 0.12, 1.0, 0.9), 0.0, 0.06)
+		}
+	}
+	let open: f32 = unlocked ? 1.75 : 0.0
+	let before = solids.enter(s, solids.turned(vec3(-1.75, 2.0, -1.95), -open))
+	solids.rod(s, vec3(1.75, 0.0, -0.18), vec3(1.75, 0.0, 0.18), 1.62, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+	solids.ring(s, vec3(1.75, 0.0, 0.18), vec3(0.0, 0.0, 1.0), 1.45, 0.09, solids.paint(palette.SLATE, 0.0, 1.0, 0.6))
+	solids.ring(s, vec3(1.75, 0.0, 0.42), vec3(0.0, 0.0, 1.0), 0.72, 0.07, solids.paint(unlocked ? palette.MINT : palette.AMBER, 0.15, 1.0, 0.7))
+	for i in 0..3 {
+		let a: f32 = f32(i)*solids.PI/3.0+(unlocked ? 0.5 : 0.0)
+		let x: f32 = solids.cos(a)*0.7
+		let y: f32 = solids.sin(a)*0.7
+		solids.rod(s, vec3(1.75-x, -y, 0.42), vec3(1.75+x, y, 0.42), 0.05, solids.paint(palette.WHITE, 0.0, 1.0, 0.7))
+	}
+	for i in 0..8 {
+		let a: f32 = f32(i)*solids.PI/4.0
+		solids.ball(s, vec3(1.75+1.2*solids.cos(a), 1.2*solids.sin(a), 0.19), 0.09, solids.paint(palette.INK, 0.0, 1.0, 0.6))
+	}
+	s.here = before
+	// Two levers wired to the safe.
+	for i in 0..2 {
+		let x: f32 = i!=0 ? 5.9 : -5.9
+		let d: f32 = i!=0 ? 1.0 : -1.0
+		let down = i!=0 ? right : left
+		let light = solids.lit(down ? palette.MINT : palette.CORAL, down ? 0.8 : 0.35)
+		solids.block(s, vec3(x, 0.45, 0.0), vec3(0.8, 0.9, 0.9), solids.plain(palette.SLATE), 0.0, 0.1)
+		solids.box(s, vec3(x, 0.93, 0.0), vec3(0.5, 0.1, 0.6), solids.plain(palette.INK))
+		let lean: f32 = down ? 1.15 : -0.35
+		let tip = vec3(x-d*solids.sin(lean)*0.9, 0.95+solids.cos(lean)*0.9, 0.0)
+		solids.rod(s, vec3(x, 0.95, 0.0), tip, 0.06, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+		solids.ball(s, tip, 0.15, light)
+		solids.rod(s, vec3(x, 0.08, -0.45), vec3(x, 0.08, -2.6), 0.05, light)
+		solids.rod(s, vec3(x, 0.08, -2.6), vec3(d*2.3, 0.08, -2.6), 0.05, light)
+		solids.ball(s, vec3(d*2.05, 3.2, -1.95), 0.16, light)
+	}
+	if echo {
+		_actor(s, time, echo_at, echo_running, solids.glass(palette.VIOLET, 0.25, 0.6), 1.7)
+	}
+	_actor(s, time, player, running, solids.plain(palette.AMBER), 0.7)
+	// The recorded path grows on the ground.
+	solids.box(s, vec3(0.0, 0.06, 2.3), vec3(8.2, 0.1, 0.5), solids.plain(palette.INK))
+	let length = 8.0*share
+	solids.bar(s, vec3(4.0-length/2.0, 0.13, 2.3), vec3(length, 0.08, 0.34), solids.lit(unlocked ? palette.MINT : palette.VIOLET, 0.6))
+	s.here = before
+}

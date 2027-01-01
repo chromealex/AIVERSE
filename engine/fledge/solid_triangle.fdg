@@ -1,0 +1,34 @@
+// Triangles that bodies run into (world_solids.fdg). Coordinates are 1/65536 of a metre.
+const _FAR: long = 65536000000 // 1000000 metres
+const _LONG: long = 268435456 // 4096 metres
+const _HIGH: long = 1310720000 // 20000 metres
+
+// Whether a world can hold a triangle: it is inside, not too large and not a line.
+fn is_valid(ax, ay, az, bx, by, bz, cx, cy, cz: long) -> bool {
+	if !_inside(ax, bx, cx)||!_inside(ay, by, cy)||!_inside(az, bz, cz) { return false }
+	let ux = bx-ax
+	let uy = by-ay
+	let uz = bz-az
+	let vx = cx-ax
+	let vy = cy-ay
+	let vz = cz-az
+	if abs(ux)>_LONG||abs(vx)>_LONG||abs(uz)>_LONG||abs(vz)>_LONG||abs(uy)>_HIGH||abs(vy)>_HIGH { return false }
+	return uy*vz!=uz*vy||uz*vx!=ux*vz||ux*vy!=uy*vx
+}
+// A flat one takes one step more.
+fn _inside(a, b, c: long) -> bool {
+	let low = min(a, min(b, c))
+	let high = max(a, max(b, c))
+	return low>=-_FAR&&high<=_FAR&&(low!=high||high<_FAR)
+}
+
+// The same for one of a list with nine numbers for each.
+fn is_valid_at(list: [long], i: int) -> bool {
+	return is_valid(list[i], list[i+1], list[i+2], list[i+3], list[i+4], list[i+5], list[i+6], list[i+7], list[i+8])
+}
+
+test "lines and large triangles are not valid" {
+	assert is_valid(0, 0, 0, 65536, 0, 0, 0, 0, 65536)&&!is_valid(0, 0, 0, 65536, 0, 0, 131072, 0, 0)
+	assert !is_valid(0, 0, 0, _LONG+1, 0, 0, 0, 0, 65536)&&!is_valid(0, _FAR, 0, 65536, _FAR, 0, 0, _FAR, 65536)
+	assert is_valid(0, _FAR-1, 0, 65536, _FAR-1, 0, 0, _FAR-1, 65536)
+}

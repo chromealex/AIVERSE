@@ -1,0 +1,47 @@
+// The bridges and tunnels of a network of roads as ways for vehicles, the "decks" of a map (engine/roads/RoadNet.cpp, roadDecks). The shape of the
+// network has to be made with the ground.
+use real
+use road_data
+use road_lines
+use road_net
+use road_types
+
+struct Deck[T] {
+	id: str
+	wide: T
+	scheme, material: str // empty: no bridge of the generator
+	tunnel: bool
+	way: [road_net.Sample[T]] // e: metres above the ground
+}
+
+fn _opens(scheme: str) -> bool = scheme=="movable-bascule"||scheme=="movable-lift"||scheme=="movable-swing"
+
+// Nobody drives over a bridge that is open for ships.
+fn passable[T: real.Real](b: road_data.Bridge[T]) -> bool = !_opens(b.scheme)||b.open<real.ratio(b.open, 1, 20)
+
+fn _wide[T: real.Real](k: road_types.Kind[T]) -> T {
+	let half = real.part(k.median, 2)
+	var out = half+half+real.ratio(half, 1, 2)
+	for l in k.forward { out = out+l.width }
+	for l in k.backward { out = out+l.width }
+	return out
+}
+
+fn decks[T: real.Real](n: road_data.Found[T], kinds: [road_types.Kind[T]], shape: road_net.Shape[T]) -> [Deck[T]] {
+	let out: [Deck[T]] = []
+	for i in 0..len(n.edges) {
+		let line = shape.lines[i]
+		let b = n.bridges[i]
+		for k in 0..len(line.spans) {
+			let s = line.spans[k]
+			if !s.tunnel&&!passable(b) { continue }
+			let way = road_lines.way(line.points, s.s0, s.s1, line.long)
+			if len(way)<2 { continue }
+			let made = !s.tunnel&&b.scheme!=""
+			push(out, Deck {
+				id: $"road_{n.edges[i].id}_{k}", wide: _wide(kinds[n.edges[i].kind]), scheme: made ? b.scheme : "", material: made ? b.material : "", tunnel: s.tunnel, way
+			})
+		}
+	}
+	return out
+}

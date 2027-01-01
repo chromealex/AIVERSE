@@ -86,48 +86,8 @@ std::string status(const World& world,bool ru) {
 void draw(const World& world,Set& s) {
     const auto& f=*world.resourceConst<Case>();
     const auto file=counts(world,f);
-    // A balance weighs testimony against alibis. Every witness counts once.
-    const float weight=float(file.supportPermille())*.001f;
-    const float lean=file.accusations+file.contradictions?std::clamp((weight-.5f)*.7f,-.3f,.3f):0;
-    constexpr float top=3.9f, arm=2.3f;
-    s.rod({0,0,-.6f},{0,.25f,-.6f},1.1f,slate);
-    s.rod({0,.25f,-.6f},{0,top,-.6f},.12f,{gold,0,1,.8f});
-    s.ball({0,top+.12f,-.6f},.22f,{gold,.1f,1,.8f});
-    const float3 across{std::cos(lean),std::sin(lean),0};
-    const float3 hinge{0,top,-.6f};
-    s.rod(hinge-across*arm,hinge+across*arm,.08f,{gold,0,1,.8f});
-    for(int side=0;side<2;++side) {
-        const float dir=side?1.f:-1.f;
-        const float3 end=hinge+across*(dir*arm), pan{end.x,end.y-2.1f,end.z};
-        const uint32_t color=side?mint:coral;
-        for(int i=0;i<3;++i) {
-            const float a=float(i)*2.094f+.5f;
-            s.rod(end,{pan.x+.82f*std::cos(a),pan.y,pan.z+.82f*std::sin(a)},.018f,gold);
-        }
-        s.rod({pan.x,pan.y-.08f,pan.z},{pan.x,pan.y,pan.z},.9f,{gold,0,1,.8f});
-        const int known=side?file.contradictions:file.accusations;
-        for(int i=0;i<known;++i) {
-            const float a=float(i)*2.094f+1.57f;
-            const float3 at{pan.x+.4f*std::cos(a),pan.y,pan.z+.4f*std::sin(a)};
-            s.rod(at,{at.x,at.y+.42f,at.z},.24f,{color,.2f,1,.7f});
-            s.ball({at.x,at.y+.5f,at.z},.1f,{color,.2f,1,.7f});
-        }
-        // Three witnesses stand on each side. The one who speaks steps forward and lights up.
-        const int last=f.interview[side]?(f.interview[side]-1)%3:-1;
-        for(int i=0;i<3;++i) {
-            const bool speaks=f.active==side && f.flash && i==last, asked=i<f.interview[side];
-            const float x=dir*(3.9f+1.15f*float(i)), z=.6f+.35f*float(i)+(speaks?.9f:0);
-            s.robot({x,0,z},-dir*.5f,{asked?color:steel,speaks?.3f:0},speaks?float(s.seconds)*8:0,.95f);
-            if(speaks)s.crystal({x,2.15f,z},{x,2.65f,z},.16f,{color,1});
-        }
-    }
-    // The planted clue lies in front under glass.
-    s.box({0,.4f,1.9f},{1.3f,.8f,1.f},wood);
-    s.crystal({0,.85f,1.9f},{0,1.35f,1.9f},.2f,{violet,.5f,1,.9f});
-    s.box({0,1.14f,1.9f},{.95f,.65f,.75f},{white,.05f,.18f,.9f});
-    // Case strength from 0 to 100%.
-    s.box({0,.12f,3.1f},{5.f,.2f,.4f},ink);
-    s.bar({-2.4f+2.4f*weight,.24f,3.1f},{4.8f*weight,.1f,.26f},{amber,.6f});
+    s.add(nemi_demos_lab_forensics(float(s.seconds),float(file.supportPermille())*.001f,int(file.accusations),int(file.contradictions),
+        f.interview[0],f.interview[1],f.flash?f.active:-1));
 }
 } // namespace testimony
 const Exhibit forensics{"forensics",{"Проверка улик","Weighing evidence"},

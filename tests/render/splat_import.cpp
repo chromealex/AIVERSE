@@ -147,7 +147,12 @@ std::vector<uint8_t> gzipStored(const std::vector<uint8_t>& raw) {
         g.insert(g.end(), raw.begin() + std::ptrdiff_t(pos), raw.begin() + std::ptrdiff_t(pos + len));
         pos += len;
     } while (pos < raw.size());
-    put32(g, 0); put32(g, uint32_t(raw.size()));   // CRC not checked by the reader
+    uint32_t crc = ~0u;
+    for (const uint8_t b : raw) {
+        crc ^= b;
+        for (int k = 0; k < 8; ++k) crc = crc >> 1 ^ (crc & 1 ? 0xEDB88320u : 0);
+    }
+    put32(g, ~crc); put32(g, uint32_t(raw.size()));
     return g;
 }
 
@@ -447,7 +452,7 @@ void testAspl() {
             NEMI_TEST_CHECK(std::equal(page.cloud.position.begin(), page.cloud.position.end(), r.cloud.position.begin()));
         };
         auto streamed = streamSplatAspl(file.size(), read, {}, preview, 1);
-        if (compress && splatAsplCanCompress()) {
+        if (compress) {
             NEMI_TEST_CHECK(!streamed && previews == 0 && bytesRead == 64);
         } else {
             NEMI_TEST_CHECK(streamed && streamed->ok && previews == 1 && bytesRead == file.size());
@@ -472,7 +477,7 @@ void testAspl() {
             NEMI_TEST_CHECK(!streamSplatAspl(file.size() - 1, read)->ok);
             NEMI_TEST_CHECK(!streamSplatAspl(file.size(), read, {}, {}, 0)->ok);
         }
-        if (compress && splatAsplCanCompress()) NEMI_TEST_CHECK(file.size() * 3 < ply.size());
+        if (compress) NEMI_TEST_CHECK(file.size() * 3 < ply.size());
         std::printf("splat aspl %s: %zu splats, PLY %zu bytes -> %zu bytes\n", compress ? "zstd" : "stored", size_t(c.count),
                     ply.size(), file.size());
         const SplatCloud& d = r.cloud;

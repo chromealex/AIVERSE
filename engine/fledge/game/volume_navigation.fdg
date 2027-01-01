@@ -1,0 +1,58 @@
+// The engine view of air_ways. Build the grid with air_ways.air, test
+// segments with air_ways.is_clear. Both searches use navigation/volume.
+use air_ways as air
+use game/grid_links as links
+use real
+use space
+
+value struct Cell { x,y,z:int }
+
+struct Path[T] {
+	points:[space.Three[T]]
+	expanded:int
+	partial:bool
+	cells:[int]
+	via_link:[int] // empty without links, otherwise 0 or original link number + 1
+}
+
+fn index[T](g:air.Air[T],c:Cell) -> int = c.x+g.wide*(c.y+g.high*c.z)
+fn inside[T](g:air.Air[T],c:Cell) -> bool = c.x>=0&&c.y>=0&&c.z>=0&&c.x<g.wide&&c.y<g.high&&c.z<g.deep
+fn solid[T](g:air.Air[T],c:Cell) -> bool = !inside(g,c)||g.blocked[index(g,c)]!=0
+fn cell_at[T](g:air.Air[T],i:int) -> Cell = Cell {x:i%g.wide,y:i/g.wide%g.high,z:i/g.wide/g.high}
+
+fn cell_of[T:real.Real](g:air.Air[T],p:space.Three[T]) -> Cell? {
+	let i=air.cell_at(g,p)
+	if i<0 { return none }
+	return cell_at(g,i)
+}
+
+fn center[T:real.Real](g:air.Air[T],c:Cell) -> space.Three[T] = air.middle(g,index(g,c))
+
+// A snapshot for batched queries. Keep disabled links to preserve their
+// indices. Rebuild after changing occupancy or a switch.
+fn volume_space[T:real.Real](g:air.Air[T],extra:links.GridLinks?) -> air.Cells? {
+	let joins:[air.Join]=[]
+	if let rows=extra {
+		for l in rows.links {
+			if l.from>=len(g.blocked)||l.to>=len(g.blocked) { return none }
+			push(joins,air.Join {from:int(l.from),to:int(l.to),cost:l.cost,both_ways:l.bidirectional,open:l.enabled})
+		}
+	}
+	return air.cells(g,joins)
+}
+
+// Raw cells and incoming links stay aligned even when point pulling removes
+// intermediate centres. Only the points are smoothed, by air_ways.
+fn find_path[T:real.Real](g:air.Air[T],start,goal:space.Three[T],budget:long,smooth:bool,extra:links.GridLinks?) -> Path[T]? {
+	if budget<0||budget>0xffffffff||!air.is_free(g,start)||!air.is_free(g,goal) { return none }
+	let prepared=volume_space(g,extra)?
+	let w=air.way(g,prepared,start,goal,int(min(budget,2147483647)),smooth)?
+	let result=Path {points:w.points,expanded:w.looked,partial:!w.reached,cells:w.cells,via_link:[]}
+	if let rows=extra {
+		if !links.grid_links_empty(rows) {
+			result.via_link=w.joins
+			for i in 0..len(w.joins) { result.via_link[i]+=1 }
+		}
+	}
+	return result
+}

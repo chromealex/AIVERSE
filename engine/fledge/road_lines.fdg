@@ -1,0 +1,71 @@
+// Questions about one road of a network that is built already. A road is a row of seven numbers for each sample: the place, the direction, how far
+// along, the height, the height above the ground.
+use real
+use road_net
+
+const _SAMPLE = 7
+
+fn samples[T: real.Real](row: [T]) -> [road_net.Sample[T]] {
+	let out: [road_net.Sample[T]] = []
+	for i in 0..len(row)/_SAMPLE {
+		let k = i*_SAMPLE
+		push(out, road_net.Sample {
+			p: real.Flat { x: row[k], y: row[k+1] }, t: real.Flat { x: row[k+2], y: row[k+3] }, s: row[k+4], y: row[k+5], e: row[k+6]
+		})
+	}
+	return out
+}
+
+// The sample at a distance along the road.
+fn at[T: real.Real](row: [T], s: T) -> [T] {
+	if len(row)<_SAMPLE { return array(_SAMPLE, real.whole(s, 0)) }
+	let a = road_net.sample_at(samples(row), s)
+	return [a.p.x, a.p.y, a.t.x, a.t.y, a.s, a.y, a.e]
+}
+
+// How far along the road a place is nearest, and how far to the right of it the place lies.
+fn nearest[T: real.Real](row: [T], x, y: T) -> [T] {
+	let p = road_net.project(samples(row), real.Flat { x: x, y: y })
+	return [p.x, p.y]
+}
+
+// The way over a bridge or through a tunnel from s0 to s1, for vehicles. It reaches a little onto the ground, so that cars drive up. Fewer than
+// two points: none.
+fn way[T: real.Real](points: [road_net.Sample[T]], s0, s1, long: T) -> [road_net.Sample[T]] {
+	let out: [road_net.Sample[T]] = []
+	if len(points)==0 { return out }
+	let zero = real.whole(s0, 0)
+	let over = real.whole(s0, 2)
+	let from = real.most(s0-over, zero)
+	let to = real.least(s1+over, long)
+	let all = [road_net.sample_at(points, from)]
+	for p in points { if from<p.s&&p.s<to { push(all, p) } }
+	push(all, road_net.sample_at(points, to))
+	var last = real.whole(s0, -1000)
+	for p in all {
+		if p.s-last<real.ratio(s0, 1, 4) { continue }
+		last = p.s
+		push(out, p)
+	}
+	return out
+}
+
+// The same for a row: x, z and the height above the ground of each point.
+fn deck[T: real.Real](row: [T], s0, s1, long: T) -> [T] {
+	let out: [T] = []
+	for p in way(samples(row), s0, s1, long) {
+		for x in [p.p.x, p.p.y, p.e] { push(out, x) }
+	}
+	return out
+}
+
+fn _n(x: int) -> real.Fix = real.Fix { raw: long(x)*65536 }
+
+test "a deck reaches over its span" {
+	let row: [real.Fix] = []
+	for i in 0..11 { for x in [i, 0, 1, 0, i, 0, 3] { push(row, _n(x)) } }
+	let way = deck(row, _n(4), _n(6), _n(10))
+	assert len(way)==21&&way[0]==_n(2)&&way[18]==_n(8)&&way[2]==_n(3)
+	assert nearest(row, _n(4), _n(1))[0]==_n(4)&&nearest(row, _n(4), _n(1))[1]==_n(1)
+	assert at(row, _n(5))[0]==_n(5)
+}

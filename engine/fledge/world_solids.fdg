@@ -1,0 +1,566 @@
+// What bodies run into: boxes and triangles by id, and the first of them that a moving box meets. Which are near is a
+// question for spatial/cells, whose boxes are the bounds in steps of 1/65536.
+
+use real
+use space
+use spatial
+use spatial/cells
+
+struct Solids[T] {
+	near: cells.Cells // has the ids, and the rows of all the lists here
+	born: [u64] // a number that no other solid had, for who wants to know whether it is still the same one; 0 in a row without a solid
+	face: [bool] // a triangle; its bounds are no ground to stand on
+	sides: [T] // 6 for each: the low corner, the high one
+	corners: [T] // 9 for each; of triangles only
+	widest: long // the largest side of a triangle so far, in steps
+}
+
+struct Sides[T] {
+	low, high: space.Three[T]
+}
+
+struct Face[T] {
+	a, b, c: space.Three[T]
+}
+
+struct Hit[T] {
+	id: long // 0: nothing
+	part: T // of the way, 0 to 1
+	normal: space.Three[T]
+}
+
+const _FARTHEST: long = 1000000
+const _MOST_MOVES: long = 4096
+const _MOST_CELLS: long = 262144 // that all boxes of one call to `move` leave and enter, about
+const _CELLS_OF_ONE: long = 4096
+
+// `size` is the length of a cell in units.
+fn solids[T: real.Real](size: int, zero: T) -> Solids[T] {
+	let none_yet: [T] = []
+	if let near = cells.cells(long(size)*65536) {
+		return Solids { near: near, born: [], face: [], sides: none_yet, corners: [], widest: 0 }
+	}
+	return solids(32, zero)
+}
+
+fn point[T: real.Real](x, y, z: T) -> space.Three[T] = space.Three { x: x, y: y, z: z }
+fn three[T: real.Real](v: [T], i: int) -> space.Three[T] = space.Three { x: v[i], y: v[i+1], z: v[i+2] }
+fn _point[T: real.Real](p: space.Three[T]) -> spatial.Point = spatial.Point { x: real.steps(p.x), y: real.steps(p.y), z: real.steps(p.z) }
+fn _box_at[T: real.Real](v: [T], i: int) -> spatial.Box = spatial.box(real.steps(v[i]), real.steps(v[i+1]), real.steps(v[i+2]), real.steps(v[i+3]), real.steps(v[i+4]), real.steps(v[i+5]))
+fn _box[T: real.Real](s: Sides[T]) -> spatial.Box = spatial.Box { low: _point(s.low), high: _point(s.high) }
+fn _of[T: real.Real](s: Solids[T], r: int) -> Sides[T] = Sides { low: three(s.sides, r*6), high: three(s.sides, r*6+3) }
+
+fn overlap[T: real.Real](a, b: Sides[T]) -> bool {
+	return a.low.x<=b.high.x&&a.high.x>=b.low.x&&a.low.y<=b.high.y&&a.high.y>=b.low.y&&a.low.z<=b.high.z&&a.high.z>=b.low.z
+}
+
+fn _inside[T: real.Real](p: space.Three[T]) -> bool {
+	let most = real.whole(p.x, _FARTHEST)
+	let least = real.whole(p.x, -_FARTHEST)
+	return !(p.x<least||p.x>most||p.y<least||p.y>most||p.z<least||p.z>most)
+}
+
+fn valid[T: real.Real](s: Sides[T]) -> bool {
+	return _inside(s.low)&&_inside(s.high)&&!(s.low.x>=s.high.x||s.low.y>=s.high.y||s.low.z>=s.high.z)
+}
+
+fn row[T: real.Real](s: Solids[T], id: long) -> int = get(s.near.row, id, -1)
+
+fn born[T: real.Real](s: Solids[T], id: long) -> u64 {
+	let r = row(s, id)
+	return r<0 ? 0 : s.born[r]
+}
+
+fn _write[T: real.Real](s: Solids[T], r: int, b: Sides[T]) {
+	s.sides[r*6] = b.low.x
+	s.sides[r*6+1] = b.low.y
+	s.sides[r*6+2] = b.low.z
+	s.sides[r*6+3] = b.high.x
+	s.sides[r*6+4] = b.high.y
+	s.sides[r*6+5] = b.high.z
+}
+
+fn _keep[T: real.Real](s: Solids[T], id: long, b: Sides[T], number: u64) -> int {
+	assert cells.put(s.near, id, _box(b))
+	let r = row(s, id)
+	if r==len(s.born) {
+		let nothing = real.whole(b.low.x, 0)
+		push(s.born, 0)
+		push(s.face, false)
+		for _ in 0..6 { push(s.sides, nothing) }
+		for _ in 0..9 { push(s.corners, nothing) }
+	}
+	s.born[r] = number
+	s.face[r] = false
+	_write(s, r, b)
+	return r
+}
+
+// A box, in place of what had this id; false if it is not one, and then nothing changes.
+fn put[T: real.Real](s: Solids[T], id: long, b: Sides[T], number: u64) -> bool {
+	if id==0||!valid(b) { return false }
+	_keep(s, id, b, number)
+	return true
+}
+
+fn put_face[T: real.Real](s: Solids[T], id: long, f: Face[T], number: u64) -> bool {
+	if id==0 { return false }
+	if let b = bounds(f) {
+		let r = _keep(s, id, b, number)
+		s.face[r] = true
+		var i = r*9
+		for p in [f.a, f.b, f.c] {
+			s.corners[i] = p.x
+			s.corners[i+1] = p.y
+			s.corners[i+2] = p.z
+			i += 3
+		}
+		s.widest = max(s.widest, max(real.steps(b.high.x-b.low.x), max(real.steps(b.high.y-b.low.y), real.steps(b.high.z-b.low.z))))
+		return true
+	}
+	return false
+}
+
+fn erase[T: real.Real](s: Solids[T], id: long) -> bool {
+	let r = row(s, id)
+	if r<0 { return false }
+	s.born[r] = 0
+	return cells.erase(s.near, id)
+}
+
+// How many cells a box is in; 0 for one that is kept apart as too large.
+fn _cells_of[T: real.Real](s: Solids[T], sides: [T], i: int) -> long {
+	let b = _box_at(sides, i)
+	let size = s.near.size
+	if b.high.x-b.low.x<size&&b.high.y-b.low.y<size&&b.high.z-b.low.z<size { return 8 } // or less
+	var n: long = 1
+	for a in 0..3 {
+		let d = cell(s, spatial.along(b.high, a))-cell(s, spatial.along(b.low, a))+1
+		if d<=0||d>_CELLS_OF_ONE { return 0 }
+		n *= d
+		if n>_CELLS_OF_ONE { return 0 }
+	}
+	return n
+}
+
+fn cell[T: real.Real](s: Solids[T], steps: long) -> long {
+	let q = steps/s.near.size
+	return steps%s.near.size<0 ? q-1 : q
+}
+
+// Moves or adds boxes; the first in the order of ids gets `number`, the next one the number behind it. All or none: no id twice, each as it was
+// when the caller looked, no triangles, not too much at once.
+fn move[T: real.Real](s: Solids[T], ids: [long], borns: [u64], to: [T], number: u64) -> bool {
+	let n = len(ids)
+	if n>_MOST_MOVES { return false }
+	let order = array(n, long(0))
+	for i in 0..n {
+		if ids[i]<=0||ids[i]>=1<<40 { return false }
+		order[i] = ids[i]*_MOST_MOVES+long(i)
+	}
+	sort(order)
+	var total: long = 0
+	let rows = array(n, 0)
+	for i in 0..n {
+		if i>0&&order[i]/_MOST_MOVES==order[i-1]/_MOST_MOVES { return false }
+		let b = Sides { low: three(to, i*6), high: three(to, i*6+3) }
+		if !valid(b) { return false }
+		total += _cells_of(s, to, i*6)
+		let r = row(s, ids[i])
+		rows[i] = r
+		if r<0 ? borns[i]!=0 : s.born[r]!=borns[i] { return false }
+		if r>=0 {
+			if s.face[r] { return false }
+			total += _cells_of(s, s.sides, r*6)
+		}
+		if total>_MOST_CELLS { return false }
+	}
+	for k in 0..n {
+		let i = int(order[k]%_MOST_MOVES)
+		let r = rows[i]
+		if r<0 {
+			_keep(s, ids[i], Sides { low: three(to, i*6), high: three(to, i*6+3) }, number+u64(k))
+			continue
+		}
+		assert cells.put(s.near, ids[i], _box_at(to, i*6))
+		s.born[r] = number+u64(k)
+		for x in 0..6 { s.sides[r*6+x] = to[i*6+x] }
+	}
+	return true
+}
+
+// The solids whose bounds meet `b`, by id.
+fn query[T: real.Real](s: Solids[T], b: Sides[T]) -> [long] {
+	if len(s.born)<=_FEW { return _literally(s, b) }
+	let box = _box(b)
+	if spatial.valid(box) { return cells.query(s.near, box) }
+	return _literally(s, b)
+}
+
+const _FEW = 24 // are faster looked at one by one
+
+// Bounds that stand on their head meet what the comparisons say.
+fn _literally[T: real.Real](s: Solids[T], b: Sides[T]) -> [long] {
+	let out: [long] = []
+	for r in 0..len(s.born) {
+		if s.born[r]!=0&&_meets(s, r, b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z) { push(out, s.near.ids[r]) }
+	}
+	sort(out)
+	return out
+}
+
+fn _meets[T: real.Real](s: Solids[T], r: int, x, y, z, to_x, to_y, to_z: T) -> bool {
+	let i = r*6
+	return x<=s.sides[i+3]&&to_x>=s.sides[i]&&y<=s.sides[i+4]&&to_y>=s.sides[i+1]&&z<=s.sides[i+5]&&to_z>=s.sides[i+2]
+}
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	// divided first, so that short sides keep their direction
+	let most = real.most(real.size(v.x), real.most(real.size(v.y), real.size(v.z)))
+	if real.steps(most)==0 { return space.Three { x: real.whole(most, 0), y: real.whole(most, 0), z: real.whole(most, 0) } }
+	let s = space.over(v, most)
+	return space.over(s, real.root(space.dot(s, s)))
+}
+
+// Sides of a face that `bounds` accepts fit: the products are long.
+fn _normal[T: real.Real](f: Face[T]) -> space.Three[T] {
+	let u = _point(space.gap(f.b, f.a))
+	let v = _point(space.gap(f.c, f.a))
+	let x = u.y*v.z-u.z*v.y
+	let y = u.z*v.x-u.x*v.z
+	let z = u.x*v.y-u.y*v.x
+	let d = max(1, max(abs(x), max(abs(y), abs(z)))/65536)
+	let one = f.a.x
+	return _unit(space.Three { x: real.from_steps(one, x/d), y: real.from_steps(one, y/d), z: real.from_steps(one, z/d) })
+}
+
+fn _least3[T: real.Real](a, b, c: T) -> T = real.least(a, real.least(b, c))
+fn _most3[T: real.Real](a, b, c: T) -> T = real.most(a, real.most(b, c))
+
+// The bounds of a triangle; none if it is too large, too far out or has no area.
+fn bounds[T: real.Real](f: Face[T]) -> Sides[T]? {
+	if !_inside(f.a)||!_inside(f.b)||!_inside(f.c) { return none }
+	let one = f.a.x
+	for e in [space.gap(f.b, f.a), space.gap(f.c, f.a)] {
+		if real.size(e.x)>real.whole(one, 4096)||real.size(e.y)>real.whole(one, 20000)||real.size(e.z)>real.whole(one, 4096) { return none }
+	}
+	let n = _normal(f)
+	let nothing = real.whole(one, 0)
+	if n.x==nothing&&n.y==nothing&&n.z==nothing { return none }
+	let low = space.Three { x: _least3(f.a.x, f.b.x, f.c.x), y: _least3(f.a.y, f.b.y, f.c.y), z: _least3(f.a.z, f.b.z, f.c.z) }
+	let high = space.Three { x: _most3(f.a.x, f.b.x, f.c.x), y: _most3(f.a.y, f.b.y, f.c.y), z: _most3(f.a.z, f.b.z, f.c.z) }
+	let step = real.from_steps(one, 1)
+	let b = Sides { low: low, high: space.Three { x: low.x==high.x ? high.x+step : high.x, y: low.y==high.y ? high.y+step : high.y, z: low.z==high.z ? high.z+step : high.z } }
+	if !_inside(b.low)||!_inside(b.high) { return none }
+	return b
+}
+
+// A point that goes from `p` along `d` against a box; starting inside counts, at part 0.
+fn against_box[T: real.Real](p, d: space.Three[T], b: Sides[T], id: long) -> Hit[T]? {
+	let nothing = real.whole(p.x, 0)
+	let one = real.whole(p.x, 1)
+	var enter = nothing
+	var leave = one
+	var axis = -1
+	var ahead = false
+	for a in 0..3 {
+		let q = a==0 ? p.x : a==1 ? p.y : p.z
+		let v = a==0 ? d.x : a==1 ? d.y : d.z
+		let low = a==0 ? b.low.x : a==1 ? b.low.y : b.low.z
+		let high = a==0 ? b.high.x : a==1 ? b.high.y : b.high.z
+		if v==nothing {
+			if q<low||q>high { return none }
+			continue
+		}
+		var first = (low-q)/v
+		var last = (high-q)/v
+		let turned = first>last
+		if turned {
+			let t = first
+			first = last
+			last = t
+		}
+		if first>=enter {
+			enter = first
+			axis = a
+			ahead = turned
+		}
+		leave = real.least(leave, last)
+		if enter>leave { return none }
+	}
+	if leave<nothing||enter>one { return none }
+	let n = ahead ? one : real.whole(p.x, -1)
+	return Hit { id: id, part: enter, normal: space.Three { x: axis==0 ? n : nothing, y: axis==1 ? n : nothing, z: axis==2 ? n : nothing } }
+}
+
+// A box that goes from `p` along `d` against a triangle, by the 13 axes that can part them.
+fn against_face[T: real.Real](p, d, half: space.Three[T], f: Face[T], id: long) -> Hit[T]? {
+	// close to the box all numbers stay small
+	let a = space.gap(f.a, p)
+	let b = space.gap(f.b, p)
+	let c = space.gap(f.c, p)
+	let nothing = real.whole(p.x, 0)
+	let one = real.whole(p.x, 1)
+	let back = real.whole(p.x, -1)
+	let slack = real.from_steps(p.x, 8)
+	let basis = [space.Three { x: one, y: nothing, z: nothing }, space.Three { x: nothing, y: one, z: nothing }, space.Three { x: nothing, y: nothing, z: one }]
+	var edges: [space.Three[T]] = []
+	var enter = back
+	var leave = one
+	var normal = space.Three { x: nothing, y: nothing, z: nothing }
+	var edge = false
+	for k in 0..13 {
+		// most solids near the way are already parted by the first four
+		if k==4 { edges = [_unit(space.gap(f.b, f.a)), _unit(space.gap(f.c, f.b)), _unit(space.gap(f.a, f.c))] }
+		let axis = k<3 ? basis[k] : k==3 ? _normal(f) : space.cross(edges[(k-4)/3], basis[(k-4)%3])
+		if real.steps(space.dot(axis, axis))<=1 { continue }
+		let x = space.dot(a, axis)
+		let y = space.dot(b, axis)
+		let z = space.dot(c, axis)
+		let reach = real.size(axis.x)*half.x+real.size(axis.y)*half.y+real.size(axis.z)*half.z
+		let low = _least3(x, y, z)-reach
+		let high = _most3(x, y, z)+reach
+		let v = space.dot(d, axis)
+		if low>=nothing||high<=nothing { edge = true }
+		if real.steps(v)==0 {
+			if low>nothing||high<nothing { return none }
+			continue
+		}
+		let one_end = low/v
+		let other = high/v
+		let turned = one_end>other
+		let first = turned ? other : one_end
+		if first>enter {
+			enter = first
+			normal = turned ? axis : space.scaled(axis, back)
+		}
+		// The normal, or an edge along it, has an interval without width whose ends come from two rounded axes: a few
+		// steps between them part nothing.
+		leave = real.least(leave, turned ? one_end : other)
+		if enter>leave+slack { return none }
+	}
+	if leave<nothing||enter>one { return none }
+	// what only touches the ground may go along it
+	if enter<nothing&&edge { return none }
+	var n = _unit(normal)
+	if space.dot(n, n)==nothing {
+		if edge { return none }
+		n = basis[1]
+	}
+	return Hit { id: id, part: real.most(nothing, enter), normal: n }
+}
+
+fn _face[T: real.Real](s: Solids[T], r: int) -> Face[T] = Face { a: three(s.corners, r*9), b: three(s.corners, r*9+3), c: three(s.corners, r*9+6) }
+
+fn _against[T: real.Real](s: Solids[T], r: int, p, d, half: space.Three[T]) -> Hit[T]? {
+	if s.face[r] { return against_face(p, d, half, _face(s, r), s.near.ids[r]) }
+	let b = _of(s, r)
+	return against_box(p, d, Sides { low: space.gap(b.low, half), high: space.plus(b.high, half) }, s.near.ids[r])
+}
+
+// One solid alone.
+fn cast_one[T: real.Real](s: Solids[T], id: long, p, d, half: space.Three[T]) -> Hit[T]? {
+	let r = row(s, id)
+	return r<0 ? none : _against(s, r, p, d, half)
+}
+
+fn _way[T: real.Real](s: Solids[T], p, end, half: space.Three[T]) -> [long] {
+	let from = _point(p)
+	let to = _point(end)
+	let h = _point(half)
+	// The numbers of a hit are rounded: to 1/65536 of the way, and of the distance to a corner.
+	let way = max(abs(to.x-from.x), max(abs(to.y-from.y), abs(to.z-from.z)))
+	let slack = (way+s.widest>>10)+4096
+	let widest = max(abs(h.x), max(abs(h.y), abs(h.z)))
+	if min(h.x, min(h.y, h.z))>=0&&spatial.valid(spatial.at(from))&&spatial.valid(spatial.at(to))&&widest<spatial.LIMIT/4&&way<spatial.LIMIT/4 {
+		return cells.swept(s.near, from, to, spatial.Point { x: h.x+slack, y: h.y+slack, z: h.z+slack })
+	}
+	return query(s, Sides { low: space.Three { x: real.least(p.x, end.x)-half.x, y: real.least(p.y, end.y)-half.y, z: real.least(p.z, end.z)-half.z }, high: space.Three { x: real.most(p.x, end.x)+half.x, y: real.most(p.y, end.y)+half.y, z: real.most(p.z, end.z)+half.z } })
+}
+
+// The first solid that a box of half the size `half` meets on its way from `p` along `d`; of several the lowest id.
+fn cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> Hit[T]? = _cast(s,p,d,half,false)
+
+// A visibility or passage query needs no contact point or ordering.
+fn any_hit[T: real.Real](s: Solids[T], p, d, half: space.Three[T]) -> bool = _cast(s,p,d,half,true)!=none
+
+fn _cast[T: real.Real](s: Solids[T], p, d, half: space.Three[T], any: bool) -> Hit[T]? {
+	let end = space.plus(p, d)
+	let around = Sides { low: space.Three { x: real.least(p.x, end.x)-half.x, y: real.least(p.y, end.y)-half.y, z: real.least(p.z, end.z)-half.z }, high: space.Three { x: real.most(p.x, end.x)+half.x, y: real.most(p.y, end.y)+half.y, z: real.most(p.z, end.z)+half.z } }
+	var best: Hit[T]? = none
+	if len(s.born)<=_FEW {
+		let l = around.low
+		let h = around.high
+		for r in 0..len(s.born) {
+			if s.born[r]==0||!_meets(s, r, l.x, l.y, l.z, h.x, h.y, h.z) { continue }
+			if let hit = _against(s, r, p, d, half) {
+				if any { return hit }
+				var first = true
+				if let b = best { first = hit.part<b.part||hit.part==b.part&&hit.id<b.id }
+				if first { best = hit }
+			}
+		}
+		return best
+	}
+	let box = _box(around)
+	for id in _way(s, p, end, half) {
+		if spatial.valid(box)&&!spatial.overlap(s.near.boxes[row(s, id)], box) { continue }
+		if let h = _against(s, row(s, id), p, d, half) {
+			if any { return h }
+			var first = true
+			if let b = best { first = h.part<b.part }
+			if first { best = h }
+		}
+	}
+	return best
+}
+
+fn blocked[T: real.Real](s: Solids[T], b: Sides[T]) -> bool {
+	let half = real.ratio(b.low.x, 1, 2)
+	let nothing = real.whole(b.low.x, 0)
+	let middle = space.scaled(space.plus(b.low, b.high), half)
+	let reach = space.scaled(space.gap(b.high, b.low), half)
+	for id in query(s, b) {
+		let r = row(s, id)
+		if !s.face[r]||against_face(middle, space.Three { x: nothing, y: nothing, z: nothing }, reach, _face(s, r), id)!=none { return true }
+	}
+	return false
+}
+
+// The solids of one world as an object that C holds: a function value from an export, in a memory of its own. What only looks
+// (from BORN on) does not need that memory and may run on several threads at once.
+enum SolidDo { PUT, FACE, ERASE, MOVE, FILL, BORN, IS_BOX, COUNT, BOUNDS, ALL, QUERY, CAST, CAST_ONE, BLOCKED }
+
+extern fn _copy(to, from: ptr, bytes: long) = "memcpy"
+extern fn _longs(a: [long], from: long) -> ptr = "fdg_c_offset"
+extern fn _counts(a: [u64], from: long) -> ptr = "fdg_c_offset"
+extern fn _ints(a: [int], from: long) -> ptr = "fdg_c_offset"
+extern fn _pointer(at: ptr, i: long) -> ptr = "fdg_c_ptr_at"
+
+// Numbers to and from the memory of C.
+struct Lay[T] {
+	give: fn(ptr, [T])
+	pick: fn(ptr, [T], [long], int) // of each row that the last 32 bits name, so many numbers
+	take: fn(ptr, int) -> [T]
+}
+
+// What `ALL` writes and `FILL` reads, by the row: ids, born, 1 for a triangle, sides, corners. In the order of ids if `sorted`, and then without corners.
+fn _all[T: real.Real](s: Solids[T], lay: Lay[T], places: ptr, sorted: bool) {
+	let n = len(s.near.row)
+	let order = array(n, long(0))
+	var i = 0
+	var mixed = false
+	for r in 0..len(s.born) {
+		if s.born[r]==0 { continue }
+		order[i] = s.near.ids[r]*4294967296+long(r)
+		if i>0&&order[i]<order[i-1] { mixed = true }
+		i++
+	}
+	if sorted&&mixed { sort(order) }
+	let ids = array(n, long(0))
+	let born = array(n, u64(0))
+	let face = array(n, 0)
+	for i in 0..n {
+		let r = int(order[i]&4294967295)
+		ids[i] = s.near.ids[r]
+		born[i] = s.born[r]
+		face[i] = s.face[r] ? 1 : 0
+	}
+	_copy(_pointer(places, 0), _longs(ids, 0), long(n)*8)
+	_copy(_pointer(places, 1), _counts(born, 0), long(n)*8)
+	_copy(_pointer(places, 2), _ints(face, 0), long(n)*4)
+	let pick = lay.pick
+	pick(_pointer(places, 3), s.sides, order, 6)
+	if !sorted { pick(_pointer(places, 4), s.corners, order, 9) }
+}
+
+// Nothing is here yet.
+fn _fill[T: real.Real](s: Solids[T], lay: Lay[T], places: ptr, n: int) {
+	let face = array(n, 0)
+	let ids = array(n, long(0))
+	s.born = array(n, u64(0))
+	s.face = array(n, false)
+	_copy(_longs(ids, 0), _pointer(places, 0), long(n)*8)
+	_copy(_counts(s.born, 0), _pointer(places, 1), long(n)*8)
+	_copy(_ints(face, 0), _pointer(places, 2), long(n)*4)
+	let take = lay.take
+	s.sides = take(_pointer(places, 3), n*6)
+	s.corners = take(_pointer(places, 4), n*9)
+	for r in 0..n {
+		s.face[r] = face[r]==1
+		assert cells.put(s.near, ids[r], _box(_of(s, r)))
+	}
+}
+
+// Two numbers of C for each: the id and what it was born with.
+fn _move[T: real.Real](s: Solids[T], from: ptr, n: int, to: [T], number: u64) -> bool {
+	let rows = array(n*2, u64(0))
+	_copy(_counts(rows, 0), from, long(n)*16)
+	let ids = array(n, long(0))
+	let borns = array(n, u64(0))
+	for i in 0..n {
+		ids[i] = long(rows[i*2])
+		borns[i] = rows[i*2+1]
+	}
+	return move(s, ids, borns, to, number)
+}
+
+fn _answer[T: real.Real](h: Hit[T]?, lay: Lay[T], out: ptr) -> long {
+	if let hit = h {
+		let give = lay.give
+		give(out, [hit.part, hit.normal.x, hit.normal.y, hit.normal.z])
+		return hit.id
+	}
+	return 0
+}
+
+fn _work[T: real.Real](s: Solids[T], lay: Lay[T], what: SolidDo, id: long, number: u64, a, b, c: space.Three[T], at, more: ptr, count: int) -> long {
+	let take = lay.take
+	match what {
+		PUT => { return put(s, id, Sides { low: a, high: b }, number) ? 1 : 0 }
+		FACE => { return put_face(s, id, Face { a: a, b: b, c: c }, number) ? 1 : 0 }
+		ERASE => { return erase(s, id) ? 1 : 0 }
+		MOVE => { return _move(s, at, count, take(more, count*6), number) ? 1 : 0 }
+		FILL => {
+			_fill(s, lay, at, count)
+			s.widest = id
+		}
+		BORN => { return long(born(s, id)) }
+		IS_BOX => {
+			let r = row(s, id)
+			return r>=0&&!s.face[r] ? 1 : 0
+		}
+		COUNT => { return len(s.near.row) }
+		BOUNDS => {
+			let r = row(s, id)
+			if r<0 { return 0 }
+			let give = lay.give
+			give(at, s.sides[r*6..r*6+6])
+			return long(s.born[r])
+		}
+		ALL => {
+			_all(s, lay, at, id==1)
+			return s.widest
+		}
+		QUERY => {
+			let found = query(s, Sides { low: a, high: b })
+			let n = min(len(found), count)
+			if n==0 { return len(found) }
+			let out = array(n, 0)
+			for i in 0..n { out[i] = int(found[i]-(found[i]>2147483647 ? 4294967296 : 0)) }
+			_copy(at, _ints(out, 0), long(n)*4)
+			return len(found)
+		}
+		CAST => { return _answer(cast(s, a, b, c), lay, at) }
+		CAST_ONE => { return _answer(cast_one(s, id, a, b, c), lay, at) }
+		BLOCKED => { return blocked(s, Sides { low: a, high: b }) ? 1 : 0 }
+	}
+	return 1
+}
+
+// One operation. What it makes and does not store goes with the round of the loop.
+fn operate[T: real.Real](s: Solids[T], lay: Lay[T], what: SolidDo, id: long, number: u64, a, b, c: space.Three[T], at, more: ptr, count: int) -> long {
+	var r: long = 0
+	for _ in 0..1 { r = _work(s, lay, what, id, number, a, b, c, at, more, count) }
+	return r
+}

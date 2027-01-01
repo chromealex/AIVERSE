@@ -1,0 +1,927 @@
+// Player mods (docs/mods.md): which mods of a folder a game loads, what they may change, and the files of the game with them.
+// engine/mods/Mods.h describes the parts of a mod and the rules.
+use digests
+use fs
+use game_data as data
+use graphs
+use pack_file
+use signing
+
+const ABI = "aiverse-game-mod-1"
+const LARGEST = 67108864 // bytes of one file
+
+const ASSETS = 1
+const DATA = 2
+const UI = 4
+const LOGIC = 8
+const EVERYTHING = 15
+
+struct Need { id, range: str }
+
+struct Manifest {
+	id, version, title, author, game, range: str
+	needs: [Need]
+	clashes, after, before: [str]
+	wants: int
+	files: {str: str} // path -> SHA-256
+	paths: [str] // of `files`, sorted
+}
+
+struct Policy {
+	enabled: bool
+	allow, sandbox: int
+	strangers: bool // mods without a signature the game knows may run
+	names, keys: [str] // one author and one of the keys they sign with; an author can have several
+	authors: [str]
+	game, version: str
+	most: int
+	bytes: long
+	warning: str
+}
+
+struct Mod {
+	it: Manifest
+	dir, sha: str
+	trusted: bool
+	signer: str
+	granted: int
+	enabled, active: bool
+	error: str
+	warnings: [str]
+}
+
+struct Clash { kind, target, winner, loser: str }
+
+struct _Patch { by: int, keys: [str] }
+
+// ---- names, versions, paths
+
+fn _bits(names: [str]) -> int {
+	var bits = 0
+	for name in names { bits |= _bit(name) }
+	return bits
+}
+
+fn _bit(name: str) -> int = name=="assets" ? ASSETS : name=="data" ? DATA : name=="ui" ? UI : name=="logic" ? LOGIC : 0
+
+fn _names(bits: int) -> [str] = filter(["assets", "data", "ui", "logic"], name => (bits&_bit(name))!=0)
+
+fn is_id(id: str) -> bool {
+	if id==""||len(id)>64 { return false }
+	for i in 0..len(id) {
+		let c = id[i]
+		let first = c>='a'&&c<='z'||c>='0'&&c<='9'
+		if !first&&(i==0||c!='-'&&c!='_'&&c!='.') { return false }
+	}
+	return true
+}
+
+fn _is_made_of(s, letters: str) -> bool {
+	for i in 0..len(s) {
+		if !contains(letters, s[i..i+1]) { return false }
+	}
+	return true
+}
+
+fn _is_digits(s: str) -> bool = s!=""&&len(s)<10&&_is_made_of(s, "0123456789")
+
+// "1.2.3-beta" -> [1, 2, 3], none if it is no version.
+fn _version(text: str) -> [int]? {
+	var end = 0
+	while end<len(text)&&text[end]!='-'&&text[end]!='+' { end++ }
+	let parts = split(text[0..end], ".")
+	if len(parts)>3||!all(parts, p => _is_digits(p)) { return none }
+	let out = [0, 0, 0]
+	for i in 0..len(parts) { out[i] = int(parts[i]) }
+	return out
+}
+
+fn _order(a, b: [int]) -> int {
+	for i in 0..3 {
+		if a[i]!=b[i] { return a[i]<b[i] ? -1 : 1 }
+	}
+	return 0
+}
+
+fn _terms(range: str) -> [str] {
+	var s = range
+	for gap in ["\t", "\n", "\r"] { s = replace(s, gap, " ") }
+	return filter(split(s, " "), t => t!="")
+}
+
+fn _sign(term: str) -> str {
+	if starts_with(term, ">=")||starts_with(term, "<=") { return term[0..2] }
+	return term[0]=='>'||term[0]=='<'||term[0]=='=' ? term[0..1] : ""
+}
+
+fn is_range(range: str) -> bool = all(_terms(range), t => _version(t[len(_sign(t))..])!=none)
+
+// Terms of ">=", ">", "<=", "<", "=" with spaces between them, as plugins of the Studio write them.
+fn in_range(version, range: str) -> bool {
+	if let have = _version(version) {
+		for term in _terms(range) {
+			let sign = _sign(term)
+			if let want = _version(term[len(sign)..]) {
+				let c = _order(have, want)
+				let fits = sign==">=" ? c>=0 : sign==">" ? c>0 : sign=="<=" ? c<=0 : sign=="<" ? c<0 : c==0
+				if !fits { return false }
+			} else {
+				return false
+			}
+		}
+		return true
+	}
+	return false
+}
+
+fn _is_path(p: str) -> bool {
+	if p==""||len(p)>240 { return false }
+	for i in 0..len(p) {
+		let c = p[i]
+		if c=='\\'||c==':'||c<32||c==127 { return false }
+	}
+	return !any(split(p, "/"), part => part==""||part=="."||part=="..")
+}
+
+// Content that no mod may replace.
+fn is_reserved(path: str) -> bool {
+	let p = lower(path)
+	return p=="game.json"||any(["native/", "mods/", "protected-keys/"], x => starts_with(p, x))||ends_with(p, ".rpak")||ends_with(p, ".rpkc")
+}
+
+fn _is_mounted(path: str) -> bool = starts_with(path, "files/")||starts_with(path, "patches/")||starts_with(path, "logic/")
+
+// The permission that a file of a mod needs; 0 if no mod may have it.
+fn permission(path: str) -> int {
+	if !_is_path(path) { return 0 }
+	let p = lower(path)
+	if starts_with(p, "files/") {
+		if is_reserved(p[6..]) { return 0 }
+		if starts_with(p, "files/ui/") { return UI }
+		if ends_with(p, ".lua") { return 0 }
+		return ends_with(p, ".json") ? DATA : ASSETS
+	}
+	if starts_with(p, "patches/") {
+		if is_reserved(p[8..])||!ends_with(p, ".json") { return 0 }
+		return starts_with(p, "patches/ui/") ? UI : DATA
+	}
+	return starts_with(p, "logic/")&&ends_with(path, ".twin.lua")&&is_id(_module(path)) ? LOGIC : 0
+}
+
+// "logic/income.twin.lua" -> "income"
+fn _module(path: str) -> str = path[6..max(6, len(path)-9)]
+
+// ---- reading
+
+fn _digest(bytes: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(bytes)), false))
+
+fn _file(path: str) -> str! {
+	let bytes = fs.read(path, 0, LARGEST+1)?
+	if len(bytes)>LARGEST { fail(path+" is too large") }
+	return bytes
+}
+
+fn _texts(list: data.Node) -> [str] = map(filter(list.items, x => list.kind==data.LIST&&x.kind==data.TEXT), x => x.text)
+
+fn _flag(at: data.Node, name: str, otherwise: bool) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _whole(at: data.Node, name: str, otherwise: int) -> int {
+	if !data.has_name(at, name) { return otherwise }
+	let x = data.member(at, name)
+	return x.kind==data.NUMBER ? int(max(-1.0, min(1000000.0, f64(x.text)))) : 0
+}
+
+fn manifest(text: str) -> Manifest! {
+	let at = "mod.json: "
+	var j = data.new_object()
+	if let read = data.parse(text) { j = read } else e { fail(at+e) }
+	if j.kind!=data.OBJECT { fail("mod.json must be an object") }
+	if data.text_in(j, "abi", "")!=ABI { fail($"{at}abi must be \"{ABI}\"") }
+	let id = data.text_in(j, "id", "")
+	if !is_id(id) { fail(at+"id must be 1-64 characters a-z 0-9 - _ . starting with a letter or digit") }
+	let version = data.text_in(j, "version", "")
+	if _version(version)==none { fail(at+"version must be a semantic version (1.0.0)") }
+	let game = data.member(j, "game")
+	let made_for = game.kind==data.TEXT ? game.text : data.text_in(game, "id", "")
+	if made_for=="" { fail(at+@"game (the game id, or {""id"", ""version""}) is required") }
+	let m = Manifest {
+		id: id, version: version, title: data.text_in(j, "title", id), author: data.text_in(j, "author", ""), game: made_for,
+		range: data.text_in(game, "version", ""), needs: [], clashes: [], after: [], before: [], wants: 0, files: {}, paths: []
+	}
+	if !is_range(m.range) { fail(at+"game.version is not a valid range") }
+	let needs = data.member(j, "requires")
+	if data.has_name(j, "requires")&&needs.kind!=data.OBJECT { fail(at+"requires must be an object {id: range}") }
+	for i in 0..len(needs.names) {
+		let range = needs.items[i]
+		if !is_id(needs.names[i])||range.kind!=data.TEXT||!is_range(range.text) { fail($"{at}requires.{needs.names[i]} is invalid") }
+		push(m.needs, Need { id: needs.names[i], range: range.text })
+	}
+	m.clashes = _ids(j, "conflicts")?
+	m.after = _ids(j, "loadAfter")?
+	m.before = _ids(j, "loadBefore")?
+	for name in _texts(data.member(j, "permissions")) {
+		if _bit(name)==0 { fail($"{at}unknown permission '{name}' (assets, data, ui, logic)") }
+		m.wants |= _bit(name)
+	}
+	let files = data.member(j, "files")
+	if files.kind!=data.OBJECT { fail(at+"files must list every file with its SHA-256") }
+	if len(files.names)>20000 { fail(at+"more than 20000 files") }
+	for i in 0..len(files.names) { _add_file(m, files.names[i], files.items[i])? }
+	m.paths = keys(m.files)
+	sort(m.paths)
+	return m
+}
+
+fn _ids(j: data.Node, name: str) -> [str]! {
+	let list = data.member(j, name)
+	if data.has_name(j, name)&&list.kind!=data.LIST { fail($"mod.json: {name} must be an array of mod ids") }
+	let ids = _texts(list)
+	if !all(ids, x => is_id(x)) { fail($"mod.json: {name} has an invalid id") }
+	return ids
+}
+
+fn _add_file(m: Manifest, path: str, digest: data.Node) -> ! {
+	if !_is_path(path) { fail($"mod.json: invalid file path '{path}'") }
+	let d = digest.kind==data.TEXT ? lower(digest.text) : ""
+	if len(d)!=64||!_is_made_of(d, "0123456789abcdef") { fail($"mod.json: files['{path}'] must be a SHA-256 hex digest") }
+	if _is_mounted(path) {
+		let need = permission(path)
+		if need==0 {
+			fail($"mod.json: a mod may not ship '{path}' (game.json, native/, mods/, packs and gameplay Lua "+
+				"outside ui/ are never moddable; logic goes in logic/<module>.twin.lua)")
+		}
+		if (m.wants&need)==0 { fail($"mod.json: '{path}' needs the permission '{_names(need)[0]}'") }
+	} else if contains(path, "/")||path=="mod.json"||path=="mod.sig" {
+		fail($"mod.json: '{path}' is outside files/, patches/ and logic/")
+	}
+	m.files[path] = d
+}
+
+// The bytes of a base64 text of `size` bytes and nothing else.
+fn _bytes(text: str, size: int) -> [u8]? {
+	let s = trim(text)
+	if len(s)!=(size+2)/3*4||contains(s, "-")||contains(s, "_") { return none }
+	let ok = [0]
+	let out = digests.from_base64(data.bytes_of(s), true, false, ok)
+	return ok[0]==1&&len(out)==size ? out : none
+}
+
+// ---- what a game allows
+
+// Why the block "mods" of game.json is wrong, or "".
+fn wrong_block(source: str) -> str {
+	if let b = data.parse(source) { return wrong_policy(b) } else e { return e }
+}
+
+fn wrong_policy(b: data.Node) -> str {
+	if b.kind==data.NOTHING { return "" }
+	if b.kind!=data.OBJECT { return "mods must be an object" }
+	let known = ["enabled", "allow", "sandbox", "allowUnsigned", "authors", "trust", "maxMods", "maxMegabytes"]
+	for name in b.names {
+		if !contains(known, name) { return $"mods.{name} is not a known setting" }
+	}
+	for name in ["allow", "sandbox"] {
+		let list = data.member(b, name)
+		if !data.has_name(b, name) { continue }
+		if list.kind!=data.LIST { return $"mods.{name} must be an array of permissions" }
+		for x in list.items {
+			if x.kind!=data.TEXT||_bit(x.text)==0 { return $"mods.{name}: unknown permission '{x.text}'" }
+		}
+	}
+	let authors = data.member(b, "authors")
+	if data.has_name(b, "authors")&&authors.kind!=data.LIST { return "mods.authors must be an array" }
+	for a in authors.items {
+		let listed = data.member(a, "keys")
+		if listed.kind!=data.LIST { return "mods.authors[] needs keys (base64 Ed25519 public keys)" }
+		for k in listed.items {
+			if k.kind!=data.TEXT||_bytes(k.text, 32)==none { return $"mods.authors: '{k.text}' is not a base64 Ed25519 public key" }
+		}
+	}
+	let trust = data.member(b, "trust")
+	if data.has_name(b, "trust")&&(trust.kind!=data.TEXT||!_is_path(trust.text)) { return "mods.trust must be a content path" }
+	let most = _whole(b, "maxMods", 64)
+	if most<1||most>1024 { return "mods.maxMods must be 1-1024" }
+	let size = _whole(b, "maxMegabytes", 512)
+	return size<1||size>16384 ? "mods.maxMegabytes must be 1-16384" : ""
+}
+
+fn _add_authors(p: Policy, list: data.Node) {
+	if list.kind!=data.LIST { return }
+	for a in list.items {
+		let name = data.text_in(a, "name", data.text_in(a, "github", ""))
+		let before = len(p.keys)
+		for k in _texts(data.member(a, "keys")) {
+			if let key = _bytes(k, 32) {
+				push(p.names, name)
+				push(p.keys, str(key))
+			}
+		}
+		if len(p.keys)>before { push(p.authors, name) }
+	}
+}
+
+// `game`: game.json. `trust`: the text of the file that its "mods.trust" names, or "".
+fn policy(game: data.Node, trust: str) -> Policy {
+	let b = data.member(game, "mods")
+	let p = Policy {
+		enabled: false, allow: EVERYTHING, sandbox: ASSETS|DATA, strangers: true, names: [], keys: [], authors: [],
+		game: data.text_in(game, "id", ""), version: data.text_in(game, "version", "0.0.0"), most: 64, bytes: 536870912, warning: wrong_policy(b)
+	}
+	if p.warning!="" {
+		p.warning += " (mods are off)"
+		return p
+	}
+	if b.kind!=data.OBJECT { return p }
+	p.enabled = _flag(b, "enabled", false)
+	if data.has_name(b, "allow") { p.allow = _bits(_texts(data.member(b, "allow"))) }
+	if data.has_name(b, "sandbox") { p.sandbox = _bits(_texts(data.member(b, "sandbox"))) }
+	p.sandbox &= p.allow
+	p.strangers = _flag(b, "allowUnsigned", true)
+	p.most = _whole(b, "maxMods", 64)
+	p.bytes = long(_whole(b, "maxMegabytes", 512))*1048576
+	_add_authors(p, data.member(b, "authors"))
+	if trust!="" {
+		if let t = data.parse(trust) { _add_authors(p, data.member(t, "authors")) } else e { p.warning = "mods.trust: "+e }
+	}
+	return p
+}
+
+// What the author signs.
+fn signed_text(game, id, version, sha: str) -> str = $"aiverse-mod-1\n{game}\n{id}\n{version}\n{sha}"
+
+// ---- the choices of the player: order.json
+
+struct Choice { order, disabled: [str] }
+
+fn choice(text: str) -> Choice {
+	if let j = data.parse(text) {
+		return Choice {
+			order: filter(_texts(data.member(j, "order")), x => is_id(x)), disabled: filter(_texts(data.member(j, "disabled")), x => is_id(x))
+		}
+	}
+	return Choice { order: [], disabled: [] }
+}
+
+// ---- which mods run
+
+fn _checked(dir, text: str, p: Policy, c: Choice, ids: {str: bool}) -> Mod {
+	let blank = Manifest {
+		id: fs.base(dir), version: "", title: "", author: "", game: "", range: "", needs: [], clashes: [], after: [], before: [], wants: 0,
+		files: {}, paths: []
+	}
+	let s = Mod { it: blank, dir: dir, sha: "", trusted: false, signer: "", granted: 0, enabled: true, active: false, error: "", warnings: [] }
+	if let m = manifest(text) { s.it = m } else e {
+		s.error = e
+		return s
+	}
+	s.sha = _digest(text)
+	s.enabled = !contains(c.disabled, s.it.id)
+	s.error = _stranger(s, p, ids)
+	ids[s.it.id] = true
+	if s.error=="" {
+		if let signature = _file(dir+"/mod.sig") { s.error = _judged(s, p, signature) }
+	}
+	if s.error=="" { s.error = _granted(s, p) }
+	return s
+}
+
+fn _stranger(s: Mod, p: Policy, ids: {str: bool}) -> str {
+	if has(ids, s.it.id) { return _twin(s.it.id) }
+	if p.game!=""&&s.it.game!=p.game { return $"made for the game '{s.it.game}', not '{p.game}'" }
+	return s.it.range==""||in_range(p.version, s.it.range) ? "" : $"needs game version {s.it.range} (this is {p.version})"
+}
+
+fn _twin(id: str) -> str = $"another mod folder already has the id '{id}'"
+
+// Trusted only with a right signature of an author that the game lists.
+fn _judged(s: Mod, p: Policy, signature: str) -> str {
+	if let j = data.parse(signature) {
+		if let key = _bytes(data.text_in(j, "key", ""), 32) {
+			if let mark = _bytes(data.text_in(j, "signature", ""), 64) {
+				let said = data.bytes_of(signed_text(s.it.game, s.it.id, s.it.version, s.sha))
+				if !signing.signed(key, said, mark) { return "mod.sig does not match this mod (changed after signing?)" }
+				for i in 0..len(p.keys) {
+					if p.keys[i]==str(key) {
+						s.trusted = true
+						s.signer = p.names[i]
+					}
+				}
+				if !s.trusted { push(s.warnings, "signed by a key this game does not list: runs sandboxed") }
+				return ""
+			}
+		}
+		return "mod.sig is damaged"
+	}
+	return "mod.sig is not valid JSON"
+}
+
+fn _granted(s: Mod, p: Policy) -> str {
+	if !s.trusted&&!p.strangers { return "this game runs only mods signed by its trusted authors" }
+	let missing = s.it.wants&~(s.trusted ? p.allow : p.sandbox)
+	if missing!=0 {
+		let never = s.trusted||(p.allow&missing)==0
+		return "needs "+join(_names(missing), ", ")+", which this game "+(never ? "does not allow" : "gives only to signed mods")
+	}
+	s.granted = s.it.wants
+	return ""
+}
+
+// The bytes of all files, or -1 and why one is wrong.
+fn _weigh(s: Mod) -> long {
+	var bytes: long = 0
+	for path in s.it.paths {
+		if let file = fs.info(s.dir+"/"+path) {
+			if file.size>LARGEST {
+				s.error = path+" is larger than the game allows for one file"
+				return -1
+			}
+		}
+		if let content = _file(s.dir+"/"+path) {
+			if _digest(content)!=s.it.files[path] {
+				s.error = path+" does not match its SHA-256 in mod.json"
+				return -1
+			}
+			bytes += len(content)
+		} else {
+			s.error = "missing file "+path
+			return -1
+		}
+	}
+	return bytes
+}
+
+fn _dirs(folders, errors: [str]) -> [str] {
+	let out: [str] = []
+	for folder in folders {
+		if folder==""||!fs.is_dir(folder) { continue }
+		if let names = fs.list(folder) {
+			for name in names {
+				let dir = fs.join(folder, name)
+				if fs.is_dir(dir) { push(out, dir) }
+			}
+		}
+	}
+	if len(out)<=4096 { return out }
+	push(errors, "more than 4096 mod folders; only the first 4096 are read")
+	return slice(out, 0, 4096)
+}
+
+fn _find(mods: [Mod], id: str) -> Mod? {
+	for s in mods {
+		if s.it.id==id&&s.error!=_twin(id) { return s }
+	}
+	return none
+}
+
+fn _lack(mods: [Mod], need: Need) -> str {
+	if let on = _find(mods, need.id) {
+		if !on.active { return $"requires the mod '{need.id}', which is "+(on.enabled ? "not loaded" : "disabled") }
+		return in_range(on.it.version, need.range) ? "" : $"requires {need.id} {need.range} (installed {on.it.version})"
+	}
+	return $"requires the mod '{need.id}', which is not installed"
+}
+
+fn _stop(s: Mod, why: str) {
+	s.active = false
+	s.error = why
+}
+
+// Turns off what lacks another mod, and what does not get along with one before it.
+fn _settle(mods: [Mod]) {
+	var changed = true
+	while changed {
+		changed = false
+		for s in mods {
+			if !s.active { continue }
+			let lacks = filter(map(s.it.needs, need => _lack(mods, need)), x => x!="")
+			if len(lacks)>0 {
+				_stop(s, lacks[0])
+				changed = true
+			}
+		}
+	}
+	for i in 0..len(mods) {
+		let a = mods[i]
+		for k in 0..i {
+			let b = mods[k]
+			if a.active&&b.active&&(contains(a.it.clashes, b.it.id)||contains(b.it.clashes, a.it.id)) {
+				_stop(a, $"conflicts with the mod '{b.it.id}', which loads first")
+			}
+		}
+	}
+}
+
+// Mods that run, each after those it needs or names. A mod moves only as far as that asks; else the order stays. What is on a circle
+// is turned off.
+fn _ordered(mods: [Mod], most: int) -> [Mod] {
+	let ids: {str: int} = {}
+	for i in 0..len(mods) {
+		if mods[i].active { ids[mods[i].it.id] = i }
+	}
+	let next: [[int]] = map(mods, s => _nobody())
+	for i in 0..len(mods) {
+		let s = mods[i]
+		if !s.active { continue }
+		for need in s.it.needs {
+			if has(ids, need.id) { push(next[ids[need.id]], i) }
+		}
+		for id in s.it.after {
+			if has(ids, id) { push(next[ids[id]], i) }
+		}
+		for id in s.it.before {
+			if has(ids, id) { push(next[i], ids[id]) }
+		}
+	}
+	let group = graphs.strong_components(next)??[0]
+	let members: {int: int} = {}
+	for g in group { members[g] = get(members, g, 0)+1 }
+	for i in 0..len(mods) {
+		if mods[i].active&&(members[group[i]]>1||contains(next[i], i)) { _stop(mods[i], "circular load order (requires / loadAfter / loadBefore)") }
+	}
+	let first = range_of(len(mods)) // of the mod and all that must follow it
+	var changed = true
+	while changed {
+		changed = false
+		for i in 0..len(mods) {
+			for k in next[i] {
+				if mods[i].active&&mods[k].active&&first[k]<first[i] {
+					first[i] = first[k]
+					changed = true
+				}
+			}
+		}
+	}
+	let nodes = filter(range_of(len(mods)), i => mods[i].active)
+	sort_by(nodes, i => long(first[i])*len(mods)+i)
+	let number = array(len(mods), -1)
+	for n in 0..len(nodes) { number[nodes[n]] = n }
+	let edges = map(nodes, i => map(filter(next[i], k => number[k]>=0), k => number[k]))
+	let out: [Mod] = []
+	for n in graphs.topological(edges)??range_of(len(nodes)) {
+		push(out, mods[nodes[n]])
+		if len(out)>most { _stop(mods[nodes[n]], "more active mods than the game allows") }
+	}
+	for i in 0..len(mods) {
+		if number[i]<0 { push(out, mods[i]) }
+	}
+	return out
+}
+
+fn _nobody() -> [int] = []
+
+fn range_of(n: int) -> [int] {
+	let out = array(n, 0)
+	for i in 0..n { out[i] = i }
+	return out
+}
+
+// `always`: as if the game accepted mods.
+fn _resolved(p: Policy, always: bool, folders: [str], c: Choice, errors: [str]) -> [Mod] {
+	let mods: [Mod] = []
+	let ids: {str: bool} = {}
+	for dir in _dirs(folders, errors) {
+		if let text = _file(dir+"/mod.json") { push(mods, _checked(dir, text, p, c, ids)) }
+	}
+	var total: long = 0
+	for s in mods {
+		if s.error!=""||!s.enabled { continue }
+		let bytes = _weigh(s)
+		if bytes<0 { continue }
+		if total+bytes>p.bytes {
+			s.error = "the active mods together exceed the game's size limit"
+		} else {
+			total += bytes
+		}
+	}
+	let place: {str: int} = {}
+	for i in 0..len(c.order) {
+		if !has(place, c.order[i]) { place[c.order[i]] = i }
+	}
+	sort_by(mods, s => s.it.id)
+	sort_by(mods, s => get(place, s.it.id, len(c.order)))
+	for s in mods {
+		s.active = s.enabled&&s.error==""
+		if s.active&&!p.enabled&&!always { _stop(s, "this game does not accept mods") }
+	}
+	_settle(mods)
+	return _ordered(mods, p.most)
+}
+
+// ---- what they change
+
+// What a patch sets, as JSON pointers.
+fn _pointers(patch: data.Node, place: str, out: {str: bool}) {
+	if patch.kind!=data.OBJECT||len(patch.names)==0 {
+		out[place=="" ? "/" : place] = true
+		return
+	}
+	for i in 0..len(patch.names) {
+		_pointers(patch.items[i], place+"/"+replace(replace(patch.names[i], "~", "~0"), "/", "~1"), out)
+	}
+}
+
+// One pointer is the other or is around it.
+fn _touch(a, b: str) -> bool = a==b||a=="/"||b=="/"||starts_with(a, b+"/")||starts_with(b, a+"/")
+
+// The files that make a content path: "=file" is the whole file, "+file" a merge patch over what is before it.
+struct _Overlay { layers: {str: [str]}, owner: {str: int}, patches: {str: [_Patch]}, logic: {str: str}, author: {str: int}, clashes: [Clash] }
+
+fn _mount(o: _Overlay, mods: [Mod], i: int) {
+	let s = mods[i]
+	let clash: fn(str, str, int) = (kind, target, loser) => push(o.clashes, Clash { kind: kind, target: target, winner: s.it.id, loser: mods[loser].it.id })
+	for path in s.it.paths {
+		let whole = starts_with(path, "files/")
+		if !whole&&!starts_with(path, "patches/") { continue }
+		let content = pack_file.plain_path(path[whole ? 6 : 8..])
+		let file = s.dir+"/"+path
+		if whole {
+			if has(o.owner, content) { clash("file", content, o.owner[content]) }
+			o.patches[content] = []
+			o.layers[content] = ["="+file]
+		} else {
+			let found: {str: bool} = {}
+			if let text = _file(file) {
+				if let patch = data.parse(text) { _pointers(patch, "", found) }
+			}
+			let set = keys(found)
+			sort(set)
+			if !has(o.layers, content) {
+				o.patches[content] = []
+				o.layers[content] = []
+			}
+			for other in o.patches[content] {
+				for k in set {
+					if any(other.keys, x => _touch(x, k)) {
+						clash("key", content+"#"+k, other.by)
+						break
+					}
+				}
+			}
+			push(o.patches[content], _Patch { by: i, keys: set })
+			push(o.layers[content], "+"+file)
+		}
+		o.owner[content] = i
+	}
+	for path in s.it.paths {
+		if !starts_with(path, "logic/") { continue }
+		if let source = _file(s.dir+"/"+path) {
+			let module = _module(path)
+			if has(o.author, module) { clash("logic", module, o.author[module]) }
+			o.author[module] = i
+			o.logic[module] = source
+		}
+	}
+}
+
+// ---- texts
+
+fn _list(texts: [str]) -> data.Node {
+	let out = data.new_list()
+	for t in texts { push(out.items, data.text_of(t)) }
+	return out
+}
+
+fn _truth(x: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(x), names: [], items: [] }
+
+fn _object(names, texts: [str]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], data.text_of(texts[i])) }
+	return out
+}
+
+fn _told(s: Mod) -> data.Node {
+	let m = s.it
+	let e = _object(["id", "version", "title"], [m.id, m.version, m.title])
+	if m.author!="" { data.put(e, "author", data.text_of(m.author)) }
+	data.put(e, "folder", data.text_of(fs.base(s.dir)))
+	data.put(e, "trust", data.text_of(s.trusted ? "trusted" : "sandboxed"))
+	if s.signer!="" { data.put(e, "signedBy", data.text_of(s.signer)) }
+	data.put(e, "permissions", _list(_names(m.wants)))
+	data.put(e, "granted", _list(_names(s.granted)))
+	data.put(e, "enabled", _truth(s.enabled))
+	data.put(e, "active", _truth(s.active))
+	if s.error!="" { data.put(e, "error", data.text_of(s.error)) }
+	if len(s.warnings)>0 { data.put(e, "warnings", _list(s.warnings)) }
+	let logic = filter(m.paths, x => starts_with(x, "logic/"))
+	if len(logic)>0 { data.put(e, "logic", _list(map(logic, x => _module(x)))) }
+	data.put(e, "files", data.number_of(len(m.paths)))
+	return e
+}
+
+// What the mods of a game do to its files.
+struct ModSet {
+	report: data.Node // for people
+	active: int
+	layers: {str: [str]} // of each content path: "=file" or "+file"
+	logic: {str: str} // module: source
+}
+
+// `order`: the text of order.json of the player.
+fn mod_set(game: data.Node, trust: str, always: bool, folders: [str], order: str) -> ModSet {
+	let p = policy(game, trust)
+	let errors: [str] = []
+	let mods = _resolved(p, always, folders, choice(order), errors)
+	let o = _Overlay { layers: {}, owner: {}, patches: {}, logic: {}, author: {}, clashes: [] }
+	let told = data.new_list()
+	var name = ""
+	for i in 0..len(mods) {
+		let s = mods[i]
+		if s.active {
+			_mount(o, mods, i)
+			name += $"{s.it.id}\n{s.it.version}\n{s.sha}\n{s.granted}\n"
+		}
+		push(told.items, _told(s))
+	}
+	let report = data.new_object()
+	data.put(report, "setHash", data.text_of(name=="" ? "" : _digest("aiverse-modset-1\n"+name)))
+	data.put(report, "active", data.number_of(len(filter(mods, s => s.active))))
+	data.put(report, "mods", told)
+	let clashes = data.new_list()
+	for c in o.clashes { push(clashes.items, _object(["kind", "target", "winner", "loser"], [c.kind, c.target, c.winner, c.loser])) }
+	data.put(report, "conflicts", clashes)
+	data.put(report, "errors", _list(errors))
+	return ModSet { report, active: len(filter(mods, s => s.active)), layers: o.layers, logic: o.logic }
+}
+
+// The same as text: {"report": …, "layers": {path: […]}, "logic": {module: source}}
+fn resolve(game, trust: str, always: bool, folders: [str], order: str) -> str! {
+	let set = mod_set(data.parse(game)?, trust, always, folders, order)
+	let layers = data.new_object()
+	for path in keys(set.layers) {
+		push(layers.names, path)
+		push(layers.items, _list(set.layers[path]))
+	}
+	let logic = data.new_object()
+	for module in keys(set.logic) {
+		push(logic.names, module)
+		push(logic.items, data.text_of(set.logic[module]))
+	}
+	return data.write(data.Node { kind: data.OBJECT, text: "", names: ["report", "layers", "logic"], items: [set.report, layers, logic] })
+}
+
+// The policy of a game for the Studio.
+fn policy_text(game, trust: str) -> str! {
+	let p = policy(data.parse(game)?, trust)
+	let j = data.new_object()
+	data.put(j, "enabled", _truth(p.enabled))
+	data.put(j, "allow", _list(_names(p.allow)))
+	data.put(j, "sandbox", _list(_names(p.sandbox)))
+	data.put(j, "allowUnsigned", _truth(p.strangers))
+	data.put(j, "trustedAuthors", data.number_of(len(p.authors)))
+	data.put(j, "authorNames", _list(p.authors))
+	data.put(j, "maxMods", data.number_of(p.most))
+	data.put(j, "maxMegabytes", data.number_of(int(p.bytes/1048576)))
+	if p.warning!="" { data.put(j, "warning", data.text_of(p.warning)) }
+	return data.write(j)
+}
+
+// The choices of the player as order.json; ids that are none are left out.
+fn order_text(source: str) -> str {
+	let c = choice(source)
+	let j = data.new_object()
+	data.put(j, "schema", data.number_of(1))
+	data.put(j, "order", _list(c.order))
+	data.put(j, "disabled", _list(c.disabled))
+	return data.indented(j, 2)+"\n"
+}
+
+// ---- the files of the game
+
+// JSON merge patch (RFC 7386).
+fn patched(target, patch: data.Node) -> data.Node {
+	if patch.kind!=data.OBJECT { return patch }
+	var out = target.kind==data.OBJECT ? data.Node { kind: data.OBJECT, text: "", names: copy(target.names), items: copy(target.items) } : data.new_object()
+	for i in 0..len(patch.names) {
+		let name = patch.names[i]
+		if patch.items[i].kind==data.NOTHING {
+			out = data.without(out, name)
+		} else {
+			data.put(out, name, patched(data.member(out, name), patch.items[i]))
+		}
+	}
+	return out
+}
+
+// Gives the modules of a game ("nativeModules" of its rules) the twins that mods have for them: `logic` is module, source, module, …
+fn with_logic(text: str, logic: [str]) -> str {
+	if len(logic)==0||!contains(text, "nativeModules") { return text }
+	if let j = data.parse(text) {
+		let list = data.member(j, "nativeModules")
+		if j.kind!=data.OBJECT||list.kind!=data.LIST { return text }
+		var changed = false
+		for item in list.items {
+			let id = data.text_in(item, "id", "")
+			for i in 0..len(logic)/2 {
+				if item.kind==data.OBJECT&&logic[2*i]==id {
+					data.put(item, "modTwin", data.text_of(logic[2*i+1]))
+					changed = true
+				}
+			}
+		}
+		return changed ? data.write(j) : text
+	}
+	return text
+}
+
+fn _document(text: str) -> data.Node {
+	if text=="" { return data.new_object() }
+	if let j = data.parse(text) { return j }
+	return data.new_object()
+}
+
+// The file at the content path with all that mods do to it. `own` is that of the game, or "".
+fn content(path: str, layers, logic: [str], own: str) -> str! {
+	var text = own
+	var from = 0
+	if len(layers)>0&&layers[0][0]=='=' {
+		text = _file(layers[0][1..])?
+		from = 1
+	}
+	let patches: [data.Node] = []
+	for layer in layers[from..] {
+		if let source = _file(layer[1..]) {
+			if let patch = data.parse(source) { push(patches, patch) }
+		}
+	}
+	if len(patches)>0 {
+		var j = _document(text)
+		for patch in patches { j = patched(j, patch) }
+		text = data.write(j)
+	}
+	return ends_with(lower(path), ".json") ? with_logic(text, logic) : text
+}
+
+// The file of the game with what the mods do to it; none if they leave it as it is. `base` opens the files of the game.
+fn read(s: ModSet, path: str, base: fn(str) -> str?) -> str? {
+	if s.active==0 { return none }
+	let file = pack_file.plain_path(path)
+	var layers: [str] = []
+	if has(s.layers, file) { layers = s.layers[file] }
+	if len(layers)==0&&(len(keys(s.logic))==0||!ends_with(lower(file), ".json")||file=="game.json") { return none }
+	var own = ""
+	if len(layers)==0||layers[0][0]!='=' {
+		if let text = base(file) { own = text } else if len(layers)==0 { return none }
+	}
+	let logic: [str] = []
+	for module in keys(s.logic) {
+		push(logic, module)
+		push(logic, s.logic[module])
+	}
+	if let text = content(file, layers, logic, own) { return text }
+	return none
+}
+
+// ---- making a mod
+
+// mod.json of a new mod for games of the same major version.
+fn started(id, title, author, game, version: str) -> str! {
+	if !is_id(id) { fail("id: 1-64 characters a-z 0-9 - _ . starting with a letter or digit") }
+	let m = _object(["abi", "id", "version", "title"], [ABI, id, "1.0.0", title])
+	if author!="" { data.put(m, "author", data.text_of(author)) }
+	let made_for = _object(["id"], [game])
+	let major = split(version, ".")[0]
+	if _is_digits(major) { data.put(made_for, "version", data.text_of($">={major}.0.0 <{int(major)+1}.0.0")) }
+	data.put(m, "game", made_for)
+	data.put(m, "permissions", data.new_list())
+	data.put(m, "files", data.new_object())
+	return data.indented(m, 2)+"\n"
+}
+
+fn started_for(id, title, author: str, game: data.Node) -> str! {
+	return started(id, title, author, data.text_in(game, "id", ""), data.text_in(game, "version", "1.0.0"))
+}
+
+// Lists the files of the folder of a mod in its mod.json; gives {"files": their number, "permissions": […], "changed": …}.
+fn list_files(dir: str) -> str! {
+	let before = _file(dir+"/mod.json")??""
+	var m = data.new_object()
+	if let j = data.parse(before) { m = j } else e { fail("mod.json: "+e) }
+	if m.kind!=data.OBJECT { fail("mod.json must be an object") }
+	let start = len(dir)+(ends_with(dir, "/") ? 0 : 1)
+	let paths = filter(map(fs.walk(dir)?, p => p[start..]), p => p!="mod.json"&&p!="mod.sig"&&p!="order.json")
+	let files = data.new_object()
+	var need = 0
+	for path in paths {
+		if _is_mounted(path) {
+			if permission(path)==0 { fail("a mod may not ship "+path) }
+			need |= permission(path)
+		} else if contains(path, "/") {
+			fail(path+" is outside files/, patches/ and logic/")
+		}
+		push(files.names, path)
+		push(files.items, data.text_of(_digest(_file(dir+"/"+path)?)))
+	}
+	data.put(m, "files", files)
+	data.put(m, "permissions", _list(_names(need)))
+	let after = data.indented(m, 2)+"\n"
+	let _ = manifest(after)?
+	if after!=before { fs.write(dir+"/mod.json", after)? }
+	let r = data.new_object()
+	data.put(r, "files", data.number_of(len(paths)))
+	data.put(r, "permissions", _list(_names(need)))
+	data.put(r, "changed", _truth(after!=before))
+	return data.write(r)
+}

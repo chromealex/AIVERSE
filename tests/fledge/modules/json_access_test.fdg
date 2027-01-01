@@ -1,0 +1,92 @@
+use rules_game
+use game_access as access
+use game_data as data
+use game_document as document
+use game_rows as rows
+use rules_doc as rules
+use game/num
+
+test "JSON access observes original objects and typed reads through the rule reader" {
+	let x = data.parse(@"{""child"":[{""a"":1,""a"":2},null],""ok"":true}")?
+	let other = data.parse(@"{""amount"":2.5,""word"":""a\nb""}")?
+	let l = document.log()
+	let s = access.source(l)
+	let root = rules.sent(access.add(s,x))
+	let cfg = rules.sent(access.add(s,other))
+	let b = access.book(s,num.one())
+	assert len(l.keys)==0&&len(l.iterated)==0
+	// JsonRows::add in tests/fledge/compare/old_sums/json_access.cpp
+	assert join(map(b.doc.rows,r=>str(r.kind)+","+str(r.from)+","+str(r.to)+","+str(r.count))," ")==
+		"5,0,11,2 6,0,5,0 4,0,9,2 5,0,8,2 6,5,6,0 2,6,7,0 6,7,8,0 2,8,9,0 0,0,0,0 6,9,11,0 1,11,15,0 5,0,16,2 6,15,21,0 2,21,24,0 6,24,28,0 3,28,31,0"
+	assert data.equal(data.tree(b.doc.text,b.doc.plain,b.doc.rows,cfg.row),other)
+	let child = rules.item(b,rules.at(b,root,"child"),0)
+	assert rules.whole(b,child,"a",9)?==1&&!rules.has(b,child,"none")
+	assert len(rules.members(b,child))==2&&rules.flag(b,root,"ok",false)
+	let quiet = access.reader(other,num.one(),none)
+	assert !quiet.hears&&len(rules.members(quiet,rules.sent(0)))==2
+	assert rules.text(b,cfg,"resource","gold")=="gold"
+	assert rules.number(b,cfg,"amount",num.of(5))?==num.ratio(5,2)
+	assert rules.whole(b,rules.empty(b),"synthetic",3)?==3
+	let bad = access.reader(data.parse(@"{""bad"":1e4}")?,num.one(),l)
+	if let _ = rules.whole(bad,rules.sent(0),"bad",0) { assert false }
+	assert join(map(l.keys,k=>k.key)," ")=="child a none ok resource amount bad"
+	assert join(map(l.defaults,d=>d.key+"="+d.fallback)," ")=="a=i9 ok=b0 resource=sgold amount=n327680 bad=i0"
+	document.set_member(data.member(x,"child").items[0],"test",document.flag(true))
+	assert len(l.iterated)==1&&data.has_name(l.iterated[0],"test")&&data.has_name(l.keys[1].object,"test")
+	document.set_member(other,"new",document.flag(true))
+	assert data.has_name(l.defaults[2].object,"new")
+}
+
+test "JSON access manual wrappers and full RuleRows walks" {
+	let l = document.log()
+	let s = access.source(l)
+	let obj = access.object(s)
+	access.member(s,obj,"parts")
+	access.list(s,2)
+	access.text(s,"first")
+	let child = data.parse(@"{""nested"":[{""v"":3}]}")?
+	access.add(s,child)
+	let b = access.book(s,num.one())
+	let parts = rules.at(b,rules.sent(obj),"parts")
+	assert rows.after(b.doc,obj)==len(b.doc.rows)
+	assert rules.as_text(b,rules.item(b,parts,0),"")=="first"
+	assert rules.has(b,rules.item(b,parts,1),"nested")&&len(l.keys)==1
+	access.walked(l,child)
+	assert len(l.iterated)==2&&data.has_name(l.iterated[0],"nested")&&data.has_name(l.iterated[1],"v")
+}
+
+test "JSON access passes original sources through the game rules loader" {
+	let l = document.log()
+	let tree = data.parse(@"{""types"":{""pawn"":{""move"":{""speed"":1}}},""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""ai"":{},""unknown"":5}")?
+	let cfg = rules_game.load_rules(access.reader(tree,num.one(),l),rules.sent(0),["builtin"])?
+	assert len(cfg.resources)==1&&len(cfg.types)==1
+	let ai = data.member(tree,"ai")
+	document.set_member(ai,"after",document.flag(true))
+	var heard = false
+	for d in l.defaults {
+		if d.key=="controller"&&d.fallback=="sbuiltin"&&data.has_name(d.object,"after") { heard = true }
+	}
+	assert heard
+	for k in l.keys { assert k.key!="unknown" }
+	var walked = false
+	for x in l.iterated { if data.has_name(x,"gold") { walked = true } }
+	assert walked
+}
+
+test "module configuration rows match a second JSON parse for nested and escaped values" {
+	let x = data.parse(@"{""choice\nid"":{""player"":1,""player"":2},""actors"":[null,true,false,{""name"":""x\u0000y""}],""delay"":-12.75}")?
+	let d = access.flatten(x)
+	let legacy = rows.read(data.bytes_of(data.write(x)))?
+	let n = rows.after(legacy,0)
+	assert len(d.rows)==n&&rows.after(d,0)==n
+	for i in 0..n {
+		let k = d.rows[i].kind
+		assert k==legacy.rows[i].kind
+		if k==data.LIST||k==data.OBJECT {
+			assert d.rows[i].count==legacy.rows[i].count
+			assert rows.after(d,i)==rows.after(legacy,i)
+		} else if k!=data.NOTHING {
+			assert rows.text_of(d,i)==rows.text_of(legacy,i)
+		}
+	}
+}

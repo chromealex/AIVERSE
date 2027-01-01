@@ -1,6 +1,6 @@
 #include "Renderer3D.h"
-#include "MacroTileMeshShaders.h"
-#include "Shaders.h"
+#include "MacroTileModel.h"
+#include "engine/render/shaders/generated/lit.h"
 #include <algorithm>
 #include <span>
 #include <atomic>
@@ -32,9 +32,9 @@ bool MacroSurfacePass::initTileMeshPipelines(Renderer3D& r){
         return std::all_of(macroTileMeshPipes_.begin(),macroTileMeshPipes_.end(),[](auto p){return p.valid();});
     macroTileMeshAttempted_=true;
     for(unsigned i=0;i<3;++i){
-        const auto pass=static_cast<macro::TileModelPass>(i+1);
-        std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
-        if(!macro::injectTileMeshShaders(vs,fs,msl,pass))return false;
+        // Native centre writes only the depth and the owner; the other two (base and candidate) are the same program.
+        const std::string how=std::string("#define NEMI_TILE 1\n")+(i==0?"#define NEMI_TILE_NATIVE 1\n":"");
+        const std::string vs=how+lit::whole::kVertex,fs=how+lit::whole::kFragment,msl=how+lit::whole::kMetal;
         gfx::ShaderDesc sd;
         sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();sd.msl=msl.c_str();
         sd.uniformSlots=8;sd.textureSlots=7;sd.linearTarget=true;sd.label="MACRO tile lit mesh";
@@ -83,6 +83,7 @@ bool MacroSurfacePass::bindMesh(Renderer3D& r, const macro::TileReplayContext& c
     u.screen[1]=float(r.dev_->info().backend==gfx::Backend::Metal?tile.y:grid.height-tile.y-tile.height);
     u.screen[2]=1.f/float(rate);
     u.owner[0]=float(cmd.owner&65535u);u.owner[1]=float(cmd.owner>>16u);
+    u.owner[2]=ctx.phase==macro::TileReplayPhase::Candidate?0.f:1.f;
     r.dev_->setUniforms(7,&u,sizeof u);
     const auto seed=r.sceneCapture_.ssrFrameSeed();
     r.uploadFrameUniforms(false);r.sceneCapture_.setSsrFrameSeed(seed);

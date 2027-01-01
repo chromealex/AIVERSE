@@ -215,6 +215,8 @@ private:
     Json historyJson() const;
     Json propertiesFor(const std::string& entityId) const;
     Json componentCatalog(const std::string& entityId) const;
+    Json entityFacts(const editor::DocEntity& entity) const;
+    Json meshAnswer(const std::string& ask, const std::string& of) const;
     editor::DocEntity promotedAuthored(int index) const;
     Json inspectorFor(const std::string& entityId) const; // entity header + components
     Json setMeshRenderer(int index, const std::string& key, const Json& value);
@@ -227,6 +229,8 @@ private:
     std::function<void(uint64_t)> previewAgentDisconnect_;
     std::map<uint64_t,int> previewAgentConnections_;
     int indexFor(const std::string& id) const;
+    void editRegions(const std::vector<std::pair<size_t,Json>>& areas);
+    Json regionsTogether(const char* step,const Json& params);
     editor::Workspace ws_;
     editor::MapCollabSession collab_;
     Json collabRequest(const std::string& method, const Json& params);
@@ -299,7 +303,7 @@ private:
     bool agentBatchFenced_=false;
     std::string agentBatchOwnerVersion_;
     std::string batchOwnerVersion() const;
-    Json agentBatchPreview(bool redo) const;
+    Json agentBatchPreviews() const;
     void applyAgentBatch(bool redo,const std::string& expectedToken);
     struct AgentShot { int client; Json id; std::string window,device; editor::SceneScreenshotOptions scene; StudioSceneDocument document; };
     std::vector<AgentShot> agentShots_;
@@ -322,7 +326,8 @@ private:
     bool strokeDabImpl(double x,double z,std::string* error,double y,bool shift,const std::string& body);
     Json agentRequest(const std::string& method, const Json& params);
     Json agentLinkedCall(const std::string& name,const Json& args);
-    Json agentHistoryLink(Json change) const;
+    Json agentHistoryFacts(Json changes) const;
+    Json agentHistoryLinks(Json changes) const;
     bool agentCanUndoAll() const;
 };
 Json hubTemplatesJson(const std::string& engineDir, const Json& params);

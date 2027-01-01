@@ -2,7 +2,7 @@
 """Compile and link every terrain GLSL variant with glslangValidator.
 
 The sources come from the real engine headers through
-nemi_terrain_webgl_glsl --dump (same prefix as GfxGL.cpp compileStart):
+nemi_terrain_webgl_glsl --dump (same prefix as opengl/shaders.fdg):
 GLSL ES 3.00 (WebGL2 / Android GLES3) and desktop GLSL 3.30; every ES
 variant is also checked as GLSL ES 3.10 (stricter drivers on Android GLES
 3.1+ parts reserve the same words). Vertex + fragment

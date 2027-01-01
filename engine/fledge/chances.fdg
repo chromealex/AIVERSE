@@ -1,0 +1,73 @@
+// The random numbers of the simulation (engine/core/Random.h): a stream is its state and its step, which the owner keeps.
+use random
+use real
+
+fn stream(state: [long]) -> random.Pcg = random.Pcg { state: unchecked(u64(state[0])), step: unchecked(u64(state[1])) }
+
+// 0 to n-1, each as likely, from 32 bits; 0 when n is 0.
+fn below(state: [long], n: long) -> long {
+	if n==0 { return 0 }
+	let g = stream(state)
+	let least = (4294967296-n)%n
+	var v = random.draw(g)
+	while v<least { v = random.draw(g) }
+	state[0] = unchecked(long(g.state))
+	return v%n
+}
+
+// For many numbers in a row from 0 to n-1: take the stream once, draw with one `Die`, and keep the stream at the end. n is 1 to 2^32-1.
+value struct Die {
+	n, least: long
+	part: u64 // 2^64/n, rounded up
+}
+
+fn die(n: long) -> Die = Die { n, least: (4294967296-n)%n, part: 0xFFFFFFFFFFFFFFFF/u64(n)+1 }
+
+fn _bits(g: random.Pcg, d: Die) -> long {
+	var v = random.draw(g)
+	while v<d.least { v = random.draw(g) }
+	return v
+}
+
+fn drawn(g: random.Pcg, d: Die) -> long = _bits(g, d)%d.n
+
+// drawn(g, d)==0 without a division: 32 bits can be divided by n if the lower 64 bits of the product are less than the part (Lemire, Kaser, Kurz 2019).
+fn zero(g: random.Pcg, d: Die) -> bool {
+	let v = u64(_bits(g, d))
+	return d.n==1||v*d.part<d.part
+}
+
+fn keep(state: [long], g: random.Pcg) {
+	state[0] = unchecked(long(g.state))
+}
+
+// 0 to 1, without 1, in steps of 1/65536, as a number of the type of `like`.
+fn unit[T: real.Real](state: [long], like: T) -> T {
+	let g = stream(state)
+	let v = random.draw(g)>>16
+	state[0] = unchecked(long(g.state))
+	return real.from_steps(like, v)
+}
+
+test "a stream" {
+	let s: [long] = [1, 3]
+	for _ in 0..100 {
+		let v = below(s, 7)
+		assert v>=0&&v<7
+	}
+	assert below(s, 0)==0
+	let t = array(2, long(0))
+	t[0] = s[0]
+	t[1] = s[1]
+	let g = stream(s)
+	let a = drawn(g, die(7))
+	keep(s, g)
+	for n in [1, 2, 3, 641, 65537, 4294967291, 4294967295] {
+		let d = die(n)
+		let h = random.Pcg { state: g.state, step: g.step }
+		for _ in 0..200 { assert (drawn(g, d)==0)==zero(h, d) }
+		assert g.state==h.state
+	}
+	assert a==below(t, 7)&&s[0]==t[0]
+	assert unit(s, real.Float { v: 0.0 }).v<1.0
+}

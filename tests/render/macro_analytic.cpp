@@ -1,15 +1,7 @@
-#include "engine/render/MacroCompositeShaders.h"
+#include "ModelVariants.h"
 #include "engine/render/MacroReliefRay.h"
 #include "engine/render/MacroMicroShadow.h"
-#include "engine/render/MacroModelReceiverShaders.h"
 #include "engine/render/GpuMaterialState.h"
-#include "engine/render/ModelShaders.h"
-#if defined(NEMI_MACRO_GLSLANG)
-#include "glslang/Public/ShaderLang.h"
-#include "glslang/Public/ResourceLimits.h"
-#include "engine/gfx/ColorSpace.h"
-#include "engine/gfx/vulkan/VkShaderCompiler.h"
-#endif
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstdio>
@@ -27,15 +19,6 @@ static float2 centre(const MaterialProfile& p,int32_t u,int32_t v){
             float(v)+.35f+.3f*analyticRandom(seed,u,v,2)};
 }
 
-#if defined(NEMI_MACRO_GLSLANG)
-static bool compileFragment(const std::string& source,int version,EProfile profile){
-    glslang::TShader shader(EShLangFragment);
-    const char* text=source.c_str();shader.setStrings(&text,1);
-    const bool ok=shader.parse(GetDefaultResources(),version,profile,false,true,EShMsgDefault);
-    if(!ok)std::fprintf(stderr,"%s\n",shader.getInfoLog());
-    return ok;
-}
-#endif
 
 static void testGrainPrefilter(){
     // A wide but thin grain must disappear before a round grain of the
@@ -788,200 +771,40 @@ int main(){
     derivedRelief.normalScale=.5f;
     NEMI_TEST_CHECK(!resolvedHeightReliefTexture(reliefModel,derivedRelief).valid());
 
-    const std::string original=shaders::kModelFS,originalMsl=shaders::kModelMSL;
-    std::string fs=original,msl=originalMsl;
-    NEMI_TEST_CHECK(injectAnalyticShaders(fs,msl));
-    NEMI_TEST_CHECK(fs.find("gl_FragDepth = gl_FragCoord.z;")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("macroRotateNormal(n,macroSiteShadingNormal(shadowNormal,v_tan,macroHit.supportTangent),macroHit.normal)")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("vec2 opticalUv = macroHit.uv;")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("dynLight(macroHit.position")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("vec4 macro_pigment;")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("base.rgb = macroGrainAlbedo(base.rgb,macroHit,")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("vec2 macroUvDx=dFdx(v_uv),macroUvDy=dFdy(v_uv);")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("float2 macroUvDx=dfdx(in.uv),macroUvDy=dfdy(in.uv);")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("dFdx(macroHit.uv)")==std::string::npos&&fs.find("dFdy(macroHit.uv)")==std::string::npos);
-    NEMI_TEST_CHECK(msl.find("dfdx(macroHit.uv)")==std::string::npos&&msl.find("dfdy(macroHit.uv)")==std::string::npos);
-    NEMI_TEST_CHECK(fs.find("textureGrad(tex1, opticalUv, macroColorDx, macroColorDy)")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("tex1.sample(s1, opticalUv, gradient2d(macroColorDx,macroColorDy))")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("dx = macroMapDx, dy = macroMapDy")!=std::string::npos);
-    NEMI_TEST_CHECK(fs.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("macroGrainAlbedo(base.rgb,macroHit,macroMapDx,macroMapDy,")!=std::string::npos);
-    for(const auto* source:{&fs,&msl}){
-        NEMI_TEST_CHECK(source->find("macroMicrofacetField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroOpticsField(macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroCoatingWeight(macroCoatingUv,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("keys.w&=255u;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroMicrofacetDirect(D,vis,rough,macroFacet.y")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroFacetPosDx,macroFacetPosDy,macroFacetUvDx,macroFacetUvDy,")!=std::string::npos);
-    }
-    NEMI_TEST_CHECK(fs.find("macroFacetPosDx=dFdx(v_wpos)")<fs.find("MacroRayHit macroHit = macroTraceGrains("));
-    NEMI_TEST_CHECK(fs.find("macroCoatingUv=v_uv")<fs.find("MacroRayHit macroHit = macroTraceGrains("));
-    NEMI_TEST_CHECK(msl.find("macroCoatingUv=in.uv")<msl.find("MacroRayHit macroHit = macroTraceGrains("));
-    NEMI_TEST_CHECK(msl.find("macroFacetPosDx=dfdx(in.wpos)")<msl.find("MacroRayHit macroHit = macroTraceGrains("));
-    NEMI_TEST_CHECK(msl.find("float4 grain,shape,view,pigment;")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("[[depth(any)]]")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("macroOut.depth = macroDepth")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("float macroDepth = in.pos.z;")!=std::string::npos);
-    NEMI_TEST_CHECK(msl.find("macroHit.uv2")==std::string::npos&&fs.find("macroHit.uv2")==std::string::npos);
-    std::string heightFs=original,heightMsl=originalMsl;
-    NEMI_TEST_CHECK(injectHeightReliefShaders(heightFs,heightMsl));
-    NEMI_TEST_CHECK(heightFs.find("MacroRayHit macroHit = macroTraceHeight(")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("MacroRayHit macroHit = macroTraceHeight(")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("MacroRayHit macroHit = macroTraceGrains(")==std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("texelFetch(heightTex,p,0)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("sampleRG*255.0+0.5")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("sampleRG*255.0f+0.5f")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("bytes.x*256.0+bytes.y-32768.0")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("bytes.x*256.0f+bytes.y-32768.0f")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("macroFineHeight(heightTex,cell,size,sub,bound,relief.x,fineAmp,fineSeed)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("macroFineHeight(heightTex,cell,size,sub,bound,relief.x,fineAmp,fineSeed)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("heightTex.read(uint2(p),0)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("if(!complete){result.traceComplete=false;return result;}")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("for(int i=0;i<64;++i)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("for(int i=0;i<64;++i)")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("gl_FragDepth = macroHit.depth;")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("macroOut.depth = macroDepth")!=std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
-    NEMI_TEST_CHECK(heightFs.find("base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
-    NEMI_TEST_CHECK(heightMsl.find("base.rgb = macroRefineAlbedo(base.rgb,macroHit.uv,macroMapDx,macroMapDy,")!=std::string::npos);
-    auto heightCopy=heightFs,heightMetalCopy=heightMsl;
-    NEMI_TEST_CHECK(!injectHeightReliefShaders(heightCopy,heightMetalCopy)&&heightCopy==heightFs&&heightMetalCopy==heightMsl);
-    std::string badHeight=original,badHeightMetal="invalid";
-    NEMI_TEST_CHECK(!injectHeightReliefShaders(badHeight,badHeightMetal)&&badHeight==original&&badHeightMetal=="invalid");
-
-    std::string compositeFs=original,compositeMsl=originalMsl;
-    NEMI_TEST_CHECK(injectCompositeReliefShaders(compositeFs,compositeMsl));
-    for(const auto* source:{&compositeFs,&compositeMsl}){
-        NEMI_TEST_CHECK(source->find("#define NEMI_MACRO_COMPOSITE 1")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("MacroRayHit macroHit = macroTraceComposite(")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(!substrate.traceComplete)return substrate;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(span.x*span.y>64)return result;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("float best=result.rayMetres/grain.x;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("h=min(h,total-z);")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("bool varied=keys.w>=2u;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroFacetedExit(q,d,keys.x,c,localT,gradient,chord)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroGrainRadii(keys.x,c,keys.w,grain,shape)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(keys.w>=4u&&keys.w<10u)jitter=macroPackedJitter(keys.x,c,grainRadii,axis);")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(keys.w==5u)axis=")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("else if(keys.w==6u)axis=")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(keys.w==3u||keys.w==4u||keys.w==10u){")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("float transverse=grain.z*")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroViewAngleFade(dir.z)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroBoundedHeightFade")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("abs(shape.w),pitchInv,grain.x,keys.w==10u&&shape.w<0.0")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("shape,view,grain.x,(keys.w&255u)==10u&&shape.w<0.0,keys.x,heightTex)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroGrainVisibility(visibleRadius,fp,dir.z,keys.w,shape.w<0.0)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroPoreExit(q,d,localT,gradient,chord)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroCrystalHit(keys.w,q,d,")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find(source==&compositeFs?"macroCrystalHit(grainLayout,q,d,":"macroCrystalHit(layout,q,d,")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroClipCrystalArm")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroPoreSolidInterval(q,d,lo,hi,false,inner)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroGrainEdgeWeight(chord,visibleRadius,fp)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("occlusion=max(occlusion,weight)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroMicroShadowEntry")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(span.x*span.y>(keys.w==10u?64:32))")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(grainHit&&c.x==ownCell.x&&c.y==ownCell.y)continue;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("sh *= macroHit.sunVisibility;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("plane<5u")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(lo>hi)return false;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(swept){")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("macroRandom(keys.x,c,6u)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("dot(local.xy,axis),dot(local.xy,perp)")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("float t=originRay+localT;")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(macroHit.grainHit) n=macroRotateNormal")!=std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(macroHit.hit) n=macroRotateNormal")==std::string::npos);
-        NEMI_TEST_CHECK(source->find("if(!hit.grainHit||detail.x")!=std::string::npos);
-    }
-    auto compositeCopy=compositeFs,compositeMetalCopy=compositeMsl;
-    NEMI_TEST_CHECK(!injectCompositeReliefShaders(compositeCopy,compositeMetalCopy)&&
-           compositeCopy==compositeFs&&compositeMetalCopy==compositeMsl);
-    std::string badCombined=original,badCombinedMetal="invalid";
-    NEMI_TEST_CHECK(!injectCompositeReliefShaders(badCombined,badCombinedMetal)&&badCombined==original&&badCombinedMetal=="invalid");
-
-    for(uint8_t mode:{2u,3u,4u}){
-        auto g=original,m=originalMsl;
-        NEMI_TEST_CHECK(injectCheckedMacroModelReceiverShaders(g,m,mode));
-        const auto* expected=mode==2?"MacroRayHit macroHit = macroTraceGrains(":
-            mode==3?"MacroRayHit macroHit = macroTraceHeight(":"MacroRayHit macroHit = macroTraceComposite(";
-        for(const auto* src:{&g,&m}){
-            const auto hit=src->find(expected),receiver=src->find("#if defined(LUMAWEAVE_SURFACE)");
-            const auto rough=src->find("rough = sqrt(sqrt(clamp(a2,");
-            const auto material=src->find("#if defined(LUMAWEAVE_MATERIAL)");
-            NEMI_TEST_CHECK(hit!=std::string::npos&&rough!=std::string::npos&&receiver!=std::string::npos&&
-                   material!=std::string::npos&&hit<rough&&rough<receiver&&receiver<material);
+    // How fast the coordinates change comes from the surface that was drawn, before the ray: neighbour pixels may meet different grains.
+    for(int mode:{2,3,4}){
+        ModelVariant v;v.normalMap=true;v.macro.mode=mode;
+        const auto s=test::chosen(v);
+        for(const auto* text:{&s.fragment,&s.metal}){
+            const bool metal=text==&s.metal;
+            NEMI_TEST_CHECK(test::has(*text,metal?"float4 grain;":"vec4 grain;")&&test::has(*text,metal?"float4 pigment;":"vec4 pigment;"));
+            const auto main=text->find(metal?"\nfragment ":"\nvoid main() {"),traced=text->find(mode==2?" traced_grains(":" traced_heights(",main);
+            const auto change=text->find(metal?"dfdx(corner.uv)":"dFdx(corner_1.uv)",main);
+            NEMI_TEST_CHECK(main!=std::string::npos&&traced!=std::string::npos&&change<traced);
         }
-        NEMI_TEST_CHECK(g.find("gl_FragDepth = macroHit.depth;")<g.find("#if defined(LUMAWEAVE_SURFACE)"));
-        NEMI_TEST_CHECK(m.find("macroDepth = macroHit.depth;")<m.find("#if defined(LUMAWEAVE_SURFACE)"));
-        const auto surface=m.find("#if defined(LUMAWEAVE_SURFACE)");
-        const auto material=m.find("#if defined(LUMAWEAVE_MATERIAL)");
-        NEMI_TEST_CHECK(m.find("macroOut.depth = macroDepth",surface)<material&&
-            m.find("macroOut.depth = macroDepth",material)!=std::string::npos);
-        auto unchangedG=g,unchangedM=m;
-        NEMI_TEST_CHECK(!injectCheckedMacroModelReceiverShaders(g,m,mode)&&g==unchangedG&&m==unchangedM);
+        NEMI_TEST_CHECK(test::traces(s,mode));
+        NEMI_TEST_CHECK(test::has(s.fragment,"textureGrad(")&&!test::has(s.fragment,"texture(tex1,")&&test::has(s.metal,"gradient2d("));
+        NEMI_TEST_CHECK(test::has(s.fragment,"texelFetch(height_tex")&&test::has(s.fragment,"sampler2D tex13;")==(mode>=3)&&test::has(s.metal,"[[texture(13)]]")==(mode>=3));
+        // Where another surface receives light from it: its normal or its material after the ray, and the depth of what the ray met.
+        for(const auto what:{ModelVariant::Capture::Surface,ModelVariant::Capture::Material}){
+            auto taken=v;taken.capture=what;
+            const auto c=test::chosen(taken);
+            const auto defines=modelDefines(taken);
+            NEMI_TEST_CHECK(test::has(defines,what==ModelVariant::Capture::Surface?"NEMI_CHECKED_SURFACE 1":"NEMI_CHECKED_MATERIAL 1")&&!test::has(defines,"LUMAWEAVE"));
+            NEMI_TEST_CHECK(test::has(c.fragment,"gl_FragDepth = ")&&test::has(c.metal,"[[depth(any)]]"));
+            NEMI_TEST_CHECK(c.fragment!=s.fragment&&c.metal!=s.metal);
+        }
     }
-    std::string badReceiver=original,badReceiverMetal="invalid";
-    NEMI_TEST_CHECK(!injectCheckedMacroModelReceiverShaders(badReceiver,badReceiverMetal,3)&&
-        badReceiver==original&&badReceiverMetal=="invalid");
-    std::string invalidMode=original,invalidModeMetal=originalMsl;
-    NEMI_TEST_CHECK(!injectCheckedMacroModelReceiverShaders(invalidMode,invalidModeMetal,1)&&
-        invalidMode==original&&invalidModeMetal==originalMsl);
 
-    auto duplicate=fs,duplicateMsl=msl;
-    NEMI_TEST_CHECK(!injectAnalyticShaders(duplicate,duplicateMsl)&&duplicate==fs&&duplicateMsl==msl);
-    std::string bad=original,badMsl="invalid";
-    NEMI_TEST_CHECK(!injectAnalyticShaders(bad,badMsl)&&bad==original&&badMsl=="invalid");
-
-#if defined(NEMI_MACRO_GLSLANG)
+#if defined(NEMI_MODEL_GLSLANG)
     glslang::InitializeProcess();
-    for(int q:{1,2})for(int inst:{1,8})for(bool hdr:{false,true}){
-        const std::string defs="#define NEMI_INST "+std::to_string(inst)+
-            "\n#define NEMI_Q "+std::to_string(q)+"\n#define NORMALMAP 1\n";
-        std::string fragment=defs+original,metal=defs+originalMsl;
-        NEMI_TEST_CHECK(injectAnalyticShaders(fragment,metal));
-        NEMI_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
-        NEMI_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
-        gfx::vk::SpirvProgram spv;
-        const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,spv);
-        if(!ok)std::fprintf(stderr,"%s\n",spv.error.c_str());
-        NEMI_TEST_CHECK(ok);
-        fragment=defs+original;metal=defs+originalMsl;
-        NEMI_TEST_CHECK(injectHeightReliefShaders(fragment,metal));
-        NEMI_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
-        NEMI_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
-        gfx::vk::SpirvProgram heightSpv;
-        const bool heightOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,heightSpv);
-        if(!heightOk)std::fprintf(stderr,"%s\n",heightSpv.error.c_str());
-        NEMI_TEST_CHECK(heightOk);
-        fragment=defs+original;metal=defs+originalMsl;
-        NEMI_TEST_CHECK(injectCompositeReliefShaders(fragment,metal));
-        NEMI_TEST_CHECK(compileFragment("#version 300 es\nprecision highp float;\nprecision highp int;\n"+
-                               gfx::colorShaderPrefix(false,hdr)+fragment,300,EEsProfile));
-        NEMI_TEST_CHECK(compileFragment("#version 330 core\n"+gfx::colorShaderPrefix(false,hdr)+fragment,330,ECoreProfile));
-        gfx::vk::SpirvProgram compositeSpv;
-        const bool compositeOk=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,hdr,compositeSpv);
-        if(!compositeOk)std::fprintf(stderr,"%s\n",compositeSpv.error.c_str());
-        NEMI_TEST_CHECK(compositeOk);
+    for(int q:{1,2})for(int inst:{1,8})for(bool hdr:{false,true})for(int mode:{2,3,4}){
+        ModelVariant v;v.normalMap=true;v.quality=q;v.instances=inst;v.macro.mode=mode;
+        NEMI_TEST_CHECK(test::compiles(v,hdr,"MACRO rays"));
     }
-    // The real Vulkan shader compiler links each displaced receiver
-    // vertex/fragment permutation with the native HDR material ABI.
-    for(int q:{1,2})for(uint8_t mode:{2u,3u,4u})for(bool surface:{false,true}){
-        const std::string defs="#define NEMI_INST 1\n#define NORMALMAP 1\n#define NEMI_Q "+
-            std::to_string(q)+"\n"+(surface?"#define LUMAWEAVE_SURFACE 1\n":"#define LUMAWEAVE_MATERIAL 1\n");
-        auto fragment=defs+original,metal=defs+originalMsl;
-        NEMI_TEST_CHECK(injectCheckedMacroModelReceiverShaders(fragment,metal,mode));
-        gfx::vk::SpirvProgram receiver;
-        const bool ok=gfx::vk::compileProgram(defs+shaders::kModelVS,fragment,true,receiver);
-        if(!ok)std::fprintf(stderr,"%s\n",receiver.error.c_str());
-        NEMI_TEST_CHECK(ok);
+    for(int q:{1,2})for(int mode:{2,3,4})for(const auto what:{ModelVariant::Capture::Surface,ModelVariant::Capture::Material}){
+        ModelVariant v;v.normalMap=true;v.quality=q;v.macro.mode=mode;v.capture=what;
+        NEMI_TEST_CHECK(test::compiles(v,true,"MACRO receiver"));
     }
     glslang::FinalizeProcess();
     std::puts("MACRO analytic and displaced receiver GLSL compile fixtures completed");

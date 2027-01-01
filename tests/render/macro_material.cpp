@@ -1,32 +1,24 @@
+#include "ModelVariants.h"
 #include "engine/render/Macro.h"
 #include "engine/render/MacroNormalBake.h"
 #include "engine/render/MacroResidentNormalBake.h"
 #include "engine/render/MacroReliefGpu.h"
 #include "engine/render/MacroProjectedDetail.h"
-#include "engine/render/MacroParticleMixShaders.h"
-#include "engine/render/ModelShaders.h"
-#include "engine/render/SubsurfaceShaders.h"
-#include "engine/render/MacroCompositeShaders.h"
-#include "engine/render/MacroSedimentSampling.h"
 #include "engine/render/MacroFocus.h"
 #include "engine/render/MacroMaterialAuthoring.h"
 #include "engine/render/MacroSurfaceGraph.h"
-#include "engine/render/MacroSurfaceRayGpu.h"
 #include "engine/render/MacroSurfaceRayPlanarReplay.h"
 #include "engine/render/MacroSurfaceRayTriangleReplay.h"
-#include "engine/render/PrismaMacroPlanarResolveShaders.h"
-#include "engine/render/PrismaMacroTriangleResolveShaders.h"
-#include "engine/render/PrismaMacroTriangleLargeResolveShaders.h"
+#include "engine/render/MacroHistoryProgram.h"
+#include "engine/render/MacroSurfaceRayPlanarResolve.h"
+#include "engine/render/MacroSurfaceRayTriangleLargeResolve.h"
 #include "engine/render/MacroSurfaceRayVirtualPage.h"
-#include "engine/render/PrismaMacroTriangleVirtualResolveShaders.h"
 #include "MacroRendererTestScene.h"
 #include "MacroSurfaceRayPairFixture.h"
-#include "engine/render/MacroSurfaceRayModelShaders.h"
-#include "engine/render/MacroTileModelShaders.h"
-#include "engine/render/PrismaMacroReceiverShaders.h"
+#include "engine/render/MacroSurfaceRaySources.h"
+#include "engine/render/MacroTileModel.h"
 #include "engine/render/MacroSurfaceRayRasterBudget.h"
 #include "engine/render/MacroSelectedCommands.h"
-#include "engine/render/ModelShaders.h"
 #include "engine/render/graph/TextureGraphTemplates.h"
 #include "engine/render/graph/TextureGraphGpu.h"
 #include "engine/render/ModelMerge.h"
@@ -91,11 +83,11 @@ static void testMacroFocus(){
     }
     NEMI_TEST_CHECK(std::abs(macroFarDefocus(.102f,.05f,.004f,.05f)-.5f)<.0001f);
     NEMI_TEST_CHECK(macroFarDefocus(10.f,.05f,.004f,.05f)>.99f);
-    MacroFocusFrame defaultFrame{3,.012f,2.f,false,true};
+    MacroFocusFrame defaultFrame{.012f,2.f,3,false,true};
     const auto closeDefault=planMacroFocus(defaultFrame,defaults,.0001f,65.f);
     NEMI_TEST_CHECK(closeDefault.valid&&closeDefault.referenceRadiusPixels>1.f);
     NEMI_TEST_CHECK(macroFocusAtDistance(closeDefault,2.f).radiusPixels==0.f);
-    MacroFocusFrame frame{0,1.f,50.f,true,true};
+    MacroFocusFrame frame{1.f,50.f,0,true,true};
     MacroFocusSettings settings;
     NEMI_TEST_CHECK(!planMacroFocus(frame,settings,-200.f,1000.f).valid);
     float previousRadius=0.f;
@@ -300,43 +292,36 @@ static void testProjectedDetail(){
 }
 
 static void testThinMacroShaderComposition(){
-    // Exercise the real paired injection anchors, not isolated snippets.
-    using Inject = bool(*)(std::string&,std::string&);
-    const Inject modes[]={injectAppearanceShaders,injectAnalyticShaders,
-                          injectHeightReliefShaders,injectCompositeReliefShaders};
-    for(size_t i=0;i<4;++i){
-        std::string g=shaders::kModelFS,m=shaders::kModelMSL;
-        NEMI_TEST_CHECK(subsurface::injectGlsl(g)&&subsurface::injectMsl(m));
-        NEMI_TEST_CHECK(modes[i](g,m));
-        NEMI_TEST_CHECK(injectSedimentSampling(g,m));
-        NEMI_TEST_CHECK(g.find("textureGrad(t,p,x,y)")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("t.sample(smp,p,gradient2d(x,y))")!=std::string::npos);
-        NEMI_TEST_CHECK(g.find("NemiSss sss =")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("NemiSss sss =")!=std::string::npos);
-        if(i>0){
-            NEMI_TEST_CHECK(g.find("sssT = m_sss4.y > 1.5 ? textureGrad")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("sssT = m.sss4.y > 1.5f ? tex2.sample(s2, macroHit.uv, gradient2d")!=std::string::npos);
-            NEMI_TEST_CHECK(g.find("gl_FragDepth = macroHit.depth")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("fragment MacroAnalyticOut fs_main(")!=std::string::npos);
+    // Thin materials with sediment in all modes: light goes through them where the ray met them.
+    for(int mode=1;mode<=4;++mode){
+        ModelVariant v;v.normalMap=true;v.subsurface=true;v.macro.mode=mode;v.macro.sediment=true;
+        const auto s=test::chosen(v);
+        auto plain=v;plain.macro.sediment=false;
+        const auto without=test::chosen(plain);
+        for(const bool metal:{false,true}){
+            const auto& text=metal?s.metal:s.fragment;
+            NEMI_TEST_CHECK(test::has(text,"sediment")&&text!=(metal?without.metal:without.fragment));
+            NEMI_TEST_CHECK(test::has(text,metal?"gradient2d(":"textureGrad("));
+            NEMI_TEST_CHECK(test::has(text," = way_through("));
         }
+        NEMI_TEST_CHECK(test::has(s.fragment,"gl_FragDepth = ")==(mode>1)&&test::has(s.metal,"[[depth(any)]]")==(mode>1));
+        NEMI_TEST_CHECK(test::compilesHere(v,true));
     }
 }
 
 static void testParticleLayoutSpecialization(){
-    for(unsigned side : {1u,2u}){
-        std::string v=shaders::kModelVS,g=shaders::kModelFS,m=shaders::kModelMSL;
-        NEMI_TEST_CHECK(injectCompositeReliefShaders(g,m));
-        const unsigned native=side==1?10:3;
-        auto glVertex=v,glFragment=g;
-        NEMI_TEST_CHECK(injectParticleMix(v,g,m,side,4,4,native,10));
-        NEMI_TEST_CHECK(injectParticleMixGlsl(glVertex,glFragment,side,4,4,native,10));
-        NEMI_TEST_CHECK(glVertex==v&&glFragment==g);
-        NEMI_TEST_CHECK(g.find("uvec4(macro_keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
-        NEMI_TEST_CHECK(m.find("uint4(macroAppearance.keys.xyz,"+std::to_string(native)+"u)")!=std::string::npos);
-        if(side==2){
-            NEMI_TEST_CHECK(g.find("uvec4(pm_keys.xyz,10u)")!=std::string::npos);
-            NEMI_TEST_CHECK(m.find("uint4(owner.keys.xyz,10u)")!=std::string::npos);
-        }
+    // Each side of an edge is made for one kind of grain, so that neither has the shapes of the other.
+    for(int side:{1,2}){
+        ModelVariant v;v.normalMap=true;
+        v.macro={.mode=4,.side=side,.owner=4,.kind=side==1?10:3,.ownerKind=10};
+        const auto defines=modelDefines(v);
+        NEMI_TEST_CHECK(test::has(defines,"#define NEMI_MACRO_KIND "+std::to_string(v.macro.kind)+"\n")&&test::has(defines,"#define NEMI_MACRO_OWNER_KIND 10\n"));
+        const auto s=test::chosen(v);
+        NEMI_TEST_CHECK(test::has(s.fragment,"uint(NEMI_MACRO_KIND)")&&test::has(s.metal,"uint(NEMI_MACRO_KIND)"));
+        // The grains of the owner are in the uniforms and the textures of the edge.
+        NEMI_TEST_CHECK(test::has(s.fragment,"uint(NEMI_MACRO_OWNER_KIND)")==(side==2)&&test::has(s.metal,"uint(NEMI_MACRO_OWNER_KIND)"));
+        NEMI_TEST_CHECK(test::has(s.fragment,"uniform U4 {")==(side==2)&&test::has(s.fragment,"sampler2D tex7;")==(side==2)&&test::has(s.fragment,"sampler2D tex15;")==(side==2));
+        NEMI_TEST_CHECK(test::compilesHere(v,true));
     }
 }
 
@@ -410,7 +395,7 @@ static void testSurfaceGraph(){
     const auto fused=tg::gpu::compile(p,p.outputs.at("normal"),64);
     const auto plan=tg::gpu::plan(p,p.outputs.at("normal"),64);
     const auto materialized=tg::gpu::compileMaterializedNode(p,p.outputs.at("normal"),64);
-    NEMI_TEST_CHECK(fused.msl.find("mgMorph")!=std::string::npos&&fused.glsl.find("vec2")!=std::string::npos);
+    NEMI_TEST_CHECK(fused.msl.find("morph(")!=std::string::npos&&fused.glsl.find("vec2")!=std::string::npos);
     NEMI_TEST_CHECK(plan.twoPass&&plan.second.msl.find("float kx=")!=std::string::npos&&
            materialized.msl.find("float kx=")!=std::string::npos);
     MaterialProfile authored;NEMI_TEST_CHECK(parseMaterialProfile(profile,0,authored,&error));
@@ -592,9 +577,6 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     NEMI_TEST_CHECK(budget.cap==512&&!budget.observe(113,5.,113,122,16.)&&budget.cap==512);
     budget.encoded();NEMI_TEST_CHECK(budget.ordinal==1);
     NEMI_TEST_CHECK(!budget.observe(114,5.,114,114,20.)&&budget.cap==2048&&budget.ordinal==0);
-    std::vector<std::string> pairFields;appendSurfaceRayPlanarResolveFields(pairFields);
-    NEMI_TEST_CHECK(pairFields.size()*16u==sizeof(SurfaceRayPlanarResolveUniforms)&&
-        pairFields.front()=="pairGate"&&pairFields.back()=="pairPreviousI3");
     auto badRows=mappings;badRows[0].previousProjection[0]+=.01f;
     SurfaceRayPlanarResolvePlan rejected;
     NEMI_TEST_CHECK(!makeSurfaceRayPlanarResolvePlan(currentTable,previousTable,badRows,96,96,rejected));
@@ -663,36 +645,18 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     NEMI_TEST_CHECK(applySurfaceRayPlanarResolveSchedule(firstPlan,96,96,8192,2,true)&&
         applySurfaceRayPlanarResolveSchedule(otherPlan,96,96,8192,2,true)&&
         firstPlan.sites==otherPlan.sites&&firstPlan.uniforms.n.w==otherPlan.uniforms.n.w);
-    std::vector<std::string> dualFields;appendSurfaceRayPlanarResolveFields(dualFields);
-    appendSurfaceRayPlanarResolveFields(dualFields,true);
-    NEMI_TEST_CHECK(dualFields.size()==54&&dualFields[27]=="pair2Gate"&&dualFields.back()=="pair2PreviousI3");
-    const auto secondGraph=prisma::macroPlanarSecondGraph(program);
-    const auto secondHelpers=prisma::macroPlanarSecondSymbols(prisma::kMacroPlanarResolveHelpers);
-    const auto dualBody=prisma::macroPlanarReceiverResolveBody(true);
-    NEMI_TEST_CHECK(!secondGraph.empty()&&secondGraph.find("mp2_srTrace(")!=std::string::npos&&
-        secondGraph.find("struct mp2_SurfaceRayShaderResult")!=std::string::npos&&
-        secondGraph.find("float mgFract(")==std::string::npos&&
-        secondHelpers.find("mp2_srReintersect(")!=std::string::npos&&
-        dualBody.find("else if(graphPointHistory&&receiver.y==pair2Gate.x")!=std::string::npos&&
-        dualBody.find("keep=mp2_srPlanarReintersection(")!=std::string::npos&&
-        dualBody.find("pair2N.w")!=std::string::npos);
-    NEMI_TEST_CHECK(prisma::macroPlanarSecondSymbols("srTrace notsrTrace SrPlanarView pairGate otherPairGate",true)==
-        "mp2_srTrace notsrTrace mp2_SrPlanarView pair2Gate otherPairGate");
-    const auto pairedBody=prisma::macroPlanarReceiverResolveBody();
-    const std::string pairedHelpers=prisma::kMacroPlanarResolveHelpers;
-    NEMI_TEST_CHECK(!pairedBody.empty()&&pairedBody.find("linear%uint(pairGate.z)==0u")!=std::string::npos&&
-        pairedBody.find("receiver.w==pairMetric.z")!=std::string::npos&&
-        pairedBody.find("slot%stride==uint(pairN.w)-1u")!=std::string::npos&&
-        pairedBody.find("nativeGraphSample?nativeGraphPixel:floor(sampleS/inputPx.xy)")!=std::string::npos&&
-        pairedBody.find("graphRayHistory?FETCH1(priorStorage)")!=std::string::npos&&
-        pairedBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
-        pairedBody.find("keep=srPlanarReintersection(")!=std::string::npos&&
-        pairedBody.find("oldReceiver.w!=receiver.w")!=std::string::npos&&
-        pairedBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
-        pairedBody.find("float keep=graphRayHistory")==std::string::npos);
-    NEMI_TEST_CHECK(pairedHelpers.find("srReintersect(q.chart,q.toward,p.chart,p.toward)")!=std::string::npos&&
-        pairedHelpers.find("d.z==actual")!=std::string::npos&&
-        pairedHelpers.find("srPlanarRootDepth(b,p,pair.previous,priorDepth")!=std::string::npos);
+    // The rows of macro_history.fdg: 13 of the history, 5 for each owner, then these.
+    static_assert(sizeof(SurfaceRayPlanarResolveUniforms)==27u*16u&&sizeof(SurfaceRayTriangleResolveExtra)==13u*16u&&
+        sizeof(SurfaceRayTriangleLargeExtra)==161u*16u&&sizeof(ReceiverMotionMapping)==5u*16u);
+    const auto history=[&](size_t rows,int faces,const SurfaceRayProgram* second){
+        const auto texts=render::macro_history::texts({rows*16u,&program,second,faces});
+        for(const auto* text:{&texts.fragment,&texts.metal})
+            NEMI_TEST_CHECK(test::has(*text,"return rl")&&!test::has(*text,"/*relief")&&test::has(*text,"if(rl_graph==1){")==(second!=nullptr));
+        NEMI_TEST_CHECK(test::compilesHere(texts.vertex,texts.fragment));
+    };
+    history(200,0,nullptr);history(227,0,&program);history(213,2,nullptr);history(241,16,nullptr);history(201,128,nullptr);
+    const auto single=render::macro_history::texts({173u*16u}),storing=render::macro_history::storing(13u*16u);
+    NEMI_TEST_CHECK(test::compilesHere(single.vertex,single.fragment)&&test::compilesHere(storing.vertex,storing.fragment));
     SurfaceRayPlanarReplayView cv,pv;
     NEMI_TEST_CHECK(makeSurfaceRayPlanarReplayView(current,cv)&&makeSurfaceRayPlanarReplayView(previous,pv));
     SurfaceRayPlanarRasterQuery cq,pq;
@@ -797,19 +761,6 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
         const auto bounded=surfaceRayTriangleLargeSiteCap(cap,faces);
         NEMI_TEST_CHECK(bounded<=cap&&18u*faces*bounded<=maxSurfaceRayTriangleCompetitorTests);
     }
-    std::vector<std::string> largeFields;
-    prisma::appendMacroReceiverFields(largeFields,uint32_t(maxSurfaceRayTriangleLargeMappingRows));
-    appendSurfaceRayPlanarResolveFields(largeFields);appendSurfaceRayTriangleLargeFields(largeFields);
-    NEMI_TEST_CHECK((largeFields.size()+13u)*16u==3856u&&largeFields[39]=="receiverP7_3"&&
-        largeFields[67]=="triLargeCount"&&largeFields.back()=="triLarge15_N2");
-    const auto largeBody=prisma::macroTriangleLargeReceiverResolveBody();
-    const std::string largeHelpers=prisma::kMacroTriangleLargeResolveHelpers;
-    NEMI_TEST_CHECK(!largeBody.empty()&&largeBody.find("receiverKey7")!=std::string::npos&&
-        largeBody.find("receiverKey8")==std::string::npos&&largeBody.find("triFaces[15]=")!=std::string::npos&&
-        largeBody.find("keep=srTriangleLargeReintersection(")!=std::string::npos&&
-        largeHelpers.find("for(int i=0;i<16;++i)")!=std::string::npos&&
-        largeHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
-        largeHelpers.find("srPlanarQuery(")==std::string::npos);
     // Stage 20P4c: complete actual 128-face metric grid, not duplicated
     // synthetic faces; default legacy capture still rejects this size.
     Model virtualGrid;virtualGrid.meshes.emplace_back();
@@ -838,24 +789,6 @@ static void testSurfaceRayPlanarReplay(const SurfaceRayProgram& program){
     NEMI_TEST_CHECK(!makeSurfaceRayTriangleResolvePlan(virtualCurrent,virtualPrevious,foldedRows,96,96,virtualPlan,maxSurfaceRayTriangleLargeFaces));
     NEMI_TEST_CHECK(makeSurfaceRayTriangleResolvePlan(virtualCurrent,virtualPrevious,foldedRows,96,96,virtualPlan,maxSurfaceRayVirtualFaces)&&
         virtualPlan.patch==virtualProof.get());
-    const auto virtualBody=prisma::macroTriangleVirtualReceiverResolveBody();
-    const std::string virtualHelpers=prisma::kMacroTriangleVirtualResolveHelpers;
-    NEMI_TEST_CHECK(!virtualBody.empty()&&virtualBody.find("keep=srVirtualReintersection(ca,cb,tex7,triVirtualInfo")!=std::string::npos&&
-        virtualHelpers.find("for(int visit=0;visit<64;++visit)")!=std::string::npos&&
-        virtualHelpers.find("++leafVisits>16")!=std::string::npos&&virtualHelpers.find("if(node!=nodes)")!=std::string::npos&&
-        virtualHelpers.find("reserve+slack+0.0000001<0.00005")!=std::string::npos&&
-        virtualHelpers.find("if(p.face!=q.face)return false")!=std::string::npos);
-    std::vector<std::string> triangleFields;appendSurfaceRayPlanarResolveFields(triangleFields);
-    appendSurfaceRayTriangleResolveFields(triangleFields);
-    NEMI_TEST_CHECK(triangleFields.size()==40&&triangleFields[27]=="triFirstN0"&&triangleFields.back()=="triSecondN2");
-    const auto triangleBody=prisma::macroTriangleReceiverResolveBody();
-    const std::string triangleHelpers=prisma::kMacroTriangleResolveHelpers;
-    NEMI_TEST_CHECK(!triangleBody.empty()&&triangleBody.find("keep=srTriangleReintersection(")!=std::string::npos&&
-        triangleBody.find("keep=srPlanarReintersection(")==std::string::npos&&
-        triangleBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
-        triangleHelpers.find("x.x+y.x!=1.0")!=std::string::npos&&
-        triangleHelpers.find("if(p.face!=q.face)return false")!=std::string::npos&&
-        triangleHelpers.find("q.reserve+hit.normal.w+0.0000001")!=std::string::npos);
     // Stage 20P5b: immutable logical node identity survives an actual
     // sidecar range relocation; never author an exact-grid or approximate
     // history row from it. A different patch owner is not a match.
@@ -986,56 +919,20 @@ static void testSurfaceRayProgram(){
     auto sourceVariant=cache.acquire(*p);
     NEMI_TEST_CHECK(sourceVariant&&other->specializationKey()==p->specializationKey()&&
            cache.acquire(*other)==sourceVariant&&cache.size()==1);
-    std::string rasterG=shaders::kModelFS,rasterM=shaders::kModelMSL;
-    NEMI_TEST_CHECK(injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant));
-    {
-        std::string glOnly=shaders::kModelFS;
-        NEMI_TEST_CHECK(injectSurfaceRayModelGlsl(glOnly,*sourceVariant));
-        NEMI_TEST_CHECK(glOnly==rasterG);
+    // The graph is in the model shader with the baked heights: these are drawn where its ray is not sure, and in the band where both show.
+    ModelVariant raster;raster.normalMap=true;raster.macro={.mode=3,.graph=true};
+    raster.rayGlsl=&sourceVariant->glsl;raster.rayMetal=&sourceVariant->msl;
+    for(const auto tile:{TileModelPass::None,TileModelPass::NativeCentre,TileModelPass::Candidate}){
+        raster.macro.tile=int(tile);
+        const auto s=test::chosen(raster);
+        for(const auto* text:{&s.fragment,&s.metal}){
+            NEMI_TEST_CHECK(test::has(*text," = trace_both(")&&test::has(*text," = trace_graph(")&&test::has(*text," = trace_height("));
+            NEMI_TEST_CHECK(test::has(*text," = trace(")&&test::has(*text," = shows(")&&test::has(*text,"return rl"));
+            NEMI_TEST_CHECK(!test::has(*text,"/*relief"));
+        }
+        NEMI_TEST_CHECK(test::has(s.fragment,"gl_FragDepth = ")&&test::has(s.metal,"[[depth(any)]]"));
+        NEMI_TEST_CHECK(test::compilesHere(raster,true));
     }
-    NEMI_TEST_CHECK(rasterG.find("gl_FragDepth = macroHit.depth;")!=std::string::npos&&
-           rasterM.find("macroDepth = macroHit.depth;")!=std::string::npos&&
-           rasterG.find("if(graphRay.hit.y==2.0f)")!=std::string::npos&&
-           rasterG.find("macroTraceBakedHeight(")!=std::string::npos&&
-           rasterM.find("macroTraceSurfaceGraph(")!=std::string::npos&&
-           rasterG.find("if(weight>=1.0f)return graph;")!=std::string::npos&&
-           rasterM.find("if(!(weight>0.0f)||!baked.traceComplete")!=std::string::npos&&
-           rasterG.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
-           rasterM.find("if(macroHit.surfaceGraphWeight>=1.0f)n=macroHit.normal;")!=std::string::npos&&
-           rasterG.find("macroHeightTexel(heightTex")!=std::string::npos);
-    // Graph metadata is only tagged in the opt-in native-centre U7 route.
-    // Candidate/local tile ABI is unchanged. Generated PRISMA shader must
-    // use the disjoint tag and strict native depth, not a tolerant tap.
-    std::string nativeV=shaders::kModelVS,nativeG=rasterG,nativeM=rasterM;
-    NEMI_TEST_CHECK(injectTileModelShaders(nativeV,nativeG,nativeM,TileModelPass::NativeCentre,3));
-    NEMI_TEST_CHECK(nativeG.find("macroTileOwner.w==1.0 && macroHit.hit")!=std::string::npos&&
-           nativeM.find("macroTileState=3.0f")!=std::string::npos&&
-           nativeG.find("macroTileOwner.w==2.0 && macroHit.hit")!=std::string::npos&&
-           nativeM.find("macroTileState=4.0f")!=std::string::npos);
-    const auto receiverBody=prisma::macroReceiverResolveBody();
-    const std::string pointHelpers=prisma::kMacroReceiverHelpers;
-    NEMI_TEST_CHECK(pointHelpers.find("vec4 terms=abs(a*clip.x)+abs(b*clip.y)+abs(c*clip.z)+abs(d)")!=std::string::npos&&
-           pointHelpers.find("2.0*(now.w+old.w)+max(cl.w,ch.w)+max(ol.w,oh.w)")!=std::string::npos);
-    NEMI_TEST_CHECK(!receiverBody.empty()&&receiverBody.find("jitteredFrame?(graphPointHistory&&nativeGraphSample&&receiver.w==4.0")!=std::string::npos&&
-           receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,depth)")!=std::string::npos&&
-           receiverBody.find("graphGridHistory?floor(sampleS/inputPx.xy)+prev.xy")!=std::string::npos&&
-           receiverBody.find("macroReceiverPointAgrees(")!=std::string::npos&&
-           receiverBody.find("macroReceiverDepthAgrees(oldReceiver.x,expected)")!=std::string::npos&&
-           receiverBody.find("graphPointHistory?floor(pixel+vec2(0.5))")!=std::string::npos&&
-           receiverBody.find("graphPointHistory?prev.xy/prev.w*0.5+0.5")!=std::string::npos&&
-           receiverBody.find("macroReceiverNativeJitterPhase(jitter.zw,px.xy)")!=std::string::npos&&
-           receiverBody.find("nativeGraphPixel.x==stableGraphPixel.x")!=std::string::npos&&
-           receiverBody.find("FETCH0(macroReceiverStoragePixel(nativeGraphPixel")!=std::string::npos&&
-           receiverBody.find("FETCH5(macroReceiverStoragePixel(nativeGraphPixel")!=std::string::npos&&
-           receiverBody.find("priorStorage=macroReceiverStoragePixel(base,px.xy,px.z)")!=std::string::npos&&
-           receiverBody.find("graphRayHistory?FETCH1(priorStorage)")!=std::string::npos&&
-           receiverBody.find("graphRayHistory?FETCH6(priorStorage)")!=std::string::npos&&
-           prisma::macroReceiverStoreBody().find("receiver.w!=4.0||nativeGraphSample")!=std::string::npos&&
-           receiverBody.find("graphPointHistory?0.25:0.98")!=std::string::npos&&
-           receiverBody.find("if(graphRayHistory&&(x!=0||y!=0))continue;")!=std::string::npos);
-    const auto stableG=rasterG,stableM=rasterM;
-    NEMI_TEST_CHECK(!injectSurfaceRayModelShaders(rasterG,rasterM,*sourceVariant)&&
-           rasterG==stableG&&rasterM==stableM);
     for(size_t i=0;i<maxSurfaceRaySourceVariants*2;++i){
         auto changedGraph=graph;
         changedGraph.member("nodes").at(0).member("properties").set("seed",Json::number(int64_t(100+i)));
@@ -1202,20 +1099,6 @@ static void testSurfaceRayProgram(){
     NEMI_TEST_CHECK(reintersectSurfaceRayPair(*p,grainPair).status()==SurfaceRayPairStatus::Match);
     grainPair.previous.chart.x+=1.f;
     NEMI_TEST_CHECK(reintersectSurfaceRayPair(*p,grainPair).status()!=SurfaceRayPairStatus::Match);
-    const auto pairSource=compileSurfaceRayPairCompute(*p,2);
-    NEMI_TEST_CHECK(pairSource.msl.find("srReintersect(")!=std::string::npos&&
-           pairSource.glsl.find("vec3 delta=vec3((b.x-a.x)")!=std::string::npos&&
-           pairSource.glsl.find("binding=13")!=std::string::npos&&
-           pairSource.msl.find("results[b+4u]=r.match")!=std::string::npos);
-    bool pairRefused=false;
-    try{(void)compileSurfaceRayPairCompute(*p,maxSurfaceRayPairBatch+1);}
-    catch(const std::invalid_argument&){pairRefused=true;}
-    NEMI_TEST_CHECK(pairRefused);
-    const auto source=compileSurfaceRayCompute(*p,7);
-    NEMI_TEST_CHECK(source.msl.find("srTrace")!=std::string::npos&&source.msl.find("mgMorphField")!=std::string::npos);
-    NEMI_TEST_CHECK(source.glsl.find("vec2 srField")!=std::string::npos&&source.glsl.find("binding=13")!=std::string::npos);
-    NEMI_TEST_CHECK(source.msl.find("texture2d")==std::string::npos&&source.glsl.find("sampler2D")==std::string::npos);
-    bool refused=false;try{(void)compileSurfaceRayCompute(*p,maxSurfaceRayBatch+1);}catch(const std::invalid_argument&){refused=true;}NEMI_TEST_CHECK(refused);
 }
 
 int main(){
@@ -1360,8 +1243,6 @@ int main(){
         auto kind=static_cast<MicrostructurePreset>(i);
         auto preset=microstructurePreset(kind);
         NEMI_TEST_CHECK(validMaterialProfile(preset));
-        MicrostructurePreset parsed{};
-        NEMI_TEST_CHECK(parseMicrostructurePreset(microstructurePresetName(kind),parsed)&&parsed==kind);
         if(preset.mode==MaterialMode::Granular)
             NEMI_TEST_CHECK(analyticSurfaceEnabled(preset));
     }

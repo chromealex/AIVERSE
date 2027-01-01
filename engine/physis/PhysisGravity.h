@@ -25,81 +25,65 @@ struct GravityField {
     bool enabled = true;
 };
 
+// Gravity fields as the lists of numbers that winds.fdg reads.
+struct GravityRows {
+    std::vector<Real> fields;
+    std::vector<std::int32_t> words;
+    std::vector<std::uint64_t> ids;
+    GravitySettings settings{};
+
+    void add(Entity entity, const GravityField& f) {
+        if (!f.enabled) return;
+        fields.insert(fields.end(), {f.center.x, f.center.y, f.center.z, f.radiusMeters, f.acceleration.x, f.acceleration.y, f.acceleration.z, f.radialMagnitude});
+        words.insert(words.end(), {std::int32_t(f.mode), f.priority, f.overrideBaseline ? 1 : 0});
+        ids.push_back(entity.packed());
+    }
+    fledge::GravityFields<Real> view() const { return {fields, words, ids, settings.baseline, settings.maxAcceleration}; }
+};
+
 // The sphere fades linearly to zero acceleration at its boundary.
 // For a global Uniform field (radius=0), no fade is applied.
 inline Real gravityWeight(const GravityField& field, Vec3 position) {
-    if (!field.enabled) return Real{};
-    if (field.mode == GravityMode::Uniform && field.radiusMeters == Real{})
-        return Real::fromInt(1);
-    return radialWeight(position - field.center, field.radiusMeters);
+    GravityRows rows;
+    rows.add({}, field);
+    return rows.ids.empty() ? Real{} : fledge::gravityShare(rows.view(), position);
 }
 
+// Point gravity is a bounded authored field, not a Newtonian N-body solver.
 inline Vec3 gravityContribution(const GravityField& field,
                                 Vec3 position, Real weight) {
-    if (weight <= Real{}) return Vec3{};
-    if (field.mode == GravityMode::Uniform)
-        return field.acceleration * weight;
-    if (field.mode != GravityMode::Attract && field.mode != GravityMode::Repel)
-        return Vec3{};
-    // Point gravity is a bounded authored field, not a Newtonian N-body
-    // solver. Normalize by radius *before* squaring, avoiding overflow when
-    // field/world coordinates span many kilometres.
-    if (field.radiusMeters <= Real{}) return Vec3{};
-    const Vec3 inward = (field.center - position) / field.radiusMeters;
-    const Real distance = inward.length();
-    if (distance <= Real{}) return Vec3{};
-    const Real strength = fxClamp(field.radialMagnitude,
-                                   Real{}, Real::fromInt(200)) * weight;
-    const Vec3 direction = field.mode == GravityMode::Attract ?
-        inward : inward * Real::fromInt(-1);
-    return direction / distance * strength;
+    GravityField on = field;
+    on.enabled = true;
+    GravityRows rows;
+    rows.add({}, on);
+    return fledge::gravityOf(rows.view(), position, weight);
+}
+
+inline GravityRows emptyGravityRows(const World& world) {
+    GravityRows rows;
+    if (const auto* settings = world.resourceConst<GravitySettings>()) rows.settings = *settings;
+    return rows;
+}
+inline GravityRows gravityRows(const World& world) {
+    GravityRows rows = emptyGravityRows(world);
+    world.eachExistingConst<GravityField>([&](Entity entity, const GravityField& field) { rows.add(entity, field); });
+    return rows;
+}
+inline Vec3 gravityAt(const GravityRows& rows, Vec3 position) {
+    Vec3 out{};
+    fledge::gravityAt<Real>(rows.view(), std::span(&position, 1), std::span(&out, 1));
+    return out;
 }
 
 // Deterministic field selection: strongest override priority wins; ties are
 // broken with the smallest generation-safe Entity ID (not ECS iteration order).
-// Additive fields are superimposed in fixed-point arithmetic.
+// Additive fields are superimposed.
 template<class FieldVisitor>
 inline Vec3 gravityAtWith(const World& world, Vec3 position, FieldVisitor&& visitFields) {
-    const GravitySettings defaults{};
-    const auto* settings = world.resourceConst<GravitySettings>();
-    const GravitySettings& config = settings ? *settings : defaults;
-    Vec3 additive{};
-    bool hasOverride = false;
-    std::int32_t selectedPriority = 0;
-    std::uint64_t selectedEntity = 0;
-    Vec3 overrideAcceleration{};
-    Real overrideWeight{};
-    visitFields([&](Entity e, const GravityField& field) {
-        if (!field.enabled) return;
-        const Real weight = gravityWeight(field, position);
-        if (weight <= Real{}) return;
-        const Vec3 contribution = gravityContribution(field, position, weight);
-        if (field.overrideBaseline) {
-            if (!hasOverride || field.priority > selectedPriority ||
-                (field.priority == selectedPriority && e.packed() < selectedEntity)) {
-                hasOverride = true;
-                selectedPriority = field.priority;
-                selectedEntity = e.packed();
-                overrideAcceleration = contribution;
-                overrideWeight = weight;
-            }
-        } else {
-            additive = additive + contribution;
-        }
-    });
-    const Real remain = hasOverride ?
-        Real::fromInt(1) - overrideWeight : Real::fromInt(1);
-    Vec3 result = config.baseline * remain + (hasOverride ? overrideAcceleration : Vec3{}) + additive;
-    const Real cap = fxClamp(config.maxAcceleration, Real::fromInt(1),
-                               Real::fromInt(200));
-    result.x = fxClamp(result.x, -cap, cap);
-    result.y = fxClamp(result.y, -cap, cap);
-    result.z = fxClamp(result.z, -cap, cap);
-    return result;
+    GravityRows rows = emptyGravityRows(world);
+    visitFields([&](Entity entity, const GravityField& field) { rows.add(entity, field); });
+    return gravityAt(rows, position);
 }
-inline Vec3 gravityAt(const World& world, Vec3 position) {
-    return gravityAtWith(world, position,
-        [&](auto&& callback) { world.eachExistingConst<GravityField>(callback); });
-}
+inline Vec3 gravityAt(const World& world, Vec3 position) { return gravityAt(gravityRows(world), position); }
 
 } // namespace nemi::physis

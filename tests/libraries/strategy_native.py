@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Execute ten libraries in a game-owned NativeModule, then repeat from relocated sources."""
 import json
-import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT=Path(__file__).resolve().parents[2]
+sys.path.insert(0,str(ROOT/"tests/build"))
+import exported_sources
 sys.path.insert(0,str(ROOT/'tools/libraries'))
 from gameplay import read_json
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools/pkg'))
@@ -39,21 +40,10 @@ def build(engine,content,dest):
 
 game=WORK/'original-game';project(game)
 build(ROOT,game,WORK/'build-external')
-body=(ROOT/'tools/nemibuild/main.cpp').read_text().split('void exportSources(',1)[1].split('// Native plugins',1)[0]
-match=re.search(r'for \(const char\* d : \{([^}]+)\}\)',body);assert match
 exported=WORK/'exported'
 if exported.exists():shutil.rmtree(exported)
 exported.mkdir()
-for directory in re.findall(r'"([^"]+)"',match.group(1)):shutil.copytree(ROOT/directory,exported/directory)
-shutil.copytree(ROOT/'apps/client',exported/'apps/client')
-# The single tool sources exportSources copies (the root CMakeLists adds their targets unconditionally).
-shutil.copytree(ROOT/'tools/migrate',exported/'tools/migrate')
-(exported/'tools/ecs').mkdir(parents=True)
-shutil.copy2(ROOT/'tools/ecs/check_ecs.py',exported/'tools/ecs/check_ecs.py')
-(exported/'tools/speech').mkdir(parents=True)
-shutil.copy2(ROOT/'tools/speech/say.cpp',exported/'tools/speech/say.cpp')
-shutil.copy2(ROOT/'CMakeLists.txt',exported/'CMakeLists.txt')
-shutil.copy2(ROOT/'LICENSE',exported/'LICENSE')   # exportSources copies it: the notices step reads it
+exported_sources.copy_to(exported)
 shutil.copytree(game/'native',exported/'native')
 content=WORK/'relocated-game'
 if content.exists():shutil.rmtree(content)

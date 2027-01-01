@@ -1,0 +1,2017 @@
+// The plan of a run of a neural network (neural_model.fdg): its operators as steps of the kernels in neural.fdg, with every
+// shape worked out, constants folded, an activation joined to the step before it, and a place in one memory for every tensor.
+//
+// Where a shape depends on numbers of the run, the plan stops and asks for them: who made it runs the steps so far and makes
+// the plan again with the answer among `Settings.answers`. A plan says at which step each answer must still be the same.
+//
+// GPU-TWIN: exempt (control code that runs once for a network; the kernels it orders have their twins).
+
+use encoding
+use math
+use neural
+use neural_model as net
+
+const MOST_AXES = 8
+const ALIGNED = 4 // places in both memories start at whole groups of 4 numbers
+
+// The functions of neural.apply that are named here.
+const IDENTITY = 0
+const ADD = 1
+const DIV = 4
+const DIV_INT = 5
+const EQUAL = 10
+const OR = 16
+const MOD = 17
+const WHERE = 18
+const MUL_ADD = 19
+const GELU = 24
+const GELU_TANH = 25
+const CLIP = 30
+const NOT = 39
+const TRUNC = 43
+
+const NOWHERE = 0
+const WEIGHTS = 1 // `id` counts from the start of the constants
+const MEMORY = 2 // `id` is a buffer
+const FOLDED = 3 // `id` counts from the start of `Planner.fold`
+
+value struct Place {
+	kind, id, offset: int
+}
+
+struct Step {
+	kernel, count: int
+	slots: [Place]
+	i: [int]
+	f: [f32]
+}
+
+// A tensor while the plan is made. The numbers of a constant are `data`, or those of the tensor with the number `tensor`.
+struct Held {
+	shape: [long]
+	whole, constant: bool
+	tensor, kind: int
+	data: [f64]
+	weight: int // where the constant stands among the weights, -1: not yet
+	buffer: int
+	bits: bool // `data` are ints that stand among the weights bit for bit
+	bytes: bool // numbers of a quantized tensor are 0 to 255, not -128 to 127
+}
+
+struct Buffer {
+	size, first, last: int // the first and the last step that uses it
+	used, starts, ends: bool // `starts`: filled before the run, `ends`: read after it
+	offset: int
+}
+
+struct Given {
+	name: str
+	shape: [long]
+}
+
+struct Settings {
+	shapes: [Given] // for inputs whose sizes are not known
+	other: long // any other size that is not known
+	fuse: bool
+	exact: bool // only operators that give the same bits on every machine
+	seed: long
+	answers: int // how many questions are answered
+	numbers: [f32] // the answers, one after the other
+}
+
+// `many` constants at `at`: of a tensor of the model, or, with tensor -1, of Plan.constants from `from` on.
+value struct Weights {
+	at, many, tensor, from: int
+}
+
+// Before step `step` the buffer must hold these numbers, else the plan does not fit the inputs.
+struct Guard {
+	step, buffer: int
+	values: [f32]
+}
+
+struct Port {
+	buffer: int // -1: a constant at `weight`
+	weight: int
+	whole: bool
+	shape: [long]
+}
+
+struct Plan {
+	steps: [Step]
+	buffers: [Buffer]
+	memory: int // numbers that the memory of the run holds
+	weights: [Weights]
+	constants: [int] // bit for bit
+	weight_count: int
+	inputs, outputs: [Port]
+	guards: [Guard]
+	folded, fused: int
+	products: long
+	asks: str // the tensor whose numbers are asked for, "": the plan is complete
+	asked: int // its buffer
+	many: int
+}
+
+struct Pending {
+	name: str
+	at: int
+}
+
+struct Planner {
+	m: net.Model
+	s: Settings
+	number: fn(int, int) -> f64 // the number at a place of a tensor
+	held: {str: Held}
+	uses: {str: int}
+	skipped: {int: bool}
+	folding: bool
+	fold: [f64]
+	pending: [Pending]
+	answer: int
+	plan: Plan
+}
+
+fn _short(shape: [long]) -> str = "["+join(map(shape, d => str(d)), ",")+"]"
+
+fn _axis(a: long, axes: int) -> int! {
+	let b = a<0 ? a+axes : a
+	if b<0||b>axes { fail("axis out of range") }
+	return int(b)
+}
+
+fn _strides(shape: [long]) -> [long] {
+	let out = array(len(shape), long(1))
+	var k: long = 1
+	for d in 0..len(shape) {
+		out[len(shape)-1-d] = k
+		k *= shape[len(shape)-1-d]
+	}
+	return out
+}
+
+fn _spread(a, b: [long]) -> [long]! {
+	let n = max(len(a), len(b))
+	let out: [long] = []
+	for i in 0..n {
+		let x: long = i<n-len(a) ? 1 : a[i-(n-len(a))]
+		let y: long = i<n-len(b) ? 1 : b[i-(n-len(b))]
+		if x!=y&&x!=1&&y!=1 { fail("shapes cannot broadcast") }
+		push(out, x==1 ? y : x)
+	}
+	return out
+}
+
+// Strides through `shape` while a loop goes over `out`, which is the shape after it was spread.
+fn _spread_strides(shape, out: [long]) -> [long] {
+	let list = array(len(out), long(0))
+	let own = _strides(shape)
+	let from = len(out)-len(shape)
+	for i in 0..len(shape) { list[from+i] = shape[i]==1 ? 0 : own[i] }
+	return list
+}
+
+fn _few_axes(shape: [long]) -> ! {
+	if len(shape)>MOST_AXES { fail($"rank {len(shape)} is above {MOST_AXES}") }
+}
+
+fn _same(a, b: [long]) -> bool = len(a)==len(b)&&all(range(0, len(a)), i => a[i]==b[i])
+fn _head(shape: [long], n: int) -> long = net.elements(shape[..n])
+fn _tail(shape: [long], n: int) -> long = net.elements(shape[n..])
+
+// ---- Operators
+
+fn _supported(op: str) -> bool = match op {
+	"Add"|"Sub"|"Mul"|"Div"|"Pow"|"Max"|"Min"|"Sum"|"Mean"|"PRelu"|"Equal"|"Less"|"Greater" => true
+	"LessOrEqual"|"GreaterOrEqual"|"And"|"Or"|"Mod"|"Where"|"Relu"|"LeakyRelu"|"Sigmoid"|"Tanh"|"Gelu" => true
+	"Elu"|"Selu"|"HardSigmoid"|"HardSwish"|"Clip"|"Sqrt"|"Exp"|"Log"|"Neg"|"Abs"|"Reciprocal"|"Erf" => true
+	"Softplus"|"Not"|"Floor"|"Ceil"|"Round"|"Sin"|"Cos"|"Atan"|"Sign"|"Mish"|"Softsign"|"Identity"|"Dropout" => true
+	"Cast"|"CastLike"|"BatchNormalization"|"InstanceNormalization"|"LayerNormalization"|"Softmax"|"LogSoftmax" => true
+	"Gemm"|"MatMul"|"Conv"|"ConvTranspose"|"MaxPool"|"AveragePool"|"LpPool"|"GlobalAveragePool" => true
+	"GlobalMaxPool"|"ReduceMean"|"ReduceSum"|"ReduceMax"|"ReduceMin"|"ReduceProd"|"ReduceSumSquare" => true
+	"ReduceL1"|"ReduceL2"|"ReduceLogSumExp"|"ArgMax"|"ArgMin"|"Reshape"|"Flatten"|"Squeeze"|"Unsqueeze" => true
+	"Transpose"|"Concat"|"Split"|"Slice"|"Gather"|"Expand"|"Tile"|"Pad"|"Resize"|"Upsample" => true
+	"DepthToSpace"|"SpaceToDepth"|"Shape"|"Size"|"Constant"|"ConstantOfShape"|"Range"|"LSTM"|"GRU" => true
+	"QuantizeLinear"|"DequantizeLinear"|"QLinearMatMul"|"QLinearConv"|"GatherElements"|"GatherND"|"ScatterND" => true
+	"CumSum"|"NonZero"|"STFT"|"RandomNormal"|"RandomNormalLike"|"RandomUniform"|"RandomUniformLike" => true
+	_ => false
+}
+
+// Whether every processor and GPU gives the same bits: whole numbers, comparisons and moves of data. What is folded comes from
+// the machine that plans.
+fn _exact(n: net.Node) -> bool = match n.op {
+	"QuantizeLinear"|"DequantizeLinear"|"QLinearMatMul"|"QLinearConv"|"Reshape"|"Flatten"|"Squeeze"|"Unsqueeze" => true
+	"Transpose"|"Concat"|"Split"|"Slice"|"Gather"|"Expand"|"Tile"|"DepthToSpace"|"SpaceToDepth"|"Identity" => true
+	"Dropout"|"Cast"|"ArgMax"|"ArgMin"|"Relu"|"Clip"|"Max"|"Min"|"Equal"|"Less"|"Greater"|"LessOrEqual" => true
+	"GreaterOrEqual"|"And"|"Or"|"Not"|"Where"|"Neg"|"Abs"|"Sign"|"Floor"|"Ceil"|"Round"|"MaxPool" => true
+	"GlobalMaxPool"|"ReduceMax"|"ReduceMin"|"Pad"|"Shape"|"Size"|"Constant"|"ConstantOfShape"|"Range" => true
+	"GatherElements"|"GatherND"|"NonZero" => true
+	"ScatterND" => contains(["none", "max", "min"], net.text_of(n, "reduction", "none"))
+	_ => false
+}
+
+// The function of an operator of two and more inputs, -1: it is none.
+fn _of_two(op: str) -> int = match op {
+	"Add"|"Sum" => 1
+	"Sub" => 2
+	"Mul" => 3
+	"Div" => 4
+	"Pow" => 6
+	"Max" => 7
+	"Min" => 8
+	"PRelu" => 9
+	"Equal" => 10
+	"Less" => 11
+	"Greater" => 12
+	"LessOrEqual" => 13
+	"GreaterOrEqual" => 14
+	"And" => 15
+	"Or" => 16
+	"Mod" => 17
+	_ => -1
+}
+
+fn _of_one(op: str) -> int = match op {
+	"Relu" => 20
+	"Sigmoid" => 22
+	"Tanh" => 23
+	"HardSwish" => 29
+	"Sqrt" => 31
+	"Exp" => 32
+	"Log" => 33
+	"Neg" => 34
+	"Abs" => 35
+	"Reciprocal" => 36
+	"Erf" => 37
+	"Softplus" => 38
+	"Not" => NOT
+	"Floor" => 40
+	"Ceil" => 41
+	"Round" => 42
+	"Sin" => 44
+	"Cos" => 45
+	"Sign" => 46
+	"Mish" => 47
+	"Softsign" => 48
+	"Atan" => 49
+	_ => -1
+}
+
+// ---- Tensors and their places
+
+fn _held(shape: [long], whole: bool) -> Held {
+	return Held { shape, whole, constant: false, tensor: -1, kind: 0, data: [], weight: -1, buffer: -1, bits: false, bytes: false }
+}
+
+fn _again(h: Held) -> Held {
+	return Held { shape: h.shape, whole: h.whole, constant: h.constant, tensor: h.tensor, kind: h.kind, data: h.data, weight: h.weight, buffer: h.buffer, bits: h.bits, bytes: h.bytes }
+}
+
+fn _val(p: Planner, name: str) -> Held! {
+	if !has(p.held, name) { fail($"input '{name}' is not defined before use") }
+	return p.held[name]
+}
+
+fn _shape(p: Planner, name: str) -> [long]! = copy(_val(p, name)?.shape)
+fn _whole(p: Planner, name: str) -> bool! = _val(p, name)?.whole
+fn _number(p: Planner, h: Held, i: int) -> f64 = h.tensor>=0 ? p.number(h.tensor, i) : h.data[i]
+
+fn _buffer(p: Planner, size: long) -> int {
+	push(p.plan.buffers, Buffer { size: int(max(size, 1)), first: 0, last: 0, used: false, starts: false, ends: false, offset: 0 })
+	return len(p.plan.buffers)-1
+}
+
+fn _float_bits(x: f64) -> int = int(long(encoding.f32_bits(x))<<32>>32)
+
+// Where a constant stands among the weights.
+fn _weight(p: Planner, h: Held) -> int {
+	if h.weight>=0 { return h.weight }
+	let plan = p.plan
+	let n = int(net.elements(h.shape))
+	h.weight = (plan.weight_count+ALIGNED-1)/ALIGNED*ALIGNED
+	plan.weight_count = h.weight+max(n, 1)
+	if n==0 { return h.weight }
+	push(plan.weights, Weights { at: h.weight, many: n, tensor: h.tensor, from: len(plan.constants) })
+	if h.tensor<0 {
+		for x in h.data { push(plan.constants, h.bits ? int(x) : _float_bits(x)) }
+	}
+	return h.weight
+}
+
+fn _in(p: Planner, name: str) -> Place! {
+	let h = _val(p, name)?
+	if p.folding {
+		if !h.constant { fail("internal: folding a runtime value") }
+		// What this node made itself is still in the memory of the fold.
+		for q in p.pending {
+			if q.name==name { return Place { kind: FOLDED, id: q.at, offset: 0 } }
+		}
+		let at = len(p.fold)
+		let n = int(net.elements(h.shape))
+		for i in 0..n { push(p.fold, _number(p, h, i)) }
+		if n==0 { push(p.fold, 0.0) }
+		return Place { kind: FOLDED, id: at, offset: 0 }
+	}
+	if h.constant { return Place { kind: WEIGHTS, id: _weight(p, h), offset: 0 } }
+	return Place { kind: MEMORY, id: h.buffer, offset: 0 }
+}
+
+fn _scratch(p: Planner, size: long) -> Place {
+	if !p.folding { return Place { kind: MEMORY, id: _buffer(p, size), offset: 0 } }
+	let at = len(p.fold)
+	for _ in 0..max(size, 1) { push(p.fold, 0.0) }
+	return Place { kind: FOLDED, id: at, offset: 0 }
+}
+
+fn _moved(q: Place, by: int) -> Place = Place { kind: q.kind, id: q.id, offset: q.offset+by }
+
+// Makes the output `name`; gives where to write it.
+fn _out(p: Planner, name: str, shape: [long], whole: bool) -> Place! {
+	if any(shape, d => d<0) { fail("negative dimension in "+_short(shape)) }
+	let q = _scratch(p, net.elements(shape))
+	let h = _held(shape, whole)
+	if p.folding {
+		h.constant = true
+		push(p.pending, Pending { name, at: q.id })
+	} else { h.buffer = q.id }
+	p.held[name] = h
+	return q
+}
+
+// An output that is the input with another shape.
+fn _alias(p: Planner, name, input: str, shape: [long]) -> ! {
+	let h = _again(_val(p, input)?)
+	if net.elements(h.shape)!=net.elements(shape) { fail($"element count changes from {_short(h.shape)} to {_short(shape)}") }
+	h.shape = shape
+	p.held[name] = h
+}
+
+fn _constant(p: Planner, name: str, shape: [long], data: [f64], whole: bool) {
+	let h = _held(shape, whole)
+	h.constant = true
+	h.data = data
+	p.held[name] = h
+}
+
+// Ints that stand among the weights bit for bit.
+fn _bits(p: Planner, name: str, list: [int]) {
+	_constant(p, name, [len(list)], map(list, x => f64(x)), true)
+	p.held[name].bits = true
+}
+
+fn _step(kernel: int, count: long) -> Step {
+	return Step { kernel, count: int(count), slots: array(8, Place { kind: NOWHERE, id: 0, offset: 0 }), i: array(64, 0), f: array(8, f32(0.0)) }
+}
+
+fn _emit(p: Planner, s: Step) {
+	if s.count==0 { return }
+	if p.folding {
+		let slots = map(s.slots, q => q.kind==FOLDED ? q.id+q.offset : 0)
+		neural.fold(neural.Step { w: p.fold, a: p.fold, bits: [], slot: slots, i: s.i, f: s.f }, s.kernel, s.count)
+		return
+	}
+	let now = len(p.plan.steps)
+	for q in s.slots {
+		if q.kind==MEMORY {
+			let b = p.plan.buffers[q.id]
+			if !b.used { b.first = now }
+			b.used = true
+			b.last = now
+		}
+	}
+	push(p.plan.steps, s)
+}
+
+fn _values(p: Planner, name: str) -> [f64]! {
+	let h = _val(p, name)?
+	if !h.constant { _ask(p, name, h)? }
+	return map(range(0, int(net.elements(h.shape))), i => _number(p, h, i))
+}
+
+fn _ints(p: Planner, name: str) -> [long]! {
+	// "To the end" is the largest long, which a float rounds up.
+	return map(_values(p, name)?, x => x>=9.2e18 ? 9223372036854775807 : x<=-9.2e18 ? -9223372036854775807-1 : long(math.round(x)))
+}
+
+// Numbers of the run that decide a shape. They are constants for the rest of the plan, and a guard keeps them so.
+fn _ask(p: Planner, name: str, h: Held) -> ! {
+	if h.buffer<0 { fail("internal: run-time value without storage") }
+	let plan = p.plan
+	let many = int(net.elements(h.shape))
+	if len(plan.guards)>=p.s.answers {
+		plan.asks = name
+		plan.asked = h.buffer
+		plan.many = many
+		fail("")
+	}
+	// A guarded buffer lives to the end, next to the outputs: the GPU reads both back together.
+	plan.buffers[h.buffer].ends = true
+	let values = p.s.numbers[p.answer..p.answer+many]
+	p.answer += many
+	push(plan.guards, Guard { step: len(plan.steps), buffer: h.buffer, values })
+	h.constant = true
+	h.data = map(values, x => f64(x))
+	h.buffer = -1
+}
+
+// ---- The plan
+
+fn _planner(m: net.Model, s: Settings, number: fn(int, int) -> f64) -> Planner {
+	let plan = Plan { steps: [], buffers: [], memory: 0, weights: [], constants: [], weight_count: 0, inputs: [], outputs: [], guards: [], folded: 0, fused: 0, products: 0, asks: "", asked: 0, many: 0 }
+	return Planner { m, s, number, held: {}, uses: {}, skipped: {}, folding: false, fold: [], pending: [], answer: 0, plan }
+}
+
+// `number(t, i)` is number i of the tensor whose `place` is t. An unfinished plan has `asks`.
+fn plan(m: net.Model, s: Settings, number: fn(int, int) -> f64) -> Plan! {
+	let p = _planner(m, s, number)
+	for t in m.tensors {
+		let h = _held(t.shape, net.whole(t.kind))
+		h.constant = true
+		h.tensor = t.place
+		h.kind = t.kind
+		p.held[t.name] = h
+	}
+	for i in m.inputs { _input(p, i)? }
+	_check(m, s)?
+	for n in m.nodes {
+		for name in n.inputs { p.uses[name] = get(p.uses, name, 0)+1 }
+	}
+	for o in m.outputs { p.uses[o.name] = get(p.uses, o.name, 0)+1 }
+	for k in 0..len(m.nodes) {
+		if has(p.skipped, k) { continue }
+		let n = m.nodes[k]
+		if let _ = _node(p, n, k) {} else e {
+			if p.plan.asks!=""||p.plan.many>0 {
+				_apart(p.plan)
+				return p.plan
+			}
+			fail($"{n.op} '{n.name!="" ? n.name : len(n.outputs)==0 ? "?" : n.outputs[0]}': {e}")
+		}
+	}
+	for o in m.outputs {
+		if !has(p.held, o.name) { fail($"graph output '{o.name}' is never produced") }
+		let h = p.held[o.name]
+		let port = Port { buffer: h.constant ? -1 : h.buffer, weight: h.constant ? _weight(p, h) : 0, whole: h.whole, shape: h.shape }
+		if !h.constant { p.plan.buffers[h.buffer].ends = true }
+		push(p.plan.outputs, port)
+	}
+	_arrange(p.plan)
+	return p.plan
+}
+
+fn _input(p: Planner, i: net.Port) -> ! {
+	var shape = copy(i.shape)
+	for g in p.s.shapes {
+		if g.name!=i.name { continue }
+		if len(shape)>0&&len(g.shape)!=len(shape) { fail($"input '{i.name}' has rank {len(shape)}, given {_short(g.shape)}") }
+		for d in 0..len(shape) {
+			if shape[d]>=0&&shape[d]!=g.shape[d] { fail($"input '{i.name}' dimension {d} is fixed to {shape[d]}") }
+		}
+		shape = copy(g.shape)
+	}
+	for d in 0..len(shape) {
+		if shape[d]<0 { shape[d] = p.s.other }
+	}
+	let h = _held(shape, net.whole(i.kind))
+	h.buffer = _buffer(p, net.elements(shape))
+	// Inputs stay as they are between runs.
+	p.plan.buffers[h.buffer].starts = true
+	p.plan.buffers[h.buffer].ends = true
+	p.held[i.name] = h
+	push(p.plan.inputs, Port { buffer: h.buffer, weight: 0, whole: h.whole, shape })
+}
+
+// One message names every operator that is a problem.
+fn _check(m: net.Model, s: Settings) -> ! {
+	let unknown = unique(map(filter(m.nodes, n => !_supported(n.op)), n => n.op))
+	if len(unknown)>0 { fail("unsupported operators: "+join(unknown, ", ")) }
+	if !s.exact { return }
+	let loose = unique(map(filter(m.nodes, n => !_exact(n)), n => n.op))
+	if len(loose)>0 {
+		fail("deterministic mode accepts only bit-exact operators; quantize the model (tools/neural/train_policy.py --quantize) or remove: "+join(loose, ", "))
+	}
+}
+
+// Every buffer in a place of its own, so that the steps of a plan that asks can run one after the other over all its questions.
+fn _apart(plan: Plan) {
+	plan.memory = 0
+	for b in plan.buffers {
+		b.offset = plan.memory
+		plan.memory += _room(b.size)
+	}
+}
+
+fn _room(size: int) -> int = (size+ALIGNED-1)/ALIGNED*ALIGNED
+
+value struct Taken {
+	from, to: int
+}
+
+// Buffers share places when no step needs both. What a run gives comes first, so that the GPU reads back only the start of the
+// memory; then the largest buffers.
+fn _arrange(plan: Plan) {
+	let buffers = plan.buffers
+	let end = len(plan.steps)
+	for b in buffers {
+		if !b.used {
+			b.first = -1
+			b.last = -1
+		}
+		if b.starts { b.first = -1 }
+		if b.ends { b.last = end }
+	}
+	let order = range(0, len(buffers))
+	sort_by(order, (a, b) => _before(buffers[a], buffers[b]))
+	let placed: [int] = []
+	for id in order {
+		let b = buffers[id]
+		let need = _room(b.size)
+		let busy: [Taken] = []
+		for q in placed {
+			let o = buffers[q]
+			if o.first<=b.last&&b.first<=o.last { push(busy, Taken { from: o.offset, to: o.offset+_room(o.size) }) }
+		}
+		sort_by(busy, (x, y) => x.from!=y.from ? x.from<y.from : x.to<y.to)
+		var at = 0
+		for t in busy {
+			if at+need<=t.from { break }
+			at = max(at, t.to)
+		}
+		b.offset = at
+		plan.memory = max(plan.memory, at+need)
+		push(placed, id)
+	}
+	plan.memory = max(plan.memory, ALIGNED)
+}
+
+fn _before(a, b: Buffer) -> bool {
+	let given = a.ends&&!a.starts
+	if given!=(b.ends&&!b.starts) { return given }
+	return a.size>b.size
+}
+
+// ---- Nodes
+
+fn _node(p: Planner, n: net.Node, k: int) -> ! {
+	if n.op=="Constant" { return _constant_node(p, n) }
+	if n.op=="Shape" {
+		let shape = _shape(p, n.inputs[0])?
+		let r: long = len(shape)
+		let s = net.int_of(n, "start", 0)
+		let e = net.int_of(n, "end", r)
+		let from = min(max(s<0 ? s+r : s, 0), r)
+		let to = min(max(e<0 ? e+r : e, from), r)
+		_constant(p, n.outputs[0], [to-from], map(shape[int(from)..int(to)], d => f64(d)), true)
+		return
+	}
+	if n.op=="Size" {
+		_constant(p, n.outputs[0], [], [f64(net.elements(_shape(p, n.inputs[0])?))], true)
+		return
+	}
+	var constant = true
+	for i in 0..len(n.inputs) {
+		if net.given(n, i)&&!_val(p, n.inputs[i])?.constant { constant = false }
+	}
+	p.folding = constant
+	p.fold = []
+	p.pending = []
+	_operator(p, n, k)?
+	if p.folding {
+		for q in p.pending {
+			let h = p.held[q.name]
+			h.data = p.fold[q.at..q.at+int(net.elements(h.shape))]
+		}
+		p.plan.folded += 1
+	}
+	p.folding = false
+}
+
+fn _operator(p: Planner, n: net.Node, k: int) -> ! {
+	let two = _of_two(n.op)
+	if two>=0 { return _many(p, n, two) }
+	let one = _of_one(n.op)
+	let name = len(n.outputs)>0 ? n.outputs[0] : ""
+	let zero: f32 = 0.0
+	if one>=0 {
+		let whole = n.op=="Not"||_whole(p, n.inputs[0])?&&(n.op=="Neg"||n.op=="Abs"||n.op=="Sign")
+		return _pointwise(p, one, [n.inputs[0]], name, whole, zero, zero)
+	}
+	match n.op {
+		"Mean" => return _mean(p, n)
+		"LeakyRelu" => return _pointwise(p, 21, [n.inputs[0]], name, false, net.float_of(n, "alpha", 0.01), zero)
+		"Elu" => return _pointwise(p, 26, [n.inputs[0]], name, false, net.float_of(n, "alpha", 1.0), zero)
+		"Selu" => return _pointwise(p, 27, [n.inputs[0]], name, false, net.float_of(n, "alpha", 1.67326319217681884765625), net.float_of(n, "gamma", 1.05070102214813232421875))
+		"HardSigmoid" => return _pointwise(p, 28, [n.inputs[0]], name, false, net.float_of(n, "alpha", 0.2), net.float_of(n, "beta", 0.5))
+		"Gelu" => return _pointwise(p, _gelu(n), [n.inputs[0]], name, false, zero, zero)
+		"Clip" => return _clip(p, n)
+		"Where" => return _pointwise(p, WHERE, [n.inputs[0], n.inputs[1], n.inputs[2]], name, _whole(p, n.inputs[1])?, zero, zero)
+		"Identity"|"Dropout" => {
+			if n.op=="Dropout"&&len(n.outputs)>1&&n.outputs[1]!="" { fail("Dropout mask output is not supported") }
+			return _alias(p, name, n.inputs[0], _shape(p, n.inputs[0])?)
+		}
+		"Cast"|"CastLike" => return _cast(p, n)
+		"BatchNormalization" => return _batch_norm(p, n)
+		"InstanceNormalization" => return _instance_norm(p, n)
+		"LayerNormalization" => return _layer_norm(p, n)
+		"Softmax"|"LogSoftmax" => return _softmax(p, n)
+		"Gemm" => return _gemm(p, n, k)
+		"MatMul" => return _mat_mul(p, Product { a: n.inputs[0], b: n.inputs[1], c: "", turn_a: false, turn_b: false, alpha: 1.0, beta: 0.0, name, flat: false }, k)
+		"Conv"|"ConvTranspose" => return _conv(p, n, k)
+		"MaxPool"|"AveragePool"|"LpPool"|"GlobalAveragePool"|"GlobalMaxPool" => return _pool(p, n)
+		"ArgMax"|"ArgMin" => {
+			let first = n.op=="ArgMax" ? 9 : 10
+			return _reduce(p, n.inputs[0], name, first, [net.int_of(n, "axis", 0)], net.int_of(n, "keepdims", 1)!=0, net.int_of(n, "select_last_index", 0)!=0, true)
+		}
+		"Reshape" => return _reshape(p, n)
+		"Flatten" => {
+			let shape = _shape(p, n.inputs[0])?
+			let a = _axis(net.int_of(n, "axis", 1), len(shape))?
+			return _alias(p, name, n.inputs[0], [_head(shape, a), _tail(shape, a)])
+		}
+		"Squeeze"|"Unsqueeze" => return _squeeze(p, n)
+		"Transpose" => return _transpose(p, n)
+		"Concat" => return _concat(p, n)
+		"Split" => return _split(p, n)
+		"Slice" => return _slice(p, n)
+		"Gather" => return _gather(p, n)
+		"Expand" => return _expand(p, n)
+		"Tile" => return _tile(p, n)
+		"Pad" => return _pad(p, n)
+		"Resize"|"Upsample" => return _resize(p, n)
+		"DepthToSpace" => return _depth_to_space(p, n)
+		"SpaceToDepth" => return _space_to_depth(p, n)
+		"ConstantOfShape" => return _constant_of_shape(p, n)
+		"Range" => return _range(p, n)
+		"LSTM"|"GRU" => return _recurrent(p, n)
+		"QuantizeLinear"|"DequantizeLinear" => return _quantize(p, n)
+		"QLinearMatMul" => return _q_mat_mul(p, n)
+		"QLinearConv" => return _q_conv(p, n)
+		"GatherElements" => return _gather_elements(p, n)
+		"GatherND" => return _gather_nd(p, n)
+		"ScatterND" => return _scatter_nd(p, n)
+		"CumSum" => return _cum_sum(p, n)
+		"STFT" => return _stft(p, n, k)
+		"NonZero" => return _non_zero(p, n)
+		"RandomNormal"|"RandomNormalLike"|"RandomUniform"|"RandomUniformLike" => return _random(p, n, k)
+		_ => {}
+	}
+	if starts_with(n.op, "Reduce") { return _reduction(p, n) }
+	fail("operator not implemented")
+}
+
+// Axes of an input (newer files) or of an attribute.
+fn _axes(p: Planner, n: net.Node, input: int) -> [long]! {
+	if net.given(n, input) { return _ints(p, n.inputs[input]) }
+	return net.ints_of(n, "axes", [])
+}
+
+fn _pointwise(p: Planner, op: int, inputs: [str], name: str, whole: bool, alpha, beta: f32) -> ! {
+	var out = _shape(p, inputs[0])?
+	for k in 1..len(inputs) { out = _spread(out, _shape(p, inputs[k])?)? }
+	_few_axes(out)?
+	let s = _step(neural.POINTWISE, net.elements(out))
+	s.i[0] = op
+	s.i[1] = len(out)
+	s.i[2] = len(inputs)
+	for d in 0..len(out) { s.i[8+d] = int(out[d]) }
+	for k in 0..len(inputs) {
+		let strides = _spread_strides(_shape(p, inputs[k])?, out)
+		for d in 0..len(out) { s.i[16+8*k+d] = int(strides[d]) }
+		s.slots[k] = _in(p, inputs[k])?
+	}
+	s.f[0] = alpha
+	s.f[1] = beta
+	s.slots[7] = _out(p, name, out, whole)?
+	_emit(p, s)
+}
+
+fn _given_inputs(n: net.Node) -> [str] = filter(n.inputs, s => s!="")
+
+fn _many(p: Planner, n: net.Node, op: int) -> ! {
+	let inputs = _given_inputs(n)
+	if len(inputs)==0 { fail("no inputs") }
+	let whole = _whole(p, inputs[0])?
+	let asks = op>=EQUAL&&op<=OR
+	let f = op==DIV&&whole&&_whole(p, inputs[len(inputs)>1 ? 1 : 0])? ? DIV_INT : op
+	let alpha: f32 = op==MOD ? f32(net.int_of(n, "fmod", 0)) : 0.0
+	if len(inputs)==1 { return _pointwise(p, IDENTITY, inputs, n.outputs[0], whole, 0.0, 0.0) }
+	var sum = inputs[0]
+	for k in 1..len(inputs) {
+		let name = k+1==len(inputs) ? n.outputs[0] : $"{n.outputs[0]}#acc{k}"
+		_pointwise(p, f, [sum, inputs[k]], name, asks||whole, alpha, 0.0)?
+		sum = name
+	}
+}
+
+fn _mean(p: Planner, n: net.Node) -> ! {
+	let inputs = _given_inputs(n)
+	var sum = inputs[0]
+	for k in 1..len(inputs) {
+		let name = $"{n.outputs[0]}#sum{k}"
+		_pointwise(p, ADD, [sum, inputs[k]], name, false, 0.0, 0.0)?
+		sum = name
+	}
+	let count = n.outputs[0]+"#count"
+	_constant(p, count, [], [f64(len(inputs))], false)
+	return _pointwise(p, DIV, [sum, count], n.outputs[0], false, 0.0, 0.0)
+}
+
+fn _gelu(n: net.Node) -> int = net.text_of(n, "approximate", "none")=="tanh" ? GELU_TANH : GELU
+
+fn _cast(p: Planner, n: net.Node) -> ! {
+	let h = _val(p, n.inputs[0])?
+	let to = int(net.int_of(n, "to", 1))
+	let whole = n.op=="Cast" ? net.whole(to) : _whole(p, n.inputs[1])?
+	if whole&&!h.whole {
+		if to!=net.BOOL { return _pointwise(p, TRUNC, [n.inputs[0]], n.outputs[0], true, 0.0, 0.0) }
+		// Not of not: 1 for all but 0.
+		let turned = n.outputs[0]+"#not"
+		_pointwise(p, NOT, [n.inputs[0]], turned, true, 0.0, 0.0)?
+		return _pointwise(p, NOT, [turned], n.outputs[0], true, 0.0, 0.0)
+	}
+	let same = _again(h)
+	same.whole = whole
+	p.held[n.outputs[0]] = same
+}
+
+fn _constant_node(p: Planner, n: net.Node) -> ! {
+	for a in n.attributes {
+		match a.name {
+			"value" => {
+				if len(a.tensor)==0 { continue }
+				let h = _held(a.tensor[0].shape, net.whole(a.tensor[0].kind))
+				h.constant = true
+				h.tensor = a.tensor[0].place
+				p.held[n.outputs[0]] = h
+				return
+			}
+			"value_float" => {
+				_constant(p, n.outputs[0], [], [f64(a.f)], false)
+				return
+			}
+			"value_int" => {
+				_constant(p, n.outputs[0], [], [f64(a.i)], true)
+				return
+			}
+			"value_floats" => {
+				_constant(p, n.outputs[0], [len(a.floats)], map(a.floats, x => f64(x)), false)
+				return
+			}
+			"value_ints" => {
+				_constant(p, n.outputs[0], [len(a.ints)], map(a.ints, x => f64(x)), true)
+				return
+			}
+			_ => {}
+		}
+	}
+	fail("Constant without a supported value attribute")
+}
+
+fn _constant_of_shape(p: Planner, n: net.Node) -> ! {
+	let shape = _ints(p, n.inputs[0])?
+	var x = 0.0
+	var whole = false
+	if let a = net.attribute(n, "value") {
+		if len(a.tensor)>0 {
+			x = p.number(a.tensor[0].place, 0)
+			whole = net.whole(a.tensor[0].kind)
+		}
+	}
+	_constant(p, n.outputs[0], shape, array(int(net.elements(shape)), x), whole)
+}
+
+fn _range(p: Planner, n: net.Node) -> ! {
+	let from = _values(p, n.inputs[0])?[0]
+	let to = _values(p, n.inputs[1])?[0]
+	let by = _values(p, n.inputs[2])?[0]
+	let many = max(0, int(math.ceil((to-from)/by)))
+	_constant(p, n.outputs[0], [many], map(range(0, many), i => from+f64(i)*by), _whole(p, n.inputs[0])?)
+}
+
+fn _gather_elements(p: Planner, n: net.Node) -> ! {
+	let data = _shape(p, n.inputs[0])?
+	let index = _shape(p, n.inputs[1])?
+	_few_axes(data)?
+	if len(data)!=len(index) { fail("data and indices must have the same rank") }
+	let a = _axis(net.int_of(n, "axis", 0), len(data))?
+	if a>=len(data) { fail("axis out of range") }
+	let strides = _strides(data)
+	let s = _step(neural.GATHER_ELEMENTS, net.elements(index))
+	s.i[0] = len(data)
+	s.i[1] = a
+	s.i[2] = int(data[a])
+	for d in 0..len(data) {
+		if d!=a&&index[d]>data[d] { fail($"indices dimension {d} is larger than the data") }
+		s.i[8+d] = int(index[d])
+		s.i[16+d] = int(strides[d])
+	}
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[1] = _in(p, n.inputs[1])?
+	s.slots[7] = _out(p, n.outputs[0], index, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+// How GatherND and ScatterND read their index: `rows` lists of `depth` places in each batch, each naming `inner` items.
+struct Pointers {
+	depth: int
+	rows, inner, batch: long
+	lead: [long] // the shape of the index without its last axis
+}
+
+fn _pointers(data, index: [long], batches: int) -> Pointers! {
+	if len(index)==0 { fail("indices must have rank >= 1") }
+	let depth = index[len(index)-1]
+	if batches<0||batches>=len(index)||batches+depth>len(data)||depth<0 { fail("index depth does not fit the data rank") }
+	if depth>8 { fail("index depth above 8") }
+	for d in 0..batches {
+		if index[d]!=data[d] { fail("batch dimensions differ") }
+	}
+	let lead = index[..len(index)-1]
+	return Pointers { depth: int(depth), rows: _tail(lead, batches), inner: _tail(data, batches+int(depth)), batch: _tail(data, batches), lead }
+}
+
+fn _put_pointers(s: Step, at: Pointers, data: [long], batches: int) {
+	s.i[0] = at.depth
+	s.i[1] = int(at.inner)
+	s.i[2] = int(at.rows)
+	for t in 0..at.depth {
+		s.i[8+t] = int(data[batches+t])
+		s.i[16+t] = int(_tail(data[..batches+at.depth], batches+t+1))
+	}
+}
+
+fn _gather_nd(p: Planner, n: net.Node) -> ! {
+	let data = _shape(p, n.inputs[0])?
+	let batches = int(net.int_of(n, "batch_dims", 0))
+	let at = _pointers(data, _shape(p, n.inputs[1])?, batches)?
+	let out = _joined(at.lead, data[batches+at.depth..])
+	let s = _step(neural.GATHER_ND, net.elements(out))
+	_put_pointers(s, at, data, batches)
+	for t in 0..at.depth { s.i[16+t] = int(s.i[16+t]*at.inner) }
+	s.i[3] = int(at.batch)
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[1] = _in(p, n.inputs[1])?
+	s.slots[7] = _out(p, n.outputs[0], out, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+fn _joined(a, b: [long]) -> [long] {
+	let out = copy(a)
+	for x in b { push(out, x) }
+	return out
+}
+
+fn _scatter_nd(p: Planner, n: net.Node) -> ! {
+	let data = _shape(p, n.inputs[0])?
+	let at = _pointers(data, _shape(p, n.inputs[1])?, 0)?
+	let updates = _shape(p, n.inputs[2])?
+	let expected = _joined(at.lead, data[at.depth..])
+	if !_same(updates, expected) { fail($"updates shape {_short(updates)}, expected {_short(expected)}") }
+	let how = net.text_of(n, "reduction", "none")
+	let mode = find(["none", "add", "mul", "max", "min"], how)
+	if mode<0 { fail($"reduction '{how}' is not supported") }
+	let s = _step(neural.SCATTER_ND, net.elements(data))
+	_put_pointers(s, at, data, 0)
+	s.i[3] = mode
+	for k in 0..3 { s.slots[k] = _in(p, n.inputs[k])? }
+	s.slots[7] = _out(p, n.outputs[0], data, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+fn _cum_sum(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)==0 { fail("CumSum needs rank >= 1") }
+	let a = _axis(_ints(p, n.inputs[1])?[0], len(shape))?
+	if a>=len(shape) { fail("axis out of range") }
+	let s = _step(neural.CUM_SUM, net.elements(shape))
+	s.i[0] = int(shape[a])
+	s.i[1] = int(_tail(shape, a+1))
+	s.i[2] = int(net.int_of(n, "exclusive", 0)!=0)
+	s.i[3] = int(net.int_of(n, "reverse", 0)!=0)
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[7] = _out(p, n.outputs[0], shape, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+// Short spectra of a real signal: its frames are copied out and multiplied with a constant table [length, bins*2] of the
+// window times cosine and sine, so a copy and a product do all of it.
+fn _stft(p: Planner, n: net.Node, k: int) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)==3&&shape[2]==2 { fail("complex STFT input is not supported") }
+	if len(shape)!=2&&!(len(shape)==3&&shape[2]==1) { fail("signal must be [batch, length] or [batch, length, 1], got "+_short(shape)) }
+	let steps = _ints(p, n.inputs[1])?
+	if len(steps)!=1||steps[0]<=0 { fail("frame_step must be a positive constant") }
+	var window: [f64] = net.given(n, 2) ? (_values(p, n.inputs[2])?) : []
+	var length: long = len(window)
+	if net.given(n, 3) {
+		let given = _ints(p, n.inputs[3])?
+		if len(given)!=1||given[0]<=0||length!=0&&given[0]!=length { fail("frame_length does not match the window") }
+		length = given[0]
+	}
+	if length<=0 { fail("STFT needs a window or a frame_length") }
+	if len(window)==0 { window = array(int(length), 1.0) }
+	if shape[1]<length { fail("signal is shorter than one frame") }
+	let frames = (shape[1]-length)/steps[0]+1
+	let bins = net.int_of(n, "onesided", 1)!=0 ? length/2+1 : length
+	let cut: [long] = [shape[0], frames, length]
+	let name = n.outputs[0]
+	let from = _in(p, n.inputs[0])?
+	let to = _out(p, name+"#frames", cut, false)?
+	_copy(p, from, to, cut, [shape[1], steps[0], 1], _strides(cut), 0, 0)?
+	let table = array(int(length*bins*2), 0.0)
+	for t in 0..int(length) {
+		for b in 0..int(bins) {
+			// Quarters of a turn are exact: where a sine must be 0, its sign would turn the phase of whole frames around.
+			let r = long(b)*t%length
+			let quarter = 4*r%length==0 ? int(4*r/length) : -1
+			let angle = 6.283185307179586476925*f64(r)/f64(length)
+			let c = quarter>=0 ? [1.0, 0.0, -1.0, 0.0][quarter] : math.cos(angle)
+			let sine = quarter>=0 ? [0.0, 1.0, 0.0, -1.0][quarter] : math.sin(angle)
+			let at = (t*int(bins)+b)*2
+			table[at] = window[t]*c
+			table[at+1] = sine==0.0 ? 0.0 : -window[t]*sine
+		}
+	}
+	_constant(p, name+"#basis", [length, bins*2], table, false)
+	_mat_mul(p, Product { a: name+"#frames", b: name+"#basis", c: "", turn_a: false, turn_b: false, alpha: 1.0, beta: 0.0, name: name+"#dft", flat: false }, k)?
+	return _alias(p, name, name+"#dft", [shape[0], frames, bins, 2])
+}
+
+fn _non_zero(p: Planner, n: net.Node) -> ! {
+	let h = _val(p, n.inputs[0])?
+	_few_axes(h.shape)?
+	let all = net.elements(h.shape)
+	var many: long = 0
+	if h.constant {
+		many = count(range(0, int(all)), i => _number(p, h, i)!=0.0)
+	} else {
+		// How many there are is a number of the run: the zeros are counted by a step.
+		let zeros = n.inputs[0]+"#zeros"
+		let sum = n.inputs[0]+"#zeroCount"
+		_pointwise(p, NOT, [n.inputs[0]], zeros, true, 0.0, 0.0)?
+		_reduce(p, zeros, sum, 0, [], false, false, true)?
+		many = all-long(math.round(_values(p, sum)?[0]))
+	}
+	let axes = len(h.shape)
+	let s = _step(neural.NON_ZERO, axes*many)
+	s.i[0] = axes
+	s.i[1] = int(all)
+	s.i[2] = int(many)
+	for d in 0..axes { s.i[8+d] = int(h.shape[d]) }
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[7] = _out(p, n.outputs[0], [axes, many], true)?
+	_emit(p, s)
+}
+
+fn _random(p: Planner, n: net.Node, k: int) -> ! {
+	let normal = starts_with(n.op, "RandomNormal")
+	let shape = ends_with(n.op, "Like") ? (_shape(p, n.inputs[0])?) : net.ints_of(n, "shape", [])
+	let own = p.s.seed*0x9e3779b9
+	let seed = net.attribute(n, "seed")==none ? own+long(k)*0x85ebca6b : own&0xffffffff^long(encoding.f32_bits(f64(net.float_of(n, "seed", 0.0))))
+	let s = _step(neural.RANDOM, net.elements(shape))
+	s.i[0] = normal ? 0 : 1
+	s.i[1] = int(seed<<32>>32)
+	s.f[0] = normal ? net.float_of(n, "mean", 0.0) : net.float_of(n, "low", 0.0)
+	s.f[1] = normal ? net.float_of(n, "scale", 1.0) : net.float_of(n, "high", 1.0)
+	s.slots[7] = _out(p, n.outputs[0], shape, false)?
+	_emit(p, s)
+}
+
+fn _old(m: net.Model, before: int) -> bool = m.opset>0&&m.opset<before
+
+fn _clip(p: Planner, n: net.Node) -> ! {
+	var low = f32(-math.INF)
+	var high = f32(math.INF)
+	if _old(p.m, 11) {
+		low = net.float_of(n, "min", low)
+		high = net.float_of(n, "max", high)
+	} else {
+		if net.given(n, 1) { low = f32(_values(p, n.inputs[1])?[0]) }
+		if net.given(n, 2) { high = f32(_values(p, n.inputs[2])?[0]) }
+	}
+	return _pointwise(p, CLIP, [n.inputs[0]], n.outputs[0], _whole(p, n.inputs[0])?, low, high)
+}
+
+// ---- Norms
+
+fn _batch_norm(p: Planner, n: net.Node) -> ! {
+	for k in 1..len(n.outputs) {
+		if n.outputs[k]!="" { fail("training-mode outputs are not supported") }
+	}
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)<2 { fail("input rank below 2") }
+	let scale = _values(p, n.inputs[1])?
+	let shift = _values(p, n.inputs[2])?
+	let mean = _values(p, n.inputs[3])?
+	let spread = _values(p, n.inputs[4])?
+	let least = f64(net.float_of(n, "epsilon", 1e-5))
+	let channels = int(shape[1])
+	let by = map(range(0, channels), c => scale[c]/sqrt(spread[c]+least))
+	let plus = map(range(0, channels), c => shift[c]-mean[c]*by[c])
+	let own = array(len(shape)-1, long(1))
+	own[0] = channels
+	let name = n.outputs[0]
+	_constant(p, name+"#bn_scale", own, by, false)
+	_constant(p, name+"#bn_shift", own, plus, false)
+	return _pointwise(p, MUL_ADD, [n.inputs[0], name+"#bn_scale", name+"#bn_shift"], name, false, 0.0, 0.0)
+}
+
+// Rows of `many` numbers that are `inner` apart: numbers of each row first, then each item with those of its row.
+// mode 0 softmax, 1 its logarithm, 2 layer norm, 3 instance norm.
+struct Norm {
+	input, name: str
+	mode: int
+	rows, many, inner: long
+	scale, shift: str
+	channels: long
+	least: f32
+}
+
+fn _norm(p: Planner, r: Norm) -> ! {
+	let shape = _shape(p, r.input)?
+	let first = _step(neural.ROW_STATS, r.rows)
+	first.i[0] = int(r.mode>=2)
+	first.i[1] = int(r.many)
+	first.i[2] = int(r.inner)
+	first.f[0] = r.least
+	first.slots[0] = _in(p, r.input)?
+	let numbers = _scratch(p, r.rows*2)
+	first.slots[7] = numbers
+	_emit(p, first)
+	let s = _step(neural.ROW_APPLY, net.elements(shape))
+	s.i[0] = r.mode
+	s.i[1] = int(r.many)
+	s.i[2] = int(r.inner)
+	s.i[3] = int(r.shift!="")
+	s.i[4] = int(r.channels)
+	s.slots[0] = _in(p, r.input)?
+	s.slots[1] = numbers
+	if r.mode>=2 { s.slots[2] = _in(p, r.scale)? }
+	if r.shift!="" { s.slots[3] = _in(p, r.shift)? }
+	s.slots[7] = _out(p, r.name, shape, false)?
+	_emit(p, s)
+}
+
+fn _instance_norm(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)<3 { fail("input rank below 3") }
+	return _norm(p, Norm { input: n.inputs[0], name: n.outputs[0], mode: 3, rows: shape[0]*shape[1], many: _tail(shape, 2), inner: 1, scale: n.inputs[1], shift: n.inputs[2], channels: shape[1], least: net.float_of(n, "epsilon", 1e-5) })
+}
+
+fn _layer_norm(p: Planner, n: net.Node) -> ! {
+	for k in 1..len(n.outputs) {
+		if n.outputs[k]!=""&&get(p.uses, n.outputs[k], 0)>0 { fail("mean / inverse std outputs are not supported") }
+	}
+	let shape = _shape(p, n.inputs[0])?
+	let a = _axis(net.int_of(n, "axis", -1), len(shape))?
+	let scale = _full(p, n.inputs[1], shape[a..])?
+	let shift = net.given(n, 2) ? (_full(p, n.inputs[2], shape[a..])?) : ""
+	return _norm(p, Norm { input: n.inputs[0], name: n.outputs[0], mode: 2, rows: _head(shape, a), many: _tail(shape, a), inner: 1, scale, shift, channels: 0, least: net.float_of(n, "epsilon", 1e-5) })
+}
+
+// The name of a constant with a number for each item of `shape`: `name` itself, or one that is made from it.
+fn _full(p: Planner, name: str, shape: [long]) -> str! {
+	if name=="" { return name }
+	let many = net.elements(shape)
+	let h = _val(p, name)?
+	if net.elements(h.shape)==many { return name }
+	let full = $"{name}#ln_full{many}"
+	if has(p.held, full) { return full }
+	if !h.constant { fail("broadcast scale must be constant") }
+	let strides = _spread_strides(h.shape, shape)
+	let own = _strides(shape)
+	let data: [f64] = []
+	for i in 0..int(many) {
+		push(data, _number(p, h, int(sum(range(0, len(shape)), d => i/own[d]%shape[d]*strides[d]))))
+	}
+	_constant(p, full, shape, data, false)
+	return full
+}
+
+fn _softmax(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let old = _old(p.m, 13)
+	let a = _axis(net.int_of(n, "axis", old ? 1 : -1), len(shape))?
+	let inner = old ? long(1) : _tail(shape, a+1)
+	let many = old ? _tail(shape, a) : shape[a]
+	return _norm(p, Norm { input: n.inputs[0], name: n.outputs[0], mode: int(n.op=="LogSoftmax"), rows: _head(shape, a)*inner, many, inner, scale: "", shift: "", channels: 0, least: 0.0 })
+}
+
+// ---- Products and convolutions
+
+struct Joined {
+	op: int
+	a, b: f32
+	name: str // of what the step gives now
+}
+
+// An activation behind node k that is all that reads `made` becomes a part of the step. A step without one has IDENTITY.
+fn _join(p: Planner, k: int, made: str) -> Joined! {
+	let m = p.m
+	let alone = Joined { op: IDENTITY, a: 0.0, b: 0.0, name: made }
+	var at = k
+	if !p.s.fuse||p.folding||at+1>=len(m.nodes) { return alone }
+	while has(p.skipped, at+1)&&at+2<len(m.nodes) { at += 1 }
+	let n = m.nodes[at+1]
+	if len(n.inputs)==0||n.inputs[0]!=made||get(p.uses, made, 0)!=1||any(m.outputs, o => o.name==made) { return alone }
+	let j = Joined { op: _of_one(n.op), a: 0.0, b: 0.0, name: made }
+	match n.op {
+		"Relu"|"Sigmoid"|"Tanh"|"HardSwish" => {}
+		"LeakyRelu" => {
+			j.op = 21
+			j.a = net.float_of(n, "alpha", 0.01)
+		}
+		"Elu" => {
+			j.op = 26
+			j.a = net.float_of(n, "alpha", 1.0)
+		}
+		"HardSigmoid" => {
+			j.op = 28
+			j.a = net.float_of(n, "alpha", 0.2)
+			j.b = net.float_of(n, "beta", 0.5)
+		}
+		"Gelu" => j.op = _gelu(n)
+		"Clip" => {
+			if _old(m, 11) { return alone }
+			for i in 1..3 {
+				if net.given(n, i)&&!_val(p, n.inputs[i])?.constant { return alone }
+			}
+			j.op = CLIP
+			j.a = net.given(n, 1) ? f32(_values(p, n.inputs[1])?[0]) : f32(-math.INF)
+			j.b = net.given(n, 2) ? f32(_values(p, n.inputs[2])?[0]) : f32(math.INF)
+		}
+		_ => return alone
+	}
+	j.name = n.outputs[0]
+	p.skipped[at+1] = true
+	p.plan.fused += 1
+	return j
+}
+
+struct Product {
+	a, b, c: str
+	turn_a, turn_b: bool
+	alpha, beta: f32
+	name: str
+	flat: bool // both must be plain matrices
+}
+
+fn _mat_mul(p: Planner, r: Product, k: int) -> ! {
+	var a = _shape(p, r.a)?
+	var b = _shape(p, r.b)?
+	let row = len(a)==1
+	let column = len(b)==1
+	if row { insert(a, 0, 1) }
+	if column { push(b, 1) }
+	if r.flat&&(len(a)!=2||len(b)!=2) { fail("Gemm inputs must be 2-D") }
+	let high = r.turn_a ? a[len(a)-1] : a[len(a)-2]
+	let inner = r.turn_a ? a[len(a)-2] : a[len(a)-1]
+	let wide = r.turn_b ? b[len(b)-2] : b[len(b)-1]
+	if inner!=(r.turn_b ? b[len(b)-1] : b[len(b)-2]) { fail($"inner dimensions differ: {_short(_shape(p, r.a)?)} x {_short(_shape(p, r.b)?)}") }
+	a = a[..len(a)-2]
+	b = b[..len(b)-2]
+	let batch = _spread(a, b)?
+	if len(batch)>6 { fail("batch rank above 6") }
+	let out = copy(batch)
+	if !row { push(out, high) }
+	if !column { push(out, wide) }
+	let s = _step(neural.MAT_MUL, net.elements(batch)*high*wide)
+	s.i[0] = int(high)
+	s.i[1] = int(wide)
+	s.i[2] = int(inner)
+	s.i[3] = len(batch)
+	s.i[4] = int(r.turn_a)
+	s.i[5] = int(r.turn_b)
+	_put_batch(s, a, b, batch, high*inner, inner*wide)
+	s.f[0] = r.alpha
+	s.f[1] = r.beta
+	s.slots[0] = _in(p, r.a)?
+	s.slots[1] = _in(p, r.b)?
+	if r.c!=""&&r.beta!=0.0 {
+		let strides = _spread_strides(_shape(p, r.c)?, [high, wide])
+		s.i[6] = 1
+		s.i[30] = int(strides[0])
+		s.i[31] = int(strides[1])
+		s.slots[2] = _in(p, r.c)?
+	}
+	let j = _join(p, k, r.name)?
+	s.i[7] = j.op
+	s.f[2] = j.a
+	s.f[3] = j.b
+	p.plan.products += s.count*inner
+	s.slots[7] = _out(p, j.name, out, false)?
+	_emit(p, s)
+}
+
+fn _put_batch(s: Step, a, b, batch: [long], size_a, size_b: long) {
+	let one = _spread_strides(a, batch)
+	let two = _spread_strides(b, batch)
+	for d in 0..len(batch) {
+		s.i[8+d] = int(batch[d])
+		s.i[16+d] = int(one[d]*size_a)
+		s.i[24+d] = int(two[d]*size_b)
+	}
+}
+
+fn _gemm(p: Planner, n: net.Node, k: int) -> ! {
+	return _mat_mul(p, Product { a: n.inputs[0], b: n.inputs[1], c: net.given(n, 2) ? n.inputs[2] : "", turn_a: net.int_of(n, "transA", 0)!=0, turn_b: net.int_of(n, "transB", 0)!=0, alpha: net.float_of(n, "alpha", 1.0), beta: net.float_of(n, "beta", 1.0), name: n.outputs[0], flat: true }, k)
+}
+
+// One axis of a window: its size, step, distance of its items, and what is added before and behind.
+struct Side {
+	size, step, apart, before, behind: long
+}
+
+struct Window {
+	y, x: Side
+}
+
+// The window of an operator over one axis, where y is 1, or two.
+fn _window(n: net.Node, shape, sizes: [long], turned: bool) -> Window! {
+	let axes = len(shape)-2
+	if axes<1||axes>2 { fail($"only 1-D and 2-D windows are supported (got {axes}-D)") }
+	let steps = net.ints_of(n, "strides", array(axes, long(1)))
+	let apart = net.ints_of(n, "dilations", array(axes, long(1)))
+	let pads = net.ints_of(n, "pads", array(axes*2, long(0)))
+	let list: [Side] = [Side { size: 1, step: 1, apart: 1, before: 0, behind: 0 }]
+	for d in 0..axes { push(list, Side { size: sizes[d], step: steps[d], apart: apart[d], before: pads[d], behind: pads[d+axes] }) }
+	let how = net.text_of(n, "auto_pad", "NOTSET")
+	for d in 0..axes {
+		let side = list[d+1]
+		match how {
+			"SAME_UPPER"|"SAME_LOWER" => {
+				if turned { fail("auto_pad SAME on ConvTranspose is not supported") }
+				let results = (shape[2+d]+side.step-1)/side.step
+				let all = max(0, (results-1)*side.step+(side.size-1)*side.apart+1-shape[2+d])
+				side.before = how=="SAME_UPPER" ? all/2 : all-all/2
+				side.behind = all-side.before
+			}
+			"VALID" => {
+				side.before = 0
+				side.behind = 0
+			}
+			"NOTSET"|"" => {}
+			_ => fail($"auto_pad {how} is not supported")
+		}
+	}
+	return Window { y: list[axes-1], x: list[axes] }
+}
+
+fn _reach(s: Side) -> long = (s.size-1)*s.apart+1 // from the first to the last item of a window
+fn _places(items: long, s: Side) -> long = (items+s.before+s.behind-_reach(s))/s.step+1
+fn _high(shape: [long]) -> long = len(shape)==3 ? 1 : shape[2]
+fn _wide(shape: [long]) -> long = shape[len(shape)-1]
+
+// The shape of a result with as many axes as the input.
+fn _picture(shape: [long], batch, channels, high, wide: long) -> [long] {
+	return len(shape)==3 ? [batch, channels, wide] : [batch, channels, high, wide]
+}
+
+// A convolution and the batch norm behind it, both with constant weights, become one: w*s and (b-mean)*s+shift with
+// s = scale/sqrt(variance+least). Gives the name of the norm's output, "" when it stays.
+fn _join_norm(p: Planner, n: net.Node, k: int, channels: long) -> str! {
+	let m = p.m
+	let made = n.outputs[0]
+	if p.folding||k+1>=len(m.nodes)||get(p.uses, made, 0)!=1 { return "" }
+	let norm = m.nodes[k+1]
+	if norm.op!="BatchNormalization"||len(norm.inputs)==0||norm.inputs[0]!=made { return "" }
+	for i in 1..len(norm.outputs) {
+		if norm.outputs[i]!="" { return "" }
+	}
+	for i in 1..5 {
+		if !net.given(norm, i)||!_val(p, norm.inputs[i])?.constant { return "" }
+	}
+	if !_val(p, n.inputs[1])?.constant||net.given(n, 2)&&!_val(p, n.inputs[2])?.constant { return "" }
+	if any(m.outputs, o => o.name==made) { return "" }
+	let scale = _values(p, norm.inputs[1])?
+	let shift = _values(p, norm.inputs[2])?
+	let mean = _values(p, norm.inputs[3])?
+	let spread = _values(p, norm.inputs[4])?
+	let w = _values(p, n.inputs[1])?
+	let b = net.given(n, 2) ? (_values(p, n.inputs[2])?) : array(int(channels), 0.0)
+	let least = f64(net.float_of(norm, "epsilon", 1e-5))
+	let each = len(w)/int(channels)
+	for c in 0..int(channels) {
+		let s = scale[c]/sqrt(spread[c]+least)
+		for i in 0..each { w[c*each+i] *= s }
+		b[c] = (b[c]-mean[c])*s+shift[c]
+	}
+	let name = norm.outputs[0]
+	_constant(p, name+"#bn_w", _shape(p, n.inputs[1])?, w, false)
+	_constant(p, name+"#bn_b", [channels], b, false)
+	p.skipped[k+1] = true
+	p.plan.folded += 1
+	return name
+}
+
+fn _conv(p: Planner, n: net.Node, k: int) -> ! {
+	let turned = n.op=="ConvTranspose"
+	let shape = _shape(p, n.inputs[0])?
+	let weights = _shape(p, n.inputs[1])?
+	if len(shape)<3||len(shape)>4 { fail("input must be [N, C, W] or [N, C, H, W], got "+_short(shape)) }
+	let window = _window(n, shape, net.ints_of(n, "kernel_shape", weights[2..]), turned)?
+	let groups = net.int_of(n, "group", 1)
+	let channels = turned ? weights[1]*groups : weights[0]
+	if !turned&&weights[1]*groups!=shape[1] { fail($"weight {_short(weights)} does not match {shape[1]} channels / group {groups}") }
+	if turned&&weights[0]!=shape[1] { fail($"weight {_short(weights)} does not match {shape[1]} channels") }
+	var high = turned ? long(0) : _places(_high(shape), window.y)
+	var wide = turned ? long(0) : _places(_wide(shape), window.x)
+	if turned {
+		if net.attribute(n, "output_shape")!=none { fail("output_shape attribute is not supported (use pads / output_padding)") }
+		let axes = len(shape)-2
+		let more = net.ints_of(n, "output_padding", array(axes, long(0)))
+		high = window.y.step*(_high(shape)-1)+(axes==1 ? 0 : more[0])+_reach(window.y)-window.y.before-window.y.behind
+		wide = window.x.step*(_wide(shape)-1)+more[axes-1]+_reach(window.x)-window.x.before-window.x.behind
+	}
+	if high<=0||wide<=0 { fail("output is empty") }
+	let s = _step(turned ? neural.CONV_TRANSPOSE : neural.CONV, shape[0]*channels*high*wide)
+	_put_window(s, shape, channels, high, wide, window, groups)
+	s.slots[0] = _in(p, n.inputs[0])?
+	let norm = turned ? "" : _join_norm(p, n, k, channels)?
+	if norm!="" {
+		s.slots[1] = _in(p, norm+"#bn_w")?
+		s.slots[2] = _in(p, norm+"#bn_b")?
+		s.i[16] = 1
+	} else {
+		s.slots[1] = _in(p, n.inputs[1])?
+		if net.given(n, 2) {
+			s.i[16] = 1
+			s.slots[2] = _in(p, n.inputs[2])?
+		}
+	}
+	let j = _join(p, k, norm!="" ? norm : n.outputs[0])?
+	s.i[17] = j.op
+	s.f[2] = j.a
+	s.f[3] = j.b
+	p.plan.products += s.count*(shape[1]/groups*window.y.size*window.x.size)
+	s.slots[7] = _out(p, j.name, _picture(shape, shape[0], channels, high, wide), false)?
+	_emit(p, s)
+}
+
+fn _put_window(s: Step, shape: [long], channels, high, wide: long, w: Window, groups: long) {
+	let list = [shape[0], shape[1], _high(shape), _wide(shape), channels, high, wide, w.y.size, w.x.size, w.y.step, w.x.step, w.y.before, w.x.before, w.y.apart, w.x.apart, groups]
+	for k in 0..16 { s.i[k] = int(list[k]) }
+}
+
+fn _pool(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)<3||len(shape)>4 { fail("input must be [N, C, W] or [N, C, H, W], got "+_short(shape)) }
+	if len(n.outputs)>1&&n.outputs[1]!="" { fail("MaxPool indices output is not supported") }
+	let all = starts_with(n.op, "Global")
+	let mode = match n.op {
+		"MaxPool"|"GlobalMaxPool" => 0
+		"AveragePool" => net.int_of(n, "count_include_pad", 0)!=0 ? 2 : 1
+		"LpPool" => 3
+		_ => 1
+	}
+	let whole = Window { y: Side { size: _high(shape), step: 1, apart: 1, before: 0, behind: 0 }, x: Side { size: _wide(shape), step: 1, apart: 1, before: 0, behind: 0 } }
+	let w = all ? whole : _window(n, shape, net.ints_of(n, "kernel_shape", []), false)?
+	let up = net.int_of(n, "ceil_mode", 0)!=0
+	let high = _pool_places(_high(shape), w.y, up)
+	let wide = _pool_places(_wide(shape), w.x, up)
+	let s = _step(neural.POOL, shape[0]*shape[1]*high*wide)
+	_put_window(s, shape, 0, high, wide, w, mode)
+	s.i[0] = int(shape[0]*shape[1])
+	s.i[1] = 0
+	s.i[16] = int(w.y.behind)
+	s.i[17] = int(w.x.behind)
+	s.f[0] = f32(net.int_of(n, "p", 2))
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[7] = _out(p, n.outputs[0], _picture(shape, shape[0], shape[1], high, wide), false)?
+	_emit(p, s)
+}
+
+// With `up` the last window may begin inside and end outside.
+fn _pool_places(items: long, s: Side, up: bool) -> long {
+	if !up { return _places(items, s) }
+	let out = (items+s.before+s.behind-_reach(s)+s.step-1)/s.step+1
+	return (out-1)*s.step>=items+s.before ? out-1 : out
+}
+
+// ---- Shapes and moves
+
+fn _reduce(p: Planner, input, name: str, mode: int, axes: [long], keep, last, whole: bool) -> ! {
+	let shape = _shape(p, input)?
+	_few_axes(shape)?
+	let gone = array(len(shape), len(axes)==0 ? 1 : 0)
+	for a in axes { gone[_axis(a, len(shape))?] = 1 }
+	let out: [long] = []
+	var many: long = 1
+	for d in 0..len(shape) {
+		if gone[d]==1 {
+			many *= shape[d]
+			if keep { push(out, 1) }
+		} else { push(out, shape[d]) }
+	}
+	let s = _step(neural.REDUCE, net.elements(out))
+	s.i[0] = mode
+	s.i[1] = len(shape)
+	s.i[2] = int(many)
+	s.i[3] = int(last)
+	for d in 0..len(shape) {
+		s.i[8+d] = int(shape[d])
+		s.i[16+d] = gone[d]
+	}
+	s.slots[0] = _in(p, input)?
+	s.slots[7] = _out(p, name, out, whole)?
+	_emit(p, s)
+}
+
+fn _reduction(p: Planner, n: net.Node) -> ! {
+	let mode = find(["Sum", "Mean", "Max", "Min", "Prod", "SumSquare", "L1", "L2", "LogSumExp"], n.op[6..])
+	if mode<0 { fail("unknown reduction") }
+	let axes = _axes(p, n, 1)?
+	let input = n.inputs[0]
+	if len(axes)==0&&net.int_of(n, "noop_with_empty_axes", 0)!=0 { return _alias(p, n.outputs[0], input, _shape(p, input)?) }
+	return _reduce(p, input, n.outputs[0], mode, axes, net.int_of(n, "keepdims", 1)!=0, false, _whole(p, input)?&&mode!=1)
+}
+
+fn _reshape(p: Planner, n: net.Node) -> ! {
+	let from = _shape(p, n.inputs[0])?
+	let to = net.given(n, 1) ? (_ints(p, n.inputs[1])?) : net.ints_of(n, "shape", [])
+	let zero = net.int_of(n, "allowzero", 0)!=0
+	var known: long = 1
+	var open = -1
+	for i in 0..len(to) {
+		if to[i]==0&&!zero { to[i] = i<len(from) ? from[i] : 1 }
+		if to[i]==-1 { open = i } else { known *= to[i] }
+	}
+	if open>=0 { to[open] = known!=0 ? net.elements(from)/known : 0 }
+	return _alias(p, n.outputs[0], n.inputs[0], to)
+}
+
+fn _squeeze(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let axes = _axes(p, n, 1)?
+	let out: [long] = []
+	if n.op=="Unsqueeze" {
+		let all = len(shape)+len(axes)
+		let added = array(all, false)
+		for a in axes {
+			let b = a<0 ? a+all : a
+			if b<0||b>=all { fail("axis out of range") }
+			added[int(b)] = true
+		}
+		var next = 0
+		for i in 0..all {
+			if added[i] { push(out, 1) } else {
+				push(out, shape[next])
+				next += 1
+			}
+		}
+	} else {
+		let gone = map(shape, d => len(axes)==0&&d==1)
+		for a in axes { gone[_axis(a, len(shape))?] = true }
+		for i in 0..len(shape) {
+			if !gone[i] { push(out, shape[i]) }
+		}
+	}
+	return _alias(p, n.outputs[0], n.inputs[0], out)
+}
+
+// A copy over `region`: from a+sum(k*strides) to b+sum(k*into).
+fn _copy(p: Planner, from, to: Place, region, strides, into: [long], a, b: long) -> ! {
+	_few_axes(region)?
+	let s = _step(neural.COPY, net.elements(region))
+	s.i[0] = len(region)
+	s.i[1] = int(a)
+	s.i[2] = int(b)
+	for d in 0..len(region) {
+		s.i[8+d] = int(region[d])
+		s.i[16+d] = int(strides[d])
+		s.i[24+d] = int(into[d])
+	}
+	s.slots[0] = from
+	s.slots[7] = to
+	_emit(p, s)
+}
+
+// The first output is the first input, read with `strides` from `at` on.
+fn _read_as(p: Planner, n: net.Node, shape, strides: [long], at: long) -> ! {
+	let from = _in(p, n.inputs[0])?
+	let to = _out(p, n.outputs[0], shape, _whole(p, n.inputs[0])?)?
+	return _copy(p, from, to, shape, strides, _strides(shape), at, 0)
+}
+
+fn _transpose(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let order = net.ints_of(n, "perm", [])
+	if len(order)==0 {
+		for i in 0..len(shape) { push(order, len(shape)-1-i) }
+	}
+	let own = _strides(shape)
+	return _read_as(p, n, map(range(0, len(shape)), i => shape[int(order[i])]), map(range(0, len(shape)), i => own[int(order[i])]), 0)
+}
+
+fn _concat(p: Planner, n: net.Node) -> ! {
+	let out = _shape(p, n.inputs[0])?
+	let a = _axis(net.int_of(n, "axis", 0), len(out))?
+	let inputs = _given_inputs(n)
+	var all: long = 0
+	for x in inputs { all += _val(p, x)?.shape[a] }
+	out[a] = all
+	let to = _out(p, n.outputs[0], out, _whole(p, inputs[0])?)?
+	let into = _strides(out)
+	var at: long = 0
+	for x in inputs {
+		let shape = _shape(p, x)?
+		if net.elements(shape)>0 { _copy(p, _in(p, x)?, to, shape, _strides(shape), into, 0, at*into[a])? }
+		at += shape[a]
+	}
+}
+
+fn _split(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let a = _axis(net.int_of(n, "axis", 0), len(shape))?
+	let parts = net.given(n, 1) ? (_ints(p, n.inputs[1])?) : net.ints_of(n, "split", [])
+	if len(parts)==0 {
+		let many = net.int_of(n, "num_outputs", len(n.outputs))
+		let each = (shape[a]+many-1)/many
+		for k in 0..many { push(parts, min(each, shape[a]-each*k)) }
+	}
+	let strides = _strides(shape)
+	let from = _in(p, n.inputs[0])?
+	var at: long = 0
+	for k in 0..min(len(n.outputs), len(parts)) {
+		let out = copy(shape)
+		out[a] = parts[k]
+		if n.outputs[k]!="" {
+			let to = _out(p, n.outputs[k], out, _whole(p, n.inputs[0])?)?
+			_copy(p, from, to, out, strides, _strides(out), at*strides[a], 0)?
+		}
+		at += parts[k]
+	}
+}
+
+fn _slice(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let old = _old(p.m, 10)
+	let starts = old ? net.ints_of(n, "starts", []) : _ints(p, n.inputs[1])?
+	let ends = old ? net.ints_of(n, "ends", []) : _ints(p, n.inputs[2])?
+	var axes: [long] = old ? net.ints_of(n, "axes", []) : net.given(n, 3) ? (_ints(p, n.inputs[3])?) : []
+	var steps: [long] = !old&&net.given(n, 4) ? (_ints(p, n.inputs[4])?) : []
+	if len(axes)==0 { axes = map(range(0, len(starts)), i => long(i)) }
+	if len(steps)==0 { steps = array(len(starts), long(1)) }
+	let own = _strides(shape)
+	let strides = copy(own)
+	let out = copy(shape)
+	var at: long = 0
+	for i in 0..len(axes) {
+		let a = _axis(axes[i], len(shape))?
+		let size = shape[a]
+		let step = steps[i]
+		if step==0 { fail("step 0") }
+		let s = starts[i]<0 ? starts[i]+size : starts[i]
+		let e = ends[i]<0 ? ends[i]+size : ends[i]
+		let from = step>0 ? min(max(s, 0), size) : min(max(s, 0), size-1)
+		let to = step>0 ? min(max(e, 0), size) : min(max(e, -1), size-1)
+		out[a] = max(0, step>0 ? (to-from+step-1)/step : (from-to-step-1)/-step)
+		at += from*own[a]
+		strides[a] = own[a]*step
+	}
+	return _read_as(p, n, out, strides, at)
+}
+
+fn _gather(p: Planner, n: net.Node) -> ! {
+	let data = _shape(p, n.inputs[0])?
+	let index = _shape(p, n.inputs[1])?
+	let a = _axis(net.int_of(n, "axis", 0), len(data))?
+	let out = _joined(_joined(data[..a], index), data[a+1..])
+	let s = _step(neural.GATHER, net.elements(out))
+	s.i[0] = int(data[a])
+	s.i[1] = int(_tail(data, a+1))
+	s.i[2] = int(net.elements(index))
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[1] = _in(p, n.inputs[1])?
+	s.slots[7] = _out(p, n.outputs[0], out, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+fn _expand(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let out = _spread(shape, _ints(p, n.inputs[1])?)?
+	return _read_as(p, n, out, _spread_strides(shape, out), 0)
+}
+
+fn _tile(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let times = _ints(p, n.inputs[1])?
+	if len(shape)*2>MOST_AXES { fail("Tile supports rank up to 4") }
+	let out = map(range(0, len(shape)), i => shape[i]*times[i])
+	let own = _strides(shape)
+	let results = _strides(out)
+	let region: [long] = []
+	let strides: [long] = []
+	let into: [long] = []
+	for i in 0..len(shape) {
+		push(region, times[i])
+		push(region, shape[i])
+		push(strides, 0)
+		push(strides, own[i])
+		push(into, shape[i]*results[i])
+		push(into, results[i])
+	}
+	let from = _in(p, n.inputs[0])?
+	let to = _out(p, n.outputs[0], out, _whole(p, n.inputs[0])?)?
+	return _copy(p, from, to, region, strides, into, 0, 0)
+}
+
+fn _pad(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	_few_axes(shape)?
+	let old = _old(p.m, 11)
+	let pads = old ? net.ints_of(n, "pads", []) : _ints(p, n.inputs[1])?
+	var filling: f32 = 0.0
+	if old { filling = net.float_of(n, "value", 0.0) } else if net.given(n, 2) { filling = f32(_values(p, n.inputs[2])?[0]) }
+	var axes: [long] = net.given(n, 3) ? (_ints(p, n.inputs[3])?) : []
+	if len(axes)==0 {
+		if len(pads)!=2*len(shape) { fail("pads must have 2 x rank values") }
+		axes = map(range(0, len(shape)), i => long(i))
+	}
+	let before = array(len(shape), long(0))
+	let behind = array(len(shape), long(0))
+	for i in 0..len(axes) {
+		let a = _axis(axes[i], len(shape))?
+		before[a] = pads[i]
+		behind[a] = pads[i+len(axes)]
+	}
+	for i in 0..len(shape) {
+		if before[i]<0||behind[i]<0 { fail("negative pads are not supported") }
+	}
+	let out = map(range(0, len(shape)), i => shape[i]+before[i]+behind[i])
+	let s = _step(neural.PAD, net.elements(out))
+	s.i[0] = len(shape)
+	s.i[1] = max(0, find(["constant", "reflect", "edge", "wrap"], net.text_of(n, "mode", "constant")))
+	for d in 0..len(shape) {
+		s.i[8+d] = int(out[d])
+		s.i[16+d] = int(shape[d])
+		s.i[24+d] = int(before[d])
+	}
+	s.f[0] = filling
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[7] = _out(p, n.outputs[0], out, _whole(p, n.inputs[0])?)?
+	_emit(p, s)
+}
+
+fn _resize(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	if len(shape)<3||len(shape)>4 { fail("input must be rank 3 or 4, got "+_short(shape)) }
+	let old = n.op=="Upsample"||_old(p.m, 11)
+	var scales: [f64] = []
+	var sizes: [long] = []
+	if old {
+		if net.given(n, 1) { scales = _values(p, n.inputs[1])? } else if let a = net.attribute(n, "scales") { scales = map(a.floats, x => f64(x)) }
+	} else {
+		if net.given(n, 2)&&net.elements(_shape(p, n.inputs[2])?)>0 { scales = _values(p, n.inputs[2])? }
+		if net.given(n, 3)&&net.elements(_shape(p, n.inputs[3])?)>0 { sizes = _ints(p, n.inputs[3])? }
+	}
+	if net.attribute(n, "axes")!=none { fail("axes attribute is not supported") }
+	let out = copy(shape)
+	let by = array(len(shape), 1.0)
+	for i in 0..len(shape) {
+		if len(sizes)>0 {
+			out[i] = sizes[i]
+			by[i] = f64(sizes[i])/f64(shape[i])
+		} else if len(scales)>0 {
+			by[i] = scales[i]
+			out[i] = long(floor(f64(shape[i])*scales[i]))
+		}
+	}
+	for i in 0..len(shape)-2 {
+		if out[i]!=shape[i] { fail("only the last two axes may be resized") }
+	}
+	let mode = net.text_of(n, "mode", "nearest")
+	if !contains(["nearest", "linear", "bilinear"], mode) { fail($"resize mode {mode} is not supported") }
+	let places = net.text_of(n, "coordinate_transformation_mode", old ? "asymmetric" : "half_pixel")
+	let nearest = net.text_of(n, "nearest_mode", old ? "floor" : "round_prefer_floor")
+	let s = _step(neural.RESIZE, net.elements(out))
+	s.i[0] = int(mode!="nearest")
+	s.i[1] = find(["half_pixel", "asymmetric", "align_corners", "pytorch_half_pixel", "tf_half_pixel_for_nn"], places)
+	if s.i[1]<0 { fail($"coordinate_transformation_mode {places} is not supported") }
+	s.i[2] = find(["round_prefer_floor", "round_prefer_ceil", "floor", "ceil"], nearest)
+	if s.i[2]<0 { fail($"nearest_mode {nearest} is not supported") }
+	s.i[4] = int(_high(shape))
+	s.i[5] = int(_wide(shape))
+	s.i[6] = int(_high(out))
+	s.i[7] = int(_wide(out))
+	s.f[0] = len(shape)==3 ? 1.0 : f32(by[2])
+	s.f[1] = f32(by[len(by)-1])
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[7] = _out(p, n.outputs[0], out, false)?
+	_emit(p, s)
+}
+
+// Pictures [batch, channels, high, wide] whose channels are blocks of b*b pixels, or the other way round. The result is
+// written in order, seen with an axis for each side of a block.
+fn _depth_to_space(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let b = _block(n, shape)?
+	let channels = shape[1]/(b*b)
+	let plane = shape[2]*shape[3]
+	// Which pixel of a block a channel is: with CRD the channels of one pixel are apart, else next to each other.
+	let apart = net.text_of(n, "mode", "DCR")=="CRD"
+	let step = apart ? plane : channels*plane
+	return _in_blocks(p, n, [shape[0], channels, shape[2]*b, shape[3]*b], [shape[0], channels, shape[2], b, shape[3], b], [shape[1]*plane, apart ? b*b*plane : plane, shape[3], b*step, 1, step])
+}
+
+fn _space_to_depth(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let b = _block(n, shape)?
+	let plane = shape[2]*shape[3]
+	return _in_blocks(p, n, [shape[0], shape[1]*b*b, shape[2]/b, shape[3]/b], [shape[0], b, b, shape[1], shape[2]/b, shape[3]/b], [shape[1]*plane, shape[3], 1, plane, b*shape[3], b])
+}
+
+fn _block(n: net.Node, shape: [long]) -> long! {
+	if len(shape)!=4 { fail("input must be rank 4") }
+	let b = net.int_of(n, "blocksize", 0)
+	if b<=0 { fail("blocksize missing") }
+	return b
+}
+
+fn _in_blocks(p: Planner, n: net.Node, out, region, strides: [long]) -> ! {
+	let from = _in(p, n.inputs[0])?
+	let to = _out(p, n.outputs[0], out, _whole(p, n.inputs[0])?)?
+	return _copy(p, from, to, region, strides, _strides(region), 0, 0)
+}
+
+// ---- Quantized operators
+
+// Whether the numbers with this zero point are 0 to 255. Without one they are.
+fn _bytes(p: Planner, n: net.Node, input: int) -> bool {
+	if !net.given(n, input)||!has(p.held, n.inputs[input]) { return true }
+	let h = p.held[n.inputs[input]]
+	return h.kind!=0 ? h.kind==net.UINT8 : h.bytes
+}
+
+fn _quantize(p: Planner, n: net.Node) -> ! {
+	if p.folding { fail("constant quantized tensors must be stored quantized") }
+	let back = n.op=="DequantizeLinear"
+	let h = _val(p, n.inputs[0])?
+	let scale = _values(p, n.inputs[1])?
+	let zero = net.given(n, 2) ? (_values(p, n.inputs[2])?) : array(len(scale), 0.0)
+	let a = len(scale)>1 ? (_axis(net.int_of(n, "axis", 1), len(h.shape))?) : 0
+	let bytes = back ? h.bytes||h.kind==net.UINT8 : _bytes(p, n, 2)
+	let s = _step(neural.QUANTIZE, net.elements(h.shape))
+	s.i[0] = int(back)
+	s.i[1] = len(scale)
+	s.i[2] = len(scale)>1 ? int(_tail(h.shape, a+1)) : 1
+	s.i[3] = int(bytes)
+	let name = n.outputs[0]
+	_constant(p, name+"#qscale", [len(scale)], map(scale, x => f64(f32(back ? x : 1.0/x))), false)
+	_constant(p, name+"#qzp", [len(scale)], zero, true)
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[1] = _in(p, name+"#qscale")?
+	s.slots[2] = _in(p, name+"#qzp")?
+	s.slots[7] = _out(p, name, h.shape, !back)?
+	p.held[name].bytes = !back&&bytes
+	_emit(p, s)
+}
+
+// Factors from the scales of a, b and the result, one for each scale of b, as constants name#qm and name#qn.
+fn _factors(p: Planner, name: str, a: f64, b: [f64], result: f64) {
+	let list = map(b, x => neural.factor(a*x/result))
+	_bits(p, name+"#qm", map(list, q => q.m))
+	_bits(p, name+"#qn", map(list, q => q.n))
+}
+
+// Zero points of the second factor: as many as there are scales.
+fn _zeros(p: Planner, name: str, many: int) -> [f64]! {
+	let list = _values(p, name)?
+	return len(list)==many ? list : array(many, len(list)==0 ? 0.0 : list[0])
+}
+
+// Inputs: a, its scale and zero point, b, its scale and zero point, scale and zero point of the result.
+fn _q_mat_mul(p: Planner, n: net.Node) -> ! {
+	let a = _shape(p, n.inputs[0])?
+	let b = _shape(p, n.inputs[3])?
+	if len(a)<2||len(b)<2 { fail("inputs must be at least 2-D") }
+	let high = a[len(a)-2]
+	let inner = _wide(a)
+	let wide = _wide(b)
+	if b[len(b)-2]!=inner { fail("inner dimensions differ") }
+	let batch = _spread(a[..len(a)-2], b[..len(b)-2])?
+	if len(batch)>6 { fail("batch rank above 6") }
+	let scale_a = _values(p, n.inputs[1])?[0]
+	let scale = _values(p, n.inputs[6])?[0]
+	let scales = _values(p, n.inputs[4])?
+	let zero_a = _values(p, n.inputs[2])?[0]
+	let zero = _values(p, n.inputs[7])?[0]
+	let zeros = _zeros(p, n.inputs[5], len(scales))?
+	if len(scales)!=1&&len(scales)!=wide { fail("b_scale must be a scalar or one value per column") }
+	let out = _joined(batch, [high, wide])
+	let s = _step(neural.Q_MAT_MUL, net.elements(out))
+	let head = [int(high), int(wide), int(inner), len(batch), int(zero_a), int(zero), int(_bytes(p, n, 7)), int(len(scales)>1)]
+	for k in 0..8 { s.i[k] = head[k] }
+	_put_batch(s, a[..len(a)-2], b[..len(b)-2], batch, high*inner, inner*wide)
+	let name = n.outputs[0]
+	_factors(p, name, scale_a, scales, scale)
+	_constant(p, name+"#qzb", [len(zeros)], zeros, true)
+	let inputs = [n.inputs[0], n.inputs[3], name+"#qzb", name+"#qm", name+"#qn"]
+	for k in 0..5 { s.slots[k] = _in(p, inputs[k])? }
+	p.plan.products += s.count*inner
+	s.slots[7] = _out(p, name, out, true)?
+	p.held[name].bytes = s.i[6]!=0
+	_emit(p, s)
+}
+
+// Inputs: x, its scale and zero point, weights, their scale and zero point, scale and zero point of the result, and sums
+// that are added, as ints.
+fn _q_conv(p: Planner, n: net.Node) -> ! {
+	let shape = _shape(p, n.inputs[0])?
+	let weights = _shape(p, n.inputs[3])?
+	if len(shape)<3||len(shape)>4 { fail("input must be [N, C, W] or [N, C, H, W]") }
+	let w = _window(n, shape, net.ints_of(n, "kernel_shape", weights[2..]), false)?
+	let groups = net.int_of(n, "group", 1)
+	let channels = weights[0]
+	if weights[1]*groups!=shape[1] { fail("weight does not match the channels / group") }
+	let high = _places(_high(shape), w.y)
+	let wide = _places(_wide(shape), w.x)
+	let scale_x = _values(p, n.inputs[1])?[0]
+	let scale = _values(p, n.inputs[6])?[0]
+	let scales = _values(p, n.inputs[4])?
+	let zeros = _zeros(p, n.inputs[5], len(scales))?
+	if len(scales)!=1&&len(scales)!=channels { fail("w_scale must be a scalar or one value per output channel") }
+	let s = _step(neural.Q_CONV, shape[0]*channels*high*wide)
+	_put_window(s, shape, channels, high, wide, w, groups)
+	s.i[17] = int(_values(p, n.inputs[2])?[0])
+	s.i[18] = int(_values(p, n.inputs[7])?[0])
+	s.i[19] = int(_bytes(p, n, 7))
+	s.i[20] = int(len(scales)>1)
+	let name = n.outputs[0]
+	_factors(p, name, scale_x, scales, scale)
+	_constant(p, name+"#qzw", [len(zeros)], zeros, true)
+	s.slots[0] = _in(p, n.inputs[0])?
+	s.slots[1] = _in(p, n.inputs[3])?
+	if net.given(n, 8) {
+		_bits(p, name+"#qbias", map(_ints(p, n.inputs[8])?, x => int(x)))
+		s.slots[2] = _in(p, name+"#qbias")?
+		s.i[16] = 1
+	}
+	s.slots[3] = _in(p, name+"#qm")?
+	s.slots[4] = _in(p, name+"#qn")?
+	s.slots[5] = _in(p, name+"#qzw")?
+	p.plan.products += s.count*(shape[1]/groups*w.y.size*w.x.size)
+	s.slots[7] = _out(p, name, _picture(shape, shape[0], channels, high, wide), true)?
+	p.held[name].bytes = s.i[19]!=0
+	_emit(p, s)
+}
+
+// ---- Networks with a memory, step by step through time
+
+fn _recurrent(p: Planner, n: net.Node) -> ! {
+	let gru = n.op=="GRU"
+	if net.int_of(n, "layout", 0)!=0 { fail("layout 1 is not supported") }
+	if let a = net.attribute(n, "activations") {
+		let usual = gru ? ["Sigmoid", "Tanh"] : ["Sigmoid", "Tanh", "Tanh"]
+		for i in 0..len(a.texts) {
+			if a.texts[i]!=usual[i%len(usual)] { fail("custom activations are not supported") }
+		}
+	}
+	if !gru&&net.given(n, 7) { fail("peephole weights are not supported") }
+	if net.given(n, 4)&&!_val(p, n.inputs[4])?.constant { fail("sequence_lens must be constant") }
+	let shape = _shape(p, n.inputs[0])?
+	let weights = _shape(p, n.inputs[1])?
+	let times = shape[0]
+	let batch = shape[1]
+	let ways = int(weights[0])
+	let hidden = net.int_of(n, "hidden_size", weights[1]/(gru ? 3 : 4))
+	let direction = net.text_of(n, "direction", "forward")
+	if (direction=="bidirectional")!=(ways==2) { fail("direction does not match the weight shape") }
+	if net.given(n, 4) {
+		if any(_ints(p, n.inputs[4])?, l => l!=times) { fail("sequence_lens shorter than the sequence are not supported") }
+	}
+	let nothing = Place { kind: NOWHERE, id: 0, offset: 0 }
+	let x = _in(p, n.inputs[0])?
+	let w = _in(p, n.inputs[1])?
+	let r = _in(p, n.inputs[2])?
+	let bias: Place = net.given(n, 3) ? (_in(p, n.inputs[3])?) : nothing
+	let y = _out(p, len(n.outputs)>0&&n.outputs[0]!="" ? n.outputs[0] : n.name+"#Y", [times, ways, batch, hidden], false)?
+	let many = int(batch*hidden)
+	let last: [Place] = []
+	for d in 0..ways {
+		// Two memories take turns: the state before and after a step, for LSTM h and then c.
+		let states = [_scratch(p, gru ? many : 2*many), _scratch(p, gru ? many : 2*many)]
+		let reset: Place = gru ? _scratch(p, many) : nothing
+		_first_state(p, n, 5, states[0], many, d)?
+		if !gru { _first_state(p, n, 6, _moved(states[0], many), many, d)? }
+		let backward = direction=="reverse"||d==1
+		var now = 0
+		for t in 0..times {
+			let s = _step(gru ? neural.GRU : neural.LSTM, many)
+			let head = [int(backward ? times-1-t : t), int(batch), int(shape[2]), int(hidden), d, ways, int(net.given(n, 3)), int(net.int_of(n, gru ? "linear_before_reset" : "input_forget", 0))]
+			for k in 0..8 { s.i[k] = head[k] }
+			s.f[0] = net.float_of(n, "clip", 0.0)
+			let list = [x, w, r, bias, states[now], gru ? reset : _moved(states[now], many), states[1-now], y]
+			for k in 0..8 { s.slots[k] = list[k] }
+			if gru&&s.i[7]==0 {
+				// First the state times the reset gate, which the second half reads.
+				let half = _step(neural.GRU, many)
+				for k in 0..8 {
+					half.i[k] = s.i[k]
+					half.slots[k] = s.slots[k]
+				}
+				half.f[0] = s.f[0]
+				_emit(p, half)
+			}
+			s.i[8] = 1
+			_emit(p, s)
+			p.plan.products += many*((gru ? 3 : 4)*(shape[2]+hidden))
+			now = 1-now
+		}
+		push(last, states[now])
+	}
+	for k in 1..(gru ? 2 : 3) {
+		if len(n.outputs)<=k||n.outputs[k]=="" { continue }
+		let to = _out(p, n.outputs[k], [ways, batch, hidden], false)?
+		for d in 0..ways { _copy(p, _moved(last[d], (k-1)*many), to, [many], [1], [1], 0, d*many)? }
+	}
+}
+
+// The state before the first step: input `input`, or zeros.
+fn _first_state(p: Planner, n: net.Node, input: int, to: Place, many, d: int) -> ! {
+	if net.given(n, input) { return _copy(p, _in(p, n.inputs[input])?, to, [many], [1], [1], d*many, 0) }
+	let zero = n.name+"#zero"
+	if !has(p.held, zero) { _constant(p, zero, [], [0.0], false) }
+	return _copy(p, _in(p, zero)?, to, [many], [0], [1], 0, 0)
+}
+
+// ---- A plan as one row of ints, for code outside of Fledge
+
+const HEAD = 16
+
+// The head: 1 for a plan that asks, memory, folded, fused, products (low and high 32 bits), weight_count, then how many steps,
+// weights, constants, inputs, outputs and guards follow, and the place, the count and the length of the name of what is asked for.
+// Then each list, and the name. A float is its bits, a shape its length and its sizes (low and high 32 bits).
+fn row(plan: Plan) -> [int] {
+	let asks = plan.asks!=""||plan.many>0
+	let out = [int(asks), plan.memory, plan.folded, plan.fused, _low(plan.products), int(plan.products>>32), plan.weight_count, len(plan.steps), len(plan.weights), len(plan.constants), len(plan.inputs), len(plan.outputs), len(plan.guards), asks ? plan.buffers[plan.asked].offset : 0, plan.many, len(plan.asks)]
+	for s in plan.steps {
+		push(out, s.kernel)
+		push(out, s.count)
+		for q in s.slots { push(out, slot(plan, q)) }
+		for x in s.i { push(out, x) }
+		for x in s.f { push(out, _float_bits(f64(x))) }
+	}
+	for w in plan.weights {
+		push(out, w.at)
+		push(out, w.many)
+		push(out, w.tensor)
+		push(out, w.from)
+	}
+	for x in plan.constants { push(out, x) }
+	for ports in [plan.inputs, plan.outputs] {
+		for port in ports {
+			push(out, port.buffer<0 ? port.weight|CONSTANT : plan.buffers[port.buffer].offset)
+			push(out, int(port.whole))
+			push(out, len(port.shape))
+			for d in port.shape {
+				push(out, _low(d))
+				push(out, int(d>>32))
+			}
+		}
+	}
+	for g in plan.guards {
+		push(out, g.step)
+		push(out, plan.buffers[g.buffer].offset)
+		push(out, len(g.values))
+		for x in g.values { push(out, _float_bits(f64(x))) }
+	}
+	for c in plan.asks { push(out, c) }
+	return out
+}
+
+const CONSTANT = -2147483648 // the highest bit of a slot: it is a place among the weights
+
+fn _low(x: long) -> int = int(x<<32>>32)
+
+// Where an operand stands for a kernel.
+fn slot(plan: Plan, q: Place) -> int = match q.kind {
+	WEIGHTS => q.id+q.offset|CONSTANT
+	MEMORY => plan.buffers[q.id].offset+q.offset
+	_ => 0
+}
+
+fn _test_node(op: str, inputs: [str], output: str) -> net.Node = net.Node { name: "", op, domain: "", inputs, outputs: [output], attributes: [] }
+
+test "a product with an activation and a shape from the inputs" {
+	let m = net.empty_model()
+	push(m.tensors, net.Tensor { name: "w", kind: net.FLOAT, shape: [2, 3], floats: [], ints: [], place: 0 })
+	push(m.inputs, net.Port { name: "x", kind: net.FLOAT, shape: [-1, 2], names: [] })
+	push(m.outputs, net.Port { name: "y", kind: net.FLOAT, shape: [], names: [] })
+	push(m.nodes, _test_node("MatMul", ["x", "w"], "p"))
+	push(m.nodes, _test_node("Relu", ["p"], "y"))
+	let s = Settings { shapes: [], other: 4, fuse: true, exact: false, seed: 0, answers: 0, numbers: [] }
+	let made = plan(m, s, (_, i) => f64(i))?
+	assert len(made.steps)==1&&made.fused==1&&made.products==24
+	assert _short(made.outputs[0].shape)=="[4,3]"
+	assert made.buffers[made.outputs[0].buffer].offset==0 // results come first
+	assert len(row(made))==HEAD+82+4+2*(3+4)
+	// How many numbers are not zero is known only in a run.
+	push(m.nodes, _test_node("NonZero", ["y"], "z"))
+	push(m.outputs, net.Port { name: "z", kind: net.INT64, shape: [], names: [] })
+	let first = plan(m, s, (_, i) => f64(i))?
+	assert first.asks=="y#zeroCount"&&first.many==1&&len(first.steps)==3
+	let told = Settings { shapes: [], other: 4, fuse: true, exact: false, seed: 0, answers: 1, numbers: [5.0] }
+	let second = plan(m, told, (_, i) => f64(i))?
+	assert second.asks==""&&_short(second.outputs[1].shape)=="[2,7]"&&second.guards[0].step==3
+}

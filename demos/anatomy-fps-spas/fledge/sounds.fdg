@@ -1,0 +1,277 @@
+// The sounds of the demo: shots, reloads, glass, concrete, machines, steps. Each is worked out once when the demo starts.
+use grain
+use math
+
+const RATE = 44100
+const _TURN: f32 = 6.2831855
+
+// Noise and what is kept from one sample to the next. Every sample of a sound asks for the same fades and tones in the same order, so each
+// is only moved on by one sample: `values` and `steps` have a number for a fade and two for a tone.
+struct _Voice {
+	dice: long
+	low, slow, phase: f32
+	at: int
+	values, steps: [f64]
+}
+
+fn _noise(s: _Voice) -> f32 {
+	s.dice = grain.next(s.dice)
+	return f32(int(s.dice&0xFFFF))/32767.5-1.0
+}
+
+fn _tone(hz, t: f32) -> f32 { return math.sin(_TURN*hz*t) }
+
+fn _fade(t, speed: f32) -> f32 { return math.exp(-t*speed) }
+
+// The fade that begins with the sound
+fn _fading(s: _Voice, speed: f32) -> f32 {
+	let i = s.at
+	s.at = i+1
+	if i==len(s.values) {
+		push(s.values, 1.0)
+		push(s.steps, math.exp(-f64(speed)/44100.0))
+	}
+	let v = s.values[i]
+	s.values[i] = v*s.steps[i]
+	return f32(v)
+}
+
+// The tone that sounds all the time: a point that goes round
+fn _steady(s: _Voice, hz: f32) -> f32 {
+	let i = s.at
+	s.at = i+2
+	if i==len(s.values) {
+		let by = f64(hz)*6.283185307179586/44100.0
+		push(s.values, 0.0)
+		push(s.values, 1.0)
+		push(s.steps, math.sin(by))
+		push(s.steps, math.cos(by))
+	}
+	let y = s.values[i]
+	let x = s.values[i+1]
+	let up = s.steps[i]
+	let on = s.steps[i+1]
+	s.values[i] = y*on+x*up
+	s.values[i+1] = x*on-y*up
+	return f32(y)
+}
+
+// A tone whose pitch changes
+fn _swept(s: _Voice, hz: f32) -> f32 {
+	s.phase += hz/44100.0
+	return math.sin(_TURN*s.phase)
+}
+
+fn _low(s: _Voice, w, part: f32) -> f32 {
+	s.low += part*(w-s.low)
+	return s.low
+}
+
+fn _slow(s: _Voice, w, part: f32) -> f32 {
+	s.slow += part*(w-s.slow)
+	return s.slow
+}
+
+// Bends what is too loud: the hyperbolic tangent
+fn _soft(x: f32) -> f32 {
+	if abs(x)>1.6 { return 1.0-2.0/(math.exp(2.0*x)+1.0) }
+	let q = x*x
+	return x*(135135.0+q*(17325.0+q*(378.0+q)))/(135135.0+q*(62370.0+q*(3150.0+q*28.0)))
+}
+
+fn _made(seconds: f32, seed: int, each: fn(_Voice, f32) -> f32) -> [i16] {
+	let n = int(seconds*44100.0)
+	let s = _Voice { dice: long(seed), low: 0.0, slow: 0.0, phase: 0.0, at: 0, values: [], steps: [] }
+	let out: [i16] = array(n, 0)
+	for i in 0..n {
+		s.at = 0
+		out[i] = int(_soft(each(s, f32(i)/44100.0))*32000.0)
+	}
+	return out
+}
+
+fn _carbine(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let low = _low(s, w, 0.32)
+	let bright = w-_slow(s, w, 0.55)
+	let bolt = t>0.014&&t<0.048 ? _tone(3100.0, t)*_fade(t-0.014, 130.0)*0.28 : 0.0
+	return bright*_fading(s, 115.0)*1.15+_swept(s, 95.0+240.0*_fading(s, 68.0))*_fading(s, 36.0)*0.65+low*_fading(s, 14.5)*0.65+bolt
+}
+
+fn _shotgun(s: _Voice, t: f32, slug: bool) -> f32 {
+	let w = _noise(s)
+	let boom = _swept(s, 34.0+((slug ? 165.0 : 135.0)-34.0)*_fading(s, 28.0))
+	let low = _low(s, w, 0.24)
+	let slow = _slow(s, w, 0.065)
+	let bolt = t>0.004&&t<0.025 ? _tone(2400.0, t)*_fade(t-0.004, 160.0)*0.18 : 0.0
+	return w*_fading(s, slug ? 75.0 : 58.0)*0.85+boom*_fading(s, 14.0)*0.95+low*_fading(s, 9.5)*1.15+slow*_fading(s, 4.4)*0.45+bolt
+}
+
+fn _slicer_cut(s: _Voice, t: f32) -> f32 {
+	let there = math.sin(min(1.0, t/0.03)*1.5707963)*_fading(s, 9.5)
+	let high = _swept(s, 420.0+1350.0*_fading(s, 16.0))
+	s.slow += (180.0+420.0*_fading(s, 10.0))/44100.0
+	return (high*0.55+math.sin(_TURN*s.slow)*0.45)*there+_noise(s)*_fading(s, 28.0)*0.55
+}
+
+fn _slicer_turn(s: _Voice, t: f32) -> f32 {
+	return _tone(1450.0+900.0*t*10.0, t)*_fading(s, 62.0)*0.52+_noise(s)*_fading(s, 150.0)*0.25
+}
+
+fn _pump(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let bright = w-_low(s, w, 0.35)
+	if t>=0.005&&t<0.095 { return _fade(t-0.005, 42.0)*(bright*0.55+_tone(1650.0, t)*0.22) }
+	if t>=0.135&&t<0.255 { return _fade(t-0.135, 38.0)*(bright*0.65+_tone(2150.0, t)*0.26) }
+	return 0.0
+}
+
+fn _shell(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let latch = t>0.055 ? _fade(t-0.055, 60.0)*_tone(2450.0, t)*0.35 : 0.0
+	return _fading(s, 48.0)*(_steady(s, 1180.0)*0.35+(w-_low(s, w, 0.22))*0.4)+latch
+}
+
+fn _magazine(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	if t<0.12 { return _fade(t, 48.0)*(_tone(760.0, t)*0.5+w*0.35) }
+	return t>=0.16 ? _fade(t-0.16, 52.0)*(_tone(1950.0, t)*0.48+w*0.45) : 0.0
+}
+
+fn _pin(s: _Voice, t: f32) -> f32 {
+	return _steady(s, 4250.0)*_fading(s, 34.0)*0.38+_steady(s, 6120.0)*_fading(s, 42.0)*0.26+_noise(s)*_fading(s, 70.0)*0.32
+}
+
+fn _dry(s: _Voice, t: f32) -> f32 { return _fading(s, 140.0)*(_steady(s, 2900.0)*0.45+_noise(s)*0.35) }
+
+fn _flesh(s: _Voice, t: f32) -> f32 {
+	let low = _low(s, _noise(s), 0.12)
+	return _swept(s, 65.0+140.0*_fading(s, 42.0))*_fading(s, 28.0)*0.72+low*_fading(s, 22.0)*0.85
+}
+
+fn _metal(s: _Voice, t: f32, armour: bool) -> f32 {
+	let w = _noise(s)
+	let hz: f32 = armour ? 1280.0 : 2400.0-1100.0*min(1.0, t*4.0)
+	return _swept(s, hz)*_fading(s, 16.0)*0.45+_tone(hz*1.47, t)*_fading(s, 22.0)*0.28+w*_fading(s, 90.0)*0.45
+}
+
+fn _bone(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let band = _low(s, w, 0.3)-0.5*w
+	let second = t>0.032 ? _fade(t-0.032, 55.0)*(band*1.15+_tone(710.0, t)*0.25) : 0.0
+	return _fading(s, 68.0)*(band*1.35+_steady(s, 920.0)*0.3)+second
+}
+
+fn _torn(s: _Voice, t: f32, whole: bool) -> f32 {
+	let w = _noise(s)
+	let low = _low(s, w, 0.22)
+	let slow = _slow(s, w, 0.055)
+	let thud = _swept(s, 55.0+(whole ? 175.0 : 120.0)*_fading(s, 24.0))
+	let tear = (low-slow)*_fading(s, 11.0)*(1.0+0.5*_steady(s, 42.0))
+	return thud*_fading(s, 14.0)*(whole ? 1.1 : 0.8)+tear*0.9+slow*_fading(s, 7.0)*(whole ? 1.2 : 0.9)
+}
+
+fn _thud(s: _Voice, t: f32) -> f32 {
+	let low = _low(s, _noise(s), 0.09)
+	return _swept(s, 48.0+95.0*_fading(s, 34.0))*_fading(s, 20.0)*0.85+low*_fading(s, 24.0)*0.55
+}
+
+fn _glass(s: _Voice, t: f32, chime: [f32]) -> f32 {
+	let w = _noise(s)
+	let tinkle = t>0.08 ? w*_tone(5800.0, t)*_fade(t-0.08, 8.0)*0.22 : 0.0
+	return w*_fading(s, 48.0)*0.72+chime[int(t*44100.0+0.5)]+tinkle
+}
+
+// The pieces ring one after another, each a point that goes round and comes nearer to the middle
+fn _shattered(modes: [f32]) -> [i16] {
+	let chime: [f32] = array(int(0.62*44100.0)+1, 0.0)
+	for m in 0..len(modes) {
+		let start = f64(m)*0.018*44100.0
+		let first = int(math.ceil(start))
+		let hz = f64(modes[m])*6.283185307179586/44100.0
+		let speed = (12.0+f64(m)*2.2)/44100.0
+		let since = f64(first)-start
+		var y = math.sin(hz*since)*math.exp(-speed*since)*0.24
+		var x = math.cos(hz*since)*math.exp(-speed*since)*0.24
+		let up = math.sin(hz)*math.exp(-speed)
+		let on = math.cos(hz)*math.exp(-speed)
+		for i in first..len(chime) {
+			chime[i] += f32(y)
+			let next = y*on+x*up
+			x = x*on-y*up
+			y = next
+		}
+	}
+	return _made(0.62, 1249, (s, t) => _glass(s, t, chime))
+}
+
+fn _concrete(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let low = _low(s, w, 0.18)
+	let slow = _slow(s, w, 0.04)
+	return _swept(s, 42.0+120.0*_fading(s, 26.0))*_fading(s, 14.0)*0.85+(low-slow)*_fading(s, 9.5)*1.15+slow*_fading(s, 5.0)*0.75
+}
+
+fn _hydraulic(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	return _steady(s, 460.0)*_fading(s, 14.0)*0.65+_steady(s, 1190.0)*_fading(s, 22.0)*0.42+(w-_low(s, w, 0.25))*_fading(s, 7.5)*0.65
+}
+
+fn _chitin(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let low = _low(s, w, 0.28)
+	let pop = t>0.028 ? _fade(t-0.028, 42.0)*(_tone(880.0, t)*0.42+low*0.7) : 0.0
+	return _fading(s, 75.0)*(_steady(s, 1550.0)*0.55+(w-low)*1.05)+pop
+}
+
+fn _blast(s: _Voice, t: f32) -> f32 {
+	let w = _noise(s)
+	let low = _low(s, w, 0.14)
+	let slow = _slow(s, w, 0.035)
+	return _swept(s, 28.0+95.0*_fading(s, 10.0))*_fading(s, 4.5)*1.15+low*_fading(s, 5.2)*1.1+slow*_fading(s, 2.2)*0.9
+}
+
+fn _step(s: _Voice, t: f32) -> f32 { return _low(s, _noise(s), 0.1)*_fading(s, 36.0)*0.95+_steady(s, 72.0)*_fading(s, 45.0)*0.35 }
+
+fn names() -> [str] {
+	return [
+		"shot_carbine", "shot_buckshot", "shot_slug", "slicer_cut", "slicer_rotate", "pump_rack", "reload_shell", "mag_reload", "pin_pull", "dry_fire", "flesh_hit",
+		"armor_hit", "bone_crack", "dismember", "gib_splat", "limb_thud", "ricochet", "glass_shatter", "concrete_fracture", "mech_hydraulic_snap", "chitin_crack",
+		"blast_boom", "footstep"
+	]
+}
+
+// One channel of 44100 samples a second; nothing when there is no sound with this name
+fn make(name: str) -> [i16] {
+	return match name {
+		"shot_carbine" => _made(0.34, 151, _carbine)
+		"shot_buckshot" => _made(0.62, 101, (s, t) => _shotgun(s, t, false))
+		"shot_slug" => _made(0.56, 202, (s, t) => _shotgun(s, t, true))
+		"slicer_cut" => _made(0.36, 253, _slicer_cut)
+		"slicer_rotate" => _made(0.075, 269, _slicer_turn)
+		"pump_rack" => _made(0.28, 303, _pump)
+		"reload_shell" => _made(0.14, 404, _shell)
+		"mag_reload" => _made(0.34, 457, _magazine)
+		"pin_pull" => _made(0.16, 487, _pin)
+		"dry_fire" => _made(0.06, 505, _dry)
+		"flesh_hit" => _made(0.18, 606, _flesh)
+		"armor_hit" => _made(0.22, 707, (s, t) => _metal(s, t, true))
+		"bone_crack" => _made(0.2, 808, _bone)
+		"dismember" => _made(0.36, 909, (s, t) => _torn(s, t, false))
+		"gib_splat" => _made(0.44, 1010, (s, t) => _torn(s, t, true))
+		"limb_thud" => _made(0.22, 1111, _thud)
+		"ricochet" => _made(0.28, 1212, (s, t) => _metal(s, t, false))
+		"glass_shatter" => _shattered([2420.0, 3190.0, 4110.0, 5280.0, 6430.0, 7610.0, 8920.0])
+		"concrete_fracture" => _made(0.55, 1277, _concrete)
+		"mech_hydraulic_snap" => _made(0.48, 1291, _hydraulic)
+		"chitin_crack" => _made(0.24, 1301, _chitin)
+		"blast_boom" => _made(1.25, 1313, _blast)
+		"footstep" => _made(0.09, 1414, _step)
+		_ => []
+	}
+}
+
+test "every name is a sound" {
+	for name in names() { assert(len(make(name))>1000) }
+	assert(len(make("silence"))==0)
+}

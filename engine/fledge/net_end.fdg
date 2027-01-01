@@ -1,0 +1,467 @@
+// One end of a connection over UDP, open or encrypted (engine/net/Udp.h, SecureUdp.h): it knocks, answers, sends what the channel has,
+// and notices silence. The host has the socket and the address: `ask` sends and gets packets, and locks them (sealing.fdg), because
+// that needs memory for each packet. How servers let clients in is in net_door.fdg.
+// GPU-TWIN: exempt — a few packets for each connection, one after the other.
+// SIMD: exempt — the bytes are copied by memcpy.
+use encoding
+use net_channel
+use net_link
+use net_secure
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+extern fn _tell(to: ptr, from: [int], n: long) = "memcpy"
+
+extern fn _is_nowhere(p: ptr) -> bool = "fdg_c_is_null"
+
+enum EndKind {
+	CLIENT      // open
+	PEER        // of a server
+	SAFE_CLIENT // encrypted, with a ticket
+	SAFE_PEER
+}
+
+// What the host does: (what, p, q, n).
+enum EndAsk {
+	SEND // n bytes at p
+	NEXT // room for ROOM bytes at p; gives the size of a packet from the other side, or -1
+	LOCK // n bytes at p, a lock at q: hides them where they are and writes MAC bytes behind
+	OPEN // the same back; gives 1 if nothing was changed
+	HASH // n bytes at p under the key at q: 32 bytes to p
+}
+
+// The operations: two numbers and a pointer.
+enum EndOp {
+	SAY      // bytes, 0, the message
+	NEWS     // bytes, 0, a snapshot
+	DATAGRAM // bytes, 0, them; gives 1 if they went
+	TAKE     // room for the next message
+	PICK     // room for the next datagram
+	UPDATE   // now
+	ARRIVE   // bytes, now, a packet that the server got; gives an EndNews
+	SHUT     // no more, without a word
+	CLOSE    // with a word, and the keys are forgotten
+}
+
+const NOTHING = 0
+const TAKEN = 1
+const NEWEST = 2 // taken, and none with a higher number came before: the other side is where this one came from
+const REPEATED = 3
+const DAMAGED = 4
+
+// What the host may look at without a call, behind the facts of the channel.
+const STATE = 0 // 0 connecting, 1 connected, 2 closed
+const PICKS = 1 // bytes of the next datagram, 0: none
+const FACTS = 2
+
+const CONNECTING = 0
+const CONNECTED = 1
+const CLOSED = 2
+
+const ROOM = 2048
+const MOST = 1100   // of a datagram
+const WAITING = 256 // datagrams; the oldest go first
+const PROTOCOL = 1
+
+// Kinds of open packets, next to those of net_link.
+const CONNECT = 0
+const ACCEPT = 1
+const DISCONNECT = 3
+const OPEN_DATAGRAM = 5
+
+// Kinds of encrypted packets, next to those of net_secure, and what is in them.
+const RESPONSE = 0xA3
+const LOCKED = 0xA4
+const IN_MESSAGES = 1
+const IN_NEWS = 2
+const IN_BYE = 3
+const IN_ACCEPT = 4
+const IN_DATAGRAM = 5
+const BEFORE = 14 // the head and what is in it
+
+// A lock: key, nonce, up to 13 open bytes that must not change either, and how many.
+const LOCK_BYTES = 70
+const LOCK_NONCE = 32
+const LOCK_OPEN = 56
+const LOCK_SIZE = 69
+
+const KEY = 32
+const KEYS = 64
+const COOKIE = 16
+const SECRETS = 88 // of an encrypted end of a server: the key for what goes, the one for what comes, the cookie, the number of the answer
+const SALT = 16
+
+value struct EndTimes {
+	connect_ms: long // give up connecting
+	retry_ms: long
+	silence_ms: long
+}
+
+struct NetEnd {
+	ask: fn(EndAsk, ptr, ptr, long) -> long
+	kind: EndKind
+	times: EndTimes
+	channel: [net_channel.Channel] // one
+	token: long                    // the session
+	base: [u8]                     // keys of the ticket: to the server, to the client
+	out_lock: [u8]                 // for what goes
+	in_lock: [u8]                  // for what comes
+	first_lock: [u8]               // for the answer to a ticket
+	word: [u8]                     // what makes a key
+	salt: [u8]
+	cookie: [u8]
+	number: u64                    // of the next packet
+	window: [net_secure.SecureWindow]
+	head: [u8]                     // of the packet that goes out
+	nonce: [u8]
+	packet: [u8]                   // that goes out
+	came: [u8]
+	knock: [u8]                    // the first packet of a client
+	picks: [[u8]]                  // datagrams, from `first` on
+	sizes: [int]
+	first: int
+	last: int
+	state: int
+	heard: long
+	started: long
+	tried: long
+	begun: bool
+	has_session: bool
+	facts: [int]
+	host: ptr
+}
+
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+// `facts`: those of the channel, `more`: FACTS of this one. `secrets`: for SAFE_CLIENT the two keys of the ticket, for SAFE_PEER
+// SECRETS bytes: it answers at once. `knock`: bytes of the ticket that a SAFE_CLIENT shows.
+fn open(ask: fn(EndAsk, ptr, ptr, long) -> long, kind: EndKind, token, now, repeat_ms: long, times: EndTimes, secrets, ticket: [u8], facts, more: ptr) -> fn(EndOp, long, long, ptr) -> long {
+	let e = new_end(ask, kind, token, now, repeat_ms, times, secrets, ticket, facts, more)
+	return (op, x, y, p) => call(e, op, x, y, p)
+}
+
+// `facts` and `more` may be nowhere: then the end has them in `channel[0].facts` and `facts`.
+fn new_end(ask: fn(EndAsk, ptr, ptr, long) -> long, kind: EndKind, token, now, repeat_ms: long, times: EndTimes, secrets, ticket: [u8], facts, more: ptr) -> NetEnd {
+	let safe = kind==EndKind.SAFE_CLIENT||kind==EndKind.SAFE_PEER
+	let served = kind==EndKind.PEER||kind==EndKind.SAFE_PEER
+	let e = NetEnd {
+		ask, kind, times, channel: [], token, base: _bytes(safe ? KEYS : 0), out_lock: _bytes(safe ? LOCK_BYTES : 0), in_lock: _bytes(safe ? LOCK_BYTES : 0),
+		first_lock: _bytes(kind==EndKind.SAFE_CLIENT ? LOCK_BYTES : 0), word: _bytes(kind==EndKind.SAFE_CLIENT ? KEY : 0), salt: _bytes(kind==EndKind.SAFE_CLIENT ? SALT : 0),
+		cookie: _bytes(safe ? COOKIE : 0), number: 0, window: [_no_window()], head: _bytes(net_secure.HEAD), nonce: _bytes(net_secure.NONCE),
+		packet: _bytes(BEFORE+net_link.MOST_BYTES+net_secure.MAC), came: _bytes(ROOM), knock: [], picks: [], sizes: [], first: 0, last: 0,
+		state: served ? CONNECTED : CONNECTING, heard: now, started: 0, tried: 0, begun: false, has_session: served, facts: array(FACTS, 0), host: more
+	}
+	push(e.channel, net_channel.new_channel((p, n) => _leaves(e, p, n), facts))
+	e.channel[0].link[0].repeat_ms = repeat_ms
+	if kind==EndKind.SAFE_CLIENT {
+		for i in 0..KEYS { e.base[i] = secrets[i] }
+		e.knock = _bytes(net_secure.REQUEST_SIZE)
+		if !net_secure.request(ticket, e.knock) { e.state = CLOSED }
+	}
+	if kind==EndKind.SAFE_PEER {
+		for i in 0..KEY {
+			e.out_lock[i] = secrets[i]
+			e.in_lock[i] = secrets[KEY+i]
+		}
+		for i in 0..COOKIE { e.cookie[i] = secrets[KEYS+i] }
+		net_secure.mark(e.window, encoding.get_le(secrets, KEYS+COOKIE, 8))
+		_lock(e, LOCKED, IN_ACCEPT, 0)
+	}
+	_facts(e)
+	return e
+}
+
+fn _no_window() -> net_secure.SecureWindow = net_secure.SecureWindow { highest: 0, last0: 0, last1: 0, last2: 0, last3: 0, any: false }
+
+fn _facts(e: NetEnd) {
+	e.facts[STATE] = e.state
+	e.facts[PICKS] = e.first<e.last ? e.sizes[e.first%WAITING] : 0
+	if !_is_nowhere(e.host) { _tell(e.host, e.facts, 4*FACTS) }
+}
+
+fn call(e: NetEnd, op: EndOp, x, y: long, p: ptr) -> long {
+	var r: long = 0
+	match op {
+		EndOp.SAY => {
+			if e.state!=CLOSED { net_channel.say(e.channel[0], int(x), p) }
+			return 0
+		}
+		EndOp.NEWS => {
+			if e.state!=CLOSED { net_channel.show(e.channel[0], int(x), p) }
+			return 0
+		}
+		EndOp.DATAGRAM => {
+			if e.state!=CONNECTED||x<=0||x>MOST { return 0 }
+			_datagram(e, p, int(x))
+			return 1
+		}
+		EndOp.TAKE => {
+			net_channel.take(e.channel[0], p)
+			return 0
+		}
+		EndOp.PICK => _pick(e, p)
+		EndOp.UPDATE => _update(e, x)
+		EndOp.ARRIVE => {
+			if e.state==CLOSED||x<1||x>ROOM { return NOTHING }
+			_copy(_at(e.came, 0), p, x)
+			r = _arrive(e, int(x), y)
+		}
+		EndOp.SHUT => { e.state = CLOSED }
+		EndOp.CLOSE => _close(e)
+	}
+	_facts(e)
+	return r
+}
+
+fn _safe(e: NetEnd) -> bool = len(e.base)>0
+
+fn _since(now, then: long) -> long = now<then ? net_link.FAR : now-then
+
+fn _send(e: NetEnd, a: [u8], n: int) {
+	e.ask(SEND, _at(a, 0), _at(a, 0), n)
+}
+
+// A packet of the channel.
+fn _leaves(e: NetEnd, p: ptr, n: int) {
+	if !_safe(e) {
+		e.ask(SEND, p, p, n)
+		return
+	}
+	let from = e.channel[0].packet
+	let news = from[2]==net_link.LATEST
+	let size = n-net_link.HEAD
+	if size>0 { _copy(_at(e.packet, BEFORE), _at(from, net_link.HEAD), size) }
+	_lock(e, LOCKED, news ? IN_NEWS : IN_MESSAGES, size)
+}
+
+// Sends the `n` bytes that lie in the packet behind BEFORE.
+fn _lock(e: NetEnd, kind, inner, n: int) {
+	net_secure.head(kind, e.token, e.number, e.head, e.nonce)
+	e.number = e.number+1
+	for i in 0..net_secure.HEAD { e.packet[i] = e.head[i] }
+	fill(e.out_lock, e.nonce, e.head)
+	e.packet[net_secure.HEAD] = inner
+	e.ask(LOCK, _at(e.packet, net_secure.HEAD), _at(e.out_lock, 0), n+1)
+	_send(e, e.packet, BEFORE+n+net_secure.MAC)
+}
+
+fn fill(lock, nonce, open: [u8]) {
+	for i in 0..net_secure.NONCE { lock[LOCK_NONCE+i] = nonce[i] }
+	for i in 0..len(open) { lock[LOCK_OPEN+i] = open[i] }
+	lock[LOCK_SIZE] = len(open)
+}
+
+fn _datagram(e: NetEnd, p: ptr, n: int) {
+	if _safe(e) {
+		_copy(_at(e.packet, BEFORE), p, n)
+		_lock(e, LOCKED, IN_DATAGRAM, n)
+		return
+	}
+	net_link.head(OPEN_DATAGRAM, e.token, e.packet)
+	_copy(_at(e.packet, net_link.HEAD), p, n)
+	_send(e, e.packet, net_link.HEAD+n)
+}
+
+fn _word(e: NetEnd, kind: int) {
+	net_link.head(kind, e.token, e.packet)
+	var n = net_link.HEAD
+	if kind==CONNECT {
+		encoding.put_le(e.packet, n, u64(PROTOCOL), 4)
+		n += 4
+	}
+	_send(e, e.packet, n)
+}
+
+fn _close(e: NetEnd) {
+	if e.state==CONNECTED {
+		for _ in 0..2 {
+			if _safe(e) { _lock(e, LOCKED, IN_BYE, 0) } else { _word(e, DISCONNECT) }
+		}
+	}
+	e.state = CLOSED
+	_forget(e.base)
+	_forget(e.out_lock)
+	_forget(e.in_lock)
+	_forget(e.first_lock)
+	_forget(e.word)
+}
+
+fn _forget(a: [u8]) {
+	for i in 0..len(a) { a[i] = 0 }
+}
+
+// Datagrams wait apart from the messages, so that they never hold these up.
+fn _keep(e: NetEnd, from, n: int) {
+	if n<=0||n>MOST { return }
+	if e.last-e.first>=WAITING { e.first++ }
+	if e.first==e.last {
+		e.first = 0
+		e.last = 0
+	}
+	let at = e.last%WAITING
+	if at==len(e.picks) {
+		push(e.picks, _bytes(MOST))
+		push(e.sizes, 0)
+	}
+	_copy(_at(e.picks[at], 0), _at(e.came, from), n)
+	e.sizes[at] = n
+	e.last++
+}
+
+fn _pick(e: NetEnd, p: ptr) {
+	if e.first==e.last { return }
+	let at = e.first%WAITING
+	_copy(p, _at(e.picks[at], 0), e.sizes[at])
+	e.first++
+}
+
+fn _update(e: NetEnd, now: long) {
+	if e.state==CLOSED { return }
+	if e.kind==EndKind.CLIENT||e.kind==EndKind.SAFE_CLIENT {
+		if !e.begun {
+			e.begun = now!=0
+			e.started = now
+			e.heard = now
+		}
+		while true {
+			let n = int(e.ask(NEXT, _at(e.came, 0), _at(e.came, 0), ROOM))
+			if n<0 { break }
+			if n>0 { _arrive(e, n, now) }
+			if e.state==CLOSED&&!_safe(e) { return }
+		}
+		if e.state==CLOSED { return }
+		if e.state==CONNECTING {
+			if _since(now, e.started)>e.times.connect_ms {
+				e.state = CLOSED
+			} else if _since(now, e.tried)>=e.times.retry_ms {
+				e.tried = now
+				_knock(e)
+			}
+			return
+		}
+	}
+	if e.channel[0].link[0].failed||_since(now, e.heard)>e.times.silence_ms {
+		e.state = CLOSED
+		return
+	}
+	net_channel.flush(e.channel[0], now, _safe(e) ? 0 : e.token)
+}
+
+fn _knock(e: NetEnd) {
+	if !_safe(e) {
+		_word(e, CONNECT)
+	} else if e.has_session {
+		_answer(e)
+	} else {
+		_send(e, e.knock, net_secure.REQUEST_SIZE)
+	}
+}
+
+// Proves that this client has the keys, and that it is where it says.
+fn _answer(e: NetEnd) {
+	for i in 0..COOKIE { e.packet[BEFORE+i] = e.cookie[i] }
+	_lock(e, RESPONSE, 0, COOKIE)
+}
+
+fn _arrive(e: NetEnd, n: int, now: long) -> int {
+	if !_safe(e) { return _open_packet(e, n, now) }
+	let first = e.came[0]
+	if e.kind==EndKind.SAFE_CLIENT {
+		if first==net_secure.CHALLENGE&&e.state==CONNECTING { _challenge(e, n) }
+		if first!=LOCKED||!e.has_session { return NOTHING }
+	}
+	return _locked(e, n, now)
+}
+
+// The body of a packet of the server for a client says no more than its kind.
+fn _open_packet(e: NetEnd, n: int, now: long) -> int {
+	if n<net_link.HEAD||int(encoding.get_le(e.came, 0, 2))!=net_link.MARK||long(encoding.get_le(e.came, 3, 4))!=e.token { return NOTHING }
+	let kind = e.came[2]
+	let size = n-net_link.HEAD
+	if kind==ACCEPT&&e.state==CONNECTING {
+		e.state = CONNECTED
+		e.heard = now
+	}
+	if kind==DISCONNECT { e.state = CLOSED }
+	if e.state!=CONNECTED { return TAKEN }
+	if kind==net_link.DATA {
+		e.heard = now
+		net_channel.data(e.channel[0], size, now, _at(e.came, net_link.HEAD))
+	}
+	if kind==net_link.LATEST&&net_channel.news(e.channel[0], size, _at(e.came, net_link.HEAD)) { e.heard = now }
+	if kind==OPEN_DATAGRAM {
+		_keep(e, net_link.HEAD, size)
+		e.heard = now
+	}
+	return TAKEN
+}
+
+fn _locked(e: NetEnd, n: int, now: long) -> int {
+	if n<net_secure.HEAD||long(encoding.get_le(e.came, 1, 4))!=e.token { return NOTHING }
+	let again = e.came[0]==RESPONSE // the answer to it was lost
+	let number = encoding.get_le(e.came, 5, 8)
+	if !net_secure.meet(e.window, e.came, e.nonce) { return again ? DAMAGED : REPEATED }
+	let size = n-net_secure.HEAD-net_secure.MAC
+	for i in 0..net_secure.HEAD { e.head[i] = e.came[i] }
+	fill(e.in_lock, e.nonce, e.head)
+	if size<0||e.ask(OPEN, _at(e.came, net_secure.HEAD), _at(e.in_lock, 0), size)==0 { return DAMAGED }
+	if again&&!_right(e, size) { return DAMAGED }
+	let w = e.window[0]
+	let newest = !w.any||number>w.highest
+	net_secure.mark(e.window, number)
+	e.heard = now
+	if again {
+		_lock(e, LOCKED, IN_ACCEPT, 0)
+		return TAKEN
+	}
+	if e.state==CONNECTING { e.state = CONNECTED }
+	if size>0 { _inside(e, size-1, now) }
+	return newest ? NEWEST : TAKEN
+}
+
+fn _right(e: NetEnd, size: int) -> bool {
+	if size!=1+COOKIE { return false }
+	var wrong = 0
+	for i in 0..COOKIE { wrong = wrong|(e.came[BEFORE+i]^e.cookie[i]) }
+	return wrong==0
+}
+
+fn _inside(e: NetEnd, size: int, now: long) {
+	let body = _at(e.came, BEFORE)
+	match e.came[net_secure.HEAD] {
+		IN_MESSAGES => { net_channel.data(e.channel[0], size, now, body) }
+		IN_NEWS => { net_channel.news(e.channel[0], size, body) }
+		IN_DATAGRAM => _keep(e, BEFORE, size)
+		IN_BYE => { e.state = CLOSED }
+		_ => {}
+	}
+}
+
+// The server saw the ticket: kind, session, nonce, and hidden a salt and a cookie. The keys of this session come from the salt.
+fn _challenge(e: NetEnd, n: int) {
+	let start = net_secure.CHALLENGE_HEAD+net_secure.NONCE
+	if n!=start+SALT+COOKIE+net_secure.MAC { return }
+	let l = e.first_lock
+	for i in 0..KEY { l[i] = e.base[KEY+i] }
+	for i in 0..net_secure.NONCE { l[LOCK_NONCE+i] = e.came[net_secure.CHALLENGE_HEAD+i] }
+	for i in 0..net_secure.CHALLENGE_HEAD { l[LOCK_OPEN+i] = e.came[i] }
+	l[LOCK_SIZE] = net_secure.CHALLENGE_HEAD
+	if e.ask(OPEN, _at(e.came, start), _at(l, 0), SALT+COOKIE)==0 { return }
+	let session = long(encoding.get_le(e.came, 1, 4))
+	if e.has_session&&session==e.token { return } // said again
+	e.token = session
+	for i in 0..SALT { e.salt[i] = e.came[start+i] }
+	for i in 0..COOKIE { e.cookie[i] = e.came[start+SALT+i] }
+	for k in 0..2 {
+		net_secure.key_message(k==0, session, e.salt, e.word)
+		e.ask(HASH, _at(e.word, 0), _at(e.base, k*KEY), net_secure.KEY_MESSAGE)
+		let to = k==0 ? e.out_lock : e.in_lock
+		for i in 0..KEY { to[i] = e.word[i] }
+	}
+	e.number = 0
+	e.window[0] = _no_window()
+	e.has_session = true
+	_answer(e)
+}

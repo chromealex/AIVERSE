@@ -1,0 +1,1642 @@
+use game/chance
+use game/combat
+use game/components
+use game/direct_control
+use game/driving
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/hero_input
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/service_custody
+use game/service_state
+use game/sides
+use game/traffic
+use game/traffic_commute
+use game/units
+use game/vec
+use game/vehicle_controllers
+use game/vehicles
+
+struct Found {
+	index: long
+	type_: int
+	p: vec.V2
+}
+
+struct Happened {
+	ev: int
+	type_: int
+	pos: vec.V2
+	by: pools.Entity
+	blow: num.Num
+	who: pools.Entity
+}
+
+struct Burn {
+	e: pools.Entity
+	by: pools.Entity
+}
+
+fn living(g: game.Game, e: pools.Entity) -> bool {
+	return e.index!=4294967295&&pools.alive(g.living, e)&&g.unit.data[pools.row(g.unit, e)].hp>num.zero()
+}
+
+fn silent_remove__traffic_city(g: game.Game, e: pools.Entity) {
+	if !(e.index!=4294967295)||!pools.alive(g.living, e) {
+		return
+	}
+	let u = pools.row(g.unit, e)
+	g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_SILENT
+	g.unit.data[u].hp = num.zero()
+}
+
+fn incident_of(st: traffic.TrafficStore, id: long) -> traffic.TrafficIncident? {
+	for i in st.incidents {
+		if i.id==id {
+			return i
+		}
+	}
+	return none
+}
+
+fn car_of(g: game.Game, e: pools.Entity) -> traffic.TrafficCar? {
+	return pools.find(g.traffic_car, e)
+}
+
+fn ticks_of__traffic_city(seconds: num.Num, rate: long) -> long {
+	return max(num.cut(num.times(seconds, rate)), 0)
+}
+
+fn v2__traffic_city(p: vec.V3) -> vec.V2 {
+	return vec.V2 { x: p.x, y: p.z }
+}
+
+fn v3__traffic_city(p: vec.V2) -> vec.V3 {
+	return vec.V3 { x: p.x, y: num.zero(), z: p.y }
+}
+
+fn tr_setup_city(g: game.Game) {
+	let t = traffic.traffic_data_of(g)
+	pairs.assign_with(t.stations, len(t.rules.services), () => [])
+	pairs.clear(t.lots)
+	var any_ = len(t.rules.incidents.lots)>0
+	for s in t.rules.services {
+		any_ = any_||len(s.stations)>0
+	}
+	if !any_ {
+		return
+	}
+	let found: [Found] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let t2 = pools.row_at(g.transform, e.index)
+		if t2<0 { continue }
+		push(found, Found { index: e.index, type_: g.unit.data[i].type_, p: v2__traffic_city(g.transform.data[t2].pos) })
+	}
+	pairs.sort_with(found, (a, b) => a.index<b.index)
+	for f in found {
+		if pairs.in_order(t.rules.incidents.lots, f.type_) {
+			push(t.lots, f.p)
+		}
+		var si = 0
+		while si<len(t.rules.services) {
+			if !pairs.in_order(t.rules.services[si].stations, f.type_) {
+				si += 1
+				continue
+			}
+			let s = traffic.new_traffic_station()
+			let d = outside.traffic_ways_road_door(t, f.p, 8)
+			// pulls out on the station's side of the road
+			if d.road<0 {
+				si += 1
+				continue
+			}
+			s.piece = d.road
+			s.along = d.along
+			s.dir = d.way
+			s.pos = f.p
+			push(t.stations[si], traffic.clone_traffic_station(s))
+			si += 1
+		}
+	}
+}
+
+fn tr_road_spot(t: traffic.TrafficData, p: vec.V2, radius: int, piece: [int], along: [num.Num]) -> bool {
+	let d = outside.traffic_ways_road_door(t, p, radius)
+	if d.road<0 {
+		return false
+	}
+	piece[0] = d.road
+	along[0] = d.along
+	return true
+}
+
+fn _at_address(g: game.Game, gs: game_state.GameState, pos3: vec.V3, t: traffic.TrafficData, c: traffic.TrafficCar, pos: vec.V2) -> bool {
+	let cell = map_grid.cell_of(gs.grid, pos3)
+	if cell<0||t.net.piece_at[cell]!=c.dest_piece||c.dest_piece<0 {
+		return false
+	}
+	return num.size(c.dest_along-traffic.traffic_along_of(t.net.pieces[c.dest_piece], pos))<num.ratio(7, 10)
+}
+
+fn _alive(g: game.Game, e: pools.Entity) -> bool {
+	return living(g, e)
+}
+
+fn _phase(g: game.Game, cc: int, value_: int) {
+	g.carry_car.data[cc].phase = value_
+	g.carry_car.data[cc].since = g.tick
+}
+
+fn _ended(g: game.Game, c: traffic.TrafficCar, patient: pools.Entity, delivered: bool, x: num.Num, z: num.Num) {
+	let l = service_state.service_ledger(g)
+	while len(l.carried)>0&&l.carried[0].tick+(outside.simulation_tick_rate(g)*60&4294967295)<g.tick {
+		remove(l.carried, 0)
+	}
+	push(l.carried, service_state.CarryResult { car: c.e, patient: patient, delivered: delivered, exit_x: x, exit_z: z, tick: g.tick })
+	if delivered {
+		l.carry_delivered += 1
+	}
+	let d = pools.row(g.vehicle_door, c.e)
+	if d>=0 {
+		g.vehicle_door.data[d].open = 0
+	}
+	pools.drop(g.carry_car, c.e)
+}
+
+fn _close(g: game.Game, e: pools.Entity, goal: vec.V3, radius: num.Num) -> bool {
+	return vec.square(g.transform.data[pools.row(g.transform, e)].pos-goal)<=radius*radius
+}
+
+fn _move(g: game.Game, e: pools.Entity, goal: vec.V3) {
+	if g.tick%10==0||!pools.get(g.mobile, e).moving {
+		units.move_to(g, e, goal, num.ratio(12, 100))
+	}
+}
+
+fn _stop(g: game.Game, c: traffic.TrafficCar) {
+	for e in c.crew {
+		units.stop_moving(g, e)
+	}
+}
+
+fn _custody(g: game.Game, c: traffic.TrafficCar) -> service_state.CustodyCar {
+	if !pools.has(g.custody_car, c.e) {
+		pools.place(g.custody_car, c.e, service_state.new_custody_car())
+	}
+	return pools.get(g.custody_car, c.e)
+}
+
+fn _phase_tr_responders(g: game.Game, c: traffic.TrafficCar, value_: int) {
+	let cc = _custody(g, c)
+	cc.phase = value_
+	cc.since = g.tick
+}
+
+fn _alive_tr_responders(g: game.Game, e: pools.Entity) -> bool {
+	return living(g, e)
+}
+
+fn _restore_crew(g: game.Game, c: traffic.TrafficCar) {
+	let cc = pools.find(g.custody_car, c.e)
+	if cc!=none {
+		for row in pairs.the(cc).crew_held {
+			if _alive_tr_responders(g, row.a)&&row.b==1 {
+				let at = pools.row(g.unit, row.a)
+				g.unit.data[at].flags = g.unit.data[at].flags&~components.UNIT_DISABLED
+			}
+		}
+		pairs.clear(pairs.the(cc).crew_held)
+	}
+}
+
+fn _passenger(g: game.Game, prisoner: pools.Entity) -> int {
+	if !pools.has(g.service_passenger, prisoner) {
+		pools.put(g.service_passenger, prisoner, service_state.new_service_passenger())
+	}
+	return pools.row(g.service_passenger, prisoner)
+}
+
+fn _release(g: game.Game, c: traffic.TrafficCar, prisoner: pools.Entity, dead: bool) {
+	let cc = pools.find(g.custody_car, c.e)
+	if _alive_tr_responders(g, prisoner) {
+		let u = pools.row(g.unit, prisoner)
+		g.unit.data[u].flags = g.unit.data[u].flags&~components.UNIT_IN_CARGO
+		if cc!=none&&pairs.the(cc).was_possessed {
+			g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_POSSESSED
+		}
+		if !(cc!=none&&pairs.the(cc).was_disabled)&&!dead {
+			g.unit.data[u].flags = g.unit.data[u].flags&~components.UNIT_DISABLED
+		}
+		pools.drop(g.in_custody, prisoner)
+		let sp = pools.row(g.service_passenger, prisoner)
+		if sp>=0 {
+			g.service_passenger.data[sp].claim = 0
+			g.service_passenger.data[sp].aboard = false
+		}
+	}
+	for i in 0..len(g.custody_player.owner) {
+		if i>=len(g.custody_player.owner) { break }
+		if g.custody_player.data[i].car==c.e {
+			g.custody_player.data[i].phase = service_state.HELD_NONE
+		}
+	}
+	_restore_crew(g, c)
+	pools.drop(g.custody_car, c.e)
+}
+
+fn _close_tr_responders(g: game.Game, e: pools.Entity, q: vec.V3, r: num.Num) -> bool {
+	return vec.square(g.transform.data[pools.row(g.transform, e)].pos-q)<=r*r
+}
+
+fn _move_tr_responders(g: game.Game, e: pools.Entity, q: vec.V3) {
+	let o = pools.find(g.orders, e)
+	if o!=none {
+		pairs.clear(pairs.the(o).queue)
+	}
+	if g.tick%10==0||!pools.get(g.mobile, e).moving {
+		units.move_to(g, e, q, num.ratio(12, 100))
+	}
+}
+
+fn _player_phase(g: game.Game, player: int, c: traffic.TrafficCar, p: int) {
+	if player!=0 {
+		let pl = service_state.custody_of(g, outside.simulation_player_entity(g, player))
+		if pl>=0 {
+			g.custody_player.data[pl].phase = p
+			g.custody_player.data[pl].car = c.e
+		}
+	}
+}
+
+fn tr_responders(g: game.Game, st: traffic.TrafficStore) {
+	let t = traffic.traffic_data_of(g)
+	let gs = game_core.state(g)
+	let drv = driving.driving_data(g)
+	for at_c in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, at_c)
+		if c.task==traffic.TASK_NONE||c.task==traffic.TASK_TRIP||c.task==250||c.task==traffic.TASK_GANG {
+			continue
+		}
+		let sv = t.rules.services[c.service]
+		let inc = incident_of(st, c.call)
+		let pos3 = g.transform.data[pools.row(g.transform, c.e)].pos
+		let pos = v2__traffic_city(pos3)
+		let slow_now = num.size(driving.driving_speed(g, c.e))<num.ratio(3, 5)
+		pairs.drop_where(c.crew, cm => !living(g, cm))
+		if sv.carry {
+			if sv.answers==traffic.INCIDENT_INJURED&&inc!=none&&(c.task==traffic.TASK_CREW_OUT||c.task==traffic.TASK_WORKING||pools.has(g.carry_car, c.e)&&g.carry_car.data[pools.row(g.carry_car, c.e)].owned) {
+				if !pools.has(g.carry_car, c.e) {
+					let n = pools.put(g.carry_car, c.e, service_state.new_carry_car())
+					g.carry_car.data[n].phase = service_state.CARRY_TO_PATIENT
+					g.carry_car.data[n].since = g.tick
+					g.carry_car.data[n].patient = pairs.the(inc).subject
+					g.carry_car.data[n].owned = true
+					if _alive(g, pairs.the(inc).subject) {
+						let at = pools.row(g.unit, pairs.the(inc).subject)
+						g.unit.data[at].flags = g.unit.data[at].flags&~components.UNIT_IN_CARGO
+					}
+				}
+				let cc = pools.row(g.carry_car, c.e)
+				let state = g.carry_car.data[cc].phase
+				pairs.the(inc).born = g.tick
+				pairs.the(inc).assigned = g.tick
+				let patient = pairs.the(inc).subject
+				if !_alive(g, patient)||len(c.crew)<2 {
+					var x = num.zero()
+					var z = num.zero()
+					if _alive(g, patient) {
+						let at = pools.row(g.unit, patient)
+						g.unit.data[at].flags = g.unit.data[at].flags&~components.UNIT_IN_CARGO
+						pairs.the(inc).pos = v2__traffic_city(g.transform.data[pools.row(g.transform, patient)].pos)
+						x = g.transform.data[pools.row(g.transform, patient)].pos.x
+						z = g.transform.data[pools.row(g.transform, patient)].pos.z
+					}
+					_ended(g, c, patient, false, x, z)
+					tr_finish(g, st, c, false)
+					continue
+				}
+				let medic = c.crew[0]
+				let other = c.crew[1]
+				let elapsed = g.tick-g.carry_car.data[cc].since
+				if state==service_state.CARRY_TO_PATIENT {
+					c.task = traffic.TASK_CREW_OUT
+					let at = g.transform.data[pools.row(g.transform, patient)].pos
+					let facing = g.unit.data[pools.row(g.unit, patient)].facing
+					let side = vec.V3 { x: facing.z, y: num.zero(), z: -facing.x }
+					let first = at+side*num.ratio(8, 25)
+					let second = at-side*num.ratio(8, 25)
+					if _close(g, medic, first, num.ratio(9, 50))&&_close(g, other, second, num.ratio(9, 50)) {
+						_stop(g, c)
+						_phase(g, cc, service_state.CARRY_TREATING)
+						c.task = traffic.TASK_WORKING
+					} else {
+						_move(g, medic, first)
+						_move(g, other, second)
+					}
+				} else if state==service_state.CARRY_TREATING {
+					c.task = traffic.TASK_WORKING
+					_stop(g, c)
+					for e in c.crew {
+						let toward = g.transform.data[pools.row(g.transform, patient)].pos-g.transform.data[pools.row(g.transform, e)].pos
+						if vec.length(toward)>num.zero() {
+							g.unit.data[pools.row(g.unit, e)].facing = toward/vec.length(toward)
+						}
+					}
+					if !_close(g, medic, g.transform.data[pools.row(g.transform, patient)].pos, num.of(1))||!_close(g, other, g.transform.data[pools.row(g.transform, patient)].pos, num.of(1)) {
+						_phase(g, cc, service_state.CARRY_TO_PATIENT)
+						continue
+					}
+					if elapsed>=max(sv.work_ticks, outside.simulation_tick_rate(g)*4&4294967295) {
+						let at = pools.row(g.unit, patient)
+						g.unit.data[at].flags = g.unit.data[at].flags|components.UNIT_IN_CARGO
+						_phase(g, cc, service_state.CARRY_TO_VEHICLE)
+					}
+				} else if state==service_state.CARRY_TO_VEHICLE||state==service_state.CARRY_TO_WARD {
+					c.task = traffic.TASK_WORKING
+					var goal = vec.new_v3()
+					if state==service_state.CARRY_TO_VEHICLE {
+						var length = num.ratio(3, 2)
+						for def in pairs.the(drv).rules.vehicles {
+							if def.type_==g.unit.data[pools.row(g.unit, c.e)].type_ {
+								length = def.length
+							}
+						}
+						goal = pos3-g.unit.data[pools.row(g.unit, c.e)].facing*(num.part(length, 2)+num.ratio(2, 5))
+					} else {
+						goal = vec.V3 { x: g.carry_car.data[cc].entrance_x, y: num.zero(), z: g.carry_car.data[cc].entrance_z }
+					}
+					_move(g, medic, goal)
+					let lead = g.transform.data[pools.row(g.transform, medic)].pos
+					_move(g, other, lead-g.unit.data[pools.row(g.unit, medic)].facing*num.ratio(45, 100))
+					let tr = pools.row(g.transform, patient)
+					g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+					g.transform.data[tr].pos = lead-g.unit.data[pools.row(g.unit, medic)].facing*num.ratio(23, 100)
+					g.transform.data[tr].pos.y += num.ratio(1, 5)
+					g.carry_car.data[cc].carried_x = g.transform.data[tr].pos.x
+					g.carry_car.data[cc].carried_z = g.transform.data[tr].pos.z
+					let direction = g.unit.data[pools.row(g.unit, medic)].facing
+					g.carry_car.data[cc].facing_x = direction.x
+					g.carry_car.data[cc].facing_z = direction.z
+					if _close(g, medic, goal, num.ratio(3, 10))&&_close(g, other, goal, num.ratio(9, 10)) {
+						_stop(g, c)
+						_phase(g, cc, state==service_state.CARRY_TO_VEHICLE ? service_state.CARRY_LOADING : service_state.CARRY_HANDOVER)
+					}
+				} else if state==service_state.CARRY_LOADING {
+					c.task = traffic.TASK_WORKING
+					_stop(g, c)
+					if elapsed>=(outside.simulation_tick_rate(g)*3&4294967295) {
+						var ward: traffic.TrafficStation? = none
+						var nearest = num.of(1000000)
+						if len(sv.wards)>0 {
+							for station in t.stations[c.service] {
+								let is_ward: [bool] = [false]
+								for i in 0..len(g.unit.owner) {
+									if i>=len(g.unit.owner) { break }
+									let e = g.unit.owner[i]
+									let tr = pools.row_at(g.transform, e.index)
+									if tr<0 { continue }
+									if pairs.in_order(sv.wards, g.unit.data[i].type_)&&vec.square2(v2__traffic_city(g.transform.data[tr].pos)-station.pos)<num.of(1) {
+										is_ward[0] = true
+									}
+								}
+								let distance = vec.square2(station.pos-pos)
+								if is_ward[0]&&distance<nearest {
+									nearest = distance
+									ward = station
+								}
+							}
+						}
+						if ward!=none {
+							c.home_piece = pairs.the(ward).piece
+							c.home_along = pairs.the(ward).along
+						}
+						g.carry_car.data[cc].ward_found = ward!=none
+						if c.home_piece>=0 {
+							let goal = traffic.traffic_lane_point(t.net, t.net.pieces[c.home_piece], 1, 0, c.home_along)
+							g.carry_car.data[cc].destination_x = goal.x
+							g.carry_car.data[cc].destination_z = goal.y
+						}
+						if c.home_piece<0 {
+							_phase(g, cc, service_state.CARRY_TO_VEHICLE)
+							continue
+						}
+						c.dest_piece = c.home_piece
+						c.dest_along = c.home_along
+						c.task = traffic.TASK_HOME
+						let facing = g.unit.data[pools.row(g.unit, c.e)].facing
+						if !traffic.tr_reroute(g, c, pos, vec.V2 { x: facing.x, y: facing.z }) {
+							c.task = traffic.TASK_WORKING
+							continue
+						}
+						for e in c.crew {
+							let at = pools.row(g.unit, e)
+							g.unit.data[at].flags = g.unit.data[at].flags|components.UNIT_IN_CARGO
+						}
+						let d = pools.row(g.vehicle_door, c.e)
+						if d>=0 {
+							g.vehicle_door.data[d].open = 0
+						}
+						_phase(g, cc, service_state.CARRY_DRIVING)
+					}
+				} else if state==service_state.CARRY_DRIVING {
+					c.task = traffic.TASK_HOME
+					g.transform.data[pools.row(g.transform, patient)].pos = pos3
+					for e in c.crew {
+						g.transform.data[pools.row(g.transform, e)].pos = pos3
+						let at = pools.row(g.unit, e)
+						g.unit.data[at].flags = g.unit.data[at].flags|components.UNIT_IN_CARGO
+					}
+					if slow_now&&_at_address(g, gs, pos3, t, c, pos) {
+						var hospital = pos3
+						var best = num.of(1000000)
+						for station in t.stations[c.service] {
+							let d = vec.square2(station.pos-pos)
+							if d<best {
+								best = d
+								hospital = v3__traffic_city(station.pos)
+							}
+						}
+						var entrance = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+						var found = false
+						best = num.of(1000000)
+						for dz in -6..6+1 {
+							for dx in -6..6+1 {
+								let p = vec.V3 { x: num.of(num.floored(pos3.x)+dx)+num.ratio(1, 2), y: num.zero(), z: num.of(num.floored(pos3.z)+dz)+num.ratio(1, 2) }
+								let cell = map_grid.cell_of(gs.grid, p)
+								if cell<0||t.side[cell]==0||!map_grid.passable_at(gs.grid, p, game_data.LAYER_GROUND) {
+									continue
+								}
+								if num.steps(vec.square(hospital-pos3))!=0&&vec.dot(p-pos3, hospital-pos3)<=num.zero() {
+									continue
+								}
+								let d = vec.square(p-hospital)+vec.square(p-pos3)
+								if d<best {
+									best = d
+									entrance = p
+									found = true
+								}
+							}
+						}
+						if !found {
+							continue
+						}
+						g.carry_car.data[cc].entrance_x = entrance.x
+						g.carry_car.data[cc].entrance_z = entrance.z
+						let f = g.unit.data[pools.row(g.unit, c.e)].facing
+						var right = vec.V3 { x: -f.z, y: num.zero(), z: f.x }
+						if vec.dot(entrance-pos3, right)<num.zero() {
+							right = right*num.of(-1)
+						}
+						let clearance = game_core.rules(g).types[g.unit.data[pools.row(g.unit, c.e)].type_].radius+num.ratio(2, 5)
+						let exit = pos3+right*clearance
+						if !map_grid.passable_at(gs.grid, exit, game_data.LAYER_GROUND) {
+							continue
+						}
+						for i in 0..len(c.crew) {
+							let e = c.crew[i]
+							let at = pools.row(g.unit, e)
+							g.unit.data[at].flags = g.unit.data[at].flags&~components.UNIT_IN_CARGO
+							let tr = pools.row(g.transform, e)
+							g.transform.data[tr].pos = exit+f*num.ratio(i, 3)
+							g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+						}
+						c.task = traffic.TASK_WORKING
+						_phase(g, cc, service_state.CARRY_TO_WARD)
+					}
+				} else if state==service_state.CARRY_HANDOVER {
+					c.task = traffic.TASK_WORKING
+					_stop(g, c)
+					if elapsed>=(outside.simulation_tick_rate(g)*2&4294967295) {
+						tr_resolve(g, st, pairs.the(inc))
+						_ended(g, c, patient, true, g.carry_car.data[cc].entrance_x, g.carry_car.data[cc].entrance_z)
+						tr_finish(g, st, c, true)
+					}
+				}
+				continue
+			}
+			// rule traffic.services.<id>.carry: the crew carries the patient and delivers him
+		}
+		if sv.custody {
+			if sv.answers==traffic.INCIDENT_CRIME&&inc!=none&&(c.task==traffic.TASK_CREW_OUT||c.task==traffic.TASK_WORKING||pools.has(g.custody_car, c.e)&&pools.get(g.custody_car, c.e).owned) {
+				let ledger = service_state.service_ledger(g)
+				let prisoner = pairs.the(inc).offender
+				let state = pools.has(g.custody_car, c.e) ? pools.get(g.custody_car, c.e).phase : 0
+				let dead = _alive_tr_responders(g, prisoner)&&pools.has(g.stand_in, prisoner)
+				if !_alive_tr_responders(g, prisoner)||len(c.crew)==0 {
+					_release(g, c, prisoner, dead)
+					tr_finish(g, st, c, false)
+					continue
+				}
+				if state==0&&!dead&&service_custody.offender_armed(g, prisoner) {
+					_restore_crew(g, c)
+					pairs.the(inc).assigned = g.tick
+					pairs.the(inc).pos = v2__traffic_city(g.transform.data[pools.row(g.transform, prisoner)].pos)
+					c.task_until = g.tick+(outside.simulation_tick_rate(g)*3&4294967295)
+					if g.tick%outside.simulation_tick_rate(g)==0 {
+						for e in c.crew {
+							let order = components.new_order()
+							order.type_ = components.OrderType.Attack
+							order.target_ = prisoner
+							order.point = g.transform.data[pools.row(g.transform, prisoner)].pos
+							game_core.issue(g, e, order, false)
+						}
+					}
+				} else {
+					let claim = pools.row(g.in_custody, prisoner)
+					if claim>=0&&g.in_custody.data[claim].car!=c.e {
+						tr_resolve(g, st, pairs.the(inc))
+						tr_finish(g, st, c, true)
+						continue
+					}
+					pairs.the(inc).assigned = g.tick
+					pairs.the(inc).born = g.tick
+					pairs.the(inc).state = 2
+					let lead = c.crew[0]
+					let at = g.transform.data[pools.row(g.transform, prisoner)].pos
+					for e in c.crew {
+						let u = pools.row(g.unit, e)
+						let held = _custody(g, c).crew_held
+						var known = false
+						for h in held {
+							known = known||h.a==e
+						}
+						if !known {
+							push(held, pairs.Pair { a: e, b: (g.unit.data[u].flags&components.UNIT_DISABLED)!=0 ? 2 : 1 })
+						}
+						g.unit.data[u].flags = g.unit.data[u].flags|components.UNIT_DISABLED
+						let a = pools.find(g.combat, e)
+						if a!=none {
+							pairs.the(a).target_ = pools.nobody()
+							pairs.the(a).charge_target = pools.nobody()
+						}
+						let o = pools.find(g.orders, e)
+						if o!=none {
+							pairs.clear(pairs.the(o).queue)
+						}
+					}
+					var player = 0
+					if direct_control.direct_control_rules(g)!=none {
+						if direct_control.direct_control_store(g)!=none {
+							for p in 1..sides.sides_of(g, g.direct_control_pilot) {
+								if sides.of(g, g.direct_control_pilot, p).hero==prisoner {
+									player = p
+								}
+							}
+						}
+					}
+					if state==0 {
+						c.task = traffic.TASK_CREW_OUT
+						if !_close_tr_responders(g, lead, at, num.ratio(9, 10)) {
+							_move_tr_responders(g, lead, at)
+							continue
+						}
+						if !dead&&driving.driving_is_driving(g, prisoner)&&!driving.driving_police_exit(g, prisoner) {
+							_restore_crew(g, c)
+							continue
+						}
+						if !dead&&service_custody.offender_armed(g, prisoner) {
+							_restore_crew(g, c)
+							continue
+						}
+						let cc = _custody(g, c)
+						cc.owned = true
+						cc.prisoner = prisoner
+						cc.was_disabled = (g.unit.data[pools.row(g.unit, prisoner)].flags&components.UNIT_DISABLED)!=0
+						cc.was_possessed = (g.unit.data[pools.row(g.unit, prisoner)].flags&components.UNIT_POSSESSED)!=0
+						if !pools.has(g.in_custody, prisoner) {
+							pools.put(g.in_custody, prisoner, service_state.new_in_custody())
+						}
+						g.in_custody.data[pools.row(g.in_custody, prisoner)].car = c.e
+						g.service_passenger.data[_passenger(g, prisoner)].claim = service_state.CLAIM_CUSTODY
+						g.unit.data[pools.row(g.unit, prisoner)].flags = (g.unit.data[pools.row(g.unit, prisoner)].flags|components.UNIT_DISABLED)&~components.UNIT_POSSESSED
+						units.stop_moving(g, prisoner)
+						units.stop_moving(g, lead)
+						_phase_tr_responders(g, c, service_state.CUSTODY_CUFFING)
+						_player_phase(g, player, c, service_state.HELD_CUFFED)
+						continue
+					}
+					let o = pools.find(g.orders, prisoner)
+					if o!=none {
+						pairs.clear(pairs.the(o).queue)
+					}
+					let a = pools.find(g.combat, prisoner)
+					if a!=none {
+						pairs.the(a).target_ = pools.nobody()
+						pairs.the(a).charge_target = pools.nobody()
+					}
+					let cc = _custody(g, c)
+					let elapsed = g.tick-cc.since
+					if state==service_state.CUSTODY_CUFFING {
+						c.task = traffic.TASK_WORKING
+						units.stop_moving(g, lead)
+						units.stop_moving(g, prisoner)
+						if elapsed>=(outside.simulation_tick_rate(g)*2&4294967295) {
+							let f = g.unit.data[pools.row(g.unit, c.e)].facing
+							var side = vec.V3 { x: -f.z, y: num.zero(), z: f.x }
+							if vec.dot(at-pos3, side)<num.zero() {
+								side = side*num.of(-1)
+							}
+							var length = num.ratio(6, 5)
+							var width = num.ratio(1, 2)
+							for v in pairs.the(drv).rules.vehicles {
+								if v.type_==g.unit.data[pools.row(g.unit, c.e)].type_ {
+									length = v.length
+									width = v.width
+								}
+							}
+							let door = pos3+side*(num.part(width, 2)+num.ratio(35, 100))-f*num.part(length, 5)
+							cc.door_x = door.x
+							cc.door_z = door.z
+							_phase_tr_responders(g, c, service_state.CUSTODY_TO_DOOR)
+							_player_phase(g, player, c, service_state.HELD_WALKED)
+						}
+					} else if state==service_state.CUSTODY_TO_DOOR||state==service_state.CUSTODY_TO_STATION {
+						c.task = traffic.TASK_WORKING
+						let goal = state==service_state.CUSTODY_TO_DOOR ? vec.V3 { x: cc.door_x, y: num.zero(), z: cc.door_z } : vec.V3 { x: cc.entry_x, y: num.zero(), z: cc.entry_z }
+						_move_tr_responders(g, lead, goal)
+						let leader = g.transform.data[pools.row(g.transform, lead)].pos
+						if dead {
+							let tr = pools.row(g.transform, prisoner)
+							g.transform.data[tr].prev_pos = g.transform.data[tr].pos
+							g.transform.data[tr].pos = leader
+							g.unit.data[pools.row(g.unit, prisoner)].facing = g.unit.data[pools.row(g.unit, lead)].facing
+						} else {
+							_move_tr_responders(g, prisoner, leader-g.unit.data[pools.row(g.unit, lead)].facing*num.ratio(2, 5))
+						}
+						for i in 1..len(c.crew) {
+							_move_tr_responders(g, c.crew[i], leader-g.unit.data[pools.row(g.unit, lead)].facing*num.ratio(4, 5))
+						}
+						if elapsed>=(outside.simulation_tick_rate(g)*12&4294967295)&&!dead {
+							let lt = pools.row(g.transform, lead)
+							g.transform.data[lt].pos = goal
+							g.transform.data[lt].prev_pos = g.transform.data[lt].pos
+							let pt = pools.row(g.transform, prisoner)
+							g.transform.data[pt].pos = goal-g.unit.data[pools.row(g.unit, lead)].facing*num.ratio(2, 5)
+							g.transform.data[pt].prev_pos = g.transform.data[pt].pos
+						}
+						if _close_tr_responders(g, lead, goal, num.ratio(3, 10))&&_close_tr_responders(g, prisoner, goal, num.ratio(9, 10)) {
+							units.stop_moving(g, lead)
+							units.stop_moving(g, prisoner)
+							let to_door = state==service_state.CUSTODY_TO_DOOR
+							_phase_tr_responders(g, c, to_door ? service_state.CUSTODY_BOARDING : service_state.CUSTODY_HANDOVER)
+							_player_phase(g, player, c, to_door ? service_state.HELD_BOARDING : service_state.HELD_DELIVERED)
+						}
+					} else if state==service_state.CUSTODY_BOARDING {
+						c.task = traffic.TASK_WORKING
+						cc.door_open = true
+						if elapsed>=(outside.simulation_tick_rate(g)*2&4294967295) {
+							if c.home_piece<0 {
+								continue
+							}
+							c.dest_piece = c.home_piece
+							c.dest_along = c.home_along
+							c.task = traffic.TASK_HOME
+							let f = g.unit.data[pools.row(g.unit, c.e)].facing
+							if !traffic.tr_reroute(g, c, pos, vec.V2 { x: f.x, y: f.z }) {
+								c.task = traffic.TASK_WORKING
+								continue
+							}
+							let at2 = pools.row(g.unit, prisoner)
+							g.unit.data[at2].flags = g.unit.data[at2].flags|components.UNIT_IN_CARGO
+							g.service_passenger.data[_passenger(g, prisoner)].aboard = true
+							for e in c.crew {
+								units.stop_moving(g, e)
+								let at3 = pools.row(g.unit, e)
+								g.unit.data[at3].flags = g.unit.data[at3].flags|components.UNIT_IN_CARGO
+							}
+							_custody(g, c).door_open = false
+							_phase_tr_responders(g, c, service_state.CUSTODY_DRIVING)
+							_player_phase(g, player, c, service_state.HELD_DRIVEN)
+						}
+					} else if state==service_state.CUSTODY_DRIVING {
+						c.task = traffic.TASK_HOME
+						g.transform.data[pools.row(g.transform, prisoner)].pos = pos3
+						for e in c.crew {
+							g.transform.data[pools.row(g.transform, e)].pos = pos3
+							let at2 = pools.row(g.unit, e)
+							g.unit.data[at2].flags = g.unit.data[at2].flags|components.UNIT_IN_CARGO
+						}
+						if slow_now&&_at_address(g, gs, pos3, t, c, pos) {
+							var station = pos3
+							var nearest = num.of(1000000)
+							for base in t.stations[c.service] {
+								let distance = vec.square2(base.pos-pos)
+								if distance<nearest {
+									nearest = distance
+									station = v3__traffic_city(base.pos)
+								}
+							}
+							var entry = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+							var found = false
+							nearest = num.of(1000000)
+							for dz in -6..6+1 {
+								for dx in -6..6+1 {
+									let q = vec.V3 { x: num.of(num.floored(pos.x)+dx)+num.ratio(1, 2), y: num.zero(), z: num.of(num.floored(pos.y)+dz)+num.ratio(1, 2) }
+									let cell = map_grid.cell_of(gs.grid, q)
+									if cell<0||t.side[cell]==0||!map_grid.passable_at(gs.grid, q, game_data.LAYER_GROUND) {
+										continue
+									}
+									if num.steps(vec.square(station-pos3))!=0&&vec.dot(q-pos3, station-pos3)<=num.zero() {
+										continue
+									}
+									let distance = vec.square(q-station)+vec.square(q-pos3)
+									if distance<nearest {
+										nearest = distance
+										entry = q
+										found = true
+									}
+								}
+							}
+							if !found {
+								continue
+							}
+							cc.entry_x = entry.x
+							cc.entry_z = entry.z
+							let f = g.unit.data[pools.row(g.unit, c.e)].facing
+							var side = vec.V3 { x: -f.z, y: num.zero(), z: f.x }
+							if vec.dot(entry-pos3, side)<num.zero() {
+								side = side*num.of(-1)
+							}
+							let exit = pos3+side*(game_core.rules(g).types[g.unit.data[pools.row(g.unit, c.e)].type_].radius+num.ratio(2, 5))
+							if !map_grid.passable_at(gs.grid, exit, game_data.LAYER_GROUND) {
+								continue
+							}
+							let at2 = pools.row(g.unit, prisoner)
+							g.unit.data[at2].flags = g.unit.data[at2].flags&~components.UNIT_IN_CARGO
+							g.service_passenger.data[_passenger(g, prisoner)].aboard = false
+							g.transform.data[pools.row(g.transform, prisoner)].pos = exit
+							for i in 0..len(c.crew) {
+								let e = c.crew[i]
+								let at3 = pools.row(g.unit, e)
+								g.unit.data[at3].flags = g.unit.data[at3].flags&~components.UNIT_IN_CARGO
+								g.transform.data[pools.row(g.transform, e)].pos = exit+f*num.ratio(i+1, 3)
+							}
+							_custody(g, c).door_open = true
+							_phase_tr_responders(g, c, service_state.CUSTODY_TO_STATION)
+							_player_phase(g, player, c, service_state.HELD_DELIVERED)
+						}
+					} else if state==service_state.CUSTODY_HANDOVER {
+						c.task = traffic.TASK_WORKING
+						if elapsed>=(outside.simulation_tick_rate(g)*3&4294967295) {
+							let exit = g.transform.data[pools.row(g.transform, prisoner)].pos
+							let original = dead ? g.stand_in.data[pools.row(g.stand_in, prisoner)].original : 0
+							_release(g, c, prisoner, dead)
+							if player!=0 {
+								if dead {
+									let replacement = game_core.spawn_(g, original, player, exit, false)
+									if replacement.index!=4294967295 {
+										let at2 = pools.row(g.unit, replacement)
+										g.unit.data[at2].flags = g.unit.data[at2].flags|components.UNIT_POSSESSED
+										let p = sides.of(g, g.direct_control_pilot, player)
+										p.hero = replacement
+										p.hero_type = original
+										p.home = exit
+										p.input = hero_input.new_input()
+										p.vel = vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }
+										silent_remove__traffic_city(g, prisoner)
+									}
+								}
+								let pl = service_state.custody_of(g, outside.simulation_player_entity(g, player))
+								if pl>=0 {
+									g.custody_player.data[pl].phase = service_state.HELD_NONE
+									g.custody_player.data[pl].car = pools.nobody()
+									g.custody_player.data[pl].deliveries += 1
+								}
+							} else {
+								silent_remove__traffic_city(g, prisoner)
+							}
+							if _alive_tr_responders(g, prisoner) {
+								pools.drop(g.stand_in, prisoner)
+							}
+							ledger.custody_delivered += 1
+							tr_resolve(g, st, pairs.the(inc))
+							tr_finish(g, st, c, true)
+						}
+					}
+					continue
+				}
+			}
+			// rule traffic.services.<id>.custody: officers detain instead of fighting
+		}
+		if c.task==traffic.TASK_GOING {
+			if inc==none {
+				tr_finish(g, st, c, false)
+			} else {
+				// it is over already
+				if (g.tick-pairs.the(inc).assigned&4294967295)>t.rules.incidents.timeout_ticks {
+					tr_finish(g, st, c, false)
+				} else {
+					// cannot get there
+					if !slow_now||!(_at_address(g, gs, pos3, t, c, pos)||vec.square2(pos-pairs.the(inc).pos)<(sv.answers==traffic.INCIDENT_FIRE ? num.of(16) : num.ratio(9, 4))) {
+					} else {
+						pairs.the(inc).state = 2
+						pairs.the(inc).assigned = g.tick
+						if sv.crew==65535 {
+							c.task = traffic.TASK_WORKING
+							c.task_until = g.tick+sv.work_ticks
+						} else {
+							// the crew gets out on the kerb side and goes to the scene
+							let f = g.unit.data[pools.row(g.unit, c.e)].facing
+							var right = vec.V3 { x: -f.z, y: num.zero(), z: f.x }
+							if vec.dot(v3__traffic_city(pairs.the(inc).pos)-pos3, right)<num.zero() {
+								right = right*num.of(-1)
+							}
+							// Outside the separation body, on the patient's side: a straight path
+							// from the far-side door otherwise gets pinned against the ambulance.
+							let exit_distance = game_core.rules(g).types[g.unit.data[pools.row(g.unit, c.e)].type_].radius+game_core.rules(g).types[sv.crew].radius+num.ratio(1, 5)
+							for i in 0..sv.crew_count {
+								var spot = pos3+right*(sv.answers==traffic.INCIDENT_FIRE ? num.most(exit_distance, num.ratio(9, 10)) : exit_distance)+f*num.ratio(i*2-(sv.crew_count-1), 5)
+								if !map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND) {
+									spot = pos3-right*exit_distance
+								}
+								if !map_grid.passable_at(gs.grid, spot, game_data.LAYER_GROUND) {
+									continue
+								}
+								let crew_e = game_core.spawn_(g, sv.crew, sv.owner, spot, false)
+								if !(crew_e.index!=4294967295) {
+									continue
+								}
+								let go = components.new_order()
+								go.point = v3__traffic_city(pairs.the(inc).pos)
+								go.type_ = sv.answers==traffic.INCIDENT_CRIME ? components.OrderType.AttackMove : components.OrderType.Move
+								game_core.issue(g, crew_e, go, false)
+								push(c.crew, crew_e)
+								pools.put(g.service_crew, crew_e, service_state.ServiceCrew { car: c.e, since: g.tick })
+							}
+							c.task = len(c.crew)==0 ? traffic.TASK_WORKING : traffic.TASK_CREW_OUT
+							c.task_until = g.tick+(len(c.crew)==0 ? sv.work_ticks : (outside.simulation_tick_rate(g)*15&4294967295))
+						}
+					}
+				}
+			}
+		} else if c.task==traffic.TASK_CREW_OUT {
+			if inc==none||len(c.crew)==0 {
+				tr_finish(g, st, c, false)
+			} else {
+				let reach = sv.answers==traffic.INCIDENT_CRIME ? num.of(3) : num.ratio(9, 10)
+				var there = sv.answers!=traffic.INCIDENT_FIRE&&sv.answers!=traffic.INCIDENT_INJURED&&g.tick>=c.task_until
+				for cm in c.crew {
+					there = there||vec.square2(v2__traffic_city(g.transform.data[pools.row(g.transform, cm)].pos)-pairs.the(inc).pos)<reach*reach
+				}
+				if pools.has(g.service_hold, c.e) {
+				} else {
+					// a script / native module runs the work at the scene
+					if there {
+						c.task = traffic.TASK_WORKING
+						c.task_until = g.tick+sv.work_ticks
+					}
+				}
+			}
+		} else if c.task==traffic.TASK_WORKING {
+			if inc==none||sv.crew!=65535&&len(c.crew)==0 {
+				tr_finish(g, st, c, false)
+			} else {
+				if sv.answers==traffic.INCIDENT_CRIME&&g.tick%outside.simulation_tick_rate(g)==0&&living(g, pairs.the(inc).offender)&&(g.unit.data[pools.row(g.unit, pairs.the(inc).offender)].flags&components.UNIT_OFF_MAP)==0 {
+					// the offender is still around: they go for him, and stay as long as it lasts
+					let op = g.transform.data[pools.row(g.transform, pairs.the(inc).offender)].pos
+					if vec.square2(v2__traffic_city(op)-pairs.the(inc).pos)<num.of(15*15) {
+						let at = components.new_order()
+						at.type_ = components.OrderType.Attack
+						at.target_ = pairs.the(inc).offender
+						at.point = op
+						for cm in c.crew {
+							let o = pools.find(g.orders, cm)
+							if o!=none&&len(pairs.the(o).queue)==0 {
+								game_core.issue(g, cm, at, false)
+							}
+						}
+						if (g.tick-pairs.the(inc).assigned&4294967295)<sv.max_work_ticks {
+							c.task_until = max(c.task_until, g.tick+(outside.simulation_tick_rate(g)*3&4294967295))
+						}
+					}
+				}
+				if g.tick<c.task_until {
+				} else {
+					tr_resolve(g, st, pairs.the(inc))
+					tr_finish(g, st, c, true)
+				}
+			}
+		} else if c.task==traffic.TASK_CREW_BACK {
+			if pools.has(g.service_hold, c.e) {
+			} else {
+				// a script / native module brings the crew back in
+				var back = sv.answers!=traffic.INCIDENT_FIRE&&g.tick>=c.task_until
+				if !back {
+					back = true
+					for cm in c.crew {
+						back = back&&vec.square2(v2__traffic_city(g.transform.data[pools.row(g.transform, cm)].pos)-pos)<num.ratio(36, 25)
+					}
+				}
+				if !back {
+				} else {
+					for cm in c.crew {
+						silent_remove__traffic_city(g, cm)
+					}
+					pairs.clear(c.crew)
+					tr_finish(g, st, c, true)
+				}
+			}
+		} else if c.task==traffic.TASK_HOME {
+			if slow_now&&_at_address(g, gs, pos3, t, c, pos) {
+				silent_remove__traffic_city(g, c.e)
+			} else if g.tick>=c.task_until {
+				// through the gate
+				c.home_piece = -1
+				tr_finish(g, st, c, true)
+			}
+		} else {
+		}
+	}
+}
+
+// What the service does to the incident it worked on.
+fn tr_resolve(g: game.Game, st: traffic.TrafficStore, inc: traffic.TrafficIncident) {
+	let t = traffic.traffic_data_of(g)
+	let ir = t.rules.incidents
+	if inc.kind==traffic.INCIDENT_INJURED {
+		// to the hospital the ambulance came from; treated there, then back on his feet
+		let c = car_of(g, inc.responder)
+		if c!=none&&pairs.the(c).home_piece>=0&&inc.victim!=65535&&!inc.fatal&&len(st.patients)<256 {
+			for s in t.stations[pairs.the(c).service] {
+				if s.piece==pairs.the(c).home_piece&&s.along==pairs.the(c).home_along {
+					push(st.patients, traffic.TrafficPatient { type_: inc.victim, at: s.pos, release: g.tick+ir.treat_ticks, citizen: inc.citizen })
+					break
+				}
+			}
+		}
+		silent_remove__traffic_city(g, inc.subject)
+	} else if inc.kind==traffic.INCIDENT_FIRE {
+		silent_remove__traffic_city(g, inc.subject)
+	} else if inc.kind==traffic.INCIDENT_WRECK&&living(g, inc.subject) {
+		let dc: vehicles.VehicleDrive? = driving.driving_data(g)!=none ? driving.driving_car(g, inc.subject) : none
+		if !(dc!=none&&pairs.the(dc).driver.index!=4294967295) {
+			// somebody got back in: it stays
+			let type_ = g.unit.data[pools.row(g.unit, inc.subject)].type_
+			let owner = g.owner.data[pools.row(g.owner, inc.subject)].player
+			silent_remove__traffic_city(g, inc.subject)
+			if len(t.lots)>0 {
+				// to the lot: rows of four next to the nearest lot object
+				var lot = t.lots[0]
+				for l in t.lots {
+					if vec.square2(l-inc.pos)<vec.square2(lot-inc.pos) {
+						lot = l
+					}
+				}
+				let was = st.towed
+				st.towed += 1
+				let n = was%16
+				let spot = vec.V3 { x: lot.x+num.ratio(int(n%4)*13-20, 10), y: num.zero(), z: lot.y+num.ratio(15+int(n/4)*9, 10) }
+				if map_grid.passable_at(game_core.state(g).grid, spot, game_data.LAYER_GROUND) {
+					game_core.spawn_(g, type_, owner, spot, false)
+				}
+			}
+		}
+	}
+	let id = inc.id
+	var i = 0
+	while i<len(st.incidents) {
+		if st.incidents[i].id==id {
+			remove(st.incidents, i)
+			break
+		}
+		i += 1
+	}
+}
+
+fn tr_is_casualty_type(t: traffic.TrafficData, t2: int) -> bool {
+	if traffic.tr_is_person_type(t, t2)||t2==t.rules.driver_person||traffic.body_for(t.rules.incidents, t2)!=65535 {
+		return true
+	}
+	for s in t.rules.services {
+		if s.crew==t2 {
+			return true
+		}
+	}
+	return false
+}
+
+fn _hero_behind(g: game.Game, pilots: direct_control.DirectControlStore?, drv: driving.DrivingData?, e: pools.Entity) -> pools.Entity {
+	if pilots==none||!(e.index!=4294967295)||!pools.alive(g.living, e) {
+		return pools.nobody()
+	}
+	var who = e
+	if drv!=none&&pairs.the(drv).rules.enabled {
+		let c = driving.driving_car(g, e)
+		if c!=none&&pairs.the(c).driver.index!=4294967295 {
+			who = pairs.the(c).driver
+		}
+	}
+	for at_p in sides.all(g, g.direct_control_pilot) {
+		let p = sides.of(g, g.direct_control_pilot, at_p)
+		if p.hero==who {
+			return who
+		}
+	}
+	return pools.nobody()
+}
+
+fn _is_vehicle(g: game.Game, drv: driving.DrivingData?, t2: int) -> bool {
+	if drv==none||!pairs.the(drv).rules.enabled {
+		return false
+	}
+	for v in pairs.the(drv).rules.vehicles {
+		if v.type_==t2 {
+			return true
+		}
+	}
+	return false
+}
+
+fn _step(g: game.Game, inc: traffic.TrafficIncident, ir: traffic.TrafficIncidentRules, t: traffic.TrafficData, burns: [Burn], o: pools.Entity) {
+	let ou = pools.row(g.unit, o)
+	if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0||o==inc.subject {
+		return
+	}
+	let ot = game_core.rules(g).types[g.unit.data[ou].type_]
+	if ot.structure||g.unit.data[ou].type_==ir.fire||g.unit.data[ou].type_==ir.wreck||g.unit.data[ou].type_==ir.body {
+		return
+	}
+	for s in t.rules.services {
+		if s.crew==g.unit.data[ou].type_ {
+			return
+		}
+	}
+	// they know what they are doing
+	let tc = car_of(g, o)
+	if tc!=none&&pairs.the(tc).task!=traffic.TASK_NONE {
+		return
+	}
+	if vec.length2(v2__traffic_city(g.transform.data[pools.row(g.transform, o)].pos)-inc.pos)>ir.fire_radius+ot.radius {
+		return
+	}
+	push(burns, Burn { e: o, by: inc.subject })
+}
+
+fn tr_incidents(g: game.Game, st: traffic.TrafficStore) {
+	let t = traffic.traffic_data_of(g)
+	let ir = t.rules.incidents
+	if len(t.rules.services)==0&&ir.body==65535&&ir.wreck==65535&&ir.fire==65535&&ir.abandon_ticks==0&&len(st.incidents)==0 {
+		return
+	}
+	let gs = game_core.state(g)
+	let drv = driving.driving_data(g)
+	let td = direct_control.direct_control_rules(g)
+	let pilots: direct_control.DirectControlStore? = td!=none ? direct_control.direct_control_store(g) : none
+	// the hero behind an entity (himself, or the car he drives), null: none
+	// 1) what happened last tick
+	let happened: [Happened] = []
+	for ev in st.happened {
+		if ev.type_==components.EV_DIED {
+			push(happened, Happened { ev: components.EV_DIED, type_: ev.unit_type, pos: v2__traffic_city(ev.pos), by: ev.b, blow: ev.blow, who: ev.a })
+		} else if ev.type_==components.EV_ATTACK {
+			push(happened, Happened { ev: components.EV_ATTACK, type_: 0, pos: v2__traffic_city(ev.pos), by: ev.a, blow: num.zero(), who: pools.nobody() })
+		}
+	}
+	for h in happened {
+		let hero = _hero_behind(g, pilots, drv, h.by)
+		if h.ev==components.EV_ATTACK {
+			if hero.index!=4294967295 {
+				traffic_report(g, traffic.INCIDENT_CRIME, h.pos, pools.nobody(), hero, false)
+			}
+			continue
+		}
+		if (tr_is_casualty_type(t, h.type_)||service_custody.custody_victim(g, h.who))&&service_custody.custody_officer(g, h.by) {
+			let body = service_custody.custody_body(g, h.who, h.type_, service_custody.victim_pilot(g, h.who), v3__traffic_city(h.pos))
+			if body.index!=4294967295 {
+				var assigned = false
+				for call_ in st.incidents {
+					if call_.kind==traffic.INCIDENT_CRIME&&call_.offender==h.who {
+						call_.offender = body
+						call_.subject = body
+						call_.pos = h.pos
+						assigned = true
+					}
+				}
+				if !assigned {
+					traffic_report(g, traffic.INCIDENT_CRIME, h.pos, body, body, true)
+				}
+				for at_p in pools.by_index(g.traffic_person) {
+					let p = pools.get(g.traffic_person, at_p)
+					if p.e==h.who&&p.citizen>=0 {
+						st.citizens[p.citizen].state = traffic.CITIZEN_DEAD
+						st.citizens[p.citizen].e = pools.nobody()
+					}
+				}
+			}
+			continue
+			// Police collect their casualty. Never create an ambulance call.
+		}
+		if tr_is_casualty_type(t, h.type_) {
+			// a citizen: he is in hospital now (back home by himself if no ambulance ever takes him there), or dead
+			var citizen = -1
+			let fatal = h.blow>=game_core.rules(g).types[h.type_].max_hp*ir.lethal
+			for at_p in pools.by_index(g.traffic_person) {
+				let p = pools.get(g.traffic_person, at_p)
+				if p.e==h.who {
+					citizen = p.citizen
+				}
+			}
+			if citizen>=0&&citizen<len(st.citizens) {
+				let c = st.citizens[citizen]
+				c.e = pools.nobody()
+				c.state = fatal ? traffic.CITIZEN_DEAD : traffic.CITIZEN_HOSPITAL
+				c.eta = g.tick+ir.body_ticks+ir.treat_ticks
+			}
+			if ir.body!=65535 {
+				let posed_body = traffic.body_for(ir, h.type_)
+				// incidents.bodies
+				let body = game_core.spawn_(g, posed_body!=65535 ? posed_body : ir.body, 0, v3__traffic_city(h.pos), false)
+				if body.index!=4294967295 {
+					let inc = incident_of(st, traffic_report(g, traffic.INCIDENT_INJURED, h.pos, body, pools.nobody(), false))
+					if inc!=none {
+						pairs.the(inc).victim = h.type_
+						pairs.the(inc).citizen = citizen
+						pairs.the(inc).fatal = fatal
+						// a pistol shot or a slow car knocks a person down; a rocket or a car at speed kills
+					}
+				}
+			}
+			if hero.index!=4294967295 {
+				traffic_report(g, traffic.INCIDENT_CRIME, h.pos, pools.nobody(), hero, false)
+			}
+		} else if _is_vehicle(g, drv, h.type_)&&h.type_!=ir.wreck {
+			var wreck = pools.nobody()
+			if ir.wreck!=65535&&map_grid.passable_at(gs.grid, v3__traffic_city(h.pos), game_data.LAYER_GROUND) {
+				wreck = game_core.spawn_(g, ir.wreck, 0, v3__traffic_city(h.pos), false)
+				let piece: [int] = [0]
+				let along: [num.Num] = [num.zero()]
+				if wreck.index!=4294967295&&tr_road_spot(t, h.pos, 1, piece, along) {
+					g.unit.data[pools.row(g.unit, wreck)].facing = v3__traffic_city(traffic.traffic_dir(t.net.pieces[piece[0]], along[0], 1))
+				}
+			}
+			if ir.fire!=65535 {
+				let fire = game_core.spawn_(g, ir.fire, 0, v3__traffic_city(h.pos), false)
+				if fire.index!=4294967295 {
+					traffic_report(g, traffic.INCIDENT_FIRE, h.pos, fire, pools.nobody(), false)
+				}
+			}
+			if wreck.index!=4294967295 {
+				traffic_report(g, traffic.INCIDENT_WRECK, h.pos, wreck, pools.nobody(), false)
+			}
+			if hero.index!=4294967295 {
+				traffic_report(g, traffic.INCIDENT_CRIME, h.pos, pools.nobody(), hero, false)
+			}
+		}
+	}
+	let slow = g.tick%10==0
+	// 2) cars the heroes drove and left on a driving lane
+	if slow&&ir.abandon_ticks>0&&pilots!=none&&drv!=none&&pairs.the(drv).rules.enabled {
+		for at_p in sides.all(g, g.direct_control_pilot) {
+			let p = sides.of(g, g.direct_control_pilot, at_p)
+			let car = p.hero.index!=4294967295&&pools.alive(g.living, p.hero) ? driving.driving_vehicle_of(g, p.hero) : pools.nobody()
+			if !(car.index!=4294967295) {
+				continue
+			}
+			if !pools.has(g.traffic_used_car, car) {
+				pools.put(g.traffic_used_car, car, traffic.TrafficUsedCar { since: 0 })
+			}
+			// ECS-only E2.5: a component on the car
+		}
+		for ue in pools.by_index(g.traffic_used_car) {
+			let c: vehicles.VehicleDrive? = living(g, ue) ? driving.driving_car(g, ue) : none
+			if c==none {
+				pools.drop(g.traffic_used_car, ue)
+				continue
+			}
+			let u = pools.row(g.traffic_used_car, ue)
+			if pairs.the(c).driver.index!=4294967295||num.size(vehicle_controllers.vehicle_forward_speed(pairs.the(c).controller))>helpers.half() {
+				g.traffic_used_car.data[u].since = 0
+				continue
+			}
+			if g.traffic_used_car.data[u].since==0 {
+				g.traffic_used_car.data[u].since = max(g.tick, 1)
+				continue
+			}
+			if (g.tick-g.traffic_used_car.data[u].since&4294967295)<ir.abandon_ticks {
+				continue
+			}
+			// in the way: a junction, or a driving lane (not the parking lane at the kerb)
+			let p = v2__traffic_city(g.transform.data[pools.row(g.transform, ue)].pos)
+			let cell = map_grid.cell_of(gs.grid, v3__traffic_city(p))
+			if cell<0 {
+				continue
+			}
+			var in_way = t.net.junction_at[cell]>=0
+			let pi = t.net.piece_at[cell]
+			if pi>=0 {
+				let p2 = t.net.pieces[pi]
+				in_way = p2.lanes>0&&num.size(traffic.traffic_across_of(p2, p)-traffic.centre(p2))<num.times(t.rules.net.lane_width, p2.lanes)
+			}
+			if in_way {
+				traffic_report(g, traffic.INCIDENT_WRECK, p, ue, pools.nobody(), false)
+			}
+		}
+	}
+	// the treated walk out of the hospital and go on with their day
+	if slow {
+		var i = 0
+		while i<len(st.patients) {
+			let q = st.patients[i]
+			if g.tick<q.release {
+				i += 1
+				continue
+			}
+			remove(st.patients, i)
+			if q.citizen>=0&&q.citizen<len(st.citizens) {
+				// a citizen: home from the hospital door, then his day goes on
+				let c = st.citizens[q.citizen]
+				if c.state==traffic.CITIZEN_HOSPITAL {
+					c.state = traffic.CITIZEN_TO_HOME
+					c.stop_b = -1
+					c.stop_a = c.stop_b
+					traffic_commute.tr_travel(g, c, traffic.LEG_WALK, q.at)
+				}
+				continue
+			}
+			let cx = int(num.floored(q.at.x))
+			let cz = int(num.floored(q.at.y))
+			var cell = -1
+			var r = 0
+			while r<=5&&cell<0 {
+				var dz = -r
+				while dz<=r&&cell<0 {
+					for dx in -r..r+1 {
+						let x = cx+dx
+						let z = cz+dz
+						if x<0||z<0||x>=t.net.w||z>=t.net.h||t.side[z*t.net.w+x]==0 {
+							continue
+						}
+						cell = z*t.net.w+x
+						break
+					}
+					dz += 1
+				}
+				r += 1
+			}
+			if cell<0 {
+				continue
+			}
+			let spot = vec.V3 { x: num.of(cell%t.net.w)+helpers.half(), y: num.zero(), z: num.of(cell/t.net.w)+helpers.half() }
+			let e = game_core.spawn_(g, q.type_, t.rules.people_owner, spot, false)
+			if !(e.index!=4294967295)||!traffic.tr_is_person_type(t, q.type_) {
+				continue
+			}
+			// other types (crews) just stand there for their owner
+			let p = traffic.new_traffic_person()
+			p.e = e
+			p.hp = g.unit.data[pools.row(g.unit, e)].hp
+			p.last_pos = spot
+			p.until = g.tick
+			pools.place(g.traffic_person, e, traffic.clone_traffic_person(p))
+		}
+	}
+	// 3) upkeep: fires burn, bodies and wrecks do not lie there for ever, lost vehicles are replaced
+	let burns: [Burn] = []
+	var i = 0
+	while i<len(st.incidents) {
+		let inc = st.incidents[i]
+		var over = false
+		let age = g.tick-inc.born&4294967295
+		if inc.kind==traffic.INCIDENT_INJURED&&living(g, inc.subject)&&traffic.is_body(ir, g.unit.data[pools.row(g.unit, inc.subject)].type_) {
+			g.transform.data[pools.row(g.transform, inc.subject)].pos = v3__traffic_city(inc.pos)
+		}
+		// a posed body (incidents.bodies) stays where it fell
+		if inc.kind!=traffic.INCIDENT_CRIME&&!living(g, inc.subject) {
+			over = true
+		} else if inc.kind==traffic.INCIDENT_INJURED {
+			over = inc.state==0&&age>ir.body_ticks
+		} else if inc.kind==traffic.INCIDENT_CRIME {
+			over = inc.state==0&&age>ir.crime_ticks
+		} else if inc.kind==traffic.INCIDENT_WRECK {
+			over = inc.state==0&&age>ir.wreck_ticks&&g.unit.data[pools.row(g.unit, inc.subject)].type_==ir.wreck
+		} else if inc.kind==traffic.INCIDENT_FIRE {
+			over = false
+			// persistent wreck fires are extinguished by responders.
+			if !over&&slow&&ir.fire_damage>num.zero() {
+				map_grid.query(g, gs.hash_, v3__traffic_city(inc.pos), ir.fire_radius+num.one(), p1 => _step(g, inc, ir, t, burns, p1))
+			}
+			// they know what they are doing
+		}
+		if inc.state>0 {
+			// its vehicle was wrecked, stolen or gave up: the call is open again
+			let c = car_of(g, inc.responder)
+			if c==none||pairs.the(c).call!=inc.id {
+				inc.state = 0
+				inc.responder = pools.nobody()
+			}
+		}
+		if over {
+			if inc.kind!=traffic.INCIDENT_CRIME&&(inc.kind!=traffic.INCIDENT_WRECK||living(g, inc.subject)&&g.unit.data[pools.row(g.unit, inc.subject)].type_==ir.wreck) {
+				silent_remove__traffic_city(g, inc.subject)
+			}
+			remove(st.incidents, i)
+			continue
+		}
+		i += 1
+	}
+	pairs.sort_with(burns, (a, b) => a.e.index<b.e.index)
+	for i2 in 0..len(burns) {
+		if i2==0||burns[i2].e!=burns[i2-1].e {
+			combat.deal_damage(g, burns[i2].e, num.part(ir.fire_damage, 2), 0, burns[i2].by, 0, none)
+		}
+	}
+	// 4) dispatch: the first free vehicle of a service that answers this kind. A wreck waits for the fire to be out.
+	if !slow {
+		return
+	}
+	for i2 in 0..len(st.incidents) {
+		if st.incidents[i2].state!=0 {
+			continue
+		}
+		let inc = st.incidents[i2]
+		if inc.kind==traffic.INCIDENT_WRECK {
+			var burning = false
+			for f in st.incidents {
+				burning = burning||f.kind==traffic.INCIDENT_FIRE&&vec.square2(f.pos-inc.pos)<num.of(9)
+			}
+			if burning {
+				continue
+			}
+		}
+		for si in 0..len(t.rules.services) {
+			if t.rules.services[si].answers!=inc.kind {
+				continue
+			}
+			var busy = 0
+			for at_c in pools.by_index(g.traffic_car) {
+				let c = pools.get(g.traffic_car, at_c)
+				busy += c.service==si&&c.task!=traffic.TASK_NONE&&!(c.task==traffic.TASK_HOME&&c.call==0&&len(c.crew)==0) ? 1 : 0
+			}
+			if busy>=t.rules.services[si].max_ {
+				continue
+			}
+			if tr_dispatch(g, st, st.incidents[i2], si) {
+				break
+			}
+		}
+	}
+}
+
+// The work is done (or cannot be): the crew walks back, then the vehicle goes home.
+fn tr_finish(g: game.Game, st: traffic.TrafficStore, c: traffic.TrafficCar, done: bool) {
+	let t = traffic.traffic_data_of(g)
+	if !done {
+		let inc = incident_of(st, c.call)
+		if inc!=none&&pairs.the(inc).responder==c.e {
+			pairs.the(inc).state = 0
+			pairs.the(inc).responder = pools.nobody()
+		}
+	}
+	c.call = 0
+	pairs.drop_where(c.crew, cm => !living(g, cm))
+	if len(c.crew)>0 {
+		let back = components.new_order()
+		back.type_ = components.OrderType.Move
+		back.point = g.transform.data[pools.row(g.transform, c.e)].pos
+		for cm in c.crew {
+			game_core.issue(g, cm, back, false)
+		}
+		c.task = traffic.TASK_CREW_BACK
+		c.task_until = g.tick+(outside.simulation_tick_rate(g)*12&4294967295)
+		return
+	}
+	let pos = v2__traffic_city(g.transform.data[pools.row(g.transform, c.e)].pos)
+	let f = g.unit.data[pools.row(g.unit, c.e)].facing
+	if c.home_piece>=0 {
+		c.dest_piece = c.home_piece
+		c.dest_along = c.home_along
+		c.task = traffic.TASK_HOME
+		c.task_until = g.tick+t.rules.incidents.timeout_ticks
+	} else {
+		// came from out of sight: leaves the same way, as ordinary traffic
+		c.dest_piece = -1
+		c.task = traffic.TASK_NONE
+		c.service = -1
+		c.kind = traffic.TRAFFIC_CAR
+	}
+	traffic.tr_reroute(g, c, pos, vec.V2 { x: f.x, y: f.z })
+}
+
+fn tr_drop_call(g: game.Game, st: traffic.TrafficStore, c: traffic.TrafficCar) {
+	for cm in c.crew {
+		silent_remove__traffic_city(g, cm)
+	}
+	pairs.clear(c.crew)
+	let inc = incident_of(st, c.call)
+	if inc!=none&&pairs.the(inc).responder==c.e {
+		pairs.the(inc).state = 0
+		pairs.the(inc).responder = pools.nobody()
+	}
+	c.call = 0
+	c.task = traffic.TASK_NONE
+}
+
+fn _step_tr_dispatch(g: game.Game, gate: vec.V2, direction: vec.V2, available: [bool], o: pools.Entity) {
+	let u = pools.row(g.unit, o)
+	if u<0||g.unit.data[u].hp<=num.zero()||(g.unit.data[u].flags&components.UNIT_OFF_MAP)!=0||game_core.rules(g).types[g.unit.data[u].type_].structure {
+		return
+	}
+	let rel = v2__traffic_city(g.transform.data[pools.row(g.transform, o)].pos)-gate
+	if num.size(traffic.cross(direction, rel))<num.ratio(7, 10)&&num.size(vec.dot2(rel, direction))<num.of(3)+game_core.rules(g).types[g.unit.data[u].type_].radius {
+		available[0] = false
+	}
+}
+
+fn _step_tr_dispatch2(g: game.Game, pos: vec.V2, dir: vec.V2, body: num.Num, clear: [bool], o: pools.Entity) {
+	let ou = pools.row(g.unit, o)
+	if ou<0||g.unit.data[ou].hp<=num.zero()||(g.unit.data[ou].flags&components.UNIT_OFF_MAP)!=0||game_core.rules(g).types[g.unit.data[ou].type_].structure {
+		return
+	}
+	let rel = v2__traffic_city(g.transform.data[pools.row(g.transform, o)].pos)-pos
+	if num.size(traffic.cross(dir, rel))<num.ratio(7, 10)&&num.size(vec.dot2(rel, dir))<num.ratio(3, 2)+body+game_core.rules(g).types[g.unit.data[ou].type_].radius {
+		clear[0] = false
+	}
+}
+
+fn tr_dispatch(g: game.Game, st: traffic.TrafficStore, inc: traffic.TrafficIncident, si: int) -> bool {
+	let t = traffic.traffic_data_of(g)
+	let gs = game_core.state(g)
+	let sv = t.rules.services[si]
+	let dest_piece: [int] = [0]
+	let dest_along: [num.Num] = [num.zero()]
+	if !tr_road_spot(t, inc.pos, 10, dest_piece, dest_along) {
+		return false
+	}
+	// Reuse a free returning crew before allocating another station vehicle.
+	// CrewBack is deliberately ineligible: everyone must board first.
+	let available_crews: [pairs.Pair[num.Num, pools.Entity]] = []
+	for at_c in pools.by_index(g.traffic_car) {
+		let c = pools.get(g.traffic_car, at_c)
+		if c.service!=si||c.call!=0||len(c.crew)>0||c.task!=traffic.TASK_HOME&&c.task!=traffic.TASK_NONE||!living(g, c.e) {
+			continue
+		}
+		let dc: vehicles.VehicleDrive? = driving.driving_data(g)!=none ? driving.driving_car(g, c.e) : none
+		if dc==none||pairs.the(dc).driver.index!=4294967295||(g.unit.data[pools.row(g.unit, c.e)].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		let distance = vec.square2(v2__traffic_city(g.transform.data[pools.row(g.transform, c.e)].pos)-inc.pos)
+		if distance<=sv.range_*sv.range_ {
+			push(available_crews, pairs.Pair { a: distance, b: c.e })
+		}
+	}
+	pairs.sort_with(available_crews, (a, b) => a.a!=b.a ? a.a<b.a : a.b.index<b.b.index)
+	for candidate in available_crews {
+		let c = car_of(g, candidate.b)
+		let previous = traffic.clone_traffic_car(pairs.the(c))
+		pairs.the(c).task = traffic.TASK_GOING
+		pairs.the(c).call = inc.id
+		pairs.the(c).dest_piece = dest_piece[0]
+		pairs.the(c).dest_along = dest_along[0]
+		pairs.the(c).kind = sv.siren ? traffic.TRAFFIC_EMERGENCY : traffic.TRAFFIC_CAR
+		let f = g.unit.data[pools.row(g.unit, pairs.the(c).e)].facing
+		if !traffic.tr_reroute(g, pairs.the(c), v2__traffic_city(g.transform.data[pools.row(g.transform, pairs.the(c).e)].pos), vec.V2 { x: f.x, y: f.z }) {
+			traffic.become_traffic_car(pairs.the(c), traffic.clone_traffic_car(previous))
+			continue
+		}
+		pairs.the(c).stopped = 0
+		pairs.the(c).lost_since = 0
+		pairs.the(c).reverse_until = 0
+		inc.state = 1
+		inc.responder = pairs.the(c).e
+		inc.assigned = g.tick
+		service_state.service_ledger(g).dispatch_reused += 1
+		return true
+	}
+	var from: traffic.TrafficStation? = none
+	var best = num.zero()
+	for s in t.stations[si] {
+		let piece = t.net.pieces[s.piece]
+		let gate = traffic.traffic_lane_point(t.net, piece, s.dir, 0, s.along)
+		let direction = traffic.traffic_dir(piece, s.along, s.dir)
+		let available: [bool] = [true]
+		map_grid.query(g, gs.hash_, v3__traffic_city(gate), num.of(5), p1 => _step_tr_dispatch(g, gate, direction, available, p1))
+		if !available[0] {
+			continue
+		}
+		let d = vec.square2(s.pos-inc.pos)
+		if d<=sv.range_*sv.range_&&(from==none||d<best) {
+			from = s
+			best = d
+		}
+	}
+	var e = pools.nobody()
+	if from!=none {
+		// out of the station gate
+		let p = t.net.pieces[pairs.the(from).piece]
+		let type_ = traffic.tr_pick(g, sv.types)
+		let pos = traffic.traffic_lane_point(t.net, p, pairs.the(from).dir, 0, pairs.the(from).along)
+		let dir = traffic.traffic_dir(p, pairs.the(from).along, pairs.the(from).dir)
+		let body = game_core.rules(g).types[type_].radius
+		let clear: [bool] = [true]
+		map_grid.query(g, gs.hash_, v3__traffic_city(pos), num.of(3)+body, p1 => _step_tr_dispatch2(g, pos, dir, body, clear, p1))
+		if !clear[0] {
+			return false
+		}
+		// the gate is blocked: next time
+		e = game_core.spawn_(g, type_, sv.owner, v3__traffic_city(pos), false)
+		if !(e.index!=4294967295) {
+			return false
+		}
+		g.unit.data[pools.row(g.unit, e)].facing = v3__traffic_city(dir)
+		let c = traffic.new_traffic_car()
+		c.e = e
+		c.cruise = sv.speed_min+(sv.speed_max-sv.speed_min)*chance.unit(g.chance)
+		c.tail_piece = pairs.the(from).piece
+		c.tail_dir = pairs.the(from).dir
+		c.tail_lane = 0
+		push(c.route, traffic.TrafficWaypoint { p: pos, junction: -1, axis: 0, turn: 0 })
+		for q in traffic.traffic_lane_curve(t.net, p, pairs.the(from).dir, 0, pairs.the(from).along) {
+			push(c.route, traffic.TrafficWaypoint { p: q, junction: -1, axis: 0, turn: 0 })
+		}
+		push(c.route, traffic.TrafficWaypoint { p: traffic.traffic_lane_point(t.net, p, pairs.the(from).dir, 0, traffic.traffic_piece_end(p, pairs.the(from).dir)), junction: p.junction[pairs.the(from).dir>0 ? 1 : 0], axis: traffic.ordinal_traffic_axis(traffic.traffic_approach_axis(p, pairs.the(from).dir>0 ? 1 : 0)), turn: 0 })
+		c.wp = 1
+		c.service = si
+		c.home_piece = pairs.the(from).piece
+		c.home_along = pairs.the(from).along
+		driving.driving_adopt(g, e, num.zero())
+		pools.place(g.traffic_car, e, c)
+	} else {
+		// Services without authored stations may enter from the map edge.
+		if len(t.stations[si])>0 {
+			return false
+		}
+		let around = [inc.pos][..]
+		let at_e = [e]
+		let so = !traffic.tr_spawn_car(g, st, around, t.rules.spawn_min, traffic.TRAFFIC_CAR, si, at_e)
+		e = at_e[0]
+		if so {
+			return false
+		}
+	}
+	let c = car_of(g, e)
+	if c==none {
+		return false
+	}
+	pairs.the(c).kind = sv.siren ? traffic.TRAFFIC_EMERGENCY : traffic.TRAFFIC_CAR
+	pairs.the(c).task = traffic.TASK_GOING
+	pairs.the(c).call = inc.id
+	pairs.the(c).dest_piece = dest_piece[0]
+	pairs.the(c).dest_along = dest_along[0]
+	inc.state = 1
+	inc.responder = e
+	inc.assigned = g.tick
+	return true
+}
+
+fn traffic_report(g: game.Game, kind: int, pos: vec.V2, subject: pools.Entity, offender: pools.Entity, witnessed: bool) -> long {
+	let t = traffic.traffic_data_of(g)
+	let st = traffic.traffic_store(g)
+	if st==none||kind>=traffic.INCIDENT_KINDS {
+		return 0
+	}
+	if kind==traffic.INCIDENT_CRIME&&!witnessed {
+		// nobody saw it: nobody calls the police
+		var seen = false
+		let r2 = t.rules.incidents.witness*t.rules.incidents.witness
+		for at_p in pools.by_index(g.traffic_person) {
+			let p = pools.get(g.traffic_person, at_p)
+			if living(g, p.e)&&vec.square2(v2__traffic_city(g.transform.data[pools.row(g.transform, p.e)].pos)-pos)<=r2 {
+				seen = true
+				break
+			}
+		}
+		if !seen {
+			return 0
+		}
+	}
+	// the same thing again at the same place: one incident
+	let merge = kind==traffic.INCIDENT_CRIME ? num.of(10) : num.of(2)
+	for i in pairs.the(st).incidents {
+		if i.kind==kind&&vec.square2(i.pos-pos)<=merge*merge&&(kind==traffic.INCIDENT_CRIME||i.subject==subject||!(subject.index!=4294967295)) {
+			if kind==traffic.INCIDENT_CRIME&&i.state<2 {
+				i.pos = pos
+				if offender.index!=4294967295 {
+					i.offender = offender
+				}
+			}
+			return i.id
+		}
+	}
+	if len(pairs.the(st).incidents)>=256 {
+		return 0
+	}
+	let inc = traffic.new_traffic_incident()
+	inc.id = pairs.the(st).next_incident
+	pairs.the(st).next_incident += 1
+	inc.kind = kind
+	inc.pos = pos
+	inc.subject = subject
+	inc.offender = offender
+	inc.born = g.tick
+	push(pairs.the(st).incidents, traffic.clone_traffic_incident(inc))
+	return inc.id
+}

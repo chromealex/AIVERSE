@@ -1,15 +1,21 @@
-// SYNAPSE N5: tiled image filter. The network math runs in NeuralSession (NeuralOps.h, GPU twin GpuNeural.h); this
-// file is tiling, format conversion and file I/O (control code), outside the GPU twin rule.
+// SYNAPSE N5: tiled image filter. The network math runs in NeuralSession (NeuralOps.h, GPU twin GpuNeural.h); the pixels are
+// engine/fledge/neural_picture.fdg: control code and file formats, outside the GPU twin rule.
 #include "engine/neural/NeuralImage.h"
 
+#include "engine/fledge/Call.h"
 #include "engine/neural/OnnxReader.h"
 
 #include <algorithm>
-#include <cctype>
-#include <cstdlib>
-#include <cmath>
 
 namespace nemi::neural {
+namespace {
+using namespace fledge::detail;
+
+// Pictures of which Fledge can count the bytes.
+bool sized(uint64_t width, uint64_t height) { return width > 0 && height > 0 && height <= kMost && width <= kMost / 4 / height; }
+bool sound(const ImageRGBA8& p) { return sized(p.width, p.height) && p.pixels.size() == size_t(p.width) * p.height * 4; }
+Items bytes(const std::vector<uint8_t>& list) { return items(std::span<const uint8_t>(list)); }
+} // namespace
 
 bool NeuralImageFilter::loadFile(const std::string& path, const ImageFilterOptions& options, std::string& error) {
     NeuralModel m;
@@ -42,33 +48,22 @@ bool NeuralImageFilter::load(const NeuralModel& model, const ImageFilterOptions&
 
 bool NeuralImageFilter::apply(const ImageRGBA8& in, ImageRGBA8& out, std::string& error) {
     if (!scale_) { error = "no model loaded"; return false; }
-    if (in.width == 0 || in.height == 0 || in.pixels.size() != size_t(in.width) * in.height * 4) { error = "bad image"; return false; }
-    const uint32_t s = scale_, T = options_.tile, H = options_.halo, side = T + 2 * H, oside = side * s;
+    const uint32_t s = scale_, T = options_.tile, H = options_.halo, side = T + 2 * H;
+    if (!sound(in) || !sized(uint64_t(in.width) * s, uint64_t(in.height) * s)) { error = "bad image"; return false; }
     out = resizeBilinear(in, in.width * s, in.height * s);   // alpha (and a fallback for nothing else)
-    std::span<float> x = session_.input(input_);
-    const size_t plane = size_t(side) * side, oplane = size_t(oside) * oside;
+    const std::span<float> x = session_.input(input_);
     tiles_ = 0;
     for (uint32_t ty = 0; ty < in.height; ty += T) {
         for (uint32_t tx = 0; tx < in.width; tx += T) {
-            for (uint32_t y = 0; y < side; ++y) {
-                const int64_t sy = std::clamp<int64_t>(int64_t(ty) + y - H, 0, in.height - 1);
-                for (uint32_t xx = 0; xx < side; ++xx) {
-                    const int64_t sx = std::clamp<int64_t>(int64_t(tx) + xx - H, 0, in.width - 1);
-                    const uint8_t* p = &in.pixels[(size_t(sy) * in.width + size_t(sx)) * 4];
-                    for (int c = 0; c < 3; ++c) x[c * plane + size_t(y) * side + xx] = float(p[c]) / 255.f;
-                }
+            {
+                const ThreadMemory memory;
+                nemi_fdg_net_picture_take(view(x), bytes(in.pixels), int(in.width), int(in.height), int(tx) - int(H), int(ty) - int(H), int(side));
             }
             if (!session_.run()) { error = session_.lastError(); return false; }
-            std::span<const float> y = session_.output(output_);
             const uint32_t w = std::min(T, in.width - tx) * s, h = std::min(T, in.height - ty) * s;
-            for (uint32_t oy = 0; oy < h; ++oy) {
-                for (uint32_t ox = 0; ox < w; ++ox) {
-                    uint8_t* q = &out.pixels[((size_t(ty) * s + oy) * out.width + size_t(tx) * s + ox) * 4];
-                    const size_t src = size_t(H * s + oy) * oside + H * s + ox;
-                    for (int c = 0; c < 3; ++c)
-                        q[c] = uint8_t(std::lround(std::clamp(y[c * oplane + src], 0.f, 1.f) * 255.f));
-                }
-            }
+            const ThreadMemory memory;
+            nemi_fdg_net_picture_put(bytes(out.pixels), view(session_.output(output_)), int(out.width), int(tx * s), int(ty * s), int(w), int(h), int(side * s),
+                                     int(H * s));
             ++tiles_;
         }
     }
@@ -76,77 +71,33 @@ bool NeuralImageFilter::apply(const ImageRGBA8& in, ImageRGBA8& out, std::string
 }
 
 ImageRGBA8 resizeBilinear(const ImageRGBA8& in, uint32_t width, uint32_t height) {
-    ImageRGBA8 out;
-    out.width = width;
-    out.height = height;
-    out.pixels.resize(size_t(width) * height * 4);
-    auto axis = [](uint32_t o, uint32_t outSize, uint32_t inSize, uint32_t& i0, uint32_t& i1, float& f) {
-        const float c = std::clamp((float(o) + .5f) * float(inSize) / float(outSize) - .5f, 0.f, float(inSize - 1));
-        i0 = uint32_t(c);
-        i1 = std::min(i0 + 1, inSize - 1);
-        f = c - float(i0);
-    };
-    for (uint32_t y = 0; y < height; ++y) {
-        uint32_t y0, y1; float fy;
-        axis(y, height, in.height, y0, y1, fy);
-        for (uint32_t x = 0; x < width; ++x) {
-            uint32_t x0, x1; float fx;
-            axis(x, width, in.width, x0, x1, fx);
-            for (int c = 0; c < 4; ++c) {
-                auto at = [&](uint32_t yy, uint32_t xx) { return float(in.pixels[(size_t(yy) * in.width + xx) * 4 + c]); };
-                const float v = (at(y0, x0) * (1 - fx) + at(y0, x1) * fx) * (1 - fy) + (at(y1, x0) * (1 - fx) + at(y1, x1) * fx) * fy;
-                out.pixels[(size_t(y) * width + x) * 4 + c] = uint8_t(std::lround(std::clamp(v, 0.f, 255.f)));
-            }
-        }
-    }
+    if (!sound(in) || !sized(width, height)) return {};
+    ImageRGBA8 out{width, height, std::vector<uint8_t>(size_t(width) * height * 4)};
+    const ThreadMemory memory;
+    nemi_fdg_net_picture_resize(bytes(out.pixels), int(width), int(height), bytes(in.pixels), int(in.width), int(in.height));
     return out;
 }
 
 double psnrRgb(const ImageRGBA8& a, const ImageRGBA8& b) {
-    if (a.width != b.width || a.height != b.height || a.pixels.empty()) return 0;
-    double se = 0;
-    for (size_t i = 0; i < a.pixels.size(); ++i) {
-        if (i % 4 == 3) continue;
-        const double d = double(a.pixels[i]) - double(b.pixels[i]);
-        se += d * d;
-    }
-    const double mse = se / (double(a.width) * a.height * 3);
-    return mse <= 0 ? 99.0 : 10.0 * std::log10(255.0 * 255.0 / mse);
+    if (a.width != b.width || a.height != b.height || !sound(a) || !sound(b)) return 0;
+    const ThreadMemory memory;
+    return nemi_fdg_net_picture_closeness(bytes(a.pixels), bytes(b.pixels));
 }
 
-bool readPpm(const std::vector<uint8_t>& b, ImageRGBA8& out) {
-    size_t p = 0;
-    auto token = [&]() -> std::string {
-        while (p < b.size()) {
-            if (b[p] == '#') { while (p < b.size() && b[p] != '\n') ++p; }
-            else if (std::isspace(b[p])) ++p;
-            else break;
-        }
-        std::string t;
-        while (p < b.size() && !std::isspace(b[p])) t += char(b[p++]);
-        return t;
-    };
-    if (token() != "P6") return false;
-    const long w = std::strtol(token().c_str(), nullptr, 10), h = std::strtol(token().c_str(), nullptr, 10),
-               maxv = std::strtol(token().c_str(), nullptr, 10);
-    ++p;   // single whitespace after maxval
-    if (w <= 0 || h <= 0 || maxv != 255 || b.size() < p + size_t(w) * h * 3) return false;
-    out.width = uint32_t(w);
-    out.height = uint32_t(h);
-    out.pixels.resize(size_t(w) * h * 4);
-    for (size_t i = 0; i < size_t(w) * h; ++i) {
-        for (int c = 0; c < 3; ++c) out.pixels[i * 4 + c] = b[p + i * 3 + c];
-        out.pixels[i * 4 + 3] = 255;
-    }
+bool readPpm(const std::vector<uint8_t>& file, ImageRGBA8& out) {
+    if (file.size() > kMost) return false;
+    const ThreadMemory memory;
+    const std::vector<int> head = copiedAs<int>(nemi_fdg_net_picture_ppm(bytes(file)));
+    if (head.empty() || !sized(uint64_t(head[0]), uint64_t(head[1]))) return false;
+    out = {uint32_t(head[0]), uint32_t(head[1]), std::vector<uint8_t>(size_t(head[0]) * size_t(head[1]) * 4)};
+    nemi_fdg_net_picture_from_ppm(bytes(out.pixels), bytes(file), head[2]);
     return true;
 }
 
 std::vector<uint8_t> writePpm(const ImageRGBA8& im) {
-    const std::string head = "P6\n" + std::to_string(im.width) + " " + std::to_string(im.height) + "\n255\n";
-    std::vector<uint8_t> out(head.begin(), head.end());
-    for (size_t i = 0; i < size_t(im.width) * im.height; ++i)
-        for (int c = 0; c < 3; ++c) out.push_back(im.pixels[i * 4 + c]);
-    return out;
+    if (!sound(im)) return {};
+    const ThreadMemory memory;
+    return copiedAs<uint8_t>(nemi_fdg_net_picture_to_ppm(bytes(im.pixels), int(im.width), int(im.height)));
 }
 
 } // namespace nemi::neural

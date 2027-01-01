@@ -1,0 +1,292 @@
+// The strategic map for agents and Studio: a campaign of provinces and armies that lives in the editor until `strategic_save` writes it. The host
+// keeps the campaign and plays it (apps/editor/core/StrategicOps.cpp, engine/game/Strategic.h). Every order is made on a copy, so one that fails
+// changes nothing.
+use game_data as data
+use ops
+
+const _STALE = "Campaign changed; refresh and review before applying"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "campaign."+what, with)
+
+fn _only(params: data.Node, names: [str]) -> ! {
+	for x in params.names { if !contains(names, x) { fail("Unknown or duplicate strategic diplomacy field: "+x) } }
+}
+
+// An order of `player`, or of who has the turn for null, with a value of its own.
+fn _order(what: str, player, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "what", data.text_of(what))
+	data.put(with, "player", player)
+	data.put(with, "value", value)
+	return _ask("order", with)
+}
+
+fn _short(now: data.Node) -> data.Node {
+	let out = data.new_object()
+	for key in ["turn", "current", "winner", "owners", "armies", "battles", "diplomacy"] {
+		if data.has_name(now, key) { data.put(out, key, data.member(now, key)) }
+	}
+	let turn = data.member(now, "turn").text
+	let current = data.member(now, "current").text
+	let winner = data.member(now, "winner").text
+	data.put(out, "summary", data.text_of($"Ход {turn}, ходит игрок {current}"+(winner=="0" ? "" : ", победил игрок "+winner)))
+	return out
+}
+
+fn _count(now: data.Node, what: str) -> long = ops.whole_of(data.member(now, what), 0)
+
+// The battles of a state from number `first` on.
+fn _battles(state: data.Node, first: long) -> [data.Node] {
+	let all = data.member(state, "battles").items
+	return first<len(all) ? all[int(first)..] : []
+}
+
+// ---- operations
+
+fn _load(a: ops.Ask) -> data.Node! {
+	if let now = ops.answer(a) { return ops.result(_short(now)) }
+	let with = data.new_object()
+	let inline = data.member(a.params, "def").kind==data.OBJECT
+	for key in [ops.has_param(a, "text") ? "text" : inline ? "def" : "file", "seed"] {
+		if ops.has_param(a, key) { data.put(with, key, data.member(a.params, key)) }
+	}
+	return _ask("load", with)
+}
+
+fn _view(now, seen: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	for key in ["token", "available"] { data.put(out, key, data.member(now, key)) }
+	if seen.kind==data.OBJECT {
+		for key in ["saveText", "state", "diplomacy"] { data.put(out, key, data.member(seen, key)) }
+		data.put(out, "canBotPlay", data.member(now, "canBotPlay"))
+	}
+	return ops.result(out)
+}
+
+// Asks for the whole campaign after answer number `n`, which says how it stands; there may be none.
+fn _whole(a: ops.Ask, n: int) -> data.Node {
+	let all = ops.answers(a)
+	if data.member(all[n], "available").text!="true" { return _view(all[n], data.nothing()) }
+	return len(all)>n+1 ? _view(all[n], all[n+1]) : _ask("state", data.nothing())
+}
+
+fn _campaign_state(a: ops.Ask) -> data.Node! = len(ops.answers(a))==0 ? _ask("now", data.nothing()) : _whole(a, 0)
+
+fn _change(a: ops.Ask) -> data.Node! {
+	let action = ops.text_param(a, "action", "")
+	let none = data.nothing()
+	var sources = 0
+	for key in ["file", "def", "text"] { if ops.has_param(a, key) { sources += 1 } }
+	if action=="load" {
+		let def = data.member(a.params, "def").kind
+		let text = data.member(a.params, "text").kind
+		let file = data.member(a.params, "file").kind
+		let right = file==data.TEXT||text==data.TEXT||def==data.OBJECT
+		if ops.has_param(a, "order")||sources!=1||!right { fail("Select exactly one campaign source") }
+		return _load(ops.Ask { params: data.without(a.params, "seed"), file: a.file, around: data.new_object() })
+	}
+	if sources>0||ops.has_param(a, "order")!=(action=="diplomacy") { fail("Unexpected campaign operation parameters") }
+	if action=="diplomacy" { return _order(action, none, data.member(a.params, "order")) }
+	if action=="endTurn"||action=="botTurn" { return _order(action, none, none) }
+	fail("Unknown campaign action")
+}
+
+fn _apply(a: ops.Ask) -> data.Node! {
+	_only(a.params, ["expectedToken", "confirmed", "action", "file", "def", "text", "order"])?
+	let all = ops.answers(a)
+	if len(all)==0 {
+		if data.text_in(a.around, "dir", "")==""||!ops.flag_param(a, "confirmed") { fail(_STALE) }
+		return _ask("now", data.nothing())
+	}
+	if len(all)>1 { return _whole(a, 1) }
+	if data.text_in(all[0], "token", "")!=ops.text_param(a, "expectedToken", "") { fail(_STALE) }
+	return _change(a)
+}
+
+fn _state(a: ops.Ask) -> data.Node! {
+	if let seen = ops.answer(a) {
+		let out = data.member(seen, "state")
+		data.put(out, "checksum", data.member(seen, "checksum"))
+		return ops.result(out)
+	}
+	return _ask("state", data.nothing())
+}
+
+fn _give(a: ops.Ask) -> data.Node! {
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("now", data.nothing()) }
+	if len(all)==1 {
+		let player = data.member(a.params, "player")
+		for key in ["move", "recruit"] {
+			let order = data.member(a.params, key)
+			if order.kind==data.OBJECT { return _order(key, player, order) }
+		}
+		if ops.flag_param(a, "end_turn") { return _order("endTurn", player, data.nothing()) }
+		fail("give move, recruit or end_turn")
+	}
+	let out = _short(all[1])
+	if _count(all[1], "battles")>_count(all[0], "battles") {
+		if len(all)==2 { return _ask("state", data.nothing()) }
+		let fought = _battles(data.member(all[2], "state"), _count(all[1], "battles")-1)
+		if len(fought)>0 { data.put(out, "battle", fought[0]) }
+	}
+	return ops.result(out)
+}
+
+fn _diplomacy(a: ops.Ask) -> data.Node! {
+	if let now = ops.answer(a) { return ops.result(_short(now)) }
+	_only(a.params, ["player", "action", "other", "treaty", "items", "duration"])?
+	let player = data.member(a.params, "player")
+	if ops.has_param(a, "player") {
+		let n = player.kind==data.NUMBER ? f64(player.text) : 0.0
+		if !(n>=1.0&&n<=16.0)||n!=floor(n) { fail("Invalid strategic diplomacy integer") }
+	}
+	return _order("diplomacy", player, data.without(a.params, "player"))
+}
+
+// The first answer is how the campaign stood, then come one for the way of battles, if it is given, and one for each turn that was played.
+fn _bots(a: ops.Ask) -> data.Node! {
+	let all = ops.answers(a)
+	let way = ops.has_param(a, "battle")
+	let turns = ops.whole_param(a, "turns", 10)
+	if len(all)==0 {
+		let mode = ops.text_param(a, "battle", "")
+		if way&&mode!="auto"&&mode!="simulate" { fail("battle: auto or simulate") }
+		return _ask("now", data.nothing())
+	}
+	if way&&len(all)==1 { return _order("battles", data.nothing(), data.member(a.params, "battle")) }
+	let last = all[len(all)-1]
+	if data.has_name(last, "state") {
+		let before = all[len(all)-2]
+		let out = _short(before)
+		let fought = data.new_list()
+		for x in _battles(data.member(last, "state"), _count(all[0], "battles")) { push(fought.items, x) }
+		data.put(out, "newBattles", fought)
+		return ops.result(out)
+	}
+	let current = _count(last, "current")
+	let who = data.member(a.params, "players").items
+	var may = data.member(last, "canBotPlay").text=="true"&&len(all)-(way ? 2 : 1)<turns&&_count(last, "winner")==0
+	if may&&len(who)>0 {
+		may = false
+		for x in who { if ops.whole_of(x, 0)==current { may = true } }
+	}
+	return may ? _order("botTurn", data.nothing(), data.nothing()) : _ask("state", data.nothing())
+}
+
+fn _battle_map(a: ops.Ask) -> data.Node! {
+	if let map = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "map", map)
+		return ops.result(out)
+	}
+	return _ask("battle", a.params)
+}
+
+fn _save(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, "no game is open (open_game)")?
+	let all = ops.answers(a)
+	if len(all)==0 { return _ask("now", data.nothing()) }
+	if len(all)==1 { return _ask("state", data.nothing()) }
+	let path = ops.text_param(a, "file", "strategic_save.json")
+	let out = _short(all[0])
+	data.put(out, "file", data.text_of(path))
+	return ops.write(path, "text", data.member(all[1], "saveText"), "", out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "strategic_load",
+			about: "Load a strategic (campaign) map for the open game: provinces {id, adj, owner, income, pos, terrain}, armies "+
+				"{owner, at, units: {type: count}}, players, start resources, recruit costs, movesPerTurn, battle {mode: "+
+				"auto|simulate, seconds, size}. 'file' (project-relative, e.g. strategic.json) or 'def' inline. Battles use the "+
+				"game's rules.json.",
+			schema: @"{""properties"":{""file"":{""type"":""string""},""def"":{""type"":""object""},""seed"":{""type"":""integer""}}}",
+			needs: "",
+			run: _load,
+		},
+		ops.Op {
+			name: "strategic_campaign_state",
+			about: "Read current project-lifetime campaign, exact command token, canonical save JSON and detached diplomacy "+
+				"projection.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _campaign_state,
+		},
+		ops.Op {
+			name: "strategic_campaign_apply",
+			about: "Apply an explicit campaign operation against the reviewed state token. Load file/inline, queue diplomacy, end "+
+				"current turn or play one authorized bot turn. No project file write or live Play mutation.",
+			schema: @"{""properties"":{""expectedToken"":{""type"":""string""},""confirmed"":{""type"":""boolean""},"+
+				@"""action"":{""type"":""string"",""enum"":[""load"",""diplomacy"",""endTurn"",""botTurn""]},"+
+				@"""file"":{""type"":""string""},""def"":{""type"":""object""},""text"":{""type"":""string"","+
+				@"""description"":""Exact native campaign JSON text; preserves 64-bit integers""},"+
+				@"""order"":{""type"":""object""}},""required"":[""expectedToken"",""confirmed"",""action""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _apply,
+		},
+		ops.Op {
+			name: "strategic_state",
+			about: "The whole strategic state: provinces with owners, armies with units and strength, treasury, battle log.",
+			schema: @"{""properties"":{}}",
+			needs: "",
+			run: _state,
+		},
+		ops.Op {
+			name: "strategic_order",
+			about: "Give an order for the current player (or 'player'): {\"move\": {\"army\": id, \"to\": province}} (an enemy army "+
+				"there means a battle), {\"recruit\": {\"province\", \"type\", \"count\"}}, or {\"end_turn\": true}.",
+			schema: @"{""properties"":{""player"":{""type"":""integer""},""move"":{""type"":""object""},"+
+				@"""recruit"":{""type"":""object""},""end_turn"":{""type"":""boolean""}}}",
+			needs: "",
+			run: _give,
+		},
+		ops.Op {
+			name: "strategic_diplomacy",
+			about: "Queue an explicit campaign treaty order for the current seat. Actions offer, accept, reject, cancel, break, war,"+
+				" deal, endDeal; offer/break support peace, nonAggression, openBorders, tradePact, alliance or vassal. Deal "+
+				"items specify giver, resource, amount and perRound; duration counts installments including signing. Vassal "+
+				"offer requires subject-to-lord recurring tribute items. One ready request commits at round wrap. Consent must "+
+				"come from the recipient; no caller-supplied forceAccept.",
+			schema: @"{""properties"":{""player"":{""type"":""integer""},""action"":{""type"":""string"",""enum"":[""offer"","+
+				@"""accept"",""reject"",""cancel"",""break"",""war"",""deal"",""endDeal""]},""other"":{""type"":""integer""},"+
+				@"""treaty"":{""type"":""string"",""enum"":[""peace"",""nonAggression"",""openBorders"",""tradePact"","+
+				@"""alliance"",""vassal""]},""duration"":{""type"":""integer"",""minimum"":0,""maximum"":100},"+
+				@"""items"":{""type"":""array"",""maxItems"":32,""items"":{""type"":""object"","+
+				@"""properties"":{""giver"":{""type"":""integer""},""resource"":{""type"":""string""},"+
+				@"""amount"":{""type"":""integer"",""minimum"":0,""maximum"":1000000},""perRound"":{""type"":""integer"","+
+				@"""minimum"":0,""maximum"":1000000}},""required"":[""giver"",""resource""],""additionalProperties"":false}}},"+
+				@"""required"":[""action"",""other""],""additionalProperties"":false}",
+			needs: "",
+			run: _diplomacy,
+		},
+		ops.Op {
+			name: "strategic_bots",
+			about: "Bots play 'turns' player turns (default 10) for 'players' (default: all). 'battle': auto | simulate (play every "+
+				"battle on the RTS simulation with bots; slower). Returns the battles fought and the result.",
+			schema: @"{""properties"":{""turns"":{""type"":""integer""},""players"":{""type"":""array""},"+
+				@"""battle"":{""type"":""string""}}}",
+			needs: "",
+			run: _bots,
+		},
+		ops.Op {
+			name: "strategic_battle_map",
+			about: "The RTS map of the battle the army 'army' would fight by moving to province 'to' (attacker = player 1 on the "+
+				"left). Save it with map_save / play it in the Game window, then report the result with strategic_order as usual "+
+				"(auto) or use battle mode simulate.",
+			schema: @"{""properties"":{""army"":{""type"":""integer""},""to"":{""type"":""string""}},""required"":[""army"",""to""]}",
+			needs: "",
+			run: _battle_map,
+		},
+		ops.Op {
+			name: "strategic_save",
+			about: "Write the strategic state to the project ('file', default strategic_save.json); strategic_load reads it back.",
+			schema: @"{""properties"":{""file"":{""type"":""string""}}}",
+			needs: "",
+			run: _save,
+		},
+	]
+}

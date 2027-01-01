@@ -685,7 +685,7 @@ int main(int argc,char** argv){
 #endif
     if(!device||!device->supportsCompute()||!device->supports(gfx::PixelFormat::RGBA16F)||
        (runGpuStrata&&(!device->supportsComputeGeometryRead()||!device->supportsMultiDrawIndirect()||
-                       !device->supportsBufferPushConstantCompute(6)||!device->supportsStorageBufferCopy()))){
+                       !device->supportsStorageUniformCompute(9)||!device->supportsStorageBufferCopy()))){
         std::cout<<"[mixed-luma-scene] "<<(requireDevice?"FAIL":"SKIP")<<" native device/capabilities: "<<error<<'\n';
         return requireDevice?1:77;
     }

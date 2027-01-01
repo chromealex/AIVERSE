@@ -112,6 +112,9 @@ public:
     // view.ui_call's host: called with the view state's stack (1 = function name, 2.. = arguments), pushes ok and the
     // results onto it and returns their count. The client copies them into and out of its UI Lua state.
     void setUiCall(std::function<int(lua_State*)> call);
+    // The same for scripts in Fledge: texts of the game, and the menus (ui::GameMenus::act). Without them view.translate and
+    // view.menu give "".
+    void setMenus(std::function<std::string(const std::string& key)> translate, std::function<Json(const std::string& action, const Json& args)> act);
     void setCamera(const ViewCamera& camera);
     void setVisualPositionReader(std::function<bool(uint64_t,render::float3&)> reader);
     // Host screen state for view.screen(): "playing" (default), "paused", "over".

@@ -1,0 +1,82 @@
+use twin_loop_fixture as fixture
+use game/twin_tick as twin
+use game/game
+
+const GOOD=@"function tick(s)
+ if game.tick()~=0 then return end
+ local players=game.players()
+ table.sort(players,function(a,b) return a>b end)
+ for _,p in ipairs(players) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+ local t={5,2,7,2,9,1,6,8,4,3}
+ local trace=''
+ local function descending(a,b)
+  trace=trace..a..b
+  return a>b,99
+ end
+ local sort=table.sort
+ print(select('#',sort(t,descending)),table.concat(t),trace)
+ local names={'b','A','a','aa'}
+ table.sort(names)
+ print(table.concat(names,','))
+ local ties={1,2,3,4,5,6,7,8}
+ table.sort(ties,function(a,b) if a%2<b%2 then return 0 end end)
+ print(table.concat(ties))
+ local mixed={4,2,3,1}
+ table.sort(mixed)
+ print(table.concat(mixed))
+ table.sort({},false)
+ table.sort({1},false)
+end"
+
+const BAD=@"function tick(s)
+ local t=game.tick()
+ if t==0 then
+  for _,p in ipairs(game.players()) do game.give(p,twin.resource_name(s.v.resource),fx.raw(s.v.amount)) end
+  table.sort({1,2},false)
+ elseif t==1 then table.sort({4,3,2,1},function(a,b) return true end)
+ elseif t==2 then table.sort({1,'s'})
+ elseif t==3 then table.sort({true,false})
+ elseif t==4 then table.sort({2,1},function(a,b) error('bad comparator') end)
+ end
+end"
+
+test "twin sort matches NativeLua callback trace, equal keys, default order and result count" {
+	let lines=fixture.run(GOOD,0)?
+	let expected=["0\t9876543221\t359525587525564551545669896878878967312312222422241243","A,a,aa,b","86423751","1234"]
+	if len(lines)!=len(expected) { fail(join(lines,"")) }
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin sort reproduces comparator diagnostics including location-free native comparisons" {
+	let lines=fixture.run(BAD,1)?
+	let expected=["income.twin.lua:5: bad argument #2 to 'sort' (function expected, got boolean)",
+		"income.twin.lua:6: invalid order function for sorting","attempt to compare string with number",
+		"attempt to compare two boolean values","income.twin.lua:9: bad comparator"]
+	assert len(lines)==len(expected)
+	for i in 0..len(expected) {
+		if lines[i]!="[lua:income] tick: "+expected[i]+"\n" { fail(lines[i]) }
+	}
+}
+
+test "twin sort orders copied rows and captured table fields and bounds nested callbacks" {
+	let h=fixture.hook(@"function tick(s)
+		s.a.row={3,2,1}
+		local t=s.a.row
+		table.sort(t)
+		s.a.saved=t
+		local data={{name='foo',id=4},{name='bar',id=6}}
+		local key='name'
+		table.sort(data,function(a,b) return a[key]<b[key] end)
+		s.v.n=data[1].id
+	end")?
+	twin.tick(h,game.new_game())
+	assert h.errors==0&&h.fields["n"]==6&&h.arrays["row"][0]==3&&h.arrays["saved"][0]==1
+	let bad=fixture.hook(@"function tick(s)
+		local function recurse(a,b) table.sort({b,a},recurse) end
+		table.sort({1,2},recurse)
+	end")?
+	twin.tick(bad,game.new_game())
+	assert bad.errors==1&&contains(bad.last,"twin call depth exceeded")&&bad.depth==0
+}

@@ -1,0 +1,378 @@
+// How the graphics card builds the trees that rays for shadows in corners run through (engine/render/LumaWeaveHybridAo{GpuBuild,GpuMorton,AlphaGather,
+// RegionalArena,InstanceBuild,Quality}.h): triangles are gathered from the buffers of models, sorted along a curve through space, and boxes are put
+// around them level by level. Every step is one kernel (engine/compute/shaders/ao_tree.fdg) that this checks and writes down.
+// GPU-TWIN: ao_tree.fdg. SIMD: exempt, a few numbers for each call of the card
+use ao_covers
+use ao_ranges
+use gpu
+
+const NODE: long = 48 // bytes of a node of a tree and of a triangle
+const PART: long = 64 // of a place of a tree in the scene, and of what is known about the holes of a triangle
+const MOST: long = 4000000 // triangles or nodes of a buffer
+const _WORDS: long = 4294967295
+
+// The kernels, in the order in which C makes them.
+const GATHER = 0
+const LEVELS = 1
+const HOLES = 2 // gathers triangles with holes
+const TOP = 3
+const LEAVES = 4
+const KEYS = 5
+const MERGE = 6
+const SCATTER = 7
+const COMPACT = 8
+const PLACE = 9 // as SCATTER, by numbers
+const QUALITY = 10
+const KERNELS = 11
+
+@c value struct AoBuffer {
+	handle: u32
+	none: u32
+	bytes: long
+}
+
+fn no_buffer() -> AoBuffer = AoBuffer { handle: 0, none: 0, bytes: 0 }
+
+// HybridAoAlphaSource
+@c value struct AoHoles {
+	enabled, certified: bool
+	first, width, height, uv_word, alpha_word, flags: u32
+	u, v: vec3
+	factor, edge, uv_error, alpha_error: f32
+}
+
+// HybridAoGpuIndexedSource
+@c value struct AoSource {
+	vertices, indices: AoBuffer
+	vertex_at, stride, vertices_count, first, count, first_good: u32
+	world: mat4
+	fence: long
+	bindable: bool
+	holes: AoHoles
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn holes_good(h: AoHoles, words, stride: long) -> bool {
+	if !h.enabled { return true }
+	if !h.certified||long(h.flags)>2147483647 { return false }
+	return ao_covers.good_source(ao_covers.CoverSource {
+		move_x: h.u, move_y: h.v, first: long(h.first), width: long(h.width), height: long(h.height), uv_word: long(h.uv_word),
+		alpha_word: long(h.alpha_word)==_WORDS ? -1 : long(h.alpha_word), factor: h.factor, edge: h.edge, uv_error: h.uv_error, alpha_error: h.alpha_error,
+		flags: int(h.flags), unused: 0
+		}, words, stride)
+}
+
+fn fractional(h: AoHoles) -> bool = h.enabled&&(long(h.flags)&8)!=0
+
+// Whether the buffers hold all that a source says, in this submission.
+fn source_good(g: gpu.Gpu, s: AoSource, fence: long) -> bool {
+	let backend = int(gpu.fact(g, gpu.BACKEND))
+	let stride = long(s.stride)
+	let count = long(s.vertices_count)
+	if s.vertices.handle==0||s.indices.handle==0||s.vertices.handle==s.indices.handle||s.fence!=fence||fence==0||count==0||long(s.first_good)>=count||stride<3 { return false }
+	if s.count==0||long(s.count)%3!=0||(backend==gpu.VULKAN||backend==gpu.GLES)&&!s.bindable { return false }
+	if !holes_good(s.holes, 16777216, stride) { return false }
+	var tail: long = 3
+	if s.holes.enabled {
+		tail = max(tail, long(s.holes.uv_word)+2)
+		if long(s.holes.alpha_word)!=_WORDS { tail = max(tail, long(s.holes.alpha_word)+1) }
+	}
+	// Both numbers are below 2^32, their product may be too large.
+	if (count-1)>_WORDS/stride { return false }
+	let v = long(s.vertex_at)+(count-1)*stride+tail
+	let i = long(s.first)+long(s.count)
+	if v>_WORDS||i>_WORDS||v*4>s.vertices.bytes||i*4>s.indices.bytes { return false }
+	for c in 0..4 {
+		let m = s.world[c]
+		if !_finite(m.x)||!_finite(m.y)||!_finite(m.z)||m.w!=(c==3 ? 1.0 : 0.0) { return false }
+	}
+	if let a = gpu.buffer_info(g, int(s.vertices.handle)) {
+		if let b = gpu.buffer_info(g, int(s.indices.handle)) { return v*4<=a.bytes&&i*4<=b.bytes&&(backend!=gpu.GLES||a.storage&&b.storage) }
+	}
+	return false
+}
+
+value struct AoTree {
+	triangles, leaves, nodes: long // 0: there is none
+	bytes, work: long
+}
+
+// A whole tree of two at each node with 1 to 8 triangles in a leaf.
+fn tree_of(triangles: long) -> AoTree {
+	if triangles==0||triangles>2147483647 { return AoTree { triangles: 0, leaves: 0, nodes: 0, bytes: 0, work: 0 } }
+	var leaves: long = 1
+	while leaves<(triangles+7)/8 { leaves *= 2 }
+	let nodes = 2*leaves-1
+	return AoTree { triangles, leaves, nodes, bytes: (triangles+nodes)*NODE, work: triangles*2+nodes }
+}
+
+value struct AoSortPlan {
+	bytes, build, refit: long // 0 bytes: it cannot be sorted
+	rounds, none: int
+}
+
+fn sort_plan(t: AoTree) -> AoSortPlan {
+	let n = t.triangles
+	if n==0||t.leaves==0||t.nodes==0||n>MOST||t.nodes!=2*t.leaves-1||t.bytes!=(n+t.nodes)*NODE { return AoSortPlan { bytes: 0, build: 0, refit: 0, rounds: 0, none: 0 } }
+	var rounds = 0
+	var merge: long = 0
+	var width: long = 1
+	while width<n {
+		rounds += 1
+		merge += n*(long(rounds)+4)
+		width *= 2
+	}
+	let refit = t.work+n
+	return AoSortPlan { bytes: t.bytes+n*64, build: refit+n+n+t.nodes+merge, refit, rounds, none: 0 }
+}
+
+// Whether the buffer is there and as large as it says and as is needed.
+fn _holds(g: gpu.Gpu, b: AoBuffer, bytes: long) -> bool {
+	if b.handle==0||b.bytes<bytes { return false }
+	if let i = gpu.buffer_info(g, int(b.handle)) { return i.bytes>=bytes }
+	return false
+}
+
+fn _inputs(g: gpu.Gpu, s: AoSource) -> bool {
+	if gpu.fact(g, gpu.BACKEND)==gpu.VULKAN { return gpu.compute_geometry(g, 0, int(s.vertices.handle), false)&&gpu.compute_geometry(g, 1, int(s.indices.handle), false) }
+	gpu.compute_buffer(g, 0, int(s.vertices.handle))
+	gpu.compute_buffer(g, 1, int(s.indices.handle))
+	return true
+}
+
+fn _gather_words(s: AoSource, origin: vec3, at, total: long) -> [u32] {
+	let w: [u32] = array(44, 0)
+	w[0] = s.vertex_at
+	w[1] = s.stride
+	w[2] = s.vertices_count
+	w[3] = s.first
+	w[4] = long(s.count)/3
+	w[5] = at
+	w[6] = total
+	w[7] = s.first_good
+	for c in 0..4 {
+		w[8+c] = gpu.bits(s.world[c].x)
+		w[12+c] = gpu.bits(s.world[c].y)
+		w[16+c] = gpu.bits(s.world[c].z)
+	}
+	for k in 0..3 { w[20+k] = gpu.bits(origin[k]) }
+	return w
+}
+
+// Puts the triangles of a source to `triangles` from place `at` on, of which `total` are used.
+fn gather(g: gpu.Gpu, kernel: int, s: AoSource, origin: vec3, triangles: AoBuffer, at, total: long) -> bool {
+	if s.holes.enabled||kernel==0||!source_good(g, s, gpu.fence(g))||triangles.handle==0||triangles.handle==s.vertices.handle||triangles.handle==s.indices.handle { return false }
+	if total*NODE>triangles.bytes||at>total||long(s.count)/3>total-at { return false }
+	let words = _gather_words(s, origin, at, total)
+	if !gpu.begin_compute(g, kernel) { return false }
+	var ok = _inputs(g, s)
+	if ok {
+		gpu.compute_buffer(g, 2, int(triangles.handle))
+		gpu.compute_words(g, words)
+		ok = gpu.dispatch(g, long(s.count)/3, 1)
+	}
+	gpu.end_compute(g)
+	return ok
+}
+
+// The same for triangles with holes: what is known about them goes to `about`, which has room for `room` triangles.
+fn gather_holes(g: gpu.Gpu, kernel: int, s: AoSource, origin: vec3, triangles: AoBuffer, at, total: long, about: AoBuffer, about_at, room, texels: long) -> bool {
+	let h = s.holes
+	let n = long(s.count)/3
+	if kernel==0||!h.enabled||!source_good(g, s, gpu.fence(g))||!holes_good(h, texels, long(s.stride)) { return false }
+	if total==0||total>MOST||room==0||room>MOST||at>total||about_at>room||n>total-at||n>room-about_at { return false }
+	let all = [s.vertices, s.indices, triangles, about]
+	let least = [s.vertices.bytes, s.indices.bytes, total*NODE, room*PART]
+	for i in 0..4 {
+		if !_holds(g, all[i], least[i]) { return false }
+		for j in 0..i {
+			if all[i].handle==all[j].handle { return false }
+		}
+	}
+	let w = _gather_words(s, origin, at, total)
+	w[24] = h.first
+	w[25] = h.width
+	w[26] = h.height
+	w[27] = h.uv_word
+	w[28] = h.flags
+	w[29] = h.alpha_word
+	w[30] = about_at
+	for k in 0..3 {
+		w[32+k] = gpu.bits(h.u[k])
+		w[36+k] = gpu.bits(h.v[k])
+	}
+	w[40] = gpu.bits(h.factor)
+	w[41] = gpu.bits(h.edge)
+	w[42] = gpu.bits(h.uv_error)
+	w[43] = gpu.bits(h.alpha_error)
+	if !gpu.begin_compute(g, kernel) { return false }
+	var ok = _inputs(g, s)
+	if ok {
+		gpu.compute_buffer(g, 2, int(triangles.handle))
+		gpu.compute_buffer(g, 3, int(about.handle))
+		gpu.compute_words(g, w)
+		ok = gpu.dispatch(g, n, 1)
+	}
+	gpu.end_compute(g)
+	return ok
+}
+
+// Boxes around the triangles from `triangle_at` on, from the leaves up; the tree begins at `node_at`.
+fn levels(g: gpu.Gpu, kernel: int, triangles, nodes: AoBuffer, t: AoTree, triangle_at, node_at: long) -> bool {
+	if kernel==0||t.triangles==0||t.leaves==0||t.nodes==0||triangles.handle==0||nodes.handle==0||triangles.handle==nodes.handle { return false }
+	if triangle_at+t.triangles>_WORDS||node_at+t.nodes>_WORDS||!_holds(g, triangles, (triangle_at+t.triangles)*NODE)||!_holds(g, nodes, (node_at+t.nodes)*NODE) { return false }
+	let w: [u32] = array(8, 0)
+	w[0] = t.triangles
+	w[1] = t.leaves
+	w[4] = triangle_at
+	w[5] = node_at
+	let used = [int(triangles.handle), int(nodes.handle)]
+	var n = t.leaves
+	while n>0 {
+		w[2] = n-1
+		w[3] = n
+		if !gpu.run(g, kernel, used, w, n, 1) { return false }
+		n /= 2
+	}
+	return true
+}
+
+value struct AoBases { a, b, c: long }
+
+// One step of sorting; `what` is one of the five kernels from KEYS on, `width` how many are in order already for MERGE.
+fn sorting(g: gpu.Gpu, kernel, what: int, a, b, c: AoBuffer, count, width: long, at: AoBases) -> bool {
+	if what<KEYS||what>PLACE||count==0||count>MOST||kernel==0||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE) { return false }
+	if what==MERGE&&(width==0||width>=count||(width&(width-1))!=0) { return false }
+	let items = [count, what==KEYS ? 1 : count, count]
+	var bytes: [long] = [48, 48, 8]
+	var bindings = 3
+	if what==MERGE {
+		bytes = [8, 8, 8]
+		bindings = 2
+	} else if what==SCATTER||what==PLACE {
+		bytes = [48, what==SCATTER ? 8 : 4, 48]
+	} else if what==COMPACT {
+		bytes = [8, 4, 8]
+		bindings = 2
+	}
+	let bases = [at.a, at.b, at.c]
+	let all = [a, b, c]
+	let used: [int] = []
+	for i in 0..bindings {
+		let end = bases[i]+items[i]
+		if end>_WORDS||!_holds(g, all[i], end*bytes[i]) { return false }
+		for j in 0..i {
+			if all[i].handle==all[j].handle { return false }
+		}
+		push(used, int(all[i].handle))
+	}
+	let w: [u32] = array(8, 0)
+	w[0] = count
+	w[1] = width
+	w[4] = at.a
+	w[5] = at.b
+	w[6] = at.c
+	return gpu.run(g, kernel, used, w, count, 1)
+}
+
+const _JOINS = 64 // in one call
+
+// Joins the trees as `joins` says, level by level.
+fn top(g: gpu.Gpu, kernel: int, nodes: AoBuffer, room: long, joins: [ao_ranges.AoJoin], steps: [ao_ranges.AoRange], count: int, root: long) -> bool {
+	if kernel==0||nodes.handle==0||room==0||root>=room||!_holds(g, nodes, room*NODE) { return false }
+	let used = [int(nodes.handle)]
+	for l in 0..count {
+		let first = int(steps[l].first)
+		let n = int(steps[l].count)
+		if n==0||first+n>len(joins) { return false }
+		var from = 0
+		while from<n {
+			let w: [u32] = array(260, 0)
+			let now = min(_JOINS, n-from)
+			w[0] = now
+			w[1] = room
+			for i in 0..now {
+				let j = joins[first+from+i]
+				w[4+i*4] = j.to
+				w[5+i*4] = j.left
+				w[6+i*4] = j.right
+				w[7+i*4] = j.none
+			}
+			if !gpu.run(g, kernel, used, w, now, 1) { return false }
+			from += _JOINS
+		}
+	}
+	return true
+}
+
+const ROW = 32 // words of a place, HybridAoGpuInstanceBuildRow
+const _ROWS = 16 // in one call
+const _ROW_FLAG = 29
+
+// The words of a place for the card; the three first are written when it is known where it goes.
+fn put_place(rows: [u32], at: int, p: ao_covers.AoPlace) {
+	let w = at+4
+	let columns = [p.x, p.y, p.z, p.move]
+	for c in 0..4 {
+		for k in 0..3 { rows[w+k*4+c] = gpu.bits(columns[c][k]) }
+	}
+	let back = [p.back_x, p.back_y, p.back_z]
+	for k in 0..3 {
+		for c in 0..4 { rows[w+12+k*4+c] = gpu.bits(back[k][c]) }
+	}
+	rows[w+24] = gpu.bits(p.longest)
+	rows[w+25] = gpu.bits(1.0)
+}
+
+// Leaves for places of trees in the scene.
+fn leaves(g: gpu.Gpu, kernel: int, nodes: AoBuffer, node_room: long, places: AoBuffer, place_room: long, rows: [u32]) -> bool {
+	let n = len(rows)/ROW
+	if kernel==0||nodes.handle==0||places.handle==0||nodes.handle==places.handle||n==0||n>1024 { return false }
+	if !_holds(g, nodes, node_room*NODE)||!_holds(g, places, place_room*PART)||!ao_ranges.parts_good(rows, ROW, _ROW_FLAG, node_room, place_room) { return false }
+	let used = [int(nodes.handle), int(places.handle)]
+	var from = 0
+	while from<n {
+		let now = min(_ROWS, n-from)
+		let w: [u32] = array(516, 0)
+		w[0] = now
+		w[1] = node_room
+		w[2] = place_room
+		for i in 0..now*ROW { w[4+i] = rows[from*ROW+i] }
+		if !gpu.run(g, kernel, used, w, now, 1) { return false }
+		from += _ROWS
+	}
+	return true
+}
+
+// How good a tree still is after its triangles moved
+
+const SAMPLES: long = 64 // nodes of a tree that are looked at
+const PROBES = 32 // trees in one call
+
+value struct AoWorth { cost, overlap, samples, valid: f32 }
+
+@c value struct AoWorthRules {
+	enabled: bool
+	probes, least_refits: u32
+	cost_growth, overlap_growth: f32
+}
+
+fn worth_work(inner: long) -> long = inner==0 ? 0 : 1+16*min(inner, SAMPLES)
+
+fn usable(w: AoWorth) -> bool {
+	return w.valid==1.0&&w.cost>=0.0&&w.cost<=f32(2.001)&&w.overlap>=0.0&&w.overlap<=f32(1.001)&&w.samples>=1.0&&w.samples<=64.0&&floor(w.samples)==w.samples
+}
+
+fn rules_good(r: AoWorthRules) -> bool {
+	return !r.enabled||long(r.probes)>0&&long(r.probes)<=32&&long(r.least_refits)>0&&long(r.least_refits)<=65536&&r.cost_growth>=f32(1.05)&&r.cost_growth<=2.0&&
+		r.overlap_growth>=f32(0.05)&&r.overlap_growth<=1.0
+}
+
+fn wants_sorting(first, last: AoWorth, r: AoWorthRules, refits: long) -> bool {
+	if !r.enabled||!rules_good(r)||refits<long(r.least_refits)||!usable(first)||!usable(last)||first.samples!=last.samples { return false }
+	let least: f32 = first.cost*r.cost_growth
+	let more: f32 = last.cost-first.cost
+	let over: f32 = last.overlap-first.overlap
+	return last.cost>=least&&more>=f32(0.05)||over>=r.overlap_growth
+}

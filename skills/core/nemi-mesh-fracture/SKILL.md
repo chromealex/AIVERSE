@@ -1,30 +1,30 @@
 ---
 name: nemi-mesh-fracture
-description: Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM.
+description: Break closed meshes into pieces around a blow or like a pane of glass, and cut them by a plane, with closed new sides, mixed joints, mass and neighbours for physics.
 ---
 
-# Mesh fracture and plane slicing
+# Meshes that break and are cut
 
-Use this skill when meshes need deterministic runtime or offline plane cuts, 2D radial spiderweb glass shatter, or 3D volumetric Voronoi fracturing with watertight interior cross-section caps, connected-island splitting, mass/inertia properties and convex hulls — without pulling `engine/render` or any graphics backend.
+Use this skill when a mesh has to fall into pieces or be cut while the game runs or when it is built.
 
-## Headers and build target
+- Header: `engine/fledge/Breaking.h` (`BreakMesh`, `Blow`, `BreakPiece`, `breakMesh`, `cutMesh`, `wholePiece`). The code is Fledge: `engine/fledge/breaking.fdg` over the package `geometry` (`geometry/mesh`).
+- Build target: `NEMI::lib_mesh_fracture` (links `nemi_fledge`). Native modules call `nemi_native_use_libraries(target mesh-fracture)`.
 
-- Umbrella header: `engine/geometry/fracture/MeshFracture.h` (`#include "engine/geometry/fracture/MeshFracture.h"`)
-- Module headers (namespace `nemi::geometry::fracture`):
-  - `engine/geometry/fracture/MeshFractureTypes.h` (`SplitVertex`, `SplitMesh`, `CutPlane`, `CapPolicy`, `SplitBudgets`, `ShardOutput`, `PlaneSplitResult`, `VoronoiFractureParams`, `VoronoiFractureResult`, `FractureStyle`, `hashSplitMesh`, `hashShards`)
-  - `engine/geometry/fracture/MeshConnectivity.h` (`analyzeMeshTopology`, `splitConnectedIslands`)
-  - `engine/geometry/fracture/MeshCapTriangulator.h` (`capOpenPlaneBoundary`: closed contour + interior hole bridging and exact-predicate ear clipping)
-  - `engine/geometry/fracture/MeshPlaneSlicer.h` (`sliceMeshByPlane`, `clipMeshToPositiveHalfSpace` accelerated by SPATIUM `FloatBoxHierarchy`)
-  - `engine/geometry/fracture/ShardProperties.h` (`computeShardMassProps`, `computeShardConvexHull`, `computeShardConvexDecomposition`, `populateShardProperties` over SPATIUM `OrientedBox`, `ConvexHull3`, `ConvexDecomposition`)
-  - `engine/geometry/fracture/VoronoiFracture.h` (`fractureMeshVoronoi` for `RadialGlass` via SPATIUM `Delaunay2` and `Voronoi3D` via SPATIUM `DelaunayTetrahedralization`)
-- Build target: `NEMI::lib_mesh_fracture` (header-only INTERFACE, depends on `NEMI::lib_spatial`, zero compiled link deps, zero `engine/render` dependency). Native OBJECT modules call `nemi_native_use_libraries(target mesh-fracture)`.
+## Use
 
-## Authority and determinism boundaries
+- The mesh has to be closed and counterclockwise seen from outside. A mesh that is not valid gives no pieces.
+- `breakMesh` with `count` 2 to 256 makes pieces around `at`: `share` of them lie within `reach` of it. `count` 0 breaks a thin pane as glass does, with `rings` and `spokes`. The same `seed` gives the same pieces.
+- `cutMesh` gives the connected parts on both sides (`site` 0 in front of the plane, 1 behind it), and nothing if the plane misses.
+- Triangles with `inside` 1 are the new sides: white, with the normal of the cut and a flat texture (`uv` is how often it repeats in one unit). Give them a material of their own. Outer corners next to them have `seam` 1.
+- `volume` times a density is the mass; `turning` has the six moments of inertia for density 1. For a rigid body give the corners of the mesh, moved by `middle`, as points of a hull: a piece of a convex body is convex.
+- `beside` lists the pieces of a blow that share a side.
+- A mesh may hang on at most 50 joints; weights are mixed at a cut and add up to 255.
 
-- Mesh slicing and Voronoi fracturing are presentation/geometry-cooking utilities driven by deterministic seeds and cut planes supplied by simulation (`NEMI::lib_anatomy_damage`, `NEMI::lib_structure_destruction`, or `nemi-fracture`).
-- Do not feed floating-point vertex coordinates back into authoritative lockstep simulation state.
-- Pair with `render::ModelVertex` adapters on the renderer side and `box3d::box3d` convex hulls/OBBs on the physics side.
+## Limits
 
-## Validation
+- Float numbers for pictures and rigid bodies: do not give corners back to a simulation that has to be the same on every machine. Its own breaking is SHATTER (`docs/agents/destruction.md`).
+- Boxes that are turned to fit, convex hulls and convex parts are in the package `geometry` of Fledge: `geometry/fit`, `geometry/hull`, `geometry/parts`.
 
-- Unit and invariant suite: CTest `library_mesh_fracture` (`tests/libraries/mesh_fracture_tests.cpp`), verifying manifold watertightness, volume conservation, attribute/bone-weight interpolation, cap materials/UVs, radial glass shatter, 3D Voronoi fracture, degenerate/coplanar/recursive cuts, deterministic hashes, and single-threaded latency budgets.
+## Check
+
+CTest `fledge_breaking` (`tests/fledge/breaking.cpp`): closed pieces that fill the body, new sides, mixed weights, neighbours, planes that miss, wrong meshes.

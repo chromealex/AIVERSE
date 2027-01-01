@@ -1,4 +1,5 @@
 #include "engine/render/ModelTextureCache.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/render/MotionFrame.h"
 #include "engine/render/StrataFrameStats.h"
 #include "engine/render/RenderDeviceLifetime.h"
@@ -964,10 +965,10 @@ public:
     GameShoreView& shores() { return *shores_; }
     const GameShoreView& shores() const { return *shores_; }
     const GameGroundCover& groundCover() const { return *groundCover_; }
-    // ImGui: bars, counts. ox/oy: top-left of the view on screen; drawList: ImDrawList* (default: background list)
-    void drawOverlays(const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0, void* drawList = nullptr);
+    // Bars, counts. ox/oy: top-left of the view on screen
+    void drawOverlays(render::FlatDraw& over, const render::Camera& cam, const GameScene& s, float viewW, float viewH, float ox = 0, float oy = 0);
     // view.draw triangles of the view scripts (ViewCanvas.h), after drawOverlays
-    void drawCanvas(const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0, void* drawList = nullptr);
+    void drawCanvas(render::FlatDraw& over, const std::vector<ViewDrawBatch>& batches, float ox = 0, float oy = 0);
     // view.draw_ground triangles of the view scripts (GameGroundCanvas.h): call between draw() and Renderer3D::render
     // Also draws the types' "groundShadow" images collected by the last draw() (layer -1).
     void drawGround(render::Renderer3D& r, const std::vector<ViewGroundBatch>& batches);
@@ -1039,7 +1040,7 @@ public:
     // Corner panel for STRATA benchmarks/screenshots: route (STRATA/LOD),
     // cooked or built, debug view mode, this frame's triangles, draw calls
     // and frame time. Drawn when NEMI_GEOMETRY_ONLY or NEMI_STRATA_DEBUG is set.
-    void drawStrataHud(float viewW, float viewH);
+    void drawStrataHud(render::FlatDraw& over, float viewW, float viewH);
     // NEMI_STRATA_DEBUG default presentation: picture-in-picture. The host
     // renders drawGeometryInset() into its own target and passes the texture.
     bool strataDebugInset() const { return strataDebugInset_; }
@@ -1087,6 +1088,7 @@ public:
     enum AnimKind { kAnimIdle, kAnimMove, kAnimAttack, kAnimGather, kAnimBuild, kAnimCarry, kAnimDie, kAnimSpawn,
                     kAnimHit, kAnimWork, kAnimConstruct, kAnimCast, kAnimCount };
     static const char* animName(int kind);
+    using LookWarning = std::function<void(const std::string&)>;
 
     // ---- 2D games (Rts2DView): sprite types and tile maps
     // Prefix for content paths (editor: "<project dir>/"); call before init().
@@ -1184,15 +1186,14 @@ private:
     render::AnimationTraits animationTraits_;
     struct AnimationCached { std::shared_ptr<const render::AnimationGraph> graph; std::string error; };
     std::map<const render::Model*, std::map<std::shared_ptr<const AnimationDefinition>, AnimationCached>> animationCache_;
+    // The clips of a kind of action, memory of unit_look.fdg. ModelChoice::clipNumbers has from `first` on its clips (one of them is picked by chance),
+    // the times of its events and a clip and a speed for each step between standing and running.
     struct ClipSpec {
-        std::vector<int> clips;    // random pick per play
         float speed = 1, speedRef = 0, fade = 0.2f;
         int layer = 0;             // 0 base, 1 overlay (attack / cast), 2 overlay (hit)
         int mask = -1;             // overlay limited to this node's subtree
-        bool loop = true;
-        std::vector<std::pair<float, std::string>> events;   // clip time -> event name
-        struct BlendPoint { int clip; float speed; };
-        std::vector<BlendPoint> blend;                      // blend space by speed (move / carry)
+        int loop = 1;
+        int clips = 0, events = 0, blends = 0, first = 0;
     };
     struct WeaponPose { std::string weapon; int hold=-1,aim=-1,attack=-1; };
     struct Attachment {
@@ -1207,7 +1208,7 @@ private:
         bool socketValid=true;
     };
     struct Fx { std::string effect; int node = -1; render::float3 offset; uint32_t when = 0; float hpBelow = 2, intensity = 1; };
-    struct AdditiveSpec { int clip = -1; uint32_t when = 0; float weight = 1; };
+    struct AdditiveSpec { int clip = -1; uint32_t when = 0; float weight = 1; }; // memory of unit_motion.fdg
     struct LegIK { int hip = -1, knee = -1, foot = -1; };
     struct ModelChoice {
         std::shared_ptr<const render::AnimationGraph> graph;
@@ -1219,7 +1220,13 @@ private:
         std::vector<int> nodeMaterial;            // "assign": node -> index into materials (-1 = the model's)
         render::mat4 fix;                         // forward axis, fit, offset
         ClipSpec clips[kAnimCount];
-        bool hasClip[kAnimCount] = {};
+        std::vector<float> clipNumbers;
+        std::vector<std::string> clipEvents;      // names of the events of all kinds, one after another
+        bool hasClip(int kind) const { return clips[kind].clips > 0; }
+        bool plays(int kind, int clip) const {
+            const auto from = clipNumbers.begin() + clips[kind].first;
+            return std::find(from, from + clips[kind].clips, float(clip)) != from + clips[kind].clips;
+        }
         std::vector<render::ProcAnim> procs;
         bool programmableAnimation = false;
         bool needsPose = false;                   // a CPU pose is needed (palette skinning, node procs, sockets, IK)
@@ -1280,7 +1287,20 @@ private:
         // "groundShadow": a flat image under the model (OpenWar's footprint sprites), turning with the drawn model
         struct GroundShadow { std::string image; float w = 0, d = 0, ox = 0, oz = 0, lift = 0.05f; uint32_t rgba = 0x0000008cu; bool flipU = false, flipV = false; } shadow;
     };
-    struct EntityAnimState {
+    // How an object goes and turns, memory of unit_motion.fdg.
+    struct MotionState {
+        render::float3 lastPos;
+        render::float3 attackDirection{};          // last shot in the animation tangent frame
+        float yaw = 0, speed = 0, distance = 0, turnRate = 0, accel = 0;
+        float eventAge[render::kProcEvCount] = {1e9f, 1e9f, 1e9f, 1e9f};
+        float castAge = 1e9f;
+        float deathAge = 0;
+        float prevTime[render::Animator::kLayers] = {0, 0, 0};
+        int prevClip[render::Animator::kLayers] = {-1, -1, -1};
+        int baseKind = -1;
+        bool dead = false;
+    };
+    struct EntityAnimState : MotionState {
         uint16_t type = 0;
         int choice = 0;
         render::Animator anim;
@@ -1322,16 +1342,10 @@ private:
             bool roadSurface = false;
             float height = 0;
         } ground;
-        float yaw = 0, speed = 0, distance = 0, turnRate = 0, accel = 0, phase = 0;
-        float eventAge[render::kProcEvCount] = {1e9f, 1e9f, 1e9f, 1e9f};
+        float phase = 0;
         uint8_t pendingAttackWindups = 0; // presentation only; weapon slots 0..3
-        render::float3 attackDirection{};          // last shot in the animation tangent frame
-        float castAge = 1e9f;
-        render::float3 lastPos;
-        bool initialized = false, dead = false;
+        bool initialized = false;
         int forcedChoice = -1;   // LivePatch entity look: model choice pinned for this entity (-1: hashed)
-        float deathAge = 0;
-        int baseKind = -1;
         uint64_t seen = 0;
         // Camera culling (GameView::draw): bounds of the last submission, relative
         // to the ground point under the object, and clock time not yet animated.
@@ -1340,8 +1354,6 @@ private:
         float cullRadius = 0;
         float culledDt = 0;
         SceneObject last;
-        int prevClip[render::Animator::kLayers] = {-1, -1, -1};
-        float prevTime[render::Animator::kLayers] = {0, 0, 0};
         float lodAccum = 0;                       // animation LOD: time not yet applied to the pose
         bool poseValid = false;
         ::nemi::view::ProjectilePresentation projectilePresentation;
@@ -1388,11 +1400,17 @@ public:
     const Json& materialLibrary() const { return materialLib_; }
 private:
     void configureExtras(gfx::Device& dev, const UnitType& t, const Json& view, ModelChoice& c);
+    // engine/view/game/fledge/UnitLook.cpp
+    static std::vector<size_t> firstModels(const Json& view);
+    static bool readLook(const UnitType& t, TypeLook& out, const LookWarning& warn); // false: a value that a strict reload refuses
+    static void configureClips(const UnitType& t, const Json& animations, ModelChoice& c, const LookWarning& warn);
+    static void configureMotions(const UnitType& t, const Json& view, const TypeLook& look, ModelChoice& c, const LookWarning& warn);
+    static void fasten(const Json& view, const Rules& rules, ModelChoice& c, const LookWarning& warn,
+                       const std::function<render::Model*(const std::string&)>& load);
+    static bool saysTeam(std::string_view material); // its name has "team"
     render::Model* loadModelCached(gfx::Device& dev, const UnitType& t, const std::string& path);
     int loadTexture(gfx::Device& dev, const UnitType& t, render::Model& m, const std::string& path,
                     bool macroNormalSource=false);
-    void parseProcedural(const UnitType& t, const Json& list, ModelChoice& c);
-    void defaultProcedural(const UnitType& t, const TypeLook& look, ModelChoice& c);
     void finishChoice(const UnitType& t, ModelChoice& c);
     void warn(const UnitType& t, const std::string& msg);
     void handleEvents(const GameScene& s);
@@ -1407,9 +1425,23 @@ private:
                     const render::mat4* placement = nullptr);
     void drawProjectile(render::Renderer3D& r, uint64_t key, const SceneObject& o, float dt,
                         render::float3 up = {0,1,0}, bool useMuzzle = true, const MapGrid* grid = nullptr);
-    void emitClipEvents(EntityAnim& st, const ModelChoice& ch, const SceneObject& o);
     render::float3 nodeWorldPos(const EntityAnim& st, const ModelChoice& ch, int node, render::float3 offset) const;
     uint32_t stateBits(const EntityAnim& st, const SceneObject& o, bool moving) const;
+    static uint32_t toldState(const TypeLook& look, const SceneObject& o); // what the game says of it
+    // A frame of an object (engine/view/game/fledge/UnitMotion.cpp).
+    struct MotionStep {
+        enum What { Way = 0, All = 1, Clips = 2 }; // only its way, its clips too, or the clips after the way
+        render::float3 place, facing;
+        float dt = 0, turnSpeed = 0;
+        float wantedSpeed = -1, stride = 1;        // of a script; below 0: none
+        uint32_t told = 0;
+        int weaponClip = -1, weaponNode = -1;      // over the body
+        bool shoots = false;
+        uint32_t state = 0;                        // results of the way
+        bool moving = false;
+        std::vector<int> heard;                    // events of clips, places in ModelChoice::clipEvents
+        void go(What what, EntityAnimState& st, const ModelChoice& ch);
+    };
 
     const Rules* rules_ = nullptr;
     // Stage 43: per-object material vectors built for the drawn choice (rebuilt when the shown model changes).

@@ -1,0 +1,121 @@
+use game/command
+use game/num
+use game/pools
+use game/rule_scripts
+use game/vec
+
+const HOOK_DAMAGE = 1
+const HOOK_CAST = 16
+const HOOK_COMMAND = 2
+const HOOK_BUILD = 4
+const HOOK_TRAIN = 8
+
+struct ScriptEngine {
+	hooks: int
+	standard: int // which of StdFn are the engine's own, one bit each
+	user: bool
+	host: fn(int, ptr, long) -> long // what is asked, and its numbers
+	rules: rule_scripts.Scripts? // the rules of the game in Fledge; none while they are Lua, which the host runs
+}
+
+enum StdFn { Victory, Waves, Triggers, AutoBuild, Sell, Count }
+
+fn ordinal_std_fn(x: StdFn) -> int {
+	return match x {
+		Victory => 0
+		Waves => 1
+		Triggers => 2
+		AutoBuild => 3
+		Sell => 4
+		Count => 5
+	}
+}
+
+fn std_fn_of(n: int) -> StdFn {
+	if n==1 { return StdFn.Waves }
+	if n==2 { return StdFn.Triggers }
+	if n==3 { return StdFn.AutoBuild }
+	if n==4 { return StdFn.Sell }
+	if n==5 { return StdFn.Count }
+	return StdFn.Victory
+}
+
+struct ScriptCooldowns {
+}
+
+struct ScriptStore {
+}
+
+fn new_script_cooldowns() -> ScriptCooldowns {
+	return ScriptCooldowns {
+		
+	}
+}
+
+// Scripts of a game that are still Lua: C++ runs them, and has the match while it does.
+extern fn _longs_at(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+// What is asked.
+const DAMAGE = 0
+const CAST = 1
+const ORDER = 2 // may it be given
+const RUN = 3 // a command of the scripts
+const STANDARD = 4
+const BUILD = 5
+const TRAIN = 6
+const ACTION = 7
+const NAMED = 8
+const HAS = 9
+const EFFECT = 10
+const CONDITION = 11
+const MODULE = 12 // a command of a native module
+const FILTER = 13
+const SIGHT = 14 // of a character that the systems of the host move
+
+fn new_engine(hooks, standard: int, user: bool, host: fn(int, ptr, long) -> long) -> ScriptEngine = ScriptEngine { hooks: hooks, standard: standard, user: user, host: host, rules: none }
+
+// For a match whose rules are Fledge: no host is asked.
+fn of_rules(s: rule_scripts.Scripts) -> ScriptEngine {
+	var hooks = 0
+	if s.damage!=none { hooks |= HOOK_DAMAGE }
+	if s.may_order!=none { hooks |= HOOK_COMMAND }
+	if s.may_build!=none { hooks |= HOOK_BUILD }
+	if s.may_train!=none { hooks |= HOOK_TRAIN }
+	if s.may_cast!=none { hooks |= HOOK_CAST }
+	// ScriptEngine skips scripts/std overrides when deciding which state to serialize.
+	let user = s.declared_user||hooks!=0||len(s.handlers)>0||len(s.actions)>0||len(s.conditions)>0||len(s.orders)>0||len(s.vetoes)>0
+	return ScriptEngine { hooks, standard: 255, user, host: (what, at, n) => 0, rules: s }
+}
+
+fn ask(me: ScriptEngine, what: int, words: [long]) -> long {
+	let h = me.host
+	push(words, 0)
+	return h(what, _longs_at(words, 0), long(len(words)-1))
+}
+
+fn entity(o: [long], e: pools.Entity) { push(o, unchecked(long(pools.packed(e)))) }
+fn point(o: [long], p: vec.V3) { for v in [p.x, p.y, p.z] { push(o, unchecked(long(num.bits(v)))) } }
+fn text(o: [long], x: str) {
+	push(o, len(x))
+	for i in 0..(len(x)+7)/8 {
+		var v: u64 = 0
+		for k in 0..min(8, len(x)-8*i) { v = v|u64(x[8*i+k])<<8*k }
+		push(o, unchecked(long(v)))
+	}
+}
+fn order(c: command.Command) -> [long] {
+	let o: [long] = [c.tick, c.player, c.flags, c.type_, c.seq]
+	entity(o, c.target_)
+	point(o, c.point)
+	push(o, c.param)
+	push(o, len(c.units))
+	for u in c.units { entity(o, u) }
+	for a in c.args_ { push(o, a) }
+	return o
+}
+
+const PART = 15 // a part of a save that C++ writes or reads: scripts, native modules, systems of the host
+const BYTES = 16 // what it wrote
+const HASH = 17 // a checksum goes on over what C++ holds
+const FLUSH = 18 // what the scripts have written goes into the world
+const TICK = 19 // a step of the scripts of a game

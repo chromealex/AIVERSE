@@ -1,0 +1,456 @@
+// Vehicles, surfaces and tracks out of the files of a project (engine/mechanics/VehicleData.h, RaceSessionData.h), as the hosts of vehicles take them.
+// Faults name the file by `path`.
+use game/actor_rules
+use game/num
+use game/race_bot
+use game/race_course
+use game/race_session
+use game/vec
+use game/vehicle_controllers as cars
+use game/vehicle_damage as damage
+use game/vehicle_seats as seats
+use game/vehicle_surfaces as surfaces
+use game/match_objectives
+use gameplay_settings
+use road_grip
+use rule_rows
+use rules_doc as rules
+use game_rows as doc
+use vehicle_seats as engine_seats
+
+const MOST_SURFACES = 256
+
+// What a project says about one kind of vehicle, and the ground that all of them know.
+struct Kind {
+	id: long
+	def: cars.VehicleControllerDef
+	zones: [damage.Zone]
+	seats: seats.VehicleSeatsDef
+}
+
+struct Kinds {
+	surfaces: surfaces.VehicleSurfaceTable
+	all: [Kind] // by id
+	tracks: {long:Track}
+}
+
+// ---- numbers of a row ----
+
+fn _part(r: rule_rows.Row, of: long, usual: num.Num) -> num.Num {
+	let n = rule_rows.taken(r)
+	return n==rule_rows.ABSENT ? usual : num.ratio(n, of)
+}
+
+fn _milli(r: rule_rows.Row, usual: num.Num) -> num.Num = _part(r, 1000, usual)
+fn _plain(r: rule_rows.Row, usual: num.Num) -> num.Num = _part(r, 1, usual)
+
+fn _spot(r: rule_rows.Row, usual: vec.V3) -> vec.V3 {
+	let x = _milli(r, usual.x)
+	let y = _milli(r, usual.y)
+	return vec.V3 { x, y, z: _milli(r, usual.z) }
+}
+
+fn _real(r: rule_rows.Row, usual: num.Num) -> num.Num {
+	if r.row[r.at]==rule_rows.ABSENT {
+		r.at += 1
+		return usual
+	}
+	return num.from_float(rule_rows.taken_real(r))
+}
+
+fn _yes(r: rule_rows.Row, usual: bool) -> bool = actor_rules.next(r, usual ? 1 : 0)!=0
+
+fn _point(x, y: num.Num) -> cars.VehicleCurvePoint = cars.VehicleCurvePoint { x, y }
+
+fn _curve(r: rule_rows.Row, of_x, of_y: long, usual: [cars.VehicleCurvePoint]) -> [cars.VehicleCurvePoint] {
+	let n = rule_rows.taken(r)
+	if n==rule_rows.ABSENT { return usual }
+	let out: [cars.VehicleCurvePoint] = []
+	for _ in 0..int(n) {
+		let x = _part(r, of_x, num.zero())
+		push(out, _point(x, _part(r, of_y, num.zero())))
+	}
+	return out
+}
+
+// ---- how a vehicle is when its file says nothing ----
+
+fn usual_wheel(x, z: num.Num) -> cars.VehicleWheelDef {
+	let front = num.zero()<z
+	return cars.VehicleWheelDef { offset: vec.V3 { x, y: num.zero(), z }, radius: num.ratio(33, 100), driven: !front, steered: front, braked: true, handbrake: !front }
+}
+
+fn usual_car() -> cars.VehicleWheeledConfig = cars._usual_wheeled()
+fn usual_def() -> cars.VehicleControllerDef = cars.usual_vehicle()
+
+// ---- vehicles ----
+
+fn sound(d: cars.VehicleControllerDef) -> bool = cars.sound(d)
+
+fn _wheeled(r: rule_rows.Row, c: cars.VehicleWheeledConfig) {
+	c.mass = _milli(r, c.mass)
+	c.cg_height = _milli(r, c.cg_height)
+	c.torque = _curve(r, 1, 1, c.torque)
+	c.idle_rpm = _plain(r, c.idle_rpm)
+	c.redline_rpm = _plain(r, c.redline_rpm)
+	c.shift_up_rpm = _plain(r, c.shift_up_rpm)
+	c.shift_down_rpm = _plain(r, c.shift_down_rpm)
+	let gears = rule_rows.taken(r)
+	if gears!=rule_rows.ABSENT { c.gears = map(range(0, int(gears)), i => _milli(r, num.zero())) }
+	c.reverse_gear = _milli(r, c.reverse_gear)
+	c.final_drive = _milli(r, c.final_drive)
+	c.efficiency = _milli(r, c.efficiency)
+	c.shift_ticks = actor_rules.next(r, c.shift_ticks)
+	c.automatic = _yes(r, c.automatic)
+	c.brake_force = _plain(r, c.brake_force)
+	c.handbrake_force = _plain(r, c.handbrake_force)
+	c.handbrake_grip = _milli(r, c.handbrake_grip)
+	c.max_steer = _milli(r, c.max_steer)
+	c.steer_rate = _milli(r, c.steer_rate)
+	c.steer_falloff_speed = _milli(r, c.steer_falloff_speed)
+	c.friction = _milli(r, c.friction)
+	c.longitudinal_grip = _curve(r, 1000, 1000, c.longitudinal_grip)
+	c.lateral_grip = _curve(r, 1000, 1000, c.lateral_grip)
+	c.drag = _milli(r, c.drag)
+	c.rolling = _milli(r, c.rolling)
+	c.drift_enter = _milli(r, c.drift_enter)
+	c.drift_exit = _milli(r, c.drift_exit)
+	c.drift_min_speed = _milli(r, c.drift_min_speed)
+	let wheels = rule_rows.taken(r)
+	if wheels!=rule_rows.ABSENT { c.wheels = map(range(0, int(wheels)), i => _wheel(r)) }
+	let s = c.suspension
+	s.stiffness = _plain(r, s.stiffness)
+	s.damping = _milli(r, s.damping)
+	s.travel = _milli(r, s.travel)
+	s.bump_stop = _milli(r, s.bump_stop)
+	s.anti_roll = _plain(r, s.anti_roll)
+}
+
+fn _wheel(r: rule_rows.Row) -> cars.VehicleWheelDef {
+	let offset = _spot(r, vec.new_v3())
+	let radius = _milli(r, num.ratio(33, 100))
+	let driven = _yes(r, false)
+	let steered = _yes(r, false)
+	let braked = _yes(r, true)
+	return cars.VehicleWheelDef { offset, radius, driven, steered, braked, handbrake: _yes(r, false) }
+}
+
+// The "wheeled" object of a vehicle alone, for rules that keep a list of vehicles of their own; `c` has the usual values.
+fn wheeled(text, path: str, c: cars.VehicleControllerDef) -> ! {
+	wheeled_row(actor_rules.row_of(text, 6, path)?, path, c)?
+}
+
+fn wheeled_row(r: rule_rows.Row, path: str, c: cars.VehicleControllerDef) -> ! {
+	_wheeled(r, c.wheeled)
+	if !cars.sound_wheeled(c.wheeled) { fail(path+": inconsistent wheeled parameters (rpm order idle <= shiftDown < shiftUp <= redline)") }
+}
+
+fn _tracked(r: rule_rows.Row, c: cars.VehicleTrackedConfig) {
+	c.mass = _milli(r, c.mass)
+	c.max_speed = _milli(r, c.max_speed)
+	c.reverse_speed = _milli(r, c.reverse_speed)
+	c.acceleration = _milli(r, c.acceleration)
+	c.braking = _milli(r, c.braking)
+	c.track_width = _milli(r, c.track_width)
+	c.lateral_grip = _milli(r, c.lateral_grip)
+	c.drag = _milli(r, c.drag)
+	c.pivot_speed = _milli(r, c.pivot_speed)
+}
+
+fn _hover(r: rule_rows.Row, c: cars.VehicleHoverConfig) {
+	c.mass = _milli(r, c.mass)
+	c.height = _milli(r, c.height)
+	c.stiffness = _milli(r, c.stiffness)
+	c.damping = _milli(r, c.damping)
+	c.thrust = _plain(r, c.thrust)
+	c.reverse_thrust = _plain(r, c.reverse_thrust)
+	c.drag = _milli(r, c.drag)
+	c.lateral_damping = _milli(r, c.lateral_damping)
+	c.turn_rate = _milli(r, c.turn_rate)
+	c.yaw_response = _milli(r, c.yaw_response)
+}
+
+fn _flight(r: rule_rows.Row, c: cars.VehicleFlightConfig) {
+	c.mass = _milli(r, c.mass)
+	c.thrust = _plain(r, c.thrust)
+	c.drag = _milli(r, c.drag)
+	c.stall_speed = _milli(r, c.stall_speed)
+	c.recover_speed = _milli(r, c.recover_speed)
+	c.pitch_rate = _milli(r, c.pitch_rate)
+	c.roll_rate = _milli(r, c.roll_rate)
+	c.yaw_rate = _milli(r, c.yaw_rate)
+	c.max_pitch = _milli(r, c.max_pitch)
+	c.max_roll = _milli(r, c.max_roll)
+	c.bank_turn_rate = _milli(r, c.bank_turn_rate)
+	c.level_rate = _milli(r, c.level_rate)
+	c.stall_authority = _milli(r, c.stall_authority)
+	c.stall_pitch_drop = _milli(r, c.stall_pitch_drop)
+	c.sink_recovery = _milli(r, c.sink_recovery)
+	c.ground_friction = _milli(r, c.ground_friction)
+}
+
+fn _seat(r: rule_rows.Row) -> seats.VehicleSeatDef {
+	let id = actor_rules.next(r, 0)
+	let role = seats.vehicle_seat_role_of(int(actor_rules.next(r, 1)))
+	let entry = _spot(r, vec.new_v3())
+	let enter_radius = _milli(r, num.ratio(3, 2))
+	return seats.VehicleSeatDef { id, role, entry, enter_radius, exits: map(range(0, int(rule_rows.taken(r))), i => _spot(r, vec.new_v3())) }
+}
+
+fn _zone(r: rule_rows.Row) -> damage.Zone {
+	let id = rule_rows.taken(r)
+	let center = _spot(r, vec.new_v3())
+	let half = _spot(r, vec.new_v3())
+	let health = actor_rules.next(r, 1000)
+	let armor = _milli(r, num.one())
+	let critical = _yes(r, false)
+	let penalties: [damage.Penalty] = []
+	for _ in 0..int(rule_rows.taken(r)) {
+		let stat = int(rule_rows.taken(r))
+		push(penalties, damage.Penalty { stat, at_zero: _milli(r, num.zero()) })
+	}
+	return damage.Zone { id, center, half, health, armor, critical, penalties }
+}
+
+fn valid_kind(k: Kind) -> bool =
+	k.id>0&&sound(k.def)&&damage.sound(k.zones)&&engine_seats.sound(seat_rows(k.seats), k.seats.max_enter_speed, k.seats.max_exit_speed)
+
+fn _vehicle(r: rule_rows.Row, path: str) -> Kind! {
+	let id = actor_rules.next(r, 0)
+	let d = usual_def()
+	d.kind = cars.vehicle_kind_of(int(actor_rules.next(r, 0)))
+	if rule_rows.taken(r)!=0 {
+		match d.kind {
+			Wheeled => _wheeled(r, d.wheeled)
+			Tracked => _tracked(r, d.tracked)
+			Hover => _hover(r, d.hover)
+			Flight => _flight(r, d.flight)
+		}
+		if d.kind==cars.VehicleKind.Wheeled&&!sound(d) { fail(path+".wheeled: inconsistent wheeled parameters (rpm order idle <= shiftDown < shiftUp <= redline)") }
+	}
+	let zones = map(range(0, int(rule_rows.taken(r))), i => _zone(r))
+	let quick_in = _milli(r, num.of(2))
+	let quick_out = _milli(r, num.of(3))
+	let s = seats.VehicleSeatsDef { max_enter_speed: quick_in, max_exit_speed: quick_out, seats: map(range(0, int(rule_rows.taken(r))), i => _seat(r)) }
+	let k = Kind { id, def: d, seats: s, zones }
+	if !valid_kind(k) { fail(path+": invalid vehicle definition") }
+	return k
+}
+
+// Seats as engine/fledge/vehicle_seats.fdg takes them.
+const SEAT = 6
+
+fn seat_rows(d: seats.VehicleSeatsDef) -> engine_seats.Seats[num.Num] {
+	let n = len(d.seats)
+	let marks: [u8] = array(8*SEAT*n, 0)
+	let out = engine_seats.Seats { words: array(SEAT*n, long(0)), n: array(SEAT*n, num.zero()), marks, step: SEAT, many: map(d.seats, s => len(s.exits)), outs: [] }
+	for i in 0..n {
+		let s = d.seats[i]
+		let at = SEAT*i
+		out.words[at] = s.id
+		out.marks[8*at+engine_seats.S_ROLE] = seats.ordinal_vehicle_seat_role(s.role)
+		out.n[at+engine_seats.S_ENTRY] = s.entry.x
+		out.n[at+engine_seats.S_ENTRY+1] = s.entry.y
+		out.n[at+engine_seats.S_ENTRY+2] = s.entry.z
+		out.n[at+engine_seats.S_NEAR] = s.enter_radius
+		for e in s.exits { for v in [e.x, e.y, e.z] { push(out.outs, v) } }
+	}
+	return out
+}
+
+fn sound_table(t: surfaces.VehicleSurfaceTable) -> bool {
+	if len(t.surfaces)==0||len(t.surfaces)>MOST_SURFACES { return false }
+	let numbers: [num.Num] = []
+	for s in t.surfaces { for v in [num.zero(), s.grip, s.rolling] { push(numbers, v) } }
+	let ids: [long] = []
+	for s in t.surfaces { for v in [s.id, 0, 0] { push(ids, v) } }
+	return road_grip.sound(ids, numbers, 3, 1, map(t.surfaces, s => s.name))
+}
+
+fn surface_id(t: surfaces.VehicleSurfaceTable, name: str) -> long {
+	for s in t.surfaces { if s.name==name { return s.id } }
+	return -1
+}
+
+// {"<name>": {"gripMilli", "rollingMilli"}}: a known name changes it, a new one gets the next id.
+fn surface_overlay(text, path: str, base: surfaces.VehicleSurfaceTable) -> surfaces.VehicleSurfaceTable! {
+	let out = surfaces.clone_vehicle_surface_table(base)
+	read_surfaces(text, path, out)?
+	return out
+}
+
+fn read_surfaces(text, path: str, t: surfaces.VehicleSurfaceTable) -> ! {
+	surface_row(actor_rules.row_of(text, 4, path)?, path, t)?
+}
+
+fn surface_row(r: rule_rows.Row, path: str, t: surfaces.VehicleSurfaceTable) -> ! {
+	if len(t.surfaces)==0 { fail(path+": invalid surface table") }
+	for _ in 0..int(rule_rows.taken(r)) {
+		let name = rule_rows.taken_text(r)
+		if surface_id(t, name)<0 {
+			if len(t.surfaces)>=MOST_SURFACES { fail(path+"."+name+": at most "+str(MOST_SURFACES)+" surfaces") }
+			push(t.surfaces, surfaces.VehicleSurfaceDef { id: t.surfaces[len(t.surfaces)-1].id+1, name, grip: num.one(), rolling: num.one() })
+		}
+		let id = surface_id(t, name)
+		for s in t.surfaces { if s.id==id {
+			s.grip = _milli(r, s.grip)
+			s.rolling = _milli(r, s.rolling)
+			} }
+	}
+	if !sound_table(t) { fail(path+": invalid surface table") }
+}
+
+// Zones in units of the map, later ones win.
+fn read_zones(text, path: str, t: surfaces.VehicleSurfaceTable) -> [surfaces.VehicleSurfaceZone]! {
+	let r = actor_rules.row_of(text, 5, path)?
+	let out: [surfaces.VehicleSurfaceZone] = []
+	for i in 0..int(rule_rows.taken(r)) {
+		let name = rule_rows.taken_text(r)
+		let surface = surface_id(t, name)
+		if surface<0 { fail(path+$"[{i}].surface: unknown surface '"+name+"'") }
+		let min_x = _real(r, num.zero())
+		let min_z = _real(r, num.zero())
+		let max_x = _real(r, num.zero())
+		push(out, surfaces.VehicleSurfaceZone { min_x, min_z, max_x, max_z: _real(r, num.zero()), surface })
+	}
+	return out
+}
+
+// A track in a vehicle definition uses milli-units and a full 3D normal.
+// The map's "race" block uses ground coordinates and yaw instead.
+fn _track(r: rule_rows.Row, path: str) -> Track! {
+	let c = race_course.new_race_course()
+	let zero = num.zero()
+	c.laps = actor_rules.next(r, c.laps)
+	for i in 0..int(rule_rows.taken(r)) {
+		let center = _spot(r, vec.new_v3())
+		let v = _spot(r, vec.new_v3())
+		let length = vec.length(v)
+		if length==zero { fail(path+$".checkpoints[{i}].normalMilli: must not be zero") }
+		let normal = v/length
+		let gate = match_objectives.RouteGate { id:i+1, center, normal, radius:_milli(r,zero) }
+		let respawn = _spot(r, center)
+		let yaw = r.row[r.at]==rule_rows.ABSENT ? num.bearing(normal.x,normal.z) : zero
+		push(c.checkpoints, race_course.RaceCheckpoint { gate, respawn, respawn_yaw:_milli(r,yaw) })
+	}
+	for _ in 0..int(rule_rows.taken(r)) {
+		let position = _spot(r, vec.new_v3())
+		push(c.grid, race_course.RaceGridSlot { position, yaw:_milli(r,zero) })
+	}
+	let line: [vec.V3] = []
+	let size = rule_rows.taken(r)
+	if size!=rule_rows.ABSENT {
+		for _ in 0..int(size) { push(line, _spot(r,vec.new_v3())) }
+		if race_line(line)==none { fail(path+".line: expected a closed loop of at least 3 points without repeats") }
+	}
+	if !race_course.valid3(c) { fail(path+": invalid course") }
+	return Track { course:c, line, grid:len(c.grid)>0 }
+}
+
+fn read_kinds(text: str) -> Kinds! {
+	let b = actor_rules.book(text)?
+	let out = Kinds { surfaces: surfaces.default_vehicle_surfaces(), all: [], tracks: {} }
+	let ground = rules.at(b, doc.At { row: 0 }, "surfaces")
+	let r = actor_rules.row_of(text, 3, "")?
+	if ground.row>=0 { read_surfaces(rules.json(b, ground), "vehicles.surfaces", out.surfaces)? }
+	for i in 0..int(rule_rows.taken(r)) { push(out.all, _vehicle(r, $"vehicles.vehicles[{i}]")?) }
+	for i in 0..int(rule_rows.taken(r)) {
+		let id = rule_rows.taken(r)
+		out.tracks[id] = _track(r, $"vehicles.tracks[{i}]")?
+	}
+	sort_by(out.all, k => k.id)
+	return out
+}
+
+// ---- races ----
+
+struct Track {
+	course: race_course.RaceCourse
+	line: [vec.V3]
+	grid: bool
+}
+
+struct RaceSettings {
+	session: race_session.RaceSessionConfig
+	laps: long // 0: those of the track
+	crash_damage: bool
+}
+
+fn race_line(points: [vec.V3]) -> race_bot.RaceLine? = race_bot.make_race_line(points)
+
+fn usual_bot() -> race_bot.RaceBotConfig = race_bot.usual()
+
+// Rules "race"; `text` may be "null". `rate`: ticks of a second.
+fn read_race(text, path: str, rate: long) -> RaceSettings! {
+	let r = actor_rules.row_of(text, 7, path)?
+	let race = race_course.RaceConfig { wrong_way_ticks: 45, wrong_way_speed: num.of(2), respawn_wrong_way_ticks: 240, stuck_speed: num.ratio(1, 2), stuck_ticks: 0 }
+	let countdown = actor_rules.next(r, 3*rate)
+	let grace = actor_rules.next(r, 10*rate)
+	let timeout = actor_rules.next(r, 0)
+	let laps = actor_rules.next(r, 0)
+	let out = RaceSettings {
+		session: race_session.RaceSessionConfig { countdown_ticks: countdown, finish_grace_ticks: grace, timeout_ticks: timeout, race, bot: usual_bot() },
+		laps, crash_damage: _yes(r, false)
+	}
+	let b = actor_rules.book(text)?
+	let top = doc.At { row: 0 }
+	if rules.has(b, top, "vehicles") { _race_settings(out, rules.json(b, rules.at(b, top, "vehicles")), path)? }
+	if !race_session.valid(out.session) { fail(path+": invalid race settings") }
+	return out
+}
+
+// The section `vehicles` of the settings of the mechanics.
+fn _race_settings(s: RaceSettings, text, path: str) -> ! {
+	let wrong: [str] = []
+	let n = gameplay_settings.section("{\"schemaVersion\":1,\"vehicles\":"+text+"}", "vehicles", wrong)?
+	if len(wrong)>0 { fail(path+"."+wrong[0]) }
+	let race = s.session.race
+	race.wrong_way_ticks = n["wrongWayTicks"]
+	race.wrong_way_speed = num.ratio(n["wrongWaySpeedMilli"], 1000)
+	race.respawn_wrong_way_ticks = n["respawnWrongWayTicks"]
+	race.stuck_speed = num.ratio(n["stuckSpeedMilli"], 1000)
+	race.stuck_ticks = n["stuckTicks"]
+	if race.respawn_wrong_way_ticks!=0&&race.respawn_wrong_way_ticks<race.wrong_way_ticks { fail(path+".vehicles.respawnWrongWayTicks: must be 0 or at least wrongWayTicks") }
+	if race.stuck_ticks!=0&&n["stuckSpeedMilli"]==0 { fail(path+".vehicles.stuckSpeedMilli: must be positive when stuckTicks is set") }
+	race_bot.configure(s.session.bot, n)
+	let b = actor_rules.book(text)?
+	if s.laps==0&&rules.has(b, doc.At { row: 0 }, "raceLaps") { s.laps = n["raceLaps"] }
+}
+
+// Map "race" in units of the map, `metres` of which make one of them.
+fn read_track(text, path: str, metres: num.Num) -> Track! {
+	let r = actor_rules.row_of(text, 8, path)?
+	let out = Track { course: race_course.new_race_course(), line: [], grid: false }
+	out.course.laps = actor_rules.next(r, out.course.laps)
+	for i in 0..int(rule_rows.taken(r)) {
+		let center = _ground(r, metres)
+		if !cars.vehicle_bounded(center, cars.vehicle_coord_limit()) { fail(path+$".checkpoints[{i}]: outside the world") }
+		let yaw = _real(r, num.zero())
+		let radius = num.part(_real(r, num.zero())*metres, 2)
+		if !(num.zero()<radius) { fail(path+$".checkpoints[{i}].width: must be positive") }
+		let respawn = rule_rows.taken(r)!=0 ? _ground(r, metres) : center
+		let gate = match_objectives.RouteGate { id: i+1, center, normal: vec.V3 { x: num.sine(yaw), y: num.zero(), z: num.cosine(yaw) }, radius }
+		push(out.course.checkpoints, race_course.RaceCheckpoint { gate, respawn, respawn_yaw: yaw })
+	}
+	let grid = rule_rows.taken(r)
+	if grid!=rule_rows.ABSENT {
+		for i in 0..int(grid) {
+			let position = _ground(r, metres)
+			if !cars.vehicle_bounded(position, cars.vehicle_coord_limit()) { fail(path+$".grid[{i}]: outside the world") }
+			push(out.course.grid, race_course.RaceGridSlot { position, yaw: _real(r, num.zero()) })
+		}
+		out.grid = true
+	}
+	let line = rule_rows.taken(r)
+	if line!=rule_rows.ABSENT {
+		for _ in 0..int(line) { push(out.line, _ground(r, metres)) }
+		if race_line(out.line)==none { fail(path+".line: a closed loop of at least 3 distinct points inside the world") }
+	}
+	if !race_course.valid3(out.course) { fail(path+": invalid track") }
+	return out
+}
+
+fn _ground(r: rule_rows.Row, metres: num.Num) -> vec.V3 {
+	let x = _real(r, num.zero())*metres
+	return vec.V3 { x, y: num.zero(), z: _real(r, num.zero())*metres }
+}

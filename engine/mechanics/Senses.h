@@ -6,16 +6,19 @@
 // The owner supplies poses, multipliers, LOS and occlusion; the policy returns perception records and events.
 // It never moves agents. Fixed math, integer ticks, deterministic order (stable ascending IDs).
 #include "engine/core/Fixed.h"
-#include "engine/core/FixedMath.h"
-#include "engine/spatial/Bvh.h"
-#include "engine/spatial/BoundedRanking.h"
+#include "engine/fledge/Senses.h"
 #include <algorithm>
+#include <array>
+#include <bit>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
-#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vector>
 namespace nemi::lib::mechanics {
@@ -43,42 +46,7 @@ struct SearchConfig {uint32_t giveUpTicks=900;Real pointRadius=1_fx,candidateRad
 struct HidingConfig {Real enterRange=Real::fromRatio(3,2);};
 struct SensesConfig {SightConfig sight;HearingConfig hearing;TrailConfig trail;SuspicionConfig suspicion;AlertConfig alert;SearchConfig search;HidingConfig hiding;};
 
-// Empty when valid; otherwise the first problem as "section.field: reason".
-inline std::string sensesConfigError(const SensesConfig& c){
-    const auto& s=c.sight;const auto& h=c.hearing;const auto& t=c.trail;const auto& m=c.suspicion;const auto& a=c.alert;const auto& q=c.search;
-    auto milli=[](int64_t v){return v>=0&&v<=kSensesFull;};
-    if(s.nearRange<Real{}||s.nearRange>s.range||s.range>kSensesCoordLimit)return "sight.nearRange: must be in 0..range (range <= 100000)";
-    if(s.peripheralRange<Real{}||s.peripheralRange>kSensesCoordLimit)return "sight.peripheralRange: must be in 0..100000";
-    if(s.halfAngle<Real{}||s.halfAngle>s.peripheralHalfAngle||s.peripheralHalfAngle>Real::fromRatio(1,2))return "sight.halfAngle: must be in 0..peripheralHalfAngle (<= 0.5 turn)";
-    if(!milli(s.nearMilli)||!milli(s.farMilli)||s.farMilli>s.nearMilli||!milli(s.peripheralMilli))return "sight.farMilli: strengths must be 0..1000 with far <= near";
-    if(s.minMilli<1||s.minMilli>kSensesFull||s.maxQueries>kSensesMaxBudget)return "sight.minMilli: must be 1..1000 (maxQueries <= 10000000)";
-    if(h.thresholdMilli<1||h.thresholdMilli>kSensesFull)return "hearing.thresholdMilli: must be 1..1000";
-    if(h.maxNoises>kSensesMaxNoises||h.maxQueries>kSensesMaxBudget)return "hearing.maxNoises: budgets out of range";
-    if(h.maxRadius<=Real{}||h.maxRadius>kSensesCoordLimit)return "hearing.maxRadius: must be in (0,100000]";
-    if(t.lifetime<1||t.lifetime>kSensesMaxTicks)return "trail.lifetime: must be 1..10000000 ticks";
-    if(t.range<=Real{}||t.range>kSensesCoordLimit)return "trail.range: must be in (0,100000]";
-    if(t.maxMarkers<1||t.maxMarkers>kSensesMaxMarkers||t.minMilli<1||t.minMilli>kSensesFull)return "trail.maxMarkers: must be 1..65536 (minMilli 1..1000)";
-    if(m.maximum<3||m.maximum>kSensesMaxMeter)return "suspicion.maximum: must be 3..1000000000";
-    if(m.suspiciousAt<1||m.suspiciousAt>=m.searchingAt)return "suspicion.suspiciousAt: must be >= 1 and below searchingAt";
-    if(m.searchingAt>=m.alertAt)return "suspicion.searchingAt: must be below alertAt";
-    if(m.alertAt>m.maximum)return "suspicion.alertAt: must not exceed maximum";
-    for(auto g:{m.sightGain,m.hearingGain,m.trailGain})if(g<0||g>1000000)return "suspicion.sightGain: gains must be 0..1000000";
-    if(m.decayPerTick<0||m.decayPerTick>kSensesMaxMeter||m.decayDelay>kSensesMaxTicks)return "suspicion.decayPerTick: out of range";
-    if(a.radius<Real{}||a.radius>kSensesCoordLimit)return "alert.radius: must be in 0..100000";
-    if(a.delay<1||a.delay>1000000)return "alert.delay: must be 1..1000000 ticks";
-    if(a.receivedMilli<0||a.receivedMilli>m.maximum)return "alert.receivedMilli: must be 0..suspicion.maximum";
-    if(a.maxPending>kSensesMaxAlerts)return "alert.maxPending: must be at most 65536";
-    if(q.giveUpTicks<1||q.giveUpTicks>kSensesMaxTicks)return "search.giveUpTicks: must be 1..10000000";
-    if(q.pointRadius<=Real{}||q.pointRadius>Real::fromInt(1000))return "search.pointRadius: must be in (0,1000]";
-    if(q.candidateRadius<Real{}||q.candidateRadius>kSensesCoordLimit)return "search.candidateRadius: must be in 0..100000";
-    if(q.maxPoints<1||q.maxPoints>kSensesMaxPoints)return "search.maxPoints: must be 1..64";
-    if(c.hiding.enterRange<Real{}||c.hiding.enterRange>Real::fromInt(1000))return "hiding.enterRange: must be in 0..1000";
-    return {};
-}
-inline bool valid(const SensesConfig& c){return sensesConfigError(c).empty();}
-inline Awareness awarenessOf(const SuspicionConfig& c,int64_t meter){
-    return meter>=c.alertAt?Awareness::Alert:meter>=c.searchingAt?Awareness::Searching:meter>=c.suspiciousAt?Awareness::Suspicious:Awareness::Unaware;
-}
+inline Awareness awarenessOf(const SuspicionConfig& c,int64_t meter){return Awareness(fledge::senseLevel(meter,c.suspiciousAt,c.searchingAt,c.alertAt));}
 
 // ---- Immutable definitions (see SensesData.h for JSON).
 // A disguise fools observers of the listed teams: their stimuli from the wearer are scaled by scaleMilli
@@ -87,20 +55,6 @@ inline Awareness awarenessOf(const SuspicionConfig& c,int64_t meter){
 struct DisguiseDef {int64_t id=0;std::vector<int64_t> factions,zones,blownBy;int64_t scaleMilli=250,trespassScaleMilli=1000;};
 struct HidingSpot {int64_t id=0;Vec3 position{};uint32_t capacity=1;};
 struct SenseDefinitions {std::map<int64_t,DisguiseDef> disguises;std::map<int64_t,HidingSpot> spots;};
-inline bool sensesBounded(Vec3 p,Real m=kSensesCoordLimit){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
-inline bool sensesIdList(const std::vector<int64_t>& v){
-    if(v.size()>kSensesMaxList)return false;
-    for(std::size_t i=0;i<v.size();++i)if(v[i]<=0||(i&&v[i]<=v[i-1]))return false;
-    return true;
-}
-inline bool sensesContains(const std::vector<int64_t>& sorted,int64_t id){return std::binary_search(sorted.begin(),sorted.end(),id);}
-inline bool valid(const SenseDefinitions& d){
-    if(d.disguises.size()>kSensesMaxAgents||d.spots.size()>kSensesMaxAgents)return false;
-    for(const auto& [id,x]:d.disguises)if(id<=0||x.id!=id||!sensesIdList(x.factions)||!sensesIdList(x.zones)||!sensesIdList(x.blownBy)
-        ||x.scaleMilli<0||x.scaleMilli>kSensesMaxScale||x.trespassScaleMilli<0||x.trespassScaleMilli>kSensesMaxScale)return false;
-    for(const auto& [id,x]:d.spots)if(id<=0||x.id!=id||!sensesBounded(x.position)||x.capacity<1||x.capacity>kSensesMaxList)return false;
-    return true;
-}
 
 // ---- Per-tick owner input. Lists may come in any order; IDs must be unique and positive.
 // Team 0 is unaffiliated. Observers never sense themselves or targets of their own nonzero team.
@@ -133,48 +87,86 @@ struct SensesState {
     std::map<int64_t,ObserverState> observers;std::vector<TrailMarker> markers;int64_t nextMarker=1;std::vector<PendingAlert> alerts;
     std::map<int64_t,DisguiseState> disguises;std::map<int64_t,HidingState> hiding;uint32_t lastTick=0;bool initialized=false;
 };
-inline bool alertBefore(const PendingAlert& a,const PendingAlert& b){
-    return std::tie(a.deliverAt,a.to,a.target,a.from)<std::tie(b.deliverAt,b.to,b.target,b.from);
-}
-inline bool valid(const AwarenessRecord& r){
-    return r.meter>=0&&r.meter<=kSensesMaxMeter&&uint8_t(r.level)<=uint8_t(Awareness::Alert)&&uint8_t(r.lastSense)<=uint8_t(SenseKind::Alert)
-        &&sensesBounded(r.lastKnown)&&r.lastKnownTick<=r.lastStimulus;
-}
-inline bool valid(const SearchState& s){
-    if(!s.active)return s.target==0&&s.lastKnown==Vec3{}&&s.points.empty()&&s.next==0&&s.startedAt==0&&s.deadline==0;
-    if(s.target<0||!sensesBounded(s.lastKnown)||s.points.empty()||s.points.size()>kSensesMaxPoints||s.next>s.points.size()||s.startedAt>s.deadline)return false;
-    for(const auto& p:s.points)if(p.candidate<0||p.spot<0||!sensesBounded(p.position))return false;
-    return true;
-}
-inline bool valid(const ObserverState& o){
-    if(o.targets.size()>kSensesMaxAgents+1||!valid(o.search))return false;
-    for(const auto& [id,r]:o.targets)if(id<0||!valid(r))return false;
-    return true;
-}
-inline bool valid(const DisguiseState& d){return d.disguise>0;}
-inline bool valid(const HidingState& h){
-    if(h.spot<=0||h.revealedTo.size()>kSensesMaxAgents)return false;
-    for(std::size_t i=0;i<h.revealedTo.size();++i)if(h.revealedTo[i]<=0||(i&&h.revealedTo[i]<=h.revealedTo[i-1]))return false;
-    return true;
-}
-inline bool valid(const SensesState& s){
-    if(!s.initialized&&(s.lastTick||!s.observers.empty()||!s.markers.empty()||s.nextMarker!=1||!s.alerts.empty()||!s.disguises.empty()||!s.hiding.empty()))return false;
-    if(s.observers.size()>kSensesMaxAgents||s.markers.size()>kSensesMaxMarkers||s.alerts.size()>kSensesMaxAlerts||s.disguises.size()>kSensesMaxAgents||s.hiding.size()>kSensesMaxAgents||s.nextMarker<1)return false;
-    for(const auto& [id,o]:s.observers){
-        if(id<=0||!valid(o))return false;
-        for(const auto& [t,r]:o.targets){(void)t;if(r.lastStimulus>s.lastTick)return false;}
-        if(o.search.active&&o.search.startedAt>s.lastTick)return false;
+
+// ---- The words that Fledge reads (senses.fdg says what each is).
+namespace detail {
+static_assert(sizeof(Real)==8&&sizeof(SenseAgent)==80&&offsetof(SenseAgent,position)==16&&offsetof(SenseAgent,sightMilli)==56);
+static_assert(sizeof(NoiseEvent)==64&&offsetof(NoiseEvent,radius)==48&&sizeof(SearchCandidate)==40&&offsetof(SearchCandidate,spot)==32);
+class SenseRow {
+    std::vector<int64_t>& w_;
+    enum:std::size_t {Tick,Begun,Last,NextTrace,Watchers,Targets=6,Noises=8,Goals=10,Disguises=12,Spots=14,Minds=16,Known=18,Points=20,Traces=22,Letters=24,Worn=26,Hidden=28,Rules=30,Head=67};
+    template<class T> static int64_t word(T v){if constexpr(std::is_same_v<T,Real>)return std::bit_cast<int64_t>(v);else return int64_t(v);}
+    template<class... T> void put(std::size_t& at,T... v){((w_[at++]=word(v)),...);}
+    void put(std::size_t& at,Vec3 v){put(at,v.x,v.y,v.z);}
+    // Room for a list; what its entries point to comes behind it.
+    std::size_t open(std::size_t list,std::size_t many,std::size_t words){const auto at=w_.size();w_[list]=int64_t(at);w_[list+1]=int64_t(many);w_.resize(at+many*words);return at;}
+    void behind(std::size_t& at,const std::vector<int64_t>& list){const auto from=w_.size();w_.insert(w_.end(),list.begin(),list.end());put(at,from,list.size());}
+    template<class T> void whole(std::size_t list,const std::vector<T>& from){
+        static_assert(std::is_trivially_copyable_v<T>);const auto at=open(list,from.size(),sizeof(T)/8);if(!from.empty())std::memcpy(w_.data()+at,from.data(),from.size()*sizeof(T));
     }
-    int64_t previous=0;
-    for(const auto& m:s.markers){if(m.id<=previous||m.id>=s.nextMarker||m.owner<=0||m.team<0||!sensesBounded(m.position)||m.placedAt>s.lastTick||m.strengthMilli<0||m.strengthMilli>kSensesMaxScale)return false;previous=m.id;}
-    for(std::size_t i=0;i<s.alerts.size();++i){
-        const auto& a=s.alerts[i];
-        if(a.to<=0||a.from<=0||a.target<=0||a.sentAt>s.lastTick||a.deliverAt<=a.sentAt||!sensesBounded(a.position)||(i&&!alertBefore(s.alerts[i-1],a)))return false;
+public:
+    explicit SenseRow(std::vector<int64_t>& w):w_(w){w_.assign(Head,0);w_[NextTrace]=1;}
+    std::span<const int64_t> words()const{return w_;}
+    std::size_t targets()const{return std::size_t(w_[Targets]);}
+    std::size_t watchers()const{return std::size_t(w_[Watchers]);}
+    std::size_t goals()const{return std::size_t(w_[Goals]);}
+    Vec3 place(int64_t at)const{const auto* p=w_.data()+at;return {std::bit_cast<Real>(p[0]),std::bit_cast<Real>(p[1]),std::bit_cast<Real>(p[2])};}
+    std::size_t add(Vec3 v){auto at=w_.size();w_.resize(at+3);auto to=at;put(to,v);return at;}
+    void add(const SensesConfig& c){
+        const auto& s=c.sight;const auto& h=c.hearing;const auto& t=c.trail;const auto& m=c.suspicion;const auto& a=c.alert;const auto& q=c.search;std::size_t at=Rules;
+        put(at,s.nearRange,s.range,s.halfAngle,s.peripheralRange,s.peripheralHalfAngle,h.maxRadius,t.range,a.radius,q.pointRadius,q.candidateRadius,c.hiding.enterRange);
+        put(at,s.nearMilli,s.farMilli,s.peripheralMilli,s.minMilli,s.maxQueries,h.thresholdMilli,h.maxNoises,h.maxQueries,t.lifetime,t.maxMarkers,t.minMilli);
+        put(at,m.maximum,m.suspiciousAt,m.searchingAt,m.alertAt,m.sightGain,m.hearingGain,m.trailGain,m.decayPerTick,m.decayDelay,a.delay,a.receivedMilli,a.maxPending,a.relay,q.giveUpTicks,q.maxPoints);
     }
-    for(const auto& [id,d]:s.disguises)if(id<=0||!valid(d)||d.since>s.lastTick)return false;
-    for(const auto& [id,h]:s.hiding)if(id<=0||!valid(h)||h.enteredAt>s.lastTick)return false;
-    return true;
+    void add(const SenseDefinitions& d){
+        auto at=open(Disguises,d.disguises.size(),10);
+        for(const auto& [id,x]:d.disguises){put(at,id,x.id,x.scaleMilli,x.trespassScaleMilli);behind(at,x.factions);behind(at,x.zones);behind(at,x.blownBy);}
+        at=open(Spots,d.spots.size(),6);
+        for(const auto& [id,x]:d.spots){put(at,id,x.id);put(at,x.position);put(at,x.capacity);}
+    }
+    void add(const std::vector<SenseAgent>& watchers,const std::vector<SenseTarget>& targets,const std::vector<NoiseEvent>& noises,const std::vector<SearchCandidate>& goals){
+        whole(Watchers,watchers);whole(Noises,noises);whole(Goals,goals);
+        auto at=open(Targets,targets.size(),17);
+        for(const auto& t:targets){
+            put(at,t.id,t.team);put(at,t.position);put(at,t.lightMilli,t.coverMilli,t.stanceMilli,t.visibilityMilli,t.zone);behind(at,t.actions);
+            put(at,t.equipDisguise,t.enterHiding,t.exitHiding,t.leaveTrail,t.trailMilli);
+        }
+    }
+    void add(const SensesState& s,uint32_t tick=0){
+        w_[Tick]=tick;w_[Begun]=s.initialized;w_[Last]=s.lastTick;w_[NextTrace]=s.nextMarker;
+        std::size_t known=0,points=0;for(const auto& [id,o]:s.observers){(void)id;known+=o.targets.size();points+=o.search.points.size();}
+        auto at=open(Minds,s.observers.size(),14);auto k=open(Known,known,9);auto p=open(Points,points,5);
+        for(const auto& [id,o]:s.observers){
+            const auto& q=o.search;put(at,id,k,o.targets.size(),q.active,q.target);put(at,q.lastKnown);put(at,p,q.points.size(),q.next,q.startedAt,q.deadline,0);
+            for(const auto& [t,r]:o.targets){put(k,t,r.meter,r.level);put(k,r.lastKnown);put(k,r.lastKnownTick,r.lastStimulus,r.lastSense);}
+            for(const auto& x:q.points){put(p,x.candidate,x.spot);put(p,x.position);}
+        }
+        at=open(Traces,s.markers.size(),8);
+        for(const auto& m:s.markers){put(at,m.id,m.owner,m.team);put(at,m.position);put(at,m.placedAt,m.strengthMilli);}
+        at=open(Letters,s.alerts.size(),8);
+        for(const auto& a:s.alerts){put(at,a.deliverAt,a.sentAt,a.to,a.from,a.target);put(at,a.position);}
+        at=open(Worn,s.disguises.size(),4);
+        for(const auto& [id,d]:s.disguises)put(at,id,d.disguise,d.since,d.blown);
+        at=open(Hidden,s.hiding.size(),5);
+        for(const auto& [id,h]:s.hiding){put(at,id,h.spot,h.enteredAt);behind(at,h.revealedTo);}
+    }
+};
+// The words of the call before are used again.
+inline std::vector<int64_t>& senseWords(){static thread_local std::vector<int64_t> words;return words;}
 }
+// Empty when valid; otherwise the first problem as "section.field: reason".
+inline std::string sensesConfigError(const SensesConfig& c){detail::SenseRow row(detail::senseWords());row.add(c);return fledge::sensesWrong<Real>(row.words());}
+inline bool valid(const SensesConfig& c){return sensesConfigError(c).empty();}
+inline bool valid(const SenseDefinitions& d){detail::SenseRow row(detail::senseWords());row.add(d);return fledge::soundSenseRules<Real>(row.words());}
+inline bool valid(const SensesState& s){detail::SenseRow row(detail::senseWords());row.add(s);return fledge::soundSenseState<Real>(row.words());}
+namespace detail {
+inline SensesState senseStateWith(){SensesState s;s.initialized=true;s.lastTick=std::numeric_limits<uint32_t>::max();return s;}
+}
+inline bool valid(const ObserverState& o){auto s=detail::senseStateWith();s.observers[1]=o;return valid(s);}
+inline bool valid(const AwarenessRecord& r){ObserverState o;o.targets[0]=r;return valid(o);}
+inline bool valid(const SearchState& q){ObserverState o;o.search=q;return valid(o);}
+inline bool valid(const DisguiseState& d){auto s=detail::senseStateWith();s.disguises[1]=d;return valid(s);}
+inline bool valid(const HidingState& h){auto s=detail::senseStateWith();s.hiding[1]=h;return valid(s);}
 
 // ---- Outputs. PerceivedTarget is the compact record bots and the owner consume: one per observer-target
 // pair the observer is aware of (meter > 0 or under search), sorted by (observer, target).
@@ -207,70 +199,33 @@ struct SensesReport {
     uint32_t losQueries=0,losSkipped=0,occlusionQueries=0,occlusionSkipped=0,noisesDropped=0;
 };
 
-// ---- Pure helpers.
-namespace detail {
-inline Real sensesWrapTurns(Real t){int64_t r=q16(t)%kQ16One;if(r>kQ16One/2)r-=kQ16One;else if(r<= -kQ16One/2)r+=kQ16One;return fromQ16(r);}
-inline int64_t ratioMilli(Real num,Real den){if(den <= Real{})return num > Real{}?kSensesFull:0;return std::clamp<int64_t>(q16(num)*kSensesFull/q16(den),0,kSensesFull);}
-inline int64_t scaled(int64_t value,int64_t milli){return std::min<int64_t>(value*milli/kSensesFull,kSensesMaxMeter);}
-inline Real horizontalSq(Vec3 a,Vec3 b){auto d=a-b;return d.x*d.x+d.z*d.z;}
-template<class T> const T* findId(const std::vector<T>& sorted,int64_t id){
-    auto it=std::lower_bound(sorted.begin(),sorted.end(),id,[](const T& x,int64_t v){return x.id<v;});
-    return it!=sorted.end()&&it->id==id?&*it:nullptr;
-}
-inline bool hostile(int64_t observerTeam,int64_t targetTeam){return observerTeam==0||targetTeam==0||observerTeam!=targetTeam;}
-}
+// ---- Helpers.
 inline Vec3 eyeOf(const SenseAgent& a){return a.position+Vec3{{},a.eyeHeight,{}};}
 struct SightSample {SightZone zone=SightZone::None;Real distance{};int64_t baseMilli=0,strength=0;}; // before LOS
 // Zones: Focus (cone, strength falls from near to far over nearRange..range), Near (any bearing within
 // nearRange) and Peripheral (wider cone up to peripheralRange); the strongest wins (Focus on ties).
 // The owner's light/cover/stance/visibility multipliers and the observer's sightMilli then scale it (cap 1000).
 inline SightSample sampleSight(const SightConfig& c,const SenseAgent& o,const SenseTarget& t){
-    SightSample s;auto d=t.position-eyeOf(o);s.distance=d.length();
-    auto angle=(d.x == Real{}&&d.z == Real{})?Real{}:fxAbs(detail::sensesWrapTurns(fxAtan2Turns(d.x,d.z)-o.yaw));
-    auto consider=[&](SightZone z,int64_t v){if(v>s.baseMilli){s.baseMilli=v;s.zone=z;}};
-    if(angle<=c.halfAngle&&s.distance<=c.range)
-        consider(SightZone::Focus,s.distance<=c.nearRange?c.nearMilli:c.nearMilli-(c.nearMilli-c.farMilli)*detail::ratioMilli(s.distance-c.nearRange,c.range-c.nearRange)/kSensesFull);
-    if(s.distance<=c.nearRange)consider(SightZone::Near,c.nearMilli);
-    if(angle<=c.peripheralHalfAngle&&s.distance<=c.peripheralRange)consider(SightZone::Peripheral,c.peripheralMilli);
-    int64_t v=s.baseMilli;
-    for(auto m:{t.lightMilli,t.coverMilli,t.stanceMilli,t.visibilityMilli,o.sightMilli})v=std::min<int64_t>(detail::scaled(v,m),kSensesFull);
-    s.strength=v;return s;
+    detail::SenseRow row(detail::senseWords());SensesConfig all;all.sight=c;row.add(all);row.add({o},{t},{},{});
+    SightSample s;std::array<int64_t,2> strengths;s.zone=SightZone(fledge::senseSight<Real>(row.words(),int32_t(row.watchers()),int32_t(row.targets()),strengths,s.distance));
+    s.baseMilli=strengths[0];s.strength=strengths[1];return s;
 }
 // Linear falloff to zero at the noise radius, before occlusion and listener sensitivity (0..4000).
 inline int64_t noiseStrength(const NoiseEvent& n,Vec3 ear){
-    auto d=(ear-n.position).length();if(d>=n.radius)return 0;return detail::scaled(n.loudnessMilli,detail::ratioMilli(n.radius-d,n.radius));
+    const std::array<Real,4> noise{n.position.x,n.position.y,n.position.z,n.radius};return fledge::senseLoud<Real>(noise,n.loudnessMilli,ear.x,ear.y,ear.z);
 }
-inline int64_t trailStrength(const TrailConfig& c,const TrailMarker& m,uint32_t tick){
-    if(tick<m.placedAt||tick-m.placedAt>=c.lifetime)return 0;
-    return m.strengthMilli*int64_t(c.lifetime-(tick-m.placedAt))/int64_t(c.lifetime);
-}
+inline int64_t trailStrength(const TrailConfig& c,const TrailMarker& m,uint32_t tick){return fledge::senseFaded(c.lifetime,m.placedAt,m.strengthMilli,tick);}
 // Milli scale applied to suspicion gains of an observer team from a disguised target in a zone.
 inline int64_t disguiseScale(const SenseDefinitions& defs,const SensesState& s,int64_t target,int64_t observerTeam,int64_t zone){
     auto it=s.disguises.find(target);if(it==s.disguises.end()||it->second.blown)return kSensesFull;
-    auto def=defs.disguises.find(it->second.disguise);if(def==defs.disguises.end()||!sensesContains(def->second.factions,observerTeam))return kSensesFull;
-    return def->second.zones.empty()||sensesContains(def->second.zones,zone)?def->second.scaleMilli:def->second.trespassScaleMilli;
+    detail::SenseRow row(detail::senseWords());row.add(defs);return fledge::senseDisguised(row.words(),it->second.disguise,observerTeam,zone);
 }
 // Search points: the last known position first, then candidates within candidateRadius by (distance, id).
 inline std::vector<SearchPoint> planSearch(const SearchConfig& c,Vec3 lastKnown,const std::vector<SearchCandidate>& sorted){
-    std::vector<SearchPoint> out{{0,0,lastKnown}};
-    if(c.maxPoints<=1)return out;
-    using Ranked=std::pair<Real,const SearchCandidate*>;
-    const auto r=c.candidateRadius*c.candidateRadius;
-    const auto before=[](const Ranked& a,const Ranked& b){return a.first<b.first;};
-    if(c.maxPoints<=kSensesMaxPoints){
-        nemi::spatial::BoundedRanking<Ranked,kSensesMaxPoints> near(c.maxPoints-1);
-        for(const auto& x:sorted){
-            const auto d=(x.position-lastKnown).lengthSq();
-            if(d<=r)near.consider({d,&x},before,[](const Ranked&,const Ranked&){return false;});
-        }
-        for(const auto& [d,x]:near){(void)d;out.push_back({x->id,x->spot,x->position});}
-    }else{
-        // Public helper retains historical behavior for unvalidated config.
-        std::vector<Ranked> near;
-        for(const auto& x:sorted){const auto d=(x.position-lastKnown).lengthSq();if(d<=r)near.emplace_back(d,&x);}
-        std::stable_sort(near.begin(),near.end(),before);
-        for(const auto& [d,x]:near){(void)d;if(out.size()>=c.maxPoints)break;out.push_back({x->id,x->spot,x->position});}
-    }
+    detail::SenseRow row(detail::senseWords());SensesConfig all;all.search=c;row.add(all);row.add({},{},{},sorted);
+    std::vector<int32_t> goals;for(std::size_t i=0;i<sorted.size();++i)goals.push_back(int32_t(row.goals()+5*i));
+    const auto place=row.add(lastKnown);const auto told=fledge::sensePlan<Real>(row.words(),int32_t(place),goals,c.maxPoints);
+    std::vector<SearchPoint> out;for(std::size_t i=0;i+2<told.size();i+=3)out.push_back({told[i],told[i+1],row.place(told[i+2])});
     return out;
 }
 inline std::optional<SearchPoint> searchGoal(const SensesState& s,int64_t observer){
@@ -292,59 +247,55 @@ inline void removeSenseAgent(SensesState& s,int64_t id){
 }
 
 namespace detail {
-inline bool validInput(const SensesConfig& c,const SenseDefinitions& defs,const SensesInput& in){
-    auto scale=[](int64_t v){return v>=0&&v<=kSensesMaxScale;};
-    if(in.observers.size()>kSensesMaxAgents||in.targets.size()>kSensesMaxAgents||in.noises.size()>kSensesMaxNoises||in.candidates.size()>kSensesMaxCandidates)return false;
-    auto unique=[](const auto& v){for(std::size_t i=0;i<v.size();++i)if(v[i].id<=0||(i&&v[i].id<=v[i-1].id))return false;return true;};
-    if(!unique(in.observers)||!unique(in.targets)||!unique(in.noises)||!unique(in.candidates))return false;
-    for(const auto& o:in.observers)if(o.team<0||!sensesBounded(o.position)||o.yaw< -1_fx||o.yaw>1_fx||o.eyeHeight<Real{}||o.eyeHeight>100_fx||!scale(o.sightMilli)||!scale(o.hearingMilli)||!scale(o.trailMilli))return false;
-    for(const auto& t:in.targets){
-        if(t.team<0||!sensesBounded(t.position)||!scale(t.lightMilli)||!scale(t.coverMilli)||!scale(t.stanceMilli)||!scale(t.visibilityMilli)||!scale(t.trailMilli)||t.zone<0)return false;
-        if(t.actions.size()>kSensesMaxList||t.enterHiding<0||(t.enterHiding&&!defs.spots.contains(t.enterHiding))||t.equipDisguise< -1||(t.equipDisguise>0&&!defs.disguises.contains(t.equipDisguise)))return false;
-        for(auto a:t.actions)if(a<=0)return false;
+// Reads what a step tells, number by number, and writes the new state.
+struct SenseTold {
+    const int64_t* at;const SenseRow& row;
+    int64_t next(){return *at++;}
+    uint32_t tick(){return uint32_t(next());}
+    Vec3 place(){return row.place(next());}
+    // What it knew before and knows still keeps its memory.
+    void known(std::map<int64_t,AwarenessRecord>& all){
+        auto it=all.begin();
+        for(auto many=next();many>0;--many){
+            const auto target=next();while(it!=all.end()&&it->first<target)it=all.erase(it);
+            if(it==all.end()||it->first!=target)it=all.emplace_hint(it,target,AwarenessRecord{});
+            auto& r=it->second;r.meter=next();r.level=Awareness(next());r.lastKnown=place();r.lastKnownTick=tick();r.lastStimulus=tick();r.lastSense=SenseKind(next());++it;
+        }
+        all.erase(it,all.end());
     }
-    for(const auto& n:in.noises)if(n.source<0||n.team<0||!sensesBounded(n.position)||n.radius<=Real{}||n.radius>c.hearing.maxRadius||!scale(n.loudnessMilli))return false;
-    for(const auto& x:in.candidates)if(!sensesBounded(x.position)||x.spot<0||(x.spot&&!defs.spots.contains(x.spot)))return false;
-    return true;
-}
-// Per-tick immutable point broad phase. Ordinals preserve the source order
-// (ID order after input validation, marker ID order after expiry).
-// A one-metre expansion covers Q16 rounded products (<=0.5 raw unit each)
-// and the two floor-sqrt paths (at most 255 raw units lost on large inputs).
-// All inputs are validated within +/-100000 m (+100 m eye offset); raw
-// addition/subtraction and squared distances therefore remain in int64.
-class SensePointCandidates {
-    using Tree=nemi::lib::algorithms::Bvh<3,std::size_t>;
-    Tree tree_;
-    bool indexed_=false;
-    std::vector<std::size_t> candidates_;
-public:
-    template<class List,class Position>
-    SensePointCandidates(const List& list,std::size_t queryCount,Position position){
-        indexed_=list.size()>=32&&queryCount>=2;
-        if(indexed_){
-            std::vector<Tree::Entry> points;points.reserve(list.size());
-            for(std::size_t i=0;i<list.size();++i){
-                const auto p=position(list[i]);
-                const Tree::Point raw{q16(p.x),q16(p.y),q16(p.z)};
-                points.push_back({i,{raw,raw}});
-            }
-            tree_.build(points);
-        }else{
-            candidates_.reserve(list.size());
-            for(std::size_t i=0;i<list.size();++i)candidates_.push_back(i);
+    void search(SearchState& q){
+        q.active=next()!=0;if(!q.active){q=SearchState{};return;}
+        q.target=next();q.lastKnown=place();q.next=tick();q.startedAt=tick();q.deadline=tick();
+        auto points=std::vector<SearchPoint>(std::size_t(next()));for(auto& p:points){p.candidate=next();p.spot=next();p.position=place();}
+        q.points=std::move(points);
+    }
+    void observers(std::map<int64_t,ObserverState>& all,std::size_t many){
+        for(;many>0;--many){
+            const auto id=next();auto it=all.lower_bound(id);
+            if(it==all.end()||it->first!=id){if(at[0]==0&&at[1]==0){at+=2;continue;}it=all.emplace_hint(it,id,ObserverState{});}
+            known(it->second.targets);search(it->second.search);
+            if(it->second.targets.empty()&&!it->second.search.active)all.erase(it);
         }
     }
-    const std::vector<std::size_t>& query(Vec3 center,Real range){
-        if(indexed_){
-            const int64_t radius=q16(range)+kQ16One;
-            tree_.query({{q16(center.x)-radius,q16(center.y)-radius,q16(center.z)-radius},
-                         {q16(center.x)+radius,q16(center.y)+radius,q16(center.z)+radius}},candidates_);
+    void markers(SensesState& s,uint32_t now){
+        const auto gone=std::span(at+1,std::size_t(at[0]));at+=1+gone.size();
+        if(!gone.empty()){
+            std::size_t i=0,skip=0;std::erase_if(s.markers,[&](const TrailMarker&){const bool out=skip<gone.size()&&gone[skip]==int64_t(i);++i;skip+=out;return out;});
         }
-        return candidates_;
+        s.nextMarker=next();
+        for(auto many=next();many>0;--many){TrailMarker m;m.id=next();m.owner=next();m.team=next();m.position=place();m.placedAt=now;m.strengthMilli=next();s.markers.push_back(m);}
+    }
+    void rest(SensesState& s){
+        auto alerts=std::vector<PendingAlert>(std::size_t(next()));
+        for(auto& a:alerts){a.deliverAt=tick();a.sentAt=tick();a.to=next();a.from=next();a.target=next();a.position=place();}
+        s.alerts=std::move(alerts);
+        s.disguises.clear();for(auto many=next();many>0;--many){const auto id=next();DisguiseState d;d.disguise=next();d.since=tick();d.blown=next()!=0;s.disguises.emplace_hint(s.disguises.end(),id,d);}
+        s.hiding.clear();
+        for(auto many=next();many>0;--many){
+            const auto id=next();HidingState h;h.spot=next();h.enteredAt=tick();const auto knows=next();h.revealedTo.assign(at,at+knows);at+=knows;s.hiding.emplace_hint(s.hiding.end(),id,std::move(h));
+        }
     }
 };
-struct SenseHit {int64_t sight=0,hearing=0,trail=0,noise=0,marker=0;Vec3 sightAt{},hearingAt{},trailAt{},alertAt{};bool alert=false;uint32_t alertSent=0;};
 }
 
 // One call per authoritative tick, strictly increasing ticks. Order: expire markers, deliver due alerts,
@@ -357,212 +308,23 @@ struct SenseHit {int64_t sight=0,hearing=0,trail=0,noise=0,marker=0;Vec3 sightAt
 template<class Los,class Occlusion>
 std::optional<SensesReport> stepSenses(const SensesConfig& c,const SenseDefinitions& defs,SensesState& state,uint32_t tick,
     const SensesInput& raw,Los&& los,Occlusion&& occlusion){
-    using namespace detail;
-    if(!valid(c)||!valid(defs)||!valid(state)||(state.initialized&&tick<=state.lastTick))return std::nullopt;
-    auto in=raw;auto byId=[](const auto& a,const auto& b){return a.id<b.id;};
-    std::sort(in.observers.begin(),in.observers.end(),byId);std::sort(in.targets.begin(),in.targets.end(),byId);
-    std::sort(in.noises.begin(),in.noises.end(),byId);std::sort(in.candidates.begin(),in.candidates.end(),byId);
-    if(!validInput(c,defs,in))return std::nullopt;
-    auto s=state;SensesReport r;const uint32_t previous=s.initialized?s.lastTick:tick;
-    std::map<std::pair<int64_t,int64_t>,SenseHit> hits;auto& ev=r.events;
-    auto event=[&](SenseEventKind k,int64_t o,int64_t t,int64_t v=0,int64_t x=0){ev.push_back({k,o,t,v,x});};
-    auto later=[](uint32_t t,uint32_t d){return uint32_t(std::min<uint64_t>(uint64_t(t)+d,std::numeric_limits<uint32_t>::max()));};
-
-    std::erase_if(s.markers,[&](const TrailMarker& m){return tick-m.placedAt>=c.trail.lifetime;});
-    // Due alerts (sorted by deliverAt, receiver, target, sender).
-    std::size_t due=0;
-    for(;due<s.alerts.size()&&s.alerts[due].deliverAt<=tick;++due){
-        const auto& a=s.alerts[due];
-        if(!findId(in.observers,a.to)){event(SenseEventKind::AlertDropped,a.from,a.target,a.to);continue;}
-        auto& h=hits[{a.to,a.target}];
-        if(!h.alert||a.sentAt>h.alertSent){h.alert=true;h.alertSent=a.sentAt;h.alertAt=a.position;}
-        event(SenseEventKind::AlertReceived,a.to,a.target,a.from);
+    static thread_local std::vector<int64_t> words,told;detail::SenseRow row(words);
+    row.add(c);row.add(defs);row.add(raw.observers,raw.targets,raw.noises,raw.candidates);row.add(state,tick);
+    struct Asked {const SensesInput& in;std::remove_reference_t<Los>& los;std::remove_reference_t<Occlusion>& occlusion;} asked{raw,los,occlusion};
+    fledge::senseStep<Real>(row.words(),{&asked,
+        [](void* p,int32_t o,int32_t t)->bool{auto& a=*static_cast<Asked*>(p);return a.los(static_cast<const SenseAgent&>(a.in.observers[std::size_t(o)]),static_cast<const SenseTarget&>(a.in.targets[std::size_t(t)]));},
+        [](void* p,int32_t o,int32_t n)->int64_t{auto& a=*static_cast<Asked*>(p);return int64_t(a.occlusion(static_cast<const SenseAgent&>(a.in.observers[std::size_t(o)]),static_cast<const NoiseEvent&>(a.in.noises[std::size_t(n)])));}},told);
+    if(told.empty())return std::nullopt;
+    detail::SenseTold t{told.data(),row};SensesReport r;
+    r.losQueries=t.tick();r.losSkipped=t.tick();r.occlusionQueries=t.tick();r.occlusionSkipped=t.tick();r.noisesDropped=t.tick();
+    r.events.resize(std::size_t(t.next()));for(auto& e:r.events){e.kind=SenseEventKind(t.next());e.observer=t.next();e.target=t.next();e.value=t.next();e.extra=t.next();}
+    r.perceived.resize(std::size_t(t.next()));
+    for(auto& p:r.perceived){
+        p.observer=t.next();p.target=t.next();p.level=Awareness(t.next());p.suspicion=t.next();p.lastKnown=t.place();p.lastKnownTick=t.tick();p.lastSense=SenseKind(t.next());
+        p.visibleNow=t.next()!=0;p.strengthNow=t.next();p.sensedNow=p.strengthNow>0;p.searching=t.next()!=0;
     }
-    s.alerts.erase(s.alerts.begin(),s.alerts.begin()+std::ptrdiff_t(due));
-    // Disguises and hiding exits.
-    for(const auto& t:in.targets){
-        if(t.equipDisguise==0&&s.disguises.erase(t.id))event(SenseEventKind::DisguiseEquipped,0,t.id,0);
-        else if(t.equipDisguise>0){s.disguises[t.id]=DisguiseState{t.equipDisguise,tick,false};event(SenseEventKind::DisguiseEquipped,0,t.id,t.equipDisguise);}
-        if(auto d=s.disguises.find(t.id);d!=s.disguises.end()&&!d->second.blown){
-            const auto& def=defs.disguises.at(d->second.disguise);
-            for(auto a:t.actions)if(sensesContains(def.blownBy,a)){d->second.blown=true;event(SenseEventKind::DisguiseBlown,0,t.id,a);break;}
-        }
-        if(auto h=s.hiding.find(t.id);h!=s.hiding.end()){
-            auto spot=defs.spots.find(h->second.spot);
-            bool away=spot==defs.spots.end()||(t.position-spot->second.position).lengthSq()>c.hiding.enterRange*c.hiding.enterRange;
-            if(t.exitHiding||away){event(SenseEventKind::HidingExited,0,t.id,h->second.spot,away&&!t.exitHiding);s.hiding.erase(h);}
-        }
-    }
-    // Sight: sorted target ordinals retain exact callback and budget order.
-    {
-    SensePointCandidates sight(in.targets,in.observers.size(),[](const auto& t){return t.position;});
-    const auto sightRange=fxMax(c.sight.range,c.sight.peripheralRange);
-    std::vector<std::pair<int64_t,int64_t>> saw; // (target, observer)
-    for(const auto& o:in.observers){
-        if(!o.sightMilli)continue;
-        for(const auto i:sight.query(eyeOf(o),sightRange)){
-            const auto& t=in.targets[i];
-            if(t.id==o.id||!hostile(o.team,t.team))continue;
-            if(auto h=s.hiding.find(t.id);h!=s.hiding.end()&&!sensesContains(h->second.revealedTo,o.id))continue;
-            auto sample=sampleSight(c.sight,o,t);if(sample.strength<c.sight.minMilli)continue;
-            if(r.losQueries>=c.sight.maxQueries){++r.losSkipped;continue;}
-            ++r.losQueries;if(!los(static_cast<const SenseAgent&>(o),static_cast<const SenseTarget&>(t)))continue;
-            auto& h=hits[{o.id,t.id}];h.sight=sample.strength;h.sightAt=t.position;saw.emplace_back(t.id,o.id);
-        }
-    }
-    std::sort(saw.begin(),saw.end());
-    // Hiding entries: unseen entries conceal the target; observers that saw it keep seeing it.
-    for(const auto& t:in.targets){
-        if(!t.enterHiding)continue;
-        const auto& spot=defs.spots.at(t.enterHiding);uint32_t occupants=0;
-        for(const auto& [id,h]:s.hiding){(void)id;if(h.spot==spot.id)++occupants;}
-        if(s.hiding.contains(t.id)||occupants>=spot.capacity||(t.position-spot.position).lengthSq()>c.hiding.enterRange*c.hiding.enterRange){event(SenseEventKind::HidingRefused,0,t.id,spot.id);continue;}
-        HidingState h{spot.id,tick,{}};
-        for(auto it=std::lower_bound(saw.begin(),saw.end(),std::pair<int64_t,int64_t>{t.id,0});it!=saw.end()&&it->first==t.id;++it)h.revealedTo.push_back(it->second);
-        event(SenseEventKind::HidingEntered,0,t.id,spot.id,int64_t(h.revealedTo.size()));s.hiding[t.id]=std::move(h);
-    }
-    }
-    // Hearing with a per-tick noise budget (loudest first, then smaller id).
-    std::vector<const NoiseEvent*> noises;for(const auto& n:in.noises)noises.push_back(&n);
-    std::stable_sort(noises.begin(),noises.end(),[](const NoiseEvent* a,const NoiseEvent* b){return a->loudnessMilli>b->loudnessMilli;});
-    for(std::size_t i=c.hearing.maxNoises;i<noises.size();++i){++r.noisesDropped;event(SenseEventKind::NoiseDropped,0,noises[i]->source,noises[i]->id);}
-    if(noises.size()>c.hearing.maxNoises)noises.resize(c.hearing.maxNoises);
-    {
-    SensePointCandidates ears(in.observers,noises.size(),[](const auto& o){return eyeOf(o);});
-    for(const auto* n:noises){
-        for(const auto i:ears.query(n->position,n->radius)){
-            const auto& o=in.observers[i];
-            if(!o.hearingMilli||o.id==n->source||!hostile(o.team,n->team))continue;
-            auto base=noiseStrength(*n,eyeOf(o));if(std::min<int64_t>(scaled(base,o.hearingMilli),kSensesFull)<c.hearing.thresholdMilli)continue;
-            if(r.occlusionQueries>=c.hearing.maxQueries){++r.occlusionSkipped;continue;}
-            ++r.occlusionQueries;auto clear=std::clamp<int64_t>(int64_t(occlusion(static_cast<const SenseAgent&>(o),static_cast<const NoiseEvent&>(*n))),0,kSensesFull);
-            auto heard=std::min<int64_t>(scaled(scaled(base,clear),o.hearingMilli),kSensesFull);if(heard<c.hearing.thresholdMilli)continue;
-            auto& h=hits[{o.id,n->source}];if(heard>h.hearing||(heard==h.hearing&&n->id<h.noise)){h.hearing=heard;h.noise=n->id;h.hearingAt=n->position;}
-        }
-    }
-    }
-    // Trails: strongest marker per (observer, owner), ties by smaller marker id; then this tick's deposits.
-    {
-    SensePointCandidates trails(s.markers,in.observers.size(),[](const auto& m){return m.position;});
-    for(const auto& o:in.observers){
-        if(!o.trailMilli)continue;
-        for(const auto i:trails.query(o.position,c.trail.range)){
-            const auto& m=s.markers[i];
-            if(m.owner==o.id||!hostile(o.team,m.team))continue;
-            auto d=(m.position-o.position).length();if(d>c.trail.range)continue;
-            auto v=std::min<int64_t>(scaled(scaled(trailStrength(c.trail,m,tick),ratioMilli(c.trail.range-d,c.trail.range)),o.trailMilli),kSensesFull);
-            if(v<c.trail.minMilli)continue;
-            auto& h=hits[{o.id,m.owner}];if(v>h.trail){h.trail=v;h.marker=m.id;h.trailAt=m.position;}
-        }
-    }
-    }
-    for(const auto& t:in.targets)if(t.leaveTrail){
-        if(s.nextMarker>=std::numeric_limits<int64_t>::max())return std::nullopt;
-        s.markers.push_back({s.nextMarker++,t.id,t.team,t.position,tick,t.trailMilli});
-        if(s.markers.size()>c.trail.maxMarkers)s.markers.erase(s.markers.begin());
-    }
-    // Suspicion per present observer, targets ascending.
-    std::vector<std::pair<int64_t,int64_t>> broadcast; // (sender, target)
-    for(const auto& o:in.observers){
-        auto& os=s.observers[o.id];
-        std::vector<int64_t> ids;for(const auto& [t,rec]:os.targets){(void)rec;ids.push_back(t);}
-        for(auto it=hits.lower_bound({o.id,std::numeric_limits<int64_t>::min()});it!=hits.end()&&it->first.first==o.id;++it)ids.push_back(it->first.second);
-        std::sort(ids.begin(),ids.end());ids.erase(std::unique(ids.begin(),ids.end()),ids.end());
-        for(auto t:ids){
-            auto found=hits.find({o.id,t});const SenseHit* h=found==hits.end()?nullptr:&found->second;
-            auto& rec=os.targets[t];auto old=rec.level;bool sensed=h&&(h->sight||h->hearing||h->trail);
-            const int64_t cap=t==0?c.suspicion.searchingAt:c.suspicion.maximum;
-            if(sensed){
-                const auto* target=findId(in.targets,t);
-                auto scale=t?disguiseScale(defs,s,t,o.team,target?target->zone:0):kSensesFull;
-                auto gain=scaled(h->sight*c.suspicion.sightGain/kSensesFull+h->hearing*c.suspicion.hearingGain/kSensesFull+h->trail*c.suspicion.trailGain/kSensesFull,scale);
-                rec.meter=std::min(cap,std::max(rec.meter,std::min(kSensesMaxMeter,rec.meter+gain)));rec.lastStimulus=tick;rec.lastKnownTick=tick;
-                if(h->sight){rec.lastKnown=h->sightAt;rec.lastSense=SenseKind::Sight;}
-                else if(h->hearing){rec.lastKnown=h->hearingAt;rec.lastSense=SenseKind::Hearing;}
-                else{rec.lastKnown=h->trailAt;rec.lastSense=SenseKind::Trail;}
-            }else if(h&&h->alert){
-                rec.meter=std::max(rec.meter,std::min(cap,c.alert.receivedMilli));rec.lastStimulus=tick;
-                if(rec.lastSense==SenseKind::None||h->alertSent>=rec.lastKnownTick){rec.lastKnown=h->alertAt;rec.lastKnownTick=h->alertSent;rec.lastSense=SenseKind::Alert;}
-            }else{
-                uint64_t from=std::max<uint64_t>(previous,uint64_t(rec.lastStimulus)+c.suspicion.decayDelay);
-                if(tick>from){
-                    auto decay=uint64_t(c.suspicion.decayPerTick)*(tick-from);
-                    int64_t floor=os.search.active&&os.search.target==t&&rec.meter>=c.suspicion.searchingAt?c.suspicion.searchingAt:0;
-                    rec.meter=decay>=uint64_t(rec.meter)?floor:std::max(floor,rec.meter-int64_t(decay));
-                }
-            }
-            rec.level=awarenessOf(c.suspicion,rec.meter);
-            if(rec.level!=old)event(SenseEventKind::AwarenessChanged,o.id,t,int64_t(rec.level),int64_t(old));
-            if(rec.level==Awareness::Alert&&old!=Awareness::Alert&&t&&(sensed||c.alert.relay))broadcast.emplace_back(o.id,t);
-            if(rec.meter==0&&!(os.search.active&&os.search.target==t))os.targets.erase(t);
-        }
-        if(os.targets.size()>kSensesMaxAgents)return std::nullopt;
-    }
-    // Alert broadcasts to allies (same nonzero team) within radius that are not already alerted, delivered after the delay.
-    {
-    SensePointCandidates allies(in.observers,broadcast.size(),[](const auto& o){return o.position;});
-    for(auto [from,t]:broadcast){
-        const auto* sender=findId(in.observers,from);const auto& pos=s.observers[from].targets[t].lastKnown;
-        if(!sender->team)continue;
-        for(const auto i:allies.query(sender->position,c.alert.radius)){
-            const auto& ally=in.observers[i];
-            if(ally.id==from||ally.team!=sender->team||(ally.position-sender->position).lengthSq()>c.alert.radius*c.alert.radius)continue;
-            if(auto known=awarenessRecord(s,ally.id,t);known&&known->level==Awareness::Alert)continue; // already alerted
-            if(std::any_of(s.alerts.begin(),s.alerts.end(),[&](const PendingAlert& a){return a.to==ally.id&&a.target==t;}))continue;
-            if(s.alerts.size()>=c.alert.maxPending){event(SenseEventKind::AlertDropped,from,t,ally.id);continue;}
-            s.alerts.push_back({later(tick,c.alert.delay),tick,ally.id,from,t,pos});event(SenseEventKind::AlertSent,from,t,ally.id);
-        }
-    }
-    }
-    std::sort(s.alerts.begin(),s.alerts.end(),alertBefore);
-    // Search: one per observer; at most one point reached per tick.
-    for(const auto& o:in.observers){
-        auto& os=s.observers[o.id];auto& q=os.search;
-        auto sensedNow=[&](int64_t t){auto it=hits.find({o.id,t});return it!=hits.end()&&(it->second.sight||it->second.hearing||it->second.trail);};
-        if(q.active){
-            auto rec=os.targets.find(q.target);auto hit=hits.find({o.id,q.target});
-            if(rec==os.targets.end()){q=SearchState{};}
-            else if(sensedNow(q.target)&&hit->second.sight&&rec->second.level==Awareness::Alert){event(SenseEventKind::SearchFound,o.id,q.target,0,q.next);q=SearchState{};}
-            else if(sensedNow(q.target)||(hit!=hits.end()&&hit->second.alert&&rec->second.lastKnown!=q.lastKnown)){
-                q.lastKnown=rec->second.lastKnown;q.points=planSearch(c.search,q.lastKnown,in.candidates);q.next=0;q.deadline=later(tick,c.search.giveUpTicks);
-                event(SenseEventKind::SearchUpdated,o.id,q.target,int64_t(q.points.size()));
-            }else{
-                if(q.next<q.points.size()&&horizontalSq(o.position,q.points[q.next].position)<=c.search.pointRadius*c.search.pointRadius){
-                    const auto& p=q.points[q.next];event(SenseEventKind::SearchPointReached,o.id,q.target,p.candidate,q.next);
-                    if(p.spot)for(auto& [hider,h]:s.hiding){
-                        const auto* t=findId(in.targets,hider);
-                        if(h.spot!=p.spot||!t||t->id==o.id||!hostile(o.team,t->team)||sensesContains(h.revealedTo,o.id))continue;
-                        h.revealedTo.insert(std::lower_bound(h.revealedTo.begin(),h.revealedTo.end(),o.id),o.id);event(SenseEventKind::HidingRevealed,o.id,hider,p.spot);
-                    }
-                    ++q.next;
-                }
-                if(q.next>=q.points.size()||tick>=q.deadline){
-                    event(SenseEventKind::SearchGaveUp,o.id,q.target,0,q.next);auto& a=rec->second;auto old=a.level;auto target=q.target;
-                    a.meter=std::min(a.meter,c.suspicion.suspiciousAt);a.level=awarenessOf(c.suspicion,a.meter);q=SearchState{};
-                    if(a.level!=old)event(SenseEventKind::AwarenessChanged,o.id,target,int64_t(a.level),int64_t(old));
-                }
-            }
-        }else{
-            const AwarenessRecord* best=nullptr;int64_t focus=0;
-            for(const auto& [t,rec]:os.targets)if(rec.level>=Awareness::Searching&&!sensedNow(t)&&(!best||rec.meter>best->meter)){best=&rec;focus=t;}
-            if(best){
-                q.active=true;q.target=focus;q.lastKnown=best->lastKnown;q.points=planSearch(c.search,q.lastKnown,in.candidates);q.next=0;q.startedAt=tick;q.deadline=later(tick,c.search.giveUpTicks);
-                event(SenseEventKind::SearchStarted,o.id,focus,int64_t(q.points.size()));
-            }
-        }
-        if(os.targets.empty()&&!q.active)s.observers.erase(o.id);
-    }
-    // Perception records for present observers.
-    for(const auto& o:in.observers){
-        auto it=s.observers.find(o.id);if(it==s.observers.end())continue;
-        for(const auto& [t,rec]:it->second.targets){
-            PerceivedTarget p{o.id,t,rec.level,rec.meter,rec.lastKnown,rec.lastKnownTick,rec.lastSense};
-            if(auto h=hits.find({o.id,t});h!=hits.end()){p.visibleNow=h->second.sight>0;p.strengthNow=std::max({h->second.sight,h->second.hearing,h->second.trail});p.sensedNow=p.strengthNow>0;}
-            p.searching=it->second.search.active&&it->second.search.target==t;r.perceived.push_back(p);
-        }
-    }
-    s.lastTick=tick;s.initialized=true;if(!valid(s))return std::nullopt;
-    state=std::move(s);return r;
+    t.observers(state.observers,raw.observers.size());t.markers(state,tick);t.rest(state);state.lastTick=tick;state.initialized=true;
+    return r;
 }
 // The same step without LOS/occlusion geometry: everything in range is visible and unoccluded.
 inline std::optional<SensesReport> stepSensesOpen(const SensesConfig& c,const SenseDefinitions& defs,SensesState& state,uint32_t tick,const SensesInput& in){

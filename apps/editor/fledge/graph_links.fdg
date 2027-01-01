@@ -1,0 +1,267 @@
+// What a graph refers to: which part takes what from which other (links), and the files and the graphs inside of it that it names
+// (references). Nothing is loaded; the hosts, apps/editor/core/GraphOps.h and GraphAssetDependencies.h, look at the files.
+use game_data as data
+use graph_drafts
+use ops
+
+const _MOST_LINKS = 8192
+const _MOST_REFERENCES = 4096
+const _MOST_ISSUES = 1024
+let _INPUTS = ["a", "b", "input"]
+let _IMAGES = ["imageAsset", "imageAssetChannel", "hdrAsset"]
+
+// The items of a list; other values have none.
+fn _items(at: data.Node, name: str) -> [data.Node] {
+	let list = data.member(at, name)
+	return list.kind==data.LIST ? list.items : []
+}
+
+fn _text(at: data.Node, name: str) -> str = data.text_in(at, name, "")
+
+fn _said(x: data.Node) -> str = x.kind==data.TEXT ? x.text : ""
+
+// Names of the members of an object.
+fn _names(at: data.Node) -> [str] = at.kind==data.OBJECT ? at.names : []
+
+// ---- links
+
+fn _link(to: data.Node, from, target, kind: str) -> ! {
+	if from==""||target=="" { return }
+	if len(to.items)>=_MOST_LINKS { fail($"graph dependency report exceeds {_MOST_LINKS} edges") }
+	let one = data.new_object()
+	data.put(one, "from", data.text_of(from))
+	data.put(one, "to", data.text_of(target))
+	data.put(one, "kind", data.text_of(kind))
+	push(to.items, one)
+}
+
+fn _links(family: str, graph: data.Node) -> data.Node! {
+	let out = data.new_list()
+	if family=="spectrafx" {
+		for x in _items(graph, "links") { _link(out, _text(x, "from"), _text(x, "to"), data.has_name(x, "toPort") ? "data" : "execution")? }
+	} else if family=="shader"||family=="texture" {
+		for node in _items(graph, "nodes") {
+			for input in _items(node, "inputs") { _link(out, _said(input), _text(node, "id"), family+"-input")? }
+		}
+		let outputs = data.member(graph, "outputs")
+		for name in _names(outputs) { _link(out, _text(outputs, name), "output:"+name, family+"-output")? }
+	} else if family=="motionweave" {
+		_animation_links(graph, out)?
+	} else {
+		_model_links(graph, out)?
+	}
+	return out
+}
+
+fn _animation_links(graph, out: data.Node) -> ! {
+	for node in _items(graph, "nodes") {
+		for port in _INPUTS { _link(out, _text(node, port), _text(node, "id"), "pose-input")? }
+	}
+	for state in _items(graph, "states") {
+		let id = "state:"+_text(state, "id")
+		_link(out, _text(state, "output"), id, "state-pose")?
+		for one in _items(state, "transitions") { if _text(one, "to")!="" { _link(out, id, "state:"+_text(one, "to"), "transition")? } }
+	}
+	_link(out, _text(graph, "output"), "output", "pose-output")?
+}
+
+fn _model_links(graph, out: data.Node) -> ! {
+	for node in _items(graph, "nodes") {
+		let id = _text(node, "id")
+		_link(out, _text(node, "parent"), id, "transform-parent")?
+		let geometry = data.member(node, "geometry")
+		if _text(geometry, "kind")=="boolean" {
+			_link(out, _text(geometry, "a"), id, "geometry-operand")?
+			_link(out, _text(geometry, "b"), id, "geometry-operand")?
+		}
+		if _text(node, "material")!="" { _link(out, "material:"+_text(node, "material"), id, "material")? }
+	}
+}
+
+// ---- references
+
+struct _Found {
+	references, issues: data.Node
+	known: {str: bool}
+	entered: {str: int} // the graphs inside of it: 1 while it is gone through, 2 after that
+	visits: int
+}
+
+fn _issue(to: _Found, code, subject: str) -> ! {
+	if len(to.issues.items)>=_MOST_ISSUES { fail("dependency diagnostics exceed limit") }
+	let one = data.new_object()
+	data.put(one, "code", data.text_of(code))
+	data.put(one, "subject", data.text_of(subject))
+	push(to.issues.items, one)
+}
+
+fn _add(to: _Found, owner, kind, value, status: str) -> ! {
+	if value=="" { return }
+	let key = $"{len(owner)} {len(kind)} {owner}{kind}{value}"
+	if has(to.known, key) { return }
+	to.known[key] = true
+	if len(to.references.items)>=_MOST_REFERENCES { fail("dependency references exceed limit") }
+	let one = data.new_object()
+	data.put(one, "owner", data.text_of(owner))
+	data.put(one, "kind", data.text_of(kind))
+	data.put(one, "reference", data.text_of(value))
+	data.put(one, "status", data.text_of(status))
+	push(to.references.items, one)
+}
+
+// A file of the project; the host looks at it when the status is "".
+fn _file(to: _Found, owner, kind, value: str) -> ! {
+	_add(to, owner, kind, value, starts_with(value, "builtin:") ? "builtin-unverified" : graph_drafts.is_project_path(value) ? "" : "invalid-path")?
+}
+
+fn _animation(to: _Found, graph: data.Node, prefix: str) -> ! {
+	_file(to, prefix, "model", _text(graph, "model"))?
+	let inner = data.member(graph, "graphs")
+	_poses(to, inner, graph, prefix, prefix, 0)?
+	// Those that nothing uses too.
+	for id in _names(inner) {
+		if get(to.entered, id, 0)==0 {
+			to.entered[id] = 1
+			_poses(to, inner, data.member(inner, id), prefix, prefix+"/graphs/"+id, 1)?
+			to.entered[id] = 2
+		}
+	}
+}
+
+fn _poses(to: _Found, inner, graph: data.Node, prefix, owner: str, depth: int) -> ! {
+	to.visits++
+	if depth>64||to.visits>256 { fail("subgraph traversal limit") }
+	for node in _items(graph, "nodes") {
+		if _text(node, "kind")!="subgraph" { continue }
+		let id = _text(node, "graph")
+		let place = owner+"/"+_text(node, "id")
+		let is_there = id!=""&&data.member(inner, id).kind==data.OBJECT
+		_add(to, place, "embedded-animation-graph", id, is_there ? "embedded" : "missing")?
+		let state = get(to.entered, id, 0)
+		if !is_there {
+			_issue(to, "missing-subgraph", place)?
+		} else if state==1 {
+			_issue(to, "recursive-subgraph", place+" -> "+id)?
+		} else if state==0 {
+			to.entered[id] = 1
+			_poses(to, inner, data.member(inner, id), prefix, prefix+"/graphs/"+id, depth+1)?
+			to.entered[id] = 2
+		}
+	}
+}
+
+fn _model(to: _Found, model: data.Node) -> ! {
+	if data.member(model, "graph").kind==data.OBJECT { _animation(to, data.member(model, "graph"), "document/graph")? }
+	let own: {str: bool} = {}
+	for one in _items(model, "materials") { own[_text(one, "id")] = true }
+	for node in _items(model, "nodes") {
+		let id = _text(node, "material")
+		_add(to, _text(node, "id"), "local-material", id, has(own, id) ? "embedded" : "native-validation-required")?
+	}
+}
+
+fn _is_name(s: str) -> bool {
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return s!=""&&len(s)<=64
+}
+
+fn _texture(to: _Found, graph: data.Node) -> ! {
+	let links = data.member(graph, "functionLinks")
+	let functions = data.member(graph, "functions")
+	if links.kind!=data.NOTHING&&(links.kind!=data.OBJECT||len(links.items)>16) {
+		_issue(to, "invalid-texture-function-links", "functionLinks")?
+	} else {
+		for alias in _names(links) {
+			let link = data.member(links, alias)
+			let name = _text(link, "asset")
+			if _is_name(alias)&&_is_name(name)&&_is_name(_text(link, "definition"))&&data.member(functions, alias).kind==data.OBJECT {
+				_file(to, alias, "texture-function-asset", "texturegraphs/"+name+".json")?
+			} else {
+				_issue(to, "invalid-texture-function-link", alias)?
+			}
+		}
+	}
+	_images(to, graph, "")?
+	for name in _names(functions) { _images(to, data.member(functions, name), name+"/")? }
+	_calls(to, functions, graph, "", 0)?
+	for name in _names(functions) {
+		if get(to.entered, name, 0)==0 {
+			to.entered[name] = 1
+			_calls(to, functions, data.member(functions, name), name+"/", 1)?
+			to.entered[name] = 2
+		}
+	}
+}
+
+fn _images(to: _Found, graph: data.Node, prefix: str) -> ! {
+	for node in _items(graph, "nodes") {
+		if contains(_IMAGES, _text(node, "op")) {
+			_file(to, prefix+_text(node, "id"), "texture-image-asset", _text(data.member(node, "properties"), "asset"))?
+		}
+	}
+}
+
+fn _calls(to: _Found, functions, graph: data.Node, prefix: str, depth: int) -> ! {
+	for node in _items(graph, "nodes") {
+		if _text(node, "op")!="function" { continue }
+		let name = _text(data.member(node, "properties"), "function")
+		let owner = prefix+_text(node, "id")
+		let is_there = _is_name(name)&&data.member(functions, name).kind==data.OBJECT
+		_add(to, owner, "embedded-texture-function", name, is_there ? "embedded" : "missing")?
+		let state = get(to.entered, name, 0)
+		if !is_there {
+			_issue(to, "missing-texture-function", owner)?
+		} else if state==1 {
+			_issue(to, "recursive-texture-function", owner+" -> "+name)?
+		} else if depth>=8 {
+			_issue(to, "texture-function-depth", owner)?
+		} else if state==0 {
+			to.entered[name] = 1
+			_calls(to, functions, data.member(functions, name), name+"/", depth+1)?
+			to.entered[name] = 2
+		}
+	}
+}
+
+fn _effect(to: _Found, graph: data.Node) -> ! {
+	for node in _items(graph, "nodes") {
+		let id = _text(node, "id")
+		let properties = data.member(node, "properties")
+		_file(to, id, "texture", _text(properties, "texture"))?
+		for mesh in _items(properties, "meshes") { _file(to, id, "mesh", _said(mesh))? }
+		if _text(node, "type")=="FunctionCall" {
+			let name = _text(properties, "function")
+			let is_there = data.member(data.member(graph, "functions"), name).kind==data.OBJECT
+			_add(to, id, "embedded-fx-function", name, is_there ? "embedded" : "native-validation-required")?
+		}
+	}
+}
+
+fn _references(family: str, graph: data.Node) -> data.Node! {
+	let found = _Found { references: data.new_list(), issues: data.new_list(), known: {}, entered: {}, visits: 0 }
+	match family {
+		"shader" => {
+			for node in _items(graph, "nodes") {
+				let op = _text(node, "op")
+				if op=="sampleTexture"||op=="sampleTextureLod" { _file(found, _text(node, "id"), "texture", _text(node, "texture"))? }
+			}
+		}
+		"motionweave" => _animation(found, graph, "graph")?
+		"modeling" => _model(found, graph)?
+		"texture" => _texture(found, graph)?
+		"spectrafx" => _effect(found, graph)?
+		_ => {}
+	}
+	let out = data.new_object()
+	data.put(out, "references", found.references)
+	data.put(out, "issues", found.issues)
+	return out
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		ops.Op { name: "links", about: "", schema: "{}", needs: "", run: a => _links(ops.text_param(a, "family", ""), data.member(a.params, "graph")) },
+		ops.Op { name: "references", about: "", schema: "{}", needs: "", run: a => _references(ops.text_param(a, "family", ""), data.member(a.params, "graph")) },
+	]
+}

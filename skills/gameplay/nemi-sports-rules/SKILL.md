@@ -10,6 +10,8 @@ tackles, passes, shots, goals, throw-ins/corners/goal kicks/free kicks/penalties
 formations. Not a body controller: player movement, animation and collision belong to the owner (or
 `character-locomotion`); the scoreboard UI is presentation; ball height/spin and offside are not modelled.
 
+The rules are in Fledge: `engine/fledge/sports.fdg` and `engine/fledge/sports_team.fdg`; the headers are their C++ side.
+
 1. Read `docs/mechanics-packages.md` (sports-rules) and the catalog entry. Inspect `genre/SportsRules.h`,
    `genre/SportsFormation.h` and `bots/SportsBot.h` for exact behaviour.
 2. Field frame `Vec2{x along the length, y across}`, goals at x = +-halfLength; team index 0 attacks +x in odd

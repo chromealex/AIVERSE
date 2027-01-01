@@ -1,0 +1,581 @@
+// Zones of wind, storms and gravity in a map (its part "physis"), as an author changes them: new ones, copies, moves, sizes, turning and
+// scaling a group. A change is made as a whole or not at all. The host, apps/editor/PhysisAuthoring.h, asks the reader of the running
+// game whether it takes the zones, and makes the change one step of the map's history.
+//
+// All steps get the block as "config" and answer with the new one as "config", without one if nothing changes. "wrong" is what the reader
+// of the game says against the block as it is; only copies and turning mind it.
+use amounts
+use game_data as data
+use math
+use ops
+
+const _FARTHEST = 1000000.0
+const _MOST = 2048
+const _LONGEST_NAME = 64
+let GROUPS = ["windZones", "storms", "gravityFields"]
+
+value struct _Spot { x, y, z: f64 }
+
+fn _number(x: f64) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(x, 3), names: [], items: [] }
+
+fn _point(p: _Spot) -> data.Node {
+	let out = data.new_list()
+	push(out.items, _number(p.x))
+	push(out.items, _number(p.y))
+	push(out.items, _number(p.z))
+	return out
+}
+
+fn _is_number(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)
+
+fn _f(x: data.Node) -> f64 = _is_number(x) ? f64(x.text) : 0.0
+
+fn _id(zone: data.Node) -> str = data.text_in(zone, "id", "")
+
+fn _spot(list: data.Node) -> _Spot {
+	let l = list.items
+	return _Spot { x: len(l)>0 ? _f(l[0]) : 0.0, y: len(l)>1 ? _f(l[1]) : 0.0, z: len(l)>2 ? _f(l[2]) : 0.0 }
+}
+
+fn _is_near(p: _Spot) -> bool = abs(p.x)<=_FARTHEST&&abs(p.y)<=_FARTHEST&&abs(p.z)<=_FARTHEST
+
+fn _same(a, b: data.Node) -> bool = data.write(a)==data.write(b)
+
+// ---- the block itself
+
+// A new map gets this.
+fn _usual(q: data.Node) -> data.Node! {
+	return data.parse("{\"enabled\":true,\"grid\":{\"originX\":-16,\"originZ\":-16,\"width\":32,\"height\":32,\"cellSizeMeters\":128,\"seed\":1},"
+		+"\"climate\":{\"baseTemperature\":15,\"baseHumidity\":0.5},\"enableStorms\":false,\"enableDisasters\":false,\"enableWindZones\":false,"
+		+"\"enableGravityFields\":false,\"enableForces\":false,\"floodMode\":\"LocalShallow\"}")?
+}
+
+fn _is_whole(at: data.Node, key: str, low, high: long) -> bool {
+	let x = data.member(at, key)
+	if x.kind!=data.NUMBER||contains(x.text, ".")||contains(x.text, "e")||contains(x.text, "E") { return false }
+	let n = ops.whole_of(x, 0)
+	return n>=low&&n<=high
+}
+
+fn _is_within(at: data.Node, key: str, low, high: f64) -> bool {
+	let x = data.member(at, key)
+	return _is_number(x)&&f64(x.text)>=low&&f64(x.text)<=high
+}
+
+// Names that nobody knows stay: a game may read them.
+fn check(v: data.Node) -> ! {
+	if v.kind!=data.OBJECT { fail("PHYSIS block must be a JSON object") }
+	let grid = data.member(v, "grid")
+	let climate = data.member(v, "climate")
+	if grid.kind!=data.OBJECT||climate.kind!=data.OBJECT { fail("PHYSIS grid and climate must be objects") }
+	for key in ["originX", "originZ"] {
+		if !_is_whole(grid, key, -1000000, 1000000) { fail("PHYSIS origin outside supported extent") }
+	}
+	for key in ["width", "height"] {
+		if !_is_whole(grid, key, 1, 1024) { fail("PHYSIS grid dimensions must be 1..1024") }
+	}
+	if !_is_whole(grid, "cellSizeMeters", 1, 100000) { fail("PHYSIS cellSizeMeters must be 1..100000") }
+	if !_is_whole(grid, "seed", 0, 2147483647) { fail("PHYSIS seed must be nonnegative integer") }
+	if !_is_within(climate, "baseTemperature", -80.0, 80.0) { fail("PHYSIS baseTemperature outside [-80,80]") }
+	if !_is_within(climate, "baseHumidity", 0.0, 1.0) { fail("PHYSIS baseHumidity outside [0,1]") }
+	for key in ["enabled", "enableStorms", "enableDisasters", "enableWindZones", "enableGravityFields", "enableForces"] {
+		let x = data.member(v, key)
+		if x.kind!=data.NOTHING&&x.kind!=data.TRUTH { fail("PHYSIS enable flags must be boolean") }
+	}
+	let mode = data.text_in(v, "floodMode", "LocalShallow")
+	if mode!="LocalShallow"&&mode!="ExternalAuthority" { fail("PHYSIS floodMode must be LocalShallow or ExternalAuthority") }
+	for key in ["storms", "windZones", "gravityFields", "tornadoes"] {
+		let x = data.member(v, key)
+		if x.kind!=data.NOTHING&&x.kind!=data.LIST { fail("PHYSIS authored field collections must be arrays") }
+	}
+}
+
+fn _checked(q: data.Node) -> data.Node! {
+	check(data.member(q, "config"))?
+	return data.new_object()
+}
+
+// The block as it is may be changed.
+fn _mind(q: data.Node) -> ! {
+	check(data.member(q, "config"))?
+	let wrong = data.text_in(q, "wrong", "")
+	if wrong!="" { fail(wrong) }
+}
+
+fn _changed(config: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "config", config)
+	return out
+}
+
+fn _changed_and_checked(config: data.Node) -> data.Node! {
+	check(config)?
+	return _changed(config)
+}
+
+// ---- finding zones
+
+fn _zones(config: data.Node, group: str) -> [data.Node] {
+	let list = data.member(config, group)
+	return list.kind==data.LIST ? list.items : []
+}
+
+value struct ZoneAt { group, at: int } // group -1: there is none
+
+fn find(config: data.Node, id: str) -> ZoneAt {
+	for g in 0..len(GROUPS) {
+		let zones = _zones(config, GROUPS[g])
+		for i in 0..len(zones) {
+			if _id(zones[i])==id { return ZoneAt { group: g, at: i } }
+		}
+	}
+	return ZoneAt { group: -1, at: 0 }
+}
+
+// {"id"}: "group", "at" and the "zone", nothing if there is none.
+fn _found(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let place = find(config, data.text_in(q, "id", ""))
+	let out = data.new_object()
+	if place.group<0 { return out }
+	data.put(out, "group", data.text_of(GROUPS[place.group]))
+	data.put(out, "at", data.number_of(place.at))
+	data.put(out, "zone", _zones(config, GROUPS[place.group])[place.at])
+	return out
+}
+
+fn _set_of(ids: [str]) -> {str: bool} {
+	let out: {str: bool} = {}
+	for id in ids { out[id] = true }
+	return out
+}
+
+fn _ids(q: data.Node) -> [str] = map(data.member(q, "ids").items, x => x.text)
+
+// ---- one zone
+
+fn _fresh(kind, id: str, at: data.Node) -> data.Node! {
+	var rest = "{\"mode\":\"Uniform\",\"radiusMeters\":120,\"acceleration\":[0,-2,0],\"overrideBaseline\":true}"
+	if kind=="wind" { rest = "{\"radiusMeters\":100,\"velocity\":[10,0,0],\"gustAmplitude\":2}" }
+	if kind=="storm" {
+		rest = "{\"kind\":\"Tornado\",\"eyeRadiusMeters\":20,\"outerRadiusMeters\":200,\"heightMeters\":400,\"tangentialWind\":45,\"updraft\":20}"
+	}
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "center", _point(_spot(at)))
+	ops.with_all(out, data.parse(rest)?)
+	return out
+}
+
+// {"kind": wind|storm|gravity, "at"}: also "id" of the new zone.
+fn _add(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let kind = data.text_in(q, "kind", "")
+	if config.kind!=data.OBJECT { fail("Create PHYSIS map settings before adding fields") }
+	var id = ""
+	for n in 1.._MOST+2 {
+		let wanted = $"{kind}-{n}"
+		if find(config, wanted).group<0 {
+			id = wanted
+			break
+		}
+	}
+	if id=="" { fail("No stable field ID available") }
+	let group = kind=="wind" ? "windZones" : kind=="storm" ? "storms" : "gravityFields"
+	let zones = data.member(config, group)
+	if zones.kind!=data.LIST&&zones.kind!=data.NOTHING { fail("PHYSIS field collection is not an array") }
+	let list = zones.kind==data.LIST ? zones : data.new_list()
+	push(list.items, _fresh(kind, id, data.member(q, "at"))?)
+	data.put(config, group, list)
+	data.put(config, kind=="wind" ? "enableWindZones" : kind=="storm" ? "enableStorms" : "enableGravityFields", ops.truth(true))
+	let out = _changed_and_checked(config)?
+	data.put(out, "id", data.text_of(id))
+	return out
+}
+
+fn _remove_one(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let place = find(config, data.text_in(q, "id", ""))
+	if place.group<0 { fail("PHYSIS field ID not found") }
+	remove(data.member(config, GROUPS[place.group]).items, place.at)
+	return _changed_and_checked(config)
+}
+
+// {"id", "entry"}: the whole zone anew.
+fn _replace(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let id = data.text_in(q, "id", "")
+	let entry = data.member(q, "entry")
+	let place = find(config, id)
+	if place.group<0 { fail("PHYSIS field ID not found") }
+	if entry.kind!=data.OBJECT||_id(entry)!=id { fail("PHYSIS field ID must remain stable") }
+	data.member(config, GROUPS[place.group]).items[place.at] = entry
+	return _changed_and_checked(config)
+}
+
+// {"id", "radius"}: a storm gets another outer radius, its eye stays.
+fn _resize(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let radius = data.member(q, "radius")
+	if !_is_number(radius) { fail("PHYSIS radius is not finite") }
+	let place = find(config, data.text_in(q, "id", ""))
+	if place.group<0 { fail("PHYSIS field ID not found") }
+	let zone = data.member(config, GROUPS[place.group]).items[place.at]
+	let key = GROUPS[place.group]=="storms" ? "outerRadiusMeters" : "radiusMeters"
+	let next = _number(f64(radius.text))
+	if abs(_f(data.member(zone, key))-f64(next.text))<0.0005 { return data.new_object() }
+	data.put(zone, key, next)
+	return _changed_and_checked(config)
+}
+
+// {"action": add|duplicate|edit|remove, "kind", "id", "patch"} of the operation physis_zone: also "id".
+fn _zone(q: data.Node) -> data.Node! {
+	let action = data.text_in(q, "action", "")
+	let id = data.text_in(q, "id", "")
+	if action=="add" {
+		let kind = data.text_in(q, "kind", "")
+		if kind!="wind"&&kind!="storm"&&kind!="gravity" { fail("Choose a zone type") }
+		return _add(q)
+	}
+	if action=="duplicate" {
+		data.put(q, "ids", ops.words([id]))
+		let out = _duplicate(q)?
+		data.put(out, "id", data.member(out, "ids").items[0])
+		return out
+	}
+	if action=="remove" { return _with_id(_remove_one(q)?, "") }
+	if action!="edit" { fail("Unknown PHYSIS zone action") }
+	let place = find(data.member(q, "config"), id)
+	if place.group<0 { fail("PHYSIS zone no longer exists") }
+	let patch = data.member(q, "patch")
+	if patch.kind!=data.OBJECT||data.has_name(patch, "id") { fail("Supply zone properties with an unchanged ID") }
+	var entry = data.member(data.member(q, "config"), GROUPS[place.group]).items[place.at]
+	for i in 0..len(patch.names) {
+		if patch.items[i].kind==data.NOTHING { entry = data.without(entry, patch.names[i]) } else { data.put(entry, patch.names[i], patch.items[i]) }
+	}
+	data.put(q, "entry", entry)
+	return _with_id(_replace(q)?, id)
+}
+
+fn _with_id(out: data.Node, id: str) -> data.Node {
+	data.put(out, "id", data.text_of(id))
+	return out
+}
+
+// ---- groups
+
+fn _moved(config: data.Node, to: {str: _Spot}) -> data.Node! {
+	var found = 0
+	var changed = false
+	for group in GROUPS {
+		for zone in _zones(config, group) {
+			let id = _id(zone)
+			if !has(to, id) { continue }
+			found++
+			let next = _point(to[id])
+			if _same(data.member(zone, "center"), next) { continue }
+			data.put(zone, "center", next)
+			changed = true
+		}
+	}
+	if found!=len(to) { fail("PHYSIS group contains an unknown field ID") }
+	return changed ? _changed_and_checked(config) : data.new_object()
+}
+
+// {"ids", "to": a point or null for each}: where zones are after a drag.
+fn _move(q: data.Node) -> data.Node! {
+	let to: {str: _Spot} = {}
+	let points = data.member(q, "to").items
+	let ids = _ids(q)
+	for i in 0..len(ids) { _go(to, ids[i], points[i])? }
+	return _moved(data.member(q, "config"), to)
+}
+
+fn _go(to: {str: _Spot}, id: str, point: data.Node) -> ! {
+	if id==""||len(filter(point.items, x => _is_number(x)))!=3||!_is_near(_spot(point)) { fail("PHYSIS invalid group position") }
+	if has(to, id) { fail("PHYSIS duplicate group selection ID") }
+	to[id] = _spot(point)
+}
+
+// {"ids", "by"}: also "ids" of the copies. All that a zone has is copied, also what nobody knows.
+fn _duplicate(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let ids = _ids(q)
+	let by = data.member(q, "by")
+	if len(ids)==0 { fail("PHYSIS select fields to duplicate") }
+	if by.kind==data.LIST&&len(filter(by.items, x => _is_number(x)))!=3 { fail("PHYSIS duplicate offset must be finite") }
+	_mind(q)?
+	let used: {str: bool} = {}
+	var count = 0
+	for group in GROUPS {
+		for zone in _zones(config, group) {
+			used[_id(zone)] = true
+			count++
+		}
+	}
+	sort(ids)
+	for i in 1..len(ids) {
+		if ids[i]==ids[i-1] { fail("PHYSIS group contains duplicate IDs") }
+	}
+	if len(ids)>_MOST-count { fail("PHYSIS duplication exceeds field count limit") }
+	let added: [str] = []
+	for id in ids { push(added, _copy(config, used, id, _spot(by))?) }
+	let out = _changed_and_checked(config)?
+	data.put(out, "ids", ops.words(added))
+	return out
+}
+
+fn _copy(config: data.Node, used: {str: bool}, id: str, by: _Spot) -> str! {
+	let place = find(config, id)
+	if place.group<0 { fail("PHYSIS duplicate source ID not found") }
+	let zones = data.member(config, GROUPS[place.group]).items
+	let name = _free_name(used, id)
+	if name=="" { fail("PHYSIS no unique duplicate ID available") }
+	used[name] = true
+	let center = data.member(zones[place.at], "center")
+	if center.kind!=data.LIST||len(center.items)!=3 { fail("PHYSIS duplicate source has no center") }
+	let was = _spot(center)
+	let at = _Spot { x: was.x+by.x, y: was.y+by.y, z: was.z+by.z }
+	if !_is_near(at) { fail("PHYSIS duplicate position exceeds bounds") }
+	let zone = data.new_object()
+	ops.with_all(zone, zones[place.at])
+	data.put(zone, "id", data.text_of(name))
+	data.put(zone, "center", _point(at))
+	push(zones, zone)
+	return name
+}
+
+fn _free_name(used: {str: bool}, id: str) -> str {
+	for n in 1.._MOST+2 {
+		let end = n==1 ? "-copy" : $"-copy-{n}"
+		let name = id[..min(len(id), _LONGEST_NAME-len(end))]+end
+		if !has(used, name) { return name }
+	}
+	return ""
+}
+
+fn _remove(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let ids = _ids(q)
+	if len(ids)==0 { fail("PHYSIS select fields to delete") }
+	let gone = _set_of(ids)
+	if len(gone)!=len(ids) { fail("PHYSIS duplicate group selection ID") }
+	var removed = 0
+	for group in GROUPS {
+		let list = data.member(config, group)
+		if list.kind!=data.LIST { continue }
+		let left = filter(list.items, x => !has(gone, _id(x)))
+		removed += len(list.items)-len(left)
+		list.items = left
+	}
+	if removed!=len(gone) { fail("PHYSIS deletion contains unknown field ID") }
+	return _changed_and_checked(config)
+}
+
+// ---- turning and scaling
+
+// The point around which a group turns: "active" the zone `active`, "mean", "bounds" the middle of all, "origin", "custom" the point `given`.
+fn _pivot(config: data.Node, ids: [str], active, mode: str, given: _Spot) -> _Spot! {
+	if len(ids)==0 { fail("PHYSIS pivot needs at least one selected field") }
+	let wanted = _set_of(ids)
+	if len(wanted)!=len(ids) { fail("PHYSIS pivot has duplicate selected IDs") }
+	if config.kind!=data.OBJECT { fail("PHYSIS pivot map config is not an object") }
+	let at: [_Spot] = []
+	var chosen = -1
+	for group in GROUPS {
+		for zone in _zones(config, group) {
+			if !has(wanted, _id(zone)) { continue }
+			let center = data.member(zone, "center")
+			if center.kind!=data.LIST||len(center.items)!=3 { fail("PHYSIS selected field lacks a 3D position") }
+			if len(filter(center.items, x => _is_number(x)))!=3||!_is_near(_spot(center)) { fail("PHYSIS selected field position invalid") }
+			if _id(zone)==active { chosen = len(at) }
+			push(at, _spot(center))
+		}
+	}
+	if len(at)!=len(wanted) { fail("PHYSIS pivot contains unknown field ID") }
+	if mode=="active"&&chosen<0 { fail("PHYSIS active pivot is not selected") }
+	let out = mode=="active" ? at[chosen] : mode=="mean" ? _mean(at) : mode=="bounds" ? _middle(at) : mode=="custom" ? given : _Spot { x: 0.0, y: 0.0, z: 0.0 }
+	if !_is_near(out) { fail("PHYSIS pivot outside world bounds") }
+	return out
+}
+
+fn _mean(at: [_Spot]) -> _Spot {
+	var x = 0.0
+	var y = 0.0
+	var z = 0.0
+	for p in at {
+		x += p.x
+		y += p.y
+		z += p.z
+	}
+	let n = f64(len(at))
+	return _Spot { x: x/n, y: y/n, z: z/n }
+}
+
+fn _middle(at: [_Spot]) -> _Spot {
+	var low = at[0]
+	var high = at[0]
+	for p in at {
+		low = _Spot { x: min(low.x, p.x), y: min(low.y, p.y), z: min(low.z, p.z) }
+		high = _Spot { x: max(high.x, p.x), y: max(high.y, p.y), z: max(high.z, p.z) }
+	}
+	return _Spot { x: (low.x+high.x)*0.5, y: (low.y+high.y)*0.5, z: (low.z+high.z)*0.5 }
+}
+
+// {"ids", "active", "mode", "point"}: "point".
+fn _pivot_of(q: data.Node) -> data.Node! {
+	let p = _pivot(data.member(q, "config"), _ids(q), data.text_in(q, "active", ""), data.text_in(q, "mode", ""), _spot(data.member(q, "point")))?
+	let list = data.new_list()
+	for x in [p.x, p.y, p.z] { push(list.items, data.Node { kind: data.NUMBER, text: str(x), names: [], items: [] }) }
+	let out = data.new_object()
+	data.put(out, "point", list)
+	return out
+}
+
+fn _lengths(group: str) -> {str: f64} {
+	let out: {str: f64} = {}
+	if group=="storms" {
+		out["eyeRadiusMeters"] = 200.0
+		out["outerRadiusMeters"] = 2000.0
+		out["heightMeters"] = 5000.0
+	} else {
+		out["radiusMeters"] = group=="windZones" ? 100.0 : 0.0
+	}
+	return out
+}
+
+// Sizes and distances grow; speeds, directions and strengths stay.
+fn _turned(q: data.Node, ids: [str], pivot: _Spot, yaw, scale: f64) -> data.Node! {
+	if len(ids)==0 { fail("PHYSIS select fields to transform") }
+	if scale<=0.0||scale>100.0||abs(yaw)>3600.0 { fail("PHYSIS group transform parameters out of bounds") }
+	let wanted = _set_of(ids)
+	if len(wanted)!=len(ids) { fail("PHYSIS duplicate group selection ID") }
+	_mind(q)?
+	let config = data.member(q, "config")
+	let c = math.cos(yaw*math.PI/180.0)
+	let s = math.sin(yaw*math.PI/180.0)
+	var found = 0
+	for group in GROUPS {
+		let lengths = _lengths(group)
+		for zone in _zones(config, group) {
+			if !has(wanted, _id(zone)) { continue }
+			found++
+			let was = _spot(data.member(zone, "center"))
+			let dx = was.x-pivot.x
+			let dz = was.z-pivot.z
+			let at = _Spot { x: pivot.x+scale*(c*dx-s*dz), y: pivot.y+scale*(was.y-pivot.y), z: pivot.z+scale*(s*dx+c*dz) }
+			if !_is_near(at) { fail("PHYSIS group transform moves field out of bounds") }
+			data.put(zone, "center", _point(at))
+			if scale==1.0 { continue }
+			for key in keys(lengths) {
+				let length = data.member(zone, key)
+				data.put(zone, key, _number((_is_number(length) ? f64(length.text) : lengths[key])*scale))
+			}
+		}
+	}
+	if found!=len(wanted) { fail("PHYSIS group transform contains unknown field ID") }
+	return _changed(config)
+}
+
+// {"ids", "pivot", "yaw", "scale"}
+fn _transform(q: data.Node) -> data.Node! {
+	let ids = _ids(q)
+	let pivot = data.member(q, "pivot")
+	let yaw = data.member(q, "yaw")
+	let scale = data.member(q, "scale")
+	if len(ids)==0 { fail("PHYSIS select fields to transform") }
+	if len(filter(pivot.items, x => _is_number(x)))!=3||!_is_number(yaw)||!_is_number(scale) { fail("PHYSIS group transform parameters out of bounds") }
+	return _turned(q, ids, _spot(pivot), f64(yaw.text), f64(scale.text))
+}
+
+// ---- the operation physis_zone_group
+
+fn _need_number(x: data.Node) -> f64! {
+	if !_is_number(x) { fail("Expected a finite transform value") }
+	return f64(x.text)
+}
+
+fn _need_point(x: data.Node) -> _Spot! {
+	if x.kind!=data.LIST||len(x.items)!=3 { fail("Expected three coordinates") }
+	return _Spot { x: _need_number(x.items[0])?, y: _need_number(x.items[1])?, z: _need_number(x.items[2])? }
+}
+
+// Its parameters: also "ids" of the selected zones afterwards.
+fn _group(q: data.Node) -> data.Node! {
+	let list = data.member(q, "ids")
+	if list.kind!=data.LIST||len(list.items)==0||len(list.items)>_MOST { fail("Select 1 to 2048 zones") }
+	for x in list.items {
+		if x.kind!=data.TEXT||x.text=="" { fail("Invalid zone ID") }
+	}
+	let action = data.text_in(q, "action", "")
+	if action=="duplicate" { return _duplicate(q) }
+	if action!="move"&&action!="transform"&&action!="remove" { fail("Unknown zone group action") }
+	let out = _change_group(q, action)?
+	data.put(out, "ids", action=="remove" ? data.new_list() : list)
+	return out
+}
+
+fn _change_group(q: data.Node, action: str) -> data.Node! {
+	if action=="move" { return _move_by(q) }
+	return action=="remove" ? _remove(q) : _turn_group(q)
+}
+
+fn _move_by(q: data.Node) -> data.Node! {
+	let config = data.member(q, "config")
+	let by = _need_point(data.member(q, "offset"))?
+	let ids = _ids(q)
+	let wanted = _set_of(ids)
+	let names: [str] = []
+	let to: [_Spot] = []
+	for group in GROUPS {
+		for zone in _zones(config, group) {
+			if !has(wanted, _id(zone)) { continue }
+			let was = _need_point(data.member(zone, "center"))?
+			push(names, _id(zone))
+			push(to, _Spot { x: was.x+by.x, y: was.y+by.y, z: was.z+by.z })
+		}
+	}
+	if len(names)!=len(ids) { fail("Unknown or duplicate selected zone") }
+	let places: {str: _Spot} = {}
+	for i in 0..len(names) {
+		if !_is_near(to[i]) { fail("PHYSIS invalid group position") }
+		if has(places, names[i]) { fail("PHYSIS duplicate group selection ID") }
+		places[names[i]] = to[i]
+	}
+	return _moved(config, places)
+}
+
+fn _turn_group(q: data.Node) -> data.Node! {
+	let mode = data.text_in(q, "pivot", "")
+	if mode!="active"&&mode!="mean"&&mode!="bounds"&&mode!="origin"&&mode!="custom" { fail("Choose a transform pivot") }
+	let yaw = _need_number(data.member(q, "yaw"))?
+	let scale = _need_number(data.member(q, "scale"))?
+	var given = _Spot { x: 0.0, y: 0.0, z: 0.0 }
+	if mode=="custom" { given = _need_point(data.member(q, "point"))? }
+	let ids = _ids(q)
+	return _turned(q, ids, _pivot(data.member(q, "config"), ids, ids[0], mode, given)?, yaw, scale)
+}
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		_part_of("usual", _usual),
+		_part_of("check", _checked),
+		_part_of("find", _found),
+		_part_of("add", _add),
+		_part_of("remove_one", _remove_one),
+		_part_of("replace", _replace),
+		_part_of("resize", _resize),
+		_part_of("move", _move),
+		_part_of("duplicate", _duplicate),
+		_part_of("remove", _remove),
+		_part_of("pivot", _pivot_of),
+		_part_of("transform", _transform),
+		_part_of("zone", _zone),
+		_part_of("group", _group),
+	]
+}

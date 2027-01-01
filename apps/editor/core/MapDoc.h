@@ -106,6 +106,10 @@ struct MapData : MapObjectStorage<DocBody> {
     int level(int x, int y) const { return inside(x, y) ? levels[idx(x, y)] : 0; }
 };
 
+// Players as the JSON of a map has them.
+Json playersJson(const std::vector<DocPlayer>& players);
+std::vector<DocPlayer> playersFrom(const Json& list);
+
 struct Issue {
     bool error = true;
     std::string text;
@@ -190,6 +194,7 @@ public:
     void setLevel(int cx, int cy, int radius, int level);
     void setLevelRect(int x0, int y0, int x1, int y1, int level);
     void paintField(int cx, int cy, int radius, const std::string& res, int amount); // amount 0 erases
+    void paintFieldRect(int x0, int y0, int x1, int y1, const std::string& res, int amount);
     void paintRegion(int cx, int cy, int radius, char letter);                       // '.' erases
     void paintRegionRect(int x0, int y0, int x1, int y1, char letter);
     void autoRamps();        // marks single-step level changes next to existing ramps' rows (helper)

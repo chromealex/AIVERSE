@@ -1,0 +1,108 @@
+// Delaunay's triangles in the plane (geometry/delaunay of the Fledge package on the CPU): each point goes around itself from neighbour to
+// neighbour, and keeps the triangles where it has the smallest number. All signs are exact.
+use wide
+
+const MOST = 64 // neighbours of a point
+
+struct Params {
+	info: uvec4 // points, triangles at most for each, the first point of this dispatch, how many
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// 1 if a, b, c go against the clock.
+fn turn(a, b, c: ivec2) -> int { return wide.sign_of(wide.product(b.x-a.x, c.y-a.y)-wide.product(b.y-a.y, c.x-a.x)) }
+
+// 1 if d is inside the circle through a, b, c, which go against the clock.
+fn in_circle(a, b, c, d: ivec2) -> int {
+	let p = a-d
+	let q = b-d
+	let r = c-d
+	let s = wide.product(p.x*p.x+p.y*p.y, q.x*r.y-q.y*r.x)-wide.product(q.x*q.x+q.y*q.y, p.x*r.y-p.y*r.x)
+	return wide.sign_of(s+wide.product(r.x*r.x+r.y*r.y, p.x*q.y-p.y*q.x))
+}
+
+// The next neighbour of point p after `from`, against the clock for side 1 and with it for -1; none() at the hull.
+fn next(points: [ivec2], count, p, from: u32, side: int) -> u32 {
+	let a = points[p]
+	let b = points[from]
+	var found = none()
+	var best = b
+	for n in 0..int(count) {
+		let m = u32(n)
+		if m==p||m==from { continue }
+		let c = points[m]
+		if turn(a, b, c)*side<=0 { continue }
+		if found!=none() {
+			if side>0 {
+				if in_circle(a, b, best, c)<=0 { continue }
+			} else if in_circle(a, best, b, c)<=0 {
+				continue
+			}
+		}
+		found = m
+		best = c
+	}
+	return found
+}
+
+// The nearest other point, or none() if the point is there with a smaller number too.
+fn nearest(points: [ivec2], count, p: u32) -> u32 {
+	let a = points[p]
+	var found = none()
+	var best = 0
+	for n in 0..int(count) {
+		let m = u32(n)
+		if m==p { continue }
+		let d = points[m]-a
+		if d.x==0&&d.y==0 {
+			if m<p { return none() }
+			continue
+		}
+		let far = d.x*d.x+d.y*d.y
+		if found==none()||far<best {
+			best = far
+			found = m
+		}
+	}
+	return found
+}
+
+// counts: how many triangles, with the top bit if there were more than places or neighbours.
+@compute(64)
+fn fans(@builtin(global_invocation_id) id: uvec3, points: [ivec2], triangles: [uvec2], counts: [u32], params: Params) {
+	let count = params.info.x
+	let most = params.info.y
+	let p = id.x+params.info.z
+	if id.x>=params.info.w||p>=count { return }
+	let start = nearest(points, count, p)
+	var made = u32(0)
+	var over = false
+	var closed = start==none()
+	var side = 1
+	while side>=-1&&!closed {
+		var from = start
+		var steps = 0
+		while steps<MOST {
+			let to = next(points, count, p, from, side)
+			if to==none() { break }
+			if p<from&&p<to {
+				if made<most {
+					triangles[p*most+made] = select(uvec2(to, from), uvec2(from, to), side>0)
+				} else {
+					over = true
+				}
+				made += 1
+			}
+			from = to
+			if side>0&&from==start {
+				closed = true
+				break
+			}
+			steps += 1
+		}
+		if steps==MOST { over = true }
+		side -= 2
+	}
+	counts[p] = min(made, most)|select(u32(0), u32(2147483648), over)
+}

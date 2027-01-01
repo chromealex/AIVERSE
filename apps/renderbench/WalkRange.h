@@ -416,7 +416,7 @@ struct WalkRange {
         particles.setQuality(fx::FxQuality::High);
         auto define = [&](const char* name, const char* json) {
             fx::EffectDef def; std::vector<std::string> errors;
-            if (!fx::parseEffect(Json::parse(json), name, def, errors))
+            if (!fx::parseEffectText(json, name, def, errors))
                 for (const auto& e : errors) std::fprintf(stderr, "range fx %s: %s\n", name, e.c_str());
             return particles.define(name, def);
         };

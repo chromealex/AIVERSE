@@ -1,0 +1,331 @@
+// One tree for its whole life. The skeleton of the grown tree never changes: a plan says when each branch is born, how long it grows,
+// when it dies and how much of it stays, and a view of the plan at one moment how much of each branch is there, its thickness, the place
+// and size of its leaves, and colours. A limb grows by its tip along the way it will have, and breaks from the tip back, so growth and
+// death are continuous and all views of a plan have meshes of one layout. For drawing only: forests of the simulation have rules of
+// their own.
+//
+// GPU-TWIN: exempt. A few hundred branches for each tree whose life is shown.
+use tree_curves
+use tree_mesh
+use trees
+
+const _ORDER: u64 = 0x9e3779b97f4a7c15
+
+value struct LifeBranch {
+	attach: f32 // where on the way of its parent
+	birth, grow: f32 // in time of growth, see Plan.span
+	shed, window, kept: f32 // in time of dying, 0 to 1000, and the share that never falls
+	depth: int
+}
+
+struct Plan {
+	branches: [LifeBranch]
+	leaf_at, order: [f32] // of each tuft its place on its branch, and 0 to 1: those near 1 turn and fall first
+	low: f32 // share of the trunk that a seedling has
+	trunk: f32 // time until the trunk is as high as it gets
+	span: f32 // time until all is grown
+}
+
+// Shares of 1000.
+struct State {
+	grown, cover, aging, dead: int
+}
+
+fn _whole(x: f32) -> f32 = tree_curves.within(x, 0.0, 1.0)
+fn _smooth(x: f32) -> f32 {
+	let u = _whole(x)
+	return u*u*(3.0-2.0*u)
+}
+fn _ease(x: f32) -> f32 {
+	let u = 1.0-_whole(x)
+	return 1.0-u*u
+}
+fn _unit(h: u64) -> f32 = f32(int(h%100000))*0.00001
+
+// Smallest x with f(x) of at least `wanted`, for f that never falls; `high` if there is none.
+fn _reached(f: fn(f32) -> f32, wanted, low, high: f32) -> f32 {
+	if f(low)>=wanted { return low }
+	if f(high)<wanted { return high }
+	var a = low
+	var b = high
+	for _ in 0..40 {
+		let mid = 0.5*(a+b)
+		if f(mid)>=wanted { b = mid } else { a = mid }
+	}
+	return b
+}
+
+fn _along(p: trees.Bough, x, y, z: int) -> f32 {
+	let dx = f64(p.x1)-f64(p.x0)
+	let dy = f64(p.y1)-f64(p.y0)
+	let dz = f64(p.z1)-f64(p.z0)
+	let square = dx*dx+dy*dy+dz*dz
+	if square<=0.0 { return 0.0 }
+	return f32(max(0.0, min(1.0, ((f64(x)-f64(p.x0))*dx+(f64(y)-f64(p.y0))*dy+(f64(z)-f64(p.z0))*dz)/square)))
+}
+
+// Share of a branch that is there at a time of growth, if nothing of it has died.
+fn growth(p: Plan, i: int, time: f32) -> f32 {
+	if i==0 { return p.low+(1.0-p.low)*_ease(time/p.trunk) }
+	let b = p.branches[i]
+	return _ease((time-b.birth)/b.grow)
+}
+
+fn keeps(b: LifeBranch, dead: f32) -> f32 = 1.0-(1.0-b.kept)*_smooth((dead-b.shed)/b.window)
+
+// Nothing for a tree with no trunk or with a branch before its parent.
+fn plan(branches: [trees.Bough], leaves: [trees.Tuft], seed: u64) -> Plan? {
+	let n = len(branches)
+	if n==0||branches[0].parent>=0 { return none }
+	let trunk = LifeBranch { attach: 0.0, birth: 0.0, grow: 1.0, shed: 1000.0, window: 100.0, kept: 1.0, depth: 0 }
+	let p = Plan { branches: array(n, trunk), leaf_at: [], order: [], low: 0.0, trunk: 0.75, span: 0.75 }
+	var lowest: f32 = 1.0
+	for i in 1..n {
+		let b = branches[i]
+		if b.parent<0||b.parent>=i { return none }
+		p.branches[i].attach = _along(branches[b.parent], b.x0, b.y0, b.z0)
+		p.branches[i].depth = p.branches[b.parent].depth+1
+		if b.parent==0 { lowest = min(lowest, p.branches[i].attach) }
+	}
+	// A seedling is the foot of the grown trunk up to its first limbs; then the leader outgrows each later one.
+	p.low = tree_curves.within(lowest+0.06, 0.05, 0.9)
+	for i in 1..n { _born(p, i, branches[i].parent, seed) }
+	_trunk_dies(p, seed)
+	for i in 1..n { _dies(p, i, branches[i].parent, seed) }
+	for leaf in leaves {
+		let on = leaf.branch
+		push(p.leaf_at, on>=0&&on<n ? _along(branches[on], leaf.x, leaf.y, leaf.z) : 0.0)
+		push(p.order, f32(int((long(leaf.bits)&0xffffffff)%1000))*0.001)
+	}
+	return p
+}
+
+// Born once the tip of its parent has gone past the place. Limbs get longer for most of the youth of a tree, twigs are soon grown.
+fn _born(p: Plan, i, parent: int, seed: u64) {
+	let h = trees.mix(seed^u64(i+1)*_ORDER^u64(0x6c1fe0a5))
+	var b = p.branches[i]
+	let after: f32 = parent==0 ? 0.0 : p.branches[parent].birth
+	b.birth = _reached(t => growth(p, parent, t), min(1.0, b.attach+0.03), after, 8.0)+_unit(h)*0.04
+	let more = _unit(h>>20)
+	b.grow = b.depth<=1 ? 0.85+more*0.10 : b.depth==2 ? 0.55+more*0.08 : 0.35+more*0.06
+	p.branches[i] = b
+	p.span = max(p.span, b.birth+b.grow)
+}
+
+// Twigs die first, then side shoots, later the limbs, of which most leave a long stub, and the top of the trunk last.
+fn _trunk_dies(p: Plan, seed: u64) {
+	let h = trees.mix(seed^u64(0x5eed0fdead))
+	var b = p.branches[0]
+	b.shed = 830.0+_unit(h)*60.0
+	b.window = 150.0
+	b.kept = 0.70+_unit(h>>24)*0.14
+	p.branches[0] = b
+}
+
+fn _dies(p: Plan, i, parent: int, seed: u64) {
+	let h = trees.mix(seed^u64(i+1)*u64(0xd1b54a32d192ed03)^u64(0xdeadb00d))
+	let early = _unit(h)
+	let fate = _unit(h>>17)
+	let rest = _unit(h>>34)
+	var b = p.branches[i]
+	if b.depth>=3 {
+		b.shed = 40.0+early*300.0
+		b.window = 140.0
+		b.kept = 0.0
+	} else if b.depth==2 {
+		b.shed = 200.0+early*380.0
+		b.window = 180.0
+		b.kept = fate<0.55 ? 0.0 : 0.15+rest*0.25
+	} else { // low limbs in the shade fall whole
+		b.shed = 470.0+early*330.0
+		b.window = 230.0
+		b.kept = b.attach<p.low+0.12&&fate<0.5 ? 0.0 : fate<0.28 ? 0.12+rest*0.18 : 0.45+rest*0.40
+	}
+	b.shed = min(b.shed, 1000.0-b.window)
+	// It is gone before the break of its parent comes to where it sits, so that nothing hangs in the air.
+	let bearer = p.branches[parent]
+	if bearer.kept<b.attach+0.02 {
+		let passes = _reached(d => 1.0-keeps(bearer, d), 1.0-(b.attach+0.02), 0.0, 1000.0)
+		if b.shed+b.window>passes {
+			b.window = min(b.window, max(20.0, passes))
+			b.shed = max(0.0, passes-b.window)
+		}
+		b.kept = 0.0
+	}
+	p.branches[i] = b
+}
+
+value struct _Tint {
+	r, g, b: f32
+}
+
+fn _tint(r, g, b: f32) -> _Tint = _Tint { r, g, b }
+fn _mix(a, b: _Tint, f: f32) -> _Tint = _tint(a.r+(b.r-a.r)*f, a.g+(b.g-a.g)*f, a.b+(b.b-a.b)*f)
+
+// A colour is a share of the brightest tint of its kind, so that a green leaf can still turn yellow. The host multiplies by these.
+fn _bark_bright() -> _Tint = _tint(2.0, 2.0, 2.0)
+fn _leaf_bright() -> _Tint = _tint(2.6, 1.15, 1.0)
+
+fn _byte(v, bright: f32) -> long = long(int(tree_curves.within(v/bright*255.0+0.5, 0.0, 255.0)))
+fn _packed(c: _Tint, bright: _Tint) -> long = _byte(c.r, bright.r)|_byte(c.g, bright.g)<<8|_byte(c.b, bright.b)<<16|255<<24
+
+// Room for a view.
+fn room(branches, leaves: int) -> tree_mesh.Age {
+	return tree_mesh.Age {
+		visible: array(branches, 0.0), from: array(branches, 0.0), to: array(branches, 0.0), taper: array(branches, 0.0), leaf_at: array(leaves, 0.0),
+		leaf_size: array(leaves, 0.0), bark: array(branches, 0), tint: array(leaves, 0), moss_colour: 0, moss: 0.0
+	}
+}
+
+// Fills `age` with the tree of a plan in a state. The trunk has a taper of 0 while its leader grows.
+fn view(branches: [trees.Bough], leaves: [trees.Tuft], p: Plan, s: State, age: tree_mesh.Age) {
+	let n = len(branches)
+	let youth = f32(s.grown)*0.001
+	let time = youth*p.span
+	let dead = f32(s.dead)
+	let aging = f32(s.aging)*0.001
+	let thick = 0.40+0.60*youth // beside the size of the whole tree
+	let grown: [f32] = array(n, 0.0)
+	let dying: [f32] = array(n, 0.0)
+	for i in 0..n {
+		let b = branches[i]
+		let life = p.branches[i]
+		var g: f32 = s.grown>=1000 ? 1.0 : growth(p, i, time)
+		let left = keeps(life, dead)
+		if b.parent>=0 { // not there while the tip of its parent is not past it
+			let tip = age.visible[b.parent]
+			if tip<1.0 { g *= _whole((tip-life.attach)/0.02) }
+		}
+		grown[i] = g
+		dying[i] = _whole((dead-life.shed)/life.window)
+		age.visible[i] = _whole(g*left)
+		// A broken end is as thick as the wood there, a twig that falls gets thin with its length.
+		let girth = (b.parent<0 ? thick : thick*(0.30+0.70*g))*(life.kept>0.0 ? 1.0 : sqrt(_whole(left)))
+		let root = f32(b.from)*girth
+		let tip = f32(b.to)*girth
+		let broken: f32 = life.kept>0.0 ? _smooth(dying[i]) : 0.0
+		let at_break = root+(tip-root)*age.visible[i]
+		age.from[i] = g>0.0 ? root : 0.0
+		age.to[i] = g>0.0 ? tip+(at_break-tip)*broken : 0.0
+		age.taper[i] = b.parent<0 ? 0.55*broken : 0.95-0.55*broken
+	}
+	_bark(age, p, youth, time, aging, dead)
+	_leaves(age, leaves, p, s, grown, dying)
+}
+
+// Smooth and olive while young, then the brown of the picture, darker when old, and grey where dead.
+fn _bark(age: tree_mesh.Age, p: Plan, youth, time, aging, dead: f32) {
+	let bright = _bark_bright()
+	let all_dead = _whole((dead-300.0)/600.0)
+	let old = _packed(_living(1.0, aging), bright)&0xffffffff
+	for i in 0..len(age.bark) {
+		let life = p.branches[i]
+		let years = i==0 ? youth : _whole((time-life.birth)/(0.55*p.span))
+		let dry = max(all_dead, _whole((dead-max(0.0, life.shed-220.0))/260.0)*_whole(dead/40.0))
+		if years>=1.0&&dry<=0.0 { // most wood of most views
+			age.bark[i] = old
+			continue
+		}
+		age.bark[i] = _packed(_mix(_living(years, aging), _tint(1.30, 1.62, 1.98), _smooth(dry)), bright)&0xffffffff
+	}
+	age.moss_colour = _packed(_tint(0.62, 1.05, 0.48), bright)
+	age.moss = _whole(aging*0.75+dead*0.0004)*_whole(1.2-dead*0.0011+0.3)
+}
+
+fn _living(years, aging: f32) -> _Tint {
+	return _mix(_mix(_tint(0.96, 1.10, 0.86), _tint(1.0, 1.0, 1.0), _smooth(years)), _tint(0.88, 0.86, 0.84), aging)
+}
+
+// Leaves ride on the twig that grows, turn one by one, and are gone before the twig falls.
+// What all leaves of a branch share is worked out for the branch.
+fn _leaves(age: tree_mesh.Age, leaves: [trees.Tuft], p: Plan, s: State, grown, dying: [f32]) {
+	let cover = f32(s.cover)
+	let aging = f32(s.aging)*0.001
+	let bright = _leaf_bright()
+	let summer = _tint(1.0, 1.0, 1.0)
+	let yellow = _tint(2.35, 1.05, 0.32)
+	let brown = _tint(1.45, 0.62, 0.24)
+	let sprouts = map(grown, g => _smooth(g/0.35))
+	let held = map(dying, d => 1.0-_whole(d*4.0))
+	let fading = map(dying, d => _whole(d*3.0))
+	let visible = age.visible
+	let at = age.leaf_at
+	let sizes = age.leaf_size
+	let tints = age.tint
+	let places = p.leaf_at
+	let orders = p.order
+	let fresh = _packed(summer, bright)&0xffffffff
+	let fallen = _packed(_mix(yellow, brown, 1.0), bright)&0xffffffff
+	for l in 0..len(leaves) {
+		let branch = leaves[l].branch
+		let on = branch>=0&&branch<len(grown) ? branch : 0
+		let order = orders[l]
+		at[l] = places[l]*visible[on]
+		let covered = _whole((cover*1.1-order*1000.0)/100.0)
+		sizes[l] = sprouts[on]*covered*held[on]
+		let turned = max(_whole((aging-(1.0-order)*0.55)/0.45), fading[on])
+		if turned<=0.0||turned>=1.0 { // most leaves of most views
+			tints[l] = turned<=0.0 ? fresh : fallen
+			continue
+		}
+		let colour = turned<0.5 ? _mix(summer, yellow, _smooth(turned*2.0)) : _mix(yellow, brown, _smooth(turned*2.0-1.0))
+		tints[l] = _packed(colour, bright)&0xffffffff
+	}
+}
+
+// How bark takes light: strength of its relief, roughness, and shade in its furrows.
+value struct BarkLight {
+	relief, rough, shade: f32
+}
+
+fn bark(s: State) -> BarkLight {
+	let m = f32(s.grown)*0.001
+	let a = f32(s.aging)*0.001
+	let d = f32(s.dead)*0.001
+	return BarkLight { relief: 0.30+0.70*m+0.25*a+0.20*d, rough: min(1.0, 0.72+0.18*m+0.06*a+0.06*d), shade: 0.55+0.45*m }
+}
+
+// Ages to draw a life from: close to each other where a tree changes fast, in its youth and its death. `lifespan` 0 is unknown.
+fn key_ages(grown_at, lifespan: u64, last: f32, count: int) -> [f32] {
+	let mature = f32(max(u64(1), grown_at))
+	let life = lifespan>0 ? f32(lifespan) : mature*4.0
+	let top = min(mature, last)
+	let fade = min(max(life*0.72, mature), last)
+	let growing = count*45/100
+	let still = max(2, count/10)
+	let dying = count-growing-still
+	let first = min(mature*0.02, last)
+	let out: [f32] = []
+	for i in 0..growing {
+		let f = f32(i)/f32(growing)
+		push(out, first+(top-first)*f*(0.35+0.65*f))
+	}
+	for i in 0..still { push(out, top+(fade-top)*f32(i)/f32(still)) }
+	for i in 0..dying { push(out, fade+(last-fade)*f32(i)/f32(max(1, dying-1))) }
+	for i in 1..count { out[i] = max(out[i], out[i-1]+0.001) }
+	return out
+}
+
+test "a grown tree is whole, a dead one falls from the tips, and nothing hangs in the air" {
+	let wood = [
+		trees.Bough { x0: 0, y0: 0, z0: 0, x1: 0, y1: 1000, z1: 0, from: 30, to: 5, parent: -1 },
+		trees.Bough { x0: 0, y0: 500, z0: 0, x1: 300, y1: 700, z1: 0, from: 10, to: 3, parent: 0 },
+		trees.Bough { x0: 150, y0: 600, z0: 0, x1: 200, y1: 800, z1: 0, from: 3, to: 1, parent: 1 }
+	]
+	let leaves: [trees.Tuft] = []
+	if let p = plan(wood, leaves, 7) {
+		assert p.branches[2].depth==2
+		let whole = room(3, 0)
+		view(wood, leaves, p, State { grown: 1000, cover: 1000, aging: 0, dead: 0 }, whole)
+		let ones: [f32] = [1.0, 1.0, 1.0]
+		let thick: [f32] = [30.0, 10.0, 3.0]
+		for i in 0..3 { assert whole.visible[i]==ones[i]&&whole.from[i]==thick[i] }
+		for dead in 0..21 {
+			let v = room(3, 0)
+			view(wood, leaves, p, State { grown: 1000, cover: 0, aging: 1000, dead: dead*50 }, v)
+			assert v.visible[2]==0.0||v.visible[1]>=p.branches[2].attach
+		}
+	}
+	assert plan([], leaves, 7)==none
+	assert key_ages(100, 400, 500.0, 44)[43]==500.0
+}

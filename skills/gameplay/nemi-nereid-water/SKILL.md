@@ -16,9 +16,9 @@ add the adapter to the shared subsystem; record a real capability gap before any
 custom fallback. Do not fake waves, flow, foam or buoyancy in project scripts.
 Sky stays with PRISMA, climate with PHYSIS, VFX with SpectraFX; compose owners.
 
-Planets: the sea of cube-sphere bodies draws with NEREID's wave model from `engine/render/NereidWaveShaders.h`
+Planets: the sea of cube-sphere bodies draws with NEREID's wave model from `engine/render/shaders/nereid_waves.fdg`
 (shared with plane water; `nereidSphereNormal` / `nereidSpherePatch` / `nereidSphereFoam` sample it triplanar),
-colour by depth and coast foam (`engine/view/game/GamePlanetShaders.h` only calls them). Water bodies on spheres:
+colour by depth and coast foam (`engine/render/shaders/planet.fdg` only calls them). Water bodies on spheres:
 `"engine/world/nereid/NereidSphereWater.h"` (`WaterSphereComponent` shells, `sampleSphereWater`,
 `addSphereWaterSamplingSystem` / `addSphereWaterBuoyancySystem`, `registerNereidSphereWaterPersistence`; radial depth
 and up, a current about an axis, optional `WaterSphereWavesComponent` swell, `waterSphereFromJson` / `spawnWaterSpheres`;
@@ -96,7 +96,7 @@ uses independent Auto/ForceOn/ForceOff acceptance through
 pending. See `docs/nereid/ocean-lod.md`.
 
 **Implementation status:** the current GLES Low tiled-ring candidate in
-`engine/render/NereidWaveShaders.h`, `Shaders.h` and `Renderer3D.cpp` is
+`engine/render/shaders/nereid_waves.fdg`, `lit.fdg` and `Renderer3D.cpp` is
 still an experimental shader; `NEMI_NEREID_WAVE_LOD=1` forces it for A/B; its
 `nereidWaveLodProgramActive` telemetry reports actual program eligibility.
 Startup Auto/Force On/Force Off selection is now implemented in
@@ -439,7 +439,7 @@ keys, limits and files: `docs/nereid/spectral-sea.md`. `WorldScene` and `GameVie
 instead of the wave mesh; other bodies keep theirs. A native world without procedural terrain gives ground heights by
 `WorldScene::setNereidSeaBed`. Presentation only: buoyancy rides `WaterWaveComponent`, never `NereidSeaScene::heightAt`.
 Do not add a second fog or underwater filter for that body: it draws its own water before the eye. Extend the shared shaders in
-`engine/render/NereidSea.h`, one GLSL body for every backend (`PortableShader.h`); never fork them in a game.
+`engine/render/NereidSea.h`, one Fledge text for every backend (`engine/render/shaders/sea_*.fdg`); never fork them in a game.
 
 ## Stage 26/27 — ocean tile waves and universal waterfalls
 
@@ -886,6 +886,6 @@ not final beauty screenshots.
 Host-owned `NereidWaterGovernor` and `NereidWaterTransition` consume ordered CPU/GPU evidence, not simulation ticks. Renderbench `nereidGovernorFps` (15–240, default off) opts in. `nereidDiscGeomorph`, `nereidDiscGpuGeomorph`, `nereidOceanFollowCamera`, `nereidReflectionFade`, `nereidReflectionDual` (Metal candidate) and `nereidReflectionDualMaxMiB` are experimental, not automatic production approvals. Do not equate scripted transition success with a physical FPS gain. Use `--nereid-governor-validation fade|dual` only for frozen baseline acceptance; the ordinary measured host path must separately submit real timing evidence. See [handoff](../../../docs/agent-handoffs/nereid-governor-hdr-parity-2026-12-05.md).
 
 ## SPATIUM Stage 15 — finite water BVH
-`Bvh<N,Id,Width>::visitOverlapping/visitPoint` in engine/spatial/Bvh.h provides allocation-free, tree-order callbacks for exact inclusive integer bounds; existing query/queryPoint still return sorted IDs. Do not use the visitor for order-sensitive reductions without explicit ordering. No mutation during traversal.
+The index of water bodies asks `spatial::BoxIndex` (`engine/spatial/BoxIndex.h`, `engine/fledge/box_search.fdg`): ids come in ascending order.
 NEREID WaterQueryIndex replaces its private finite-water tree with shared Bvh2D<uint64_t>, leaf size four, raw Fixed X/Z bounds and generation-safe packed Entity IDs. Infinite ocean list, admission, geometry AABB margins, exact coverage, graded priority/surface/entity reduction, confluence/cascade/obstruction/flood postprocessing and read-phase lifetime remain unchanged. No persisted cache or timing-driven simulation route; rebuild each read phase after changes/rollback. This migration retains existing footprint-bound policy rather than changing numerical geometry or adding sphere-water indexing. Existing adaptive water policy is unchanged.
 Standalone exact BVH visitor fixture passed GCC/Clang and ASan/UBSan (2538 query scenarios across BVH2/4/8 including refit and extreme coordinates). NEREID native overlap/tie/rebuild test extended; actual native NEREID sampling, host replay and save/load NOT RUN (checkout DNS blocked). Spatial package 0.11.0.

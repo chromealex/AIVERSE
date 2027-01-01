@@ -1,0 +1,567 @@
+// The player of the machine in a fight: what to press with a blade and with a gun (nemilib/bots/ActionBotCommon.h, MeleeBot.h, RangedBot.h).
+// It gives what a controller of a player would give; the rules of the fight decide what comes of it.
+use chances
+use combat
+use feeds
+use real
+use shots
+use space
+
+const FAR = 100000 // metres
+const LARGEST = 1000 // metres
+const MOST_SEEN = 1024
+const _TICK = 0xFFFFFFFF
+
+// Whom it sees: the structs of C++ as they lie, SEEN words each, of which the places, speeds, the yaw and the reach are numbers of the simulation.
+const SEEN = 16
+const ID = 0
+const TEAM = 1
+const PLACE = 2
+const MOVES = 5
+const YAW = 8
+const LOOKS = 9 // 8 bits each: is in sight, guards, is open to a blow
+const HEALTH = 10 // thousandths
+const BLOW = 11 // or 0
+const WHEN = 12 // 32 bits each: since when, how long it winds up
+const LASTS = 13 // 32 bits
+const REACH = 14
+const HEAVY = 15 // 8 bits: no guard stops it
+
+fn _bit(word: long, i: int) -> bool = (word>>8*i&255)!=0
+
+fn _in[T: real.Real](n: [T], at: int, most: long) -> bool = shots.bounded(_three(n, at), most)
+fn _three[T](n: [T], at: int) -> space.Three[T] = space.Three { x: n[at], y: n[at+1], z: n[at+2] }
+
+fn sound_blow[T: real.Real](w: [long], n: [T], at: int) -> bool {
+	let reach = n[at+REACH]
+	let lasts = w[at+LASTS]&_TICK
+	if w[at+BLOW]<0||(w[at+WHEN]>>32&_TICK)>3600||lasts>3600||!combat.between(reach, 0, LARGEST) { return false }
+	return w[at+BLOW]!=0||w[at+WHEN]==0&&lasts==0
+}
+
+fn sound_one[T: real.Real](w: [long], n: [T], at: int) -> bool =
+	w[at+ID]>0&&w[at+TEAM]>=0&&_in(n, at+PLACE, FAR)&&_in(n, at+MOVES, LARGEST)&&combat.between(n[at+YAW], -1, 1)&&w[at+HEALTH]>=0&&w[at+HEALTH]<=1000&&sound_blow(w, n, at)
+
+// No two of `list` have the same id.
+fn _different(list: [long], step: int) -> bool {
+	var most: long = 0
+	var i = 0
+	while i<len(list) {
+		let id = list[i]
+		if id<=most {
+			var k = 0
+			if i>64*step { return combat.distinct(list, step, len(list)/step) }
+			while k<i {
+				if list[k]==id { return false }
+				k += step
+			}
+		}
+		most = max(most, id)
+		i += step
+	}
+	return true
+}
+
+fn sound_seen[T: real.Real](w: [long], n: [T]) -> bool {
+	if len(w)>MOST_SEEN*SEEN { return false }
+	var at = 0
+	while at<len(w) {
+		if !sound_one(w, n, at) { return false }
+		at += SEEN
+	}
+	return _different(w, SEEN)
+}
+
+// Where whom to fight is in the list: `prefer` as long as it is in sight, else the nearest; -1 for nobody.
+fn target[T: real.Real](from: space.Three[T], me, team: long, w: [long], n: [T], prefer: long) -> int {
+	var best = -1
+	var near = from.x
+	var at = 0
+	while at<len(w) {
+		if _bit(w[at+LOOKS], 0)&&w[at+ID]!=me&&(team==0||w[at+TEAM]!=team) {
+			if w[at+ID]==prefer { return at }
+			let way = space.gap(_three(n, at+PLACE), from)
+			let d = space.dot(way, way)
+			if best<0||d<near||d==near&&w[at+ID]<w[best+ID] {
+				best = at
+				near = d
+			}
+		}
+		at += SEEN
+	}
+	return best
+}
+
+// How good it is: ticks until it reacts, ticks between decisions, chance in thousandths to misread a blow; how far it aims beside.
+fn sound_skill[T: real.Real](reacts, decides, misreads: long, beside: T) -> bool =
+	reacts<=3600&&decides>=1&&decides<=3600&&misreads>=0&&misreads<=1000&&real.in_range(beside, real.whole(beside, 0), real.ratio(beside, 1, 8))
+
+// Draws only if both can happen.
+fn _chance(dice: [long], milli: long) -> bool = milli>=1000||milli>0&&chances.below(dice, 1000)<milli
+
+fn _beside[T: real.Real](dice: [long], most: T) -> T {
+	if !(real.whole(most, 0)<most) { return real.whole(most, 0) }
+	let steps = real.steps(most)
+	return real.from_steps(most, chances.below(dice, 2*steps+1&_TICK)-steps)
+}
+
+fn _unit[T: real.Real](v: real.Flat[T]) -> real.Flat[T] {
+	let l = real.root(real.dot(v, v))
+	return real.whole(l, 0)<l ? real.Flat { x: v.x/l, y: v.y/l } : real.Flat { x: real.whole(l, 0), y: real.whole(l, 0) }
+}
+
+fn _right[T: real.Real](v: real.Flat[T]) -> real.Flat[T] = real.Flat { x: v.y, y: real.opposite(v.x) }
+fn _back[T: real.Real](v: real.Flat[T]) -> real.Flat[T] = real.Flat { x: real.opposite(v.x), y: real.opposite(v.y) }
+fn _still[T: real.Real](v: real.Flat[T]) -> bool = v.x==real.whole(v.x, 0)&&v.y==real.whole(v.x, 0)
+
+fn _towards[T: real.Real](from, to: space.Three[T], otherwise: T) -> T {
+	let d = space.gap(to, from)
+	let zero = real.whole(d.x, 0)
+	return d.x==zero&&d.z==zero ? otherwise : real.bearing(d.x, d.z)
+}
+
+fn _side[T: real.Real](like: T, tick, every: long) -> T = real.whole(like, every!=0&&tick/every%2!=0 ? -1 : 1)
+
+// ---- With a blade. Its settings and itself, in words:
+const OPENS = 0 // the blow it starts with
+const STRAFES = 1 // ticks between changes of the side, or 0
+const DODGES = 2 // chance in thousandths of a dodge where a guard would do too
+const COMMITS = 3 // chance in thousandths of each tick to use an opening
+const MAY = 4 // 1 to dodge, 2 to guard, 4 to lock on, 8 to go on with a string, 16 to respect a guard
+const REACTS = 5
+const DECIDES = 6
+const MISREADS = 7
+const DODGE = 8 // how long, safe from, safe to, rest: combat.sound_dodge
+const PARRY = 12 // ticks of a parry, ticks until the next one
+const ME = 14 // id, team
+const STRIKES = 16 // blow now, blow that waits, since when
+const HOLDS = 19 // whom it is locked on
+const STUNNED = 20 // until when
+const ROLLS = 21 // since when it dodges, when it may again, 1 for has ever dodged
+const KEEPS = 24 // what it remembers, in this order:
+const WHOM = 24
+const SWING = 25 // the blow of the other that it watches, or 0
+const NOTICED = 26
+const SWUNG = 27 // since when that blow
+const DECIDED_AT = 28
+const LAST = 29
+const MOVE = 30
+const DEFENCE = 31
+const HAS_READ = 32
+const DECIDED = 33
+const BEGUN = 34
+const DOES = 35 // out: the blow to start or 0
+
+// Numbers: least and most distance, how near to strike, how far it aims beside, half the arc of the guard, place, yaw; then out: move, yaw, way to dodge.
+const _LEAST = 0
+const _MOST = 1
+const _STRIKE = 2
+const _BESIDE = 3
+const _ARC = 4
+const _PLACE = 5
+const _YAW = 8
+const _OUT = 9
+
+const HOLD = 0
+const NEARER = 1
+const AWAY = 2
+const AROUND = 3
+
+const NOTHING = 0
+const ROLL = 1
+const GUARD = 2
+const IGNORE = 3
+const RETREAT = 4
+
+fn sound_blade[T: real.Real](w: [long], r: [T]) -> bool {
+	let zero = real.whole(r[0], 0)
+	let far = real.whole(r[0], FAR)
+	if !real.at_most(zero, r[_LEAST])||!real.in_range(r[_MOST], r[_LEAST], far)||!(zero<r[_STRIKE])||far<r[_STRIKE]||w[OPENS]<=0||w[STRAFES]>36000 { return false }
+	return w[DODGES]>=0&&w[DODGES]<=1000&&w[COMMITS]>=0&&w[COMMITS]<=1000&&sound_skill(w[REACTS], w[DECIDES], w[MISREADS], r[_BESIDE])
+}
+
+// What it remembers, from the word `at`.
+fn sound_memory(w: [long], at: int) -> bool {
+	let k = at-KEEPS
+	if w[k+MOVE]>AROUND||w[k+DEFENCE]>RETREAT||w[k+WHOM]<0||w[k+SWING]<0 { return false }
+	if w[k+BEGUN]==0 {
+		for i in 0..BEGUN-KEEPS { if w[at+i]!=0 { return false } }
+		return true
+	}
+	if w[k+NOTICED]>w[k+LAST]||w[k+DECIDED_AT]>w[k+LAST]||w[k+SWUNG]>w[k+LAST]||w[k+WHOM]==0&&w[k+SWING]!=0 { return false }
+	return w[k+SWING]!=0||w[k+SWUNG]==0&&w[k+HAS_READ]==0&&w[k+DEFENCE]==NOTHING
+}
+
+fn _blow_at(b: [long], id: long) -> int {
+	var low = 0
+	var high = int(b[0])
+	while low<high {
+		let middle = (low+high)/2
+		if b[1+combat.BLOW*middle]<id { low = middle+1 } else { high = middle }
+	}
+	let at = 1+combat.BLOW*low
+	return low<int(b[0])&&b[at]==id ? at : -1
+}
+
+fn _phase(b: [long], at: int, since, tick: long) -> int {
+	if at<0||tick<since { return combat.IDLE }
+	let age = tick-since
+	if age<b[at+combat.WIND] { return combat.WINDUP }
+	if age<b[at+combat.WIND]+b[at+combat.ACTS] { return combat.ACTIVE }
+	return age<b[at+combat.WIND]+b[at+combat.ACTS]+b[at+combat.RECOVERS] ? combat.RECOVERY : combat.IDLE
+}
+
+fn _sound_fight[T: real.Real](w: [long], r: [T], b: [long], known: bool, seen: [long], n: [T], tick: long) -> bool {
+	if !sound_blade(w, r)||!known&&!combat.sound_blows(b)||_blow_at(b, w[OPENS])<0 { return false }
+	let d = DODGE
+	if w[d]<=0||w[d]>3600||w[d+1]>w[d+2]||w[d+2]>w[d]||w[d+3]>36000||r[_ARC]<real.whole(r[0], 0)||real.ratio(r[0], 1, 2)<r[_ARC]||w[PARRY]>3600||w[PARRY+1]>36000 { return false }
+	if !sound_memory(w, KEEPS)||w[ME]<=0||w[ME+1]<0||!combat.sound_pose(r, _PLACE)||w[STRIKES]!=0&&_blow_at(b, w[STRIKES])<0||!sound_seen(seen, n)||w[BEGUN]!=0&&tick<=w[LAST] { return false }
+	var at = 0
+	while at<len(seen) {
+		if seen[at+BLOW]!=0&&(seen[at+WHEN]&_TICK)>tick { return false }
+		at += SEEN
+	}
+	return true
+}
+
+fn _forget(w: [long]) {
+	w[SWING] = 0
+	w[SWUNG] = 0
+	w[HAS_READ] = 0
+	w[DEFENCE] = NOTHING
+}
+
+fn _go[T](r: [T], at: int, v: real.Flat[T]) {
+	r[at] = v.x
+	r[at+1] = v.y
+}
+
+// One tick. Gives 1 to dodge, 2 to hold the guard, 4 to change the lock; -1 if something is wrong, and then nothing has changed.
+// `b`: blows as for combat.strike. `met`: whom the blow now has hit, rising.
+fn blade[T: real.Real](w: [long], r: [T], b: [long], known: bool, met, seen: [long], n: [T], tick: long, dice: [long]) -> int {
+	if !_sound_fight(w, r, b, known, seen, n, tick) { return -1 }
+	let zero = real.whole(r[0], 0)
+	let half = real.ratio(zero, 1, 2)
+	w[BEGUN] = 1
+	w[LAST] = tick
+	w[DOES] = 0
+	let stands = real.Flat { x: zero, y: zero }
+	_go(r, _OUT+3, stands)
+	_go(r, _OUT, stands)
+	r[_OUT+2] = r[_YAW]
+	let me = _three(r, _PLACE)
+	let t = target(me, w[ME], w[ME+1], seen, n, w[HOLDS]!=0 ? w[HOLDS] : w[WHOM])
+	if t<0 {
+		w[WHOM] = 0
+		_forget(w)
+		w[MOVE] = HOLD
+		return 0
+	}
+	if seen[t+ID]!=w[WHOM] {
+		w[WHOM] = seen[t+ID]
+		w[NOTICED] = tick
+		_forget(w)
+		w[DECIDED] = 0
+	}
+	let there = _three(n, t+PLACE)
+	let flat = real.Flat { x: there.x-me.x, y: there.z-me.z }
+	let distance = real.root(real.dot(flat, flat))
+	var toward = _unit(flat)
+	if _still(toward) { toward = real.Flat { x: real.sine(r[_YAW]), y: real.cosine(r[_YAW]) } }
+	let away = _back(toward)
+	let side = _side(zero, tick, w[STRAFES])
+	let around = real.scaled(_right(toward), side)
+	r[_OUT+2] = _towards(me, there, r[_YAW])
+	let reacted = tick-w[NOTICED]>=w[REACTS]
+	let stunned = tick<w[STUNNED]
+	let rolling = w[ROLLS+2]!=0&&tick>=w[ROLLS]&&tick-w[ROLLS]<w[DODGE]
+	let blow = _blow_at(b, w[STRIKES])
+	let phase = _phase(b, blow, w[STRIKES+2], tick)
+	let may = w[MAY]
+
+	// The blow of the other: a new one has to be read again, as soon as it could react.
+	let swing = seen[t+BLOW]
+	let since = seen[t+WHEN]&_TICK
+	if swing==0 { _forget(w) }
+	else if swing!=w[SWING]||since!=w[SWUNG] {
+		_forget(w)
+		w[SWING] = swing
+		w[SWUNG] = since
+	}
+	let lands = since+(seen[t+WHEN]>>32&_TICK)
+	let over = lands+(seen[t+LASTS]&_TICK)
+	if swing!=0&&w[HAS_READ]==0&&tick>=since+w[REACTS]&&tick<over&&!(n[t+REACH]<distance) {
+		w[HAS_READ] = 1
+		let rolls = (may&1)!=0&&(w[ROLLS+2]==0||tick>=w[ROLLS+1])&&!rolling
+		let guards = (may&2)!=0&&!_bit(seen[t+HEAVY], 0)
+		if _chance(dice, w[MISREADS]) { w[DEFENCE] = IGNORE }
+		else if rolls&&guards { w[DEFENCE] = _chance(dice, w[DODGES]) ? ROLL : GUARD }
+		else { w[DEFENCE] = rolls ? ROLL : guards ? GUARD : RETREAT }
+	}
+	var does = 0
+	let defends = swing!=0&&w[HAS_READ]!=0&&tick<over&&!stunned&&w[DEFENCE]!=NOTHING&&w[DEFENCE]!=IGNORE
+	if defends&&phase==combat.IDLE {
+		if w[DEFENCE]==ROLL {
+			// So that the safe part covers the first ticks in which the blow hits; at once if it was read late.
+			let has = w[ROLLS+2]!=0&&w[ROLLS]>=since
+			if !has&&!rolling&&tick>=max(lands-w[DODGE+1], 0) {
+				does = 1
+				_go(r, _OUT+3, _unit(real.plus(around, away)))
+			}
+		} else if w[DEFENCE]==GUARD {
+			if tick>=max(lands-w[PARRY]/2, 0) { does = 2 } // the parry lies around the first tick in which the blow hits
+		} else { _go(r, _OUT, away) }
+	}
+
+	if !defends&&reacted&&!stunned&&!rolling&&w[STRIKES+1]==0 {
+		if phase==combat.IDLE {
+			let open = _bit(seen[t+LOOKS], 2)
+			if !(r[_STRIKE]<distance)&&(open||((may&16)==0||!_bit(seen[t+LOOKS], 1))&&_chance(dice, w[COMMITS])) { w[DOES] = w[OPENS] }
+		} else if (may&8)!=0&&phase!=combat.WINDUP&&b[blow+combat.COMBOS]<b[blow+combat.COMBOS_END] {
+			if tick-w[STRIKES+2]+b[blow+combat.BUFFER]>=b[blow+combat.CANCEL_FROM]&&_has(met, seen[t+ID]) { w[DOES] = b[int(b[blow+combat.COMBOS])] }
+		}
+	}
+	if !defends {
+		if w[DECIDED]==0||tick-w[DECIDED_AT]>=w[DECIDES] {
+			w[DECIDED] = 1
+			w[DECIDED_AT] = tick
+			let band = w[STRAFES]!=0 ? AROUND : HOLD
+			w[MOVE] = !reacted ? HOLD : r[_MOST]<distance ? NEARER : distance<r[_LEAST] ? AWAY : band
+		}
+		if phase==combat.IDLE&&!stunned&&w[DOES]==0 {
+			if w[MOVE]==NEARER { _go(r, _OUT, toward) }
+			else if w[MOVE]==AWAY { _go(r, _OUT, away) }
+			else if w[MOVE]==AROUND { _go(r, _OUT, r[_STRIKE]<distance ? _unit(real.plus(around, real.scaled(toward, half))) : around) }
+		}
+	}
+	return does+((may&4)!=0&&reacted&&w[HOLDS]!=seen[t+ID] ? 4 : 0)
+}
+
+fn _has(list: [long], id: long) -> bool {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&list[low]==id
+}
+
+// ---- With a gun. Its settings and itself, in words:
+const GUN_RELOADS = 0 // thousandths of a full magazine below which it reloads when nobody is there
+const GUN_STEADIES = 1 // how much of the recoil it holds against, in thousandths
+const GUN_STOPS = 2 // heat at which it stops, thousandths
+const GUN_GOES_ON = 3 // heat at which it goes on, thousandths
+const GUN_HIDES = 4 // health below which it looks for cover, thousandths
+const GUN_WAY = 5 // what a metre to a cover costs
+const GUN_STRAFES = 6
+const GUN_REACTS = 7
+const GUN_DECIDES = 8
+const GUN_MISREADS = 9
+const GUN_TRIES = 10 // shots.sound_aim
+const GUN_HIGH = 11
+const GUN_ME = 12 // id, team
+const GUN_HEALTH = 14
+const GUN_STORE = 15 // rounds that are not in the weapon
+const GUN_KEEPS = 16 // what it remembers, in this order:
+const GUN_WHOM = 16
+const GUN_COVER = 17 // or 0
+const GUN_NOTICED = 18
+const GUN_DECIDED_AT = 19
+const GUN_LAST = 20
+const GUN_DOES = 21
+const GUN_COOLS = 22
+const GUN_DECIDED = 23
+const GUN_BEGUN = 24
+
+// Numbers: least, best and most distance, speed and gravity of a round or 0, how close the times of an aim have to be, turn in a tick, how far beside it
+// still fires, recoil with which it still fires, how far it aims beside; itself: place, eye, yaw, pitch, recoil; how far beside it aims now;
+// then out: move, yaw, pitch.
+const _G_LEAST = 0
+const _G_BEST = 1
+const _G_MOST = 2
+const _G_SPEED = 3
+const _G_GRAVITY = 4
+const _G_ENOUGH = 5
+const _G_TURN = 6
+const _G_FIRES = 7
+const _G_KICKS = 8
+const _G_BESIDE = 9
+const _G_PLACE = 10
+const _G_EYE = 13
+const _G_YAW = 16
+const _G_PITCH = 17
+const _G_RECOIL = 18
+const _G_ERROR = 20
+const _G_OUT = 22
+
+const IDLE = 0
+const ENGAGE = 1
+const RELOAD = 2
+const COOL = 3
+const COVER = 4
+
+// Covers: the structs of C++, SPOT words each: id, place, how well it hides in thousandths, 8 bits for can be reached.
+const SPOT = 6
+
+fn _milli(v: long) -> bool = v>=0&&v<=1000
+fn _most[T: real.Real](v: T, n, d: long) -> bool = real.in_range(v, real.whole(v, 0), real.ratio(v, n, d))
+
+fn sound_gun[T: real.Real](w: [long], r: [T]) -> bool {
+	let zero = real.whole(r[0], 0)
+	if !real.at_most(zero, r[_G_LEAST])||!real.at_most(r[_G_LEAST], r[_G_BEST])||!real.in_range(r[_G_MOST], r[_G_BEST], real.whole(zero, FAR)) { return false }
+	if !(r[_G_SPEED]==zero)&&!real.in_range(r[_G_SPEED], real.ratio(zero, 1, 16), real.whole(zero, 1000))||!_most(r[_G_GRAVITY], 1000, 1)||!shots.sound_aim(w[GUN_TRIES], r[_G_ENOUGH]) { return false }
+	if !(zero<r[_G_TURN])||!_most(r[_G_TURN], 1, 2)||!_most(r[_G_FIRES], 1, 8)||!_most(r[_G_KICKS], 1, 4)||!_milli(w[GUN_STEADIES])||!_milli(w[GUN_RELOADS]) { return false }
+	if !_milli(w[GUN_STOPS])||!_milli(w[GUN_GOES_ON])||w[GUN_GOES_ON]>w[GUN_STOPS]||!_milli(w[GUN_HIDES])||w[GUN_WAY]<0||w[GUN_WAY]>1000000||w[GUN_STRAFES]>36000 { return false }
+	return sound_skill(w[GUN_REACTS], w[GUN_DECIDES], w[GUN_MISREADS], r[_G_BESIDE])
+}
+
+// What it remembers, from the word `at` and the number `n`.
+fn sound_gun_memory[T: real.Real](w: [long], at: int, r: [T], n: int) -> bool {
+	let k = at-GUN_KEEPS
+	let zero = real.whole(r[n], 0)
+	if w[k+GUN_DOES]>COVER||w[k+GUN_WHOM]<0||w[k+GUN_COVER]<0||!_most(real.size(r[n]), 1, 8)||!_most(real.size(r[n+1]), 1, 8) { return false }
+	if w[k+GUN_BEGUN]!=0 { return w[k+GUN_NOTICED]<=w[k+GUN_LAST]&&w[k+GUN_DECIDED_AT]<=w[k+GUN_LAST] }
+	for i in 0..GUN_BEGUN-GUN_KEEPS { if w[at+i]!=0 { return false } }
+	return r[n]==zero&&r[n+1]==zero
+}
+
+fn sound_shooter[T: real.Real](id, team, health: long, r: [T], at: int) -> bool =
+	id>0&&team>=0&&_in(r, at, FAR)&&_in(r, at+3, FAR)&&combat.between(r[at+6], -1, 1)&&_most(real.size(r[at+7]), 1, 4)&&_most(real.size(r[at+8]), 1, 4)&&_most(real.size(r[at+9]), 1, 4)&&_milli(health)
+
+fn sound_covers[T: real.Real](spots: [long], places: [T]) -> bool {
+	if len(spots)>MOST_SEEN*SPOT { return false }
+	var at = 0
+	while at<len(spots) {
+		if spots[at]<=0||!_in(places, at+1, FAR)||!_milli(spots[at+4]) { return false }
+		at += SPOT
+	}
+	return _different(spots, SPOT)
+}
+
+fn _hides(spots: [long], at: int) -> bool = _bit(spots[at+5], 0)&&spots[at+4]>0
+
+// Where the best cover is in the list: how well it hides less the way there; -1 for none.
+fn cover[T: real.Real](costs: long, from: space.Three[T], spots: [long], places: [T]) -> int {
+	var best = -1
+	var top: long = 0
+	var at = 0
+	while at<len(spots) {
+		if _hides(spots, at) {
+			let way = space.gap(_three(places, at+1), from)
+			let points = spots[at+4]-real.cut(real.times(real.root(space.dot(way, way)), costs))
+			if best<0||spots[best]==0||points>top||points==top&&spots[at]<spots[best] {
+				best = at
+				top = points
+			}
+		}
+		at += SPOT
+	}
+	return best
+}
+
+// One tick. `c` and `s`: rules and state of the weapon as for feeds.feed. Gives 1 to fire, 2 to reload; -1 if something is wrong, and then nothing has
+// changed.
+fn gun[T: real.Real](w: [long], r: [T], c, s: [u32], seen: [long], n: [T], spots: [long], places: [T], tick: long, dice: [long]) -> int {
+	if !sound_gun(w, r)||!feeds.fits(c, s)||!sound_gun_memory(w, GUN_KEEPS, r, _G_ERROR)||!sound_shooter(w[GUN_ME], w[GUN_ME+1], w[GUN_HEALTH], r, _G_PLACE) { return -1 }
+	if !sound_seen(seen, n)||!sound_covers(spots, places)||w[GUN_BEGUN]!=0&&tick<=w[GUN_LAST] { return -1 }
+	let zero = real.whole(r[0], 0)
+	let me = _three(r, _G_PLACE)
+	w[GUN_BEGUN] = 1
+	w[GUN_LAST] = tick
+	_go(r, _G_OUT, real.Flat { x: zero, y: zero })
+	r[_G_OUT+2] = r[_G_YAW]
+	r[_G_OUT+3] = r[_G_PITCH]
+	let t = target(me, w[GUN_ME], w[GUN_ME+1], seen, n, w[GUN_WHOM])
+	let whom = t<0 ? 0 : seen[t+ID]
+	if whom!=w[GUN_WHOM] {
+		w[GUN_WHOM] = whom
+		w[GUN_NOTICED] = tick
+	}
+	let reacted = t>=0&&tick-w[GUN_NOTICED]>=w[GUN_REACTS]
+	let due = w[GUN_DECIDED]==0||tick-w[GUN_DECIDED_AT]>=w[GUN_DECIDES]
+	if due {
+		w[GUN_DECIDED] = 1
+		w[GUN_DECIDED_AT] = tick
+		r[_G_ERROR] = _beside(dice, r[_G_BESIDE])
+		r[_G_ERROR+1] = _beside(dice, r[_G_BESIDE])
+	}
+	let phase = s[feeds.PHASE]&255
+	let kind = c[feeds.KIND]&255
+	let loads = kind==0||kind==2
+	if c[feeds.HEATS]==0 { w[GUN_COOLS] = 0 }
+	else if phase==2||s[feeds.HEAT]*1000>=c[feeds.HOT]*w[GUN_STOPS] { w[GUN_COOLS] = 1 }
+	else if s[feeds.HEAT]*1000<=c[feeds.HOT]*w[GUN_GOES_ON] { w[GUN_COOLS] = 0 }
+	let per = c[feeds.PER_SHOT]
+	let loaded = s[feeds.LOADED]
+	let has = loads ? loaded>=per : kind!=1||w[GUN_STORE]>=per
+	let wants = loads&&phase==0&&loaded<c[feeds.HOLDS]&&w[GUN_STORE]>0&&(loaded<per||t<0&&loaded*1000<c[feeds.HOLDS]*w[GUN_RELOADS])
+	var spot = -1
+	if t>=0&&(w[GUN_HEALTH]<w[GUN_HIDES]||phase==1||wants||w[GUN_COOLS]!=0) {
+		if !due&&w[GUN_COVER]!=0 {
+			var at = 0
+			while at<len(spots) {
+				if spots[at]==w[GUN_COVER]&&_hides(spots, at) { spot = at }
+				at += SPOT
+			}
+		}
+		if spot<0 { spot = cover(w[GUN_WAY], me, spots, places) }
+		w[GUN_COVER] = spot<0 ? 0 : spots[spot]
+	} else { w[GUN_COVER] = 0 }
+
+	var distance = zero
+	if t>=0 {
+		let flat = real.Flat { x: n[t+PLACE]-me.x, y: n[t+PLACE+2]-me.z }
+		distance = real.root(real.dot(flat, flat))
+		if spot<0&&reacted {
+			let toward = _unit(flat)
+			if !_still(toward) {
+				if r[_G_BEST]<distance { _go(r, _G_OUT, toward) }
+				else if distance<r[_G_LEAST] { _go(r, _G_OUT, _back(toward)) }
+				else if w[GUN_STRAFES]!=0 { _go(r, _G_OUT, real.scaled(_right(toward), _side(zero, tick, w[GUN_STRAFES]))) }
+			}
+		}
+	}
+	if spot>=0 {
+		let way = real.Flat { x: places[spot+1]-me.x, y: places[spot+3]-me.z }
+		if real.ratio(zero, 1, 2)<real.root(real.dot(way, way)) { _go(r, _G_OUT, _unit(way)) }
+	}
+	var fires = false
+	if reacted {
+		let lined = _aim(w, r, _three(n, t+PLACE), _three(n, t+MOVES))
+		let steady = !(r[_G_KICKS]<real.size(r[_G_RECOIL]))&&!(r[_G_KICKS]<real.size(r[_G_RECOIL+1]))
+		fires = lined&&steady&&!(r[_G_MOST]<distance)&&w[GUN_COOLS]==0&&has&&!wants&&phase==0
+	}
+	w[GUN_DOES] = spot>=0 ? COVER : wants||phase==1 ? RELOAD : t<0 ? IDLE : w[GUN_COOLS]!=0 ? COOL : ENGAGE
+	return (fires ? 1 : 0)+(wants ? 2 : 0)
+}
+
+// Turns towards where a round would meet them; true if it points there.
+fn _aim[T: real.Real](w: [long], r: [T], there, moves: space.Three[T]) -> bool {
+	let zero = real.whole(r[0], 0)
+	let up = real.ratio(zero, 1, 4)
+	let down = real.opposite(up)
+	let eye = _three(r, _G_EYE)
+	let d = space.gap(there, eye)
+	var yaw = _towards(eye, there, r[_G_YAW])
+	var pitch = zero
+	var solved = true
+	if zero<r[_G_SPEED] {
+		let out = array(3+shots.LAUNCH, zero)
+		solved = shots.lead(w[GUN_TRIES], r[_G_ENOUGH], w[GUN_HIGH]!=0, eye, there, moves, r[_G_SPEED], r[_G_GRAVITY], out)>=128
+		if solved {
+			if real.steps(out[3])!=0||real.steps(out[5])!=0 { yaw = real.bearing(out[3], out[5]) }
+			pitch = out[6]
+		}
+	}
+	if !solved||!(zero<r[_G_SPEED]) { pitch = real.bearing(d.y, real.root(d.x*d.x+d.z*d.z)) }
+	yaw = combat.wrap(yaw+r[_G_ERROR]-real.part(real.times(r[_G_RECOIL], w[GUN_STEADIES]), 1000))
+	pitch = real.within(pitch+r[_G_ERROR+1]-real.part(real.times(r[_G_RECOIL+1], w[GUN_STEADIES]), 1000), down, up)
+	let turn = r[_G_TURN]
+	let back = real.opposite(turn)
+	let now = combat.wrap(r[_G_YAW]+real.within(combat.wrap(yaw-r[_G_YAW]), back, turn))
+	let tilt = real.within(r[_G_PITCH]+real.within(pitch-r[_G_PITCH], back, turn), down, up)
+	r[_G_OUT+2] = now
+	r[_G_OUT+3] = tilt
+	return solved&&!(r[_G_FIRES]<real.size(combat.wrap(yaw-now)))&&!(r[_G_FIRES]<real.size(pitch-tilt))
+}

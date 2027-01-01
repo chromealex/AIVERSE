@@ -2,7 +2,8 @@
 // no RHI device, editor, network, or GPU requirements.
 #include "apps/client/ClientFxEvents.h"
 #include "apps/client/NoticeEvents.h"
-#include "engine/fx/SpectraFxGraphCollector.h"
+#include "engine/render/shaders/generated/particle_crystals.h"
+#include "engine/fx/SpectraFxCue.h"
 #include "engine/fx/SpectraSceneCollision.h"
 #include <cmath>
 #include <cstdio>
@@ -13,10 +14,10 @@
 #include "engine/fx/SpectraFxCueInbox.h"
 #include "engine/fx/SpectraFxSignificance.h"
 #include "engine/fx/SpectraFxAccelerationFields.h"
+#include "engine/core/SceneRows.h"
 #include "engine/fx/SpectraFxGpuLod.h"
 #include "engine/fx/SpectraFxGpuBudgetGovernor.h"
 #include "engine/fx/SpectraFxGpuEmitterLibrary.h"
-#include "engine/fx/SpectraGpuCueBridge.h"
 
 using namespace nemi;
 using namespace nemi::fx;
@@ -52,12 +53,6 @@ public:
 void checkCollectors(){
     auto fixture=std::make_unique<FxEventsFixture>();
     auto* gameFixture=fixture.get();
-    ParticleSystem particles;
-    SpectraGraphAssets assets(particles,{});
-    SpectraFxGraphPlayback graph(particles,assets);
-    SpectraFxCueBridge bridge;
-    SpectraFxCommandQueue commands;
-    bridge.bind(7,{"smoke"});
     Simulation sim(SimConfig{},std::move(fixture));
     sim.setup(Json::object(),Json::object());
     sim.setAccessAudit(true);
@@ -70,13 +65,7 @@ void checkCollectors(){
     client::collectEntityFxEvents(sim,entity);
     client::collectGpuFxEvents(sim,gpu);
     auto notices=client::collectNoticeEvents(sim,false);
-    auto translate=[](const SimEvent& event,SpectraFxCue& out){
-        out.id=7;
-        return event.type==game::kEvAttackReleased;
-    };
-    installSpectraFxCollector(sim,bridge,commands,translate);
-    installSpectraFxGraphCollector(sim,graph,translate);
-    expect(sim.systemCount()==first+5,"five FX and notice collectors");
+    expect(sim.systemCount()==first+3,"FX and notice collectors");
     for(size_t i=first;i<sim.systemCount();++i){
         const auto& a=sim.systemAccess(i);
         expect(sim.systemDeclared(i)&&a.stageName=="presentation.collect"&&a.orderedSideEffects&&
@@ -90,7 +79,6 @@ void checkCollectors(){
     expect(entity->pending.size()==1&&entity->pending.front().unitType==37&&
            entity->pending.front().type==game::kEvAttack,"release uses the source type");
     expect(gpu->pending.size()==1&&notices->drain().size()==1,"viewer and notice filters");
-    expect(commands.pending()==1&&graph.stats().received==1,"queue and graph translation");
     const auto old=gameFixture->source;
     sim.world().destroy(old);
     const auto fresh=sim.world().create();
@@ -104,7 +92,7 @@ void checkCollectors(){
     expect(mirror.components.empty()&&mirror.resources.empty()&&!mirror.structural,"read-only mirror");
     entity.reset();gpu.reset();notices.reset();
     sim.step();
-    expect(sim.accessViolations().empty()&&commands.pending()==3,"expired client owners ignored");
+    expect(sim.accessViolations().empty(),"expired client owners ignored");
 }
 
 void checkSourceSlots(){
@@ -181,12 +169,10 @@ int main() {
         expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"invalid native shape rejected");
         a=crystal.appearance;a.crystalNormal={0,0,0};
         expect(!SpectraFxGpuBillboardRenderer::validAppearance(a),"degenerate native crystal orientation rejected");
-        expect(gpu_render_shaders::kCrystalParticleFS.find("macroCrystalShapeHit")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleFS.find("gl_FragDepth=s.depth")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleMetal.find("[[depth(any)]]")!=std::string::npos,
+        expect(std::string(render::particle_crystals::kFragment).find("crystal_hit(")!=std::string::npos&&
+               std::string(render::particle_crystals::kFragment).find("gl_FragDepth = ")!=std::string::npos&&
+               std::string(render::particle_crystals::kMetal).find("[[depth(any)]]")!=std::string::npos,
                "shared normalized ray kernel and native resolved depth output");
-        expect(gpu_render_shaders::kCrystalParticleFS.find("if(!(detail>0.0))return o;")!=std::string::npos,
-               "unresolved crystal skips analytical intersection");
     }
 
     // Birth IDs are exact across the entire uint32 range, not float-cast
@@ -223,10 +209,6 @@ int main() {
         expect(!R::requiresCrystalIdentity(a),"legacy billboard requires no identity texture");
         a.shape=R::Shape::Snowflake;a.crystalVariation=0.f;a.crystalTumbleTurns=0.f;
         expect(!R::requiresCrystalIdentity(a),"fixed crystal with AA requires no identity texture");
-        expect(std::string(gpu_render_shaders::kCrystalParticleVS).find("crystalBirthId(texelFetch(tex2,address,0))")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleMetal.find("crystalBirthId(tex2.read(address))")!=std::string::npos&&
-               gpu_render_shaders::kCrystalParticleFS.find("int taps=edgeAA?4:1;")!=std::string::npos,
-               "birth identity fetched by remapped address; bounded optional AA");
     }
 
     // Cached GPU emitter assets are served without file IO on every Play;
@@ -400,54 +382,6 @@ int main() {
     expect(governor.spawnScale()<1,"over-budget GPU frames lower new-spawn scale");
     expect(governor.spawnScale()>=config.minSpawnScale,
            "spawn governor never goes below configured minimum");
-    {
-        // GpuCueBridge keeps cues the pool rejected (per-frame burst budget)
-        // for the next flush instead of losing them; bounded retries.
-        nemi::spectra::PoolWorldBudgets poolBudgets;
-        poolBudgets.maxBurstsPerFrame=2;
-        nemi::spectra::GpuPoolWorld pool;
-        expect(pool.init(nullptr,poolBudgets),"headless CPU pool world");
-        const Json graph=Json::parse(R"JSON({"version":1,"nodes":[
-            {"id":"spawn","type":"Spawn","properties":{"burst":1}},
-            {"id":"initialize","type":"Initialize","properties":{"life":1,"speed":0}},
-            {"id":"update","type":"Update","properties":{}},
-            {"id":"sprite","type":"SpriteOutput","properties":{"texture":"builtin:spark"}}],
-            "links":[{"from":"spawn","to":"initialize"},{"from":"initialize","to":"update"},
-                     {"from":"update","to":"sprite"}],"outputs":["sprite"]})JSON");
-        expect(pool.defineGraph("spark",graph),"pooled CPU effect defined");
-        nemi::spectra::GpuCueBridge bridge(pool);
-        expect(bridge.bind(1,"spark"),"cue kind bound");
-        std::vector<nemi::spectra::GpuCueEvent> events(5);
-        for(auto& e:events) e.kind=1;
-        expect(bridge.accept(1,events) && bridge.stats().queued==5,"five cues queued");
-        SpectraFxView poolView;
-        poolView.eye={0,5,-5};poolView.forward={0,0,1};poolView.right={1,0,0};
-        poolView.up={0,1,0};poolView.projectionYScale=1;poolView.width=64;poolView.height=64;
-        uint32_t emitted=0;
-        for(int frame=0;frame<3;++frame) {
-            expect(pool.beginPresentationFrame(poolView),"pool frame begins");
-            emitted+=bridge.flush();
-            expect(pool.step(1.0f/60),"pool steps");
-            pool.draw();
-            pool.endPresentationFrame();
-        }
-        expect(emitted==5 && bridge.stats().submitted==5 &&
-               bridge.stats().rejectedByWorld==0 && bridge.stats().queued==0,
-               "budget-rejected cues are emitted on later frames, not lost");
-        expect(bridge.stats().deferredByWorld>0,"deferrals are reported");
-        // A cue rejected every frame is dropped after bounded attempts.
-        expect(bridge.bind(2,"missing_effect"),"bind unknown pooled effect");
-        std::vector<nemi::spectra::GpuCueEvent> bad(1);bad[0].kind=2;
-        expect(bridge.accept(2,bad),"bad cue queued");
-        for(int frame=0;frame<nemi::spectra::GpuCueBridge::kMaxFlushAttempts;++frame) {
-            expect(pool.beginPresentationFrame(poolView),"pool frame begins");
-            bridge.flush();
-            pool.step(1.0f/60);pool.endPresentationFrame();
-        }
-        expect(bridge.stats().queued==0 && bridge.stats().rejectedByWorld==1,
-               "permanently rejected cue dropped after bounded retries");
-        pool.shutdown();
-    }
     // Camera significance is opt-in, bounded and presentation-only.
     {
         SpectraFxSignificance importance;

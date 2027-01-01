@@ -1,0 +1,32 @@
+// The match in Fledge against what old_match.cpp wrote: compare.fdg OUT..., one line for each folder. A folder OUT has a neighbour OUT.txt with the
+// words of the C++ if it refused the map. A match takes much memory: start the program once for each map (compare.sh does).
+use fs
+use game/match_run
+use game/match_setup
+use game/rule_scripts
+
+fn _text(path: str) -> str! { return str(fs.read(path, 0, 1<<28)?) }
+
+fn _one(dir: str) -> str! {
+	let said = trim(_text(dir+".txt")?)
+	let start = split(_text(dir+"/start.txt")?, " ")
+	let steps = int(start[2])
+	let wish = match_setup.Wish {
+		rules: _text(dir+"/raw_rules.json")?, map_: _text(dir+"/raw_map.json")?, seed: u64(int(start[0])), rate: int(start[1]), ways: -1, host: none
+		script: rule_scripts.scripts(), delay: 2, record: true, role: match_run.Role.Offline
+	}
+	if let m = match_setup.begin(wish) {
+		if said!="" { return "BAD, not refused: "+said }
+		let want = split(_text(dir+"/sums.txt")?, "\n")
+		if len(want)<steps+2 { return "NOT RUN: the old program did not finish" }
+		for i in 0..steps+1 {
+			if i>0 { match_run.step(m.run) }
+			if $"{unchecked(u64(match_run.checksum(m.run)))}"!=want[i] { return $"BAD after step {i}" }
+		}
+		return $"same for {steps} steps"
+	} else why { return ends_with(said, ": "+why) ? "refused with the same words" : $"BAD, want [{said}] got [{why}]" }
+}
+
+fn main() {
+	for dir in args() { if let t = _one(dir) { print($"{dir} {t}") } else why { print($"{dir} BAD: {why}") } }
+}

@@ -1,0 +1,205 @@
+// A scene of many still models: the tree of groups that far away are drawn as one simplified model, how the parts of such a model are joined, and what
+// is far enough for it (engine/render/GeometryScene.cpp).
+// CPU-ONLY: made once while a scene loads; the choices are a few numbers for each group
+use model_draft
+use screen_box
+
+const TOGETHER = 8 // so many instances are not divided any more
+const _DRAWN_AT_ONCE = 32
+
+value struct SceneBox {
+	low, high: vec3
+}
+
+fn _smaller(a, b: vec3) -> vec3 {
+	let x: f32 = a.x<b.x ? a.x : b.x
+	let y: f32 = a.y<b.y ? a.y : b.y
+	let z: f32 = a.z<b.z ? a.z : b.z
+	return vec3(x, y, z)
+}
+
+fn _larger(a, b: vec3) -> vec3 {
+	let x: f32 = a.x>b.x ? a.x : b.x
+	let y: f32 = a.y>b.y ? a.y : b.y
+	let z: f32 = a.z>b.z ? a.z : b.z
+	return vec3(x, y, z)
+}
+
+fn _nothing() -> SceneBox = SceneBox { low: vec3(1e30), high: vec3(-1e30) }
+
+// Around the box of a model that `m` puts into the world.
+fn world_box(m: mat4, low, high: vec3) -> SceneBox {
+	var out = _nothing()
+	for c in 0..8 {
+		let x: f32 = c&1!=0 ? high.x : low.x
+		let y: f32 = c&2!=0 ? high.y : low.y
+		let z: f32 = c&4!=0 ? high.z : low.z
+		let p = model_draft.point(m, vec3(x, y, z))
+		out.low = _smaller(out.low, p)
+		out.high = _larger(out.high, p)
+	}
+	return out
+}
+
+// Groups
+
+struct _Tree {
+	boxes, around: [SceneBox]
+	places: [vec3]
+	ids, out: [int]
+	made: int
+}
+
+// For each group its two halves (-1 without), how many instances it has and their numbers. The halves come after their whole. `around` gets the boxes.
+fn groups(boxes: [SceneBox], places: [vec3], around: [SceneBox]) -> [int] {
+	var ids = array(len(boxes), 0)
+	for i in 0..len(ids) { ids[i] = i }
+	let t = _Tree { boxes, around, places, ids, out: [], made: 0 }
+	_group(t, 0, len(ids))
+	return t.out
+}
+
+fn _group(t: _Tree, from, to: int) -> int {
+	let own = t.made
+	t.made += 1
+	var box = _nothing()
+	for k in from..to {
+		box.low = _smaller(box.low, t.boxes[t.ids[k]].low)
+		box.high = _larger(box.high, t.boxes[t.ids[k]].high)
+	}
+	t.around[own] = box
+	let at = len(t.out)
+	push(t.out, -1)
+	push(t.out, -1)
+	push(t.out, to-from)
+	let many = to-from>TOGETHER
+	if many { _order(t.ids, from, to, t.places, box.high.x-box.low.x>=box.high.z-box.low.z) }
+	for k in from..to { push(t.out, t.ids[k]) }
+	if many {
+		let middle = from+(to-from)/2
+		t.out[at] = _group(t, from, middle)
+		t.out[at+1] = _group(t, middle, to)
+	}
+	return own
+}
+
+value struct _Spot {
+	at: f32
+	turn, id: int
+}
+
+fn _order(ids: [int], from, to: int, places: [vec3], along_x: bool) {
+	var spots: [_Spot] = []
+	for k in from..to {
+		let p = places[ids[k]]
+		push(spots, _Spot { at: along_x ? p.x : p.z, turn: k, id: ids[k] })
+	}
+	sort_by(spots, (a, b) => a.at<b.at||a.at==b.at&&a.turn<b.turn)
+	for k in from..to { ids[k] = spots[k-from].id }
+}
+
+// One model of many
+
+// Adds the triangles `sides` of a model that `m` puts into the world: each vertex once, `corners` and `into` get them. `first` is the number that the
+// first of the new vertices has. How many vertices there are; -1 if a triangle names one that is not there.
+fn join(m: mat4, vertices: [model_draft.DraftVertex], sides: [int], first: int, corners: [model_draft.DraftVertex], into: [int]) -> int {
+	if len(sides)==0 { return 0 }
+	var least = sides[0]
+	var most = least
+	for i in sides {
+		least = min(least, i)
+		most = max(most, i)
+	}
+	if least<0||most>=len(vertices) { return -1 }
+	var known = array(most-least+1, -1)
+	let normals = model_draft.for_normals(m)
+	var count = 0
+	for k in 0..len(sides) {
+		let i = sides[k]
+		var number = known[i-least]
+		if number<0 {
+			var v = vertices[i]
+			let p = model_draft.point(m, vec3(v.x, v.y, v.z))
+			let n = model_draft.unit(model_draft.direction(normals, vec3(v.nx, v.ny, v.nz)))
+			let t = model_draft.unit(model_draft.direction(m, vec3(v.tx, v.ty, v.tz)))
+			v.x = p.x
+			v.y = p.y
+			v.z = p.z
+			v.nx = n.x
+			v.ny = n.y
+			v.nz = n.z
+			v.tx = t.x
+			v.ty = t.y
+			v.tz = t.z
+			corners[count] = v
+			number = first+count
+			known[i-least] = number
+			count += 1
+		}
+		into[k] = number
+	}
+	return count
+}
+
+// `parts` has material, first index and count of each. The indices of one material after those of another, in the order of the materials; `starts` gets
+// where each material begins, and at the end how many there are.
+fn by_material(sides, parts, starts, out: [int]) {
+	for i in 0..len(starts) { starts[i] = 0 }
+	let count = len(parts)/3
+	for k in 0..count { starts[parts[k*3]+1] += parts[k*3+2] }
+	for i in 1..len(starts) { starts[i] += starts[i-1] }
+	var next = array(len(starts), 0)
+	for i in 0..len(starts) { next[i] = starts[i] }
+	for k in 0..count {
+		let to = parts[k*3]
+		let from = parts[k*3+1]
+		let n = parts[k*3+2]
+		for i in 0..n { out[next[to]+i] = sides[from+i] }
+		next[to] += n
+	}
+}
+
+// How many draws the instances take without joining. `parts` has a number for each drawn part, the same one for the same part of the same model.
+fn draws(parts: [int]) -> int {
+	sort(parts)
+	var out = 0
+	var from = 0
+	for k in 1..len(parts)+1 {
+		if k<len(parts)&&parts[k]==parts[from] { continue }
+		if k>from&&from<len(parts) { out += (k-from+_DRAWN_AT_ONCE-1)/_DRAWN_AT_ONCE }
+		from = k
+	}
+	return out
+}
+
+// Errors
+
+// By how much `m` makes an error larger at most.
+fn stretch(m: mat4) -> f32 {
+	var sum: f32 = 0.0
+	let x = vec3(m[0].x, m[1].x, m[2].x)
+	let y = vec3(m[0].y, m[1].y, m[2].y)
+	let z = vec3(m[0].z, m[1].z, m[2].z)
+	for r in [x, y, z] {
+		sum += r.x*r.x
+		sum += r.y*r.y
+		sum += r.z*r.z
+	}
+	return sqrt(sum)
+}
+
+// If the box takes no more than `largest` pixels, and the error of its simple model no more than `most`.
+fn far(clip: mat4, low, high: vec3, error, width, height: f32, zero: bool, largest, most: f32) -> bool {
+	let size = high-low
+	if !(screen_box.pixels(clip, low, high, sqrt(dot(size, size)), width, height, zero)<=largest) { return false }
+	return error<0.0||screen_box.pixels(clip, low, high, error, width, height, zero)<=most
+}
+
+// By how much more pixels of error are let through so that a frame has about `wanted` triangles: their number falls about with the square of the error.
+fn error_scale(scale: f32, drawn, wanted: f64) -> f32 {
+	if drawn==0.0 { return scale }
+	let ratio = drawn/wanted
+	var step: f64 = 1.0
+	if ratio>1.03 { step = min(1.25, sqrt(ratio)) } else if ratio<0.85 { step = max(0.9, sqrt(ratio)) }
+	return f32(min(max(f64(scale)*step, 1.0), 32.0))
+}

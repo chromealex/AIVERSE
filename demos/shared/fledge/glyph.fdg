@@ -1,0 +1,96 @@
+// A stone gate with two bronze doors, and two rune stones
+use palette
+use solids
+
+const _GATE: f32 = 2.6
+const _Z: f32 = -1.2
+
+fn _arch(a: f32) -> vec3 {
+	return vec3(_GATE+2.2*solids.cos(a), 3.7+1.25*solids.sin(a), _Z)
+}
+
+fn _stroke(s: solids.Solids, line: solids.Paint, x: f32, y: f32, x2: f32, y2: f32) {
+	solids.rod(s, vec3(x, 1.6+y, 0.24), vec3(x2, 1.6+y2, 0.24), 0.05, line)
+	solids.ball(s, vec3(x, 1.6+y, 0.24), 0.05, line)
+	solids.ball(s, vec3(x2, 1.6+y2, 0.24), 0.05, line)
+}
+
+// Of the two signs: is it known. `selected`: the sign studied last, 1 or 2, `glow`: ticks left of its light. `motion` 0..27: doors on the move
+fn picture(s: solids.Solids, motion: f32, open, refused, first_known, second_known: bool, selected, glow: int) {
+	let slide: f32 = open ? 1.0-motion/27.0 : motion/27.0
+	let state = solids.lit(refused ? palette.CORAL : open ? palette.MINT : palette.AMBER, 0.7)
+	// A stone arch with two bronze doors that slide apart.
+	let gate = _GATE
+	let z = _Z
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		let x: f32 = gate+side*2.2
+		for i in 0..6 {
+			solids.box(s, vec3(x, 0.35+0.62*f32(i), z), vec3(1.02-0.04*f32(i%2), 0.6, 1.3), solids.plain(i%2!=0 ? palette.STONE : 0x777b86))
+		}
+		solids.box(s, vec3(x, 0.1, z), vec3(1.4, 0.2, 1.7), solids.plain(palette.SLATE))
+		solids.ball(s, vec3(x, 2.2, z+0.66), 0.17, state)
+		let mid: f32 = gate+side*(0.86+1.75*slide)
+		solids.box(s, vec3(mid, 1.95, z-0.1), vec3(1.7, 3.6, 0.22), solids.paint(0x9a5f34, 0.0, 1.0, 0.7))
+		for each_y in solids.each([0.9, 2.9]) {
+			let y: f32 = each_y
+			solids.box(s, vec3(mid, y, z+0.04), vec3(1.6, 0.2, 0.1), solids.paint(palette.GOLD, 0.0, 1.0, 0.8))
+		}
+		for each_y in solids.each([0.9, 2.9]) {
+			let y: f32 = each_y
+			for each_d in solids.each([-0.6, 0.0, 0.6]) {
+				let d: f32 = each_d
+				solids.ball(s, vec3(mid+d, y, z+0.1), 0.07, solids.paint(palette.GOLD, 0.1, 1.0, 0.8))
+			}
+		}
+		solids.ring(s, vec3(mid-side*0.55, 1.9, z+0.12), vec3(0.0, 0.0, 1.0), 0.2, 0.04, solids.paint(palette.GOLD, 0.0, 1.0, 0.8))
+	}
+	for i in 0..9 {
+		let a: f32 = (f32(i)+0.5)*solids.PI/9.0
+		let before = solids.enter(s, solids.leaned(_arch(a), a-solids.PI/2.0))
+		solids.box(s, vec3(0.0, 0.0, 0.0), vec3(0.72, 0.75, 1.2), solids.plain(i==4 ? palette.SLATE : i%2!=0 ? palette.STONE : 0x777b86))
+		if i==4 {
+			solids.crystal(s, vec3(0.0, -0.28, 0.66), vec3(0.0, 0.3, 0.66), 0.17, state)
+		}
+		s.here = before
+	}
+	// The garden behind the gate.
+	solids.box(s, vec3(gate, 0.05, z-2.2), vec3(3.2, 0.1, 2.6), solids.plain(0x7fa14c))
+	for i in 0..3 {
+		let x: f32 = gate-1.0+f32(i)
+		solids.rod(s, vec3(x, 0.1, z-2.4), vec3(x, 1.2, z-2.4), 0.07, solids.plain(palette.WOOD))
+		solids.ball(s, vec3(x, 1.6, z-2.4), 0.52, solids.plain(i%2!=0 ? 0x86b04a : 0x6f9a3e))
+	}
+	// Two rune stones. A studied sign lights up and shows its meaning in small.
+	for i in 0..2 {
+		let known = i==0 ? first_known : second_known
+		let active = glow!=0&&selected==i+1
+		let line = solids.lit(refused&&!known ? palette.CORAL : known ? palette.MINT : palette.VIOLET, known||refused ? 0.8 : 0.15)
+		let lift: f32 = active ? 0.18*solids.sin(f32(glow)*solids.PI/52.0) : 0.0
+		let before = solids.enter(s, solids.turned(vec3(-4.6+2.4*f32(i), lift, 1.1), 0.18))
+		solids.box(s, vec3(0.0, 0.1, 0.0), vec3(1.9, 0.2, 1.0), solids.plain(palette.SLATE))
+		solids.block(s, vec3(0.0, 1.55, 0.0), vec3(1.6, 2.7, 0.42), solids.plain(i!=0 ? 0x6d7380 : palette.STONE), 0.0, 0.16)
+		if i==0 {
+			_stroke(s, line, -0.42, -0.45, 0.42, 0.45)
+			_stroke(s, line, -0.08, 0.45, 0.42, 0.45)
+			_stroke(s, line, 0.42, 0.45, 0.42, -0.05)
+			_stroke(s, line, -0.42, 0.05, -0.42, -0.45)
+			_stroke(s, line, -0.42, -0.45, 0.08, -0.45)
+		} else {
+			_stroke(s, line, -0.42, -0.5, -0.42, 0.45)
+			_stroke(s, line, 0.42, -0.5, 0.42, 0.45)
+			_stroke(s, line, -0.58, 0.45, 0.58, 0.45)
+			_stroke(s, line, 0.0, 0.3, 0.0, -0.5)
+		}
+		if known&&i==0 {
+			solids.arrow(s, vec3(-0.4, 3.3, 0.0), vec3(0.5, 3.3, 0.0), 0.06, line)
+		} else if known {
+			for each_d in solids.each([-0.22, 0.22]) {
+				let d: f32 = each_d
+				solids.box(s, vec3(d, 3.35, 0.0), vec3(0.36, 0.7, 0.1), solids.paint(palette.GOLD, 0.2, 1.0, 0.8))
+			}
+		}
+		s.here = before
+	}
+	solids.robot(s, vec3(-0.6, 0.0, 2.3), solids.PI*0.8, solids.plain(palette.AMBER), 0.0, 1.0)
+}

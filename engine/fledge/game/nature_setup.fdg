@@ -1,0 +1,91 @@
+// The nature of a map ("physis", docs/physis.md) in a match: climate, storms, tornadoes, fires, snow. Its step comes after all others and does not stand
+// still with the clock of the game. Tornadoes harm units and carry what is light.
+use ecs
+use ecs_world
+use field_changes
+use game/game
+use game/game_core
+use game/map_grid
+use game/match_run
+use game/num
+use game/pairs
+use game/persistent_ecs
+use game/pools
+use game/vec
+use nature_air
+use nature_map
+use nature_parts
+use nature_tornadoes as tornadoes
+use nature_world
+use real
+use rules_doc
+use space
+
+// Of these a match has one, not one of each entity.
+let _WHOLE = [
+	"physis.gravity_settings", "physis.tornado_debris", "physis.tornado_embers", "physis.ground_scour", "physis.weather_air", "physis.lightning", "physis.state",
+	"physis.disaster_state", "physis.snowpack_state", "physis.active_chunks"
+]
+
+fn _place(g: game.Game, e: ecs.Entity) -> space.Three[num.Num] {
+	let r = pools.row(g.transform, pools.of_world(e))
+	if r<0 { return space.Three { x: num.zero(), y: num.zero(), z: num.zero() } }
+	let p = pools.at(g.transform, r).pos
+	return space.Three { x: p.x, y: p.y, z: p.z }
+}
+
+fn _move(g: game.Game, e: ecs.Entity, to: space.Three[num.Num]) {
+	let r = pools.row(g.transform, pools.of_world(e))
+	if r<0 { return }
+	var t = pools.at(g.transform, r)
+	t.pos = vec.V3 { x: to.x, y: to.y, z: to.z }
+	g.transform.data[r] = t
+}
+
+fn _host(r: match_run.Run) -> tornadoes.Host[num.Num] {
+	let g = r.g
+	return tornadoes.Host {
+		seconds: num.ratio(1, max(long(1), g.tick_rate))
+		things: () => map(g.transform.owner, e => pools.in_world(e))
+		place: e => _place(g, e)
+		move: (e, to) => _move(g, e, to)
+		harms: true
+		hurt: (e, much, by) => match_run.environment_damage(r, pools.of_world(e), much, pools.of_world(by))
+		depth: (x, z) => match_run.environment_water_depth(r, x, z)
+	}
+}
+
+// The kelvins of the air at a place for matter that melts; none outside the grid of the climate.
+fn kelvins(g: game.Game, at: space.Three[num.Num]) -> f32? {
+	if let n = g.nature {
+		// As ever a metre counts as a cell here (engine/game/HeatMap.cpp): docs/fledge/clients.md.
+		let e = nature_air.cell_at(n, int(num.floored(at.x)), int(num.floored(at.z)))
+		let r = ecs_world.row(n.air, e)
+		if r<0 { return none }
+		return f32(real.float(real.held(num.zero(), n.air.data[r].warm)))+f32(273.15)
+	}
+	return none
+}
+
+// `map_`: a book of the map alone.
+fn setup(run: match_run.Run, map_: rules_doc.Book[num.Num]) -> ! {
+	let g = run.g
+	let n = nature_parts.nature(g.world, num.zero())
+	let named = field_changes.tracked()
+	let all = field_changes.auto_install(n, named, map_, g.tick_rate, (x, z) => match_run.environment_water_depth(run, x, z))?
+	if !all.there { return }
+	publish(run, n, all)
+	if all.tracked { persistent_ecs.part(run.parts, field_changes.tracked_part(named), persistent_ecs.RESOURCE) }
+}
+
+fn publish(run: match_run.Run, n: nature_parts.Nature[num.Num], all: nature_map.Installed[num.Num]) {
+	run.g.nature = n
+	for p in nature_parts.parts(n, nature_world.kept(all.options)) { persistent_ecs.part(run.parts, p, contains(_WHOLE, p.name) ? persistent_ecs.RESOURCE : persistent_ecs.COMPONENT) }
+	let host = _host(run)
+	match_run.add(run, "physis", true, g => _step(g, n, all, host))
+	return
+}
+
+fn _step(g: game.Game, n: nature_parts.Nature[num.Num], all: nature_map.Installed[num.Num], host: tornadoes.Host[num.Num]) {
+	if let _ = nature_map.tick(n, all, host, g.tick_rate, g.tick) {} else why { pairs.stop(why) }
+}

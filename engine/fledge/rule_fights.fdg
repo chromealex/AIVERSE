@@ -1,0 +1,350 @@
+// Rules of fights: where blows hit (nemilib/mechanics/CombatData.h), encounters with bosses (EncounterData.h) and weapons (WeaponData.h).
+use file_kit as kit
+use game_rows as doc
+use rule_files as rules
+use rule_rows as rows
+
+const _FAR: long = 100000000 // 100 km in thousandths
+const _LONG: long = 3600000
+const _TRUTH = "expected true or false"
+const _BIG: long = 1000000000000
+
+fn _named(p: kit.Place, path: str) -> kit.Place = kit.Place { o: p.o, path }
+
+fn _once(s: rows.Sheet, seen: {long: bool}, id: long, fault: str) {
+	if has(seen, id) { rows.say(s, fault) }
+	seen[id] = true
+}
+
+// ---- Where the blows of attacks hit. `known`: number, windup and active steps of each attack.
+fn _hit(s: rows.Sheet, v: doc.At, base: str, last, windup, active: long) -> long {
+	let p0 = rows.place(s, v, base+".hitboxes[]", ["id", "from", "to", "shape", "a", "b", "half", "radiusMilli", "yawMilli"])
+	let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+	let path = base+$".hitbox {id}"
+	let p = _named(p0, path)
+	if id<=last { rows.say(s, path+": ids must be unique and ascending") }
+	let from = rows.num(s, p, "from", 0, 3600)
+	let to = rows.num(s, p, "to", 0, 3600)
+	if from>=to||from<windup||to>windup+active { rows.say(s, path+$": frames must lie inside the active window {windup}..{windup+active}") }
+	let kind = rows.word(s, p, "shape", ["sphere", "capsule", "box"], "expected sphere, capsule or box")
+	let what = "expected [x,y,z] in milli-units"
+	rows.spot(s, kit.at(p, "a"), path+".a", 3, -_FAR, _FAR, what)
+	if kind==1 { rows.spot(s, kit.at(p, "b"), path+".b", 3, -_FAR, _FAR, what) } else {
+		if kit.has(p, "b") { rows.say(s, path+".b: only capsules have a second point") }
+		rows.no_spot(s, 3)
+	}
+	if kind==2 {
+		rows.spot(s, kit.at(p, "half"), path+".half", 3, 0, 1000000, what)
+		if kit.has(p, "radiusMilli") { rows.say(s, path+".radiusMilli: boxes have no radius") }
+		rows.put(s, rows.ABSENT)
+	} else {
+		rows.no_spot(s, 3)
+		if kit.has(p, "half") { rows.say(s, path+".half: only boxes have half extents") }
+		rows.num(s, p, "radiusMilli", 0, 1000000)
+	}
+	rows.maybe(s, p, "yawMilli", -1000, 1000)
+	return id
+}
+
+fn hits(s: rows.Sheet, file: doc.At, known: [long]) {
+	let root = rows.place(s, file, "hitboxes", ["attacks"])
+	let all = rows.items(s, kit.at(root, "attacks"), 2147483647, "hitboxes.attacks: expected array")
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for v in all {
+		let p = rows.place(s, v, "hitboxes.attacks[]", ["attack", "hitboxes"])
+		let id = rows.num(s, p, "attack", 1, rules.HIGHEST)
+		let base = $"hitboxes.attack {id}"
+		var at = -1
+		for i in 0..len(known)/3 { if known[3*i]==id { at = 3*i } }
+		if at<0 { rows.say(s, base+": unknown attack") }
+		_once(s, seen, id, base+": duplicate attack")
+		let boxes = doc.list_of(s.r.doc, kit.at(p, "hitboxes"))
+		if len(boxes)==0||len(boxes)>64 { rows.say(s, base+".hitboxes: expected 1..64 hitboxes") }
+		rows.put(s, long(len(boxes)))
+		var last: long = 0
+		for b in boxes { last = _hit(s, b, base, last, at<0 ? 0 : known[at+1], at<0 ? 0 : known[at+2]) }
+	}
+}
+
+// ---- Encounters with bosses.
+fn _word(s: rows.Sheet, p: kit.Place, key: str, words: [str], other: int) -> int = rows.word_or(s, p, key, words, other, "expected "+join(words, ", "))
+
+// What lies around the parts that follow.
+fn encounter(s: rows.Sheet, file: doc.At) { rows.num_or(s, rows.place(s, file, "encounter", ["ticksPerSecond", "statuses", "attacks", "bosses", "schedule", "mob"]), "ticksPerSecond", 1, 1000, 20) }
+
+fn statuses(s: rows.Sheet, file: doc.At) {
+	let all = rows.items_if(s, file, 4096, "statuses: expected array")
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for v in all {
+		let p0 = rows.place(s, v, "statuses[]", ["id", "kind", "duration", "interval", "maxStacks", "speedMilli", "damagePerTick", "stacking", "anchor"])
+		let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+		let p = _named(p0, $"status {id}")
+		_once(s, seen, id, p.path+": duplicate id")
+		let kind = _word(s, p, "kind", ["slow", "root", "stun", "burn"], 0)
+		if !kit.has(p, "kind") { rows.say(s, p.path+".kind: expected slow, root, stun or burn") }
+		let stacks = _word(s, p, "stacking", ["independent", "refresh", "reject"], kind==3 ? 0 : kind==2 ? 2 : 1)
+		_word(s, p, "anchor", ["ground", "modelTop"], kind==2 ? 1 : 0)
+		rows.num(s, p, "duration", 1, 360000)
+		rows.num_or(s, p, "interval", 1, 36000, 10)
+		rows.num_or(s, p, "maxStacks", 1, 64, stacks==0 ? 8 : 1)
+		rows.num_or(s, p, "speedMilli", 0, 1000, kind==0 ? 500 : 1000)
+		let harm = rows.num_or(s, p, "damagePerTick", 0, 1000000000, 0)
+		if kind!=3&&harm!=0 { rows.say(s, p.path+".damagePerTick: only burn deals damage") }
+	}
+}
+
+// `known`: the numbers of the statuses.
+fn attacks(s: rows.Sheet, file: doc.At, known: [long]) {
+	let all = rows.items(s, file, 4096, "attacks: expected a non-empty array")
+	if len(all)==0 { rows.say(s, "attacks: expected a non-empty array") }
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for v in all {
+		let p0 = rows.place(s, v, "attacks[]", ["id", "shape", "radiusMilli", "innerMilli", "halfAngleMilli", "lengthMilli", "halfWidthMilli", "anchor", "offsetMilli", "windup", "active", "recovery", "interval", "cooldown", "damage", "damageMin", "falloff", "oncePerTarget", "trackAim", "sweep", "cancelOnSourceDeath", "friendlyFire", "minRangeMilli", "maxRangeMilli", "statuses"])
+		let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+		let path = $"attack {id}"
+		let p = _named(p0, path)
+		_once(s, seen, id, path+": duplicate id")
+		let shape = _word(s, p, "shape", ["circle", "cone", "line", "ring"], 0)
+		if !kit.has(p, "shape") { rows.say(s, path+".shape: expected circle, cone, line or ring") }
+		let sizes = ["radiusMilli", "lengthMilli", "halfWidthMilli", "halfAngleMilli", "innerMilli"]
+		let used = [shape!=2, shape==2, shape==2, shape==1, shape==3]
+		for i in 0..5 { if used[i]!=kit.has(p, sizes[i]) { rows.say(s, path+"."+sizes[i]+(used[i] ? ": required for this shape" : ": not used by this shape")) } }
+		rows.maybes(s, p, ["radiusMilli", "innerMilli", "halfAngleMilli", "lengthMilli", "halfWidthMilli"], [1, 1000000, 0, 1000000, 1, 500, 1, 1000000, 1, 1000000])
+		_word(s, p, "anchor", ["source", "aim"], 0)
+		if kit.has(p, "offsetMilli") { rows.spot(s, kit.at(p, "offsetMilli"), path+".offsetMilli", 2, -_FAR, _FAR, "expected [right, forward]") } else { rows.no_spot(s, 2) }
+		rows.maybe(s, p, "windup", 0, 36000)
+		let active = rows.num_or(s, p, "active", 1, 36000, 1)
+		rows.maybe(s, p, "recovery", 0, 36000)
+		let pause = rows.num_or(s, p, "interval", 0, 36000, 0)
+		rows.num_or(s, p, "cooldown", 0, 36000, 0)
+		let most = rows.num_or(s, p, "damage", 0, 1000000000, 0)
+		let least = rows.num_or(s, p, "damageMin", 0, 1000000000, most)
+		rows.flags(s, p, ["falloff", "oncePerTarget", "trackAim"], _TRUTH)
+		let sweep = rows.flag(s, p, "sweep", _TRUTH)
+		rows.flags(s, p, ["cancelOnSourceDeath", "friendlyFire"], _TRUTH)
+		rows.maybe(s, p, "minRangeMilli", 0, _FAR)
+		rows.maybe(s, p, "maxRangeMilli", 0, _FAR)
+		let marks = kit.has(p, "statuses") ? rows.items(s, kit.at(p, "statuses"), 16, path+".statuses: expected an array of at most 16 ids") : []
+		rows.put(s, long(len(marks)))
+		let from = len(s.out)
+		for i in 0..len(marks) { rows.num_at(s, marks[i], path, $".statuses[{i}]", 1, rules.HIGHEST) }
+		for i in from..len(s.out) { if !contains(known, s.out[i]) { rows.say(s, path+$".statuses: unknown status {s.out[i]}") } }
+		if pause>active { rows.say(s, path+".interval: must not exceed active") }
+		if least>most { rows.say(s, path+".damageMin: must not exceed damage") }
+		if sweep==1&&shape!=2 { rows.say(s, path+".sweep: only line attacks sweep") }
+	}
+}
+
+fn _some(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	let all = rows.items(s, kit.at(p, key), most, p.path+"."+key+$": expected an array of at most {most} entries")
+	rows.put(s, long(len(all)))
+	return all
+}
+
+fn _some_if(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	if kit.has(p, key) { return _some(s, p, key, most) }
+	rows.put(s, 0)
+	return []
+}
+
+fn _phase(s: rows.Sheet, v: doc.At, base: str, first: bool, known, had: [long]) {
+	let p0 = rows.place(s, v, base+".phases[]", ["id", "hpBelowMilli", "afterTicks", "damageMilli", "speedMilli", "cooldownMilli", "globalCooldown", "transitionTicks", "mode", "pattern", "adds"])
+	let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+	let path = base+$".phase {id}"
+	let p = _named(p0, path)
+	let below = rows.num_or(s, p, "hpBelowMilli", 0, 1000, 1000)
+	let after = rows.num_or(s, p, "afterTicks", 0, _LONG, 0)
+	rows.maybes(s, p, ["damageMilli", "speedMilli", "cooldownMilli", "globalCooldown", "transitionTicks"], [0, 100000, 0, 100000, 0, 100000, 0, 36000, 0, 36000])
+	_word(s, p, "mode", ["byRange", "sequence", "weighted"], 0)
+	if !first&&below>=1000&&after==0 { rows.say(s, path+": needs hpBelowMilli < 1000 or afterTicks") }
+	for e in _some_if(s, p, "pattern", 32) {
+		let q = _named(rows.place(s, e, path+".pattern[]", ["attack", "alternate", "minRangeMilli", "maxRangeMilli", "weight"]), path)
+		let attack = rows.num_at(s, kit.at(q, "attack"), path, ".pattern[].attack", 1, rules.HIGHEST)
+		let other = rows.num_or(s, q, "alternate", 1, rules.HIGHEST, 0)
+		if !contains(known, attack) { rows.say(s, path+$".pattern: unknown attack {attack}") }
+		if other!=0&&!contains(known, other) { rows.say(s, path+$".pattern: unknown attack {other}") }
+		rows.maybes(s, q, ["minRangeMilli", "maxRangeMilli", "weight"], [0, _FAR, 0, _FAR, 1, 1000000])
+	}
+	for a in _some_if(s, p, "adds", 8) {
+		let q = _named(rows.place(s, a, path+".adds[]", ["unit", "count", "maxAlive", "every", "minRadiusMilli", "maxRadiusMilli"]), path)
+		rows.num_at(s, kit.at(q, "unit"), path, ".adds[].unit", 1, rules.HIGHEST)
+		rows.maybes(s, q, ["count", "maxAlive", "every"], [1, 256, 0, 4096, 0, _LONG])
+		let near = rows.num_or(s, q, "minRadiusMilli", 0, 1000000, 2000)
+		let far = rows.num_or(s, q, "maxRadiusMilli", 0, 1000000, 6000)
+		if far<near { rows.say(s, path+".adds: maxRadiusMilli below minRadiusMilli") }
+	}
+	if contains(had, id) { rows.say(s, path+": duplicate phase id") }
+	push(had, id)
+}
+
+// `known`: the numbers of the attacks.
+fn bosses(s: rows.Sheet, file: doc.At, known: [long]) {
+	let all = rows.items_if(s, file, 1024, "bosses: expected array")
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for v in all {
+		let p0 = rows.place(s, v, "bosses[]", ["id", "archetype", "phases", "enrage"])
+		let id = rows.num(s, p0, "id", 1, rules.HIGHEST)
+		let path = $"boss {id}"
+		let p = _named(p0, path)
+		_once(s, seen, id, path+": duplicate id")
+		rows.num_or(s, p, "archetype", 0, 8, 0)
+		let phases = _some(s, p, "phases", 16)
+		if len(phases)==0 { rows.say(s, path+".phases: at least one phase") }
+		let had: [long] = []
+		for i in 0..len(phases) { _phase(s, phases[i], path, i==0, known, had) }
+		let rage = kit.has(p, "enrage") ? rows.place(s, kit.at(p, "enrage"), path+".enrage", ["afterTicks", "hpBelowMilli", "damageMilli", "speedMilli", "cooldownMilli"]) : kit.Place { o: doc.object_of(s.r.doc, doc.At { row: -1 }), path }
+		rows.maybes(s, rage, ["afterTicks", "hpBelowMilli", "damageMilli", "speedMilli", "cooldownMilli"], [0, _LONG, 0, 1000, 0, 100000, 0, 100000, 0, 100000])
+	}
+}
+
+// `known`: number and kind of each boss.
+fn schedule(s: rows.Sheet, file: doc.At, known: [long]) {
+	let p = rows.place(s, file, "schedule", ["personal", "rotation", "archetypes", "windows"])
+	rows.flag(s, p, "personal", _TRUTH)
+	let turns = rows.flag(s, p, "rotation", _TRUTH)==1
+	let kinds = rows.num_or(s, p, "archetypes", 0, 8, 0)
+	if turns&&kinds==0 { rows.say(s, "schedule.archetypes: rotation needs 1..8 archetypes") }
+	var before = rows.ABSENT
+	let had: [long] = []
+	for w in _some_if(s, p, "windows", 64) {
+		let q0 = rows.place(s, w, "schedule.windows[]", ["id", "start", "end", "breather", "variants", "excludePrevious", "pauseWaves"])
+		let id = rows.num(s, q0, "id", 1, rules.HIGHEST)
+		let path = $"schedule.window {id}"
+		let q = _named(q0, path)
+		let start = rows.num(s, q, "start", 0, _LONG)
+		let end = rows.num(s, q, "end", 1, _LONG)
+		if end<=start { rows.say(s, path+".end: must be after start") }
+		if start<before { rows.say(s, path+".start: windows must be in start order") }
+		before = start
+		rows.num_or(s, q, "breather", 0, _LONG, 0)
+		rows.flag(s, q, "excludePrevious", _TRUTH)
+		rows.flag(s, q, "pauseWaves", _TRUTH)
+		let some = _some(s, q, "variants", 32)
+		for v in some {
+			let b = _named(rows.place(s, v, path+".variants[]", ["boss", "weight", "archetype"]), path)
+			let boss = rows.num_at(s, kit.at(b, "boss"), path, ".variants[].boss", 1, rules.HIGHEST)
+			var at = -1
+			for i in 0..len(known)/2 { if known[2*i]==boss { at = 2*i } }
+			if at<0&&len(known)>0 { rows.say(s, path+$".variants: unknown boss {boss}") }
+			rows.num_or(s, b, "weight", 1, 1000000, 1)
+			let kind = rows.num_or(s, b, "archetype", 0, 8, at<0 ? 0 : known[at+1])
+			if turns&&kind>kinds { rows.say(s, path+".variants: archetype above schedule.archetypes") }
+		}
+		if len(some)==0 { rows.say(s, path+".variants: at least one boss") }
+		if contains(had, id) { rows.say(s, path+": duplicate window id") }
+		push(had, id)
+	}
+}
+
+fn mob(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "mob", ["aggroRangeMilli", "loseRangeMilli", "stopDistanceMilli", "switchMarginMilli", "wanderMinMilli", "wanderMaxMilli", "arriveRadiusMilli", "leashRadiusMilli", "wanderDelay", "wanderLegTicks", "wanderAttempts", "fleeBelowMilli", "fleeRecoverMilli", "fleeRangeMilli", "fleeTicks", "wander", "spacingMilli", "correctionMilli", "lookAheadMilli", "maxNeighbours"])
+	let near = rows.num_or(s, p, "aggroRangeMilli", 0, _FAR, 12000)
+	let far = rows.num_or(s, p, "loseRangeMilli", 0, _FAR, max(16000, near))
+	rows.maybe(s, p, "stopDistanceMilli", 0, _FAR)
+	rows.maybe(s, p, "switchMarginMilli", 0, _FAR)
+	let least = rows.num_or(s, p, "wanderMinMilli", 0, _FAR, 2000)
+	let most = rows.num_or(s, p, "wanderMaxMilli", 0, _FAR, max(6000, least))
+	rows.maybes(s, p, ["arriveRadiusMilli", "leashRadiusMilli", "wanderDelay", "wanderLegTicks", "wanderAttempts"], [1, _FAR, 0, _FAR, 0, 36000, 1, 36000, 1, 32])
+	let below = rows.num_or(s, p, "fleeBelowMilli", 0, 1000, 0)
+	let again = rows.num_or(s, p, "fleeRecoverMilli", 0, 1000, below)
+	rows.maybe(s, p, "fleeRangeMilli", 0, _FAR)
+	rows.maybe(s, p, "fleeTicks", 0, 36000)
+	rows.flag(s, p, "wander", _TRUTH)
+	rows.maybes(s, p, ["spacingMilli", "correctionMilli", "lookAheadMilli", "maxNeighbours"], [1, 10000, 0, 1000, 0, _FAR, 0, 256])
+	if far<near { rows.say(s, "mob.loseRangeMilli: must be at least aggroRangeMilli") }
+	if most<least { rows.say(s, "mob.wanderMaxMilli: must be at least wanderMinMilli") }
+	if again<below { rows.say(s, "mob.fleeRecoverMilli: must be at least fleeBelowMilli") }
+}
+
+// ---- Weapons. Their numbers say it another way when they are too large.
+fn _item(s: rows.Sheet, v: doc.At, path: str, low, high: long) -> long {
+	let quiet = kit.reader(s.r.doc, s.exact)
+	let n = rules.integer(quiet, v, "", "", low, high)
+	if quiet.wrong!="" { rows.say(s, path+(ends_with(quiet.wrong, "integer") ? quiet.wrong : $": integer out of range {low}..{high}")) }
+	return n
+}
+
+fn _whole(s: rows.Sheet, p: kit.Place, key: str, low, high: long) -> long {
+	let n = _item(s, kit.at(p, key), p.path+"."+key, low, high)
+	rows.put(s, n)
+	return n
+}
+
+fn _whole_or(s: rows.Sheet, p: kit.Place, key: str, low, high, other: long) -> long {
+	if kit.has(p, key) { return _whole(s, p, key, low, high) }
+	rows.put(s, other)
+	return other
+}
+
+fn _all(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	let all = rows.items(s, kit.at(p, key), most, p.path+"."+key+$": expected array of at most {most} entries")
+	rows.put(s, long(len(all)))
+	return all
+}
+
+fn _all_if(s: rows.Sheet, p: kit.Place, key: str, most: int) -> [doc.At] {
+	if kit.has(p, key) { return _all(s, p, key, most) }
+	rows.put(s, 0)
+	return []
+}
+
+fn weapons(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "weapons", ["materials", "frame", "attachments"])
+	let stuffs = _all_if(s, p, "materials", 4096)
+	let seen: {long: bool} = {}
+	for i in 0..len(stuffs) {
+		let m = rows.place(s, stuffs[i], $"weapons.materials[{i}]", ["id", "resistanceMilli", "damageFalloffMilli", "velocityFalloffMilli", "minThicknessMilli", "impenetrable"])
+		let id = _whole(s, m, "id", 1, rules.HIGHEST)
+		_whole_or(s, m, "resistanceMilli", 0, 1000000000, 1000)
+		_whole_or(s, m, "damageFalloffMilli", 0, 1000000, 0)
+		_whole_or(s, m, "velocityFalloffMilli", 0, 1000000, 0)
+		_whole_or(s, m, "minThicknessMilli", 0, 1000000, 0)
+		rows.flag(s, m, "impenetrable", "expected boolean")
+		_once(s, seen, id, m.path+$".id: duplicate material id {id}")
+	}
+	let framed = kit.has(p, "frame")
+	rows.put(s, framed ? 1 : 0)
+	let slots: [long] = []
+	let stats: {long: bool} = {}
+	if framed {
+		let f = rows.place(s, kit.at(p, "frame"), "weapons.frame", ["slots", "stats"])
+		let some = _all(s, f, "slots", 64)
+		for i in 0..len(some) { push(slots, _item(s, some[i], $"weapons.frame.slots[{i}]", 1, rules.HIGHEST)) }
+		sort(slots)
+		for i in 1..len(slots) { if slots[i]==slots[i-1] { rows.say(s, "weapons.frame.slots: duplicate slot id") } }
+		rows.put_all(s, slots)
+		let all = _all(s, f, "stats", 1024)
+		for i in 0..len(all) {
+			let q = rows.place(s, all[i], $"weapons.frame.stats[{i}]", ["id", "baseMilli", "minimumMilli", "maximumMilli"])
+			let id = _whole(s, q, "id", 1, rules.HIGHEST)
+			let base = _whole(s, q, "baseMilli", -_BIG, _BIG)
+			let least = _whole_or(s, q, "minimumMilli", -_BIG, _BIG, min(base, 0))
+			let most = _whole_or(s, q, "maximumMilli", -_BIG, _BIG, _BIG)
+			if least>base||base>most { rows.say(s, q.path+": requires minimumMilli <= baseMilli <= maximumMilli") }
+			_once(s, stats, id, q.path+$".id: duplicate stat id {id}")
+		}
+		if len(all)==0 { rows.say(s, "weapons.frame.stats: at least one stat is required") }
+	}
+	if kit.has(p, "attachments")&&!framed { rows.say(s, "weapons.attachments: requires a frame") }
+	let parts = _all_if(s, p, "attachments", 4096)
+	let had: {long: bool} = {}
+	for i in 0..len(parts) {
+		let q = rows.place(s, parts[i], $"weapons.attachments[{i}]", ["id", "slot", "modifiers"])
+		let id = _whole(s, q, "id", 1, rules.HIGHEST)
+		let slot = _whole(s, q, "slot", 1, rules.HIGHEST)
+		if !contains(slots, slot) { rows.say(s, q.path+$".slot: unknown frame slot {slot}") }
+		let changes = _all_if(s, q, "modifiers", 64)
+		for k in 0..len(changes) {
+			let m = rows.place(s, changes[k], q.path+$".modifiers[{k}]", ["stat", "op", "valueMilli"])
+			let stat = _whole(s, m, "stat", 1, rules.HIGHEST)
+			if !has(stats, stat) { rows.say(s, m.path+$".stat: unknown frame stat {stat}") }
+			let op = rows.word(s, m, "op", ["add", "mul"], "expected \"add\" or \"mul\"")
+			_whole(s, m, "valueMilli", op==0 ? -_BIG : 0, op==0 ? _BIG : 1000000)
+		}
+		_once(s, had, id, q.path+".id: duplicate attachment id")
+	}
+}

@@ -1,0 +1,47 @@
+// C functions of the particles of an emitter (particle_pool.fdg), to be made and called in a memory of their own. `door` is that of the graphics
+// device (engine/compute/fledge/DeviceDoor.h), `at` the numbers that an operation wants. FACTS gives the address of its numbers for C.
+use gpu
+use particle_draw
+use particle_pool
+use vectors
+
+// Why a device cannot have such particles: a number for pool_error, 0 if it can.
+@export(nemi_fdg_pool_refusal) fn pool_refusal(door: ptr, count: long, feedback, twin: bool) -> int = particle_pool.refusal(gpu.Gpu { door }, count, feedback, twin)
+@export(nemi_fdg_pool_error) fn pool_error(code: int) -> str = particle_pool.error_text(code)
+@export(nemi_fdg_pool_bytes) fn pool_bytes(now: [long]) -> long = particle_pool.bytes(now)
+
+@export(nemi_fdg_particle_pool) fn particle_pool_of(door: ptr, count: int, feedback, twin, names, slots: bool, kernel: ptr, shared: int, generation: long, seeds: ptr, has_seeds: bool) -> fn(particle_pool.PoolDo, ptr, long, long, ptr) -> long {
+	let s = particle_pool.pool(gpu.Gpu { door }, particle_pool.PoolWish { count, feedback, twin, names, slots, kernel, shared, generation }, seeds, has_seeds)
+	return (what, by, slot, number, at) => particle_pool.operate(s, what, by, slot, number, at)
+}
+
+// ---- drawing them (particle_draw.fdg)
+//
+// `now` are the numbers of a pool, `order` and `with` rows that C keeps, `look` one of LOOK numbers. An error is a number for particle_error,
+// 0 for none.
+
+@export(nemi_fdg_particle_error) fn particle_error(code: int) -> str = particle_draw.error_text(code)
+
+@export(nemi_fdg_particle_order) fn particle_order(door: ptr, order: [long], count: long, sorts: bool, kernel: ptr, shared: int) -> int {
+	return particle_draw.make_order(gpu.Gpu { door }, order, count, sorts, kernel, shared)
+}
+@export(nemi_fdg_particle_order_drop) fn particle_order_drop(door: ptr, order: [long]) { particle_draw.drop_order(gpu.Gpu { door }, order) }
+@export(nemi_fdg_particle_order_bytes) fn particle_order_bytes(order: [long]) -> long = particle_draw.order_bytes(order)
+@export(nemi_fdg_particle_is_made) fn particle_is_made(door: ptr, order, now: [long]) -> bool = particle_draw.is_made(gpu.Gpu { door }, order, now)
+@export(nemi_fdg_particle_pack) fn particle_pack(door: ptr, order, now: [long]) -> int = particle_draw.pack(gpu.Gpu { door }, order, now)
+@export(nemi_fdg_particle_sort) fn particle_sort(door: ptr, order, now: [long], x, y, z, ahead_x, ahead_y, ahead_z: f32) -> int {
+	return particle_draw.sort_far(gpu.Gpu { door }, order, now, vectors.vec(x, y, z), vectors.vec(ahead_x, ahead_y, ahead_z))
+}
+
+@export(nemi_fdg_particle_is_look) fn particle_is_look(look: [f32]) -> bool = particle_draw.is_look(look)
+@export(nemi_fdg_particle_needs_names) fn particle_needs_names(look: [f32]) -> bool = particle_draw.needs_names(look)
+@export(nemi_fdg_particle_draw_make) fn particle_draw_make(door: ptr, with: [u32], crystals: bool, vertex, fragment, metal: str) -> int {
+	let g = gpu.Gpu { door }
+	return crystals ? particle_draw.make_crystals(g, with, vertex, fragment, metal) : particle_draw.make(g, with, vertex, fragment, metal)
+}
+@export(nemi_fdg_particle_draw_drop) fn particle_draw_drop(door: ptr, with: [u32]) { particle_draw.drop(gpu.Gpu { door }, with) }
+
+// `sorted` and `packed` may be empty.
+@export(nemi_fdg_particle_draw) fn particle_draw_show(door: ptr, with: [u32], now, sorted, packed: [long], view, look: [f32], tints: int) -> bool {
+	return particle_draw.show(gpu.Gpu { door }, with, now, sorted, packed, view, look, tints)
+}

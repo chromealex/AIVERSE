@@ -5,7 +5,7 @@
 #include <stdexcept>
 #include "../platform/Platform.h"
 #include "../render/TextureCache.h"
-#include "SpineShaders.h"
+#include "engine/compute/shaders/generated/flat_quads.h"
 
 namespace nemi::spine {
 
@@ -27,9 +27,9 @@ std::string withoutExt(const std::string& p) {
 bool SpineRenderer::init(gfx::Device& dev) {
     dev_ = &dev;
     gfx::ShaderDesc sd;
-    sd.glslVertex = shaders::kSpineVS;
-    sd.glslFragment = shaders::kSpineFS;
-    sd.msl = shaders::kSpineMSL;
+    sd.glslVertex = render::flat_quads::spine::kVertex;
+    sd.glslFragment = render::flat_quads::spine::kFragment;
+    sd.msl = render::flat_quads::spine::kMetal;
     sd.textureSlots = 1;
     sd.uniformSlots = 1;
     sd.label = "spine";
@@ -66,8 +66,8 @@ void SpineRenderer::shutdown() {
     *this = SpineRenderer{};
 }
 
-void SpineRenderer::draw(gfx::Device& dev, const DrawList& list, const std::vector<gfx::TextureHandle>& pages,
-                         const std::vector<uint8_t>& pma, const float mvp[16], bool depthTest, float alpha) {
+void SpineRenderer::draw(gfx::Device& dev, const DrawList& list, const std::vector<gfx::TextureHandle>& textures,
+                         const std::vector<AtlasPage>& pages, const float mvp[16], bool depthTest, float alpha) {
     drawCalls_ = 0;
     if (!shader_.valid() || list.batches.empty()) return;
     size_t vbBytes = list.vertices.size() * sizeof(DrawVertex), ibBytes = list.indices.size() * sizeof(uint16_t);
@@ -101,13 +101,13 @@ void SpineRenderer::draw(gfx::Device& dev, const DrawList& list, const std::vect
     int lastPipe = -1;
     for (size_t i = 0; i < list.batches.size(); i++) {
         const DrawBatch& b = list.batches[i];
-        if (b.page < 0 || size_t(b.page) >= pages.size() || !pages[size_t(b.page)].valid() || b.indexCount == 0) continue;
+        if (b.page < 0 || size_t(b.page) >= textures.size() || !textures[size_t(b.page)].valid() || b.indexCount == 0) continue;
         const int mul = b.blend == BlendMode::Multiply ? 1 : b.blend == BlendMode::Screen ? 2 : 0;
         if (mul != lastPipe) { dev.setPipeline(pipes_[depthTest ? 1 : 0][mul]); lastPipe = mul; }
-        dev.setVertexBuffer(vb_, size_t(list.baseVertex[i]) * sizeof(DrawVertex));
+        dev.setVertexBuffer(vb_, size_t(b.baseVertex) * sizeof(DrawVertex));
         dev.setIndexBuffer(ib_);
-        dev.setTexture(0, pages[size_t(b.page)]);
-        u.params[0] = size_t(b.page) < pma.size() && pma[size_t(b.page)] ? 1.f : 0.f;
+        dev.setTexture(0, textures[size_t(b.page)]);
+        u.params[0] = size_t(b.page) < pages.size() && pages[size_t(b.page)].pma ? 1.f : 0.f;
         u.params[1] = b.blend == BlendMode::Additive ? 1.f : 0.f;
         u.params[2] = mul == 1 ? 1.f : 0.f;
         u.params[3] = 0;
@@ -129,21 +129,15 @@ SpineAsset loadSpineAsset(const std::string& skeleton, const std::string& atlasP
     } else if (!platform::readContentFile(used, atlasText)) {
         throw std::runtime_error("spine: can't read atlas '" + used + "'");
     }
-    auto atlas = std::make_shared<Atlas>(parseAtlas(atlasText));
     SpineAsset a;
-    for (const AtlasPage& p : atlas->pages) a.pagePaths.push_back(dirOf(used) + p.name);
-    a.data = parseSkeleton(json, atlas, scale);
+    a.data = readSkeleton(json, atlasText, scale);
     a.data->name = skeleton;
+    for (const AtlasPage& p : a.data->pages) a.pagePaths.push_back(dirOf(used) + p.name);
     return a;
 }
 
 SpinePlayback makePlayback(const SpineAsset& asset) {
-    SpinePlayback p;
-    p.pose = makePose(asset.data);
-    p.tracks = makeTracks(asset.data);
-    p.pagePaths = asset.pagePaths;
-    for (const AtlasPage& page : asset.data->atlas->pages) p.pma.push_back(page.pma ? 1 : 0);
-    return p;
+    return {Skeleton(asset.data), AnimationState(asset.data), {}, asset.pagePaths, {}};
 }
 
 void drawSkeleton(gfx::Device& dev, SpineRenderer& r, render::TextureCache& textures, SpinePlayback& p,
@@ -152,24 +146,7 @@ void drawSkeleton(gfx::Device& dev, SpineRenderer& r, render::TextureCache& text
         p.pages.clear();
         for (const std::string& path : p.pagePaths) p.pages.push_back(textures.resolve(path, false).tex);
     }
-    r.draw(dev, p.list, p.pages, p.pma, mvp, depthTest, alpha);
-}
-
-void fitMatrix(const float bounds[4], int width, int height, float pad, bool flipY, float out[16]) {
-    float x0 = std::min(bounds[0], bounds[2]), x1 = std::max(bounds[0], bounds[2]);
-    float y0 = std::min(bounds[1], bounds[3]), y1 = std::max(bounds[1], bounds[3]);
-    float w = std::max(1.f, float(width) - 2 * pad), h = std::max(1.f, float(height) - 2 * pad);
-    float s = std::min(w / std::max(x1 - x0, 1e-3f), h / std::max(y1 - y0, 1e-3f));
-    float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f;
-    // skeleton -> pixels around the centre, then pixels -> clip
-    float sx = 2 * s / float(std::max(1, width)), sy = 2 * s / float(std::max(1, height)) * (flipY ? -1.f : 1.f);
-    std::memset(out, 0, sizeof(float) * 16);
-    out[0] = sx;
-    out[5] = sy;
-    out[10] = 1;
-    out[12] = -cx * sx;
-    out[13] = -cy * sy;
-    out[15] = 1;
+    r.draw(dev, p.list, p.pages, p.pose.data->pages, mvp, depthTest, alpha);
 }
 
 } // namespace nemi::spine

@@ -1,0 +1,198 @@
+// Color flood (engine/fledge/Puzzles.h): each move gives the region of the origin another color, until the board has one.
+use puzzles
+
+const MAX_COLORS = 16
+
+const PLAYING = 0
+const WON = 1
+const LOST = 2
+
+value struct FloodNumbers {
+	width, height: int
+	colors: int // 2 to 16
+	origin: int
+	moves: int // 1 to 1000
+}
+
+struct Level {
+	n: FloodNumbers
+	cells: [u8] // 1 to colors
+}
+
+value struct FloodCount {
+	moves, last: long
+	status: int
+}
+
+fn valid(l: Level) -> bool {
+	let n = l.n
+	if !puzzles.grid(n.width, n.height)||n.colors<2||n.colors>MAX_COLORS||len(l.cells)!=n.width*n.height||n.origin<0||n.origin>=len(l.cells) { return false }
+	return n.moves>=1&&n.moves<=1000&&all(l.cells, c => c>=1&&c<=n.colors)
+}
+
+fn valid_board(cells: [u8], count: FloodCount) -> bool {
+	return len(cells)>=1&&len(cells)<=puzzles.MAX_CELLS&&count.last>=count.moves&&count.status<=LOST&&all(cells, c => c>=1&&c<=MAX_COLORS)
+}
+
+fn fits(l: Level, cells: [u8], count: FloodCount) -> bool {
+	return valid(l)&&valid_board(cells, count)&&len(cells)==len(l.cells)&&count.moves<=l.n.moves&&all(cells, c => c<=l.n.colors)
+}
+
+// The cells that change with the next move; gives how many.
+fn region(l: Level, cells: [u8], found: [int]) -> int = puzzles.flood(l.n.width, l.n.height, l.n.origin, cells, found)
+
+fn _uniform(cells: [u8]) -> bool = all(cells, c => c==cells[0])
+
+fn _size(l: Level, cells: [u8], found: [int], color: int) -> int {
+	let n = region(l, cells, found)
+	for i in 0..n { cells[found[i]] = color }
+	return n
+}
+
+// Plays a color as the move `number`; gives how many cells joined the region, or -1 for a move that is not allowed.
+fn play(l: Level, cells: [u8], counts: [FloodCount], number: long, color: int) -> int {
+	let count = counts[0]
+	if count.status!=PLAYING||number<=count.last||!fits(l, cells, count)||color<1||color>l.n.colors||color==cells[l.n.origin] { return -1 }
+	let found = array(len(cells), 0)
+	let before = _size(l, cells, found, color)
+	let moves = count.moves+1
+	counts[0] = FloodCount { moves, last: number, status: _uniform(cells) ? WON : (moves>=l.n.moves ? LOST : PLAYING) }
+	return region(l, cells, found)-before
+}
+
+// One depth of a search: what is on the board there. A color is a bit of `ways` and `outside`.
+struct _Search {
+	l: Level
+	nodes: puzzles.Nodes
+	boards: [u8] // for each depth all cells
+	inside: [u8] // the same: 1 in the region
+	queue, path: [int]
+	limit, depth: int // `depth`: where the solution was found
+}
+
+value struct _Around {
+	size: int // of the region
+	ways: int // the colors next to it
+	outside: int // the colors of all other cells
+}
+
+fn _around(s: _Search, at: int) -> _Around {
+	let n = s.l.n
+	let w = n.width
+	let b = s.boards
+	let many = w*n.height
+	for c in 0..many { s.inside[at+c] = 0 }
+	let color = b[at+n.origin]
+	s.inside[at+n.origin] = 1
+	s.queue[0] = n.origin
+	var size = 1
+	var i = 0
+	var ways = 0
+	while i<size {
+		let c = s.queue[i]
+		i += 1
+		for d in 0..4 {
+			let q = puzzles.step(w, n.height, c, d)
+			if q<0||s.inside[at+q]!=0 { continue }
+			let other = b[at+q]
+			if other!=color {
+				ways |= 1<<other
+				continue
+			}
+			s.inside[at+q] = 1
+			s.queue[size] = q
+			size += 1
+		}
+	}
+	var outside = 0
+	for c in 0..many { if s.inside[at+c]==0 { outside |= 1<<b[at+c] } }
+	return _Around { size, ways, outside }
+}
+
+fn _bits(set: int) -> int {
+	var n = 0
+	var left = set
+	while left!=0 {
+		left &= left-1
+		n += 1
+	}
+	return n
+}
+
+// 1 found, 0 not within `limit`, -1 out of nodes
+fn _search(s: _Search, depth: int) -> int {
+	let many = s.l.n.width*s.l.n.height
+	let at = depth*many
+	let around = _around(s, at)
+	if around.size==many {
+		s.depth = depth
+		return 1
+	}
+	if depth+_bits(around.outside)>s.limit { return 0 }
+	if !puzzles.take(s.nodes) { return -1 }
+	for color in 1..s.l.n.colors+1 {
+		if around.ways>>color&1==0 { continue }
+		for c in 0..many { s.boards[at+many+c] = s.inside[at+c]!=0 ? color : s.boards[at+c] }
+		s.path[depth] = color
+		let r = _search(s, depth+1)
+		if r!=0 { return r }
+	}
+	return 0
+}
+
+// The fewest colors that finish the board, into `path` with room for as many as there are cells; `ways` is how many. Unsolvable: not in
+// the moves that are left. A solution never needs more moves than there are cells.
+fn solve(l: Level, cells: [u8], count: FloodCount, most, used: long, path: [int]) -> puzzles.PuzzleEnd {
+	if !fits(l, cells, count)||!puzzles.good_nodes(most, used) { return puzzles.wrong() }
+	let many = len(cells)
+	let left = int(min(l.n.moves-count.moves, many))
+	let s = _Search { l, nodes: puzzles.Nodes { most, used }, boards: copy(cells), inside: array(many, 0), queue: array(many, 0), path, limit: 0, depth: 0 }
+	var r = 0
+	s.limit = _bits(_around(s, 0).outside)
+	while r==0&&s.limit<=left {
+		while len(s.boards)<(s.limit+1)*many {
+			push(s.boards, 0)
+			push(s.inside, 0)
+		}
+		r = _search(s, 0)
+		s.limit += 1
+	}
+	return puzzles.PuzzleEnd { nodes: s.nodes.used, outcome: r==1 ? puzzles.SOLVED : (r==0 ? puzzles.UNSOLVABLE : puzzles.UNKNOWN), ways: r==1 ? s.depth : 0 }
+}
+
+// The first color of a solution, else the one that adds most cells; -1 if there is none.
+fn hint(l: Level, cells: [u8], count: FloodCount, most, used: long) -> int {
+	if count.status!=PLAYING||!fits(l, cells, count) { return -1 }
+	let path = array(len(cells), 0)
+	let end = solve(l, cells, count, most, used, path)
+	if end.outcome==puzzles.SOLVED&&end.ways>0 { return path[0] }
+	let s = _Search { l, nodes: puzzles.Nodes { most: 1, used: 0 }, boards: copy(cells), inside: array(len(cells), 0), queue: path, path, limit: 0, depth: 0 }
+	let ways = _around(s, 0).ways
+	let next = copy(cells)
+	var best = -1
+	var size = 0
+	for color in 1..l.n.colors+1 {
+		if ways>>color&1==0 { continue }
+		for c in 0..len(cells) { next[c] = s.inside[c]!=0 ? color : cells[c] }
+		let n = region(l, next, path)
+		if n>size {
+			size = n
+			best = color
+		}
+	}
+	return best
+}
+
+test "flood" {
+	let l = Level { n: FloodNumbers { width: 3, height: 2, colors: 3, origin: 0, moves: 2 }, cells: [1, 2, 3, 1, 1, 3] }
+	let b = copy(l.cells)
+	let c = [FloodCount { moves: 0, last: 0, status: PLAYING }]
+	let path = array(6, 0)
+	let end = solve(l, b, c[0], 1000, 0, path)
+	assert end.outcome==puzzles.SOLVED&&end.ways==2&&path[0]==2&&path[1]==3
+	assert play(l, b, c, 1, 1)==-1&&play(l, b, c, 1, 3)==2
+	assert solve(l, b, c[0], 1000, 0, path).ways==1&&path[0]==2&&hint(l, b, c[0], 1, 0)==2
+	assert play(l, b, c, 1, 2)==-1&&play(l, b, c, 2, 2)==1&&c[0].status==WON
+	l.n.moves = 1
+	assert solve(l, l.cells, FloodCount { moves: 0, last: 0, status: PLAYING }, 1000, 0, path).outcome==puzzles.UNSOLVABLE
+}

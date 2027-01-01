@@ -1,0 +1,348 @@
+// In which order the places of a graph of textures are worked out, which of them are made together, and where their values stand.
+//
+// The links of place `i` are `links[starts[i]..starts[i+1]]`: the places it reads. `order` names every place after the ones it reads.
+
+const MOST = 64
+const MOST_ASKED = 9
+const MOST_TOGETHER = 8
+const MOST_READ = 3
+
+// Step `k` of `steps` works out place `nodes[k]`, and after it nobody needs the places `freed[starts[k]..starts[k+1]]` any more. The lists
+// have room for all places.
+struct Lifetime {
+	nodes: [int]
+	starts: [int]
+	freed: [int]
+	steps: int
+	most: int
+	kept: int
+}
+
+// Sets of places are the bits of a number.
+fn _has(set: u64, place: int) -> bool = (set>>place&u64(1))!=u64(0)
+
+fn _with(set: u64, place: int) -> u64 = set|u64(1)<<place
+
+fn _check(starts, links, order, asked: [int]) -> ! {
+	let n = len(starts)-1
+	if n<1||n>MOST||len(order)!=n||len(asked)==0||len(asked)>MOST_ASKED { fail("invalid texture DAG shape") }
+	var seen = u64(0)
+	for node in order {
+		if node<0||node>=n||_has(seen, node) { fail("invalid texture DAG order") }
+		for i in starts[node]..starts[node+1] {
+			let from = links[i]
+			if from<0||from>=n||!_has(seen, from) { fail("invalid texture DAG dependency order") }
+		}
+		seen = _with(seen, node)
+	}
+	for node in asked {
+		if node<0||node>=n { fail("invalid texture DAG target") }
+	}
+}
+
+fn _set(places: [int]) -> u64 {
+	var set = u64(0)
+	for i in places { set = _with(set, i) }
+	return set
+}
+
+// Which places the asked ones need, themselves too.
+fn _needed(starts, links, order, asked: [int]) -> u64 {
+	var needed = _set(asked)
+	for k in 0..len(order) {
+		let node = order[len(order)-1-k]
+		if !_has(needed, node) { continue }
+		for i in starts[node]..starts[node+1] { needed = _with(needed, links[i]) }
+	}
+	return needed
+}
+
+// The asked places stay to the end. A place read twice by one step, or asked twice, is one place.
+fn lifetime(starts, links, order, asked: [int]) -> Lifetime! {
+	_check(starts, links, order, asked)?
+	let n = len(order)
+	let needed = _needed(starts, links, order, asked)
+	let pinned = _set(asked)
+	let p = Lifetime { nodes: array(n, 0), starts: array(n+1, 0), freed: array(n, 0), steps: 0, most: 0, kept: 0 }
+	let left: [int] = array(n, 0)
+	for node in order {
+		if _has(pinned, node) { p.kept += 1 }
+		if !_has(needed, node) { continue }
+		for i in starts[node]..starts[node+1] { left[links[i]] = left[links[i]]+1 }
+	}
+	var live = 0
+	var gone = 0
+	for node in order {
+		if !_has(needed, node) { continue }
+		live += 1
+		p.most = max(p.most, live)
+		for i in starts[node]..starts[node+1] {
+			let from = links[i]
+			left[from] = left[from]-1
+			if left[from]==0&&!_has(pinned, from) {
+				p.freed[gone] = from
+				gone += 1
+				live -= 1
+			}
+		}
+		p.nodes[p.steps] = node
+		p.steps += 1
+		p.starts[p.steps] = gone
+	}
+	return p
+}
+
+// Places that one shader works out together. The region of place `i`, which is its last one, is `nodes[node_starts[i]..node_starts[i+1]]`,
+// and it reads `inputs[input_starts[i]..input_starts[i+1]]`. A place inside the region of another has an empty region.
+struct Regions {
+	node_starts: [int]
+	nodes: [int]
+	input_starts: [int]
+	inputs: [int]
+	reached: int
+	passes: int
+}
+
+// What the members read from outside, each once, in the order of the first use.
+fn _outside(starts, links, order: [int], members: u64) -> [int] {
+	let list: [int] = []
+	for node in order {
+		if !_has(members, node) { continue }
+		for i in starts[node]..starts[node+1] {
+			let from = links[i]
+			if _has(members, from)||contains(list, from) { continue }
+			push(list, from)
+		}
+	}
+	return list
+}
+
+// The only reader of each place that is needed, or -1 where there are none or several.
+fn _readers(starts, links, order: [int], needed: u64) -> [int] {
+	let several = -2
+	let readers: [int] = array(len(order), -1)
+	for node in order {
+		if !_has(needed, node) { continue }
+		for i in starts[node]..starts[node+1] {
+			let from = links[i]
+			if readers[from]!=node { readers[from] = readers[from]==-1 ? node : several }
+		}
+	}
+	return readers
+}
+
+// Only places where each point depends on the same point of the others (`simple`), which one place reads and nobody asks for, go into the
+// region of their reader.
+fn regions(starts, links, order, asked: [int], simple: [bool], most: int) -> Regions! {
+	_check(starts, links, order, asked)?
+	let n = len(order)
+	if len(simple)!=n||most<1||most>MOST_TOGETHER { fail("invalid fusion policy") }
+	for i in 0..n {
+		if starts[i+1]-starts[i]>MOST_READ { fail("fusion input arity exceeds ABI") }
+	}
+	let needed = _needed(starts, links, order, asked)
+	let pinned = _set(asked)
+	let readers = _readers(starts, links, order, needed)
+	var claimed = u64(0)
+	let nodes: [[int]] = []
+	let inputs: [[int]] = []
+	for _ in 0..n {
+		push(nodes, [])
+		push(inputs, [])
+	}
+	let r = Regions { node_starts: [0], nodes: [], input_starts: [0], inputs: [], reached: 0, passes: 0 }
+	for k in 0..n {
+		let root = order[n-1-k]
+		if !_has(needed, root) { continue }
+		r.reached += 1
+		if _has(claimed, root) { continue }
+		var members = _with(u64(0), root)
+		var count = 1
+		var grown = simple[root]
+		var reads = simple[root] ? _outside(starts, links, order, members) : []
+		while grown&&count<most {
+			grown = false
+			for from in reads {
+				if _has(claimed|pinned, from)||!simple[from]||readers[from]<0||!_has(members, readers[from]) { continue }
+				let more = _with(members, from)
+				let now = _outside(starts, links, order, more)
+				if len(now)>MOST_READ { continue }
+				members = more
+				reads = now
+				count += 1
+				grown = true
+				break
+			}
+		}
+		for node in order {
+			if _has(members, node) {
+				push(nodes[root], node)
+				claimed = _with(claimed, node)
+			}
+		}
+		// a place alone keeps its inputs as they were written, twice where they were written twice
+		if count==1 {
+			for i in starts[root]..starts[root+1] { push(inputs[root], links[i]) }
+		} else { inputs[root] = reads }
+		r.passes += 1
+	}
+	for i in 0..n {
+		for x in nodes[i] { push(r.nodes, x) }
+		for x in inputs[i] { push(r.inputs, x) }
+		push(r.node_starts, len(r.nodes))
+		push(r.input_starts, len(r.inputs))
+	}
+	return r
+}
+
+// Where the values stand: step `k` of `steps` works out `nodes[k]` into the store `places[k]`. `sizes` are the bytes of the `count` stores, `of` the store
+// of each place.
+struct Stores {
+	steps: int
+	nodes: [int]
+	places: [int]
+	sizes: [long]
+	of: [int]
+	count: int
+	bytes: long
+	most: int
+}
+
+// A store is used again as soon as nobody needs what stands in it, unless `keep`. The one that has to grow least is taken.
+fn stores(starts, links, order, asked: [int], sizes: [long], budget: long, most_read: int, keep: bool) -> Stores! {
+	let n = len(starts)-1
+	if len(sizes)!=n||most_read>MOST_READ||most_read<0 { fail("invalid materialized DAG shape or binding limit") }
+	for i in 0..n {
+		if sizes[i]<=0||starts[i+1]-starts[i]>most_read { fail("invalid materialized node size or arity") }
+	}
+	let life = lifetime(starts, links, order, asked)?
+	let of: [int] = array(n, -1)
+	var busy = u64(0)
+	let s = Stores { steps: life.steps, nodes: life.nodes, places: array(n, 0), sizes: array(n, long(0)), of: of, count: 0, bytes: 0, most: keep ? life.steps : life.most }
+	for k in 0..life.steps {
+		let node = life.nodes[k]
+		var place = -1
+		var growth = sizes[node]
+		for i in 0..s.count {
+			if _has(busy, i) { continue }
+			let more = max(sizes[node]-s.sizes[i], long(0))
+			if place<0||more<growth {
+				place = i
+				growth = more
+			}
+		}
+		if growth>budget-s.bytes { fail("materialized DAG exceeds slot budget") }
+		if place<0 {
+			place = s.count
+			s.count += 1
+		}
+		s.sizes[place] = s.sizes[place]+growth
+		s.bytes += growth
+		busy = _with(busy, place)
+		of[node] = place
+		s.places[k] = place
+		if keep { continue }
+		for i in life.starts[k]..life.starts[k+1] { busy = busy^_with(u64(0), of[life.freed[i]]) }
+	}
+	return s
+}
+
+// Whether passes in this order can run: each writes one store and reads others that were written before or stand in `ready`, never the one it
+// writes. Somebody writes the result. `row` is the number of stores, of ready ones and of passes, the store of the result, the bytes of the
+// stores, the ready ones, then for each pass its shader, the store it writes, how many it reads and which.
+fn runs(row: [long], budget: long) -> bool {
+	let count = row[0]
+	let ready = row[1]
+	let result = row[3]
+	if count<1||count>MOST||row[2]<1||row[2]>MOST||result<0||result>=count||ready>count { return false }
+	var left = budget
+	var at = 4
+	for _ in 0..int(count) {
+		if row[at]<=0||row[at]>left { return false }
+		left -= row[at]
+		at += 1
+	}
+	var written = u64(0)
+	for _ in 0..int(ready) {
+		if row[at]<0||row[at]>=count||_has(written, int(row[at])) { return false }
+		written = _with(written, int(row[at]))
+		at += 1
+	}
+	var made = false
+	for _ in 0..int(row[2]) {
+		let to = row[at+1]
+		let reads = row[at+2]
+		if row[at]<0||row[at]>=MOST||to<0||to>=count||reads>31 { return false }
+		at += 3
+		for _ in 0..int(reads) {
+			let from = row[at]
+			if from<0||from>=count||from==to||!_has(written, int(from)) { return false }
+			at += 1
+		}
+		written = _with(written, int(to))
+		if to==result { made = true }
+	}
+	return made
+}
+
+// Whether the results of the passes can be kept from one run to the next: each pass writes its own store, the stores stand in the order of
+// the passes, and a pass reads only earlier ones.
+fn keeps(stores, ready: int, places, starts, inputs: [int]) -> bool {
+	let n = len(places)
+	if n!=stores||n<1||n>MOST||ready>0 { return false }
+	for k in 0..n {
+		if places[k]!=k||starts[k+1]-starts[k]>MOST_READ { return false }
+		for i in starts[k]..starts[k+1] {
+			if inputs[i]<0||inputs[i]>=k { return false }
+		}
+	}
+	return true
+}
+
+// Which passes have to run again: those that are not the `same` as before and everything that reads what they write. All of them where a
+// pass reads a later one.
+fn stale(same: [bool], starts, inputs: [int]) -> [bool] {
+	let n = len(same)
+	let again: [bool] = array(n, true)
+	for k in 0..n {
+		again[k] = !same[k]
+		for i in starts[k]..starts[k+1] {
+			let from = inputs[i]
+			if from<0||from>=k { return array(n, true) }
+			if again[from] { again[k] = true }
+		}
+	}
+	return again
+}
+
+const KEY_BYTES = 1048576
+
+fn _field(parts: [str], s: str) -> int {
+	let head = $"{len(s)}:"
+	push(parts, head)
+	push(parts, s)
+	return len(head)+len(s)
+}
+
+// For each asked place a text that names all it depends on, so that equal texts mean equal pictures. Empty when the texts would be longer
+// than a megabyte together.
+fn output_keys(starts, links, order: [int], names: [str], asked: [int], setup: str) -> [str]! {
+	let keys: [str] = []
+	if len(names)!=len(starts)-1||len(asked)<1||len(asked)>6 { return keys }
+	var left = KEY_BYTES
+	for target in asked {
+		let parts: [str] = []
+		var size = _field(parts, setup)+_field(parts, $"{target}")
+		if size>left { return [] }
+		let life = lifetime(starts, links, order, [target])?
+		for k in 0..life.steps {
+			let node = life.nodes[k]
+			size += _field(parts, $"{node}")+_field(parts, names[node])+_field(parts, $"{starts[node+1]-starts[node]}")
+			for i in starts[node]..starts[node+1] { size += _field(parts, $"{links[i]}") }
+			if size>left { return [] }
+		}
+		left -= size
+		push(keys, join(parts, ""))
+	}
+	return keys
+}

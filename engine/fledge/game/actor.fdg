@@ -1,0 +1,592 @@
+// A match of people: how it begins out of rules and a map, its tick and its checksum (engine/actor/ActorModule.cpp).
+use archive
+use combat
+use game/actor_bots
+use game/actor_gear
+use game/actor_host as host
+use game/actor_houses
+use game/actor_land
+use game/actor_modes
+use game/actor_people
+use game/actor_play
+use game/actor_regions
+use game/actor_rules
+use game/actor_shots
+use game/actor_standing
+use game/actor_vehicles
+use game/command as calls
+use game/fnv_sum
+use game/game
+use game/host_systems
+use game/num
+use game/pools
+use game/projectile_data
+use game/projectile_program
+use game/system_registration
+use game/vec
+use game_data as data
+use game_rows as doc
+use match_config
+use match_map
+use match_people as m
+use people_places
+use rules_data
+use rules_doc as rules
+use world_solids
+
+fn _flight(f: rules_data.ProjectileFlight[num.Num]) -> projectile_data.ProjectileFlight {
+	return projectile_data.ProjectileFlight {
+		enabled: f.enabled, homing: f.homing, block_terrain: f.block_terrain, radius: f.radius, max_distance: f.max_distance, lifetime: f.lifetime, gravity: f.gravity,
+		vertical_speed: f.vertical_speed, split_budget: f.split_budget, modifiers: map(f.modifiers, c => _change(c)), arc: f.arc, arc_height: f.arc_height,
+		arc_height_per_distance: f.arc_height_per_distance
+	}
+}
+
+fn _change(c: rules_data.ProjectileModifier[num.Num]) -> projectile_data.ProjectileModifier {
+	return projectile_data.ProjectileModifier {
+		kind: projectile_data.projectile_mod_kind_of(rules_data.ordinal_projectile_mod_kind(c.kind)), factor: c.factor, radius: c.radius, angle: c.angle, after: c.after,
+		count_: c.count, timed: c.timed
+	}
+}
+
+// ---- the beginning ----
+
+// `teams` has the side of each player. `shared`: the match beside a grid.
+fn begin(g: game.Game, rules_text, map_text: str, teams: [int], shared: host_systems.SharedMatch?) -> host.Host! {
+	let r = actor_rules.read(rules_text)?
+	if g.tick_rate!=r.rate { fail("actor.tickRate differs from simulation tickRate") }
+	let count = len(teams)
+	if count==0||count>r.most_people { fail("actor: invalid player count") }
+	let blows: [long] = [1, r.melee.enabled ? 1 : 0, r.melee.windup, r.melee.active, r.melee.recovery, r.melee.windup+r.melee.active+r.melee.recovery, r.melee.buffer, 9, 10, 1]
+	let h = host.Host {
+		g, rules: r, flights: map(r.weapons, w => _flight(w.flight)), content: 0, whole: [], guns: [], numbers: [], gun: [], ladders: [], sites: [],
+		spawns: array(3*count, num.zero()), blows: r.melee.enabled ? blows : [0], bots: array(count, 0), nobody: array(count, 0), teams, people: actor_people.crowd(count), who: [], gear: [],
+		shots: pools.pool(host.empty_shot), things: pools.pool(host.blank_thing), cars: host.cars(), past: [], state: [1, 0], next: [1], round: array(8, num.zero()),
+		round4: array(16, 0), round1: array(64, 0), hurt_by: [], hurt_with: [], solids: world_solids.solids(32, num.zero()), made: [0], houses: [], soft: {}, first_things: [],
+		first_cars: host.cars(), shared, hits: [], buildings: {}, harms: [], last: none, rides: actor_vehicles.nothing(), minds: none, modes: none, land: none, regions: none, pace: array(6, 0)
+	}
+	h.round1[m.S_CARRIER] = 1
+	let b = actor_rules.book(map_text)?
+	actor_land.begin(h, _part(b, ["world"])?)?
+	_kinds_of_harm(h)?
+	_walls(h, b)?
+	let lying = _houses(h, b)?
+	_starts(h, b)?
+	for k in 1..count+1 {
+		actor_people.fresh(h.people, k)
+		h.people.id1[m.ID1*(k-1)+m.TEAM] = teams[k-1]
+		actor_people.set_pos(h.people, k, actor_people.three(h.spawns, 3*(k-1)))
+		actor_play.equip(h, k)
+		push(h.who, pools.born(g.living))
+	}
+	actor_modes.begin(h, b)?
+	if r.mechanics.enabled {
+		_things(h, b)?
+		for t in lying {
+			if len(h.things.owner)>=host.MOST_THINGS { break }
+			t.id = host.number(h)
+			host.lay(h, t)
+		}
+	}
+	_standing(h, b)?
+	if len(r.gear)>0 { for _ in 0..count { push(h.gear, actor_gear.bare()) } }
+	actor_vehicles.begin(h, b)?
+	let all = actor_rules.book(rules_text)?
+	actor_vehicles.begin_race(h, all, b)?
+	actor_bots.begin(h)?
+	actor_regions.begin(h, all)?
+	if h.regions!=none&&h.land!=none { actor_land.bind_identity(h,rules_text,map_text)? }
+	if r.melee.enabled&&!combat.sound_blows(h.blows) { fail("actor.melee: invalid attack timing") }
+	_lists(h)
+	h.content = _content(rules_text, map_text, h.land!=none)?
+	return h
+}
+
+// The rules of the map go before those of the match.
+fn _standing(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let old = _at(b, "royale")
+	let new = _at(b, "lastStanding")
+	if old.row>=0&&new.row>=0 { fail("royale and lastStanding: keep one of them") }
+	if new.row>=0 { actor_standing.begin(h, actor_standing.read(rules.json(b, new), "map.lastStanding")?)? } else if old.row>=0 {
+		actor_standing.begin(h, actor_standing.read(rules.json(b, old), "map.royale")?)?
+	} else if h.rules.standing!="" { actor_standing.begin(h, actor_standing.read(h.rules.standing, "actor.lastStanding")?)? }
+}
+
+fn _content(rules_text, map_text: str, in_pieces: bool) -> u64! {
+	let s = fnv_sum.sum()
+	let top = doc.At { row: 0 }
+	for text in [rules_text, map_text] {
+		let b = actor_rules.book(text)?
+		fnv_sum.bytes(s, data.bytes_of(rules.json(b, top)))
+	}
+	if in_pieces { fnv_sum.bytes(s, data.bytes_of("world-stream-v1")) }
+	return s.at
+}
+
+fn _kinds_of_harm(h: host.Host) -> ! {
+	for w in h.rules.weapons {
+		var kind: int = host_systems.NO_DAMAGE_TYPE
+		if let s = h.shared {
+			if w.damage_type!="" {
+				kind = -1
+				for i in 0..len(s.damage_types) { if s.damage_types[i]==w.damage_type { kind = i } }
+				if kind<0 { fail("actor.weapon.damageType: unknown damage type '"+w.damage_type+"'") }
+			}
+		}
+		push(h.harms, kind)
+	}
+}
+
+fn _at(b: rules.Book[num.Num], key: str) -> doc.At = rules.at(b, doc.At { row: 0 }, key)
+fn _part(b: rules.Book[num.Num], keys: [str]) -> rules.Book[num.Num]! = actor_rules.books(b, map(keys, k => _at(b, k)))?
+
+fn _walls(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let n = array(9, num.zero())
+	let w = array(3, long(0))
+	let all = _part(b, ["colliders"])?
+	match_map.walls(match_map.Map { b: all, n, w, ask: (what, a, x) => _wall(h, n, what, a) }, h.shared!=none)?
+}
+
+const _KNOWN = 0
+const _BOX = 1
+const _FACE = 2
+const _BLOCKED = 3
+const _CARRIER = 4
+const _REGION = 5
+const _HARD = 6
+const _GEAR = 7
+const _THING = 8
+const _CAR = 9
+const _HOUSE = 10
+const _SPOT = 11
+
+fn _wall(h: host.Host, n: [num.Num], what: int, a: long) -> int {
+	if what==_KNOWN { return world_solids.row(h.solids, a)>=0 ? 1 : 0 }
+	let one = actor_people.three(n, 0)
+	let two = actor_people.three(n, 3)
+	if what==_BOX { return host.put_box(h, a, one, two) ? 1 : 0 }
+	h.made[0] += 1
+	return world_solids.put_face(h.solids, a, world_solids.Face { a: host.three(one), b: host.three(two), c: host.three(actor_people.three(n, 6)) }, h.made[0]) ? 1 : 0
+}
+
+fn _houses(h: host.Host, b: rules.Book[num.Num]) -> [host.Lying]! {
+	let out: [host.Lying] = []
+	if rules.is_null(b, _at(b, "buildings")) { return out }
+	let all = _part(b, ["buildings"])?
+	let n = array(9, num.zero())
+	let w = array(3, long(0))
+	let next = [host.HOUSES]
+	let none_yet: [vec.V3] = []
+	let spots = [none_yet]
+	let wrong = [""]
+	let done = match_map.houses(match_map.Map { b: all, n, w, ask: (what, a, x) => _house(h, all, n, w, next, spots, out, wrong, what, a, x) }, len(h.rules.weapons))
+	if let _ = done { return out } else e { fail(wrong[0]!="" ? wrong[0] : e) }
+}
+
+fn _house(h: host.Host, b: rules.Book[num.Num], n: [num.Num], w, next: [long], spots: [[vec.V3]], out: [host.Lying], wrong: [str], what: int, a, x: long) -> int {
+	if what==_HOUSE {
+		let text = x<0 ? "" : rules.json(b, doc.At { row: int(x) })
+		if let done = actor_houses.build(h, int(a), text, actor_people.three(n, 0), w[0], w[1], next, spots) {
+			w[2] = len(spots[0])
+			return done
+		} else e { wrong[0] = e }
+		return -1
+	}
+	if what==_GEAR { return actor_gear.find(h.rules.gear, a)!=none ? 1 : 0 }
+	if what==_SPOT { actor_people.put(n, 0, spots[0][int(a)]) }
+	if what==_THING { push(out, host.lying(h, a, int(x), actor_people.three(n, 0))) }
+	return 0
+}
+
+fn _starts(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let n = array(9, num.zero())
+	let w = array(3, long(0))
+	let motor = h.rules.motor
+	let all = _part(b, ["spawns", "players"])?
+	let ask = match_map.Map { b: all, n, w, ask: (what, a, x) => host.blocked(h, actor_people.three(n, 0), actor_people.three(n, 3)) ? 1 : 0 }
+	match_map.people(ask, h.teams, motor.radius, motor.height, h.rules.limit, h.spawns, h.bots)?
+}
+
+fn _things(h: host.Host, b: rules.Book[num.Num]) -> ! {
+	let c = h.rules.mechanics
+	for k in 1..h.people.count+1 {
+		actor_people.set_hurt(h.people, k, m.ARMOR, c.armor)
+		h.people.money[k-1] = c.money
+	}
+	let keys = ["ladders", "bombSites", "colliders", "loot", "vehicles"]
+	let there = (_at(b, "ladders").row>=0 ? 1 : 0)+(_at(b, "bombSites").row>=0 ? 2 : 0)+(_at(b, "loot").row>=0 ? 4 : 0)+(_at(b, "vehicles").row>=0 ? 8 : 0)
+	let n = array(9, num.zero())
+	let w = array(3, long(0))
+	let all = _part(b, keys)?
+	let ask = match_map.Map { b: all, n, w, ask: (what, a, x) => _thing(h, n, what, a, x) }
+	match_map.things(ask, there, h.teams, h.rules.mode=="bomb", len(h.rules.weapons), host.MOST_THINGS, host.MOST_CARS)?
+	h.round4[m.S_START] = int(h.g.tick)
+	for e in host.things_in_order(h) { push(h.first_things, actor_play.copy_thing(pools.get(h.things, e))) }
+	h.first_cars = host.copied_cars(h.cars)
+}
+
+fn _thing(h: host.Host, n: [num.Num], what: int, a, x: long) -> int {
+	let one = actor_people.three(n, 0)
+	if what==_REGION { for i in 0..6 { push(a!=0 ? h.sites : h.ladders, n[i]) } }
+	if what==_CARRIER { h.round1[m.S_CARRIER] = int(a) }
+	if what==_HARD { h.soft[a&4294967295] = n[0] }
+	if what==_GEAR { return actor_gear.find(h.rules.gear, a)!=none ? 1 : 0 }
+	if what==_BLOCKED { return host.blocked(h, one, actor_people.three(n, 3)) ? 1 : 0 }
+	if what==_THING {
+		let t = host.lying(h, a, int(x), one)
+		t.id = host.number(h)
+		host.lay(h, t)
+	}
+	if what==_CAR { host.park(h, one, n[3]) }
+	return 1
+}
+
+// The rules as match_people.fdg takes them.
+fn _lists(h: host.Host) {
+	let r = h.rules
+	let s = r.mechanics
+	let b = r.melee
+	let mode = r.mode=="deathmatch" ? 0 : r.mode=="elimination" ? 1 : r.mode=="lastStanding" ? 2 : 3
+	h.whole = [
+		mode, r.friendly ? 1 : 0, r.rate, r.rewind, r.timeout, r.respawn, r.round, r.zone_start, r.zone_long, r.zone_damage, s.enabled ? 1 : 0, s.knockdown ? 1 : 0, s.kill, s.win, s.loss,
+		s.heal, s.revive, s.bleed, s.freeze, s.buy, s.plant, s.defuse, s.bomb, s.rounds, s.fuse, s.smoke, s.flash, len(r.gear)>0 ? 1 : 0, h.last!=none ? 1 : 0, 0, b.enabled ? 1 : 0,
+		b.damage, b.parry, b.stagger, 1, actor_people.BLADE4, actor_people.BLADE, host.BUILDINGS, host.BLADES
+	]
+	h.numbers = [
+		r.motor.radius, r.motor.height, r.motor.crouch, r.zone.x, r.zone.z, r.zone_wide, r.zone_end, r.limit, s.reach, s.blast, s.smoke_wide, s.flash_wide, b.range, b.radius, b.guard,
+		b.lock, h.g.dt
+	]
+	for w in r.weapons {
+		for v in [w.damage, w.magazine, w.reserve, w.interval, w.reload, w.switch, w.price, w.pellets, w.automatic ? 1 : 0, w.flight.enabled ? 1 : 0] { push(h.guns, v) }
+		for v in [w.range, w.spread, w.hip, w.moves, w.recoil, w.speed, w.falls, w.through, w.head, w.limb] { push(h.gun, v) }
+	}
+}
+
+// ---- keys ----
+
+const COMMAND = 1
+// Are these the keys of a person? A match beside a grid gets both kinds of commands.
+fn owns(c: calls.Command) -> bool = c.type_==1&&len(c.args_)==8&&len(c.units)==0&&c.target_.index==pools.NONE
+
+const _KEYS: long = 65535
+
+// Can these be the keys of a player?
+fn are_keys(a: [long]) -> bool {
+	let one = long(65536)
+	if len(a)!=8||a[0]<-1000||a[0]>1000||a[1]<-1000||a[1]>1000||a[2]<0||a[2]>=one||a[3]<-one/4+64||a[3]>one/4-64||a[4]<0||a[4]>_KEYS||(a[4]&224)>>5>4 { return false }
+	return a[5]>=0&&a[5]<=4294967295&&a[6]>=0&&a[6]<=m.VAULT&&a[7]>=0&&a[7]<=4294967295
+}
+
+// The keys of a player: forward, right, yaw, pitch, buttons, the tick that was seen, action, its argument.
+fn command(h: host.Host, slot: int, sequence: long, a: [long]) {
+	let p = h.people
+	if slot<1||slot>p.count||!are_keys(a) { return }
+	let last = actor_people.as_long(actor_people.key(p, slot, m.I_LAST_SEQUENCE))
+	if sequence==0||sequence<=last||a[5]>h.g.tick||last!=0&&actor_people.as_long(actor_people.key(p, slot, m.I_LAST))==h.g.tick { return }
+	let at = m.KEYS*(slot-1)
+	actor_people.set_key(p, slot, m.I_AHEAD, int(a[0]))
+	actor_people.set_key(p, slot, m.I_ASIDE, int(a[1]))
+	p.keys[at+m.I_YAW] = num.from_steps(a[2])
+	p.keys[at+m.I_PITCH] = num.from_steps(a[3])
+	actor_people.set_key(p, slot, m.I_KEYS, int(a[4]))
+	actor_people.set_key(p, slot, m.I_VIEW, actor_people.as_int(a[5]))
+	actor_people.set_key(p, slot, m.I_SEQUENCE, actor_people.as_int(sequence))
+	p.keys1[m.KEYS1*(slot-1)+m.I_ACTION] = int(a[6])
+	actor_people.set_key(p, slot, m.I_ARGUMENT, actor_people.as_int(a[7]))
+	actor_people.set_key(p, slot, m.I_LAST_SEQUENCE, actor_people.as_int(sequence))
+	actor_people.set_key(p, slot, m.I_LAST, actor_people.as_int(h.g.tick))
+}
+
+// ---- a tick: buildings of the grid, programmed shots, other shots, people ----
+
+// Before the keys of a tick are given to `command`. False: the world is not there yet, and the tick has to wait.
+fn ready(h: host.Host) -> bool {
+	let there = actor_land.ready(h)
+	actor_regions.ready(h, there)
+	return there
+}
+
+fn tick(h: host.Host) {
+	actor_regions.begin_tick(h)
+	_play(h)
+	actor_regions.sync(h)
+}
+
+fn _play(h: host.Host) {
+	actor_bots.new_tick(h)
+	if h.shared!=none { _buildings(h) }
+	if h.state[1]==0 { actor_shots.tick(h) }
+	if h.state[1]==0&&h.rules.mechanics.enabled { actor_play.shots(h) }
+	if h.state[1]!=0 { return }
+	if h.rules.mechanics.enabled { actor_play.rounds(h) }
+	actor_standing.tick(h)
+	if h.state[1]!=0 { return }
+	// Keep the newest rewind ticks before appending. A full history
+	// never needs a spare slot or a shift of the newly captured frame.
+	let frame = host.Frame { tick: h.g.tick, people: actor_people.copied(h.people) }
+	while len(h.past)>h.rules.rewind { remove(h.past, 0) }
+	push(h.past, frame)
+	actor_play.people(h)
+	if let race = h.rides.race {
+		actor_vehicles.tick_race(h, race)
+		return
+	}
+	actor_vehicles.tick(h, actor_vehicles.no_frames())
+	if h.rules.mode=="bomb" { return }
+	actor_standing.settle(h)
+	actor_play.ending(h)
+}
+
+// The solids of the buildings of the grid, before anything of the tick asks for solids.
+fn _buildings(h: host.Host) {
+	let bodies = h.g.grid_body
+	let wanted: {long: pools.Entity} = {}
+	for r in 0..len(bodies.owner) { if pools.at(bodies, r).structure { wanted[host.BUILDINGS+bodies.owner[r].index] = bodies.owner[r] } }
+	let made = h.made[0]
+	let gone = [false]
+	let old = keys(h.buildings)
+	sort(old)
+	for id in old {
+		if has(wanted, id)&&wanted[id]==h.buildings[id] { continue }
+		world_solids.erase(h.solids, id)
+		remove(h.buildings, id)
+		gone[0] = true
+	}
+	let new = keys(wanted)
+	sort(new)
+	for id in new {
+		let body = pools.get(bodies, wanted[id])
+		if has(h.buildings, id) {
+			let at = 6*world_solids.row(h.solids, id)
+			if actor_people.three(h.solids.sides, at)==body.min_&&actor_people.three(h.solids.sides, at+3)==body.max_ { continue }
+			world_solids.erase(h.solids, id)
+		}
+		assert host.put_box(h, id, body.min_, body.max_)
+		h.buildings[id] = wanted[id]
+	}
+	if gone[0]||h.made[0]!=made { actor_bots.solids_changed(h) }
+	if len(new)==0 { return }
+	for k in 1..h.people.count+1 { _beside(h, k) }
+}
+
+// A building that is put over a person moves them to its nearest free side.
+fn _beside(h: host.Host, k: int) {
+	let p = h.people
+	if actor_people.health(p, k)<=0||actor_people.vehicle(p, k)!=0 { return }
+	let skin = host.up(num.ratio(1, 1000))
+	let height = host.tall(h, k)
+	let pos = actor_people.pos(p, k)
+	let low = host.body_low(h, pos)+skin
+	let high = host.body_high(h, pos, height)
+	let boxes: [num.Num] = []
+	for id in host.near(h, low, high) {
+		if id<host.BUILDINGS||id>=host.BUILDINGS_END { continue }
+		let at = 6*world_solids.row(h.solids, id)
+		for i in 0..6 { push(boxes, h.solids.sides[at+i]) }
+	}
+	if len(boxes)==0 { return }
+	let at = [pos.x, pos.y, pos.z]
+	let taken: fn() -> bool = () => host.blocked(h, host.body_low(h, actor_people.three(at, 0))+skin, host.body_high(h, actor_people.three(at, 0), height))
+	if people_places.free_side(at, [low.x, low.y, low.z, high.x, high.y, high.z], boxes, h.rules.motor.radius, taken) {
+		actor_people.set_pos(p, k, actor_people.three(at, 0))
+		actor_regions.person_moved(h, k)
+	}
+}
+
+// ---- what a grid asks about its people ----
+
+fn grid_people(h: host.Host) -> [system_registration.HostCharacter] {
+	let p = h.people
+	return map(range(1, p.count+1), k => system_registration.HostCharacter { slot: k, health: max(0, actor_people.health(p, k)), pos: actor_people.pos(p, k), yaw: actor_people.yaw(p, k) })
+}
+
+// Harm by a unit; less than nothing heals. A car takes it for the one who sits in it.
+fn hurt(h: host.Host, slot, amount: int) {
+	let p = h.people
+	let left = actor_people.health(p, slot)
+	if left<=0 { return }
+	if amount<0 {
+		actor_people.set_health(p, slot, min(100, left-amount))
+		return
+	}
+	let car = actor_people.vehicle(p, slot)
+	if car!=0 { actor_play.damage_car(h, 0, car, amount) } else { actor_play.damage(h, 0, slot, amount, false) }
+}
+
+// Is nothing of the map between these places? Buildings of the grid do not count.
+fn line_clear(h: host.Host, from, to: vec.V3) -> bool {
+	let dot = host.v3(num.zero(), num.zero(), num.zero())
+	for id in host.near(h, host.low_of(from, to), host.high_of(from, to)) {
+		if (id<host.BUILDINGS||id>=host.BUILDINGS_END)&&host.cast_one(h, id, from, to-from, dot)!=none { return false }
+	}
+	return true
+}
+
+// ---- bytes and the checksum ----
+
+fn shot_bytes(a: archive.Archive, s: host.Shot) {
+	s.w[0] = archive.signed(a, s.w[0], 4)
+	s.w[m.F_EXPIRES] = archive.signed(a, s.w[m.F_EXPIRES], 4)
+	s.b[m.F_OWNER] = int(archive.wide(a, s.b[m.F_OWNER], 1))
+	s.b[m.F_KIND] = int(archive.wide(a, s.b[m.F_KIND], 1))
+	actor_people.spot(a, s.n, m.F_AT)
+	actor_people.spot(a, s.n, m.F_VELOCITY)
+	s.w[m.F_HARM] = archive.signed(a, s.w[m.F_HARM], 4)
+	s.n[m.F_LEFT] = archive.number(a, s.n[m.F_LEFT])
+	s.b[m.F_GUN] = int(archive.wide(a, s.b[m.F_GUN], 1))
+	s.n[m.F_THROUGH] = archive.number(a, s.n[m.F_THROUGH])
+	for i in 0..8 { s.w[m.F_PASSED+i] = archive.signed(a, s.w[m.F_PASSED+i], 4) }
+	s.b[m.F_COUNT] = int(archive.wide(a, s.b[m.F_COUNT], 1))
+}
+
+fn _place(a: archive.Archive, v: vec.V3) -> vec.V3 {
+	let x = archive.number(a, v.x)
+	let y = archive.number(a, v.y)
+	return vec.V3 { x, y, z: archive.number(a, v.z) }
+}
+
+fn _entity(a: archive.Archive, e: pools.Entity) -> pools.Entity {
+	let index = archive.wide(a, e.index, 4)
+	return pools.Entity { index, gen: archive.wide(a, e.gen, 4) }
+}
+
+fn _origin_bytes(a: archive.Archive, p: projectile_program.State) {
+	let from = int(archive.wide(a, projectile_data.ordinal_flight_origin(p.origin), 1))
+	p.origin = projectile_data.flight_origin_of(from)
+	if from>projectile_data.ordinal_flight_origin(projectile_data.FlightOrigin.Ricochet) { a.ok = false }
+}
+
+fn program_bytes(a: archive.Archive, s: host.Shot, origin: bool) {
+	let p = s.program
+	p.enabled = archive.flag(a, p.enabled)
+	p.direction = _place(a, p.direction)
+	p.distance_left = archive.number(a, p.distance_left)
+	p.lifetime_left = archive.number(a, p.lifetime_left)
+	p.age = archive.number(a, p.age)
+	p.radius = archive.number(a, p.radius)
+	p.damage_scale = archive.number(a, p.damage_scale)
+	p.cursor = int(archive.wide(a, p.cursor, 2))
+	p.consumed = int(archive.wide(a, p.consumed, 2))
+	p.split_budget = int(archive.wide(a, p.split_budget, 2))
+	p.remaining = map(archive.many(a, map(p.remaining, x => long(x)), 2, () => long(0), x => archive.wide(a, x, 2)), x => x)
+	p.hit = archive.many(a, p.hit, 8, pools.nobody, e => _entity(a, e))
+	p.gravity = archive.number(a, p.gravity)
+	p.vertical_speed = archive.number(a, p.vertical_speed)
+	p.ballistic = archive.flag(a, p.ballistic)
+	if origin { _origin_bytes(a, p) }
+	s.speed[0] = archive.number(a, s.speed[0])
+	s.target = _entity(a, s.target)
+}
+
+// The least version of a save that can hold this match: since 13 it says where a shot of a program comes from.
+fn least_version(h: host.Host) -> int = any(range(0, len(h.shots.owner)), i => pools.at(h.shots, i).program.origin!=projectile_data.FlightOrigin.Unknown) ? 13 : 0
+
+const _MOST_KINDS = 4
+const _PEOPLE = 200
+
+// What a shot may be after or has hit: a person (slot, life), a car (201 and its id, 0), a unit of a grid (its handle, marked in the highest bit).
+fn _names_target(e: pools.Entity, nobody: bool) -> bool {
+	if e==pools.nobody() { return nobody }
+	if e.index==pools.NONE { return false }
+	return e.gen!=0 ? e.index>=1&&e.index<=_PEOPLE||e.index&2147483648!=0 : e.index>_PEOPLE+1
+}
+
+// A shot in the file of a region, where nothing else vouches for it. False: it cannot be one. `origin`: the file says where it comes from.
+fn lasting_shot(a: archive.Archive, s: host.Shot, origin: bool) -> bool {
+	let p = s.program
+	if a.writing&&(p.cursor>16||p.split_budget>256||len(p.remaining)>16||len(p.hit)>256) { return false }
+	if !a.writing&&!origin { p.origin = projectile_data.FlightOrigin.Unknown }
+	shot_bytes(a, s)
+	program_bytes(a, s, false)
+	if origin { _origin_bytes(a, p) } // here it stands at the end
+	if !a.ok||p.cursor>16||p.split_budget>256||len(p.remaining)>16||len(p.hit)>256 { return false }
+	for i in 0..len(p.hit) { if !_names_target(p.hit[i], false)||any(p.hit[..i], x => x==p.hit[i]) { return false } }
+	let owner = s.b[m.F_OWNER]
+	return s.w[0]!=0&&owner!=0&&owner<=_PEOPLE&&s.b[m.F_KIND]<=_MOST_KINDS&&s.b[m.F_COUNT]<=8&&_names_target(s.target, true)&&(!p.enabled||p.cursor<=len(p.remaining))
+}
+
+fn thing_bytes(a: archive.Archive, t: host.Lying) {
+	t.id = archive.wide(a, t.id, 4)
+	t.pos = _place(a, t.pos)
+	t.kind = archive.signed(a, t.kind, 4)
+	t.count = archive.signed(a, t.count, 4)
+	t.ammo = archive.signed(a, t.ammo, 4)
+	t.reserve = archive.signed(a, t.reserve, 4)
+	t.extras = int(archive.wide(a, t.extras, 1))
+}
+
+fn car_bytes(a: archive.Archive, c: host.Cars, r: int) {
+	let at = m.CAR*r
+	c.w[m.CAR4*r] = archive.signed(a, c.w[m.CAR4*r], 4)
+	actor_people.spot(a, c.n, at+m.C_AT)
+	actor_people.spot(a, c.n, at+m.C_VELOCITY)
+	c.n[at+m.C_YAW] = archive.number(a, c.n[at+m.C_YAW])
+	c.n[at+m.C_SPEED] = archive.number(a, c.n[at+m.C_SPEED])
+	c.b[m.CAR1*r+m.C_DRIVER] = int(archive.wide(a, c.b[m.CAR1*r+m.C_DRIVER], 1))
+	c.w[m.CAR4*r+m.C_HEALTH] = archive.signed(a, c.w[m.CAR4*r+m.C_HEALTH], 4)
+}
+
+fn round_bytes(a: archive.Archive, n: [num.Num], w: [int], b: [u8]) {
+	for i in [m.S_START, m.S_END, m.S_BOOM, m.S_A, m.S_B, m.S_WINNER] { w[i] = archive.signed(a, w[i], 4) }
+	actor_people.flag(a, b, m.S_PLANTED)
+	actor_people.spot(a, n, m.S_BOMB)
+	b[m.S_CARRIER] = int(archive.wide(a, b[m.S_CARRIER], 1))
+}
+
+fn _people_bytes(a: archive.Archive, p: actor_people.Crowd) {
+	archive.count(a, p.count, 1)
+	for k in 1..p.count+1 { actor_people.person(a, p, k) }
+}
+
+// Reads only; the bytes are those of the host before, so the order of rows does not matter.
+fn sum_up(h: host.Host, s: fnv_sum.Sum) {
+	fnv_sum.mask(s, h.content)
+	let shots = host.shots_in_order(h)
+	let things = host.things_in_order(h)
+	let cars = host.rows_of_cars(h)
+	let a = archive.writer()
+	archive.signed(a, h.state[0], 4)
+	archive.signed(a, h.state[1], 4)
+	_people_bytes(a, h.people)
+	archive.wide(a, h.next[0], 4)
+	archive.count(a, len(shots), 1)
+	for e in shots { shot_bytes(a, pools.get(h.shots, e)) }
+	archive.count(a, len(things), 1)
+	for e in things { thing_bytes(a, pools.get(h.things, e)) }
+	archive.count(a, len(cars), 1)
+	for r in cars { car_bytes(a, h.cars, r) }
+	round_bytes(a, h.round, h.round4, h.round1)
+	archive.count(a, len(h.past), 1)
+	for f in h.past {
+		archive.wide(a, f.tick, 4)
+		_people_bytes(a, f.people)
+	}
+	fnv_sum.bytes(s, a.data)
+	if h.rules.melee.enabled {
+		let blades = archive.writer()
+		for k in 1..h.people.count+1 { actor_people.blade(blades, h.people, k) }
+		fnv_sum.bytes(s, blades.data)
+	}
+	for e in shots {
+		let shot = pools.get(h.shots, e)
+		if !shot.program.enabled { continue }
+		let more = archive.writer()
+		archive.signed(more, shot.w[0], 4)
+		program_bytes(more, shot, shot.program.origin!=projectile_data.FlightOrigin.Unknown)
+		fnv_sum.bytes(s, more.data)
+	}
+	if let last = h.last {
+		let run = archive.writer()
+		archive.flag(run, true)
+		actor_standing.bytes(run, last, h.hurt_by, h.hurt_with)
+		fnv_sum.bytes(s, run.data)
+	}
+	for l in h.gear { fnv_sum.mask(s, actor_gear.mark(l)) }
+	actor_vehicles.sum_up(h, s)
+	if let bots = h.minds { for x in bots.minds {
+		let a = archive.writer()
+		if !x.lost { actor_bots.bytes(a, x) }
+		fnv_sum.bytes(s, a.data)
+		} }
+	if let modes = h.modes { for w in modes.who { actor_modes.sum_up(s, w) } }
+}

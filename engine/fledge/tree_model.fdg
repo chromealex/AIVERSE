@@ -1,0 +1,387 @@
+// Trees as models for the renderer: the points of tree_mesh.fdg and tree_foliage.fdg in metres, wood before leaves, and trees that change with
+// their age (engine/render/TerraWeaveModelAdapter.h, TerraWeaveGrownTreeModel.h, TerraWeaveArborLifeModel.h). For drawing only.
+//
+// GPU-TWIN: exempt. Once for each kind of tree; the points of a tree that ages are made again when its age moves.
+use math
+use model_draft
+use tree_curves
+use tree_foliage
+use vectors
+
+// --- Points -----------------------------------------------------------------------------------------------------------------------------------
+
+struct Drawn {
+	points: [model_draft.DraftVertex]
+	corners: [int]
+	owners: [int] // the branch of each point
+	wood_points, wood_corners: int
+	sound: bool // the materials were in order and all corners there
+}
+
+fn _drawn() -> Drawn = Drawn { points: [], corners: [], owners: [], wood_points: 0, wood_corners: 0, sound: true }
+
+const _WHITE: long = 0xffffff
+
+fn _put(d: Drawn, p: tree_foliage.Skin, scale: f32, colour: long) {
+	push(d.points, model_draft.DraftVertex {
+		x: p.at.x*scale, y: p.at.y*scale, z: p.at.z*scale, nx: p.normal.x, ny: p.normal.y, nz: p.normal.z, u: p.u, v: p.v, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0
+		colour: unchecked(int(colour)), joints: 0, weights: 0
+	})
+	push(d.owners, p.owner)
+}
+
+// How a point keeps its colour, or how freely leaves move at their height: 0 at the foot of the tree, 255 at its top.
+fn _tint(p: tree_foliage.Skin, tall: int) -> long {
+	if tall<0 { return long(p.colour) }
+	if p.material==tree_foliage.BARK { return long(0xff000000)|_WHITE }
+	let top = long(max(1, tall))
+	return max(long(0), min(top, long(p.at.y)))*255/top<<24|_WHITE
+}
+
+// The points as they are, wood first. `tall` is the height of the tree in cm if the leaves get their way in the wind from it, else -1.
+fn ordered(points: [tree_foliage.Skin], corners: [int], scale: f32, tall: int) -> Drawn {
+	let d = _drawn()
+	for p in points {
+		if p.material==tree_foliage.BARK {
+			if d.wood_points<len(d.points) { d.sound = false }
+			d.wood_points += 1
+		}
+		_put(d, p, scale, _tint(p, tall))
+	}
+	for c in corners {
+		if c<0||c>=len(points) {
+			d.sound = false
+			return d
+		}
+		if points[c].material==tree_foliage.BARK {
+			if d.wood_corners<len(d.corners) { d.sound = false }
+			d.wood_corners += 1
+		}
+		push(d.corners, c)
+	}
+	return d
+}
+
+// All branches of a tree as one mesh: the wood of each branch, then its leaves, so that a forest takes two draws.
+fn merged(points: [tree_foliage.Skin], corners: [int], tall: int) -> Drawn {
+	let d = _drawn()
+	let place = array(len(points), 0)
+	for material in 0..2 {
+		for i in 0..len(points) {
+			if points[i].material!=material { continue }
+			place[i] = len(d.points)
+			_put(d, points[i], 0.01, _tint(points[i], tall))
+		}
+		for c in corners { if points[c].material==material { push(d.corners, place[c]) } }
+		if material==0 {
+			d.wood_points = len(d.points)
+			d.wood_corners = len(d.corners)
+		}
+	}
+	return d
+}
+
+// A grown tree: only points that a triangle has. Leaves carry the normal of the crown, which is the same from either side. A material with two
+// sides would turn it over behind and darken half of the cards, so each has both windings on the same points and one of them is not drawn.
+fn used(points: [tree_foliage.Skin], corners: [int]) -> Drawn {
+	let d = _drawn()
+	let place = array(len(points), -1)
+	for material in 0..2 {
+		let first = len(d.corners)
+		for c in corners {
+			let p = points[c]
+			if p.material!=material { continue }
+			if place[c]<0 {
+				place[c] = len(d.points)
+				_put(d, p, 0.01, (material==1 ? long(p.colour)&long(0xff000000) : long(0xff000000))|_WHITE)
+			}
+			push(d.corners, place[c])
+		}
+		if material==0 {
+			d.wood_points = len(d.points)
+			d.wood_corners = len(d.corners)
+			continue
+		}
+		for t in 0..(len(d.corners)-first)/3 {
+			let a = d.corners[first+3*t]
+			let b = d.corners[first+3*t+1]
+			let c = d.corners[first+3*t+2]
+			push(d.corners, a)
+			push(d.corners, c)
+			push(d.corners, b)
+		}
+	}
+	return d
+}
+
+// --- How fine a level is ----------------------------------------------------------------------------------------------------------------------
+
+// The levels of a whole tree; 0 is the finest.
+fn cut(look: tree_curves.Look, level: int) -> tree_curves.Look {
+	var t = look
+	if look.needles||look.broad {
+		t.rings = _pick(level, look.rings, 3, 1)
+		t.sides = _pick(level, look.sides, 4, 3)
+		t.sprays = _pick(level, look.sprays, max(2, look.sprays/2), 2)
+	}
+	if look.broad {
+		t.sides = _pick(level, 8, 5, 3)
+		t.sprays = _pick(level, 3, 2, 1)
+		t.rings = _pick(level, 4, 2, 1)
+		t.planes = _pick(level, 2, 2, 1)
+	}
+	if look.compact {
+		t.two_sided = false // the material draws both sides already
+		t.rings = _pick(level, 3, 2, 1)
+		t.sides = _pick(level, 6, 4, 3)
+		t.sprays = _pick(level, 4, 3, 1)
+		t.planes = _pick(level, 2, 2, 1)
+	}
+	return t
+}
+fn _pick(level, near, middle, far: int) -> int = level==0 ? near : level==1 ? middle : far
+
+// The levels of one branch alone.
+fn branch_cut(look: tree_curves.Look, trunk: bool, level: int) -> tree_curves.Look {
+	var t = look
+	t.flare = trunk
+	t.leader = trunk
+	if level==1 {
+		t.rings = 3
+		t.sprays = max(2, look.sprays/2)
+		t.sides = max(3, (look.sides+1)/2)
+	} else if level==2 {
+		t.rings = 1
+		t.sprays = 2
+		t.sides = 3
+		t.planes = 1
+	}
+	return t
+}
+
+// Pixels below which level 1 and 2 are enough.
+fn far_pixels(look: tree_curves.Look, level: int) -> f32 {
+	if level==1 { return look.broad||look.compact ? 180.0 : 128.0 }
+	return look.broad ? 64.0 : look.compact ? 48.0 : 32.0
+}
+
+// --- Pictures of leaves -----------------------------------------------------------------------------------------------------------------------
+
+// The colours of points are taken by the wind, so the light inside of a crown is in the picture: each sprig is there once for each step of light.
+const SPRIGS = 4 // side by side
+const LIGHTS = 3 // one above the other
+
+fn light_of(row: int) -> f32 = f32(0.52)+f32(0.48)*f32(row)/f32(LIGHTS-1)
+
+// Gives each card the row that is nearest to its light. After `cards` cards the stalks of a palm follow, which have the middle one.
+fn light_rows(points: [tree_foliage.Skin], card, cards: int) {
+	var i = 0
+	var left = cards
+	while i<len(points) {
+		if points[i].material!=tree_foliage.LEAVES {
+			i += 1
+			continue
+		}
+		if left==0 {
+			points[i].v = (points[i].v*f32(SPRIGS)+f32(1.0))/f32(LIGHTS)
+			i += 1
+			continue
+		}
+		left -= 1
+		var open: f32 = 0.0
+		for k in 0..card { open += f32(int(points[i+k].colour&255))/255.0 }
+		open = open/f32(card)
+		var row = 0
+		for r in 1..LIGHTS { if abs(light_of(r)-open)<abs(light_of(row)-open) { row = r } }
+		for k in 0..card { points[i+k].v = (points[i+k].v*f32(SPRIGS)+f32(row))/f32(LIGHTS) }
+		i += card
+	}
+}
+
+// Shoots differ a little, and leaves grown in the sun are lighter and yellower than those in the shade.
+let _OWN: [f32] = [1.0, 1.0, 1.0, 1.05, 1.02, 0.92, 0.93, 0.97, 0.97, 0.99, 0.95, 0.88]
+
+// `picture` has the sprigs in its top row, `wide` pixels across; `out` gets LIGHTS rows of them.
+fn sunlit(picture: [u8], cell, wide: int, out: [u8]) {
+	let row = cell*wide*4
+	for r in 0..LIGHTS {
+		let sun = f32(r)/f32(LIGHTS-1)
+		let light = [f32(0.92)+f32(0.10)*sun, f32(0.95)+f32(0.06)*sun, f32(1.0)-f32(0.06)*sun]
+		for p in 0..cell*wide {
+			let sprig = p%wide/cell
+			for k in 0..3 { out[row*r+4*p+k] = int(min(f32(255.0), f32(int(picture[4*p+k]))*_OWN[3*sprig+k]*light[k])) }
+			out[row*r+4*p+3] = picture[4*p+3]
+		}
+	}
+}
+
+// How open, how rough and how much of a metal: the light goes into the first of them.
+fn shaded(picture: [u8], cell, wide: int, out: [u8]) {
+	let row = cell*wide*4
+	for r in 0..LIGHTS {
+		let open = int(light_of(r)*f32(255.0))
+		for p in 0..cell*wide {
+			out[row*r+4*p] = open
+			out[row*r+4*p+1] = picture[4*p+1]
+			out[row*r+4*p+2] = 0
+			out[row*r+4*p+3] = 255
+		}
+	}
+}
+
+fn halved(picture: [u8], wide, high: int, out: [u8]) {
+	for y in 0..high/2 {
+		for x in 0..wide/2 {
+			for k in 0..4 {
+				let at = (2*y*wide+2*x)*4+k
+				out[(y*(wide/2)+x)*4+k] = (int(picture[at])+int(picture[at+4])+int(picture[at+4*wide])+int(picture[at+4*wide+4])+2)/4
+			}
+		}
+	}
+}
+
+// --- A tree that ages -------------------------------------------------------------------------------------------------------------------------
+
+// A point at one age, 32 bytes. Ways are kept in 8 bits for each number.
+value struct LifePoint {
+	x, y, z: f32
+	normal, along: int // x, y, z from the lowest byte on; the highest of `along` is the hand of the tangent
+	u, v: f32
+	colour: int
+}
+
+fn _way(x, y, z, w: f32) -> int = unchecked(int(_small(x)|_small(y)<<8|_small(z)<<16|_small(w)<<24))
+fn _small(v: f32) -> long = long(int(math.roundf(max(f32(-1.0), min(f32(1.0), v))*f32(127.0)))&255)
+fn _part(w, k: int) -> f32 {
+	let b = w>>8*k&255
+	return f32(b>127 ? b-256 : b)
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+// Points with ways that are none get an upright one. False if a place is no number.
+fn mend(points: [model_draft.DraftVertex]) -> bool {
+	for i in 0..len(points) {
+		let p = points[i]
+		if !(_finite(p.nx)&&_finite(p.ny)&&_finite(p.nz))||p.nx==0.0&&p.ny==0.0&&p.nz==0.0 {
+			points[i].nx = 0.0
+			points[i].ny = 1.0
+			points[i].nz = 0.0
+		}
+		if !(_finite(p.tx)&&_finite(p.ty)&&_finite(p.tz)&&_finite(p.tw)) {
+			points[i].tx = 1.0
+			points[i].ty = 0.0
+			points[i].tz = 0.0
+			points[i].tw = 1.0
+		}
+		if !(_finite(p.x)&&_finite(p.y)&&_finite(p.z)) { return false }
+	}
+	return true
+}
+
+fn pack(points: [model_draft.DraftVertex], out: [LifePoint]) {
+	for i in 0..len(points) {
+		let p = points[i]
+		out[i] = LifePoint {
+			x: p.x, y: p.y, z: p.z, normal: _way(p.nx, p.ny, p.nz, 0.0), along: _way(p.tx, p.ty, p.tz, p.tw<0.0 ? -1.0 : 1.0), u: p.u, v: p.v
+			colour: p.colour
+		}
+	}
+}
+
+// Between which two ages one is: the first of them and how far it is to the next; an age outside is the nearest.
+value struct LifeStep {
+	first: int
+	share: f32
+}
+fn step(ages: [f32], age: f32) -> LifeStep {
+	var next = 0
+	while next<len(ages)&&!(age<ages[next]) { next += 1 }
+	if next==0 { return LifeStep { first: 0, share: 0.0 } }
+	if next==len(ages) { return LifeStep { first: next-1, share: 0.0 } }
+	let share = (age-ages[next-1])/(ages[next]-ages[next-1])
+	return LifeStep { first: next-1, share: max(f32(0.0), min(f32(1.0), share)) }
+}
+
+fn blend(a, b: [LifePoint], f: f32, out: [model_draft.DraftVertex]) {
+	for i in 0..len(a) {
+		let p = a[i]
+		let q = b[i]
+		let n = _mixed(p.normal, q.normal, f, vectors.up(1.0))
+		let t = _mixed(p.along, q.along, f, vectors.vec(1.0, 0.0, 0.0))
+		out[i] = model_draft.DraftVertex {
+			x: p.x+(q.x-p.x)*f, y: p.y+(q.y-p.y)*f, z: p.z+(q.z-p.z)*f, nx: n.x, ny: n.y, nz: n.z, u: p.u+(q.u-p.u)*f, v: p.v+(q.v-p.v)*f, tx: t.x, ty: t.y, tz: t.z
+			tw: _part(f<0.5 ? p.along : q.along, 3)<0.0 ? -1.0 : 1.0, colour: f==0.0 ? p.colour : _between(p.colour, q.colour, f), joints: 0
+			weights: 0
+		}
+	}
+}
+fn _mixed(a, b: int, f: f32, other: vectors.Vec) -> vectors.Vec {
+	let s = f32(1.0)/f32(127.0)
+	let x = (_part(a, 0)+(_part(b, 0)-_part(a, 0))*f)*s
+	let y = (_part(a, 1)+(_part(b, 1)-_part(a, 1))*f)*s
+	let z = (_part(a, 2)+(_part(b, 2)-_part(a, 2))*f)*s
+	let l = sqrt(x*x+y*y+z*z)
+	return l>0.00000001 ? vectors.vec(x/l, y/l, z/l) : other
+}
+fn _between(a, b: int, f: f32) -> int {
+	var out: long = 0
+	for k in 0..4 {
+		let x = f32(a>>8*k&255)
+		let y = f32(b>>8*k&255)
+		out = out|long(int(max(f32(0.0), min(f32(255.0), x+(y-x)*f+f32(0.5)))))<<8*k
+	}
+	return unchecked(int(out))
+}
+
+// Widens a box, low and high, by the points of an age that a part draws.
+fn reach(points: [LifePoint], corners: [int], first, count: int, box: [f32]) {
+	for i in first..first+count {
+		let p = points[corners[i]]
+		box[0] = min(box[0], p.x)
+		box[1] = min(box[1], p.y)
+		box[2] = min(box[2], p.z)
+		box[3] = max(box[3], p.x)
+		box[4] = max(box[4], p.y)
+		box[5] = max(box[5], p.z)
+	}
+}
+
+fn _skin(material: int, y: f32) -> tree_foliage.Skin {
+	return tree_foliage.Skin { at: vectors.up(y), normal: vectors.up(1.0), u: 0.0, v: 0.5, material, owner: 4, colour: 0x80402010 }
+}
+
+test "wood comes before leaves" {
+	let points = [_skin(1, 100.0), _skin(0, 0.0), _skin(0, 50.0), _skin(0, 70.0), _skin(1, 200.0), _skin(1, 400.0)]
+	let corners = [0, 4, 5, 1, 2, 3]
+	assert !ordered(points, corners, 0.01, 200).sound
+	let m = merged(points, corners, 200)
+	assert m.wood_points==3&&m.wood_corners==3&&m.corners[3]==3&&m.points[3].y==1.0&&m.points[4].colour==-1
+	let u = used(points, corners)
+	assert len(u.corners)==9&&u.corners[7]==5&&u.corners[8]==4&&u.owners[0]==4
+}
+
+test "a tree between two ages" {
+	let p = ordered([_skin(0, 100.0), _skin(1, 300.0)], [0, 0, 0], 0.01, -1).points
+	assert mend(p)
+	let a = array(2, LifePoint { x: 0.0, y: 0.0, z: 0.0, normal: 0, along: 0, u: 0.0, v: 0.0, colour: 0 })
+	pack(p, a)
+	p[0].y = 3.0
+	let b = copy(a)
+	pack(p, b)
+	let s = step([1.0, 2.0, 4.0], 3.0)
+	assert s.first==1&&s.share==0.5&&step([1.0, 2.0], 9.0).first==1&&step([1.0, 2.0], 0.5).share==0.0
+	blend(a, b, 0.5, p)
+	assert p[0].y==2.0&&p[0].ny==1.0&&p[0].tx==1.0&&p[0].tw==1.0
+	let box: [f32] = [9.0, 9.0, 9.0, -9.0, -9.0, -9.0]
+	reach(b, [0, 1], 0, 2, box)
+	assert box[1]==3.0&&box[4]==3.0
+}
+
+test "cards of leaves take the row of their light" {
+	let points = [_skin(0, 1.0), _skin(1, 1.0), _skin(1, 1.0), _skin(1, 1.0)]
+	points[1].colour = 255
+	points[2].colour = 255
+	light_rows(points, 2, 1)
+	assert abs(points[1].v-4.0/3.0)<0.001&&abs(points[3].v-1.0)<0.001&&points[0].v==0.5
+}

@@ -1,0 +1,859 @@
+// The ground of a map for agents and the window «Рельеф»: brushes for heights and materials, pictures of heights, snow, small plants, things
+// strewn over it and zones where water wears it away. Heights, pictures and brushes stay with the host, apps/editor/core/TerrainOps.cpp.
+use amounts
+use cells
+use game_data as data
+use ops
+use planet_ops
+
+const _CLOSED = "no game is open: call open_game first"
+const _OUTSIDE = "file must stay inside the game folder"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", "ground."+what, with)
+
+fn _call(name: str, with: data.Node) -> data.Node {
+	let list = data.new_list()
+	push(list.items, data.text_of(name))
+	push(list.items, with)
+	return ops.hand_over("ask", "operation", list)
+}
+
+fn _object(names: [str], items: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], items[i]) }
+	return out
+}
+
+fn _number(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn _short(x: data.Node, places: int) -> data.Node = _number(amounts.short(f64(x.text), places))
+
+// A number of the parameters, or another one where there is none.
+fn _or(a: ops.Ask, key, otherwise: str) -> data.Node {
+	let x = data.member(a.params, key)
+	return x.kind==data.NUMBER ? x : _number(otherwise)
+}
+
+fn _float(x: data.Node) -> f32 = x.kind==data.NUMBER ? f32(f64(x.text)) : f32(0.0)
+
+fn _is_done(answer: data.Node) -> bool = !data.has_name(answer, "error")&&data.member(answer, "ok").text!="false"
+
+fn _whole_map(step: data.Node, note: str) -> data.Node {
+	data.put(step, "kind", data.text_of("map"))
+	return ops.noted(step, note)
+}
+
+fn _cells(step, changed: data.Node, note: str) -> data.Node {
+	data.put(step, "cells", changed)
+	return ops.noted(step, note)
+}
+
+fn _around(x, z, radius: f32) -> data.Node {
+	let out = data.new_list()
+	for side in [x-radius, z-radius, x+radius, z+radius] { push(out.items, data.number_of(int(min(max(side, f32(-1.0e9)), f32(1.0e9))))) }
+	return out
+}
+
+// ---- heights
+
+fn _points(a: ops.Ask) -> data.Node! {
+	let given = data.member(a.params, "points")
+	if given.kind==data.LIST { return given }
+	if !ops.has_param(a, "x")||!ops.has_param(a, "y") { fail("expected x, y (or points)") }
+	let point = data.new_list()
+	push(point.items, data.member(a.params, "x"))
+	push(point.items, data.member(a.params, "y"))
+	let out = data.new_list()
+	push(out.items, point)
+	return out
+}
+
+fn _relief(a: ops.Ask, name: str) -> data.Node = data.member(data.member(a.around, "map.relief"), name)
+
+let _BRUSHES = ["raise", "lower", "smooth", "flatten", "noise", "set", "erode", "stamp"]
+
+fn _sculpt(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.sculpt(a)? }
+	let _ = ops.project(a, _CLOSED)?
+	let op = ops.text_param(a, "op", "")
+	if !contains(_BRUSHES, op) { fail("op must be raise, lower, smooth, flatten, noise or set") }
+	let fine_only = op=="erode"||op=="stamp"
+	let points = _points(a)?
+	let fine = ops.has_param(a, "detail") ? ops.flag_param(a, "detail") : fine_only||_relief(a, "scale").text!="0"
+	if fine_only&&!fine { fail("erode / stamp work on the detail layer (detail: true)") }
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		let first = data.member(made, "created").text=="true"
+		data.put(out, "ok", ops.truth(true))
+		if fine { data.put(out, "detailScale", data.member(made, "scale")) }
+		if first { data.put(out, fine ? "createdDetail" : "createdHeightfield", ops.truth(true)) }
+		let layer = fine ? " (создан детальный слой)" : " (создан heightfield)"
+		data.put(out, "summary", data.text_of((fine ? "Рельеф (детально): " : "Рельеф: ")+op+(first ? layer : "")))
+		return _cells(ops.result(out), data.member(made, "cells"), "Рельеф: "+op)
+	}
+	return _ask("sculpt", _object(["op", "detail", "points", "radius", "strength", "hardness", "seed", "stamp", "angle"], [
+		data.text_of(op), ops.truth(fine), points, _or(a, "radius", "4"), _or(a, "strength", op=="smooth"||op=="flatten" ? "0.5" : "1"),
+		_or(a, "hardness", "0.2"), ops.whole_node(ops.whole_param(a, "seed", 1)), data.text_of(ops.text_param(a, "stamp", "")), _or(a, "angle", "0"),
+	]))
+}
+
+fn _heights(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let points = data.member(a.params, "points")
+	let size = data.member(a.around, "map.size").items
+	let given = min(ops.whole_param(a, "grid", 0), long(1000000))
+	let grid = given>0||points.kind!=data.LIST
+	let step = max(1, given>0 ? int(given) : max(int(size[0].text), int(size[1].text))/16)
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		if points.kind==data.LIST { data.put(out, "heights", _rounded(data.member(found, "heights"), 2)) }
+		if grid {
+			let rows = data.new_list()
+			var low: f32 = 1.0e9
+			var high: f32 = -1.0e9
+			var sum: f32 = 0.0
+			var count = 0
+			for row in data.member(found, "rows").items {
+				for x in row.items {
+					let h = _float(x)
+					low = min(low, h)
+					high = max(high, h)
+					sum += h
+					count += 1
+				}
+				push(rows.items, _rounded(row, 1))
+			}
+			data.put(out, "step", data.number_of(step))
+			data.put(out, "rows", rows)
+			data.put(out, "min", _number(amounts.short(f64(low), 2)))
+			data.put(out, "max", _number(amounts.short(f64(high), 2)))
+			data.put(out, "mean", _number(amounts.short(f64(sum/f32(max(count, 1))), 2)))
+		}
+		data.put(out, "heightfield", _relief(a, "corners"))
+		data.put(out, "detailScale", _relief(a, "scale"))
+		return ops.result(out)
+	}
+	return _ask("heights", _object(["points", "step"], [points, data.number_of(grid ? step : 0)]))
+}
+
+fn _rounded(list: data.Node, places: int) -> data.Node {
+	let out = data.new_list()
+	for x in list.items { push(out.items, _short(x, places)) }
+	return out
+}
+
+fn _detail(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.detail(a)? }
+	let _ = ops.project(a, _CLOSED)?
+	let action = ops.text_param(a, "action", "")
+	let scale = str(min(max(ops.whole_param(a, "scale", 4), long(1)), long(8)))
+	if let found = ops.answer(a) {
+		let out = data.new_object()
+		if action=="create" { data.put(out, "summary", data.text_of("Детальный рельеф x"+scale)) }
+		if action=="remove" { data.put(out, "summary", data.text_of("Детальный рельеф удалён")) }
+		data.put(out, "ok", ops.truth(true))
+		for i in 0..len(found.names) {
+			let is_height = found.names[i]=="min"||found.names[i]=="max"||found.names[i]=="maxDeviation"
+			data.put(out, found.names[i], is_height ? _short(found.items[i], 2) : found.items[i])
+		}
+		let step = ops.result(out)
+		return action=="create" ? _whole_map(step, "Детальный рельеф") : action=="remove" ? _whole_map(step, "Детальный рельеф удалён") : step
+	}
+	return _ask("detail", _object(["action", "scale"], [data.text_of(action), _number(scale)]))
+}
+
+fn _inside(a: ops.Ask) -> str! {
+	let _ = ops.project(a, _CLOSED)?
+	let file = ops.text_param(a, "file", "")
+	if contains(file, "..") { fail(_OUTSIDE) }
+	return file
+}
+
+fn _export(a: ops.Ask) -> data.Node! {
+	let file = _inside(a)?
+	let fine = ops.flag_param(a, "detail")
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "scale", _short(data.member(made, "scale"), 4))
+		data.put(out, "offset", _short(data.member(made, "offset"), 4))
+		data.put(out, "summary", data.text_of("Карта высот сохранена: "+file))
+		return ops.result(out)
+	}
+	if fine&&_relief(a, "scale").text=="0" { fail("the map has no detail heightmap (terrain_detail create)") }
+	if !fine&&_relief(a, "corners").text!="true" { fail("the map has no heightfield (terrain_sculpt creates one)") }
+	return _ask("export", _object(["file", "scale", "detail"], [data.text_of(file), _or(a, "scale", "0"), ops.truth(fine)]))
+}
+
+fn _import(a: ops.Ask) -> data.Node! {
+	let file = _inside(a)?
+	if len(ops.answers(a))>0 { return _whole_map(ops.result(ops.done("Карта высот загружена: "+file)), "Карта высот") }
+	let now = _relief(a, "scale").text
+	let fine = min(max(ops.whole_param(a, "detailScale", now=="0" ? long(4) : long(now)), long(1)), long(8))
+	return _ask("import", _object(["file", "scale", "offset", "fine"], [
+		data.text_of(file), _or(a, "scale", "8"), _or(a, "offset", "0"), ops.whole_node(ops.flag_param(a, "detail") ? fine : long(0)),
+	]))
+}
+
+// ---- materials
+
+const _NO_PAINT = 46 // '.'
+
+fn _limited(n: long, most: int) -> int = int(min(max(n, long(-most)), long(most)))
+
+fn _material(a: ops.Ask) -> data.Node! {
+	if ops.has_param(a, "body") { return planet_ops.material(a)? }
+	let _ = ops.project(a, _CLOSED)?
+	let size = data.member(a.around, "map.size").items
+	let w = int(size[0].text)
+	let h = int(size[1].text)
+	let at: [u8] = array(w*h, _NO_PAINT)
+	let old = data.member(a.around, "map.terrainMaterial")
+	if old.kind==data.LIST {
+		for y in 0..min(h, len(old.items)) {
+			let row = old.items[y].text
+			for x in 0..min(w, len(row)) { if row[x]>='0'&&row[x]<='3' { at[y*w+x] = int(row[x]) } }
+		}
+	}
+	let layer = ops.whole_param(a, "layer", -1)
+	let x = _limited(ops.whole_param(a, "x", 0), 1000000000)
+	let y = _limited(ops.whole_param(a, "y", 0), 1000000000)
+	let radius = _limited(ops.whole_param(a, "radius", 2), 40000)
+	cells.disc(at, w, h, x, y, radius, layer<0||layer>3 ? _NO_PAINT : 48+int(layer))
+	let rows = data.new_list()
+	var some = false
+	for j in 0..h {
+		for i in j*w..j*w+w { some = some||at[i]!=_NO_PAINT }
+		push(rows.items, data.text_of(str(at[j*w..j*w+w])))
+	}
+	let answer = ops.done(layer<0 ? "Материал земли стёрт" : "Материал земли: слой "+str(layer))
+	return ops.map_part("terrainMaterial", some ? rows : data.nothing(), [x-radius, y-radius, x+radius, y+radius], "Материал земли", answer)
+}
+
+// The look of the ground: rules.json under game.json.
+fn _look(a: ops.Ask) -> data.Node {
+	let out = data.new_object()
+	for from in ["rules.terrain", "manifest.terrain"] {
+		let part = data.member(a.around, from)
+		if part.kind==data.OBJECT { let _ = ops.with_all(out, part) }
+	}
+	return out
+}
+
+fn _layers(look: data.Node) -> [data.Node] {
+	let list = data.member(look, "layers")
+	return list.kind==data.LIST ? list.items : []
+}
+
+fn _layer_named(layers: [data.Node], id: str) -> int {
+	for i in 0..len(layers) { if data.text_in(layers[i], "id", "")==id { return i } }
+	return -1
+}
+
+// The layer of each kind of cell, in the order of map_strew.fdg.
+fn _kinds(look: data.Node) -> data.Node {
+	let of = data.member(look, "cells")
+	let layers = _layers(look)
+	let out = data.new_list()
+	for kind in ["lakebed", "blocked", "rock", "ramp", "shallows", "sand", "grass"] {
+		let one = data.member(of, kind)
+		push(out.items, data.number_of(max(0, _layer_named(layers, one.kind==data.TEXT ? one.text : data.text_in(one, "layer", "")))))
+	}
+	return out
+}
+
+fn _paint(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let points = _points(a)?
+	let layer = str(min(max(ops.whole_param(a, "layer", 0), long(0)), long(3)))
+	let radius = _or(a, "radius", "2")
+	if len(ops.answers(a))>0 {
+		let step = ops.result(ops.done("Материал земли (детально): слой "+layer))
+		if len(points.items)==0 { return step }
+		let first = points.items[0].items
+		let x = len(first)>0 ? _float(first[0]) : f32(0.0)
+		let z = len(first)>1 ? _float(first[1]) : f32(0.0)
+		return _cells(step, _around(x, z, _float(radius)), "Материал (детально)")
+	}
+	return _ask("paint", _object(["points", "layer", "radius", "strength", "hardness", "kinds"], [
+		points, _number(layer), radius, _or(a, "strength", "1"), _or(a, "hardness", "0.3"), _kinds(_look(a)),
+	]))
+}
+
+fn _tiling(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let layers = _layers(_look(a))
+	let in_game = data.member(data.member(a.around, "manifest.terrain"), "layers").kind==data.LIST
+	if ops.has_param(a, "layer") {
+		let got = ops.answers(a)
+		if len(got)>1 { return ops.result(got[1]) }
+		if len(got)==1 { return _is_done(got[0]) ? _call("terrain_layer_tiling", data.new_object()) : ops.result(got[0]) }
+		let layer = ops.whole_param(a, "layer", -1)
+		if layer<0||layer>=min(len(layers), 4) { fail("layer must index terrain.layers (0..3)") }
+		if !ops.has_param(a, "stochastic") { fail("stochastic (boolean) is required with layer") }
+		return _set(in_game, "terrain.layers["+str(layer)+"].stochastic", ops.truth(ops.flag_param(a, "stochastic")))
+	}
+	let list = data.new_list()
+	for x in layers { push(list.items, _object(["id", "stochastic"], [data.text_of(data.text_in(x, "id", "")), ops.truth(data.member(x, "stochastic").text=="true")])) }
+	return ops.result(_object(["ok", "source", "layers"], [ops.truth(true), _source(in_game), list]))
+}
+
+fn _source(in_game: bool) -> data.Node = data.text_of(in_game ? "game.json" : "rules.json")
+
+fn _set(in_game: bool, path: str, value: data.Node) -> data.Node {
+	return _call(in_game ? "set_manifest" : "rules_set", _object(["path", "value"], [data.text_of(path), value]))
+}
+
+// ---- snow, ice and floods
+
+fn _season(a: ops.Ask, fields: data.Node) -> data.Node {
+	let out = data.new_object()
+	for key in ["cover", "water"] {
+		let value = data.new_object()
+		for from in ["rules.terrain", "manifest.terrain"] {
+			let part = data.member(data.member(a.around, from), key)
+			if part.kind==data.TEXT { data.put(value, "mode", part) }
+			if part.kind!=data.OBJECT { continue }
+			for i in 0..len(part.names) {
+				let ice = data.member(value, "ice")
+				let joined = part.names[i]=="ice"&&part.items[i].kind==data.OBJECT&&ice.kind==data.OBJECT
+				data.put(value, part.names[i], joined ? ops.with_all(data.without(ice, ""), part.items[i]) : part.items[i])
+			}
+		}
+		data.put(out, key, value)
+	}
+	data.put(out, "fields", fields)
+	data.put(out, "ok", ops.truth(true))
+	return out
+}
+
+fn _season_get(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if let fields = ops.answer(a) { return ops.result(_season(a, fields)) }
+	return _ask("fields", data.nothing())
+}
+
+// The object `key` of another one; a text there is its mode.
+fn _part(of: data.Node, key: str) -> data.Node {
+	let old = data.member(of, key)
+	if old.kind==data.OBJECT { return old }
+	let out = data.new_object()
+	if old.kind==data.TEXT { data.put(out, "mode", old) }
+	data.put(of, key, out)
+	return out
+}
+
+fn _put_season(terrain, fields: data.Node, key: str, v: data.Node) -> data.Node! {
+	let most = key=="modelSnow" ? 100.0 : key=="floodMax" ? 10.0 : 2.0
+	if key=="modelSnow"||key=="floodMax"||key=="snowLift" {
+		if v.kind!=data.NUMBER||!(f64(v.text)>=0.0&&f64(v.text)<=most) { fail(key+" outside the supported range") }
+		data.put(_part(terrain, key=="floodMax" ? "water" : "cover"), key=="modelSnow" ? "models" : key=="snowLift" ? "lift" : key, v)
+		return terrain
+	}
+	let ice = key=="iceField"||key=="iceMode"
+	if v.kind!=data.TEXT||!ice&&key!="snowField"&&key!="snowMode" { fail("Invalid season setting: "+key) }
+	let cover = _part(terrain, "cover")
+	let layer = ice ? _part(cover, "ice") : cover
+	if key=="snowField"||key=="iceField" {
+		var known = v.text==""
+		for field in fields.items { known = known||field.text==v.text }
+		if !known { fail("Unknown shared field: "+v.text) }
+		data.put(layer, "field", v)
+		return terrain
+	}
+	if v.text!="amount"&&v.text!="physis" { fail("Choose amount or physis") }
+	data.put(layer, "level", v)
+	return terrain
+}
+
+fn _season_set(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	if len(got)==0 {
+		if len(a.params.names)==0 { fail("Specify at least one season setting") }
+		return _ask("fields", data.nothing())
+	}
+	if len(got)==1 {
+		let old = data.member(a.around, "manifest.terrain")
+		let terrain = old.kind==data.NOTHING ? data.new_object() : old
+		if terrain.kind!=data.OBJECT { fail("terrain must be an object") }
+		for i in 0..len(a.params.names) { let _ = _put_season(terrain, got[0], a.params.names[i], a.params.items[i])? }
+		return _set(true, "terrain", terrain)
+	}
+	if len(got)==2&&_is_done(got[1]) { return _call("terrain_season_get", data.new_object()) }
+	return ops.result(got[len(got)-1])
+}
+
+// ---- small things on the ground
+
+fn _cover(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let rules = data.member(data.member(a.around, "rules.terrain"), "groundCover")
+	let in_game = data.member(a.around, "manifest.terrain").kind==data.OBJECT||rules.kind!=data.OBJECT
+	let got = ops.answers(a)
+	if ops.has_param(a, "cover") {
+		if len(got)==0 { return _set(in_game, "terrain.groundCover", data.member(a.params, "cover")) }
+		if !_is_done(got[0]) { return ops.result(got[0]) }
+		if len(got)==1 { return _call("terrain_ground_cover", data.new_object()) }
+		data.put(got[1], "source", _source(in_game))
+		return ops.result(got[1])
+	}
+	let cover = data.member(_look(a), "groundCover")
+	if len(got)==0 { return _ask("cover", cover) }
+	return ops.result(ops.with_all(_object(["ok", "source", "cover"], [ops.truth(true), _source(in_game), cover]), got[0]))
+}
+
+fn _refuse(why: str) -> data.Node! {
+	fail("terrain_picture_stones: "+why)
+}
+
+// A length in parts of the picture.
+fn _length(a: ops.Ask, key: str, scale, otherwise, least, most: f32) -> f32! {
+	let x = data.member(a.params, key)
+	if x.kind==data.NOTHING { return otherwise }
+	if x.kind!=data.NUMBER||!(f64(x.text)>0.0) { let _ = _refuse(key+" must be a positive number of world units")? }
+	return min(max(f32(f64(x.text))/scale, least), most)
+}
+
+fn _stones_file(texture: str) -> str {
+	var dot = len(texture)
+	for i in 0..len(texture) {
+		if texture[i]=='.'&&i>0&&texture[i-1]!='/' { dot = i }
+		if texture[i]=='/' { dot = len(texture) }
+	}
+	return texture[..dot]+".stones.json"
+}
+
+// The cover with stones of `file` for the layer: a kind that was there keeps what its author chose.
+fn _with_stones(a: ops.Ask, look: data.Node, id, file: str) -> data.Node {
+	let old = data.member(look, "groundCover")
+	let cover = old.kind==data.OBJECT ? old : data.new_object()
+	let list = data.member(cover, "kinds")
+	let kinds = data.new_list()
+	var kind = _object(["id"], [data.text_of(id+"-stones")])
+	var known = false
+	if list.kind==data.LIST {
+		for x in list.items {
+			let own = data.member(x, "stones").kind==data.TEXT&&data.text_in(x, "layer", "")==id
+			if own&&known { continue }
+			if own {
+				kind = x
+				known = true
+			}
+			push(kinds.items, x)
+		}
+	}
+	data.put(kind, "stones", data.text_of(file))
+	if !known {
+		data.put(kind, "layer", data.text_of(id))
+		push(kinds.items, kind)
+	}
+	if ops.has_param(a, "castShadow") { data.put(kind, "castShadow", data.member(a.params, "castShadow")) }
+	data.put(cover, "kinds", kinds)
+	return cover
+}
+
+fn _stones(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	let look = _look(a)
+	let layers = _layers(look)
+	let named = data.member(a.params, "layer")
+	let at = named.kind==data.NUMBER ? ops.whole_of(named, -1) : long(_layer_named(layers, named.kind==data.TEXT ? named.text : ""))
+	if at<0||at>=len(layers) { return _refuse("layer must be an id or index of terrain.layers")? }
+	let layer = layers[int(at)]
+	let id = data.text_in(layer, "id", "")
+	let texture = data.text_in(layer, "texture", "")
+	let size = data.member(layer, "scale")
+	let scale = size.kind==data.NUMBER ? _float(size) : f32(4.0)
+	if id==""||texture==""||!(scale>0.0) { return _refuse("the layer needs an id, a texture and a scale")? }
+	let least = _length(a, "minSize", scale, 0.008, 0.002, 0.25)?
+	let most = _length(a, "maxSize", scale, 0.3, 0.01, 0.5)?
+	if !(most>least) { return _refuse("maxSize must be over minSize")? }
+	let high = ops.text_param(a, "height", "")
+	let normal = data.text_in(layer, "normal", "")
+	if high==""&&normal=="" { return _refuse("give height: layer '"+id+"' has no normal map to read the heights from")? }
+	let depth = high=="" ? f32(1.0) : _length(a, "depth", scale, 0.05, 0.0005, 1.0)?
+	let write = !ops.has_param(a, "apply")||ops.flag_param(a, "apply")
+	let file = _stones_file(texture)
+	let got = ops.answers(a)
+	if len(got)==0 {
+		return _ask("stones", _object(["texture", "height", "normal", "minSize", "maxSize", "depth", "file"], [
+			data.text_of(texture), data.text_of(high), data.text_of(normal), _number(str(least)), _number(str(most)), _number(str(depth)),
+			data.text_of(write ? file : ""),
+		]))
+	}
+	let count = data.member(got[0], "stones")
+	let used = write&&count.text!="0"
+	if used&&len(got)==1 { return _call("terrain_ground_cover", _object(["cover"], [_with_stones(a, look, id, file)])) }
+	if used&&!_is_done(got[1]) { return ops.result(got[1]) }
+	let out = _object(["ok", "layer", "stones"], [ops.truth(true), data.text_of(id), count])
+	for key in ["largest", "smallest"] {
+		if data.has_name(got[0], key) { data.put(out, key, _number(amounts.short(f64(_float(data.member(got[0], key))*scale), 4))) }
+	}
+	data.put(out, "applied", ops.truth(used))
+	if used {
+		data.put(out, "file", data.text_of(file))
+		data.put(out, "cover", data.member(got[1], "cover"))
+	}
+	return ops.result(out)
+}
+
+// ---- things strewn over the ground
+
+fn _types_of(a: ops.Ask) -> [str]! {
+	let out: [str] = []
+	let list = data.member(a.params, "types")
+	if list.kind==data.LIST { for x in list.items { if x.kind==data.TEXT&&x.text!="" { push(out, x.text) } } }
+	let one = ops.text_param(a, "type", "")
+	if one!="" { push(out, one) }
+	if len(out)>32 { fail("at most 32 types") }
+	return out
+}
+
+fn _within(a: ops.Ask, key, otherwise: str, least, most: f32) -> data.Node = _number(str(min(max(_float(_or(a, key, otherwise)), least), most)))
+
+fn _seed(a: ops.Ask) -> long = long(min(max(f64(_or(a, "seed", "1").text), 0.0), 4294967295.0))
+
+fn _new_things(a: ops.Ask, types: [str], spots: [data.Node]) -> data.Node {
+	let owner = ops.whole_node(ops.whole_param(a, "owner", 0))
+	let out = data.new_list()
+	var pick = u64(_seed(a))*2654435761&0xffffffff
+	for i in 0..len(spots)/4 {
+		pick = pick*1664525+1013904223&0xffffffff
+		let thing = _object(["type", "owner", "x", "z"], [data.text_of(types[int(pick>>8)%len(types)]), owner, spots[4*i], spots[4*i+1]])
+		let stand = data.new_object()
+		let turn = f64(spots[4*i+2].text)
+		let size = f64(spots[4*i+3].text)
+		if turn!=0.0 { data.put(stand, "yaw", _number(amounts.short(turn, 1))) }
+		if abs(f32(size)-f32(1.0))>f32(0.0001) { data.put(stand, "scale", _number(amounts.short(size, 3))) }
+		if len(stand.names)>0 { data.put(thing, "components", _object(["Transform"], [stand])) }
+		push(out.items, thing)
+	}
+	return out
+}
+
+fn _things(name: str, list, answer: data.Node, count: int, note: str) -> data.Node {
+	if count==0 { return ops.result(answer) }
+	return _whole_map(_object(["things", "result"], [_object([name], [list]), answer]), note+str(count))
+}
+
+fn _scatter(a: ops.Ask) -> data.Node! {
+	let _ = ops.project(a, _CLOSED)?
+	if _relief(a, "flat").text!="true" { fail("terrain_scatter works on flat maps") }
+	let x = _float(data.member(a.params, "x"))
+	let z = _float(data.member(a.params, "z"))
+	if !(abs(x)<=f32(1.0e6)&&abs(z)<=f32(1.0e6)) { fail("x, z out of range") }
+	let types = _types_of(a)?
+	let mode = ops.text_param(a, "mode", "add")
+	if mode!="add"&&mode!="erase" { fail("mode is add or erase") }
+	if mode=="add"&&len(types)==0 { fail("types: choose at least one object type") }
+	let radius = _within(a, "radius", "4", 0.25, 256.0)
+	if let found = ops.answer(a) {
+		let out = _object(["ok"], [ops.truth(true)])
+		if mode=="erase" {
+			let count = len(found.items)
+			data.put(out, "removed", data.number_of(count))
+			data.put(out, "summary", data.text_of("Erased "+str(count)+" objects"))
+			return _things("remove", found, out, count, "Стёрто объектов: ")
+		}
+		let made = _new_things(a, types, found.items)
+		let count = len(made.items)
+		data.put(out, "placed", data.number_of(count))
+		if count<=64 {
+			let shown = data.new_list()
+			for one in made.items {
+				push(shown.items, _object(["type", "x", "z"], [data.member(one, "type"), _short(data.member(one, "x"), 2), _short(data.member(one, "z"), 2)]))
+			}
+			data.put(out, "objects", shown)
+		}
+		data.put(out, "summary", data.text_of("Scattered "+str(count)+" objects"))
+		return _things("add", made, out, count, "Разбросано объектов: ")
+	}
+	let with = _object(["types", "x", "z", "radius"], [ops.words(types), _number(str(x)), _number(str(z)), radius])
+	if mode=="erase" { return _ask("under", with) }
+	let low = ops.has_param(a, "minHeight") ? _or(a, "minHeight", "0") : _number("-1e9")
+	let high = ops.has_param(a, "maxHeight") ? _or(a, "maxHeight", "0") : _number("1e9")
+	let rules = data.new_list()
+	for one in [
+		_number(str(x)), _number(str(z)), radius, _within(a, "density", "8", 0.0, 400.0), _within(a, "spacing", "1.5", 0.0, 100.0),
+		_within(a, "maxSlope", "35", 0.0, 90.0), low, high, _within(a, "scaleMin", "0.85", 0.01, 100.0), _within(a, "scaleMax", "1.15", 0.01, 100.0),
+	] { push(rules.items, one) }
+	data.put(with, "rules", rules)
+	data.put(with, "seed", ops.whole_node(_seed(a)))
+	data.put(with, "turned", ops.truth(!ops.has_param(a, "randomYaw")||ops.flag_param(a, "randomYaw")))
+	return _ask("strew", with)
+}
+
+// ---- zones where water wears the ground away
+
+fn _known_zones(a: ops.Ask) -> data.Node {
+	let zones = data.member(a.around, "map.erosionZones")
+	return zones.kind==data.LIST ? zones : data.new_list()
+}
+
+fn _zones(a: ops.Ask) -> data.Node! {
+	let zones = _known_zones(a)
+	return ops.result(_object(["zones", "count"], [zones, data.number_of(len(zones.items))]))
+}
+
+fn _zone_set(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "id", "")
+	if id=="" { fail("erosion zone id required") }
+	let zone = _object(["id"], [data.text_of(id)])
+	let shape = ops.text_param(a, "shape", ops.has_param(a, "points") ? "polygon" : "circle")
+	data.put(zone, "shape", data.text_of(shape))
+	if shape=="circle" {
+		for key in ["x", "z"] { data.put(zone, key, data.member(a.params, key)) }
+		data.put(zone, "radius", ops.has_param(a, "radius") ? data.member(a.params, "radius") : _number("10"))
+	} else {
+		data.put(zone, "points", data.member(a.params, "points"))
+	}
+	if ops.has_param(a, "soil") { data.put(zone, "soil", data.member(a.params, "soil")) }
+	let strong = ops.has_param(a, "coefficient") ? data.member(a.params, "coefficient") : _number("1")
+	data.put(zone, "coefficient", strong)
+	let zones = _known_zones(a)
+	var known = false
+	for i in 0..len(zones.items) {
+		if data.text_in(zones.items[i], "id", "")!=id { continue }
+		zones.items[i] = zone
+		known = true
+	}
+	if !known { push(zones.items, zone) }
+	if len(ops.answers(a))==0 { return _ask("zones", zones) }
+	let times = amounts.decimal(strong.kind==data.NUMBER ? f64(strong.text) : 1.0, 6)[..4]
+	let answer = _object(["ok", "replaced", "summary"], [ops.truth(true), ops.truth(known), data.text_of("Зона размыва "+id+": ×"+times)])
+	return ops.map_part("erosionZones", zones, [], "Зона размыва "+id, answer)
+}
+
+fn _zone_delete(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "id", "")
+	if data.member(a.around, "map.erosionZones").kind!=data.LIST { fail("no erosion zones") }
+	let old = _known_zones(a).items
+	let kept = data.new_list()
+	for zone in old { if data.text_in(zone, "id", "")!=id { push(kept.items, zone) } }
+	if len(kept.items)==len(old) { fail("no erosion zone "+id) }
+	let value = len(kept.items)>0 ? kept : data.nothing()
+	return ops.map_part("erosionZones", value, [], "Удалена зона размыва "+id, _object(["ok"], [ops.truth(true)]))
+}
+
+test "the file of stones stands beside its picture" {
+	assert _stones_file("a.b/moss.png")=="a.b/moss.stones.json"
+	assert _stones_file("a.b/moss")=="a.b/moss.stones.json"
+}
+
+test "a text of the snow is its mode" {
+	let terrain = data.parse("{\"cover\":\"physis\"}")?
+	let _ = _put_season(terrain, data.new_list(), "snowLift", _number("1"))?
+	assert data.write(terrain)=="{\"cover\":{\"mode\":\"physis\",\"lift\":1}}"
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "terrain_sculpt",
+			about: "Sculpt the terrain. op: raise | lower (strength = world units at the centre), smooth | flatten | erode "+
+				"(strength 0..1), noise (strength = amplitude), set (strength = target height), stamp (strength = height of the "+
+				"brush image; 'stamp': crater | mesa | dunes | rocks or a grayscale PNG in the game folder, 'angle' degrees). x, "+
+				"y: centre in world units (fractions allowed), radius in world units; 'points' [[x,y],...] applies the dab along "+
+				"a stroke. detail=true (default when the map has a detail layer) sculpts the visual detail heightmap at sub-cell "+
+				"resolution (k samples per cell, soft falloff, 'hardness' 0..1; created from the drawn surface on first use; "+
+				"erode / stamp need it); detail=false sculpts the cell corners (heightfield; the first sculpt creates it from "+
+				"the current surface). Corners are gameplay only with rules terrain.model 'heightfield' (they then follow the "+
+				"detail). Undoable. Planets: pass body + face + x, y (cells on that face) or dir [x,y,z]; radius in cells; the "+
+				"brush is 3D and crosses face seams. detail=true (default when the body has a detail grid) sculpts the body's "+
+				"detail grid (sub-cell radius, hardness; created on first use, corners follow).",
+			schema: @"{""properties"":{""op"":{""type"":""string"",""enum"":[""raise"",""lower"",""smooth"",""flatten"",""noise"","+
+				@"""set"",""erode"",""stamp""]},""x"":{""type"":""number""},""y"":{""type"":""number""},"+
+				@"""radius"":{""type"":""number""},""strength"":{""type"":""number""},""points"":{""type"":""array"","+
+				@"""items"":{""type"":""array"",""items"":{""type"":""number""}}},""seed"":{""type"":""integer""},"+
+				@"""detail"":{""type"":""boolean""},""hardness"":{""type"":""number""},""stamp"":{""type"":""string""},"+
+				@"""angle"":{""type"":""number""},""body"":{""type"":""string"",""description"":""planet / moon id of the map "+
+				@"world block""},""face"":{""type"":""integer"",""description"":""0..5, docs/planets.md""},"+
+				@"""dir"":{""type"":""array"",""items"":{""type"":""number""},""description"":""surface direction [x, y, z] "+
+				@"instead of face/x/y""}}}",
+			needs: "map.relief",
+			run: _sculpt,
+		},
+		ops.Op {
+			name: "terrain_heights",
+			about: "Read the visual surface height (world units) at points [[x,y],...] (or a w x h grid summary when 'grid': step "+
+				"in cells): min, max, mean. Uses the same surface as the renderer (detail heightmap, else heightfield corners, "+
+				"else levels + ramps + fine heights).",
+			schema: @"{""properties"":{""points"":{""type"":""array"",""items"":{""type"":""array"",""items"":{""type"":""number""}}},"+
+				@"""grid"":{""type"":""integer""}}}",
+			needs: "map.size map.relief",
+			run: _heights,
+		},
+		ops.Op {
+			name: "terrain_material",
+			about: "Paint the terrain material layer (index 0..3 into the game's visual terrain.layers, see rules/game.json "+
+				"'terrain'; -1 erases = by cell kind) on a circle x, y, radius. Visual only (map key terrainMaterial). Undoable. "+
+				"Planets: pass body + face + x, y (or dir) + radius; layer -1 = by cell kind.",
+			schema: @"{""properties"":{""layer"":{""type"":""integer""},""x"":{""type"":""integer""},""y"":{""type"":""integer""},"+
+				@"""radius"":{""type"":""integer""},""body"":{""type"":""string"",""description"":""planet / moon id of the map "+
+				@"world block""},""face"":{""type"":""integer"",""description"":""0..5, docs/planets.md""},"+
+				@"""dir"":{""type"":""array"",""items"":{""type"":""number""},""description"":""surface direction [x, y, z] "+
+				@"instead of face/x/y""}}}",
+			needs: "map.size map.terrainMaterial",
+			run: _material,
+		},
+		ops.Op {
+			name: "heightmap_export",
+			about: "Write the map's heightfield as a 16-bit grayscale PNG ((w+1) x (h+1) pixels; detail=true: the detail heightmap, "+
+				"(w*k+1) x (h*k+1)) to 'file' (relative to the game folder). Returns scale (world units of the 0..65535 range) "+
+				"and offset (height of 0) needed to import it back.",
+			schema: @"{""properties"":{""file"":{""type"":""string""},""scale"":{""type"":""number""},"+
+				@"""detail"":{""type"":""boolean""}},""required"":[""file""]}",
+			needs: "map.relief",
+			run: _export,
+		},
+		ops.Op {
+			name: "heightmap_import",
+			about: "Replace the map's heightfield with a grayscale PNG (8 or 16 bit; resampled to (w+1) x (h+1) corners). height = "+
+				"offset + value / 65535 * scale (world units). detail=true (+ 'detailScale' 1..8, default 4): import into the "+
+				"detail heightmap at (w*k+1) x (h*k+1) samples (heightfield maps: corners follow). 'file' is relative to the "+
+				"game folder. Undoable.",
+			schema: @"{""properties"":{""file"":{""type"":""string""},""scale"":{""type"":""number""},"+
+				@"""offset"":{""type"":""number""},""detail"":{""type"":""boolean""},""detailScale"":{""type"":""integer""}},"+
+				@"""required"":[""file""]}",
+			needs: "map.relief",
+			run: _import,
+		},
+		ops.Op {
+			name: "terrain_detail",
+			about: "The map's visual detail heightmap (terrain.detail: k samples per cell, sub-cell relief; docs/terrain.md). "+
+				"action: 'info' (scale, size, min/max, deviation from the simulation surface), 'create' (scale 1/2/4/8, from the "+
+				"surface drawn now: smooth style = organic cliffs / bicubic relief), 'remove'. Sculpting with terrain_sculpt "+
+				"{detail:true} creates it on demand. Visual only; on heightfield maps the corners follow it. Undoable. Planets: "+
+				"pass body (id) for that body's detail grid (6 faces x (N*scale+1)^2 samples; seams equal; "+
+				"maps/<map>.<body>.detail.r16 on save).",
+			schema: @"{""properties"":{""action"":{""type"":""string"",""enum"":[""info"",""create"",""remove""]},"+
+				@"""scale"":{""type"":""integer""},""body"":{""type"":""string"",""description"":""planet / moon id of the map "+
+				@"world block""}}}",
+			needs: "",
+			run: _detail,
+		},
+		ops.Op {
+			name: "terrain_season_get",
+			about: "Read snow, ice and water settings plus shared fields on the current map.",
+			schema: @"{""properties"":{}}",
+			needs: "rules.terrain manifest.terrain",
+			run: _season_get,
+		},
+		ops.Op {
+			name: "terrain_season_set",
+			about: "Bind seasonal cover to shared map fields. Amount uses the field directly. PHYSIS uses it as a threshold. Flood "+
+				"max limits NEREID rise in metres. Model snow is the mean PHYSIS snowpack at which scenery models wear a full "+
+				"snow coat (0 = bare models). Only supplied settings change.",
+			schema: @"{""additionalProperties"":false,""minProperties"":1,""properties"":{""snowField"":{""type"":""string"","+
+				@"""description"":""Shared snow field ID. Empty unbinds it.""},""snowMode"":{""type"":""string"","+
+				@"""enum"":[""amount"",""physis""]},""snowLift"":{""type"":""number"",""minimum"":0,""maximum"":2},"+
+				@"""iceField"":{""type"":""string"",""description"":""Shared ice field ID. Empty unbinds it.""},"+
+				@"""iceMode"":{""type"":""string"",""enum"":[""amount"",""physis""]},""floodMax"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":10},""modelSnow"":{""type"":""number"",""minimum"":0,""maximum"":100}}}",
+			needs: "manifest.terrain",
+			run: _season_set,
+		},
+		ops.Op {
+			name: "terrain_layer_tiling",
+			about: "Tiling of the visual terrain.layers textures (game.json / rules.json, game.json wins). stochastic=true samples "+
+				"the layer through the shared sub-tile stochastic lattice (engine/render/StochasticTileSampling.h): sediment, "+
+				"gravel and sand maps lose their visible tile period at every distance; contrast is kept. High ground-texture "+
+				"tier only (Medium/Low keep one fetch per layer for mobile). Omit layer to list. Saved immediately; undoable "+
+				"through project history.",
+			schema: @"{""properties"":{""layer"":{""type"":""integer""},""stochastic"":{""type"":""boolean""}}}",
+			needs: "rules.terrain manifest.terrain",
+			run: _tiling,
+		},
+		ops.Op {
+			name: "terrain_ground_cover",
+			about: "Ground cover of the visual terrain (game.json / rules.json terrain.groundCover, docs/game-format.md § Ground "+
+				"cover): small models (undergrowth, moss, litter) scattered around the camera by terrain layer, presentation "+
+				"only. Omit cover to read the block and its parse warnings; cover = the whole block ({radius, chunk, seed, "+
+				"tread: {enabled, recover}, kinds: [{id, model, perCell: {layerId: n}, scale, maxSlope, sink, castShadow, "+
+				"bend}]}; a kind with {stones, layer, radius, minSize, bury} instead of perCell stands bodies on the stones of "+
+				"the layer's picture, see terrain_picture_stones) or null to remove. Plants bend under bodies that walk through "+
+				"them and rise again after tread.recover seconds; bend 0..1 per kind (0: stones). Saved immediately; undoable "+
+				"through project history.",
+			schema: @"{""properties"":{""cover"":{""type"":[""object"",""null""]}}}",
+			needs: "rules.terrain manifest.terrain",
+			run: _cover,
+		},
+		ops.Op {
+			name: "terrain_picture_stones",
+			about: "Give the stones that a terrain layer's texture shows a body: finds them in the picture "+
+				"(engine/render/PictureStones.h), writes <texture>.stones.json into the project and adds a stones kind to "+
+				"terrain.groundCover, so rocks of the same size, direction and colour stand on their own picture near the "+
+				"camera. layer: id or index of terrain.layers. height: project path of a height map of the texture (white is "+
+				"high); without it the heights are integrated from the layer's normal map. depth: world units between black and "+
+				"white of the height map. minSize / maxSize: long axis of a stone in world units. apply false only counts. "+
+				"stones: the number found; none are written when the picture shows none.",
+			schema: @"{""properties"":{""layer"":{""type"":[""string"",""integer""]},""height"":{""type"":""string""},"+
+				@"""depth"":{""type"":""number""},""minSize"":{""type"":""number""},""maxSize"":{""type"":""number""},"+
+				@"""castShadow"":{""type"":""boolean""},""apply"":{""type"":""boolean""}},""required"":[""layer""]}",
+			needs: "rules.terrain manifest.terrain",
+			run: _stones,
+		},
+		ops.Op {
+			name: "terrain_paint_material",
+			about: "Paint a terrain material layer (index 0..3 of the visual terrain.layers) at detail resolution: soft brush at x, "+
+				"y (world units, fractions allowed), radius in world units, strength 0..1, hardness 0..1; 'points' for a stroke. "+
+				"Creates the detail layer (scale 4) when missing. Visual only. Undoable.",
+			schema: @"{""properties"":{""layer"":{""type"":""integer""},""x"":{""type"":""number""},""y"":{""type"":""number""},"+
+				@"""radius"":{""type"":""number""},""strength"":{""type"":""number""},""hardness"":{""type"":""number""},"+
+				@"""points"":{""type"":""array"",""items"":{""type"":""array"",""items"":{""type"":""number""}}}},"+
+				@"""required"":[""layer""]}",
+			needs: "rules.terrain manifest.terrain",
+			run: _paint,
+		},
+		ops.Op {
+			name: "terrain_scatter",
+			about: "Vegetation & objects brush (terrain editor): scatter objects of 'types' (one is picked per object, "+
+				"deterministic by seed) inside a brush disc x, z, radius (world units) with 'density' objects per 100 square "+
+				"units, 'spacing' minimum distance (also to objects already there), 'maxSlope' degrees, 'minHeight'/'maxHeight' "+
+				"ground band, random yaw and scale between 'scaleMin' and 'scaleMax' (map entity components.Transform). mode "+
+				"'erase' removes objects of 'types' (all types when empty) inside the disc. Flat maps. One undo step per call; "+
+				"Studio strokes group their dabs into one step.",
+			schema: @"{""properties"":{""x"":{""type"":""number""},""z"":{""type"":""number""},""radius"":{""type"":""number"","+
+				@"""minimum"":0.25,""maximum"":256},""types"":{""type"":""array"",""items"":{""type"":""string""}},"+
+				@"""type"":{""type"":""string""},""owner"":{""type"":""integer""},""mode"":{""type"":""string"",""enum"":[""add"","+
+				@"""erase""]},""density"":{""type"":""number"",""minimum"":0,""maximum"":400},""spacing"":{""type"":""number"","+
+				@"""minimum"":0,""maximum"":100},""maxSlope"":{""type"":""number"",""minimum"":0,""maximum"":90},"+
+				@"""minHeight"":{""type"":""number""},""maxHeight"":{""type"":""number""},""scaleMin"":{""type"":""number"","+
+				@"""minimum"":0.01,""maximum"":100},""scaleMax"":{""type"":""number"",""minimum"":0.01,""maximum"":100},"+
+				@"""randomYaw"":{""type"":""boolean""},""seed"":{""type"":""integer"",""minimum"":0}},""required"":[""x"",""z"","+
+				@"""radius""]}",
+			needs: "map.relief",
+			run: _scatter,
+		},
+		ops.Op {
+			name: "erosion_zones",
+			about: "List the map's erosion zones (map key erosionZones): id, shape circle{x,z,radius} | polygon{points [[x,z],...]},"+
+				" soil sand|silt|loam|clay|gravel|rock, coefficient 0..10 (x the default bank erosion rate; 0 = protected).",
+			schema: @"{""properties"":{}}",
+			needs: "map.erosionZones",
+			run: _zones,
+		},
+		ops.Op {
+			name: "erosion_zone_set",
+			about: "Create or replace (by id) an erosion zone: where the ground erodes and how fast. shape circle (x, z, radius m) "+
+				"or polygon (points [[x,z],...] m, 3..256); soil sand|silt|loam|clay|gravel|rock (optional); coefficient 0..10 "+
+				"(1 = default rate, 0 = does not erode). Used by the NEREID -> TerraWeave bank erosion (applyErosionZones). "+
+				"Undoable.",
+			schema: @"{""properties"":{""id"":{""type"":""string""},""shape"":{""type"":""string"",""enum"":[""circle"",""polygon""]},"+
+				@"""x"":{""type"":""number""},""z"":{""type"":""number""},""radius"":{""type"":""number""},"+
+				@"""points"":{""type"":""array"",""items"":{""type"":""array"",""items"":{""type"":""number""}}},"+
+				@"""soil"":{""type"":""string"",""enum"":[""sand"",""silt"",""loam"",""clay"",""gravel"",""rock""]},"+
+				@"""coefficient"":{""type"":""number"",""minimum"":0,""maximum"":10}},""required"":[""id""]}",
+			needs: "map.erosionZones",
+			run: _zone_set,
+		},
+		ops.Op {
+			name: "erosion_zone_delete",
+			about: "Delete an erosion zone by id. Undoable.",
+			schema: @"{""properties"":{""id"":{""type"":""string""}},""required"":[""id""]}",
+			needs: "map.erosionZones",
+			run: _zone_delete,
+		},
+	]
+}

@@ -1,0 +1,116 @@
+// Session.cpp::snapshotRecords for two real matches from actor_matches.txt.
+// The original authority took records for seats 1 and 2 at ticks 0, 15, 55.
+use archive as io
+use game/actor_authority as auth
+use game/actor_standing
+use game/actor_vehicles
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/race_session
+use game/vec
+use game_data as data
+use hashes
+use snapshot_delta as delta
+
+fn _match(seed:int) -> auth.Server! {
+	let header = seed==81 ? "M 81 4 20 0" : "M 91 14 20 0"
+	let lines = split(read_file("actor_matches.txt"),"\n")
+	for i in 0..len(lines)-2 {
+		if trim(lines[i])!=header { continue }
+		let rules = lines[i+1]
+		let map_ = lines[i+2]
+		let w = setup.Wish {rules,map_,seed:u64(seed),rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+		let doc = data.parse(map_)?
+		let game = arena.arena(w,doc,name=>"")?
+		return auth.server(game.r,game.h,wire.content(data.parse(rules)?,doc))
+	}
+	fail("missing actor match fixture")
+}
+
+fn _expect(s:auth.Server,at:long,size:int,digests:[u64]) {
+	while s.m.g.tick<at { assert auth.step(s) }
+	let all_ = wire.objects(s.h)
+	for slot in 1..3 {
+		let r = pairs.the(wire.view(s.h,all_,slot,run.result(s.m)))
+		assert r.ids[0]==0&&r.ends[0]==size
+		if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[0..size])==digests[slot-1] }
+		let v = pairs.the(wire.snapshot(r))
+		assert v.tick==at&&v.slot==slot
+		if s.h.last!=none {
+			let expected = pairs.the(actor_standing.view(s.h,slot))
+			let actual = pairs.the(v.standing)
+			assert !v.race.enabled&&actual.left==expected.left&&actual.dive==expected.dive
+			assert actual.alive==4&&actual.teams==expected.teams&&actual.carrier==expected.carrier
+			assert actual.circle[2]==expected.circle[2]&&actual.target[2]==expected.target[2]
+			assert len(actual.crates)==(at==15 ? 1 : 0)
+			if at==15 { assert actual.crates[0]==expected.crates[0] }
+		} else {
+			let expected = actor_vehicles.race_view(s.h,slot)
+			assert v.standing==none&&v.race.enabled&&v.race.racer==slot
+			assert v.race.place==expected.place&&v.race.countdown_ticks==expected.countdown_ticks
+			assert len(v.race.order)==4&&v.race.racers==4
+			for i in 0..4 { assert v.race.order[i]==expected.order[i] }
+		}
+	}
+}
+
+test "actor seat views standing and crates match original global records" {
+	let s = _match(81)?
+	_expect(s,0,202,[8214857076841367048,15232749891506990527])
+	_expect(s,15,226,[16994448823900673696,12462110382546207503])
+	_expect(s,55,202,[4950365756634451166,6070008614601321841])
+}
+
+test "actor seat views typed vehicle race matches original global records" {
+	let s = _match(91)?
+	_expect(s,0,144,[7929351686359761149,13670497117219839078])
+	_expect(s,15,144,[7412456263692077897,8005340603720849211])
+	_expect(s,55,144,[9021945277035072927,6252183809083006349])
+}
+
+fn _bad(r:delta.Records,at,value:int) {
+	let old = r.bytes[at]
+	r.bytes[at] = value
+	assert wire.snapshot(r)==none
+	r.bytes[at] = old
+}
+
+test "actor seat views enforce packet limits before accepting input" {
+	let a = pairs.the(wire.records(_match(81)?.h,1,0))
+	_bad(a,70,4) // dive phase
+	_bad(a,180,9) // supply drops
+	_bad(a,184,7) // kill feed lines
+	assert wire.snapshot(a)!=none
+	let b = pairs.the(wire.records(_match(91)?.h,1,0))
+	_bad(b,108,33) // racing order
+	assert wire.snapshot(b)!=none
+}
+
+test "actor seat views preserve signed feed fields and bounded arrays" {
+	let s = wire._blank_standing()
+	s.feed = [1,2,3,-4,4294967295]
+	s.winner = -1
+	s.over = true
+	s.teams = 200
+	s.crates = array(8,vec.new_v3())
+	let race = race_session.race_view_with(array(32,long(7)))
+	race.enabled = true
+	race.finished = true
+	race.winner = -1
+	let a = io.writer()
+	wire._standing(a,s)
+	wire._race(a,race)
+	assert a.ok
+	let b = io.reader(a.data)
+	let back = pairs.the(wire._standing(b,none))
+	let racers = race_session.new_race_view()
+	wire._race(b,racers)
+	assert b.ok&&io.left(b)==0
+	assert back.winner== -1&&back.over&&back.teams==200&&len(back.crates)==8
+	assert back.feed[3]== -4&&back.feed[4]==4294967295
+	assert racers.winner== -1&&racers.finished&&len(racers.order)==32
+}

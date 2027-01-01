@@ -7,7 +7,7 @@ import './SpeechPanel.css';
 
 // Speech (VOCE): the game's voices from audio.json "speech", tuned with sliders and heard on a line with word timing and
 // mouth keys; baked external voices (Piper, a cloud TTS) list their lines and bake the missing ones. Ops: speech_*
-// (apps/editor/core/SpeechOps.cpp), the same the MCP agent uses.
+// (apps/editor/fledge/voice_ops.fdg), the same the MCP agent uses.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type OpResult = any;
 interface Voice {
@@ -23,7 +23,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const op = async (project: string, name: string, params: Record<string, unknown> = {}): Promise<OpResult> =>
   (await invoke('studio.op', { expectedProject: project, op: name, params })).result;
 
-// Ranges of speech::validate (engine/audio/speech/SpeechRender.cpp).
+// Ranges of speech::validate (engine/fledge/speech_voice.fdg).
 const SLIDERS: { key: keyof Voice; label: string; min: number; max: number; step: number }[] = [
   { key: 'pitch', label: 'Pitch, Hz', min: 40, max: 600, step: 1 },
   { key: 'pitchRange', label: 'Intonation', min: 0, max: 4, step: 0.05 },

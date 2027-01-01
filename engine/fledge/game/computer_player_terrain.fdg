@@ -1,0 +1,71 @@
+use game/call
+use game/map_grid
+use game/outside
+use game/pairs
+
+const UNIT: int = 256
+
+struct AITerrain {
+	cells: int
+	w: int
+	sphere: bool
+	relief: bool
+	elev: [int]
+	pass: [u8]
+	clear: [u8]
+	over: [int]
+	crest: [int]
+}
+
+fn new_ai_terrain() -> AITerrain {
+	return AITerrain {
+		cells: 0,
+		w: 0,
+		sphere: false,
+		relief: false,
+		elev: [],
+		pass: [],
+		clear: [],
+		over: [],
+		crest: []
+	}
+}
+
+fn cliffs(g_: map_grid.MapGrid) -> call.Items {
+	return g_.hf||g_.surf!=none ? call.new_items() : all_(g_.level)
+}
+
+fn all_(list: [i8]) -> call.Items {
+	return outside.call_items(list)
+}
+
+fn around(g_: map_grid.MapGrid) -> call.Items {
+	return g_.surf!=none ? all2(pairs.the(pairs.the(g_.surf).tab).nb) : call.new_items()
+}
+
+fn all2(list: [int]) -> call.Items {
+	return outside.call_items2(list)
+}
+
+fn nearest_walkable(me: AITerrain, g_: map_grid.MapGrid, c: int, radius: int) -> int {
+	if c<0||c>=me.cells {
+		return -1
+	}
+	if me.pass[c]!=0 {
+		return c
+	}
+	for r in 1..radius+1 {
+		for dy in -r..r+1 {
+			for dx in -r..r+1 {
+				if max(abs(dx), abs(dy))!=r {
+					continue
+				}
+				let n = map_grid.offset_cell(g_, c, dx, dy)
+				if n>=0&&me.pass[n]!=0 {
+					return n
+				}
+			}
+		}
+	}
+	return -1
+}

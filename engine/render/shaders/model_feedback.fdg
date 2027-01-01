@@ -1,0 +1,80 @@
+// The pages of virtual textures that moving models show (engine/render/VirtualTextureDeformedFeedback.h). Models without such textures are
+// drawn too, for they hide others.
+
+use scene
+use model_pose
+use model_cover
+use model_shape
+use page_feedback
+
+// shaders.py: goes on
+// shaders.py: program whole = feedback_vertex feedback_fragment
+// shaders.py: size U3 = NEMI_BONES
+// shaders.py: bytes joints
+// shaders.py: only feedback_vertex.joints = defined(SKINNED) || defined(BAKED)
+// shaders.py: only feedback_vertex.weights = defined(SKINNED) || defined(BAKED)
+// shaders.py: flat Corner.lod
+
+struct Pages {
+	tiles: vec4 // of the finest level, layer
+	texels: vec4 // size of the finest level, count of levels, how much coarser
+	uv: vec4 // scale and offset in the texture with pages
+	policy: vec4 // 1: holes; 1: between two levels of detail, share, 1: the others
+	pixel: vec4 // scale and offset from pixels here to those of the scene
+	alpha: vec4 // 1: the opacity has its own texture
+	modes: vec4 // beyond the edges in x and y
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) lod: vec4
+}
+
+@vertex
+fn feedback_vertex(
+	@location(0) at: vec3,
+	@location(2) uv: vec2,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(vertex_index) vertex: int,
+	@slot(0) thing: model_shape.Instance,
+	@slot(1) frame: scene.Frame,
+	@slot(2) material: model_shape.Material,
+	@slot(3) @uniform(240) bones: [vec4],
+	@slot(4) @uniform(34) morphs: [vec4],
+	@slot(7) clips: texture2d,
+	@slot(8) targets: texture2d
+) -> Corner {
+	var shape = model_shape.Shape { at: vec4(at, 1.0), n: vec3(0.0), t: vec3(0.0) }
+	if model_shape.has_targets() { shape = model_shape.mixed(shape, vertex, morphs, targets) }
+	if model_shape.has_joints() { shape = model_shape.moved(shape, model_pose.bones_of(joints, weights, bones)) }
+	if model_shape.has_clip() { shape = model_shape.moved(shape, model_pose.bones_of_clip(joints, weights, bones, clips, thing.clip)) }
+	return Corner {
+		position: frame.view_projection*(thing.model*shape.at),
+		uv: model_cover.turned(uv, material.uv0, material.uv1),
+		lod: thing.lod
+	}
+}
+
+@fragment
+fn feedback_fragment(
+	corner: Corner,
+	@slot(2) material: model_shape.Material,
+	@slot(6) pages: Pages,
+	@slot(1) base: texture2d,
+	@slot(1) base_sampler: sampler,
+	@slot(15) alphas: texture2d,
+	@slot(15) alphas_sampler: sampler
+) -> vec4 {
+	let uv = corner.uv*pages.uv.xy+pages.uv.zw
+	let level = page_feedback.level_of(uv, dpdx(uv), dpdy(uv), pages.texels.xy, int(pages.texels.z), pages.texels.w)
+	let own = sample(alphas, alphas_sampler, corner.uv).x
+	let alpha = select(sample(base, base_sampler, corner.uv).a, own, pages.alpha.x>0.5)
+	if pages.policy.x>0.5&&alpha*material.base.a<material.misc.x { discard() }
+	if pages.policy.y>0.5 {
+		let share = model_cover.pattern(corner.position.xy*pages.pixel.xy+pages.pixel.zw)
+		if select(share>=pages.policy.z, share<pages.policy.z, pages.policy.w>0.5) { discard() }
+	}
+	return page_feedback.page(uv, level, int(pages.tiles.z), ivec2(int(pages.tiles.x), int(pages.tiles.y)), ivec2(int(pages.modes.x), int(pages.modes.y)))
+}

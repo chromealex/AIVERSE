@@ -1,0 +1,311 @@
+// Wind at a point: the air of the cell, zones with gusts, shelters and storms (engine/physis/PhysisWind.h, PhysisStorm.h), and what wind
+// and gravity do to a body there (PhysisGravity.h, PhysisForces.h). Numbers of the simulation (real.fdg), metres and seconds.
+use climate
+use real
+use space
+
+const ZONE = 8 // middle, radius, speed, strength of gusts
+const ZONE_BITS = 3 // seed, first tick, ticks between two gusts
+const SHELTER = 5 // middle, radius, share it holds back
+const STORM = 11 // middle, radius of the fiercest wind, outer radius, height, wind around, wind inwards, wind up, rain, drop of pressure
+const STORM_WORDS = 2 // kind, 1 if it turns clockwise
+
+const HURRICANE = 0
+const TORNADO = 1
+const MEASURED = 2 // a hurricane whose wind falls off as measured, with a dry eye
+
+struct Fields[T] {
+	zones: [T]
+	bits: [u64]
+	shelters: [T]
+	storms: [T]
+	words: [int]
+	seed, tick: u64
+}
+
+fn point[T: real.Real](list: [T], at: int) -> space.Three[T] = space.Three { x: list[at], y: list[at+1], z: list[at+2] }
+
+fn put[T: real.Real](list: [T], at: int, p: space.Three[T]) {
+	list[at] = p.x
+	list[at+1] = p.y
+	list[at+2] = p.z
+}
+
+fn capped[T: real.Real](p: space.Three[T], most: long) -> space.Three[T] {
+	let high = real.whole(p.x, most)
+	let low = real.minus(high)
+	return space.Three { x: real.within(p.x, low, high), y: real.within(p.y, low, high), z: real.within(p.z, low, high) }
+}
+
+fn long_of[T: real.Real](p: space.Three[T]) -> T = real.root(space.dot(p, p))
+
+// 1 in the middle, straight down to 0 at the radius. It divides before it squares: the square of a long way does not fit.
+fn weight[T: real.Real](gap: space.Three[T], radius: T) -> T {
+	let zero = real.whole(radius, 0)
+	if !(zero<radius)||!(real.size(gap.x)<radius)||!(real.size(gap.y)<radius)||!(real.size(gap.z)<radius) { return zero }
+	return real.within(real.whole(zero, 1)-long_of(space.over(gap, radius)), zero, real.whole(zero, 1))
+}
+
+fn _gust[T: real.Real](bits: u64, zero: T) -> T = real.ratio(zero, long(bits&1023)*2-1023, 1023)
+
+// The wind of all zones at a point.
+fn local[T: real.Real](f: Fields[T], at: space.Three[T]) -> space.Three[T] {
+	let zero = real.whole(at.x, 0)
+	var sum = space.Three { x: zero, y: zero, z: zero }
+	for i in 0..len(f.zones)/ZONE {
+		let z = ZONE*i
+		let w = weight(space.gap(at, point(f.zones, z)), f.zones[z+3])
+		if !(zero<w) { continue }
+		sum = space.plus(sum, space.scaled(point(f.zones, z+4), w))
+		let period = f.bits[ZONE_BITS*i+2]
+		if !(zero<f.zones[z+7])||period==0 { continue }
+		// gusts belong to the place and the time, in cubes of a metre
+		let turn = (f.tick-f.bits[ZONE_BITS*i+1])/period
+		let place = climate.mix(u64(real.floored(at.x)))^climate.mix(u64(real.floored(at.z)))^climate.mix(u64(real.floored(at.y)))
+		let bits = climate.mix(f.seed^f.bits[ZONE_BITS*i]^place^climate.mix(turn))
+		let strong = real.within(f.zones[z+7], zero, real.whole(zero, 100))*w
+		sum = space.plus(sum, space.Three { x: _gust(bits, zero)*strong, y: _gust(bits>>10, zero)*strong, z: _gust(bits>>20, zero)*strong })
+	}
+	return sum
+}
+
+// Share of the fiercest wind of a measured hurricane at `rings` radii of it, times 4096 at sixteenths of a ring: rings^-0.62.
+let _RINGS: [int] = [16, 18, 20, 24, 28, 32, 40, 48, 64, 80, 96, 128, 160, 192, 256, 320, 384, 512, 640, 768, 1024, 1600]
+let _SHARES: [int] = [
+	4096, 3807, 3567, 3186, 2895, 2665, 2321, 2073, 1734, 1510, 1349, 1128, 983, 877, 734, 639, 571, 478, 416, 371, 311, 236
+]
+
+// Calm in the eye, and the outer fifth fades to still air. `rim` is the outer radius in rings.
+fn ring[T: real.Real](rings, rim: T) -> T {
+	let zero = real.whole(rings, 0)
+	let one = real.whole(rings, 1)
+	if !(one<rings) { return rings*rings*rings }
+	let x = real.times(rings, 16)
+	let last = len(_RINGS)-1
+	var share = real.ratio(zero, _SHARES[last], 4096)
+	for i in 1..last+1 {
+		if real.whole(zero, _RINGS[i])<x { continue }
+		let k = real.part(x-real.whole(zero, _RINGS[i-1]), _RINGS[i]-_RINGS[i-1])
+		let a = real.ratio(zero, _SHARES[i-1], 4096)
+		share = a+(real.ratio(zero, _SHARES[i], 4096)-a)*k
+		break
+	}
+	let left = real.times(one-rings/rim, 5)
+	return left<one ? share*real.most(left, zero) : share
+}
+
+struct Influence[T] {
+	wind: space.Three[T]
+	rain, pressure: T
+}
+
+// What one storm does at a point.
+fn storm[T: real.Real](list: [T], words: [int], i: int, at: space.Three[T]) -> Influence[T] {
+	let zero = real.whole(at.x, 0)
+	let one = real.whole(zero, 1)
+	let nothing = Influence { wind: space.Three { x: zero, y: zero, z: zero }, rain: zero, pressure: zero }
+	let s = STORM*i
+	let eye = list[s+3]
+	let outer = list[s+4]
+	let height = list[s+5]
+	if !(zero<eye)||!(eye<outer)||!(zero<height) { return nothing }
+	let gap = space.gap(at, point(list, s))
+	if !(real.size(gap.x)<outer)||!(real.size(gap.z)<outer)||!(real.size(gap.y)<height) { return nothing }
+	let x = gap.x/outer
+	let z = gap.z/outer
+	let share = real.root(x*x+z*z)
+	if !(share<one) { return nothing }
+	let far = share*outer
+	let level = one-real.size(gap.y)/height
+	let edge = real.within((outer-far)/(outer-eye), zero, one)
+	let kind = words[STORM_WORDS*i]
+	let around = kind==MEASURED ? ring(far/eye, outer/eye) : far<eye ? far/eye : edge
+	let weather = real.within(one-far/outer, zero, one)*level
+	// no rain inside half the radius of the fiercest wind
+	let wall = kind==MEASURED ? real.within(real.times(far, 2)/eye-one, zero, one) : one
+	let rain = real.within(list[s+9], zero, one)*weather*wall
+	let pressure = real.minus(real.within(list[s+10], zero, real.whole(zero, 150)))*weather
+	let up = real.within(list[s+8], zero, real.whole(zero, 150))
+	if far==zero { return Influence { wind: space.Three { x: zero, y: up*level, z: zero }, rain, pressure } }
+	let out_x = gap.x/far
+	let out_z = gap.z/far
+	let turns = real.within(list[s+6], zero, real.whole(zero, 200))*around*level
+	let inwards = real.within(list[s+7], zero, real.whole(zero, 100))*weather
+	let way = real.whole(zero, words[STORM_WORDS*i+1]!=0 ? -1 : 1)
+	let wind = space.Three {
+		x: real.minus(out_z)*turns*way-out_x*inwards, y: up*(kind==TORNADO ? edge : weather)*level, z: out_x*turns*way-out_z*inwards
+	}
+	return Influence { wind, rain, pressure }
+}
+
+fn storms[T: real.Real](list: [T], words: [int], at: space.Three[T]) -> Influence[T] {
+	let zero = real.whole(at.x, 0)
+	var wind = space.Three { x: zero, y: zero, z: zero }
+	var rain = zero
+	var pressure = zero
+	for i in 0..len(list)/STORM {
+		let one = storm(list, words, i, at)
+		wind = space.plus(wind, one.wind)
+		rain = rain+one.rain
+		pressure = pressure+one.pressure
+	}
+	return Influence { wind: capped(wind, 200), rain: real.within(rain, zero, real.whole(zero, 1)), pressure: real.within(pressure, real.whole(zero, -150), zero) }
+}
+
+// What the storms add to the climate of cells: into `push`, six numbers of each as in climate.fdg. The rain counts four times, as the
+// moisture of the air does there. Their wind does not go into the climate, `full` adds it.
+fn storm_push[T: real.Real](push: [T], list: [T], words: [int], places: [T], zero: T) {
+	for i in 0..len(places)/3 {
+		let s = storms(list, words, point(places, 3*i))
+		push[climate.PUSH*i+2] = s.pressure
+		push[climate.PUSH*i+5] = real.times(s.rain, 4)
+	}
+}
+
+// The wind without storms: `base` is that of the cell.
+fn plain[T: real.Real](f: Fields[T], base, at: space.Three[T]) -> space.Three[T] {
+	let zero = real.whole(at.x, 0)
+	let one = real.whole(zero, 1)
+	var wind = space.plus(base, local(f, at))
+	for i in 0..len(f.shelters)/SHELTER {
+		let s = SHELTER*i
+		if !(zero<f.shelters[s+3]) { continue }
+		let near = weight(space.gap(at, point(f.shelters, s)), f.shelters[s+3])
+		wind = space.scaled(wind, one-real.within(f.shelters[s+4], zero, one)*near)
+	}
+	return capped(wind, 200)
+}
+
+fn full[T: real.Real](f: Fields[T], base, at: space.Three[T]) -> space.Three[T] {
+	return capped(space.plus(plain(f, base, at), storms(f.storms, f.words, at).wind), 200)
+}
+
+const PULL = 8 // middle, radius, acceleration, strength towards the middle
+const PULL_WORDS = 3 // kind, priority, 1 if it takes the place of the common gravity
+
+const EVEN = 0
+const TOWARDS = 1
+const AWAY = 2
+
+// The share of a field at a point. An even field with radius 0 is everywhere.
+fn pull_weight[T: real.Real](list: [T], words: [int], i: int, at: space.Three[T]) -> T {
+	let radius = list[PULL*i+3]
+	if words[PULL_WORDS*i]==EVEN&&radius==real.whole(radius, 0) { return real.whole(radius, 1) }
+	return weight(space.gap(at, point(list, PULL*i)), radius)
+}
+
+fn pull[T: real.Real](list: [T], words: [int], i: int, at: space.Three[T], share: T) -> space.Three[T] {
+	let zero = real.whole(share, 0)
+	let none = space.Three { x: zero, y: zero, z: zero }
+	if !(zero<share) { return none }
+	let kind = words[PULL_WORDS*i]
+	let p = PULL*i
+	if kind==EVEN { return space.scaled(point(list, p+4), share) }
+	let radius = list[p+3]
+	if kind!=TOWARDS&&kind!=AWAY||!(zero<radius) { return none }
+	let inwards = space.over(space.gap(point(list, p), at), radius)
+	let far = long_of(inwards)
+	if !(zero<far) { return none }
+	let strong = real.within(list[p+7], zero, real.whole(zero, 200))*share
+	let way = kind==TOWARDS ? inwards : space.scaled(inwards, real.whole(zero, -1))
+	return space.scaled(space.over(way, far), strong)
+}
+
+// The acceleration at a point. Of the fields that take the place of the common gravity the one with the highest priority does, then the
+// smallest `ids`; the others add up.
+fn gravity[T: real.Real](list: [T], words: [int], ids: [u64], common: space.Three[T], most: T, at: space.Three[T]) -> space.Three[T] {
+	let zero = real.whole(most, 0)
+	let one = real.whole(most, 1)
+	var sum = space.Three { x: zero, y: zero, z: zero }
+	var chosen = sum
+	var best = -1
+	var held = zero
+	for i in 0..len(ids) {
+		let share = pull_weight(list, words, i, at)
+		if !(zero<share) { continue }
+		let part = pull(list, words, i, at, share)
+		if words[PULL_WORDS*i+2]==0 {
+			sum = space.plus(sum, part)
+			continue
+		}
+		let rank = words[PULL_WORDS*i+1]
+		if best>=0 {
+			let top = words[PULL_WORDS*best+1]
+			if rank<top||rank==top&&!(ids[i]<ids[best]) { continue }
+		}
+		best = i
+		chosen = part
+		held = share
+	}
+	let g = space.plus(space.plus(space.scaled(common, best<0 ? one : one-held), chosen), sum)
+	let high = real.within(most, one, real.whole(zero, 200))
+	let low = real.minus(high)
+	return space.Three { x: real.within(g.x, low, high), y: real.within(g.y, low, high), z: real.within(g.z, low, high) }
+}
+
+const BODY = 8 // speed, mass, drag, area, density of the air, share of gravity
+
+// Writes the force of the wind on a body, that of gravity, and both: nine numbers at `out`.
+fn load[T: real.Real](list: [T], out: int, body: [T], b: int, wind, pull: space.Three[T]) {
+	let zero = real.whole(wind.x, 0)
+	let mass = real.within(body[b+3], zero, real.whole(zero, 100000))
+	// no speed over 200 m/s, so that the square fits
+	let rush = space.gap(capped(wind, 200), capped(point(body, b), 200))
+	let speed = real.least(long_of(rush), real.whole(zero, 200))
+	let drag = real.within(body[b+4], zero, real.whole(zero, 10))
+	let area = real.within(body[b+5], zero, real.whole(zero, 1000))
+	let density = real.within(body[b+6], zero, real.whole(zero, 10))
+	let gain = real.part(density*drag*area*speed, 2)
+	let push = capped(space.scaled(rush, gain), 10000000)
+	let share = real.within(body[b+7], real.whole(zero, -100), real.whole(zero, 100))
+	let weighs = capped(space.scaled(space.scaled(pull, mass), share), 10000000)
+	put(list, out, push)
+	put(list, out+3, weighs)
+	put(list, out+6, capped(space.plus(push, weighs), 10000000))
+}
+
+struct Motion[T] {
+	place, speed: space.Three[T]
+}
+
+// A light thing in the wind after `dt` seconds. Drag brings its speed near that of the wind, never past it.
+fn moved[T: real.Real](place, speed: space.Three[T], mass, area, drag: T, wind, pull: space.Three[T], dt: T) -> Motion[T] {
+	let zero = real.whole(dt, 0)
+	let rush = space.gap(wind, speed)
+	let k = real.ratio(zero, 1225, 2000)*drag*area/real.most(mass, real.ratio(zero, 1, 100))
+	let share = real.within(k*long_of(rush)*dt, zero, real.whole(zero, 1))
+	let near = space.plus(speed, space.scaled(rush, share))
+	let next = capped(space.plus(near, space.scaled(pull, dt)), 120)
+	return Motion { place: space.plus(place, space.scaled(next, dt)), speed: next }
+}
+
+// The same in a list, with the place at `p`, the speed at `v` and the wind and gravity of thing `i`.
+fn carry[T: real.Real](list: [T], p, v: int, mass, area, drag: T, wind, pull: [T], i: int, dt: T) {
+	let m = moved(point(list, p), point(list, v), mass, area, drag, point(wind, 3*i), point(pull, 3*i), dt)
+	put(list, p, m.place)
+	put(list, v, m.speed)
+}
+
+fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+
+test "a hurricane is calm in the eye and dry there" {
+	let list = [_n(0), _n(0), _n(0), _n(100), _n(1000), _n(500), _n(50), _n(0), _n(0), _n(1), _n(30)]
+	let words = [MEASURED, 0]
+	let eye = storm(list, words, 0, space.Three { x: _n(10), y: _n(0), z: _n(0) })
+	let wall = storm(list, words, 0, space.Three { x: _n(100), y: _n(0), z: _n(0) })
+	let far = storm(list, words, 0, space.Three { x: _n(400), y: _n(0), z: _n(0) })
+	assert(eye.rain==_n(0)&&eye.wind.z<_n(1))
+	assert(_n(49)<wall.wind.z&&far.wind.z<wall.wind.z&&_n(0)<far.wind.z)
+	assert(storm(list, words, 0, space.Three { x: _n(1001), y: _n(0), z: _n(0) }).wind.z==_n(0))
+}
+
+test "gravity: the higher priority wins, then the smaller number" {
+	let list = [
+		_n(0), _n(0), _n(0), _n(0), _n(1), _n(0), _n(0), _n(0), _n(0), _n(0), _n(0), _n(0), _n(2), _n(0), _n(0), _n(0), _n(0), _n(0), _n(0),
+		_n(0), _n(3), _n(0), _n(0), _n(0)
+	]
+	let at = space.Three { x: _n(5), y: _n(5), z: _n(5) }
+	let common = space.Three { x: _n(0), y: _n(-10), z: _n(0) }
+	assert(gravity(list, [EVEN, 1, 1, EVEN, 2, 1, EVEN, 2, 1], [u64(1), u64(9), u64(4)], common, _n(200), at).x==_n(3))
+	assert(gravity(list, [EVEN, 1, 0, EVEN, 2, 0, EVEN, 2, 0], [u64(1), u64(9), u64(4)], common, _n(200), at).y==_n(-10))
+}

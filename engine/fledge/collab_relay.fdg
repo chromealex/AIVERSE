@@ -1,0 +1,238 @@
+// The rooms of a relay, which a game developer runs so that people meet over the internet (docs/collab.md). It hands on messages that it can
+// neither read nor change: they are sealed with a key that it never sees.
+use collab_line as wire
+use game_data as data
+
+enum RelaySay {
+	SEND
+	PASS // sends what was heard on to `who`, without its first bytes, as many as `n` says
+	PASS_FROM // the same with "D" and the channel `n` in front
+	CLOSE
+}
+
+enum RelayDo { ARRIVED, HEAR, GONE, TICK, ROOMS, CHANNELS, REFUSED, SAVE, IS_LARGE }
+
+enum Role { UNKNOWN, HOST, GUEST }
+
+struct Visitor {
+	who: int
+	role: Role
+	room: str
+	channel: int
+	since, end: long // `since`: the first tick after it came; `end`: when a refused one is sent away, 0 for none
+}
+
+struct Room { name: str, host, next: int }
+
+struct Relay {
+	rooms_most, channels_most, longest: int
+	patience: long // for the hello, ms
+	visitors: [Visitor]
+	rooms: [Room]
+	refused: long
+	spent: long
+	say: fn(RelaySay, int, int, str)
+}
+
+fn new_relay(rooms, channels, longest: int, patience: long, say: fn(RelaySay, int, int, str)) -> Relay = Relay { rooms_most: rooms, channels_most: channels, longest, patience, visitors: [], rooms: [], refused: 0, spent: 0, say }
+
+fn _visitor(r: Relay, who: int) -> Visitor? {
+	for v in r.visitors {
+		if v.who==who { return v }
+	}
+	return none
+}
+
+fn _room(r: Relay, name: str) -> Room? {
+	for x in r.rooms {
+		if x.name==name { return x }
+	}
+	return none
+}
+
+fn _is_guest(v: Visitor, room: str) -> bool = v.role==Role.GUEST&&v.channel>0&&v.room==room
+
+fn _drop(r: Relay, who: int) {
+	r.visitors = filter(r.visitors, v => v.who!=who)
+}
+
+// Tells the others that somebody is not there any more.
+fn _left(r: Relay, v: Visitor) {
+	if v.role==Role.HOST {
+		for x in r.visitors {
+			if _is_guest(x, v.room) { r.say(RelaySay.CLOSE, x.who, 0, "") }
+		}
+		r.visitors = filter(r.visitors, x => !_is_guest(x, v.room))
+		r.rooms = filter(r.rooms, x => x.name!=v.room)
+	} else if v.role==Role.GUEST&&v.channel>0 {
+		if let room = _room(r, v.room) { r.say(RelaySay.SEND, room.host, 0, wire.relay_message("C", v.channel, "")) }
+	}
+}
+
+fn gone(r: Relay, who: int) {
+	if let v = _visitor(r, who) {
+		_drop(r, who)
+		_left(r, v)
+	}
+}
+
+// A host learns why, a participant only sees that the connection ends.
+fn _refuse(r: Relay, v: Visitor, why: str, now: long) {
+	r.refused++
+	if v.role==Role.GUEST {
+		r.say(RelaySay.CLOSE, v.who, 0, "")
+		gone(r, v.who)
+		return
+	}
+	r.say(RelaySay.SEND, v.who, 0, "E"+why)
+	_left(r, v)
+	v.role = Role.UNKNOWN
+	v.end = now+250
+}
+
+fn _hello(r: Relay, v: Visitor, m: str, now: long) {
+	let h = data.parse(m)??data.nothing()
+	let role = data.text_in(h, "role", "")
+	let name = data.text_in(h, "room", "")
+	if wire.count_in(h, "aiverseRelay", 0)!=1||!wire.is_room(name)||role!="host"&&role!="join" {
+		_refuse(r, v, "bad hello", now)
+		return
+	}
+	let there = _room(r, name)
+	if role=="host" {
+		if there!=none {
+			_refuse(r, v, "room in use", now)
+		} else if len(r.rooms)>=r.rooms_most {
+			_refuse(r, v, "relay is full", now)
+		} else {
+			v.role = Role.HOST
+			v.room = name
+			push(r.rooms, Room { name, host: v.who, next: 1 })
+			r.say(RelaySay.SEND, v.who, 0, "R")
+		}
+		return
+	}
+	v.role = Role.GUEST
+	if let room = there {
+		if count(r.visitors, x => _is_guest(x, name))<r.channels_most {
+			v.room = name
+			v.channel = room.next
+			room.next++
+			r.say(RelaySay.SEND, room.host, 0, wire.relay_message("O", v.channel, ""))
+			return
+		}
+	}
+	_refuse(r, v, "no such session", now)
+}
+
+fn _from_host(r: Relay, v: Visitor, m: str, now: long) {
+	let channel = wire.channel_of(m)
+	if channel==0||m[0]!='D'&&m[0]!='C' {
+		_refuse(r, v, "bad message", now)
+		return
+	}
+	for x in r.visitors {
+		if _is_guest(x, v.room)&&x.channel==channel {
+			if m[0]=='D' {
+				r.say(RelaySay.PASS, x.who, 5, "")
+			} else {
+				r.say(RelaySay.CLOSE, x.who, 0, "")
+				_drop(r, x.who)
+			}
+			return
+		}
+	}
+	// One that left already: the host learns that by itself.
+}
+
+fn hear(r: Relay, who: int, now: long, m: str) {
+	r.spent += 256
+	if let v = _visitor(r, who) {
+		if v.end>0 { return }
+		if len(m)>r.longest {
+			_refuse(r, v, "message too large", now)
+			return
+		}
+		match v.role {
+			UNKNOWN => {
+				r.spent += len(m)*12+8192
+				_hello(r, v, m, now)
+			}
+			HOST => _from_host(r, v, m, now)
+			GUEST => {
+				if let room = _room(r, v.room) { r.say(RelaySay.PASS_FROM, room.host, v.channel, "") }
+			}
+		}
+	}
+}
+
+fn tick(r: Relay, now: long) {
+	for v in copy(r.visitors) {
+		if v.since==0 { v.since = now }
+		if v.end>0 {
+			if now>=v.end {
+				r.say(RelaySay.CLOSE, v.who, 0, "")
+				_drop(r, v.who)
+			}
+		} else if v.role==Role.UNKNOWN&&now-v.since>r.patience {
+			_refuse(r, v, "no hello", now)
+		}
+	}
+}
+
+// ---- as with the host of a document: C makes a new relay of what this one writes down
+
+fn saved(r: Relay) -> str {
+	let j = data.new_object()
+	let visitors = data.new_list()
+	for v in r.visitors {
+		let x = data.new_object()
+		data.put(x, "who", data.number_of(v.who))
+		data.put(x, "role", data.number_of(v.role==Role.UNKNOWN ? 0 : v.role==Role.HOST ? 1 : 2))
+		data.put(x, "room", wire.text_node(v.room))
+		data.put(x, "channel", data.number_of(v.channel))
+		data.put(x, "since", wire.count_node(v.since))
+		data.put(x, "end", wire.count_node(v.end))
+		push(visitors.items, x)
+	}
+	data.put(j, "visitors", visitors)
+	let rooms = data.new_list()
+	for room in r.rooms {
+		let x = data.new_object()
+		data.put(x, "name", wire.text_node(room.name))
+		data.put(x, "host", data.number_of(room.host))
+		data.put(x, "next", data.number_of(room.next))
+		push(rooms.items, x)
+	}
+	data.put(j, "rooms", rooms)
+	data.put(j, "refused", wire.count_node(r.refused))
+	return data.write(j)
+}
+
+fn _int(j: data.Node, name: str) -> int = int(wire.count_in(j, name, 0))
+
+// Puts what `saved` wrote into a new relay.
+fn fill(r: Relay, text: str) {
+	let j = data.parse(text)??data.nothing()
+	for x in data.member(j, "visitors").items {
+		let role = _int(x, "role")
+		push(r.visitors, Visitor { who: _int(x, "who"), role: role==0 ? Role.UNKNOWN : role==1 ? Role.HOST : Role.GUEST, room: data.text_in(x, "room", ""), channel: _int(x, "channel"), since: wire.count_in(x, "since", 0), end: wire.count_in(x, "end", 0) })
+	}
+	for x in data.member(j, "rooms").items { push(r.rooms, Room { name: data.text_in(x, "name", ""), host: _int(x, "host"), next: _int(x, "next") }) }
+	r.refused = wire.count_in(j, "refused", 0)
+}
+
+fn operate(r: Relay, what: RelayDo, who: int, now: long, text: str) -> long {
+	match what {
+		ARRIVED => push(r.visitors, Visitor { who, role: Role.UNKNOWN, room: "", channel: 0, since: 0, end: 0 })
+		HEAR => hear(r, who, now, text)
+		GONE => gone(r, who)
+		TICK => tick(r, now)
+		ROOMS => return len(r.rooms)
+		CHANNELS => return count(r.visitors, v => v.role==Role.GUEST&&v.channel>0)
+		REFUSED => return r.refused
+		SAVE => r.say(RelaySay.SEND, 0, 0, saved(r))
+		IS_LARGE => return r.spent>16777216 ? 1 : 0
+	}
+	return 0
+}

@@ -1,0 +1,649 @@
+// 3D Studio .3ds: objects with triangles, smoothing groups and a matrix, materials, and the nodes with their movements ("Take 001",
+// keys joined by straight lines). Cameras, lights and pictures for shine or bumps are left out.
+//
+// A file has its vertices in the world and for each object a matrix from its own space to the world. With nodes their places at the
+// first frame put the mesh where it belongs, so vertices go back to the space of the node: moved by its pivot, mirrored in X if the
+// matrix mirrors, and turned by the inverse of the matrix (as lib3ds and assimp do). Without nodes each object is a node that does not
+// move. Z goes up in such files: the node "root" turns all to Y.
+use math
+use model_draft
+
+const _MAIN = 0x4d4d
+const _EDITOR = 0x3d3d
+const _OBJECT = 0x4000
+const _TRIANGLES = 0x4100
+const _VERTICES = 0x4110
+const _FACES = 0x4120
+const _FACE_MATERIAL = 0x4130
+const _COORDINATES = 0x4140
+const _SMOOTH = 0x4150
+const _MATRIX = 0x4160
+const _MATERIAL = 0xafff
+const _NAME = 0xa000
+const _COLOUR = 0xa020
+const _SHINE = 0xa040
+const _SHINE_STRENGTH = 0xa041
+const _CLEAR = 0xa050
+const _BOTH_SIDES = 0xa081
+const _GLOW = 0xa084
+const _PICTURE = 0xa200
+const _SHINE_PICTURE = 0xa204
+const _ALPHA_PICTURE = 0xa210
+const _MIRROR_PICTURE = 0xa220
+const _BUMP_PICTURE = 0xa230
+const _FILE = 0xa300
+const _U_SIZE = 0xa354
+const _V_SIZE = 0xa356
+const _U_AT = 0xa358
+const _V_AT = 0xa35a
+const _MOVEMENT = 0xb000
+const _OBJECT_NODE = 0xb002
+const _FRAMES = 0xb008
+const _NODE_HEAD = 0xb010
+const _INSTANCE = 0xb011
+const _PIVOT = 0xb013
+const _PLACES = 0xb020
+const _TURNS = 0xb021
+const _SIZES = 0xb022
+const _NODE_NUMBER = 0xb030
+
+struct _Object {
+	name: str
+	places: [vec3]
+	coordinates: [vec2]
+	faces: [int] // three vertices each
+	smooth: [int] // for each face the groups that it is smooth with, a bit each
+	groups: [_Group]
+	matrix: mat4
+}
+
+struct _Group {
+	material: str
+	faces: [int]
+}
+
+struct _Keys {
+	frames: [f32]
+	values: [f32]
+}
+
+struct _Node {
+	number: int
+	parent: int
+	object: str
+	instance: str
+	pivot: vec3
+	places: _Keys
+	turns: _Keys
+	sizes: _Keys
+	turned: [vec4]
+}
+
+struct _Reader {
+	d: model_draft.Draft
+	host: model_draft.Host
+	data: str
+	materials: {str: int}
+	objects: [_Object]
+	by_name: {str: int}
+	nodes: [_Node]
+	others: {int: bool} // numbers of nodes of cameras and lights
+	count: int
+	first_frame: f32
+	last_frame: f32
+	has_frames: bool
+	plain: int
+	warned: {str: bool}
+}
+
+fn _warn(r: _Reader, text: str) {
+	if !has(r.warned, text) {
+		r.warned[text] = true
+		r.host.warn(text)
+	}
+}
+
+const _DIGITS = "0123456789ABCDEF"
+
+// The next piece of `b`: its kind; `b` goes on behind it.
+struct _Piece {
+	kind: int
+	inside: model_draft.Bytes
+}
+
+fn _more(b: model_draft.Bytes) -> bool {
+	return model_draft.left(b)>=6
+}
+
+fn _piece(b: model_draft.Bytes) -> _Piece! {
+	let at = b.at
+	let kind = model_draft.u16_of(b)?
+	let size = model_draft.u32_of(b)?
+	if size<6||at+size>b.end {
+		let name = _DIGITS[kind>>12..(kind>>12)+1]+_DIGITS[(kind>>8&15)..(kind>>8&15)+1]+_DIGITS[(kind>>4&15)..(kind>>4&15)+1]+_DIGITS[(kind&15)..(kind&15)+1]
+		fail($"chunk 0x{name} at offset {at} runs past its parent")
+	}
+	b.at = int(at+size)
+	return _Piece { kind: kind, inside: model_draft.bytes(b.data, at+6, b.at) }
+}
+
+fn _colour(b: model_draft.Bytes, usual: vec3) -> vec3! {
+	var out = usual
+	var exact = false // light as it is, not as a screen has it
+	while _more(b) {
+		let p = _piece(b)?
+		if (p.kind==0x10||p.kind==0x13)&&!(exact&&p.kind==0x10) {
+			out = model_draft.vec3_of(p.inside)?
+			exact = exact||p.kind==0x13
+		} else if (p.kind==0x11||p.kind==0x12)&&!exact {
+			let x: f32 = f32(model_draft.u8_of(p.inside)?)/255.0
+			let y: f32 = f32(model_draft.u8_of(p.inside)?)/255.0
+			let z: f32 = f32(model_draft.u8_of(p.inside)?)/255.0
+			if p.kind==0x12 {
+				out = vec3(x, y, z)
+				exact = true
+			} else {
+				out = vec3(model_draft.light(x), model_draft.light(y), model_draft.light(z))
+			}
+		}
+	}
+	return out
+}
+
+fn _part_of_one(b: model_draft.Bytes, usual: f32) -> f32! {
+	var v = usual
+	while _more(b) {
+		let p = _piece(b)?
+		if p.kind==0x30 { v = f32(model_draft.i16_of(p.inside)?)/100.0 }
+		if p.kind==0x31 { v = model_draft.f32_of(p.inside)?/100.0 }
+	}
+	return v
+}
+
+fn _within(v: f32) -> f32 {
+	return min(max(v, 0.0), 1.0)
+}
+
+fn _material(r: _Reader, b: model_draft.Bytes) -> ! {
+	let m = model_draft.material("")
+	var colour = vec3(0.8)
+	var glow: f32 = 0.0
+	var shine: f32 = 0.0
+	var strength: f32 = 1.0
+	var clear: f32 = 0.0
+	var file = ""
+	var alpha_file = ""
+	var size = vec2(1.0)
+	var at = vec2(0.0)
+	while _more(b) {
+		let p = _piece(b)?
+		match p.kind {
+			_NAME => m.name = model_draft.text_of(p.inside)?
+			_COLOUR => colour = _colour(p.inside, colour)?
+			_SHINE => shine = _part_of_one(p.inside, 0.0)?
+			_SHINE_STRENGTH => strength = _part_of_one(p.inside, 1.0)?
+			_CLEAR => clear = _part_of_one(p.inside, 0.0)?
+			_BOTH_SIDES => m.both_sides = true
+			_GLOW => glow = _part_of_one(p.inside, 0.0)?
+			_PICTURE|_ALPHA_PICTURE => {
+				while _more(p.inside) {
+					let q = _piece(p.inside)?
+					if q.kind==_FILE {
+						let name = model_draft.text_of(q.inside)?
+						if p.kind==_PICTURE { file = name } else { alpha_file = name }
+					}
+					if p.kind!=_PICTURE { continue }
+					match q.kind {
+						_U_SIZE => size.x = model_draft.f32_of(q.inside)?
+						_V_SIZE => size.y = model_draft.f32_of(q.inside)?
+						_U_AT => at.x = model_draft.f32_of(q.inside)?
+						_V_AT => at.y = model_draft.f32_of(q.inside)?
+						_ => {}
+					}
+				}
+			}
+			_SHINE_PICTURE|_MIRROR_PICTURE|_BUMP_PICTURE => _warn(r, $"material '{m.name}': specular / reflection / bump maps are ignored")
+			_ => {}
+		}
+	}
+	if m.name=="" { m.name = "material"+str(len(r.d.materials)) }
+	m.colour = vec4(colour, _within(1.0-clear))
+	// All of it is like an exponent of 128.
+	m.rough = strength<=0.001 ? 0.9 : model_draft.roughness(_within(shine)*128.0)
+	m.glow = colour*_within(glow)
+	if file!="" {
+		m.picture = r.host.picture(file, false)
+		if m.picture>=0 { m.colour = vec4(1.0, 1.0, 1.0, m.colour.w) }
+		if model_draft.finite(size.x)&&model_draft.finite(size.y)&&size.x!=0.0&&size.y!=0.0 { m.uv_size = size }
+		if model_draft.finite(at.x)&&model_draft.finite(at.y) { m.uv_at = at }
+	}
+	if alpha_file!="" {
+		if lower(alpha_file)==lower(file) {
+			m.alpha = model_draft.Alpha.Blend
+		} else {
+			_warn(r, $"material '{m.name}': separate opacity map ignored (put alpha into the diffuse texture)")
+		}
+	}
+	if m.colour.w<0.999 { m.alpha = model_draft.Alpha.Blend }
+	r.materials[m.name] = len(r.d.materials)
+	push(r.d.materials, m)
+}
+
+fn _object(r: _Reader, b: model_draft.Bytes) -> ! {
+	let o = _Object { name: model_draft.text_of(b)?, places: [], coordinates: [], faces: [], smooth: [], groups: [], matrix: model_draft.same() }
+	var has_mesh = false
+	while _more(b) {
+		let p = _piece(b)?
+		if p.kind!=_TRIANGLES { continue }
+		has_mesh = true
+		while _more(p.inside) { _triangles(r, o, _piece(p.inside)?)? }
+	}
+	if !has_mesh { return }
+	if len(o.coordinates)>0&&len(o.coordinates)!=len(o.places) {
+		_warn(r, $"object '{o.name}': UV count differs from the vertex count; UVs dropped")
+		o.coordinates = []
+	}
+	for i in o.faces {
+		if i>=len(o.places) { fail($"object '{o.name}': face index {i} out of range") }
+	}
+	if len(o.smooth)!=len(o.faces)/3 { o.smooth = array(len(o.faces)/3, 0) }
+	r.by_name[o.name] = len(r.objects)
+	push(r.objects, o)
+}
+
+fn _triangles(r: _Reader, o: _Object, p: _Piece) -> ! {
+	let b = p.inside
+	match p.kind {
+		_VERTICES => {
+			let n = model_draft.u16_of(b)?
+			model_draft.need(b, n*12)?
+			o.places = []
+			for _ in 0..n { push(o.places, model_draft.vec3_of(b)?) }
+		}
+		_COORDINATES => {
+			let n = model_draft.u16_of(b)?
+			model_draft.need(b, n*8)?
+			o.coordinates = []
+			for _ in 0..n {
+				let u: f32 = model_draft.f32_of(b)?
+				let v: f32 = model_draft.f32_of(b)?
+				push(o.coordinates, vec2(u, 1.0-v))
+			}
+		}
+		_MATRIX => {
+			let x: vec3 = model_draft.vec3_of(b)?
+			let y: vec3 = model_draft.vec3_of(b)?
+			let z: vec3 = model_draft.vec3_of(b)?
+			let at: vec3 = model_draft.vec3_of(b)?
+			o.matrix = mat4(vec4(x, 0.0), vec4(y, 0.0), vec4(z, 0.0), vec4(at, 1.0))
+		}
+		_FACES => {
+			let n = model_draft.u16_of(b)?
+			model_draft.need(b, n*8)?
+			o.faces = []
+			for _ in 0..n {
+				for _ in 0..3 { push(o.faces, model_draft.u16_of(b)?) }
+				b.at += 2 // which edges are seen
+			}
+			while _more(b) {
+				let q = _piece(b)?
+				if q.kind==_FACE_MATERIAL {
+					let g = _Group { material: model_draft.text_of(q.inside)?, faces: [] }
+					let count = model_draft.u16_of(q.inside)?
+					model_draft.need(q.inside, count*2)?
+					for _ in 0..count {
+						let f = model_draft.u16_of(q.inside)?
+						if f>=n { fail($"object '{o.name}': material group face {f} out of range") }
+						push(g.faces, f)
+					}
+					push(o.groups, g)
+				} else if q.kind==_SMOOTH {
+					if model_draft.left(q.inside)<n*4 {
+						_warn(r, $"object '{o.name}': truncated smoothing groups")
+						continue
+					}
+					o.smooth = []
+					for _ in 0..n {
+						let bits = model_draft.u32_of(q.inside)?
+						push(o.smooth, unchecked(int(bits)))
+					}
+				}
+			}
+		}
+		_ => {}
+	}
+}
+
+fn _keys(b: model_draft.Bytes, k: _Keys, parts: int) -> ! {
+	model_draft.skip(b, 10)?
+	let count = model_draft.u32_of(b)?
+	if count>model_draft.left(b)/6 { fail($"keyframer track with {count} keys runs past its chunk") }
+	for _ in 0..int(count) {
+		push(k.frames, f32(model_draft.u32_of(b)?))
+		let bits = model_draft.u16_of(b)?
+		for i in 0..5 {
+			if bits>>i&1!=0 { model_draft.skip(b, 4)? } // how the curve bends
+		}
+		for _ in 0..parts { push(k.values, model_draft.f32_of(b)?) }
+	}
+}
+
+fn _movement(r: _Reader, b: model_draft.Bytes) -> ! {
+	while _more(b) {
+		let p = _piece(b)?
+		if p.kind==_FRAMES {
+			r.first_frame = f32(model_draft.u32_of(p.inside)?)
+			r.last_frame = f32(model_draft.u32_of(p.inside)?)
+			r.has_frames = true
+			continue
+		}
+		if p.kind<0xb001||p.kind>0xb007 { continue }
+		let n = _Node { number: r.count, parent: -1, object: "", instance: "", pivot: vec3(0.0), places: _no_keys(), turns: _no_keys(), sizes: _no_keys(), turned: [] }
+		r.count++
+		while _more(p.inside) {
+			let q = _piece(p.inside)?
+			if q.kind==_NODE_NUMBER { n.number = model_draft.u16_of(q.inside)? }
+			if p.kind!=_OBJECT_NODE { continue } // a camera or a light: only its number matters
+			match q.kind {
+				_NODE_HEAD => {
+					n.object = model_draft.text_of(q.inside)?
+					model_draft.skip(q.inside, 4)?
+					let parent = model_draft.u16_of(q.inside)?
+					n.parent = parent==0xffff ? -1 : parent
+				}
+				_INSTANCE => n.instance = model_draft.text_of(q.inside)?
+				_PIVOT => n.pivot = model_draft.vec3_of(q.inside)?
+				_PLACES => _keys(q.inside, n.places, 3)?
+				_TURNS => _keys(q.inside, n.turns, 4)?
+				_SIZES => _keys(q.inside, n.sizes, 3)?
+				_ => {}
+			}
+		}
+		if p.kind==_OBJECT_NODE { push(r.nodes, n) } else { r.others[n.number] = true }
+	}
+}
+
+fn _no_keys() -> _Keys {
+	return _Keys { frames: [], values: [] }
+}
+
+// Keys turn on from the one before, by an angle against the usual sense around an axis.
+fn _turned(k: _Keys) -> [vec4] {
+	let out: [vec4] = []
+	var last = model_draft.no_turn()
+	for i in 0..len(k.frames) {
+		let angle = k.values[i*4]
+		let axis = vec3(k.values[i*4+1], k.values[i*4+2], k.values[i*4+3])
+		let turn = dot(axis, axis)>0.000000000001&&model_draft.finite(angle) ? model_draft.turn(axis, -angle) : model_draft.no_turn()
+		last = i==0 ? turn : model_draft.unit_turn(model_draft.turned_by(turn, last))
+		push(out, last)
+	}
+	return out
+}
+
+fn _vec(k: _Keys, i: int) -> vec3 {
+	return vec3(k.values[i*3], k.values[i*3+1], k.values[i*3+2])
+}
+
+// The first key that is not before `frame`, or their number.
+fn _key(k: _Keys, frame: f32) -> int {
+	for i in 0..len(k.frames) {
+		if frame<=k.frames[i] { return i }
+	}
+	return len(k.frames)
+}
+
+fn _part(k: _Keys, i: int, frame: f32) -> f32 {
+	let a = k.frames[i-1]
+	let b = k.frames[i]
+	return b>a ? (frame-a)/(b-a) : 0.0
+}
+
+fn _vec_at(k: _Keys, frame: f32, usual: vec3) -> vec3 {
+	if len(k.frames)==0 { return usual }
+	let i = _key(k, frame)
+	if i==0||i==len(k.frames) { return _vec(k, max(i-1, 0)) }
+	let a = _vec(k, i-1)
+	return a+(_vec(k, i)-a)*_part(k, i, frame)
+}
+
+fn _turn_at(k: _Keys, turned: [vec4], frame: f32) -> vec4 {
+	if len(turned)==0 { return model_draft.no_turn() }
+	let i = _key(k, frame)
+	if i==0||i==len(turned) { return turned[max(i-1, 0)] }
+	return model_draft.between(turned[i-1], turned[i], _part(k, i, frame))
+}
+
+fn _plain(r: _Reader) -> int {
+	if r.plain<0 {
+		r.plain = len(r.d.materials)
+		push(r.d.materials, model_draft.material("default"))
+	}
+	return r.plain
+}
+
+// The mesh of an object whose vertices `m` moves from the world to the space of its node.
+fn _mesh(r: _Reader, o: _Object, m: mat4) -> int {
+	let d = r.d
+	let count = len(o.faces)/3
+	let turn = model_draft.for_normals(m)
+	let mirrors = model_draft.volume(m)<0.0
+	let normals: [vec3] = [] // of the faces; longer ones count more
+	let first: [int] = array(len(o.places)+1, 0)
+	for f in 0..count {
+		let a = o.places[o.faces[f*3]]
+		push(normals, cross(o.places[o.faces[f*3+1]]-a, o.places[o.faces[f*3+2]]-a))
+		for k in 0..3 { first[o.faces[f*3+k]+1]++ }
+	}
+	for i in 0..len(o.places) { first[i+1] += first[i] }
+	let around: [int] = array(count*3, 0) // the faces of each vertex, one after the other
+	let next = copy(first)
+	for f in 0..count {
+		for k in 0..3 {
+			let v = o.faces[f*3+k]
+			around[next[v]] = f
+			next[v]++
+		}
+	}
+	let materials: [int] = array(count, -1)
+	for g in o.groups {
+		let known = has(r.materials, g.material)
+		if !known&&g.material!="" { _warn(r, $"object '{o.name}': unknown material '{g.material}'") }
+		for f in g.faces { materials[f] = known ? r.materials[g.material] : _plain(r) }
+	}
+	for f in 0..count {
+		if materials[f]<0 { materials[f] = _plain(r) }
+	}
+	let order = range(0, count)
+	sort_by(order, f => materials[f])
+	let mesh = model_draft.mesh(o.name)
+	let heads: [int] = array(len(o.places), -1) // vertices already made for a place, the last first
+	let others: [int] = []
+	let groups: [int] = [] // for each vertex the groups of its face
+	var i = 0
+	while i<count {
+		let material = materials[order[i]]
+		let first_index = len(d.indices)
+		let first_vertex = len(d.vertices)
+		let from = i
+		while i<count&&materials[order[i]]==material {
+			let f = order[i]
+			i++
+			let corner: [int] = array(3, 0)
+			for k in 0..3 {
+				let p = o.faces[f*3+k]
+				let g = o.smooth[f]
+				var same = g!=0 ? heads[p] : -1
+				if g==0 { // flat: only the corners of this face are one vertex
+					for j in 0..k {
+						if o.faces[f*3+j]==p { same = corner[j]-first_vertex }
+					}
+				}
+				while g!=0&&same>=0&&groups[same]!=g { same = others[same] }
+				if same<0 {
+					var n = normals[f]
+					if g!=0 {
+						n = vec3(0.0)
+						for j in first[p]..first[p+1] {
+							let near = around[j]
+							if o.smooth[near]&g!=0&&(j==first[p]||around[j-1]!=near) { n += normals[near] }
+						}
+					}
+					var v = model_draft.vertex(model_draft.point(m, o.places[p]), model_draft.unit(model_draft.direction(turn, n)))
+					if len(o.coordinates)>0 {
+						v.u = o.coordinates[p].x
+						v.v = o.coordinates[p].y
+					}
+					same = len(d.vertices)-first_vertex
+					push(d.vertices, v)
+					push(groups, g)
+					push(others, g!=0 ? heads[p] : -1)
+					if g!=0 { heads[p] = same }
+				}
+				corner[k] = first_vertex+same
+			}
+			push(d.indices, corner[0])
+			push(d.indices, corner[mirrors ? 2 : 1])
+			push(d.indices, corner[mirrors ? 1 : 2])
+		}
+		push(mesh.parts, model_draft.part_from(d, first_index, first_vertex, material))
+		for j in from..i {
+			for k in 0..3 { heads[o.faces[order[j]*3+k]] = -1 }
+		}
+		while len(others)>0 {
+			pop(others)
+			pop(groups)
+		}
+	}
+	push(d.meshes, mesh)
+	return len(d.meshes)-1
+}
+
+// Whether node `i` belongs to a camera or a light, or a node above it does. Where those look comes from targets, which are not read.
+fn _apart(r: _Reader, i, depth: int, known: [int]) -> bool {
+	if i<=0||depth>256 { return false }
+	if known[i]<0 { known[i] = has(r.others, r.nodes[i-1].parent)||_apart(r, r.d.nodes[i].parent, depth+1, known) ? 1 : 0 }
+	return known[i]!=0
+}
+
+fn _build(r: _Reader) -> ! {
+	let d = r.d
+	let root = model_draft.node("root", -1, -1)
+	root.turn = model_draft.turn(vec3(1.0, 0.0, 0.0), -1.5707963)
+	push(d.nodes, root)
+	if len(r.nodes)==0 {
+		for o in r.objects { push(d.nodes, model_draft.node(o.name, 0, _mesh(r, o, model_draft.same()))) }
+		if len(d.meshes)==0 { fail("no meshes") }
+		return
+	}
+	let start = r.has_frames ? r.first_frame : 0.0
+	let by_number: {int: int} = {}
+	for k in r.nodes {
+		by_number[k.number] = len(d.nodes)
+		k.turned = _turned(k.turns)
+		let name = k.instance=="" ? k.object : k.object=="$$$DUMMY" ? k.instance : k.object+"."+k.instance
+		let n = model_draft.node(name, 0, -1)
+		n.at = _vec_at(k.places, start, vec3(0.0))
+		n.turn = _turn_at(k.turns, k.turned, start)
+		n.size = _vec_at(k.sizes, start, vec3(1.0))
+		push(d.nodes, n)
+	}
+	for i in 0..len(r.nodes) {
+		let parent = get(by_number, r.nodes[i].parent, 0)
+		d.nodes[i+1].parent = parent!=i+1 ? parent : 0
+	}
+	let apart: [int] = array(len(d.nodes), -1)
+	var linked = 0
+	for i in 0..len(r.nodes) {
+		if !_apart(r, i+1, 0, apart) { continue }
+		let n = d.nodes[i+1]
+		n.parent = 0
+		n.at = vec3(0.0)
+		n.turn = model_draft.no_turn()
+		n.size = vec3(1.0)
+		r.nodes[i].places = _no_keys()
+		r.nodes[i].turns = _no_keys()
+		r.nodes[i].sizes = _no_keys()
+		linked++
+	}
+	if linked>0 { _warn(r, $"{linked} object(s) linked to a camera or light: placed without their animation") }
+	let used: [bool] = array(len(r.objects), false)
+	for i in 0..len(r.nodes) {
+		let k = r.nodes[i]
+		if !has(r.by_name, k.object) { continue }
+		let o = r.objects[r.by_name[k.object]]
+		used[r.by_name[k.object]] = true
+		var m = model_draft.same()
+		if apart[i+1]!=1 {
+			m = model_draft.inverse(o.matrix)
+			if model_draft.volume(o.matrix)<0.0 { m = model_draft.sized(vec3(-1.0, 1.0, 1.0))*m }
+			m = model_draft.moved(-k.pivot)*m
+		}
+		d.nodes[i+1].mesh = _mesh(r, o, m)
+	}
+	for i in 0..len(r.objects) {
+		if !used[i] { push(d.nodes, model_draft.node(r.objects[i].name, 0, _mesh(r, r.objects[i], model_draft.same()))) }
+	}
+	if len(d.meshes)==0 { fail("no meshes") }
+	_clip(r, start)
+}
+
+fn _clip(r: _Reader, start: f32) {
+	let clip = model_draft.clip("Take 001", 0.0)
+	for i in 0..len(r.nodes) {
+		let n = r.nodes[i]
+		for part in 0..3 {
+			let k = part==0 ? n.places : part==1 ? n.turns : n.sizes
+			if len(k.frames)<2 { continue }
+			let path = part==0 ? model_draft.Path.Place : part==1 ? model_draft.Path.Turn : model_draft.Path.Size
+			let c = model_draft.Channel { node: i+1, path: path, join: model_draft.Join.Lines, times: [], values: k.values }
+			var time: f32 = 0.0
+			for f in k.frames {
+				time = max(max(0.0, (f-start)/30.0), time)
+				push(c.times, time)
+			}
+			if part==1 {
+				c.values = []
+				for j in 0..len(n.turned) {
+					var q = n.turned[j]
+					let at = j*4-4
+					if j>0&&c.values[at]*q.x+c.values[at+1]*q.y+c.values[at+2]*q.z+c.values[at+3]*q.w<0.0 { q = -q } // the short way
+					push(c.values, q.x)
+					push(c.values, q.y)
+					push(c.values, q.z)
+					push(c.values, q.w)
+				}
+			}
+			clip.length = max(clip.length, time)
+			push(clip.channels, c)
+		}
+	}
+	if r.has_frames&&r.last_frame>r.first_frame { clip.length = max(clip.length, (r.last_frame-r.first_frame)/30.0) }
+	if len(clip.channels)>0 { push(r.d.clips, clip) }
+}
+
+fn read(file: str, host: model_draft.Host) -> model_draft.Draft! {
+	if len(file)<6 { fail("not a 3DS file (too short)") }
+	let all = _piece(model_draft.bytes(file, 0, len(file)))?
+	if all.kind!=_MAIN { fail("not a 3DS file (main chunk 0x4D4D missing)") }
+	let r = _Reader { d: model_draft.draft(), host: host, data: file, materials: {}, objects: [], by_name: {}, nodes: [], others: {}, count: 0,
+		first_frame: 0.0, last_frame: 0.0, has_frames: false, plain: -1, warned: {} }
+	while _more(all.inside) {
+		let p = _piece(all.inside)?
+		if p.kind==_MOVEMENT { _movement(r, p.inside)? }
+		if p.kind!=_EDITOR { continue }
+		while _more(p.inside) {
+			let q = _piece(p.inside)?
+			if q.kind==_MATERIAL { _material(r, q.inside)? }
+			if q.kind==_OBJECT { _object(r, q.inside)? }
+		}
+	}
+	_build(r)?
+	return r.d
+}
+
+test "what is no such file" {
+	let host = model_draft.no_host("a.3ds")
+	if let _ = read("MM", host) { assert false } else e { assert e=="not a 3DS file (too short)" }
+	if let _ = read("abcdefgh", host) { assert false } else e { assert e=="chunk 0x6261 at offset 0 runs past its parent" }
+}

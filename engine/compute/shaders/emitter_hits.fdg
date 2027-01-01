@@ -1,0 +1,197 @@
+// What a particle of an emitter flies into: a ball, a field of distances or the picture of the depth.
+use emitter_code as code
+
+// Fields of the emitter that all its kernels share (engine/fx/SpectraGpuParticles.h, Uniforms).
+struct Params {
+	step: vec4 // gravity, seconds, drag, above 0.5: one record for a particle, that the vertex shader makes a square of
+	right: vec4 // of the camera
+	up: vec4 // w above 0.5: time goes on
+	info: uvec4 // mode, places for particles, how many of the call
+	view: mat4
+	cull: vec4 // above 0.5: leave out what is not seen, above 1.5: volumes; size of the picture, how far the camera sees all
+	near: vec4 // camera, where particles start to be left out or the size of a volume for its particle
+	ball: vec4 // w: radius, 0 for none
+	answer: vec4 // how much of the speed comes back, how much is lost, size of the particle, place of the field of distances+1
+	depth_view: mat4
+	depth_back: mat4
+	depth: vec4 // above 0.5: use the depth, depth from 0 to 1, y goes down, longest side of a surface
+	eye: vec4 // w above 0.5: tell what was hit
+	flags: uvec4 // curves (1 size, 2 color, 4 drag), 1 if particles have a source, where the sources start, numbers of a vertex
+}
+
+value struct Hit {
+	spark: code.Live
+	normal: vec3
+	kind: u32 // 0 for none, 1 the ball, 2 the field, 3 the depth
+}
+
+fn none(spark: code.Live) -> Hit { return Hit { spark: spark, normal: vec3(0.0), kind: 0 } }
+
+// The particle at the place of the hit, with the speed it leaves with.
+fn turned(spark: code.Live, at, normal: vec3, params: Params, kind: u32) -> Hit {
+	var next = spark
+	next.place = vec4(at, spark.place.w)
+	let v = spark.velocity.xyz
+	let into = dot(v, normal)
+	if into<0.0 { next.velocity = vec4((v-normal*into)*(1.0-params.answer.y)-normal*(into*params.answer.x), spark.velocity.w) }
+	return Hit { spark: next, normal: normal, kind: kind }
+}
+
+fn radius_of(spark: code.Live, params: Params) -> float { return max(0.0, spark.size.x)*0.5*params.answer.z }
+
+fn hit_ball(spark: code.Live, from: vec3, params: Params) -> Hit {
+	if params.ball.w<=0.0 { return none(spark) }
+	let radius = params.ball.w+radius_of(spark, params)
+	let way = spark.place.xyz-from
+	let m = from-params.ball.xyz
+	let long = length(way)
+	let far = length(m)
+	var normal = vec3(0.0, 1.0, 0.0)
+	if far<radius {
+		if far>0.000001 { normal = m/far } else if long>0.000001 { normal = -way/long }
+	} else {
+		if long<=0.000001 { return none(spark) }
+		let d = way/long
+		let b = dot(m, d)
+		if b>=0.0 { return none(spark) }
+		let c = dot(m, m)-radius*radius
+		let inside = b*b-c
+		if inside<0.0 { return none(spark) }
+		let travel = c/(-b+sqrt(inside))
+		if travel<0.0||travel>long { return none(spark) }
+		let at = m+d*travel
+		let size = length(at)
+		if size<=0.000001 { return none(spark) }
+		normal = at/size
+	}
+	return turned(spark, params.ball.xyz+normal*(radius+0.001), normal, params, 1)
+}
+
+value struct Near {
+	slope: vec3
+	distance: float
+	good: bool
+}
+
+// The field starts at `at`: numbers of a side, low corner, size of a cell, then the distances.
+fn distance_at(field: [u32], at: int, p: vec3) -> Near {
+	let n = int(field[at])
+	let low = vec3(bitcast_float(field[at+1]), bitcast_float(field[at+2]), bitcast_float(field[at+3]))
+	let cell = bitcast_float(field[at+4])
+	let q = (p-low)/cell
+	let end = float(n-1)
+	if !(q.x>=0.0&&q.y>=0.0&&q.z>=0.0&&q.x<=end&&q.y<=end&&q.z<=end) { return Near { slope: vec3(0.0), distance: 0.0, good: false } }
+	let base = min(ivec3(q), ivec3(n-2))
+	let t = q-vec3(base)
+	let i = at+5+(base.z*n+base.y)*n+base.x
+	let j = i+n*n
+	let a = bitcast_float(field[i])
+	let b = bitcast_float(field[i+1])
+	let c = bitcast_float(field[i+n])
+	let d = bitcast_float(field[i+n+1])
+	let e = bitcast_float(field[j])
+	let f = bitcast_float(field[j+1])
+	let g = bitcast_float(field[j+n])
+	let h = bitcast_float(field[j+n+1])
+	let slope = vec3(mix(mix(b-a, d-c, t.y), mix(f-e, h-g, t.y), t.z),
+		mix(mix(c-a, d-b, t.x), mix(g-e, h-f, t.x), t.z),
+		mix(mix(e-a, f-b, t.x), mix(g-c, h-d, t.x), t.y))/cell
+	return Near { slope: slope, distance: mix(mix(mix(a, b, t.x), mix(c, d, t.x), t.y), mix(mix(e, f, t.x), mix(g, h, t.x), t.y), t.z), good: true }
+}
+
+fn hit_field(spark: code.Live, from: vec3, sources: [u32], params: Params) -> Hit {
+	if params.answer.w<0.5 { return none(spark) }
+	let at = int(params.answer.w)+3
+	let way = spark.place.xyz-from
+	let steps = int(clamp(ceil(length(way)/(bitcast_float(sources[at+4])*0.5)), 1.0, 64.0))
+	let radius = radius_of(spark, params)
+	var near = distance_at(sources, at, from)
+	if !near.good { return none(spark) }
+	var deep = 0.0 // how far the particle already is inside
+	var t = 0.0
+	if near.distance<radius {
+		deep = radius-near.distance
+	} else {
+		// Steps of half a cell, then the exact place between the last two.
+		var low = 0.0
+		var high = 0.0
+		var found = false
+		for i in 1..steps+1 {
+			high = float(i)/float(steps)
+			near = distance_at(sources, at, from+way*high)
+			if !near.good { return none(spark) }
+			if near.distance<=radius {
+				found = true
+				break
+			}
+			low = high
+		}
+		if !found { return none(spark) }
+		for k in 0..8 {
+			let middle = (low+high)*0.5
+			near = distance_at(sources, at, from+way*middle)
+			if !near.good { return none(spark) }
+			if near.distance>radius { low = middle } else { high = middle }
+		}
+		t = low
+		near = distance_at(sources, at, from+way*high)
+		if !near.good { return none(spark) }
+	}
+	let size = length(near.slope)
+	if size<=0.00001 { return none(spark) }
+	let normal = near.slope/size
+	if deep==0.0&&dot(way, normal)>=0.0 { return none(spark) }
+	return turned(spark, from+way*t+normal*(deep+0.001), normal, params, 2)
+}
+
+// The place that the depth shows in one of its 64*64 cells; w is 0 for none.
+fn seen_at(sources: [u32], cell: ivec2, params: Params) -> vec4 {
+	let depth = bitcast_float(sources[4+cell.y*64+cell.x])
+	if !(depth>=0.0&&depth<0.99999) { return vec4(0.0) }
+	let uv = (vec2(cell)+vec2(0.5))/64.0
+	let y = select(2.0*uv.y-1.0, 1.0-2.0*uv.y, params.depth.z>0.5)
+	let p = params.depth_back*vec4(uv.x*2.0-1.0, y, select(depth*2.0-1.0, depth, params.depth.y>0.5), 1.0)
+	if abs(p.w)<0.000001 { return vec4(0.0) }
+	return vec4(p.xyz/p.w, 1.0)
+}
+
+fn hit_depth(spark: code.Live, from: vec3, sources: [u32], params: Params) -> Hit {
+	if params.depth.x<0.5 { return none(spark) }
+	let to = spark.place.xyz
+	let clip = params.depth_view*vec4(to, 1.0)
+	if clip.w<=0.000001 { return none(spark) }
+	let ndc = clip.xy/clip.w
+	let uv = vec2(ndc.x*0.5+0.5, select(0.5+ndc.y*0.5, 0.5-ndc.y*0.5, params.depth.z>0.5))
+	if !(uv.x>=0.0&&uv.y>=0.0&&uv.x<1.0&&uv.y<1.0) { return none(spark) }
+	let cell = ivec2(uv*64.0)
+	if cell.x<1||cell.y<1||cell.x>=63||cell.y>=63 { return none(spark) }
+	let a = seen_at(sources, cell, params)
+	let b = seen_at(sources, cell+ivec2(1, 0), params)
+	let c = seen_at(sources, cell+ivec2(0, 1), params)
+	if a.w*b.w*c.w==0.0 { return none(spark) }
+	let x = b.xyz-a.xyz
+	let y = c.xyz-a.xyz
+	if length(x)>params.depth.w||length(y)>params.depth.w { return none(spark) }
+	let across = cross(x, y)
+	let size = length(across)
+	if size<0.000001 { return none(spark) }
+	var normal = across/size
+	if dot(normal, params.eye.xyz-a.xyz)<0.0 { normal = -normal }
+	let radius = radius_of(spark, params)
+	let start = dot(from-a.xyz, normal)-radius
+	let end = dot(to-a.xyz, normal)-radius
+	// Only from the front to the back: what is behind the surface is not known.
+	if start<0.0||end>=0.0||start-end<0.000001 { return none(spark) }
+	let contact = mix(from, to, start/(start-end))
+	if length(contact-a.xyz)>params.depth.w+radius { return none(spark) }
+	return turned(spark, contact+normal*0.001, normal, params, 3)
+}
+
+fn hit(spark: code.Live, from: vec3, sources: [u32], params: Params) -> Hit {
+	if params.step.y<=0.0 { return none(spark) }
+	let ball = hit_ball(spark, from, params)
+	if ball.kind!=0 { return ball }
+	let field = hit_field(spark, from, sources, params)
+	if field.kind!=0 { return field }
+	return hit_depth(spark, from, sources, params)
+}

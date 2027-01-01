@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "engine/data/Json.h"
+#include "apps/editor/fledge/FileTypes.h"
 #include "tools/branding/ProjectIcon.h"
 
 #if defined(_WIN32)
@@ -98,85 +99,9 @@ fs::path desktopFile() { return fs::path(xdgDataHome()) / "applications" / kEdit
 fs::path mimeXmlFile() { return fs::path(xdgDataHome()) / "mime" / "packages" / kMimeXml; }
 fs::path mimeAppsList() { return fs::path(xdgConfigHome()) / "mimeapps.list"; }
 
-// first handler listed for our type in [Default Applications] of mimeapps.list ("" if none)
-std::string defaultHandler() {
-    std::stringstream ss(readText(mimeAppsList()));
-    bool section = false;
-    const std::string key = std::string(kProjectMimeType) + "=";
-    for (std::string l; std::getline(ss, l);) {
-        if (!l.empty() && l.back() == '\r') l.pop_back();
-        if (!l.empty() && l[0] == '[') { section = l == "[Default Applications]"; continue; }
-        if (section && l.rfind(key, 0) == 0) {
-            std::string v = l.substr(key.size());
-            return v.substr(0, v.find(';'));
-        }
-    }
-    return {};
-}
-
-bool setDefaultHandler() {
-    std::stringstream ss(readText(mimeAppsList()));
-    std::vector<std::string> lines;
-    for (std::string l; std::getline(ss, l);) { if (!l.empty() && l.back() == '\r') l.pop_back(); lines.push_back(l); }
-    const std::string key = std::string(kProjectMimeType) + "=", entry = key + kEditorDesktopId + ";";
-    int section = -1;
-    for (size_t i = 0; i < lines.size(); ++i) if (lines[i] == "[Default Applications]") { section = int(i); break; }
-    if (section < 0) {
-        if (!lines.empty() && !lines.back().empty()) lines.push_back("");
-        lines.push_back("[Default Applications]");
-        lines.push_back(entry);
-    } else {
-        size_t i = size_t(section) + 1;
-        bool done = false;
-        for (; i < lines.size() && (lines[i].empty() || lines[i][0] != '['); ++i)
-            if (lines[i].rfind(key, 0) == 0) { lines[i] = entry; done = true; }
-        if (!done) lines.insert(lines.begin() + long(section) + 1, entry);
-    }
-    std::string out;
-    for (auto& l : lines) out += l + "\n";
-    return writeText(mimeAppsList(), out);
-}
-
-std::string mimeXml() {
-    return R"(<?xml version="1.0" encoding="UTF-8"?>
-<!-- Nemi project file; installed by the Nemi editor (apps/editor/core/FileAssoc.cpp) -->
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type=")" + std::string(kProjectMimeType) + R"(">
-    <comment>Nemi project</comment>
-    <comment xml:lang="ru">Проект Nemi</comment>
-    <sub-class-of type="application/json"/>
-    <icon name=")" + kIconName + R"("/>
-    <generic-icon name=")" + kIconName + R"("/>
-    <glob pattern="*.nemi" weight="80"/>
-    <glob pattern="*.aiverse" weight="80"/>
-    <glob pattern="*.rtsproj" weight="80"/>
-  </mime-type>
-</mime-info>
-)";
-}
-
-std::string desktopEntry(const std::string& exe) {
-    const bool studio = fs::path(exe).filename() == "NemiStudio";
-    return std::string("[Desktop Entry]\n"
-           "Type=Application\n"
-           "Version=1.0\n") +
-           (studio ? "Name=Nemi Studio\nName[ru]=Nemi Studio\n" :
-                     "Name=Nemi Editor\nName[ru]=Редактор Nemi Engine\n") +
-           "GenericName=Game Editor\n"
-           "Comment=Edit Nemi game projects\n"
-           "Comment[ru]=Редактор проектов игр Nemi\n"
-           "Exec=" + desktopExec(exe) + "\n"
-           "Icon=" + kAppIconName + "\n"
-           "Terminal=false\n"
-           "Categories=Development;Game;\n"
-           "MimeType=" + kProjectMimeType + ";\n"
-           + (studio ? "" : "StartupWMClass=nemi_editor\n") +
-           "X-Nemi-Exe=" + exe + "\n";
-}
-
-bool globsKnow() {   // update-mime-database ran over our package
-    const std::string g = readText(fs::path(xdgDataHome()) / "mime" / "globs2");   // every extension of the type
-    return g.find("*.nemi") != std::string::npos && g.find("*.aiverse") != std::string::npos && g.find("*.rtsproj") != std::string::npos;
+const fledge::FileKind& fileKind() {
+    static const fledge::FileKind kind{kProjectMimeType, kIconName, kEditorDesktopId, kAppIconName};
+    return kind;
 }
 
 AssocStatus statusLinux(const std::string& exe) {
@@ -184,21 +109,12 @@ AssocStatus statusLinux(const std::string& exe) {
     s.supported = !home().empty() && !exe.empty();
     if (!s.supported) { s.detail = "нет домашней папки (HOME)"; return s; }
     std::error_code ec;
-    const std::string entry = readText(desktopFile());
-    const bool desk = entry.find("X-Nemi-Exe=" + exe + "\n") != std::string::npos &&
-                      (fs::path(exe).filename() != "NemiStudio" || entry.find("\nName=Nemi Studio\n") != std::string::npos);
-    const bool mime = readText(mimeXmlFile()).find("*.nemi") != std::string::npos;   // installs before .nemi re-register
-    const std::string def = defaultHandler();
-    s.otherDefault = !def.empty() && def != kEditorDesktopId;
-    if (s.otherDefault) s.detail = "по умолчанию .nemi открывает " + def;
-    else if (!mime || !fs::exists(desktopFile(), ec)) s.detail = "тип .nemi не зарегистрирован";
-    else if (!desk) s.detail = ".nemi открывает другой редактор: " + desktopFile().string();
-    else if (def.empty()) s.detail = "редактор не выбран программой по умолчанию";
-    else {
-        s.registered = true;
-        s.detail = globsKnow() ? ".nemi открывается этим редактором"
-                               : ".nemi зарегистрирован; файловые менеджеры увидят тип после update-mime-database (пакет shared-mime-info)";
-    }
+    const fs::path mime = fs::path(xdgDataHome()) / "mime";
+    const auto state = fledge::fileTypeState(fileKind(), exe, {readText(desktopFile()), readText(mimeXmlFile()), readText(mime / "globs2"),
+                                                               readText(mimeAppsList()), desktopFile().string(), fs::exists(desktopFile(), ec)});
+    s.registered = state.registered;
+    s.otherDefault = state.other;
+    s.detail = state.detail;
     return s;
 }
 
@@ -216,7 +132,7 @@ bool registerLinux(const std::string& exe, std::string* msg) {
             return false;
         }
     }
-    if (!writeText(mimeXmlFile(), mimeXml()) || !writeText(desktopFile(), desktopEntry(exe))) {
+    if (!writeText(mimeXmlFile(), fledge::fileTypeXml(fileKind())) || !writeText(desktopFile(), fledge::desktopEntry(fileKind(), exe))) {
         if (msg) *msg = "не удалось записать файлы в " + data.string();
         return false;
     }
@@ -227,7 +143,8 @@ bool registerLinux(const std::string& exe, std::string* msg) {
     if (inPath("gtk-update-icon-cache") && fs::exists(data / "icons" / "hicolor" / "index.theme"))
         run("gtk-update-icon-cache -q -t " + shellQuote((data / "icons" / "hicolor").string()));
     if (inPath("xdg-mime")) run(std::string("xdg-mime default ") + kEditorDesktopId + " " + kProjectMimeType);
-    if (defaultHandler() != kEditorDesktopId && !setDefaultHandler()) {
+    const std::string list = readText(mimeAppsList());
+    if (fledge::typeOpener(fileKind(), list) != kEditorDesktopId && !writeText(mimeAppsList(), fledge::withOpener(fileKind(), list))) {
         if (msg) *msg = "не удалось записать " + mimeAppsList().string();
         return false;
     }
@@ -419,23 +336,7 @@ std::string xdgConfigHome() {
     return (home() / ".config").string();
 }
 
-std::string desktopExec(const std::string& exe) {
-    // Desktop Entry spec: quote arguments with reserved characters; inside quotes escape " ` $ \ with
-    // a backslash; then the whole value is a string where a backslash itself is written as \\.
-    // A literal % is %% (field codes).
-    bool quote = false;
-    for (char c : exe) if (std::string(" \t\n\"'\\><~|&;$*?#()`").find(c) != std::string::npos) quote = true;
-    std::string arg;
-    for (char c : exe) {
-        if (c == '%') { arg += "%%"; continue; }
-        if (quote && (c == '"' || c == '`' || c == '$' || c == '\\')) arg += '\\';
-        arg += c;
-    }
-    if (quote) arg = "\"" + arg + "\"";
-    std::string out;
-    for (char c : arg) { if (c == '\\') out += "\\\\"; else out += c; }
-    return out + " %f";
-}
+std::string desktopExec(const std::string& exe) { return fledge::desktopCommand(exe); }
 
 AssocStatus fileAssociationStatus(const std::string& editorExe) {
 #if defined(_WIN32)

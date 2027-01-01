@@ -1,0 +1,50 @@
+// The voice of Linux desktops: the program `spd-say` of speech-dispatcher, which screen readers use. There is no shell between: the text is
+// one argument. GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// Is it in one of the folders of the program path?
+fn there(path: str) -> bool {
+	for folder in split(path, ":") {
+		if folder=="" { continue }
+		let name = native.text($"{folder}/spd-say")
+		if native.small(native.system("access", native.at_bytes(name), 1, 0))==0 { return true }
+	}
+	return false
+}
+
+// `running` holds the numbers of the programs that were started, 0 for a free place. They hand the text over and end at once; only they are
+// waited for, never other children of this program.
+fn _run(running: [long], words: [str], wait: bool) -> bool {
+	let status: [int] = [0]
+	let end = native.at_ints(status)
+	for i in 0..len(running) {
+		if running[i]!=0&&native.small(native.system("waitpid", running[i], end, 1))!=0 { running[i] = 0 }
+	}
+	var size = 0
+	for word in words { size += len(word)+1 }
+	let bytes: [u8] = array(size, 0)
+	let list: [long] = array(len(words)+1, 0)
+	var at = 0
+	for i in 0..len(words) {
+		list[i] = native.at_bytes(bytes)+at
+		for k in 0..len(words[i]) { bytes[at+k] = words[i][k] }
+		at += len(words[i])+1
+	}
+	let started: [int] = [0]
+	let variables = native.peek(native.symbol(0, "environ"), 8)
+	if native.small(native.system_many("posix_spawnp", [native.at_ints(started), list[0], 0, 0, native.at_longs(list), variables]))!=0 { return false }
+	var free = -1
+	for i in 0..len(running) {
+		if running[i]==0 { free = i }
+	}
+	if wait||free<0 { native.system("waitpid", started[0], end, 0) } else { running[free] = started[0] }
+	return true
+}
+
+// Says a text; `language` is the first two letters of one, or "".
+fn say(running: [long], text, language: str, interrupt: bool) -> bool {
+	if interrupt { _run(running, ["spd-say", "-C"], true) } // the stop must arrive before the next line
+	return _run(running, language=="" ? ["spd-say", "--", text] : ["spd-say", "-l", language, "--", text], false)
+}
+
+fn stop(running: [long]) { _run(running, ["spd-say", "-C"], false) }

@@ -5,7 +5,7 @@
   "changed_paths": [
     ".gitattributes",
     "CMakeLists.txt",
-    "apps/editor/core/TimeSeriesPreview.h",
+    "apps/editor/fledge/time_series.fdg",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-native/tests/StudioSessionTests.cpp",
@@ -147,10 +147,10 @@
     "docs/handoff/studio-html5/clinical-workspace.md",
     "docs/handoff/studio-html5/time-series.md",
     "docs/time-series.md",
-    "engine/core/TimeSeries.h",
+    "engine/fledge/recordings.fdg",
     "skills/core/nemi-math/SKILL.md",
     "tests/time_series_mcp.py",
-    "tests/time_series_test.cpp",
+    "tests/fledge/modules/recordings_test.fdg",
     "tools/mcp/audit_registry.py"
   ],
   "traits": {
@@ -164,8 +164,8 @@
       "status": "pass",
       "note": "Clock offsets, variable rates, recorded and interpolated values, explicit and implicit gaps, replay and lossless exchange.",
       "evidence": [
-        "engine/core/TimeSeries.h",
-        "tests/time_series_test.cpp",
+        "engine/fledge/recordings.fdg",
+        "tests/fledge/modules/recordings_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -173,8 +173,8 @@
       "status": "pass",
       "note": "Caller-owned recording, no simulation clock or hidden state. Both clients use one read-only C++ projection.",
       "evidence": [
-        "engine/core/TimeSeries.h",
-        "apps/editor/core/TimeSeriesPreview.h",
+        "engine/fledge/recordings.fdg",
+        "apps/editor/fledge/time_series.fdg",
         "apps/studio-web/src/panels/TimeSeriesView.tsx"
       ]
     },
@@ -182,8 +182,8 @@
       "status": "pass",
       "note": "Compiled Recording::add, record, replay, encode and restore, Channel::at and quality states.",
       "evidence": [
-        "engine/core/TimeSeries.h",
-        "tests/time_series_test.cpp",
+        "engine/fledge/recordings.fdg",
+        "tests/fledge/modules/recordings_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -200,7 +200,7 @@
       "note": "Built tools/list and mcp_registry matched. Stdio calls verified replay, precise strings, invalid input and repeatability.",
       "evidence": [
         "apps/editor/core/Workspace.cpp",
-        "apps/editor/core/TimeSeriesPreview.h",
+        "apps/editor/fledge/time_series.fdg",
         "tests/time_series_mcp.py",
         "docs/evidence/inspector-mac.log.txt"
       ]
@@ -230,7 +230,7 @@
       "status": "pass",
       "note": "AITS1 round trips through 65536 samples, preserves large raw integers and rejects invalid imports transactionally.",
       "evidence": [
-        "tests/time_series_test.cpp",
+        "tests/fledge/modules/recordings_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -243,9 +243,9 @@
       "status": "pass",
       "note": "CPU-only binary search per channel. Full 65536 sample import/export exercised. UI projection bounded to 8192 readings, 2048 timestamps, 64 KiB source.",
       "evidence": [
-        "engine/core/TimeSeries.h",
-        "apps/editor/core/TimeSeriesPreview.h",
-        "tests/time_series_test.cpp",
+        "engine/fledge/recordings.fdg",
+        "apps/editor/fledge/time_series.fdg",
+        "tests/fledge/modules/recordings_test.fdg",
         "docs/evidence/inspector-mac.log.txt"
       ]
     },
@@ -262,7 +262,7 @@
       "status": "pass",
       "note": "Reuses PhysicalUnits, FixedInterpolation and Studio UI. No new runtime dependency or unconditional engine package.",
       "evidence": [
-        "engine/core/TimeSeries.h",
+        "engine/fledge/recordings.fdg",
         "CMakeLists.txt",
         "apps/studio-web/src/panels/TimeSeriesView.tsx"
       ]
@@ -271,7 +271,7 @@
       "status": "pass",
       "note": "C++ replay and standalone MCP both ran with no open project or render context.",
       "evidence": [
-        "tests/time_series_test.cpp",
+        "tests/fledge/modules/recordings_test.fdg",
         "tests/time_series_mcp.py",
         "docs/evidence/inspector-mac.log.txt"
       ]
@@ -289,7 +289,7 @@
       "status": "pass",
       "note": "Five native CTests, three optimized UBSan runs and 319 web tests passed. One Python UI check skipped. Rechecked with optional SDK packaging on macOS. Rechecked with Studio plugin management on macOS. Rechecked with Motion Lab on macOS. Rechecked with Rehab Lab on macOS. Rechecked with Soft Body Lab on macOS. Rechecked with Virtual Patient on macOS. Rechecked after VIVID integration. Rechecked with Hospital Lab on macOS. Rechecked with the VIVID portrait update. Rechecked with the VIVID shape update. Rechecked with the VIVID skin update. Rechecked with the VIVID head library. Rechecked with the VIVID actor library. Rechecked with portrait material changes. Rechecked with the fitted hair archives. Rechecked with VIVID hair motion. Rechecked with VIVID skin detail. Rechecked with VIVID eyes and character transfer. Rechecked with VIVID portrait refinements. Rechecked with VIVID speech.",
       "evidence": [
-        "tests/time_series_test.cpp",
+        "tests/fledge/modules/recordings_test.fdg",
         "docs/evidence/inspector-mac.log.txt",
         "docs/evidence/clinical-workspace-docs.log.txt",
         "docs/evidence/clinical-workspace-mac.log.txt",

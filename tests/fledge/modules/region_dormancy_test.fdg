@@ -1,0 +1,245 @@
+// Reference: tests/fledge/compare/old_sums/region_dormancy.cpp.
+use archive
+use ecs
+use ecs_registry as registry
+use ecs_world as world
+use game/archive as stream
+use game/num
+use game/persistent_ecs as kept
+use game/region_cold_archive as recovery
+use game/pairs
+use game/vec
+use game/system_access as access
+use hashes
+use region_book as book
+use region_cold as cold
+use region_dormancy as d
+use region_ledger as ledger
+use region_mutations as mutations
+
+struct Brain { n:int, tick:u64 }
+struct Engine { wear:int }
+struct Setup {
+	c:d.Controller
+	p:d.Plan
+	cell:d.Cell
+	members:[ecs.Entity]
+	brain:d.Binding[Brain]
+	engine:d.Binding[Engine]
+	trace:[u64]
+	refuse:[bool]
+}
+
+fn _brain(a:archive.Archive,v:Brain)->Brain {
+	v.n = archive.signed(a,v.n,4)
+	v.tick = u64(archive.wide(a,long(v.tick),4))
+	return v
+}
+fn _engine(a:archive.Archive,v:Engine)->Engine {
+	v.wear = archive.signed(a,v.wear,4)
+	return v
+}
+fn _step(v:Brain,id,elapsed:u64,trace:[u64],refuse:[bool])->bool {
+	push(trace,id)
+	v.n += int(elapsed)
+	return !refuse[0]||id!=101
+}
+fn _tick(v:Brain,to:u64) { v.tick = to }
+fn _yes(cell:d.Cell,members:[ecs.Entity])->bool = true
+fn _no(cell:d.Cell,members:[ecs.Entity])->bool = false
+fn _setup()->Setup! {
+	let r = registry.registry(registry.types())
+	let tags = registry.component[u64](r,"RegionStableIdentity",none)?
+	let markers = registry.component[int](r,"RegionDormant",none)?
+	let anchors = registry.component[vec.V3](r,"RegionDormantAnchor",none)?
+	let brain_key = registry.key[world.Pool[Brain]]("Brain")
+	let engine_key = registry.key[world.Pool[Engine]]("Engine")
+	let brains = registry.bind_component[Brain](r,brain_key,x => Brain {n:x.n,tick:x.tick})?
+	let engines = registry.bind_component[Engine](r,engine_key,x => Engine {wear:x.wear})?
+	let b = ledger.empty()
+	ledger.room(b,2)
+	let members:[ecs.Entity] = []
+	for i in 0..2 {
+		let e = world.create(r.scene.entities)
+		push(members,e)
+		let id = u64(101-i)
+		let o = book.Owned {id,x:0,y:1,z:-2,revision:0,live:1}
+		assert book.spawn(b.rows,b.live,b.notes,b.before,b.book,o,book.MOST)
+		world.put(tags,e,id)
+		world.put(brains,e,Brain {n:20+i,tick:3})
+		if i==0 { world.put(engines,e,Engine {wear:7}) }
+	}
+	let c = d.controller(r,b,cold.Store {rows:[]},tags,markers,anchors,e => vec.new_v3(),access.read(access.named("position"),["Transform"]))
+	let brain = d.register[Brain](c,brain_key,"brain",2,() => Brain {n:0,tick:0},x => Brain {n:x.n,tick:x.tick},_brain)?
+	let engine = d.register[Engine](c,engine_key,"engine",1,() => Engine {wear:0},x => Engine {wear:x.wear},_engine)?
+	let p = d.plan()
+	let trace:[u64] = []
+	let refuse = [false]
+	assert d.paused(p,engine)
+	assert d.elapsed(p,brain,v => v.tick,_tick,4294967295,(v,id,n) => _step(v,id,n,trace,refuse))
+	return Setup {c,p,cell:d.Cell {x:0,y:1,z:-2},members,brain,engine,trace,refuse}
+}
+
+fn _sum(s:Setup,n:int,expected:u64) {
+	let a = archive.writer()
+	cold.through(a,s.c.store)
+	assert a.ok&&len(a.data)==n&&hashes.fnv64_bytes(hashes.FNV64,a.data)==expected
+}
+
+fn _run()->bool! {
+	let s = _setup()?
+	let c = s.c
+	let a = d.dependencies(c)
+	assert a.structural&&access.may_read(a,"Transform")&&access.may_write(a,"Engine")&&access.may_write(a,"RegionDormantAnchor")
+	let anchors = pairs.the(c.anchors)
+	d.park_guarded(c,s.members,s.cell,3,s.p,_yes)?
+	assert len(s.brain.pool.owner)==0&&len(anchors.owner)==2&&c.markers.owner[0].index==1
+	_sum(s,144,5264168611850045678)
+	if let _ = d.advance_and_wake(c,s.members,s.cell,5,s.p,true,_no) { return false } else why { assert why=="cold wake admission refused" }
+	assert len(s.trace)==0
+	s.refuse[0] = true
+	if let _ = d.advance(c,s.members,s.cell,8,s.p,true) { return false } else why { assert why=="cold policy refused or did not record target tick" }
+	assert len(s.trace)==2&&s.trace[0]==100&&s.trace[1]==101
+	_sum(s,144,5264168611850045678)
+	s.refuse[0] = false
+	d.advance(c,s.members,s.cell,8,s.p,true)?
+	_sum(s,144,11089242833250826684)
+	d.set_guarded(c,s.cell,false,9,s.p,_no,_no)?
+	assert len(s.trace)==4
+	d.set_guarded(c,s.cell,true,10,s.p,_yes,_yes)?
+	assert len(s.trace)==6&&len(anchors.owner)==0&&len(c.store.rows)==0
+	let p = s.brain.pool
+	assert p.data[world.row(p,s.members[0])].n==27&&p.data[world.row(p,s.members[1])].n==28
+	assert p.data[0].tick==10&&s.engine.pool.data[0].wear==7
+	d.set_active(c,s.cell,false)?
+	let owner = d.journal(c)
+	let watcher = mutations.capture(owner,1)
+	d.retire(c,s.members[0],s.cell)?
+	mutations.stop(owner)
+	assert watcher.ok&&len(watcher.records)==1&&watcher.records[0].id==101&&watcher.records[0].revision==3&&watcher.records[0].live==0
+	_sum(s,65,15596730863675366141)
+	assert ledger.last(c.b)==3&&!ledger.lives(c.b,101)&&!world.alive(c.registry_.scene.entities,s.members[0])
+	d.wake(c,[s.members[1]],s.cell)?
+	return len(p.owner)==1&&p.data[0].n==28
+}
+test "region dormancy native parking advancement wake and retirement" {
+	if let ok = _run() { assert ok } else why { assert why=="" }
+}
+
+fn _guards()->bool! {
+	let s = _setup()?
+	let c = s.c
+	let foreign = _setup()?
+	if let _ = d.validate(c,foreign.p,true) { return false } else why { assert why=="cold policy does not match registered codec" }
+	let partial = d.plan()
+	assert d.paused(partial,s.brain)&&!d.paused(partial,s.brain)
+	if let _ = d.set_guarded(c,s.cell,false,3,partial,_yes,_yes) { return false } else why { assert why=="cold plan does not cover all registered codecs" }
+	if let _ = d.park_guarded(c,s.members,s.cell,4,s.p,_yes) { return false } else why { assert why=="parkable component clock is not at current tick" }
+	let e = s.members[0]
+	if let _ = d.park(c,[e,e],s.cell) { return false } else why { assert why=="invalid, duplicated or already dormant entity" }
+	assert len(c.store.rows)==0&&len(s.brain.pool.owner)==2&&len(s.engine.pool.owner)==1
+	d.park(c,[e],s.cell)?
+	assert d.consistency(c)==""
+	if let _ = d.set_active(c,s.cell,true) { return false } else why { assert why=="mixed active and dormant entities in one region" }
+	let old = c.store.rows[0].owner
+	var stale = old
+	stale.revision += 1
+	c.store.rows[0].owner = stale
+	assert d.consistency(c)=="dormant tag, region ledger and parked payload disagree"
+	if let _ = d.retire(c,e,s.cell) { return false } else why { assert why=="cannot retire stale cold region payload" }
+	if let _ = d.wake(c,[e],s.cell) { return false } else why { assert why=="stale cold record or changed region owner" }
+	c.store.rows[0].owner = old
+	assert d.consistency(c)==""&&ledger.last(c.b)==2&&len(c.markers.owner)==1
+	d.park(c,[s.members[1]],s.cell)?
+	push(c.store.rows[1].components[1].data,1)
+	if let _ = d.wake(c,[s.members[1],e],s.cell) { return false } else why { assert why=="corrupt cold component payload" }
+	if let _ = d.advance_and_wake(c,s.members,s.cell,8,s.p,true,_yes) { return false } else why { assert why=="corrupt cold component payload" }
+	return len(s.trace)==0&&len(c.markers.owner)==2&&len(c.store.rows)==2&&len(s.brain.pool.owner)==0&&len(s.engine.pool.owner)==0
+}
+test "region dormancy preflight rejects stale owners and a corrupt second participant atomically" {
+	if let ok = _guards() { assert ok } else why { assert why=="" }
+}
+
+fn _clocks()->bool! {
+	let s = _setup()?
+	let c = s.c
+	d.park(c,s.members,s.cell)?
+	d.advance(c,s.members,s.cell,3,s.p,true)?
+	if let _ = d.advance(c,s.members,s.cell,2,s.p,true) { return false } else why { assert why=="cold advancement cannot rewind a component" }
+	if let _ = d.advance(c,s.members,s.cell,4294967296,s.p,true) { return false } else why { assert why=="cold policy refused or did not record target tick" }
+	let bad = d.plan()
+	assert d.clocked(bad,s.brain,v => v.tick,(v,id,from,to) => true)
+	if let _ = d.advance(c,s.members,s.cell,8,bad,false) { return false } else why { assert why=="cold policy refused or did not record target tick" }
+	_sum(s,144,5264168611850045678)
+	assert len(s.trace)==0
+	let single = d.plan()
+	assert d.elapsed(single,s.brain,v => v.tick,_tick,4294967295,(v,id,n) => _step(v,id,n,s.trace,s.refuse))
+	d.advance(c,s.members,s.cell,8,single,false)?
+	_sum(s,144,11089242833250826684)
+	return len(s.trace)==2&&s.trace[0]==100&&s.trace[1]==101
+}
+test "region dormancy elapsed policy leaves paused data intact and rejects rewind or overflow" {
+	if let ok = _clocks() { assert ok } else why { assert why=="" }
+}
+
+fn _save(parts:kept.Registry,size:int,sum:u64)->[u8] {
+	let a = stream.writer()
+	assert kept.through(parts,a,none)==""&&a.ok
+	assert len(a.data)==size
+	assert hashes.fnv64_bytes(hashes.FNV64,a.data)==sum
+	return a.data
+}
+fn _persistent(anchors:bool)->bool! {
+	let s = _setup()?
+	let c = s.c
+	c.store_present = false
+	if !anchors { c.anchors = none }
+	c.position = e => vec.V3 {x:num.one(),y:num.zero(),z:num.zero()}
+	let current = [c]
+	let parts = kept.registry()
+	recovery.register(parts,() => current[0])
+	kept.seal(parts)
+	assert len(parts.all)==(anchors ? 3 : 2)
+	let absent = _save(parts,anchors ? 146 : 94,anchors ? u64(18434234477075335240) : u64(10672117073910910835))
+	let e = s.members[0]
+	world.drop(s.engine.pool,e)
+	d.park(c,[e],s.cell)?
+	assert c.store_present
+	let size = anchors ? 252 : 168
+	let sum = anchors ? (num.FLOAT ? u64(18175416543365590326) : u64(13258038682284052398)) : u64(421412883037212229)
+	let bad_sum = anchors ? (num.FLOAT ? u64(7423385137895907659) : u64(2477690046755728139)) : u64(421409584502327596)
+	let parked = _save(parts,size,sum)
+	world.put(c.markers,e,2)
+	let invalid = _save(parts,size,bad_sum)
+	assert recovery.restore(c,stream.reader(parked))==""
+	assert recovery.restore(c,stream.reader(invalid))=="persistent ECS: aiverse.world.region_cold_consistency: dormant tag, region ledger and parked payload disagree"
+	_save(parts,size,sum)
+	assert recovery.restore(c,stream.reader(parked[..size-1]))!=""
+	_save(parts,size,sum)
+	assert recovery.restore(c,stream.reader(absent))==""
+	assert !c.store_present&&len(c.store.rows)==0&&len(c.markers.owner)==0
+	assert recovery.restore(c,stream.reader(invalid))!=""
+	assert !c.store_present&&len(c.store.rows)==0&&len(c.markers.owner)==0
+	if let a = c.anchors { assert len(a.owner)==0 }
+	world.drop(c.tags,e)
+	assert recovery.restore(c,stream.reader(parked))!=""
+	assert !c.store_present&&len(c.markers.owner)==0
+	// The initial registration must follow the host when it swaps worlds.
+	let other = _setup()?
+	if !anchors { other.c.anchors = none }
+	world.drop(other.brain.pool,other.members[0])
+	world.drop(other.engine.pool,other.members[0])
+	current[0] = other.c
+	assert kept.through(parts,stream.reader(parked),none)==""
+	assert len(c.markers.owner)==0&&len(other.c.markers.owner)==1
+	_save(parts,size,sum)
+	other.c.position = e => none
+	assert kept.through(parts,stream.reader(parked),none)!=""
+	return true
+}
+test "region dormancy registers native cold state without an anchor schema" {
+	if let ok = _persistent(false) { assert ok } else why { assert why=="" }
+}
+test "region dormancy persists optional native anchor and rejects a bad marker atomically" {
+	if let ok = _persistent(true) { assert ok } else why { assert why=="" }
+}

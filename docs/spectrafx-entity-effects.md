@@ -89,7 +89,7 @@ A host gives every entity a list of selectors, general first. All matching rules
 - Metal: compute writes an RGBA32F position texture the billboard vertex shader samples; regular frames read nothing
   back. CPU twin: `spectraFxEvolveParticle` (`engine/fx/SpectraFxEvolutionKernel.h`, line-for-line copy of the
   kernel) integrates the same seeds; live particles are packed (back-to-front for alpha) into a 3-texture ring.
-  Keep the kernel and `SpectraFxComputeShaders.h` in lockstep.
+  Keep the kernel and `engine/compute/shaders/particles.fdg` in lockstep.
 
 ## Hosting the presenter in a new host
 

@@ -1,0 +1,100 @@
+// Trees of boxes in f32 in the form of engine/compute/shaders/boxes.fdg, made with the package `spatial`: for the distance to
+// many bodies (sdf_bvh.fdg) and to be turned after its boxes have moved (box_rotations.fdg).
+use math
+use spatial
+use spatial/bvh
+use vectors
+
+const LEAF = -1
+
+// The first node is the root. A leaf has the items order[first..first+count] and no nodes below it.
+value struct Node {
+	low, high: vectors.Vec
+	first, count, left, right: int
+}
+
+struct Tree {
+	nodes: [Node]
+	order: [int]
+}
+
+struct Frame {
+	low, scale: vectors.Vec // (x-low)*scale is 0 to 1024 within the root
+}
+
+// None for boxes that are not finite or have their low side above the high one, and for no boxes at all.
+fn tree(low, high: [vectors.Vec], leaf: int) -> Tree? {
+	if len(low)!=len(high)||len(low)==0||leaf<1 { return none }
+	var most = 0.0
+	for i in 0..len(low) {
+		let a = low[i]
+		let b = high[i]
+		if !(a.x<=b.x&&a.y<=b.y&&a.z<=b.z) { return none }
+		most = max(most, f64(max(max(max(abs(a.x), abs(a.y)), abs(a.z)), max(max(abs(b.x), abs(b.y)), abs(b.z)))))
+	}
+	if !(most<1e300) { return none }
+	// whole numbers of about 40 bits: enough to tell any two boxes apart that matter
+	let scale = most>0.0 ? math.pow(2.0, 40.0-math.ceil(math.log2(most))) : 1.0
+	let items: [spatial.Item] = []
+	for i in 0..len(low) {
+		let a = low[i]
+		let b = high[i]
+		push(items, spatial.Item { id: i, box: spatial.box(_down(a.x, scale), _down(a.y, scale), _down(a.z, scale), _up(b.x, scale), _up(b.y, scale), _up(b.z, scale)) })
+	}
+	if let t = bvh.tree_with(items, bvh.Policy.Median, leaf, 2) {
+		let out = Tree { nodes: [], order: map(t.items, e => int(e.id)) }
+		for n in t.nodes {
+			let inner = n.count>0
+			push(out.nodes, Node { low: low[0], high: high[0], first: n.first, count: n.end-n.first, left: inner ? t.kids[n.kid] : LEAF, right: inner ? t.kids[n.kid+1] : LEAF })
+		}
+		fit(out, low, high)
+		return out
+	}
+	return none
+}
+
+fn _down(x: f32, scale: f64) -> long { return long(floor(f64(x)*scale)) }
+fn _up(x: f32, scale: f64) -> long { return long(math.ceil(f64(x)*scale)) }
+
+// The boxes have moved: the same tree around them.
+fn fit(t: Tree, low, high: [vectors.Vec]) {
+	for k in 1..len(t.nodes)+1 {
+		let i = len(t.nodes)-k
+		var n = t.nodes[i]
+		if n.left==LEAF {
+			n.low = low[t.order[n.first]]
+			n.high = high[t.order[n.first]]
+			for j in n.first+1..n.first+n.count {
+				n.low = _least(n.low, low[t.order[j]])
+				n.high = _most(n.high, high[t.order[j]])
+			}
+		} else {
+			n.low = _least(t.nodes[n.left].low, t.nodes[n.right].low)
+			n.high = _most(t.nodes[n.left].high, t.nodes[n.right].high)
+		}
+		t.nodes[i] = n
+	}
+}
+
+// The node above each, -1 for the root.
+fn parents(t: Tree) -> [int] {
+	let out = array(len(t.nodes), -1)
+	for i in 0..len(t.nodes) {
+		let n = t.nodes[i]
+		if n.left!=LEAF {
+			out[n.left] = i
+			out[n.right] = i
+		}
+	}
+	return out
+}
+
+fn frame(t: Tree) -> Frame {
+	let root = t.nodes[0]
+	let size = root.high-root.low
+	return Frame { low: root.low, scale: vectors.vec(_parts(size.x), _parts(size.y), _parts(size.z)) }
+}
+
+fn _parts(size: f32) -> f32 { return size>0.0 ? 1024.0/size : 0.0 }
+fn _least(a, b: vectors.Vec) -> vectors.Vec { return vectors.vec(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)) }
+fn _most(a, b: vectors.Vec) -> vectors.Vec { return vectors.vec(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)) }

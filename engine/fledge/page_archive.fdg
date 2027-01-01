@@ -1,0 +1,58 @@
+// Pictures cut into the pages of a virtual texture, with a border of their neighbours, and the next smaller level of a picture.
+// RGBA8, rows from the top. `mode_u` and `mode_v`: SamplerAddressMode, what lies outside the picture.
+use virtual_prefetch as modes
+
+fn _texel(pixel, extent, mode: int) -> int {
+	if mode==modes.REPEAT {
+		let at = pixel%extent
+		return at<0 ? at+extent : at
+	}
+	if mode==modes.MIRROR {
+		let at = pixel%(2*extent)
+		let turn = at<0 ? at+2*extent : at
+		return min(turn, 2*extent-1-turn)
+	}
+	return min(extent-1, max(0, pixel))
+}
+
+// One page into `out`: side*side texels, `gutter` of them on each side from the pages around.
+fn cut(image: [u8], w, h: int, out: [u8], side, gutter, x, y, mode_u, mode_v: int) {
+	let inner = side-2*gutter
+	let columns = map(range(0, side), i => _texel(x*inner+i-gutter, w, mode_u)*4)
+	for row in 0..side {
+		let from = _texel(y*inner+row-gutter, h, mode_v)*w*4
+		let to = row*side*4
+		for i in 0..side {
+			let c = from+columns[i]
+			for k in 0..4 { out[to+i*4+k] = image[c+k] }
+		}
+	}
+}
+
+// Half the size, rounded up: the mean of 2x2 texels. `out` has (w+1)/2*((h+1)/2) texels.
+fn halve(image: [u8], w, h: int, out: [u8], mode_u, mode_v: int) {
+	let nw = (w+1)/2
+	let odd = _texel(w, w, mode_u)
+	for y in 0..(h+1)/2 {
+		let top = y*2*w*4
+		let low = _texel(y*2+1, h, mode_v)*w*4
+		for x in 0..nw {
+			let left = x*8
+			let right = (x*2+1<w ? x*2+1 : odd)*4
+			let to = (y*nw+x)*4
+			for k in 0..4 { out[to+k] = (image[top+left+k]+image[top+right+k]+image[low+left+k]+image[low+right+k]+2)/4 }
+		}
+	}
+}
+
+test "a border comes from the other side, the mirror or the edge" {
+	let image: [u8] = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2]
+	let page: [u8] = array(5*5*4, 0)
+	cut(image, 3, 1, page, 5, 1, 0, 0, modes.REPEAT, modes.CLAMP)
+	assert page[0]==2&&page[4]==0&&page[16]==0
+	cut(image, 3, 1, page, 5, 1, 0, 0, modes.MIRROR, modes.CLAMP)
+	assert page[0]==0&&page[16]==2
+	let small: [u8] = array(8, 0)
+	halve(image, 3, 1, small, modes.CLAMP, modes.CLAMP)
+	assert small[0]==1&&small[4]==2
+}

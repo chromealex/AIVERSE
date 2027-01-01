@@ -14,7 +14,7 @@ foreach(suffix IN ITEMS edit_runtime editor_visual_preview multinav surface_cut)
 endforeach()
 
 foreach(suffix IN ITEMS batch_geometry edit_presentation geometry_scene mixed_shard presentation resident shard_gpu_host stage6)
-    nemi_caverns_native_fixture(${suffix} "CPU;Renderer3D" nemi_models nemi_world nemi_zstd_dec Threads::Threads)
+    nemi_caverns_native_fixture(${suffix} "CPU;Renderer3D" nemi_models nemi_world Threads::Threads)
 endforeach()
 
 if(NEMI_ENABLE_PHYSICS AND TARGET NEMI::physics)
@@ -25,6 +25,6 @@ endif()
 
 if(TARGET nemi_editor_core)
 foreach(suffix IN ITEMS editor)
-    nemi_caverns_native_fixture(${suffix} "EDITOR;MCP" nemi_editor_core nemi_zstd_dec)
+    nemi_caverns_native_fixture(${suffix} "EDITOR;MCP" nemi_editor_core)
 endforeach()
 endif()

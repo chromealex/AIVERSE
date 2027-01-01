@@ -11,6 +11,7 @@ struct GiTraceGeometryView {
                            float limit, float3* normal, float3* albedo);
     const void* source = nullptr;
     Query query = nullptr;
+    const StaticShadowGeometry* solid = nullptr; // one tree: many rays go through it in one call
 
     bool valid() const { return source != nullptr && query != nullptr; }
     explicit operator bool() const { return valid(); }
@@ -28,7 +29,7 @@ struct GiTraceGeometryView {
 
     static GiTraceGeometryView fromStatic(const StaticShadowGeometry* geometry) {
         if (!geometry) return {};
-        return {geometry, &queryStatic};
+        return {geometry, &queryStatic, geometry};
     }
 
 private:

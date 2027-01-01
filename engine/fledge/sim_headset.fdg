@@ -1,0 +1,180 @@
+// A headset, two controllers and two hands that keyboard and mouse drive, so that XR games run without a headset (engine/platform/XrSimulator.h).
+// GPU-TWIN: exempt — at most two hands of 26 joints in a frame of a test.
+// SIMD: exempt — as above.
+use math
+use webxr
+use xr_pose as pose
+
+value struct SimHeadset {
+	time: f64
+	x: f32 // the head, from the floor under it
+	y: f32
+	z: f32
+	left_x: f32 // how far the hands are from where they rest
+	left_y: f32
+	left_z: f32
+	right_x: f32
+	right_y: f32
+	right_z: f32
+	yaw: f32
+	pitch: f32
+	active: int // the hand that moves: 0 left, 1 right, 2 both
+	bare: bool // hands without controllers
+}
+
+value struct SimRules {
+	eyes: f32 // metres above the floor
+	walk: f32 // metres in a second
+	reach: f32 // of a hand, metres in a second
+	look: f32 // radians for a pixel
+}
+
+// What is held in this frame. Moves: x to the right, y up, z back.
+value struct SimKeys {
+	seconds: f32
+	move_x: f32
+	move_y: f32
+	move_z: f32
+	hand_x: f32
+	hand_y: f32
+	hand_z: f32
+	look_x: f32
+	look_y: f32
+	stick_x: f32
+	stick_y: f32
+	next_hand: int // how often it was pressed since the last frame
+	other_kind: int
+	looks: bool
+	trigger: bool
+	grip: bool
+	point: bool
+	primary: bool
+	secondary: bool
+	menu: bool
+}
+
+const _BUTTONS = 15 // XrButton: trigger, grip, primary, secondary, menu ...
+
+const _AXES = 8 // XrAxis: trigger, grip, thumbstickX, thumbstickY ...
+
+const _JOINTS = 26 // XrHandJoint
+
+fn _one(on: bool) -> f32 = on ? 1.0 : 0.0
+
+// The next frame. stands: the head, then grip and aim of the left and the right controller. pads: buttons and axes of the left one, then
+// of the right one. joints: those of both hands.
+fn step(state: [SimHeadset], k: SimKeys, r: SimRules, stands: [pose.XrStand], pads: [f32], joints: [webxr.XrKnot]) {
+	var s = state[0]
+	let dt: f32 = k.seconds>=0.0&&k.seconds-k.seconds==0.0 ? k.seconds : 0.0
+	s.active = (s.active+k.next_hand)%3
+	s.bare = s.bare!=(k.other_kind%2==1)
+	s.time += f64(dt)
+	if k.looks {
+		s.yaw -= k.look_x*r.look
+		s.pitch = min(max(s.pitch-k.look_y*r.look, -1.5), 1.5)
+	}
+	let around = pose.about_up(s.yaw)
+	let way = pose.turned(around, vec3(k.move_x, k.move_y, k.move_z))
+	s.x = s.x+way.x*r.walk*dt
+	s.y = s.y+way.y*r.walk*dt
+	s.z = s.z+way.z*r.walk*dt
+	if s.active!=1 {
+		s.left_x = s.left_x+k.hand_x*r.reach*dt
+		s.left_y = s.left_y+k.hand_y*r.reach*dt
+		s.left_z = s.left_z+k.hand_z*r.reach*dt
+	}
+	if s.active!=0 {
+		s.right_x = s.right_x+k.hand_x*r.reach*dt
+		s.right_y = s.right_y+k.hand_y*r.reach*dt
+		s.right_z = s.right_z+k.hand_z*r.reach*dt
+	}
+	state[0] = s
+	let up_down: f32 = math.sinf(s.pitch*0.5)
+	let level: f32 = math.cosf(s.pitch*0.5)
+	let look = pose.both(around, vec4(up_down, 0.0, 0.0, level))
+	let head = vec3(s.x, s.y+r.eyes, s.z)
+	stands[0] = pose.stand(head, look)
+	for h in 0..2 {
+		let driven = s.active==2||s.active==h
+		let rest = h==1 ? vec3(0.2+s.right_x, -0.3+s.right_y, -0.35+s.right_z) : vec3(-0.2+s.left_x, -0.3+s.left_y, -0.35+s.left_z)
+		let from = pose.turned(around, rest)
+		let grip = pose.stand(vec3(head.x+from.x, head.y+from.y, head.z+from.z), around)
+		let trigger = _one(driven&&k.trigger)
+		let closed = _one(driven&&k.grip)
+		if s.bare {
+			hand(grip, h==1, trigger, closed, _one(driven&&k.point), joints, h*_JOINTS)
+			continue
+		}
+		stands[1+h*2] = grip
+		stands[2+h*2] = pose.stand(pose.place(grip), look)
+		let at = h*(_BUTTONS+_AXES)
+		pads[at] = trigger
+		pads[at+1] = closed
+		pads[at+2] = _one(driven&&k.primary)
+		pads[at+3] = _one(driven&&k.secondary)
+		pads[at+4] = _one(driven&&k.menu)
+		pads[at+_BUTTONS] = trigger
+		pads[at+_BUTTONS+1] = closed
+		pads[at+_BUTTONS+2] = driven ? k.stick_x : 0.0
+		pads[at+_BUTTONS+3] = driven ? k.stick_y : 0.0
+	}
+}
+
+// From the knuckles of the index, middle, ring and little finger to the middle of the hand.
+let _aside: [f32] = [-0.025, -0.008, 0.009, 0.025]
+
+// From one joint of a finger to the next.
+let _bones: [f32] = [0.05, 0.03, 0.022, 0.018]
+
+const _INDEX = 6 // the first joint of the index finger; each finger has 5
+
+fn _put(joints: [webxr.XrKnot], i: int, palm: pose.XrStand, x, y, z: f32) {
+	let w = pose.turned(pose.turn(palm), vec3(x, y, z))
+	joints[i] = webxr.XrKnot { at: pose.XrStand { x: palm.x+w.x, y: palm.y+w.y, z: palm.z+w.z, qx: palm.qx, qy: palm.qy, qz: palm.qz, qw: palm.qw, valid: palm.valid }, radius: 0.008 }
+}
+
+// A hand of 26 joints at `palm`; pinch, grab and point from 0 to 1.
+fn hand(palm: pose.XrStand, right: bool, pinch, grab, point: f32, joints: [webxr.XrKnot], from: int) {
+	let side: f32 = right ? 1.0 : -1.0
+	_put(joints, from, palm, 0.0, 0.0, 0.0)
+	_put(joints, from+1, palm, 0.0, 0.0, 0.05)
+	joints[from].radius = 0.02
+	joints[from+1].radius = 0.02
+	var tip = vec3(0.0, 0.0, 0.0) // of the index finger
+	for f in 0..4 {
+		var curl = grab
+		if f==0 { curl = point>0.0 ? 0.0 : max(grab, 0.45*pinch) } else if point>0.0 { curl = max(curl, point) }
+		let first = from+_INDEX+f*5
+		let x: f32 = side*_aside[f]
+		var y: f32 = 0.0
+		var z: f32 = 0.02
+		_put(joints, first, palm, x, y, z)
+		z -= 0.065
+		var angle: f32 = 0.0
+		for i in 0..4 {
+			_put(joints, first+1+i, palm, x, y, z)
+			if i==3 { break }
+			angle += curl*1.4
+			if i==2 { angle += curl*1.4 } // the tip is bent twice as much
+			let down: f32 = math.sinf(angle)
+			let ahead: f32 = math.cosf(angle)
+			let bone = _bones[i==2 ? 3 : i]
+			y = y-bone*down
+			z = z-bone*ahead
+		}
+		if f==0 { tip = vec3(x, y, z) }
+	}
+	// The thumb goes from the side of the hand forward and inward; a pinch brings its tip to the one of the index finger.
+	let bx = side*-0.035
+	let by: f32 = -0.01
+	let bz: f32 = 0.03
+	let curl = max(grab, point)
+	_put(joints, from+2, palm, bx, by, bz)
+	_put(joints, from+3, palm, bx-side*0.02, by-0.005, bz-0.03)
+	_put(joints, from+4, palm, bx-side*0.03+side*0.02*curl, by-0.01-0.02*curl, bz-0.06+0.02*curl)
+	let ox = bx-side*0.035+side*0.035*curl
+	let oy = by-0.012-0.03*curl
+	let oz = bz-0.09+0.04*curl
+	let p = min(max(pinch, 0.0), 1.0)
+	_put(joints, from+5, palm, ox+(tip.x-ox)*p, oy+(tip.y-oy)*p, oz+(tip.z-oz)*p)
+}

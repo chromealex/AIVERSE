@@ -58,7 +58,7 @@ int main(){
     sim.step();
     check(22);
     const auto& observed=sim.discoveredAccess().at("scene-hierarchy");
-    NEMI_TEST_CHECK(observed.declared && observed.structural);
+    NEMI_TEST_CHECK(observed.declared && !observed.structural);   // everybody has a place already, so nothing is added
     NEMI_TEST_CHECK(observed.reads.size()==access.reads.size() && observed.writes==access.writes);
     for(auto id:observed.reads) NEMI_TEST_CHECK(SystemAccess::contains(access.reads,id));
     NEMI_TEST_CHECK(sim.accessViolations().empty());

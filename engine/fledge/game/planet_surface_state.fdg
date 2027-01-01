@@ -1,0 +1,80 @@
+use game/cube_sphere
+use game/digest
+use game/game
+use game/game_state
+use game/num
+use game/outside
+use game/pairs
+use game/surface
+
+fn bind_planet_surface(g: game.Game, gs: game_state.GameState, surface_: surface.Surface?, revision: u64) {
+	let planet = pairs.the(g.planet_surface_state)
+	planet.surface = surface_
+	gs.grid.surf = surface_
+	gs.hash_.surf = surface_
+	planet.revision = revision
+}
+
+fn valid_planet_surface_corners(source: surface.Surface, corners: [i16]) -> bool {
+	if source.tab==none||len(corners)!=len(source.corners) {
+		return false
+	}
+	for b in 0..len(source.bodies) {
+		let body = source.bodies[b]
+		if !surface.has_surface(body) {
+			continue
+		}
+		let n = body.face_size
+		let cube = surface.cube_of(source, b)
+		for f in 0..6 {
+			for y in 0..n+1 {
+				for x in 0..n+1 {
+					let id = body.corner_base+cube_sphere.corner_id(cube, f, x, y)
+					if id>=len(corners) {
+						return false
+					}
+					let height = corners[id]
+					let radius = body.radius+num.ratio(height, 16)
+					if radius<=num.zero()||radius>num.of(1500) {
+						return false
+					}
+					if x==0||x==n||y==0||y==n {
+						let aliases = array(3, 0)
+						let count_ = outside.cube_sphere_corner_duplicates(cube, f, x, y, aliases)
+						for i in 0..count_ {
+							let alias = body.corner_base+aliases[i]
+							if alias>=len(corners)||corners[alias]!=height {
+								return false
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn planet_surface_recipe_hash(s: surface.Surface) -> u64 {
+	let h = digest.new_hasher()
+	digest.narrow(h, len(s.bodies))
+	digest.signed_narrow(h, s.start_body)
+	for b in s.bodies {
+		digest.text(h, b.id)
+		digest.narrow(h, surface.ordinal_body_kind(b.kind))
+		digest.signed_narrow(h, b.face_size)
+		digest.number(h, b.radius)
+		digest.number(h, b.sea_level)
+		digest.number(h, b.orbit_altitude)
+		digest.signed_narrow(h, b.parent)
+		digest.number(h, b.orbit_radius)
+		digest.number(h, b.orbit_period)
+		digest.number(h, b.orbit_phase)
+		digest.point(h, b.pos)
+	}
+	digest.wide(h, unchecked(long(u64(len(s.corners)))))
+	for v in s.corners {
+		digest.signed_narrow(h, v)
+	}
+	return unchecked(u64(h.at))
+}

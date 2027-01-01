@@ -1,0 +1,401 @@
+// Which light probes of a lattice are worked out next, and what a change of the world touches (engine/render/GiUpdateScheduler.h,
+// GiWorldDirtyAccumulator.h, GiAttention.h, GiCpuTraceBudget.h). A lattice that follows the camera keeps each probe in its slot: the
+// cells go round.
+// GPU-TWIN: exempt, a queue of a few thousand slots with a budget of some dozens for a frame. SIMD: exempt, branches for each slot.
+use math
+
+const REGIONS = 128 // more changes than this are a change of everything
+
+value struct GiSlot {
+	revision: long
+	reasons: int // bits of what changed; 0: the probe is as it should be
+	taken: int // 1: somebody works at it
+}
+
+value struct GiLattice {
+	origin: vec3
+	spacing: f32
+	x, y, z: int // how many
+	turn_x, turn_y, turn_z: int // where the first cell of each axis is
+}
+
+value struct GiTicket {
+	revision: long
+	place: vec3
+	at, reasons: int
+}
+
+value struct GiRegion {
+	low, high: vec3
+	reasons: int
+}
+
+value struct GiSource {
+	place: vec3
+	radius, importance: f32
+}
+
+fn finite(x: f32) -> bool = x-x==0.0
+
+fn finite3(v: vec3) -> bool = finite(v.x)&&finite(v.y)&&finite(v.z)
+
+fn good(l: GiLattice) -> bool {
+	if !finite3(l.origin)||!finite(l.spacing)||l.spacing<0.25||l.spacing>1000.0 { return false }
+	return l.x>=1&&l.y>=1&&l.z>=1&&l.x<=256&&l.y<=256&&l.z<=256&&l.x*l.y*l.z<=20000
+}
+
+fn _turned(v, n: int) -> int {
+	let r = v%n
+	return r<0 ? r+n : r
+}
+
+// In range already but for one turn
+fn _round(v, n: int) -> int = v>=n ? v-n : v
+
+fn place(l: GiLattice, at: int) -> vec3 {
+	let x = _turned(at%l.x-l.turn_x, l.x)
+	let y = _turned(at/l.x%l.y-l.turn_y, l.y)
+	let z = _turned(at/(l.x*l.y)-l.turn_z, l.z)
+	return l.origin+vec3(f32(x)+0.5, f32(y)+0.5, f32(z)+0.5)*l.spacing
+}
+
+fn mark_all(slots: [GiSlot], reason: int, serial: long) {
+	for i in 0..len(slots) { slots[i] = GiSlot { revision: serial+long(i)+1, reasons: slots[i].reasons|reason, taken: slots[i].taken } }
+}
+
+fn clean(slots: [GiSlot], serial: long) {
+	for i in 0..len(slots) { slots[i] = GiSlot { revision: serial+long(i)+1, reasons: 0, taken: 0 } }
+}
+
+value struct GiCount {
+	waiting, taken: int
+}
+
+fn count(slots: [GiSlot]) -> GiCount {
+	var waiting = 0
+	var taken = 0
+	for s in slots {
+		if s.reasons!=0 { waiting += 1 }
+		if s.taken!=0 { taken += 1 }
+	}
+	return GiCount { waiting: waiting, taken: taken }
+}
+
+fn good_box(low, high: vec3) -> bool = finite3(low)&&finite3(high)&&low.x<=high.x&&low.y<=high.y&&low.z<=high.z
+
+value struct _Range {
+	first, last: int
+}
+
+// The probe i is at origin+(i+0.5)*spacing.
+fn _range(low, high, origin, spacing: f32, many: int) -> _Range {
+	let first: f64 = (f64(low)-f64(origin))/f64(spacing)-0.5
+	let last: f64 = (f64(high)-f64(origin))/f64(spacing)-0.5
+	if last<0.0||first>f64(many-1) { return _Range { first: 0, last: -1 } }
+	return _Range { first: first>0.0 ? int(math.ceil(first)) : 0, last: last<f64(many-1) ? int(floor(last)) : many-1 }
+}
+
+// Marks the probes in a box that is `more` larger on each side and puts their slots into `out` from `n` on. Gives the new n.
+fn mark(slots: [GiSlot], l: GiLattice, low, high: vec3, more: f32, reason: int, serial: long, out: [int], n: int) -> int {
+	let a = _range(low.x-more, high.x+more, l.origin.x, l.spacing, l.x)
+	let b = _range(low.y-more, high.y+more, l.origin.y, l.spacing, l.y)
+	let c = _range(low.z-more, high.z+more, l.origin.z, l.spacing, l.z)
+	if a.first>a.last||b.first>b.last||c.first>c.last { return n }
+	var i = n
+	var s = serial
+	for z in c.first..c.last+1 {
+		let plane = l.x*l.y*_round(z+l.turn_z, l.z)
+		for y in b.first..b.last+1 {
+			let row = plane+l.x*_round(y+l.turn_y, l.y)
+			for x in a.first..a.last+1 {
+				let at = row+_round(x+l.turn_x, l.x)
+				s += 1
+				slots[at] = GiSlot { revision: s, reasons: slots[at].reasons|reason, taken: slots[at].taken }
+				out[i] = at
+				i += 1
+			}
+		}
+	}
+	return i
+}
+
+value struct _Want {
+	revision: long
+	far: f64
+	weight: f32
+	at: int
+}
+
+// Three times what is near, the fourth time what waits longest: a probe far away has its turn too.
+fn _sooner(a, b: _Want, oldest: bool) -> bool {
+	if oldest&&a.revision!=b.revision { return a.revision<b.revision }
+	if a.weight!=b.weight { return a.weight>b.weight }
+	return a.far==b.far ? a.at<b.at : a.far<b.far
+}
+
+// `heap` has at its top what comes last. Puts `w` where place `at` was.
+fn _sink(heap: [_Want], many: int, w: _Want, oldest: bool) {
+	var at = 0
+	while true {
+		var child = 2*at+1
+		if child>=many { break }
+		if child+1<many&&_sooner(heap[child], heap[child+1], oldest) { child += 1 }
+		if !_sooner(w, heap[child], oldest) { break }
+		heap[at] = heap[child]
+		at = child
+	}
+	heap[at] = w
+}
+
+// Where the slots of one axis are.
+fn _along(origin, spacing: f32, many, turn: int) -> [f32] {
+	let out = array(many, f32(0.0))
+	for i in 0..many { out[i] = origin+(f32(_turned(i-turn, many))+0.5)*spacing }
+	return out
+}
+
+// Takes up to `budget` probes. More weight is sooner: `weights` has a number for each slot, or `sources` say it (see `weight`), or both are
+// empty.
+fn claim(slots: [GiSlot], l: GiLattice, budget: int, focus: vec3, oldest: bool, weights: [f32], floor: f32, sources: [GiSource]) -> [GiTicket] {
+	let waiting = _waiting(slots)
+	let many = min(budget, waiting)
+	if many<=0 { return [] }
+	let heap = array(many, _Want { revision: 0, far: 0.0, weight: 0.0, at: 0 })
+	var n = 0
+	let xs = _along(l.origin.x, l.spacing, l.x, l.turn_x)
+	let ys = _along(l.origin.y, l.spacing, l.y, l.turn_y)
+	let zs = _along(l.origin.z, l.spacing, l.z, l.turn_z)
+	let plane = l.x*l.y
+	for i in 0..len(slots) {
+		if slots[i].reasons==0||slots[i].taken!=0 { continue }
+		let z = i/plane
+		let y = (i-z*plane)/l.x
+		let p = vec3(xs[i-z*plane-y*l.x], ys[y], zs[z])
+		let dx: f64 = f64(p.x)-f64(focus.x)
+		let dy: f64 = f64(p.y)-f64(focus.y)
+		let dz: f64 = f64(p.z)-f64(focus.z)
+		let matter: f32 = len(sources)>0 ? weight(p, floor, sources) : len(weights)>0 ? weights[i] : f32(0.0)
+		let w = _Want { revision: slots[i].revision, far: dx*dx+dy*dy+dz*dz, weight: finite(matter) ? matter : f32(0.0), at: i }
+		if n<many {
+			var at = n // rises to its place
+			while at>0&&_sooner(heap[(at-1)/2], w, oldest) {
+				heap[at] = heap[(at-1)/2]
+				at = (at-1)/2
+			}
+			heap[at] = w
+			n += 1
+		} else if _sooner(w, heap[0], oldest) { _sink(heap, many, w, oldest) }
+	}
+	let out = array(many, GiTicket { revision: 0, place: vec3(0.0), at: 0, reasons: 0 })
+	for k in 0..many {
+		let i = many-1-k
+		let w = heap[0]
+		_sink(heap, i, heap[i], oldest)
+		out[i] = GiTicket { revision: w.revision, place: place(l, w.at), at: w.at, reasons: slots[w.at].reasons }
+		slots[w.at].taken = 1
+	}
+	return out
+}
+
+fn _waiting(slots: [GiSlot]) -> int {
+	var n = 0
+	for s in slots { if s.reasons!=0&&s.taken==0 { n += 1 } }
+	return n
+}
+
+// The probe is worked out. False if it changed meanwhile: then it waits again.
+fn finish(slots: [GiSlot], at: int, revision: long) -> bool {
+	if at<0||at>=len(slots)||slots[at].taken==0 { return false }
+	slots[at].taken = 0
+	if slots[at].revision!=revision { return false }
+	slots[at].reasons = 0
+	return true
+}
+
+fn give_back(slots: [GiSlot], at: int) -> bool {
+	if at<0||at>=len(slots)||slots[at].taken==0 { return false }
+	slots[at].taken = 0
+	return true
+}
+
+fn moved(l: GiLattice, x, y, z: int) -> GiLattice {
+	return GiLattice {
+		origin: l.origin+vec3(f32(x), f32(y), f32(z))*l.spacing
+		spacing: l.spacing
+		x: l.x
+		y: l.y
+		z: l.z
+		turn_x: _turned(l.turn_x+x%l.x, l.x)
+		turn_y: _turned(l.turn_y+y%l.y, l.y)
+		turn_z: _turned(l.turn_z+z%l.z, l.z)
+	}
+}
+
+// After the lattice `l` came by x, y, z cells to where it is: marks what came in new and gives the slots in order.
+fn scroll(slots: [GiSlot], l: GiLattice, x, y, z, reason: int, serial: long) -> [int] {
+	let all = x>=l.x||x<=-l.x||y>=l.y||y<=-l.y||z>=l.z||z<=-l.z
+	let fresh = array(len(slots), false)
+	var n = 0
+	var s = serial
+	for c in 0..l.z {
+		let plane = l.x*l.y*_round(c+l.turn_z, l.z)
+		for b in 0..l.y {
+			let row = plane+l.x*_round(b+l.turn_y, l.y)
+			let new = all||c+z<0||c+z>=l.z||b+y<0||b+y>=l.y
+			for a in 0..l.x {
+				if !new&&a+x>=0&&a+x<l.x { continue }
+				let at = row+_round(a+l.turn_x, l.x)
+				s += 1
+				slots[at] = GiSlot { revision: s, reasons: slots[at].reasons|reason, taken: slots[at].taken }
+				fresh[at] = true
+				n += 1
+			}
+		}
+	}
+	let out = array(n, 0)
+	n = 0
+	for i in 0..len(fresh) {
+		if fresh[i] {
+			out[n] = i
+			n += 1
+		}
+	}
+	return out
+}
+
+fn _less(a, b: f32) -> f32 = b<a ? b : a
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+
+fn _low(a, b: vec3) -> vec3 = vec3(_less(a.x, b.x), _less(a.y, b.y), _less(a.z, b.z))
+
+fn _high(a, b: vec3) -> vec3 = vec3(_more(a.x, b.x), _more(a.y, b.y), _more(a.z, b.z))
+
+fn _meet(a, b: GiRegion) -> bool {
+	return a.low.x<=b.high.x&&b.low.x<=a.high.x&&a.low.y<=b.high.y&&b.low.y<=a.high.y&&a.low.z<=b.high.z&&b.low.z<=a.high.z
+}
+
+// Adds a changed box to the first `many` regions; boxes that meet become one. Gives how many there are then, or -1 if it is one too many:
+// then `r.reasons` of the first is all that changed.
+fn add(regions: [GiRegion], many: int, r: GiRegion) -> int {
+	var n = many
+	var m = r
+	var i = 0
+	while i<n {
+		if _meet(m, regions[i]) {
+			m = GiRegion { low: _low(m.low, regions[i].low), high: _high(m.high, regions[i].high), reasons: m.reasons|regions[i].reasons }
+			n -= 1
+			regions[i] = regions[n]
+			i = 0
+		} else { i += 1 }
+	}
+	if n>=REGIONS {
+		for k in 0..n { m.reasons = m.reasons|regions[k].reasons }
+		regions[0] = m
+		return -1
+	}
+	regions[n] = m
+	return n+1
+}
+
+// A box that changed, larger by `more`. Gives what `add` gives, -2 if a number is not valid and -3 if the box is too large for numbers.
+fn change(regions: [GiRegion], many: int, r: GiRegion, more: f32) -> int {
+	if !good_box(r.low, r.high)||!finite(more)||more<0.0 { return -2 }
+	let low = r.low-vec3(more)
+	let high = r.high+vec3(more)
+	return finite3(low)&&finite3(high) ? add(regions, many, GiRegion { low: low, high: high, reasons: r.reasons }) : -3
+}
+
+fn _before(a, b: GiRegion) -> bool {
+	if a.low.x!=b.low.x { return a.low.x<b.low.x }
+	if a.low.y!=b.low.y { return a.low.y<b.low.y }
+	return a.low.z!=b.low.z ? a.low.z<b.low.z : a.reasons<b.reasons
+}
+
+// Marks what lies in the regions, each reason for itself. The slots, some of them more than once.
+fn mark_regions(slots: [GiSlot], l: GiLattice, regions: [GiRegion], serial: long) -> [int] {
+	sort_by(regions, (a, b) => _before(a, b))
+	var out = array(len(slots), 0)
+	var n = 0
+	for r in regions {
+		for bit in 0..4 {
+			let reason = 1<<bit
+			if (r.reasons&reason)==0 { continue }
+			if n+len(slots)>len(out) {
+				let more = array(2*len(out)+len(slots), 0)
+				for i in 0..n { more[i] = out[i] }
+				out = more
+			}
+			n = mark(slots, l, r.low, r.high, 0.0, reason, serial+long(n), out, n)
+		}
+	}
+	return out[..n]
+}
+
+// How much each source draws a probe: a bell around the camera, the cursor and units, and a little everywhere.
+fn weight(p: vec3, floor: f32, sources: [GiSource]) -> f32 {
+	var w: f64 = f64(floor)
+	for i in 0..len(sources) {
+		let s = sources[i]
+		if i>0&&!(s.importance>0.0) { continue } // the first is the camera
+		let dx: f64 = f64(p.x)-f64(s.place.x)
+		let dy: f64 = f64(p.y)-f64(s.place.y)
+		let dz: f64 = f64(p.z)-f64(s.place.z)
+		let r: f64 = f64(s.radius)<1e-3 ? 1e-3 : f64(s.radius)
+		let far = (dx*dx+dy*dy+dz*dz)/(r*r)
+		if far>60.0&&w>0.01&&s.importance<1e6 { continue } // less than the last digit of w
+		w += f64(s.importance)*math.exp(-far)
+	}
+	return f32(w)
+}
+
+// How many probes a frame works out: what fits into `target` ms at `cost` for one (0: not known yet), one at least.
+fn choose(waiting: long, target, cost: f64, most: int) -> int {
+	if waiting<=0 { return 0 }
+	let fits = floor(target/(cost>0.0 ? cost : 0.5))
+	let many = fits<1.0 ? 1 : fits<f64(most) ? int(fits) : most
+	return long(many)<waiting ? many : int(waiting)
+}
+
+fn observe(cost: f64, claimed: long, ms: f64) -> f64 {
+	if claimed==0||!(ms-ms==0.0)||ms<=0.0 { return cost }
+	let one = ms/f64(claimed)
+	let seen: f64 = one<0.00001 ? 0.00001 : one>1000.0 ? 1000.0 : one
+	return cost>0.0 ? 0.75*cost+0.25*seen : seen
+}
+
+fn _sample(x, y, z: int) -> GiLattice = GiLattice { origin: vec3(0.0), spacing: 1.0, x: x, y: y, z: z, turn_x: 0, turn_y: 0, turn_z: 0 }
+
+test "the nearest probes come first" {
+	let l = _sample(8, 1, 1)
+	let slots = array(8, GiSlot { revision: 0, reasons: 0, taken: 0 })
+	mark_all(slots, 2, 0)
+	let t = claim(slots, l, 3, vec3(5.5, 0.5, 0.5), false, [], 0.0, [])
+	assert t[0].at==5
+	assert t[1].at==4
+	assert t[2].at==6
+	assert finish(slots, 5, t[0].revision)
+	assert !finish(slots, 5, t[0].revision)
+	assert count(slots).waiting==7
+	assert claim(slots, l, 9, vec3(0.0), true, [], 0.0, [])[0].at==0
+}
+
+test "a lattice that moves keeps its probes" {
+	let l = moved(_sample(4, 3, 2), 1, 0, 0)
+	let slots = array(24, GiSlot { revision: 0, reasons: 0, taken: 0 })
+	let new = scroll(slots, l, 1, 0, 0, 2, 0)
+	assert len(new)==6
+	for i in new { assert place(l, i).x==4.5 }
+	assert place(l, 1).x==1.5
+}
+
+test "changed boxes that meet are one" {
+	let regions = array(REGIONS+1, GiRegion { low: vec3(0.0), high: vec3(1.0), reasons: 1 })
+	var n = add(regions, 0, GiRegion { low: vec3(0.0), high: vec3(1.0), reasons: 1 })
+	n = add(regions, n, GiRegion { low: vec3(3.0), high: vec3(4.0), reasons: 2 })
+	assert n==2
+	n = add(regions, n, GiRegion { low: vec3(1.0), high: vec3(3.0), reasons: 4 })
+	assert n==1
+	assert regions[0].reasons==7
+	assert regions[0].high.x==4.0
+}

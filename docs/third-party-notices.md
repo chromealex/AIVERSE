@@ -31,13 +31,14 @@ which libraries they link. It does not imply that every listed component ships.
 | Box3D | MIT; qsort (Alexey Tourbin), rapidhash (Nicolas De Carli), Verstable (Jackson L. Allan) |
 | Dear ImGui | MIT; embedded stb MIT/Unlicense, ProggyClean/ProggyForever font attributions |
 | Lua | MIT, including copyright in the vendored header |
-| meshoptimizer | MIT |
+| Fledge runtime and packages (`engine/fledge`) | MIT |
+| meshoptimizer (its simplifier and vertex order, ported to Fledge) | MIT |
 | miniaudio | MIT-0 / Unlicense; current header and separate license (their copyright years differ) |
 | stb, stb_image_write, stb_vorbis | MIT / Unlicense |
-| Monocypher | BSD-2-Clause option selected; notices from both vendored source headers |
 | RmlUi | MIT (6.3: the root license covers every source file), robin_hood, itlib, debugger font OFL-1.1 notice |
-| ufbx | MIT / Unlicense |
-| xatlas | MIT; Thekla/NVIDIA/Brandon Pelfrey attributions, OpenNL BSD-style notice |
+| ufbx (its rules for FBX files, ported to Fledge) | MIT / Unlicense |
+| xatlas (its unwrap, ported to Fledge) | MIT; Thekla/NVIDIA attributions, OpenNL BSD-style notice |
+| stb_truetype (its fonts, ported to Fledge) | MIT or public domain; Sean Barrett and others |
 | Zstandard | BSD option selected; Tino Reichardt, Yann Collet and libdivsufsort MIT attribution |
 | Ogg / Vorbis | BSD-3-Clause; additional LPC notice for Jutta Degener / Carsten Bormann |
 | Inter, Noto Sans Symbols 2, engine Noto Sans | SIL OFL-1.1 |

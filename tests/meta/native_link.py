@@ -30,21 +30,16 @@ std::vector<NativeDefinition> compiledNativeModules();
     (native / 'Module.cpp').write_text('''#include "engine/game/Native.h"
 #include "engine/meta/Meta.h"
 #include "engine/meta/Client.h"
-#include "engine/meta/Rating.h"
-#include "engine/meta/LiveOps.h"
 #include "native_meta.h"
 int metaProbe() {
-    nemi::meta::Service service(nemi::meta::kits::native_meta(), nemi::meta::ServiceConfig{});
+    nemi::meta::Service service(nemi::meta::kits::native_meta(), nemi::meta::ServiceConfig::parse(nemi::Json::parse(R"({"economy":{}})")));
     if(!service.execute({"p",false},{"profile","create","init",nemi::Json::object()},1).result)return -5;
     nemi::meta::OfflineBackend backend;
     nemi::meta::Client client(backend);
     if(!client.begin(nemi::meta::requests::view())) return -3;
     client.pump();
     if(client.pending()||client.reply().result.code!=nemi::meta::Code::Unsupported) return -4;
-    if(nemi::meta::elo(1500,1500,1,32)!=1516) return -2;
-    nemi::meta::validateLiveOps(nemi::Json::object(),nemi::meta::Config{});
-    nemi::meta::Config c; c.assets["gold"].cap=10;
-    nemi::meta::Economy e(c);
+    nemi::meta::Economy e(nemi::Json::parse(R"({"assets":{"gold":{"cap":10}}})"),"p");
     return e.transact("gift",{},{{"gold",7}}) ? int(e.profile().balances.at("gold")) : -1;
 }
 std::unique_ptr<nemi::game::NativeModule> createMetaProbe() { return std::make_unique<nemi::game::NativeModule>(); }

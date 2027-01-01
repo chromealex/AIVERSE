@@ -1,0 +1,538 @@
+// One connection of HTTP/2 (RFC 9113) for gRPC: frames, settings, how much may be sent, streams (engine/grpc/Http2.h). Without
+// pushes and priorities. The host has the sockets, the bytes that wait to be sent and the state of the connection.
+use hpack
+
+const HELLO = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
+const FRAME = 9 // bytes before what a frame carries
+const LARGEST = 16384 // frame that we take
+const MOST_HEADS = 524288
+const OUR_STREAM = 1048576 // bytes that a stream may send us before it has to wait
+const OUR_LINK = 16777216
+const WINDOW: long = 0x7FFFFFFF
+const LOW: long = 0xFFFFFFFF
+
+// Kinds of frames.
+const DATA = 0
+const HEADS = 1
+const RANK = 2
+const RESET = 3
+const SETTINGS = 4
+const PUSH = 5
+const PING = 6
+const AWAY = 7
+const MORE_WINDOW = 8
+const MORE_HEADS = 9
+
+const LAST = 1 // of a stream; also the answer to settings and pings
+const HEADS_END = 4
+const PADDED = 8
+const RANKED = 0x20
+
+value struct LinkState {
+	window: long // bytes that we may send
+	first_window: long // of a new stream
+	taken: long // bytes that came since we last allowed more
+	next: long // stream of ours
+	last: long // stream of the other side
+	most_open: long
+	reading: long // the stream whose headers are not whole yet, or 0
+	most_frame: int
+	open: int // streams
+	heads: int // bytes of the headers so far
+	client: bool
+	greeted: bool
+	heads_last: bool
+	leaving: bool
+}
+
+// The open streams stand in the order of their numbers.
+value struct LinkStream {
+	id: long
+	window: long
+	taken: long
+	waits: long // bytes that wait to be sent
+	ends: bool // after them
+	said_all: bool
+	heard_all: bool
+}
+
+// Wrong and the numbers after it are texts of `fault`. HeadsPart: the host keeps these bytes. Heads: with them the headers are whole.
+// Room: the host has to give place for more streams. Said: the answers have no more place.
+enum LinkEvent { Nothing, Room, Said, Data, HeadsPart, Heads, Reset, Away, Fault }
+
+value struct LinkStep {
+	id: long
+	code: long
+	start: int // of what came
+	size: int
+	used: int // bytes read
+	said: int // bytes in the answer
+	event: LinkEvent
+	last: bool
+	known: bool
+}
+
+value struct LinkCut { // The next bytes of a stream that may go out
+	id: long
+	size: int
+	last: bool
+}
+
+// The text and the number (RFC 9113, 7) of what the other side did wrong.
+fn fault(i: int) -> str {
+	return match i {
+		0 => "bad connection preface"
+		1 => "frame larger than SETTINGS_MAX_FRAME_SIZE"
+		2 => "SETTINGS ack with payload"
+		3 => "bad SETTINGS length"
+		4 => "INITIAL_WINDOW_SIZE too large"
+		5 => "bad MAX_FRAME_SIZE"
+		6 => "bad ENABLE_PUSH"
+		7 => "expected CONTINUATION"
+		8 => "DATA on stream 0"
+		9 => "bad padding"
+		10 => "DATA on idle stream"
+		11 => "HEADERS on stream 0"
+		12 => "short HEADERS"
+		13 => "bad client stream id"
+		14 => "unexpected CONTINUATION"
+		15 => "header block too large"
+		16 => "HPACK decoding failed"
+		17 => "bad PRIORITY"
+		18 => "bad RST_STREAM"
+		19 => "SETTINGS on a stream"
+		20 => "PUSH_PROMISE although push is disabled"
+		21 => "bad PING"
+		22 => "bad GOAWAY"
+		23 => "bad WINDOW_UPDATE"
+		24 => "zero WINDOW_UPDATE"
+		_ => "connection window overflow"
+	}
+}
+
+fn fault_code(i: int) -> int {
+	return match i {
+		1|2|3|12|17|18|21|22|23 => 6
+		4|25 => 3
+		15 => 11
+		16 => 9
+		_ => 1
+	}
+}
+
+fn _put32(out: [u8], at: int, x: long) {
+	out[at] = int((x>>24)&255)
+	out[at+1] = int((x>>16)&255)
+	out[at+2] = int((x>>8)&255)
+	out[at+3] = int(x&255)
+}
+
+fn _get32(d: [u8], at: int) -> long {
+	return long(d[at])<<24|long(d[at+1])<<16|long(d[at+2])<<8|long(d[at+3])
+}
+
+// Writes the start of a frame; gives the place after it.
+fn _frame(out: [u8], at, size, kind, flags: int, id: long) -> int {
+	out[at] = (size>>16)&255
+	out[at+1] = (size>>8)&255
+	out[at+2] = size&255
+	out[at+3] = kind
+	out[at+4] = flags
+	_put32(out, at+5, id&WINDOW)
+	return at+FRAME
+}
+
+fn _allow(out: [u8], at: int, id, more: long) -> int {
+	_put32(out, _frame(out, at, 4, MORE_WINDOW, 0, id), more)
+	return at+FRAME+4
+}
+
+fn start(client: bool) -> LinkState {
+	return LinkState { window: 65535, first_window: 65535, taken: 0, next: client ? 1 : 2, last: 0, most_open: 100, reading: 0, most_frame: LARGEST, open: 0, heads: 0, client: client, greeted: client, heads_last: false, leaving: false }
+}
+
+// What a side says first.
+fn hello(client: bool) -> [u8] {
+	let from = client ? len(HELLO) : 0
+	let out: [u8] = array(from+FRAME+24+FRAME+4, 0)
+	for i in 0..from { out[i] = HELLO[i] }
+	var at = _frame(out, from, 24, SETTINGS, 0, 0)
+	// No pushes, streams at once, bytes of a stream, bytes of a list of headers.
+	let numbers = [2, 3, 4, 6]
+	let values = [0, 100, OUR_STREAM, 262144]
+	for i in 0..4 {
+		out[at+1] = numbers[i]
+		_put32(out, at+2, values[i])
+		at += 6
+	}
+	_allow(out, at, 0, OUR_LINK-65535)
+	return out
+}
+
+fn _find(l: LinkState, streams: [LinkStream], id: long) -> int {
+	var a = 0
+	var b = l.open
+	while a<b {
+		let m = (a+b)/2
+		if streams[m].id<id { a = m+1 } else { b = m }
+	}
+	return a<l.open&&streams[a].id==id ? a : -1
+}
+
+fn _add(link: [LinkState], streams: [LinkStream], id: long) {
+	var i = link[0].open
+	while i>0&&streams[i-1].id>id {
+		streams[i] = streams[i-1]
+		i--
+	}
+	streams[i] = LinkStream { id: id, window: link[0].first_window, taken: 0, waits: 0, ends: false, said_all: false, heard_all: false }
+	link[0].open += 1
+}
+
+fn _remove(link: [LinkState], streams: [LinkStream], i: int) {
+	link[0].open -= 1
+	for k in i..link[0].open { streams[k] = streams[k+1] }
+}
+
+fn _hear_all(link: [LinkState], streams: [LinkStream], i: int) {
+	if i<0 { return }
+	streams[i].heard_all = true
+	if streams[i].said_all { _remove(link, streams, i) }
+}
+
+// Ends a stream before its time: writes the frame, 13 bytes.
+fn reset(link: [LinkState], streams: [LinkStream], id, code: long, out: [u8], at: int) -> int {
+	_put32(out, _frame(out, at, 4, RESET, 0, id), code)
+	let i = _find(link[0], streams, id)
+	if i>=0 { _remove(link, streams, i) }
+	return at+FRAME+4
+}
+
+fn away(link: LinkState, code: long, why: str) -> [u8] {
+	let out: [u8] = array(FRAME+8+len(why), 0)
+	let at = _frame(out, 0, 8+len(why), AWAY, 0, 0)
+	_put32(out, at, link.last)
+	_put32(out, at+4, code)
+	for i in 0..len(why) { out[at+8+i] = why[i] }
+	return out
+}
+
+fn ping() -> [u8] {
+	let out: [u8] = array(FRAME+8, 0)
+	_frame(out, 0, 8, PING, 0, 0)
+	return out
+}
+
+// Writes the headers of a stream, which it opens if it is new; gives the bytes. `out` needs 11 for each header besides its text, 9 for
+// each 16384 of them, and 9 more; `streams` one more place.
+fn say_heads(link: [LinkState], streams: [LinkStream], id: long, heads: [str], last: bool, out: [u8]) -> int {
+	var i = _find(link[0], streams, id)
+	if i<0 {
+		_add(link, streams, id)
+		i = _find(link[0], streams, id)
+	}
+	let size = hpack.write(heads, out, FRAME)-FRAME
+	let most = link[0].most_frame
+	let parts = max(1, (size+most-1)/most)
+	// From the end, to make place for the starts of the frames after the first.
+	var p = parts-1
+	while p>=0 {
+		let from = p*most
+		let n = min(most, size-from)
+		let to = from+(p+1)*FRAME
+		if p>0 {
+			for k in 0..n { out[to+n-1-k] = out[FRAME+from+n-1-k] }
+		}
+		_frame(out, to-FRAME, n, p==0 ? HEADS : MORE_HEADS, (p==parts-1 ? HEADS_END : 0)|(p==0&&last ? LAST : 0), id)
+		p--
+	}
+	if last {
+		streams[i].said_all = true
+		if streams[i].heard_all { _remove(link, streams, i) }
+	}
+	return size+parts*FRAME
+}
+
+// Notes that a stream has more to say. False if it may not.
+fn say(link: [LinkState], streams: [LinkStream], id, size: long, last: bool) -> bool {
+	let i = _find(link[0], streams, id)
+	if i<0||streams[i].said_all||streams[i].ends { return false }
+	streams[i].waits += size
+	streams[i].ends = last
+	return true
+}
+
+fn waiting(link: LinkState, streams: [LinkStream], id: long) -> bool {
+	let i = _find(link, streams, id)
+	return i>=0&&(streams[i].waits>0||streams[i].ends)
+}
+
+// What may be sent now: the bytes that the host takes from each stream, and in `starts` 9 bytes to put before each. If all places
+// got used, the host asks again.
+fn cuts(link: [LinkState], streams: [LinkStream], out: [LinkCut], starts: [u8]) -> int {
+	var n = 0
+	var i = 0
+	while i<link[0].open {
+		var s = streams[i]
+		while n<len(out)&&(s.waits>0&&s.window>0&&link[0].window>0||s.waits==0&&s.ends) {
+			let size = min(min(s.waits, s.window), min(link[0].window, link[0].most_frame))
+			let part = s.waits==0 ? 0 : int(size)
+			s.waits -= part
+			s.window -= part
+			link[0].window -= part
+			let last = s.ends&&s.waits==0
+			_frame(starts, n*FRAME, part, DATA, last ? LAST : 0, s.id)
+			out[n] = LinkCut { id: s.id, size: part, last: last }
+			n++
+			if last {
+				s.ends = false
+				s.said_all = true
+			}
+		}
+		streams[i] = s
+		if s.said_all&&s.heard_all { _remove(link, streams, i) } else { i++ }
+		if n==len(out) { break }
+	}
+	return n
+}
+
+fn _nothing(used, said: int) -> LinkStep {
+	return LinkStep { id: 0, code: 0, start: 0, size: 0, used: used, said: said, event: Nothing, last: false, known: false }
+}
+
+fn _wrong(i, used, said: int) -> LinkStep {
+	return LinkStep { id: 0, code: i, start: 0, size: 0, used: used, said: said, event: Fault, last: false, known: false }
+}
+
+const _SPARE = 64 // the most that one frame makes us answer
+
+// Reads whole frames from `from` on, up to the first that the host has to know of.
+fn hear(link: [LinkState], streams: [LinkStream], d: [u8], from: int, out: [u8]) -> LinkStep {
+	var at = from
+	var said = 0
+	if !link[0].greeted {
+		for i in 0..min(len(d), len(HELLO)) {
+			if d[i]!=HELLO[i] { return _wrong(0, 0, 0) }
+		}
+		if len(d)<len(HELLO) { return _nothing(0, 0) }
+		link[0].greeted = true
+		at = len(HELLO)
+	}
+	while len(d)-at>=FRAME {
+		if len(out)-said<_SPARE {
+			var full = _nothing(at, said)
+			full.event = Said
+			return full
+		}
+		let size = d[at]<<16|d[at+1]<<8|int(d[at+2])
+		if size>LARGEST { return _wrong(1, at, said) }
+		if len(d)-at-FRAME<size { break }
+		let kind: int = d[at+3]
+		let flags: int = d[at+4]
+		let id = _get32(d, at+5)&WINDOW
+		let start = at+FRAME
+		if link[0].reading!=0&&(kind!=MORE_HEADS||id!=link[0].reading) { return _wrong(7, start+size, said) }
+		var step = _nothing(start+size, said)
+		if kind==DATA {
+			step = _data(link, streams, d, start, size, flags, id, out, said)
+		} else if kind==HEADS||kind==MORE_HEADS {
+			step = _heads(link, streams, d, start, size, kind, flags, id, said)
+			if step.event==Room {
+				step.used = at
+				return step
+			}
+		} else if kind==SETTINGS {
+			step = id==0 ? _settings(link, streams, d, start, size, flags, out, said) : _wrong(19, start+size, said)
+		} else {
+			step = _other(link, streams, d, start, size, kind, flags, id, out, said)
+		}
+		if step.event!=Nothing { return step }
+		said = step.said
+		at = start+size
+	}
+	return _nothing(at, said)
+}
+
+fn _data(link: [LinkState], streams: [LinkStream], d: [u8], from, whole, flags: int, id: long, out: [u8], before: int) -> LinkStep {
+	let used = from+whole
+	var said = before
+	if id==0 { return _wrong(8, used, said) }
+	var start = from
+	var size = whole
+	if (flags&PADDED)!=0 {
+		if whole==0||d[from]>=whole { return _wrong(9, used, said) }
+		start++
+		size = whole-1-d[from]
+	}
+	// The whole frame counts, also what fills it up.
+	link[0].taken += whole
+	if link[0].taken>=OUR_LINK/4 {
+		said = _allow(out, said, 0, link[0].taken)
+		link[0].taken = 0
+	}
+	let i = _find(link[0], streams, id)
+	if i<0||streams[i].heard_all {
+		if id>(link[0].client ? link[0].next : link[0].last) { return _wrong(10, used, said) }
+		return _nothing(used, said) // late, after the end of the stream
+	}
+	let last = (flags&LAST)!=0
+	streams[i].taken += whole
+	if streams[i].taken>=OUR_STREAM/4&&!last {
+		said = _allow(out, said, id, streams[i].taken)
+		streams[i].taken = 0
+	}
+	if last { _hear_all(link, streams, i) }
+	return LinkStep { id: id, code: 0, start: start, size: size, used: used, said: said, event: Data, last: last, known: true }
+}
+
+fn _heads(link: [LinkState], streams: [LinkStream], d: [u8], from, whole, kind, flags: int, id: long, said: int) -> LinkStep {
+	let used = from+whole
+	var start = from
+	var size = whole
+	if kind==HEADS {
+		if id==0 { return _wrong(11, used, said) }
+		var fill = 0
+		if (flags&PADDED)!=0 {
+			if size==0 { return _wrong(9, used, said) }
+			fill = d[start]
+			start++
+			size--
+		}
+		if (flags&RANKED)!=0 {
+			if size<5 { return _wrong(12, used, said) }
+			start += 5
+			size -= 5
+		}
+		if fill>size { return _wrong(9, used, said) }
+		size -= fill
+		if !link[0].client&&_find(link[0], streams, id)<0 {
+			if id%2==0||id<=link[0].last { return _wrong(13, used, said) }
+			if link[0].open==len(streams) {
+				var full = _nothing(used, said)
+				full.event = Room
+				return full
+			}
+			link[0].last = id
+			_add(link, streams, id)
+		}
+		link[0].heads = size
+		link[0].heads_last = (flags&LAST)!=0
+		link[0].reading = id
+	} else {
+		if link[0].reading==0 { return _wrong(14, used, said) }
+		link[0].heads += size
+		if link[0].heads>MOST_HEADS { return _wrong(15, used, said) }
+	}
+	let whole_now = (flags&HEADS_END)!=0
+	var step = LinkStep { id: id, code: 0, start: start, size: size, used: used, said: said, event: HeadsPart, last: false, known: false }
+	if whole_now {
+		link[0].reading = 0
+		let i = _find(link[0], streams, id)
+		step.event = Heads
+		step.known = i>=0
+		step.last = link[0].heads_last
+		if step.last { _hear_all(link, streams, i) }
+	}
+	return step
+}
+
+fn _settings(link: [LinkState], streams: [LinkStream], d: [u8], start, size, flags: int, out: [u8], said: int) -> LinkStep {
+	let used = start+size
+	if (flags&LAST)!=0 { return size==0 ? _nothing(used, said) : _wrong(2, used, said) }
+	if size%6!=0 { return _wrong(3, used, said) }
+	for k in 0..size/6 {
+		let at = start+k*6
+		let x = _get32(d, at+2)
+		let what = d[at]<<8|int(d[at+1])
+		if what==3 {
+			link[0].most_open = x
+		} else if what==4 {
+			if x>WINDOW { return _wrong(4, used, said) }
+			let more = x-link[0].first_window
+			link[0].first_window = x
+			for i in 0..link[0].open { streams[i].window += more }
+		} else if what==5 {
+			if x<16384||x>16777215 { return _wrong(5, used, said) }
+			link[0].most_frame = int(x)
+		} else if what==2&&x>1 { return _wrong(6, used, said) }
+	}
+	return _nothing(used, _frame(out, said, 0, SETTINGS, LAST, 0))
+}
+
+fn _other(link: [LinkState], streams: [LinkStream], d: [u8], start, size, kind, flags: int, id: long, out: [u8], said: int) -> LinkStep {
+	let used = start+size
+	var step = _nothing(used, said)
+	step.id = id
+	if kind==RANK {
+		if size!=5 { return _wrong(17, used, said) }
+	} else if kind==RESET {
+		if size!=4||id==0 { return _wrong(18, used, said) }
+		let i = _find(link[0], streams, id)
+		if i>=0 {
+			_remove(link, streams, i)
+			step.event = Reset
+			step.code = _get32(d, start)
+		}
+	} else if kind==PUSH {
+		return _wrong(20, used, said)
+	} else if kind==PING {
+		if size!=8||id!=0 { return _wrong(21, used, said) }
+		if (flags&LAST)==0 {
+			let to = _frame(out, said, 8, PING, LAST, 0)
+			for i in 0..8 { out[to+i] = d[start+i] }
+			step.said = to+8
+		}
+	} else if kind==AWAY {
+		if size<8 { return _wrong(22, used, said) }
+		link[0].leaving = true
+		step.event = Away
+		step.id = _get32(d, start)&WINDOW
+		step.code = _get32(d, start+4)
+		step.start = start+8
+		step.size = size-8
+	} else if kind==MORE_WINDOW {
+		if size!=4 { return _wrong(23, used, said) }
+		let more = _get32(d, start)&WINDOW
+		if more==0 { return _wrong(24, used, said) }
+		if id==0 {
+			link[0].window += more
+			if link[0].window>WINDOW { return _wrong(25, used, said) }
+		} else {
+			let i = _find(link[0], streams, id)
+			if i>=0 {
+				streams[i].window += more
+				if streams[i].window>WINDOW {
+					step.said = reset(link, streams, id, 3, out, said)
+					step.event = Reset
+					step.code = 3
+				}
+			}
+		}
+	}
+	return step // other kinds have no meaning for us
+}
+
+test "a client and a server" {
+	let none_yet = LinkStream { id: 0, window: 0, taken: 0, waits: 0, ends: false, said_all: false, heard_all: false }
+	let a = [start(true)]
+	let b = [start(false)]
+	let ours = array(4, none_yet)
+	let theirs: [LinkStream] = array(1, none_yet)
+	let out: [u8] = array(1000, 0)
+	var step = hear(b, theirs, hello(true), 0, out)
+	assert step.event==Nothing&&step.used==24+33+13&&step.said==9&&b[0].window==OUR_LINK&&b[0].first_window==OUR_STREAM
+	assert hear(a, ours, hello(false), 0, out).said==9&&a[0].first_window==OUR_STREAM
+	let n = say_heads(a, ours, 1, [":method", "POST"], false, out)
+	let d = out[..n]
+	step = hear(b, theirs, d, 0, array(100, 0))
+	assert step.event==Heads&&step.id==1&&step.known&&!step.last&&step.size==1&&b[0].open==1
+	say_heads(a, ours, 3, [":method", "POST"], false, out)
+	step = hear(b, theirs, out[..n], 0, array(100, 0))
+	assert step.event==Room&&step.used==0
+	assert say(a, ours, 1, 40000, true)&&waiting(a[0], ours, 1)&&!say(a, ours, 1, 1, false)
+	let parts = array(8, LinkCut { id: 0, size: 0, last: false })
+	assert cuts(a, ours, parts, out)==3&&parts[2].size==40000-2*LARGEST&&parts[2].last&&!parts[1].last&&!waiting(a[0], ours, 1)
+	assert fault(22)=="bad GOAWAY"&&fault_code(22)==6
+	out[3] = DATA
+	assert hear(b, theirs, [0, 0, 0, 5, 0, 0, 0, 0, 0], 0, array(100, 0)).code==20
+}

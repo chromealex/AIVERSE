@@ -1,0 +1,452 @@
+use encoding
+use worlds
+use recordings
+use replays
+use snapshots
+use defs
+use types
+use maths
+use bodies
+use shapes
+use joints
+use hulls
+use meshes
+use height_fields
+use compounds
+use probes
+use live
+
+fn body(s: probes.Scene, kind: int, p: vec3, q: types.Quat) -> types.BodyId {
+	let d = defs.default_body_def()
+	d.type = kind
+	d.position = p
+	d.rotation = q
+	let b = bodies.create_body(s.world, d)
+	push(s.bodies, b)
+	return b
+}
+fn shape(s: probes.Scene, b: types.BodyId, kind: int) {
+	let d = defs.default_shape_def()
+	d.enable_contact_events = true
+	d.enable_hit_events = true
+	d.enable_sensor_events = true
+	d.base_material.friction = probes.rnd(0.1, 0.9)
+	d.base_material.restitution = probes.rnd(0.0, 0.5)
+	d.base_material.rolling_resistance = probes.rnd(0.0, 0.1)
+	if kind==0 {
+		push(s.shapes, shapes.create_sphere_shape(s.world, b, d, types.Sphere { center: vec3(0.0, 0.0, 0.0), radius: probes.rnd(0.2, 0.6) }))
+	} else if kind==1 {
+		push(s.shapes, shapes.create_capsule_shape(s.world, b, d, types.Capsule { center1: vec3(0.0, -0.4, 0.0), center2: vec3(0.0, 0.4, 0.0), radius: probes.rnd(0.2, 0.4) }))
+	} else if kind==2 {
+		let x = probes.rnd(0.2, 0.6)
+		let y = probes.rnd(0.2, 0.6)
+		let z = probes.rnd(0.2, 0.6)
+		push(s.shapes, shapes.create_hull_shape(s.world, b, d, hulls.make_box_hull(x, y, z)))
+	} else {
+		push(s.shapes, shapes.create_hull_shape(s.world, b, d, s.hulls[kind-3]))
+	}
+}
+fn ground(s: probes.Scene) {
+	let b = body(s, 0, vec3(0.0, -1.0, 0.0), maths.QUAT_IDENTITY)
+	shapes.create_hull_shape(s.world, b, defs.default_shape_def(), hulls.make_box_hull(30.0, 1.0, 30.0))
+}
+fn pile(s: probes.Scene, n: int, kinds: int, wide: f32, high: f32) {
+	for _i in 0..n {
+		let x = probes.rnd(-wide, wide)
+		let y = probes.rnd(1.0, high)
+		let z = probes.rnd(-wide, wide)
+		let q = probes.qr()
+		let b = body(s, 2, vec3(x, y, z), q)
+		shape(s, b, int(probes.rnd(0.0, f32(kinds)-0.01)))
+	}
+}
+
+fn build(scene: int, seed: int) -> probes.Scene {
+	probes.R.s = long(seed)
+	let def = worlds.default_world_def()
+	def.world_id = 1
+	def.create_debug_shape = _s => probes.next_shape()
+	let s = probes.Scene { world: worlds.create_world(def), bodies: [], joints: [], hulls: [], shapes: [] }
+	push(s.hulls, hulls.create_cylinder(1.0, 0.4, 0.0, 12))
+	push(s.hulls, hulls.create_cone(1.0, 0.5, 0.2, 10))
+	push(s.hulls, hulls.create_rock(0.5))
+	let ident = vec3(1.0, 1.0, 1.0)
+	if scene==0 {
+		ground(s)
+		let b = body(s, 2, vec3(0.0, 3.0, 0.0), probes.qr())
+		shape(s, b, 2)
+	} else if scene<=6 {
+		// one kind of shape each
+		ground(s)
+		for _i in 0..12 {
+			let x = probes.rnd(-1.5, 1.5)
+			let y = probes.rnd(1.0, 8.0)
+			let z = probes.rnd(-1.5, 1.5)
+			let q = probes.qr()
+			let b = body(s, 2, vec3(x, y, z), q)
+			shape(s, b, scene-1)
+		}
+	} else if scene==7 {
+		ground(s)
+		pile(s, 60, 6, 2.0, 14.0)
+	} else if scene==8 {
+		// pyramid
+		ground(s)
+		for i in 0..8 {
+			for j in i..8 {
+				let b = body(s, 2, vec3((0.5*f32(i)+f32(j-i)-4.0)*1.05, 0.5+1.05*f32(i), 0.0), maths.QUAT_IDENTITY)
+				shapes.create_hull_shape(s.world, b, defs.default_shape_def(), hulls.make_box_hull(0.5, 0.5, 0.5))
+			}
+		}
+	} else if scene<=11 {
+		let mesh = scene==9 ? meshes.create_grid_mesh(20, 20, 1.0, 1, true) : (scene==10 ? meshes.create_wave_mesh(24, 24, 1.0, 0.6, 0.1, 0.07) : meshes.create_torus_mesh(16, 20, 4.0, 1.5))
+		let b = body(s, 0, vec3(0.0, 0.0, 0.0), maths.QUAT_IDENTITY)
+		shapes.create_mesh_shape(s.world, b, defs.default_shape_def(), mesh, ident)
+		pile(s, 30, 6, 4.0, 10.0)
+	} else if scene==12 {
+		let hf = height_fields.create_wave(24, 24, vec3(1.0, 1.0, 1.0), 0.1, 0.07, false)
+		let b = body(s, 0, vec3(-12.0, 0.0, -12.0), maths.QUAT_IDENTITY)
+		shapes.create_height_field_shape(s.world, b, defs.default_shape_def(), hf)
+		pile(s, 30, 6, 4.0, 10.0)
+	} else if scene==13 {
+		// bullets into a thin wall
+		ground(s)
+		let w = body(s, 0, vec3(5.0, 2.0, 0.0), maths.QUAT_IDENTITY)
+		shapes.create_hull_shape(s.world, w, defs.default_shape_def(), hulls.make_box_hull(0.05, 3.0, 5.0))
+		for i in 0..10 {
+			let y = probes.rnd(0.5, 4.0)
+			let z = probes.rnd(-3.0, 3.0)
+			let d = defs.default_body_def()
+			d.type = 2
+			d.position = vec3(-5.0, y, z)
+			d.linear_velocity = vec3(probes.rnd(50.0, 300.0), 0.0, 0.0)
+			d.is_bullet = i%2==0
+			let b = bodies.create_body(s.world, d)
+			push(s.bodies, b)
+			shape(s, b, i%6)
+		}
+		pile(s, 10, 6, 2.0, 6.0)
+	} else if scene==25 {
+		// parts of one compound
+		let cd = types.new_compound_def()
+		let m = defs.default_surface_material()
+		for i in 0..8 {
+			let p = vec3(f32(i)*2.0-8.0, 0.0, -4.0)
+			push(cd.hulls, types.CompoundHullDef { hull: hulls.make_box_hull(1.0, probes.rnd(0.2, 1.0), 4.0), transform: types.Transform { p, q: maths.QUAT_IDENTITY }, material: m })
+			push(cd.spheres, types.CompoundSphereDef { sphere: types.Sphere { center: vec3(f32(i)*2.0-8.0, 0.0, 3.0), radius: 1.0 }, material: m })
+			push(cd.capsules, types.CompoundCapsuleDef { capsule: types.Capsule { center1: vec3(f32(i)*2.0-8.0, 0.0, 5.0), center2: vec3(f32(i)*2.0-7.0, 0.5, 8.0), radius: 0.8 }, material: m })
+		}
+		push(cd.meshes, types.CompoundMeshDef { mesh_data: meshes.create_wave_mesh(16, 16, 1.0, 0.6, 0.1, 0.07), transform: types.Transform { p: vec3(0.0, -1.5, 0.0), q: maths.QUAT_IDENTITY }, scale: ident, materials: [m], material_count: 1 })
+		cd.hull_count = 8
+		cd.sphere_count = 8
+		cd.capsule_count = 8
+		cd.mesh_count = 1
+		let b = body(s, 0, vec3(0.0, 0.0, 0.0), maths.QUAT_IDENTITY)
+		push(s.shapes, shapes.create_baked_compound_shape(s.world, b, defs.default_shape_def(), compounds.create_compound(cd)))
+		pile(s, 40, 6, 5.0, 10.0)
+	} else if scene==26 {
+		// moving meshes, some of them collide with each other
+		ground(s)
+		for i in 0..6 {
+			let b = body(s, 2, vec3(f32(i%3)*3.0, 2.0+2.0*f32(i), 0.0), probes.qr())
+			let d = defs.default_shape_def()
+			let mesh = i%2==0 ? meshes.create_box_mesh(vec3(0.0, 0.0, 0.0), vec3(0.8, 0.5, 0.6), true) : meshes.create_torus_mesh(12, 8, 1.0, 0.4)
+			let id = shapes.create_mesh_shape(s.world, b, d, mesh, ident)
+			shapes.shape_enable_mesh_pairs(s.world, id, true)
+			push(s.shapes, id)
+			bodies.body_set_mass_data(s.world, b, types.MassData { mass: 500.0, center: vec3(0.0, 0.0, 0.0), inertia: types.Matrix3 { cx: vec3(80.0, 0.0, 0.0), cy: vec3(0.0, 90.0, 0.0), cz: vec3(0.0, 0.0, 100.0) } })
+		}
+		pile(s, 10, 6, 2.0, 12.0)
+	} else if scene==27 {
+		// many bodies on one: more contacts than colours
+		ground(s)
+		let b = body(s, 2, vec3(0.0, 0.5, 0.0), maths.QUAT_IDENTITY)
+		shapes.create_hull_shape(s.world, b, defs.default_shape_def(), hulls.make_box_hull(8.0, 0.5, 8.0))
+		pile(s, 120, 6, 6.0, 8.0)
+	} else if scene==28 {
+		// a kinematic plate that turns
+		let d = defs.default_body_def()
+		d.type = 1
+		d.angular_velocity = vec3(0.1, 1.0, 0.0)
+		let b = bodies.create_body(s.world, d)
+		push(s.bodies, b)
+		shapes.create_hull_shape(s.world, b, defs.default_shape_def(), hulls.make_box_hull(6.0, 0.3, 6.0))
+		pile(s, 40, 6, 4.0, 10.0)
+	} else {
+		build_joints(s, scene-14)
+	}
+	return s
+}
+
+fn build_joints(s: probes.Scene, kind: int) {
+	ground(s)
+	var last = body(s, 0, vec3(0.0, 8.0, 0.0), maths.QUAT_IDENTITY)
+	for i in 0..6 {
+		let b = body(s, 2, vec3(1.0+f32(i), 8.0, 0.0), maths.QUAT_IDENTITY)
+		shape(s, b, 2)
+		var base = joints.default_joint_def()
+		base.body_id_a = last
+		base.body_id_b = b
+		base.local_frame_a = types.Transform { p: vec3(0.5, 0.0, 0.0), q: probes.qr() }
+		base.local_frame_b = types.Transform { p: vec3(-0.5, 0.0, 0.0), q: base.local_frame_a.q }
+		let on = i%2==0
+		if kind==0 {
+			var d = joints.default_distance_joint_def()
+			d.base = base
+			d.length = 0.5
+			d.enable_spring = on
+			d.hertz = 2.0
+			d.damping_ratio = 0.5
+			d.enable_limit = on
+			d.min_length = 0.2
+			d.max_length = 0.8
+			d.enable_motor = i==3
+			d.max_motor_force = 10.0
+			d.motor_speed = 1.0
+			push(s.joints, joints.create_distance_joint(s.world, d))
+		} else if kind==1 {
+			var d = joints.default_motor_joint_def()
+			d.base = base
+			d.linear_velocity = vec3(0.1, 0.2, 0.0)
+			d.max_velocity_force = 500.0
+			d.angular_velocity = vec3(0.0, 1.0, 0.0)
+			d.max_velocity_torque = 300.0
+			d.linear_hertz = 3.0
+			d.linear_damping_ratio = 0.7
+			d.max_spring_force = 50000.0
+			d.angular_hertz = 2.0
+			d.angular_damping_ratio = 0.7
+			d.max_spring_torque = 50000.0
+			push(s.joints, joints.create_motor_joint(s.world, d))
+		} else if kind==2 {
+			var d = joints.default_mover_joint_def()
+			d.base = base
+			d.linear_velocity = vec3(1.0, 0.0, 0.5)
+			d.max_force = 1000.0
+			push(s.joints, joints.create_mover_joint(s.world, d))
+		} else if kind==3 {
+			var d = joints.default_pogo_joint_def()
+			d.base = base
+			d.normal = vec3(0.0, 1.0, 0.0)
+			d.hertz = 5.0
+			d.damping_ratio = 0.8
+			d.rest_length = 1.0
+			d.max_tension_force = 1000.0
+			d.max_compression_force = 50000.0
+			push(s.joints, joints.create_pogo_joint(s.world, d))
+		} else if kind==4 {
+			var d = joints.default_filter_joint_def()
+			d.base = base
+			push(s.joints, joints.create_filter_joint(s.world, d))
+		} else if kind==5 {
+			var d = joints.default_parallel_joint_def()
+			d.base = base
+			d.hertz = 3.0
+			d.damping_ratio = 0.5
+			d.max_torque = 5000.0
+			push(s.joints, joints.create_parallel_joint(s.world, d))
+		} else if kind==6 {
+			var d = joints.default_prismatic_joint_def()
+			d.base = base
+			d.enable_spring = on
+			d.hertz = 2.0
+			d.damping_ratio = 0.5
+			d.enable_limit = true
+			d.lower_translation = -0.5
+			d.upper_translation = 0.7
+			d.enable_motor = i%3==0
+			d.max_motor_force = 100.0
+			d.motor_speed = 1.0
+			push(s.joints, joints.create_prismatic_joint(s.world, d))
+		} else if kind==7 {
+			var d = joints.default_revolute_joint_def()
+			d.base = base
+			d.enable_spring = on
+			d.target_angle = 0.3
+			d.hertz = 2.0
+			d.damping_ratio = 0.5
+			d.enable_limit = true
+			d.lower_angle = -0.5
+			d.upper_angle = 0.7
+			d.enable_motor = i%3==0
+			d.max_motor_torque = 100.0
+			d.motor_speed = 1.0
+			push(s.joints, joints.create_revolute_joint(s.world, d))
+		} else if kind==8 {
+			var d = joints.default_spherical_joint_def()
+			d.base = base
+			d.enable_spring = on
+			d.hertz = 2.0
+			d.damping_ratio = 0.5
+			d.target_rotation = probes.qr()
+			d.enable_cone_limit = true
+			d.cone_angle = 0.6
+			d.enable_twist_limit = true
+			d.lower_twist_angle = -0.3
+			d.upper_twist_angle = 0.4
+			d.enable_motor = i%3==0
+			d.max_motor_torque = 100.0
+			d.motor_velocity = vec3(1.0, 0.5, 0.0)
+			push(s.joints, joints.create_spherical_joint(s.world, d))
+		} else if kind==9 {
+			var d = joints.default_weld_joint_def()
+			d.base = base
+			d.linear_hertz = on ? 5.0 : 0.0
+			d.angular_hertz = i%3==0 ? 4.0 : 0.0
+			d.linear_damping_ratio = 0.5
+			d.angular_damping_ratio = 0.5
+			push(s.joints, joints.create_weld_joint(s.world, d))
+		} else {
+			var d = joints.default_wheel_joint_def()
+			d.base = base
+			d.enable_suspension_spring = true
+			d.suspension_hertz = 3.0
+			d.suspension_damping_ratio = 0.7
+			d.enable_suspension_limit = true
+			d.lower_suspension_limit = -0.2
+			d.upper_suspension_limit = 0.3
+			d.enable_spin_motor = on
+			d.max_spin_torque = 200.0
+			d.spin_speed = 3.0
+			d.enable_steering = i%3==0
+			d.steering_hertz = 3.0
+			d.steering_damping_ratio = 0.7
+			d.target_steering_angle = 0.3
+			d.max_steering_torque = 1000.0
+			d.enable_steering_limit = i%3==1
+			push(s.joints, joints.create_wheel_joint(s.world, d))
+		}
+		last = b
+	}
+	pile(s, 10, 6, 3.0, 14.0)
+}
+
+fn state(s: probes.Scene, show: bool) -> u64 {
+	let k = probes.Hash { h: 14695981039346656037 }
+	for i in 0..len(s.bodies) {
+		let b = s.bodies[i]
+		let p = bodies.body_get_position(s.world, b)
+		let q = bodies.body_get_rotation(s.world, b)
+		let v = bodies.body_get_linear_velocity(s.world, b)
+		let w = bodies.body_get_angular_velocity(s.world, b)
+		let awake = bodies.body_is_awake(s.world, b)
+		for x in [p.x, p.y, p.z, q.v.x, q.v.y, q.v.z, q.s, v.x, v.y, v.z, w.x, w.y, w.z] { probes.number(k, x) }
+		probes.whole(k, awake ? 1 : 0)
+		if show { print($"  {i} {f64(p.x)} {f64(p.y)} {f64(p.z)} v {f64(v.x)} {f64(v.y)} {f64(v.z)} w {f64(w.x)} {f64(w.y)} {f64(w.z)} {awake ? 1 : 0}") }
+	}
+	return k.h
+}
+
+fn main() {
+	// scene seed steps show_from
+	let a = args()
+	let scene = int(a[0])
+	let steps = int(a[2])
+	let show = int(a[3])
+	let mode = len(a)>4 ? int(a[4]) : 0
+	let ops = mode!=0
+	let s = build(scene, int(a[1]))
+	let l = live.new_live(scene>=14&&scene<=24 ? scene-14 : -1)
+	probes.R.scene = scene
+	// mode 6: as 4, but without the callbacks, which a recording does not hold
+	probes.R.quiet = mode==6
+	if mode!=6 {
+		worlds.world_set_pre_solve_callback(s.world, (a, b, _p, n) => live.holds(a, b, n))
+		worlds.world_set_custom_filter_callback(s.world, (a, b) => live.seen_pair(a, b))
+	}
+	print($"start {state(s, show==0)}")
+	// mode 3: the world is saved and loaded every 7 steps. mode 4: all is recorded and played again.
+	let recording = recordings.create_recording()
+	var hashes: [u64] = [recordings.hash_world_state(s.world)]
+	if mode==4||mode==6 { worlds.world_start_recording(s.world, recording) }
+	// mode 5: the recording begins in the middle and is a second one
+	let begin = mode==5 ? steps/3 : 0
+	for i in 0..steps {
+		if mode==5&&i==2 { worlds.world_start_recording(s.world, recording) }
+		if mode==5&&i==begin {
+			worlds.world_stop_recording(s.world)
+			hashes = [recordings.hash_world_state(s.world)]
+			probes.R.saves = []
+			worlds.world_start_recording(s.world, recording)
+		}
+		probes.R.trace = (mode==2||mode==7)&&i+1>=show
+		if mode==3&&i%7==3 {
+			let store = types.new_geometry_store()
+			let bytes = snapshots.save_world(s.world, store)
+			if let e = snapshots.load_world(s.world, bytes, store) { print(e) }
+		}
+		if ops { live.act(s, l) }
+		worlds.world_step(s.world, 1.0/60.0, 4)
+		var h = state(s, mode!=2&&mode!=7&&i+1>=show)
+		if mode==7 { h = h^live.drawn(s, l)*3 }
+		if ops { h = h^live.look(s, l)^recordings.hash_world_state(s.world) }
+		push(hashes, recordings.hash_world_state(s.world))
+		if mode>=4&&mode<7 { push(probes.R.saves, image_of(s.world)) }
+		print($"{i+1} {h}")
+	}
+	if mode>=4&&mode<7 {
+		worlds.world_stop_recording(s.world)
+		match replays.create_player(recordings.recording_get_data(recording), 1) {
+			ok(p) => { play_again(p, recordings.recording_get_data(recording), hashes, steps-begin) }
+			err(e) => { print(e) }
+		}
+	}
+}
+
+// The events of the last step are no part of what is saved
+fn image_of(w: types.World) -> [u8] {
+	for b in w.bodies { b.body_move_index = types.NULL_INDEX }
+	// asking for a torque writes two axes down, the next step finds them anew
+	for i in 0..len(w.joints) { if w.joints[i].joint_id==i { joints.joint_get_constraint_torque(w, types.JointId { index1: i+1, world0: 0, generation: w.joints[i].generation }) } }
+	return snapshots.save_world(w, types.new_geometry_store())
+}
+
+fn check_frame(p: replays.Player, hashes: [u64], what: str) {
+	let f = replays.player_get_frame(p)
+	if f>0 {
+		// every number of the world, not only the poses
+		let a = probes.R.saves[f-1]
+		let b = image_of(p.world)
+		var n = abs(len(a)-len(b))
+		for i in 0..min(len(a), len(b)) { if a[i]!=b[i] { n += 1 } }
+		if n>0 { print($"{what} {f} other bytes {n} of {len(a)}") }
+	}
+	if replays.player_has_diverged(p)||len(replays.player_get_trouble(p))>0||recordings.hash_world_state(p.world)!=hashes[f] { print($"{what} {f}: {replays.player_get_trouble(p)} diverged {replays.player_get_diverge_frame(p)}") }
+}
+
+fn play_again(p: replays.Player, data: [u8], hashes: [u64], steps: int) {
+	if !probes.R.quiet {
+		worlds.world_set_pre_solve_callback(p.world, (a, b, _p, n) => live.holds(a, b, n))
+		worlds.world_set_custom_filter_callback(p.world, (a, b) => live.seen_pair(a, b))
+	}
+	while replays.player_step_frame(p) { check_frame(p, hashes, "play") }
+	if replays.player_get_frame(p)!=steps||replays.player_get_frame_count(p)!=steps { print($"frames {replays.player_get_frame(p)}") }
+	for f in [steps/2, steps/3, steps-1, 5, 20, 0, steps] {
+		replays.player_seek_frame(p, f)
+		if replays.player_get_frame(p)!=f { print($"seek {f} gives {replays.player_get_frame(p)}") }
+		check_frame(p, hashes, "seek")
+	}
+	if steps>99 {
+		// cut and changed data gives an error, never a stop
+		let whole = data
+		for i in 0..40 {
+			var cut = whole[0..len(whole)*i/40]
+			if let q = replays.create_player(cut, 1) { print($"cut {i} is taken") }
+			if i<16 {
+				cut = copy(whole)
+				cut[i] = (cut[i]^64)&255
+				if let q = replays.create_player(cut, 1) { print($"changed {i} is taken") }
+			}
+		}
+		if !replays.validate_replay(whole, 1)&&probes.R.quiet { print("not valid") }
+		// few keyframes with little room for them
+		replays.player_set_keyframe_policy(p, 60000, 7)
+		for f in [steps, 3, steps/2, steps/2-1, 9, steps-2, 1] {
+			replays.player_seek_frame(p, f)
+			check_frame(p, hashes, "tight seek")
+		}
+	}
+	replays.player_restart(p)
+	for _i in 0..steps*2 { replays.player_sub_step_frame(p) }
+	check_frame(p, hashes, "sub steps")
+}

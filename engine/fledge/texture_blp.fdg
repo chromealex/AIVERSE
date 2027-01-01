@@ -1,0 +1,487 @@
+// Textures of Warcraft III and World of Warcraft (.blp), the largest level only: BLP1 with a JPEG of four components (blue,
+// green, red, alpha, without a change of colour, which `image` of the standard library does not read) or a palette; BLP2 with
+// a palette, blocks of DXT or plain pixels. Nothing outside the file is read.
+
+use math
+use texture_blocks as blocks
+
+const MOST_PIXELS = 67108864
+
+struct Picture {
+	width: int
+	height: int
+	rgba: [u8]
+}
+
+// --- JPEG: baseline with 1 to 4 components of any sampling
+
+struct Codes {
+	values: [int]
+	last: [int] // the highest code of each length, -1 for none
+	first: [int] // the lowest one
+	start: [int] // where the values of a length begin
+	known: bool
+}
+
+struct Part {
+	id: int
+	across: int // sampling
+	down: int
+	scale: int // number of the table of factors
+	dc: int
+	ac: int
+	before: int // the DC value before
+	wide: int // blocks in a row
+	pixels: [u8]
+}
+
+struct Jpeg {
+	data: [u8]
+	at: int
+	width: int
+	height: int
+	parts: [Part]
+	scales: [[int]]
+	dc: [Codes]
+	ac: [Codes]
+	most_across: int
+	most_down: int
+	units_wide: int
+	units_high: int
+	restart: int
+	bits: int // the byte that is being read
+	left: int // bits of it
+	ended: bool // a marker or the end of the data
+	beyond: int // bytes asked for after that
+	bad: bool
+	scanned: bool
+	block: [f32]
+	rows: [f32]
+	waves: [f32]
+}
+
+let ZIGZAG: [int] = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
+	28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63]
+
+fn _codes() -> Codes {
+	return Codes { values: array(256, 0), last: array(17, -1), first: array(17, 0), start: array(17, 0), known: false }
+}
+
+fn _waves() -> [f32] {
+	let out: [f32] = []
+	for x in 0..8 {
+		for u in 0..8 {
+			let least: f32 = u==0 ? 0.70710677 : 1.0
+			push(out, least*math.cos(f32(2*x+1)*f32(u)*3.1415927/16.0))
+		}
+	}
+	return out
+}
+
+fn _two(d: [u8], at: int) -> int {
+	return d[at]<<8|d[at+1]
+}
+
+fn _read_scales(j: Jpeg, from, end: int) -> bool {
+	var i = from
+	while i<end {
+		let wide = j.data[i]>>4!=0
+		let table = j.data[i]&15
+		i++
+		if table>3||i+(wide ? 128 : 64)>end { return false }
+		for k in 0..64 {
+			j.scales[table][k] = wide ? _two(j.data, i) : int(j.data[i])
+			i += wide ? 2 : 1
+		}
+	}
+	return true
+}
+
+fn _read_codes(j: Jpeg, from, end: int) -> bool {
+	var i = from
+	while i+17<=end {
+		let kind = j.data[i]>>4
+		let table = j.data[i]&15
+		if kind>1||table>3 { return false }
+		var total = 0
+		for n in 1..17 { total += j.data[i+n] }
+		if total>256||i+17+total>end { return false }
+		let codes = kind==1 ? j.ac[table] : j.dc[table]
+		for k in 0..total { codes.values[k] = j.data[i+17+k] }
+		var code = 0
+		var k = 0
+		for n in 1..17 {
+			let count = j.data[i+n]
+			codes.start[n] = k
+			codes.first[n] = code
+			code += count
+			k += count
+			codes.last[n] = count>0 ? code-1 : -1
+			code = code<<1
+		}
+		codes.known = true
+		i += 17+total
+	}
+	return true
+}
+
+fn _read_frame(j: Jpeg, from, end: int) -> bool {
+	if end-from<6||j.data[from]!=8 { return false }
+	j.height = _two(j.data, from+1)
+	j.width = _two(j.data, from+3)
+	let count = j.data[from+5]
+	if j.width==0||j.height==0||count<1||count>4||end-from<6+count*3||long(j.width)*long(j.height)>MOST_PIXELS { return false }
+	j.most_across = 1
+	j.most_down = 1
+	j.parts = []
+	for c in 0..count {
+		let at = from+6+c*3
+		let p = Part {
+			id: j.data[at], across: j.data[at+1]>>4, down: j.data[at+1]&15, scale: j.data[at+2], dc: 0, ac: 0, before: 0,
+			wide: 0, pixels: []
+		}
+		if p.across<1||p.across>4||p.down<1||p.down>4||p.scale>3 { return false }
+		j.most_across = max(j.most_across, p.across)
+		j.most_down = max(j.most_down, p.down)
+		push(j.parts, p)
+	}
+	j.units_wide = (j.width+8*j.most_across-1)/(8*j.most_across)
+	j.units_high = (j.height+8*j.most_down-1)/(8*j.most_down)
+	for p in j.parts {
+		p.wide = j.units_wide*p.across
+		p.pixels = array(p.wide*8*j.units_high*p.down*8, 0)
+	}
+	return true
+}
+
+// The next byte of the scan, 0 after a marker or the end.
+fn _next(j: Jpeg) -> int {
+	if !j.ended&&j.at<len(j.data) {
+		let b = int(j.data[j.at])
+		if b!=0xFF {
+			j.at += 1
+			return b
+		}
+		if j.at+1>=len(j.data)||j.data[j.at+1]==0 {
+			j.at += 2
+			return b
+		}
+	}
+	j.ended = true
+	j.beyond += 1
+	return 0
+}
+
+fn _bit(j: Jpeg) -> int {
+	if j.left==0 {
+		j.bits = _next(j)
+		j.left = 8
+	}
+	j.left -= 1
+	return j.bits>>j.left&1
+}
+
+fn _number(j: Jpeg, size: int) -> int {
+	if size==0 { return 0 }
+	var v = 0
+	for i in 0..size { v = v<<1|_bit(j) }
+	return v<1<<(size-1) ? v-(1<<size)+1 : v
+}
+
+fn _value(j: Jpeg, codes: Codes) -> int {
+	var code = 0
+	for n in 1..17 {
+		code = code<<1|_bit(j)
+		if code<=codes.last[n] {
+			let i = codes.start[n]+code-codes.first[n]
+			return i>=0&&i<256 ? codes.values[i] : 0
+		}
+	}
+	j.bad = true
+	return 0
+}
+
+fn _read_block(j: Jpeg, p: Part, bx, by: int) -> bool {
+	let c = j.block
+	for i in 0..64 { c[i] = 0.0 }
+	let scale = j.scales[p.scale]
+	let size = _value(j, j.dc[p.dc])
+	if size>16 { return false }
+	unchecked { p.before += _number(j, size) }
+	c[0] = f32(unchecked(p.before*scale[0]))
+	let ac = j.ac[p.ac]
+	var k = 1
+	while k<64 {
+		let v = _value(j, ac)
+		let zeros = v>>4
+		if (v&15)==0 {
+			if zeros!=15 { break }
+			k += 16
+			continue
+		}
+		k += zeros
+		if k>63 { return false }
+		c[ZIGZAG[k]] = f32(_number(j, v&15)*scale[k])
+		k++
+	}
+	_unwave(j, p.pixels, (by*p.wide*8+bx)*8, p.wide*8)
+	return !j.bad
+}
+
+fn _unwave(j: Jpeg, out: [u8], at, stride: int) {
+	let c = j.block
+	let w = j.waves
+	let r = j.rows
+	for y in 0..8 {
+		for x in 0..8 {
+			var s: f32 = 0.0
+			for u in 0..8 { s += c[y*8+u]*w[x*8+u] }
+			r[y*8+x] = s
+		}
+	}
+	for x in 0..8 {
+		for y in 0..8 {
+			var s: f32 = 0.0
+			for v in 0..8 { s += r[v*8+x]*w[y*8+v] }
+			let shade = s*0.25+128.0
+			out[at+y*stride+x] = shade<=0.0 ? 0 : shade>=255.0 ? 255 : int(math.round(f64(shade)))
+		}
+	}
+}
+
+fn _is_restart(b: int) -> bool {
+	return b>=0xD0&&b<=0xD7
+}
+
+fn _skip_to(j: Jpeg, restart: bool) {
+	let d = j.data
+	while j.at+1<len(d) {
+		let next = int(d[j.at+1])
+		if d[j.at]==0xFF&&(restart ? _is_restart(next) : next!=0&&!_is_restart(next)) { return }
+		j.at += 1
+	}
+}
+
+fn _read_scan(j: Jpeg, from, end: int) -> bool {
+	if end-from<1 { return false }
+	let count = j.data[from]
+	if count<1||count>len(j.parts)||end-from<4+count*2 { return false }
+	let parts: [Part] = []
+	for i in 0..count {
+		let id = j.data[from+1+i*2]
+		let tables = j.data[from+2+i*2]
+		// Of several with one name, the last.
+		let same = filter(j.parts, p => p.id==id)
+		if len(same)==0 { return false }
+		let p = same[len(same)-1]
+		p.dc = tables>>4
+		p.ac = tables&15
+		if p.dc>3||p.ac>3||!j.dc[p.dc].known||!j.ac[p.ac].known { return false }
+		p.before = 0
+		push(parts, p)
+	}
+	j.left = 0
+	j.ended = false
+	j.beyond = 0
+	let one = parts[0]
+	let wide = count>1 ? j.units_wide : (j.width*one.across/j.most_across+7)/8
+	let high = count>1 ? j.units_high : (j.height*one.down/j.most_down+7)/8
+	var since = 0
+	for y in 0..high {
+		for x in 0..wide {
+			if j.restart>0&&since>=j.restart {
+				since = 0
+				j.left = 0
+				_skip_to(j, true)
+				if j.at+1<len(j.data) { j.at += 2 }
+				j.ended = false
+				for p in parts { p.before = 0 }
+			}
+			if count==1 {
+				if !_read_block(j, one, x, y)||j.beyond>64 { return false }
+			} else {
+				for p in parts {
+					for v in 0..p.down {
+						for h in 0..p.across {
+							if !_read_block(j, p, x*p.across+h, y*p.down+v)||j.beyond>64 { return false }
+						}
+					}
+				}
+			}
+			since++
+		}
+	}
+	_skip_to(j, false)
+	j.scanned = true
+	return true
+}
+
+fn _jpeg(d: [u8]) -> Jpeg? {
+	if len(d)<4||d[0]!=0xFF||d[1]!=0xD8 { return none }
+	let j = Jpeg {
+		data: d, at: 2, width: 0, height: 0, parts: [], scales: array(4, array(64, 0)), dc: map(range(0, 4), i => _codes()),
+		ac: map(range(0, 4), i => _codes()), most_across: 1, most_down: 1, units_wide: 0, units_high: 0, restart: 0, bits: 0, left: 0,
+		ended: false, beyond: 0, bad: false, scanned: false, block: array(64, 0.0), rows: array(64, 0.0), waves: _waves()
+	}
+	while j.at+4<=len(d) {
+		if d[j.at]!=0xFF {
+			j.at += 1
+			continue
+		}
+		let marker = int(d[j.at+1])
+		if marker==0xFF {
+			j.at += 1
+			continue
+		}
+		j.at += 2
+		if marker==0xD8||marker==1||_is_restart(marker) { continue }
+		if marker==0xD9 { break }
+		if j.at+2>len(d) { return none }
+		let size = _two(d, j.at)
+		let from = j.at+2
+		let end = j.at+size
+		if size<2||end>len(d) { return none }
+		match marker {
+			0xDB => if !_read_scales(j, from, end) { return none }
+			0xC4 => if !_read_codes(j, from, end) { return none }
+			0xC0|0xC1 => if !_read_frame(j, from, end) { return none }
+			// Progressive, lossless and arithmetic ones are not used by BLP.
+			0xC2|0xC3|0xC5|0xC6|0xC7|0xC9|0xCA|0xCB|0xCD|0xCE|0xCF => return none
+			0xDD => {
+				if size<4 { return none }
+				j.restart = _two(d, from)
+			}
+			0xDA => {
+				if len(j.parts)==0 { return none }
+				j.at = end
+				if !_read_scan(j, from, end) { return none }
+				continue
+			}
+			_ => {}
+		}
+		j.at = end
+	}
+	return j.scanned ? j : none
+}
+
+// --- BLP
+
+fn _long(b: [u8], at: int) -> long {
+	return blocks.low_first(b, at)
+}
+
+fn _with_jpeg(b: [u8], from, size, width, height: long, alpha: bool) -> Picture? {
+	if len(b)<160 { return none }
+	let head = _long(b, 156) // the start of the JPEG, which all levels share
+	if head>len(b)-160||from>len(b)||size>len(b)-from { return none }
+	let whole = b[160..160+int(head)]
+	for i in int(from)..int(from+size) { push(whole, b[i]) }
+	if let j = _jpeg(whole) {
+		// The JPEG may be larger than the picture.
+		let w = int(min(width, long(j.width)))
+		let h = int(min(height, long(j.height)))
+		let out: [u8] = array(w*h*4, 255)
+		let count = len(j.parts)
+		for c in 0..count {
+			if c==3&&!alpha||count<3&&c>0 { continue }
+			let p = j.parts[c]
+			let to = count<3 ? 0 : c==3 ? 3 : 2-c // blue, green, red
+			for y in 0..h {
+				let row = y*p.down/j.most_down*p.wide*8
+				for x in 0..w { out[(y*w+x)*4+to] = p.pixels[row+x*p.across/j.most_across] }
+			}
+		}
+		if count<3 {
+			for i in 0..w*h {
+				out[i*4+1] = out[i*4]
+				out[i*4+2] = out[i*4]
+			}
+		}
+		return Picture { width: w, height: h, rgba: out }
+	}
+	return none
+}
+
+// The palette has 256 colours; then a byte for each pixel, then its alpha in 0, 1, 4 or 8 bits.
+fn _with_palette(b: [u8], palette: int, from, size: long, width, height: int, alpha: long) -> Picture? {
+	let count = width*height
+	let more = match alpha {
+		0 => 0
+		1 => (count+7)/8
+		4 => (count+1)/2
+		8 => count
+		_ => return none
+	}
+	if palette+1024>len(b)||from>len(b)||size>len(b)-from||count+more>size { return none }
+	let at = int(from)
+	let next = at+count
+	let out: [u8] = array(count*4, 255)
+	for i in 0..count {
+		let c = palette+b[at+i]*4
+		out[i*4] = b[c+2]
+		out[i*4+1] = b[c+1]
+		out[i*4+2] = b[c]
+		if alpha==8 {
+			out[i*4+3] = b[next+i]
+		} else if alpha==4 {
+			out[i*4+3] = (b[next+i/2]>>(i%2*4)&15)*17
+		} else if alpha==1 { out[i*4+3] = (b[next+i/8]>>(i%8)&1)*255 }
+	}
+	return Picture { width: width, height: height, rgba: out }
+}
+
+fn _with_blocks(b: [u8], from, size: long, width, height: int, f: blocks.Format, alpha: bool) -> Picture? {
+	if from>len(b)||size>len(b)-from||blocks.size(f, width, height)>size { return none }
+	let out: [u8] = array(width*height*4, 255)
+	blocks.picture(f, b, int(from), width, height, !alpha, out, 0)
+	return Picture { width: width, height: height, rgba: out }
+}
+
+fn _plain(b: [u8], from, size: long, width, height: int, alpha: bool) -> Picture? {
+	let bytes = width*height*4
+	if from>len(b)||size>len(b)-from||bytes>size { return none }
+	let at = int(from)
+	let out: [u8] = array(bytes, 255)
+	for i in 0..width*height {
+		out[i*4] = b[at+i*4+2]
+		out[i*4+1] = b[at+i*4+1]
+		out[i*4+2] = b[at+i*4]
+		if alpha { out[i*4+3] = b[at+i*4+3] }
+	}
+	return Picture { width: width, height: height, rgba: out }
+}
+
+fn read(b: [u8]) -> Picture? {
+	if len(b)<148 { return none }
+	let kind = _long(b, 0)
+	let first = kind==0x31504C42 // BLP1
+	if !first&&kind!=0x32504C42||first&&len(b)<156 { return none }
+	let width = _long(b, 12)
+	let height = _long(b, 16)
+	if width<1||height<1||width>65536||height>65536||width*height>MOST_PIXELS { return none }
+	let w = int(width)
+	let h = int(height)
+	let type = _long(b, 4)
+	if first {
+		let alpha = _long(b, 8)
+		let from = _long(b, 28)
+		let size = _long(b, 92)
+		if type==0 { return _with_jpeg(b, from, size, width, height, alpha>0) }
+		return type==1 ? _with_palette(b, 156, from, size, w, h, alpha) : none
+	}
+	if type!=1 { return none } // a JPEG in BLP2 is not found in practice
+	let alpha = long(b[9])
+	let from = _long(b, 20)
+	let size = _long(b, 84)
+	return match b[8] {
+		1 => _with_palette(b, 148, from, size, w, h, alpha)
+		2 => _with_blocks(b, from, size, w, h, b[10]==7 ? blocks.Bc3 : b[10]==1 ? blocks.Bc2 : blocks.Bc1, alpha>0)
+		3 => _plain(b, from, size, w, h, alpha>0)
+		_ => none
+	}
+}
+
+test "what is no BLP" {
+	assert read([])==none&&read(array(200, 0))==none
+	assert _jpeg([0xFF, 0xD8, 0xFF, 0xD9])==none
+}

@@ -1,0 +1,226 @@
+// The one door of the backend. `open` gives a function that C++ calls for every operation of gfx::Device: what to do, two numbers
+// and a pointer, mostly to a row of 8-byte values. The rows are described where they are read. A result is a number: 1 for yes, an
+// id, or 0.
+use c
+use gl
+use opengl/buffers
+use opengl/compute
+use opengl/draw
+use opengl/frame
+use opengl/open as device
+use opengl/reads
+use opengl/shaders
+use opengl/state as s
+use opengl/textures
+use opengl/timing
+
+enum GlOp {
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	DRAW_CHECKED // count | instances<<32, first | base vertex<<32
+	SET_PIPELINE
+	BIND_VIEW // slot, view | sampler<<32
+	BEGIN_PASS
+	BEGIN_TARGETS
+	END_PASS
+	UPDATE_BUFFER // buffer, start, row: data, bytes
+	BEGIN_COMPUTE
+	END_COMPUTE
+	COMPUTE_BUFFER // slot, buffer
+	COMPUTE_TEXTURE
+	COMPUTE_IMAGE
+	COMPUTE_UNIFORMS // bytes, 0, data
+	DISPATCH // x, y in threads
+	BEGIN_FRAME // width, height
+	END_FRAME // ticket of the picture of the window, or 0
+	CREATE_BUFFER
+	DESTROY_BUFFER
+	UPDATE_STORAGE
+	COPY_STORAGE
+	BUFFER_INFO
+	CREATE_TEXTURE
+	DESTROY_TEXTURE
+	UPDATE_TEXTURE // texture, ask for errors
+	COPY_TO_TEXTURE // buffer, texture
+	TEXTURE_INFO
+	TEXTURE_COUNT // ids up to this one may be in use
+	CREATE_VIEW
+	DESTROY_VIEW
+	CREATE_SAMPLER
+	DESTROY_SAMPLER
+	COPY_COLOR
+	COPY_COLOR_DEPTH
+	BLIT_OUT // texture, into a texture (1) or a framebuffer (0) that is not of this device
+	CREATE_SHADER
+	DESTROY_SHADER
+	CREATE_PIPELINE
+	DESTROY_PIPELINE
+	WARM_PIPELINE // pipeline, format; PipelineColorWarmStatus
+	SET_DEFERRED
+	SET_BUDGET // on, programs that may make the thread wait
+	CREATE_COMPUTE // row, its text at 8
+	DESTROY_COMPUTE
+	COMPUTE_DONE // the last dispatch
+	READ_TEXTURE // texture, level | layer<<32, ticket at p
+	READ_PIXEL // texture, x | y<<32, ticket at p
+	READ_CAPTURE // texture, ticket
+	READ_BUFFER // buffer, bytes, ticket at p
+	READ_NOW // buffer, bytes, where
+	WAIT_IDLE
+	WAIT_SUBMITTED
+	BEGIN_RETIREMENT
+	RETIREMENT
+	END_RETIREMENT // token, the device is idle
+	BEGIN_TIME // tag, 1: a part of a frame
+	END_SCOPE
+	TAKE_TIME // 1: of parts; row: tag, nanoseconds, valid
+	SUPPORTS // format
+	SUPPORTS_COMPUTE
+	SUPPORTS_IMAGE // buffers beside it
+	SUPPORTS_SLOTS // buffers, textures
+	INFO
+	CLOSE // the last call
+}
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn _yes(v: bool) -> long { return v ? 1 : 0 }
+
+// Row: textures that a fragment shader may read, HDR targets, programs are built in the background by the driver, anisotropy.
+fn _info(d: s.Device, to: ptr) {
+	s.put(to, 0, s.query(d, gl.MAX_TEXTURE_IMAGE_UNITS))
+	s.put(to, 1, _yes(d.has.hdr))
+	s.put(to, 2, _yes(d.has.khr))
+	s.put(to, 3, _yes(d.has.anisotropy))
+}
+
+fn _budget(d: s.Device, on: bool, links: int) {
+	d.budgeted = on
+	d.budget = links
+}
+
+// Operations without a result.
+fn _run(b: device.Backend, op: GlOp, x, y: long, p: ptr) {
+	let d = b.d
+	match op {
+		GlOp.PLAY => draw.play(d, p, int(x))
+		GlOp.BEGIN_PASS => draw.begin(d, p)
+		GlOp.END_PASS => draw.end(d)
+		GlOp.UPDATE_BUFFER => buffers.update(d, b.compute, int(x), gl.ptr_at(p, 0), s.at(p, 1), y)
+		GlOp.END_COMPUTE => compute.end(d, b.compute)
+		GlOp.COMPUTE_BUFFER => _compute_buffer(b, int(x), int(y))
+		GlOp.COMPUTE_TEXTURE => compute.set_texture(d, b.compute, int(x), int(y))
+		GlOp.COMPUTE_UNIFORMS => compute.set_uniforms(b.compute, p, x)
+		GlOp.BEGIN_FRAME => frame.begin(d, int(x), int(y))
+		GlOp.END_FRAME => frame.end(d, b.compute, b.times, x)
+		GlOp.DESTROY_BUFFER => buffers.destroy(d, b.compute, int(x))
+		GlOp.DESTROY_TEXTURE => textures.destroy(d, b.compute, int(x))
+		GlOp.DESTROY_VIEW => textures.destroy_view(d, int(x))
+		GlOp.DESTROY_SAMPLER => textures.destroy_sampler(d, int(x))
+		GlOp.DESTROY_SHADER => shaders.destroy(d, int(x))
+		GlOp.DESTROY_PIPELINE => shaders.destroy_pipeline(d, int(x))
+		GlOp.DESTROY_COMPUTE => compute.destroy(b.compute, int(x))
+		GlOp.SET_DEFERRED => _defer(d, x!=0)
+		GlOp.SET_BUDGET => _budget(d, x!=0, int(y))
+		GlOp.END_RETIREMENT => frame.end_retirement(d, x, y!=0)
+		GlOp.END_SCOPE => timing.end_scope(d, b.times)
+		GlOp.INFO => _info(d, p)
+		GlOp.CLOSE => device.close(b)
+		_ => {}
+	}
+}
+
+fn _defer(d: s.Device, on: bool) { d.deferred = on }
+
+fn _compute_buffer(b: device.Backend, slot, id: int) {
+	if s.buffer(b.d, id) {
+		let x = b.d.buffers[id-1]
+		compute.set_buffer(b.d, b.compute, slot, x.id, buffers.physical(b.compute, x.size))
+	} else {
+		compute.set_buffer(b.d, b.compute, slot, 0, 0)
+	}
+}
+
+fn _make(b: device.Backend, op: GlOp, x, y: long, p: ptr) -> long {
+	let d = b.d
+	return match op {
+		GlOp.CREATE_BUFFER => buffers.create(d, b.compute, p)
+		GlOp.CREATE_TEXTURE => textures.create(d, b.compute, p)
+		GlOp.CREATE_VIEW => textures.create_view(d, int(x), p)
+		GlOp.CREATE_SAMPLER => textures.create_sampler(d, p)
+		GlOp.CREATE_SHADER => shaders.create(d, p)
+		GlOp.CREATE_PIPELINE => shaders.create_pipeline(d, p)
+		GlOp.CREATE_COMPUTE => compute.create(d, b.compute, p, c.text(gl.ptr_at(p, 8)))
+		GlOp.WARM_PIPELINE => shaders.warm(d, int(x), int(y))
+		GlOp.TEXTURE_COUNT => len(d.textures)
+		GlOp.BEGIN_RETIREMENT => frame.begin_retirement(d)
+		GlOp.RETIREMENT => frame.retirement(d, x)
+		_ => 0
+	}
+}
+
+fn _ask(b: device.Backend, op: GlOp, x, y: long, p: ptr) -> bool {
+	let d = b.d
+	return match op {
+		GlOp.SET_PIPELINE => draw.set_pipeline(d, int(x))
+		GlOp.DRAW_CHECKED => draw.draw_checked(d, _low(x), y&4294967295, _high(y), _high(x))
+		GlOp.BIND_VIEW => textures.bind_view(d, int(x), _low(y), _high(y))
+		GlOp.BEGIN_TARGETS => draw.begin_targets(d, p)
+		GlOp.BEGIN_COMPUTE => compute.begin(d, b.compute, int(x))
+		GlOp.COMPUTE_IMAGE => compute.set_image(d, b.compute, int(x), int(y))
+		GlOp.DISPATCH => compute.dispatch(d, b.compute, x, y)
+		GlOp.COMPUTE_DONE => b.compute.done
+		GlOp.UPDATE_STORAGE => buffers.update_storage(d, b.compute, int(x), gl.ptr_at(p, 0), s.at(p, 1), y)
+		GlOp.COPY_STORAGE => buffers.copy_storage(d, b.compute, p)
+		GlOp.BUFFER_INFO => buffers.info(d, b.compute, int(x), p)
+		GlOp.UPDATE_TEXTURE => textures.update(d, int(x), p, y!=0)
+		GlOp.COPY_TO_TEXTURE => buffers.to_texture(d, b.compute, int(x), int(y), p)
+		GlOp.TEXTURE_INFO => textures.info(d, int(x), p)
+		GlOp.COPY_COLOR => draw.copy_color(d, b.compute, int(x), int(y))
+		GlOp.COPY_COLOR_DEPTH => draw.copy_color_depth(d, b.compute, p)
+		GlOp.BLIT_OUT => draw.blit_out(d, int(x), y!=0, p)
+		GlOp.READ_TEXTURE => reads.texture(d, int(x), _low(y), _high(y), s.at(p, 0))
+		GlOp.READ_PIXEL => reads.pixel(d, int(x), _low(y), _high(y), s.at(p, 0))
+		GlOp.READ_CAPTURE => reads.capture(d, int(x), y)
+		GlOp.READ_BUFFER => reads.storage(d, b.compute, int(x), y, s.at(p, 0))
+		GlOp.READ_NOW => buffers.read_now(d, b.compute, int(x), p, y)
+		GlOp.WAIT_IDLE => frame.wait(d)
+		GlOp.WAIT_SUBMITTED => frame.wait_sent(d)
+		GlOp.BEGIN_TIME => timing.begin(d, b.times, x, y!=0)
+		GlOp.TAKE_TIME => timing.take(d, b.times, x!=0, p)
+		GlOp.SUPPORTS => s.supports(d, int(x))
+		GlOp.SUPPORTS_COMPUTE => compute.supports(d, b.compute)
+		GlOp.SUPPORTS_IMAGE => d.has.hdr&&compute.supports_image(d, b.compute, int(x))
+		GlOp.SUPPORTS_SLOTS => compute.supports_slots(d, b.compute, x, y)
+		_ => false
+	}
+}
+
+// 0: _run, 1: _make, 2: _ask
+fn _sort(op: GlOp) -> int {
+	return match op {
+		GlOp.PLAY => 0
+		GlOp.BEGIN_PASS|GlOp.END_PASS|GlOp.UPDATE_BUFFER|GlOp.END_COMPUTE|GlOp.COMPUTE_BUFFER|GlOp.COMPUTE_TEXTURE => 0
+		GlOp.COMPUTE_UNIFORMS|GlOp.BEGIN_FRAME|GlOp.END_FRAME|GlOp.DESTROY_BUFFER|GlOp.DESTROY_TEXTURE|GlOp.DESTROY_VIEW => 0
+		GlOp.DESTROY_SAMPLER|GlOp.DESTROY_SHADER|GlOp.DESTROY_PIPELINE|GlOp.DESTROY_COMPUTE|GlOp.SET_DEFERRED|GlOp.SET_BUDGET => 0
+		GlOp.END_RETIREMENT|GlOp.END_SCOPE|GlOp.INFO|GlOp.CLOSE => 0
+		GlOp.CREATE_BUFFER|GlOp.CREATE_TEXTURE|GlOp.CREATE_VIEW|GlOp.CREATE_SAMPLER|GlOp.CREATE_SHADER|GlOp.CREATE_PIPELINE => 1
+		GlOp.CREATE_COMPUTE|GlOp.WARM_PIPELINE|GlOp.TEXTURE_COUNT|GlOp.BEGIN_RETIREMENT|GlOp.RETIREMENT => 1
+		_ => 2
+	}
+}
+
+fn _call(b: device.Backend, op: GlOp, x, y: long, p: ptr) -> long {
+	let sort = _sort(op)
+	if sort==1 { return _make(b, op, x, y, p) }
+	if sort==2 { return _yes(_ask(b, op, x, y, p)) }
+	_run(b, op, x, y, p)
+	return 0
+}
+
+// The row and the texts are those of open.open.
+fn open(host: s.Host, row: ptr, prelude, color_prelude, linear_prelude: str) -> fn(GlOp, long, long, ptr) -> long {
+	let b = device.open(host, row, prelude, color_prelude, linear_prelude)
+	return (op, x, y, p) => _call(b, op, x, y, p)
+}

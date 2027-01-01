@@ -1,0 +1,594 @@
+// Changes to a network of roads in the editor: where a point snaps to, cutting a road in two, drawing roads with their branches and
+// bridges over water, moving and removing. docs/roads.md § Editor.
+use real
+use road_net
+use road_rows
+
+// `from`: for each edge the one of the network before that it has the rest of its settings from, -1 for a new one. `said`: what is
+// wrong with the network, from all times that its shape was made.
+struct Edit[T] {
+	net: road_net.Net[T]
+	from: [int]
+	said: [str]
+	made: [int] // ids of new things, for the caller
+}
+
+const _NOWHERE = 0
+const _NODE = 1
+const _EDGE = 2
+
+// What a point snaps to: a node, a place on an edge (`t` of its curve), or nothing.
+struct _Snap[T] {
+	kind, id, edge: int
+	t: T
+	p: real.Flat[T]
+}
+
+fn read[T: real.Real](items: [T], kinds: [str]) -> Edit[T] {
+	let said: [str] = []
+	let net = road_rows.read_net(items, kinds, (x, y) => x, false, line => push(said, line))
+	return Edit { net: net, from: range(0, len(net.edges)), said: said, made: [] }
+}
+
+fn _third[T: real.Real](some: T, n: int) -> T = real.ratio(some, n, 3)
+
+fn _node[T: real.Real](n: road_net.Net[T], id: int) -> road_net.Node[T] = n.nodes[road_net.node_index(n, id)]
+
+// The four points of the curve of an edge; a straight one has them on its line.
+fn _curve[T: real.Real](n: road_net.Net[T], e: road_net.Edge[T]) -> [real.Flat[T]] {
+	let a = _node(n, e.a).p
+	let b = _node(n, e.b).p
+	if e.curved { return [a, e.c1, e.c2, b] }
+	return [a, road_net.towards(a, b, _third(a.x, 1)), road_net.towards(a, b, _third(a.x, 2)), b]
+}
+
+fn _far[T: real.Real](c: [real.Flat[T]], t: T, p: real.Flat[T]) -> T {
+	let off = real.less(road_net.bezier(c[0], c[1], c[2], c[3], t), p)
+	return real.dot(off, off)
+}
+
+// Where on the curve of an edge a point is nearest: the best of 65 places, then closer around it.
+fn nearest[T: real.Real](n: road_net.Net[T], edge: int, p: real.Flat[T]) -> T {
+	let c = _curve(n, n.edges[edge])
+	let zero = real.whole(p.x, 0)
+	var at = zero
+	var best = _far(c, zero, p)
+	for i in 1..65 {
+		let t = real.ratio(zero, i, 64)
+		let far = _far(c, t, p)
+		if far<best {
+			best = far
+			at = t
+		}
+	}
+	let step = real.ratio(zero, 1, 64)
+	var low = real.most(at-step, zero)
+	var high = real.least(at+step, real.whole(zero, 1))
+	for _ in 0..20 {
+		let third = real.part(high-low, 3)
+		let left = low+third
+		let right = high-third
+		if _far(c, left, p)<_far(c, right, p) { high = right } else { low = left }
+	}
+	return real.part(low+high, 2)
+}
+
+fn _nowhere[T: real.Real](p: real.Flat[T]) -> _Snap[T] = _Snap { kind: _NOWHERE, id: 0, edge: -1, t: real.whole(p.x, 0), p: p }
+
+// Nodes first, then roads: a point over the carriageway counts.
+fn _snap[T: real.Real](n: road_net.Net[T], shape: road_net.Shape[T], p: real.Flat[T], radius: T) -> _Snap[T] {
+	let out = _nowhere(p)
+	var best = radius*radius
+	for d in n.nodes {
+		let off = real.less(d.p, p)
+		let far = real.dot(off, off)
+		if best<far { continue }
+		best = far
+		out.kind = _NODE
+		out.id = d.id
+		out.p = d.p
+	}
+	if out.kind==_NODE { return out }
+	let zero = real.whole(radius, 0)
+	var along = zero
+	for i in 0..len(n.edges) {
+		let line = shape.lines[i]
+		let at = road_net.project(line.points, p)
+		if !(zero<at.x)||!(at.x<line.long) { continue }
+		let far = real.size(at.y)
+		if radius+real.whole(zero, 4)<far||out.edge>=0&&!(far<best) { continue }
+		best = far
+		along = at.x
+		out.edge = i
+	}
+	if out.edge<0||real.times(radius, 3)<best { return _nowhere(p) }
+	out.kind = _EDGE
+	out.t = nearest(n, out.edge, p)
+	out.p = road_net.sample_at(shape.lines[out.edge].points, along).p
+	return out
+}
+
+fn _next_node[T: real.Real](n: road_net.Net[T]) -> int {
+	var most = 0
+	for x in n.nodes { most = max(most, x.id) }
+	return most+1
+}
+
+fn _next_edge[T: real.Real](n: road_net.Net[T]) -> int {
+	var most = 0
+	for x in n.edges { most = max(most, x.id) }
+	return most+1
+}
+
+fn _no_leave() -> road_net.Leave = road_net.Leave { edge: -1, dir: 1, first: 0, last: 0 }
+
+// Cuts an edge at `t` of its curve, which keeps its shape. The id of the new node; the second half is the last edge.
+fn split[T: real.Real](w: Edit[T], edge: int, t: T) -> int {
+	let n = w.net
+	let e = n.edges[edge]
+	let c = _curve(n, e)
+	let start = _node(n, e.a)
+	let end = _node(n, e.b)
+	let p01 = road_net.towards(c[0], c[1], t)
+	let p12 = road_net.towards(c[1], c[2], t)
+	let p23 = road_net.towards(c[2], c[3], t)
+	let p012 = road_net.towards(p01, p12, t)
+	let p123 = road_net.towards(p12, p23, t)
+	let h01 = road_net.between(start.y, e.y1, t)
+	let h12 = road_net.between(e.y1, e.y2, t)
+	let h23 = road_net.between(e.y2, end.y, t)
+	let h012 = road_net.between(h01, h12, t)
+	let h123 = road_net.between(h12, h23, t)
+	let node = _next_node(n)
+	push(n.nodes, road_net.Node { id: node, p: road_net.towards(p012, p123, t), y: road_net.between(h012, h123, t) })
+	let id = _next_edge(n)
+	let far_end = e.b
+	push(n.edges, road_net.Edge {
+		id: id, a: node, b: e.b, kind: e.kind, curved: e.curved, reversed: e.reversed, c1: e.curved ? p123 : e.c1, c2: e.curved ? p23 : e.c2,
+		y1: h123, y2: h23, leaves: [_no_leave(), e.leaves[1]], bays: e.bays, entrances: e.entrances
+	})
+	push(w.from, w.from[edge])
+	e.b = node
+	e.leaves = [e.leaves[0], _no_leave()]
+	if e.curved {
+		e.c1 = p01
+		e.c2 = p012
+	}
+	e.y1 = h01
+	e.y2 = h012
+	// Branches that left the edge at its far end leave the second half now.
+	for x in n.edges {
+		for i in 0..2 { if x.leaves[i].edge==e.id&&(i==0 ? x.a : x.b)==far_end { x.leaves[i] = _moved(x.leaves[i], id) } }
+	}
+	return node
+}
+
+fn _moved(l: road_net.Leave, edge: int) -> road_net.Leave = road_net.Leave { edge: edge, dir: l.dir, first: l.first, last: l.last }
+
+// The node for an end of a new road: one that is there, one that cuts an edge, or a new one.
+fn _node_for[T: real.Real](w: Edit[T], s: _Snap[T], y: T) -> int {
+	if s.kind==_NODE { return s.id }
+	if s.kind==_EDGE {
+		if !(real.ratio(y, 1, 50)<s.t) { return w.net.edges[s.edge].a }
+		if !(s.t<real.ratio(y, 49, 50)) { return w.net.edges[s.edge].b }
+		return split(w, s.edge, s.t)
+	}
+	let id = _next_node(w.net)
+	push(w.net.nodes, road_net.Node { id: id, p: s.p, y: y })
+	return id
+}
+
+// One piece of a road that is drawn. `leaves`: the lanes of other roads where it begins and ends; their `edge` is an index, -1: none.
+struct _Piece[T] {
+	kind: int
+	a, b: _Snap[T]
+	ya, yb: T
+	curved, reversed: bool
+	c1, c2: real.Flat[T]
+	y1, y2: T
+	leaves: [road_net.Leave]
+}
+
+// The road that a branch leaves is cut at the node now: either half does, they have the same direction.
+fn _leave_at[T: real.Real](n: road_net.Net[T], l: road_net.Leave, parent, node: int) -> road_net.Leave! {
+	if parent<0 { return _no_leave() }
+	let kind = n.edges[road_net.edge_index(n, parent)].kind
+	for e in n.edges {
+		if e.id!=parent&&e.kind!=kind||e.a!=node&&e.b!=node { continue }
+		if l.last>=len(road_net.lanes(n.kinds[e.kind], l.dir)) { fail("the parent road has no such lanes") }
+		return _moved(l, e.id)
+	}
+	fail("the road does not begin or end on the lanes that it leaves")
+}
+
+// The lane under a point at `off` from the centre line, to the right: its direction along the edge and its index; 0 and 0: none.
+fn lane_at[T: real.Real](k: road_net.Kind[T], reversed: bool, off: T) -> [int] {
+	for dir in [1, -1] {
+		let along = reversed ? -dir : dir
+		let side = real.times(off, along)
+		var from = real.part(k.median, 2)
+		let lanes = road_net.lanes(k, dir)
+		for i in 0..len(lanes) {
+			let to = from+lanes[i].width
+			if !(side<from)&&side<to { return [along, i] }
+			from = to
+		}
+	}
+	return [0, 0]
+}
+
+// The two points of a cubic curve that is the same as a quadratic one with the point q.
+fn cubic[T: real.Real](a, q, b: real.Flat[T]) -> [real.Flat[T]] {
+	return [road_net.towards(a, q, _third(a.x, 2)), road_net.towards(b, q, _third(a.x, 2))]
+}
+
+// What is wrong with the network now.
+fn _issues[T: real.Real](w: Edit[T]) -> [str] {
+	let seen = len(w.said)
+	road_net.build(w.net)
+	return w.said[seen..]
+}
+
+fn _says(said: [str], start: str) -> bool = any(said, x => starts_with(x, start))
+
+fn _add[T: real.Real](w: Edit[T], s: _Piece[T]) -> int! {
+	let n = w.net
+	let parents = map(s.leaves, l => l.edge>=0&&l.edge<len(n.edges) ? n.edges[l.edge].id : -1)
+	let a = _node_for(w, s.a, s.ya)
+	var end = s.b
+	// The first cut can have moved the edge of the second end.
+	if end.kind==_EDGE&&s.a.kind==_EDGE&&s.a.edge==end.edge { end = _snap(n, road_net.build(n), end.p, real.ratio(s.ya, 1, 2)) }
+	let b = _node_for(w, end, s.yb)
+	if a==b { fail("both ends of the road are at the same point") }
+	for e in n.edges {
+		if (e.a==a&&e.b==b||e.a==b&&e.b==a)&&!s.curved&&!e.curved { fail("these two points are already joined by a road") }
+	}
+	let start = _node(n, a)
+	let stop = _node(n, b)
+	if real.distance(start.p, stop.p)<real.ratio(s.ya, 1, 2) { fail("the road is too short") }
+	let leaves = [_leave_at(n, s.leaves[0], parents[0], a)?, _leave_at(n, s.leaves[1], parents[1], b)?]
+	let made = road_net.Edge {
+		id: _next_edge(n), a: a, b: b, kind: s.kind, curved: s.curved, reversed: s.reversed, c1: s.c1, c2: s.c2,
+		y1: s.curved ? s.y1 : road_net.between(start.y, stop.y, _third(s.ya, 1)), y2: s.curved ? s.y2 : road_net.between(start.y, stop.y, _third(s.ya, 2)),
+		leaves: leaves, bays: [], entrances: []
+	}
+	push(n.edges, made)
+	push(w.from, -1)
+	var issues = _issues(w)
+	// A road without asphalt goes on from a narrow one only (asphalt, broken asphalt, dirt); a wide street is met at a junction.
+	if any(issues, x => contains(x, "cannot run on from")&&(starts_with(x, $"node {a}:")||starts_with(x, $"node {b}:"))) {
+		fail("Грунтовая или гравийная дорога не может продолжать широкую улицу: присоедините её к дороге на перекрёстке (сбоку) или продолжите дорогу в 1–2 полосы — переход будет «асфальт → разбитый асфальт → грунт».")
+	}
+	// A branch of one direction that is drawn against the traffic of the lanes that it leaves or joins turns round, if that helps.
+	let against = $"edge {made.id}: no lanes drive"
+	if (leaves[0].edge>=0||leaves[1].edge>=0)&&_says(issues, against) {
+		made.reversed = !made.reversed
+		issues = _issues(w)
+		if _says(issues, against) { made.reversed = !made.reversed }
+	}
+	return made.id
+}
+
+// Water of a map: '~' among its cells.
+struct Water {
+	cells: [u8]
+	wide: int
+}
+
+fn _is_wet[T: real.Real](m: Water, p: real.Flat[T]) -> bool {
+	let x = real.floored(p.x)
+	let y = real.floored(p.y)
+	return x>=0&&y>=0&&x<m.wide&&y<len(m.cells)/max(m.wide, 1)&&m.cells[int(y)*m.wide+int(x)]=='~'
+}
+
+const _STEPS = 128
+
+// How far along the curve each of its 129 places is.
+struct _Measure[T] {
+	long: [T]
+	first, last: int // the first water on the way, -1: none
+}
+
+fn _measure[T: real.Real](c: [real.Flat[T]], water: Water) -> _Measure[T] {
+	let zero = real.whole(c[0].x, 0)
+	let out: _Measure[T] = _Measure { long: [], first: -1, last: -1 }
+	var before = c[0]
+	var long = zero
+	var over = false
+	for i in 0.._STEPS+1 {
+		let p = road_net.bezier(c[0], c[1], c[2], c[3], real.ratio(zero, i, _STEPS))
+		if i>0 { long = long+real.distance(p, before) }
+		push(out.long, long)
+		before = p
+		if over { continue }
+		if _is_wet(water, p) {
+			if out.first<0 { out.first = i }
+			out.last = i
+		} else { over = out.first>=0 }
+	}
+	return out
+}
+
+fn _t_at[T: real.Real](long: [T], s: T) -> T {
+	let zero = real.whole(s, 0)
+	if !(zero<s) { return zero }
+	if s<long[_STEPS] {
+		for i in 1.._STEPS+1 {
+			if long[i]<s { continue }
+			let gap = long[i]-long[i-1]
+			return (real.whole(s, i-1)+(zero<gap ? (s-long[i-1])/gap : zero))/real.whole(s, _STEPS)
+		}
+	}
+	return real.whole(s, 1)
+}
+
+fn _kind_named[T: real.Real](n: road_net.Net[T], name: str) -> int {
+	for i in 0..len(n.kinds) { if n.kinds[i].name==name { return i } }
+	return -1
+}
+
+// Roads of dirt and gravel do not ford rivers: the piece over water, with `approach` cells on both sides, becomes a bridge.
+fn _bridge[T: real.Real](w: Edit[T], edge: int, water: Water, approach: T) {
+	let n = w.net
+	let bridge = _kind_named(n, "rural_bridge")
+	if bridge<0 { return }
+	let zero = real.whole(approach, 0)
+	let one = real.whole(approach, 1)
+	var id = edge
+	for _ in 0..8 {
+		let at = road_net.edge_index(n, id)
+		let kind = n.kinds[n.edges[at].kind]
+		if !kind.unpaved||!road_net.driven(kind) { return }
+		let m = _measure(_curve(n, n.edges[at]), water)
+		if m.first<0 { return }
+		let total = m.long[_STEPS]
+		var from = m.long[m.first]-approach
+		var to = m.long[m.last]+approach
+		if from<one { from = zero } // no stub of dirt that is shorter than a cell
+		if total-to<one { to = total }
+		let ta = _t_at(m.long, from)
+		let tb = _t_at(m.long, to)
+		var over = at
+		var rest = -1
+		if tb<one {
+			split(w, at, tb)
+			rest = n.edges[len(n.edges)-1].id
+		}
+		if zero<ta {
+			split(w, at, tb<one ? ta/tb : ta)
+			over = len(n.edges)-1
+		}
+		let e = n.edges[over]
+		e.kind = bridge
+		e.y1 = real.ratio(zero, 22, 10) // an arch over the water, on the ground at both ends
+		e.y2 = e.y1
+		e.reversed = false
+		if rest<0 { return }
+		id = rest
+	}
+}
+
+// A point that the user gave: a node, or a place with a height.
+struct Point[T] {
+	node: int // or NONE
+	p: real.Flat[T]
+	y: T
+}
+
+// No lanes to leave, no node. No id of the editor is like this.
+const NONE = -2147483648
+
+struct Road[T] {
+	kind, way: int // STRAIGHT, SMOOTH or BEZIER
+	reversed: bool
+	radius, approach: T // to snap, and of a bridge on both sides of the water
+	leaves: [road_net.Leave] // of its first and last point; `edge` is an id
+	points: [Point[T]]
+}
+
+const STRAIGHT = 0
+
+// One curve through all points, a piece between each two.
+const SMOOTH = 1
+
+// The points are those of one piece.
+const BEZIER = 2
+
+fn _point_snap[T: real.Real](n: road_net.Net[T], shape: road_net.Shape[T], x: Point[T], radius: T) -> _Snap[T]! {
+	if x.node==NONE { return _snap(n, shape, x.p, radius) }
+	let at = road_net.node_index(n, x.node)
+	if at<0 { fail($"points: no node {x.node}") }
+	return _Snap { kind: _NODE, id: x.node, edge: -1, t: real.whole(radius, 0), p: n.nodes[at].p }
+}
+
+// The lanes that an end leaves: the end goes to the place of that edge which is nearest.
+fn _on_lanes[T: real.Real](n: road_net.Net[T], l: road_net.Leave, end: _Snap[T]) -> road_net.Leave! {
+	if l.edge==NONE { return _no_leave() }
+	let edge = road_net.edge_index(n, l.edge)
+	if edge<0 { fail($"fromLanes / toLanes: no edge {l.edge}") }
+	end.kind = _EDGE
+	end.edge = edge
+	end.t = nearest(n, edge, end.p)
+	return _moved(l, edge)
+}
+
+fn _step_of[T: real.Real](before, after: T) -> T = (after-before)/real.whole(before, 6)
+
+fn draw[T: real.Real](w: Edit[T], r: Road[T], water: Water) -> ! {
+	let n = w.net
+	let points = map(r.points, x => x)
+	if r.way==SMOOTH {
+		for i in 0..len(points) {
+			if points[i].node==NONE { continue }
+			let at = road_net.node_index(n, points[i].node)
+			if at<0 { fail("points: no node") }
+			points[i] = Point { node: points[i].node, p: n.nodes[at].p, y: n.nodes[at].y }
+		}
+	}
+	let pieces = r.way==BEZIER ? 1 : len(points)-1
+	for i in 0..pieces {
+		let from = r.points[i]
+		let to = r.points[r.way==BEZIER ? 3 : i+1]
+		let shape = road_net.build(n)
+		let a = _point_snap(n, shape, from, r.radius)?
+		let b = _point_snap(n, shape, to, r.radius)?
+		var first = _no_leave()
+		if i==0 { first = _on_lanes(n, r.leaves[0], a)? }
+		var last = _no_leave()
+		if i+1==pieces { last = _on_lanes(n, r.leaves[1], b)? }
+		let s = _Piece { kind: r.kind, a: a, b: b, ya: from.y, yb: to.y, curved: r.way!=STRAIGHT, reversed: r.reversed, c1: from.p, c2: to.p, y1: from.y, y2: to.y, leaves: [first, last] }
+		if r.way==STRAIGHT {
+			s.c1 = real.less(from.p, from.p)
+			s.c2 = s.c1
+		} else if r.way==BEZIER {
+			s.c1 = points[1].p
+			s.c2 = points[2].p
+			s.y1 = points[1].y
+			s.y2 = points[2].y
+		} else {
+			let p0 = points[max(i-1, 0)]
+			let p1 = points[i]
+			let p2 = points[i+1]
+			let p3 = points[min(i+2, len(points)-1)]
+			s.c1 = real.Flat { x: p1.p.x+_step_of(p0.p.x, p2.p.x), y: p1.p.y+_step_of(p0.p.y, p2.p.y) }
+			s.c2 = real.Flat { x: p2.p.x-_step_of(p1.p.x, p3.p.x), y: p2.p.y-_step_of(p1.p.y, p3.p.y) }
+			s.y1 = p1.y+real.part(p2.y-p0.y, 6)
+			s.y2 = p2.y-real.part(p3.y-p1.y, 6)
+		}
+		let id = _add(w, s)?
+		push(w.made, id)
+		_bridge(w, id, water, r.approach)
+	}
+}
+
+// Cuts an edge at a place that is not too near to its ends.
+fn cut[T: real.Real](w: Edit[T], id: int, t: T, at: real.Flat[T], by_place: bool) -> ! {
+	let edge = road_net.edge_index(w.net, id)
+	if edge<0 { fail("no road edge") }
+	let where = by_place ? nearest(w.net, edge, at) : t
+	if !(real.ratio(t, 1, 100)<where)||!(where<real.ratio(t, 99, 100)) { fail("too close to an end") }
+	push(w.made, split(w, edge, where))
+}
+
+fn _remove_edge[T: real.Real](w: Edit[T], id: int) -> ! {
+	let n = w.net
+	let at = road_net.edge_index(n, id)
+	if at<0 { fail($"no road edge {id}") }
+	remove(n.edges, at)
+	remove(w.from, at)
+	for e in n.edges { for i in 0..2 { if e.leaves[i].edge==id { e.leaves[i] = _no_leave() } } }
+	n.nodes = filter(n.nodes, d => any(n.edges, e => e.a==d.id||e.b==d.id))
+}
+
+// Edges, and the nodes that nothing uses then; nodes with all their edges.
+fn remove_all[T: real.Real](w: Edit[T], edges, nodes: [int]) -> ! {
+	let n = w.net
+	for id in edges { _remove_edge(w, id)? }
+	for id in nodes {
+		if road_net.node_index(n, id)<0 { fail($"no road node {id}") }
+		for e in filter(n.edges, e => e.a==id||e.b==id) { _remove_edge(w, e.id)? }
+		let left = road_net.node_index(n, id)
+		if left>=0 { remove(n.nodes, left) }
+	}
+}
+
+// The points of the curves next to the node go with it.
+fn move[T: real.Real](w: Edit[T], id: int, p: real.Flat[T], y: T) -> ! {
+	let n = w.net
+	let at = road_net.node_index(n, id)
+	if at<0 { fail($"no road node {id}") }
+	let d = n.nodes[at]
+	let by = real.less(p, d.p)
+	let up = y-d.y
+	d.p = p
+	d.y = y
+	for e in n.edges {
+		if e.a==id {
+			if e.curved { e.c1 = real.plus(e.c1, by) }
+			e.y1 = e.y1+up
+		}
+		if e.b==id {
+			if e.curved { e.c2 = real.plus(e.c2, by) }
+			e.y2 = e.y2+up
+		}
+	}
+}
+
+// Changes as rows. An order is what to do and then: for DRAW a road; for CUT the edge, whether by a place, `t` and the place; for
+// REMOVE edges and nodes; for MOVE the node, its place and height.
+const DRAW = 0
+const CUT = 1
+const REMOVE = 2
+const MOVE = 3
+
+fn _road[T: real.Real](r: road_rows.Row[T]) -> Road[T] {
+	let kind = road_rows.count(r)
+	let way = road_rows.count(r)
+	let reversed = road_rows.yes(r)
+	let radius = road_rows.next(r)
+	let approach = road_rows.next(r)
+	let first = road_rows.leave(r)
+	let leaves = [first, road_rows.leave(r)]
+	let points: [Point[T]] = []
+	for _ in 0..road_rows.count(r) {
+		let node = road_rows.count(r)
+		let p = road_rows.place(r)
+		push(points, Point { node: node, p: p, y: road_rows.next(r) })
+	}
+	return Road { kind: kind, way: way, reversed: reversed, radius: radius, approach: approach, leaves: leaves, points: points }
+}
+
+fn _ids[T: real.Real](r: road_rows.Row[T]) -> [int] {
+	let out: [int] = []
+	for _ in 0..road_rows.count(r) { push(out, road_rows.count(r)) }
+	return out
+}
+
+fn _whole[T: real.Real](some: T, list: [int]) -> [T] = map(list, n => real.whole(some, n))
+
+fn _put[T](out, more: [T]) { for x in more { push(out, x) } }
+
+fn _write[T: real.Real](w: Edit[T], some: T) -> [T] {
+	let out = _whole(some, [len(w.made)])
+	_put(out, _whole(some, w.made))
+	push(out, real.whole(some, len(w.net.nodes)))
+	for d in w.net.nodes { _put(out, [real.whole(some, d.id), d.p.x, d.p.y, d.y]) }
+	push(out, real.whole(some, len(w.net.edges)))
+	for i in 0..len(w.net.edges) {
+		let e = w.net.edges[i]
+		_put(out, _whole(some, [w.from[i], e.id, e.a, e.b, e.kind, e.curved ? 1 : 0, e.reversed ? 1 : 0]))
+		_put(out, [e.c1.x, e.c1.y, e.c2.x, e.c2.y, e.y1, e.y2])
+		for l in e.leaves { _put(out, _whole(some, [l.edge, l.dir, l.first, l.last])) }
+	}
+	return out
+}
+
+// The ids of what is new, the nodes, and the edges with the one of the network before that each has the rest from. `wet`: the cells
+// of the map.
+fn changed[T: real.Real](net, order: [T], kinds: [str], wet: [u8], wide: int) -> [T]! {
+	let w = read(net, kinds)
+	follow(w, order, wet, wide)?
+	return _write(w, net[0])
+}
+
+// Does what an order says.
+fn follow[T: real.Real](w: Edit[T], order: [T], wet: [u8], wide: int) -> ! {
+	let r = road_rows.Row { items: order, at: 0 }
+	let what = road_rows.count(r)
+	if what==DRAW { draw(w, _road(r), Water { cells: wet, wide: wide })? }
+	if what==CUT {
+		let id = road_rows.count(r)
+		let by_place = road_rows.yes(r)
+		let t = road_rows.next(r)
+		cut(w, id, t, road_rows.place(r), by_place)?
+	}
+	if what==REMOVE {
+		let edges = _ids(r)
+		remove_all(w, edges, _ids(r))?
+	}
+	if what==MOVE {
+		let id = road_rows.count(r)
+		let p = road_rows.place(r)
+		move(w, id, p, road_rows.next(r))?
+	}
+}

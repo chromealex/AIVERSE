@@ -1,4 +1,5 @@
 // Rectangle packing for texture atlases (host tools only). Pure geometry: no images, no I/O.
+// The work is done in Fledge (its package atlas, through apps/editor/fledge/Atlas.h).
 //
 // MaxRects with the best-short-side-fit rule. Every item reserves a footprint of
 //   (w + 2*extrude + padding) x (h + 2*extrude + padding), rounded up to `align`,
@@ -15,7 +16,7 @@
 // max(extrude, 1) (what the build writes: content + extrusion ring); an item without one occupies
 // its extruded rectangle. Shapes stay `padding` texels apart (Chebyshev), so an image can sit in the
 // empty corner of another one's rectangle. Placement: lowest, then leftmost position where the
-// shape fits (bit rows per page, skipping over occupied runs); pages: strip packing over candidate
+// shape fits (taken runs of each row); pages: strip packing over candidate
 // widths; `align` is ignored (no mip groups). The rectangle layout of the same items is computed
 // too and wins when it needs less page area, so tight is never worse than rectangles.
 #pragma once
@@ -33,39 +34,6 @@ struct RowMask {
     int y0 = 0;
     std::vector<int> rows;
     int count() const { return int(rows.size() / 2); }
-    long long area() const;
-};
-
-// Bit-row occupancy of one page for tight packing.
-class TightBin {
-public:
-    TightBin(int width, int height, int padding = 0);
-    // lowest, then leftmost (x, y) where `written` stays inside the page and `test` (written grown
-    // by the padding) meets nothing placed
-    bool find(const RowMask& written, const RowMask& test, int& x, int& y, int maxBottom = 1 << 30) const;   // bottom edge < maxBottom
-    void place(const RowMask& written, int x, int y);
-
-private:
-    bool lastSet(int row, int x0, int x1, int& last) const;
-    int nextRun(int row, int from, int len) const;   // start of the first free run >= len at or after `from`, or -1
-    int longestRun(int row) const;
-    int w_, h_, words_, pad_;
-    std::vector<uint64_t> bits_;
-    std::vector<int> run_;    // longest free run per row (quick reject)
-};
-
-class MaxRects {
-public:
-    MaxRects(int width, int height);
-    // Finds a place for a w x h rect (or h x w when rotation is allowed and fits better).
-    bool insert(int w, int h, bool allowRotate, PackRect& out, bool& rotated);
-    int width() const { return w_; }
-    int height() const { return h_; }
-
-private:
-    void place(const PackRect& r);
-    int w_, h_;
-    std::vector<PackRect> free_;
 };
 
 struct PackSettings {
@@ -102,7 +70,6 @@ struct PackedPages {
     bool ok = false;
 };
 
-int footprint(int size, const PackSettings& s);
 PackedPages packRects(const std::vector<PackItem>& items, const PackSettings& s);
 
 } // namespace nemi::atlas

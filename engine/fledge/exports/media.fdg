@@ -1,0 +1,2358 @@
+// C functions of the parts that belong to sound, voice, video, network and platforms.
+use ar
+use ar_camera as cam
+use ar_record
+use city
+use clip
+use clip_recorder
+use contact_file
+use contact_modes
+use contact_sound
+use desync
+use field_edits
+use game_settings
+use grpc_answer
+use grpc_calls
+use grpc_link
+use grpc_text
+use haptics
+use haptics_file
+use host_rules
+use hpack
+use input_file
+use input_flow
+use input_presets
+use json
+use key_codes
+use match_queue
+use match_relay
+use mixer
+use mixer_clip
+use movie_file
+use music
+use net_air
+use net_lan
+use net_channel
+use net_client
+use net_door
+use net_end
+use net_link
+use net_message
+use net_pace
+use net_rollback
+use net_secure
+use net_web
+use net_ws
+use online
+use plugin_text
+use real
+use reflect
+use replica_client
+use replica_host
+use replica_viewer
+use replica_layout
+use replica_server
+use sim_headset
+use sound
+use sound_bank
+use sound_choice
+use sound_mixer
+use sound_space
+use sound_words
+use space
+use neural_lines
+use physics_sound
+use speech_desk
+use speech_ipa
+use speech_line
+use speech_plan
+use speech_voice
+use speech_words
+use synth_file
+use touch_motion
+use video_codec
+use video_colour
+use video_planes
+use video_play
+use video_player
+use voice_command
+use voice_chat
+use voice_ends
+use voice_net
+use voice_relay
+use voice_rooms
+use voice_settings
+use voice_sound
+use webxr
+use world_regions
+use xr_hands
+use xr_panel
+use xr_pose
+use xr_rig
+use xr_runtime
+use xr_sim
+use xr_tools
+
+// Sounds made from numbers (engine/audio/Synth.h, engine/audio/gen/NoteRender.h). `frames` is the length of all notes.
+@export(nemi_fdg_sound_effect) fn sound_effect(layers: [sound.Layer], rate: int, seed: long) -> [i16] {
+	return sound.effect(layers, rate, seed)
+}
+
+@export(nemi_fdg_notes_refused) fn notes_refused(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> str {
+	return sound.refused(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_spans) fn notes_spans(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> [int] {
+	return sound.spans(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_blocks) fn notes_blocks(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int) -> [int] {
+	return sound.blocks(tools, notes, frames, rate)
+}
+
+@export(nemi_fdg_notes_pack) fn notes_pack(tools: [sound.Instrument], out: [f32]) {
+	sound.pack(tools, out)
+}
+
+@export(nemi_fdg_note_turns) fn note_turns(freq: f32, rate: int) -> long {
+	return sound.turns(freq, rate)
+}
+
+@export(nemi_fdg_notes_play) fn notes_play(tools: [sound.Instrument], notes: [sound.Note], frames: long, rate: int, index: [int], first: int, out: [f32]) {
+	sound.play(tools, notes, frames, rate, index, first, out)
+}
+
+@export(nemi_fdg_sound_whole) fn sound_whole(samples: [f32], peak: f32, out: [i16]) {
+	sound.whole(samples, peak, out)
+}
+
+@export(nemi_fdg_sound_fold) fn sound_fold(samples, out: [f32]) {
+	sound.fold(samples, out)
+}
+
+@export(nemi_fdg_sound_wav) fn sound_wav(samples: [i16], channels, rate: int, out: [u8]) {
+	sound.wav(samples, channels, rate, out)
+}
+
+// Words to sounds and music (engine/audio/gen/SoundDescribe.h, MusicCompose.h).
+@export(nemi_fdg_sound_words) fn words_of(text: str) -> [str] {
+	return sound_words.words(text)
+}
+
+@export(nemi_fdg_sound_shapes) fn sound_shapes() -> [str] {
+	return sound_words.shapes()
+}
+
+@export(nemi_fdg_sound_describe) fn sound_describe(text: str, seed: long, take: int, duration: f32, counts: [int], layers: [sound.Layer]) -> [str] {
+	return sound_words.describe_flat(text, seed, take, duration, counts, layers)
+}
+
+@export(nemi_fdg_music_moods) fn music_moods() -> [str] {
+	return music.moods()
+}
+
+@export(nemi_fdg_music_styles) fn music_styles() -> [str] {
+	return music.styles()
+}
+
+@export(nemi_fdg_music_plan) fn music_plan(text: str, seed: long, duration, pace: f32, bars, beats: int, key, scale: str, out: [music.Numbers]) -> [str] {
+	return music.plan_flat(text, music.Wish { seed: seed, duration: duration, pace: pace, bars: bars, beats: beats, key: key, scale: scale }, out)
+}
+
+@export(nemi_fdg_music_most) fn music_most(plan: [music.Numbers]) -> int {
+	return music.most_notes(plan[0])
+}
+
+@export(nemi_fdg_music_length) fn music_length(plan: [music.Numbers], rate: int) -> long {
+	return music.length(plan[0], rate)
+}
+
+@export(nemi_fdg_music_compose) fn music_compose(mood, style, scale: str, plan: [music.Numbers], seed: long, rate: int, sizes: [music.StemSize], tools: [sound.Instrument], notes: [sound.Note]) -> [str] {
+	return music.compose_flat(mood, style, scale, plan[0], seed, rate, sizes, tools, notes)
+}
+
+// The sound of a microphone (engine/voice/VoiceDsp.h). The memory of a microphone is that of the host.
+@export(nemi_fdg_voice_fourier) fn voice_fourier(re, im: [f32], back: bool) {
+	voice_sound.fourier(re, im, back)
+}
+
+@export(nemi_fdg_voice_gains) fn voice_gains(bins: [voice_sound.Bin], q: [voice_sound.Quiet], powers, out: [f32]) {
+	voice_sound.gains(bins, q[0], powers, out)
+}
+
+@export(nemi_fdg_voice_quiet_start) fn voice_quiet_start(bins: [voice_sound.Bin], memory: [f32]) {
+	voice_sound.quiet_start(bins, memory)
+}
+
+@export(nemi_fdg_voice_quiet) fn voice_quiet(samples: [f32], q: [voice_sound.Quiet], bins: [voice_sound.Bin], memory: [f32]) {
+	voice_sound.quiet(samples, q, bins, memory)
+}
+
+@export(nemi_fdg_voice_frame) fn voice_frame(samples: [f32], c: [voice_sound.Chain], q: [voice_sound.Quiet], bins: [voice_sound.Bin], memory: [f32]) -> bool {
+	return voice_sound.frame(samples, c, q, bins, memory)
+}
+
+// The way of voice through the network (engine/voice/VoiceFormat.h, VoiceRelay.h). The state is that of the host.
+@export(nemi_fdg_voice_write) fn voice_write(head: [voice_net.PacketHead], payload, out: [u8]) {
+	voice_net.write(head[0], payload, out)
+}
+
+@export(nemi_fdg_voice_read) fn voice_read(packet: [u8], out: [voice_net.PacketHead]) -> bool {
+	if let head = voice_net.read(packet) {
+		out[0] = head
+		return true
+	}
+	return false
+}
+
+// Records of video and sound (engine/video/CodecConfig.h).
+@export(nemi_fdg_codec_plain) fn codec_plain(unit: [u8]) -> [u8] {
+	return video_codec.plain(unit)
+}
+
+@export(nemi_fdg_codec_sets) fn codec_sets(record: [u8], hevc: bool) -> [int] {
+	return video_codec.sets(record, hevc)
+}
+
+@export(nemi_fdg_codec_refusal) fn codec_refusal(code: int, hevc: bool) -> str {
+	return video_codec.refusal(code, hevc)
+}
+
+@export(nemi_fdg_codec_units) fn codec_units(picture: [u8], size: int) -> [int] {
+	return video_codec.units(picture, size)
+}
+
+@export(nemi_fdg_codec_stream_units) fn codec_stream_units(stream: [u8]) -> [int] {
+	return video_codec.stream_units(stream)
+}
+
+@export(nemi_fdg_codec_to_stream) fn codec_to_stream(d: [u8], parts: [int]) -> [u8] {
+	return video_codec.to_stream(d, parts)
+}
+
+@export(nemi_fdg_codec_to_picture) fn codec_to_picture(stream: [u8], bare: bool, out: [u8]) -> int {
+	return video_codec.to_picture(stream, bare, out)
+}
+
+@export(nemi_fdg_codec_key) fn codec_key(picture: [u8], size: int, hevc: bool) -> bool {
+	return video_codec.key_picture(picture, size, hevc)
+}
+
+@export(nemi_fdg_codec_avc_record) fn codec_avc_record(sets: [u8], sizes: [int], first: int) -> [u8] {
+	return video_codec.avc_record(sets, sizes, first)
+}
+
+@export(nemi_fdg_codec_picture) fn codec_picture(unit: [u8], hevc: bool, out: [video_codec.CodedPicture]) -> bool {
+	if let p = hevc ? video_codec.hevc_picture(unit) : video_codec.avc_picture(unit) {
+		out[0] = p
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_codec_is_709) fn codec_is_709(matrix, height: int) -> bool {
+	return video_codec.is_709(matrix, height)
+}
+
+@export(nemi_fdg_codec_aac) fn codec_aac(record: [u8], out: [video_codec.AacSound]) -> bool {
+	if let a = video_codec.aac(record) {
+		out[0] = a
+		return true
+	}
+	return false
+}
+
+@export(nemi_fdg_codec_aac_record) fn codec_aac_record(kind, rate, channels: int) -> [u8] {
+	return video_codec.aac_record(kind, rate, channels)
+}
+
+@export(nemi_fdg_codec_esds) fn codec_esds(record: [u8]) -> [u8] {
+	return video_codec.esds(record)
+}
+
+@export(nemi_fdg_codec_name) fn codec_name(record: [u8], hevc: bool) -> str {
+	return video_codec.name(record, hevc)
+}
+
+// Files of MP4 and MOV (engine/video/Mp4.h).
+@export(nemi_fdg_movie_part) fn movie_part(head: [u8], left: long, out: [long]) -> int {
+	return movie_file.part(head, left, out)
+}
+
+@export(nemi_fdg_movie_most_tracks) fn movie_most_tracks(moov: [u8]) -> int {
+	return movie_file.most_tracks(moov)
+}
+
+@export(nemi_fdg_movie_read) fn movie_read(moov: [u8], total: long, head: [movie_file.MovieHead], tracks: [movie_file.MovieTrack]) {
+	movie_file.read_heads(moov, total, head, tracks)
+}
+
+@export(nemi_fdg_movie_samples) fn movie_samples(moov: [u8], total: long, index: int, out: [movie_file.MovieSample]) -> int {
+	return movie_file.read_samples(moov, total, index, out)
+}
+
+@export(nemi_fdg_movie_refusal) fn movie_refusal(moov: [u8], total: long) -> str {
+	return movie_file.refusal(moov, total)
+}
+
+@export(nemi_fdg_movie_four) fn movie_four(name: long) -> str {
+	return movie_file.four(name)
+}
+
+@export(nemi_fdg_movie_scaled) fn movie_scaled(a, by, of: long) -> long {
+	return movie_file.scaled(a, by, of)
+}
+
+@export(nemi_fdg_movie_key_before) fn movie_key_before(samples: [movie_file.MovieSample], time: long) -> int {
+	return movie_file.key_before(samples, time)
+}
+
+@export(nemi_fdg_movie_opening) fn movie_opening(quicktime: bool, out: [u8]) -> int {
+	return movie_file.opening(quicktime, out)
+}
+
+@export(nemi_fdg_movie_track_refused) fn movie_track_refused(t: [movie_file.MovieOut], config: int) -> str {
+	return movie_file.track_refused(t[0], config)
+}
+
+@export(nemi_fdg_movie_sample_refused) fn movie_sample_refused(frame: int, next: long, first: bool, size, dts, duration: long) -> int {
+	return movie_file.sample_refused(frame, next, first, size, dts, duration)
+}
+
+@export(nemi_fdg_movie_sample_refusal) fn movie_sample_refusal(why: int) -> str {
+	return movie_file.sample_refusal(why)
+}
+
+@export(nemi_fdg_movie_shown) fn movie_shown(t: [movie_file.MovieOut], list: [movie_file.MovieWritten]) -> long {
+	return movie_file.shown(t[0], list)
+}
+
+@export(nemi_fdg_movie_track_room) fn movie_track_room(config, samples: int) -> long {
+	return movie_file.track_room(config, samples)
+}
+
+@export(nemi_fdg_movie_track) fn movie_track(t: [movie_file.MovieOut], id: int, config: [u8], list: [movie_file.MovieWritten], quicktime, wide: bool, out: [u8]) -> int {
+	return movie_file.track(t[0], id, config, list, quicktime, wide, out)
+}
+
+@export(nemi_fdg_movie_contents) fn movie_contents(size: long, count: int, time: long, out: [u8]) -> int {
+	return movie_file.contents(size, count, time, out)
+}
+
+@export(nemi_fdg_net_head) fn net_head(kind: int, token: long, out: [u8]) {
+	net_link.head(kind, token, out)
+}
+
+@export(nemi_fdg_net_kind) fn net_kind(packet: [u8], token: [u32]) -> int {
+	return net_link.kind(packet, token)
+}
+
+@export(nemi_fdg_net_open) fn net_open(out: fn(ptr, int), facts: ptr) -> fn(net_channel.NetOp, long, long, ptr) -> long {
+	return net_channel.open(out, facts)
+}
+
+// WebSocket, HTTP/1.1 and their addresses (engine/fledge/NetWeb.h).
+@export(nemi_fdg_web_accept_key) fn web_accept_key(key: str) -> str {
+	return net_web.accept_key(key)
+}
+
+@export(nemi_fdg_web_head_end) fn web_head_end(d: [u8]) -> int {
+	return net_web.head_end(d)
+}
+
+@export(nemi_fdg_net_ws) fn net_ws_of(ask: fn(net_ws.WsAsk, ptr, long) -> long, host, path, key: str, masks: long, dead: bool, facts: ptr) -> fn(net_ws.WsOp, long, ptr) -> long {
+	return net_ws.open(ask, host, path, key, masks, dead, facts)
+}
+
+@export(nemi_fdg_web_frame_into) fn web_frame_into(code: int, d: [u8], server: bool, masks: [u32], out: [u8]) -> int {
+	return net_web.frame_into(code, d, server, masks, out)
+}
+
+@export(nemi_fdg_web_host) fn web_host(address: str, port: [int]) -> str {
+	return net_web.host_of(address, port)
+}
+
+@export(nemi_fdg_web_url) fn web_url(address: str, port: [int]) -> [str] {
+	return net_web.url(address, port)
+}
+
+@export(nemi_fdg_web_request) fn web_request(method, host: str, port: int, path: str, headers: [str], body: str) -> str {
+	return net_web.request(method, host, port, path, headers, body)
+}
+
+@export(nemi_fdg_web_response) fn web_response(raw: str, closed: bool, status: [int]) -> [str] {
+	return net_web.response(raw, closed, status)
+}
+
+@export(nemi_fdg_web_question_of) fn web_question_of(head: str, length: [long]) -> [str] {
+	return net_web.question_of(head, length)
+}
+
+@export(nemi_fdg_web_reply) fn web_reply(status: int, headers: [str], body: str) -> str {
+	return net_web.reply(status, headers, body)
+}
+
+// Messages of a match
+@export(nemi_fdg_message_read) fn message_read(kind: int, d: [u8], row: [long]) -> int {
+	return net_message.read(kind, d, row)
+}
+
+@export(nemi_fdg_message_write) fn message_write(kind: int, row: [long], texts, out: [u8]) -> int {
+	return net_message.write(kind, row, texts, out)
+}
+
+// Vibrations of solid objects (engine/audio/contact/ModalShape.h).
+@export(nemi_fdg_contact_extents) fn contact_extents(shape: contact_modes.ContactShape, points: [f32]) -> [f32] {
+	return contact_modes.extents(shape, points)
+}
+
+@export(nemi_fdg_contact_centre) fn contact_centre(shape: contact_modes.ContactShape, points: [f32]) -> [f32] {
+	return contact_modes.centre(shape, points)
+}
+
+@export(nemi_fdg_contact_area) fn contact_area(shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> f32 {
+	return contact_modes.area(shape, points, corners)
+}
+
+@export(nemi_fdg_contact_volume) fn contact_volume(shape: contact_modes.ContactShape, points: [f32], corners: [u32]) -> f32 {
+	return contact_modes.volume(shape, points, corners)
+}
+
+@export(nemi_fdg_contact_analyse) fn contact_analyse(shape: contact_modes.ContactShape, points: [f32], corners: [u32], poisson: f32, model: [contact_modes.ContactModel], omega, radiate: [f32], node: [int]) -> [f32] {
+	return contact_modes.analyse(shape, points, corners, poisson, model, omega, radiate, node)
+}
+
+@export(nemi_fdg_contact_motion) fn contact_motion(model: [contact_modes.ContactModel], node: [int], motion: [f32], k: int, x, y, z, dx, dy, dz: f32) -> f32 {
+	return contact_modes.motion_at(model[0], node, motion, k, x, y, z, dx, dy, dz)
+}
+
+// Blows, scraping and rolling (engine/audio/contact/ContactSound.h).
+@export(nemi_fdg_contact_names) fn contact_names() -> [str] {
+	return contact_sound.names()
+}
+
+@export(nemi_fdg_contact_materials) fn contact_materials() -> [contact_sound.ContactStuff] {
+	return contact_sound.materials()
+}
+
+@export(nemi_fdg_contact_body) fn contact_body(m: contact_sound.ContactStuff, shape: contact_modes.ContactShape, points: [f32], corners: [u32], modes: int, own_omega, radiate: [f32], index: [int], omega, decay, pressure: [f32]) -> contact_sound.ContactBody {
+	return contact_sound.body(m, shape, points, corners, modes, own_omega, radiate, index, omega, decay, pressure)
+}
+
+@export(nemi_fdg_contact_drive) fn contact_drive(b: contact_sound.ContactBody, m: contact_sound.ContactStuff, shape: contact_modes.ContactShape, points: [f32], model: [contact_modes.ContactModel], own_omega: [f32], node: [int], motion: [f32], index: [int], at, along, out: [f32]) {
+	contact_sound.drive(b, m, shape, points, model[0], own_omega, node, motion, index, at, along, out)
+}
+
+@export(nemi_fdg_contact_inertia) fn contact_inertia(b: contact_sound.ContactBody, shape: contact_modes.ContactShape, points, at, along: [f32]) -> f32 {
+	return contact_sound.inertia(b, shape, points, at, along)
+}
+
+@export(nemi_fdg_contact_curvature) fn contact_curvature(b: contact_sound.ContactBody, shape: contact_modes.ContactShape, points, at: [f32]) -> f32 {
+	return contact_sound.curvature(b, shape, points, at)
+}
+
+@export(nemi_fdg_contact_pulse) fn contact_pulse(a, b: contact_sound.ContactStuff, inertia_a, inertia_b, radius_a, radius_b, speed: f32) -> contact_sound.ContactPulse {
+	return contact_sound.pulse(a, b, inertia_a, inertia_b, radius_a, radius_b, speed)
+}
+
+@export(nemi_fdg_contact_impact) fn contact_impact(bodies: [contact_sound.ContactBody], p: contact_sound.ContactPulse, held: f32, gain, omega, decay, pressure: [f32], rate: int, most_seconds: f32) -> [f32] {
+	return contact_sound.impact(bodies, p, held, gain, omega, decay, pressure, rate, most_seconds)
+}
+
+@export(nemi_fdg_contact_peak) fn contact_peak(wave: [f32]) -> f32 {
+	return contact_sound.peak(wave)
+}
+
+@export(nemi_fdg_contact_decibels) fn contact_decibels(peak: f32) -> f32 {
+	return contact_sound.decibels(peak)
+}
+
+@export(nemi_fdg_contact_clip) fn contact_clip(wave: [f32], peak: f32, level: [f32]) -> [i16] {
+	return contact_sound.clip(wave, peak, level)
+}
+
+@export(nemi_fdg_contact_rub) fn contact_rub(bodies: [contact_sound.ContactBody], a, b: contact_sound.ContactStuff, held: f32, seed: long, rate: int, gain, omega, decay, pressure, bank_a, bank_b: [f32]) -> contact_sound.ContactRub {
+	return contact_sound.rub(bodies, a, b, held, seed, rate, gain, omega, decay, pressure, bank_a, bank_b)
+}
+
+@export(nemi_fdg_contact_rub_on) fn contact_rub_on(r: [contact_sound.ContactRub], bank_a, bank_b, out: [f32]) {
+	contact_sound.rub_on(r, bank_a, bank_b, out)
+}
+
+@export(nemi_fdg_contact_seamless) fn contact_seamless(run: [f32], lead, count: int) -> [f32] {
+	return contact_sound.seamless(run, lead, count)
+}
+
+// Speech from text (engine/audio/speech/Speech.h).
+@export(nemi_fdg_speech_sound_names) fn speech_sound_names() -> [str] {
+	return copy(speech_words.NAMES)
+}
+
+@export(nemi_fdg_speech_shape) fn speech_shape(phoneme: int) -> int {
+	return speech_plan.shape_of(phoneme)
+}
+
+@export(nemi_fdg_speech_number) fn speech_number(number: long, russian: bool) -> str {
+	return join(speech_words.number_words(number, russian), " ")
+}
+
+@export(nemi_fdg_speech_transcribe) fn speech_transcribe(word: str, language: int) -> str {
+	return speech_words.transcribe(word, language)
+}
+
+@export(nemi_fdg_speech_plan) fn speech_planned(text: str, rate: f32, language: int, words: [speech_plan.SpeechWord], letters: [u8], made: [speech_plan.SpeechMade]) -> [speech_plan.SpeechPhone] {
+	return speech_plan.plan(text, rate, language, words, letters, made)
+}
+
+@export(nemi_fdg_speech_mouth) fn speech_mouth(phones: [speech_plan.SpeechPhone], seconds: f32) -> [speech_plan.SpeechMouth] {
+	return speech_plan.mouth(phones, seconds)
+}
+
+@export(nemi_fdg_speech_mouth_at) fn speech_mouth_at(keys: [speech_plan.SpeechMouth], time: f32, weights: [f32]) {
+	speech_plan.mouth_at(keys, time, weights)
+}
+
+@export(nemi_fdg_speech_ipa) fn speech_letters(phones: [speech_plan.SpeechPhone], words: [speech_plan.SpeechWord], text: str, owner: [int]) -> str {
+	return speech_ipa.letters(phones, words, text, owner)
+}
+
+@export(nemi_fdg_speech_presets) fn speech_presets() -> [str] {
+	return speech_voice.preset_names()
+}
+
+@export(nemi_fdg_speech_preset) fn speech_preset(name: str, before: speech_voice.SpeechVoice) -> speech_voice.SpeechVoice {
+	return speech_voice.preset(name, before)
+}
+
+@export(nemi_fdg_speech_varied) fn speech_varied(before: speech_voice.SpeechVoice, character: long) -> speech_voice.SpeechVoice {
+	return speech_voice.varied(before, character)
+}
+
+@export(nemi_fdg_speech_wrong) fn speech_wrong(v: speech_voice.SpeechVoice) -> str {
+	return speech_voice.wrong(v)
+}
+
+@export(nemi_fdg_speech_table) fn speech_table(seconds: f32, seed: long, rate, frame, harmonics, taps: int) -> speech_voice.SpeechTable {
+	return speech_voice.table(seconds, seed, rate, frame, harmonics, taps)
+}
+
+@export(nemi_fdg_speech_frames) fn speech_frames(phones: [speech_plan.SpeechPhone], v: speech_voice.SpeechVoice, t: speech_voice.SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32]) {
+	speech_voice.frames(phones, v, t, phase0, hz_a, hz_b, harm, noise, mod)
+}
+
+@export(nemi_fdg_speech_render) fn speech_render(t: speech_voice.SpeechTable, phase0, hz_a, hz_b, harm, noise, mod: [f32], begin: long, out: [f32]) {
+	speech_voice.render(t, phase0, hz_a, hz_b, harm, noise, mod, begin, out)
+}
+
+@export(nemi_fdg_speech_clip) fn speech_clip(wave: [f32]) -> [i16] {
+	return speech_voice.clip(wave)
+}
+
+// The encrypted way to a battle server and the tickets for it (engine/net/SecureUdp.h, MatchTicket.h).
+@export(nemi_fdg_secure_meet) fn secure_meet(window: [net_secure.SecureWindow], d, nonce: [u8]) -> bool {
+	return net_secure.meet(window, d, nonce)
+}
+
+@export(nemi_fdg_secure_fresh) fn secure_fresh(window: [net_secure.SecureWindow], number: u64) -> bool {
+	return net_secure.fresh(window, number)
+}
+
+@export(nemi_fdg_secure_mark) fn secure_mark(window: [net_secure.SecureWindow], number: u64) {
+	net_secure.mark(window, number)
+}
+
+@export(nemi_fdg_secure_head) fn secure_head(kind: int, session: long, number: u64, head, nonce: [u8]) {
+	net_secure.head(kind, session, number, head, nonce)
+}
+
+@export(nemi_fdg_secure_session) fn secure_session(d: [u8], number: [u64]) -> long {
+	return net_secure.session_of(d, number)
+}
+
+@export(nemi_fdg_secure_key_message) fn secure_key_message(to_server: bool, session: long, salt, out: [u8]) {
+	net_secure.key_message(to_server, session, salt, out)
+}
+
+@export(nemi_fdg_secure_request) fn secure_request(sealed, out: [u8]) -> bool {
+	return net_secure.request(sealed, out)
+}
+
+@export(nemi_fdg_secure_requested) fn secure_requested(d: [u8]) -> int {
+	return net_secure.requested(d)
+}
+
+@export(nemi_fdg_secure_challenge) fn secure_challenge(session: long, out: [u8]) {
+	net_secure.challenge_head(session, out)
+}
+
+@export(nemi_fdg_secure_ping) fn secure_ping(now: u64, out: [u8]) {
+	net_secure.ping(now, out)
+}
+
+@export(nemi_fdg_secure_pong) fn secure_pong(d: [u8], load: int, out: [u8]) -> bool {
+	return net_secure.pong(d, load, out)
+}
+
+@export(nemi_fdg_secure_answered) fn secure_answered(d: [u8], now: u64) -> int {
+	return net_secure.answered(d, now)
+}
+
+@export(nemi_fdg_ticket_head) fn ticket_head(game, until, build: u64, out: [u8]) {
+	net_secure.ticket_head(game, until, build, out)
+}
+
+@export(nemi_fdg_ticket_open) fn ticket_open(d: [u8], now: u64) -> net_secure.SecureTicket {
+	return net_secure.ticket_open(d, now)
+}
+
+@export(nemi_fdg_ticket_secret) fn ticket_secret(player: [u8], slot: int, keys, out: [u8]) -> int {
+	return net_secure.ticket_secret(player, slot, keys, out)
+}
+
+@export(nemi_fdg_ticket_read_secret) fn ticket_read_secret(d: [u8]) -> net_secure.SecureTicket {
+	return net_secure.ticket_read_secret(d)
+}
+
+@export(nemi_fdg_ticket_size) fn ticket_size(server, player, sealed: int) -> int {
+	return net_secure.ticket_size(server, player, sealed)
+}
+
+@export(nemi_fdg_ticket_pack) fn ticket_pack(t: net_secure.SecureTicket, server, player, keys, sealed, out: [u8]) {
+	net_secure.ticket_pack(t, server, player, keys, sealed, out)
+}
+
+@export(nemi_fdg_ticket_unpack) fn ticket_unpack(d: [u8]) -> net_secure.SecureTicket {
+	return net_secure.ticket_unpack(d)
+}
+
+// A bad network made on purpose (engine/net/SimNet.h, Conn.h), and hosts in the local one (LanDiscovery.h).
+@export(nemi_fdg_air_link) fn air_link(name: str, known: [bool]) -> net_air.AirLink {
+	return net_air.link(name, known)
+}
+
+@export(nemi_fdg_air_cross) fn air_cross(l: net_air.AirLink, chance: [net_air.AirChance], burst: [u32]) -> net_air.AirFate {
+	return net_air.cross(l, chance, burst)
+}
+
+@export(nemi_fdg_air_between) fn air_between(a, b: net_air.AirLink, a_off, b_off: bool, chance: [net_air.AirChance], burst: [u32]) -> net_air.AirFate {
+	return net_air.between(a, b, a_off, b_off, chance, burst)
+}
+
+@export(nemi_fdg_lan_write) fn lan_write(kind: int, game, call: u64, port: int, label, out: [u8]) -> int {
+	return net_lan.write(kind, game, call, port, label, out)
+}
+
+@export(nemi_fdg_lan_read) fn lan_read(d: [u8], game: u64) -> net_lan.LanWord {
+	return net_lan.read(d, game)
+}
+
+// Replication of objects from a server to its clients (engine/net/replica/Replica.h).
+@export(nemi_fdg_replica_refused) fn replica_refused(name: str, others, names: [str], defs: [replica_layout.ReplicaDef], priority, radius: f32, position: int) -> str {
+	return replica_layout.refused(name, others, names, defs, priority, radius, position)
+}
+
+@export(nemi_fdg_replica_layout) fn replica_layout_of(defs: [replica_layout.ReplicaDef], first, sent: int, fields, snaps: [replica_layout.ReplicaField]) -> replica_layout.ReplicaClass {
+	return replica_layout.layout(defs, first, sent, fields, snaps)
+}
+
+@export(nemi_fdg_replica_press) fn replica_press(field: [replica_layout.ReplicaField], value: [replica_layout.ReplicaValue], out: [u64]) {
+	replica_layout.press(field[0], value[0], out, 0)
+}
+
+@export(nemi_fdg_replica_open) fn replica_open(field: [replica_layout.ReplicaField], numbers: [u64]) -> replica_layout.ReplicaValue {
+	return replica_layout.open(field[0], numbers, 0)
+}
+
+// The server: see replica_host.fdg.
+@export(nemi_fdg_replica_host) fn replica_host_of(asked: replica_host.ReplicaHost, classes: [replica_layout.ReplicaClass], fields, snaps: [replica_layout.ReplicaField], patched: [bool], radius, priority: [f32], position: [int], out: fn(int, bool, [u8], int), tell: fn([replica_server.ReplicaThing], [replica_host.ReplicaMore], [int], [replica_host.ReplicaPeerCounts], [replica_host.ReplicaCounts], [replica_layout.ReplicaValue], [u8])) -> fn(replica_host.HostOp, long, long, ptr) -> long {
+	return replica_host.open(asked, classes, fields, snaps, patched, radius, priority, position, out, tell)
+}
+
+// One client: see replica_viewer.fdg.
+@export(nemi_fdg_replica_view) fn replica_view(asked: replica_viewer.ReplicaView, classes: [replica_layout.ReplicaClass], fields, snaps: [replica_layout.ReplicaField], patched: [bool], tell: fn([replica_viewer.ReplicaNow], [replica_client.ReplicaClock], [replica_client.ReplicaKnown], [replica_client.ReplicaHeld], [u64], [replica_layout.ReplicaValue], [u64], [u64], [replica_viewer.ReplicaNews], [u8])) -> fn(replica_viewer.ViewOp, long, long, ptr) -> long {
+	return replica_viewer.open(asked, classes, fields, snaps, patched, tell)
+}
+
+@export(nemi_fdg_replica_patch) fn replica_patch(old, now, out: [u8]) -> int {
+	return replica_layout.patch(old, now, out, 0)
+}
+
+@export(nemi_fdg_replica_patched) fn replica_patched(old, change, out: [u8]) -> int {
+	return replica_layout.patched(old, change, out)
+}
+
+// Reports about a match that went apart, checksums of each tick, what differs (engine/net/lockstep/Desync.h, TimeTravel.h).
+@export(nemi_fdg_desync_size) fn desync_size(head: desync.DesyncHead, entries: [desync.DesyncPart], labels: [desync.DesyncLabel]) -> long {
+	return desync.size_of(head, entries, labels)
+}
+
+@export(nemi_fdg_desync_write) fn desync_write(head: desync.DesyncHead, text: [u8], entries: [desync.DesyncPart], labels: [desync.DesyncLabel], values: [desync.DesyncValue], state, out: [u8]) {
+	desync.write(head, text, entries, labels, values, state, out)
+}
+
+@export(nemi_fdg_desync_read) fn desync_read(d: [u8], counts: bool, entries: [desync.DesyncPart], labels: [desync.DesyncLabel], values: [desync.DesyncValue]) -> desync.DesyncHead {
+	return desync.read(d, counts, entries, labels, values)
+}
+
+@export(nemi_fdg_desync_trace_write) fn desync_trace_write(head: desync.DesyncHead, text: [u8], sums: [u64], out: [u8]) {
+	desync.trace_write(head, text, sums, out)
+}
+
+@export(nemi_fdg_desync_trace_read) fn desync_trace_read(d: [u8]) -> desync.DesyncHead {
+	return desync.trace_read(d)
+}
+
+@export(nemi_fdg_desync_trace_sums) fn desync_trace_sums(d: [u8], at: int, out: [u64]) {
+	desync.trace_sums(d, at, out)
+}
+
+@export(nemi_fdg_desync_differences) fn desync_differences(a_text: [u8], a: [desync.DesyncPart], a_labels: [desync.DesyncLabel], a_values: [desync.DesyncValue], b_text: [u8], b: [desync.DesyncPart], b_labels: [desync.DesyncLabel], b_values: [desync.DesyncValue], with_values: bool, found: [desync.DesyncFound]) -> int {
+	return desync.differences(a_text, a, a_labels, a_values, b_text, b, b_labels, b_values, with_values, found)
+}
+
+@export(nemi_fdg_desync_value_text) fn desync_value_text(v: desync.DesyncValue) -> str {
+	return desync.value_text(v)
+}
+
+@export(nemi_fdg_desync_part_text) fn desync_part_text(kind: int, name: str, id: u64) -> str {
+	return desync.part_text(kind, name, id)
+}
+
+@export(nemi_fdg_desync_difference_text) fn desync_difference_text(label: str, number: int, a, b: desync.DesyncValue, has_a, has_b: bool) -> str {
+	return desync.difference_text(label, number, a, b, has_a, has_b)
+}
+
+@export(nemi_fdg_desync_search) fn desync_search(from, to, step: long) -> desync.DesyncSearch {
+	return desync.search(from, to, step)
+}
+
+@export(nemi_fdg_desync_searched) fn desync_searched(s: desync.DesyncSearch, same, first: bool) -> desync.DesyncSearch {
+	return desync.searched(s, same, first)
+}
+
+// Keeping step with the server and showing corrections (engine/net/Rollback.h, Smoothing.h).
+@export(nemi_fdg_pace_ahead) fn pace_ahead(tick, server_tick: long, since: u64, turn: long, tick_rate, rate: f64) -> int {
+	return net_pace.ahead(tick, server_tick, since, turn, tick_rate, rate)
+}
+
+// The client of a match server: net_client.fdg.
+@export(nemi_fdg_net_client) fn net_client_of(ask: fn(net_client.ClientAsk, long, long) -> long, now: [net_client.ClientFacts]) -> fn(net_client.ClientOp, long, long) -> long {
+	return net_client.open(ask, now)
+}
+
+@export(nemi_fdg_net_peer) fn net_peer_of(ask: fn(net_rollback.PeerAsk, long, long, long, long) -> long, now: [net_rollback.PeerFacts], counts: [net_rollback.PeerCounts], delay, window, interval, budget: long, kept: bool) -> fn(net_rollback.PeerOp, long, long, f64) -> long {
+	return net_rollback.open(ask, now, counts, delay, window, interval, budget, kept)
+}
+
+@export(nemi_fdg_pace_asked) fn pace_asked(speed: f64) -> int {
+	return net_pace.asked(speed)
+}
+
+@export(nemi_fdg_shown_correct) fn shown_correct(rows: [net_pace.ShownOffset], count: int, id: u64, x, y, most: f32) -> int {
+	return net_pace.correct(rows, count, id, x, y, most)
+}
+
+@export(nemi_fdg_shown_fade) fn shown_fade(rows: [net_pace.ShownOffset], count: int, time, half: f32) -> int {
+	return net_pace.fade(rows, count, time, half)
+}
+
+@export(nemi_fdg_shown_offset) fn shown_offset(rows: [net_pace.ShownOffset], count: int, id: u64) -> net_pace.ShownOffset {
+	return net_pace.offset(rows, count, id)
+}
+
+// How sound gets through the geometry of a level (engine/audio/propagation/SoundSpace.h).
+@export(nemi_fdg_sound_surface_names) fn sound_surface_names() -> [str] {
+	return sound_space.names()
+}
+
+@export(nemi_fdg_sound_surfaces) fn sound_surfaces() -> [f32] {
+	return sound_space.surfaces()
+}
+
+@export(nemi_fdg_sound_space_paint) fn sound_space_paint(g: sound_space.SoundGrid, cells: [u8], centre, size: sound_space.SoundSpot, yaw: f32, surface: int) -> bool {
+	return sound_space.paint(g, cells, centre, size, yaw, surface)
+}
+
+@export(nemi_fdg_sound_space_start) fn sound_space_start(g: sound_space.SoundGrid, cells: [u8], ear: sound_space.SoundSpot) -> int {
+	return sound_space.start(g, cells, ear)
+}
+
+@export(nemi_fdg_sound_space_room) fn sound_space_room(g: sound_space.SoundGrid, cells: [u8], root: int) -> sound_space.SoundPlace {
+	return sound_space.room(g, cells, root)
+}
+
+@export(nemi_fdg_sound_space_search) fn sound_space_search(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], closed: [u8], open: [u64], root: int, reach: f32, budget: int) -> [u64] {
+	return sound_space.search(g, cells, length, bend, first, closed, open, root, reach, budget)
+}
+
+@export(nemi_fdg_sound_space_path) fn sound_space_path(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend, first: [int], root: int, source, ear: sound_space.SoundSpot) -> sound_space.SoundWay {
+	return sound_space.path(g, cells, length, bend, first, root, source, ear)
+}
+
+@export(nemi_fdg_sound_space_corners) fn sound_space_corners(g: sound_space.SoundGrid, cells: [u8], length: [f32], bend: [int], root: int, source: sound_space.SoundSpot) -> [int] {
+	return sound_space.corners(g, cells, length, bend, root, source)
+}
+
+// The mixer of the audio thread (engine/audio/AudioMixer.h).
+@export(nemi_fdg_mix_gain) fn mix_gain(d: mixer.MixDistance, distance, hearing: f32) -> f32 {
+	return mixer.gain(d, distance, hearing)
+}
+
+@export(nemi_fdg_mix_far) fn mix_far(t, from: f32) -> f32 {
+	return mixer.far_weight(t, from)
+}
+
+@export(nemi_fdg_mix_place) fn mix_place(l: mixer.MixEar, e: mixer.MixAir, d: mixer.MixDistance, p: sound_space.SoundSpot) -> mixer.MixPlaced {
+	return mixer.place(l, e, d, p)
+}
+
+@export(nemi_fdg_mixer) fn mixer_open(usual: mixer.MixAir, order: fn(long) -> sound_mixer.MixOrder, shorts: fn(long, long) -> [i16], floats: fn(long, long) -> [f32], ints: fn(long, long) -> [int], bytes: fn(long, long) -> [u8], field: fn(long) -> sound_mixer.MixField, track: fn(long, int) -> sound_mixer.MixTrackInfo, waiting: fn(long) -> sound_mixer.Waiting, ask: fn(sound_mixer.SoundAsk, long, long, ptr) -> long, tell: fn([sound_mixer.MixNow], [sound_mixer.MixSeen], [long])) -> fn(sound_mixer.SoundOp, long, long, ptr) -> long {
+	return sound_mixer.open(usual, order, shorts, floats, ints, bytes, field, track, waiting, ask, tell)
+}
+
+// What a player feels (engine/platform/HapticsData.h, engine/platform/HapticSources.h).
+@export(nemi_fdg_haptics_sample) fn haptics_sample(keys: [haptics.HapKey], duration, intensity, sharpness, t: f32) -> haptics.HapSample {
+	return haptics.sample(keys, duration, intensity, sharpness, t)
+}
+
+@export(nemi_fdg_haptics_motors) fn haptics_motors(intensity, sharpness: f32) -> haptics.HapMotors {
+	return haptics.motors(intensity, sharpness)
+}
+
+@export(nemi_fdg_haptics_pattern) fn haptics_pattern(keys: [haptics.HapKey], duration, intensity, sharpness, scale: f32, step: int, ms: [u16], strong, sharp: [u8]) -> int {
+	return haptics.pattern(keys, duration, intensity, sharpness, scale, step, ms, strong, sharp)
+}
+
+@export(nemi_fdg_haptics_level) fn haptics_level(low, high, curve, gain, threshold, magnitude: f32) -> f32 {
+	return haptics.level(low, high, curve, gain, threshold, magnitude)
+}
+
+@export(nemi_fdg_haptics_fire) fn haptics_fire(rules: [haptics.HapRule], first, n, event: int, magnitude: f32, now: f64, which: [int], levels: [f32]) -> int {
+	return haptics.fire(rules, first, n, event, magnitude, now, which, levels)
+}
+
+@export(nemi_fdg_haptics_room) fn haptics_room(voices: [haptics.HapVoice], priority: int) -> int {
+	return haptics.room(voices, priority)
+}
+
+@export(nemi_fdg_haptics_advance) fn haptics_advance(voices: [haptics.HapVoice], keys: [haptics.HapKey], stride: int, channels: [haptics.HapChannel], dt: f32, pad: bool) -> haptics.HapMix {
+	return haptics.advance(voices, keys, stride, channels, dt, pad)
+}
+
+@export(nemi_fdg_haptics_strength) fn haptics_strength(v: f32) -> f32 {
+	return haptics.strength(v)
+}
+
+@export(nemi_fdg_haptics_ways) fn haptics_ways(state: [haptics.HapState], target: int, pad: bool) -> int {
+	return haptics.ways(state, target, pad)
+}
+
+@export(nemi_fdg_haptics_turn) fn haptics_turn(state: [haptics.HapState], voices: [haptics.HapVoice], keys: [haptics.HapKey], stride: int, channels: [haptics.HapChannel], seconds: f32, pad, motors, phone: bool) -> haptics.HapStep {
+	return haptics.turn(state, voices, keys, stride, channels, seconds, pad, motors, phone)
+}
+
+@export(nemi_fdg_haptics_ride) fn haptics_ride(before, now: [haptics.HapWheel], last: haptics.HapRide, speed, heave, dt, kerb: f32) -> haptics.HapRide {
+	return haptics.ride(before, now, last, speed, heave, dt, kerb)
+}
+
+@export(nemi_fdg_haptics_hurt) fn haptics_hurt(state: [haptics.HapBody], health, shots, life: long) -> haptics.HapHurt {
+	return haptics.hurt(state, health, shots, life)
+}
+
+@export(nemi_fdg_haptics_closing) fn haptics_closing(ax, ay, az, bx, by, bz, nx, ny, nz: f32) -> f32 {
+	return haptics.closing(vec3(ax, ay, az), vec3(bx, by, bz), vec3(nx, ny, nz))
+}
+
+@export(nemi_fdg_haptics_quake) fn haptics_quake(magnitude, dx, dz, radius: f32) -> f32 {
+	return haptics.quake(magnitude, dx, dz, radius)
+}
+
+// The files about it, in the binary form of `reflect`. An empty text stands for no file at all.
+@export(nemi_fdg_haptics_read) fn haptics_read(text: str, more: bool) -> [u8] {
+	if len(text)==0 { return reflect.encode(haptics_file.usual()) }
+	if let v = json.parse(text) { return reflect.encode(haptics_file.read(v, more)) }
+	return []
+}
+
+@export(nemi_fdg_haptics_write) fn haptics_write(bytes: [u8]) -> str {
+	if let f = reflect.decode(haptics_file.File, bytes) { return haptics_file.write(f) }
+	return ""
+}
+
+struct HapticsEffect {
+	fault: str
+	effect: haptics.Effect
+}
+
+@export(nemi_fdg_haptics_effect) fn haptics_effect(id, text: str) -> [u8] {
+	let fault: [str] = []
+	if let v = json.parse(text) {
+		let effect = haptics_file.effect(id, v, fault)
+		return reflect.encode(HapticsEffect { fault: len(fault)>0 ? fault[0] : "", effect })
+	}
+	return []
+}
+
+// The wishes of a player go to `into`; gives what is wrong, or "".
+@export(nemi_fdg_haptics_wish) fn haptics_wish(text: str, into: [haptics_file.HapWish]) -> str {
+	let fault: [str] = []
+	if let v = json.parse(text) {
+		let w = haptics_file.read_wish(v, fault)
+		if len(fault)>0 { return fault[0] }
+		into[0] = w
+		return ""
+	}
+	return "haptics: no JSON"
+}
+
+@export(nemi_fdg_haptics_wish_text) fn haptics_wish_text(strength: f32, enabled, gamepad, phone: bool) -> str {
+	return haptics_file.write_wish(haptics_file.HapWish { strength, enabled, gamepad, phone })
+}
+
+// Actions of a player from keys, sticks and touches (engine/platform/input/InputFlow.cpp).
+@export(nemi_fdg_input_modify) fn input_modify(v: input_flow.InputAmount, list: [input_flow.InputModifier]) -> input_flow.InputAmount {
+	return input_flow.modify(v, list, 0, len(list))
+}
+
+@export(nemi_fdg_input_frame) fn input_frame(actions: [input_flow.InputAction], contexts: [input_flow.InputContext], bindings: [input_flow.InputBinding], modifiers: [input_flow.InputModifier], triggers: [input_flow.InputTrigger], controls: [input_flow.InputControl], runs, acts: [input_flow.InputRun], states: [input_flow.InputState], out: [input_flow.InputEvent], seconds: f32) -> int {
+	return input_flow.frame(actions, contexts, bindings, modifiers, triggers, controls, runs, acts, states, out, seconds)
+}
+
+@export(nemi_fdg_input_set) fn input_set(controls: [input_flow.InputControl], i: int, value: f32) {
+	input_flow.set(controls, i, value)
+}
+
+@export(nemi_fdg_input_set_all) fn input_set_all(controls: [input_flow.InputControl], places: [int], values: [f32]) {
+	input_flow.set_all(controls, places, values)
+}
+
+@export(nemi_fdg_input_move) fn input_move(controls: [input_flow.InputControl], i: int, value: f32) {
+	input_flow.move(controls, i, value)
+}
+
+@export(nemi_fdg_input_seed) fn input_seed(actions: [input_flow.InputAction], context: input_flow.InputContext, bindings: [input_flow.InputBinding], modifiers: [input_flow.InputModifier], controls: [input_flow.InputControl], runs, acts: [input_flow.InputRun], states: [input_flow.InputState]) {
+	input_flow.seed(actions, context, bindings, modifiers, controls, runs, acts, states)
+}
+
+@export(nemi_fdg_input_forget) fn input_forget(runs: [input_flow.InputRun], first, n: int) {
+	input_flow.forget(runs, first, n)
+}
+
+@export(nemi_fdg_input_number) fn input_number(ids: [u64]) -> bool {
+	return input_flow.number(ids)
+}
+
+@export(nemi_fdg_input_rebind) fn input_rebind(bindings: [input_flow.InputBinding], first, n: int, id: u64, control, policy: int, other: [int]) -> int {
+	return input_flow.rebind(bindings, first, n, id, control, policy, other)
+}
+
+@export(nemi_fdg_input_acyclic) fn input_acyclic(n: int, from, to: [int]) -> bool {
+	return input_flow.acyclic(n, from, to)
+}
+
+@export(nemi_fdg_input_conflicts) fn input_conflicts(contexts: [input_flow.InputContext], bindings: [input_flow.InputBinding], controls: int, active_only: bool, limit: long, total: [long]) -> [int] {
+	return input_flow.conflicts(contexts, bindings, controls, active_only, limit, total)
+}
+
+// The files of actions and of what a player bound elsewhere (engine/platform/input/InputFile.cpp), in the binary form of `reflect`.
+@export(nemi_fdg_input_read) fn input_read(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(input_file.read(v)) }
+	return reflect.encode(input_file.Asset { fault: "input: no JSON", actions: [], contexts: [] })
+}
+
+@export(nemi_fdg_input_write) fn input_write(bytes: [u8]) -> str {
+	if let a = reflect.decode(input_file.Asset, bytes) { return input_file.write(a) }
+	return ""
+}
+
+@export(nemi_fdg_input_profile_read) fn input_profile_read(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(input_file.read_profile(v)) }
+	return reflect.encode(input_file.no_profile("inputProfile: no JSON"))
+}
+
+@export(nemi_fdg_input_profile_write) fn input_profile_write(bytes: [u8]) -> str {
+	if let p = reflect.decode(input_file.Profile, bytes) { return input_file.write_profile(p) }
+	return ""
+}
+
+@export(nemi_fdg_input_context_name) fn input_context_name(name: str) -> str {
+	return input_file.context_name(name)
+}
+
+@export(nemi_fdg_input_device_name) fn input_device_name(device: int) -> str {
+	return input_file.device_name(device)
+}
+
+// With a space between them, in the order of their codes.
+@export(nemi_fdg_input_control_names) fn input_control_names(device: int) -> str {
+	return input_file.control_names(device)
+}
+
+@export(nemi_fdg_input_control_text) fn input_control_text(device, code, index: int) -> str {
+	return input_file.write_control(input_file.Control { device, code, index })
+}
+
+// The actions and contexts that every game can start from, as `reflect` bytes: 0 on foot, 1 units from above, 2 a headset.
+@export(nemi_fdg_input_preset) fn input_preset(kind: int) -> [u8] {
+	return reflect.encode(kind==0 ? input_presets.character() : kind==1 ? input_presets.units() : kind==2 ? input_presets.headset() : input_presets.simulator())
+}
+
+// Fingers, spoken commands and the hands of a headset as controls (engine/platform/input/InputDevices.cpp).
+@export(nemi_fdg_touch_step) fn touch_step(fingers: [touch_motion.TouchFinger], pair: [touch_motion.TouchPair], kind: int, id: long, x, y: f32) -> touch_motion.TouchStep {
+	return touch_motion.step(fingers, pair, kind, id, x, y)
+}
+
+@export(nemi_fdg_voice_normalize) fn voice_normalize(text: str) -> str {
+	return voice_command.normalize(text)
+}
+
+@export(nemi_fdg_voice_number) fn voice_number(words: [str], at: int) -> voice_command.VoiceNumber {
+	return voice_command.number(words, at)
+}
+
+// How `voice_find` takes a sentence; what is wrong with it comes first, or "".
+@export(nemi_fdg_voice_ready) fn voice_ready(pattern: str) -> [str] {
+	let why: [str] = []
+	let s = voice_command.ready(pattern, why)
+	return [len(why)>0 ? why[0] : "", s]
+}
+
+@export(nemi_fdg_voice_find) fn voice_find(patterns: [str], text: str) -> [u8] {
+	return reflect.encode(voice_command.find(patterns, text))
+}
+
+@export(nemi_fdg_hand_gestures) fn hand_gestures(places: [f32], rules: xr_hands.HandRules, was: xr_hands.HandState) -> xr_hands.HandState {
+	return xr_hands.gestures(places, rules, was)
+}
+
+// Changes the buttons and the axes of one hand, and gives its gestures.
+@export(nemi_fdg_hand_controls) fn hand_controls(places: [f32], rules: xr_hands.HandRules, was: xr_hands.HandState, held, seen, drives: bool, buttons, axes: [f32]) -> xr_hands.HandState {
+	let g = xr_hands.gestures(places, rules, was)
+	xr_hands.controls(held, seen, drives, g, buttons, axes)
+	return g
+}
+
+@export(nemi_fdg_input_move_all) fn input_move_all(controls: [input_flow.InputControl], places: [int], values: [f32]) {
+	input_flow.move_all(controls, places, values)
+}
+
+// The sounds of a game (engine/audio/AudioEngine.cpp): the file audio.json in the binary form of `reflect`, and what happens when a game
+// asks for a sound.
+@export(nemi_fdg_sound_bank) fn sound_bank_read(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(sound_bank.read(v)) }
+	return []
+}
+
+@export(nemi_fdg_sound_bank_music) fn sound_bank_music(name, text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(sound_bank.music(name, v)) }
+	return []
+}
+
+@export(nemi_fdg_sound_audible) fn sound_audible(sounds: [sound_choice.ChoiceSound], ear: mixer.MixEar, usual: mixer.MixDistance, id: int, p: sound_choice.ChoiceSpot) -> f32 {
+	return sound_choice.audible(sounds, ear, usual, id, p)
+}
+
+@export(nemi_fdg_sound_ready) fn sound_ready(sounds: [sound_choice.ChoiceSound], groups: [f32], last, last_group: [f64], id: int, time: f64) -> bool {
+	return sound_choice.ready(sounds, groups, last, last_group, id, time)
+}
+
+@export(nemi_fdg_sound_choose) fn sound_choose(sounds: [sound_choice.ChoiceSound], groups: [f32], last, last_group: [f64], variants: [int], random: [u32], ear: mixer.MixEar, ask: sound_choice.ChoiceAsk) -> sound_choice.ChoiceMade {
+	return sound_choice.choose(sounds, groups, last, last_group, variants, random, ear, ask)
+}
+
+@export(nemi_fdg_sound_loudness) fn sound_loudness(samples: [i16]) -> f32 {
+	return mixer_clip.loudness(samples)
+}
+
+@export(nemi_fdg_sound_settings) fn sound_settings(m: sound_choice.ChoiceMix, volumes: [f32], silent: [u8]) -> str {
+	return sound_choice.write(m, volumes, silent)
+}
+
+@export(nemi_fdg_sound_settings_read) fn sound_settings_read(text: str, m: [sound_choice.ChoiceMix], volumes: [f32], silent: [u8]) {
+	sound_choice.read(text, m, volumes, silent)
+}
+
+// Lines of speech that a game plays (engine/audio/SpeechPlayer.cpp).
+@export(nemi_fdg_speech_bank) fn speech_bank(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(speech_line.read(v)) }
+	return []
+}
+
+@export(nemi_fdg_speech_desk) fn speech_desk_of(ask: fn(speech_desk.DeskAsk, long, long) -> long, most: int, facts: ptr) -> fn(speech_desk.DeskOp, long, long) -> long {
+	return speech_desk.open(ask, most, facts)
+}
+
+@export(nemi_fdg_speech_line_key) fn speech_line_key(text: str) -> str {
+	return speech_line.key(text)
+}
+
+@export(nemi_fdg_speech_align) fn speech_align(samples: [i16], channels, rate: int, phones: [speech_plan.SpeechPhone], seconds: f32, times: [f32]) {
+	speech_line.align(samples, channels, rate, phones, seconds, times)
+}
+
+// The player in a headset: xr_rig.fdg, xr_panel.fdg and xr_sim.fdg say what each does.
+@export(nemi_fdg_xr_frame) fn xr_frame(places: [xr_pose.XrStand], state: [xr_rig.RigDrive], r: xr_rig.RigRules, s: xr_rig.RigStick) -> xr_rig.RigStep {
+	return xr_rig.frame(places, state, r, s)
+}
+
+@export(nemi_fdg_xr_heading) fn xr_heading(p: xr_pose.XrStand) -> f32 {
+	return xr_pose.heading(p)
+}
+
+@export(nemi_fdg_xr_world) fn xr_world(p: xr_pose.XrStand, x, y, z, yaw: f32) -> xr_pose.XrStand {
+	return xr_rig.world(p, vec3(x, y, z), yaw)
+}
+
+@export(nemi_fdg_xr_hold) fn xr_hold(hand, thing: xr_pose.XrStand, far: bool) -> xr_pose.XrStand {
+	return xr_rig.hold(hand, thing, far)
+}
+
+@export(nemi_fdg_xr_held) fn xr_held(hand, from: xr_pose.XrStand) -> xr_pose.XrStand {
+	return xr_rig.held(hand, from)
+}
+
+@export(nemi_fdg_xr_thrown) fn xr_thrown(ring: [xr_rig.XrSample], next, count: int, window: f64) -> xr_rig.XrMotion {
+	return xr_rig.thrown(ring, next, count, window)
+}
+
+@export(nemi_fdg_xr_driven) fn xr_driven(is, to: xr_pose.XrStand, seconds, most: f32) -> xr_rig.XrMotion {
+	return xr_rig.driven(is, to, seconds, most)
+}
+
+@export(nemi_fdg_xr_arc) fn xr_arc(hand: xr_pose.XrStand, r: xr_rig.ArcRules) -> [f32] {
+	return xr_rig.arc(hand, r)
+}
+
+@export(nemi_fdg_xr_arc_end) fn xr_arc_end(hand: xr_pose.XrStand, r: xr_rig.ArcRules, x, y, z, up_x, up_y, up_z: f32, walkable: bool) -> xr_rig.ArcEnd {
+	return xr_rig.arc_end(hand, r, vec3(x, y, z), vec3(up_x, up_y, up_z), walkable)
+}
+
+@export(nemi_fdg_xr_panel) fn xr_panel_frame(x, y, z: f32, yaw, pitch: f64, width, height, density: f32, pixels_wide, pixels_high: int) -> xr_panel.PanelFrame {
+	return xr_panel.frame(vec3(x, y, z), yaw, pitch, width, height, density, pixels_wide, pixels_high)
+}
+
+@export(nemi_fdg_xr_panel_ray) fn xr_panel_ray(f: xr_panel.PanelFrame, x, y, z, way_x, way_y, way_z, most: f32, beside: bool) -> xr_panel.PanelHit {
+	return xr_panel.ray(f, vec3(x, y, z), vec3(way_x, way_y, way_z), most, beside)
+}
+
+@export(nemi_fdg_xr_panel_poke) fn xr_panel_poke(f: xr_panel.PanelFrame, x, y, z: f32) -> xr_panel.PanelHit {
+	return xr_panel.poke(f, vec3(x, y, z))
+}
+
+@export(nemi_fdg_xr_panels) fn xr_panels(hands: [xr_panel.PanelHand], aims, tips: [xr_pose.XrStand], chosen: [u8], panels: [xr_panel.PanelFrame], r: xr_panel.PanelRules, out: [xr_panel.PanelEvent]) -> int {
+	return xr_panel.step(hands, aims, tips, chosen, panels, r, out)
+}
+
+@export(nemi_fdg_xr_panels_leave) fn xr_panels_leave(hands: [xr_panel.PanelHand], out: [xr_panel.PanelEvent]) -> int {
+	return xr_panel.leave(hands, 1, out, xr_panel.leave(hands, 0, out, 0))
+}
+
+@export(nemi_fdg_xr_panel_matrix) fn xr_panel_matrix(f: xr_panel.PanelFrame, m: [f32]) {
+	xr_panel.panel_matrix(f, m)
+}
+
+@export(nemi_fdg_xr_beam_matrix) fn xr_beam_matrix(from, to: [f32], thick: f32, m: [f32]) {
+	xr_panel.beam_matrix(vec3(from[0], from[1], from[2]), vec3(to[0], to[1], to[2]), thick, m)
+}
+
+@export(nemi_fdg_xr_step) fn xr_step(at, move, law: [real.Fix], seconds: real.Fix, turns: bool) {
+	xr_sim.step(at, move, law, seconds, turns)
+}
+
+@export(nemi_fdg_xr_jump) fn xr_jump(from, to: space.Three[real.Fix], turn, most, wait: real.Fix) -> int {
+	return xr_sim.jump(from, to, turn, most, wait)
+}
+
+@export(nemi_fdg_xr_jump_turn) fn xr_jump_turn(yaw, turn: real.Fix) -> real.Fix {
+	return xr_sim.jump_turn(yaw, turn)
+}
+
+@export(nemi_fdg_xr_reaches) fn xr_reaches(hand, rig, thing: space.Three[real.Fix], reach, hold: real.Fix) -> bool {
+	return xr_sim.reaches(hand, rig, thing, reach, hold)
+}
+
+@export(nemi_fdg_xr_short) fn xr_short(v: space.Three[real.Fix], most: real.Fix) -> space.Three[real.Fix] {
+	return xr_sim.short(v, most)
+}
+
+@export(nemi_fdg_xr_upright) fn xr_upright(q: [real.Fix]) {
+	xr_sim.upright(q)
+}
+
+@export(nemi_fdg_xr_step_float) fn xr_step_float(at, move, law: [real.Float], seconds: real.Float, turns: bool) {
+	xr_sim.step(at, move, law, seconds, turns)
+}
+
+@export(nemi_fdg_xr_jump_float) fn xr_jump_float(from, to: space.Three[real.Float], turn, most, wait: real.Float) -> int {
+	return xr_sim.jump(from, to, turn, most, wait)
+}
+
+@export(nemi_fdg_xr_jump_turn_float) fn xr_jump_turn_float(yaw, turn: real.Float) -> real.Float {
+	return xr_sim.jump_turn(yaw, turn)
+}
+
+@export(nemi_fdg_xr_reaches_float) fn xr_reaches_float(hand, rig, thing: space.Three[real.Float], reach, hold: real.Float) -> bool {
+	return xr_sim.reaches(hand, rig, thing, reach, hold)
+}
+
+@export(nemi_fdg_xr_short_float) fn xr_short_float(v: space.Three[real.Float], most: real.Float) -> space.Three[real.Float] {
+	return xr_sim.short(v, most)
+}
+
+@export(nemi_fdg_xr_upright_float) fn xr_upright_float(q: [real.Float]) {
+	xr_sim.upright(q)
+}
+
+// The room that a phone sees: ar.fdg, ar_camera.fdg and ar_record.fdg say what each does.
+@export(nemi_fdg_ar_wind) fn ar_wind(points: [f32]) {
+	ar.wind(points, 0, len(points)/2)
+}
+
+@export(nemi_fdg_ar_area) fn ar_area(points: [f32]) -> f32 {
+	return ar.area(points, 0, len(points)/2)
+}
+
+@export(nemi_fdg_ar_inside) fn ar_inside(points: [f32], wide, deep, x, z: f32) -> bool {
+	return ar.inside(points, 0, len(points)/2, wide, deep, x, z)
+}
+
+@export(nemi_fdg_ar_hits) fn ar_hits(sheets: [ar.ArSheet], points: [f32], x, y, z, way_x, way_y, way_z, most: f32, out: [ar.ArTouch]) -> int {
+	return ar.hits(sheets, points, vec3(x, y, z), vec3(way_x, way_y, way_z), most, out)
+}
+
+@export(nemi_fdg_ar_compare) fn ar_compare(was: [ar.ArSheet], old: [f32], now: [ar.ArSheet], points: [f32], floors, walls: bool, fate, gone: [u8]) {
+	ar.compare(was, old, now, points, floors, walls, fate, gone)
+}
+
+@export(nemi_fdg_ar_follow) fn ar_follow(pins, seen: [ar.ArPin], fate: [u8]) {
+	ar.follow(pins, seen, fate)
+}
+
+@export(nemi_fdg_ar_spot) fn ar_spot(p: xr_pose.XrStand, x, y, z, yaw: f32) -> ar.ArSpot {
+	return ar.spot(p, x, y, z, yaw)
+}
+
+@export(nemi_fdg_ar_frame_at) fn ar_frame_at(times: [f64], time: f64, round: bool) -> int {
+	return ar.frame_at(times, time, round)
+}
+
+@export(nemi_fdg_ar_sheet) fn ar_sheet(p: xr_pose.XrStand, x, y, z: f32, from, out: [f32]) -> xr_pose.XrStand {
+	return cam.sheet(p, vec3(x, y, z), from, out)
+}
+
+@export(nemi_fdg_ar_from_matrix) fn ar_from_matrix(m: [f32]) -> xr_pose.XrStand {
+	return cam.from_matrix(m)
+}
+
+@export(nemi_fdg_ar_to_matrix) fn ar_to_matrix(p: xr_pose.XrStand, m: [f32]) {
+	cam.to_matrix(p, m)
+}
+
+@export(nemi_fdg_ar_upright) fn ar_upright(p: xr_pose.XrStand, quarters: int) -> xr_pose.XrStand {
+	return cam.upright(p, quarters)
+}
+
+@export(nemi_fdg_ar_light_of_grey) fn ar_light_of_grey(grey, red, green, blue: f32) -> cam.ArGlow {
+	return cam.light_of_grey(grey, red, green, blue)
+}
+
+@export(nemi_fdg_ar_light_of_heat) fn ar_light_of_heat(lumens, kelvin: f32) -> cam.ArGlow {
+	return cam.light_of_heat(lumens, kelvin)
+}
+
+@export(nemi_fdg_ar_backwards) fn ar_backwards(t: cam.ArMap) -> cam.ArMap {
+	return cam.backwards(t)
+}
+
+@export(nemi_fdg_ar_sight) fn ar_sight(m: [f32]) -> cam.ArSight {
+	return cam.sight_of(m)
+}
+
+@export(nemi_fdg_ar_window_depth) fn ar_window_depth(metres, low, high: f32, half: bool) -> f32 {
+	return cam.window_depth(metres, low, high, half)
+}
+
+@export(nemi_fdg_ar_pack) fn ar_pack(wide, high: int, y: [u8], y_row: int, cb, cr: [u8], c_row, gap: int, luma, chroma: [u8]) {
+	cam.pack(wide, high, y, y_row, cb, cr, c_row, gap, luma, chroma)
+}
+
+@export(nemi_fdg_ar_pack_pairs) fn ar_pack_pairs(wide, high: int, y: [u8], y_row: int, pairs: [u8], c_row: int, luma, chroma: [u8]) {
+	cam.pack_pairs(wide, high, y, y_row, pairs, c_row, luma, chroma)
+}
+
+@export(nemi_fdg_ar_metres) fn ar_metres(from: [u16], wide, high, row: int, out: [f32]) {
+	cam.metres(from, wide, high, row, out)
+}
+
+@export(nemi_fdg_ar_sure) fn ar_sure(far: [f32], trust: [u8], least: int) {
+	cam.sure(far, trust, least)
+}
+
+@export(nemi_fdg_ar_far_at) fn ar_far_at(far: [f32], t: cam.ArMap, wide, high: int, u, v: f32) -> f32 {
+	return cam.far_at(far, t, wide, high, u, v)
+}
+
+@export(nemi_fdg_ar_colour_at) fn ar_colour_at(luma, chroma: [u8], t: cam.ArMap, wide, high: int, u, v: f32) -> vec3 {
+	return cam.colour_at(luma, chroma, t, wide, high, u, v)
+}
+
+@export(nemi_fdg_ar_film) fn ar_film(text: str) -> [f64] {
+	return ar_record.row(ar_record.read(text))
+}
+
+@export(nemi_fdg_ar_shot) fn ar_shot(text: str) -> [f64] {
+	return ar_record.row(ar_record.read_shot(text))
+}
+
+@export(nemi_fdg_ar_shot_text) fn ar_shot_text(time: f64, seen: int, eye: xr_pose.XrStand, sight: cam.ArSight, light: cam.ArGlow, sheets: [ar.ArSheet], points: [f32]) -> str {
+	return ar_record.write(time, seen, eye, sight, light, sheets, points)
+}
+
+@export(nemi_fdg_ar_film_text) fn ar_film_text(shots: [str]) -> str {
+	return ar_record.film(shots)
+}
+
+// "" for a text that is no film; one that is no JSON gives "?".
+@export(nemi_fdg_ar_film_info) fn ar_film_info(text: str) -> str {
+	let f = ar_record.read(text)
+	return f.broken ? "?" : len(f.shots)==0 ? "" : ar_record.info(f)
+}
+
+// The same, and "!" for a ray without a direction.
+@export(nemi_fdg_ar_film_meet) fn ar_film_meet(text: str, time: f64, x, y, z, way_x, way_y, way_z: f32) -> str {
+	let f = ar_record.read(text)
+	if f.broken||len(f.shots)==0 { return f.broken ? "?" : "" }
+	let said = ar_record.meet(f, time, vec3(x, y, z), vec3(way_x, way_y, way_z))
+	return said=="" ? "!" : said
+}
+
+@export(nemi_fdg_ar_probe) fn ar_probe(name: str, seen: int, n: xr_tools.ProbeCount, light: cam.ArGlow, eye: xr_pose.XrStand, sight: cam.ArSight, far: [f32]) -> str {
+	return xr_tools.probe(name, seen, n, light, eye, sight, far)
+}
+
+// Frames of WebXR: webxr.fdg.
+@export(nemi_fdg_webxr_frame) fn webxr_frame(d: [f32], stands: [xr_pose.XrStand], buttons, axes: [f32], joints: [webxr.XrKnot], rays: [webxr.ScreenRay], sheets: [ar.ArSheet], points: [f32]) -> webxr.XrWebFrame {
+	return webxr.frame(d, stands, buttons, axes, joints, rays, sheets, points)
+}
+
+@export(nemi_fdg_webxr_views) fn webxr_views(d: [f32], out: [webxr.WebView]) -> int {
+	return webxr.views(d, out)
+}
+
+@export(nemi_fdg_webxr_sight) fn webxr_sight(m: [f32]) -> cam.ArSight {
+	return webxr.sight(m, 0)
+}
+
+// The parts of a player in a headset for Studio: xr_tools.fdg. And what OpenXR is asked for: xr_runtime.fdg.
+@export(nemi_fdg_xr_fields) fn xr_fields(component: str) -> str {
+	return xr_tools.fields(component)
+}
+
+@export(nemi_fdg_xr_values) fn xr_values(component: str, numbers: [f64], words: [str]) -> str {
+	return xr_tools.values(component, numbers, words)
+}
+
+@export(nemi_fdg_openxr_actions) fn openxr_actions() -> str {
+	return xr_runtime.actions()
+}
+
+@export(nemi_fdg_openxr_profiles) fn openxr_profiles() -> str {
+	return xr_runtime.profiles()
+}
+
+@export(nemi_fdg_openxr_extensions) fn openxr_extensions() -> str {
+	return xr_runtime.extensions()
+}
+
+@export(nemi_fdg_openxr_pad) fn openxr_pad(values, buttons, axes: [f32]) {
+	xr_runtime.pad(values, buttons, axes)
+}
+
+@export(nemi_fdg_xr_buzz) fn xr_buzz(strength, seconds, pitch: f32) -> xr_runtime.HandBuzz {
+	return xr_runtime.buzz(strength, seconds, pitch)
+}
+
+@export(nemi_fdg_xr_blend) fn xr_blend(heavy, light, low, high: f32) -> vec2 {
+	return xr_runtime.blend(heavy, light, low, high)
+}
+
+@export(nemi_fdg_xr_free_slot) fn xr_free_slot(used, most: int) -> int {
+	return xr_runtime.free_slot(used, most)
+}
+
+// JSON of plugins: plugin_text.fdg.
+@export(nemi_fdg_plugin_read) fn plugin_read(text: str) -> [plugin_text.PlugPart] {
+	return plugin_text.read(text)
+}
+
+@export(nemi_fdg_plugin_fault) fn plugin_fault(part: plugin_text.PlugPart) -> str {
+	return plugin_text.fault(part)
+}
+
+@export(nemi_fdg_plugin_plain) fn plugin_plain(text: str) -> str {
+	return plugin_text.plain(text)
+}
+
+@export(nemi_fdg_plugin_write) fn plugin_write(parts: [plugin_text.PlugPart], words, platform: str) -> str {
+	return plugin_text.text(parts, words, platform)
+}
+
+@export(nemi_fdg_plugin_quote) fn plugin_quote(text: str) -> str {
+	return plugin_text.quote(text)
+}
+
+@export(nemi_fdg_plugin_bare) fn plugin_bare(text: str) -> str {
+	return plugin_text.bare(text)
+}
+
+// Keys: key_codes.fdg. The table has the key of each code of a system.
+@export(nemi_fdg_key_table) fn key_table(system: int) -> [int] {
+	return key_codes.table(system)
+}
+
+@export(nemi_fdg_key_browser) fn key_browser(code: str) -> int {
+	return key_codes.of_browser(code)
+}
+
+@export(nemi_fdg_key_named) fn key_named(name: str) -> int {
+	return key_codes.of_name(name)
+}
+
+// game.json about the window and the graphics: game_settings.fdg. The texts are the values of its fields.
+@export(nemi_fdg_window_problems) fn window_problems(text: str) -> [str] {
+	return game_settings.window_problems(text)
+}
+
+@export(nemi_fdg_window_plan) fn window_plan(text, system: str, width, height: int, fixed: bool) -> game_settings.WindowPlan {
+	return game_settings.window(text, system, width, height, fixed)
+}
+
+
+@export(nemi_fdg_graphics_known) fn graphics_known(name: str) -> bool {
+	return game_settings.is_graphics(name)
+}
+
+@export(nemi_fdg_graphics_problems) fn graphics_problems(text: str) -> [str] {
+	return game_settings.graphics_problems(text)
+}
+
+@export(nemi_fdg_graphics_name) fn graphics_name(text, system: str) -> str {
+	return game_settings.graphics(text, system)
+}
+
+@export(nemi_fdg_web_gpu) fn web_gpu(name, asked: str, built: bool) -> bool {
+	return game_settings.web_gpu(name, asked, built)
+}
+
+@export(nemi_fdg_web_gpu_slow) fn web_gpu_slow(vendor, kind, about: str) -> str {
+	return game_settings.web_gpu_slow(vendor, kind, about)
+}
+
+@export(nemi_fdg_two_gpus) fn two_gpus(system: str) -> bool {
+	return game_settings.has_two_gpus(system)
+}
+
+@export(nemi_fdg_gpu_problems) fn gpu_problems(text: str) -> [str] {
+	return game_settings.gpu_problems(text)
+}
+
+@export(nemi_fdg_gpu_choice) fn gpu_choice(text, system: str) -> int {
+	return game_settings.gpu(text, system)
+}
+
+@export(nemi_fdg_gpu_with) fn gpu_with(text, system: str, choice: int) -> str {
+	return game_settings.with_gpu(text, system, choice)
+}
+
+@export(nemi_fdg_content_sources) fn content_sources(packaging, more: str) -> [str] {
+	return game_settings.sources(packaging, more)
+}
+
+// Between the system and the game: host_rules.fdg.
+@export(nemi_fdg_typed) fn typed(text: str) -> [int] {
+	return host_rules.typed(text)
+}
+
+@export(nemi_fdg_may_open) fn may_open(url: str) -> bool {
+	return host_rules.may_open(url)
+}
+
+@export(nemi_fdg_content_inside) fn content_inside(path: str) -> bool {
+	return host_rules.is_inside(path)
+}
+
+@export(nemi_fdg_content_below) fn content_below(path, root: str) -> str {
+	return host_rules.below(path, root)
+}
+
+@export(nemi_fdg_content_whole) fn content_whole(path, root: str) -> str {
+	return host_rules.whole(path, root)
+}
+
+@export(nemi_fdg_content_places) fn content_places(path, root, hosted, own: str) -> [str] {
+	return host_rules.places(path, root, hosted, own)
+}
+
+@export(nemi_fdg_frame_time) fn frame_time(now, last: f64, fixed: bool) -> f64 {
+	return host_rules.frame_time(now, last, fixed)
+}
+
+@export(nemi_fdg_host_picture) fn host_picture(rgba: [u8], width, height: int, upward: bool, out: [u8]) {
+	host_rules.picture(rgba, width, height, upward, out)
+}
+
+@export(nemi_fdg_host_pointer) fn host_pointer(rgba, out: [u8], count: int) {
+	host_rules.pointer(rgba, out, count)
+}
+
+@export(nemi_fdg_host_pointer_fits) fn host_pointer_fits(width, height, x, y: int) -> bool {
+	return host_rules.pointer_fits(width, height, x, y)
+}
+
+@export(nemi_fdg_window_shape) fn window_shape(rect: [int], edge, border_x, border_y: int, aspect: f32) {
+	host_rules.keep_shape(rect, edge, border_x, border_y, aspect)
+}
+
+@export(nemi_fdg_window_presence) fn window_presence(background, no_focus: str, agent: bool) -> int {
+	return host_rules.presence(background, no_focus, agent)
+}
+
+@export(nemi_fdg_window_agent) fn window_agent(flags: [str]) -> bool {
+	return host_rules.is_agent(flags)
+}
+
+@export(nemi_fdg_window_asked) fn window_asked(argument: str) -> int {
+	return host_rules.asked_presence(argument)
+}
+
+@export(nemi_fdg_held_touch) fn held_touch(list: [host_rules.HeldTouch], count: int, touch: host_rules.HeldTouch) -> int {
+	return host_rules.touched(list, count, touch)
+}
+
+@export(nemi_fdg_held_touch_gone) fn held_touch_gone(list: [host_rules.HeldTouch], count, id: int) -> int {
+	return host_rules.let_go(list, count, id)
+}
+
+@export(nemi_fdg_held_key) fn held_key(keys: [int], count, key: int) -> int {
+	return host_rules.pressed(keys, count, key)
+}
+
+@export(nemi_fdg_held_key_gone) fn held_key_gone(keys: [int], count, key: int) -> int {
+	return host_rules.released(keys, count, key)
+}
+
+@export(nemi_fdg_input_stalled) fn input_stalled(last, now, most: long) -> bool {
+	return host_rules.is_stalled(last, now, most)
+}
+
+@export(nemi_fdg_gpu_card) fn gpu_card(name: str) -> bool {
+	return host_rules.is_card(name)
+}
+
+@export(nemi_fdg_gpu_kind) fn gpu_kind(address: str, vendor: int, memory: long) -> int {
+	return host_rules.gpu_kind(address, vendor, memory)
+}
+
+@export(nemi_fdg_gpu_offload) fn gpu_offload(addresses, drivers: [str], vendors: [int], memory: [long], boot: [bool]) -> [str] {
+	return host_rules.offload(addresses, drivers, vendors, memory, boot)
+}
+
+@export(nemi_fdg_host_heat) fn host_heat(status: int, android: bool) -> int {
+	return host_rules.heat(status, android)
+}
+
+// A headset that keyboard and mouse drive: sim_headset.fdg.
+@export(nemi_fdg_sim_headset) fn sim_headset_step(state: [sim_headset.SimHeadset], keys: sim_headset.SimKeys, rules: sim_headset.SimRules, stands: [xr_pose.XrStand], pads: [f32], joints: [webxr.XrKnot]) {
+	sim_headset.step(state, keys, rules, stands, pads, joints)
+}
+
+@export(nemi_fdg_sim_hand) fn sim_hand(palm: xr_pose.XrStand, right: bool, pinch, grab, point: f32, joints: [webxr.XrKnot]) {
+	sim_headset.hand(palm, right, pinch, grab, point, joints, 0)
+}
+
+// Colours of a video: video_colour.fdg.
+@export(nemi_fdg_video_from_yuv) fn video_from_yuv(old, limited: bool) -> video_colour.FromYuv {
+	return video_colour.from_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_to_yuv) fn video_to_yuv(old, limited: bool) -> video_colour.ToYuv {
+	return video_colour.to_yuv(old, limited)
+}
+
+@export(nemi_fdg_video_pixel) fn video_pixel(y, u, v: int, k: video_colour.FromYuv) -> int {
+	return video_colour.pixel(y, u, v, k)
+}
+
+@export(nemi_fdg_video_rgba) fn video_rgba(y, u, v: [u8], width, height, row_y, row_c: int, apart: bool, k: video_colour.FromYuv, out: [int]) {
+	video_colour.to_rgba(y, u, v, width, height, row_y, row_c, apart, k, out)
+}
+
+@export(nemi_fdg_video_nv12) fn video_nv12(rgba: [int], width, height: int, k: video_colour.ToYuv, y, uv: [u8], row_y, row_c: int) {
+	video_colour.to_nv12(rgba, width, height, k, y, uv, row_y, row_c)
+}
+
+@export(nemi_fdg_video_rows) fn video_rows(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.rows(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_swapped) fn video_swapped(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.swapped(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_halved) fn video_halved(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.halved(from, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_paired) fn video_paired(u: [u8], u_step: long, v: [u8], v_step: long, n, rows: int, to: [u8], to_step: long) {
+	video_planes.paired(u, u_step, v, v_step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_stepped) fn video_stepped(u: [u8], u_step: long, v: [u8], v_step: long, step, n, rows: int, to: [u8], to_step: long) {
+	video_planes.stepped(u, u_step, v, v_step, step, n, rows, to, to_step)
+}
+
+@export(nemi_fdg_video_webcam) fn video_webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
+	video_planes.webcam(from, step, w, h, y_to, y_step, c_to, c_step)
+}
+
+// Parts of a piece of music, played together (engine/audio/gen/ProceduralSound.cpp).
+@export(nemi_fdg_music_join) fn music_join(sum, part: [f32]) {
+	music.add_part(sum, part)
+}
+
+@export(nemi_fdg_music_loudest) fn music_loudest(sum: [f32]) -> f32 {
+	return music.loudest(sum)
+}
+
+@export(nemi_fdg_music_louder) fn music_louder(part: [f32], gain: f32) {
+	music.louder(part, gain)
+}
+
+@export(nemi_fdg_video_middle) fn video_middle(a, b, c, d: int) -> int {
+	return video_colour.middle(a, b, c, d)
+}
+
+@export(nemi_fdg_video_halve) fn video_halve(rgba: [int], width, height: int, out: [int]) {
+	video_colour.halve(rgba, width, height, out)
+}
+
+@export(nemi_fdg_video_nearest) fn video_nearest(rgba: [int], width, height: int, out: [int], to_width, to_height: int) {
+	video_colour.nearest(rgba, width, height, out, to_width, to_height)
+}
+
+// Showing a video: video_play.fdg.
+@export(nemi_fdg_media_lasting) fn media_lasting(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.lasting(t, us)
+}
+
+@export(nemi_fdg_media_rate) fn media_rate(permille: int) -> int {
+	return video_play.rate(permille)
+}
+
+@export(nemi_fdg_media_play) fn media_play(t: video_play.MediaTime) -> video_play.MediaTime {
+	return video_play.play(t)
+}
+
+@export(nemi_fdg_media_seek) fn media_seek(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.seek(t, us)
+}
+
+@export(nemi_fdg_media_advance) fn media_advance(t: video_play.MediaTime, us: long) -> video_play.MediaTime {
+	return video_play.advance(t, us)
+}
+
+@export(nemi_fdg_media_follow) fn media_follow(t: video_play.MediaTime, heard: long) -> video_play.MediaTime {
+	return video_play.follow(t, heard)
+}
+
+@export(nemi_fdg_media_pick) fn media_pick(times: [long], now: long) -> video_play.FramePick {
+	return video_play.pick(times, now)
+}
+
+@export(nemi_fdg_media_voice) fn media_voice(v: video_play.VideoVoice, time: f32, us, duration: long, leads: bool) -> video_play.VideoVoice {
+	return video_play.voice(v, time, us, duration, leads)
+}
+
+@export(nemi_fdg_media_heard) fn media_heard(seconds: f32, loops: int, duration: long) -> long {
+	return video_play.heard(seconds, loops, duration)
+}
+
+@export(nemi_fdg_media_samples) fn media_samples(d: [u8], kind: int, out: [f32]) {
+	video_play.samples(d, kind, out)
+}
+
+@export(nemi_fdg_media_shorts) fn media_shorts(heard: [f32], out: [i16]) {
+	video_play.shorts(heard, out)
+}
+
+@export(nemi_fdg_media_clip) fn media_clip(heard: [f32], channels, kept: int, out: [i16]) {
+	video_play.clip(heard, channels, kept, out)
+}
+
+@export(nemi_fdg_camera_way) fn camera_way(ways: [video_play.CameraWay], width, height, fps: int) -> int {
+	return video_play.camera_way(ways, width, height, fps)
+}
+
+@export(nemi_fdg_camera_jpeg) fn camera_jpeg(picture: [u8]) -> [u8] {
+	return video_play.camera_jpeg(picture)
+}
+
+// Recording what a game shows: clip.fdg.
+@export(nemi_fdg_clip_size) fn clip_size(w, h, most_w, most_h: int) -> clip.ClipSize {
+	return clip.size(w, h, most_w, most_h)
+}
+
+@export(nemi_fdg_clip_due) fn clip_due(p: clip.ClipPace, us: long, fps: int, most_seconds: f64) -> bool {
+	return clip.due(p, us, fps, most_seconds)
+}
+
+@export(nemi_fdg_clip_offer) fn clip_offer(p: clip.ClipPace, us: long, fps: int, most_seconds: f64, room: bool) -> clip.ClipPace {
+	return clip.offer(p, us, fps, most_seconds, room)
+}
+
+// A whole recording: clip_recorder.fdg.
+@export(nemi_fdg_clip_recorder) fn clip_recorder_of(ask: fn(clip_recorder.ClipAsk, long, long, long, long) -> long, piece: [clip_recorder.ClipPiece], facts: [clip_recorder.ClipFacts], fps, most_w, most_h, rate, channels: int, seconds: f64, sounds: bool) -> fn(clip_recorder.ClipOp, long, long, long, long) -> long {
+	return clip_recorder.open(ask, piece, facts, fps, most_w, most_h, rate, channels, seconds, sounds)
+}
+
+// gRPC (engine/grpc). The state of a connection and all lists are those of the host.
+@export(nemi_fdg_hpack_plain) fn hpack_plain(d: str, good: [bool]) -> str {
+	return hpack.plain(d, good)
+}
+
+@export(nemi_fdg_hpack_size) fn hpack_size(s: str) -> int {
+	return hpack.coded_size(s)
+}
+
+@export(nemi_fdg_hpack_code) fn hpack_code(s: str, out: [u8]) {
+	hpack.code(s, out, 0)
+}
+
+@export(nemi_fdg_hpack_read) fn hpack_read(t: [hpack.HeadTable], kept: [hpack.HeadKept], bytes: [u8], block: str, most: int) -> [str] {
+	return hpack.read(t, kept, bytes, block, most)
+}
+
+@export(nemi_fdg_hpack_write) fn hpack_write(list: [str], out: [u8]) -> int {
+	return hpack.write(list, out, 0)
+}
+
+@export(nemi_fdg_link_start) fn link_start(client: bool) -> grpc_link.LinkState {
+	return grpc_link.start(client)
+}
+
+@export(nemi_fdg_link_hello) fn link_hello(client: bool) -> [u8] {
+	return grpc_link.hello(client)
+}
+
+@export(nemi_fdg_link_hear) fn link_hear(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], d: [u8], from: int, out: [u8]) -> grpc_link.LinkStep {
+	return grpc_link.hear(link, streams, d, from, out)
+}
+
+@export(nemi_fdg_link_heads) fn link_heads(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id: long, heads: [str], last: bool, out: [u8]) -> int {
+	return grpc_link.say_heads(link, streams, id, heads, last, out)
+}
+
+@export(nemi_fdg_link_say) fn link_say(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id, size: long, last: bool) -> bool {
+	return grpc_link.say(link, streams, id, size, last)
+}
+
+@export(nemi_fdg_link_cuts) fn link_cuts(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], out: [grpc_link.LinkCut], starts: [u8]) -> int {
+	return grpc_link.cuts(link, streams, out, starts)
+}
+
+@export(nemi_fdg_link_waiting) fn link_waiting(link: grpc_link.LinkState, streams: [grpc_link.LinkStream], id: long) -> bool {
+	return grpc_link.waiting(link, streams, id)
+}
+
+@export(nemi_fdg_link_reset) fn link_reset(link: [grpc_link.LinkState], streams: [grpc_link.LinkStream], id, code: long, out: [u8]) {
+	grpc_link.reset(link, streams, id, code, out, 0)
+}
+
+@export(nemi_fdg_link_away) fn link_away(link: grpc_link.LinkState, code: long, why: str) -> [u8] {
+	return grpc_link.away(link, code, why)
+}
+
+@export(nemi_fdg_link_ping) fn link_ping() -> [u8] {
+	return grpc_link.ping()
+}
+
+@export(nemi_fdg_link_fault) fn link_fault(i: int) -> str {
+	return grpc_link.fault(i)
+}
+
+@export(nemi_fdg_link_fault_code) fn link_fault_code(i: int) -> int {
+	return grpc_link.fault_code(i)
+}
+
+@export(nemi_fdg_grpc_target) fn grpc_target(s: str, port: [int], safe: [bool]) -> [str] {
+	return grpc_text.target(s, port, safe)
+}
+
+@export(nemi_fdg_grpc_timeout) fn grpc_timeout(ms: u64) -> str {
+	return grpc_text.timeout(ms)
+}
+
+@export(nemi_fdg_grpc_from_http) fn grpc_from_http(status: int) -> int {
+	return grpc_text.from_http(status)
+}
+
+@export(nemi_fdg_grpc_escaped) fn grpc_escaped(s: str, out: [u8]) -> int {
+	return grpc_text.escape(s, out)
+}
+
+@export(nemi_fdg_grpc_unescaped) fn grpc_unescaped(s: [u8]) -> int {
+	return grpc_text.unescape(s)
+}
+
+@export(nemi_fdg_grpc_lines) fn grpc_lines(block: [u8], out: [grpc_text.HeadLine]) -> int {
+	return grpc_text.lines(block, 0, len(block), out, 0)
+}
+
+@export(nemi_fdg_grpc_own_header) fn grpc_own_header(name: str) -> str {
+	return grpc_text.own_header(name)
+}
+
+@export(nemi_fdg_grpc_again) fn grpc_again(tries: int, first, most, percent: long, asked: bool, said: str) -> long {
+	return grpc_text.again(tries, first, most, percent, asked, said)
+}
+
+@export(nemi_fdg_grpc_pieces) fn grpc_pieces(d: [u8], from: int, out: [grpc_text.Piece]) -> int {
+	return grpc_text.pieces(d, from, out)
+}
+
+// The course of the calls of a channel: grpc_calls.fdg.
+@export(nemi_fdg_grpc_calls) fn grpc_calls_of(ask: fn(grpc_calls.CallAsk, long, long) -> long, most: int) -> fn(grpc_calls.CallOp, long, long, long) -> long {
+	return grpc_calls.open(ask, most)
+}
+
+// What an answer means: grpc_answer.fdg.
+@export(nemi_fdg_answer_end) fn answer_end(heads: [str], missing: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.end(heads, missing, out)
+}
+
+@export(nemi_fdg_answer_h2) fn answer_h2(heads: [str], later, last, rest: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.h2(heads, later, last, rest, out)
+}
+
+@export(nemi_fdg_answer_web) fn answer_web(heads: [str], status: int, reason: str, browser: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.web(heads, status, reason, browser, out)
+}
+
+@export(nemi_fdg_answer_bridge) fn answer_bridge(heads: [str], seen: bool, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge(heads, seen, out)
+}
+
+@export(nemi_fdg_answer_agreed) fn answer_agreed(heads: [str], status: int, key: str, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.bridge_agreed(heads, status, key, out)
+}
+
+@export(nemi_fdg_answer_reset) fn answer_reset(code: long, out: [grpc_answer.Answer]) -> [str] {
+	return grpc_answer.reset(code, out)
+}
+
+@export(nemi_fdg_grpc_h2_question) fn grpc_h2_question(path, authority, agent: str, safe: bool, heads: [str]) -> [str] {
+	return grpc_answer.h2_question(path, authority, agent, safe, heads)
+}
+
+@export(nemi_fdg_grpc_web_question) fn grpc_web_question(path, authority, agent: str, heads: [str], size: long) -> str {
+	return grpc_answer.web_question(path, authority, agent, heads, size)
+}
+
+@export(nemi_fdg_grpc_bridge_question) fn grpc_bridge_question(path, authority, agent, key: str) -> str {
+	return grpc_answer.bridge_question(path, authority, agent, key)
+}
+
+@export(nemi_fdg_http_start) fn http_start(answer: bool) -> grpc_text.HttpRead {
+	return grpc_text.http_start(answer)
+}
+
+@export(nemi_fdg_http_head) fn http_head(h: [grpc_text.HttpRead], d: [u8], only: bool, take: [grpc_text.HttpTake], out: [grpc_text.HeadLine]) -> int {
+	return grpc_text.http_head(h, d, only, take, out)
+}
+
+@export(nemi_fdg_http_body) fn http_body(h: [grpc_text.HttpRead], d: [u8], from: int) -> grpc_text.HttpTake {
+	return grpc_text.http_body(h, d, from)
+}
+
+@export(nemi_fdg_http_fault) fn http_fault(i: int) -> str {
+	return grpc_text.http_fault(i)
+}
+
+@export(nemi_fdg_web_first_frame) fn web_first_frame(d: [u8], masked: bool, most: long) -> net_web.WebFrame {
+	return net_web.first_frame(d, masked, most)
+}
+
+// What the player set for voice chat (engine/voice/VoiceChat.h).
+@export(nemi_fdg_voice_settings_write) fn voice_settings_write(s: voice_settings.ChatSettings, device: str, volumes: [voice_settings.ChatVolume], muted: [long]) -> str {
+	return voice_settings.write(s, device, volumes, muted)
+}
+
+@export(nemi_fdg_voice_settings_read) fn voice_settings_read(text: str, out: [voice_settings.ChatSettings], volumes: [voice_settings.ChatVolume], muted: [long], count: [int]) -> str {
+	return voice_settings.read(text, out, volumes, muted, count)
+}
+
+@export(nemi_fdg_voice_level) fn voice_level(samples: [f32]) -> f32 {
+	return voice_settings.level(samples)
+}
+
+// The city on a server and each player's picture of it (engine/net/city).
+
+@export(nemi_fdg_city_look) fn city_look(things: [city.CityThing], book: [city.CityBook], tick, rest: int, out: [city.CityState]) {
+	city.look(things, book, tick, rest, out)
+}
+
+@export(nemi_fdg_city_forget) fn city_forget(book: [city.CityBook], tick, after: int) {
+	city.forget(book, tick, after)
+}
+
+@export(nemi_fdg_city_squares) fn city_squares(states: [city.CityState], order: [long]) {
+	city.squares(states, order)
+}
+
+@export(nemi_fdg_city_moved) fn city_moved(from, to: [city.CityTold]) {
+	city.moved(from, to)
+}
+
+@export(nemi_fdg_city_see) fn city_see(states: [city.CityState], order: [long], shots: [city.CityShot], told: [city.CityTold], eye: [city.CityEye], work: [int], kinds: [long], out: [u8], sizes: [int]) {
+	city.see(states, order, shots, told, eye, work, kinds, out, sizes)
+}
+
+@export(nemi_fdg_city_news) fn city_news(list: [city.CityNews], texts: [str], tick: int, out: [u8], sizes: [int]) -> int {
+	return city.news(list, texts, tick, out, sizes)
+}
+
+@export(nemi_fdg_city_read_news) fn city_read_news(b: [u8], jump, message, chat: int, out: [city.CityNews]) -> int {
+	return city.read_news(b, jump, message, chat, out)
+}
+
+@export(nemi_fdg_city_premises) fn city_premises(now, told: [city.CityPremise], out: [u8], sizes: [int]) -> int {
+	return city.premises(now, told, out, sizes)
+}
+
+@export(nemi_fdg_city_premises_of) fn city_premises_of(b: [u8]) -> int {
+	return city.premises_of(b)
+}
+
+@export(nemi_fdg_city_read_premises) fn city_read_premises(b: [u8], out: [city.CityPremise]) {
+	city.read_premises(b, out)
+}
+
+@export(nemi_fdg_city_read_snapshot) fn city_read_snapshot(b: [u8], newest: int, units: [city.CityUnit], shots: [city.CityFlying]) -> city.CityHead {
+	return city.read_snapshot(b, newest, units, shots)
+}
+
+@export(nemi_fdg_city_read_standing) fn city_read_standing(b: [u8], units: [city.CityUnit]) -> int {
+	return city.read_standing(b, units)
+}
+
+@export(nemi_fdg_city_read_gone) fn city_read_gone(b: [u8], ids: [int]) -> int {
+	return city.read_gone(b, ids)
+}
+
+@export(nemi_fdg_city_small_packet) fn city_small_packet(kind: int, v: [long], out: [u8]) -> int {
+	return city.small_packet(kind, v, out)
+}
+
+@export(nemi_fdg_city_read_small) fn city_read_small(b: [u8], v: [long]) -> bool {
+	return city.read_small(b, v)
+}
+
+@export(nemi_fdg_city_hello) fn city_hello(protocol, content: long, name: str, ticket: [u8], out: [u8]) -> int {
+	return city.hello(protocol, content, name, ticket, out)
+}
+
+@export(nemi_fdg_city_read_hello) fn city_read_hello(b: [u8], protocol, content: long) -> int {
+	return city.read_hello(b, protocol, content)
+}
+
+@export(nemi_fdg_city_guest_name) fn city_guest_name(name: str) -> bool {
+	return city.guest_name(name)
+}
+
+@export(nemi_fdg_city_ticket) fn city_ticket(key: [u8], player: str, until: long) -> [u8] {
+	return city.ticket(key, player, until)
+}
+
+@export(nemi_fdg_city_until) fn city_until(ticket: [u8]) -> long {
+	return city.until(ticket)
+}
+
+@export(nemi_fdg_city_hero) fn city_hero(h: [city.CityHero], sticks: [city.CityStick], time, late, part, seconds, gain, loss: f64, guess: bool, out: [f64]) {
+	city.hero(h, sticks, time, late, part, seconds, gain, loss, guess, out)
+}
+
+@export(nemi_fdg_city_hero_turns) fn city_hero_turns(h: [city.CityHero], part: f64) {
+	city.hero_turns(h, part)
+}
+
+@export(nemi_fdg_city_hero_told) fn city_hero_told(h: [city.CityHero], x, z, every: f64, other: bool) -> bool {
+	return city.hero_told(h, x, z, every, other)
+}
+
+@export(nemi_fdg_city_hex) fn city_hex(b: [u8]) -> str {
+	return city.hex(b)
+}
+
+@export(nemi_fdg_city_from_hex) fn city_from_hex(s: str) -> [u8] {
+	return city.from_hex(s)
+}
+
+// The server of matches (engine/net/server).
+@export(nemi_fdg_match_tick) fn match_tick(clock: match_queue.HostClock, now: long) -> long {
+	return match_queue.tick_at(clock, now)
+}
+
+@export(nemi_fdg_match_fits) fn match_fits(seats: [u8], teams, size: int) -> bool {
+	return match_queue.fits(seats, teams, size)
+}
+
+@export(nemi_fdg_match_next) fn match_next(guests: [match_queue.QueueGuest], maps: [int], rules: match_queue.QueueRules, now: long, from: int, group, common, counts: [int]) -> int {
+	return match_queue.next_match(guests, maps, rules, now, from, group, common, counts)
+}
+
+@export(nemi_fdg_match_seats) fn match_seats(ratings: [int], teams_of: [u8], teams: int, order, out: [int]) {
+	match_queue.seats(ratings, teams_of, teams, order, out)
+}
+
+@export(nemi_fdg_match_rate) fn match_rate(rows: [match_queue.EloRow], seats: [match_queue.EloSeat], winner: int) {
+	match_queue.rate(rows, seats, winner)
+}
+
+@export(nemi_fdg_relay_step) fn relay_step(clock: match_queue.HostClock, rules: match_relay.RelayPace, seats: [match_relay.RelaySeat], now, next, stop: long, beat: bool, to: [long]) -> match_relay.RelayStep {
+	return match_relay.step(clock, rules, seats, now, next, stop, beat, to)
+}
+
+@export(nemi_fdg_relay_share) fn relay_share(seats: [match_relay.RelaySeat], done, seen: long, beat: bool, to: [long]) {
+	match_relay.share(seats, done, seen, beat, to)
+}
+
+@export(nemi_fdg_relay_order) fn relay_order(players: [u8], places, numbers: [int]) {
+	match_relay.order(players, places, numbers)
+}
+
+@export(nemi_fdg_relay_votes) fn relay_votes(seats: [match_relay.RelaySeat], slots: [u8], hashes: [u64], strict, late: bool) -> int {
+	return match_relay.votes(seats, slots, hashes, strict, late)
+}
+
+@export(nemi_fdg_relay_admit) fn relay_admit(players: [u8], kinds: [u16], slots, owned: [u8], closed, allowed: [u16], gate: match_relay.RelayGate, places, lost: [int]) -> int {
+	return match_relay.admit(players, kinds, slots, owned, closed, allowed, gate, places, lost)
+}
+
+@export(nemi_fdg_relay_keeper) fn relay_keeper(seats: [match_relay.RelaySeat], host: long) -> int {
+	return match_relay.keeper(seats, host)
+}
+
+@export(nemi_fdg_relay_alone) fn relay_alone(seats: [match_relay.RelaySeat], slots, teams, bots: [u8]) -> int {
+	return match_relay.alone(seats, slots, teams, bots)
+}
+
+@export(nemi_fdg_relay_pause) fn relay_pause(p: match_relay.RelayPause, client: long, on: bool) -> int {
+	return match_relay.pause(p, client, on)
+}
+
+@export(nemi_fdg_relay_patch) fn relay_patch(p: match_relay.RelayPause, client, tick, known, agreed: long) -> int {
+	return match_relay.patch(p, client, tick, known, agreed)
+}
+
+@export(nemi_fdg_match_done) fn match_done(clock: match_queue.HostClock, now, lag, next, ready, last: long) -> long {
+	return match_queue.done_to(clock, now, lag, next, ready, last)
+}
+
+// Sounds that audio.json describes (engine/audio/Synth.h, engine/audio/contact/ContactSound.h).
+@export(nemi_fdg_synth_layers) fn synth_layers(text: str) -> [sound.Layer] {
+	if let v = json.parse(text) { return synth_file.read(v) }
+	return []
+}
+
+@export(nemi_fdg_synth_fault) fn synth_fault(text: str) -> str {
+	if let v = json.parse(text) { return synth_file.fault(v) }
+	return "synth has a number that is not a plain decimal or a text that is not UTF-8"
+}
+
+@export(nemi_fdg_contact_file) fn contact_file_read(text, path: str, part: int) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(part==0 ? contact_file.read(v, path) : part==1 ? contact_file.material(v, path) : contact_file.shape(v, path)) }
+	return []
+}
+
+// The sound of a physics scene (engine/audio/contact/PhysicsSound.h).
+@export(nemi_fdg_bang_order) fn bang_order(hits: [physics_sound.BangHit], out: [int]) {
+	physics_sound.order(hits, out)
+}
+
+@export(nemi_fdg_bang_blow) fn bang_blow(a, b: physics_sound.BangPlace, x, y, z, nx, ny, nz, speed: f32, resting: int) -> physics_sound.BangBlow {
+	return physics_sound.blow(a, b, x, y, z, nx, ny, nz, speed, resting)
+}
+
+@export(nemi_fdg_rub_order) fn rub_order(bodies: [physics_sound.RubBody], touches: [physics_sound.RubTouch], out: [physics_sound.RubFound]) -> int {
+	return physics_sound.rubs(bodies, touches, out)
+}
+
+@export(nemi_fdg_rub_wanted) fn rub_wanted(queued, ahead, tick: int) -> int {
+	return physics_sound.wanted(queued, ahead, tick)
+}
+
+@export(nemi_fdg_rub_block) fn rub_block(samples: [f32], level, before: f32) -> f32 {
+	return physics_sound.block(samples, level, before)
+}
+
+// Neural voices (engine/audio/speech/NeuralVoice.h) and the lines of characters (engine/audio/SpeechPlayer.h).
+@export(nemi_fdg_neural_file) fn neural_file(text: str) -> [u8] {
+	if let v = json.parse(text) { return reflect.encode(neural_lines.read(v)) }
+	return []
+}
+
+@export(nemi_fdg_neural_piper) fn neural_piper(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], numbers: [long], unknown: [u8]) -> [neural_lines.NeuralId] {
+	return neural_lines.piper(line, known, numbers, unknown)
+}
+
+@export(nemi_fdg_neural_kokoro) fn neural_kokoro(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], numbers: [long], unknown: [u8]) -> [neural_lines.NeuralId] {
+	return neural_lines.kokoro(line, known, numbers, unknown)
+}
+
+@export(nemi_fdg_neural_piece) fn neural_piece(line: [neural_lines.VoiceLetter], known: [neural_lines.VoiceSymbol], first, most: int, kokoro: bool) -> int {
+	return neural_lines.piece(line, known, first, most, kokoro)
+}
+
+@export(nemi_fdg_neural_times) fn neural_times(ids: [neural_lines.NeuralId], widths: [f32], base, samples: long, first, last: int, out: [neural_lines.VoiceTime]) {
+	neural_lines.times(ids, widths, base, samples, first, last, out)
+}
+
+@export(nemi_fdg_neural_level) fn neural_level(samples: [f32], volume: f32) {
+	neural_lines.level(samples, volume)
+}
+
+@export(nemi_fdg_neural_retime) fn neural_retime(phones: [speech_plan.SpeechPhone], line: [neural_lines.VoiceLetter], said: [neural_lines.VoiceTime], words: [f32], total: f64, rate: int) {
+	neural_lines.retime(phones, line, said, words, total, rate)
+}
+
+@export(nemi_fdg_speech_spoken) fn speech_spoken(v: speech_voice.SpeechVoice, language: int, vary: bool, character: long, neural: str, speaker: int, style, text: str) -> speech_line.SpokenKey {
+	return speech_line.spoken(v, language, vary, character, neural, speaker, style, text)
+}
+
+// Edits of the fields of a world from an editor to a server (engine/net/physis).
+@export(nemi_fdg_edit_packet_write) fn edit_packet_write(p: field_edits.EditPacket, out: [u8]) -> int {
+	return field_edits.write(p, out)
+}
+
+@export(nemi_fdg_edit_packet_read) fn edit_packet_read(d: [u8]) -> field_edits.EditPacket {
+	return field_edits.read(d)
+}
+
+@export(nemi_fdg_edit_words) fn edit_words(n: int) -> str {
+	return field_edits.words(n)
+}
+
+@export(nemi_fdg_edit_ask) fn edit_ask(desk: [field_edits.EditDesk]) -> bool {
+	return field_edits.ask(desk)
+}
+
+@export(nemi_fdg_edit_may_begin) fn edit_may_begin(d: field_edits.EditDesk, player, kind: int) -> int {
+	return field_edits.may_begin(d, player, kind)
+}
+
+@export(nemi_fdg_edit_begin) fn edit_begin(desk: [field_edits.EditDesk], request: u64, sent: bool) {
+	field_edits.begin(desk, request, sent)
+}
+
+@export(nemi_fdg_edit_link) fn edit_link(desk: [field_edits.EditDesk], up: bool) {
+	if up { field_edits.linked(desk) } else { field_edits.lost(desk) }
+}
+
+@export(nemi_fdg_edit_retry) fn edit_retry(desk: [field_edits.EditDesk]) {
+	field_edits.retry(desk)
+}
+
+@export(nemi_fdg_edit_heard) fn edit_heard(desk: [field_edits.EditDesk], p: field_edits.EditPacket, text: str, now: u64) -> int {
+	return field_edits.heard(desk, p, text, now)
+}
+
+@export(nemi_fdg_edit_due) fn edit_due(desk: [field_edits.EditDesk], now: u64) -> int {
+	return field_edits.due(desk, now)
+}
+
+@export(nemi_fdg_edit_unsent) fn edit_unsent(desk: [field_edits.EditDesk]) {
+	field_edits.unsent(desk)
+}
+
+@export(nemi_fdg_edit_observe) fn edit_observe(e: field_edits.EditEntry, has: bool, revision: u64, tick: u64, same: bool) -> field_edits.EditEntry {
+	return field_edits.observe(e, has, revision, tick, same)
+}
+
+@export(nemi_fdg_edit_answer) fn edit_answer(facts, stored: int) -> field_edits.EditAnswer {
+	return field_edits.answer(facts, stored)
+}
+
+@export(nemi_fdg_edit_room) fn edit_room(all: [field_edits.EditEntry], now: u64) -> int {
+	return field_edits.room(all, now)
+}
+
+@export(nemi_fdg_edit_refused) fn edit_refused(why: str) -> int {
+	return field_edits.refused(why)
+}
+
+@export(nemi_fdg_edit_journal) fn edit_journal(rows: [field_edits.EditRecord], fields: [field_edits.EditField], texts: [u8]) -> [u8] {
+	return field_edits.journal(rows, fields, texts)
+}
+
+@export(nemi_fdg_edit_records) fn edit_records(d: [u8]) -> [field_edits.EditRecord] {
+	return field_edits.records(d)
+}
+
+@export(nemi_fdg_edit_fields) fn edit_fields(d: [u8], at, many: int) -> [field_edits.EditField] {
+	return field_edits.fields(d, at, many)
+}
+
+// The regions of a world on several servers (engine/net/shard/WorldShard.h).
+@export(nemi_fdg_shard_split) fn shard_split(servers, reach: int, out: [world_regions.ShardRegion]) {
+	world_regions.split(servers, reach, out)
+}
+
+@export(nemi_fdg_shard_balance) fn shard_balance(map, load: [world_regions.ShardRegion], servers: int) -> world_regions.ShardRegion {
+	return world_regions.balance(map, load, servers)
+}
+
+@export(nemi_fdg_shard_reach) fn shard_reach(stands: [world_regions.ShardStand], map: [world_regions.ShardRegion], size: int, regions: [world_regions.ShardRegion], hear: [u64]) {
+	world_regions.reach(stands, map, size, regions, hear)
+}
+
+@export(nemi_fdg_shard_squares) fn shard_squares(places: [space.Three[real.Fix]], halo: real.Fix, table: [world_regions.ShardSquare], next: [int]) {
+	world_regions.squares(places, halo, table, next)
+}
+
+@export(nemi_fdg_shard_squares_float) fn shard_squares_float(places: [space.Three[real.Float]], halo: real.Float, table: [world_regions.ShardSquare], next: [int]) {
+	world_regions.squares(places, halo, table, next)
+}
+
+@export(nemi_fdg_shard_near) fn shard_near(places: [space.Three[real.Fix]], table: [world_regions.ShardSquare], next: [int], at: space.Three[real.Fix], halo, radius: real.Fix, out: [int]) -> int {
+	return world_regions.near(places, table, next, at, halo, radius, out)
+}
+
+@export(nemi_fdg_shard_near_float) fn shard_near_float(places: [space.Three[real.Float]], table: [world_regions.ShardSquare], next: [int], at: space.Three[real.Float], halo, radius: real.Float, out: [int]) -> int {
+	return world_regions.near(places, table, next, at, halo, radius, out)
+}
+
+@export(nemi_fdg_shard_seal) fn shard_seal(w: world_regions.ShardWord, out: [u8]) {
+	world_regions.seal(w, out)
+}
+
+@export(nemi_fdg_shard_open) fn shard_open(d: [u8]) -> world_regions.ShardWord {
+	return world_regions.open(d)
+}
+
+@export(nemi_fdg_shard_heard) fn shard_heard(w: world_regions.ShardWord, contract, now: u64, servers, me: int) -> int {
+	return world_regions.heard(w, contract, now, servers, me)
+}
+
+// A microphone, and the voice of one speaker (engine/voice/VoiceTransmitter.h, JitterBuffer.h): voice_ends.fdg.
+@export(nemi_fdg_voice_talk) fn voice_talk(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, speaker: long, setup: [f32]) -> fn(voice_ends.TalkOp, long, ptr) -> long {
+	return voice_ends.open_talk(codec, speaker, setup)
+}
+
+@export(nemi_fdg_voice_ear) fn voice_ear(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, least, most: int, counts: [voice_net.JitterCounts]) -> fn(voice_ends.EarOp, long, long, ptr) -> long {
+	return voice_ends.open_ear(codec, least, most, counts)
+}
+
+// Voice chat of one player (engine/voice/VoiceChat.h): voice_chat.fdg.
+@export(nemi_fdg_voice_chat) fn voice_chat_of(codec: fn(voice_ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, ask: fn(voice_chat.ChatAsk, long, ptr) -> long, tell: fn([voice_chat.ChatSetup], [voice_chat.ChatGain], [long], [voice_chat.ChatSpeaker]), now: [voice_chat.ChatNow], setup: [f32], own: long, mixes: bool) -> fn(voice_chat.ChatOp, long, f64, bool, ptr) -> long {
+	return voice_chat.open(codec, ask, tell, now, setup, own, mixes)
+}
+
+// Who hears whom (engine/voice/VoiceRelay.h), and the relay outside a match (VoiceRelayServer.h): voice_relay.fdg, voice_rooms.fdg.
+@export(nemi_fdg_voice_relay) fn voice_relay_of(give: fn(long, ptr, int), traffic: [voice_relay.RelayTraffic]) -> fn(voice_relay.RelayOp, long, long, ptr) -> long {
+	return voice_relay.open(give, traffic)
+}
+
+@export(nemi_fdg_voice_rooms) fn voice_rooms_of(ask: fn(voice_rooms.RoomAsk, long, ptr, long) -> long, tell: fn(long, long, int, ptr, int), rules: voice_relay.RelayRules, most, most_in_room: int, counts: [voice_rooms.VoiceRoomCounts], traffic: [voice_relay.RelayTraffic]) -> fn(voice_rooms.RoomOp, long, long, ptr) -> long {
+	return voice_rooms.open(ask, tell, rules, most, most_in_room, counts, traffic)
+}
+
+// Connections over UDP (engine/net/Udp.h, SecureUdp.h): one end, and a server that lets clients in.
+@export(nemi_fdg_net_end) fn net_end_of(ask: fn(net_end.EndAsk, ptr, ptr, long) -> long, kind: net_end.EndKind, token, now, repeat_ms: long, times: net_end.EndTimes, secrets, ticket: [u8], facts, more: ptr) -> fn(net_end.EndOp, long, long, ptr) -> long {
+	return net_end.open(ask, kind, token, now, repeat_ms, times, secrets, ticket, facts, more)
+}
+
+@export(nemi_fdg_net_door) fn net_door_of(ask: fn(net_door.DoorAsk, long, ptr, ptr, long) -> long, safe: bool, most: int, counts: [net_door.DoorCounts]) -> fn(net_door.DoorOp, long, long) -> long {
+	return net_door.open(ask, safe, most, counts)
+}
+
+// The online service of a game (engine/net/online/Online.h): what to send and what an answer means. Texts come back as a list and
+// numbers go into `n`, both in the order of the struct that the function of online.fdg gives.
+@export(nemi_fdg_online_request) fn online_request(call: online.OnlineCall, words: [str], n, format: long) -> [str] {
+	let r = online.request(call, words, n, format)
+	return [r.method, r.path, r.body]
+}
+
+@export(nemi_fdg_online_answer) fn online_answer(status: int, timeout: bool, failure, body: str, n: [long]) -> [str] {
+	let a = online.answer(status, timeout, failure, body)
+	n[0] = a.status
+	n[1] = a.readable ? 1 : 0
+	return [a.code, a.detail]
+}
+
+@export(nemi_fdg_online_session) fn online_session(body: str, n: [long]) -> [str] {
+	let s = online.session(body)
+	n[0] = s.guest ? 1 : 0
+	n[1] = s.expires
+	return [s.account, s.name, s.display, s.token]
+}
+
+@export(nemi_fdg_online_save) fn online_save(body: str, n: [long]) -> [str] {
+	let s = online.save(body)
+	n[0] = s.revision
+	n[1] = s.updated
+	n[2] = s.size
+	n[3] = s.format
+	n[4] = s.floats ? 1 : 0
+	return [s.slot, s.build, s.label, s.sha256]
+}
+
+@export(nemi_fdg_online_unreadable) fn online_unreadable(saved, build: bool) -> str = online.unreadable(saved, build)
+
+@export(nemi_fdg_online_save_header) fn online_save_header(b: [u8], mark: long) -> long = online.save_header(b, mark)
+
+@export(nemi_fdg_online_match) fn online_match(body: str, n: [long]) -> [str] {
+	let m = online.found(body)
+	n[0] = m.slot
+	n[1] = m.team
+	n[2] = m.waited
+	n[3] = m.in_queue
+	return [m.request, m.queue, m.state, m.match_id, m.server, m.ticket]
+}
+
+@export(nemi_fdg_online_party) fn online_party(body: str, member: fn(str, str, bool, bool), n: [long]) -> [str] {
+	let p = online.party(body, member)
+	n[0] = p.most
+	n[1] = p.voice ? 1 : 0
+	return [p.party, p.leader, p.code, p.room, p.room_queue, p.request, p.request_queue, p.request_state]
+}
+
+@export(nemi_fdg_online_voice) fn online_voice(body: str, n: [long]) -> [str] {
+	let v = online.voice(body)
+	n[0] = v.seconds
+	return [v.party, v.room, v.relay, v.ticket]
+}
+
+@export(nemi_fdg_online_port) fn online_port(address: str, colon: int) -> int = online.port_of(address, colon)
+
+@export(nemi_fdg_online_measure) fn online_measure(best: [int], now: fn() -> long, ping: fn(int), heard: fn(int) -> int, rest: fn()) {
+	online.measure(best, now, ping, heard, rest)
+}
+
+// A video that plays (engine/video/VideoPlayer.h): video_player.fdg.
+@export(nemi_fdg_video_player) fn video_player_of(clock: [video_play.MediaTime], seen: [video_player.PlayerSeen], ahead: int) -> fn(video_player.PlayerOp, long, long) -> long {
+	return video_player.open(clock, seen, ahead)
+}
+
+@export(nemi_fdg_video_sound_before) fn video_sound_before(offset: long, rate, scale: long) -> long = video_player.sound_before(offset, rate, scale)
+
+@export(nemi_fdg_desync_read_problem) fn desync_read_problem(fate:int) -> str = desync.read_problem(fate)
+
+@export(nemi_fdg_desync_problem) fn desync_problem(tick_a,tick_b:long,data_a,data_b,seed_a,seed_b:u64) -> str =
+	desync.problem(tick_a,tick_b,data_a,data_b,seed_a,seed_b)
+
+@export(nemi_fdg_desync_changes) fn desync_changes(a_text:[u8],a:[desync.DesyncPart],a_labels:[desync.DesyncLabel],a_values:[desync.DesyncValue],
+	b_text:[u8],b:[desync.DesyncPart],b_labels:[desync.DesyncLabel],b_values:[desync.DesyncValue],values:bool) -> [desync.DesyncChange] =
+	desync.changes(a_text,a,a_labels,a_values,b_text,b,b_labels,b_values,values)
+
+@export(nemi_fdg_desync_format) fn desync_format(comparable:bool,why:str,changed:bool,count,limit:int,line:fn(int)->desync.DesyncLine,name:fn(int,bool)->str) -> str =
+	desync.format_changes(comparable,why,changed,count,limit,line,name)

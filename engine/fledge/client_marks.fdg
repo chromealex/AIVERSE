@@ -1,0 +1,104 @@
+// Boxes, lines and words that lie over the picture of a game, as styles of the document (apps/client/ClientUi.cpp)
+// All places are logical points of the window; `k` makes pixels of them
+use places
+
+const TURN: f32 = 57.29578
+
+fn _p(v: f32, digits: int) -> str { return places.fixed(f64(v), digits)+"px" }
+
+fn _rect(x, y, wide, high, k: f32, digits: int) -> str {
+	return $"left: {_p(x*k, digits)}; top: {_p(y*k, digits)}; width: {_p(wide*k, digits)}; height: {_p(high*k, digits)};"
+}
+
+// As exact as a distance and a turn of 32 bits can be
+fn _far(x, y: f32) -> f32 { return f32(sqrt(f64(x)*f64(x)+f64(y)*f64(y))) }
+fn _turn(x, y: f32) -> f32 { return f32(math.atan2(f64(y), f64(x)))*TURN }
+
+fn _byte(v: f32) -> int { return int(v*255.0) }
+fn _rgb(r, g, b: int) -> str { return $"rgb({r},{g},{b})" }
+
+// The frame that a drag selects with; nothing for a drag of a few points
+fn frame(x0, y0, x1, y1, k: f32) -> str {
+	let wide = x1-x0
+	let high = y1-y0
+	if _far(wide, high)<=6.0 { return "" }
+	return _rect(min(x0, x1), min(y0, y1), abs(wide), abs(high), k, 0)
+}
+
+fn counter(x, y, k: f32) -> str { return $"left: {_p((x-32.0)*k, 1)}; top: {_p((y-14.0)*k, 1)}; width: {_p(64.0*k, 1)};" }
+
+fn button(x, y, wide, high, k: f32) -> str { return _rect(x, y, wide, high, k, 1) }
+
+// The pole and the cloth of a flag
+fn flag(x, y, k: f32, colour: vec3) -> [str] {
+	let cloth = _rgb(_byte(colour.x), _byte(colour.y), _byte(colour.z))
+	return [_rect(x-1.0, y-26.0, 2.0, 26.0, k, 1)+" background-color: #f5f5eb; border: 1px #142332;",
+		_rect(x+1.0, y-25.0, 19.0, 13.0, k, 1)+$" background-color: {cloth}; border: 1px white; border-radius: 2px;"]
+}
+
+// Strokes of an arrow, eight numbers each: from x, y to x, y, width, how bright, how clear, is it the shadow. The shadows go first
+fn strokes(rows: [f32], k: f32, colour: vec3) -> [str] {
+	let out: [str] = []
+	for layer in 0..2 {
+		for i in 0..len(rows)/8 {
+			let at = i*8
+			let shadow = rows[at+7]!=0.0
+			if shadow==(layer==0) {
+				let dx = (rows[at+2]-rows[at])*k
+				let dy = (rows[at+3]-rows[at+1])*k
+				let wide = rows[at+4]*k
+				let light: f32 = 0.35+0.65*rows[at+5]
+				let tint: f32 = 1.0-light
+				let paint = shadow ? _rgb(18, 31, 46) : _rgb(_byte(light+tint*colour.x), _byte(light+tint*colour.y), _byte(light+tint*colour.z))
+				let round: f32 = shadow ? 0.0 : wide*0.5
+				let place = $"left: {_p(rows[at]*k, 1)}; top: {_p(rows[at+1]*k, 1)}; width: {_p(max(0.5, _far(dx, dy)), 1)}; height: {_p(wide, 1)};"
+				let turn = places.fixed(f64(_turn(dx, dy)), 2)
+				push(out, $"{place} margin-top: {_p(-wide*0.5, 1)}; border-radius: {_p(round, 1)}; background-color: {paint}; opacity: {places.fixed(f64(rows[at+6]), 3)}; transform: rotate({turn}deg);")
+			}
+		}
+	}
+	return out
+}
+
+// A ring around a unit that goes, or that would go
+fn ring(x, y, k: f32, goes: bool) -> str {
+	let edge = goes ? "#64ebffff" : "#fff5aaff"
+	let inside = goes ? "#46dcff40" : "#ffe67840"
+	return _rect(x-7.0, y-7.0, 14.0, 14.0, k, 1)+$" margin-top: 0px; border: 2px {edge}; border-radius: {_p(9.0*k, 1)}; background-color: {inside};"
+}
+
+// What tells at the pointer how many go
+fn sent(x, y, wide, high, k: f32, valid, good: bool) -> str {
+	let left = max(8.0, min(max(8.0, wide-204.0), x+22.0))
+	let top = max(8.0, min(max(8.0, high-94.0), y-102.0))
+	let colour = !valid ? "#ff9a90" : good ? "#83e5ee" : "#ffd58a"
+	return $"left: {_p(left*k, 0)}; top: {_p(top*k, 0)}; color: {colour};"
+}
+
+fn line(x0, y0, x1, y1, k: f32) -> str {
+	let dx = (x1-x0)*k
+	let dy = (y1-y0)*k
+	return $"left: {_p(x0*k, 1)}; top: {_p(y0*k, 1)}; width: {_p(_far(dx, dy), 1)}; transform: rotate({places.fixed(f64(_turn(dx, dy)), 2)}deg);"
+}
+
+// A word at the pointer, on the side where there is room. `below`: where the bar at the top ends, pixels. `still`: it stays in the middle
+fn hint(x, y, wide, high, k, below: f32, still: bool) -> str {
+	let room = min(320.0, wide*0.4)*k
+	if still { return $"left: {_p((wide*k-room)*0.5, 0)}; bottom: 55dp; width: {_p(room, 0)}; text-align: center;" }
+	let left = x>wide*0.5
+	let above = y>high*0.5
+	let dx = left ? wide-x : x
+	var off = ((above ? high-y : y)+8.0)*k
+	if !above&&below<high*k*0.5 { off = max(off, below) }
+	let side = left ? "right" : "left"
+	let edge = above ? "bottom" : "top"
+	return $"{side}: {_p((dx+12.0)*k, 0)}; {edge}: {_p(off, 0)}; width: {_p(room, 0)};"
+}
+
+test "styles" {
+	assert frame(1.0, 1.0, 4.0, 4.0, 1.0)==""
+	assert frame(30.0, 10.0, 10.0, 40.0, 2.0)=="left: 20px; top: 20px; width: 40px; height: 60px;"
+	assert line(0.0, 0.0, 3.0, 3.0, 1.0)=="left: 0.0px; top: 0.0px; width: 4.2px; transform: rotate(45.00deg);"
+	assert hint(10.0, 10.0, 1000.0, 500.0, 1.0, 40.0, false)=="left: 22px; top: 40px; width: 320px;"
+	assert len(strokes([0.0, 0.0, 1.0, 0.0, 2.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 2.0, 1.0, 1.0, 1.0], 1.0, vec3(1.0, 0.0, 0.0)))==2
+}

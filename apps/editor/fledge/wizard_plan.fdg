@@ -1,0 +1,222 @@
+// How the game wizard chooses a template: by the words of an idea and the wanted mechanics.
+
+use game_data as data
+use wizard_kit as kit
+
+// `can`: its mechanics. `words`: starts of words that point to it, so "гриб" stands for "грибы" and "грибной". `preset`: that of
+// the map generator for its levels, or an empty text for copies of its own map.
+struct _Template { id, preset, can, words: str }
+
+fn _templates() -> [_Template] {
+	return [
+		_Template { id: "skirmish", preset: "classic", can: "economy base army towers 3d"
+			words: "warcraft варкрафт фэнтез fantasy рыцар knight орк orc крестьян peasant замок castle золот gold лес wood база base классик classic средневек medieval" },
+		_Template { id: "mushrooms", preset: "field", can: "garrison casual mobile 3d"
+			words: "гриб mushroom захват capture деревн village mushroom wars казуал casual простая simple отправ send процент percent" },
+		_Template { id: "shroomwars", preset: "field", can: "garrison heroes casual mobile 3d"
+			words: "гриб mushroom герой hero кузниц forge мораль morale mushroom wars 2" },
+		_Template { id: "sporelanes", preset: "lanes", can: "garrison lanes casual mobile 3d"
+			words: "спор spore лини lane колонн column дорожк" },
+		_Template { id: "spellbunkers", preset: "lanes", can: "garrison lanes spells casual mobile 3d"
+			words: "заклинан spell магия magic маг mage бункер bunker книг book" },
+		_Template { id: "borderrush", preset: "", can: "garrison territory casual mobile portrait 3d"
+			words: "state.io state страна country клетк cell граница border территор territory гипер hyper вертикал portrait" },
+		_Template { id: "laneclash", preset: "", can: "lanes waves casual mobile portrait 3d"
+			words: "лайн lane волн wave спавн spawn башн tower clash royale ядро core вертикал portrait" },
+		_Template { id: "lastcolony", preset: "classic", can: "economy base waves survival 3d"
+			words: "зомби zombie орд horde выжив surviv колони colony billions волн wave оборон defen стен wall" },
+		_Template { id: "ironfront", preset: "classic", can: "economy base army modern 3d"
+			words: "red alert танк tank мсв mcv руда ore совет soviet союзн allied современ modern войн war армия army" },
+		_Template { id: "metaltide", preset: "metal", can: "economy base army scifi flow 3d"
+			words: "total annihilation робот robot металл metal энерги energy поток flow мех mech" },
+		_Template { id: "starfall", preset: "classic", can: "economy base army scifi races 3d"
+			words: "starcraft старкрафт космос space раса race пришел alien зерг zerg протос sci-fi scifi фантаст" },
+		_Template { id: "fourages", preset: "classic", can: "economy base army ages history 3d"
+			words: "age of empires эпох age истори history цивилиз civiliz древн ancient" },
+		_Template { id: "clanlands", preset: "continents", can: "economy territory vikings 3d"
+			words: "northgard викинг viking клан clan регион region зима winter" },
+		_Template { id: "flagsectors", preset: "classic", can: "territory army flags 3d"
+			words: "флаг flag сектор sector фабрик factory z " },
+		_Template { id: "holdtheline", preset: "classic", can: "army squads points ww2 3d"
+			words: "company of heroes отряд squad точк point втор ww2 солдат soldier окоп" },
+		_Template { id: "hearthhaul", preset: "classic", can: "economy roads settlers 3d"
+			words: "knights and merchants settlers поселен settler дорог road товар goods торгов trade экономик economy" },
+		_Template { id: "underlord", preset: "", can: "dungeon economy 3d"
+			words: "dungeon keeper подзем dungeon копа dig комнат room монстр monster зло evil" },
+		_Template { id: "planets", preset: "", can: "planets space 3d"
+			words: "планет planet орбит orbit луна moon космос space" },
+		_Template { id: "ambersands", preset: "classic", can: "economy base army desert 3d"
+			words: "dune дюна пустын desert спайс spice песок sand червь worm" },
+		_Template { id: "frostcrown", preset: "classic", can: "economy base army winter 3d"
+			words: "зим winter снег snow лёд лед ice север north" },
+		_Template { id: "tiles2d", preset: "", can: "economy base army 2d"
+			words: "2d пиксел pixel тайл tile ретро retro dune спрайт sprite" },
+		_Template { id: "km2d", preset: "", can: "economy base army 2d"
+			words: "2d спрайт sprite рисован drawn холм hill" },
+		_Template { id: "wildfire", preset: "", can: "fields sample 3d"
+			words: "огонь fire пожар wildfire лес forest" },
+		_Template { id: "scripted", preset: "classic", can: "economy base army scripted 3d"
+			words: "скрипт script lua" }
+	]
+}
+
+struct _Pick { id, reason: str, score: int }
+
+fn _is_blank(s: str) -> bool {
+	return trim(s)==""
+}
+
+fn _first_two(head: str, all: [str]) -> str {
+	return len(all)==0 ? "" : head+join(all[..min(len(all), 2)], ", ")
+}
+
+// Points for the words of the idea and for each wanted mechanic.
+fn _judged(t: _Template, idea, wanted: [str]) -> _Pick {
+	var score = 0
+	let hits: [str] = []
+	for start in kit.words(t.words) {
+		if len(start)<2 { continue }
+		for w in idea {
+			if starts_with(w, start) {
+				score += 3
+				push(hits, w)
+				break
+			}
+		}
+	}
+	let can = kit.words(t.can)
+	let fits = filter(wanted, x => contains(can, x))
+	score += 4*len(fits)-2*(len(wanted)-len(fits))
+	if contains(can, "sample")||t.id=="scripted" { score -= 3 }
+	let words = _first_two("в идее: ", hits)
+	let mechanics = _first_two("механики: ", fits)
+	return _Pick { id: t.id, reason: words+(words!=""&&mechanics!="" ? "; " : "")+mechanics, score: score }
+}
+
+fn _wanted(spec: data.Node, orientation: str) -> [str] {
+	let out: [str] = []
+	for x in kit.texts_in(spec, "features") {
+		if !contains(out, x) { push(out, x) }
+	}
+	if orientation=="portrait"&&!contains(out, "portrait") { push(out, "portrait") }
+	sort(out)
+	return out
+}
+
+fn _choose(g: kit.Game, idea: str, installed: [str], shown: data.Node) -> _Pick! {
+	let genre = kit.word(g, "genre")
+	if genre!="auto"&&genre!="" {
+		if !contains(installed, genre) { fail($"шаблон '{genre}' не найден") }
+		return _Pick { id: genre, reason: "выбран в мастере", score: 0 }
+	}
+	let orientation = kit.word(g, "orientation")
+	let words = kit.words(idea)
+	let wanted = _wanted(g.spec, orientation)
+	let given_seed = kit.whole_in(g.spec, "seed", 0)&0xFFFFFFFF
+	let seed = given_seed!=0 ? given_seed : kit.hash($"{kit.word(g, "title")}|{idea}")
+	let all: [_Pick] = [] // the best one first; among equals the seed decides, so the same answers give the same game
+	for t in _templates() {
+		if !contains(installed, t.id) { continue }
+		let x = _judged(t, words, wanted)
+		push(all, x)
+		var i = len(all)-1
+		while i>0&&(all[i-1].score<x.score||all[i-1].score==x.score&&(kit.hash(x.id)^seed)<(kit.hash(all[i-1].id)^seed)) {
+			all[i] = all[i-1]
+			i--
+		}
+		all[i] = x
+	}
+	if len(all)==0 { fail("не установлены шаблоны игр (python3 tools/pkg/fetch_templates.py)") }
+	for x in all[..min(len(all), 6)] {
+		push(shown.items, kit.doc("{'id':'$0','score':'$1'}", [data.text_of(x.id), kit.count(x.score)])?)
+	}
+	if all[0].score<=0 { // nothing in the idea: a well-rounded game
+		let safe = orientation=="portrait" ? ["borderrush", "laneclash"] : ["skirmish", "mushrooms", "ironfront", "starfall"]
+		let have = filter(safe, id => contains(installed, id))
+		if len(have)>0 {
+			let why = _is_blank(idea) ? "идея не задана: мастер выбрал сам" : "в идее нет слов ни одного шаблона: мастер выбрал сам"
+			return _Pick { id: have[int(seed%len(have))], reason: why, score: 0 }
+		}
+	}
+	return all[0].reason!="" ? all[0] : _Pick { id: all[0].id, reason: "лучше всего подходит к ответам", score: all[0].score }
+}
+
+// The template and how well it fits. When it does not, an agent has to build the mechanics of the idea on it.
+fn pick(g: kit.Game) -> ! {
+	let idea = data.text_in(g.given, "idea", "")
+	var shown = data.new_list()
+	let x = _choose(g, idea, kit.texts_in(g.given, "installed"), shown)?
+	let genre = kit.word(g, "genre")
+	let best = len(shown.items)>0 ? kit.whole_in(shown.items[0], "score", 0) : 0
+	let fit = genre!="auto"&&genre!="" ? "chosen" : _is_blank(kit.word(g, "idea")) ? "no-idea" : best<=0 ? "none" : best<=3 ? "weak" : "good"
+	let out = kit.doc("{'template':'$0','reason':'$1','candidates':'$2','fit':'$3'}", [
+		data.text_of(x.id), data.text_of(x.reason), len(shown.items)>0 ? shown : data.member(shown, ""), data.text_of(fit)
+	])?
+	if fit=="none"||fit=="weak" {
+		let how = fit=="none" ? "Ни один шаблон не совпал с описанием" : "Шаблон совпал с описанием слабо"
+		data.put(out, "warning", data.text_of(how+": он только каркас. Типы, механики и правила агент делает по описанию — сначала готовые блоки (rules_schema, skill_intent / skill_search), Lua — где их нет."))
+	}
+	data.put(g.answer, "plan", out)
+}
+
+// The rest of the plan, from the rules of the template.
+fn plan(g: kit.Game) {
+	let out = data.member(g.given, "plan")
+	let id = data.text_in(out, "template", "")
+	let name = data.text_in(g.manifest, "name", id)
+	let orientation = kit.word(g, "orientation")
+	let tutorial = kit.word(g, "tutorial")
+	data.put(out, "templateName", data.text_of(name))
+	data.put(out, "orientation", data.text_of(orientation=="auto" ? data.text_in(g.manifest, "orientation", "landscape") : orientation))
+	var shape = "generic"
+	if tutorial=="none"||tutorial=="soft" {
+		shape = "none"
+	} else if len(filter(g.types, t => t.can.worker))>0 {
+		shape = "economy"
+	} else if len(filter(g.types, t => t.can.enters))>0 {
+		shape = "garrison"
+	} else if data.member(g.rules, "autoBuild").kind==data.OBJECT {
+		shape = "autobuild"
+	}
+	data.put(out, "tutorialArchetype", data.text_of(shape))
+	var preset = kit.word(g, "mapPreset")
+	if preset=="auto" {
+		preset = ""
+		for t in _templates() {
+			if t.id==id { preset = t.preset }
+		}
+	}
+	data.put(out, "levelPreset", data.text_of(preset==""||preset=="none" ? "copies of the base map" : preset))
+	data.put(out, "levels", kit.count(kit.number(g, "levels")))
+	data.put(out, "meta", kit.list(filter(["upgrades", "shop", "daily", "hints", "ads", "purchases"], x => kit.chosen(g, x))))
+	data.put(out, "ideaWords", kit.count(len(kit.words(data.text_in(g.given, "idea", "")))))
+	data.put(out, "summary", data.text_of($"Шаблон: {name} ({id}) — {data.text_in(out, "reason", "")}"))
+	data.put(g.answer, "plan", out)
+}
+
+// All that can be chosen in the wizard, but the defaults. `manifests`: game.json of each installed template.
+fn catalog(g: kit.Game) -> ! {
+	let templates = data.new_list()
+	let manifests = data.member(g.given, "manifests")
+	for t in _templates() {
+		if !data.has_name(manifests, t.id) { continue }
+		let m = data.member(manifests, t.id)
+		push(templates.items, kit.doc("{'id':'$0','name':'$1','description':'$2','orientation':'$3','features':'$4','preset':'$5'}", [
+			data.text_of(t.id), data.text_of(data.text_in(m, "name", t.id)), data.text_of(data.text_in(m, "description", "")),
+			data.text_of(data.text_in(m, "orientation", "landscape")), kit.list(kit.words(t.can)), data.text_of(t.preset)
+			])?)
+	}
+	data.put(g.answer, "catalog", kit.doc(@"{'templates':'$0','features':[
+		{'id':'economy','description':'добыча ресурсов рабочими'},{'id':'base','description':'строительство базы'},
+		{'id':'army','description':'производство армии'},{'id':'garrison','description':'здания-гарнизоны, отправка войск (Mushroom Wars)'},
+		{'id':'lanes','description':'линии и колонны'},{'id':'waves','description':'волны врагов'},
+		{'id':'territory','description':'захват территорий'},{'id':'heroes','description':'герои'},{'id':'spells','description':'заклинания'},
+		{'id':'survival','description':'выживание'},{'id':'planets','description':'планеты и орбиты'},{'id':'2d','description':'2D-спрайты'},
+		{'id':'casual','description':'простое управление, короткие матчи'},{'id':'portrait','description':'вертикальный экран'},
+		{'id':'scifi','description':'фантастика'},{'id':'modern','description':'современная война'}],
+		'tutorialModes':['both','hard','soft','none'],
+		'mapPresets':['auto','none','classic','continents','islands','highlands','canyons','metal','caves','lanes','field'],
+		'mapSizes':['auto','small','medium','large'],'stores':['googleplay','rustore','appstore','yandex-games','steam'],
+		'platforms':['android','ios','web','desktop'],
+		'languages':['ru','en','de','fr','es','pt','it','tr','uk','kk','zh','ja','ko']}", [templates])?)
+}

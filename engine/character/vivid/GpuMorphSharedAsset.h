@@ -7,7 +7,7 @@
 #include "GpuMorph.h"
 #include "GpuMorphMeshStream.h"
 #include "engine/render/Model.h"
-#include <array>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -26,10 +26,10 @@ public:
     ~GpuMorphSharedAsset() { release(); }
     GpuMorphSharedAsset(const GpuMorphSharedAsset&) = delete;
     GpuMorphSharedAsset& operator=(const GpuMorphSharedAsset&) = delete;
-    bool ready() const noexcept;
+    bool ready() const noexcept { return device_; }
     gfx::Device* device() const noexcept { return device_; }
-    std::size_t vertexCount() const noexcept { return vertexCount_; }
-    std::size_t targetCount() const noexcept { return targetCount_; }
+    std::size_t vertexCount() const noexcept { return card_.at(FaceCard::Count); }
+    std::size_t targetCount() const noexcept { return card_.at(FaceCard::Shapes); }
     std::size_t gpuBytes() const noexcept { return gpuBytes_; }
     // All [0,1] sparse weight combinations, including accumulation slack.
     // Immutable asset-level interval, not a readback or a sampled pose.
@@ -37,20 +37,17 @@ public:
         if(!positionEnvelopeValid_)return false;
         lo=positionLo_;hi=positionHi_;return true;
     }
+    bool positionEnvelope(float (&box)[6]) const noexcept {
+        const float all[6]={positionLo_.x,positionLo_.y,positionLo_.z,positionHi_.x,positionHi_.y,positionHi_.z};
+        std::copy(all,all+6,box);
+        return positionEnvelopeValid_;
+    }
     // Asset-wide upper bound on nonzero-weight packed joint indices.
     std::uint32_t requiredPaletteSlots() const noexcept { return requiredPaletteSlots_; }
     const std::string& lastError() const noexcept { return error_; }
 
-    // Internal compute handles are borrowed. Actors hold shared_ptr until
-    // their own GPU completion marker confirms all uses have finished.
-    gfx::ComputeHandle morphCompute() const noexcept { return morphKernel_; }
-    gfx::ComputeHandle meshCompute() const noexcept { return packKernel_; }
-    gfx::BufferHandle morphInput(std::size_t slot) const noexcept {
-        return slot < 4 ? data_[slot] : gfx::BufferHandle{};
-    }
-    gfx::BufferHandle originalModelVertices() const noexcept { return data_[4]; }
-    GpuMorphUniforms morphUniforms(bool normalize) const noexcept;
-    GpuMorphMeshParams meshUniforms() const noexcept;
+    // Borrowed: actors hold the shared_ptr until the card is done with them.
+    const FaceCard& card() const noexcept { return card_; }
 
 private:
     GpuMorphSharedAsset() = default;
@@ -59,10 +56,8 @@ private:
     void release() noexcept;
 
     gfx::Device* device_ = nullptr;
-    std::array<gfx::BufferHandle,5> data_{};
-    gfx::ComputeHandle morphKernel_{}, packKernel_{};
-    std::size_t vertexCount_ = 0, targetCount_ = 0, gpuBytes_ = 0;
-    GpuMorphUniforms params_{};
+    FaceCard card_;
+    std::size_t gpuBytes_ = 0;
     render::float3 positionLo_{},positionHi_{};
     bool positionEnvelopeValid_=false;
     std::uint32_t requiredPaletteSlots_=0;

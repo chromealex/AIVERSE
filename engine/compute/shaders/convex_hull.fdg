@@ -1,0 +1,33 @@
+// Which triangles of points lie on the convex hull of their set (geometry/hull of the Fledge package on the CPU): those that have
+// no point on one side. 1: seen from outside as (i, j, k), 2: as (i, k, j).
+use wide
+
+struct Params {
+	info: uvec4 // x: triangles
+}
+
+@compute(64)
+fn sides(@builtin(global_invocation_id) id: uvec3, points: [ivec4], sets: [uvec2], triangles: [uvec4], flags: [u32], params: Params) {
+	if id.x>=params.info.x { return }
+	let t = triangles[id.x]
+	let set = sets[t.w]
+	let a = points[set.x+t.x].xyz
+	let u = points[set.x+t.y].xyz-a
+	let v = points[set.x+t.z].xyz-a
+	let n = ivec3(u.y*v.z-u.z*v.y, u.z*v.x-u.x*v.z, u.x*v.y-u.y*v.x)
+	var flag = u32(0)
+	if n.x!=0||n.y!=0||n.z!=0 {
+		var above = false
+		var below = false
+		for k in 0..int(set.y) {
+			let d = points[set.x+u32(k)].xyz-a
+			let side = wide.sign_of(wide.product(d.x, n.x)+wide.product(d.y, n.y)+wide.product(d.z, n.z))
+			if side>0 { above = true }
+			if side<0 { below = true }
+			if above&&below { break }
+		}
+		if !above&&below { flag = 1 }
+		if above&&!below { flag = 2 }
+	}
+	flags[id.x] = flag
+}

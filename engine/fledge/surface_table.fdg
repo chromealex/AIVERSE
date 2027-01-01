@@ -1,0 +1,213 @@
+// Points of lit surfaces (surfels) in a table of cells, so that a ray that ended near one finds its light at once.
+// GPU-TWIN: surfaces_of in engine/compute/shaders/probe_lamps.fdg reads the table; `light` is its reference on the processor.
+use geometry/space
+use math
+
+const TRIES = 32 // of the shader
+const EDGE = 1048576.0
+const WIDE = 64 // cells along a side that one point may touch
+const MOST_U32 = 4294967295
+
+// In memory as Surface of the shader
+value struct LitPoint {
+	place: vec4 // w: how far its light counts
+	normal: vec4 // w: how sure it is, 0 to 1
+	base: vec4 // w: how sure the light is
+	direct, glow: vec4
+}
+
+// In memory as Cell of the shader; count is 0 in a free place
+value struct PointCell {
+	x, y, z, first, count, unused1, unused2, unused3: int
+}
+
+struct Table {
+	size: f32
+	cells: [PointCell]
+	indices: [int]
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+fn _low(x: long) -> long = x&0xFFFFFFFF
+
+// The place of a cell in a table of `mask`+1 places
+fn _slot(x, y, z, mask: int) -> int {
+	let h = _low(_low(x)*73856093)^_low(_low(y)*19349663)^_low(_low(z)*83492791)
+	return int((h^(h>>16))&mask)
+}
+
+fn _free(slots: int) -> [PointCell] = array(slots, PointCell { x: 0, y: 0, z: 0, first: 0, count: 0, unused1: 0, unused2: 0, unused3: 0 })
+
+// A table of `slots` places, a power of two, at most half of them used. None if a point is not valid or does not fit: `most` points in a cell,
+// `bytes` for all. A point that is left out would be dark without a sign.
+fn table(points: [LitPoint], size: f32, slots: int, most, bytes: long) -> Table? {
+	if !_finite(f64(size))||size<=0.0||slots<2||(slots&(slots-1))!=0||most<=0||long(slots)*32>bytes { return none }
+	let limit = min((bytes-long(slots)*32)/4, 1073741823)
+	let cells = _free(slots)
+	let mask = slots-1
+	// Where each point lies, in the order in which they come
+	let slot_of: [int] = []
+	let point_of: [int] = []
+	var used = 0
+	for i in 0..len(points) {
+		let p = points[i].place
+		let r = f64(p.w)
+		if !_finite(r)||r<=0.0 { return none }
+		let c = _range(p, r, f64(size))?
+		let all = long(c.x1-c.x0+1)*(c.y1-c.y0+1)*(c.z1-c.z0+1)
+		if all>limit-len(slot_of) { return none }
+		for z in c.z0..c.z1+1 {
+			for y in c.y0..c.y1+1 {
+				for x in c.x0..c.x1+1 {
+					let at = _place(cells, x, y, z, mask)
+					if at<0 { return none }
+					if cells[at].count==0 {
+						if used>=slots/2 { return none }
+						cells[at].x = x
+						cells[at].y = y
+						cells[at].z = z
+						used += 1
+					}
+					if cells[at].count>=most { return none }
+					cells[at].count += 1
+					push(slot_of, at)
+					push(point_of, i)
+				}
+			}
+		}
+	}
+	var first = 0
+	let next = array(slots, 0)
+	for i in 0..slots {
+		cells[i].first = first
+		next[i] = first
+		first += cells[i].count
+	}
+	let indices = array(first, 0)
+	for i in 0..len(slot_of) {
+		let s = slot_of[i]
+		indices[next[s]] = point_of[i]
+		next[s] += 1
+	}
+	return Table { size: size, cells: cells, indices: indices }
+}
+
+value struct _Range {
+	x0, y0, z0, x1, y1, z1: int
+}
+
+fn _range(p: vec4, r, size: f64) -> _Range? {
+	let x0 = floor((f64(p.x)-r)/size)
+	let y0 = floor((f64(p.y)-r)/size)
+	let z0 = floor((f64(p.z)-r)/size)
+	let x1 = floor((f64(p.x)+r)/size)
+	let y1 = floor((f64(p.y)+r)/size)
+	let z1 = floor((f64(p.z)+r)/size)
+	if !(min(x0, min(y0, z0))>=-EDGE&&max(x1, max(y1, z1))<=EDGE)||!_finite(x0+y0+z0+x1+y1+z1) { return none }
+	if x1-x0>=f64(WIDE)||y1-y0>=f64(WIDE)||z1-z0>=f64(WIDE) { return none }
+	return _Range { x0: int(x0), y0: int(y0), z0: int(z0), x1: int(x1), y1: int(y1), z1: int(z1) }
+}
+
+// The place of a cell or the free one where it would be, -1 after TRIES
+fn _place(cells: [PointCell], x, y, z, mask: int) -> int {
+	var at = _slot(x, y, z, mask)
+	for k in 0..TRIES {
+		let c = cells[at]
+		if c.count==0||c.x==x&&c.y==y&&c.z==z { return at }
+		at = (at+1)&mask
+	}
+	return -1
+}
+
+fn _good(v: vec4) -> bool = _finite(f64(v.x))&&_finite(f64(v.y))&&_finite(f64(v.z))&&_finite(f64(v.w))
+
+// Is each point one that a shader may get? None may be left out of a table.
+fn valid(points: [LitPoint]) -> bool {
+	for p in points {
+		if !_good(p.place)||!_good(p.normal)||!_good(p.base)||!_good(p.direct)||!_good(p.glow) { return false }
+		let n = p.normal
+		let long = f64(n.x)*f64(n.x)+f64(n.y)*f64(n.y)+f64(n.z)*f64(n.z)
+		if p.place.w<=0.0||abs(long-1.0)>0.01||n.w<0.0||n.w>1.0||p.base.w<0.0||p.base.w>1.0 { return false }
+		if min(p.base.x, min(p.base.y, p.base.z))<0.0||max(p.base.x, max(p.base.y, p.base.z))>1.0 { return false }
+		if min(p.direct.x, min(p.direct.y, p.direct.z))<0.0||min(p.glow.x, min(p.glow.y, p.glow.z))<0.0 { return false }
+	}
+	return true
+}
+
+// Of which grid, shape of the world and lamps the points are
+value struct PointsOf { grid, shape, lamps: long }
+
+// May points of `new` take the place of those of `old`? What is older may not.
+fn follows(new, old: PointsOf) -> bool {
+	if new.grid==0||new.shape==0||new.lamps==0 { return false }
+	return new.grid!=old.grid||new.shape>old.shape||new.shape==old.shape&&new.lamps>=old.lamps
+}
+
+value struct PointLight {
+	base: vec4 // w: how sure, 0 if there is no answer
+	direct, glow: vec4
+}
+
+// The light at a place of a surface from the best point that is near and looks the same way, at least by `facing`.
+fn light(points: [LitPoint], p, n: space.Vec, facing: f64) -> PointLight {
+	var out = PointLight { base: vec4(0.0), direct: vec4(0.0), glow: vec4(0.0) }
+	if !_finite(facing)||facing<0.0||facing>=1.0||!_finite(p.x+p.y+p.z)||!(abs(space.dot(n, n)-1.0)<=0.01) { return out }
+	var best = 0.0
+	for s in points {
+		let x = p.x-f64(s.place.x)
+		let y = p.y-f64(s.place.y)
+		let z = p.z-f64(s.place.z)
+		let far = x*x+y*y+z*z
+		let same = n.x*f64(s.normal.x)+n.y*f64(s.normal.y)+n.z*f64(s.normal.z)
+		let r = f64(s.place.w)
+		if far>=r*r||same<=facing { continue }
+		let sure = (1.0-math.sqrt(far)/r)*min(max((same-facing)/(1.0-facing), 0.0), 1.0)*f64(s.normal.w)*f64(s.base.w)
+		if sure>best {
+			best = sure
+			out = PointLight { base: s.base, direct: s.direct, glow: s.glow }
+			out.base.w = f32(sure)
+		}
+	}
+	return out
+}
+
+fn _point(x, y, z, r: f32) -> LitPoint {
+	return LitPoint { place: vec4(x, y, z, r), normal: vec4(0.0, 1.0, 0.0, 1.0), base: vec4(0.5, 0.5, 0.5, 1.0), direct: vec4(x+100.0, 0.0, 0.0, 0.0), glow: vec4(0.0) }
+}
+
+test "every cell that a point touches names it" {
+	let points: [LitPoint] = []
+	for i in 0..40 { push(points, _point(f32(i*7%20)-10.0, f32(i%5)*0.5, f32(i*3%11)-5.0, 0.75)) }
+	let made = table(points, 1.0, 2048, 40, 1000000)
+	assert made!=none
+	if let t = made {
+		for i in 0..40 {
+			let c = points[i].place
+			let at = _place(t.cells, int(floor(c.x)), int(floor(c.y)), int(floor(c.z)), 2047)
+			let e = t.cells[at]
+			assert e.count>0
+			var found = false
+			for j in e.first..e.first+e.count { found = found||t.indices[j]==i }
+			assert found
+		}
+	}
+	assert table(points, 1.0, 64, 40, 1000000)==none
+	assert table(points, 1.0, 2048, 1, 1000000)==none
+	assert table(points, 0.001, 2048, 40, 1000000)==none
+	assert table(points, 1.0, 2048, 40, 2048*32+100)==none
+}
+
+test "light comes from the nearest point that looks the same way" {
+	let points = [_point(0.0, 0.0, 0.0, 1.0), _point(1.0, 0.0, 0.0, 1.0)]
+	assert valid(points)
+	let up = space.vec(0.0, 1.0, 0.0)
+	assert light(points, space.vec(0.2, 0.0, 0.0), up, 0.1).direct.x==100.0
+	assert light(points, space.vec(0.8, 0.0, 0.0), up, 0.1).direct.x==101.0
+	assert light(points, space.vec(0.2, 0.0, 0.0), space.vec(1.0, 0.0, 0.0), 0.1).base.w==0.0
+	assert light(points, space.vec(3.0, 0.0, 0.0), up, 0.1).base.w==0.0
+	points[0].normal.y = 2.0
+	assert !valid(points)
+	assert follows(PointsOf { grid: 1, shape: 2, lamps: 1 }, PointsOf { grid: 1, shape: 1, lamps: 5 })
+	assert !follows(PointsOf { grid: 1, shape: 1, lamps: 4 }, PointsOf { grid: 1, shape: 1, lamps: 5 })
+}

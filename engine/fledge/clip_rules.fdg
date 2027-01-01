@@ -1,0 +1,155 @@
+// Small rules of what is seen of figures (engine/animation, libraries/include/nemilib/animation): the part of a clip that is over, whether the processor or
+// the graphics card moves the bones, how much work a graph is, which marks of a figure are new, and a figure that goes its round by the steps in its clips.
+// GPU-TWIN: exempt: a few numbers for each figure.
+// SIMD: exempt: a few numbers for each figure.
+use math
+use pose
+use root_motion
+use vector
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// 0 up to 1, or -1 without a time or a length.
+fn phase(seconds, whole: f32) -> f32 {
+	if !_finite(seconds)||!_finite(whole)||whole<=0.0 { return -1.0 }
+	return min(fmodf(max(seconds, 0.0)/whole, 1.0), 0.999999)
+}
+
+const AUTO = 0
+const PROCESSOR = 1
+const CARD = 2
+
+fn preference(name: str) -> int! {
+	if name=="auto" { return AUTO }
+	if name=="cpu"||name=="graph" { return PROCESSOR }
+	if name=="gpu"||name=="baked" { return CARD }
+	fail("MotionWeave: animationMode must be auto, cpu or gpu")
+}
+
+// Whether the card moves the bones. It takes over at `enter` figures and gives back at `leave`, so that a few who come and go do not matter.
+fn on_card(wish: int, now: bool, seen, enter, leave: long, possible: bool) -> bool {
+	if !possible||wish==PROCESSOR { return false }
+	if wish==CARD { return true }
+	let many = max(enter, 1)
+	return now ? seen>min(leave, many-1) : seen>=many
+}
+
+// The kinds of nodes as in AnimationGraph::Kind.
+const _CLIP = 1
+const _BLEND = 2
+const _ADDS = 3
+const _LIMB = 4
+const _NATIVE = 5
+const _STACK = 6
+const _GRAPH = 7
+const _RIG = 8
+const _MATCHING = 9
+const _CONTROLLER = 10
+
+// How much work a graph is for a figure with these bones. `inner`: the work of the graph in a node.
+fn work(kinds: [int], inner: [long], bones: long) -> long {
+	var sum = 1+bones/8
+	for i in 0..len(kinds) {
+		let k = kinds[i]
+		if k==_CLIP { sum += 3+bones/16 }
+		else if k==_BLEND||k==_ADDS { sum += 2+bones/32 }
+		else if k==_LIMB { sum += 15 }
+		else if k==_MATCHING { sum += 24 }
+		else if k==_CONTROLLER { sum += 12 }
+		else if k==_RIG||k==_STACK { sum += 25 }
+		else if k==_NATIVE { sum += 8 }
+		else if k==_GRAPH { sum += inner[i] }
+		else { sum++ }
+	}
+	return min(max(sum, 1), 4096)
+}
+
+fn scaled(cost: long, times: f32) -> long {
+	let by: f32 = _finite(times) ? clamp(times, 0.25, 16.0) : 1.0
+	let all: f32 = f32(cost)*by
+	return long(clamp(ceil(all), 1.0, 65536.0))
+}
+
+const GREW = 1
+const ROSE = 2
+const FELL = 3
+
+fn is_more(a, b: long) -> bool = (a>b)!=((a<0)!=(b<0)) // without a sign
+
+// What each counter and flag did since the last look. A counter that is new did nothing, a flag that is new was not up.
+fn changes(before: [str], counts_before: [long], now: [str], counts: [long], flags_before: [str], up_before: [bool], flags: [str], up: [bool], grown, turned: [u8]) {
+	let old: {str: long} = {}
+	for i in 0..len(before) { old[before[i]] = counts_before[i] }
+	for i in 0..len(now) { grown[i] = has(old, now[i])&&is_more(counts[i], old[now[i]]) ? GREW : 0 }
+	let was: {str: bool} = {}
+	for i in 0..len(flags_before) { was[flags_before[i]] = up_before[i] }
+	for i in 0..len(flags) {
+		let b = has(was, flags[i])&&was[flags[i]]
+		turned[i] = up[i]==b ? 0 : up[i] ? ROSE : FELL
+	}
+}
+
+value struct RouteStep {
+	seconds: f32
+	whole: f32 // of the clip, below 0 without one: the figure stands
+	loop: bool
+}
+
+value struct RouteNow {
+	step: int
+	time: f32
+	done: long // steps that are over
+}
+
+value struct RoutePiece {
+	from, to: f64 // of the clip
+	step: int
+}
+
+// Goes on for `dt` seconds, over as many steps as that takes. The pieces of clips on this way, in their order.
+fn go(steps: [RouteStep], now: [RouteNow], dt: f32) -> [RoutePiece] {
+	let out: [RoutePiece] = []
+	if len(steps)==0||!_finite(dt) { return out }
+	var n = now[0]
+	var left = dt
+	while left>0.0 {
+		let s = steps[n.step]
+		let part: f32 = min(left, s.seconds-n.time)
+		let end: f32 = n.time+part
+		if s.whole>=0.0&&end>n.time {
+			let from = s.loop ? f64(n.time) : min(f64(n.time), f64(s.whole))
+			let to = s.loop ? f64(end) : min(f64(end), f64(s.whole))
+			if to>from { push(out, RoutePiece { from, to, step: n.step }) }
+		}
+		n.time = end
+		left -= part
+		if n.time>=s.seconds-0.000001 {
+			n.time = 0.0
+			n.step = (n.step+1)%len(steps)
+			n.done++
+		}
+	}
+	now[0] = n
+	return out
+}
+
+value struct Walker {
+	place: vec3
+	yaw: f32
+}
+
+// Where a piece of a clip leads a figure. The clips turn only about y.
+fn walked(w: Walker, d: root_motion.RootPlace) -> Walker {
+	let ahead = vector.rotate(d.turn, vec3(0.0, 0.0, 1.0))
+	return Walker { place: w.place+vector.rotate(pose.around(vec3(0.0, 1.0, 0.0), w.yaw), d.place), yaw: w.yaw+math.atan2f(ahead.x, ahead.z) }
+}
+
+test "small rules" {
+	assert phase(2.5, 2.0)==0.25&&phase(1.0, 0.0)==-1.0
+	assert !on_card(AUTO, false, 23, 24, 12, true)&&on_card(AUTO, true, 13, 24, 12, true)&&!on_card(AUTO, true, 12, 24, 12, true)
+	let now = [RouteNow { step: 0, time: 0.0, done: 0 }]
+	let p = go([RouteStep { seconds: 1.0, whole: 0.5, loop: false }, RouteStep { seconds: 1.0, whole: -1.0, loop: true }], now, 2.5)
+	assert len(p)==2&&p[0].to==0.5&&now[0].done==2&&now[0].time==0.5
+}

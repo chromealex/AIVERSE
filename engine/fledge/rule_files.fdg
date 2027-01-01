@@ -1,0 +1,107 @@
+// What the readers of rules share (nemilib/mechanics/*Data.h): objects with known keys, whole numbers with limits and one text for the first
+// thing that is wrong. After that the rest is still read, but what comes out is of no use.
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+
+const HIGHEST: long = 9223372036854775807
+
+// A whole number that is written as one and lies between `low` and `high`.
+fn integer(r: kit.Reader, v: doc.At, path, key: str, low, high: long) -> long {
+	if kit.is_number(r, v) {
+		let x = r.doc.rows[v.row]
+		let text = r.doc.text
+		let minus = x.from<x.to&&text[x.from]=='-'
+		var i = minus ? x.from+1 : x.from
+		var n: long = 0 // below zero, where there is one number more
+		var ok = i<x.to
+		while i<x.to&&ok {
+			let d = long(text[i])-'0'
+			if d<0||d>9||n < (-HIGHEST-1+d)/10 { ok = false } else {
+				n = n*10-d
+				i += 1
+			}
+		}
+		if ok&&(minus||n!=-HIGHEST-1) {
+			let value = minus ? n : -n
+			if value<low||value>high { kit.say(r, path+key+$": must be in {low}..{high}") }
+			return value<low ? low : value>high ? high : value
+		}
+	}
+	kit.say(r, path+key+": expected integer")
+	return low
+}
+
+fn of(r: kit.Reader, p: kit.Place, key: str, low, high: long) -> long = integer(r, kit.at(p, key), p.path, "."+key, low, high)
+
+fn or_else(r: kit.Reader, p: kit.Place, key: str, low, high, other: long) -> long {
+	let v = kit.at(p, key)
+	return v.row<0 ? other : integer(r, v, p.path, "."+key, low, high)
+}
+
+fn flag(r: kit.Reader, p: kit.Place, key: str, other: bool) -> long = kit.flag(r, p, key, other) ? 1 : 0
+
+// The items of a list that may be left out, or must be there.
+fn list(r: kit.Reader, p: kit.Place, key: str, most: int, needed: bool) -> [doc.At] {
+	let v = kit.at(p, key)
+	if v.row<0 {
+		if needed { kit.say(r, p.path+"."+key+": required") }
+		return []
+	}
+	if kit.kind(r, v)!=data.LIST||doc.size_of(r.doc, v)>most {
+		kit.say(r, p.path+"."+key+$": expected an array of at most {most} entries")
+		return []
+	}
+	return doc.list_of(r.doc, v)
+}
+
+// One of some words; `other` if it may be left out and is.
+fn word(r: kit.Reader, p: kit.Place, key: str, words: [str], other: int) -> int {
+	let v = kit.at(p, key)
+	if v.row<0&&other>=0 { return other }
+	if !kit.is_text(r, v) {
+		kit.say(r, p.path+"."+key+": expected string")
+		return 0
+	}
+	for i in 0..len(words) { if doc.says(r.doc, v.row, words[i]) { return i } }
+	kit.say(r, p.path+"."+key+": unknown value '"+kit.word(r, v)+"' (expected "+join(words, ", ")+")")
+	return 0
+}
+
+// The rows of `size` numbers in the order of `count` leading keys of a row; equal ones stay as they are.
+fn ordered(rows: [long], size: int, keys: [int]) -> [long] {
+	let n = len(rows)/size
+	let by = array(n, 0)
+	for i in 0..n { by[i] = i }
+	var up = true
+	for i in 1..n { if _before(rows, size*i, size*(i-1), keys) { up = false } }
+	if up { return rows }
+	for k in 0..len(keys) {
+		let key = keys[len(keys)-1-k]
+		sort_by(by, i => rows[size*i+key])
+	}
+	let out = array(len(rows), long(0))
+	for i in 0..n { for k in 0..size { out[size*i+k] = rows[size*by[i]+k] } }
+	return out
+}
+
+fn _before(rows: [long], a, b: int, keys: [int]) -> bool {
+	for k in keys { if rows[a+k]!=rows[b+k] { return rows[a+k]<rows[b+k] } }
+	return false
+}
+
+// The first row whose number an earlier row has, or -1.
+fn twice(rows: [long], size: int) -> int {
+	let n = len(rows)/size
+	var up = true
+	for i in 1..n { if rows[size*i]<=rows[size*(i-1)] { up = false } }
+	if up { return -1 }
+	let ids = array(n, long(0))
+	for i in 0..n { ids[i] = rows[size*i] }
+	sort(ids)
+	var none_twice = true
+	for i in 1..n { if ids[i]==ids[i-1] { none_twice = false } }
+	if none_twice { return -1 }
+	for i in 1..n { for j in 0..i { if rows[size*j]==rows[size*i] { return i } } }
+	return -1
+}

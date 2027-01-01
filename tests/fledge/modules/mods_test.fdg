@@ -1,0 +1,51 @@
+// Versions, permissions, manifests and patches of player mods (engine/fledge/mods.fdg); whole folders: tests/mods/mods_test.cpp.
+use game_data as data
+use mods
+
+test "versions and ranges" {
+	assert mods.in_range("1.2.3", ">=1.0.0 <2.0.0")
+	assert !mods.in_range("2.0.0", ">=1.0.0 <2.0.0")
+	assert mods.in_range("1.0.0", "")
+	assert mods.in_range("1.4", "=1.4.0")
+	assert mods.in_range("1.4.0-beta", "1.4.0")
+	assert !mods.in_range("1.4.0", ">1.4.0")
+	assert !mods.in_range("1.x", "")
+	assert !mods.is_range(">=x")
+	assert !mods.is_range("1.2.3.4")
+	assert !mods.is_range(">=")
+}
+
+fn why(files, wants: str) -> str {
+	let head = @"{""abi"":""aiverse-game-mod-1"",""id"":""m"",""version"":""1.0.0"",""game"":""demo"","
+	if let m = mods.manifest($"{head}\"permissions\":[{wants}],\"files\":{files}}}") { return "" } else e { return e }
+}
+
+fn one(path: str) -> str = "{\""+path+"\":\"00000000000000000000000000000000000000000000000000000000000000ff\"}"
+
+test "what a manifest may list" {
+	assert why(one("files/models/a.glb"), "\"assets\"")==""
+	assert why(one("files/game.json"), "\"data\"")!=""
+	assert why(one("files/native/x/x.cpp"), "\"assets\"")!=""
+	assert why(one("files/scripts/ai.lua"), "\"data\",\"assets\"")!=""
+	assert why(one("files/ui/menu.lua"), "\"ui\"")==""
+	assert contains(why(one("files/ui/menu.lua"), "\"assets\""), "'ui'")
+	assert why(one("files/../x.png"), "\"assets\"")!=""
+	assert why(one("patches/rules.txt"), "\"data\"")!=""
+	assert why(one("logic/income.twin.lua"), "\"logic\"")==""
+	assert why(one("logic/a/b.twin.lua"), "\"logic\"")!=""
+	assert why(one("other/x.png"), "\"assets\"")!=""
+	assert why(one("README.md"), "")==""
+	assert why(one("files/content.rpak"), "\"assets\"")!=""
+	assert why("{\"files/a.png\":\"xyz\"}", "\"assets\"")!=""
+	assert why("{}", "\"code\"")!=""
+}
+
+test "merge patch and twins" {
+	let a = data.parse(@"{""a"":1,""b"":{""c"":2,""d"":3},""e"":[1,2]}")?
+	let b = data.parse(@"{""a"":null,""b"":{""c"":5},""e"":[9],""f"":""x""}")?
+	assert data.write(mods.patched(a, b))==@"{""b"":{""c"":5,""d"":3},""e"":[9],""f"":""x""}"
+	let rules = @"{""nativeModules"":[{""id"":""income"",""config"":{""amount"":5}},{""id"":""other""}]}"
+	assert mods.with_logic(rules, ["income", "function"])==@"{""nativeModules"":[{""id"":""income"",""config"":{""amount"":5},""modTwin"":""function""},{""id"":""other""}]}"
+	assert mods.with_logic(@"{""types"":{}}", ["income", "x"])==@"{""types"":{}}"
+	assert mods.with_logic(rules, ["else", "x"])==rules
+}

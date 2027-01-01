@@ -699,15 +699,12 @@ bool OpenLuaDataModel(lua_State* L, Context* context, int name_index, int table_
 	String name = luaL_checkstring(L, name_index);
 	luaL_checktype(L, table_index, LUA_TTABLE);
 
-	DataModelConstructor constructor = context->CreateDataModel(name);
+	// Nemi: a model that the host made already gets the values of the script too, without an error in the log
+	auto models = context->GetDataModels();
+	auto existing = models.find(name);
+	DataModelConstructor constructor = existing != models.end() ? existing->second : context->CreateDataModel(name);
 	if (!constructor)
-	{
-		constructor = context->GetDataModel(name);
-		if (!constructor)
-		{
-			return false;
-		}
-	}
+		return false;
 
 	struct LuaDataModel* model = (struct LuaDataModel*)lua_newuserdata(L, sizeof(*model));
 	model->L = L;

@@ -1,0 +1,218 @@
+// Pictures of Total Annihilation: .gaf archives of frames in the 256 colours of the game, and its palettes.
+use math
+
+
+struct Frame {
+	width: int
+	height: int
+	index: [u8]
+	solid: [bool]
+}
+
+// A picture of RGBA, and which of its pixels have the colour of the team: white where they do; empty if none do.
+struct Picture {
+	width: int
+	pixels: [u8]
+	team: [u8]
+}
+
+fn _has(s: str, at, count: long) -> bool {
+	return at<=len(s)&&count<=len(s)-at
+}
+
+fn _u16(s: str, at: long) -> int {
+	let i = int(at)
+	return s[i]|s[i+1]<<8
+}
+
+fn _i16(s: str, at: long) -> int {
+	let v = _u16(s, at)
+	return v>=32768 ? v-65536 : v
+}
+
+fn _u32(s: str, at: long) -> long {
+	return long(_u16(s, at))|long(_u16(s, at+2))<<16
+}
+
+fn _name(s: str, at: long) -> str {
+	let from = int(at)
+	var end = from
+	while end<from+32&&end<len(s)&&s[end]!=0 { end++ }
+	return lower(s[from..end])
+}
+
+fn _empty(width, height: int) -> Frame {
+	return Frame { width: width, height: height, index: array(width*height, 0), solid: array(width*height, false) }
+}
+
+fn _frame(s: str, at: long, inner: bool) -> Frame? {
+	if !_has(s, at, 24) { return none }
+	let w = _u16(s, at)
+	let h = _u16(s, at+2)
+	let parts = _u16(s, at+10)
+	let data = _u32(s, at+16)
+	if w==0||h==0||w>4096||h>4096 { return none }
+	let out = _empty(w, h)
+	if parts>0 {
+		if inner||!_has(s, data, long(parts)*4) { return none }
+		for i in 0..parts {
+			let from = _u32(s, data+i*4)
+			if let part = _frame(s, from, true) {
+				// Their origins lie on each other.
+				_lay(out, part, _i16(s, at+4)-_i16(s, from+4), _i16(s, at+6)-_i16(s, from+6))
+			} else {
+				return none
+			}
+		}
+		return out
+	}
+	let clear = s[int(at)+8]
+	if s[int(at)+9]!=0 { return _unpack(s, data, clear, out) ? out : none }
+	if !_has(s, data, long(w)*h) { return none }
+	for i in 0..w*h { _set(out, i, s[int(data)+i], clear) }
+	return out
+}
+
+fn _set(f: Frame, i, index, clear: int) {
+	f.index[i] = index
+	f.solid[i] = index!=clear
+}
+
+fn _lay(to, part: Frame, left, top: int) {
+	for y in 0..part.height {
+		for x in 0..part.width {
+			let from = y*part.width+x
+			let tx = left+x
+			let ty = top+y
+			if tx<0||ty<0||tx>=to.width||ty>=to.height||!part.solid[from] { continue }
+			to.index[ty*to.width+tx] = part.index[from]
+			to.solid[ty*to.width+tx] = true
+		}
+	}
+}
+
+// Rows with their size in front, of runs: bit 0 clear pixels, bit 1 one colour many times, else colours. False if one goes on
+// behind its row.
+fn _unpack(s: str, data: long, clear: int, to: Frame) -> bool {
+	var row = data
+	for y in 0..to.height {
+		if !_has(s, row, 2)||!_has(s, row+2, _u16(s, row)) { return false }
+		var p = int(row)+2
+		let end = p+_u16(s, row)
+		row = end
+		var x = 0
+		while p<end&&x<to.width {
+			let run = s[p]
+			p++
+			if run&1!=0 {
+				x += run>>1
+				continue
+			}
+			let last = min(x+(run>>2)+1, to.width)
+			if run&2!=0 {
+				if p>=end { return false }
+				for i in x..last { _set(to, y*to.width+i, s[p], clear) }
+				p++
+			} else {
+				for i in x..last {
+					if p>=end { return false }
+					_set(to, y*to.width+i, s[p], clear)
+					p++
+				}
+			}
+			x = last
+		}
+	}
+	return true
+}
+
+// The picture with a name, or else the first. An entry of 10 frames or more has one for each player: where the first two differ is the
+// colour of the team.
+fn read(s, name: str, palette: [int]) -> Picture! {
+	if !_has(s, 0, 12)||_u32(s, 0)!=0x00010100 { fail("not a GAF file") }
+	let entries = _u32(s, 4)
+	if entries==0||!_has(s, 12, entries*4) { fail("broken GAF entry table") }
+	var entry = long(0)
+	for i in 0..int(entries) {
+		let at = _u32(s, 12+i*4)
+		if !_has(s, at, 40) { continue }
+		let found = _name(s, at+8)==lower(name)
+		if i==0||found { entry = at }
+		if found { break }
+	}
+	if !_has(s, entry, 40) { fail("broken GAF entry") }
+	let frames = _u16(s, entry)
+	if frames==0||!_has(s, entry+40, long(frames)*8) { fail("GAF entry without frames") }
+	if let f = _frame(s, _u32(s, entry+40), false) {
+		let out = Picture { width: f.width, pixels: [], team: [] }
+		for i in 0..len(f.index) {
+			let c = palette[f.index[i]]
+			push(out.pixels, c&255)
+			push(out.pixels, c>>8&255)
+			push(out.pixels, c>>16&255)
+			push(out.pixels, f.solid[i] ? 255 : 0)
+		}
+		if frames<10 { return out }
+		if let g = _frame(s, _u32(s, entry+48), false) {
+			if g.width==f.width&&g.height==f.height { out.team = team(len(f.index), i => f.index[i]!=g.index[i]) }
+		}
+		return out
+	}
+	fail("broken GAF frame")
+}
+
+fn team(count: int, is_team: fn(int) -> bool) -> [u8] {
+	let out: [u8] = array(count*4, 0)
+	var some = false
+	for i in 0..count {
+		out[i*4+3] = 255
+		if is_team(i) {
+			out[i*4] = 255
+			some = true
+		}
+	}
+	return some ? out : []
+}
+
+// 256 colours with red lowest, from a file with 3 or 4 bytes for each; none if it is something else.
+fn palette(s: str) -> [int]? {
+	if len(s)<1024&&len(s)!=768 { return none }
+	let step = len(s)==768 ? 3 : 4
+	return map(range(0, 256), i => s[i*step]|s[i*step+1]<<8|s[i*step+2]<<16)
+}
+
+fn _byte(x: f32) -> int {
+	return int(math.round(min(max(x, 0.0), 1.0)*255.0))
+}
+
+// About that of the game: 16 greys, then 15 colours with 16 levels each.
+fn usual_palette() -> [int] {
+	let out: [int] = []
+	for i in 0..256 {
+		var c = vec3(f32(i)/15.0)
+		if i>=16 {
+			let hue = f32(i/16-1)/15.0*6.0
+			let v = 0.25+0.75*f32(i%16)/15.0
+			let f = hue-floor(hue)
+			let q = v*(1.0-0.7*f)
+			let t = v*(1.0-0.7*(1.0-f))
+			let low = v*0.3
+			c = match int(hue)%6 {
+				0 => vec3(v, t, low)
+				1 => vec3(q, v, low)
+				2 => vec3(low, v, t)
+				3 => vec3(low, q, v)
+				4 => vec3(t, low, v)
+				_ => vec3(v, low, q)
+			}
+		}
+		push(out, _byte(c.x)|_byte(c.y)<<8|_byte(c.z)<<16)
+	}
+	return out
+}
+
+test "palettes and what is no such file" {
+	let p = usual_palette()
+	assert len(p)==256&&p[0]==0&&p[15]==0xffffff
+	if let _ = read("GAF", "x", p) { assert false } else e { assert e=="not a GAF file" }
+}

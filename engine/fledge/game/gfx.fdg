@@ -1,0 +1,23 @@
+use compute_profile
+use gpu
+
+// A GPU for the calculations of a match, from its host.
+struct Device {
+	g: gpu.Gpu
+	timer: compute_profile.Timer
+	orca: ptr // the kernel compute::orca::velocities()
+}
+
+fn same(a, b: Device?) -> bool {
+	if let x = a { if let y = b { return gpu.address(x.g.door)==gpu.address(y.g.door) } }
+	return a==none&&b==none
+}
+
+struct Handle {
+}
+
+fn new_handle() -> Handle {
+	return Handle {
+
+	}
+}

@@ -1,7 +1,7 @@
 # Meta LiveOps: 15 configurable policy groups
 
 `nemi::meta` 0.3.0 adds optional `extensions.liveops` to ServiceConfig. Old service files
-and snapshots without `live` still load. These are C++ policies usable from external
+and snapshots without `live` still load. The rules are in `engine/fledge/meta_rewards.fdg` and `meta_contests.fdg`, usable from external
 native projects and the reference backend. They do not run inside deterministic simulation.
 
 ## Fast path
@@ -21,10 +21,10 @@ referenced `ratings` definition. Example durations are short demonstration value
 daily quest; tune them and set actual seasonal start/end times before deployment. Config is strictly validated against
 `tools/meta/liveops.schema.json`, then checked for missing references and dependency cycles.
 `catalog.py describe <package>` emits only the relevant schema/example to save agent context.
-`generate_liveops.py --check` verifies the embedded C++ schema has not drifted.
+`generate_liveops.py --check` verifies that `engine/fledge/meta_schema.fdg` has the same schema.
 
 Link `nemi::meta`; registered native modules call `nemi_native_use_meta(nemi_native_ID)`.
-Include `engine/meta/Service.h`; standalone rating algorithms are in `Rating.h`.
+Include `engine/meta/Service.h`; the rating algorithms are in `engine/fledge/meta_rating.fdg`.
 No Unity/Unreal dependency or engine singleton is required.
 
 ```cpp

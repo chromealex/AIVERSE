@@ -1,0 +1,54 @@
+use game/num
+use game/process_forest_config as policy
+use game_data as data
+
+test "process forest config uses the native planet fixture and a whole map override" {
+	let cfg = data.parse("{\"planetForest\":{\"species\":[{\"id\":2}],\"plants\":[]}}")?
+	let m = data.new_object()
+	let defaults = policy.parse(policy.effective(cfg,m),m)?
+	assert defaults.growth==32&&defaults.decay==64&&defaults.nutrient==256&&defaults.maximum==4096
+	assert defaults.baseline==500&&defaults.natural_fall==0&&defaults.species[0].species==2
+	assert defaults.species[0].ripe==120000&&defaults.species[0].life==2400000&&defaults.species[0].water==150
+	let world = data.new_object()
+	data.put(m,"world",world)
+	data.put(world,"planetForest",data.nothing())
+	assert policy.effective(cfg,m).kind==data.NOTHING
+	// tests/world_processes_gamecore_native_test.cpp
+	let fixture = data.parse("{\"growthInterval\":1,\"decayInterval\":1,\"nutrientInterval\":4,\"naturalFallPermille\":1000,\"species\":[{\"id\":1,\"matureTicks\":1,\"lifespanTicks\":2,\"naturalFallBody\":{\"radiusCm\":15,\"halfHeightCm\":100}}],\"plants\":[{\"entity\":\"local_slot\",\"species\":1,\"key\":1}]}")?
+	data.put(world,"planetForest",fixture)
+	let parsed = policy.parse(policy.effective(cfg,m),m)?
+	assert parsed.growth==1&&parsed.decay==1&&parsed.nutrient==4&&parsed.natural_fall==1000
+	assert len(parsed.species)==1&&parsed.species[0].ripe==1&&parsed.species[0].life==2
+	let b = parsed.bodies[1]
+	assert b.radius==num.ratio(15,100)&&b.half_height==num.one()&&b.density==num.of(600)&&b.friction==num.ratio(1,2)
+}
+
+test "process forest config selects ARBOR by species and clamps each first flora scale" {
+	let m = data.parse("{\"world\":{\"bodies\":[{\"id\":\"a\",\"visual\":{\"flora\":{\"scale\":-1}}},{\"id\":\"a\"},{\"id\":\"b\"},{\"id\":\"c\",\"visual\":{\"flora\":{\"scale\":12}}}],\"terraweaveForest\":{\"species\":[{\"id\":9,\"preset\":\"oak\",\"prototypeSeed\":42},{\"id\":1,\"minHeightCm\":300,\"maxHeightCm\":300,\"trunkRadiusCm\":12}]}}}")?
+	let cfg = data.parse("{\"species\":[{\"id\":1,\"naturalFallBody\":{\"fromArbor\":true}},{\"id\":9,\"naturalFallBody\":{\"fromArbor\":true,\"density\":700}}],\"plants\":[]}")?
+	let c = policy.parse(cfg,m)?
+	assert c.species[0].species==1&&c.species[1].species==9&&c.bodies[9].density==num.of(700)
+	assert c.trunks[1].height==300&&c.trunks[1].radius==12
+	assert c.trunks[9].height==1246&&c.trunks[9].radius==48
+	assert c.scales["a"]==num.ratio(1,1000)&&c.scales["b"]==num.ratio(6,100)&&c.scales["c"]==num.of(10)
+}
+
+test "process forest config rejects ambiguous profiles and broken recipes" {
+	for item in ["{}","{\"id\":1},{\"id\":1}","{\"id\":1,\"lifespanTicks\":2}","{\"id\":1,\"variationPermille\":501}",
+		"{\"id\":1,\"naturalFallBody\":{\"fromArbor\":1}}","{\"id\":1,\"naturalFallBody\":{\"fromArbor\":true,\"radiusCm\":6}}",
+		"{\"id\":1,\"naturalFallBody\":{\"bad\":0}}","{\"id\":1,\"naturalFallBody\":{\"halfHeightCm\":1}}"] {
+		let cfg = data.parse("{\"species\":["+item+"],\"plants\":[]}")?
+		if let _ = policy.parse(cfg,data.new_object()) { assert false } else why { assert why!="" }
+	}
+	let arbor = data.parse("{\"species\":[{\"id\":1,\"naturalFallBody\":{\"fromArbor\":true}}],\"plants\":[]}")?
+	for defs in ["","{\"id\":2}","{\"id\":1},{\"id\":1}","{\"id\":1,\"preset\":\"unknown\"}","{\"id\":1,\"minHeightCm\":2000}"] {
+		let m = data.parse("{\"world\":{\"terraweaveForest\":{\"species\":["+defs+"]}}}")?
+		if let _ = policy.parse(arbor,m) { assert false } else why { assert why!="" }
+	}
+	let doc = data.parse("{\"species\":[{\"id\":1}],\"plants\":[]}")?
+	for key in ["typo","growthInterval","baselineNutrients","maxPlants"] {
+		let d = data.parse(data.write(doc))?
+		data.put(d,key,data.parse("0.5")?)
+		if let _ = policy.parse(d,data.new_object()) { assert false } else why { assert contains(why,key) }
+	}
+}

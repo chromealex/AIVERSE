@@ -46,13 +46,11 @@
 //     RtSceneSettings::foliage is on (default off: dense instances would bloat the TLAS).
 #pragma once
 #include "../gfx/Gfx.h"
-#include "PrismaGpuRetirement.h"
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace nemi::render {
@@ -245,54 +243,29 @@ public:
     // Release every structure (shutdown). After a GPU idle wait the backend frees immediately.
     void releaseAll();
 
-    gfx::AccelerationStructureHandle topLevel() const { return stats_.topLevelValid ? tlas_ : gfx::AccelerationStructureHandle{}; }
+    gfx::AccelerationStructureHandle topLevel() const;
     const std::vector<RtInstanceRecord>& instances() const { return records_; }
     // Changes whenever the instance list (order, owners, materials, masks) changed.
-    uint64_t tableRevision() const { return tableRevision_; }
+    uint64_t tableRevision() const;
     const RtSceneStats& stats() const { return stats_; }
-    size_t cachedBlas() const { return cache_.size(); }
+    size_t cachedBlas() const;
     // Key of the BLAS cache entry for a source (exposed for tests and diagnostics).
     static uint64_t blasKey(const RtSourceItem& item);
     // Debug view resources (created on first use by the renderer; unused in CPU tests).
     RtDebugPass& debugPass();
 
 private:
-    struct BlasEntry {
-        gfx::AccelerationStructureHandle handle;
-        size_t chargedBytes = 0;
-        uint64_t createdFrame = 0, lastUsedFrame = 0;
-        uint32_t generation = 0;     // bumps on compaction (storage moved: TLAS must rebuild)
-        bool failed = false, compacted = false;
-        bool deforming = false;      // per-object updatable BLAS
-        uint64_t poseRevision = 0, lastPoseFrame = 0;
-        uint32_t refits = 0;
-        const void* owner = nullptr;
-    };
-    static uint64_t deformingKey(const RtSourceItem& item, uint64_t objectId);
-    void retireBlas(BlasEntry& e);
-    void collect();
+    friend class RtSceneState;
     std::unique_ptr<RtAccelBackend> backend_;
     RtSceneSettings settings_;
     std::vector<RtSourceItem> sources_, external_;
-    std::unordered_map<uint64_t, BlasEntry> cache_;
-    PrismaGpuRetirementQueue<gfx::AccelerationStructureHandle> retired_;
-    gfx::AccelerationStructureHandle tlas_;
-    uint32_t tlasCapacity_ = 0;
-    size_t tlasCharged_ = 0;
-    bool tlasBuilt_ = false;
-    std::vector<gfx::AccelInstance> instances_, lastInstances_;
-    std::vector<uint32_t> lastGenerations_;
     std::vector<RtInstanceRecord> records_;
-    std::unordered_map<uint64_t, uint32_t> slots_;   // objectId -> stable userId
-    std::vector<uint32_t> freeSlots_;                // released userIds, reused lowest first
-    uint32_t nextSlot_ = 0;
     float eye_[3] = {0, 0, 0};
     bool haveViewer_ = false;
-    uint64_t tableSignature_ = 0, tableRevision_ = 0;
-    uint64_t frame_ = 0;
     RtSceneStats stats_;
     std::unique_ptr<RtDebugPass> debug_;
     PoseUpdater poseUpdater_;
+    std::unique_ptr<class RtSceneState> state_;   // engine/fledge/ray_scene.fdg, in a memory of its own
 };
 
 // Full-screen debug view of a scene TLAS (inline ray query compute + display blit).

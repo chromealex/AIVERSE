@@ -51,7 +51,7 @@ inline Json ledgerPage(const RegionEntityLedger& ledger,uint64_t after,size_t li
     if(bootstrap){
         reset=expectedRevision!=ledger.lastRevision();
         if(!reset){
-            auto it=ledger.liveIds().upper_bound(after);
+            auto it=std::upper_bound(ledger.liveIds().begin(),ledger.liveIds().end(),after);
             for(;it!=ledger.liveIds().end()&&rows.size()<limit;++it){next=*it;append(*it,*ledger.find(*it));}
             more=it!=ledger.liveIds().end();
         }

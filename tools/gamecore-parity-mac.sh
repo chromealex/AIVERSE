@@ -15,8 +15,9 @@ git rev-parse HEAD
 INDEX=$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["maps"])-1)' "$ROOT/fixture/game.json")
 # Match Xcode's narrowing diagnostic in the fast native fixture preflight.
 # Catch parser/fixture regressions before running the larger build.
+bash tools/fledge/object.sh "$ROOT/nemi_fdg.o"
 c++ -std=c++20 -Wall -Wextra -Werror -Wshorten-64-to-32 -I. \
-    tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp \
+    tools/gamecore_human_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$ROOT/nemi_fdg.o" \
     -o "$ROOT/fixture-tool"
 python3 tests/build/gamecore_human_fixture_test.py "$ROOT/fixture-tool"
 JOBS="${NEMI_BUILD_JOBS:-16}"

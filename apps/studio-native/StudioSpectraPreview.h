@@ -5,6 +5,7 @@
 #pragma once
 #include "StudioSpectraTransferLease.h"
 #include "StudioSpectraIdentity.h"
+#include "apps/editor/fledge/ResourceRepair.h"
 #include "engine/fx/SpectraGraphRuntime.h"
 #include "engine/fx/SpectraCheckpointTimelineFile.h"
 #include "engine/fx/SpectraFX.h"
@@ -67,10 +68,8 @@ public:
             const auto offset=input["offset"].integer(-1);
             if(offset<0||uint64_t(offset)>=exportLease_.bytes.size())return transferStatus("Invalid checkpoint offset");
             exportLease_.touched=now;
-            static constexpr char hex[]="0123456789abcdef";
-            std::string chunk;
             const size_t end=std::min(exportLease_.bytes.size(),size_t(offset)+size_t(32768));
-            for(size_t i=size_t(offset);i<end;++i){chunk+=hex[exportLease_.bytes[i]>>4];chunk+=hex[exportLease_.bytes[i]&15];}
+            const auto chunk=fledge::bytesToHex({reinterpret_cast<const char*>(exportLease_.bytes.data())+offset,end-size_t(offset)});
             Json out=transferStatus();out.set("fileChunk",Json::string(chunk));out.set("fileSize",Json::number(int64_t(exportLease_.bytes.size())));return out;
         }
         if(action=="checkpointFileBegin"){
@@ -83,11 +82,10 @@ public:
         if(action=="checkpointFileAppend"){
             if(fileImportPending_||transferId<=0||uint64_t(transferId)!=importLease_.id)return transferStatus("Stale or pending import transfer");
             const auto chunk=input.getStr("chunk");
-            if(chunk.empty()||chunk.size()>65536||chunk.size()%2||importLease_.bytes.size()+chunk.size()/2>spectra::kRestoreCheckpointMaxBytes+sizeof(spectra::TimelineCheckpointHeader))return transferStatus("Invalid checkpoint chunk size");
+            if(chunk.empty()||chunk.size()>65536||chunk.size()%2||importLease_.bytes.size()+chunk.size()/2>spectra::kRestoreCheckpointMaxBytes+spectra::kTimelineCheckpointHeaderBytes)return transferStatus("Invalid checkpoint chunk size");
             if(input["offset"].integer(-1)!=int64_t(importLease_.bytes.size()))return transferStatus("Checkpoint chunk offset mismatch");
-            auto digit=[](char c)->int{return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:-1;};
-            std::vector<uint8_t> decoded;
-            for(size_t i=0;i<chunk.size();i+=2){int a=digit(chunk[i]),b=digit(chunk[i+1]);if(a<0||b<0)return transferStatus("Invalid checkpoint hex");decoded.push_back(uint8_t(a*16+b));}
+            std::string decoded;
+            try{decoded=fledge::hexToBytes(chunk);}catch(const std::runtime_error&){return transferStatus("Invalid checkpoint hex");}
             importLease_.touched=now;
             importLease_.bytes.insert(importLease_.bytes.end(),decoded.begin(),decoded.end());return transferStatus();
         }
@@ -159,10 +157,7 @@ public:
             if(input.getBool("preserveTime")&&ready_&&functionalVolume_&&checked.functionalVolume&&
                input.getBool("gpuBirthRandom",false)==authoredGpuBirthRandom_&&input.getBool("gpuOwnedAllocation",false)==authoredGpuOwnedAllocation_&&
                (!input.has("gpuOwnedAllocation")||input["gpuOwnedAllocation"].type()==Json::Type::Bool)){
-                spectra::functional::SceneFunctionalAsset prior;Json oldRest,newRest;std::string splitError;
-                if(spectra::functional::splitFunctionalGraph(authoredGraph_,prior,oldRest,splitError)&&
-                   spectra::functional::splitFunctionalGraph(graph,checked.functionalAsset,newRest,splitError)&&
-                   oldRest==newRest){
+                if(withoutFunctional(authoredGraph_)==withoutFunctional(graph)){
                     if(!spectra::volume::supportsVolumeRender(device))return transferStatus("Native GPU functional volume HDR unavailable");
                     functionalVolume_=std::make_unique<spectra::functional::SceneFunctionalAsset>(checked.functionalAsset);
                     authoredGraph_=graph;volumeRendered_=false;generation_=nextSpectraIdentity();error_.clear();
@@ -617,7 +612,7 @@ public:
             if(!volume.valid())error_=volumeGrid_->error();
         }
         if(functionalVolume_&&!volumeGrid_&&!functionalCleared_){
-            const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered};
+            const spectra::functional::BatchSource source{&functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,functionalVolume_->filtered!=0};
             spectra::volume::RenderSettings settings;settings.steps=96;settings.shadowSteps=2;settings.adaptiveHotWeight=4;
             spectra::volume::Material material;material.extinction=3.8f;
             volume=functionalRenderer_.drawFunctionalBatch(device,&source,1,frame,color,depth,material,settings);
@@ -699,7 +694,7 @@ public:
         result.set("functionalParts",Json::number(int64_t(functionalVolume_?functionalVolume_->definition.count:0)));
         if(functionalVolume_){
             spectra::functional::GpuProgram program;
-            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgramContinuous(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
+            const bool packed=!functionalCleared_&&spectra::functional::compileGpuProgram(functionalVolume_->definition,float(timeTicks_)*kStep,functionalVolume_->level,program);
             result.set("functionalActiveParts",Json::number(int64_t(packed?program.count:0)));
             result.set("functionalMasks",Json::number(int64_t(functionalVolume_->definition.maskCount)));
             result.set("functionalLevel",Json::number(double(functionalVolume_->level),3));
@@ -750,6 +745,17 @@ public:
         generation_=nextSpectraIdentity();
     }
 private:
+    // A checked graph without its functional field, which has no links: all that the runtime behind the preview was made from.
+    static Json withoutFunctional(const Json& graph){
+        std::string field;
+        Json rest=graph,nodes=Json::array(),outputs=Json::array();
+        for(const auto& n:graph["nodes"].items())
+            if(n.getStr("type")=="FunctionalVolumeOutput")field=n.getStr("id");
+            else nodes.push(n);
+        for(const auto& o:graph["outputs"].items())if(o.str()!=field)outputs.push(o);
+        rest.set("nodes",std::move(nodes));rest.set("outputs",std::move(outputs));
+        return rest;
+    }
     void cancelReplay() {
         replayPrepared_=false;playing_=false;phase_=0;
         hasPendingGpuAllocationSeed_=false;pendingShaderSeedMode_=false;

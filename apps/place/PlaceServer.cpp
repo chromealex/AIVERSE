@@ -1,4 +1,6 @@
 #include "apps/place/PlaceServer.h"
+#include "engine/fledge/PlaceSettings.h"
+#include "engine/spatial/fledge/Foresight.h"
 #include "engine/net/replica/WorldReplica.h"
 #include <algorithm>
 #include <chrono>
@@ -13,43 +15,16 @@ namespace {
 using physics::BodyHandle;
 using physics::kNoBody;
 [[noreturn]] void fail(const std::string& m) { throw JsonError("place: " + m); }
-float num(const Json& j, const char* key, float def, float lo, float hi) {
-    if (!j.has(key)) return def;
-    double v = j[key].isNumber() ? j[key].toDouble() : NAN;
-    if (!std::isfinite(v) || v < lo || v > hi) fail(std::string(key) + " must be a number in [" + std::to_string(lo) + ", " + std::to_string(hi) + "]");
-    return float(v);
-}
 // GPU-TWIN: exempt — parse the optional host policy once when opening a scene.
 replica::ServerOptions deliveryOptions(const Json& scene, replica::ServerOptions options,
                                        int tickRate, float relevance) {
     options.tickRate = tickRate;
     options.defaultRadius = relevance;
-    if (!scene.has("network")) return options;
-    const auto& policy = scene["network"];
-    if (!policy.isObject()) fail("network must be an object");
-    for (const auto& [key, value] : policy.members()) {
-        auto bounded = [&](int low, int high) {
-            const double n = value.isNumber() ? value.toDouble(NAN) : NAN;
-            if (!(n >= low && n <= high && n == std::floor(n)))
-                fail("network." + key + " must be an integer in [" + std::to_string(low) + ", " + std::to_string(high) + "]");
-            return int(n);
-        };
-        if (key == "snapshotRate") options.snapshotRate = std::min(tickRate, bounded(1,120));
-        else if (key == "bytesPerSecond") options.bytesPerSecond = bounded(4096,10000000);
-        else if (key == "maxSnapshotBytes") options.maxSnapshotBytes = bounded(512,120000);
-        else fail("unknown network property");
-    }
+    const auto [snapshots, bytes, largest] = fledge::place::delivery(scene, tickRate);
+    if (snapshots >= 0) options.snapshotRate = snapshots;
+    if (bytes >= 0) options.bytesPerSecond = bytes;
+    if (largest >= 0) options.maxSnapshotBytes = largest;
     return options;
-}
-b3Vec3 vec(const Json& j, const std::string& what) {
-    if (!j.isArray() || j.size() != 3) fail(what + " must be an array of three numbers");
-    float o[3];
-    for (size_t i = 0; i < 3; ++i) {
-        double v = j[i].isNumber() ? j[i].toDouble() : NAN;
-        if (!std::isfinite(v) || std::fabs(v) > 1000) fail(what + " out of range");
-        o[i] = float(v);
-    }
-    return {o[0], o[1], o[2]};
 }
 b3Vec3 add(b3Vec3 a, b3Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 b3Vec3 mul(b3Vec3 a, float s) { return {a.x * s, a.y * s, a.z * s}; }
@@ -59,55 +34,30 @@ constexpr uint32_t kPalette[] = {0xE8574A, 0x4AA3E8, 0x6CCB5F, 0xF2C14E, 0xB57ED
 }
 
 PlaceConfig PlaceConfig::read(const Json& scene) {
+    using namespace fledge::place;
+    const auto n = settings(scene);
+    const float* at = n.data() + Head;
+    const auto next = [&at] { at += 3; return b3Vec3{at[-3], at[-2], at[-1]}; };
     PlaceConfig c;
-    const Json& p = scene["place"];
-    if (p.isNull()) return c;
-    if (!p.isObject()) fail("\"place\" must be an object");
-    auto whole = [](const Json& j, const char* key, int limit) {
-        if (!j.has(key)) return 0;
-        double n = j[key].isNumber() ? j[key].toDouble(NAN) : NAN;
-        if (!(n >= 0 && n <= limit && n == std::floor(n)))
-            fail(std::string(key) + " must be an integer in [0, " + std::to_string(limit) + "]");
-        return int(n);
-    };
-    c.bodyPredictionRadius = whole(p, "bodyPredictionRadius", 25);
-    if (p.has("spawns")) {
-        const auto& s = p["spawns"];
-        if (!s.isArray() || s.size() == 0 || s.size() > 256) fail("spawns must be an array of 1..256 points");
-        c.spawns.clear();
-        for (size_t i = 0; i < s.size(); ++i) c.spawns.push_back(vec(s[i], "spawns[" + std::to_string(i) + "]"));
-    }
-    c.relevance = num(p, "relevance", c.relevance, 1, 10000);
-    c.killY = num(p, "killY", c.killY, -10000, 0);
-    const auto& box = p["spawnBox"];
-    if (box.isObject()) {
-        if (box.has("size")) c.boxSize = vec(box["size"], "spawnBox.size");
-        if (c.boxSize.x < 0.05f || c.boxSize.y < 0.05f || c.boxSize.z < 0.05f || c.boxSize.x > 10 || c.boxSize.y > 10 || c.boxSize.z > 10)
-            fail("spawnBox.size must be 0.05..10");
-        c.spawnPerSecond = num(box, "perSecond", c.spawnPerSecond, 0, 60);
-        c.spawnBurst = num(box, "burst", c.spawnBurst, 1, 100);
-        c.maxSpawnedPerPlayer = int(num(box, "maxPerPlayer", float(c.maxSpawnedPerPlayer), 0, 1000));
-        c.maxBodies = int(num(box, "maxBodies", float(c.maxBodies), 1, 65000));
-    }
-    const auto& push = p["push"];
-    if (p.has("push") && !push.isObject()) fail("place.push must be an object");
-    if (push.isObject()) {
-        c.pushLagCompensationMs = whole(push, "lagCompensationMs", 250);
-        c.pushSpeed = num(push, "speed", c.pushSpeed, 0, 50);
-        c.pushRadius = num(push, "radius", c.pushRadius, 0.1f, 10);
-        c.pushReach = num(push, "reach", c.pushReach, 0, 10);
-        c.pushMaxMass = num(push, "maxMass", c.pushMaxMass, 1, 100000);
-        c.pushCooldownTicks = int(num(push, "cooldownTicks", float(c.pushCooldownTicks), 1, 600));
-    }
-    const auto& movers = p["movers"];
-    if (!movers.isNull() && (!movers.isArray() || movers.size() > 256)) fail("movers must be an array of at most 256 objects");
-    for (size_t i = 0; i < movers.size(); ++i) {
-        Mover m;
-        m.body = movers[i].getStr("body");
-        if (m.body.empty()) fail("movers[" + std::to_string(i) + "].body must name a kinematic body");
-        m.offset = vec(movers[i]["offset"], "movers[" + std::to_string(i) + "].offset");
-        m.period = num(movers[i], "period", m.period, 0.5f, 600);
-        c.movers.push_back(m);
+    c.spawns.clear();
+    for (int i = 0; i < int(n[Spawns]); ++i) c.spawns.push_back(next());
+    c.relevance = n[Relevance];
+    c.boxSize = {n[Box], n[Box + 1], n[Box + 2]};
+    c.spawnPerSecond = n[PerSecond];
+    c.spawnBurst = n[Burst];
+    c.maxSpawnedPerPlayer = int(n[PerPlayer]);
+    c.maxBodies = int(n[Bodies]);
+    c.pushSpeed = n[Push];
+    c.pushRadius = n[Push + 1];
+    c.pushReach = n[Push + 2];
+    c.pushMaxMass = n[Push + 3];
+    c.pushCooldownTicks = int(n[Cooldown]);
+    c.pushLagCompensationMs = int(n[Lag]);
+    c.bodyPredictionRadius = int(n[Predicted]);
+    c.killY = n[KillY];
+    for (int i = 0; i < int(n[Movers]); ++i) {
+        const auto offset = next();
+        c.movers.push_back({scene["place"]["movers"][size_t(i)].getStr("body"), offset, *at++});
     }
     return c;
 }
@@ -480,9 +430,10 @@ void PlaceServer::apply(Player& p, const Input& in) {
 }
 
 PlaceServer::PushSample PlaceServer::pushPose(const Player& p) const {
-    b3Vec3 fwd{-std::sin(p.state.yaw), 0, -std::cos(p.state.yaw)};
-    auto centre = add(add(p.state.position, mul(fwd, config_.pushReach)), {0, params_.height * 0.5f, 0});
-    return {tick_, centre, fwd, {}};
+    const auto& at = p.state.position;
+    const auto shove = fledge::shoveFrom({at.x, at.y, at.z}, p.state.yaw, config_.pushReach, params_.height);
+    const auto vec = [](render::float3 v) { return b3Vec3{v.x, v.y, v.z}; };
+    return {tick_, vec(shove.centre), vec(shove.ahead), vec(shove.way), {}};
 }
 
 // GPU-TWIN: exempt — bounded per-connection contact history. Geometry stays in the existing Box3D query.
@@ -508,7 +459,7 @@ void PlaceServer::push(Player& p) {
     const auto pose = pushPose(p);
     physics::QueryFilter f;
     f.mask = physics::kCategoryDynamic;
-    b3Vec3 dir{pose.forward.x * 0.94f, 0.34f, pose.forward.z * 0.94f};
+    const auto dir = pose.way;
     auto impulse = [&](BodyHandle h) {
         float mass = b3Body_GetMass(scene_->native(h));
         scene_->applyImpulse(h, mul(dir, std::min(mass, config_.pushMaxMass) * config_.pushSpeed));

@@ -1,0 +1,307 @@
+// Pages of texture atlases and their list (engine/atlas/AtlasFormat.h): which texels a mesh owns, the list as JSON, the .rtex page, and
+// the first picture put together again. Pages are packed by tools/atlas.
+use game_data as data
+
+const VERSION = 1
+const MESH_UNITS = 16 // a corner of a mesh is stored in 1/16 pixel
+
+// ---- texels of a mesh
+
+struct _Side { x, y: [f64], count: int }
+
+// What of `from` is at or below `limit` (`low`) or above it; one pass of Sutherland and Hodgman.
+fn _cut(from, to: _Side, limit: f64, low: bool) {
+	to.count = 0
+	for i in 0..from.count {
+		let k = i+1==from.count ? 0 : i+1
+		let x = from.x[i]
+		let y = from.y[i]
+		let inside = low ? y>=limit : y<=limit
+		if inside {
+			to.x[to.count] = x
+			to.y[to.count] = y
+			to.count++
+		}
+		if inside!=(low ? from.y[k]>=limit : from.y[k]<=limit) {
+			to.x[to.count] = x+(from.x[k]-x)*((limit-y)/(from.y[k]-y))
+			to.y[to.count] = limit
+			to.count++
+		}
+	}
+}
+
+// For each row the first pixel that a convex polygon (x, y, x, y…) touches and the one after the last; both 0 if there is none.
+fn rows_of(mesh: [f32], w, h: int) -> [int] {
+	let rows = array(max(0, h)*2, 0)
+	let corners = len(mesh)/2
+	if corners<3 { return rows }
+	let room = 2*corners+4
+	let all = _Side { x: array(room, 0.0), y: array(room, 0.0), count: corners }
+	for i in 0..corners {
+		all.x[i] = f64(mesh[2*i])
+		all.y[i] = f64(mesh[2*i+1])
+	}
+	let half = _Side { x: array(room, 0.0), y: array(room, 0.0), count: 0 }
+	let slab = _Side { x: array(room, 0.0), y: array(room, 0.0), count: 0 }
+	for y in 0..h {
+		_cut(all, half, f64(y), true)
+		_cut(half, slab, f64(y+1), false)
+		if slab.count==0 { continue }
+		var low = slab.x[0]
+		var high = low
+		for i in 1..slab.count {
+			low = min(low, slab.x[i])
+			high = max(high, slab.x[i])
+		}
+		let first = int(max(0.0, min(f64(w), floor(low))))
+		let end = int(max(0.0, min(f64(w), -floor(-high))))
+		rows[2*y] = first
+		rows[2*y+1] = end==first&&first<w ? first+1 : end // a sliver still touches its column
+	}
+	return rows
+}
+
+// ---- the list of textures
+
+fn _whole(x: data.Node) -> int {
+	if x.kind!=data.NUMBER { return 0 }
+	if len(x.text)<10 {
+		var sum = 0
+		for i in 0..len(x.text) {
+			let digit = x.text[i]-'0'
+			if digit<0||digit>9 { break }
+			sum = sum*10+digit
+			if i+1==len(x.text) { return sum }
+		}
+	}
+	let n = f64(x.text)
+	return n>=-2147483648.0&&n<2147483648.0 ? int(n) : 0
+}
+
+fn _flag(at: data.Node, name: str, otherwise: bool) -> int {
+	let x = data.member(at, name)
+	return (x.kind==data.TRUTH ? x.text=="true" : otherwise) ? 1 : 0
+}
+
+// Tells the names and gives the numbers: count of pages, then of each its width, height, alpha, mips (names: file, group); count of
+// textures, then of each its 10 numbers, the count of the numbers of its mesh and these (name: path); count of sheets, then 4 of each.
+// Textures and sheets are in the order of their names.
+fn read(text: str, tell: fn(str)) -> [int]! {
+	let at = "atlas manifest: "
+	var j = data.new_object()
+	if let read = data.parse(text) { j = read } else e { fail(at+e) }
+	if _whole(data.member(j, "version"))!=VERSION { fail(at+"unsupported version") }
+	let out: [int] = []
+	let pages = data.member(j, "pages")
+	push(out, len(pages.items))
+	for p in pages.items {
+		let w = _whole(data.member(p, "w"))
+		let h = _whole(data.member(p, "h"))
+		let file = data.text_in(p, "file", "")
+		if file==""||w<=0||h<=0 { fail(at+"bad page entry") }
+		tell(file)
+		tell(data.text_in(p, "group", ""))
+		for x in [w, h, _flag(p, "alpha", true), _flag(p, "mips", false)] { push(out, x) }
+	}
+	let textures = _sorted(data.member(j, "textures"))
+	let listed = data.member(j, "meshes")
+	let meshes: {str: data.Node} = {}
+	for i in 0..len(listed.names) { meshes[listed.names[i]] = listed.items[i] }
+	push(out, len(textures))
+	for t in textures {
+		let r = _numbers(t.at)
+		if len(r)<10 { fail($"{at}bad entry '{t.path}'") }
+		if r[0]<0||r[0]>=len(pages.items) { fail($"{at}'{t.path}' refers to a missing page") }
+		let page = pages.items[r[0]]
+		let turned = r[9]!=0
+		let right = long(r[1])+(turned ? r[4] : r[3])
+		let below = long(r[2])+(turned ? r[3] : r[4])
+		if r[1]<0||r[2]<0||r[3]<=0||r[4]<=0||right>_whole(data.member(page, "w"))||below>_whole(data.member(page, "h")) {
+			fail($"{at}'{t.path}' is outside its page")
+		}
+		tell(t.path)
+		for i in 0..9 { push(out, r[i]) }
+		push(out, turned ? 1 : 0)
+		if !has(meshes, t.path) {
+			push(out, 0)
+			continue
+		}
+		let mesh = _numbers(meshes[t.path])
+		remove(meshes, t.path)
+		if len(mesh)<6||len(mesh)%2!=0 { fail($"{at}bad mesh '{t.path}'") }
+		push(out, len(mesh))
+		for i in 0..len(mesh) {
+			if mesh[i]<0||long(mesh[i])>long(r[3+i%2])*MESH_UNITS { fail($"{at}mesh '{t.path}' is outside its image") }
+			push(out, mesh[i])
+		}
+	}
+	for path in keys(meshes) { fail($"{at}bad mesh '{path}'") }
+	_read_sheets(data.member(j, "sheets"), textures, out, tell)?
+	return out
+}
+
+struct _Entry { path: str, at: data.Node }
+
+fn _numbers(list: data.Node) -> [int] = map(list.kind==data.LIST ? list.items : [], x => _whole(x))
+
+// Of two with one name the first stays.
+fn _sorted(all: data.Node) -> [_Entry] {
+	let out: [_Entry] = []
+	let seen: {str: bool} = {}
+	for i in 0..len(all.names) {
+		if !has(seen, all.names[i]) { push(out, _Entry { path: all.names[i], at: all.items[i] }) }
+		seen[all.names[i]] = true
+	}
+	sort_by(out, e => e.path)
+	return out
+}
+
+fn _read_sheets(all: data.Node, textures: [_Entry], out: [int], tell: fn(str)) -> ! {
+	let known: {str: data.Node} = {}
+	for t in textures { known[t.path] = t.at }
+	let sheets = _sorted(all)
+	push(out, len(sheets))
+	for s in sheets {
+		let wrong = $"atlas manifest: bad sheet '{s.path}'"
+		let n = _numbers(s.at)
+		if len(n)<4||n[0]<=0||n[1]<=0||n[2]<=0||n[3]<=0||n[2]%n[0]!=0||n[3]%n[1]!=0 { fail(wrong) }
+		if long(n[0])*n[1]>len(textures) { fail(wrong) }
+		for i in 0..n[0]*n[1] {
+			let frame = $"{s.path}#{i}"
+			if !has(known, frame) { fail($"atlas manifest: sheet '{s.path}' misses frame {i}") }
+			let r = _numbers(known[frame])
+			if r[7]!=n[2]/n[0]||r[8]!=n[3]/n[1] { fail($"atlas manifest: sheet '{s.path}' frame {i} has the wrong size") }
+		}
+		tell(s.path)
+		for i in 0..4 { push(out, n[i]) }
+	}
+}
+
+// The numbers and names as `read` gives them; the text does not depend on anything else.
+fn written(names: [str], numbers: [int]) -> str {
+	let j = data.new_object()
+	data.put(j, "version", data.number_of(VERSION))
+	let pages = data.new_list()
+	var name = 0
+	var at = 1
+	for _ in 0..numbers[0] {
+		let p = data.new_object()
+		data.put(p, "file", data.text_of(names[name]))
+		data.put(p, "group", data.text_of(names[name+1]))
+		data.put(p, "w", data.number_of(numbers[at]))
+		data.put(p, "h", data.number_of(numbers[at+1]))
+		data.put(p, "alpha", _truth(numbers[at+2]!=0))
+		data.put(p, "mips", _truth(numbers[at+3]!=0))
+		push(pages.items, p)
+		name += 2
+		at += 4
+	}
+	let textures = data.new_object()
+	let meshes = data.new_object()
+	let count = numbers[at]
+	at++
+	for _ in 0..count {
+		_add(textures, names[name], numbers[at..at+10])
+		let size = numbers[at+10]
+		if size>0 { _add(meshes, names[name], numbers[at+11..at+11+size]) }
+		at += 11+size
+		name++
+	}
+	let sheets = data.new_object()
+	let more = numbers[at]
+	at++
+	for _ in 0..more {
+		_add(sheets, names[name], numbers[at..at+4])
+		at += 4
+		name++
+	}
+	data.put(j, "pages", pages)
+	data.put(j, "textures", textures)
+	if len(meshes.names)>0 { data.put(j, "meshes", meshes) }
+	if len(sheets.names)>0 { data.put(j, "sheets", sheets) }
+	return data.indented(j, 1)+"\n"
+}
+
+fn _truth(x: bool) -> data.Node = data.Node { kind: data.TRUTH, text: str(x), names: [], items: [] }
+
+fn _add(to: data.Node, name: str, numbers: [int]) {
+	let list = data.new_list()
+	for x in numbers { push(list.items, data.number_of(x)) }
+	push(to.names, name)
+	push(to.items, list)
+}
+
+// ---- pages as .rtex; a texel is one u32
+
+const HEAD = 6 // numbers before the texels
+const MAGIC: long = 0x58455452 // "RTEX"
+const DIFFERENCES = 4 // each texel is stored as what it differs by from the one before it
+
+const _LOW: long = 0x7f7f7f7f
+const _HIGH: long = 0x80808080
+
+// Each of the four bytes on its own.
+fn _minus(a, b: long) -> long = (a|_HIGH)-(b&_LOW)^((a^b^_HIGH)&_HIGH)
+
+fn encode(texels: [u32], w, h, flags: int, out: [u32]) {
+	out[0] = MAGIC
+	out[1] = 1
+	out[2] = w
+	out[3] = h
+	out[4] = flags
+	out[5] = 0
+	for y in 0..h {
+		let row = y*w
+		if (flags&DIFFERENCES)==0 {
+			for i in row..row+w { out[HEAD+i] = texels[i] }
+			continue
+		}
+		out[HEAD+row] = texels[row]
+		for i in row+1..row+w { out[HEAD+i] = _minus(texels[i], texels[i-1]) }
+	}
+}
+
+// Whether the numbers before the texels fit a file of so many bytes.
+fn is_page(head: [u32], bytes: long) -> bool {
+	if len(head)<HEAD||head[0]!=MAGIC||head[1]!=1 { return false }
+	return head[2]>0&&head[3]>0&&head[2]<=16384&&head[3]<=16384&&bytes==24+long(head[2])*long(head[3])*4
+}
+
+// `out`: the bytes of the file after its head; they become the bytes of the picture.
+fn decode(w, h: int, out: [u8]) {
+	for y in 0..h {
+		let row = 4*w*y
+		for i in row+4..row+4*w { out[i] = out[i]+out[i-4]&255 }
+	}
+}
+
+// ---- the first picture
+
+// `r`: the numbers of a texture as in the list. Puts it, turned back, with its first corner at `dx`, `dy` of `out`. Texels outside its
+// mesh can belong to others, so they stay as they are.
+fn extract(page: [u32], page_w, page_h: int, r: [int], mesh: [f32], out: [u32], out_w, out_h, dx, dy: int) -> bool {
+	let x = r[1]
+	let y = r[2]
+	let w = r[3]
+	let h = r[4]
+	let turned = r[9]!=0
+	if x<0||y<0||x+(turned ? h : w)>page_w||y+(turned ? w : h)>page_h { return false }
+	if r[5]<0||r[6]<0||r[5]+w>r[7]||r[6]+h>r[8]||dx<0||dy<0||dx+r[7]>out_w||dy+r[8]>out_h { return false }
+	let rows = len(mesh)>0 ? rows_of(mesh, w, h) : []
+	for i in 0..h {
+		let first = len(rows)>0 ? rows[2*i] : 0
+		let end = len(rows)>0 ? rows[2*i+1] : w
+		let start = (dy+r[6]+i)*out_w+dx+r[5]
+		if turned {
+			var at = (y+first)*page_w+x+h-1-i
+			for k in first..end {
+				out[start+k] = page[at]
+				at += page_w
+			}
+		} else {
+			let from = (y+i)*page_w+x
+			for k in first..end { out[start+k] = page[from+k] }
+		}
+	}
+	return true
+}

@@ -2,7 +2,6 @@
 #include "../gfx/GpuTier.h"
 #include "../gfx/metal/MetalIndirectSlots.h"
 #include "ModelMerge.h"
-#include "MacroSedimentSampling.h"
 #include "MacroMicroOptics.h"
 #include "MacroProjectedDetail.h"
 #include "MacroUploadedRelief.h"
@@ -24,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <chrono>
+#include <tuple>
 #include <unordered_map>
 #include "Renderer3DModelDetails.h"
 #include "Renderer3DModelStrata.h"
@@ -372,278 +372,93 @@ void Renderer3D::renderModels(int phase) {
              item.model->gpuBaseVertex == 0 ||
              vulkanPooledMdiAddressingEnabled());
     };
-    // Page-aware preflight operates on *already visible* ModelItems. Only
-    // groups with distinct source Models AND enough unique primitives to
-    // meet the backend's indirect-command threshold trigger special sorting.
-    // Everything else retains the original material/primitive sort order.
-    // GPU-state materialGroup IDs were resolved with exact comparisons above.
-    // Workspace memory and group slots persist across shadow/main passes,
-    // but a beginPass epoch prevents leaking any visibility or stale pointer
-    // decisions from the preceding camera or model asset revision.
-    cpuBatches_.staticCrossPreflight_.clearModes();
+    // What the order depends on, a row for each visible item (engine/fledge/draw_order.fdg).
+    auto& drawOrder = cpuBatches_.drawOrder_;
+    auto& keys = drawOrder.begin(order_.size());
+    for (const uint32_t index : order_) {
+        const ModelItem& x = modelItems_[index];
+        DrawKey k;
+        k.depth = x.depth;
+        if (phase != 2) {
+            k.model = reinterpret_cast<uintptr_t>(x.model), k.shape = reinterpret_cast<uintptr_t>(x.prim);
+            k.material = materialGroup[index], k.palette = paletteSort ? paletteGroup[index] : 0;
+            k.vertices = x.model->vb.id, k.indices = x.model->ib.id;
+            k.flags = x.flags, k.light = x.gi, k.lightPage = x.lmPage;
+            k.bits = (x.joints >= 0 ? DrawKey::Skinned : 0) | (x.baked ? DrawKey::Baked : 0) |
+                (x.lodThreshold < 1 || x.lodInvert ? DrawKey::Fades : 0) | (x.tint.w < 0.99f ? DrawKey::Clear : 0);
+            if (staticCrossModelSort && eligibleStaticPage(x)) {
+                k.page = reinterpret_cast<uintptr_t>(x.model->geometryPoolPage.get());
+                k.bits |= DrawKey::Shared;
+            }
+        }
+        keys.push_back(k);
+    }
+    // Only groups of already visible items from different models, with enough different shapes for the least command
+    // of the backend, go first. Everything else keeps the order of materials and shapes.
     if (staticCrossModelSort) {
         const size_t threshold = dev_->info().backend == gfx::Backend::Metal
             ? indirectCommandThreshold() : size_t{4};
-        if (order_.size() < threshold || size_t(instanceLimit_) < threshold) {
-            staticCrossModelSort = false;
-        } else {
-            auto& workspace = cpuBatches_.staticCrossPreflight_;
-            workspace.beginPass(modelItems_.size());
-            // A fixed open-addressed directory and bounded vector of groups
-            // replace the per-pass unordered_map/node allocations. The
-            // item->group index is retained only for this render pass, so
-            // the promotion scan does not repeat a material/page hash lookup.
-            bool budgetExceeded = false;
-            for (uint32_t itemIndex : order_) {
-                const ModelItem& item = modelItems_[itemIndex];
-                if (!eligibleStaticPage(item)) continue;
-                const StaticCrossModelPreflightKey key{
-                    item.model->geometryPoolPage.get(),
-                    materialGroup[itemIndex], item.flags,
-                    item.model->vb.id, item.model->ib.id};
-                const uint16_t groupIndex = workspace.findOrCreate(key);
-                if (groupIndex == StaticCrossModelPreflightWorkspace::kInvalidGroup) {
-                    budgetExceeded = true;
-                    break;
-                }
-                workspace.groups()[groupIndex].group.observe(
-                    item.model, item.prim, threshold);
-                workspace.rememberItem(itemIndex, groupIndex);
-            }
-            modelStats_.staticCrossModelPreflightGroups += workspace.groups().size();
-            size_t readyGroupsThisPass = 0;
-            if (!budgetExceeded) for (auto& record : workspace.groups()) {
-                auto& group = record.group;
-                group.ready = group.opportunity(threshold, instanceLimit_);
-                if (group.ready) {
-                    ++readyGroupsThisPass;
-                    ++modelStats_.staticCrossModelPreflightReady;
-                } else {
-                    ++modelStats_.staticCrossModelPreflightRejected;
-                }
-            }
-            if (budgetExceeded) {
-                modelStats_.staticCrossModelPreflightRejected += workspace.groups().size();
-                staticCrossModelSort = false;
-            } else if (readyGroupsThisPass == 0) {
-                staticCrossModelSort = false;
-            } else {
-                // Each live GPU page has its own shadow/opaque CPU cost.
-                // One decision per page, scene epoch and pass, regardless
-                // of how many material groups on that page qualified.
-                size_t permittedGroups = 0;
-                bool skippedThisPass = false, probedThisPass = false;
-                for (auto& record : workspace.groups()) {
-                    auto& group = record.group;
-                    if (!group.ready) continue;
-                    if (cpuBatches_.cpuMdiAdaptiveEnabled_) {
-                        CpuMdiPageEntry* entry = cpuBatches_.pageEntry(*group.firstModel);
-                        if (entry) {
-                            const size_t pass = size_t(phase);
-                            if (entry->decisionEpoch[pass] != cpuBatches_.cpuMdiPageEpoch_) {
-                                auto& feedback = entry->byPass[pass];
-                                const bool overBudget = feedback.samples >= 8 &&
-                                    feedback.avgUsPerCommand >
-                                        cpuBatches_.cpuMdiAdaptiveBudgetUs_;
-                                entry->permitted[pass] =
-                                    feedback.permit(cpuBatches_.cpuMdiAdaptiveBudgetUs_);
-                                entry->decisionEpoch[pass] = cpuBatches_.cpuMdiPageEpoch_;
-                                if (overBudget && entry->permitted[pass]) {
-                                    ++modelStats_.staticCrossModelAdaptiveProbeGroups;
-                                    probedThisPass = true;
-                                }
-                            }
-                            group.permitted = entry->permitted[pass];
+        staticCrossModelSort = order_.size() >= threshold && size_t(instanceLimit_) >= threshold;
+        if (staticCrossModelSort) {
+            const DrawOrder::Found found = drawOrder.findGroups(threshold, instanceLimit_);
+            modelStats_.staticCrossModelPreflightGroups += found.groups;
+            modelStats_.staticCrossModelPreflightReady += found.ready;
+            modelStats_.staticCrossModelPreflightRejected += found.groups - found.ready;
+            staticCrossModelSort = found.ready > 0;
+        }
+        if (staticCrossModelSort) {
+            // Each live GPU page has its own shadow/opaque CPU cost.
+            // One decision per page, scene epoch and pass, regardless
+            // of how many material groups on that page qualified.
+            size_t permittedGroups = 0;
+            bool skippedThisPass = false, probedThisPass = false;
+            for (DrawGroup& group : drawOrder.groups()) {
+                if (!group.ready) continue;
+                CpuMdiPageEntry* entry = cpuBatches_.cpuMdiAdaptiveEnabled_
+                    ? cpuBatches_.pageEntry(*modelItems_[order_[size_t(group.first)]].model) : nullptr;
+                if (entry) {
+                    const size_t pass = size_t(phase);
+                    if (entry->decisionEpoch[pass] != cpuBatches_.cpuMdiPageEpoch_) {
+                        auto& feedback = entry->byPass[pass];
+                        const bool overBudget = feedback.samples >= 8 &&
+                            feedback.avgUsPerCommand >
+                                cpuBatches_.cpuMdiAdaptiveBudgetUs_;
+                        entry->permitted[pass] =
+                            feedback.permit(cpuBatches_.cpuMdiAdaptiveBudgetUs_);
+                        entry->decisionEpoch[pass] = cpuBatches_.cpuMdiPageEpoch_;
+                        if (overBudget && entry->permitted[pass]) {
+                            ++modelStats_.staticCrossModelAdaptiveProbeGroups;
+                            probedThisPass = true;
                         }
                     }
-                    if (group.permitted) {
-                        ++permittedGroups;
-                    } else {
-                        ++modelStats_.staticCrossModelAdaptiveSkippedGroups;
-                        skippedThisPass = true;
-                    }
+                    group.allowed = entry->permitted[pass];
                 }
-                if (skippedThisPass)
-                    ++modelStats_.staticCrossModelAdaptiveSkippedPasses;
-                if (probedThisPass)
-                    ++modelStats_.staticCrossModelAdaptiveProbePasses;
-                // The group index was captured during this same visibility
-                // epoch. No second GPU-material/page hash lookup or redundant
-                // eligibleStaticPage call is needed when assigning draw modes.
-                workspace.activateModes(modelItems_.size());
-                for (uint32_t itemIndex : order_) {
-                    const uint16_t groupIndex = workspace.groupForItem(itemIndex);
-                    if (groupIndex == StaticCrossModelPreflightWorkspace::kInvalidGroup)
-                        continue;
-                    const auto& group = workspace.groups()[groupIndex].group;
-                    if (!group.ready) continue;
-                    const uint8_t mode = group.permitted ? 1u : 2u;
-                    workspace.rememberMode(itemIndex, mode);
-                    if (mode == 1u)
-                        ++modelStats_.staticCrossModelPreflightItems;
-                }
-                staticCrossModelSort = permittedGroups > 0;
-                if (staticCrossModelSort)
-                    modelStats_.staticCrossModelRankedGroups +=
-                        workspace.prepareSortRanks();
-            }
-        }
-    }
-    if (phase == 2) { // transparent: preserve original back-to-front order
-        std::sort(order_.begin(), order_.end(), [&](uint32_t a, uint32_t b) {
-            return modelItems_[a].depth > modelItems_[b].depth;
-        });
-    } else {
-        // The existing static cross-model comparator puts all admitted items
-        // before ordinary items. Partition that same set once; then avoid
-        // comparing a candidate to every ordinary item during a global sort.
-        // mode 2 (adaptive fallback) always follows the legacy sorter.
-        auto ordinaryBegin = order_.begin();
-        if (staticCrossModelSort) {
-            ordinaryBegin = std::partition(order_.begin(), order_.end(),
-                [&](uint32_t index) {
-                    return cpuBatches_.staticCrossPreflight_.modeOf(index) == 1u;
-                });
-            const size_t permittedCount = size_t(ordinaryBegin - order_.begin());
-            const auto withinGroupLess = [&](uint32_t a, uint32_t b) {
-                const ModelItem &x = modelItems_[a], &y = modelItems_[b];
-                if (x.lmPage != y.lmPage) return x.lmPage < y.lmPage;
-                if (x.prim != y.prim)
-                    return std::less<const Primitive*>{}(x.prim, y.prim);
-                return a < b;
-            };
-            // For small candidate sets the counting pass and bucket scratch
-            // can cost more than one comparison sort; use a conservative
-            // CPU-only threshold without changing GPU MDI eligibility.
-            if (permittedCount >= 64u &&
-                cpuBatches_.staticCrossPreflight_.bucketizePermittedPrefix(
-                    order_, permittedCount, withinGroupLess)) {
-                modelStats_.staticCrossModelBucketedItems += permittedCount;
-                modelStats_.staticCrossModelBucketedGroups +=
-                    cpuBatches_.staticCrossPreflight_.rankedGroupCount();
-            } else {
-                // The earlier ranked comparator is the safe fallback for
-                // tiny groups or unexpected stale/missing rank records.
-                std::sort(order_.begin(), ordinaryBegin,
-                    [&](uint32_t a, uint32_t b) {
-                        const uint16_t ra =
-                            cpuBatches_.staticCrossPreflight_.sortRankForPermittedItem(a);
-                        const uint16_t rb =
-                            cpuBatches_.staticCrossPreflight_.sortRankForPermittedItem(b);
-                        if (ra != rb) return ra < rb;
-                        return withinGroupLess(a, b);
-                    });
-            }
-        }
-        // Non-admitted objects retain the exact legacy order: this includes
-        // per-page adaptive instancing, nonstatic, nonpooled and GI items.
-        const auto ordinaryLess = [&](uint32_t a, uint32_t b) {
-            const ModelItem &x = modelItems_[a], &y = modelItems_[b];
-            if ((x.joints >= 0) != (y.joints >= 0)) return x.joints < y.joints;
-            if (x.baked != y.baked) return x.baked < y.baked;
-            if (paletteSort && paletteGroup[a] != paletteGroup[b])
-                return paletteGroup[a] < paletteGroup[b];
-            if (!paletteSort && materialGroup[a] != materialGroup[b])
-                return materialGroup[a] < materialGroup[b];
-            if (mdiGeometrySort) {
-                if (x.model->vb.id != y.model->vb.id) return x.model->vb.id < y.model->vb.id;
-                if (x.model->ib.id != y.model->ib.id) return x.model->ib.id < y.model->ib.id;
-                // Keep non-MDI-eligible material variants in their own runs.
-                if (x.flags != y.flags) return x.flags < y.flags;
-                if (x.gi != y.gi) return x.gi < y.gi;
-                if (x.lmPage != y.lmPage) return x.lmPage < y.lmPage;
-            }
-            // Keep identical primitives together for cheap conventional
-            // instancing when an indirect group is too small.
-            if (paletteSort && materialGroup[a] != materialGroup[b])
-                return materialGroup[a] < materialGroup[b];
-            if (x.prim != y.prim) return x.prim < y.prim;
-            // sameBatch splits on these: group them, or LOD-fading and
-            // settled copies of one primitive alternate and every switch
-            // costs a draw call.
-            {
-                const bool fx = x.lodThreshold < 1 || x.lodInvert, fy = y.lodThreshold < 1 || y.lodInvert;
-                if (fx != fy) return fx < fy;
-                const bool bx = x.tint.w < 0.99f, by = y.tint.w < 0.99f;
-                if (bx != by) return bx < by;
-                if ((x.flags & splitFlags) != (y.flags & splitFlags)) return (x.flags & splitFlags) < (y.flags & splitFlags);
-            }
-            if (x.gi != y.gi) return x.gi < y.gi;
-            if (x.lmPage != y.lmPage) return x.lmPage < y.lmPage;
-            return a < b;
-        };
-        // Large repeated rigid sets have very few distinct sort keys. Bucket
-        // identical keys in source order, then sort only the representatives.
-        // Fall back before touching order_ for mixed or high-cardinality sets.
-        auto bucketLod=[&] {
-            if (phase!=1 || staticCrossModelSort || paletteSort || !gpuDraws_.gpuModelCommandsReady_ ||
-                gpuDraws_.gpuModelLodEligible_<64 || order_.size()<64) return false;
-            struct Bucket {
-                const Primitive* prim;
-                uint32_t material, first, last;
-                bool fade;
-            };
-            std::array<Bucket,32> buckets;
-            size_t used=0;
-            auto& next=gpuDraws_.gpuIcbSourceSlotsScratch_;
-            next.resize(modelItems_.size());
-            uint32_t previous=0;
-            for (const uint32_t index:order_) {
-                if (index>=gpuDraws_.gpuModelSlots_.size() || gpuDraws_.gpuModelSlots_[index]==UINT32_MAX ||
-                    (used && index<=previous)) return false;
-                previous=index;
-                const auto& x=modelItems_[index];
-                const bool fade=x.lodThreshold<1 || x.lodInvert;
-                size_t n=0;
-                for (;n<used;++n)
-                    if (buckets[n].prim==x.prim && buckets[n].fade==fade &&
-                        buckets[n].material==materialGroup[index] &&
-                        !((modelItems_[buckets[n].first].flags ^ x.flags) & splitFlags)) break;
-                if (n==used) {
-                    if (used==buckets.size()) return false;
-                    buckets[used++]={x.prim,materialGroup[index],index,index,fade};
+                if (group.allowed) {
+                    ++permittedGroups;
                 } else {
-                    auto& bucket=buckets[n];
-                    const auto& first=modelItems_[bucket.first];
-                    // The GPU eligibility gate already excludes skinning,
-                    // baking, transparency, GI, fade and actor reveal.
-                    if (x.lmPage!=first.lmPage || (mdiGeometrySort &&
-                        (x.model!=first.model || x.flags!=first.flags))) return false;
-                    next[bucket.last]=index;
-                    bucket.last=index;
+                    ++modelStats_.staticCrossModelAdaptiveSkippedGroups;
+                    skippedThisPass = true;
                 }
             }
-            std::sort(buckets.begin(),buckets.begin()+used,[&](const Bucket& a,const Bucket& b) {
-                return ordinaryLess(a.first,b.first);
-            });
-            auto out=order_.begin();
-            for (size_t n=0;n<used;++n) {
-                const auto& bucket=buckets[n];
-                for (uint32_t i=bucket.first;;i=next[i]) {
-                    *out++=i;
-                    if (i==bucket.last) break;
-                }
-            }
-            return true;
-        };
-        if (!bucketLod()) {
-            // Scene submission often consists of long, already ordered runs.
-            // The index tie-breaker makes their final permutation unique. Two
-            // reversed, disjoint ranges need just one allocation-free rotation.
-            const auto end = order_.end();
-            auto split = std::is_sorted_until(ordinaryBegin, end, ordinaryLess);
-            if (split != end) {
-                if (ordinaryLess(*(end - 1), *ordinaryBegin) &&
-                    std::is_sorted(split, end, ordinaryLess))
-                    std::rotate(ordinaryBegin, split, end);
-                else
-                    std::sort(ordinaryBegin, end, ordinaryLess);
+            if (skippedThisPass)
+                ++modelStats_.staticCrossModelAdaptiveSkippedPasses;
+            if (probedThisPass)
+                ++modelStats_.staticCrossModelAdaptiveProbePasses;
+            const size_t together = drawOrder.setModes(order_, modelItems_.size());
+            modelStats_.staticCrossModelPreflightItems += together;
+            staticCrossModelSort = permittedGroups > 0;
+            modelStats_.staticCrossModelRankedGroups += permittedGroups;
+            if (together >= 64u) {
+                modelStats_.staticCrossModelBucketedItems += together;
+                modelStats_.staticCrossModelBucketedGroups += permittedGroups;
             }
         }
     }
+    drawOrder.arrange(order_, {.backToFront = phase == 2, .palette = paletteSort, .buffers = mdiGeometrySort,
+                               .shared = staticCrossModelSort, .splitFlags = splitFlags});
     modelStats_.staticCrossModelPreflightWorkspaceBytes = std::max(
         modelStats_.staticCrossModelPreflightWorkspaceBytes,
-        cpuBatches_.staticCrossPreflight_.retainedBytes());
+        drawOrder.retainedBytes());
     if(profiling_)profile_.sortMs[size_t(phase)]+=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
     const auto afterSort = std::chrono::steady_clock::now();
     if (cpuStages) {
@@ -752,7 +567,7 @@ void Renderer3D::renderModels(int phase) {
         const auto& first=modelItems_[firstIndex];const auto& y=modelItems_[candidateIndex];
         return strataReservations.canGroup(firstIndex,candidateIndex)&&
             !coveredByMixedGeneric(firstIndex)&&!coveredByMixedGeneric(candidateIndex)&&(!pooledStatic ||
-            (cpuBatches_.staticCrossPreflight_.modeOf(candidateIndex) == 1u &&
+            (cpuBatches_.drawOrder_.modeOf(candidateIndex) == DrawOrder::Together &&
              eligibleStaticPage(y) &&
              (first.model == y.model ||
               staticCrossModelPageCompatible(*first.model, *y.model)))) &&
@@ -1300,7 +1115,7 @@ void Renderer3D::renderModels(int phase) {
         // ordinary MDI candidates (including dynamic and nonpooled models)
         // retain their existing selection logic.
         const bool preferInstancing = cpuBatches_.cpuMdiAdaptiveEnabled_ &&
-            cpuBatches_.staticCrossPreflight_.modeOf(order_[i]) == 2u;
+            drawOrder.modeOf(order_[i]) == DrawOrder::Repeated;
         if (allowIndirect && !preferInstancing &&
             order_.size() - i >= minIndirectCommands) {
             ++modelStats_.mdiScans;
@@ -1311,7 +1126,7 @@ void Renderer3D::renderModels(int phase) {
             const uint32_t firstIndex = order_[i];
             const auto& first = modelItems_[firstIndex];
             const bool firstEligible=mdiFirstEligible(firstIndex);
-            const bool pooledStatic=staticCrossModelSort&&cpuBatches_.staticCrossPreflight_.modeOf(firstIndex)==1u;
+            const bool pooledStatic=staticCrossModelSort&&drawOrder.modeOf(firstIndex)==DrawOrder::Together;
             // Do not reorder translucent parts or geometry-cluster selections.
             if (firstEligible) {
                 size_t end = i + 1;
@@ -1562,11 +1377,11 @@ void Renderer3D::prepareOcclusion() {
             it.mat->alpha != AlphaMode::Opaque || it.mat->transparent || it.mat->shaderGraph ||
             it.tint.w < 1 || it.dissolve > 0 || transparentItem(it.flags)) continue;
         const auto clip=viewProj_*it.world;
-        for (const auto& t : it.model->geometry->occluders[it.geometryPrimitive]) {
-            geometryOcclusion_.triangle(clip, t, it.mat->doubleSided);
-            ++geometryStats_.occluderTriangles;
-            if (!--budget) break;
-        }
+        const auto& all = it.model->geometry->occluders[it.geometryPrimitive];
+        const auto count = uint32_t(std::min<size_t>(all.size(), budget));
+        geometryOcclusion_.triangles(clip, std::span(all.data(), count), it.mat->doubleSided);
+        geometryStats_.occluderTriangles += count;
+        budget -= count;
     }
 }
 void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int phase) {
@@ -1580,27 +1395,17 @@ void Renderer3D::drawGeometryBatch(const uint32_t* items, uint32_t count, int ph
     if (clusters.empty() || clusters.size() > 8192 || geometryStats_.clustersTested + clusters.size() > 16384) { drawModelBatch(items,count,phase); return; }
     const mat4 clip = (shadow?sunShadow_.lightViewProj_:viewProj_) * it.world;
     const auto first = it.firstIndex, indices = it.indexCount;
-    auto& runs=geometryRuns_;runs.clear();
-    uint32_t culled = 0, reduced = 0;
-    for (const auto& c : clusters) {
-        ++geometryStats_.clustersTested;
-        if (!geometryBoxVisible(clip,c.min,c.max) || (!shadow && it.geometry.occlusion && geometryOcclusion_.hidden(clip,c.min,c.max))) {
-            ++culled; continue;
-        }
-        // The occlusion buffer contains source triangles, so an occluder must render exact geometry.
-        const bool coarse = (!it.geometry.occluder||shadow) && (!shadow||it.mat->alpha==AlphaMode::Opaque) && c.coarseCount <= c.indexCount &&
-            geometryErrorPixels(clip,c.min,c.max,c.error,shadow?geometryShadowSize_:sceneW_,shadow?geometryShadowSize_:sceneH_,dev_->info().clipDepthZeroToOne) <= (shadow?it.geometry.shadowErrorPixels:it.geometry.errorPixels);
-        if (coarse&&c.coarseCount<c.indexCount) ++reduced;
-        const auto begin = coarse ? c.coarseFirst : c.firstIndex, length = coarse ? c.coarseCount : c.indexCount;
-        if (!runs.empty() && runs.back().first + runs.back().second == begin) runs.back().second += length;
-        else runs.push_back({begin,length});
-    }
+    geometryStats_.clustersTested += uint32_t(clusters.size());
+    const int width = shadow ? geometryShadowSize_ : sceneW_, height = shadow ? geometryShadowSize_ : sceneH_;
+    // The occlusion buffer contains source triangles, so an occluder must render exact geometry.
+    const bool coarse = (!it.geometry.occluder || shadow) && (!shadow || it.mat->alpha == AlphaMode::Opaque);
+    const auto choice = chooseClusters(clusters, clip, width, height, shadow ? it.geometry.shadowErrorPixels : it.geometry.errorPixels, coarse,
+                                       dev_->info().clipDepthZeroToOne, !shadow && it.geometry.occlusion ? &geometryOcclusion_ : nullptr);
     // CPU-driven splits must save enough vertex work to pay for additional draws.
-    uint64_t selectedIndices=0;for(auto run:runs)selectedIndices+=run.second;
-    const uint64_t extraDrawCost=runs.empty()?0:uint64_t(runs.size()-1)*12288;
-    if (runs.size()>4 || (!culled&&!reduced) || (!runs.empty()&&selectedIndices+extraDrawCost>=indices)) { drawModelBatch(items,count,phase); return; }
-    geometryStats_.clustersCulled += culled; geometryStats_.coarseClusters += reduced;
-    for (auto [begin,length] : runs) { it.firstIndex = begin; it.indexCount = length; drawModelBatch(items,count,phase); }
+    const uint64_t extraDrawCost = choice.count > 0 ? uint64_t(choice.count - 1) * 12288 : 0;
+    if (choice.count < 0 || (!choice.culled && !choice.coarser) || (choice.count && choice.indices + extraDrawCost >= indices)) { drawModelBatch(items,count,phase); return; }
+    geometryStats_.clustersCulled += choice.culled; geometryStats_.coarseClusters += choice.coarser;
+    for (int i = 0; i < choice.count; ++i) { std::tie(it.firstIndex, it.indexCount) = choice.runs[size_t(i)]; drawModelBatch(items,count,phase); }
     it.firstIndex = first; it.indexCount = indices;
 }
 

@@ -1,0 +1,339 @@
+// Frames, passes and draws.
+use com
+use direct3d/resources
+use direct3d/state as s
+use direct3d/target
+use direct3d/windows as w
+
+fn _depth(d: s.Device, width, height: int) -> ptr {
+	let place = s.slot()
+	let nothing = com.null()
+	if !d.modern {
+		return s.made(d, w._IDirect3DDevice9_CreateDepthStencilSurface(d.device, width, height, w.D3DFMT_D16, w.D3DMULTISAMPLE_NONE, 0, 0, place, nothing), place, "CreateDepthStencilSurface")
+	}
+	let image = target.texture(d, width, height, w.DXGI_FORMAT_D32_FLOAT, w.D3D11_BIND_DEPTH_STENCIL, nothing, "CreateTexture2D(depth)")
+	if com.is_null(image) { return nothing }
+	let view = s.made(d, w._ID3D11Device_CreateDepthStencilView(d.device, image, nothing, place), place, "CreateDepthStencilView")
+	com.release(image)
+	return view
+}
+
+// The depth of the window, for a device (a bare target has none).
+fn start(d: s.Device) -> bool {
+	d.depth = _depth(d, d.target.width, d.target.height)
+	return !com.is_null(d.depth)
+}
+
+fn begin_frame(d: s.Device, width, height: int) -> bool {
+	if d.frame||!s.fits(width, height) { return s.no(d, "invalid Direct3D beginFrame") }
+	if width!=d.target.width||height!=d.target.height {
+		let depth = _depth(d, width, height)
+		if com.is_null(depth) { return false }
+		if !target.resize(d, width, height) {
+			com.release(depth)
+			return false
+		}
+		s.drop(d.depth)
+		d.depth = depth
+	}
+	d.frame = true
+	return true
+}
+
+// Shows the picture. pixels: where a copy goes, or 0. Gives 2 when it is there, 0 when no frame has ended.
+fn end_frame(d: s.Device, pixels: long) -> int {
+	if !d.frame||d.pass {
+		s.no(d, "invalid Direct3D endFrame")
+		return 0
+	}
+	d.frame = false
+	if pixels==0&&!d.windowed { return 1 }
+	let m = com.mark()
+	com.put_i64(d.cell, 0, pixels)
+	let read = pixels!=0&&target.read(d, com.get_ptr(d.cell, 0))
+	if d.windowed { target.present(d) }
+	com.reset(m)
+	return read ? 2 : 1
+}
+
+fn _clear_depth(d: s.Device, value: f32) -> bool {
+	if d.modern {
+		w._ID3D11DeviceContext_ClearDepthStencilView(d.context, d.depth, w.D3D11_CLEAR_DEPTH, value, 0)
+		return true
+	}
+	return s.ok(d, w._IDirect3DDevice9_Clear(d.device, 0, com.null(), s.CLEAR_DEPTH, 0, value, 0), "Clear(depth)")
+}
+
+fn viewport(d: s.Device, x, y, width, height: int) {
+	let t = d.target
+	if x<0||y<0||width<=0||height<=0||width>t.width||height>t.height||x>t.width-width||y>t.height-height {
+		s.no(d, "viewport outside Direct3D target")
+		return
+	}
+	if d.modern {
+		target.viewport_11(d, x, y, width, height)
+		return
+	}
+	let v = d.cell
+	com.put_u32(v, 0, x)
+	com.put_u32(v, 4, y)
+	com.put_u32(v, 8, width)
+	com.put_u32(v, 12, height)
+	com.put_f32(v, 16, 0.0)
+	com.put_f32(v, 20, 1.0)
+	s.ok(d, w._IDirect3DDevice9_SetViewport(d.device, v), "SetViewport")
+}
+
+fn _state(d: s.Device, what: int, value: long, name: str) -> bool {
+	if d.states[what]==value { return true }
+	let hr = w._IDirect3DDevice9_SetRenderState(d.device, what, value)
+	if hr<0 { return s.no(d, s.failed(hr, name)) }
+	d.states[what] = value
+	return true
+}
+
+// width 0: everything
+fn scissor(d: s.Device, x, y, width, height: long) {
+	let w_ = long(d.target.width)
+	let h_ = long(d.target.height)
+	let r = d.cell
+	if width==0 {
+		com.put_i32(r, 0, 0)
+		com.put_i32(r, 4, 0)
+		com.put_i32(r, 8, int(w_))
+		com.put_i32(r, 12, int(h_))
+	} else {
+		com.put_i32(r, 0, int(min(max(x, 0), w_)))
+		com.put_i32(r, 4, int(min(max(y, 0), h_)))
+		com.put_i32(r, 8, int(min(max(x+max(width, 0), 0), w_)))
+		com.put_i32(r, 12, int(min(max(y+max(height, 0), 0), h_)))
+	}
+	if d.modern {
+		w._ID3D11DeviceContext_RSSetScissorRects(d.context, 1, r)
+		return
+	}
+	_state(d, w.D3DRS_SCISSORTESTENABLE, 1, "SetRenderState(scissor)")
+	s.ok(d, w._IDirect3DDevice9_SetScissorRect(d.device, r), "SetScissorRect")
+}
+
+// row: clear the color, clear the depth, four floats of the color, a float of the depth in the next 8 bytes
+fn begin_pass(d: s.Device, row: ptr) {
+	if !d.frame||d.pass {
+		s.no(d, "invalid Direct3D screen pass")
+		return
+	}
+	if !(s.flag_at(row, 0) ? target.begin(d, com.offset(row, 16), d.depth) : target.load(d, d.depth)) { return }
+	d.pass = true
+	d.pipeline = 0
+	if !d.modern&&!s.ok(d, w._IDirect3DDevice9_SetDepthStencilSurface(d.device, d.depth), "SetDepthStencilSurface")||
+		s.flag_at(row, 1)&&!_clear_depth(d, com.get_f32(row, 32)) {
+		d.pass = false
+		d.target.active = false
+		if d.modern {
+			w._ID3D11DeviceContext_OMSetRenderTargets(d.context, 0, com.null(), com.null())
+		} else {
+			w._IDirect3DDevice9_EndScene(d.device)
+		}
+		return
+	}
+	viewport(d, 0, 0, d.target.width, d.target.height)
+	scissor(d, 0, 0, 0, 0)
+}
+
+fn end_pass(d: s.Device) {
+	if !d.pass {
+		s.no(d, "no active Direct3D pass")
+		return
+	}
+	d.pass = false
+	target.end(d)
+}
+
+fn _pipeline_9(d: s.Device, p: s.Pipeline) -> bool {
+	let what = "SetRenderState(pipeline)"
+	return s.ok(d, w._IDirect3DDevice9_SetVertexDeclaration(d.device, p.layout), "SetVertexDeclaration")&&
+		s.ok(d, w._IDirect3DDevice9_SetVertexShader(d.device, p.vertex), "SetVertexShader")&&
+		s.ok(d, w._IDirect3DDevice9_SetPixelShader(d.device, p.pixel), "SetPixelShader")&&
+		_state(d, w.D3DRS_CULLMODE, p.cull==0 ? 1 : p.cull==1 ? 2 : 3, what)&&
+		_state(d, w.D3DRS_ZENABLE, p.depth_test||p.depth_write ? 1 : 0, what)&&
+		_state(d, w.D3DRS_ZWRITEENABLE, p.depth_write ? 1 : 0, what)&&
+		_state(d, w.D3DRS_ZFUNC, p.depth_test ? 4 : 8, what)&&
+		_state(d, w.D3DRS_COLORWRITEENABLE, p.color ? 15 : 0, what)&&
+		_state(d, w.D3DRS_ALPHABLENDENABLE, p.alpha ? 1 : 0, what)&&
+		_state(d, w.D3DRS_SRCBLEND, 5, what)&&
+		_state(d, w.D3DRS_DESTBLEND, 6, what)&&
+		_state(d, w.D3DRS_SEPARATEALPHABLENDENABLE, 1, what)&&
+		_state(d, w.D3DRS_SRCBLENDALPHA, 2, what)&&
+		_state(d, w.D3DRS_DESTBLENDALPHA, 6, what)
+}
+
+fn set_pipeline(d: s.Device, id: int) {
+	if d.pipeline==id&&id!=0&&has(d.pipelines, id) { return }
+	d.pipeline = 0
+	if !has(d.pipelines, id) {
+		s.no(d, "invalid Direct3D pipeline")
+		return
+	}
+	let p = d.pipelines[id]
+	if d.modern {
+		let nothing = com.null()
+		let to = d.context
+		w._ID3D11DeviceContext_IASetInputLayout(to, p.layout)
+		w._ID3D11DeviceContext_IASetPrimitiveTopology(to, p.triangles ? w.D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST : w.D3D_PRIMITIVE_TOPOLOGY_LINELIST)
+		w._ID3D11DeviceContext_VSSetShader(to, p.vertex, nothing, 0)
+		w._ID3D11DeviceContext_PSSetShader(to, p.pixel, nothing, 0)
+		w._ID3D11DeviceContext_RSSetState(to, p.raster)
+		w._ID3D11DeviceContext_OMSetDepthStencilState(to, p.depth, 0)
+		w._ID3D11DeviceContext_OMSetBlendState(to, p.blend, nothing, 0xffffffff)
+	} else if !_pipeline_9(d, p) {
+		return
+	}
+	d.pipeline = id
+}
+
+fn uniforms(d: s.Device, slot: int, data: ptr, size: long) {
+	if com.is_null(data)||size<=0||size>s.BLOCK_BYTES||slot<0||slot>=s.BLOCKS {
+		s.no(d, "invalid Direct3D uniform block")
+		return
+	}
+	if !d.modern&&(slot!=0||size>s.REGISTERS_9*16) { // shader model 3 has one set of registers, that of U0
+		s.no(d, "D3D9 supports U0 up to 224 float4 registers")
+		return
+	}
+	let registers = (size+15)/16
+	var from = data
+	if size%16!=0 {
+		let last = com.offset(d.block, registers*16-16)
+		com.put_i64(last, 0, 0)
+		com.put_i64(last, 8, 0)
+		s.copy(d.block, data, size)
+		from = d.block
+	}
+	if !d.modern {
+		s.ok(d, w._IDirect3DDevice9_SetVertexShaderConstantF(d.device, 0, from, registers), "SetVertexShaderConstantF")
+		s.ok(d, w._IDirect3DDevice9_SetPixelShaderConstantF(d.device, 0, from, registers), "SetPixelShaderConstantF")
+		return
+	}
+	let desc = d.cell
+	com.put_u32(desc, 0, registers*16)
+	com.put_i32(desc, 4, w.D3D11_USAGE_IMMUTABLE)
+	com.put_u32(desc, 8, w.D3D11_BIND_CONSTANT_BUFFER)
+	com.put_i32(desc, 12, 0)
+	com.put_i64(desc, 16, 0)
+	let first = com.offset(desc, 24)
+	com.put_ptr(first, 0, from)
+	com.put_i64(first, 8, 0)
+	let place = com.offset(desc, 48)
+	let made = s.made(d, w._ID3D11Device_CreateBuffer(d.device, desc, first, place), place, "CreateBuffer(uniform)")
+	if com.is_null(made) { return }
+	w._ID3D11DeviceContext_VSSetConstantBuffers(d.context, slot, 1, place)
+	w._ID3D11DeviceContext_PSSetConstantBuffers(d.context, slot, 1, place)
+	s.drop(d.uniforms[slot])
+	d.uniforms[slot] = made
+}
+
+fn draw(d: s.Device, count, first: long, base: int, indexed: bool) {
+	if !d.pass||!has(d.pipelines, d.pipeline)||!has(d.buffers, d.vertex) {
+		s.no(d, "invalid Direct3D draw bindings")
+		return
+	}
+	let p = d.pipelines[d.pipeline]
+	let v = d.buffers[d.vertex]
+	if v.index||d.vertex_offset<0||d.vertex_offset>v.size {
+		s.no(d, "invalid Direct3D draw bindings")
+		return
+	}
+	let vertices = (v.size-d.vertex_offset)/p.stride
+	if !indexed&&first+count>vertices {
+		s.no(d, "Direct3D vertex range exceeds buffer")
+		return
+	}
+	if com.is_null(v.native)&&!resources.upload(d, v, false) { return }
+	if d.modern {
+		com.put_ptr(d.cell, 0, v.native)
+		com.put_u32(d.cell, 8, d.vertex_offset)
+		w._ID3D11DeviceContext_IASetVertexBuffers(d.context, 0, 1, d.cell, p.strides, com.offset(d.cell, 8))
+	} else if !s.ok(d, w._IDirect3DDevice9_SetStreamSource(d.device, 0, v.native, d.vertex_offset, p.stride), "SetStreamSource") {
+		return
+	}
+	let kind = p.triangles ? w.D3DPT_TRIANGLELIST : w.D3DPT_LINELIST
+	let shapes = p.triangles ? count/3 : count/2
+	if !indexed {
+		if d.modern {
+			w._ID3D11DeviceContext_Draw(d.context, count, first)
+		} else {
+			s.ok(d, w._IDirect3DDevice9_DrawPrimitive(d.device, kind, first, shapes), "DrawPrimitive")
+		}
+		return
+	}
+	let unit = p.index_bytes
+	if unit==0||!has(d.buffers, d.index)||d.index_offset<0||d.index_offset%max(unit, 1)!=0 {
+		s.no(d, "invalid Direct3D index range")
+		return
+	}
+	let i = d.buffers[d.index]
+	if !i.index||d.index_offset>i.size||first+count>(i.size-d.index_offset)/unit {
+		s.no(d, "invalid Direct3D index range")
+		return
+	}
+	if count==0||(com.is_null(i.native)||i.short!=(unit==2))&&!resources.upload(d, i, unit==2) { return }
+	if d.modern {
+		w._ID3D11DeviceContext_IASetIndexBuffer(d.context, i.native, unit==2 ? w.DXGI_FORMAT_R16_UINT : w.DXGI_FORMAT_R32_UINT, d.index_offset)
+		w._ID3D11DeviceContext_DrawIndexed(d.context, count, first, base)
+		return
+	}
+	let least = base<0 ? -long(base) : 0
+	let available = vertices-long(base)-least
+	if available<=0||available+least>0x100000000 {
+		s.no(d, "invalid Direct3D base vertex")
+		return
+	}
+	if s.ok(d, w._IDirect3DDevice9_SetIndices(d.device, i.native), "SetIndices") {
+		s.ok(d, w._IDirect3DDevice9_DrawIndexedPrimitive(d.device, kind, base, least, available, d.index_offset/unit+first, shapes), "DrawIndexedPrimitive")
+	}
+}
+
+// What a command of the list does, in its lowest four bits; x is above 32 bits of it, two numbers a and b follow.
+const PIPELINE = 0 // x
+const TEXTURE = 1 // slot, texture
+const UNIFORMS = 2 // slot, where, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first, base vertex
+const VIEWPORT = 8 // 0, x | y<<32, width | height<<32
+const SCISSOR = 9
+const BEGIN = 10 // 0, the row of begin_pass
+const END = 11
+const UPDATE = 12 // buffer, where, bytes | start<<32
+const FRAME = 13 // 0, width | height<<32
+
+fn play(d: s.Device, list: ptr, count: int) {
+	for i in 0..count {
+		let head = s.at(list, 3*i)
+		let x = s.high(head)
+		let a = s.at(list, 3*i+1)
+		let b = s.at(list, 3*i+2)
+		match int(head&15) {
+			PIPELINE => set_pipeline(d, x)
+			TEXTURE => resources.set_texture(d, x, int(a))
+			UNIFORMS => uniforms(d, x, s.ptr_at(list, 3*i+1), b)
+			VERTICES => {
+				d.vertex = x
+				d.vertex_offset = a
+			}
+			INDICES => {
+				d.index = x
+				d.index_offset = a
+			}
+			DRAW => draw(d, s.count(x), a, 0, false)
+			DRAW_INDEXED => draw(d, s.count(x), a, int(b), true)
+			VIEWPORT => viewport(d, s.low(a), s.high(a), s.low(b), s.high(b))
+			SCISSOR => scissor(d, s.low(a), s.high(a), s.low(b), s.high(b))
+			BEGIN => begin_pass(d, s.ptr_at(list, 3*i+1))
+			END => end_pass(d)
+			FRAME => begin_frame(d, s.low(a), s.high(a))
+			_ => resources.update_buffer(d, x, s.count(b>>32), s.count(b), s.ptr_at(list, 3*i+1))
+		}
+	}
+}

@@ -1,0 +1,309 @@
+// Numbers of the rules that are tuned while a match runs: health, speed, prices, weapons of unit types. What is tuned is kept as a text, an object
+// {type: {field: number}} over the rules that the match began with; each change is read again by the reader of the rules as a whole.
+use amounts
+use game/game_data
+use game/num
+use game/pairs
+use game_data as data
+use game_rows as doc
+use real
+use rules_data
+use rules_doc
+use rules_game
+
+const MOST_BYTES = 65536
+const _MOST_CHANGES = 64
+
+// The numbers of a type that may be tuned, and what must stay as it is.
+struct Kind {
+	id: str
+	structure: bool
+	max_hp: num.Num
+	armor: num.Num
+	regen: num.Num
+	speed: num.Num
+	transit_speed: num.Num
+	sight: num.Num
+	build_time: num.Num
+	cost: [Price]
+	arms: [Arms]
+}
+
+struct Price { res: int, value: num.Num }
+
+struct Arms { precise: bool, reach: num.Num, least_reach: num.Num, damage: num.Num, cooldown: num.Num }
+
+struct Sheet { kinds: [Kind], resources: [str] }
+
+fn sheet(r: game_data.Rules) -> Sheet = Sheet { kinds: map(r.types, t => _kind(t)), resources: map(r.resources, x => x.id) }
+
+fn _kind(t: game_data.UnitType) -> Kind = Kind {
+	id: t.id, structure: t.structure, max_hp: t.max_hp, armor: t.armor, regen: t.regen, speed: t.speed, transit_speed: t.transit_speed, sight: t.sight,
+	build_time: t.build_time, cost: map(t.cost, c => Price { res: c.res, value: c.value_ }),
+	arms: map(t.weapons, w => Arms { precise: w.precise_cooldown, reach: w.range_, least_reach: w.min_range, damage: w.damage, cooldown: w.cooldown })
+}
+
+fn _read_sheet(r: rules_data.Rules[num.Num]) -> Sheet = Sheet { kinds: map(r.types, t => _read_kind(t)), resources: map(r.resources, x => x.id) }
+
+fn _read_kind(t: rules_data.UnitType[num.Num]) -> Kind = Kind {
+	id: t.id, structure: t.structure, max_hp: t.max_hp, armor: t.armor, regen: t.regen, speed: t.speed, transit_speed: t.transit_speed, sight: t.sight,
+	build_time: t.build_time, cost: map(t.cost, c => Price { res: c.res, value: c.value }),
+	arms: map(t.weapons, w => Arms { precise: w.precise_cooldown, reach: w.range, least_reach: w.min_range, damage: w.damage, cooldown: w.cooldown })
+}
+
+// ---- which numbers
+
+enum Bound { No, NotNegative, Positive }
+
+fn bound(field: str) -> Bound {
+	let p = split(field, ".")
+	if len(p)==1 { return p[0]=="sight" ? Bound.NotNegative : Bound.No }
+	if len(p)==2 {
+		if p[0]=="health" { return p[1]=="max" ? Bound.Positive : p[1]=="armor"||p[1]=="regen" ? Bound.NotNegative : Bound.No }
+		if p[0]=="move" { return p[1]=="speed" ? Bound.Positive : Bound.No }
+		if p[0]=="cost" { return p[1]=="time" ? Bound.Positive : p[1]!="" ? Bound.NotNegative : Bound.No }
+		return Bound.No
+	}
+	if len(p)!=3||p[0]!="weapons"||_place(p[1])<0 { return Bound.No }
+	if p[2]=="range"||p[2]=="cooldown" { return Bound.Positive }
+	return p[2]=="minRange"||p[2]=="damage" ? Bound.NotNegative : Bound.No
+}
+
+// "0" to "99"; -1.
+fn _place(s: str) -> int {
+	if len(s)<1||len(s)>2||len(s)==2&&s[0]=='0' { return -1 }
+	var n = 0
+	for c in data.bytes_of(s) {
+		if c<'0'||c>'9' { return -1 }
+		n = n*10+int(c)-'0'
+	}
+	return n
+}
+
+// The object of a type in which the number stands; nothing when the rules have no such block.
+fn _block(type_: data.Node, field: str) -> data.Node {
+	let p = split(field, ".")
+	if len(p)==1 { return type_ }
+	let first = data.member(type_, p[0])
+	if len(p)==2 { return first }
+	let i = _place(p[1])
+	return i>=0&&first.kind==data.LIST&&i<len(first.items) ? first.items[i] : data.nothing()
+}
+
+fn _last(field: str) -> str {
+	let p = split(field, ".")
+	return p[len(p)-1]
+}
+
+// ---- the tuning as a text
+
+fn _value(n: data.Node) -> num.Num! {
+	let bytes = data.bytes_of(n.text)
+	if let v = real.read(num.one(), bytes, 0, len(bytes)) { return v }
+	fail("number '"+n.text+"' is not a plain decimal (exponents are not allowed in game data)")
+}
+
+fn _number(v: num.Num) -> data.Node = data.Node { kind: data.NUMBER, text: amounts.short(num.float(v), 5), names: [], items: [] }
+
+fn _in_order(o: data.Node) -> data.Node {
+	let names = o.names[..]
+	sort(names)
+	let out = data.new_object()
+	for n in names { data.put(out, n, data.member(o, n)) }
+	return out
+}
+
+fn _tuned(state: str) -> data.Node! {
+	let out = data.new_object()
+	if state=="" { return out }
+	let j = data.parse(state)?
+	if j.kind!=data.OBJECT { fail("tuning state") }
+	for i in 0..len(j.names) {
+		if j.items[i].kind!=data.OBJECT { fail("tuning state") }
+		for k in 0..len(j.items[i].names) {
+			let x = j.items[i].items[k]
+			if x.kind!=data.NUMBER { fail("tuning state") }
+			_tune(out, j.names[i], j.items[i].names[k], _value(x)?)
+		}
+	}
+	return out
+}
+
+fn _tune(tuned: data.Node, type_, field: str, v: num.Num) {
+	if !data.has_name(tuned, type_) { data.put(tuned, type_, data.new_object()) }
+	data.put(data.member(tuned, type_), field, _number(num.from_steps(num.steps(v))))
+}
+
+fn _text(tuned: data.Node) -> str {
+	let out = data.new_object()
+	let all = _in_order(tuned)
+	for i in 0..len(all.names) { if len(all.items[i].names)>0 { data.put(out, all.names[i], _in_order(all.items[i])) } }
+	return data.write(out)
+}
+
+fn _copy(n: data.Node) -> data.Node = data.Node { kind: n.kind, text: n.text, names: n.names[..], items: map(n.items, x => _copy(x)) }
+
+fn _over(base, tuned: data.Node) -> data.Node! {
+	let out = _copy(base)
+	let types = data.member(out, "types")
+	if types.kind!=data.OBJECT { fail("rules have no types block") }
+	let all = _in_order(tuned)
+	for i in 0..len(all.names) {
+		let id = all.names[i]
+		let t = data.member(types, id)
+		if t.kind!=data.OBJECT { fail("unknown type '"+id+"'") }
+		let fields = _in_order(all.items[i])
+		for k in 0..len(fields.names) {
+			let field = fields.names[k]
+			let block = _block(t, field)
+			if block.kind!=data.OBJECT { fail("type '"+id+"' has no block for "+field) }
+			let last = _last(field)
+			if data.has_name(block, last)&&data.member(block, last).kind!=data.NUMBER { fail("type '"+id+"' "+field+" is not a number in the rules") }
+			data.put(block, last, fields.items[k])
+		}
+	}
+	return out
+}
+
+// Reads rules without the steps before (kinds that extend others, designs); `controllers` are the computer players of the build.
+fn read(rules: data.Node, controllers: [str]) -> Sheet! {
+	if let y = doc.open(data.bytes_of(data.write(rules))) {
+		let b = rules_doc.Book { doc: y, one: num.one(), hears: false, tell: (a, b, c, d) => _nothing(), given: len(y.rows) }
+		return _read_sheet(rules_game.load_rules(b, doc.At { row: 0 }, controllers)?)
+	}
+	fail("rules are not a document")
+}
+
+fn _nothing() {}
+
+fn _same_kinds(a, b: Sheet) -> ! {
+	if len(a.kinds)!=len(b.kinds)||len(a.resources)!=len(b.resources) { fail("type or resource count changed") }
+	for i in 0..len(a.kinds) {
+		let x = a.kinds[i]
+		let y = b.kinds[i]
+		let w = "type '"+x.id+"': "
+		if x.id!=y.id||x.structure!=y.structure { fail(w+"identity changed") }
+		if (x.speed>num.zero())!=(y.speed>num.zero()) { fail(w+"mobility changed") }
+		if len(x.arms)!=len(y.arms) { fail(w+"weapon count changed") }
+		for k in 0..len(x.arms) { if x.arms[k].precise!=y.arms[k].precise { fail(w+"weapon cadence mode changed") } }
+		if len(x.cost)!=len(y.cost) { fail(w+"cost resources changed") }
+		for k in 0..len(x.cost) { if x.cost[k].res!=y.cost[k].res { fail(w+"cost resources changed") } }
+	}
+}
+
+// The rules with what is tuned. `base` are the rules of the game as a document, `load` is how the game reads them.
+fn tuned(base: data.Node, live: Sheet, state: str, load: fn(data.Node) -> Sheet!) -> Sheet! {
+	let out = load(_over(base, _tuned(state)?)?)?
+	_same_kinds(live, out)?
+	return out
+}
+
+// The next state after {"set": [{"type", "field", "value"}, ...]}, or what is wrong.
+fn fold(base: data.Node, live: Sheet, state, payload: str, load: fn(data.Node) -> Sheet!) -> str! {
+	if payload==""||len(payload)>MOST_BYTES { fail("payload size") }
+	let tuned = _tuned(state)?
+	let j = data.parse(payload)?
+	let list = data.member(j, "set")
+	if j.kind!=data.OBJECT||len(j.names)!=1||list.kind!=data.LIST { fail("payload shape: {\"set\":[...]}") }
+	if len(list.items)==0||len(list.items)>_MOST_CHANGES { fail("op count") }
+	for op in list.items { _change(base, live, tuned, op)? }
+	_same_kinds(live, load(_over(base, tuned)?)?)?
+	return _text(tuned)
+}
+
+fn _change(base: data.Node, live: Sheet, tuned, op: data.Node) -> ! {
+	let value = data.member(op, "value")
+	if op.kind!=data.OBJECT||len(op.names)!=3||data.member(op, "type").kind!=data.TEXT||data.member(op, "field").kind!=data.TEXT||value.kind!=data.NUMBER {
+		fail("op shape: {\"type\",\"field\",\"value\"}")
+	}
+	let id = data.text_in(op, "type", "")
+	let field = data.text_in(op, "field", "")
+	let limit = bound(field)
+	if limit==Bound.No { fail("field '"+field+"' is not tunable live") }
+	let v = _value(value)?
+	if v<num.zero()||limit==Bound.Positive&&v==num.zero() { fail(id+" "+field+": value out of range") }
+	var kind = -1
+	for i in 0..len(live.kinds) { if kind<0&&live.kinds[i].id==id { kind = i } }
+	if kind<0 { fail("unknown type '"+id+"'") }
+	if field=="move.speed"&&(live.kinds[kind].structure||live.kinds[kind].speed<=num.zero()) { fail("type '"+id+"' is not mobile") }
+	let block = _block(data.member(data.member(base, "types"), id), field)
+	if block.kind!=data.OBJECT { fail("type '"+id+"' has no block for "+field) }
+	let usual = data.member(block, _last(field))
+	if usual.kind!=data.NOTHING&&usual.kind!=data.NUMBER { fail(id+" "+field+" is not a number in the rules") }
+	if usual.kind==data.NUMBER&&_value(usual)?==v { // back to what the rules say
+		if data.has_name(tuned, id) { data.put(tuned, id, data.without(data.member(tuned, id), field)) }
+	} else {
+		_tune(tuned, id, field, v)
+	}
+}
+
+// Into the rules that a match uses, in place.
+fn copy(from: Sheet, to: game_data.Rules) {
+	for i in 0..min(len(from.kinds), len(to.types)) {
+		let a = from.kinds[i]
+		let b = to.types[i]
+		b.max_hp = a.max_hp
+		b.armor = a.armor
+		b.regen = a.regen
+		b.speed = a.speed
+		b.transit_speed = a.transit_speed
+		b.sight = a.sight
+		b.build_time = a.build_time
+		for k in 0..min(len(a.arms), len(b.weapons)) {
+			let w = b.weapons[k]
+			w.range_ = a.arms[k].reach
+			w.min_range = a.arms[k].least_reach
+			w.damage = a.arms[k].damage
+			w.cooldown = a.arms[k].cooldown
+		}
+		for k in 0..min(len(a.cost), len(b.cost)) { if a.cost[k].res==b.cost[k].res { b.cost[k].value_ = a.cost[k].value } }
+	}
+}
+
+// What may be tuned, with the numbers as they are, for editors.
+fn fields(s: Sheet) -> data.Node {
+	let types = data.new_list()
+	for t in s.kinds {
+		let f = data.new_object()
+		data.put(f, "health.max", _number(t.max_hp))
+		data.put(f, "health.armor", _number(t.armor))
+		data.put(f, "health.regen", _number(t.regen))
+		if !t.structure&&t.speed>num.zero() { data.put(f, "move.speed", _number(t.speed)) }
+		data.put(f, "sight", _number(t.sight))
+		data.put(f, "cost.time", _number(t.build_time))
+		for a in t.cost { if a.res<len(s.resources) { data.put(f, "cost."+s.resources[a.res], _number(a.value)) } }
+		for i in 0..len(t.arms) {
+			let w = "weapons."+str(i)+"."
+			data.put(f, w+"range", _number(t.arms[i].reach))
+			data.put(f, w+"minRange", _number(t.arms[i].least_reach))
+			data.put(f, w+"damage", _number(t.arms[i].damage))
+			data.put(f, w+"cooldown", _number(t.arms[i].cooldown))
+		}
+		let row = data.new_object()
+		data.put(row, "type", data.text_of(t.id))
+		data.put(row, "fields", f)
+		push(types.items, row)
+	}
+	let out = data.new_object()
+	data.put(out, "target", data.text_of("rules"))
+	data.put(out, "types", types)
+	return out
+}
+
+fn _tuned_test(payload: str) -> str {
+	let base = data.parse("{\"types\": {\"tank\": {\"move\": {\"speed\": 2}, \"health\": {\"max\": 50}, \"cost\": {\"time\": 5}}, \"post\": {\"structure\": true}}}")??data.nothing()
+	let load: fn(data.Node) -> Sheet! = n => read(n, ["builtin"])
+	let live = load(base)??Sheet { kinds: [], resources: [] }
+	return match fold(base, live, "{\"tank\":{\"sight\":4}}", "{\"set\": ["+payload+"]}", load) {
+		ok(s) => s
+		err(e) => e
+	}
+}
+
+test "a number is tuned and goes back" {
+	assert _tuned_test("{\"type\": \"tank\", \"field\": \"health.max\", \"value\": 70.5}")=="{\"tank\":{\"health.max\":70.5,\"sight\":4}}"
+	assert _tuned_test("{\"type\": \"tank\", \"field\": \"health.max\", \"value\": 50}")=="{\"tank\":{\"sight\":4}}"
+	assert _tuned_test("{\"type\": \"tank\", \"field\": \"move.speed\", \"value\": 0}")=="tank move.speed: value out of range"
+	assert _tuned_test("{\"type\": \"post\", \"field\": \"move.speed\", \"value\": 1}")=="type 'post' is not mobile"
+	assert _tuned_test("{\"type\": \"tank\", \"field\": \"name\", \"value\": 1}")=="field 'name' is not tunable live"
+}

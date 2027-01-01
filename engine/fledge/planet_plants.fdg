@@ -1,0 +1,105 @@
+// Trees and rocks on the bodies of a planet map, for the picture only (docs/planets.md): one place for each cell, the climate of the body tells what
+// stands there. The numbers of the species are those of the models in engine/view/game/GamePlanetFlora.cpp.
+//
+// GPU-TWIN: exempt. Made once when a planet loads.
+use globe
+use land
+use view_planet
+
+const _TREES = 5 // species before the rocks
+const _ROCKS_LARGER: f32 = 2.0 // from far away they are easier to see so
+const _SHORE: f32 = 0.15 // height above the sea that stays clear
+const _TURN: f32 = 1.7453292e-5 // of a thousandth of a degree
+const _TUNDRA = 2
+const _DESERT = 4
+const _GRASS = 8
+const _FOREST = 16
+const _WET = 32
+const _ALPINE = 64
+
+value struct OrbPlant {
+	local, up: vec3 // from the middle of the body
+	kind: int
+	turn, size: f32
+}
+
+value struct OrbWoods {
+	seed, place: u64 // of the climate; of the choice at each cell
+	cover, size: f32 // part of the cells with plants; units of the world in a metre
+	sea: f32 // its height, far below 0: none
+}
+
+fn _species(kinds, weight, steep, smallest, largest: int) -> land.LandSpecies {
+	return land.LandSpecies {
+		youngest: 0, oldest: 0, ripe: 0, life: 0, id: 1, kinds, weight, low: -2147483648, high: 2147483647, steep, smallest, largest, light: 1000, water: 1000
+		food: 1000, habit: 0
+	}
+}
+
+fn _all() -> [land.LandSpecies] {
+	return [
+		_species(_TUNDRA|_FOREST, 3, 700, 800, 1200), // spruce
+		_species(_TUNDRA|_GRASS|_FOREST, 2, 700, 800, 1200), // pine
+		_species(_FOREST|_GRASS, 3, 600, 800, 1250), // oak
+		_species(_FOREST|_WET|_GRASS, 2, 600, 800, 1200), // birch
+		_species(_WET, 3, 500, 850, 1200), // willow
+		_species(_DESERT|_GRASS|_TUNDRA|_ALPINE, 1, 3000, 600, 1500), // boulder
+		_species(_DESERT|_ALPINE, 2, 3000, 600, 1400), // slab
+	]
+}
+
+// `corners` are the heights at the corners of the cells, `g` the ground as it is drawn. `flags` of a cell: 1 ground, 2 water.
+fn plants(g: view_planet.Orb, corners: [f32], flags: [u8], w: OrbWoods) -> [OrbPlant] {
+	let out: [OrbPlant] = []
+	let species = _all()
+	let n = g.cells
+	let row = n+1
+	let wide = 6.2831855*g.radius/f32(4*n) // of a cell
+	let sea = w.sea>-1.0e8 ? w.sea : f32(-1.0e9)
+	let level = sea>-1.0e8 ? sea : f32(0.0)
+	let radius = min(max(long(g.radius*100.0), 100), 250000000)
+	let shape = globe.GlobeShape { radius, polar: 450 }
+	let air = land.LandAir { seed: w.seed, sea: 0, warm: 600, damp: 550, period: int(max(radius/2, 100)), varies: 320, cools: 45 }
+	let cover = int(min(max(w.cover, 0.0), 1.0)*1000.0+0.5)
+	let far = f32(radius)
+	for face in 0..6 {
+		for y in 0..n {
+			for x in 0..n {
+				let cell = (face*n+y)*n+x
+				let kind = cell<len(flags) ? int(flags[cell]) : 1
+				if kind&2!=0||kind&1==0 { continue }
+				let c = (face*row+y)*row+x
+				let a = corners[c]
+				let b = corners[c+1]
+				let d = corners[c+row]
+				let e = corners[c+row+1]
+				let middle = (a+b+d+e)*0.25
+				if middle<sea+_SHORE { continue }
+				let rise = max(max(a, b), max(d, e))-min(min(a, b), min(d, e))
+				let steep = int(min(rise/wide, 20.0)*1000.0)
+				let way = view_planet.way_to(n, face, f32(x)+0.5, f32(y)+0.5)
+				let spot = globe.GlobePlace { x: long(way.x*far), y: long(way.y*far), z: long(way.z*far) }
+				let key = unchecked(w.place+u64(cell)*u64(0x9e3779b97f4a7c15))
+				let p = globe.plant(shape, air, spot, int((middle-level)*100.0), steep, key, cover, species)
+				if p.species<0 { continue }
+				let up = view_planet.way_to(n, face, f32(x)+f32(p.u)*0.001, f32(y)+f32(p.v)*0.001)
+				let size = w.size*f32(p.size)*0.001*(p.species>=_TREES ? _ROCKS_LARGER : f32(1.0))
+				push(out, OrbPlant { local: up*(g.radius+view_planet.height(g, up)), up, kind: p.species, turn: f32(p.turn)*_TURN, size })
+			}
+		}
+	}
+	return out
+}
+
+test "plants stand on dry ground" {
+	let cells = 4
+	let heights = array(6*25, f32(1.0))
+	let g = view_planet.Orb { cells, k: 1, radius: 20.0, ways: [], heights, normals: [], same: [] }
+	let flags: [u8] = array(6*16, 1)
+	flags[0] = 2
+	let woods = OrbWoods { seed: 5, place: 5, cover: 1.0, size: 0.06, sea: 0.0 }
+	let all = plants(g, heights, flags, woods)
+	assert len(all)>40&&len(all)<96
+	for p in all { assert abs(length(p.local)-21.0)<0.001&&p.kind<7&&p.size>0.0 }
+	assert len(plants(g, heights, flags, OrbWoods { seed: 5, place: 5, cover: 1.0, size: 0.06, sea: 0.9 }))==0
+}

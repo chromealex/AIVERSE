@@ -36,6 +36,8 @@ verify save/rollback/hash parity, collisions, team ownership and native C++
 linkage. See `tests/ecs_projectile_composition_test.cpp`. That test shows
 ballistic flight reuse, NOT a completed full FPS/RTS shooting-system migration.
 
+Rules in Fledge: `engine/fledge/shots.fdg` (penetration, explosions, throws, aim), `feeds.fdg` (magazines, heat, charge, parts); `Ballistics.h` and `WeaponMods.h` are their C++ side.
+
 1. Read `docs/mechanics-packages.md` (section Weapons and ballistics) and the catalog entry. Inspect `genre/Weapons.h` (recoil, spread, projectiles), `genre/Ballistics.h` (traceLayers/resolvePenetration, resolveExplosion, solveLaunch/solveIntercept), `genre/WeaponMods.h` (stepFeed, stepCharge, equipAttachment/resolveStats), `genre/WeaponData.h` and `genre/WeaponPersistence.h` for exact behavior.
 2. One owner per state: if the project's host already owns this state (for example a host in `engine/game` or `engine/actor` that has its own movement, ammo, damage or victory), adapt that owner to these policies instead of running a second copy; never maintain duplicate health, inventory or cooldown state. A host that cannot use the policy yet is debt in `docs/no-genre-split-audit.md`, not a genre rule.
 3. Load scalar JSON through generated readGameplaySettings, then genre/Configured.h adapters. Read narrative definitions with readStory; use stable localization/fact/choice IDs. Keep definitions immutable for a running save.

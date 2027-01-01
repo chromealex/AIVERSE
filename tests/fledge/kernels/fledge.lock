@@ -1,0 +1,49 @@
+# fledge.lock: written by fledge (EXPERIMENTAL, spec/packages.md); do not edit by hand
+version = "1"
+
+[root]
+grid = { spec = "git+https://github.com/chromealex/fledge dir:packages/grid@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "grid" }
+geometry = { spec = "git+https://github.com/chromealex/fledge dir:packages/geometry@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "geometry" }
+graphs = { spec = "git+https://github.com/chromealex/fledge dir:packages/graphs@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "graphs" }
+navigation = { spec = "git+https://github.com/chromealex/fledge dir:packages/navigation@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "navigation" }
+spatial = { spec = "git+https://github.com/chromealex/fledge dir:packages/spatial@ref:7e23e18aa90dd9f0094718d8a5a196d803fc169c", id = "spatial" }
+
+[[package]]
+id = "grid"
+name = "grid"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/grid"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-2e3c180251f4ae90722904cc8e9f7e0299b39525577f954d81f7fc5e7e8d64b2"
+
+[[package]]
+id = "geometry"
+name = "geometry"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/geometry"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-c7417645867b46a2864c425cfe89867e25c378452b9522c2845dd3049d4c1377"
+
+[[package]]
+id = "graphs"
+name = "graphs"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/graphs"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-6ea0f20112e5f9b9532d3feb16079b94019f91b68d0d01f088b41e859087833b"
+
+[[package]]
+id = "navigation"
+name = "navigation"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/navigation"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-f726f6db2ea5c18b71eefa57b5df4958ed2e47c5ea31a2ff52603cb5a10b0486"
+
+[[package]]
+id = "spatial"
+name = "spatial"
+source = "git+https://github.com/chromealex/fledge"
+path = "packages/spatial"
+rev = "7e23e18aa90dd9f0094718d8a5a196d803fc169c"
+hash = "sha256-18427ef9397d92f57d6f556e445f73f40719bf98931b88379a29763f73491b6c"

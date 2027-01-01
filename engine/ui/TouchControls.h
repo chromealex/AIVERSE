@@ -8,9 +8,8 @@
 #include "engine/platform/InputFlow.h"
 #include "engine/platform/Platform.h"
 #include "engine/gameplay/TouchAccessibility.h"
-#include "third_party/imgui/imgui.h"
+#include "engine/render/FlatDraw.h"
 #include <algorithm>
-#include <cfloat>
 #include <cstdlib>
 #include <map>
 #include <string>
@@ -82,9 +81,9 @@ public:
         const lt::TouchFrame frame = lt::updateTouch(layout_, state_, now, dt);
         for (auto it = fingers_.begin(); it != fingers_.end();) {
             Finger& f = it->second;
-            if (const auto t = state_.touches.find(it->first); t != state_.touches.end()) {
-                const auto& owner = t->second;
-                const bool looks = !owner.stick && (owner.owner < 0 || buttons_[size_t(owner.owner)].look);
+            const auto t = std::find_if(state_.touches.begin(), state_.touches.end(), [&](const auto& x) { return x.id == it->first; });
+            if (t != state_.touches.end()) {
+                const bool looks = t->stick < 0 && (t->button < 0 || buttons_[size_t(t->button)].look);
                 if (looks && f.seen) { lookX += f.x - f.lastX; lookY += f.y - f.lastY; }
             }
             f.lastX = f.x; f.lastY = f.y; f.seen = true;
@@ -97,6 +96,7 @@ public:
         if (lookY != 0) flow.addDelta({Device::MouseAxis, 1}, lookY * lookSpeed_);
         const auto& stick = frame.sticks.front();
         stickX_ = stick.x; stickY_ = steerOnly_ ? 0 : stick.y; stickHeld_ = stick.active;
+        stickBaseX_ = stick.centerX; stickBaseY_ = stick.centerY;
         float throttle = 0;
         held_.assign(buttons_.size(), false);
         for (size_t i = 0; i < buttons_.size(); ++i) {
@@ -114,28 +114,27 @@ public:
         fingers_.clear(); state_ = {}; held_.clear();
         stickX_ = stickY_ = 0; stickHeld_ = false;
     }
-    void draw() {
+    void draw(render::FlatDraw& over) {
+        using render::rgba;
         if (!active()) return;
         layout();
-        auto* list = ImGui::GetForegroundDrawList();
-        auto* font = ImGui::GetFont();
         const auto& s = layout_.sticks.front();
-        const ImVec2 base = stickHeld_ && !state_.stickCX.empty() ? ImVec2(state_.stickCX[0], state_.stickCY[0]) : ImVec2(s.centerX, s.centerY);
-        list->AddCircleFilled(base, s.radius, IM_COL32(12, 16, 22, 70), 48);
-        list->AddCircle(base, s.radius, IM_COL32(255, 255, 255, stickHeld_ ? 150 : 90), 48, 2);
-        list->AddCircleFilled({base.x + stickX_ * s.radius, base.y - stickY_ * s.radius}, s.radius * 0.42f, IM_COL32(255, 255, 255, stickHeld_ ? 170 : 90), 32);
+        const float x = stickHeld_ ? stickBaseX_ : s.centerX, y = stickHeld_ ? stickBaseY_ : s.centerY;
+        over.disc(x, y, s.radius, rgba(12, 16, 22, 70), 48);
+        over.circle(x, y, s.radius, rgba(255, 255, 255, stickHeld_ ? 150 : 90), 48, 2);
+        over.disc(x + stickX_ * s.radius, y - stickY_ * s.radius, s.radius * 0.42f, rgba(255, 255, 255, stickHeld_ ? 170 : 90), 32);
         for (size_t i = 0; i < buttons_.size(); ++i) {
             if (buttons_[i].plain) continue;
             const auto& b = layout_.buttons[i];
             const bool on = i < held_.size() && held_[i];
-            list->AddCircleFilled({b.x, b.y}, b.radius, on ? IM_COL32(120, 200, 255, 150) : IM_COL32(12, 16, 22, 110), 32);
-            list->AddCircle({b.x, b.y}, b.radius, IM_COL32(255, 255, 255, on ? 220 : 120), 32, 1.5f);
+            over.disc(b.x, b.y, b.radius, on ? rgba(120, 200, 255, 150) : rgba(12, 16, 22, 110), 32);
+            over.circle(b.x, b.y, b.radius, rgba(255, 255, 255, on ? 220 : 120), 32, 1.5f);
             const std::string& text = buttons_[i].label;
-            float px = std::min(ImGui::GetFontSize(), b.radius * 0.8f);
-            const float width = font->CalcTextSizeA(px, FLT_MAX, 0, text.c_str()).x, room = b.radius * 1.75f;
+            float px = std::min(over.fontSize(), b.radius * 0.8f);
+            const float width = over.textSize(px, text).x, room = b.radius * 1.75f;
             if (width > room) px *= room / width;   // long words in some languages
-            const ImVec2 size = font->CalcTextSizeA(px, FLT_MAX, 0, text.c_str());
-            list->AddText(font, px, {b.x - size.x / 2, b.y - size.y / 2}, IM_COL32(255, 255, 255, 235), text.c_str());
+            const auto size = over.textSize(px, text);
+            over.text(px, b.x - size.x / 2, b.y - size.y / 2, rgba(255, 255, 255, 235), text);
         }
     }
     // Upper edge of the resting stick and left edge of the top button row, for panels that must stay clear of them.
@@ -188,7 +187,7 @@ private:
     lib::gameplay::touch::TouchState state_;
     std::map<int64_t, Finger> fingers_;
     std::vector<bool> held_;
-    float stickX_ = 0, stickY_ = 0;
+    float stickX_ = 0, stickY_ = 0, stickBaseX_ = 0, stickBaseY_ = 0;
     bool stickHeld_ = false;
 };
 

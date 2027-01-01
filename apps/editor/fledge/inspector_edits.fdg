@@ -1,0 +1,311 @@
+// What a control of a project's own inspector may change: Studio sends the name of a control, never a change of its own. A script says
+// which controls there are and may answer with other edits; here they are found, checked and made. The host,
+// apps/studio-native/StudioLuaInspector.h, runs the script and looks at files.
+//
+// A path is "stats.health" or "items[2].count"; the first item is 1. An edit is {"path", "op": set|remove|append, "value"}.
+use game_data as data
+use ops
+
+const _MOST_ITEMS = 4096 // of a list
+const _MOST_SHOWN = 128 // items of a list with controls
+const _MOST_CONTROLS = 384
+const _MOST_EDITS = 128
+const _MOST_STEPS = 32 // of a path
+const _MOST_TEXT = 65536
+let _FIELDS = [
+	"checkbox", "bool", "slider", "number", "int", "text", "multiline", "asset", "enum", "dropdown", "vector2", "vector3", "vector4", "color",
+]
+
+struct _PathStep { name: str, item: int } // `item` from 1, 0 for a name
+
+// The controls that may still be looked at.
+struct _Search { values: data.Node, key, op: str, left: int }
+
+fn _is_path(path: str) -> bool {
+	if path==""||len(path)>192||path[0]=='.'||path[len(path)-1]=='.'||contains(path, "..") { return false }
+	for c in path {
+		let known = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.'||c=='['||c==']'
+		if !known { return false }
+	}
+	return true
+}
+
+// The number at `from` up to "]", 0 if there is none that a list can have.
+fn _item_at(path: str, from: int) -> int {
+	var i = from
+	var out = 0
+	while i<len(path)&&path[i]>='0'&&path[i]<='9' {
+		out = out*10+(path[i]-'0')
+		if out>_MOST_ITEMS { return 0 }
+		i++
+	}
+	return i<len(path)&&path[i]==']' ? out : 0
+}
+
+// No steps for a path that is not one.
+fn _steps(path: str) -> [_PathStep] {
+	let out: [_PathStep] = []
+	if !_is_path(path) { return [] }
+	var i = 0
+	while i<len(path) {
+		let start = i
+		while i<len(path)&&path[i]!='.'&&path[i]!='[' { i++ }
+		if start==i { return [] }
+		push(out, _PathStep { name: path[start..i], item: 0 })
+		while i<len(path)&&path[i]=='[' {
+			let item = _item_at(path, i+1)
+			if item<1 { return [] }
+			push(out, _PathStep { name: "", item: item })
+			while path[i]!=']' { i++ }
+			i++
+		}
+		if i<len(path)&&path[i]!='.' { return [] }
+		i++
+	}
+	return len(out)>_MOST_STEPS ? [] : out
+}
+
+fn _at(values: data.Node, path: str) -> data.Node {
+	let steps = _steps(path)
+	var at = len(steps)>0 ? values : data.nothing()
+	for s in steps { at = s.item>0 ? _item(at, s.item-1) : data.member(at, s.name) }
+	return at
+}
+
+fn _item(at: data.Node, i: int) -> data.Node = at.kind==data.LIST&&i<len(at.items) ? at.items[i] : data.nothing()
+
+// ---- making edits
+
+fn _set(values: data.Node, path: str, value: data.Node) -> ! {
+	let steps = _steps(path)
+	if len(steps)==0 { fail("Invalid property path: "+path) }
+	var at = values
+	for i in 0..len(steps) {
+		let s = steps[i]
+		let last = i+1==len(steps)
+		if s.item>0 {
+			if at.kind!=data.LIST { fail("Property is not an array: "+path) }
+			if s.item>len(at.items) { fail("Array index out of range: "+path) }
+			if last { at.items[s.item-1] = value } else { at = at.items[s.item-1] }
+		} else {
+			if at.kind!=data.OBJECT { fail("Property is not an object: "+path) }
+			if last { data.put(at, s.name, value) } else {
+				if data.member(at, s.name).kind==data.NOTHING { data.put(at, s.name, steps[i+1].item>0 ? data.new_list() : data.new_object()) }
+				at = data.member(at, s.name)
+			}
+		}
+	}
+}
+
+// Where the last step of a path goes from; nothing is made on the way.
+fn _before_last(values: data.Node, steps: [_PathStep], path: str) -> data.Node! {
+	var at = values
+	for i in 0..len(steps) {
+		let s = steps[i]
+		if s.item>0 {
+			if at.kind!=data.LIST||s.item>len(at.items) { fail("Array index out of range: "+path) }
+		} else if at.kind!=data.OBJECT { fail("Expected object: "+path) }
+		if i+1==len(steps) { return at }
+		if s.item==0&&!data.has_name(at, s.name) { fail("Missing property: "+path) }
+		at = s.item>0 ? at.items[s.item-1] : data.member(at, s.name)
+	}
+	fail("Invalid path: "+path)
+}
+
+fn _take_out(at: data.Node, s: _PathStep) {
+	for i in 0..len(at.items) {
+		if s.item>0 ? i==s.item-1 : at.names[i]==s.name {
+			remove(at.items, i)
+			if s.item==0 { remove(at.names, i) }
+			return
+		}
+	}
+}
+
+fn _append(at: data.Node, name, path: str, value: data.Node) -> ! {
+	let list = data.member(at, name)
+	if list.kind!=data.LIST&&list.kind!=data.NOTHING { fail("Expected array: "+path) }
+	if len(list.items)>=_MOST_ITEMS { fail("Array exceeds 4096 entries") }
+	if list.kind==data.LIST { push(list.items, value) } else {
+		let made = data.new_list()
+		push(made.items, value)
+		data.put(at, name, made)
+	}
+}
+
+// {"values", "edits"}: the values of an object after all edits, or an error and none of them.
+fn _edited(q: data.Node) -> data.Node! {
+	let was = data.member(q, "values")
+	let out = was.kind==data.OBJECT ? was : data.new_object()
+	for edit in data.member(q, "edits").items {
+		let path = data.text_in(edit, "path", "")
+		let op = data.text_in(edit, "op", "")
+		if op=="set" {
+			_set(out, path, data.member(edit, "value"))?
+			continue
+		}
+		let steps = _steps(path)
+		let at = _before_last(out, steps, path)?
+		let last = steps[len(steps)-1]
+		if op=="remove" { _take_out(at, last) } else {
+			if last.item>0 { fail("Invalid inspector edit") }
+			_append(at, last.name, path, data.member(edit, "value"))?
+		}
+	}
+	return out
+}
+
+// ---- what a script wants
+
+fn _edit(path, op: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "path", data.text_of(path))
+	data.put(out, "op", data.text_of(op))
+	data.put(out, "value", value)
+	return out
+}
+
+fn _wish(to: data.Node, x: data.Node) -> ! {
+	let path = data.text_in(x, "key", data.text_in(x, "path", ""))
+	let op = data.text_in(x, "op", "set")
+	if !_is_path(path)||op!="set"&&op!="remove"&&op!="append" { fail("Invalid inspector edit") }
+	push(to.items, _edit(path, op, data.member(x, "value")))
+}
+
+// {"answer" of the script, "key"} and "value" if a field got one: the edits.
+fn _wishes(q: data.Node) -> data.Node! {
+	let answer = data.member(q, "answer")
+	let key = data.text_in(q, "key", "")
+	let out = data.new_list()
+	if answer.kind==data.TEXT&&answer.text=="cancel" { return out }
+	if data.has_name(answer, "edits") {
+		let list = data.member(answer, "edits")
+		if list.kind!=data.LIST||len(list.items)>_MOST_EDITS { fail("Invalid inspector edits") }
+		for x in list.items { _wish(out, x)? }
+	} else if data.has_name(answer, "key")||data.has_name(answer, "path") { _wish(out, answer)? } else if data.has_name(q, "value") {
+		if !_is_path(key) { fail("Invalid inspector key") }
+		push(out.items, _edit(key, "set", answer.kind==data.NOTHING ? data.member(q, "value") : answer))
+	}
+	return out
+}
+
+// ---- finding a control
+
+fn _is_on(at: data.Node, key: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _among(s: _Search, list: data.Node, prefix: str) -> data.Node? {
+	for i in 0..len(list.items) {
+		if s.left<=0 { return none }
+		let found = _find(s, _item(list, i), prefix)
+		if found!=none { return found }
+	}
+	return none
+}
+
+fn _find(s: _Search, w: data.Node, prefix: str) -> data.Node? {
+	s.left--
+	if s.left<0||w.kind!=data.OBJECT||_is_on(w, "hidden")||_is_on(w, "readonly") { return none }
+	let kind = data.text_in(w, "kind", "label")
+	let own = data.text_in(w, "key", "")
+	if kind=="button" { return s.op=="action"&&s.key==(own=="" ? data.text_in(w, "label", "") : own) ? w : none }
+	let path = prefix=="" ? own : own=="" ? prefix : prefix+"."+own
+	if kind=="row"||kind=="group"||kind=="foldout" { return _among(s, data.member(w, "children"), path) }
+	if !_is_path(path) { return none }
+	if kind=="array" { return _find_in_list(s, w, path) }
+	return s.op=="set"&&s.key==path&&contains(_FIELDS, kind) ? w : none
+}
+
+fn _find_in_list(s: _Search, w: data.Node, path: str) -> data.Node? {
+	if s.op=="append"&&path==s.key { return w }
+	let list = _at(s.values, path)
+	if list.kind!=data.LIST { return none }
+	for i in 0..min(len(list.items), _MOST_SHOWN) {
+		if s.left<=0 { return none }
+		let item = $"{path}[{i+1}]"
+		if s.op=="remove"&&item==s.key { return w }
+		let found = _find(s, data.member(w, "element"), item)
+		if found!=none { return found }
+	}
+	return none
+}
+
+// ---- what a control gets
+
+fn _number_or(x: data.Node, otherwise: f64) -> f64 = _is_finite(x) ? f64(x.text) : otherwise
+
+fn _is_finite(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)
+
+fn _leaves_project(path: str) -> bool {
+	return contains(path, "\\")||contains(path, ":")||contains(path, "\0")||starts_with(path, "/")||path==".."||starts_with(path, "../")||
+		contains(path, "/../")||ends_with(path, "/..")
+}
+
+fn _check_value(w: data.Node, kind: str, value: data.Node) -> ! {
+	if kind=="asset"&&value.kind==data.TEXT {
+		if _leaves_project(value.text) { fail("Invalid asset path") }
+		if len(value.text)>_MOST_TEXT { fail("Invalid project asset") }
+	}
+	if kind=="bool"||kind=="checkbox" {
+		if value.kind!=data.TRUTH { fail("Expected a boolean") }
+	} else if kind=="int"||kind=="number"||kind=="slider" {
+		let x = _number_or(value, 0.0)
+		let whole = kind!="int"||floor(x)==x
+		let within = kind!="slider"||x>=_number_or(data.member(w, "min"), 0.0)&&x<=_number_or(data.member(w, "max"), 100.0)
+		if !_is_finite(value)||!whole||!within { fail("Invalid inspector number") }
+	} else if starts_with(kind, "vector")||kind=="color" {
+		let n = kind=="vector2" ? 2 : kind=="vector3" ? 3 : 4
+		if value.kind!=data.LIST||len(value.items)!=n { fail("Invalid inspector vector") }
+		for x in value.items {
+			if !_is_finite(x) { fail("Invalid vector field") }
+		}
+	} else if value.kind!=data.TEXT||len(value.text)>_MOST_TEXT { fail("Invalid inspector text") }
+}
+
+// {"controls" of the script, "values" of the first object, "key", "context": {"op", "value"}}: {"edits"} that are known at once, or
+// {"ask": "action"} to run the button, or {"ask": "change", "asset"} to look for that file and then ask the script about the value.
+fn _request(q: data.Node) -> data.Node! {
+	let context = data.member(q, "context")
+	let key = data.text_in(q, "key", "")
+	let op = data.text_in(context, "op", data.has_name(context, "value") ? "set" : "action")
+	let search = _Search { values: data.member(q, "values"), key: key, op: op, left: _MOST_CONTROLS }
+	let w = _among(search, data.member(q, "controls"), "")??data.nothing()
+	if w.kind==data.NOTHING { fail("Inspector control unavailable") }
+	let out = data.new_object()
+	if op=="append"||op=="remove" {
+		let edits = data.new_list()
+		push(edits.items, _edit(key, op, op=="append" ? data.member(w, "default") : data.nothing()))
+		data.put(out, "edits", edits)
+		return out
+	}
+	data.put(out, "ask", data.text_of(op=="action" ? "action" : "change"))
+	if op=="action" { return out }
+	let kind = data.text_in(w, "kind", "")
+	let value = data.member(context, "value")
+	_check_value(w, kind, value)?
+	if kind=="asset"&&value.text!="" { data.put(out, "asset", value) }
+	return out
+}
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] = [_part_of("request", _request), _part_of("wishes", _wishes), _part_of("edited", _edited)]
+
+test "steps of a path" {
+	assert len(_steps("a.b[2].c"))==4
+	assert len(_steps("a[0]"))==0
+	assert len(_steps("a[1]b"))==0
+	assert len(_steps("a[4097]"))==0
+	assert len(_steps("a.[1]"))==0
+	let values = data.new_object()
+	let list = data.new_list()
+	push(list.items, data.text_of("x"))
+	data.put(values, "a", list)
+	assert _at(values, "a[1]").text=="x"
+	assert _at(values, "a[2]").kind==data.NOTHING
+}

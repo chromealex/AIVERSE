@@ -1,4 +1,5 @@
 #pragma once
+#include "engine/fledge/Diplomacy.h"
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -16,23 +17,13 @@ struct AiSocialOption {
     bool eligible{};
 };
 struct AiSocialChoice {bool valid{};std::uint64_t action{};};
+// Fledge reads these in place.
+static_assert(sizeof(AiSocialOption)==32&&offsetof(AiSocialOption,observedTrust)==16&&offsetof(AiSocialOption,eligible)==28);
 inline AiSocialChoice chooseSocialAction(std::uint64_t ownKnowledge,
     std::span<const AiSocialOption> options,std::size_t budget) {
-    if (!budget || budget>4096 || options.size()>budget) return {};
-    std::vector<AiSocialOption> sorted(options.begin(),options.end());
-    std::sort(sorted.begin(),sorted.end(),[](auto a,auto b){return a.id<b.id;});
-    const AiSocialOption* best=nullptr;
-    std::uint64_t previous=0;
-    for (const auto& a:sorted) {
-        if (a.id<=previous || a.observedTrust<0 || a.observedTrust>1000 ||
-            a.minimumTrust<0 || a.minimumTrust>1000 ||
-            a.priority < -1000000 || a.priority > 1000000) return {};
-        previous=a.id;
-        if (!a.eligible || a.observedTrust<a.minimumTrust ||
-            (ownKnowledge&a.requiredTopics)!=a.requiredTopics) continue;
-        if (!best || a.priority>best->priority) best=&a;
-    }
-    return {true,best?best->id:0};
+    const auto best=fledge::chooseAct(ownKnowledge,fledge::memoryOf(options),std::int64_t(std::min<std::size_t>(budget,4097)));
+    if (best==-2) return {};
+    return {true,best<0?0:options[std::size_t(best)].id};
 }
 
 // Multi-party negotiation ranks owner-valued offers, not treaties or wallets.
@@ -42,44 +33,19 @@ struct AiNegotiatingParty {std::uint64_t id{};std::int32_t minimumUtility{};};
 struct AiPartyUtility {std::uint64_t party{};std::int32_t value{};};
 struct AiNegotiationOffer {std::uint64_t id{};std::vector<AiPartyUtility> utilities;};
 struct AiNegotiationChoice {bool valid{};std::uint64_t offer{};std::int64_t minimumSurplus{},totalSurplus{};};
+static_assert(sizeof(AiNegotiatingParty)==16&&offsetof(AiNegotiatingParty,minimumUtility)==8&&sizeof(AiPartyUtility)==16&&offsetof(AiPartyUtility,value)==8);
 inline AiNegotiationChoice chooseNegotiation(std::span<const AiNegotiatingParty> parties,
     std::span<const AiNegotiationOffer> offers,std::size_t budget) {
-    if (parties.size()<2 || parties.size()>32 || !budget || budget>65536 ||
-        offers.size()>1024 || offers.size()>budget/parties.size()) return {};
-    const auto bounded=[](std::int32_t x){return x>=-1000000 && x<=1000000;};
-    std::vector<AiNegotiatingParty> required(parties.begin(),parties.end());
-    std::sort(required.begin(),required.end(),[](auto a,auto b){return a.id<b.id;});
-    std::uint64_t previous=0;
-    for (const auto& p:required) {
-        if (p.id<=previous || !bounded(p.minimumUtility)) return {};
-        previous=p.id;
-    }
-    std::vector<const AiNegotiationOffer*> sorted;
-    sorted.reserve(offers.size());
+    if (parties.size()<2||parties.size()>32||offers.size()>1024) return {};
+    std::vector<std::uint64_t> ids;std::vector<AiPartyUtility> worth;
+    ids.reserve(offers.size());worth.reserve(offers.size()*parties.size());
     for (const auto& offer:offers) {
-        if (!offer.id || offer.utilities.size()!=required.size()) return {};
-        sorted.push_back(&offer);
+        if (offer.utilities.size()!=parties.size()) return {};
+        ids.push_back(offer.id);worth.insert(worth.end(),offer.utilities.begin(),offer.utilities.end());
     }
-    std::sort(sorted.begin(),sorted.end(),[](auto a,auto b){return a->id<b->id;});
-    AiNegotiationChoice out{true,0,0,0};
-    previous=0;
-    for (const auto* offer:sorted) {
-        if (offer->id<=previous) return {};
-        previous=offer->id;
-        auto values=offer->utilities;
-        std::sort(values.begin(),values.end(),[](auto a,auto b){return a.party<b.party;});
-        std::int64_t minimum=2000001,total=0;
-        for (std::size_t i=0;i<required.size();++i) {
-            if (values[i].party!=required[i].id || !bounded(values[i].value)) return {};
-            const auto surplus=std::int64_t(values[i].value)-required[i].minimumUtility;
-            minimum=std::min(minimum,surplus);total+=surplus;
-        }
-        if (minimum<0) continue;
-        if (!out.offer || minimum>out.minimumSurplus ||
-            (minimum==out.minimumSurplus && total>out.totalSurplus))
-            out={true,offer->id,minimum,total};
-    }
-    return out;
+    const auto told=fledge::chooseOffer(fledge::memoryOf(parties),ids,fledge::memoryOf(worth),std::int64_t(std::min<std::size_t>(budget,65537)));
+    if (told.offer==-2) return {};
+    return {true,told.offer<0?0:ids[std::size_t(told.offer)],told.gain,told.sum};
 }
 
 } // namespace nemi::lib

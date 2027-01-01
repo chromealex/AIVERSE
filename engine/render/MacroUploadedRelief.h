@@ -28,43 +28,8 @@ inline bool uploadedMacroHeightCurrent(const gfx::Device& dev,const Image& im,
         info.width==im.width&&info.height==im.height;
 }
 
-// Internal texel decoder for validated channel extents. Both the CPU tile
-// adapter and the ALR2 packet certification compare the same values.
-inline float uploadedMacroHeightTexel(const UploadedMacroHeightGeneration& gen,
-        size_t index,float bound) noexcept {
-    float h=0.f;
-    if(gen.encoding==UploadedMacroHeightEncoding::SignedRG16){
-        const int code=(int(gen.channels[index*2u])<<8)|int(gen.channels[index*2u+1]);
-        h=float(std::clamp(code-32768,-32767,32767))*(bound/32767.f);
-    }else h=(float(gen.channels[index])/255.f*2.f-1.f)*bound;
-    return std::clamp(h,-bound,bound);
-}
-
-// Same physical encoding as macroHeightTexel, not the prequantized solver
-// output. The continuous CPU reference needs a NormalHeightTile shape;
-// flat placeholder normals are intentional: visibility/anchor sampling
-// uses only the signed height, not authored shading normals.
-inline std::shared_ptr<const NormalHeightTile> decodeUploadedMacroHeight(
-        const UploadedMacroHeightGeneration& gen,const MaterialProfile& p) {
-    const bool derived=gen.encoding==UploadedMacroHeightEncoding::SignedRG16;
-    if(!heightReliefProfileEnabled(p)||
-       (gen.encoding!=UploadedMacroHeightEncoding::RedUNorm8&&!derived)||
-       derived==(p.mode==MaterialMode::NormalHeight)||
-       derived!=bool(gen.derivation)||!gen.repeat||gen.nearest!=derived||
-       gen.width<2||gen.height<2||gen.width>maxNormalTileSide||gen.height>maxNormalTileSide||
-       gen.channels.size()!=size_t(gen.width)*gen.height*(derived?2u:1u))return {};
-    if(derived&&(gen.derivation->tileMetresU!=p.tileMetresU||
-       gen.derivation->tileMetresV!=p.tileMetresV||
-       gen.derivation->maxDisplacementMetres!=p.maxDisplacementMetres))return {};
-    NormalHeightTile tile;tile.width=gen.width;tile.height=gen.height;
-    tile.explicitHeight=!derived;
-    const size_t count=size_t(gen.width)*gen.height;
-    tile.heights.resize(count);tile.normals.assign(count,float3{0,0,1});
-    const float bound=p.maxDisplacementMetres;
-    for(size_t i=0;i<count;++i)
-        tile.heights[i]=uploadedMacroHeightTexel(gen,i,bound);
-    return std::make_shared<const NormalHeightTile>(std::move(tile));
-}
+// The heights that were sent to the card, as the CPU reference takes them. All normals point up: rays need only heights.
+std::shared_ptr<const NormalHeightTile> decodeUploadedMacroHeight(const UploadedMacroHeightGeneration& gen,const MaterialProfile& p);
 
 inline bool sameUploadedReliefProfile(const MaterialProfile& a,const MaterialProfile& b)noexcept{
     return a.mode==b.mode&&a.maxDetail==b.maxDetail&&a.tileMetresU==b.tileMetresU&&

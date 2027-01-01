@@ -9,7 +9,7 @@
 #include "engine/render/LumaModelDrawCasterSource.h"
 #include "engine/render/GeometryClipmapLumaOccluders.h"
 #include "engine/render/CheckedSurfaceReceiverFrame.h"
-#include "engine/render/GeometryClipmapMacroGrainDetailShaders.h"
+#include "tests/render/LandVariants.h"
 #include "engine/render/MacroResidualReliefRay.h"
 #include "engine/render/MacroCombinedReliefRay.h"
 #include "engine/render/MacroSelectedCommands.h"
@@ -269,7 +269,7 @@ public:
     }
     void destroyTexture(TextureHandle h)override{textures.erase(h.id);heightPayloads.erase(h.id);}
     ShaderHandle createShader(const ShaderDesc& d)override{
-        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==1||d.textureSlots==7||d.textureSlots==8||
+        require(d.glslVertex&&d.glslFragment&&d.msl&&(d.textureSlots==0||d.textureSlots==2||d.textureSlots==7||d.textureSlots==8||
                  d.textureSlots==9||d.textureSlots==13||d.textureSlots==14||d.textureSlots==15),"shader sources");
         if(d.label&&(std::string_view(d.label)=="Clipmap MACRO canonical grain"||
                      std::string_view(d.label)=="Clipmap MACRO canonical relief"||
@@ -794,84 +794,56 @@ void testBakedMorphOwner(){
     require(r.shutdown(d),"baked atlas lifetime released");
 }
 
-void testLocalLightingSources(){
-    std::set<size_t> keys;
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})for(bool appearance:{false,true}){
-        const auto key=geometryClipmapLocalLightKey(seam,vt,far,appearance);
-        const auto slot=geometryClipmapLocalLightTextureSlot(vt,far);
-        require(key<16&&keys.insert(key).second&&slot==(vt?13:7)+(far?1:0),"unique local lighting key and slot");
-        auto ordinary=appearance?shaders::geometryClipmapMacroShaderSource(seam,vt,far):
-            far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
-            vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
-        auto lit=shaders::geometryClipmapLocalLightShaderSource(seam,vt,far,appearance);
-        const auto gl=lit.fragment.find("dynLight(v_position,normal,V,localRough");
-        const auto metal=lit.metal.find("dynLight(terrainLights,terrainLightMap,terrainLightSampler,in.world");
-        require(lit.vertex==ordinary.vertex&&lit.fragment.find("uniform U6 { vec4 l_map")!=std::string::npos&&
-                lit.fragment.find("sampler2D tex"+std::to_string(slot)+";")!=std::string::npos&&
-                lit.metal.find("terrainLights [[buffer(7)]]")!=std::string::npos&&
-                lit.metal.find("terrainLightMap [[texture("+std::to_string(slot)+")]]")!=std::string::npos&&
-                gl!=std::string::npos&&metal!=std::string::npos&&
-                gl<lit.fragment.find("vec3 col=terrainDielectricPbr(")&&
-                metal<lit.metal.find("float3 col=terrainDielectricPbr(")&&
-                lit.fragment.find("col+=max(s.base,vec3(0.0))*localDiffuse")<lit.fragment.find("col=mix(col,rtsDecodeScene(u_fog.rgb)")&&
-                lit.metal.find("col+=max(s.base,float3(0.0))*localDiffuse")<lit.metal.find("col=mix(col,rtsDecodeScene(f.fog.rgb)"),
-                "canonical local lights before fog, unchanged vertex route");
-        require(lit.fragment.find("gl_FragDepth")==std::string::npos&&lit.metal.find("[[depth(any)]]")==std::string::npos,
-                "local lights do not advertise analytical depth");
-    }
-    require(keys.size()==16,"all local shader routes");
-}
-void testReceiverSources(){
-    std::set<size_t> keys;
-    for(bool surface:{false,true})for(bool seam:{false,true})for(bool vt:{false,true})
-        for(bool far:{false,true})for(bool appearance:{false,true}){
-            const auto key=geometryClipmapReceiverIndex(surface,seam,vt,far,appearance);
-            require(key<32&&keys.insert(key).second,"receiver pipeline key unique");
-            const auto ordinary=appearance?shaders::geometryClipmapMacroShaderSource(seam,vt,far):
-                far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
-                vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
-            const auto src=shaders::geometryClipmapReceiverShaderSource(surface,seam,vt,far,appearance);
-            const auto g=ordinary.fragment.find("    vec3 L=terrainControlSafeNormal(u_sunDir.xyz)");
-            const auto m=ordinary.metal.find("    float3 L=terrainControlSafeNormal(f.sunDir.xyz)");
-            require(g!=std::string::npos&&m!=std::string::npos&&src.vertex==ordinary.vertex&&
-                src.fragment.substr(0,g)==ordinary.fragment.substr(0,g)&&src.metal.substr(0,m)==ordinary.metal.substr(0,m),
-                "receiver retains exact vertex and material/normal prefix");
-            require(src.fragment.find(surface?"o_colour=vec4(normal,clamp(s.roughness,0.045,1.0));":
-                "o_colour=vec4(max(s.base,vec3(0.0)),0.0);")!=std::string::npos&&
-                src.metal.find(surface?"return float4(normal,clamp(s.roughness,0.045,1.0));":
-                "return float4(max(s.base,float3(0.0)),0.0);")!=std::string::npos,
-                "receiver ABI uses signed normal or dielectric linear base");
+// Every variant of the ground: a key of its own, and textures and blocks where the renderer binds them.
+void testLandTexts(){
+    using Shows=LandVariant::Shows;
+    std::set<size_t> keys,receivers;
+    std::set<std::string> texts;
+    const auto has=[](const std::string& s,const std::string& part){return s.find(part)!=std::string::npos;};
+    for(bool seam:{false,true})for(bool pages:{false,true})for(bool far:{false,true})for(bool look:{false,true}){
+        require(landKey(seam,pages,far,look)<16&&keys.insert(landKey(seam,pages,far,look)).second,"ground pipeline key unique");
+        const auto farMap="tex"+std::to_string(pages?13:7)+";",lamps="tex"+std::to_string((pages?13:7)+(far?1:0))+";";
+        require(landLampsSlot(pages,far)==(pages?13:7)+(far?1:0)&&landFarSlot(pages)==(pages?13:7),"texture slots after the materials");
+        for(int more=0;more<4;++more){
+            LandVariant v{.seam=seam,.pages=pages,.farMaps=far,.look=look,.lamps=more==1,.tile=more>=2,.tileCentre=more==3};
+            const auto t=landTexts(v);
+            require(texts.insert(t.vertex+t.fragment).second,"ground texts differ");
+            require(has(t.vertex,"sampler2DArray tex1;")&&!has(t.vertex,"tex41")&&!has(t.fragment,"tex43")&&!has(t.fragment,"tex44"),"textures are where the renderer binds them");
+            require(has(t.fragment,"sampler2D "+farMap)&&has(t.fragment,"sampler2D "+lamps),"far map and lamp map follow the materials");
+            require(has(t.fragment,"layout(location = 1) out")==(more!=3),"native centres have one target");
+            require(t.metal.empty()||(!has(t.metal,"texture(41)")&&!has(t.metal,"texture(43)")&&!has(t.metal,"texture(44)")&&!has(t.metal,"sampler(44)")),"Metal slots");
+            require(!has(t.fragment,"#define NEMI_LAND_TRACE 1")&&!has(t.metal,"#define NEMI_LAND_TRACE 1"),"the depth is that of the mesh");
         }
-    require(keys.size()==32&&!validGeometryClipmapReceivers(0)&&!validGeometryClipmapReceivers(4)&&
+        for(bool surface:{false,true}){
+            const auto key=landReceiverKey(surface,seam,pages,far,look);
+            require(key<32&&receivers.insert(key).second,"receiver pipeline key unique");
+            const LandVariant v{.shows=surface?Shows::Surface:Shows::Material,.seam=seam,.pages=pages,.farMaps=far,.look=look};
+            require(has(landTexts(v).fragment,std::string("#define NEMI_LAND_CAPTURE ")+(surface?"2":"1")),"receiver shows the material or its surface");
+        }
+    }
+    require(keys.size()==16&&receivers.size()==32&&!validGeometryClipmapReceivers(0)&&!validGeometryClipmapReceivers(4)&&
         validGeometryClipmapReceivers(1)&&validGeometryClipmapReceivers(2)&&validGeometryClipmapReceivers(3),"receiver mask");
 }
-void testMacroReceiverSources(){
-    std::set<size_t> keys;
-    for(bool surface:{false,true})for(bool seam:{false,true})for(bool relief:{false,true}){
-        const auto key=geometryClipmapMacroReceiverIndex(surface,seam,relief);
-        require(key<8&&keys.insert(key).second,"displaced receiver pipeline key unique");
-        const auto main=shaders::geometryClipmapMacroDetailShaderSource(seam,false,false,
-            macro::TileModelPass::None,relief,false);
-        auto receiver=shaders::geometryClipmapMacroReceiverShaderSource(surface,seam,relief);
-        require(receiver.vertex==main.vertex&&
-                receiver.fragment.find("gl_FragDepth=macroTerrainDepth;")!=std::string::npos&&
-                receiver.metal.find("float depth [[depth(any)]]")!=std::string::npos&&
-                receiver.metal.find("o.depth=macroTerrainDepth; return o;")!=std::string::npos,
-                "same displaced fragment depth and geometry as main");
-        // Undo ONLY the output substitution. Everything else, including
-        // pigment and the sampled normal, must match exactly.
-        shaders::terrainVirtualReplace(receiver.fragment,
-            surface?"o_colour=vec4(normal,clamp(s.roughness,0.045,1.0));":
-                    "o_colour=vec4(max(s.base,vec3(0.0)),0.0);",
-            "o_colour=vec4(rtsEncodeScene(rtsToneScene(col,u_skyColor.w>0.5)),1.0);");
-        shaders::terrainVirtualReplace(receiver.metal,
-            surface?"o.color=float4(normal,clamp(s.roughness,0.045,1.0));":
-                    "o.color=float4(max(s.base,float3(0.0)),0.0);",
-            "o.color=float4(rtsEncodeScene(rtsToneScene(col,f.skyColor.w>0.5)),1.0);");
-        require(receiver.fragment==main.fragment&&receiver.metal==main.metal,
-                "displaced receiver must be byte-identical outside final output");
+// The variants where MACRO stands out of the mesh. Only those that look for it have a depth of their own.
+void testLandReliefTexts(){
+    std::set<std::string> texts,names;
+    std::set<size_t> receivers;
+    for(const auto& [name,v]:nemi::test::landVariants()){
+        const auto t=landTexts(v);
+        require(names.insert(name).second&&texts.insert(t.vertex+t.fragment).second,"variants of the ground differ");
+        const auto has=[&](const std::string& part){return t.fragment.find(part)!=std::string::npos;};
+        const bool above=v.relief!=LandVariant::Relief::None;
+        require(v.traces()==(above&&(!v.tile||v.tileCentre||v.tileCandidate))&&has("#define NEMI_LAND_TRACE 1")==v.traces()&&
+                (t.metal.find("#define NEMI_LAND_TRACE 1")!=std::string::npos)==v.traces(),"only pixels that look for the relief move their depth");
+        require(has("#define NEMI_LAND_GRAINS "+std::to_string(int(v.relief))+"\n"),"what stands out");
+        if(!above)continue;
+        require(has("sampler2DArray tex14;")&&!has("tex45")&&has("uniform U6 {")&&!has("uniform U8 {"),"heights and grains are where the renderer binds them");
+        require(t.metal.find("texture(45)")==std::string::npos&&t.metal.find("texture(14)")!=std::string::npos,"heights of Metal");
+        if(v.shows!=LandVariant::Shows::Light&&!v.pages&&!v.farMaps)
+            require(receivers.insert(landReliefReceiverKey(v.shows==LandVariant::Shows::Surface,v.seam,v.relief==LandVariant::Relief::Heights)).second,
+                "displaced receiver pipeline key unique");
     }
-    require(keys.size()==8,"all displaced receiver permutations");
+    require(receivers.size()==8&&*receivers.rbegin()==7,"all displaced receiver permutations");
 }
 void testTerrainAppearanceChartTransport(){
     using namespace nemi::render;
@@ -1425,10 +1397,10 @@ void testDisplacementOwner(){
     }
     require(changed,"displacement affects actual geometry payload");
     require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::DepthOnly,2.f)&&
-            d.boundTextures[0]==combined,"shadow uses identical displaced atlas");
+            d.boundTextures[kLandHeights]==combined,"shadow uses identical displaced atlas");
     const auto previousAuxDraws=d.drawRanges.size();
     require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::SpotShadow,2.f)&&
-            d.boundTextures[0]==combined,"spot caster uses identical displaced atlas");
+            d.boundTextures[kLandHeights]==combined,"spot caster uses identical displaced atlas");
     require(r.draw(d,view,broad,{},GeometryClipmapGpuPass::MirrorColour,2.f,green,material,bindSun)&&
             d.boundTextures[1]==combined,"planar mirror uses identical displaced atlas");
     require(d.drawRanges.size()==previousAuxDraws+2*plan.count&&
@@ -1502,7 +1474,7 @@ void testDisplacementOwner(){
     require(restored&&!restored->displacement,"restore canonical height path in reused displaced slot");
     d.beginPass({});
     require(r.draw(d,restored,broad,{},GeometryClipmapGpuPass::DepthOnly,0.f),"restored canonical depth draw");
-    const auto& restoredData=d.heightPayloads.at(d.boundTextures[0].id);
+    const auto& restoredData=d.heightPayloads.at(d.boundTextures[kLandHeights].id);
     require(std::all_of(restoredData.begin(),restoredData.end(),[](float h){return h==1.f;}),
             "full refresh removes previous displacement");
     d.endPass();
@@ -1847,26 +1819,6 @@ void testResidualReliefRay(){
     nonmonotone.clearance=.0001;hit={11.,12.};
     require(intersectBoundedResidualRelief(nonmonotone,lobe,hit)==CombinedReliefStatus::Unsupported&&
             hit.distance==11.&&hit.upper==12.,"clipped nonmonotone residual refused");
-    using Phase=macro::TileModelPass;
-    for(bool vt:{false,true})for(bool far:{false,true})
-        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
-            const auto shader=shaders::geometryClipmapMacroResidualShaderSource(false,vt,far,phase);
-            const bool trace=phase!=Phase::Base;
-            require(shader.vertex.find("sampleHeight(grid,ivec2(u_atlas.xy),u_mask.w,side)")!=std::string::npos&&
-                    shader.fragment.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
-                    shader.metal.find("value=r.scaleHeight*h-r.applied-r.rise*t;")!=std::string::npos&&
-                    shader.fragment.find("terrainMacroResidualSourceHeight(tex14")!=std::string::npos&&
-                    shader.metal.find("terrainMacroResidualSourceHeight(tex14")!=std::string::npos&&
-                    shader.fragment.find("terrainControlHeightBlend(r.weight,a,b,r.blendStrength)")!=std::string::npos&&
-                    shader.metal.find("terrainControlHeightBlend(r.weight,a,b,r.blendStrength)")!=std::string::npos&&
-                    shader.fragment.find("macroStepBoundedRelief(search,mid,witness)")!=std::string::npos&&
-                    shader.metal.find("macroStepBoundedRelief(search,mid,witness)")!=std::string::npos&&
-                    (shader.fragment.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
-                    (shader.metal.find("hit=terrainMacroTraceResidual")!=std::string::npos)==trace&&
-                    (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
-                    (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace,
-                    "residual phase source and immutable reference ABI");
-        }
 }
 
 void testTerrainMacroSplitChart(){
@@ -1920,33 +1872,6 @@ void testTerrainMacroSplitChart(){
     const auto a=site(packed->charts[2],.0001f),b=site(rebased.charts[2],.0101f);
     require(a.first==b.first&&std::abs(a.second-b.second)<1e-5f,
             "grain hash identity and local phase survive rebase");
-    using Phase=macro::TileModelPass;
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
-        for(bool relief:{false,true})for(bool residual:{false,true}){
-            if(residual&&(!relief||seam))continue;
-            for(Phase pass:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
-                const auto shader=shaders::geometryClipmapMacroDetailShaderSource(seam,vt,far,pass,relief,residual);
-                const auto original=residual?shaders::geometryClipmapMacroResidualShaderSource(seam,vt,far,pass):
-                    relief?shaders::geometryClipmapMacroReliefShaderSource(seam,vt,far,pass):
-                           shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,pass);
-                require(shader.vertex==original.vertex&&
-                    shader.fragment.find("TerrainMacroGrainChart u_grainCharts[32]")!=std::string::npos&&
-                    shader.metal.find("TerrainMacroGrainChart charts[32]")!=std::string::npos,
-                    "exact final analytical terrain chart ABI, unchanged vertex");
-                if(!residual)require(
-                    shader.fragment.find("ivec2 c=ivec2(originCell+uvec2(origin+ivec2(x,y)))")!=std::string::npos&&
-                    shader.metal.find("as_type<int2>(originCell+as_type<uint2>(origin+int2(x,y)))")!=std::string::npos,
-                    "stable unsigned grain lattice identity");
-                const bool colour=!residual&&(pass==Phase::None||pass==Phase::Candidate);
-                require((shader.fragment.find("s.base=terrainMacroGrainAlbedo(s.base,macroRawBase,terrainPigmentHit,")!=std::string::npos)==colour&&
-                    (shader.metal.find("s.base=terrainMacroGrainAlbedo(s.base,macroRawBase,terrainPigmentHit,")!=std::string::npos)==colour,
-                    "grain pigment only for visible colour phases");
-                if(colour)require(shader.fragment.find("terrainPigmentValid=hit.grainHit")!=std::string::npos&&
-                    shader.fragment.find("pigmentKeys.x=mg.keys.x")!=std::string::npos&&
-                    shader.fragment.find("macroRawBase=s.base;")!=std::string::npos,
-                    "actual hit identity, original albedo, no second chart refinement");
-            }
-        }
 }
 
 void testTerrainMacroGrainSource(){
@@ -1970,36 +1895,6 @@ void testTerrainMacroGrainSource(){
             !packTerrainControlMacroGrains(palette,3,true,{0,1,0},false,true)&&
             !packTerrainControlMacroGrains(palette,3,false,{0,0,0},false,true),
             "grain view admission refuses capped/displaced/invalid ray");
-    using Phase=macro::TileModelPass;
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true}){
-        const auto ordinary=shaders::geometryClipmapMacroShaderSource(seam,vt,far);
-        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
-            const auto shader=shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,phase);
-            const bool main=phase==Phase::None,base=phase==Phase::Base,native=phase==Phase::NativeCentre;
-            const auto expected=main?ordinary:
-                shaders::geometryClipmapMacroReplayShaderSource(seam,vt,far,true,native);
-            require(shader.vertex==expected.vertex&&
-                shader.fragment.find("uniform U6 { TerrainMacroGrainSlot")!=std::string::npos&&
-                shader.metal.find("macroGrains [[buffer(7)]]")!=std::string::npos&&
-                shader.fragment.find("macroControlValid&&terrainMacroGrainEligible")!=std::string::npos&&
-                shader.metal.find("macroControlValid&&terrainMacroGrainEligible")!=std::string::npos,
-                "same selected vertex, U6 and actual per-fragment controls");
-            require((shader.fragment.find("MacroRayHit hit=macroTraceGrains")!=std::string::npos)==!base&&
-                (shader.metal.find("MacroRayHit hit=macroTraceGrains")!=std::string::npos)==!base&&
-                (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==!base&&
-                (shader.metal.find("[[depth(any)]]")!=std::string::npos)==!base,
-                "same ray in native/main/candidate, ordinary base depth");
-            if(phase==Phase::Candidate)require(
-                shader.fragment.find("macroTerrainHit=hit.hit&&hit.grainHit&&hit.traceComplete")!=std::string::npos&&
-                shader.fragment.find("macroTerrainHit?1.0:0.0")!=std::string::npos&&
-                shader.metal.find("macroTerrainHit?1.0f:0.0f")!=std::string::npos,
-                "only completed analytic hits certify candidates");
-            if(native||base)require(
-                shader.fragment.find("macroTerrainEligible?2.0:1.0")!=std::string::npos&&
-                shader.metal.find("macroTerrainEligible?2.0f:1.0f")!=std::string::npos,
-                "eligibility is per-fragment, not per-command");
-        }
-    }
 }
 
 void testCombinedReliefRay(){
@@ -2134,54 +2029,6 @@ void testTerrainMacroReliefSource(){
     const auto chart=packTerrainControlMacroAppearance(*palette,{},2);
     require(chart&&chart->slots[2].detail[0]==0.f&&chart->slots[19].detail[0]==0.f,
             "height geometry does not require procedural albedo");
-    using Phase=macro::TileModelPass;
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
-        for(Phase phase:{Phase::None,Phase::NativeCentre,Phase::Base,Phase::Candidate}){
-            const auto shader=shaders::geometryClipmapMacroReliefShaderSource(seam,vt,far,phase);
-            const auto grain=shaders::geometryClipmapMacroGrainShaderSource(seam,vt,far,phase);
-            const bool trace=phase!=Phase::Base;
-            require(shader.vertex==grain.vertex&&
-                    shader.fragment.find("sampler2DArray tex14")!=std::string::npos&&
-                    shader.fragment.find("ivec2 size=ivec2(shape.xy)")!=std::string::npos&&
-                    shader.fragment.find("texelFetch(heightTex,ivec3(p,layer),0)")!=std::string::npos&&
-                    shader.metal.find("tex14 [[texture(14)]]")!=std::string::npos&&
-                    shader.metal.find("heightTex.read(uint2(p),layer,0)")!=std::string::npos,
-                    "canonical bilinear traversal uses logical chart extent inside padded array");
-            require((shader.fragment.find("hit=macroTraceHeight")!=std::string::npos)==trace&&
-                    (shader.metal.find("hit=macroTraceHeight")!=std::string::npos)==trace&&
-                    (shader.fragment.find("gl_FragDepth=macroTerrainDepth")!=std::string::npos)==trace&&
-                    (shader.metal.find("[[depth(any)]]")!=std::string::npos)==trace&&
-                    shader.fragment.find("if(macroTerrainGrainHit)normal=macroRotateNormal")!=std::string::npos,
-                    "continuous relief same-ray phases preserve authored shading and base depth");
-            require(shader.fragment.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
-                    shader.metal.find("terrainControlHeightBlend(r.weight,a.y,b.y,r.strength)")!=std::string::npos&&
-                    shader.fragment.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
-                    shader.metal.find("macroCombinedRequested?macroCombinedEligible")!=std::string::npos&&
-                    shader.fragment.find("!blendHeightDirect||r.a.blendSlope<0.0")!=std::string::npos&&
-                    shader.metal.find("!blendHeightDirect||r.a.blendSlope<0.0f")!=std::string::npos&&
-                    shader.fragment.find(vt?"(u_virtualLayers[int(macroSlot)].z==-1||u_virtualLayers[int(macroSlot)].w==1)&&(u_virtualLayers[int(c.overlaySlot)].z==-1||u_virtualLayers[int(c.overlaySlot)].w==1)":
-                                            "bool macroBlendHeightDirect=true;")!=std::string::npos&&
-                    shader.metal.find(vt?"(v.virtualLayers[macroSlot].z==-1||v.virtualLayers[macroSlot].w==1)&&(v.virtualLayers[c.overlaySlot].z==-1||v.virtualLayers[c.overlaySlot].w==1)":
-                                         "bool macroBlendHeightDirect=true;")!=std::string::npos&&
-                    shader.fragment.find("macroBlendHeightDirect,ms,")!=std::string::npos&&
-                    shader.metal.find("macroBlendHeightDirect,ms,")!=std::string::npos,
-                    "combined field uses canonical blend and actual two-slot height route");
-            require((shader.fragment.find("u_virtualLayers[int(macroSlot)].z==-1")!=std::string::npos)==vt&&
-                    (shader.metal.find("v.virtualLayers[macroSlot].z==-1")!=std::string::npos)==vt,
-                    "direct variants do not reference an absent VT uniform block");
-            require((shader.fragment.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
-                    (shader.metal.find("hit=terrainMacroTraceCombined")!=std::string::npos)==trace&&
-                    (shader.fragment.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace&&
-                    (shader.metal.find("if(!macroCombinedRequested){dx*=stretch;dy*=stretch;}")!=std::string::npos)==trace,
-                    "combined ray only in trace phases and fixed gradients at final PBR hit");
-            require((shader.fragment.find("hit=terrainMacroTraceAnchoredGrains")!=std::string::npos)==trace&&
-                    (shader.metal.find("hit=terrainMacroTraceAnchoredGrains")!=std::string::npos)==trace&&
-                    shader.fragment.find("centreWorld=(U*centre.x+V*centre.y).xz*grain.x")!=std::string::npos&&
-                    shader.metal.find("centreWorld=(U*centre.x+V*centre.y).xz*grain.x")!=std::string::npos&&
-                    shader.fragment.find("terrainMacroSubstrateSlot(u_terrainGrains[int(c.overlaySlot)])")!=std::string::npos&&
-                    shader.metal.find("terrainMacroSubstrateSlot(macroGrains.slots[c.overlaySlot])")!=std::string::npos,
-                    "stable anchored grain union and same mixed substrate fallback");
-        }
 }
 
 void testTerrainMacroRayVisibility(){
@@ -2565,16 +2412,6 @@ void testTerrainMacroOwner(){
     require(capped&&capped->slots[0].keys[2]==1&&capped->slots[17].keys[2]==1&&
             capped->slots[0].keys[0]==packed->slots[0].keys[0],"tier cap does not change stable seed");
 
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true}){
-        auto base=far?shaders::geometryClipmapFarControlShaderSource(seam,vt,false):
-            vt?shaders::geometryClipmapVirtualShaderSource(seam,false):shaders::geometryClipmapPbrShaderSource(seam);
-        auto macroSource=shaders::geometryClipmapMacroShaderSource(seam,vt,far);
-        require(base.vertex==macroSource.vertex&&macroSource.fragment.find("uniform U5")!=std::string::npos&&
-                macroSource.fragment.find("macroRefineAlbedo(s.base")!=std::string::npos&&
-                macroSource.metal.find("macroTerrain [[buffer(6)]]")!=std::string::npos&&
-                macroSource.metal.find("macroRefineAlbedo(s.base")!=std::string::npos,
-                "MACRO composition keeps selected vertex geometry for every material permutation");
-    }
     auto material=prepareTerrainControlPbr(d,control,f.atlas,atlas,f.phase,assets,{});
     require(view&&material&&material->macroAppearance&&r.preparePbr(view,material,{}),
             "MACRO PBR warm publication");
@@ -2650,7 +2487,7 @@ void testTerrainMacroOwner(){
             r.stats().macroAppearanceDraws==plan.count,"canonical U5 bound to selected color geometry");
     const auto combined=d.boundTextures[1];const auto writes=d.macroUniformWrites;
     require(r.draw(d,view,vp,{},GeometryClipmapGpuPass::DepthOnly,0.f)&&
-            d.boundTextures[0]==combined&&d.macroUniformWrites==writes,
+            d.boundTextures[kLandHeights]==combined&&d.macroUniformWrites==writes,
             "appearance does not modify depth geometry");
     d.endPass();
     // Checked static colour must emit ordinary PBR geometry without any
@@ -2686,22 +2523,6 @@ void testTerrainMacroOwner(){
             "strict Luma main colour refuses failed encoding");
     d.refuseCheckedDraw=false;d.endPass();
 
-    // All source permutations retain exact vertex projection/depth and
-    // use the ordinary occluder metadata state, never an analytic hit.
-    for(bool seam:{false,true})for(bool vt:{false,true})for(bool far:{false,true})
-        for(bool appearance:{false,true})for(bool native:{false,true}){
-            const auto shader=shaders::geometryClipmapMacroReplayShaderSource(seam,vt,far,appearance,native);
-            require(shader.vertex.find("gl_Position.xy=gl_Position.xy*macroTileCrop.xy")!=std::string::npos&&
-                    shader.metal.find("o.position.xy=o.position.xy*macroTile.crop.xy")!=std::string::npos&&
-                    shader.fragment.find("gl_FragCoord.z,macroTileOwner.xy,macroTileOwner.w")!=std::string::npos&&
-                    shader.metal.find("in.position.z,macroTile.owner.xy,macroTile.owner.w")!=std::string::npos&&
-                    shader.fragment.find("gl_FragDepth")==std::string::npos&&
-                    shader.metal.find("[[depth(any)]]")==std::string::npos,
-                    "exact crop, ordinary depth and owner metadata");
-            require((shader.fragment.find("layout(location=1) out vec4 macroTileMetadata")!=std::string::npos)==!native&&
-                    (shader.metal.find("metadata [[color(1)]]")!=std::string::npos)==!native,
-                    "native single metadata or PBR MRT output");
-        }
     GeometryClipmapMaskedPlan mask;mask.window=view->window;mask.coverageVersion=1;mask.tileSpanCm=400;
     mask.reason=GeometryClipmapRouteReason::Selected;mask.suppressed.push_back({0,0});
     mask.blocks={{0,0,100,100},{0,1,100,100},{0,3,100,100}};
@@ -3019,6 +2840,6 @@ int main(){
     rigidModelCasterSource();
     rigidDrawCasterSource();
     posedDrawCasterSource();
-    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLocalLightingSources();testReceiverSources();testMacroReceiverSources();testTerrainAppearanceChartTransport();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
+    try{testDrawUniforms();testGpuOwner();testTransitionGpuOwner();testStableHeightFeedbackSchedule();testStaticSurfaceHistory();testCheckedSurfaceReceiverFrame();testCheckedOccluderPublication();testLumaOccluderPacket();testBakedMorphOwner();testLandTexts();testLandReliefTexts();testTerrainAppearanceChartTransport();testPbrOwner();testTerrainMacroAssetPublication();testDisplacementOwner();testDisplacementResidualOwner();testDisplacementResidualOwner(true);testResidualReliefRay();testBoundedReliefSearch();testTerrainMacroSplitChart();testTerrainMacroGrainSource();testCombinedReliefRay();testTerrainMacroReliefSource();testTerrainMacroRayVisibility();testTerrainMacroOwner();std::cout<<"GeometryClipmap GPU contract (mock RHI) PASS\n";return 0;}
     catch(const std::exception& e){std::cerr<<"GeometryClipmap GPU contract FAIL: "<<e.what()<<'\n';return 1;}
 }

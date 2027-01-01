@@ -1,0 +1,30 @@
+// Slopes of loose ground that are too steep slide, one move of all cells (engine/world/ground/SoftGround.h, GpuGround.h).
+
+struct Params {
+	size: ivec4 // cells along x and z; the first cell of this dispatch
+	limit: ivec4 // the highest step to a neighbour: straight, and across a corner
+}
+
+@compute(64)
+fn slide(@builtin(global_invocation_id) id: uvec3, height, top, next: [int], params: Params) {
+	let c = int(id.x)+params.size.z
+	let w = params.size.x
+	let d = params.size.y
+	if c>=w*d { return }
+	let x = c%w
+	let z = c/w
+	let own = height[c]
+	var sum = 0
+	for k in 0..9 {
+		let dx = k%3-1
+		let dz = k/3-1
+		if dx==0&&dz==0 { continue }
+		let straight = dx==0||dz==0
+		let up = height[clamp(x+dx, 0, w-1)+w*clamp(z+dz, 0, d-1)]-own
+		let limit = select(params.limit.y, params.limit.x, straight)
+		let share = select(4, 3, straight)
+		sum += (max(up-limit, 0)>>share)-(max(-up-limit, 0)>>share)
+	}
+	next[c] = own+sum
+	top[c] = max(top[c]+min(sum, 0), own+sum)
+}

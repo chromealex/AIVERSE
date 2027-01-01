@@ -1,0 +1,203 @@
+// Where snow is finer than the ground (engine/world/TerraWeaveSnowNestedGrid.h, TerraWeaveSnowRefinement.h): a tile with a grid several times
+// as fine lies next to tiles with the coarse one. On a side without a fine neighbour its corners move to the coarse ones, and triangles without
+// an area are left out, so both tiles have the same edge and nothing gapes.
+//
+// GPU-TWIN: exempt. A tile is cut once when snow on it changes; the triangles are also what things stand on.
+const WEST = 1
+const EAST = 2
+const SOUTH = 4
+const NORTH = 8
+
+const WORLD: long = 100000000 // cm from the middle to where the ground ends
+
+// How many triangles a tile has: `base` and `fine` are corners along a side, `edges` the sides with a fine neighbour, `most` how many times finer
+// it may be. 0 if it cannot be.
+fn count(base, fine, edges, most: int) -> int {
+	if most<2||most>128||base<2||fine<=base||fine>129||(fine-1)%(base-1)!=0||(fine-1)/(base-1)>most||edges<0||edges>15 { return 0 }
+	var coarse = 0
+	for side in 0..4 { coarse += 1-(edges>>side&1) }
+	return 2*(fine-1)*(fine-1)-coarse*(fine-base)
+}
+
+value struct GridTriangle { a, b, c: u32 }
+
+// The triangles to `out`, seen from above against the clock. Gives how many.
+fn triangles(base, fine, edges, most: int, out: [GridTriangle]) -> int {
+	let all = count(base, fine, edges, most)
+	if all==0 { return 0 }
+	let end = fine-1
+	let ratio = end/(base-1)
+	var n = 0
+	for z in 0..end {
+		for x in 0..end {
+			// Only cells at the sides are not two whole triangles.
+			if x>0&&z>0&&x<end-1&&z<end-1 {
+				let a = z*fine+x
+				let c = a+fine+1
+				out[n] = GridTriangle { a, b: c, c: a+1 }
+				out[n+1] = GridTriangle { a, b: c-1, c }
+				n += 2
+				continue
+			}
+			let a = _corner(x, z, end, ratio, edges)
+			let b = _corner(x+1, z, end, ratio, edges)
+			let c = _corner(x+1, z+1, end, ratio, edges)
+			let d = _corner(x, z+1, end, ratio, edges)
+			n = _put(out, n, fine, a, c, b)
+			n = _put(out, n, fine, a, d, c)
+		}
+	}
+	return n
+}
+
+fn _corner(x, z, end, ratio, edges: int) -> int {
+	let still = x==0&&edges&WEST==0||x==end&&edges&EAST==0
+	let row = still ? z/ratio*ratio : z
+	let flat = row==0&&edges&SOUTH==0||row==end&&edges&NORTH==0
+	return row*(end+1)+(flat ? x/ratio*ratio : x)
+}
+
+fn _put(out: [GridTriangle], n, fine, a, b, c: int) -> int {
+	let cross = (b/fine-a/fine)*(c%fine-a%fine)-(b%fine-a%fine)*(c/fine-a/fine)
+	if cross==0 { return n }
+	out[n] = GridTriangle { a, b, c }
+	return n+1
+}
+
+// A tile of the plan with the sides behind which there is another one.
+value struct SnowTile { x, z, edges: int }
+
+value struct SnowRect { west, south, east, north: long }
+
+fn _under(n, d: long) -> long = n/d-(n%d<0 ? 1 : 0)
+
+// The tiles that the rectangles touch, with those in `known`, by x and then z. `metres` is the side of a tile. Two tiles have a common side in
+// the plan if a rectangle touches it. None if there are more than `most`.
+fn mark(known: [SnowTile], rects: [SnowRect], metres, most: int) -> [SnowTile]? {
+	if metres<16||metres>4096||most<1||most>4096 { return none }
+	let side = long(metres)*100
+	let first = -(WORLD/side)
+	let last = _under(WORLD-side, side)
+	let keys: [u64] = [] // x and z from the first one, and the sides
+	for t in known { push(keys, _key(t.x-first, t.z-first)|u64(t.edges)) }
+	var checked = 0
+	for r in rects {
+		if r.west>r.east||r.south>r.north { return none }
+		if r.east< -WORLD||r.north< -WORLD||r.west>WORLD||r.south>WORLD { continue }
+		let west = max(r.west, -WORLD)
+		let south = max(r.south, -WORLD)
+		let east = min(r.east, WORLD)
+		let north = min(r.north, WORLD)
+		let x0 = max(first, _under(west-1, side))
+		let z0 = max(first, _under(south-1, side))
+		let x1 = min(last, _under(east, side))
+		let z1 = min(last, _under(north, side))
+		if x1<x0||z1<z0 { continue }
+		if (x1-x0+1)*(z1-z0+1)>most { return none }
+		for z in z0..z1+1 {
+			for x in x0..x1+1 {
+				var edges = 0
+				if west<=x*side&&x*side<=east { edges |= WEST }
+				if west<=x*side+side&&x*side+side<=east { edges |= EAST }
+				if south<=z*side&&z*side<=north { edges |= SOUTH }
+				if south<=z*side+side&&z*side+side<=north { edges |= NORTH }
+				let key = _key(x-first, z-first)|u64(edges)
+				if len(keys)>0&&keys[len(keys)-1]>>4==key>>4 { keys[len(keys)-1] = keys[len(keys)-1]|key } else { push(keys, key) }
+			}
+		}
+		// Long lists have mostly the same tiles.
+		if len(keys)>checked+65536 {
+			let left = _joined(keys)
+			if left>most { return none }
+			checked = left
+		}
+	}
+	let left = _joined(keys)
+	if left>most { return none }
+	return map(keys, k => SnowTile { x: int(long(k>>34)+first), z: int(long(k>>4&1073741823)+first), edges: int(k&15) })
+}
+
+fn _key(x, z: long) -> u64 = u64(x)<<34|u64(z)<<4
+
+// Sorts the keys and makes one of those of a tile. Gives how many are left.
+fn _joined(keys: [u64]) -> int {
+	sort(keys)
+	var n = 0
+	for i in 0..len(keys) {
+		let k = keys[i]
+		if n>0&&keys[n-1]>>4==k>>4 { keys[n-1] = keys[n-1]|k } else {
+			keys[n] = k
+			n++
+		}
+	}
+	while len(keys)>n { pop(keys) }
+	return n
+}
+
+// Where the tile stands in the plan, or below 0.
+fn find_tile(all: [SnowTile], x, z: long) -> int {
+	var a = 0
+	var b = len(all)
+	while a<b {
+		let m = (a+b)/2
+		if all[m].x<x||all[m].x==x&&all[m].z<z { a = m+1 } else { b = m }
+	}
+	return a<len(all)&&all[a].x==x&&all[a].z==z ? a : -1
+}
+
+// Whether a tile is all in the world.
+fn legal(x, z: long, metres: int) -> bool {
+	return metres>=16&&metres<=4096&&abs(x)<=WORLD&&abs(z)<=WORLD&&_inside(x, z, long(metres)*100)
+}
+
+fn _inside(x, z, side: long) -> bool = x*side>= -WORLD&&x*side<=WORLD-side&&z*side>= -WORLD&&z*side<=WORLD-side
+
+// Both tiles at a side know of it, and all tiles are in the world.
+fn sound(all: [SnowTile], metres: int) -> bool {
+	let side = long(metres)*100
+	for i in 0..len(all) {
+		let t = all[i]
+		if !legal(t.x, t.z, metres)||t.edges<0||t.edges>15 { return false }
+		if i>0&&(all[i-1].x>t.x||all[i-1].x==t.x&&all[i-1].z>=t.z) { return false }
+		if !_both(all, t.edges&WEST, long(t.x)-1, t.z, EAST, side)||!_both(all, t.edges&EAST, long(t.x)+1, t.z, WEST, side) { return false }
+		if !_both(all, t.edges&SOUTH, t.x, long(t.z)-1, NORTH, side)||!_both(all, t.edges&NORTH, t.x, long(t.z)+1, SOUTH, side) { return false }
+	}
+	return true
+}
+
+fn _both(all: [SnowTile], mine: int, x, z: long, other: int, side: long) -> bool {
+	if !_inside(x, z, side) { return true }
+	let i = find_tile(all, x, z)
+	return (mine!=0)==(i>=0&&all[i].edges&other!=0)
+}
+
+test "the edge of a fine tile is the edge of its neighbour" {
+	let out = array(2*16*16, GridTriangle { a: 0, b: 0, c: 0 })
+	for edges in 0..16 {
+		let n = triangles(5, 17, edges, 8, out)
+		assert n==count(5, 17, edges, 8)
+		var area = 0
+		for t in 0..n {
+			let a = int(out[t].a)
+			let b = int(out[t].b)
+			let c = int(out[t].c)
+			let cross = (b/17-a/17)*(c%17-a%17)-(b%17-a%17)*(c/17-a/17)
+			assert cross>0
+			area += cross
+		}
+		assert area==2*16*16
+	}
+	assert count(9, 32, 0, 8)==0
+}
+
+test "tiles of a plan agree about their sides" {
+	let rects = [SnowRect { west: 1550, south: 700, east: 1650, north: 900 }, SnowRect { west: -1, south: -1, east: 1, north: 1 }]
+	if let all = mark([], rects, 16, 4096) {
+		assert len(all)==5&&sound(all, 16)
+		assert all[find_tile(all, 1, 0)].edges==WEST&&all[find_tile(all, -1, -1)].edges==EAST|NORTH
+		if let more = mark(all, [SnowRect { west: 0, south: 5000, east: 1, north: 5001 }], 16, 4096) { assert len(more)==7&&sound(more, 16) } else { assert false }
+		pop(all)
+		assert !sound(all, 16)
+	} else { assert false }
+	assert mark([], [SnowRect { west: -WORLD, south: -WORLD, east: WORLD, north: WORLD }], 16, 4096)==none
+}

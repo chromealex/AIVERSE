@@ -115,13 +115,18 @@ int main() {
         NEMI_TEST_CHECK(o.chunks.size() == (n + kSplatChunkSize - 1) / kSplatChunkSize);
         std::vector<uint8_t> seen(n, 0);
         for (uint32_t k : o.order) { NEMI_TEST_CHECK(k < n && !seen[k]); seen[k] = 1; }
+        const auto importance = [&c](uint32_t i) {   // how much a splat covers: opacity x area of the two largest axes
+            float s[3] = {c.scale[size_t(i) * 3], c.scale[size_t(i) * 3 + 1], c.scale[size_t(i) * 3 + 2]};
+            std::sort(s, s + 3);
+            return c.opacity[i] * s[1] * s[2];
+        };
         for (const SplatChunk& ch : o.chunks)
             for (uint32_t r = ch.first; r < ch.first + ch.count; ++r) {
                 const size_t i = o.order[r];
                 float d2 = 0;
                 for (int a = 0; a < 3; ++a) { const float d = c.position[i * 3 + size_t(a)] - ch.centre[a]; d2 += d * d; }
                 NEMI_TEST_CHECK(std::sqrt(d2) + 3.0f * c.scale[i * 3] <= ch.radius);
-                if (r > ch.first) NEMI_TEST_CHECK(splatImportance(c, o.order[r - 1]) >= splatImportance(c, uint32_t(i)));
+                if (r > ch.first) NEMI_TEST_CHECK(importance(o.order[r - 1]) >= importance(uint32_t(i)));
             }
         const auto rec = packSplatRecordsChunked(c, o);
         const auto sh = packSplatShChunked(c, o);

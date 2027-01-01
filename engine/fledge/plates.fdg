@@ -1,0 +1,156 @@
+// Plates on hinges that answer to shots (engine/mechanics/EcsReactiveTargets.h): struck high they fall back, at the outer edge they spin on their
+// post, below they wobble; they swing with springs and stand up again after a while. And the thing of a stand that is taken and put back.
+//
+// GPU-TWIN: exempt. A few plates a tick; what a hit does depends on the hits before it.
+use real
+
+// The numbers of a plate as they lie in its component; those not named here are whole numbers and belong to the caller.
+const _WIDE = 3
+const _HIGH = 4
+const _BULL = 6 // the middle of the rings above the foot
+const _RING = 7
+const _KNOCK = 8 // the share of the height above which it falls
+const _EDGE = 9 // the share of the half width outside of which it spins
+const _FALLEN = 11
+const _FALL_PUSH = 12
+const _FALL_PULL = 13
+const _RISE = 14
+const _WOBBLE = 15
+const _SPIN = 16
+const _STIFF = 17
+const _DAMP = 18
+const _PITCH = 20
+const _PITCH_RATE = 21
+const _YAW = 22
+const _YAW_RATE = 23
+
+const READY = 0
+const WOBBLES = 1
+const SPINS = 2
+const FALLS = 3
+const LIES = 4
+const RISES = 5
+
+value struct PlateHit {
+	phase: int
+	answer: int // 1 wobble, 2 spin, 3 knocked down
+	points: int
+}
+
+fn _up_to[T: real.Real](a, b: T) -> bool = a<b||a==b
+
+// 10 inside of the first ring and one less for every ring, at least 1.
+fn points[T: real.Real](p: [T], x, y: T) -> int {
+	let zero = real.whole(x, 0)
+	if _up_to(p[_RING], zero) { return 1 }
+	let dy = y-p[_BULL]
+	let ring = real.cut(real.root(x*x+dy*dy)/p[_RING])
+	return int(max(long(1), 10-ring))
+}
+
+// A shot at x across and y up from the foot. Moves the rates of the plate.
+fn hit[T: real.Real](p: [T], phase: int, x, y: T) -> PlateHit {
+	let zero = real.whole(x, 0)
+	let score = points(p, x, y)
+	if _up_to(real.part(p[_WIDE], 2)*p[_EDGE], real.size(x)) {
+		p[_YAW_RATE] = p[_YAW_RATE]+(zero<x ? real.minus(p[_SPIN]) : p[_SPIN]) // turns away from the side that was struck
+		return PlateHit { phase: phase==READY||phase==WOBBLES ? SPINS : phase, answer: 2, points: score }
+	}
+	if _up_to(p[_HIGH]*p[_KNOCK], y) {
+		p[_PITCH_RATE] = real.most(p[_PITCH_RATE], zero)+p[_FALL_PUSH]
+		p[_YAW] = zero
+		p[_YAW_RATE] = zero
+		return PlateHit { phase: FALLS, answer: 3, points: score }
+	}
+	p[_PITCH_RATE] = p[_PITCH_RATE]+p[_WOBBLE]
+	return PlateHit { phase: phase==READY ? WOBBLES : phase, answer: 1, points: score }
+}
+
+// May a shot strike it now? A spinning plate only while it is nearly square to the line.
+fn open[T: real.Real](p: [T], phase: int) -> bool = phase==READY||phase==WOBBLES||phase==SPINS&&real.size(p[_YAW])<real.ratio(p[_YAW], 35, 100)
+
+// One spring; true when it rests.
+fn _swing[T: real.Real](p: [T], at: int, dt: T) -> bool {
+	let settled = real.ratio(dt, 1, 100)
+	p[at+1] = p[at+1]+(real.minus(p[at]*p[_STIFF])-p[at+1]*p[_DAMP])*dt
+	p[at] = p[at]+p[at+1]*dt
+	return real.size(p[at])<settled&&real.size(p[at+1])<real.times(settled, 4)
+}
+
+fn _still[T: real.Real](p: [T], at: int, zero: T) {
+	p[at] = zero
+	p[at+1] = zero
+}
+
+// One tick; the new phase. `lain`: ticks since the phase began, `rest`: how long it lies.
+fn moved[T: real.Real](p: [T], phase: int, lain, rest: long, dt: T) -> int {
+	let zero = real.whole(dt, 0)
+	if phase==WOBBLES {
+		if !_swing(p, _PITCH, dt) { return phase }
+		_still(p, _PITCH, zero)
+		return READY
+	}
+	if phase==SPINS {
+		let square = _swing(p, _YAW, dt)
+		let upright = _swing(p, _PITCH, dt)
+		if !square||!upright { return phase }
+		_still(p, _YAW, zero)
+		_still(p, _PITCH, zero)
+		return READY
+	}
+	if phase==FALLS {
+		p[_PITCH_RATE] = p[_PITCH_RATE]+p[_FALL_PULL]*dt
+		p[_PITCH] = p[_PITCH]+p[_PITCH_RATE]*dt
+		if !_up_to(p[_FALLEN], p[_PITCH]) { return phase }
+		p[_PITCH] = p[_FALLEN]
+		p[_PITCH_RATE] = zero
+		return LIES
+	}
+	if phase==LIES { return lain>=rest ? RISES : phase }
+	if phase==RISES {
+		p[_PITCH] = p[_PITCH]-p[_RISE]*dt
+		if !_up_to(p[_PITCH], zero) { return phase }
+		_still(p, _PITCH, zero)
+		return READY
+	}
+	return phase
+}
+
+// ---- the thing of a stand ----
+
+// place: where the stand is, how near one must be, the corners of its zone.
+fn inside[T: real.Real](place: [T], x, z: T) -> bool = _up_to(place[4], x)&&_up_to(x, place[6])&&_up_to(place[5], z)&&_up_to(z, place[7])
+
+// 0 nothing, 1 taken, 2 put back, 3 gone back by itself as its holder left the zone.
+fn taken[T: real.Real](place: [T], x, z: T, held, use: bool) -> int {
+	if held&&!inside(place, x, z) { return 3 }
+	if !use { return 0 }
+	if held { return 2 }
+	let dx = x-place[0]
+	let dz = z-place[2]
+	return inside(place, x, z)&&_up_to(dx*dx+dz*dz, place[3]*place[3]) ? 1 : 0
+}
+
+// How a shot strays, both ways from -65536 to 65536, out of its number alone: across in the low 32 bits.
+fn stray(shot: long, seed: u64) -> u64 {
+	var x = seed^u64(shot)*u64(0x9e3779b97f4a7c15)
+	x = x^x>>31
+	x = x*u64(0xbf58476d1ce4e5b9)
+	x = x^x>>29
+	x = x*u64(0x94d049bb133111eb)
+	x = x^x>>32
+	return x
+}
+
+test "a high shot knocks the plate down" {
+	let one = real.Fix { raw: 65536 }
+	let p = map(range(0, 25), _ => one)
+	p[_PITCH] = real.Fix { raw: 0 }
+	let h = hit(p, READY, real.Fix { raw: 0 }, one)
+	assert h.answer==3
+	assert h.points==10
+	assert moved(p, h.phase, 0, 5, one)==LIES
+	assert moved(p, LIES, 4, 5, one)==LIES
+	assert moved(p, LIES, 5, 5, one)==RISES
+	assert moved(p, RISES, 0, 5, one)==READY
+}

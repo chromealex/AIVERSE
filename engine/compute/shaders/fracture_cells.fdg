@@ -1,0 +1,57 @@
+// Which piece each point of a grid belongs to and what the pieces look like (engine/destruction/Split.h).
+
+struct Params {
+	info: uvec4 // points along a side, pieces
+	weight: ivec4 // how much each axis counts, 16 for 1
+}
+
+// The piece of a point is that of the nearest site; the grid is in steps of 32.
+@compute(64)
+fn label(@builtin(global_invocation_id) id: uvec3, sites: [ivec4], labels: [u32], params: Params) {
+	let i = id.x
+	let side = params.info.x
+	if i>=side*side*side { return }
+	let p = ivec3(int(i%side), int(i/side%side), int(i/(side*side)))*32+ivec3(16, 16, 16)
+	var best = u32(0)
+	var least = u32(4294967295)
+	for s in 0..int(params.info.y) {
+		let d = (p-sites[s].xyz)*params.weight.xyz/16
+		let far = u32(d.x*d.x)+u32(d.y*d.y)+u32(d.z*d.z)
+		if far<least {
+			least = far
+			best = u32(s)
+		}
+	}
+	labels[i] = best
+}
+
+fn touch(labels, contacts: [u32], own, next, count: u32) {
+	let other = labels[next]
+	if other!=own { atomic_add(contacts[min(own, other)*count+max(own, other)], 1) }
+}
+
+// cells: 8 numbers for a piece: points, the lowest x, y, z, the highest, 1 if it is at the bottom. contacts: how many sides of points two
+// pieces share.
+@compute(64)
+fn measure(@builtin(global_invocation_id) id: uvec3, labels, cells, contacts: [u32], params: Params) {
+	let i = id.x
+	let side = params.info.x
+	let count = params.info.y
+	if i>=side*side*side { return }
+	let x = i%side
+	let y = i/side%side
+	let z = i/(side*side)
+	let own = labels[i]
+	let c = own*8
+	atomic_add(cells[c], 1)
+	atomic_min(cells[c+1], x)
+	atomic_min(cells[c+2], y)
+	atomic_min(cells[c+3], z)
+	atomic_max(cells[c+4], x)
+	atomic_max(cells[c+5], y)
+	atomic_max(cells[c+6], z)
+	if y==0 { atomic_max(cells[c+7], 1) }
+	if x+1<side { touch(labels, contacts, own, i+1, count) }
+	if y+1<side { touch(labels, contacts, own, i+side, count) }
+	if z+1<side { touch(labels, contacts, own, i+side*side, count) }
+}

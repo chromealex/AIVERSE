@@ -1,15 +1,15 @@
 // The game wizard's agent step (WizardAgent.h).
 #include "WizardAgent.h"
 #include "ShellCommand.h"
+#include "apps/editor/fledge/AgentWork.h"
+#include "apps/editor/fledge/EditorOps.h"
 
 #include <algorithm>
 #include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <fstream>
-#include "GameWizardImpl.h"
 
 #if !defined(_WIN32)
 #include <cerrno>
@@ -23,87 +23,44 @@
 extern char** environ;
 #endif
 
-namespace fs = std::filesystem;
-
 namespace nemi::editor {
 
 namespace {
 
-[[maybe_unused]] std::string q(const std::string& s) {
-    std::string o = "'";
-    for (char c : s) { if (c == '\'') o += "'\\''"; else o += c; }
-    return o + "'";
+Json step(const char* name, std::initializer_list<std::pair<const char*, std::string>> with) {
+    Json asked = Json::object();
+    for (const auto& [key, text] : with) asked.set(key, Json::string(text));
+    return fledge::editorStep("agent_cli", name, asked)["result"];
+}
+
+[[maybe_unused]] std::string variable(const char* name) {
+    const char* text = std::getenv(name);
+    return text ? text : "";
 }
 
 // The user's login shell: GUI apps on macOS don't get the PATH where npm / brew put claude and codex.
 [[maybe_unused]] std::string loginShell() {
-    const char* s = std::getenv("SHELL");
-    return s && *s ? s : "/bin/zsh";
+    const auto shell = variable("SHELL");
+    return shell.empty() ? "/bin/zsh" : shell;
 }
 
-// The CLI's absolute path. A GUI app on macOS starts with a short PATH (no npm / brew / ~/.local), so look in PATH,
-// then where installers put claude / codex, then ask the user's shell (login + interactive: .zprofile and .zshrc).
+// The CLI's absolute path: where it usually is, else what the user's shell says (login + interactive: .zprofile and .zshrc).
 std::string findCli(const std::string& name) {
 #if defined(_WIN32)
     return shellRun("where " + name + " >NUL 2>NUL") == 0 ? name : std::string();
 #else
-    std::error_code ec;
-    auto exe = [&](const fs::path& p) { return fs::is_regular_file(p, ec) && ::access(p.c_str(), X_OK) == 0; };
-    if (const char* path = std::getenv("PATH")) {
-        std::string ps = path;
-        size_t a = 0;
-        while (a <= ps.size()) {
-            const size_t b = ps.find(':', a);
-            const std::string d = ps.substr(a, b == std::string::npos ? std::string::npos : b - a);
-            if (!d.empty() && exe(fs::path(d) / name)) return (fs::path(d) / name).string();
-            if (b == std::string::npos) break;
-            a = b + 1;
-        }
+    const auto home = variable("HOME");
+    const auto found = step("found", {{"name", name}, {"path", variable("PATH")}, {"home", home.empty() ? "/" : home}}).str();
+    if (!found.empty()) return found;
+    const auto ask = step("asked", {{"name", name}, {"shell", loginShell()}}).str();
+    std::string said;
+    if (FILE* p = popen(ask.c_str(), "r")) {
+        char part[1024];
+        while (std::fgets(part, sizeof part, p)) said += part;
+        pclose(p);
     }
-    const char* h = std::getenv("HOME");
-    const fs::path home = h ? h : "/";
-    std::vector<fs::path> dirs = {home / ".local/bin", home / ".claude/local", home / ".npm-global/bin", home / ".bun/bin",
-                                  home / ".volta/bin", home / ".yarn/bin", "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"};
-    for (auto it = fs::directory_iterator(home / ".nvm/versions/node", ec); !ec && it != fs::directory_iterator(); it.increment(ec))
-        dirs.push_back(it->path() / "bin");
-    for (auto& d : dirs) if (exe(d / name)) return (d / name).string();
-    // CLIs that come inside the desktop apps: Claude Code in the Claude app's data folder (newest version), Codex in ChatGPT
-    std::vector<fs::path> bundled;
-    if (name == "claude") {
-        std::vector<fs::path> found;
-        for (auto v = fs::directory_iterator(home / "Library/Application Support/Claude/claude-code", ec); !ec && v != fs::directory_iterator(); v.increment(ec)) {
-            std::error_code e2;
-            for (auto h2 = fs::directory_iterator(v->path(), e2); !e2 && h2 != fs::directory_iterator(); h2.increment(e2))
-                found.push_back(h2->path() / "claude.app/Contents/MacOS/claude");
-        }
-        std::sort(found.begin(), found.end());   // version folders: the newest last
-        bundled.insert(bundled.end(), found.rbegin(), found.rend());
-    } else if (name == "codex") {
-        for (const fs::path& app : {fs::path("/Applications/ChatGPT.app"), home / "Applications/ChatGPT.app", fs::path("/Applications/Codex.app")}) {
-            bundled.push_back(app / "Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex");
-            bundled.push_back(app / "Contents/Resources/codex-cli/bin/codex");
-            bundled.push_back(app / "Contents/Resources/codex");
-        }
-    }
-    for (auto& b : bundled) if (exe(b)) return b.string();
-    FILE* p = popen((loginShell() + " -ilc " + q("command -v " + name) + " 2>/dev/null </dev/null").c_str(), "r");
-    std::string out;
-    if (p) { char buf[1024]; while (p && std::fgets(buf, sizeof buf, p)) out += buf; pclose(p); }
-    size_t nl = out.rfind('/');                                   // the last line that is a path
-    if (nl != std::string::npos) {
-        const size_t a = out.rfind('\n', nl) == std::string::npos ? 0 : out.rfind('\n', nl) + 1;
-        std::string path = out.substr(a);
-        while (!path.empty() && (path.back() == '\n' || path.back() == '\r' || path.back() == ' ')) path.pop_back();
-        if (exe(path)) return path;
-    }
-    return {};
+    return step("heard", {{"said", said}}).str();
 #endif
-}
-
-[[maybe_unused]] std::string clip(const std::string& s, size_t n) {
-    std::string o = wiz::utf8Prefix(s, n); // whole UTF-8 characters: agent text is often Cyrillic
-    for (char& c : o) if (c == '\n' || c == '\r') c = ' ';
-    return s.size() > n ? o + "…" : o;
 }
 
 } // namespace
@@ -115,57 +72,6 @@ std::string agentCliPath(const std::string& id) {
 }
 
 bool agentClientCanRun(const std::string& id) { return !agentCliPath(id).empty(); }
-
-std::string wizardAgentTask(const WizardSpec& s, const std::string& dir, const std::string& templ, const std::string& idea) {
-    std::string t;
-    t += "# Задание: игра «" + s.title + "» точно по описанию\n\n";
-    t += "Ты делаешь игру в Nemi через MCP-инструменты nemi (сервер nemimcp). В редакторе уже открыт проект " + dir +
-         " — все правки идут через инструменты и сразу видны в редакторе.\n\n";
-    t += "Мастер «Сделать игру» собрал стартовый проект из шаблона `" + templ + "` (что сделано — WIZARD.md, прочитай через "
-         "game_file_read). Шаблон — только точка старта. Цель: игра должна быть ровно такой, как в описании ниже — 1 в 1: каждый "
-         "юнит, здание, ресурс, фракция, механика, правило, числа, карты, условия победы, сеттинг и названия. Всё лишнее из шаблона "
-         "удали или переделай, всего недостающего добейся.\n\n";
-    t += "## Как работать\n\n"
-         "1. Прочитай справочники: rules_schema (формат правил), script_api (Lua), ui_api (экраны), gen_presets. Посмотри rules_list, "
-         "game_file_read rules.json, WIZARD.md.\n"
-         "2. Составь список всего, что есть в описании, и сверь с проектом.\n"
-         "3. Типы, ресурсы, фракции, техи, победа, экономика — rules_merge / rules_set / rules_delete. Прежде чем писать свой Lua "
-         "для механики, вызови rules_schema без пути и проверь, есть ли готовый блок данных; если есть — настрой его вместо Lua. "
-         "Не знаешь, есть ли в движке готовая возможность, — вызови skill_intent словами из описания; если он пуст, вызови skill_list, "
-         "сам выбери по списку подходящие скиллы (или реши, что их нет) и прочитай их через skill_read. "
-         "Проверь, кем управляет блок: encounters (боссы с фазами и яростью) ведёт только юнитов игроков-монстров (\"monsters\": true) "
-         "и нейтральных крипов (владелец 255) — для босса-противника добавь такого игрока или крипа; фазы юнита, которого нанимает "
-         "сам игрок, делай в Lua. "
-         "Механики, которых нет в блоках данных — Lua: script_write {register: true} + script_check (в симуляции только целые и "
-         "fx(), без float).\n"
-         "4. Карты — map_new / map_generate / entity_place / player_set / map_save {addToGame: true}; уровни мастера — "
-         "maps/wiz_level_*.json (генерируются по `generate`; поменяй пресет, если нужно), обучение — maps/wiz_tutorial.json.\n"
-         "5. Проверяй всё: rules_lint, map_validate, match_run на каждой карте (матч должен заканчиваться), balance_* для баланса.\n"
-         "6. Не ломай то, что сделал мастер, а приведи под новую игру:\n"
-         "   - обучение: scripts/wizard/tutorial_steps.lua — шаги ссылаются на id типов и команды; формат описан в начале "
-         "scripts/wizard/tutorial.lua; тексты шагов — lang/*.json `wiz.tut.<id>`;\n"
-         "   - подсказки: scripts/wizard/hints_config.lua (`wiz.hint.*`);\n"
-         "   - мета: ui/wizard.json (валюты, уровни, награды, улучшения: stat maxHp / damage / speed, resource), "
-         "scripts/wizard/meta_config.lua, ui/shop.json, ui/profile.json;\n"
-         "   - тексты: lang/<язык>.json — имена всех типов (`type.<id>`), ресурсов (`resource.<id>`), карт, `game.name` на всех языках игры (";
-    for (size_t i = 0; i < s.languages.size(); ++i) t += (i ? ", " : "") + s.languages[i];
-    t += ").\n"
-         "7. Меняй только данные игры, никогда код движка.\n"
-         "   Для дальних статических стен и декора рассмотри geometry_proxy_bake (plane/box с запечёнными текстурами), проверь проёмы и косые ракурсы, затем geometry_proxy_lod или instance.proxy. "
-         "   Для тяжёлой геометрии вызови geometry_catalog и geometry_analyze. Сам выбери view.geometry через geometry_policy_set: "
-         "кластеры для крупных статических мешей, occlusion для закрытого окружения; сохраняй instancing для толп. "
-         "HLOD задавай через geometry_scene_set только для статического декора, не юнитов и разрушаемых зданий. "
-         "Проверь близкую/дальнюю камеры, отверстия, тени и целевую платформу; не включай всё без измерений.\n"
-         "8. В конце допиши в WIZARD.md раздел «## Агент: что сделано» (game_file_write): что из описания реализовано, что "
-         "реализовано приближённо и почему, чего нет. Ответь тем же кратким итогом по-русски.\n\n";
-    if (!s.metaIdea.empty())
-        t += "## Пожелания к мете (как дал пользователь)\n\nСделай мету такой: меню, прогрессия, награды, магазин, события — всё из этого "
-             "списка, на основе ui/wizard.json, ui/wizard_meta.lua, ui/screens/*.rml, ui/shop.json, ui/profile.json (экраны — RmlUi + Lua, "
-             "справка ui_api; проверка ui_validate и ui_preview). Чего нет в наборе мастера — добавь своими экранами и Lua.\n\n" + s.metaIdea + "\n\n";
-    t += "## Описание игры (как дал пользователь)\n\n";
-    t += idea.empty() ? std::string("(описания нет — сделай цельную игру на основе шаблона и названия «" + s.title + "»)\n") : idea + "\n";
-    return t;
-}
 
 AgentRun::~AgentRun() {
     if (running_) stop();
@@ -183,17 +89,13 @@ bool AgentRun::start(const std::string& clientId, const std::string& dir, const 
     if (running_) { if (err) *err = "агент уже работает"; return false; }
     if (thread_.joinable()) thread_.join();
     if (stopTimer_.joinable()) stopTimer_.join();
-    const std::string cli = agentCliPath(clientId);
-    if (cli.empty()) { if (err) *err = std::string(clientId == "codex" ? "codex" : "claude") + " не найден: установите CLI или скопируйте задание"; return false; }
-    // the CLI's own folder first in PATH: npm-installed CLIs start through `env node`, which lives next to them
-    const std::string pathPrefix = "PATH=" + q(fs::path(cli).parent_path().string()) + ":\"$PATH\" ";
-    std::string inner;
-    if (clientId == "claude-code")
-        inner = pathPrefix + q(cli) + " -p --output-format stream-json --verbose --allowedTools mcp__nemi --max-turns 400 " + extraArgs + " < " + q(taskFile);
-    else if (clientId == "codex")
-        inner = pathPrefix + q(cli) + " exec --skip-git-repo-check --sandbox read-only --ephemeral --json " + extraArgs + " - < " + q(taskFile);
-    else { if (err) *err = "этот клиент нельзя запустить из редактора: скопируйте задание"; return false; }
-    const std::string cmd = "cd " + q(dir) + " && exec " + q(loginShell()) + " -lc " + q(inner);
+    std::string cmd;
+    try {
+        cmd = step("command", {{"client", clientId}, {"program", agentCliPath(clientId)}, {"dir", dir}, {"task", taskFile}, {"more", extraArgs}, {"shell", loginShell()}}).str();
+    } catch (const std::exception& e) {
+        if (err) *err = e.what();
+        return false;
+    }
     char shell[] = "/bin/sh", option[] = "-c";
     char* argv[] = {shell, option, const_cast<char*>(cmd.c_str()), nullptr};
     int output[2];
@@ -266,47 +168,14 @@ void AgentRun::reader(int output, std::string logFile) {
         if (line.back() != '\n' && !std::feof(p) && line.size() < (1u << 20)) continue;
         lf << line; lf.flush();
         while (!line.empty() && (line.back() == '\n' || line.back() == '\r')) line.pop_back();
-        // Claude Code stream-json: assistant messages (text, tool_use), the final result
-        if (client_ == "claude-code" && !line.empty() && line[0] == '{') {
-            try {
-                Json j = Json::parse(line);
-                const std::string type = j.getStr("type");
-                if (!j.getStr("session_id").empty()) { std::lock_guard<std::mutex> lk(m_); session_ = j.getStr("session_id"); }
-                if (type == "assistant") {
-                    for (auto& c : j["message"]["content"].items()) {
-                        if (c.getStr("type") == "text" && !c.getStr("text").empty()) add(clip(c.getStr("text"), 300));
-                        else if (c.getStr("type") == "tool_use") {
-                            ++tools_;
-                            std::string name = c.getStr("name");
-                            if (name.rfind("mcp__nemi__", 0) == 0) name = name.substr(16);
-                            add("→ " + name + " " + clip(c["input"].dump(0), 120));
-                        }
-                    }
-                } else if (type == "result") {
-                    std::lock_guard<std::mutex> lk(m_);
-                    result_ = j.getStr("result");
-                    if (j.getBool("is_error")) lines_.push_back("ошибка агента: " + clip(result_, 400));
-                }
-            } catch (...) { add(clip(line, 300)); }
-        } else if (client_ == "codex" && !line.empty() && line[0] == '{') {
-            try {
-                const auto event = Json::parse(line);
-                const auto type = event.getStr("type");
-                const auto& item = event["item"];
-                if (type == "item.completed" && item.getStr("type") == "agent_message") {
-                    const auto text = item.getStr("text");
-                    add(clip(text, 300));
-                    std::lock_guard<std::mutex> lock(m_);
-                    result_ = text;
-                } else if (type == "item.started" && item.getStr("type") == "mcp_tool_call") {
-                    ++tools_;
-                    add("→ " + item.getStr("tool"));
-                } else if (type == "error" || type == "turn.failed") {
-                    add("ошибка агента: " + clip(type == "error" ? event.getStr("message") : event["error"].getStr("message"), 400));
-                }
-            } catch (...) { add(clip(line, 300)); }
-        } else if (!line.empty()) {
-            add(clip(line, 300));
+        for (auto& news : fledge::agentSaid(client_, line)) {
+            if (news.kind == fledge::AgentNews::Say || news.kind == fledge::AgentNews::Tool) {
+                tools_ += news.kind == fledge::AgentNews::Tool;
+                add(news.text);
+                continue;
+            }
+            std::lock_guard<std::mutex> lk(m_);
+            (news.kind == fledge::AgentNews::Result ? result_ : session_) = std::move(news.text);
         }
         line.clear();
     }

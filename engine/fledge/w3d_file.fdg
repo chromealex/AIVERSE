@@ -1,0 +1,561 @@
+// Files of the W3D format (Westwood 3D: Generals, Zero Hour and what is near them): pieces in pieces, each with its number and size.
+// model_w3d.fdg makes a model of what is read here. Left out are channels of bits (what is seen when), movements of shapes, trees of
+// boxes, emitters, boxes, passes of materials after the first, and turns around single axes.
+use math
+use model_draft
+
+const SKIN = 0x20000 // of 0xff0000 in `about`
+const HIDDEN = 0x1000
+const BOTH_SIDES = 0x2000
+
+value struct Look {
+	colour: vec3
+	glow: vec3
+	alpha: f32
+}
+
+// How a pass is drawn, as numbers of the format.
+value struct Shader {
+	depth: int // it is written
+	to: int // blending with what is there
+	gradient: int // 0: without light
+	from: int
+	textured: int
+	alpha_test: int
+}
+
+struct Shape {
+	name: str
+	full: str // with that of the object it belongs to
+	about: long
+	places, normals: [vec3] // as in the file
+	uv: [vec2]
+	corners: [long] // 3 of a triangle
+	bones, others: [int]
+	parts: [f32] // of the first bone
+	looks: [Look]
+	shaders: [Shader]
+	pictures: [str]
+	look_of, shader_of, picture_of, colours: [long]
+	stage_uv: [vec2]
+	passes: int
+}
+
+struct Pivot {
+	name: str
+	parent: int // or -1
+	at: vec3
+	turn: vec4
+}
+
+struct Tree {
+	name: str
+	pivots: [Pivot]
+}
+
+struct Member {
+	bone: long
+	name: str
+}
+
+// Which meshes are drawn and where.
+struct Object {
+	tree: str
+	members: [Member]
+}
+
+// Of one pivot, for every frame.
+struct Track {
+	moves, turns: bool
+	at: [vec3]
+	turn: [vec4]
+}
+
+struct Movement {
+	name: str
+	tree: str
+	frames: int
+	rate: f32
+	tracks: {int: Track} // by pivot
+}
+
+struct File {
+	shapes: [Shape]
+	trees: [Tree]
+	movements: [Movement]
+	object: Object?
+}
+
+struct _Reader {
+	path: str
+	data: str
+	warn: fn(str)
+}
+
+// Goes over the pieces from `at` to `end`; `next` puts the piece into `id`, `from` and `size`.
+struct _Walk {
+	at, end: long
+	id: long
+	from: int
+	size: int
+}
+
+fn _walk(from, size: int) -> _Walk {
+	return _Walk { at: from, end: long(from)+size, id: 0, from: 0, size: 0 }
+}
+
+fn _in(w: _Walk) -> _Walk {
+	return _walk(w.from, w.size)
+}
+
+fn _next(r: _Reader, w: _Walk) -> bool! {
+	if w.at>=w.end { return false }
+	if w.end-w.at<8 { fail($"{r.path}: truncated chunk header at offset {w.at}") }
+	let at = int(w.at)
+	w.id = _u32(r, at)
+	let size = _u32(r, at+4)&0x7fffffff
+	if size>w.end-w.at-8 {
+		fail($"{r.path}: chunk 0x{_hex(w.id)} at offset {at} runs past the end of its parent (truncated file?)")
+	}
+	w.from = at+8
+	w.size = int(size)
+	w.at += 8+size
+	return true
+}
+
+fn _hex(v: long) -> str {
+	let digit = "0123456789ABCDEF"
+	let last = int(v%16)
+	return (v>=16 ? _hex(v/16) : "")+digit[last..last+1]
+}
+
+fn _need(r: _Reader, w: _Walk, bytes: long, what: str) -> ! {
+	if bytes>w.size { fail($"{r.path}: {what} chunk is too short ({w.size} bytes)") }
+}
+
+fn _u16(r: _Reader, at: int) -> int {
+	return r.data[at]|r.data[at+1]<<8
+}
+
+fn _u32(r: _Reader, at: int) -> long {
+	return long(_u16(r, at))|long(_u16(r, at+2))<<16
+}
+
+fn _f32(r: _Reader, at: int) -> f32 {
+	let v = model_draft.f32_from(_u32(r, at))
+	return model_draft.finite(v) ? v : 0.0
+}
+
+fn _vec3(r: _Reader, at: int) -> vec3 {
+	let x: f32 = _f32(r, at)
+	let y: f32 = _f32(r, at+4)
+	let z: f32 = _f32(r, at+8)
+	return vec3(x, y, z)
+}
+
+fn _uv(r: _Reader, at: int) -> vec2 {
+	let u: f32 = _f32(r, at)
+	let v: f32 = _f32(r, at+4)
+	return vec2(u, 1.0-v)
+}
+
+fn _turn(r: _Reader, at: int) -> vec4 {
+	let v = _vec3(r, at)
+	let w: f32 = _f32(r, at+12)
+	return vec4(v, w)
+}
+
+// Text up to a zero byte, at most `most`.
+fn _name(r: _Reader, at, most: int) -> str {
+	var end = at
+	while end<at+most&&r.data[end]!=0 { end++ }
+	return r.data[at..end]
+}
+
+fn _vectors(r: _Reader, w: _Walk) -> [vec3] {
+	return map(range(0, w.size/12), i => _vec3(r, w.from+i*12))
+}
+
+fn _uvs(r: _Reader, w: _Walk) -> [vec2] {
+	return map(range(0, w.size/8), i => _uv(r, w.from+i*8))
+}
+
+fn _numbers(r: _Reader, w: _Walk) -> [long] {
+	return map(range(0, w.size/4), i => _u32(r, w.from+i*4))
+}
+
+// All of a file. A file beside the model gives only trees and movements.
+fn read(path, data: str, model: bool, warn: fn(str)) -> File! {
+	let r = _Reader { path, data, warn }
+	let f = File { shapes: [], trees: [], movements: [], object: none }
+	let w = _walk(0, len(data))
+	while _next(r, w)? {
+		if w.id==0x0 {
+			if model { push(f.shapes, _shape(r, _in(w))?) }
+		} else if w.id==0x100 {
+			push(f.trees, _tree(r, _in(w))?)
+		} else if w.id==0x200 {
+			push(f.movements, _movement(r, _in(w))?)
+		} else if w.id==0x280 {
+			push(f.movements, _packed_movement(r, _in(w))?)
+		} else if w.id==0x700 {
+			if model { f.object = _object(r, _in(w))? }
+		} else if w.id==0x300 {
+			if model&&f.object==none { f.object = _old_object(r, _in(w))? }
+		}
+	}
+	if model&&len(data)>=8&&len(f.shapes)==0&&len(f.trees)==0&&len(f.movements)==0&&f.object==none {
+		fail($"{path}: no W3D chunks found (not a .w3d file?)")
+	}
+	return f
+}
+
+// Meshes
+
+fn _shape(r: _Reader, w: _Walk) -> Shape! {
+	let s = Shape { name: "", full: "", about: 0, places: [], normals: [], uv: [], corners: [], bones: [], others: [], parts: [], looks: [], shaders: [],
+		pictures: [], look_of: [], shader_of: [], picture_of: [], colours: [], stage_uv: [], passes: 0 }
+	var known = false
+	while _next(r, w)? {
+		if w.id==0x1f {
+			_need(r, w, 116, "MESH_HEADER3")?
+			s.about = _u32(r, w.from+4)
+			s.name = _name(r, w.from+8, 16)
+			let object = _name(r, w.from+24, 16)
+			s.full = object=="" ? s.name : object+"."+s.name
+			known = true
+		} else if w.id==0x2 {
+			s.places = _vectors(r, w)
+		} else if w.id==0x3 {
+			s.normals = _vectors(r, w)
+		} else if w.id==0x5 {
+			s.uv = _uvs(r, w)
+		} else if w.id==0x20 {
+			s.corners = []
+			for i in 0..w.size/32*3 { push(s.corners, _u32(r, w.from+i/3*32+i%3*4)) }
+		} else if w.id==0xe {
+			_influences(r, w, s)
+		} else if w.id==0x2a {
+			_looks(r, _in(w), s)?
+		} else if w.id==0x29 {
+			s.shaders = map(range(0, w.size/16), i => _shader(r, w.from+i*16))
+		} else if w.id==0x30 {
+			_pictures(r, _in(w), s)?
+		} else if w.id==0x38 {
+			s.passes++
+			if s.passes==1 { _pass(r, _in(w), s)? }
+		}
+	}
+	if !known { fail($"{r.path}: mesh without MESH_HEADER3 (pre-3.0 W3D files are not supported)") }
+	let count = len(s.places)
+	for i in s.corners {
+		if i>=count { fail($"{r.path}: mesh '{s.full}': triangle vertex index {i} out of range ({count} vertices)") }
+	}
+	return s
+}
+
+fn _influences(r: _Reader, w: _Walk, s: Shape) {
+	s.bones = []
+	s.others = []
+	s.parts = []
+	for i in 0..w.size/8 {
+		let at = w.from+i*8
+		push(s.bones, _u16(r, at))
+		push(s.others, _u16(r, at+2))
+		// Later games have hundredths here, Generals has zeros.
+		let a = _u16(r, at+4)
+		let b = _u16(r, at+6)
+		push(s.parts, b>0 ? f32(a)/f32(a+b) : 1.0)
+	}
+}
+
+fn _light(r: _Reader, at: int) -> vec3 {
+	let x: f32 = model_draft.light(f32(r.data[at])/255.0)
+	let y: f32 = model_draft.light(f32(r.data[at+1])/255.0)
+	let z: f32 = model_draft.light(f32(r.data[at+2])/255.0)
+	return vec3(x, y, z)
+}
+
+fn plain() -> Look {
+	return Look { colour: vec3(1.0), glow: vec3(0.0), alpha: 1.0 }
+}
+
+fn _looks(r: _Reader, w: _Walk, s: Shape) -> ! {
+	while _next(r, w)? {
+		if w.id!=0x2b { continue }
+		var look = plain()
+		let about = _in(w)
+		while _next(r, about)? {
+			if about.id!=0x2d { continue }
+			_need(r, about, 32, "VERTEX_MATERIAL_INFO")?
+			look = Look { colour: _light(r, about.from+8), glow: _light(r, about.from+16), alpha: min(max(_f32(r, about.from+24), 0.0), 1.0) }
+		}
+		push(s.looks, look)
+	}
+}
+
+fn _shader(r: _Reader, at: int) -> Shader {
+	let s = r.data
+	return Shader { depth: s[at+1], to: s[at+3], gradient: s[at+5], from: s[at+7], textured: s[at+8], alpha_test: s[at+12] }
+}
+
+fn _pictures(r: _Reader, w: _Walk, s: Shape) -> ! {
+	while _next(r, w)? {
+		if w.id!=0x31 { continue }
+		var name = ""
+		let about = _in(w)
+		while _next(r, about)? {
+			if about.id==0x32 { name = _name(r, about.from, about.size) }
+		}
+		push(s.pictures, name)
+	}
+}
+
+fn _pass(r: _Reader, w: _Walk, s: Shape) -> ! {
+	while _next(r, w)? {
+		if w.id==0x39 {
+			s.look_of = _numbers(r, w)
+		} else if w.id==0x3a {
+			s.shader_of = _numbers(r, w)
+		} else if w.id==0x3b {
+			s.colours = _numbers(r, w)
+		} else if w.id==0x48&&len(s.picture_of)==0&&len(s.stage_uv)==0 { // the first stage only
+			let stage = _in(w)
+			while _next(r, stage)? {
+				if stage.id==0x49 { s.picture_of = _numbers(r, stage) }
+				if stage.id==0x4a { s.stage_uv = _uvs(r, stage) }
+			}
+		}
+	}
+}
+
+// Trees of pivots and what is on them
+
+fn _tree(r: _Reader, w: _Walk) -> Tree! {
+	let t = Tree { name: "", pivots: [] }
+	while _next(r, w)? {
+		if w.id==0x101 {
+			_need(r, w, 36, "HIERARCHY_HEADER")?
+			t.name = _name(r, w.from+4, 16)
+		} else if w.id==0x102 {
+			t.pivots = map(range(0, w.size/60), i => _pivot(r, w.from+i*60))
+		}
+	}
+	for i in 0..len(t.pivots) {
+		let p = t.pivots[i]
+		if p.parent!=-1&&(p.parent<0||p.parent>=i) {
+			let parent = long(p.parent)&0xffffffff
+			fail($"{r.path}: hierarchy '{t.name}': pivot {i} ('{p.name}') has parent {parent} (must come before it)")
+		}
+	}
+	return t
+}
+
+fn _pivot(r: _Reader, at: int) -> Pivot {
+	let parent = _u32(r, at+16)
+	return Pivot { name: _name(r, at, 16), parent: unchecked(int(parent)), at: _vec3(r, at+20), turn: model_draft.unit_turn(_turn(r, at+44)) }
+}
+
+fn _object(r: _Reader, w: _Walk) -> Object! {
+	let o = Object { tree: "", members: [] }
+	let more: [Member] = []
+	while _next(r, w)? {
+		if w.id==0x701 {
+			_need(r, w, 40, "HLOD_HEADER")?
+			o.tree = _name(r, w.from+24, 16)
+		} else if w.id==0x702||w.id==0x705 {
+			let members: [Member] = []
+			let list = _in(w)
+			while _next(r, list)? {
+				if list.id!=0x704 { continue }
+				_need(r, list, 36, "HLOD_SUB_OBJECT")?
+				push(members, Member { bone: _u32(r, list.from), name: _name(r, list.from+4, 32) })
+			}
+			if w.id==0x702 { o.members = members } else { for m in members { push(more, m) } } // the last one has the most detail
+		}
+	}
+	for m in more { push(o.members, m) }
+	return o
+}
+
+fn _old_object(r: _Reader, w: _Walk) -> Object! {
+	let o = Object { tree: "", members: [] }
+	var name = ""
+	while _next(r, w)? {
+		if w.id==0x301 {
+			_need(r, w, 38, "HMODEL_HEADER")?
+			name = _name(r, w.from+4, 16)
+			o.tree = _name(r, w.from+20, 16)
+		} else if w.id==0x302||w.id==0x304 {
+			_need(r, w, 18, "HMODEL_NODE")?
+			push(o.members, Member { bone: _u16(r, w.from+16), name: name+"."+_name(r, w.from, 16) })
+		}
+	}
+	return o
+}
+
+// Movements
+
+// What a channel moves: 0 to 2 along an axis, 3 a turn, -1 what is left out.
+fn _kind(r: _Reader, m: Movement, flags: int) -> int {
+	if flags==0||flags==7||flags==11 { return 0 }
+	if flags==1||flags==8||flags==12 { return 1 }
+	if flags==2||flags==9||flags==13 { return 2 }
+	if flags==6||flags==10||flags==14 { return 3 }
+	let warn = r.warn
+	warn($"animation '{m.name}': Euler rotation channels are ignored")
+	return -1
+}
+
+fn _track(m: Movement, pivot: int) -> Track {
+	if !has(m.tracks, pivot) {
+		m.tracks[pivot] = Track { moves: false, turns: false, at: array(m.frames, vec3(0.0)), turn: array(m.frames, model_draft.no_turn()) }
+	}
+	return m.tracks[pivot]
+}
+
+fn _store(t: Track, kind, frame: int, v: vec4) {
+	if kind==3 {
+		t.turns = true
+		t.turn[frame] = model_draft.unit_turn(v)
+		return
+	}
+	t.moves = true
+	if kind==0 { t.at[frame].x = v.x } else if kind==1 { t.at[frame].y = v.x } else { t.at[frame].z = v.x }
+}
+
+// One number or the four of a turn.
+fn _value(r: _Reader, at, kind: int) -> vec4 {
+	if kind==3 { return _turn(r, at) }
+	let x: f32 = _f32(r, at)
+	return vec4(x, 0.0, 0.0, 1.0)
+}
+
+fn _head(r: _Reader, w: _Walk, m: Movement, what: str) -> ! {
+	_need(r, w, 44, what)?
+	m.name = _name(r, w.from+4, 16)
+	m.tree = _name(r, w.from+20, 16)
+	m.frames = int(min(_u32(r, w.from+36), 100000))
+}
+
+fn _movement(r: _Reader, w: _Walk) -> Movement! {
+	let m = Movement { name: "", tree: "", frames: 0, rate: 30.0, tracks: {} }
+	var known = false
+	while _next(r, w)? {
+		if w.id==0x201 {
+			_head(r, w, m, "ANIMATION_HEADER")?
+			m.rate = f32(max(_u32(r, w.from+40), 1))
+			known = true
+		} else if w.id==0x202&&known {
+			_need(r, w, 12, "ANIMATION_CHANNEL")?
+			let first = _u16(r, w.from)
+			let last = _u16(r, w.from+2)
+			let size = _u16(r, w.from+4)
+			let kind = _kind(r, m, _u16(r, w.from+6))
+			if kind<0||size!=(kind==3 ? 4 : 1)||last<first { continue }
+			_need(r, w, 12+long(last-first+1)*size*4, "ANIMATION_CHANNEL")?
+			let t = _track(m, _u16(r, w.from+8))
+			for f in 0..m.frames {
+				_store(t, kind, f, f>=first&&f<=last ? _value(r, w.from+12+(f-first)*size*4, kind) : vec4(0.0, 0.0, 0.0, 1.0))
+			}
+		}
+	}
+	if !known { fail($"{r.path}: animation without ANIMATION_HEADER") }
+	return m
+}
+
+fn _packed_movement(r: _Reader, w: _Walk) -> Movement! {
+	let m = Movement { name: "", tree: "", frames: 0, rate: 30.0, tracks: {} }
+	var flavour = -1
+	while _next(r, w)? {
+		if w.id==0x281 {
+			_head(r, w, m, "COMPRESSED_ANIMATION_HEADER")?
+			m.rate = f32(max(_u16(r, w.from+40), 1))
+			flavour = _u16(r, w.from+42)
+			if flavour>1 {
+				let warn = r.warn
+				warn($"animation '{m.name}': unknown compression flavor {flavour}; skipped")
+			}
+		} else if w.id==0x282&&flavour==0 {
+			_timed(r, w, m)?
+		} else if w.id==0x282&&flavour==1 {
+			_differences(r, w, m)?
+		}
+	}
+	if flavour<0 { fail($"{r.path}: compressed animation without header") }
+	return m
+}
+
+// Keys: a frame, with the highest bit if nothing goes over to it, and the value.
+fn _timed(r: _Reader, w: _Walk, m: Movement) -> ! {
+	_need(r, w, 8, "COMPRESSED_ANIMATION_CHANNEL")?
+	let count = _u32(r, w.from)
+	let size = r.data[w.from+6]
+	let kind = _kind(r, m, r.data[w.from+7])
+	if kind<0||size!=(kind==3 ? 4 : 1)||count==0 { return }
+	let bytes = (size+1)*4
+	_need(r, w, 8+count*bytes, "COMPRESSED_ANIMATION_CHANNEL")?
+	let t = _track(m, _u16(r, w.from+4))
+	var at = w.from+8
+	let last = at+(int(count)-1)*bytes
+	for f in 0..m.frames {
+		while at<last&&_u32(r, at+bytes)&0x7fffffff<=f { at += bytes }
+		var v = _value(r, at+4, kind)
+		if at<last {
+			let from = _u32(r, at)&0x7fffffff
+			let next = _u32(r, at+bytes)
+			let to = next&0x7fffffff
+			if next==to&&to>from&&f>from {
+				let part = f32(f-from)/f32(to-from)
+				let b = _value(r, at+bytes+4, kind)
+				if kind==3 { v = model_draft.between(v, b, part) } else { v.x += (b.x-v.x)*part }
+			}
+		}
+		_store(t, kind, f, v)
+	}
+}
+
+// The step of a difference, by the first byte of its 9.
+fn _steps() -> [f32] {
+	let out: [f32] = [0.00000001, 0.0000001, 0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0]
+	for i in 0..240 {
+		let angle: f32 = f32(i)/240.0*1.5707963
+		let s = f32(math.sin(f64(angle))) // the sine of f32 has other last bits in other C libraries
+		push(out, 1.0-s)
+	}
+	return out
+}
+
+// The first value, then for 16 frames and each number 9 bytes: which step, and 16 differences of 4 bits.
+fn _differences(r: _Reader, w: _Walk, m: Movement) -> ! {
+	_need(r, w, 12, "COMPRESSED_ANIMATION_CHANNEL")?
+	let frames = _u32(r, w.from)
+	let size = r.data[w.from+6]
+	let kind = _kind(r, m, r.data[w.from+7])
+	let scale = _f32(r, w.from+8)
+	if kind<0||size!=(kind==3 ? 4 : 1)||frames==0 { return }
+	_need(r, w, 12+size*4+(frames+14)/16*9*size, "COMPRESSED_ANIMATION_CHANNEL")?
+	let steps = _steps()
+	let t = _track(m, _u16(r, w.from+4))
+	let now: [f32] = []
+	for k in 0..size { push(now, _f32(r, w.from+12+k*4)) }
+	let packets = w.from+12+size*4
+	for f in 0..m.frames {
+		if f>0&&f<frames {
+			let i = (f-1)%16
+			for k in 0..size {
+				let packet = packets+((f-1)/16*size+k)*9
+				let bits = r.data[packet+1+i/2]>>(i%2*4)&15
+				now[k] += f32(bits>=8 ? bits-16 : bits)*steps[r.data[packet]]*scale
+			}
+		}
+		let x: f32 = now[0]
+		var v = vec4(x, 0.0, 0.0, 1.0)
+		if size==4 {
+			v.y = now[1]
+			v.z = now[2]
+			v.w = now[3]
+		}
+		_store(t, kind, f, v)
+	}
+}

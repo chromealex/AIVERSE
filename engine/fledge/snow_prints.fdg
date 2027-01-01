@@ -1,0 +1,310 @@
+// What presses on snow in a world of entities, and the tracks it leaves (engine/physis/PhysisSnowContacts.h, PhysisSnowContactIntegration.h,
+// PhysisSnowContactFootprint.h). The rules are in snow_tracks.fdg. Whoever owns the columns, a flat map (nature_prints.fdg) or a planet
+// (game/planet_snow_world.fdg), says what lies on a column and takes back how high it is after a tick.
+use archive
+use ecs
+use ecs_world
+use snow_tracks as tracks
+use snow_volume
+use world_saves as saves
+
+const PLANE = 0
+const PLANET = 1
+const MOST_LOADS = 4096
+
+// A part of a column: its place along both sides.
+value struct Site {
+	column: ecs.Entity
+	u, v: int
+}
+
+// A foot, a wheel or a body on one part of a column, as whoever moves it saw it at the end of a tick.
+value struct Load {
+	site: Site
+	tick: u64
+	force: u64 // mN
+	area: u64 // cm^2
+	on: bool
+}
+
+// Snow on a column: area in cm^2, volumes in 1/65536 m on a cm^2, depth of new snow in 1/65536 m.
+value struct Lies {
+	area, bulk, least, fresh: long
+	awake: bool // else it keeps its tracks and takes no load
+}
+
+struct Prints {
+	w: ecs_world.World
+	load: ecs_world.Pool[Load]
+	there: bool
+	rules: [u32]
+	kind: int // PLANE or PLANET
+	tick: u64
+	tracks: [u32]
+	rests: [long]
+}
+
+// Which column became lower.
+value struct Sunk {
+	column: ecs.Entity
+	area, bulk: long
+}
+
+fn prints(w: ecs_world.World) -> Prints = Prints { w, load: ecs_world.member(w), there: false, rules: usual_rules(), kind: PLANE, tick: 0, tracks: [], rests: [] }
+
+fn usual_rules() -> [u32] = [64, 5000, 120000, 150, 250, 1000, 60]
+fn nowhere() -> Site = Site { column: ecs.nobody(), u: 0, v: 0 }
+fn no_load() -> Load = Load { site: nowhere(), tick: 0, force: 0, area: 0, on: false }
+
+fn begin(p: Prints, rules: [u32], kind: int) {
+	p.there = true
+	p.rules = rules[..]
+	p.kind = kind
+	p.tick = 0
+	p.tracks = []
+	p.rests = []
+}
+
+fn packed(e: ecs.Entity) -> long = unchecked(long(e.gen)<<32|long(e.index)&4294967295)
+fn entity_of(n: long) -> ecs.Entity = unchecked(ecs.Entity { index: int(n), gen: int(n>>32) })
+fn place(s: Site) -> long = long(s.v)<<16|long(s.u)
+
+fn sound(p: Prints) -> bool {
+	return (p.kind==PLANE||p.kind==PLANET)&&tracks.sound(p.tracks, map(p.rests, n => unchecked(u64(n))), p.kind==PLANET, p.rules)
+}
+
+fn sound_load(l: Load, rules: [u32]) -> bool {
+	if !l.on { return true }
+	let parts = long(rules[tracks.PARTS])
+	return l.site.column.index!=-1&&l.site.u<parts&&l.site.v<parts&&l.area>0&&l.area<=u64(snow_volume.MOST_AREA)&&l.force<=u64(tracks.MOST_FORCE)
+}
+
+fn _named(p: Prints, names: [long], e: ecs.Entity) {
+	if ecs_world.alive(p.w.entities, e)&&(len(names)==0||names[len(names)-1]!=packed(e)) { push(names, packed(e)) }
+}
+
+// What a tick makes of the tracks, for `take`.
+struct Plan {
+	tick: u64
+	tracks: [u32]
+	rests: [long]
+	sunk: [Sunk]
+	places: int // that sank
+}
+
+// One tick, the next after the last. `lies` says what is on a column, or none if that is not known. None if something is not sound. Nothing
+// changes yet: the owner first looks at the columns that sank. Tracks of columns that are gone go too.
+fn plan(p: Prints, now: u64, kind: int, lies: fn(ecs.Entity) -> Lies?) -> Plan? {
+	if !p.there||!sound(p)||p.kind!=kind||p.tick==18446744073709551615||now!=p.tick+1||len(p.load.data)>MOST_LOADS { return none }
+	let names: [long] = []
+	for i in 0..len(p.tracks)/tracks.TRACK { _named(p, names, _owner(p, i)) }
+	for i in 0..len(p.rests)/tracks.REST { _named(p, names, entity_of(p.rests[tracks.REST*i])) }
+	let pressing: [Load] = []
+	for r in 0..len(p.load.data) {
+		let l = p.load.data[r]
+		if !ecs_world.alive(p.w.entities, p.load.owner[r])||!l.on||l.tick<now { continue }
+		if l.tick!=now||!sound_load(l, p.rules)||!ecs_world.alive(p.w.entities, l.site.column) { return none }
+		_named(p, names, l.site.column)
+		push(pressing, l)
+	}
+	sort_by(pressing, _first)
+	sort(names)
+	let columns: [long] = []
+	var many = 0
+	for i in 0..len(names) {
+		if i>0&&names[i]==names[i-1] { continue }
+		many += 1
+		if many>tracks.MOST_COLUMNS { return none }
+		if let c = lies(entity_of(names[i])) {
+			for n in [names[i], c.area, c.bulk, c.least, c.fresh, c.awake ? 1 : 0] { push(columns, n) }
+		} else { return none }
+	}
+	let loads: [long] = []
+	for l in pressing {
+		for n in [packed(l.site.column), place(l.site), long(l.force), long(l.area)] { push(loads, n) }
+	}
+	let before = map(range(0, many), i => columns[tracks.COLUMN*i+2])
+	let new_tracks: [u32] = array(len(p.tracks)+tracks.TRACK*len(pressing), 0)
+	let new_rests: [long] = array(tracks.REST*many, 0)
+	let counts = [0, 0, 0]
+	if !tracks.tick(p.rules, kind==PLANET, p.tracks, p.rests, columns, loads, new_tracks, new_rests, counts) { return none }
+	let out: [Sunk] = []
+	for i in 0..many {
+		let c = tracks.COLUMN*i
+		if columns[c+5]!=0&&columns[c+2]!=before[i] { push(out, Sunk { column: entity_of(columns[c]), area: columns[c+1], bulk: columns[c+2] }) }
+	}
+	return Plan { tick: now, tracks: new_tracks[0..tracks.TRACK*counts[0]], rests: new_rests[0..tracks.REST*counts[1]], sunk: out, places: counts[2] }
+}
+
+fn take(p: Prints, next: Plan) {
+	p.tick = next.tick
+	p.tracks = next.tracks
+	p.rests = next.rests
+}
+
+fn _owner(p: Prints, i: int) -> ecs.Entity = unchecked(ecs.Entity { index: int(p.tracks[tracks.TRACK*i]), gen: int(p.tracks[tracks.TRACK*i+1]) })
+
+fn _first(a, b: Load) -> bool {
+	let x = u64(packed(a.site.column))
+	let y = u64(packed(b.site.column))
+	if x!=y { return x<y }
+	if a.site.v!=b.site.v { return a.site.v<b.site.v }
+	if a.site.u!=b.site.u { return a.site.u<b.site.u }
+	return a.force!=b.force ? a.force<b.force : a.area<b.area
+}
+
+// How deep the track at a site is, in 1/65536 m, and how deep they are at (u, v) in 1/65536 of a column, without steps.
+fn depth(p: Prints, s: Site) -> long = tracks.depth(p.tracks, packed(s.column), place(s))
+fn relief(p: Prints, column: ecs.Entity, u, v: long) -> long = tracks.relief(p.tracks, packed(column), u, v, int(p.rules[tracks.PARTS]))
+
+// The loads of an even rectangle from (x0, z0) to (x1, z1) in 1/65536 of a column with an area. None if it covers nothing or is not sound.
+fn footprint(rules: [u32], column: ecs.Entity, x0, z0, x1, z1, force, area: long, now: u64) -> [Load] {
+	let out: [Load] = []
+	if column.index==-1 { return out }
+	let found: [long] = array(3*tracks.MOST_PLACES, 0)
+	for i in 0..tracks.footprint(x0, z0, x1, z1, force, area, rules, found) {
+		let at = found[3*i]
+		push(out, Load { site: Site { column, u: int(at&65535), v: int(at>>16) }, tick: now, force: u64(found[3*i+1]), area: u64(found[3*i+2]), on: true })
+	}
+	return out
+}
+
+// Writes the loads of whoever owns the entities `slots`, which have loads already; the rest of them press on nothing. False, and nothing is
+// written, if one of them is not sound or not of the next tick.
+fn publish(p: Prints, now: u64, slots: [ecs.Entity], loads: [Load]) -> bool {
+	if !p.there||!tracks.sound_rules(p.rules)||p.tick==18446744073709551615||now!=p.tick+1||len(loads)>len(slots)||len(slots)>MOST_LOADS { return false }
+	let seen: {long: bool} = {}
+	for e in slots {
+		if !ecs_world.alive(p.w.entities, e)||!ecs_world.has(p.load, e)||has(seen, packed(e)) { return false }
+		seen[packed(e)] = true
+	}
+	for l in loads {
+		if !l.on||l.tick!=now||!sound_load(l, p.rules)||!ecs_world.alive(p.w.entities, l.site.column) { return false }
+	}
+	for i in 0..len(slots) {
+		let r = ecs_world.row(p.load, slots[i])
+		ecs_world.changes(p.load, r)
+		p.load.data[r] = i<len(loads) ? loads[i] : no_load()
+	}
+	return true
+}
+
+// ---- saves ----
+
+fn parts(p: Prints) -> [saves.Part] = [
+	saves.Part { name: "physis.snow_load_contact", version: 1, go: a => saves.pool(a, p.w, p.load, no_load(), (e, c) => _load(a, c)) },
+	saves.Part { name: "physis.snow_contact_state", version: 1, go: a => _state(a, p) }
+]
+
+fn _load(a: archive.Archive, v: Load) -> Load {
+	let column = archive.entity(a, v.site.column)
+	let u = int(archive.wide(a, v.site.u, 2))
+	let z = int(archive.wide(a, v.site.v, 2))
+	let when = archive.unsigned(a, v.tick)
+	let force = archive.unsigned(a, v.force)
+	let area = archive.unsigned(a, v.area)
+	return Load { site: Site { column, u, v: z }, tick: when, force, area, on: archive.flag(a, v.on) }
+}
+
+fn _state(a: archive.Archive, p: Prints) { p.there = saves.once(a, p.there, () => _state_now(a, p)) }
+fn _state_now(a: archive.Archive, p: Prints) {
+	for i in 0..len(p.rules) { p.rules[i] = archive.wide(a, p.rules[i], 4) }
+	p.kind = int(archive.wide(a, p.kind, 1))
+	p.tick = archive.unsigned(a, p.tick)
+	let many = archive.count(a, len(p.tracks)/tracks.TRACK, 20)
+	if !a.ok||many>tracks.MOST_TRACKS {
+		a.ok = false
+		return
+	}
+	if !a.writing { p.tracks = array(tracks.TRACK*many, 0) }
+	for i in 0..len(p.tracks) { p.tracks[i] = archive.wide(a, p.tracks[i], 4) }
+	let left = archive.count(a, len(p.rests)/tracks.REST, 16)
+	if !a.ok||left>tracks.MOST_COLUMNS {
+		a.ok = false
+		return
+	}
+	if !a.writing { p.rests = array(tracks.REST*left, 0) }
+	for i in 0..len(p.rests) { p.rests[i] = archive.wide(a, p.rests[i], 8) }
+	if !sound(p) { a.ok = false }
+}
+
+// Whether a save that was read fits: the rules those of the game, the owner at the same tick, and every track, rest and load on a column that
+// `lies` knows.
+fn fits(p: Prints, rules: [u32], kind: int, owner_at: fn(u64) -> bool, lies: fn(ecs.Entity) -> Lies?) -> bool {
+	if !p.there||p.kind!=kind||!sound(p)||!owner_at(p.tick)||len(p.load.data)>MOST_LOADS { return false }
+	for i in 0..len(rules) {
+		if p.rules[i]!=rules[i] { return false }
+	}
+	let k = _Known { p, lies, at: {}, list: [] }
+	let sides = int(p.rules[tracks.PARTS])
+	for i in 0..len(p.tracks)/tracks.TRACK {
+		let c = _known(k, _owner(p, i))
+		let at = long(p.tracks[tracks.TRACK*i+2])
+		if c<0||tracks.area(k.list[c].area, sides, int(at&65535), int(at>>16))==0 { return false }
+	}
+	for i in 0..len(p.rests)/tracks.REST {
+		let c = _known(k, entity_of(p.rests[tracks.REST*i]))
+		let rest = p.rests[tracks.REST*i+1]
+		if c<0||rest>=k.list[c].area||rest>k.list[c].bulk-k.list[c].least { return false }
+	}
+	for r in 0..len(p.load.data) {
+		let l = p.load.data[r]
+		if !ecs_world.alive(p.w.entities, p.load.owner[r])||!l.on { continue }
+		if !sound_load(l, p.rules)||l.tick>p.tick { return false }
+		if l.tick!=p.tick { continue } // its column may be gone since
+		let c = _known(k, l.site.column)
+		if c<0||long(l.area)>tracks.area(k.list[c].area, sides, l.site.u, l.site.v) { return false }
+	}
+	return true
+}
+
+struct _Known {
+	p: Prints
+	lies: fn(ecs.Entity) -> Lies?
+	at: {long: int}
+	list: [Lies]
+}
+
+fn _known(k: _Known, e: ecs.Entity) -> int {
+	if !ecs_world.alive(k.p.w.entities, e) { return -1 }
+	let seen = get(k.at, packed(e), -1)
+	if seen>=0 { return seen }
+	if len(k.list)>=tracks.MOST_COLUMNS { return -1 }
+	let ask = k.lies
+	if let c = ask(e) {
+		push(k.list, c)
+		k.at[packed(e)] = len(k.list)-1
+		return len(k.list)-1
+	}
+	return -1
+}
+
+test "a load sinks in, is saved and read back" {
+	let p = prints(ecs_world.world())
+	let column = ecs_world.create(p.w.entities)
+	let foot = ecs_world.create(p.w.entities)
+	begin(p, usual_rules(), PLANET)
+	let whole: long = 40960000
+	let lies: fn(ecs.Entity) -> Lies? = e => some_snow(e, whole)
+	let loads = footprint(p.rules, column, 1100, 1100, 1900, 1900, 80000000, whole, 1)
+	assert len(loads)==1&&!publish(p, 1, [foot], loads)
+	ecs_world.put(p.load, foot, no_load())
+	assert publish(p, 1, [foot], loads)&&!publish(p, 1, [foot, foot], loads)&&!publish(p, 2, [foot], loads)
+	if let n = plan(p, 1, PLANET, lies) {
+		take(p, n)
+		assert len(n.sunk)==1&&n.sunk[0].bulk<whole*20000
+	} else { assert false }
+	assert depth(p, loads[0].site)>0&&relief(p, column, 1500, 1500)>0
+	assert fits(p, usual_rules(), PLANET, t => t==1, lies)&&!fits(p, usual_rules(), PLANE, t => t==1, lies)
+	for part in parts(p) {
+		let a = archive.writer()
+		part.go(a)
+		let r = archive.reader(a.data)
+		part.go(r)
+		assert r.ok&&archive.left(r)==0
+	}
+	assert depth(p, loads[0].site)>0&&len(p.load.data)==1
+	assert plan(p, 3, PLANET, lies)==none
+}
+
+fn some_snow(e: ecs.Entity, whole: long) -> Lies? = e.index==0 ? Lies { area: whole, bulk: whole*20000, least: whole*2000, fresh: 0, awake: true } : none

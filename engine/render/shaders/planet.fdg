@@ -1,0 +1,223 @@
+// The ground and the sea of a round world (engine/view/game/GamePlanetRender.cpp). Each part of its surface is a grid that goes over
+// into a coarser one with the distance. The sea is the same grid on a sphere, cut off where the ground is higher.
+//
+// `textures`: up to four materials and cliffs, from three sides. `detail`: the slope of each pixel comes from a texture. The programs
+// `replay...` draw the ground once more and write what light from everywhere gives, for shadows in corners.
+// shaders.py: program plain = planet_vertex planet_fragment
+// shaders.py: program textured = planet_vertex planet_fragment: textures
+// shaders.py: program detail = detail_vertex planet_fragment: detail
+// shaders.py: program detail_textured = detail_vertex planet_fragment: detail textures
+// shaders.py: native
+// shaders.py: program replay = planet_vertex replay_fragment
+// shaders.py: program replay_textured = planet_vertex replay_fragment: textures
+// shaders.py: program replay_detail = detail_vertex replay_fragment: detail
+// shaders.py: program replay_detail_textured = detail_vertex replay_fragment: detail textures
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+
+use colour
+use fog_of_war
+use lamp_light
+use nereid_waves
+use scene
+use sun_shadow
+
+const TEXTURES = feature("textures")
+const DETAIL = feature("detail")
+
+struct Planet {
+	model: mat4 // of this part of the surface
+	change: vec4 // distances where a corner goes over to the coarser grid, radius of the sea, 1: this is the sea
+	body: vec4 // middle, radius
+	mode: vec4 // shine, 1: materials, 1: fog of war, haze
+	metres: vec4 // of each material
+	tints: mat4
+	cliff: vec4 // metres, how much materials cover the colours, slopes where a cliff begins and is whole
+	cliff_tint: vec4
+	water: vec4
+	fog: vec4 // zw: cells of the fog
+	fog_colour: vec4 // a 1: hard cells
+	air: vec4 // colour of the haze, light at night
+	sun: vec4 // the way to it, 1: with shadows
+	baked_place: vec4 // of the light made before
+	baked: vec4 // 1 light, 2 light and shade, 3 light with the sun in it; scale
+	detail: vec4 // how much hollows count, rock on slopes, slopes where it begins and is whole
+	rock: vec4 // colour, 1: it is that of fine snow
+	swell: vec4
+	swell_size: vec4
+	look: fog_of_war.Look
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) n: vec3
+	@location(1) place: vec3
+	@location(2) colour: vec4
+	@location(3) uv: vec2
+	@location(4) materials: vec4
+	@location(5) detail_uv: vec2
+	@location(6) over_sea: float
+}
+
+fn corner_of(place: vec3, n: vec3, paint: vec4, coarse: vec3, uv: vec2, materials: vec4, detail_uv: vec2, planet: Planet, frame: scene.Frame) -> Corner {
+	var p = (planet.model*vec4(place, 1.0)).xyz
+	let far = clamp((length(frame.eye.xyz-p)-planet.change.x)/max(planet.change.y-planet.change.x, 0.001), 0.0, 1.0)
+	p = mix(p, (planet.model*vec4(coarse, 1.0)).xyz, far)
+	var way = (planet.model*vec4(n, 0.0)).xyz
+	var over = length(p-planet.body.xyz)-planet.change.z
+	if planet.change.w>0.5 {
+		way = normalize(p-planet.body.xyz)
+		let high = nereid_waves.swell_height(way, planet.swell, planet.swell_size.x)
+		over -= high
+		p = planet.body.xyz+way*(planet.change.z+high)
+	}
+	return Corner { position: frame.view_projection*vec4(p, 1.0), n: way, place: p, colour: paint, uv: uv, materials: materials, detail_uv: detail_uv, over_sea: over }
+}
+
+@vertex
+fn planet_vertex(@location(0) place: vec3, @location(1) n: vec3, @location(2) paint: vec4, @location(3) coarse: vec3, @location(4) uv: vec2, @location(5) materials: vec4, @slot(0) planet: Planet, @slot(1) frame: scene.Frame) -> Corner {
+	return corner_of(place, n, paint, coarse, uv, materials, vec2(0.0), planet, frame)
+}
+
+@vertex
+fn detail_vertex(@location(0) place: vec3, @location(1) n: vec3, @location(2) paint: vec4, @location(3) coarse: vec3, @location(4) uv: vec2, @location(5) materials: vec4, @location(6) detail_uv: vec2, @slot(0) planet: Planet, @slot(1) frame: scene.Frame) -> Corner {
+	return corner_of(place, n, paint, coarse, uv, materials, detail_uv, planet, frame)
+}
+
+struct Sides {
+	q: vec3
+	dx: vec3
+	dy: vec3
+	w: vec3
+}
+
+fn three_sides(picture: texture2d, picture_sampler: sampler, s: Sides, metres: float) -> vec3 {
+	let q = s.q/metres
+	let x = s.dx/metres
+	let y = s.dy/metres
+	return sample_grad(picture, picture_sampler, q.zy, x.zy, y.zy).rgb*s.w.x+sample_grad(picture, picture_sampler, q.xz, x.xz, y.xz).rgb*s.w.y+sample_grad(picture, picture_sampler, q.xy, x.xy, y.xy).rgb*s.w.z
+}
+
+struct Lit {
+	colour: vec4
+	n: vec3
+	around: vec4 // what light from everywhere gives, a 1: it is known
+}
+
+fn planet_light(corner: Corner, planet: Planet, frame: scene.Frame, lamps: [vec4], sun_map: texture2d, sun_sampler: sampler, light_map: texture2d, light_sampler: sampler, seen: texture2d, seen_sampler: sampler, slopes: texture2d, slopes_sampler: sampler, page: texture2d, page_sampler: sampler, layer0: texture2d, layer1: texture2d, layer2: texture2d, layer3: texture2d, layer_sampler: sampler, shade: texture2d, shade_sampler: sampler, cliff: texture2d, cliff_sampler: sampler) -> Lit {
+	let is_sea = planet.change.w>0.5
+	let q = corner.place-planet.body.xyz
+	let up = normalize(q)
+	let qx = dpdx(q)
+	let qy = dpdy(q)
+	var n = normalize(corner.n)
+	var hollow = float(1.0)
+	if DETAIL {
+		let t = sample(slopes, slopes_sampler, corner.detail_uv)
+		n = normalize((planet.model*vec4(t.xyz*2.0-1.0, 0.0)).xyz)
+		hollow = mix(1.0, 0.55+0.9*t.a, planet.detail.x)
+	}
+	let steep = 1.0-dot(n, up)
+	let to_eye = frame.eye.xyz-corner.place
+	let distance = length(to_eye)
+	let seconds = frame.eye.w
+	if is_sea { n = nereid_waves.swell_normal(nereid_waves.round_normal(q, up, seconds, clamp(1.0-distance/160.0, 0.3, 1.0)), up, planet.swell, planet.swell_size.x, length(q)) }
+	let at = sun_shadow.sun_place(frame, corner.place, n, false)
+	var paint = select(corner.colour.rgb, planet.water.rgb, is_sea)
+	if TEXTURES {
+		if !is_sea&&planet.mode.y>0.5 {
+			let a = n*n*n*n
+			let s = Sides { q: q, dx: qx, dy: qy, w: a/(a.x+a.y+a.z) }
+			let w = corner.materials/max(corner.materials.x+corner.materials.y+corner.materials.z+corner.materials.w, 0.0001)
+			var c = vec3(0.0)
+			if w.x>0.002 { c += w.x*three_sides(layer0, layer_sampler, s, planet.metres.x)*planet.tints[0].rgb }
+			if w.y>0.002 { c += w.y*three_sides(layer1, layer_sampler, s, planet.metres.y)*planet.tints[1].rgb }
+			if w.z>0.002 { c += w.z*three_sides(layer2, layer_sampler, s, planet.metres.z)*planet.tints[2].rgb }
+			if w.w>0.002 { c += w.w*three_sides(layer3, layer_sampler, s, planet.metres.w)*planet.tints[3].rgb }
+			let rocky = smoothstep(planet.cliff.z, planet.cliff.w, steep)
+			if rocky>0.002 { c = mix(c, three_sides(cliff, cliff_sampler, s, planet.cliff.x)*planet.cliff_tint.rgb, rocky) }
+			paint = mix(corner.colour.rgb, c, planet.cliff.y)
+		}
+	}
+	if DETAIL { paint = mix(paint, planet.rock.rgb, smoothstep(planet.detail.z, planet.detail.w, steep)*planet.detail.y)*hollow }
+	var foam = float(0.0)
+	if is_sea { // darker where it is deep, foam along the coast
+		let shallow = min(planet.water.rgb*vec3(0.55, 1.2, 1.1)+vec3(0.06, 0.12, 0.1), vec3(1.0))
+		paint = mix(shallow, planet.water.rgb, smoothstep(0.0, 2.5, max(-corner.over_sea, 0.0)))*(0.86+0.2*nereid_waves.round_patches(q, up, seconds))
+		foam = smoothstep(-0.3, 0.0, corner.over_sea)*smoothstep(0.35, 0.75, nereid_waves.round_foam(q, up, seconds))
+		paint = mix(paint, vec3(0.88, 0.93, 0.95), foam*0.8)
+	}
+	var base = colour.decode(paint)
+	if !is_sea&&planet.rock.w>0.5 { base = mix(base, planet.rock.rgb, clamp(corner.colour.a, 0.0, 1.0)) }
+	let way = normalize(planet.sun.xyz)
+	let eye = normalize(to_eye)
+	let facing = max(dot(n, way), 0.0)
+	var lit = float(1.0)
+	if facing>0.0&&planet.sun.w>0.5 { lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false) }
+	lit = lit*lamp_light.cloud_shade(lamps, corner.place)
+	let day = mix(planet.air.w, 1.0, smoothstep(-0.25, 0.3, dot(up, way)))
+	let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+	var around = mix(colour.decode(frame.ground.rgb), colour.decode(frame.sky.rgb), dot(n, up)*0.5+0.5)*day
+	if !is_sea&&planet.baked.x>0.5 {
+		let uv = corner.uv*planet.baked_place.xy+planet.baked_place.zw
+		let made = sample(page, page_sampler, uv)
+		around = made.rgb*(made.a*planet.baked.y)
+		if planet.baked.x>2.5 {
+			lit = 0.0
+		} else if planet.baked.x>1.5 {
+			lit = min(lit, sample(shade, shade_sampler, uv).x)
+		}
+	}
+	let shine = select(planet.mode.x, 0.9, is_sea)
+	let glint = pow(max(dot(n, normalize(way+eye)), 0.0), select(40.0, 80.0, is_sea))*shine
+	let rim = pow(1.0-max(dot(n, eye), 0.0), 3.0)*0.25
+	var c = base*(around+sun*facing*lit)+sun*glint*lit+around*rim*base
+	c += base*lamp_light.simple_light(lamps, light_map, light_sampler, corner.place, n, eye, shine)
+	c = scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, distance)
+	let haze = (1.0-exp(-distance*planet.mode.w))*0.6
+	c = mix(c, colour.decode(planet.air.rgb)*day, haze)
+	var out = colour.encode(colour.tone(c, frame.sky.w>0.5))
+	var alpha = float(1.0)
+	if is_sea { alpha = max(mix(planet.water.a, 1.0, pow(1.0-max(dot(n, eye), 0.0), 4.0))*mix(0.35, 1.0, 1.0-smoothstep(-0.35, 0.0, corner.over_sea)), foam*0.9) }
+	var known = vec4(0.0, 0.0, 0.0, -1.0)
+	if planet.mode.z>0.5 {
+		var uv = corner.uv
+		if planet.fog_colour.w>0.5 { uv = (floor(uv*planet.fog.zw)+0.5)/planet.fog.zw }
+		let v = sample(seen, seen_sampler, uv).x
+		let fog = fog_of_war.covered(v, uv*planet.fog.zw, corner.position.xy, true, planet.look)
+		out = mix(fog_of_war.graded(out, v, planet.look), fog.rgb, fog.a)
+		alpha = mix(alpha, 1.0, fog.a)
+	} else if !is_sea { // the same fog and haze as the picture
+		let d = base*around*exp(-distance*frame.fog.w)*(1.0-haze)
+		if d.x>=0.0&&d.y>=0.0&&d.z>=0.0&&d.x<=65504.0&&d.y<=65504.0&&d.z<=65504.0&&d.x<=out.x&&d.y<=out.y&&d.z<=out.z { known = vec4(d, 1.0) }
+	}
+	return Lit { colour: vec4(out, alpha), n: n, around: known }
+}
+
+@fragment
+fn planet_fragment(corner: Corner, @slot(0) planet: Planet, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) seen: texture2d, @slot(2) seen_sampler: sampler, @slot(3) slopes: texture2d, @slot(3) slopes_sampler: sampler, @slot(4) page: texture2d, @slot(4) page_sampler: sampler, @slot(5) layer0: texture2d, @slot(6) layer1: texture2d, @slot(7) layer2: texture2d, @slot(8) layer3: texture2d, @slot(5) layer_sampler: sampler, @slot(9) shade: texture2d, @slot(9) shade_sampler: sampler, @slot(13) cliff: texture2d, @slot(13) cliff_sampler: sampler) -> vec4 {
+	let lit = planet_light(corner, planet, frame, lamps, sun_map, sun_sampler, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler)
+	// Last, since the shadow of the sun compares neighbouring pixels.
+	if planet.change.w>0.5&&corner.over_sea>0.0 { discard() }
+	return lit.colour
+}
+
+struct Replay {
+	@location(0) colour: vec4
+	@location(1) surface: vec4 // way of the surface on an octahedron, how rough
+	@location(2) around: vec4
+}
+
+fn on_octahedron(n: vec3) -> vec2 {
+	let p = n.xy/max(abs(n.x)+abs(n.y)+abs(n.z), 0.00000001)
+	if n.z>=0.0 { return p }
+	return (1.0-abs(p.yx))*vec2(select(-1.0, 1.0, p.x>=0.0), select(-1.0, 1.0, p.y>=0.0))
+}
+
+@fragment
+fn replay_fragment(corner: Corner, @slot(0) planet: Planet, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(2) seen: texture2d, @slot(2) seen_sampler: sampler, @slot(3) slopes: texture2d, @slot(3) slopes_sampler: sampler, @slot(4) page: texture2d, @slot(4) page_sampler: sampler, @slot(5) layer0: texture2d, @slot(6) layer1: texture2d, @slot(7) layer2: texture2d, @slot(8) layer3: texture2d, @slot(5) layer_sampler: sampler, @slot(9) shade: texture2d, @slot(9) shade_sampler: sampler, @slot(13) cliff: texture2d, @slot(13) cliff_sampler: sampler) -> Replay {
+	let lit = planet_light(corner, planet, frame, lamps, sun_map, sun_sampler, light_map, light_sampler, seen, seen_sampler, slopes, slopes_sampler, page, page_sampler, layer0, layer1, layer2, layer3, layer_sampler, shade, shade_sampler, cliff, cliff_sampler)
+	if planet.change.w>0.5&&corner.over_sea>0.0 { discard() }
+	if colour.HDR&&lit.around.a>0.0 { return Replay { colour: lit.colour, surface: vec4(on_octahedron(lit.n), 0.8, 0.0), around: lit.around } }
+	return Replay { colour: lit.colour, surface: vec4(0.0), around: vec4(0.0, 0.0, 0.0, -1.0) }
+}

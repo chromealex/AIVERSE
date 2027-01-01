@@ -372,19 +372,12 @@ Comparison compare(const SurfaceMaps& source, const NeuralSurface& s) {
     SurfaceMaps blocks; blocks.width = source.width; blocks.height = source.height;
     const auto pass = [&](const std::vector<uint8_t>& from, std::vector<uint8_t>& to, bool normal) {
         if (from.empty()) return;
-        to.resize(from.size());
         r.sourceBytes += chainBytes(source.width, source.height, 4, 0); r.blocks.bytes += chainBytes(source.width, source.height, 0, normal ? 16 : 8);
-        for (int y = 0; y < source.height; y += 4) for (int x = 0; x < source.width; x += 4) {
-            bc_encode::Block block{}; uint8_t packed[16]{}, back[64]{};
-            const auto at = [&](int i) { return (size_t(y + i / 4) * size_t(source.width) + size_t(x + i % 4)) * 4; };
-            for (int i = 0; i < 16; ++i) for (size_t c = 0; c < 4; ++c) block[size_t(i)][c] = from[at(i) + c];
-            if (normal) { bc_encode::encodeChannel(block, 0, packed); bc_encode::encodeChannel(block, 1, packed + 8); } else bc_encode::encodeColor(block, packed);
-            decodeBlock(normal ? BlockFormat::BC5 : BlockFormat::BC1, packed, back);
-            for (int i = 0; i < 16; ++i) {
-                uint8_t* p = &to[at(i)];
-                std::copy_n(back + i * 4, 4, p);
-                if (normal) { const float nx = float(p[0]) / 127.5f - 1, ny = float(p[1]) / 127.5f - 1; p[2] = byte(.5f + .5f * std::sqrt(std::max(0.f, 1 - nx * nx - ny * ny))); }
-            }
+        const auto format = normal ? bc_encode::Format::BC5 : bc_encode::Format::BC1;
+        decodePicture(bc_encode::blockFormat(format), bc_encode::packPicture(from, source.width, source.height, format), source.width, source.height, false, to);
+        if (normal) for (size_t i = 0; i < to.size(); i += 4) {
+            const float nx = float(to[i]) / 127.5f - 1, ny = float(to[i + 1]) / 127.5f - 1;
+            to[i + 2] = byte(.5f + .5f * std::sqrt(std::max(0.f, 1 - nx * nx - ny * ny)));
         }
     };
     pass(source.color, blocks.color, false); pass(source.normal, blocks.normal, true); pass(source.orm, blocks.orm, false);
@@ -482,7 +475,7 @@ std::shared_ptr<const graph::Program> neuralProgram(const NeuralSurface& s, cons
         "float ns_foot=max(dot(ns_dx*ns_size,ns_dx*ns_size),dot(ns_dy*ns_size,ns_dy*ns_size));\n"
         "%VEC2% ns_at=fract(ns_px/" + period + ")*6.2831853;\n%VEC4% ns_y0,ns_y1;\n";
     // The renderer reads normal maps up to four times wider than the other maps once their texels are smaller than a pixel (`normalFilter`
-    // in ModelShaders.h). The decoded normal has to do the same, or seams turn black and grain glitters: a wide pass for it, then the
+    // in model_draw.fdg). The decoded normal has to do the same, or seams turn black and grain glitters: a wide pass for it, then the
     // ordinary one. Close up they are one pass.
     const bool twice = s.normal && (s.color || s.orm);
     code += s.normal ? "float ns_wide=1.0+3.0*clamp((ns_foot-1.0)/3.0,0.0,1.0);\n" : "const float ns_wide=1.0;\n";

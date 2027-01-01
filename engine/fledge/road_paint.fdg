@@ -1,0 +1,687 @@
+// Pictures of the roads, made when they are first needed: the tile of every material, the marks painted on the road, the
+// strips that lie over its edges and seams, and the carriageway of a road type with its lines. A picture is RGBA with a
+// byte for each and the colours in sRGB; an atlas has a number for each pixel, red in the low byte.
+
+use math
+use tile_noise
+
+// Materials with a picture, numbered as in RoadView::Mat.
+const ASPHALT = 0
+const CONCRETE = 1
+const COBBLE = 2
+const PAVING = 3
+const GRAVEL = 4
+const DIRT = 5
+const GRASS = 6
+const CURB = 7
+const SOIL = 15
+const BRIDGE = 16
+const ASPHALT_WORN = 24
+
+const _GAMMA: f32 = 0.45454544
+const _HIGH = 256 // pixels of a carriageway along the road
+
+value struct Rgb {
+	r, g, b: f32
+}
+
+fn _rgb(r, g, b: f32) -> Rgb {
+	return Rgb { r, g, b }
+}
+
+fn _grey(v: f32) -> Rgb {
+	return _rgb(v, v, v)
+}
+
+fn _mix(a, b: Rgb, t: f32) -> Rgb {
+	return _rgb(a.r+(b.r-a.r)*t, a.g+(b.g-a.g)*t, a.b+(b.b-a.b)*t)
+}
+
+fn _unit(x: f32) -> f32 {
+	return math.clamp(x, 0.0, 1.0)
+}
+
+// Noise of up to five grids, the first with `base` cells over a tile of `size` pixels.
+fn _cloud(x, y: f32, size, base, seed: int) -> f32 {
+	var total: f32 = 0.0
+	var share: f32 = 0.5
+	var all: f32 = 0.0
+	var cells = base
+	for o in 0..5 {
+		if cells>size { break }
+		total += tile_noise.noise(x*f32(cells)/f32(size), y*f32(cells)/f32(size), cells, seed+o*17)*share
+		all += share
+		share *= 0.5
+		cells *= 2
+	}
+	return total/all
+}
+
+fn _byte(v: f32) -> int {
+	return int(_unit(v)*255.0+0.5)
+}
+
+fn _coded(v: f32) -> int {
+	return _byte(math.pow(_unit(v), _GAMMA))
+}
+
+fn _write(out: [u8], at: int, c: Rgb) {
+	out[at] = _coded(c.r)
+	out[at+1] = _coded(c.g)
+	out[at+2] = _coded(c.b)
+	out[at+3] = 255
+}
+
+// Colours that more than one picture has.
+
+fn _asphalt(n, g: f32) -> f32 {
+	return 0.085+(n-0.5)*0.05+(g>0.93 ? 0.05 : g<0.05 ? -0.03 : 0.0)
+}
+
+fn _gravel(v: f32) -> Rgb {
+	return _rgb(v*1.02, v*0.97, v*0.88)
+}
+
+fn _earth(v: f32) -> Rgb {
+	return _rgb(v*1.05, v*0.84, v*0.62)
+}
+
+fn _green(v: f32) -> Rgb {
+	return _rgb(v*0.62, v*1.05, v*0.42)
+}
+
+fn has_tile(mat: int) -> bool {
+	return mat>=ASPHALT&&mat<=CURB||mat==SOIL||mat==BRIDGE||mat==ASPHALT_WORN
+}
+
+// The tile of a material, which goes on without a seam on all sides. Empty for a material of one colour.
+fn tile(mat, size: int) -> [u8] {
+	if !has_tile(mat)||size<2 { return [] }
+	let out: [u8] = array(size*size*4, 0)
+	for y in 0..size {
+		for x in 0..size { _write(out, (y*size+x)*4, _tile_color(mat, size, x, y)) }
+	}
+	return out
+}
+
+fn _tile_color(mat, size, x, y: int) -> Rgb {
+	let fx = f32(x)
+	let fy = f32(y)
+	match mat {
+		ASPHALT => {
+			let v = _asphalt(_cloud(fx, fy, size, 8, 11), tile_noise.chance(x, y, 3))
+			return _rgb(v, v, v*1.02)
+		}
+		ASPHALT_WORN => { return _broken(size, x, y) }
+		CONCRETE|BRIDGE|CURB => {
+			let n = _cloud(fx, fy, size, 4, 21)
+			let g = tile_noise.chance(x, y, 5)
+			var v: f32 = (mat==CURB ? 0.42 : 0.36)+(n-0.5)*0.10+(g-0.5)*0.04
+			if mat==CONCRETE&&(x%(size/2)<1||y%(size/2)<1) { v -= 0.12 } // the joints
+			return _rgb(v, v*0.99, v*0.96)
+		}
+		COBBLE => { return _sett(size, x, y) }
+		PAVING => { return _slab(size, x, y) }
+		GRAVEL => {
+			let g = tile_noise.chance(x, y, 13)
+			let n = _cloud(fx, fy, size, 32, 31)
+			// Darker than the gravel of a carriageway, which its ridges and grit make lighter: junctions match the roads.
+			return _gravel((0.30+(n-0.5)*0.2+(g-0.5)*0.14)*0.86)
+		}
+		DIRT|SOIL => {
+			let n = _cloud(fx, fy, size, 4, 41)
+			let g = tile_noise.chance(x, y, 17)
+			let base: f32 = mat==SOIL ? 0.12 : 0.26
+			return _earth((base+(n-0.5)*0.16+(g-0.5)*0.06)*(mat==SOIL ? 1.0 : 0.86))
+		}
+		_ => { return _green(_lawn(size, x, y)) }
+	}
+}
+
+fn _lawn(size, x, y: int) -> f32 {
+	return 0.22+(_cloud(f32(x), f32(y), size, 8, 51)-0.5)*0.12+(tile_noise.chance(x, y, 19)-0.5)*0.08
+}
+
+// Broken asphalt: dirt and gravel show through, with cracks around.
+fn _broken(size, x, y: int) -> Rgb {
+	let fx = f32(x)
+	let fy = f32(y)
+	let n = _cloud(fx, fy, size, 4, 61)
+	let crack = abs(_cloud(fx, fy, size, 16, 67)-0.5)
+	let v = 0.085+(_cloud(fx, fy, size, 8, 11)-0.5)*0.05
+	let whole = _rgb(v, v, v*1.02)
+	let dirt = _mix(_earth(0.27), _rgb(0.3, 0.29, 0.26), tile_noise.chance(x, y, 23)*0.5)
+	if n>0.56 { return dirt }
+	if n>0.52 { return _mix(whole, dirt, (n-0.52)/0.04) }
+	return crack<0.012 ? _rgb(0.05, 0.045, 0.04) : whole
+}
+
+// Where x is in its cell, from 0 to 1.
+fn _part(x, cell: f32) -> f32 {
+	return (x-floor(x/cell)*cell)/cell
+}
+
+// Rounded setts, eight by eight in a tile, every second row shifted.
+fn _sett(size, x, y: int) -> Rgb {
+	let fx = f32(x)
+	let fy = f32(y)
+	let cell = f32(size)/8.0
+	let row = int(fy/cell)
+	let along = fx+(row%2==1 ? cell*0.5 : 0.0)
+	let u = _part(along, cell)-0.5
+	let v = _part(fy, cell)-0.5
+	let id = int(along/cell)*31+row
+	let tone = 0.16+tile_noise.chance(id, row, 7)*0.10
+	let gap = _unit((max(abs(u), abs(v))-0.40)*12.0)
+	let c = _mix(_rgb(tone, tone*0.97, tone*0.93), _rgb(0.16, 0.15, 0.14), gap)
+	return _mix(c, _grey(0.2), (_cloud(fx, fy, size, 16, 8)-0.5)*0.3)
+}
+
+// Square slabs, four by four in a tile.
+fn _slab(size, x, y: int) -> Rgb {
+	let fx = f32(x)
+	let fy = f32(y)
+	let cell = f32(size)/4.0
+	if _part(fx, cell)<0.025||_part(fy, cell)<0.025 { return _rgb(0.16, 0.15, 0.14) }
+	let id = int(fx/cell)*7+int(fy/cell)
+	let tone = 0.30+tile_noise.chance(id, 1, 9)*0.06+(_cloud(fx, fy, size, 8, 4)-0.5)*0.06
+	return _rgb(tone, tone*0.97, tone*0.92)
+}
+
+// Marks on the road, white with the cover in the alpha, four by four cells of `cell` pixels: a line, arrows (ahead, left, right, ahead or left, ahead or
+// right), STOP, BUS, an arrow to both sides.
+// Arrows and words point to v = 0.
+const _LINE = 0
+const _AHEAD = 1
+const _LEFT = 2
+const _RIGHT = 3
+const _AHEAD_LEFT = 4
+const _AHEAD_RIGHT = 5
+const _STOP = 6
+const _BUS = 7
+const _LEFT_RIGHT = 8
+const _MARKS = 9
+
+const _WHITE: long = 0xffffff
+
+fn marks(cell: int) -> [u32] {
+	let wide = cell*4
+	let out: [u32] = array(wide*wide, _WHITE)
+	for mark in 0.._MARKS {
+		let ox = mark%4*cell
+		let oy = mark/4*cell
+		for y in 0..cell {
+			for x in 0..cell {
+				let cover = _cover(mark, cell, x, y)
+				if cover<=0.0 { continue }
+				let wear = 0.82+0.18*_cloud(f32(x+ox), f32(y+oy), wide, 16, 77)
+				let chip: f32 = tile_noise.chance(x+ox, y+oy, 91)>0.985 ? 0.4 : 1.0
+				out[(oy+y)*wide+ox+x] = _WHITE|long(_byte(cover*wear*chip))<<24
+			}
+		}
+	}
+	return out
+}
+
+// How much of a pixel the mark covers, from nine points in it.
+fn _cover(mark, cell, x, y: int) -> f32 {
+	var hit = 0
+	for sy in 0..3 {
+		for sx in 0..3 {
+			let u = (f32(x)+(f32(sx)+0.5)/3.0)/f32(cell)
+			let v = (f32(y)+(f32(sy)+0.5)/3.0)/f32(cell)
+			if _marked(mark, u, v) { hit += 1 }
+		}
+	}
+	return f32(hit)/9.0
+}
+
+fn _marked(mark: int, u, v: f32) -> bool {
+	return match mark {
+		_LINE => u>0.06&&u<0.94
+		_STOP => _word("STOP", u, v)
+		_BUS => _word("BUS", u, v)
+		_ => _arrow(mark, u, v)
+	}
+}
+
+fn _arrow(mark: int, u, v: f32) -> bool {
+	let ahead = mark==_AHEAD||mark==_AHEAD_LEFT||mark==_AHEAD_RIGHT
+	let left = mark==_LEFT||mark==_AHEAD_LEFT||mark==_LEFT_RIGHT
+	let right = mark==_RIGHT||mark==_AHEAD_RIGHT||mark==_LEFT_RIGHT
+	if _box(u, v, 0.43, ahead ? 0.30 : 0.50, 0.57, 0.98) { return true }
+	if ahead&&_corner(u, v, [0.5, 0.02, 0.70, 0.32, 0.30, 0.32]) { return true }
+	if left&&(_box(u, v, 0.22, 0.44, 0.57, 0.56)||_corner(u, v, [0.04, 0.50, 0.24, 0.33, 0.24, 0.67])) { return true }
+	return right&&(_box(u, v, 0.43, 0.44, 0.78, 0.56)||_corner(u, v, [0.96, 0.50, 0.76, 0.33, 0.76, 0.67]))
+}
+
+fn _box(u, v, u0, v0, u1, v1: f32) -> bool {
+	return u>=u0&&u<u1&&v>=v0&&v<v1
+}
+
+// Whether a point is in a triangle of three pairs of numbers.
+fn _corner(x, y: f32, p: [f32]) -> bool {
+	var inside = false
+	for i in 0..3 {
+		let j = (i+2)%3
+		let ay = p[i*2+1]
+		let by = p[j*2+1]
+		if (ay>y)!=(by>y)&&x<(p[j*2]-p[i*2])*(y-ay)/(by-ay)+p[i*2] { inside = !inside }
+	}
+	return inside
+}
+
+// Letters side by side, five by seven points each, as long as the cell.
+fn _word(text: str, u, v: f32) -> bool {
+	let wide = 1.0/f32(len(text))
+	let k = math.clamp(int(u/wide), 0, len(text)-1)
+	let x = ((u-f32(k)*wide)/wide-0.1)/0.8*5.0
+	let y = (v-0.04)/0.92*7.0
+	if x<0.0||y<0.0||x>=5.0||y>=7.0 { return false }
+	return _letter(text[k])[int(y)]>>(4-int(x))&1==1
+}
+
+fn _letter(c: int) -> [int] {
+	return match c {
+		'S' => [0b01111, 0b10000, 0b10000, 0b01110, 0b00001, 0b00001, 0b11110]
+		'T' => [0b11111, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100, 0b00100]
+		'O' => [0b01110, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110]
+		'P' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10000, 0b10000, 0b10000]
+		'B' => [0b11110, 0b10001, 0b10001, 0b11110, 0b10001, 0b10001, 0b11110]
+		_ => [0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b10001, 0b01110] // U
+	}
+}
+
+// Strips that lie over the road, side by side, `cell` by `cell` pixels each: verges of gravel, grass and dirt, asphalt that
+// wears into dirt, the track of a wheel, a dirt road, plain white for the film of rain, a puddle, a patch, a crack.
+// Across the strip is u, along the road v.
+const _STRIPS = 10
+
+struct _Atlas {
+	cell: int
+	out: [u32]
+}
+
+// A pixel of a strip: its place in pixels, and from 0 to 1.
+value struct _At {
+	x, y: int
+	fx, fy, u, v: f32
+}
+
+fn _put(a: _Atlas, strip: int, p: _At, c: Rgb, alpha: f32) {
+	let low = long(_coded(c.r)|_coded(c.g)<<8|_coded(c.b)<<16)
+	a.out[p.y*a.cell*_STRIPS+strip*a.cell+p.x] = low|long(_byte(alpha))<<24
+}
+
+fn verges(cell: int) -> [u32] {
+	let a = _Atlas { cell, out: array(cell*cell*_STRIPS, 0) }
+	for y in 0..cell {
+		for x in 0..cell {
+			let p = _At { x, y, fx: f32(x), fy: f32(y), u: (f32(x)+0.5)/f32(cell), v: (f32(y)+0.5)/f32(cell) }
+			for strip in 0..3 { _verge(a, p, strip) }
+			_wearing(a, p)
+			_wheel(a, p)
+			_dirt_road(a, p)
+			_put(a, 6, p, _grey(1.0), 1.0)
+			_puddle(a, p)
+			_patch(a, p)
+			_crack(a, p)
+		}
+	}
+	return a.out
+}
+
+// Ragged over the edge of the asphalt, so that no ground shows between the two, and thin towards the ground.
+fn _verge(a: _Atlas, p: _At, strip: int) {
+	let cell = a.cell
+	let g = tile_noise.chance(p.x, p.y, 131+strip)-0.5
+	let n = _cloud(p.fx, p.fy, cell, 8, 141+strip)-0.5
+	var c = _green(0.22+n*0.12+g*0.08)
+	if strip==0 {
+		let v = 0.30+n*0.18+g*0.16
+		c = _rgb(v*1.02, v*0.96, v*0.86)
+	}
+	if strip==2 { c = _earth(0.26+n*0.14+g*0.06) }
+	let start = 0.01+0.035*_cloud(p.fy*0.5, 3.0, cell, 4, 151+strip)
+	let crumb = _cloud(p.fx, p.fy, cell, 16, 161+strip)
+	// The outer edge is torn: large and small waves along the road, bites of grass in it, clumps of it in the grass.
+	let end = 0.42+0.30*_cloud(p.fy*0.5, 9.0, cell, 4, 171+strip)+0.18*(_cloud(p.fx*0.5, p.fy, cell, 12, 175+strip)-0.5)+
+		0.06*(_cloud(p.fx, p.fy, cell, 24, 177+strip)-0.5)
+	var out = _unit(1.0-(p.u-end)/0.08)
+	let clump = _cloud(p.fx, p.fy, cell, 20, 179+strip)
+	if p.u>end&&p.u<end+0.25&&clump>0.66 { out = max(out, _unit((clump-0.66)/0.05)*(1.0-(p.u-end)/0.25)) }
+	_put(a, strip, p, c, _unit((p.u-start)/0.025+(crumb-0.5)*1.2)*out)
+}
+
+// Whole asphalt at v = 0, the dirt road at v = 1. The edges of the carriageway go first.
+fn _wearing(a: _Atlas, p: _At) {
+	let cell = a.cell
+	let v = p.v
+	let n = _cloud(p.fx, p.fy, cell, 6, 401)
+	let fine = _cloud(p.fx, p.fy, cell, 24, 403)
+	let g = tile_noise.chance(p.x, p.y, 405)
+	let edge = math.pow(abs(p.u-0.5)*2.0, 3.0)*0.35
+	let late = v*v*(3.0-2.0*v)
+	let gone = -0.12+0.55*v+0.75*late+edge-(n*0.75+fine*0.25)
+	var alpha = _unit(gone/0.03)
+	// What lies over the road is lit less than the road, so the dirt is lighter here.
+	var c = _earth((0.26+(_cloud(p.fx, p.fy, cell, 4, 41)-0.5)*0.16+(g-0.5)*0.06)*1.45)
+	if g>0.993 { c = _rgb(0.40, 0.38, 0.34) } // grit
+	if gone>-0.035&&gone<=0.0 { // the dark rim where the asphalt broke
+		c = _rgb(0.045, 0.042, 0.04)
+		alpha = max(alpha, 0.75*(1.0+gone/0.035))
+	} else if alpha>0.0&&v<0.6&&tile_noise.chance(p.x/2, p.y/2, 407)>0.99 { c = _rgb(0.08, 0.08, 0.082) } // crumbs of it on the dirt
+	if alpha<0.5&&abs(_cloud(p.fx, p.fy, cell, 12, 409)-0.5)<0.008+0.01*late {
+		c = _rgb(0.04, 0.037, 0.035)
+		alpha = max(alpha, 0.8*_unit(v*3.0))
+	}
+	_put(a, 3, p, c, alpha)
+}
+
+fn _wheel(a: _Atlas, p: _At) {
+	let d = (p.u-0.5)/0.5
+	let rubber = math.exp(-d*d*3.0)*(0.6+0.8*_cloud(p.fx, p.fy, a.cell, 4, 411))
+	let v = 0.20+(_cloud(p.fx, p.fy, a.cell, 8, 415)-0.5)*0.03
+	_put(a, 4, p, _rgb(v, v, v*1.02), rubber*(tile_noise.chance(p.x, p.y, 413)>0.93 ? 0.4 : 1.0))
+}
+
+// Lies over the seam between a dirt road and its junction; the colour of the corners makes it as dark as the road.
+fn _dirt_road(a: _Atlas, p: _At) {
+	let n = _cloud(p.fx, p.fy, a.cell, 4, 41)
+	let v = (0.26+(n-0.5)*0.16+(tile_noise.chance(p.x, p.y, 17)-0.5)*0.06)*1.435
+	_put(a, 5, p, _rgb(v*1.05*1.12, v*0.84*1.26, v*0.62*1.24), 1.0)
+}
+
+// A pool with lobes that fills the cell, wet around its shore, with a little of the sky in the water.
+fn _puddle(a: _Atlas, p: _At) {
+	let half = f32(a.cell)*0.25
+	let dx = p.u*2.0-1.0
+	let dy = p.v*2.0-1.0
+	let r = sqrt(dx*dx+dy*dy)
+	let turn = math.atan2(dy, dx)
+	let lobes = 0.10*math.sin(turn*3.0+0.7)+0.06*math.sin(turn*5.0+2.1)+0.04*math.sin(turn*7.0+4.0)
+	let wave = (_cloud((math.cos(turn)+1.0)*half, (math.sin(turn)+1.0)*half, a.cell, 4, 701)-0.5)*0.22
+	let d = (0.80+lobes+wave-r)/0.16 // from the shore into the water
+	if d<=-1.0 {
+		_put(a, 7, p, _grey(0.0), 0.0)
+		return
+	}
+	let water = _unit(d)
+	let rim = _unit(d+1.0)*(1.0-water)
+	let sheen = 0.5+0.5*_cloud(p.fx, p.fy, a.cell, 3, 709)
+	var c = _rgb(0.030+0.040*sheen*sheen, 0.036+0.048*sheen*sheen, 0.046+0.062*sheen*sheen)
+	let across = (dx*0.8+dy*0.6+(sheen-0.5)*0.5)/0.28
+	c = _mix(c, _rgb(0.15, 0.17, 0.21), math.exp(-(across*across))*0.12*water)
+	c = _mix(c, _rgb(0.028, 0.028, 0.030), _unit(1.0-d*1.6)*0.5)
+	_put(a, 7, p, rim>water ? _rgb(0.022, 0.022, 0.024) : c, water*0.9+rim*0.30)
+}
+
+// Newer asphalt, a little darker, its cut closed with tar.
+fn _patch(a: _Atlas, p: _At) {
+	let n = _cloud(p.fx, p.fy, a.cell, 16, 813)
+	let edge = min(min(p.u, 1.0-p.u), min(p.v, 1.0-p.v))
+	let tone = 0.098+(n-0.5)*0.02+(tile_noise.chance(p.x, p.y, 811)-0.5)*0.014
+	let tar = edge<0.035+0.02*_cloud(p.fx, p.fy, a.cell, 8, 817)
+	_put(a, 8, p, tar ? _rgb(0.045, 0.045, 0.048) : _rgb(tone, tone, tone*1.04), _unit(edge/0.008)*0.95)
+}
+
+fn _crack(a: _Atlas, p: _At) {
+	let bend = (_cloud(3.0, p.fy, a.cell, 8, 911)-0.5)*0.25
+	let wide = 0.14+0.14*_cloud(5.0, p.fy, a.cell, 6, 913)
+	let d = abs(p.u-0.5-bend)
+	let core = _unit((wide-d)/0.05)
+	let crumb = _unit((wide*2.2-d)/(wide*1.2))*(tile_noise.chance(p.x, p.y, 917)>0.6 ? 0.5 : 0.15)
+	let alpha = max(core*0.9, crumb)*(_cloud(7.0, p.fy, a.cell, 12, 919)>0.25 ? 1.0 : 0.25)
+	_put(a, 9, p, _rgb(0.030, 0.030, 0.032), alpha*0.85)
+}
+
+// Uses of a lane and surfaces, numbered as in RoadLaneUse, RoadSurface and RoadMarking.
+const _USE_BUS = 1
+const _USE_PARKING = 2
+const _USE_BIKE = 3
+const _SURFACE_GRAVEL = 4
+const _CENTRE_DASHED = 1
+const _CENTRE_SOLID = 2
+const _CENTRE_DOUBLE = 3
+const _CENTRE_YELLOW = 4
+
+// What a road type says of its carriageway. Lanes go from the centre to the edges; all widths are in cells of the map.
+struct Road {
+	forward, backward: [f32]
+	forward_use, backward_use: [int]
+	median, left, right: f32 // left and right: from the centre line to the edges
+	surface, centre: int
+	lane_lines, median_curb: bool
+}
+
+// Bits of `variant`.
+const _NO_RIGHT = 1 // no line at the right edge: a branch or a bay opens that side
+const _NO_LEFT = 2
+const NO_LINES = 4
+const NO_TRACKS = 8
+const _NO_CENTRE = 16
+
+struct _Line {
+	u, half, dash: f32 // place and half width in cells, how much of the period is painted
+	c: Rgb
+}
+
+// Where wheels run: how deep a rut of dirt is.
+struct _Track {
+	u, depth: f32
+}
+
+// Asphalt goes this far past each edge of the carriageway, for bays and where the road narrows.
+fn margin(r: Road) -> f32 {
+	let lanes = len(r.forward)==0 ? r.backward : r.forward
+	return len(lanes)==0 ? 0.5 : lanes[len(lanes)-1]
+}
+
+fn _span(r: Road) -> f32 {
+	return r.left+r.right+2.0*margin(r)
+}
+
+fn strip_width(r: Road) -> int {
+	return math.clamp(int(_span(r)*64.0), 64, 640)
+}
+
+// The carriageway from its left edge to its right edge with a margin on both sides, 256 pixels long: twelve metres of road,
+// which go on without a seam. Needs a lane.
+fn strip(r: Road, variant: int) -> [u8] {
+	if len(r.forward)+len(r.backward)==0 { return [] }
+	return r.surface>=_SURFACE_GRAVEL ? _unpaved(r) : _paved(r, variant)
+}
+
+fn _first_lane(r: Road) -> f32 {
+	return len(r.forward)==0 ? r.backward[0] : r.forward[0]
+}
+
+fn _lines(r: Road, variant: int, metre: f32) -> [_Line] {
+	let out: [_Line] = []
+	if variant&NO_LINES!=0 { return out }
+	let white = _rgb(0.80, 0.80, 0.78)
+	let yellow = _rgb(0.86, 0.58, 0.04) // between the directions and at the left edge of each
+	let thin = 0.06*metre
+	let bold = 0.125*metre
+	let dash: f32 = 0.25
+	let mid = r.left
+	let both = len(r.forward)>0&&len(r.backward)>0
+	if both&&r.median==0.0&&variant&_NO_CENTRE==0 {
+		match r.centre {
+			_CENTRE_DASHED => push(out, _Line { u: mid, half: thin*1.2, dash, c: yellow })
+			_CENTRE_SOLID => push(out, _Line { u: mid, half: thin*1.2, dash: 1.0, c: yellow })
+			_CENTRE_DOUBLE|_CENTRE_YELLOW => {
+				push(out, _Line { u: mid-0.14*metre, half: thin, dash: 1.0, c: yellow })
+				push(out, _Line { u: mid+0.14*metre, half: thin, dash: 1.0, c: yellow })
+			}
+			_ => {}
+		}
+	}
+	if !r.lane_lines { return out }
+	for side in 0..2 {
+		let way: f32 = side==0 ? 1.0 : -1.0
+		let lanes = side==0 ? r.forward : r.backward
+		let uses = side==0 ? r.forward_use : r.backward_use
+		let open = variant&(side==0 ? _NO_RIGHT : _NO_LEFT)!=0
+		var off = r.median*0.5
+		for k in 0..len(lanes) {
+			if k==0&&(!both||r.median>0.0) {
+				push(out, _Line { u: mid+way*(off+0.1*metre), half: thin, dash: 1.0, c: yellow })
+			}
+			off += lanes[k]
+			if k+1<len(lanes) {
+				let bus = uses[k]==_USE_BUS||uses[k+1]==_USE_BUS
+				let part: f32 = uses[k+1]==_USE_PARKING ? 0.5 : bus ? 1.0 : dash
+				push(out, _Line { u: mid+way*off, half: bus ? bold : thin, dash: part, c: white })
+			} else if uses[k]!=_USE_PARKING&&!open {
+				push(out, _Line { u: mid+way*(off-0.15*metre), half: thin, dash: 1.0, c: white })
+			}
+		}
+	}
+	return out
+}
+
+// The middle of every lane that cars drive on; `all` takes the lanes for parking and bikes too.
+fn _middles(r: Road, all: bool) -> [f32] {
+	let out: [f32] = []
+	for side in 0..2 {
+		let way: f32 = side==0 ? 1.0 : -1.0
+		let lanes = side==0 ? r.forward : r.backward
+		let uses = side==0 ? r.forward_use : r.backward_use
+		var off = r.median*0.5
+		for k in 0..len(lanes) {
+			let mid = r.left+way*(off+lanes[k]*0.5)
+			off += lanes[k]
+			if all||uses[k]!=_USE_PARKING&&uses[k]!=_USE_BIKE { push(out, mid) }
+		}
+	}
+	return out
+}
+
+fn _paved(r: Road, variant: int) -> [u8] {
+	let wide = strip_width(r)
+	let span = _span(r)
+	let total = r.left+r.right
+	let metre = _first_lane(r)/3.5 // close enough for the width of paint
+	let lines = _lines(r, variant, metre)
+	let oil: [f32] = variant&NO_TRACKS!=0 ? [] : _middles(r, false)
+	let tracks: [f32] = []
+	for u in oil {
+		push(tracks, u-0.82*metre)
+		push(tracks, u+0.82*metre)
+	}
+	let pixel = span/f32(wide)
+	let curbs = variant&NO_LINES==0&&r.median>0.0&&r.median_curb
+	let out: [u8] = array(wide*_HIGH*4, 0)
+	for y in 0.._HIGH {
+		let fy = f32(y)
+		let v = (fy+0.5)/f32(_HIGH)
+		let wander = (_cloud(7.0, fy, _HIGH, 2, 91)-0.5)*0.25*metre // tracks are not straight
+		for x in 0..wide {
+			let fx = f32(x)
+			let u = (fx+0.5)/f32(wide)*span-margin(r)
+			let g = tile_noise.chance(x%_HIGH, y, 3)
+			var a = _asphalt(_cloud(fx, fy, _HIGH, 8, 11), g)
+			// Tyres make it smooth and dark along two tracks, and wear the bright stones away. Oil drips between them.
+			var worn: f32 = 0.0
+			for at in tracks {
+				let d = abs(u-at-wander)/(0.32*metre)
+				if d<1.6 { worn = max(worn, math.exp(-d*d*1.8)) }
+			}
+			let heavy = 0.75+0.5*_cloud(fx, fy, _HIGH, 4, 93)
+			a = a-worn*heavy*0.028-(g>0.93 ? 0.05*worn : 0.0)
+			for at in oil {
+				let d = abs(u-at-wander)/(0.22*metre)
+				if d<2.0 { a -= math.exp(-d*d*2.0)*0.012*(0.6+0.8*_cloud(fx, fy, _HIGH, 8, 97)) }
+			}
+			var c = _rgb(a, a, a*1.02)
+			var edge = min(abs(u), abs(u-total))
+			if curbs { edge = min(edge, abs(abs(u-r.left)-r.median*0.5)) }
+			c = _dusty(c, edge/metre, x, y)
+			for l in lines {
+				let d = abs(u-l.u)-l.half
+				let cover = _unit(0.5-d/pixel)
+				if cover<=0.0||l.dash<1.0&&v>l.dash { continue }
+				c = _mix(c, l.c, cover*(0.8+0.2*_cloud(fx, fy, _HIGH, 16, 77)))
+			}
+			_write(out, (y*wide+x)*4, c)
+		}
+	}
+	return out
+}
+
+// Dust that the rain left along a curb, `far` metres away, with leaves and stones in the gutter.
+fn _dusty(c: Rgb, far: f32, x, y: int) -> Rgb {
+	let fx = f32(x)
+	let fy = f32(y)
+	let reach = 0.25+0.2*_cloud(fx*0.3, fy, _HIGH, 4, 181)
+	let dust = math.exp(-far/reach)*(0.55+0.7*_cloud(fx, fy, _HIGH, 8, 183))
+	if dust<=0.01 { return c }
+	let bit = tile_noise.chance(x, y, 187)
+	if far<0.35&&bit>0.985 { return bit>0.995 ? _rgb(0.20, 0.13, 0.05) : _rgb(0.24, 0.23, 0.21) }
+	return _mix(c, _rgb(0.155, 0.14, 0.115), math.clamp(dust*0.75, 0.0, 0.85))
+}
+
+// Dirt and gravel: ruts that are dark, hard and damp, the soil pushed out of them along both sides, grass where no wheel
+// goes, puddles in the deepest places. Both directions share the pair of ruts in the middle.
+fn _unpaved(r: Road) -> [u8] {
+	let wide = strip_width(r)
+	let span = _span(r)
+	let total = r.left+r.right
+	let gravel = r.surface==_SURFACE_GRAVEL
+	let metre = _first_lane(r)/3.0
+	let gauge = 0.80*metre
+	let single = len(r.forward)+len(r.backward)<=1
+	let ruts: [_Track] = [_Track { u: r.left-gauge, depth: 1.0 }, _Track { u: r.left+gauge, depth: 1.0 }]
+	if !single { // where cars keep to their side to pass each other
+		for u in _middles(r, true) {
+			push(ruts, _Track { u: u-gauge, depth: 0.35 })
+			push(ruts, _Track { u: u+gauge, depth: 0.35 })
+		}
+	}
+	let packed = gravel ? _rgb(0.30*0.95, 0.30*0.88, 0.30*0.78) : _rgb(0.24*0.98, 0.24*0.74, 0.24*0.52)
+	let out: [u8] = array(wide*_HIGH*4, 0)
+	for y in 0.._HIGH {
+		let fy = f32(y)
+		let wander = (_cloud(7.0, fy, _HIGH, 2, 291)-0.5)*0.35*metre
+		for x in 0..wide {
+			let fx = f32(x)
+			let u = (fx+0.5)/f32(wide)*span-margin(r)
+			let g = tile_noise.chance(x, y, gravel ? 13 : 17)
+			let n = _cloud(fx, fy, _HIGH, gravel ? 32 : 4, gravel ? 31 : 41)
+			var c = gravel ? _gravel(0.30+(n-0.5)*0.2+(g-0.5)*0.14) : _earth(0.26+(n-0.5)*0.16+(g-0.5)*0.06)
+			var rut: f32 = 0.0
+			var ridge: f32 = 0.0
+			for t in ruts {
+				let d = (u-t.u-wander)/(0.34*metre)
+				rut = max(rut, t.depth*math.exp(-d*d*1.2))
+				let e = (abs(d)-1.55)/0.45
+				ridge = max(ridge, t.depth*math.exp(-e*e))
+			}
+			rut = _unit(rut*(0.7+0.6*_cloud(fx, fy, _HIGH, 4, 293)))
+			let damp = _mix(packed, _grey(0.0), 0.26+(_cloud(fx, fy, _HIGH, 8, 295)-0.5)*0.2)
+			c = _mix(c, damp, rut*0.75)
+			c = _mix(c, _rgb(c.r*1.12, c.g*1.12, c.b*1.12), ridge*0.6*(1.0-rut))
+			if gravel&&ridge>0.3&&g>0.9 { c = _rgb(0.42, 0.40, 0.36) } // stones thrown to the side
+			let tuft = _cloud(fx, fy, _HIGH, 16, 297)
+			let middle = abs(u-r.left-wander)/(0.45*metre)
+			var grass = single ? _unit((1.0-middle)*2.2+(tuft-0.5)*1.6) : _unit((tuft-0.78)*4.0)*(1.0-rut)
+			let edge = min(u, total-u)/metre
+			grass = max(grass, _unit((0.45-edge)/0.45+(tuft-0.5)*1.2)*(1.0-rut))
+			if grass>0.0 { c = _mix(c, _green(_lawn(_HIGH, x, y)), grass) }
+			if !gravel&&rut>0.7 {
+				let wet = _cloud(fx*0.6, fy, _HIGH, 3, 299)
+				if wet>0.70 { c = _mix(c, _rgb(0.07, 0.075, 0.08), _unit((wet-0.70)/0.04)*_unit((rut-0.7)/0.1)*0.85) }
+			}
+			_write(out, (y*wide+x)*4, c)
+		}
+	}
+	return out
+}
+
+test "tiles, marks and strips have a size and a look" {
+	let grass = tile(CURB, 16)
+	assert len(grass)==16*16*4&&grass[3]==255&&len(tile(-1, 16))==0
+	let all = marks(8)
+	assert len(all)==32*32&&any(all, c => c>>24!=0)&&any(all, c => c==_WHITE)
+}

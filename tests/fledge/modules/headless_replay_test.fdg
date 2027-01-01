@@ -1,0 +1,69 @@
+use game/battle_duel
+use game/components
+use hero_duel
+use game/command
+use game/headless_replay as runner
+use game/headless_sums
+use game/match_run
+use game/num
+use game/replay
+
+fn _read(name: str) -> str! {
+	if name=="rules.json" { return "{\"include\":\"base.json\"}" }
+	if name=="base.json" { return "{}" }
+	if name=="map.json" { return "arena" }
+	fail("missing file")
+}
+
+fn _setup(rep: replay.Replay) -> match_run.Run! {
+	return battle_duel.create(hero_duel.map(2, 1000, 100), rep.seed, rep.tick_rate, rep.delay, none, match_run.Role.Replay)?.match_
+}
+
+fn _store(files: {str: [u8]}, path: str, raw: [u8]) -> bool {
+	files[path] = raw
+	return true
+}
+
+test "Replay.cpp v3 header and ordered Hasher.str from the original C++" {
+	let r = match_run.new_run(7, 20, 2, true, match_run.Role.Offline)
+	let rep = runner.recording(r, "fixture", "game", "rules.json", "map.json", _read)
+	assert unchecked(u64(rep.data_sum))==11074969759921795109
+	rep.end = 41
+	rep.last_sum = 18
+	rep.sums = [replay.Sum { tick: 20, value: 1 }, replay.Sum { tick: 40, value: 2 }]
+	let raw = replay.encode(rep)
+	assert len(raw)==126
+	if !num.FLOAT { assert replay.digest_of(raw)==3106094433765279501 }
+}
+
+test "headless save and verify the first mismatch, final mismatch and data guards" {
+	let r = battle_duel.create(hero_duel.map(2, 1000, 100), 7, 20, 2, none, match_run.Role.Offline)?.match_
+	let rep = runner.recording(r, "fixture", "game", "rules.json", "map.json", _read)
+	let c = command.new_command()
+	c.player = 1
+	c.type_ = components.CMD_DIRECT_CONTROL
+	c.param = 100
+	match_run.submit(r, c)
+	for _ in 0..41 {
+		assert match_run.step(r)
+		headless_sums.observe(rep, r)
+	}
+	let files: {str: [u8]} = {}
+	let write: fn(str, [u8]) -> bool = (path, raw) => _store(files, path, raw)
+	let saved = runner.save(rep, r, "a.rpl", write)
+	assert saved.code==0&&saved.out=="Replay saved: a.rpl"
+	assert runner.save(rep, r, "b.rpl", (path, raw) => false).code==2
+	let raw = files["a.rpl"]
+	let ok = runner.play(raw, "fixture", _read, _setup)
+	assert ok.code==0&&ok.out=="Replay OK: 41 ticks, 1 commands, 2 checkpoints"
+	assert runner.play([], "fixture", _read, _setup).error=="replay: not a replay file"
+	assert runner.play(raw, "fixture", name => name=="base.json" ? "{ }" : _read(name)?, _setup).error=="replay: data files changed"
+	rep.last_sum = rep.last_sum^1
+	let bad = runner.play(replay.encode(rep), "fixture", _read, _setup)
+	assert bad.code==1&&bad.out=="Replay MISMATCH: 41 ticks, 1 commands, 2 checkpoints"
+	rep.sums[1].value = rep.sums[1].value^1
+	let first = runner.play(replay.encode(rep), "fixture", _read, _setup)
+	assert first.code==1&&first.out=="DESYNC at tick 40"
+	rep.floats = !num.FLOAT
+	assert runner.play(replay.encode(rep), "fixture", _read, _setup).code==2
+}

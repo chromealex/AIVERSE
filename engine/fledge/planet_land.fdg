@@ -1,0 +1,259 @@
+// The ground of planets made from a seed: heights of the corners of a sphere of six faces, craters, sea, what grows
+// where, and where the players start. Heights are whole numbers: 4096 is one step of the world, 0 is the sea. 16 bits after the point in all
+// else unless a name says otherwise.
+//
+// GPU-TWIN: exempt. Made once when a match starts.
+use cube_sphere
+use globe
+use land
+use map_ground
+use map_noise
+use map_shape
+use real
+use space
+
+const _BALL: long = 1000000 // cm: the sphere on which the noise of landscapes is taken
+const _NEVER = -1073741824
+const _HIGHEST = 2147483647
+
+value struct PlanetRelief {
+	scale: long // cells of a hill
+	noise: int // the seed of noise, 32 bits
+	octaves, gain, ridged, warp: int
+	relief: int // steps of the world
+	craters: int
+	water: int // part of the ground
+	weave: bool // hills of land.fdg, not of map_noise.fdg
+}
+
+value struct PlanetAir {
+	noise: int
+	peaks: int // ground above this part of all is rock
+	ice: int // part of the way from the equator to a pole that is covered with it
+	barren: bool
+	smooth: bool // slopes decide where a body can walk, not peaks
+	weave: bool
+}
+
+struct Planet[T] {
+	ball: cube_sphere.CubeSphere[T]
+	corners, middles: [space.Three[T]] // directions
+	heights: [int] // of corners
+	cells, biomes: [u8] // as in map_shape.fdg
+	sea: bool
+}
+
+struct _Crater[T] {
+	at: space.Three[T]
+	radius: long // part of a turn
+}
+
+fn planet[T: real.Real](side: int, like: T) -> Planet[T] {
+	let ball = cube_sphere.sphere(side, like)
+	let cells: [u8] = array(cube_sphere.cells(ball), map_shape.OPEN)
+	let biomes: [u8] = array(len(cells), map_shape.GRASS)
+	return Planet {
+		ball, corners: cube_sphere.corner_ways(ball), middles: cube_sphere.cell_ways(ball), heights: array(cube_sphere.corners(ball), 0), cells, biomes, sea: false
+	}
+}
+
+fn height_of[T](p: Planet[T], c: int) -> int {
+	let row = p.ball.side+1
+	let at = cube_sphere.cell_of(p.ball, c)
+	let i = cube_sphere.corner_id(p.ball, at.face, at.x, at.y)
+	return int((long(p.heights[i])+p.heights[i+1]+p.heights[i+row]+p.heights[i+row+1])/4)
+}
+
+fn _salted(noise: int, salt: u64) -> u64 = map_noise.hash(unchecked(u64(noise))&0xffffffff^map_noise.hash(salt))
+
+fn _spot[T: real.Real](d: space.Three[T]) -> globe.GlobePlace {
+	return globe.GlobePlace { x: real.steps(d.x)*_BALL/65536, y: real.steps(d.y)*_BALL/65536, z: real.steps(d.z)*_BALL/65536 }
+}
+
+// How far north or south, 65536 at the poles.
+fn latitude[T: real.Real](d: space.Three[T]) -> long = abs(real.steps(d.y))
+
+// --- Heights -----------------------------------------------------------------------------------------------------------------------------------
+
+// `parts`: the same for each of so many parts of a turn about the poles.
+fn raise[T: real.Real](p: Planet[T], r: PlanetRelief, parts: int) {
+	let side = p.ball.side
+	let often = max(long(side)*4*65536/max(r.scale, 131072)/6, 1)
+	let form = map_noise.NoiseForm { octaves: r.octaves, gain: r.gain, ridged: r.ridged, warp: r.warp, blocky: false }
+	let first = _salted(r.noise, 31)
+	let shape = land.LandShape {
+		seed: first<<32|_salted(r.noise, 33), base: 0, relief: 65536,
+		period: int(min(max(_BALL*6*min(max(r.scale, 131072), 26214400)/(long(4)*side*65536), 64), _BALL*9/10)), octaves: r.octaves
+	}
+	let craters = _craters(r, p.corners[0].x)
+	for k in 0..len(p.heights) {
+		var sum: long = 0
+		for part in 0..max(parts, 1) {
+			let d = cube_sphere.turned(p.corners[k], part, parts)
+			var v: long = r.weave ? globe.height(shape, _spot(d)) :
+				map_noise.layered3(real.steps(d.x)*often, real.steps(d.y)*often, real.steps(d.z)*often, first, form)
+			for c in craters { v += _bowl(real.steps(cube_sphere.arc(d, c.at)), c.radius) }
+			sum += min(max(v, -65536), 65536) // craters one over another go no deeper than all the relief
+		}
+		p.heights[k] = int(sum/max(parts, 1)*r.relief>>16)
+	}
+	even_seams(p)
+	p.sea = r.water>0
+	if !p.sea { return }
+	let sorted = copy(p.heights)
+	sort(sorted)
+	let sea = map_ground.share_of(sorted, r.water)
+	for k in 0..len(p.heights) { p.heights[k] -= sea }
+}
+
+fn _craters[T: real.Real](r: PlanetRelief, like: T) -> [_Crater[T]] {
+	let out: [_Crater[T]] = []
+	let seed = unchecked(u64(r.noise))&0xffffffff
+	for k in 0..r.craters {
+		let a = long(map_noise.hash_at(k, 3, 9, seed))
+		let b = long(map_noise.hash_at(k, 5, 11, seed))
+		let d = space.Three { x: real.from_steps(like, (a&131071)-65536), y: real.from_steps(like, (b&131071)-65536), z: real.from_steps(like, (a>>15&131071)-65536) }
+		if space.dot(d, d)==real.whole(like, 0) { continue }
+		push(out, _Crater { at: cube_sphere.unit(d), radius: 1310+(b>>26)*300 })
+	}
+	return out
+}
+
+// A shallow bowl with a low rim.
+fn _bowl(far, radius: long) -> long {
+	if far>=radius*3/2 { return 0 }
+	let t = far*65536/radius
+	return t<65536 ? -((65536-(t*t>>16))*3/8) : (98304-t)/3
+}
+
+// Corners on edges between faces get the same height on all of them.
+fn even_seams[T](p: Planet[T]) {
+	let n = p.ball.side
+	for face in 0..6 {
+		for j in 0..n+1 {
+			var i = 0
+			while i<=n {
+				let all_of = cube_sphere.same_corners(p.ball, face, i, j)
+				var sum: long = 0
+				for k in all_of { sum += p.heights[k] }
+				for k in all_of { p.heights[k] = int(sum/len(all_of)) }
+				i += j==0||j==n ? 1 : n
+			}
+		}
+	}
+}
+
+// A plain around a base, `far` of a turn wide and no lower than `least`.
+fn flatten[T: real.Real](p: Planet[T], at: space.Three[T], far: long, least: int) {
+	let to = max(height_of(p, cube_sphere.cell_at(p.ball, at)), least)
+	for k in 0..len(p.heights) {
+		let d = real.steps(cube_sphere.arc(p.corners[k], at))
+		if d>=far*2 { continue }
+		p.heights[k] = int(p.heights[k]+(long(to-p.heights[k])*map_noise.step(far*2, far, d)>>16))
+	}
+}
+
+// --- What grows where --------------------------------------------------------------------------------------------------------------------------
+
+fn classify[T: real.Real](p: Planet[T], a: PlanetAir) {
+	let heights = map(range(0, len(p.cells)), c => height_of(p, c))
+	let dry = filter(heights, h => h>=0||!p.sea)
+	sort(dry)
+	let peak = len(dry)==0 ? _HIGHEST : map_ground.share_of(dry, a.peaks)
+	let first = _salted(a.noise, 32)
+	let shape = globe.GlobeShape { radius: _BALL, polar: 450 }
+	let air = land.LandAir { seed: first<<32|_salted(a.noise, 34), sea: 0, warm: 600, damp: 550, period: int(_BALL/2), varies: 320, cools: 45 }
+	for c in 0..len(p.cells) {
+		let d = p.middles[c]
+		let h = heights[c]
+		let north = latitude(d)
+		let wet = p.sea&&h<0
+		let rock = !wet&&h>=peak&&!a.smooth
+		let cold = north>65536-a.ice // ice on the sea too
+		p.cells[c] = wet&&!cold ? map_shape.WATER : (rock ? map_shape.WALL : map_shape.OPEN)
+		if a.barren { p.biomes[c] = h>0 ? map_shape.ROCK : map_shape.STEPPE; continue }
+		if cold||wet||rock { p.biomes[c] = cold ? map_shape.SNOW : (wet ? map_shape.OCEAN : map_shape.ROCK); continue }
+		if a.weave {
+			p.biomes[c] = _biome(globe.climate(shape, air, _spot(d), int(long(h)*100/4096)).kind)
+			continue
+		}
+		let damp = map_noise.layered3(real.steps(d.x)*3, real.steps(d.y)*3, real.steps(d.z)*3, first, map_noise.plain(5))/2+32768
+		p.biomes[c] = north<19660&&damp<29491 ? map_shape.DESERT : (damp>38010 ? map_shape.FOREST : (north>39321 ? map_shape.STEPPE : map_shape.GRASS))
+	}
+}
+
+fn _biome(kind: int) -> int {
+	if kind==land.DESERT { return map_shape.DESERT }
+	if kind==land.FOREST { return map_shape.FOREST }
+	if kind==land.WETLAND { return map_shape.SWAMP }
+	if kind==land.TUNDRA { return map_shape.STEPPE }
+	return kind==land.ALPINE ? map_shape.ROCK : map_shape.GRASS
+}
+
+// --- Starts on a planet alone ------------------------------------------------------------------------------------------------------------------
+
+// Cells of `from` as far from each other as can be, after the first.
+fn spread[T: real.Real](p: Planet[T], from: [int], first: space.Three[T], count: int) -> [int] {
+	let out: [int] = []
+	let near: [long] = array(len(from), 9223372036854775807)
+	var last = first
+	for _ in 0..count {
+		var best: long = -1
+		var at = 0
+		for i in 0..len(from) {
+			near[i] = min(near[i], real.steps(cube_sphere.arc(p.middles[from[i]], last)))
+			if near[i]>best {
+				best = near[i]
+				at = i
+			}
+		}
+		push(out, from[at])
+		last = p.middles[from[at]]
+	}
+	return out
+}
+
+// Makes a planet with plains for bases, `base` cells wide; gives their cells, and at the end the least angle between two, of a turn, -1 without two.
+fn make[T: real.Real](p: Planet[T], r: PlanetRelief, a: PlanetAir, players, base: int) -> [long] {
+	raise(p, r, 1)
+	let out: [long] = []
+	var least: long = -1
+	if players>0 {
+		let limit = 65536-a.ice-9830
+		var good = filter(range(0, len(p.cells)), c => !(p.sea&&height_of(p, c)<2048||latitude(p.middles[c])>limit))
+		if len(good)==0 { good = range(0, len(p.cells)) }
+		let first = good[int(map_noise.hash_at(1, 2, 3, unchecked(u64(r.noise))&0xffffffff)%u64(len(good)))]
+		push(out, first)
+		for c in spread(p, good, p.middles[first], players-1) { push(out, c) }
+		for c in out { flatten(p, p.middles[int(c)], max(327, long(base)*65536/(4*p.ball.side)), p.sea ? 4096 : _NEVER) }
+		for i in 0..len(out) {
+			for j in i+1..len(out) {
+				let d = real.steps(cube_sphere.arc(p.middles[int(out[i])], p.middles[int(out[j])]))
+				least = least<0 ? d : min(least, d)
+			}
+		}
+	}
+	classify(p, a)
+	push(out, least)
+	return out
+}
+
+test "a planet has land and sea" {
+	let p = planet(12, real.Fix { raw: 0 })
+	let r = PlanetRelief { scale: 1572864, noise: 77, octaves: 4, gain: 32768, ridged: 20000, warp: 32768, relief: 32768, craters: 3, water: 26214, weave: true }
+	let a = PlanetAir { noise: 77, peaks: 63569, ice: 6553, barren: false, smooth: false, weave: true }
+	let made = make(p, r, a, 3, 3)
+	assert len(made)==4&&made[3]>6000
+	for i in 0..3 { assert p.cells[int(made[i])]==map_shape.OPEN }
+	let wet = len(filter(p.cells, c => c==map_shape.WATER))
+	assert wet>200&&wet<500
+}
+
+test "parts of a planet are equal" {
+	let p = planet(8, real.Fix { raw: 0 })
+	raise(p, PlanetRelief { scale: 1572864, noise: 5, octaves: 3, gain: 32768, ridged: 0, warp: 0, relief: 32768, craters: 0, water: 0, weave: false }, 2)
+	for c in 0..len(p.cells) {
+		let q = cube_sphere.cell_at(p.ball, cube_sphere.turned(p.middles[c], 1, 2))
+		assert abs(height_of(p, c)-height_of(p, q))<=2
+	}
+}

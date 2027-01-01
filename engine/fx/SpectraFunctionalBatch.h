@@ -1,96 +1,115 @@
-// Bounded multi-effect packet for the existing functional HDR integrator.
+// Up to 8 fields in one box and one ray (engine/fledge/flame_batch.fdg), and which of them a scene draws (flame_scene.fdg).
 #pragma once
-#include "SpectraFunctionalGpuData.h"
-#include <cstring>
-#include <limits>
+#include "SpectraFunctionalAssetTypes.h"
+#include "SpectraFunctionalQuality.h"
+#include <map>
+#include <string>
+#include <vector>
+
 namespace nemi::spectra::functional {
-inline constexpr unsigned kBatchEffects=8,kBatchParts=128,kBatchMasks=64;
-inline constexpr unsigned kBatchRows=2+3*kBatchEffects+5*kBatchEffects+8*kBatchParts;
-inline constexpr unsigned kBatchMaskRows=3*kBatchMasks;
-inline constexpr unsigned kBatchTileAxis=16,kBatchTileCount=256,kBatchTileRows=64;
-inline constexpr unsigned kBatchCapacityRows=kBatchRows+kBatchTileRows;
-struct BatchSource {const Definition* definition=nullptr;float seconds=0,level=3;bool filtered=false;};
-struct BatchPacket {
-    std::array<render::float4,kBatchCapacityRows> parts{};
-    std::array<GpuMask,kBatchMasks> masks{};
-    uint32_t count=0,partCount=0,maskCount=0,rowCount=0;
-    float3 lo{},hi{};float minFeature=0;
+inline constexpr unsigned kBatchEffects = 8, kBatchParts = 128, kBatchMasks = 64;
+inline constexpr unsigned kBatchRows = 2 + 3 * kBatchEffects + 5 * kBatchEffects + 8 * kBatchParts;
+inline constexpr unsigned kBatchTileCount = 256, kBatchTileRows = 64, kBatchCapacityRows = kBatchRows + kBatchTileRows;
+
+struct BatchSource {
+    const Definition* definition = nullptr;
+    float seconds = 0, level = 3;
+    bool filtered = false;
 };
-// Directory: padded world lo/part row, world hi/mask row, luminous flag.
-// Embedded packets use the existing five-row pure-functional ABI.
-inline bool compileBatch(const BatchSource* sources,size_t count,BatchPacket& out){
-    if(count>kBatchEffects||(count&&!sources))return false;
-    BatchPacket p;
-    unsigned row=2+3*kBatchEffects;
-    for(size_t i=0;i<count;++i){
-        const auto& s=sources[i];GpuProgram g;
-        if(!s.definition||!compileGpuProgramContinuous(*s.definition,s.seconds,s.level,g))return false;
-        if(!g.count)continue;
-        if(p.partCount+g.count>kBatchParts||p.maskCount+g.maskCount>kBatchMasks)return false;
-        const float eps=32.f*std::numeric_limits<float>::epsilon()*std::max({1.f,std::abs(g.lo.x),std::abs(g.lo.y),std::abs(g.lo.z),std::abs(g.hi.x),std::abs(g.hi.y),std::abs(g.hi.z)});
-        const float3 padding{eps,eps,eps};
-        const auto lo=g.lo-padding,hi=g.hi+padding,size=hi-lo;
-        if(!volume::bounded(lo,1e7f)||!volume::bounded(hi,1e7f)||size.x<=0||size.y<=0||size.z<=0)return false;
-        bool luminous=false;
-        for(unsigned j=0;j<g.count;++j){const auto& a=g.parts[j];luminous|=(a.optical.z>0&&a.optical.w>0)||a.emission.x>0||a.emission.y>0||a.emission.z>0;}
-        const unsigned dir=2+3*p.count;
-        p.parts[dir]={lo.x,lo.y,lo.z,float(row)};
-        p.parts[dir+1]={hi.x,hi.y,hi.z,float(3*p.maskCount)};
-        p.parts[dir+2]={luminous?1.f:0.f,float(i),0,0}; // original source index for CPU diagnostics
-        p.parts[row]={float(g.count),float(g.maskCount),float(g.globalMaskBits|(s.filtered?65536u:0u)),g.time};
-        p.parts[row+1]={g.detailLevel,size.x,size.y,size.z};
-        p.parts[row+2]=g.transportOrigin;p.parts[row+3]=g.transportFlow;p.parts[row+4]=g.transportReaction;
-        std::memcpy(static_cast<void*>(p.parts.data()+row+5),g.parts.data(),g.count*sizeof(GpuPart));
-        std::copy_n(g.masks.begin(),g.maskCount,p.masks.begin()+p.maskCount);
-        row+=5+8*g.count;p.partCount+=g.count;p.maskCount+=g.maskCount;
-        if(!p.count){p.lo=lo;p.hi=hi;p.minFeature=g.minFeature;}
-        else{p.lo=render::min3(p.lo,lo);p.hi=render::max3(p.hi,hi);p.minFeature=std::min(p.minFeature,g.minFeature);}
-        ++p.count;
+struct BatchPacket {
+    std::array<render::float4, kBatchCapacityRows> parts{};
+    std::array<GpuMask, kBatchMasks> masks{};
+    uint32_t count = 0, partCount = 0, maskCount = 0, rowCount = 0;
+    float3 lo{}, hi{};
+    float minFeature = 0;
+};
+// What does not fit, or is not right, changes nothing.
+bool compileBatch(const BatchSource* sources, size_t count, BatchPacket& out);
+
+// Which fields each of 16*16 tiles of the picture may show, a bit for each. Shadows go through all fields.
+struct BatchTiles {
+    std::array<uint8_t, kBatchTileCount> masks{};
+    unsigned occupied() const { return unsigned(kBatchTileCount - std::count(masks.begin(), masks.end(), uint8_t(0))); }
+    // x and y in 0..1.
+    unsigned at(float x, float y) const {
+        if (!(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return 255;
+        return masks[std::min(unsigned(x * 16), 15u) + 16 * std::min(unsigned(y * 16), 15u)];
     }
-    const auto size=p.hi-p.lo;
-    p.parts[0]={float(p.count),float(p.partCount),float(p.maskCount),0};
-    p.parts[1]={0,size.x,size.y,size.z};p.rowCount=row;
-    out=p;return true;
-}
-struct BatchOptical {float density=0,scatter=0;float3 emission{};};
-// CPU oracle: independent fields, common optical coefficients, one ray integral.
-class BatchField {
+};
+bool buildBatchTiles(const BatchPacket& packet, const render::mat4& viewProjection, unsigned width, unsigned height, BatchTiles& out);
+bool appendBatchTiles(BatchPacket& packet, const BatchTiles& tiles);
+bool selectBatchScreenQuality(const BatchSource* sources, size_t count, const ScreenQualityPolicy& policy, const render::mat4& viewProjection,
+                              unsigned width, unsigned height, unsigned steps, unsigned shadows, std::array<BatchSource, kBatchEffects>& selected,
+                              unsigned& primary, unsigned& shadow);
+
+struct BatchOptical {
+    float density = 0, scatter = 0;
+    float3 emission{};
+};
+// A ray through a packet on the processor. `candidates`: a bit for each field that it may meet; shadows ask all.
+bool sampleBatch(const BatchPacket& packet, float3 place, BatchOptical& out, unsigned candidates = 255);
+bool marchBatch(const BatchPacket& packet, float3 eye, float3 direction, float nearDistance, float farDistance, unsigned steps, float extinction,
+                volume::RayResult& out, const Lighting& light = {}, unsigned candidates = 255);
+
+struct SceneFunctionalSource {
+    std::string identity, effect;
+    uint32_t revision = 0;
+    float3 anchor{};
+    float scale = 1;
+};
+struct SceneFunctionalStats {
+    size_t tracked = 0, inactive = 0, invalid = 0, candidates = 0, visible = 0, admitted = 0, deferred = 0;
+    size_t worldCells = 0, visibleCells = 0;
+    unsigned parts = 0, masks = 0;
+};
+struct SceneFunctionalPlan {
+    std::array<Definition, kBatchEffects> definitions{};
+    std::array<float, kBatchEffects> seconds{}, levels{};
+    std::array<bool, kBatchEffects> filtered{};
+    std::array<std::string, kBatchEffects> identities{};
+    size_t count = 0;
+    unsigned primarySteps = 0, shadowSteps = 0;
+    SceneFunctionalStats stats{};
+    // They point into this plan.
+    std::array<BatchSource, kBatchEffects> sources() const {
+        std::array<BatchSource, kBatchEffects> result{};
+        for (size_t i = 0; i < count; ++i) result[i] = {&definitions[i], seconds[i], levels[i], filtered[i]};
+        return result;
+    }
+};
+// How much of a box is on the screen, 0..1.
+float sceneFunctionalCoverage(float3 lo, float3 hi, const render::mat4& viewProjection);
+
+// All fields of a scene. They go on in time whether they are drawn or not.
+class SceneFunctionalScheduler {
 public:
-    bool compile(const BatchSource* sources,size_t count){
-        BatchPacket packet;if(!compileBatch(sources,count,packet))return false;
-        BatchField next;next.count_=packet.count;
-        for(size_t i=0;i<packet.count;++i){
-            const auto& source=sources[size_t(packet.parts[4+3*i].y)];
-            if(!next.entries_[i].field.compile(*source.definition))return false;
-            next.entries_[i].time=source.seconds;next.entries_[i].level=source.level;next.entries_[i].filtered=source.filtered;
-        }
-        next.ready_=true;*this=next;return true;
-    }
-    bool sample(float3 p,BatchOptical& out,unsigned candidates=255u)const{
-        if(!ready_||!volume::bounded(p,1e7f))return false;
-        BatchOptical result;
-        for(size_t i=0;i<count_;++i){if((candidates&(1u<<i))==0)continue;const auto& e=entries_[i];Sample s;
-            if(!(e.filtered?e.field.sampleFiltered(p,e.time,e.level,s):e.field.sampleContinuous(p,e.time,e.level,s)))return false;
-            result.density+=s.density;result.scatter+=s.scatteringDensity;result.emission=result.emission+s.emission;
-        }out=result;return true;
-    }
-    bool march(float3 eye,float3 dir,float nearD,float farD,unsigned steps,float extinction,volume::RayResult& out,const Lighting& light={},unsigned candidates=255u)const{
-        if(!ready_||!light.valid()||!volume::bounded(eye,1e7f)||!volume::bounded(dir,1e6f)||render::length(dir)<1e-8f||
-           !volume::between(nearD,0,1e6f)||!volume::between(farD,nearD,1e6f)||!steps||steps>256||!volume::between(extinction,0,100))return false;
-        dir=render::normalize(dir);volume::RayResult r;float trans=1,ds=(farD-nearD)/steps;
-        if(ds<=0||!candidates){out=r;return true;}
-        for(unsigned i=0;i<steps&&trans>1e-4f;++i){
-            const auto p=eye+dir*(nearD+(i+.5f)*ds);BatchOptical s;if(!sample(p,s,candidates))return false;
-            const float sigma=s.density*extinction,opacity=-std::expm1(-sigma*ds),integral=sigma>1e-6f?opacity/sigma:ds;
-            bool valid=true;
-            const auto scattered=scatteringSource(light,p,dir,s.scatter*extinction,extinction,[&](float3 q){BatchOptical shadow;if(!sample(q,shadow))valid=false;return shadow.density;});
-            if(!valid)return false;
-            r.radiance=r.radiance+(s.emission+scattered)*(integral*trans);trans*=1-opacity;++r.steps;
-        }
-        r.alpha=1-trans;out=r;return true;
-    }
+    static constexpr size_t maxSources = 4096, maxAssets = 256;
+    bool registerAsset(const std::string& name, const SceneFunctionalAsset& asset);
+    void unregisterAsset(const std::string& name);
+    bool hasAsset(const std::string& name) const { return asset(name) != nullptr; }
+    const SceneFunctionalAsset* asset(const std::string& name) const;
+    void clear();
+    size_t size() const { return entries_.size(); }
+    // The whole picture of what is there now takes the place of the one before; a wrong one leaves nothing.
+    bool synchronize(const std::vector<SceneFunctionalSource>& rows);
+    void advance(float seconds);
+    bool plan(const render::mat4& viewProjection, float3 camera, unsigned width, unsigned height, const ScreenQualityPolicy& policy, unsigned steps,
+              unsigned shadows, SceneFunctionalPlan& out) const;
+
 private:
-    struct Entry {Field field;float time=0,level=0;bool filtered=false;};
-    std::array<Entry,kBatchEffects> entries_{};size_t count_=0;bool ready_=false;
+    struct Entry {
+        SceneFunctionalSource row;
+        double start = 0;
+        size_t kind = 0;
+    };
+    void find() const;
+    std::map<std::string, size_t> names_; // their places in kinds_
+    std::vector<SceneFunctionalAsset> kinds_;
+    std::map<std::string, Entry> entries_;
+    double clock_ = 0;
+    mutable bool dirty_ = true;
+    mutable std::vector<const Entry*> order_;
+    mutable std::vector<float> placed_, bounds_, groups_;
+    mutable std::array<int32_t, 4> found_{}; // there, groups, not there now, wrong
 };
 } // namespace nemi::spectra::functional

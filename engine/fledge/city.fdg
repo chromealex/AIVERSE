@@ -1,0 +1,879 @@
+// A city on a server, as each player gets it (engine/net/city, docs/city-server.md): what moves and what stands, what is near his
+// hero, and the packets about it. The host owns all lists. Places are in 1/65536 of a cell, in packets in 1/64.
+// GPU-TWIN: exempt, this reads and writes packets and looks up a few hundred things around each player.
+use blake
+use encoding
+use math
+
+const SNAPSHOT = 4
+const FIXED = 7
+const GONE = 8
+const NEWS = 9
+const PREMISES = 10
+const WELCOME = 3
+const ACCOUNT = 5
+const EVENT = 6
+const HELLO = 1
+const MAGIC = 0x43495459 // "CITY"
+const UNIT = 14 // bytes of a unit in a packet
+const SHOT = 13
+const MANY = 60 // units in one packet about what stands
+const LEAVING = 120 // numbers in one packet about what went away
+const NEWS_BYTES = 39
+const TEXTS = 8272 // the most bytes that two texts of a message take
+const FULL = 64000
+const PREMISE = 41
+const PREMISES_AT_ONCE = 24
+
+// A unit of the world as the host finds it.
+value struct CityThing {
+	x: long
+	z: long
+	hp: long
+	most: long // health of its type
+	face_x: f64
+	face_z: f64
+	id: int
+	kind: int
+	owner: int
+	flags: int // 1: a player is it or drives it, 2: a hero inside a vehicle
+}
+
+// The same as packets carry it: 8 and 2 bytes beside the number.
+value struct CityState {
+	what: u64 // type, owner, x, z and direction
+	x: long
+	z: long
+	id: int
+	rest: int // health and flags
+	moving: bool
+}
+
+// What the server knows of a number: a unit that has not changed for a while stands.
+value struct CityBook {
+	what: u64
+	rest: int
+	seen: int // tick, 0: free
+	changed: int
+	moving: bool
+}
+
+// What one player was told: a row in a table whose size is a power of two.
+value struct CityTold {
+	what: u64
+	id: int    // -1: free
+	rest: int
+	sent: int  // tick of the last snapshot with it, -1: none
+	stands: int // tick when it stood in view last, -1: it does not
+}
+
+value struct CityShot {
+	x: long
+	y: long
+	z: long
+	id: int
+	source: int
+}
+
+value struct CityEye {
+	x: long
+	z: long
+	id: int
+	radius: int  // cells
+	tick: int
+	keep: int    // ticks after which a unit that moves is told again
+	most: int    // units in a snapshot
+	told: int    // rows in use of the table; -1 after a call: the table needs `room` rows
+	room: int
+	units: int   // that the snapshot got
+	stood: int   // that were told as standing
+	packets: int
+}
+
+// A unit and a shot at the player's side (EntityState and Shot in CityNet.h).
+value struct CityUnit {
+	id: int
+	kind: int
+	owner: int
+	x: int
+	z: int
+	yaw: int
+	hp: int
+	flags: int
+}
+
+value struct CityFlying {
+	id: int
+	source: int
+	x: int
+	z: int
+	y: int
+}
+
+// The premises as one player may know them (PremiseState in CityNet.h).
+value struct CityPremise {
+	net: long
+	total: long
+	served: long
+	cash: long
+	business: int
+	owner: int
+	tenant: int
+	staff: int
+	flags: int
+	attendance: int
+}
+
+value struct CityNews {
+	value: long
+	key: long
+	lasts: long  // ms of a message
+	kind: int
+	player: int
+	a: int
+	b: int
+	x: int
+	z: int
+	flags: int
+	resource: int
+	subject: int
+	owner: int
+	from_x: int  // of a chain that jumps
+	from_z: int
+	load: int
+	text: int    // to send: place of its two texts, -1: none; read: where the first starts in the packet
+	letters: int // read: bytes of the first text; the second starts 2 bytes after it
+	style: int
+	jumps: bool
+}
+
+fn _u16(b: [u8], at, x: int) {
+	unchecked {
+		b[at] = x&255
+		b[at+1] = x>>8&255
+	}
+}
+
+fn _u32(b: [u8], at, x: int) {
+	unchecked {
+		b[at] = x&255
+		b[at+1] = x>>8&255
+		b[at+2] = x>>16&255
+		b[at+3] = x>>24&255
+	}
+}
+
+fn _u64(b: [u8], at: int, x: u64) {
+	unchecked { for i in 0..8 { b[at+i] = int(x>>(i*8)&255) } }
+}
+
+fn _as_u16(b: [u8], at: int) -> int = b[at]|b[at+1]<<8
+fn _as_u32(b: [u8], at: int) -> int = b[at]|b[at+1]<<8|b[at+2]<<16|b[at+3]<<24
+fn _as_u64(b: [u8], at: int) -> u64 = u64(long(_as_u32(b, at))&0xFFFFFFFF)|u64(long(_as_u32(b, at+4))&0xFFFFFFFF)<<32
+
+fn small(v: long) -> int = int(math.clamp(v>>10, 0, 65535))
+
+// How the things go into packets, and which of them move. `kinds` stays with the caller.
+fn look(things: [CityThing], book: [CityBook], tick, rest: int, out: [CityState]) {
+	for i in 0..len(things) {
+		let t = things[i]
+		let yaw = int(math.round(math.atan2(t.face_z, t.face_x)*(128.0/3.14159265358979323846)))&255
+		let hp = t.most>0 ? int(math.clamp(t.hp*255/t.most, 0, 255)) : 0
+		let what = u64(t.kind)|u64(t.owner)<<16|u64(small(t.x))<<24|u64(small(t.z))<<40|u64(yaw)<<56
+		let left = hp|t.flags<<8
+		let k = book[t.id]
+		let differs = k.seen!=0&&(k.what!=what||k.rest!=left)
+		let moving = differs||k.moving&&tick-k.changed<rest
+		book[t.id] = CityBook { what: what, rest: left, seen: tick, changed: differs ? tick : k.changed, moving: moving }
+		out[i] = CityState { what: what, x: t.x, z: t.z, id: t.id, rest: left, moving: moving }
+	}
+}
+
+// Forgets the units nobody has seen for `after` ticks.
+fn forget(book: [CityBook], tick, after: int) {
+	for i in 0..len(book) {
+		if book[i].seen!=0&&tick-book[i].seen>after { book[i] = CityBook { what: 0, rest: 0, seen: 0, changed: 0, moving: false } }
+	}
+}
+
+const HALF = 0x80000
+
+// Squares of 16 cells: column, row and place in the list in one number, in that order.
+fn _square(x, z: long) -> long = (x>>20)+HALF<<42|(z>>20)+HALF<<22
+
+fn squares(states: [CityState], order: [long]) {
+	for i in 0..len(states) { order[i] = _square(states[i].x, states[i].z)|long(i) }
+	sort(order)
+}
+
+fn _first(order: [long], key: long) -> int {
+	var a = 0
+	var b = len(order)
+	while a<b {
+		let m = (a+b)/2
+		if order[m]<key { a = m+1 } else { b = m }
+	}
+	return a
+}
+
+fn _home(id, size: int) -> int = int((u64(long(id)&0xFFFFFFFF)*0x9E3779B97F4A7C15)>>40)&(size-1)
+
+fn _row(told: [CityTold], id: int) -> int {
+	let size = len(told)
+	var i = _home(id, size)
+	while told[i].id!=-1&&told[i].id!=id { i = (i+1)&(size-1) }
+	return i
+}
+
+let NOTHING = CityTold { what: 0, id: -1, rest: 0, sent: -1, stands: -1 }
+
+// Takes a row out and moves up the ones that would not be found behind the hole.
+fn _drop(told: [CityTold], at: int) {
+	let mask = len(told)-1
+	var hole = at
+	var i = (at+1)&mask
+	while told[i].id!=-1 {
+		let home = _home(told[i].id, len(told))
+		if ((i-home)&mask)>=((i-hole)&mask) {
+			told[hole] = told[i]
+			hole = i
+		}
+		i = (i+1)&mask
+	}
+	told[hole] = NOTHING
+}
+
+// Moves all rows into a larger table.
+fn moved(from, to: [CityTold]) {
+	for i in 0..len(to) { to[i] = NOTHING }
+	for i in 0..len(from) { if from[i].id!=-1 { to[_row(to, from[i].id)] = from[i] } }
+}
+
+fn _unit(b: [u8], at: int, s: CityState) {
+	_u32(b, at, s.id)
+	_u64(b, at+4, s.what)
+	_u16(b, at+12, s.rest)
+}
+
+// Everything one player hears of the world in a turn: a snapshot, then what stands and is new, then what went away. `sizes` gets
+// the bytes of each packet, `kinds` counts the units of each type. `work` needs room for three times as many numbers as `states`
+// and the rows of `told`.
+fn see(states: [CityState], order: [long], shots: [CityShot], told: [CityTold], eye: [CityEye], work: [int], kinds: [long], out: [u8], sizes: [int]) {
+	let e = eye[0]
+	let r = long(e.radius)<<16
+	let n = len(states)
+	var near = 0
+	for column in (e.x-r)>>20..((e.x+r)>>20)+1 {
+		let key = column+HALF<<42
+		let last = key|((e.z+r)>>20)+HALF+1<<22
+		var i = _first(order, key|((e.z-r)>>20)+HALF<<22)
+		while i<n&&order[i]<last {
+			let at = int(order[i]&0x3FFFFF)
+			let dx = states[at].x-e.x
+			let dz = states[at].z-e.z
+			if dx*dx+dz*dz<=r*r {
+				work[near] = at
+				near += 1
+			}
+			i += 1
+		}
+	}
+	if (e.told+near)*2>len(told) {
+		eye[0].room = (e.told+near)*2
+		eye[0].told = -1
+		return
+	}
+	var used = e.told
+	var changed = 0 // from 0
+	var same = 0    // from n
+	var fresh = 0   // from 2n
+	for i in 0..near {
+		let at = work[i]
+		let s = states[at]
+		let row = _row(told, s.id)
+		let was = told[row]
+		if !s.moving {
+			if was.id==-1 {
+				told[row] = CityTold { what: 0, id: s.id, rest: 0, sent: -1, stands: e.tick }
+				used += 1
+			} else { told[row].stands = e.tick }
+			if was.stands==-1 {
+				work[2*n+fresh] = at
+				fresh += 1
+			}
+		} else if was.sent==-1||was.what!=s.what||was.rest!=s.rest {
+			work[changed] = at
+			changed += 1
+		} else if e.tick-was.sent>=e.keep {
+			work[n+same] = at
+			same += 1
+		}
+	}
+
+	out[0] = SNAPSHOT
+	_u32(out, 1, e.tick)
+	_u32(out, 5, e.id)
+	let units = min(changed+same, e.most)
+	_u16(out, 9, units)
+	var at = 11
+	for i in 0..units {
+		let s = states[work[i<changed ? i : n+i-changed]]
+		_unit(out, at, s)
+		at += UNIT
+		let row = _row(told, s.id)
+		if told[row].id==-1 { used += 1 }
+		told[row] = CityTold { what: s.what, id: s.id, rest: s.rest, sent: e.tick, stands: told[row].stands }
+		kinds[int(s.what&0xFFFF)] += 1
+	}
+	let count = at
+	at += 1
+	var flying = 0
+	for i in 0..len(shots) {
+		let s = shots[i]
+		let dx = s.x-e.x
+		let dz = s.z-e.z
+		if flying==64||dx*dx+dz*dz>r*r { continue }
+		_u32(out, at, s.id)
+		_u32(out, at+4, s.source)
+		_u16(out, at+8, small(s.x))
+		_u16(out, at+10, small(s.z))
+		out[at+12] = int(math.clamp(s.y>>13, 0, 255))
+		at += SHOT
+		flying += 1
+	}
+	out[count] = flying
+	sizes[0] = at
+	var packets = 1
+
+	let old = e.tick%(e.keep*8)==0
+	var gone = 0
+	for i in 0..len(told) {
+		while told[i].id!=-1 {
+			if told[i].stands!=-1&&told[i].stands!=e.tick { // out of view, dead, or it moves now
+				work[3*n+gone] = told[i].id
+				gone += 1
+				told[i].stands = -1
+			}
+			if old&&told[i].sent!=-1&&e.tick-told[i].sent>e.keep*4 { told[i].sent = -1 }
+			if told[i].stands!=-1||told[i].sent!=-1 { break }
+			_drop(told, i)
+			used -= 1
+		}
+	}
+	for from in 0..(fresh+MANY-1)/MANY {
+		let some = min(MANY, fresh-from*MANY)
+		out[at] = FIXED
+		_u32(out, at+1, e.tick)
+		_u16(out, at+5, some)
+		for i in 0..some { _unit(out, at+7+i*UNIT, states[work[2*n+from*MANY+i]]) }
+		sizes[packets] = 7+some*UNIT
+		at += sizes[packets]
+		packets += 1
+	}
+	for from in 0..(gone+LEAVING-1)/LEAVING {
+		let some = min(LEAVING, gone-from*LEAVING)
+		out[at] = GONE
+		_u32(out, at+1, e.tick)
+		_u16(out, at+5, some)
+		for i in 0..some { _u32(out, at+7+i*4, work[3*n+from*LEAVING+i]) }
+		sizes[packets] = 7+some*4
+		at += sizes[packets]
+		packets += 1
+	}
+	eye[0].told = used
+	eye[0].units = units
+	eye[0].stood = fresh
+	eye[0].packets = packets
+}
+
+fn _text(b: [u8], at: int, s: str, most: int) -> int {
+	var n = min(len(s), most)
+	while n>0&&n<len(s)&&(s[n]&0xC0)==0x80 { n -= 1 }
+	_u16(b, at, n)
+	for i in 0..n { b[at+2+i] = s[i] }
+	return at+2+n
+}
+
+// Packets about what happened. A message has its text and its style in `texts`. Returns how many packets there are.
+fn news(list: [CityNews], texts: [str], tick: int, out: [u8], sizes: [int]) -> int {
+	var packets = 0
+	var from = 0
+	var at = 0
+	for i in 0..len(list) {
+		let e = list[i]
+		if i==0||at-from+NEWS_BYTES+(e.jumps ? 6 : 0)+(e.text>=0 ? TEXTS : 0)>FULL {
+			if i>0 {
+				sizes[packets] = at-from
+				packets += 1
+				from = at
+			}
+			out[at] = NEWS
+			_u32(out, at+1, tick)
+			out[at+5] = 0
+			at += 6
+		}
+		out[from+5] += 1
+		_u16(out, at, e.kind)
+		out[at+2] = e.player
+		_u32(out, at+3, e.a)
+		_u32(out, at+7, e.b)
+		_u64(out, at+11, u64(e.value))
+		_u16(out, at+19, e.x)
+		_u16(out, at+21, e.z)
+		_u16(out, at+23, e.flags)
+		_u16(out, at+25, e.resource)
+		_u16(out, at+27, e.subject)
+		_u16(out, at+29, e.owner)
+		_u64(out, at+31, u64(e.key))
+		at += NEWS_BYTES
+		if e.jumps {
+			_u16(out, at, e.from_x)
+			_u16(out, at+2, e.from_z)
+			_u16(out, at+4, e.load)
+			at += 6
+		}
+		if e.text>=0 {
+			_u16(out, at, int(e.lasts&65535))
+			_u16(out, at+2, int(e.lasts>>16&65535))
+			at = _text(out, at+4, texts[e.text], 8192)
+			at = _text(out, at, texts[e.text+1], 64)
+		}
+	}
+	if at>from {
+		sizes[packets] = at-from
+		packets += 1
+	}
+	return packets
+}
+
+// What the packet tells, -1 if it is broken. `jump`, `message` and `chat` are the kinds with more than numbers.
+fn read_news(b: [u8], jump, message, chat: int, out: [CityNews]) -> int {
+	let size = len(b)
+	if size<6||b[5]>96||size<6+b[5]*NEWS_BYTES { return -1 }
+	var at = 6
+	for i in 0..b[5] {
+		if at+NEWS_BYTES>size { return -1 }
+		let kind = _as_u16(b, at)
+		let jumps = kind==jump
+		let speaks = kind==message||kind==chat
+		let from = at
+		at += NEWS_BYTES
+		if at+(jumps ? 6 : 0)+(speaks ? 6 : 0)>size { return -1 }
+		let load = jumps ? _as_u16(b, at+4) : 65535
+		let from_x = jumps ? _as_u16(b, at) : 0
+		let from_z = jumps ? _as_u16(b, at+2) : 0
+		if jumps { at += 6 }
+		var lasts: long = 0
+		var text = -1
+		var letters = 0
+		var style = 0
+		if speaks {
+			lasts = long(_as_u32(b, at))&0xFFFFFFFF
+			text = at+6
+			letters = _as_u16(b, at+4)
+			at = text+letters
+			if letters>8192||at+2>size { return -1 }
+			style = _as_u16(b, at)
+			at += 2+style
+			if style>64||at>size { return -1 }
+		}
+		out[i] = CityNews {
+			value: long(_as_u64(b, from+11)), key: long(_as_u64(b, from+31)), lasts: lasts, kind: kind, player: b[from+2],
+			a: _as_u32(b, from+3), b: _as_u32(b, from+7), x: _as_u16(b, from+19), z: _as_u16(b, from+21), flags: _as_u16(b, from+23),
+			resource: _as_u16(b, from+25), subject: _as_u16(b, from+27), owner: _as_u16(b, from+29), from_x: from_x, from_z: from_z,
+			load: load, text: text, letters: letters, style: style, jumps: jumps,
+		}
+	}
+	return at==size ? b[5] : -1
+}
+
+fn _same(a, b: CityPremise) -> bool = a.net==b.net&&a.total==b.total&&a.served==b.served&&a.cash==b.cash&&a.business==b.business&&
+	a.owner==b.owner&&a.tenant==b.tenant&&a.staff==b.staff&&a.flags==b.flags&&a.attendance==b.attendance
+
+// Packets about the premises that differ from what the player was told; `sizes` gets their bytes.
+fn premises(now, told: [CityPremise], out: [u8], sizes: [int]) -> int {
+	var packets = 0
+	var from = 0
+	var at = 0
+	for i in 0..len(now) {
+		let p = now[i]
+		if _same(p, told[i]) { continue }
+		told[i] = p
+		if packets==0||out[from+3]==PREMISES_AT_ONCE {
+			from = at
+			out[at] = PREMISES
+			_u16(out, at+1, len(now))
+			out[at+3] = 0
+			at += 4
+			packets += 1
+		}
+		out[from+3] += 1
+		_u16(out, at, i)
+		out[at+2] = p.owner
+		out[at+3] = p.tenant
+		_u16(out, at+4, p.business)
+		out[at+6] = p.staff
+		out[at+7] = p.flags
+		out[at+8] = p.attendance
+		_u64(out, at+9, u64(p.net))
+		_u64(out, at+17, u64(p.total))
+		_u64(out, at+25, u64(p.served))
+		_u64(out, at+33, u64(p.cash))
+		at += PREMISE
+		sizes[packets-1] = at-from
+	}
+	return packets
+}
+
+// How many premises the city has by this packet, -1 if it is broken.
+fn premises_of(b: [u8]) -> int {
+	if len(b)<4||_as_u16(b, 1)>20000||len(b)!=4+b[3]*PREMISE { return -1 }
+	return _as_u16(b, 1)
+}
+
+fn read_premises(b: [u8], out: [CityPremise]) {
+	for i in 0..b[3] {
+		let at = 4+i*PREMISE
+		let index = _as_u16(b, at)
+		if index>=len(out) { continue }
+		let business = _as_u16(b, at+4)
+		out[index] = CityPremise {
+			net: long(_as_u64(b, at+9)), total: long(_as_u64(b, at+17)), served: long(_as_u64(b, at+25)), cash: long(_as_u64(b, at+33)),
+			business: business>=32768 ? business-65536 : business, owner: b[at+2], tenant: b[at+3], staff: b[at+6], flags: b[at+7],
+			attendance: b[at+8],
+		}
+	}
+}
+
+// A row from a validated moving or standing packet.
+fn unit_at(b: [u8], at: int) -> CityUnit = unit_fields(b, at, _as_u32(b, at))
+
+// Once the caller knows the row ID, three little-endian reads cover the
+// remaining ten bytes. The unaligned Z coordinate spans both 32-bit words.
+fn unit_fields(b: [u8], at, id: int) -> CityUnit {
+	let kind = _as_u16(b, at+4)
+	let pos = _as_u32(b, at+6)
+	let tail = _as_u32(b, at+10)
+	return CityUnit {
+		id, kind, owner: pos&255, x: (pos>>8)&65535, z: (pos>>24&255)|((tail&255)<<8),
+		yaw: tail>>8&255, hp: tail>>16&255, flags: tail>>24&255,
+	}
+}
+
+fn _units(b: [u8], from, n: int, out: [CityUnit]) {
+	for i in 0..n { out[i] = unit_at(b, from+i*UNIT) }
+}
+
+value struct CityHead {
+	tick: int
+	hero: int
+	units: int
+	shots: int
+}
+
+// A snapshot; no units and no shots with tick -1 if it is broken or older than `newest`.
+fn read_snapshot(b: [u8], newest: int, units: [CityUnit], shots: [CityFlying]) -> CityHead {
+	let h = snapshot_head(b, newest, shots)
+	if h.units>0 { _units(b, 11, h.units, units) }
+	return h
+}
+
+// Validate both variable-length parts first. The client can then decode each
+// unit straight into its entity row while the host ABI still receives an array.
+fn snapshot_head(b: [u8], newest: int, shots: [CityFlying]) -> CityHead {
+	let no = CityHead { tick: -1, hero: 0, units: 0, shots: 0 }
+	if len(b)<12 { return no }
+	let n = _as_u16(b, 9)
+	let tick = _as_u32(b, 1)
+	let from = 11+n*UNIT
+	if len(b)<from+1||tick<newest||len(b)!=from+1+b[from]*SHOT { return no }
+	for i in 0..b[from] {
+		let at = from+1+i*SHOT
+		shots[i] = CityFlying { id: _as_u32(b, at), source: _as_u32(b, at+4), x: _as_u16(b, at+8), z: _as_u16(b, at+10), y: b[at+12] }
+	}
+	return CityHead { tick: tick, hero: _as_u32(b, 5), units: n, shots: b[from] }
+}
+
+// The units of a packet about what stands, or the numbers of one about what went away. -1 if it is broken.
+fn read_standing(b: [u8], units: [CityUnit]) -> int {
+	if len(b)<7||len(b)!=7+_as_u16(b, 5)*UNIT { return -1 }
+	_units(b, 7, _as_u16(b, 5), units)
+	return _as_u16(b, 5)
+}
+
+fn read_gone(b: [u8], ids: [int]) -> int {
+	if len(b)<7||len(b)!=7+_as_u16(b, 5)*4 { return -1 }
+	for i in 0.._as_u16(b, 5) { ids[i] = _as_u32(b, 7+i*4) }
+	return _as_u16(b, 5)
+}
+
+// Packets with a few numbers. Each number has a letter: b, w, i, q for 1, 2, 4 and 8 bytes.
+fn _packed(kind: int, form: str, v: [long], out: [u8]) -> int {
+	out[0] = kind
+	var at = 1
+	for i in 0..len(form) {
+		let size = form[i]=='b' ? 1 : form[i]=='w' ? 2 : form[i]=='i' ? 4 : 8
+		for k in 0..size { out[at+k] = int(v[i]>>(k*8)&255) }
+		at += size
+	}
+	return at
+}
+
+fn _form(kind: int) -> str {
+	return match kind {
+		WELCOME => "biiwi"  // place, hero, ticks in a second, radius, ms
+		ACCOUNT => "qqi"    // money, debt, day
+		EVENT => "iibwwi"   // tick, number, kind, x, z, whom it is about
+		_ => "iiq"          // of a hello, before its texts
+	}
+}
+
+fn small_packet(kind: int, v: [long], out: [u8]) -> int = _packed(kind, _form(kind), v, out)
+
+fn _unpacked(b: [u8], form: str, v: [long]) -> int {
+	var at = 1
+	for i in 0..len(form) {
+		let size = form[i]=='b' ? 1 : form[i]=='w' ? 2 : form[i]=='i' ? 4 : 8
+		if at+size>len(b) { return -1 }
+		v[i] = 0
+		for k in 0..size { v[i] = v[i]|long(b[at+k])<<(k*8) }
+		at += size
+	}
+	return at
+}
+
+fn read_small(b: [u8], v: [long]) -> bool = len(b)>0&&_unpacked(b, _form(b[0]), v)==len(b)
+
+// The first packet of a player: which city he means, his name and the ticket of the login service.
+fn hello(protocol, content: long, name: str, ticket: [u8], out: [u8]) -> int {
+	var at = _packed(HELLO, "iiq", [long(MAGIC), protocol, content], out)
+	out[at] = len(name)
+	for i in 0..len(name) { out[at+1+i] = name[i] }
+	at += 1+len(name)
+	out[at] = len(ticket)
+	for i in 0..len(ticket) { out[at+1+i] = ticket[i] }
+	return at+1+len(ticket)
+}
+
+// Where the name starts in a hello for this city: the byte before it holds its length, and the ticket follows in the same way.
+// -1: the packet is broken or meant for another city.
+fn read_hello(b: [u8], protocol, content: long) -> int {
+	let v: [long] = array(3, long(0))
+	let at = _unpacked(b, "iiq", v)
+	if at<0||at>=len(b)||v[0]!=MAGIC||v[1]!=protocol||v[2]!=content { return -1 }
+	let next = at+1+b[at]
+	if next>=len(b)||next+1+b[next]!=len(b) { return -1 }
+	return at+1
+}
+
+fn guest_name(name: str) -> bool {
+	for c in name { if !(c>='0'&&c<='9'||c>='a'&&c<='z'||c>='A'&&c<='Z'||c=='-'||c=='_') { return false } }
+	return true
+}
+
+// What the login service gives a player: until when he may come, and a seal of that and his name with the server's key.
+fn ticket(key: [u8], player: str, until: long) -> [u8] {
+	let out: [u8] = array(40, 0)
+	if len(key)!=32 { return [] }
+	let text: [u8] = array(len(player)+8, 0)
+	for i in 0..len(player) { text[i] = player[i] }
+	_u64(text, len(player), u64(until))
+	_u64(out, 0, u64(until))
+	let seal: [u8] = array(32, 0)
+	blake.hash(seal, key, text)
+	for i in 0..32 { out[8+i] = seal[i] }
+	return out
+}
+
+fn hex(b: [u8]) -> str = encoding.hex(str(b))
+
+fn from_hex(s: str) -> [u8] {
+	let b = encoding.from_hex(s)??""
+	let out: [u8] = array(len(b), 0)
+	for i in 0..len(b) { out[i] = b[i] }
+	return out
+}
+
+fn until(ticket: [u8]) -> long = long(_as_u64(ticket, 0))
+
+// What the player asked of his hero from a moment on, in cells a second.
+value struct CityStick {
+	at: f64
+	x: f64
+	z: f64
+}
+
+// The hero of this player between two snapshots, drawn ahead by what the stick did while the answer was on its way.
+value struct CityHero {
+	from_x: f64
+	from_z: f64
+	to_x: f64
+	to_z: f64
+	lead_x: f64
+	lead_z: f64
+	speed: f64 // as the server moves him
+	grip: f64
+}
+
+fn _length(x, z: f64) -> f64 = math.hypot(x, z)
+
+// Where the hero stands after `seconds` more. `late` is how old the server's word is, `part` how much of the way between the two
+// places is done. The sticks come oldest first; `guess`: false draws him where the server says.
+fn hero(h: [CityHero], sticks: [CityStick], time, late, part, seconds, gain, loss: f64, guess: bool, out: [f64]) {
+	let n = len(sticks)
+	var want_x = 0.0
+	var want_z = 0.0
+	if guess {
+		// The way the server will go in that time: the speed follows the stick as the hero's does.
+		var i = 0
+		var vx = 0.0
+		var vz = 0.0
+		if n>0&&sticks[0].at<=time-late {
+			vx = sticks[0].x
+			vz = sticks[0].z
+		}
+		let step = 1.0/60.0
+		var t = time-late
+		while t<time {
+			while i+1<n&&sticks[i+1].at<=t { i += 1 }
+			let on = n>0&&sticks[i].at<=t
+			let wx = on ? sticks[i].x : 0.0
+			let wz = on ? sticks[i].z : 0.0
+			let dx = wx-vx
+			let dz = wz-vz
+			let d = _length(dx, dz)
+			let up = wx*wx+wz*wz>=vx*vx+vz*vz&&wx*vx+wz*vz>=0.0
+			let rate = (up ? gain : loss)*step
+			if rate<=0.0||d<=rate {
+				vx = wx
+				vz = wz
+			} else {
+				vx += dx*rate/d
+				vz += dz*rate/d
+			}
+			let part_of = min(step, time-t)
+			want_x += vx*part_of
+			want_z += vz*part_of
+			t += step
+		}
+		// He pushes and the server does not move him (a wall, a car in the way): the lead melts.
+		let now = n>0 ? _length(sticks[n-1].x, sticks[n-1].z) : 0.0
+		let grip = n>0&&now>0.1&&time-sticks[n-1].at>late+0.2 ? math.clamp(h[0].speed/now, 0.0, 1.0) : 1.0
+		h[0].grip += (grip-h[0].grip)*min(1.0, seconds*8.0)
+		want_x *= h[0].grip
+		want_z *= h[0].grip
+	}
+	let k = min(1.0, seconds*15.0)
+	h[0].lead_x += (want_x-h[0].lead_x)*k
+	h[0].lead_z += (want_z-h[0].lead_z)*k
+	out[0] = h[0].from_x+(h[0].to_x-h[0].from_x)*part+h[0].lead_x
+	out[1] = h[0].from_z+(h[0].to_z-h[0].from_z)*part+h[0].lead_z
+}
+
+// The next stretch starts where the last one is drawn now.
+fn hero_turns(h: [CityHero], part: f64) {
+	h[0].from_x += (h[0].to_x-h[0].from_x)*part
+	h[0].from_z += (h[0].to_z-h[0].from_z)*part
+}
+
+// The server's new word, `every` seconds after the last. True: a jump or a new body, so nothing slides.
+fn hero_told(h: [CityHero], x, z, every: f64, other: bool) -> bool {
+	let step = _length(x-h[0].to_x, z-h[0].to_z)
+	h[0].speed = 0.5*h[0].speed+0.5*step/max(0.02, every)
+	h[0].to_x = x
+	h[0].to_z = z
+	if !other&&step<=6.0 { return false }
+	h[0].from_x = x
+	h[0].from_z = z
+	h[0].lead_x = 0.0
+	h[0].lead_z = 0.0
+	return true
+}
+
+test "what a player sees" {
+	let things = [
+		CityThing { x: 5<<16, z: 5<<16, hp: 100, most: 100, face_x: 1.0, face_z: 0.0, id: 3, kind: 7, owner: 1, flags: 1 },
+		CityThing { x: 40<<16, z: 5<<16, hp: 50, most: 100, face_x: 0.0, face_z: 1.0, id: 9, kind: 2, owner: 0, flags: 0 },
+		CityThing { x: 6<<16, z: 20<<16, hp: 100, most: 0, face_x: -1.0, face_z: 0.0, id: 4, kind: 2, owner: 200, flags: 2 },
+	]
+	let book = array(10, CityBook { what: 0, rest: 0, seen: 0, changed: 0, moving: false })
+	let states = array(3, CityState { what: 0, x: 0, z: 0, id: 0, rest: 0, moving: false })
+	let order: [long] = array(3, long(0))
+	let told = array(16, NOTHING)
+	let work = array(25, 0)
+	let kinds: [long] = array(8, long(0))
+	let out: [u8] = array(2000, 0)
+	let sizes = array(9, 0)
+	let eye = [CityEye { x: 5<<16, z: 5<<16, id: 3, radius: 20, tick: 1, keep: 10, most: 50, told: 0, room: 0, units: 0, stood: 0, packets: 0 }]
+	let shot = [CityShot { x: 6<<16, y: 3<<16, z: 6<<16, id: 77, source: -1 }, CityShot { x: 60<<16, y: 0, z: 0, id: 78, source: 3 }]
+	look(things, book, 1, 30, states)
+	squares(states, order)
+	see(states, order, shot, told, eye, work, kinds, out, sizes)
+	assert eye[0].units==0&&eye[0].stood==2&&eye[0].told==2&&eye[0].packets==2
+	let units = array(9, CityUnit { id: 0, kind: 0, owner: 0, x: 0, z: 0, yaw: 0, hp: 0, flags: 0 })
+	let shots = array(9, CityFlying { id: 0, source: 0, x: 0, z: 0, y: 0 })
+	let head = read_snapshot(out[..sizes[0]], 0, units, shots)
+	assert head.tick==1&&head.hero==3&&head.units==0&&head.shots==1&&shots[0].id==77&&shots[0].source==-1&&shots[0].x==384&&shots[0].y==24
+	assert read_snapshot(out[..sizes[0]], 2, units, shots).tick==-1&&read_snapshot(out[..sizes[0]-1], 0, units, shots).tick==-1
+	assert read_standing(out[sizes[0]..sizes[0]+sizes[1]], units)==2
+	assert units[1].id==4&&units[1].owner==200&&units[1].z==1280&&units[1].yaw==128&&units[1].hp==0&&units[1].flags==2&&units[0].hp==255
+
+	things[0].x += 65536
+	eye[0].tick = 2
+	look(things[..2], book, 2, 30, states)
+	squares(states[..2], order[..2])
+	order[0] = _square(states[0].x, states[0].z)
+	order[1] = _square(states[1].x, states[1].z)|1
+	see(states[..2], order[..2], [], told, eye, work, kinds, out, sizes)
+	assert eye[0].units==1&&eye[0].stood==0&&eye[0].packets==2&&kinds[7]==1&&eye[0].told==1
+	let ids = array(9, 0)
+	assert read_gone(out[sizes[0]..sizes[0]+sizes[1]], ids)==2&&min(ids[0], ids[1])==3&&max(ids[0], ids[1])==4
+	eye[0].told = 8
+	see(states, order, [], told, eye, work, kinds, out, sizes)
+	assert eye[0].told==-1&&eye[0].room>16
+	forget(book, 100, 50)
+	assert book[3].seen==0
+}
+
+test "small packets" {
+	let out: [u8] = array(300, 0)
+	let v: [long] = array(6, long(0))
+	let n = small_packet(ACCOUNT, [long(-5), 1234567890123, 7], out)
+	assert n==21&&read_small(out[..n], v)&&v[0]==-5&&v[1]==1234567890123&&v[2]==7&&!read_small(out[..n-1], v)&&!read_small([], v)
+	let m = hello(7, -9, "anna", [1, 2, 3], out)
+	assert read_hello(out[..m], 7, -9)==18&&out[17]==4&&out[22]==3&&read_hello(out[..m], 8, -9)==-1&&read_hello(out[..m-1], 7, -9)==-1
+	assert guest_name("a-B_9")&&!guest_name("a b")&&len(ticket([], "x", 5))==0
+	let t = ticket(array(32, 1), "anna", 99)
+	assert hex([0, 171, 255])=="00abff"&&len(from_hex("aBf"))==0&&len(from_hex("zz"))==0&&from_hex("aBf0")[1]==240
+	assert len(t)==40&&until(t)==99&&t[20]!=ticket(array(32, 1), "bob", 99)[20]
+}
+
+test "news and premises" {
+	let e = CityNews {
+		value: -3, key: 5, lasts: 2500, kind: 8, player: 2, a: 11, b: -1, x: 1, z: 2, flags: 3, resource: 65535, subject: 4, owner: 5,
+		from_x: 0, from_z: 0, load: 65535, text: 0, letters: 0, style: 0, jumps: false,
+	}
+	let out: [u8] = array(9000, 0)
+	let sizes = array(4, 0)
+	assert news([e], ["Привет", "big"], 40, out, sizes)==1
+	let back = array(3, e)
+	assert read_news(out[..sizes[0]], 6, 8, 9, back)==1&&back[0].value==-3&&back[0].b==-1&&back[0].lasts==2500&&back[0].letters==12&&back[0].style==3
+	assert out[back[0].text+14]=='b'&&read_news(out[..sizes[0]-1], 6, 8, 9, back)==-1
+	let p = CityPremise { net: -1, total: 2, served: 3, cash: 4, business: -1, owner: 1, tenant: 0, staff: 5, flags: 2, attendance: 255 }
+	let none = CityPremise { net: 0, total: 0, served: 0, cash: 0, business: -1, owner: 0, tenant: 0, staff: 0, flags: 0, attendance: 255 }
+	let told = [none, none]
+	assert premises([none, p], told, out, sizes)==1&&sizes[0]==45&&premises([none, p], told, out, sizes)==0
+	let got = [none, none]
+	assert premises_of(out[..45])==2
+	read_premises(out[..45], got)
+	assert _same(got[1], p)&&_same(got[0], none)
+}
+
+test "the hero ahead of the server" {
+	let h = [CityHero { from_x: 0.0, from_z: 0.0, to_x: 1.0, to_z: 0.0, lead_x: 0.0, lead_z: 0.0, speed: 4.0, grip: 1.0 }]
+	let at = [0.0, 0.0]
+	for i in 0..60 { hero(h, [CityStick { at: 0.0, x: 4.0, z: 0.0 }], 1.0, 0.1, 0.5, 1.0/60.0, 40.0, 40.0, true, at) }
+	assert at[0]>0.89&&at[0]<0.91&&at[1]==0.0
+	hero_turns(h, 0.5)
+	assert !hero_told(h, 2.0, 0.0, 0.1, false)&&h[0].from_x==0.5&&hero_told(h, 20.0, 0.0, 0.1, false)&&h[0].lead_x==0.0
+}

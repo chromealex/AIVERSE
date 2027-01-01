@@ -1,0 +1,123 @@
+// Pictures to draw into and the feedback of virtual textures as one object that C++ holds (engine/fledge/PageFeedback.cpp). It goes when its
+// callers are in Fledge: they use gpu_targets.fdg and page_feedback.fdg themselves.
+use gpu
+use gpu_draw
+use gpu_targets
+use page_feedback
+use virtual_prefetch
+
+extern fn _longs(a: [long], from: long) -> ptr = "fdg_c_offset"
+
+struct Host {
+	said: fn(str) // the text of an error, or "" after what went well
+	give: fn([virtual_prefetch.Region]) // of TAKE, or those to ask for: WANTS
+	where: fn(ptr, ptr) // `row` and `seen`, once
+}
+
+// Numbers go in in `row`.
+enum FeedbackOp {
+	TARGETS_OPEN // row: width, height, dimension, layers, levels, samples, depth, count of colors, their formats
+	TARGETS_BEGIN // level, layer; row: clear, clear_depth, bits of r, g, b, a, far
+	TARGETS_END
+	OPEN // whether the pass is drawn here; row: see _setup
+	RESIZE // width, height
+	CLOSE
+	BEGIN
+	END // whether all was drawn
+	READ // texture, level and layer
+	ARRIVE
+	WANTS // then ASKED
+	ASKED // whether for all
+	TAKE
+}
+
+struct Object {
+	host: Host
+	f: page_feedback.Feedback
+	row: [long]
+	seen: [long] // see _show
+}
+
+fn open(door: ptr, host: Host) -> fn(FeedbackOp, long, long) -> bool {
+	let o = Object { host, f: page_feedback.feedback(gpu.Gpu { door }), row: array(24, long(0)), seen: array(21, long(0)) }
+	host.where(_longs(o.row, 0), _longs(o.seen, 0))
+	return (op, a, b) => _call(o, op, a, b)
+}
+
+fn _call(o: Object, op: FeedbackOp, a, b: long) -> bool {
+	var ok = false
+	for _ in 0..1 { // what an operation makes and does not store goes with the round, for which there may be no call of C++ in it
+		ok = _work(o, op, a, b)
+		_show(o)
+	}
+	match op {
+		TARGETS_OPEN => { o.host.said(ok ? "" : o.f.targets.error) }
+		OPEN | RESIZE | BEGIN | END | READ => { o.host.said(ok ? "" : o.f.error) }
+		ARRIVE => { if o.f.ticket==0&&!o.f.fresh { o.host.said(o.f.error) } }
+		WANTS => { if ok { o.host.give(o.f.late) } }
+		TAKE => { if ok { o.host.give(o.f.regions) } }
+		_ => {}
+	}
+	return ok
+}
+
+fn _show(o: Object) {
+	let t = o.f.targets
+	let v = o.seen
+	v[0] = gpu.yes(page_feedback.can_draw(o.f))
+	v[1] = gpu.yes(t.active)
+	v[2] = gpu.yes(o.f.ticket!=0)
+	v[3] = gpu.yes(o.f.fresh)
+	v[4] = t.setup.width
+	v[5] = t.setup.height
+	v[6] = t.depth
+	for i in 0..4 {
+		v[7+i] = i<len(t.colors) ? t.colors[i] : 0
+		v[11+i] = gpu_targets.sampled(t, i)
+	}
+	for i in 0..len(o.f.numbers) { v[15+i] = o.f.numbers[i] }
+}
+
+fn _setup(v: [long]) -> page_feedback.Setup {
+	let seen = virtual_prefetch.Limits { tiles_x: int(v[3]), tiles_y: int(v[4]), levels: int(v[5]), layers: int(v[6]), regions: int(v[7]),
+		candidates: int(v[8]), examined: int(v[9]), requests: int(v[10]), pin_coarsest: v[11]!=0 }
+	return page_feedback.Setup { width: int(v[0]), height: int(v[1]), depth: v[2]!=0, seen, pixels: v[12], unique: int(v[13]), most: int(v[14]), frames: int(v[15]) }
+}
+
+fn _work(o: Object, op: FeedbackOp, a, b: long) -> bool {
+	let f = o.f
+	let t = f.targets
+	let v = o.row
+	match op {
+		TARGETS_OPEN => {
+			let formats: [int] = []
+			for i in 0..int(v[7]) { push(formats, int(v[8+i])) }
+			let s = gpu_targets.Setup { width: int(v[0]), height: int(v[1]), dimension: int(v[2]), layers: int(v[3]), levels: int(v[4]),
+				samples: int(v[5]), colors: formats, depth: v[6]!=0 }
+			return gpu_targets.open(t, s)
+		}
+		TARGETS_BEGIN => {
+			let c = gpu_draw.pass_desc(0, 0)
+			c.clear = v[0]!=0
+			c.clear_depth = v[1]!=0
+			c.r = gpu.number(v[2])
+			c.g = gpu.number(v[3])
+			c.b = gpu.number(v[4])
+			c.a = gpu.number(v[5])
+			c.far = gpu.number(v[6])
+			return gpu_targets.begin(t, int(a), int(b), c)
+		}
+		TARGETS_END => { gpu_targets.end(t) }
+		OPEN => { return a!=0 ? page_feedback.open(f, _setup(v)) : page_feedback.open_reading(f, _setup(v)) }
+		RESIZE => { return page_feedback.resize(f, int(a), int(b)) }
+		CLOSE => { page_feedback.close(f) }
+		BEGIN => { return page_feedback.begin(f) }
+		END => { return page_feedback.end(f, a!=0) }
+		READ => { return page_feedback.read(f, int(a), int(b>>32), int(b&0xFFFFFFFF)) }
+		ARRIVE => { page_feedback.arrive(f) }
+		WANTS => { return page_feedback.wants(f) }
+		ASKED => { page_feedback.asked(f, a!=0) }
+		TAKE => { return page_feedback.take(f) }
+	}
+	return true
+}

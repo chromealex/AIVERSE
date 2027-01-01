@@ -1,0 +1,245 @@
+// STL as text ("solid", "facet normal", "vertex") and as bytes. Each triangle has its own three vertices and its normal, or the one
+// of its corners if that is zero. Colours of two kinds in the two spare bytes: VisCAM and SolidView, and Materialise Magics with
+// "COLOR=" in the first 80 bytes. Z goes up in such files (CAD, 3D printing): it becomes Y. Several solids are several nodes.
+use encoding
+use model_draft
+
+struct _Builder {
+	d: model_draft.Draft
+	first_index: int
+	first_vertex: int
+}
+
+// The normal of a triangle whose corners are upright.
+fn _normal(given, p, q, r: vec3) -> vec3 {
+	let n = model_draft.upright(given)
+	return !(dot(n, n)>0.000000000001)||!model_draft.finite(n.x) ? model_draft.face(p, q, r) : model_draft.unit(n)
+}
+
+fn _vertex(at, normal: vec3, colour: int) -> model_draft.DraftVertex {
+	var v = model_draft.vertex(at, normal)
+	v.colour = colour
+	return v
+}
+
+// Two numbers of 4 bytes read as one of 8: half the checks.
+fn _first(two: u64) -> f32 {
+	return f32(encoding.f32_from_bits(two&0xffffffff))
+}
+
+fn _second(two: u64) -> f32 {
+	return f32(encoding.f32_from_bits(two>>32))
+}
+
+// Number by number into a vertex that is a plain one: faster than to make it elsewhere and copy it.
+fn _put(vs: [model_draft.DraftVertex], i: int, at, normal: vec3, colour: int) {
+	vs[i].x = at.x
+	vs[i].y = at.y
+	vs[i].z = at.z
+	vs[i].nx = normal.x
+	vs[i].ny = normal.y
+	vs[i].nz = normal.z
+	vs[i].colour = colour
+}
+
+fn _triangle(d: model_draft.Draft, normal, a, b, c: vec3, colour: int) {
+	let p = model_draft.upright(a)
+	let q = model_draft.upright(b)
+	let r = model_draft.upright(c)
+	let n = _normal(normal, p, q, r)
+	for k in 0..3 {
+		push(d.indices, len(d.vertices))
+		push(d.vertices, _vertex(k==0 ? p : k==1 ? q : r, n, colour))
+	}
+}
+
+// Closes the triangles since the last node.
+fn _node(b: _Builder, name: str) {
+	let d = b.d
+	if len(d.indices)==b.first_index { return }
+	let part = model_draft.part_from(d, b.first_index, b.first_vertex, 0)
+	let shown = name!="" ? name : "solid"+str(len(d.nodes))
+	push(d.nodes, model_draft.node(shown, -1, len(d.meshes)))
+	let mesh = model_draft.mesh(name)
+	mesh.parts = [part]
+	push(d.meshes, mesh)
+	b.first_index = len(d.indices)
+	b.first_vertex = len(d.vertices)
+}
+
+fn _five_bits(r, g, b: int) -> int {
+	return model_draft.colour(model_draft.light(f32(r&31)/31.0), model_draft.light(f32(g&31)/31.0), model_draft.light(f32(b&31)/31.0), 1.0)
+}
+
+fn _bytes(b: _Builder, file: [u8], host: model_draft.Host, count: long, fits: bool) -> ! {
+	let left = len(file)-84
+	if count*50>left { fail($"binary STL: {count} facets but the file holds {left/50}") }
+	if !fits { host.warn($"binary STL with trailing data after {count} facets") }
+	let at = find(str(file[..80]), "COLOR=")
+	let magics = at>=0&&at+10<=80
+	var usual = -1
+	if magics {
+		usual = model_draft.colour(model_draft.light(f32(file[at+6])/255.0), model_draft.light(f32(file[at+7])/255.0),
+			model_draft.light(f32(file[at+8])/255.0), f32(file[at+9])/255.0)
+	}
+	let n = int(count)
+	let vs = len(host.room)==n*3 ? host.room : array(n*3, model_draft.vertex(vec3(0.0), vec3(0.0)))
+	for i in 0..n {
+		let at = 84+i*50
+		let n0 = encoding.get_le(file, at, 8)
+		let n1 = encoding.get_le(file, at+8, 8)
+		let n2 = encoding.get_le(file, at+16, 8)
+		let n3 = encoding.get_le(file, at+24, 8)
+		let n4 = encoding.get_le(file, at+32, 8)
+		let n5 = encoding.get_le(file, at+40, 8)
+		let p = model_draft.upright(vec3(_second(n1), _first(n2), _second(n2)))
+		let q = model_draft.upright(vec3(_first(n3), _second(n3), _first(n4)))
+		let s = model_draft.upright(vec3(_second(n4), _first(n5), _second(n5)))
+		let up = _normal(vec3(_first(n0), _second(n0), _first(n1)), p, q, s)
+		let more = file[at+48]|file[at+49]<<8
+		var colour = usual
+		if magics { // the high bit is not set: the triangle has its own colour, red lowest
+			if more&0x8000==0 { colour = _five_bits(more, more>>5, more>>10) }
+		} else if more&0x8000!=0 { // it is set: the same with blue lowest
+			colour = _five_bits(more>>10, more>>5, more)
+		}
+		_put(vs, i*3, p, up, colour)
+		_put(vs, i*3+1, q, up, colour)
+		_put(vs, i*3+2, s, up, colour)
+	}
+	b.d.vertices = vs // nothing was there before
+	b.d.indices = range(0, n*3)
+	_node(b, model_draft.stem(host.path))
+}
+
+fn _word(t: model_draft.Text) -> str {
+	while t.at<len(t.data)&&model_draft.is_space(t.data[t.at]) { t.at++ }
+	let from = t.at
+	while t.at<len(t.data)&&!model_draft.is_space(t.data[t.at]) { t.at++ }
+	return t.data[from..t.at]
+}
+
+fn _rest(t: model_draft.Text) -> str {
+	let from = t.at
+	while t.at<len(t.data)&&t.data[t.at]!='\n' { t.at++ }
+	return trim(t.data[from..t.at])
+}
+
+fn _number(t: model_draft.Text) -> f32! {
+	while t.at<len(t.data)&&model_draft.is_space(t.data[t.at]) { t.at++ }
+	let from = t.at
+	let known = model_draft.number(t)
+	let value = t.value
+	while t.at<len(t.data)&&!model_draft.is_space(t.data[t.at]) { t.at++ }
+	if known { return f32(value) }
+	let word = t.data[from..t.at]
+	if let v = model_draft.special(word) { return f32(v) }
+	fail($"ASCII STL: expected a number, got '{word[..min(len(word), 20)]}'")
+}
+
+fn _numbers(t: model_draft.Text) -> vec3! {
+	let x: f32 = _number(t)?
+	let y: f32 = _number(t)?
+	let z: f32 = _number(t)?
+	return vec3(x, y, z)
+}
+
+fn _text(b: _Builder, file: str, host: model_draft.Host) -> ! {
+	let t = model_draft.text(file, 0)
+	var name = ""
+	var normal = vec3(0.0)
+	let corners: [vec3] = []
+	var open = false
+	while true {
+		let word = lower(_word(t))
+		if word=="" { break }
+		match word {
+			"solid" => {
+				name = _rest(t)
+				open = true
+			}
+			"facet" => {
+				if lower(_word(t))!="normal" { fail("ASCII STL: 'facet' without 'normal'") }
+				normal = _numbers(t)?
+				_clear(corners)
+			}
+			"vertex" => push(corners, _numbers(t)?)
+			"endfacet" => {
+				for i in 2..len(corners) { _triangle(b.d, normal, corners[0], corners[i-1], corners[i], -1) }
+				_clear(corners)
+			}
+			"endsolid" => {
+				_rest(t)
+				_node(b, name)
+				open = false
+			}
+			"outer"|"loop"|"endloop" => {}
+			_ => fail($"ASCII STL: unexpected '{word[..min(len(word), 20)]}'")
+		}
+	}
+	if open {
+		host.warn("ASCII STL without 'endsolid'")
+		_node(b, name)
+	}
+}
+
+fn _clear(list: [vec3]) {
+	while len(list)>0 { pop(list) }
+}
+
+// The triangles that a file of bytes says it has.
+fn _count(file: [u8]) -> long {
+	return len(file)>=84 ? long(encoding.get_le(file, 80, 4)) : long(0)
+}
+
+fn _is_text(file: [u8]) -> bool {
+	if len(file)>=84&&_count(file)*50+84==len(file) { return false }
+	// Some programs begin files of bytes with "solid" too.
+	let start = str(file[..min(len(file), 4100)])
+	let facet = find(start, "facet")
+	return starts_with(start, "solid")&&(facet>=0&&facet<4096||contains(str(file), "endsolid"))
+}
+
+// How many vertices `read` will make, if the file says it, or 0.
+fn vertices(file: [u8]) -> int {
+	let count = _count(file)
+	return count*50>len(file)-84||_is_text(file) ? 0 : int(count)*3
+}
+
+fn read(file: [u8], host: model_draft.Host) -> model_draft.Draft! {
+	let b = _Builder { d: model_draft.draft(), first_index: 0, first_vertex: 0 }
+	if _is_text(file) {
+		_text(b, str(file), host)?
+	} else {
+		if len(file)<84 { fail("not an STL file (too short for binary, no 'solid' keyword)") }
+		let count = _count(file)
+		_bytes(b, file, host, count, count*50+84==len(file))?
+	}
+	if len(b.d.meshes)==0 { fail("no facets") }
+	push(b.d.materials, model_draft.material("default"))
+	return b.d
+}
+
+test "vertices that a file of bytes will have" {
+	let bytes: [u8] = array(134, 0)
+	bytes[80] = 1
+	assert vertices(bytes)==3&&vertices(bytes[..100])==0&&vertices(_data("solid"))==0
+	if let d = read(bytes, model_draft.no_host("a.stl")) { assert len(d.vertices)==3 } else e { assert e=="" }
+}
+
+fn _data(s: str) -> [u8] {
+	let out: [u8] = array(len(s), 0)
+	for i in 0..len(s) { out[i] = s[i] }
+	return out
+}
+
+test "a triangle in text" {
+	let host = model_draft.no_host("a.stl")
+	let file = "solid one\nfacet normal 0 0 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid one\n"
+	if let d = read(_data(file), host) {
+		assert len(d.vertices)==3&&d.nodes[0].name=="one"&&d.vertices[0].ny==1.0&&d.vertices[2].z==-1.0
+	} else e {
+		assert e==""
+	}
+	if let _ = read(_data("solid\nfacet normal 0 x 0"), host) { assert false } else e { assert e=="ASCII STL: expected a number, got 'x'" }
+}

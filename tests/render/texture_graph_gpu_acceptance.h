@@ -2,7 +2,10 @@
 #pragma once
 #include "engine/view/TextureGraphGpuOwner.h"
 #include "engine/render/EnvironmentIblGpu.h"
-#include "engine/render/MacroSurfaceRayGpu.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/render/MacroSurfaceRayReintersection.h"
+#include "engine/render/MacroSurfaceRayText.h"
+#include "engine/render/shaders/generated/macro_trace_check.h"
 #include "MacroSurfaceRayPairFixture.h"
 #include <cstring>
 #include <memory>
@@ -14,15 +17,21 @@
 #include <thread>
 
 namespace nemi::tests {
+// The rays of the shaders by themselves, with the graph in them.
+inline compute::Kernel macroRayKernel(compute::Kernel kernel,const render::macro::SurfaceRayProgram& graph){
+    if(!kernel.metal.empty())render::macro::placeSurfaceRay(kernel.metal,render::macro::surfaceRayText(graph,true));
+    render::macro::placeSurfaceRay(kernel.glsl,render::macro::surfaceRayText(graph,false));
+    return kernel;
+}
 // Test-only checked dispatch/readback of the exact native compute kernel.
 template<class Result,class Query,size_t N,class BeginFrame>
 inline std::array<Result,N> macroRayNativeDispatch(gfx::Device& dev,gfx::Backend backend,
-        const render::texture_graph::gpu::Source& code,const std::array<Query,N>& queries,
+        const compute::Kernel& code,const std::array<Query,N>& queries,
         BeginFrame& beginFrame){
     const auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};
     std::array<Result,N> results{};
-    const auto pipe=dev.createCompute({backend==gfx::Backend::Metal?code.msl.c_str():nullptr,
-        backend==gfx::Backend::Vulkan?code.glsl.c_str():nullptr,"MACRO analytic surface ray"});
+    (void)backend;
+    const auto pipe=compute::createPipeline(dev,code,"MACRO analytic surface ray");
     require(pipe.valid(),"MACRO analytic ray shader compilation failed");
     gfx::BufferHandle in{},out{};
     struct Readback{bool ready=false;std::vector<uint8_t> bytes;};
@@ -45,6 +54,7 @@ inline std::array<Result,N> macroRayNativeDispatch(gfx::Device& dev,gfx::Backend
         beginFrame();frameOpen=true;
         require(dev.beginCompute(pipe),"MACRO ray beginCompute failed");computeOpen=true;
         dev.setComputeBuffer(0,out);dev.setComputeBuffer(1,in);
+        const uint32_t count[4]{uint32_t(queries.size())};dev.setComputeUniforms(count,sizeof count);
         const bool dispatched=dev.dispatchChecked(uint32_t(queries.size()));dev.endCompute();computeOpen=false;
         require(dispatched,"MACRO ray dispatch rejected");
         require(dev.readBufferAsync(out,sizeof(results),[read](std::vector<uint8_t> bytes){read->bytes=std::move(bytes);read->ready=true;}),
@@ -89,7 +99,7 @@ inline void macroSurfaceRayNativeAcceptance(gfx::Device& dev,gfx::Backend backen
     require(expected[0].hit.x>.0002f&&expected[1].status()==SurfaceRayStatus::Miss&&
         expected[2].status()==SurfaceRayStatus::Miss&&expected[4].status()==SurfaceRayStatus::Miss&&
         expected[6].status()==SurfaceRayStatus::Invalid,"invalid MACRO ray oracle fixture");
-    auto code=compileSurfaceRayCompute(*program,uint32_t(queries.size()));
+    const auto code=macroRayKernel(compute::macro_trace_check::one(),*program);
     const auto native=macroRayNativeDispatch<SurfaceRayResult>(dev,backend,code,queries,beginFrame);
     for(size_t i=0;i<expected.size();++i){
             const auto& result=native[i];
@@ -109,7 +119,7 @@ inline void macroSurfaceRayNativeAcceptance(gfx::Device& dev,gfx::Backend backen
     const auto constant=SurfaceRayProgram::compile(tg::compile(pf::constantGraph(graph)));
     require(bool(constant),"MACRO pair constant graph lowering");
     const auto pairs=pf::constantQueries(*constant);
-    const auto pairCode=compileSurfaceRayPairCompute(*constant,uint32_t(pairs.size()));
+    const auto pairCode=macroRayKernel(compute::macro_trace_check::both(),*constant);
     const auto nativePairs=macroRayNativeDispatch<SurfaceRayPairResult>(dev,backend,pairCode,pairs,beginFrame);
     size_t matches=0;
     for(size_t i=0;i<pairs.size();++i){
@@ -130,7 +140,7 @@ inline void macroSurfaceRayNativeAcceptance(gfx::Device& dev,gfx::Backend backen
     require(pf::movingGrainPair(*program,grain),"MACRO moving grain pair CPU fixture");
     auto alias=grain;alias.previous.chart.x+=1.f;
     const std::array<SurfaceRayPairQuery,2> grainQueries{{grain,alias}};
-    const auto grainCode=compileSurfaceRayPairCompute(*program,uint32_t(grainQueries.size()));
+    const auto grainCode=macroRayKernel(compute::macro_trace_check::both(),*program);
     const auto nativeGrain=macroRayNativeDispatch<SurfaceRayPairResult>(dev,backend,grainCode,grainQueries,beginFrame);
     require(nativeGrain[0].match.x==float(SurfaceRayPairStatus::Match)&&
         nativeGrain[0].current.hit.y==2.f&&nativeGrain[0].previous.hit.y==2.f&&

@@ -1,0 +1,328 @@
+// The sounds of a game in a build: which codec each file of audio.json gets, the names of the new files, the bank with these names and
+// the report. tools/audiopack reads, decodes and encodes the files.
+use game_data as data
+use game_rows as rows
+
+const KEEP = 0 // the file as it is
+const PCM = 1
+const ADPCM = 2
+const VORBIS = 3
+
+value struct AudioChoice {
+	sounds, music: int // codecs
+	sound_quality, music_quality: f32 // of vorbis
+	max_rate: int // files with a higher one are resampled; 0: none
+	mono: int // 1: sounds with a place are mixed to one channel, because the mixer pans them
+	long_sound: f32 // seconds; a longer sound gets the codec of music
+	lossy: int // 1: OGG and MP3 are encoded again
+}
+
+value struct AudioFile {
+	codec, long_codec: int // the second one if a sound is longer than `long_sound`
+	quality, long_quality: f32
+	mono, music, forced, repeats: int // 1 or 0
+}
+
+fn codec_name(codec: int) -> str = ["keep", "pcm", "adpcm", "vorbis"][codec]
+
+// -1: there is none with this name.
+fn codec_of(name: str) -> int {
+	for i in 0..4 {
+		if codec_name(i)==name { return i }
+	}
+	return -1
+}
+
+// ---- values of the bank
+
+fn _decimal(s: str) -> f64! {
+	var plain = is_f64(s)
+	for c in s { plain = plain&&(c=='-'||c=='+'||c=='.'||c>='0'&&c<='9') }
+	if !plain { fail("number '"+s+"' is not a plain decimal (exponents are not allowed in game data)") }
+	return f64(s)
+}
+
+fn _number(at: data.Node, name: str, otherwise: f32) -> f32! {
+	let x = data.member(at, name)
+	if x.kind!=data.NUMBER { return otherwise }
+	return f32(_decimal(x.text)?)
+}
+
+fn _truth(at: data.Node, name: str, otherwise: bool) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH ? x.text=="true" : otherwise
+}
+
+fn _quality(at: data.Node, name: str, otherwise: f32) -> f32! = min(max(_number(at, name, otherwise)?, -0.1), 1.0)
+
+// ---- settings
+
+const KEYS = "sounds, music, soundQuality, musicQuality, maxRate, monoSounds, longSound, reencodeLossy"
+
+// Only this part of the bank is made into nodes.
+fn _build(bank: str) -> data.Node! {
+	if let d = rows.open(data.bytes_of(bank)) {
+		let at = rows.get(rows.object_of(d, rows.At { row: 0 }), "build")
+		if at.row>=0 { return data.tree(d.text, d.plain, d.rows, at.row) }
+		return data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+	}
+	return data.parse(bank)?
+}
+
+// Of a profile: desktop, mobile, web, or another name, which begins as desktop. "build" of the bank changes them.
+fn choice(bank, profile: str) -> AudioChoice! {
+	let small = profile=="mobile"||profile=="web" // phones and browsers load and store everything
+	let start = AudioChoice {
+		sounds: small ? ADPCM : KEEP
+		music: small ? VORBIS : KEEP
+		sound_quality: small ? 0.4 : 0.5
+		music_quality: profile=="web" ? 0.25 : small ? 0.3 : 0.4
+		max_rate: small ? 32000 : 0
+		mono: 1
+		long_sound: 8.0
+		lossy: 0
+	}
+	let build = _build(bank)?
+	let where = "audio.json build."+profile+": "
+	if build.kind==data.NOTHING { return start }
+	if build.kind!=data.OBJECT { fail(where+"\"build\" must be an object of profiles") }
+	let own = data.member(build, profile)
+	if own.kind==data.NOTHING { return start }
+	if own.kind!=data.OBJECT { fail(where+"must be an object") }
+	let known = split(KEYS, ", ")
+	for key in own.names {
+		if !any(known, k => k==key) { fail(where+"unknown key '"+key+"' ("+KEYS+")") }
+	}
+	let codecs = [start.sounds, start.music]
+	for i in 0..2 {
+		let key = known[i]
+		if !data.has_name(own, key) { continue }
+		let name = data.text_in(own, key, "")
+		codecs[i] = codec_of(name)
+		if codecs[i]<0 { fail(where+key+": unknown codec '"+name+"' (keep, pcm, adpcm, vorbis)") }
+	}
+	let sound_quality = _quality(own, "soundQuality", start.sound_quality)?
+	let music_quality = _quality(own, "musicQuality", start.music_quality)?
+	let rate = data.member(own, "maxRate")
+	var max_rate = f64(start.max_rate)
+	if rate.kind==data.NUMBER { max_rate = _decimal(rate.text)? }
+	if abs(max_rate)>=1.0&&(max_rate<8000.0||max_rate>=192001.0) { fail(where+"maxRate must be 0 or 8000..192000") }
+	return AudioChoice {
+		sounds: codecs[0]
+		music: codecs[1]
+		sound_quality: sound_quality
+		music_quality: music_quality
+		max_rate: int(max_rate)
+		mono: _truth(own, "monoSounds", true) ? 1 : 0
+		long_sound: max(0.0, _number(own, "longSound", start.long_sound)?)
+		lossy: _truth(own, "reencodeLossy", false) ? 1 : 0
+	}
+}
+
+// ---- files
+
+struct AudioPlan {
+	paths: [str] // sorted
+	files: [AudioFile]
+	warnings: [str]
+}
+
+struct _Plan { files: {str: AudioFile}, warnings: [str] }
+
+// `kind`, `name`: the entry, "sound" and "hit".
+fn _add(p: _Plan, path: str, f: AudioFile, kind, name: str) {
+	if !has(p.files, path) {
+		p.files[path] = f
+		return
+	}
+	let first = p.files[path]
+	if first.codec!=f.codec||first.mono!=f.mono||first.music!=f.music {
+		push(p.warnings, kind+" '"+name+"': '"+path+"' is shared with another entry; the first one's settings are used")
+	}
+}
+
+fn _add_entry(p: _Plan, at: data.Node, f: AudioFile, kind, name: str) {
+	let x = at.kind==data.TEXT ? at : data.member(at, "file")
+	if x.kind==data.TEXT { _add(p, x.text, f, kind, name) }
+}
+
+// The codec that an entry asks for, or -1.
+fn _asked(at: data.Node, kind, of, codecs: str) -> int! {
+	if !data.has_name(at, "compress") { return -1 }
+	let name = data.text_in(at, "compress", "")
+	let codec = codec_of(name)
+	if codec<0 { fail(kind+" '"+of+"': unknown codec '"+name+"'"+codecs) }
+	return codec
+}
+
+fn plan(bank: str, c: AudioChoice) -> AudioPlan! {
+	let all = data.parse(bank)?
+	let p = _Plan { files: {}, warnings: [] }
+	let sounds = data.member(all, "sounds")
+	for i in 0..len(sounds.names) {
+		let d = sounds.items[i]
+		let kind = "sound"
+		let name = sounds.names[i]
+		let bus = data.text_in(d, "bus", "sfx")
+		let asked = _asked(d, kind, name, " (keep, pcm, adpcm, vorbis)")?
+		let is_music = bus=="music"
+		let quality = _quality(d, "quality", is_music ? c.music_quality : c.sound_quality)?
+		let f = AudioFile {
+			codec: asked>=0 ? asked : is_music ? c.music : c.sounds
+			long_codec: asked>=0 ? asked : c.music
+			quality: quality
+			long_quality: data.has_name(d, "quality") ? quality : c.music_quality
+			mono: c.mono==1&&_truth(d, "spatial", bus=="sfx"||bus=="ambient") ? 1 : 0
+			music: 0
+			forced: asked>=0 ? 1 : 0
+			repeats: _truth(d, "loop", false) ? 1 : 0
+		}
+		let one = data.member(d, "file")
+		if one.kind==data.TEXT { _add(p, one.text, f, kind, name) }
+		let many = data.member(d, "files")
+		if many.kind==data.LIST {
+			for x in many.items { if x.kind==data.TEXT { _add(p, x.text, f, kind, name) } }
+		}
+	}
+	let music = data.member(all, "music")
+	for i in 0..len(music.names) {
+		let m = music.items[i]
+		let kind = "music"
+		let name = music.names[i]
+		let asked = _asked(m, kind, name, "")?
+		let codec = asked>=0 ? asked : c.music
+		let quality = _quality(m, "quality", c.music_quality)?
+		let f = AudioFile { codec: codec, long_codec: codec, quality: quality, long_quality: quality, mono: 0, music: 1, forced: 0, repeats: 0 }
+		let list = m.kind==data.OBJECT ? data.member(m, "files") : m
+		if list.kind==data.LIST { for x in list.items { _add_entry(p, x, f, kind, name) } } else { _add_entry(p, list, f, kind, name) }
+		let layers = data.member(m, "layers")
+		if layers.kind==data.LIST { for x in layers.items { _add_entry(p, x, f, kind, name) } }
+	}
+	let paths = keys(p.files)
+	sort(paths)
+	return AudioPlan { paths: paths, files: map(paths, x => p.files[x]), warnings: p.warnings }
+}
+
+// Where the extension of a path begins, or its end if it has none.
+fn _extension(path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&path[i]!='/'&&path[i]!='.' { i-- }
+	if i<=0||path[i]!='.'||path[i-1]=='/' { return len(path) }
+	return path[i-1]=='.'&&i==len(path)-1&&(i==1||path[i-2]=='/') ? len(path) : i // ".." has none
+}
+
+fn _small(s: str) -> str {
+	let out: [u8] = []
+	for c in s { push(out, c>='A'&&c<='Z' ? c+32 : int(c)) }
+	return str(out)
+}
+
+// Whether a file has lost some of its sound already; `head`: how it begins.
+fn is_lossy(path: str, head: [u8]) -> bool {
+	let ext = _small(path[_extension(path)..])
+	if ext==".ogg"||ext==".oga"||ext==".mp3"||ext==".opus" { return true }
+	return len(head)>=4&&(head[0]=='O'&&head[1]=='g'&&head[2]=='g'&&head[3]=='S'||head[0]=='I'&&head[1]=='D'&&head[2]=='3')
+}
+
+// The name of an encoded file. `codec_too`: with the name of the codec, for when the plain one is taken.
+fn new_name(path: str, codec: int, codec_too: bool) -> str {
+	return path[.._extension(path)]+(codec_too ? "."+codec_name(codec) : "")+(codec==VORBIS ? ".ogg" : ".wav")
+}
+
+// ---- the bank with the new names
+
+fn _rename(at: data.Node, names: {str: str}) {
+	if at.kind==data.TEXT&&has(names, at.text) { at.text = names[at.text] }
+}
+
+fn _rename_entry(at: data.Node, names: {str: str}) {
+	_rename(at.kind==data.OBJECT ? data.member(at, "file") : at, names)
+}
+
+fn _rename_list(at: data.Node, names: {str: str}) {
+	if at.kind==data.LIST { for x in at.items { _rename_entry(x, names) } } else { _rename_entry(at, names) }
+}
+
+// All else stays, but comments are lost.
+fn with_names(bank: str, from, to: [str]) -> str! {
+	let all = data.parse(bank)?
+	let names: {str: str} = {}
+	for i in 0..len(from) { names[from[i]] = to[i] }
+	let sounds = data.member(all, "sounds")
+	for i in 0..len(sounds.names) {
+		let d = sounds.items[i]
+		_rename(data.member(d, "file"), names)
+		let files = data.member(d, "files")
+		if files.kind==data.LIST { for x in files.items { _rename(x, names) } }
+	}
+	let music = data.member(all, "music")
+	for i in 0..len(music.names) {
+		let m = music.items[i]
+		if m.kind==data.OBJECT {
+			_rename_list(data.member(m, "files"), names)
+			let layers = data.member(m, "layers")
+			if layers.kind==data.LIST { _rename_list(layers, names) }
+		} else {
+			_rename_list(m, names)
+		}
+	}
+	return data.indented(all, 2)
+}
+
+// ---- the report
+
+// a/b to the nearest whole number, a half to the even one; for a>=0.
+fn _nearest(a, b: long) -> long {
+	let whole = a/b
+	let rest = (a-whole*b)*2
+	return whole+(rest>b||rest==b&&whole%2==1 ? 1 : 0)
+}
+
+fn _size(bytes: long) -> str {
+	if bytes<1048576 { return str((bytes+1023)/1024)+" КБ" }
+	let tenths = _nearest(bytes*10, 1048576)
+	return str(tenths/10)+"."+str(tenths%10)+" МБ"
+}
+
+fn _hundredths(q: f32) -> str {
+	let x = _nearest(long(abs(f64(q))*100.0*1048576.0), 1048576)
+	return (q<0.0 ? "-" : "")+str(x/100)+"."+(x%100<10 ? "0" : "")+str(x%100)
+}
+
+// How a file was encoded. `mono`: from two channels to one; `rate`: the one it was resampled to, or 0.
+fn label(codec: int, quality: f32, mono: bool, rate: int) -> str {
+	return codec_name(codec)+(codec==VORBIS ? " q"+_hundredths(quality) : "")+(mono ? ", моно" : "")+(rate>0 ? ", "+str(rate/1000)+" кГц" : "")
+}
+
+// `sizes`: the bytes of each file before and after.
+fn report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
+	let out: [str] = []
+	var before: long = 0
+	var after: long = 0
+	for i in 0..len(from) {
+		push(out, "  "+from[i]+(to[i]!=from[i] ? " -> "+to[i] : "")+" ["+labels[i]+"] "+_size(sizes[2*i])+" -> "+_size(sizes[2*i+1])+"\n")
+		before += sizes[2*i]
+		after += sizes[2*i+1]
+	}
+	if len(from)>0 { push(out, "  звук всего: "+_size(before)+" -> "+_size(after)+"\n") }
+	for w in warnings { push(out, "  предупреждение: "+w+"\n") }
+	return join(out, "")
+}
+
+test "names of encoded files" {
+	assert new_name("content/a/hit.ogg", ADPCM, false)=="content/a/hit.wav"&&new_name("a.b/hit", VORBIS, true)=="a.b/hit.vorbis.ogg"
+	assert is_lossy("a/X.MP3", [])&&!is_lossy("a/x.wav", [82, 73, 70, 70])&&is_lossy("x", [73, 68, 51, 4])
+	assert label(VORBIS, 0.25, true, 32000)=="vorbis q0.25, моно, 32 кГц"&&_size(1572864)=="1.5 МБ"&&_size(1)=="1 КБ"
+}
+
+test "a bank for phones" {
+	let bank = "{\"build\":{\"mobile\":{\"musicQuality\":0.5}},\"sounds\":{\"hit\":{\"files\":[\"b.wav\",\"a.wav\"]}},\"music\":{\"calm\":[\"c.wav\",{\"file\":\"a.wav\"}]}}"
+	let c = choice(bank, "mobile")?
+	assert c.sounds==ADPCM&&c.music==VORBIS&&c.music_quality==0.5&&c.max_rate==32000
+	let p = plan(bank, c)?
+	assert join(p.paths, " ")=="a.wav b.wav c.wav"&&len(p.warnings)==1&&p.files[0].mono==1&&p.files[2].music==1
+	let named = data.parse(with_names(bank, ["a.wav"], ["a.ogg"])?)?
+	let calm = data.member(data.member(named, "music"), "calm")
+	assert calm.items[0].text=="c.wav"&&data.text_in(calm.items[1], "file", "")=="a.ogg"
+	if let _ = choice("{\"build\":{\"web\":{\"maxRate\":5}}}", "web") { assert false } else e { assert ends_with(e, "maxRate must be 0 or 8000..192000") }
+}

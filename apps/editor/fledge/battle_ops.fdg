@@ -1,0 +1,69 @@
+// Battles over the network on a simulated mobile link for agents (docs/battle-net.md). The host simulates (apps/editor/core/BattleNetOps.cpp).
+use game_data as data
+use ops
+
+fn _clamped(a: ops.Ask, key: str, otherwise, least, most: int) -> data.Node {
+	return ops.whole_node(min(max(ops.whole_param(a, key, otherwise), long(least)), long(most)))
+}
+
+fn _count(of: data.Node, key: str) -> long = ops.whole_of(data.member(of, key), 0)
+
+// What an agent should change, from the numbers of a run.
+fn _advice(got: data.Node) -> str {
+	let settings = data.member(got, "settings")
+	let stalls = _count(got, "stalledUpdates")
+	if _count(got, "desyncs")>0 { return "Desync: the simulation is not deterministic for this input." }
+	if stalls>_count(got, "predicted")/20 { return "The local player often waits for confirmations: raise rollbackWindow or lagToleranceMs." }
+	if _count(got, "maxRollbackTicks")+1>=_count(settings, "rollbackWindow") { return "Rollbacks reach the window: raise rollbackWindow if weak devices can re-simulate that many ticks." }
+	return "Settings hold on this link."
+}
+
+fn _battle(a: ops.Ask) -> data.Node! {
+	if len(ops.answers(a))==0 {
+		let with = data.new_object()
+		data.put(with, "profile", data.text_of(ops.text_param(a, "profile", "bad")))
+		if ops.has_param(a, "loss") { data.put(with, "loss", _clamped(a, "loss", 0, 0, 60)) }
+		if ops.has_param(a, "rttMs") { data.put(with, "latency", ops.whole_node(ops.whole_of(_clamped(a, "rttMs", 0, 0, 1000), 0)/2)) }
+		if ops.has_param(a, "jitterMs") { data.put(with, "jitter", _clamped(a, "jitterMs", 0, 0, 500)) }
+		data.put(with, "matches", _clamped(a, "matches", 2, 1, 16))
+		data.put(with, "players", _clamped(a, "players", 2, 1, 8))
+		data.put(with, "seconds", _clamped(a, "seconds", 15, 3, 120))
+		data.put(with, "tickRate", _clamped(a, "tickRate", 20, 5, 60))
+		data.put(with, "seed", ops.whole_node(ops.whole_param(a, "seed", 1)))
+		for key in ["suspend", "rebind"] { data.put(with, key, ops.truth(ops.flag_param(a, key))) }
+		if ops.has_param(a, "inputDelay") { data.put(with, "inputDelay", _clamped(a, "inputDelay", 0, 0, 10)) }
+		if ops.has_param(a, "rollbackWindow") { data.put(with, "rollbackWindow", _clamped(a, "rollbackWindow", 0, 0, 60)) }
+		if ops.has_param(a, "lagToleranceMs") { data.put(with, "lagToleranceMs", _clamped(a, "lagToleranceMs", 0, 0, 2000)) }
+		return ops.hand_over("ask", "battle", with)
+	}
+	let got = ops.answers(a)[0]
+	let out = data.new_object()
+	for i in 0..len(got.names) {
+		let key = got.names[i]
+		if key=="summary" { data.put(out, "hint", data.text_of(_advice(got))) }
+		if key!="predicted" { data.put(out, key, got.items[i]) }
+	}
+	return ops.result(out)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "battle_net_simulate",
+			about: "Network check of direct-control battles (hosted battle server + secure UDP + rollback) on a simulated mobile "+
+				"link: bot players in a reference top-down duel, all on a virtual clock. 'profile' lan|wifi|4g|3g|bad (bad = 20% "+
+				"loss, 150 ms RTT, jitter), overrides loss / rttMs / jitterMs; matches, players, seconds, tickRate; optional "+
+				"inputDelay / rollbackWindow / lagToleranceMs (default: the engine's mobile battle settings); 'suspend' "+
+				"backgrounds one phone for 6 s, 'rebind' changes another's address. Reports finished matches, agreed results, "+
+				"desyncs, rollbacks, how far clients run ahead, server cost and bytes per player. Nothing is saved.",
+			schema: @"{""properties"":{""profile"":{""type"":""string""},""loss"":{""type"":""integer""},"+
+				@"""rttMs"":{""type"":""integer""},""jitterMs"":{""type"":""integer""},""matches"":{""type"":""integer""},"+
+				@"""players"":{""type"":""integer""},""seconds"":{""type"":""integer""},""tickRate"":{""type"":""integer""},"+
+				@"""inputDelay"":{""type"":""integer""},""rollbackWindow"":{""type"":""integer""},"+
+				@"""lagToleranceMs"":{""type"":""integer""},""suspend"":{""type"":""boolean""},""rebind"":{""type"":""boolean""},"+
+				@"""seed"":{""type"":""integer""}}}",
+			needs: "",
+			run: _battle,
+		},
+	]
+}

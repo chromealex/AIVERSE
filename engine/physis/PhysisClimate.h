@@ -30,69 +30,56 @@ struct WeatherFront {
 // Pure periodic triangle: winter=-1 at t=0, summer=+1 at t=yearTicks/2.
 // No sin() and no floating point; stable across CPUs and replay.
 inline Real seasonSignal(std::uint64_t tick, const ClimateZone& zone) {
-    if (zone.yearTicks < 4) return Real{};
-    const auto period = std::uint64_t(zone.yearTicks);
-    const auto t = (tick + std::uint64_t(zone.phaseTicks)) % period;
-    const auto half = period / 2;
-    if (t <= half)
-        return Real::fromInt(-1) + Real::fromRatio(std::int64_t(2 * t), std::int64_t(half));
-    return Real::fromInt(1) -
-        Real::fromRatio(std::int64_t(2 * (t - half)), std::int64_t(period - half));
+    return fledge::climateSeason<Real>(tick, zone.yearTicks, zone.phaseTicks);
 }
 
-inline Forcing forcingAt(const World& world, const Cell& cell, std::uint64_t tick) {
-    Forcing result;
-    const Entity cellEntity = cellAt(world, cell.x, cell.z);
-    if (const auto* zone = world.tryGetConst<ClimateZone>(cellEntity)) {
-        result.temperatureOffset = zone->temperatureOffset +
-            zone->seasonTemperatureAmplitude * seasonSignal(tick, *zone);
-        result.humidityOffset = zone->humidityOffset +
-            zone->seasonHumidityAmplitude * seasonSignal(tick, *zone);
-        result.pressureOffset = zone->pressureOffset;
-        result.wind = zone->prevailingWind;
-    }
-    // Stable ECS iteration order. Front movement happens ONLY after all cells
-    // see the same front positions in this tick.
-    world.eachExistingConst<WeatherFront>([&](Entity, const WeatherFront& front) {
-        if (front.radiusCells <= Real{}) return;
-        const auto distance = fxAbs(Real::fromInt(cell.x) - front.center.x) +
-                              fxAbs(Real::fromInt(cell.z) - front.center.y);
-        const auto weight = fxClamp(Real::fromInt(1) - distance / front.radiusCells,
-                                    Real{}, Real::fromInt(1));
-        result.temperatureOffset += front.temperatureDelta * weight;
-        result.humidityOffset += front.humidityDelta * weight;
-        result.pressureOffset += front.pressureDelta * weight;
-        result.wind += front.windDelta * weight;
-        result.precipitationBoost += front.precipitationBoost * weight;
-    });
-    return result;
+inline std::vector<WeatherFront> weatherFronts(const World& world) {
+    std::vector<WeatherFront> fronts;
+    world.eachExistingConst<WeatherFront>([&](Entity, const WeatherFront& front) { fronts.push_back(front); });
+    return fronts;
 }
+
+// What the climate zones of the cells and the fronts add to the air.
+inline void climateForcing(const World& world, const ForcedCells& cells, std::span<const WeatherFront> fronts, std::span<Forcing> out) {
+    static_assert(sizeof(WeatherFront) == 11 * sizeof(Real));
+    std::array<Real, 7 * kCellBlock> zones{};
+    std::array<std::int64_t, 2 * kCellBlock> years;
+    const std::size_t many = cells.cells.size();
+    for (std::size_t i = 0; i < many; ++i) {
+        const auto* zone = world.tryGetConst<ClimateZone>(cellAt(world, cells.cells[i].x, cells.cells[i].z));
+        years[2 * i] = zone ? std::int64_t(zone->yearTicks) : -1;
+        years[2 * i + 1] = zone ? std::int64_t(zone->phaseTicks) : 0;
+        if (!zone) continue;
+        const Real numbers[7] = {zone->temperatureOffset, zone->humidityOffset, zone->pressureOffset, zone->prevailingWind.x,
+                                 zone->prevailingWind.y, zone->seasonTemperatureAmplitude, zone->seasonHumidityAmplitude};
+        std::copy_n(numbers, 7, &zones[7 * i]);
+    }
+    fledge::climateForces(physisNumbers(out.data(), many), cells.at, std::span<const Real>(zones).first(7 * many),
+                          std::span<const std::int64_t>(years).first(2 * many), physisNumbers(fronts.data(), fronts.size()), cells.tick);
+}
+
+// extraForcing(ForcedCells, span<Forcing>) writes what else acts on the air of the cells.
+// All fronts go on by one tick.
+void moveFronts(World& world);
 
 template<class SurfaceProvider, class ExtraForcingProvider>
 inline void advanceClimateWithSurfaceAndForcing(World& world,
                                                  SurfaceProvider&& surfaceProvider,
                                                  ExtraForcingProvider&& extraForcing) {
-    // Exactly one atmosphere/surface pass. Additional forcing is still pure
-    // Fixed ECS data and cannot move weather fronts during cell iteration.
-    advanceWith(world, [&](const Cell& cell, std::uint64_t tick) {
-        Forcing base = forcingAt(static_cast<const World&>(world), cell, tick);
-        const Forcing extra = extraForcing(cell, tick);
-        base.temperatureOffset += extra.temperatureOffset;
-        base.humidityOffset += extra.humidityOffset;
-        base.pressureOffset += extra.pressureOffset;
-        base.wind += extra.wind;
-        base.precipitationBoost += extra.precipitationBoost;
-        return base;
+    // Exactly one atmosphere/surface pass. Fronts move only after all cells
+    // have seen them at the same place.
+    const auto fronts = weatherFronts(world);
+    advanceWith(world, [&](const ForcedCells& cells, std::span<Forcing> base, std::span<Forcing> more) {
+        climateForcing(static_cast<const World&>(world), cells, fronts, base);
+        extraForcing(cells, more);
     }, surfaceProvider);
-    world.eachExisting<WeatherFront>([](Entity, WeatherFront& front) {
-        front.center += front.velocity;
-    });
+    moveFronts(world);
 }
 
 template<class SurfaceProvider>
 inline void advanceClimateWithSurface(World& world, SurfaceProvider&& surfaceProvider) {
     advanceClimateWithSurfaceAndForcing(world, surfaceProvider,
-        [](const Cell&, std::uint64_t) { return Forcing{}; });
+        [](const ForcedCells&, std::span<Forcing>) {});
 }
 
 inline void advanceClimate(World& world) {

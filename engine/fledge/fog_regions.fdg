@@ -1,0 +1,397 @@
+// Fog at places of the world: balls and boxes with their own structure, and places that clear it (engine/render/LocalFog.h, LocalFogData.h). What
+// is allowed, how thick it is at a place, the block of a game, and the numbers of the pass. Never what somebody sees in a game.
+// GPU-TWIN: engine/render/shaders/local_fog.fdg (thickness); the rest is eight entries each.
+use game_data as data
+use game_rows as doc
+use model_draft as places
+use seen_frame as seen
+
+extern fn fmod(x: f64, y: f64) -> f64
+
+const MOST = 8
+const ROWS = 147 // of the pass
+const BALL = 0
+const BOX = 1
+
+// The order of fields is that of the structs in LocalFog.h, where they are described.
+value struct FogSpot {
+	turn: vec4
+	center, half: vec3
+	radius, feather: f32
+	shape: int
+}
+
+value struct FogGrain {
+	scale, wind: vec3
+	amount, cover, soft, base, falls, uneven, warp, worn: f32
+}
+
+value struct FogBody {
+	at: FogSpot
+	grain: FogGrain
+	colour: vec3
+	thick: f32
+	id: u32
+	masked: bool
+}
+
+value struct FogGap {
+	at: FogSpot
+	strength: f32
+	id: u32
+}
+
+value struct FogChoice {
+	reach, ambient, forward, own_shadow, shadow_reach: f32
+	on: bool
+}
+
+// What a map of what was seen does to fog. `on`: there is one.
+value struct FogMask {
+	from_x, from_z, size_x, size_z: f32
+	unseen, known, seen: f32
+	ground, high, soft_top, billow, billow_scale: f32
+	edge, edge_wide: f32
+	land_x, land_z, land_wide, land_deep, land_least, land_range: f32
+	shroud, on, has_land: bool
+}
+
+fn usual_spot() -> FogSpot = FogSpot { turn: vec4(0.0, 0.0, 0.0, 1.0), center: vec3(0.0, 0.0, 0.0), half: vec3(10.0, 10.0, 10.0), radius: 10.0, feather: 1.0, shape: BALL }
+
+fn usual_grain() -> FogGrain = FogGrain {
+	scale: vec3(20.0, 6.0, 20.0), wind: vec3(0.0, 0.0, 0.0), amount: 0.0, cover: 0.65, soft: 0.25, base: 0.0, falls: 0.0, uneven: 0.0, warp: 0.0, worn: 0.0
+}
+
+fn usual_body() -> FogBody = FogBody {
+	at: usual_spot(), grain: usual_grain(), colour: vec3(0.8, 0.85, 0.9), thick: 0.1, id: 0, masked: false
+}
+
+fn _most(v: vec3) -> f32 = max(max(v.x, v.y), v.z)
+
+fn _least(v: vec3) -> f32 = min(min(v.x, v.y), v.z)
+
+fn _size(v: vec3) -> vec3 = vec3(abs(v.x), abs(v.y), abs(v.z))
+
+value struct _Checked { spot: FogSpot, good: bool }
+
+// The place as it is kept: a ball has no turn, the turn of a box has length 1.
+fn _checked(from: FogSpot) -> _Checked {
+	var r = from
+	let bad = _Checked { spot: from, good: false }
+	if !seen.finite3(r.center)||_most(_size(r.center))>1000000.0||!(r.feather>=0.0&&r.feather<=50000.0) { return bad }
+	if r.shape==BALL {
+		if !(r.radius>0.0&&r.radius<=50000.0) { return bad }
+		r.turn = vec4(0.0, 0.0, 0.0, 1.0)
+		r.half = vec3(r.radius, r.radius, r.radius)
+		return _Checked { spot: r, good: true }
+	}
+	if r.shape!=BOX||!seen.finite3(r.half)||_least(r.half)<=0.0||_most(r.half)>50000.0 { return bad }
+	let q = r.turn
+	let n = f64(q.x)*f64(q.x)+f64(q.y)*f64(q.y)+f64(q.z)*f64(q.z)+f64(q.w)*f64(q.w)
+	if !(n>=1e-12&&n<1.0/0.0) { return bad }
+	r.turn = q*f32(1.0/sqrt(n))
+	return _Checked { spot: r, good: true }
+}
+
+fn _in(v, low, high: f32) -> bool = v>=low&&v<=high
+
+fn _allowed(g: FogGrain) -> bool {
+	return _in(g.amount, 0.0, 1.0)&&seen.finite3(g.scale)&&_least(g.scale)>=0.1&&_most(g.scale)<=50000.0&&_in(g.cover, 0.0, 1.0)&&_in(g.soft, 0.01, 1.0)&&
+		_in(g.base, -1000000.0, 1000000.0)&&_in(g.falls, 0.0, 100.0)&&_in(g.uneven, 0.0, 50000.0)&&_in(g.warp, 0.0, 2.0)&&_in(g.worn, 0.0, 1.0)&&
+		seen.finite3(g.wind)&&_most(_size(g.wind))<=1000.0
+}
+
+// Puts a body in the place of the one with its number or into a free one. False, and nothing changes, if it is not allowed or there is no room.
+fn put_body(all: [FogBody], v: FogBody) -> bool {
+	let c = _checked(v.at)
+	if v.id==0||!c.good||!_allowed(v.grain)||!_in(v.thick, 0.0, 100.0)||!seen.finite3(v.colour)||_least(v.colour)<0.0||_most(v.colour)>1.0 { return false }
+	var free = -1
+	for i in 0..len(all) {
+		if all[i].id==v.id {
+			free = i
+			break
+		}
+		if all[i].id==0&&free<0 { free = i }
+	}
+	if free<0 { return false }
+	var kept = v
+	kept.at = c.spot
+	all[free] = kept
+	return true
+}
+
+fn put_gap(all: [FogGap], v: FogGap) -> bool {
+	let c = _checked(v.at)
+	if v.id==0||!c.good||!_in(v.strength, 0.0, 1.0) { return false }
+	var free = -1
+	for i in 0..len(all) {
+		if all[i].id==v.id {
+			free = i
+			break
+		}
+		if all[i].id==0&&free<0 { free = i }
+	}
+	if free<0 { return false }
+	var kept = v
+	kept.at = c.spot
+	all[free] = kept
+	return true
+}
+
+// `v` turned by `q`.
+fn _turned(q: vec4, v: vec3) -> vec3 {
+	let u = vec3(q.x, q.y, q.z)
+	let t = seen.crossed(u, v)*2.0
+	return v+t*q.w+seen.crossed(u, t)
+}
+
+// How much of a place lies in a region, from 0 to 1.
+fn share(region: FogSpot, p: vec3) -> f32 {
+	let c = _checked(region)
+	if !c.good||!seen.finite3(p) { return 0.0 }
+	let r = c.spot
+	let d = p-r.center
+	var out = seen.long(d)-r.radius
+	if r.shape==BOX {
+		let x = abs(seen.dotted(d, _turned(r.turn, vec3(1.0, 0.0, 0.0))))-r.half.x
+		let y = abs(seen.dotted(d, _turned(r.turn, vec3(0.0, 1.0, 0.0))))-r.half.y
+		let z = abs(seen.dotted(d, _turned(r.turn, vec3(0.0, 0.0, 1.0))))-r.half.z
+		out = seen.long(vec3(max(x, 0.0), max(y, 0.0), max(z, 0.0)))+min(max(max(x, y), z), 0.0)
+	}
+	if r.feather==0.0 { return out<=0.0 ? 1.0 : 0.0 }
+	let t = seen.within((out+r.feather)/r.feather, 0.0, 1.0)
+	return 1.0-t*t*(3.0-2.0*t)
+}
+
+// Where the pattern has moved to. It repeats after 256 cells, so the clock is folded without a seam.
+fn _moved(wind, scale: f32, seconds: f64) -> f32 {
+	if !(abs(seconds)<1.0/0.0)||wind==0.0 { return 0.0 }
+	return f32(-fmod(seconds, 256.0*f64(scale)/f64(abs(wind)))*f64(wind)/f64(scale))
+}
+
+fn _random(x, y, z: int) -> f32 {
+	var h = u32(x&255)*u32(1597334677)+u32(y&255)*u32(3812015801)+u32(z&255)*u32(2798796415)
+	h = (h^(h>>16))*u32(2246822519)
+	h = h^(h>>13)
+	return f32(h&65535)/65535.0
+}
+
+fn _mix(a, b, t: f32) -> f32 = a+(b-a)*t
+
+fn _noise(p: vec3) -> f32 {
+	let x = int(floor(p.x))
+	let y = int(floor(p.y))
+	let z = int(floor(p.z))
+	let dx = p.x-f32(x)
+	let dy = p.y-f32(y)
+	let dz = p.z-f32(z)
+	let fx = dx*dx*(3.0-2.0*dx)
+	let fy = dy*dy*(3.0-2.0*dy)
+	let fz = dz*dz*(3.0-2.0*dz)
+	let low = _mix(_mix(_random(x, y, z), _random(x+1, y, z), fx), _mix(_random(x, y+1, z), _random(x+1, y+1, z), fx), fy)
+	let high = _mix(_mix(_random(x, y, z+1), _random(x+1, y, z+1), fx), _mix(_random(x, y+1, z+1), _random(x+1, y+1, z+1), fx), fy)
+	return _mix(low, high, fz)
+}
+
+fn _pattern(g: FogGrain, p: vec3, seconds: f64, border: f32) -> f32 {
+	var q = vec3(
+		p.x/g.scale.x+_moved(g.wind.x, g.scale.x, seconds), p.y/g.scale.y+_moved(g.wind.y, g.scale.y, seconds), p.z/g.scale.z+_moved(g.wind.z, g.scale.z, seconds)
+	)
+	let crest: f32 = g.uneven>0.0 ? g.uneven*(2.0*_noise(vec3(q.x, 19.0, q.z))-1.0) : 0.0
+	let height: f32 = exp(-max(p.y-g.base-crest, 0.0)*g.falls)
+	if g.amount==0.0 { return height }
+	if g.warp>0.0 {
+		q += vec3(_noise(q+vec3(5.0, 19.0, 37.0))-0.5, _noise(q+vec3(31.0, 7.0, 13.0))-0.5, _noise(q+vec3(17.0, 43.0, 3.0))-0.5)*g.warp
+	}
+	let n = 0.57*_noise(q)+0.28*_noise(q*2.0+vec3(17.0, 31.0, 7.0))+0.15*_noise(q*4.0+vec3(43.0, 11.0, 29.0))
+	let t = seen.within((n-(1.0-g.cover)-(1.0-border)*g.worn)/g.soft, 0.0, 1.0)
+	return height*(1.0-g.amount+g.amount*t*t*(3.0-2.0*t))
+}
+
+// How thick the fog is at a place.
+fn thickness(bodies: [FogBody], gaps: [FogGap], p: vec3, seconds: f64) -> f32 {
+	var thick: f32 = 0.0
+	for v in bodies {
+		if v.id==0 { continue }
+		let w = share(v.at, p)
+		if w>0.0 { thick += v.thick*w*_pattern(v.grain, p, seconds, w) }
+	}
+	var clear: f32 = 0.0
+	for r in gaps { if r.id!=0 { clear = max(clear, r.strength*share(r.at, p)) } }
+	return thick*(1.0-clear)
+}
+
+// The numbers of the pass
+
+fn _place(out: [vec4], i: int, r: FogSpot) {
+	let box: f32 = r.shape==BOX ? 1.0 : 0.0
+	out[12+i] = seen.row(r.center, box)
+	out[28+i] = seen.row(_turned(r.turn, vec3(1.0, 0.0, 0.0)), r.shape==BALL ? r.radius : r.half.x)
+	out[44+i] = seen.row(_turned(r.turn, vec3(0.0, 1.0, 0.0)), r.half.y)
+	out[60+i] = seen.row(_turned(r.turn, vec3(0.0, 0.0, 1.0)), r.half.z)
+	out[92+i] = vec4(r.feather, 0.0, 0.0, 0.0)
+}
+
+fn rows_of(choice: FogChoice, bodies: [FogBody], gaps: [FogGap], mask: FogMask, f: seen.SeenFrame, quality: int, seconds: f64, out: [vec4]) {
+	let none = vec4(0.0, 0.0, 0.0, 0.0)
+	for i in 0..ROWS { out[i] = none }
+	let back = places.inverse(f.view)
+	for i in 0..4 {
+		out[i] = back[i]
+		out[4+i] = f.shadow[i]
+	}
+	let fine = quality!=2
+	out[8] = seen.shape(f)
+	out[9] = seen.row(seen.unit(f.sun), seen.held(choice.forward, 0.3, -0.9, 0.9))
+	out[10] = seen.row(seen.sun_light(f), 0.0)
+	var steps: f32 = fine ? 64.0 : 32.0
+	for v in bodies { if v.id!=0&&(v.grain.amount>0.0||v.grain.falls>0.0) { steps = fine ? 96.0 : 48.0 } }
+	let shadow: f32 = f.has_shadow ? 1.0 : 0.0
+	out[11] = vec4(seen.held(choice.reach, 1000.0, 1.0, 50000.0), seen.held(choice.ambient, 0.5, 0.0, 10.0), shadow, steps)
+	let sun_steps: f32 = fine ? 6.0 : 4.0
+	out[140] = vec4(seen.held(choice.own_shadow, 0.0, 0.0, 1.0), seen.held(choice.shadow_reach, 30.0, 0.1, 1000.0), sun_steps, 0.0)
+	if mask.on {
+		out[141] = vec4(mask.from_x, mask.from_z, 1.0/mask.size_x, 1.0/mask.size_z)
+		out[142] = vec4(seen.held(mask.unseen, 1.0, 0.0, 1.0), seen.held(mask.known, 0.15, 0.0, 1.0), seen.held(mask.seen, 0.0, 0.0, 1.0), seen.held(mask.billow_scale, 6.0, 0.1, 1000.0))
+		out[143] = vec4(seen.held(mask.ground, 0.0, -1000000.0, 1000000.0), seen.held(mask.high, 0.0, 0.0, 10000.0), seen.held(mask.soft_top, 0.35, 0.01, 1.0), seen.held(mask.billow, 0.5, 0.0, 1.0))
+		let low: f32 = mask.shroud ? 1.0 : 0.0
+		out[144] = vec4(low, seen.held(mask.edge, 0.0, 0.0, 10.0), seen.held(mask.edge_wide, 0.12, 0.01, 1.0), 0.0)
+		if mask.has_land&&mask.land_wide>0.0&&mask.land_deep>0.0 {
+			out[145] = vec4(mask.land_x, mask.land_z, 1.0/mask.land_wide, 1.0/mask.land_deep)
+			out[146] = vec4(seen.held(mask.land_least, 0.0, -1000000.0, 1000000.0), seen.held(mask.land_range, 0.0, 0.0, 1000000.0), 1.0, 0.0)
+		}
+	}
+	for i in 0..MOST {
+		let v = bodies[i]
+		if v.id!=0 {
+			let g = v.grain
+			let masked: f32 = v.masked&&mask.on ? 1.0 : 0.0
+			_place(out, i, v.at)
+			out[76+i] = seen.row(v.colour, v.thick)
+			out[108+i] = seen.row(g.scale, g.amount)
+			out[116+i] = vec4(g.cover, g.soft, g.base, g.falls)
+			out[124+i] = vec4(_moved(g.wind.x, g.scale.x, seconds), _moved(g.wind.y, g.scale.y, seconds), _moved(g.wind.z, g.scale.z, seconds), 0.0)
+			out[132+i] = vec4(g.uneven, g.warp, g.worn, masked)
+		}
+		let r = gaps[i]
+		if r.id!=0 {
+			_place(out, i+8, r.at)
+			out[84+i] = vec4(0.0, 0.0, 0.0, r.strength)
+		}
+	}
+}
+
+// The block of a game
+
+struct FogBlock { choice: FogChoice, count: int }
+
+fn usual_choice() -> FogChoice = FogChoice { reach: 1000.0, ambient: 0.5, forward: 0.3, own_shadow: 0.0, shadow_reach: 30.0, on: false }
+
+fn _is_number(d: doc.Doc, at: doc.At) -> bool = doc.kind_of(d, at)==data.NUMBER
+
+value struct _Three { v: vec3, good: bool }
+
+fn _three(d: doc.Doc, at: doc.At) -> _Three {
+	let bad = _Three { v: vec3(0.0, 0.0, 0.0), good: false }
+	let all = doc.list_of(d, at)
+	if len(all)!=3 { return bad }
+	for x in all { if !_is_number(d, x) { return bad } }
+	let v = vec3(f32(doc.number(d, all[0])), f32(doc.number(d, all[1])), f32(doc.number(d, all[2])))
+	return _Three { v, good: seen.finite3(v) }
+}
+
+fn _round(axis: vec3, angle: f32) -> vec4 = seen.row(axis*sin(angle*0.5), cos(angle*0.5))
+
+fn _then(a, b: vec4) -> vec4 = vec4(
+	a.w*b.x+a.x*b.w+a.y*b.z-a.z*b.y, a.w*b.y-a.x*b.z+a.y*b.w+a.z*b.x, a.w*b.z+a.x*b.y-a.y*b.x+a.z*b.w, a.w*b.w-a.x*b.x-a.y*b.y-a.z*b.z
+)
+
+// A whole number from 1 to the most of 32 bits, written plainly; 0 for anything else.
+fn _number_of(d: doc.Doc, at: doc.At) -> long {
+	if !_is_number(d, at) { return 0 }
+	let r = d.rows[at.row]
+	if r.to-r.from<1||r.to-r.from>10||d.text[r.from]=='0' { return 0 }
+	var n: long = 0
+	for i in r.from..r.to {
+		let c = int(d.text[i])
+		if c<48||c>57 { return 0 }
+		n = n*10+c-48
+	}
+	return n<=4294967295 ? n : 0
+}
+
+// Fills `out`; the text says what is wrong, "" if all is well.
+fn read(d: doc.Doc, out: [FogBody], choice: [FogChoice]) -> str {
+	let top = doc.At { row: 0 }
+	var c = usual_choice()
+	let nobody = usual_body()
+	for i in 0..len(out) { out[i] = nobody }
+	choice[0] = c
+	if doc.kind_of(d, top)==data.NOTHING { return "" }
+	let o = doc.object_of(d, top)
+	if doc.kind_of(d, top)!=data.OBJECT||doc.kind_of(d, doc.get(o, "enabled"))!=data.TRUTH { return "expected an object with boolean enabled" }
+	c.on = doc.flag(d, doc.get(o, "enabled"), false)
+	if doc.get(o, "ambient").row>=0 {
+		let at = doc.get(o, "ambient")
+		if !_is_number(d, at)||!(doc.number(d, at)>=0.0&&doc.number(d, at)<=10.0) { return "ambient outside [0,10]" }
+		c.ambient = f32(doc.number(d, at))
+	}
+	let list = doc.get(o, "volumes")
+	if (c.on||list.row>=0)&&(doc.kind_of(d, list)!=data.LIST||doc.size_of(d, list)>MOST) { return "expected at most eight volumes" }
+	for at in doc.list_of(d, list) {
+		let b = doc.object_of(d, at)
+		var v = usual_body()
+		let id = _number_of(d, doc.get(b, "id"))
+		if id<=0 { return "invalid volume id" }
+		v.id = u32(id)
+		for old in out { if old.id==v.id { return "duplicate volume id" } }
+		let center = _three(d, doc.get(b, "center"))
+		let thick = doc.get(b, "density")
+		let colour = _three(d, doc.get(b, "color"))
+		let own_colour = doc.get(b, "color").row>=0
+		if !center.good||!_is_number(d, thick)||(own_colour&&!colour.good) { return "invalid center, density or color" }
+		v.at.center = center.v
+		v.thick = f32(doc.number(d, thick))
+		if own_colour { v.colour = colour.v }
+		let feather = doc.get(b, "feather")
+		if feather.row>=0 {
+			if !_is_number(d, feather) { return "invalid feather" }
+			v.at.feather = f32(doc.number(d, feather))
+		}
+		let radius = doc.get(b, "radius")
+		let turn = doc.get(b, "rotation")
+		if doc.get(b, "halfExtents").row>=0 {
+			let half = _three(d, doc.get(b, "halfExtents"))
+			let r = _three(d, turn)
+			if radius.row>=0||!half.good||(turn.row>=0&&!r.good) { return "invalid box" }
+			let degree: f32 = 0.017453292
+			v.at.shape = BOX
+			v.at.half = half.v
+			v.at.turn = _then(_then(_round(vec3(0.0, 1.0, 0.0), r.v.y*degree), _round(vec3(1.0, 0.0, 0.0), r.v.x*degree)), _round(vec3(0.0, 0.0, 1.0), r.v.z*degree))
+		} else {
+			if !_is_number(d, radius)||turn.row>=0 { return "invalid sphere" }
+			v.at.radius = f32(doc.number(d, radius))
+		}
+		if !put_body(out, v) { return "volume outside the supported range" }
+	}
+	choice[0] = c
+	return ""
+}
+
+test "a ball of fog and a gap in it" {
+	let bodies = array(MOST, usual_body())
+	let gaps = array(MOST, FogGap { at: usual_spot(), strength: 1.0, id: 0 })
+	var v = usual_body()
+	v.id = 1
+	v.thick = 0.2
+	v.at.radius = 4.0
+	assert put_body(bodies, v)
+	assert abs(thickness(bodies, gaps, vec3(0.0, 0.0, 0.0), 0.0)-0.2)<0.000001&&thickness(bodies, gaps, vec3(5.0, 0.0, 0.0), 0.0)==0.0
+	v.at.radius = -1.0
+	assert !put_body(bodies, v)
+	var r = gaps[0]
+	r.id = 1
+	r.at.radius = 2.0
+	r.at.feather = 0.5
+	assert put_gap(gaps, r)&&thickness(bodies, gaps, vec3(0.0, 0.0, 0.0), 0.0)==0.0
+}

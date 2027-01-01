@@ -1,0 +1,94 @@
+// Fixed-capacity storage and ordered work for nemilib/runtime/Bounded.h
+// and WorkBudget.h. Serial handle and callback order, GPU-TWIN/SIMD exempt.
+
+struct Scratch[T] { items:[T], size:int, blank:T }
+
+fn scratch[T](capacity:int,blank:T) -> Scratch[T] {
+	return Scratch {items:array(capacity,blank),size:0,blank}
+}
+
+fn append[T](s:Scratch[T],v:T) -> bool {
+	if s.size==len(s.items) { return false }
+	s.items[s.size] = v
+	s.size += 1
+	return true
+}
+
+fn clear[T](s:Scratch[T]) {
+	for i in 0..s.size { s.items[i] = s.blank }
+	s.size = 0
+}
+
+fn values[T](s:Scratch[T]) -> [T] = s.items[..s.size]
+
+value struct Handle { index:int,generation:u64 }
+struct Slots[T] { items:[T],occupied:[bool],generations:[u64],blank:T }
+
+fn slots[T](capacity:int,blank:T) -> Slots[T] {
+	return Slots {items:array(capacity,blank),occupied:array(capacity,false),generations:array(capacity,u64(0)),blank}
+}
+
+fn acquire[T](s:Slots[T],v:T) -> Handle? {
+	for i in 0..len(s.items) {
+		if s.occupied[i]||s.generations[i]==0xffffffffffffffff { continue }
+		s.generations[i] += 1
+		s.items[i] = v
+		s.occupied[i] = true
+		return Handle {index:i,generation:s.generations[i]}
+	}
+	return none
+}
+
+fn valid[T](s:Slots[T],h:Handle) -> bool {
+	return h.index>=0&&h.index<len(s.items)&&h.generation!=0&&s.occupied[h.index]&&s.generations[h.index]==h.generation
+}
+
+fn lookup[T](s:Slots[T],h:Handle) -> T? {
+	if valid(s,h) { return s.items[h.index] }
+	return none
+}
+
+fn replace[T](s:Slots[T],h:Handle,v:T) -> bool {
+	if !valid(s,h) { return false }
+	s.items[h.index] = v
+	return true
+}
+
+fn release[T](s:Slots[T],h:Handle) -> bool {
+	if !valid(s,h) { return false }
+	s.occupied[h.index] = false
+	s.items[h.index] = s.blank
+	return true
+}
+
+value struct WorkItem { id,total,completed:u64 }
+struct Cursor { next:int }
+value struct Result { operations:u64,valid,blocked:bool }
+
+// The caller owns items and cursor. A blocked callback retains the current
+// position. Completed jobs consume no budget, including the final idle lap.
+fn run_budget(items:[WorkItem],cursor:Cursor,budget:u64,step:fn(u64,u64)->bool) -> Result {
+	let invalid = Result {operations:0,valid:false,blocked:false}
+	for i in 0..len(items) {
+		if items[i].completed>items[i].total||i>0&&items[i-1].id>=items[i].id { return invalid }
+	}
+	var out = Result {operations:0,valid:true,blocked:false}
+	if len(items)==0 { return out }
+	if cursor.next<0||cursor.next>=len(items) { return invalid }
+	var idle = 0
+	while out.operations<budget&&idle<len(items) {
+		let index = cursor.next
+		let item = items[index]
+		if item.completed<item.total {
+			if !step(item.id,item.completed) {
+				out.blocked = true
+				return out
+			}
+			items[index].completed += 1
+			out.operations += 1
+			idle = 0
+		} else { idle += 1 }
+		cursor.next = (index+1)%len(items)
+	}
+	return out
+}

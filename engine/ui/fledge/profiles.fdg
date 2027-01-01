@@ -1,0 +1,196 @@
+// The data of a player as JSON values: paths with dots, defaults, prices and gifts. docs/ui-scripting.md
+use json
+
+fn copied(v: json.Value) -> json.Value {
+	match v {
+		json.Arr(items) => {
+			let out: [json.Value] = []
+			for x in items { push(out, copied(x)) }
+			return json.Arr(out)
+		}
+		json.Obj(m) => {
+			let out: {str: json.Value} = {}
+			for k in keys(m) { out[k] = copied(m[k]) }
+			return json.Obj(out)
+		}
+		_ => return v
+	}
+}
+
+// The values under names. An array gets the names "1", "2", ..., as it has in a file when a name joins its items
+fn named(v: json.Value) -> {str: json.Value} {
+	match v {
+		json.Obj(m) => return m
+		json.Arr(items) => {
+			let out: {str: json.Value} = {}
+			for i in 0..len(items) { out[str(i+1)] = items[i] }
+			return out
+		}
+		_ => return {}
+	}
+}
+
+fn number(v: json.Value) -> f64 {
+	match v {
+		json.Num(n) => return n
+		json.Str(s) => return is_f64(s) ? f64(s) : 0.0
+		_ => return 0.0
+	}
+}
+
+fn missing(v: json.Value) -> bool {
+	return match v {
+		json.Null => true
+		_ => false
+	}
+}
+
+fn truth(v: json.Value) -> bool {
+	return match v {
+		json.Null => false
+		json.Bool(b) => b
+		_ => true
+	}
+}
+
+// Said to be false: a value that is not there is not
+fn off(v: json.Value) -> bool = !missing(v)&&!truth(v)
+
+fn or(v: json.Value, other: json.Value) -> json.Value = missing(v) ? other : v
+
+fn counts(v: json.Value) -> bool {
+	return match v {
+		json.Num(_) => true
+		_ => false
+	}
+}
+
+// What `into` does not have comes from `from`
+fn fill(into: json.Value, from: json.Value) {
+	match into {
+		json.Obj(m) => {
+			let more = named(from)
+			for k in keys(more) {
+				if missing(json.get(into, k)) { m[k] = copied(more[k]) } else { fill(m[k], more[k]) }
+			}
+		}
+		json.Arr(items) => {
+			let more = json.items(from)
+			for i in 0..len(more) {
+				if i<len(items) { fill(items[i], more[i]) } else { push(items, copied(more[i])) }
+			}
+		}
+		_ => {}
+	}
+}
+
+fn merge(into: {str: json.Value}, from: json.Value) {
+	let more = named(from)
+	for k in keys(more) {
+		let old = get(into, k, json.Null)
+		var inside = false
+		match more[k] {
+			json.Obj(_) => {
+				match old {
+					json.Obj(m) => {
+						merge(m, more[k])
+						inside = true
+					}
+					json.Arr(_) => {
+						let m = named(old)
+						merge(m, more[k])
+						into[k] = json.Obj(m)
+						inside = true
+					}
+					_ => {}
+				}
+			}
+			_ => {}
+		}
+		if !inside { into[k] = copied(more[k]) }
+	}
+}
+
+struct Place {
+	holder: {str: json.Value}
+	key: str
+}
+
+// "a.b.c": the map of c. Maps on the way that are not there are made when `make`
+fn place(data: {str: json.Value}, path: str, make: bool) -> Place? {
+	let parts = filter(split(path, "."), p => p!="")
+	if len(parts)==0 { return none }
+	var at = data
+	for i in 0..len(parts)-1 {
+		let next = get(at, parts[i], json.Null)
+		match next {
+			json.Obj(m) => { at = m }
+			_ => {
+				if !make { return none }
+				let m = named(next)
+				at[parts[i]] = json.Obj(m)
+				at = m
+			}
+		}
+	}
+	return Place { holder: at, key: parts[len(parts)-1] }
+}
+
+fn find_value(data: {str: json.Value}, path: str) -> json.Value {
+	if let p = place(data, path, false) { return get(p.holder, p.key, json.Null) }
+	return json.Null
+}
+
+fn put(data: {str: json.Value}, path: str, value: json.Value) {
+	if let p = place(data, path, true) {
+		if missing(value) { remove(p.holder, p.key) } else { p.holder[p.key] = value }
+	}
+}
+
+fn add(data: {str: json.Value}, path: str, n: f64) {
+	if let p = place(data, path, true) { p.holder[p.key] = json.Num(number(get(p.holder, p.key, json.Null))+n) }
+}
+
+// The first of the costs that the player cannot pay, or ""
+fn lacking(data: {str: json.Value}, costs: json.Value) -> str {
+	let all = named(costs)
+	for k in keys(all) {
+		if number(find_value(data, k))<number(all[k]) { return k }
+	}
+	return ""
+}
+
+fn pay(data: {str: json.Value}, costs: json.Value) {
+	let all = named(costs)
+	for k in keys(all) { add(data, k, -number(all[k])) }
+}
+
+// Numbers add, other values are set
+fn give(data: {str: json.Value}, gifts: json.Value) {
+	let all = named(gifts)
+	for k in keys(all) {
+		if counts(all[k]) { add(data, k, number(all[k])) } else { put(data, k, copied(all[k])) }
+	}
+}
+
+test "defaults fill what is missing" {
+	let data = json.parse("{\"a\":1,\"b\":{\"c\":2},\"d\":[7]}")??json.Null
+	fill(data, json.parse("{\"a\":5,\"b\":{\"c\":3,\"e\":4},\"d\":[1,2],\"f\":{}}")??json.Null)
+	assert json.write(data)=="{\"a\":1,\"b\":{\"c\":2,\"e\":4},\"d\":[7,2],\"f\":{}}"
+}
+
+test "prices and gifts" {
+	let data = named(json.parse("{\"gold\":\"10\",\"skins\":{}}")??json.Null)
+	let price = json.parse("{\"gold\":4,\"gems.blue\":0}")??json.Null
+	assert lacking(data, price)==""
+	pay(data, price)
+	give(data, json.parse("{\"skins.red\":true,\"gold\":1.5}")??json.Null)
+	assert json.write(json.Obj(data))=="{\"gold\":7.5,\"skins\":{\"red\":true},\"gems\":{\"blue\":0}}"
+	assert lacking(data, json.parse("{\"gold\":8}")??json.Null)=="gold"
+}
+
+test "merge goes into objects and replaces the rest" {
+	let data = named(json.parse("{\"a\":{\"b\":1,\"c\":[1,2]},\"d\":3}")??json.Null)
+	merge(data, json.parse("{\"a\":{\"c\":[9]},\"d\":{\"e\":1}}")??json.Null)
+	assert json.write(json.Obj(data))=="{\"a\":{\"b\":1,\"c\":[9]},\"d\":{\"e\":1}}"
+}

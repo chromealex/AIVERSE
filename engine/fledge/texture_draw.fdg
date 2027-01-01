@@ -1,0 +1,414 @@
+// The picture of one place in a texture graph, drawn on the CPU; the shaders of texture_shaders.fdg draw the same.
+//
+// A field has `size`*`size` points, the first row first: one f32 for each where the place gives a number, else four, of which the fourth
+// is the alpha of light. The inputs are fields of the places that this one reads.
+use game_data as data
+use macro_fields
+use math
+use texture_fields as fields
+use texture_formulas as formulas
+use texture_gen as patterns
+use texture_images as images
+use texture_ops as ops
+
+struct Job {
+	op: str
+	q: data.Node
+	size: int
+	a: [f32]
+	b: [f32]
+	c: [f32]
+	picture: images.Picture
+	out: [f32]
+}
+
+fn _unit(x: f32) -> f32 = x<0.0 ? 0.0 : x>1.0 ? 1.0 : x
+
+fn _bright(x: f32) -> f32 = x<-65504.0 ? -65504.0 : x>65504.0 ? 65504.0 : x
+
+// Light as a screen can show it: cut at 1, or bent so that it never gets there.
+fn shown(v, gain: f32, bent: bool) -> f32 {
+	let x: f32 = 0.0<v*gain ? v*gain : 0.0
+	return bent ? x/(1.0+x) : 1.0<x ? 1.0 : x
+}
+
+fn _power(n: int) -> f32 {
+	var p: f32 = 1.0
+	for _ in 0..max(n, -n) { p = n<0 ? p*0.5 : p*2.0 }
+	return p
+}
+
+fn stops(q: data.Node, name: str) -> f32! = _power(fields.whole_in(q, name, 0, -12, 12)?)
+
+fn _even(out: [f32], v: f32) { for i in 0..len(out) { out[i] = v } }
+
+fn _colour(j: Job, x, y, z, w: f32) {
+	let out = j.out
+	for i in 0..j.size*j.size {
+		out[i*4] = x
+		out[i*4+1] = y
+		out[i*4+2] = z
+		out[i*4+3] = w
+	}
+}
+
+fn _simple(j: Job, op: str) -> bool! {
+	let a = j.a
+	let b = j.b
+	let c = j.c
+	let out = j.out
+	let count = j.size*j.size
+	match op {
+		"add" => { for i in 0..count { out[i] = _unit(a[i]+b[i]) } }
+		"subtract" => { for i in 0..count { out[i] = _unit(a[i]-b[i]) } }
+		"multiply" => { for i in 0..count { out[i] = _unit(a[i]*b[i]) } }
+		"min" => { for i in 0..count { out[i] = _unit(b[i]<a[i] ? b[i] : a[i]) } }
+		"max" => { for i in 0..count { out[i] = _unit(a[i]<b[i] ? b[i] : a[i]) } }
+		"invert" => { for i in 0..count { out[i] = _unit(1.0-a[i]) } }
+		"macroLayer" => { for i in 0..count { out[i] = _unit(a[i]+b[i]-0.5) } } // 0.5 is a height of zero
+		"blend" => { for i in 0..count { out[i] = _unit(a[i]+(b[i]-a[i])*c[i]) } }
+		"threshold" => {
+			let from = fields.part_in(j.q, "threshold", 0.5)?
+			for i in 0..count { out[i] = a[i]>=from ? 1.0 : 0.0 }
+		}
+		"remap" => {
+			let low = fields.part_in(j.q, "low", 0.0)?
+			let high = fields.part_in(j.q, "high", 1.0)?
+			for i in 0..count { out[i] = _unit(low+(high-low)*a[i]) }
+		}
+		"macroHeight" => {
+			let h = macro_fields.read_height(j.q)?
+			for i in 0..count { out[i] = macro_fields.height(a[i], h) }
+		}
+		_ => { return false }
+	}
+	return true
+}
+
+fn _colours(j: Job, op: str) -> bool! {
+	let a = j.a
+	let b = j.b
+	let c = j.c
+	let out = j.out
+	let count = j.size*j.size
+	match op {
+		"colorize" => {
+			for i in 0..count {
+				let t = a[i]
+				for k in i*4..i*4+3 { out[k] = _unit(b[k]+(c[k]-b[k])*t) }
+				out[i*4+3] = 1.0
+			}
+		}
+		"blendColor" => {
+			for i in 0..count {
+				let t = c[i]
+				for k in i*4..i*4+3 { out[k] = _unit(a[k]+(b[k]-a[k])*t) }
+				out[i*4+3] = 1.0
+			}
+		}
+		"metallicRoughness" => {
+			for i in 0..count {
+				out[i*4] = 1.0
+				out[i*4+1] = _unit(a[i])
+				out[i*4+2] = _unit(b[i])
+				out[i*4+3] = 1.0
+			}
+		}
+		_ => { return false }
+	}
+	return true
+}
+
+fn _light(j: Job, op: str) -> bool! {
+	let a = j.a
+	let b = j.b
+	let c = j.c
+	let out = j.out
+	let count = j.size*j.size
+	match op {
+		"hdrFromColor" => {
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]) }
+				out[i*4+3] = 1.0
+			}
+		}
+		"hdrExposure" => {
+			let gain = stops(j.q, "ev")?
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]*gain) }
+				out[i*4+3] = _unit(a[i*4+3])
+			}
+		}
+		"hdrAdd" => {
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]+b[k]) }
+				let k = i*4+3
+				out[k] = _unit(a[k]<b[k] ? b[k] : a[k])
+			}
+		}
+		"hdrMultiply" => {
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]*b[k]) }
+				out[i*4+3] = _unit(a[i*4+3]*b[i*4+3])
+			}
+		}
+		"hdrBlend" => {
+			for i in 0..count {
+				let t = c[i]
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]+(b[k]-a[k])*t) }
+				out[i*4+3] = _unit(a[i*4+3]+(b[i*4+3]-a[i*4+3])*t)
+			}
+		}
+		"hdrSetAlpha" => {
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _bright(a[k]) }
+				out[i*4+3] = _unit(b[i])
+			}
+		}
+		"hdrAlpha" => { for i in 0..count { out[i] = _unit(a[i*4+3]) } }
+		"hdrToneMap" => {
+			let gain = stops(j.q, "ev")?
+			let bent = data.text_in(j.q, "mapping", "reinhard")=="reinhard"
+			for i in 0..count {
+				for k in i*4..i*4+3 { out[k] = _unit(shown(a[k], gain, bent)) }
+				out[i*4+3] = 1.0
+			}
+		}
+		_ => { return false }
+	}
+	return true
+}
+
+fn _noise(j: Job, op: str) -> ! {
+	let period = fields.whole_in(j.q, "period", 8, 1, 256)?
+	let octaves = op=="fbm" ? (fields.whole_in(j.q, "octaves", 4, 1, 6)?) : 1
+	let seed = fields.seed_in(j.q)?
+	let n = j.size
+	let step = f32(n)
+	for y in 0..n {
+		let v = (f32(y)+0.5)/step
+		for x in 0..n {
+			let u = (f32(x)+0.5)/step
+			j.out[y*n+x] = _unit(op=="voronoi" ? patterns.cells(u, v, period, seed) : patterns.noise(u, v, period, octaves, seed))
+		}
+	}
+}
+
+fn _pattern(j: Job, colours: bool) -> ! {
+	let name = data.quoted(data.text_in(j.q, "pattern", ""))
+	let scale = fields.whole_in(j.q, "scale", 8, 1, 64)?
+	let seed = fields.seed_in(j.q)?
+	let output = colours ? "color" : "mask"
+	let p = patterns.make($"{{\"pattern\":{name},\"scale\":{scale},\"seed\":{seed},\"size\":{j.size},\"output\":\"{output}\"}}")?
+	for i in 0..j.size*j.size {
+		if colours {
+			for c in 0..3 { j.out[i*4+c] = f32(p.rgba[i*4+c])/255.0 }
+			j.out[i*4+3] = 1.0
+		} else {
+			j.out[i] = f32(p.rgba[i*4])/255.0
+		}
+	}
+}
+
+fn _picture(j: Job, op: str) -> ! {
+	let n = j.size
+	let q = j.q
+	let own = op=="image"||op=="bufferScalar"||op=="bufferColor"
+	let none_given = data.new_object()
+	let s = images.sampling_of(own ? none_given : q, j.picture.levels, n)?
+	let light = len(j.picture.light)>0&&!own
+	let gain = light ? (stops(q, "hdrExposure")?) : f32(1.0)
+	let bent = data.text_in(q, "hdrMapping", "reinhard")=="reinhard"
+	let channel = op=="bufferScalar" ? 0 : op=="imageAssetChannel" ? ops.channel_of(data.text_in(q, "channel", "alpha")) : -1
+	let raw = op=="hdrAsset"
+	for y in 0..n {
+		for x in 0..n {
+			let v = images.read(j.picture, s, x, y, n)
+			let i = y*n+x
+			if channel>=0 {
+				let one: f32 = channel==0 ? v.x : channel==1 ? v.y : channel==2 ? v.z : v.w
+				j.out[i] = _unit(channel<3&&light ? shown(one, gain, bent) : one)
+				continue
+			}
+			j.out[i*4] = raw ? _bright(v.x) : _unit(light ? shown(v.x, gain, bent) : v.x)
+			j.out[i*4+1] = raw ? _bright(v.y) : _unit(light ? shown(v.y, gain, bent) : v.y)
+			j.out[i*4+2] = raw ? _bright(v.z) : _unit(light ? shown(v.z, gain, bent) : v.z)
+			j.out[i*4+3] = raw ? _unit(v.w) : 1.0
+		}
+	}
+}
+
+fn _formula(j: Job, op: str) -> ! {
+	let n = j.size
+	let short = op=="formula"
+	let colours = op=="customColor"
+	let programs = short ? [formulas.short(data.text_in(j.q, "expression", "a b *"))?] : (ops.programs(op, j.q)?)
+	let from = formulas.Inputs {
+		a: j.a
+		b: j.b
+		c: j.c
+		size: n
+		smooth: data.text_in(j.q, "resourceFilter", "nearest")=="bilinear"
+		repeats: data.text_in(j.q, "resourceAddress", "clamp")=="repeat"
+	}
+	let values: [f32] = array(formulas.VARIABLES*n, 0.0)
+	let room: [f32] = array(formulas.MOST_STEPS*n, 0.0)
+	let step = f32(n)
+	for x in 0..n { values[7*n+x] = (f32(x)+0.5)/step }
+	if !short {
+		for p in 0..4 {
+			let v = fields.number_in(j.q, $"p{p}", 0.5, -16.0, 16.0)?
+			for x in 0..n { values[(9+p)*n+x] = v }
+		}
+	}
+	for y in 0..n {
+		let row = y*n
+		for x in 0..n {
+			if colours {
+				for c in 0..3 {
+					values[c*n+x] = j.a[(row+x)*4+c]
+					values[(3+c)*n+x] = j.b[(row+x)*4+c]
+				}
+			} else {
+				values[x] = j.a[row+x]
+				values[3*n+x] = j.b[row+x]
+			}
+			if !short { values[6*n+x] = j.c[row+x] }
+			values[8*n+x] = (f32(y)+0.5)/step
+		}
+		for k in 0..len(programs) {
+			formulas.run(programs[k], !short, values, n, from, room)
+			if colours {
+				for x in 0..n { j.out[(row+x)*4+k] = _unit(room[x]) }
+			} else {
+				for x in 0..n { j.out[row+x] = _unit(room[x]) }
+			}
+		}
+		if colours { for x in 0..n { j.out[(row+x)*4+3] = 1.0 } }
+	}
+}
+
+fn _wrap(x, n: int) -> int = ((x%n)+n)%n
+
+// The mean or the least of nine points, `radius` apart.
+fn _around(j: Job, least: bool) -> ! {
+	let radius = fields.whole_in(j.q, "radius", 1, 1, 4)?
+	let n = j.size
+	let a = j.a
+	for y in 0..n {
+		for x in 0..n {
+			var v: f32 = least ? 1.0 : 0.0
+			for dy in -1..2 {
+				let row = _wrap(y+dy*radius, n)*n
+				for dx in -1..2 {
+					let t = a[row+_wrap(x+dx*radius, n)]
+					v = least ? (t<v ? t : v) : v+t
+				}
+			}
+			j.out[y*n+x] = _unit(least ? v : v/9.0)
+		}
+	}
+}
+
+fn _moved(j: Job, both: bool) -> ! {
+	let amount = f32(fields.whole_in(j.q, "amount", 4, 0, 16)?)
+	let n = j.size
+	for y in 0..n {
+		for x in 0..n {
+			let i = y*n+x
+			let dx = int(floor((j.b[i]-0.5)*2.0*amount+0.5))
+			let dy = both ? int(floor((j.c[i]-0.5)*2.0*amount+0.5)) : -dx
+			j.out[i] = _unit(j.a[_wrap(y+dy, n)*n+_wrap(x+dx, n)])
+		}
+	}
+}
+
+// Directions of the surface from its heights. With a size in metres the heights are first rounded to bytes, as the picture of the heights
+// has them.
+fn _normals(j: Job) -> ! {
+	let n = j.size
+	let strength = fields.number_in(j.q, "strength", 2.0, 0.0, 16.0)?
+	let metric = macro_fields.read_normal(j.q)?
+	let slopes = macro_fields.slopes(metric, strength, n)
+	var h = j.a
+	if metric.metres {
+		h = array(n*n, 0.0)
+		for i in 0..n*n { h[i] = floor(_unit(j.a[i])*255.0+0.5)/255.0 }
+	}
+	for y in 0..n {
+		let up = (y>0 ? y-1 : n-1)*n
+		let down = (y+1<n ? y+1 : 0)*n
+		for x in 0..n {
+			let left = x>0 ? x-1 : n-1
+			let right = x+1<n ? x+1 : 0
+			let wide = h[y*n+right]-h[y*n+left]
+			let deep = h[down+x]-h[up+x]
+			let dx = metric.metres ? wide*slopes.x : wide*strength*f32(n)/256.0
+			let dy = metric.metres ? deep*slopes.y : deep*strength*f32(n)/256.0
+			let size = sqrt(dx*dx+dy*dy+1.0)
+			let k = (y*n+x)*4
+			j.out[k] = _unit(0.5-0.5*dx/size)
+			j.out[k+1] = _unit(metric.metres ? 0.5-0.5*dy/size : 0.5+0.5*dy/size)
+			j.out[k+2] = _unit(0.5+0.5/size)
+			j.out[k+3] = 1.0
+		}
+	}
+}
+
+fn _triple(q: data.Node, name: str, at: int, other, low, high: f32) -> f32! {
+	let x = data.member(q, name)
+	return at<len(x.items) ? (fields.number(x.items[at], other, low, high)?) : other
+}
+
+fn draw(j: Job) -> ! {
+	let op = j.op
+	if _simple(j, op)?||_colours(j, op)?||_light(j, op)? { return }
+	let morph = macro_fields.kind_of(op)
+	if morph>=0 {
+		macro_fields.draw(macro_fields.read(morph, j.q)?, j.size, j.out)
+		return
+	}
+	match op {
+		"constant" => { _even(j.out, _unit(fields.part_in(j.q, "value", 0.5)?)) }
+		"color" => {
+			_colour(j, _triple(j.q, "value", 0, 0.0, 0.0, 1.0)?, _triple(j.q, "value", 1, 0.0, 0.0, 1.0)?, _triple(j.q, "value", 2, 0.0, 0.0, 1.0)?, 1.0)
+		}
+		"hdrConstant" => {
+			let most: f32 = 65504.0
+			let alpha = fields.part_in(j.q, "alpha", 1.0)?
+			_colour(j, _triple(j.q, "radiance", 0, 1.0, -most, most)?, _triple(j.q, "radiance", 1, 1.0, -most, most)?, _triple(j.q, "radiance", 2, 1.0, -most, most)?, alpha)
+		}
+		"gradient" => {
+			let along = data.text_in(j.q, "axis", "y")=="x"
+			let step = f32(j.size)
+			for y in 0..j.size { for x in 0..j.size { j.out[y*j.size+x] = (f32(along ? x : y)+0.5)/step } }
+		}
+		"noise" => { _noise(j, op)? }
+		"fbm" => { _noise(j, op)? }
+		"voronoi" => { _noise(j, op)? }
+		"pattern" => { _pattern(j, true)? }
+		"patternMask" => { _pattern(j, false)? }
+		"formula" => { _formula(j, op)? }
+		"customScalar" => { _formula(j, op)? }
+		"customColor" => { _formula(j, op)? }
+		"blur" => { _around(j, false)? }
+		"erosion" => { _around(j, true)? }
+		"warp" => { _moved(j, true)? }
+		"distort" => { _moved(j, false)? }
+		"normal" => { _normals(j)? }
+		_ => { _picture(j, op)? }
+	}
+}
+
+// A field as the colours of a picture, four bytes for each point. Light without an upper limit is bent to fit.
+fn bytes(field: [f32], light: bool, out: [u8]) {
+	let count = len(out)/4
+	let single = len(field)<len(out)
+	for i in 0..count {
+		for c in 0..3 {
+			let x = field[single ? i : i*4+c]
+			out[i*4+c] = int(floor(f64((light ? shown(x, 1.0, true) : _unit(x))*255.0)+0.5))
+		}
+		out[i*4+3] = 255
+	}
+}

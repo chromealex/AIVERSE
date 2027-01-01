@@ -1,0 +1,293 @@
+// The joints of a person: jaw and eyes that a face moves over the pose of the body, bones that an author moves, and skins that are tied again to
+// a skeleton whose bones were moved (engine/character/vivid/HumanRig.h, RigAuthoring.h, BindPoseRebind.h).
+use model_draft
+use pose
+use skin_weights
+
+const _LIMIT: f32 = 0.58 // the farthest turn of an eye
+// places in face_mix.names()
+const _LEFT_DOWN = 10
+const _RIGHT_DOWN = 11
+const _LEFT_IN = 12
+const _RIGHT_IN = 13
+const _LEFT_OUT = 14
+const _RIGHT_OUT = 15
+const _LEFT_UP = 16
+const _RIGHT_UP = 17
+const _JAW_FORWARD = 22
+const _JAW_LEFT = 23
+const _JAW_OPEN = 24
+const _JAW_RIGHT = 25
+
+fn _finite(m: mat4) -> bool {
+	let s = m[0]-m[0]+(m[1]-m[1])+(m[2]-m[2])+(m[3]-m[3])
+	return s.x+s.y+s.z+s.w==0.0
+}
+
+// How much space the three sides of a matrix enclose.
+fn _room(m: mat4) -> f32 = abs(dot(m[0].xyz, cross(m[1].xyz, m[2].xyz)))
+
+fn _about_x(angle: f32) -> mat4 {
+	let c = cos(angle)
+	let s = sin(angle)
+	return mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, c, s, 0.0), vec4(0.0, -s, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn _about_y(angle: f32) -> mat4 {
+	let c = cos(angle)
+	let s = sin(angle)
+	return mat4(vec4(c, 0.0, -s, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(s, 0.0, c, 0.0), vec4(0.0, 0.0, 0.0, 1.0))
+}
+
+fn _moved(v: vec3) -> mat4 = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(v, 1.0))
+
+// Whether a node is another one or stands below it.
+fn below(parents: [int], node, top: int) -> bool {
+	var at = node
+	for _ in 0..len(parents) {
+		if at==top { return at>=0 }
+		if at<0||at>=len(parents) { return false }
+		at = parents[at]
+	}
+	return false
+}
+
+// The joints of a face: -1 for one that is not there.
+value struct FaceJoints {
+	root, head, jaw, left, right: int
+}
+
+fn check(parents: [int], j: FaceJoints) -> ! {
+	if j.root<0||j.head<0||j.root==j.head||!below(parents, j.head, j.root) { fail("VIVID HumanRig: root/head missing or outside hierarchy") }
+	if _astray(parents, j.jaw, j.head)||_astray(parents, j.left, j.head)||_astray(parents, j.right, j.head) {
+		fail("VIVID HumanRig: facial joint outside head hierarchy")
+	}
+}
+
+fn _astray(parents: [int], node, head: int) -> bool = node>=0&&(node==head||!below(parents, node, head))
+
+fn _eye(world: mat4, side, up, strength: f32) -> mat4 {
+	let across = min(max(side, f32(-1.0)), f32(1.0))*_LIMIT
+	return world*_about_y(across)*_about_x(min(max(-up, f32(-1.0)), f32(1.0))*_LIMIT)
+}
+
+// The pose with the jaw and the eyes of a face, and what hangs on them. False, and nothing written, for numbers that are not usable.
+fn compose(j: FaceJoints, parents: [int], world: [mat4], face: [f32], strength: f32, out: [mat4]) -> bool {
+	let n = len(world)
+	if j.root<0||j.head<0||n==0||len(out)!=n||j.root>=n||j.head>=n||j.jaw>=n||j.left>=n||j.right>=n||!(strength>=0.0&&strength<=1.0) { return false }
+	for x in face { if !(x>=0.0&&x<=1.0) { return false } }
+	for i in 0..n { if !_finite(world[i]) { return false } }
+	for i in 0..n { out[i] = world[i] }
+	if j.jaw>=0 {
+		let side = face[_JAW_RIGHT]*strength-face[_JAW_LEFT]*strength
+		out[j.jaw] = world[j.jaw]*_about_y(side*f32(0.14))*_about_x(face[_JAW_OPEN]*strength*f32(0.48))*_moved(vec3(0.0, 0.0, face[_JAW_FORWARD]*strength*f32(0.025)))
+	}
+	if j.left>=0 {
+		out[j.left] = _eye(
+			world[j.left], face[_LEFT_IN]*strength-face[_LEFT_OUT]*strength, face[_LEFT_UP]*strength-face[_LEFT_DOWN]*strength, strength
+		)
+	}
+	if j.right>=0 {
+		out[j.right] = _eye(
+			world[j.right], face[_RIGHT_OUT]*strength-face[_RIGHT_IN]*strength, face[_RIGHT_UP]*strength-face[_RIGHT_DOWN]*strength, strength
+		)
+	}
+	if len(parents)!=n||j.jaw<0&&j.left<0&&j.right<0 { return true }
+	let changes = [model_draft.same(), _change(j.jaw, world, out), _change(j.left, world, out), _change(j.right, world, out)]
+	// the nearest of the three joints above each node
+	let above: [u8] = array(n, 0)
+	let sorted = _sorted(parents)
+	for i in 0..n {
+		let up = parents[i]
+		var k = 0
+		if sorted {
+			if up>=0 { k = up==j.right ? 3 : up==j.left ? 2 : up==j.jaw ? 1 : int(above[up]) }
+			if k==0 { continue }
+			above[i] = k
+		} else {
+			k = _above(j, parents, i)
+		}
+		if k!=0 { out[i] = changes[k]*world[i] }
+	}
+	return true
+}
+
+// Whether every node stands behind its parent.
+fn _sorted(parents: [int]) -> bool {
+	for i in 0..len(parents) { if parents[i]>=i { return false } }
+	return true
+}
+
+fn _above(j: FaceJoints, parents: [int], node: int) -> int {
+	var at = parents[node]
+	for _ in 0..len(parents) {
+		if at<0||at>=len(parents) { return 0 }
+		if at!=node {
+			if at==j.right { return 3 }
+			if at==j.left { return 2 }
+			if at==j.jaw { return 1 }
+		}
+		at = parents[at]
+	}
+	return 0
+}
+
+fn _change(node: int, world, out: [mat4]) -> mat4 {
+	if node<0 { return model_draft.same() }
+	return out[node]*model_draft.inverse(world[node])
+}
+
+// Moves the bones `nodes` in their own space, one after the other, with all below them. False, with `world` changed, when a bone is flat or the
+// nodes are not a tree.
+fn move_bones(world: [mat4], parents, nodes: [int], by: [vec3]) -> bool {
+	for m in world { if !_finite(m) { return false } }
+	let sorted = _sorted(parents)
+	let moved = array(len(world), 0)
+	for k in 0..len(nodes) {
+		let bone = nodes[k]
+		let was = world[bone]
+		let v = by[k]
+		if v.x-v.x!=0.0||v.y-v.y!=0.0||v.z-v.z!=0.0||_room(was)<f32(0.00000001) { return false }
+		let change = was*_moved(v)*model_draft.inverse(was)
+		if sorted { // nothing before the bone hangs on it
+			for i in bone..len(world) {
+				moved[i] = i==bone||parents[i]>=0&&moved[parents[i]]==k+1 ? k+1 : 0
+				if moved[i]!=0 { world[i] = change*world[i] }
+			}
+			continue
+		}
+		for i in 0..len(world) {
+			var at = i
+			for _ in 0..len(world) {
+				if at<0 { break }
+				if at==bone {
+					world[i] = change*world[i]
+					break
+				}
+				if at>=len(world) { return false }
+				at = parents[at]
+			}
+		}
+	}
+	return true
+}
+
+fn _solid(m: mat4) -> bool = _finite(m)&&_room(m)>f32(0.00000001)
+
+// A node at rest in the space of its parent.
+value struct BoneRest {
+	turn: vec4
+	place, size: vec3
+	parent: int
+}
+
+// Ties skins to bones that were moved to `places` in the space of their parents: the skin keeps its shape at rest. `counts` has how many of
+// `joints` and of `back`, the matrices to the spaces of the joints, belong to each skin. Changes `back`; `world` gets the new nodes at rest.
+fn rebind(rows: [BoneRest], places: [vec3], counts, joints: [int], back, world: [mat4]) -> ! {
+	let n = len(rows)
+	let before: [mat4] = array(n, model_draft.same())
+	let state = array(n, 0) // 1: on the way to its root, 2: stands where it stood, 3: was moved
+	let chain: [int] = []
+	for i in 0..n {
+		var at = i
+		while state[at]==0 {
+			state[at] = 1
+			push(chain, at)
+			let up = rows[at].parent
+			if up<0 { break }
+			if up>=n { fail("VIVID bind rebind: unknown parent") }
+			if state[up]==1 { fail("VIVID bind rebind: cyclic hierarchy") }
+			at = up
+		}
+		while len(chain)>0 {
+			let node = pop(chain)
+			let r = rows[node]
+			let own = pose.local(places[node], r.turn, r.size)
+			let to = places[node]
+			let still = to.x==r.place.x&&to.y==r.place.y&&to.z==r.place.z
+			let up = r.parent
+			var now = own
+			if up>=0 {
+				if !_solid(own) { fail("VIVID bind rebind: singular local matrix") }
+				now = world[up]*own
+			}
+			if !_solid(now) { fail(up<0 ? "VIVID bind rebind: singular local matrix" : "VIVID bind rebind: singular world matrix") }
+			world[node] = now
+			if still&&(up<0||state[up]==2) {
+				before[node] = now
+				state[node] = 2
+				continue
+			}
+			var old = own
+			if !still {
+				old = pose.local(r.place, r.turn, r.size)
+				if !_solid(old) { fail("VIVID bind rebind: singular local matrix") }
+			}
+			if up>=0 {
+				old = before[up]*old
+				if !_solid(old) { fail("VIVID bind rebind: singular world matrix") }
+			}
+			before[node] = old
+			state[node] = 3
+		}
+	}
+	if len(counts)==0 { fail("VIVID bind rebind: no skinned skeleton to rebind") }
+	for i in 0..len(joints) {
+		let node = joints[i]
+		if node<0||node>=n { fail("VIVID bind rebind: invalid skin joint") }
+		let bind = back[i]
+		if !_solid(bind) { fail("VIVID bind rebind: invalid skin joint") }
+		let next = model_draft.inverse(world[node])*before[node]*bind
+		if !_finite(next) { fail("VIVID bind rebind: invalid inverse bind") }
+		back[i] = next
+	}
+}
+
+// How many vertices the parts of skins hold; each needs weights on slots that its part has. The palettes hold places in the skin, whose
+// size stands in `skin` of each piece.
+fn held(vertices: [model_draft.DraftVertex], indices: [int], pieces: [skin_weights.SkinPiece], palettes: [int]) -> int! {
+	let seen = array(len(vertices), false)
+	var count = 0
+	for p in pieces {
+		for i in p.first..p.first+p.count {
+			let v = indices[i]
+			if v<0||v>=len(vertices) { fail("VIVID bind rebind: vertex ID invalid") }
+			let joints = vertices[v].joints
+			let weights = vertices[v].weights
+			if weights==0 { fail("VIVID bind rebind: no vertex influences") }
+			for k in 0..4 {
+				if (weights>>(k*8)&255)==0 { continue }
+				let slot = joints>>(k*8)&255
+				if slot>=p.joints||palettes[p.palette+slot]>=p.skin { fail("VIVID bind rebind: palette weight out of range") }
+			}
+			if !seen[v] {
+				seen[v] = true
+				count += 1
+			}
+		}
+	}
+	return count
+}
+
+fn _spot(m: mat4) -> vec3 = m[3].xyz
+
+test "a jaw takes the teeth with it" {
+	let world = map([0, 1, 2, 3], i => _moved(vec3(0.0, f32(i), 0.0)))
+	let out = copy(world)
+	let face: [f32] = array(52, 0.0)
+	face[_JAW_FORWARD] = 1.0
+	let joints = FaceJoints { root: 0, head: 1, jaw: 2, left: -1, right: -1 }
+	let parents = [-1, 0, 1, 2]
+	check(parents, joints)?
+	assert compose(joints, parents, world, face, 1.0, out)
+	assert abs(_spot(out[3]).z-f32(0.025))<f32(0.000001)&&_spot(out[1]).z==0.0&&_spot(out[3]).y==3.0
+	face[0] = 2.0
+	assert !compose(joints, parents, world, face, 1.0, out)
+}
+
+test "a bone is moved with all below it" {
+	let world = map([0, 1, 2], i => _moved(vec3(0.0, f32(i), 0.0)))
+	assert move_bones(world, [-1, 0, 1], [1], [vec3(0.5, 0.0, 0.0)])
+	assert _spot(world[0]).x==0.0&&_spot(world[1]).x==f32(0.5)&&_spot(world[2]).x==f32(0.5)
+	assert below([-1, 0, 1], 2, 0)&&!below([-1, 0, 1], 0, 2)&&!below([1, 0], 0, 5)
+}

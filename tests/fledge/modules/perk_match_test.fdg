@@ -1,0 +1,129 @@
+// tests/fledge/compare/old_sums/perk_match.cpp
+use game/archive
+use game/library_progression as example
+use game/pairs
+use game/perks as p
+use game/perks_persistence as io
+use game/progression_loading as loading
+use game/progression_setup as setup
+use game_rows as doc
+
+const DEFS = @"{""units"":[{""id"":1,""hero"":true,""perks"":[1]},{""id"":2,""perks"":[1]}],""perks"":[{""id"":1,""hook"":""initial""},{""id"":2,""scope"":""slot"",""effects"":[{""stat"":""moveSpeed"",""value"":35}]},{""id"":3,""maxSelections"":2},{""id"":4,""scope"":""slot""},{""id"":5,""maxSelections"":3}],""xp"":{""toNext"":[3,6,9],""kill"":[{""kind"":7,""xp"":2}]},""offers"":{""default"":[""recruit"",""slotPerk"",""playerPerk""]}}"
+const DECK = @"{""player"":1,""slots"":[{""unit"":1,""perks"":[2]},{""unit"":2}]}"
+
+fn _word(h:[u64],n:long) { h[0]=unchecked((h[0]^u64(n))*1099511628211) }
+fn _events(h:[u64],list:[p.PerkEvent]) {
+	_word(h,len(list))
+	for e in list {
+		_word(h,p.ordinal_perk_event_kind(e.kind))
+		_word(h,e.player)
+		_word(h,e.perk)
+		_word(h,e.slot)
+		_word(h,e.value_)
+		_word(h,e.extra)
+		_word(h,len(e.hook))
+		for i in 0..len(e.hook) { _word(h,e.hook[i]) }
+	}
+}
+fn _record(h:[u64],s:p.PerkState) {
+	assert p.valid(s)
+	let a=archive.writer()
+	archive.half(a,1)
+	archive.small(a,104,2)
+	io.io(a,s)
+	assert a.ok
+	for x in a.data { _word(h,x) }
+}
+fn _flag(h:[u64],b:bool) { _word(h,b ? 1 : 0) }
+
+test "match perks retain native starting events and all record bytes through 32 seeded matches" {
+	let root=doc.At {row:0}
+	let d=loading._of_row(example._book(DEFS)?,root)?
+	let c=loading.new_perk_config()
+	c.rerolls=1
+	let hooks=p.new_perk_hooks()
+	let h:[u64]=[14695981039346656037]
+	assert loading.definitions_error(d)==""&&p.config_error(c)==""
+	for seed in 1..33 {
+		let deck=loading.deck(example._book(DECK)?,root)?
+		let s=p.new_state(u64(seed))
+		let added=setup.admit(d,s,deck,17)?
+		assert len(added)==3&&added[0].kind==p.PerkEventKind.PlayerAdded
+		_events(h,added)
+		assert !setup.add_player(d,s,deck,17)
+		pairs.clear(deck.slots[0].perks)
+		let who=s.players[1]
+		assert len(who.deck.slots[0].perks)==1
+		_record(h,s)
+		_events(h,pairs.the(p.grant_xp(d,c,s,1,13,false)))
+		_events(h,pairs.the(p.open_offer(d,c,s,1,hooks)))
+		_events(h,pairs.the(p.reroll_offer(d,c,s,1,who.offer.revision,hooks)))
+		for level in 0..2 {
+			for i in who.offer.items { _flag(h,p.item_valid(d,c,who,i)) }
+			assert p.select_offer(d,c,s,1,who.offer.revision,-1,23,hooks)==none
+			let choice=seed%2!=0 ? pairs.the(p.bot_offer_choice(d,c,who,false)) : seed%len(who.offer.items)
+			_events(h,pairs.the(p.select_offer(d,c,s,1,who.offer.revision,choice,23+level,hooks)))
+			_record(h,s)
+		}
+		_word(h,p.level_progress_milli(d,c,who))
+		_word(h,pairs.the(p.xp_to_next(d,c,who.level)))
+		_word(h,p.kill_xp(d,7))
+		_word(h,p.kill_xp(d,42))
+		_word(h,p.squad_size(who))
+		_flag(h,p.slot_active(who,1))
+		_word(h,p.recruits_of(who,0))
+		_flag(h,p.can_select(d,who,3,-1))
+		_flag(h,p.can_select(d,who,4,0))
+		_flag(h,p.has_perk_for(who,1,1))
+		_flag(h,p.has_perk_for(who,2,1))
+		_word(h,p.perk_count(who,1,p.PerkScope.Player,4))
+		_word(h,p.perk_count(who,2,p.PerkScope.Slot,0))
+		_word(h,p.evaluate_stat(d,who,p.MOVE_SPEED,1000,0,0,none))
+		_word(h,p.clear_perks(s,1,-1,true))
+		_word(h,p.clear_perks(s,1,0,false))
+		_record(h,s)
+		_word(h,p.clear_perks(s,1,-2,false))
+		_record(h,s)
+	}
+	assert h[0]==7360903013565931917
+}
+
+test "match perks reject invalid joins before writing a player or advancing RNG" {
+	let root=doc.At {row:0}
+	let d=loading._of_row(example._book(DEFS)?,root)?
+	let deck=loading.deck(example._book(DECK)?,root)?
+	let s=p.new_state(10)
+	let before=s.rng_state
+	s.seeded=false
+	assert !setup.add_player(d,s,deck,1)
+	p.seed_perks(s,10)
+	deck.slots[0].unit=30
+	assert !setup.add_player(d,s,deck,1)
+	deck.slots[0].unit=1
+	deck.slots[1].perks=[999]
+	assert !setup.add_player(d,s,deck,1)
+	assert len(s.players)==0&&before==s.rng_state
+	let c=loading.new_perk_config()
+	assert p.xp_to_next(d,c,3)==none&&p.clear_perks(s,1,-2,false)==0
+	let e=d.perks[2].effects[0]
+	assert p.effect_stage(e)==1
+	e.stage=7
+	assert p.effect_stage(e)==7
+	c.choices=9
+	assert p.config_error(c)!=""
+}
+
+test "match perks preserve unsigned occurrence ids and wrap closed offer revisions" {
+	let root=doc.At {row:0}
+	let d=loading._of_row(example._book(DEFS)?,root)?
+	let deck=loading.deck(example._book(DECK)?,root)?
+	let s=p.new_state(7)
+	assert setup.add_player(d,s,deck,0)
+	let who=s.players[1]
+	who.offer.open=true
+	who.offer.revision=0xffffffff
+	assert p.close_offer(s,1)&&who.offer.revision==0
+	who.next_occurrence=u64(1)<<63
+	assert p.grant_perk(d,s,1,3,-1,88)!=none
+	assert p.valid(s)&&who.mods[len(who.mods)-1].id==(u64(1)<<63)
+}

@@ -3,6 +3,7 @@
 #include "engine/render/StrataGpuCasterFrontier.h"
 #include "engine/render/GiGpuCasterRefitMetal.h"
 #include "engine/render/LumaWeaveScreenMetal.h"
+#include "engine/compute/shaders/generated/strata_select.h"
 #include "../AlwaysCheck.h"
 #include <cmath>
 #include <cstring>
@@ -43,7 +44,7 @@ public:
     bool supportsMultiDrawIndirect()const override{return true;}
     bool casterVk=false,refuseCopy=false;
     size_t statusCopies=0;
-    bool supportsBufferPushConstantCompute(uint32_t n)const override{return casterVk&&n<=6;}
+    bool supportsStorageUniformCompute(uint32_t)const override{return casterVk;}
     bool supportsStorageBufferCopy()const override{return casterVk;}
     bool supportsComputeGeometryRead()const override{return casterVk;}
     bool computeGeometryReadable(gfx::BufferHandle h)const override{return casterVk&&buffers.count(h.id);}
@@ -53,11 +54,11 @@ public:
     bool computeIndexStreamReadable(gfx::BufferHandle h)const override{
         return computeGeometryReadable(h)&&(bufferTypes.at(h.id)==gfx::BufferType::Index||bufferTypes.at(h.id)==gfx::BufferType::Storage);
     }
-    bool bindComputeGeometryRead(int slot,gfx::BufferHandle h)override{
+    bool bindComputeGeometryRead(int slot,gfx::BufferHandle h,bool)override{
         if(!computeGeometryReadable(h))return false;setComputeBuffer(slot,h);return true;
     }
     bool copyStorageBufferChecked(gfx::BufferHandle src,gfx::BufferHandle dst,size_t bytes,size_t so,size_t to)override{
-        if(!casterVk||refuseCopy)return false;
+        if((info().backend==gfx::Backend::Vulkan&&!casterVk)||refuseCopy)return false;
         auto a=buffers.find(src.id),b=buffers.find(dst.id);
         if(a==buffers.end()||b==buffers.end()||src==dst||so>a->second.size()||bytes>a->second.size()-so||
            to>b->second.size()||bytes>b->second.size()-to)return false;
@@ -136,8 +137,8 @@ public:
     }
     void setComputeUniforms(const void* data, size_t size) override {
         NEMI_TEST_CHECK(active && data && size>0 && size<=128);
-        // Clear and safety kernels have their own 4/8/28-byte uniforms.
-        // Only selection fills GpuSelectionUniforms (112 bytes).
+        // Clear and safety kernels have their own 16/32-byte uniforms.
+        // Only selection fills GpuSelectionUniforms (128 bytes).
         if(size==sizeof(GpuSelectionUniforms))
             std::memcpy(&lastUniforms,data,size);
     }
@@ -207,10 +208,6 @@ static void testCompleteCasterFrontier(){
     dev.casterCompleted=101;
     NEMI_TEST_CHECK(selector.dispatchCompleteCasterFrontier(dev,{99},instance,view,second));
     NEMI_TEST_CHECK(second.frameSerial==104&&selector.ownsCompleteCasterFrontier(dev,second));
-    NEMI_TEST_CHECK(std::strstr(kGpuCasterFrontierScanMsl,"counters[1]!=0u||counters[3]!=0u")&&
-           std::strstr(kGpuCasterFrontierScanMsl,"s.count/3u>p.range.z-sum")&&
-           std::strstr(kGpuCasterFrontierExpandMsl,"pool[first+k]")&&
-           std::strstr(kGpuCasterFrontierExpandMsl,"(p.indices.z+index)*15u"));
     dev.casterCompleted=dev.currentFrame;selector.shutdown(dev);NEMI_TEST_CHECK(dev.buffers.empty());
 }
 
@@ -281,7 +278,7 @@ static void testMixedCasterPublication(bool vulkan=false){
     // one override triangle + one scan + five reserved cluster triangles +
     // exactly one refit spanning each topology node.
     NEMI_TEST_CHECK(dev.dispatchCount-before==1+1+5+topology.nodes.size());
-    NEMI_TEST_CHECK(dev.statusCopies==size_t(vulkan));
+    NEMI_TEST_CHECK(dev.statusCopies==1);
     if(vulkan){
         NEMI_TEST_CHECK(dev.lastUniforms.frustumCull==0);
         auto next=frontier;
@@ -461,7 +458,7 @@ int main() {
     NEMI_TEST_CHECK(result.frameSerial == 101 && result.submission == 0);
     NEMI_TEST_CHECK(result.submittedInstances == 2);
     NEMI_TEST_CHECK(dev.computeCalls == 1 && dev.dispatchCount == 2);
-    NEMI_TEST_CHECK(dev.shaderText.find("projectError") != std::string::npos);
+    NEMI_TEST_CHECK(dev.shaderText == compute::strata_select::selectClusters().metal);
     NEMI_TEST_CHECK(dev.lastUniforms.width == 1920 &&
            dev.lastUniforms.height == 1080);
     NEMI_TEST_CHECK(dev.lastUniforms.instanceCount == 2);
@@ -636,12 +633,9 @@ int main() {
     NEMI_TEST_CHECK(vk.computeCalls==3);
     NEMI_TEST_CHECK(vk.buffers.at(vkResult.indirect.id).size()==
            16*sizeof(gfx::DrawIndexedIndirectCommand));
-    NEMI_TEST_CHECK(vk.shaderSources[0].find("gpuFirstIndex+node.firstIndex") !=
-           std::string::npos);
-    NEMI_TEST_CHECK(vk.shaderSources[1].find("commands[id].indexCount=0u") !=
-           std::string::npos);
-    NEMI_TEST_CHECK(vk.shaderSources[2].find("counters.overflow") !=
-           std::string::npos);
+    NEMI_TEST_CHECK(vk.shaderSources[0] == compute::strata_select::selectClusters().glsl);
+    NEMI_TEST_CHECK(vk.shaderSources[1] == compute::strata_select::clear().glsl);
+    NEMI_TEST_CHECK(vk.shaderSources[2] == compute::strata_select::finish().glsl);
     GpuSelectionCounters vkCounters{};
     vkCounters.produced=2;
     std::memcpy(vk.buffers.at(vkResult.counters.id).data(),

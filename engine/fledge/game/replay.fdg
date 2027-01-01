@@ -1,0 +1,216 @@
+// A recorded match (engine/sim/Replay.h, ReplayKeyframes.h): what it was set up with, its commands and checksums from time to time, so that the first step
+// that differs is found. With fixed point numbers it plays in every build with the same data; with floats only in the build that made it.
+use game/archive
+use game/command
+use game/digest
+use game/match_run
+use game/num
+use game/pools
+
+const MAGIC = 0x50525452 // "RTRP"
+const VERSION = 3
+const HAS_ARGS = 2 // in the flags of a written command
+
+struct Sum { tick: long, value: long }
+
+struct Replay {
+	module: str
+	rules_path: str
+	map_path: str
+	data_sum: long // of the rules and the map
+	seed: u64
+	tick_rate: long
+	delay: long
+	end: long
+	last_sum: long
+	sums_every: long
+	commands: [command.Command]
+	sums: [Sum]
+	version: long
+	floats: bool
+	build: str // that made it
+}
+
+struct Read { replay: Replay?, why: str }
+
+fn new_replay(build: str) -> Replay = Replay { module: "", rules_path: "", map_path: "", data_sum: 0, seed: 0, tick_rate: 20, delay: 2, end: 0, last_sum: 0, sums_every: 20, commands: [], sums: [], version: VERSION, floats: num.FLOAT, build: build }
+
+// Offline replaySimulation submits by value. Assign missing ticks and sequences
+// through the simulation without changing the recording used by other readers.
+fn submit_recorded(r:match_run.Run, rep:Replay) {
+	for c in rep.commands { match_run.submit(r,command.clone_command(c)) }
+}
+
+// A command as files and messages have it: only one with numbers of its own has a count for them.
+fn command_io(a: archive.Archive, c: command.Command) {
+	c.tick = archive.half(a, c.tick)
+	c.player = archive.small(a, c.player, 1)
+	let flags = archive.small(a, (c.flags&253)|(len(c.args_)>0 ? HAS_ARGS : 0), 1)
+	c.type_ = archive.small(a, c.type_, 2)
+	c.seq = archive.half(a, c.seq)
+	var many = archive.half(a, len(c.units))
+	if !a.writing {
+		if many>100000 { many = 0 }
+		c.units = []
+	}
+	for i in 0..int(many) {
+		if !a.ok { break }
+		let e = archive.entity(a, a.writing ? c.units[i] : pools.nobody())
+		if !a.writing { push(c.units, e) }
+	}
+	c.target_ = archive.entity(a, c.target_)
+	c.point = archive.point(a, c.point)
+	c.param = archive.wide(a, c.param, 8)
+	if a.writing {
+		if len(c.args_)==0 { return }
+		archive.half(a, len(c.args_))
+		for v in c.args_ { archive.wide(a, v, 8) }
+		return
+	}
+	c.flags = flags&253
+	c.args_ = []
+	if (flags&HAS_ARGS)==0 { return }
+	var numbers = archive.half(a, 0)
+	if numbers>4096 { numbers = 0 }
+	for _ in 0..int(numbers) {
+		if !a.ok { break }
+		push(c.args_, archive.wide(a, 0, 8))
+	}
+}
+
+fn _io(a: archive.Archive, r: Replay) {
+	r.module = archive.text(a, r.module)
+	r.rules_path = archive.text(a, r.rules_path)
+	r.map_path = archive.text(a, r.map_path)
+	r.data_sum = archive.wide(a, r.data_sum, 8)
+	r.seed = archive.unsigned(a, r.seed)
+	r.tick_rate = archive.half(a, r.tick_rate)
+	r.delay = archive.half(a, r.delay)
+	r.end = archive.half(a, r.end)
+	r.last_sum = archive.wide(a, r.last_sum, 8)
+	r.sums_every = archive.half(a, r.sums_every)
+	let commands = archive.half(a, len(r.commands))
+	var i = long(0)
+	while i<commands&&a.ok {
+		if !a.writing { push(r.commands, command.new_command()) }
+		command_io(a, r.commands[int(i)])
+		i += 1
+	}
+	let sums = archive.half(a, len(r.sums))
+	i = 0
+	while i<sums&&a.ok {
+		if !a.writing { push(r.sums, Sum { tick: 0, value: 0 }) }
+		let s = r.sums[int(i)]
+		s.tick = archive.half(a, s.tick)
+		s.value = archive.wide(a, s.value, 8)
+		i += 1
+	}
+}
+
+fn encode(r: Replay) -> [u8] {
+	let a = archive.writer()
+	archive.half(a, MAGIC)
+	archive.half(a, r.version)
+	_io(a, r)
+	if r.version>=2 {
+		archive.small(a, r.floats ? 1 : 0, 1)
+		archive.text(a, r.build)
+	}
+	return a.data
+}
+
+fn _bad(why: str) -> Read = Read { replay: none, why: why }
+
+fn decode(bytes: [u8]) -> Read {
+	let a = archive.reader(bytes)
+	if archive.half(a, 0)!=MAGIC||!a.ok { return _bad("not a replay file") }
+	let version = archive.half(a, 0)
+	if version==1||version==2 { return _bad("AIVERSE 4.x or earlier replay. Play it in the original game version. AIVERSE 5 cannot convert replays.") }
+	if version!=VERSION { return _bad("unsupported replay version") }
+	let r = new_replay("")
+	_io(a, r)
+	let mode = archive.small(a, 0, 1)
+	if mode>1 { return _bad("unknown numeric mode in replay") }
+	r.floats = mode==1
+	r.build = archive.text(a, "")
+	return a.ok ? Read { replay: r, why: "" } : _bad("truncated replay")
+}
+
+fn _mode(floats: bool) -> str = floats ? "float" : "deterministic"
+
+// Why this build cannot play it to the same bits, "" if it can.
+fn why_not_here(r: Replay, build: str) -> str {
+	if r.version!=VERSION { return "unsupported replay version" }
+	if r.floats!=num.FLOAT { return "replay was recorded in the "+_mode(r.floats)+" numeric mode, this build is "+_mode(num.FLOAT) }
+	if r.floats&&r.build!=build { return "float replay from another build ("+r.build+"); float results are only reproducible on the same build" }
+	return ""
+}
+
+// Of files, one after the other: the rules with all they include, then the map.
+fn sum_of_files(all: [[u8]]) -> long {
+	let h = digest.new_hasher()
+	for f in all { digest.written(h, f) }
+	return digest.value_of(h)
+}
+
+// Going to any step of a replay: moments are kept while it plays, at most `most`. With too many of them they get rarer.
+struct Kept { tick: long, moment: match_run.Moment }
+struct Keyframes { every: long, most: int, all: [Kept] }
+
+fn keyframes(every: long, most: int) -> Keyframes = Keyframes { every: every>0 ? every : 1, most: most>0 ? most : 1, all: [] }
+
+// After setup and after steps.
+fn observe(k: Keyframes, r: match_run.Run) {
+	let t = r.g.tick
+	if len(k.all)>0&&t<k.all[len(k.all)-1].tick+k.every { return }
+	push(k.all, Kept { tick: t, moment: match_run.moment(r) })
+	while len(k.all)>k.most {
+		k.every *= 2
+		let left = [k.all[0]]
+		for i in 1..len(k.all) {
+			if k.all[i].tick>=left[len(left)-1].tick+k.every||i+1==len(k.all) { push(left, k.all[i]) }
+		}
+		if len(left)>k.most { remove(left, 1) }
+		k.all = left
+	}
+}
+
+// False when nothing was kept that early.
+fn seek(k: Keyframes, r: match_run.Run, tick: long) -> bool {
+	if tick<r.g.tick {
+		var i = len(k.all)-1
+		while i>=0&&k.all[i].tick>tick { i -= 1 }
+		if i<0 { return false }
+		match_run.go_back(r, k.all[i].moment)
+	}
+	while r.g.tick<tick {
+		if !match_run.step(r) { return false }
+		observe(k, r)
+	}
+	return true
+}
+
+test "a replay is read as it was written" {
+	let r = new_replay("nemi-test")
+	r.module = "game"
+	let c = command.new_command()
+	c.tick = 7
+	c.player = 2
+	c.flags = command.CMD_QUEUE
+	c.units = [pools.Entity { index: 3, gen: 1 }]
+	push(r.commands, c)
+	let d = command.clone_command(c)
+	d.args_ = [-5, 6]
+	push(r.commands, d)
+	push(r.sums, Sum { tick: 20, value: -9 })
+	let bytes = encode(r)
+	let back = decode(bytes)
+	assert back.why==""
+	if let b = back.replay {
+		assert len(b.commands)==2&&b.commands[1].args_[0]==-5&&b.commands[1].flags==command.CMD_QUEUE&&b.commands[0].units[0].index==3
+		assert digest_of(encode(b))==digest_of(bytes)
+	}
+	assert decode(bytes[0..len(bytes)-1]).why=="truncated replay"
+}
+
+fn digest_of(b: [u8]) -> long = sum_of_files([b])

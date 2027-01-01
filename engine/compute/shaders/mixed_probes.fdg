@@ -1,0 +1,167 @@
+// Light kept in probes that look in six ways (which probe is next: engine/fledge/probes.fdg).
+// A probe is six lobes one after another: +x, -x, +y, -y, +z, -z.
+// shaders.py: from_probes = from_probes
+// shaders.py: falls_from_probes = from_probes: falls
+// shaders.py: into_probes = into_probes
+// shaders.py: found = found
+
+struct Lobe {
+	light: vec4 // w: how much is in it
+	who: uvec4 // revision (two words) and frame
+}
+
+struct Query {
+	way: vec4
+	who: uvec4 // revision, frame, most frames of age
+	range: uvec4 // first candidate, how many
+}
+
+struct Candidate {
+	place: uvec4 // probe, its cascade
+	share: vec4 // weight, how much of it is seen
+}
+
+struct Update {
+	light: vec4
+	way: vec4
+	who: uvec4
+}
+
+struct Ray {
+	from_far: vec4
+	way_near: vec4
+}
+
+struct Lit {
+	light: vec4
+	state: uvec4 // known, blocked, source, wrong
+}
+
+struct Counts { counts: uvec4 }
+
+struct Params {
+	counts: uvec4
+	settings: vec4
+}
+
+const FALLS = feature("falls") // all light that falls on a surface, not the light from one way
+
+fn huge() -> float { return 340282300000000000000000000000000000000.0 }
+
+fn long_right(l: float) -> bool { return l>0.0&&l<huge() }
+
+fn colour_right(c: vec4) -> bool { return c.x>=0.0&&c.y>=0.0&&c.z>=0.0&&c.x<huge()&&c.y<huge()&&c.z<huge() }
+
+fn lobe_right(l: Lobe, who: uvec4) -> bool {
+	return l.who.x==who.x&&l.who.y==who.y&&l.who.z>0&&who.z>=l.who.z&&who.z-l.who.z<=who.w&&long_right(l.light.w)&&colour_right(l.light)
+}
+
+// How much of a way goes into lobe k.
+fn part(way: vec3, k: u32) -> float {
+	let v = way[k/2]
+	return max(0.0, select(-v, v, k%2==0))
+}
+
+// Light from a way, or with `falls` the light that falls on a surface with that normal. counts: queries, probes, candidates, most of one query.
+@compute(64)
+fn from_probes(@builtin(global_invocation_id) id: uvec3, probes: [Lobe], queries: [Query], candidates: [Candidate], out: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let q = queries[i]
+	let long = length(q.way.xyz)
+	var result = vec4(0.0)
+	if long_right(long)&&q.range.x<=params.counts.z&&q.range.y<=params.counts.z-q.range.x&&q.range.y<=params.counts.w {
+		let way = q.way.xyz/long
+		var parts = float(1.0)
+		if FALLS { parts = abs(way.x)+abs(way.y)+abs(way.z) }
+		var finest = ~u32(0)
+		var total = float(0.0)
+		var mean = vec3(0.0)
+		for j in 0..q.range.y {
+			let c = candidates[q.range.x+j]
+			if c.place.x>=params.counts.y||c.place.y>finest||!(c.share.x>0.0&&c.share.x<=1.0&&c.share.y>0.0&&c.share.y<=1.0) { continue }
+			var own = vec3(0.0)
+			var sum = float(0.0)
+			var whole = true
+			for k in u32(0)..6 {
+				let w = part(way, k)/parts
+				if w<=0.0 { continue }
+				let l = probes[c.place.x*6+k]
+				if !lobe_right(l, q.who) {
+					if FALLS {
+						whole = false
+						break
+					}
+					continue
+				}
+				var light = l.light.xyz
+				if FALLS { light = min(light, vec3(100000000000000000000.0)) }
+				let next = sum+w
+				own = own*(sum/next)+light*(w/next)
+				sum = next
+			}
+			if !whole||sum<=0.0 { continue }
+			if c.place.y<finest {
+				finest = c.place.y
+				total = 0.0
+				mean = vec3(0.0)
+			}
+			var w = c.share.x*c.share.y
+			if !FALLS { w = w*min(sum, 1.0) }
+			let next = total+w
+			if !(next>0.0) { continue }
+			mean = mean*(total/next)+own*(w/next)
+			total = next
+		}
+		if total>0.0 {
+			if FALLS { mean = mean*3.14159265359 }
+			result = vec4(mean, min(total, 1.0))
+		}
+	}
+	out[i] = result
+}
+
+// New light into the lobes. counts: probes, updates, most of one probe; settings.x: the most a lobe holds.
+@compute(64)
+fn into_probes(@builtin(global_invocation_id) id: uvec3, probes: [Lobe], updates: [Update], ranges: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let range = ranges[i]
+	if range.x>params.counts.y||range.y>params.counts.y-range.x||range.y>params.counts.z { return }
+	for j in 0..range.y {
+		let u = updates[range.x+j]
+		let long = length(u.way.xyz)
+		if !(long_right(long)&&long_right(u.light.w)&&colour_right(u.light))||u.who.x==0&&u.who.y==0||u.who.z==0 { continue }
+		let way = u.way.xyz/long
+		for k in u32(0)..6 {
+			var w = part(way, k)*u.light.w
+			if !(w>0.0) { continue }
+			let at = i*6+k
+			let l = probes[at]
+			if l.who.y>u.who.y||l.who.y==u.who.y&&l.who.x>u.who.x { continue }
+			let same = l.who.x==u.who.x&&l.who.y==u.who.y
+			if same&&l.who.z>u.who.z { continue }
+			let light = select(vec4(0.0), l.light, same)
+			w = min(w, params.settings.x)
+			let old = min(max(light.w, 0.0), params.settings.x-w)
+			let sum = old+w
+			probes[at].light = vec4(light.xyz*(old/sum)+u.light.xyz*(w/sum), sum)
+			probes[at].who = u.who
+		}
+	}
+}
+
+// What rays found for `into_probes`. Light that came from the probes does not go back into them.
+@compute(64)
+fn found(@builtin(global_invocation_id) id: uvec3, lit: [Lit], rays: [Ray], who: [uvec4], out: [Update], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let r = lit[i]
+	let own = who[i]
+	var light = vec4(0.0)
+	if r.state.x==1&&r.state.w==0&&(r.state.z==1&&r.state.y==1||r.state.z==3&&r.state.y==0)&&colour_right(r.light)&&r.light.w>0.0&&r.light.w<=1.0&&
+		(own.x!=0||own.y!=0)&&own.z!=0 { light = r.light }
+	out[i].light = light
+	out[i].way = rays[i].way_near
+	out[i].who = own
+}

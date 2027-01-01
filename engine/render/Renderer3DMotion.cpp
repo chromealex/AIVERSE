@@ -1,7 +1,7 @@
 #include "Renderer3D.h"
 #include "SunShadowReceiverFeedback.h"
 #include "VirtualShadowLocalFeedback.h"
-#include "Renderer3DMotionShaders.h"
+#include "shaders/generated/object_motion.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -267,9 +267,9 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     }
     if (!objectMotionPipeline_.valid() && !objectMotionShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = motion_shaders::kVS;
-        shader.glslFragment = motion_shaders::kFS;
-        shader.msl = motion_shaders::kMSL;
+        shader.glslVertex = object_motion::rigid::kVertex;
+        shader.glslFragment = object_motion::rigid::kFragment;
+        shader.msl = object_motion::rigid::kMetal;
         shader.textureSlots = 1; shader.uniformSlots = 1;
         shader.label = "prisma rigid motion overlay";
         objectMotionShader_ = r.dev_->createShader(shader);
@@ -290,9 +290,9 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     }
     if (!objectMotionInstancedShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = motion_shaders::kInstancedVS;
-        shader.glslFragment = motion_shaders::kInstancedFS;
-        shader.msl = motion_shaders::kInstancedMSL;
+        shader.glslVertex = object_motion::group::kVertex;
+        shader.glslFragment = object_motion::group::kFragment;
+        shader.msl = object_motion::group::kMetal;
         shader.textureSlots = 1;
         shader.uniformSlots = 1;
         shader.label = "prisma batched rigid velocity";
@@ -314,9 +314,9 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     }
     if (!objectMotionDeformedShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = motion_shaders::kDeformedVS;
-        shader.glslFragment = motion_shaders::kFS;
-        shader.msl = motion_shaders::kDeformedMSL;
+        shader.glslVertex = object_motion::posed::kVertex;
+        shader.glslFragment = object_motion::posed::kFragment;
+        shader.msl = object_motion::posed::kMetal;
         shader.textureSlots = 9; // original morph delta texture at slot 8
         shader.uniformSlots = 6; // U0 plus current/previous palette U3/U4 and morph U5
         shader.label = "prisma skinned morph velocity";
@@ -342,9 +342,9 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     }
     if (!objectMotionBakedShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = motion_shaders::kBakedVS;
-        shader.glslFragment = motion_shaders::kFS;
-        shader.msl = motion_shaders::kBakedMSL;
+        shader.glslVertex = object_motion::clip::kVertex;
+        shader.glslFragment = object_motion::clip::kFragment;
+        shader.msl = object_motion::clip::kMetal;
         shader.textureSlots = 9; // texture 0 scene depth, 7 baked atlas, 8 morph deltas
         shader.uniformSlots = 6; // U0, U3 palette, U4 animation, U5 prior/current morph
         shader.label = "prisma baked animation velocity";
@@ -370,9 +370,9 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
     }
     if (!objectMotionMaskedShader_.valid()) {
         gfx::ShaderDesc shader;
-        shader.glslVertex = motion_shaders::kMaskedVS;
-        shader.glslFragment = motion_shaders::kMaskedFS;
-        shader.msl = motion_shaders::kMaskedMSL;
+        shader.glslVertex = object_motion::masked::kVertex;
+        shader.glslFragment = object_motion::masked::kFragment;
+        shader.msl = object_motion::masked::kMetal;
         shader.textureSlots = 2; // sampled scene depth + alpha base texture
         shader.uniformSlots = 1;
         shader.label = "prisma alpha-cutout velocity";
@@ -400,6 +400,8 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
         struct MotionU {
             float current[16], previous[16], params[4];
         };
+        // object_motion.fdg: below 0 where the first row of a picture is the upper one.
+        const float rows = r.dev_->info().renderTargetFlipY ? -float(h) : float(h);
         // The reactive pass is independent from object-velocity shaders:
         // transparent water/particles providers must still run if a rigid
         // motion pipeline is unavailable on a particular backend.
@@ -447,8 +449,7 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
                 if (n > 1) {
                     BatchU uniforms{};
                     uniforms.params[0] = float(w);
-                    uniforms.params[1] = float(h);
-                    uniforms.params[2] = r.dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+                    uniforms.params[1] = rows;
                     for (size_t i=0; i<n; ++i) {
                         const Renderer3D::ModelItem& it = *items[first+i];
                         const mat4 currentMvp = r.viewProj_ * it.world;
@@ -465,8 +466,7 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
                     std::memcpy(uniforms.current,currentMvp.m,sizeof uniforms.current);
                     std::memcpy(uniforms.previous,previousMvp.m,sizeof uniforms.previous);
                     uniforms.params[0] = float(w);
-                    uniforms.params[1] = float(h);
-                    uniforms.params[2] = r.dev_->info().renderTargetFlipY ? 1.0f : 0.0f;
+                    uniforms.params[1] = rows;
                     r.dev_->setPipeline(objectMotionPipeline_);
                     r.dev_->setUniforms(0,&uniforms,sizeof uniforms);
                 }
@@ -503,7 +503,7 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
                 MaskU u{};
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
                 std::memcpy(u.previous,previousMvp.m,sizeof u.previous);
-                u.params[0]=float(w); u.params[1]=float(h);
+                u.params[0]=float(w); u.params[1]=rows;
                 u.uvTransform0[0]=it.mat->uvOffset.x;
                 u.uvTransform0[1]=it.mat->uvOffset.y;
                 u.uvTransform0[2]=it.mat->uvScale.x;
@@ -561,7 +561,7 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
                 std::memcpy(u.previous,previousMvp.m,sizeof u.previous);
                 u.params[0] = float(w);
-                u.params[1] = float(h);
+                u.params[1] = rows;
                 u.params[2] = cur.hasSkin ? 1.0f : 0.0f;
                 const bool morph = it.prim->morphTargets > 0 &&
                                    it.model->morphTex.valid();
@@ -624,7 +624,7 @@ void ObjectMotionPass::renderVectors(Renderer3D& r, PostProcess& post) {
                 BakedMotionU u{};
                 std::memcpy(u.current,currentMvp.m,sizeof u.current);
                 std::memcpy(u.previous,previousMvp.m,sizeof u.previous);
-                u.params[0] = float(w); u.params[1] = float(h);
+                u.params[0] = float(w); u.params[1] = rows;
                 const bool hasMorph = it.prim->morphTargets > 0 &&
                                       it.model->morphTex.valid();
                 u.params[2] = hasMorph ? 1.0f : 0.0f;
@@ -762,7 +762,7 @@ void Renderer3D::resolvePrisma() {
     if(focusTier&&!cam_.obliqueClip&&f.width>0&&f.height>0){
         const auto projection=cam_.proj(float(f.width)/float(f.height),dev_->info().clipDepthZeroToOne);
         const auto targetView=cam_.view()*float4{cam_.target.x,cam_.target.y,cam_.target.z,1.f};
-        f.macroFocus={focusTier,-targetView.z,std::abs(projection.at(1,1)),cam_.ortho,true};
+        f.macroFocus={-targetView.z,std::abs(projection.at(1,1)),focusTier,cam_.ortho,true};
     }
     section("post");
     post->resolve(*dev_, postOut_, f);

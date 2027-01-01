@@ -1,0 +1,197 @@
+// The scene writes its own draw commands (engine/render/GpuSceneDrawCommands.h, GpuSceneCulling.h and GpuLodRuns.h).
+use clip_box as box
+
+value struct Args { // the command of an indexed indirect draw
+	indices, instances, first_index: u32
+	base: int
+	first_instance: u32
+}
+
+struct Record {
+	world: mat4
+	low, high: vec4
+	indices, instances, first_index: u32 // the command
+	base: int
+	first_instance: u32
+	enabled, lod_first, lod_count: u32
+	other_indices, other_instances, other_first_index: u32 // that of the less detailed one of two
+	other_base: int
+	other_first_instance: u32
+	most_pixels, error: float
+	lod: u32
+	fade: float
+	part: u32 // 0 is one of the two, 1 the dither pattern of the detailed one, 2 of the other
+	scale, shadow_pixels: float
+}
+
+struct Params {
+	view_projection: mat4
+	count: uvec4 // records, 1 to pack those that are visible
+	view: uvec4 // width and height in pixels, 1 if depth in clip space goes from 0
+}
+
+const ENDLESS = 3e38
+
+fn store(to: [u32], at: u32, a: Args) {
+	to[at] = a.indices
+	to[at+1] = a.instances
+	to[at+2] = a.first_index
+	to[at+3] = bitcast_u32(a.base)
+	to[at+4] = a.first_instance
+}
+
+// The levels are behind the counter: first index, indices, the most pixels.
+fn level_pixels(visible: [u32], i: u32) -> float { return bitcast_float(atomic_get(visible[i*3+3])) }
+
+@compute(64)
+fn choose(@builtin(global_invocation_id) id: uvec3, records: [Record], commands, dense, visible: [u32], params: Params) {
+	let i = id.x
+	if i>=params.count.x { return }
+	let r = records[i]
+	var args = Args { indices: r.indices, instances: r.instances, first_index: r.first_index, base: r.base, first_instance: r.first_instance }
+	if r.enabled==0||args.indices==0 {
+		args.instances = 0
+		store(commands, i*5, args)
+		return
+	}
+	let from_zero = params.view.z!=0
+	let clip = params.view_projection*r.world
+	let out = box.outside(clip, r.low.xyz, r.high.xyz, from_zero)
+	if r.lod!=0 {
+		var pixels = ENDLESS
+		if params.view.x!=0&&params.view.y!=0&&r.most_pixels>0.0&&!out {
+			let error = box.error_pixels(clip, r.low.xyz, r.high.xyz, r.error, params.view.xy, from_zero, ENDLESS)
+			if error<ENDLESS&&box.number(r.scale)&&r.scale>0.0&&box.number(r.shadow_pixels) { pixels = min(max(error*r.scale, r.shadow_pixels), ENDLESS) }
+		}
+		var other = Args { indices: r.other_indices, instances: r.other_instances, first_index: r.other_first_index, base: r.other_base, first_instance: r.other_first_instance }
+		var most = r.most_pixels
+		// The middle between two levels is where the next pair begins, also where their fades overlap.
+		var above = ENDLESS
+		var below = 0.0
+		if r.lod_count!=0 {
+			var from = u32(0)
+			var to = r.lod_count-1
+			while from<to {
+				let middle = from+(to-from)/2
+				let at = r.lod_first+middle
+				if pixels<(level_pixels(visible, at)+level_pixels(visible, at+1))*0.5 { from = middle+1 } else { to = middle }
+			}
+			let at = r.lod_first+from
+			most = level_pixels(visible, at)
+			other = args
+			other.first_index = atomic_get(visible[at*3+1])
+			other.indices = atomic_get(visible[at*3+2])
+			if from!=0 {
+				args.first_index = atomic_get(visible[at*3-2])
+				args.indices = atomic_get(visible[at*3-1])
+				above = (level_pixels(visible, at-1)+most)*0.5
+			}
+			if from+1<r.lod_count { below = (level_pixels(visible, at+1)+most)*0.5 }
+		}
+		if r.part!=0 {
+			let width = clamp(r.fade, 0.0, 0.49)
+			let upper = min(above, most*(1.0+width))
+			let lower = max(below, most*(1.0-width))
+			var done = select(0.0, 1.0, pixels<most)
+			if pixels<ENDLESS&&box.number(upper)&&upper>lower { done = clamp((upper-pixels)/(upper-lower), 0.0, 1.0) }
+			// So many of the 16 places of the pattern are the less detailed one.
+			let places = u32(clamp(ceil(done*16.0-0.5), 0.0, 16.0))
+			let far = r.part==2
+			if far { args = other }
+			if (far&&places==0)||(!far&&places==16) { args.instances = 0 }
+			args.first_instance = r.first_instance+select(u32(1), u32(18), far)+places
+		} else if pixels<most {
+			args = other
+		}
+	}
+	if out { args.instances = 0 }
+	store(commands, i*5, args)
+	if params.count.y!=0&&args.instances!=0 {
+		let at = atomic_add(visible[0], u32(1))-1
+		store(dense, at*6, args)
+		dense[at*6+5] = i
+	}
+}
+
+struct Kept {
+	world: mat4
+	low, high: vec4
+	info: uvec4 // 0 if there is nothing
+}
+
+// 1 for each record that may be in the picture.
+@compute(64)
+fn seen(@builtin(global_invocation_id) id: uvec3, records: [Kept], flags: [u32], params: Params) {
+	if id.x>=params.count.x { return }
+	let r = records[id.x]
+	flags[id.x] = u32(r.info.x!=0&&!box.outside(params.view_projection*r.world, r.low.xyz, r.high.xyz, params.view.z!=0))
+}
+
+struct Runs {
+	commands, slots, first, rows: u32 // `rows` and `source` are where the instances are, in words
+	source, width: u32
+}
+
+fn same(a, b: Args) -> bool { return a.first_index==b.first_index&&a.indices==b.indices&&a.base==b.base }
+
+fn args_at(from: [u32], i: u32) -> Args {
+	return Args { indices: from[i*5], instances: from[i*5+1], first_index: from[i*5+2], base: bitcast_int(from[i*5+3]), first_instance: from[i*5+4] }
+}
+
+// Draws of the same model become one with many instances, in the order they had. An instance has 36 words; the last four say which
+// command it is and get its place in the dither pattern. A group has 64*width instances and joins only its own.
+@compute(64)
+fn runs(@builtin(global_invocation_id) id: uvec3, @builtin(local_invocation_id) local: uvec3, @workgroup(256) all: [Args], @workgroup(257) order: [u32], @workgroup(64) counts: [u32], out, source: [u32], params: Runs) {
+	let t = local.x
+	let lane = t*params.width
+	let block = (id.x-t)*params.width
+	var live = u32(0)
+	for k in lane..lane+params.width {
+		var a = Args { indices: u32(0), instances: u32(0), first_index: u32(0), base: 0, first_instance: u32(0) }
+		if block+k<params.slots {
+			let slot = u32(bitcast_float(source[params.source+(block+k)*36+32]))
+			if slot<params.commands { a = args_at(out, slot) }
+		}
+		all[k] = a
+		live += u32(a.instances!=0)
+	}
+	counts[t] = live
+	barrier()
+	var place = u32(0)
+	for j in u32(0)..t { place += counts[j] }
+	if t==63 { order[256] = place+live }
+	for k in lane..lane+params.width {
+		let a = all[k]
+		if a.instances!=0 {
+			order[place] = k
+			let from = params.source+(block+k)*36
+			let to = params.rows+(block+place)*36
+			for j in u32(0)..u32(32) { out[to+j] = source[from+j] }
+			let mask = a.first_instance&63
+			let near = mask<18
+			out[to+32] = bitcast_u32((float(mask)-select(18.0, 1.0, near))/16.0)
+			out[to+33] = bitcast_u32(select(0.0, 1.0, near))
+			out[to+34] = source[from+34]
+			out[to+35] = source[from+35]
+			place += 1
+		}
+	}
+	barrier()
+	let total = order[256]
+	for n in lane..lane+params.width {
+		if block+n<params.slots {
+			var run = Args { indices: u32(0), instances: u32(0), first_index: u32(0), base: 0, first_instance: u32(0) }
+			if n<total {
+				let a = all[order[n]]
+				if n==0||!same(a, all[order[max(n, 1)-1]]) {
+					run = a
+					run.first_instance = block+n
+					var end = n+1
+					while end<total&&same(a, all[order[min(end, 255)]]) { end += 1 }
+					run.instances = end-n
+				}
+			}
+			store(out, (params.first+block+n)*5, run)
+		}
+	}
+}

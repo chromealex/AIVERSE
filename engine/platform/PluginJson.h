@@ -1,5 +1,6 @@
 // Minimal JSON DOM for plugin messages. Unlike engine/data/Json (fixed-point numbers for the sim),
 // numbers keep their exact text, so prices, ids and tokens pass through plugins unchanged.
+// Reading and writing are Fledge (engine/fledge/plugin_text.fdg).
 #pragma once
 #include <cstdint>
 #include <string>
@@ -58,7 +59,9 @@ inline Value& Value::push(Value v) { arr.push_back(std::move(v)); return *this; 
 // Returns false (and a readable message) on malformed input; `out` is then Null.
 bool parse(const std::string& text, Value& out, std::string* error = nullptr);
 Value parseOr(const std::string& text, Value fallback = Value::object());
-std::string dump(const Value& v);
+// With the name of a platform an object like {"android": a, "ios": b, "default": c} is written as its value for that one;
+// "desktop" stands for windows, macos and linux.
+std::string dump(const Value& v, const std::string& platform = {});
 std::string quote(const std::string& s); // JSON string literal with escapes
 // Removes // and /* */ comments outside strings (game.json allows them, like engine/data/Json).
 std::string stripComments(const std::string& text);

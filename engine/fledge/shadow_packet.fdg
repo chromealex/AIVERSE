@@ -1,0 +1,145 @@
+// What a kernel that lights the screen reads to find the map of a lamp (engine/render/LumaWeaveShadowGpuPacket.h): a head, a row for each lamp with
+// the number of its map, and the maps. Before it goes to the card all is worked out again from the lamps: a map of another lamp, of an older frame or
+// with changed numbers would put shadows where there are none.
+// GPU-TWIN: engine/compute/shaders/luma_direct.fdg reads it. SIMD: exempt, a few hundred lamps and at most 16 maps
+use gpu
+use lamp_cells
+use lamp_choice
+use lamp_shadow
+use luma_lights
+
+const VERSION = 1
+const NO_MAP = -1
+const LUMA = 1 // the owner of the lamps
+const ROWS = 26 // of a map
+const _HEAD: long = 48
+const _LAMP: long = 32
+const _OFF = 4 // the last way of making shadows
+
+// LumaShadowSourcePolicy
+value struct ShadowPolicy {
+	key, lifetime: u64
+	mode: u8
+}
+
+value struct ShadowRow {
+	id: ivec4 // key, lifetime
+	route: ivec4 // the way of making shadows, the map or NO_MAP, the place in the list, the kind
+}
+
+// ShadowVisibilityStamp
+value struct ShadowStamp {
+	world, geometry, source, fence: u64
+}
+
+fn _low(x: u64) -> int = luma_lights.low(x)
+
+fn _pair(a, b: u64) -> ivec4 = ivec4(_low(a), _low(a>>32), _low(b), _low(b>>32))
+
+fn _same(a, b: ivec4) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z&&a.w==b.w
+
+// To the last bit, also of a zero.
+fn _bits(a, b: f32) -> bool {
+	if a==b&&a!=0.0 { return true }
+	return a==b||a!=a ? gpu.bits(a)==gpu.bits(b) : false
+}
+
+fn _bits4(a, b: vec4) -> bool = _bits(a.x, b.x)&&_bits(a.y, b.y)&&_bits(a.z, b.z)&&_bits(a.w, b.w)
+
+fn _same_lamp(a, b: luma_lights.LumaRow) -> bool = _bits4(a.place, b.place)&&_bits4(a.color, b.color)&&_bits4(a.way, b.way)&&_bits4(a.more, b.more)&&_same(a.id, b.id)
+
+// Auto, maps, or maps and rays.
+fn _wants(mode: int) -> bool = mode==0||mode==1||mode==3
+
+fn _head(lamps, maps: int, s: ShadowStamp, out: [ivec4]) {
+	out[0] = ivec4(VERSION, lamps, maps, int(_HEAD+_LAMP*lamps))
+	out[1] = _pair(s.world, s.geometry)
+	out[2] = _pair(s.source, s.fence)
+}
+
+// How the map of a lamp looks from where it is now.
+fn _look(cone: bool, place, way: vec3, outer, range: f32, side: int) -> lamp_shadow.LampLook {
+	let near = lamp_choice.near_end(range)
+	return cone ? lamp_shadow.cone(place, way, outer, near, range) : lamp_shadow.side(place, near, range, side)
+}
+
+fn _of(m: lamp_choice.LampMap, key, lifetime: u64) -> bool = m.live&&m.owner==LUMA&&m.key==key&&m.lifetime==lifetime
+
+// The maps are those of the frame the packet was made for, `s` its numbers.
+fn matches(lights: [luma_lights.LumaRow], policies: [ShadowPolicy], live: [lamp_choice.LampMap], layout: vec4, s: ShadowStamp, head: [ivec4], rows: [ShadowRow], maps: [vec4]) -> bool {
+	let n = len(rows)
+	let count = len(maps)/ROWS
+	if len(lights)!=n||len(policies)!=n||n>lamp_cells.MOST_LAMPS||count==0||count>len(live) { return false }
+	let right = array(3, ivec4(0))
+	_head(n, count, s, right)
+	for i in 0..3 {
+		if !_same(right[i], head[i]) { return false }
+	}
+	let used = array(count, false)
+	let mine = array(len(live), lamp_choice.LampMap { key: 0, lifetime: 0, owner: 0, kind: 0, side: 0, live: false })
+	let nobody = _look(false, vec3(0.0), vec3(0.0), 0.0, 1.0, 0).view
+	let views = array(len(live), nobody)
+	let now = array(ROWS, vec4(0.0))
+	for i in 0..n {
+		let r = rows[i]
+		let p = policies[i]
+		let l = lights[i]
+		let mode = int(p.mode)
+		if !_same(r.id, _pair(p.key, p.lifetime))||r.id.x!=l.id.x||r.id.y!=l.id.y { return false }
+		if r.route.x!=mode||r.route.z!=i||r.route.w!=l.id.z||mode>_OFF { return false }
+		let at = r.route.y
+		if at==NO_MAP { continue }
+		if at<0||at>=count||used[at]||p.lifetime==0||!_wants(mode)||!(l.more.z>f32(0.5))||l.id.z<0||l.id.z>lamp_cells.CONE { return false }
+		used[at] = true
+		let cone = l.id.z==lamp_cells.CONE
+		for k in 0..len(live) {
+			mine[k].live = false
+			if !_of(live[k], p.key, p.lifetime) { continue }
+			if (live[k].kind==lamp_choice.CONE)!=cone { return false }
+			let v = _look(cone, l.place.xyz, l.way.xyz, l.way.w, l.place.w, live[k].side)
+			if !v.good { return false }
+			mine[k] = live[k]
+			views[k] = v.view
+		}
+		for k in 0..ROWS { now[k] = vec4(0.0) }
+		if !lamp_choice.sampling(mine, views, LUMA, p.key, p.lifetime, layout, now) { return false }
+		for k in 0..ROWS {
+			if !_bits4(now[k], maps[at*ROWS+k]) { return false }
+		}
+	}
+	for x in used {
+		if !x { return false }
+	}
+	return true
+}
+
+// Fills all three parts and gives how many maps there are, or -1: the lamps are not those the numbers on the card were made of, or a map is of a
+// lamp that has moved.
+fn pack(lamps: [lamp_cells.SceneLamp], lights: [luma_lights.LumaRow], policies: [ShadowPolicy], live: [lamp_choice.LampMap], views: [lamp_shadow.LampView], layout: vec4,
+	s: ShadowStamp, head: [ivec4], rows: [ShadowRow], maps: [vec4]) -> int {
+	var count = 0
+	let now = array(ROWS, vec4(0.0))
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		let p = policies[i]
+		if !_same_lamp(luma_lights.row(l), lights[i])||p.key!=l.key||p.lifetime!=l.shadow_life||p.mode!=l.shadow_kind { return -1 }
+		var at = NO_MAP
+		if l.shadows&&l.shadow_life!=0&&_wants(int(l.shadow_kind))&&l.kind<=lamp_cells.CONE {
+			for k in 0..ROWS { now[k] = vec4(0.0) }
+			if lamp_choice.sampling(live, views, LUMA, l.key, l.shadow_life, layout, now) {
+				let cone = l.kind==lamp_cells.CONE
+				for k in 0..len(live) {
+					if !_of(live[k], l.key, l.shadow_life) { continue }
+					let v = _look(cone, l.place, l.way, l.outer, l.range, live[k].side)
+					if (live[k].kind==lamp_choice.CONE)!=cone||!v.good||!lamp_shadow.same(v.view, views[k]) { return -1 }
+				}
+				at = count
+				for k in 0..ROWS { maps[count*ROWS+k] = now[k] }
+				count += 1
+			}
+		}
+		rows[i] = ShadowRow { id: _pair(l.key, l.shadow_life), route: ivec4(int(l.shadow_kind), at, i, int(l.kind)) }
+	}
+	_head(len(lamps), count, s, head)
+	return count
+}

@@ -1,0 +1,524 @@
+// The drawn surface of a water: lakes, rivers, seas around the camera and waterfalls as triangles (NereidWaterSurfaceMesh.h, NereidCascades.h
+// in engine/world/nereid). For drawing only: nothing of it may reach the simulation. Metres; places in the world are f64, points of a sheet
+// are f32 and count from the origin that the caller gives.
+//
+// GPU-TWIN: exempt. Made once for a water, and for a sea when the camera leaves its middle.
+use math
+use geometry/geometry
+
+const NEAR = 0 // how finely: two halvings of all edges, one, or none
+const MEDIUM = 1
+const FAR = 2
+
+const MORPHS = 8 // steps in which the rim of a disc goes from near to medium
+const MORPH_POINTS = 641 // of a disc that does it
+const _SECTOR: f32 = 0.09817477 // a 64th of a turn
+
+const LAKE = 0 // of which water a sheet is made, and what its `nodes` are: x, z of each corner
+const RIVER = 1 // x, z, half of the width at each node
+const BOX = 2 // x and z where it starts and ends
+const DISC = 3 // x, z, radius
+const SEA = 4 // as BOX, without a shore
+const RINGS = 5 // x, z of the camera, side of the smallest cell, half of the width of the inner square in cells, how many levels
+
+const MOST_LEVELS = 16
+
+value struct SheetPoint {
+	x, y, z, u, v, shore: f32
+}
+
+// A part of the triangles that is drawn with its own ripples: its corners, and the place whose ripples it takes. `again`: the same as of
+// the part before.
+value struct SheetPart {
+	x0, x1, z0, z1: f64
+	first, count: int
+	again: bool
+}
+
+value struct SheetLook {
+	x, z: f64 // origin
+	y, uv, foam: f32 // height of the surface, texture for a metre, metres of foam at the shore
+	detail, parts, morph, most: int // NEAR to FAR, parts along a side, step of a disc, most points
+}
+
+struct Sheet {
+	look: SheetLook
+	points: [SheetPoint]
+	corners: [int]
+	parts: [SheetPart]
+	shore: [f64] // x, z, x, z of each edge
+}
+
+fn _point(s: Sheet, x, z: f64) -> int {
+	let l = s.look
+	push(s.points, SheetPoint { x: f32(x-l.x), y: l.y, z: f32(z-l.z), u: f32((x-l.x)*f64(l.uv)), v: f32((z-l.z)*f64(l.uv)), shore: 0.0 })
+	return len(s.points)-1
+}
+
+fn _face(s: Sheet, a, b, c: int) {
+	push(s.corners, a)
+	push(s.corners, b)
+	push(s.corners, c)
+}
+
+fn _quad(s: Sheet, x0, x1, z0, z1: f64) {
+	let a = _point(s, x0, z0)
+	let b = _point(s, x0, z1)
+	let c = _point(s, x1, z1)
+	let d = _point(s, x1, z0)
+	_face(s, a, b, c)
+	_face(s, a, c, d)
+}
+
+fn _edge(s: Sheet, ax, az, bx, bz: f64) {
+	for v in [ax, az, bx, bz] { push(s.shore, v) }
+}
+
+// The sheet of a water; without triangles if there can be none.
+fn sheet(kind: int, nodes: [f64], look: SheetLook) -> Sheet {
+	let s = Sheet { look, points: [], corners: [], parts: [], shore: [] }
+	let good = match kind {
+		LAKE => _lake(s, nodes)
+		RIVER => _river(s, nodes)
+		BOX => _box(s, nodes)
+		SEA => _box(s, nodes)
+		DISC => _disc(s, nodes)
+		_ => _rings(s, nodes)
+	}
+	if !good||len(s.points)>look.most { return Sheet { look, points: [], corners: [], parts: [], shore: [] } }
+	if len(s.parts)==0&&kind!=RINGS { for _ in look.detail..FAR { if !_halve(s) { break } } }
+	if kind<SEA&&look.detail!=FAR { _foam(s) } // far sheets have points at the shore only: they would be all white
+	return s
+}
+
+fn _lake(s: Sheet, nodes: [f64]) -> bool {
+	// Whole steps of 1/65536 m from the first corner, or coarser ones for a lake of more than 15 km.
+	let n = len(nodes)/2
+	var wide = 0.0
+	for i in 0..n { wide = max(wide, max(abs(nodes[2*i]-nodes[0]), abs(nodes[2*i+1]-nodes[1]))) }
+	var steps = 65536.0
+	while wide*steps>999999999.0 { steps = steps*0.5 }
+	let all = map(range(0, n), i => geometry.Point { x: long(math.round((nodes[2*i]-nodes[0])*steps)), y: long(math.round((nodes[2*i+1]-nodes[1])*steps)) })
+	// The corners that lie straight between their neighbours belong to no triangle.
+	let which: [int] = []
+	for i in 0..n { if (geometry.orientation(all[(i+n-1)%n], all[i], all[(i+1)%n])??0)!=0 { push(which, i) } }
+	let kept = map(which, i => all[i])
+	let faces = geometry.triangulate(kept)??[]
+	if len(faces)==0 { return false }
+	for i in 0..n {
+		_point(s, nodes[2*i], nodes[2*i+1])
+		let j = (i+1)%n
+		_edge(s, nodes[2*i], nodes[2*i+1], nodes[2*j], nodes[2*j+1])
+	}
+	// Upwards is where z to x turns left.
+	let up = (geometry.orientation(kept[faces[0]], kept[faces[1]], kept[faces[2]])??0)==-1
+	for i in 0..len(faces)/3 {
+		let a = which[faces[3*i]]
+		let c = which[faces[3*i+2]]
+		_face(s, up ? a : c, which[faces[3*i+1]], up ? c : a)
+	}
+	return true
+}
+
+fn _river(s: Sheet, nodes: [f64]) -> bool {
+	let n = len(nodes)/3
+	let aside: [f64] = []
+	for i in 1..n {
+		let dx = nodes[3*i]-nodes[3*i-3]
+		let dz = nodes[3*i+1]-nodes[3*i-2]
+		let long_ = math.hypot(dx, dz)
+		if long_<=1e-9 { return false }
+		push(aside, -dz/long_)
+		push(aside, dx/long_)
+	}
+	let bank: [f64] = [] // x and z on the left, then on the right
+	for i in 0..n {
+		let k = min(i, n-2)
+		var nx = aside[2*k]
+		var nz = aside[2*k+1]
+		var wider = 1.0
+		if i>0&&i<n-1 {
+			let mx = aside[2*k-2]+nx
+			let mz = aside[2*k-1]+nz
+			let length = math.hypot(mx, mz)
+			if length>1e-6 {
+				let across = mx/length*nx+mz/length*nz
+				nx = mx/length
+				nz = mz/length
+				wider = min(2.0, 1.0/max(0.5, across))
+			}
+		}
+		let w = nodes[3*i+2]*wider
+		for v in [nodes[3*i]+nx*w, nodes[3*i+1]+nz*w, nodes[3*i]-nx*w, nodes[3*i+1]-nz*w] { push(bank, v) }
+		_point(s, bank[4*i], bank[4*i+1])
+		_point(s, bank[4*i+2], bank[4*i+3])
+	}
+	for i in 0..n-1 {
+		let a = 4*i
+		_face(s, 2*i, 2*i+2, 2*i+3)
+		_face(s, 2*i, 2*i+3, 2*i+1)
+		_edge(s, bank[a], bank[a+1], bank[a+4], bank[a+5])
+		_edge(s, bank[a+2], bank[a+3], bank[a+6], bank[a+7])
+	}
+	_edge(s, bank[0], bank[1], bank[2], bank[3])
+	let z = 4*n-4
+	_edge(s, bank[z], bank[z+1], bank[z+2], bank[z+3])
+	return true
+}
+
+fn _box(s: Sheet, nodes: [f64]) -> bool {
+	let x0 = nodes[0]
+	let x1 = nodes[1]
+	let z0 = nodes[2]
+	let z1 = nodes[3]
+	_edge(s, x0, z0, x0, z1)
+	_edge(s, x0, z1, x1, z1)
+	_edge(s, x1, z1, x1, z0)
+	_edge(s, x1, z0, x0, z0)
+	let n = s.look.parts
+	if n<=1 {
+		_quad(s, x0, x1, z0, z1)
+		return true
+	}
+	let sides = 4>>s.look.detail
+	let part: fn(f64, f64, int, int) -> f64 = (a, b, i, of) => a+(b-a)*f64(i)/f64(of)
+	for iz in 0..n {
+		for ix in 0..n {
+			let first = len(s.corners)
+			let ax = part(x0, x1, ix, n)
+			let bx = part(x0, x1, ix+1, n)
+			let az = part(z0, z1, iz, n)
+			let bz = part(z0, z1, iz+1, n)
+			for i in 0..sides {
+				for j in 0..sides { _quad(s, part(ax, bx, i, sides), part(ax, bx, i+1, sides), part(az, bz, j, sides), part(az, bz, j+1, sides)) }
+			}
+			_part(s, first, ax, bx, az, bz, false)
+		}
+	}
+	return true
+}
+
+fn _part(s: Sheet, first: int, x0, x1, z0, z1: f64, again: bool) {
+	push(s.parts, SheetPart { x0, x1, z0, z1, first, count: len(s.corners)-first, again })
+}
+
+fn _disc(s: Sheet, nodes: [f64]) -> bool {
+	let n = s.look.detail==NEAR ? 64 : s.look.detail==MEDIUM ? 32 : 12
+	let turn = 2.0*math.PI
+	_point(s, nodes[0], nodes[1])
+	let ring: [f64] = []
+	for i in 0..n {
+		// Each second point goes to the middle between its neighbours, where the medium sheet has none.
+		let k = i&1==1 ? f64(morph_share(s.look.morph)) : 0.0
+		let r = nodes[2]*(1.0+k*(math.cos(turn/f64(n))-1.0))
+		let t = turn*f64(i)/f64(n)
+		push(ring, nodes[0]+r*math.cos(t))
+		push(ring, nodes[1]+r*math.sin(t))
+		_point(s, ring[2*i], ring[2*i+1])
+	}
+	for i in 0..n {
+		let j = (i+1)%n
+		_face(s, 0, j+1, i+1)
+		_edge(s, ring[2*i], ring[2*i+1], ring[2*j], ring[2*j+1])
+	}
+	return true
+}
+
+fn morph_share(step: int) -> f32 {
+	let u = f32(min(step, MORPHS))/f32(MORPHS)
+	return u*u*(3.0-2.0*u)
+}
+
+value struct SheetPlace {
+	x, z: f32
+}
+
+// Where a point of a near disc is when its rim has gone the share `f` to the medium one; the shader does the same.
+fn morph(x, z, f: f32) -> SheetPlace {
+	if f<=0.0||x==0.0&&z==0.0 { return SheetPlace { x, z } }
+	let sector = int(floor(math.atan2(z, x)/_SECTOR))
+	let odd = sector&1==1
+	let even_at = f32(odd ? sector+1 : sector)*_SECTOR
+	let odd_at = f32(odd ? sector : sector+1)*_SECTOR
+	let far = max(f32(0.0), abs(math.cos(even_at)*z-math.sin(even_at)*x)/math.sin(_SECTOR))
+	let by = far*(1.0-math.cos(_SECTOR))*min(f, 1.0)
+	return SheetPlace { x: x-by*math.cos(odd_at), z: z-by*math.sin(odd_at) }
+}
+
+// Which detail and step of a disc comes after what is drawn now, as detail+4*step.
+fn morph_next(detail, step, wanted: int) -> int {
+	if step>MORPHS||wanted==FAR||detail==FAR { return wanted }
+	if detail==MEDIUM&&wanted==NEAR { return NEAR+4*MORPHS }
+	if detail==NEAR {
+		if wanted==NEAR { return NEAR+4*max(step-1, 0) }
+		if step<MORPHS { return NEAR+4*(step+1) }
+	}
+	return wanted
+}
+
+// Splits each triangle into four. False if there are too many points: then the triangles stay.
+fn _halve(s: Sheet) -> bool {
+	let middle: {long: int} = {}
+	let next: [int] = []
+	let c = s.corners
+	let m = [0, 0, 0]
+	for i in 0..len(c)/3 {
+		for k in 0..3 {
+			let a = c[3*i+k]
+			let b = c[3*i+(k+1)%3]
+			let key = long(min(a, b))<<32|long(max(a, b))
+			m[k] = get(middle, key, -1)
+			if m[k]>=0 { continue }
+			if len(s.points)>=s.look.most { return false }
+			let p = s.points[min(a, b)]
+			let q = s.points[max(a, b)]
+			m[k] = len(s.points)
+			middle[key] = m[k]
+			push(s.points, SheetPoint { x: (p.x+q.x)*0.5, y: (p.y+q.y)*0.5, z: (p.z+q.z)*0.5, u: (p.u+q.u)*0.5, v: (p.v+q.v)*0.5, shore: 0.0 })
+		}
+		for v in [c[3*i], m[0], m[2], m[0], c[3*i+1], m[1], m[2], m[1], c[3*i+2], m[0], m[1], m[2]] { push(next, v) }
+	}
+	s.corners = next
+	return true
+}
+
+fn _foam(s: Sheet) {
+	let wide = f64(s.look.foam)
+	if wide<=0.0 { return }
+	let e = map(range(0, len(s.shore)), i => s.shore[i]-(i&1==0 ? s.look.x : s.look.z))
+	for i in 0..len(s.points) {
+		let x = f64(s.points[i].x)
+		let z = f64(s.points[i].z)
+		var near = math.INF
+		for j in 0..len(e)/4 {
+			let ax = e[4*j]
+			let az = e[4*j+1]
+			let dx = e[4*j+2]-ax
+			let dz = e[4*j+3]-az
+			let square = dx*dx+dz*dz
+			let t = square>1e-18 ? max(0.0, min(1.0, ((x-ax)*dx+(z-az)*dz)/square)) : 0.0
+			let px = x-(ax+t*dx)
+			let pz = z-(az+t*dz)
+			near = min(near, px*px+pz*pz)
+		}
+		s.points[i].shore = f32(max(0.0, min(1.0, 1.0-sqrt(near/(wide*wide)))))
+	}
+}
+
+// Seas over a wide world: an inner square of cells, and around it rings whose cells double, so that the side of a cell follows its distance.
+// Their middle jumps by a quarter of the inner square, so the camera stays near it.
+
+fn ring_levels(cell: f64, half: int, radius: f64) -> int {
+	var wide = cell*f64(half)
+	var levels = 1
+	while wide<radius&&levels<MOST_LEVELS {
+		wide = wide*2.0
+		levels += 1
+	}
+	return levels
+}
+
+fn ring_middle(camera, step: f64) -> f64 = floor(camera/step+0.5)*step
+
+struct _Rings {
+	s: Sheet
+	x, z, cell: f64
+	known: {long: int}
+}
+
+fn _at(r: _Rings, x, z: int) -> int {
+	let key = long(x)<<32|long(z)&0xffffffff
+	let known = get(r.known, key, -1)
+	if known>=0 { return known }
+	let i = _point(r.s, r.x+f64(x)*r.cell, r.z+f64(z)*r.cell)
+	r.known[key] = i
+	return i
+}
+
+// A cell of side `n`. At the side `finer` (0 to 3, or -1) it meets cells of half the side, whose corner in the middle it takes in.
+fn _cell(r: _Rings, x, z, n, finer: int) {
+	let a = _at(r, x, z)
+	let b = _at(r, x, z+n)
+	let c = _at(r, x+n, z+n)
+	let d = _at(r, x+n, z)
+	if finer<0 {
+		_face(r.s, a, b, c)
+		_face(r.s, a, c, d)
+		return
+	}
+	let h = n/2
+	let m = match finer {
+		0 => _at(r, x, z+h)
+		1 => _at(r, x+h, z+n)
+		2 => _at(r, x+n, z+h)
+		_ => _at(r, x+h, z)
+	}
+	let k = [a, b, c, d]
+	for i in 1..4 { _face(r.s, m, k[(finer+i)%4], k[(finer+i+1)%4]) }
+}
+
+fn _rings(s: Sheet, nodes: [f64]) -> bool {
+	let cell = nodes[2]
+	let half = int(nodes[3])
+	let step = cell*f64(half)*0.5
+	let r = _Rings { s, x: ring_middle(nodes[0], step), z: ring_middle(nodes[1], step), cell, known: {} }
+	if !(abs(r.x)<math.INF&&abs(r.z)<math.INF) { return false }
+	let n = max(1, min(s.look.parts, 8))
+	let bound: fn(int) -> int = i => 2*half*i/n-half
+	for tz in 0..n {
+		for tx in 0..n {
+			let first = len(s.corners)
+			for z in bound(tz)..bound(tz+1) { for x in bound(tx)..bound(tx+1) { _cell(r, x, z, 1, -1) } }
+			if len(s.points)>s.look.most { return false }
+			if n>1 { _ring_part(r, first, bound(tx), bound(tx+1), bound(tz), bound(tz+1), false) }
+		}
+	}
+	for level in 1..int(nodes[4]) {
+		let side = 1<<level
+		let inner = half*(side/2)
+		let outer = 2*inner
+		if n==1 {
+			_strip(r, side, inner, -outer, outer, -outer, outer)
+		} else {
+			for k in 0..4 { // the first and the last strip own the corners
+				let first = len(s.corners)
+				let x0 = k==2 ? inner : -outer
+				let x1 = k==1 ? -inner : outer
+				let z0 = k==0 ? -outer : k==3 ? inner : -inner
+				let z1 = k==0 ? -inner : k==3 ? outer : inner
+				_strip(r, side, inner, x0, x1, z0, z1)
+				_ring_part(r, first, -outer, outer, -outer, outer, k>0)
+			}
+		}
+		if len(s.points)>s.look.most { return false }
+	}
+	return true
+}
+
+fn _ring_part(r: _Rings, first, x0, x1, z0, z1: int, again: bool) {
+	_part(r.s, first, r.x+f64(x0)*r.cell, r.x+f64(x1)*r.cell, r.z+f64(z0)*r.cell, r.z+f64(z1)*r.cell, again)
+}
+
+fn _strip(r: _Rings, side, inner, x0, x1, z0, z1: int) {
+	for i in 0..(z1-z0)/side {
+		let z = z0+i*side
+		let along_z = z>=-inner&&z+side<=inner
+		for j in 0..(x1-x0)/side {
+			let x = x0+j*side
+			let along_x = x>=-inner&&x+side<=inner
+			if along_x&&along_z { continue }
+			let finer = along_z&&x+side==-inner ? 2 : along_z&&x==inner ? 0 : along_x&&z+side==-inner ? 1 : along_x&&z==inner ? 3 : -1
+			_cell(r, x, z, side, finer)
+		}
+	}
+}
+
+// A slope: `rise` for a metre of x and z, 0 at `from`.
+fn lean(points: [SheetPoint], x, z, from_x, from_z, rise_x, rise_z: f64) {
+	for i in 0..len(points) { points[i].y += f32((f64(points[i].x)+x-from_x)*rise_x+(f64(points[i].z)+z-from_z)*rise_z) }
+}
+
+// Colour and depth of a water with the silt in it; the numbers of WaterSurfaceStyle in their order.
+const _DEEP = 0
+const _REFRACTS = 9
+const _ABSORBS = 10
+const _TINT = 12
+const _SCATTERS = 14
+const SILT = 22
+const _SILT_COLOUR = 23
+const STYLE = 26
+
+fn optics(s: [f32]) {
+	let t = max(f32(0.0), min(f32(1.0), s[SILT]))
+	if t<=0.0 { return }
+	let milk = 0.75*t
+	for i in 0..3 { s[_DEEP+i] += (max(f32(0.0), min(f32(1.0), s[_SILT_COLOUR+i]))-s[_DEEP+i])*milk }
+	s[_ABSORBS] = min(f32(4.0), s[_ABSORBS]+1.6*t) // full of silt one sees about two metres
+	s[_TINT] = s[_TINT]+(1.0-s[_TINT])*t
+	s[_SCATTERS] = max(s[_SCATTERS], 0.85*t)
+	s[_REFRACTS] = s[_REFRACTS]*(1.0-0.5*t)
+	s[SILT] = 0.0
+}
+
+// ---- Waterfalls ----
+
+value struct FallPoint {
+	x, y, z, nx, ny, nz, foam, u, v: f32
+}
+
+// A ribbon through `points` (place and half of the width of each), as wide as `axis` says, with both of its sides. Empty if it has no form.
+fn fall(points: [f64], axis_x, axis_z, foam, x, y, z: f64, steps: int, uv: f32) -> [FallPoint] {
+	let wide = math.hypot(axis_x, axis_z)
+	if !(wide>=1e-9&&wide<math.INF) { return [] }
+	let rx = axis_x/wide
+	let rz = axis_z/wide
+	let out: [FallPoint] = []
+	let n = len(points)/4
+	var before = 0.0
+	for i in 0..n-1 {
+		let a = 4*i
+		let dx = points[a+4]-points[a]
+		let dy = points[a+5]-points[a+1]
+		let dz = points[a+6]-points[a+2]
+		let length = sqrt(dx*dx+dy*dy+dz*dz)
+		let nx = -rz*dy
+		let ny = rz*dx-rx*dz
+		let nz = rx*dy
+		let nl = sqrt(nx*nx+ny*ny+nz*nz)
+		if !(length>=1e-8&&length<math.INF&&nl>=1e-9&&nl<math.INF) { return [] }
+		for j in 0..steps {
+			// More foam towards the foot.
+			let toe = max(f32(0.0), min(f32(1.0), f32((f64(i)+f64(j+1)/f64(steps))/f64(n-1))))
+			let white = max(f32(0.0), min(f32(1.0), f32(foam)*(0.2+0.8*toe*toe)))
+			for back in 0..2 {
+				let turned = back==0 ? f32(1.0) : f32(-1.0)
+				for k in 0..4 {
+					let t = f64(j+k/2)/f64(steps)
+					let w = points[a+3]+(points[a+7]-points[a+3])*t
+					let side = k&1==1 ? 1.0 : -1.0
+					push(out, FallPoint {
+						x: f32(points[a]+dx*t+rx*w*side-x), y: f32(points[a+1]+dy*t-y), z: f32(points[a+2]+dz*t+rz*w*side-z), nx: f32(nx/nl)*turned,
+						ny: f32(ny/nl)*turned, nz: f32(nz/nl)*turned, foam: white, u: k&1==1 ? 1.0 : 0.0, v: f32((before+length*t)*f64(uv))
+					})
+				}
+			}
+		}
+		before += length
+	}
+	return out
+}
+
+test "a lake with a straight corner is whole" {
+	let look = SheetLook { x: 0.0, z: 0.0, y: 1.0, uv: 0.05, foam: 3.0, detail: FAR, parts: 1, morph: 0, most: 65536 }
+	let s = sheet(LAKE, [0.0, 0.0, 5.0, 0.0, 10.0, 0.0, 10.0, 10.0, 4.0, 3.0, 0.0, 10.0], look)
+	var area = 0.0
+	for i in 0..len(s.corners)/3 {
+		let a = s.points[s.corners[3*i]]
+		let b = s.points[s.corners[3*i+1]]
+		let c = s.points[s.corners[3*i+2]]
+		let up = f64((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z))
+		assert up>0.0
+		area += up/2.0
+	}
+	assert abs(area-65.0)<0.001&&len(s.points)==6
+}
+
+test "rings fit without gaps" {
+	let look = SheetLook { x: 0.0, z: 0.0, y: 0.0, uv: 0.05, foam: 0.0, detail: NEAR, parts: 2, morph: 0, most: 65536 }
+	let s = sheet(RINGS, [3.0, 5.0, 2.0, 8.0, 4.0], look)
+	var area = 0.0
+	for i in 0..len(s.corners)/3 {
+		let a = s.points[s.corners[3*i]]
+		let b = s.points[s.corners[3*i+1]]
+		let c = s.points[s.corners[3*i+2]]
+		area += f64((b.z-a.z)*(c.x-a.x)-(b.x-a.x)*(c.z-a.z))/2.0
+	}
+	assert abs(area-256.0*256.0)<1.0&&len(s.parts)==4+12
+}
+
+test "a disc goes from near to medium in steps" {
+	assert morph_next(NEAR, 0, MEDIUM)==4&&morph_next(NEAR, 8, MEDIUM)==MEDIUM&&morph_next(MEDIUM, 0, NEAR)==32
+	let look = SheetLook { x: 0.0, z: 0.0, y: 0.0, uv: 0.05, foam: 3.0, detail: NEAR, parts: 1, morph: 0, most: 65536 }
+	let s = sheet(DISC, [0.0, 0.0, 10.0], look)
+	assert len(s.points)==MORPH_POINTS&&len(s.corners)==3*1024
+}

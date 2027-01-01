@@ -1,6 +1,7 @@
 // The common part of the small web demos: the engine's renderer, sky and sun, a meadow, an orbit camera on InputFlow
 // and, in a native build, frames of a scripted run. A demo adds only what it shows; its page holds buttons and text.
 #pragma once
+#include "demos/shared/fledge/generated/nemi_demos_fdg.h"
 #include "engine/platform/Platform.h"
 #include "engine/platform/input/InputFlowCore.h"
 #include "engine/render/Prisma.h"
@@ -225,26 +226,11 @@ public:
         using namespace terraweave;
         radius_ = radius;
         render::MeshBuilder soil;
-        constexpr int kRings = 200, kSectors = 360;
-        for (int r = 0; r <= kRings; ++r) for (int s = 0; s <= kSectors; ++s) {
-            const float t = float(r) / kRings, d = 220 * t * t * t + 14 * t, a = float(s) / kSectors * 2 * std::numbers::pi_v<float>;
-            const float x = std::cos(a) * d, z = std::sin(a) * d;
-            const float n = .55f * noise(x, z, 420, 1) + .30f * noise(x, z, 95, 2) + .15f * noise(x, z, 24, 3);
-            const float bare = std::clamp(dirt + (n - .5f) * 1.3f, 0.f, 1.f), shade = .78f + .44f * noise(x, z, 38, 4);
-            if (plain) {
-                const float v = .88f + .12f * noise(x, z, 160, 4);
-                soil.addVertex({x, height(x, z), z}, soilNormal(x, z, d), render::rgbaf({v, v, v, 1}));
-                continue;
-            }
-            const float4 grass{.215f, .315f, .110f, 1}, earth{.330f, .290f, .165f, 1};
-            soil.addVertex({x, height(x, z), z}, soilNormal(x, z, d), render::rgbaf({(grass.x + (earth.x - grass.x) * bare) * shade, (grass.y + (earth.y - grass.y) * bare) * shade,
-                (grass.z + (earth.z - grass.z) * bare) * shade, 1}));
-        }
-        for (int r = 0; r < kRings; ++r) for (int s = 0; s < kSectors; ++s) {
-            const auto a = uint32_t(r * (kSectors + 1) + s), b = a + 1, c = a + kSectors + 1, d = c + 1;
-            if (r) soil.addTriangle(a, b, c);
-            soil.addTriangle(b, d, c);
-        }
+        const fl_arr_f32 corners = nemi_demos_ground(radius, hills, dirt, plain);
+        for (const float* c = corners.ptr; c != corners.ptr + corners.len; c += 9)
+            soil.addVertex({c[0], c[1], c[2]}, {c[3], c[4], c[5]}, render::rgbaf({c[6], c[7], c[8], 1}));
+        const fl_arr_int indices = nemi_demos_ground_indices();
+        for (const int32_t* i = indices.ptr; i != indices.ptr + indices.len; i += 3) soil.addTriangle(uint32_t(i[0]), uint32_t(i[1]), uint32_t(i[2]));
         soil_ = soil.upload(dev);
         if (preset.empty()) return; // open ground, no blades
         GrassPatch patch; patch.key = 1; patch.seed = 0x6d656164; patch.bounds = {0, 0, 400, 400};
@@ -255,19 +241,13 @@ public:
         GrassPresentationOptions options; options.windSway = true;
         grass_ = makeGrassPatchLodModel(patch, [](int64_t, int64_t) { return int32_t(0); }, quality, {}, &options);
         require(grass_ && render::uploadModel(dev, *grass_), "Grass upload failed");
-        const int n = int(std::ceil(radius / 4));
-        for (int z = -n; z < n; ++z) for (int x = -n; x < n; ++x) {
-            const float cx = float(x) * 4 + 2, cz = float(z) * 4 + 2;
-            if (std::hypot(cx, cz) > radius) continue;
-            const auto h = terraweave::detail::mix64(uint64_t(x + 64) * 131 + uint64_t(z + 64));
-            reach_.push_back(std::hypot(cx, cz));
-            places_.push_back(render::mat4::translate({cx, 0, cz}) * render::mat4::rotateY(float(h % 4) * std::numbers::pi_v<float> / 2) * render::mat4::translate({-2, 0, -2}));
+        const fl_arr_f32 tufts = nemi_demos_tufts(radius);
+        for (const float* s = tufts.ptr; s != tufts.ptr + tufts.len; s += 4) {
+            reach_.push_back(s[0]);
+            places_.push_back(render::mat4::translate({s[1], 0, s[2]}) * render::mat4::rotateY(s[3]) * render::mat4::translate({-2, 0, -2}));
         }
     }
-    float height(float x, float z) const { // a flat plot with hills behind it
-        const float far = std::clamp((std::hypot(x, z) - radius_ * 1.1f) / 90, 0.f, 1.f);
-        return hills * far * far * (3 - 2 * far) * (4 + 26 * noise(x, z, 7800, 9) + 5 * noise(x, z, 2600, 10));
-    }
+    float height(float x, float z) const { return nemi_demos_ground_height(radius_, hills, x, z); }
     // Alpha 0 of the blades: bare soil.
     void draw(Stage& stage, float4 soil, float4 blades, float4 wind, float height = 1) const {
         auto& renderer = stage.renderer;
@@ -284,13 +264,6 @@ public:
     }
 
 private:
-    float3 soilNormal(float x, float z, float d) const {
-        const float e = .5f + d * .02f;
-        return render::normalize({height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)});
-    }
-    static float noise(float x, float z, int64_t period, uint64_t salt) {
-        return float(terraweave::grassdetail::valueNoise(7, int64_t(std::floor(x * 100)), int64_t(std::floor(z * 100)), period, salt)) * .001f;
-    }
     float radius_ = 30;
     render::Mesh soil_;
     std::unique_ptr<render::Model> grass_;

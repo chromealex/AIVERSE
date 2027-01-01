@@ -1,0 +1,23 @@
+// PlanetDemoModule.h. match_setup already installed the map's PHYSIS once.
+// Only this build removes the baseline so each body's authored pull acts alone.
+use game/match_run as run
+use game/native
+use game/num
+use game/pairs
+use game/pools
+use game/process_module
+use game/process_forest as trees
+use game/rule_scripts
+use game_data as data
+
+fn install(r: run.Run,s: rule_scripts.Scripts,id: str,cfg,map_: data.Node,placed: [pools.Entity],command: int,
+	host:(fn(run.Run,trees.Runtime)->!)?) -> native.Entry! {
+	if id!=process_module.ID||r.g.nature==none||pairs.the(r.g.state).grid.surf==none {
+		fail("Planet demo requires Surface and authored PHYSIS")
+	}
+	let n = pairs.the(r.g.nature)
+	n.has_common = true
+	n.common = [num.zero(),num.zero(),num.zero(),num.of(200)]
+	process_module.install_with(r,cfg,map_,placed,host)?
+	return native.Entry {id,version:1,command,config:data.write(cfg),fields:{},valid:(a,b)=>len(b)==0}
+}

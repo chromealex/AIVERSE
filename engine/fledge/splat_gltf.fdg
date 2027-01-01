@@ -1,0 +1,748 @@
+// Scans of soft points in glTF 2.0 (KHR_gaussian_splatting): as they stand, without motion. What the extension does not allow is an error.
+use encoding
+use gltf_data
+use json
+use json_values as js
+use math
+use model_draft
+use splat_cloud
+use splat_scan
+
+const _NAME = "KHR_gaussian_splatting"
+const _JSON = 0x4E4F534A
+const _BIN = 0x004E4942
+
+struct _Buffer {
+	data: str
+	from, size: int
+	ready: bool
+}
+
+struct _File {
+	doc: json.Value
+	host: splat_scan.Host
+	inside: _Buffer? // of a .glb
+	buffers: [_Buffer]
+	most: int // points
+	small: bool // places may be whole numbers
+}
+
+// A number that is whole and not below 0.
+fn _index(v: json.Value) -> long! {
+	let n = js.number(v, -1.0)
+	if !(n>=0.0&&n<=4294967295.0&&floor(n)==n) { fail("expected a nonnegative integer") }
+	return long(n)
+}
+
+fn _offset(v: json.Value) -> long! {
+	return _or_none(v, "byteOffset")?
+}
+
+fn _or_none(v: json.Value, key: str) -> long! {
+	if !js.has_key(v, key) { return 0 }
+	return _index(v[key])?
+}
+
+fn _item(all: json.Value, i: long) -> json.Value {
+	return i<js.count(all) ? json.at(all, int(i)) : json.Value.Null
+}
+
+fn _open(file: str, ask: splat_scan.SplatAsk, host: splat_scan.Host) -> _File! {
+	let f = _File { doc: json.Value.Null, host: host, inside: none, buffers: [], most: min(ask.most, splat_cloud.MOST), small: false }
+	var text = file
+	if starts_with(file, "glTF") {
+		if len(file)<20||encoding.from_u32_le(file, 4)!=2||encoding.from_u32_le(file, 8)!=len(file) { fail("invalid GLB header") }
+		text = ""
+		var at = 12
+		while at<len(file) {
+			if len(file)-at<8 { fail("truncated GLB header") }
+			let size = encoding.from_u32_le(file, at)
+			let kind = encoding.from_u32_le(file, at+4)
+			at += 8
+			if (size&3)!=0||size>len(file)-at { fail("bad GLB chunk length") }
+			if kind==_JSON&&at==20 { text = file[at..at+int(size)] }
+			else if kind==_BIN&&f.inside==none {
+				if size>0 { f.inside = _Buffer { data: file, from: at, size: int(size), ready: true } }
+			}
+			else if kind==_JSON||kind==_BIN { fail("misplaced GLB chunk") }
+			at += int(size)
+		}
+	}
+	if text=="" { fail("missing JSON") }
+	if let doc = json.parse(text) { f.doc = doc } else e { fail("invalid JSON") }
+	if js.text(f.doc["asset"]["version"], "")!="2.0" { fail("expected asset.version 2.0") }
+	for e in json.items(f.doc["extensionsRequired"]) {
+		let name = js.text(e, "")
+		if name!=_NAME&&name!="KHR_mesh_quantization" { fail("unsupported required extension") }
+	}
+	f.small = any(json.items(f.doc["extensionsUsed"]), e => js.text(e, "")=="KHR_mesh_quantization")
+	for _ in json.items(f.doc["buffers"]) { push(f.buffers, _Buffer { data: "", from: 0, size: 0, ready: false }) }
+	return f
+}
+
+fn _hex(c: int) -> int {
+	return c>='0'&&c<='9' ? c-'0' : c>='a'&&c<='f' ? c-'a'+10 : c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+// The path of a file next to the scan and not above it.
+fn _near(uri: str) -> str! {
+	var path = ""
+	var i = 0
+	while i<len(uri) {
+		var c = uri[i]
+		if c=='%' {
+			if i+2>=len(uri) { fail("short URI escape") }
+			let a = _hex(uri[i+1])
+			let b = _hex(uri[i+2])
+			if a<0||b<0 { fail("bad URI escape") }
+			c = a*16+b
+			i += 2
+		}
+		if c<32||c==':'||c=='\\'||c=='?'||c=='#' { fail("invalid relative buffer URI") }
+		path += chr(c)
+		i++
+	}
+	if path==""||path[0]=='/'||contains("/"+path+"/", "/../") { fail("buffer URI must stay in the scan folder") }
+	return path
+}
+
+// Only buffers that a scan uses are read: other meshes of the file may need what is not there.
+fn _buffer(f: _File, i: long) -> _Buffer! {
+	if i>=len(f.buffers) { fail("buffer index out of range") }
+	let b = f.buffers[int(i)]
+	if b.ready { return b }
+	let item = json.at(f.doc["buffers"], int(i))
+	let size = _index(item["byteLength"])?
+	if js.has_key(item, "uri") {
+		let uri = js.text(item["uri"], "")
+		if uri=="" { fail("invalid buffer URI") }
+		if starts_with(uri, "data:") {
+			let comma = find(uri, ",")
+			if comma<0||!ends_with(uri[..comma], ";base64") { fail("expected a base64 buffer") }
+			if let data = encoding.from_base64(uri[comma+1..]) { b.data = data } else e { fail("invalid base64 buffer") }
+		} else {
+			if !f.host.has(_near(uri)?) { fail("cannot read external buffer") }
+			b.data = f.host.text()
+		}
+		b.size = len(b.data)
+	} else if let inside = f.inside {
+		if i!=0||size>inside.size||inside.size-size>3 { fail("missing or invalid GLB binary chunk") }
+		b.data = inside.data
+		b.from = inside.from
+		b.size = inside.size
+	} else {
+		fail("missing or invalid GLB binary chunk")
+	}
+	if size==0||size>b.size { fail("short buffer") }
+	b.size = int(size)
+	b.ready = true
+	return b
+}
+
+struct _Stream {
+	data: str
+	at, step: int // step from row to row; 0 if there are no rows
+}
+
+fn _no_stream() -> _Stream {
+	return _Stream { data: "", at: 0, step: 0 }
+}
+
+fn _stream(f: _File, ref: json.Value, count: long, width: int, may_step: bool) -> _Stream! {
+	let v = _item(f.doc["bufferViews"], _index(ref["bufferView"])?)
+	if !js.is_object(v) { fail("bufferView index out of range") }
+	if js.has_key(v["extensions"], "EXT_meshopt_compression")||js.has_key(v["extensions"], "KHR_meshopt_compression") { fail("compressed bufferView is unsupported") }
+	let b = _buffer(f, _index(v["buffer"])?)?
+	let base = _offset(v)?
+	let size = _index(v["byteLength"])?
+	let from = _offset(ref)?
+	let own = js.has_key(v, "byteStride")
+	let step = own ? (_or_none(v, "byteStride")?) : long(width)
+	if own&&(!may_step||step%4!=0||step>252||step<width) { fail("bad byteStride") }
+	if base>b.size||size>b.size-base||from>size||width>size-from||count-1>(size-from-width)/step { fail("accessor outside bufferView") }
+	return _Stream { data: b.data, at: b.from+int(base+from), step: int(step) }
+}
+
+enum _Kind { Place, Size, Turn, Cover, Colour, Order }
+
+// The numbers of an accessor: rows, and other rows for some of them.
+struct _Field {
+	width, count, bytes: int // bytes of a number
+	form: gltf_data.Form
+	parts: bool
+	all, which, others: _Stream
+	changes: int
+	rows: [int] // which rows the others stand for
+}
+
+fn _shape(k: _Kind) -> int {
+	return match k {
+		Order|Cover => 1
+		Turn => 4
+		_ => 3
+	}
+}
+
+fn _allowed(f: _File, kind: _Kind, code: long, parts: bool) -> bool {
+	let above = code==5121||code==5123
+	let signed = code==5120||code==5122
+	let float = code==5126&&!parts
+	return match kind {
+		Order => (above||code==5125)&&!parts
+		Cover => float||above&&parts
+		Size => float||above
+		Turn => float||signed&&parts
+		Place => float||f.small&&(above||signed)
+		Colour => float
+	}
+}
+
+fn _field(f: _File, ref: json.Value, kind: _Kind, most: int) -> _Field! {
+	let a = _item(f.doc["accessors"], _index(ref)?)
+	if !js.is_object(a) { fail("accessor index out of range") }
+	let count = _index(a["count"])?
+	if count==0||count>most { fail("invalid or excessive splat count") }
+	let width = _shape(kind)
+	if js.text(a["type"], "")!=(width==1 ? "SCALAR" : width==4 ? "VEC4" : "VEC3") { fail("wrong attribute shape") }
+	let code = _index(a["componentType"])?
+	let parts = js.truth(a["normalized"])
+	if js.has_key(a, "normalized")&&!parts {
+		match a["normalized"] {
+			Bool(b) => {}
+			_ => fail("invalid normalized flag")
+		}
+	}
+	if !_allowed(f, kind, code, parts) { fail("unsupported attribute component type or normalization") }
+	let form = gltf_data.form_of(int(code))
+	let bytes = gltf_data.size_of(form)
+	let out = _Field { width: width, count: int(count), bytes: bytes, form: form, parts: parts, all: _no_stream(), which: _no_stream(), others: _no_stream(), changes: 0, rows: [] }
+	if js.has_key(a, "bufferView") { out.all = _stream(f, a, count, width*bytes, kind!=_Kind.Order)? }
+	if js.has_key(a, "sparse") {
+		let some = a["sparse"]
+		let changes = _index(some["count"])?
+		if changes==0||changes>count { fail("invalid sparse count") }
+		out.changes = int(changes)
+		let small = _index(some["indices"]["componentType"])?
+		if small!=5121&&small!=5123&&small!=5125 { fail("invalid sparse index type") }
+		let form_of_row = gltf_data.form_of(int(small))
+		out.which = _stream(f, some["indices"], changes, gltf_data.size_of(form_of_row), false)?
+		out.others = _stream(f, some["values"], changes, width*bytes, false)?
+		var last = -1.0
+		for i in 0..out.changes {
+			let row = gltf_data.number_in(out.which.data, out.which.at+i*out.which.step, form_of_row, false)
+			if row>=f64(count)||row<=last { fail("bad sparse indices") }
+			last = row
+			push(out.rows, int(row))
+		}
+	}
+	if out.all.step==0&&out.changes==0 { fail("attribute has no backing data") }
+	return out
+}
+
+// Writes rows of numbers, the first to `out[to]` and each next one `step` further; 0 where the file has none. False if a number is not finite.
+fn _read(f: _Field, from: [int], count: int, out: [f32], to, step: int) -> bool {
+	let width = f.width
+	if f.form!=gltf_data.Form.F32||f.all.step==0 {
+		var good = true
+		for i in 0..count { good = _read_one(f, from[i], out, to+i*step)&&good }
+		return good
+	}
+	let data = f.all.data
+	let at = f.all.at
+	let stride = f.all.step
+	var sum: f32 = 0.0
+	if width==3 {
+		for i in 0..count {
+			let row = at+from[i]*stride
+			let first = to+i*step
+			let two = encoding.from_u64_le(data, row)
+			let x = f32(encoding.f32_from_bits(two))
+			let y = f32(encoding.f32_from_bits(two>>32))
+			let z = f32(encoding.from_f32_le(data, row+8))
+			out[first] = x
+			out[first+1] = y
+			out[first+2] = z
+			sum += x-x+(y-y)+(z-z)
+		}
+	} else {
+		for i in 0..count {
+			let row = at+from[i]*stride
+			for c in 0..width {
+				let v = f32(encoding.from_f32_le(data, row+c*4))
+				out[to+i*step+c] = v
+				sum += v-v
+			}
+		}
+	}
+	if f.changes==0 { return sum==0.0 }
+	let rows = f.rows
+	var next = 0 // the first change that is not before the row
+	var before = -1
+	for i in 0..count {
+		let row = from[i]
+		if row<before||before<0 { next = _from(f, row) }
+		before = row
+		while next<f.changes&&rows[next]<row { next += 1 }
+		if next==f.changes||rows[next]!=row { continue }
+		let other = f.others.at+next*f.others.step
+		for c in 0..width { out[to+i*step+c] = f32(encoding.from_f32_le(f.others.data, other+c*4)) }
+	}
+	sum = 0.0
+	for i in 0..count {
+		for c in 0..width { sum += out[to+i*step+c]-out[to+i*step+c] }
+	}
+	return sum==0.0
+}
+
+// The first changed row that is not before row i.
+fn _from(f: _Field, i: int) -> int {
+	let rows = f.rows
+	var low = 0
+	var high = f.changes
+	while low<high {
+		let middle = (low+high)>>1
+		if rows[middle]<i { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+// The changed row that stands for row i, -1 if there is none.
+fn _changed(f: _Field, i: int) -> int {
+	let at = _from(f, i)
+	return at<f.changes&&f.rows[at]==i ? at : -1
+}
+
+fn _read_one(f: _Field, i: int, out: [f32], to: int) -> bool {
+	let other = f.changes>0 ? _changed(f, i) : -1
+	let s = other>=0 ? f.others : f.all
+	if s.step==0 {
+		for c in 0..f.width { out[to+c] = 0.0 }
+		return true
+	}
+	let at = s.at+(other>=0 ? other : i)*s.step
+	var sum: f32 = 0.0
+	for c in 0..f.width {
+		let v = f32(gltf_data.number_in(s.data, at+c*f.bytes, f.form, f.parts))
+		out[to+c] = v
+		sum += v-v
+	}
+	return sum==0.0
+}
+
+// Nodes
+
+fn _numbers(node: json.Value, key: str, out: [f32]) -> ! {
+	if !js.has_key(node, key) { return }
+	let a = node[key]
+	if !js.is_array(a)||js.count(a)!=len(out) { fail("invalid node transform") }
+	for i in 0..len(out) {
+		out[i] = js.small(json.at(a, i), math.NAN)
+		if out[i]-out[i]!=0.0 { fail("invalid node transform component") }
+	}
+}
+
+fn _world(at: vec3, turn: vec4, size: vec3) -> mat4 {
+	let m = model_draft.placed(at, turn)
+	return mat4(m[0]*size.x, m[1]*size.y, m[2]*size.z, m[3])
+}
+
+fn _transform(node: json.Value) -> mat4! {
+	if js.has_key(node, "matrix") {
+		if js.has_key(node, "rotation")||js.has_key(node, "translation")||js.has_key(node, "scale") { fail("both node matrix and TRS") }
+		let m: [f32] = array(16, 0.0)
+		_numbers(node, "matrix", m)?
+		if m[3]!=0.0||m[7]!=0.0||m[11]!=0.0||m[15]!=1.0 { fail("node matrix must be affine") }
+		return mat4(vec4(m[0], m[1], m[2], 0.0), vec4(m[4], m[5], m[6], 0.0), vec4(m[8], m[9], m[10], 0.0), vec4(m[12], m[13], m[14], 1.0))
+	}
+	let at: [f32] = [0.0, 0.0, 0.0]
+	let size: [f32] = [1.0, 1.0, 1.0]
+	let turn: [f32] = [0.0, 0.0, 0.0, 1.0]
+	_numbers(node, "translation", at)?
+	_numbers(node, "scale", size)?
+	_numbers(node, "rotation", turn)?
+	let q = vec4(turn[0], turn[1], turn[2], turn[3])
+	if abs(dot(q, q)-1.0)>0.001 { fail("invalid node quaternion") }
+	return _world(vec3(at[0], at[1], at[2]), model_draft.unit_turn(q), vec3(size[0], size[1], size[2]))
+}
+
+value struct _Pose {
+	turn: vec4
+	size: vec3
+}
+
+fn _length(v: vec3) -> f32 {
+	return sqrt(dot(v, v))
+}
+
+fn _scaled(v: vec3, size: f32) -> vec3 {
+	return size!=0.0 ? v*(1.0/size) : v
+}
+
+fn _pose(m: mat4) -> _Pose {
+	let x = m[0].xyz
+	let y = m[1].xyz
+	let z = m[2].xyz
+	var size = vec3(_length(x), _length(y), _length(z))
+	if dot(cross(x, y), z)<0.0 { size.x = -size.x }
+	return _Pose { turn: model_draft.turn_of(_scaled(x, size.x), _scaled(y, size.y), _scaled(z, size.z)), size: size }
+}
+
+// How turned harmonics follow from those of the file: `out[to*15+from]`. Products of two harmonics are added up over 4 heights of a ball by 8
+// directions around it, which is exact for these degrees.
+fn _turned_harmonics(turn: vec4, degree: int) -> [f32] {
+	let out: [f32] = array(225, 0.0)
+	let there: [f32] = array(15, 0.0)
+	let here: [f32] = array(15, 0.0)
+	let back = vec4(-turn.x, -turn.y, -turn.z, turn.w)
+	let heights: [f32] = [-0.86113631, -0.33998104, 0.33998104, 0.86113631]
+	for z in heights {
+		let part: f32 = (abs(z)>0.5 ? 0.34785485 : 0.65214515)*0.7853981634
+		let wide = sqrt(1.0-z*z)
+		for j in 0..8 {
+			let a = f32(j)*0.7853981634
+			let c: f32 = math.cos(a)
+			let s: f32 = math.sin(a)
+			let d = vec3(wide*c, wide*s, z)
+			splat_cloud.harmonics(d, degree, there)
+			splat_cloud.harmonics(model_draft.turned(back, d), degree, here)
+			for l in 1..degree+1 {
+				for to in splat_cloud.more_of(l-1)..splat_cloud.more_of(l) {
+					for from in splat_cloud.more_of(l-1)..splat_cloud.more_of(l) { out[to*15+from] += part*there[to]*here[from] }
+				}
+			}
+		}
+	}
+	return out
+}
+
+// A turn in the plane of two axes.
+value struct _Spin {
+	c, s: f64
+}
+
+// The turn that makes the number `beside` of a symmetric matrix 0.
+fn _spin(first, beside, second: f64) -> _Spin {
+	if beside==0.0 { return _Spin { c: 1.0, s: 0.0 } }
+	let a = (second-first)/(2.0*beside)
+	let t = (a>=0.0 ? 1.0 : -1.0)/(abs(a)+sqrt(a*a+1.0))
+	let c = 1.0/sqrt(t*t+1.0)
+	return _Spin { c: c, s: t*c }
+}
+
+fn _one(r: _Spin, a, b: f64) -> f64 = r.c*a-r.s*b
+
+fn _two(r: _Spin, a, b: f64) -> f64 = r.s*a+r.c*b
+
+// The columns p and q of a matrix of 3 x 3 after a turn; m[k*3+p] is row k of column p.
+fn _columns(m: [f64], p, q: int, r: _Spin) {
+	let a = m[p]
+	let b = m[p+3]
+	let c = m[p+6]
+	let x = m[q]
+	let y = m[q+3]
+	let z = m[q+6]
+	m[p] = _one(r, a, x)
+	m[p+3] = _one(r, b, y)
+	m[p+6] = _one(r, c, z)
+	m[q] = _two(r, a, x)
+	m[q+3] = _two(r, b, y)
+	m[q+6] = _two(r, c, z)
+}
+
+// And its rows.
+fn _rows(m: [f64], p, q: int, r: _Spin) {
+	let a = m[p*3]
+	let b = m[p*3+1]
+	let c = m[p*3+2]
+	let x = m[q*3]
+	let y = m[q*3+1]
+	let z = m[q*3+2]
+	m[p*3] = _one(r, a, x)
+	m[p*3+1] = _one(r, b, y)
+	m[p*3+2] = _one(r, c, z)
+	m[q*3] = _two(r, a, x)
+	m[q*3+1] = _two(r, b, y)
+	m[q*3+2] = _two(r, c, z)
+}
+
+// The main axes of a symmetric matrix of 3 x 3, by turns that make what is beside the diagonal 0 one after another (Jacobi). `m` keeps the
+// values on its diagonal, the columns of `v` are the axes.
+fn _axes(m, v: [f64]) {
+	for i in 0..9 { v[i] = i%4==0 ? 1.0 : 0.0 }
+	for _ in 0..64 {
+		let beside = abs(m[1])+abs(m[2])+abs(m[5])
+		if beside<=1e-300||beside<=(abs(m[0])+abs(m[4])+abs(m[8]))*1e-17 { break }
+		for k in 0..3 {
+			let p = k>>1
+			let q = 2-(k==0 ? 1 : 0)
+			let r = _spin(m[p*4], m[p*3+q], m[q*4])
+			if r.s==0.0 { continue }
+			_columns(m, p, q, r)
+			_rows(m, p, q, r)
+			_columns(v, p, q, r)
+		}
+	}
+}
+
+// The turn and the sizes of a point that a node stretches unevenly.
+fn _stretched(world: mat4, turn: vec4, size: vec3, m, v: [f64]) -> _Pose {
+	let axes = world*_world(vec3(0.0), turn, size)
+	let x = axes[0]
+	let y = axes[1]
+	let z = axes[2]
+	for i in 0..3 {
+		for j in 0..3 { m[i*3+j] = f64(x[i])*f64(x[j])+f64(y[i])*f64(y[j])+f64(z[i])*f64(z[j]) }
+	}
+	_axes(m, v)
+	let to = _pose(mat4(vec4(f32(v[0]), f32(v[3]), f32(v[6]), 0.0), vec4(f32(v[1]), f32(v[4]), f32(v[7]), 0.0), vec4(f32(v[2]), f32(v[5]), f32(v[8]), 0.0), vec4(0.0, 0.0, 0.0, 1.0)))
+	return _Pose { turn: to.turn, size: vec3(f32(sqrt(max(0.0, m[0]))), f32(sqrt(max(0.0, m[4]))), f32(sqrt(max(0.0, m[8])))) }
+}
+
+// The points of a mesh at a node.
+struct _Scan {
+	world: mat4
+	pose: _Pose
+	places, turns, sizes, covers: _Field
+	order: _Field?
+	colours: [_Field]
+	degree, count: int
+}
+
+fn _attribute(f: _File, all: json.Value, name: str, kind: _Kind, count: int) -> _Field! {
+	if !js.has_key(all, name) { fail($"missing {name}") }
+	let out = _field(f, all[name], kind, count)?
+	if out.count!=count { fail("attribute count mismatch") }
+	return out
+}
+
+fn _finite(m: mat4, other: mat4) -> bool {
+	for c in 0..4 {
+		for r in 0..4 {
+			let v = m[c][r]
+			if v-v!=0.0||!(abs(v-other[c][r])<=0.0001*max(f32(1.0), abs(v))) { return false }
+		}
+	}
+	return true
+}
+
+fn _scan(f: _File, p: json.Value, world: mat4) -> _Scan! {
+	let pose = _pose(world)
+	if !(pose.size.x>0.0&&pose.size.y>0.0&&pose.size.z>0.0) { fail("singular or mirrored node") }
+	if !_finite(world, _world(world[3].xyz, pose.turn, pose.size)) { fail("non-decomposable node matrix") }
+	if !js.has_key(p, "mode")||_or_none(p, "mode")?!=0 { fail("expected POINTS mode") }
+	if js.has_key(p, "targets") { fail("morph targets on splats are unsupported") }
+	let all = p["attributes"]
+	if !js.has_key(all, "POSITION") { fail("missing POSITION") }
+	let places = _field(f, all["POSITION"], _Kind.Place, f.most)?
+	let n = places.count
+	let turns = _attribute(f, all, _NAME+":ROTATION", _Kind.Turn, n)?
+	let sizes = _attribute(f, all, _NAME+":SCALE", _Kind.Size, n)?
+	let covers = _attribute(f, all, _NAME+":OPACITY", _Kind.Cover, n)?
+	var used = 0
+	match all {
+		Obj(m) => { for name in keys(m) { if starts_with(name, _NAME+":SH_") { used++ } } }
+		_ => {}
+	}
+	if used!=1&&used!=4&&used!=9&&used!=16 { fail("incomplete or unsupported SH degree") }
+	let degree = splat_cloud.degree_of(used-1)
+	let colours: [_Field] = []
+	for l in 0..degree+1 { for i in 0..l*2+1 { push(colours, _attribute(f, all, $"{_NAME}:SH_DEGREE_{l}_COEF_{i}", _Kind.Colour, n)?) } }
+	var order: _Field? = none
+	if js.has_key(p, "indices") { order = _field(f, p["indices"], _Kind.Order, f.most)? }
+	var count = n
+	if let o = order { count = o.count }
+	return _Scan { world: world, pose: pose, places: places, turns: turns, sizes: sizes, covers: covers, order: order, colours: colours, degree: degree, count: count }
+}
+
+const _BLOCK = 256
+
+fn _put(s: _Scan, c: splat_cloud.Cloud, first: int) -> ! {
+	let keep = min(s.degree, c.degree)
+	let turn = s.pose.turn
+	let turning = keep>0&&(turn.x!=0.0||turn.y!=0.0||turn.z!=0.0)
+	let bands = turning ? _turned_harmonics(turn, keep) : []
+	let width = splat_cloud.more_of(keep)*3
+	let own = splat_cloud.more_of(c.degree)*3
+	let raw: [f32] = array(turning ? _BLOCK*width : 0, 0.0) // for each number the values of all the points
+	let sums: [f32] = array(_BLOCK, 0.0)
+	let from: [int] = array(_BLOCK, 0)
+	let places: [f32] = array(_BLOCK*3, 0.0)
+	let sizes: [f32] = array(_BLOCK*3, 0.0)
+	let turns: [f32] = array(_BLOCK*4, 0.0)
+	var start = 0
+	while start<s.count {
+		let count = min(_BLOCK, s.count-start)
+		let j = first+start
+		_which(s, start, count, from)?
+		var good = _read(s.places, from, count, places, 0, 3)&&_read(s.turns, from, count, turns, 0, 4)&&_read(s.sizes, from, count, sizes, 0, 3)
+		good = good&&_read(s.covers, from, count, c.covers, splat_cloud.cover_at(c, j), 1)&&_read(s.colours[0], from, count, c.colours, splat_cloud.colour_at(c, j), 3)
+		let rest = splat_cloud.more_at(c, j)
+		for k in 0..width/3 {
+			good = good&&_read(s.colours[k+1], from, count, c.more, rest+k*3, own)
+			if turning { for one in k*3..k*3+3 { _gather(c.more, rest+one, own, raw, one*_BLOCK, count) } }
+		}
+		if !good { fail("non-finite attribute") }
+		_stand(s, c, j, count, places, turns, sizes)?
+		if turning { _turn_harmonics(bands, keep, raw, sums, count, c.more, rest, own) }
+		start += count
+	}
+}
+
+// Which rows of the file the points have.
+fn _which(s: _Scan, start, count: int, from: [int]) -> ! {
+	if let o = s.order {
+		for i in 0..count {
+			let other = o.changes>0 ? _changed(o, start+i) : -1
+			let from_all = o.all.step>0 ? gltf_data.number_in(o.all.data, o.all.at+(start+i)*o.all.step, o.form, false) : 0.0
+			let v = other>=0 ? gltf_data.number_in(o.others.data, o.others.at+other*o.others.step, o.form, false) : from_all
+			if v>=f64(s.places.count) { fail("vertex index out of range") }
+			from[i] = int(v)
+		}
+	} else {
+		for i in 0..count { from[i] = start+i }
+	}
+}
+
+// Places, turns and sizes in the scene.
+fn _stand(s: _Scan, c: splat_cloud.Cloud, j, count: int, places, turns, sizes: [f32]) -> ! {
+	let turn = s.pose.turn
+	let size = s.pose.size
+	let world = s.world
+	let even = abs(size.x-size.y)<size.x*0.00001&&abs(size.x-size.z)<size.x*0.00001
+	let to_place = j*3
+	let to_size = splat_cloud.size_at(c, j)
+	let cover = splat_cloud.cover_at(c, j)
+	let m: [f64] = array(9, 0.0)
+	let v: [f64] = array(9, 0.0)
+	for i in 0..count {
+		let at = model_draft.point(world, vec3(places[i*3], places[i*3+1], places[i*3+2]))
+		var q = vec4(turns[i*4], turns[i*4+1], turns[i*4+2], turns[i*4+3])
+		var r = vec3(sizes[i*3], sizes[i*3+1], sizes[i*3+2])
+		let covers = c.covers[cover+i]
+		if covers<0.0||covers>1.0||r.x<0.0||r.y<0.0||r.z<0.0 { fail("opacity or scale out of range") }
+		if abs(dot(q, q)-1.0)>0.02 { fail("invalid splat quaternion") }
+		q = model_draft.unit_turn(q)
+		if even {
+			q = model_draft.turned_by(turn, q)
+			r = r*size.x
+		} else {
+			let to = _stretched(world, q, r, m, v)
+			q = to.turn
+			r = to.size
+		}
+		let sum = (at-at)+(r-r)
+		if sum.x!=0.0||sum.y!=0.0||sum.z!=0.0 { fail("node transform overflow") }
+		_set(c.places, to_place+i*3, at)
+		_set(c.sizes, to_size+i*3, r)
+		splat_cloud.set_turn(c, j+i, q)
+	}
+}
+
+fn _gather(from: [f32], at, step: int, out: [f32], to, count: int) {
+	for i in 0..count { out[to+i] = from[at+i*step] }
+}
+
+// The harmonics of a block of points: number k of point i is raw[k*_BLOCK+i], and goes to out[at+i*step+k].
+fn _turn_harmonics(bands: [f32], degree: int, raw, sums: [f32], count: int, out: [f32], at, step: int) {
+	for l in 1..degree+1 {
+		let first = l*l-1
+		let end = first+l*2+1
+		for row in first..end {
+			for one in 0..3 {
+				for i in 0..count { sums[i] = 0.0 }
+				for k in first..end { _add(sums, raw, (k*3+one)*_BLOCK, bands[row*15+k], count) }
+				let to = at+row*3+one
+				for i in 0..count { out[to+i*step] = sums[i] }
+			}
+		}
+	}
+}
+
+fn _add(sums, n: [f32], at: int, by: f32, count: int) {
+	for i in 0..count { sums[i] += by*n[at+i] }
+}
+
+fn _set(n: [f32], at: int, v: vec3) {
+	n[at] = v.x
+	n[at+1] = v.y
+	n[at+2] = v.z
+}
+
+fn read(s: splat_scan.Scan, file: str, ask: splat_scan.SplatAsk, host: splat_scan.Host) -> ! {
+	if let _ = _all(s, file, ask, host) {} else e {
+		s.cloud = none
+		fail("glTF scan: "+e)
+	}
+}
+
+struct _Walk {
+	scans: [_Scan]
+	seen: [bool]
+	space: str
+}
+
+fn _mesh(f: _File, s: splat_scan.Scan, w: _Walk, m: json.Value, world: mat4, skinned: bool) -> ! {
+	if !js.is_object(m) { fail("mesh index out of range") }
+	for p in json.items(m["primitives"]) {
+		if !js.has_key(p["extensions"], _NAME) { continue }
+		let e = p["extensions"][_NAME]
+		if skinned { fail("skinned scans are unsupported") }
+		if js.text(e["kernel"], "")!="ellipse"||js.has_key(e, "projection")&&js.text(e["projection"], "")!="perspective"||js.has_key(e, "sortingMethod")&&js.text(e["sortingMethod"], "")!="cameraDistance" {
+			fail("unsupported splat profile")
+		}
+		let space = js.text(e["colorSpace"], "")
+		if space!="srgb_rec709_display"&&space!="lin_rec709_display" { fail("unsupported color space") }
+		if w.space!=""&&w.space!=space { fail("mixed scan color spaces") }
+		w.space = space
+		let scan = _scan(f, p, world)?
+		if scan.count>f.most-s.declared { fail("combined splat count exceeds limit") }
+		s.declared += scan.count
+		s.degree = max(s.degree, scan.degree)
+		push(w.scans, scan)
+	}
+}
+
+fn _visit(f: _File, s: splat_scan.Scan, w: _Walk, i: long, parent: mat4, depth: int) -> ! {
+	if i>=len(w.seen)||w.seen[int(i)]||depth>256 { fail("invalid node hierarchy") }
+	w.seen[int(i)] = true
+	let node = json.at(f.doc["nodes"], int(i))
+	let own: mat4 = _transform(node)?
+	let world = parent*own
+	if js.has_key(node, "mesh") { _mesh(f, s, w, _item(f.doc["meshes"], _index(node["mesh"])?), world, js.has_key(node, "skin"))? }
+	for child in json.items(node["children"]) { _visit(f, s, w, _index(child)?, world, depth+1)? }
+}
+
+fn _all(s: splat_scan.Scan, file: str, ask: splat_scan.SplatAsk, host: splat_scan.Host) -> ! {
+	let f = _open(file, ask, host)?
+	let count = len(json.items(f.doc["nodes"]))
+	let w = _Walk { scans: [], seen: array(count, false), space: "" }
+	let here = model_draft.same()
+	if js.has_key(f.doc, "scenes") {
+		let scene = _item(f.doc["scenes"], _or_none(f.doc, "scene")?)
+		if !js.is_object(scene) { fail("invalid scene index") }
+		for root in json.items(scene["nodes"]) { _visit(f, s, w, _index(root)?, here, 0)? }
+	} else if count>0 {
+		let child = array(count, false)
+		for node in json.items(f.doc["nodes"]) {
+			for c in json.items(node["children"]) {
+				let i = _index(c)?
+				if i>=count { fail("invalid child node") }
+				child[int(i)] = true
+			}
+		}
+		for i in 0..count { if !child[i] { _visit(f, s, w, i, here, 0)? } }
+		if any(w.seen, x => !x) { fail("cyclic node graph") }
+	} else {
+		for m in json.items(f.doc["meshes"]) { _mesh(f, s, w, m, here, false)? }
+	}
+	if len(w.scans)==0 { fail("no KHR_gaussian_splatting primitives in scene") }
+	if w.space=="srgb_rec709_display" { push(s.warnings, "Preserving display sRGB SH coefficients. The scan renderer assumes linear colour.") }
+	if js.has_key(f.doc, "animations") { push(s.warnings, "Using the static node pose only.") }
+	let c = splat_cloud.cloud(s.declared, max(0, min(ask.degree, s.degree)))?
+	var first = 0
+	for scan in w.scans {
+		_put(scan, c, first)?
+		first += scan.count
+	}
+	s.cloud = c
+}

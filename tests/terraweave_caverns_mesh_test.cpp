@@ -1,6 +1,7 @@
 #include "engine/world/TerraWeaveCavernsVolumeSnapshot.h"
 #include <map>
 #include <cassert>
+#include <cmath>
 #include <iostream>
 using namespace nemi::terraweave::caverns;
 static void portalSurfaceWinding() {

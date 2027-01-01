@@ -106,7 +106,7 @@
     "engine/gfx/metal/MetalOrderedRuns.h",
     "engine/render/GpuLodRuns.h",
     "engine/render/GpuSceneDrawCommands.h",
-    "engine/render/GpuSceneDrawCommandsVulkan.h",
+    "engine/compute/shaders/scene_draws.fdg",
     "engine/render/GpuTwoPassOcclusion.h",
     "engine/render/ModelShaders.h",
     "engine/render/Renderer3D.cpp",
@@ -134,7 +134,7 @@
         "engine/render/GpuSceneDrawCommands.h",
         "engine/render/Renderer3DModels.cpp",
         "engine/render/ModelShaders.h",
-        "engine/render/GpuSceneDrawCommandsVulkan.h"
+        "engine/compute/shaders/scene_draws.fdg"
       ]
     },
     "architecture": {

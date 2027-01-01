@@ -1,5 +1,5 @@
 // TerraWeave grown trees, drawn by the engine: growth, three levels, pictures, sun shadows, wind and grass are engine code.
-#include "demos/shared/Stage.h"
+#include "demos/shared/ShapeView.h"
 #include "engine/render/TerraWeaveGrownTreeModel.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 
@@ -35,16 +35,9 @@ TreeProfile profile() {
     p.trunkRadiusCm = f.trunkRadiusCm; p.grownForm = uint32_t(state.species + 1);
     return p;
 }
-// Linear colours of the leaf in spring, summer and autumn.
 float4 leafColour() {
-    using C = std::array<float3, 3>;
-    static const std::map<std::string_view, C> all{
-        {"oak", {{{.20f, .30f, .05f}, {.085f, .165f, .030f}, {.42f, .17f, .035f}}}}, {"birch", {{{.24f, .34f, .06f}, {.13f, .22f, .040f}, {.62f, .38f, .04f}}}},
-        {"shrub", {{{.20f, .30f, .06f}, {.10f, .18f, .035f}, {.45f, .12f, .05f}}}}, {"spruce", {{{.07f, .14f, .045f}, {.040f, .095f, .036f}, {.040f, .095f, .036f}}}},
-        {"pine", {{{.09f, .17f, .055f}, {.065f, .13f, .048f}, {.065f, .13f, .048f}}}}, {"acacia", {{{.17f, .25f, .06f}, {.115f, .18f, .045f}, {.24f, .21f, .06f}}}}};
-    const auto c = all.at(species().leaf)[size_t(std::min(state.season, int(Autumn)))];
-    const auto part = [](float v) { return std::min(1.f, v / .36f); }; // the pictures have a mean linear brightness of 0.36
-    return {part(c.x), part(c.y), part(c.z), 1};
+    const auto leaf = species().leaf;
+    return demo::four(nemi_demos_leaf({leaf.data(), int64_t(leaf.size())}, state.season));
 }
 void frameTree() {
     const auto p = profile();
@@ -109,20 +102,17 @@ void frame(gfx::Device&, double) {
     // -1: the renderer chooses by the size on the screen, as in a game.
     model.nodes[0].mesh = std::max(0, state.level);
     model.meshes[0].lods = state.level < 0 ? levels : decltype(levels){};
-    const float4 soil[]{{.95f, 1.12f, .80f, 1}, {.86f, .98f, .80f, 1}, {1.30f, 1.02f, .85f, 1}, {1.20f, 1.05f, 1.15f, 1}};
-    const float4 blades[]{{.95f, 1.12f, .85f, 1}, {.86f, .95f, .80f, 1}, {1.60f, .95f, .75f, 1}, {1.75f, 1.02f, 1.30f, 1}};
+    const auto ground = demo::fours(nemi_demos_season_ground(state.season));
     const float wind = state.wind / 100;
-    meadow.draw(stage, soil[state.season], blades[state.season], stage.wind(wind, .12f));
+    meadow.draw(stage, ground[0], ground[1], stage.wind(wind, .12f));
     render::ModelDraw d; d.model = &model; d.persistentId = 1;
     if (!leafless()) { d.materials = &materials; d.useVertexParameters = true; d.vertexParameters = stage.wind(wind, .5f); d.maxVertexOffsetMetres = 1; }
     stage.renderer.drawModel(d);
     // The same tree far away: the size on the screen selects its cheap levels.
-    for (int i = 0; i < (stage.economy > 2 ? 0 : 46); ++i) {
-        const auto h = terraweave::detail::mix64(uint64_t(i) + 77);
-        const float a = (float(i) + float(h % 100) * .01f) * 2.3999f, r = 62 + 70 * float(i) / 46 + float(h >> 20 & 15);
-        d.persistentId = uint64_t(i) + 2; d.flags = render::kDrawNoCastShadow;
-        const float x = std::cos(a) * r, z = std::sin(a) * r;
-        d.world = render::mat4::translate({x, meadow.height(x, z), z}) * render::mat4::rotateY(float(h >> 8 & 63) * .1f) * render::mat4::scale({1, .8f + .006f * float(h >> 16 & 63), 1});
+    static const auto wood = demo::fours(nemi_demos_wood(46));
+    if (stage.economy <= 2) for (const float4& w : wood) {
+        ++d.persistentId; d.flags = render::kDrawNoCastShadow;
+        d.world = render::mat4::translate({w.x, meadow.height(w.x, w.y), w.y}) * render::mat4::rotateY(w.z) * render::mat4::scale({1, w.w, 1});
         stage.renderer.drawModel(d);
     }
 #ifdef __EMSCRIPTEN__

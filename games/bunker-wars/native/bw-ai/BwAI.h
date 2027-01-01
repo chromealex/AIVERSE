@@ -20,15 +20,15 @@ namespace nemi::game {
 enum class BwAlgo : uint8_t { None, Ashley, Bishop, AI6 };
 enum class BwRole : uint8_t { Other, House, Tower, Smithy };     // BW PointInfo.Type of a garrison structure
 enum class BwMode : uint8_t { Standard, Domination, KingOfTheHill };
-enum class BwCmp : uint8_t { Less, LessOrEqual, Equal, GreaterOrEqual, Greater, NotEqual };
+enum class BwCmp : int32_t { Less, LessOrEqual, Equal, GreaterOrEqual, Greater, NotEqual };
 
 // Piecewise linear curve (BW AnimationCurve of pointRankFactorAdjustments), keys sorted by time.
 struct BwCurve { std::vector<std::pair<Real, Real>> keys; Real eval(Real t) const; };
 
-struct BwDefeatCheck {   // AI6DefeatConditions.IDefeatCondition
-    enum Kind : uint8_t { Points, Units, Morale, Time } kind = Points;
+struct BwDefeatCheck {   // AI6DefeatConditions.IDefeatCondition; BwCheck of fledge/script.fdg
+    enum Kind : int32_t { Points, Units, Morale, Time } kind = Points;
     BwCmp cmp = BwCmp::Less;
-    int delta = 0;       // botPercentDelta / botPointsDelta / seconds
+    int32_t delta = 0;       // botPercentDelta / botPointsDelta / seconds
 };
 struct BwDefeat { Real timeToCheck = Real::fromInt(10); int chance = 0; std::vector<BwDefeatCheck> checks; };
 
@@ -97,7 +97,7 @@ struct BwDebut {
     int complexity = 0, slot = 0;              // 0: any
     BwMode mode = BwMode::Standard; bool anyMode = true;
     struct Act { uint32_t tick = 0; uint8_t kind = 0; int from = -1, to = -1, count = 0; uint16_t type = 0; int ability = -1; Vec3 point{}; };  // kind 0 send, 1 upgrade, 2 skill
-    struct State { uint32_t tick = 0; int point = 0; uint16_t type = 0; };   // expected type of an own point
+    struct State { int32_t tick = 0, point = 0, type = 0; };   // expected type of an own point: BwLook of fledge/script.fdg
     std::vector<Act> actions;
     std::vector<State> states;
 };
@@ -111,6 +111,19 @@ struct BwTrigger {
     struct Element { bool all = true; std::vector<Cond> conds; std::vector<Action> actions; };
     struct Group { std::string name; bool enabled = true; std::vector<Element> elements; };
     std::vector<Group> groups;
+    // The same as fledge/script.fdg wants it (BwElement, BwWhen, BwDeed, BwSwitch), made by flatten()
+    struct ElementRow { int32_t group, all, when, deeds; };
+    struct WhenRow { Real value, progress; int32_t kind, name, compare, point, from, to, least, outside, who, spare; };
+    struct DeedRow { Real value; int32_t kind, name; };
+    struct SwitchRow { int32_t deed, group, on; };
+    std::vector<ElementRow> elementRows;
+    std::vector<WhenRow> whenRows;
+    std::vector<DeedRow> deedRows;
+    std::vector<SwitchRow> switchRows;
+    std::vector<std::string> names;                              // of timers and values
+    std::vector<std::pair<int, int>> deedOf;                     // deed row -> element row, action of it
+    void flatten();
+    const Action& action(int deed) const;
 };
 
 struct BwAIConfig {
@@ -178,9 +191,12 @@ struct BwRoutes {
     std::vector<Real> geo;                                     // n*n line 0 length (Route.GetLength)
     std::vector<std::vector<Real>> laneCum;                    // per GameState lane: cumulative length along its points
     size_t lanesCount = 0;
-    std::vector<std::vector<Vec3>> poly;                        // n*n (built on demand)
-    std::vector<int32_t> cover;                                 // n*n*n coverage of tower k on route i-j (raw/64, -1 unknown)
-    std::vector<int> roadsInRange;                              // per tower point, -1 unknown
+    std::vector<int32_t> at;                                    // n*n+1: where the corners of the route i-j (i < j) begin
+    struct Corner { Real x{}, z{}; };
+    std::vector<Corner> corners;
+    std::vector<Real> ranges;                                   // of each tower, for which the next two hold
+    std::vector<int32_t> cover;                                 // n*n*n coverage of tower k on route i-j in 1/65536, -1: not known yet
+    std::vector<int32_t> roadsInRange;                          // per tower point, -1: not known yet
 };
 
 // Registered as the computer controller "bw" (rules ai.controller "bw", settings ai.bw + map "ai").
@@ -216,15 +232,16 @@ struct BwAI {
     std::vector<MoveTask> moveTasks_;
     uint32_t lastGroupId_ = 0;                                     // OnGroupStarted: groups above this id are new
     // AI6MapState (refreshed when the bot thinks; skills read it in between)
-    struct PS {
-        int total = 0, attackers = 0, defenders = 0, firstEnemy = -1;
-        std::vector<int> byPlayer, byTeam;
+    struct PS {   // BwState of fledge/ranks.fdg
         Real available{}, attackOnWay{}, defenseOnWay{}, attack{}, defense{};
-        Real minTimeAttack{}, minTimeDefense{}, lastTimeAttack{}, lastTimeDefense{};
+        int32_t total = 0, attackers = 0, defenders = 0, firstEnemy = -1;
         Real protection() const { return defense + defenseOnWay; }
         Real fullDefense() const { return protection() - attackOnWay; }
     };
+    struct PSTimes { Real minTimeAttack{}, minTimeDefense{}, lastTimeAttack{}, lastTimeDefense{}; };   // BwTimes there
     std::vector<PS> ms_;
+    std::vector<PSTimes> msTimes_;
+    std::vector<int32_t> msUnits_;                                // units on their way, by point and slot
     int ownPoints_ = 0;
     // debut / triggers
     int debut_ = -1; bool debutPlaying_ = false; uint32_t debutCursor_ = 0;
@@ -244,16 +261,15 @@ struct BwAI {
     struct Task { uint8_t type = 0; Entity target; std::vector<TaskSrc> src; };   // 0 attack, 1 defense
     std::vector<Task> tasks_;
     int bAttacks_ = 0;                                            // myAttacksCount
-    struct BPoint {                                               // AIBishop.PointData (scan result, not saved: rescanned)
-        int point = -1; Real nearest{}, incomeDamage{}, incomeDefense{}, attackValue{}, potByMe{}, potDefense{}, potDamage{}, real{};
-        Real danger{}, timeToAttack{}, timeToDefence{}, waveDuration{}, myAttack{}, potDamageT{}, potDefenseT{}, minTimeEnemies{}, minTimeAllies{};
-        Real avgLenEnemies{}; int reserved = 0, incomeDefenseCount = 0;
-        Real protection{}; Real fullDefense() const { return incomeDefense + protection - incomeDamage; }
+    // The last look of Bishop at the map, not saved (BwScan, BwOutlook of fledge/bishop.fdg): a row for each point that is not ignored
+    struct Scan {
+        Real incomeDamage{}, incomeDefense{}, nearDefense{}, nearDamage{}, units{}, protection{}, attacked{}, wave{};
+        Real fullDefense() const { return incomeDefense + protection - incomeDamage; }
     };
-    std::vector<BPoint> bScanData_;
-    std::vector<std::vector<int>> bClusters_;
-    std::vector<int> bMine_;
-    Real bMaxRoute_{};
+    struct Outlook { Real damage{}, defense{}, enemies{}, allies{}; int32_t point = -1, attacked = 0, own = 0, spare = 0; };
+    std::vector<Scan> bScans_;
+    std::vector<Outlook> bOutlook_;
+    std::vector<int32_t> bReserved_, bClusters_;                  // units of tasks; clusters: how many, then which rows
     // derived (not saved)
     BwRoutes routes_;
 };

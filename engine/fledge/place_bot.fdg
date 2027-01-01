@@ -1,0 +1,107 @@
+// A player without a person, for loads and tests of a place server (apps/place/PlaceSim.h): walks to a body, pushes it, jumps, runs,
+// now and then asks for a box; or walks from point to point.
+use math
+use random
+
+value struct PlaceBot {
+	state: u64
+	step: u64
+	ticks: u64
+	aim_at: u64
+	spawn_at: u64
+	yaw: f32
+	wander: f32
+	run: bool
+}
+
+value struct PlaceBotView {
+	at: vec3
+	goal: vec3
+	has_goal: bool
+	walks: bool // the goal is a point of its way
+	push: bool
+	jump: bool
+	spawn: bool
+}
+
+value struct PlaceBotMove {
+	yaw: f32
+	run: bool
+	jump: bool
+	push: bool
+	spawn: bool
+	reached: bool
+}
+
+fn _chance(b: PlaceBot) -> random.Pcg = random.Pcg { state: b.state, step: b.step }
+
+fn _keep(bot: [PlaceBot], g: random.Pcg) {
+	bot[0].state = g.state
+	bot[0].step = g.step
+}
+
+fn _between(g: random.Pcg, low, high: f32) -> f32 = low+(high-low)*(f32(random.draw(g)>>8)/16777216.0)
+
+fn start(bot: [PlaceBot]) {
+	let g = _chance(bot[0])
+	bot[0].yaw = _between(g, -3.14, 3.14)
+	bot[0].spawn_at = u64(300+random.draw(g)%600)
+	_keep(bot, g)
+}
+
+// The next tick, on ground that turned by `turn`. True: it wants another body to go to; `there`: the one it had is still there.
+fn tick(bot: [PlaceBot], turn: f32, there: bool) -> bool {
+	let now = bot[0].ticks+1
+	bot[0].ticks = now
+	bot[0].yaw = bot[0].yaw+turn
+	return now>=bot[0].aim_at||!there
+}
+
+// Which of so many bodies it goes to, or -1.
+fn choose(bot: [PlaceBot], bodies: int) -> int {
+	let g = _chance(bot[0])
+	let one = bodies>0 ? int(random.draw(g)%long(bodies)) : -1
+	bot[0].aim_at = bot[0].ticks+u64(240+random.draw(g)%360)
+	bot[0].run = random.draw(g)%3==0
+	_keep(bot, g)
+	return one
+}
+
+fn _wrap(angle: f32) -> f32 {
+	var a = angle
+	while a>3.1415927 { a -= 6.2831855 }
+	while a<-3.1415927 { a += 6.2831855 }
+	return a
+}
+
+fn think(bot: [PlaceBot], v: PlaceBotView) -> PlaceBotMove {
+	var b = bot[0]
+	let g = _chance(b)
+	var m = PlaceBotMove { yaw: b.yaw, run: false, jump: false, push: false, spawn: false, reached: false }
+	let dx = v.goal.x-v.at.x
+	let dz = v.goal.z-v.at.z
+	let square = dx*dx+dz*dz
+	var want = v.has_goal ? math.atan2f(-dx, -dz) : b.yaw
+	if v.walks {
+		m.reached = square<0.25
+	} else {
+		if !v.has_goal {
+			b.wander = b.wander+_between(g, -0.05, 0.05)
+			want = b.yaw+b.wander*0.1
+		}
+		let close = v.has_goal&&square<6.25
+		m.run = b.run
+		m.push = v.push&&close&&b.ticks%20==0
+		m.jump = v.jump&&(b.ticks%150==0||close&&b.ticks%90==45)
+		if v.spawn&&b.ticks>=b.spawn_at {
+			m.spawn = true
+			b.spawn_at = b.ticks+u64(600+random.draw(g)%600)
+		}
+	}
+	// no faster than a mouse turns
+	b.yaw = _wrap(b.yaw+math.clamp(_wrap(want-b.yaw), -0.08, 0.08))
+	m.yaw = b.yaw
+	bot[0] = b
+	_keep(bot, g)
+	return m
+}

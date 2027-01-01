@@ -1,0 +1,105 @@
+use game/num
+use game/project_tables as conv
+use game/tables
+use game/twin_tick as vm
+use hashes
+
+// tests/fledge/compare/old_sums/project_tables.cpp builds the same Lua
+// values in Script.cpp. Check the full strict/lenient archives and paths.
+fn hook() -> vm.Hook! = vm.prepare_all({},{})?
+
+fn mixed(h:vm.Hook) -> vm.Value! {
+	let z=vm._list([1,2,3],0,false)
+	vm._put(h,z,vm._text("mark"),vm._text("tag"))?
+	let a=vm._record(h,{"x":vm._fx(num.ratio(-1,2)),"z":z,"deleted":vm._number(9)})
+	vm._put(h,a,vm._text("deleted"),vm._nil())?
+	vm._put(h,a,vm._bool(true),vm._bool(false))?
+	vm._put(h,a,vm._bool(false),vm._bool(true))?
+	vm._put(h,a,vm._number(-2),vm._number(17))?
+	vm._put(h,a,vm._number(8),vm._text("s\0x"))?
+	return vm._record(h,{"a\0b":a,"n":vm._number(0)})
+}
+
+test "callback tables retain all Lua key categories and fx through the state archive" {
+	let h=hook()?
+	let v=mixed(h)?
+	let t=tables.table()
+	tables.put(t,"old",tables.Whole(1))
+	assert conv.store(h,v,t)?==""
+	let bytes=tables.bytes(tables.Group(t))
+	assert len(bytes)==209
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,bytes)==7197855555933334466 }
+	let blob=tables.strict_bytes(conv.strict(h,v)?)?
+	h.records=[]
+	h.budget=3
+	let copy=conv.load(h,t)?
+	assert h.budget==3
+	assert tables.strict_bytes(conv.strict(h,copy)?)?==blob
+	let a=vm._index(h,copy,vm._text("a\0b"))?
+	assert vm._index(h,a,vm._text("x"))?.n==vm._fx(num.ratio(-1,2)).n
+	assert vm._index(h,a,vm._number(8))?.text=="s\0x"
+	assert vm._index(h,a,vm._bool(false))?.n==1
+	assert conv.value(h,tables.Nothing)?.kind==vm.NIL
+}
+
+fn omission(h:vm.Hook,v:vm.Value,path:str,size:int,sum:u64) -> bool! {
+	let t=tables.table()
+	if conv.store(h,v,t)?!=path { return false }
+	let bytes=tables.bytes(tables.Group(t))
+	if len(bytes)!=size||hashes.fnv64_bytes(hashes.FNV64,bytes)!=sum { return false }
+	let copy=conv.load(h,t)?
+	if tables.strict_bytes(conv.strict(h,copy)?)?!=tables.strict_bytes(tables.Group(t))? { return false }
+	return match conv.strict(h,v) { ok(_) => false, err(message) => message==path }
+}
+
+test "callback state keeps valid siblings while game.after rejects the first sorted omission" {
+	let h=hook()?
+	let f=vm.Value {kind:vm.FUNCTION,n:-3,text:"",items:none}
+	let bad=vm._record(h,{"z":f})
+	let a=vm._record(h,{})
+	let b=vm._record(h,{})
+	vm._put(h,a,vm._number(3),vm._record(h,{"bad":f}))?
+	vm._put(h,b,vm._number(1),vm._record(h,{"ok":vm._number(-7)}))?
+	vm._put(h,bad,vm._bool(true),a)?
+	vm._put(h,bad,vm._bool(false),b)?
+	assert omission(h,bad,"[true][3][\"bad\"]: function",85,7975617680391055307)?
+}
+
+test "callback state truncates a self edge at Script.cpp depth and diagnoses its full path" {
+	let h=hook()?
+	let v=vm._record(h,{"k":vm._number(42)})
+	vm._put(h,v,vm._text("self"),v)?
+	assert omission(h,v,join(array(33,"[\"self\"]"),"")+": a table nested deeper than 32 levels (cycle?)",1340,60893987424107623)?
+}
+
+test "callback conversion rolls back record allocation and keeps prior state on hard errors" {
+	let h=hook()?
+	let old=vm._record(h,{})
+	let t=tables.table()
+	tables.put(t,"self",tables.Group(t))
+	h.budget=7
+	let load_failed = match conv.load(h,t) { ok(_) => false, err(e) => e=="entity data nested too deeply" }
+	assert load_failed
+	assert h.budget==7&&len(h.records)==1
+	h.records=[]
+	let stale = match conv.store(h,old,t) { ok(_) => false, err(e) => e=="invalid project table" }
+	assert stale
+	let wrong = match conv.store(h,vm._nil(),t) { ok(_) => false, err(e) => e=="table expected" }
+	assert wrong
+	let nil_failed = match conv.strict(h,vm._nil()) { ok(_) => false, err(e) => e=="nil" }
+	assert nil_failed
+	assert tables.size(t)==1
+}
+
+test "restoring state retains the root but separates aliases in the previous tree" {
+	let h=hook()?
+	let t=tables.table()
+	let old=tables.table()
+	tables.put(t,"x",tables.Group(old))
+	tables.put(t,"y",tables.Group(old))
+	let v=vm._record(h,{"x":vm._record(h,{"v":vm._number(1)}),"y":vm._record(h,{"v":vm._number(2)})})
+	let root=t
+	assert conv.store(h,v,t)?==""
+	assert tables.strict_bytes(tables.Group(root))?==tables.strict_bytes(conv.strict(h,v)?)?
+	assert tables.size(old)==0
+}

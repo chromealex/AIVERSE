@@ -1,0 +1,90 @@
+// Which models a map needs before its first picture, which may come later and in which order (apps/client/ClientLoading.cpp).
+// A kind of thing in the rules: how far it reaches around its middle, whether its models are there.
+value struct LoadKind {
+	reach: f32
+	loaded: bool
+}
+
+value struct LoadThing {
+	x, z: f32
+	kind: int
+}
+
+const MARGIN: f32 = 12.0 // the first ring is wider than what the camera shows
+
+const LEAST: f32 = 8.0
+
+const MOST: f32 = 3.4028235e38 // nothing of that kind stands on the map
+
+fn _long(x, z: f32) -> f32 = f32(sqrt(f64(x)*f64(x)+f64(z)*f64(z)))
+
+fn reach(streaming, wide, high: f32) -> f32 = max(max(LEAST, streaming), 0.5*_long(wide, high))
+
+fn far(x, z, reach: f32) -> f32 = max(0.0, _long(x, z)-reach)
+
+fn ring(first, seen: f32) -> f32 = max(first, seen+MARGIN)
+
+// Bits of a kind.
+const NEAR = 1 // must be there before the map shows
+const PRESENT = 2
+const FIRST = 4 // in the first picture
+
+// `at` is where the camera looks; without a ring (first<=0) and on planets everything is near.
+fn marks(things: [LoadThing], kinds: [LoadKind], at: vec2, first, seen: f32, planet: bool, out: [int]) {
+	let wide = ring(first, seen)
+	for t in things {
+		if t.kind<0||t.kind>=len(kinds) { continue }
+		var bits = out[t.kind]|PRESENT
+		if planet||first<=0.0 { bits |= NEAR }
+		if planet { bits |= FIRST }
+		if bits&(NEAR|FIRST)!=NEAR|FIRST {
+			let away = far(t.x-at.x, t.z-at.y, kinds[t.kind].reach)
+			if away<=wide { bits |= NEAR }
+			if away<=seen { bits |= FIRST }
+		}
+		out[t.kind] = bits
+	}
+}
+
+// What to do with each kind.
+const NOTHING = 0
+const LOAD = 1
+const LATER = 2
+const WARM = 3 // its models are there, their programs may not be
+
+fn tasks(marks: [int], kinds: [LoadKind], first: f32, planet, warm: bool, out: [int]) {
+	for i in 0..len(marks) {
+		out[i] = NOTHING
+		if marks[i]&PRESENT==0 { continue }
+		let needed = first<=0.0||planet||marks[i]&NEAR!=0
+		if !kinds[i].loaded { out[i] = needed ? LOAD : LATER } else if needed&&warm { out[i] = WARM }
+	}
+}
+
+// The first of the kinds in `waiting` whose nearest thing is nearest to the camera, as its place there; -1 without any.
+fn nearest(things: [LoadThing], kinds: [LoadKind], at: vec2, waiting: [int]) -> int {
+	let away = array(len(kinds), MOST)
+	for t in things {
+		if t.kind<0||t.kind>=len(kinds) { continue }
+		away[t.kind] = min(away[t.kind], far(t.x-at.x, t.z-at.y, kinds[t.kind].reach))
+	}
+	var best = -1
+	for i in 0..len(waiting) { if best<0||away[waiting[i]]<away[waiting[best]] { best = i } }
+	return best
+}
+
+const ALL = 0
+const VISIBLE = 1
+const AFTER_FIRST_FRAME = 2
+
+// When shader programs are made ready; `other` for a word that is none of these.
+fn warmup(word: str, other: int) -> int {
+	let mode = word=="all" ? ALL : word=="visible" ? VISIBLE : word=="after-first-frame" ? AFTER_FIRST_FRAME : other
+	return mode==VISIBLE||mode==AFTER_FIRST_FRAME ? mode : ALL
+}
+
+// Models are nine tenths of the way, shader programs the rest.
+fn progress(done, part: f32, all: int, ready: bool) -> f32 {
+	let models: f32 = all<=0 ? 1.0 : (done+part)/f32(all)
+	return 0.9*min(1.0, models)+(ready ? 0.1 : 0.0)
+}

@@ -19,8 +19,8 @@ class SceneToolsContract(unittest.TestCase):
         self.assertIn("selectedAxesValid_=true",loop[:skip])
         for method in ("transformGizmoHit", "beginTransformDrag", "drawTransformGizmo"):
             body=scene.split("StudioScene::"+method+"(",1)[1].split("\n}",1)[0]
-            self.assertIn("handleAxes(axes)",body)
-        self.assertIn("drag_.moveOffset=drag_.dir*delta",scene)
+            self.assertIn("handleSet()",body)
+        self.assertIn("std::copy(selectedAxes_,selectedAxes_+3,set.axes)",scene)
         bar=read("apps/studio-web/src/components/SceneToolbar.tsx")
         self.assertIn("state.local||state.tool==='scale'",bar)
 

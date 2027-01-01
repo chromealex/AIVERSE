@@ -1,0 +1,907 @@
+// A walk that repeats, for the joints of any model, from a captured one (engine/render/BvhWalkCycle.h tells what each step is for).
+// GPU-TWIN: exempt (runs once when a motion is loaded)
+use math
+use model_draft
+use motion_capture
+use pose
+use vector
+
+const _DEGREES: f32 = 57.29578
+const _RADIANS: f32 = 0.017453292
+const _FAR: f32 = 1e30
+
+// A bone of the model and the joint that moves it; -1: none. A bone points at another one, and may have a left and a right side.
+value struct StrideBone {
+	source, target, source_aim, target_aim, source_left, source_right, target_left, target_right: int
+}
+
+value struct StrideLeg {
+	hip, knee, ankle, ball: int
+	source_ankle, source_ball: int
+}
+
+value struct StrideWish {
+	shortest, longest: f32 // seconds of one cycle: two steps
+	cycles: int
+	holds, toes, heels: bool // feet that stand stay where they are; toes too after the heel; heels stay out of the ground
+	blend: f32 // seconds
+	trunk_base, trunk_top, neck_base, head: int
+	lean, gaze: f32 // degrees
+	still_speed: f32 // lengths of a leg in a second
+	window: f32 // seconds
+	full_at: f32
+}
+
+// What was found, and how to read the numbers that come with it.
+value struct StrideFound {
+	first, last: int // frames
+	bones, blended, channels: int
+	stride, speed, length, mismatch, slide: f32
+	lean, gaze, gaze_low, gaze_high: f32 // degrees
+	left_toe, right_toe: int // nodes, or -1
+	left_toe_at, right_toe_at: vec3
+	left_toe_known, right_toe_known: bool
+}
+
+// The model, and what is asked for.
+struct Stride {
+	bind: [pose.Row]
+	parents, order: [int]
+	low, high: vec3
+	root, pelvis: int
+	bones: [StrideBone]
+	legs: [StrideLeg]
+	level: [int] // bones that lose their mean turn
+	wish: StrideWish
+}
+
+fn back(q: vec4) -> vec4 {
+	return vec4(-q.x, -q.y, -q.z, q.w)
+}
+
+fn times(a, b: vec4) -> vec4 {
+	return vector.quat_mul(a, b)
+}
+
+fn unit(q: vec4) -> vec4 {
+	return model_draft.unit_turn(q)
+}
+
+fn size_of(v: vec3) -> f32 {
+	return sqrt(dot(v, v))
+}
+
+fn flat(v: vec3) -> vec3 {
+	return vec3(v.x, 0.0, v.z)
+}
+
+fn limited(v, low, high: f32) -> f32 {
+	return min(max(v, low), high)
+}
+
+fn _arc(a, b: vec3) -> vec4 {
+	let from = pose.direction(a)
+	let to = pose.direction(b)
+	let along = limited(dot(from, to), -1.0, 1.0)
+	if along>0.999999 { return model_draft.no_turn() }
+	var axis = cross(from, to)
+	if size_of(axis)<0.000001 { axis = abs(from.x)<0.9 ? cross(from, vec3(1.0, 0.0, 0.0)) : cross(from, vec3(0.0, 1.0, 0.0)) }
+	return pose.around(axis, math.acos(along))
+}
+
+// The turn that brings p to p2 and s as near to s2 as it can then come.
+fn _both(p, s, p2, s2: vec3) -> vec4 {
+	let first = _arc(p, p2)
+	let to = pose.direction(p2)
+	var a = model_draft.turned(first, s)
+	a = a-to*dot(a, to)
+	var b = s2-to*dot(s2, to)
+	if size_of(a)<0.000001||size_of(b)<0.000001 { return first }
+	a = pose.direction(a)
+	b = pose.direction(b)
+	return unit(times(pose.around(to, math.atan2(dot(cross(a, b), to), dot(a, b))), first))
+}
+
+// The turn about the vertical from one direction to another.
+fn _yaw(a, b: vec3) -> vec4 {
+	var from = flat(a)
+	var to = flat(b)
+	if size_of(from)<0.000001||size_of(to)<0.000001 { return model_draft.no_turn() }
+	from = pose.direction(from)
+	to = pose.direction(to)
+	return pose.around(vec3(0.0, 1.0, 0.0), math.atan2(from.z*to.x-from.x*to.z, dot(from, to)))
+}
+
+fn _ahead(left, right: vec3) -> vec3 {
+	let f = flat(cross(left-right, vec3(0.0, 1.0, 0.0)))
+	return size_of(f)>0.000001 ? pose.direction(f) : vec3(0.0, 0.0, 1.0)
+}
+
+fn _angle(a, b: vec4) -> f32 {
+	return 2.0*math.acos(limited(abs(dot(a, b)), 0.0, 1.0))
+}
+
+const _MOST: f32 = 1000000000.0
+
+fn whole(v: f32) -> int {
+	return int(limited(math.round(v), -_MOST, _MOST))
+}
+
+// All frames of a capture.
+struct _Source {
+	joints: int
+	turns: [vec4]
+	places: [vec3]
+	count: int
+}
+
+fn _all(c: motion_capture.Capture) -> _Source {
+	let n = len(c.parents)
+	let count = len(c.numbers)/max(c.width, 1)
+	let s = _Source { joints: n, turns: array(n*count, vec4(0.0)), places: array(n*count, vec3(0.0)), count: count }
+	for f in 0..count { motion_capture.pose_at(c, f, s.turns, s.places, f*n) }
+	return s
+}
+
+fn _at(s: _Source, frame, joint: int) -> vec3 {
+	return s.places[frame*s.joints+joint]
+}
+
+struct _Pair {
+	cost: f32
+	first, last: int
+}
+
+// What the search compares: the joints relative to the ones above them, frame after frame, and the path of the hip.
+struct _Search {
+	turns: [vec4]
+	joints: int
+	hips: [vec3]
+	weight: f32
+	start: int
+}
+
+// The two most similar frames that are `shortest` to `longest` frames apart, of which the later is at least `way` away.
+fn _repeats(s: _Search, shortest, longest: int, way: f32) -> _Pair {
+	let best = _Pair { cost: _FAR, first: -1, last: -1 }
+	let end = len(s.hips)-1
+	for a in s.start..end+1-shortest {
+		let rise = s.hips[a+1].y-s.hips[a-1].y
+		for b in a+shortest..min(end, a+longest)+1 {
+			if size_of(flat(s.hips[b]-s.hips[a]))<way { continue }
+			var cost: f32 = 0.0
+			for j in 0..s.joints {
+				cost += _angle(s.turns[a*s.joints+j], s.turns[b*s.joints+j])
+				if cost>=best.cost { break }
+			}
+			if cost>=best.cost { continue }
+			cost += abs(s.hips[a].y-s.hips[b].y)*s.weight
+			cost += abs(rise-(s.hips[min(b+1, end)].y-s.hips[b-1].y))*s.weight*4.0
+			if cost<best.cost {
+				best.cost = cost
+				best.first = a
+				best.last = b
+			}
+		}
+	}
+	return best
+}
+
+// The work on one walk: `turns` of all nodes relative to their parents, key after key.
+struct _Work {
+	s: Stride
+	nodes, keys: int // the last key is the first one again
+	turns: [vec4]
+	map: [int] // of each node its bone, or -1
+	ahead: vec3
+	bind_turns: [vec4]
+}
+
+fn _own(w: _Work, key, node: int) -> vec4 {
+	return w.turns[key*w.nodes+node]
+}
+
+fn _set(w: _Work, key, node: int, turn: vec4) {
+	w.turns[key*w.nodes+node] = turn
+}
+
+// The turns of all nodes in the model at a key.
+fn _whole_turns(w: _Work, key: int, to: [vec4], at: int) {
+	for n in w.s.order {
+		let up = w.s.parents[n]
+		to[at+n] = unit(times(up<0 ? model_draft.no_turn() : to[at+up], _own(w, key, n)))
+	}
+}
+
+fn _valid(s: Stride, node: int) -> bool {
+	return node>=0&&node<len(s.bind)
+}
+
+fn _mapped(w: _Work, node: int) -> bool {
+	return _valid(w.s, node)&&w.map[node]>=0
+}
+
+// Takes the mean turn of a bone away. What hangs on it keeps its turn in the model.
+fn _without_mean(w: _Work, bone: int) {
+	let all = array(w.keys*w.nodes, vec4(0.0))
+	for k in 0..w.keys { _whole_turns(w, k, all, k*w.nodes) }
+	let bind = w.s.bind[bone].turn
+	var sum = vec4(0.0)
+	let first = unit(times(back(bind), _own(w, 0, bone)))
+	for k in 0..w.keys-1 {
+		let d = unit(times(back(bind), _own(w, k, bone)))
+		let same: vec4 = dot(d, first)<0.0 ? -d : d
+		sum += same
+	}
+	let mean = unit(sum)
+	let up = w.s.parents[bone]
+	for k in 0..w.keys {
+		let own = unit(times(times(bind, back(mean)), unit(times(back(bind), _own(w, k, bone)))))
+		_set(w, k, bone, own)
+		let now = unit(times(up<0 ? model_draft.no_turn() : all[k*w.nodes+up], own))
+		for c in 0..w.nodes {
+			if w.s.parents[c]==bone&&w.map[c]>=0 { _set(w, k, c, unit(times(back(now), all[k*w.nodes+c]))) }
+		}
+	}
+}
+
+// Turns a bone and all on it by the same angle at all keys: forward and down.
+fn _tilt(w: _Work, bone: int, degrees: f32) {
+	let by = pose.around(pose.direction(cross(vec3(0.0, 1.0, 0.0), w.ahead)), degrees*_RADIANS)
+	let all = array(w.nodes, vec4(0.0))
+	let up = w.s.parents[bone]
+	for k in 0..w.keys {
+		_whole_turns(w, k, all, 0)
+		_set(w, k, bone, unit(times(times(back(up<0 ? model_draft.no_turn() : all[up]), by), all[bone])))
+	}
+}
+
+// How far a direction of a node goes from where it is at rest, at each key, in degrees: `up` gives the lean forward, else the look up.
+fn _pitches(w: _Work, node: int, up: bool) -> [f32] {
+	let out: [f32] = array(w.keys, 0.0)
+	let all = array(w.nodes, vec4(0.0))
+	for k in 0..w.keys {
+		_whole_turns(w, k, all, 0)
+		let d = model_draft.turned(times(all[node], back(w.bind_turns[node])), up ? vec3(0.0, 1.0, 0.0) : w.ahead)
+		out[k] = (up ? math.atan2(dot(d, w.ahead), d.y) : math.atan2(d.y, sqrt(d.x*d.x+d.z*d.z)))*_DEGREES
+	}
+	return out
+}
+
+fn _mean(list: [f32], count: int) -> f32 {
+	var sum: f32 = 0.0
+	for i in 0..count { sum += list[i] }
+	return sum/f32(count)
+}
+
+struct _Posture {
+	lean, gaze, low, high: f32
+}
+
+fn _level(w: _Work) -> _Posture {
+	let out = _Posture { lean: 0.0, gaze: 0.0, low: 0.0, high: 0.0 }
+	let o = w.s.wish
+	if _mapped(w, o.trunk_base)&&_valid(w.s, o.trunk_top) {
+		out.lean = o.lean-_mean(_pitches(w, o.trunk_top, true), w.keys-1)
+		_tilt(w, o.trunk_base, out.lean)
+	}
+	if !_mapped(w, o.neck_base)||!_valid(w.s, o.head) { return out }
+	out.gaze = _mean(_pitches(w, o.head, false), w.keys-1)-o.gaze
+	let chain: [int] = [] // neither the neck nor the head bends alone
+	var n = o.head
+	while n>=0 {
+		if w.map[n]>=0 { push(chain, n) }
+		if n==o.neck_base { break }
+		n = w.s.parents[n]
+	}
+	for c in chain { _tilt(w, c, out.gaze/f32(len(chain))) }
+	out.low = 1000000000.0
+	out.high = -1000000000.0
+	for g in _pitches(w, o.head, false) {
+		out.low = min(out.low, g)
+		out.high = max(out.high, g)
+	}
+	return out
+}
+
+// How surely a joint of the capture stands at each key: slow, and near its lowest place. `reach` is the length of the leg there.
+fn _stands(s: _Source, joint, first, keys: int, step, reach: f32, wish: StrideWish) -> [f32] {
+	let n = keys-1
+	let window = max(1, whole(wish.window/step))
+	var low = _FAR
+	for k in 0..keys { low = min(low, _at(s, first+k, joint).y) }
+	let raw: [f32] = array(n, 0.0)
+	for k in 0..n {
+		let f = first+k
+		let from = f>window ? f-window : 1
+		let to = min(f+window, s.count-1)
+		let speed = size_of(flat((_at(s, to, joint)-_at(s, from, joint))*(1.0/(f32(to-from)*step))))/reach
+		let height = (_at(s, f, joint).y-low)/reach
+		raw[k] = limited((wish.still_speed-speed)/(wish.still_speed*0.5), 0.0, 1.0)*limited((0.12-height)/0.06, 0.0, 1.0)
+	}
+	_join(raw, window)
+	let out: [f32] = array(keys, 0.0)
+	for k in 0..n {
+		var sum: f32 = 0.0
+		for o in -window..window+1 { sum += raw[((k+o)%n+n)%n] }
+		out[k] = sum/f32(2*window+1)
+	}
+	out[n] = out[0]
+	return out
+}
+
+// Short gaps between two times on the ground are none.
+fn _join(raw: [f32], window: int) {
+	let n = len(raw)
+	let on = map(raw, v => v>=0.5)
+	var start = -1
+	var gaps = false
+	for k in 0..n {
+		if on[k]&&start<0 { start = k }
+		if !on[k] { gaps = true }
+	}
+	if start<0||!gaps { return }
+	var i = 0
+	while i<n {
+		if on[(start+i)%n] {
+			i++
+			continue
+		}
+		var length = 0
+		while length<n&&!on[(start+i+length)%n] { length++ }
+		if length<=2*window {
+			for o in 0..length {
+				let k = (start+i+o)%n
+				raw[k] = max(raw[k], 0.5)
+			}
+		}
+		i += length
+	}
+}
+
+// A time on the ground: its first key and its length. The key may be past the end: then it belongs to the next round.
+value struct _Run {
+	first, count: int
+}
+
+// All times where `w` is not 0, or none at all if that is always so.
+fn _runs(w: [f32], n: int) -> [_Run] {
+	let out: [_Run] = []
+	var start = 0
+	while start<n&&w[start]>0.0 { start++ }
+	if start>=n { return out }
+	var i = 0
+	while i<n {
+		if w[(start+i)%n]<=0.0 {
+			i++
+			continue
+		}
+		var count = 0
+		while i+count<n&&w[(start+i+count)%n]>0.0 { count++ }
+		push(out, _Run { first: start+i, count: count })
+		i += count
+	}
+	return out
+}
+
+fn _always(w: [f32], n: int) -> bool {
+	for k in 0..n {
+		if !(w[k]>0.0) { return false }
+	}
+	return true
+}
+
+// Where a foot stands at each key: the mean place of the ankle over each time on the ground.
+fn _plants(w: [f32], ankles: [vec3], way: vec3) -> [vec3] {
+	let n = len(ankles)-1
+	let out = array(n+1, vec3(0.0))
+	for r in _runs(w, n) {
+		var sum = vec3(0.0)
+		var weight: f32 = 0.0
+		for u in r.first..r.first+r.count {
+			sum += (ankles[u%n]+way*f32(u/n))*w[u%n]
+			weight += w[u%n]
+		}
+		if weight<=0.0 { continue }
+		let target = sum*(1.0/weight)
+		for u in r.first..r.first+r.count { out[u%n] = target-way*f32(u/n) }
+	}
+	out[n] = out[0]+way
+	return out
+}
+
+// Where the toes stand: where they are while the ankle is held, else their mean place.
+fn _toe_plants(w, ankle_w: [f32], ankles, toes, plants: [vec3], way: vec3) -> [vec3] {
+	let n = len(ankles)-1
+	let out = array(n+1, vec3(0.0))
+	for r in _runs(w, n) {
+		var held = vec3(0.0)
+		var free = vec3(0.0)
+		var held_weight: f32 = 0.0
+		var free_weight: f32 = 0.0
+		for u in r.first..r.first+r.count {
+			let k = u%n
+			let both = w[k]*ankle_w[k]
+			if both>0.0 {
+				held += flat(plants[k]+way*f32(u/n)+(toes[k]-ankles[k]))*both
+				held_weight += both
+			}
+			free += flat(toes[k]+way*f32(u/n))*w[k]
+			free_weight += w[k]
+		}
+		let target: vec3 = held_weight>0.001 ? held*(1.0/held_weight) : free*(1.0/max(free_weight, 0.000001))
+		for u in r.first..r.first+r.count { out[u%n] = target-way*f32(u/n) }
+	}
+	out[n] = out[0]+way
+	return out
+}
+
+// A point of the foot that shall not go below the ground, and its height there at rest.
+value struct _Contact {
+	node: int
+	at: vec3
+	height: f32
+}
+
+// The numbers: for each key the turns of `channels` nodes, the place of the root and that of the pelvis; then for each leg how surely it stands at each key;
+// then the same for its toes, 0 where they are not known. `nodes` gets the nodes of the turns.
+fn made(s: Stride, c: motion_capture.Capture, found: [StrideFound], nodes: [int]) -> [f32]! {
+	let count = len(s.bind)
+	let o = s.wish
+	if c.width<=0||len(c.numbers)/c.width<8||!(c.step>0.0) { fail("BVH walk: too few frames") }
+	if !_valid(s, s.root)||!_valid(s, s.pelvis) { fail("BVH walk: missing root or pelvis") }
+	if o.cycles<1||o.cycles>4 { fail("BVH walk: cycles must be 1..4") }
+	for l in s.legs {
+		if !_valid(s, l.hip)||!_valid(s, l.knee)||!_valid(s, l.ankle)||l.source_ankle<0 { fail("BVH walk: incomplete leg") }
+	}
+	let bones: [StrideBone] = []
+	let map = array(count, -1)
+	for b in s.bones {
+		if b.source<0||!_valid(s, b.target)||map[b.target]>=0 { continue }
+		map[b.target] = len(bones)
+		push(bones, b)
+	}
+	if map[s.pelvis]<0 { fail("BVH walk: pelvis is not mapped") }
+	let hip = bones[map[s.pelvis]].source
+
+	let bind_world = array(count, mat4(1.0))
+	pose.place(s.bind, s.parents, s.order, bind_world)
+	let bind_turns = map_turns(bind_world)
+	let at = map_places(bind_world)
+
+	// The first frame shows the joints at rest.
+	let src = _all(c)
+	let left = s.legs[0]
+	let knee = c.parents[left.source_ankle]
+	let thigh = knee>=0 ? c.parents[knee] : -1
+	let other_knee = c.parents[s.legs[1].source_ankle]
+	let other_thigh = other_knee>=0 ? c.parents[other_knee] : -1
+	if thigh<0||other_thigh<0 { fail("BVH walk: source leg chain") }
+	let ahead = _ahead(at[left.hip], at[s.legs[1].hip])
+	let rest_yaw = _yaw(_ahead(_at(src, 0, thigh), _at(src, 0, other_thigh)), ahead)
+	let reach = size_of(at[left.hip]-at[left.knee])+size_of(at[left.knee]-at[left.ankle])
+	let source_reach = size_of(_at(src, 0, thigh)-_at(src, 0, knee))+size_of(_at(src, 0, knee)-_at(src, 0, left.source_ankle))
+	if !(source_reach>0.00001)||!(reach>0.00001) { fail("BVH walk: zero leg length") }
+	let scale = reach/source_reach
+
+	// How each bone turns from the rest of the model to that of the capture.
+	let aligned = array(len(bones), model_draft.no_turn())
+	for n in s.order {
+		if map[n]<0 { continue }
+		let b = bones[map[n]]
+		var done = false
+		if b.source_aim>=0&&_valid(s, b.target_aim) {
+			let to = model_draft.turned(rest_yaw, _at(src, 0, b.source_aim)-_at(src, 0, b.source))
+			let from = at[b.target_aim]-at[n]
+			if size_of(to)>0.000001&&size_of(from)>0.000001 {
+				done = true
+				if b.source_left>=0&&b.source_right>=0&&_valid(s, b.target_left)&&_valid(s, b.target_right) {
+					let side = model_draft.turned(rest_yaw, _at(src, 0, b.source_left)-_at(src, 0, b.source_right))
+					aligned[map[n]] = _both(from, at[b.target_left]-at[b.target_right], to, side)
+				} else {
+					aligned[map[n]] = _arc(from, to)
+				}
+			}
+		}
+		if done { continue }
+		var up = s.parents[n]
+		while up>=0&&map[up]<0 { up = s.parents[up] }
+		if up>=0 { aligned[map[n]] = aligned[map[up]] }
+	}
+
+	// One round: first a single cycle, then as many as asked for, so that no half step gets in.
+	let lead = o.blend>0.0 ? max(0, whole(o.blend/c.step)) : 0
+	let compared: [int] = []
+	for b in bones {
+		if b.source!=hip { push(compared, b.source) }
+	}
+	let search = _Search { turns: array(len(compared)*src.count, vec4(0.0)), joints: len(compared), hips: array(src.count, vec3(0.0)), weight: 4.0/source_reach, start: 1+lead }
+	for f in 0..src.count {
+		search.hips[f] = _at(src, f, hip)
+		for i in 0..len(compared) {
+			let j = compared[i]
+			let up = c.parents[j]
+			let turn = src.turns[f*src.joints+j]
+			search.turns[f*search.joints+i] = up<0 ? turn : unit(times(back(src.turns[f*src.joints+up]), turn))
+		}
+	}
+	var pair = _repeats(search, max(4, whole(o.shortest/c.step)), whole(o.longest/c.step), source_reach*0.5)
+	if pair.first>=0&&o.cycles>1 {
+		let period = f32(pair.last-pair.first)*f32(o.cycles)
+		pair = _repeats(search, int(math.floor(period*0.9)), int(math.ceil(period*1.1)), source_reach*0.5*f32(o.cycles))
+		if pair.first<0 { fail("BVH walk: capture too short for the requested cycles") }
+	}
+	if pair.first<0 { fail("BVH walk: no gait cycle found") }
+	let first = pair.first
+	let n_keys = pair.last-first // the key with this number is the first one again
+	let travel = flat(search.hips[pair.last]-search.hips[first])
+	let yaw = _yaw(travel, ahead)
+	let stride = size_of(travel)*scale
+	let length = f32(n_keys)*c.step
+	let way = ahead*stride
+
+	let w = _Work { s: s, nodes: count, keys: n_keys+1, turns: array((n_keys+1)*count, vec4(0.0)), map: map, ahead: ahead, bind_turns: bind_turns }
+	let b = _Borrow { bones: bones, aligned: aligned, src: src, yaw: yaw, rest_yaw: rest_yaw, hip: hip, first: first, scale: scale, at: at[s.pelvis] }
+	let hips = array(w.keys, vec3(0.0))
+	for k in 0..w.keys { hips[k] = _borrowed(w, b, first+k, w.turns, k*count) }
+	// The end goes over into what comes before the first key in the capture: then it gets there at the right speed.
+	let blend = o.blend>0.0 ? min(lead, min(first-1, n_keys/4)) : 0
+	let blended = blend>=2 ? blend : 0
+	if blended>0 {
+		let before = array(count, vec4(0.0))
+		for k in n_keys-blend..w.keys {
+			let x = f32(k-(n_keys-blend))/f32(blend)
+			let part = x*x*(3.0-2.0*x)
+			let earlier = _borrowed(w, b, first+k-n_keys, before, 0)+way
+			for n in 0..count {
+				if map[n]>=0 { _set(w, k, n, unit(model_draft.between(_own(w, k, n), before[n], part))) }
+			}
+			hips[k] = hips[k]+(earlier-hips[k])*part
+		}
+	}
+	// What is still open is spread over all keys.
+	for n in 0..count {
+		if map[n]<0 { continue }
+		let fix = unit(times(_own(w, 0, n), back(_own(w, n_keys, n))))
+		for k in 0..w.keys { _set(w, k, n, unit(times(model_draft.between(model_draft.no_turn(), fix, f32(k)/f32(n_keys)), _own(w, k, n)))) }
+	}
+	let open = (hips[0]+way)-hips[n_keys]
+	for k in 0..w.keys { hips[k] = hips[k]+open*(f32(k)/f32(n_keys)) }
+
+	for l in s.level {
+		if _mapped(w, l) { _without_mean(w, l) }
+	}
+	let posture = _level(w)
+
+	// The feet: points that touch the ground, and how surely they stand.
+	let inverse: mat4 = s.parents[s.root]<0 ? mat4(1.0) : model_draft.inverse(bind_world[s.parents[s.root]])
+	let toe_nodes = [-1, -1]
+	let toe_places = [vec3(0.0), vec3(0.0)]
+	let contacts: [_Contact] = []
+	let stands: [[f32]] = []
+	let toes: [[f32]] = []
+	for side in 0..2 {
+		let l = s.legs[side]
+		let own_ankle = at[l.ankle]
+		let undo = model_draft.inverse(bind_world[l.ankle])
+		if _valid(s, l.ball) {
+			toe_nodes[side] = l.ball
+		} else if l.source_ball>=0 {
+			let align: vec4 = map[l.ankle]>=0 ? aligned[map[l.ankle]] : model_draft.no_turn()
+			let offset = model_draft.turned(rest_yaw, _at(src, 0, l.source_ball)-_at(src, 0, l.source_ankle))*scale
+			toe_nodes[side] = l.ankle
+			toe_places[side] = pose.point(undo, own_ankle+model_draft.turned(back(align), offset))
+		}
+		push(contacts, _Contact { node: l.ankle, at: vec3(0.0), height: own_ankle.y })
+		if o.heels&&s.high.y>s.low.y&&s.low.y<own_ankle.y {
+			var heel = own_ankle-ahead*(0.05*reach)
+			heel.y = s.low.y
+			push(contacts, _Contact { node: l.ankle, at: pose.point(undo, heel), height: heel.y })
+		}
+		if _valid(s, l.ball) {
+			push(contacts, _Contact { node: l.ball, at: vec3(0.0), height: at[l.ball].y })
+		} else if toe_nodes[side]>=0&&o.toes {
+			// At rest a captured foot is often not flat, so the height comes from the walk.
+			var toe_low = _FAR
+			var ankle_low = _FAR
+			for k in 0..w.keys {
+				toe_low = min(toe_low, _at(src, first+k, l.source_ball).y)
+				ankle_low = min(ankle_low, _at(src, first+k, l.source_ankle).y)
+			}
+			push(contacts, _Contact { node: l.ankle, at: toe_places[side], height: own_ankle.y+(toe_low-ankle_low)*scale })
+		}
+		push(stands, _stands(src, l.source_ankle, first, w.keys, c.step, source_reach, o))
+		push(toes, l.source_ball>=0&&toe_nodes[side]>=0 ? _stands(src, l.source_ball, first, w.keys, c.step, source_reach, o) : [])
+	}
+
+	// The lowest point comes to the ground at each key.
+	let rows = map_rows(s.bind)
+	let world = array(count, mat4(1.0))
+	let limb = pose.Limb { rows: rows, world: world, parents: s.parents, order: s.order }
+	let roots = array(w.keys, vec3(0.0))
+	let lifts: [f32] = array(w.keys, 0.0)
+	for k in 0..w.keys {
+		roots[k] = s.bind[s.root].place+pose.way(inverse, ahead*(stride*(f32(k)/f32(n_keys))))
+		_pose_at(w, limb, k, roots[k], hips[k])
+		var low = _FAR
+		for p in contacts { low = min(low, pose.point(world[p.node], p.at).y-p.height) }
+		lifts[k] = low
+	}
+	let pelvis_places = array(w.keys, vec3(0.0))
+	let ankles = [array(w.keys, vec3(0.0)), array(w.keys, vec3(0.0))]
+	let toe_ways = [array(w.keys, vec3(0.0)), array(w.keys, vec3(0.0))]
+	for k in 0..w.keys {
+		var sum: f32 = 0.0
+		for i in -2..3 { sum += lifts[((k+i)%n_keys+n_keys)%n_keys] }
+		_pose_at(w, limb, k, roots[k], vec3(hips[k].x, hips[k].y-sum/5.0, hips[k].z))
+		pelvis_places[k] = rows[s.pelvis].place
+		for side in 0..2 {
+			ankles[side][k] = world[s.legs[side].ankle][3].xyz
+			if toe_nodes[side]>=0 { toe_ways[side][k] = pose.point(world[toe_nodes[side]], toe_places[side]) }
+		}
+	}
+
+	let plants: [[vec3]] = []
+	let toe_plants: [[vec3]] = []
+	let held = [false, false]
+	for side in 0..2 {
+		push(plants, _plants(stands[side], ankles[side], way))
+		held[side] = o.toes&&len(toes[side])>0&&!_always(toes[side], n_keys)
+		push(toe_plants, o.toes&&len(toes[side])>0 ? _toe_plants(toes[side], stands[side], ankles[side], toe_ways[side], plants[side], way) : [])
+	}
+
+	// The turns to write.
+	var channels = 0
+	let listed = array(count, false)
+	for n in 0..count {
+		if map[n]<0 { continue }
+		nodes[channels] = n
+		listed[n] = true
+		channels++
+	}
+	for l in s.legs {
+		for n in [l.hip, l.knee, l.ankle] {
+			if listed[n] { continue }
+			nodes[channels] = n
+			listed[n] = true
+			channels++
+		}
+	}
+	let width = channels*4+6
+	let out: [f32] = array(w.keys*(width+4), 0.0)
+	let gain = 1.0/limited(o.full_at, 0.001, 1.0)
+	for k in 0..w.keys {
+		_turned_as(w, limb, k)
+		rows[s.root].place = roots[k]
+		rows[s.pelvis].place = pelvis_places[k]
+		pose.place(rows, s.parents, s.order, world)
+		if o.holds {
+			for side in 0..2 {
+				let ankle = min(1.0, stands[side][k%n_keys]*gain)
+				let toe: f32 = held[side] ? min(1.0, toes[side][k%n_keys]*gain) : 0.0
+				if ankle<=0.0&&toe<=0.0 { continue }
+				let l = s.legs[side]
+				let free = world[l.ankle][3].xyz
+				// The ankle comes first; the toes take over as it lets go.
+				var target = vec3(0.0)
+				var sum: f32 = 0.0
+				if ankle>0.0 {
+					target = plants[side][k]*ankle
+					sum = ankle
+				}
+				let share = toe*(1.0-ankle)
+				if share>0.0 {
+					target += (toe_plants[side][k]-(pose.point(world[toe_nodes[side]], toe_places[side])-free))*share
+					sum += share
+				}
+				if !(sum>0.0) { continue }
+				target = target*(1.0/sum)
+				target.y = free.y
+				hold(limb, l.hip, l.knee, l.ankle, target, world[l.knee][3].xyz+ahead*reach, max(ankle, toe))
+			}
+		}
+		let row = k*width
+		for i in 0..channels { put(out, row+i*4, rows[nodes[i]].turn) }
+		let p = rows[s.root].place
+		let q = rows[s.pelvis].place
+		put(out, row+channels*4, vec4(p, q.x))
+		out[row+channels*4+4] = q.y
+		out[row+channels*4+5] = q.z
+	}
+	for side in 0..2 {
+		for k in 0..w.keys {
+			out[w.keys*(width+side)+k] = stands[side][k]
+			if len(toes[side])>0 { out[w.keys*(width+2+side)+k] = toes[side][k] }
+		}
+	}
+	found[0] = StrideFound { first: first, last: pair.last, bones: len(bones), blended: blended, channels: channels, stride: stride, speed: stride/length, length: length,
+		mismatch: pair.cost, slide: _slide(s, limb, out, nodes, channels, stands), lean: posture.lean, gaze: posture.gaze, gaze_low: posture.low, gaze_high: posture.high,
+		left_toe: toe_nodes[0], right_toe: toe_nodes[1], left_toe_at: toe_places[0], right_toe_at: toe_places[1],
+		left_toe_known: len(toes[0])>0, right_toe_known: len(toes[1])>0 }
+	return out
+}
+
+fn put(out: [f32], at: int, v: vec4) {
+	out[at] = v.x
+	out[at+1] = v.y
+	out[at+2] = v.z
+	out[at+3] = v.w
+}
+
+fn map_turns(world: [mat4]) -> [vec4] {
+	return map(world, m => pose.turn_of(m))
+}
+
+fn map_places(world: [mat4]) -> [vec3] {
+	return map(world, m => m[3].xyz)
+}
+
+fn map_rows(rows: [pose.Row]) -> [pose.Row] {
+	return map(rows, r => r)
+}
+
+// Reaches with a leg; the foot keeps its turn in the model.
+fn hold(l: pose.Limb, hip, knee, ankle: int, target, pole: vec3, weight: f32) {
+	let turn = pose.turn_of(l.world[ankle])
+	pose.reach(l, hip, knee, ankle, target, pole, weight)
+	let up = l.parents[ankle]
+	if up<0 { return }
+	l.rows[ankle].turn = unit(times(back(pose.turn_of(l.world[up])), turn))
+	pose.refresh(l, ankle)
+}
+
+// How a frame of the capture turns the bones of the model.
+struct _Borrow {
+	bones: [StrideBone]
+	aligned: [vec4]
+	src: _Source
+	yaw, rest_yaw: vec4
+	hip, first: int
+	scale: f32
+	at: vec3 // of the pelvis at rest
+}
+
+// The turns of all nodes at a frame go to `to`; gives where the pelvis is.
+fn _borrowed(w: _Work, b: _Borrow, frame: int, to: [vec4], base: int) -> vec3 {
+	let all = array(w.nodes, vec4(0.0))
+	let row = frame*b.src.joints
+	for n in w.s.order {
+		let up = w.s.parents[n]
+		let above: vec4 = up<0 ? model_draft.no_turn() : all[up]
+		let m = w.map[n]
+		if m<0 {
+			to[base+n] = w.s.bind[n].turn
+			all[n] = unit(times(above, w.s.bind[n].turn))
+			continue
+		}
+		let j = b.bones[m].source
+		let delta = times(b.src.turns[row+j], back(b.src.turns[j]))
+		all[n] = unit(times(times(times(times(b.yaw, delta), back(b.rest_yaw)), b.aligned[m]), w.bind_turns[n]))
+		to[base+n] = unit(times(back(above), all[n]))
+	}
+	var hip = model_draft.turned(b.yaw, _at(b.src, frame, b.hip)-_at(b.src, b.first, b.hip))*b.scale
+	hip.y = (_at(b.src, frame, b.hip).y-_at(b.src, 0, b.hip).y)*b.scale
+	return b.at+hip
+}
+
+fn _turned_as(w: _Work, l: pose.Limb, key: int) {
+	pose.rest(l.rows, w.s.bind)
+	for n in 0..w.nodes {
+		if w.map[n]>=0 { l.rows[n].turn = _own(w, key, n) }
+	}
+}
+
+// The model at a key, with the root there and the pelvis at `hip` of the model.
+fn _pose_at(w: _Work, l: pose.Limb, key: int, root, hip: vec3) {
+	_turned_as(w, l, key)
+	l.rows[w.s.root].place = root
+	pose.place(l.rows, l.parents, l.order, l.world)
+	let up = l.parents[w.s.pelvis]
+	l.rows[w.s.pelvis].place = up<0 ? hip : pose.point(model_draft.inverse(l.world[up]), hip)
+	pose.refresh(l, w.s.pelvis)
+}
+
+// How far an ankle that stands for sure still moves over the ground.
+fn _slide(s: Stride, l: pose.Limb, out: [f32], nodes: [int], channels: int, stands: [[f32]]) -> f32 {
+	var most: f32 = 0.0
+	let width = channels*4+6
+	let keys = len(stands[0])
+	let from = [vec3(0.0), vec3(0.0)]
+	let on = [false, false]
+	pose.rest(l.rows, s.bind)
+	for k in 0..keys {
+		if stands[0][k]<=0.99&&stands[1][k]<=0.99 {
+			on[0] = false
+			on[1] = false
+			continue
+		}
+		let row = k*width
+		for i in 0..channels { l.rows[nodes[i]].turn = four(out, row+i*4) }
+		let p = row+channels*4
+		l.rows[s.root].place = vec3(out[p], out[p+1], out[p+2])
+		l.rows[s.pelvis].place = vec3(out[p+3], out[p+4], out[p+5])
+		pose.place(l.rows, l.parents, l.order, l.world)
+		for side in 0..2 {
+			if stands[side][k]<=0.99 {
+				on[side] = false
+				continue
+			}
+			let a = flat(l.world[s.legs[side].ankle][3].xyz)
+			if !on[side] { from[side] = a }
+			on[side] = true
+			most = max(most, size_of(a-from[side]))
+		}
+	}
+	return most
+}
+
+fn four(list: [f32], at: int) -> vec4 {
+	let x: f32 = list[at]
+	let y: f32 = list[at+1]
+	let z: f32 = list[at+2]
+	let q: f32 = list[at+3]
+	return vec4(x, y, z, q)
+}
+
+// While a walk is played
+
+// What a foot that stands keeps between two pictures.
+value struct FootHold {
+	at: vec3
+	on: bool
+}
+
+value struct FootRules {
+	most: f32 // of a correction, in units of the world
+	from, until: f32 // how surely it has to stand to be held, and to be let go
+}
+
+// Keeps feet that stand where they are in the world, though the model turns or slows down. Gives the greatest correction.
+fn keep_feet(l: pose.Limb, legs: [StrideLeg], to_world: mat4, sure: [f32], rules: FootRules, holds: [FootHold]) -> f32 {
+	pose.place(l.rows, l.parents, l.order, l.world)
+	let to_model = model_draft.inverse(to_world)
+	let count = len(l.rows)
+	var most: f32 = 0.0
+	for side in 0..len(legs) {
+		let leg = legs[side]
+		if min(leg.hip, min(leg.knee, leg.ankle))<0||max(leg.hip, max(leg.knee, leg.ankle))>=count { continue }
+		let w: f32 = sure[side]-sure[side]==0.0 ? limited(sure[side], 0.0, 1.0) : 0.0
+		let ankle = l.world[leg.ankle][3].xyz
+		let now = pose.point(to_world, ankle)
+		if w<=rules.until {
+			holds[side].on = false
+			continue
+		}
+		if !holds[side].on {
+			if w<rules.from { continue }
+			holds[side] = FootHold { at: now, on: true }
+		}
+		var by = flat(holds[side].at-now)
+		let far = size_of(by)
+		if far>rules.most {
+			by = by*(rules.most/far)
+			holds[side].at = now+by
+		}
+		most = max(most, size_of(by)*w)
+		if size_of(by)<0.000001 { continue }
+		let hip = l.world[leg.hip][3].xyz
+		let knee = l.world[leg.knee][3].xyz
+		var bend = knee-(hip+ankle)*0.5
+		let length = size_of(knee-hip)+size_of(ankle-knee)
+		if size_of(bend)<0.00001*(1.0+length) { bend = pose.way(to_model, vec3(0.0, 0.0, 1.0)) }
+		hold(l, leg.hip, leg.knee, leg.ankle, pose.point(to_model, now+by), knee+pose.direction(bend)*length, w)
+	}
+	return most
+}
+
+// How surely a foot stands at a time of a round, between the keys, which are `step` seconds apart.
+fn sure_at(stands: [f32], step, length, time: f32) -> f32 {
+	if len(stands)<2||!(step>0.0)||!(length>0.0)||time-time!=0.0 { return 0.0 }
+	let rounds = f64(time)/f64(length)
+	if abs(rounds)>1e9 { return stands[0] }
+	var t = f32(f64(time)-f64(int(rounds))*f64(length))
+	if t<0.0 { t += length }
+	let f = t/step
+	let k = f<f32(len(stands)-2) ? int(f) : len(stands)-2
+	return stands[k]+(stands[k+1]-stands[k])*limited(f-f32(k), 0.0, 1.0)
+}

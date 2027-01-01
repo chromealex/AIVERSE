@@ -1,0 +1,61 @@
+use game/battle_bot
+use game/chance
+use game/command
+use game/components
+use game/digest
+use game/game_core
+use game/match_run
+use game/match_setup
+
+fn _match(foe: bool) -> match_run.Run! {
+	let rows = join(array(12, "\"............\""), ",")
+	let other = foe ? ",{\"type\":\"pilot\",\"pos\":[9,3],\"owner\":2}" : ""
+	let m = match_setup.begin(match_setup.Wish {
+		rules: "{\"types\":{\"pilot\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4},\"abilities\":[{\"id\":\"jump\"}]}},\"directControl\":{\"heroes\":[\"pilot\"]}}"
+		map_: "{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"type\":\"pilot\",\"pos\":[3,3],\"owner\":1}"+other+"]}"
+		seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 0, record: true, role: match_run.Role.Offline
+	})?
+	return m.run
+}
+
+test "unit battle clocks, random stream and taps as in UnitBattle.cpp" {
+	let r = _match(false)?
+	let abilities = game_core.rules(r.g).types[0].abilities
+	let jump = abilities[0]
+	let h = digest.new_hasher()
+	for n in [0, 1, 3, 8, 11] {
+		while len(abilities)>n { pop(abilities) }
+		while len(abilities)<n { push(abilities, jump) }
+		for ms in [0, 1, 2, 31, 2500] {
+			let t = battle_bot.thumbs(139)
+			for i in 0..512 {
+				let out: [command.Command] = []
+				battle_bot.bot(r, i%13==0 ? 2 : 1, t, u64(i*i), 100, u32(ms), out)
+				digest.wide(h, long(t.next_input))
+				digest.wide(h, long(t.next_ability))
+				digest.wide(h, chance.state(t.rng))
+				digest.narrow(h, len(out))
+				for c in out {
+					digest.narrow(h, c.player)
+					digest.narrow(h, c.type_)
+					digest.signed_wide(h, c.param)
+				}
+			}
+		}
+	}
+	assert unchecked(u64(h.at))==13404294330786579943
+}
+
+test "the pilot sends a changed stick before the tap and leaves submission to the client" {
+	let r = _match(true)?
+	let t = battle_bot.thumbs(139)
+	let out: [command.Command] = []
+	battle_bot.bot(r, 1, t, 0, 100, 2500, out)
+	assert len(out)==2&&out[0].type_==components.CMD_DIRECT_CONTROL&&out[1].type_==components.CMD_DIRECT_CONTROL_ABILITY
+	assert out[0].player==1&&out[1].player==1&&out[1].param==0
+	assert len(r.pending)==0
+	match_run.submit(r, out[0])
+	assert match_run.step(r)
+	battle_bot.bot(r, 1, t, 100, 100, 2500, out)
+	assert len(out)==2
+}

@@ -63,10 +63,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
     std::vector<GeometryClipmapLumaSceneCaster> staged;
     std::vector<CheckedPackedWindRig> packedReceipts;
     std::vector<CheckedNearestCutout> cutoutReceipts;
-    const auto position=[](float3 p){
-        return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&
-               std::abs(p.x)<=50000000.f&&std::abs(p.y)<=50000000.f&&std::abs(p.z)<=50000000.f;
-    };
+    std::vector<float3> places;
     for(size_t n=0;n<model.nodes.size();++n){
         const auto& node=model.nodes[n];
         if(draw&&draw->nodeMask&&!(*draw->nodeMask)[n])continue;
@@ -146,7 +143,14 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
             const std::span<const uint32_t> indices=resolve(size_t(meshIndex),p,prim);
             if(indices.size()!=prim.indexCount)return false;
             ModelCpuPosePrimitive deformation;
+            places.resize(indices.size());
             if(posed&&!deformation.prepare(model,n,prim,transforms,draw->pose,world))return false;
+            if(graphMotion||!posed){
+                VertexMovers movers;
+                if(packed)movers=packed->movers(*draw->checkedCanopyParams);
+                else if(graphMotion)movers.wind=*draw->checkedCanopyParams;
+                if(!movedVertices(vertexMoving(motion),vertices,indices,transform,movers,places))return false;
+            }else if(!deformation.places(vertices,indices,places,50000000.f))return false;
             const auto normals=(rayGrain||rayRelief)?transform.normalMatrix():mat4::identity();
             for(size_t i=0;i<indices.size();i+=3){
                 std::array<float4,3> p{};
@@ -154,7 +158,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                 std::array<float3,3> nrm{};
                 for(size_t k=0;k<3;++k){
                     const auto idx=indices[i+k];
-                    if(idx>=vertices.size()||(cutout&&!cutout->uv(vertices[idx],uv[k]))||
+                    if((cutout&&!cutout->uv(vertices[idx],uv[k]))||
                        (rayAlpha&&!rayAlpha->vertex(vertices[idx],uv[k]))||
                        (rayGrain&&!rayGrain->vertex(vertices[idx],uv[k]))||
                        (rayRelief&&!rayRelief->vertex(vertices[idx],uv[k])))return false;
@@ -163,12 +167,7 @@ inline bool appendLumaRigidIndexedCasters(const Model& model,const mat4& world,
                         if(!macro::rayGrainFinite(n)||dot(n,n)<=1e-12f)return false;
                         nrm[k]=normalize(n);
                     }
-                    float3 v;
-                    if(packed){if(!packed->position(vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
-                    else if(graphMotion){if(!canonicalVertexMotionPosition(motion,vertices[idx],transform,*draw->checkedCanopyParams,v))return false;}
-                    else if(posed){if(!deformation.position(vertices[idx],idx,v))return false;}
-                    else v=transform.transformPoint(vertices[idx].pos);
-                    if(!position(v))return false;
+                    const float3 v=places[i+k];
                     p[k]={v.x,v.y,v.z,0.f};
                 }
                 // Direct visibility only. Do not invent indirect GI albedo.

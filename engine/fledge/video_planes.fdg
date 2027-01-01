@@ -1,0 +1,94 @@
+// Pictures as decoders and cameras give them, put into the planes of a video frame: brightness, and both colours side by side (NV12).
+// Rows of the source may be longer than the picture. Rows of colours have one value of each colour for two pixels.
+// GPU-TWIN: exempt, only bytes that move between buffers of the system and frames; colours are engine/fledge/video_colour.fdg.
+// SIMD: the rows are plain loops that the C compiler widens.
+
+// `rows` rows of `n` bytes.
+fn rows(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let a = y*step
+		let b = y*to_step
+		unchecked { for x in 0..n { to[b+x] = from[a+x] } }
+	}
+}
+
+// Both colours the other way round (NV21). `n` counts pairs.
+fn swapped(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let a = y*step
+		let b = y*to_step
+		to[b] = from[a+1]
+		// both neighbours are read and one is taken: the C compiler widens that
+		unchecked {
+			for x in 1..2*n-1 {
+				let before = from[a+x-1]
+				let after = from[a+x+1]
+				to[b+x] = (x&1)==0 ? after : before
+			}
+		}
+		to[b+2*n-1] = from[a+2*n-2]
+	}
+}
+
+// Values of 16 bits, the low byte first, as values of 8.
+fn halved(from: [u8], step: long, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let b = y*to_step
+		var at = y*step
+		unchecked {
+			for x in 0..n {
+				let v = int(from[at+1])+(int(from[at])>>7) // rounded, 256 at most
+				to[b+x] = v-(v>>8)
+				at += 2
+			}
+		}
+	}
+}
+
+// Two planes of colours into one.
+fn paired(u: [u8], u_step: long, v: [u8], v_step: long, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let a = y*u_step
+		let c = y*v_step
+		let b = y*to_step
+		unchecked {
+			for x in 0..n {
+				to[b+2*x] = u[a+x]
+				to[b+2*x+1] = v[c+x]
+			}
+		}
+	}
+}
+
+// The same for colours that lie `step` bytes from each other.
+fn stepped(u: [u8], u_step: long, v: [u8], v_step: long, step, n, rows: int, to: [u8], to_step: long) {
+	for y in 0..rows {
+		let a = y*u_step
+		let c = y*v_step
+		let b = y*to_step
+		for x in 0..n {
+			to[b+2*x] = u[a+long(x)*step]
+			to[b+2*x+1] = v[c+long(x)*step]
+		}
+	}
+}
+
+// A webcam (YUYV): brightness of a pixel is every second byte, colours come once for two pixels and are the mean of two rows.
+fn webcam(from: [u8], step: long, w, h: int, y_to: [u8], y_step: long, c_to: [u8], c_step: long) {
+	for y in 0..h {
+		let a = y*step
+		let b = y*y_step
+		unchecked { for x in 0..w { y_to[b+x] = from[a+2*x] } }
+	}
+	for y in 0..(h+1)/2 {
+		let a = min(2*y, h-1)*step
+		let c = min(2*y+1, h-1)*step
+		let b = y*c_step
+		unchecked {
+			for x in 0..(w+1)/2 {
+				c_to[b+2*x] = (int(from[a+4*x+1])+from[c+4*x+1]+1)/2
+				c_to[b+2*x+1] = (int(from[a+4*x+3])+from[c+4*x+3]+1)/2
+			}
+		}
+	}
+}

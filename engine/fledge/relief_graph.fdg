@@ -1,0 +1,564 @@
+// The relief that a person made as a graph of patterns (texture_graphs.fdg), for rays: a short list of steps gives the height at any place and
+// how much it may differ around it, so a ray to the eye finds where it leaves the relief without a picture of heights. The steps become the
+// lines of three functions of engine/render/shaders/macro_trace.fdg, which does on the graphics card what this file does.
+// SIMD: exempt, one ray goes through intervals that depend on each other.
+use encoding
+use game_data as data
+use macro_fields as patterns
+use macro_morph
+use math
+use texture_fields as fields
+use texture_ops as ops
+use texture_shaders
+
+const MOST_STEPS = 24
+const MOST_PATTERNS = 6
+const MOST_PARTS = 128 // of a ray that are looked at
+const _WAITING = 24
+const MOST_SIDE = 512 // of the pictures of a surface
+const _MOST_PLACES = 64
+
+enum ReliefOp { Pattern, Constant, Height, Layer, Add, Subtract, Multiply, Min, Max, Invert, Remap, Blend }
+
+// `a`, `b` and `c` are steps before this one.
+value struct ReliefStep {
+	pattern: patterns.SurfaceMorph
+	low, more: f32
+	a, b, c: int
+	op: ReliefOp
+}
+
+value struct ReliefGraph {
+	tile_u, tile_v: f32 // metres of a repeat
+	bound: f32 // metres of the greatest height
+	finest: f32 // metres of the finest feature
+	coarsest: f32 // of the patterns, 0 without one
+	period_u, period_v: int // how often the patterns repeat in a tile
+	output: int
+	steps: int
+	stays: bool // there is relief also where no pattern can be seen any more
+}
+
+// The graph, checked by texture_graphs.fdg. A name is empty where a place has no operation.
+struct Places {
+	names: [str]
+	properties: [str]
+	kinds: [int] // what a place gives and how many it reads, by its operation: kind+8*count
+	starts: [int]
+	links: [int]
+	order: [int]
+	height: int
+	normal: int
+	size: int
+}
+
+struct Checked {
+	metric: patterns.SurfaceNormal
+	needed: [bool]
+	properties: [data.Node] // of the needed places
+}
+
+fn _is_place(g: Places, i: int) -> bool = i>=0&&i<len(g.names)
+
+// The normals have to come from the very heights of the graph, and all that makes the heights has to use one tile and one greatest height.
+fn check(g: Places) -> Checked! {
+	let n = len(g.names)
+	if g.size<8||g.size>MOST_SIDE||n==0||n>_MOST_PLACES||len(g.order)!=n { fail("MACRO surface graph requires a bounded 8..512 chart") }
+	if !_is_place(g, g.height)||!_is_place(g, g.normal) { fail("MACRO surface graph requires height and normal outputs") }
+	let from = g.starts[g.normal]
+	if g.names[g.normal]!="normal"||g.starts[g.normal+1]!=from+1||g.links[from]!=g.height||g.names[g.height]==""||
+		g.kinds[g.height]%8!=ops.SCALAR { fail("MACRO physical normal must consume the exact height output") }
+	let metric = patterns.read_normal(data.parse(g.properties[g.normal])?)?
+	if !metric.metres { fail("MACRO surface graph requires normalMetric=physical") }
+	let needed: [bool] = array(n, false)
+	needed[g.height] = true
+	let none = data.new_object()
+	let properties: [data.Node] = []
+	for _ in 0..n { push(properties, none) }
+	for k in 0..n {
+		let i = g.order[n-1-k]
+		if !_is_place(g, i) { fail("invalid MACRO graph order") }
+		if !needed[i] { continue }
+		let name = g.names[i]
+		if name=="" { fail("invalid MACRO graph node") }
+		properties[i] = data.parse(g.properties[i])?
+		let kind = patterns.kind_of(name)
+		if kind>=0 {
+			let m = patterns.read(kind, properties[i])?
+			if m.tile_u!=metric.tile_u||m.tile_v!=metric.tile_v { fail("MACRO morphology and normal require identical tile metres") }
+		}
+		if name=="macroHeight"&&patterns.read_height(properties[i])?.bound!=metric.bound { fail("MACRO signed layers require the same relief bound") }
+		for link in g.starts[i]..g.starts[i+1] {
+			if !_is_place(g, g.links[link]) { fail("invalid MACRO dependency") }
+			needed[g.links[link]] = true
+		}
+	}
+	return Checked { metric, needed, properties }
+}
+
+fn _op_named(name: str) -> ReliefOp! {
+	match name {
+		"constant" => { return Constant }
+		"macroHeight" => { return Height }
+		"macroLayer" => { return Layer }
+		"add" => { return Add }
+		"subtract" => { return Subtract }
+		"multiply" => { return Multiply }
+		"min" => { return Min }
+		"max" => { return Max }
+		"invert" => { return Invert }
+		"remap" => { return Remap }
+		"blend" => { return Blend }
+		_ => {}
+	}
+	fail("MACRO ray graph contains an unsupported scalar operation; use baked relief")
+}
+
+fn _read(q: data.Node, op: ReliefOp, s: ReliefStep) -> ReliefStep! {
+	var x = s
+	if op==Constant { x.low = fields.part_in(q, "value", 0.5)? }
+	if op==Height {
+		let h = patterns.read_height(q)?
+		x.low = 0.5*h.amplitude/h.bound
+	}
+	if op==Remap {
+		x.low = fields.part_in(q, "low", 0.0)?
+		x.more = fields.part_in(q, "high", 1.0)?-x.low
+	}
+	return x
+}
+
+fn _no_pattern() -> patterns.SurfaceMorph {
+	return patterns.SurfaceMorph { tile_u: 0.01, tile_v: 0.01, width: 0.4, jitter: 0.6, density: 1.0, kind: -1, period_u: 10, period_v: 10, seed: u32(1), along_u: true }
+}
+
+// Only what the heights need becomes steps, which are put into `steps`. An operation that a ray cannot follow is an error: then the surface
+// keeps its picture of heights.
+fn compile(g: Places, steps: [ReliefStep]) -> ReliefGraph! {
+	let known = check(g)?
+	let metric = known.metric
+	let n = len(g.names)
+	let place: [int] = array(n, -1)
+	let done: [bool] = array(n, false)
+	var r = ReliefGraph {
+		tile_u: metric.tile_u, tile_v: metric.tile_v, bound: metric.bound, finest: min(metric.tile_u, metric.tile_v)*0.5, coarsest: 0.0
+		period_u: 1, period_v: 1, output: 0, steps: 0, stays: false
+	}
+	var found = 0
+	for i in g.order {
+		if done[i] { fail("invalid MACRO ray graph order") }
+		done[i] = true
+		if !known.needed[i] { continue }
+		if r.steps>=MOST_STEPS { fail("MACRO ray instruction budget exceeded") }
+		let first = g.starts[i]
+		let count = g.starts[i+1]-first
+		if count>3 { fail("invalid MACRO ray instruction") }
+		let from = [0, 0, 0]
+		for k in 0..count {
+			from[k] = place[g.links[first+k]]
+			if from[k]<0 { fail("MACRO ray graph is not topological") }
+		}
+		let q = known.properties[i]
+		let kind = patterns.kind_of(g.names[i])
+		var s = _step(Pattern, from[0], from[1], from[2])
+		if kind>=0 {
+			found += 1
+			if found>MOST_PATTERNS { fail("MACRO ray morphology budget exceeded") }
+			let m = patterns.read(kind, q)?
+			s.pattern = m
+			r.period_u = max(r.period_u, m.period_u)
+			r.period_v = max(r.period_v, m.period_v)
+			let pitch = min(m.tile_u/f32(m.period_u), m.tile_v/f32(m.period_v))
+			r.finest = min(r.finest, 0.6*m.width*pitch)
+			r.coarsest = max(r.coarsest, 2.0*m.width*pitch)
+		} else {
+			s.op = _op_named(g.names[i])?
+			s = _read(q, s.op, s)?
+		}
+		if g.kinds[i]!=ops.SCALAR+8*count { fail("MACRO ray graph requires scalar closure") }
+		place[i] = r.steps
+		steps[r.steps] = s
+		r.steps += 1
+	}
+	if r.steps==0||place[g.height]<0 { fail("MACRO ray height output is unreachable") }
+	r.output = place[g.height]
+	r.stays = field(r, steps, vec2(0.0), vec2(0.0), 3.4028235e38, _room()).x>0.5
+	return r
+}
+
+fn _step(op: ReliefOp, a, b, c: int) -> ReliefStep = ReliefStep { pattern: _no_pattern(), low: 0.0, more: 0.0, a, b, c, op }
+
+// For `compile`.
+fn room_for_steps() -> [ReliefStep] = array(MOST_STEPS, _step(Pattern, 0, 0, 0))
+
+fn _room() -> [vec2] = array(MOST_STEPS, vec2(0.0))
+
+// How much a pattern may differ from its value `v` within `radius`. The rim of a grain is as steep as a square root, so only its square has a
+// greatest slope; the lines and cells have one themselves.
+fn unsure(m: patterns.SurfaceMorph, radius: vec2, fade, v: f32) -> f32 {
+	let dx = abs(radius.x)*f32(m.period_u)
+	let dy = abs(radius.y)*f32(m.period_v)
+	let d = sqrt(dx*dx+dy*dy)
+	let r = 0.6*m.width
+	var e: f32 = 0.0
+	if m.kind==patterns.GRAINS {
+		let squared = min(1.0, 2.0*d/r)
+		e = sqrt(squared)
+		if v>0.0 { e = min(e, squared*fade/v) }
+	} else if m.kind==patterns.PORES {
+		e = 2.0*d/r
+	} else if m.kind==patterns.FLAKES {
+		e = 1.414214*d/r
+	} else if m.kind==patterns.CELLS||m.kind==patterns.CRACKS {
+		e = 3.0*d/m.width
+	} else if m.kind>=0 {
+		e = 5.0*d/m.width+20.0*d
+	}
+	return min(1.0, e)*fade
+}
+
+fn _unit(x: f32) -> f32 = x<0.0 ? 0.0 : x>1.0 ? 1.0 : x
+
+// The height from 0 to 1 (0.5 is the surface itself) and how much it may differ within `radius`, both parts of a tile. Pixels `foot` metres
+// wide hide what is finer. `room` has place for all steps.
+fn field(g: ReliefGraph, steps: [ReliefStep], uv, radius: vec2, foot: f32, room: [vec2]) -> vec2 {
+	for i in 0..g.steps {
+		let s = steps[i]
+		let a = room[s.a]
+		let b = room[s.b]
+		var v: f32 = 0.0
+		var e: f32 = 0.0
+		match s.op {
+			Pattern => {
+				let fade = patterns.fade_at(s.pattern, foot)
+				v = patterns.at(s.pattern, uv.x, uv.y, fade)
+				e = unsure(s.pattern, radius, fade, v)
+			}
+			Constant => { v = s.low }
+			Height => {
+				v = 0.5+a.x*s.low
+				e = a.y*abs(s.low)
+			}
+			Layer => {
+				v = a.x+b.x-0.5
+				e = a.y+b.y
+			}
+			Add => {
+				v = a.x+b.x
+				e = a.y+b.y
+			}
+			Subtract => {
+				v = a.x-b.x
+				e = a.y+b.y
+			}
+			Multiply => {
+				v = a.x*b.x
+				e = a.y+b.y
+			}
+			Min => {
+				v = min(a.x, b.x)
+				e = max(a.y, b.y)
+			}
+			Max => {
+				v = max(a.x, b.x)
+				e = max(a.y, b.y)
+			}
+			Invert => {
+				v = 1.0-a.x
+				e = a.y
+			}
+			Remap => {
+				v = s.low+s.more*a.x
+				e = abs(s.more)*a.y
+			}
+			Blend => {
+				let c = room[s.c]
+				v = a.x+(b.x-a.x)*c.x
+				e = max(a.y, b.y)+c.y
+			}
+		}
+		room[i] = vec2(_unit(v), _unit(e))
+	}
+	return room[g.output]
+}
+
+// ---- rays
+
+// u, v: the place in the picture, 1 is a repeat. foot: how wide a pixel is there. most: how far the ray goes, metres. way: to the eye, along the
+// picture and up, of length 1; w is 0.
+value struct GraphRay {
+	u, v, foot, most: f32
+	x, y, z, w: f32
+}
+
+const INVALID = 0
+const MISS = 1
+const HIT = 2
+const UNSURE = 3
+const TOUCH = 4
+
+value struct GraphHit {
+	at: f32 // metres on the ray
+	status: f32
+	parts: f32 // looked at
+	left: f32 // metres between the ray and the relief there
+	x, y, z: f32 // the normal
+	span: f32 // the place is known as well as this
+}
+
+fn _ended(status, parts: int) -> GraphHit = GraphHit { at: 0.0, status: f32(status), parts: f32(parts), left: 0.0, x: 0.0, y: 0.0, z: 1.0, span: 0.0 }
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// A ray through the relief of one graph.
+value struct _Way {
+	graph: ReliefGraph
+	base, speed: vec2
+	z, foot, most: f32
+}
+
+fn _place(w: _Way, t: f32) -> vec2 = vec2(w.base.x+w.speed.x*t, w.base.y+w.speed.y*t)
+
+fn _height(w: _Way, steps: [ReliefStep], uv: vec2, room: [vec2]) -> f32 = (2.0*field(w.graph, steps, uv, vec2(0.0), w.foot, room).x-1.0)*w.graph.bound
+
+fn _above(w: _Way, steps: [ReliefStep], t: f32, room: [vec2]) -> f32 = _height(w, steps, _place(w, t), room)-t*w.z
+
+fn _met(w: _Way, steps: [ReliefStep], t: f32, status, parts: int, span: f32, room: [vec2]) -> GraphHit {
+	if !(t>0.0&&t<w.most) { return _ended(UNSURE, parts) }
+	let g = w.graph
+	let left = abs(_above(w, steps, t, room))
+	let p = _place(w, t)
+	let step = max(g.finest*0.01, min(w.foot*0.25, g.finest*0.25))
+	let du = step/g.tile_u
+	let dv = step/g.tile_v
+	let hx = (_height(w, steps, vec2(p.x+du, p.y), room)-_height(w, steps, vec2(p.x-du, p.y), room))/(2.0*step)
+	let hy = (_height(w, steps, vec2(p.x, p.y+dv), room)-_height(w, steps, vec2(p.x, p.y-dv), room))/(2.0*step)
+	let n = normalize(vec3(-hx, -hy, 1.0))
+	if !_finite(n.x)||!_finite(n.y)||!_finite(n.z) { return _ended(UNSURE, parts) }
+	return GraphHit { at: t, status: f32(status), parts: f32(parts), left, x: n.x, y: n.y, z: n.z, span }
+}
+
+fn good_ray(g: ReliefGraph, r: GraphRay) -> bool {
+	let norm = r.x*r.x+r.y*r.y+r.z*r.z
+	return _finite(r.u)&&_finite(r.v)&&_finite(r.foot)&&_finite(r.most)&&r.foot>=0.0&&r.most>0.0&&_finite(norm)&&abs(norm-1.0)<=0.001&&r.w==0.0&&
+		abs(r.u)*f32(g.period_u)<65536.0&&abs(r.v)*f32(g.period_v)<65536.0
+}
+
+// The size of a pixel, not smaller than what an f32 can tell apart at this place.
+fn _foot(g: ReliefGraph, r: GraphRay, far: f32) -> f32 {
+	return max(r.foot, max(abs(r.u)*g.tile_u+abs(r.x)*far, abs(r.v)*g.tile_v+abs(r.y)*far)*0.0000002384185791015625)
+}
+
+fn _near(g: ReliefGraph) -> f32 = max(0.000000000001, g.bound*0.0005)
+
+// Goes from the greatest height to the surface and halves the way until a part surely has no relief on it, or is short enough. A part that is
+// not sure ends the ray, so it never gives a place that is farther than the true one.
+fn trace(g: ReliefGraph, steps: [ReliefStep], r: GraphRay, waiting, room: [vec2]) -> GraphHit {
+	if !good_ray(g, r) { return _ended(INVALID, 0) }
+	if r.z<0.6 { return _ended(MISS, 0) }
+	let near = _near(g)
+	let far = min(g.bound/r.z, r.most)
+	if !(far>near) { return _ended(MISS, 0) }
+	let speed = vec2(r.x/g.tile_u, r.y/g.tile_v)
+	if abs(speed.x)*far*f32(g.period_u)>=4096.0||abs(speed.y)*far*f32(g.period_v)>=4096.0 { return _ended(UNSURE, 0) }
+	let w = _Way { graph: g, base: vec2(macro_morph.morph_fract(r.u), macro_morph.morph_fract(r.v)), speed, z: r.z, foot: _foot(g, r, far), most: r.most }
+	let rounding = g.bound*0.00001
+	waiting[0] = vec2(near, far)
+	var top = 1
+	var parts = 0
+	while top>0&&parts<MOST_PARTS {
+		top -= 1
+		parts += 1
+		let part = waiting[top]
+		let span = part.y-part.x
+		let mid = part.x+0.5*span
+		let f = field(g, steps, _place(w, mid), vec2(abs(speed.x)*span*0.5, abs(speed.y)*span*0.5), w.foot, room)
+		let upper = (2.0*min(1.0, f.x+f.y)-1.0)*g.bound
+		let lower = (2.0*max(0.0, f.x-f.y)-1.0)*g.bound
+		if upper+rounding<part.x*r.z||lower-rounding>part.y*r.z { continue }
+		if span<=near {
+			let a = _above(w, steps, part.x, room)
+			let b = _above(w, steps, part.y, room)
+			if (a>=0.0&&b<=0.0)||(a<=0.0&&b>=0.0) {
+				let t: f32 = a==b ? part.y : part.x+span*_unit(a/(a-b))
+				return _met(w, steps, t, HIT, parts, span, room)
+			}
+			let m = _above(w, steps, mid, room)
+			var best = part.y
+			var e = abs(b)
+			if abs(m)<e {
+				best = mid
+				e = abs(m)
+			}
+			if abs(a)<e {
+				best = part.x
+				e = abs(a)
+			}
+			return e<=near*r.z ? _met(w, steps, best, TOUCH, parts, span, room) : _ended(UNSURE, parts)
+		}
+		if top+2>_WAITING||mid==part.x||mid==part.y { return _ended(UNSURE, parts) }
+		waiting[top] = vec2(part.x, mid)
+		waiting[top+1] = vec2(mid, part.y)
+		top += 2
+	}
+	return _ended(top>0 ? UNSURE : MISS, parts)
+}
+
+fn _smooth(low, high, x: f32) -> f32 {
+	let t = _unit((x-low)/(high-low))
+	return t*t*(3.0-2.0*t)
+}
+
+const _LOW_PIXELS = 1.0 // of the coarsest feature, there the relief is gone
+const _ALL_PIXELS = 3.0
+const _LOW_COSINE = 0.6
+const _ALL_COSINE = 0.8
+
+// How much of the relief of the rays is shown over the picture of heights, at this size of a pixel and this angle.
+fn shows(foot, coarsest: f32, stays: bool, cosine: f32) -> f32 {
+	if !_finite(foot)||foot<0.0||!_finite(coarsest)||coarsest<0.0||!_finite(cosine) { return 0.0 }
+	let angle = _smooth(f32(_LOW_COSINE), f32(_ALL_COSINE), cosine)
+	if !(angle>0.0) { return 0.0 }
+	var part: f32 = 1.0
+	if !stays {
+		if !(coarsest>0.0) { return 0.0 }
+		if foot!=0.0 { part = _smooth(f32(_LOW_PIXELS), f32(_ALL_PIXELS), coarsest/foot) }
+	}
+	return angle*part
+}
+
+// Between the place on the picture of heights and that of the ray, both metres on one ray.
+fn blended(baked, direct, weight: f32) -> f32 {
+	if !_finite(baked)||!_finite(direct)||baked<0.0||direct<0.0||!_finite(weight)||weight<=0.0 { return baked }
+	if weight>=1.0 { return direct }
+	return max(min(baked, direct), min(baked+(direct-baked)*weight, max(baked, direct)))
+}
+
+// ---- two rays, from now and from the frame before: do they meet the same place of the relief?
+
+const PAIR_INVALID = 0
+const PAIR_COARSE = 1 // the pixels are too wide to compare
+const PAIR_NOW = 2 // the first ray is not sure
+const PAIR_BEFORE = 3
+const PAIR_APART = 4
+const PAIR_SAME = 5
+
+value struct GraphPair {
+	now, before: GraphHit
+	status: f32
+	apart, reserve, limit: f32 // metres: between the places, how well that is known, how far they may be apart
+}
+
+fn fine(g: ReliefGraph, r: GraphRay) -> bool {
+	if r.z<f32(_ALL_COSINE) { return false }
+	let foot = _foot(g, r, min(g.bound/r.z, r.most))
+	return _finite(foot)&&g.finest>0.0&&foot<=g.finest&&shows(foot, g.coarsest, g.stays, r.z)==1.0
+}
+
+fn sure(g: ReliefGraph, h: GraphHit) -> bool {
+	return h.status==f32(HIT)&&_finite(h.at)&&h.at>0.0&&h.parts>=1.0&&h.parts<=f32(MOST_PARTS)&&h.left>=0.0&&h.left<=g.bound*0.001&&h.span>0.0&&
+		h.span<=_near(g)&&_finite(h.x)&&_finite(h.y)&&_finite(h.z)
+}
+
+fn _none() -> GraphHit = GraphHit { at: 0.0, status: 0.0, parts: 0.0, left: 0.0, x: 0.0, y: 0.0, z: 1.0, span: 0.0 }
+
+fn _pair(now, before: GraphHit, status: int) -> GraphPair = GraphPair { now, before, status: f32(status), apart: 0.0, reserve: 0.0, limit: 0.0 }
+
+fn trace_both(g: ReliefGraph, steps: [ReliefStep], a, b: GraphRay, waiting, room: [vec2]) -> GraphPair {
+	if !good_ray(g, a)||!good_ray(g, b) { return _pair(_none(), _none(), PAIR_INVALID) }
+	if !fine(g, a)||!fine(g, b) { return _pair(_none(), _none(), PAIR_COARSE) }
+	let now = trace(g, steps, a, waiting, room)
+	if !sure(g, now) { return _pair(now, _none(), PAIR_NOW) }
+	let before = trace(g, steps, b, waiting, room)
+	if !sure(g, before) { return _pair(now, before, PAIR_BEFORE) }
+	// the places are not wrapped: the same place of the next repeat is another place of the thing
+	let d = vec3((b.u-a.u)*g.tile_u+b.x*before.at-a.x*now.at, (b.v-a.v)*g.tile_v+b.y*before.at-a.y*now.at, b.z*before.at-a.z*now.at)
+	let far = max((abs(a.u)+abs(b.u))*g.tile_u, (abs(a.v)+abs(b.v))*g.tile_v)
+	let reserve = now.span+before.span+0.000002*(far+now.at+before.at)
+	let apart = length(d)
+	let limit = min(0.00005, g.finest*0.015625)
+	let along = now.x*before.x+now.y*before.y+now.z*before.z
+	var r = _pair(now, before, _finite(apart)&&_finite(reserve)&&limit>0.0&&apart+reserve<=limit&&along>=0.99 ? PAIR_SAME : PAIR_APART)
+	r.apart = apart
+	r.reserve = reserve
+	r.limit = limit
+	return r
+}
+
+// ---- the text for the shaders
+
+fn _line(s: ReliefStep, metal: bool, parts: [str]) {
+	let lit = texture_shaders.literal
+	let a = $"rl{s.a}"
+	let b = $"rl{s.b}"
+	let c = $"rl{s.c}"
+	push(parts, "clamp(")
+	if s.op==Pattern {
+		let m = s.pattern
+		let feature = 2.0*m.width*min(m.tile_u/f32(m.period_u), m.tile_v/f32(m.period_v))
+		push(parts, $"relief_morph(rl_uv,rl_radius,rl_footprint,{m.kind},{m.period_u},{m.period_v},{lit(m.width)},{lit(m.jitter)},{lit(m.density)},")
+		push(parts, $"{long(m.seed)}u,{m.along_u ? "true" : "false"},{lit(feature)})")
+	} else {
+		let sum = $"{a}.y+{b}.y"
+		let most = $"max({a}.y,{b}.y)"
+		let v = match s.op {
+			Constant => lit(s.low)
+			Height => $"0.5f+{a}.x*{lit(s.low)}"
+			Layer => $"{a}.x+{b}.x-0.5f"
+			Add => $"{a}.x+{b}.x"
+			Subtract => $"{a}.x-{b}.x"
+			Multiply => $"{a}.x*{b}.x"
+			Min => $"min({a}.x,{b}.x)"
+			Max => $"max({a}.x,{b}.x)"
+			Invert => $"1.0f-{a}.x"
+			Remap => $"{lit(s.low)}+{lit(s.more)}*{a}.x"
+			_ => $"{a}.x+({b}.x-{a}.x)*{c}.x"
+		}
+		let e = match s.op {
+			Constant => "0.0f"
+			Height => $"{a}.y*{lit(abs(s.low))}"
+			Min => most
+			Max => most
+			Invert => $"{a}.y"
+			Remap => $"{lit(abs(s.more))}*{a}.y"
+			Blend => $"{most}+{c}.y"
+			_ => sum
+		}
+		push(parts, $"{metal ? "float2" : "vec2"}({v},{e})")
+	}
+	push(parts, ",0.0f,1.0f);\n")
+}
+
+// The lines of relief(), relief_limits() and relief_size() of macro_trace.fdg.
+fn text(g: ReliefGraph, steps: [ReliefStep], metal: bool) -> [str] {
+	let two = metal ? "float2" : "vec2"
+	let four = metal ? "float4" : "vec4"
+	let lit = texture_shaders.literal
+	let parts: [str] = []
+	for i in 0..g.steps {
+		push(parts, $"{two} rl{i}=")
+		_line(steps[i], metal, parts)
+	}
+	push(parts, $"return rl{g.output};")
+	return [
+		join(parts, ""),
+		$"return {four}({lit(g.bound)},{lit(g.finest)},{lit(g.coarsest)},{g.stays ? "1.0f" : "0.0f"});",
+		$"return {four}({lit(g.tile_u)},{lit(g.tile_v)},{g.period_u}.0f,{g.period_v}.0f);"
+	]
+}
+
+fn _bits(x: f32) -> str = str(encoding.f32_bits(f64(x)))
+
+// Equal for graphs that give the same shader, whatever their places are called and however their numbers are spelt.
+fn key(g: ReliefGraph, steps: [ReliefStep]) -> str {
+	let parts = ["2", _bits(g.tile_u), _bits(g.tile_v), _bits(g.bound), str(g.period_u), str(g.period_v), _bits(g.finest), str(g.output), str(g.steps)]
+	for i in 0..g.steps {
+		let s = steps[i]
+		push(parts, $"{s.op} {s.a} {s.b} {s.c} {_bits(s.low)} {_bits(s.more)}")
+		if s.op==Pattern {
+			let m = s.pattern
+			push(parts, $"{m.kind} {m.period_u} {m.period_v} {_bits(m.tile_u)} {_bits(m.tile_v)} {_bits(m.width)} {_bits(m.jitter)} {_bits(m.density)} {long(m.seed)} {m.along_u ? 1 : 0}")
+		}
+	}
+	return join(parts, " ")+";"
+}

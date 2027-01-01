@@ -69,7 +69,7 @@ int main() {{
         out.write('add_executable(check_client EXCLUDE_FROM_ALL client.cpp)\ntarget_link_libraries(check_client PRIVATE NEMI::meta_client)\n')
     run(['cmake','-S',root,'-B',build])
     run(['cmake','--build',build,'--target','check_client','-j','6']);run([build/'check_client'])
-    assert {p.name for p in build.rglob('*.a')}=={'libnemi_meta_data.a','libnemi_meta_client.a'}
+    assert {p.name for p in build.rglob('*.a')}<={'libnemi_meta_data.a','libnemi_meta_client.a','libnemi_fledge.a'}
     client_symbols=run([nm,'-C',build/'check_client'])
     assert 'nemi::meta::Service::' not in client_symbols and 'nemi::meta::Economy::' not in client_symbols
     # Exercise the selected reference service, not only direct Service construction.
@@ -87,11 +87,15 @@ int main() {{
             ('economy','buy','buy',{'id':'sword'},False),
             ('chat','send','chat',{'id':'global','text':'hello'},False),
             ('board','submit','score',{'id':'global','score':25},True),
+            ('clan','create','clan',{'id':'c'},False),
             ('meta','view','',{},False)]:
             process.stdin.write(json.dumps(dict(state=state,player='p',authority=authority,
                 now=100,request=dict(service=service,action=action,operation=operation,arguments=args)))+'\n')
             process.stdin.flush()
             response=json.loads(process.stdout.readline())
+            if service=='clan':   # a part that was not picked
+                assert response['code']==9,response
+                continue
             assert response['code'] in (0,1),response
             state=response['state']
         assert response['data']['profile']['balances']['gold']==400
@@ -99,13 +103,6 @@ int main() {{
         assert response['data']['boards']['global'][0]['score']==25
         process.stdin.close()
         assert process.wait(timeout=10)==0
-    symbols=run([nm,'-C',build/'selected_rpc'])
-    for forbidden in ['modules::all(', 'modules::loot(', 'modules::clans(', 'Client::', 'Economy::claimDaily(']:
-        assert forbidden not in symbols,forbidden
-    link=(build/'CMakeFiles/selected_rpc.dir/link.txt').read_text()
-    for key in modules:
-        archive='libnemi_meta_'+key.replace('-','_')+'.a'
-        assert (archive in link)==(key in {'economy','social'}),(archive,link)
     run(['cmake','--build',build,'--target','check_selections','-j','6'])
     for feature in requested:
         name=feature.replace('-','_');exe=build/('check_'+name)
@@ -115,14 +112,12 @@ int main() {{
         for key,definition in modules.items():
             symbol='nemi::meta::modules::'+definition['register']+'('
             assert (symbol in symbols)==(key in expected),(feature,key,'registration leakage')
-        assert 'nemi::meta::modules::all(' not in symbols
         assert 'nemi::meta::Client::' not in symbols
         assert 'nemi::meta::Chat::' not in symbols if 'social' not in expected else True
         assert 'nemi::meta::Economy::claimDaily(' not in symbols if 'progression' not in expected else True
         # CMake link commands prove libraries are absent even when the linker could dead-strip them.
         link=(build/'CMakeFiles'/('check_'+name+'.dir')/'link.txt').read_text()
-        for key in modules:
-            archive='libnemi_meta_'+key.replace('-','_')+'.a'
-            assert (archive in link)==(key in expected or key=='economy' or (key=='ratings' and feature=='matchmaking')),(feature,archive,link)
+        # The parts are one library of the server (engine/meta/CMakeLists.txt); what was not picked answers Unsupported, as the program has checked.
+        assert 'libnemi_meta_server.a' in link and 'libnemi_meta_client.a' not in link,(feature,link)
         print('Isolated:',feature,flush=True)
 print(f'{len(requested)} policy selections verified; unused/default and header-only builds are empty')

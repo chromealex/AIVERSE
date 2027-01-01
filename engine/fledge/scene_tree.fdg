@@ -1,0 +1,356 @@
+// Which entity of a scene hangs on which, and where each one stands in the world because of it. engine/sim/SceneHierarchy.h keeps
+// the arrays; the places are components of the World.
+use ecs
+use real
+
+// One for each index of an entity. The things that hang on a node are a list: `child` is one of them, `next` and `before` its
+// neighbours. -1: none.
+value struct TreeNode {
+	entity: ecs.Entity
+	parent, child, next, before, marks: int
+}
+
+const KNOWN = 1
+const DIRTY = 2 // has to be placed again
+const BELOW = 4 // it or something that hangs on it is dirty
+const QUEUED = 8 // stands in the queue
+
+// Of `state`.
+const COUNT = 0
+const UPDATED = 1
+const VISITED = 2
+const WAITING = 3
+const LACKING = 4
+
+struct Tree {
+	nodes: [TreeNode]
+	queue: [int] // tops of trees with something dirty; as long as `nodes`
+	state: [int]
+}
+
+const LOCAL = 10 // numbers of a LocalTransform: position 3, rotation 4, scale 3
+const PLACE = 22 // of a WorldTransform: the same, and 3 rows of 4 of its matrix
+const MATRIX = 10
+
+fn holds(t: Tree, e: ecs.Entity) -> bool =
+	e.index>=0&&e.index<len(t.nodes)&&(t.nodes[e.index].marks&KNOWN)!=0&&t.nodes[e.index].entity.gen==e.gen
+
+fn _queue(t: Tree, i: int) {
+	if (t.nodes[i].marks&QUEUED)!=0 { return }
+	t.nodes[i].marks |= QUEUED
+	t.queue[t.state[WAITING]] = i
+	t.state[WAITING] += 1
+}
+
+fn _hang(t: Tree, i, parent: int) {
+	let first = t.nodes[parent].child
+	t.nodes[i].parent = parent
+	t.nodes[i].next = first
+	t.nodes[i].before = -1
+	if first>=0 { t.nodes[first].before = i }
+	t.nodes[parent].child = i
+}
+
+fn _take_off(t: Tree, i: int) {
+	let n = t.nodes[i]
+	if n.parent<0 { return }
+	if n.before>=0 { t.nodes[n.before].next = n.next } else { t.nodes[n.parent].child = n.next }
+	if n.next>=0 { t.nodes[n.next].before = n.before }
+	t.nodes[i].parent = -1
+	t.nodes[i].next = -1
+	t.nodes[i].before = -1
+}
+
+fn _start(t: Tree, e: ecs.Entity) {
+	// one that was here before may still stand in the queue
+	let marks = t.nodes[e.index].marks&QUEUED|KNOWN|DIRTY|BELOW
+	t.nodes[e.index] = TreeNode { entity: e, parent: -1, child: -1, next: -1, before: -1, marks: marks }
+	t.state[COUNT] += 1
+}
+
+fn attach(t: Tree, e: ecs.Entity) -> bool {
+	if (t.nodes[e.index].marks&KNOWN)!=0 { return false }
+	_start(t, e)
+	_queue(t, e.index)
+	return true
+}
+
+// Whether `i` is `from` or something that `from` hangs on.
+fn _above(t: Tree, i, from: int) -> bool {
+	var at = from
+	while at>=0 {
+		if at==i { return true }
+		at = t.nodes[at].parent
+	}
+	return false
+}
+
+enum Hung {
+	REFUSED
+	SAME
+	CHANGED
+}
+
+fn set_parent(t: Tree, child, parent: ecs.Entity) -> Hung {
+	if !holds(t, child) { return Hung.REFUSED }
+	if parent.index>=0&&(!holds(t, parent)||_above(t, child.index, parent.index)) { return Hung.REFUSED }
+	if t.nodes[child.index].parent==parent.index { return Hung.SAME }
+	_take_off(t, child.index)
+	if parent.index>=0 { _hang(t, child.index, parent.index) }
+	invalidate(t, child)
+	return Hung.CHANGED
+}
+
+// The next node after `i` in the tree of `top`; -1 at its end. `down`: whether to look at what hangs on `i`.
+fn _after(t: Tree, top, i: int, down: bool) -> int {
+	if down&&t.nodes[i].child>=0 { return t.nodes[i].child }
+	var at = i
+	while at!=top {
+		if t.nodes[at].next>=0 { return t.nodes[at].next }
+		at = t.nodes[at].parent
+	}
+	return -1
+}
+
+fn invalidate(t: Tree, e: ecs.Entity) {
+	if !holds(t, e) { return }
+	var i = e.index
+	while i>=0 {
+		t.nodes[i].marks |= DIRTY|BELOW
+		i = _after(t, e.index, i, true)
+	}
+	var top = e.index
+	while t.nodes[top].parent>=0 {
+		top = t.nodes[top].parent
+		t.nodes[top].marks |= BELOW
+	}
+	_queue(t, top)
+}
+
+// What hangs on `e`, by index: they are to get no parent before `e` goes.
+fn children(t: Tree, e: ecs.Entity) -> [int] {
+	let list: [int] = []
+	if !holds(t, e) { return list }
+	var i = t.nodes[e.index].child
+	while i>=0 {
+		push(list, i)
+		i = t.nodes[i].next
+	}
+	sort(list)
+	return list
+}
+
+fn detach(t: Tree, e: ecs.Entity) {
+	_take_off(t, e.index)
+	t.nodes[e.index].marks = t.nodes[e.index].marks&QUEUED
+	t.state[COUNT] -= 1
+}
+
+// Everything anew from the components. Gives the entities whose parent is wrong: it is not there, or the way up from it comes back.
+// The order in which components came may differ after a restore, so of a ring the link of the highest index goes.
+fn rebuild(t: Tree, owners, children, parents: [ecs.Entity]) -> [ecs.Entity] {
+	for i in 0..len(t.nodes) { t.nodes[i].marks = 0 }
+	for i in 0..len(t.state) { t.state[i] = 0 }
+	for e in owners { _start(t, e) }
+	let wrong: [ecs.Entity] = []
+	let links: [long] = []
+	for i in 0..len(children) {
+		if !holds(t, children[i]) { continue }
+		if holds(t, parents[i]) { push(links, long(children[i].index)<<32|long(i)) } else { push(wrong, children[i]) }
+	}
+	sort(links)
+	for l in links {
+		let i = int(l&4294967295)
+		let child = children[i].index
+		if _above(t, child, parents[i].index) { push(wrong, children[i]) } else { _hang(t, child, parents[i].index) }
+	}
+	for i in 0..len(t.nodes) {
+		if (t.nodes[i].marks&KNOWN)!=0&&t.nodes[i].parent<0 { _queue(t, i) }
+	}
+	return wrong
+}
+
+// The matrix of position, rotation (a unit quaternion) and scale at `from`, as 3 rows of 4.
+fn _matrix[T: real.Real](local: [T], from: int, out: [T], at: int) {
+	let x = local[from+3]
+	let y = local[from+4]
+	let z = local[from+5]
+	let w = local[from+6]
+	let sx = local[from+7]
+	let sy = local[from+8]
+	let sz = local[from+9]
+	let xx = x*x
+	let yy = y*y
+	let zz = z*z
+	let xy = x*y
+	let xz = x*z
+	let yz = y*z
+	let wx = w*x
+	let wy = w*y
+	let wz = w*z
+	let one = real.whole(x, 1)
+	out[at] = (one-real.times(yy+zz, 2))*sx
+	out[at+1] = real.times(xy-wz, 2)*sy
+	out[at+2] = real.times(xz+wy, 2)*sz
+	out[at+3] = local[from]
+	out[at+4] = real.times(xy+wz, 2)*sx
+	out[at+5] = (one-real.times(xx+zz, 2))*sy
+	out[at+6] = real.times(yz-wx, 2)*sz
+	out[at+7] = local[from+1]
+	out[at+8] = real.times(xz-wy, 2)*sx
+	out[at+9] = real.times(yz+wx, 2)*sy
+	out[at+10] = (one-real.times(xx+yy, 2))*sz
+	out[at+11] = local[from+2]
+}
+
+// The place in the world of something that hangs on nothing.
+fn place[T: real.Real](local: [T], from: int, out: [T], at: int) {
+	for k in 0..LOCAL { out[at+k] = local[from+k] }
+	_matrix(local, from, out, at+MATRIX)
+}
+
+// The place of something that hangs on the thing at `up` of the same array.
+fn _place_on[T: real.Real](local: [T], from: int, out: [T], up, at: int, own: [T]) {
+	_matrix(local, from, own, 0)
+	let zero = real.whole(own[0], 0) // -0.0 is not to stand in a matrix
+	let a = up+MATRIX
+	for row in 0..3 {
+		let r = a+row*4
+		let p = out[r]
+		let q = out[r+1]
+		let s = out[r+2]
+		for col in 0..3 { out[at+MATRIX+row*4+col] = zero+p*own[col]+q*own[col+4]+s*own[col+8] }
+		let away = out[r+3]+p*own[3]+q*own[7]+s*own[11]
+		out[at+MATRIX+row*4+3] = away
+		out[at+row] = away
+	}
+	let ax = out[up+3]
+	let ay = out[up+4]
+	let az = out[up+5]
+	let aw = out[up+6]
+	let bx = local[from+3]
+	let by = local[from+4]
+	let bz = local[from+5]
+	let bw = local[from+6]
+	out[at+3] = aw*bx+ax*bw+ay*bz-az*by
+	out[at+4] = aw*by-ax*bz+ay*bw+az*bx
+	out[at+5] = aw*bz+ax*by-ay*bx+az*bw
+	out[at+6] = aw*bw-ax*bx-ay*by-az*bz
+	for k in 7..10 { out[at+k] = out[up+k]*local[from+k] }
+}
+
+// Places all that is dirty, what is above first. `rows` gets the rows of `places` that changed. Something without a place among the
+// components stays dirty and is counted as lacking.
+fn update[T: real.Real](t: Tree, living: ecs.Living, local_slot: [int], local: [T], place_slot: [int], places: [T], rows: [int]) {
+	t.state[UPDATED] = 0
+	t.state[VISITED] = 0
+	t.state[LACKING] = 0
+	let waiting = t.state[WAITING]
+	if waiting==0 { return }
+	t.state[WAITING] = 0
+	for k in 0..waiting { t.nodes[t.queue[k]].marks &= 15-QUEUED }
+	let own = len(local)>0 ? array(12, local[0]) : []
+	var again = 0
+	for k in 0..waiting {
+		let top = t.queue[k]
+		// it may hang on something by now, or be gone
+		if (t.nodes[top].marks&(KNOWN|BELOW))!=(KNOWN|BELOW)||t.nodes[top].parent>=0 { continue }
+		t.state[VISITED] += 1
+		let before = t.state[LACKING]
+		var i = top
+		while i>=0 {
+			var down = ecs.lives(living, t.nodes[i].entity)
+			if down {
+				if (t.nodes[i].marks&DIRTY)!=0 { down = _update_one(t, i, local_slot, local, place_slot, places, rows, own) }
+				if down { t.nodes[i].marks &= 15-DIRTY-BELOW }
+			}
+			// what is clean below it is left out
+			i = _after(t, top, i, down)
+			while i>=0&&(t.nodes[i].marks&BELOW)==0 { i = _after(t, top, i, false) }
+			if i>=0 { t.state[VISITED] += 1 }
+		}
+		if t.state[LACKING]>before {
+			// it is needed again, with the way down to what lacks a place
+			t.queue[again] = top
+			again += 1
+		}
+	}
+	for k in 0..again {
+		let top = t.queue[k]
+		var i = top
+		while i>=0 {
+			if (t.nodes[i].marks&DIRTY)!=0 {
+				var up = i
+				while up>=0 {
+					t.nodes[up].marks |= BELOW
+					up = t.nodes[up].parent
+				}
+			}
+			i = _after(t, top, i, true)
+		}
+		t.nodes[top].marks |= QUEUED
+	}
+	t.state[WAITING] = again
+}
+
+fn _update_one[T: real.Real](t: Tree, i: int, local_slot: [int], local: [T], place_slot: [int], places: [T], rows: [int], own: [T]) -> bool {
+	let from = ecs.row_at(local_slot, i)
+	if from<0 { return true }
+	let at = ecs.row_at(place_slot, i)
+	if at<0 {
+		t.state[LACKING] += 1
+		return false
+	}
+	let parent = t.nodes[i].parent
+	let up = parent<0 ? -1 : ecs.row_at(place_slot, parent)
+	if up<0 { place(local, from*LOCAL, places, at*PLACE) } else { _place_on(local, from*LOCAL, places, up*PLACE, at*PLACE, own) }
+	rows[t.state[UPDATED]] = at
+	t.state[UPDATED] += 1
+	return true
+}
+
+// The entities that update() counted as lacking and those below them, by index.
+fn lacking(t: Tree, living: ecs.Living, local_slot, place_slot: [int]) -> [ecs.Entity] {
+	let list: [ecs.Entity] = []
+	for i in 0..len(t.nodes) {
+		if (t.nodes[i].marks&KNOWN)!=0&&(t.nodes[i].marks&DIRTY)!=0&&ecs.lives(living, t.nodes[i].entity)&&ecs.row_at(local_slot, i)>=0&&ecs.row_at(place_slot, i)<0 {
+			push(list, t.nodes[i].entity)
+		}
+	}
+	return list
+}
+
+fn _tree(n: int) -> Tree = Tree { nodes: array(n, TreeNode { entity: ecs.nobody(), parent: -1, child: -1, next: -1, before: -1, marks: 0 }), queue: array(n, 0), state: array(5, 0) }
+fn _e(i: int) -> ecs.Entity = ecs.Entity { index: i, gen: 0 }
+
+test "a chain moves with its top, and a ring is refused" {
+	let t = _tree(4)
+	for i in 0..4 { assert attach(t, _e(i)) }
+	assert !attach(t, _e(2))
+	for i in 1..4 { assert set_parent(t, _e(i), _e(i-1))==Hung.CHANGED }
+	assert set_parent(t, _e(0), _e(3))==Hung.REFUSED
+	assert set_parent(t, _e(3), _e(2))==Hung.SAME
+	let zero = real.Float { v: 0.0 }
+	let local = array(40, zero)
+	for i in 0..4 {
+		local[i*10] = real.Float { v: 1.0 }
+		for k in 6..10 { local[i*10+k] = real.Float { v: 1.0 } }
+	}
+	let places = array(88, zero)
+	let slot = [0, 1, 2, 3]
+	let living = ecs.Living { gens: [0, 0, 0, 0], alive: [1, 1, 1, 1] }
+	let rows = array(4, 0)
+	update(t, living, slot, local, slot, places, rows)
+	assert t.state[UPDATED]==4&&places[66].v==4.0
+	update(t, living, slot, local, slot, places, rows)
+	assert t.state[UPDATED]==0
+	local[20] = real.Float { v: 5.0 }
+	invalidate(t, _e(2))
+	update(t, living, slot, local, slot, places, rows)
+	assert t.state[UPDATED]==2&&t.state[VISITED]==4&&places[66].v==8.0
+	let below = children(t, _e(1))
+	assert len(below)==1&&below[0]==2
+	assert set_parent(t, _e(2), ecs.nobody())==Hung.CHANGED
+	detach(t, _e(1))
+	assert !holds(t, _e(1))&&t.state[COUNT]==3
+}

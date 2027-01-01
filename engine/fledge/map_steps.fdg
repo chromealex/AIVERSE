@@ -1,0 +1,324 @@
+// The cells of a map for ways: which steps are possible, how much room there is, and straight lines. A map is flat, with
+// rows of cells, or has the surfaces of bodies in space, where a table has the neighbours of each cell.
+
+use real
+use space
+
+// Directions: right, left, down, up, then right down, right up, left down, left up.
+const STRAIGHT: long = 10
+const DIAGONAL: long = 14
+
+struct Land {
+	width: int
+	steps: [u8] // for each cell a bit for each direction in which a body can go
+	beside: [int] // 8 neighbours of each cell, -1 for none; nothing on a flat map
+	offsets: [int]
+}
+
+// What a body wants besides the steps: room around it, and cells to avoid.
+struct Body {
+	size: int // the free cells that it needs around its cell
+	room: [u8] // the free cells around each cell
+	taken: [u8] // 1 where others stand; nothing if that does not matter
+	start, goal: int // cells that are never a problem
+}
+
+fn land(width: int, steps: [u8], beside: [int]) -> Land = Land {
+	width: width, steps: steps, beside: beside,
+	offsets: [1, -1, width, -width, width+1, 1-width, width-1, -width-1]
+}
+
+fn is_flat(l: Land) -> bool = len(l.beside)==0
+fn can(l: Land, cell, way: int) -> bool = (l.steps[cell]>>way&1)==1
+
+// The cell after a possible step.
+fn after(l: Land, cell, way: int) -> int = len(l.beside)==0 ? cell+l.offsets[way] : l.beside[cell*8+way]
+
+// The neighbour in some direction, -1 for none.
+fn next_to(l: Land, cell, way: int) -> int {
+	if len(l.beside)>0 { return l.beside[cell*8+way] }
+	let x = cell%l.width+_right(way)
+	let n = cell+l.offsets[way]
+	return x<0||x>=l.width||n<0||n>=len(l.steps) ? -1 : n
+}
+
+fn _right(way: int) -> int = way==0||way==4||way==5 ? 1 : (way==2||way==3 ? 0 : -1)
+fn _down(way: int) -> int = way==2||way==4||way==6 ? 1 : (way<2 ? 0 : -1)
+
+fn opposite(way: int) -> int = way<4 ? way^1 : 11-way
+
+fn length(way: int) -> long = way<4 ? STRAIGHT : DIAGONAL
+
+// The direction from a cell to a neighbour, -1 if it is none.
+fn towards(l: Land, from, to: int) -> int {
+	for way in 0..8 { if next_to(l, from, way)==to { return way } }
+	return -1
+}
+
+fn goes(l: Land, from, to: int) -> bool {
+	let way = towards(l, from, to)
+	return way>=0&&can(l, from, way)
+}
+
+// What a step to a cell costs more for a body.
+fn trouble(b: Body, cell: int) -> long {
+	var more = lack(b.size, b.room, cell)
+	if len(b.taken)>0&&b.taken[cell]!=0&&cell!=b.goal { more += 25 }
+	return more
+}
+
+fn lack(size: int, room: [u8], cell: int) -> long = size>0&&room[cell]<size ? long(30*(size-room[cell])) : 0
+
+// ---- Which steps are possible ----
+
+struct Ground {
+	width, height: int
+	beside: [int]
+	open: [u8] // 0 where a body cannot be
+	level: [i8]
+	ramp: [u8] // not 0 on ramps
+	by_level: bool // another level can be reached only over a ramp, one level at a time
+}
+
+fn _go(g: Ground, a, b: int) -> bool {
+	if g.open[b]==0 { return false }
+	if !g.by_level||g.level[a]==g.level[b] { return true }
+	return abs(g.level[a]-g.level[b])==1&&(g.ramp[a]!=0||g.ramp[b]!=0)
+}
+
+// Around a corner both ways must be possible.
+fn _around(g: Ground, c, a, b, to: int) -> bool = _go(g, c, to)&&_go(g, a, to)&&_go(g, b, to)
+
+fn _flat_steps(g: Ground, x, y: int) -> int {
+	let c = y*g.width+x
+	let w = g.width
+	let right = x+1<w&&_go(g, c, c+1)
+	let left = x>0&&_go(g, c, c-1)
+	let down = y+1<g.height&&_go(g, c, c+w)
+	let up = y>0&&_go(g, c, c-w)
+	var steps = (right ? 1 : 0)|(left ? 2 : 0)|(down ? 4 : 0)|(up ? 8 : 0)
+	if right&&down&&_around(g, c, c+1, c+w, c+w+1) { steps |= 16 }
+	if right&&up&&_around(g, c, c+1, c-w, c-w+1) { steps |= 32 }
+	if left&&down&&_around(g, c, c-1, c+w, c+w-1) { steps |= 64 }
+	if left&&up&&_around(g, c, c-1, c-w, c-w-1) { steps |= 128 }
+	return steps
+}
+
+fn _round_steps(g: Ground, c: int) -> int {
+	var steps = 0
+	for way in 0..8 {
+		let to = g.beside[c*8+way]
+		if to<0 { continue }
+		if way<4 { steps |= _go(g, c, to) ? 1<<way : 0; continue }
+		let a = way<6 ? 0 : 1
+		let b = way&1==0 ? 2 : 3
+		if steps>>a&1==1&&steps>>b&1==1&&_around(g, c, g.beside[c*8+a], g.beside[c*8+b], to) { steps |= 1<<way }
+	}
+	return steps
+}
+
+// The steps of the cells of a part of a flat map, corners included.
+fn find_steps(g: Ground, steps: [u8], x0, y0, x1, y1: int) {
+	for y in max(y0, 0)..min(y1+1, g.height) {
+		for x in max(x0, 0)..min(x1+1, g.width) { steps[y*g.width+x] = _flat_steps(g, x, y) }
+	}
+}
+
+// The steps after some cells changed: of them and of two rings around, since the neighbours at the corners of a cube are
+// not the same both ways. Of all cells if none is given.
+fn find_round_steps(g: Ground, steps: [u8], changed: [int]) {
+	if len(changed)==0 { for c in 0..len(steps) { steps[c] = _round_steps(g, c) } }
+	for c in changed {
+		steps[c] = _round_steps(g, c)
+		for a in 0..8 {
+			let near = g.beside[c*8+a]
+			if near<0 { continue }
+			steps[near] = _round_steps(g, near)
+			for b in 0..8 {
+				let far = g.beside[near*8+b]
+				if far>=0 { steps[far] = _round_steps(g, far) }
+			}
+		}
+	}
+}
+
+// ---- Room ----
+
+const _MOST_ROOM = 3
+
+// The distance of each cell to the next one that is closed, at most 3. The edge of a flat map counts as closed.
+fn find_room(width: int, beside: [int], closed, room: [u8]) {
+	let height = len(closed)/width
+	let flat = len(beside)==0
+	let queue: [int] = []
+	for c in 0..len(closed) {
+		let x = c%width
+		let edge = flat&&(x==0||x==width-1||c<width||c>=len(closed)-width)
+		room[c] = closed[c]!=0 ? 0 : (edge ? 1 : _MOST_ROOM)
+		if closed[c]!=0||edge { push(queue, c) }
+	}
+	var i = 0
+	while i<len(queue) {
+		let c = queue[i]
+		i += 1
+		for way in 0..8 {
+			var to = -1
+			if !flat { to = beside[c*8+way] } else {
+				let x = c%width+_right(way)
+				let y = c/width+_down(way)
+				if x>=0&&x<width&&y>=0&&y<height { to = y*width+x }
+			}
+			if to>=0&&room[to]>room[c]+1 {
+				room[to] = room[c]+1
+				push(queue, to)
+			}
+		}
+	}
+}
+
+// The same for a part of a flat map.
+fn find_room_in(width: int, closed, room: [u8], x0, y0, x1, y1: int) {
+	let height = len(closed)/width
+	for y in max(y0, 0)..min(y1+1, height) {
+		for x in max(x0, 0)..min(x1+1, width) {
+			var least = min(_MOST_ROOM, min(min(x, width-1-x), min(y, height-1-y))+1)
+			for v in max(y-2, 0)..min(y+3, height) {
+				for u in max(x-2, 0)..min(x+3, width) {
+					if closed[v*width+u]!=0 { least = min(least, max(abs(u-x), abs(v-y))) }
+				}
+			}
+			room[y*width+x] = least
+		}
+	}
+}
+
+// ---- Straight lines ----
+
+interface Sight {
+	fn sees(s: Self, from, to: int) -> bool
+}
+
+fn _fits(b: Body, cell: int) -> bool {
+	if cell==b.start||cell==b.goal { return true }
+	return (len(b.taken)==0||b.taken[cell]==0)&&(b.size==0||b.room[cell]>=b.size)
+}
+
+struct Plane {
+	land: Land
+	body: Body
+	open: [u8]
+}
+
+impl Sight for Plane {
+	fn sees(s: Plane, from, to: int) -> bool {
+		let w = s.land.width
+		if s.open[from]==0 { return false }
+		let x1 = to%w
+		let y1 = to/w
+		var x = from%w
+		var y = from/w
+		let dx = abs(x1-x)
+		let dy = abs(y1-y)
+		let right = x<x1 ? 1 : -1
+		let down = y<y1 ? 1 : -1
+		var over = dx-dy
+		while true {
+			let cell = y*w+x
+			if !_fits(s.body, cell) { return false }
+			if cell==to { return true }
+			let twice = 2*over
+			let across = twice>-dy
+			let along = twice<dx
+			if across { over -= dy; x += right }
+			if along { over += dx; y += down }
+			let way = across ? (along ? (right>0 ? 4 : 6)+(down>0 ? 0 : 1) : (right>0 ? 0 : 1)) : (down>0 ? 2 : 3)
+			if !can(s.land, cell, way) { return false }
+		}
+	}
+}
+
+// Farthest first: from each point the last one of the next `window` that it sees, else the next one.
+fn pull[S: Sight](s: S, cells: [int], window: int) -> [int] {
+	let kept: [int] = []
+	var i = 0
+	while i+1<len(cells) {
+		var j = window>=len(cells)-1-i ? len(cells)-1 : i+window
+		while j>i+1&&!sees(s, cells[i], cells[j]) { j -= 1 }
+		push(kept, cells[j])
+		i = j
+	}
+	return kept
+}
+
+// A body in space: 6 faces of size*size cells, in the rows of the map from `row` on.
+struct Ball[T] {
+	land: Land
+	body: Body
+	open: [u8]
+	row, size: int
+	edges: [T] // where the cells of a face begin and end
+	middles: [T] // the directions of the middles of all cells, 3 numbers each
+}
+
+fn middle[T: real.Real](middles: [T], cell: int) -> space.Three[T] =
+	space.Three { x: middles[cell*3], y: middles[cell*3+1], z: middles[cell*3+2] }
+
+// The cell of a face in a direction from the middle of the body.
+fn cell_at[T: real.Real](edges: [T], d: space.Three[T]) -> int {
+	let size = len(edges)-1
+	let zero = real.whole(d.x, 0)
+	let x = real.size(d.x)
+	let y = real.size(d.y)
+	let z = real.size(d.z)
+	if x==zero&&y==zero&&z==zero { return size/2*size+size/2 }
+	if !(x<y)&&!(x<z) {
+		if d.x<zero { return (size+_in_face(edges, real.opposite(d.y)/x))*size+_in_face(edges, d.z/x) }
+		return _in_face(edges, real.opposite(d.y)/x)*size+_in_face(edges, real.opposite(d.z)/x)
+	}
+	if !(y<z) {
+		if d.y<zero { return (3*size+_in_face(edges, real.opposite(d.z)/y))*size+_in_face(edges, d.x/y) }
+		return (2*size+_in_face(edges, d.z/y))*size+_in_face(edges, d.x/y)
+	}
+	if d.z<zero { return (5*size+_in_face(edges, real.opposite(d.y)/z))*size+_in_face(edges, real.opposite(d.x)/z) }
+	return (4*size+_in_face(edges, real.opposite(d.y)/z))*size+_in_face(edges, d.x/z)
+}
+
+fn _in_face[T: real.Real](edges: [T], at: T) -> int {
+	let place = real.within(at, edges[0], edges[len(edges)-1])
+	var low = 0
+	var high = len(edges)-1
+	while high-low>1 {
+		let half = (low+high)/2
+		if place<edges[half] { high = half } else { low = half }
+	}
+	return low
+}
+
+fn ball_sees[T: real.Real](s: Ball[T], from, to: int) -> bool {
+	let w = s.land.width
+	if s.open[from]==0||to/w<s.row||to/w>=s.row+6*s.size { return false }
+	let a = middle(s.middles, from)
+	let b = middle(s.middles, to)
+	let gap = space.gap(b, a)
+	// three points for each cell of the way
+	let sides = space.cross(a, b)
+	let arc = real.bearing(real.root(space.dot(sides, sides)), space.dot(a, b))
+	let points = int(real.floored(real.times(arc, 3)/real.ratio(arc, 1, long(4*s.size))))+2
+	var now = from
+	for i in 1..points+1 {
+		let on_face = cell_at(s.edges, space.plus(a, space.scaled(gap, real.ratio(arc, long(i), long(points)))))
+		let cell = (s.row+on_face/s.size)*w+on_face%s.size
+		if cell==now { continue }
+		if !_fits(s.body, cell)||!goes(s.land, now, cell) { return false }
+		now = cell
+	}
+	return now==to
+}
+
+impl Sight for Ball[real.Fix] {
+	fn sees(s: Ball[real.Fix], from, to: int) -> bool = ball_sees(s, from, to)
+}
+
+impl Sight for Ball[real.Float] {
+	fn sees(s: Ball[real.Float], from, to: int) -> bool = ball_sees(s, from, to)
+}

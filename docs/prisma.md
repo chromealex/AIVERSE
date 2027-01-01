@@ -8,7 +8,7 @@ PRISMA владеет **постобработкой итогового изоб
 
 SpectraFX владеет **мировыми визуальными эффектами до постобработки**: эмиттеры/частицы, дым, огонь, взрывы, ribbons, trail-потоки, CPU/GPU particle simulation, авторинг VFX graph и события ECS. SpectraFX генерирует HDR вклад сцены, PRISMA затем может применить Bloom ко всей сцене. Системы не дублируют друг друга, не зависят от жанра и не включаются в deterministic gameplay state.
 
-Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `PrismaShaders.h`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA, legacy .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
+Канонические исходники теперь `engine/render/Prisma.{h,cpp}`, `PrismaData.{h,cpp}`, `shaders/prisma_*.fdg`, `PrismaVolumes.h`. Editor: `apps/editor/core/PrismaOps.{h,cpp}` и `apps/editor/windows/PrismaWindow.cpp`. Legacy PostFx headers forward to PRISMA, legacy .cpp не содержат реализации. Стабильные JSON `postfx`, MCP `postfx_*` и editor saved id `postfx` **не переименовывать**: это внешние форматы, а не владельцы кода.
 
 ## Текущее устройство
 - Основной C++ API: `#include "engine/render/Prisma.h"`; класс `nemi::render::Prisma`.
@@ -16,6 +16,18 @@ SpectraFX владеет **мировыми визуальными эффект�
 - `Renderer3D` запрашивает `PostProcess::scenePass` и вызывает `resolve()`; `ScreenLighting` при HDR/High выполняет экранное освещение и TAA до финального resolve.
 - Параметры: `game.json` / карта, `postfx` с объединением по типу эффекта; панель редактора и MCP-операции уже реализованы.
 - GPU/RHI: GLSL/MSL, HDR RGBA16F с ACES и sRGB, fallback RGBA8; текущая цепочка имеет фиксированный порядок. UI отрисовывается **после** PRISMA.
+
+## Where the graph and the targets live now
+
+Notes of older stages below name C++ headers that are gone. Their work is in Fledge:
+
+| Then | Now |
+|---|---|
+| `PrismaRenderGraph.h` | `engine/fledge/frame_plan.fdg` (order, lifetimes, shared memory), `frame_graph.fdg` (building a graph) |
+| `PrismaGraphDispatch.h`, `PrismaRhiExecutor.h` | `frame_graph.fdg`: `mismatch`, `refusal`, `run_plan` |
+| `PrismaGraphResourcePool.h` | `frame_graph.fdg`: `take`, `written`, `forget`, `retire_unused` |
+| `PrismaBloomGraph.h` | `post_draw.fdg`: `step_graph` for all steps of `post_chain.fdg` |
+| `Prisma::Sized` and its queues of what waits for the card | `post_store.fdg`, seen from C++ as `engine/render/PrismaStore.h` |
 
 ## PrismaRenderGraph — этап 07 (GPU-free planner)
 
@@ -905,7 +917,7 @@ postprocessing chain to run.
 
 Built-in reactive pipelines now use Screen blending for accumulation
 of multiple overlapping masks. The rigid fallback also reproduces
-the pixel-dither coverage rule of `ModelShaders` for dithered LOD
+the pixel-dither coverage rule of `model_draw.fdg` for dithered LOD
 crossfades: these pixels mark themselves reactive rather than
 incorrectly receiving normal rigid-object velocities. This is
 coverage-aware blur suppression, **not** full motion-vector
@@ -1133,7 +1145,7 @@ result is a real, contiguous completed GPU timeline token. Unsupported
 devices return zero. All values are per-device; never compare values
 from different devices, contexts or GPU queues.
 
-**Metal:** `GfxMetal.mm` uses the current command buffer's frame token
+**Metal:** `MetalDevice.mm` uses the current command buffer's frame token
 and updates an atomic completed counter in its
 `addCompletedHandler` **only** for
 `MTLCommandBufferStatusCompleted`. It does not turn
@@ -2265,7 +2277,7 @@ claim is made until those checks are performed.
 
 **Metal GPU scope implementation:** `gfx::Device::beginGpuScope`,
 `endGpuScope` and `takeGpuScopeTimings` now have a real optional
-`engine/gfx/metal/GfxMetal.mm` backend for compatible devices. It
+`engine/gfx/metal/fledge/MetalDevice.mm` backend for compatible devices. It
 checks available `MTLDevice.counterSets` for timestamp counters and
 requires support for blit-boundary or stage-boundary counter sampling.
 It uses **two** samples per viewport scope in a
@@ -2964,8 +2976,8 @@ parity. Корректность сигнальных backend tokens в реал
 В `Prisma.cpp` план используется одновременно при создании
 `ShaderDesc.textureSlots`, формировании masks для GLSL/MSL
 `TEX0..TEX9` и фактическом `Device::setTexture`.
-`PrismaShaders.h` выбирает `TEX9` только с
-`PF_AUTO_EXPOSURE_SLOT9`, иначе сохраняет `TEX8`.
+`shaders/prisma_composite.fdg` всегда читает экспозицию из слота 9
+и глубину сцены из слота 14.
 Ключ кэша composite остаётся `effectMask + ShaderGraph JSON`:
 этого достаточно, поскольку layout однозначно определяется самим
 графом. При ошибке построения expanded pipeline PRISMA сохраняет
@@ -3608,7 +3620,7 @@ owners не введено. Рендер поддерживает текущие
 fence-retirement контракты Stage 54.
 
 **Фактическая проверка:** GitHub readback
-`PrismaData.cpp`, `PrismaShaders.h`,
+`PrismaData.cpp`, `shaders/prisma_*.fdg`,
 `Prisma.cpp`, `Prisma.h`,
 `PrismaWindow.cpp` и
 `PrismaMotionTextureInput.h`,
@@ -3744,7 +3756,7 @@ HDR color history или ownership Reactives. Reactive mask остаётся
 Основной water/transparent/mesh pipeline оставлен без изменений.
 
 Шейдер повторяет фрагментные условия обычного
-`ModelShaders`: `baseTex` alpha, `baseColor.a`,
+`model_draw.fdg`: `baseTex` alpha, `baseColor.a`,
 опциональную vertex alpha (с исключением
 vertex-occlusion/AO), `alphaCutoff`, KHR base-UV
 offset/scale/rotation, screen-space 4×4 LOD dither
@@ -3785,7 +3797,7 @@ rigid-путём.
 отсутствии previous pose. **Dissolve у
 анимированных объектов консервативный** —
 маска может покрывать фрагменты, которые
-основной ModelShaders отбрасывает по
+основной model_draw.fdg отбрасывает по
 object-space noise. Точный анимированный
 alpha-cutout/actor aperture требует нового
 current-object-space varying или отдельного
@@ -3837,8 +3849,8 @@ Stage 54 не изменялись.
 
 **Фактически выполнено:** GitHub readback
 `Renderer3D.{h,cpp}`,
-`Renderer3DReactiveShaders.h`,
-`ModelShaders.h` и `Model.h`;
+`shaders/object_cover.fdg`,
+`model_draw.fdg` и `Model.h`;
 **51/51 static source-presence, binding и
 ownership checks**, статический баланс
 C++ и shader header brace scopes.
@@ -3864,25 +3876,12 @@ Stage 63: animated skin/morph/baked reactive coverage раньше
 
 ### Reactive-only vertex stage
 
-`Renderer3DReactiveShaders.h` теперь предоставляет две
-проверяемые функции генерации:
-`reactive_shaders::animatedVertexGlsl(source,baked)` и
-`reactive_shaders::animatedMsl(source,baked)`.
-Они принимают существующие `kDeformedVS/kDeformedMSL`
-или `kBakedVS/kBakedMSL`, подставляют UV
-(`ModelVertex` атрибут 2), vertex color/alpha
-(атрибут 4) и **current deformed object-space pose**,
-сохраняя прежние skin/morph/baked источники
-(атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
-Результирующие локальные текстовые варианты
-передаются в `createShader`; оригинальные
-motion shaders и velocity output остаются прежними.
-Если ожидаемый source anchor отсутствует, генератор
-возвращает пустую строку, а Renderer3D не
-создаёт невалидную реактивную pipeline.
+Программы `posed` и `clip` в `shaders/object_cover.fdg` получают позу, UV
+(`ModelVertex` атрибут 2) и alpha вершины (атрибут 4) текущего кадра.
+Скелет, morph и baked clips они берут из `shaders/model_pose.fdg`, как и
+программы `shaders/object_motion.fdg` (атрибуты 5/6, U0/U3/U4/U5 и texture 7/8).
 
-`kAnimatedFS` (GLSL) и создаваемый MSL fragment
-используют новый `ReactiveAnimatedU1`, 160 bytes:
+Их fragment shader использует новый `ReactiveAnimatedU1`, 160 bytes:
 `lod[4],uv0[4],uv1[4],maskInfo[4],world[16],
 reveal[4],revealAxis[4]`. Он занимает
 обычный uniform slot 1 (Metal buffer 2), не
@@ -4225,8 +4224,8 @@ effect phase must report `encoded`. <!-- internal:start -->Handoff: `docs/handof
 Ten new catalog effects, one new Auto Exposure mode and six stylization presets.
 All are data (`postfx.effects`, camera volumes, MCP `postfx_*`, the editor window),
 GLSL + MSL from one body, quality-tiered, reported per view by `effectReport`.
-Shaders of the multi-pass effects live in `engine/render/PrismaShadersExtra.h`
-(shared uniform block `ExtraU`: view-projection, its inverse, camera, `p0..p3`).
+Shaders of the multi-pass effects live in `engine/render/shaders/prisma_*.fdg`
+(shared uniform block `Space` of `post.fdg`: view-projection, its inverse, camera, `p0..p3`).
 
 | Effect | Runs | Passes / where | Notes |
 |---|---|---|---|
@@ -4250,7 +4249,7 @@ log-average meter.
 Shader Graph `postfx` gains `sceneColor` (the scene at any screen uv,
 display-referred: exposure, ACES, sRGB; not auto exposure or grading) and may set
 `sampleBudget` up to 16. Stylization presets generated by
-`tools/prisma/make_style_presets.py` into `engine/render/PrismaStylePresets.h`:
+`tools/prisma/make_style_presets.py` into `engine/fledge/post_styles.fdg`:
 `toon`, `sketch`, `crt`, `scanlines`, `dither`, `kuwahara`; new presets `lens`
 (flare + dirt, streaks, halation, slight distortion) and `realistic` (AO, SSR,
 SMAA, bloom). Edit the generator, not the header (`prisma_style_presets_fresh`).
@@ -4267,8 +4266,8 @@ encoded and change the frame in its direction), `prisma_style_presets_fresh`.
 ## Stage 99.1 — screen-space reflections without slices (2026-11-29)
 
 Both SSR paths share one algorithm: the PRISMA `screenSpaceReflections` pass
-(`PrismaShadersExtra.h` `kSsr`) and the renderer's forward SSR of the trace tier
-(`Shaders.h` `NEMI_GLSL_SSR_AT` / `NEMI_MSL_SSR`: `ssrWater` for water, `ssrTrace`
+(`shaders/prisma_rays.fdg` `reflections`) and the renderer's forward SSR of the trace tier
+(`screen_rays.fdg`: `ssrWater` for water, `ssrTrace`
 with the material roughness for glossy PBR models, `NEMI_MODEL_SSR`).
 
 - The ray is clipped in front of the camera and to the viewport, then marched in equal
@@ -4383,7 +4382,7 @@ Owner report (Windows / Vulkan): "almost every surface is a mirror" — the muse
 reflected with one recipe roughness (0.25) and `intensity` 0.9 x a 0.8-weighted fresnel, whatever its
 material. With `surfaceGBuffer: 1` the pass already took F0 / metallic / the roughness cut-off from the
 G-buffer; now its glossy cone also uses the pixel's roughness (`max(recipe roughness, G-buffer
-roughness)`, `SurfaceGBuffer.h prismaSsrBody`, the single GLSL/MSL source of `kSsrGbuffer`, also feeding the
+roughness)`, `shaders/prisma_rays.fdg`, the one source of `kSsrGbuffer`, also feeding the
 RT hybrid `kSsrHit`). The museum recipe moved to `surfaceGBuffer: 1`, `fresnel: 1`, `intensity: 1`,
 `roughness: 0.08`, `roughCutoff: 0.7`, and its polished concrete to roughness 0.30..0.42. RT reflections
 and probes already weight by the material's split-sum. <!-- internal:start -->Handoff:
@@ -4400,16 +4399,16 @@ light nothing diffusely. Changes (shared engine, GLSL + MSL kept in step):
 - `screenSpaceReflections.surfaceGBuffer` defaults to 1 (explicit 0 keeps the depth-normal path).
 - `PostFrame::forwardModelReflections`: when Renderer3D's forward model SSR traced the opaque models, the
   G-buffer SSR leaves model pixels to it (`p3.w = 0`, `PrismaStats::ssrSkipsModelPixels`).
-- SSR lobe wider than the tap footprint: forward `ssrTrace` (Shaders.h) and `kSsr` fade the hit by
+- SSR lobe wider than the tap footprint: forward `ssrTrace` (`screen_rays.fdg`) and `kSsr` fade the hit by
   (0.03 / lobe radius)^2, handing rough reflections to the prefiltered probe / environment.
 - `autoExposure.darkAdaptation` / `darkEV` (kExposureAdapt): above darkEV only (1 - darkAdaptation) of
   each further stop is applied; 0 = the old full adaptation.
-<!-- internal:start -->Probe normalization lives in the model shaders (ModelShaders.h, `docs/agents/lighting.md`).<!-- internal:end --> <!-- internal:start -->Handoff:
+<!-- internal:start -->Probe normalization lives in the model shaders (model_draw.fdg, `docs/agents/lighting.md`).<!-- internal:end --> <!-- internal:start -->Handoff:
 `docs/handoffs/museum-shine-2026-11-30.md`.<!-- internal:end -->
 
 ## Stage 153 — native GPU HDR volume renderer (source; QA deferred)
 
-SpectraGpuVolumeRenderer.h + SpectraVolumeRenderShaders.h consume current GpuGasGrid cells and solid mask directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.
+SpectraGpuVolumeRenderer.h + engine/compute/shaders/volume_view.fdg consume current GpuGasGrid cells directly, no CPU voxel readback. Compute uses existing TextureResources layout, separate RGBA16F storage output, matching opaque scene depth/color, inverse VP reconstruction and AABB clipping, camera-inside/ortho-compatible ray construction, trilinear fields, Beer-Lambert extinction, HDR temperature emission, ambient/sun Henyey-Greenstein scattering and bounded density self-shadowing, up to four explicit point lights. Bounds: 128 primary steps, 8 shadow steps, <=4,194,304 pixels; one volume per dispatch. Canonical Device ledger output (8 B/pixel) and fence retirement. PRISMA generic frame/view-scoped one-shot SceneHdrContributor callback after local fog before metering/bloom/tonemap; host owns renderer, no PRISMA volume shader or effect duplicate. HDR-capable native Metal/Vulkan only; no silent LDR fallback, no automatic host/Studio wiring yet, no scene shadow-map sampling, no unified overlapping media, no transparent-depth correctness or performance claims. Existing allocator fixture sources test HDR emission >1, opaque clipping, empty grid, allocation return and Vulkan shader compilation. CMake/CTest/shader/real GPU/visual acceptance NOT RUN. Next unified volume graph and Studio/scene host integration.
 
 
 ## Authored frame compositor
@@ -4435,7 +4434,7 @@ pass over the same scene colour/depth and also writes `SurfaceGBuffer.h` (RGBA16
 roughness, metallic; zero where no model surface). SSR uses that normal per pixel (depth reconstruction stays
 the fallback on terrain, lit meshes, sky), fades reflections out above `roughCutoff` and reflects metals at full
 intensity (`metallicBoost`). `PrismaStats::ssrSurfaceGBuffer` reports use. The G-buffer variant is derived from
-the current `kSsr` text at build time (`gbuffer::prismaSsrBody`), so the depth recipe exists once. Without the
+the same text by the feature `surface` (`shaders/prisma_rays.fdg`), so the depth recipe exists once. Without the
 parameter nothing is allocated and model shader sources are byte-identical.
 
 Example: `"postfx": {"effects": [{"type": "screenSpaceReflections", "surfaceGBuffer": 1}]}`.

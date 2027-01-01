@@ -1,0 +1,138 @@
+// Where a ray through an effect gets its steps: in the parts of it where something is, more where it glows. For the tests and tools; a
+// shader cuts the ray in 16 and does the same (flame_rays.fdg, volume_view.fdg).
+use flame_rays as rays
+use flames
+
+const MOST = 128
+
+// The pieces of the ray in order: {from, to, importance, steps} each.
+struct Plan {
+	count: int
+	occupied: f32 // how long all pieces are together
+	whole: bool // there were more pieces than steps, so the ray is one piece
+	pieces: [vec4]
+}
+
+fn _plan() -> Plan = Plan { count: 0, occupied: 0.0, whole: false, pieces: array(MOST, vec4(0.0)) }
+
+fn _one(plan: Plan, from, to: f32, steps: int) -> Plan {
+	plan.pieces[0] = vec4(from, to, 1.0, f32(steps))
+	plan.count = 1
+	plan.whole = true
+	return plan
+}
+
+// The exact ends of the boxes of all parts. `parts` begins with the rows of one effect.
+fn exact(parts: [vec4], eye, way: vec3, near, far: f32, steps: int, hot_weight: f32) -> Plan {
+	let at: [f32] = []
+	let opens: [int] = [] // 1 or -1 for a part, 1000 more for one that glows
+	let first = int(flames.part_row(false))
+	var pad: f32 = 0.0
+	if parts[1].x>0.0 { pad = parts[3].x*parts[2].w }
+	for i in 0..int(parts[0].x) {
+		let row = first+8*i
+		let matter = parts[row+2]
+		let light = parts[row+3]
+		let glows = (matter.z>0.0&&matter.w>0.0)||light.x>0.0||light.y>0.0||light.z>0.0
+		if !glows&&matter.x<=0.0 { continue }
+		let extent = parts[row+1].xyz*vec3(parts[row+7].y, 1.0, parts[row+7].z)+vec3(pad, 0.0, pad)
+		let hit = rays.through(eye, way, parts[row].xyz-extent, parts[row].xyz+extent, far)
+		let from = max(hit.x, near)
+		if hit.y<=from { continue }
+		push(at, from)
+		push(opens, glows ? 1001 : 1)
+		push(at, hit.y)
+		push(opens, glows ? -1001 : -1)
+	}
+	let plan = _plan()
+	if len(at)==0 { return plan }
+	let order = range(0, len(at))
+	sort_by(order, i => at[i])
+	let pieces = plan.pieces
+	var open = 0
+	var before = at[order[0]]
+	for i in order {
+		let t = at[i]
+		if open>0&&t>before {
+			let importance: f32 = open>=1000 ? hot_weight : 1.0
+			plan.occupied += t-before
+			let last = plan.count-1
+			if last>=0&&pieces[last].y==before&&pieces[last].z==importance { pieces[last].y = t } else {
+				pieces[plan.count] = vec4(before, t, importance, 0.0)
+				plan.count += 1
+			}
+		}
+		open += opens[i]
+		before = t
+	}
+	if plan.count>steps { return _one(plan, pieces[0].x, pieces[plan.count-1].y, steps) }
+	// One step for each piece, the rest by length and importance; what is left over goes to the largest rests.
+	var total = 0.0
+	for i in 0..plan.count { total += f64(pieces[i].y-pieces[i].x)*f64(pieces[i].z) }
+	if total<=0.0 { return plan }
+	let rests: [f64] = array(plan.count, 0.0)
+	var used = 0
+	for i in 0..plan.count {
+		let share = f64(steps-plan.count)*f64(pieces[i].y-pieces[i].x)*f64(pieces[i].z)/total
+		let count = int(share)
+		pieces[i].w = f32(1+count)
+		used += 1+count
+		rests[i] = share-f64(count)
+	}
+	while used<steps {
+		var best = 0
+		for i in 1..plan.count { if rests[i]>rests[best] { best = i } }
+		pieces[best].w += 1.0
+		rests[best] = -1.0
+		used += 1
+	}
+	return plan
+}
+
+// The ray cut in 16, as the GPU does it. `low`, `high`: the box of the effect.
+fn sixteenths(parts: [vec4], eye, way, low, high: vec3, near, far: f32, steps, hot_weight: int) -> Plan {
+	let plan = _plan()
+	if parts[0].x<=0.0 { return plan }
+	var ray = rays.through(eye, way, low, high, far)
+	ray.x = max(ray.x, near)
+	if ray.y<=ray.x { return plan }
+	let found = rays.occupied(false, false, parts, eye, way, ray)
+	let size = (ray.y-ray.x)/16.0
+	let shares: [int] = array(16, 0)
+	var total = 0
+	var i = 0
+	while i<16 {
+		let share = int(rays.share(found, u32(i), u32(hot_weight)))
+		let from = i
+		while i<16 {
+			if int(rays.share(found, u32(i), u32(hot_weight)))!=share { break }
+			i += 1
+		}
+		if share==0 { continue }
+		let start = ray.x+size*f32(from)
+		var end = ray.y
+		if i<16 { end = ray.x+size*f32(i) }
+		if end<=start { return _one(plan, ray.x, ray.y, steps) }
+		plan.pieces[plan.count] = vec4(start, end, f32(share), 0.0)
+		plan.occupied += end-start
+		shares[plan.count] = (i-from)*share
+		total += shares[plan.count]
+		plan.count += 1
+	}
+	if plan.count>steps { return _one(plan, ray.x, ray.y, steps) }
+	var so_far = 0
+	var spent = 0
+	for k in 0..plan.count {
+		so_far += shares[k]
+		let now = (steps-plan.count)*so_far/total
+		plan.pieces[k].w = f32(1+now-spent)
+		spent = now
+	}
+	return plan
+}
+
+test "sixteenths of a ray" {
+	let ray = vec2(0.0, 16.0)
+	assert rays.sixteenths(vec2(0.0, 16.0), ray)==65535&&rays.sixteenths(vec2(1.0, 2.0), ray)==6&&rays.sixteenths(vec2(2.0, 2.0), ray)==0
+	assert rays.sixteenths(vec2(-5.0, 0.5), ray)==1&&rays.sixteenths(vec2(15.5, 99.0), ray)==32768
+}

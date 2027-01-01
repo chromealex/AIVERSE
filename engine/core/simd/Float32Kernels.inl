@@ -1,4 +1,4 @@
-// 32-bit float loops for every instruction set, written once. The float twin of Int32Kernels.inl, used the same way:
+// 32-bit float loops for every instruction set, written once. Used so:
 //
 //   #define NEMI_KERNELS "engine/render/neural/NeuralSurfaceKernels.inl"
 //   #include "engine/core/simd/Float32Kernels.inl"

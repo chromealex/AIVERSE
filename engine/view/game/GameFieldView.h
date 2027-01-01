@@ -29,19 +29,20 @@ class GameView;
 
 class GameFieldView {
 public:
-    struct Look {
-        bool show = true;
-        float stops[4] = {0, 0.33f, 0.66f, 1};
-        float color[4][4] = {{1, 1, 1, 0}, {1, 0.8f, 0.3f, 0.5f}, {1, 0.4f, 0.1f, 0.7f}, {0.8f, 0.1f, 0.05f, 0.85f}};
+    // Read by engine/fledge/field_sheet.fdg, FieldRow is its row.
+    struct FieldRow {
         double lo = 0, hi = 100, threshold = 1;
-        bool additive = false, cells = false;
-        int animate = 0;               // 0 none, 1 fire, 2 water, 3 pulse, 4 drift
-        float speed = 1, height = 0.06f;
-        int fog = 1;                   // 0 none, 1 explored, 2 visible
-        std::string particle;
         double particleAbove = 1;
-        int particleMax = 24;
+        float speed = 1, height = 0.06f;
         float particleEvery = 1.5f;
+        int32_t animate = 0;           // 0 none, 1 fire, 2 water, 3 pulse, 4 drift
+        int32_t fog = 1;               // 0 none, 1 explored, 2 visible
+        int32_t particleMax = 24;
+        int32_t show = 1, additive = 0, cells = 0;
+    };
+    struct Look : FieldRow {
+        struct Stop { float at, r, g, b, a; } stops[4]{};
+        std::string particle;
     };
     struct Effect { std::string name; render::float3 pos; };
 
@@ -64,6 +65,10 @@ public:
 
 private:
     struct Tex { gfx::TextureHandle tex; int w = 0, h = 0; uint32_t version = ~0u; bool low = false; double lastFog = -1; std::vector<uint8_t> px; double nextFx = 0; uint32_t fxSeed = 0; };
+    // engine/view/game/fledge/FieldSheet.cpp
+    static void sheet(const MapGrid& g, const GameView& view, std::vector<float>& points, std::vector<uint32_t>& corners);
+    void picture(const FieldSceneLayer& L, const Look& look, const std::vector<uint8_t>* vision, const MapGrid& g, int coarse, std::vector<uint8_t>& out) const;
+    std::vector<int32_t> sparks(const FieldSceneLayer& L, const Look& look, const std::vector<uint8_t>* vision, const MapGrid& g, int start) const;   // cells
     void buildMesh(const MapGrid& g, const GameView& view);
     void upload(Tex& t, const FieldSceneLayer& L, const Look& look, const std::vector<uint8_t>* vision, const MapGrid& g, bool low, uint8_t viewer);
     gfx::Device* dev_ = nullptr;

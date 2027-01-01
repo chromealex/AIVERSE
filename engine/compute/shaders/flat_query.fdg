@@ -1,0 +1,55 @@
+// Which of many boxes are seen: all boxes are tested (engine/spatial/GpuQuery.h).
+use bounds
+
+struct Params {
+	low: vec4
+	high: vec4
+	planes: [vec4; 6]
+	info: uvec4 // boxes, 0 for the box low to high or 1 for planes, how many planes
+}
+
+// counters: how many are seen, how many are not valid. A group counts its own first, so that it needs one step in the buffer.
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, @builtin(local_invocation_id) local: uvec3, @workgroup(1) group_count: [u32], @workgroup(1) group_first: [u32], boxes: [bounds.Bounds], seen, counters: [u32], params: Params) {
+	let i = id.x
+	if local.x==0 { group_count[0] = u32(0) }
+	barrier()
+	var emit = false
+	if i<params.info.x {
+		let low = boxes[i].low.xyz
+		let high = boxes[i].high.xyz
+		emit = true
+		if !bounds.valid(low, high) {
+			atomic_add(counters[1], u32(1))
+		} else if params.info.y==0 {
+			emit = bounds.meet(low, high, params.low.xyz, params.high.xyz)
+		} else {
+			for k in 0..int(params.info.z) {
+				if bounds.behind(low, high, params.planes[k]) {
+					emit = false
+					break
+				}
+			}
+		}
+	}
+	var slot = u32(0)
+	if emit { slot = atomic_add(group_count[0], u32(1))-1 }
+	barrier()
+	if local.x==0 {
+		let count = group_count[0]
+		var first = u32(0)
+		if count>0 { first = atomic_add(counters[0], count)-count }
+		group_first[0] = first
+	}
+	barrier()
+	if emit&&group_first[0]+slot<params.info.x { seen[group_first[0]+slot] = i }
+}
+
+struct Reset {
+	info: uvec4 // x: words
+}
+
+@compute(64)
+fn reset(@builtin(global_invocation_id) id: uvec3, words: [u32], params: Reset) {
+	if id.x<params.info.x { words[id.x] = u32(0) }
+}

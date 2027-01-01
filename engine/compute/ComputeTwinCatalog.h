@@ -29,73 +29,69 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
 
 // Keep one entry per line: the catalog guard parses this list.
 #define NEMI_COMPUTE_TWINS(X) \
-    X("spatial.bvh_rotations", "spatial", "engine/spatial/BvhRotations.h", "engine/spatial/GpuBvhRotations.h", BitExact) \
+    X("spatial.bvh_rotations", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/box_rotations.fdg", BitExact) \
     X("spatial.candidate_mask", "spatial", "engine/spatial/GpuCandidateMaskTypes.h", "engine/spatial/GpuCandidateMask.h", BitExact) \
-    X("spatial.cascaded_shadow_cull", "spatial", "engine/spatial/CascadedShadowCulling.h", "engine/spatial/GpuCascadedShadowCull.h", Conservative) \
-    X("spatial.clustered_lights", "spatial", "engine/spatial/ClusteredLightGrid.h", "engine/spatial/GpuClusteredLights.h", Conservative) \
-    X("spatial.convex_hull", "spatial", "engine/spatial/ConvexHull3.h", "engine/spatial/GpuConvexHull.h", BitExact) \
-    X("spatial.convex_query", "spatial", "libraries/include/nemilib/algorithms/GpuConvexReference.h", "engine/spatial/GpuConvexQuery.h", Tolerance) \
+    X("spatial.cascaded_shadow_cull", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/shadow_casters.fdg", Conservative) \
+    X("spatial.clustered_lights", "spatial", "engine/fledge/light_cells.fdg", "engine/compute/shaders/light_clusters.fdg", Conservative) \
+    X("spatial.convex_hull", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/convex_hull.fdg", BitExact) \
+    X("spatial.convex_query", "spatial", "tests/fledge/kernels/convex.fdg", "engine/compute/shaders/convex_pairs.fdg", Tolerance) \
     X("spatial.cube_sphere", "spatial", "engine/spatial/CubeSphere.h", "engine/spatial/GpuCubeSphere.h", BitExact) \
-    X("spatial.delaunay2", "spatial", "engine/spatial/Delaunay2.h", "engine/spatial/GpuDelaunay2.h", BitExact) \
+    X("spatial.delaunay2", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/delaunay_fan.fdg", BitExact) \
     X("spatial.geodesic_sphere", "spatial", "engine/spatial/SphereTopology.h", "engine/spatial/GpuGeodesicSphere.h", BitExact) \
     X("spatial.grid_query", "spatial", "engine/spatial/GpuGridTypes.h", "engine/spatial/GpuGridQuery.h", Conservative) \
-    X("spatial.hierarchical_grid", "spatial", "engine/spatial/HierarchicalSpatial.h", "engine/spatial/GpuHierarchicalGrid.h", BitExact) \
-    X("spatial.hzb_occlusion", "spatial", "engine/spatial/HzbOcclusion.h", "engine/spatial/GpuHzbOcclusion.h", Conservative) \
+    X("spatial.hierarchical_grid", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/level_grid.fdg", BitExact) \
+    X("spatial.hzb_occlusion", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/depth_pyramid.fdg", Conservative) \
     X("spatial.jump_flood", "spatial", "engine/spatial/JumpFlood.h", "engine/spatial/GpuJumpFlood.h", BitExact) \
-    X("spatial.kd_tree_knn", "spatial", "engine/spatial/KdTree.h", "engine/spatial/GpuKdTreeKnn.h", BitExact) \
-    X("spatial.loose_octree", "spatial", "engine/spatial/SpatialTree.h", "engine/spatial/GpuLooseOctree.h", BitExact) \
-    X("spatial.mesh_sdf", "spatial", "engine/spatial/MeshSdf.h", "engine/spatial/GpuMeshSdf.h", Tolerance) \
-    X("spatial.mesh_voxelizer", "spatial", "engine/spatial/ConvexDecomposition.h", "engine/spatial/GpuMeshVoxelizer.h", BitExact) \
+    X("spatial.kd_tree_knn", "spatial", "tests/fledge/kernels/points.fdg", "engine/compute/shaders/near_points.fdg", BitExact) \
+    X("spatial.mesh_sdf", "spatial", "tests/fledge/kernels/distances.fdg", "engine/compute/shaders/mesh_distance.fdg", Tolerance) \
+    X("spatial.mesh_voxelizer", "spatial", "tests/fledge/kernels/bodies.fdg", "engine/compute/shaders/mesh_voxels.fdg", BitExact) \
     X("spatial.morton_bvh_build", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuMortonBvhBuild.h", BitExact) \
     X("spatial.morton_maintenance", "spatial", "engine/spatial/GpuMortonMaintenanceTypes.h", "engine/spatial/GpuMortonMaintenance.h", BitExact) \
     X("spatial.neighbor_grid", "spatial", "engine/spatial/GpuNeighborGrid.h", "engine/spatial/GpuNeighborGrid.h", BitExact) \
-    X("spatial.occlusion_raster", "spatial", "engine/spatial/CpuOcclusionRaster.h", "engine/spatial/GpuOcclusionRaster.h", Conservative) \
-    X("spatial.ploc_build", "spatial", "engine/spatial/GpuPlocTypes.h", "engine/spatial/GpuPlocBuild.h", BitExact) \
-    X("spatial.portal_visibility", "spatial", "engine/spatial/PortalVisibility.h", "engine/spatial/GpuPortalVisibility.h", Conservative) \
+    X("spatial.occlusion_raster", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/occluders.fdg", Conservative) \
+    X("spatial.ploc_build", "spatial", "tests/fledge/kernels/ploc.fdg", "engine/compute/shaders/ploc_tree.fdg", BitExact) \
+    X("spatial.portal_visibility", "spatial", "tests/fledge/kernels/seen.fdg", "engine/compute/shaders/portals.fdg", Conservative) \
     X("spatial.box_query", "spatial", "engine/spatial/GpuQueryTypes.h", "engine/spatial/GpuQuery.h", Tolerance) \
     X("spatial.radix_sort", "spatial", "engine/spatial/GpuMortonBvhTypes.h", "engine/spatial/GpuRadixSort.h", BitExact) \
     X("spatial.ray_query", "spatial", "engine/spatial/GpuRayQuery.h", "engine/spatial/GpuRayQuery.h", Tolerance) \
-    X("spatial.rtree", "spatial", "engine/spatial/RTree.h", "engine/spatial/GpuRTree.h", BitExact) \
-    X("spatial.sdf_primitive_bvh", "spatial", "engine/spatial/SdfPrimitiveBvh.h", "engine/spatial/GpuSdfPrimitiveBvh.h", Tolerance) \
-    X("spatial.shape_cast", "spatial", "engine/spatial/ShapeCast.h", "engine/spatial/GpuShapeCast.h", Tolerance) \
-    X("spatial.sparse_voxel_octree", "spatial", "engine/spatial/SparseVoxelOctree.h", "engine/spatial/GpuSparseVoxelOctree.h", BitExact) \
-    X("spatial.sphere_index", "spatial", "engine/spatial/SphereIndex.h", "engine/spatial/GpuSphereIndex.h", BitExact) \
-    X("spatial.swept_contacts", "spatial", "engine/spatial/SweptBroadphase.h", "engine/spatial/GpuSweptContacts.h", BitExact) \
-    X("spatial.temporal_visibility", "spatial", "engine/spatial/TemporalVisibilityTypes.h", "engine/spatial/GpuTemporalVisibility.h", BitExact) \
-    X("spatial.wide_bvh_query", "spatial", "engine/spatial/CompressedWideBvh.h", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
+    X("spatial.box_tree", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/loose_tree.fdg", BitExact) \
+    X("spatial.sdf_primitive_bvh", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sdf_bvh.fdg", Tolerance) \
+    X("spatial.shape_cast", "spatial", "tests/fledge/kernels/ways.fdg", "engine/compute/shaders/shape_cast.fdg", Tolerance) \
+    X("spatial.sparse_voxel_octree", "spatial", "tests/fledge/kernels/spaces.fdg", "engine/compute/shaders/voxel_tree.fdg", BitExact) \
+    X("spatial.sphere_index", "spatial", "tests/fledge/kernels/fields.fdg", "engine/compute/shaders/sphere_index.fdg", BitExact) \
+    X("spatial.swept_contacts", "spatial", "tests/fledge/kernels/box_trees.fdg", "engine/compute/shaders/swept_boxes.fdg", BitExact) \
+    X("spatial.temporal_visibility", "spatial", "engine/fledge/kept_seen.fdg", "engine/compute/shaders/kept_query.fdg", BitExact) \
+    X("spatial.wide_bvh_query", "spatial", "tests/fledge/kernels/ways.fdg", "engine/spatial/GpuWideBvhQuery.h", Tolerance) \
+    X("nav.circles", "nav", "tests/fledge/kernels/circles.fdg", "engine/compute/shaders/circles.fdg", BitExact) \
+    X("nav.corridor", "nav", "tests/fledge/kernels/corridor.fdg", "engine/compute/shaders/corridor.fdg", BitExact) \
+    X("nav.layers", "nav", "tests/fledge/kernels/nav_layers.fdg", "engine/compute/shaders/nav_layers.fdg", BitExact) \
     X("nav.static_mesh_scene", "nav", "engine/nav/StaticMeshScene.h", "", Exempt) \
-    X("nav.cell_search", "nav", "engine/nav/CellGridSearch.h", "engine/nav/GpuCellSearch.h", BitExact) \
-    X("nav.circle_navigation", "nav", "engine/nav/CircleNavigation.h", "engine/nav/GpuCircleNavigation.h", BitExact) \
-    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/nav/GpuGraphSearch.h", BitExact) \
-    X("nav.grid_pathfinding", "nav", "engine/nav/GridPathfinding.h", "engine/nav/GpuGridNavigation.h", BitExact) \
-    X("nav.grid_path_queries", "nav", "engine/nav/GridJumpPoint.h", "engine/nav/GpuGridPathQueries.h", BitExact) \
-    X("nav.corridor", "nav", "engine/nav/PathCorridor.h", "engine/nav/GpuNavCorridor.h", BitExact) \
-    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/nav/GpuNavFunnel.h", BitExact) \
-    X("nav.mesh_generation", "nav", "engine/nav/NavMeshGeneration.h", "engine/nav/GpuNavGeneration.h", BitExact) \
-    X("nav.groups", "nav", "engine/nav/MultiAgentPaths.h", "engine/nav/GpuNavGroups.h", BitExact) \
-    X("nav.orca", "nav", "engine/nav/Orca.h", "engine/nav/GpuOrca.h", BitExact) \
-    X("nav.sparse_volume_any_angle", "nav", "engine/nav/SparseVolumeAnyAngle.h", "engine/nav/GpuSparseVolumeAnyAngle.h", BitExact) \
-    X("nav.sparse_volume_flow_field", "nav", "engine/nav/SparseVolumeFlowField.h", "engine/nav/GpuSparseVolumeFlowField.h", BitExact) \
-    X("nav.sparse_volume_hierarchy", "nav", "engine/nav/SparseVolumeHierarchy.h", "engine/nav/GpuSparseVolumeHierarchy.h", BitExact) \
-    X("nav.sphere_navigation", "nav", "engine/nav/SphereNavigation.h", "engine/nav/GpuSphereNavigation.h", BitExact) \
-    X("nav.sphere_navigation_lod", "nav", "engine/nav/SphereNavigationLod.h", "engine/nav/GpuSphereNavigationLod.h", BitExact) \
-    X("nav.sphere_route", "nav", "engine/nav/SphereRoute.h", "engine/nav/GpuSphereRoute.h", BitExact) \
-    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/nav/GpuVolumeNavigation.h", BitExact) \
-    X("noise.integer_noise", "noise", "libraries/include/nemilib/algorithms/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
-    X("grid.fields", "grid", "libraries/include/nemilib/algorithms/GridFields.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
-    X("grid.watershed", "grid", "libraries/include/nemilib/algorithms/GridWatershed.h", "", Exempt) \
-    X("geometry.voronoi", "geometry", "libraries/include/nemilib/algorithms/Voronoi.h", "", Exempt) \
+    X("nav.cell_search", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/cell_search.fdg", BitExact) \
+    X("nav.graph_search", "nav", "engine/nav/GraphSearch.h", "engine/compute/shaders/graph_field.fdg", BitExact) \
+    X("nav.grid_pathfinding", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_field.fdg", BitExact) \
+    X("nav.grid_path_queries", "nav", "tests/fledge/kernels/grids.fdg", "engine/compute/shaders/grid_paths.fdg", BitExact) \
+    X("nav.funnel", "nav", "engine/nav/NavMesh.h", "engine/compute/shaders/nav_funnel.fdg", BitExact) \
+    X("nav.groups", "nav", "engine/fledge/Crowd.h", "engine/compute/shaders/groups.fdg", BitExact) \
+    X("nav.orca", "nav", "engine/fledge/Crowd.h", "engine/nav/GpuOrca.h", BitExact) \
+    X("nav.sparse_volume_any_angle", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/sparse_paths.fdg", BitExact) \
+    X("nav.sparse_volume_flow_field", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_field.fdg", BitExact) \
+    X("nav.sparse_volume_hierarchy", "nav", "engine/fledge/SpaceWays.h", "engine/compute/shaders/brick_paths.fdg", BitExact) \
+    X("nav.sphere_navigation", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_lines.fdg", BitExact) \
+    X("nav.sphere_navigation_lod", "nav", "tests/fledge/kernels/cells.fdg", "engine/compute/shaders/sphere_levels.fdg", BitExact) \
+    X("nav.sphere_route", "nav", "tests/fledge/kernels/sphere_walks.fdg", "engine/compute/shaders/sphere_route.fdg", Tolerance) \
+    X("nav.volume_navigation", "nav", "engine/nav/VolumeNavigation.h", "engine/compute/shaders/volume_paths.fdg", BitExact) \
+    X("noise.integer_noise", "noise", "engine/fledge/Noise.h", "libraries/include/nemilib/algorithms/GpuNoise.h", BitExact) \
+    X("grid.fields", "grid", "engine/fledge/Grid.h", "libraries/include/nemilib/algorithms/GpuGridFields.h", BitExact) \
     X("texture.bc_encode", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", BitExact) \
     X("texture.mip_downsample", "texture", "engine/render/TextureBcEncode.h", "engine/render/TextureBcGpu.h", Tolerance) \
     X("gen.map_noise", "gen", "engine/game/gen/GenNoise.h", "engine/game/gen/GpuGen.h", BitExact) \
     X("gen.water_distance", "gen", "engine/game/gen/GenDistance.h", "engine/game/gen/GpuGen.h", BitExact) \
-    X("bake.mesh_distance_grid", "bake", "engine/bake/MeshDistanceGrid.h", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
+    X("bake.mesh_distance_grid", "bake", "engine/fledge/mesh_field.fdg", "engine/bake/GpuMeshDistanceGrid.h", Tolerance) \
     X("bake.lightmap", "bake", "engine/bake/BakeScene.h", "engine/bake/GpuBaker.h", Tolerance) \
     X("video.yuv_to_rgb", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgb_to_nv12", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.rgba_halve", "video", "engine/video/VideoColor.h", "engine/video/GpuVideoColor.h", BitExact) \
     X("video.container", "video", "engine/video/Mp4.h", "", Exempt) \
-    X("mods.signature", "mods", "engine/mods/Ed25519.h", "", Exempt) \
     X("mods.resolve", "mods", "engine/mods/Mods.h", "", Exempt) \
     X("game.vehicle_dispatch", "game", "engine/vehicles/VehicleSystems.h", "", Exempt) \
     X("audio.emitter_lifetime", "audio", "engine/audio/AudioEmitter.h", "", Exempt) \
@@ -103,7 +99,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.seat_dispatch", "game", "engine/game/AIControllers.h", "", Exempt) \
     X("game.cast_lifetime", "game", "engine/game/Encounters.h", "", Exempt) \
     X("game.trigger_registration", "game", "engine/game/Triggers.h", "", Exempt) \
-    X("game.map_light_import", "game", "engine/view/game/GameLightsData.cpp", "", Exempt) \
+    X("game.map_light_import", "game", "engine/view/game/GameLights.h", "", Exempt) \
     X("game.flash_lifetime", "game", "engine/view/game/GameFlashLights.h", "", Exempt) \
     X("game.native_archive", "game", "engine/game/NativeSystem.h", "", Exempt) \
     X("render.sun_shadow_fit", "render", "engine/render/SunShadowFit.h", "", Exempt) \
@@ -143,6 +139,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("video.builtin_codec", "video", "engine/video/VideoCodec.h", "", Exempt) \
     X("video.media_clock", "video", "engine/video/VideoClock.h", "", Exempt) \
     X("video.codec_config", "video", "engine/video/CodecConfig.h", "", Exempt) \
+    X("video.plane_copies", "video", "engine/video/VideoPlanes.cpp", "", Exempt) \
     X("video.platform_codecs", "video", "engine/video/VideoCodecPlatform.h", "", Exempt) \
     X("video.camera_capture", "video", "engine/video/CameraCapture.h", "", Exempt) \
     X("video.clip_recorder", "video", "engine/video/ClipRecorder.h", "", Exempt) \
@@ -168,6 +165,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("caverns.density", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("caverns.mesh", "caverns", "engine/world/TerraWeaveCavernsMesh.h", "engine/render/TerraWeaveCavernsGpuMesh.h", BitExact) \
     X("cloth.solver", "cloth", "engine/cloth/Cloth.h", "engine/cloth/ClothGpu.h", Tolerance) \
+    X("cloth.block", "cloth", "engine/cloth/Volume.h", "engine/compute/shaders/volume.fdg", Tolerance) \
     X("fluid.liqua_substep", "fluid", "engine/fluid/Liqua.h", "engine/fluid/GpuLiqua.h", BitExact) \
     X("fluid.liqua_lattice", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
     X("fluid.liqua_smoke", "fluid", "engine/fluid/LiquaLattice.h", "engine/fluid/GpuLiquaLattice.h", BitExact) \
@@ -180,22 +178,24 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("vivid.body_measurements", "vivid", "engine/character/vivid/HumanMaterials.cpp", "", Exempt) \
     X("vivid.sparse_morph", "vivid", "engine/character/vivid/SparseMorph.h", "engine/character/vivid/GpuMorph.h", Tolerance) \
     X("modeling.sdf_field", "modeling", "libraries/include/nemilib/modeling/SdfField.h", "libraries/include/nemilib/modeling/GpuSdfField.h", Tolerance) \
-    X("modeling.volume_mesh", "modeling", "libraries/modeling/VolumeCsg.cpp", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
+    X("modeling.volume_mesh", "modeling", "engine/fledge/volume_field.fdg", "libraries/include/nemilib/modeling/GpuVolumeMesh.h", Tolerance) \
     X("modeling.mesh_smooth", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
     X("modeling.mesh_displace", "modeling", "libraries/include/nemilib/modeling/MeshOps.h", "libraries/include/nemilib/modeling/GpuMeshOps.h", Tolerance) \
-    X("modeling.mesh_decimate", "modeling", "libraries/modeling/MeshOps.cpp", "", Exempt) \
+    X("modeling.mesh_decimate", "modeling", "engine/fledge/mesh_change.fdg", "", Exempt) \
     X("modeling.texture_bake_trace", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
     X("modeling.texture_bake_wear", "modeling", "libraries/include/nemilib/modeling/TextureBake.h", "libraries/include/nemilib/modeling/GpuTextureBake.h", Tolerance) \
-    X("modeling.texture_bake_setup", "modeling", "libraries/modeling/TextureBake.cpp", "", Exempt) \
+    X("modeling.texture_bake_setup", "modeling", "engine/fledge/model_paint.fdg", "", Exempt) \
     X("modeling.view_raster", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", Tolerance) \
     X("modeling.silhouette_match", "modeling", "libraries/include/nemilib/modeling/ImageMatch.h", "libraries/include/nemilib/modeling/GpuImageMatch.h", BitExact) \
     X("modeling.image_contour", "modeling", "libraries/modeling/ImageMatch.cpp", "", Exempt) \
     X("modeling.outline_extrude", "modeling", "libraries/include/nemilib/modeling/Outline.h", "libraries/include/nemilib/modeling/GpuOutline.h", Tolerance) \
     X("modeling.outline_triangulate", "modeling", "libraries/modeling/Outline.cpp", "", Exempt) \
-    X("modeling.curves", "modeling", "libraries/modeling/Curves.cpp", "", Exempt) \
-    X("modeling.edges", "modeling", "libraries/modeling/Edges.cpp", "", Exempt) \
+    X("modeling.curves", "modeling", "engine/fledge/curves.fdg", "", Exempt) \
+    X("modeling.edges", "modeling", "engine/fledge/model_place.fdg", "", Exempt) \
+    X("modeling.rounding", "modeling", "engine/fledge/rounding.fdg", "", Exempt) \
+    X("modeling.shapes", "modeling", "libraries/modeling/Geometry.cpp", "", Exempt) \
     X("modeling.fur", "modeling", "libraries/include/nemilib/modeling/Fur.h", "libraries/include/nemilib/modeling/GpuFur.h", Tolerance) \
-    X("modeling.generator_layout", "modeling", "libraries/modeling/Generators.cpp", "", Exempt) \
+    X("modeling.generator_layout", "modeling", "engine/fledge/generators.fdg", "", Exempt) \
     X("modeling.generator_mesh", "modeling", "libraries/include/nemilib/modeling/Generators.h", "libraries/include/nemilib/modeling/GpuGenerators.h", Tolerance) \
     X("world.terrain_sculpt", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
     X("world.terrain_splat", "world", "engine/world/TerrainBrush.h", "engine/world/GpuTerrainBrush.h", Tolerance) \
@@ -224,18 +224,19 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("physis.lightning", "physis", "engine/physis/PhysisLightning.h", "", Exempt) \
     X("physis.weather", "physis", "engine/physis/PhysisWeather.h", "", Exempt) \
     X("audio.contact_scene", "audio", "engine/audio/contact/PhysicsSound.cpp", "", Exempt) \
+    X("audio.voice_mix", "audio", "engine/audio/Mixer.h", "", Exempt) \
     X("audio.spatial_mix", "audio", "engine/audio/AudioMixer.h", "", Exempt) \
-    X("neural.gemm", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.conv", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.pointwise", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.reduce", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.layout", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.recurrent", "neural", "engine/neural/NeuralOps.h", "engine/neural/GpuNeural.h", Tolerance) \
-    X("neural.int_gemm", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
-    X("neural.quantize", "neural", "engine/neural/NeuralQuant.h", "engine/neural/GpuNeural.h", BitExact) \
+    X("neural.gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.conv", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.pointwise", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.reduce", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.layout", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.recurrent", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", Tolerance) \
+    X("neural.int_gemm", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
+    X("neural.quantize", "neural", "engine/fledge/neural.fdg", "engine/neural/GpuNeural.h", BitExact) \
     X("modeling.sculpt", "modeling", "libraries/include/nemilib/modeling/Sculpt.h", "libraries/include/nemilib/modeling/GpuSculpt.h", Tolerance) \
     X("modeling.joint_sweep", "modeling", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", Tolerance) \
-    X("modeling.joints", "modeling", "libraries/modeling/Joints.cpp", "", Exempt) \
+    X("modeling.joints", "modeling", "engine/fledge/model_motion.fdg", "", Exempt) \
     X("animation.motion_path", "animation", "engine/animation/director/MotionPath.h", "", Exempt) \
     X("animation.motion_registry", "animation", "engine/animation/director/MotionProvider.h", "", Exempt) \
     X("animation.pose_registry", "animation", "engine/animation/capture/PoseEstimator.h", "", Exempt) \
@@ -260,19 +261,18 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("playtest.softlock", "playtest", "engine/playtest/SoftlockCheck.cpp", "", Exempt) \
     X("playtest.softlock_map", "playtest", "engine/game/SoftlockMap.cpp", "", Exempt) \
     X("i18n.text_direction", "i18n", "engine/i18n/TextDirection.h", "", Exempt) \
-    X("i18n.font_set", "i18n", "engine/i18n/FontSet.h", "", Exempt) \
     X("i18n.project_tables", "i18n", "engine/i18n/ProjectLocalization.h", "", Exempt) \
-    X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.cpp", "", Exempt) \
+    X("i18n.source_strings", "i18n", "engine/i18n/SourceStrings.h", "", Exempt) \
     X("ui.patch_layout", "ui", "engine/ui/UiPatch.h", "", Exempt) \
-    X("ui.text_fit", "ui", "engine/ui/UiTextFit.cpp", "", Exempt) \
-    X("ui.touch_scroll", "ui", "engine/ui/UiTouchScroll.h", "", Exempt) \
+    X("ui.text_fit", "ui", "engine/fledge/ui_fit.fdg", "", Exempt) \
+    X("ui.touch_scroll", "ui", "engine/fledge/ui_touch.fdg", "", Exempt) \
     X("voice.denoise", "voice", "engine/voice/VoiceDsp.h", "engine/voice/GpuDenoise.h", Tolerance) \
     X("voice.opus_codec", "voice", "engine/voice/VoiceCodec.h", "", Exempt) \
     X("markup.repro_export", "markup", "engine/markup/MarkupRepro.h", "", Exempt) \
     X("sim.execution_trace", "sim", "engine/sim/ExecutionTrace.h", "", Exempt) \
     X("sim.replay_keyframes", "sim", "engine/sim/ReplayKeyframes.h", "", Exempt) \
-    X("render.splat_project", "render", "engine/render/splat/SplatProject.h", "engine/render/splat/GpuSplatProject.h", Tolerance) \
-    X("render.splat_chunk_order", "render", "engine/render/splat/SplatChunks.h", "", Exempt) \
+    X("render.splat_project", "render", "engine/fledge/splat_view.fdg", "engine/render/splat/GpuSplatProject.h", Tolerance) \
+    X("render.splat_chunk_order", "render", "engine/fledge/splat_cloud.fdg", "", Exempt) \
     X("render.sprite_deformation_bake", "render", "engine/render/SpriteDeformation.h", "", Exempt) \
     X("render.grass_clump", "render", "engine/render/TerraWeaveGrassClump.h", "", Exempt) \
     X("physics.box3d_scene", "physics", "engine/physics/Scene.cpp", "", Exempt) \
@@ -285,15 +285,14 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("game.lanes", "game", "engine/game/Lanes.cpp", "", Exempt) \
     X("game.routes", "game", "engine/game/Routes.cpp", "", Exempt) \
     X("game.script_api", "game", "engine/game/ScriptApi.cpp", "", Exempt) \
-    X("nav.grid_step_masks", "nav", "engine/nav/GridStepMasks.h", "", Exempt) \
     X("render.mobile_glsl_policy", "render", "engine/render/MobileGlslPolicy.h", "", Exempt) \
     X("render.splat_convert", "render", "engine/render/splat/SplatConvert.h", "", Exempt) \
-    X("render.splat_gltf", "render", "engine/render/splat/SplatGltf.cpp", "", Exempt) \
+    X("render.splat_gltf", "render", "engine/fledge/splat_gltf.fdg", "", Exempt) \
     X("render.splat_placement", "render", "engine/render/splat/SplatComponents.h", "", Exempt) \
     X("render.splat_proxy_scene", "render", "engine/render/splat/SplatProxyScene.h", "", Exempt) \
-    X("render.splat_proxy", "render", "engine/render/splat/SplatProxy.h", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
+    X("render.splat_proxy", "render", "engine/fledge/splat_ground.fdg", "engine/render/splat/GpuSplatProxy.h", Tolerance) \
     X("render.splat_light_bake", "render", "engine/render/splat/SplatLightBake.h", "", Exempt) \
-    X("render.splat_light", "render", "engine/render/splat/SplatLight.h", "engine/render/splat/GpuSplatLight.h", Tolerance) \
+    X("render.splat_light", "render", "engine/fledge/splat_ground.fdg", "engine/render/splat/GpuSplatLight.h", Tolerance) \
     X("render.strata_triangle_budget", "render", "engine/render/StrataTriangleBudget.h", "", Exempt) \
     X("render.texture_budget", "render", "engine/render/ModelTextureBudget.h", "", Exempt) \
     X("modeling.asset_licenses", "modeling", "engine/data/AssetLicenses.h", "", Exempt) \
@@ -304,7 +303,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("destruction.runtime_split", "destruction", "engine/destruction/Split.h", "engine/destruction/GpuDestructionSplit.h", BitExact) \
     X("destruction.core", "destruction", "engine/destruction/Destruction.h", "", Exempt) \
     X("destruction.asset", "destruction", "engine/destruction/Asset.h", "", Exempt) \
-    X("destruction.asset_export", "destruction", "libraries/modeling/Destruction.cpp", "", Exempt) \
+    X("destruction.asset_export", "destruction", "engine/fledge/model_break.fdg", "", Exempt) \
     X("destruction.debris_box3d", "destruction", "engine/destruction/DestructionDebris.h", "", Exempt) \
     X("destruction.adapters", "destruction", "engine/destruction/Adapters.h", "", Exempt) \
     X("destruction.shards", "destruction", "engine/destruction/Shards.h", "", Exempt) \
@@ -326,20 +325,16 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("xr.ar_native_backend", "xr", "engine/xr/ArNativeBackend.h", "", Exempt) \
     X("xr.ar_native_none", "xr", "engine/xr/ArNativeNone.cpp", "", Exempt) \
     X("xr.arcore_backend", "xr", "engine/xr/ArCoreBackend.cpp", "", Exempt) \
-    X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.mm", "", Exempt) \
+    X("xr.arkit_backend", "xr", "engine/xr/ArKitBackend.cpp", "", Exempt) \
     X("xr.ar_probe", "xr", "engine/xr/ArProbe.h", "", Exempt) \
     X("xr.ar_camera_background", "xr", "engine/xr/ArCameraBackground.h", "", Exempt) \
     X("xr.webxr_protocol", "xr", "engine/xr/WebXrProtocol.h", "", Exempt) \
     X("xr.tools", "xr", "engine/xr/XrTools.h", "", Exempt) \
     X("audio.speech_render", "audio", "engine/audio/speech/Speech.h", "engine/audio/speech/GpuSpeechRender.h", Tolerance) \
-    X("audio.speech_text", "audio", "engine/audio/speech/SpeechText.cpp", "", Exempt) \
-    X("audio.speech_controls", "audio", "engine/audio/speech/SpeechRender.cpp", "", Exempt) \
+    X("audio.speech_text", "audio", "engine/fledge/speech_words.fdg", "", Exempt) \
+    X("audio.speech_controls", "audio", "engine/fledge/speech_voice.fdg", "", Exempt) \
     X("audio.speech_neural", "audio", "engine/audio/speech/NeuralVoice.h", "", Exempt) \
-    X("fracture.plane_slicer", "fracture", "engine/geometry/fracture/MeshPlaneSlicer.h", "", Exempt) \
-    X("fracture.cap_triangulator", "fracture", "engine/geometry/fracture/MeshCapTriangulator.h", "", Exempt) \
-    X("fracture.connectivity", "fracture", "engine/geometry/fracture/MeshConnectivity.h", "", Exempt) \
-    X("fracture.shard_properties", "fracture", "engine/geometry/fracture/ShardProperties.h", "", Exempt) \
-    X("fracture.voronoi", "fracture", "engine/geometry/fracture/VoronoiFracture.h", "", Exempt) \
+    X("fracture.pieces", "fracture", "engine/fledge/breaking.fdg", "", Exempt) \
     X("gameplay.polaris_pairs", "gameplay", "engine/mechanics/Polaris.h", "engine/mechanics/GpuPolaris.h", Tolerance) \
     X("gameplay.resonance_response", "gameplay", "engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", Tolerance) \
     X("gameplay.resonance_transfer", "gameplay", "engine/mechanics/Resonance.h", "engine/mechanics/GpuResonance.h", Tolerance) \
@@ -375,7 +370,7 @@ enum class TwinCheck : uint8_t { BitExact, Tolerance, Conservative, Exempt };
     X("gameplay.resonance_host", "gameplay", "libraries/include/nemilib/world/ResonanceHost.h", "", Exempt) \
     X("gameplay.resonance_links", "gameplay", "engine/world/ResonanceLinks.h", "", Exempt) \
     X("gameplay.umbra_arbitration", "gameplay", "engine/mechanics/UmbraSupport.h", "", Exempt) \
-    X("anatomy.damage_policy", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomyDamagePolicy.h", "", Exempt) \
+    X("anatomy.damage_policy", "anatomy", "engine/mechanics/fledge/Anatomy.h", "", Exempt) \
     X("anatomy.spatial_index", "anatomy", "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h", "", Exempt)
 
 struct TwinInfo {

@@ -1,0 +1,78 @@
+use game/command
+use game/game
+use game/pools
+use game/twin_tick as vm
+
+// NativeLua.cpp pushCommand. Compare tests/fledge/compare/old_sums/twin_command_tables.cpp.
+fn _command() -> command.Command {
+	let c = command.new_command()
+	c.player = 1
+	c.args_ = [11,12]
+	c.units = [pools.nobody()]
+	return c
+}
+
+test "lazy command rows use Lua keys and retain the sampled row across a computed index" {
+	let h=vm.prepare_module(@"function command(s,c)
+		assert(c.args['1']==nil and c.units[false]==nil and c.args[nil]==nil)
+		local function change() c.args[1]=27 c.args={51} return 1 end
+		s.v.old=c.args[change()]
+		s.v.new=c.args[1]
+	end","probe",{})?
+	let c=_command()
+	vm.invoke(h,game.new_game(),"command","",c)
+	if h.errors!=0 { fail(h.last) }
+	assert h.fields["old"]==27&&h.fields["new"]==51&&c.args_[0]==11
+}
+
+test "mutable command table keeps custom fields and uses Lua length precedence" {
+	let h=vm.prepare_module(@"local function inspect(row)
+		return #row.units[1]+#row.z+row.args.tag
+	end
+	function command(s,c)
+		assert(c.extra==nil and #c==0)
+		c.extra={key='abc'} c.args.tag=21
+		s.v.n=#c.extra.key+c.args.tag
+		c.units[1]='ok'
+		s.v.size=#c.units[1]
+		c.z='word' s.v.z=#c.z
+		s.v.count=#c['args']
+		s.v.alias=inspect(c)
+	end","probe",{})?
+	let c=_command()
+	for _ in 0..2 {
+		vm.invoke(h,game.new_game(),"command","",c)
+		if h.errors!=0 { fail(h.last) }
+		assert h.fields["n"]==24&&h.fields["size"]==2&&h.fields["z"]==4&&h.fields["count"]==2&&h.fields["alias"]==27
+		assert c.units[0]==pools.nobody()
+	}
+}
+
+test "native hook truth defaults apply only to nil or failures and consume the first result" {
+	let h=vm.prepare_module(@"function tick(s) s.v.t=1 return false end
+		function command(s,c) c.args[1]=0 return false end
+		local function answer(k)
+			if k==1 then return nil,true end
+			if k==2 then return false,true end
+			if k==3 then return 0,false end
+			if k==4 then return '' end
+			if k==5 then return {} end
+			if k==6 then return fx.raw(0) end
+			if k==7 then error('refused') end
+		end
+		function script_command(s,id,c) assert(id=='probe') return answer(c.param) end
+		function filter_command(s,c) c.args[1]=99 return answer(c.param) end","probe",{})?
+	let c=_command()
+	let g=game.new_game()
+	vm.invoke(h,g,"tick","",none)
+	vm.invoke(h,g,"command","",c)
+	assert h.fields["t"]==1&&c.args_[0]==11
+	var script=""
+	var filter_=""
+	for i in 0..8 {
+		c.param=i
+		script+=vm.invoke(h,g,"script_command","probe",c) ? "1" : "0"
+		filter_+=vm.invoke(h,g,"filter_command","",c) ? "1" : "0"
+	}
+	assert script=="00011110"&&filter_=="11011111"&&c.args_[0]==11&&h.errors==2
+}

@@ -1,5 +1,5 @@
-// The `rts` table: low-level access for the engine's standard Lua library (engine/game/lua/*.lua),
-// which implements rule-level mechanics (victory, waves, triggers, ...) on top of the C++ core.
+// The `core` table: low-level access for scripts/std/*.lua, with which a game replaces
+// rules of StdRules.cpp (victory, waves, ...).
 // Hot loops stay here as aggregate queries; Lua decides the rules. Everything mirrors the former
 // C++ code exactly (same iteration order, same Fixed operations, same RNG calls), so matches are
 // bit-identical to the C++ implementation. Available to game scripts too (advanced, unstable API).
@@ -7,6 +7,8 @@
 #include "ScriptInternal.h"
 #include <algorithm>
 #include "Internal.h"
+#include "StdRules.h"
+#include "engine/fledge/MatchRules.h"
 
 namespace nemi::game {
 using namespace script;
@@ -19,7 +21,6 @@ namespace {
     const Rules& R = m.rules(); (void)m; (void)w; (void)gs; (void)R
 
 int64_t intArg(lua_State* L, int idx) { return lua_isinteger(L, idx) ? lua_tointeger(L, idx) : 0; }
-bool isWave(const GameState& gs, uint8_t slot) { return std::find(gs.wavePlayers.begin(), gs.wavePlayers.end(), slot) != gs.wavePlayers.end(); }
 
 // ---------------------------------------------------------------- players / teams
 int rPlayers(lua_State* L, Vm& vm) {
@@ -45,7 +46,7 @@ int rDefeat(lua_State* L, Vm& vm) {
     return 0;
 }
 int rTeamOf(lua_State* L, Vm& vm) { lua_pushinteger(L, vm.module->teamOf(*vm.sim, uint8_t(intArg(L, 1)))); return 1; }
-int rIsWavePlayer(lua_State* L, Vm& vm) { lua_pushboolean(L, isWave(vm.module->state(*vm.sim), uint8_t(intArg(L, 1)))); return 1; }
+int rIsWavePlayer(lua_State* L, Vm& vm) { lua_pushboolean(L, sendsWaves(vm.module->state(*vm.sim), uint8_t(intArg(L, 1)))); return 1; }
 int rWavePlayers(lua_State* L, Vm& vm) {
     auto& wp = vm.module->state(*vm.sim).wavePlayers;
     lua_createtable(L, int(wp.size()), 0);
@@ -54,26 +55,8 @@ int rWavePlayers(lua_State* L, Vm& vm) {
 }
 
 // ---------------------------------------------------------------- victory
-enum Presence : int { kPresAny = 1, kPresBuilt = 2, kPresUnit = 4, kPresKey = 8, kPresStructure = 16, kPresDeployer = 32 };
-// What a player still owns among living units that count for victory, as flags (one pass in C++).
-int rPresence(lua_State* L, Vm& vm) {
-    CTX;
-    const uint8_t slot = uint8_t(intArg(L, 1));
-    int flags = 0;
-    w.each<Unit, Owner>([&](Entity, Unit& u, Owner& o) {
-        if (o.player != slot || u.hp <= Real{}) return;
-        const UnitType& t = R.types[u.type];
-        if (!t.countsForVictory) return;
-        flags |= kPresAny;
-        if (t.structure) flags |= kPresStructure;
-        if (t.structure && !(u.flags & kUnitUnderConstruction)) flags |= kPresBuilt;
-        if (!t.structure) flags |= kPresUnit;
-        if (t.key) flags |= kPresKey;
-        if (t.deploysTo != kNoType) flags |= kPresDeployer;
-    });
-    lua_pushinteger(L, flags);
-    return 1;
-}
+// What a player still owns among living units that count for victory, as flags.
+int rPresence(lua_State* L, Vm& vm) { lua_pushinteger(L, ownedKinds(*vm.sim, uint8_t(intArg(L, 1)))); return 1; }
 int rVictoryRules(lua_State* L, Vm& vm) {
     CTX;
     static const char* modes[] = {"noStructures", "noUnits", "noEntities", "keyUnits", "tickets", "survive", "score", "territory"};
@@ -82,10 +65,8 @@ int rVictoryRules(lua_State* L, Vm& vm) {
     lua_pushstring(L, modes[size_t(v.mode)]); lua_setfield(L, -2, "mode");
     lua_pushboolean(L, v.keyLoses); lua_setfield(L, -2, "key_loses");
     pushFx(L, v.share); lua_setfield(L, -2, "share");
-    lua_pushinteger(L, (v.surviveSeconds * int64_t(sim.tickRate())).toInt()); lua_setfield(L, -2, "limit_ticks");
-    bool anyKey = false;
-    for (auto& t : R.types) anyKey |= t.key;
-    lua_pushboolean(L, anyKey); lua_setfield(L, -2, "any_key_type");
+    lua_pushinteger(L, victoryLimit(sim)); lua_setfield(L, -2, "limit_ticks");
+    lua_pushboolean(L, anyKeyType(R)); lua_setfield(L, -2, "any_key_type");
     lua_pushboolean(L, R.territory.enabled); lua_setfield(L, -2, "territory_enabled");
     lua_pushboolean(L, vm.module->modes().conquestTeam); lua_setfield(L, -2, "team_elimination");   // match modes (Modes.cpp)
     return 1;
@@ -135,13 +116,10 @@ int rSpawn(lua_State* L, Vm& vm) {
 // rts.spawn_on_cell(typeIndex, owner, x, y, z, radius): nearest passable cell for the type's path layer within
 // radius of the point's cell (planet-aware), spawned at its centre; nil when there is none
 int rSpawnOnCell(lua_State* L, Vm& vm) {
-    CTX;
     const size_t t = size_t(intArg(L, 1));
-    if (t >= R.types.size()) { lua_pushnil(L); return 1; }
-    int cx, cy;
-    gs.grid.cellXY({fxArg(L, 3), fxArg(L, 4), fxArg(L, 5)}, cx, cy);
-    if (!gs.grid.nearestPassable(cx, cy, R.types[t].pathLayer, int(intArg(L, 6)))) { lua_pushnil(L); return 1; }
-    pushEntity(L, m.spawn(sim, uint16_t(t), uint8_t(intArg(L, 2)), gs.grid.cellCenter(cx, cy)));
+    if (t >= vm.module->rules().types.size()) { lua_pushnil(L); return 1; }
+    const Entity e = spawnOnCell(*vm.sim, uint16_t(t), uint8_t(intArg(L, 2)), {fxArg(L, 3), fxArg(L, 4), fxArg(L, 5)}, int(intArg(L, 6)));
+    if (e.valid()) pushEntity(L, e); else lua_pushnil(L);
     return 1;
 }
 // rts.free_spot(structure, typeIndex) -> x, y, z next to a structure for a unit of that type
@@ -228,28 +206,19 @@ int rWaveDone(lua_State* L, Vm& vm) {
 // Lane waves: every structure with a wave spawner (not building / unpowered, owner alive) in ECS order:
 // array of {from, type, count, owner}
 int rLaneWaveSources(lua_State* L, Vm& vm) {
-    CTX;
     lua_newtable(L);
     int n = 0;
-    w.each<Unit, Owner>([&](Entity e, Unit& u, Owner& o) {
-        const UnitType& t = R.types[u.type];
-        if (t.waveUnit == kNoType || (u.flags & (kUnitUnderConstruction | kUnitDisabled)) || o.player == 0) return;
-        auto* pi = sim.player(o.player);
-        if (pi && !pi->alive) return;
+    for (const LaneSpawner& s : laneSpawners(*vm.sim)) {
         lua_createtable(L, 0, 4);
-        pushEntity(L, e); lua_setfield(L, -2, "from");
-        lua_pushinteger(L, t.waveUnit); lua_setfield(L, -2, "type");
-        lua_pushinteger(L, t.waveCount); lua_setfield(L, -2, "count");
-        lua_pushinteger(L, o.player); lua_setfield(L, -2, "owner");
+        pushEntity(L, s.from); lua_setfield(L, -2, "from");
+        lua_pushinteger(L, s.type); lua_setfield(L, -2, "type");
+        lua_pushinteger(L, s.count); lua_setfield(L, -2, "count");
+        lua_pushinteger(L, s.owner); lua_setfield(L, -2, "owner");
         lua_rawseti(L, -2, ++n);
-    });
+    }
     return 1;
 }
-int rWaveClock(lua_State* L, Vm& vm) {
-    CTX;
-    lua_pushinteger(L, R.waveClock > Real{} ? (R.waveClock * int64_t(sim.tickRate())).toInt() : -1);   // -1: no lane waves
-    return 1;
-}
+int rWaveClock(lua_State* L, Vm& vm) { lua_pushinteger(L, laneWaveTicks(*vm.sim)); return 1; }   // -1: no lane waves
 int rNextWaveTick(lua_State* L, Vm& vm) {
     auto& gs = vm.module->state(*vm.sim);
     if (!lua_isnoneornil(L, 1)) gs.nextWaveTick = uint32_t(intArg(L, 1));
@@ -258,27 +227,13 @@ int rNextWaveTick(lua_State* L, Vm& vm) {
 }
 // Nearest hostile key structure (else any structure, else any unit) counting for victory: x, y, z or nothing
 int rWaveObjective(lua_State* L, Vm& vm) {
-    CTX;
-    const uint8_t player = uint8_t(intArg(L, 1));
-    const Vec3 from{fxArg(L, 2), fxArg(L, 3), fxArg(L, 4)};
-    Vec3 best = from;
-    Real bestD{};
-    int bestRank = 9;
-    bool found = false;
-    w.each<Unit, Owner, Transform>([&](Entity, Unit& u, Owner& o, Transform& t) {
-        if (!m.hostile(sim, player, o.player) || o.player == kHostileNeutral || u.hp <= Real{}) return;
-        const UnitType& ut = R.types[u.type];
-        if (!ut.countsForVictory) return;
-        int rank = ut.key ? 0 : ut.structure ? 1 : 2;
-        Real d = dist2D(t.pos, from);
-        if (!found || rank < bestRank || (rank == bestRank && d < bestD)) { best = t.pos; bestD = d; bestRank = rank; found = true; }
-    });
-    if (!found) return 0;
-    pushV3(L, best);
+    const auto at = waveObjective(*vm.sim, uint8_t(intArg(L, 1)), {fxArg(L, 2), fxArg(L, 3), fxArg(L, 4)});
+    if (!at) return 0;
+    pushV3(L, *at);
     return 3;
 }
 
-// ---------------------------------------------------------------- triggers (lua/triggers.lua)
+// ---------------------------------------------------------------- trigger operations for project scripts
 // Relations of TrigPlayer (rel: 0 triggering, 1 all, 2 enemies, 3 allies, 4 fixed slot, 5 hostile creeps).
 bool playerMatches(Simulation& sim, GameCore& m, const TrigPlayer& p, uint8_t slot, uint8_t triggering) {
     switch (p.rel) {
@@ -758,7 +713,7 @@ int rRatio(lua_State* L, Vm&) {
     pushFx(L, Real::fromRatio(intArg(L, 1), den)); return 1;
 }
 
-// ---------------------------------------------------------------- commands (lua/commands.lua)
+// ---------------------------------------------------------------- commands (scripts/std/commands.lua of a game)
 void pushCost(lua_State* L, const std::vector<Amount>& cost) {
     lua_createtable(L, int(cost.size()), 0);
     for (size_t i = 0; i < cost.size(); ++i) {
@@ -872,12 +827,12 @@ void openStdApi(Vm& vm) {
         {"place_structure", bind<rPlaceStructure>}, {"sell_rules", bind<rSellRules>}, {"unit_type", bind<rUnitType>},
         {nullptr, nullptr}};
     luaL_newlib(vm.L, funcs);
-    lua_pushinteger(vm.L, kPresAny); lua_setfield(vm.L, -2, "PRES_ANY");
-    lua_pushinteger(vm.L, kPresBuilt); lua_setfield(vm.L, -2, "PRES_BUILT");
-    lua_pushinteger(vm.L, kPresUnit); lua_setfield(vm.L, -2, "PRES_UNIT");
-    lua_pushinteger(vm.L, kPresKey); lua_setfield(vm.L, -2, "PRES_KEY");
-    lua_pushinteger(vm.L, kPresStructure); lua_setfield(vm.L, -2, "PRES_STRUCTURE");
-    lua_pushinteger(vm.L, kPresDeployer); lua_setfield(vm.L, -2, "PRES_DEPLOYER");
+    lua_pushinteger(vm.L, fledge::MatchSide::Any); lua_setfield(vm.L, -2, "PRES_ANY");
+    lua_pushinteger(vm.L, fledge::MatchSide::Built); lua_setfield(vm.L, -2, "PRES_BUILT");
+    lua_pushinteger(vm.L, fledge::MatchSide::Units); lua_setfield(vm.L, -2, "PRES_UNIT");
+    lua_pushinteger(vm.L, fledge::MatchSide::Key); lua_setfield(vm.L, -2, "PRES_KEY");
+    lua_pushinteger(vm.L, fledge::MatchSide::Structure); lua_setfield(vm.L, -2, "PRES_STRUCTURE");
+    lua_pushinteger(vm.L, fledge::MatchSide::Deployer); lua_setfield(vm.L, -2, "PRES_DEPLOYER");
     // event and order ids used by the library (GameCore.h)
     static const std::pair<const char*, int> ids[] = {
         {"EV_WAVE", kEvWave}, {"EV_TRAIN_DONE", kEvTrainDone}, {"EV_PLAYER_DEFEATED", kEvPlayerDefeated}, {"EV_MESSAGE", kEvMessage},

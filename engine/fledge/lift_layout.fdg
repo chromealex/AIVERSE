@@ -1,0 +1,234 @@
+// How the parts of a drawn lift move: read from a document, with lengths in whole millimetres. Also checks the boxes that stop
+// people and the model file (GLB) that belong to it, before anything is made of them.
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+
+// A layout is one row of numbers: these first, then the heights of the floors, then PART numbers for each part, by name.
+const STAND = 0
+const THICK = 1
+const LEFT = 2
+const NEAR = 3
+const RIGHT = 4
+const FAR = 5
+const FLOORS = 6
+const PARTS = 7
+const HEAD = 8
+// Of a part: its place in the document, what it is, where it stands when all is shut, how far it slides, a bit for each floor.
+const INDEX = 0
+const WHAT = 1
+const SHUT = 2
+const SLIDE = 5
+const STOPS = 8
+const PART = 9
+const SHAFT = 0
+const CABIN = 1
+const CABIN_DOOR = 2
+const LANDING_DOOR = 3
+const DOORS = 650 // ms
+
+fn _at(d: doc.Doc, at: doc.At, name: str) -> doc.At = doc.value_of(d, at, name)
+
+fn _long(d: doc.Doc, at: doc.At) -> long! {
+	if doc.kind_of(d, at)!=data.NUMBER { fail("expected integer millimetres") }
+	let x = d.rows[at.row]
+	let below = d.text[x.from]=='-'
+	var n: long = 0
+	let first = below ? x.from+1 : x.from
+	for i in first..x.to {
+		let c = int(d.text[i])
+		if c<'0'||c>'9'||n>100000000 { fail("invalid integer millimetre field") }
+		n = n*10+(c-'0')
+	}
+	if first==x.to||n>100000000 { fail("invalid integer millimetre field") }
+	return below ? -n : n
+}
+
+fn _name(d: doc.Doc, at: doc.At) -> str! {
+	let s = doc.word(d, at, "")
+	if s==""||len(s)>96 { fail("invalid layout identity") }
+	return s
+}
+
+fn _longs(d: doc.Doc, at: doc.At, count: int) -> [long]! {
+	if doc.kind_of(d, at)!=data.LIST||doc.size_of(d, at)!=count { fail("invalid layout vector") }
+	let out: [long] = []
+	for x in doc.list_of(d, at) { push(out, _long(d, x)?) }
+	return out
+}
+
+fn _what(name: str) -> int {
+	return match name {
+		"shaft" => SHAFT
+		"cabin" => CABIN
+		"cabin-door" => CABIN_DOOR
+		"landing-door" => LANDING_DOOR
+		_ => -1
+	}
+}
+
+fn _slides(a, b: long) -> bool = a!=0&&b!=0&&(a<0)!=(b<0)
+
+// Do the two leaves of a door open in opposite ways, on the same floors?
+fn _pair(p: [[long]]) -> bool {
+	if len(p)!=2||p[0][STOPS]!=p[1][STOPS] { return false }
+	let a = p[0]
+	let b = p[1]
+	return _slides(a[SLIDE], b[SLIDE])&&a[SLIDE+2]==0&&b[SLIDE+2]==0||_slides(a[SLIDE+2], b[SLIDE+2])&&a[SLIDE]==0&&b[SLIDE]==0
+}
+
+struct _Part { name: str, row: [long] }
+
+fn read(d: doc.Doc, root: doc.At) -> [long]! {
+	if doc.kind_of(d, root)!=data.OBJECT||_long(d, _at(d, root, "schema"))?!=1||doc.word(d, _at(d, root, "format"), "")!="aiverse-lift-motion-layout"||
+		!doc.flag(d, _at(d, root, "synthetic"), false)||doc.word(d, _at(d, root, "units"), "")!="mm"||doc.word(d, _at(d, root, "axis"), "")!="Y-up" {
+		fail("expected synthetic authored lift layout")
+	}
+	let anchor = _at(d, root, "sourceAnchorM")
+	if doc.kind_of(d, anchor)!=data.LIST||doc.size_of(d, anchor)!=3 { fail("invalid source anchor") }
+	for x in doc.list_of(d, anchor) {
+		if doc.kind_of(d, x)!=data.NUMBER||!(abs(doc.number(d, x))<=100000000.0) { fail("invalid source anchor") }
+	}
+	let out: [long] = [_long(d, _at(d, root, "referencePlatformYmm"))?, _long(d, _at(d, root, "floorThicknessMm"))?]
+	let box = _longs(d, _at(d, root, "platformXZMm"), 4)?
+	if out[THICK]<=0||out[THICK]>10000000||box[0]>=box[2]||box[1]>=box[3] { fail("invalid platform bounds") }
+	for x in box { push(out, x) }
+	let floors = _at(d, root, "floors")
+	let nodes = _at(d, root, "nodes")
+	let count = doc.size_of(d, floors)
+	if doc.kind_of(d, floors)!=data.LIST||count<2||count>8||doc.kind_of(d, nodes)!=data.LIST||doc.size_of(d, nodes)>82 {
+		fail("authored lift layout budget")
+	}
+	push(out, count)
+	push(out, doc.size_of(d, nodes))
+	let names: {str: bool} = {}
+	for f in doc.list_of(d, floors) {
+		let name = _name(d, _at(d, f, "id"))?
+		if has(names, name) { fail("duplicate stop ID") }
+		names[name] = true
+		let y = _long(d, _at(d, f, "platformYmm"))?
+		if len(out)>HEAD&&y<=out[len(out)-1] { fail("nonincreasing stops") }
+		push(out, y)
+	}
+	let parts: [_Part] = []
+	var cabin = 0
+	var shaft = 0
+	var index = 0
+	for n in doc.list_of(d, nodes) {
+		let name = _name(d, _at(d, n, "id"))?
+		if has(names, name) { fail("duplicate node ID") }
+		names[name] = true
+		let what = _what(doc.word(d, _at(d, n, "group"), ""))
+		if what<0 { fail("unknown lift node group") }
+		if what==SHAFT { shaft++ }
+		if what==CABIN { cabin++ }
+		let row: [long] = [index, what]
+		for x in _longs(d, _at(d, n, "closedMm"), 3)? { push(row, x) }
+		for x in _longs(d, _at(d, n, "slideMm"), 3)? { push(row, x) }
+		let stops = _long(d, _at(d, n, "stopMask"))?
+		if stops<0||stops>=1<<count { fail("invalid stop mask") }
+		push(row, stops)
+		let x = row[SLIDE]
+		let z = row[SLIDE+2]
+		if what>=CABIN_DOOR {
+			if stops==0||row[SLIDE+1]!=0||(x!=0)==(z!=0)||what==LANDING_DOOR&&(stops&stops-1)!=0 { fail("invalid door binding") }
+		} else if stops!=0||x!=0||row[SLIDE+1]!=0||z!=0 {
+			fail("unexpected static node motion")
+		}
+		push(parts, _Part { name, row })
+		index++
+	}
+	if cabin!=6||shaft!=4 { fail("incomplete cabin or shaft node inventory") }
+	for floor in 0..count {
+		let own: [[long]] = []
+		let still: [[long]] = []
+		for p in parts { if (p.row[STOPS]>>floor&1)==1 { push(p.row[WHAT]==CABIN_DOOR ? own : still, p.row) } }
+		if !_pair(own)||!_pair(still)||(own[0][SLIDE]!=0)!=(still[0][SLIDE]!=0) { fail("incomplete or inconsistent door pairs") }
+	}
+	sort_by(parts, (a, b) => a.name<b.name)
+	for p in parts { for x in p.row { push(out, x) } }
+	return out
+}
+
+fn _first(row: [long]) -> int = HEAD+int(row[FLOORS])
+
+// The two leaves of a landing: that which slides to smaller numbers, and the other.
+value struct LiftLeaves { less, more: int, along_x: bool }
+
+fn _none() -> LiftLeaves = LiftLeaves { less: -1, more: -1, along_x: false }
+
+fn leaves(row: [long], floor: int) -> LiftLeaves {
+	if floor<0||floor>=int(row[FLOORS]) { return _none() }
+	var out = _none()
+	for i in 0..int(row[PARTS]) {
+		let at = _first(row)+i*PART
+		if row[at+WHAT]!=LANDING_DOOR||(row[at+STOPS]>>floor&1)==0 { continue }
+		let x = row[at+SLIDE]!=0
+		let slide = x ? row[at+SLIDE] : row[at+SLIDE+2]
+		if (out.less>=0||out.more>=0)&&out.along_x!=x||slide==0||(slide<0 ? out.less : out.more)>=0 { return _none() }
+		out.along_x = x
+		if slide<0 { out.less = i } else { out.more = i }
+	}
+	return out.less<0||out.more<0 ? _none() : out
+}
+
+value struct LiftState { phase, elapsed, floor, wanted: int, height: long, revision: u64 }
+
+const OPEN = 0
+const CLOSING = 1
+const TRAVELING = 2
+const OPENING = 3
+const OFFLINE = 4
+
+// Where the parts are now: x, y, z in 1/DOORS mm and how long the part is open already, ms. False for a state that cannot be.
+fn places(row: [long], s: LiftState, out: [long]) -> bool {
+	let floors = int(row[FLOORS])
+	if s.revision==0||s.floor<0||s.wanted<0||s.floor>=floors||s.wanted>=floors||s.height<row[HEAD]||s.height>row[HEAD+floors-1]||s.phase<0||
+		s.phase>OFFLINE||s.elapsed<0||s.elapsed>DOORS {
+		return false
+	}
+	let stands = s.phase==OPEN||s.phase==OPENING||s.phase==CLOSING
+	if stands&&s.height!=row[HEAD+s.floor] { return false }
+	let open = s.phase==OPEN ? DOORS : s.phase==OPENING ? s.elapsed : s.phase==CLOSING ? DOORS-s.elapsed : 0
+	for i in 0..int(row[PARTS]) {
+		let at = _first(row)+i*PART
+		let part = (row[at+STOPS]>>s.floor&1)==1 ? open : 0
+		let rides = row[at+WHAT]==CABIN||row[at+WHAT]==CABIN_DOOR
+		for k in 0..3 {
+			let still = row[at+SHUT+k]+(rides&&k==1 ? s.height-row[STAND] : 0)
+			out[4*i+k] = still*DOORS+row[at+SLIDE+k]*part
+		}
+		out[4*i+3] = part
+	}
+	return true
+}
+
+fn _box(d: doc.Doc, at: doc.At) -> [long]! {
+	if doc.kind_of(d, at)!=data.LIST||doc.size_of(d, at)!=6 { fail("box") }
+	let b = _longs(d, at, 6)?
+	for k in 0..3 { if b[k]>=b[k+3] { fail("box") } }
+	return b
+}
+
+// The boxes of each part, for a layout with `parts` of them: how many there are, then six numbers for each, in the order of the document.
+fn boxes(d: doc.Doc, root: doc.At, parts: int) -> [long]! {
+	if doc.word(d, _at(d, root, "format"), "")!="aiverse-lift-collision-layout"||!doc.flag(d, _at(d, root, "synthetic"), false) { fail("format") }
+	let schema = _at(d, root, "schema")
+	if doc.kind_of(d, schema)!=data.NUMBER||!doc.says(d, schema.row, "1") { fail("schema") }
+	let list = _at(d, root, "boxes")
+	if doc.kind_of(d, list)!=data.LIST||doc.size_of(d, list)!=parts { fail("boxes") }
+	let out: [long] = []
+	let names: {str: bool} = {}
+	var all = 0
+	for row in doc.list_of(d, list) {
+		let name = _name(d, _at(d, row, "id"))?
+		let own = _at(d, row, "boundsMm")
+		let count = doc.size_of(d, own)
+		if doc.kind_of(d, own)!=data.LIST||count==0||count>4096-all||has(names, name) { fail("boxes") }
+		names[name] = true
+		all += count
+		push(out, count)
+		for b in doc.list_of(d, own) { for x in _box(d, b)? { push(out, x) } }
+	}
+	return out
+}

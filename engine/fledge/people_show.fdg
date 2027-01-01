@@ -1,0 +1,311 @@
+// How a digital person is shown (engine/character/vivid): settings of a preview and of the quality, the way from one face to another, soft edges
+// of hair cards, coarse levels of the parts, how much memory may wait for the GPU.
+use decimate
+use face_mix
+use game_data as data
+use game_rows as doc
+use json_out as put
+use real
+use rules_doc as rules
+
+fn poses() -> [str] = ["relaxed", "a_pose", "t_pose", "portrait"]
+
+fn _place(list: [str], s: str) -> int {
+	for i in 0..len(list) { if list[i]==s { return i } }
+	return -1
+}
+
+fn pose(s: str) -> int = _place(poses(), s)
+
+// ---- what a preview plays ----
+
+value struct ShownPerson {
+	speed: f32
+	near_far: bool // coarse levels by themselves
+	playing, idle: bool
+}
+
+fn _only(b: rules.Book[real.Fix], j: doc.At, known: [str], what: str) -> ! {
+	for m in rules.members(b, j) { if _place(known, m.name)<0 { fail(what) } }
+}
+
+// `said` gets the pose, the face and the clip.
+fn read_shown(b: rules.Book[real.Fix], said: fn(str, str, str)) -> ShownPerson! {
+	let j = doc.At { row: 0 }
+	if !rules.is_object(b, j) { fail("Invalid preview animation") }
+	_only(b, j, ["pose", "playing", "faceIdle", "speed", "automaticLod", "expression", "clip"], "Unknown animation field")?
+	if rules.has(b, j, "automaticLod")&&!rules.is_truth(b, rules.at(b, j, "automaticLod")) { fail("Invalid LOD toggle") }
+	let posing = rules.text(b, j, "pose", "")
+	if pose(posing)<0 { fail("Unknown character pose") }
+	if !rules.is_truth(b, rules.at(b, j, "playing"))||!rules.is_truth(b, rules.at(b, j, "faceIdle")) { fail("Invalid animation toggle") }
+	let fast = rules.at(b, j, "speed")
+	let speed = doc.number(b.doc, fast)
+	if !rules.is_number(b, fast)||!(speed>=0.25&&speed<=2.0) { fail("Invalid animation speed") }
+	let face = rules.has(b, j, "expression") ? rules.text(b, j, "expression", "") : "idle"
+	if !face_mix.can_try(face) { fail("Unknown preview expression") }
+	let clip = rules.text(b, j, "clip", "")
+	if len(clip)>128 { fail("Clip name too long") }
+	said(posing, face, clip)
+	return ShownPerson {
+		speed: f32(speed), near_far: rules.flag(b, j, "automaticLod", true), playing: rules.flag(b, j, "playing", false),
+		idle: rules.flag(b, j, "faceIdle", false)
+	}
+}
+
+fn write_shown(s: ShownPerson, posing, face, clip: str) -> [int] {
+	let o = put.new_out()
+	put.object(o, 7)
+	put.truth_at(o, "automaticLod", s.near_far)
+	put.word_at(o, "pose", posing)
+	put.truth_at(o, "playing", s.playing)
+	put.truth_at(o, "faceIdle", s.idle)
+	put.name(o, "speed")
+	put.short(o, s.speed, 3)
+	put.word_at(o, "expression", face)
+	put.word_at(o, "clip", clip)
+	return o.rows
+}
+
+const _CROSS: f32 = 0.415 // seconds from one face to another
+const _TALK: f32 = 1.25 // a phrase
+
+// One step of the way from the face `old` to `wanted`. `times` has the seconds since the change and the time in the phrase.
+// False, and nothing happens, for a time or a speed that cannot be.
+fn turn_face(old, wanted: str, start, now, times: [f32], playing: bool, speed, dt: f32) -> bool {
+	if !(dt>=0.0&&dt<1.0/0.0&&speed>0.0&&speed<1.0/0.0) { return false }
+	let other = old!=wanted
+	if other {
+		for i in 0..face_mix.CHANNELS { start[i] = now[i] }
+		times[0] = 0.0
+		times[1] = 0.0
+	}
+	if !playing {
+		if other {
+			face_mix.try_face(wanted, 0.0, now)
+			times[0] = _CROSS
+		}
+		return true
+	}
+	let step = dt*speed
+	if wanted=="talk" { times[1] = face_mix.fmodf(times[1]+step, _TALK) }
+	times[0] = min(_CROSS, times[0]+step)
+	if times[0]>=_CROSS {
+		face_mix.try_face(wanted, times[1], now)
+		return true
+	}
+	let goal = array(face_mix.CHANNELS, f32(0.0))
+	face_mix.try_face(wanted, times[1], goal)
+	face_mix.cross(start, goal, times[0], now)
+	return true
+}
+
+fn _channel(s: str) -> int {
+	for i in 0..face_mix.CHANNELS { if face_mix.name(i)==s { return i } }
+	return -1
+}
+
+// Lays a face over the weights of shapes with these names; how many it touched.
+fn wear_face(names: [str], face, weights: [f32]) -> int {
+	var touched = 0
+	for i in 0..len(names) {
+		let c = _channel(names[i])
+		if c<0||!(face[c]>0.0) { continue }
+		weights[i] = max(weights[i], face[c])
+		touched += 1
+	}
+	return touched
+}
+
+// ---- how fine a project shows people ----
+
+fn _levels() -> [str] = ["low", "medium", "high"]
+
+fn level(s: str) -> int = _place(_levels(), s)
+
+value struct ShownQuality {
+	material, hair: int
+}
+
+fn read_quality(b: rules.Book[real.Fix]) -> ShownQuality! {
+	let j = doc.At { row: 0 }
+	let material = rules.at(b, j, "materialQuality")
+	let hair = rules.at(b, j, "groomQuality")
+	if !rules.is_object(b, j)||rules.size(b, j)!=3||rules.as_whole(b, rules.at(b, j, "version"), -1)?!=1||!rules.is_text(b, material)||!rules.is_text(b, hair) {
+		fail("VIVID invalid presentation settings schema")
+	}
+	_only(b, j, ["version", "materialQuality", "groomQuality"], "VIVID unknown presentation setting")?
+	let q = ShownQuality { material: level(rules.as_text(b, material, "")), hair: level(rules.as_text(b, hair, "")) }
+	if q.material<0||q.hair<0 { fail("VIVID unknown presentation quality") }
+	return q
+}
+
+fn write_quality(q: ShownQuality) -> [int] {
+	let o = put.new_out()
+	put.object(o, 3)
+	put.whole_at(o, "version", 1)
+	put.word_at(o, "materialQuality", _levels()[q.material])
+	put.word_at(o, "groomQuality", _levels()[q.hair])
+	return o.rows
+}
+
+// ---- soft edges of hair cards ----
+
+// Two passes, as is usual for hair cards: each card gets a twin over the same triangles that is drawn behind the opaque pass and shows only what
+// lies below the cutoff of the card.
+const _SOFT = "#vivid-fringe"
+
+fn soft_name(s: str) -> bool = len(s)>len(_SOFT)&&s[len(s)-len(_SOFT)..len(s)]==_SOFT
+
+value struct HairPart {
+	mesh, part, material, corners, stands_for: int // the last one: the mesh whose shapes it borrows, or -1
+}
+
+// `is_card` says it of a material. Gets how many materials are new, whose twins they are, then the mesh, part and material of each twin of a part.
+fn twins(names: [str], parts: [HairPart], is_card: fn(int) -> bool) -> [int] {
+	for s in names { if soft_name(s) { return [0] } }
+	let of = map(names, s => -1)
+	let from: [int] = []
+	let out: [int] = []
+	for p in parts {
+		if p.material<0||p.material>=len(names)||p.corners==0||p.stands_for>=0||!is_card(p.material) { continue }
+		if of[p.material]<0 {
+			of[p.material] = len(names)+len(from)
+			push(from, p.material)
+		}
+		push(out, p.mesh)
+		push(out, p.part)
+		push(out, of[p.material])
+	}
+	let all = [len(from)]
+	for x in from { push(all, x) }
+	for x in out { push(all, x) }
+	return all
+}
+
+value struct HairLook {
+	from: int // whose twin it is; -1: of none that is there, -2: it is no twin
+	cutoff, cover, profile: f32
+	masked, hair: bool // cut by its alpha; shaded as hair
+	soft: bool // it shows an edge
+}
+
+// Makes the twins follow their cards; how many show an edge. `quarters`: the cards lie in the picture with four strips.
+fn follow_cards(names: [str], looks: [HairLook], quarters: bool) -> int {
+	var many = 0
+	for i in 0..len(looks) {
+		if !soft_name(names[i]) {
+			looks[i].from = -2
+			continue
+		}
+		let s = names[i][0..len(names[i])-len(_SOFT)]
+		let k = _place(names, s)
+		looks[i].from = k
+		if k<0 {
+			looks[i].cover = 0.0
+			looks[i].soft = false
+			continue
+		}
+		let edge = looks[k].masked&&looks[k].cutoff>0.0&&looks[k].cover>0.0
+		// Strips of known width: 6 more in the profile says so, only where a twin shows what the cut leaves out.
+		if looks[k].hair&&s=="Hair" {
+			var x = looks[k].profile
+			if x>=6.0&&x<=7.0 { x -= 6.0 }
+			if quarters&&x>=0.0&&x<=1.0&&edge { x += 6.0 }
+			looks[k].profile = x
+		}
+		looks[i].profile = looks[k].profile
+		looks[i].cutoff = looks[k].cutoff
+		looks[i].hair = looks[k].hair
+		looks[i].masked = false
+		looks[i].soft = edge
+		looks[i].cover = edge ? looks[k].cover : 0.0
+		if edge { many += 1 }
+	}
+	return many
+}
+
+// ---- coarse levels ----
+
+// A mesh of a person and its parts, which follow it in the list.
+value struct LevelPart {
+	mesh, first, count: int
+	shapes: bool // it has shapes of its own, so it stays as it is
+}
+
+const LEVELS = 3
+let _SHARE: [f32] = [0.5, 0.25, 0.12]
+let _ERROR: [f32] = [0.01, 0.02, 0.04]
+const _FEW = 512 // triangles
+const _SMALL = 384 // corners of a part
+
+// The corners of the levels of all meshes. `made_part` gets each part and how many corners it has now, then `made_level` the mesh, the level and
+// whether it is of use.
+fn levels(points: [decimate.Point], corners: [int], parts: [LevelPart], made_part: fn(int, int), made_level: fn(int, int, bool)) -> [int] {
+	let out: [int] = []
+	var at = 0
+	while at<len(parts) {
+		var end = at
+		var good = true
+		var sum = 0
+		while end<len(parts)&&parts[end].mesh==parts[at].mesh {
+			let p = parts[end]
+			if p.shapes||p.count%3!=0||p.first<0||p.first>len(corners)-p.count { good = false }
+			sum += p.count
+			end += 1
+		}
+		if !good||sum/3<_FEW {
+			at = end
+			continue
+		}
+		let o = decimate.plain()
+		o.keep_border = true
+		let ready: [decimate.Prepared] = []
+		for i in at..end {
+			let old = corners[parts[i].first..parts[i].first+parts[i].count]
+			let fit = len(old)>=_SMALL&&all(old, c => c>=0&&c<len(points))
+			push(ready, decimate.prepare(fit ? points : [], old, o))
+		}
+		var before = sum
+		for l in 0..LEVELS {
+			var now = 0
+			for i in at..end {
+				let p = parts[i]
+				let old = corners[p.first..p.first+p.count]
+				var made = old
+				if ready[i-at].mesh!=none { made = decimate.reduce_prepared(ready[i-at], max(3, int(f32(p.count)*_SHARE[l])/3*3)/3, _ERROR[l]).triangles }
+				for c in made { push(out, c) }
+				made_part(i, len(made))
+				now += len(made)
+			}
+			// A level that saves less than a fifth is no use.
+			let keep = now>0&&!(f32(now)>f32(before)*f32(0.8))
+			made_level(parts[at].mesh, l, keep)
+			if !keep { break }
+			before = now
+		}
+		at = end
+	}
+	return out
+}
+
+// ---- memory that waits for the GPU ----
+
+const _MOST: u64 = 18446744073709551615
+
+// The sum of (count, size of one) pairs, or the largest number.
+fn bytes(pairs: [u64]) -> u64 {
+	var sum: u64 = 0
+	var i = 0
+	while i+1<len(pairs) {
+		let n = pairs[i]
+		let each = pairs[i+1]
+		i += 2
+		if each!=0&&n>_MOST/each { return _MOST }
+		if n*each>_MOST-sum { return _MOST }
+		sum += n*each
+	}
+	return sum
+}
+
+// May one more person of `next` bytes wait beside `waiting` others with `held` bytes?
+fn room(waiting, most, held, next, limit: u64) -> bool = waiting<most&&next<=limit&&held<=limit-next

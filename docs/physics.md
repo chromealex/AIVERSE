@@ -97,7 +97,7 @@ if (const auto* c = scene.ecs().tryGetConst<nemi::physics::Collider>(entity)) {
 | `hitEvents`, `sound` | Сообщать об ударах в `Scene::hits()` (false); материал для звука удара, трения и качения ([contact-sound.md](contact-sound.md)), включает `hitEvents` |
 | `color` | RGB 0..1, только отображение примера |
 
-Ограничения (`engine/physics/JointJson.h`, общий код `World` и `Scene`): `kind` — `distance`, `hinge`, `slider`,
+Ограничения (`engine/fledge/body_scene_file.fdg`, общий код `World` и `Scene`): `kind` — `distance`, `hinge`, `slider`,
 `ball` или `fixed`, ссылки `a`/`b` на тела. Точка крепления: `anchorA`/`anchorB` в локальных координатах тел или одна
 мировая точка `pivot`. `axis` — мировая ось (hinge и ball: ось Z кадра, slider: ось X), берётся из поз тел в сцене;
 без `axis` hinge, как раньше, использует локальную ось Z каждого тела. `value` — значение сустава в позе сцены

@@ -9,6 +9,8 @@
 // Harvests (hunting, kills by animal agents) apply on the tick they arrive. The only randomness is optional
 // birth noise drawn from the passed-in engine Random.
 #include "engine/core/Random.h"
+#include "engine/mechanics/fledge/Life.h"
+#include <array>
 #include <algorithm>
 #include <cstdint>
 #include <map>
@@ -41,99 +43,65 @@ struct EcologyEvent {EcologyEventKind kind=EcologyEventKind::Harvested;int64_t r
 struct EcologyChange {int64_t region=0,species=0,before=0,after=0,births=0,deaths=0,eaten=0,migrated=0;}; // births..migrated in milli
 struct EcologyReport {bool period=false;std::vector<EcologyChange> changes;std::vector<EcologyEvent> events;};
 
-inline std::string ecologyDefsError(const EcologyDefs& d){
-    auto milli=[](int64_t v){return v>=0&&v<=100000;};
-    if(d.periodTicks<1||d.periodTicks>100000000)return "ecology.periodTicks: 1..100000000";
-    if(d.noiseMilli<0||d.noiseMilli>1000)return "ecology.noiseMilli: 0..1000";
-    if(d.species.size()>kEcologyMaxDefs||d.regions.size()>kEcologyMaxDefs)return "ecology: too many definitions";
+// Fledge reads food and harvests in place.
+static_assert(sizeof(EcologyPredation)==4*sizeof(int64_t)&&sizeof(EcologyHarvest)==3*sizeof(int64_t));
+namespace detail_ecology {
+inline void rows(fledge::EcologyRows& to,const EcologyDefs& d){
+    to.kinds.reserve(9*d.species.size());
     for(const auto& [id,s]:d.species){
-        auto p="ecology.species "+std::to_string(id);
-        if(id<=0||s.id!=id||!milli(s.growthMilli)||!milli(s.mortalityMilli)||!milli(s.foodNeedMilli)||!milli(s.starvationMilli)||!milli(s.migrateMilli)||s.migrateMilli>1000)return p+": invalid rates";
-        int64_t prev=0;for(const auto& e:s.diet){
-            if(e.prey<=prev||!d.species.contains(e.prey)||e.prey==id)return p+".diet: prey must be known, sorted, unique and not itself";
-            if(!milli(e.attackMilli)||e.halfSaturation<1||e.halfSaturation>kEcologyPopulationLimit||!milli(e.conversionMilli))return p+".diet: invalid predation";
-            prev=e.prey;
-        }
-        if(s.diet.empty()&&s.foodNeedMilli)return p+": foodNeedMilli needs a diet";
+        const auto from=int64_t(to.diets.size()/4);
+        if(!s.diet.empty())to.diets.insert(to.diets.end(),&s.diet.front().prey,&s.diet.front().prey+4*s.diet.size());
+        to.kinds.insert(to.kinds.end(),{id,s.growthMilli,s.mortalityMilli,s.foodNeedMilli,s.starvationMilli,s.migrateMilli,from,int64_t(to.diets.size()/4),int64_t(s.id!=id)});
     }
     for(const auto& [id,r]:d.regions){
-        auto p="ecology.region "+std::to_string(id);
-        if(id<=0||r.id!=id)return p+": id mismatch";
-        for(auto [sp,k]:r.capacity)if(!d.species.contains(sp)||k<0||k>kEcologyPopulationLimit)return p+".capacity: unknown species or out of range";
-        int64_t prev=0;for(auto n:r.neighbors){if(n<=prev||n==id||!d.regions.contains(n))return p+".neighbors: known, sorted, unique, not itself";prev=n;}
+        const auto rooms=int64_t(to.rooms.size()/2),near=int64_t(to.near.size());
+        for(const auto& [sp,k]:r.capacity)to.rooms.insert(to.rooms.end(),{sp,k});
+        to.near.insert(to.near.end(),r.neighbors.begin(),r.neighbors.end());
+        to.places.insert(to.places.end(),{id,rooms,int64_t(to.rooms.size()/2),near,int64_t(to.near.size()),int64_t(r.id!=id)});
     }
-    return {};
 }
-inline bool valid(const EcologyDefs& d){return ecologyDefsError(d).empty();}
-inline bool valid(const EcologyState& s){
+inline bool rows(fledge::LifeRow& to,const EcologyState& s){
     if(s.populations.size()>kEcologyMaxDefs*16||s.lastTick<0)return false;
-    for(const auto& [k,p]:s.populations)if(k.first<=0||k.second<=0||p.count<0||p.count>kEcologyPopulationLimit||p.carry<= -1000||p.carry>=1000)return false;
+    to.reserve(4*s.populations.size());
+    for(const auto& [k,p]:s.populations)to.insert(to.end(),{k.first,k.second,p.count,p.carry});
     return true;
 }
+}
+inline std::string ecologyDefsError(const EcologyDefs& d){
+    if(d.species.size()>kEcologyMaxDefs||d.regions.size()>kEcologyMaxDefs){
+        if(d.periodTicks>=1&&d.periodTicks<=100000000&&d.noiseMilli>=0&&d.noiseMilli<=1000)return "ecology: too many definitions";
+        fledge::LifeRoom room;return fledge::ecologyFault({room,d.periodTicks,d.noiseMilli});
+    }
+    fledge::LifeRoom room;fledge::EcologyRows laws(room,d.periodTicks,d.noiseMilli);
+    detail_ecology::rows(laws,d);return fledge::ecologyFault(laws);
+}
+inline bool valid(const EcologyDefs& d){return ecologyDefsError(d).empty();}
+inline bool valid(const EcologyState& s){fledge::LifeRoom room;auto& rows=room.row();return detail_ecology::rows(rows,s)&&fledge::soundEcology(rows);}
 inline int64_t ecologyCount(const EcologyState& s,int64_t region,int64_t species){auto it=s.populations.find({region,species});return it==s.populations.end()?0:it->second.count;}
 inline bool ecologySetPopulation(const EcologyDefs& d,EcologyState& s,int64_t region,int64_t species,int64_t count){
     if(!d.regions.contains(region)||!d.species.contains(species)||count<0||count>kEcologyPopulationLimit)return false;
     s.populations[{region,species}]={count,0};return true;
 }
-namespace detail_ecology {
-inline int64_t floorDiv(int64_t a,int64_t b){auto q=a/b;if((a%b!=0)&&((a<0)!=(b<0)))--q;return q;}
-// a*b/c with c > 0; callers keep a*b below 1e18 (populations <= 1e9, milli rates <= 1e5, ratios <= 1000).
-inline int64_t mulDiv(int64_t a,int64_t b,int64_t c){return a*b/c;}
-inline int64_t ratio(int64_t num,int64_t den){return std::clamp<int64_t>(num*1000/den,-1000,1000);} // milli, |num| <= 1e15
-}
+// The rules are in engine/fledge/ecology.fdg.
 inline std::optional<EcologyReport> stepEcology(const EcologyDefs& d,EcologyState& state,int64_t tick,const EcologyInput& in,Random& rng){
-    using namespace detail_ecology;
-    if(tick<0||(state.initialized&&tick<=state.lastTick)||!valid(d)||!valid(state)||in.growthMilli<0||in.growthMilli>10000||in.harvests.size()>65536)return std::nullopt;
-    for(const auto& [k,p]:state.populations){(void)p;if(!d.regions.contains(k.first)||!d.species.contains(k.second))return std::nullopt;}
-    for(const auto& h:in.harvests)if(!d.regions.contains(h.region)||!d.species.contains(h.species)||h.count<0||h.count>kEcologyPopulationLimit)return std::nullopt;
-    for(auto [r,f]:in.capacityMilli)if(!d.regions.contains(r)||f<0||f>10000)return std::nullopt;
-    auto s=state;EcologyReport rep;
-    for(const auto& h:in.harvests){
-        auto it=s.populations.find({h.region,h.species});if(it==s.populations.end()||!h.count)continue;
-        auto taken=std::min(h.count,it->second.count);it->second.count-=taken;rep.events.push_back({EcologyEventKind::Harvested,h.region,h.species,taken});
-        if(taken&&it->second.count==0)rep.events.push_back({EcologyEventKind::Extinct,h.region,h.species,0});
+    std::optional<EcologyReport> out;
+    if(tick<0||(state.initialized&&tick<=state.lastTick)||in.harvests.size()>65536||d.species.size()>kEcologyMaxDefs||d.regions.size()>kEcologyMaxDefs)return out;
+    fledge::LifeRoom room;fledge::EcologyRows laws(room,d.periodTicks,d.noiseMilli);auto &groups=room.row(),&factors=room.row(),&events=room.row(),&changes=room.row();
+    detail_ecology::rows(laws,d);if(!detail_ecology::rows(groups,state))return out;
+    for(const auto& [r,f]:in.capacityMilli)factors.insert(factors.end(),{r,f});
+    const int64_t* wants=in.harvests.empty()?nullptr:&in.harvests.front().region;
+    std::array<int64_t,2> dice{int64_t(rng.state()),int64_t(rng.inc())};
+    if(!fledge::stepEcologyRows(laws,groups,tick,{wants,3*in.harvests.size()},factors,in.growthMilli,dice,events,changes))return out;
+    rng.restore(uint64_t(dice[0]),rng.inc());
+    auto it=state.populations.begin();
+    for(std::size_t i=0;i<groups.size();i+=4){
+        const std::pair key{groups[i],groups[i+1]};
+        if(it==state.populations.end()||it->first!=key)it=state.populations.emplace_hint(it,key,EcologyPopulation{});
+        it->second={groups[i+2],groups[i+3]};++it;
     }
-    if(tick%d.periodTicks==0&&(!state.initialized||tick>state.lastTick)){
-        rep.period=true;std::map<std::pair<int64_t,int64_t>,int64_t> delta,emigrants;std::map<std::pair<int64_t,int64_t>,EcologyChange> change;
-        for(const auto& [rid,region]:d.regions){
-            const auto capFactor=in.capacityMilli.contains(rid)?in.capacityMilli.at(rid):1000;
-            std::map<int64_t,int64_t> left;for(const auto& [sid,sp]:d.species){(void)sp;left[sid]=ecologyCount(s,rid,sid)*1000;} // prey available, milli
-            for(const auto& [sid,sp]:d.species){
-                const auto n=ecologyCount(s,rid,sid);if(!n&&!s.populations.contains({rid,sid}))continue;
-                auto& ch=change[{rid,sid}];ch.region=rid;ch.species=sid;ch.before=n;
-                const auto k=mulDiv(region.capacity.contains(sid)?region.capacity.at(sid):0,capFactor,1000);
-                int64_t births=0,deaths=mulDiv(n,sp.mortalityMilli,1);
-                if(k>0){auto g=mulDiv(n*sp.growthMilli,ratio(k-n,k),1000);if(sp.diet.empty())g=g>0?mulDiv(g,in.growthMilli,1000):g;if(g>0)births+=g;else deaths-=g;}
-                else if(n>0)deaths+=mulDiv(n,sp.growthMilli,1); // no habitat: decline
-                int64_t eaten=0;
-                for(const auto& e:sp.diet){
-                    const auto prey=ecologyCount(s,rid,e.prey);if(!prey||!n)continue;
-                    auto want=mulDiv(n*e.attackMilli,ratio(prey,prey+e.halfSaturation),1000);auto got=std::min(want,left[e.prey]);
-                    left[e.prey]-=got;delta[{rid,e.prey}]-=got;change[{rid,e.prey}].eaten+=got;eaten+=got;births+=mulDiv(got,e.conversionMilli,1000);
-                }
-                if(sp.foodNeedMilli&&n){const auto need=n*sp.foodNeedMilli;if(eaten<need)deaths+=mulDiv(n*sp.starvationMilli,ratio(need-eaten,need),1000);}
-                if(births>0&&d.noiseMilli>0){auto noise=int64_t(rng.below(uint32_t(2*d.noiseMilli+1)))-d.noiseMilli;births=mulDiv(births,1000+noise,1000);}
-                ch.births=births;ch.deaths=deaths;delta[{rid,sid}]+=births-deaths;
-                if(sp.migrateMilli&&!region.neighbors.empty()&&n>k)emigrants[{rid,sid}]=mulDiv(n-k,sp.migrateMilli,1000);
-            }
-        }
-        for(auto& [key,ch]:change){
-            auto& p=s.populations[key];const auto before=p.count;auto total=p.carry+delta[key];auto whole=floorDiv(total,1000);
-            p.carry=total-whole*1000;p.count=std::clamp<int64_t>(p.count+whole,0,kEcologyPopulationLimit);if(p.count==0)p.carry=std::max<int64_t>(p.carry,0);
-            if(before>0&&p.count==0)rep.events.push_back({EcologyEventKind::Extinct,key.first,key.second,0});
-        }
-        for(auto [key,m]:emigrants){
-            const auto& nb=d.regions.at(key.first).neighbors;auto& from=s.populations[key];m=std::min(m,from.count);if(m<=0)continue;
-            from.count-=m;change[key].migrated-=m*1000;const auto each=m/int64_t(nb.size());auto extra=m%int64_t(nb.size());
-            for(auto to:nb){
-                auto moved=each+(extra-->0?1:0);if(!moved)continue;auto& dest=s.populations[{to,key.second}];
-                if(dest.count==0)rep.events.push_back({EcologyEventKind::Arrived,to,key.second,moved});
-                dest.count=std::min(kEcologyPopulationLimit,dest.count+moved);
-                auto& c=change[{to,key.second}];c.region=to;c.species=key.second;c.migrated+=moved*1000;
-            }
-        }
-        for(auto& [key,ch]:change){ch.after=ecologyCount(s,key.first,key.second);rep.changes.push_back(ch);}
-    }
-    s.lastTick=tick;s.initialized=true;state=std::move(s);return rep;
+    auto& r=out.emplace();r.period=tick%d.periodTicks==0;r.events.reserve(events.size()/4);r.changes.reserve(changes.size()/8);
+    for(std::size_t i=0;i<events.size();i+=4)r.events.push_back({EcologyEventKind(events[i]),events[i+1],events[i+2],events[i+3]});
+    for(std::size_t i=0;i<changes.size();i+=8)r.changes.push_back({changes[i],changes[i+1],changes[i+2],changes[i+3],changes[i+4],changes[i+5],changes[i+6],changes[i+7]});
+    state.lastTick=tick;state.initialized=true;return out;
 }
 }

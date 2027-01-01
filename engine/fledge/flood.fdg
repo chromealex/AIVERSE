@@ -1,0 +1,301 @@
+// A flood over a grid of equal cells: water columns in centimetres run to lower neighbours, and not a centimetre is lost or made
+// (engine/world/nereid/NereidFloodRouting.h). Whole numbers only.
+//
+// Cells are nine ints each, in the order of x, then z: x, z, height of the ground, height of the water, the name of the water (two ints),
+// current in x and z in cm/s, and what is left over at the edges to the next x and the next z in thousandths of a centimetre, two times 16
+// bits. A cell without water has the name (-1, 0).
+//
+// GPU-TWIN: exempt. At most 16384 cells once a tick, and the order of the edges decides which water wets a dry cell.
+
+const CELL = 9
+const GROUND = 2
+const WATER = 3
+const NAME = 4
+const FLOW = 6
+const LEFT = 8
+const MOST_CELLS = 16384
+
+// Ports, seven ints each: x, z, 1 if water leaves here, most centimetres in a tick, name of the water that comes in, and one that is not used.
+const PORT = 7
+const MOST_PORTS = 64
+const MOST_WATER = 100000 // of a cell
+const MOST_STORED = 1000000000
+
+// An edge over which water ran.
+value struct FloodEdge {
+	x, z, to_x, to_z: int
+	water, passes: int // cm; thousandths that what stands there lets through
+	dry: int // 1: the cell had no water
+}
+
+const FINE = 0
+const BAD_GRID = 1
+const BAD_CELL = 2
+const BAD_PORT_KIND = 3
+const BAD_PORT = 4
+const PORT_OUTSIDE = 5
+const BAD_SETTINGS = 6
+const BAD_RESISTANCE = 7
+const STORE_FULL = 8
+const LOST = 9
+const TOO_OFTEN = 10
+
+struct Grid {
+	side: int // of a cell, cm
+	x, z: long // corner, cm
+	cells: [int]
+	ports: [int]
+}
+
+value struct FloodRules {
+	most: int // over an edge in a tick, cm
+	share: int // of 1000
+	least: int // difference that moves water, cm
+	ms: int // of a tick
+}
+
+// What a tick did, as longs: water before and after, moved, supplied, drained, cells newly wet, newly dry, and what the store holds.
+const BEFORE = 0
+const AFTER = 1
+const MOVED = 2
+const SUPPLIED = 3
+const DRAINED = 4
+const WET = 5
+const DRY = 6
+const STORE = 7
+const REPORT = 8
+
+// The cell at x, z, or how many cells there are.
+fn find(cells: [int], x, z: int) -> int {
+	let n = len(cells)/CELL
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		let cx = cells[CELL*mid]
+		if cx<x||cx==x&&cells[CELL*mid+1]<z {
+			low = mid+1
+		} else {
+			high = mid
+		}
+	}
+	return low<n&&cells[CELL*low]==x&&cells[CELL*low+1]==z ? low : n
+}
+
+fn _left_x(v: int) -> int = v<<16>>16
+fn _left_z(v: int) -> int = v>>16
+
+fn _out(v: long, most: int) -> bool = v<-long(most)||v>most
+
+fn check(g: Grid, store: long) -> int {
+	let world = 100000000
+	if g.side<10||g.side>10000||_out(g.x, world)||_out(g.z, world)||len(g.cells)/CELL>MOST_CELLS||len(g.ports)/PORT>MOST_PORTS||store<0||store>MOST_STORED {
+		return BAD_GRID
+	}
+	for i in 0..len(g.cells)/CELL {
+		let c = CELL*i
+		let x = g.cells[c]
+		let z = g.cells[c+1]
+		if i>0&&(g.cells[c-CELL]>x||g.cells[c-CELL]==x&&g.cells[c-CELL+1]>=z) { return BAD_CELL }
+		let water = g.cells[c+WATER]
+		if _out(g.cells[c+GROUND], 10000000)||water<0||water>MOST_WATER||(water>0)!=(g.cells[c+NAME]!=-1) { return BAD_CELL }
+		if _out(g.cells[c+FLOW], 100000)||_out(g.cells[c+FLOW+1], 100000) { return BAD_CELL }
+		if _out(_left_x(g.cells[c+LEFT]), 999)||_out(_left_z(g.cells[c+LEFT]), 999) { return BAD_CELL }
+		if long(x)*g.side+g.x<-world||(long(x)+1)*g.side+g.x>world||long(z)*g.side+g.z<-world||(long(z)+1)*g.side+g.z>world { return BAD_CELL }
+	}
+	for i in 0..len(g.ports)/PORT {
+		let p = PORT*i
+		if g.ports[p+2]<0||g.ports[p+2]>1 { return BAD_PORT_KIND }
+		if g.ports[p+3]<1||g.ports[p+3]>5000||g.ports[p+2]==0&&g.ports[p+4]==-1 { return BAD_PORT }
+		for j in 0..i {
+			let q = PORT*j
+			if g.ports[p]==g.ports[q]&&g.ports[p+1]==g.ports[q+1]&&g.ports[p+2]==g.ports[q+2] { return BAD_PORT }
+		}
+		if find(g.cells, g.ports[p], g.ports[p+1])==len(g.cells)/CELL { return PORT_OUTSIDE }
+	}
+	return FINE
+}
+
+struct _Tick {
+	g: Grid
+	rules: FloodRules
+	taken, given: [int]
+	net: [long] // x and z of each cell
+	left: [int] // what stays at the edges
+	name: [int] // of the water that wets a dry cell, two ints each
+	edges: [FloodEdge]
+	moved: long
+	resists: fn(int, int, long, long, int) -> int
+}
+
+// One tick. The changed cells go back into the lists of `g`, unless something is wrong: then nothing changes. `resists` says how much of
+// 1000 passes at an edge: name of the water, middle of the edge in cm, surface in cm.
+fn step(g: Grid, rules: FloodRules, store: long, report: [long], edges: [FloodEdge], resists: fn(int, int, long, long, int) -> int) -> int {
+	let bad = check(g, store)
+	if bad!=FINE { return bad }
+	if rules.ms<1||rules.ms>1000||rules.most<1||rules.most>500||rules.share<0||rules.share>1000||rules.least<2||rules.least>1000 { return BAD_SETTINGS }
+	let n = len(g.cells)/CELL
+	for i in 0..REPORT { report[i] = 0 }
+	report[BEFORE] = store
+	for i in 0..n { report[BEFORE] += g.cells[CELL*i+WATER] }
+	let t = _Tick {
+		g, rules, taken: array(n, 0), given: array(n, 0), net: array(2*n, long(0)), left: array(2*n, 0), name: array(2*n, -1), edges, moved: 0, resists
+	}
+	var ahead = 0 // the cells go by x, so the neighbour at the next x is never before that of the cell before
+	for i in 0..n {
+		let c = CELL*i
+		let x = g.cells[c]
+		let z = g.cells[c+1]
+		if x<2147483647 {
+			while ahead<n&&(g.cells[CELL*ahead]<=x||g.cells[CELL*ahead]==x+1&&g.cells[CELL*ahead+1]<z) { ahead += 1 }
+			if ahead<n&&g.cells[CELL*ahead]==x+1&&g.cells[CELL*ahead+1]==z&&!_edge(t, i, ahead, 0) { return BAD_RESISTANCE }
+		}
+		if i+1<n&&z<2147483647&&g.cells[c+CELL]==x&&g.cells[c+CELL+1]==z+1&&!_edge(t, i, i+1, 1) { return BAD_RESISTANCE }
+	}
+	report[MOVED] = t.moved
+	let next = _moved(t)
+	let kept = _ports(g, next, store, report)
+	if kept<0 { return STORE_FULL }
+	report[STORE] = kept
+	report[AFTER] = kept
+	for i in 0..n {
+		let was = g.cells[CELL*i+WATER]
+		let water = next[CELL*i+WATER]
+		report[AFTER] += water
+		if was==0&&water>0 { report[WET] += 1 }
+		if was>0&&water==0 { report[DRY] += 1 }
+	}
+	if report[AFTER]!=report[BEFORE] { return LOST }
+	for i in 0..len(next) { g.cells[i] = next[i] }
+	return FINE
+}
+
+// Water over the edge from cell i to its neighbour j. All of a tick goes by the heights at its start, so the order of the cells
+// does not matter.
+fn _edge(t: _Tick, i, j, along: int) -> bool {
+	unchecked { // `check` has bounded all of it
+		let cells = t.g.cells
+		let height = cells[CELL*i+GROUND]+cells[CELL*i+WATER]-cells[CELL*j+GROUND]-cells[CELL*j+WATER]
+		if height==0 { return true }
+		let from = height>0 ? i : j
+		let to = height>0 ? j : i
+		let a = CELL*from
+		let b = CELL*to
+		let water = cells[a+WATER]
+		let target = cells[b+WATER]
+		if water==0||target>0&&(cells[a+NAME]!=cells[b+NAME]||cells[a+NAME+1]!=cells[b+NAME+1]) { return true }
+		let gap = abs(height)
+		if gap<t.rules.least { return true }
+		let half = long(gap/2) // more would turn the slope around
+		let wanted = half*t.rules.share*t.rules.ms/1000000
+		let flows = wanted==0&&t.rules.share>0 ? 1 : wanted
+		let side = t.g.side
+		let mx = t.g.x+long(cells[CELL*i])*side+(along==0 ? side : side/2)
+		let mz = t.g.z+long(cells[CELL*i+1])*side+(along==1 ? side : side/2)
+		let passes = t.resists(cells[a+NAME], cells[a+NAME+1], mx, mz, cells[a+GROUND]+water)
+		if passes<0||passes>1000 { return false }
+		// What does not make a whole centimetre waits at the edge for the next tick, as long as the water runs the same way.
+		let way = from==i ? 1 : -1
+		let left = cells[CELL*i+LEFT]
+		let waits = (along==0 ? _left_x(left) : _left_z(left))*way
+		let whole = flows*passes+max(waits, 0)
+		let moves = whole/1000
+		let rest = int(whole%1000)*way
+		if moves==0 {
+			t.left[2*i+along] = rest
+			return true
+		}
+		let room = min(water-t.taken[from], MOST_WATER-target-t.given[to])
+		let moved = int(min(min(moves, long(t.rules.most)), min(long(room), half)))
+		if moved<=0 { return true }
+		if target==0 { // only the first water of a tick wets a dry cell
+			if t.name[2*to]==-1 {
+				t.name[2*to] = cells[a+NAME]
+				t.name[2*to+1] = cells[a+NAME+1]
+			} else if t.name[2*to]!=cells[a+NAME]||t.name[2*to+1]!=cells[a+NAME+1] {
+				return true
+			}
+		}
+		if long(moved)==moves { t.left[2*i+along] = rest }
+		t.taken[from] += moved
+		t.given[to] += moved
+		t.net[2*from+along] += way*moved
+		t.net[2*to+along] += way*moved
+		t.moved += moved
+		push(t.edges, FloodEdge { x: cells[a], z: cells[a+1], to_x: cells[b], to_z: cells[b+1], water: moved, passes, dry: target==0 ? 1 : 0 })
+		return true
+	}
+}
+
+fn _moved(t: _Tick) -> [int] {
+	unchecked { // `check` has bounded all of it
+		let next = copy(t.g.cells)
+		for i in 0..len(next)/CELL {
+			let c = CELL*i
+			let was = next[c+WATER]
+			let water = was-t.taken[i]+t.given[i]
+			next[c+WATER] = water
+			if was==0&&water>0 {
+				next[c+NAME] = t.name[2*i]
+				next[c+NAME+1] = t.name[2*i+1]
+			}
+			if water==0 { _dry(next, c) }
+			next[c+LEFT] = t.left[2*i]&65535|t.left[2*i+1]<<16
+			let per = max(long(1), long(water)*t.rules.ms)
+			let scale = long(1000)*t.g.side
+			next[c+FLOW] = int(max(long(-100000), min(long(100000), t.net[2*i]*scale/per)))
+			next[c+FLOW+1] = int(max(long(-100000), min(long(100000), t.net[2*i+1]*scale/per)))
+		}
+		return next
+	}
+}
+
+fn _dry(cells: [int], c: int) {
+	cells[c+NAME] = -1
+	cells[c+NAME+1] = 0
+}
+
+// Lets water in from the store and out into it. What the store holds then, or -1 if it is too full.
+fn _ports(g: Grid, next: [int], store: long, report: [long]) -> long {
+	var kept = store
+	for i in 0..len(g.ports)/PORT {
+		let p = PORT*i
+		let c = CELL*find(g.cells, g.ports[p], g.ports[p+1])
+		let water = next[c+WATER]
+		if g.ports[p+2]==0 {
+			if water>0&&(next[c+NAME]!=g.ports[p+4]||next[c+NAME+1]!=g.ports[p+5]) { continue }
+			let amount = int(min(kept, long(min(g.ports[p+3], MOST_WATER-water))))
+			if amount==0 { continue }
+			next[c+NAME] = g.ports[p+4]
+			next[c+NAME+1] = g.ports[p+5]
+			next[c+WATER] = water+amount
+			kept -= amount
+			report[SUPPLIED] += amount
+		} else {
+			let amount = min(g.ports[p+3], water)
+			if amount==0 { continue }
+			if kept>MOST_STORED-amount { return -1 }
+			next[c+WATER] = water-amount
+			if water==amount { _dry(next, c) }
+			kept += amount
+			report[DRAINED] += amount
+		}
+	}
+	return kept
+}
+
+test "water runs down and none is lost" {
+	let cells: [int] = []
+	for x in 0..4 { for v in [x, 0, 0, x==0 ? 100 : 0, x==0 ? 7 : -1, 0, 0, 0, 0] { push(cells, v) } }
+	let g = Grid { side: 100, x: 0, z: 0, cells, ports: [3, 0, 1, 5, -1, 0, 0] }
+	let report = array(REPORT, long(0))
+	let pass: fn(int, int, long, long, int) -> int = (_a, _b, _x, _z, _s) => 1000
+	var store: long = 0
+	for _ in 0..400 {
+		assert step(g, FloodRules { most: 30, share: 1000, least: 2, ms: 16 }, store, report, [], pass)==FINE
+		store = report[STORE]
+	}
+	var sum = store
+	for x in 0..4 { sum += cells[CELL*x+WATER] }
+	assert sum==100&&store>90
+}

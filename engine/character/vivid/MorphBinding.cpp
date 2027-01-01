@@ -1,12 +1,12 @@
 #include "MorphBinding.h"
 
+#include "engine/render/PoseCalls.h"
+
 #include <algorithm>
-#include <cmath>
-#include <set>
 #include <stdexcept>
-#include <utility>
 
 namespace nemi::vivid {
+using namespace fledge::detail;
 
 std::vector<MorphRoute> namedMorphRoutes(const render::Model& model) {
     std::vector<MorphRoute> routes;
@@ -30,57 +30,32 @@ std::vector<MorphRoute> namedMorphRoutes(const render::Model& model) {
 MorphBinding MorphBinding::compile(const render::Model& model, std::span<const MorphRoute> routes) {
     MorphBinding binding;
     binding.nodeCount_ = model.nodes.size();
-    binding.routes_.reserve(routes.size());
-    std::set<std::pair<int, int>> destinations;
-    for (const MorphRoute& route : routes) {
-        if (static_cast<std::size_t>(route.channel) >= kChannelCount)
-            throw std::invalid_argument("VIVID: invalid facial channel");
-        if (route.node < 0 || static_cast<std::size_t>(route.node) >= model.nodes.size())
-            throw std::invalid_argument("VIVID: route node out of bounds");
-        if (route.target < 0 || route.target >= render::kMaxMorphTargets)
-            throw std::invalid_argument("VIVID: target outside Model morph palette");
-        if (!std::isfinite(route.scale) || route.scale < 0.0f || route.scale > 4.0f)
-            throw std::invalid_argument("VIVID: route scale must be finite and within [0,4]");
-        const auto& node = model.nodes[static_cast<std::size_t>(route.node)];
-        if (node.mesh < 0 || static_cast<std::size_t>(node.mesh) >= model.meshes.size())
-            throw std::invalid_argument("VIVID: route node has no valid mesh");
-        const auto& mesh = model.meshes[static_cast<std::size_t>(node.mesh)];
-        bool targetPresent = false;
-        for (const auto& primitive : mesh.primitives) {
-            if (route.target < primitive.morphTargets) {
-                targetPresent = true;
-                break;
-            }
-        }
-        if (!targetPresent)
-            throw std::invalid_argument("VIVID: morph target missing from node mesh");
-        if (!destinations.emplace(route.node, route.target).second)
-            throw std::invalid_argument("VIVID: multiple channels drive one morph destination");
-        binding.routes_.push_back(route);
+    for (const MorphRoute& r : routes) binding.routes_.push_back({std::int32_t(r.channel), r.node, r.target, r.scale});
+    std::vector<int> meshes, shapes;
+    for (const auto& node : model.nodes) meshes.push_back(node.mesh);
+    for (const auto& mesh : model.meshes) {
+        int most = 0;
+        for (const auto& primitive : mesh.primitives) most = std::max(most, primitive.morphTargets);
+        shapes.push_back(most);
     }
-    return binding;
+    const ThreadMemory memory;
+    switch (nemi_fdg_face_routes_fault(items(std::span(binding.routes_)), render::whole(meshes), render::whole(shapes))) {
+        case RouteFault_None: return binding;
+        case RouteFault_NoChannel: throw std::invalid_argument("VIVID: invalid facial channel");
+        case RouteFault_NoNode: throw std::invalid_argument("VIVID: route node out of bounds");
+        case RouteFault_NoTarget: throw std::invalid_argument("VIVID: target outside Model morph palette");
+        case RouteFault_WrongGain: throw std::invalid_argument("VIVID: route scale must be finite and within [0,4]");
+        case RouteFault_NoMesh: throw std::invalid_argument("VIVID: route node has no valid mesh");
+        case RouteFault_NotInMesh: throw std::invalid_argument("VIVID: morph target missing from node mesh");
+        case RouteFault_Twice: break;
+    }
+    throw std::invalid_argument("VIVID: multiple channels drive one morph destination");
 }
 
 bool MorphBinding::apply(const FaceFrame& frame, render::Pose& pose, float influence,
                          MorphApply mode) const noexcept {
-    if (pose.size() != nodeCount_ || !std::isfinite(influence) || influence < 0.0f ||
-        influence > 1.0f || (mode != MorphApply::Override && mode != MorphApply::Additive))
-        return false;
-    // Transactional validation: an invalid input must not partially update the pose.
-    for (const MorphRoute& route : routes_) {
-        const float source = frame.value(route.channel);
-        const float existing = pose[static_cast<std::size_t>(route.node)].w[route.target];
-        if (!std::isfinite(source) || !std::isfinite(existing)) return false;
-    }
-    for (const MorphRoute& route : routes_) {
-        float& existing = pose[static_cast<std::size_t>(route.node)].w[route.target];
-        const float value = std::clamp(frame.value(route.channel) * route.scale, 0.0f, 1.0f);
-        if (mode == MorphApply::Override)
-            existing += (value - existing) * influence;
-        else
-            existing = std::clamp(existing + value * influence, 0.0f, 1.0f);
-    }
-    return true;
+    return pose.size() == nodeCount_ && (mode == MorphApply::Override || mode == MorphApply::Additive) &&
+           nemi_fdg_face_bend(items(std::span(routes_)), items(std::span(frame.values)), render::numbers(pose), influence, mode == MorphApply::Additive);
 }
 
 } // namespace nemi::vivid

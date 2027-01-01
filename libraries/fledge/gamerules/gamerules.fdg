@@ -1,4 +1,4 @@
-// Small rules many games share: paying with several resources, goals that count events, and jobs for workers.
+// Small rules many games share: paying with several resources, and goals that count events.
 struct Amount {
 	resource: int // an index
 	amount: long
@@ -33,50 +33,6 @@ fn happened(goals: [Goal], event: int) -> [int] {
 	return completed
 }
 
-enum Status { Waiting, Active, Done }
-
-struct Job {
-	priority: long
-	status: Status
-	worker: int // -1 for none
-}
-
-// The job of this worker: the one it has, or else the waiting one of the highest priority that `able` allows; -1 if
-// there is none.
-fn claim(jobs: [Job], worker: int, able: fn(int) -> bool) -> int {
-	var best = -1
-	for i in 0..len(jobs) {
-		let j = jobs[i]
-		if j.status==Status.Active&&j.worker==worker { return i }
-	}
-	for i in 0..len(jobs) {
-		if jobs[i].status!=Status.Waiting||best>=0&&jobs[i].priority<=jobs[best].priority { continue }
-		if able(i) { best = i }
-	}
-	if best>=0 {
-		jobs[best].worker = worker
-		jobs[best].status = Status.Active
-	}
-	return best
-}
-
-fn finish(j: Job, worker: int) -> bool {
-	if j.status!=Status.Active||j.worker!=worker { return false }
-	j.worker = -1
-	j.status = Status.Done
-	return true
-}
-
-// Its jobs wait for others.
-fn release(jobs: [Job], worker: int) {
-	for j in jobs {
-		if j.status==Status.Active&&j.worker==worker {
-			j.worker = -1
-			j.status = Status.Waiting
-		}
-	}
-}
-
 test "pay" {
 	let stock: [long] = [5, 2]
 	assert !pay(stock, [Amount { resource: 0, amount: 3 }, Amount { resource: 0, amount: 3 }])
@@ -91,15 +47,4 @@ test "goals" {
 	assert happened(goals, 1)[0]==1
 	assert happened(goals, 1)[0]==0
 	assert len(happened(goals, 1))==0
-}
-
-test "jobs" {
-	let jobs = map([1, 5, 5], p => Job { priority: long(p), status: Status.Waiting, worker: -1 })
-	assert claim(jobs, 7, i => true)==1
-	assert claim(jobs, 7, i => true)==1
-	assert claim(jobs, 8, i => i!=2)==0
-	assert finish(jobs[1], 7)
-	assert !finish(jobs[0], 7)
-	release(jobs, 8)
-	assert claim(jobs, 7, i => true)==2
 }

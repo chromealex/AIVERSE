@@ -4,6 +4,7 @@
 #pragma once
 #include "apps/editor/core/LightOps.h"
 #include "StudioActorLightingContract.h"
+#include "apps/editor/fledge/EditorOps.h"
 #include "engine/render/SunShadowCascadeSettings.h"
 #include <stdexcept>
 #include <string>
@@ -26,40 +27,17 @@ inline int64_t actorLightingIndex(const Json& params, const Json& items) {
     return index;
 }
 inline bool validStudioLightProperty(const std::string& key,const Json& value) {
-    if (key=="color") {
-        if (!value.isArray() || value.size()!=3) return false;
-        for (const auto& channel:value.items())
-            if (!channel.isNumber() || !std::isfinite(channel.toDouble()) ||
-                channel.toDouble()<0 || channel.toDouble()>1) return false;
-        return true;
-    }
-    return validActorLightingChange("studio.lightUpdate",key,value.toDouble(),value.isNumber(),
-                                  value.isString(),value.str(),value.type()==Json::Type::Bool);
+    Json asked=Json::object();
+    asked.set("key",Json::string(key));asked.set("value",value);
+    return fledge::editorStep("studio_forms","light",asked)["result"].boolean();
 }
+// {"key", "value"}: what the light of the map gets.
 inline Json studioMapLightingPatch(const Json& params) {
-    const auto key=params.getStr("key");
-    const auto& value=params["value"];
-    if (key=="weather") {
-        if (!value.isObject() || value.size()!=3) throw std::runtime_error("Invalid weather settings");
-        Json patch=Json::object();
-        for (const char* field:{"time","clouds","storm"}) {
-            if (!value[field].isNumber() || !validLightingScalar(field,value[field].toDouble()))
-                throw std::runtime_error("Invalid weather setting");
-            patch.set(field,value[field]);
-        }
-        patch.set("dayLength",Json::number(int64_t(0)));
-        return patch;
-    }
-    const bool preset=key=="preset" && value.isString() &&
-        (value.str().empty() || value.str()=="desert" || value.str()=="snow" ||
-         value.str()=="volcanic" || value.str()=="overcast" || value.str()=="cave");
-    const bool vsm=key=="sunVsmMode" && value.isString() && render::validSunVsmMode(value.str());
-    const bool remove=key=="remove" && value.type()==Json::Type::Bool && value.boolean();
-    if (!preset && !vsm && !remove && !(value.isNumber() && validLightingScalar(key,value.toDouble())))
-        throw std::runtime_error("Invalid lighting parameter");
-    Json patch=Json::object();
-    patch.set(key,value);
-    return patch;
+    const Json& value=params["value"];
+    Json asked=Json::object();
+    asked.set("key",Json::string(params.getStr("key")));asked.set("value",value);
+    asked.set("mode",Json::fromBool(value.isString() && render::validSunVsmMode(value.str())));
+    return fledge::editorStep("studio_forms","map_light",asked)["result"];
 }
 inline Json studioLightPosition(const Json& params,double defaultX,double defaultZ) {
     Json result=Json::object();

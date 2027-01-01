@@ -1,0 +1,19 @@
+// The folder of the user for tools and the editor: ~/.nemi, and on Windows %LOCALAPPDATA%\Nemi for plugins of Studio and motion providers. Before 6.0 it was
+// .aiverse; a folder in there (toolchains, keystores, packages) is used until the new one exists. Nothing is moved or deleted.
+use fs
+
+fn current_or_old(current, old: str) -> str = !fs.exists(current)&&fs.exists(old) ? old : current
+
+fn of_home(home, sub: str) -> str = current_or_old(fs.join(fs.join(home, ".nemi"), sub), fs.join(fs.join(home, ".aiverse"), sub))
+
+// `base` is %LOCALAPPDATA%.
+fn of_local(base, sub: str) -> str = current_or_old(fs.join(fs.join(base, "Nemi"), sub), fs.join(fs.join(base, "AIVERSE"), sub))
+
+test "the old folder until there is a new one" {
+	let home = fs.temp_dir()?
+	assert of_home(home, "keys")==fs.join(home, ".nemi/keys")
+	fs.make_dir(fs.join(home, ".aiverse/keys"))?
+	assert of_home(home, "keys")==fs.join(home, ".aiverse/keys")
+	fs.make_dir(fs.join(home, ".nemi/keys"))?
+	assert of_home(home, "keys")==fs.join(home, ".nemi/keys")
+}

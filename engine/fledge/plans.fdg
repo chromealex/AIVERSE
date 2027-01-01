@@ -1,0 +1,597 @@
+// What a character does next (engine/fledge/Plans.h): the cheapest actions to a goal, tasks that split into smaller ones, behaviour trees and several good plans
+// to choose from. The search is Fledge's package `planning`; here are the numbers of the engine and what a debugger sees.
+//
+// The memory of C++ in place. An action, 40 bytes: 32 bit numbers id and cost, then 64 bit ones: the facts it needs, those it must not have, those it sets and those
+// it clears. A node, 32 bytes, as 32 bit numbers: 0 kind (8 bit: all in order, the first that works, a condition, an act), 1 first child, 2 how many, 3 the act; as 64 bit ones: 2
+// the facts it needs, 3 those it must not have. What came of an action, 8 bytes: its id, 8 bit: 0 may begin, 1 goes on, 2 done, 3 failed.
+use planning
+
+const INVALID: long = 3
+const READY = 0
+const GOES_ON = 1
+const DONE = 2
+
+// What a debugger sees. A row of kind -1 is not an event but the number of an action of the plan in `id`, one of kind -2 what was looked for, as there was no room for it.
+value struct PlanEvent {
+	facts: u64
+	cost: long
+	id, other: u32
+	status: int
+	kind: int
+}
+
+// `room`: how many events there may be; the first event of `kind` and `id` is there in any case.
+struct Ear {
+	room: int
+	kind: int
+	id: long
+	rows: [PlanEvent]
+	cut: bool // there was more than room for
+	hit: bool
+}
+
+fn ear(want: [long]) -> Ear = Ear { room: int(want[0]), kind: int(want[1]), id: want[2], rows: [], cut: false, hit: false }
+
+fn _hear(e: Ear, kind: int, id, other, status: long, facts: u64, cost: long) {
+	let found = kind==e.kind&&id==e.id&&!e.hit
+	if len(e.rows)<e.room&&!e.cut { push(e.rows, PlanEvent { facts, cost, id, other, status: int(status), kind }) }
+	else {
+		e.cut = true
+		if found {
+			push(e.rows, PlanEvent { facts, cost, id: kind, other, status: int(status), kind: -2 })
+			e.room += 1
+		}
+	}
+	if found { e.hit = true }
+}
+
+fn _id(actions: [u64], i: int) -> long = long(actions[5*i]&4294967295)
+fn _cost(actions: [u64], i: int) -> long = long(actions[5*i]>>32)
+fn _needs(actions: [u64], i: int) -> planning.Condition = planning.Condition { yes: actions[5*i+1], no: actions[5*i+2] }
+
+fn _action(actions: [u64], i: int) -> planning.Action =
+	planning.Action { cost: _cost(actions, i), needs: _needs(actions, i), set: actions[5*i+3], clear: actions[5*i+4] }
+
+// The places of actions by their ids, or nothing if ids are 0 or there twice.
+fn _order(actions: [u64]) -> [int]? {
+	let n = len(actions)/5
+	if n>1024 { return none }
+	var last: long = 0
+	var sorted = true
+	for i in 0..n {
+		let id = _id(actions, i)
+		if id<=last { sorted = false }
+		last = id
+	}
+	let order = array(n, 0)
+	for i in 0..n { order[i] = i }
+	if sorted { return order }
+	sort_by(order, i => _id(actions, i))
+	for i in 0..n { if _id(actions, order[i])==(i>0 ? _id(actions, order[i-1]) : 0) { return none } }
+	return order
+}
+
+fn _sound_actions(actions: [u64]) -> bool {
+	if len(actions)>5120 { return false }
+	var sorted = true
+	for i in 0..len(actions)/5 { if _id(actions, i)<=(i>0 ? _id(actions, i-1) : 0) { sorted = false } }
+	if !sorted&&_order(actions)==none { return false }
+	for i in 0..len(actions)/5 {
+		if _cost(actions, i)==0||actions[5*i+1]&actions[5*i+2]!=0||actions[5*i+3]&actions[5*i+4]!=0 { return false }
+	}
+	return true
+}
+
+fn _word(s: planning.Status) -> long = s==planning.Status.Found ? 0 : s==planning.Status.Unreachable ? 1 : 2
+
+fn _kind(e: planning.Event) -> int {
+	return match e {
+		World => 2
+		ActionRejected => 3
+		ActionQueued => 4
+		Task => 5
+		TaskRejected => 6
+		TaskChosen => 7
+		MethodRejected => 8
+		MethodChosen => 9
+		MethodDone => 10
+		Enter => 11
+		Leave => 12
+	}
+}
+
+struct Found {
+	status: long
+	cost: long
+	ids: [long]
+}
+
+fn _none() -> Found = Found { status: INVALID, cost: 0, ids: [] }
+
+// `goal`: facts that must be there and those that must not.
+fn goap(facts: u64, goal: planning.Condition, actions: [u64], states, work: long, e: Ear?) -> Found {
+	if states<1||states>65536||work<1||work>16777216 { return _none() }
+	if let order = _order(actions) {
+		let known = map(order, i => _action(actions, i))
+		var p: planning.Plan? = none
+		if let ear = e {
+			p = planning.plan_told(facts, goal, known, int(states), int(work), n => _hear(ear, _kind(n.event), n.event==planning.Event.World ? 0 : _id(actions, order[n.at]), 0, 0, n.facts, n.cost))
+		} else { p = planning.plan(facts, goal, known, int(states), int(work)) }
+		if let f = p { return Found { status: _word(f.status), cost: f.cost, ids: map(f.actions, i => _id(actions, order[i])) } }
+	}
+	return _none()
+}
+
+// Tasks: an action by its id, or another number that `methods` split. A method: id, task, the facts it needs, those it must not have, where its parts
+// begin and how many there are; the parts are ids of tasks.
+fn split(facts: u64, root: long, actions, methods: [u64], parts: [u32], work: long, e: Ear?) -> Found {
+	let many = len(methods)/6
+	if root==0||work<1||work>65536||many>1024 { return _none() }
+	if let order = _order(actions) {
+		let n = len(order)
+		let ids: [long] = array(n, 0) // a task is a place in here: the actions, then the others, both by their ids
+		for i in 0..n { ids[i] = _id(actions, order[i]) }
+		let row = array(many, 0)
+		var sorted = true
+		for i in 0..many {
+			row[i] = i
+			if i>0&&methods[6*i]<=methods[6*i-6] { sorted = false }
+		}
+		if !sorted { sort_by(row, i => methods[6*i]) }
+		let others: [long] = array(many, 0)
+		sorted = true
+		for i in 0..many {
+			let at = 6*row[i]
+			let task = long(methods[at+1])
+			if methods[at]==(i>0 ? methods[6*row[i-1]] : 0)||task==0||_among(ids, 0, n, task)>=0 { return _none() }
+			others[i] = task
+			if i>0&&task<others[i-1] { sorted = false }
+		}
+		if !sorted { sort(others) }
+		for i in 0..many { if i==0||others[i]!=others[i-1] { push(ids, others[i]) } }
+		let start = _task(ids, n, root)
+		if start<0 { return _none() }
+		let known = map(order, i => _action(actions, i))
+		let ways: [planning.Method] = []
+		for i in row {
+			let at = 6*i
+			let own = array(int(methods[at+5]), 0)
+			for k in 0..len(own) {
+				own[k] = _task(ids, n, long(parts[int(methods[at+4])+k]))
+				if own[k]<0 { return _none() }
+			}
+			push(ways, planning.Method { task: _task(ids, n, long(methods[at+1])), needs: planning.Condition { yes: methods[at+2], no: methods[at+3] }, parts: own })
+		}
+		var p: planning.Plan? = none
+		if let ear = e {
+			p = planning.split_task_told(facts, start, known, ways, int(work), n => _hear_task(ear, n, ids, methods, row))
+		} else { p = planning.split_task(facts, start, known, ways, int(work)) }
+		if let f = p { return Found { status: _word(f.status), cost: f.cost, ids: map(f.actions, i => ids[i]) } }
+	}
+	return _none()
+}
+
+// The place of an id between two places of a sorted part, or -1.
+fn _among(ids: [long], from, to: int, id: long) -> int {
+	var low = from
+	var high = to
+	while low<high {
+		let mid = (low+high)/2
+		if ids[mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<to&&ids[low]==id ? low : -1
+}
+
+fn _task(ids: [long], n: int, id: long) -> int {
+	let i = _among(ids, 0, n, id)
+	return i<0 ? _among(ids, n, len(ids), id) : i
+}
+
+fn _hear_task(e: Ear, n: planning.Note, ids: [long], methods: [u64], row: [int]) {
+	let method = n.event==planning.Event.MethodRejected||n.event==planning.Event.MethodChosen||n.event==planning.Event.MethodDone
+	_hear(e, _kind(n.event), method ? long(methods[6*row[n.at]]) : ids[n.at], method ? ids[int(n.of)] : 0, _word(n.status), n.facts, n.cost)
+}
+
+// ---- Behaviour trees ----
+
+// `planning` walks through the memory of C++ itself. Only an act has a number there, and never 0.
+fn tree(nodes: [u32], conditions: [u64], edges: [u32]) -> planning.Tree? {
+	var wrong = len(nodes)>8192
+	for i in 0..len(nodes)/8 { if (nodes[8*i]&255==3)!=(nodes[8*i+3]!=0) { wrong = true } }
+	return wrong ? none : planning.Tree { nodes: conditions, children: edges }
+}
+
+const WRONG: long = 3
+const TOO_MUCH: long = 4
+
+// `state` tells of an act how it stands: 0 done, 1 failed, 2 goes on or can begin; everything else is a mistake. Gives such a number too, 3 for a mistake, 4 for too much work; `now` gets the act
+// that is to be done.
+fn walk(nodes: [u32], conditions: [u64], edges: [u32], facts: u64, work: long, state: fn(long) -> long, e: Ear?, now: [long]) -> long {
+	now[0] = 0
+	if let t = tree(nodes, conditions, edges) {
+		let wrong = [false]
+		let ask: fn(long) -> planning.State = act => _state(state(act), wrong)
+		let most = int(min(work, 2147483647))
+		var s: planning.Step? = none
+		if let ear = e {
+			s = planning.walk_told(t, facts, most, ask, n => _hear(ear, _kind(n.event), n.at, wrong[0] ? 0 : max(n.of, 0), n.event==planning.Event.Leave ? _told(n.state, wrong[0]) : 0, n.facts, 0))
+		} else { s = planning.walk(t, facts, most, ask) }
+		if let step = s {
+			if !wrong[0]&&step.act>=0 { now[0] = step.act }
+			return _told(step.state, wrong[0])
+		}
+	}
+	return WRONG
+}
+
+fn _state(s: long, wrong: [bool]) -> planning.State {
+	if s==0 { return planning.State.Success }
+	if s==1 { return planning.State.Failure }
+	if s!=2 { wrong[0] = true } // the walk ends here in any case
+	return planning.State.Running
+}
+
+fn _told(s: planning.State, wrong: bool) -> long = wrong ? WRONG : s==planning.State.OutOfBudget ? TOO_MUCH : s==planning.State.Success ? 0 : s==planning.State.Failure ? 1 : 2
+
+// ---- A character decides ----
+
+fn sound_feedback(feedback: [u32]) -> bool {
+	if len(feedback)>2048 { return false }
+	var last: long = 0
+	for i in 0..len(feedback)/2 {
+		if feedback[2*i]<=last||feedback[2*i+1]&255>3 { return false }
+		last = feedback[2*i]
+	}
+	return true
+}
+
+fn feedback_of(feedback: [u32], action: long) -> int {
+	var low = 0
+	var high = len(feedback)/2
+	while low<high {
+		let mid = (low+high)/2
+		if feedback[2*mid]<action { low = mid+1 } else { high = mid }
+	}
+	return low<len(feedback)/2&&feedback[2*low]==action ? int(feedback[2*low+1]&255) : READY
+}
+
+fn _place(actions: [u64], id: long) -> int {
+	for i in 0..len(actions)/5 { if _id(actions, i)==id { return i } }
+	return -1
+}
+
+// What a character may do: `head` is id, kind (0 a goal, 1 tasks, 2 a tree), root task, limit of states, limit of work.
+fn sound(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32]) -> bool {
+	if head[0]==0||head[4]<1||head[4]>65536||head[3]<1||head[3]>65536||!_sound_actions(actions) { return false }
+	if head[1]==0 { return head[2]==0&&len(methods)==0&&len(nodes)==0&&len(edges)==0 }
+	if head[1]==1 { return len(nodes)==0&&len(edges)==0&&split(0, head[2], actions, methods, parts, 1, none).status!=INVALID }
+	if head[1]!=2||head[2]!=0||len(methods)>0||!is_tree(nodes, conditions, edges) { return false }
+	for i in 0..len(nodes)/8 { if nodes[8*i]&255==3&&_place(actions, long(nodes[8*i+3]))<0 { return false } }
+	return true
+}
+
+fn _stands(actions: [u64], feedback: [u32], facts: u64, id: long) -> long {
+	let f = feedback_of(feedback, id)
+	if f==DONE { return 0 }
+	if f!=READY { return f==GOES_ON ? 2 : 1 }
+	let i = _place(actions, id)
+	return i<0 ? 3 : planning.holds(_needs(actions, i), facts) ? 2 : 1
+}
+
+// Gives what to do first. `out`: the word as in `planning.Status` or INVALID, the action, the cost, 1 if it waits for an action that goes on.
+fn decide(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32], facts: u64, goal: planning.Condition, feedback: [u32], e: Ear?, out: [long]) {
+	out[0] = INVALID
+	out[1] = 0
+	out[2] = 0
+	out[3] = 0
+	if goal.yes&goal.no!=0||!sound_feedback(feedback)||head[0]==0||head[4]<1||head[4]>65536||head[3]<1||head[3]>65536 { return }
+	if head[1]==2 {
+		// What is wrong with the tree shows on the way.
+		if head[2]!=0||len(methods)>0||!_sound_actions(actions) { return }
+		for i in 0..len(nodes)/8 { if nodes[8*i]&255==3&&_place(actions, long(nodes[8*i+3]))<0 { return } }
+		let now = [long(0)]
+		let s = walk(nodes, conditions, edges, facts, head[4], id => _stands(actions, feedback, facts, id), e, now)
+		if s==WRONG { return }
+		out[0] = s==0||s==2 ? 0 : s==1 ? 1 : 2
+		if s==2 {
+			if feedback_of(feedback, now[0])==GOES_ON { out[3] = 1 }
+			else {
+				out[1] = now[0]
+				out[2] = _cost(actions, _place(actions, now[0]))
+			}
+		}
+		return
+	}
+	if len(nodes)>0||len(edges)>0||head[1]==0&&(head[2]!=0||len(methods)>0) { return }
+	let f = head[1]==0 ? goap(facts, goal, actions, head[3], head[4], e) : split(facts, head[2], actions, methods, parts, head[4], e)
+	out[0] = f.status
+	if f.status!=0||len(f.ids)==0 { return }
+	let now = feedback_of(feedback, f.ids[0])
+	if now==GOES_ON { out[3] = 1 }
+	else if now==3 { out[0] = 1 }
+	else {
+		out[1] = f.ids[0]
+		out[2] = f.cost
+	}
+}
+
+// ---- Several good plans ----
+
+const STEPS = 16
+const PLANS = 8
+
+fn _steps(ids: [u32], first, many: int) -> bool {
+	for i in first..first+many { if ids[i]==0 { return false } }
+	return many>0&&many<=STEPS
+}
+
+fn sound_steps(ids: [u32]) -> bool = _steps(ids, 0, len(ids))
+
+// Whether these actions lead to the goal, each one changes something, and they cost so much.
+fn leads(facts: u64, goal: planning.Condition, actions: [u64], ids: [u32], cost: u64) -> bool {
+	if goal.yes&goal.no!=0||len(ids)==0||len(ids)>STEPS { return false }
+	var world = facts
+	var sum: u64 = 0
+	for id in ids {
+		let i = _place(actions, long(id))
+		if id==0||i<0||_cost(actions, i)==0||!planning.holds(_needs(actions, i), world)||actions[5*i+3]&actions[5*i+4]!=0 { return false }
+		let next = (world|actions[5*i+3])&~actions[5*i+4]
+		if next==world { return false }
+		world = next
+		sum += u64(_cost(actions, i))
+	}
+	return planning.holds(goal, world)&&sum==cost
+}
+
+// Better first: by score, then cost, then the ids.
+fn before(score, other: long, cost, cost2: u64, ids, ids2: [u32]) -> bool {
+	if score!=other { return score>other }
+	if cost!=cost2 { return cost<cost2 }
+	for i in 0..min(len(ids), len(ids2)) { if ids[i]!=ids2[i] { return ids[i]<ids2[i] } }
+	return len(ids)<len(ids2)
+}
+
+// What was done before. A row of `past`: context, model, receipt, visits, where its ids begin in `ids` and how many there are.
+fn _same(ids: [u32], first, many: int, other: [u32], from, much: int) -> bool {
+	if many!=much { return false }
+	for i in 0..many { if ids[first+i]!=other[from+i] { return false } }
+	return true
+}
+
+fn sound_past(revision, last: u64, past: [u64], ids: [u32]) -> bool {
+	let n = len(past)/6
+	if n>16||revision==0&&(last!=0||n>0) { return false }
+	for i in 0..n {
+		let r = 6*i
+		let many = int(past[r+5])
+		if past[r]==0||past[r+1]==0||past[r+2]==0||past[r+2]>last||past[r+3]==0||!_steps(ids, int(past[r+4]), many)||i>0&&past[r-4]>=past[r+2] { return false }
+		for k in 0..i { if past[6*k]==past[r]&&past[6*k+1]==past[r+1]&&_same(ids, int(past[6*k+4]), int(past[6*k+5]), ids, int(past[r+4]), many) { return false } }
+	}
+	return true
+}
+
+// Notes that these actions were done. Gives -1 if something is not sound, the row that they have already, or how many rows there are.
+fn used(revision, last: u64, past: [u64], ids: [u32], expected, receipt, context, model: u64, done: [u32]) -> int {
+	if !sound_past(revision, last, past, ids)||revision!=expected||revision==18446744073709551615||receipt<=last||context==0||model==0||!sound_steps(done) { return -1 }
+	for i in 0..len(past)/6 { if past[6*i]==context&&past[6*i+1]==model&&_same(ids, int(past[6*i+4]), int(past[6*i+5]), done, 0, len(done)) { return i } }
+	return len(past)/6
+}
+
+struct _Row {
+	score: long
+	cost, visits: u64
+	ids: [u32]
+}
+
+const EMPTY = 0
+const LIMIT = 1
+const NO_PLAN = 2
+const COMPLETE = 3
+
+// `limits`: states, work of a search, how many plans, what cost, novelty and the forecast weigh, the scale of the forecast. `forecast` and `f`: what a forecast says of
+// first actions, 40 bytes each: 32 bit number 0 the action, 64 bit number 3 the value. `out`: the word, the work kept free, whether some were left out. Gives
+// the plans, the best first: score, cost, visits, how many ids, the ids.
+fn explore(facts: u64, goal: planning.Condition, actions: [u64], feedback: [u32], revision, last: u64, past: [u64], ids: [u32], context, model: u64, limits: [long], forecast: [long], f: [u32], budget: long, out: [long]) -> [long] {
+	let n = len(actions)/5
+	let told = len(forecast)/5
+	let none_yet: [long] = []
+	out[0] = EMPTY
+	out[1] = 0
+	out[2] = 0
+	if goal.yes&goal.no!=0||context==0||model==0||!sound_past(revision, last, past, ids)||!sound_limits(limits)||n==0||n>64||len(feedback)>128||!sound_feedback(feedback)||told>32||budget==0||budget>131072 { return none_yet }
+	let free = 64+n*8+len(past)/6*STEPS+limits[2]*(64+n*STEPS+16*STEPS+told)+limits[2]*limits[1]
+	if free>budget {
+		out[0] = LIMIT
+		return none_yet
+	}
+	let may: [u64] = []
+	var before_id: long = 0
+	for i in 0..n {
+		let id = _id(actions, i)
+		if id<=before_id||_cost(actions, i)==0||actions[5*i+1]&actions[5*i+2]!=0||actions[5*i+3]&actions[5*i+4]!=0 { return none_yet }
+		before_id = id
+		let now = feedback_of(feedback, id)
+		if now==GOES_ON {
+			out[0] = NO_PLAN
+			out[1] = free
+			return none_yet
+		}
+		if now!=3 { for k in 0..5 { push(may, actions[5*i+k]) } }
+	}
+	for i in 0..told {
+		if f[10*i]==0||forecast[5*i+3]< -4400000000000||forecast[5*i+3]>4400000000000 { return none_yet }
+		for k in 0..i { if f[10*k]==f[10*i] { return none_yet } }
+	}
+	out[0] = NO_PLAN
+	out[1] = free
+	if planning.holds(goal, facts)||len(may)==0 { return none_yet }
+	let first = goap(facts, goal, may, limits[0], limits[1], none)
+	if first.status==2 { out[0] = LIMIT }
+	if first.status!=0 { return none_yet }
+	let rows: [_Row] = []
+	_add(rows, first, past, ids, context, model, limits, forecast, f, out)
+	// Then once more without each of its actions.
+	let without = first.ids[0..]
+	sort(without)
+	var tried = 0
+	for i in 0..len(without) {
+		if i>0&&without[i]==without[i-1] { continue }
+		if tried+1>=limits[2] {
+			out[2] = 1
+			break
+		}
+		tried += 1
+		let rest: [u64] = []
+		for k in 0..len(may)/5 { if _id(may, k)!=without[i] { for j in 0..5 { push(rest, may[5*k+j]) } } }
+		let other = goap(facts, goal, rest, limits[0], limits[1], none)
+		if other.status==2 { out[2] = 1 }
+		if other.status==0 { _add(rows, other, past, ids, context, model, limits, forecast, f, out) }
+	}
+	if len(rows)>0 { out[0] = COMPLETE }
+	let all: [long] = []
+	for r in rows {
+		push(all, r.score)
+		push(all, long(r.cost))
+		push(all, long(r.visits))
+		push(all, len(r.ids))
+		for id in r.ids { push(all, long(id)) }
+	}
+	return all
+}
+
+fn sound_limits(limits: [long]) -> bool =
+	limits[0]>0&&limits[0]<=4096&&limits[1]>0&&limits[1]<=65536&&limits[2]>0&&limits[2]<=PLANS&&limits[3]<=1000&&limits[4]<=1000&&limits[5]<=1000&&limits[6]>0
+
+fn _add(rows: [_Row], p: Found, past: [u64], ids: [u32], context, model: u64, limits, forecast: [long], f: [u32], out: [long]) {
+	let many = len(p.ids)
+	if many>STEPS {
+		out[2] = 1
+		return
+	}
+	let own: [u32] = array(many, 0)
+	for i in 0..many { own[i] = p.ids[i] }
+	for r in rows { if _same(r.ids, 0, len(r.ids), own, 0, many) { return } }
+	var visits: u64 = 0
+	for i in 0..len(past)/6 { if past[6*i]==context&&past[6*i+1]==model&&_same(ids, int(past[6*i+4]), int(past[6*i+5]), own, 0, many) { visits = past[6*i+3] } }
+	var score = -p.cost*limits[3]+limits[4]*1000/(long(visits)+1)
+	if limits[5]>0 {
+		var at = -1
+		for i in 0..len(forecast)/5 { if f[10*i]==p.ids[0] { at = i } }
+		if at<0 { return } // nothing is made up
+		score += max(-1000, min(1000, forecast[5*at+3]/limits[6]))*limits[5]
+	}
+	let row = _Row { score, cost: u64(p.cost), visits, ids: own }
+	push(rows, row)
+	var k = len(rows)-1
+	while k>0&&before(score, rows[k-1].score, row.cost, rows[k-1].cost, row.ids, rows[k-1].ids) {
+		rows[k] = rows[k-1]
+		k -= 1
+	}
+	rows[k] = row
+}
+
+// ---- Whose turn it is ----
+
+// The next ones of a sorted list of `ids` after `last`, as many as `credits` allow at `each`, so that everyone has a turn in `period` ticks. `out`: where to begin and how many; the
+// list goes on at its start. False if something is not sound.
+fn turns(ids: [u64], last: u64, begun: bool, credits, each, period: long, out: [int]) -> bool {
+	let n = len(ids)
+	out[0] = 0
+	out[1] = 0
+	if each==0||credits==0||each>credits||period==0||n>1000000 { return false }
+	var bad = 0
+	for i in 1..n { bad |= int(ids[i]<=ids[i-1]) }
+	if bad!=0 { return false }
+	if n==0 { return true }
+	out[1] = int(min((n+period-1)/period, credits/each))
+	if begun {
+		var low = 0
+		var high = n
+		while low<high {
+			let mid = (low+high)/2
+			if ids[mid]<=last { low = mid+1 } else { high = mid }
+		}
+		out[0] = low==n ? 0 : low
+	}
+	return true
+}
+
+test "goal" {
+	let actions: [u64] = [2|8<<32, 0, 0, 1, 0, 7|2<<32, 0, 0, 2, 0, 9|3<<32, 2, 0, 1, 0]
+	let warm = planning.Condition { yes: 1, no: 0 }
+	assert join(map(goap(0, warm, actions, 99, 99, none).ids, i => str(i)), " ")=="7 9"
+	let out = array(4, long(0))
+	let empty: [u32] = []
+	let bare: [u64] = []
+	decide([1, 0, 0, 99, 99], actions, bare, empty, empty, bare, empty, 0, warm, empty, none, out)
+	assert join(map(out, v => str(v)), " ")=="0 7 5 0"
+	decide([1, 0, 0, 99, 99], actions, bare, empty, empty, bare, empty, 0, warm, [7, 1], none, out)
+	assert join(map(out, v => str(v)), " ")=="0 0 0 1"
+}
+
+// ---- For C ----
+
+fn goap_row(facts, yes, no: u64, actions: [u64], states, work: long, out: [long]) -> [long] {
+	let f = goap(facts, goal(yes, no), actions, states, work, none)
+	out[0] = f.status
+	out[1] = f.cost
+	return f.ids
+}
+
+fn split_row(facts: u64, root: long, actions, methods: [u64], parts: [u32], work: long, out: [long]) -> [long] {
+	let f = split(facts, root, actions, methods, parts, work, none)
+	out[0] = f.status
+	out[1] = f.cost
+	return f.ids
+}
+
+// The same with events; `out` ends with whether some were left out.
+fn _told_all(f: Found, e: Ear, out: [long]) -> [PlanEvent] {
+	out[0] = f.status
+	out[1] = f.cost
+	out[2] = e.cut ? 1 : 0
+	for id in f.ids { push(e.rows, PlanEvent { facts: 0, cost: 0, id, other: 0, status: 0, kind: -1 }) }
+	return e.rows
+}
+
+fn goap_told(facts, yes, no: u64, actions: [u64], states, work: long, want, out: [long]) -> [PlanEvent] {
+	let e = ear(want)
+	return _told_all(goap(facts, goal(yes, no), actions, states, work, e), e, out)
+}
+
+fn split_told(facts: u64, root: long, actions, methods: [u64], parts: [u32], work: long, want, out: [long]) -> [PlanEvent] {
+	let e = ear(want)
+	return _told_all(split(facts, root, actions, methods, parts, work, e), e, out)
+}
+
+// Gives the word * 2^32 and the act.
+fn walk_row(nodes: [u32], conditions: [u64], edges: [u32], facts: u64, work: long, state: fn(long) -> long) -> long {
+	let now = [long(0)]
+	let s = walk(nodes, conditions, edges, facts, work, state, none, now)
+	return s<<32|now[0]
+}
+
+fn walk_told(nodes: [u32], conditions: [u64], edges: [u32], facts: u64, work: long, state: fn(long) -> long, want, out: [long]) -> [PlanEvent] {
+	let e = ear(want)
+	let now = [long(0)]
+	let s = walk(nodes, conditions, edges, facts, work, state, e, now)
+	return _told_all(Found { status: s, cost: now[0], ids: [] }, e, out)
+}
+
+fn decide_told(head: [long], actions, methods: [u64], parts, nodes: [u32], conditions: [u64], edges: [u32], facts, yes, no: u64, feedback: [u32], want, out: [long]) -> [PlanEvent] {
+	let e = ear(want)
+	decide(head, actions, methods, parts, nodes, conditions, edges, facts, goal(yes, no), feedback, e, out)
+	out[4] = e.cut ? 1 : 0
+	return e.rows
+}
+
+fn goal(yes, no: u64) -> planning.Condition = planning.Condition { yes, no }
+
+fn is_tree(nodes: [u32], conditions: [u64], edges: [u32]) -> bool {
+	if let t = tree(nodes, conditions, edges) { return planning.is_sound(t) }
+	return false
+}
+
+fn leads_to(facts, yes, no: u64, actions: [u64], ids: [u32], cost: u64) -> bool = leads(facts, goal(yes, no), actions, ids, cost)
+
+fn before_ids(score, other: long, cost, cost2: u64, ids, ids2: [u32]) -> bool = before(score, other, cost, cost2, ids, ids2)

@@ -1,0 +1,195 @@
+// The normal simulation loop of apps/headless/main.cpp. GPU-TWIN and SIMD exempt
+// for command dispatch, serial tick scheduling, file access and report text.
+use game/headless_roster as roster
+use game/headless_script_log as script_log
+use game/vision
+use headless_report
+use places
+use game/headless_generate as generate
+use game/headless_project as projects
+use game/headless_actor as actors
+use game/actor_content
+use game/headless_bench as benches
+use game/headless_restore as restore
+use game/headless_playtest as observed
+use game_data as data
+use game/headless_json
+use game/headless_replay as files
+use game/headless_desync as diagnose
+use game/headless_twins as twins
+use game/twin_hook
+use game/twin_profile as sampling
+use game/headless_save as saves
+use game/headless_sums as sums
+use game/match_run as sim
+use game/replay
+use headless_options as options
+use match_bytes
+use time
+
+struct Reply { code: int, out, error: str }
+
+fn _error(why: str) -> Reply = Reply { code: 2, out: "", error: "error: "+why }
+
+// The executable writes completed lines before the next tick or file operation.
+// Library callers can still collect the entire reply without a console.
+fn _deliver(lines:[str], stdout:(fn(str))?) {
+	if let send=stdout {
+		for line in lines { send(line) }
+		while len(lines)>0 { pop(lines) }
+	}
+}
+
+fn _play(a: options.Args, build: str, histogram: bool, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, sources:actor_content.Files, stderr:(fn(str))?, profiler:sampling.Profile?, stdout:(fn(str))?) -> Reply! {
+	let text: fn(str) -> str! = path => str(read(path)?)
+	let actor = options.needs_project(a)&&data.text_in(headless_json.parse_file(a.project+"/game.json",read)?, "module", "game")=="actor"
+	let mode = options.mode(a, actor)
+	if mode=="lua-twin-parity" {
+		let reply = twins.compare_logging(a,text,twins.find(a.project),stderr)?
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	}
+	if mode=="actor" { return Reply { code: 0, out: actors.play_with_files(a,read,write,sources)?, error: "" } }
+	if mode=="desync-diff"||mode=="replay"&&a.desync_report!="" {
+		let reply = diagnose.run(a, build, read, write)
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	}
+	if mode=="replay" {
+		if let bytes = read(a.replay) {
+			let answer = files.play(bytes, build, text, rep => projects.restore_role(rep, text, a.workers, a.planet_hpa, a.vision_debug, sim.Role.Offline))
+			return Reply { code: answer.code, out: answer.out, error: answer.error }
+		} else _ { return Reply { code: 2, out: "", error: "replay: cannot open "+a.replay } }
+	}
+	let part = options.play_mode(a)
+	if mode=="play" { generate.stage(a, read, write)? }
+	if mode=="playtest-report"||mode=="play"&&(part=="playtest"||part=="softlock") {
+		let reply = observed.run(a, build, read, write)?
+		return Reply { code: reply.code, out: reply.out, error: reply.error }
+	}
+	if mode!="play" { fail("unknown headless mode "+mode) }
+	let setup = time.monotonic()
+	let prepared = projects.prepare(a, text)?
+	let project = projects.open_prepared(a, prepared, text)?
+	let lines: [str] = []
+	let r = project.run
+	twin_hook.diagnostics(r,stderr)
+	script_log.attach(r,a.quiet,lines)
+	if !a.quiet&&(a.bench_paths>0||data.member(data.parse(text(project.map_path)?)?, "world").kind==data.OBJECT) {
+		let cost = places.fixed(f64(time.monotonic()-setup)/1000000.0, 0)
+		push(lines, $"Setup: {cost} ms")
+	}
+	_deliver(lines,stdout)
+	let generated = generate.report(a, project.generated, write)?
+	if generated!="" { push(lines, generated) }
+	_deliver(lines,stdout)
+	if part=="setup" { return Reply { code: 0, out: join(lines, "\n"), error: "" } }
+	if starts_with(part, "bench-") {
+		let reply = benches.run(r, a, histogram)
+		if reply.out!="" { push(lines, reply.out) }
+		return Reply { code: reply.code, out: join(lines, "\n"), error: reply.error }
+	}
+	if a.profile { r.clock = [time.monotonic] }
+	if let p = profiler { twin_hook.profiling(r,p) }
+	let rep = files.recording(r, build, project.module, project.rules_path, project.map_path, text)
+	if a.load_file!="" {
+		let loaded = saves.load_report(r, a.load_file, read)
+		if !a.quiet&&loaded.note!="" { push(lines, loaded.note) }
+		if loaded.failure!="" { push(lines, loaded.failure) }
+		if loaded.failure!=""||loaded.error!="" {
+			let error = loaded.error=="" ? "" : "error: "+loaded.error
+			return Reply { code: 2, out: join(lines, "\n"), error }
+		}
+	}
+	let verification = match restore.begin(a, r, () => projects.restart(prepared.wish,name=>text(a.project+"/"+name))) {
+		ok(value) => value
+		err(why) => return Reply { code: 2, out: join(lines, "\n"), error: why }
+	}
+	let limit = (a.max_seconds*r.g.tick_rate)&4294967295
+	let seats = sim.seats(r)
+	let events: {int: int} = {}
+	let times: [str] = []
+	if !a.quiet { push(lines, $"Match: {project.map_path}  seed={a.seed}") }
+	_deliver(lines,stdout)
+	let start = time.monotonic()
+	while sim.result(r)==0&&r.g.tick<limit {
+		restore.before(verification, r)?
+		sim.before_write(r)
+		for p in seats { sim.update_bot(r, p.slot, unchecked(long(a.seed))) }
+		let timed = a.tick_times!=""||profiler!=none
+		if let p = profiler { sampling.begin(p) }
+		let before = timed ? time.monotonic() : long(0)
+		if !sim.step(r) { fail("cannot step match") }
+		if timed {
+			let us = (time.monotonic()-before)/1000
+			if let p = profiler { sampling.finish(p,r.g.tick,us) }
+			if a.tick_times!="" { push(times, $"{r.g.tick} {us}\n") }
+		}
+		for e in r.g.events { events[e.type_] = get(events, e.type_, 0)+1 }
+		if !restore.after(verification, r, lines) { return Reply { code: 1, out: join(lines, "\n"), error: "" } }
+		sums.observe(rep, r)
+		if !a.quiet&&r.g.tick%(r.g.tick_rate*60)==0 { roster.status(lines, r.g) }
+		if a.save_at>0&&r.g.tick==a.save_at*r.g.tick_rate&&a.save_file!="" {
+			_deliver(lines,stdout)
+			push(lines, saves.save(r, a.save_file, write)?)
+		}
+		if len(lines)>0&&stdout!=none { _deliver(lines,stdout) }
+	}
+	let end = restore.finish(verification, r)
+	if end.code!=0 { return Reply { code: end.code, out: join(lines, "\n"), error: end.error } }
+	let ms = f64(time.monotonic()-start)/1000000.0
+	sums.finish(rep, r)
+	if !a.quiet { roster.status(lines, r.g) }
+	let counts: {int: int} = {}
+	for c in rep.commands { counts[c.player] = get(counts, c.player, 0)+1 }
+	roster.report(lines, r.g, sim.result(r), len(rep.commands), counts, events, ms)
+	if a.dump { roster.dump(lines, r.g) }
+	if a.profile {
+		let profile = headless_report.profile(map(r.systems, s => s.name), r.times, r.g.tick)
+		push(lines, profile[..len(profile)-1])
+	}
+	_deliver(lines,stdout)
+	if let p = profiler { sampling.write(p) }
+	if a.tick_times!="" { write(a.tick_times, match_bytes.letters(join(times, ""))) }
+	sums.write_log(rep, a.checksum_log, write)
+	push(lines, sums.summary(rep))
+	if a.record!="" {
+		_deliver(lines,stdout)
+		let saved = files.save(rep, r, a.record, write)
+		if saved.code!=0 { return Reply { code: saved.code, out: join(lines, "\n"), error: saved.error } }
+		push(lines, saved.out)
+	}
+	return Reply { code: 0, out: join(lines, "\n"), error: "" }
+}
+
+fn run(args: [str], default_project, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool) -> Reply {
+	return run_with_hist(args, default_project, build, read, write, false)
+}
+
+fn run_with_hist(args: [str], default_project, build: str, read: fn(str) -> [u8]!, write: fn(str, [u8]) -> bool, histogram: bool) -> Reply {
+	return run_with_env(args,default_project,build,read,write,histogram,"","")
+}
+
+fn run_with_env(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str) -> Reply {
+	return run_with_files(args,default_project,build,read,write,histogram,hpa,sight,actor_content.memory(read))
+}
+
+fn run_with_files(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files) -> Reply {
+	return run_logging(args,default_project,build,read,write,histogram,hpa,sight,sources,none)
+}
+
+fn run_logging(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?) -> Reply {
+	return run_profiled(args,default_project,build,read,write,histogram,hpa,sight,sources,stderr,none)
+}
+
+fn run_profiled(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?,profiler:sampling.Profile?) -> Reply {
+	return run_console(args,default_project,build,read,write,histogram,hpa,sight,sources,stderr,profiler,none)
+}
+
+fn run_console(args:[str],default_project,build:str,read:fn(str)->[u8]!,write:fn(str,[u8])->bool,histogram:bool,hpa,sight:str,sources:actor_content.Files,stderr:(fn(str))?,profiler:sampling.Profile?,stdout:(fn(str))?) -> Reply {
+	if let a = options.parse_with_hpa(args,default_project,hpa) {
+		a.vision_debug = vision.debug_mode(sight)
+		if let reply = _play(a, build, histogram, read, write, sources, stderr, profiler, stdout) { return reply } else why { return _error(why) }
+	} else why {
+		let streams = options.diagnostic(why)
+		return Reply {code:2,out:streams[0],error:streams[1]}
+	}
+}

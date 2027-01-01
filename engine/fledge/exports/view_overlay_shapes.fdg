@@ -1,0 +1,38 @@
+// Calls for the pictures of the elements that help a player (overlay_draw.fdg, engine/view/game/fledge/OverlayShapes.cpp).
+use overlay_draw as draw
+use overlay_look as look
+
+fn _definitions(rows: [look.OverlayRow], style: [look.OverlayStyle], event: [look.OverlayEvent], players: [look.OverlayTint]) -> draw.Definitions {
+	return draw.Definitions { rows, style, event, players }
+}
+
+@export(nemi_fdg_overlay_world) fn world(
+	rows: [look.OverlayRow], style: [look.OverlayStyle], event: [look.OverlayEvent], players: [look.OverlayTint],
+	frame: draw.ShapeFrame, rules: draw.PlaceRules, flags: [u8], blocked, slope: [u16], field: [i16], amount: [long], creep, land: [u8], region: [i16],
+	seen: [u8], bases: [vec3], kin: [u8], marks: [draw.ShapeMark], points: [vec3], uv: [f32],
+	room: [draw.ShapeCorner], take: fn(int, int), height: fn(f32, f32) -> f32
+) {
+	let cells = draw.Cells { rules, flags, blocked, slope, field, amount, creep, land, region, seen, bases, kin }
+	draw.world(_definitions(rows, style, event, players), frame, cells, marks, points, uv, room, take, height)
+}
+
+@export(nemi_fdg_overlay_cell) fn cell(
+	what, x, y: int, rules: draw.PlaceRules, flags: [u8], blocked, slope: [u16], field: [i16], amount: [long], creep, land: [u8], region: [i16],
+	seen: [u8], bases: [vec3], kin: [u8]
+) -> bool {
+	return draw.holds(draw.Cells { rules, flags, blocked, slope, field, amount, creep, land, region, seen, bases, kin }, what, x, y)
+}
+
+@export(nemi_fdg_overlay_screen) fn screen(
+	rows: [look.OverlayRow], style: [look.OverlayStyle], event: [look.OverlayEvent], players: [look.OverlayTint],
+	stops: [look.Stop], stops_from: [int], time: f32, marks: [draw.ShapeMark]
+) -> [draw.ScreenPiece] {
+	return draw.screen(_definitions(rows, style, event, players), time, draw.Stops { list: stops, from: stops_from }, marks)
+}
+
+@export(nemi_fdg_overlay_plan) fn plan(
+	rows: [look.OverlayRow], style: [look.OverlayStyle], event: [look.OverlayEvent], players: [look.OverlayTint],
+	stops: [look.Stop], stops_from: [int], time: f32, marks: [draw.ShapeMark], texts, images: [str]
+) -> str {
+	return draw.plan(_definitions(rows, style, event, players), time, draw.Stops { list: stops, from: stops_from }, marks, texts, images)
+}

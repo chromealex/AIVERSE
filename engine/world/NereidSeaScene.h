@@ -4,6 +4,7 @@
 #pragma once
 #include "engine/gfx/GpuTier.h"
 #include "engine/render/NereidSea.h"
+#include "engine/render/shaders/generated/sea_scene.h"
 #include "engine/world/NereidWaterScene.h"
 #include <functional>
 #include <memory>
@@ -88,26 +89,10 @@ public:
     void shutdown(gfx::Device& device){if(sea_)sea_->shutdown(device);sea_.reset();device_=nullptr;active_=false;}
 
 private:
-    struct Air {render::float4 sun,sky,fog,zenith,glow;};
+    struct Air {render::float4 sun,sky,fog,zenith,glow;};       // of sea_scene.fdg
     render::nereidsea::SeaHost host()const {
-        render::nereidsea::SeaHost h;h.sees=true;
-        h.air=[](int){return std::string(R"(
-layout(std140) uniform U2 { vec4 wSun,wSky,wFog,wZenith,wGlow; };   // colours for a display; w: strength of the star, tone, density, height of the zenith, glow
-// A surface lit by this light keeps colour * light / pi, as the lit shaders keep colour * light.
-vec3 airSun(float r,float mu){ return rtsDecodeScene(wSun.rgb)*wSun.w*3.14159; }
-// The display colour of an ambient light is deeper than daylight: foam in the shade would turn violet.
-vec3 airSky(float mu){ vec3 c=rtsDecodeScene(wSky.rgb); return mix(c,vec3(dot(c,vec3(.3,.6,.1))),.45)*3.14159; }
-void airHaze(vec3 d,float t,out vec3 L,out vec3 T){ float k=exp(-t*wFog.w); T=vec3(k); L=rtsDecodeScene(wFog.rgb)*(1.-k); }
-vec3 seaSky(vec3 d,vec3 s,float at){ float c=max(dot(d,s),0.); return mix(rtsDecodeScene(wFog.rgb),rtsDecodeScene(wZenith.rgb),smoothstep(0.,wZenith.w,d.y))+rtsDecodeScene(wGlow.rgb)*(wGlow.w*.39*pow(c,52.)); }
-vec3 seaOut(vec3 L){ return rtsEncodeScene(rtsToneScene(L,wSky.w>0.5)); }
-vec3 seaScene(vec3 c){
-#if NEMI_HDR
-  return c;
-#else
-  c*=c; if(wSky.w<0.5) return c; vec3 y=min(c,vec3(.98)), a=2.51-2.43*y, b=.03-.59*y; return (sqrt(b*b+.56*y*a)-b)/(2.*a);
-#endif
-}
-)");};
+        render::nereidsea::SeaHost h;
+        h.shaders={NEMI_SEA_TEXT(sea_scene::surface),NEMI_SEA_TEXT(sea_scene::dim),NEMI_SEA_TEXT(sea_scene::haze),NEMI_SEA_TEXT(sea_scene::sky),0,true};
         h.bindAir=[air=air_](gfx::Device& d,int){d.setUniforms(2,air.get(),sizeof(Air));};
         if(bed_)h.heights=[this](render::nereidsea::Vec at,double step){return bed_(at.x*1e9,at.z*1e9,step)-level_;};
         return h;

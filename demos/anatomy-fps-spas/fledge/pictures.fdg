@@ -1,0 +1,543 @@
+// The pictures on the surfaces of the demo, drawn when it starts: colours, relief as directions, roughness with metal.
+// One is asked for by name and comes as the bytes of all of its parts in this order, each size*size*4.
+use grain
+use math
+
+const _TURN: f32 = 6.2831855
+
+struct _Sheet {
+	n: int
+	bytes: [u8] // the colours, the directions, then roughness in green with metal in blue
+	turned, rough: int // where the directions and the roughness start
+	relief: [f32]
+	steep: f32
+	repeats: bool // the relief goes on at the other side
+	clouds: [grain.Cloud]
+	layers: [grain.Layer]
+}
+
+// Where a pixel is: from -1 to 1 with the middle at 0, the distance to it and the angle
+value struct _Place {
+	x, y, far, angle: f32
+}
+
+fn _sheet(n: int, steep: f32, repeats, colour, rough: bool, clouds: [grain.Cloud], layers: [grain.Layer]) -> _Sheet {
+	return _Sheet {
+		n: n,
+		bytes: array(n*n*4*(int(colour)+int(steep>0.0)+int(rough)), 255),
+		turned: n*n*4*int(colour),
+		rough: n*n*4*(int(colour)+int(steep>0.0)),
+		relief: array(steep>0.0 ? n*n : 0, f32(0.5)),
+		steep: steep,
+		repeats: repeats,
+		clouds: clouds,
+		layers: layers
+	}
+}
+
+fn _limited(x: f32) -> f32 { return math.clamp(x, 0.0, 1.0) }
+
+fn _either(first: bool, a, b: f32) -> f32 { return first ? a : b }
+
+fn _byte(x, low, high: f32) -> int { return int(math.clamp(x, low, high)) }
+
+fn _along(i, n: int) -> f32 { return f32(i)/f32(n) }
+
+fn _across(i, n: int) -> f32 { return f32(i)/f32(n-1)*2.0-1.0 }
+
+// Noise over a square around the middle
+fn _spots(p: _Place, c: grain.Cloud) -> f32 { return grain.over(c, p.x*0.5+0.5, p.y*0.5+0.5) }
+
+fn _paint(s: _Sheet, p: int, r, g, b, low, high: f32) {
+	s.bytes[p*4] = _byte(r*255.0, low, high)
+	s.bytes[p*4+1] = _byte(g*255.0, low, high)
+	s.bytes[p*4+2] = _byte(b*255.0, low, high)
+}
+
+fn _surface(s: _Sheet, p: int, r, g, b, rough, metal: f32) {
+	s.bytes[p*4] = _byte(r*255.0, 4.0, 250.0)
+	s.bytes[p*4+1] = _byte(g*255.0, 2.0, 245.0)
+	s.bytes[p*4+2] = _byte(b*255.0, 2.0, 235.0)
+	s.bytes[s.rough+p*4+1] = int(math.clamp(rough, 0.05, 1.0)*255.0)
+	s.bytes[s.rough+p*4+2] = int(_limited(metal)*255.0)
+}
+
+fn _flesh(s: _Sheet, p: int, u, v: f32) {
+	let wx = grain.over(s.clouds[0], u, v)*0.22
+	let wy = grain.over(s.clouds[1], u+0.37, v+0.19)*0.22
+	let fiber = grain.over(s.clouds[2], u*2.0+wx, v*0.5+wy)
+	let chunk = grain.over(s.clouds[3], u+wy, v+wx)
+	let line = _limited(1.0-abs(fiber-0.5)*4.5)
+	let vein = line*line
+	let fascia = _limited((chunk-0.65)*4.2)
+	let pocket = _limited((0.36-chunk)*3.0)
+	s.relief[p] = 0.45*chunk+0.4*fiber+0.15*fascia-0.22*pocket
+	let r = (0.36+fiber*0.24-pocket*0.14+fascia*0.28)*(1.0-vein*0.34)
+	let g = (0.032+fiber*0.035-pocket*0.015+fascia*0.18)*(1.0-vein*0.4)
+	let b = (0.034+fiber*0.03-pocket*0.015+fascia*0.15)*(1.0-vein*0.4)
+	_surface(s, p, r, g, b, math.clamp(0.16+fiber*0.14+fascia*0.14-pocket*0.05, 0.12, 0.46), 0.0)
+}
+
+fn _bone(s: _Sheet, p: int, u, v: f32) {
+	let lines = grain.over(s.clouds[0], u*2.0, v*0.35)
+	let blotch = grain.over(s.clouds[1], u, v)
+	let blood = _limited((0.32-v)*2.3+(blotch-0.56)*1.1)
+	s.relief[p] = lines*0.65+blotch*0.35
+	let r = (0.88+lines*0.1-blotch*0.06)*(1.0-blood)+0.34*blood
+	let g = (0.82+lines*0.09-blotch*0.08)*(1.0-blood)+0.032*blood
+	let b = (0.69+lines*0.08-blotch*0.08)*(1.0-blood)+0.03*blood
+	_surface(s, p, r, g, b, math.clamp(0.46-blood*0.22+lines*0.1, 0.18, 0.64), 0.0)
+}
+
+// A cut through a limb: marrow, bone, bundles of muscle, skin
+fn _cut(s: _Sheet, p: int, at: _Place) {
+	let n = _spots(at, s.clouds[0])
+	let far = at.far+(n-0.5)*0.14+0.04*math.sin(at.angle*5.0)
+	if far<0.17 {
+		s.relief[p] = 0.3
+		_surface(s, p, 0.22+n*0.1, 0.018, 0.02, 0.16, 0.0)
+	} else if far<0.34 {
+		s.relief[p] = 0.85
+		_surface(s, p, 0.86+(n-0.5)*0.1, 0.79+(n-0.5)*0.1, 0.65+(n-0.5)*0.08, 0.42, 0.0)
+	} else if far<0.82 {
+		let bundles = grain.over(s.clouds[1], math.cos(at.angle)*0.3+0.5, far*1.4)
+		let fascia = _limited((bundles-0.68)*4.0)
+		s.relief[p] = 0.45+bundles*0.25
+		_surface(s, p, 0.38+bundles*0.22+fascia*0.3, 0.03+bundles*0.032+fascia*0.22, 0.032+bundles*0.028+fascia*0.18, 0.18+fascia*0.18, 0.0)
+	} else {
+		let rim = far-0.82
+		s.relief[p] = 0.62
+		_surface(s, p, 0.58-rim*1.2, 0.22-rim*0.6, 0.14-rim*0.4, 0.3, 0.0)
+	}
+}
+
+value struct _Drop {
+	x, y, far: f32
+}
+
+fn _drops() -> [_Drop] {
+	return [
+		_Drop { x: 0.52, y: 0.34, far: 0.085 }, _Drop { x: -0.56, y: 0.22, far: 0.068 }, _Drop { x: 0.28, y: -0.58, far: 0.072 },
+		_Drop { x: -0.38, y: -0.48, far: 0.055 }, _Drop { x: 0.64, y: -0.18, far: 0.048 }, _Drop { x: -0.14, y: 0.65, far: 0.052 },
+		_Drop { x: -0.64, y: -0.12, far: 0.042 }, _Drop { x: 0.14, y: 0.76, far: 0.044 }, _Drop { x: -0.08, y: -0.76, far: 0.04 }
+	]
+}
+
+// A splash with drops around it. `long`: down a wall
+fn _splash(s: _Sheet, p: int, at: _Place, drops: [_Drop], seed: int, tall: bool, colour: vec3) {
+	let sx = tall ? at.x*1.48 : at.x
+	let sy = tall ? at.y*0.72 : at.y
+	let far = math.hypot(sx, sy)
+	let angle = math.atan2(sy, sx)
+	let n = _spots(at, s.clouds[0])
+	let size: f32 = tall ? 0.52 : 0.58
+	let edge = size+0.13*math.sin(angle*3.0+0.6)+0.09*math.cos(angle*5.0-1.1)+0.07*math.sin(angle*7.0+2.2)+(n-0.5)*0.3
+	var there = _limited((edge-far)*9.5+0.5)
+	for d in drops {
+		let dx = tall ? at.x-d.x*0.65 : at.x-d.x
+		let dy = tall ? at.y-d.y*1.15 : at.y-d.y
+		there = max(there, _limited((d.far+(n-0.5)*0.03-math.hypot(dx, dy))*18.0+0.5))
+	}
+	let inner = _limited(1.0-far/max(0.15, edge))
+	let shade = 0.78+(1.0-inner)*0.32+(n-0.5)*0.14
+	s.relief[p] = there*(0.65+0.35*inner)+n*0.08*there
+	s.bytes[p*4] = _byte(colour.x*shade*255.0, 6.0, 245.0)
+	s.bytes[p*4+1] = _byte(colour.y*shade*255.0, 3.0, 245.0)
+	s.bytes[p*4+2] = _byte(colour.z*shade*255.0, 3.0, 245.0)
+	s.bytes[p*4+3] = _byte(there*255.0, 0.0, 255.0)
+}
+
+// Where a bullet went in, or came out
+fn _wound(s: _Sheet, p: int, at: _Place, seed: int, out: bool) {
+	let far = at.far
+	let n = _spots(at, s.clouds[0])
+	let m = _spots(at, s.clouds[1])
+	let torn = out ? 0.14*math.sin(at.angle*5.0+0.7)+0.1*math.cos(at.angle*7.0-1.1)+(n-0.5)*0.24 : 0.045*math.sin(at.angle*4.0+0.3)+(n-0.5)*0.11
+	let outer = _either(out, 0.8, 0.74)+torn
+	let hole = _either(out, 0.34, 0.28)+torn*0.45
+	let rim = _either(out, 0.52, 0.44)+torn*0.6
+	let there = _limited((outer-far)*10.5+0.5)
+	let core = _limited((hole-far)*14.0+0.5)
+	let lip = _limited((rim-far)*10.0+0.5)*(1.0-core)
+	let halo = _limited((outer-far)/max(0.08, outer-rim))
+	s.relief[p] = 0.55-0.5*core+0.22*lip+(m-0.5)*0.08
+	let rough = math.clamp(0.16+(1.0-lip)*0.18+core*0.28, 0.14, 0.62)
+	if core>0.45 {
+		_surface(s, p, 0.035+(1.0-core)*0.1, 0.005, 0.006, rough, 0.0)
+	} else {
+		_surface(s, p, 0.46*halo+0.62*lip+(m-0.5)*0.07, 0.032*halo+0.16*lip, 0.034*halo+0.13*lip, rough, 0.0)
+	}
+	s.bytes[p*4+3] = _byte(there*255.0, 0.0, 255.0)
+}
+
+fn _concrete(s: _Sheet, p: int, u, v: f32) {
+	let base = grain.over(s.clouds[0], u, v)
+	let fine = grain.over(s.clouds[1], u, v)
+	s.relief[p] = base*0.55+fine*0.45
+	let c = 0.44+(base-0.5)*0.14+(fine-0.5)*0.08
+	_paint(s, p, c, c*0.99, c*0.96, 60.0, 200.0)
+}
+
+// Broken concrete with its stones
+fn _broken_concrete(s: _Sheet, p: int, u, v: f32) {
+	let fine = grain.over(s.clouds[0], u, v)
+	let stones = grain.over(s.clouds[1], u, v)
+	s.relief[p] = stones*0.65+fine*0.35
+	let fleck: f32 = stones>0.68 ? 0.18 : stones<0.3 ? -0.16 : 0.0
+	let c = 0.52+(fine-0.5)*0.18+fleck
+	s.bytes[p*4] = _byte(c*255.0, 55.0, 225.0)
+	s.bytes[p*4+1] = _byte(c*0.97*255.0, 55.0, 220.0)
+	s.bytes[p*4+2] = _byte(c*0.93*255.0, 55.0, 215.0)
+}
+
+fn _armour(s: _Sheet, p, x, y: int, u, v: f32) {
+	let brush = grain.over(s.clouds[0], u*4.0, v*0.5)
+	let wear = grain.over(s.clouds[1], u, v)
+	let seam = x%64<2||y%64<2
+	let worn: f32 = x%64==2||y%64==2 ? 0.16 : 0.0
+	let shade: f32 = seam ? 0.42 : 0.92+(brush-0.5)*0.12+worn
+	s.relief[p] = seam ? 0.18 : 0.52+brush*0.14
+	_surface(s, p, 0.24*shade, 0.28*shade, 0.23*shade, math.clamp(0.38+wear*0.18-worn, 0.2, 0.72), worn>0.0 ? 0.9 : 0.72)
+}
+
+fn _sheared(s: _Sheet, p, x, y: int, u, v: f32) {
+	let grid: f32 = x/16+y/16&1!=0 ? 0.2 : 0.1
+	let sparks = grain.over(s.clouds[0], u, v)
+	s.relief[p] = grid*2.5+sparks*0.4
+	let c = 0.28+grid+(sparks-0.5)*0.18
+	s.bytes[p*4] = _byte((c+0.08)*255.0, 20.0, 230.0)
+	s.bytes[p*4+1] = _byte(c*255.0, 18.0, 215.0)
+	s.bytes[p*4+2] = _byte(c*0.92*255.0, 16.0, 210.0)
+}
+
+fn _pierced(s: _Sheet, p: int, at: _Place) {
+	let torn = 0.08*math.sin(at.angle*6.0)+(_spots(at, s.clouds[0])-0.5)*0.16
+	let there = _limited((0.76+torn-at.far)*11.0+0.5)
+	let core = _limited((0.32+torn*0.5-at.far)*15.0+0.5)
+	let curl = _limited((0.48+torn*0.7-at.far)*12.0+0.5)*(1.0-core)
+	let c: f32 = core>0.5 ? 0.04 : curl>0.3 ? 0.72 : 0.12
+	s.relief[p] = 0.5-0.45*core+0.35*curl
+	_surface(s, p, c, c*0.96, c*0.9, curl>0.3 ? 0.24 : 0.68, curl>0.3 ? 0.92 : 0.2)
+	s.bytes[p*4+3] = _byte(there*255.0, 0.0, 255.0)
+}
+
+fn _chitin(s: _Sheet, p: int, u, v: f32) {
+	let plate = grain.over(s.clouds[0], u*2.0, v*2.0)
+	let ridge = math.sin(v*_TURN*6.0+plate*2.2)*0.5+0.5
+	s.relief[p] = ridge*0.45+plate*0.55
+	s.bytes[p*4] = _byte((0.12+plate*0.14+ridge*0.06)*255.0, 14.0, 140.0)
+	s.bytes[p*4+1] = _byte((0.1+plate*0.11)*255.0, 12.0, 115.0)
+	s.bytes[p*4+2] = _byte((0.08+plate*0.07)*255.0, 10.0, 95.0)
+}
+
+fn _ichor_cut(s: _Sheet, p: int, u, v: f32, at: _Place) {
+	let plate = grain.over(s.clouds[0], u*2.0, v*2.0)
+	let rim = at.far+(plate-0.5)*0.12>0.78
+	s.relief[p] = rim ? 0.78 : 0.35+plate*0.3
+	_paint(s, p, rim ? 0.14 : 0.38+plate*0.24, rim ? 0.11 : 0.64+plate*0.22, rim ? 0.08 : 0.09+plate*0.08, 0.0, 255.0)
+}
+
+fn _glass_edge(s: _Sheet, p: int, u, v: f32) {
+	let ripple = math.sin(u*28.0+grain.over(s.clouds[0], u, v)*5.0)*0.5+0.5
+	s.relief[p] = ripple*0.55+grain.over(s.clouds[1], u, v)*0.45
+}
+
+fn _steel(s: _Sheet, p, x, y: int) {
+	let brush = grain.at(s.layers[0], f32(x)*0.12, f32(y)*0.65)
+	let wear = grain.at(s.layers[1], f32(x)*0.08, f32(y)*0.08)
+	let micro = f32(int(grain.hash(x, y, 311)&255))/255.0
+	let c = 0.78+brush*0.16+wear*0.1+micro*0.04
+	s.relief[p] = 0.5+(brush-0.5)*0.35+(micro-0.5)*0.12
+	s.bytes[p*4] = _byte(c*222.0, 120.0, 255.0)
+	s.bytes[p*4+1] = _byte(c*228.0, 125.0, 255.0)
+	s.bytes[p*4+2] = _byte(c*238.0, 130.0, 255.0)
+	s.bytes[s.rough+p*4+1] = _byte((0.32+(1.0-wear)*0.18)*255.0, 45.0, 175.0)
+	s.bytes[s.rough+p*4+2] = _byte((0.82+wear*0.14)*255.0, 170.0, 250.0)
+}
+
+fn _polymer(s: _Sheet, p, x, y: int) {
+	let stipple = grain.at(s.layers[0], f32(x)*0.72, f32(y)*0.72)
+	let grime = grain.at(s.layers[1], f32(x)*0.1, f32(y)*0.1)
+	let c = 0.74+stipple*0.18+grime*0.1
+	s.relief[p] = stipple*0.7+grime*0.3
+	s.bytes[p*4] = _byte(c*215.0, 110.0, 245.0)
+	s.bytes[p*4+1] = _byte(c*218.0, 112.0, 248.0)
+	s.bytes[p*4+2] = _byte(c*224.0, 116.0, 252.0)
+	s.bytes[s.rough+p*4+1] = _byte((0.72+(1.0-stipple)*0.2)*255.0, 155.0, 245.0)
+	s.bytes[s.rough+p*4+2] = 16
+}
+
+fn _asphalt(s: _Sheet, p, x, y: int) {
+	let a = grain.at(s.layers[0], f32(x)*0.08, f32(y)*0.08)
+	let b = grain.at(s.layers[1], f32(x)*0.35, f32(y)*0.35)
+	let fine = f32(int(grain.hash(x, y, 37)&255))/255.0
+	let c = (0.24+a*0.09+b*0.05+fine*0.06)*(x<3||y<3 ? 0.72 : 1.0)
+	s.bytes[p*4] = _byte(c*255.0, 18.0, 255.0)
+	s.bytes[p*4+1] = _byte(c*258.0, 18.0, 255.0)
+	s.bytes[p*4+2] = _byte(c*268.0, 20.0, 255.0)
+}
+
+fn _grass(s: _Sheet, p, x, y: int) {
+	let a = grain.at(s.layers[0], f32(x)*0.1, f32(y)*0.1)
+	let b = grain.at(s.layers[1], f32(x)*0.45, f32(y)*0.45)
+	_paint(s, p, 0.15+a*0.08+b*0.04, 0.28+a*0.14+b*0.08, 0.11+a*0.05, 0.0, 255.0)
+}
+
+fn _tinted(s: _Sheet, p: int, r, g, b, k, low_r, low_g, low_b: f32) {
+	s.bytes[p*4] = _byte(r*k, low_r, 255.0)
+	s.bytes[p*4+1] = _byte(g*k, low_g, 255.0)
+	s.bytes[p*4+2] = _byte(b*k, low_b, 255.0)
+}
+
+fn _crate(s: _Sheet, p, x, y: int) {
+	let n = s.n
+	var k = 0.85+grain.at(s.layers[0], f32(x)*0.06, f32(y)*0.35)*0.25
+	if y%(n/5)<3 { k *= 0.55 }
+	if x<10||y<10||x>=n-10||y>=n-10||abs(x-y)<8 { k *= 0.78 }
+	_tinted(s, p, 138.0, 108.0, 70.0, k, 20.0, 18.0, 14.0)
+}
+
+fn _bark(s: _Sheet, p, x, y: int) {
+	let furrow = grain.at(s.layers[0], f32(x)*0.35, f32(y)*0.06)
+	let fine = grain.at(s.layers[1], f32(x)*0.7, f32(y)*0.2)
+	_tinted(s, p, 92.0, 68.0, 48.0, 0.55+furrow*0.4+fine*0.15, 15.0, 12.0, 10.0)
+}
+
+fn _container(s: _Sheet, p, x, y, seed: int, colour: vec3) {
+	let rib = 0.82+0.18*math.sin(f32(x)*0.48)
+	let k = rib*(0.78+grain.at(s.layers[0], f32(x)*0.07, f32(y)*0.07)*0.3)
+	_tinted(s, p, colour.x, colour.y, colour.z, k, 10.0, 10.0, 10.0)
+}
+
+// A leaf or a needle on a twig
+value struct _Leaf {
+	x, y, tall, wide, sine, cosine, shade, warmth: f32
+}
+
+fn _leaf(x, y, tall, wide, angle, shade, warmth: f32) -> _Leaf {
+	return _Leaf { x: x, y: y, tall: tall, wide: wide, sine: math.sin(-angle), cosine: math.cos(-angle), shade: shade, warmth: warmth }
+}
+
+fn _part(h: long, shift, mask: int) -> f32 { return f32(int(h>>shift&mask))/f32(mask) }
+
+fn _leaves(seed: int) -> [_Leaf] {
+	let out: [_Leaf] = []
+	for i in 0..6 {
+		let v = 0.2+f32(i)*0.115
+		let size = 1.0-0.35*abs(v-0.52)
+		for right in 0..2 {
+			let h = grain.hash(i*2+right, 17, seed)
+			let side: f32 = right==1 ? 1.0 : -1.0
+			let angle = side*(0.95+(_part(h, 0, 255)-0.5)*0.25)
+			let tall = (0.14+_part(h, 8, 127)*0.06)*size
+			push(out, _leaf(0.5+math.sin(angle)*tall*0.62, v+math.cos(angle)*tall*0.35, tall, tall*0.48, angle, 0.72+_part(h, 16, 255)*0.42, _part(h, 24, 255)))
+		}
+	}
+	push(out, _leaf(0.5, 0.87, 0.13, 0.062, 0.0, 1.05, 0.6))
+	return out
+}
+
+fn _needles(seed: int) -> [_Leaf] {
+	let out: [_Leaf] = []
+	for i in 0..42 {
+		let h = grain.hash(i, 29, seed)
+		let v = 0.12+f32(i)/42.0*0.78
+		let side: f32 = i%2==0 ? 1.0 : -1.0
+		let angle = side*(0.55+_part(h, 0, 255)*0.75)
+		let tall = 0.13+_part(h, 8, 255)*0.09
+		push(out, _leaf(0.5+math.sin(angle)*tall*0.55, v+math.cos(angle)*tall*0.35, tall, 0.018, angle, 0.68+_part(h, 16, 255)*0.44, 0.25))
+	}
+	return out
+}
+
+fn _twig(s: _Sheet, p: int, u, v: f32, leaves: [_Leaf], seed: int, needles: bool) {
+	var shade: f32 = 0.8
+	var warmth: f32 = 0.4
+	var rib: f32 = 0.0
+	var hit = false
+	for l in leaves {
+		let dx = u-l.x
+		let dy = v-l.y
+		let along = (dx*l.sine+dy*l.cosine)/l.tall
+		if abs(along)>1.0 { continue }
+		let wide = l.wide*max(0.0, 1.0-along*along)*(1.0-0.22*along)
+		let off = abs(dx*l.cosine-dy*l.sine)
+		if off<=wide {
+			hit = true
+			shade = l.shade*(0.86+0.22*(1.0-off/max(0.001, wide)))
+			warmth = l.warmth
+			rib = math.exp(-off*95.0)*0.18
+		}
+	}
+	if !hit&&v>=0.08&&v<=0.85&&abs(u-0.5)<(needles ? 0.014 : 0.011) {
+		s.bytes[p*4] = 86
+		s.bytes[p*4+1] = 62
+		s.bytes[p*4+2] = 42
+		return
+	}
+	let k = shade*(0.92+0.14*grain.at(s.layers[0], u*22.0, v*22.0))
+	let r = _either(needles, 42.0, 58.0+warmth*26.0)+rib*45.0
+	let g = _either(needles, 96.0, 116.0+warmth*24.0)+rib*38.0
+	let b = _either(needles, 44.0, 38.0)+rib*16.0
+	_tinted(s, p, r, g, b, k, 12.0, 22.0, 10.0)
+	s.bytes[p*4+3] = hit ? 255 : 0
+}
+
+fn _direction(x: f32) -> int { return _byte((x*0.5+0.5)*255.0, 0.0, 255.0) }
+
+fn _finished(s: _Sheet) -> [u8] {
+	if s.steep==0.0 { return s.bytes }
+	let n = s.n
+	for y in 0..n {
+		let above = (y>0 ? y-1 : s.repeats ? n-1 : 0)*n
+		let below = (y<n-1 ? y+1 : s.repeats ? 0 : y)*n
+		for x in 0..n {
+			let left = x>0 ? x-1 : s.repeats ? n-1 : 0
+			let right = x<n-1 ? x+1 : s.repeats ? 0 : x
+			let dx = (s.relief[y*n+right]-s.relief[y*n+left])*s.steep
+			let dy = (s.relief[below+x]-s.relief[above+x])*s.steep
+			let k = 1.0/sqrt(dx*dx+dy*dy+1.0)
+			let i = s.turned+(y*n+x)*4
+			s.bytes[i] = _direction(-dx*k)
+			s.bytes[i+1] = _direction(-dy*k)
+			s.bytes[i+2] = _direction(k)
+		}
+	}
+	return s.bytes
+}
+
+// Goes over all pixels: which one, x and y, and u and v from 0 to 1
+fn _over(s: _Sheet, each: fn(int, int, int, f32, f32)) -> [u8] {
+	for y in 0..s.n {
+		for x in 0..s.n { each(y*s.n+x, x, y, _along(x, s.n), _along(y, s.n)) }
+	}
+	return _finished(s)
+}
+
+// The same with the middle at 0
+fn _around(s: _Sheet, each: fn(int, _Place)) -> [u8] {
+	for y in 0..s.n {
+		let b = _across(y, s.n)
+		for x in 0..s.n {
+			let a = _across(x, s.n)
+			each(y*s.n+x, _Place { x: a, y: b, far: math.hypot(a, b), angle: math.atan2(b, a) })
+		}
+	}
+	return _finished(s)
+}
+
+fn _splashes(n, seed: int, tall: bool, colour: vec3) -> [u8] {
+	let s = _sheet(n, 2.4, false, true, false, [grain.cloud(6, seed)], [])
+	let drops = _drops()
+	return _around(s, (p, at) => _splash(s, p, at, drops, seed, tall, colour))
+}
+
+fn _wounds(n, seed: int, out: bool) -> [u8] {
+	let s = _sheet(n, 4.4, false, true, true, [grain.cloud(8, seed), grain.cloud(16, seed+41)], [])
+	return _around(s, (p, at) => _wound(s, p, at, seed, out))
+}
+
+fn _containers(n, seed: int, colour: vec3) -> [u8] {
+	let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, seed)])
+	return _over(s, (p, x, y, u, v) => _container(s, p, x, y, seed, colour))
+}
+
+fn _foliage(n, seed: int, needles: bool) -> [u8] {
+	let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, seed+13)])
+	let leaves = needles ? _needles(seed) : _leaves(seed)
+	let half = 0.5/f32(n)
+	return _over(s, (p, x, y, u, v) => _twig(s, p, u+half, v+half, leaves, seed, needles))
+}
+
+// Nothing when there is no picture with this name. `seed` is for leaves and needles, each kind of tree has its own.
+fn draw(name: str, n, seed: int) -> [u8] {
+	match name {
+		"flesh" => {
+			let s = _sheet(n, 5.0, true, true, true, [grain.cloud(4, 17), grain.cloud(4, 31), grain.cloud(8, 53), grain.cloud(5, 79)], [])
+			return _over(s, (p, x, y, u, v) => _flesh(s, p, u, v))
+		}
+		"bone" => {
+			let s = _sheet(n, 3.4, true, true, true, [grain.cloud(12, 131), grain.cloud(5, 163)], [])
+			return _over(s, (p, x, y, u, v) => _bone(s, p, u, v))
+		}
+		"cap_organic" => {
+			let s = _sheet(n, 4.0, false, true, true, [grain.cloud(6, 241), grain.cloud(8, 257)], [])
+			return _around(s, (p, at) => _cut(s, p, at))
+		}
+		"blood_pool" => return _splashes(n, 509, false, vec3(0.48, 0.022, 0.024))
+		"wall_blood_burst" => return _splashes(n, 547, false, vec3(0.54, 0.024, 0.026))
+		"wall_blood_streak" => return _splashes(n, 593, true, vec3(0.5, 0.022, 0.024))
+		"mech_oil" => return _splashes(n, 641, false, vec3(0.055, 0.052, 0.06))
+		"spider_ichor" => return _splashes(n, 683, false, vec3(0.36, 0.58, 0.08))
+		"bullet_hole" => return _wounds(n, 613, false)
+		"exit_wound" => return _wounds(n, 911, true)
+		"concrete" => {
+			let s = _sheet(n, 2.8, true, true, false, [grain.cloud(6, 701), grain.cloud(24, 733)], [])
+			return _over(s, (p, x, y, u, v) => _concrete(s, p, u, v))
+		}
+		"concrete_cap" => {
+			let s = _sheet(n, 6.0, true, true, false, [grain.cloud(24, 733), grain.cloud(14, 761)], [])
+			return _over(s, (p, x, y, u, v) => _broken_concrete(s, p, u, v))
+		}
+		"glass_edge" => {
+			let s = _sheet(n, 4.5, true, false, false, [grain.cloud(6, 809), grain.cloud(16, 827)], [])
+			return _over(s, (p, x, y, u, v) => _glass_edge(s, p, u, v))
+		}
+		"mech_armor" => {
+			let s = _sheet(n, 3.6, true, true, true, [grain.cloud(8, 907), grain.cloud(6, 941)], [])
+			return _over(s, (p, x, y, u, v) => _armour(s, p, x, y, u, v))
+		}
+		"mech_shear" => {
+			let s = _sheet(n, 5.2, true, true, false, [grain.cloud(12, 971)], [])
+			return _over(s, (p, x, y, u, v) => _sheared(s, p, x, y, u, v))
+		}
+		"mech_hole" => {
+			let s = _sheet(n, 4.8, false, true, true, [grain.cloud(8, 997)], [])
+			return _around(s, (p, at) => _pierced(s, p, at))
+		}
+		"chitin" => {
+			let s = _sheet(n, 3.8, true, true, false, [grain.cloud(6, 1031)], [])
+			return _over(s, (p, x, y, u, v) => _chitin(s, p, u, v))
+		}
+		"ichor_cap" => {
+			let s = _sheet(n, 3.6, false, true, false, [grain.cloud(6, 1031)], [])
+			return _around(s, (p, at) => _ichor_cut(s, p, _along(p%n, n), _along(p/n, n), at))
+		}
+		"steel" => {
+			let s = _sheet(n, 1.6, true, true, true, [], [grain.layer(0, 301), grain.layer(0, 307)])
+			return _over(s, (p, x, y, u, v) => _steel(s, p, x, y))
+		}
+		"poly" => {
+			let s = _sheet(n, 2.4, true, true, true, [], [grain.layer(0, 401), grain.layer(0, 409)])
+			return _over(s, (p, x, y, u, v) => _polymer(s, p, x, y))
+		}
+		"asphalt" => {
+			let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, 11), grain.layer(0, 23)])
+			return _over(s, (p, x, y, u, v) => _asphalt(s, p, x, y))
+		}
+		"grass" => {
+			let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, 101), grain.layer(0, 109)])
+			return _over(s, (p, x, y, u, v) => _grass(s, p, x, y))
+		}
+		"crate" => {
+			let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, 211)])
+			return _over(s, (p, x, y, u, v) => _crate(s, p, x, y))
+		}
+		"bark" => {
+			let s = _sheet(n, 0.0, true, true, false, [], [grain.layer(0, 401), grain.layer(0, 409)])
+			return _over(s, (p, x, y, u, v) => _bark(s, p, x, y))
+		}
+		"container_red" => return _containers(n, 511, vec3(165.0, 58.0, 44.0))
+		"container_blue" => return _containers(n, 613, vec3(52.0, 92.0, 138.0))
+		"leaves" => return _foliage(n, seed, false)
+		"needles" => return _foliage(n, seed, true)
+		_ => return []
+	}
+}
+
+test "pictures have the size of their parts and repeat where they should" {
+	assert(len(draw("flesh", 32, 0))==32*32*12&&len(draw("glass_edge", 32, 0))==32*32*4&&len(draw("leaves", 32, 7))==32*32*4)
+	assert(len(draw("none", 32, 0))==0)
+	let c = grain.cloud(6, 5)
+	assert(abs(grain.over(c, 0.0, 0.3)-grain.over(c, 1.0, 0.3))<0.0001)
+}

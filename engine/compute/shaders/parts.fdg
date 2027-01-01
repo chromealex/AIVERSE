@@ -1,0 +1,120 @@
+// Meshes of many simple parts: boxes, tubes, crossed cards (libraries/include/nemilib/modeling/Generators.h). A part has 4 vec4.
+
+struct Params {
+	info: uvec4 // vertices, 0 boxes, 1 tubes, 2 cards, sides of a tube, vertices of a part
+	corners: uvec4 // of the faces of a box: 24 codes of 3 bits, 8 in a word; 1 for +x, 2 for +y, 4 for +z
+}
+
+value struct Vertex {
+	place: vec3
+	normal: vec3
+	u: float
+	v: float
+}
+
+fn unit(v: vec3) -> vec3 {
+	let l = length(v)
+	if l>1e-12 { return v/l }
+	return vec3(0.0, 1.0, 0.0)
+}
+
+fn turned(angles, v: vec3) -> vec3 {
+	let c = cos(angles)
+	let s = sin(angles)
+	let a = vec3(v.x, c.x*v.y-s.x*v.z, s.x*v.y+c.x*v.z)
+	let b = vec3(c.y*a.x+s.y*a.z, a.y, c.y*a.z-s.y*a.x)
+	return vec3(c.z*b.x-s.z*b.y, s.z*b.x+c.z*b.y, b.z)
+}
+
+value struct Part {
+	a: vec4
+	b: vec4
+	c: vec4
+	d: vec4
+}
+
+// A corner of the box before its turn; the upper side may be smaller and moved.
+fn corner(p: Part, i: u32, corners: uvec4) -> vec3 {
+	let code = corners[i/8]>>((i%8)*3)
+	var x = select(-1.0, 1.0, (code&1)!=0)
+	let y = select(-1.0, 1.0, (code&2)!=0)
+	var z = select(-1.0, 1.0, (code&4)!=0)
+	if y>0.0 {
+		x = x*p.c.y+p.c.w
+		z = z*p.c.z+p.d.x
+	}
+	return vec3(x*p.a.w*0.5, y*p.b.x*0.5, z*p.b.y*0.5)
+}
+
+// {centre, width}, {height, depth, turns about x and y}, {turn about z, size of the upper side along x and z, its move along x}, {along
+// z}
+fn box(p: Part, k: u32, corners: uvec4) -> Vertex {
+	let face = k/4
+	let angles = vec3(p.b.z, p.b.w, p.c.x)
+	let first = face*4
+	let a = corner(p, first, corners)
+	let b = corner(p, first+1, corners)
+	let c = corner(p, first+2, corners)
+	let d = corner(p, first+3, corners)
+	var normal = cross(c-a, d-b)
+	if !(dot(normal, normal)>1e-20) {
+		let side = select(1.0, -1.0, (face&1)!=0)
+		normal = vec3(0.0, 0.0, side)
+		if face<2 { normal = vec3(side, 0.0, 0.0) } else if face<4 { normal = vec3(0.0, side, 0.0) }
+	}
+	let own = k%4
+	return Vertex { place: p.a.xyz+turned(angles, corner(p, k, corners)), normal: unit(turned(angles, normal)), u: across(own), v: up(own) }
+}
+
+fn across(corner: u32) -> float { return select(0.0, 1.0, corner==1||corner==2) }
+fn up(corner: u32) -> float { return select(0.0, 1.0, corner>=2) }
+
+// A direction at a right angle to a.
+fn side_of(a: vec3) -> vec3 {
+	if abs(a.y)<0.99 { return unit(cross(vec3(0.0, 1.0, 0.0), a)) }
+	return unit(cross(vec3(1.0, 0.0, 0.0), a))
+}
+
+// {one end, x of the other}, {its y and z, both radii}
+fn tube(p: Part, k, sides: u32) -> Vertex {
+	let j = k%(sides+1)
+	let d = vec3(p.a.w, p.b.xy)-p.a.xyz
+	let l = length(d)
+	let axis = unit(d)
+	let beside = side_of(axis)
+	let angle = 6.2831853*float(j)/float(sides)
+	let out = beside*cos(angle)+cross(axis, beside)*sin(angle)
+	var slope = 0.0
+	if l>1e-12 { slope = (p.b.z-p.b.w)/l }
+	let normal = unit(out+axis*slope)
+	let u = float(j)/float(sides)
+	if k>sides { return Vertex { place: vec3(p.a.w, p.b.xy)+out*p.b.w, normal: normal, u: u, v: l } }
+	return Vertex { place: p.a.xyz+out*p.b.z, normal: normal, u: u, v: 0.0 }
+}
+
+// Three squares through one axis, each with two sides: {centre, x of the axis}, {its y and z, size, turn}
+fn card(p: Part, k: u32) -> Vertex {
+	let own = k%4
+	let axis = unit(vec3(p.a.w, p.b.xy))
+	let beside = side_of(axis)
+	let angle = p.b.w+1.0471976*float(k/8)
+	var way = beside*cos(angle)+cross(axis, beside)*sin(angle)
+	if k/4%2!=0 { way = -way }
+	let half = p.b.z*0.5
+	let x = select(-half, half, own==1||own==2)
+	let y = select(-half, half, own>=2)
+	return Vertex { place: p.a.xyz+way*x+axis*y, normal: unit(cross(way, axis)), u: across(own), v: up(own) }
+}
+
+@compute(64)
+fn make(@builtin(global_invocation_id) id: uvec3, parts, places, normals: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let at = i/params.info.w*4
+	let k = i%params.info.w
+	let p = Part { a: parts[at], b: parts[at+1], c: parts[at+2], d: parts[at+3] }
+	var v = Vertex { place: vec3(0.0), normal: vec3(0.0), u: 0.0, v: 0.0 }
+	if params.info.y==0 { v = box(p, k, params.corners) } else if params.info.y==1 { v = tube(p, k, params.info.z) } else { v = card(p, k) }
+	places[i] = vec4(v.place, v.u)
+	normals[i] = vec4(v.normal, v.v)
+}

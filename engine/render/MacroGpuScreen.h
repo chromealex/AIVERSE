@@ -4,6 +4,7 @@
 #include "MacroTileComposition.h"
 #include "MacroTileFeather.h"
 #include "RenderDeviceLifetime.h"
+#include "engine/compute/shaders/Kernel.h"
 #include <cstddef>
 #include <cstdint>
 
@@ -189,6 +190,8 @@ public:
     // destroy borrowed buffers. False requires retaining owner and retrying.
     bool shutdown(gfx::Device& dev);
 private:
+    bool make(gfx::Device& dev,RenderDeviceLifetime::Lease& lease,gfx::ComputeHandle& pipeline,
+              compute::Kernel (*kernel)(),const char* label);
     bool dispatchResolveParams(gfx::Device& dev,const GpuScreenResolveParams& params,
                                gfx::BufferHandle samples,gfx::BufferHandle pixels,
                                GpuScreenBudget& budget,GpuScreenResolveSubmission& out);

@@ -1,5 +1,6 @@
-#include <cstdint>
+// What is drawn is decided in engine/fledge/strata_frontier.fdg; here are the models and the buffers.
 #include "StrataPortableRender.h"
+#include "engine/fledge/Call.h"
 #include "MacroSurfaceRayStrataProof.h"
 
 #include <algorithm>
@@ -11,6 +12,7 @@
 #include <utility>
 
 namespace nemi::render::strata {
+using namespace fledge::detail;
 namespace {
 bool fail(std::string* error,const char* reason) {
     if(error)*error=reason;
@@ -20,6 +22,57 @@ bool fail(std::string* error,const char* reason) {
 // Multi-million triangle sources need ~100 MB; streaming budgets stay separate.
 constexpr size_t kMaxIndexBytes=256u*1024u*1024u;
 constexpr size_t kMaxSelectedPrimitives=65536;
+
+// The rows of a tree, as engine/fledge/strata_tree.fdg has them.
+struct Rows {
+    fl_arr_int nodes,roots,indices;
+    fl_arr_f32 numbers,boxes;
+    explicit Rows(const Asset& g):
+        nodes{reinterpret_cast<int32_t*>(const_cast<ClusterNode*>(g.nodes.data())),int64_t(g.nodes.size()*7)},
+        roots(view(g.roots)),indices(view(g.indices)),
+        numbers{reinterpret_cast<float*>(nodes.ptr),nodes.len},
+        boxes{reinterpret_cast<float*>(const_cast<ClusterBounds*>(g.bounds.data())),int64_t(g.bounds.size()*6)} {}
+};
+fl_arr_u8 marks(const std::vector<uint8_t>& list) { return {const_cast<uint8_t*>(list.data()),int64_t(list.size())}; }
+
+// The pictures of one primitive: each place of its mesh in each pass, and which clusters were replaced by finer ones there the last time.
+struct Looks {
+    std::vector<PortableLodHistory::Key> keys;
+    std::vector<StrataSight> sights;
+    std::vector<float> pixels;
+    std::vector<uint8_t> had,before;
+    fl_arr_StrataSight list() { return {sights.data(),int64_t(sights.size())}; }
+};
+Looks looksOf(const Model& source,const ModelAsset& asset,uint32_t primitive,const mat4& world,
+              const std::vector<PortablePassView>& passes,const PortableLodHistory* history,
+              uint64_t revision,float calm) {
+    Looks out;
+    const auto& entry=asset.primitives[primitive];
+    const size_t count=entry.geometry.nodes.size();
+    for(size_t node=0;node<source.nodes.size();++node){
+        if(source.nodes[node].mesh!=int(entry.mesh))continue;
+        for(size_t slot=0;slot<passes.size();++slot){
+            const auto& pass=passes[slot];
+            const mat4 clip=pass.viewProjection*world*source.bindWorld[node];
+            StrataSight sight{};
+            std::memcpy(&sight.clip,clip.m,sizeof sight.clip);
+            sight.width=float(pass.width);
+            sight.height=float(pass.height);
+            sight.zero=pass.clipDepthZeroToOne;
+            // Shadows and reflections draw the same primitives, so nothing is left out here; what no pass sees only stays coarse.
+            sight.calm=true;
+            out.sights.push_back(sight);
+            out.pixels.push_back(pass.errorThresholdPixels);
+            out.keys.push_back({primitive,uint32_t(node),uint32_t(slot)});
+            if(!(calm>0.f))continue;
+            const auto* previous=history->previous(&asset,revision,uint32_t(passes.size()),out.keys.back(),count);
+            out.had.push_back(previous!=nullptr);
+            out.before.resize(out.sights.size()*count);
+            if(previous)std::copy(previous->begin(),previous->end(),out.before.end()-ptrdiff_t(count));
+        }
+    }
+    return out;
+}
 
 bool safePrimitive(const Model& source,uint32_t mesh,uint32_t primitive,
                    uint32_t material){
@@ -122,36 +175,8 @@ void PortableSource::prepareSunVsmLeafProof(const Model& source,const ModelAsset
                 std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),
                 source.vertices,leaves)||leaves.size()>leafBudget)continue;
             leafBudget-=leaves.size();
-            bool parentSafe=true;
-            const auto& g=entry.geometry;
-            std::vector<uint32_t> allowed(source.indices.begin()+p.firstIndex,
-                source.indices.begin()+p.firstIndex+p.indexCount);
-            std::sort(allowed.begin(),allowed.end());
-            allowed.erase(std::unique(allowed.begin(),allowed.end()),allowed.end());
-            for(size_t n=0;n<g.nodes.size()&&parentSafe;++n){
-                const auto& node=g.nodes[n];
-                if(!node.childCount)continue;
-                if(!node.indexCount||node.indexCount%3||node.indexCount>parentBudget||
-                   node.firstIndex>g.indices.size()||node.indexCount>g.indices.size()-node.firstIndex){
-                    parentSafe=false;break;
-                }
-                parentBudget-=node.indexCount;
-                const auto& b=g.bounds[n];
-                const SunVsmWorldBounds box{{b.min[0],b.min[1],b.min[2]},
-                                            {b.max[0],b.max[1],b.max[2]}};
-                if(!box.valid()){parentSafe=false;break;}
-                for(size_t k=node.firstIndex;k<size_t(node.firstIndex)+node.indexCount;++k){
-                    const auto idx=g.indices[k];
-                    if(idx>=source.vertices.size()||!std::binary_search(allowed.begin(),allowed.end(),idx)){
-                        parentSafe=false;break;
-                    }
-                    const auto v=source.vertices[idx].pos;
-                    if(!sunVsmFinitePoint(v)||v.x<box.lo.x||v.x>box.hi.x||
-                       v.y<box.lo.y||v.y>box.hi.y||v.z<box.lo.z||v.z>box.hi.z){
-                        parentSafe=false;break;
-                    }
-                }
-            }
+            const bool parentSafe=sunVsmStrataParentsFit(entry.geometry,
+                std::span<const uint32_t>(source.indices).subspan(p.firstIndex,p.indexCount),source.vertices,parentBudget);
             if(parentSafe)++coarsePrimitives;
             sunVsmLeafProofs_.emplace(std::pair{entry.mesh,entry.primitive},
                 std::make_shared<const std::vector<SunVsmStrataLeaf>>(std::move(leaves)));
@@ -344,36 +369,16 @@ std::span<const uint32_t> PortableSource::preparedCpuIndices(
 }
 
 void CompressedIndexStore::build(const std::vector<uint32_t>& indices) {
-    clear();
+    const ThreadMemory memory;
+    packed_=copied(nemi_fdg_indices_pack(view(indices)));
     size_=indices.size();
-    blocks_.reserve((indices.size()+kBlock-1)/kBlock);
-    for(size_t at=0;at<indices.size();at+=kBlock){
-        const size_t end=std::min(indices.size(),at+kBlock);
-        uint32_t lo=UINT32_MAX,hi=0;
-        for(size_t k=at;k<end;++k){lo=std::min(lo,indices[k]);hi=std::max(hi,indices[k]);}
-        Block b;
-        b.base=lo;
-        b.wide=hi-lo>0xffffu;
-        b.offset=uint32_t(b.wide?wide_.size():narrow_.size());
-        for(size_t k=at;k<end;++k){
-            if(b.wide)wide_.push_back(indices[k]);
-            else narrow_.push_back(uint16_t(indices[k]-lo));
-        }
-        blocks_.push_back(b);
-    }
-    narrow_.shrink_to_fit();wide_.shrink_to_fit();
 }
 void CompressedIndexStore::gather(uint32_t first,uint32_t count,std::vector<uint32_t>& out) const {
-    size_t at=first;
-    const size_t end=std::min<size_t>(size_,size_t(first)+count);
-    while(at<end){
-        const Block& b=blocks_[at/kBlock];
-        const size_t blockEnd=std::min(end,(at/kBlock+1)*size_t(kBlock));
-        const size_t inBlock=at%kBlock;
-        if(b.wide)out.insert(out.end(),wide_.begin()+b.offset+inBlock,wide_.begin()+b.offset+inBlock+(blockEnd-at));
-        else for(size_t k=0;k<blockEnd-at;++k)out.push_back(b.base+narrow_[b.offset+inBlock+k]);
-        at=blockEnd;
-    }
+    if(first>=size_)return;
+    const size_t at=out.size();
+    count=uint32_t(std::min<size_t>(count,size_-first));
+    out.resize(at+count);
+    nemi_fdg_indices_unpack(view(packed_),int32_t(first),int32_t(count),view(out),int32_t(at));
 }
 
 bool PortableSource::stage(gfx::Device& dev,const Model& source,
@@ -448,45 +453,12 @@ bool PortableSource::stage(gfx::Device& dev,const Model& source,
             stagedIndices+entry.geometry.indices.size()>kMaxIndexBytes/sizeof(uint32_t)) ||
            stagedIndices+entry.geometry.indices.size()>uint32_t(-1))
             return fail(error,"portable Strata source index budget exceeded");
-        for(uint32_t idx:entry.geometry.indices)
-            if(idx>=sourceVertexCeiling)
-                return fail(error,"Strata index exceeds original vertex allocation");
-        // Whole-primitive coverage is essential: an importer/streamer that
-        // accidentally drops one leaf must never silently erase source
-        // triangles. The CPU vertex/index data can be gone after upload,
-        // but the immutable original Primitive::indexCount remains known.
-        const auto& g=entry.geometry;
-        uint64_t leafIndices=0;
-        for(size_t nodeId=0;nodeId<g.nodes.size();++nodeId){
-            const auto& n=g.nodes[nodeId];
-            const auto& b=g.bounds[nodeId];
-            if(!n.resident || n.materialGroup!=entry.material ||
-               n.firstIndex>g.indices.size() ||
-               n.indexCount>g.indices.size()-n.firstIndex)
-                return fail(error,"Strata primitive includes nonresident or foreign material clusters");
-            for(unsigned axis=0;axis<3;++axis)
-                if(!std::isfinite(b.min[axis]) ||
-                   !std::isfinite(b.max[axis]) ||
-                   b.min[axis]>b.max[axis])
-                    return fail(error,"nonfinite or inverted Strata cluster bounds");
-            if(!n.childCount){
-                leafIndices+=n.indexCount;
-                continue;
-            }
-            for(uint32_t k=0;k<n.childCount;++k){
-                const size_t childId=size_t(n.firstChild)+k;
-                const auto& child=g.nodes[childId];
-                const auto& cb=g.bounds[childId];
-                if(n.geometricError<child.geometricError)
-                    return fail(error,"nonconservative Strata parent LOD error");
-                for(unsigned axis=0;axis<3;++axis)
-                    if(b.min[axis]>cb.min[axis] ||
-                       b.max[axis]<cb.max[axis])
-                        return fail(error,"Strata parent bounds omit child geometry");
-            }
-        }
-        if(leafIndices!=source.meshes[entry.mesh].primitives[entry.primitive].indexCount)
-            return fail(error,"Strata leaf frontier does not cover full source primitive");
+        // Every triangle of the primitive must be in a leaf: a lost one would leave a hole in the picture.
+        const Rows rows(entry.geometry);
+        const ThreadMemory memory;
+        const std::string why=text(nemi_fdg_frontier_trouble(rows.nodes,rows.numbers,rows.roots,rows.boxes,rows.indices,
+            int64_t(sourceVertexCeiling),int32_t(entry.material),int32_t(source.meshes[entry.mesh].primitives[entry.primitive].indexCount)));
+        if(!why.empty())return fail(error,why.c_str());
         offsets.push_back(uint32_t(stagedIndices));
         stagedIndices+=entry.geometry.indices.size();
         if(!indexBudgetBytes)
@@ -648,39 +620,14 @@ bool PortableSource::collectResidencyDemands(
                     demands.push_back({uint32_t(i),n,3.f});
             continue;
         }
-        bool used=false;
-        for(size_t node=0;node<source_->nodes.size();++node) {
-            if(source_->nodes[node].mesh!=int(entry.mesh))continue;
-            used=true;
-            for(size_t passSlot=0;passSlot<passes.size();++passSlot) {
-                const auto& pass=passes[passSlot];
-                ViewConfig view{};
-                view.objectToClip=pass.viewProjection*instanceWorld*
-                                  source_->bindWorld[node];
-                view.width=pass.width;
-                view.height=pass.height;
-                view.clipDepthZeroToOne=pass.clipDepthZeroToOne;
-                view.errorThresholdPixels=pass.errorThresholdPixels;
-                if(hysteresisFraction>0.f){
-                    view.hysteresisFraction=hysteresisFraction;
-                    view.previousRefined=temporalHistory->previous(
-                        asset_,sourceGeometryRevision_,uint32_t(passes.size()),
-                        PortableLodHistory::Key{uint32_t(i),uint32_t(node),
-                                                 uint32_t(passSlot)},
-                        g.nodes.size());
-                }
-                view.frustumCull=false; // shadow/reflection keep coverage
-                view.coarsenOutsideFrustum=true;
-                view.trustedSource=true; // validated by stage()
-                view.maxSelectedNodes=uint32_t(kMaxSelectedPrimitives);
-                ViewPlan plan;
-                if(!planView(g,view,plan,nullptr) || plan.budgetExceeded)
-                    return false;
-                for(const auto& range:plan.ranges)
-                    demands.push_back({uint32_t(i),range.node,2.f});
-            }
-        }
-        if(!used)return false;
+        auto looks=looksOf(*source_,*asset_,uint32_t(i),instanceWorld,passes,temporalHistory,sourceGeometryRevision_,hysteresisFraction);
+        if(looks.sights.empty())return false;
+        const Rows rows(g);
+        const ThreadMemory memory;
+        const fl_arr_int wishes=nemi_fdg_frontier_wishes(rows.nodes,rows.numbers,rows.roots,rows.boxes,looks.list(),view(looks.pixels),
+            hysteresisFraction,marks(looks.had),marks(looks.before));
+        if(wishes.len<=0||wishes.ptr[0]<0)return false;
+        for(int64_t k=0;k<wishes.len;++k)demands.push_back({uint32_t(i),uint32_t(wishes.ptr[k]),2.f});
     }
     output.insert(output.end(),demands.begin(),demands.end());
     return true;
@@ -990,7 +937,6 @@ bool PortableSource::prepareModelImpl(
     using HistoryKey=PortableLodHistory::Key;
     std::vector<std::pair<HistoryKey,std::vector<uint8_t>>> historyUpdates;
     uint64_t selected=0;
-    size_t mergeEntry=SIZE_MAX;
     std::vector<SelectedCluster> debugPicks; // published only on success
     std::vector<SelectedCluster> capturePicks;
     size_t captureCount=0;
@@ -1014,204 +960,106 @@ bool PortableSource::prepareModelImpl(
     }
     if(!compacting && sidecarSkipped_)
         return reject("compacted-only Strata source needs a compact buffer");
-    auto meshRange=[&](size_t i,uint32_t n) {
-        if (i>=meshTables_.size() || !meshTables_[i].valid()) return gfx::MeshletRange{};
-        const auto span=asset_->primitives[i].meshGroups[n];
-        return gfx::MeshletRange{meshTables_[i],span.first,span.count};
-    };
-    auto extendMesh=[](gfx::MeshletRange& a,gfx::MeshletRange b) {
-        if (a.buffer.valid() && a.buffer==b.buffer && a.first+a.count==b.first) a.count+=b.count;
-        else a={}; // disjoint selection still uses the selected index stream
-    };
-    struct CompactRange { uint32_t first=0, count=0; gfx::MeshletRange groups{}; };
-    std::vector<std::vector<CompactRange>> compactRanges;
-    std::vector<std::pair<float3,float3>> compactBounds;
+    // The clusters of a primitive that become one draw, only when compacting.
+    struct CompactPart { std::vector<uint32_t> shown; Primitive drawn; };
+    std::vector<CompactPart> compactParts(compacting?asset_->primitives.size():0);
     uint64_t compactSignature=1469598103934665603ull;
-    if(compacting){
-        compactRanges.resize(asset_->primitives.size());
-        compactBounds.assign(asset_->primitives.size(),{float3{1e30f,1e30f,1e30f},float3{-1e30f,-1e30f,-1e30f}});
-    }
+    std::vector<uint8_t> refine,here,after;
+    std::vector<uint32_t> shown,spans,runs;
+    std::vector<ClusterBounds> boxes;
     for(size_t i=0;i<asset_->primitives.size();++i){
         const auto& entry=asset_->primitives[i];
         if(!safePrimitive(*source_,entry.mesh,entry.primitive,entry.material))
             return reject("live material or source became incompatible");
         const auto& g=entry.geometry;
-        std::vector<uint32_t> parent(g.nodes.size(),invalidNode);
-        for(uint32_t n=0;n<g.nodes.size();++n)
-            for(uint32_t ch=0;ch<g.nodes[n].childCount;++ch){
-                const uint32_t id=g.nodes[n].firstChild+ch;
-                if(id>=parent.size() || parent[id]!=invalidNode)
-                    return reject("malformed cluster parent topology");
-                parent[id]=n;
-            }
-        std::vector<uint8_t> refine(g.nodes.size(),0);
-        std::vector<uint8_t> gpuMask;
-        if(streaming_){
-            gpuMask.resize(g.nodes.size());
-            for(uint32_t n=0;n<g.nodes.size();++n)
-                gpuMask[n]=streaming_->resident(uint32_t(i),n) ? 1 : 0;
-        }
+        const Rows rows(g);
+        const ThreadMemory memory;
+        const size_t count=g.nodes.size();
+        refine.assign(count,0);
+        here.resize(streaming_?count:0);
+        for(uint32_t n=0;n<here.size();++n)here[n]=streaming_->resident(uint32_t(i),n);
         if(forceFinestForUnspecifiedPass){
             // Unknown future reflection/capture views use the original
             // finest resident meshlets. Never cull by the main camera alone.
-            for(uint32_t n=0;n<g.nodes.size();++n){
-                const auto& candidate=g.nodes[n];
-                bool allChildrenResident=candidate.childCount>0;
-                for(uint32_t k=0;k<candidate.childCount;++k)
-                    if(streaming_ && !gpuMask[candidate.firstChild+k])
-                        allChildrenResident=false;
-                if(allChildrenResident)refine[n]=1;
-            }
+            nemi_fdg_frontier_refine_all(rows.nodes,marks(here),marks(refine));
         }else{
-            bool wasUsed=false;
-            for(size_t n=0;n<source_->nodes.size();++n){
-                if(source_->nodes[n].mesh!=int(entry.mesh))continue;
-                wasUsed=true;
-                for(size_t passSlot=0;passSlot<passes.size();++passSlot){
-                    const auto& pass=passes[passSlot];
-                    ViewConfig view{};
-                    view.objectToClip=pass.viewProjection*instanceWorld*
-                                      source_->bindWorld[n];
-                    view.width=pass.width;
-                    view.height=pass.height;
-                    view.clipDepthZeroToOne=pass.clipDepthZeroToOne;
-                    view.errorThresholdPixels=pass.errorThresholdPixels;
-                    if(hysteresisFraction>0.f){
-                        view.hysteresisFraction=hysteresisFraction;
-                        view.previousRefined=temporalHistory->previous(
-                            asset_,sourceGeometryRevision_,
-                            uint32_t(passes.size()),
-                            HistoryKey{uint32_t(i),uint32_t(n),
-                                       uint32_t(passSlot)},
-                            g.nodes.size());
-                    }
-                    // The existing renderer independently culls the per-pass
-                    // model primitives. Never select only main-camera geometry.
-                    view.frustumCull=false;
-                    view.coarsenOutsideFrustum=true; // off-view clusters stay coarse
-                    view.trustedSource=true; // validated by stage()
-                    view.maxSelectedNodes=uint32_t(kMaxSelectedPrimitives);
-                    ViewPlan plan;
-                    if(!planView(g,view,plan,nullptr,
-                                 streaming_ ? &gpuMask : nullptr) ||
-                       plan.budgetExceeded)
-                        return reject("portable Strata CPU LOD plan failed");
-                    if(hysteresisFraction>0.f)
-                        historyUpdates.emplace_back(
-                            HistoryKey{uint32_t(i),uint32_t(n),
-                                       uint32_t(passSlot)},
-                            std::move(plan.refinedNodes));
-                    for(const auto& range:plan.ranges){
-                        uint32_t ancestor=parent[range.node];
-                        while(ancestor!=invalidNode){
-                            refine[ancestor]=1;
-                            ancestor=parent[ancestor];
-                        }
-                    }
-                }
-            }
-            if(!wasUsed)return reject("staged material mesh is unused by model nodes");
+            auto looks=looksOf(*source_,*asset_,uint32_t(i),instanceWorld,passes,temporalHistory,sourceGeometryRevision_,hysteresisFraction);
+            if(looks.sights.empty())return reject("staged material mesh is unused by model nodes");
+            const bool calm=hysteresisFraction>0.f;
+            after.resize(calm?count*looks.sights.size():0);
+            if(!nemi_fdg_frontier_refine(rows.nodes,rows.numbers,rows.roots,rows.boxes,looks.list(),view(looks.pixels),hysteresisFraction,
+                                         marks(here),marks(looks.had),marks(looks.before),marks(after),marks(refine)))
+                return reject("portable Strata CPU LOD plan failed");
+            if(calm)for(size_t k=0;k<looks.keys.size();++k)
+                historyUpdates.emplace_back(looks.keys[k],std::vector<uint8_t>(after.begin()+ptrdiff_t(k*count),after.begin()+ptrdiff_t((k+1)*count)));
         }
-        mergeEntry=SIZE_MAX; // never merge across source primitives
-        std::vector<uint32_t> pending(g.roots.rbegin(),g.roots.rend());
-        while(!pending.empty()){
-            const uint32_t n=pending.back();pending.pop_back();
-            const auto& node=g.nodes[n];
-            if(refine[n] && node.childCount){
-                bool childrenResident=true;
-                for(uint32_t child=0;child<node.childCount;++child)
-                    if(!g.nodes[node.firstChild+child].resident)
-                        childrenResident=false;
-                if(!childrenResident)
-                    return reject("no resident children for requested Strata LOD");
-                for(uint32_t child=node.childCount;child>0;--child)
-                    pending.push_back(node.firstChild+child-1);
-                continue;
-            }
-            if(!node.resident || node.materialGroup!=entry.material ||
-               selected>=kMaxSelectedPrimitives ||
-               uint64_t(primitiveOffsets_[i])+node.firstIndex+node.indexCount>
-                   uint64_t(indexCount_))
-                return reject("invalid portable Strata selected index frontier");
+        if(shown.size()<count)shown.resize(count);
+        const int32_t drawn=nemi_fdg_frontier_walk(rows.nodes,rows.roots,marks(refine),int32_t(entry.material),
+            int32_t(kMaxSelectedPrimitives-selected),primitiveOffsets_[i],indexCount_,view(shown));
+        if(drawn<0)return reject(drawn==-1?"no resident children for requested Strata LOD":"invalid portable Strata selected index frontier");
+        for(int32_t k=0;k<drawn;++k){
+            const uint32_t n=shown[size_t(k)],indices=g.nodes[n].indexCount;
+            if(captureOk&&indices>capture->limit_-captureCount)captureOk=false;
             if(captureOk){
-                if(node.indexCount>capture->limit_-captureCount)captureOk=false;
-                else{
-                    captureCount+=node.indexCount;
-                    capturePicks.push_back({uint32_t(i),n});
-                }
-            }
-            if(compacting){
-                const uint32_t first=primitiveOffsets_[i]+node.firstIndex;
-                auto& list=compactRanges[i];
-                if(!list.empty() && list.back().first+list.back().count==first) {
-                    list.back().count+=node.indexCount;
-                    extendMesh(list.back().groups,meshRange(i,n));
-                } else list.push_back({first,node.indexCount,meshRange(i,n)});
-                const auto& b=g.bounds[n];
-                auto& [lo,hi]=compactBounds[i];
-                lo={std::min(lo.x,b.min[0]),std::min(lo.y,b.min[1]),std::min(lo.z,b.min[2])};
-                hi={std::max(hi.x,b.max[0]),std::max(hi.y,b.max[1]),std::max(hi.z,b.max[2])};
-                compactSignature=(compactSignature^(uint64_t(i)<<32^n))*1099511628211ull;
-                if(!isolated&&debugCapture_)debugPicks.push_back({uint32_t(i),n});
-                ++selected;
-                continue;
-            }
-            Primitive prim=source_->meshes[entry.mesh].primitives[entry.primitive];
-            if(streaming_){
-                const auto gpu=streaming_->span(uint32_t(i),n);
-                if(!gpu.valid() || gpu.indexCount!=node.indexCount)
-                    return reject("selected Strata node has no GPU-resident index range");
-                prim.firstIndex=gpu.firstIndex;
-                if(meshPages_){
-                    const auto records=streaming_->vertexSpan(uint32_t(i),n);
-                    if(!records.valid())
-                        return reject("selected Strata node has no GPU-resident vertex page");
-                    prim.firstVertex=records.firstVertex;
-                    prim.vertexCount=records.vertexCount;
-                }
-            }else{
-                prim.firstIndex=primitiveOffsets_[i]+node.firstIndex;
-            }
-            prim.indexCount=node.indexCount;
-            prim.meshletRange=meshRange(i,n);
-            prim.shadowBatched=false;
-            const auto& bounds=g.bounds[n];
-            prim.boundsMin={bounds.min[0],bounds.min[1],bounds.min[2]};
-            prim.boundsMax={bounds.max[0],bounds.max[1],bounds.max[2]};
-            auto& out=alias.meshes[entry.mesh].primitives;
-            // Clusters of the same source primitive whose index ranges are
-            // adjacent draw as ONE primitive (one draw instead of many).
-            if(mergeAdjacent_ && mergeEntry==i && !out.empty() &&
-               out.back().firstIndex+out.back().indexCount==prim.firstIndex){
-                auto& last=out.back();
-                last.indexCount+=prim.indexCount;
-                if(meshPages_){
-                    // Conservative union of both pages' arena records.
-                    const uint64_t end=std::max(uint64_t(last.firstVertex)+last.vertexCount,
-                                                uint64_t(prim.firstVertex)+prim.vertexCount);
-                    last.firstVertex=std::min(last.firstVertex,prim.firstVertex);
-                    last.vertexCount=uint32_t(end-last.firstVertex);
-                }
-                extendMesh(last.meshletRange,prim.meshletRange);
-                last.boundsMin={std::min(last.boundsMin.x,prim.boundsMin.x),std::min(last.boundsMin.y,prim.boundsMin.y),std::min(last.boundsMin.z,prim.boundsMin.z)};
-                last.boundsMax={std::max(last.boundsMax.x,prim.boundsMax.x),std::max(last.boundsMax.y,prim.boundsMax.y),std::max(last.boundsMax.z,prim.boundsMax.z)};
-            }else{
-                if(macroAlias){
-                    const auto found=macroClusterPatches_.find({uint32_t(i),n});
-                    const auto patch=found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount?
-                        found->second:std::shared_ptr<const macro::SurfaceRayTrianglePatch>{};
-                    // Exact current selected span, even for an uncertified
-                    // simplified neighbour. Only the optional patch can
-                    // authorize a later paired history candidate.
-                    if(macroAlias->records_.size()>=128)macroAlias.reset();
-                    else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
-                        prim.indexCount,entry.material,uint32_t(i),n,patch});}catch(...){macroAlias.reset();}
-                }
-                out.push_back(std::move(prim));
-                mergeEntry=i;
+                captureCount+=indices;
+                capturePicks.push_back({uint32_t(i),n});
             }
             if(!isolated&&debugCapture_)debugPicks.push_back({uint32_t(i),n});
-            ++selected;
+        }
+        selected+=uint64_t(drawn);
+        spans.clear();
+        if(streaming_)for(int32_t k=0;k<drawn;++k){
+            const uint32_t n=shown[size_t(k)];
+            const auto gpu=streaming_->span(uint32_t(i),n);
+            if(!gpu.valid() || gpu.indexCount!=g.nodes[n].indexCount)
+                return reject("selected Strata node has no GPU-resident index range");
+            const auto records=meshPages_?streaming_->vertexSpan(uint32_t(i),n):VertexSpan{};
+            if(meshPages_&&!records.valid())
+                return reject("selected Strata node has no GPU-resident vertex page");
+            spans.insert(spans.end(),{gpu.firstIndex,records.firstVertex,records.vertexCount});
+        }
+        // Clusters whose index ranges are adjacent draw as ONE primitive (one draw instead of many), never across source primitives.
+        const auto table=i<meshTables_.size()?meshTables_[i]:gfx::BufferHandle{};
+        const fl_arr_int groups=table.valid()
+            ?fl_arr_int{reinterpret_cast<int32_t*>(const_cast<ModelPrimitiveAsset::Span*>(entry.meshGroups.data())),int64_t(entry.meshGroups.size()*2)}:fl_arr_int{};
+        runs.resize(size_t(drawn)*8);
+        boxes.resize(size_t(drawn));
+        const int32_t made=nemi_fdg_frontier_runs(rows.nodes,rows.boxes,view(shown),drawn,int32_t(primitiveOffsets_[i]),view(spans),groups,mergeAdjacent_,compacting,
+            view(runs),{reinterpret_cast<float*>(boxes.data()),int64_t(boxes.size()*6)});
+        if(compacting)compactSignature=nemi_fdg_frontier_signature(compactSignature,int32_t(i),view(shown),drawn);
+        auto& out=alias.meshes[entry.mesh].primitives;
+        for(int32_t k=0;k<made;++k){
+            const uint32_t* run=runs.data()+k*8;
+            const auto& box=boxes[size_t(k)];
+            Primitive prim=source_->meshes[entry.mesh].primitives[entry.primitive];
+            prim.firstIndex=run[0];
+            prim.indexCount=run[1];
+            // Clusters that are not next to each other in the table still use the selected index stream.
+            prim.meshletRange=run[5]?gfx::MeshletRange{table,run[4],run[5]}:gfx::MeshletRange{};
+            if(meshPages_){
+                prim.firstVertex=run[6];
+                prim.vertexCount=run[7];
+            }
+            prim.shadowBatched=false;
+            prim.boundsMin={box.min[0],box.min[1],box.min[2]};
+            prim.boundsMax={box.max[0],box.max[1],box.max[2]};
+            if(compacting){
+                compactParts[i]={{shown.begin(),shown.begin()+drawn},std::move(prim)};
+                break;
+            }
+            if(macroAlias){ // there is no merging with it: every run is one cluster
+                const uint32_t n=shown[run[2]];
+                const auto found=macroClusterPatches_.find({uint32_t(i),n});
+                const auto patch=found!=macroClusterPatches_.end()&&found->second->indexCount==prim.indexCount?
+                    found->second:std::shared_ptr<const macro::SurfaceRayTrianglePatch>{};
+                // Exact current selected span, even for an uncertified
+                // simplified neighbour. Only the optional patch can
+                // authorize a later paired history candidate.
+                if(macroAlias->records_.size()>=128)macroAlias.reset();
+                else try{macroAlias->records_.push_back({entry.mesh,uint32_t(out.size()),prim.firstIndex,
+                    prim.indexCount,entry.material,uint32_t(i),n,patch});}catch(...){macroAlias.reset();}
+            }
+            out.push_back(std::move(prim));
         }
     }
     if(!selected)return reject("no resident selected Strata clusters");
@@ -1225,6 +1073,12 @@ bool PortableSource::prepareModelImpl(
         // the old one is retired and destroyed some frames later. (Dynamic
         // buffers are versioned per frame and would need a rewrite every
         // frame: ~10 MB/frame for 20 dense objects, the main cost on phones.)
+        const auto gather=[&]{
+            for(size_t i=0;i<compactParts.size();++i)for(const uint32_t n:compactParts[i].shown){
+                const auto& node=asset_->primitives[i].geometry.nodes[n];
+                cpuIndices_.gather(primitiveOffsets_[i]+node.firstIndex,node.indexCount,out);
+            }
+        };
         ++compact->prepares;
         compact->collect(*device_);
         // In the explicit capture route compare actual gathered bytes, not
@@ -1234,8 +1088,7 @@ bool PortableSource::prepareModelImpl(
         bool sameSelection=compact->signature==compactSignature && compact->buffer.valid();
         if(exactCapture){
             out.clear();
-            for(const auto& ranges:compactRanges)
-                for(const auto& r:ranges)cpuIndices_.gather(r.first,r.count,out);
+            gather();
             if(out.size()!=captureCount)captureOk=false;
             sameSelection=compact->buffer.valid()&&compact->verifiedBuffer==compact->buffer&&
                           compact->verifiedCpuIndices==out;
@@ -1246,25 +1099,14 @@ bool PortableSource::prepareModelImpl(
             std::vector<uint32_t>().swap(compact->verifiedCpuIndices);
             compact->verifiedBuffer={};
         }
+        if(!sameSelection&&!exactCapture)gather();
         uint32_t cursor=0;
-        for(size_t i=0;i<compactRanges.size();++i){
-            if(compactRanges[i].empty())continue;
-            const auto& entry=asset_->primitives[i];
-            Primitive prim=source_->meshes[entry.mesh].primitives[entry.primitive];
-            uint32_t count=0;
-            for(const auto& r:compactRanges[i]){
-                if(!sameSelection&&!exactCapture)cpuIndices_.gather(r.first,r.count,out);
-                if (!count) prim.meshletRange=r.groups;
-                else extendMesh(prim.meshletRange,r.groups);
-                count+=r.count;
-            }
-            prim.firstIndex=cursor;
-            prim.indexCount=count;
-            prim.shadowBatched=false;
-            prim.boundsMin=compactBounds[i].first;
-            prim.boundsMax=compactBounds[i].second;
-            cursor+=count;
-            alias.meshes[entry.mesh].primitives.push_back(std::move(prim));
+        for(size_t i=0;i<compactParts.size();++i){
+            auto& part=compactParts[i];
+            if(part.shown.empty())continue;
+            part.drawn.firstIndex=cursor;
+            cursor+=part.drawn.indexCount;
+            alias.meshes[asset_->primitives[i].mesh].primitives.push_back(std::move(part.drawn));
         }
         if(!reuse){
             const size_t bytes=out.size()*sizeof(uint32_t);

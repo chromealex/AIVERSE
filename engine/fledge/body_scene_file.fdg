@@ -1,0 +1,514 @@
+// Scenes of rigid bodies as files (docs/physics.md): what engine/physics/World.cpp and Scene.cpp make bodies and joints from. Both read the same
+// file, `World` with the numbers of the simulation and its own words for what is wrong.
+// GPU-TWIN: exempt — text, once for each scene.
+// SIMD: exempt — text, once for each scene.
+use data_fields
+use game_data as data
+use game_rows as doc
+use json_tree as jt
+use real
+
+const STILL = 0 // how a body moves
+const MOVED = 1 // by what pushes it
+const LED = 2 // by the host
+
+const BOX = 0
+const BALL = 1
+const CAPSULE = 2
+const MESH = 3
+
+const MOST_CORNERS = 65536
+const MOST_FACES = 131072
+const MOST_JOINTS = 4096
+const FAR: f32 = 100000.0
+
+struct Body {
+	id, form: str // the shape as the file calls it
+	motion, shape: int
+	place, speed, spin, axis: [f32]
+	size, color: [f32]
+	angle, slows, turns_slower, density, friction, bounce, radius, half, mass, inertia: f32
+	sleeps, bullet, sensor, hits, pairs, sweeps: bool
+	user: long
+	group, policy, limit: int // `policy` as in MeshImpactLimit.h
+	points: [f32]
+	corners: [int]
+}
+
+struct Rules {
+	rate, steps, most: int
+	gravity: [f32]
+}
+
+// `strict` for World: numbers are read as those of the simulation, `fixed` tells which ones.
+struct Paper {
+	d: doc.Doc
+	strict, fixed: bool
+}
+
+fn _wrong(where, what: str) -> str = "physics: "+where+what
+
+fn _number(p: Paper, at: doc.At) -> f64! {
+	if !p.strict { return doc.number(p.d, at) }
+	if p.fixed { return real.float(data_fields.number_at(p.d, at, real.Fix { raw: 0 })?) }
+	return real.float(data_fields.number_at(p.d, at, real.Float { v: 0.0 })?)
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// As "%f" writes it.
+fn _six(x: f32) -> str {
+	let s = jt.places(f64(x), 6)
+	let dot = find(s, ".")
+	var out = dot<0 ? s+".000000" : s
+	if dot>=0 { for _ in len(s)-dot..7 { out += "0" } }
+	return out
+}
+
+fn _at(p: Paper, at: doc.At, name: str) -> doc.At = doc.value_of(p.d, at, name)
+
+fn _is(p: Paper, at: doc.At, kind: int) -> bool = doc.kind_of(p.d, at)==kind
+
+fn _num(p: Paper, of: doc.At, name: str, other, low, high: f32, where: str) -> f32! {
+	let at = _at(p, of, name)
+	if at.row<0 { return other }
+	if !_is(p, at, data.NUMBER) { fail(_wrong(where, name+(p.strict ? " must be numeric" : " must be a number"))) }
+	let x = _number(p, at)?
+	if !(_finite(x)&&x>=f64(low)&&x<=f64(high)) { fail(_wrong(where, name+" out of range"+(p.strict ? "" : " ["+_six(low)+", "+_six(high)+"]"))) }
+	return f32(x)
+}
+
+fn _three(p: Paper, at: doc.At, other: [f32], most: f32, where, name: str) -> [f32]! {
+	if _is(p, at, data.NOTHING) { return other }
+	let what = where+(p.strict ? "vector" : name)
+	let list = doc.list_of(p.d, at)
+	if !_is(p, at, data.LIST)||len(list)!=3 { fail("physics: "+what+(p.strict ? " requires three numbers" : " must be an array of three numbers")) }
+	let to: [f32] = [0.0, 0.0, 0.0]
+	for i in 0..3 {
+		if !_is(p, list[i], data.NUMBER) { fail("physics: "+what+" must be numeric") }
+		let x = _number(p, list[i])?
+		if !(_finite(x)&&abs(x)<=f64(most)) { fail("physics: "+what+" out of range") }
+		to[i] = f32(x)
+	}
+	return to
+}
+
+fn _need(p: Paper, ok: bool, where, what: str) -> bool! {
+	if !ok { fail(_wrong(where, what)) }
+	return true
+}
+
+fn rules(p: Paper) -> Rules! {
+	let at = doc.At { row: 0 }
+	_need(p, _is(p, at, data.OBJECT), "", "scene must be an object")?
+	let rate = _num(p, at, "tickRate", 60.0, 10.0, 240.0, "")?
+	let steps = _num(p, at, "substeps", 4.0, 1.0, 16.0, "")?
+	_need(p, rate==floor(rate)&&steps==floor(steps), "", "tickRate and substeps must be integers")?
+	let gravity = _three(p, _at(p, at, "gravity"), [0.0, -9.81, 0.0], 1000.0, "", "gravity")?
+	return Rules { rate: int(rate), steps: int(steps), most: p.strict ? 4096 : int(_num(p, at, "maxBodies", 16384.0, 1.0, 65535.0, "")?), gravity }
+}
+
+fn _flag(p: Paper, of: doc.At, name: str, other: bool) -> bool = doc.flag(p.d, _at(p, of, name), other)
+
+fn _word(p: Paper, of: doc.At, name, other: str) -> str = doc.word(p.d, _at(p, of, name), other)
+
+// Its place and how it moves, up to the shape.
+fn _body(p: Paper, j: doc.At, id: str, motion: int, where: str) -> Body! {
+	let far: f32 = p.strict ? 10000.0 : FAR
+	let b = Body {
+		id
+		form: _word(p, j, "shape", "box")
+		motion
+		shape: BOX
+		place: _three(p, _at(p, j, "position"), [0.0, 0.0, 0.0], far, where, "position")?
+		speed: _three(p, _at(p, j, "velocity"), [0.0, 0.0, 0.0], 500.0, where, "velocity")?
+		spin: _three(p, _at(p, j, "angularVelocity"), [0.0, 0.0, 0.0], 100.0, where, "angularVelocity")?
+		slows: _num(p, j, "linearDamping", 0.05, 0.0, 100.0, where)?
+		turns_slower: _num(p, j, "angularDamping", 0.05, 0.0, 100.0, where)?
+		sleeps: _flag(p, j, "sleep", true)
+		bullet: _flag(p, j, "bullet", false)
+		sensor: _flag(p, j, "sensor", false)
+		hits: _flag(p, j, "hitEvents", _at(p, j, "sound").row>=0)
+		axis: _three(p, _at(p, j, "axis"), [0.0, 1.0, 0.0], 1.0, where, "axis")?
+		angle: _num(p, j, "angle", 0.0, -100.0, 100.0, where)?
+		size: [1.0, 1.0, 1.0]
+		color: [0.45, 0.6, 0.8]
+		density: 1000.0
+		friction: 0.5
+		bounce: 0.0
+		radius: 0.5
+		half: 0.5
+		mass: 0.0
+		inertia: 0.0
+		pairs: false
+		sweeps: false
+		user: 0
+		group: 0
+		policy: 1
+		limit: USUAL_LIMIT
+		points: []
+		corners: []
+	}
+	let a = b.axis
+	let long: f32 = sqrt(a[0]*a[0]+a[1]*a[1]+a[2]*a[2])
+	_need(p, long>0.001, where, "rotation axis is zero")?
+	for k in 0..3 { a[k] = p.strict ? a[k]/long : a[k]*(1.0/long) }
+	if p.strict {
+		b.color = _three(p, _at(p, j, "color"), b.color, 1.0, where, "color")?
+		_need(p, b.color[0]>=0.0&&b.color[1]>=0.0&&b.color[2]>=0.0, "", "color must be in 0..1")?
+	}
+	b.density = _num(p, j, "density", 1000.0, 0.01, 100000.0, where)?
+	b.friction = _num(p, j, "friction", 0.5, 0.0, 2.0, where)?
+	b.bounce = _num(p, j, "restitution", 0.0, 0.0, 1.0, where)?
+	if p.strict {
+		let group = data_fields.whole_at(p.d, _at(p, j, "collisionGroup"), 0)?
+		_need(p, group>=-32767&&group<=32767, "", "collisionGroup out of range")?
+		b.group = int(group)
+	} else {
+		b.user = long(_num(p, j, "userData", 0.0, 0.0, 4294967000.0, where)?)
+	}
+	return b
+}
+
+fn _shape(p: Paper, j: doc.At, b: Body, where: str) -> bool! {
+	if b.form=="box" {
+		b.size = _three(p, _at(p, j, "size"), b.size, p.strict ? 1000.0 : 10000.0, where, "size")?
+		_need(p, b.size[0]>=0.02&&b.size[1]>=0.02&&b.size[2]>=0.02, where, p.strict ? "box size must be positive" : "box size must be at least 0.02")?
+	} else if b.form=="sphere" {
+		b.shape = BALL
+		b.radius = _num(p, j, "radius", 0.5, 0.01, 100.0, where)?
+	} else if b.form=="capsule" {
+		b.shape = CAPSULE
+		b.radius = _num(p, j, "radius", 0.4, 0.01, 100.0, where)?
+		b.half = _num(p, j, "halfHeight", 0.6, 0.01, 100.0, where)?
+	} else if b.form=="mesh"&&!p.strict {
+		b.shape = MESH
+		_mesh(p, j, b, where)?
+	} else {
+		fail(_wrong(where, p.strict ? "unsupported JSON shape "+b.form : "unsupported shape '"+b.form+"'"))
+	}
+	return true
+}
+
+fn _policies() -> [str] = ["", "hold", "stop", "continue"]
+
+// What happens after the last hit of a mesh in a tick; 0 for a word that is none of these.
+fn policy(name: str) -> int = max(0, find(["", "hold", "stop", "continue"], name))
+
+const USUAL_LIMIT = 16
+const MOST_LIMIT = 256
+
+// How many hits a mesh may have in a tick; 0 if `x` is no such number.
+fn limit(x: f64) -> int = x>=1.0&&x<=f64(MOST_LIMIT)&&x==floor(x) ? int(x) : 0
+
+fn _mesh(p: Paper, j: doc.At, b: Body, where: str) -> bool! {
+	b.pairs = _flag(p, j, "meshPairs", false)
+	b.sweeps = _flag(p, j, "meshCCD", false)
+	if _at(p, j, "meshImpactPolicy").row>=0 { b.policy = policy(_word(p, j, "meshImpactPolicy", "")) }
+	_need(p, b.policy!=0, where, "meshImpactPolicy must be hold, stop or continue")?
+	if _at(p, j, "meshImpactLimit").row>=0 { b.limit = limit(doc.number(p.d, _at(p, j, "meshImpactLimit"))) }
+	_need(p, b.limit!=0, where, "meshImpactLimit must be an integer from 1 to 256")?
+	if b.motion==MOVED {
+		_need(p, _at(p, j, "meshMass").row>=0&&_at(p, j, "meshInertia").row>=0, where, "mesh shape requires static motion or explicit meshMass and meshInertia")?
+		b.mass = _num(p, j, "meshMass", 0.0, 0.001, 1000000.0, where)?
+		b.inertia = _num(p, j, "meshInertia", 0.0, 0.001, 1000000.0, where)?
+	} else {
+		_need(p, b.motion==STILL, where, "kinematic triangle mesh unsupported")?
+	}
+	let points = doc.list_of(p.d, _at(p, j, "vertices"))
+	let corners = doc.list_of(p.d, _at(p, j, "indices"))
+	_need(p, len(points)>=3&&len(points)<=MOST_CORNERS, where, "vertices must be an array of 3.."+str(MOST_CORNERS)+" points")?
+	_need(p, len(corners)>=3&&len(corners)%3==0&&len(corners)<=3*MOST_FACES, where, "indices must hold 3 per triangle")?
+	for k in 0..len(points) {
+		for x in _three(p, points[k], [0.0, 0.0, 0.0], FAR, where, "vertices["+str(k)+"]")? { push(b.points, x) }
+	}
+	for k in 0..len(corners) {
+		_need(p, _is(p, corners[k], data.NUMBER), where, "indices must be integers")?
+		let x = doc.number(p.d, corners[k])
+		_need(p, x==floor(x)&&x>=0.0&&x<f64(len(points)), where, "index "+str(k)+" out of range")?
+		push(b.corners, int(x))
+	}
+	return true
+}
+
+// The bodies of a file. `known` are the names of those that are there already, `most` is how many a file may have. Only those that never move with `still`.
+fn bodies(p: Paper, known: [str], most: int, still: bool) -> [Body]! {
+	let top = doc.At { row: 0 }
+	_need(p, _is(p, top, data.OBJECT), "", "scene must be an object")?
+	let at = _at(p, top, "bodies")
+	let list = doc.list_of(p.d, at)
+	_need(p, (_is(p, at, data.LIST)||!p.strict&&_is(p, at, data.NOTHING))&&len(list)<=most, "", p.strict ? "bodies must be an array of at most 4096 objects" : "bodies must be an array of at most maxBodies objects")?
+	let ids: {str: bool} = {}
+	for id in known { ids[id] = true }
+	let out: [Body] = []
+	for i in 0..len(list) {
+		let j = list[i]
+		if !p.strict { _need(p, _is(p, j, data.OBJECT), "", "bodies["+str(i)+"] must be an object")? }
+		let id = _word(p, j, "id", "")
+		_need(p, id!=""&&!(p.strict&&has(ids, id)), "", p.strict ? "body ids must be nonempty and unique" : "bodies["+str(i)+"]: id must be a nonempty string")?
+		_need(p, !has(ids, id), "", "body '"+id+"': duplicate id")?
+		let where = p.strict ? "" : "body '"+id+"': "
+		let mode = _word(p, j, "motion", "dynamic")
+		let motion = find(["static", "dynamic", "kinematic"], mode)
+		_need(p, motion>=0, where, p.strict ? "unknown motion on "+id : "unknown motion '"+mode+"'")?
+		if still&&motion!=STILL { continue }
+		let b = _body(p, j, id, motion, where)?
+		_shape(p, j, b, where)?
+		ids[id] = true
+		push(out, b)
+	}
+	return out
+}
+
+// The bodies that each joint holds together, two names for each.
+fn held(p: Paper) -> [str]! {
+	let at = _at(p, doc.At { row: 0 }, "joints")
+	let list = doc.list_of(p.d, at)
+	_need(p, (_is(p, at, data.NOTHING)||_is(p, at, data.LIST))&&len(list)<=MOST_JOINTS, "", p.strict ? "invalid joints array" : "joints must be an array of at most 4096 objects")?
+	let out: [str] = []
+	for j in list {
+		push(out, _word(p, j, "a", ""))
+		push(out, _word(p, j, "b", ""))
+	}
+	return out
+}
+
+const DISTANCE = 0
+const HINGE = 1
+const SLIDER = 2
+const BALL_JOINT = 3
+const WELD = 4
+
+fn joint_names() -> [str] = ["distance", "hinge", "slider", "ball", "fixed"]
+
+// A joint as numbers: kind, then of either body the place (3) and the turn (4) of the joint on it, then the rest. A part that is not there is 0.
+const JOINT = 28
+const COLLIDES = 15
+const LIMITS = 16 // is there, low, high
+const MOTOR = 19 // is there, speed, force
+const SPRING = 22 // is there, hertz, damping, target
+const CONE = 26 // is there (with an angle)
+const LENGTH = 27 // of a distance; of a ball: twist is there, its limits are LIMITS
+
+const _POSE = 7
+
+fn _mul_add(a: vec3, s: f32, b: vec3) -> vec3 = vec3(a.x+s*b.x, a.y+s*b.y, a.z+s*b.z)
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _mul(a, b: vec4) -> vec4 {
+	let v = _mul_add(_mul_add(_cross(a.xyz, b.xyz), a.w, b.xyz), b.w, a.xyz)
+	return vec4(v.x, v.y, v.z, a.w*b.w-(a.x*b.x+a.y*b.y+a.z*b.z))
+}
+
+fn _back(q: vec4) -> vec4 = vec4(-q.x, -q.y, -q.z, q.w)
+
+fn _rotated(q: vec4, v: vec3) -> vec3 = _mul_add(v, 2.0, _cross(q.xyz, _mul_add(_cross(q.xyz, v), q.w, v)))
+
+fn _unrotated(q: vec4, v: vec3) -> vec3 = _mul_add(v, 2.0, _cross(q.xyz, _mul_add(_cross(q.xyz, v), -q.w, v)))
+
+value struct Pose {
+	turn: vec4
+	place: vec3
+}
+
+fn _pose(n: [f32], at: int) -> Pose = Pose { place: vec3(n[at], n[at+1], n[at+2]), turn: vec4(n[at+3], n[at+4], n[at+5], n[at+6]) }
+
+fn _out(p: Pose, v: vec3) -> vec3 = _rotated(p.turn, v)+p.place
+
+fn _in(p: Pose, v: vec3) -> vec3 = _unrotated(p.turn, v-p.place)
+
+fn _vec(v: [f32]) -> vec3 = vec3(v[0], v[1], v[2])
+
+// The turn from the axis that a joint has of its own to the one in the file.
+fn _towards(axis: vec3, slides: bool) -> vec4 {
+	let own = slides ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 0.0, 1.0)
+	let c = own.x*axis.x+own.y*axis.y+own.z*axis.z
+	if c<-0.999999 { return slides ? vec4(0.0, 0.0, 1.0, 0.0) : vec4(1.0, 0.0, 0.0, 0.0) } // half a turn
+	let v = _cross(own, axis)
+	let w: f32 = 1.0+c
+	let n: f32 = sqrt(v.x*v.x+v.y*v.y+v.z*v.z+w*w)
+	return vec4(v.x/n, v.y/n, v.z/n, w/n)
+}
+
+fn _put(to: [f32], at: int, p: Pose) {
+	to[at] = p.place.x
+	to[at+1] = p.place.y
+	to[at+2] = p.place.z
+	to[at+3] = p.turn.x
+	to[at+4] = p.turn.y
+	to[at+5] = p.turn.z
+	to[at+6] = p.turn.w
+}
+
+fn _pair(p: Paper, at: doc.At, to: [f32]) -> bool! {
+	let l = doc.list_of(p.d, at)
+	if !_is(p, at, data.LIST)||len(l)!=2||!_is(p, l[0], data.NUMBER)||!_is(p, l[1], data.NUMBER) { return false }
+	to[LIMITS] = 1.0
+	to[LIMITS+1] = f32(_number(p, l[0])?)
+	to[LIMITS+2] = f32(_number(p, l[1])?)
+	return true
+}
+
+fn _limits(p: Paper, j: doc.At, kind: str, most: f32, where: str, to: [f32]) -> bool! {
+	let at = _at(p, j, "limits")
+	if _is(p, at, data.NOTHING) { return true }
+	_need(p, _pair(p, at, to)?, where, kind+" limits need [min,max]")?
+	let low = to[LIMITS+1]
+	let high = to[LIMITS+2]
+	return _need(p, low>=-most&&high<=most&&low<high, where, kind+" limits out of range")
+}
+
+fn _drive(p: Paper, j: doc.At, force: str, usual, low, high: f32, where: str, to: [f32]) -> bool! {
+	let motor = _at(p, j, "motor")
+	if _is(p, motor, data.OBJECT) {
+		to[MOTOR] = 1.0
+		to[MOTOR+1] = _num(p, motor, "speed", 0.0, -1000.0, 1000.0, where)?
+		to[MOTOR+2] = _num(p, motor, force, usual, 0.0, 1.0e9, where)?
+	}
+	return _spring(p, j, low, high, where, to)
+}
+
+fn _spring(p: Paper, j: doc.At, low, high: f32, where: str, to: [f32]) -> bool! {
+	let spring = _at(p, j, "spring")
+	if _is(p, spring, data.OBJECT) {
+		to[SPRING] = 1.0
+		to[SPRING+1] = _num(p, spring, "hertz", 1.0, 0.0, 1000.0, where)?
+		to[SPRING+2] = _num(p, spring, "damping", 0.7, 0.0, 100.0, where)?
+		if high>low { to[SPRING+3] = _num(p, spring, "target", 0.0, low, high, where)? }
+	}
+	return true
+}
+
+fn _joint(p: Paper, j: doc.At, a, b: Pose, where: str) -> [f32]! {
+	let to: [f32] = array(JOINT, 0.0)
+	let name = _word(p, j, "kind", "distance")
+	let kind = find(joint_names(), name)
+	let none: [f32] = [0.0, 0.0, 0.0]
+	var on_a = _vec(_three(p, _at(p, j, "anchorA"), none, 10000.0, where, "anchorA")?)
+	var on_b = _vec(_three(p, _at(p, j, "anchorB"), none, 10000.0, where, "anchorB")?)
+	let pivot = _at(p, j, "pivot")
+	if pivot.row>=0 {
+		let world = _vec(_three(p, pivot, none, 10000.0, where, "pivot")?)
+		on_a = _in(a, world)
+		on_b = _in(b, world)
+	}
+	var turn_a = vec4(0.0, 0.0, 0.0, 1.0)
+	var turn_b = turn_a
+	let axis = _at(p, j, "axis")
+	if axis.row>=0 {
+		let v: [f32] = _three(p, axis, [0.0, 0.0, 1.0], 1000.0, where, "axis")?
+		let long: f32 = sqrt(v[0]*v[0]+v[1]*v[1]+v[2]*v[2])
+		_need(p, long>0.000001, where, "joint axis is zero")?
+		let turn = _towards(vec3(v[0]/long, v[1]/long, v[2]/long), kind==SLIDER)
+		turn_a = _mul(_back(a.turn), turn)
+		turn_b = _mul(_back(b.turn), turn)
+	}
+	// The value that the joint has now: its limits and targets are such values too.
+	let now: f32 = _num(p, j, "value", 0.0, -1000.0, 1000.0, where)?
+	if kind==HINGE&&now!=0.0 { turn_b = _mul(turn_b, vec4(0.0, 0.0, sin(now*0.5), cos(now*0.5))) }
+	if kind==SLIDER&&now!=0.0 {
+		let way = _rotated(_mul(a.turn, turn_a), vec3(1.0, 0.0, 0.0))
+		let w = _out(a, on_a)
+		on_a = _in(a, vec3(w.x-way.x*now, w.y-way.y*now, w.z-way.z*now))
+	}
+	for part in ["motor", "spring"] {
+		let at = _at(p, j, part)
+		_need(p, _is(p, at, data.NOTHING)||_is(p, at, data.OBJECT), where, part+" must be an object")?
+	}
+	_need(p, kind>=0, where, "unsupported joint "+name)?
+	to[0] = f32(kind)
+	if kind==DISTANCE {
+		turn_a = vec4(0.0, 0.0, 0.0, 1.0)
+		turn_b = turn_a
+		to[LENGTH] = _num(p, j, "length", 1.0, 0.01, 1000.0, where)?
+	} else {
+		to[COLLIDES] = _flag(p, j, "collide", false) ? 1.0 : 0.0
+	}
+	_put(to, 1, Pose { place: on_a, turn: turn_a })
+	_put(to, 1+_POSE, Pose { place: on_b, turn: turn_b })
+	if kind==HINGE {
+		_limits(p, j, name, 3.1416, where, to)?
+		_drive(p, j, "maxTorque", 10.0, -3.14, 3.14, where, to)?
+	} else if kind==SLIDER {
+		_limits(p, j, name, 10000.0, where, to)?
+		_drive(p, j, "maxForce", 100.0, -10000.0, 10000.0, where, to)?
+	} else if kind==BALL_JOINT {
+		if _at(p, j, "cone").row>=0 {
+			to[CONE] = 1.0
+			to[CONE+1] = _num(p, j, "cone", 1.0, 0.0, 3.14159, where)?
+		}
+		let twist = _at(p, j, "twist")
+		if twist.row>=0 {
+			_need(p, _pair(p, twist, to)?, where, "twist needs [min,max]")?
+			_need(p, to[LIMITS+1]>=-3.11&&to[LIMITS+2]<=3.11&&to[LIMITS+1]<to[LIMITS+2], where, "twist out of range")?
+		}
+		_spring(p, j, 0.0, 0.0, where, to)?
+	}
+	return to
+}
+
+// The joints of a file one after the other, JOINT numbers for each, as many as `poses` has: where both bodies of each are now.
+fn joints(p: Paper, poses: [f32]) -> [f32]! {
+	let out: [f32] = []
+	let list = doc.list_of(p.d, _at(p, doc.At { row: 0 }, "joints"))
+	let exact = Paper { d: p.d, strict: true, fixed: p.fixed } // numbers and words are those of World in both
+	for i in 0..min(len(list), len(poses)/(2*_POSE)) {
+		let where = p.strict ? "" : "joints["+str(i)+"]: "
+		for x in _joint(exact, list[i], _pose(poses, 2*_POSE*i), _pose(poses, 2*_POSE*i+_POSE), where)? { push(out, x) }
+	}
+	return out
+}
+
+// What a joint shows now: the angle of a hinge, how far a slider is, how long a distance is. `poses`: both bodies, then the joint on both.
+fn shown(kind: int, poses: [f32]) -> f32 {
+	let a = _pose(poses, 0)
+	let b = _pose(poses, _POSE)
+	let on_a = _pose(poses, 2*_POSE)
+	let on_b = _pose(poses, 3*_POSE)
+	if kind==HINGE {
+		let r = _mul(_back(_mul(a.turn, on_a.turn)), _mul(b.turn, on_b.turn))
+		let angle = 2.0*atan2(r.z, r.w)
+		return angle>3.1415927 ? angle-6.2831855 : angle<-3.1415927 ? angle+6.2831855 : angle
+	}
+	let d = _out(b, on_b.place)-_out(a, on_a.place)
+	if kind==SLIDER {
+		let way = _rotated(_mul(a.turn, on_a.turn), vec3(1.0, 0.0, 0.0))
+		return d.x*way.x+d.y*way.y+d.z*way.z
+	}
+	return kind==DISTANCE ? sqrt(d.x*d.x+d.y*d.y+d.z*d.z) : 0.0
+}
+
+fn _open(text: str, strict: bool) -> Paper = Paper { d: doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }, strict, fixed: true }
+
+fn _fault_of(text: str, strict: bool) -> str {
+	if let _ = bodies(_open(text, strict), [], 4096, false) { return "" } else e { return e }
+}
+
+fn _joined(a, b: [f32]) -> [f32] {
+	let out: [f32] = []
+	for x in a { push(out, x) }
+	for x in b { push(out, x) }
+	return out
+}
+
+test "bodies" {
+	let p = _open("{\"tickRate\":30,\"bodies\":[{\"id\":\"a\",\"shape\":\"mesh\",\"motion\":\"static\",\"vertices\":[[0,0,0],[1,0,0],[0,0,1]],\"indices\":[0,1,2]},{\"id\":\"b\",\"radius\":0.25,\"shape\":\"sphere\"}]}", false)
+	assert rules(p)?.rate==30
+	let list = bodies(p, [], 9, false)?
+	assert len(list)==2&&list[0].points[3]==1.0&&list[1].shape==BALL&&list[1].motion==MOVED&&list[1].radius==0.25
+	assert len(bodies(p, [], 9, true)?)==1
+	assert _fault_of("{\"bodies\":[{\"id\":\"a\",\"density\":0}]}", false)=="physics: body 'a': density out of range [0.010000, 100000.000000]"
+	assert _fault_of("{\"bodies\":[{\"id\":\"a\",\"density\":0}]}", true)=="physics: density out of range"
+	assert _fault_of("{\"bodies\":[{\"id\":\"a\"},{\"id\":\"a\"}]}", false)=="physics: body 'a': duplicate id"
+}
+
+test "joints" {
+	let p = _open("{\"joints\":[{\"a\":\"x\",\"b\":\"y\",\"kind\":\"hinge\",\"pivot\":[0,1,0],\"value\":0.5,\"limits\":[-1,1],\"spring\":{\"target\":0.25}},{\"length\":2}]}", false)
+	assert join(held(p)?, ",")=="x,y,,"
+	let still: [f32] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+	let two = _joined(still, still)
+	let j = joints(p, _joined(two, two))?
+	assert len(j)==2*JOINT&&j[0]==1.0&&j[2]==1.0&&j[LIMITS+2]==1.0&&j[SPRING+3]==0.25&&j[JOINT+LENGTH]==2.0
+	assert abs(shown(HINGE, _joined(two, j[1..15]))-0.5)<0.0001
+}

@@ -1,5 +1,5 @@
 // Planet detail grids in the editor core (docs/terrain.md "Detail surface", planets): create a body's detail
-// grid from the surface the view draws (same synthesis: GamePlanetDetail.cpp), sculpt it with 3D brushes that
+// grid from the surface the view draws (same synthesis: engine/fledge/view_planet.fdg), sculpt it with 3D brushes that
 // cross the face seams (duplicated seam samples written equal), keep the corners on it, and the MCP side
 // (terrain_detail / terrain_sculpt with body).
 #include <algorithm>
@@ -17,8 +17,6 @@ namespace nemi::editor {
 using render::float3;
 
 namespace {
-constexpr float kQuarterPi = 0.785398163f;
-
 Json visualTerrainOf(const Workspace& ws) {
     Json t = ws.project.rulesJson["terrain"].isObject() ? ws.project.rulesJson["terrain"] : Json::object();
     if (ws.project.manifest["terrain"].isObject()) for (auto& [k, v] : ws.project.manifest["terrain"].members()) t.set(k, v);
@@ -28,7 +26,7 @@ Json visualTerrainOf(const Workspace& ws) {
 // Sample directions of a detail grid (float, like the view: duplicates share the canonical one).
 struct SampleCache {
     std::vector<float3> dirs;
-    std::vector<int> canon;
+    std::vector<int32_t> canon;
 };
 const SampleCache& samplesOf(int N, int k) {
     static std::map<std::pair<int, int>, SampleCache> cache;
@@ -53,7 +51,7 @@ const SampleCache& samplesOf(int N, int k) {
 
 constexpr float kU = game::kPlanetDetailUnit;   // detail values per world unit (corners: 16)
 int16_t qd(float h) { return int16_t(std::clamp(std::lround(h * kU), -32768l, 32767l)); }
-int16_t detailToCorner(int16_t v) { return int16_t(std::clamp(std::lround(float(v) * 16.0f / kU), -32768l, 32767l)); }
+static_assert(kU == 256.0f);   // relief.fdg
 } // namespace
 
 game::PlanetBody planetBodyOf(const DocBody& b) {
@@ -117,28 +115,7 @@ void planetDetailFollowCorners(DocBody& b, const std::vector<int16_t>& oldCorner
     if (b.detailScale <= 0 || oldCorners.size() != b.corners.size()) return;
     const int N = b.faceSize, k = b.detailScale, M = N * k;
     if (b.detail.size() != size_t(6) * size_t(M + 1) * size_t(M + 1)) return;
-    for (int f = 0; f < 6; ++f)
-        for (int Y = 0; Y < N; ++Y)
-            for (int X = 0; X < N; ++X) {
-                float d[4];
-                bool any = false;
-                for (int q = 0; q < 4; ++q) {
-                    const size_t c = b.cornerIndex(f, X + (q & 1), Y + (q >> 1));
-                    d[q] = (float(b.corners[c]) - float(oldCorners[c])) * (kU / 16.0f);
-                    any |= d[q] != 0;
-                }
-                if (!any) continue;
-                // the cell's samples (its right / bottom edge belongs to the next cell unless at the face edge)
-                const int i1 = X == N - 1 ? k : k - 1, j1 = Y == N - 1 ? k : k - 1;
-                for (int jj = 0; jj <= j1; ++jj)
-                    for (int ii = 0; ii <= i1; ++ii) {
-                        const float fx = float(ii) / float(k), fy = float(jj) / float(k);
-                        const float dv = (d[0] * (1 - fx) + d[1] * fx) * (1 - fy) + (d[2] * (1 - fx) + d[3] * fx) * fy;
-                        int16_t& v = b.detail[b.detailIndex(f, X * k + ii, Y * k + jj)];
-                        v = int16_t(std::clamp(std::lround(float(v) + dv), -32768l, 32767l));
-                    }
-            }
-    // seam samples of different faces got the same bilinear delta (the corners along the edge are shared)
+    fledge::followCorners({N, k, b.detail, b.corners}, oldCorners);
 }
 
 int planetDetailSculpt(Workspace& ws, const std::string& id, Sculpt op, float3 dir, float radius, float strength, float hardness, uint32_t seed, std::string* err) {
@@ -147,104 +124,14 @@ int planetDetailSculpt(Workspace& ws, const std::string& id, Sculpt op, float3 d
     if (op == Sculpt::Erode || op == Sculpt::Stamp) { if (err) *err = "erode / stamp are not available on planets (raise, lower, smooth, flatten, noise, set)"; return -1; }
     ensurePlanetDetail(ws, *body, 4);
     if (body->detailScale <= 0) { if (err) *err = "body has no detail grid"; return -1; }
-    const int N = body->faceSize, k = body->detailScale, M = N * k;
-    const SampleCache& sc = samplesOf(N, k);
-    std::vector<int16_t>& v = body->detail;
-    const float cellAngle = 2.0f * kQuarterPi / float(N);
-    const float ang = std::max(radius, 0.5f / float(k)) * cellAngle, cosAng = std::cos(ang);
+    const SampleCache& sc = samplesOf(body->faceSize, body->detailScale);
+    static_assert(sizeof(float3) == 3 * sizeof(float));
     dir = render::normalize(dir);
-    const float soft = std::max(1e-3f, 1.0f - std::clamp(hardness, 0.0f, 0.95f));
-    std::vector<std::pair<int, float>> hit;
-    float target = 0, wsum = 0;
-    for (size_t s = 0; s < sc.dirs.size(); ++s) {
-        if (sc.canon[s] != int(s)) continue;
-        const float c = dot(sc.dirs[s], dir);
-        if (c < cosAng) continue;
-        const float a = std::acos(std::clamp(c, -1.0f, 1.0f));
-        float t = std::clamp((1 - a / ang) / soft, 0.0f, 1.0f);
-        t = t * t * (3 - 2 * t);
-        hit.push_back({int(s), t});
-        target += float(v[s]) * t; wsum += t;
-    }
-    if (hit.empty()) return 0;
-    target = wsum > 0 ? target / wsum : 0;
-    auto at = [&](int f, int i, int j) { return float(v[body->detailIndex(f, std::clamp(i, 0, M), std::clamp(j, 0, M))]); };
-    std::vector<std::pair<int, int16_t>> out;
-    out.reserve(hit.size());
-    const int S = (M + 1) * (M + 1);
-    for (auto [s, w] : hit) {
-        float h = float(v[size_t(s)]);
-        const float3 d = sc.dirs[size_t(s)];
-        switch (op) {
-            case Sculpt::Raise: h += strength * kU * w; break;
-            case Sculpt::Lower: h -= strength * kU * w; break;
-            case Sculpt::Noise: {
-                const float q = 977.0f * float(k);
-                const uint32_t hs = uint32_t(int(d.x * q) * 73856093 ^ int(d.y * q) * 19349663 ^ int(d.z * q) * 83492791) ^ (seed * 2246822519u);
-                h += strength * kU * w * (float((hs ^ (hs >> 13)) & 0xffff) / 65535.0f * 2.0f - 1.0f);
-                break;
-            }
-            case Sculpt::Set: h += (strength * kU - h) * w; break;
-            case Sculpt::Flatten: h += (target - h) * w * std::clamp(strength, 0.0f, 1.0f); break;
-            case Sculpt::Smooth: {
-                const int f = s / S, j = (s % S) / (M + 1), i = s % (M + 1);
-                float m = 0;
-                for (int dj = -1; dj <= 1; ++dj) for (int di = -1; di <= 1; ++di) m += at(f, i + di, j + dj);
-                h += (m / 9.0f - h) * w * std::clamp(strength, 0.0f, 1.0f);
-                break;
-            }
-            default: break;
-        }
-        out.push_back({s, int16_t(std::clamp(std::lround(h), -32768l, 32767l))});
-    }
-    std::vector<int32_t> nv(v.size(), INT32_MIN);
-    for (auto [s, h] : out) nv[size_t(s)] = h;
-    int changed = 0;
-    for (size_t s = 0; s < v.size(); ++s) { // every duplicate of a changed canonical sample (seams equal)
-        const int32_t h = nv[size_t(sc.canon[s])];
-        if (h == INT32_MIN || v[s] == int16_t(h)) continue;
-        v[s] = int16_t(h);
-        ++changed;
-    }
-    // the corners (simulation surface) stay on the detail
-    for (int f = 0; f < 6; ++f)
-        for (int J = 0; J <= N; ++J)
-            for (int I = 0; I <= N; ++I) body->corners[body->cornerIndex(f, I, J)] = detailToCorner(v[body->detailIndex(f, I * k, J * k)]);
-    ws.map.touched();
-    return changed;
-}
-
-// terrain_detail with `body`
-Json planetDetailOp(Workspace& ws, const Json& p) {
-    std::string err;
-    DocBody* b = planetBody(ws.map, p.getStr("body"), &err);
-    if (!b) throw std::runtime_error(err);
-    const std::string a = p.getStr("action", "info");
-    Json r = Json::object();
-    if (a == "create") {
-        ws.map.beginEdit();
-        b->detail.clear(); b->detailScale = 0;
-        ensurePlanetDetail(ws, *b, int(p.getInt("scale", 4)));
-        ws.map.touched();
-        ws.note({Change::Map, 0, 0, -1, -1, -1, "Планета " + b->id + ": детальный рельеф"});
-        r.set("summary", Json::string("Планета " + b->id + ": детальный рельеф x" + std::to_string(b->detailScale)));
-    } else if (a == "remove") {
-        ws.map.beginEdit();
-        b->detail.clear(); b->detailScale = 0; b->detailFile.clear();
-        ws.map.touched();
-        ws.note({Change::Map, 0, 0, -1, -1, -1, "Планета " + b->id + ": детальный рельеф удалён"});
-        r.set("summary", Json::string("Планета " + b->id + ": детальный рельеф удалён"));
-    } else if (a != "info") throw std::runtime_error("action must be info, create or remove");
-    r.set("ok", Json::fromBool(true));
-    r.set("body", Json::string(b->id));
-    r.set("scale", Json::number(int64_t(b->detailScale)));
-    if (b->detailScale > 0 && !b->detail.empty()) {
-        const auto [mn, mx] = std::minmax_element(b->detail.begin(), b->detail.end());
-        r.set("samples", Json::number(int64_t(b->detail.size())));
-        r.set("min", Json::number(double(*mn) / kU, 2)); r.set("max", Json::number(double(*mx) / kU, 2));
-    }
-    if (!r.has("summary")) r.set("summary", Json::string(b->detailScale > 0 ? "Детальный рельеф x" + std::to_string(b->detailScale) : "Нет детального рельефа (вид синтезирует при style smooth)"));
-    return r;
+    const int changed = fledge::sculptGlobe({body->faceSize, body->detailScale, body->detail, body->corners},
+                                            {&sc.dirs.data()->x, 3 * sc.dirs.size()}, sc.canon, brushOf(op),
+                                            {dir.x, dir.y, dir.z, radius, strength, hardness, seed});
+    if (changed >= 0) ws.map.touched();
+    return std::max(changed, 0);
 }
 
 } // namespace nemi::editor

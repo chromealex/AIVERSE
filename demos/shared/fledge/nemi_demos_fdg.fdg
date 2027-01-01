@@ -1,0 +1,251 @@
+// What the small web demos have in Fledge. Every @export is a C function; the C++ of a demo calls it.
+// A picture comes as rows of solids.ROWS times four numbers, which demos/shared/ShapeView.h draws.
+use bench
+use chronos
+use composer
+use fold
+use forensics
+use glyph
+use hills
+use house
+use melting
+use meshes
+use nexus
+use oath
+use palimpsest
+use parallax
+use plants
+use plate
+use polaris
+use resonance
+use rooms
+use soft_ground
+use softlock
+use solids
+use stands
+use town
+use transmute
+use umbra
+use workshop
+use xr_room
+
+// Shapes of meshes.fdg: 0 a plate, 1 a ring with the radius `detail` of its tube, 2 a box with edges of the radius `detail`, 3 a flat ring
+fn _mesh(shape: int, size: vec3, detail: f32) -> meshes.Mesh { return shape==0 ? meshes.plate() : shape==1 ? meshes.ring(detail) : shape==3 ? meshes.hoop() : meshes.rounded(size, detail) }
+
+@export(nemi_demos_corners) fn corners(shape: int, x, y, z, detail: f32) -> [f32] { return _mesh(shape, vec3(x, y, z), detail).corners }
+@export(nemi_demos_indices) fn indices(shape: int, x, y, z, detail: f32) -> [int] { return _mesh(shape, vec3(x, y, z), detail).indices }
+@export(nemi_demos_slabs) fn slabs(radius: f32) -> [f32] { return meshes.slabs(radius) }
+
+// The ground around a scene, see hills.fdg
+@export(nemi_demos_ground) fn ground(radius, height, dirt: f32, plain: bool) -> [f32] {
+	return hills.corners(hills.Land { radius: radius, hills: height }, dirt, plain)
+}
+@export(nemi_demos_ground_indices) fn ground_indices() -> [int] { return hills.triangles() }
+@export(nemi_demos_ground_height) fn ground_height(radius, height, x, z: f32) -> f32 {
+	return hills.height(hills.Land { radius: radius, hills: height }, x, z)
+}
+@export(nemi_demos_tufts) fn tufts(radius: f32) -> [f32] { return hills.tufts(radius) }
+
+// `share`: how much of the walk is recorded. `running`: -1 to the left, 1 to the right
+@export(nemi_demos_lab_chronos) fn lab_chronos(time, player: f32, running: int, echo: bool, echo_at: f32, echo_running: int, unlocked: bool, share: f32) -> [vec4] {
+	let s = solids.none_yet()
+	chronos.picture(s, time, player, running, echo, echo_at, echo_running, unlocked, share)
+	return s.rows
+}
+
+// `arrival`: ticks left until the courier stands still again. `to_x`, `to_z`: where it looks
+@export(nemi_demos_lab_fold) fn lab_fold(seconds: f64, open, loaded, in_b, blocked: bool, arrival: int, to_x, to_z: f32) -> [vec4] {
+	let s = solids.none_yet()
+	fold.picture(s, seconds, open, loaded, in_b, blocked, arrival, to_x, to_z)
+	return s.rows
+}
+
+// Of each side, 0 testimony and 1 alibis: how many count (`known`), how many were asked. `speaker`: the side that speaks now, -1 none.
+// `weight` 0..1: strength of the case
+@export(nemi_demos_lab_forensics) fn lab_forensics(time, weight: f32, testimony, alibis, asked_testimony, asked_alibis, speaker: int) -> [vec4] {
+	let s = solids.none_yet()
+	forensics.picture(s, time, weight, testimony, alibis, asked_testimony, asked_alibis, speaker)
+	return s.rows
+}
+
+// Of the two signs: is it known. `selected`: the sign studied last, 1 or 2, `glow`: ticks left of its light. `motion` 0..27: doors on the move
+@export(nemi_demos_lab_glyph) fn lab_glyph(motion: f32, open, refused, first_known, second_known: bool, selected, glow: int) -> [vec4] {
+	let s = solids.none_yet()
+	glyph.picture(s, motion, open, refused, first_known, second_known, selected, glow)
+	return s.rows
+}
+
+// Of the target and of its partner: health and the last loss. `flash`: ticks left of the last hit
+@export(nemi_demos_lab_nexus) fn lab_nexus(t: f32, linked: bool, health, loss, other_health, other_loss, flash: int) -> [vec4] {
+	let s = solids.none_yet()
+	nexus.picture(s, t, linked, health, loss, other_health, other_loss, flash)
+	return s.rows
+}
+
+// `flight`: ticks left of the arrow, which is over the last 24 of 54 in the air. `burst`: ticks left of the broken oath
+@export(nemi_demos_lab_oath) fn lab_oath(time: f32, ward, equipped, stopped: bool, flight, burst: int) -> [vec4] {
+	let s = solids.none_yet()
+	oath.picture(s, time, ward, equipped, stopped, flight, burst)
+	return s.rows
+}
+
+// `top`: height of the deck now
+@export(nemi_demos_lab_palimpsest) fn lab_palimpsest(seconds: f64, intact: bool, top: f32) -> [vec4] {
+	let s = solids.none_yet()
+	palimpsest.picture(s, seconds, intact, top)
+	return s.rows
+}
+
+// `half`: half the size of the board, `at_y`: its height at `depth` metres from the eye
+@export(nemi_demos_lab_parallax) fn lab_parallax(ready: bool, half_x, half_y, half_z, at_y, depth: f32, kilos: int) -> [vec4] {
+	let s = solids.none_yet()
+	parallax.picture(s, ready, half_x, half_y, half_z, at_y, depth, kilos)
+	return s.rows
+}
+
+// `at`: place of the shuttle on the rail in metres. `newtons`: the pull, below zero to the left. `north`: is the pole of that coil the north one
+@export(nemi_demos_lab_polaris) fn lab_polaris(seconds: f64, at, pull: f32, strong, left_north, right_north: bool) -> [vec4] {
+	let s = solids.none_yet()
+	polaris.picture(s, seconds, at, pull, strong, left_north, right_north)
+	return s.rows
+}
+
+// `strength` 0..1 of the low and of the high fork, and does it sound. `slow`: the low note is played
+@export(nemi_demos_lab_resonance) fn lab_resonance(seconds: f64, joined, slow: bool, low: f32, low_sounds: bool, high: f32, high_sounds: bool) -> [vec4] {
+	let s = solids.none_yet()
+	resonance.picture(s, seconds, joined, slow, low, low_sounds, high, high_sounds)
+	return s.rows
+}
+
+// `plate`: x, y, z of the three corners that cast the shadow, `ground`: of their shadow
+@export(nemi_demos_lab_umbra) fn lab_umbra(time: f32, lamp_x, lamp_y, lamp_z: f32, plate_at, ground_at: [f32], x, z: f32, held, right: bool) -> [vec4] {
+	let s = solids.none_yet()
+	umbra.picture(s, time, vec3(lamp_x, lamp_y, lamp_z), plate_at, ground_at, x, z, held, right)
+	return s.rows
+}
+
+// `walls`: 1 for a wall, row by row. `trapped`: x and z of each cell where the player is locked in, `trail`: of each step of the hero, in cells
+@export(nemi_demos_softlock) fn softlock_picture(time: f32, now: softlock.DemosVault, walls, trapped: [int], trail: [f32]) -> [vec4] {
+	let s = solids.none_yet()
+	softlock.picture(s, time, now, walls, trapped, trail)
+	return s.rows
+}
+
+@export(nemi_demos_transmute) fn transmute_picture(time, swapped, pressed, lent, height, peak, left: f32) -> [vec4] {
+	let s = solids.none_yet()
+	transmute.picture(s, time, swapped, pressed, lent, height, peak, left)
+	return s.rows
+}
+
+// `tool`: 0 a flame, 1 frost, 2 none. `at`: where it points. `steam` 0..1
+@export(nemi_demos_melting) fn melting_picture(t: f32, tool: int, at_x, at_y, at_z: f32, lava: bool, steam: f32) -> [vec4] {
+	let s = solids.none_yet()
+	melting.picture(s, t, tool, vec3(at_x, at_y, at_z), lava, steam)
+	return s.rows
+}
+
+// `stones`: x, y, z of each. `crossing`: 0 nobody, 1 the walker, 2 the wheel at `x`, `z`, `carried` metres high
+@export(nemi_demos_soft_ground) fn soft_ground_picture(stones: [f32], crossing: int, x, z, carried: f32) -> [vec4] {
+	let s = solids.none_yet()
+	soft_ground.picture(s, stones, crossing, x, z, carried)
+	return s.rows
+}
+
+// `owners`: the server of each region, `up`: 1 for each server that runs, `people`: rows of numbers
+@export(nemi_demos_town) fn town_picture(owners, up: [int], tick: int, people: [f32]) -> [vec4] {
+	let s = solids.none_yet()
+	town.picture(s, owners, up, tick, people)
+	return s.rows
+}
+
+// `ripples`: x, y, z, age in seconds and strength of each. `z`, `half`: where the instrument stands and half its length
+@export(nemi_demos_workshop) fn workshop_picture(things, bars, ripples: [f32], z, half: f32) -> [vec4] {
+	let s = solids.none_yet()
+	workshop.picture(s, things, bars, ripples, z, half)
+	return s.rows
+}
+
+// The bench of the melting demo, see bench.fdg for the rows. `what`: 0 the stand, 1 the slope with lava, 2 the cells of the tower
+@export(nemi_demos_bench_shape) fn bench_shape(what: int) -> [int] { return what==0 ? bench.stand() : what==1 ? bench.lava() : bench.tower() }
+@export(nemi_demos_bench_cell) fn bench_cell(x, y, z: f32, wide, deep: int) -> vec3 { return bench.cell(vec3(x, y, z), wide, deep) }
+@export(nemi_demos_bench_hit) fn bench_hit(matter: [u8], wide, high, deep: int, x, y, z, dx, dy, dz: f32) -> vec4 {
+	return bench.hit(matter, wide, high, deep, vec3(x, y, z), vec3(dx, dy, dz))
+}
+@export(nemi_demos_bench_tally) fn bench_tally(matter: [u8], energies, warmth, middles: [int], stone: int) -> bench.DemosMelt {
+	return bench.tally(matter, energies, warmth, middles, stone)
+}
+
+// The house of the sound demo, see house.fdg for the rows. `who`: seven numbers of the listener.
+@export(nemi_demos_house_bank) fn house_bank() -> str { return house.bank() }
+@export(nemi_demos_house_materials) fn house_materials() -> str { return house.materials() }
+@export(nemi_demos_house_doors) fn house_doors() -> [f32] { return house.doors() }
+@export(nemi_demos_house_walls) fn house_walls(doors: [f32]) -> [f32] { return house.walls(doors) }
+@export(nemi_demos_house_places) fn house_places() -> [f32] { return house.places() }
+@export(nemi_demos_house_blocks) fn house_blocks(walls, doors: [f32], material: int, corner_x, corner_z, wide, deep: f32) -> [f32] {
+	return house.blocks(walls, doors, material, corner_x, corner_z, wide, deep)
+}
+@export(nemi_demos_house_door_at) fn house_door_at(doors: [f32], x, y, z, dx, dy, dz: f32) -> int {
+	return house.door_at(doors, vec3(x, y, z), vec3(dx, dy, dz))
+}
+@export(nemi_demos_house_walk) fn house_walk(who: [f32], x, z: f32) { house.walk_to(who, x, z) }
+@export(nemi_demos_house_step) fn house_step(who: [f32], seconds: f32, walls, doors, places, way: [f32]) {
+	house.step(who, seconds, walls, doors, places, way)
+}
+@export(nemi_demos_house_swing) fn house_swing(doors, beats: [f32], seconds: f32) { house.swing(doors, beats, seconds) }
+@export(nemi_demos_house_rings) fn house_rings(clock: [f64], seconds: f64) -> house.DemosRings { return house.rings(clock, seconds) }
+
+@export(nemi_demos_rooms) fn rooms_picture(time: f32, material: int, walls, doors: [f32], who: rooms.DemosListener, sources, ways: [f32], points: [int]) -> [vec4] {
+	let s = solids.none_yet()
+	rooms.picture(s, time, material, walls, doors, who, sources, ways, points)
+	return s.rows
+}
+
+// `bodies`: rows of numbers of the units of both fields, `names`: a line for each with its type and effects, `counts`: units on the first
+// field and shots over it. `effect`: what the mechanic does. `bursts`: of both fields
+@export(nemi_demos_composer) fn composer_picture(t, camera: f32, names: str, bodies, shots: [f32], counts: [int], effect: str, first, second: composer.DemosBurst) -> [vec4] {
+	let s = solids.none_yet()
+	composer.picture(s, t, camera, names, bodies, shots, counts, effect, first, second)
+	return s.rows
+}
+
+@export(nemi_demos_plate_stand) fn plate_stand(middle: f32) -> [vec4] {
+	let s = solids.none_yet()
+	stands.plate(s, middle)
+	return s.rows
+}
+
+@export(nemi_demos_plinths) fn plinths(gap, high: f32) -> [vec4] {
+	let s = solids.none_yet()
+	stands.plinths(s, gap, high)
+	return s.rows
+}
+
+// The plate of the sprite grid demo, see plate.fdg
+@export(nemi_demos_plate_painting) fn plate_painting() -> [u8] { return plate.painting() }
+@export(nemi_demos_plate_recipe) fn plate_recipe(columns: int, hits: [f32], strength, radius: int) -> str {
+	return plate.recipe(columns, hits, strength, radius)
+}
+@export(nemi_demos_plate_corners) fn plate_corners(columns: int, points: [f32], middle: f32) -> [f32] { return plate.corners(columns, points, middle) }
+@export(nemi_demos_plate_triangles) fn plate_triangles(columns, rows: int) -> [int] { return plate.triangles(columns, rows) }
+@export(nemi_demos_plate_lines) fn plate_lines(columns: int, points: [f32], middle: f32) -> [f32] { return plate.lines(columns, points, middle) }
+
+// Colours and places of plants, see plants.fdg
+@export(nemi_demos_leaf) fn leaf(name: str, season: int) -> vec4 { return plants.leaf(name, season) }
+@export(nemi_demos_season_ground) fn season_ground(season: int) -> [vec4] { return plants.season_ground(season) }
+@export(nemi_demos_wood) fn wood(count: int) -> [vec4] { return plants.wood(count) }
+@export(nemi_demos_plot_ground) fn plot_ground(moisture: f32, meadow: bool) -> [vec4] { return plants.plot_ground(moisture, meadow) }
+@export(nemi_demos_plant) fn plant(foliage: f32, meadow: bool) -> vec4 { return plants.plant(foliage, meadow) }
+@export(nemi_demos_clump) fn clump(size: f32) -> [vec4] { return plants.clump(size) }
+@export(nemi_demos_tussock) fn tussock(paint: [int]) -> [vec4] { return plants.tussock(paint) }
+@export(nemi_demos_sign) fn sign(size, time: f32, meadow: bool) -> vec3 { return plants.sign(size, time, meadow) }
+@export(nemi_demos_compared) fn compared(rows: [long]) -> [int] { return plants.compared(rows) }
+
+// The room of the XR demo, see xr_room.fdg
+@export(nemi_demos_xr_ray) fn xr_ray(ax, ay, az, bx, by, bz: f32) -> xr_room.DemosXrHit { return xr_room.ray(vec3(ax, ay, az), vec3(bx, by, bz)) }
+@export(nemi_demos_xr_hands) fn xr_hands(step, info_x, info_y, info_z, menu_x, menu_y, menu_z: f32) -> [vec4] {
+	return xr_room.hands(step, vec3(info_x, info_y, info_z), vec3(menu_x, menu_y, menu_z))
+}
+@export(nemi_demos_xr_brightness) fn xr_brightness(width, height: int) -> [u8] { return xr_room.brightness(width, height) }
+@export(nemi_demos_xr_tones) fn xr_tones(width, height: int) -> [u8] { return xr_room.tones(width, height) }
+@export(nemi_demos_xr_distances) fn xr_distances(width, height: int) -> [f32] { return xr_room.distances(width, height) }
+@export(nemi_demos_xr_panel) fn xr_panel(second: bool) -> str { return second ? xr_room.info() : xr_room.menu() }

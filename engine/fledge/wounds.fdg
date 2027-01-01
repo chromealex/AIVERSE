@@ -1,0 +1,412 @@
+// Wounds and illnesses of bodies (engine/mechanics/WoundsDisease.h): bleeding, pain, healing, infection, treatment, illnesses that wait,
+// break out, pass on to others and leave a body immune. Whole numbers only.
+//
+// Chances come from the seed, the tick, the body and what may happen, so the order of the bodies does not matter.
+
+// A kind of wound. Chances are in millionths, blood in thousandths.
+const W_ID = 0
+const W_BLEEDS = 1 // for each tick and 100 of severity
+const W_HURTS = 2 // for each 1 of severity
+const W_HEALS = 3 // ticks for each 1 of severity, 0 for never
+const W_STOPS = 4 // the bits of treatment that stop the blood
+const W_NEEDS = 5 // those that it needs to heal
+const W_CATCHES = 6 // the chance of an infection in a tick
+const W_GUARDS = 7 // the bits that keep it from that
+const W_ILLNESS = 8 // which an infection starts, 0 for none
+const KIND = 9
+
+// An illness.
+const D_ID = 0
+const D_WAITS = 1
+const D_LASTS = 2
+const D_IMMUNE = 3
+const D_PASSES = 4
+const D_BLEEDS = 5
+const D_SLOWS = 6
+const D_HURTS = 7
+const D_CURE = 8
+const ILLNESS = 9
+
+struct Rules {
+	kinds, illnesses: [long] // rising by id
+	seed: long
+}
+
+// Rows of a body: wounds (id, kind, part, severity, treated, since, 1 for bleeding, 1 for infected), illnesses (id, phase, since) and what it
+// is immune to (id, until), each rising by id.
+const H_ID = 0
+const H_KIND = 1
+const H_SEVERITY = 3
+const H_TREATED = 4
+const H_SINCE = 5
+const H_BLEEDS = 6
+const H_INFECTED = 7
+const WOUND = 8
+const CASE = 3
+const REST = 2
+
+struct Body {
+	id, blood, next: long
+	dead: bool
+	wounds, ills, immune: [long]
+}
+
+// What a body takes in a row before its lists: id, blood, id of the next wound, 1 for dead, how many wounds, illnesses, immunities.
+const HEAD = 7
+
+const WOUNDED = 0
+const HEALED = 1
+const INFECTED = 2
+const CAUGHT = 3
+const FELL_ILL = 4
+const RECOVERED = 5
+const CURED = 6
+const DIED = 7
+
+const LATEST = 4294967295
+const MILLION = 1000000
+
+// Where an id is in rows of `step` numbers that rise by their first, or where it would go: -1-place.
+fn _place(rows: [long], step: int, id: long) -> int {
+	if id>0&&id<=len(rows)/step&&rows[step*int(id-1)]==id { return step*int(id-1) } // ids that count from 1
+	var low = 0
+	var high = len(rows)/step
+	while low<high {
+		let middle = (low+high)/2
+		if rows[step*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return step*low<len(rows)&&rows[step*low]==id ? step*low : -1-step*low
+}
+
+fn _drop(rows: [long], at, step: int) {
+	for i in at..len(rows)-step { rows[i] = rows[i+step] }
+	for _ in 0..step { pop(rows) }
+}
+
+fn _open(rows: [long], at, step: int) {
+	for _ in 0..step { push(rows, 0) }
+	var i = len(rows)-1
+	while i>=at+step {
+		rows[i] = rows[i-step]
+		i -= 1
+	}
+}
+
+fn sound(r: Rules) -> bool {
+	let k = r.kinds
+	let d = r.illnesses
+	for i in 0..len(k)/KIND {
+		let a = KIND*i
+		if k[a+W_ID]<=0||k[a+W_BLEEDS]<0||k[a+W_CATCHES]<0||k[a+W_CATCHES]>MILLION { return false }
+		if k[a+W_ILLNESS]!=0&&_place(d, ILLNESS, k[a+W_ILLNESS])<0 { return false }
+	}
+	for i in 0..len(d)/ILLNESS {
+		let a = ILLNESS*i
+		if d[a+D_ID]<=0||d[a+D_LASTS]==0||d[a+D_PASSES]<0||d[a+D_PASSES]>MILLION||d[a+D_SLOWS]<0||d[a+D_SLOWS]>1000 { return false }
+	}
+	return true
+}
+
+// FNV-1a over the lowest `bytes` bytes.
+fn _fed(from: u64, v: long, bytes: int) -> u64 {
+	var h = from
+	let word = unchecked(u64(v))
+	for i in 0..bytes { h = (h^(word>>8*i&255))*1099511628211 }
+	return h
+}
+
+fn happens(seed, tick, body, what, chance: long) -> bool {
+	if chance<=0 { return false }
+	let h = _fed(_fed(_fed(_fed(14695981039346656037, seed, 8), tick, 4), body, 8), what, 8)
+	return long(h%1000000)<chance
+}
+
+fn _tell(events: [long], kind: int, body, id: long) {
+	push(events, long(kind))
+	push(events, body)
+	push(events, id)
+}
+
+fn _catch(b: Body, id, tick: long, events: [long]) {
+	if b.dead { return }
+	let at = _place(b.ills, CASE, id)
+	if at>=0 { return }
+	let rest = _place(b.immune, REST, id)
+	if rest>=0&&tick<b.immune[rest+1] { return }
+	let to = -1-at
+	_open(b.ills, to, CASE)
+	b.ills[to] = id
+	b.ills[to+1] = 0
+	b.ills[to+2] = tick
+	_tell(events, CAUGHT, b.id, id)
+}
+
+fn _rests(b: Body, id, until: long) {
+	var at = _place(b.immune, REST, id)
+	if at<0 {
+		at = -1-at
+		_open(b.immune, at, REST)
+		b.immune[at] = id
+	}
+	b.immune[at+1] = until&LATEST
+}
+
+fn _read(row: [long]) -> [Body] {
+	let out: [Body] = []
+	var at = 0
+	while at<len(row) {
+		let wounds = at+HEAD
+		let ills = wounds+WOUND*int(row[at+4])
+		let immune = ills+CASE*int(row[at+5])
+		let end = immune+REST*int(row[at+6])
+		push(out, Body { id: row[at], blood: row[at+1], next: row[at+2], dead: row[at+3]!=0, wounds: row[wounds..ills], ills: row[ills..immune], immune: row[immune..end] })
+		at = end
+	}
+	return out
+}
+
+fn _whom(bodies: [Body], id: long) -> int {
+	var low = 0
+	var high = len(bodies)
+	while low<high {
+		let middle = (low+high)/2
+		if bodies[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(bodies)&&bodies[low].id==id ? low : -1-low
+}
+
+// The body with that id, a new one if there is none.
+fn _body(bodies: [Body], id: long) -> Body {
+	let at = _whom(bodies, id)
+	if at>=0 { return bodies[at] }
+	let b = Body { id, blood: 1000000, next: 1, dead: false, wounds: [], ills: [], immune: [] }
+	push(bodies, b)
+	var i = len(bodies)-1
+	while i>-1-at {
+		bodies[i] = bodies[i-1]
+		i -= 1
+	}
+	bodies[-1-at] = b
+	return b
+}
+
+fn _known(r: Rules, bodies: [Body]) -> bool {
+	for b in bodies {
+		for i in 0..len(b.wounds)/WOUND { if _place(r.kinds, KIND, b.wounds[WOUND*i+H_KIND])<0 { return false } }
+		for i in 0..len(b.ills)/CASE { if _place(r.illnesses, ILLNESS, b.ills[CASE*i])<0 { return false } }
+	}
+	return true
+}
+
+const NEW = 4 // body, kind, part, severity
+const HELP = 4 // body, wound or 0 for all, bits, the illness that it is to cure or 0
+const TOUCH = 2 // two bodies
+const TOLD = 6 // body, blood, pain, how much it slows, 1 for bleeding, 1 for dead
+
+fn _sound_input(r: Rules, bodies: [Body], fresh, helps, touches: [long]) -> bool {
+	if !sound(r)||len(fresh)/NEW>4096||len(helps)/HELP>4096||len(touches)/TOUCH>16384 { return false }
+	for i in 0..len(fresh)/NEW {
+		if fresh[NEW*i]<=0||_place(r.kinds, KIND, fresh[NEW*i+1])<0||fresh[NEW*i+3]<1||fresh[NEW*i+3]>1000 { return false }
+	}
+	for i in 0..len(helps)/HELP {
+		if _whom(bodies, helps[HELP*i])<0||helps[HELP*i+3]!=0&&_place(r.illnesses, ILLNESS, helps[HELP*i+3])<0 { return false }
+	}
+	for i in 0..len(touches)/TOUCH { if touches[TOUCH*i]<=0||touches[TOUCH*i+1]<=0||touches[TOUCH*i]==touches[TOUCH*i+1] { return false } }
+	return _known(r, bodies)
+}
+
+fn _help(r: Rules, b: Body, help: [long], at: int, tick: long, events: [long]) {
+	let bits = help[at+2]
+	for i in 0..len(b.wounds)/WOUND {
+		let w = WOUND*i
+		if help[at+1]!=0&&help[at+1]!=b.wounds[w] { continue }
+		b.wounds[w+H_TREATED] = b.wounds[w+H_TREATED]|bits
+		if b.wounds[w+H_TREATED]&r.kinds[_place(r.kinds, KIND, b.wounds[w+H_KIND])+W_STOPS]!=0 { b.wounds[w+H_BLEEDS] = 0 }
+	}
+	let id = help[at+3]
+	if id==0 { return }
+	let d = _place(r.illnesses, ILLNESS, id)
+	let ill = _place(b.ills, CASE, id)
+	let cure = r.illnesses[d+D_CURE]
+	if ill<0||cure==0||bits&cure!=cure { return }
+	_drop(b.ills, ill, CASE)
+	_rests(b, id, tick+r.illnesses[d+D_IMMUNE])
+	_tell(events, CURED, b.id, id)
+}
+
+// Who catches what from whom, decided from the bodies as the tick found them.
+fn _pass(r: Rules, bodies: [Body], touches: [long], tick: long, events: [long]) {
+	let who: [long] = [] // body and illness
+	for i in 0..2*(len(touches)/TOUCH) {
+		let from = touches[i^1]
+		let to = touches[i]
+		let place = _whom(bodies, from)
+		if place<0||bodies[place].dead { continue }
+		let ills = bodies[place].ills
+		for k in 0..len(ills)/CASE {
+			if ills[CASE*k+1]!=1 { continue }
+			let id = ills[CASE*k]
+			if !happens(r.seed, tick, to, unchecked(id*1000003+from), r.illnesses[_place(r.illnesses, ILLNESS, id)+D_PASSES]) { continue }
+			// in order, each once
+			var at = len(who)
+			while at>0&&(who[at-2]>to||who[at-2]==to&&who[at-1]>id) { at -= 2 }
+			if at>0&&who[at-2]==to&&who[at-1]==id { continue }
+			_open(who, at, 2)
+			who[at] = to
+			who[at+1] = id
+		}
+	}
+	for i in 0..len(who)/2 { _catch(_body(bodies, who[2*i]), who[2*i+1], tick, events) }
+}
+
+// One tick of a body; `told` gets its numbers at `at`.
+fn _live(r: Rules, b: Body, tick: long, events, told: [long], at: int) {
+	told[at] = b.id
+	if b.dead {
+		told[at+5] = 1
+		return
+	}
+	var pain: long = 0
+	var slow: long = 0
+	var healed = false
+	let w = b.wounds
+	for i in 0..len(w)/WOUND {
+		let a = WOUND*i
+		let k = _place(r.kinds, KIND, w[a+H_KIND])
+		if w[a+H_BLEEDS]!=0 {
+			b.blood -= r.kinds[k+W_BLEEDS]*w[a+H_SEVERITY]/100
+			told[at+4] = 1
+		}
+		pain += r.kinds[k+W_HURTS]*w[a+H_SEVERITY]
+		if w[a+H_INFECTED]==0&&w[a+H_TREATED]&r.kinds[k+W_GUARDS]==0&&happens(r.seed, tick, b.id, w[a], r.kinds[k+W_CATCHES]) {
+			w[a+H_INFECTED] = 1
+			_tell(events, INFECTED, b.id, w[a])
+			if r.kinds[k+W_ILLNESS]!=0 { _catch(b, r.kinds[k+W_ILLNESS], tick, events) }
+		}
+		let needs = r.kinds[k+W_NEEDS]
+		let every = r.kinds[k+W_HEALS]
+		if w[a+H_BLEEDS]!=0||w[a+H_TREATED]&needs!=needs||w[a+H_INFECTED]!=0||every==0||tick==w[a+H_SINCE] { continue }
+		if (tick-w[a+H_SINCE]&LATEST)%every==0 {
+			w[a+H_SEVERITY] -= 1
+			if w[a+H_SEVERITY]<=0 { healed = true }
+		}
+	}
+	if healed {
+		var stay = 0
+		for i in 0..len(w)/WOUND {
+			if w[WOUND*i+H_SEVERITY]<=0&&_done(r, w, WOUND*i, tick) {
+				_tell(events, HEALED, b.id, w[WOUND*i])
+				continue
+			}
+			for k in 0..WOUND { w[stay+k] = w[WOUND*i+k] }
+			stay += WOUND
+		}
+		while len(w)>stay { pop(w) }
+	}
+	let ills = b.ills
+	let well: [long] = []
+	var stay = 0
+	for i in 0..len(ills)/CASE {
+		let a = CASE*i
+		let d = _place(r.illnesses, ILLNESS, ills[a])
+		if ills[a+1]==0&&(tick-ills[a+2]&LATEST)>=r.illnesses[d+D_WAITS] {
+			ills[a+1] = 1
+			ills[a+2] = tick
+			_tell(events, FELL_ILL, b.id, ills[a])
+		}
+		if ills[a+1]==1 {
+			b.blood -= r.illnesses[d+D_BLEEDS]
+			slow += r.illnesses[d+D_SLOWS]
+			pain += r.illnesses[d+D_HURTS]
+			if (tick-ills[a+2]&LATEST)>=r.illnesses[d+D_LASTS] {
+				_rests(b, ills[a], tick+r.illnesses[d+D_IMMUNE])
+				push(well, ills[a])
+				continue
+			}
+		}
+		for k in 0..CASE { ills[stay+k] = ills[a+k] }
+		stay += CASE
+	}
+	while len(ills)>stay { pop(ills) }
+	for id in well { _tell(events, RECOVERED, b.id, id) }
+	var kept = 0
+	for i in 0..len(b.immune)/REST {
+		if b.immune[REST*i+1]<=tick { continue }
+		b.immune[kept] = b.immune[REST*i]
+		b.immune[kept+1] = b.immune[REST*i+1]
+		kept += REST
+	}
+	while len(b.immune)>kept { pop(b.immune) }
+	pain = min(pain, 1000)
+	if b.blood<=0 {
+		b.blood = 0
+		b.dead = true
+		told[at+5] = 1
+		_tell(events, DIED, b.id, 0)
+	}
+	told[at+1] = b.blood
+	told[at+2] = pain
+	told[at+3] = min(1000, slow+pain/2)
+}
+
+// Whether a wound healed in this tick: one that came without severity from a broken save stays.
+fn _done(r: Rules, w: [long], a: int, tick: long) -> bool {
+	let k = _place(r.kinds, KIND, w[a+H_KIND])
+	let needs = r.kinds[k+W_NEEDS]
+	let every = r.kinds[k+W_HEALS]
+	return w[a+H_BLEEDS]==0&&w[a+H_TREATED]&needs==needs&&w[a+H_INFECTED]==0&&every!=0&&tick!=w[a+H_SINCE]&&(tick-w[a+H_SINCE]&LATEST)%every==0
+}
+
+// One tick. Gives how many bodies and events there are, TOLD numbers for each body, the events (kind, body, id) and the bodies as they are
+// then. Nothing if something is not sound.
+fn step(r: Rules, state: [long], tick: long, fresh, helps, touches: [long]) -> [long] {
+	let bodies = _read(state)
+	if !_sound_input(r, bodies, fresh, helps, touches) { return [] }
+	let events: [long] = []
+	for i in 0..len(fresh)/NEW {
+		let b = _body(bodies, fresh[NEW*i])
+		if b.dead { continue }
+		let bleeds: long = r.kinds[_place(r.kinds, KIND, fresh[NEW*i+1])+W_BLEEDS]>0 ? 1 : 0
+		let w: [long] = [b.next, fresh[NEW*i+1], fresh[NEW*i+2], fresh[NEW*i+3], 0, tick, bleeds, 0]
+		for v in w { push(b.wounds, v) }
+		_tell(events, WOUNDED, b.id, b.next)
+		b.next += 1
+	}
+	for i in 0..len(helps)/HELP { _help(r, bodies[_whom(bodies, helps[HELP*i])], helps, HELP*i, tick, events) }
+	_pass(r, bodies, touches, tick, events)
+	let told = array(TOLD*len(bodies), long(0))
+	for i in 0..len(bodies) { _live(r, bodies[i], tick, events, told, TOLD*i) }
+	var size = 2+len(told)+len(events)
+	for b in bodies { size += HEAD+len(b.wounds)+len(b.ills)+len(b.immune) }
+	let out = array(size, long(0))
+	out[0] = len(bodies)
+	out[1] = len(events)/3
+	var at = _copy(out, _copy(out, 2, told), events)
+	for b in bodies {
+		out[at] = b.id
+		out[at+1] = b.blood
+		out[at+2] = b.next
+		out[at+3] = b.dead ? 1 : 0
+		out[at+4] = len(b.wounds)/WOUND
+		out[at+5] = len(b.ills)/CASE
+		out[at+6] = len(b.immune)/REST
+		at = _copy(out, _copy(out, _copy(out, at+HEAD, b.wounds), b.ills), b.immune)
+	}
+	return out
+}
+
+fn _copy(out: [long], at: int, from: [long]) -> int {
+	for i in 0..len(from) { out[at+i] = from[i] }
+	return at+len(from)
+}
+
+test "a cut bleeds, is bound and heals" {
+	let r = Rules { kinds: [1, 100, 1, 2, 1, 0, 0, 4, 0], illnesses: [], seed: 1 }
+	assert sound(r)
+	let one = step(r, [], 1, [5, 1, 0, 100], [], [])
+	assert one[0]==1&&one[1]==1&&one[3]==1000000-100&&one[6]==1
+	let body = one[2+TOLD+3..len(one)]
+	let two = step(r, body, 2, [], [5, 0, 1, 0], [])
+	assert two[6]==0&&two[3]==999900
+	assert len(step(r, [], 3, [5, 2, 0, 100], [], []))==0
+}

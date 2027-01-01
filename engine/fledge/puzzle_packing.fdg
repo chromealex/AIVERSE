@@ -1,0 +1,320 @@
+// Pieces of squares that have to fill a shape (engine/fledge/Puzzles.h).
+use puzzles
+
+value struct PuzzleCell {
+	x, y: int
+}
+
+value struct PuzzlePiece {
+	first, count: int // its cells, up to 64
+	turns, flips: int // 1: it may be turned, and turned over
+}
+
+// The top left corner of the piece in one of its forms.
+value struct PiecePlace {
+	piece, form: int
+	x, y: int
+}
+
+struct Level {
+	width, height: int
+	all_pieces: bool // every one has to be used
+	shape: [u8] // 1: a cell to fill
+	pieces: [PuzzlePiece] // up to 64, each used at most once
+	cells: [PuzzleCell] // of all pieces
+}
+
+value struct PackCount {
+	moves, last: long
+	solved: bool
+}
+
+const PLACE = 0
+const REMOVE = 1
+
+value struct PackAdvice {
+	place: PiecePlace
+	action: int // -1 for none
+}
+
+fn _turned(c: PuzzleCell, turns: int) -> PuzzleCell {
+	let x = turns>=4 ? -c.x : c.x // 4 to 7: turned over before
+	let t = turns&3
+	if t==1 { return PuzzleCell { x: -c.y, y: x } }
+	if t==2 { return PuzzleCell { x: -x, y: -c.y } }
+	return t==3 ? PuzzleCell { x: c.y, y: -x } : PuzzleCell { x, y: c.y }
+}
+
+// Adds all different ways to hold a piece to `list`, each with its cells row after row; gives how many there are.
+fn forms(cells: [PuzzleCell], piece: PuzzlePiece, list: [PuzzleCell]) -> int {
+	let n = piece.count
+	let start = len(list)
+	var many = 0
+	for t in 0..8 {
+		if t%4>0&&piece.turns==0||t>=4&&piece.flips==0 { continue }
+		var left = 2147483647
+		var top = 2147483647
+		for i in piece.first..piece.first+n {
+			let k = _turned(cells[i], t)
+			left = min(left, k.x)
+			top = min(top, k.y)
+		}
+		// row after row, at the end of the list
+		let from = len(list)
+		for i in piece.first..piece.first+n {
+			let k = _turned(cells[i], t)
+			let c = PuzzleCell { x: k.x-left, y: k.y-top }
+			push(list, c)
+			var at = len(list)-1
+			while at>from {
+				let q = list[at-1]
+				if q.y<c.y||q.y==c.y&&q.x<=c.x { break }
+				list[at] = q
+				at -= 1
+			}
+			list[at] = c
+		}
+		var known = false
+		for f in 0..many {
+			var same = true
+			for i in 0..n {
+				let a = list[start+f*n+i]
+				let b = list[from+i]
+				if a.x!=b.x||a.y!=b.y {
+					same = false
+					break
+				}
+			}
+			known = known||same
+		}
+		if known { for _ in 0..n { pop(list) } } else { many += 1 }
+	}
+	return many
+}
+
+fn valid(l: Level) -> bool {
+	if !puzzles.grid(l.width, l.height)||len(l.shape)!=l.width*l.height||len(l.pieces)<1||len(l.pieces)>64 { return false }
+	var size = 0
+	for s in l.shape {
+		if s>1 { return false }
+		size += s
+	}
+	var area = 0
+	let seen = array(puzzles.MAX_SIDE, long(0)) // for each row a bit for each cell of a piece
+	for i in 0..len(l.pieces) {
+		let p = l.pieces[i]
+		if p.count<1||p.count>64 { return false }
+		for k in p.first..p.first+p.count {
+			let c = l.cells[k]
+			if c.x<0||c.y<0||c.x>=puzzles.MAX_SIDE||c.y>=puzzles.MAX_SIDE||seen[c.y]>>c.x&1!=0 { return false }
+			seen[c.y] |= long(1)<<c.x
+		}
+		for k in p.first..p.first+p.count { seen[l.cells[k].y] = 0 }
+		area += p.count
+	}
+	return size>0&&(l.all_pieces ? area==size : area>=size)
+}
+
+// Pieces are placed at most once and stand in their order.
+fn valid_board(placed: [PiecePlace], count: PackCount) -> bool {
+	if len(placed)>64||count.last<count.moves { return false }
+	for i in 1..len(placed) { if placed[i-1].piece>=placed[i].piece { return false } }
+	return true
+}
+
+// The forms of all pieces: `first[i]..first[i+1]` are the numbers of those of piece i, `at` tells where the cells of a form begin.
+struct _Table {
+	l: Level
+	first, at: [int]
+	cells: [PuzzleCell]
+}
+
+fn _table(l: Level) -> _Table = _table_for(l, [], true)
+
+// The same with `every`, else only with the forms of the pieces that are placed.
+fn _table_for(l: Level, placed: [PiecePlace], every: bool) -> _Table {
+	let t = _Table { l, first: [0], at: [], cells: [] }
+	for i in 0..len(l.pieces) {
+		if !every&&!any(placed, q => q.piece==i) {
+			push(t.first, len(t.at))
+			continue
+		}
+		let p = l.pieces[i]
+		let start = len(t.cells)
+		let many = forms(l.cells, p, t.cells)
+		for f in 0..many { push(t.at, start+f*p.count) }
+		push(t.first, len(t.at))
+	}
+	return t
+}
+
+// Whether a piece fits into the cells that are open.
+fn _fits(t: _Table, p: PiecePlace, open: [u8]) -> bool {
+	if p.piece<0||p.piece>=len(t.l.pieces)||p.form<0||p.form>=t.first[p.piece+1]-t.first[p.piece] { return false }
+	let from = t.at[t.first[p.piece]+p.form]
+	for i in from..from+t.l.pieces[p.piece].count {
+		let x = long(p.x)+t.cells[i].x
+		let y = long(p.y)+t.cells[i].y
+		if x<0||y<0||x>=t.l.width||y>=t.l.height||open[int(y)*t.l.width+int(x)]==0 { return false }
+	}
+	return true
+}
+
+// Writes `value` into the cells of a piece that fits.
+fn _fill(t: _Table, p: PiecePlace, open: [u8], value: int) {
+	let from = t.at[t.first[p.piece]+p.form]
+	for i in from..from+t.l.pieces[p.piece].count { open[(p.y+t.cells[i].y)*t.l.width+p.x+t.cells[i].x] = value }
+}
+
+// The cells of the shape that these pieces leave open; [] if they do not fit.
+fn _open(t: _Table, placed: [PiecePlace]) -> [u8] {
+	let open = copy(t.l.shape)
+	for p in placed {
+		if !_fits(t, p, open) { return [] }
+		_fill(t, p, open, 0)
+	}
+	return open
+}
+
+// Every place where one of the pieces that are left would fit now.
+fn places(l: Level, placed: [PiecePlace]) -> [PiecePlace] {
+	let t = _table(l)
+	let open = _open(t, placed)
+	let list: [PiecePlace] = []
+	if len(open)==0 { return list }
+	for piece in 0..len(l.pieces) {
+		if any(placed, p => p.piece==piece) { continue }
+		for y in 0..l.height {
+			for x in 0..l.width {
+				for form in 0..t.first[piece+1]-t.first[piece] {
+					let p = PiecePlace { piece, form, x, y }
+					if _fits(t, p, open) { push(list, p) }
+				}
+			}
+		}
+	}
+	return list
+}
+
+struct _Search {
+	t: _Table
+	nodes: puzzles.Nodes
+	open: [u8]
+	used: [bool]
+	now, first: [PiecePlace]
+	ways, most: long
+	stopped: bool
+}
+
+fn _search(s: _Search, from: int) {
+	let l = s.t.l
+	var at = from
+	while at<len(s.open)&&s.open[at]==0 { at += 1 }
+	if at==len(s.open) {
+		if l.all_pieces&&len(s.now)!=len(l.pieces) { return }
+		if s.ways==0 { s.first = copy(s.now) }
+		s.ways += 1
+		return
+	}
+	if !puzzles.take(s.nodes) {
+		s.stopped = true
+		return
+	}
+	for i in 0..len(s.used) {
+		if s.used[i] { continue }
+		for f in 0..s.t.first[i+1]-s.t.first[i] {
+			let corner = s.t.cells[s.t.at[s.t.first[i]+f]] // it covers the first open cell
+			let p = PiecePlace { piece: i, form: f, x: at%l.width-corner.x, y: at/l.width-corner.y }
+			if !_fits(s.t, p, s.open) { continue }
+			_fill(s.t, p, s.open, 0)
+			s.used[i] = true
+			push(s.now, p)
+			_search(s, at+1)
+			pop(s.now)
+			s.used[i] = false
+			_fill(s.t, p, s.open, 1)
+			if s.ways>=s.most||s.stopped { return }
+		}
+	}
+}
+
+// Counts the ways to go on from `placed`, up to `ways`; 2 tells whether there is only one. `found` gets the pieces that the first of them
+// adds. UNKNOWN may come with a way that was found before the nodes ran out.
+fn solve(l: Level, placed: [PiecePlace], ways, most, used: long, found: [PiecePlace]) -> puzzles.PuzzleEnd {
+	if !valid(l)||!puzzles.good_nodes(most, used)||ways<1 { return puzzles.wrong() }
+	let t = _table(l)
+	let open = _open(t, placed)
+	if len(open)==0||!puzzles.different(map(placed, p => p.piece)) { return puzzles.wrong() }
+	let s = _Search { t, nodes: puzzles.Nodes { most, used }, open, used: array(len(l.pieces), false), now: copy(placed), first: [], ways: 0, most: ways, stopped: false }
+	for p in placed { s.used[p.piece] = true }
+	_search(s, 0)
+	for i in len(placed)..len(s.first) { push(found, s.first[i]) }
+	return puzzles.PuzzleEnd { nodes: s.nodes.used, outcome: s.stopped ? puzzles.UNKNOWN : (s.ways>0 ? puzzles.SOLVED : puzzles.UNSOLVABLE), ways: int(s.ways) }
+}
+
+// Places a piece or takes it away as the move `number`: `placed` gets one more or one less. False, and nothing changes, if that is not allowed.
+fn play(l: Level, placed: [PiecePlace], counts: [PackCount], number: long, action: int, p: PiecePlace) -> bool {
+	let count = counts[0]
+	if count.solved||number<=count.last||!valid(l)||!valid_board(placed, count) { return false }
+	let next: [PiecePlace] = []
+	var there = false
+	var put = action==REMOVE
+	for q in placed {
+		if q.piece==p.piece { there = true }
+		if !put&&q.piece>p.piece {
+			push(next, p)
+			put = true
+		}
+		if q.piece!=p.piece { push(next, q) }
+	}
+	if !put { push(next, p) }
+	if there!=(action==REMOVE) { return false }
+	let open = _open(_table_for(l, next, false), next)
+	if len(open)==0 { return false }
+	while len(placed)>0 { pop(placed) }
+	for q in next { push(placed, q) }
+	let full = all(open, o => o==0)&&(!l.all_pieces||len(next)==len(l.pieces))
+	counts[0] = PackCount { moves: count.moves+1, last: number, solved: full }
+	return true
+}
+
+fn _equal(a, b: PiecePlace) -> bool = a.piece==b.piece&&a.form==b.form&&a.x==b.x&&a.y==b.y
+
+// The next piece of a solution; if there is none from here, the first piece that stands in the way of one.
+fn hint(l: Level, placed: [PiecePlace], count: PackCount, most, used: long) -> PackAdvice {
+	let nothing = PackAdvice { place: PiecePlace { piece: -1, form: 0, x: 0, y: 0 }, action: -1 }
+	if count.solved||!valid(l)||!valid_board(placed, count) { return nothing }
+	let more: [PiecePlace] = []
+	if solve(l, placed, 1, most, used, more).outcome==puzzles.SOLVED&&len(more)>0 { return PackAdvice { place: more[0], action: PLACE } }
+	if len(placed)==0 { return nothing }
+	let fresh: [PiecePlace] = []
+	let solved = solve(l, [], 1, most, used, fresh).outcome==puzzles.SOLVED
+	for p in placed { if !solved||!any(fresh, q => _equal(p, q)) { return PackAdvice { place: p, action: REMOVE } } }
+	return nothing
+}
+
+test "packing" {
+	let corner = [PuzzleCell { x: 0, y: 0 }, PuzzleCell { x: 1, y: 0 }, PuzzleCell { x: 0, y: 1 }]
+	let piece = PuzzlePiece { first: 0, count: 3, turns: 1, flips: 0 }
+	assert forms(corner, piece, [])==4&&forms(corner, PuzzlePiece { first: 0, count: 3, turns: 1, flips: 1 }, [])==4
+	assert forms(corner, PuzzlePiece { first: 0, count: 2, turns: 1, flips: 1 }, [])==2
+	let l = Level { width: 3, height: 2, all_pieces: true, shape: array(6, 1), pieces: [piece, piece], cells: corner }
+	let end = solve(l, [], 99, 1000, 0, [])
+	assert end.outcome==puzzles.SOLVED&&end.ways==4
+	let b: [PiecePlace] = []
+	let count = [PackCount { moves: 0, last: 0, solved: false }]
+	assert play(l, b, count, 1, PLACE, PiecePlace { piece: 1, form: 0, x: 1, y: 0 })
+	assert !play(l, b, count, 2, PLACE, PiecePlace { piece: 0, form: 0, x: 0, y: 0 })
+	let a = hint(l, b, count[0], 1000, 0)
+	assert a.action==REMOVE&&a.place.piece==1
+	assert play(l, b, count, 2, REMOVE, a.place)&&!play(l, b, count, 3, REMOVE, a.place)&&len(b)==0
+	while !count[0].solved {
+		let next = hint(l, b, count[0], 1000, 0)
+		assert next.action==PLACE&&play(l, b, count, count[0].last+1, PLACE, next.place)
+	}
+	assert count[0].moves==4
+	l.shape[0] = 0
+	assert !valid(l)
+	l.all_pieces = false
+	assert solve(l, [], 1, 1000, 0, []).outcome==puzzles.UNSOLVABLE
+}

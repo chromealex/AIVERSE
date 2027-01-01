@@ -1208,7 +1208,9 @@ public:
     // A vertex override must have both vertex-input and storage usage.
     virtual bool computeVertexStreamReadable(BufferHandle) const {return false;}
     virtual bool computeIndexStreamReadable(BufferHandle) const {return false;}
-    virtual bool bindComputeGeometryRead(int,BufferHandle) {return false;}
+    // `current`: a buffer that changes may be bound too; the kernel reads the
+    // version that a draw at this point of the frame would read.
+    virtual bool bindComputeGeometryRead(int,BufferHandle,bool current=false) {(void)current;return false;}
     virtual void setComputeTexture(int,TextureHandle) {}
     // Explicit writable binding: false unless a compute encoder is active
     // and the texture was created with TextureDesc::storage=true.
@@ -1403,6 +1405,8 @@ public:
     // no-ops; Metal emits labels only while an explicit trace is active.
     virtual void pushGpuDebugGroup(const char* label) { (void)label; }
     virtual void popGpuDebugGroup() {}
+    // The list of commands of a backend in Fledge, for code in Fledge that writes into it itself (engine/fledge/gpu_list.fdg).
+    virtual int64_t* commandList() { return nullptr; }
     virtual void setViewport(const Rect& r) = 0;
     virtual void setScissor(const Rect& r) = 0;   // w==0 disables
     virtual void setPipeline(PipelineHandle p) = 0;

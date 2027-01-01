@@ -1,0 +1,269 @@
+// What happens to the sound of a microphone before it is sent: no rumble, less noise, is somebody speaking, an even loudness.
+// Samples of one channel, 48000 a second, from -1 to 1, in frames of 20 ms. engine/voice/VoiceDsp.h says more.
+use math
+
+const RATE = 48000
+const SIZE = 1024 // samples that one look at the frequencies takes
+const HOP = 512
+const BINS = 513
+const SOUND = 4096 // numbers of the memory of `quiet`: four parts of samples, as below
+const _IN = 1024   // the window is before it
+const _SUM = 2048
+const _OUT = 3072
+const _NEW = 3584
+const TURN: f32 = 6.2831855
+
+// What is known of one frequency.
+value struct Bin {
+	noise: f32 // power of the noise
+	smooth: f32 // power, smoothed
+	gain: f32 // of the last hop
+	ratio: f32 // power to noise in the last hop
+}
+
+// How noise is found and taken away.
+value struct Quiet {
+	strength: f32 // most that noise loses, in dB
+	keep: f32 // how much the last hop counts for the gain
+	smooth: f32
+	rise: f32 // of the noise, each hop
+	bias: f32 // the least power is below the mean one
+	floor: f32 // mean noise from 300 to 4000 Hz
+	fill: int // new samples since the last hop
+}
+
+// Settings and memory of the steps for one microphone.
+value struct Chain {
+	rumble_x: f32
+	rumble_y: f32
+	threshold: f32 // dB above the background that count as speech
+	attack: int // frames of speech before the gate opens
+	hangover: int // frames for which it stays open after the last one
+	background: f32 // dB
+	level: f32 // dB
+	run: int
+	hang: int
+	target: f32 // dB of speech
+	most: f32
+	least: f32
+	slew: f32 // dB a frame
+	limit: f32 // dB of the loudest sample
+	gain: f32 // dB
+	open: bool
+	known: bool // is there a background yet?
+	cut_rumble: bool
+	cut_noise: bool
+	even: bool
+}
+
+// Fourier transform in place; the length is a power of two.
+fn fourier(re, im: [f32], back: bool) {
+	let n = len(re)
+	var j = 0
+	for i in 1..n {
+		var bit = n>>1
+		while j&bit!=0 {
+			j ^= bit
+			bit >>= 1
+		}
+		j ^= bit
+		if i<j {
+			let r = re[i]
+			let m = im[i]
+			re[i] = re[j]
+			im[i] = im[j]
+			re[j] = r
+			im[j] = m
+		}
+	}
+	var size = 2
+	while size<=n {
+		let angle = TURN/f32(size)*(back ? 1.0 : -1.0)
+		let step_re = math.cos(angle)
+		let step_im = math.sin(angle)
+		let half = size/2
+		// The factors are the same for each part, so they are the outer loop.
+		var w_re: f32 = 1.0
+		var w_im: f32 = 0.0
+		for k in 0..half {
+			var a = k
+			while a<n {
+				let b = a+half
+				let v_re = re[b]*w_re-im[b]*w_im
+				let v_im = re[b]*w_im+im[b]*w_re
+				let u_re = re[a]
+				let u_im = im[a]
+				re[a] = u_re+v_re
+				im[a] = u_im+v_im
+				re[b] = u_re-v_re
+				im[b] = u_im-v_im
+				a += size
+			}
+			let r = w_re*step_re-w_im*step_im
+			w_im = w_re*step_im+w_im*step_re
+			w_re = r
+		}
+		size *= 2
+	}
+	if back {
+		for i in 0..n {
+			re[i] /= f32(n)
+			im[i] /= f32(n)
+		}
+	}
+}
+
+// The gain that a frequency gets when its power is `power`, and the bin after that. The kernel voice_noise does the same.
+fn _heard(b: Bin, power: f32, q: Quiet, least: f32) -> Bin {
+	let smooth = q.smooth*b.smooth+(1.0-q.smooth)*power
+	let noise = smooth<b.noise ? smooth : b.noise*q.rise
+	let ratio = min(power/max(noise*q.bias, f32(1e-12)), f32(1e4))
+	let x = q.keep*b.gain*b.gain*b.ratio+(1.0-q.keep)*max(ratio-1.0, f32(0.0))
+	return Bin { noise: noise, smooth: smooth, gain: max(x/(1.0+x), least), ratio: ratio }
+}
+
+fn _least(strength: f32) -> f32 {
+	return math.pow(f32(10.0), -strength/20.0)
+}
+
+// Hops of many frequencies at once: the powers hop after hop, and as many gains.
+fn gains(bins: [Bin], q: Quiet, powers, out: [f32]) {
+	let n = len(bins)
+	if n==0 { return }
+	let least = _least(q.strength)
+	for i in 0..len(powers) {
+		bins[i%n] = _heard(bins[i%n], powers[i], q, least)
+		out[i] = bins[i%n].gain
+	}
+}
+
+// The noise starts high, so that the first second does not count as speech.
+fn quiet_start(bins: [Bin], sound: [f32]) {
+	for i in 0..BINS { bins[i] = Bin { noise: 1.0, smooth: 1.0, gain: 1.0, ratio: 1.0 } }
+	for i in 0..SIZE { sound[i] = sqrt(0.5-0.5*math.cos(TURN*f32(i)/f32(SIZE))) }
+	for i in SIZE..SOUND { sound[i] = 0.0 }
+}
+
+fn _hop(bins: [Bin], q: Quiet, sound: [f32]) -> f32 {
+	for i in 0..HOP {
+		sound[_IN+i] = sound[_IN+HOP+i]
+		sound[_IN+HOP+i] = sound[_NEW+i]
+	}
+	let re = array(SIZE, f32(0.0))
+	let im = array(SIZE, f32(0.0))
+	for i in 0..SIZE { re[i] = sound[_IN+i]*sound[i] }
+	fourier(re, im, false)
+	// so that a full sine is about 1
+	let scale: f32 = 4.0/f32(SIZE)/f32(SIZE)
+	let low = 300*SIZE/RATE
+	let high = 4000*SIZE/RATE
+	let least = _least(q.strength)
+	var floors = 0.0
+	for k in 0..BINS {
+		bins[k] = _heard(bins[k], (re[k]*re[k]+im[k]*im[k])*scale, q, least)
+		re[k] *= bins[k].gain
+		im[k] *= bins[k].gain
+		if k>0&&k<HOP {
+			re[SIZE-k] = re[k]
+			im[SIZE-k] = -im[k]
+		}
+		if k>=low&&k<=high { floors += f64(bins[k].noise) }
+	}
+	fourier(re, im, true)
+	for i in 0..SIZE { sound[_SUM+i] += re[i]*sound[i] }
+	delete re
+	delete im
+	for i in 0..HOP {
+		sound[_OUT+i] = sound[_SUM+i]
+		sound[_SUM+i] = sound[_SUM+HOP+i]
+		sound[_SUM+HOP+i] = 0.0
+	}
+	return f32(floors/f64(high-low+1))
+}
+
+// Takes noise out of any number of samples; what comes out is SIZE samples late. `q` has one item.
+fn quiet(samples: [f32], q: [Quiet], bins: [Bin], sound: [f32]) {
+	var fill = q[0].fill
+	for i in 0..len(samples) {
+		sound[_NEW+fill] = samples[i]
+		samples[i] = sound[_OUT+fill]
+		fill++
+		if fill==HOP {
+			q[0].floor = _hop(bins, q[0], sound)
+			fill = 0
+		}
+	}
+	q[0].fill = fill
+}
+
+fn _level(samples: [f32]) -> f32 {
+	var e = 0.0
+	for x in samples { e += f64(x)*f64(x) }
+	return f32(20.0*math.log10(max(sqrt(e/f64(max(1, len(samples)))), 1e-6)))
+}
+
+// Is somebody speaking? The background follows quiet frames fast and loud ones slowly, about 1 dB a second.
+fn _speaking(samples: [f32], before: Chain) -> Chain {
+	var c = before
+	c.level = _level(samples)
+	if !c.known {
+		c.background = c.level
+		c.known = true
+	}
+	if c.level<c.background {
+		c.background += 0.25*(c.level-c.background)
+	} else {
+		c.background += min(f32(0.02), 0.01*(c.level-c.background))
+	}
+	c.background = max(c.background, -90.0)
+	let speech = c.level>c.background+c.threshold&&c.level>-60.0
+	c.run = speech ? min(c.run, 1000000)+1 : 0
+	if c.run>=c.attack {
+		c.open = true
+		c.hang = c.hangover
+	} else if c.open&&!speech {
+		c.hang--
+		if c.hang<=0 { c.open = false }
+	}
+	return c
+}
+
+// One frame through all steps, in place. `c` and `q` have one item. Gives whether somebody speaks.
+fn frame(samples: [f32], c: [Chain], q: [Quiet], bins: [Bin], sound: [f32]) -> bool {
+	if c[0].cut_rumble {
+		let a = math.exp(-TURN*80.0/f32(RATE)) // 80 Hz
+		var x = c[0].rumble_x
+		var y = c[0].rumble_y
+		for i in 0..len(samples) {
+			y = a*(y+samples[i]-x)
+			x = samples[i]
+			samples[i] = y
+		}
+		c[0].rumble_x = x
+		c[0].rumble_y = y
+	}
+	if c[0].cut_noise { quiet(samples, q, bins, sound) }
+	c[0] = _speaking(samples, c[0])
+	if c[0].even {
+		if c[0].open {
+			let want = math.clamp(c[0].target-_level(samples), c[0].least, c[0].most)
+			c[0].gain += math.clamp(want-c[0].gain, -c[0].slew, c[0].slew)
+		}
+		let g = math.pow(f32(10.0), c[0].gain/20.0)
+		let limit = math.pow(f32(10.0), c[0].limit/20.0)
+		var peak: f32 = 0.0
+		for x in samples { peak = max(peak, abs(x)*g) }
+		let k = peak>limit ? g*limit/peak : g
+		for i in 0..len(samples) { samples[i] *= k }
+	}
+	return c[0].open
+}
+
+test "a transform and back" {
+	let re = map(range(0, 64), i => f32(i%7))
+	let im = array(64, f32(0.0))
+	fourier(re, im, false)
+	assert abs(re[0]-189.0)<0.001
+	fourier(re, im, true)
+	for i in 0..64 { assert abs(re[i]-f32(i%7))<0.0001&&abs(im[i])<0.0001 }
+}

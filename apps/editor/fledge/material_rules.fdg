@@ -1,0 +1,284 @@
+// Materials of a game: which keys one may have, a library where one builds on another, who uses one, and which part of a model gets it. The
+// files are read and written by material_library.fdg. Models are read by the host, apps/editor/core/MaterialLibrary.cpp, which also asks the parts
+// of the engine that read a graph, a neural material, MACRO relief and light under the skin what they say against theirs.
+use game_data as data
+use ops
+
+const _DEEPEST = 8 // materials that build on each other
+let _KEYS = [
+	"shaderGraph", "neural", "color", "metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness",
+	"sssColor", "emissive", "emissiveStrength", "alpha", "cutoff", "doubleSided", "unlit", "castShadow", "receiveShadow", "vertexColors",
+	"team", "teamStrength", "teamMask", "texture", "normalMap", "emissiveMap", "uvScale", "base", "use", "replace", "description",
+	"metallicRoughnessMap", "occlusionMap", "occlusionStrength", "normalScale", "uvOffset", "subsurface", "aiverseMacro",
+]
+let _SHARES = ["metallic", "roughness", "thinTransmission", "shadowDiffusion", "sssStrength", "sssScale", "sssThickness", "cutoff", "teamStrength", "occlusionStrength"]
+let _PICTURES = ["texture", "normalMap", "emissiveMap", "teamMask", "metallicRoughnessMap", "occlusionMap"]
+
+fn _said(at: data.Node, key: str) -> str = data.text_in(at, key, "")
+
+fn _is_on(at: data.Node, key: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _is_share(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)&&f64(x.text)>=0.0&&f64(x.text)<=1.0
+
+fn _length(x: data.Node) -> int = x.kind==data.LIST ? len(x.items) : -1
+
+// ---- one material
+
+// What is wrong with the value of a key that has a rule here.
+fn _against(key: str, x: data.Node) -> [str] {
+	let out: [str] = []
+	if contains(_SHARES, key)&&!_is_share(x) { push(out, key+" must be a number 0..1") }
+	if (key=="color"||key=="emissive"||key=="sssColor")&&_length(x)<3 { push(out, key+" must be [r, g, b]") }
+	if key=="sssColor"&&_length(x)>=3&&!(_is_share(x.items[0])&&_is_share(x.items[1])&&_is_share(x.items[2])) {
+		push(out, "sssColor channels must be numbers 0..1")
+	}
+	if key=="alpha"&&!_is_among(x, "opaque mask blend alpha additive additive-unweighted") {
+		push(out, "alpha must be opaque, mask, blend, additive or additive-unweighted")
+	}
+	if key=="team"&&!_is_among(x, "tint mask alpha vertex none") { push(out, "team must be tint, mask, alpha, vertex or none") }
+	if (key=="uvScale"||key=="uvOffset")&&_length(x)!=2 { push(out, key+" must be [u, v]") }
+	if key=="subsurface" {
+		let picture = data.member(x, "thicknessMap")
+		if data.has_name(x, "thicknessMap")&&picture.kind!=data.TEXT { push(out, "subsurface: thicknessMap must be a texture path") }
+	}
+	return out
+}
+
+fn _is_among(x: data.Node, list: str) -> bool = x.kind==data.TEXT&&contains(split(list, " "), x.text)
+
+// {"material", "found": what the engine says, a list of texts for each key that it reads}: all problems.
+fn check(q: data.Node) -> data.Node! {
+	let m = data.member(q, "material")
+	if m.kind!=data.OBJECT { return ops.words(["a material is an object"]) }
+	let out: [str] = []
+	for i in 0..len(m.names) {
+		let key = m.names[i]
+		if !contains(_KEYS, key) {
+			push(out, "unknown key '"+key+"'")
+			continue
+		}
+		for x in _against(key, m.items[i]) { push(out, x) }
+		for x in data.member(data.member(q, "found"), key).items { push(out, x.text) }
+	}
+	return ops.words(out)
+}
+
+// ---- the library
+
+fn named(q: data.Node) -> data.Node! {
+	let name = _said(q, "name")
+	for c in name {
+		if c==' '||c=='\t'||c=='/'||c=='\\'||c=='"' { fail(_ONE_WORD) }
+	}
+	if name=="" { fail(_ONE_WORD) }
+	return data.new_object()
+}
+
+const _ONE_WORD = "material name must be one word (letters, digits, _ -)"
+
+fn _is_there(library: data.Node, name: str) -> bool = data.member(library, name).kind==data.OBJECT
+
+// {"library", "params" of material_set}: the material that is to be saved.
+fn draft(q: data.Node) -> data.Node! {
+	let p = data.member(q, "params")
+	let library = data.member(q, "library")
+	let name = _said(p, "name")
+	if _is_on(p, "createOnly")&&data.has_name(library, name) { fail("Material already exists") }
+	if _is_on(p, "requireExisting")&&!_is_there(library, name) { fail("Material no longer exists") }
+	let given = data.member(p, "material")
+	return _is_on(p, "merge")&&_is_there(library, name) ? ops.with_all(data.member(library, name), given) : given
+}
+
+// {"library", "name", "material", "problems"}: pictures that should be there, as [path, warning without it].
+fn ready(q: data.Node) -> data.Node! {
+	let m = data.member(q, "material")
+	let name = _said(q, "name")
+	let problems = data.member(q, "problems").items
+	if len(problems)>0 { fail("material '"+name+"': "+problems[0].text) }
+	let base = data.member(m, "base")
+	if base.kind==data.TEXT&&base.text!=name&&!_is_there(data.member(q, "library"), base.text) {
+		fail("material '"+name+"': base '"+base.text+"' is not in the library")
+	}
+	if base.kind==data.TEXT&&base.text==name { fail("a material can't be its own base") }
+	let out = data.new_list()
+	for key in _PICTURES {
+		let path = _said(m, key)
+		if path!="" { push(out.items, ops.words([path, key+" '"+path+"' does not exist yet"])) }
+	}
+	let macro = data.member(m, "aiverseMacro")
+	let mode = _said(macro, "mode")
+	let height = _said(macro, "heightTexture")
+	if (mode=="normalHeight"||mode=="granular")&&height!="" {
+		push(out.items, ops.words([height, "MACRO heightTexture '"+height+"' does not exist yet"]))
+	}
+	return out
+}
+
+// {"library", "name"}: "material", "resolved" with the keys of all that it builds on, and "chain" of them.
+fn resolved(q: data.Node) -> data.Node! {
+	let library = data.member(q, "library")
+	let name = _said(q, "name")
+	if !_is_there(library, name) { fail("no library material '"+name+"'") }
+	let flat = data.new_object()
+	let chain: [str] = []
+	var at = name
+	while len(chain)<_DEEPEST&&_is_there(library, at) {
+		push(chain, at)
+		let m = data.member(library, at)
+		for i in 0..len(m.names) {
+			if m.names[i]!="base"&&!data.has_name(flat, m.names[i]) { data.put(flat, m.names[i], m.items[i]) }
+		}
+		at = _said(m, "base")
+		if at=="" { break }
+	}
+	let out = data.new_object()
+	data.put(out, "material", data.member(library, name))
+	data.put(out, "resolved", flat)
+	data.put(out, "chain", ops.words(chain))
+	return out
+}
+
+// ---- who uses one
+
+fn _uses(x: data.Node, name: str) -> bool = x.kind==data.TEXT ? x.text==name : _is_text(x, "use", name)||_is_text(x, "base", name)
+
+fn _is_text(at: data.Node, key, text: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TEXT&&x.text==text
+}
+
+fn _count(out: [str], at: data.Node, name, user: str) {
+	for block in ["materials", "assign"] {
+		let list = data.member(at, block)
+		if list.kind!=data.OBJECT { continue }
+		for x in list.items {
+			if _uses(x, name) { push(out, user) }
+		}
+	}
+}
+
+// {"library", "views" of the types, "name", "force"}: the names of all users, once for each use.
+fn leaving(q: data.Node) -> data.Node! {
+	let library = data.member(q, "library")
+	let views = data.member(q, "views")
+	let name = _said(q, "name")
+	if !data.has_name(library, name) { fail("no library material '"+name+"'") }
+	let users: [str] = []
+	for i in 0..len(views.names) {
+		_count(users, views.items[i], name, views.names[i])
+		let models = data.member(views.items[i], "model")
+		if models.kind!=data.LIST { continue }
+		for x in models.items { _count(users, x, name, views.names[i]) }
+	}
+	for i in 0..len(library.names) {
+		if library.names[i]!=name&&_uses(library.items[i], name) { push(users, "material "+library.names[i]) }
+	}
+	if len(users)>0&&!_is_on(q, "force") {
+		fail("material '"+name+"' is used by "+users[0]+(len(users)>1 ? " and others" : "")+" (force: true deletes it anyway)")
+	}
+	return ops.words(users)
+}
+
+// ---- models of the types
+
+// "model": "a.glb", or a list of such texts and {"file"}.
+fn _files(view: data.Node) -> [str] {
+	let m = data.member(view, "model")
+	if m.kind==data.TEXT { return [m.text] }
+	let out: [str] = []
+	if m.kind!=data.LIST { return out }
+	for x in m.items {
+		let file = x.kind==data.TEXT ? x.text : _said(x, "file")
+		if x.kind==data.TEXT||file!="" { push(out, file) }
+	}
+	return out
+}
+
+// {"views", "type" or ""}: a row for each type, where "models" are the files that the host reads.
+fn types(q: data.Node) -> data.Node! {
+	let views = data.member(q, "views")
+	let only = _said(q, "type")
+	let out = data.new_list()
+	for i in 0..len(views.names) {
+		let view = views.items[i]
+		let files = _files(view)
+		if only!=""&&views.names[i]!=only||only==""&&len(files)==0 { continue }
+		let row = data.new_object()
+		data.put(row, "type", data.text_of(views.names[i]))
+		for key in ["materials", "assign"] {
+			if data.has_name(view, key) { data.put(row, key, data.member(view, key)) }
+		}
+		data.put(row, "models", ops.words(files))
+		if len(files)==0 { data.put(row, "note", data.text_of("built-in shape: materials \"*\" applies to all its parts")) }
+		push(out.items, row)
+	}
+	return out
+}
+
+fn _place_of(p: data.Node) -> str = data.has_name(p, "node") ? _said(p, "node") : data.text_in(p, "target", "*")
+
+// {"params" of material_apply, "view", "library" for a name, "problems" of a material of its own}: files of models to look into.
+fn asked(q: data.Node) -> data.Node! {
+	let p = data.member(q, "params")
+	let by_node = data.has_name(p, "node")
+	let key = _place_of(p)
+	if key=="" { fail(by_node ? "node is empty" : "target is empty") }
+	if _is_on(p, "remove") { return data.new_list() }
+	let m = data.member(p, "material")
+	if m.kind==data.TEXT {
+		if !_is_there(data.member(q, "library"), m.text) { fail("no library material '"+m.text+"' (material_set creates it)") }
+	} else if m.kind==data.OBJECT {
+		let problems = data.member(q, "problems").items
+		if len(problems)>0 { fail(problems[0].text) }
+	} else { fail("material must be a library name or an object") }
+	return ops.words(key=="*" ? [] : _files(data.member(q, "view")))
+}
+
+// {"params", "view", "models": what the host read in the files}: "block" of the view and its new "value", null to take it out; "key",
+// "summary", "warnings".
+fn applied(q: data.Node) -> data.Node! {
+	let p = data.member(q, "params")
+	let by_node = data.has_name(p, "node")
+	let key = _place_of(p)
+	let block = by_node ? "assign" : "materials"
+	let remove = _is_on(p, "remove")
+	let was = data.member(data.member(q, "view"), block)
+	var now = was.kind==data.OBJECT ? was : data.new_object()
+	if remove { now = data.without(now, key) } else { data.put(now, key, data.member(p, "material")) }
+	let out = data.new_object()
+	data.put(out, "block", data.text_of(block))
+	data.put(out, "value", len(now.items)==0 ? data.nothing() : now)
+	data.put(out, "key", data.text_of(key))
+	data.put(out, "summary", data.text_of((remove ? "Материал снят: " : "Материал назначен: ")+_said(p, "type")+" / "+key))
+	let models = data.member(q, "models").items
+	let warnings: [str] = []
+	if len(models)>0&&!_is_found(models, key, by_node) {
+		push(warnings, (by_node ? "node '" : "material '")+key+"' not found in the type's model(s) (material_list lists them)")
+	}
+	data.put(out, "warnings", ops.words(warnings))
+	return out
+}
+
+// A pattern is found in every model that has nodes.
+fn _is_found(models: [data.Node], key: str, by_node: bool) -> bool {
+	let pattern = by_node&&(contains(key, "*")||contains(key, "?"))
+	for m in models {
+		for x in data.member(m, by_node ? "nodes" : "materials").items {
+			if pattern||x.text==key { return true }
+		}
+	}
+	return false
+}
+
+test "a chain of materials ends, and one that is used stays" {
+	let q = data.parse(@"{""library"":{""a"":{""base"":""b"",""color"":[1,1,1]},""b"":{""base"":""a"",""color"":[0,0,0],""alpha"":""mask""}},""name"":""a""}")?
+	assert(data.write(resolved(q)?)==@"{""material"":{""base"":""b"",""color"":[1,1,1]},""resolved"":{""color"":[1,1,1],""alpha"":""mask""},""chain"":[""a"",""b"",""a"",""b"",""a"",""b"",""a"",""b""]}")
+	let used = data.parse(@"{""library"":{""a"":{},""b"":{""use"":""a""}},""views"":{""tank"":{""materials"":{""*"":""a""}}},""name"":""a""}")?
+	match leaving(used) {
+		ok(_) => assert(false)
+		err(why) => assert(why=="material 'a' is used by tank and others (force: true deletes it anyway)")
+	}
+}

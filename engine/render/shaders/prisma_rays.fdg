@@ -1,0 +1,467 @@
+// What PRISMA finds with rays through the depth of the picture: occlusion and reflections, and the pictures of traced reflections put into the frame.
+// shaders.py: program ambient_occlusion = screen_vertex ambient_occlusion
+// shaders.py: program occlusion_apply = screen_vertex occlusion_apply
+// shaders.py: program reflections = screen_vertex reflections
+// shaders.py: program surface_reflections = screen_vertex reflections: surface
+// shaders.py: program reflection_hits = screen_vertex reflections: surface hit
+// shaders.py: program traced_history = screen_vertex traced_history
+// shaders.py: program traced_apply = screen_vertex traced_apply
+
+use post
+
+const SURFACE = feature("surface") // the frame has a picture of its surfaces (engine/render/SurfaceGBuffer.h)
+const HIT = feature("hit") // for the traced reflections: rgb what is seen, a how sure that is, and no picture under it
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+@fragment
+fn ambient_occlusion(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) depth: texture2d,
+	@slot(0) depth_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	// Match the nearest full-resolution depth sample, including the exact
+	// half-way case on a 2:1 grid. Never reconstruct from a pixel boundary.
+	let center = (floor(s/u.p2.xy+0.001)+0.5)*u.p2.xy
+	let uv = post.turned(center, u.px.z)
+	let d = sample_level(depth, depth_sampler, uv, 0.0).r
+	if d>=0.99999 { return vec4(1.0, 1.0, 0.0, 1.0) }
+	var P = post.world(center, d, u)
+	// Normals over a 3-texel baseline: one-texel differences of a grazing
+	// floor are dominated by depth quantisation (banding).
+	let e = u.p2.xy*3.0
+	// Normal from the smaller of the two one-sided depth differences on each
+	// axis: no halo of wrong normals along silhouettes.
+	let d_r = sample_level(depth, depth_sampler, post.turned(center+vec2(e.x, 0.0), u.px.z), 0.0).r
+	let d_l = sample_level(depth, depth_sampler, post.turned(center-vec2(e.x, 0.0), u.px.z), 0.0).r
+	let d_u = sample_level(depth, depth_sampler, post.turned(center+vec2(0.0, e.y), u.px.z), 0.0).r
+	let d_d = sample_level(depth, depth_sampler, post.turned(center-vec2(0.0, e.y), u.px.z), 0.0).r
+	let p_r = post.world(center+vec2(e.x, 0.0), d_r, u)
+	let p_l = post.world(center-vec2(e.x, 0.0), d_l, u)
+	let p_u = post.world(center+vec2(0.0, e.y), d_u, u)
+	let p_d = post.world(center-vec2(0.0, e.y), d_d, u)
+	let ddx = select(P-p_l, p_r-P, abs(d_r-d)<abs(d-d_l))
+	let ddy = select(P-p_d, p_u-P, abs(d_u-d)<abs(d-d_d))
+	let normal = cross(ddx, ddy)
+	let normal_length = length(normal)
+	if normal_length<0.000000000001 { return vec4(1.0, 0.0, 0.0, 1.0) }
+	var N = normal/normal_length
+	let to_cam = u.cam.xyz-P
+	let view_dist = length(to_cam)
+	let V = to_cam/max(view_dist, 0.0001)
+	if dot(N, V)<0.0 { N = -N }
+	// Screen radius of the world radius at this depth.
+	let T = normalize(cross(V, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(V.y)<0.95)))
+	let rs = post.projected(P+T*u.p0.x, u).xy-center
+	let radius_px = min(length(rs/u.p2.xy), u.p1.w)
+	if radius_px<1.0 { return vec4(1.0, 0.0, 0.0, 1.0) }
+	// Lift the origin off the surface by the depth-precision error at this
+	// distance: coplanar neighbours then read as open, not as banded acne on
+	// grazing floors.
+	P += N*(view_dist*0.01+u.p0.x*0.02)
+	// Static sample pattern, independent of the frame seed and odd viewport sizes.
+	let ao_texel = floor(s/u.px.xy)
+	let noise = fract(52.9829189*fract(dot(ao_texel, vec2(0.06711056, 0.00583715))))
+	let noise2 = fract(52.9829189*fract(dot(ao_texel+vec2(5.0, 3.0), vec2(0.00583715, 0.06711056))))
+	var occlusion = float(0.0)
+	var samples = float(0.0)
+	let r2 = u.p0.x*u.p0.x
+	for i in 0..8 {
+		if float(i)>=u.p1.x { break }
+		let angle = (float(i)+noise)*6.2831853/u.p1.x
+		var dir = vec2(cos(angle), sin(angle))
+		for j in 0..8 {
+			if float(j)>=u.p1.y { break }
+			let t = (float(j)+0.5+noise2*0.5)/u.p1.y
+			var q = center+dir*u.p2.xy*(radius_px*t)
+			// Rotate each radial ring so one missed direction cannot remove
+			// a full spoke of contact shadow. No additional depth taps.
+			dir = vec2(-0.73736888*dir.x-0.67549029*dir.y, 0.67549029*dir.x-0.73736888*dir.y)
+			if q.x<0.0||q.y<0.0||q.x>1.0||q.y>1.0 { continue }
+			q = (floor(q/u.p2.xy)+0.5)*u.p2.xy
+			let ds = sample_level(depth, depth_sampler, post.turned(q, u.px.z), 0.0).r
+			if ds>=0.99999 {
+				samples += 1.0
+				continue
+			}
+			let v = post.world(q, ds, u)-P
+			let dist2 = dot(v, v)
+			let cosine = dot(N, v)/sqrt(dist2+0.000001)
+			let falloff = clamp(1.0-dist2/r2, 0.0, 1.0)
+			occlusion += max(cosine-u.p0.z, 0.0)*falloff
+			samples += 1.0
+		}
+	}
+	var ao = 1.0-occlusion/max(samples, 1.0)*2.0*u.p0.y
+	ao = pow(clamp(ao, 0.0, 1.0), u.p0.w)
+	// Fade out in the distance (depth precision, fog).
+	ao = mix(ao, 1.0, smoothstep(u.p1.z*0.7, u.p1.z, view_dist))
+	return vec4(ao, 0.0, 0.0, 1.0)
+}
+
+fn linear_depth(d: float, n: float, f: float, ortho: float) -> float {
+	if ortho>0.5 { return mix(n, f, d) }
+	return n*f/max(f-d*(f-n), 0.0001)
+}
+@fragment
+fn occlusion_apply(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) occlusion: texture2d,
+	@slot(1) occlusion_sampler: sampler,
+	@slot(2) depth: texture2d,
+	@slot(2) depth_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let color = sample_level(picture, picture_sampler, uv, 0.0)
+	let d = sample_level(depth, depth_sampler, uv, 0.0).r
+	if d>=0.99999 { return color }
+	let z = linear_depth(d, u.p0.z, u.p0.w, u.p1.x)
+	var sum = float(0.0)
+	var weight = float(0.0)
+	// Fetch individual AO texels before weighting. Filtering the AO first
+	// would mix across a depth edge even when the neighbour is rejected.
+	let grid = s/u.p0.xy-0.5
+	let base = floor(grid)
+	for y in -1..3 {
+		for x in -1..3 {
+			let tap = base+vec2(float(x), float(y))
+			let q = (tap+0.5)*u.p0.xy
+			if q.x<0.0||q.y<0.0||q.x>=1.0||q.y>=1.0 { continue }
+			let receiver = (floor(q/u.px.xy+0.001)+0.5)*u.px.xy
+			let a = sample_level(occlusion, occlusion_sampler, post.turned(q, u.px.z), 0.0).r
+			let zq = linear_depth(sample_level(depth, depth_sampler, post.turned(receiver, u.px.z), 0.0).r, u.p0.z, u.p0.w, u.p1.x)
+			let delta = (receiver-s)/u.p0.xy
+			let spatial = max(vec2(0.0), vec2(1.0)-0.25*delta*delta)
+			let w = spatial.x*spatial.y*exp(-abs(zq-z)/max(z*0.03, 0.001))
+			sum += a*w
+			weight += w
+		}
+	}
+	// A subpixel silhouette may have no matching half-resolution receiver.
+	let ao = mix(1.0, sum/max(weight, 0.0001), smoothstep(0.001, 0.05, weight))
+	return vec4(mix(u.p2.rgb*color.rgb, color.rgb, ao), color.a)
+}
+
+fn bounded(light: vec3) -> vec3 {
+	let c = max(light, vec3(0.0))
+	let l = post.luma(c)
+	return select(c, c*(32.0/l), l>32.0)
+}
+fn ray_length(len: float, t: float, k0: float, k1: float) -> float {
+	return len*t*k1/max(mix(k0, k1, t), 0.00000001)
+}
+fn limited(c: vec3, lim: float) -> vec3 {
+	let l = post.luma(c)
+	return select(c, c*(lim/l), l>lim)
+}
+fn facing(e: vec2) -> vec3 {
+	let n = vec3(e, 1.0-abs(e.x)-abs(e.y))
+	let t = max(-n.z, 0.0)
+	return normalize(vec3(n.x+select(t, -t, n.x>=0.0), n.y+select(t, -t, n.y>=0.0), n.z))
+}
+
+// Without a reflection: the picture as it is, or for the traced reflections nothing.
+fn none(color: vec4) -> vec4 {
+	if HIT { return vec4(0.0) }
+	return color
+}
+
+@fragment
+fn reflections(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) depth: texture2d,
+	@slot(1) depth_sampler: sampler,
+	@slot(2) surface: texture2d,
+	@slot(2) surface_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let color = sample_level(picture, picture_sampler, uv, 0.0)
+	let d = sample_level(depth, depth_sampler, uv, 0.0).r
+	if d>=0.99999||u.p0.x<=0.0 { return none(color) }
+	var P = post.world(s, d, u)
+	let e = u.p2.xy
+	let d_r = sample_level(depth, depth_sampler, post.turned(s+vec2(e.x, 0.0), u.px.z), 0.0).r
+	let d_l = sample_level(depth, depth_sampler, post.turned(s-vec2(e.x, 0.0), u.px.z), 0.0).r
+	let d_u = sample_level(depth, depth_sampler, post.turned(s+vec2(0.0, e.y), u.px.z), 0.0).r
+	let d_d = sample_level(depth, depth_sampler, post.turned(s-vec2(0.0, e.y), u.px.z), 0.0).r
+	let p_r = post.world(s+vec2(e.x, 0.0), d_r, u)
+	let p_l = post.world(s-vec2(e.x, 0.0), d_l, u)
+	let p_u = post.world(s+vec2(0.0, e.y), d_u, u)
+	let p_d = post.world(s-vec2(0.0, e.y), d_d, u)
+	let ddx = select(P-p_l, p_r-P, abs(d_r-d)<abs(d-d_l))
+	let ddy = select(P-p_d, p_u-P, abs(d_u-d)<abs(d-d_d))
+	var N = normalize(cross(ddx, ddy))
+	var rough = u.p2.z
+	var metal = float(0.0)
+	var fades = float(1.0)
+	if SURFACE {
+		// The surface of the frame: its normal, roughness and metal where a model was drawn; the depth tells of the rest.
+		let g = sample_level(surface, surface_sampler, uv, 0.0)
+		if g.z>0.02 {
+			N = facing(g.xy)
+			// With p3.w at 0 the renderer has put the reflections on every model of this frame itself.
+			if g.z>=u.p3.y||u.p3.w<0.5 { return none(color) }
+			metal = g.w*u.p3.z
+			fades = 1.0-smoothstep(u.p3.x, u.p3.y, g.z)
+			// The roughness of the recipe is the least: a polished floor (0.3 to 0.4) blurs what it reflects, a mirror keeps it sharp.
+			rough = max(u.p2.z, g.z)
+		}
+	}
+	let to_cam = u.cam.xyz-P
+	let view_dist = length(to_cam)
+	let V = to_cam/max(view_dist, 0.0001)
+	if dot(N, V)<0.0 { N = -N }
+	if N.y<u.p1.x { return none(color) }
+	let R = reflect(-V, N)
+	let cos_theta = clamp(dot(N, V), 0.0, 1.0)
+	let schlick = 0.04+0.96*pow(1.0-cos_theta, 5.0)
+	let reflectance = mix(u.p0.x*mix(1.0, schlick, u.p1.y), u.p0.x, metal)*fades
+	// Interleaved gradient noise (not white noise): static per pixel without temporal resolve
+	// (p2.w = 0, no shimmer), per frame with it so thin bright objects average smoothly.
+	let jp = floor(s/e)+vec2(u.p2.w*5.588238, u.p2.w*5.588238)
+	let jitter = fract(52.9829189*fract(dot(jp, vec2(0.06711056, 0.00583715))))
+	P += N*(view_dist*0.002)
+	// Clip in front of the camera (clip w > 0.05), then to the screen.
+	var len = u.p0.y
+	let w0 = u.vp0.w*P.x+u.vp1.w*P.y+u.vp2.w*P.z+u.vp3.w
+	let wr = u.vp0.w*R.x+u.vp1.w*R.y+u.vp2.w*R.z
+	if wr<-0.000001 { len = min(len, max(w0-0.05, 0.0)/-wr*0.98) }
+	let E = P+R*len
+	let c0 = u.vp0*P.x+u.vp1*P.y+u.vp2*P.z+u.vp3
+	let c1 = u.vp0*E.x+u.vp1*E.y+u.vp2*E.z+u.vp3
+	if len<0.001||c0.w<=0.000001||c1.w<=0.000001 { return none(color) }
+	let k0 = 1.0/c0.w
+	let k1 = 1.0/c1.w
+	let s0 = c0.xy*k0*0.5+0.5
+	let dir = c1.xy*k1*0.5+0.5-s0
+	var t_end = float(1.0)
+	if dir.x>0.000001 {
+		t_end = min(t_end, (1.0-s0.x)/dir.x)
+	} else if dir.x<-0.000001 {
+		t_end = min(t_end, -s0.x/dir.x)
+	}
+	if dir.y>0.000001 {
+		t_end = min(t_end, (1.0-s0.y)/dir.y)
+	} else if dir.y<-0.000001 {
+		t_end = min(t_end, -s0.y/dir.y)
+	}
+	let span_px = length(dir/e)*max(t_end, 0.0)
+	if span_px<2.0 { return none(color) }
+	let steps = clamp(ceil(span_px*0.5), 4.0, max(u.p0.w, 4.0))
+	let dt = t_end/steps
+	var prev_t = float(0.0)
+	var prev_z = view_dist
+	var front = true
+	var hit_uv = vec2(-1.0)
+	var hit_d = float(0.0)
+	var hit_conf = float(0.0)
+	for i in 0..96 {
+		if float(i)>=steps { break }
+		let t = (float(i)+1.0-jitter)*dt
+		let q = s0+dir*t
+		let Q = P+R*ray_length(len, t, k0, k1)
+		let qz = length(Q-u.cam.xyz)
+		let sd = sample_level(depth, depth_sampler, post.turned(q, u.px.z), 0.0).r
+		let behind = select(qz-length(post.world(q, sd, u)-u.cam.xyz), -1.0, sd>=0.99999)
+		if behind<=0.0 {
+			front = true
+			prev_t = t
+			prev_z = qz
+			continue
+		}
+		if front {
+			// Bisection between the last sample in front and this one behind.
+			var lo = prev_t
+			var hi = t
+			for k in 0..8 {
+				if float(k)>=u.p1.w { break }
+				let m = 0.5*(lo+hi)
+				let mq = s0+dir*m
+				let M = P+R*ray_length(len, m, k0, k1)
+				let md = sample_level(depth, depth_sampler, post.turned(mq, u.px.z), 0.0).r
+				if md<0.99999&&length(M-u.cam.xyz)>length(post.world(mq, md, u)-u.cam.xyz) {
+					hi = m
+				} else {
+					lo = m
+				}
+			}
+			let hq = s0+dir*hi
+			let H = P+R*ray_length(len, hi, k0, k1)
+			let hd = sample_level(depth, depth_sampler, post.turned(hq, u.px.z), 0.0).r
+			let S = post.world(hq, hd, u)
+			let gap = length(H-u.cam.xyz)-length(S-u.cam.xyz)
+			let thick = u.p0.z+abs(qz-prev_z)*exp2(-u.p1.w)
+			let plane = dot(S-P, N)
+			let tol = 0.002+0.001*view_dist
+			if hd<0.99999&&gap<thick&&plane>tol {
+				hit_uv = hq
+				hit_d = length(H-P)
+				// Uncertain hits (near the thickness limit, grazing the receiver plane at contacts)
+				// fade to the scene colour instead of speckling.
+				hit_conf = (1.0-smoothstep(thick-0.85*u.p0.z, thick, gap))*smoothstep(tol, 4.0*tol+0.03, plane)
+				break
+			}
+		}
+		front = false
+		prev_t = t
+		prev_z = qz
+	}
+	if hit_uv.x<0.0 { return none(color) }
+	let edge = min(hit_uv, vec2(1.0)-hit_uv)
+	var fade = smoothstep(0.0, u.p1.z, min(edge.x, edge.y))*(1.0-smoothstep(0.7, 1.0, hit_d/u.p0.y))*hit_conf
+	// 2x2 footprint (energy preserving): thin bright lines are antialiased, not single-pixel specks.
+	let hp = e*0.75
+	var reflected = 0.25*(bounded(sample_level(picture, picture_sampler, post.turned(clamp(hit_uv+hp, vec2(0.0), vec2(1.0)), u.px.z), 0.0).rgb) +
+		bounded(sample_level(picture, picture_sampler, post.turned(clamp(hit_uv-hp, vec2(0.0), vec2(1.0)), u.px.z), 0.0).rgb) +
+		bounded(sample_level(picture, picture_sampler, post.turned(clamp(hit_uv+vec2(hp.x, -hp.y), vec2(0.0), vec2(1.0)), u.px.z), 0.0).rgb) +
+		bounded(sample_level(picture, picture_sampler, post.turned(clamp(hit_uv+vec2(-hp.x, hp.y), vec2(0.0), vec2(1.0)), u.px.z), 0.0).rgb))
+	let cone = rough*rough*hit_d*0.5
+	if cone>0.001 {
+		// Glossy lobe: cone footprint at the hit, 8 taps on a golden-angle spiral; each tap is limited
+		// to twice the centre's luma, so one hot tap (LED strip, highlight) is not a firefly.
+		let side = normalize(cross(V, select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(V.y)<0.95)))
+		let HC = P+R*hit_d
+		let rs = post.projected(HC+side*cone, u).xy-post.projected(HC, u).xy
+		let rad_full = length(rs)
+		let rad = min(rad_full, 0.03)
+		// A lobe wider than the 8-tap footprint cannot be resolved in screen space: fade toward the
+		// scene colour (its prefiltered probe / environment specular) instead of a sharp copy.
+		if rad_full>0.03 { fade *= 0.03/rad_full*(0.03/rad_full) }
+		if rad>1.5*e.x {
+			let lim = max(2.0*post.luma(reflected), 0.3)
+			var acc = reflected*2.0
+			let a = jitter*6.2831853
+			for k in 0..8 {
+				let ang = a+float(k)*2.3999632
+				let rr = rad*sqrt((float(k)+0.5)/8.0)
+				acc += limited(bounded(sample_level(picture, picture_sampler, post.turned(clamp(hit_uv+vec2(cos(ang), sin(ang))*rr, vec2(0.0), vec2(1.0)), u.px.z), 0.0).rgb), lim)
+			}
+			reflected = acc*0.1
+		}
+		fade *= 1.0-0.5*rough
+	}
+	if HIT { return vec4(reflected, clamp(fade, 0.0, 1.0)) }
+	return vec4(mix(color.rgb, reflected, clamp(reflectance*fade, 0.0, 1.0)), color.a)
+}
+
+@fragment
+fn traced_history(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) before: texture2d,
+	@slot(1) before_sampler: sampler,
+	@slot(2) depth: texture2d,
+	@slot(2) depth_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let cur = sample_level(picture, picture_sampler, uv, 0.0)
+	if u.p0.z<0.5 { return cur }
+	let d = sample_level(depth, depth_sampler, uv, 0.0).r
+	if d>=0.99999 { return cur }
+	let P = post.world(s, d, u)
+	let q = post.projected(P, u)
+	if q.x<0.0||q.y<0.0||q.x>1.0||q.y>1.0 { return cur }
+	var lo = cur
+	var hi = cur
+	for y in -1..2 {
+		for x in -1..2 {
+			let c = sample_level(picture, picture_sampler, post.turned(s+vec2(float(x), float(y))*u.p0.xy, u.px.z), 0.0)
+			lo = min(lo, c)
+			hi = max(hi, c)
+		}
+	}
+	let hist = clamp(sample_level(before, before_sampler, post.turned(q.xy, u.px.z), 0.0), lo, hi)
+	return mix(cur, hist, u.p0.w)
+}
+
+@fragment
+fn traced_apply(
+	corner: post.Corner,
+	@slot(0) u: post.Space,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) traced: texture2d,
+	@slot(1) traced_sampler: sampler,
+	@slot(2) surface: texture2d,
+	@slot(2) surface_sampler: sampler,
+	@slot(3) weight: texture2d,
+	@slot(3) weight_sampler: sampler,
+	@slot(4) surround: texture2d,
+	@slot(4) surround_sampler: sampler,
+	@slot(5) depth: texture2d,
+	@slot(5) depth_sampler: sampler,
+	@slot(6) aux: texture2d,
+	@slot(6) aux_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	let uv = post.turned(s, u.px.z)
+	let color = sample_level(picture, picture_sampler, uv, 0.0)
+	let W = sample_level(weight, weight_sampler, uv, 0.0)
+	if W.a<0.5||u.p0.x<=0.0 { return color }
+	let rough = sample_level(surface, surface_sampler, uv, 0.0).z
+	if rough<=0.02||rough>u.p0.y { return color }
+	let d = sample_level(depth, depth_sampler, uv, 0.0).r
+	if d>=0.99999 { return color }
+	let P = post.world(s, d, u)
+	let vd = length(P-u.cam.xyz)
+	var rgb = vec3(0.0)
+	var conf = float(0.0)
+	var wsum = float(0.0)
+	if u.p1.z>0.5 {
+		// Denoised (RtDenoise.h): scene-size premultiplied rgb + confidence, already upsampled.
+		let r = sample_level(traced, traced_sampler, uv, 0.0)
+		if r.a<=0.0001 { return color }
+		rgb = r.rgb // premultiplied: rgb / conf below is the hit radiance
+		conf = r.a
+		wsum = 1.0
+	} else {
+		// Depth-aware 2x2 upsample from the reflection image (view distance in aux.z).
+		let t = s/u.p1.xy-vec2(0.5)
+		let f = fract(t)
+		let base = (floor(t)+vec2(0.5))*u.p1.xy
+		for j in 0..2 {
+			for i in 0..2 {
+				let q = clamp(base+vec2(float(i), float(j))*u.p1.xy, vec2(0.0), vec2(1.0))
+				let r = sample_level(traced, traced_sampler, post.turned(q, u.px.z), 0.0)
+				let a = sample_level(aux, aux_sampler, post.turned(q, u.px.z), 0.0)
+				let bil = select(f.x, 1.0-f.x, i==0)*select(f.y, 1.0-f.y, j==0)
+				let w = bil*exp(-abs(a.z-vd)/max(vd*0.03, 0.01))+0.00001
+				rgb += r.rgb*r.a*w
+				conf += r.a*w
+				wsum += w
+			}
+		}
+	}
+	if conf<=0.0001 { return color }
+	rgb /= conf
+	conf /= wsum
+	if u.p1.w>0.5 {
+		return vec4(rgb, color.a)
+	} // debug instance colours (rt/phantoms): shown as traced
+	let fade = 1.0-smoothstep(u.p0.z, u.p0.y, rough)
+	let much = clamp(conf*fade*u.p0.x, 0.0, 1.0)
+	let E = sample_level(surround, surround_sampler, uv, 0.0).rgb
+	// The model shader fogs the pixel after adding E (mix with the fog colour by 1 - exp(-dist * density)):
+	// the replaced term is scaled by the same transmittance (p0.w = fog density, 0 = no fog).
+	let transmittance = select(1.0, exp(-vd*u.p0.w), u.p0.w>0.0)
+	// Never remove more than the pixel holds (rt/phantoms): where the captured E exceeds the colour the model
+	// wrote (measured in the museum hall 4 mirror floor: E ~1.2x around box-probe reflections of bright LED
+	// strips), `color - E` went negative and the max(0) clamp left black "tubes" under every reflected strip.
+	// Consistent pixels (E <= colour) are unchanged.
+	let k = much*transmittance
+	return vec4(max(color.rgb-min(E, color.rgb)*k+rgb*W.rgb*k, vec3(0.0)), color.a)
+}

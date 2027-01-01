@@ -14,7 +14,6 @@ using namespace nemi::collab;
 #define CHECK NEMI_TEST_CHECK
 
 namespace {
-Path P(const char* t) { Path p; CHECK(parsePath(t, p)); return p; }
 const char* kScene = R"({"name":"Map","entities":[{"id":"e1","x":1},{"id":"e2","x":2}]})";
 
 struct LoopSession {
@@ -78,8 +77,8 @@ void testLoopback() {
     s.run(500);
     CHECK(s.links[a]->state() == ParticipantLink::State::Joined && s.links[b]->state() == ParticipantLink::State::Joined);
     CHECK(s.clients[a]->peers().size() == 1);
-    s.links[a]->send(s.clients[a]->edit({Op::set(P("/entities/#e1/x"), Json::number(int64_t(10)))}, "a"));
-    s.links[b]->send(s.clients[b]->edit({Op::set(P("/entities/#e2/x"), Json::number(int64_t(20)))}, "b"));
+    s.links[a]->send(s.clients[a]->edit(operations({Op::set("/entities/#e1/x", Json::number(int64_t(10)))}), "a"));
+    s.links[b]->send(s.clients[b]->edit(operations({Op::set("/entities/#e2/x", Json::number(int64_t(20)))}), "b"));
     s.run(500);
     for (size_t i : {a, b}) CHECK(equivalent(s.clients[i]->document(), s.server.host().document()));
     CHECK(s.server.host().document()["entities"][1].getInt("x") == 20);
@@ -89,8 +88,8 @@ void testLoopback() {
     s.lastConn[a]->close();
     s.run(20);
     CHECK(s.links[a]->state() != ParticipantLink::State::Joined);
-    s.links[a]->send(s.clients[a]->edit({Op::set(P("/name"), Json::string("Offline edit"))}, "offline"));
-    s.links[b]->send(s.clients[b]->edit({Op::remove(P("/entities"), "e1")}, "b remove"));
+    s.links[a]->send(s.clients[a]->edit(operations({Op::set("/name", Json::string("Offline edit"))}), "offline"));
+    s.links[b]->send(s.clients[b]->edit(operations({Op::remove("/entities", "e1")}), "b remove"));
     s.run(2000);
     CHECK(s.links[a]->state() == ParticipantLink::State::Joined && s.links[a]->reconnects() >= 1);
     CHECK(s.clients[a]->actor() == actor);
@@ -109,7 +108,7 @@ void testLoopback() {
         mine->update(s.now);
         net::Bytes challenge;
         CHECK(mine->recv(challenge));
-        sendLine(*mine, net::randomKey(), "collab1|c2h|whatever", R"({"t":"hello","protocol":1})");
+        mine->send(sealFrame(net::randomKey(), "collab1|c2h|whatever", 'E', R"({"t":"hello","protocol":1})"));
         const size_t before = s.server.refused();
         s.run(20);
         CHECK(s.server.refused() == before + 1);
@@ -146,14 +145,14 @@ void testWebSocket() {
     };
     spin(5000, [&] { return c1.joined() && c2.joined(); });
     CHECK(c1.joined() && c2.joined());
-    l1.send(c1.edit({Op::insert(P("/entities"), Json::parse(R"({"id":"ws1","x":5})"), "e2")}, "add over ws"));
+    l1.send(c1.edit(operations({Op::insert("/entities", Json::parse(R"({"id":"ws1","x":5})"), "e2")}), "add over ws"));
     l2.send(c2.setPresence(Json::parse(R"({"status":"Agent placing trees"})")));
     spin(3000, [&] {
-        return c2.document()["entities"].items().size() == 3 && c1.peers().count(c2.actor()) &&
-               c1.peers().at(c2.actor()).state.getStr("status") == "Agent placing trees";
+        return c2.document()["entities"].items().size() == 3 && c1.peers().size() == 1 &&
+               c1.peers()[0]["state"].getStr("status") == "Agent placing trees";
     });
     CHECK(equivalent(c2.document(), server.host().document()) && equivalent(c1.document(), server.host().document()));
-    CHECK(c1.peers().at(c2.actor()).kind == "agent");
+    CHECK(c1.peers()[0].getStr("kind") == "agent");
 }
 } // namespace
 

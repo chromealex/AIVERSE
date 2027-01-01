@@ -1,0 +1,630 @@
+// What stands between the streets of a city made from a seed (docs/city-planner.md): houses, parks, car parks, trees, lamps
+// and people, cars by the kerb, the lie of the land, and which tile of the pictures each cell has. Whole numbers only; places of things are in quarters
+// of a cell.
+//
+// GPU-TWIN: exempt. Made once when a match starts; each thing takes the place that those before it left.
+use city_plan
+use map_noise
+
+// What a kind of things is, bits.
+const BUILDING = 1
+const HOME = 2
+const SHOP = 4
+const WORKS = 8
+const TREE = 16
+const BUSH = 32
+const LAMP = 64
+const PROP = 128
+const PERSON = 256
+const CAR = 512
+const FITS_KERB = 1024 // a place by the kerb
+const FITS_ROW = 2048 // a place of a car park
+
+value struct CityType {
+	bits: int
+	wide, high: int
+}
+
+value struct CityThing {
+	kind, owner, x, z: int
+	turn: int // degrees, or -1
+}
+
+// What came of it. Lists are in the order in which they are written for C, see `make`.
+struct CityMade {
+	things: [CityThing]
+	blocks: [int] // x, z, width, height, use, zone
+	entries: [int] // of car parks: x, z
+	kerbs: [int] // places to stop: x, z, along z, road
+	fixed: [int] // x, z, tile
+	houses, parks, buildings, cars, people: int
+}
+
+struct _Fill {
+	g: city_plan.City
+	types: [CityType]
+	out: CityMade
+	trees, bushes, lamps, props, people, cars: [int]
+	pads: [city_plan.CityBlock] // ground of buildings
+}
+
+fn _with(types: [CityType], bit: int) -> [int] = filter(range(0, len(types)), i => types[i].bits&bit!=0)
+
+fn _put(f: _Fill, kind, owner, x, z, turn: int) { push(f.out.things, CityThing { kind, owner, x, z, turn }) }
+
+// Letters of three pictures of the map, one for each kind of cells: what is ground, what it is made of, which tiles. `looks` has for each group of tiles
+// where its numbers begin in `tiles` and how many there are.
+fn make(p: city_plan.CityPlan, types: [CityType], letters: [u8], looks, tiles, heights: [int], ground, stuff, rows: [u8]) -> [int] {
+	let g = city_plan.plan(p)
+	let out = CityMade { things: [], blocks: [], entries: [], kerbs: [], fixed: [], houses: 0, parks: 0, buildings: 0, cars: 0, people: 0 }
+	let lamps = _with(types, LAMP)
+	let f = _Fill {
+		g, types, out, trees: _with(types, TREE), bushes: _with(types, BUSH), lamps,
+		props: filter(_with(types, PROP), i => types[i].bits&LAMP==0), people: _with(types, PERSON), cars: _with(types, CAR), pads: []
+	}
+	for b in g.blocks { _block(f, b) }
+	for b in g.blocks { _entries(f, b) }
+	if p.grown {
+		_suburbs(f)
+		_woods(f)
+	}
+	_street_life(f)
+	_kerbs(f)
+	for b in g.blocks { _car_park(f, b) }
+	_hero(f)
+	_letters(g, letters, 0, ground, city_plan.BUILT)
+	_letters(g, letters, city_plan.DRIVE+1, stuff, city_plan.BUILT)
+	_letters(g, letters, 2*(city_plan.DRIVE+1), rows, city_plan.LOT)
+	if p.tiled { _tiles(f, looks, tiles) }
+	if len(heights)>0 { _relief(f, heights) }
+	return _written(f)
+}
+
+// --- Blocks ------------------------------------------------------------------------------------------------------------------------------------
+
+const _HOUSES = 0
+const _PARK = 1
+const _PARKING = 2
+
+fn _block(f: _Fill, r: city_plan.CityBlock) {
+	let g = f.g
+	let wide = g.p.wide
+	var wet = false
+	for z in r.z..r.z+r.h { for x in r.x..r.x+r.w { if g.kind[z*wide+x]==city_plan.WATER { wet = true } } }
+	let off = max(abs(r.x*2+r.w-(g.left*2+g.across))*100/g.across, abs(r.z*2+r.h-(g.top*2+g.down))*100/g.down)
+	let zone = off<34 ? 1 : (off>72||wet ? 2 : 0)
+	var usage = _HOUSES
+	if city_plan.chance(g, wet ? g.p.parks*3 : g.p.parks) { usage = _PARK } else if city_plan.chance(g, g.p.parking) { usage = _PARKING }
+	let all = _with(f.types, BUILDING)
+	if usage==_HOUSES&&len(all)==0 { usage = _PARK }
+	if usage==_HOUSES { _rows(f, r, all, _with(f.types, HOME<<zone)) } else {
+		for z in r.z..r.z+r.h {
+			for x in r.x..r.x+r.w { if g.kind[z*wide+x]==city_plan.LOT { g.kind[z*wide+x] = usage==_PARK ? city_plan.PARK : city_plan.PARKING } }
+		}
+	}
+	if usage==_PARK { f.out.parks += 1 }
+	for n in [r.x, r.z, r.w, r.h, usage, zone] { push(f.out.blocks, n) }
+}
+
+fn _fits(f: _Fill, r: city_plan.CityBlock, x, z: int, t: CityType) -> bool {
+	if x+t.wide>r.x+r.w||z+t.high>r.z+r.h { return false }
+	for zz in z..z+t.high { for xx in x..x+t.wide { if f.g.kind[zz*f.g.p.wide+xx]!=city_plan.LOT { return false } } }
+	return true
+}
+
+fn _rows(f: _Fill, r: city_plan.CityBlock, all, zoned: [int]) {
+	let g = f.g
+	var z = r.z
+	while z<r.z+r.h {
+		var row = 0
+		var x = r.x
+		while x<r.x+r.w {
+			if g.kind[z*g.p.wide+x]!=city_plan.LOT {
+				x += 1
+				continue
+			}
+			var fit = filter(zoned, t => _fits(f, r, x, z, f.types[t]))
+			if len(fit)==0 { fit = filter(all, t => _fits(f, r, x, z, f.types[t])) }
+			if len(fit)==0 {
+				x += 1
+				continue
+			}
+			let t = city_plan.pick(g, fit)
+			_build(f, t, x, z)
+			let size = f.types[t]
+			row = max(row, size.high)
+			x += size.wide+(city_plan.chance(g, 500) ? 1 : 0)
+		}
+		z += row>0 ? row+1 : 1
+	}
+}
+
+fn _build(f: _Fill, kind, x, z: int) {
+	let t = f.types[kind]
+	for zz in z..z+t.high { for xx in x..x+t.wide { f.g.kind[zz*f.g.p.wide+xx] = city_plan.BUILT } }
+	_put(f, kind, 0, x*4+t.wide*2, z*4+t.high*2, -1)
+	push(f.pads, city_plan.CityBlock { x, z, w: t.wide, h: t.high })
+	f.out.buildings += 1
+}
+
+// A car park has a free way through its middle and two cells of the pavement for each entry.
+fn _entries(f: _Fill, r: city_plan.CityBlock) {
+	let g = f.g
+	let at = _aisle(r)
+	var parking = false
+	for z in r.z+1..r.z+r.h-1 { if city_plan.kind_at(g, at, z)==city_plan.PARKING { parking = true } }
+	if !parking { return }
+	for side in 0..2 {
+		let z = side==1 ? r.z+r.h-1 : r.z
+		let out = side==1 ? 1 : -1
+		var free = true
+		for x in at..at+2 {
+			if city_plan.kind_at(g, x, z)!=city_plan.PAVE||!city_plan.is_road(g, x, z+out)||city_plan.kind_at(g, x, z-out)!=city_plan.PARKING { free = false }
+		}
+		if !free { continue }
+		for x in at..at+2 { g.kind[z*g.p.wide+x] = city_plan.DRIVE }
+		push(f.out.entries, at)
+		push(f.out.entries, z)
+	}
+	for z in r.z+1..r.z+r.h-1 { for x in at..at+2 { if city_plan.kind_at(g, x, z)==city_plan.PARKING { g.kind[z*g.p.wide+x] = city_plan.DRIVE } } }
+}
+fn _aisle(r: city_plan.CityBlock) -> int = r.x+r.w/2-1
+
+// --- Around the middle -------------------------------------------------------------------------------------------------------------------------
+
+// The smaller half of the buildings with a bit, but at least four.
+fn _smaller(f: _Fill, bit: int) -> [int] {
+	var kinds = _with(f.types, bit)
+	if len(kinds)==0 { kinds = _with(f.types, BUILDING) }
+	let keys = map(kinds, t => long(f.types[t].wide*f.types[t].high)<<32|long(t))
+	sort(keys)
+	return map(range(0, len(keys)>4 ? max(4, len(keys)/2) : len(keys)), i => int(keys[i]&0xffffffff))
+}
+
+// With a yard around, beside a road.
+fn _house(f: _Fill, at: city_plan.Spot, turn: int, from: [int], back: int) -> bool {
+	let g = f.g
+	let kind = city_plan.pick(g, from)
+	let t = f.types[kind]
+	let c = city_plan.ahead(g, at, turn, back*256+max(t.wide, t.high)*128)
+	let x = c.x-t.wide*128+128>>8
+	let z = c.z-t.high*128+128>>8
+	if x<1||z<1||x+t.wide>=g.p.wide||z+t.high>=g.p.high { return false }
+	for zz in z-1..z+t.high+1 {
+		for xx in x-1..x+t.wide+1 { if g.kind[zz*g.p.wide+xx]!=city_plan.LOT||city_plan.in_middle(g, xx, zz, 0) { return false } }
+	}
+	for zz in z-1..z+t.high+1 { for xx in x-1..x+t.wide+1 { g.kind[zz*g.p.wide+xx] = city_plan.YARD } }
+	_build(f, kind, x, z)
+	f.out.houses += 1
+	return true
+}
+
+fn _suburbs(f: _Fill) {
+	let g = f.g
+	if len(_with(f.types, BUILDING))==0 { return }
+	let homes = _smaller(f, HOME)
+	let shops = _smaller(f, SHOP)
+	let works = _smaller(f, WORKS)
+	let m = city_plan.middle(g)
+	for way in g.ways {
+		let small = way.sort==city_plan.SUBURB
+		var i = 2
+		while i+1<len(way.points) {
+			let q = way.points[i]
+			let turn = way.heading[i]
+			i += small ? 3 : 4
+			if !city_plan.on_map(g, q, 256)||city_plan.in_middle(g, q.x>>8, q.z>>8, 2)||city_plan.far_out(g, q) { continue }
+			let east = q.x-m.x>abs(q.z-m.z)&&q.x-m.x>g.across*192
+			for side in [-1, 1] {
+				if !city_plan.chance(g, small ? 850 : 600) { continue }
+				if !_house(f, q, turn+side*16384, !small ? shops : (east ? works : homes), small ? 2 : 4) { continue }
+				if !small||len(f.cars)==0||!city_plan.chance(g, 300) { continue }
+				let c = city_plan.ahead(g, q, turn+side*16384, 2*256-40)
+				_put(f, city_plan.pick(g, f.cars), 0, c.x/64, c.z/64, ((180-(turn&65535)*360/65536)%360+360)%360)
+				f.out.cars += 1
+			}
+		}
+	}
+}
+
+// Trees over the country, in clumps.
+fn _woods(f: _Fill) {
+	let g = f.g
+	if len(f.trees)==0 { return }
+	let budget = long(min(max(g.p.tree_budget, 0), 20000))
+	let form = map_noise.plain(3)
+	let weight: [u8] = array(len(g.kind), 0)
+	var all: long = 0
+	for i in 0..len(weight) {
+		let k = g.kind[i]
+		let x = i%g.p.wide
+		let z = i/g.p.wide
+		if k!=city_plan.LOT&&k!=city_plan.YARD||city_plan.in_middle(g, x, z, 0) { continue }
+		weight[i] = k==city_plan.YARD ? 2 : (map_noise.layered(long(x)*5000, long(z)*5000, g.p.noise^0x7ee5, form)>9000 ? 6 : 1)
+		all += long(weight[i])
+	}
+	for i in 0..len(weight) { if weight[i]>0&&city_plan.roll(g)%all<budget*long(weight[i]) { _plant(f, f.trees, i%g.p.wide, i/g.p.wide) } }
+}
+
+fn _plant(f: _Fill, from: [int], x, z: int) {
+	let kind = city_plan.pick(f.g, from)
+	let px = x*4+city_plan.between(f.g, 1, 3)
+	let pz = z*4+city_plan.between(f.g, 1, 3)
+	_put(f, kind, 0, px, pz, city_plan.between(f.g, 0, 3)*90)
+}
+
+// --- Streets -----------------------------------------------------------------------------------------------------------------------------------
+
+fn _street_life(f: _Fill) {
+	let g = f.g
+	for i in 0..len(g.kind) {
+		let k = g.kind[i]
+		let x = i%g.p.wide
+		let z = i/g.p.wide
+		if k==city_plan.PARK {
+			if len(f.trees)>0&&city_plan.chance(g, 300) { _plant(f, f.trees, x, z) } else if len(f.bushes)>0&&city_plan.chance(g, 150) { _plant(f, f.bushes, x, z) }
+		}
+		if k==city_plan.PAVE { _pave(f, x, z) }
+	}
+	if len(f.trees)>0 { for r in g.rounds { _put(f, city_plan.pick(g, f.trees), 0, (g.xs[r.x]+2)*4, (g.zs[r.z]+2)*4, 0) } }
+}
+
+fn _pave(f: _Fill, x, z: int) {
+	let g = f.g
+	let north = city_plan.is_road(g, x, z-1)
+	let east = city_plan.is_road(g, x+1, z)
+	let south = city_plan.is_road(g, x, z+1)
+	let west = city_plan.is_road(g, x-1, z)
+	let px = x*4+2
+	let pz = z*4+2
+	if north||east||south||west {
+		let turn = north ? 90 : (east ? 180 : (south ? 270 : 0)) // +x of a thing is over the road
+		let dx = east ? 1 : (west ? -1 : 0)
+		let dz = south ? 1 : (north ? -1 : 0)
+		if len(f.lamps)>0&&(x+z*3)%5==0 {
+			_put(f, city_plan.pick(g, f.lamps), 0, px+dx, pz+dz, turn)
+			return
+		}
+		if len(f.trees)>0&&city_plan.chance(g, g.p.trees) {
+			let kind = city_plan.pick(g, f.trees)
+			_put(f, kind, 0, px+dx, pz+dz, city_plan.between(g, 0, 3)*90)
+			return
+		}
+		if len(f.props)>0&&city_plan.chance(g, g.p.props) {
+			_put(f, city_plan.pick(g, f.props), 0, px-dx, pz-dz, (turn+270)%360)
+			return
+		}
+	}
+	if len(f.people)==0||!city_plan.chance(g, g.p.people) { return }
+	let kind = city_plan.pick(g, f.people)
+	_put(f, kind, g.p.crowd, px, pz, city_plan.between(g, 0, 3)*90)
+	f.out.people += 1
+}
+
+// Cars stand along wide roads the way they go, on the right.
+fn _kerbs(f: _Fill) {
+	let g = f.g
+	for r in 0..len(g.xs)+len(g.zs) {
+		let road = g.roads[r]
+		for side in 0..2 {
+			let lane = side==1 ? road.at+road.wide-1 : road.at
+			let out = side==1 ? road.at+road.wide : road.at-1
+			var last = -10
+			for t in road.from+1..road.to-1 {
+				let x = road.down ? lane : t
+				let z = road.down ? t : lane
+				let i = z*g.p.wide+x
+				if g.bridge[i]||g.kind[i]!=city_plan.ROAD||g.ns[i]>=0&&g.ew[i]>=0||t-last<2 { continue }
+				// Two cells from where roads meet or cars turn in.
+				var clear = true
+				for d in -2..3 { if city_plan.kind_at(g, road.down ? out : t+d, road.down ? t+d : out)!=city_plan.PAVE { clear = false } }
+				if !clear { continue }
+				last = t
+				for n in [x, z, road.down ? 1 : 0, r] { push(f.out.kerbs, n) }
+				if len(f.cars)==0||!city_plan.chance(g, g.p.cars) { continue }
+				let car = city_plan.pick(g, f.cars)
+				if f.types[car].bits&FITS_KERB==0 { continue }
+				_put(f, car, 0, x*4+2, z*4+2, road.down ? (side==1 ? 0 : 180) : (side==1 ? 90 : 270))
+				f.out.cars += 1
+			}
+		}
+	}
+}
+
+fn _car_park(f: _Fill, r: city_plan.CityBlock) {
+	let g = f.g
+	if len(f.cars)==0 { return }
+	let at = _aisle(r)
+	var z = r.z*4+10
+	while z<=(r.z+r.h-2)*4-2 {
+		for x in [at*4-3, at*4+11] {
+			if x-3<(r.x+1)*4||x+3>(r.x+r.w-1)*4 { continue }
+			if city_plan.kind_at(g, x/4, z/4)!=city_plan.PARKING||!city_plan.chance(g, 550) { continue }
+			let car = city_plan.pick(g, f.cars)
+			if f.types[car].bits&FITS_ROW==0 { continue }
+			_put(f, car, 0, x, z, x<at*4 ? 90 : 270)
+			f.out.cars += 1
+		}
+		z += 3
+	}
+}
+
+// On the pavement nearest to the middle of the map, first of all things.
+fn _hero(f: _Fill) {
+	let g = f.g
+	if g.p.hero<0 { return }
+	var best = -1
+	var at = -1
+	for i in 0..len(g.kind) {
+		if g.kind[i]!=city_plan.PAVE { continue }
+		let d = abs(i%g.p.wide*2+1-g.p.wide)+abs(i/g.p.wide*2+1-g.p.high)
+		if at>=0&&d>=best { continue }
+		at = i
+		best = d
+	}
+	if at<0 { return }
+	let all = [CityThing { kind: g.p.hero, owner: 1, x: at%g.p.wide*4+2, z: at/g.p.wide*4+2, turn: -1 }]
+	for t in f.out.things { push(all, t) }
+	f.out.things = all
+}
+
+// --- The land ----------------------------------------------------------------------------------------------------------------------------------
+
+// Hills around the middle, the bed of the river below its banks, even roads, and flat ground under buildings.
+fn _relief(f: _Fill, heights: [int]) {
+	let g = f.g
+	let row = g.p.wide+1
+	let form = map_noise.plain(4)
+	let half = max(g.across, g.down)/2
+	let x0 = g.left+g.across/2
+	let z0 = g.top+g.down/2
+	for i in 0..len(heights) {
+		let x = i%row
+		let z = i/row
+		let part = g.p.grown ? map_noise.step(half*11/10, half*26/10, max(abs(x-x0), abs(z-z0))) : 65536
+		if part==0 {
+			heights[i] = 0
+			continue
+		}
+		let n = long(map_noise.layered(long(x)*1800, long(z)*1800, g.p.noise^0x51ed, form))
+		heights[i] = int(max(0, ((n+40000)*g.p.relief*16>>16)*part>>16))
+	}
+	let even = array(len(heights), false)
+	for i in 0..len(g.kind) {
+		let k = g.kind[i]
+		let c = i/g.p.wide*row+i%g.p.wide
+		for corner in [c, c+1, c+row, c+row+1] {
+			if k==city_plan.WATER { heights[corner] = -10 }
+			if k==city_plan.ROAD||k==city_plan.STREET { even[corner] = true }
+		}
+	}
+	let roads = filter(range(row, len(heights)-row), i => even[i]&&i%row>0&&i%row<row-1)
+	let next = array(len(roads), 0)
+	for _ in 0..8 {
+		for k in 0..len(roads) {
+			let i = roads[k]
+			next[k] = (heights[i-1]+heights[i+1]+heights[i-row]+heights[i+row])/4
+		}
+		for k in 0..len(roads) { heights[roads[k]] = next[k] }
+	}
+	for b in f.pads {
+		var sum: long = 0
+		for z in b.z..b.z+b.h+1 { for x in b.x..b.x+b.w+1 { sum += heights[z*row+x] } }
+		let flat = int(sum/((b.w+1)*(b.h+1)))
+		for z in b.z..b.z+b.h+1 { for x in b.x..b.x+b.w+1 { heights[z*row+x] = flat } }
+	}
+}
+
+// --- Pictures ----------------------------------------------------------------------------------------------------------------------------------
+
+// Lots around the middle are green, as parks are, and so are other cells up to `green`.
+fn _letters(g: city_plan.City, letters: [u8], first: int, out: [u8], green: int) {
+	for i in 0..len(out) {
+		var k = int(g.kind[i])
+		if (k==city_plan.LOT||k==green)&&g.p.grown&&!city_plan.in_middle(g, i%g.p.wide, i/g.p.wide, 0) { k = city_plan.PARK }
+		out[i] = letters[first+k]
+	}
+}
+
+// Groups of tiles. The first 16 are for where wide roads meet, by which arms there are: north, east, south, west.
+const _DOWN = 16 // a wide road along z
+const _ACROSS = 17
+const _SMALL_DOWN = 18
+const _SMALL_ACROSS = 19
+const _STREET = 20
+const _PAVE = 21
+const _WATER = 22
+const _GRASS = 23
+const _PARKING_TILE = 24
+const _LOT = 25
+const _OPEN = 26 // where a street meets the side of a road: along x 4 more, of a street 2 more, at the end of the street 1 more
+const _END = 34 // of a street: along x 2 more, at its end 1 more
+
+// One of the pictures of a group, or -1.
+fn _look(g: city_plan.City, looks, tiles: [int], group, by: int) -> int {
+	let n = looks[group*2+1]
+	if n==0 { return -1 }
+	return tiles[looks[group*2]+(n>1 ? int(map_noise.hash_at(long(by), 7, 3, g.p.noise)%u64(n)) : 0)]
+}
+
+// Where a street ends at a road: the line at the edge of the road opens, and the street has a line to stop at.
+fn _mouths(g: city_plan.City, looks, tiles: [int]) -> [int] {
+	let over = array(len(g.kind), -1)
+	for r in len(g.xs)+len(g.zs)..len(g.roads) {
+		let s = g.roads[r]
+		for end in 0..2 {
+			let edge = end==1 ? s.to : s.from-1
+			let bx = s.down ? s.at : edge
+			let bz = s.down ? edge : s.at
+			if !city_plan.inside(g, bx, bz) { continue }
+			let to = s.down ? g.ew[bz*g.p.wide+bx] : g.ns[bz*g.p.wide+bx]
+			if to<0 { continue }
+			let road = g.roads[to]
+			if road.down==s.down||(end==1 ? road.at!=s.to : road.at+road.wide!=s.from) { continue }
+			let open = _look(g, looks, tiles, _OPEN+(road.down ? 0 : 4)+(road.small ? 2 : 0)+end, 0)
+			if open>=0 {
+				for along in -1..3 {
+					for k in 0..road.wide {
+						let x = road.down ? road.at+k : s.at+along
+						let z = road.down ? s.at+along : road.at+k
+						if !city_plan.inside(g, x, z) { continue }
+						let i = z*g.p.wide+x
+						if (road.down ? g.ns[i] : g.ew[i])!=to||(road.down ? g.ew[i] : g.ns[i])>=0||g.kind[i]==city_plan.ISLAND { continue }
+						over[i] = road.down ? open+(along+1)*road.wide+k : open+k*4+along+1
+					}
+				}
+			}
+			let last = _look(g, looks, tiles, _END+(s.down ? 0 : 2)+end, 0)
+			if last<0 { continue }
+			for along in 0..2 {
+				for k in 0..s.wide {
+					let t = (end==1 ? s.to-2 : s.from)+along
+					let i = s.down ? t*g.p.wide+s.at+k : (s.at+k)*g.p.wide+t
+					if g.kind[i]!=city_plan.STREET||(s.down ? g.ew[i] : g.ns[i])>=0 { continue }
+					over[i] = s.down ? last+along*2+k : last+k*2+along
+				}
+			}
+		}
+	}
+	return over
+}
+
+fn _tiles(f: _Fill, looks, tiles: [int]) {
+	let g = f.g
+	let over = _mouths(g, looks, tiles)
+	for i in 0..len(over) {
+		let x = i%g.p.wide
+		let z = i/g.p.wide
+		let k = int(g.kind[i])
+		let road = k==city_plan.ROAD||k==city_plan.STREET
+		var tile = over[i]
+		if road&&(_drive(g, x-1, z)||_drive(g, x+1, z)||_drive(g, x, z-1)||_drive(g, x, z+1)) {
+			let t = _look(g, looks, tiles, _STREET, 0)
+			if t>=0 { tile = t+z%2*2+x%2 }
+		}
+		if tile<0 { tile = _tile(g, looks, tiles, i, k) }
+		if tile<0 { continue }
+		push(f.out.fixed, x)
+		push(f.out.fixed, z)
+		push(f.out.fixed, tile)
+	}
+}
+fn _drive(g: city_plan.City, x, z: int) -> bool = city_plan.kind_at(g, x, z)==city_plan.DRIVE
+
+fn _tile(g: city_plan.City, looks, tiles: [int], i, k: int) -> int {
+	let x = i%g.p.wide
+	let z = i/g.p.wide
+	let down = g.ns[i]>=0
+	let flat = g.ew[i]>=0
+	let v = g.roads[max(g.ns[i], 0)]
+	let h = g.roads[max(g.ew[i], 0)]
+	var group = _LOT
+	var by = 0
+	var at = z%2*2+x%2
+	if k==city_plan.ROAD&&down&&flat&&!v.small&&!h.small {
+		group = (h.at>g.top ? 1 : 0)+(v.at+v.wide<g.left+g.across ? 2 : 0)+(h.at+h.wide<g.top+g.down ? 4 : 0)+(v.at>g.left ? 8 : 0)
+		at = (z-h.at)*4+x-v.at
+	} else if k==city_plan.ROAD&&down&&!v.small {
+		group = _DOWN
+		by = v.at*131+z/4
+		at = z%4*4+x-v.at
+	} else if k==city_plan.ROAD&&flat&&!h.small {
+		group = _ACROSS
+		by = h.at*131+x/4+7919
+		at = (z-h.at)*4+x%4
+	} else if k==city_plan.STREET&&down&&!flat {
+		group = _SMALL_DOWN
+		by = v.at*131+z/2+104729
+		at = z%2*2+x-v.at
+	} else if k==city_plan.STREET&&flat&&!down {
+		group = _SMALL_ACROSS
+		by = h.at*131+x/2+1299709
+		at = (z-h.at)*2+x%2
+	} else {
+		let green = k==city_plan.PARK||k==city_plan.ISLAND||k==city_plan.YARD||k==city_plan.LOT&&g.p.grown&&!city_plan.in_middle(g, x, z, 0)
+		if k==city_plan.STREET||k==city_plan.ROAD||k==city_plan.DRIVE { group = _STREET }
+		if k==city_plan.PAVE { group = _PAVE }
+		if k==city_plan.WATER { group = _WATER }
+		if k==city_plan.PARKING { group = _PARKING_TILE }
+		if green { group = _GRASS }
+		by = x/2*977+z/2
+	}
+	let t = _look(g, looks, tiles, group, by)
+	return t<0 ? -1 : t+at
+}
+
+// --- For C -------------------------------------------------------------------------------------------------------------------------------------
+
+// Each part is its length in items, then the items.
+fn _part(out, from: [int], each: int) {
+	push(out, len(from)/each)
+	for n in from { push(out, n) }
+}
+
+// Numbers of what there is, then parts: roads, blocks, entries of car parks, places by the kerb, where roads meet, bridges, things, tiles, ways with
+// their points, bridges of ways, where ways meet.
+fn _written(f: _Fill) -> [int] {
+	let g = f.g
+	let o = f.out
+	let out = [
+		g.left, g.top, g.across, g.down, g.wet ? 1 : 0, g.low, g.high, len(g.rounds), o.parks, o.houses, o.buildings, o.cars, o.people
+	]
+	push(out, len(g.roads))
+	for r in g.roads { for n in [r.at, r.from, r.to, r.wide, r.down ? 1 : 0, r.small ? 1 : 0] { push(out, n) } }
+	_part(out, o.blocks, 6)
+	_part(out, o.entries, 2)
+	_part(out, o.kerbs, 4)
+	_part(out, city_plan.junctions(g), 7)
+	_part(out, city_plan.bridges(g), 3)
+	push(out, len(o.things))
+	for t in o.things { for n in [t.kind, t.owner, t.x, t.z, t.turn] { push(out, n) } }
+	_part(out, o.fixed, 3)
+	push(out, len(g.ways))
+	for w in g.ways {
+		push(out, w.wide)
+		push(out, w.sort)
+		push(out, len(w.points))
+		for p in w.points {
+			push(out, p.x)
+			push(out, p.z)
+		}
+	}
+	_part(out, city_plan.way_bridges(g), 3)
+	push(out, len(g.nodes))
+	for n in g.nodes { for v in [n.at.x, n.at.z, n.a, n.b, n.sort] { push(out, v) } }
+	return out
+}
+
+test "houses stand on their own ground" {
+	let types = map([BUILDING|HOME, BUILDING|SHOP, TREE, LAMP, CAR|FITS_KERB|FITS_ROW, PERSON], b => CityType { bits: b, wide: b&HOME!=0 ? 3 : 4, high: 3 })
+	for grown in [false, true] {
+		let p = city_plan.small_plan(7, grown)
+		let heights = array((p.wide+1)*(p.high+1), 0)
+		let empty: [u8] = []
+		let out = make(p, types, empty, [], [], heights, empty, empty, empty)
+		var at = 14+out[13]*6
+		at += 1+out[at]*6
+		at += 1+out[at]*2
+		at += 1+out[at]*4
+		at += 1+out[at]*7
+		at += 1+out[at]*3
+		let taken = array(p.wide*p.high, false)
+		var houses = 0
+		for k in 0..out[at] {
+			let kind = out[at+1+k*5]
+			if kind>1 { continue }
+			houses += 1
+			let t = types[kind]
+			let x0 = (out[at+3+k*5]-t.wide*2)/4
+			let z0 = (out[at+4+k*5]-t.high*2)/4
+			for z in z0..z0+t.high {
+				for x in x0..x0+t.wide {
+					assert !taken[z*p.wide+x]
+					taken[z*p.wide+x] = true
+					assert heights[z*(p.wide+1)+x]==heights[z0*(p.wide+1)+x0]
+				}
+			}
+		}
+		assert houses==out[10]&&houses>20&&out[11]>0
+	}
+}

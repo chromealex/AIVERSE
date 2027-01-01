@@ -5,9 +5,11 @@ Every demo here is a 3D scene drawn by the engine's `Renderer3D`. The page holds
 | File | What it gives |
 |---|---|
 | `Stage.h` | renderer, sun and sky, PRISMA, orbit camera and taps on InputFlow, open ground or meadow, `run()` for the browser and for scripted native frames |
+| `fledge/` | the pictures of the scenes, their shapes and the ground in Fledge (library `nemi_demos_fdg`). After a change run `tools/fledge/generate.py nemi_demos_fdg` |
 | `Shapes.h` | a frame as a list of solids in metres, without a device, so tests read the same picture |
 | `ShapeView.h` | draws that list, and the paved place under the scene |
 | `stage.css`, `stage.js` | panel, buttons, sliders, two languages |
+| `fledge.sh` | compiles the generated C of `fledge/` for the web, used by `build.sh` and by demos with a build of their own |
 | `build.sh DEMO EMSCRIPTEN_BUILD OUT` | links `demos/DEMO/*.cpp` with the engine libraries of the web client and writes the page |
 | `check.cjs` | opens the page in Chromium: cold, repeat and phone visits |
 

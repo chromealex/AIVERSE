@@ -1,35 +1,69 @@
+// Calls engine/fledge/lightmap_uv.fdg.
 #include "LightmapUv.h"
-#include "engine/core/HashPrimitives.h"
-#include <algorithm>
+#include "engine/fledge/Call.h"
 #include <cstring>
 
 namespace nemi::render {
+using namespace fledge::detail;
 namespace {
-constexpr uint64_t kFnvBasis = 1469598103934665603ull;   // historical basis (cache keys stay stable)
-void mix(uint64_t& h, const void* p, size_t n) { h = fnv1a64(static_cast<const uint8_t*>(p), n, h); }
-template <class T> void put(std::string& s, T v) { s.append(reinterpret_cast<const char*>(&v), sizeof v); }
-struct Reader {
-    const std::string& s; size_t at = 0; bool ok = true;
-    template <class T> T get() {
-        T v{};
-        if (at + sizeof v > s.size()) { ok = false; return v; }
-        std::memcpy(&v, s.data() + at, sizeof v); at += sizeof v;
-        return v;
+static_assert(sizeof(ModelVertex) == 60 && offsetof(ModelVertex, joints) == 52);
+fl_arr_u32 words(const std::vector<ModelVertex>& list) {
+    return {reinterpret_cast<uint32_t*>(const_cast<ModelVertex*>(list.data())), int64_t(list.size() * 15)};
+}
+fl_arr_u32 words(const std::vector<uint32_t>& list) { return {const_cast<uint32_t*>(list.data()), int64_t(list.size())}; }
+
+// The parts of a model for the library, six numbers each.
+std::vector<uint32_t> partsOf(const Model& m) {
+    if (m.vertices.size() > kMost / 15 || m.indices.size() > kMost) throw std::runtime_error("lightmap UVs: the model is too large");
+    std::vector<uint32_t> out;
+    for (size_t mesh = 0; mesh < m.meshes.size(); ++mesh)
+        for (const auto& p : m.meshes[mesh].primitives)
+            out.insert(out.end(), {uint32_t(mesh), p.firstVertex, p.vertexCount, p.firstIndex, p.indexCount, uint32_t(!p.jointPalette.empty())});
+    nemi_fdg_lightmap_find(view(out), view(m.indices), int32_t(m.vertices.size()));
+    return out;
+}
+
+// `file` fits the model.
+void rebuild(Model& m, std::vector<uint32_t>& parts, const std::vector<uint32_t>& file) {
+    const auto meshes = int32_t(m.meshes.size());
+    const Sizes sizes = nemi_fdg_lightmap_sizes(words(file), view(parts), meshes);
+    std::vector<ModelVertex> vertices(size_t(sizes.vertices));
+    std::vector<uint32_t> indices(size_t(sizes.indices));
+    nemi_fdg_lightmap_rebuild(words(file), view(parts), meshes, words(m.vertices), view(m.indices), words(vertices), view(indices));
+    const uint32_t* row = parts.data();
+    for (auto& mesh : m.meshes)
+        for (auto& p : mesh.primitives) {
+            p.firstVertex = row[1], p.vertexCount = row[2], p.firstIndex = row[3], p.indexCount = row[4];
+            if (row[5] == 2) {
+                p.lightmapUv = true;
+                p.morphTargets = 0;
+                p.morphDeltas.clear();
+            }
+            row += 6;
+        }
+    m.vertices = std::move(vertices);
+    m.indices = std::move(indices);
+}
+
+std::vector<uint32_t> fileOf(uint64_t hash, const std::vector<LightmapUvMesh>& meshes) {
+    std::vector<uint32_t> out = {0x56554d4cu, 1, uint32_t(hash), uint32_t(hash >> 32), uint32_t(meshes.size())};
+    for (const auto& m : meshes) {
+        out.insert(out.end(), {uint32_t(m.mesh), uint32_t(m.prims.size())});
+        for (const auto& p : m.prims) {
+            out.insert(out.end(), {uint32_t(p.xref.size()), uint32_t(p.indices.size())});
+            for (size_t i = 0; i < p.xref.size(); ++i) out.insert(out.end(), {p.xref[i], p.uv[i * 2] | uint32_t(p.uv[i * 2 + 1]) << 16});
+            out.insert(out.end(), p.indices.begin(), p.indices.end());
+        }
     }
-};
+    return out;
+}
 } // namespace
 
 void primitiveVertexRange(const Model& m, const Primitive& p, uint32_t& first, uint32_t& count) {
-    first = p.firstVertex; count = p.vertexCount;
-    if (count && size_t(first) + count <= m.vertices.size()) {
-        bool inside = true;
-        for (uint32_t i = 0; i < p.indexCount && inside; ++i) { const uint32_t v = m.indices[p.firstIndex + i]; inside = v >= first && v < first + count; }
-        if (inside) return;
-    }
-    uint32_t lo = UINT32_MAX, hi = 0;
-    for (uint32_t i = 0; i < p.indexCount && p.firstIndex + i < m.indices.size(); ++i) { const uint32_t v = m.indices[p.firstIndex + i]; lo = std::min(lo, v); hi = std::max(hi, v); }
-    if (lo > hi) { first = 0; count = 0; return; }
-    first = lo; count = hi - lo + 1;
+    uint32_t part[6] = {0, p.firstVertex, p.vertexCount, p.firstIndex, p.indexCount, 0};
+    const ThreadMemory memory;
+    nemi_fdg_lightmap_find(view(part), view(m.indices), int32_t(m.vertices.size()));
+    first = part[1], count = part[2];
 }
 
 bool meshHasLightmapUv(const Model& m, int mesh) {
@@ -39,106 +73,35 @@ bool meshHasLightmapUv(const Model& m, int mesh) {
 }
 
 uint64_t lightmapSourceHash(const Model& m) {
-    uint64_t h = kFnvBasis;
-    for (const auto& mesh : m.meshes)
-        for (const auto& p : mesh.primitives) {
-            uint32_t first = 0, count = 0;
-            primitiveVertexRange(m, p, first, count);
-            mix(h, &count, 4); mix(h, &p.indexCount, 4);
-            for (uint32_t i = 0; i < count && first + i < m.vertices.size(); ++i) {
-                const auto& v = m.vertices[first + i];
-                mix(h, &v.pos, sizeof v.pos); mix(h, &v.nrm, sizeof v.nrm);
-            }
-            for (uint32_t i = 0; i < p.indexCount && p.firstIndex + i < m.indices.size(); ++i) {
-                const uint32_t rel = m.indices[p.firstIndex + i] - first;
-                mix(h, &rel, 4);
-            }
-        }
-    return h;
+    const ThreadMemory memory;
+    const auto parts = partsOf(m);
+    return uint64_t(nemi_fdg_lightmap_hash(view(parts), words(m.vertices), view(m.indices)));
 }
 
 std::string encodeLightmapUvs(uint64_t sourceHash, const std::vector<LightmapUvMesh>& meshes) {
-    std::string s = "LMUV";
-    put<uint32_t>(s, 1); put<uint64_t>(s, sourceHash); put<uint32_t>(s, uint32_t(meshes.size()));
-    for (const auto& m : meshes) {
-        put<uint32_t>(s, uint32_t(m.mesh)); put<uint32_t>(s, uint32_t(m.prims.size()));
-        for (const auto& p : m.prims) {
-            put<uint32_t>(s, uint32_t(p.xref.size())); put<uint32_t>(s, uint32_t(p.indices.size()));
-            for (size_t i = 0; i < p.xref.size(); ++i) { put<uint32_t>(s, p.xref[i]); put<uint16_t>(s, p.uv[i * 2]); put<uint16_t>(s, p.uv[i * 2 + 1]); }
-            for (uint32_t i : p.indices) put<uint32_t>(s, i);
-        }
-    }
-    return s;
+    const auto file = fileOf(sourceHash, meshes);
+    return {reinterpret_cast<const char*>(file.data()), file.size() * 4};
 }
 
 void applyLightmapUvMeshes(Model& m, const std::vector<LightmapUvMesh>& meshes) {
-    std::vector<const LightmapUvMesh*> byMesh(m.meshes.size(), nullptr);
-    for (const auto& lm : meshes) if (lm.mesh >= 0 && size_t(lm.mesh) < m.meshes.size()) byMesh[size_t(lm.mesh)] = &lm;
-    std::vector<ModelVertex> verts;
-    std::vector<uint32_t> idx;
-    verts.reserve(m.vertices.size()); idx.reserve(m.indices.size());
-    // rebuild in the original primitive order so untouched primitives keep their data (offsets move)
-    for (size_t mi = 0; mi < m.meshes.size(); ++mi)
-        for (size_t pi = 0; pi < m.meshes[mi].primitives.size(); ++pi) {
-            Primitive& p = m.meshes[mi].primitives[pi];
-            const LightmapUvMesh* lm = byMesh[mi];
-            uint32_t srcFirst = 0, srcCount = 0;
-            primitiveVertexRange(m, p, srcFirst, srcCount);
-            const uint32_t first = uint32_t(verts.size()), firstIdx = uint32_t(idx.size());
-            if (lm && pi < lm->prims.size() && p.jointPalette.empty()) {
-                const auto& lp = lm->prims[pi];
-                for (size_t i = 0; i < lp.xref.size(); ++i) {
-                    ModelVertex v = m.vertices[srcFirst + lp.xref[i]];
-                    v.joints[0] = uint8_t(lp.uv[i * 2] & 255); v.joints[1] = uint8_t(lp.uv[i * 2] >> 8);
-                    v.joints[2] = uint8_t(lp.uv[i * 2 + 1] & 255); v.joints[3] = uint8_t(lp.uv[i * 2 + 1] >> 8);
-                    std::memset(v.weights, 0, 4);
-                    verts.push_back(v);
-                }
-                for (uint32_t i : lp.indices) idx.push_back(first + i);
-                p.vertexCount = uint32_t(lp.xref.size());
-                p.lightmapUv = true;
-                p.morphTargets = 0; p.morphDeltas.clear();
-            } else {
-                for (uint32_t i = 0; i < srcCount; ++i) verts.push_back(m.vertices[srcFirst + i]);
-                for (uint32_t i = 0; i < p.indexCount; ++i) idx.push_back(m.indices[p.firstIndex + i] - srcFirst + first);
-                p.vertexCount = srcCount;
-            }
-            p.firstVertex = first; p.firstIndex = firstIdx; p.indexCount = uint32_t(idx.size()) - firstIdx;
-        }
-    m.vertices = std::move(verts);
-    m.indices = std::move(idx);
+    const ThreadMemory memory;
+    auto parts = partsOf(m);
+    rebuild(m, parts, fileOf(0, meshes));
 }
 
 bool applyLightmapUvs(Model& m, const std::string& bytes, std::string* error) {
-    auto fail = [&](const char* why) { if (error) *error = why; return false; };
-    if (bytes.size() < 20 || bytes.compare(0, 4, "LMUV") != 0) return fail("not a lightmap UV file");
-    Reader r{bytes, 4};
-    if (r.get<uint32_t>() != 1) return fail("unknown lightmap UV version");
-    if (r.get<uint64_t>() != lightmapSourceHash(m)) return fail("made for other geometry (re-bake to regenerate)");
-    std::vector<LightmapUvMesh> meshes(r.get<uint32_t>());
-    if (meshes.size() > m.meshes.size()) return fail("too many meshes");
-    for (auto& lm : meshes) {
-        lm.mesh = int(r.get<uint32_t>());
-        if (lm.mesh < 0 || size_t(lm.mesh) >= m.meshes.size()) return fail("mesh index out of range");
-        const auto& src = m.meshes[size_t(lm.mesh)].primitives;
-        lm.prims.resize(r.get<uint32_t>());
-        if (lm.prims.size() != src.size()) return fail("primitive count differs");
-        for (size_t pi = 0; pi < lm.prims.size() && r.ok; ++pi) {
-            auto& p = lm.prims[pi];
-            uint32_t rangeFirst = 0, rangeCount = 0;
-            primitiveVertexRange(m, src[pi], rangeFirst, rangeCount);
-            const uint32_t nv = r.get<uint32_t>(), ni = r.get<uint32_t>();
-            if (!r.ok || size_t(nv) * 8 + size_t(ni) * 4 > bytes.size() - r.at) return fail("truncated");
-            p.xref.resize(nv); p.uv.resize(size_t(nv) * 2); p.indices.resize(ni);
-            for (uint32_t i = 0; i < nv; ++i) {
-                p.xref[i] = r.get<uint32_t>(); p.uv[i * 2] = r.get<uint16_t>(); p.uv[i * 2 + 1] = r.get<uint16_t>();
-                if (p.xref[i] >= rangeCount) return fail("vertex reference out of range");
-            }
-            for (uint32_t i = 0; i < ni; ++i) if ((p.indices[i] = r.get<uint32_t>()) >= nv) return fail("index out of range");
-        }
+    const ThreadMemory memory;
+    auto parts = partsOf(m);
+    std::vector<uint32_t> file(bytes.size() / 4);
+    if (!file.empty()) std::memcpy(file.data(), bytes.data(), file.size() * 4);
+    const bool known = file.size() >= 5 && file.size() <= kMost;
+    const int64_t hash = known ? nemi_fdg_lightmap_hash(view(parts), words(m.vertices), view(m.indices)) : 0;
+    const std::string why = known ? text(nemi_fdg_lightmap_trouble(words(file), view(parts), int32_t(m.meshes.size()), hash)) : "not a lightmap UV file";
+    if (!why.empty()) {
+        if (error) *error = why;
+        return false;
     }
-    if (!r.ok) return fail("truncated");
-    applyLightmapUvMeshes(m, meshes);
+    rebuild(m, parts, file);
     return true;
 }
 

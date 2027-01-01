@@ -1,7 +1,6 @@
 #pragma once
-// Crash-safe document publishing for platforms without the POSIX *at() calls (Windows). The POSIX code paths in
-// Studio documents stage descriptor-relative (openat / renameat); this is the same contract with
-// std::filesystem and the CRT: the folder must not be a symlink / junction, the staging file is created
+// Crash-safe document publishing. With the POSIX *at() calls it works relative to the opened folder (openat / renameat), so nobody can put
+// another folder in its place meanwhile; on Windows it is the same contract with std::filesystem and the CRT: the folder must not be a symlink / junction, the staging file is created
 // exclusively (an existing file or link fails, nothing is followed or truncated), its bytes are flushed to disk,
 // and only then is it renamed over the live file. On failure the staging file is removed; the live file is untouched.
 #include <algorithm>
@@ -65,6 +64,29 @@ inline void writeNewFileDurably(const std::filesystem::path& file, const std::st
 // Publishes `bytes` as dir/filename through dir/pendingName (see the header comment).
 inline void stagedWrite(const std::filesystem::path& dir, const std::string& filename, const std::string& pendingName,
                         const std::string& bytes, const std::string& what) {
+#ifndef _WIN32
+    const int folder = ::open(dir.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (folder < 0) throw std::runtime_error("Cannot open " + what + " folder");
+    const int fd = ::openat(folder, pendingName.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    const char* wrong = fd < 0 ? "Cannot create exclusive " : nullptr;
+    const char* where = " staging file";
+    for (std::size_t offset = 0; !wrong && offset < bytes.size();) {
+        const auto n = ::write(fd, bytes.data() + offset, bytes.size() - offset);
+        if (n <= 0) wrong = "Failed writing ";
+        else offset += std::size_t(n);
+    }
+    if (!wrong && ::fsync(fd) != 0) wrong = "Failed flushing ";
+    if (fd >= 0 && ::close(fd) != 0 && !wrong) wrong = "Failed flushing ";
+    if (!wrong && ::renameat(folder, pendingName.c_str(), folder, filename.c_str()) != 0) {
+        wrong = "Cannot publish ";
+        where = " file";
+    }
+    // A staging file of somebody else is not ours to remove.
+    if (wrong && fd >= 0) (void)::unlinkat(folder, pendingName.c_str(), 0);
+    if (!wrong) (void)::fsync(folder);
+    (void)::close(folder);
+    if (wrong) throw std::runtime_error(wrong + what + where);
+#else
     if (!plainDirectory(dir)) throw std::runtime_error("Cannot open " + what + " folder");
     const std::filesystem::path pending = dir / pendingName;
     writeNewFileDurably(pending, bytes, what);
@@ -75,6 +97,7 @@ inline void stagedWrite(const std::filesystem::path& dir, const std::string& fil
         std::filesystem::remove(pending, ignore);
         throw std::runtime_error("Cannot publish " + what + " file");
     }
+#endif
 }
 
 } // namespace nemi::platform

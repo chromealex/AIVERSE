@@ -1,0 +1,542 @@
+// The birth of particles: forms, directions and first values, and when the emitters of a play make them.
+//
+// GPU-TWIN: engine/compute/shaders/emitter.fdg for the emitters that a graphics card can run whole. SIMD: exempt: each particle takes its numbers
+// of chance in turn, and few are born in a step.
+use fx_table as tb
+use fx_world as fw
+use math
+use vectors
+
+const _PI: f32 = 3.1415927
+
+const _POINT = 0
+const _SPHERE = 1
+const _DISC = 2
+const _RING = 3
+const _HALF_SPHERE = 4
+const _CONE = 5
+const _BOX = 6
+const _LINE = 7
+const _DONUT = 8
+
+const _SHELL = 1
+const _EDGE = 2
+const _VERTEX = 3
+
+const _ARC_RANDOM = 0
+const _ARC_LOOP = 1
+const _ARC_BACK = 2
+
+// The time of an emitter, from 0 to 1.
+fn _share(w: fw.World, e: int, time: f32) -> f32 {
+	if w.emitters[e].duration<=0.0 { return 0.0 }
+	let x = max(0.0, time)/w.emitters[e].duration
+	return w.emitters[e].looped ? x-floor(x) : min(x, 1.0)
+}
+
+// How far from the middle, as a part of the radius: anywhere in the outer part that `thickness` leaves.
+fn _depth(w: fw.World, thickness, dimensions: f32) -> f32 {
+	let u = fw.unit(w)
+	if thickness>=1.0 { return dimensions==3.0 ? f32(math.pow(f64(u), 1.0/3.0)) : math.sqrt(u) }
+	let inner = math.pow(1.0-thickness, dimensions)
+	return math.pow(inner+(1.0-inner)*u, 1.0/dimensions)
+}
+
+// One particle of an emitter. `part`: how far through the step it is born; `rank`: its place among those of a burst, or -1.
+value struct _Birth {
+	slot, effect, emitter, e: int
+	part, rank: f32
+}
+
+fn _angle(w: fw.World, b: _Birth) -> f32 {
+	let mode = w.emitters[b.e].arc_mode
+	let spread = w.emitters[b.e].arc_spread
+	var f: f32 = 0.0
+	if mode==_ARC_RANDOM {
+		if w.emitters[b.e].arc>=360.0&&spread<=0.0 { return fw.unit(w)*2.0*_PI }
+		f = fw.unit(w)
+	} else if mode==_ARC_LOOP||mode==_ARC_BACK {
+		let x = w.counts[b.slot*fw.COUNTS+fw.ARC+b.emitter]+w.emitters[b.e].arc_speed*b.part
+		if mode==_ARC_LOOP {
+			f = x-floor(x)
+		} else {
+			let y = x-2.0*floor(x/2.0)
+			f = y<=1.0 ? y : 2.0-y
+		}
+	} else {
+		f = b.rank>=0.0 ? b.rank : fw.unit(w)
+	}
+	if spread>0.0 { f = floor(f/spread+0.0001)*spread }
+	return f*min(w.emitters[b.e].arc, 360.0)*fw.DEGREE
+}
+
+// Where it starts, seen from the middle of the play, and what its form says of its direction.
+value struct _Spot {
+	off, rim, normal: vectors.Vec
+	rim_part: f32 // how near to the rim of a cone, or -1
+	has_normal: bool
+}
+
+fn _turned(w: fw.World, b: _Birth, v: vectors.Vec) -> vectors.Vec {
+	if !w.emitters[b.e].turned { return v }
+	let m = w.emitters[b.e].turn
+	return m.x*v.x+m.y*v.y+m.z*v.z
+}
+
+fn _placed(w: fw.World, b: _Birth, v: vectors.Vec) -> vectors.Vec = fw.outward(w, b.slot, _turned(w, b, v))
+
+fn _nowhere() -> vectors.Vec = vectors.vec(0.0, 0.0, 0.0)
+
+fn _spot(off: vectors.Vec) -> _Spot = _Spot { off, rim: _nowhere(), normal: _nowhere(), rim_part: -1.0, has_normal: false }
+
+fn _ball(w: fw.World, b: _Birth, half: bool) -> _Spot {
+	let e = b.e
+	let z = half ? fw.unit(w) : fw.unit(w)*2.0-1.0
+	let a = _angle(w, b)
+	let r = math.sqrt(max(0.0, 1.0-z*z))
+	let k: f32 = w.emitters[e].emit_from==_SHELL ? 1.0 : _depth(w, w.emitters[e].thickness, 3.0)
+	let q = vectors.vec(r*math.cos(a), z, r*math.sin(a))*(w.emitters[e].radius*k)
+	// A sphere that is not turned stands in the axes of the world.
+	return _spot(half||w.emitters[e].turned ? _placed(w, b, q) : q)
+}
+
+fn _round(w: fw.World, b: _Birth, shape: int, axis: vectors.Vec) -> _Spot {
+	let e = b.e
+	let radius = w.emitters[e].radius
+	let thickness = w.emitters[e].thickness
+	let a = _angle(w, b)
+	var r = radius
+	if shape!=_RING&&w.emitters[e].emit_from!=_SHELL {
+		if thickness>=1.0 {
+			r = radius*math.sqrt(fw.unit(w))
+		} else {
+			let u = fw.unit(w)
+			let inner = (1.0-thickness)*(1.0-thickness)
+			r = radius*math.sqrt(inner+(1.0-inner)*u)
+		}
+	}
+	if shape!=_CONE { return _spot(_placed(w, b, vectors.vec(r*math.cos(a), 0.0, r*math.sin(a)))) }
+	// The base of a cone stands across its own axis.
+	var base = fw.Sides { side: vectors.vec(1.0, 0.0, 0.0), front: vectors.vec(0.0, 0.0, 1.0) }
+	var rim = _nowhere()
+	if w.emitters[e].turned {
+		let d = vectors.unit(w.emitters[e].direction)
+		if abs(d.y)<=0.999 { base = fw.sides(d) }
+		rim = vectors.unit(_placed(w, b, base.side*math.cos(a)+base.front*math.sin(a)))
+	} else {
+		base = fw.sides(axis)
+		rim = base.side*math.cos(a)+base.front*math.sin(a)
+	}
+	return _Spot { off: rim*r, rim, normal: _nowhere(), rim_part: radius>0.0 ? r/radius : -1.0, has_normal: false }
+}
+
+fn _half(w: fw.World) -> f32 = fw.unit(w)<0.5 ? -0.5 : 0.5
+
+fn _box(w: fw.World, b: _Birth) -> _Spot {
+	let s = w.emitters[b.e].box_size
+	let from = w.emitters[b.e].emit_from
+	var q = _nowhere()
+	if from==_SHELL { // one of 6 faces, by its area
+		let ax = s.y*s.z
+		let ay = s.x*s.z
+		let pick = fw.unit(w)*(ax+ay+s.x*s.y)
+		let x = fw.unit(w)-0.5
+		let y = fw.unit(w)-0.5
+		let h = _half(w)
+		q = pick<ax ? vectors.vec(h, x, y) : pick<ax+ay ? vectors.vec(x, h, y) : vectors.vec(x, y, h)
+	} else if from==_EDGE { // one of 12 edges, by its length
+		let pick = fw.unit(w)*4.0*(s.x+s.y+s.z)
+		let x = fw.unit(w)-0.5
+		let g = _half(w)
+		let h = _half(w)
+		q = pick<4.0*s.x ? vectors.vec(x, g, h) : pick<4.0*(s.x+s.y) ? vectors.vec(g, x, h) : vectors.vec(g, h, x)
+	} else {
+		let x = fw.unit(w)-0.5
+		let y = fw.unit(w)-0.5
+		q = vectors.vec(x, y, fw.unit(w)-0.5)
+	}
+	return _spot(_placed(w, b, vectors.vec(q.x*s.x, q.y*s.y, q.z*s.z)))
+}
+
+fn _donut(w: fw.World, b: _Birth) -> _Spot {
+	let a = _angle(w, b)
+	let c = fw.unit(w)*2.0*_PI
+	let r = w.emitters[b.e].emit_from==_SHELL ? w.emitters[b.e].donut_radius : w.emitters[b.e].donut_radius*_depth(w, w.emitters[b.e].thickness, 2.0)
+	let out = vectors.vec(math.cos(a), 0.0, math.sin(a))
+	let tube = out*math.cos(c)+vectors.vec(0.0, 1.0, 0.0)*math.sin(c)
+	return _Spot { off: _placed(w, b, out*w.emitters[b.e].radius+tube*r), rim: _nowhere(), normal: vectors.unit(_placed(w, b, tube)), rim_part: -1.0, has_normal: true }
+}
+
+// The first of `count` numbers that rise from `at` which is not below x.
+fn _first(t: [f32], at, count: int, x: f32) -> int {
+	var low = 0
+	var high = count
+	while low<high {
+		let mid = (low+high)/2
+		if t[at+mid]<x { low = mid+1 } else { high = mid }
+	}
+	return low
+}
+
+fn _on_mesh(w: fw.World, b: _Birth) -> _Spot {
+	let t = w.table
+	let points = w.emitters[b.e].mesh_points
+	if points==0 { return _spot(_nowhere()) }
+	let triangles = w.emitters[b.e].mesh_corners/3
+	let places = w.emitters[b.e].base+w.emitters[b.e].mesh_list
+	let normals = places+3*points
+	let areas = normals+3*points
+	let from = w.emitters[b.e].emit_from
+	var q = _nowhere()
+	var n = _nowhere()
+	if from==_VERTEX||triangles==0 {
+		let v = min(points-1, int(fw.unit(w)*f32(points)))
+		q = tb.vec(t, places+3*v)
+		n = tb.vec(t, normals+3*v)
+	} else {
+		let k = from==_EDGE ? min(triangles-1, int(fw.unit(w)*f32(triangles))) : min(_first(t, areas, triangles, fw.unit(w)*t[areas+triangles-1]), triangles-1)
+		var b1: f32 = 0.0
+		var b2: f32 = 0.0
+		if from==_EDGE {
+			let edge = int(fw.unit(w)*3.0)%3
+			let x = fw.unit(w)
+			b1 = edge==0 ? x : edge==1 ? 1.0-x : 0.0
+			b2 = edge==0 ? 0.0 : edge==1 ? x : 1.0-x
+		} else {
+			b1 = fw.unit(w)
+			b2 = fw.unit(w)
+			if b1+b2>1.0 {
+				b1 = 1.0-b1
+				b2 = 1.0-b2
+			}
+		}
+		let b0 = 1.0-b1-b2
+		let c = areas+triangles+3*k
+		let i = 3*int(t[c])
+		let j = 3*int(t[c+1])
+		let l = 3*int(t[c+2])
+		q = tb.vec(t, places+i)*b0+tb.vec(t, places+j)*b1+tb.vec(t, places+l)*b2
+		n = vectors.unit(tb.vec(t, normals+i)*b0+tb.vec(t, normals+j)*b1+tb.vec(t, normals+l)*b2)
+	}
+	// The axes of a model stay those of the world for a play that points up.
+	let s = w.emitters[b.e].box_size
+	return _Spot { off: _placed(w, b, vectors.vec(q.z*s.z, q.y*s.y, q.x*s.x)), rim: _nowhere(), normal: vectors.unit(_placed(w, b, vectors.vec(n.z, n.y, n.x))), rim_part: -1.0, has_normal: true }
+}
+
+fn _form(w: fw.World, b: _Birth, axis: vectors.Vec) -> _Spot {
+	let shape = w.emitters[b.e].shape
+	if shape==_POINT { return _spot(_nowhere()) }
+	if shape==_SPHERE||shape==_HALF_SPHERE { return _ball(w, b, shape==_HALF_SPHERE) }
+	if shape==_DISC||shape==_RING||shape==_CONE { return _round(w, b, shape, axis) }
+	if shape==_BOX { return _box(w, b) }
+	if shape==_LINE {
+		let f = w.emitters[b.e].arc_mode==_ARC_RANDOM ? fw.unit(w) : _angle(w, b)/max(0.000001, min(w.emitters[b.e].arc, 360.0)*fw.DEGREE)
+		return _spot(_placed(w, b, vectors.vec((f*2.0-1.0)*w.emitters[b.e].radius, 0.0, 0.0)))
+	}
+	return shape==_DONUT ? _donut(w, b) : _on_mesh(w, b)
+}
+
+fn _toward(from, to: vectors.Vec, f: f32) -> vectors.Vec = vectors.unit(from+(to-from)*f)
+
+fn _any(v: vectors.Vec) -> bool = v.x!=0.0||v.y!=0.0||v.z!=0.0
+
+// Room for one more: a particle that is over its limit takes the place of the oldest, or does not come.
+fn _room(w: fw.World, b: _Birth) -> bool {
+	let most = w.emitters[b.e].most_particles
+	if most>0&&w.counts[b.slot*fw.COUNTS+fw.ALIVE+b.emitter]>=f32(most) {
+		if !w.emitters[b.e].ring_buffer { return false }
+		let owner = fw.handle_of(w, b.slot)
+		var oldest = -1
+		var age: f32 = -1.0
+		for i in 0..w.s[fw.S_PARTICLES] {
+			if w.q[i].owner==owner&&w.q[i].emitter==b.emitter&&w.p[i].age>age {
+				age = w.p[i].age
+				oldest = i
+			}
+		}
+		if oldest<0 { return false }
+		fw.die(w, oldest, false)
+	}
+	if w.s[fw.S_PARTICLES]>=w.s[fw.S_MOST] {
+		w.s[fw.S_DROPPED] += 1
+		return false
+	}
+	return true
+}
+
+fn _colour(w: fw.World, e: int, time: f32) -> fw.Colour {
+	let pair = w.emitters[e].start_pair
+	if w.emitters[e].start_colours==1 { return fw.colour_at(w.table, w.emitters[e].base+tb.START) }
+	if w.emitters[e].start_over_time {
+		let k = 4*tb.sample(time)
+		let c = fw.colour_at(w.table, w.emitters[e].base+tb.START+k)
+		return pair ? fw.blend(fw.colour_at(w.table, w.emitters[e].base+tb.START_LOW+k), c, fw.unit(w)) : c
+	}
+	let k = 4*tb.sample(fw.unit(w))
+	let c = fw.colour_at(w.table, w.emitters[e].base+tb.START+k)
+	return pair ? fw.blend(fw.colour_at(w.table, w.emitters[e].base+tb.START_LOW+k), c, fw.unit(w)) : c
+}
+
+fn _varies(r: tb.Range) -> bool = tb.curved(r)||r.low!=1.0||r.high!=1.0
+
+fn _direction(w: fw.World, b: _Birth, spot: _Spot, axis: vectors.Vec) -> vectors.Vec {
+	let e = b.e
+	var d = spot.normal
+	if spot.rim_part>=0.0 { // a cone: it opens with the way from its middle
+		let a = w.emitters[e].spread*fw.DEGREE*spot.rim_part
+		d = vectors.unit(axis*math.cos(a)+spot.rim*math.sin(a))
+	} else if !(spot.has_normal&&w.emitters[e].spread>=180.0) {
+		let middle = spot.has_normal ? spot.normal : axis
+		let across = fw.sides(middle)
+		let c = 1.0-fw.unit(w)*(1.0-math.cos(w.emitters[e].spread*fw.DEGREE))
+		let s = math.sqrt(max(0.0, 1.0-c*c))
+		let a = fw.unit(w)*2.0*_PI
+		d = middle*c+across.side*(s*math.cos(a))+across.front*(s*math.sin(a))
+	}
+	return d
+}
+
+fn _bent(w: fw.World, e: int, from: vectors.Vec, off: vectors.Vec) -> vectors.Vec {
+	var d = from
+	let away = fw.long_of(off)>0.00001
+	let radial = w.emitters[e].radial
+	if radial!=0.0&&away { d = _toward(d, vectors.unit(off)*(radial>0.0 ? f32(1.0) : f32(-1.0)), abs(radial)) }
+	if w.emitters[e].spherical>0.0&&away { d = _toward(d, vectors.unit(off), w.emitters[e].spherical) }
+	if w.emitters[e].random_direction>0.0 { d = _toward(d, fw.direction(w), w.emitters[e].random_direction) }
+	return d
+}
+
+fn _start_trail(w: fw.World, i, e: int, life, scale: f32) {
+	if !w.emitters[e].trail||w.emitters[e].trail_ribbon||w.s[fw.S_QUALITY]<w.emitters[e].trail_quality { return }
+	if w.emitters[e].trail_ratio<1.0&&fw.own(w.q[i].uid, 77)>=w.emitters[e].trail_ratio { return }
+	var trail = w.s[fw.S_TRAILS]
+	if w.s[fw.S_FREE_TRAILS]>0 {
+		w.s[fw.S_FREE_TRAILS] -= 1
+		trail = w.free_trails[w.s[fw.S_FREE_TRAILS]]
+	} else if trail<w.s[fw.S_TRAIL_ROOM] {
+		w.s[fw.S_TRAILS] += 1
+		if len(w.trails)<(trail+1)*fw.TRAIL {
+			for _ in 0..fw.TRAIL { push(w.trails, 0.0) }
+			push(w.free_trails, 0)
+			for _ in 0..fw.ORPHAN { push(w.orphans, 0.0) }
+			for _ in 0..fw.ORPHAN_WORDS { push(w.orphan_words, 0) }
+		}
+	} else {
+		return
+	}
+	w.q[i].trail = trail
+	let a = trail*fw.TRAIL
+	fw.put(w.trails, a, w.p[i].place)
+	w.trails[a+fw.T_TIMES] = w.r[fw.R_CLOCK]
+	w.trails[a+fw.T_NEWEST] = 0.0
+	w.trails[a+fw.T_COUNT] = 1.0
+	let stay = w.emitters[e].trail_life>0.0 ? w.emitters[e].trail_life*life : w.emitters[e].trail_time
+	w.trails[a+fw.T_STAY] = w.emitters[e].trail_by_size ? stay*max(0.05, w.p[i].size/scale) : stay
+}
+
+// One particle at a place. Its row is written once, when all its numbers are known: a write of one field asks for the place each time.
+fn _bear(w: fw.World, b: _Birth, place: vectors.Vec) {
+	if !_room(w, b) { return }
+	let e = b.e
+	let emitters = w.emitters
+	let plays = w.plays
+	let slot = b.slot
+	let scale = plays[slot].scale
+	let time = _share(w, e, plays[slot].time-w.counts[slot*fw.COUNTS+fw.DELAY+b.emitter])
+	let axis = vectors.unit(_placed(w, b, emitters[e].direction))
+	let spot = _form(w, b, axis)
+	var off = spot.off
+	if emitters[e].random_position>0.0 {
+		let far = emitters[e].random_position*fw.unit(w)
+		off = off+fw.direction(w)*far
+	}
+	if _any(emitters[e].offset) { off = off+fw.outward(w, slot, emitters[e].offset) }
+	var d = _direction(w, b, spot, axis)
+	if spot.rim_part>=0.0&&emitters[e].length>0.0&&emitters[e].emit_from!=_EDGE { off = off+d*(emitters[e].length*fw.unit(w)) }
+	d = _bent(w, e, d, spot.off)
+
+	var speed = d*(fw.value(w, e, emitters[e].speed, time)*scale)
+	let shown_speed = speed
+	var life = max(0.01, fw.value(w, e, emitters[e].life, time))*plays[slot].life_times
+	if emitters[e].life_by_speed&&emitters[e].life_curve.keys>0 {
+		let low = emitters[e].life_speed.low
+		let high = emitters[e].life_speed.high
+		let now = fw.long_of(plays[slot].speed)/scale
+		life *= fw.at(w, e, emitters[e].life_curve, high>low ? min(max((now-low)/(high-low), 0.0), 1.0) : 0.0, 1.0)
+	}
+	let size_times = plays[slot].size_times
+	let size = fw.value(w, e, emitters[e].size, time)*scale*size_times
+	var rotation = fw.value(w, e, emitters[e].rotation, time)*fw.DEGREE+plays[slot].rotation_more
+	var spin: f32 = tb.curved(emitters[e].spin) ? 0.0 : fw.between(w, emitters[e].spin)*fw.DEGREE
+	// What an emitter does not use takes no number of chance.
+	var tint = plays[slot].tint
+	if emitters[e].start_colours>0 { tint = fw.times(tint, _colour(w, e, time)) }
+	var aspect: f32 = 1.0
+	var depth: f32 = 1.0
+	if emitters[e].size_3d {
+		let wide = max(0.0001, size/(scale*size_times))
+		aspect = fw.value(w, e, emitters[e].size_y, time)/wide
+		depth = fw.value(w, e, emitters[e].size_z, time)/wide
+	} else if _varies(emitters[e].aspect) {
+		aspect = fw.value(w, e, emitters[e].aspect, time)
+	}
+	var frame = 0
+	if emitters[e].start_frame.high>0.0||tb.curved(emitters[e].start_frame) { frame = int(min(max(fw.value(w, e, emitters[e].start_frame, time), 0.0), 255.0)) }
+	var own_speed = _nowhere()
+	if _any(emitters[e].velocity) { own_speed = fw.outward(w, slot, emitters[e].velocity)*scale }
+	var rotation_x: f32 = 0.0
+	var rotation_y: f32 = 0.0
+	if emitters[e].rotation_3d {
+		rotation_x = fw.value(w, e, emitters[e].rotation_x, time)*fw.DEGREE
+		rotation_y = fw.value(w, e, emitters[e].rotation_y, time)*fw.DEGREE
+	}
+	var gravity: f32 = 1.0
+	if !tb.constant(emitters[e].gravity_scale)||emitters[e].gravity_scale.low!=1.0 { gravity = fw.value(w, e, emitters[e].gravity_scale, time) }
+	if emitters[e].inherit&&!emitters[e].inherit_current { speed = speed+plays[slot].speed*fw.value(w, e, emitters[e].inherited, 0.0) }
+	var flags = 0
+	if emitters[e].flip_x>0.0&&fw.unit(w)<emitters[e].flip_x { flags += fw.FLIP_U }
+	if emitters[e].flip_y>0.0&&fw.unit(w)<emitters[e].flip_y { flags += fw.FLIP_V }
+	var row = emitters[e].row
+	let rows = emitters[e].rows
+	if row==-2 { row = min(rows-1, int(fw.unit(w)*f32(rows))) } else { row = row>=0 ? min(row, rows-1) : 0 }
+	let meshes = emitters[e].meshes
+	let mesh = meshes>1 ? min(meshes-1, int(fw.unit(w)*f32(meshes))) : 0
+	if emitters[e].flip_rotation>0.0&&fw.unit(w)<emitters[e].flip_rotation {
+		rotation = -rotation
+		spin = -spin
+		flags += fw.TURNS_BACK
+	}
+	if emitters[e].align&&meshes==0 { flags += fw.ALIGNED }
+
+	let s = w.s
+	let i = s[fw.S_PARTICLES]
+	var uid = unchecked(s[fw.S_LAST_UID]+1)
+	if uid==0 { uid = 1 }
+	s[fw.S_LAST_UID] = uid
+	let p = fw.Particle {
+		age: 0.0, life_share: 0.0, step: 0.0, uid_number: 0.0, place: place+off*scale, speed, size, rotation, tint
+		attributes: fw.Eight { a: 0.0, b: 0.0, c: 0.0, d: 0.0, e: 0.0, f: 0.0, g: 0.0, h: 0.0 }, params: plays[slot].params, birth_number: 0.0
+		per_life: 1.0/max(0.01, life), spin, scale, own_speed, aspect, shown_speed, start_direction: d, depth, rotation_x, rotation_y, gravity, noise_size: 1.0
+	}
+	let q = fw.Words { uid, owner: fw.handle_of(w, slot), effect: b.effect, emitter: b.emitter, batch: emitters[e].batch, trail: -1, frame, level: w.states[slot].level, mesh, row, flags }
+	if i<len(w.p) {
+		w.p[i] = p
+		w.q[i] = q
+	} else {
+		push(w.p, p)
+		push(w.q, q)
+	}
+	fw.run(w, i, e, fw.AT_BIRTH, 0.0)
+	_start_trail(w, i, e, life, scale)
+	w.counts[slot*fw.COUNTS+fw.ALIVE+b.emitter] += 1.0
+	w.states[slot].live += 1
+	if emitters[e].modules { fw.note(w, i, e, fw.BIRTH, w.p[i].place) }
+	s[fw.S_PARTICLES] += 1
+}
+
+fn _burst(w: fw.World, b: _Birth, count: int) {
+	let place = w.plays[b.slot].place
+	for i in 0..count { _bear(w, _Birth { slot: b.slot, effect: b.effect, emitter: b.emitter, e: b.e, part: 0.0, rank: f32(i)/f32(max(1, count)) }, place) }
+}
+
+// The bursts of an emitter that fall into the time from `from` to `to`; one that repeats has them again in each round.
+fn _bursts(w: fw.World, b: _Birth, from, to, share: f32) {
+	let t = w.table
+	let e = b.e
+	let long_time = w.emitters[e].duration
+	let round: f32 = w.emitters[e].looped&&long_time>0.0 ? long_time : 0.0
+	for n in 0..w.emitters[e].bursts {
+		let s = w.emitters[e].base+w.emitters[e].burst_list+tb.BURST_SIZE*n
+		let first = t[s]
+		let pause = t[s+8]
+		var cycles = int(t[s+7])
+		if cycles==0 { // for ever: until the round or the emitter ends
+			let span = (round>0.0 ? round : max(long_time, pause))-first
+			cycles = max(1, int(math.ceil(span/max(0.001, pause))))
+			if round<=0.0&&long_time<=0.0 { cycles = max(cycles, int(math.ceil((to-first)/max(0.001, pause)))+1) }
+		}
+		for c in 0..cycles {
+			let start = first+f32(c)*pause
+			if round<=0.0&&(start<from||start>=to) { continue }
+			var now = start+(round>0.0 ? max(0.0, math.ceil((from-start)/round)) : 0.0)*round
+			while now<to {
+				if now>=from&&(t[s+9]>=1.0||fw.unit(w)<t[s+9]) {
+					_burst(w, b, fw.whole(w, fw.value(w, e, tb.range_at(t, s+1), _share(w, e, now))*share))
+				}
+				if round<=0.0 { break }
+				now += round
+			}
+		}
+	}
+}
+
+fn _rate(w: fw.World, e: int, r: tb.Range, time: f32) -> f32 {
+	return tb.constant(r) ? r.low : fw.at(w, e, r, _share(w, e, time), fw.unit(w))
+}
+
+// Plays first..end take a step: new particles, and where the plays are. A play that is over and has no particles left becomes free.
+fn step(w: fw.World, first, end: int, dt, share: f32) {
+	// What stands in locals is read once for the whole loop.
+	let states = w.states
+	let plays = w.plays
+	let counts = w.counts
+	let emitters = w.emitters
+	let effects = w.effects
+	let table = w.table
+	let quality = w.s[fw.S_QUALITY]
+	for slot in first..end {
+		if !states[slot].used { continue }
+		let effect = states[slot].effect
+		let own = dt*plays[slot].time_times
+		let here = plays[slot].place
+		let before = plays[slot].before
+		let moved = here-before
+		if states[slot].emitting&&!states[slot].stopped {
+			let row = effects[3*effect+1]
+			for k in 0..effects[3*effect+2] {
+				let e = row+k
+				let from = plays[slot].time-counts[slot*fw.COUNTS+fw.DELAY+k]
+				let to = from+own
+				let burst_done = states[slot].bursts_done&(1<<k)!=0
+				if emitters[e].min_quality>quality||to<0.0||burst_done&&from>=emitters[e].quiet_from { continue }
+				if !burst_done {
+					states[slot].bursts_done += 1<<k
+					if emitters[e].burst>0 { _burst(w, _Birth { slot, effect, emitter: k, e, part: 0.0, rank: -1.0 }, max(1, fw.whole(w, f32(emitters[e].burst)*share))) }
+				}
+				if emitters[e].bursts>0 { _bursts(w, _Birth { slot, effect, emitter: k, e, part: 0.0, rank: -1.0 }, from, to, share) }
+				let endless = emitters[e].looped
+				if !endless&&from>=emitters[e].duration { continue }
+				var count = counts[slot*fw.COUNTS+fw.COUNTED+k]
+				let a = max(from, 0.0)
+				let z = endless ? to : min(to, emitters[e].duration)
+				var more: f32 = 0.0
+				if tb.some(emitters[e].rate)&&z>a { more += _rate(w, e, emitters[e].rate, (a+z)*0.5)*share*(z-a) }
+				let along = tb.some(emitters[e].per_meter)
+				let way: f32 = along ? fw.long_of(moved) : 0.0
+				if along { more += _rate(w, e, emitters[e].per_meter, from)*share*way/plays[slot].scale }
+				count += more
+				var n = count<1.0 ? 0 : int(count)
+				counts[slot*fw.COUNTS+fw.COUNTED+k] = count-f32(n)
+				// The last step of a play that moved ends with a particle where it stopped.
+				let at_end = states[slot].finishing&&share>0.0&&along&&way>0.000001
+				if at_end { n = max(1, n) }
+				for i in 0..n { // along the way of this step
+					let f: f32 = at_end&&i==n-1 ? 1.0 : (f32(i)+fw.unit(w))/f32(n)
+					_bear(w, _Birth { slot, effect, emitter: k, e, part: f*own, rank: f32(i)/f32(n) }, before+moved*f)
+				}
+				let mode = emitters[e].arc_mode
+				if mode==_ARC_LOOP||mode==_ARC_BACK { counts[slot*fw.COUNTS+fw.ARC+k] += emitters[e].arc_speed*own }
+			}
+		}
+		plays[slot].time += own
+		plays[slot].moved = moved
+		if dt>0.0 { plays[slot].speed = moved*(1.0/dt) }
+		plays[slot].before = here
+		if states[slot].finishing { states[slot].stopped = true }
+		if states[slot].emitting {
+			let over = table[effects[3*effect]+tb.ENDLESS]==0.0&&plays[slot].time>=table[effects[3*effect]+tb.ENDS]
+			if states[slot].stopped||over { states[slot].emitting = false }
+		}
+		if !states[slot].emitting&&states[slot].live==0 { fw.free_play(w, slot) }
+	}
+}

@@ -1,6 +1,6 @@
 /**
  * COLLAB session participant for the browser (docs/collab.md, C10): a TypeScript port of collab::Client in
- * engine/collab/Session.{h,cpp}. Same JSON lines: hello / welcome / change / op / reject / presence / leave /
+ * engine/collab/Session.h (engine/fledge/collab_guest.fdg). Same JSON lines: hello / welcome / change / op / reject / presence / leave /
  * error. Own pending changes are shown on top of the confirmed document and re-applied after every remote
  * change (rebase); undo is per participant and skips steps someone else overwrote.
  *

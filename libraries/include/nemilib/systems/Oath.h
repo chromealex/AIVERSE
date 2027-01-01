@@ -1,9 +1,10 @@
 #pragma once
 #include "engine/core/Archive.h"
+#include "engine/mechanics/fledge/Items.h"
 #include "engine/toolkit/Tags.h"
 #include <array>
 #include <cstdint>
-#include <limits>
+#include <cstddef>
 #include <optional>
 #include <span>
 
@@ -52,22 +53,22 @@ struct OathChanges {
     uint8_t count=0;
 };
 
-inline bool oathConflicts(const OathBinding& a,const OathBinding& b) {
-    return a.id==b.id || (a.exclusiveGroup && a.exclusiveGroup==b.exclusiveGroup);
+// The rules are in engine/fledge/oaths.fdg, which reads these structs as they lie.
+static_assert(sizeof(OathBinding)==48 && offsetof(OathBinding,forbiddenEquip)==16 && offsetof(OathBinding,breachEffect)==40);
+static_assert(sizeof(OathRule)==72 && offsetof(OathRule,entry)==16 && offsetof(OathRule,forbiddenEquip)==40 && offsetof(OathRule,breachEffect)==64);
+static_assert(sizeof(OathEvent)==16 && offsetof(OathEvent,outcome)==1 && offsetof(OathEvent,itemTags)==8);
+static_assert(sizeof(OathTermination)==12 && offsetof(OathTermination,consequence)==8);
+namespace oathDetail {
+template<size_t N,class T> std::span<const uint32_t,N> words(const T& from) {return std::span<const uint32_t,N>(reinterpret_cast<const uint32_t*>(&from),N);}
+template<size_t N,class T> std::span<uint32_t,N> room(T& to) {return std::span<uint32_t,N>(reinterpret_cast<uint32_t*>(&to),N);}
+// -1 before the first settlement; -2, which is refused, if there was a tick without one.
+inline int64_t last(const OathState& s) {return s.settled?int64_t(s.lastTick):s.lastTick?-2:-1;}
 }
 
 // GPU-TWIN: exempt — bounded per-command lifecycle and archive validation.
 // SIMD: exempt — up to four ordered obligations per command, no bulk pass.
 inline bool validOaths(const OathState& state) {
-    if(state.count>state.active.size() || (!state.settled && state.lastTick))return false;
-    for(size_t i=0;i<state.count;++i) {
-        const auto& row=state.active[i];
-        if(!row.id || !row.rewardTags || !(row.forbiddenEquip|row.forbiddenUse) ||
-           row.expiresAt<=row.acceptedAt || (state.settled && row.expiresAt<=state.lastTick) ||
-           (i && row.acceptedAt<state.active[i-1].acceptedAt))return false;
-        for(size_t j=0;j<i;++j)if(oathConflicts(row,state.active[j]))return false;
-    }
-    return true;
+    return fledge::soundOaths(oathDetail::words<48>(state.active),state.count,oathDetail::last(state));
 }
 
 inline void io(Archive& a,OathState& state) {
@@ -88,15 +89,8 @@ inline void io(Archive& a,OathState& state) {
 // group becomes available on the tick after its previous obligation ends.
 [[nodiscard]] inline bool acceptOath(OathState& state,const OathRule& rule,uint32_t tick,
                                      uint64_t bearerTags,uint64_t equippedTags) {
-    if(!validOaths(state) || state.count==state.active.size() ||
-       (state.settled && tick<=state.lastTick) || !rule.durationTicks ||
-       tick>std::numeric_limits<uint32_t>::max()-rule.durationTicks ||
-       !matches(bearerTags,rule.entry) || (equippedTags&rule.forbiddenEquip))return false;
-    auto next=state;
-    next.active[next.count++]={rule.id,rule.exclusiveGroup,tick,tick+rule.durationTicks,
-        rule.forbiddenEquip,rule.forbiddenUse,rule.rewardTags,rule.breachEffect};
-    if(!validOaths(next))return false;
-    state=next;
+    if(!fledge::makeOath(oathDetail::room<48>(state.active),state.count,oathDetail::last(state),oathDetail::words<18>(rule),tick,bearerTags,equippedTags))return false;
+    ++state.count;
     return true;
 }
 
@@ -105,39 +99,21 @@ inline void io(Archive& a,OathState& state) {
 // Only returned termination records can issue consequences at the next barrier.
 [[nodiscard]] inline std::optional<OathChanges> settleOaths(
     OathState& state,uint32_t tick,std::span<const OathEvent> events,uint32_t cancelId=0) {
-    if(!validOaths(state) || (state.settled && tick<=state.lastTick) ||
-       (state.count && tick<state.active[state.count-1].acceptedAt) || events.size()>64)return {};
-    uint64_t equipped=0,used=0;
-    for(const auto& event:events) {
-        if(event.action>OathAction::Use || event.outcome>OathOutcome::Forced)return {};
-        if(event.outcome!=OathOutcome::Committed)continue;
-        (event.action==OathAction::Equip?equipped:used)|=event.itemTags;
-    }
-    OathChanges changes;
-    OathState next;
-    next.lastTick=tick;
-    next.settled=true;
-    for(size_t i=0;i<state.count;++i) {
-        const auto& row=state.active[i];
-        if(tick>=row.expiresAt)
-            changes.ended[changes.count++]={row.id,OathEnd::Expired,0};
-        else if((row.forbiddenEquip&equipped) || (row.forbiddenUse&used))
-            changes.ended[changes.count++]={row.id,OathEnd::Broken,row.breachEffect};
-        else if(row.id==cancelId)
-            changes.ended[changes.count++]={row.id,OathEnd::Cancelled,0};
-        else next.active[next.count++]=row;
-    }
-    state=next;
+    std::optional<OathChanges> changes(std::in_place);
+    const auto ended=fledge::settleOathRows(oathDetail::room<48>(state.active),state.count,oathDetail::last(state),tick,
+        {reinterpret_cast<const uint32_t*>(events.data()),events.size()*4},cancelId,oathDetail::room<12>(changes->ended));
+    if(ended<0)return {};
+    changes->count=uint8_t(ended);
+    state.count=uint8_t(state.count-ended);
+    state.lastTick=tick;
+    state.settled=true;
     return changes;
 }
 
 // Derive the contribution after settlement. Never clear a shared flag on
 // removal: other oaths and external effects may grant the same capability.
 inline uint64_t oathRewardTags(const OathState& state) {
-    if(!validOaths(state))return 0;
-    uint64_t rewards=0;
-    for(size_t i=0;i<state.count;++i)rewards|=state.active[i].rewardTags;
-    return rewards;
+    return fledge::oathGives(oathDetail::words<48>(state.active),state.count,oathDetail::last(state));
 }
 
 } // namespace nemi::lib::systems

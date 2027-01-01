@@ -27,7 +27,7 @@
     "docs/livepatch.md",
     "docs/spectrafx-entity-effects.md",
     "engine/compute/ComputeTwinCatalog.h",
-    "engine/fx/SpectraFxComputeShaders.h",
+    "engine/compute/shaders/particles.fdg",
     "engine/fx/SpectraFxEntityEffects.h",
     "engine/fx/SpectraFxExecutionPolicy.h",
     "engine/fx/SpectraFxGpuEvolution.h",
@@ -51,7 +51,7 @@
       "status": "pass",
       "note": "One evolution kernel body for Metal, Vulkan and GLES 3.1 (GLES writes a storage buffer copied into the RGBA32F position texture); catalog row fx.particle_evolution; LivePatch Stage 49 fx-entities live spectraFx layer with quiet re-adopt.",
       "evidence": [
-        "engine/fx/SpectraFxComputeShaders.h",
+        "engine/compute/shaders/particles.fdg",
         "engine/fx/SpectraFxGpuEvolution.h",
         "engine/livepatch/EntityEffectsPatch.h",
         "apps/client/GameClientLivePatch.cpp"

@@ -1,6 +1,5 @@
 #include <nemilib/Collections.h>
 #include "engine/core/Graphs.h"
-#include <nemilib/Grid.h>
 #include <nemilib/Behavior.h>
 #include <nemilib/Tasks.h>
 #include <nemilib/Rules.h>
@@ -21,10 +20,6 @@ int main() {
     auto paths=bfs({{1},{2},{},{}},0); CHECK(paths && paths->distance[2]==2 && paths->distance[3]==kUnreachable); CHECK(!bfs({{9}},0)); CHECK(!bfs({},0));
     CHECK(!topological({{1},{0}})); CHECK(topological({{2},{2},{}})==std::vector<std::size_t>({0,1,2})); CHECK(topological({{1,1},{}})==std::vector<std::size_t>({0,1}));
     CHECK(topological({})->empty());
-    const std::array<std::uint8_t,6> mask{1,0,1,1,1,1}; const std::array<std::size_t,1> seeds{0};
-    auto distances=gridDistance(3,2,mask,seeds); CHECK(distances && (*distances)[1]==-1 && (*distances)[2]==4);
-    CHECK(!gridDistance(0,2,mask,seeds)); CHECK(!gridDistance(3,3,mask,seeds));
-    const std::array<std::size_t,1> invalidSeed{6}; CHECK(!gridDistance(3,2,mask,invalidSeed));
     std::int64_t current=0; const std::array defs{Transition{0,2,1}}; CHECK(!transition(current,defs,1)); CHECK(transition(current,defs,2) && current==1);
     const std::array<std::int64_t,3> candidates{3,2,1}; CHECK(choose(candidates,[](auto){return 5;})==1); CHECK(!choose(std::span<const std::int64_t>{},[](auto){return 1;}));
     std::array tasks{Task{2,1},Task{1,1}}; CHECK(!claim(tasks,0)); CHECK(claim(tasks,1)==1); CHECK(claim(tasks,1)==1); CHECK(claim(tasks,2)==0); CHECK(!finish(tasks[1],2));

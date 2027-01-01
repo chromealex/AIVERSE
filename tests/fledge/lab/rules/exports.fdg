@@ -1,0 +1,585 @@
+use actor_statuses as statuses
+use archive
+use broken_buildings as houses
+use ecs
+use ecs_world
+use encoding
+use foreign_affairs as lands
+use diplomacy
+use game_data as node_file
+use keyed
+use math
+use real
+use space
+use transmute
+use transmute_document as papers
+use world_saves as saves
+
+fn _i(a: archive.Archive, v: int) -> int = archive.signed(a, v, 4)
+fn _u(a: archive.Archive, v: long) -> long = archive.wide(a, v, 4)
+fn _b(a: archive.Archive, v: int) -> int = int(archive.wide(a, v, 1))
+fn _w(a: archive.Archive, v: long) -> long = archive.wide(a, v, 8)
+fn _n[T: real.Real](a: archive.Archive, z: T, v: long) -> long = saves.held(a, z, v)
+// a component as an op puts it and as the state is told
+struct Kind {
+	take: fn(ecs.Entity)
+	drop: fn(ecs.Entity)
+	tell: fn()
+}
+fn _take[C](i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C, e: ecs.Entity) { ecs_world.put(p, e, go(i, blank)) }
+fn _kind[C](w: ecs_world.World, i, o: archive.Archive, p: ecs_world.Pool[C], blank: C, go: fn(archive.Archive, C) -> C) -> Kind {
+	return Kind { take: e => _take(i, o, p, blank, go, e), drop: e => ecs_world.drop(p, e), tell: () => saves.pool(o, w, p, blank, (e, c) => go(o, c)) }
+}
+
+struct Lab[T] {
+	z: T
+	i, o: archive.Archive
+	w: ecs_world.World
+	kinds: [Kind]
+}
+
+fn _bytes(a: archive.Archive, b: [u8]) {
+	archive.wide(a, len(b), 4)
+	for x in b { archive.wide(a, int(x), 1) }
+}
+fn _taken_bytes(a: archive.Archive) -> [u8] {
+	let n = archive.count(a, 0, 1)
+	let out: [u8] = []
+	for _ in 0..n { push(out, archive.wide(a, 0, 1)) }
+	return out
+}
+fn _p[T: real.Real](l: Lab[T]) -> space.Three[T] = archive.point(l.i, space.Three { x: l.z, y: l.z, z: l.z })
+fn _say[T: real.Real](l: Lab[T], v: space.Three[T]) { archive.point(l.o, v) }
+fn _box[T: real.Real](l: Lab[T]) -> houses.Box[T] {
+	let low = _p(l)
+	return houses.Box { low, high: _p(l) }
+}
+fn _say_box[T: real.Real](l: Lab[T], b: houses.Box[T]) {
+	_say(l, b.low)
+	_say(l, b.high)
+}
+
+// 1 put, 2 drop, 3 destroy; else false
+fn _common[T](l: Lab[T], op: int) -> bool {
+	if op<1||op>3 { return false }
+	let e = archive.entity(l.i, ecs.nobody())
+	if op==3 {
+		ecs_world.destroy(l.w, e)
+		return true
+	}
+	let k = l.kinds[int(archive.wide(l.i, 0, 1))]
+	if op==1 { k.take(e) } else { k.drop(e) }
+	return true
+}
+fn _tell[T](l: Lab[T]) { for k in l.kinds { k.tell() } }
+
+
+fn _body[T: real.Real](a: archive.Archive, z: T, v: transmute.Body) -> transmute.Body {
+	let mass = _n(a, z, v.mass)
+	return transmute.Body { mass, bounce: _n(a, z, v.bounce) }
+}
+fn _range[T: real.Real](a: archive.Archive, z: T, v: transmute.Range) -> transmute.Range {
+	let low = _n(a, z, v.low)
+	let high = _n(a, z, v.high)
+	return transmute.Range { low, high, on: archive.flag(a, v.on) }
+}
+fn _access(a: archive.Archive, v: transmute.Access) -> transmute.Access {
+	let send = archive.flag(a, v.send)
+	let receive = archive.flag(a, v.receive)
+	let last = archive.unsigned(a, v.last)
+	return transmute.Access { last, send, receive, copies: archive.flag(a, v.copies) }
+}
+fn _lease[T: real.Real](a: archive.Archive, z: T, v: transmute.Lease) -> transmute.Lease {
+	let source = archive.entity(a, v.source)
+	let target = archive.entity(a, v.target)
+	let step = archive.unsigned(a, v.step)
+	let started = _u(a, long(v.started))
+	let ends = _u(a, long(v.ends))
+	return transmute.Lease { original: _n(a, z, v.original), step, source, target, started, ends }
+}
+fn _budget(a: archive.Archive, v: transmute.Budget) -> transmute.Budget {
+	let credits = archive.unsigned(a, v.credits)
+	let cost = archive.unsigned(a, v.cost)
+	return transmute.Budget { credits, cost, longest: _u(a, long(v.longest)) }
+}
+fn _f(a: archive.Archive, v: f64) -> f64 = encoding.f64_from_bits(archive.unsigned(a, encoding.f64_bits(v)))
+fn _settings(a: archive.Archive, c: transmute.BodySettings) -> transmute.BodySettings {
+	let mass = _f(a, c.mass)
+	let least_mass = _f(a, c.least_mass)
+	let most_mass = _f(a, c.most_mass)
+	let bounce = _f(a, c.bounce)
+	let least_bounce = _f(a, c.least_bounce)
+	let most_bounce = _f(a, c.most_bounce)
+	let credits = _u(a, c.credits)
+	let cost = _u(a, c.cost)
+	let longest = _u(a, c.longest)
+	let mass_on = archive.flag(a, c.mass_on)
+	let bounce_on = archive.flag(a, c.bounce_on)
+	let send = archive.flag(a, c.send)
+	let receive = archive.flag(a, c.receive)
+	return transmute.BodySettings { mass, least_mass, most_mass, bounce, least_bounce, most_bounce, credits, cost, longest, mass_on, bounce_on, send, receive, copies: archive.flag(a, c.copies) }
+}
+
+fn _try[C](l: archive.Archive, o: archive.Archive, blank: C, raw, go: fn(archive.Archive, C) -> C) {
+	let v = raw(l, blank)
+	let a = archive.writer()
+	go(a, v)
+	archive.flag(o, a.ok)
+	let r = archive.reader(_taken_bytes(l))
+	let x = go(r, blank)
+	archive.flag(o, r.ok)
+	if r.ok { raw(o, x) }
+}
+
+fn _ask[T: real.Real](l: Lab[T]) -> transmute.Ask[T] {
+	let source = archive.entity(l.i, ecs.nobody())
+	let target = archive.entity(l.i, ecs.nobody())
+	let amount = archive.number(l.i, l.z)
+	return transmute.Ask { source, target, amount, step: archive.unsigned(l.i, 0) }
+}
+
+fn _swaps[T: real.Real](l: Lab[T], held: fn(f64) -> long) {
+	let z = l.z
+	let i = l.i
+	let o = l.o
+	let b = transmute.bodies(l.w)
+	let no_range = transmute.Range { low: 0, high: 0, on: false }
+	let no_access = transmute.Access { last: 0, send: false, receive: false, copies: false }
+	let no_budget = transmute.Budget { credits: 0, cost: 0, longest: 0 }
+	push(l.kinds, _kind(l.w, i, o, b.bodies, transmute.usual_body(z), (a, v) => _body(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, b.mass.ranges, no_range, (a, v) => _range(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, b.bounce.ranges, no_range, (a, v) => _range(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, b.mass.access, no_access, _access))
+	push(l.kinds, _kind(l.w, i, o, b.bounce.access, no_access, _access))
+	push(l.kinds, _kind(l.w, i, o, b.mass.leases, transmute.no_lease(), (a, v) => _lease(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, b.bounce.leases, transmute.no_lease(), (a, v) => _lease(a, z, v)))
+	push(l.kinds, _kind(l.w, i, o, b.budgets, no_budget, _budget))
+	for _ in 0.._i(i, 0) { ecs_world.create(l.w.entities) }
+	for _ in 0.._i(i, 0) {
+		for _ in 0.._i(i, 0) {
+			let op = _b(i, 0)
+			if _common(l, op) { continue }
+			if op<=6 {
+				let p = _b(i, 0)==0 ? b.mass : b.bounce
+				let what = _b(i, 0)
+				let ask = _ask(l)
+				let tick = _u(i, 0)
+				let ticks = _u(i, 0)
+				var r = 0
+				if op==4 { r = transmute.may(p, what, ask, tick, ticks) }
+				if op==5 { r = what==3 ? transmute.swap(z, p, ask.source, ask.target) : transmute.go(p, [0, 1, 2][what], ask) }
+				if op==6 { r = what==3 ? transmute.cancel(p, ask.source, ask.step) : transmute.lend(p, what, ask, tick, ticks) }
+				_b(o, r)
+			} else if op==7 {
+				let e = archive.entity(i, ecs.nobody())
+				archive.flag(o, transmute.put_body(b, e, _settings(i, transmute.usual_settings()), held))
+			} else if op==8 {
+				let kind = _i(i, 0)
+				let player = _i(i, 0)
+				let flags = _i(i, 0)
+				let tick = _u(i, 0)
+				let units: [ecs.Entity] = []
+				for _ in 0.._i(i, 0) { push(units, archive.entity(i, ecs.nobody())) }
+				let target = archive.entity(i, ecs.nobody())
+				let param = _w(i, 0)
+				let args: [long] = []
+				for _ in 0.._i(i, 0) { push(args, _w(i, 0)) }
+				let c = transmute.BodyCommand { kind, player, flags, tick, units, target, param, args }
+				let type = _i(i, 0)
+				_b(o, transmute.apply(z, b, c, type, _u(i, 0), x => x.player!=3))
+			} else if op==9 {
+				let k = _b(i, 0)
+				if k==0 { _try(i, o, transmute.usual_body(z), (a, v) => _body(a, z, v), (a, v) => transmute.save_body(a, z, v)) }
+				if k==1 { _try(i, o, no_range, (a, v) => _range(a, z, v), (a, v) => transmute.save_range(a, z, v)) }
+				if k==2||k==3 { _try(i, o, no_access, _access, (a, v) => transmute.save_access(a, k==3, v)) }
+				if k==4 { _try(i, o, transmute.no_lease(), (a, v) => _lease(a, z, v), (a, v) => transmute.save_lease(a, z, v)) }
+				if k==5 { _try(i, o, no_budget, _budget, transmute.save_budget) }
+			} else { ecs_world.create(l.w.entities) }
+		}
+		archive.flag(o, transmute.sound_bodies(z, b))
+		transmute.advance_bodies(b, _u(i, 0))
+		_tell(l)
+		archive.flag(o, transmute.sound_bodies(z, b))
+	}
+}
+
+fn _def(a: archive.Archive) -> statuses.StatusDef {
+	let id = _w(a, 0)
+	let kind = _b(a, 0)
+	let lasts = _u(a, 0)
+	let every = _u(a, 0)
+	let most = _u(a, 0)
+	let speed = _w(a, 0)
+	let harm = _w(a, 0)
+	let stacking = _b(a, 0)
+	return statuses.StatusDef { id, kind, lasts, every, most, speed, harm, stacking, anchor: _b(a, 0) }
+}
+fn _view(o: archive.Archive, e: statuses.Shown) {
+	_b(o, e.what)
+	archive.unsigned(o, e.serial)
+	_w(o, e.def)
+	_b(o, e.kind)
+	_b(o, e.anchor)
+	_u(o, e.ends)
+}
+fn _states[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let defs: [statuses.StatusDef] = []
+	for _ in 0.._i(i, 0) {
+		push(defs, _def(i))
+		archive.flag(o, statuses.sound(defs[len(defs)-1]))
+	}
+	archive.flag(o, statuses.sound_defs(defs))
+	let s = statuses.statuses()
+	for _ in 0.._i(i, 0) {
+		let op = _b(i, 0)
+		if op<=3 {
+			let at = _u(i, 0)
+			let def = _w(i, 0)
+			let r = statuses.apply(defs, s, at, def, _w(i, 0))
+			_b(o, r.how)
+			archive.unsigned(o, r.serial)
+			archive.flag(o, len(r.shown)>0)
+			for e in r.shown { _view(o, e) }
+		} else if op<=6 {
+			let r = statuses.step(defs, s, _u(i, 0))
+			archive.flag(o, r!=none)
+			if let t = r {
+				_w(o, t.speed)
+				archive.flag(o, t.stunned)
+				archive.flag(o, t.held)
+				_u(o, len(t.harm))
+				for h in t.harm {
+					archive.unsigned(o, h.serial)
+					_w(o, h.def)
+					_w(o, h.source)
+					_w(o, h.amount)
+				}
+				_u(o, len(t.shown))
+				for e in t.shown { _view(o, e) }
+			}
+		} else if op==7 {
+			if archive.flag(i, false) {
+				let r = statuses.clear(defs, s)
+				_u(o, len(r))
+				for e in r { _view(o, e) }
+			} else {
+				let k = _u(i, 0)
+				let ids: [long] = []
+				for _ in 0.._i(i, 0) { push(ids, _w(i, 0)) }
+				archive.flag(o, statuses.set_immune(s, int(k), ids))
+			}
+		} else {
+			let speed = archive.text(i, "")
+			archive.text(o, statuses.game_rules(defs[0], speed, archive.text(i, "")))
+		}
+		_u(o, len(s.active))
+		archive.unsigned(o, s.next_serial)
+		_u(o, s.last)
+		archive.flag(o, s.begun)
+		for x in s.active {
+			archive.unsigned(o, x.serial)
+			_w(o, x.def)
+			_w(o, x.source)
+			_u(o, long(x.from))
+			_u(o, long(x.ends))
+			_u(o, long(x.next))
+		}
+	}
+}
+
+fn _say_rubble[T: real.Real](l: Lab[T], d: houses.Rubble[T]) {
+	_w(l.o, d.id)
+	_w(l.o, d.piece)
+	_say_box(l, d.box)
+	_say(l, d.speed)
+	_u(l.o, d.came)
+	archive.flag(l.o, d.still)
+}
+fn _passes[T](p: houses.Piece[T]) -> bool = p.id%4!=0
+fn _meets[T: real.Real](a, b: houses.Piece[T], near: T) -> bool = (a.id+b.id)%5!=0&&houses.touch(a.box, b.box, near)
+fn _spoiled[T: real.Real](l: Lab[T], go: fn([u8]) -> [u8]?) {
+	if !archive.flag(l.i, false) { return }
+	let r = go(_taken_bytes(l.i))
+	archive.flag(l.o, r!=none)
+	if let b = r { _bytes(l.o, b) }
+}
+fn _again[T: real.Real](z: T, b: [u8]) -> [u8]? = houses.save(z, houses.load(z, b)?)
+fn _houses[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let z = l.z
+	let c = houses.usual_rules(z)
+	c.gravity = archive.number(i, z)
+	c.ground = archive.number(i, z)
+	c.near = archive.number(i, z)
+	c.rest = archive.number(i, z)
+	c.bounce = archive.number(i, z)
+	c.lasts = _u(i, 0)
+	c.most = _w(i, 0)
+	c.most_rubble = _w(i, 0)
+	c.falls = archive.flag(i, false)
+	archive.flag(o, houses.sound_rules(c))
+	let s: houses.Building[T] = houses.building()
+	for _ in 0.._i(i, 0) {
+		let id = _w(i, 0)
+		let box = _box(l)
+		let health = _w(i, 0)
+		let armour = _w(i, 0)
+		let holds = archive.flag(i, false)
+		let across = _i(i, 0)
+		let up = _i(i, 0)
+		let along = _i(i, 0)
+		archive.flag(o, houses.add(s, houses.Piece { id, health, armour, box, holds, across, up, along, breaks: _w(i, 0) }))
+	}
+	for _ in 0.._i(i, 0) {
+		let how = _b(i, 0)
+		let tick = _u(i, 0)
+		let dt = archive.number(i, z)
+		let blows: [houses.Blow[T]] = []
+		for _ in 0.._i(i, 0) {
+			let id = _w(i, 0)
+			let at = _p(l)
+			let radius = archive.number(i, z)
+			let amount = _w(i, 0)
+			push(blows, houses.Blow { id, at, radius, amount, push: _p(l) })
+		}
+		let r = how==0 ? houses.step_with(c, s, tick, dt, blows, (b, _) => houses.standing_by(b, x => _passes(x), (x, y) => _meets(x, y, c.near))) : houses.step(c, s, tick, dt, blows)
+		archive.flag(o, r!=none)
+		if let t = r {
+			_u(o, len(t.removed))
+			for b in t.removed { _say_box(l, b) }
+			_u(o, len(t.added))
+			for b in t.added { _say_box(l, b) }
+			archive.flag(o, len(t.dirty)>0)
+			for b in t.dirty { _say_box(l, b) }
+			_u(o, len(t.events))
+			for e in t.events {
+				_b(o, e.kind)
+				_w(o, e.piece)
+				_w(o, e.value)
+			}
+			_u(o, len(t.rubble))
+			for d in t.rubble { _say_rubble(l, d) }
+			_u(o, len(t.children))
+			for x in t.children {
+				_w(o, x.id)
+				_w(o, x.parent)
+			}
+		}
+		archive.flag(o, houses.sound(z, s))
+		_bytes(o, houses.save(z, s))
+		for m in houses.standing(s, c.near) { archive.flag(o, m!=0) }
+		for m in houses.standing_by(s, x => _passes(x), (x, y) => _meets(x, y, c.near)) { archive.flag(o, m!=0) }
+		_spoiled(l, b => _again(z, b))
+		let x = _box(l)
+		let y = _box(l)
+		let p = _p(l)
+		archive.flag(o, houses.touch(x, y, c.near))
+		archive.number(o, houses.gap(x, p))
+	}
+}
+
+fn _deal(a: archive.Archive, d: lands.Deal) -> lands.Deal {
+	let from = _w(a, d.from)
+	let to = _w(a, d.to)
+	let things: [lands.Thing] = []
+	for k in 0.._i(a, len(d.things)) {
+		let x = a.writing ? d.things[k] : lands.Thing { giver: 0, resource: 0, now: 0, each: 0 }
+		let giver = _w(a, x.giver)
+		let resource = _w(a, x.resource)
+		let now = _w(a, x.now)
+		push(things, lands.Thing { giver, resource, now, each: _w(a, x.each) })
+	}
+	let treaties: [int] = []
+	for k in 0.._i(a, len(d.treaties)) { push(treaties, _b(a, a.writing ? d.treaties[k] : 0)) }
+	return lands.Deal { from, to, things, treaties }
+}
+fn _lands_again(b: [u8]) -> [u8]? = lands.save(lands.load(b)?)
+fn _may(o: lands.Offer) -> bool = o.id%4!=3
+fn _lands[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let s = lands.affairs()
+	let c = lands.usual_rules()
+	c.rules = []
+	for _ in 0.._i(i, 0) {
+		push(c.rules, _b(i, 0))
+		push(c.rules, _w(i, 0))
+		push(c.rules, _w(i, 0))
+	}
+	c.truce = _u(i, 0)
+	c.shared = _w(i, 0)
+	c.war = _w(i, 0)
+	for _ in 0.._i(i, 0) {
+		let turn = _u(i, 0)
+		let all: [lands.Faction] = []
+		for _ in 0.._i(i, 0) {
+			let id = _w(i, 0)
+			let soldiers = _w(i, 0)
+			let wealth = _w(i, 0)
+			let land = _w(i, 0)
+			push(all, lands.Faction { id, soldiers, wealth, land, machine: archive.flag(i, false) })
+		}
+		let worths = keyed.empty()
+		for _ in 0.._i(i, 0) {
+			let a = _w(i, 0)
+			let b = _w(i, 0)
+			keyed.put(worths, a, b, _w(i, 0))
+		}
+		let orders: [lands.Order] = []
+		for _ in 0.._i(i, 0) {
+			let kind = _b(i, 0)
+			let a = _w(i, 0)
+			let b = _w(i, 0)
+			let treaty = _b(i, 0)
+			let key = _w(i, 0)
+			let value = _w(i, 0)
+			let ends = _u(i, 0)
+			let fades = _w(i, 0)
+			let forced = archive.flag(i, false)
+			push(orders, lands.Order { kind, a, b, treaty, mood: lands.Mood { key, value, ends, fades }, forced, deal: _deal(i, lands.no_deal()) })
+		}
+		let r = lands.step(s, c, turn, orders, all, worths)
+		archive.flag(o, r!=none)
+		if let events = r {
+			_u(o, len(events))
+			for e in events {
+				_b(o, e.kind)
+				_w(o, e.a)
+				_w(o, e.b)
+				_b(o, e.treaty)
+				_w(o, e.value)
+			}
+		}
+		archive.flag(o, lands.sound(s))
+		_bytes(o, lands.save(s))
+		_spoiled(l, _lands_again)
+		let a = _w(i, 0)
+		let b = _w(i, 0)
+		_w(o, lands.relation(s, c, a, b))
+		archive.flag(o, lands.at_war(s, a, b))
+		let d = _deal(i, lands.no_deal())
+		_w(o, lands.worth(s, c, d, all, worths, _u(i, 0)))
+		let key = _w(i, 0)
+		let value = _w(i, 0)
+		archive.flag(o, lands.add_mood(s, a, b, lands.Mood { key, value, ends: 0, fades: _w(i, 0) }))
+		let x = lands.advise(s, c, all, a)
+		_w(o, x.faction)
+		_b(o, x.stance)
+		_w(o, x.target)
+		_u(o, len(x.proposals))
+		for p in x.proposals { _deal(o, p) }
+		_offers(l, s, c, all, turn)
+		_talks(l)
+	}
+}
+fn _offers[T: real.Real](l: Lab[T], s: lands.Affairs, c: diplomacy.Rules, all: [lands.Faction], turn: long) {
+	let i = l.i
+	let o = l.o
+	let from = _w(i, 0)
+	let to = _w(i, 0)
+	let first = _i(i, 0)
+	let second = _i(i, 0)
+	let budget = archive.unsigned(i, 0)
+	let offers: [lands.Offer] = []
+	for _ in 0.._i(i, 0) {
+		let id = archive.unsigned(i, 0)
+		let a = _w(i, 0)
+		let b = _w(i, 0)
+		push(offers, lands.Offer { id, from: a, to: b, treaty: _b(i, 0) })
+	}
+	let r = lands.quote(s, c, all, from, to, first, second, offers, budget, _may)
+	archive.flag(o, r!=none)
+	if let list = r {
+		_u(o, len(list))
+		for q in list {
+			archive.unsigned(o, q.id)
+			_i(o, q.first)
+			_i(o, q.second)
+		}
+	}
+	if len(offers)==0 { return }
+	let live = lands.Offer { id: archive.unsigned(i, 0), from: offers[0].from, to: offers[0].to, treaty: offers[0].treaty }
+	let v = archive.unsigned(i, 0)
+	let w = archive.unsigned(i, 0)
+	let x = lands.order_of(s, c, all, offers[0], live, v, w, _u(i, 0), first, second, _may)
+	archive.flag(o, x!=none)
+	if let order = x { _deal(o, order.deal) }
+}
+fn _talks[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	let knows = archive.unsigned(i, 0)
+	let budget = _w(i, 0)
+	let options: [lands.SocialOption] = []
+	for _ in 0.._i(i, 0) {
+		let id = archive.unsigned(i, 0)
+		let topics = archive.unsigned(i, 0)
+		let trust = _i(i, 0)
+		let least = _i(i, 0)
+		let wants = _i(i, 0)
+		push(options, lands.SocialOption { id, topics, trust, least, wants, allowed: archive.flag(i, false) })
+	}
+	let r = lands.choose(knows, options, budget)
+	archive.flag(o, r.sound)
+	archive.unsigned(o, r.id)
+	let looks = _w(i, 0)
+	let parties: [lands.Party] = []
+	for _ in 0.._i(i, 0) {
+		let id = archive.unsigned(i, 0)
+		push(parties, lands.Party { id, least: _i(i, 0) })
+	}
+	let offers: [lands.Bargain] = []
+	for _ in 0.._i(i, 0) {
+		let id = archive.unsigned(i, 0)
+		let shares: [lands.Share] = []
+		for _ in 0.._i(i, 0) {
+			let party = archive.unsigned(i, 0)
+			push(shares, lands.Share { party, value: _i(i, 0) })
+		}
+		push(offers, lands.Bargain { id, shares })
+	}
+	let a = lands.agree(parties, offers, looks)
+	archive.flag(o, a.sound)
+	archive.unsigned(o, a.id)
+	_w(o, a.gain)
+	_w(o, a.sum)
+}
+
+fn _papers[T: real.Real](l: Lab[T]) {
+	let i = l.i
+	let o = l.o
+	for _ in 0.._i(i, 0) {
+		let text = archive.text(i, "")
+		let base = _settings(i, transmute.usual_settings())
+		var node = node_file.nothing()
+		match node_file.parse(text) {
+			ok(v) => { node = v }
+			err(e) => { archive.text(o, e) }
+		}
+		let c = papers.patched(node, base)
+		archive.flag(o, c!=none)
+		if let v = c {
+			_settings(o, v)
+			match papers.written(v) {
+				ok(n) => { archive.text(o, node_file.write(n)) }
+				err(e) => { archive.text(o, e) }
+			}
+		}
+		let d = papers.read_settings(node)
+		archive.flag(o, d!=none)
+		if let v = d { _settings(o, v) }
+	}
+}
+
+fn _lab[T: real.Real](data: [u8], z: T, held: fn(f64) -> long) -> [u8] {
+	let l = Lab { z, i: archive.reader(data), o: archive.writer(), w: ecs_world.world(), kinds: [] }
+	let what = _b(l.i, 0)
+	if what==0 { _swaps(l, held) } else if what==1 { _states(l) } else if what==2 { _houses(l) } else if what==3 { _lands(l) } else { _papers(l) }
+	archive.flag(l.o, l.i.ok&&archive.left(l.i)==0)
+	return l.o.data
+}
+@export(nemi_fdg_lab_world) fn lab_world(data: [u8]) -> [u8] = _lab(data, real.Fix { raw: 0 }, v => long(math.round(v*65536.0)))
+@export(nemi_fdg_lab_world_float) fn lab_world_float(data: [u8]) -> [u8] = _lab(data, real.Float { v: 0.0 }, v => long(encoding.f64_bits(v)))

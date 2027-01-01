@@ -1,0 +1,444 @@
+// The window of Windows, its messages, pointer and clipboard. OpenGL or Vulkan for it comes from engine/gfx.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+use desktop
+
+// Numbers and layouts of <windows.h> for 64-bit systems. tests/fledge/window_layout.cpp holds them against it.
+const STYLE = 0xcf0000 // WS_OVERLAPPEDWINDOW
+const NOT_SIZED = 0x50000 // its border to drag and its button to fill the screen
+const NO_ACTIVATE = 0x8000000
+const GWL_STYLE = -16
+const GWL_EXSTYLE = -20
+const ANYWHERE = 0x80000000 // CW_USEDEFAULT
+const ARROW = 32512
+
+const VK_SHIFT = 0x10
+const VK_CONTROL = 0x11
+const VK_ALT = 0x12
+const VK_RIGHT_SHIFT = 0xa1
+
+// The numbers that the host keeps for a window
+const HWND = 0
+const HDC = 1
+const WIDTH = 2 // in pixels
+const HEIGHT = 3
+const DPI = 4
+const FULL = 5
+const LOCKED = 6
+const POINTER = 7 // the picture of the program, 0 for the usual
+const HALF = 8 // the first half of a letter that comes in two
+const LEAST_WIDTH = 9
+const LEAST_HEIGHT = 10
+const RESIZABLE = 11
+const SCALED = 12 // looks at the density of the screen
+const KEEP_ASPECT = 13
+const USER = 14 // libraries, and the functions that every message calls
+const GDI = 15
+const KERNEL = 16
+const PEEK = 17
+const TRANSLATE = 18
+const DISPATCH = 19
+const USUAL = 20
+const KEY_STATE = 21
+const ICONIC = 22
+const SWAP = 23
+const GET_DPI = 24
+const OLD_STYLE = 28 // before the whole screen
+const OLD_PLACE = 29 // and the place: 44 bytes
+
+fn _user(row: [long], name: str, a, b, c, d: long) -> long { return native.call(native.symbol(row[USER], name), a, b, c, d, 0) }
+
+fn _user_many(row: [long], name: str, arguments: [long]) -> long { return native.call_many(native.symbol(row[USER], name), arguments) }
+
+fn _libraries(row: [long]) {
+	if row[USER]!=0 { return }
+	row[KERNEL] = native.library(["kernel32.dll"])
+	row[GDI] = native.library(["gdi32.dll"])
+	let user = native.library(["user32.dll"])
+	row[PEEK] = native.symbol(user, "PeekMessageW")
+	row[TRANSLATE] = native.symbol(user, "TranslateMessage")
+	row[DISPATCH] = native.symbol(user, "DispatchMessageW")
+	row[USUAL] = native.symbol(user, "DefWindowProcW")
+	row[KEY_STATE] = native.symbol(user, "GetKeyState")
+	row[ICONIC] = native.symbol(user, "IsIconic")
+	row[GET_DPI] = native.symbol(user, "GetDpiForWindow") // not in old versions
+	row[SWAP] = native.symbol(row[GDI], "SwapBuffers")
+	row[USER] = user
+}
+
+fn _low(x: long) -> int {
+	let low = int(x&0xffff)
+	return low>=0x8000 ? low-0x10000 : low
+}
+
+fn _high(x: long) -> int { return _low(x>>16) }
+
+fn _held(row: [long], key: int) -> bool { return native.call(row[KEY_STATE], key, 0, 0, 0, 0)&0x8000!=0 }
+
+fn _modifiers(row: [long]) -> int {
+	var m = 0
+	if _held(row, VK_SHIFT) { m = m|desktop.SHIFT }
+	if _held(row, VK_CONTROL) { m = m|desktop.CONTROL }
+	if _held(row, VK_ALT) { m = m|desktop.ALT }
+	if _held(row, 0x5b)||_held(row, 0x5c) { m = m|desktop.SUPER }
+	return m
+}
+
+fn _scale(row: [long]) -> f32 { return f32(row[DPI])/96.0 }
+
+// Reads how large the window is and how dense its screen
+fn measure(row: [long]) {
+	let r: [int] = array(4, 0)
+	_user(row, "GetClientRect", row[HWND], native.at_ints(r), 0, 0)
+	row[DPI] = row[SCALED]!=0&&row[GET_DPI]!=0 ? native.small(native.call(row[GET_DPI], row[HWND], 0, 0, 0, 0)) : 96
+	row[WIDTH] = r[2]-r[0]
+	row[HEIGHT] = r[3]-r[1]
+}
+
+fn _style(row: [long]) -> long { return row[RESIZABLE]!=0 ? STYLE : STYLE-NOT_SIZED }
+
+// How much wider and higher the window is than what the program draws on
+fn _frame(row: [long], window: long) -> [int] {
+	let r: [int] = [0, 0, 100, 100]
+	let style = _user(row, "GetWindowLongPtrW", window, GWL_STYLE, 0, 0)
+	let more = _user(row, "GetWindowLongPtrW", window, GWL_EXSTYLE, 0, 0)
+	_user(row, "AdjustWindowRectEx", native.at_ints(r), style, 0, more)
+	return [r[2]-r[0]-100, r[3]-r[1]-100]
+}
+
+// Makes the window; `show` lets the user see it. `messages` is the function of the host that Windows calls, which calls `message`.
+fn open(row: [long], wish: [int], title: str, messages: long, scaled: bool) -> bool {
+	_libraries(row)
+	row[RESIZABLE] = wish[desktop.W_RESIZABLE]
+	row[KEEP_ASPECT] = wish[desktop.W_KEEP_ASPECT]
+	row[LEAST_WIDTH] = wish[desktop.W_LEAST_WIDTH]
+	row[LEAST_HEIGHT] = wish[desktop.W_LEAST_HEIGHT]
+	row[SCALED] = scaled ? 1 : 0
+	row[DPI] = 96
+	let aware = native.symbol(row[USER], "SetProcessDpiAwarenessContext")
+	if aware!=0 { native.call(aware, -4, 0, 0, 0, 0) } // for each monitor, version 2
+	let program = native.call(native.symbol(row[KERNEL], "GetModuleHandleW"), 0, 0, 0, 0, 0)
+	let kind = native.wide("NEMIWindow")
+	// Drawn until the first picture is there: the background of the first screen of a game
+	let paint = native.call(native.symbol(row[GDI], "CreateSolidBrush"), wish[desktop.W_COLOR], 0, 0, 0, 0)
+	let icon = _user(row, "LoadIconW", program, 1, 0, 0)
+	// WNDCLASSEXW: 80 bytes; a device context of its own, drawn again when the size changes
+	let about: [long] = [80|0x23<<32, messages, 0, program, icon, _user(row, "LoadCursorW", 0, ARROW, 0, 0), paint, 0, native.at_shorts(kind), 0]
+	_user(row, "RegisterClassExW", native.at_longs(about), 0, 0, 0)
+	let r: [int] = [0, 0, wish[desktop.W_WIDTH], wish[desktop.W_HEIGHT]]
+	_user(row, "AdjustWindowRect", native.at_ints(r), _style(row), 0, 0)
+	let name = native.wide(title)
+	let more = wish[desktop.W_PRESENCE]==desktop.BACKGROUND ? NO_ACTIVATE : 0
+	row[HWND] = _user_many(row, "CreateWindowExW", [more, native.at_shorts(kind), native.at_shorts(name), _style(row), ANYWHERE, ANYWHERE, r[2]-r[0], r[3]-r[1], 0, 0, program, 0])
+	row[HDC] = _user(row, "GetDC", row[HWND], 0, 0, 0)
+	return row[HWND]!=0
+}
+
+// Runs of agents and tests show the window without taking the place in front, in the asked size: a large one would cover the screen.
+fn show(row: [long], mode, presence: int) {
+	let large = mode==desktop.MAXIMIZED&&row[RESIZABLE]!=0
+	_user(row, "ShowWindow", row[HWND], presence!=desktop.FOREGROUND ? 4 : large ? 3 : 5, 0, 0)
+	if presence==desktop.FOREGROUND&&mode==desktop.FULLSCREEN { fullscreen(row, true) }
+	measure(row)
+}
+
+fn close(row: [long]) {
+	_user(row, "ReleaseDC", row[HWND], row[HDC], 0, 0)
+	_user(row, "DestroyWindow", row[HWND], 0, 0, 0)
+	row[HWND] = 0
+}
+
+fn title(row: [long], name: str) {
+	if row[HWND]==0 { return }
+	let text = native.wide(name)
+	_user(row, "SetWindowTextW", row[HWND], native.at_shorts(text), 0, 0)
+}
+
+// Takes what has happened to the window, which calls `message`: 0 to draw, 1 to stop, 2 when nobody can see it.
+fn events(row: [long]) -> int {
+	let one: [long] = array(6, 0) // MSG
+	let at = native.at_longs(one)
+	var over = false
+	while native.small(native.call(row[PEEK], at, 0, 0, 0, 1))!=0 {
+		if one[1]&0xffffffff==0x12 { over = true } // WM_QUIT
+		native.call(row[TRANSLATE], at, 0, 0, 0, 0)
+		native.call(row[DISPATCH], at, 0, 0, 0, 0)
+	}
+	if over { return 1 }
+	return native.small(native.call(row[ICONIC], row[HWND], 0, 0, 0, 0))!=0||row[WIDTH]<=0||row[HEIGHT]<=0 ? 2 : 0
+}
+
+fn wait(row: [long], milliseconds: int) { native.call(native.symbol(row[KERNEL], "Sleep"), milliseconds, 0, 0, 0, 0) }
+
+fn gl_show(row: [long]) { native.call(row[SWAP], row[HDC], 0, 0, 0, 0) }
+
+// The answer to a message of Windows. `shape` gives the window that the user drags its shape: the address of its edges, the edge in the
+// hand, and the size of the frame.
+fn message(row: [long], own, kind, w, l: long, tell: fn(int, f32, f32, f32, f32, long, int), shape: fn(ptr, int, int, int)) -> long {
+	if kind==0x200 { // WM_MOUSEMOVE
+		if row[LOCKED]==0 { _mouse(row, l, desktop.MOUSE_MOVE, 0, tell) }
+		return 0
+	} else if kind>=0x201&&kind<=0x208&&(kind-0x201)%3!=2 { // WM_LBUTTONDOWN to WM_MBUTTONUP, without double clicks
+		let down = (kind-0x201)%3==0
+		if down { _user(row, "SetCapture", own, 0, 0, 0) } else { _user(row, "ReleaseCapture", 0, 0, 0, 0) }
+		_mouse(row, l, down ? desktop.MOUSE_DOWN : desktop.MOUSE_UP, int((kind-0x201)/3), tell)
+		return 0
+	} else if kind==0x20a||kind==0x20e { // WM_MOUSEWHEEL, WM_MOUSEHWHEEL
+		let place: [int] = [_low(l), _high(l)]
+		_user(row, "ScreenToClient", own, native.at_ints(place), 0, 0)
+		let way = f32(_high(w))/120.0
+		let across: f32 = kind==0x20e ? -way : 0.0
+		tell(desktop.MOUSE_WHEEL, f32(place[0])/_scale(row), f32(place[1])/_scale(row), across, kind==0x20a ? way : 0.0, 0, _modifiers(row))
+		return 0
+	} else if kind==0xff { // WM_INPUT
+		if row[LOCKED]!=0 { _raw(row, l, tell) }
+	} else if kind==0x100||kind==0x101||kind==0x104||kind==0x105 { // WM_KEYDOWN, WM_KEYUP and the same with Alt
+		_key(row, kind, w, l, tell)
+		if !(kind==0x104&&w==0x73) { return 0 } // Alt+F4 closes
+	} else if kind==0x102 { // WM_CHAR
+		_letter(row, int(w&0xffff), tell)
+		return 0
+	} else if kind==0x20 { // WM_SETCURSOR
+		if l&0xffff==1&&row[POINTER]!=0 {
+			_user(row, "SetCursor", row[POINTER], 0, 0, 0)
+			return 1
+		}
+	} else if kind==0x5 { // WM_SIZE
+		measure(row)
+		desktop.simple(tell, desktop.RESIZED)
+		return 0
+	} else if kind==0x2e0 { // WM_DPICHANGED
+		let r: [int] = array(4, 0)
+		native.copy(native.at_ints(r), l, 16)
+		_user_many(row, "SetWindowPos", [own, 0, r[0], r[1], r[2]-r[0], r[3]-r[1], 0x14])
+		measure(row)
+		return 0
+	} else if kind==0x24 { // WM_GETMINMAXINFO
+		if (row[LEAST_WIDTH]>0||row[LEAST_HEIGHT]>0)&&row[FULL]==0 {
+			let frame = _frame(row, own)
+			_least(l+24, row[LEAST_WIDTH], frame[0], _scale(row))
+			_least(l+28, row[LEAST_HEIGHT], frame[1], _scale(row))
+			return 0
+		}
+	} else if kind==0x214 { // WM_SIZING
+		if row[KEEP_ASPECT]!=0 {
+			let frame = _frame(row, own)
+			shape(native.pointer(l), int(w), frame[0], frame[1])
+			return 1
+		}
+	} else if kind==0x7 { // WM_SETFOCUS
+		desktop.simple(tell, desktop.FOCUS_GAINED)
+		return 0
+	} else if kind==0x8 { // WM_KILLFOCUS
+		lock(row, false)
+		desktop.simple(tell, desktop.FOCUS_LOST)
+		return 0
+	} else if kind==0x10 { // WM_CLOSE
+		desktop.simple(tell, desktop.QUIT)
+		return 0
+	}
+	return native.call(row[USUAL], own, kind, w, l, 0)
+}
+
+fn _mouse(row: [long], l: long, kind, button: int, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	tell(kind, f32(_low(l))/_scale(row), f32(_high(l))/_scale(row), 0.0, 0.0, button, _modifiers(row))
+}
+
+// How far a locked pointer went
+fn _raw(row: [long], l: long, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	let input: [int] = array(12, 0) // RAWINPUT
+	let size: [int] = [48]
+	let n = native.small(native.call(native.symbol(row[USER], "GetRawInputData"), l, 0x10000003, native.at_ints(input), native.at_ints(size), 24))
+	if n==48&&input[0]==0 { tell(desktop.MOUSE_MOVE, 0.0, 0.0, f32(input[9]), f32(input[10]), 0, 0) }
+}
+
+fn _key(row: [long], kind, w, l: long, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	var more = _modifiers(row)
+	if (l>>30)&1!=0 { more = more|desktop.REPEAT }
+	if kind>=0x104 { more = more|desktop.SYSTEM }
+	let right = w==VK_SHIFT ? native.small(_user(row, "MapVirtualKeyW", (l>>16)&0xff, 3, 0, 0))==VK_RIGHT_SHIFT : (w==VK_CONTROL||w==VK_ALT)&&(l>>24)&1!=0
+	if right { more = more|desktop.RIGHT }
+	tell(kind==0x100||kind==0x104 ? desktop.KEY_DOWN : desktop.KEY_UP, 0.0, 0.0, 0.0, 0.0, w, more)
+}
+
+fn _letter(row: [long], c: int, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	var letter = c
+	if c>=0xd800&&c<=0xdbff {
+		row[HALF] = c
+		return
+	}
+	if c>=0xdc00&&c<=0xdfff&&row[HALF]!=0 {
+		letter = 0x10000+((int(row[HALF])-0xd800)<<10)+(c-0xdc00)
+		row[HALF] = 0
+	}
+	if letter>=32&&letter!=127 { tell(desktop.CHAR, 0.0, 0.0, 0.0, 0.0, letter, 0) }
+}
+
+fn _least(at, points: long, frame: int, scale: f32) {
+	if points<=0 { return }
+	let size: [int] = [int(f32(points)*scale)+frame]
+	native.copy(at, native.at_ints(size), 4)
+}
+
+// A window without a frame over the whole monitor; the way back restores the old place.
+fn fullscreen(row: [long], on: bool) {
+	if row[HWND]==0||on==(row[FULL]!=0) { return }
+	let own = row[HWND]
+	let style = _user(row, "GetWindowLongPtrW", own, GWL_STYLE, 0, 0)
+	let place = native.at_longs(row)+OLD_PLACE*8
+	if on {
+		let about: [int] = array(10, 0) // MONITORINFO
+		about[0] = 40
+		row[OLD_PLACE] = 44 // the size of WINDOWPLACEMENT
+		if native.small(_user(row, "GetWindowPlacement", own, place, 0, 0))==0 { return }
+		let monitor = _user(row, "MonitorFromWindow", own, 1, 0, 0)
+		if native.small(_user(row, "GetMonitorInfoW", monitor, native.at_ints(about), 0, 0))==0 { return }
+		row[OLD_STYLE] = style
+		_user(row, "SetWindowLongPtrW", own, GWL_STYLE, style-(style&STYLE), 0)
+		_user_many(row, "SetWindowPos", [own, 0, about[1], about[2], about[3]-about[1], about[4]-about[2], 0x220])
+	} else {
+		_user(row, "SetWindowLongPtrW", own, GWL_STYLE, row[OLD_STYLE], 0) // a fixed size stays fixed
+		_user(row, "SetWindowPlacement", own, place, 0, 0)
+		_user_many(row, "SetWindowPos", [own, 0, 0, 0, 0, 0, 0x227])
+	}
+	row[FULL] = on ? 1 : 0
+}
+
+// Holds the pointer in the window and hides it: moves then tell how far it went.
+fn lock(row: [long], on: bool) -> bool {
+	if on==(row[LOCKED]!=0) { return true }
+	let device: [long] = [0x20001|(on ? 0 : 1)<<32, on ? row[HWND] : 0] // RAWINPUTDEVICE: a mouse
+	if native.small(_user(row, "RegisterRawInputDevices", native.at_longs(device), 1, 16, 0))==0 { return false }
+	if on {
+		let r: [int] = array(4, 0)
+		let at = native.at_ints(r)
+		_user(row, "GetClientRect", row[HWND], at, 0, 0)
+		_user(row, "ClientToScreen", row[HWND], at, 0, 0)
+		_user(row, "ClientToScreen", row[HWND], at+8, 0, 0)
+		_user(row, "ClipCursor", at, 0, 0, 0)
+	} else { _user(row, "ClipCursor", 0, 0, 0, 0) }
+	_user(row, "ShowCursor", on ? 0 : 1, 0, 0, 0)
+	row[LOCKED] = on ? 1 : 0
+	return true
+}
+
+// The picture of the pointer, its colours times alpha; an empty one brings back the usual.
+fn cursor(row: [long], bgra: [u8], width, height, x, y: int) -> bool {
+	_libraries(row)
+	var next: long = 0
+	if len(bgra)!=0 {
+		next = _picture(row, bgra, width, height, x, y)
+		if next==0 { return false }
+	}
+	_user(row, "SetCursor", next!=0 ? next : _user(row, "LoadCursorW", 0, ARROW, 0, 0), 0, 0, 0)
+	if row[POINTER]!=0 { _user(row, "DestroyCursor", row[POINTER], 0, 0, 0) }
+	row[POINTER] = next
+	return true
+}
+
+fn _picture(row: [long], bgra: [u8], width, height, x, y: int) -> long {
+	let about: [int] = array(11, 0) // BITMAPINFO: rows from the top, 32 bits
+	about[0] = 40
+	about[1] = width
+	about[2] = -height
+	about[3] = 1|32<<16
+	let where_: [long] = [0]
+	let colours = native.call_many(native.symbol(row[GDI], "CreateDIBSection"), [0, native.at_ints(about), 0, native.at_longs(where_), 0, 0])
+	if colours==0 { return 0 }
+	native.copy(where_[0], native.at_bytes(bgra), width*height*4)
+	let empty: [u8] = array((width+15)/16*2*height, 0)
+	let mask = native.call(native.symbol(row[GDI], "CreateBitmap"), width, height, 1, 1, native.at_bytes(empty))
+	let forget = native.symbol(row[GDI], "DeleteObject")
+	var made: long = 0
+	if mask!=0 {
+		let icon: [long] = [long(x)<<32, y, mask, colours] // ICONINFO: not an icon but a pointer
+		made = _user(row, "CreateIconIndirect", native.at_longs(icon), 0, 0, 0)
+		native.call(forget, mask, 0, 0, 0, 0)
+	}
+	native.call(forget, colours, 0, 0, 0, 0)
+	return made
+}
+
+// The text that the user has copied
+fn copied(row: [long], told: fn(str)) {
+	_libraries(row)
+	if native.small(_user(row, "OpenClipboard", row[HWND], 0, 0, 0))==0 { return }
+	let data = _user(row, "GetClipboardData", 13, 0, 0, 0) // CF_UNICODETEXT
+	if data!=0 {
+		let at = native.call(native.symbol(row[KERNEL], "GlobalLock"), data, 0, 0, 0, 0)
+		if at!=0 {
+			told(native.from_wide(at))
+			native.call(native.symbol(row[KERNEL], "GlobalUnlock"), data, 0, 0, 0, 0)
+		}
+	}
+	_user(row, "CloseClipboard", 0, 0, 0, 0)
+}
+
+fn copy_text(row: [long], text: str) -> bool {
+	_libraries(row)
+	let letters = native.wide(text)
+	return _put(row, 13, native.at_shorts(letters), len(letters)*2)
+}
+
+// A picture as the bytes of a PNG file
+fn copy_png(row: [long], file: [u8]) -> bool {
+	_libraries(row)
+	let name = native.wide("PNG")
+	let kind = _user(row, "RegisterClipboardFormatW", native.at_shorts(name), 0, 0, 0)&0xffffffff
+	return kind!=0&&_put(row, kind, native.at_bytes(file), len(file))
+}
+
+fn _put(row: [long], kind, from, bytes: long) -> bool {
+	let forget = native.symbol(row[KERNEL], "GlobalFree")
+	let memory = native.call(native.symbol(row[KERNEL], "GlobalAlloc"), 2, bytes, 0, 0, 0)
+	if memory==0 { return false }
+	let at = native.call(native.symbol(row[KERNEL], "GlobalLock"), memory, 0, 0, 0, 0)
+	if at!=0 {
+		native.copy(at, from, bytes)
+		native.call(native.symbol(row[KERNEL], "GlobalUnlock"), memory, 0, 0, 0, 0)
+		if native.small(_user(row, "OpenClipboard", row[HWND], 0, 0, 0))!=0 {
+			let ok = native.small(_user(row, "EmptyClipboard", 0, 0, 0, 0))!=0&&_user(row, "SetClipboardData", kind, memory, 0, 0)!=0
+			_user(row, "CloseClipboard", 0, 0, 0, 0)
+			if ok { return true } // now it belongs to Windows
+		}
+	}
+	native.call(forget, memory, 0, 0, 0, 0)
+	return false
+}
+
+// Opens an address in the browser of the user
+fn browse(url: str) -> bool {
+	let verb = native.wide("open")
+	let what = native.wide(url)
+	let shell = native.library(["shell32.dll"])
+	return native.call_many(native.symbol(shell, "ShellExecuteW"), [0, native.at_shorts(verb), native.at_shorts(what), 0, 0, 1])>32
+}
+
+fn complain(text: str) {
+	let words = native.wide(text)
+	let title = native.wide("Nemi")
+	native.call(native.symbol(native.library(["user32.dll"]), "MessageBoxW"), 0, native.at_shorts(words), native.at_shorts(title), 0x10, 0)
+}
+
+// A variable of the environment, "" when it is not set
+fn variable(name: str, told: fn(str)) {
+	let about = native.wide(name)
+	let out: [u16] = array(2048, 0)
+	let get = native.symbol(native.library(["kernel32.dll"]), "GetEnvironmentVariableW")
+	let n = native.small(native.call(get, native.at_shorts(about), native.at_shorts(out), 2048, 0, 0))
+	told(n>0&&n<2048 ? native.from_wide(native.at_shorts(out)) : "")
+}
+
+// Where the files of a program are: beside it, or in the folder it was started in
+fn content(told: fn(str)) {
+	let kernel = native.library(["kernel32.dll"])
+	let out: [u16] = array(32768, 0)
+	native.call(native.symbol(kernel, "GetModuleFileNameW"), 0, native.at_shorts(out), 32767, 0, 0)
+	let path = native.from_wide(native.at_shorts(out))
+	var end = len(path)
+	while end>0&&path[end-1]!='\\'&&path[end-1]!='/' { end -= 1 }
+	let beside = $"{path[..max(end-1, 0)]}\\content"
+	let name = native.wide(beside)
+	let there = native.small(native.call(native.symbol(kernel, "GetFileAttributesW"), native.at_shorts(name), 0, 0, 0, 0))!=-1
+	told(there ? beside : "content")
+}

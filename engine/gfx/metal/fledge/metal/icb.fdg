@@ -1,0 +1,239 @@
+// A list of draws as one indirect command buffer that the CPU writes. Commands of it see nothing of the pass but the pipeline, so each names
+// its buffers: taking them from the pass made the driver of some Apple GPUs fail. Textures cannot be bound by commands at all; they are in
+// an argument buffer (`table`), which the variant of the shader reads.
+use math
+use metal/api as m
+use metal/buffers
+use metal/draw
+use metal/state as s
+use objc
+
+const SLOTS = 13 // of every material, without 7 and 8; slot 24 is the far shadow if there is one
+const FAR = 24
+const EXTRA = 13 // of a virtual texture (and the slot after), of the light around, or of the heights
+const COVERAGE = 15
+const TABLE_SLOT = 8 // of the argument buffer, for fragments
+const BINDINGS = 9
+const BOTH: long = 3 // MTLRenderStageVertex | Fragment
+const INDIRECT = 5 // 4-byte values of a command
+const INSTANCE: long = 144
+
+// Indirect commands do not name what they read.
+fn declare(d: s.Device, resource: objc.id, stages: long) {
+	if d.stages { m.use_resource_in(d.enc, resource, m.READS, stages) } else { m.use_resource(d.enc, resource, m.READS) }
+}
+
+fn bound(d: s.Device, slot: int) -> bool { return !objc.is_nil(d.textures_set[slot])&&!objc.is_nil(d.samplers_set[slot]) }
+
+// Whether every material has a texture in the slot.
+fn standard(slot: int) -> bool { return slot!=7&&slot!=8 }
+
+// Texture `slot` of an argument buffer; `sampled`: with its sampler.
+fn put_texture(d: s.Device, encoder: objc.id, slot: int, sampled: bool) {
+	m.set_compute_texture(encoder, d.textures_set[slot], slot*2)
+	if sampled { m.set_sampler(encoder, d.samplers_set[slot], slot*2+1) }
+	declare(d, d.textures_set[slot], m.STAGE_FRAGMENT)
+}
+
+fn new_commands(d: s.Device, inherit_state: bool, buffers_too: bool, count: long) -> objc.id {
+	let about = objc.new("MTLIndirectCommandBufferDescriptor")
+	m.set_command_types(about, m.COMMAND_DRAW_INDEXED)
+	m.set_inherit_buffers(about, buffers_too)
+	m.set_inherit_state(about, inherit_state)
+	if !buffers_too {
+		m.set_vertex_most(about, BINDINGS)
+		m.set_fragment_most(about, BINDINGS)
+	}
+	return m.new_commands(d.device, about, count, m.STORAGE_SHARED)
+}
+
+fn _slot(d: s.Device) -> s.Icb {
+	let pool = d.icbs[s.slot(d)]
+	if d.icb_next==len(pool) {
+		push(pool, s.Icb {
+			commands: objc.nil(), capacity: 0, uniforms: array(s.UNIFORM_SLOTS, objc.nil()), uniform_room: array(s.UNIFORM_SLOTS, 0),
+			table: objc.nil()
+		})
+	}
+	d.icb_next++
+	return pool[d.icb_next-1]
+}
+
+fn _table(d: s.Device, r: s.Icb, p: s.Pipeline, marks: long) -> bool {
+	for slot in 0..SLOTS {
+		if standard(slot)&&!bound(d, slot) { return false }
+	}
+	let vt = marks&s.HAS_VT!=0
+	let more = marks&(s.HAS_GI|s.HAS_HEIGHT)!=0
+	if (vt||more)&&objc.is_nil(d.textures_set[EXTRA])||vt&&objc.is_nil(d.textures_set[EXTRA+1]) { return false }
+	if marks&s.HAS_ALPHA!=0&&!bound(d, COVERAGE) { return false }
+	r.table = s.at_least(d, r.table, m.encoded_length(p.icb_encoder))
+	if objc.is_nil(r.table) { return false }
+	m.set_argument_buffer(p.icb_encoder, r.table, 0)
+	for slot in 0..SLOTS {
+		if standard(slot) { put_texture(d, p.icb_encoder, slot, true) }
+	}
+	if !objc.is_nil(d.textures_set[FAR]) { put_texture(d, p.icb_encoder, FAR, false) }
+	if vt||more { put_texture(d, p.icb_encoder, EXTRA, false) }
+	if vt { put_texture(d, p.icb_encoder, EXTRA+1, false) }
+	if marks&s.HAS_ALPHA!=0 { put_texture(d, p.icb_encoder, COVERAGE, true) }
+	return true
+}
+
+// Copies of what set_uniforms gave, for this list alone. The slots that are in use.
+fn _uniforms(d: s.Device, r: s.Icb, used: [int]) -> bool {
+	for slot in 0..s.UNIFORM_SLOTS {
+		let size = d.uniform_sizes[slot]
+		if size==0 { continue }
+		if r.uniform_room[slot]<size {
+			r.uniforms[slot] = s.new_shared(d, size)
+			if objc.is_nil(r.uniforms[slot]) { return false }
+			r.uniform_room[slot] = size
+		}
+		m.copy(m.contents(r.uniforms[slot]), d.uniform_bytes[slot], size)
+		push(used, slot)
+	}
+	return true
+}
+
+fn _told_depth(d: s.Device, slots: int) {
+	if d.tries.told_depth { return }
+	d.tries.told_depth = true
+	let mode = d.tries.depth_uniforms==1 ? "on" : "off"
+	d.host.say($"[metal-icb-depth-uniforms] mode={mode} eligible=1 slots={slots}")
+}
+
+struct List {
+	vertices: objc.id
+	indices: objc.id
+	from: ptr // the commands of C++
+	stride: long // in 4-byte values
+	count: long
+	state: objc.id
+}
+
+// False: a command reads outside of its buffers.
+fn _encode(d: s.Device, r: s.Icb, p: s.Pipeline, l: List, used: [int], fragments: bool) -> bool {
+	let table = !objc.is_nil(p.icb_state)
+	let instances = d.uniform_sizes[0]/INSTANCE
+	let index_room = (d.buffers[d.indices-1].size-d.indices_at)/p.index
+	let kind = draw.index_type(p)
+	let lines = p.lines ? m.LINES : m.TRIANGLES
+	for i in 0..l.count {
+		let at = i*l.stride
+		let count = long(m.get_int(l.from, at))&0xFFFFFFFF
+		let many = long(m.get_int(l.from, at+1))&0xFFFFFFFF
+		if count==0||many==0 { continue }
+		let first = long(m.get_int(l.from, at+2))&0xFFFFFFFF
+		let instance = long(m.get_int(l.from, at+4))&0xFFFFFFFF
+		if instance+many>instances||first>index_room||count>index_room-first { return false }
+		let command = m.command_at(r.commands, i)
+		if objc.is_nil(command) { return false }
+		if !d.tries.inherit { m.set_render_state(command, l.state) }
+		if table { m.set_fragment_buffer(command, r.table, 0, TABLE_SLOT) }
+		m.set_vertex_buffer(command, l.vertices, d.vertices_at, 0)
+		for slot in used {
+			m.set_vertex_buffer(command, r.uniforms[slot], 0, 1+slot)
+			if fragments&&!(table&&slot+1==TABLE_SLOT) { m.set_fragment_buffer(command, r.uniforms[slot], 0, 1+slot) }
+		}
+		m.draw_indexed(command, lines, count, kind, l.indices, d.indices_at+first*p.index, many, m.get_int(l.from, at+3), instance)
+	}
+	return true
+}
+
+fn _told_tail(d: s.Device, count: long) {
+	if d.tries.told_tail { return }
+	d.tries.told_tail = true
+	let mode = d.tries.tail>0 ? "on" : "off"
+	d.host.say($"[metal-icb-empty-tail] mode={mode} valid={count} reset={count+128} execute={count+d.tries.tail}")
+}
+
+fn _short(v: f64, digits: int) -> f64 {
+	let scale = digits==1 ? 10.0 : digits==3 ? 1000.0 : digits==4 ? 10000.0 : 100000.0
+	return math.floor(v*scale+0.5)/scale
+}
+
+// Times of the parts in ms: the table, the buffers, writing, running.
+fn _measure(d: s.Device, count: long, t: [f64]) {
+	let y = d.tries
+	let parts = [(t[1]-t[0])*1000.0, (t[3]-t[1])*1000.0, (t[4]-t[3])*1000.0, (t[5]-t[4])*1000.0]
+	let total = parts[0]+parts[1]+parts[2]+parts[3]
+	let chosen = y.slow_place<0||y.slow_place==d.icb_next-1
+	if y.slow&&d.frame>=y.slow_from&&chosen&&total>=y.slow_ms&&y.told_slow<24 {
+		y.told_slow++
+		let head = $"[metal-icb-slow] frame={d.frame} slot={d.icb_next-1} commands={count} total={_short(total, 5)}ms args={_short(parts[0], 5)} alloc={_short(parts[1], 5)}"
+		let reset = (t[2]-t[1])*1000.0
+		let uniforms = (t[3]-t[2])*1000.0
+		let rest = $" encode={_short(parts[2], 5)} residency_execute={_short(parts[3], 5)} threshold={_short(y.slow_ms, 3)}ms sample={y.told_slow}/24"
+		d.host.say(head+$" icb_reset={_short(reset, 5)} uniforms={_short(uniforms, 5)}"+rest)
+	}
+	if !y.profile { return }
+	for i in 0..4 { y.totals[i] += parts[i] }
+	y.commands += count
+	y.submissions++
+	if y.submissions<y.every { return }
+	let n = f64(y.submissions)
+	let head = $"[metal-icb] avg/{y.every} submissions args={_short(y.totals[0]/n, 4)} alloc={_short(y.totals[1]/n, 4)} encode={_short(y.totals[2]/n, 4)}"
+	d.host.say(head+$" residency-execute={_short(y.totals[3]/n, 4)} ms commands/submission={_short(f64(y.commands)/n, 1)}")
+	y.submissions = 0
+	y.commands = 0
+	for i in 0..4 { y.totals[i] = 0.0 }
+}
+
+fn _run(d: s.Device, r: s.Icb, p: s.Pipeline, l: List, used: [int]) {
+	declare(d, l.vertices, m.STAGE_VERTEX)
+	declare(d, l.indices, m.STAGE_VERTEX)
+	if !objc.is_nil(p.icb_state) { declare(d, r.table, m.STAGE_FRAGMENT) }
+	for slot in used { declare(d, r.uniforms[slot], BOTH) }
+	draw.restore(d, p)
+	if d.tries.inherit { m.set_render_state(d.enc, l.state) }
+	m.execute(d.enc, r.commands, 0, l.count+max(d.tries.tail, 0))
+	if d.tries.tail>=0 { _told_tail(d, l.count) }
+	if d.tries.inherit { m.set_render_state(d.enc, p.state) }
+}
+
+fn _now(d: s.Device) -> f64 { return d.tries.slow||d.tries.profile ? m.seconds() : 0.0 }
+
+// `count` commands of DrawIndexedIndirectCommand in a buffer that C++ writes. False: nothing was drawn, draw them one by one.
+fn draw_list(d: s.Device, commands: int, at, count, stride: long) -> bool {
+	if !d.multi||!d.in_pass||d.pipeline==0||count<1||stride<20||stride&3!=0||at&3!=0||at<0 { return false }
+	if !buffers.has(d, commands)||!buffers.has(d, d.indices)||!buffers.has(d, d.vertices) { return false }
+	let b = d.buffers[commands-1]
+	if b.kind!=s.INDIRECT||b.storage||at>b.size||(count-1)*stride+20>b.size-at { return false }
+	let p = d.pipelines[d.pipeline-1]
+	let table = !objc.is_nil(p.icb_state)
+	let marks = p.shader>0&&p.shader<=len(d.shaders)&&d.shaders[p.shader-1].live ? d.shaders[p.shader-1].marks : 0
+	if marks&(s.HAS_VT|s.HAS_ALPHA|s.HAS_HEIGHT|s.HAS_RECEIVER)!=0&&!table { return false }
+	let state = table ? p.icb_state : p.state
+	let from = m.contents(buffers.current(d, b))
+	if objc.is_nil(state)||!m.takes_indirect(state)||m.is_null(from)||p.index==0 { return false }
+	if d.uniform_sizes[0]==0||d.indices_at>d.buffers[d.indices-1].size { return false }
+	let t0 = _now(d)
+	let r = _slot(d)
+	if table&&!_table(d, r, p, marks) { return false }
+	let t1 = _now(d)
+	let made = count+(d.tries.tail>=0 ? 128 : 0)
+	if r.capacity<made {
+		r.capacity = 0
+		r.commands = new_commands(d, d.tries.inherit, false, made)
+		if objc.is_nil(r.commands) { return false }
+		r.capacity = made
+	}
+	m.reset_commands(r.commands, 0, made)
+	let t2 = _now(d)
+	let used: [int] = []
+	if !_uniforms(d, r, used) { return false }
+	let t3 = _now(d)
+	// Without a fragment function nobody reads its uniforms; leaving them out is an experiment.
+	let bare = d.tries.depth_uniforms>=0&&p.depth_only&&!table&&p.shader>0&&objc.is_nil(d.shaders[p.shader-1].fragment)
+	if bare { _told_depth(d, len(used)) }
+	let l = List {
+		vertices: buffers.current(d, d.buffers[d.vertices-1]), indices: buffers.current(d, d.buffers[d.indices-1]), from: m.offset(from, at),
+		stride: stride/4, count, state
+	}
+	if !_encode(d, r, p, l, used, !(bare&&d.tries.depth_uniforms==1)) { return false }
+	let t4 = _now(d)
+	_run(d, r, p, l, used)
+	if d.tries.slow||d.tries.profile { _measure(d, count, [t0, t1, t2, t3, t4, _now(d)]) }
+	return true
+}

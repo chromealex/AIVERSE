@@ -1,0 +1,1023 @@
+// Rules of one game, written in Fledge: what happens at an event of the match, every so many seconds, when a unit comes into an area, by
+// a command of the game's own, and what a trigger or an ability calls by name. How to write them: docs/fledge/rule-scripts.md.
+//
+// A game gives one function per file; it registers and changes nothing yet:
+//     fn setup(s: scripts.Scripts) {
+//         scripts.on(s, "unit_died", (g, e) => fallen(g, e))
+//         scripts.every(s, num.of(60), g => report(g))
+//     }
+// What the rules remember between two steps lies in `scripts.state(g)` and, for one unit, in `scripts.data(g, unit)`: only that is saved,
+// goes into the checksum and comes back when time is turned back. A variable of a module does none of that.
+use game/ability_data
+use game/project_budget as budget
+use game/archive
+use game/command
+use game/components
+use game/digest
+use game/effects
+use game/events
+use game/fixed
+use game/game
+use game/game_core
+use game/game_state
+use game/grid_fields
+use game/map_grid
+use game/map_zone
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/script_commands
+use game/script_event_names as catalog
+use game/sides
+use game/simulation
+use game/tables
+use game/triggers
+use game/vec
+use json_tree
+
+// What happened. `unit` and `other` are nobody and a text is empty where an event has none.
+struct Event {
+	name: str
+	type_: int // of components.EV_..; -1 of an area or a field
+	player: int
+	tick: long
+	at: vec.V3
+	unit: pools.Entity // that died, was built, was hit, cast ..
+	other: pools.Entity // killer, producer, source of the damage, target of the ability, who captured
+	value: long
+	amount: num.Num // of damage, of a bounty
+	owner: int // of `unit` in an area
+	other_owner: int // of the killer, before a capture, of the victim of a bounty; -1
+	kind: str // id of the unit's type, of the technology, ability or status; controller of a player who left
+	resource: str
+	critical: bool
+	surrendered: bool
+	area: str
+	field: str
+	cx: int // cell of the field
+	cz: int
+	text: str
+	has_text: bool // an explicitly empty chat or trigger message still sets text
+}
+
+// With what a function is called that the rules know by its name.
+enum CallKind { Action, Condition, Effect, Timer }
+
+struct Call {
+	kind: CallKind
+	payload: tables.Value // JSON arguments can be scalar or nil
+	player: int // whose trigger, ability or area
+	unit: pools.Entity // who set it off, who cast
+	target: pools.Entity
+	at: vec.V3
+	tick: long
+	trigger: str
+	args: tables.Table // what the rules say beside the name
+	arg: tables.Value // what `after` was given
+	scale: num.Num // of an ability
+	source_type: str
+	targets: [pools.Entity] // the living ones
+}
+
+// A command of the game's own (rules "commands"), checked against its description.
+struct Order {
+	player: int
+	id: str
+	units: [pools.Entity]
+	args: tables.Table // a whole number, a text of an enum, a flag, {x, z} of a point, a unit
+}
+
+enum When { Start, Tick, Every, Named, Any, Enter, Leave, Threshold }
+
+struct _Handler {
+	when: When
+	type_: int
+	period: long
+	area: str
+	field: str
+	value: num.Num
+	fall: bool
+	index: int // of the area or of the threshold, found when the match begins
+	does: fn(game.Game, Event)
+}
+
+struct _Pending {
+	name: str
+	call: Call
+}
+
+struct Timer {
+	tick: long
+	seq: long
+	name: str
+	arg: str // its bytes
+}
+
+// A rule of the engine that this game replaces.
+struct _Own {
+	period: long
+	does: fn(game.Game, [long])
+}
+
+struct Said {
+	wrong: bool
+	tick: long
+	text: str
+}
+
+struct Scripts {
+	declared_user:bool // A declared chunk owns save state even when its source is missing.
+	handlers: [_Handler]
+	actions: {str: fn(game.Game, Call)}
+	conditions: {str: fn(game.Game, Call) -> bool}
+	orders: {str: fn(game.Game, Order) -> bool}
+	// Project handlers that need tick and sequence take the validated command.
+	native_orders: {str: fn(script_commands.ScriptCommandDef,command.Command) -> bool}
+	vetoes: {str: fn(game.Game, int, str) -> str?}
+	damage: (fn(game.Game, Blow) -> num.Num)?
+	may_order: (fn(game.Game, command.Command) -> str?)?
+	may_build: (fn(game.Game, int, int, vec.V3, pools.Entity) -> str?)?
+	may_train: (fn(game.Game, int, int, pools.Entity) -> str?)?
+	may_cast: (fn(game.Game, pools.Entity, int, pools.Entity, vec.V3) -> str?)?
+	own: {int: _Own} // by script.ordinal_std_fn
+	commands: [script_commands.ScriptCommandDef]
+	inside_hook: bool
+	effects: [_Pending]
+	said: [Said]
+	errors: long // lifetime of ScriptEngine, outside snapshots and checksums
+	missing_command_logged: bool
+	// Ephemeral work limits. Neither the save nor the checksum owns a VM counter.
+	script_limit,command_limit:long
+	budget_tick:long
+	shared_budget:budget.Budget
+	player_budgets:{int:budget.Budget}
+	active_command:budget.Budget?
+	listen: (fn(Said))? // a log on the screen
+	// ScriptEngine::enter and pushData track work until the next flush.
+	state_dirty:bool
+	data_dirty:[pools.Entity]
+	data_seen:[long] // indexed by live entity slot, generation + one or zero
+	// what is saved and goes into the checksum
+	state: tables.Table
+	data: pools.Pool[tables.Table]
+	started: bool
+	disabled: [int] // a flag for each handler: a save has them since handlers in Lua could fail
+	unknown: [str] // names that were called and are not there, in order
+	inside: [[u64]] // for each handler the units in its area
+	timers: [Timer]
+	next_seq: long
+	ready: [[long]] // for each player the ticks from which on a command may be given again; empty until the first
+}
+
+fn scripts() -> Scripts {
+	return Scripts {
+		declared_user:false,
+		script_limit:1000000, command_limit:200000, budget_tick:-1,
+		shared_budget:budget.Budget {remaining:0}, player_budgets:{}, active_command:none,
+		handlers: [], actions: {}, conditions: {}, orders: {}, native_orders: {}, vetoes: {}, damage: none, may_order: none, may_build: none, may_train: none,
+		may_cast: none, own: {}, commands: [], inside_hook: false, effects: [], said: [], errors: 0, missing_command_logged: false, listen: none, state_dirty:false, data_dirty:[], data_seen:[], state: tables.table(),
+		data: pools.pool(() => tables.table()), started: false, disabled: [], unknown: [], inside: [], timers: [], next_seq: 0, ready: []
+	}
+}
+
+// ScriptEngine::enter resets the counters lazily. Commands own a separate
+// allowance per player, including callbacks invoked by the command itself.
+fn allowance(g:game.Game,s:Scripts) -> budget.Budget {
+	if s.budget_tick!=g.tick {
+		s.budget_tick=g.tick
+		s.shared_budget.remaining=s.script_limit
+		if len(s.player_budgets)>0 { s.player_budgets={} }
+	}
+	if let b=s.active_command { return b }
+	return s.shared_budget
+}
+
+fn command_allowance(g:game.Game,s:Scripts,player:int) -> budget.Budget {
+	allowance(g,s)
+	if !has(s.player_budgets,player) {
+		s.player_budgets[player]=budget.Budget {remaining:s.command_limit}
+	}
+	return s.player_budgets[player]
+}
+
+// --- what a file of rules registers
+
+fn _handler(when: When, does: fn(game.Game, Event)) -> _Handler {
+	return _Handler { when, type_: -1, period: 0, area: "", field: "", value: num.zero(), fall: false, index: -1, does }
+}
+
+// `name` is "start", "tick" or the name of an event (`event_type`).
+fn on(s: Scripts, name: str, does: fn(game.Game, Event)) {
+	let h = _handler(name=="start" ? When.Start : name=="tick" ? When.Tick : When.Any, does)
+	if h.when==When.Any {
+		h.type_ = _named(name)
+		if h.type_>=0 { h.when = When.Named } else { h.type_ = event_type(name) }
+		if h.type_<0 {
+			wrong(s, 0, "on: unknown event '"+name+"'")
+			return
+		}
+	}
+	push(s.handlers, h)
+}
+
+fn every(s: Scripts, seconds: num.Num, does: fn(game.Game, Event)) {
+	let h = _handler(When.Every, does)
+	h.value = seconds
+	if seconds<=num.zero() { wrong(s, 0, "every: seconds must be above 0") } else { push(s.handlers, h) }
+}
+
+// A unit comes into an area of the map, or leaves it.
+fn on_enter(s: Scripts, area: str, does: fn(game.Game, Event)) { _on_area(s, When.Enter, area, does) }
+fn on_leave(s: Scripts, area: str, does: fn(game.Game, Event)) { _on_area(s, When.Leave, area, does) }
+fn _on_area(s: Scripts, when: When, area: str, does: fn(game.Game, Event)) {
+	let h = _handler(when, does)
+	h.area = area
+	push(s.handlers, h)
+}
+
+// The value of a cell of a field crosses `value` from below, with `fall` from above.
+fn on_field_threshold(s: Scripts, field: str, value: num.Num, fall: bool, does: fn(game.Game, Event)) {
+	let h = _handler(When.Threshold, does)
+	h.field = field
+	h.value = value
+	h.fall = fall
+	push(s.handlers, h)
+}
+
+// Functions that rules, triggers, abilities and `after` call by name.
+fn action(s: Scripts, name: str, does: fn(game.Game, Call)) { s.actions[name] = does }
+fn condition(s: Scripts, name: str, holds: fn(game.Game, Call) -> bool) { s.conditions[name] = holds }
+// A command names a function via "fn", defaulting to "on_command". False refuses payment.
+fn on_order(s: Scripts, name: str, takes: fn(game.Game, Order) -> bool) { s.orders[name] = takes }
+// A native module may also consume the decoded order. Its name never
+// participates in script function lookup, even if a script uses the same name.
+fn on_native_order(s: Scripts, name: str, takes: fn(Order) -> bool) {
+	s.native_orders[name] = (d,c) => takes(order_of(d,c))
+}
+// A question of a mechanic: a text refuses, none allows. Every veto below answers so; a text that is not empty is shown to the player.
+fn veto(s: Scripts, name: str, why: fn(game.Game, int, str) -> str?) { s.vetoes[name] = why }
+
+struct Blow {
+	unit: pools.Entity
+	source: pools.Entity
+	player: int
+	amount: num.Num
+	type_: int // of the damage
+}
+fn before_damage(s: Scripts, does: fn(game.Game, Blow) -> num.Num) { s.damage = does }
+fn before_command(s: Scripts, why: fn(game.Game, command.Command) -> str?) { s.may_order = why }
+fn can_build(s: Scripts, why: fn(game.Game, int, int, vec.V3, pools.Entity) -> str?) { s.may_build = why } // player, type, place, builder
+fn can_train(s: Scripts, why: fn(game.Game, int, int, pools.Entity) -> str?) { s.may_train = why } // player, type, producer
+fn can_cast(s: Scripts, why: fn(game.Game, pools.Entity, int, pools.Entity, vec.V3) -> str?) { s.may_cast = why } // caster, ability, target, place
+
+// Instead of a rule of the engine (script.StdFn), every `period` ticks; 0 is never.
+fn instead(s: Scripts, rule: int, period: long, does: fn(game.Game, [long])) { s.own[rule] = _Own { period, does } }
+
+// --- what a running rule asks for
+
+fn of(g: game.Game) -> Scripts? {
+	if let e = g.core.script { return e.rules }
+	return none
+}
+fn _of(g: game.Game) -> Scripts = pairs.the(of(g))
+fn state(g: game.Game) -> tables.Table = _of(g).state
+
+// The table of a unit, made when it is first asked for.
+fn data(g: game.Game, e: pools.Entity) -> tables.Table {
+	let s = _of(g)
+	if !pools.alive(g.living,e) { return tables.table() }
+	if pairs.the(g.core.script).user {
+		let slot = int(e.index)
+		while len(s.data_seen)<=slot { push(s.data_seen,0) }
+		let mark = long(e.gen)+1
+		if s.data_seen[slot]!=mark {
+			s.data_seen[slot] = mark
+			push(s.data_dirty,e)
+		}
+	}
+	if let t = pools.find(s.data,e) { return t }
+	return pools.place(s.data,e,tables.table())
+}
+fn has_data(g: game.Game, e: pools.Entity, key: str) -> bool {
+	if !pools.alive(g.living,e) { return false }
+	if let s = of(g) {
+		if let t = pools.find(s.data, e) { return tables.holds(t, tables.lookup_name(key)) }
+	}
+	return false
+}
+fn clear_data(g: game.Game, e: pools.Entity) { pools.drop(_of(g).data, e) }
+
+// The action `name` after some seconds, at least a tick from now. It survives a save.
+fn after(g: game.Game, seconds: num.Num, name: str, arg: tables.Value) {
+	let s = _of(g)
+	var encoded = ""
+	if !tables.is_nothing(arg) {
+		if let bytes = tables.strict_bytes(arg) { encoded = bytes }
+		else why { mistake(g,"after: argument can't be stored: "+why); return }
+	}
+	let delay = max(1, num.cut(num.times(seconds, g.tick_rate)))
+	let t = Timer { tick: (g.tick+delay)&4294967295, seq: s.next_seq, name, arg: encoded }
+	s.next_seq = (s.next_seq+1)&4294967295
+	var i = 0
+	while i<len(s.timers)&&(s.timers[i].tick<t.tick||(s.timers[i].tick==t.tick&&s.timers[i].seq<=t.seq)) { i += 1 }
+	pairs.put_in(s.timers, i, [t])
+}
+
+fn say(g: game.Game, text: str) { _say(_of(g), false, g.tick, text) }
+fn mistake(g: game.Game, text: str) { if let s = of(g) { _say(s, true, g.tick, text) } }
+// Explicit one-off diagnostics. Runtime errors reach logLine even with identical text.
+fn wrong(s: Scripts, tick: long, text: str) {
+	if all(s.said, x => !x.wrong||x.text!=text) { _say(s, true, tick, text) }
+}
+fn _say(s: Scripts, wrong: bool, tick: long, text: str) {
+	if wrong { s.errors += 1 }
+	let x = Said { wrong, tick, text }
+	// ScriptEngine::Impl::logLine evicts before insertion at size > 500.
+	if len(s.said)>500 { remove(s.said,0) }
+	push(s.said, x)
+	if let f = s.listen { f(x) }
+}
+
+fn has_function(s: Scripts, name: str) -> bool = has(s.actions, name)||has(s.conditions, name)||has(s.orders, name)||has(s.vetoes, name)
+
+// --- events by name
+
+// Events that say more than `Any` does: these come first, whatever the order in which handlers were registered.
+fn _first_names() -> [catalog.Name] = [
+	catalog.Name { type_: components.EV_DIED, name: "unit_died" }, catalog.Name { type_: components.EV_SPAWNED, name: "spawned" },
+	catalog.Name { type_: components.EV_BUILD_DONE, name: "built" }, catalog.Name { type_: components.EV_TRAIN_DONE, name: "trained" },
+	catalog.Name { type_: components.EV_RESEARCHED, name: "researched" }, catalog.Name { type_: components.EV_CAPTURED, name: "captured" },
+	catalog.Name { type_: components.EV_PLAYER_DEFEATED, name: "player_defeated" }, catalog.Name { type_: components.EV_ABILITY, name: "ability" },
+	catalog.Name { type_: components.EV_HIT, name: "damage" }, catalog.Name { type_: components.EV_LEVEL_UP, name: "level_up" },
+	catalog.Name { type_: components.EV_UPGRADED, name: "upgraded" }
+]
+
+fn _type_in(all: [catalog.Name], name: str) -> int {
+	for n in all { if n.name==name { return n.type_ } }
+	return -1
+}
+fn _named(name: str) -> int = _type_in(_first_names(), name)
+fn event_type(name: str) -> int = _type_in(catalog.entries(), name)
+fn event_name(type_: int) -> str {
+	for n in catalog.entries() { if n.type_==type_ { return n.name } }
+	return "event"
+}
+
+fn _event(g: game.Game, name: str) -> Event {
+	return Event {
+		name, type_: -1, player: 0, tick: g.tick, at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, unit: pools.nobody(), other: pools.nobody(),
+		value: 0, amount: num.zero(), owner: 0, other_owner: -1, kind: "", resource: "", critical: false, surrendered: false, area: "", field: "",
+		cx: -1, cz: -1, text: "", has_text: false
+	}
+}
+
+fn event_of(g: game.Game, ev: simulation.SimEvent) -> Event {
+	let e = _event(g, event_name(ev.type_))
+	let r = pairs.the(g.core.rules)
+	e.type_ = ev.type_
+	e.player = ev.player
+	e.at = ev.pos
+	e.unit = ev.a
+	e.other = ev.b
+	e.value = ev.value_
+	e.owner = ev.player
+	let t = ev.type_
+	let n = ev.value_
+	if t==components.EV_SPAWNED||t==components.EV_DIED||t==components.EV_TRAIN_STARTED||t==components.EV_TRAIN_DONE||t==components.EV_BUILD_PLACED||
+		t==components.EV_BUILD_DONE||t==components.EV_UPGRADED||t==components.EV_READY_TO_PLACE||t==components.EV_INFECTED {
+		if n>=0&&n<len(r.types) { e.kind = r.types[int(n)].id }
+		if t==components.EV_DIED&&pools.alive(g.living, ev.b) {
+			if let o = pools.find(g.owner, ev.b) { e.other_owner = o.player }
+		}
+	} else if t==components.EV_STATUS_START||t==components.EV_STATUS_END {
+		if n>=0&&n<len(r.statuses) { e.kind = r.statuses[int(n)].id }
+	} else if t==components.EV_GATHERED||t==components.EV_DELIVERED||t==components.EV_PRODUCED {
+		if n>=0&&n<len(r.resources) { e.resource = r.resources[int(n)].id }
+	} else if t==components.EV_RESEARCHED {
+		if n>=0&&n<len(r.techs) { e.kind = r.techs[int(n)].id }
+	} else if t==components.EV_CAPTURED {
+		e.other_owner = int(n)
+	} else if t==components.EV_PLAYER_DEFEATED {
+		e.surrendered = n==components.DEFEAT_SURRENDERED
+	} else if t==components.EV_ABILITY {
+		if pools.alive(g.living, ev.a)&&pools.has(g.unit, ev.a) { e.kind = effects.ability_for(g, ev.a, int(n)).id }
+	} else if t==components.EV_HIT {
+		e.amount = num.from_steps(n)
+		e.critical = ev.flags&components.HIT_CRITICAL!=0
+	} else if t==components.EV_BOUNTY {
+		e.amount = num.from_steps(n)
+		if ev.resource<len(r.resources) { e.resource = r.resources[ev.resource].id }
+		if ev.subject_type<len(r.types) { e.kind = r.types[ev.subject_type].id }
+		if ev.subject_owner<=255 { e.other_owner = ev.subject_owner }
+	} else if t==components.EV_PLAYER_LEFT {
+		e.kind = n==0 ? "empty" : n==1 ? "human" : "computer"
+	} else if t==components.EV_CHAT {
+		if let m = ev.message { e.text = m.text; e.has_text = true }
+	} else if t==components.EV_MESSAGE {
+		let all = game_state.trigger_state(g).messages
+		if n>=0&&n<len(all) { e.text = all[int(n)]; e.has_text = true }
+	}
+	return e
+}
+
+// --- a match
+
+// After the setup of the match: areas and fields are there. A mistake in the rules is said, and the handler stays silent.
+// Like ScriptEngine.cpp, report once per dirty table in access order.
+// Repeated callback entries can report the same path again. Diagnostics
+// are transient, outside the serialized state and hash.
+fn _clean(s:Scripts) {
+	s.state_dirty = false
+	for e in s.data_dirty { s.data_seen[int(e.index)] = 0 }
+	pairs.clear(s.data_dirty)
+}
+
+fn restored(g:game.Game) {
+	if let s = of(g) { _clean(s) }
+}
+
+fn flush(g:game.Game) {
+	if let s = of(g) {
+		if !pairs.the(g.core.script).user { return }
+		if s.state_dirty {
+			let path = tables.omission(s.state)
+			if path!="" {
+				_say(s,true,g.tick,"state"+path+" can't be kept in state (integers, fx, strings, booleans, tables with integer/string keys only): left out of the saved state")
+			}
+		}
+		for e in s.data_dirty {
+			if !pools.alive(g.living,e) { continue }
+			if let t = pools.find(s.data,e) {
+				let path = tables.omission(t)
+				if path!="" { _say(s,true,g.tick,"game.data"+path+" can't be stored (left out)") }
+			}
+		}
+		_clean(s)
+	}
+}
+
+fn begin(g: game.Game, s: Scripts) {
+	let known = game_core.trigger_set(g)
+	for h in s.handlers {
+		if h.when==When.Every { h.period = max(1, num.cut(num.times(h.value, g.tick_rate))) }
+		if h.when==When.Enter||h.when==When.Leave {
+			h.index = triggers.find_area(known, h.area)
+			if h.index<0 { wrong(s, g.tick, "on_enter, on_leave: unknown area '"+h.area+"' (map \"areas\")") }
+		}
+		if h.when==When.Threshold { h.index = _threshold(g, h) }
+		if h.when==When.Threshold&&h.index<0 { wrong(s, g.tick, "on_field_threshold: unknown field '"+h.field+"'") }
+		push(s.disabled, 0)
+		push(s.inside, [])
+	}
+	let r = pairs.the(g.core.rules)
+	for list in r.payloads {
+		for e in list {
+			if e.kind==ability_data.EffectKind.Script&&!has(s.actions, e.script_fn) { wrong(s, g.tick, "effect 'script': no action '"+e.script_fn+"'") }
+		}
+	}
+	s.state_dirty = true
+	flush(g)
+}
+
+fn _threshold(g: game.Game, h: _Handler) -> int {
+	if let d = grid_fields.grid_fields_data(g) {
+		let f = grid_fields.grid_field_find(d, h.field)
+		if f>=0 { return grid_fields.grid_field_add_hook(g, f, outside.grid_field_data_raw(d.defs[f], h.value), h.fall) }
+	}
+	return -1
+}
+
+fn _now(s: Scripts, i: int, when: When) -> bool = s.handlers[i].when==when&&s.disabled[i]==0
+fn _do(g: game.Game, h: _Handler, e: Event) {
+	let f = h.does
+	f(g, e)
+}
+
+// A step: the start of the match, timers, handlers of time, events of the step, areas, fields, effects of abilities.
+fn tick(g: game.Game, s: Scripts) {
+	s.state_dirty = true
+	let many = len(s.handlers)
+	if !s.started {
+		s.started = true
+		for i in 0..many { if _now(s, i, When.Start) { _do(g, s.handlers[i], _event(g, "start")) } }
+	}
+	while len(s.timers)>0&&s.timers[0].tick<=g.tick {
+		let t = s.timers[0]
+		remove(s.timers, 0)
+		let c = new_call(g)
+		c.kind = CallKind.Timer
+		c.arg = t.arg=="" ? tables.Nothing : _value(t.arg)
+		match c.arg { Group(t_) => c.args=t_, _ => {} }
+		run(g, s, t.name, c)
+	}
+	if g.tick>0 {
+		for i in 0..many { if _now(s, i, When.Every)&&g.tick%s.handlers[i].period==0 { _do(g, s.handlers[i], _event(g, "every")) } }
+	}
+	for i in 0..many { if _now(s, i, When.Tick) { _do(g, s.handlers[i], _event(g, "tick")) } }
+	// What a handler causes is an event of this step too, and no handler hears of it.
+	_hear(g, s, When.Named)
+	_hear(g, s, When.Any)
+	if g.tick%5==0 { _areas(g, s) }
+	_crossings(g, s)
+	let list = s.effects
+	s.effects = []
+	for p in list {
+		let c = p.call
+		if !pools.alive(g.living, c.unit) { c.unit = pools.nobody() }
+		if !pools.alive(g.living, c.target) { c.target = pools.nobody() }
+		c.targets = filter(c.targets, e => pools.alive(g.living, e))
+		c.tick = g.tick
+		run(g, s, p.name, c)
+	}
+}
+
+fn _value(bytes: str) -> tables.Value = match tables.read(bytes) {
+	ok(v) => v
+	err(e) => tables.Nothing
+}
+
+fn _hear(g: game.Game, s: Scripts, when: When) {
+	if all(s.handlers, h => h.when!=when) { return }
+	for k in 0..len(g.events) {
+		let ev = g.events[k]
+		for i in 0..len(s.handlers) {
+			if !_now(s, i, when)||s.handlers[i].type_!=ev.type_ { continue }
+			let e = event_of(g, ev)
+			if when==When.Named { e.name = _named_name(ev.type_) }
+			_do(g, s.handlers[i], e)
+		}
+	}
+}
+fn _named_name(type_: int) -> str {
+	for n in _first_names() { if n.type_==type_ { return n.name } }
+	return ""
+}
+
+fn _areas(g: game.Game, s: Scripts) {
+	for i in 0..len(s.handlers) {
+		let h = s.handlers[i]
+		if h.when!=When.Enter&&h.when!=When.Leave||h.index<0||s.disabled[i]!=0 { continue }
+		let zone = map_zone.map_zone2(g, h.index)
+		let now: [u64] = []
+		for k in 0..len(g.unit.owner) {
+			let e = g.unit.owner[k]
+			if pools.at(g.unit, k).hp<=num.zero() { continue }
+			if let t = pools.find(g.transform, e) { if triggers.contains_(zone.bounds, t.pos) { push(now, pools.packed(e)) } }
+		}
+		sort(now)
+		let had = s.inside[i]
+		s.inside[i] = now
+		let changed = h.when==When.Enter ? _without(now, had) : _without(had, now)
+		for n in changed {
+			let u = pools.unpacked(n)
+			if !pools.alive(g.living, u)||!pools.has(g.unit, u) { continue }
+			let e = _event(g, h.when==When.Enter ? "enter_area" : "leave_area")
+			e.unit = u
+			e.owner = pools.get(g.owner, u).player
+			e.player = e.owner
+			e.area = zone.name
+			e.at = pools.get(g.transform, u).pos
+			_do(g, h, e)
+		}
+	}
+}
+
+// Both in order.
+fn _without(a, b: [u64]) -> [u64] {
+	let out: [u64] = []
+	var k = 0
+	for x in a {
+		while k<len(b)&&b[k]<x { k += 1 }
+		if k==len(b)||b[k]!=x { push(out, x) }
+	}
+	return out
+}
+
+// A handler may write into fields: what that crosses comes a step later.
+fn _crossings(g: game.Game, s: Scripts) {
+	if all(s.handlers, h => h.when!=When.Threshold) { return }
+	let d = grid_fields.grid_fields_data(g)
+	let store = grid_fields.grid_field_store(g)
+	if d==none||store==none { return }
+	let fields = pairs.the(store)
+	let list = fields.crossings
+	fields.crossings = []
+	for c in list {
+		let hook = pairs.the(d).hooks[c.hook]
+		let def = pairs.the(d).defs[hook.field]
+		let wide = fields.fields[hook.field].w
+		for i in 0..len(s.handlers) {
+			if !_now(s, i, When.Threshold)||s.handlers[i].index!=c.hook { continue }
+			let e = _event(g, "field_threshold")
+			e.field = def.id
+			e.cx = c.cell%wide
+			e.cz = c.cell/wide
+			e.at = grid_fields.grid_field_center_of(pairs.the(d), hook.field, e.cx, e.cz)
+			e.value = c.value_
+			e.amount = def.fixed ? num.from_steps(c.value_) : num.of(c.value_)
+			e.player = c.layer
+			_do(g, s.handlers[i], e)
+		}
+	}
+}
+
+// --- calls by name
+
+fn new_call(g: game.Game) -> Call {
+	return Call {
+		kind:CallKind.Action, payload:tables.Nothing,
+		player: 0, unit: pools.nobody(), target: pools.nobody(), at: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }, tick: g.tick, trigger: "",
+		args: tables.table(), arg: tables.Nothing, scale: num.one(), source_type: "", targets: []
+	}
+}
+fn call_with(g: game.Game, args: json_tree.Tree, player: int, unit: pools.Entity, at: vec.V3, trigger: str) -> Call {
+	let c = new_call(g)
+	_args(g,c,args)
+	c.player = player
+	c.unit = pools.alive(g.living, unit) ? unit : pools.nobody()
+	c.at = at
+	c.trigger = trigger
+	return c
+}
+fn _args(g:game.Game,c:Call,j:json_tree.Tree) {
+	if let v = tables.push_json(j) {
+		c.payload = v
+		match v { Group(t) => c.args=t, _ => {} }
+	} else why { mistake(g,why) }
+}
+
+fn _unknown(s: Scripts, name: str, tick: long) {
+	if has_value(s.unknown, name) { return }
+	push(s.unknown, name)
+	sort(s.unknown)
+	_say(s, true, tick, "script function '"+name+"' is not defined")
+}
+fn has_value(list: [str], name: str) -> bool = any(list, x => x==name)
+
+fn run(g: game.Game, s: Scripts, name: str, c: Call) {
+	if has(s.actions, name) {
+		s.state_dirty = true
+		let f = s.actions[name]
+		f(g, c)
+	} else { _unknown(s, name, g.tick) }
+}
+fn holds(g: game.Game, s: Scripts, name: str, c: Call) -> bool {
+	if has(s.conditions, name) {
+		s.state_dirty = true
+		c.kind = CallKind.Condition
+		let f = s.conditions[name]
+		return f(g, c)
+	}
+	_unknown(s, name, g.tick)
+	return false
+}
+
+// The effect of an ability; it happens when the scripts have their turn in this step.
+fn queue_effect(g: game.Game, s: Scripts, name: str, args: json_tree.Tree, ctx: game_state.EffectCtx, targets: [pools.Entity]) {
+	let c = new_call(g)
+	let types = pairs.the(g.core.rules).types
+	c.kind = CallKind.Effect
+	c.player = ctx.owner
+	c.unit = ctx.caster
+	c.target = ctx.target_
+	c.at = ctx.point
+	_args(g,c,args)
+	c.scale = ctx.scale
+	c.source_type = ctx.source_type>=0&&ctx.source_type<len(types) ? types[ctx.source_type].id : ""
+	c.targets = targets
+	push(s.effects, _Pending { name, call: c })
+}
+
+// --- questions before something happens
+
+// What a rule does that is asked asks nothing itself.
+fn _ask[T](s: Scripts, other: T, question: fn() -> T) -> T {
+	if s.inside_hook { return other }
+	s.state_dirty = true
+	s.inside_hook = true
+	let x = question()
+	s.inside_hook = false
+	return x
+}
+
+fn refusal_message(g:game.Game,player:int,text:str) {
+	if player<=0 { return }
+	let list=game_state.trigger_state(g).messages
+	let i=pairs.place(list,text)
+	if i==len(list) { push(list,text) }
+	events.emit(g,simulation.sim_event_with3(components.EV_MESSAGE,player,pools.nobody(),pools.nobody(),i))
+}
+
+fn _allowed(g: game.Game, player: int, why: str?) -> bool {
+	if let text = why {
+		if text!="" { refusal_message(g,player,text) }
+		return false
+	}
+	return true
+}
+fn _yes() -> str? = none
+
+fn damage(g: game.Game, s: Scripts, b: Blow) -> num.Num {
+	if let f = s.damage {
+		if !pools.alive(g.living, b.source) { b.source = pools.nobody() }
+		return num.most(num.zero(), _ask(s, b.amount, () => f(g, b)))
+	}
+	return b.amount
+}
+fn may_command(g: game.Game, s: Scripts, c: command.Command) -> bool {
+	if let f = s.may_order { return _allowed(g, c.player, _ask(s, _yes(), () => f(g, c))) }
+	return true
+}
+fn may_build(g: game.Game, s: Scripts, player, type_: int, at: vec.V3, builder: pools.Entity) -> bool {
+	if let f = s.may_build { return _allowed(g, player, _ask(s, _yes(), () => f(g, player, type_, at, builder))) }
+	return true
+}
+fn may_train(g: game.Game, s: Scripts, player, type_: int, producer: pools.Entity) -> bool {
+	if let f = s.may_train { return _allowed(g, player, _ask(s, _yes(), () => f(g, player, type_, producer))) }
+	return true
+}
+fn may_cast(g: game.Game, s: Scripts, caster: pools.Entity, index: int, target: pools.Entity, at: vec.V3) -> bool {
+	if let f = s.may_cast {
+		let whom = pools.alive(g.living, target) ? target : pools.nobody()
+		return _allowed(g, pools.get(g.owner, caster).player, _ask(s, _yes(), () => f(g, caster, index, whom, at)))
+	}
+	return true
+}
+// True where the game has no such question.
+fn may(g: game.Game, s: Scripts, name: str, player: int, arg: str) -> bool {
+	if !has(s.vetoes, name) { return true }
+	let f = s.vetoes[name]
+	return _allowed(g, player, _ask(s, _yes(), () => f(g, player, arg)))
+}
+
+// --- commands of the game
+
+// Seconds until a player may give a command again.
+fn cooldown(g: game.Game, player, index: int) -> num.Num {
+	if let s = of(g) {
+		if player<1||player>len(s.ready)||player>=sides.slots(g)||g.tick_rate==0||index<0||index>=len(s.commands) { return num.zero() }
+		let row = s.ready[player-1]
+		if index>=len(row) { return num.zero() }
+		let at = row[index]
+		if at>g.tick { return num.ratio(at-g.tick, g.tick_rate) }
+	}
+	return num.zero()
+}
+
+fn _unit_lives(g: game.Game, e: pools.Entity) -> bool {
+	if !pools.alive(g.living, e) { return false }
+	if let u = pools.find(g.unit, e) { return u.hp>num.zero() }
+	return false
+}
+fn _belongs(g: game.Game, e: pools.Entity, player: int) -> bool {
+	if let o = pools.find(g.owner, e) { return o.player==player }
+	return false
+}
+
+// Numbers, places and units of a command against its description; keeps the living units of the player that it is for.
+fn valid(g: game.Game, d: script_commands.ScriptCommandDef, c: command.Command) -> bool {
+	if len(c.args_)!=script_commands.all_slots(d) { return false }
+	let grid = pairs.the(g.state).grid
+	var k = 0
+	for a in d.args_ {
+		let v = c.args_[k]
+		if a.kind==script_commands.ArgKind.Int {
+			if v<a.min_||v>a.max_ { return false }
+		} else if a.kind==script_commands.ArgKind.Enum {
+			if v<0||v>=len(a.values) { return false }
+		} else if a.kind==script_commands.ArgKind.Bool {
+			if v!=0&&v!=1 { return false }
+		} else if a.kind==script_commands.ArgKind.Point {
+			if !map_grid.cell_xy(grid, script_commands.point(v, c.args_[k+1]), [0], [0]) { return false }
+		} else {
+			let e = pools.unpacked(unchecked(u64(v)))
+			if !pools.alive(g.living, e)||!pools.has(g.transform, e) { return false }
+			if a.kind==script_commands.ArgKind.Unit&&!_unit_lives(g, e) { return false }
+			if a.own&&!_belongs(g, e, c.player) { return false }
+		}
+		k += script_commands.slots(a)
+	}
+	let types = pairs.the(g.core.rules).types
+	let keep: [pools.Entity] = []
+	for e in c.units {
+		if !_unit_lives(g, e)||!_belongs(g, e, c.player)||any(keep, x => x==e) { continue }
+		let t = pools.get(g.unit, e).type_
+		if (len(d.types)>0||d.tags!=0)&&!any(d.types, x => x==t)&&types[t].tags&d.tags==0 { continue }
+		push(keep, e)
+	}
+	pairs.sort_with(keep, (a, b) => a.index<b.index)
+	c.units = keep
+	return !d.need_units||len(keep)>0
+}
+
+fn order_of(d: script_commands.ScriptCommandDef, c: command.Command) -> Order {
+	let o = Order { player: c.player, id: d.id, units: c.units, args: tables.table() }
+	var k = 0
+	for a in d.args_ {
+		let v = c.args_[k]
+		if a.kind==script_commands.ArgKind.Enum {
+			tables.set_text(o.args, a.name, a.values[int(v)])
+		} else if a.kind==script_commands.ArgKind.Bool {
+			tables.set_flag(o.args, a.name, v!=0)
+		} else if a.kind==script_commands.ArgKind.Point {
+			tables.put(o.args, a.name, tables.point(num.from_steps(v), num.from_steps(c.args_[k+1])))
+		} else {
+			tables.set_whole(o.args, a.name, v)
+		}
+		k += script_commands.slots(a)
+	}
+	return o
+}
+
+// What is wrong with a command is not said: it may come from another machine.
+fn give(g: game.Game, s: Scripts, from: command.Command) {
+	if from.param<0||from.param>=len(s.commands)||from.player<=0||from.player>=sides.sides_of(g,g.player_economy) { return }
+	let i = int(from.param)
+	let d = s.commands[i]
+	let c = command.clone_command(from)
+	if !valid(g, d, c) { return }
+	if len(s.ready)>0&&s.ready[c.player-1][i]>g.tick { return }
+	let stock = sides.of(g, g.player_economy, c.player).stock
+	for p in d.cost { if p.a>=len(stock)||stock[p.a]<p.b { return } }
+	if d.native!="" {
+		// NativeModule::scriptCommand defaults to refusal.
+		if !has(s.native_orders,d.native) { return }
+		let dispatch = s.native_orders[d.native]
+		if !dispatch(d,c) { return }
+	} else {
+		// ScriptEngine::enter precedes even a failed global lookup.
+		s.state_dirty = true
+		let name = d.fn_
+		if !has(s.orders, name) {
+			if !s.missing_command_logged {
+				s.missing_command_logged = true
+				_say(s,true,g.tick,"script command '"+d.id+"': no function "+name)
+			}
+			return
+		}
+		let takes = s.orders[name]
+		if !takes(g, order_of(d, c)) { return }
+	}
+	let paid = sides.of(g, g.player_economy, c.player).stock
+	for p in d.cost { paid[p.a] = paid[p.a]-p.b }
+	if d.cooldown<=num.zero() { return }
+	if len(s.ready)==0 {
+		for _ in 1..sides.slots(g) { push(s.ready, array(len(s.commands), long(0))) }
+	}
+	// ScriptEngine::payScriptCommand rounds the product to Q16 in both
+	// modes. Round up from one step to avoid overflow near the Q16 limit.
+	let steps = num.steps(num.times(d.cooldown, g.tick_rate))
+	let ticks = 1+(max(1, steps)-1)/fixed.Q16_ONE
+	s.ready[c.player-1][i] = (g.tick+ticks)&4294967295
+}
+
+// --- checksum and save, as they were with handlers in Lua
+
+fn hash(h: digest.Hasher, s: Scripts, user: bool) {
+	if user {
+		digest.text(h, tables.as_bytes(s.state))
+		digest.narrow(h, s.started ? 1 : 0)
+		for d in s.disabled { digest.narrow(h, d) }
+		for n in s.unknown { digest.text(h, n) }
+		for list in s.inside {
+			digest.narrow(h, len(list))
+			for e in list { digest.wide(h, unchecked(long(e))) }
+		}
+		digest.narrow(h, len(s.timers))
+		for t in s.timers {
+			digest.narrow(h, t.tick)
+			digest.narrow(h, t.seq)
+			digest.text(h, t.name)
+			digest.text(h, t.arg)
+		}
+		digest.narrow(h, s.next_seq)
+	}
+	if len(s.ready)==0 { return }
+	for _ in s.commands { digest.narrow(h, 0) }
+	for row in s.ready { for t in row { digest.narrow(h, t) } }
+}
+
+fn hash_data(h: digest.Hasher, s: Scripts) {
+	for i in 0..len(s.data.owner) {
+		digest.entity(h, s.data.owner[i])
+		digest.wide(h, _hash_of(s.data.data[i]))
+	}
+}
+fn _hash_of(t: tables.Table) -> long {
+	let h = digest.new_hasher()
+	digest.raw(h, tables.bytes(tables.Group(t)))
+	return digest.value_of(h)
+}
+
+fn _list[T](a: archive.Archive, list: [T], least: int, blank: fn() -> T, each: fn(T) -> T) -> [T] {
+	let n = archive.count(a, len(list), least)
+	let out: [T] = []
+	for i in 0..n {
+		if !a.ok { return out }
+		push(out, each(a.writing ? list[i] : blank()))
+	}
+	return out
+}
+
+// A game without scripts of its own saves only when its commands may be given again, and since version 19.
+fn io(a: archive.Archive, s: Scripts, seats: int, own: bool) {
+	if !a.writing { s.budget_tick=-1 }
+	if !own {
+		if a.format_version<19||a.native_timers==2 {
+			if !a.writing { s.ready = [] }
+			return
+		}
+		if !a.writing&&(a.format_version==20||a.format_version==21) { a.native_timers = 1 }
+		_io_ready(a, s, seats)
+		return
+	}
+	let bytes = archive.text(a, a.writing ? tables.as_bytes(s.state) : "")
+	if !a.writing { tables.restore(s.state,tables.table_of(bytes)) }
+	s.started = archive.flag(a, s.started)
+	s.disabled = _list(a, s.disabled, 1, () => 0, x => archive.small(a, x, 1))
+	s.unknown = _list(a, s.unknown, 8, () => "", x => archive.text(a, x))
+	s.inside = _list(a, s.inside, 8, _no_units, x => _list(a, x, 8, () => u64(0), e => archive.unsigned(a, e)))
+	s.timers = _list(a, s.timers, 24, () => Timer { tick: 0, seq: 0, name: "", arg: "" }, t => _io_timer(a, t))
+	s.next_seq = archive.half(a, s.next_seq)
+	_io_ready(a, s, seats)
+	if a.writing||!a.ok { return }
+	if len(s.disabled)!=len(s.handlers)||len(s.inside)!=len(s.handlers) { archive.fail(a) }
+	for i in 1..len(s.timers) {
+		let x = s.timers[i-1]
+		let y = s.timers[i]
+		if y.tick<x.tick||y.tick==x.tick&&y.seq<x.seq { archive.fail(a) }
+	}
+	for row in s.inside { for i in 1..len(row) { if row[i]<=row[i-1] { archive.fail(a) } } }
+}
+fn _no_units() -> [u64] = []
+fn _io_timer(a: archive.Archive, t: Timer) -> Timer {
+	let tick = archive.half(a, t.tick)
+	let seq = archive.half(a, t.seq)
+	let name = archive.text(a, t.name)
+	return Timer { tick, seq, name, arg: archive.text(a, t.arg) }
+}
+
+// One row more than there are seats: the first one is of no player.
+fn _io_ready(a: archive.Archive, s: Scripts, seats: int) {
+	let many = len(s.commands)
+	let rows = len(s.ready)
+	// Save.cpp ioCooldowns: once present there is one complete row per
+	// permanent seat, even for players no longer alive.
+	if a.writing&&rows!=0&&(rows!=seats||many==0) {
+		archive.fail(a)
+		return
+	}
+	let n = archive.count(a, rows==0 ? 0 : (seats+1)*many, 4)
+	if !a.ok||n!=0&&n!=(seats+1)*many {
+		archive.fail(a)
+		return
+	}
+	if !a.writing { s.ready = [] }
+	if n==0 { return }
+	for _ in 0..many {
+		if archive.half(a,0)!=0||!a.ok { archive.fail(a); return }
+	}
+	for p in 0..seats {
+		if a.writing {
+			let row=s.ready[p]
+			if len(row)!=many { archive.fail(a); return }
+			for t in row { archive.half(a,t) }
+		} else {
+			let row:[long]=array(many,0)
+			for i in 0..many { row[i]=archive.half(a,0) }
+			if !a.ok { return }
+			push(s.ready,row)
+		}
+	}
+}
+
+// The tables of the units, as the pool of a component.
+fn io_data(g: game.Game, a: archive.Archive, s: Scripts) {
+	let n = archive.count(a, len(s.data.owner), 8)
+	if a.writing {
+		for i in 0..len(s.data.owner) {
+			archive.entity(a, s.data.owner[i])
+			archive.text(a, tables.as_bytes(s.data.data[i]))
+			archive.unsigned(a, unchecked(u64(_hash_of(s.data.data[i]))))
+		}
+		return
+	}
+	let previous:{u64:tables.Table} = {}
+	for i in 0..len(s.data.owner) { previous[pools.packed(s.data.owner[i])] = s.data.data[i] }
+	pools.empty(s.data)
+	for _ in 0..n {
+		let e = archive.entity(a, pools.nobody())
+		let t = tables.table_of(archive.text(a, ""))
+		archive.unsigned(a, 0)
+		if !a.ok||!pools.alive(g.living, e)||pools.row_at(s.data, e.index)>=0 {
+			archive.fail(a)
+			return
+		}
+		if has(previous,pools.packed(e)) {
+			let old = previous[pools.packed(e)]
+			tables.restore(old,t)
+			pools.place(s.data,e,old)
+		} else { pools.place(s.data,e,t) }
+	}
+}

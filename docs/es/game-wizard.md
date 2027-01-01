@@ -6,7 +6,7 @@ sonidos del usuario, un mapa de tutorial guiado, consejos discretos en las parti
 mejoras, tienda, recompensa diaria, perfil, ajustes, resultado), compras y anuncios si se piden, idiomas, identidad visual y
 una comprobación con bots. Todo lo que escribe son datos de juego normales que luego se pueden editar.
 
-Código: `apps/editor/core/GameWizard*.cpp` (sin UI), `apps/editor/core/WizardOps.cpp` (MCP), `apps/editor/EditorGameWizard.cpp`
+Código: `apps/editor/fledge/wizard_*.fdg` (sin UI), `apps/editor/fledge/wizard_ops.fdg` (MCP), `apps/editor/core/GameWizard.cpp`
 (la página del centro de proyectos). Kit de ejecución que se copia a cada juego: `tools/wizard/kit/` (Lua + RmlUi, ver su README).
 
 ## Respuestas (`WizardSpec`, todas opcionales)
@@ -46,7 +46,7 @@ mismo juego.
   flecha los dibuja el script de vista, los recursos del paso se reponen para que no haya atascos. No es para economías de
   caminos al estilo de Knights and Merchants (allí, la forma genérica).
 - **Tutorial discreto**: consejos de una sola vez (cámara, obreros inactivos, recursos insuficientes, límite de suministro,
-  ejército, guarniciones, ataque) desde `scripts/wizard/hints_config.lua`; los consejos vistos se recuerdan en el perfil y
+  ejército, guarniciones, ataque) desde `scripts/wizard/hints.json`; los consejos vistos se recuerdan en el perfil y
   los ajustes los desactivan.
 - **Niveles**: `maps/wiz_level_N.json` = el mapa base + `generate` (el preset de la plantilla, un seed por nivel, el mapa base
   como plantilla); dificultad 0..2 según la curva, cada N niveles un jefe; recompensas, recompensas por la primera victoria y

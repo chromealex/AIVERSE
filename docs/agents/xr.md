@@ -11,7 +11,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 - Poses (head, grip, aim, hand joints, AR camera) are presentation tracking. They never become authoritative ECS
   state; interactions send validated Commands. In the deterministic numeric mode, command payloads are quantised to
   `Real` at the command boundary; shared XR code never hard-wires fixed point.
-- One table of OpenXR suggested bindings: `engine/xr/OpenXrBindings.h`. Add profiles there, never in a host.
+- One table of OpenXR suggested bindings: `engine/fledge/xr_runtime.fdg`, read through `engine/xr/OpenXrBindings.h`. Add profiles there, never in a host.
   A profile the runtime rejects is skipped, never fatal. Extension profiles are listed with their extension.
 - `engine/` never includes `libraries/`. No genre names: XR code is shared by every kind of game and tool.
 - Every XR capability exposes native API, skill, MCP and Studio when it reaches users (stage X10 at the latest).
@@ -23,7 +23,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | Code | Reason |
 | --- | --- |
 | `engine/platform/input/XrInput.h` gestures | per frame 2 hands × 26 joints, control code |
-| `engine/platform/XrSimulator.h` | ≤ 52 synthetic joints per frame for tests |
+| `engine/platform/XrSimulator.h`, `engine/fledge/sim_headset.fdg` | ≤ 52 synthetic joints per frame for tests |
 | `engine/xr/OpenXrBindings.h` | static data read once per session |
 | `engine/xr/OpenXrInput.*` | runtime queries only, no bulk computation |
 | `engine/xr/XrRig.h` | one rig per local player, a few commands per tick |
@@ -35,7 +35,7 @@ or `engine/render/OpenXrStereo.*`. InputFlow rules (`docs/agents/inputflow.md`) 
 | `engine/xr/XrTools.h` | tool-time inspection of small recordings (I/O) |
 | `engine/xr/ArNativeMapping.h` | per-frame conversion of one camera pose, a handful of planes and one light estimate |
 | `engine/xr/ArNativeBackend.h`, `ArNativeNone.cpp` | backend selection, no computation |
-| `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.mm` | SDK glue: a handful of planes and anchors per frame |
+| `engine/xr/ArCoreBackend.cpp`, `ArKitBackend.cpp` | SDK glue: a handful of planes and anchors per frame |
 | `engine/xr/ArProbe.h` | device diagnostics: one ray against a handful of planes per frame |
 | `engine/xr/ArCameraBackground.h` | rendering: the YCbCr→RGB conversion runs in its shader; `arCameraRgb` is the CPU test reference |
 
@@ -150,7 +150,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
 - Next: X8 ARCore/ARKit backends (device checks go through the coordinator), X9 WebXR, X6b panel drawing.
 
 ### X9a — WebXR frame protocol (2026-12-12)
-- `engine/platform/web/webxr.js`: captures each XRFrame (viewer pose, ≤ 8 input sources with xr-standard gamepad,
+- `engine/platform/web/fledge/web/xr.fdg`: captures each XRFrame (viewer pose, ≤ 8 input sources with xr-standard gamepad,
   grip/aim poses, select/squeeze state from session events, 25 WebXR hand joints; in immersive-ar the tracking
   state, light estimate and detected planes with stable ids) into one Float32Array. Capture only, no actions.
 - `engine/xr/WebXrProtocol.h`: `decodeWebXrFrame()` → `XrFrame` (controllers in xr-standard mapping, gamepad Y
@@ -158,7 +158,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   XrInput derives pinch/grab) and `ArFrame` (planes with CCW outlines, horizontal up/down from the normal), plus
   gaze/screen/transient pointers for phone AR taps. `WebXrArBackend` feeds `ArSession`; anchors are requested from
   the host with `takeAnchorRequests()` and refined with `pushAnchorPose()`.
-- Checks: `xr_webxr_pack` (Node packs mock frames, checks layout, compares with the committed fixture) and
+- Checks: `tests/web/xr` (Chromium packs mock frames, compares with the committed fixture) and
   `xr_webxr_protocol` (C++ decodes that fixture, drives InputFlow and ArSession) PASS; GCC -Werror -pedantic in
   Fixed and float modes, Clang. NOT RUN: an Emscripten build, a real browser XR session, a headset or phone.
 - Next: X9b web host (session buttons for immersive-vr/ar, requestAnimationFrame loop, heap buffer, XRAnchor
@@ -188,15 +188,15 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `views()` (viewport, eye pose, frustum tangents for `CameraXrEye`) and `present(device, targets)` copy one RGBA8
   target per view into the XR layer framebuffer. Input goes to the attached `XrInput`, AR frames to the attached
   `WebXrArBackend`; `decoded().screen` has phone taps. Session end calls `XrInput::focusLost()` and resumes the loop.
-- `engine/platform/web/webxr.js`: `createHost(gl, hooks)` (session request with local-floor and optional features per
-  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop) and `packViews()`.
+- `engine/platform/web/fledge/web/xr.fdg` (`open`, `start`, `stop`: session request with local-floor and optional features per
+  mode, makeXRCompatible, XRWebGLLayer, light probe in AR, frame loop, views).
 - `engine/gfx/gl/GlExternalBlit.h` + `GLDevice::blitToFramebuffer`: copy a render target into a borrowed framebuffer
   at a viewport (GL / GLES / WebGL2).
 - `engine/xr/WebXrProtocol.h`: `webXrTangents()` / `decodeWebXrViews()`.
 - Checks: `tests/xr/web/test.sh` PASS — Emscripten 6.0.13 build of the host + headless Chromium with a mocked
   navigator.xr: install, support query, VR session (window loop paused, 2 views, present into the layer framebuffer,
   controller trigger → InputFlow UseRightAmount 0.60), end resumes the loop, AR session (screen pointer, plane).
-  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, GfxGL, WebXrHost) compile in an
+  `xr_webxr_protocol` covers tangents/views. Web runtime objects (PlatformWeb, OpenGLDevice, WebXrHost) compile in an
   `emcmake` configure with `NEMI_WEB_XR=ON`. NOT RUN: a full web game link, a real headset or phone browser.
 - Not yet: game client wiring (render two eye views with `makeXrCameraViews` and call `present`) — X11 sample; the
   native OpenXrStereo host is likewise not wired into a game client yet.
@@ -206,7 +206,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   `XrGrabDriver`, `XrTeleportDriver` (arc + landing marker). In a WebXR session each view is rendered by Renderer3D into
   an RGBA8 + Depth target (depth filter Nearest) and `webxr::present()` copies the targets into the layer. Without a
   session a scripted controller replays reach, grip, lift and teleport aim; the canvas shows the simulated head's view.
-- `webxr.js` creates the XRWebGLLayer with `antialias:false, depth:false`: present() is a framebuffer blit and a
+- `web/xr.fdg` creates the XRWebGLLayer with `antialias:false, depth:false`: present() is a framebuffer blit and a
   blit into a multisampled framebuffer is invalid in WebGL2 (the same error made the first desktop blit black).
 - Gotcha: `SpriteBatch::flush` without lighting raised "uniform buffer that is too small" on every draw in WebGL2;
   the demo does not use it.
@@ -226,7 +226,7 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   several live panels work (see X6c below).
 - GPU-TWIN: exempt (presentation glue), catalog row `xr.panel_view`.
 - Demo: `demos/xr-room` panel with a Reset cubes button; build.sh packs engine/assets/fonts/ui.ttf and
-  engine/assets/ui (UiKeyboard loads keyboard.rml at init) under /xr and strips the output path from the loader.
+  engine/assets/ui (UiLayer loads keyboard.rml at init) under /xr and strips the output path from the loader.
 - Checks: `xr_panel_view` PASS (GCC -Werror -pedantic, Fixed and float); root ctest `xr_` 10/10;
   `demos/xr-room/check.cjs` PASS (left laser presses the button once at frame ~176). NOT RUN: real headset,
   Metal (flip path), finger poke on a device.
@@ -263,14 +263,14 @@ XR devices, gestures, `xrReference()` preset, simulator. Details in `docs/enhanc
   poses, simd column-major transforms, ARKit's sensor-frame camera turned to the interface orientation, plane outlines
   re-centred (ARKit `center`) and normalised to the engine's counter-clockwise winding, ARCore pixel intensity and
   colour correction, ARKit lumens and Kelvin.
-- `engine/xr/ArCoreBackend.cpp` (CMake `NEMI_ARCORE`, Android): ArSession with plane finding, ambient light,
+- `engine/xr/ArCoreBackend.cpp` with `engine/system/fledge/arcore.fdg` (CMake `NEMI_ARCORE`, Android): ArSession with plane finding, ambient light,
   optional depth; camera feed bound to an external OES texture the backend creates (needs the GL renderer, Vulkan
   games get no Android AR yet); planes by ArTrackable identity, subsumed planes, anchors on a plane or free.
-  Build needs `ARCORE_SDK_DIR` with `include/arcore_c_api.h` and `jni/<abi>/libarcore_sdk_c.so`. The APK also needs
+  Build needs `ARCORE_LIB_DIR` with `<abi>/libarcore_sdk_c.so`; the C header is not needed since 6.0.0. The APK also needs
   Gradle `com.google.ar:core`, `android.permission.CAMERA`, `<uses-feature android:name="android.hardware.camera.ar"
   android:required="false"/>` and `<meta-data android:name="com.google.ar.core" android:value="optional"/>` so phones
   without ARCore still install. The game must request the camera permission before `start()`.
-- `engine/xr/ArKitBackend.mm` (CMake `NEMI_ARKIT`, iOS, ARC): ARWorldTrackingConfiguration, polled
+- `engine/xr/ArKitBackend.cpp` with `engine/platform/apple/fledge/apple/ar.fdg` (CMake `NEMI_ARKIT`, iOS): ARWorldTrackingConfiguration, polled
   `currentFrame`; planes keyed by anchor UUID, ceilings as HorizontalDown, iOS 16 `planeExtent`; anchors are ARAnchor.
   Info.plist needs `NSCameraUsageDescription`; do not list `arkit` in UIRequiredDeviceCapabilities.
 - Not yet: camera background and depth occlusion (render stage, compared by PSNR), nemibuild switches for the

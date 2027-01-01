@@ -1,0 +1,133 @@
+// The look of the fog of war (docs/fog-of-war.md): the block "fogOfWar" of rules.json. The fog panels of Studio write the same keys.
+use game_data as data
+use ops
+
+// Keys of the block that belong to the game, not to its look: a preset keeps them.
+let _game = ["mode", "shareAllies", "lineOfSight", "rockHeight", "ellipse", "memory", "show", "volume"]
+const _CLOSED = "no game is open: call open_game first"
+const _NUMBERS = " height density explored scale coverage softness selfShadow ambient edge "
+
+// Name, title and look of each preset; engine/view/VisibilityField.cpp has their colours.
+fn _presets() -> [[str]] {
+	return [
+		["classic", "Classic", "dark cover over the unknown, dimmed explored ground"],
+		["memory", "Grey memory", "remembered ground greyed and cold, live colour only in sight"],
+		["clouds", "Clouds", "drifting clouds over the unknown, haze over the remembered"],
+		["paper", "Paper map", "parchment with an ink edge, memory in sepia"],
+		["tactical", "Tactical", "dark grid over the unknown, hologram memory, glowing sight rim"],
+		["pixel", "Pixel cells", "hard cells with dithered edges, retro"],
+	]
+}
+
+fn _now(a: ops.Ask) -> data.Node = data.member(a.around, "rules.fogOfWar")
+
+fn _change(how: str, value: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "path", data.text_of("fogOfWar"))
+	data.put(with, "value", value)
+	return ops.hand_over("call", how, with)
+}
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let all = data.new_list()
+	for p in _presets() {
+		let one = data.new_object()
+		data.put(one, "id", data.text_of(p[0]))
+		data.put(one, "name", data.text_of(p[1]))
+		data.put(one, "description", data.text_of(p[2]))
+		push(all.items, one)
+	}
+	let out = data.new_object()
+	data.put(out, "presets", all)
+	if data.text_in(a.around, "dir", "")!="" { data.put(out, "current", data.text_of(data.text_in(_now(a), "preset", "classic"))) }
+	return ops.result(out)
+}
+
+fn _preset(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let id = ops.text_param(a, "preset", "")
+	if !any(_presets(), p => p[0]==id) { fail("preset: classic, memory, clouds, paper, tactical or pixel") }
+	let next = data.new_object()
+	for key in _game {
+		if data.has_name(_now(a), key) { data.put(next, key, data.member(_now(a), key)) }
+	}
+	data.put(next, "preset", data.text_of(id))
+	return _change("rules_set", next)
+}
+
+fn _memory(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let of = ops.text_param(a, "memory", "")
+	if of!="none"&&of!="structures"&&of!="all"&&of!="units" { fail("memory: none, structures, all or units") }
+	let next = data.new_object()
+	data.put(next, "memory", data.text_of(of))
+	return _change("rules_merge", next)
+}
+
+fn _volume(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	if data.member(a.params, "enabled").kind!=data.TRUTH { fail("enabled: true or false") }
+	for i in 0..len(a.params.names) {
+		let key = a.params.names[i]
+		let value = a.params.items[i]
+		if key=="enabled" { continue }
+		if key=="style" {
+			if value.kind!=data.TEXT||value.text!="clouds"&&value.text!="shroud" { fail("style: clouds or shroud") }
+		} else if key=="color"||key=="wind" {
+			if value.kind!=data.LIST { fail(key+": array") }
+		} else if contains(key, " ")||!contains(_NUMBERS, " "+key+" ") {
+			fail("unknown key "+key)
+		} else if value.kind!=data.NUMBER {
+			fail(key+": number")
+		}
+	}
+	let next = data.new_object()
+	data.put(next, "volume", a.params)
+	return _change("rules_merge", next)
+}
+
+fn table() -> [ops.Op] {
+	let volume = "enabled!:boolean style:clouds|shroud edge:number height:number density:number explored:number color:array "+
+		"scale:number coverage:number softness:number wind:array selfShadow:number ambient:number"
+	return [
+		ops.Op {
+			name: "fog_presets",
+			about: "Fog of war look presets (docs/fog-of-war.md): id, name, description, and the open project's current preset. Apply "+
+				"one with fog_preset; fine-tune any key with rules_merge {path: \"fogOfWar\"}.",
+			schema: "",
+			needs: "rules.fogOfWar",
+			run: _list,
+		},
+		ops.Op {
+			name: "fog_preset",
+			about: "Apply a fog of war look preset to the open project (rules fogOfWar.preset): classic, memory, clouds, paper, "+
+				"tactical, pixel. Replaces the look keys of the block (colour, style, pattern, edge, memoryGrade, memoryLook ...) "+
+				"and keeps the game keys (mode, shareAllies, lineOfSight, rockHeight, ellipse, memory, show) and the 3D layer "+
+				"(volume). Undoable.",
+			schema: "preset!:classic|memory|clouds|paper|tactical|pixel",
+			needs: "rules.fogOfWar",
+			run: _preset,
+		},
+		ops.Op {
+			name: "fog_memory",
+			about: "Fog memory of the open project (rules fogOfWar.memory, optional, off by default): each player keeps the last state "+
+				"it saw of other players' objects, sees it as ghosts on explored ground out of sight, and can order attacks on them "+
+				"(the units go to where it was seen). memory: none, structures, all (units too), units.",
+			schema: "memory!:none|structures|all|units",
+			needs: "",
+			run: _memory,
+		},
+		ops.Op {
+			name: "fog_volume",
+			about: "3D fog of war of the open project (rules fogOfWar.volume, optional, off by default): a volumetric cloud layer over "+
+				"the map shaped by the fog-of-war field (dense over never-seen ground, thin or clear over remembered, none in "+
+				"sight), drawn by PRISMA local fog on HDR frames; the flat look stays underneath and on weak GPUs. enabled turns it "+
+				"on or off; style: clouds (lit cloud bank, a wall at the sight edge) or shroud (low dark layer hugging the ground, "+
+				"darker memory, black unknown, drifting smoke on the sight edge: edge strength). Other keys (height, density, "+
+				"explored, color, scale, coverage, softness, wind, selfShadow, ambient, edge) are merged into the block. Undoable.",
+			schema: volume,
+			needs: "",
+			run: _volume,
+		},
+	]
+}

@@ -32,8 +32,11 @@
 #include "PhysisTornadoNature.h"
 #include "engine/core/Archive.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/Tornado.h"
 #include "engine/sim/CommonComponents.h"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -45,17 +48,12 @@ enum class TornadoPathMode : std::uint8_t { Drift = 0, Wander = 1, Waypoints = 2
 // Lives on the StormEvent entity. All rates are per committed PHYSIS tick
 // (the map loader converts authored per-second values with the tick rate).
 struct TornadoTrack {
-    TornadoPathMode mode = TornadoPathMode::Drift;
+    // The numbers come first, in the order of tornado.fdg.
     Real speedPerTick{};            // metres per tick (Wander, Waypoints)
     Real heading{};                 // turns [0,1): 0 = +X, 0.25 = +Z
     Real turnPerTick{};             // max random heading change per tick, turns
-    std::uint64_t rng = 1;           // explicit RNG state (wander, debris)
     Vec3 boundsMin{}, boundsMax{};   // x/z wander box; empty box = PHYSIS grid
-    std::vector<Vec3> waypoints;     // x/z, y ignored
-    std::uint32_t nextWaypoint = 0;
-    bool loop = false;
-    std::uint32_t rampTicks = 0;     // spin-up and decay
-    Real baseTangential{}, baseUpdraft{}, baseInflow{};
+    Real baseTangential{}, baseInflow{}, baseUpdraft{};
     Real intensity{};               // 0..1 published every tick
     Vec3 lastMove{};                 // last tick's displacement (presentation)
     // effects
@@ -63,23 +61,30 @@ struct TornadoTrack {
     Real damageRadiusMeters{};      // 0 = 2 x core (eye) radius
     Real fireSuppression{};         // share of core fire removed per tick, 0..1
     Real fireFanning{};             // relative ring fire growth per tick, 0..1
-    std::uint32_t maxDebris = 0;
     Real debrisPerTick{};           // spawn rate at intensity 1
     Real debrisAccumulator{};
     Real debrisMassKg = Real::fromRatio(1, 2);
     Real debrisAreaSqMeters = Real::fromRatio(1, 20);
+
+    std::uint64_t rng = 1;           // explicit RNG state (wander, debris)
+    std::uint32_t nextWaypoint = 0;
+    std::uint32_t rampTicks = 0;     // spin-up and decay
+    std::uint32_t maxDebris = 0;
     std::uint32_t debrisLifeTicks = 400;
+    TornadoPathMode mode = TornadoPathMode::Drift;
+    bool loop = false;
+    std::vector<Vec3> waypoints;     // x/z, y ignored
 };
 
 struct TornadoDebrisPiece {
-    std::uint32_t id = 0;            // stable presentation key
-    Entity owner{};                  // tornado entity that tore it up
     Vec3 position{}, velocity{};     // metres, m/s
     Real massKg = Real::fromRatio(1, 2);
     Real areaSqMeters = Real::fromRatio(1, 20);
+    std::uint32_t id = 0;            // stable presentation key
+    Entity owner{};                  // tornado entity that tore it up
     std::uint32_t ageTicks = 0, lifeTicks = 400;
     std::uint32_t restTicks = 0;     // ticks on the ground
-    bool airborne = true;
+    std::uint32_t airborne = 1;      // 0 or 1
 };
 
 struct TornadoDebrisField {
@@ -91,6 +96,7 @@ struct TornadoDebrisField {
 // wind may carry. PHYSIS writes Transform::pos only while airborne. Do not put
 // it on bodies a physics engine (Box3D) owns: use applyPhysisToBody there.
 struct NatureCarriable {
+    // The numbers come first, in the order of tornado.fdg.
     Real massKg = Real::fromInt(5);
     Real areaSqMeters = Real::fromRatio(1, 4);
     Real dragCoefficient = Real::fromInt(1);
@@ -111,8 +117,10 @@ inline void io(Archive& a, TornadoTrack& v) {
       v.debrisAreaSqMeters, v.debrisLifeTicks);
 }
 inline void io(Archive& a, TornadoDebrisPiece& v) {
+    bool airborne = v.airborne != 0;
     a(v.id, v.owner, v.position, v.velocity, v.massKg, v.areaSqMeters,
-      v.ageTicks, v.lifeTicks, v.restTicks, v.airborne);
+      v.ageTicks, v.lifeTicks, v.restTicks, airborne);
+    v.airborne = airborne;
 }
 inline void io(Archive& a, TornadoDebrisField& v) { a(v.pieces, v.nextId); }
 inline void io(Archive& a, NatureCarriable& v) {
@@ -137,61 +145,59 @@ struct TornadoTickStats {
 };
 
 namespace tornado_detail {
-inline std::uint64_t nextRandom(std::uint64_t& state) {
-    state = mix64(state + 0x9e3779b97f4a7c15ull);
-    return state;
+using Rules = fledge::TornadoRules<Real>;
+using Lists = fledge::TornadoLists<Real>;
+
+// The first Count numbers of a struct that begins with them.
+template<std::size_t Count, class T> std::span<Real> numbersIn(T& v) { return {reinterpret_cast<Real*>(&v), Count}; }
+
+static_assert(offsetof(StormEvent, pressureDrop) == 13 * sizeof(Real) && offsetof(TornadoTrack, debrisAreaSqMeters) == 23 * sizeof(Real) &&
+              offsetof(TornadoNature, soil) == 24 * sizeof(Real) && offsetof(TornadoNature, fire) == offsetof(TornadoNature, kind) + 5 &&
+              offsetof(NatureCarriable, groundY) == 7 * sizeof(Real));
+static_assert(sizeof(TornadoDebrisPiece) == 12 * sizeof(Real) && offsetof(TornadoDebrisPiece, airborne) == 22 * sizeof(std::uint32_t));
+static_assert(sizeof(TornadoEmber) == 9 * sizeof(Real) && offsetof(TornadoEmber, lifeTicks) == 16 * sizeof(std::uint32_t));
+static_assert(sizeof(GroundScourCell) == 2 * sizeof(Real) && offsetof(GroundScourCell, delta) == sizeof(Real));
+
+inline Lists listsOf(StormEvent& storm, TornadoTrack& track, TornadoNature* n) {
+    Lists l{numbersIn<14>(storm), numbersIn<24>(track), {}, {}, {}, {&track.rng, 1}, {}};
+    if (n) {
+        l.nature = numbersIn<25>(*n);
+        l.ticks = {&n->surfaceTicks, 1};
+        l.marks = {reinterpret_cast<std::uint8_t*>(&n->kind), 6};
+        l.natureDice = {&n->rng, 1};
+    }
+    return l;
 }
-// Uniform in [-1, 1) as Fixed.
-inline Real signedUnit(std::uint64_t& state) {
-    const auto r = nextRandom(state);
-    return fromQ16(std::int64_t(r >> 47) - kQ16One);
+template<class T> std::span<std::uint32_t> wordsOf(std::vector<T>& list) {
+    return {reinterpret_cast<std::uint32_t*>(list.data()), list.size() * (sizeof(T) / sizeof(std::uint32_t))};
 }
-// Uniform in [0, 1).
-inline Real unit(std::uint64_t& state) {
-    return fromQ16(std::int64_t(nextRandom(state) >> 48));
-}
-inline Real wrapTurns(Real t) {
-    std::int64_t r = q16(t) % kQ16One;
-    if (r < 0) r += kQ16One;
-    return fromQ16(r);
-}
-inline Real horizontalDistance(Vec3 a, Vec3 b) {
-    const Real dx = a.x - b.x, dz = a.z - b.z;
-    // Guard Q47.16 overflow for far-apart points: callers cull by box first.
-    if (fxAbs(dx) > Real::fromInt(1000000) || fxAbs(dz) > Real::fromInt(1000000))
-        return Real::fromInt(2000000);
-    return fxSqrt(dx * dx + dz * dz);
-}
-// 1 inside the core, linear to 0 at `outer`.
-inline Real falloff(Real distance, Real core, Real outer) {
-    if (distance <= core) return Real::fromInt(1);
-    if (distance >= outer || outer <= core) return Real{};
-    return (outer - distance) / (outer - core);
-}
+template<class T> std::span<Real> numbersOf(std::vector<T>& list) { return physisNumbers(list.data(), list.size()); }
+
 inline Real groundAt(const World& world, Vec3 p, Real fallback) {
     const Entity cell = cellAtPosition(world, p);
     if (cell == kNullEntity) return fallback;
     const auto* c = world.tryGetConst<Cell>(cell);
     return c ? c->elevation : fallback;
 }
-// One explicit-Euler step of a wind-carried point mass. Quadratic drag
-// relaxes velocity toward the local wind without overshoot; then gravity.
-inline void carryStep(const World& world, Vec3& position, Vec3& velocity,
-                      Real massKg, Real areaSqMeters, Real dragCoefficient,
-                      Real dt) {
-    const Vec3 wind = windWithStormsAt(world, position);
-    const Vec3 rel = wind - velocity;
-    const Real speed = rel.length();
-    const Real mass = fxMax(massKg, Real::fromRatio(1, 100));
-    const Real k = Real::fromRatio(1225, 2000) * dragCoefficient * areaSqMeters / mass;
-    const Real blend = fxClamp(k * speed * dt, Real{}, Real::fromInt(1));
-    velocity = velocity + rel * blend;
-    velocity = velocity + gravityAt(world, position) * dt;
-    const Real cap = Real::fromInt(120);
-    velocity.x = fxClamp(velocity.x, -cap, cap);
-    velocity.y = fxClamp(velocity.y, -cap, cap);
-    velocity.z = fxClamp(velocity.z, -cap, cap);
-    position = position + velocity * dt;
+// The wind and gravity fields of one moment of the pass, for any number of points.
+struct Fields {
+    WindRows wind;
+    GravityRows gravity;
+};
+inline Fields fieldsOf(const World& world) { return {windRows(world), gravityRows(world)}; }
+inline std::vector<Vec3> windsAt(const World& world, const WindRows& rows, std::span<const Vec3> places) {
+    std::vector<Vec3> out(places.size());
+    windsWithStorms(world, rows, places, out);
+    return out;
+}
+inline std::vector<Vec3> pullsAt(const GravityRows& rows, std::span<const Vec3> places) {
+    std::vector<Vec3> out(places.size());
+    fledge::gravityAt<Real>(rows.view(), places, out);
+    return out;
+}
+inline std::array<std::int32_t, 5> gridOf(const State& state) {
+    const auto& s = state.settings;
+    return {std::int32_t(s.originX), std::int32_t(s.originZ), std::int32_t(s.width), std::int32_t(s.height), std::int32_t(s.cellSizeMeters)};
 }
 } // namespace tornado_detail
 
@@ -201,16 +207,7 @@ inline bool isTornado(const StormEvent& e) { return e.kind == StormKind::Tornado
 inline Real tornadoEnvelope(const StormEvent& e, const TornadoTrack& t,
                              std::uint64_t tick) {
     if (!stormActive(e, tick)) return Real{};
-    if (t.rampTicks == 0) return Real::fromInt(1);
-    const std::uint64_t age = tick - e.startTick;
-    Real env = Real::fromRatio(std::int64_t(std::min<std::uint64_t>(age + 1, t.rampTicks)),
-                                 std::int64_t(t.rampTicks));
-    if (e.durationTicks != 0) {
-        const std::uint64_t left = std::uint64_t(e.durationTicks) - age; // >= 1 while active
-        if (left < t.rampTicks)
-            env = fxMin(env, Real::fromRatio(std::int64_t(left), std::int64_t(t.rampTicks)));
-    }
-    return env;
+    return tornado_detail::Rules::envelope(tick - e.startTick, e.durationTicks, t.rampTicks);
 }
 
 // Pairs a fresh track with its storm: remembers the authored wind as the base
@@ -248,99 +245,6 @@ inline Entity spawnTornado(World& world, StormEvent storm, TornadoTrack track,
 }
 
 namespace tornado_detail {
-inline void moveTornado(const World& world, StormEvent& storm, TornadoTrack& t) {
-    const Vec3 before = storm.center;
-    if (t.mode == TornadoPathMode::Wander && t.speedPerTick > Real{}) {
-        t.heading = wrapTurns(t.heading + signedUnit(t.rng) * t.turnPerTick);
-        Vec3 lo = t.boundsMin, hi = t.boundsMax;
-        if (!(hi.x > lo.x && hi.z > lo.z)) {
-            if (const auto* s = world.resourceConst<State>()) {
-                const auto cs = std::int64_t(s->settings.cellSizeMeters);
-                lo = {Real::fromInt(std::int64_t(s->settings.originX) * cs), Real{},
-                      Real::fromInt(std::int64_t(s->settings.originZ) * cs)};
-                hi = {lo.x + Real::fromInt(std::int64_t(s->settings.width) * cs), Real{},
-                      lo.z + Real::fromInt(std::int64_t(s->settings.height) * cs)};
-            }
-        }
-        Vec3 next = storm.center;
-        next.x = next.x + fxCosTurns(t.heading) * t.speedPerTick;
-        next.z = next.z + fxSinTurns(t.heading) * t.speedPerTick;
-        if (hi.x > lo.x && hi.z > lo.z) {
-            if (next.x < lo.x || next.x > hi.x) {          // reflect off X walls
-                t.heading = wrapTurns(Real::fromRatio(1, 2) - t.heading);
-                next.x = fxClamp(next.x, lo.x, hi.x);
-            }
-            if (next.z < lo.z || next.z > hi.z) {          // reflect off Z walls
-                t.heading = wrapTurns(-t.heading);
-                next.z = fxClamp(next.z, lo.z, hi.z);
-            }
-        }
-        storm.center.x = next.x;
-        storm.center.z = next.z;
-    } else if (t.mode == TornadoPathMode::Waypoints && t.speedPerTick > Real{} &&
-               !t.waypoints.empty()) {
-        Real budget = t.speedPerTick;
-        for (int guard = 0; guard < 4 && budget > Real{} &&
-                            t.nextWaypoint < t.waypoints.size(); ++guard) {
-            const Vec3 target = t.waypoints[t.nextWaypoint];
-            const Real dist = horizontalDistance(storm.center, target);
-            if (dist <= budget) {
-                storm.center.x = target.x; storm.center.z = target.z;
-                budget -= dist;
-                ++t.nextWaypoint;
-                if (t.nextWaypoint >= t.waypoints.size() && t.loop) t.nextWaypoint = 0;
-            } else {
-                storm.center.x = storm.center.x + (target.x - storm.center.x) * budget / dist;
-                storm.center.z = storm.center.z + (target.z - storm.center.z) * budget / dist;
-                t.heading = wrapTurns(fxAtan2Turns(target.z - before.z, target.x - before.x));
-                budget = Real{};
-            }
-        }
-    }
-    // Drift mode: advanceStormTracks already applied StormEvent::driftPerTick.
-    t.lastMove = storm.center - before;
-}
-
-inline void fireEffects(World& world, const StormEvent& storm, const TornadoTrack& t,
-                        Real intensity) {
-    if ((t.fireSuppression <= Real{} && t.fireFanning <= Real{}) ||
-        !world.resourceConst<DisasterState>()) return;
-    const auto* state = world.resourceConst<State>();
-    if (!state) return;
-    const auto cs = std::int64_t(state->settings.cellSizeMeters);
-    const Real outer = storm.outerRadiusMeters, core = storm.eyeRadiusMeters;
-    const std::int64_t x0 = floorDiv((storm.center.x - outer).floorInt(), cs);
-    const std::int64_t x1 = floorDiv((storm.center.x + outer).floorInt(), cs);
-    const std::int64_t z0 = floorDiv((storm.center.z - outer).floorInt(), cs);
-    const std::int64_t z1 = floorDiv((storm.center.z + outer).floorInt(), cs);
-    const std::int64_t gx0 = std::max<std::int64_t>(x0, state->settings.originX);
-    const std::int64_t gz0 = std::max<std::int64_t>(z0, state->settings.originZ);
-    const std::int64_t gx1 = std::min<std::int64_t>(x1, std::int64_t(state->settings.originX) + state->settings.width - 1);
-    const std::int64_t gz1 = std::min<std::int64_t>(z1, std::int64_t(state->settings.originZ) + state->settings.height - 1);
-    for (std::int64_t gz = gz0; gz <= gz1; ++gz)
-        for (std::int64_t gx = gx0; gx <= gx1; ++gx) {
-            const Entity e = cellAt(world, std::int32_t(gx), std::int32_t(gz));
-            if (e == kNullEntity) continue;
-            auto* hz = world.tryGet<HazardCell>(e);
-            if (!hz || hz->fire <= Real{}) continue;
-            const Vec3 mid{Real::fromInt(gx * cs) + Real::fromRatio(cs, 2), Real{},
-                           Real::fromInt(gz * cs) + Real::fromRatio(cs, 2)};
-            // A cell overlaps the core if its centre is within core + half a cell.
-            const Real d = horizontalDistance(mid, storm.center);
-            const Real half = Real::fromRatio(cs, 2);
-            if (d <= core + half) {
-                const Real cut = fxClamp(t.fireSuppression * intensity, Real{}, Real::fromInt(1));
-                hz->fire = fxClamp(hz->fire - hz->fire * cut, Real{}, Real::fromInt(1));
-            } else if (d < outer + half && hz->fuel > Real{}) {
-                const Real ring = falloff(d, core + half, outer + half);
-                const Real gain = t.fireFanning * intensity * ring;
-                hz->fire = fxClamp(hz->fire + hz->fire * gain, Real{}, Real::fromInt(1));
-            }
-        }
-}
-
-// ---------------------------------------------------------------- nature
-
 // Open water depth at a point: host water (NEREID / map water through the
 // hook) or the PHYSIS local shallow-flood depth, whichever is deeper.
 inline Real waterDepthAt(const World& world, const TornadoHooks& hooks, Vec3 p) {
@@ -352,209 +256,214 @@ inline Real waterDepthAt(const World& world, const TornadoHooks& hooks, Vec3 p) 
     return d;
 }
 
-// Over water when at least 3 of 5 samples (centre + 4 on the core ring) are.
-inline bool vortexOverWater(const World& world, const TornadoHooks& hooks,
-                            const StormEvent& storm, const TornadoNature& n) {
-    const Real r = storm.eyeRadiusMeters;
-    const Vec3 c = storm.center;
-    const Vec3 pts[5] = {c, {c.x + r, c.y, c.z}, {c.x - r, c.y, c.z},
-                         {c.x, c.y, c.z + r}, {c.x, c.y, c.z - r}};
-    int wet = 0;
-    for (const Vec3& p : pts)
-        if (waterDepthAt(world, hooks, p) >= n.waterThresholdMeters) ++wet;
-    return wet >= 3;
-}
-
-// Surface factor: classification, vigor loss on the hostile surface, recovery
-// on its own, dissipation. Returns the wind scale (vigor x type strength).
-inline Real natureSurface(TornadoNature& n, bool overWater) {
-    if (!n.classified) {
-        n.waterspout = n.kind == TornadoSurfaceKind::Water ||
-                       (n.kind == TornadoSurfaceKind::Auto && overWater);
-        n.classified = true;
-    }
-    if (overWater != n.overWater) n.surfaceTicks = 0;
-    else if (n.surfaceTicks < 0xffffffffu) ++n.surfaceTicks;
-    n.overWater = overWater;
-    const bool hostile = n.waterspout ? !overWater : overWater;
-    const Real one = Real::fromInt(1);
-    if (hostile) n.vigor -= n.waterspout ? n.spoutLandDecayPerTick : n.waterDecayPerTick;
-    else n.vigor += n.recoverPerTick;
-    n.vigor = fxClamp(n.vigor, Real{}, one);
-    if (n.vigor <= Real{}) n.dissipated = true;
-    return n.waterspout ? n.vigor * n.spoutStrength : n.vigor;
-}
-
-struct NatureCellVisit {
-    Entity cell;
-    std::int64_t gx, gz;
-    Real weight;   // 1 in the core, linear to 0 at the outer ring
-    bool core;
+// The hazards of the PHYSIS cells near the storm, row by row.
+struct HazardWindow {
+    Rules::Box box{};
+    std::vector<Entity> entities;
+    std::vector<HazardCell> cells;
+    std::vector<std::uint8_t> live;
 };
-
-// PHYSIS grid cells under the vortex (core + ring), row-major order.
-inline std::vector<NatureCellVisit> cellsUnder(const World& world, const StormEvent& storm) {
-    std::vector<NatureCellVisit> out;
-    const auto* state = world.resourceConst<State>();
-    if (!state) return out;
-    const auto cs = std::int64_t(state->settings.cellSizeMeters);
-    const Real outer = storm.outerRadiusMeters, core = storm.eyeRadiusMeters;
-    const std::int64_t gx0 = std::max<std::int64_t>(floorDiv((storm.center.x - outer).floorInt(), cs), state->settings.originX);
-    const std::int64_t gz0 = std::max<std::int64_t>(floorDiv((storm.center.z - outer).floorInt(), cs), state->settings.originZ);
-    const std::int64_t gx1 = std::min<std::int64_t>(floorDiv((storm.center.x + outer).floorInt(), cs),
-                                                    std::int64_t(state->settings.originX) + state->settings.width - 1);
-    const std::int64_t gz1 = std::min<std::int64_t>(floorDiv((storm.center.z + outer).floorInt(), cs),
-                                                    std::int64_t(state->settings.originZ) + state->settings.height - 1);
-    const Real half = Real::fromRatio(cs, 2);
-    for (std::int64_t gz = gz0; gz <= gz1; ++gz)
-        for (std::int64_t gx = gx0; gx <= gx1; ++gx) {
-            const Entity e = cellAt(world, std::int32_t(gx), std::int32_t(gz));
-            if (e == kNullEntity) continue;
-            const Vec3 mid{Real::fromInt(gx * cs) + half, Real{}, Real::fromInt(gz * cs) + half};
-            const Real d = horizontalDistance(mid, storm.center);
-            if (d >= outer + half) continue;
-            const bool inCore = d <= core + half;
-            out.push_back({e, gx, gz, inCore ? Real::fromInt(1) : falloff(d, core + half, outer + half), inCore});
+inline HazardWindow hazardsNear(const World& world, const State& state, const Lists& l, Real radius) {
+    HazardWindow w;
+    w.box = Rules::window(l, radius, gridOf(state));
+    const std::size_t many = w.box.cells();
+    w.entities.reserve(many);
+    w.cells.resize(many);
+    w.live.resize(many);
+    for (std::int32_t z = w.box.at[1]; z <= w.box.at[3]; ++z)
+        for (std::int32_t x = w.box.at[0]; x <= w.box.at[2]; ++x) {
+            const std::size_t i = w.entities.size();
+            const Entity e = w.entities.emplace_back(cellAt(world, x, z));
+            const auto* hz = e != kNullEntity ? world.tryGetConst<HazardCell>(e) : nullptr;
+            w.live[i] = hz != nullptr;
+            if (hz) w.cells[i] = *hz;
         }
-    return out;
+    return w;
 }
 
-// Fire whirl: draws fire into heat, blows out (scaled by 1 - fireness) or
-// fans it, ignites fuel on the path; then updates heat / fireness.
-inline std::uint32_t natureFire(World& world, const StormEvent& storm, const TornadoTrack& t,
-                                TornadoNature& n, Real intensity) {
-    std::uint32_t ignitions = 0;
-    const Real one = Real::fromInt(1);
-    n.absorbed = Real{};
+// Blows fires out and fans them; with a nature draws, spreads and carries them too. Returns the cells it set on fire.
+inline std::uint32_t burn(World& world, const Lists& l, const TornadoTrack& t, const TornadoNature* n) {
     const auto* state = world.resourceConst<State>();
-    if (n.fire && state && world.resourceConst<DisasterState>() && intensity > Real{}) {
-        const auto cs = std::int64_t(state->settings.cellSizeMeters);
-        const Real area = Real::fromInt(cs * cs);
-        const Real fireness = n.fireness;
-        for (const auto& v : cellsUnder(world, storm)) {
-            auto* hz = world.tryGet<HazardCell>(v.cell);
-            if (!hz) continue;
-            // Over water the vortex draws no fire (it is quenched instead).
-            if (hz->fire > Real{} && !n.overWater) {
-                const Real drawn = fxMin(hz->fire, hz->fire * fxClamp(n.intakePerTick * intensity * v.weight, Real{}, one));
-                hz->fire -= drawn;
-                n.absorbed += drawn * area;
-                if (v.core) {
-                    const Real cut = fxClamp(t.fireSuppression * intensity * (one - fireness), Real{}, one);
-                    hz->fire = fxClamp(hz->fire - hz->fire * cut, Real{}, one);
-                } else if (hz->fuel > Real{}) {
-                    const Real gain = t.fireFanning * intensity * v.weight * (one + fireness);
-                    hz->fire = fxClamp(hz->fire + hz->fire * gain, Real{}, one);
-                }
-            }
-            // A burning vortex sets fuel on fire on its path (not over water).
-            const Real strength = fxClamp(n.igniteStrength * fireness, Real{}, one);
-            if (!n.overWater && fireness > Real::fromRatio(1, 50) && hz->fuel > Real{} &&
-                hz->waterDepth < n.waterThresholdMeters && hz->fire < strength &&
-                n.ignitePerTick > Real{}) {
-                const Real chance = n.ignitePerTick * fireness * intensity * v.weight;
-                if (unit(n.rng) < chance) { hz->fire = strength; ++ignitions; }
-            }
-        }
-    }
-    // Heat balance: drawn fire in, relative decay out, quenched over water.
-    Real loss = n.heat * n.heatDecayPerTick;
-    if (n.overWater) loss += n.heat * n.quenchPerTick;
-    n.heat = fxClamp(n.heat + n.absorbed - loss, Real{}, Real::fromInt(1000000));
-    if (n.heat < Real::fromRatio(1, 1000)) n.heat = Real{};
-    n.fireness = n.heat > Real{} ? fxClamp(n.heat / (n.heat + fxMax(n.halfHeat, Real::fromRatio(1, 100))),
-                                            Real{}, one) : Real{};
-    return ignitions;
+    const bool acts = state && t.intensity > Real{} && world.resourceConst<DisasterState>() &&
+        (n ? n->fire : t.fireSuppression > Real{} || t.fireFanning > Real{});
+    if (!acts) return n ? Rules::fire(l, 1, {{0, 0, -1, -1}}, {}, {}) : 0;
+    HazardWindow w = hazardsNear(world, *state, l, l.storm[7]);
+    const auto before = w.cells;
+    const auto lit = Rules::fire(l, std::int32_t(state->settings.cellSizeMeters), w.box, numbersOf(w.cells), w.live);
+    for (std::size_t i = 0; i < w.cells.size(); ++i)
+        if (w.live[i] && w.cells[i].fire != before[i].fire) world.tryGet<HazardCell>(w.entities[i])->fire = w.cells[i].fire;
+    return lit;
 }
 
 // Scour under the core (land only), soil carried, dropped in a band around it.
-inline std::uint32_t natureScour(World& world, const StormEvent& storm, TornadoNature& n,
-                                 Real intensity) {
+inline std::uint32_t scourGround(World& world, const Lists& l, const TornadoNature& n) {
     auto* field = world.resource<GroundScourField>();
     if (!field || field->cellMeters <= 0) return 0;
-    const Real one = Real::fromInt(1);
-    if (n.overWater) {   // what it carried falls into the water
-        n.soil = fxMax(Real{}, n.soil - n.soil * fxClamp(n.depositPerTick * 4, Real{}, one));
-        return 0;
+    const auto* state = world.resourceConst<State>();
+    const std::size_t old = field->cells.size();
+    HazardWindow w;
+    w.box = {{0, 0, -1, -1}};
+    std::vector<Real> water;
+    if (!n.overWater) {
+        if (n.scourPerTick > Real{}) w = hazardsNear(world, *state, l, l.storm[6] * 2);
+        water.reserve(w.cells.size());
+        for (const auto& c : w.cells) water.push_back(c.waterDepth);
+        field->cells.resize(old + Rules::room(l, field->cellMeters));
     }
-    if (intensity <= Real{} || (n.scourPerTick <= Real{} && n.soil <= Real{})) return 0;
-    const std::int32_t cm = field->cellMeters;
-    const Real area = Real::fromInt(std::int64_t(cm) * cm);
-    const Real core = storm.eyeRadiusMeters;
-    const Real inner = core / 2, scourEdge = core + core / 2, bandEdge = core * 5 / 2;
-    const Real halfCell = Real::fromRatio(cm, 2);
-    const auto gx0 = scour_detail::floorDivFixed(storm.center.x - bandEdge, cm);
-    const auto gx1 = scour_detail::floorDivFixed(storm.center.x + bandEdge, cm);
-    const auto gz0 = scour_detail::floorDivFixed(storm.center.z - bandEdge, cm);
-    const auto gz1 = scour_detail::floorDivFixed(storm.center.z + bandEdge, cm);
-    if (gx1 - gx0 > 512 || gz1 - gz0 > 512) return 0;   // vortex far larger than the scour grid
-    std::vector<ScourChange> removal;
-    std::vector<std::pair<std::int32_t, std::int32_t>> band;
-    const Real strength = intensity * intensity;
-    const bool room = n.soil < n.soilCapacity;
-    for (std::int64_t gz = gz0; gz <= gz1; ++gz)
-        for (std::int64_t gx = gx0; gx <= gx1; ++gx) {
-            const Vec3 mid{Real::fromInt(gx * cm) + halfCell, Real{}, Real::fromInt(gz * cm) + halfCell};
-            const Real d = horizontalDistance(mid, storm.center);
-            if (d < scourEdge) {
-                if (!room || n.scourPerTick <= Real{}) continue;
-                // Standing water under the point (puddle / flood) is not scoured.
-                const Entity cell = cellAtPosition(world, mid);
-                if (cell != kNullEntity)
-                    if (const auto* hz = world.tryGetConst<HazardCell>(cell);
-                        hz && hz->waterDepth >= n.waterThresholdMeters) continue;
-                const Real w = falloff(d, inner, scourEdge);
-                const Real depth = n.scourPerTick * strength * w;
-                if (depth > Real{}) removal.push_back({std::int32_t(gx), std::int32_t(gz), -depth});
-            } else if (d < bandEdge) {
-                band.push_back({std::int32_t(gx), std::int32_t(gz)});
-            }
-        }
-    std::uint32_t touched = std::uint32_t(removal.size());
-    const Real removed = -applyScour(*field, std::move(removal), n.maxScourMeters);   // m^3, >= 0
-    n.soil = fxMin(n.soilCapacity, n.soil + fxMax(Real{}, removed));
-    if (!band.empty() && n.soil > Real{} && n.depositPerTick > Real{}) {
-        const Real drop = n.soil * fxClamp(n.depositPerTick, Real{}, one);
-        const Real each = drop / (area * std::int64_t(band.size()));
-        if (each > Real{}) {
-            std::vector<ScourChange> deposit;
-            deposit.reserve(band.size());
-            for (const auto& [x, z] : band) deposit.push_back({x, z, each});
-            const Real put = applyScour(*field, std::move(deposit), n.maxScourMeters);
-            n.soil = fxMax(Real{}, n.soil - fxMax(Real{}, put));
-            touched += std::uint32_t(band.size());
-        }
-    }
+    fledge::GroundLists<Real> ground{field->cellMeters, {reinterpret_cast<std::int32_t*>(field->cells.data()), field->cells.size() * 4}, numbersOf(field->cells), {std::int32_t(old), 0}};
+    const auto touched = Rules::scour(l, ground, gridOf(*state), w.box, water, w.live);
+    field->cells.resize(std::size_t(ground.counts[0]));
+    field->revision += std::uint32_t(ground.counts[1]);
     return touched;
 }
 
+// Heights and first speeds of the things from `from` on, which a rule has just added.
+template<class T> void launch(const World& world, std::vector<T>& list, std::size_t from, Real height, Real up, Real rush) {
+    if (from == list.size()) return;
+    constexpr auto kStep = std::int32_t(sizeof(T) / sizeof(Real));
+    std::vector<Real> ground;
+    std::vector<Vec3> places;
+    for (std::size_t i = from; i < list.size(); ++i) ground.push_back(groundAt(world, list[i].position, height));
+    Rules::raise(numbersOf(list), kStep, from, ground, up);
+    for (std::size_t i = from; i < list.size(); ++i) places.push_back(list[i].position);
+    Rules::launch(numbersOf(list), kStep, from, windsAt(world, windRows(world), places), rush);
+}
+template<class T> std::int32_t countOf(const std::vector<T>& list, Entity owner) {
+    return std::int32_t(std::count_if(list.begin(), list.end(), [&](const T& p) { return p.owner == owner; }));
+}
+constexpr std::size_t kMostNew = 64;
+
 // Embers thrown from the fire ring; carried by the vortex wind.
-inline void spawnEmbers(World& world, Entity e, const StormEvent& storm, TornadoNature& n,
-                        Real intensity, std::uint32_t alive) {
+inline void spawnEmbers(World& world, Entity e, const Lists& l, const StormEvent& storm, const TornadoNature& n) {
     if (n.emberPerTick <= Real{} || n.maxEmbers == 0 || n.overWater ||
         n.fireness < Real::fromRatio(1, 20) || !world.resourceConst<DisasterState>()) return;
     auto* field = world.resource<TornadoEmberField>();
     if (!field) return;
-    n.emberAccumulator = fxMin(n.emberAccumulator + n.emberPerTick * n.fireness * intensity,
-                               Real::fromInt(64));
-    while (n.emberAccumulator >= Real::fromInt(1) && alive < n.maxEmbers && field->embers.size() < 1024) {
-        n.emberAccumulator -= Real::fromInt(1);
-        TornadoEmber p;
-        p.id = field->nextId++;
-        if (field->nextId == 0) field->nextId = 1;
-        p.owner = e;
-        const Real angle = unit(n.rng);
-        const Real r = storm.eyeRadiusMeters * (Real::fromInt(1) + unit(n.rng));
-        p.position = storm.center;
-        p.position.x = p.position.x + fxCosTurns(angle) * r;
-        p.position.z = p.position.z + fxSinTurns(angle) * r;
-        p.position.y = groundAt(world, p.position, storm.center.y) + storm.eyeRadiusMeters * 2 +
-                       unit(n.rng) * storm.eyeRadiusMeters * 4;
-        p.velocity = windWithStormsAt(world, p.position) * Real::fromRatio(1, 2);
-        p.lifeTicks = n.emberLifeTicks;
-        field->embers.push_back(p);
-        ++alive;
+    auto& list = field->embers;
+    const std::size_t old = list.size();
+    const auto mine = countOf(list, e);
+    list.resize(old + kMostNew);
+    list.resize(Rules::embers(l, {n.maxEmbers, n.emberLifeTicks, e.index, e.gen, &field->nextId, std::int32_t(old), mine}, numbersOf(list), wordsOf(list)));
+    launch(world, list, old, storm.center.y, storm.eyeRadiusMeters * 2, Real{});
+}
+
+// Debris torn up inside the core.
+inline void tearUp(World& world, Entity e, const Lists& l, const StormEvent& storm, const TornadoTrack& t, TornadoDebrisField& field) {
+    auto& list = field.pieces;
+    const std::size_t old = list.size();
+    const auto mine = countOf(list, e);
+    list.resize(old + kMostNew);
+    list.resize(Rules::debris(l, {t.maxDebris, t.debrisLifeTicks, e.index, e.gen, &field.nextId, std::int32_t(old), mine}, numbersOf(list), wordsOf(list)));
+    launch(world, list, old, storm.center.y, Real::fromRatio(1, 2), Real::fromInt(3));
+}
+
+// Tells the host of all entities with a Transform that the storm harms, in the order of their indices.
+inline std::uint32_t harm(World& world, const TornadoHooks& hooks, Entity e, const Lists& l, bool heat) {
+    const Real reach = Rules::harmFar(l, heat);
+    const Real x = l.storm[0], z = l.storm[2];
+    std::vector<std::pair<Entity, Vec3>> near;
+    world.eachExistingConst<Transform>([&](Entity target, const Transform& tr) {
+        if (fxAbs(tr.pos.x - x) > reach || fxAbs(tr.pos.z - z) > reach) return;
+        if (!world.tryGetConst<StormEvent>(target)) near.push_back({target, tr.pos});
+    });
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first.packed() < b.first.packed(); });
+    std::vector<Vec3> places;
+    for (const auto& n : near) places.push_back(n.second);
+    std::vector<Real> amounts(near.size());
+    Rules::harm(l, heat, places, amounts);
+    std::uint32_t many = 0;
+    for (std::size_t i = 0; i < near.size(); ++i)
+        if (amounts[i] > Real{}) { hooks.damage(hooks.user, near[i].first, amounts[i], e); ++many; }
+    return many;
+}
+
+// Debris already in the air, in the wind of the last tick.
+inline void flyDebris(const World& world, const Fields& fields, TornadoDebrisField& field, Real dt) {
+    auto& list = field.pieces;
+    if (list.empty()) return;
+    std::vector<Vec3> places;
+    for (const auto& p : list) places.push_back(p.airborne ? p.position : p.position + Vec3{Real{}, Real::fromInt(1), Real{}});
+    const auto winds = windsAt(world, fields.wind, places);
+    Rules::fly(numbersOf(list), wordsOf(list), winds, pullsAt(fields.gravity, places), dt);
+    std::vector<Real> ground;
+    for (const auto& p : list) ground.push_back(groundAt(world, p.position, Real{}));
+    list.resize(Rules::settle(numbersOf(list), wordsOf(list), winds, ground));
+}
+
+// Embers of fire whirls: carried, burn out in the air, ignite fuel where they
+// land (chance from the owner's TornadoNature, own RNG).
+inline std::uint32_t flyEmbers(World& world, const TornadoHooks& hooks, const Fields& fields, TornadoEmberField& field, Real dt) {
+    auto& list = field.embers;
+    if (list.empty()) return 0;
+    std::vector<Vec3> places;
+    for (const auto& p : list) places.push_back(p.position);
+    Rules::flyEmbers(numbersOf(list), windsAt(world, fields.wind, places), pullsAt(fields.gravity, places), dt);
+    std::vector<Real> ground;
+    std::uint32_t lit = 0;
+    for (const auto& p : list) {
+        ground.push_back(groundAt(world, p.position, Real{}));
+        if (p.position.y > ground.back()) continue;
+        auto* owner = world.tryGet<TornadoNature>(p.owner);
+        const Entity cell = cellAtPosition(world, p.position);
+        auto* hz = cell != kNullEntity ? world.tryGet<HazardCell>(cell) : nullptr;
+        if (!owner || !hz || !world.resourceConst<DisasterState>()) continue;
+        Lists l;
+        l.nature = numbersIn<25>(*owner);
+        l.natureDice = {&owner->rng, 1};
+        lit += Rules::catches(l, numbersIn<4>(*hz).first<4>(), waterDepthAt(world, hooks, p.position));
     }
+    field.ignitions += lit;
+    list.resize(Rules::glow(numbersOf(list), wordsOf(list), ground));
+    return lit;
+}
+
+// Opt-in host objects in the wind. Returns how many fly.
+inline std::uint32_t carryObjects(World& world, Real dt) {
+    std::vector<Entity> all;
+    world.eachExistingConst<NatureCarriable>([&](Entity e, const NatureCarriable& c) {
+        if (c.enabled && world.tryGetConst<Transform>(e)) all.push_back(e);
+    });
+    if (all.empty()) return 0;
+    std::sort(all.begin(), all.end(), [](Entity a, Entity b) { return a.packed() < b.packed(); });
+    std::vector<Real> things;
+    std::vector<std::uint32_t> words;
+    std::vector<Vec3> places, above;
+    for (const Entity e : all) {
+        auto c = *world.tryGetConst<NatureCarriable>(e);
+        const auto numbers = numbersIn<8>(c);
+        things.insert(things.end(), numbers.begin(), numbers.end());
+        words.insert(words.end(), {c.airborneTicks, c.airborne ? 1u : 0u});
+        places.push_back(world.tryGetConst<Transform>(e)->pos);
+        above.push_back(places.back() + Vec3{Real{}, Real::fromInt(1), Real{}});
+    }
+    const Fields fields = fieldsOf(world);
+    Rules::lift(things, words, places, windsAt(world, fields.wind, above));
+    // What rests drops out of the lists.
+    std::size_t many = 0;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        if (!words[2 * i + 1]) continue;
+        all[many] = all[i];
+        places[many] = places[i];
+        std::copy_n(things.begin() + std::ptrdiff_t(8 * i), 8, things.begin() + std::ptrdiff_t(8 * many));
+        std::copy_n(words.begin() + std::ptrdiff_t(2 * i), 2, words.begin() + std::ptrdiff_t(2 * many));
+        ++many;
+    }
+    if (many == 0) return 0;
+    all.resize(many); places.resize(many); things.resize(8 * many); words.resize(2 * many);
+    const auto winds = windsAt(world, fields.wind, places);
+    const auto pulls = pullsAt(fields.gravity, places);
+    Rules::carry(things, places, winds, pulls, dt);
+    std::vector<Real> ground;
+    for (std::size_t i = 0; i < many; ++i) ground.push_back(groundAt(world, places[i], things[8 * i + 7]));
+    const auto flying = Rules::drop(things, words, places, ground);
+    for (std::size_t i = 0; i < many; ++i) {
+        auto& c = *world.tryGet<NatureCarriable>(all[i]);
+        std::copy_n(things.begin() + std::ptrdiff_t(8 * i), 8, numbersIn<8>(c).begin());
+        c.airborneTicks = words[2 * i];
+        c.airborne = words[2 * i + 1] != 0;
+        world.tryGet<Transform>(all[i])->pos = places[i];
+    }
+    return flying;
 }
 } // namespace tornado_detail
 
@@ -577,235 +486,75 @@ inline TornadoTickStats advanceTornadoes(World& world, const TornadoHooks& hooks
     std::sort(tornadoes.begin(), tornadoes.end(),
               [](Entity a, Entity b) { return a.packed() < b.packed(); });
 
-    // 1) Debris already in the air (last tick's wind field).
-    auto* field = world.resource<TornadoDebrisField>();
-    std::vector<std::pair<Entity, std::uint32_t>> alive; // owner -> count
-    if (field) {
-        std::vector<TornadoDebrisPiece> kept;
-        kept.reserve(field->pieces.size());
-        for (auto p : field->pieces) {
-            ++p.ageTicks;
-            if (p.airborne) {
-                carryStep(world, p.position, p.velocity, p.massKg, p.areaSqMeters,
-                          Real::fromInt(1), dt);
-                const Real ground = groundAt(world, p.position, Real{});
-                if (p.position.y <= ground) {
-                    p.position.y = ground;
-                    p.velocity = {};
-                    p.airborne = false;
-                }
-            } else {
-                // Resting pieces can be picked up again by strong updraft.
-                const Vec3 w = windWithStormsAt(world, p.position + Vec3{Real{}, Real::fromInt(1), Real{}});
-                if (w.y > Real::fromInt(6)) { p.airborne = true; p.restTicks = 0; }
-                else ++p.restTicks;
-            }
-            if (p.ageTicks >= p.lifeTicks || p.restTicks > 60) continue;
-            auto it = std::find_if(alive.begin(), alive.end(),
-                                   [&](const auto& a) { return a.first == p.owner; });
-            if (it == alive.end()) alive.push_back({p.owner, 1}); else ++it->second;
-            kept.push_back(p);
-        }
-        field->pieces = std::move(kept);
-    }
-
-    // 1b) Embers of fire whirls: carried, burn out in the air, ignite fuel
-    // where they land (chance from the owner's TornadoNature, own RNG).
-    std::vector<std::pair<Entity, std::uint32_t>> embersAlive;
-    if (auto* embers = world.resource<TornadoEmberField>(); embers && !embers->embers.empty()) {
-        std::vector<TornadoEmber> kept;
-        kept.reserve(embers->embers.size());
-        for (auto p : embers->embers) {
-            ++p.ageTicks;
-            carryStep(world, p.position, p.velocity, Real::fromRatio(1, 20), Real::fromRatio(1, 100),
-                      Real::fromInt(1), dt);
-            const Real ground = groundAt(world, p.position, Real{});
-            if (p.position.y <= ground) {
-                auto* owner = world.tryGet<TornadoNature>(p.owner);
-                const Entity cell = cellAtPosition(world, p.position);
-                auto* hz = cell != kNullEntity ? world.tryGet<HazardCell>(cell) : nullptr;
-                if (owner && hz && hz->fuel > Real{} && hz->fire < Real::fromRatio(1, 2) &&
-                    waterDepthAt(world, hooks, p.position) < owner->waterThresholdMeters &&
-                    world.resourceConst<DisasterState>() && unit(owner->rng) < owner->emberIgnite) {
-                    hz->fire = Real::fromRatio(1, 2);
-                    ++embers->ignitions;
-                    ++stats.ignitions;
-                }
-                continue;   // landed: gone
-            }
-            if (p.ageTicks >= p.lifeTicks) continue;   // burned out in the air
-            auto it = std::find_if(embersAlive.begin(), embersAlive.end(),
-                                   [&](const auto& a) { return a.first == p.owner; });
-            if (it == embersAlive.end()) embersAlive.push_back({p.owner, 1}); else ++it->second;
-            kept.push_back(p);
-        }
-        embers->embers = std::move(kept);
+    // 1) What is already in the air (last tick's wind field).
+    {
+        auto* debris = world.resource<TornadoDebrisField>();
+        auto* embers = world.resource<TornadoEmberField>();
+        const bool any = (debris && !debris->pieces.empty()) || (embers && !embers->embers.empty());
+        const Fields before = any ? fieldsOf(world) : Fields{};
+        if (debris) flyDebris(world, before, *debris, dt);
+        if (embers) stats.ignitions += flyEmbers(world, hooks, before, *embers, dt);
     }
 
     // 2) Each tornado: life envelope, effects at the current centre, move.
-    std::vector<std::pair<Entity, Real>> hits;
     for (const Entity e : tornadoes) {
-        auto* storm = world.tryGet<StormEvent>(e);
-        auto* track = world.tryGet<TornadoTrack>(e);
-        if (!storm || !track) continue;
-        Real intensity = tornadoEnvelope(*storm, *track, now);
-        auto* nature = world.tryGet<TornadoNature>(e);
-        if (nature) {
-            if (nature->dissipated) intensity = Real{};
-            else if (intensity > Real{}) {
-                const bool wet = vortexOverWater(world, hooks, *storm, *nature);
-                const Real env = intensity;
-                intensity = env * natureSurface(*nature, wet);
-                nature->spray = wet ? fxClamp(env * nature->vigor, Real{}, Real::fromInt(1)) : Real{};
-                if (nature->dissipated) { intensity = Real{}; storm->enabled = false; }
-            }
-            if (intensity <= Real{}) nature->spray = Real{};
+        StormEvent* storm = nullptr;
+        TornadoTrack* track = nullptr;
+        TornadoNature* nature = nullptr;
+        Lists lists;
+        // Callbacks and new resources may change pools: fetch our components again after them.
+        const auto fetch = [&] {
+            storm = world.tryGet<StormEvent>(e);
+            track = world.tryGet<TornadoTrack>(e);
+            nature = world.tryGet<TornadoNature>(e);
+            if (storm && track) lists = listsOf(*storm, *track, nature);
+            return storm && track;
+        };
+        if (!fetch()) continue;
+        const Real envelope = tornadoEnvelope(*storm, *track, now);
+        const bool gone = nature && nature->dissipated;
+        std::array<Real, 5> depths{};
+        if (nature && !gone && envelope > Real{}) {
+            std::array<Vec3, 5> places;
+            Rules::probes(lists, places);
+            for (std::size_t i = 0; i < places.size(); ++i) depths[i] = waterDepthAt(world, hooks, places[i]);
         }
-        track->intensity = intensity;
-        storm->tangentialWind = track->baseTangential * intensity;
-        storm->updraft = track->baseUpdraft * intensity;
-        storm->radialInflow = track->baseInflow * intensity;
-        if (intensity <= Real{}) {
-            track->lastMove = {};
-            if (nature) (void)natureFire(world, *storm, *track, *nature, Real{});   // heat decays
+        Rules::blow(lists, depths, envelope);
+        if (nature && nature->dissipated && !gone) storm->enabled = false;
+        if (track->intensity <= Real{}) {
+            if (nature) (void)burn(world, lists, *track, nature);   // heat decays
             continue;
         }
         ++stats.active;
 
+        stats.ignitions += burn(world, lists, *track, nature);
         if (nature) {
-            stats.ignitions += natureFire(world, *storm, *track, *nature, intensity);
-            stats.scoured += natureScour(world, *storm, *nature, intensity);
-            std::uint32_t mine = 0;
-            for (const auto& a : embersAlive) if (a.first == e) mine = a.second;
-            spawnEmbers(world, e, *storm, *nature, intensity, mine);
-        } else {
-            fireEffects(world, *storm, *track, intensity);
+            stats.scoured += scourGround(world, lists, *nature);
+            spawnEmbers(world, e, lists, *storm, *nature);
         }
-
-        // Debris torn up inside the core.
         if (track->maxDebris > 0 && track->debrisPerTick > Real{}) {
-            if (!field) {
+            if (!world.resourceConst<TornadoDebrisField>()) {
                 world.setResource<TornadoDebrisField>(TornadoDebrisField{});
-                field = world.resource<TornadoDebrisField>();
-                storm = world.tryGet<StormEvent>(e);
-                track = world.tryGet<TornadoTrack>(e);
+                fetch();
             }
-            track->debrisAccumulator = fxMin(track->debrisAccumulator +
-                track->debrisPerTick * intensity, Real::fromInt(64));
-            std::uint32_t count = 0;
-            for (const auto& a : alive) if (a.first == e) count = a.second;
-            while (track->debrisAccumulator >= Real::fromInt(1) && count < track->maxDebris &&
-                   field->pieces.size() < 4096) {
-                track->debrisAccumulator -= Real::fromInt(1);
-                TornadoDebrisPiece p;
-                p.id = field->nextId++;
-                if (field->nextId == 0) field->nextId = 1;
-                p.owner = e;
-                const Real angle = unit(track->rng);
-                const Real r = storm->eyeRadiusMeters * (Real::fromRatio(1, 4) +
-                                unit(track->rng) * Real::fromRatio(3, 4));
-                p.position = storm->center;
-                p.position.x = p.position.x + fxCosTurns(angle) * r;
-                p.position.z = p.position.z + fxSinTurns(angle) * r;
-                p.position.y = groundAt(world, p.position, storm->center.y) + Real::fromRatio(1, 2);
-                const Real scale = Real::fromRatio(1, 2) + unit(track->rng);
-                p.massKg = track->debrisMassKg * scale;
-                p.areaSqMeters = track->debrisAreaSqMeters;
-                p.lifeTicks = track->debrisLifeTicks;
-                p.velocity = windWithStormsAt(world, p.position) * Real::fromRatio(1, 2);
-                p.velocity.y = p.velocity.y + Real::fromInt(3);
-                field->pieces.push_back(p);
-                ++count;
-            }
+            tearUp(world, e, lists, *storm, *track, *world.resource<TornadoDebrisField>());
         }
-
-        // Damage to host entities near the core.
         if (hooks.damage && track->damagePerTick > Real{}) {
-            const Real core = storm->eyeRadiusMeters;
-            const Real reach = track->damageRadiusMeters > Real{} ?
-                fxMax(track->damageRadiusMeters, core) : core * 2;
-            world.eachExistingConst<Transform>([&](Entity target, const Transform& tr) {
-                if (fxAbs(tr.pos.x - storm->center.x) > reach ||
-                    fxAbs(tr.pos.z - storm->center.z) > reach) return;
-                if (world.tryGetConst<StormEvent>(target)) return;
-                const Real w = falloff(horizontalDistance(tr.pos, storm->center), core, reach);
-                const Real amount = track->damagePerTick * intensity * w;
-                if (amount > Real{}) hits.push_back({target, amount});
-            });
-            std::sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) {
-                return a.first.packed() < b.first.packed();
-            });
-            for (const auto& [target, amount] : hits) hooks.damage(hooks.user, target, amount, e);
-            stats.damaged += std::uint32_t(hits.size());
-            hits.clear();
-            // The callback may have changed pools: re-fetch our components.
-            storm = world.tryGet<StormEvent>(e);
-            track = world.tryGet<TornadoTrack>(e);
-            if (!storm || !track) continue;
+            stats.damaged += harm(world, hooks, e, lists, false);
+            if (!fetch()) continue;
         }
-
         // Heat of a fire whirl: burns host entities within the outer ring.
-        nature = world.tryGet<TornadoNature>(e);
-        if (hooks.damage && nature && nature->heatDamagePerTick > Real{} &&
-            nature->fireness > Real::fromRatio(1, 50)) {
-            const Real core = storm->eyeRadiusMeters, reach = storm->outerRadiusMeters;
-            const Real scale = nature->heatDamagePerTick * nature->fireness * intensity;
-            world.eachExistingConst<Transform>([&](Entity target, const Transform& tr) {
-                if (fxAbs(tr.pos.x - storm->center.x) > reach ||
-                    fxAbs(tr.pos.z - storm->center.z) > reach) return;
-                if (world.tryGetConst<StormEvent>(target)) return;
-                const Real amount = scale * falloff(horizontalDistance(tr.pos, storm->center), core, reach);
-                if (amount > Real{}) hits.push_back({target, amount});
-            });
-            std::sort(hits.begin(), hits.end(), [](const auto& a, const auto& b) {
-                return a.first.packed() < b.first.packed();
-            });
-            for (const auto& [target, amount] : hits) hooks.damage(hooks.user, target, amount, e);
-            stats.damaged += std::uint32_t(hits.size());
-            hits.clear();
-            storm = world.tryGet<StormEvent>(e);
-            track = world.tryGet<TornadoTrack>(e);
-            if (!storm || !track) continue;
+        if (hooks.damage && nature && nature->heatDamagePerTick > Real{} && nature->fireness > Real::fromRatio(1, 50)) {
+            stats.damaged += harm(world, hooks, e, lists, true);
+            if (!fetch()) continue;
         }
-
-        moveTornado(world, *storm, *track);
+        // Drift mode: advanceStormTracks already applied StormEvent::driftPerTick.
+        Rules::move(lists, std::int32_t(track->mode), track->loop, track->nextWaypoint, track->waypoints, gridOf(*world.resourceConst<State>()));
     }
 
     // 3) Opt-in host objects carried by the (now updated) wind.
-    std::vector<Entity> carriables;
-    world.eachExistingConst<NatureCarriable>([&](Entity e, const NatureCarriable& c) {
-        if (c.enabled && world.tryGetConst<Transform>(e)) carriables.push_back(e);
-    });
-    std::sort(carriables.begin(), carriables.end(),
-              [](Entity a, Entity b) { return a.packed() < b.packed(); });
-    for (const Entity e : carriables) {
-        auto* c = world.tryGet<NatureCarriable>(e);
-        auto* tr = world.tryGet<Transform>(e);
-        if (!c || !tr) continue;
-        if (!c->airborne) {
-            const Vec3 w = windWithStormsAt(world, tr->pos + Vec3{Real{}, Real::fromInt(1), Real{}});
-            const Real hx = fxAbs(w.x), hz = fxAbs(w.z);
-            if (hx < c->liftWindSpeed && hz < c->liftWindSpeed &&
-                fxSqrt(w.x * w.x + w.z * w.z) < c->liftWindSpeed) continue;
-            c->airborne = true;
-            c->groundY = tr->pos.y;
-            c->airborneTicks = 0;
-            c->velocity = {Real{}, Real::fromInt(2), Real{}};
-        }
-        Vec3 p = tr->pos;
-        carryStep(world, p, c->velocity, c->massKg, c->areaSqMeters, c->dragCoefficient, dt);
-        ++c->airborneTicks;
-        const Real ground = fxMax(groundAt(world, p, c->groundY), c->groundY);
-        if (p.y <= ground || c->airborneTicks > 2400) {
-            p.y = ground;
-            c->velocity = {};
-            c->airborne = false;
-        } else {
-            ++stats.carried;
-        }
-        tr->pos = p;
-    }
-    if (field) stats.debris = std::uint32_t(field->pieces.size());
+    stats.carried = carryObjects(world, dt);
+    if (const auto* debris = world.resourceConst<TornadoDebrisField>()) stats.debris = std::uint32_t(debris->pieces.size());
     if (const auto* embers = world.resourceConst<TornadoEmberField>())
         stats.embers = std::uint32_t(embers->embers.size());
     return stats;

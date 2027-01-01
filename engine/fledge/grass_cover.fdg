@@ -1,0 +1,166 @@
+// Grass on ground that changes (engine/world/TerraWeaveGrassCover.h, TerraWeaveShoreRecovery.h): digging and floods thin it out, and where it is
+// light and damp enough it comes back from its seeds. Only whole patches are known, never a blade.
+//
+// GPU-TWIN: exempt. At most 4096 patches, when the ground was changed or once in some hundred ticks.
+use plant_soil
+use squares
+
+const SQUARE: long = 6400 // cm, no patch is larger
+const CROWDED = 64 // patches of a square
+
+fn _by_square(areas: [plant_soil.GrassArea]) -> squares.Squares {
+	let s = squares.squares(SQUARE, len(areas))
+	for i in 0..len(areas) { squares.put(s, areas[i].x0, areas[i].z0, areas[i].x1-1, areas[i].z1-1, i) }
+	return s
+}
+
+// Whether some square has more patches than allowed.
+fn crowded(areas: [plant_soil.GrassArea]) -> bool {
+	let s = _by_square(areas)
+	return any(range(0, len(s.square)), i => squares.count(s, s.square[i], CROWDED+1)>CROWDED)
+}
+
+// A corner of the grid of the ground that was moved.
+value struct EarthEdit {
+	x, z: long // in steps of the grid
+	before, after: int // cm
+}
+
+// What each patch is covered with after the ground was changed. 50 cm of change take all grass of a cell of the grid, `side` cm wide. Empty: a
+// corner is there twice or out of the world.
+fn dig(areas: [plant_soil.GrassArea], edits: [EarthEdit], side: int) -> [int] {
+	if _twice(edits) { return [] }
+	let s = _by_square(areas)
+	let harm = array(len(areas), long(0))
+	let seen = array(len(areas), -1)
+	for i in 0..len(edits) {
+		let e = edits[i]
+		let x = e.x*side
+		let z = e.z*side
+		if x<-plant_soil.FIELD||z<-plant_soil.FIELD||x+side>plant_soil.FIELD||z+side>plant_soil.FIELD { return [] }
+		let force = min(1000, abs(long(e.after)-e.before)*20)
+		if force>0 { _harm(areas, s, x, z, side, force, harm, seen, i) }
+	}
+	let out: [int] = []
+	for i in 0..len(areas) {
+		let a = areas[i]
+		let all = (a.x1-a.x0)*(a.z1-a.z0)
+		push(out, int(long(a.covered)*(1000-min(1000, (harm[i]+all/2)/all))/1000))
+	}
+	return out
+}
+
+fn _twice(edits: [EarthEdit]) -> bool {
+	let order = range(0, len(edits))
+	sort_by(order, (a, b) => edits[a].x<edits[b].x||edits[a].x==edits[b].x&&edits[a].z<edits[b].z)
+	for i in 1..len(order) {
+		let a = edits[order[i-1]]
+		let b = edits[order[i]]
+		if a.x==b.x&&a.z==b.z { return true }
+	}
+	return false
+}
+
+// A patch that lies in several squares is met once for each edit: `seen` has the last one.
+fn _harm(areas: [plant_soil.GrassArea], s: squares.Squares, x, z: long, side: int, force: long, harm: [long], seen: [int], edit: int) {
+	let across = int((side-1)/SQUARE)+2
+	for dz in 0..across {
+		for dx in 0..across {
+			var at = squares.first(s, squares.beside(s, x, z, dx, dz))
+			while at>=0 {
+				let i = s.item[at]
+				at = squares.after(s, at)
+				if seen[i]==edit { continue }
+				seen[i] = edit
+				let a = areas[i]
+				let wide = min(x+side, a.x1)-max(x, a.x0)
+				let long_ = min(z+side, a.z1)-max(z, a.z0)
+				if wide>0&&long_>0 { harm[i] += wide*long_*force }
+			}
+		}
+	}
+}
+
+// The most that a patch keeps of the soil at each place x, z of `places`, of 1000.
+fn shields(areas: [plant_soil.GrassArea], keeps: [int], places: [long]) -> [int] {
+	let s = _by_square(areas)
+	return map(range(0, len(places)/2), i => _shield(areas, keeps, s, places[2*i], places[2*i+1]))
+}
+
+fn _shield(areas: [plant_soil.GrassArea], keeps: [int], s: squares.Squares, x, z: long) -> int {
+	var most = 0
+	var at = squares.first(s, squares.at(s, x, z))
+	while at>=0 {
+		let i = s.item[at]
+		let a = areas[i]
+		if x>=a.x0&&x<a.x1&&z>=a.z0&&z<a.z1 { most = max(most, keeps[i]) }
+		at = squares.after(s, at)
+	}
+	return most
+}
+
+// What is remembered of a patch at a shore. The order of fields is that of ShoreRecoveryPatchState.
+value struct ShorePatch {
+	key: u64
+	wet, dry: u64 // ticks
+	seeds: u32
+	keeps: u32 // how much the grass holds the soil
+}
+
+value struct ShoreRules {
+	drowns, regrows: int // of 1000 in one period
+	seeds, holds, loses: int // of seeds, of soil that is held, gained and lost in one period
+	wet: int // from this much water on a patch is flooded
+	least: int // of light, water and food for growth
+}
+
+value struct ShoreAir {
+	flood, water, light, food: int
+}
+
+// `periods` of `ticks` in all pass over patches that are `covered` of 1000, each in its own weather. False: there is no such weather.
+fn recover(state: [ShorePatch], covered: [int], air: [ShoreAir], r: ShoreRules, periods: int, ticks: u64) -> bool {
+	for i in 0..len(state) {
+		covered[i] = _recover(state, i, covered[i], air[i], r, periods, ticks)
+		if covered[i]<0 { return false }
+	}
+	return true
+}
+
+fn _recover(state: [ShorePatch], i, covered: int, air: ShoreAir, r: ShoreRules, periods: int, ticks: u64) -> int {
+	let share: fn(int) -> bool = v => v>=0&&v<=1000
+	if !share(air.flood)||!share(air.water)||!share(air.light)||!share(air.food) { return -1 }
+	if air.flood>=r.wet&&air.flood>0 {
+		let lost = int(min(1000, long(r.drowns)*periods*air.flood/1000))
+		state[i].wet += ticks
+		state[i].seeds = int(state[i].seeds)*(1000-min(500, lost/2))/1000
+		state[i].keeps = int(state[i].keeps)*(1000-min(1000, r.loses*periods))/1000
+		return covered*(1000-lost)/1000
+	}
+	state[i].dry += ticks
+	let good = min(air.water, min(air.light, air.food))
+	if good<r.least||state[i].seeds==0 { return covered }
+	let grows = min(1000, long(r.regrows)*periods*good/1000)
+	let gain = long(1000-covered)*grows*state[i].seeds/1000000
+	let now = covered+int(min(long(1000-covered), max(gain, 1)))
+	state[i].seeds = min(1000, int(state[i].seeds)+r.seeds*periods*good/1000)
+	state[i].keeps = min(1000, int(state[i].keeps)+r.holds*periods*now/1000)
+	return now
+}
+
+test "digging takes grass where it is" {
+	let a = plant_soil.GrassArea { x0: 0, z0: 0, x1: 1000, z1: 1000, blades: 100, covered: 1000 }
+	let e = EarthEdit { x: 0, z: 0, before: 0, after: -100 }
+	assert dig([a], [e], 500)[0]==750&&len(dig([a], [e, e], 500))==0&&!crowded([a])
+	assert shields([a], [300], [10, 10, 1000, 10])[0]==300&&shields([a], [300], [1000, 10])[0]==0
+}
+
+test "grass drowns and comes back" {
+	let s = [ShorePatch { key: 1, wet: 0, dry: 0, seeds: 750, keeps: 500 }]
+	let r = ShoreRules { drowns: 80, regrows: 90, seeds: 12, holds: 8, loses: 50, wet: 250, least: 180 }
+	let covered = [1000]
+	assert recover(s, covered, [ShoreAir { flood: 1000, water: 1000, light: 1000, food: 1000 }], r, 5, 3000)
+	assert covered[0]==600&&s[0].wet==3000&&s[0].seeds==600
+	assert recover(s, covered, [ShoreAir { flood: 0, water: 1000, light: 1000, food: 1000 }], r, 5, 3000)&&covered[0]>600
+	assert !recover(s, covered, [ShoreAir { flood: 0, water: 1001, light: 1000, food: 1000 }], r, 5, 3000)
+}

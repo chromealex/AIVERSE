@@ -94,7 +94,7 @@ See `docs/handoffs/world-processes-stage30-evolve-area-handle-cycling-2026-11-23
 
 ## Stage 31: bidirectional EVOLVE rectangle authoring
 
-`StudioWorldProcessesEditing.h` exposes four symmetric EvolveArea edges:
+`process_drag.fdg` exposes four symmetric EvolveArea edges:
 `AreaWidth`, `AreaWidthNegative`, `AreaDepth`, `AreaDepthNegative`.
 All four write the existing typed `halfWidthCm`/`halfDepthCm` fields
 through `studio.worldProcessAreaSet` on mouse release; they never change

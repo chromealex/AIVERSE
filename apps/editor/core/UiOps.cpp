@@ -1,14 +1,8 @@
-// Agent operations for a game's own screens (meta menus: home, levels, shop, profile, settings, popups):
-// ui/screens/<name>.rml documents driven by Lua (engine/assets/ui/lib/meta.lua, docs/ui-scripting.md).
-//   ui_api            the reference an agent needs before writing screens
-//   ui_screen_list    screens, screens.json, profile / shop data of the open game
-//   ui_screen_create  a screen from a template (engine/ui/templates) + the data files it needs
-//   ui_screen_delete  removes a screen
-//   ui_screens_config start screen, screen after a match, popups (ui/screens.json)
-//   ui_validate       Lua syntax, screen links, missing translations, JSON files
-//   ui_preview        renders one screen (or the game's start) in the real client on a device size -> PNG
-// Everything stays inside the open game's folder; engine files are only read.
+// Agent operations for a game's own screens that need the engine: sprites, deformations, and ui_preview, which draws one screen (or the
+// start of the game) in the real client. The operations on files are in apps/editor/fledge/ui_ops.fdg.
+#include "apps/editor/fledge/Names.h"
 #include "UiOps.h"
+#include "FledgeOps.h"
 #include "engine/render/SpriteDeformation.h"
 #include "engine/view/game/DeformationProjection.h"
 #include "tools/art2d/UiSprites.h"
@@ -28,8 +22,6 @@ extern "C" {
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <regex>
-#include <set>
 #include <sstream>
 #include <stdexcept>
 
@@ -41,110 +33,13 @@ namespace {
 
 Json str(const std::string& s) { return Json::string(s); }
 
-std::string readText(const fs::path& p) {
-    std::ifstream f(p, std::ios::binary);
-    if (!f) return {};
-    std::stringstream ss; ss << f.rdbuf();
-    return ss.str();
-}
-
-void writeText(const fs::path& p, const std::string& text) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-    f << text;
-    if (!f) throw std::runtime_error("cannot write " + p.string());
-}
-
 const fs::path& requireGame(const Workspace& ws, fs::path& out) {
     if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)");
     out = fs::path(ws.project.dir);
     return out;
 }
 
-bool screenName(const std::string& n) {
-    if (n.empty() || n.size() > 48) return false;
-    for (char c : n) if (!(std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '-')) return false;
-    return true;
-}
-
-fs::path templatesDir(const Workspace& ws) { return fs::path(ws.engineDir) / "engine" / "ui" / "templates"; }
-
-std::vector<std::string> templateNames(const Workspace& ws) {
-    std::vector<std::string> out;
-    std::error_code ec;
-    for (auto& e : fs::directory_iterator(templatesDir(ws), ec))
-        if (e.path().extension() == ".rml") out.push_back(e.path().stem().string());
-    std::sort(out.begin(), out.end());
-    return out;
-}
-
-Json loadJsonOr(const fs::path& p, Json def) {
-    if (!fs::exists(p)) return def;
-    try { return Json::parse(readText(p)); } catch (const std::exception&) { return def; }
-}
-
-// Data files a template relies on; written only when the game has none yet.
-const char* kProfileDefaults = R"({
-  "name": "Player",
-  "level": 1,
-  "xp": 0,
-  "gold": 100,
-  "gems": 5,
-  "stats": {"matches": 0, "wins": 0},
-  "stars": {}
-}
-)";
-const char* kShopDefaults = R"({
-  "items": [
-    {"id": "gold_pack", "name": "Gold pack", "description": "+300 gold", "price": {"gems": 3}, "give": {"gold": 300}},
-    {"id": "banner", "name": "Banner", "description": "A banner for your castle", "price": {"gold": 100}, "give": {"cosmetics.banner": true}, "once": true}
-  ],
-  "products": [
-    {"id": "gems_100", "name": "100 gems", "give": {"gems": 100}}
-  ],
-  "rewarded": [
-    {"id": "free_gold", "name": "Free gold", "description": "+50 gold", "give": {"gold": 50}, "cooldown": 600}
-  ]
-}
-)";
-
-// ---- validation helpers
-std::string luaSyntax(const std::string& code, const std::string& name) {
-    lua_State* L = luaL_newstate();
-    std::string err;
-    if (luaL_loadbufferx(L, code.data(), code.size(), name.c_str(), "t") != LUA_OK) err = lua_tostring(L, -1);
-    lua_close(L);
-    return err;
-}
-
-// keys of a language file (nested objects -> dotted keys), engine or game
-void collectKeys(const Json& j, const std::string& prefix, std::set<std::string>& out) {
-    if (!j.isObject()) return;
-    for (auto& [k, v] : j.members()) {
-        if (!k.empty() && k[0] == '@') continue;
-        const std::string key = prefix.empty() ? k : prefix + "." + k;
-        // plural forms {"one": .., "other": ..} are one key
-        if (v.isObject() && (v.has("other") || v.has("one"))) { out.insert(key); continue; }
-        if (v.isObject()) collectKeys(v, key, out); else out.insert(key);
-    }
-}
-
-std::set<std::string> languageKeys(const Workspace& ws, const std::string& lang) {
-    std::set<std::string> keys;
-    for (fs::path p : {fs::path(ws.engineDir) / "engine/assets/lang" / (lang + ".json"), fs::path(ws.project.dir) / "lang" / (lang + ".json")}) {
-        if (!fs::exists(p)) continue;
-        try { collectKeys(Json::parse(readText(p)), "", keys); } catch (const std::exception&) {}
-    }
-    return keys;
-}
-
-std::vector<std::string> gameLanguages(const Workspace& ws) {
-    std::vector<std::string> out;
-    for (auto& l : ws.project.manifest["languages"].items()) out.push_back(l.str());
-    if (out.empty()) out.push_back(ws.project.manifest.getStr("sourceLanguage", "en"));
-    return out;
-}
+bool screenName(const std::string& n) { return fledge::isName(fledge::NameKind::Screen, n); }
 
 } // namespace
 
@@ -196,6 +91,14 @@ std::string shellArg(const std::string& s) {
 #endif
 }
 
+std::string luaSyntax(const std::string& code, const std::string& name) {
+    lua_State* L = luaL_newstate();
+    std::string err;
+    if (luaL_loadbufferx(L, code.data(), code.size(), name.c_str(), "t") != LUA_OK) err = lua_tostring(L, -1);
+    lua_close(L);
+    return err;
+}
+
 std::string runCapture(const std::string& cmd, int& rc) {
 #if defined(_WIN32)
     FILE* pipe = shellOpen(cmd);
@@ -214,59 +117,17 @@ std::string runCapture(const std::string& cmd, int& rc) {
     return out;
 }
 
-const char* kApiSummary = R"J({
-  "files": {
-    "ui/screens/<name>.rml": "one screen (RmlUi HTML/CSS); links ../theme.rcss, ../screens.rcss, ../skin.rcss; <div class=\"root\" data-model=\"meta\"> around the content",
-    "ui/screens.json": "{\"start\": \"home\", \"afterMatch\": \"result\", \"screens\": {\"dialog\": {\"popup\": true}}}: start replaces the engine main menu",
-    "ui/profile.json": "default player profile (any JSON): currencies, level, unlocks; saved per player",
-    "ui/shop.json": "{items: [{id, name, description, icon, price: {gold: 100}, give: {gems: 10, \"skins.red\": true}, once}], products: [{id (game.json store.products), name, give}], rewarded: [{id, name, give, cooldown (s)}]}",
-    "ui/main.lua": "optional: runs once at start (globals, event handlers); require('x') loads ui/x.lua",
-    "lang/<language>.json": "texts: \"@key\" in documents (whole text node or attribute), game.tr('key', {n = 1}) in Lua"
-  },
-  "dataModel meta": {
-    "profile": "the profile table: {{profile.gold}}, {{profile.stats.wins}}",
-    "params": "parameters of the current screen (ui.open(name, params))", "screen": "current screen name",
-    "shop": "rows of shop.list(): id, kind (item|product|rewarded), name, description, icon, priceText, owned, affordable, ready",
-    "game": "{name, maps, language, touch}", "state": "free table; ui.set(key, value) adds any top-level key ({{key}})",
-    "call(fn, ...)": "data-event-click=\"call('shop.buy', it.id)\": calls a global Lua function by dotted name",
-    "open(name)": "data-event-click=\"open('shop')\"", "back()": "data-event-click=\"back()\""
-  },
-  "lua": {
-    "ui": "open(name, params), back(), replace(name, params), reset(name, params), home(), popup(name, params), closePopup(name?), current(), root(), params(name?), document(name?), isOpen(name), set(key, value), get(key), refresh(key), screen(name, {open = fn(params, doc), close = fn(doc), back = fn() -> handled}), start(name)",
-    "profile": "get(path, default), set(path, v), add(path, n), can(costs), spend(costs) -> ok, missing, give(gifts), merge(t), reset(), save(), data; paths are dotted ('stats.wins')",
-    "shop": "list(kind?), buy(id) -> ok, reason, buyReal(productId, fn(ok, state)), watch(rewardedId, fn(ok)), restore(fn), cooldown(id)",
-    "game": "tr(key, args), hasText(key), language(), languages(), setLanguage(tag), name(), maps(), start(i, {difficulty, spectate, initialVars, ruleSets, players = {[slot] = {deck, ...}}, deck}), difficulty(n?), screen(), pause(), resume(), menu(), online(), connect(address, queue?), joinBattle(ticket, {name, compatKey}), howto(open?), engineMenu(on?), notice(text), lastResult(), touch(), platform(), preview(), time(), json('ui/x.json'), decode(text), encode(v), log(...), on(event, fn), off(event, fn)",
-    "events": "screen (menu|lobby|playing|paused|over), open / close {screen}, matchEnd {won, seconds, map, mapTitle, difficulty, spectator, online}, language, purchase, profile, shop {id, ok, reason}, update (dt), back",
-    "storage": "load(name) -> table, save(name, table), erase(name) (per game, user folder)",
-    "store": "available(), provider(), products(fn(list, err)), buy(id, fn(p)), finish(token), restore(fn(list, err)) — shop.buyReal wraps them",
-    "ads": "available(), ready(fmt), preload(fmt), show('rewarded'|'interstitial', fn({shown, rewarded, error}), placement), banner(show, top), enabled(on?)",
-    "rmlui": "RmlUi Lua API: document:GetElementById(id).inner_rml = '...', element:SetClass(c, on), element.style.color, ...",
-    "sandbox": "no io / os.execute / package / debug / dofile; os.time / os.date / os.clock are there"
-  },
-  "events in documents": "onclick=\"ui.open('shop')\" (Lua; element, event, document are set); data-event-click=\"call('fn', it.id)\" inside data-for",
-  "css": "screens.rcss: .screen > .screen-header (.screen-title, button.back) + .screen-body + .screen-footer; .currencies .currency; .tabs; .cards .card (.card-title .card-text .card-icon); .list .list-row(.locked); .stats .stat (.stat-value .stat-label); .progress-bar > .progress-fill; .badge; .avatar; button.primary / .secondary / .big; .popup-bg > .popup.panel; .row .grow .center .muted .spacer. Portrait: @media (orientation: portrait). Phones: .touch on the root.",
-  "rmlui limits": "flexbox and data bindings work; no box-shadow / filter / linear-gradient: decorator: vertical-gradient(#a #b) | horizontal-gradient; images: <img src=\"../../images/x.png\"/> (asset_import); fonts: fonts/ui.ttf, fonts/title.ttf (family title)",
-  "workflow": "ui_screen_create {name, template} -> game_file_read / game_file_write ui/screens/<name>.rml -> ui_validate -> ui_preview {screen, device} (look at it) -> repeat"
-})J";
-
 } // namespace
 
-void registerUiOps(Workspace& ws) {
-    ws.registerOp({"ui_api",
-        "Reference for building the game's own screens (meta menus: home, levels, shop, profile, settings, rewards, "
-        "popups): files, the Lua API (ui / profile / shop / game / store / ads), the data model \"meta\" bound in "
-        "documents, CSS classes of screens.rcss, events and templates. Read it before ui_screen_create / game_file_write.",
-        Json::parse(R"({"properties": {"full": {"type": "boolean", "description": "also return docs/ui-scripting.md"}}})"),
-        [&ws](const Json& p) {
-            Json r = Json::parse(kApiSummary);
-            Json t = Json::array();
-            for (auto& n : templateNames(ws)) t.push(str(n));
-            r.set("templates", t);
-            if (p.getBool("full")) r.set("doc", str(readText(fs::path(ws.engineDir) / "docs" / "ui-scripting.md")));
-            r.set("summary", str("UI API: экраны ui/screens/*.rml + Lua (ui, profile, shop, game, store, ads)"));
-            return r;
-        }});
+std::optional<Json> uiAnswer(const std::string& what, const Json& with) {
+    if (what != "lua") return {};
+    Json out = Json::array();
+    for (const auto& piece : with.items()) out.push(str(luaSyntax(piece[size_t(1)].str(), piece[size_t(0)].str())));
+    return out;
+}
 
+void registerUiOps(Workspace& ws) {
+    registerFledgeOps(ws, "ui");
     const auto spriteSchema = Json::parse(R"({
         "type":"object","additionalProperties":false,
         "properties":{
@@ -398,213 +259,6 @@ void registerUiOps(Workspace& ws) {
             Json reply = sheet.manifest;
             reply.set("stylesheet",str("ui/sprites/"+name+"/sprites.rcss"));
             return reply;
-        }});
-
-    ws.registerOp({"ui_screen_list",
-        "The game's own screens: ui/screens/*.rml (name, title, size), ui/screens.json (start, afterMatch, popups), "
-        "whether ui/profile.json, ui/shop.json, ui/main.lua exist, and the templates ui_screen_create can use.",
-        Json::parse(R"({"properties": {}})"),
-        [&ws](const Json&) {
-            fs::path g; requireGame(ws, g);
-            Json screens = Json::array();
-            std::error_code ec;
-            std::vector<fs::path> files;
-            for (auto& e : fs::directory_iterator(g / "ui" / "screens", ec))
-                if (e.path().extension() == ".rml") files.push_back(e.path());
-            std::sort(files.begin(), files.end());
-            for (auto& f : files) {
-                const std::string text = readText(f);
-                std::smatch m;
-                Json s = Json::object();
-                s.set("name", str(f.stem().string()));
-                s.set("path", str("ui/screens/" + f.filename().string()));
-                if (std::regex_search(text, m, std::regex("<title>([^<]*)</title>"))) s.set("title", str(m[1].str()));
-                s.set("bytes", Json::number(int64_t(text.size())));
-                screens.push(s);
-            }
-            Json r = Json::object();
-            r.set("screens", screens);
-            r.set("config", loadJsonOr(g / "ui" / "screens.json", Json::object()));
-            Json data = Json::object();
-            for (const char* f : {"ui/profile.json", "ui/shop.json", "ui/main.lua"}) data.set(f, Json::fromBool(fs::exists(g / f)));
-            r.set("files", data);
-            Json t = Json::array();
-            for (auto& n : templateNames(ws)) t.push(str(n));
-            r.set("templates", t);
-            r.set("summary", str("Экранов: " + std::to_string(screens.items().size())));
-            return r;
-        }});
-
-    ws.registerOp({"ui_screen_create",
-        "Create a screen ui/screens/<name>.rml from a template (blank, home, levels, shop, profile, settings, result, "
-        "dialog — ui_api lists them). Also writes what it needs when the game has none yet: ui/screens.json (the first "
-        "screen or start:true becomes the start screen, replacing the engine main menu; template result becomes "
-        "afterMatch; popup:true or template dialog registers a popup), ui/profile.json, ui/shop.json. Then edit the "
-        "file with game_file_write and check it with ui_preview.",
-        Json::parse(R"({"properties": {"name": {"type": "string", "description": "letters, digits, _ -"},
-            "template": {"type": "string"}, "title": {"type": "string", "description": "header text or @lang.key"},
-            "start": {"type": "boolean"}, "popup": {"type": "boolean"}, "overwrite": {"type": "boolean"}}, "required": ["name"]})"),
-        [&ws](const Json& p) {
-            fs::path g; requireGame(ws, g);
-            const std::string name = p.getStr("name"), tpl = p.getStr("template", "blank");
-            if (!screenName(name)) throw std::runtime_error("screen name: letters, digits, '_' or '-' (got '" + name + "')");
-            const fs::path src = templatesDir(ws) / (tpl + ".rml");
-            if (!fs::exists(src)) throw std::runtime_error("unknown template '" + tpl + "' (ui_api lists them)");
-            const fs::path dst = g / "ui" / "screens" / (name + ".rml");
-            if (fs::exists(dst) && !p.getBool("overwrite")) throw std::runtime_error("ui/screens/" + name + ".rml exists (overwrite: true replaces it)");
-            std::string text = readText(src);
-            std::string title = p.getStr("title");
-            if (title.empty()) {
-                static const std::map<std::string, std::string> kTitles = {{"home", "@meta.play"}, {"levels", "@meta.play"}, {"shop", "@meta.shop"},
-                                                                           {"profile", "@meta.profile"}, {"settings", "@meta.settings"}};
-                auto it = kTitles.find(tpl);
-                title = it != kTitles.end() ? it->second : name;
-            }
-            for (auto [from, to] : {std::pair<std::string, std::string>{"$NAME", name}, {"$TITLE", title}})
-                for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) text.replace(at, from.size(), to);
-            writeText(dst, text);
-            Json created = Json::array();
-            created.push(str("ui/screens/" + name + ".rml"));
-
-            Json cfg = loadJsonOr(g / "ui" / "screens.json", Json::object());
-            bool cfgChanged = !fs::exists(g / "ui" / "screens.json");
-            const bool popup = p.getBool("popup", tpl == "dialog");
-            if (popup) { cfg.member("screens").member(name).set("popup", Json::fromBool(true)); cfgChanged = true; }
-            if (!popup && tpl != "result" && (p.getBool("start") || !cfg.has("start"))) { cfg.set("start", str(name)); cfgChanged = true; }
-            if (tpl == "result" && !cfg.has("afterMatch")) { cfg.set("afterMatch", str(name)); cfgChanged = true; }
-            if (cfgChanged) { writeText(g / "ui" / "screens.json", cfg.dump(2) + "\n"); created.push(str("ui/screens.json")); }
-            if (tpl != "blank" && tpl != "dialog" && !fs::exists(g / "ui" / "profile.json")) { writeText(g / "ui" / "profile.json", kProfileDefaults); created.push(str("ui/profile.json")); }
-            if (tpl == "shop" && !fs::exists(g / "ui" / "shop.json")) { writeText(g / "ui" / "shop.json", kShopDefaults); created.push(str("ui/shop.json")); }
-            ws.log("mcp", "Экран " + name + " (" + tpl + ")");
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("created", created);
-            r.set("config", cfg);
-            r.set("summary", str("Создан экран " + name + " из шаблона " + tpl));
-            return r;
-        }});
-
-    ws.registerOp({"ui_screen_delete",
-        "Delete ui/screens/<name>.rml (and its entries in ui/screens.json).",
-        Json::parse(R"({"properties": {"name": {"type": "string"}}, "required": ["name"]})"),
-        [&ws](const Json& p) {
-            fs::path g; requireGame(ws, g);
-            const std::string name = p.getStr("name");
-            if (!screenName(name)) throw std::runtime_error("bad screen name");
-            const fs::path f = g / "ui" / "screens" / (name + ".rml");
-            if (!fs::exists(f)) throw std::runtime_error("no screen '" + name + "'");
-            fs::remove(f);
-            if (fs::exists(g / "ui" / "screens.json")) {
-                Json cfg = loadJsonOr(g / "ui" / "screens.json", Json::object());
-                if (cfg.getStr("start") == name) cfg.erase("start");
-                if (cfg.getStr("afterMatch") == name) cfg.erase("afterMatch");
-                if (cfg.has("screens")) cfg.member("screens").erase(name);
-                writeText(g / "ui" / "screens.json", cfg.dump(2) + "\n");
-            }
-            Json r = Json::object();
-            r.set("ok", Json::fromBool(true));
-            r.set("summary", str("Удалён экран " + name));
-            return r;
-        }});
-
-    ws.registerOp({"ui_screens_config",
-        "Edit ui/screens.json: start (first screen; replaces the engine main menu; \"\" removes it and brings the "
-        "engine menu back), afterMatch (screen opened after every match with params.result), popup screens.",
-        Json::parse(R"({"properties": {"start": {"type": "string"}, "afterMatch": {"type": "string"},
-            "popups": {"type": "array", "items": {"type": "string"}}}})"),
-        [&ws](const Json& p) {
-            fs::path g; requireGame(ws, g);
-            Json cfg = loadJsonOr(g / "ui" / "screens.json", Json::object());
-            auto exists = [&](const std::string& n) { return fs::exists(g / "ui" / "screens" / (n + ".rml")); };
-            for (const char* k : {"start", "afterMatch"}) {
-                if (!p.has(k)) continue;
-                const std::string v = p.getStr(k);
-                if (v.empty()) { cfg.erase(k); continue; }
-                if (!exists(v)) throw std::runtime_error(std::string(k) + ": no screen '" + v + "'");
-                cfg.set(k, str(v));
-            }
-            if (p.has("popups")) {
-                Json& sc = cfg.member("screens");
-                for (auto& [n, v] : sc.membersMut()) if (v.isObject()) v.erase("popup");
-                for (auto& n : p["popups"].items()) {
-                    if (!exists(n.str())) throw std::runtime_error("popups: no screen '" + n.str() + "'");
-                    sc.member(n.str()).set("popup", Json::fromBool(true));
-                }
-            }
-            writeText(g / "ui" / "screens.json", cfg.dump(2) + "\n");
-            Json r = Json::object();
-            r.set("config", cfg);
-            r.set("summary", str("ui/screens.json обновлён"));
-            return r;
-        }});
-
-    ws.registerOp({"ui_validate",
-        "Check the game's screens and UI scripts: Lua syntax of ui/**/*.lua and every <script> in ui/**/*.rml, screens "
-        "named in ui.open / popup / replace / reset / start and screens.json exist, \"@key\" and game.tr('key') texts exist "
-        "in every language of the game (engine keys count), JSON data files parse. Returns issues (empty = fine).",
-        Json::parse(R"({"properties": {}})"),
-        [&ws](const Json&) {
-            fs::path g; requireGame(ws, g);
-            Json issues = Json::array();
-            auto issue = [&](const std::string& file, const std::string& text) {
-                Json i = Json::object(); i.set("file", str(file)); i.set("issue", str(text)); issues.push(i);
-            };
-            std::set<std::string> screens, usedScreens, usedKeys;
-            std::map<std::string, std::string> keyFile;
-            std::error_code ec;
-            for (auto& e : fs::directory_iterator(g / "ui" / "screens", ec))
-                if (e.path().extension() == ".rml") screens.insert(e.path().stem().string());
-            const std::regex reOpen(R"(ui\.(?:open|popup|replace|reset|start|preview)\s*\(\s*['"]([A-Za-z0-9_-]+)['"])");
-            const std::regex reDataOpen(R"(open\(\s*'([A-Za-z0-9_-]+)')");
-            const std::regex reTr(R"(game\.tr\(\s*['"]([A-Za-z0-9_.-]+)['"])");
-            const std::regex reAt(R"([>"']\s*@([A-Za-z][A-Za-z0-9_.-]*)\s*[<"'])");
-            const std::regex reScript(R"(<script>([\s\S]*?)</script>)");
-            const std::regex reEvent(R"#(\son[a-z]+="([^"]*)")#");
-            auto scan = [&](const std::string& rel, const std::string& text) {
-                for (std::sregex_iterator it(text.begin(), text.end(), reOpen), end; it != end; ++it) usedScreens.insert((*it)[1]);
-                for (std::sregex_iterator it(text.begin(), text.end(), reDataOpen), end; it != end; ++it) usedScreens.insert((*it)[1]);
-                for (auto* re : {&reTr, &reAt})
-                    for (std::sregex_iterator it(text.begin(), text.end(), *re), end; it != end; ++it) { usedKeys.insert((*it)[1]); keyFile.emplace((*it)[1], rel); }
-            };
-            std::vector<fs::path> files;
-            for (auto& e : fs::recursive_directory_iterator(g / "ui", ec)) if (e.is_regular_file()) files.push_back(e.path());
-            std::sort(files.begin(), files.end());
-            for (auto& f : files) {
-                const std::string rel = f.lexically_relative(g).generic_string(), ext = f.extension().string(), text = readText(f);
-                if (ext == ".lua") {
-                    if (auto err = luaSyntax(text, "@" + rel); !err.empty()) issue(rel, "Lua: " + err);
-                    scan(rel, text);
-                } else if (ext == ".rml") {
-                    for (std::sregex_iterator it(text.begin(), text.end(), reScript), end; it != end; ++it) {
-                        // line of the script for readable errors
-                        const int line = int(std::count(text.begin(), text.begin() + it->position(1), '\n'));
-                        if (auto err = luaSyntax(std::string(size_t(line), '\n') + (*it)[1].str(), "@" + rel); !err.empty()) issue(rel, "Lua <script>: " + err);
-                    }
-                    for (std::sregex_iterator it(text.begin(), text.end(), reEvent), end; it != end; ++it) {
-                        std::string code = (*it)[1];
-                        for (auto [a, b] : {std::pair<std::string, std::string>{"&quot;", "\""}, {"&amp;", "&"}, {"&lt;", "<"}, {"&gt;", ">"}})
-                            for (size_t at = code.find(a); at != std::string::npos; at = code.find(a, at + b.size())) code.replace(at, a.size(), b);
-                        if (auto err = luaSyntax(code, "=" + rel + " " + (*it)[0].str().substr(1, (*it)[0].str().find('=') - 1)); !err.empty()) issue(rel, "Lua event: " + err);
-                    }
-                    if (text.find("data-model=") == std::string::npos && rel.rfind("ui/screens/", 0) == 0)
-                        issue(rel, "no data-model: put <div class=\"root\" data-model=\"meta\"> around the content");
-                    scan(rel, text);
-                } else if (ext == ".json") {
-                    try { Json::parse(text); } catch (const std::exception& e) { issue(rel, std::string("JSON: ") + e.what()); }
-                }
-            }
-            Json cfg = loadJsonOr(g / "ui" / "screens.json", Json::object());
-            for (const char* k : {"start", "afterMatch"}) if (cfg.has(k)) usedScreens.insert(cfg.getStr(k));
-            for (auto& s : usedScreens) if (!screens.count(s)) issue("ui", "screen '" + s + "' is used but ui/screens/" + s + ".rml does not exist");
-            for (auto& lang : gameLanguages(ws)) {
-                const auto keys = languageKeys(ws, lang);
-                for (auto& k : usedKeys) if (!keys.count(k)) issue(keyFile[k], "text '" + k + "' is missing in lang/" + lang + ".json");
-            }
-            Json r = Json::object();
-            r.set("issues", issues);
-            r.set("screens", Json::number(int64_t(screens.size())));
-            r.set("summary", str(issues.items().empty() ? "UI: ошибок нет" : "UI: замечаний " + std::to_string(issues.items().size())));
-            return r;
         }});
 
     ws.registerOp({"ui_preview",

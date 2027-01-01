@@ -1,0 +1,289 @@
+// Endless worlds of blocks: ground, caves, ores, trees and plants of a piece of 16 blocks each way, from a seed and its place alone. What crosses a border
+// comes out of every piece that it touches from the same random numbers, so the order in which pieces are made does not matter. Whole numbers only.
+use chances
+use random
+
+const SIDE = 16
+const LAYER = 256
+const SIZE = 4096
+const ONE: long = 65536
+
+// The settings in the order of the C++ struct (engine/toolkit/voxelgen/VoxelGen.h), with those that have a sign.
+const SEED = 0
+const SEA = 1
+const BASE = 2
+const SWING = 3 // how far the ground goes up and down
+const SCALE = 4 // blocks
+const BOTTOM = 5
+const OCTAVES = 6
+const STONE = 7
+const WATER = 8
+const BEDROCK = 9
+const CAVES = 10
+const CAVE_SCALE = 11
+const CAVE_LOW = 12
+const CAVE_HIGH = 13
+const CAVE_RARE = 14 // of 65536
+const LAND_SCALE = 15
+const TREE_LOW = 16
+const TREE_HIGH = 17
+const SETTINGS = 18
+
+// A kind of land.
+const L_UP_TO = 0 // thousandths of the warmth
+const L_SURFACE = 1
+const L_FILLER = 2
+const L_SHORE = 3
+const L_DEPTH = 4
+const L_TREES = 5
+const L_LOG = 6
+const L_LEAVES = 7
+const L_PLANTS = 8
+const L_PLANT = 9
+const L_HIGHER = 10
+const LAND = 11
+
+const O_BLOCK = 0
+const O_INSTEAD = 1
+const O_LOW = 2
+const O_HIGH = 3
+const O_VEINS = 4
+const O_SIZE = 5
+const ORE = 6
+
+struct Maker { c, lands, ores: [long] }
+
+// ---- Noise in steps of 1/65536.
+fn mixed(seed, x, y, z, salt: long) -> long {
+	var h = u64(seed)^u64(salt)*0x9E3779B97F4A7C15
+	h = _mix(h, x)
+	h = _mix(h, y)
+	h = _mix(h, z)
+	return long(h>>32)
+}
+
+fn _mix(h: u64, v: long) -> u64 {
+	let a = (h^(u64(v)+0x9E3779B97F4A7C15+(h<<6)+(h>>2)))*0xBF58476D1CE4E5B9
+	return a^(a>>31)
+}
+
+fn _below(a, b: long) -> long {
+	let q = a/b
+	return a%b!=0&&(a<0)!=(b<0) ? q-1 : q
+}
+
+fn _fade(t: long) -> long = t*t/ONE*(3*ONE-2*t)/ONE
+
+fn _between(a, b, t: long) -> long = a+(b-a)*t/ONE
+
+fn _corner(seed, x, y, z, salt: long) -> long = mixed(seed, x, y, z, salt)>>16
+
+fn flat_noise(seed, x, z, scale, salt: long) -> long {
+	let cx = _below(x, scale)
+	let cz = _below(z, scale)
+	let fx = _fade((x-cx*scale)*ONE/scale)
+	let fz = _fade((z-cz*scale)*ONE/scale)
+	return _between(_between(_corner(seed, cx, 0, cz, salt), _corner(seed, cx+1, 0, cz, salt), fx), _between(_corner(seed, cx, 0, cz+1, salt), _corner(seed, cx+1, 0, cz+1, salt), fx), fz)
+}
+
+fn noise(seed, x, y, z, scale, salt: long) -> long {
+	let cx = _below(x, scale)
+	let cy = _below(y, scale)
+	let cz = _below(z, scale)
+	let fx = _fade((x-cx*scale)*ONE/scale)
+	let fy = _fade((y-cy*scale)*ONE/scale)
+	let fz = _fade((z-cz*scale)*ONE/scale)
+	return _between(_plane(seed, cx, cy, cz, fx, fz, salt), _plane(seed, cx, cy+1, cz, fx, fz, salt), fy)
+}
+
+fn _plane(seed, x, y, z, fx, fz, salt: long) -> long = _between(_between(_corner(seed, x, y, z, salt), _corner(seed, x+1, y, z, salt), fx), _between(_corner(seed, x, y, z+1, salt), _corner(seed, x+1, y, z+1, salt), fx), fz)
+
+// Several of them, each half as wide and half as strong as the one before.
+fn layers(seed, x, z, scale, octaves, salt: long) -> long {
+	var sum: long = 0
+	var total: long = 0
+	var strength = ONE
+	var wide = scale
+	for i in 0..int(octaves) {
+		if wide<1 { break }
+		sum += flat_noise(seed, x, z, wide, salt+long(i)*7919)*strength/ONE
+		total += strength
+		strength /= 2
+		wide = max(1, wide/2)
+	}
+	return total!=0 ? sum*ONE/total : 0
+}
+
+// ---- The ground.
+fn land(m: Maker, x, z: long) -> int {
+	let warmth = layers(m.c[SEED], x, z, m.c[LAND_SCALE], 2, 101)*1000/ONE
+	let count = len(m.lands)/LAND
+	for i in 0..count { if warmth<m.lands[i*LAND+L_UP_TO] { return i } }
+	return count-1
+}
+
+// The highest solid block of a column.
+fn _height(m: Maker, x, z: long, here: int) -> long {
+	let n = min(max((layers(m.c[SEED], x, z, m.c[SCALE], m.c[OCTAVES], 1)-32768)*3, -32768), 32768) // sums lie near the middle: three times as wide
+	return m.c[BASE]+m.lands[here*LAND+L_HIGHER]+n*m.c[SWING]/32768
+}
+
+fn height(m: Maker, x, z: long) -> long = _height(m, x, z, land(m, x, z))
+
+fn cave(m: Maker, x, y, z, ground: long) -> bool {
+	let c = m.c
+	if c[CAVES]==0||y<c[CAVE_LOW]||y>c[CAVE_HIGH]||y>ground-2||y<=c[BOTTOM]+1 { return false }
+	// Tunnels, where two noises are near their middle at once.
+	let limit = ((ONE-c[CAVE_RARE])&0xffffffff)/4 // as 32 bits without a sign
+	let a = abs(noise(c[SEED], x, y, z, c[CAVE_SCALE], 201)-32768)
+	return a<limit&&a+abs(noise(c[SEED], x, y*2, z, c[CAVE_SCALE], 307)-32768)<limit
+}
+
+// ---- A piece, at cx, cy, cz in pieces.
+struct Piece { cx, cy, cz: long, blocks: [u16] }
+
+fn _index(x, y, z: long) -> int = int((y&15)<<8|(z&15)<<4|(x&15))
+
+fn _inside(p: Piece, x, y, z: long) -> bool = x>>4==p.cx&&y>>4==p.cy&&z>>4==p.cz
+
+fn make(m: Maker, p: Piece) {
+	let c = m.c
+	let heights = array(LAYER, long(0))
+	let lands = array(LAYER, 0)
+	let ox = p.cx*SIDE
+	let oy = p.cy*SIDE
+	let oz = p.cz*SIDE
+	for i in 0..LAYER {
+		lands[i] = land(m, ox+i%SIDE, oz+i/SIDE)
+		heights[i] = _height(m, ox+i%SIDE, oz+i/SIDE, lands[i])
+	}
+	for i in 0..LAYER {
+		let l = lands[i]*LAND
+		let h = heights[i]
+		let filler = m.lands[l+L_FILLER]
+		let wet = h<=c[SEA]+1
+		let shore = m.lands[l+L_SHORE]
+		let under = wet&&shore!=0 ? shore : filler
+		let top = wet ? under : m.lands[l+L_SURFACE]
+		let rock = h-m.lands[l+L_DEPTH]
+		for y in 0..SIDE {
+			let wy = oy+y
+			var block: long = 0
+			if wy<=c[BOTTOM] { block = c[BEDROCK] } else if wy<=rock { block = c[STONE] } else if wy<h { block = under } else if wy==h { block = top } else if wy<=c[SEA] { block = c[WATER] }
+			if block!=0&&block!=c[WATER]&&block!=c[BEDROCK]&&cave(m, ox+i%SIDE, wy, oz+i/SIDE, h) { block = 0 }
+			p.blocks[y*LAYER+i] = int(block)
+		}
+	}
+	_ores(m, p)
+	_trees(m, p)
+	_plants(m, p, heights, lands)
+}
+
+fn _stream(seed, number: long) -> random.Pcg = random.pcg(u64(seed), u64(number))
+
+// Ores and trees that start at a negative x or z have never come out: the C++ added numbers without a sign there. Worlds that people play keep it so; without the
+// two tests for x0<0||z0<0 below they would grow there too.
+fn _ores(m: Maker, p: Piece) {
+	let six = chances.die(6)
+	for k in 0..len(m.ores)/ORE {
+		let o = m.ores[k*ORE..(k+1)*ORE]
+		for n in 0..27 {
+			let x0 = p.cx+n%3-1
+			let z0 = p.cz+n/3%3-1
+			let y0 = p.cy+n/9-1
+			if x0<0||z0<0||y0*SIDE+15<o[O_LOW]||y0*SIDE>o[O_HIGH] { continue }
+			let s = _stream(mixed(m.c[SEED], x0, y0, z0, 1000+long(k)), long(k)+1)
+			for _ in 0..int(o[O_VEINS]) {
+				var x = x0*SIDE+random.draw(s)%SIDE
+				var y = y0*SIDE+random.draw(s)%SIDE
+				var z = z0*SIDE+random.draw(s)%SIDE
+				for _ in 0..int(o[O_SIZE]) {
+					if y>=o[O_LOW]&&y<=o[O_HIGH]&&_inside(p, x, y, z) {
+						let i = _index(x, y, z)
+						if long(p.blocks[i])==o[O_INSTEAD] { p.blocks[i] = int(o[O_BLOCK]) }
+					}
+					let way = chances.drawn(s, six)
+					let step: long = way%2==0 ? 1 : -1
+					if way<2 { x += step } else if way<4 { y += step } else { z += step }
+				}
+			}
+		}
+	}
+}
+
+fn _trees(m: Maker, p: Piece) {
+	let c = m.c
+	let sizes = chances.die(c[TREE_HIGH]-c[TREE_LOW]+1)
+	for n in 0..9 {
+		let x0 = p.cx+n%3-1
+		let z0 = p.cz+n/3-1
+		if x0<0||z0<0 { continue }
+		let s = _stream(mixed(c[SEED], x0, 0, z0, 2000), 7)
+		for t in 0..32 {
+			let x = x0*SIDE+random.draw(s)%SIDE
+			let z = z0*SIDE+random.draw(s)%SIDE
+			let high = c[TREE_LOW]+chances.drawn(s, sizes)
+			let here = land(m, x, z)
+			let l = m.lands[here*LAND..(here+1)*LAND]
+			let log = l[L_LOG]
+			let leaves = l[L_LEAVES]
+			if t>=l[L_TREES]||log==0 { continue }
+			let ground = _height(m, x, z, here)
+			if ground<=c[SEA]+1||cave(m, x, ground, z, ground) { continue }
+			let top = ground+high
+			for y in top-2..top+2 {
+				let wide: long = y>=top ? 1 : 2
+				for lz in -wide..wide+1 { for lx in -wide..wide+1 { if !(wide==2&&abs(lx)==2&&abs(lz)==2)&&leaves!=0&&_inside(p, x+lx, y, z+lz) {
+					let i = _index(x+lx, y, z+lz)
+					if p.blocks[i]==0 { p.blocks[i] = int(leaves) }
+					} } }
+			}
+			for y in ground+1..top+1 { if _inside(p, x, y, z) {
+				let i = _index(x, y, z)
+				if p.blocks[i]==0||long(p.blocks[i])==leaves { p.blocks[i] = int(log) }
+				} }
+			if _inside(p, x, ground, z)&&long(p.blocks[_index(x, ground, z)])==l[L_SURFACE]&&l[L_FILLER]!=0 { p.blocks[_index(x, ground, z)] = int(l[L_FILLER]) }
+		}
+	}
+}
+
+fn _plants(m: Maker, p: Piece, heights: [long], lands: [int]) {
+	let s = _stream(mixed(m.c[SEED], p.cx, p.cy, p.cz, 3000), 11)
+	for k in 0..64 {
+		let x = random.draw(s)%SIDE
+		let z = random.draw(s)%SIDE
+		let i = int(z*SIDE+x)
+		let l = lands[i]*LAND
+		let plant = m.lands[l+L_PLANT]
+		let ground = heights[i]
+		let y = ground+1
+		if k>=m.lands[l+L_PLANTS]||plant==0||ground<=m.c[SEA]||y>>4!=p.cy||p.blocks[_index(x, y, z)]!=0 { continue }
+		if ground>>4==p.cy&&long(p.blocks[_index(x, ground, z)])!=m.lands[l+L_SURFACE] { continue }
+		if ground>>4<p.cy&&cave(m, p.cx*SIDE+x, ground, p.cz*SIDE+z, ground) { continue }
+		p.blocks[_index(x, y, z)] = int(plant)
+	}
+}
+
+// ---- What is wrong with settings; "" for nothing. Blocks are 0 to blocks-1.
+fn wrong(m: Maker, blocks: long) -> str {
+	let c = m.c
+	let lands = len(m.lands)/LAND
+	if lands==0 { return "voxelGen.biomes: at least one" }
+	if c[SCALE]<1||c[CAVE_SCALE]<1||c[LAND_SCALE]<1||c[OCTAVES]<1||c[OCTAVES]>8 { return "voxelGen: scales >= 1, octaves 1..8" }
+	if c[SWING]<0||c[TREE_LOW]<1||c[TREE_HIGH]<c[TREE_LOW]||c[TREE_HIGH]>12 { return "voxelGen: heightAmplitude >= 0, tree heights 1..12" }
+	if max(max(c[STONE], c[WATER]), c[BEDROCK])>=blocks { return "voxelGen: unknown block id" }
+	var last: long = 0
+	for i in 0..lands {
+		let l = m.lands[i*LAND..(i+1)*LAND]
+		if l[L_UP_TO]<=last&&i>0 { return $"voxelGen.biomes[{i}].upTo: increasing" }
+		last = l[L_UP_TO]
+		if any([L_SURFACE, L_FILLER, L_SHORE, L_LOG, L_LEAVES, L_PLANT], k => l[k]>=blocks) { return $"voxelGen.biomes[{i}]: unknown block" }
+		if l[L_TREES]>32||l[L_PLANTS]>256 { return $"voxelGen.biomes[{i}]: treesPerChunk <= 32, plantsPerChunk <= 256" }
+	}
+	if last<1000 { return "voxelGen.biomes: the last upTo must be 1000" }
+	for i in 0..len(m.ores)/ORE {
+		let o = m.ores[i*ORE..(i+1)*ORE]
+		if o[O_BLOCK]>=blocks||o[O_INSTEAD]>=blocks||o[O_LOW]>o[O_HIGH]||o[O_VEINS]>64||o[O_SIZE]>64 { return $"voxelGen.ores[{i}]: known blocks, minY <= maxY, veins and size <= 64" }
+	}
+	return ""
+}

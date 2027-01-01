@@ -1,0 +1,258 @@
+// The surface of a LIQUA liquid as triangles (engine/fluid/LiquaMesh.h): marching cubes on a small lattice with one shared vertex on each
+// edge of it. Only for pictures: the simulation reads nothing of it. The GPU twin is engine/compute/shaders/liqua_surface.fdg.
+use math
+
+struct Samples {
+	nx, ny, nz: int // samples, one more than cells
+	x, y, z: f32
+	step, iso: f32
+}
+
+const POINT = 8 // numbers of a particle: place, radius, speed, stretch in seconds per metre (0: a ball)
+const VERTEX = 8 // of a vertex: place, 1 if it is there, normal, nothing
+const CELL = 31 // of a cell: how many triangles, then three vertices of each
+const CASE = 11 // of a case: how many triangles, then each as three edges of 4 bits
+
+// Samples of the grid; 0: too many, or numbers that make no sense.
+fn nodes(g: Samples, particles: long) -> int {
+	if !_fits(g.nx)||!_fits(g.ny)||!_fits(g.nz)||!(g.step>=1e-5&&g.step<=1000.0)||!(g.iso>0.0&&g.iso<=65536.0) { return 0 }
+	if !_finite(g.x)||!_finite(g.y)||!_finite(g.z) { return 0 }
+	let n = g.nx*g.ny*g.nz
+	return particles<=65536&&particles*n<=1<<25 ? n : 0
+}
+
+fn _fits(n: int) -> bool = n>=2&&n<=64
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+// The low corner of an edge of a cell. Bits of a corner are x, y, z; edges 0 to 3 run along x, then y, then z.
+fn _low(edge: int) -> int {
+	let q = edge%4
+	return edge<4 ? 2*q : edge<8 ? (q&1)+4*(q>>1) : q
+}
+
+fn _edge(a, b: int) -> int {
+	let k = a&b
+	return a^b==1 ? k/2 : a^b==2 ? 4+(k&1)+2*(k>>2) : 8+k
+}
+
+// The triangles of each of the 256 ways in which the corners of a cell can be in the liquid. Every face is wound outwards. On a face with
+// two corners in and two out across, the crossings around each corner in the liquid join, so cells side by side always agree.
+fn cases() -> [u32] {
+	let sides = [0, 4, 6, 2, 1, 3, 7, 5, 0, 1, 5, 4, 2, 6, 7, 3, 0, 2, 3, 1, 4, 5, 7, 6]
+	let out: [u32] = map(range(0, 256*CASE), i => 0)
+	for code in 0..256 {
+		let next = array(12, -1)
+		for face in 0..6 {
+			for j in 0..4 {
+				let from = sides[4*face+j]
+				let to = sides[4*face+(j+1)%4]
+				if code>>from&1==1||code>>to&1==0 { continue }
+				var k = (j+1)%4
+				while code>>sides[4*face+(k+1)%4]&1==1 { k = (k+1)%4 }
+				next[_edge(from, to)] = _edge(sides[4*face+k], sides[4*face+(k+1)%4])
+			}
+		}
+		let row = CASE*code
+		for a in 0..12 {
+			if next[a]<0 { continue }
+			var b = next[a]
+			next[a] = -1
+			while b!=a {
+				let c = next[b]
+				next[b] = -1
+				if c!=a {
+					out[row] = out[row]+1
+					out[row+int(out[row])] = a|b<<4|c<<8
+				}
+				b = c
+			}
+		}
+	}
+	return out
+}
+
+// Of each sample the way out of the liquid and the density: 4 numbers. A particle is a ball that its speed stretches.
+fn _field(g: Samples, points: [f32], out: [f32]) {
+	let nx = g.nx
+	for p in 0..len(points)/POINT {
+		let at = POINT*p
+		let radius = points[at+3]
+		let drag = points[at+7]
+		let vx = points[at+4]*drag
+		let vy = points[at+5]*drag
+		let vz = points[at+6]*drag
+		let fast = vx*vx+vy*vy+vz*vz
+		let stretch: f32 = min(3.0, fast)
+		let shorter: f32 = 1.0/math.sqrt(max(1.0, fast/3.0))
+		let ax = vx*shorter
+		let ay = vy*shorter
+		let az = vz*shorter
+		let longer: f32 = 1.0+stretch
+		let root: f32 = math.sqrt(longer)
+		let per_square: f32 = 1.0/(radius*radius)
+		// no sample further away than this gets anything
+		let reach: f32 = radius*radius*longer*1.01
+		let px = points[at]
+		let py = points[at+1]
+		let pz = points[at+2]
+		for z in 0..g.nz {
+			let dz = g.z+f32(z)*g.step-pz
+			if dz*dz>reach { continue }
+			for y in 0..g.ny {
+				let dy = g.y+f32(y)*g.step-py
+				if dy*dy+dz*dz>reach { continue }
+				let row = 4*(nx*(y+g.ny*z))
+				for x in 0..nx {
+					let dx = g.x+f32(x)*g.step-px
+					let along = (ax*dx+ay*dy+az*dz)/longer
+					let gx = (dx-ax*along)*per_square
+					let gy = (dy-ay*along)*per_square
+					let gz = (dz-az*along)*per_square
+					let w: f32 = max(0.0, 1.0-(dx*gx+dy*gy+dz*gz))
+					let scale = w*w/root
+					let i = row+4*x
+					out[i] = out[i]+gx*(6.0*scale)
+					out[i+1] = out[i+1]+gy*(6.0*scale)
+					out[i+2] = out[i+2]+gz*(6.0*scale)
+					out[i+3] = out[i+3]+scale*w
+				}
+			}
+		}
+	}
+}
+
+// Fills `vertices` (three of each sample: its edges along x, y, z) and `cells` (one of each sample). Both must be zeros.
+// False, and nothing is written, if the grid or a particle makes no sense.
+fn build(g: Samples, points: [f32], table: [u32], vertices: [f32], cells: [u32]) -> bool {
+	let n = nodes(g, len(points)/POINT)
+	if n==0 { return false }
+	for p in 0..len(points)/POINT {
+		let at = POINT*p
+		let radius = points[at+3]
+		let stretch = points[at+7]
+		if !(radius>=1e-5&&radius<=1000.0&&stretch>=0.0&&stretch<=1000.0) { return false }
+		if !_finite(_square(points, at))||!(_square(points, at+4)<=1e12) { return false }
+	}
+	let field: [f32] = array(4*n, 0.0)
+	_field(g, points, field)
+	let strides = [1, g.nx, g.nx*g.ny]
+	let corner = map(range(0, 8), k => (k&1)+(k>>1&1)*strides[1]+(k>>2)*strides[2])
+	let ends = [g.nx-1, g.ny-1, g.nz-1]
+	let from = [g.x, g.y, g.z]
+	let place = [0, 0, 0]
+	let normal: [f32] = [0.0, 0.0, 0.0]
+	for i in 0..n {
+		place[0] = i%g.nx
+		place[1] = i/g.nx%g.ny
+		place[2] = i/strides[2]
+		let a = field[4*i+3]
+		var inside = true
+		for axis in 0..3 {
+			if place[axis]==ends[axis] {
+				inside = false
+				continue
+			}
+			let j = i+strides[axis]
+			let b = field[4*j+3]
+			if (a>=g.iso)==(b>=g.iso) { continue }
+			let t = (g.iso-a)/(b-a)
+			let v = VERTEX*(3*i+axis)
+			for k in 0..3 {
+				let here = from[k]+f32(place[k])*g.step
+				let there = from[k]+f32(place[k]+(k==axis ? 1 : 0))*g.step
+				vertices[v+k] = here+(there-here)*t
+				normal[k] = field[4*i+k]+(field[4*j+k]-field[4*i+k])*t
+			}
+			vertices[v+3] = 1.0
+			let size: f32 = math.sqrt(_square(normal, 0))
+			if size>1e-8 {
+				for k in 0..3 { vertices[v+4+k] = normal[k]*(1.0/size) }
+			} else { vertices[v+5] = 1.0 }
+		}
+		if !inside { continue }
+		var code = 0
+		for k in 0..8 {
+			if field[4*(i+corner[k])+3]>=g.iso { code |= 1<<k }
+		}
+		let row = CASE*code
+		let to = CELL*i
+		cells[to] = table[row]
+		for k in 0..3*int(table[row]) {
+			let edge = int(table[row+1+k/3]>>4*(k%3)&15)
+			cells[to+1+k] = 3*(i+corner[_low(edge)])+edge/4
+		}
+	}
+	return true
+}
+
+fn _square(a: [f32], at: int) -> f32 = a[at]*a[at]+a[at+1]*a[at+1]+a[at+2]*a[at+2]
+
+test "a ball is closed" {
+	let g = Samples { nx: 8, ny: 8, nz: 8, x: -1.0, y: -1.0, z: -1.0, step: 0.27, iso: 0.2 }
+	let vertices: [f32] = array(8*8*8*3*VERTEX, 0.0)
+	let cells: [u32] = map(range(0, 8*8*8*CELL), i => 0)
+	let points: [f32] = [0.0, 0.0, 0.0, 0.7, 0.0, 0.0, 0.0, 0.0]
+	assert build(g, points, cases(), vertices, cells)
+	var corners = 0
+	var used = 0
+	for i in 0..8*8*8 { corners += 3*int(cells[CELL*i]) }
+	for i in 0..8*8*8*3 { used += vertices[VERTEX*i+3]==1.0 ? 1 : 0 }
+	// a closed surface: 2 triangles to a vertex, less 4
+	assert corners/3==2*used-4
+	points[3] = 0.0
+	assert !build(g, points, cases(), vertices, cells)
+}
+
+// Which vertices the cells use, in the order in which they are met, then the corners of the triangles as places in that order. `out` gets
+// the vertices, `corners` the triangles. False: a number of a vertex or a cell makes no sense, as after a GPU that failed.
+fn used(vertices: [f32], cells: [u32], out, corners: [u32]) -> bool {
+	let many = len(vertices)/VERTEX
+	if many!=len(cells)/CELL*3 { return false }
+	for c in 0..len(cells)/CELL {
+		let n = long(cells[CELL*c])
+		if n>10 { return false }
+		for j in 1..3*int(n)+1 {
+			let v = long(cells[CELL*c+j])
+			if v>=many { return false }
+			let at = VERTEX*int(v)
+			if vertices[at+3]!=1.0||!_finite(_squared(vertices, at))||!(abs(_squared(vertices, at+4)-1.0)<1e-3) { return false }
+		}
+	}
+	let place = array(many, -1)
+	for c in 0..len(cells)/CELL {
+		for j in 1..3*int(cells[CELL*c])+1 {
+			let v = int(cells[CELL*c+j])
+			if place[v]<0 {
+				place[v] = len(out)
+				push(out, v)
+			}
+			push(corners, place[v])
+		}
+	}
+	return true
+}
+
+fn _squared(a: [f32], at: int) -> f32 = a[at]*a[at]+a[at+1]*a[at+1]+a[at+2]*a[at+2]
+
+// A grid around a box that the particles stay in: the outer samples are dry, and it does not move with them. Samples of 0: too large.
+fn around(low, high: vec3, spacing: f32) -> Samples {
+	if !(spacing>0.0)||!_finite(spacing) { return Samples { nx: 0, ny: 0, nz: 0, x: 0.0, y: 0.0, z: 0.0, step: 0.05, iso: 0.3 } }
+	let step = spacing*0.75
+	let pad = 3.5*spacing
+	return Samples {
+		nx: _across(high.x-low.x, pad, step), ny: _across(high.y-low.y, pad, step), nz: _across(high.z-low.z, pad, step), x: low.x-pad, y: low.y-pad,
+		z: low.z-pad, step, iso: 0.42
+	}
+}
+
+fn _across(extent, pad, step: f32) -> int {
+	let cells = (extent+2.0*pad)/step
+	return extent>0.0&&cells>0.0&&cells<=63.0 ? int(ceil(cells))+1 : 0
+}
+
+test "a grid around a box is wider than the box" {
+	let g = around(vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 0.0), 0.1)
+	assert g.nx==24&&g.ny==24&&g.nz==0
+	assert abs(g.x+0.35)<1e-6
+}

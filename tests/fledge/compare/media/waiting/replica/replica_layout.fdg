@@ -1,0 +1,493 @@
+// What replication sends of an object (engine/net/replica/Replica.h): the fields of its class, how many bits each takes, and the
+// numbers between a value and its bits.
+// GPU-TWIN: exempt — some fields for each object that changes, bits one after the other.
+// SIMD: exempt — the same.
+use encoding
+use math
+
+const OF_BOOL = 0
+const OF_INT = 1
+const OF_FLOAT = 2
+const OF_VEC3 = 3
+const OF_QUAT = 4
+const OF_STRING = 5
+const OF_BYTES = 6
+let KINDS = ["Bool", "Int", "Float", "Vec3", "Quat", "String", "Bytes"]
+
+const MOST_FIELDS = 63 // the owner is one more, and all of them are the bits of one number
+const MOST_TEXT = 4096
+const PATCH_HEAD = 14
+const HALF_ROOT: f32 = 0.70710677
+
+// A field as the game describes it.
+value struct ReplicaDef {
+	low: f64
+	high: f64
+	precision: f64
+	kind: int
+	bits: int
+	reliable: bool
+	smooth: bool
+	patched: bool
+}
+
+// A field as it goes out. `slot` is its place in the row of numbers of the object, `snap` its place among the fields of
+// snapshots; -1: it goes by the reliable way.
+value struct ReplicaField {
+	low: f64
+	high: f64
+	precision: f64
+	from: long  // Int: the lowest value
+	steps: u64  // the largest number that is sent; Quat: bits of one part
+	kind: int
+	parts: int
+	bits: int   // of one part
+	slot: int
+	snap: int
+	smooth: bool
+	differs: bool // may go as the difference to what the client has
+}
+
+value struct ReplicaClass {
+	reliable: u64 // bits of the fields that go by the reliable way
+	first: int    // of its fields in the row of all
+	fields: int
+	sent: int     // of its snapshot fields in the row of all
+	snaps: int
+	slots: int    // and one for the owner, the last
+	full: int     // bits of all snapshot fields and the owner
+}
+
+value struct ReplicaValue {
+	whole: long
+	x: f32
+	y: f32
+	z: f32
+	w: f32
+	field: int
+	thing: int
+}
+
+fn _steps(d: ReplicaDef) -> f64 {
+	return math.ceil((d.high-d.low)/d.precision-1.0e-9)
+}
+
+fn _is_finite(x: f64) -> bool {
+	return x-x==0.0
+}
+
+// Why a class cannot be used, or "".
+fn refused(name: str, others, names: [str], defs: [ReplicaDef], priority, radius: f32, position: int) -> str {
+	if name=="" { return "replica class: empty name" }
+	let why = _wrong(name, others, names, defs, priority, radius, position)
+	return why=="" ? "" : $"replica class '{name}': {why}"
+}
+
+fn _wrong(name: str, others, names: [str], defs: [ReplicaDef], priority, radius: f32, position: int) -> str {
+	if contains(others, name) { return "duplicate class name" }
+	if len(others)>=65535 { return "too many classes" }
+	if len(defs)>MOST_FIELDS { return "more than 63 fields" }
+	if !(priority>=0.0)||!_is_finite(f64(priority)) { return "priority must be >= 0" }
+	if !(radius>=0.0)||!_is_finite(f64(radius)) { return "radius must be >= 0" }
+	for i in 0..len(defs) {
+		let d = defs[i]
+		if names[i]=="" { return $"field {i}: empty name" }
+		if find(names, names[i])<i { return $"duplicate field '{names[i]}'" }
+		let why = _field_wrong(d)
+		if why!="" { return $"field '{names[i]}' ({KINDS[d.kind]}): {why}" }
+	}
+	if position>=len(defs)||position<-1 { return "positionField out of range" }
+	if position>=0&&(defs[position].kind!=OF_VEC3||defs[position].reliable) { return "positionField must be a non-reliable Vec3 field" }
+	return ""
+}
+
+fn _field_wrong(d: ReplicaDef) -> str {
+	let bounded = _is_finite(d.low)&&_is_finite(d.high)
+	if d.kind==OF_INT {
+		if !bounded||d.low>d.high||d.low==d.high&&d.low!=0.0 { return "needs min < max (or both 0 for a 32-bit range)" }
+		if d.low<-9.2e18||d.high>9.2e18 { return "range exceeds 64 bits" }
+	}
+	if d.kind==OF_FLOAT||d.kind==OF_VEC3 {
+		if !bounded||!(d.high>d.low) { return "needs min < max" }
+		if !(d.precision>0.0)||!_is_finite(d.precision) { return "needs precision > 0" }
+		if !(_steps(d)<4294967296.0) { return "(max - min) / precision needs more than 32 bits" }
+	}
+	if d.kind==OF_QUAT&&d.bits!=0&&(d.bits<4||d.bits>20) { return "bits must be 4..20" }
+	if d.patched&&d.kind!=OF_STRING&&d.kind!=OF_BYTES { return "only reliable strings and bytes support binary patches" }
+	if d.smooth&&d.kind!=OF_FLOAT&&d.kind!=OF_VEC3&&d.kind!=OF_QUAT { return "only Float / Vec3 / Quat fields interpolate" }
+	return ""
+}
+
+// How many bits a number takes.
+fn width(v: u64) -> int {
+	var rest = v
+	var n = 0
+	if rest>>32!=0 {
+		rest = rest>>32
+		n = 32
+	}
+	if rest>>16!=0 {
+		rest = rest>>16
+		n += 16
+	}
+	if rest>>8!=0 {
+		rest = rest>>8
+		n += 8
+	}
+	if rest>>4!=0 {
+		rest = rest>>4
+		n += 4
+	}
+	return n+int(u64(0x4444444433332210)>>int(rest*4)&7) // the widths of 0 to 15
+}
+
+// The fields of a class as they go out. `first` and `sent` are places in the rows of all classes.
+fn layout(defs: [ReplicaDef], first, sent: int, fields, snaps: [ReplicaField]) -> ReplicaClass {
+	var slot = 0
+	var count = 0
+	var full = 8
+	var reliable: u64 = 0
+	for i in 0..len(defs) {
+		let d = defs[i]
+		let is_text = d.kind==OF_STRING||d.kind==OF_BYTES
+		var from: long = 0
+		var steps: u64 = 1
+		var bits = 1
+		var parts = 1
+		if d.kind==OF_INT {
+			let all = d.low==0.0&&d.high==0.0
+			from = all ? -2147483648 : long(d.low)
+			steps = u64(all ? 2147483647 : long(d.high))-u64(from)
+			bits = max(1, width(steps))
+		} else if d.kind==OF_FLOAT||d.kind==OF_VEC3 {
+			steps = u64(max(_steps(d), 1.0))
+			bits = width(steps)
+			parts = d.kind==OF_VEC3 ? 3 : 1
+		} else if d.kind==OF_QUAT {
+			let part = d.bits!=0 ? d.bits : 12
+			bits = 2+3*part
+			steps = u64(part)
+		} else if is_text {
+			bits = 0
+			parts = 0
+			steps = 0
+		}
+		let goes = !d.reliable&&!is_text
+		let differs = goes&&(d.kind==OF_INT||d.kind==OF_FLOAT||d.kind==OF_VEC3)&&bits>=8&&bits<=62
+		let f = ReplicaField {
+			low: d.low, high: d.high, precision: d.precision, from, steps, kind: d.kind, parts, bits, slot: goes ? slot : 0, snap: goes ? count : -1,
+			smooth: d.smooth, differs
+		}
+		fields[first+i] = f
+		if goes {
+			snaps[sent+count] = f
+			count++
+			slot += parts
+			full += bits*parts
+		} else {
+			reliable |= u64(1)<<i
+		}
+	}
+	return ReplicaClass { reliable, first, fields: len(defs), sent, snaps: count, slots: slot+1, full }
+}
+
+// The nearest whole number of x >= 0, halves up.
+fn _nearest(x: f64) -> u64 {
+	let n = long(x)
+	return u64(x-f64(n)>=0.5 ? n+1 : n)
+}
+
+fn _pressed(f: ReplicaField, x: f32) -> u64 {
+	if !_is_finite(f64(x)) { return 0 }
+	let q = (f64(x)-f.low)/f.precision
+	if q<=0.0 { return 0 }
+	return q>=f64(f.steps) ? f.steps : _nearest(q)
+}
+
+fn _opened(f: ReplicaField, q: u64) -> f32 {
+	return f32(min(max(f.low+f64(min(q, f.steps))*f.precision, f.low), f.high))
+}
+
+fn _axis(v: ReplicaValue, i: int) -> f32 {
+	return i==0 ? v.x : i==1 ? v.y : i==2 ? v.z : v.w
+}
+
+// A turn without its largest part, which the length 1 gives back. The signs are such that this part is above 0.
+fn _pressed_turn(f: ReplicaField, v: ReplicaValue) -> u64 {
+	var x = v.x
+	var y = v.y
+	var z = v.z
+	var w = v.w
+	var size = f64(x)*f64(x)+f64(y)*f64(y)+f64(z)*f64(z)+f64(w)*f64(w)
+	if !_is_finite(size)||size<1.0e-12 {
+		x = 0.0
+		y = 0.0
+		z = 0.0
+		w = 1.0
+		size = 1.0
+	}
+	let scale = f32(1.0/math.sqrt(size))
+	x *= scale
+	y *= scale
+	z *= scale
+	w *= scale
+	var big = 0
+	var most = x
+	if abs(y)>abs(most) {
+		big = 1
+		most = y
+	}
+	if abs(z)>abs(most) {
+		big = 2
+		most = z
+	}
+	if abs(w)>abs(most) {
+		big = 3
+		most = w
+	}
+	if most<0.0 {
+		x = -x
+		y = -y
+		z = -z
+		w = -w
+	}
+	let part = int(f.steps)
+	var packed = u64(big)
+	var shift = 2
+	for i in 0..4 {
+		if i==big { continue }
+		let q = i==0 ? x : i==1 ? y : i==2 ? z : w
+		let t = min(max((f64(q)+f64(HALF_ROOT))/f64(f32(2.0)*HALF_ROOT), 0.0), 1.0)
+		packed |= _nearest(t*f64((u64(1)<<part)-1))<<shift
+		shift += part
+	}
+	return packed
+}
+
+fn _opened_turn(f: ReplicaField, packed: u64) -> ReplicaValue {
+	let part = int(f.steps)
+	let most = (u64(1)<<part)-1
+	let big = int(packed&3)
+	var shift = 2
+	var sum = 0.0
+	var x: f32 = 0.0
+	var y: f32 = 0.0
+	var z: f32 = 0.0
+	var w: f32 = 0.0
+	for i in 0..4 {
+		if i==big { continue }
+		let c = (packed>>shift)&most
+		shift += part
+		let q = f32(f64(c)/f64(most)*2.0*f64(HALF_ROOT)-f64(HALF_ROOT))
+		match i {
+			0 => x = q
+			1 => y = q
+			2 => z = q
+			_ => w = q
+		}
+		sum += f64(q)*f64(q)
+	}
+	let last = f32(math.sqrt(max(0.0, 1.0-sum)))
+	match big {
+		0 => x = last
+		1 => y = last
+		2 => z = last
+		_ => w = last
+	}
+	let size = math.sqrt(sum+f64(last)*f64(last))
+	return ReplicaValue { whole: 0, x: f32(f64(x)/size), y: f32(f64(y)/size), z: f32(f64(z)/size), w: f32(f64(w)/size), field: 0, thing: 0 }
+}
+
+// Writes the numbers that stand for a value from `at` on.
+fn press(f: ReplicaField, v: ReplicaValue, out: [u64], at: int) {
+	match f.kind {
+		OF_BOOL => out[at] = v.whole!=0 ? 1 : 0
+		OF_INT => out[at] = v.whole<f.from ? 0 : min(u64(v.whole)-u64(f.from), f.steps)
+		OF_FLOAT => out[at] = _pressed(f, v.x)
+		OF_VEC3 => {
+			out[at] = _pressed(f, v.x)
+			out[at+1] = _pressed(f, v.y)
+			out[at+2] = _pressed(f, v.z)
+		}
+		OF_QUAT => out[at] = _pressed_turn(f, v)
+		_ => {}
+	}
+}
+
+fn _value(whole: long, x, y, z: f32) -> ReplicaValue {
+	return ReplicaValue { whole, x, y, z, w: 0.0, field: 0, thing: 0 }
+}
+
+fn open(f: ReplicaField, q: [u64], at: int) -> ReplicaValue {
+	return match f.kind {
+		OF_BOOL => _value(q[at]!=0 ? 1 : 0, 0.0, 0.0, 0.0)
+		OF_INT => _value(long(u64(f.from)+min(q[at], f.steps)), 0.0, 0.0, 0.0)
+		OF_FLOAT => _value(0, _opened(f, q[at]), 0.0, 0.0)
+		OF_VEC3 => _value(0, _opened(f, q[at]), _opened(f, q[at+1]), _opened(f, q[at+2]))
+		OF_QUAT => _opened_turn(f, q[at])
+		_ => _value(0, 0.0, 0.0, 0.0)
+	}
+}
+
+// Bits one after the other, the lowest first, in whole words of 64.
+struct BitsOut {
+	word: u64
+	used: int
+	at: int // of the next word in the bytes
+}
+
+fn put(b: BitsOut, out: [u8], v: u64, bits: int) {
+	if bits<=0 { return }
+	let x = bits<64 ? v&((u64(1)<<bits)-1) : v
+	let room = 64-b.used
+	b.word |= x<<b.used
+	if bits<room {
+		b.used += bits
+		return
+	}
+	encoding.put_le(out, b.at, b.word, 8)
+	b.at += 8
+	b.word = room<64 ? x>>room : 0
+	b.used = bits-room
+}
+
+// A number of 32 bits: how many bits it has, and these.
+fn put_small(b: BitsOut, out: [u8], v: int) {
+	let n = width(u64(v))
+	put(b, out, u64(n), 6)
+	put(b, out, u64(v), n)
+}
+
+fn small_bits(v: int) -> int {
+	return 6+width(u64(v))
+}
+
+// Writes what is left, whole bytes; where they end.
+fn finish(b: BitsOut, out: [u8]) -> int {
+	for i in 0..(b.used+7)/8 {
+		out[b.at] = int(b.word>>(8*i)&255)
+		b.at++
+	}
+	return b.at
+}
+
+struct BitsIn {
+	size: int // bytes that belong to it
+	at: long  // of the next bit
+	word: u64 // the next `left` bits
+	left: int
+	good: bool
+}
+
+fn take(b: BitsIn, d: [u8], bits: int) -> u64 {
+	if bits>b.left { return _take_more(b, d, bits) }
+	let v = bits<64 ? b.word&((u64(1)<<bits)-1) : b.word
+	b.word = bits<64 ? b.word>>bits : 0
+	b.left -= bits
+	b.at += bits
+	return v
+}
+
+fn _take_more(b: BitsIn, d: [u8], bits: int) -> u64 {
+	let all = long(b.size)*8
+	if bits>64||b.at+bits>all {
+		b.good = false
+		b.at = all
+		b.left = 0
+		return 0
+	}
+	let got = b.left
+	let from = int((b.at+got)>>3)
+	let bytes = min(8, b.size-from)
+	let next = bytes==8 ? encoding.get_le(d, from, 8) : encoding.get_le(d, from, bytes)
+	let v = b.word|next<<got
+	let used = bits-got
+	b.word = used<64 ? next>>used : 0
+	b.left = bytes*8-used
+	b.at += bits
+	return bits<64 ? v&((u64(1)<<bits)-1) : v
+}
+
+fn take_small(b: BitsIn, d: [u8]) -> long {
+	let n = int(take(b, d, 6))
+	if n>32 {
+		b.good = false
+		return 0
+	}
+	return long(take(b, d, n))
+}
+
+// Signed differences as numbers from 0 on: 0, -1, 1, -2 ... are 0, 1, 2, 3 ...
+fn folded(d: long) -> u64 {
+	return u64(d<<1)^u64(d>>63)
+}
+
+fn unfolded(v: u64) -> long {
+	return long(v>>1)^-long(v&1)
+}
+
+// ---- a text that changed a little goes as what stands between its old beginning and end
+
+fn _mark(d: [u8]) -> u64 {
+	var h: u64 = 0xCBF29CE484222325
+	for x in d { h = (h^u64(x))*0x100000001B3 }
+	return h
+}
+
+// Writes at `at` the change from `old` to `now`: the FNV-1a of the old text, the bytes that stay in front and behind, how many are new, and
+// these. Returns the size; 0: the text alone is not longer.
+fn patch(old, now, out: [u8], at: int) -> int {
+	if len(old)==0||len(old)>MOST_TEXT||len(now)>MOST_TEXT { return 0 }
+	let common = min(len(old), len(now))
+	var front = 0
+	while front<common&&old[front]==now[front] { front++ }
+	var back = 0
+	while back<common-front&&old[len(old)-1-back]==now[len(now)-1-back] { back++ }
+	let n = len(now)-front-back
+	if 14+n>=4+len(now) { return 0 }
+	encoding.put_le(out, at, _mark(old), 8)
+	encoding.put_le(out, at+8, u64(front), 2)
+	encoding.put_le(out, at+10, u64(back), 2)
+	encoding.put_le(out, at+12, u64(n), 2)
+	for i in 0..n { out[at+PATCH_HEAD+i] = now[front+i] }
+	return 14+n
+}
+
+// The new text from the old one and a change; its size, or -1 if they do not belong together.
+fn patched(old, change, out: [u8]) -> int {
+	if len(old)==0||len(old)>MOST_TEXT||len(change)<14||encoding.get_le(change, 0, 8)!=_mark(old) { return -1 }
+	let front = int(encoding.get_le(change, 8, 2))
+	let back = int(encoding.get_le(change, 10, 2))
+	let n = int(encoding.get_le(change, 12, 2))
+	if front+back>len(old)||front+back+n>MOST_TEXT||len(change)!=14+n { return -1 }
+	for i in 0..front { out[i] = old[i] }
+	for i in 0..n { out[front+i] = change[14+i] }
+	for i in 0..back { out[front+n+i] = old[len(old)-back+i] }
+	return front+n+back
+}
+
+test "numbers of any width" {
+	let out: [u8] = array(4000, 0)
+	let b = BitsOut { word: 0, used: 0, at: 0 }
+	let values: [u64] = []
+	var x: u64 = 7
+	for i in 0..500 {
+		x = x*6364136223846793005+1442695040888963407
+		let bits = i%65
+		push(values, bits<64 ? x>>7&((u64(1)<<bits)-1) : x)
+		put(b, out, values[i], bits)
+		if i%7==0 { put_small(b, out, int(x>>40&0xFFFFFF)>>i%24) }
+	}
+	let size = finish(b, out)
+	let r = BitsIn { size, at: 0, word: 0, left: 0, good: true }
+	let d = out
+	x = 7
+	for i in 0..500 {
+		x = x*6364136223846793005+1442695040888963407
+		assert take(r, d, i%65)==values[i]
+		if i%7==0 { assert take_small(r, d)==long(int(x>>40&0xFFFFFF)>>i%24) }
+	}
+	assert r.good&&long(size)*8-r.at<8
+	take(r, d, 64)
+	assert !r.good // past the end
+}

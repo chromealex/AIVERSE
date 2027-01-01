@@ -1,0 +1,88 @@
+// Drawn water: what it may cost, its rings, its shaders for phones (engine/render/fledge/WaterRules.cpp).
+use real
+use ripple_plan
+use water_budget
+use water_looks
+use water_scene
+use water_sheet
+
+@export(nemi_fdg_water_budget) fn budget(tier: int) -> water_budget.WaterBudget = water_budget.budget(tier)
+@export(nemi_fdg_water_mark) fn mark(tier: int) -> f32 = water_budget.mark(tier)
+@export(nemi_fdg_water_mark_of) fn mark_of(foot: f32) -> f32 = water_budget.mark_of(foot)
+@export(nemi_fdg_water_pair_bytes) fn pair_bytes(w, h, a, b: int) -> u64 = water_budget.pair_bytes(w, h, a, b)
+@export(nemi_fdg_water_room_for_two) fn room_for_two(fps: int, cost: f64, measured: bool) -> bool = water_budget.room_for_two(fps, cost, measured)
+@export(nemi_fdg_water_fade_from) fn fade_from(fade: [int], divisor: int) { water_budget.fade_from(fade, divisor) }
+@export(nemi_fdg_water_fade_on) fn fade_on(fade: [int], divisor: int) { water_budget.fade_on(fade, divisor) }
+@export(nemi_fdg_water_fade_weight) fn fade_weight(step: int) -> f32 = water_budget.fade_weight(step)
+@export(nemi_fdg_water_faded) fn faded(fade: [int]) -> bool = water_budget.faded(fade)
+@export(nemi_fdg_water_still) fn still(b: [water_budget.WaterBudget], fade: [int]) -> int = water_budget.still(b, fade)
+@export(nemi_fdg_water_go) fn go(b: [water_budget.WaterBudget], fade: [int], at, tier: int, fades: bool, two: u64) -> int = water_budget.go(b, fade, at, tier, fades, two)
+@export(nemi_fdg_water_share) fn share(capacity: f32) -> water_budget.RingShare = water_budget.share(capacity)
+@export(nemi_fdg_water_share_at) fn share_at(capacity: f32, rings: long, x, z, west, east, south, north: f64) -> water_budget.RingShare {
+	return water_budget.share_at(capacity, rings, x, z, west, east, south, north)
+}
+@export(nemi_fdg_water_guard_for) fn guard_for(g: [water_budget.WaterGuard], fps: int) { water_budget.guard_for(g, fps) }
+@export(nemi_fdg_water_watch) fn watch(g: [water_budget.WaterGuard], serial, revision: u64, cpu, card: f64, seen: bool) -> bool {
+	return water_budget.watch(g, serial, revision, cpu, card, seen)
+}
+@export(nemi_fdg_water_ready) fn ready(all: [water_budget.WaterPicture], n: int) -> int = water_budget.ready(all, n)
+@export(nemi_fdg_water_wait) fn wait(all: [water_budget.WaterPicture], n: int, last: u64, p: water_budget.WaterPicture) -> bool = water_budget.wait(all, n, last, p)
+@export(nemi_fdg_water_told) fn told(all: [water_budget.WaterPicture], n: int, serial: u64, card: f64) -> bool = water_budget.told(all, n, serial, card)
+
+@export(nemi_fdg_ripple_mode) fn ripple_mode(s: str) -> int = ripple_plan.mode(s)
+@export(nemi_fdg_ripple_mode_names) fn ripple_mode_names() -> [str] = ripple_plan.mode_names()
+@export(nemi_fdg_ripple_why_names) fn ripple_why_names() -> [str] = ripple_plan.why_names()
+@export(nemi_fdg_ripple_proven) fn ripple_proven(card: str) -> bool = ripple_plan.proven(card)
+@export(nemi_fdg_ripple_asks) fn ripple_asks(mode: int, proven: bool) -> bool = ripple_plan.asks_for_program(mode, proven)
+@export(nemi_fdg_ripple_way) fn ripple_way(mode: int, proven, there, slot: bool, w: ripple_plan.RippleWork, cpu, card: f32) -> ripple_plan.RippleWay {
+	return ripple_plan.way(mode, proven, there, slot, w, cpu, card)
+}
+@export(nemi_fdg_ripple_record) fn ripple_record(all: [ripple_plan.RippleTimes], now: u64, k: ripple_plan.RippleKind, card: bool, ms: f64, seen: u64) -> bool {
+	return ripple_plan.record(all, now, k, card, ms, seen)
+}
+@export(nemi_fdg_ripple_choose) fn ripple_choose(all: [ripple_plan.RippleTimes], now: u64, k: ripple_plan.RippleKind) -> ripple_plan.RippleChoice = ripple_plan.choose(all, now, k)
+@export(nemi_fdg_ripple_pack) fn ripple_pack(rings, shapes, points: [f32], used: int, parts: [ripple_plan.RipplePart], packs: int, seats: [int], out: [ripple_plan.RipplePart]) -> int {
+	return ripple_plan.pack(rings, shapes, points, used, parts, packs, seats, out)
+}
+@export(nemi_fdg_ripple_slot) fn ripple_slot(all: [ripple_plan.RippleSlot], now, done: u64) -> ripple_plan.RippleSeat = ripple_plan.slot(all, now, done)
+@export(nemi_fdg_ripple_changes) fn ripple_spans(old, points: [f32], out: [ripple_plan.RippleSpan]) -> int = ripple_plan.spans(old, points, out)
+
+@export(nemi_fdg_water_mode) fn water_mode(s: str) -> int = water_looks.mode(s)
+@export(nemi_fdg_water_mode_names) fn water_mode_names() -> [str] = water_looks.mode_names()
+@export(nemi_fdg_water_why_names) fn water_why_names() -> [str] = water_looks.why_names()
+@export(nemi_fdg_water_proven) fn water_proven(what: int, card: str) -> bool = water_looks.proven(what, card)
+@export(nemi_fdg_water_why) fn water_why(mode: int, gles, diagnostic, weak, proven: bool) -> int = water_looks.why(mode, gles, diagnostic, weak, proven)
+@export(nemi_fdg_water_waits) fn water_waits(waves, light: int, both_proven: bool) -> int = water_looks.waits(waves, light, both_proven)
+@export(nemi_fdg_water_lite) fn water_lite(d: water_looks.WaterDraw) -> bool = water_looks.lite(d)
+@export(nemi_fdg_ripples_to_front) fn ripples_to_front(rings, shapes: [f32]) -> int = water_looks.to_front(rings, shapes)
+@export(nemi_fdg_water_follows) fn water_follows(first, count, next, more, all: long) -> bool = water_looks.follows(first, count, next, more, all)
+@export(nemi_fdg_water_same_plane) fn water_same_plane(y, mirror, tolerance: f32) -> bool = water_looks.same_plane(y, mirror, tolerance)
+@export(nemi_fdg_water_box) fn water_box(points: [water_sheet.SheetPoint], corners: [u32], first, count: long, out: [f32]) -> bool {
+	return water_looks.box(points, corners, first, count, out)
+}
+@export(nemi_fdg_water_box_seen) fn water_box_seen(b, model, view: [f32], half: bool) -> bool = water_looks.box_seen(b, model, view, half)
+
+// Waters of a scene (water_scene.fdg, engine/world/fledge/WaterScene.cpp).
+@export(nemi_fdg_scene_water_bounds) fn scene_bounds(kind: int, place, nodes: [real.Fix], out: [f64]) -> bool = water_scene.bounds(kind, place, nodes, out)
+@export(nemi_fdg_scene_water_bounds_float) fn scene_bounds_float(kind: int, place, nodes: [real.Float], out: [f64]) -> bool = water_scene.bounds(kind, place, nodes, out)
+@export(nemi_fdg_scene_water_within) fn scene_within(b: [f64], x, z, distance: f64) -> bool = water_scene.within(b, x, z, distance)
+@export(nemi_fdg_scene_water_detail) fn scene_detail(d, middle, far, slack: f64, before: int, budget: f32) -> int = water_scene.detail(d, middle, far, slack, before, budget)
+@export(nemi_fdg_scene_water_anchor) fn scene_anchor(camera, radius: f64) -> f64 = water_scene.anchor(camera, radius)
+@export(nemi_fdg_scene_fall_beyond) fn fall_beyond(points: [real.Fix], axis_x, axis_z: real.Fix, foot: bool, far: f32, level: real.Fix, out: [real.Fix]) -> bool {
+	return water_scene.beyond(points, axis_x, axis_z, foot, far, level, out)
+}
+@export(nemi_fdg_scene_fall_beyond_float) fn fall_beyond_float(points: [real.Float], axis_x, axis_z: real.Float, foot: bool, far: f32, level: real.Float, out: [real.Float]) -> bool {
+	return water_scene.beyond(points, axis_x, axis_z, foot, far, level, out)
+}
+@export(nemi_fdg_scene_fall_fit) fn fall_fit(kind: int, place, nodes: [real.Fix], river: bool, p: [real.Fix], axis_x, axis_z: real.Fix, blend: f32, inside: bool) -> bool {
+	return water_scene.fit(kind, place, nodes, river, p, axis_x, axis_z, blend, inside)
+}
+@export(nemi_fdg_scene_fall_fit_float) fn fall_fit_float(kind: int, place, nodes: [real.Float], river: bool, p: [real.Float], axis_x, axis_z: real.Float, blend: f32, inside: bool) -> bool {
+	return water_scene.fit(kind, place, nodes, river, p, axis_x, axis_z, blend, inside)
+}
+@export(nemi_fdg_scene_fall_seam) fn fall_seam(points: [water_sheet.FallPoint], steps: int, foot: bool) { water_scene.seam(points, steps, foot) }
+@export(nemi_fdg_scene_wind_sane) fn wind_sane(w: water_scene.WaterWind) -> water_scene.WaterWind = water_scene.sane(w)
+@export(nemi_fdg_scene_wind_good) fn wind_good(g: water_scene.WaterGust) -> bool = water_scene.good_gust(g)
+@export(nemi_fdg_scene_wind) fn scene_wind(base: water_scene.WaterWind, gusts: [water_scene.WaterGust], x, z: f64) -> water_scene.WaterWind = water_scene.wind(base, gusts, x, z)
+@export(nemi_fdg_scene_sunk) fn scene_sunk(depth: f64) -> f32 = water_scene.sunk(depth)
+@export(nemi_fdg_scene_sunk_light) fn scene_sunk_light(depth: f64, absorbs: f32) -> f32 = water_scene.light(depth, absorbs)

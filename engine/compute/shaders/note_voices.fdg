@@ -1,0 +1,114 @@
+// The notes of a piece of music as sound (engine/audio/gen/NoteRender.h). One invocation adds up one frame.
+
+struct Params {
+	info: uvec4 // first frame, frames in all, blocks of 256 frames, frames to write
+	rate: vec4 // frames in a second
+}
+
+struct Note {
+	start: u32
+	gate: u32 // frames until it is let go
+	instrument: u32
+	seed: u32
+	hertz: float
+	velocity: float
+	pan: float
+	turn: u32 // of a cycle in a frame, by 2^32
+}
+
+struct Instrument {
+	shape: vec4 // seconds to rise and to fall, the level that stays, seconds to fade
+	motion: vec4 // the pitch at the start and how long it lasts, the rate and depth of a swing
+	mix: vec4 // part of noise, loudness, the distance between partials and how many there are
+	partials0: vec4
+	partials1: vec4
+	partials2: vec4
+	partials3: vec4
+}
+
+fn hiss(seed, frame: u32) -> float {
+	var h = seed^(frame*2654435769)
+	h = (h^(h>>16))*2146121005
+	h = (h^(h>>15))*2221713035
+	h = h^(h>>16)
+	return float(h>>8)*(1.0/8388608.0)-1.0
+}
+
+fn level(shape: vec4, t: float) -> float {
+	if t<shape.x { return t/shape.x }
+	if t<shape.x+shape.y { return 1.0-(1.0-shape.z)*((t-shape.x)/shape.y) }
+	return shape.z
+}
+
+fn partial(instrument: Instrument, i: int) -> float {
+	var four = instrument.partials3
+	if i<4 {
+		four = instrument.partials0
+	} else if i<8 {
+		four = instrument.partials1
+	} else if i<12 {
+		four = instrument.partials2
+	}
+	let k = i%4
+	if k==0 { return four.x }
+	if k==1 { return four.y }
+	if k==2 { return four.z }
+	return four.w
+}
+
+fn voice(note: Note, instrument: Instrument, frame: u32, rate: float) -> float {
+	let tau = 6.28318530718
+	let motion = instrument.motion
+	let t = float(frame)/rate
+	let gate = float(note.gate)/rate
+	var loud = 0.0
+	if t<gate {
+		loud = level(instrument.shape, t)
+	} else {
+		var faded = 1.0
+		if instrument.shape.w>0.0 { faded = (t-gate)/instrument.shape.w }
+		let left = max(0.0, 1.0-faded)
+		loud = level(instrument.shape, gate)*left*left
+	}
+	var cycles = float(frame*note.turn)*(1.0/4294967296.0)
+	if motion.x>0.0 { cycles += note.hertz*motion.x*motion.y*(1.0-exp(-t/motion.y)) }
+	if motion.z>0.0 {
+		let swing = tau*motion.z
+		cycles += note.hertz*motion.w*(1.0-cos(swing*t))/swing
+	}
+	let phase = cycles-floor(cycles)
+	var tone = 0.0
+	for i in 0..int(instrument.mix.w) {
+		let k = 1.0+float(i)*instrument.mix.z
+		if k*note.hertz>=0.45*rate { break }
+		let q = k*phase
+		tone += partial(instrument, i)*sin(tau*(q-floor(q)))
+	}
+	let noise = instrument.mix.x
+	if noise>0.0 { tone = (1.0-noise)*tone+noise*hiss(note.seed, frame) }
+	return tone*loud*note.velocity*instrument.mix.y
+}
+
+// lengths: frames of each note until it is silent. firsts: where the notes of each block start in `block_notes`.
+@compute(64)
+fn render(@builtin(global_invocation_id) id: uvec3, notes: [Note], lengths: [u32], instruments: [Instrument], firsts, block_notes: [u32], out: [vec2], params: Params) {
+	if id.x>=params.info.w { return }
+	let frame = params.info.x+id.x
+	if frame>=params.info.y { return }
+	let block = frame/256
+	var left = 0.0
+	var right = 0.0
+	if block<params.info.z {
+		for k in int(firsts[block])..int(firsts[block+1]) {
+			let number = block_notes[k]
+			let note = notes[number]
+			if frame<note.start { continue }
+			let local = frame-note.start
+			if local>=lengths[number] { continue }
+			let v = voice(note, instruments[note.instrument], local, params.rate.x)
+			left += v*min(1.0, 1.0-note.pan)
+			right += v*min(1.0, 1.0+note.pan)
+		}
+	}
+	out[frame] = vec2(left, right)
+}

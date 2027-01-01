@@ -1,0 +1,36 @@
+// The envelope of a driven resonator and what passes through a barrier (engine/mechanics/Resonance.h, GpuResonance.h).
+use number
+
+struct Params {
+	count: uvec4 // x: how many; y: 0 for resonators with five numbers each, otherwise barriers with four
+}
+
+fn passed(samples: [u32], k: u32) -> number.Number {
+	let share = number.load(samples, k)/number.load(samples, k+3)
+	return share*number.load(samples, k+1)*number.load(samples, k+2)
+}
+
+fn next(samples: [u32], k: u32) -> number.Number {
+	let offset = number.load(samples, k)
+	let width = number.load(samples, k+2)
+	let prior = number.load(samples, k+4)
+	let band = width*width
+	let target = number.load(samples, k+1)*(band/(band+offset*offset))
+	let gap = number.size(target-prior)
+	var change = gap*number.load(samples, k+3)
+	let least = number.whole(1)/number.whole(65536)
+	if change<least { change = least }
+	if !(change<gap) { return target }
+	if target<prior { return prior-change }
+	return prior+change
+}
+
+@compute(64)
+fn levels(@builtin(global_invocation_id) id: uvec3, samples, out: [u32], params: Params) {
+	if id.x>=params.count.x { return }
+	if params.count.y!=0 {
+		number.store(out, id.x, passed(samples, id.x*4))
+	} else {
+		number.store(out, id.x, next(samples, id.x*5))
+	}
+}

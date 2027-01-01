@@ -1,0 +1,517 @@
+// The start of a match: the rules and the map as texts become a match that is ready for its first step, and the list of what runs in a step.
+// The order of the parts is a rule of the game: it changes numbers of entities and so what a match does.
+use game/ai_controllers
+use game/chance
+use game/commerce
+use game/core_access
+use game/system_access as access
+use game/deformation_collision
+use game/deformation_motion
+use game/deformation_reader
+use game/drive_setup
+use game/driving
+use game/economy
+use game/encounter_setup
+use game/encounters
+use game/environment
+use game/field_ops
+use game/field_ops_setup
+use game/game
+use game/game_core
+use game/game_data
+use game/grid_field_setup
+use game/grid_fields
+use game/hero_setup
+use game/host_systems
+use game/map_grid
+use game/map_hpa
+use game/map_made
+use game/map_setup
+use game/match_new
+use game/live_edits
+use game/rules_tuning
+use game/match_run
+use game/project_modules
+use game/match_start as start
+use game/liquid_setup
+use game/matter_setup
+use game/modes_setup
+use game/nature_setup
+use game/transmute_setup
+use game/num
+use game/pairs
+use game/planet_setup
+use game/planet_water
+use game/pools
+use game/progression
+use game/progression_data
+use game/progression_loading
+use game/progression_setup
+use game/raid_queries
+use game/raid_setup
+use game/rule_book as book
+use game/rule_scripts
+use game/rules_match
+use game/rules_ready
+use game/saved_parts
+use game/sensor_setup
+use game/script
+use game/script_commands
+use game/shared_match
+use game/story_setup
+use game/town_setup
+use game/traffic
+use game/traffic_setup
+use game/weather_setup
+use game/world
+use game_data as data
+use game_rows as doc
+use project_ai
+use rules_data
+use rules_doc
+use rules_game
+use rules_raid
+
+// What a match is made of. `delay`: steps between a command and its step; `record`: commands are kept. `script`: the rules of the game's own that are
+// Fledge (docs/fledge/rule-scripts.md). `ways`: ways over planets by parts, 1 always, 0 never, -1 as the rules say (every machine of a match alike).
+// GameCore.h selects host systems from map content before rules expansion.
+fn world_space(m:data.Node) -> bool = data.member(m,"spawns").kind==data.LIST&&data.member(m,"colliders").kind==data.LIST
+
+fn grid_content(rules,m:data.Node) -> bool {
+	let types = data.member(rules,"types").kind
+	return data.member(m,"size").kind==data.LIST&&(types==data.OBJECT||types==data.LIST)
+}
+
+struct Wish { rules, map_: str, seed: u64, rate: long, ways: int, host: Host?, script: rule_scripts.Scripts?, delay: long, record: bool, role: match_run.Role }
+
+// Systems with a world of their own beside the grid: characters or blocks. `begin` adds them to the match.
+struct Host { characters: bool, begin: fn(start.Start, match_run.Run) -> ! }
+
+// The match, ready for its first step, its rules and its map as they are played, and what stands on the map.
+struct Played { run: match_run.Run, g: game.Game, s: start.Start, placed: [pools.Entity] }
+
+fn _heard(what, row: int, key, value: str) {}
+
+fn _book(text: str) -> rules_doc.Book[num.Num]! {
+	let y = doc.open(data.bytes_of(text))
+	if y==none { fail("broken document") }
+	let d = pairs.the(y)
+	return rules_doc.Book { doc: d, one: num.one(), hears: false, tell: _heard, given: len(d.rows) }
+}
+
+fn _both(rules_: data.Node, map_text:str) -> rules_doc.Book[num.Num]! = _book("{\"rules\":"+data.write(rules_)+",\"map\":"+map_text+"}")?
+
+struct _Rules { book: rules_doc.Book[num.Num], read: rules_data.Rules[num.Num], whole: game_data.Rules }
+
+fn _recipes(b: rules_doc.Book[num.Num], rules_: doc.At) -> ! {
+	let r = book.Reader { b, names: book.Names { types: [], structures: [], abilities: [], tags: [], statuses: [], damage_types: [] }, rate: 0 }
+	for t in rules_doc.members(b, rules_doc.at(b, rules_, "types")) {
+		let view = rules_doc.at(b, t.value, "view")
+		if rules_doc.has(b, view, "deformation") { deformation_reader.read(r, rules_doc.at(b, view, "deformation"), false)? }
+	}
+	return
+}
+
+// All rules out of their document, whose entries are whole and whose map has had its say.
+fn rules_of(rules_: data.Node) -> _Rules! = _rules_with(rules_,project_ai.policies())?
+
+fn _rules_with(rules_: data.Node, policies: [ai_controllers.Policy]) -> _Rules! {
+	let b = _book(data.write(rules_ready.whole(rules_)?))?
+	let top = doc.At { row: 0 }
+	let read = rules_game.load_rules(b, top, ai_controllers.names(policies))?
+	_recipes(b, top)?
+	var growth:progression_data.ProgressionRules? = none
+	if progression_loading.told(b, top) { growth = progression_loading.read(b, top, read)? }
+	if !rules_doc.is_null(b, rules_doc.at(b, top, "raid")) { rules_raid.load_raid_rules(b, read, top)? }
+	let whole = rules_match.rules(b, read)
+	whole.progression = growth
+	if let policy = ai_controllers.find(policies,whole.ai_controller) {
+		if let validate = policy.validate { validate(whole,data.member(rules_,"ai"))? }
+	}
+	return _Rules { book: b, read, whole }
+}
+
+// ---- Bodies that bend.
+
+fn _bent(r: book.Reader, t: rules_data.UnitType[num.Num]) -> deformation_collision.Body! {
+	let sprite = book.at(r, t.view, "sprite")
+	let picture = book.is_object(r, sprite)
+	let recipe = picture ? book.at(r, sprite, "deformation") : book.at(r, t.view, "deformation")
+	let given = book.is_object(r, recipe)
+	var enabled = (picture||given)&&book.flag(r, recipe, "collision", true)&&(!picture||book.word(r, sprite, "mode", "")!="ground")
+	var defaults = deformation_reader.usual()
+	// ScriptApi reads the type recipe even for a non-colliding mesh or ground sprite.
+	if given {
+		if let own = deformation_reader.read(r, recipe, picture) { defaults = own } else why { enabled = false }
+	}
+	let scale = enabled&&!picture ? num.size(book.number(r, t.view, "scale", num.one())?) : num.one()
+	return deformation_collision.Body { enabled, sprite: picture, scale, defaults }
+}
+
+fn _bodies(s: start.Start, b: rules_doc.Book[num.Num]) -> ! {
+	let g = s.g
+	let own = book.Reader { b, names: s.r.names, rate: s.r.rate }
+	let placed = rules_doc.items(s.r.b, start.part(s, "entities"))
+	let bends = book.flag(s.r, s.rules, "objectDeformation", false)||any(s.read.types, t => book.has_key(own, t.view, "deformation")||book.has_key(own, book.at(own, t.view, "sprite"), "deformation"))||any(placed, e => book.has_key(s.r, book.at(s.r, e, "components"), "Deformation"))
+	if !bends { return }
+	let out = deformation_collision.DeformationContacts { types: [], max_reach: num.zero() }
+	for t in s.read.types {
+		let body = _bent(own, t)?
+		push(out.types, body)
+		out.max_reach = num.most(out.max_reach, num.times(num.most(t.radius, num.ratio(6, 10)), body.enabled ? 2 : 1))
+	}
+	g.deformation_contacts = out
+	return
+}
+
+// ---- Characters beside units.
+
+fn _characters(s: start.Start) -> ! {
+	let g = s.g
+	let rules_ = start.rules_of(s)
+	let id = book.word(s.r, start.rule(s, "actor"), "unitType", "character")
+	let type_ = game_data.find_type(rules_, id)
+	if type_<0 { fail("actor.unitType: unknown type '"+id+"'") }
+	let t = rules_.types[type_]
+	if t.structure||t.speed>num.zero()||len(t.weapons)>0||len(t.abilities)>0||t.resource_node>=0||t.collider||t.hero||t.members>1||t.invulnerable||t.max_hp<=num.zero()||(t.layer&game_data.LAYER_GROUND)==0 {
+		fail("actor.unitType '"+id+"': a character's type is a ground unit with health and without speed, weapons, abilities or a structure (the character moves and fights itself)")
+	}
+	g.character_type = shared_match.CharacterType { type_ }
+	g.grid_hits = host_systems.GridHits { queue: [] }
+	return
+}
+
+// ---- What a step does, and what a save keeps by its name.
+
+// SharedMatch.cpp sharedAccess. Queued hits take the full weapons path.
+fn _shared_access(g: game.Game,name: str) -> access.Access! {
+	let a = access.named(name)
+	access.include(a,core_access.declared("weapons")?)
+	if let scripts = g.core.script {
+		if scripts.hooks&script.HOOK_DAMAGE!=0 { access.include(a,core_access.declared("scripts")?) }
+	}
+	access.read(a,["BridgeLaid","Footprint"])
+	access.read_world(a,["CharacterType"])
+	access.write(a,["CharacterUnit","GridBody","Unit","Owner","Transform","Buffs","Statuses","PlayerEconomy"])
+	access.write_world(a,["GridHits","GameState"])
+	a.structural = true
+	a.ordered = true
+	if let host = g.core.systems {
+		if let declare = host.declare_characters { declare(a) }
+	}
+	return a
+}
+
+fn _systems(run: match_run.Run, s: start.Start, host: Host?) -> ! {
+	let g = s.g
+	if let h = host {
+		let at = len(run.systems)
+		if h.characters { match_run.add(run, "shared.bodies", false, g => shared_match.sys_shared_bodies(g)) }
+		let more = h.begin
+		more(s, run)?
+		if let registered = g.core.systems {
+			if registered.owns_command==none { fail(@"this project's host systems cannot share a match with grid content (map ""size"" + rules ""types"")") }
+		} else if h.characters { fail("missing character host") }
+		if h.characters {
+			// Registration provides the declarations, but bodies run before the host.
+			run.systems[at].access = _shared_access(g,"shared.bodies")?
+			push(run.systems,match_run.System {name:"shared.characters",access:_shared_access(g,"shared.characters")?,always:false,run:g=>shared_match.sys_shared_characters(g)})
+		}
+	}
+	match_run.add_core(run)?
+	if host!=none&&pairs.the(host).characters {
+		// The last hits of a step reach the characters before "death" takes what has no health.
+		var at = 0
+		for i in 0..len(run.systems) { if run.systems[i].name=="death" { at = i } }
+		insert(run.systems, at, match_run.System { name: "shared.damage", access: _shared_access(g,"shared.damage")?, run: g => shared_match.sys_shared_damage(g), always: false })
+	}
+	return
+}
+
+fn _seas_again(g: game.Game) {
+	let grid = pairs.the(g.state).grid
+	if grid.surf!=none&&!planet_setup.refresh_seas(g, pairs.the(grid.surf), grid) { pairs.stop("invalid restored conserved sea grid") }
+}
+
+fn _dynamic(r: book.Reader, t: rules_data.UnitType[num.Num]) -> bool {
+	let sprite = book.at(r, t.view, "sprite")
+	let recipe = book.at(r, book.is_object(r, sprite) ? sprite : t.view, "deformation")
+	return deformation_motion.carried(book.flag(r, recipe, "box3dMesh", false), book.flag(r, recipe, "collision", true),
+		book.flag(r, recipe, "box3dDynamic", false))
+}
+
+fn _kept(run: match_run.Run, s: start.Start, b: rules_doc.Book[num.Num]) {
+	let g = s.g
+	let parts = run.parts
+	if g.deformation_contacts!=none {
+		saved_parts.dents(parts, g)
+		if match_run.can_use_single_authority_physics(run) {
+			let own = book.Reader { b, names: s.r.names, rate: s.r.rate }
+			if any(s.read.types, t => _dynamic(own, t)) { saved_parts.carried_dents(parts, g) }
+		}
+	}
+	if len(g.authored_pose.owner)>0 { saved_parts.poses(parts, g) }
+	if pairs.the(g.core.rules).possession.first_person { saved_parts.campaign_fights(parts, g) }
+	if g.wave_pacing_state!=none { saved_parts.wave_pacing(parts, g) }
+	if len(g.planet_sea_volume_component.owner)>0 {
+		saved_parts.planet_seas(parts, g)
+		// The cells of a loaded match follow its seas.
+		push(run.on_restored, () => _seas_again(g))
+	}
+	if traffic.traffic_data(g)!=none { saved_parts.traffic(parts, g) }
+	if g.shared_match!=none&&g.character_type!=none { saved_parts.characters(parts, g) }
+}
+
+// Ways are made ready while the player looks at the loading screen, not in the middle of the match.
+fn _ways(g: game.Game, ways: int) {
+	let r = pairs.the(g.core.rules)
+	let m = r.movement
+	let grid = pairs.the(g.state).grid
+	grid.air_solid = !m.air_over_rock
+	let walks = filter(r.types, t => t.speed>num.zero()&&((t.layer&game_data.LAYER_AIR)==0||grid.air_solid))
+	if map_grid.big_map(grid) {
+		for t in walks { map_hpa.refresh_tiles(grid, map_hpa.tiles_for(grid, t.path_layer)) }
+	}
+	grid.sphere_hpa_min_cells = ways<0 ? m.planet_hpa_cells : ways==0 ? 1<<30 : 0
+	grid.flow_max_fields = m.flow.max_fields
+	grid.blocked_goal_nearest = m.blocked_goal_nearest
+	grid.hybrid_maze_ratio = m.hybrid_maze_ratio
+	map_grid.set_path_mode(grid, m.path_mode)
+	for t in walks { map_grid.prepare_nav_mesh(grid, t.path_layer) }
+	grid.flow_budget_bytes = m.flow.budget_mb<<20
+	if grid.surf!=none {
+		for t in r.types {
+			if t.speed>num.zero()&&(t.layer&game_data.LAYER_AIR)==0 { map_hpa.prepare_hpa_sphere(grid, t.path_layer) }
+		}
+	}
+}
+
+// ---- All of it.
+
+fn _node(text, what: str) -> data.Node! {
+	if let x = data.parse(text) { return x } else why { fail(what+": "+why) }
+}
+
+// The game has its seats and nothing else.
+fn _begin(g: game.Game, w: Wish, rules_, map_: data.Node, policies: [ai_controllers.Policy], physics: bool,
+	attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
+	let made = _rules_with(rules_,policies)?
+	g.core.rules = made.whole
+	g.core.grid = true
+	g.core.gameplay_run = true
+	match_new.resources(g)
+	if w.host!=none&&data.member(data.member(map_, "world"), "bodies").kind==data.LIST { fail("map world: planets cannot share a match with actor or voxel systems") }
+	let original=data.write(map_)
+	var text=original
+	var both = _both(rules_, text)?
+	var whole = map_
+	if map_made.wanted(map_) {
+		let own = map_made.made(both, made.whole, w.seed, len(g.side_roster.by_slot)-1, text => _planet(rules_, text, policies))?
+		if own.kind!=data.NOTHING {
+			// The generator keeps arbitrary project blocks as raw JSON
+			// tokens. Decode them before AI and project hooks inspect them.
+			text=data.write(own)
+			both = _both(rules_, text)?
+			whole = _node(text,"generated map")?
+		}
+	}
+	// GameCore loads the controller against the final generated map before setupMap.
+	ai_controllers.attach(g,policies,data.member(rules_,"ai"),whole)?
+	let names = book.names_of(made.whole)
+	let top = doc.At { row: 0 }
+	let s = start.Start { g, r: book.Reader { b: both, names, rate: w.rate }, rules: rules_doc.at(both, top, "rules"), map_: rules_doc.at(both, top, "map"), seed: w.seed, read: made.read }
+	_bodies(s, made.book)?
+	let source=game_core.MapSource {text,generated:text!=original,placed:[]}
+	g.core.map_source=source
+	let placed = map_setup.setup(s, w.host!=none)?
+	source.placed=placed[..]
+	story_setup.triggers_and_zones(s)?
+	story_setup.machines(s)?
+	raid_setup.setup(s)?
+	modes_setup.setup(s)?
+	story_setup.vars(s)?
+	grid_field_setup.setup(s)?
+	hero_setup.direct_control_rules(s)?
+	progression_setup.setup(s)?
+	encounter_setup.setup(s)?
+	weather_setup.setup(s)?
+	drive_setup.cars(s)?
+	town_setup.trade(s)?
+	town_setup.careers(s)?
+	town_setup.prompt_menus(s)
+	sensor_setup.setup(s)?
+	field_ops_setup.setup(s)?
+	drive_setup.ways(s)?
+	let cars = driving.driving_data(g)
+	let grid_cars = cars!=none&&pairs.the(cars).rules.enabled
+	if w.host==none||grid_cars { drive_setup.race_of(s)? }
+	hero_setup.arsenal_rules(s)?
+	traffic_setup.setup(s)?
+	if let h = w.host {
+		g.shared_match = host_systems.SharedMatch { grid_vehicles: grid_cars, damage_types: made.whole.damage_types[..] }
+		if h.characters { _characters(s)? }
+	}
+	g.script_store = script.ScriptStore {}
+	var own = rule_scripts.scripts()
+	if let given = w.script { own = given }
+	let wrong: [str] = []
+	// Json::getInt returns int64_t. A premature cast can turn a negative
+	// limit into a large allowance or wrap a large one below its floor.
+	own.script_limit=max(long(10000),book.whole(s.r,s.rules,"scriptBudget",1000000)?)
+	own.command_limit=max(long(1000),book.whole(s.r,s.rules,"commandBudget",200000)?)
+	own.commands = script_commands.read(s.r, rules_doc.at(both, s.rules, "commands"), map(made.whole.resources, x => x.id), wrong)?
+	for text in wrong { rule_scripts.wrong(own, 0, text) }
+	g.core.script = script.of_rules(own)
+	let run = match_run.run_of(g, w.seed, w.delay, w.record, w.role)
+	run.single_authority_physics = physics
+	let load: fn(data.Node) -> rules_tuning.Sheet! = n => rules_tuning.read(rules_ready.whole(n)?,ai_controllers.names(policies))
+	if !match_run.own_titled(run,match_run.Owner {
+		target: "rules", most: rules_tuning.MOST_BYTES, save: () => "{}"
+		fold: (state,payload) => rules_tuning.fold(rules_,rules_tuning.sheet(pairs.the(g.core.rules)),state,payload,load)
+		install: (state,_) => live_edits.tune(g,rules_,state,load)
+	},"Rules tuning") { fail("rules live data registration failed") }
+	planet_water.setup(s, run)
+	liquid_setup.setup(s, run)?
+	matter_setup.heat_of(s, run, at => nature_setup.kelvins(g, at))?
+	matter_setup.ground_of(s, run)?
+	_systems(run, s, w.host)?
+	g.match_outcome = game_core.MatchOutcome { result: 0, tick: 0, blob: [] }
+	world.sys_creep(g)
+	game.flush(g)
+	economy.sys_economy(g)
+	game.flush(g)
+	_ways(g, w.ways)
+	_kept(run, s, made.book)
+	if start.has_part(s, "physis") { nature_setup.setup(run, _book(data.write(whole))?)? }
+	transmute_setup.install(run, whole, placed)?
+	if w.host==none||pairs.the(w.host).characters {
+		let built_in = run.parts.all[..]
+		attach(run, own, rules_, whole, placed)?
+		if len(run.parts.all)>len(built_in) { match_run.keep_project_parts(run, built_in) }
+	}
+	match_run.finish_setup(run)
+	rule_scripts.begin(g, own)
+	return Played { run, g, s, placed }
+}
+
+fn _seated(seed: u64, rate: long, map_: data.Node) -> game.Game {
+	let g = game.new_game()
+	g.tick_rate = rate
+	g.dt = num.ratio(1, rate)
+	g.restored = 1
+	g.chance = chance.make_random(seed, 0xda3e39cb94b95bdb)
+	match_new.seats(g, data.member(map_, "players"))
+	return g
+}
+
+// Standalone MapGen.h entry for tools that generate before starting a match.
+// visual is game.json's terrain object or data.nothing().
+fn generate_map(rules_, template, request, visual: data.Node, seed: u64, players: int) -> data.Node! {
+	let policies = project_ai.policies()
+	let made = _rules_with(rules_,policies)?
+	let input = data.new_object()
+	data.put(input,"rules",rules_)
+	data.put(input,"map",template)
+	data.put(input,"request",request)
+	if visual.kind!=data.NOTHING { data.put(input,"visual",visual) }
+	return map_made.generate(_book(data.write(input))?,made.whole,seed,players,text=>_planet(rules_,text,policies))?
+}
+
+// A match for the makers of maps: on a planet that they ask about.
+fn _planet(rules_: data.Node, text: str, policies: [ai_controllers.Policy]) -> map_made.Begun! {
+	let map_ = _node(text, "map")?
+	let w = Wish { rules: "", map_: "", seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
+	let m = _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, false, project_modules.attach)?
+	let grid = pairs.the(m.g.state).grid
+	return map_made.Begun { grid, starts: map_made.starts(pairs.the(grid.surf), m.s.r.b, start.part(m.s, "players"))? }
+}
+
+fn begin(w: Wish) -> Played! = begin_with_policies(w,project_ai.policies())
+
+// SimConfig.singleAuthorityPhysics is opt-in even offline. The host still
+// owns scene creation and publication. The default grid runner keeps it disabled.
+fn begin_with_physics(w: Wish) -> Played! = _play(w,project_ai.policies(),true,project_modules.attach)
+
+fn begin_with_policies(w: Wish, policies: [ai_controllers.Policy]) -> Played! = _play(w,policies,false,project_modules.attach)
+
+fn begin_with(w: Wish, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! =
+	_play(w,project_ai.policies(),false,attach)
+
+fn _play(w: Wish, policies: [ai_controllers.Policy], physics: bool, attach: fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity]) -> !) -> Played! {
+	let map_ = _node(w.map_, "map")?
+	return _prepared(w,_node(w.rules,"rules")?,map_,policies,physics,attach)
+}
+
+// Host selection has parsed both documents already. Keep the same expansion,
+// map overrides and project policy checks as the string entry point.
+fn begin_loaded(w:Wish,rules,map_:data.Node) -> Played! =
+	_prepared(w,rules,map_,project_ai.policies(),false,project_modules.attach)
+
+fn _prepared(w:Wish,rules,map_:data.Node,policies:[ai_controllers.Policy],physics:bool,
+	attach:fn(match_run.Run,rule_scripts.Scripts,data.Node,data.Node,[pools.Entity])->!) -> Played! {
+	let rules_ = rules_ready.for_map(data.resolve(rules)?,map_)?
+	return _begin(_seated(w.seed, w.rate, map_), w, rules_, map_, policies, physics, attach)
+}
+
+fn _small(map_: str) -> Wish = Wish {
+	rules: "{\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]},\"scout\":{\"health\":{\"max\":40},\"move\":{\"speed\":3,\"radius\":0.4}}}}"
+	map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline
+}
+
+test "a small match begins, a wrong one says why" {
+	let rows = join(array(12, "\"............\""), ",")
+	let players = "\"players\":[{\"name\":\"Ann\"},{\"controller\":\"empty\"}]"
+	let m = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"entities\":[{\"type\":\"hall\",\"pos\":[3,3],\"owner\":1},{\"type\":\"scout\",\"pos\":[8,8],\"owner\":2}]}"))?
+	assert len(m.g.unit.owner)==2&&len(m.placed)==2
+	assert pairs.the(m.g.state).grid.w==12
+	let steps = map(m.run.systems, x => x.name)
+	assert steps[0]=="gameplayClock"&&steps[len(steps)-1]=="outcome"&&!contains(steps, "traffic")
+	assert m.run.ready&&match_run.checksum(m.run)!=0
+	if let _ = begin(_small("{\"size\":[12,12],\"terrain\":["+rows+"],"+players+",\"rules\":{\"types\":{}}}")) { assert false } else why { assert starts_with(why, "map rules.types: this block cannot be overridden") }
+}
+
+// These maps and checksums are shared with tests/fledge/modules/match_setup_test.fdg.
+// Native references from tools/fledge/compare_match/old_match.cpp, seed 7, 20 Hz.
+fn _matter_fixture() -> Wish {
+	let heat = "{\"volumes\":[{\"at\":[9.5,0,10],\"size\":[1,1,4],\"cell\":0.5,\"ambient\":38,\"speed\":60,\"walls\":true,\"matter\":[{\"is\":\"water\",\"at\":[0,0,0],\"size\":[1,1,4],\"temperature\":4}],\"climate\":true}],\"sources\":[{\"at\":[1.5,0.8,3.5],\"radius\":3,\"temperature\":634,\"wind\":1}]}"
+	let ground = "{\"fields\":[{\"at\":[1,0,5],\"size\":[6,7],\"is\":\"mud\",\"depth\":0.4}],\"loads\":{\"tank\":{\"kind\":\"tracks\",\"mass\":22948}}}"
+	let physis = "{\"grid\":{\"originX\":0,\"originZ\":0,\"width\":13,\"height\":11,\"cellSizeMeters\":2,\"seed\":62},\"climate\":{\"baseTemperature\":-8,\"baseHumidity\":0.67},\"enableStorms\":true,\"storms\":[{\"id\":\"s\",\"kind\":\"Hurricane\",\"center\":[5,0,5],\"eyeRadiusMeters\":2,\"outerRadiusMeters\":12}],\"snowpack\":{\"topology\":\"plane\",\"snowfallMmPerHour\":60000},\"trackedFields\":true}"
+	let map_ = "{\"size\":[24,16],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(16, "\"........................\""), ",")+"]},\"entities\":[{\"type\":\"walker\",\"player\":1,\"x\":7,\"y\":3},{\"type\":\"rock\",\"player\":1,\"x\":5,\"y\":13},{\"type\":\"rock\",\"player\":2,\"x\":1,\"y\":8}],\"heat\":"+heat+",\"ground\":"+ground+",\"physis\":"+physis+"}"
+	return Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"walker\":{\"hp\":60,\"speed\":3,\"radius\":0.3},\"tank\":{\"hp\":200,\"speed\":2,\"radius\":0.6},\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
+}
+
+test "a match with matter that melts, soft ground and nature" {
+	let m = begin(_matter_fixture())?
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 16137395712086727853 : 433308118526272052)
+	let g = m.g
+	assert g.heat!=none&&g.soft_ground!=none&&g.nature!=none
+	for _ in 0..40 {
+		for x in m.run.systems {
+			if starts_with(x.name, "heat.")||starts_with(x.name, "ground.")||x.name=="physis" {
+				let go = x.run
+				go(g)
+			}
+		}
+	}
+	assert pairs.the(g.nature).tick==40&&len(pairs.the(g.soft_ground).walkers.data)>0
+}
+
+fn _liquid_fixture() -> Wish {
+	let water = "{\"surfaces\":[{\"id\":1,\"kind\":\"lake\",\"shape\":\"disc\",\"radius\":4,\"center\":[9,0,9],\"surfaceY\":0.9,\"bottomY\":-1},{\"id\":2,\"kind\":\"pool\",\"shape\":\"box\",\"halfExtents\":[1,1],\"center\":[5,0,2],\"surfaceY\":0.2,\"bottomY\":-1}]}"
+	let liqua = "{\"volumes\":[{\"id\":\"tank\",\"box\":{\"lo\":[2,0,2],\"hi\":[2.8,0.8,2.8]},\"h\":0.2,\"fills\":[{\"lo\":[2,0,2],\"hi\":[2.8,0.4,2.8]}],\"flood\":{\"surfaceId\":2,\"gridCm\":40,\"originXcm\":180,\"originZcm\":180,\"cells\":[[0,0,0],[0,1,0],[1,0,0],[1,1,0]],\"ports\":[{\"kind\":\"inflow\",\"x\":1,\"z\":1,\"maxCmPerTick\":9,\"lipCm\":20}]}},{\"id\":\"near\",\"bounds\":\"open\",\"box\":{\"lo\":[8,0,8],\"hi\":[10,2,10]},\"h\":0.2,\"terrain\":true,\"zone\":{\"radius\":0.6,\"depth\":0.4}},{\"id\":\"hot\",\"box\":{\"lo\":[5,0,2],\"hi\":[5.6,0.8,2.6]},\"h\":0.2,\"materials\":[{\"preset\":\"lava\"}],\"fills\":[{\"lo\":[5,0.2,2],\"hi\":[5.6,0.6,2.6],\"temperature\":900}],\"emitters\":[{\"position\":[5.3,0.6,2.3],\"velocity\":[0,-3,0],\"radius\":0.1,\"temperature\":1200}],\"nereid\":true},{\"id\":\"grid\",\"box\":{\"lo\":[12,0,2],\"hi\":[12.8,0.8,2.8]},\"h\":0.2,\"solver\":\"apic\",\"fills\":[{\"lo\":[12,0,2],\"hi\":[12.4,0.8,2.8]}]}]}"
+	let map_ = "{\"size\":[16,12],\"players\":[{\"name\":\"A\",\"team\":1},{\"name\":\"B\",\"team\":2}],\"terrain\":{\"rows\":["+join(array(12, "\"................\""), ",")+"]},\"entities\":[{\"type\":\"rock\",\"player\":1,\"x\":1,\"y\":8}],\"terrainWaterSource\":\"nereidWater\",\"nereidWater\":"+water+",\"liqua\":"+liqua+"}"
+	return Wish { rules: "{\"victory\":{\"mode\":\"score\",\"seconds\":1000000,\"keyLoses\":false},\"types\":{\"rock\":{\"hp\":50,\"speed\":0}}}", map_, seed: 7, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: match_run.Role.Offline }
+}
+
+test "a match with a tank that floods, particles in a lake, lava and water on a grid" {
+	let m = begin(_liquid_fixture())?
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 5047001035964051444 : 899507472723171679)
+	for _ in 0..10 { match_run.step(m.run) }
+	assert unchecked(u64(match_run.checksum(m.run)))==(num.FLOAT ? 12912992574323119064 : 12354244003666135821)
+	let bytes = match_run.write(m.run)
+	for _ in 0..3 { match_run.step(m.run) }
+	let later = match_run.checksum(m.run)
+	assert match_run.read(m.run, bytes)==""
+	for _ in 0..3 { match_run.step(m.run) }
+	assert match_run.checksum(m.run)==later
+}

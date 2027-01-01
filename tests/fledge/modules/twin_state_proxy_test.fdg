@@ -1,0 +1,74 @@
+// Compare tests/fledge/compare/old_sums/twin_state_proxy.cpp on GameCore.
+use game/game
+use game/match_setup as setup
+use game/twin_tick as vm
+
+fn _match() -> game.Game! {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""name"":""Ann""},{""name"":""Bo""}],""entities"":[{""type"":""pawn"",""pos"":[3,3],""owner"":1},{""type"":""pawn"",""pos"":[9,9],""owner"":2}]}")
+	w.rules=@"{""resources"":{""gold"":{""kind"":""stock"",""start"":17}},""types"":{""pawn"":{""health"":{""max"":40}}}}"
+	return setup.begin(w)?.g
+}
+
+fn _run(g:game.Game,body,why:str) -> vm.Hook! {
+	let h=vm.prepare_module("function tick(s) "+body+" end","meter",{})?
+	vm.tick(h,g)
+	if why=="" {
+		if h.errors!=0 { fail(h.last) }
+	} else if h.errors!=1||h.last!="tick: meter.twin.lua:1: "+why { fail(h.last) }
+	return h
+}
+
+test "twin state proxy supports bracketed writes, copies, nil and rule names" {
+	let h=_run(_match()?,@"
+        local slot='v'
+        local r=twin.resource_name(fx(1,2))
+        local t=twin.type_name(0)
+        s[slot][r],s['v'][t]=42,7
+        s['a'][s['id']]={s.v.gold,s.v.pawn,-3}
+        local copy=s['a'].meter
+        copy[1]=100
+        s['a'].copy=copy
+        s['v'].size=#s['a'].meter
+        s['v'].first=s.a.meter[1]
+        s['v']['x\0y']=11
+        s['v'].pawn=nil
+        s['a'].copy=nil
+        if twin.resource_name(-1)==nil and twin.type_name(4294967296)==nil then s.v.outside=1 end
+    ","")?
+	assert len(h.fields)==5&&h.fields["first"]==42&&h.fields["gold"]==42
+	assert h.fields["size"]==3&&h.fields["x\0y"]==11&&h.fields["outside"]==1
+	let row=h.arrays["meter"]
+	assert len(h.arrays)==1&&len(row)==3&&row[0]==42&&row[1]==7&&row[2]== -3
+}
+
+test "twin state proxy root has no positional fields" {
+	let h=_run(game.new_game(),"if s[s.v]~=nil or s[s.a]~=nil then error(1) end s.a.from_state=s s.v.size=#s","")?
+	assert len(h.arrays["from_state"])==0&&h.fields["size"]==0
+}
+
+test "twin state proxy validates dotted keys only after evaluating RHS" {
+	let g=game.new_game()
+	let key=join(array(129,"x"),"")
+	let h=_run(g,"local function rhs() s.v.ran=1 return 2 end s.v."+key+"=rhs()","s.v: key must have 1..128 characters")?
+	assert len(h.fields)==1&&h.fields["ran"]==1
+	_run(g,"s.v.x=#s.a."+key,"s.a: key must have 1..128 characters")?
+}
+
+test "twin state proxy reports invalid writes atomically and names require integers" {
+	let g=_match()?
+	let h=_run(g,"s.a.keep={42} s['a'].keep={1,false}","s.a.keep[2]: integer expected (fx values raw: fx.rawof(x))")?
+	assert len(h.arrays["keep"])==1&&h.arrays["keep"][0]==42
+	_run(g,"s['v'][false]=1","s.v: key must be a string")?
+	_run(g,"s['a']['']={}","s.a: key must have 1..128 characters")?
+	_run(g,"s.v.x=twin.resource_name('0')","twin.resource_name: integer expected")?
+	_run(g,"s.v.x=twin.type_name(false)","twin.type_name: integer expected")?
+}
+
+test "twin state proxy keeps wrapper bindings and identifier limits" {
+	let name=join(array(129,"k"),"")
+	for body in ["s['v']={}","s['a']=nil","s['id']='other'","local "+name+"=1"] {
+		if let _=vm.prepare_module("function tick(s) "+body+" end","meter",{}) { fail(body) }
+	}
+	let h=_run(game.new_game(),"if false then s.v."+name+"=1 end s.v.ok=1","")?
+	assert h.fields["ok"]==1
+}

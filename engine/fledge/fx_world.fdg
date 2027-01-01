@@ -1,0 +1,490 @@
+// The particles that live: their numbers, the plays of effects that make them, their trails, and what happens to them that is not their step
+// (fx_step.fdg) or their birth (fx_spawn.fdg). The names below are the places in rows of numbers. Lists grow with what is in them.
+use fx_table
+use gpu
+use math
+use particle_program
+use vectors
+
+const _PI: f32 = 3.1415927
+const DEGREE: f32 = _PI/180.0
+
+value struct Colour { r, g, b, a: f32 }
+
+value struct Eight { a, b, c, d, e, f, g, h: f32 }
+
+// A particle. Programs reach the numbers up to `birth_number` by their places (particle_program.fdg).
+value struct Particle {
+	age: f32
+	life_share, step, uid_number: f32 // only for programs
+	place, speed: vectors.Vec
+	size, rotation: f32
+	tint: Colour
+	attributes: Eight // of its own program
+	params: Eight // of the play that made it
+	birth_number: f32
+	per_life, spin, scale: f32
+	own_speed: vectors.Vec // the "velocity" of its emitter, in the world
+	aspect: f32
+	shown_speed: vectors.Vec // with what moved it in the last step alone
+	start_direction: vectors.Vec
+	depth: f32 // size z / size x, of meshes
+	rotation_x, rotation_y: f32
+	gravity, noise_size: f32 // times
+}
+const PROGRAM_NUMBERS = 33 // that a program reaches
+
+value struct Words {
+	uid, owner, effect, emitter, batch: int // owner: handle of the play
+	trail: int // -1: none
+	frame, level, mesh, row, flags: int
+}
+
+// What the flags of a particle have.
+const FLIP_U = 1
+const FLIP_V = 2
+const INSIDE = 4 // a volume of the trigger
+const KNOWN = 8 // whether INSIDE is known
+const ALIGNED = 16
+const TURNS_BACK = 32
+
+// A play of an effect. `side`, `direction` and `front`: its axes in the world.
+value struct Play {
+	place, before, direction, side, front: vectors.Vec
+	scale: f32
+	tint: Colour
+	params: Eight
+	time: f32
+	moved, speed: vectors.Vec // in the last step
+	size_times, rotation_more, life_times, time_times: f32
+}
+
+// What a play counts for each of its emitters, 16 numbers of a kind: parts of particles to come, delays, ways around the arc, its
+// particles.
+const COUNTED = 0
+const DELAY = 16
+const ARC = 32
+const ALIVE = 48
+const COUNTS = 64
+
+value struct PlayState {
+	generation, effect, live, level: int // live: its particles
+	bursts_done: int // a bit for each emitter
+	used, stopped, finishing: bool
+	emitting: bool // false: done, and it stays while it has particles
+}
+
+// The state of all.
+const S_RANDOM = 0
+const S_LAST_UID = 1
+const S_PARTICLES = 2
+const S_TRAILS = 3
+const S_FREE_TRAILS = 4
+const S_SLOTS = 5
+const S_FREE_SLOTS = 6
+const S_ORPHANS = 7
+const S_WAITING = 8
+const S_DROPPED = 9
+const S_MOST = 10
+const S_QUALITY = 11
+const S_CURVED = 12
+const S_TRAIL_ROOM = 13
+const S_ORPHAN_ROOM = 14
+const S_HITS = 15
+const STATE = 16
+
+const R_CLOCK = 0
+const R_WIND = 1
+const STATE_NUMBERS = 4
+
+// A trail: 9 places, 9 times, the newest point, how many there are and how long one stays.
+const POINTS = 9
+const T_TIMES = 27
+const T_NEWEST = 36
+const T_COUNT = 37
+const T_STAY = 38
+const TRAIL = 39
+
+// A trail without its particle: scale, size and colour; trail, effect and emitter.
+const ORPHAN = 6
+const ORPHAN_WORDS = 3
+
+// An effect that starts where something happened to a particle: place, scale, colour, times of size, rotation to add, times of life, seconds;
+// effect, emitter, sub-emitter and level.
+const START = 12
+const START_WORDS = 4
+const MOST_STARTS = 256
+const _DEEPEST = 3
+
+// What only the engine can answer. It takes the question from `asked` and puts the answer there.
+const ASK_GROUND = 0 // x, z -> height
+const ASK_UP = 1 // place -> up
+const ASK_ALTITUDE = 2 // place -> height over the ground
+const ASK_SCENE = 3 // from, to, radius -> normal, part of the way, depth
+const ANSWERS = 8
+
+// The events that start effects, and the stages of programs.
+const BIRTH = 0
+const DEATH = 1
+const COLLIDED = 2
+const TRIGGERED = 3
+const MANUAL = 4
+const AT_BIRTH = 0
+const IN_STEP = 1
+const AT_DEATH = 2
+const AT_HIT = 3
+const AT_TRIGGER = 4
+
+extern fn _ask(door: ptr, question: int, a, b: long, to: [f32], bytes: long) -> long = "nemi_gpu_data"
+
+fn ask(w: World, question: int) -> bool = _ask(w.door, question, 0, 0, w.asked, 4*ANSWERS)!=0
+
+// No list grows in the step of a particle: then the loop over them would free memory after each one, which takes longer than most steps.
+// `starts` has all its room from the start, `free_trails` and `orphans` get theirs with each trail (fx_spawn.fdg).
+struct World {
+	table: [f32]
+	keys: [fx_table.Key] // the same numbers, for curves
+	effects: [int] // where each effect starts in the table, the number of its first emitter and how many it has
+	emitters: [fx_table.Emitter]
+	p: [Particle]
+	row: [f32] // the numbers of one particle, for its program
+	q: [Words]
+	plays: [Play]
+	counts: [f32]
+	states: [PlayState]
+	free: [int] // plays that can be used again
+	trails: [f32]
+	free_trails: [int]
+	orphans: [f32]
+	orphan_words: [int]
+	starts: [f32]
+	start_words: [int]
+	s: [int]
+	r: [f32]
+	asked: [f32]
+	stack: [f32]
+	door: ptr // to C, see gpu.fdg
+}
+
+fn vec(a: [f32], at: int) -> vectors.Vec = vectors.vec(a[at], a[at+1], a[at+2])
+
+fn put(a: [f32], at: int, v: vectors.Vec) {
+	a[at] = v.x
+	a[at+1] = v.y
+	a[at+2] = v.z
+}
+
+fn long_of(v: vectors.Vec) -> f32 = math.sqrt(vectors.dot(v, v))
+
+// Where an effect starts in the table, and the number of an emitter.
+fn effect_of(w: World, effect: int) -> int = w.effects[3*effect]
+
+fn emitter_of(w: World, effect, emitter: int) -> int = w.effects[3*effect+1]+emitter
+
+fn emitters_of(w: World, effect: int) -> int = w.effects[3*effect+2]
+
+// ---- chance
+
+const _LOW: long = 0xffffffff
+
+// The number of chance after `n`, both 32 bits (xorshift).
+fn following(n: int) -> int {
+	let a = unchecked(n^n<<13)
+	let b = a^(a>>17&0x7fff)
+	return unchecked(b^b<<5)
+}
+
+fn _next(w: World) -> int {
+	let x = following(w.s[S_RANDOM])
+	w.s[S_RANDOM] = x
+	return x
+}
+
+// A random number from 0 to 1, without 1.
+fn unit(w: World) -> f32 = f32(_next(w)>>8&0xffffff)*(1.0/16777216.0)
+
+fn between(w: World, r: fx_table.Range) -> f32 = r.low+(r.high-r.low)*unit(w)
+
+// A range of the emitter `e` at a time from 0 to 1; `chance` chooses between its ends.
+fn at(w: World, e: int, r: fx_table.Range, time, chance: f32) -> f32 {
+	if r.keys==0 { return r.low+(r.high-r.low)*chance }
+	return fx_table.at(w.keys, w.emitters[e].base/2, r, time, chance)
+}
+
+// A value at a time, or a random one of the range: one number of chance in both cases.
+fn value(w: World, e: int, r: fx_table.Range, time: f32) -> f32 {
+	return at(w, e, r, time, unit(w))
+}
+
+fn whole(w: World, x: f32) -> int {
+	let n = int(x)
+	return n+(unit(w)<x-f32(n) ? 1 : 0)
+}
+
+fn direction(w: World) -> vectors.Vec {
+	let z = unit(w)*2.0-1.0
+	let a = unit(w)*2.0*_PI
+	let r = math.sqrt(max(0.0, 1.0-z*z))
+	return vectors.vec(r*math.cos(a), z, r*math.sin(a))
+}
+
+// A random number that a particle keeps for its life, another one for each `use_of`.
+fn own(uid, use_of: int) -> f32 {
+	let mask = u64(0xffffffff)
+	let salt = (u64(use_of)*u64(0x85ebca6b)+u64(0x9e3779b9))&mask
+	var h = (u64(long(uid)&_LOW)*u64(2654435761)&mask)^salt
+	h = h^(h>>15)
+	h = h*u64(0x2c1b3c6d)&mask
+	h = h^(h>>12)
+	h = h*u64(0x297a2d39)&mask
+	h = h^(h>>15)
+	return f32(int(h>>8))*(1.0/16777216.0)
+}
+
+// A range at a time of a life, 0 to 1, with the own chance of a particle. In most steps of most particles, so without `fx_table.at`.
+fn own_value(w: World, e: int, r: fx_table.Range, time: f32, uid, use_of: int) -> f32 {
+	if r.keys==0 { return r.low==r.high ? r.low : r.low+(r.high-r.low)*own(uid, use_of) }
+	return own_curve(w.keys, w.emitters[e].base/2, r.curve, r.keys, r.lower, r.lower_keys, time, uid, use_of)
+}
+
+// The same of a range with curves, whose keys are counted from `base`.
+fn own_curve(all: [fx_table.Key], base, curve, keys, lower, lower_keys: int, time: f32, uid, use_of: int) -> f32 {
+	let high = fx_table.curve(all, base+curve, keys, time)
+	if lower_keys==0 { return high }
+	let low = fx_table.curve(all, base+lower, lower_keys, time)
+	return low+(high-low)*own(uid, use_of)
+}
+
+// ---- plays
+
+// The number of a play that still is the one meant, or -1.
+fn play_of(w: World, handle: int) -> int {
+	if handle==0 { return -1 }
+	let slot = (handle&0xffff)-1
+	if slot<0||slot>=w.s[S_SLOTS] { return -1 }
+	return w.states[slot].used&&w.states[slot].generation==((handle>>16)&0xffff) ? slot : -1
+}
+
+fn handle_of(w: World, slot: int) -> int = unchecked(w.states[slot].generation<<16)|slot+1
+
+// From the axes of the play into the world.
+fn outward(w: World, slot: int, v: vectors.Vec) -> vectors.Vec {
+	return w.plays[slot].side*v.x+w.plays[slot].direction*v.y+w.plays[slot].front*v.z
+}
+
+fn free_play(w: World, slot: int) {
+	if !w.states[slot].used { return }
+	w.states[slot].used = false
+	w.free[w.s[S_FREE_SLOTS]] = slot
+	w.s[S_FREE_SLOTS] += 1
+}
+
+// ---- particles
+
+fn life_share(w: World, i: int) -> f32 = min(w.p[i].age*w.p[i].per_life, 1.0)
+
+fn colour_at(a: [f32], at: int) -> Colour = Colour { r: a[at], g: a[at+1], b: a[at+2], a: a[at+3] }
+
+fn blend(a, b: Colour, f: f32) -> Colour = Colour { r: a.r+(b.r-a.r)*f, g: a.g+(b.g-a.g)*f, b: a.b+(b.b-a.b)*f, a: a.a+(b.a-a.a)*f }
+
+fn times(a, b: Colour) -> Colour = Colour { r: a.r*b.r, g: a.g*b.g, b: a.b*b.b, a: a.a*b.a }
+
+fn put_colour(a: [f32], at: int, c: Colour) {
+	a[at] = c.r
+	a[at+1] = c.g
+	a[at+2] = c.b
+	a[at+3] = c.a
+}
+
+fn eighth(e: Eight, k: int) -> f32 {
+	return match k {
+		0 => e.a
+		1 => e.b
+		2 => e.c
+		3 => e.d
+		4 => e.e
+		5 => e.f
+		6 => e.g
+		_ => e.h
+	}
+}
+
+fn eight(a: [f32], at: int) -> Eight = Eight { a: a[at], b: a[at+1], c: a[at+2], d: a[at+3], e: a[at+4], f: a[at+5], g: a[at+6], h: a[at+7] }
+
+fn put_eight(a: [f32], at: int, e: Eight) {
+	a[at] = e.a
+	a[at+1] = e.b
+	a[at+2] = e.c
+	a[at+3] = e.d
+	a[at+4] = e.e
+	a[at+5] = e.f
+	a[at+6] = e.g
+	a[at+7] = e.h
+}
+
+// The colour that a particle has now.
+fn colour(w: World, i, e: int) -> Colour {
+	let k = fx_table.sample(life_share(w, i))
+	var c = colour_at(w.table, w.emitters[e].base+fx_table.COLOURS+4*k)
+	if w.emitters[e].colour_low { c = blend(colour_at(w.table, w.emitters[e].base+fx_table.LOW_COLOURS+4*k), c, own(w.q[i].uid, 51)) }
+	return times(c, w.p[i].tint)
+}
+
+// Its size in the world.
+fn size(w: World, i, e: int, share: f32) -> f32 {
+	let k = fx_table.sample(share)
+	var s = w.table[w.emitters[e].base+fx_table.SIZES+k]
+	if w.emitters[e].size_low {
+		let low = w.table[w.emitters[e].base+fx_table.LOW_SIZES+k]
+		s = low+(s-low)*own(w.q[i].uid, 52)
+	}
+	s = w.p[i].size*s*w.p[i].noise_size
+	if w.emitters[e].size_by_speed {
+		s *= w.table[w.emitters[e].base+fx_table.SPEED_SIZES+fx_table.speed_sample(w.emitters[e].size_speed, long_of(w.p[i].shown_speed)/w.p[i].scale)]
+	}
+	return s
+}
+
+fn has_stage(w: World, e, stage: int) -> bool {
+	let program = w.emitters[e].program
+	return program!=0&&particle_program.has(w.table, w.emitters[e].base+program, stage)
+}
+
+// Runs a stage of the program of a particle. Numbers that leave their limits are left out.
+fn run(w: World, i, e, stage: int, dt: f32) {
+	if !has_stage(w, e, stage) { return }
+	let program = w.emitters[e].base+w.emitters[e].program
+	let r = w.row
+	let p = w.p[i]
+	r[0] = p.age
+	r[1] = life_share(w, i)
+	r[2] = dt
+	r[3] = f32(long(w.q[i].uid)&_LOW)
+	put(r, 4, p.place)
+	put(r, 7, p.speed)
+	r[10] = p.size
+	r[11] = p.rotation
+	put_colour(r, 12, p.tint)
+	put_eight(r, 16, p.attributes)
+	put_eight(r, 24, p.params)
+	r[32] = p.birth_number
+	let _all = particle_program.run(w.table, program, stage, r, 0, w.stack)
+	w.p[i].age = r[0]
+	w.p[i].life_share = r[1]
+	w.p[i].step = r[2]
+	w.p[i].uid_number = r[3]
+	w.p[i].place = vec(r, 4)
+	w.p[i].speed = vec(r, 7)
+	w.p[i].size = r[10]
+	w.p[i].rotation = r[11]
+	w.p[i].tint = colour_at(r, 12)
+	w.p[i].attributes = eight(r, 16)
+	w.p[i].params = eight(r, 24)
+	w.p[i].birth_number = r[32]
+}
+
+// Notes the effects that start when something happens to a particle.
+fn note(w: World, i, e, event: int, place: vectors.Vec) {
+	for k in 0..w.emitters[e].subs {
+		let s = w.emitters[e].base+w.emitters[e].sub_list+fx_table.SUB_SIZE*k
+		if int(w.table[s])!=event||w.s[S_WAITING]>=MOST_STARTS||w.q[i].level+1>_DEEPEST { continue }
+		if w.table[s+1]<1.0&&unit(w)>=w.table[s+1] { continue }
+		var c = w.p[i].tint
+		if w.table[s+2]!=0.0 {
+			let now = colour(w, i, e)
+			c = Colour { r: now.r, g: now.g, b: now.b, a: c.a }
+		}
+		let share = life_share(w, i)
+		let b = w.s[S_WAITING]*START
+		put(w.starts, b, place)
+		w.starts[b+3] = w.p[i].scale
+		put_colour(w.starts, b+4, c)
+		w.starts[b+8] = w.table[s+3]!=0.0 ? size(w, i, e, share)/w.p[i].scale : 1.0
+		w.starts[b+9] = w.table[s+4]!=0.0 ? w.p[i].rotation : 0.0
+		w.starts[b+10] = w.table[s+5]!=0.0 ? max(0.05, 1.0-share) : 1.0
+		w.starts[b+11] = w.table[s+6]!=0.0 ? max(0.02, (1.0-share)/w.p[i].per_life) : 0.0
+		let n = w.s[S_WAITING]*START_WORDS
+		w.start_words[n] = w.q[i].effect
+		w.start_words[n+1] = w.q[i].emitter
+		w.start_words[n+2] = k
+		w.start_words[n+3] = w.q[i].level+1
+		w.s[S_WAITING] += 1
+	}
+}
+
+fn _free_place(w: World, trail: int) {
+	let n = w.s[S_FREE_TRAILS]
+	w.free_trails[n] = trail
+	w.s[S_FREE_TRAILS] += 1
+}
+
+fn _leave_trail(w: World, i, e: int) {
+	let trail = w.q[i].trail
+	if trail<0 { return }
+	w.q[i].trail = -1
+	if w.emitters[e].trail_dies||w.trails[trail*TRAIL+T_COUNT]<=1.0||w.s[S_ORPHANS]>=w.s[S_ORPHAN_ROOM] {
+		_free_place(w, trail)
+		return
+	}
+	let n = w.s[S_ORPHANS]
+	w.s[S_ORPHANS] += 1
+	w.orphan_words[n*ORPHAN_WORDS] = trail
+	w.orphan_words[n*ORPHAN_WORDS+1] = w.q[i].effect
+	w.orphan_words[n*ORPHAN_WORDS+2] = w.q[i].emitter
+	w.orphans[n*ORPHAN] = w.p[i].scale
+	w.orphans[n*ORPHAN+1] = size(w, i, e, life_share(w, i))
+	put_colour(w.orphans, n*ORPHAN+2, w.emitters[e].trail_colour ? colour(w, i, e) : w.p[i].tint)
+}
+
+// Takes a particle away; the last one gets its place. `events`: with what its death starts.
+fn die(w: World, i: int, events: bool) {
+	let e = emitter_of(w, w.q[i].effect, w.q[i].emitter)
+	let slot = play_of(w, w.q[i].owner)
+	if slot>=0 {
+		let alive = slot*COUNTS+ALIVE+w.q[i].emitter
+		if w.counts[alive]>0.0 { w.counts[alive] -= 1.0 }
+		if w.states[slot].live>0 { w.states[slot].live -= 1 }
+	}
+	if events {
+		run(w, i, e, AT_DEATH, 0.0)
+		if w.emitters[e].modules { note(w, i, e, DEATH, w.p[i].place) }
+	}
+	_leave_trail(w, i, e)
+	if slot>=0&&!w.states[slot].emitting&&w.states[slot].live==0 { free_play(w, slot) }
+	w.s[S_PARTICLES] -= 1
+	let last = w.s[S_PARTICLES]
+	if last!=i {
+		w.p[i] = w.p[last]
+		w.q[i] = w.q[last]
+	}
+}
+
+fn free_trail(w: World, orphan: int) {
+	_free_place(w, w.orphan_words[orphan*ORPHAN_WORDS])
+	w.s[S_ORPHANS] -= 1
+	let last = w.s[S_ORPHANS]
+	for k in 0..ORPHAN { w.orphans[orphan*ORPHAN+k] = w.orphans[last*ORPHAN+k] }
+	for k in 0..ORPHAN_WORDS { w.orphan_words[orphan*ORPHAN_WORDS+k] = w.orphan_words[last*ORPHAN_WORDS+k] }
+}
+
+// Time of a point of a trail, 0 for the newest.
+fn point_time(w: World, trail, k: int) -> f32 {
+	return w.trails[trail+T_TIMES+(int(w.trails[trail+T_NEWEST])-k+POINTS)%POINTS]
+}
+
+fn newest(w: World, trail: int) -> vectors.Vec = vec(w.trails, trail+3*int(w.trails[trail+T_NEWEST]))
+
+// Lets go of the points that are too old, down to `least`.
+fn shorten(w: World, trail, least: int) {
+	var n = int(w.trails[trail+T_COUNT])
+	while n>least&&w.r[R_CLOCK]-point_time(w, trail, n-1)>w.trails[trail+T_STAY] { n -= 1 }
+	w.trails[trail+T_COUNT] = f32(n)
+}
+
+value struct Sides { side, front: vectors.Vec }
+
+// Two ways that stand across `n`.
+fn sides(n: vectors.Vec) -> Sides {
+	let side = vectors.unit(vectors.cross(abs(n.y)<0.99 ? vectors.vec(0.0, 1.0, 0.0) : vectors.vec(1.0, 0.0, 0.0), n))
+	return Sides { side, front: vectors.cross(n, side) }
+}

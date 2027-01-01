@@ -1,8 +1,8 @@
 // WebSocket transport (RFC 6455, binary messages). The server accepts plain ws:// — put a TLS
 // reverse proxy (nginx, Caddy) in front for wss:// on HTTPS pages. Natively a client can use
-// ws:// too (useful where UDP is blocked); the web build uses the browser's WebSocket.
+// ws:// too (useful where UDP is blocked); the web build uses the browser's WebSocket. Handshake and frames are Fledge
+// (engine/fledge/net_web.fdg).
 #pragma once
-#include <array>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -11,8 +11,6 @@
 
 namespace nemi::net {
 
-std::array<uint8_t, 20> sha1(const void* data, size_t n);
-std::string base64(const uint8_t* data, size_t n);
 std::string websocketAccept(const std::string& key);   // Sec-WebSocket-Accept for a client key
 
 #ifndef __EMSCRIPTEN__

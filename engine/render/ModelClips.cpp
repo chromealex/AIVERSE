@@ -1,5 +1,6 @@
+// Calls engine/fledge/pose_cut.fdg for the numbers of clips.
 #include "ModelClips.h"
-#include "Animation.h"
+#include "PoseCalls.h"
 #include "../data/Json.h"
 #include <algorithm>
 #include <cmath>
@@ -37,29 +38,6 @@ std::string nodePath(const Model& m, int n) {
     for (; n >= 0; n = m.nodes[size_t(n)].parent) p = p.empty() ? m.nodes[size_t(n)].name : m.nodes[size_t(n)].name + "/" + p;
     return p;
 }
-// One channel value at time t (local sampler: Animation.cpp keeps its own private).
-NodePose sampleOne(const AnimChannel& c, float t, const NodePose& rest) {
-    AnimClip tmp;
-    tmp.channels.push_back(c);
-    tmp.channels[0].node = 0;
-    Pose p{rest};
-    sampleClip(tmp, t, p, 1);
-    return p[0];
-}
-void push(AnimChannel& c, const NodePose& p) {
-    switch (c.path) {
-        case AnimChannel::Translation: c.values.insert(c.values.end(), {p.t.x, p.t.y, p.t.z}); break;
-        case AnimChannel::Scale: c.values.insert(c.values.end(), {p.s.x, p.s.y, p.s.z}); break;
-        case AnimChannel::Rotation: c.values.insert(c.values.end(), {p.r.x, p.r.y, p.r.z, p.r.w}); break;
-        case AnimChannel::Weights: for (int k = 0; k < c.comps && k < kMaxMorphTargets; ++k) c.values.push_back(p.w[k]); break;
-    }
-}
-quat twistAbout(quat q, float3 axis) {   // swing-twist decomposition: rotation of q about `axis`
-    const float d = q.x * axis.x + q.y * axis.y + q.z * axis.z;
-    quat t{axis.x * d, axis.y * d, axis.z * d, q.w};
-    const float len = std::sqrt(t.x * t.x + t.y * t.y + t.z * t.z + t.w * t.w);
-    return len < 1e-8f ? quat{} : quat{t.x / len, t.y / len, t.z / len, t.w / len};
-}
 void rootMotion(Model& m, AnimClip& clip, const Json& j, std::vector<std::string>* warnings) {
     const int node = findNodePath(m, j.getStr("node"));
     if (node < 0) { if (warnings) warnings->push_back(m.path + ": clip '" + clip.name + "': root motion node '" + j.getStr("node") + "' not found"); return; }
@@ -75,27 +53,10 @@ void rootMotion(Model& m, AnimClip& clip, const Json& j, std::vector<std::string
     for (auto& c : clip.channels) {
         if (c.node != node || c.times.empty() || c.interp == AnimChannel::CubicSpline) continue;
         if (c.path == AnimChannel::Translation && !(bakeXZ && bakeY)) {
-            const float3 v0{c.values[0], c.values[1], c.values[2]};
-            for (size_t k = 0; k < c.times.size(); ++k) {
-                float3 v{c.values[k * 3], c.values[k * 3 + 1], c.values[k * 3 + 2]};
-                const float3 d = v - v0;
-                const float3 vertical = up * dot(d, up), horizontal = d - vertical;
-                if (k + 1 == c.times.size() && clip.duration > 0) clip.rootSpeed = length(horizontal) / clip.duration;
-                if (!bakeXZ) v = v - horizontal;
-                if (!bakeY) v = v - vertical;
-                c.values[k * 3] = v.x; c.values[k * 3 + 1] = v.y; c.values[k * 3 + 2] = v.z;
-            }
+            const float far = nemi_fdg_clip_stay(view(c.values), given(up), bakeXZ, bakeY);
+            if (clip.duration > 0) clip.rootSpeed = far / clip.duration;
         }
-        if (c.path == AnimChannel::Rotation && !bakeRot) {
-            const quat q0{c.values[0], c.values[1], c.values[2], c.values[3]};
-            const quat q0i{-q0.x, -q0.y, -q0.z, q0.w};
-            for (size_t k = 0; k < c.times.size(); ++k) {
-                const quat q{c.values[k * 4], c.values[k * 4 + 1], c.values[k * 4 + 2], c.values[k * 4 + 3]};
-                const quat tw = twistAbout(q * q0i, up);
-                const quat r = qnormalize(quat{-tw.x, -tw.y, -tw.z, tw.w} * q);
-                c.values[k * 4] = r.x; c.values[k * 4 + 1] = r.y; c.values[k * 4 + 2] = r.z; c.values[k * 4 + 3] = r.w;
-            }
-        }
+        if (c.path == AnimChannel::Rotation && !bakeRot) nemi_fdg_clip_face_ahead(view(c.values), given(up));
     }
 }
 // Channels of an external clip model retargeted onto `m` by node path (suffix match).
@@ -148,24 +109,24 @@ AnimClip sliceClip(const AnimClip& src, float start, float end) {
     out.sourceStart = src.sourceStart; out.sourceFps = src.sourceFps;
     end = std::max(end, start);
     out.duration = end - start;
-    const NodePose rest{};
+    PackedChannels made;
+    const PackedChannels& all = channelsOf(src, made);
+    const ThreadMemory memory;
+    const auto list = view(all.numbers);
+    const fl_arr_f32 cut = nemi_fdg_clip_cut(items(std::span(all.tracks)), list, threes(all.numbers), fours(all.numbers), start, end);
+    if (!cut.ptr && !src.channels.empty()) throw std::runtime_error(std::string("clip: ") + nemi_fdg_error());
+    const float* at = cut.ptr;
     for (const auto& c : src.channels) {
-        if (c.times.empty()) continue;
+        const auto keys = size_t(*at++);
+        if (!keys) continue;
         AnimChannel k;
         k.node = c.node; k.path = c.path; k.comps = c.comps;
         k.interp = c.interp == AnimChannel::Step ? AnimChannel::Step : AnimChannel::Linear;
-        std::vector<float> times{start};
-        if (c.interp == AnimChannel::CubicSpline) {   // resampled: tangents would need rescaling per segment
-            const int n = std::max(1, int(std::ceil((end - start) * 30)));
-            for (int i = 1; i <= n; ++i) times.push_back(start + (end - start) * float(i) / float(n));
-        } else {
-            for (float t : c.times) if (t > start + 1e-6f && t < end - 1e-6f) times.push_back(t);
-            if (end > start) times.push_back(end);
-        }
-        for (float t : times) {
-            k.times.push_back(t - start);
-            push(k, sampleOne(c, t, rest));
-        }
+        const size_t each = c.path == AnimChannel::Rotation ? 4 : c.path == AnimChannel::Weights ? size_t(std::min<int>(c.comps, kMaxMorphTargets)) : 3;
+        k.times.assign(at, at + keys);
+        at += keys;
+        k.values.assign(at, at + keys * each);
+        at += keys * each;
         out.channels.push_back(std::move(k));
     }
     return out;
@@ -222,6 +183,7 @@ void applyClipSidecar(Model& m, const std::string& dir, const std::string& text,
         if (same != m.clips.end()) *same = std::move(c);
         else m.clips.push_back(std::move(c));
     }
+    packClips(m);
 }
 
 bool applyClipSidecar(Model& m, const std::string& path, const FileReader& read, std::vector<std::string>* warnings) {

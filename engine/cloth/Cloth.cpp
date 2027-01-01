@@ -1,5 +1,5 @@
 #include "Cloth.h"
-#include "Xpbd.h"
+#include "engine/fledge/ClothRules.h"
 #include "engine/core/Hash.h"
 #include "engine/core/WorkerPool.h"
 #include <bit>
@@ -22,6 +22,10 @@ void hashEnvironment(Hasher&,const Environment&);
 bool sameVec(Vec,Vec);
 bool sameEnvironment(const Environment&,const Environment&);
 bool finite(Vec v){return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);}
+fledge::ClothTraits traits(const Settings& s){return {s.cells,s.substeps,s.iterations,s.width,s.height,s.mass,s.stretchCompliance,s.bendCompliance,s.damping,s.thickness};}
+std::span<const float> numbers(std::span<const Vec> v){return {v.empty()?nullptr:&v[0].x,v.size()*3};}
+std::span<float> numbers(std::vector<Vec>& v){return {v.empty()?nullptr:&v[0].x,v.size()*3};}
+std::span<const fledge::ClothLink> links(const std::vector<Edge>& e){return {reinterpret_cast<const fledge::ClothLink*>(e.data()),e.size()};}
 void positive(float x,const char* name){if(!std::isfinite(x)||x<=0)throw std::invalid_argument(name);}
 }
 Grid::Grid(Settings s):settings(s){
@@ -29,17 +33,11 @@ Grid::Grid(Settings s):settings(s){
     positive(s.width,"cloth width");positive(s.height,"cloth height");positive(s.mass,"cloth mass");
     if(s.width>1000||s.height>1000||s.mass>10000||s.mass<1e-4f)throw std::invalid_argument("cloth dimensions/mass range");
     for(float v:{s.stretchCompliance,s.bendCompliance,s.damping,s.thickness})if(!std::isfinite(v)||v<0)throw std::invalid_argument("cloth material range");
-    int n=s.cells+1;rest.reserve(size_t(n*n));
-    for(int y=0;y<n;++y)for(int x=0;x<n;++x)rest.push_back({s.width*x/s.cells,-s.height*y/s.cells,0});
-    auto edge=[&](int a,int b,bool bend){auto delta=rest[size_t(a)]-rest[size_t(b)];edges.push_back({uint32_t(a),uint32_t(b),std::sqrt(dot(delta,delta)),bend?s.bendCompliance:s.stretchCompliance,bend});};
-    for(int y=0;y<n;++y)for(int x=0;x<n;++x){int a=y*n+x;
-        if(x+1<n)edge(a,a+1,false);
-        if(y+1<n)edge(a,a+n,false);
-        if(x+1<n&&y+1<n){edge(a,a+n+1,false);edge(a+1,a+n,false);}
-        // Cheap bending surrogate: distance across two edges, not a dihedral bending energy.
-        if(x+2<n)edge(a,a+2,true);
-        if(y+2<n)edge(a,a+2*n,true);
-    }
+    static_assert(sizeof(Edge)==sizeof(fledge::ClothLink)&&offsetof(Edge,bend)==offsetof(fledge::ClothLink,over));
+    const auto points=fledge::clothPoints(traits(s));
+    rest.resize(points.size()/3);std::memcpy(static_cast<void*>(rest.data()),points.data(),points.size()*sizeof(float));
+    const auto links=fledge::clothLinks(traits(s),points);
+    edges.resize(links.size());std::memcpy(static_cast<void*>(edges.data()),links.data(),links.size()*sizeof(Edge));
 }
 Cloth::Cloth(std::shared_ptr<const Grid> g,Vec origin):ClothState(std::move(g),origin){}
 ClothState::ClothState(std::shared_ptr<const Grid> g,Vec origin):grid_(std::move(g)),origin_(origin){
@@ -78,48 +76,12 @@ void Cloth::stepState(ClothState& st,float dt,const Environment& env){
     if(!st.externalState_)prepareState(st,env);
     if(st.externalState_||env.capsules.size()>32||!st.active||!std::isfinite(st.windScale)||!std::isfinite(dt)||dt<=0||dt>0.1f||!finite(env.gravity)||!finite(env.wind)||!std::isfinite(env.floor))return;
     if(st.sleeping_)return;
-    float speed2=0;
     recordState(st,dt,env);
-    auto& s=st.grid_->settings;
-    // Bound integration dt when the scheduler accumulates time. Distant updates trade
-    // constraint convergence for cost, but never use the unstable single-iteration dense path.
-    const int ticks=std::clamp(int(std::ceil(dt*60-1e-5f)),1,6);
-    const int substeps=s.substeps*ticks,iterations=ticks>1?std::min(s.iterations,std::max(2,s.iterations/2)):s.iterations;
-    float h=dt/substeps,alphaScale=1/(h*h),damp=std::exp(-s.damping*h);
-    struct Collider {Vec a,ab,lo,hi;float inverseLength2,radius;};
-    std::array<Collider,32> colliders{};size_t colliderCount=0;
-    for(auto& c:env.capsules){
-        if(!finite(c.a)||!finite(c.b)||!std::isfinite(c.radius)||c.radius<=0)continue;
-        Vec ab=c.b-c.a;float l2=dot(ab,ab),r=c.radius+s.thickness;
-        Vec radius{r,r,r};colliders[colliderCount++]={c.a,ab,render::min3(c.a,c.b)-radius,render::max3(c.a,c.b)+radius,l2>1e-12f?1/l2:0,r};
-    }
-    for(int sub=0;sub<substeps;++sub){
-        std::fill(st.lambda_.begin(),st.lambda_.end(),0.0f);
-        for(size_t i=0;i<st.p_.size();++i){st.previous_[i]=st.p_[i];
-            if(st.weights_[i]==0){st.p_[i]=st.grid_->rest[i]+st.pinOffset_;continue;}
-            st.velocity_[i]=st.velocity_[i]*damp+(env.gravity+env.wind*st.windScale)*h;st.p_[i]=st.p_[i]+st.velocity_[i]*h;
-        }
-        for(int iter=0;iter<iterations;++iter){
-            for(size_t k=0;k<st.grid_->edges.size();++k){const auto& e=st.grid_->edges[k];float wa=st.weights_[e.a],wb=st.weights_[e.b];
-                if(wa+wb==0)continue;
-                Vec d=st.p_[e.a]-st.p_[e.b];float l2=dot(d,d);if(l2<1e-16f)continue;
-                float len=std::sqrt(l2),alpha=e.compliance*alphaScale;
-                float dl=multiplier(len-e.rest,alpha,wa+wb,st.lambda_[k]);st.lambda_[k]+=dl;
-                Vec correction=d*(dl/len);st.p_[e.a]=st.p_[e.a]+correction*wa;st.p_[e.b]=st.p_[e.b]-correction*wb;
-            }
-            for(size_t i=0;i<st.p_.size();++i){if(st.weights_[i]==0)continue;auto& p=st.p_[i];p.y=std::max(p.y,env.floor+s.thickness);
-                for(size_t ci=0;ci<colliderCount;++ci){auto& c=colliders[ci];
-                    if(p.x<c.lo.x||p.y<c.lo.y||p.z<c.lo.z||p.x>c.hi.x||p.y>c.hi.y||p.z>c.hi.z)continue;
-                    float t=std::clamp(dot(p-c.a,c.ab)*c.inverseLength2,0.0f,1.0f);
-                    Vec center=c.a+c.ab*t,delta=p-center;float d2=dot(delta,delta),r=c.radius;
-                    if(d2<r*r)p=center+(d2>1e-16f?delta*(r/std::sqrt(d2)):Vec{0,0,r});
-                }
-            }
-        }
-        for(size_t i=0;i<st.p_.size();++i){st.velocity_[i]=st.weights_[i]>0?(st.p_[i]-st.previous_[i])*(1/h):Vec{};
-            float v2=dot(st.velocity_[i],st.velocity_[i]);speed2=std::isfinite(v2)?std::max(speed2,v2):INFINITY;
-        }
-    }
+    static_assert(sizeof(Capsule)==7*sizeof(float));
+    const Vec pull=env.gravity+env.wind*st.windScale,pin=st.pinOffset_;
+    const float speed2=fledge::stepCloth(traits(st.grid_->settings),{{pull.x,pull.y,pull.z},{pin.x,pin.y,pin.z},env.floor},
+        {env.capsules.empty()?nullptr:&env.capsules[0].a.x,env.capsules.size()*7},
+        {links(st.grid_->edges),numbers(st.grid_->rest),numbers(st.p_),numbers(st.previous_),numbers(st.velocity_),st.lambda_,st.weights_},dt);
     observeState(st,dt,speed2);
 }
 void Cloth::recordStep(float dt,const Environment& env){recordState(*this,dt,env);}
@@ -129,8 +91,8 @@ void Cloth::recordState(ClothState& st,float dt,const Environment& env){
     hashFloat(nextState,st.windScale);hashEnvironment(nextState,env);
     st.fingerprint_=nextState.value();st.fingerprintValid_=true;
 }
-float Cloth::maxStretch()const{if(externalState_)return 0;float m=1;for(auto& e:grid_->edges)if(!e.bend){Vec d=p_[e.a]-p_[e.b];m=std::max(m,std::sqrt(dot(d,d))/e.rest);}return m;}
-bool Cloth::healthy()const{if(externalState_)return false;for(auto p:p_)if(!finite(p)||dot(p,p)>1e10f)return false;return true;}
+float Cloth::maxStretch()const{return externalState_?0:fledge::clothStretch(links(grid_->edges),numbers(p_));}
+bool Cloth::healthy()const{return !externalState_&&fledge::clothHealthy(numbers(p_));}
 uint64_t Cloth::fingerprint(){return stateFingerprint(*this);}
 uint64_t Cloth::stateFingerprint(ClothState& st){
     static_assert(sizeof(Vec)==3*sizeof(float));

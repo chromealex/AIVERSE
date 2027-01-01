@@ -11,7 +11,7 @@
 // into the preceding MatMul / Conv and assigns every intermediate tensor a place in one activation arena with
 // lifetime-based reuse. run() then performs no allocation.
 //
-// Backends: the CPU path runs NeuralOps.h; the GPU path (GpuNeural.h, stage N2) runs the same steps from one kernel
+// Backends: the CPU path runs engine/fledge/neural.fdg; the GPU path (GpuNeural.h, stage N2) runs the same steps from one kernel
 // body on Vulkan / OpenGL ES 3.1 / Metal and keeps every intermediate tensor on the GPU.
 #pragma once
 #include "NeuralModel.h"

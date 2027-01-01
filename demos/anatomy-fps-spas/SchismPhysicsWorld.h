@@ -108,14 +108,15 @@ public:
         return shardPool_.spawnDynamic(world_, desc);
     }
 
-    uint32_t spawnFracturedShard(const geometry::fracture::ShardOutput& shard,
+    uint32_t spawnFracturedShard(const fledge::BreakPiece& piece,
+                                 float massKg,
                                  const render::mat4& propWorld,
                                  render::float3 linearVelocity,
                                  render::float3 angularVelocity,
                                  SchismPhysicsMaterial material,
                                  uint32_t userTag = 0u,
                                  bool highSpeedBullet = false) {
-        return shardPool_.spawnFractured(world_, shard, propWorld, linearVelocity,
+        return shardPool_.spawnFractured(world_, piece, massKg, propWorld, linearVelocity,
                                          angularVelocity, material, userTag, highSpeedBullet);
     }
 

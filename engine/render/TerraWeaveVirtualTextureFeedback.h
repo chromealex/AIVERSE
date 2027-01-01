@@ -112,8 +112,6 @@ public:
             mapping.baseTilesY >= 1 && mapping.baseTilesY <= 2048 &&
             mapping.layer >= 0 && mapping.layer < 16 &&
             mapping.mipLevels >= 1 && mapping.mipLevels <= 30 &&
-            mapping.explicitMip >= 0 &&
-            mapping.explicitMip < mapping.mipLevels &&
             std::isfinite(mapping.texelWidth) && mapping.texelWidth > 0 &&
             std::isfinite(mapping.texelHeight) && mapping.texelHeight > 0 &&
             std::isfinite(mapping.mipBias) &&

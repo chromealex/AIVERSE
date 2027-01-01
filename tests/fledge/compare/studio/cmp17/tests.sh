@@ -1,0 +1,2 @@
+B=$NEMI_BUILD; W=../wt
+for n in $@; do echo "== $n"; g++ -Wl,--allow-multiple-definition -o t/$n t/$n.o [A-Z]*.o ../cmp16/PatchPayloads.o fdg.o -Wl,--start-group $(ls $B/libnemi_*.a) -Wl,--end-group -lpthread -ldl -lz $(ls /usr/lib/x86_64-linux-gnu/libcurl.so* | head -1) -lssl -lcrypto 2>&1 | grep -E "undefined|multiple|cannot" | sed 's/.*reference/ref/' | sort | uniq -c | head -6; [ -x t/$n ] && (cd $W; timeout 60 ../cmp17/t/$n . 2>&1 | tail -3; echo "exit ${PIPESTATUS[0]}"); done

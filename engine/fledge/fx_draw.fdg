@@ -1,0 +1,843 @@
+// What a camera sees of the particles, as corners of quads and triangles: pictures, trails, ribbons, meshes; and the lights of particles.
+//
+// GPU-TWIN: exempt: particles of a graphics card are drawn from its own memory (engine/fx/SpectraGpuParticles.cpp). SIMD: exempt: quads that
+// follow each other belong to different emitters, with different parts to calculate.
+use fx_step
+use fx_table as tb
+use fx_world as fw
+use gpu
+use math
+use vectors
+
+// A corner as the shader gets it, this many numbers. `inputs`: what a graph of the shader asked for.
+const CORNER = 10
+
+// Place, picture, colour as a word with red in the lowest byte, `inputs`.
+fn _put(to: [f32], at: int, place: vectors.Vec, u, v, colour: f32, inputs: fw.Colour) {
+	to[at] = place.x
+	to[at+1] = place.y
+	to[at+2] = place.z
+	to[at+3] = u
+	to[at+4] = v
+	to[at+5] = colour
+	to[at+6] = inputs.r
+	to[at+7] = inputs.g
+	to[at+8] = inputs.b
+	to[at+9] = inputs.a
+}
+
+// Corners that are drawn at once, quads (four each) or triangles.
+value struct Run { batch, first, count, mesh: int }
+
+struct View {
+	x, y, w: vectors.Vec // rows of the matrix into the picture
+	x0, y0, w0: f32
+	eye, right, up, moved: vectors.Vec // moved: the speed of the camera
+	light: vectors.Vec // towards the sun
+	scale, aspect: f32
+	most: f32 // of the size of a particle, a part of the picture
+	quality: int
+	step: int // of the points of trails
+	budget: int // corners of meshes
+	far_first: bool
+	curved: bool
+}
+
+// `a`: the matrix column by column, then the fields as they stand in struct ParticleView of Particles.h.
+fn view(a: [f32], w: fw.World, far_first: bool) -> View {
+	let quality = w.s[fw.S_QUALITY]
+	return View {
+		x: vectors.vec(a[0], a[4], a[8]), y: vectors.vec(a[1], a[5], a[9]), w: vectors.vec(a[3], a[7], a[11]), x0: a[12], y0: a[13], w0: a[15]
+		eye: fw.vec(a, 16), right: fw.vec(a, 19), up: fw.vec(a, 22), moved: fw.vec(a, 25), light: fw.vec(a, 28), scale: a[31], aspect: a[32], most: a[33]
+		quality, step: quality>=3 ? 1 : 2, budget: quality<=1 ? 4000 : quality==2 ? 16000 : 64000
+		far_first, curved: w.s[fw.S_CURVED]&1!=0
+	}
+}
+
+// A corner of a mesh.
+value struct Shaped {
+	place, normal: vectors.Vec
+	u, v: f32
+}
+
+// Shapes that particles can have, one after another: their corners; the triangles as numbers of these corners; for each mesh the first of its
+// triangle corners and how many; how far it comes.
+struct Meshes {
+	points: [Shaped]
+	corners, parts: [int]
+	radii: [f32]
+}
+
+// What is drawn: a picture, a trail, a part of a ribbon, a trail without its particle, a mesh.
+const _QUAD = 0
+const _TRAIL = 1
+const _RIBBON = 2
+const _LEFT = 3
+const _MESH = 4
+
+value struct _Record {
+	index, kind: int
+	parts: int // of a trail
+	other: int // the second particle of a part of a ribbon
+	batch: int
+	size: f32
+	from, to: f32 // along the ribbon, or `from`: the share of the life of a picture or a mesh
+	emitter: int // of the table
+	colour: fw.Colour // of a picture or a mesh
+}
+
+// When a record has its turn: first by `group` (kind of blending, order, batch, whether a mesh), then by `key`.
+value struct _Turn {
+	group: int
+	key: f32
+	record: int
+}
+
+struct _List {
+	records: [_Record]
+	turns: [_Turn]
+	trail_parts: int
+	filled: f32
+	group: int // of the last turn
+	key: f32
+	by_key, by_group: bool // whether some turn is out of order
+}
+
+const _ADDITIVE = 1
+const _PREMULTIPLIED = 2
+const _SUBTRACT = 4
+const _OPAQUE = 5
+
+// Drawn first: what covers, then what mixes, then what adds.
+fn _group(blend: int) -> int = blend==_OPAQUE ? 0 : blend==_ADDITIVE||blend==_SUBTRACT ? 2 : 1
+
+fn _key(v: View, sorting, group: int, depth, age: f32) -> f32 {
+	return match sorting {
+		0 => group==1&&v.far_first ? -depth : 0.0
+		2 => v.far_first ? -depth : 0.0
+		3 => age
+		4 => -age
+		_ => 0.0
+	}
+}
+
+// What a turn has as its group, without the batch.
+fn _order(group, order: int, mesh: bool) -> int = (group*256+order+128)*131072+int(mesh)
+
+// The turn of the record that is pushed next.
+fn _turn(l: _List, group: int, key: f32) {
+	if l.key>key { l.by_key = true }
+	if l.group>group { l.by_group = true }
+	l.key = key
+	l.group = group
+	push(l.turns, _Turn { group, key, record: len(l.records) })
+}
+
+// How many points of a trail are drawn if only each `step`-th is, always with the last; and which the k-th of them is.
+fn _kept(points, step: int) -> int = points<1 ? 0 : (points-1+step-1)/step+1
+
+fn _point(points, step, k: int) -> int = min(k*step, points-1)
+
+fn _batch(w: fw.World, e, picture: int) -> int = int(w.table[w.emitters[e].base+w.emitters[e].picture_list+tb.PICTURE*picture+4])
+
+fn _speed(w: fw.World, i: int) -> f32 = fw.long_of(w.p[i].shown_speed)
+
+fn _colour(w: fw.World, times: fw.Colour, i, e: int) -> fw.Colour {
+	let c = fw.times(fw.colour(w, i, e), times)
+	if !w.emitters[e].coloured_by_speed { return c }
+	let k = tb.speed_sample(w.emitters[e].colour_speeds, _speed(w, i)/w.p[i].scale)
+	return fw.times(c, fw.colour_at(w.table, w.emitters[e].base+tb.SPEED_COLOURS+4*k))
+}
+
+// What an editor changes of an effect while it runs: times of the size, times of the colour.
+const _LIVE = 5
+
+// ---- which picture of a sheet or a list
+
+value struct _Frame {
+	u0, v0, u1, v1: f32
+	sprite: int
+}
+
+fn _frame_number(w: fw.World, i, e, n: int, share: f32) -> int {
+	let cycles = w.emitters[e].cycles
+	var f = 0
+	if w.emitters[e].frame_speeds.high>0.0 {
+		let r = w.emitters[e].frame_speeds
+		let speed = _speed(w, i)/w.p[i].scale
+		f = min(n-1, int((r.high>r.low ? min(max((speed-r.low)/(r.high-r.low), 0.0), 1.0) : 0.0)*f32(n)))
+	} else if tb.some(w.emitters[e].frame_times) {
+		let time = tb.at(w.keys, w.emitters[e].base/2, w.emitters[e].frame_times, share, fw.own(w.q[i].uid, 61))
+		f = min(n-1, int(time*f32(n)*cycles)%n)
+	} else if w.emitters[e].fps>0.0 {
+		f = int(w.p[i].age*w.emitters[e].fps)%n
+	} else {
+		f = cycles==1.0 ? min(n-1, int(share*f32(n))) : int(share*f32(n)*cycles)%n
+	}
+	return w.q[i].frame!=0 ? (f+w.q[i].frame)%n : f
+}
+
+fn _frame(w: fw.World, i, e: int, share: f32) -> _Frame {
+	let sprites = w.emitters[e].pictures
+	let list = w.emitters[e].base+w.emitters[e].picture_list
+	let row = sprites==0&&w.emitters[e].row!=-1
+	let columns = w.emitters[e].columns
+	let n = sprites>0 ? sprites : row ? columns : columns*w.emitters[e].sheet_rows
+	var at = sprites>0 ? list+2*tb.PICTURE : list
+	var sprite = -1
+	var u0 = w.table[at]
+	var v0 = w.table[at+1]
+	var u1 = w.table[at+2]
+	var v1 = w.table[at+3]
+	if n>1||row&&w.emitters[e].sheet_rows>1 { // a sheet with one column can have rows
+		let f = _frame_number(w, i, e, n, share)
+		if sprites>0 {
+			sprite = f
+			at += tb.PICTURE*f
+			u0 = w.table[at]
+			v0 = w.table[at+1]
+			u1 = w.table[at+2]
+			v1 = w.table[at+3]
+		} else {
+			let cell = row ? w.q[i].row*columns+f : f
+			let u = u0+w.emitters[e].frame_width*f32(cell%columns)
+			let v = v0+w.emitters[e].frame_height*f32(cell/columns)
+			u0 = u+w.emitters[e].inset_x
+			u1 = u+(w.emitters[e].frame_width-w.emitters[e].inset_x)
+			v0 = v+w.emitters[e].inset_y
+			v1 = v+(w.emitters[e].frame_height-w.emitters[e].inset_y)
+		}
+	}
+	return _flipped(_Frame { u0, v0, u1, v1, sprite }, w.q[i].flags)
+}
+
+fn _flipped(f: _Frame, flags: int) -> _Frame {
+	if flags&(fw.FLIP_U|fw.FLIP_V)==0 { return f }
+	let over = flags&fw.FLIP_U!=0
+	let turned = flags&fw.FLIP_V!=0
+	return _Frame { u0: over ? f.u1 : f.u0, v0: turned ? f.v1 : f.v0, u1: over ? f.u0 : f.u1, v1: turned ? f.v0 : f.v1, sprite: f.sprite }
+}
+
+// ---- what there is to draw
+
+fn _gather(w: fw.World, v: View, live: [f32], meshes: Meshes) -> _List {
+	let l = _List { records: [], turns: [], trail_parts: 0, filled: 0.0, group: -1, key: -1e30, by_key: false, by_group: false }
+	let p = w.p
+	let q = w.q
+	let emitters = w.emitters
+	let ribbons: [int] = []
+	let none = fw.Colour { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	let table = w.table
+	// Of the emitter of the particle before, which is mostly the same.
+	var e = -1
+	var base = 0
+	var group = 0
+	var turn = 0
+	var sorting = 0
+	var trails = false
+	var ribboned = false
+	var hidden = false
+	var mesh = false
+	var solid = false
+	var listed = false
+	var plain_size = false
+	var plain_colour = false
+	var stretch: f32 = 0.0
+	var most: f32 = 0.0
+	var least: f32 = 0.0
+	var size_times: f32 = 0.0
+	var times = none
+	for i in 0..w.s[fw.S_PARTICLES] {
+		let effect = q[i].effect
+		let own = fw.emitter_of(w, effect, q[i].emitter)
+		if own!=e {
+			e = own
+			base = emitters[e].base
+			group = _group(emitters[e].blend)
+			sorting = emitters[e].sorting
+			trails = v.quality>=emitters[e].trail_quality
+			ribboned = emitters[e].trail&&emitters[e].trail_ribbon&&trails
+			hidden = emitters[e].hidden
+			mesh = emitters[e].meshes>0
+			turn = _order(group, emitters[e].order, mesh)
+			solid = emitters[e].blend==_OPAQUE
+			listed = emitters[e].pictures>0
+			plain_size = !emitters[e].size_low&&!emitters[e].size_by_speed
+			plain_colour = !emitters[e].colour_low&&!emitters[e].coloured_by_speed
+			stretch = emitters[e].stretch
+			most = emitters[e].most_size>0.0 ? min(v.most, emitters[e].most_size*2.0/v.scale) : v.most
+			least = emitters[e].least_size>0.0 ? emitters[e].least_size*2.0/v.scale : 0.0
+			size_times = live[_LIVE*effect]
+			times = fw.colour_at(live, _LIVE*effect+1)
+		}
+		let place = p[i].place
+		let depth = vectors.dot(v.w, place)+v.w0
+		if ribboned { push(ribbons, i) }
+		if depth<=0.05 { continue }
+		if q[i].trail>=0&&trails { // also if the particle itself is out of sight
+			let parts = _kept(int(w.trails[q[i].trail*fw.TRAIL+fw.T_COUNT]), v.step)
+			let kind = _group(emitters[e].trail_blend)
+			let key = _key(v, sorting, kind, depth, p[i].age)
+			let batch = _batch(w, e, 1)
+			let trail_turn = _order(kind, emitters[e].order, false)+2*batch
+			if parts>0 {
+				_turn(l, trail_turn, key)
+				push(l.records, _Record { index: i, kind: _TRAIL, parts, other: 0, batch, size: 0.0, from: 0.0, to: 0.0, emitter: e, colour: none })
+			}
+			l.trail_parts += parts
+		}
+		if hidden { continue }
+		let share = min(p[i].age*p[i].per_life, 1.0)
+		let k = tb.sample(share)
+		var size = (plain_size ? p[i].size*table[base+tb.SIZES+k]*p[i].noise_size : fw.size(w, i, e, share))*size_times
+		size = min(size, most*depth)
+		if least>0.0 { size = max(size, least*depth) }
+		if size<=0.0 { continue }
+		var reach = max(f32(1.0), p[i].aspect)
+		if stretch!=0.0 { reach += stretch*fw.long_of(p[i].shown_speed) }
+		if mesh {
+			let m = int(table[base+emitters[e].meshes_at+q[i].mesh])
+			reach = max(reach, meshes.radii[m]*2.0*max(max(f32(1.0), p[i].aspect), p[i].depth))
+		}
+		let far = size*v.scale*reach
+		let x = vectors.dot(v.x, place)+v.x0
+		let y = vectors.dot(v.y, place)+v.y0
+		if x-far>depth||x+far<-depth||y-far>depth||y+far<-depth { continue }
+		let colour = plain_colour ? fw.times(fw.times(fw.colour_at(table, base+tb.COLOURS+4*k), p[i].tint), times) : _colour(w, times, i, e)
+		if colour.a<=0.004&&!solid { continue }
+		let part = size*v.scale/depth*0.5
+		l.filled += part*part*p[i].aspect/v.aspect
+		let batch = listed ? _batch(w, e, 2+max(0, _frame(w, i, e, share).sprite)) : q[i].batch
+		_turn(l, turn+2*batch, _key(v, sorting, group, depth, p[i].age))
+		push(l.records, _Record { index: i, kind: mesh ? _MESH : _QUAD, parts: 0, other: 0, batch, size, from: share, to: 0.0, emitter: e, colour })
+	}
+	if len(ribbons)>0 { _ribbons(w, v, l, ribbons) }
+	for o in 0..w.s[fw.S_ORPHANS] {
+		let trail = w.orphan_words[o*fw.ORPHAN_WORDS]*fw.TRAIL
+		let e = fw.emitter_of(w, w.orphan_words[o*fw.ORPHAN_WORDS+1], w.orphan_words[o*fw.ORPHAN_WORDS+2])
+		if v.quality<emitters[e].trail_quality { continue }
+		let parts = _kept(int(w.trails[trail+fw.T_COUNT]), v.step)-1
+		let depth = vectors.dot(v.w, fw.newest(w, trail))+v.w0
+		let kind = _group(emitters[e].trail_blend)
+		let batch = _batch(w, e, 1)
+		if parts>0 {
+			_turn(l, _order(kind, emitters[e].order, false)+2*batch, kind==1&&v.far_first ? -depth : 0.0)
+			push(l.records, _Record { index: o, kind: _LEFT, parts, other: 0, batch, size: 0.0, from: 0.0, to: 0.0, emitter: e, colour: none })
+		}
+		l.trail_parts += max(0, parts)
+	}
+	return l
+}
+
+const _WORD: long = 0xffffffff
+
+// Ribbons connect the particles of one play and emitter, the newest first.
+fn _ribbons(w: fw.World, v: View, l: _List, all: [int]) {
+	sort_by(all, i => -(long(w.q[i].uid)&_WORD))
+	sort_by(all, i => (long(w.q[i].owner)&_WORD)*16+long(w.q[i].emitter))
+	let none = fw.Colour { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	var first = 0
+	while first<len(all) {
+		let i = all[first]
+		var end = first+1
+		while end<len(all)&&w.q[all[end]].owner==w.q[i].owner&&w.q[all[end]].emitter==w.q[i].emitter { end += 1 }
+		let e = fw.emitter_of(w, w.q[i].effect, w.q[i].emitter)
+		let ribbons = w.emitters[e].ribbons
+		let kind = _group(w.emitters[e].trail_blend)
+		let batch = _batch(w, e, 1)
+		let turn = _order(kind, w.emitters[e].order, false)+2*batch
+		for ribbon in 0..ribbons {
+			let count = (end-first-ribbon+ribbons-1)/ribbons
+			if first+ribbon>=end||count<2 { continue }
+			let all_parts = f32(count-1)
+			var k = 0
+			while k+1<count {
+				let next = min(count-1, k+v.step)
+				let a = all[first+ribbon+k*ribbons]
+				let depth = vectors.dot(v.w, w.p[a].place)+v.w0
+				_turn(l, turn, _key(v, w.emitters[e].sorting, kind, depth, w.p[a].age))
+				push(l.records, _Record { index: a, kind: _RIBBON, parts: 0, other: all[first+ribbon+next*ribbons], batch, size: 0.0, from: f32(k)/all_parts, to: f32(next)/all_parts, emitter: e, colour: none })
+				l.trail_parts += 1
+				k += v.step
+			}
+		}
+		first = end
+	}
+}
+
+// ---- corners
+
+struct _Out {
+	to: [f32]
+	count: int
+	inputs: fw.Colour
+	// Of the emitter of the last picture or mesh.
+	emitter, blend, facing: int
+	in_a, in_b, in_c, in_d: int
+	still, sized_y, moved_pivot: bool // still: always one picture
+	picture: _Frame
+}
+
+fn _next_emitter(w: fw.World, o: _Out, e: int) {
+	o.emitter = e
+	o.blend = w.emitters[e].blend
+	o.facing = w.emitters[e].facing
+	o.in_a = w.emitters[e].input_a
+	o.in_b = w.emitters[e].input_b
+	o.in_c = w.emitters[e].input_c
+	o.in_d = w.emitters[e].input_d
+	o.sized_y = w.emitters[e].sized_y
+	o.moved_pivot = w.emitters[e].moved_pivot
+	o.still = w.emitters[e].pictures==0&&w.emitters[e].columns==1&&w.emitters[e].sheet_rows==1
+	let at = w.emitters[e].base+w.emitters[e].picture_list
+	o.picture = _Frame { u0: w.table[at], v0: w.table[at+1], u1: w.table[at+2], v1: w.table[at+3], sprite: -1 }
+}
+
+fn _byte(x: f32) -> int = x<=0.0 ? 0 : x>=1.0 ? 255 : int(x*255.0+0.5)
+
+// A colour as a word; pictures that are already multiplied with their alpha need such a colour too.
+fn _packed(blend: int, c: fw.Colour) -> int {
+	let k: f32 = blend==_PREMULTIPLIED ? c.a : 1.0
+	return unchecked(_byte(c.r*k)|_byte(c.g*k)<<8|_byte(c.b*k)<<16|_byte(c.a)<<24)
+}
+
+// The two sides of a line at one of its points.
+value struct _Edge {
+	left, right: vectors.Vec
+	colour: int
+	share: f32 // of its time
+}
+
+fn _edge(v: View, at, way: vectors.Vec, half: f32, colour: int, share: f32) -> _Edge {
+	let side = vectors.cross(way, v.eye-at)
+	let long_side = fw.long_of(side)
+	let s = (long_side>0.00001 ? side*(1.0/long_side) : v.right)*half
+	return _Edge { left: at-s, right: at+s, colour, share }
+}
+
+// A part of a line between two of its points, with the part from `u0` to `u1` of the picture.
+fn _strip(o: _Out, a, b: _Edge, u0, v0, u1, v1: f32) {
+	let to = o.to
+	let n = o.count
+	let inputs = o.inputs
+	let at = n*CORNER
+	let from = gpu.number(a.colour)
+	let end = gpu.number(b.colour)
+	_put(to, at, a.left, u0, v1, from, inputs)
+	_put(to, at+CORNER, b.left, u1, v1, end, inputs)
+	_put(to, at+2*CORNER, b.right, u1, v0, end, inputs)
+	_put(to, at+3*CORNER, a.right, u0, v0, from, inputs)
+	o.count = n+4
+}
+
+fn _trail_place(w: fw.World, trail, k: int) -> vectors.Vec {
+	return fw.vec(w.trails, trail+3*((int(w.trails[trail+fw.T_NEWEST])-k+fw.POINTS)%fw.POINTS))
+}
+
+fn _old(w: fw.World, trail, k: int) -> f32 {
+	return min(max((w.r[fw.R_CLOCK]-fw.point_time(w, trail, k))/w.trails[trail+fw.T_STAY], 0.0), 1.0)
+}
+
+// Width and colour of a trail at a share of its time. `size`: that of its particle.
+fn _half(w: fw.World, e: int, share, size: f32) -> f32 = w.table[w.emitters[e].base+tb.TRAIL_WIDTHS+tb.sample(share)]*size*0.5
+
+fn _trail_colour(w: fw.World, e: int, share: f32, base: fw.Colour) -> int {
+	return _packed(w.emitters[e].trail_blend, fw.times(fw.colour_at(w.table, w.emitters[e].base+tb.TRAIL_COLOURS+4*tb.sample(share)), base))
+}
+
+// The colour of the whole trail: that of its particle.
+fn _trail_base(w: fw.World, i, e: int) -> fw.Colour {
+	let base = w.emitters[e].trail_colour ? fw.colour(w, i, e) : w.p[i].tint
+	if !w.emitters[e].trail_life_colour { return base }
+	return fw.times(base, fw.colour_at(w.table, w.emitters[e].base+tb.TRAIL_LIFE+4*tb.sample(fw.life_share(w, i))))
+}
+
+fn _trail_size(w: fw.World, i, e: int) -> f32 {
+	if !w.emitters[e].trail_width_by_size { return w.p[i].scale }
+	return w.p[i].size*w.table[w.emitters[e].base+tb.SIZES+tb.sample(fw.life_share(w, i))]
+}
+
+fn _left_edge(w: fw.World, v: View, orphan, e, trail, k, points: int) -> _Edge {
+	let kept = _kept(points, v.step)
+	let at = min(max(k, 0), kept-1)
+	let point = _point(points, v.step, at)
+	let way = _trail_place(w, trail, _point(points, v.step, max(0, at-1)))-_trail_place(w, trail, _point(points, v.step, min(kept-1, at+1)))
+	let share = _old(w, trail, point)
+	let n = orphan*fw.ORPHAN
+	let size = w.emitters[e].trail_width_by_size ? w.orphans[n+1] : w.orphans[n]
+	return _edge(v, _trail_place(w, trail, point), way, _half(w, e, share, size), _trail_colour(w, e, share, fw.colour_at(w.orphans, n+2)), share)
+}
+
+fn _left(w: fw.World, v: View, o: _Out, r: _Record) {
+	let trail = w.orphan_words[r.index*fw.ORPHAN_WORDS]*fw.TRAIL
+	let e = r.emitter
+	let points = int(w.trails[trail+fw.T_COUNT])
+	let t = w.emitters[e].base+w.emitters[e].picture_list+tb.PICTURE
+	let u = w.table[t]
+	let v0 = w.table[t+1]
+	let v1 = w.table[t+3]
+	let wide = w.table[t+2]-u
+	var a = _left_edge(w, v, r.index, e, trail, 0, points)
+	for k in 0..r.parts {
+		let b = _left_edge(w, v, r.index, e, trail, k+1, points)
+		_strip(o, a, b, u+wide*a.share, v0, u+wide*b.share, v1)
+		a = b
+	}
+}
+
+fn _mixed(a, b: vectors.Vec, f: f32) -> vectors.Vec = a+(b-a)*f
+
+fn _trail(w: fw.World, v: View, o: _Out, r: _Record) {
+	let i = r.index
+	let e = r.emitter
+	let trail = w.q[i].trail*fw.TRAIL
+	let points = int(w.trails[trail+fw.T_COUNT])
+	let scale = w.p[i].scale
+	let base = _trail_base(w, i, e)
+	let size = _trail_size(w, i, e)
+	let mode = w.emitters[e].trail_mode
+	let t = w.emitters[e].base+w.emitters[e].picture_list+tb.PICTURE
+	let u = w.table[t]
+	let v0 = w.table[t+1]
+	let v1 = w.table[t+3]
+	let wide = w.table[t+2]-u
+	// Point 0 is the particle itself, point k the kept one before k.
+	var before = w.p[i].place
+	var at = _trail_place(w, trail, 0)
+	var a = _edge(v, before, before-at, _half(w, e, 0.0, size), _trail_colour(w, e, 0.0, base), 0.0)
+	var from: f32 = 0.0 // the length up to here
+	for k in 0..r.parts {
+		let point = _point(points, v.step, k)
+		let next = k+1<r.parts ? _trail_place(w, trail, _point(points, v.step, k+1)) : at
+		let share = _old(w, trail, point)
+		let b = _edge(v, at, before-next, _half(w, e, share, size), _trail_colour(w, e, share, base), share)
+		if mode==0 {
+			_strip(o, a, b, u+wide*a.share, v0, u+wide*b.share, v1)
+		} else if mode==2 { // the same part of the picture for each part of the trail, however long it is
+			_strip(o, a, b, u+wide*(f32(k)/f32(r.parts)), v0, u+wide*(f32(k+1)/f32(r.parts)), v1)
+		} else {
+			let all = fw.long_of(at-before)/scale
+			_repeated(o, a, b, from, all, u, v0, wide, v1)
+			from += all
+		}
+		a = b
+		before = at
+		at = next
+	}
+}
+
+const _REPEATED = 1
+
+// The picture once for each unit of length, for a part that starts at `from` and is `all` long: the part is cut where it starts again.
+fn _repeated(o: _Out, a, b: _Edge, from, all, u, v0, wide, v1: f32) {
+	let to = from+all
+	var pieces = 0
+	var here = from
+	while here<to-0.00001&&pieces<_PIECES {
+		let next = pieces==_PIECES-1 ? to : min(to, math.floor(here)+1.0)
+		let f: f32 = all>0.0 ? (here-from)/all : 0.0
+		let g: f32 = all>0.0 ? (next-from)/all : 1.0
+		let u0 = u+wide*(here-math.floor(here))
+		let u1 = u+wide*min(f32(1.0), next-math.floor(here))
+		let from_edge = _Edge { left: _mixed(a.left, b.left, f), right: _mixed(a.right, b.right, f), colour: a.colour, share: a.share }
+		let to_edge = _Edge { left: _mixed(a.left, b.left, g), right: _mixed(a.right, b.right, g), colour: b.colour, share: b.share }
+		_strip(o, from_edge, to_edge, u0, v0, u1, v1)
+		pieces += 1
+		here = next
+	}
+}
+
+const _PIECES = 6
+
+fn _ribbon_edge(w: fw.World, v: View, i, e: int, way: vectors.Vec, share: f32) -> _Edge {
+	return _edge(v, w.p[i].place, way, _half(w, e, share, _trail_size(w, i, e)), _trail_colour(w, e, share, _trail_base(w, i, e)), share)
+}
+
+fn _ribbon(w: fw.World, v: View, o: _Out, r: _Record) {
+	let e = r.emitter
+	let way = w.p[r.index].place-w.p[r.other].place
+	let a = _ribbon_edge(w, v, r.index, e, way, r.from)
+	let b = _ribbon_edge(w, v, r.other, e, way, r.to)
+	let t = w.emitters[e].base+w.emitters[e].picture_list+tb.PICTURE
+	let wide = w.table[t+2]-w.table[t]
+	_strip(o, a, b, w.table[t]+wide*r.from, w.table[t+1], w.table[t]+wide*r.to, w.table[t+3])
+}
+
+// A number that the graph of a shader asked for: age, length of life, a random number, one of the particle's own or one of its play.
+fn _input(w: fw.World, i, what: int) -> f32 {
+	return match what {
+		0 => w.p[i].age
+		1 => 1.0/w.p[i].per_life
+		2 => fw.own(w.q[i].uid, 71)
+		3 => 0.0
+		_ => what<12 ? fw.eighth(w.p[i].attributes, what-4) : fw.eighth(w.p[i].params, what-12)
+	}
+}
+
+fn _over_life(w: fw.World, e, table, k: int) -> f32 {
+	return w.table[w.emitters[e].base+table+k]/max(f32(0.0001), w.table[w.emitters[e].base+tb.SIZES+k])
+}
+
+fn _mesh(w: fw.World, v: View, o: _Out, r: _Record, meshes: Meshes) {
+	let i = r.index
+	let e = r.emitter
+	let colour = r.colour
+	let share = r.from
+	let m = int(w.table[w.emitters[e].base+w.emitters[e].meshes_at+w.q[i].mesh])
+	let first = meshes.parts[2*m]
+	let count = meshes.parts[2*m+1]
+	let k = tb.sample(share)
+	let wide = r.size
+	let high = r.size*w.p[i].aspect*(w.emitters[e].sized_y ? _over_life(w, e, tb.SIZES_Y, k) : 1.0)
+	let deep = r.size*w.p[i].depth*(w.emitters[e].sized_z ? _over_life(w, e, tb.SIZES_Z, k) : 1.0)
+	let turn = vectors.vec(w.p[i].rotation_x/tb.DEGREE, w.p[i].rotation_y/tb.DEGREE, w.p[i].rotation/tb.DEGREE)
+	var x = tb.turned(vectors.vec(1.0, 0.0, 0.0), turn)
+	var y = tb.turned(vectors.vec(0.0, 1.0, 0.0), turn)
+	var z = tb.turned(vectors.vec(0.0, 0.0, 1.0), turn)
+	var way = vectors.vec(0.0, 0.0, 0.0)
+	let speed = w.p[i].shown_speed
+	if w.emitters[e].facing==_ALONG&&fw.long_of(speed)>0.001 { way = vectors.unit(speed) } else if w.emitters[e].align { way = w.p[i].start_direction }
+	if way.x!=0.0||way.y!=0.0||way.z!=0.0 { // z along the way, then its own rotation
+		let s = fw.sides(way)
+		x = s.side*x.x+s.front*x.y+way*x.z
+		y = s.side*y.x+s.front*y.y+way*y.z
+		z = s.side*z.x+s.front*z.y+way*z.z
+	}
+	let blend = w.emitters[e].blend
+	let lit = blend!=_ADDITIVE&&blend!=_SUBTRACT
+	let f = _frame(w, i, e, share)
+	let place = w.p[i].place
+	let points = meshes.points
+	let corners = meshes.corners
+	let to = o.to
+	let start = o.count-first
+	let inputs = o.inputs
+	let plain = _packed(blend, colour)
+	let k_colour: f32 = blend==_PREMULTIPLIED ? colour.a : 1.0
+	let alpha = unchecked(_byte(colour.a)<<24)
+	for c in first..first+count {
+		let point = points[corners[c]]
+		let at = place+(x*(point.place.x*wide)+y*(point.place.y*high)+z*(point.place.z*deep))
+		var packed = plain
+		if lit {
+			let normal = vectors.unit(x*point.normal.x+y*point.normal.y+z*point.normal.z)
+			let shade = 0.55+0.45*max(f32(0.0), vectors.dot(normal, v.light))
+			packed = unchecked(_byte(colour.r*shade*k_colour)|_byte(colour.g*shade*k_colour)<<8|_byte(colour.b*shade*k_colour)<<16|alpha)
+		}
+		let u = f.u0+(f.u1-f.u0)*min(max(point.u, 0.0), 1.0)
+		let t = f.v0+(f.v1-f.v0)*min(max(point.v, 0.0), 1.0)
+		_put(to, (start+c)*CORNER, at, u, t, gpu.number(packed), inputs)
+	}
+	o.count += count
+}
+
+// How a picture stands (`facing`).
+const _CAMERA = 0
+const _ALONG = 1
+const _GROUND = 2
+const _UPRIGHT = 3
+const _WORLD = 4
+const _PLAY = 5
+
+// Half of the picture to its right and half of it up.
+value struct _Axes { right, up: vectors.Vec }
+
+fn _rotated(right, up: vectors.Vec, a, half, half_long: f32) -> _Axes {
+	let c = math.cos(a)
+	let s = math.sin(a)
+	return _Axes { right: (right*c+up*s)*half, up: (up*c-right*s)*half_long }
+}
+
+fn _along(w: fw.World, v: View, i, e: int, half, half_long: f32) -> _Axes {
+	let speed = w.p[i].shown_speed
+	let by_camera = w.emitters[e].camera_stretch
+	let seen = speed-v.moved*by_camera
+	let fast = fw.long_of(seen)
+	if fast<=0.001 { return _rotated(v.right, v.up, w.p[i].rotation, half, half_long) }
+	let axis = seen*(1.0/fast)
+	let side = vectors.cross(axis, vectors.unit(v.eye-w.p[i].place))
+	let long_side = fw.long_of(side)
+	let s = long_side>0.0001 ? side*(1.0/long_side) : v.right
+	return _Axes { right: s*half, up: axis*(half_long+w.emitters[e].stretch*fw.long_of(speed)*0.5+abs(by_camera)*fw.long_of(v.moved)*0.5) }
+}
+
+fn _axes(w: fw.World, v: View, i, e: int, half, half_long: f32) -> _Axes {
+	let a = w.p[i].rotation
+	let facing = w.emitters[e].facing
+	if facing==_ALONG&&(fw.long_of(w.p[i].shown_speed)>0.001||w.emitters[e].camera_stretch!=0.0) { return _along(w, v, i, e, half, half_long) }
+	if facing==_GROUND {
+		if v.curved {
+			let s = fw.sides(fx_step.up(w, w.p[i].place))
+			return _rotated(s.side, s.front, a, half, half_long)
+		}
+		let c = math.cos(a)
+		let s = math.sin(a)
+		return _Axes { right: vectors.vec(c, 0.0, s)*half, up: vectors.vec(-s, 0.0, c)*half_long }
+	}
+	if facing==_UPRIGHT {
+		let up = v.curved ? fx_step.up(w, w.p[i].place) : vectors.up(1.0)
+		let right = v.curved ? v.right-up*vectors.dot(v.right, up) : vectors.vec(v.right.x, 0.0, v.right.z)
+		return _Axes { right: (fw.long_of(right)>0.0001 ? vectors.unit(right) : vectors.vec(1.0, 0.0, 0.0))*half, up: up*half_long }
+	}
+	if facing==_WORLD||facing==_PLAY {
+		let slot = facing==_PLAY ? fw.play_of(w, w.q[i].owner) : -1
+		let right = vectors.vec(1.0, 0.0, 0.0)
+		let up = vectors.up(1.0)
+		if slot<0 { return _rotated(right, up, a, half, half_long) }
+		return _rotated(fw.outward(w, slot, right), fw.outward(w, slot, up), a, half, half_long)
+	}
+	if w.q[i].flags&fw.ALIGNED==0 { return _rotated(v.right, v.up, a, half, half_long) }
+	let way = w.p[i].start_direction // the picture points along it
+	return _rotated(v.right, v.up, a+(math.atan2(vectors.dot(way, v.up), vectors.dot(way, v.right))-_QUARTER), half, half_long)
+}
+
+const _QUARTER: f32 = 3.1415927*0.5
+
+fn _quad(w: fw.World, v: View, o: _Out, r: _Record) {
+	let i = r.index
+	let e = r.emitter
+	let share = r.from
+	let flags = w.q[i].flags
+	let half = r.size*0.5
+	var long = half*w.p[i].aspect
+	if o.sized_y { long *= _over_life(w, e, tb.SIZES_Y, tb.sample(share)) }
+	let a = o.facing==_CAMERA&&flags&fw.ALIGNED==0 ? _rotated(v.right, v.up, w.p[i].rotation, half, long) : _axes(w, v, i, e, half, long)
+	let f = o.still ? _flipped(o.picture, flags) : _frame(w, i, e, share)
+	var place = w.p[i].place
+	if o.facing==_GROUND { place = place+(v.curved ? fx_step.up(w, place)*0.03 : vectors.up(0.03)) }
+	if o.moved_pivot {
+		let pivot = w.emitters[e].pivot
+		place = place+(a.right*(2.0*pivot.x)+a.up*(2.0*pivot.y)+vectors.unit(v.eye-place)*(pivot.z*r.size))
+	}
+	let c = gpu.number(_packed(o.blend, r.colour))
+	let to = o.to
+	let n = o.count
+	let at = n*CORNER
+	let inputs = o.inputs
+	_put(to, at, place-a.right-a.up, f.u0, f.v1, c, inputs)
+	_put(to, at+CORNER, place+a.right-a.up, f.u1, f.v1, c, inputs)
+	_put(to, at+2*CORNER, place+a.right+a.up, f.u1, f.v0, c, inputs)
+	_put(to, at+3*CORNER, place-a.right+a.up, f.u0, f.v0, c, inputs)
+	o.count = n+4
+}
+
+// How many corners a record can have at most.
+fn _room(w: fw.World, meshes: Meshes, r: _Record) -> int {
+	if r.parts>0 { return r.kind==_TRAIL&&w.emitters[r.emitter].trail_mode==_REPEATED ? 4*_PIECES*r.parts : 4*r.parts }
+	if r.kind!=_MESH { return 4 }
+	let e = r.emitter
+	return meshes.parts[2*int(w.table[w.emitters[e].base+w.emitters[e].meshes_at+w.q[r.index].mesh])+1]
+}
+
+const _SAME = 0x1ffff // of a group: batch and whether a mesh, what has to be the same in a run
+
+const DRAWN = 0
+const TRAIL_PARTS = 1
+const MESH_CORNERS = 2
+const FILLED = 3
+const ROOM = 4
+const STATS = 5
+
+// Writes the corners of all particles into `to` and gives the runs in the order in which they are drawn. If `to` is too small nothing is
+// written and `stats` has the room that it takes. `live`: _LIVE numbers for each effect.
+fn draw(w: fw.World, v: View, live: [f32], meshes: Meshes, to: [f32], stats: [f32]) -> [Run] {
+	let runs: [Run] = []
+	let l = _gather(w, v, live, meshes)
+	var drawn = len(l.records)
+	for r in l.records { drawn += max(0, r.parts-1) }
+	stats[DRAWN] = f32(drawn)
+	stats[TRAIL_PARTS] = f32(l.trail_parts)
+	stats[MESH_CORNERS] = 0.0
+	stats[FILLED] = l.filled
+	var room = 0
+	var mesh_room = 0
+	for r in l.records {
+		if r.kind==_MESH { mesh_room = min(v.budget, mesh_room+_room(w, meshes, r)) } else { room += _room(w, meshes, r) }
+	}
+	stats[ROOM] = f32(room+mesh_room)
+	if CORNER*(room+mesh_room)>len(to) { return runs }
+	if l.by_key {
+		sort_by(l.turns, t => t.key)
+		sort_by(l.turns, t => t.group)
+	} else if l.by_group { sort_by(l.turns, t => t.group) }
+	let none = fw.Colour { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	let o = _Out { to, count: 0, inputs: none, emitter: -1, blend: 0, facing: 0, in_a: 0, in_b: 0, in_c: 0, in_d: 0, still: false, sized_y: false, moved_pivot: false, picture: _Frame { u0: 0.0, v0: 0.0, u1: 0.0, v1: 0.0, sprite: -1 } }
+	var mesh_corners = 0
+	var group = -1
+	var first = 0
+	for t in l.turns {
+		let r = l.records[t.record]
+		if t.group&_SAME!=group {
+			_end(runs, first, o.count)
+			first = o.count
+			push(runs, Run { batch: r.batch, first, count: 0, mesh: t.group&1 })
+			group = t.group&_SAME
+		}
+		match r.kind {
+			_LEFT => _left(w, v, o, r)
+			_TRAIL => _trail(w, v, o, r)
+			_RIBBON => _ribbon(w, v, o, r)
+			_ => {
+				let i = r.index
+				let e = r.emitter
+				if e!=o.emitter { _next_emitter(w, o, e) }
+				o.inputs = fw.Colour { r: _input(w, i, o.in_a), g: _input(w, i, o.in_b), b: _input(w, i, o.in_c), a: _input(w, i, o.in_d) }
+				if r.kind==_QUAD {
+					_quad(w, v, o, r)
+				} else {
+					let more = _room(w, meshes, r)
+					if mesh_corners+more<=v.budget {
+						mesh_corners += more
+						_mesh(w, v, o, r, meshes)
+					}
+				}
+			}
+		}
+	}
+	_end(runs, first, o.count)
+	stats[MESH_CORNERS] = f32(mesh_corners)
+	return runs
+}
+
+fn _end(runs: [Run], first, end: int) {
+	if len(runs)>0 { runs[len(runs)-1].count = end-first }
+}
+
+// ---- lights
+
+value struct Light {
+	place, colour: vectors.Vec
+	radius, strength: f32
+	uid: int
+}
+
+value struct _Lit { owner, emitter, count: int }
+
+// The lights of particles, `most` at most. Which particles of an emitter have one stays the same for their life.
+fn lights(w: fw.World, most: int) -> [Light] {
+	let out: [Light] = []
+	let lit: [_Lit] = []
+	for i in 0..w.s[fw.S_PARTICLES] {
+		if len(out)>=most { break }
+		let e = fw.emitter_of(w, w.q[i].effect, w.q[i].emitter)
+		if !w.emitters[e].light { continue }
+		let chance = f32(int(((long(w.q[i].uid)&_WORD)*2654435761&_WORD)>>8))*(1.0/16777216.0)
+		if w.emitters[e].light_ratio<1.0&&chance>=w.emitters[e].light_ratio { continue }
+		var n = 0
+		while n<len(lit)&&(lit[n].owner!=w.q[i].owner||lit[n].emitter!=w.q[i].emitter) { n += 1 }
+		if n==len(lit) { push(lit, _Lit { owner: w.q[i].owner, emitter: w.q[i].emitter, count: 0 }) }
+		if lit[n].count>=w.emitters[e].most_lights { continue }
+		lit[n].count += 1
+		let k = tb.sample(fw.life_share(w, i))
+		let base = w.emitters[e].base
+		let c = fw.colour(w, i, e)
+		let own = w.emitters[e].light_colour
+		var radius = w.emitters[e].light_size*w.p[i].scale*(w.emitters[e].light_by_size ? w.p[i].size*w.table[base+tb.SIZES+k]/w.p[i].scale : 1.0)
+		var strength = w.emitters[e].light_strength*(w.emitters[e].light_by_alpha ? c.a : 1.0)
+		if w.emitters[e].light_sizes { radius *= w.table[base+tb.LIGHT_SIZES+k] }
+		if w.emitters[e].light_strengths { strength *= w.table[base+tb.LIGHT_STRENGTHS+k] }
+		if strength<=0.01||radius<=0.01 { continue }
+		push(out, Light { place: w.p[i].place, colour: w.emitters[e].light_by_colour ? vectors.vec(own.x*c.r, own.y*c.g, own.z*c.b) : own, radius, strength, uid: w.q[i].uid })
+	}
+	return out
+}

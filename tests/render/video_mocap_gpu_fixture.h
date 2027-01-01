@@ -120,7 +120,7 @@ inline void runCleanup(gfx::Device& d, GpuCapture& gpu, const render::Model& m, 
     cs.smooth = false; cs.normalizeBones = false;
     cleanTrack(t, cs);
     CaptureTrack want = t;
-    for (size_t j = 0; j < kCaptureJointCount; ++j) smoothJoint(want, j, CleanupSettings{});
+    smoothTrack(want, CleanupSettings{});
     Buffers buf(d);
     const auto packed = gpuPackTrack(t);
     const auto pos = buf.upload(packed), times = buf.upload(gpuPackTimes(t)), out = buf.make(packed.size() * 16);
@@ -134,7 +134,7 @@ inline void runCleanup(gfx::Device& d, GpuCapture& gpu, const render::Model& m, 
     img.space = CaptureSpace::Image; img.imageWidth = 1920; img.imageHeight = 1080;
     for (auto& f : img.frames) for (auto& p : f.position) p = float3{960.f + p.x * 400.f, 200.f + p.y * 400.f, p.z * 400.f};
     CaptureTrack wantImg = img;
-    for (size_t j = 0; j < kCaptureJointCount; ++j) smoothJoint(wantImg, j, CleanupSettings{});
+    smoothTrack(wantImg, CleanupSettings{});
     const auto pimg = buf.upload(gpuPackTrack(img)), outImg = buf.make(packed.size() * 16);
     submit(d, [&] { return gpu.loess(d, pimg, times, outImg, uint32_t(img.frames.size()), CleanupSettings{}.windowSeconds, CleanupSettings{}.minConfidence); });
     const float loessPx = maxPosError(buf.read<GpuVec4>(outImg, packed.size()), wantImg);

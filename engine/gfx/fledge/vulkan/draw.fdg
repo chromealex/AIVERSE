@@ -1,0 +1,1156 @@
+// Shaders, render passes, pipelines and draws. Images are bottom-up as in GL: rectangles of the caller count from the top.
+use c
+use vk
+use vulkan/buffers
+use vulkan/memory
+use vulkan/state as s
+use vulkan/timing
+
+const SETS = 1024 // of descriptors in a pool
+const CONFIGS = 48 // kinds of passes remembered for warm-up
+const PRE_BUILT = 0 // what host.built measures: a pipeline
+const UBYTE4 = 4 // VertexFormat
+const ALL_COLOURS = 15
+const INDIRECT_BYTES = 20 // DrawIndexedIndirectCommand
+
+// ---- shaders
+
+fn module(d: s.Device, code: ptr, bytes: long) -> ptr {
+	let i = vk.new_ShaderModuleCreateInfo(s.scratch(d))
+	vk.ShaderModuleCreateInfo_codeSize(i, bytes)
+	vk.ShaderModuleCreateInfo_pCode(i, code)
+	return vk.CreateShaderModule(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+// Row: SPIR-V of the vertex shader, its bytes, of the fragment shader, its bytes, for a linear target, slots with shadow samplers.
+fn create_shader(d: s.Device, row: ptr) -> long {
+	let vert = module(d, vk.ptr_at(row, 0), s.at(row, 1))
+	let frag = module(d, vk.ptr_at(row, 2), s.at(row, 3))
+	if vk.is_null(vert)||vk.is_null(frag) {
+		memory.destroy(d, s.T_MODULE, vert)
+		memory.destroy(d, s.T_MODULE, frag)
+		s.fault(d, "vkCreateShaderModule failed")
+		return 0
+	}
+	let n = buffers.place(d.free_shaders, len(d.shaders))
+	if n==len(d.shaders) {
+		push(d.shaders, s.Shader { live: false, vert, frag, linear: false, shadows: 0, keys: [], verts: [], frags: [] })
+	}
+	let h = d.shaders[n]
+	h.vert = vert
+	h.frag = frag
+	h.linear = s.flag_at(row, 4)
+	h.shadows = s.at(row, 5)
+	h.live = true
+	return long(n+1)
+}
+
+fn destroy_shader(d: s.Device, id: int) {
+	if !s.has_shader(d, id) { return }
+	let h = d.shaders[id-1]
+	memory.later(d, s.T_MODULE, h.vert)
+	memory.later(d, s.T_MODULE, h.frag)
+	while len(h.keys)>0 {
+		pop(h.keys)
+		memory.later(d, s.T_MODULE, pop(h.verts))
+		memory.later(d, s.T_MODULE, pop(h.frags))
+	}
+	h.live = false
+	push(d.free_shaders, id-1)
+}
+
+// The place in keys of another form: `mask` of the byte inputs that it scales, for an HDR target. C++ compiles it.
+fn _form(d: s.Device, id: int, mask: long, hdr: bool) -> int {
+	let h = d.shaders[id-1]
+	let key = mask<<1|(hdr ? 1 : 0)
+	for i in 0..len(h.keys) {
+		if h.keys[i]==key { return i }
+	}
+	let row = d.host.variant(long(id), mask, hdr||h.linear)
+	var vert = vk.null()
+	var frag = vk.null()
+	if !vk.is_null(row) {
+		vert = module(d, vk.ptr_at(row, 0), s.at(row, 1))
+		frag = module(d, vk.ptr_at(row, 2), s.at(row, 3))
+	}
+	push(h.keys, key)
+	push(h.verts, vert)
+	push(h.frags, frag)
+	return len(h.keys)-1
+}
+
+// ---- render passes
+
+fn _same(a, b: [int], n: int) -> bool {
+	for i in 0..n {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+fn _attachment(p: ptr, i, format: int, samples: long, clear, resolve, depth: bool) {
+	let a = vk.at_AttachmentDescription(p, i)
+	let load = clear ? vk.ATTACHMENT_LOAD_OP_CLEAR : vk.ATTACHMENT_LOAD_OP_LOAD
+	vk.AttachmentDescription_format(a, format)
+	vk.AttachmentDescription_samples(a, samples)
+	vk.AttachmentDescription_loadOp(a, resolve ? vk.ATTACHMENT_LOAD_OP_DONT_CARE : load)
+	vk.AttachmentDescription_storeOp(a, vk.ATTACHMENT_STORE_OP_STORE)
+	vk.AttachmentDescription_stencilLoadOp(a, depth ? load : vk.ATTACHMENT_LOAD_OP_DONT_CARE)
+	vk.AttachmentDescription_stencilStoreOp(a, depth ? vk.ATTACHMENT_STORE_OP_STORE : vk.ATTACHMENT_STORE_OP_DONT_CARE)
+	// an image of several samples lives only in its pass
+	let last = depth ? vk.IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+	vk.AttachmentDescription_initialLayout(a, samples>1 ? vk.IMAGE_LAYOUT_UNDEFINED : vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+	vk.AttachmentDescription_finalLayout(a, samples>1 ? last : vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
+}
+
+fn _reference(p: ptr, i: int, attachment: long, layout: int) {
+	let r = vk.at_AttachmentReference(p, i)
+	vk.AttachmentReference_attachment(r, attachment)
+	vk.AttachmentReference_layout(r, layout)
+}
+
+fn _dependency(p: ptr, i: int, from, to, from_stage, to_stage: long) {
+	let x = vk.at_SubpassDependency(p, i)
+	vk.SubpassDependency_srcSubpass(x, from)
+	vk.SubpassDependency_dstSubpass(x, to)
+	vk.SubpassDependency_srcStageMask(x, from_stage)
+	vk.SubpassDependency_dstStageMask(x, to_stage)
+	vk.SubpassDependency_srcAccessMask(x, vk.ACCESS_MEMORY_WRITE_BIT)
+	vk.SubpassDependency_dstAccessMask(x, vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT)
+}
+
+// Attachments: the colours, the images they are resolved into in the order of the colours, the depth.
+fn _make_pass(d: s.Device, formats: [int], colors, depth: int, clear: long, clear_depth: bool, samples: int, resolve: long) -> ptr {
+	let m = s.scratch(d)
+	let list = vk.array_AttachmentDescription(m, 2*s.COLORS+1)
+	let refs = vk.array_AttachmentReference(m, 2*s.COLORS+1)
+	let resolves = vk.at_AttachmentReference(refs, s.COLORS)
+	let depth_ref = vk.at_AttachmentReference(refs, 2*s.COLORS)
+	let target = vk.IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+	var n = colors
+	for i in 0..colors {
+		_attachment(list, i, formats[i], long(samples), clear&(long(1)<<i)!=0, false, false)
+		_reference(refs, i, long(i), target)
+		let resolved = resolve&(long(1)<<i)!=0
+		_reference(resolves, i, resolved ? long(n) : vk.ATTACHMENT_UNUSED, target)
+		if resolved {
+			_attachment(list, n, formats[i], 1, false, true, false)
+			n++
+		}
+	}
+	let sub = vk.new_SubpassDescription(m)
+	vk.SubpassDescription_pipelineBindPoint(sub, vk.PIPELINE_BIND_POINT_GRAPHICS)
+	vk.SubpassDescription_colorAttachmentCount(sub, long(colors))
+	if colors>0 { vk.SubpassDescription_pColorAttachments(sub, refs) }
+	if colors>0&&samples>1 { vk.SubpassDescription_pResolveAttachments(sub, resolves) }
+	if depth!=vk.FORMAT_UNDEFINED {
+		_attachment(list, n, depth, long(samples), clear_depth, false, true)
+		_reference(depth_ref, 0, long(n), vk.IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL)
+		vk.SubpassDescription_pDepthStencilAttachment(sub, depth_ref)
+		n++
+	}
+	let deps = vk.array_SubpassDependency(m, 2)
+	let graphics = vk.PIPELINE_STAGE_ALL_GRAPHICS_BIT
+	_dependency(deps, 0, vk.SUBPASS_EXTERNAL, 0, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, graphics)
+	_dependency(deps, 1, 0, vk.SUBPASS_EXTERNAL, graphics, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT)
+	let i = vk.new_RenderPassCreateInfo(m)
+	vk.RenderPassCreateInfo_attachmentCount(i, long(n))
+	vk.RenderPassCreateInfo_pAttachments(i, list)
+	vk.RenderPassCreateInfo_subpassCount(i, 1)
+	vk.RenderPassCreateInfo_pSubpasses(i, sub)
+	vk.RenderPassCreateInfo_dependencyCount(i, 2)
+	vk.RenderPassCreateInfo_pDependencies(i, deps)
+	return vk.CreateRenderPass(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+// The place in d.passes, or -1.
+fn _pass(d: s.Device, formats: [int], colors, depth: int, clear: long, clear_depth: bool, samples: int, resolve: long) -> int {
+	for i in 0..len(d.passes) {
+		let p = d.passes[i]
+		let same = p.colors==colors&&p.depth==depth&&p.clear==clear&&p.clear_depth==clear_depth&&p.samples==samples&&p.resolve==resolve
+		if same&&_same(p.formats, formats, colors) { return i }
+	}
+	let pass = _make_pass(d, formats, colors, depth, clear, clear_depth, samples, resolve)
+	if vk.is_null(pass) {
+		s.fault(d, "Vulkan: vkCreateRenderPass failed")
+		return -1
+	}
+	push(d.passes, s.Pass { pass, formats: copy(formats), depth, colors, clear, clear_depth, samples, resolve })
+	return len(d.passes)-1
+}
+
+// `views`: an array of VkImageView.
+fn _framebuffer(d: s.Device, pass: int, views: ptr, count, w, h: int) -> ptr {
+	let i = vk.new_FramebufferCreateInfo(s.scratch(d))
+	vk.FramebufferCreateInfo_renderPass(i, d.passes[pass].pass)
+	vk.FramebufferCreateInfo_attachmentCount(i, long(count))
+	vk.FramebufferCreateInfo_pAttachments(i, views)
+	vk.FramebufferCreateInfo_width(i, long(w))
+	vk.FramebufferCreateInfo_height(i, long(h))
+	vk.FramebufferCreateInfo_layers(i, 1)
+	return vk.CreateFramebuffer(d.dev, i, vk.null(), d.w.out)==vk.SUCCESS ? vk.ptr_at(d.w.out, 0) : vk.null()
+}
+
+// The framebuffer of whole textures, kept while both exist.
+fn _shared_framebuffer(d: s.Device, pass: int, color, depth: s.Texture, color_id, depth_id: long) -> ptr {
+	let w = d.pass_width
+	let h = d.pass_height
+	for i in 0..d.frame_count {
+		let f = d.frames[i]
+		if f.color==color_id&&f.depth==depth_id&&f.pass==pass&&f.width==w&&f.height==h { return f.frame }
+	}
+	let views = vk.alloc(s.scratch(d), 16)
+	var n = 0
+	if color_id!=0 {
+		vk.set_ptr_at(views, 0, color.view)
+		n = 1
+	}
+	if depth_id!=0 {
+		vk.set_ptr_at(views, n, depth.view)
+		n++
+	}
+	let frame = _framebuffer(d, pass, views, n, w, h)
+	if d.frame_count==len(d.frames) { push(d.frames, s.Frame { color: 0, depth: 0, pass: 0, width: 0, height: 0, frame: vk.null() }) }
+	let f = d.frames[d.frame_count]
+	d.frame_count++
+	f.color = color_id
+	f.depth = depth_id
+	f.pass = pass
+	f.width = w
+	f.height = h
+	f.frame = frame
+	return frame
+}
+
+fn _open(d: s.Device, pass: int, frame: ptr, count: int) {
+	let i = d.w.pass_begin
+	vk.RenderPassBeginInfo_renderPass(i, d.passes[pass].pass)
+	vk.RenderPassBeginInfo_framebuffer(i, frame)
+	let e = vk.Rect2D_extent(vk.RenderPassBeginInfo_renderArea(i))
+	vk.Extent2D_width(e, long(d.pass_width))
+	vk.Extent2D_height(e, long(d.pass_height))
+	vk.RenderPassBeginInfo_clearValueCount(i, long(count))
+	vk.CmdBeginRenderPass(s.main_commands(d), i, vk.SUBPASS_CONTENTS_INLINE)
+	viewport(d, 0, 0, d.pass_width, d.pass_height)
+	scissor(d, 0, 0, 0, 0)
+}
+
+fn _clear(d: s.Device, i, k: int, v: f32) {
+	vk.set_f32_at(d.w.clears, i*4+k, v)
+}
+
+fn _no_pipeline(d: s.Device) {
+	d.pipeline = 0
+	d.bound = false
+}
+
+fn _entered(d: s.Device, colors, samples: int, resolve: long, several: bool) {
+	s.set_in_pass(d, true)
+	d.pass_colors = colors
+	d.pass_samples = samples
+	d.pass_resolve = resolve
+	d.several = several
+	_no_pipeline(d)
+	d.dirty = true
+}
+
+// Row: colour, depth, clear colour, clear depth, 4 floats, depth value. No targets: the screen.
+// `before` commands of `play` come first, their address follows the row.
+fn begin_pass(d: s.Device, row: ptr, before: int) {
+	play(d, vk.ptr_at(row, 9), before)
+	if !d.recording||d.in_pass { return }
+	let screen = s.at(row, 0)==0&&s.at(row, 1)==0
+	let color = screen ? d.back : s.texture(d, s.int_at(row, 0))
+	var depth = screen ? d.back_depth : s.texture(d, s.int_at(row, 1))
+	let has_color = screen||color.live
+	if has_color&&(color.width!=depth.width||color.height!=depth.height) { depth = d.no_texture }
+	let has_depth = depth.depth
+	d.skipped = !has_color&&!has_depth
+	if color.samples>1||depth.samples>1 {
+		s.fault(d, "Vulkan: use beginRenderTargets for multisample attachments")
+		d.skipped = true
+	}
+	_entered(d, has_color ? 1 : 0, 1, 0, false)
+	if d.skipped { return }
+	d.pass_width = has_color ? color.width : depth.width
+	d.pass_height = has_color ? color.height : depth.height
+	for i in 0..s.COLORS { d.pass_formats[i] = vk.FORMAT_UNDEFINED }
+	if has_color { d.pass_formats[0] = color.native }
+	d.pass_depth = has_depth ? depth.native : vk.FORMAT_UNDEFINED
+	d.hdr = has_color&&color.format==s.RGBA16F
+	let clear: long = has_color&&s.flag_at(row, 2) ? 1 : 0
+	let pass = _pass(d, d.pass_formats, d.pass_colors, d.pass_depth, clear, has_depth&&s.flag_at(row, 3), 1, 0)
+	if pass<0 {
+		d.skipped = true
+		return
+	}
+	let color_id: long = !has_color ? 0 : screen ? s.BACK_COLOR : s.at(row, 0)
+	let depth_id: long = !has_depth ? 0 : screen ? s.BACK_DEPTH : s.at(row, 1)
+	let frame = _shared_framebuffer(d, pass, color, depth, color_id, depth_id)
+	for k in 0..4 { _clear(d, 0, k, s.float_at(row, 4+k)) }
+	if has_depth {
+		_clear(d, d.pass_colors, 0, s.float_at(row, 8))
+		_clear(d, d.pass_colors, 1, 0.0)
+	}
+	_open(d, pass, frame, d.pass_colors+(has_depth ? 1 : 0))
+}
+
+// ---- several targets, with their level and layer
+
+const TARGET = 11 // values of a target: texture, level, layer, clear, 4 floats, texture to resolve into, its level, its layer
+const FIRST_TARGET = 2
+
+fn _target_ok(t: s.Texture, level, layer: int, clear, depth: bool) -> bool {
+	if !t.live||!t.target&&!t.depth||t.depth!=depth||t.dimension==s.D1||t.dimension==s.D3 { return false }
+	if level<0||layer<0||level>=t.levels||layer>=t.layers||t.samples>1&&(level!=0||layer!=0||!clear) { return false }
+	return depth||t.format==s.RGBA8||t.format==s.RGBA8_SRGB||t.format==s.RGBA16F||t.format==s.RGBA32F&&t.samples==1
+}
+
+fn _resolve_ok(from, to: s.Texture, level, layer, w, h: int) -> bool {
+	if from.samples<2||!to.live||to.samples!=1||!to.target||to.depth||to.compressed||to.native!=from.native { return false }
+	return to.dimension==s.D2&&layer==0&&level>=0&&level<to.levels&&max(1, to.width>>level)==w&&max(1, to.height>>level)==h
+}
+
+fn _view(d: s.Device, t: s.Texture, level, layer: int) -> bool {
+	let v = vk.new_ImageViewCreateInfo(s.scratch(d))
+	vk.ImageViewCreateInfo_image(v, t.image)
+	vk.ImageViewCreateInfo_viewType(v, vk.IMAGE_VIEW_TYPE_2D)
+	vk.ImageViewCreateInfo_format(v, t.native)
+	let r = vk.ImageViewCreateInfo_subresourceRange(v)
+	vk.ImageSubresourceRange_aspectMask(r, t.depth ? vk.IMAGE_ASPECT_DEPTH_BIT : vk.IMAGE_ASPECT_COLOR_BIT)
+	vk.ImageSubresourceRange_baseMipLevel(r, long(level))
+	vk.ImageSubresourceRange_levelCount(r, 1)
+	vk.ImageSubresourceRange_baseArrayLayer(r, long(layer))
+	vk.ImageSubresourceRange_layerCount(r, 1)
+	if vk.CreateImageView(d.dev, v, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	d.scoped_views[d.scoped_count] = vk.ptr_at(d.w.out, 0)
+	d.scoped_count++
+	return true
+}
+
+fn _drop_views(d: s.Device) {
+	for i in 0..d.scoped_count { memory.destroy(d, s.T_VIEW, d.scoped_views[i]) }
+	d.scoped_count = 0
+}
+
+// What is wrong with the targets, or "". Fills the size, formats and samples of the pass.
+fn _look(d: s.Device, row: ptr, colors: int) -> str {
+	d.pass_width = 0
+	d.pass_samples = 0
+	d.pass_resolve = 0
+	for i in 0..s.COLORS { d.pass_formats[i] = vk.FORMAT_UNDEFINED }
+	for i in 0..colors+1 {
+		let depth = i==colors
+		let at = FIRST_TARGET+(depth ? s.COLORS : i)*TARGET
+		if depth&&s.at(row, at)==0 { continue }
+		let t = s.texture(d, s.int_at(row, at))
+		let level = s.int_at(row, at+1)
+		let w = max(1, t.width>>max(0, min(level, 30)))
+		let h = max(1, t.height>>max(0, min(level, 30)))
+		if !_target_ok(t, level, s.int_at(row, at+2), s.flag_at(row, at+3), depth)||d.pass_width!=0&&(d.pass_width!=w||d.pass_height!=h) {
+			return depth ? "Vulkan: MRT depth attachment mismatch" : "Vulkan: MRT color attachment mip/extent/format invalid"
+		}
+		if d.pass_samples!=0&&d.pass_samples!=t.samples {
+			return depth ? "Vulkan: depth and color attachment sample counts differ" : "Vulkan: MRT color attachments have different sample counts"
+		}
+		d.pass_width = w
+		d.pass_height = h
+		d.pass_samples = t.samples
+		if depth { continue }
+		d.pass_formats[i] = t.native
+		let into = s.at(row, at+8)
+		if into==0 { continue }
+		if !_resolve_ok(t, s.texture(d, int(into)), s.int_at(row, at+9), s.int_at(row, at+10), w, h) {
+			return "Vulkan: MSAA resolve destination format, extent or samples invalid"
+		}
+		for k in 0..i {
+			if s.at(row, FIRST_TARGET+k*TARGET+8)==into { return "Vulkan: overlapping MRT resolve destinations" }
+		}
+		d.pass_resolve |= long(1)<<i
+	}
+	return d.pass_width<1 ? "Vulkan: render-target pass without targets" : ""
+}
+
+fn _target_views(d: s.Device, row: ptr, colors: int, has_depth: bool) -> str {
+	d.scoped_count = 0
+	for i in 0..colors {
+		let at = FIRST_TARGET+i*TARGET
+		if !_view(d, s.texture(d, s.int_at(row, at)), s.int_at(row, at+1), s.int_at(row, at+2)) {
+			return "Vulkan: MRT color image view creation failed"
+		}
+	}
+	for i in 0..colors {
+		let at = FIRST_TARGET+i*TARGET+8
+		if s.at(row, at)!=0&&!_view(d, s.texture(d, s.int_at(row, at)), s.int_at(row, at+1), s.int_at(row, at+2)) {
+			return "Vulkan: MRT resolve image view creation failed"
+		}
+	}
+	let at = FIRST_TARGET+s.COLORS*TARGET
+	if has_depth&&!_view(d, s.texture(d, s.int_at(row, at)), s.int_at(row, at+1), s.int_at(row, at+2)) {
+		return "Vulkan: MRT depth image view creation failed"
+	}
+	return ""
+}
+
+// Row: number of colours, depth value, then TARGET values for each of 4 colours and the depth. C++ has checked the numbers.
+fn begin_targets(d: s.Device, row: ptr, before: int) -> bool {
+	play(d, vk.ptr_at(row, FIRST_TARGET+(s.COLORS+1)*TARGET), before)
+	if !d.recording||d.in_pass {
+		s.fault(d, "Vulkan: invalid or nested render-target pass")
+		return false
+	}
+	let colors = s.int_at(row, 0)
+	let depth_at = FIRST_TARGET+s.COLORS*TARGET
+	let depth = s.texture(d, s.int_at(row, depth_at))
+	var wrong = _look(d, row, colors)
+	if wrong=="" { wrong = _target_views(d, row, colors, depth.live) }
+	if wrong!="" {
+		_drop_views(d)
+		s.fault(d, wrong)
+		return false
+	}
+	var clear: long = 0
+	var hdr = colors>0
+	for i in 0..colors {
+		let at = FIRST_TARGET+i*TARGET
+		if s.flag_at(row, at+3) { clear |= long(1)<<i }
+		for k in 0..4 { _clear(d, i, k, s.float_at(row, at+4+k)) }
+		hdr = hdr&&d.pass_formats[i]==vk.FORMAT_R16G16B16A16_SFLOAT
+	}
+	d.pass_depth = depth.live ? depth.native : vk.FORMAT_UNDEFINED
+	let clear_depth = depth.live&&s.flag_at(row, depth_at+3)
+	let pass = _pass(d, d.pass_formats, colors, d.pass_depth, clear, clear_depth, d.pass_samples, d.pass_resolve)
+	let views = vk.alloc(s.scratch(d), long(d.scoped_count)*8)
+	for i in 0..d.scoped_count { vk.set_ptr_at(views, i, d.scoped_views[i]) }
+	let frame = pass<0 ? vk.null() : _framebuffer(d, pass, views, d.scoped_count, d.pass_width, d.pass_height)
+	if vk.is_null(frame) {
+		_drop_views(d)
+		s.fault(d, "Vulkan: MRT framebuffer creation failed")
+		return false
+	}
+	if depth.live {
+		_clear(d, d.scoped_count-1, 0, s.float_at(row, 1))
+		_clear(d, d.scoped_count-1, 1, 0.0)
+	}
+	d.scoped_frame = frame
+	d.skipped = false
+	// other forms of shaders for HDR only when all colours are HDR; else the pipeline names its formats
+	d.hdr = hdr
+	_entered(d, colors, d.pass_samples, d.pass_resolve, true)
+	_open(d, pass, frame, d.scoped_count)
+	return true
+}
+
+fn end_pass(d: s.Device) {
+	if !d.in_pass { return }
+	if !d.skipped {
+		vk.CmdEndRenderPass(s.main_commands(d))
+		if d.timing { timing.stamp_pass(d) }
+	}
+	if !vk.is_null(d.scoped_frame) {
+		memory.later(d, s.T_FRAMEBUFFER, d.scoped_frame)
+		for i in 0..d.scoped_count { memory.later(d, s.T_VIEW, d.scoped_views[i]) }
+		d.scoped_frame = vk.null()
+		d.scoped_count = 0
+	}
+	s.set_in_pass(d, false)
+	d.skipped = false
+	d.hdr = false
+	d.pass_colors = 1
+	d.pass_samples = 1
+	d.pass_resolve = 0
+	d.several = false
+	_no_pipeline(d)
+}
+
+fn viewport(d: s.Device, x, y, w, h: int) {
+	if !d.in_pass||d.skipped { return }
+	let v = d.w.viewport
+	vk.set_f32_at(v, 0, f32(x))
+	vk.set_f32_at(v, 1, f32(d.pass_height-(y+h)))
+	vk.set_f32_at(v, 2, f32(w))
+	vk.set_f32_at(v, 3, f32(h))
+	vk.CmdSetViewport(s.main_commands(d), 0, 1, v)
+}
+
+fn _in(x, most: int) -> long {
+	return long(max(0, min(x, most)))
+}
+
+// Without a size: all of the pass.
+fn scissor(d: s.Device, x, y, w, h: int) {
+	if !d.in_pass||d.skipped { return }
+	let all = w<=0||h<=0
+	let x0 = all ? 0 : _in(x, d.pass_width)
+	let x1 = all ? long(d.pass_width) : _in(x+w, d.pass_width)
+	let y0 = all ? 0 : _in(d.pass_height-(y+h), d.pass_height)
+	let y1 = all ? long(d.pass_height) : _in(d.pass_height-y, d.pass_height)
+	let r = d.w.scissor
+	vk.set_u32_at(r, 0, x0)
+	vk.set_u32_at(r, 1, y0)
+	vk.set_u32_at(r, 2, max(0, x1-x0))
+	vk.set_u32_at(r, 3, max(0, y1-y0))
+	vk.CmdSetScissor(s.main_commands(d), 0, 1, r)
+}
+
+// ---- pipelines
+
+const P_STRIDE = 1
+const P_LINES = 2
+const P_INDEX = 3
+const P_CULL = 4
+const P_BLEND = 5
+const P_DEPTH_TEST = 6
+const P_DEPTH_WRITE = 7
+const P_COLOR_WRITE = 8
+const P_DEPTH_ONLY = 9
+const P_BIAS = 10
+const P_SLOPE = 11
+const P_SAMPLES = 12
+const P_COLORS = 13
+const P_FORMATS = 14 // 4
+const P_PER_INSTANCE = 18
+const P_EQUAL = 19
+const P_ALWAYS = 20
+const P_ATTRIBUTES = 21
+const P_ATTRIBUTE = 22 // location, format, offset of each of 8
+
+fn _new_pipeline() -> s.Pipeline {
+	return s.Pipeline {
+		live: false, shader: 0, label: "", stride: 0, per_instance: false, attributes: 0, places: array(8, 0), kinds: array(8, 0),
+		offsets: array(8, 0), index: 0, lines: false, cull: 0, blend: 0, bias: 0.0, slope: 0.0, depth_test: false, depth_write: false,
+		depth_equal: false, depth_always: false, depth_only: false, color_write: false, colors: 0, formats: array(s.COLORS, 0), samples: 1,
+		variants: [], count: 0
+	}
+}
+
+fn create_pipeline(d: s.Device, row: ptr, label: str) -> long {
+	let samples = s.at(row, P_SAMPLES)
+	let depth_only = s.flag_at(row, P_DEPTH_ONLY)
+	let writes = depth_only&&s.flag_at(row, P_DEPTH_TEST)&&s.flag_at(row, P_DEPTH_WRITE)&&!s.flag_at(row, P_EQUAL)
+	let colors = s.int_at(row, P_COLORS)
+	let limit = depth_only ? vk.get_PhysicalDeviceLimits_framebufferDepthSampleCounts(d.limits) :
+	vk.get_PhysicalDeviceLimits_framebufferColorSampleCounts(d.limits)
+	var wrong = ""
+	if s.flag_at(row, P_ALWAYS)&&!writes { wrong = "Vulkan pipeline: invalid or unavailable depth-only overwrite state" }
+	if colors<1||colors>s.COLORS { wrong = "Vulkan: color output count must be 1..4" }
+	if samples<1||samples>16||samples&(samples-1)!=0||limit&samples==0 { wrong = "Vulkan: unsupported multisample pipeline count" }
+	if !s.has_shader(d, s.int_at(row, 0)) { wrong = "pipeline: invalid shader" }
+	if wrong!="" {
+		s.fault(d, wrong)
+		return 0
+	}
+	let n = buffers.place(d.free_pipelines, len(d.pipelines))
+	if n==len(d.pipelines) { push(d.pipelines, _new_pipeline()) }
+	let p = d.pipelines[n]
+	p.shader = s.int_at(row, 0)
+	p.label = label
+	p.stride = s.at(row, P_STRIDE)
+	p.per_instance = s.flag_at(row, P_PER_INSTANCE)
+	p.attributes = max(0, min(s.int_at(row, P_ATTRIBUTES), 8))
+	for i in 0..p.attributes {
+		p.places[i] = s.int_at(row, P_ATTRIBUTE+i*3)
+		p.kinds[i] = s.int_at(row, P_ATTRIBUTE+i*3+1)
+		p.offsets[i] = s.at(row, P_ATTRIBUTE+i*3+2)
+	}
+	p.index = s.int_at(row, P_INDEX)
+	p.lines = s.flag_at(row, P_LINES)
+	p.cull = s.int_at(row, P_CULL)
+	p.blend = s.int_at(row, P_BLEND)
+	p.bias = s.float_at(row, P_BIAS)
+	p.slope = s.float_at(row, P_SLOPE)
+	p.depth_test = s.flag_at(row, P_DEPTH_TEST)
+	p.depth_write = s.flag_at(row, P_DEPTH_WRITE)
+	p.depth_equal = s.flag_at(row, P_EQUAL)
+	p.depth_always = s.flag_at(row, P_ALWAYS)
+	p.depth_only = depth_only
+	p.color_write = s.flag_at(row, P_COLOR_WRITE)
+	p.colors = colors
+	for i in 0..s.COLORS { p.formats[i] = s.int_at(row, P_FORMATS+i) }
+	p.samples = int(samples)
+	p.count = 0
+	p.live = true
+	return long(n+1)
+}
+
+fn destroy_pipeline(d: s.Device, id: int) {
+	if !s.has_pipeline(d, id) { return }
+	let p = d.pipelines[id-1]
+	for i in 0..p.count { memory.later(d, s.T_PIPELINE, p.variants[i].pipeline) }
+	p.count = 0
+	p.live = false
+	push(d.free_pipelines, id-1)
+	if d.pipeline==id { _no_pipeline(d) }
+}
+
+fn _attribute_format(kind: int, scaled: bool) -> int {
+	return match kind {
+		0 => vk.FORMAT_R32G32_SFLOAT
+		2 => vk.FORMAT_R32G32B32A32_SFLOAT
+		3 => vk.FORMAT_R8G8B8A8_UNORM
+		4 => scaled ? vk.FORMAT_R8G8B8A8_USCALED : vk.FORMAT_R8G8B8A8_UNORM
+		_ => vk.FORMAT_R32G32B32_SFLOAT
+	}
+}
+
+fn _factors(a: ptr, op, from, to, alpha_from, alpha_to: int) {
+	vk.PipelineColorBlendAttachmentState_blendEnable(a, true)
+	vk.PipelineColorBlendAttachmentState_colorBlendOp(a, op)
+	vk.PipelineColorBlendAttachmentState_srcColorBlendFactor(a, from)
+	vk.PipelineColorBlendAttachmentState_dstColorBlendFactor(a, to)
+	vk.PipelineColorBlendAttachmentState_srcAlphaBlendFactor(a, alpha_from)
+	vk.PipelineColorBlendAttachmentState_dstAlphaBlendFactor(a, alpha_to)
+}
+
+// BlendMode: opaque, alpha, additive, premultiplied, multiply, subtract, screen, additive without weights
+fn _blend(a: ptr, mode: int) {
+	let add = vk.BLEND_OP_ADD
+	let zero = vk.BLEND_FACTOR_ZERO
+	let one = vk.BLEND_FACTOR_ONE
+	let alpha = vk.BLEND_FACTOR_SRC_ALPHA
+	let rest = vk.BLEND_FACTOR_ONE_MINUS_SRC_ALPHA
+	match mode {
+		1 => _factors(a, add, alpha, rest, one, rest)
+		2 => _factors(a, add, alpha, one, one, one)
+		3 => _factors(a, add, one, rest, one, rest)
+		4 => _factors(a, add, vk.BLEND_FACTOR_DST_COLOR, zero, zero, one)
+		5 => _factors(a, vk.BLEND_OP_REVERSE_SUBTRACT, alpha, one, zero, one)
+		6 => _factors(a, add, one, vk.BLEND_FACTOR_ONE_MINUS_SRC_COLOR, one, rest)
+		7 => _factors(a, add, one, one, one, one)
+		_ => {}
+	}
+}
+
+fn _stage(p, name: ptr, i: int, stage: long, module: ptr) {
+	let x = vk.at_PipelineShaderStageCreateInfo(p, i)
+	vk.PipelineShaderStageCreateInfo_stage(x, stage)
+	vk.PipelineShaderStageCreateInfo_module(x, module)
+	vk.PipelineShaderStageCreateInfo_pName(x, name)
+}
+
+fn _inputs(d: s.Device, p: s.Pipeline, m: ptr) -> ptr {
+	let i = vk.new_PipelineVertexInputStateCreateInfo(m)
+	if p.attributes==0 { return i }
+	let b = vk.new_VertexInputBindingDescription(m)
+	vk.VertexInputBindingDescription_stride(b, p.stride)
+	vk.VertexInputBindingDescription_inputRate(b, p.per_instance ? vk.VERTEX_INPUT_RATE_INSTANCE : vk.VERTEX_INPUT_RATE_VERTEX)
+	let list = vk.array_VertexInputAttributeDescription(m, p.attributes)
+	for n in 0..p.attributes {
+		let a = vk.at_VertexInputAttributeDescription(list, n)
+		vk.VertexInputAttributeDescription_location(a, long(p.places[n]))
+		vk.VertexInputAttributeDescription_format(a, _attribute_format(p.kinds[n], d.uscaled))
+		vk.VertexInputAttributeDescription_offset(a, p.offsets[n])
+	}
+	vk.PipelineVertexInputStateCreateInfo_vertexBindingDescriptionCount(i, 1)
+	vk.PipelineVertexInputStateCreateInfo_pVertexBindingDescriptions(i, b)
+	vk.PipelineVertexInputStateCreateInfo_vertexAttributeDescriptionCount(i, long(p.attributes))
+	vk.PipelineVertexInputStateCreateInfo_pVertexAttributeDescriptions(i, list)
+	return i
+}
+
+fn _raster(p: s.Pipeline, m: ptr) -> ptr {
+	let r = vk.new_PipelineRasterizationStateCreateInfo(m)
+	vk.PipelineRasterizationStateCreateInfo_polygonMode(r, vk.POLYGON_MODE_FILL)
+	vk.PipelineRasterizationStateCreateInfo_cullMode(r, p.cull==0 ? vk.CULL_MODE_NONE : p.cull==1 ? vk.CULL_MODE_BACK_BIT :
+		vk.CULL_MODE_FRONT_BIT)
+	// images are not turned over, so the front faces of GL run the other way here
+	vk.PipelineRasterizationStateCreateInfo_frontFace(r, vk.FRONT_FACE_CLOCKWISE)
+	vk.PipelineRasterizationStateCreateInfo_depthBiasEnable(r, p.bias!=0.0||p.slope!=0.0)
+	vk.PipelineRasterizationStateCreateInfo_depthBiasConstantFactor(r, p.bias)
+	vk.PipelineRasterizationStateCreateInfo_depthBiasSlopeFactor(r, p.slope)
+	vk.PipelineRasterizationStateCreateInfo_lineWidth(r, 1.0)
+	return r
+}
+
+fn _depth(p: s.Pipeline, m: ptr, depth: int) -> ptr {
+	let has = depth!=vk.FORMAT_UNDEFINED
+	let z = vk.new_PipelineDepthStencilStateCreateInfo(m)
+	vk.PipelineDepthStencilStateCreateInfo_depthTestEnable(z, p.depth_test&&has)
+	vk.PipelineDepthStencilStateCreateInfo_depthWriteEnable(z, p.depth_write&&has)
+	vk.PipelineDepthStencilStateCreateInfo_depthCompareOp(z, p.depth_always ? vk.COMPARE_OP_ALWAYS : p.depth_equal ? vk.COMPARE_OP_EQUAL :
+		vk.COMPARE_OP_LESS_OR_EQUAL)
+	return z
+}
+
+fn _colors(p: s.Pipeline, m: ptr, count: int) -> ptr {
+	let b = vk.new_PipelineColorBlendStateCreateInfo(m)
+	if count==0 { return b }
+	let list = vk.array_PipelineColorBlendAttachmentState(m, count)
+	for i in 0..count {
+		let a = vk.at_PipelineColorBlendAttachmentState(list, i)
+		_blend(a, p.blend)
+		vk.PipelineColorBlendAttachmentState_colorWriteMask(a, p.color_write ? ALL_COLOURS : 0)
+	}
+	vk.PipelineColorBlendStateCreateInfo_attachmentCount(b, long(count))
+	vk.PipelineColorBlendStateCreateInfo_pAttachments(b, list)
+	return b
+}
+
+fn _build(d: s.Device, p: s.Pipeline, f: s.Config, vert, frag: ptr) -> ptr {
+	// any pass with these formats will do, whatever it clears
+	let pass = _pass(d, f.formats, f.colors, f.depth, (long(1)<<f.colors)-1, f.depth!=vk.FORMAT_UNDEFINED, f.samples, f.resolve)
+	if pass<0 { return vk.null() }
+	let m = s.scratch(d)
+	let stages = vk.array_PipelineShaderStageCreateInfo(m, 2)
+	let name = vk.cstr(m, "main")
+	_stage(stages, name, 0, vk.SHADER_STAGE_VERTEX_BIT, vert)
+	_stage(stages, name, 1, vk.SHADER_STAGE_FRAGMENT_BIT, frag)
+	let shape = vk.new_PipelineInputAssemblyStateCreateInfo(m)
+	vk.PipelineInputAssemblyStateCreateInfo_topology(shape, p.lines ? vk.PRIMITIVE_TOPOLOGY_LINE_LIST : vk.PRIMITIVE_TOPOLOGY_TRIANGLE_LIST)
+	let view = vk.new_PipelineViewportStateCreateInfo(m)
+	vk.PipelineViewportStateCreateInfo_viewportCount(view, 1)
+	vk.PipelineViewportStateCreateInfo_scissorCount(view, 1)
+	let samples = vk.new_PipelineMultisampleStateCreateInfo(m)
+	vk.PipelineMultisampleStateCreateInfo_rasterizationSamples(samples, long(f.samples))
+	let moving = vk.new_PipelineDynamicStateCreateInfo(m)
+	vk.PipelineDynamicStateCreateInfo_dynamicStateCount(moving, 2)
+	vk.PipelineDynamicStateCreateInfo_pDynamicStates(moving, vk.u32s(m, [long(vk.DYNAMIC_STATE_VIEWPORT), long(vk.DYNAMIC_STATE_SCISSOR)]))
+	let i = vk.new_GraphicsPipelineCreateInfo(m)
+	vk.GraphicsPipelineCreateInfo_stageCount(i, 2)
+	vk.GraphicsPipelineCreateInfo_pStages(i, stages)
+	vk.GraphicsPipelineCreateInfo_pVertexInputState(i, _inputs(d, p, m))
+	vk.GraphicsPipelineCreateInfo_pInputAssemblyState(i, shape)
+	vk.GraphicsPipelineCreateInfo_pViewportState(i, view)
+	vk.GraphicsPipelineCreateInfo_pRasterizationState(i, _raster(p, m))
+	vk.GraphicsPipelineCreateInfo_pMultisampleState(i, samples)
+	vk.GraphicsPipelineCreateInfo_pDepthStencilState(i, _depth(p, m, f.depth))
+	vk.GraphicsPipelineCreateInfo_pColorBlendState(i, _colors(p, m, f.colors))
+	vk.GraphicsPipelineCreateInfo_pDynamicState(i, moving)
+	vk.GraphicsPipelineCreateInfo_layout(i, d.layout)
+	vk.GraphicsPipelineCreateInfo_renderPass(i, d.passes[pass].pass)
+	if vk.CreateGraphicsPipelines(d.dev, d.cache, 1, i, vk.null(), d.w.out)==vk.SUCCESS { return vk.ptr_at(d.w.out, 0) }
+	s.fault(d, "vkCreateGraphicsPipelines failed")
+	d.host.say($"[gfx] Vulkan pipeline {p.label} failed")
+	return vk.null()
+}
+
+fn _build_form(d: s.Device, p: s.Pipeline, f: s.Config, hdr: bool) -> ptr {
+	let h = d.shaders[p.shader-1]
+	var mask: long = 0
+	if !d.uscaled { // byte inputs are read as 0..1 here: a form of the shader that scales them
+		for i in 0..p.attributes {
+			if p.kinds[i]==UBYTE4&&p.places[i]<32 { mask |= long(1)<<p.places[i] }
+		}
+	}
+	if mask==0&&!hdr { return _build(d, p, f, h.vert, h.frag) }
+	let n = _form(d, p.shader, mask, hdr)
+	if vk.is_null(h.verts[n])||vk.is_null(h.frags[n]) { return vk.null() }
+	return _build(d, p, f, h.verts[n], h.frags[n])
+}
+
+// The place of the variant of the pipeline for this kind of pass. One built inside a frame is a hitch, so it is counted.
+fn _variant(d: s.Device, p: s.Pipeline, f: s.Config, hdr: bool) -> int {
+	for i in 0..p.count {
+		let v = p.variants[i]
+		if v.hdr==hdr&&v.colors==f.colors&&v.depth==f.depth&&v.samples==f.samples&&v.resolve==f.resolve&&_same(v.formats, f.formats, f.colors) {
+			return i
+		}
+	}
+	if !s.has_shader(d, p.shader) { return -1 }
+	d.host.built(PRE_BUILT, true)
+	let pipeline = _build_form(d, p, f, hdr)
+	d.host.built(PRE_BUILT, false)
+	if p.count==len(p.variants) {
+		push(p.variants, s.Variant { pipeline, hdr, colors: 0, formats: array(s.COLORS, 0), depth: 0, samples: 1, resolve: 0 })
+	}
+	let v = p.variants[p.count]
+	p.count++
+	v.pipeline = pipeline
+	v.hdr = hdr
+	v.colors = f.colors
+	for i in 0..s.COLORS { v.formats[i] = f.formats[i] }
+	v.depth = f.depth
+	v.samples = f.samples
+	v.resolve = f.resolve
+	return p.count-1
+}
+
+fn _wants_hdr(p: s.Pipeline, hdr: bool) -> bool {
+	return hdr&&!p.depth_only&&p.formats[0]!=s.RGBA16F
+}
+
+fn _warms(d: s.Device, p: s.Pipeline, f: s.Config) -> bool {
+	if f.samples!=p.samples { return false }
+	if p.depth_only { return f.colors==0 }
+	if f.colors!=p.colors { return false }
+	if p.colors==1 {
+		// only the passes of an HDR scene: a target of RGBA16F, or a pipeline for RGBA8 in an HDR pass
+		return f.hdr||f.formats[0]==vk.FORMAT_R16G16B16A16_SFLOAT&&s.native_format(d, p.formats[0])==f.formats[0]
+	}
+	for i in 0..f.colors {
+		if s.native_format(d, p.formats[i])!=f.formats[i] { return false }
+	}
+	return true
+}
+
+// Builds the variants for the kinds of passes drawn so far. How many were built, or -1 for a wrong id. A variant that cannot be
+// built fails again at its draw, which tells about it.
+fn warm(d: s.Device, id: int) -> long {
+	if !s.has_pipeline(d, id) {
+		s.fault(d, "warm: invalid pipeline")
+		return -1
+	}
+	let p = d.pipelines[id-1]
+	if !s.has_shader(d, p.shader) { return 0 }
+	let before = p.count
+	var failed: long = 0
+	for f in d.configs {
+		if !_warms(d, p, f) { continue }
+		let count = p.count
+		let v = _variant(d, p, f, _wants_hdr(p, f.hdr))
+		if v<0||vk.is_null(p.variants[v].pipeline) { failed += p.count>count ? 1 : 0 }
+	}
+	if failed>0 { d.host.say($"[gfx] Vulkan warm-up: {failed} variants of pipeline {p.label} were not built") }
+	return long(p.count-before)-failed
+}
+
+// This pass in the list of kinds, or the last place, used again and again, when the list is full.
+fn _config(d: s.Device) -> s.Config {
+	let n = len(d.configs)
+	for i in 0..n {
+		let f = d.configs[i]
+		let same = f.depth==d.pass_depth&&f.hdr==d.hdr&&f.colors==d.pass_colors&&f.samples==d.pass_samples&&f.resolve==d.pass_resolve
+		if same&&_same(f.formats, d.pass_formats, s.COLORS) { return f }
+	}
+	if n<CONFIGS { push(d.configs, s.Config { formats: array(s.COLORS, 0), depth: 0, hdr: false, colors: 0, samples: 1, resolve: 0 }) }
+	let f = d.configs[len(d.configs)-1]
+	for i in 0..s.COLORS { f.formats[i] = d.pass_formats[i] }
+	f.depth = d.pass_depth
+	f.hdr = d.hdr
+	f.colors = d.pass_colors
+	f.samples = d.pass_samples
+	f.resolve = d.pass_resolve
+	return f
+}
+
+// What keeps the pipeline out of this pass, or "". Passes of one target take any pipeline and choose its form by their formats.
+fn _misfit(d: s.Device, p: s.Pipeline, hdr: bool) -> str {
+	if p.samples!=d.pass_samples { return "Vulkan: pipeline raster sample count differs from render pass" }
+	if !d.several { return "" }
+	let colors = p.depth_only ? 0 : p.colors
+	if colors!=d.pass_colors { return "Vulkan: pipeline color output count differs from MRT pass" }
+	for i in 0..colors {
+		if !hdr&&s.native_format(d, p.formats[i])!=d.pass_formats[i] { return "Vulkan: pipeline format differs from MRT color slot" }
+	}
+	return ""
+}
+
+fn set_pipeline(d: s.Device, id: int) -> bool {
+	if !d.in_pass||d.skipped { return false }
+	if d.bound&&d.pipeline==id { return d.healthy }
+	_no_pipeline(d)
+	if !s.has_pipeline(d, id) { return false }
+	let p = d.pipelines[id-1]
+	let hdr = _wants_hdr(p, d.hdr)
+	let wrong = _misfit(d, p, hdr)
+	if wrong!="" {
+		s.fault(d, wrong)
+		return false
+	}
+	let n = _variant(d, p, _config(d), hdr)
+	if n<0||vk.is_null(p.variants[n].pipeline) { return false }
+	d.pipeline = id
+	d.bound = true
+	vk.CmdBindPipeline(s.main_commands(d), vk.PIPELINE_BIND_POINT_GRAPHICS, p.variants[n].pipeline)
+	// All pipelines share one layout, so the set stays. Only what fills its empty slots depends on the shader.
+	if !d.has_set||d.set_shadows!=_shadows(d, p) { d.dirty = true }
+	return d.healthy
+}
+
+fn _shadows(d: s.Device, p: s.Pipeline) -> long {
+	return s.has_shader(d, p.shader) ? d.shaders[p.shader-1].shadows : 0
+}
+
+// ---- what a draw reads
+
+fn set_texture(d: s.Device, slot, id: int) {
+	if slot<0||slot>=d.texture_slots { return }
+	let same = d.bound_views[slot]==0&&d.bound_samplers[slot]==0
+	if same&&id==d.bound_textures[slot] { return } // the most frequent case first
+	var t = id
+	if s.texture(d, id).samples>1 {
+		s.fault(d, "Vulkan: MSAA attachments cannot be sampled directly; use a resolve target")
+		t = 0
+	}
+	if same&&d.bound_textures[slot]==t { return }
+	d.bound_textures[slot] = t
+	d.bound_views[slot] = 0
+	d.bound_samplers[slot] = 0
+	d.dirty = true
+}
+
+fn bind_view(d: s.Device, slot, view, sampler: int) -> bool {
+	if slot<0||slot>=d.texture_slots||!s.has_view(d, view)||sampler!=0&&!s.has_sampler(d, sampler) { return false }
+	d.bound_textures[slot] = d.views[view-1].parent
+	d.bound_views[slot] = view
+	d.bound_samplers[slot] = sampler
+	d.dirty = true
+	return true
+}
+
+fn forget_uniforms(d: s.Device) {
+	for i in 0..s.UNIFORM_SLOTS { vk.set_u32_at(d.w.offsets, i, 0) }
+}
+
+// Twice the room. What this frame has written moves with it, so the offsets stay; the old buffer ends with the frame.
+fn _more_uniforms(d: s.Device, f: s.Slot) -> bool {
+	let old = f.uniform_mem.mapped
+	memory.later_with(d, s.T_BUFFER, f.uniforms, f.uniform_mem)
+	f.uniform_size *= 2
+	f.uniforms = memory.make_buffer(d, f.uniform_size, vk.BUFFER_USAGE_UNIFORM_BUFFER_BIT, true, f.uniform_mem)
+	d.dirty = true
+	if vk.is_null(f.uniforms) { return false }
+	vk.copy_mem(f.uniform_mem.mapped, old, f.uniform_at)
+	return true
+}
+
+// Where the bytes are in the uniforms of this frame, or -1.
+fn place_uniforms(d: s.Device, data: ptr, size: long) -> long {
+	let f = s.slot(d)
+	let at = (f.uniform_at+d.uniform_align-1)/d.uniform_align*d.uniform_align
+	if at+long(s.UNIFORM_RANGE)>f.uniform_size&&!_more_uniforms(d, f) { return -1 }
+	vk.copy_mem(c.offset(f.uniform_mem.mapped, at), data, size)
+	f.uniform_at = at+size
+	return at
+}
+
+fn set_uniforms(d: s.Device, slot: int, data: ptr, size: long) {
+	if slot<0||slot>=s.UNIFORM_SLOTS||size<=0||!d.recording { return }
+	let at = place_uniforms(d, data, min(size, long(s.UNIFORM_RANGE)))
+	if at>=0 { vk.set_u32_at(d.w.offsets, slot, at) }
+}
+
+fn _new_pool(d: s.Device, f: s.Slot) -> bool {
+	let m = s.scratch(d)
+	let z = vk.array_DescriptorPoolSize(m, 2)
+	vk.DescriptorPoolSize_type(z, vk.DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC)
+	vk.DescriptorPoolSize_descriptorCount(z, long(SETS*s.UNIFORM_SLOTS))
+	let images = vk.at_DescriptorPoolSize(z, 1)
+	vk.DescriptorPoolSize_type(images, vk.DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
+	vk.DescriptorPoolSize_descriptorCount(images, long(SETS*d.texture_slots))
+	let i = vk.new_DescriptorPoolCreateInfo(m)
+	vk.DescriptorPoolCreateInfo_maxSets(i, long(SETS))
+	vk.DescriptorPoolCreateInfo_poolSizeCount(i, 2)
+	vk.DescriptorPoolCreateInfo_pPoolSizes(i, z)
+	if vk.CreateDescriptorPool(d.dev, i, vk.null(), d.w.out)!=vk.SUCCESS { return false }
+	push(f.pools, vk.ptr_at(d.w.out, 0))
+	return true
+}
+
+// A new set in d.w.set. False if there is no memory.
+fn _new_set(d: s.Device, f: s.Slot) -> bool {
+	while true {
+		let fresh = f.pool_at>=len(f.pools)
+		if fresh&&!_new_pool(d, f) { return false }
+		vk.DescriptorSetAllocateInfo_descriptorPool(d.w.set_info, f.pools[f.pool_at])
+		if vk.AllocateDescriptorSets(d.dev, d.w.set_info, d.w.set)==vk.SUCCESS { return true }
+		f.pool_at++ // full
+		if fresh { return false }
+	}
+}
+
+fn _write_set(d: s.Device, f: s.Slot) -> bool {
+	if !_new_set(d, f) { return false }
+	let shadows = _shadows(d, d.pipelines[d.pipeline-1])
+	d.set_shadows = shadows
+	d.has_set = true
+	for i in 0..s.UNIFORM_SLOTS { vk.DescriptorBufferInfo_buffer(vk.at_DescriptorBufferInfo(d.w.uniform_infos, i), f.uniforms) }
+	for i in 0..d.texture_slots {
+		let id = d.bound_textures[i]
+		let t = s.texture(d, id)
+		let from = t.live ? t : shadows&(long(1)<<i)!=0 ? d.dummy_depth : d.dummy
+		let view = d.bound_views[i]
+		let sampler = d.bound_samplers[i]
+		// a VkDescriptorImageInfo is a sampler, a view and a layout, which is always the same
+		vk.set_ptr_at(d.w.image_infos, i*3, sampler!=0 ? d.samplers[sampler-1].native : from.sampler)
+		vk.set_ptr_at(d.w.image_infos, i*3+1, view!=0 ? d.views[view-1].native : from.view)
+	}
+	let set = vk.ptr_at(d.w.set, 0)
+	vk.WriteDescriptorSet_dstSet(d.w.draw_writes, set)
+	vk.WriteDescriptorSet_dstSet(vk.at_WriteDescriptorSet(d.w.draw_writes, 1), set)
+	vk.UpdateDescriptorSets(d.dev, 2, d.w.draw_writes, 0, vk.null())
+	d.dirty = false
+	return true
+}
+
+fn _ready(d: s.Device) -> bool {
+	if !d.in_pass||d.skipped||!d.bound { return false }
+	let f = s.slot(d)
+	if d.dirty&&!_write_set(d, f) { return false }
+	vk.CmdBindDescriptorSets(f.main, vk.PIPELINE_BIND_POINT_GRAPHICS, d.layout, 0, 1, d.w.set, s.UNIFORM_SLOTS, d.w.offsets)
+	return true
+}
+
+// ---- draws
+
+// `base`: added to the offset in vertices, so that gl_VertexIndex stays the plain index, as in GL.
+fn _vertices(d: s.Device, p: s.Pipeline, base: int, checked: bool) -> bool {
+	if p.attributes==0 { return true }
+	let buffer = buffers.resolve(d, d.vertices)
+	let at = d.vertex_at+long(base)*p.stride
+	if vk.is_null(buffer)||checked&&(at<0||at>=d.buffers[d.vertices-1].size) { return false }
+	vk.set_ptr_at(d.w.vertex, 0, buffer)
+	s.put(d.w.vertex_offset, 0, at)
+	vk.CmdBindVertexBuffers(s.main_commands(d), 0, 1, d.w.vertex, d.w.vertex_offset)
+	return true
+}
+
+fn _indices(d: s.Device, p: s.Pipeline) -> bool {
+	let buffer = buffers.resolve(d, d.indices)
+	if vk.is_null(buffer) { return false }
+	vk.CmdBindIndexBuffer(s.main_commands(d), buffer, d.index_at, p.index==2 ? vk.INDEX_TYPE_UINT32 : vk.INDEX_TYPE_UINT16)
+	return true
+}
+
+fn draw(d: s.Device, count, first: long) {
+	if count==0||!_ready(d)||!_vertices(d, d.pipelines[d.pipeline-1], 0, false) { return }
+	vk.CmdDraw(s.main_commands(d), count, 1, first, 0)
+}
+
+// `canonical`: the GPU adds the base to each index, which the shader sees, as an indirect draw does.
+fn draw_indexed(d: s.Device, count, first: long, base: int, instances: long, canonical, checked: bool) -> bool {
+	if count==0||instances==0||checked&&!d.healthy||!_ready(d) { return false }
+	let p = d.pipelines[d.pipeline-1]
+	if checked {
+		if !s.has_buffer(d, d.indices)||p.index==0 { return false }
+		let size = d.buffers[d.indices-1].size
+		let at = d.index_at
+		if at>size||(first+count)*(p.index==2 ? 4 : 2)>size-at { return false }
+	}
+	if !_vertices(d, p, canonical ? 0 : base, checked)||!_indices(d, p) { return false }
+	vk.CmdDrawIndexed(s.main_commands(d), count, instances, first, canonical ? base : 0, 0)
+	return true
+}
+
+fn _indirect(d: s.Device, commands: int, at, count, stride: long) -> bool {
+	if !_ready(d) { return false }
+	let p = d.pipelines[d.pipeline-1]
+	if !_vertices(d, p, 0, false)||!_indices(d, p) { return false }
+	let buffer = buffers.resolve(d, commands)
+	let most = max(1, vk.get_PhysicalDeviceLimits_maxDrawIndirectCount(d.limits))
+	var first: long = 0
+	while first<count {
+		let n = min(most, count-first)
+		vk.CmdDrawIndexedIndirect(s.main_commands(d), buffer, at+first*stride, n, stride)
+		first += n
+	}
+	return true
+}
+
+fn draw_indirect(d: s.Device, commands: int, at, count, stride: long) -> bool {
+	if !d.multi_draw||count<=0||stride<INDIRECT_BYTES||(stride|at)&3!=0||!s.has_buffer(d, commands) { return false }
+	let b = d.buffers[commands-1]
+	if b.type_!=s.INDIRECT||at<0||at>b.size||(count-1)*stride+INDIRECT_BYTES>b.size-at { return false }
+	return _indirect(d, commands, at, count, stride)
+}
+
+// One command that compute has written. Its dispatch has put a barrier behind it.
+fn draw_gpu_indirect(d: s.Device, commands: int, at: long) -> bool {
+	if !s.supports_compute(d)||!d.draw_first_instance||!d.recording||!d.in_pass||d.computing!=0||at&3!=0 { return false }
+	if !s.has_buffer(d, commands) { return false }
+	let b = d.buffers[commands-1]
+	if b.type_!=s.INDIRECT&&b.type_!=s.STORAGE||at<0||at>b.size||INDIRECT_BYTES>b.size-at { return false }
+	return _indirect(d, commands, at, 1, INDIRECT_BYTES)
+}
+
+// ---- lists of what C++ wants to set and draw
+
+// The first value of a command is its kind | x<<32, two more follow. A call from C++ costs about as much as a small operation, so many
+// commands come with one: before any other operation, and when the list is full.
+const PIPELINE = 0 // x: pipeline
+const TEXTURE = 1 // slot, texture
+const UNIFORMS = 2 // slot, data, bytes
+const VERTICES = 3 // buffer, start
+const INDICES = 4
+const DRAW = 5 // count, first
+const DRAW_INDEXED = 6 // count, first | instances<<32, base vertex
+const DRAW_CANONICAL = 7
+const VIEWPORT = 8 // 0, x | y<<32, w | h<<32
+const SCISSOR = 9
+const UPDATE = 10 // buffer, where, bytes | writes joined to it<<20 | start<<32
+const END_PASS = 11
+
+fn _low(v: long) -> int { return int(v<<32>>32) }
+
+fn _high(v: long) -> int { return int(v>>32) }
+
+fn play(d: s.Device, list: ptr, count: int) {
+	var i = 0
+	while i<count {
+		let head = s.at(list, 3*i)
+		if int(head&15)==UPDATE {
+			i = buffers.updates(d, list, i, count)
+			continue
+		}
+		let x = _high(head)
+		let a = s.at(list, 3*i+1)
+		let b = s.at(list, 3*i+2)
+		match int(head&15) {
+			PIPELINE => set_pipeline(d, x)
+			TEXTURE => set_texture(d, x, int(a))
+			UNIFORMS => set_uniforms(d, x, vk.ptr_at(list, 3*i+1), b)
+			VERTICES => _use_vertices(d, x, a)
+			INDICES => _use_indices(d, x, a)
+			DRAW => draw(d, head>>32&0xFFFFFFFF, a)
+			DRAW_INDEXED => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, false, false)
+			DRAW_CANONICAL => draw_indexed(d, head>>32&0xFFFFFFFF, a&0xFFFFFFFF, int(b), a>>32&0xFFFFFFFF, true, false)
+			END_PASS => end_pass(d)
+			VIEWPORT => viewport(d, _low(a), _high(a), _low(b), _high(b))
+			_ => scissor(d, _low(a), _high(a), _low(b), _high(b))
+		}
+		i++
+	}
+}
+
+fn _use_vertices(d: s.Device, id: int, at: long) {
+	d.vertices = id
+	d.vertex_at = at
+}
+
+fn _use_indices(d: s.Device, id: int, at: long) {
+	d.indices = id
+	d.index_at = at
+}
+
+// ---- a copy of colours; `from` 0: the screen so far
+
+fn copy_color(d: s.Device, from, to: int) -> bool {
+	if !d.recording||d.in_pass { return false }
+	let t = s.texture(d, to)
+	let f = from==0 ? d.back : s.texture(d, from)
+	let hdr = t.format==s.RGBA16F
+	if !t.live||t.dimension!=s.D2||!hdr&&t.format!=s.RGBA8||t.levels!=1 { return false }
+	if vk.is_null(f.image)||f.dimension!=s.D2||f.depth||f.width!=t.width||f.height!=t.height||hdr&&f.format!=s.RGBA16F { return false }
+	let cb = s.main_commands(d)
+	let read = vk.IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+	let gives = vk.IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
+	let gets = vk.IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL
+	memory.layout(d, cb, f.image, false, read, gives)
+	memory.layout(d, cb, t.image, false, read, gets)
+	let m = s.scratch(d)
+	if hdr {
+		let r = vk.new_ImageCopy(m)
+		memory.layers_of(vk.ImageCopy_srcSubresource(r), false, 0, 0, 1)
+		memory.layers_of(vk.ImageCopy_dstSubresource(r), false, 0, 0, 1)
+		let e = vk.ImageCopy_extent(r)
+		vk.Extent3D_width(e, long(f.width))
+		vk.Extent3D_height(e, long(f.height))
+		vk.Extent3D_depth(e, 1)
+		vk.CmdCopyImage(cb, f.image, gives, t.image, gets, 1, r)
+	} else {
+		// a blit also changes the format, from sRGB or floats
+		let b = vk.new_ImageBlit(m)
+		memory.layers_of(vk.ImageBlit_srcSubresource(b), false, 0, 0, 1)
+		memory.layers_of(vk.ImageBlit_dstSubresource(b), false, 0, 0, 1)
+		for p in [vk.ImageBlit_srcOffsets(b), vk.ImageBlit_dstOffsets(b)] {
+			let far = vk.at_Offset3D(p, 1)
+			vk.Offset3D_x(far, f.width)
+			vk.Offset3D_y(far, f.height)
+			vk.Offset3D_z(far, 1)
+		}
+		vk.CmdBlitImage(cb, f.image, gives, t.image, gets, 1, b, vk.FILTER_NEAREST)
+	}
+	memory.layout(d, cb, t.image, false, gets, read)
+	memory.layout(d, cb, f.image, false, gives, read)
+	return true
+}

@@ -1,0 +1,28 @@
+// Graphics backends of the engine written in Fledge. Every @export is a C function; the C++ next to this file makes a gfx::Device
+// from them (docs/fledge-in-engine.md). A library of its own: a program without a window does not contain it.
+use vulkan/calls as vulkan
+use vulkan/shaders as vulkan_shaders
+use vulkan/state as vulkan_state
+
+// The device lives in the function that this gives: call it for every operation (GfxOp) and drop it after GfxOp.CLOSE. The
+// callbacks are those of vulkan_state.Host.
+@export(nemi_gfx_fdg_vulkan) fn vulkan_open(
+	say, fault, text: fn(str),
+	phase, built: fn(int, bool),
+	variant: fn(long, long, bool) -> ptr,
+	room: fn(long, long, long, long) -> ptr,
+	row: ptr,
+	folder, asked, asked_device: str
+) -> fn(vulkan.GfxOp, long, long, ptr) -> long {
+	return vulkan.open(vulkan_state.Host { say, fault, text, phase, variant, built, room }, row, folder, asked, asked_device)
+}
+
+// GLSL to SPIR-V: a function for the whole program, which any thread may call (vulkan_shaders.ShaderOp). Keep it for good.
+@export(nemi_gfx_fdg_shaders) fn shaders_open(
+	translate: fn(str, bool, bool, ptr) -> ptr,
+	say: fn(str),
+	compilers: int,
+	optimize: bool
+) -> fn(vulkan_shaders.ShaderOp, str, str, ptr) -> long {
+	return vulkan_shaders.open(vulkan_shaders.Host { translate, say }, compilers, optimize)
+}

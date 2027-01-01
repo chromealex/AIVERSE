@@ -1,0 +1,44 @@
+use game/archive
+use game/game
+use game/match_run as run
+use game/match_setup as setup
+use game/persistent_ecs as ecs
+use game/pools
+
+struct Score { value: long }
+
+fn _score(a: archive.Archive, x: Score) -> Score {
+	x.value = archive.wide(a, x.value, 8)
+	return x
+}
+
+test "project pools survive rewind, shared rewind and rejected loads" {
+	let m = setup.begin(setup._matter_fixture())?
+	let r = run.run_of(m.g, 1, 2, true, run.Role.Offline)
+	let e = game.create(m.g)
+	let p = pools.pool(() => Score { value: 0 })
+	let base = pools.pool(() => Score { value: 0 })
+	ecs.component(r.parts, m.g.living, base, "test.z", 1, _score)
+	let built_in = r.parts.all[..]
+	ecs.component(r.parts, m.g.living, p, "test.a", 1, _score)
+	run.keep_project_parts(r, built_in)
+	run.finish_setup(r)
+	assert len(r.project_parts.all)==1&&r.project_parts.all[0].id=="test.a"
+	pools.put(p, e, Score { value: 12345 })
+	let before = run.checksum(r)
+	let original = run.moment(r)
+	pools.drop(p, e)
+	assert run.checksum(r)!=before
+	run.go_back(r, original)
+	assert pools.get(p, e).value==12345&&run.checksum(r)==before
+	let shared = run.share_moment(r)
+	run.before_write(r)
+	pools.get(p, e).value = 65535
+	let save = run.write(r)
+	assert len(save)>8
+	run.go_back(r, shared)
+	assert run.checksum(r)==before
+	assert run.read(r, save[..len(save)-1])!=""
+	assert pools.get(p, e).value==12345&&run.checksum(r)==before
+	assert run.read(r, save)==""&&pools.get(p, e).value==65535
+}

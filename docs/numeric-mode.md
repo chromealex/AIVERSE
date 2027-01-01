@@ -48,7 +48,7 @@ CMake's own default stays `deterministic` so existing engine trees and goldens k
 
 | Area | Status |
 |---|---|
-| engine/core (Fixed, FixedMath, FixedMatrix, FixedQuaternion, FixedLinear, FixedQR, FixedNumerical, FixedCurves, FixedInterpolation) | both modes |
+| engine/core (Fixed, FixedMath, FixedQuaternion, FixedInterpolation) | both modes |
 | every engine area, NAV and SPATIUM included (`Fixed` renamed to `Real` with `tools/numeric/migrate_to_real.py`; representation uses rewritten to the Q16 bridge) | both modes |
 | protocols: Replay v3 mode + build id, network handshake, Rollback refusal | done in lockstep-module (`docs/lockstep.md`) |
 | saves and hashes (Archive / Hasher codecs for FloatReal, save version 15 records the mode, deterministic builds refuse float saves) | done (4.0.0) |
@@ -70,6 +70,6 @@ Tests in the float build:
   (`engine/compute/GpuReal.h`, LIQUA) keep their own tolerance.
 - Known float-only behaviour: timers that sum tick lengths treat a remainder under 1 ns as elapsed
   (`engine/mechanics/AttackTiming.h`); time-series recordings keep the exact Q16 text value of every sample
-  (`engine/core/TimeSeries.h`).
+  (`engine/fledge/recordings.fdg`).
 
 Plan and audit: https://claude.ai/artifact/JkMuke1F8P2BnvbLkHkJed

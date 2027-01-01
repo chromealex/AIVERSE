@@ -1,0 +1,663 @@
+// Where people can walk in a world of triangles, cut in columns: the solid spans of each column, the floors between them, how
+// far a floor is from an edge, its region, and the outline of each region. Up to the edges it does what navigation/ground of Fledge does.
+// All numbers are whole. A kernel runs for the columns of a window: one invocation for a column, a floor or a side of a floor.
+//
+// tests/fledge/kernels/nav_layers.fdg has the order of the kernels and how many times each runs. `shapes` holds the corners of the
+// triangles {x, y, z}, then for each triangle {its three corners, kind of ground}, then for each box {least corner, kind of ground} and
+// {largest corner}. Kind 0 is no ground. x and z are in quarters of a column if `person.z` is 4.
+//
+// All it keeps is in `field`, one part after another, for N columns of up to K spans or floors, S = N*K:
+//   N   solid spans of each column
+//   2S  spans: {bottom, top}, 16 bits each, {kind of ground as it came, as it is now}, 8 bits each
+//   N   floors of each column
+//   S   floors: {height, room above}, 16 bits each
+//   S   kind of ground of each
+//   S   the floor beside it on the 4 sides, 8 bits each, 255 for none
+//   S   kind of ground that is left after the edges are cut away
+//   2S  distance to an edge, twice: one is read, one written
+//   2S  region, twice
+//   and 9 parts of 4S for the sides that are outlines: the next side, {jump, lowest seen} twice, the corner where it ends, its
+//   height, the region behind it, 1 if the corner stays.
+use wide
+
+struct Params {
+	info: uvec4 // columns along x and z, K, the distance that is cut away
+	person: ivec4 // height, step, size of a column, columns along a tile
+	window: uvec4 // first and last column along x and z
+	misc: uvec4 // triangles, boxes, which of two parts is read, filters: 1 low things, 2 ledges, 4 low room
+	more: uvec4 // height of the world, error of the outline, where triangles and boxes start in `shapes`
+}
+
+value struct Parts {
+	solid: u32
+	count: u32
+	floors: u32
+	ground: u32
+	beside: u32
+	left: u32
+	far: u32
+	region: u32
+	sides: u32
+	all: u32 // S
+}
+
+fn parts(info: uvec4) -> Parts {
+	let n = info.x*info.y
+	let s = n*info.z
+	return Parts { solid: n, count: n+2*s, floors: 2*n+2*s, ground: 2*n+3*s, beside: 2*n+4*s, left: 2*n+5*s, far: 2*n+6*s, region: 2*n+8*s, sides: 2*n+10*s, all: s }
+}
+
+value struct Place {
+	inside: bool
+	x: int
+	z: int
+	column: u32
+	sub: u32
+}
+
+// What invocation i works on, with `per` of them for each column.
+fn place(info, window: uvec4, i, per: u32) -> Place {
+	let width = window.z-window.x+1
+	let c = i/per
+	let x = window.x+c%width
+	let z = window.y+c/width
+	return Place { inside: i<width*(window.w-window.y+1)*per, x: int(x), z: int(z), column: z*info.x+x, sub: i%per }
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+// The sides of a column: -x, +z, +x, -z.
+fn side_x(d: int) -> int { return select(select(0, 1, d==2), -1, d==0) }
+fn side_z(d: int) -> int { return select(select(0, 1, d==1), -1, d==3) }
+
+fn divide_down(a, b: int) -> int { return select(-((-a+b-1)/b), a/b, a>=0) }
+fn divide_up(a, b: int) -> int { return -divide_down(-a, b) }
+
+// The largest whole number of from..to that is not over n/area.
+fn quotient(n: wide.Wide, area, from, to: int) -> int {
+	var low = from
+	var high = to
+	while low<high {
+		let m = low+(high-low+1)/2
+		if n<wide.product(m, area) {
+			high = m-1
+		} else {
+			low = m
+		}
+	}
+	return low
+}
+
+value struct Span {
+	found: bool
+	low: int
+	high: int
+}
+
+fn with(s: Span, low, high: int) -> Span { return Span { found: true, low: min(s.low, low), high: max(s.high, high) } }
+
+fn inside(p: ivec3, x0, x1, z0, z1: int) -> bool { return p.x>=x0&&p.x<=x1&&p.z>=z0&&p.z<=z1 }
+
+// Where an edge crosses the lines at u0 and u1. The points are {u, y, v}, v goes along the lines.
+fn cross_lines(found: Span, a, b: ivec3, u0, u1, v0, v1: int) -> Span {
+	if a.x==b.x { return found }
+	let p = select(b, a, a.x<b.x)
+	let q = select(a, b, a.x<b.x)
+	let size = q.x-p.x
+	var out = found
+	for k in 0..2 {
+		let line = select(u0, u1, k==1)
+		if line<p.x||line>q.x { continue }
+		let v = p.z*size+(q.z-p.z)*(line-p.x)
+		if v<v0*size||v>v1*size { continue }
+		let y = p.y*size+(q.y-p.y)*(line-p.x)
+		out = with(out, divide_down(y, size), divide_up(y, size))
+	}
+	return out
+}
+
+fn edge(found: Span, a, b: ivec3, x0, x1, z0, z1: int) -> Span {
+	return cross_lines(cross_lines(found, a, b, x0, x1, z0, z1), a.zyx, b.zyx, z0, z1, x0, x1)
+}
+
+// Heights of the part of a triangle over a column: at its corners in there, where its edges cross the walls, and under the
+// corners of the column.
+fn heights(a, b, c: ivec3, x0, x1, z0, z1: int) -> Span {
+	var out = Span { found: false, low: 2147483647, high: -2147483647 }
+	let low = min(a, min(b, c))
+	let high = max(a, max(b, c))
+	if high.x<x0||low.x>x1||high.z<z0||low.z>z1 { return Span { found: false, low: 0, high: 0 } }
+	if inside(a, x0, x1, z0, z1) { out = with(out, a.y, a.y) }
+	if inside(b, x0, x1, z0, z1) { out = with(out, b.y, b.y) }
+	if inside(c, x0, x1, z0, z1) { out = with(out, c.y, c.y) }
+	out = edge(out, a, b, x0, x1, z0, z1)
+	out = edge(out, b, c, x0, x1, z0, z1)
+	out = edge(out, c, a, x0, x1, z0, z1)
+	for k in 0..4 {
+		let x = select(x0, x1, k%2==1)
+		let z = select(z0, z1, k>=2)
+		var wa = (c.x-b.x)*(z-b.z)-(c.z-b.z)*(x-b.x)
+		var wb = (a.x-c.x)*(z-c.z)-(a.z-c.z)*(x-c.x)
+		var wc = (b.x-a.x)*(z-a.z)-(b.z-a.z)*(x-a.x)
+		var area = wa+wb+wc
+		if area==0 { break }
+		if area<0 {
+			wa = -wa
+			wb = -wb
+			wc = -wc
+			area = -area
+		}
+		if wa<0||wb<0||wc<0 { continue }
+		let sum = wide.product(wa, a.y)+wide.product(wb, b.y)+wide.product(wc, c.y)
+		let y = quotient(sum, area, low.y, high.y)
+		out = with(out, y, select(y, y+1, wide.product(y, area)<sum))
+	}
+	return out
+}
+
+@compute(64)
+fn solids(@builtin(global_invocation_id) id: uvec3, shapes: [ivec4], field, counter: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, u32(1))
+	if !at.inside { return }
+	let part = parts(info)
+	let size = params.person.z
+	let x0 = at.x*size
+	let z0 = at.z*size
+	let top = int(params.more.x)
+	var spans = array(33, uvec3(0)) // {bottom, top, kind}, from low to high
+	var n = u32(0)
+	var over = false
+	for t in 0..int(params.misc.x) {
+		let corners = shapes[params.more.z+u32(t)]
+		let found = heights(shapes[corners.x].xyz, shapes[corners.y].xyz, shapes[corners.z].xyz, x0, x0+size, z0, z0+size)
+		if !found.found||found.high<0||found.low>top { continue }
+		var span = uvec3(u32(max(found.low, 0)), u32(min(found.high, top)), u32(corners.w))
+		// It becomes one with the spans first..end that it touches.
+		var first = u32(0)
+		while first<n {
+			if spans[first].y>=span.x { break }
+			first += 1
+		}
+		var end = first
+		while end<n {
+			let other = spans[end]
+			if other.x>span.y { break }
+			span.x = min(span.x, other.x)
+			span.y = max(span.y, other.y)
+			// The kind of the higher top wins, of tops near each other the larger number.
+			if int(span.y)-int(other.y)<=params.person.y { span.z = max(span.z, other.z) }
+			end += 1
+		}
+		if end==first {
+			var k = n
+			while k>first {
+				spans[k] = spans[k-1]
+				k -= 1
+			}
+			n += 1
+		} else if end>first+1 {
+			var k = end
+			while k<n {
+				spans[k-(end-first-1)] = spans[k]
+				k += 1
+			}
+			n -= end-first-1
+		}
+		spans[first] = span
+		if n>info.z {
+			over = true
+			n = info.z
+		}
+	}
+	if over { atomic_add(counter[0], u32(1)) }
+	field[at.column] = n
+	for k in 0..int(info.z) {
+		let to = part.solid+2*(at.column*info.z+u32(k))
+		var span = uvec3(0)
+		if u32(k)<n { span = spans[k] }
+		field[to] = span.x|span.y<<16
+		field[to+1] = span.z|span.z<<8
+	}
+}
+
+// The top of span k, and the bottom of the span over it.
+fn floor_of(field: [u32], solid, first, k: u32) -> int { return int(field[solid+2*(first+k)]>>16) }
+fn roof_of(field: [u32], solid, first, k, n: u32) -> int {
+	if k<n { return int(field[solid+2*(first+k)]&65535) }
+	return 65535
+}
+
+// Takes away floors that nobody can stand on.
+@compute(64)
+fn filter_floors(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, u32(1))
+	if !at.inside { return }
+	let part = parts(info)
+	let height = params.person.x
+	let step = params.person.y
+	let column = at.column*info.z
+	let n = field[at.column]
+	var kinds = array(32, u32(0))
+	for k in 0..int(n) { kinds[k] = field[part.solid+2*(column+u32(k))+1]&255 }
+	if (params.misc.w&1)!=0 {
+		// A low thing on a floor, such as a kerb, is floor too.
+		var kind = u32(0)
+		var walked = false
+		var below = 0
+		for k in 0..int(n) {
+			let walk = kinds[k]!=0
+			let y = floor_of(field, part.solid, column, u32(k))
+			if !walk&&walked&&abs(y-below)<=step { kinds[k] = kind }
+			walked = walk
+			kind = kinds[k]
+			below = y
+		}
+	}
+	for k in 0..int(n) {
+		let y = floor_of(field, part.solid, column, u32(k))
+		let roof = roof_of(field, part.solid, column, u32(k)+1, n)
+		if (params.misc.w&2)!=0&&kinds[k]!=0 {
+			// A ledge: too deep on one side, or the floors around differ too much.
+			var deepest = 65535
+			var low = y
+			var high = y
+			for d in 0..4 {
+				let nx = at.x+side_x(d)
+				let nz = at.z+side_z(d)
+				if nx<0||nz<0||nx>=int(info.x)||nz>=int(info.y) {
+					deepest = min(deepest, -step-y)
+					continue
+				}
+				let other = u32(nz)*info.x+u32(nx)
+				let first = other*info.z
+				let count = field[other]
+				if min(roof, roof_of(field, part.solid, first, u32(0), count))-max(y, -step)>height { deepest = min(deepest, -step-y) }
+				for j in 0..int(count) {
+					let ny = floor_of(field, part.solid, first, u32(j))
+					if min(roof, roof_of(field, part.solid, first, u32(j)+1, count))-max(y, ny)>height {
+						deepest = min(deepest, ny-y)
+						if abs(ny-y)<=step {
+							low = min(low, ny)
+							high = max(high, ny)
+						}
+					}
+				}
+			}
+			if deepest<-step||high-low>step { kinds[k] = u32(0) }
+		}
+		if (params.misc.w&4)!=0&&roof-y<height { kinds[k] = u32(0) }
+	}
+	for k in 0..int(n) {
+		let to = part.solid+2*(column+u32(k))+1
+		field[to] = field[to]&255|kinds[k]<<8
+	}
+}
+
+@compute(64)
+fn floors(@builtin(global_invocation_id) id: uvec3, shapes: [ivec4], field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, u32(1))
+	if !at.inside { return }
+	let part = parts(info)
+	let size = params.person.z
+	let column = at.column*info.z
+	let n = field[at.column]
+	let x = at.x*size+size/2
+	let z = at.z*size+size/2
+	var m = u32(0)
+	for k in 0..int(n) {
+		var kind = field[part.solid+2*(column+u32(k))+1]>>8
+		if kind==0 { continue }
+		let y = floor_of(field, part.solid, column, u32(k))
+		let room = roof_of(field, part.solid, column, u32(k)+1, n)-y
+		// Boxes give the ground in them their kind, the last one wins.
+		for b in 0..int(params.misc.y) {
+			let low = shapes[params.more.w+2*u32(b)]
+			let high = shapes[params.more.w+2*u32(b)+1]
+			if x>=low.x&&x<=high.x&&z>=low.z&&z<=high.z&&y>=low.y&&y<=high.y { kind = u32(low.w) }
+		}
+		field[part.floors+column+m] = u32(y)|min(u32(room), u32(65535))<<16
+		field[part.ground+column+m] = kind
+		m += 1
+	}
+	field[part.count+at.column] = m
+	for k in int(m)..int(info.z) {
+		field[part.floors+column+u32(k)] = u32(0)
+		field[part.ground+column+u32(k)] = u32(0)
+	}
+}
+
+// Which floors people can step to.
+@compute(64)
+fn connect(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, u32(1))
+	if !at.inside { return }
+	let part = parts(info)
+	let column = at.column*info.z
+	let n = field[part.count+at.column]
+	for k in 0..int(info.z) {
+		var beside = none()
+		if u32(k)<n {
+			let me = field[part.floors+column+u32(k)]
+			let y = int(me&65535)
+			let roof = y+int(me>>16)
+			for d in 0..4 {
+				let nx = at.x+side_x(d)
+				let nz = at.z+side_z(d)
+				if nx<0||nz<0||nx>=int(info.x)||nz>=int(info.y) { continue }
+				let other = u32(nz)*info.x+u32(nx)
+				for j in 0..int(field[part.count+other]) {
+					let there = field[part.floors+other*info.z+u32(j)]
+					let ny = int(there&65535)
+					if min(roof, ny+int(there>>16))-max(y, ny)>=params.person.x&&abs(ny-y)<=params.person.y {
+						beside = beside&~(255<<8*u32(d))|u32(j)<<8*u32(d)
+						break
+					}
+				}
+			}
+		}
+		field[part.beside+column+u32(k)] = beside
+	}
+}
+
+// The floor beside floor s on side d.
+fn next_floor(field: [u32], info: uvec4, beside, s: u32, d: int) -> u32 {
+	let k = field[beside+s]>>8*u32(d)&255
+	if k==255 { return none() }
+	let c = s/info.z
+	let x = int(c%info.x)+side_x(d)
+	let z = int(c/info.x)+side_z(d)
+	return (u32(z)*info.x+u32(x))*info.z+k
+}
+
+@compute(64)
+fn erode_begin(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let s = at.column*info.z+at.sub
+	var far = u32(0)
+	if at.sub<field[part.count+at.column] {
+		if field[part.ground+s]!=0 {
+			var count = 0
+			for d in 0..4 {
+				let n = next_floor(field, info, part.beside, s, d)
+				if n!=none() {
+					if field[part.ground+n]!=0 { count += 1 }
+				}
+			}
+			if count==4 { far = info.w }
+		}
+	}
+	field[part.far+s] = far
+	field[part.far+part.all+s] = far
+}
+
+// The distance is 2 to the floor beside and 3 to the one across.
+@compute(64)
+fn erode(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let s = at.column*info.z+at.sub
+	let from = part.far+params.misc.z*part.all
+	let to = part.far+(1-params.misc.z)*part.all
+	var best = field[from+s]
+	if at.sub<field[part.count+at.column] {
+		for d in 0..4 {
+			let n = next_floor(field, info, part.beside, s, d)
+			if n==none() { continue }
+			best = min(best, min(info.w, field[from+n]+2))
+			let across = next_floor(field, info, part.beside, n, (d+1)%4)
+			if across!=none() { best = min(best, min(info.w, field[from+across]+3)) }
+		}
+	}
+	field[to+s] = best
+}
+
+@compute(64)
+fn erode_end(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let s = at.column*info.z+at.sub
+	field[part.left+s] = select(field[part.ground+s], u32(0), field[part.far+s]<info.w)
+}
+
+fn same_tile(info: uvec4, tile, s, n: u32) -> bool {
+	let a = s/info.z
+	let b = n/info.z
+	return a%info.x/tile==b%info.x/tile&&a/info.x/tile==b/info.x/tile
+}
+
+// The floor beside floor s on side d if both belong together: the same ground and tile, and a step back leads to s.
+fn linked(field: [u32], info: uvec4, tile: u32, part: Parts, s: u32, d: int) -> u32 {
+	let n = next_floor(field, info, part.beside, s, d)
+	if n==none() { return n }
+	let kind = field[part.left+s]
+	if kind==0 { return none() }
+	if field[part.left+n]!=kind||!same_tile(info, tile, s, n) { return none() }
+	return select(none(), n, next_floor(field, info, part.beside, n, (d+2)%4)==s)
+}
+
+@compute(64)
+fn regions_begin(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let s = at.column*info.z+at.sub
+	var region = u32(0)
+	if at.sub<field[part.count+at.column] {
+		if field[part.left+s]!=0 { region = s+1 }
+	}
+	field[part.region+s] = region
+	field[part.region+part.all+s] = region
+}
+
+// The least number goes around until nothing changes. counter[1]: how many changed.
+@compute(64)
+fn regions(@builtin(global_invocation_id) id: uvec3, field, counter: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let s = at.column*info.z+at.sub
+	let from = part.region+params.misc.z*part.all
+	let to = part.region+(1-params.misc.z)*part.all
+	let old = field[from+s]
+	var region = old
+	if old!=0 {
+		for d in 0..4 {
+			let n = linked(field, info, u32(params.person.w), part, s, d)
+			if n!=none() { region = min(region, field[from+n]) }
+		}
+	}
+	field[to+s] = region
+	if region!=old { atomic_add(counter[1], u32(1)) }
+}
+
+fn outline(field: [u32], info: uvec4, tile: u32, part: Parts, s: u32, d: int) -> bool {
+	let n = linked(field, info, tile, part, s, d)
+	if n==none() { return true }
+	return field[part.region+n]!=field[part.region+s]
+}
+
+// The highest of floor n and the one beside it, where they are.
+fn highest(field: [u32], info: uvec4, part: Parts, n: u32, d: int, height: u32) -> u32 {
+	if n==none() { return height }
+	let out = max(height, field[part.floors+n]&65535)
+	let m = next_floor(field, info, part.beside, n, d)
+	if m==none() { return out }
+	return max(out, field[part.floors+m]&65535)
+}
+
+// Each side of a floor that is an outline gets the next one around its region.
+@compute(64)
+fn sides_begin(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, 4*info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let tile = u32(params.person.w)
+	let k = at.sub/4
+	let d = int(at.sub%4)
+	let s = at.column*info.z+k
+	let e = s*4+u32(d)
+	var next = none()
+	var corner = u32(0)
+	var height = u32(0)
+	var behind = u32(0)
+	var is_outline = k<field[part.count+at.column]
+	if is_outline { is_outline = field[part.region+s]!=0 }
+	if is_outline { is_outline = outline(field, info, tile, part, s, d) }
+	if is_outline {
+		var turn = (d+1)%4
+		var cur = s
+		for step in 0..8 {
+			if outline(field, info, tile, part, cur, turn) {
+				next = cur*4+u32(turn)
+				break
+			}
+			cur = next_floor(field, info, part.beside, cur, turn)
+			turn = (turn+3)%4
+		}
+		let x = u32(at.x)+select(u32(0), u32(1), d==1||d==2)
+		let z = u32(at.z)+select(u32(0), u32(1), d==0||d==1)
+		corner = x|z<<16
+		let after = (d+1)%4
+		let n = next_floor(field, info, part.beside, s, d)
+		height = highest(field, info, part, n, after, field[part.floors+s]&65535)
+		height = highest(field, info, part, next_floor(field, info, part.beside, s, after), d, height)
+		if n!=none() {
+			if same_tile(info, tile, s, n) { behind = field[part.region+n] }
+		}
+	}
+	let all = 4*part.all
+	let to = part.sides+e
+	let jump = select(next, e, next==none())
+	let least = select(e, none(), next==none())
+	field[to] = next
+	field[to+all] = jump
+	field[to+2*all] = least
+	field[to+3*all] = jump
+	field[to+4*all] = least
+	field[to+5*all] = corner
+	field[to+6*all] = height
+	field[to+7*all] = behind
+	field[to+8*all] = u32(0)
+}
+
+// Jumps twice as far each time, to find the least side of each outline.
+@compute(64)
+fn sides_jump(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, 4*info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let all = 4*part.all
+	let e = at.column*info.z*4+at.sub
+	let from = part.sides+all+params.misc.z*2*all
+	let to = part.sides+all+(1-params.misc.z)*2*all
+	let jump = field[from+e]
+	if field[part.sides+e]==none() {
+		field[to+e] = jump
+		field[to+all+e] = field[from+all+e]
+		return
+	}
+	field[to+all+e] = min(field[from+all+e], field[from+all+jump])
+	field[to+e] = field[from+jump]
+}
+
+fn corner_of(v: u32) -> ivec2 { return ivec2(int(v&65535), int(v>>16)) }
+
+// The least side of each outline says which corners of it stay: where the region behind it changes, else the lowest and the
+// highest, and then those too far from a straight line between two that stay.
+@compute(64)
+fn simplify(@builtin(global_invocation_id) id: uvec3, field: [u32], params: Params) {
+	let info = params.info
+	let at = place(info, params.window, id.x, 4*info.z)
+	if !at.inside { return }
+	let part = parts(info)
+	let all = 4*part.all
+	let start = at.column*info.z*4+at.sub
+	let next = part.sides
+	let corners = next+5*all
+	let behind = next+7*all
+	let kept = next+8*all
+	if field[next+start]==none()||field[next+2*all+start]!=start { return }
+	var any = false
+	var lowest = start
+	var highest = start
+	var e = start
+	var guard = u32(0)
+	while guard==0||e!=start&&guard<all {
+		let n = field[next+e]
+		if field[behind+e]!=field[behind+n] {
+			field[kept+e] = u32(1)
+			any = true
+		}
+		let c = corner_of(field[corners+e])
+		let l = corner_of(field[corners+lowest])
+		let h = corner_of(field[corners+highest])
+		if c.x<l.x||c.x==l.x&&c.y<l.y { lowest = e }
+		if c.x>h.x||c.x==h.x&&c.y>h.y { highest = e }
+		e = n
+		guard += 1
+	}
+	if !any {
+		field[kept+lowest] = u32(1)
+		field[kept+highest] = u32(1)
+	}
+	var begin = start
+	while field[kept+begin]==0 { begin = field[next+begin] }
+	let error = int(params.more.y*params.more.y)
+	var a = begin
+	guard = u32(0)
+	while guard<all {
+		let first = field[next+a]
+		var b = first
+		while field[kept+b]==0 { b = field[next+b] }
+		var added = false
+		if field[behind+first]==0&&first!=b {
+			let ca = corner_of(field[corners+a])
+			let line = corner_of(field[corners+b])-ca
+			let long = line.x*line.x+line.y*line.y
+			var best = wide.wide(-1)
+			var pick = none()
+			var q = first
+			while q!=b {
+				let v = corner_of(field[corners+q])-ca
+				var far = wide.wide(0)
+				if long>0 {
+					let area = 4*(line.x*v.y-line.y*v.x)
+					far = wide.product(area, area)
+				} else {
+					far = wide.product(4*v.x, 4*v.x)+wide.product(4*v.y, 4*v.y)
+				}
+				if best<far {
+					best = far
+					pick = q
+				}
+				q = field[next+q]
+			}
+			var limit = wide.wide(error)
+			if long>0 { limit = wide.product(error, long) }
+			if pick!=none()&&limit<best {
+				field[kept+pick] = u32(1)
+				added = true
+			}
+		}
+		if !added {
+			a = b
+			if a==begin { break }
+		}
+		guard += 1
+	}
+}

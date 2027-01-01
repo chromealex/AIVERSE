@@ -125,7 +125,7 @@ ein (Patch, DLC). Jeder Build gibt einen Größenbericht aus und schreibt ihn na
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -295,7 +295,7 @@ fallen sofort auf). Pluralformen folgen CLDR („1 Sekunde / 2 Sekunden / 5 Seku
 ## Spiel-UI (RmlUi, HTML/CSS)
 
 Menü, HUD, Befehlskarte, Minikarte und Pause des Clients sind RmlUi-Dokumente (`.rml` Markup, `.rcss` Stile), kein Code. Die
-Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über stb_truetype (Latein + Kyrillisch).
+Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über engine/fledge/Font.h (Latein + Kyrillisch).
 
 - Standarddokumente: `engine/assets/ui/` (`menu.rml`, `hud.rml`, `theme.rcss`).
 - Ein Spiel überschreibt jede Datei, indem es `ui/<gleicher Name>` in seinen Ordner legt: zum Beispiel nur `ui/theme.rcss` —
@@ -309,7 +309,7 @@ Engine zeichnet sie über ihr RHI (GL/Metal); Schriften laufen über stb_truetyp
   Hochformat-Layout (`@media (orientation: portrait)`) ist im Engine-Theme; auf dem PC prüfen Sie es mit `--size 540x960`.
 - Texte in Dokumenten werden als Schlüssel `@menu.play` geschrieben: Die Übersetzung kommt beim Laden aus `engine/assets/lang`
   (und dem `lang/` des Spiels); ein Sprachwechsel im Menü lädt die Dokumente neu.
-- Bildschirmtastatur (`engine/ui/UiKeyboard.*`): auf RmlUi gebaut, öffnet sich bei Fokus in einem Eingabefeld auf
+- Bildschirmtastatur (`engine/fledge/ui_keyboard.fdg`): auf RmlUi gebaut, öffnet sich bei Fokus in einem Eingabefeld auf
   Touch-Geräten (am PC — `NEMI_OSK=1`). Layouts (en, ru, Symbole; Shift, Caps per Doppeltipp, Sprachwechsel) stehen in
   `keyboard.json`, das Aussehen in `keyboard.rml` / `keyboard.rcss`; ein Spiel ersetzt jede dieser Dateien in seinem `ui/`.
   Steht der Cursor unten am Bildschirm, wandert die Tastatur nach oben.
@@ -442,7 +442,7 @@ Ein Typ wird aus seinem Block `"view"` gezeichnet: eine eingebaute Form (`"shape
   Effektpunkte (Rauch, Feuer, Auspuff); Clip-Ereignisse und `GameView::events()/effects()` für Ton und Partikel.
 - **Stufen**: Gerüst und Bauphasen, beschädigte Variante nach Lebenspunkten, Auflösen beim Erscheinen und Sterben,
   Auswahlumriss, durchscheinender Geist beim Platzieren eines Gebäudes, Porträts.
-- **Formate**: außerdem **FBX** (ufbx) und komprimierte **KTX2**-Texturen (ETC2/BC/ASTC, bleiben auf der GPU komprimiert);
+- **Formate**: außerdem **FBX** und komprimierte **KTX2**-Texturen (ETC2/BC/ASTC, bleiben auf der GPU komprimiert);
   **Collada**, **3DS**, **PLY**, **STL**; Voxel **MagicaVoxel .vox** und **.vxl/.hva** (Tiberian Sun, Red Alert 2);
   Modelle klassischer RTS aus der Kopie des Nutzers: **Warcraft III .mdx/.mdl** (+ BLP), **Total Annihilation .3do**,
   **C&C Generals .w3d** (+ DDS). Alles andere, was assimp liest (.blend, .lwo, .x, .ms3d, .md2/.md3, .smd, .b3d…), wandelt das

@@ -36,7 +36,7 @@ static void testCases() {
             covered |= mask;
         }
         for (uint32_t e = 0; e < 12; ++e) {
-            const auto a = mesh_detail::base(e), b = a + (1u<<(e/4));
+            const uint32_t q = e%4, a = e < 4 ? 2*q : e < 8 ? (q&1)+4*(q>>1) : q, b = a + (1u<<(e/4));
             const bool crossed = ((code>>a)^(code>>b))&1;
             check(bool(covered&(1u<<e))==crossed,"case does not match signed cube edges");
         }

@@ -1,0 +1,475 @@
+// Programs that read archives which the engine does not know (tools/unpackers/PROTOCOL.md): their manifests, which of them reads a
+// file, and one run of a program for each question. What a program writes is not trusted.
+use fs
+use globs
+use json
+use pack_file
+use process
+use time
+
+const PROTOCOL = 1
+
+struct Unpacker {
+	name, title, version, license, dir, manifest: str
+	foreign: bool // what comes out belongs to others
+	own: bool // .rpak, which the caller reads
+	endings: [str] // small letters, with the dot
+	at: [long] // where `magic` stands; from the end below 0
+	magic: [str]
+	command: [str]
+	can: [str]
+}
+
+fn _own() -> Unpacker {
+	return Unpacker {
+		name: "rpak", title: "Nemi resource pack", version: "1", license: "", dir: "", manifest: "", foreign: false, own: true, endings: [".rpak"],
+		at: [long(0)], magic: ["RPAK"], command: [], can: ["probe", "list", "extract"]
+	}
+}
+
+// ---- the form in which they cross to C++: one row of texts
+
+fn _put(out, list: [str]) {
+	push(out, str(len(list)))
+	for t in list { push(out, t) }
+}
+
+fn put(out: [str], u: Unpacker) {
+	for t in [u.name, u.title, u.version, u.license, u.dir, u.manifest, u.foreign ? "1" : "", u.own ? "1" : ""] { push(out, t) }
+	_put(out, u.endings)
+	let places: [str] = []
+	for a in u.at { push(places, str(a)) }
+	_put(out, places)
+	_put(out, u.magic)
+	_put(out, u.command)
+	_put(out, u.can)
+}
+
+struct _Row {
+	all: [str]
+	at: int
+}
+
+fn _next(r: _Row) -> str {
+	r.at++
+	return r.all[r.at-1]
+}
+
+fn _list(r: _Row) -> [str] {
+	let out: [str] = []
+	for _ in 0..int(_next(r)) { push(out, _next(r)) }
+	return out
+}
+
+fn _unpacker(r: _Row) -> Unpacker {
+	let u = Unpacker {
+		name: _next(r), title: _next(r), version: _next(r), license: _next(r), dir: _next(r), manifest: _next(r), foreign: _next(r)!="",
+		own: _next(r)!="", endings: _list(r), at: [], magic: [], command: [], can: []
+	}
+	for a in _list(r) { push(u.at, long(a)) }
+	u.magic = _list(r)
+	u.command = _list(r)
+	u.can = _list(r)
+	return u
+}
+
+fn of(row: [str]) -> Unpacker = _unpacker(_Row { all: row, at: 0 })
+
+fn all_of(rows: [str]) -> [Unpacker] {
+	let r = _Row { all: rows, at: 0 }
+	let out: [Unpacker] = []
+	while r.at<len(rows) { push(out, _unpacker(r)) }
+	return out
+}
+
+// ---- manifests
+
+fn _word(v: json.Value, key, other: str) -> str {
+	return match v[key] {
+		Str(s) => s
+		_ => other
+	}
+}
+
+fn _whole(v: json.Value, key: str) -> long {
+	return match v[key] {
+		Num(n) => abs(n)<9e15 ? long(n) : 0
+		_ => 0
+	}
+}
+
+fn _yes(v: json.Value, key: str, other: bool) -> bool {
+	return match v[key] {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _is_name(name: str) -> bool {
+	for i in 0..len(name) {
+		let c = name[i]
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_') { return false }
+	}
+	return true
+}
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	let low = c|32
+	return low>='a'&&low<='f' ? low-'a'+10 : -1
+}
+
+fn _of_hex(text: str) -> str! {
+	var out = ""
+	var high = -1
+	for i in 0..len(text) {
+		let c = text[i]
+		if c==32||c>=9&&c<=13 { continue }
+		let d = _digit(c)
+		if d<0 { fail("bad hex in \"magic\"") }
+		if high<0 {
+			high = d
+		} else {
+			out += chr(high*16+d)
+			high = -1
+		}
+	}
+	if high>=0 { fail("bad hex in \"magic\"") }
+	return out
+}
+
+fn _slashes(path: str, windows: bool) -> str = windows ? replace(path, "\\", "/") : path
+
+fn _alone(path: str) -> bool = starts_with(path, "/")||len(path)>1&&path[1]==':'
+
+fn _full(path: str) -> str = _alone(path) ? path : fs.join(process.cwd(), path)
+
+// Whether `python` is a Python 3. Then it stands for `py -3`: the launcher is missing or a plain python.exe in some installs.
+fn _python3() -> bool {
+	if let r = process.run("python", ["-c", "import sys; print(sys.version_info[0])"]) { return r.code==0&&starts_with(r.out, "3") }
+	return false
+}
+
+struct Search {
+	windows: bool
+	python: int // 1: yes, 0: no, -1: nobody asked
+	found: [Unpacker]
+	errors: [str]
+}
+
+fn search(windows: bool) -> Search = Search { windows: windows, python: -1, found: [_own()], errors: [] }
+
+fn _read(s: Search, file: str) -> Unpacker! {
+	let m = json.parse(fs.read(file, 0, fs.info(file)?.size)?)?
+	let protocol = _whole(m, "protocol")
+	if protocol!=PROTOCOL { fail("unsupported protocol "+str(protocol)+" (expected "+str(PROTOCOL)+")") }
+	let name = _word(m, "name", "")
+	if name=="" { fail("missing \"name\"") }
+	if !_is_name(name) { fail("name may contain only a-z, 0-9, - and _") }
+	if name=="rpak" { fail("name 'rpak' is reserved") }
+	let u = Unpacker {
+		name: name, title: _word(m, "title", name), version: _word(m, "version", "0"), license: _word(m, "license", ""),
+		dir: fs.dir(_full(file)), manifest: file, foreign: _yes(m, "external", true), own: false, endings: [], at: [], magic: [], command: [], can: []
+	}
+	for e in json.items(m["extensions"]) {
+		let t = lower(json.str_of(e))
+		if t!="" { push(u.endings, t[0]=='.' ? t : "."+t) }
+	}
+	for e in json.items(m["magic"]) {
+		let hex = _word(e, "hex", "")
+		var bytes = _word(e, "ascii", "")
+		if hex!="" { bytes = _of_hex(hex)? }
+		if bytes=="" { fail("empty \"magic\" entry") }
+		push(u.at, _whole(e, "offset"))
+		push(u.magic, bytes)
+	}
+	for c in json.items(m["capabilities"]) { push(u.can, json.str_of(c)) }
+	if len(u.can)==0 { u.can = ["list", "extract"] }
+	let there = json.items(m["command_windows"])
+	for c in s.windows&&len(there)>0 ? there : json.items(m["command"]) {
+		let part = replace(json.str_of(c), "${dir}", u.dir)
+		let near = fs.join(u.dir, part)
+		push(u.command, part!=""&&!_alone(part)&&fs.exists(near) ? near : part)
+	}
+	if len(u.command)==0 { fail("missing \"command\"") }
+	if s.windows&&len(u.command)>1&&u.command[0]=="py"&&u.command[1]=="-3" {
+		if s.python<0 { s.python = _python3() ? 1 : 0 }
+		if s.python==1 {
+			let rest = ["python"]
+			for i in 2..len(u.command) { push(rest, u.command[i]) }
+			u.command = rest
+		}
+	}
+	if len(u.endings)==0&&len(u.magic)==0 { fail("needs \"extensions\" or \"magic\" to be detectable") }
+	return u
+}
+
+// One of the same name takes the place of the earlier one.
+fn load(s: Search, file: str) {
+	match _read(s, _slashes(file, s.windows)) {
+		ok(u) => {
+			for i in 0..len(s.found) {
+				if s.found[i].name==u.name {
+					s.found[i] = u
+					return
+				}
+			}
+			push(s.found, u)
+		}
+		err(why) => { push(s.errors, file+": "+why) }
+	}
+}
+
+// The folder itself or those in it.
+fn look(s: Search, dir: str) {
+	let base = _slashes(dir, s.windows)
+	if !fs.is_dir(base) { return }
+	let files: [str] = []
+	let here = fs.join(base, "unpacker.json")
+	if fs.exists(here) { push(files, here) }
+	for name in fs.list(base)??[] {
+		let file = fs.join(fs.join(base, name), "unpacker.json")
+		if fs.exists(file) { push(files, file) }
+	}
+	sort(files)
+	for f in files { load(s, f) }
+}
+
+// Those of the engine, of NEMI_UNPACKERS and of the game, which come last and so win.
+fn usual(engine, project: str, windows: bool) -> [str] {
+	let out: [str] = []
+	if engine!="" { push(out, fs.join(_slashes(engine, windows), "tools/unpackers")) }
+	for d in split(process.env("NEMI_UNPACKERS")??"", windows ? ";" : ":") {
+		if d!="" { push(out, d) }
+	}
+	if project!="" { push(out, fs.join(_slashes(project, windows), "unpackers")) }
+	return out
+}
+
+// ---- which one reads a file
+
+// -1: no such file.
+fn _size(file: str) -> long {
+	if let f = fs.info(file) { return f.is_file ? f.size : -1 }
+	return -1
+}
+
+fn _signed(u: Unpacker, file: str) -> bool {
+	let size = _size(file)
+	for i in 0..len(u.magic) {
+		let bytes = u.magic[i]
+		let from = u.at[i]<0 ? size+u.at[i] : u.at[i]
+		if from<0||from>size { continue }
+		if (fs.read(file, from, long(len(bytes)))??"")==bytes { return true }
+	}
+	return false
+}
+
+fn _named(u: Unpacker, file: str) -> bool {
+	let name = lower(file)
+	return any(u.endings, e => ends_with(name, e))
+}
+
+// The index of the one that says it can, or why there is none. A signature and an ending are only a hint: several formats share them.
+fn detect(all: [Unpacker], file: str, say: fn(str)) -> int! {
+	if _size(file)<0 { fail("file not found: "+file) }
+	let hints: [int] = []
+	for u in all { push(hints, (_signed(u, file) ? 2 : 0)+(_named(u, file) ? 1 : 0)) }
+	var why = ""
+	for level in [3, 2, 1] {
+		for i in 0..len(all) {
+			if hints[i]!=level { continue }
+			if let yes = probe(all[i], file, say) {
+				if yes { return i }
+			} else e {
+				why = e
+			}
+		}
+	}
+	if why!="" { fail(why) }
+	fail("no unpacker knows this format: "+file+" (see `assetpipe formats`; new plugin: `assetpipe unpackers new <dir> <name>`)")
+}
+
+// ---- one question to a program: `<command> <method> <request.json>`; its answer is JSON on stdout
+
+// What a program says to people goes to `say`.
+fn _ask(u: Unpacker, method, fields: str, say: fn(str)) -> json.Value! {
+	if len(u.command)==0 { fail(u.name+": no command in manifest") }
+	let folder = fs.temp_dir()?
+	let r = _run(u, method, fields, folder)
+	_drop(folder)
+	let end = r?
+	if end.err!="" { say(end.err) }
+	let who = u.name+" "+method+": "
+	// Libraries of the program may print too, so only the last line counts.
+	var line = ""
+	for l in split(end.out, "\n") {
+		if trim(l)!="" { line = trim(l) }
+	}
+	if line=="" { fail(who+"no response (exit code "+str(end.code)+")") }
+	let answer = match json.parse(line) {
+		ok(v) => v
+		err(why) => fail(who+"response is not JSON ("+why+")")
+	}
+	match answer["error"] {
+		Null => {}
+		Str(text) => { fail(who+text) }
+		_ => { fail(who+_word(answer["error"], "message", "error")) }
+	}
+	if end.code!=0 { fail(who+"exit code "+str(end.code)) }
+	return answer
+}
+
+fn _run(u: Unpacker, method, fields, folder: str) -> process.Output! {
+	let request = fs.join(folder, "request.json")
+	fs.write(request, "{\"protocol\":"+str(PROTOCOL)+fields+"}")?
+	let args: [str] = []
+	for i in 1..len(u.command) { push(args, u.command[i]) }
+	push(args, method)
+	push(args, request)
+	return match process.run(u.command[0], args) {
+		ok(r) => r
+		err(why) => fail(u.name+": cannot start "+u.command[0]+" ("+why+")")
+	}
+}
+
+fn _drop(folder: str) {
+	if let _ = fs.remove(folder) { return }
+}
+
+fn _field(name, value: str) -> str = ",\""+name+"\":"+json.quote(value)
+
+// Whether the program starts and speaks this protocol.
+fn check(u: Unpacker, say: fn(str)) -> bool! {
+	if u.own { return true }
+	let r = _ask(u, "info", "", say)?
+	if _whole(r, "protocol")!=PROTOCOL { fail(u.name+": program speaks protocol "+str(_whole(r, "protocol"))) }
+	if _word(r, "name", "")!=u.name { fail(u.name+": program reports name '"+_word(r, "name", "")+"'") }
+	return true
+}
+
+fn _able(u: Unpacker, what: str) -> bool = contains(u.can, what)
+
+fn probe(u: Unpacker, file: str, say: fn(str)) -> bool! {
+	if u.own { return _signed(u, file) }
+	if !_able(u, "probe") { return _signed(u, file)||_named(u, file) }
+	return _yes(_ask(u, "probe", _field("archive", _full(file)), say)?, "match", false)
+}
+
+// Path and size of each file.
+fn list(u: Unpacker, file: str, say: fn(str)) -> [str]! {
+	if !_able(u, "list") { fail(u.name+": plugin can't list") }
+	let out: [str] = []
+	for e in json.items(_ask(u, "list", _field("archive", _full(file)), say)?["entries"]) {
+		push(out, _word(e, "path", ""))
+		push(out, str(max(_whole(e, "size"), 0)))
+	}
+	return out
+}
+
+fn extract(u: Unpacker, file, folder: str, say: fn(str)) -> bool! {
+	if !_able(u, "extract") { fail(u.name+": plugin can't extract") }
+	fs.make_dir(folder)?
+	_ask(u, "extract", _field("archive", _full(file))+_field("out", _full(folder)), say)?
+	return true
+}
+
+// ---- files of a folder
+
+extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
+
+// The files of a folder that one of `keep` names, or all; links are never followed. Of `without`, patterns of .rpakignore, those that hold for a
+// file or a folder above it leave it out; an empty list leaves out nothing. Path in the folder and on the disk of each, sorted.
+fn files(root: str, keep, without: [str]) -> [str]! {
+	let base = ends_with(root, "/") ? root : root+"/"
+	let names: [str] = []
+	let folders: {str: bool} = {}
+	for path in fs.walk(root)? {
+		if _is_link(path)!=0 { continue }
+		let name = path[len(base)..]
+		if len(without)>0&&(pack_file.ignored(without, name, false)||_left_out(folders, without, name)) { continue }
+		if len(keep)==0||any(keep, k => globs.matches(k, name)) { push(names, name) }
+	}
+	sort(names)
+	let out: [str] = []
+	for n in names {
+		push(out, n)
+		push(out, base+n)
+	}
+	return out
+}
+
+fn _left_out(known: {str: bool}, without: [str], name: str) -> bool {
+	var at = len(name)-1
+	while at>=0&&name[at]!='/' { at-- }
+	if at<=0 { return false }
+	let folder = name[..at]
+	if has(known, folder) { return known[folder] }
+	let r = pack_file.ignored(without, folder, true)||_left_out(known, without, folder)
+	known[folder] = r
+	return r
+}
+
+// A new folder for files in between, in `base` or in that of the system.
+fn scratch(base: str) -> str! {
+	if base=="" { return fs.temp_dir()? }
+	for i in 0..100 {
+		let folder = fs.join(base, "nemi-unpack-"+str(process.pid())+"-"+str(time.now())+"-"+str(i))
+		if fs.exists(folder) { continue }
+		fs.make_dir(folder)?
+		return folder
+	}
+	fail("cannot create a temp folder")
+}
+
+// ---- a new plugin
+
+const _SCRIPT = @"#!/usr/bin/env python3
+""""""Unpacker for @NAME@ (Nemi unpacker protocol 1, see tools/unpackers/PROTOCOL.md).""""""
+import os, sys
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '..', 'lib')]  # bundled copy first, then tools/unpackers/lib
+from nemiunpack import run, Entry
+
+NAME = '@NAME@'
+
+def probe(path):
+    with open(path, 'rb') as f:
+        return f.read(4) == b'\x00\x00\x00\x00'  # TODO: real signature check
+
+def entries(path):
+    """"""Yield Entry(path, size, read) for every file in the archive. `read()` returns bytes.""""""
+    raise NotImplementedError('TODO: parse the archive')
+
+if __name__ == '__main__':
+    run(NAME, '0.1.0', probe, entries)
+"
+
+const _MANIFEST = @"{
+  ""protocol"": 1,
+  ""name"": ""@NAME@"",
+  ""title"": ""TODO: format description"",
+  ""version"": ""0.1.0"",
+  ""extensions"": ["".todo""],
+  ""magic"": [{""offset"": 0, ""hex"": ""00000000""}],
+  ""capabilities"": [""probe"", ""list"", ""extract""],
+  ""external"": true,
+  ""command"": [""python3"", ""unpack.py""],
+  ""command_windows"": [""py"", ""-3"", ""unpack.py""]
+}
+"
+
+// A plugin that starts, with a copy of the helper of the engine, so that it works from any folder.
+fn make(dir, name, engine: str) -> bool! {
+	if !_is_name(name) { fail("name may contain only a-z, 0-9, - and _") }
+	let folder = fs.join(dir, name)
+	let manifest = fs.join(folder, "unpacker.json")
+	if fs.exists(manifest) { fail(manifest+" already exists") }
+	fs.make_dir(folder)?
+	fs.write(manifest, replace(_MANIFEST, "@NAME@", name))?
+	fs.write(fs.join(folder, "unpack.py"), replace(_SCRIPT, "@NAME@", name))?
+	let helper = fs.join(engine, "tools/unpackers/lib/nemiunpack.py")
+	if engine!=""&&fs.exists(helper) { fs.copy(helper, fs.join(folder, "nemiunpack.py"))? }
+	return true
+}

@@ -3,7 +3,7 @@
   "id": "gl-nonblocking-first-use-builds",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/GfxGL.cpp",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp",
     "engine/gfx/Gfx.h",
     "engine/gfx/PendingProgramBind.h",
     "engine/render/Renderer3DProbes.cpp",

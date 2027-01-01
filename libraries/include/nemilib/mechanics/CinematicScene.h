@@ -53,94 +53,62 @@ inline void indexTriggers(SceneLibrary& lib){lib.triggers.clear();for(const auto
 
 struct SceneStop {uint32_t at=0;bool qte=false;std::size_t index=0;int64_t id=0;};
 // Sync points and QTEs in timeline order: (at, sync before qte, id).
-inline std::vector<SceneStop> sceneStops(const SceneDef& d){
-    std::vector<SceneStop> out;for(std::size_t i=0;i<d.syncs.size();++i)out.push_back({d.syncs[i].at,false,i,d.syncs[i].id});
-    for(std::size_t i=0;i<d.qtes.size();++i)out.push_back({d.qtes[i].at,true,i,d.qtes[i].id});
-    std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return std::tuple(a.at,a.qte,a.id)<std::tuple(b.at,b.qte,b.id);});return out;
-}
+inline std::vector<SceneStop> sceneStops(const SceneDef& d); // of a sound scene
 inline const CueDef* findCue(const SceneDef& d,int64_t id){for(const auto& c:d.cues)if(c.id==id)return &c;return nullptr;}
 inline const SyncDef* findSync(const SceneDef& d,int64_t id){for(const auto& s:d.syncs)if(s.id==id)return &s;return nullptr;}
 inline bool sceneBounded(Vec3 p){auto m=kSceneCoordLimit;return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
 
+namespace detail_scene {
+static_assert(sizeof(CueDef)==48&&offsetof(CueDef,kind)==20&&offsetof(CueDef,essential)==44&&sizeof(QteStep)==16); // cues are read where they lie
+// The scene as scene_rules.fdg reads it.
+inline fledge::SceneSheet<Real> sheet(const SceneDef& d,fledge::LifeRoom& room,fledge::LifePlaces<Real>& places){
+    fledge::SceneSheet<Real> out(room,places);
+    out.head={d.id,d.version,d.trigger,d.domain,d.length,d.skippable,d.checkpointBefore,d.checkpointAfter};
+    out.cues=detail_time::words(d.cues);
+    for(const auto& s:d.syncs){
+        fledge::rowAdd(out.syncs,s.id,s.at,s.timeout,s.checkpoint,out.waits.size(),s.waits.size());
+        for(const auto& w:s.waits){fledge::rowAdd(out.waits,w.kind,w.cue,w.marker,out.listed.size(),w.participants.size());out.listed.insert(out.listed.end(),w.participants.begin(),w.participants.end());}
+    }
+    for(const auto& q:d.qtes){
+        const auto row=detail_qte::row(q,out.steps.size());out.keys.insert(out.keys.end(),row.begin(),row.end());
+        const auto steps=detail_time::words(q.steps);out.steps.insert(out.steps.end(),steps.begin(),steps.end());
+    }
+    for(const auto& [id,m]:d.marks){fledge::rowAdd(out.marks,id,m.id);fledge::rowAdd(out.places,m.position.x,m.position.y,m.position.z,m.tolerance);}
+    for(const auto& [id,p]:d.participants)fledge::rowAdd(out.actors,id,p.id,p.mark,p.lockInput,p.timeout,p.fallback);
+    return out;
+}
+// The clocks and presets of a library.
+struct Book {
+    fledge::LifeRoom room;fledge::LifeRow &clocks,&presets;
+    explicit Book(const SceneLibrary& lib):clocks(room.row()),presets(room.row()){
+        detail_time::domainRows(lib.time,clocks);
+        for(const auto& [id,p]:lib.presets){
+            const auto& r=p.request;
+            fledge::rowAdd(presets,id,p.id,r.tag,r.domain,r.scale.num,r.scale.den,int64_t(uint64_t(uint32_t(r.priority))|uint64_t(r.duration)<<32),r.blend);
+        }
+    }
+};
+}
 // Empty when valid; otherwise the first problem as "cinematic.<path>: reason".
 inline std::string sceneDefError(const SceneLibrary& lib,const SceneDef& d){
-    auto path="cinematic.scene "+std::to_string(d.id);
-    if(d.id<=0||d.version<1||d.trigger<0)return path+": id must be positive, version >= 1, trigger >= 0";
-    if(d.domain<0||(d.domain&&!lib.time.domains.contains(d.domain)))return path+".domain: unknown time domain "+std::to_string(d.domain);
-    if(d.length>kSceneMaxLength)return path+".length: must be 0..10000000";
-    if(d.cues.size()>kSceneMaxCues||d.syncs.size()+d.qtes.size()>kSceneMaxStops||d.marks.size()>kSceneMaxActors||d.participants.size()>kSceneMaxActors)
-        return path+": at most 4096 cues, 256 syncs+qtes, 64 marks and 64 participants";
-    for(const auto& [id,m]:d.marks)if(id<=0||m.id!=id||!sceneBounded(m.position)||m.tolerance<=Real{}||m.tolerance>Real::fromInt(1000))
-        return path+".mark "+std::to_string(id)+": position within +-100000, tolerance in (0,1000]";
-    for(const auto& [id,p]:d.participants){
-        auto pp=path+".participant "+std::to_string(id);
-        if(id<=0||p.id!=id)return pp+": id must be positive";
-        if(p.mark&&!d.marks.contains(p.mark))return pp+".mark: unknown mark "+std::to_string(p.mark);
-        if(p.timeout<1||p.timeout>kSceneMaxTimeout||uint8_t(p.fallback)>uint8_t(StagingFallback::Abort))return pp+".timeout: must be 1..1000000 ticks";
-    }
-    std::vector<int64_t> ids;
-    for(std::size_t i=0;i<d.cues.size();++i){
-        const auto& c=d.cues[i];auto cp=path+".cue "+std::to_string(c.id);
-        if(c.id<=0||c.track<=0)return cp+": id and track must be positive";
-        if(i&&std::tuple(d.cues[i-1].at,d.cues[i-1].track,d.cues[i-1].id)>=std::tuple(c.at,c.track,c.id))return cp+": cues must be sorted by (at, track, id) without duplicates";
-        if(c.at>d.length||c.duration>kSceneMaxLength)return cp+".at: must be 0..length "+std::to_string(d.length);
-        if(uint8_t(c.kind)>uint8_t(CueKind::InputRelease))return cp+".kind: unknown";
-        bool actorNeeded=c.kind==CueKind::Move||c.kind==CueKind::InputLock||c.kind==CueKind::InputRelease;
-        if((actorNeeded||c.actor)&&!d.participants.contains(c.actor))return cp+".actor: unknown participant "+std::to_string(c.actor);
-        if(c.kind==CueKind::TimeScale&&!lib.presets.contains(c.ref))return cp+".ref: unknown time preset "+std::to_string(c.ref);
-        if(c.kind==CueKind::Move&&!d.marks.contains(c.ref))return cp+".ref: unknown mark "+std::to_string(c.ref);
-        if(c.kind<=CueKind::Event&&c.ref<=0)return cp+".ref: must be positive";
-        ids.push_back(c.id);
-    }
-    std::sort(ids.begin(),ids.end());if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return path+".cues: duplicate cue id";
-    ids.clear();
-    for(std::size_t i=0;i<d.syncs.size();++i){
-        const auto& s=d.syncs[i];auto sp=path+".sync "+std::to_string(s.id);
-        if(s.id<=0)return sp+": id must be positive";
-        if(i&&std::pair(d.syncs[i-1].at,d.syncs[i-1].id)>=std::pair(s.at,s.id))return sp+": syncs must be sorted by (at, id) without duplicates";
-        if(s.at>d.length)return sp+".at: must be 0..length "+std::to_string(d.length);
-        if(s.timeout<1||s.timeout>kSceneMaxTimeout)return sp+".timeout: must be 1..1000000 ticks (a wait must never stall the simulation)";
-        if(s.waits.size()>kSceneMaxWaits)return sp+".wait: at most 32 conditions";
-        for(std::size_t w=0;w<s.waits.size();++w){
-            const auto& c=s.waits[w];auto wp=sp+".wait["+std::to_string(w)+"]";
-            if(uint8_t(c.kind)>uint8_t(WaitKind::InPosition))return wp+".kind: unknown";
-            if(c.kind==WaitKind::InPosition){
-                if(d.participants.empty())return wp+": scene has no participants";
-                for(auto p:c.participants)if(!d.participants.contains(p))return wp+".participants: unknown participant "+std::to_string(p);
-                continue;
-            }
-            auto cue=findCue(d,c.cue);
-            if(!cue||!cueReportable(cue->kind)||(c.kind==WaitKind::Marker&&cue->kind!=CueKind::Animation))return wp+".cue: unknown "+(c.kind==WaitKind::Marker?"animation":"dialogue/animation")+" cue "+std::to_string(c.cue);
-            if(cue->at>=s.at)return wp+".cue: cue "+std::to_string(c.cue)+" must start before the sync point";
-            if(c.kind==WaitKind::Marker&&c.marker<=0)return wp+".marker: must be positive";
-        }
-        ids.push_back(s.id);
-    }
-    for(std::size_t i=0;i<d.qtes.size();++i){
-        const auto& q=d.qtes[i];auto qp=path+".qte "+std::to_string(q.id);
-        if(auto e=qteError(q);!e.empty())return qp+"."+e;
-        if(i&&std::pair(d.qtes[i-1].at,d.qtes[i-1].id)>=std::pair(q.at,q.id))return qp+": qtes must be sorted by (at, id) without duplicates";
-        if(q.at>d.length)return qp+".at: must be 0..length "+std::to_string(d.length);
-        for(auto [name,target]:{std::pair<const char*,int64_t>{"onSuccess",q.onSuccess},{"onFail",q.onFail}})
-            if(target&&!findSync(d,target))return qp+"."+name+": unknown sync point "+std::to_string(target);
-        if(q.onSuccess&&findSync(d,q.onSuccess)->at<=q.at)return qp+".onSuccess: must branch forward (sync after the qte); only onFail may retry backwards";
-    }
-    return {};
+    const detail_scene::Book book(lib);fledge::LifeRoom room;fledge::LifePlaces<Real> places;
+    return fledge::sceneFault<Real>(detail_scene::sheet(d,room,places),book.clocks,book.presets);
 }
-inline std::string sceneLibraryError(const SceneLibrary& lib){
-    if(auto e=timeConfigError(lib.time);!e.empty())return "cinematic.time."+e;
-    if(lib.presets.size()>kSceneMaxPresets||lib.scenes.size()>kSceneMaxScenes)return "cinematic: at most 256 time presets and 4096 scenes";
-    for(const auto& [id,p]:lib.presets)if(id<=0||p.id!=id||p.request.tag||!validRequest(lib.time,p.request))
-        return "cinematic.timePreset "+std::to_string(id)+": known domain, ratio 0..16 (denominator dividing 720720), duration <= 10000000";
+namespace detail_scene {
+// The first fault of the library, "" if it is sound.
+inline std::string fault(const SceneLibrary& lib,const Book& book){
+    if(auto e=fledge::sceneRulesFault(book.clocks,book.presets,int64_t(lib.scenes.size()));!e.empty())return e;
     std::map<int64_t,int64_t> triggers;
     for(const auto& [id,s]:lib.scenes){
         if(s.id!=id)return "cinematic.scene "+std::to_string(id)+": id must match its key";
-        if(auto e=sceneDefError(lib,s);!e.empty())return e;
+        fledge::LifeRoom room;fledge::LifePlaces<Real> places;
+        if(auto e=fledge::sceneFault<Real>(sheet(s,room,places),book.clocks,book.presets);!e.empty())return e;
         if(s.trigger&&!triggers.emplace(s.trigger,id).second)return "cinematic.scene "+std::to_string(id)+".trigger: cue "+std::to_string(s.trigger)+" already starts another scene";
     }
-    if(triggers!=lib.triggers)return "cinematic.triggers: out of date (call indexTriggers)";
-    return {};
+    return triggers==lib.triggers?"":"cinematic.triggers: out of date (call indexTriggers)";
 }
+}
+inline std::string sceneLibraryError(const SceneLibrary& lib){return detail_scene::fault(lib,detail_scene::Book(lib));}
 inline bool valid(const SceneLibrary& lib){return sceneLibraryError(lib).empty();}
 // Bridge for narrative CueRequest{cueId,...}: the scene a cue id starts, 0 when none.
 inline int64_t sceneForCue(const SceneLibrary& lib,int64_t cueId){auto it=lib.triggers.find(cueId);return it==lib.triggers.end()?0:it->second;}
@@ -191,37 +159,40 @@ inline bool inputLocked(const SceneState& s,int64_t participant){auto it=s.parti
 inline std::vector<int64_t> lockedEntities(const SceneState& s){std::vector<int64_t> out;for(const auto& [id,p]:s.participants)if(p.locked)out.push_back(p.entity?p.entity:id);std::sort(out.begin(),out.end());return out;}
 inline QteOutcome qteResult(const SceneState& s,int64_t qte){auto it=s.results.find(qte);return it==s.results.end()?QteOutcome::None:it->second;}
 
-inline bool sortedIds(const std::vector<int64_t>& v){return std::is_sorted(v.begin(),v.end())&&std::adjacent_find(v.begin(),v.end())==v.end()&&(v.empty()||v.front()>0);}
-inline bool validBindings(const SceneBindings& b){
-    if(b.size()>kSceneMaxActors)return false;
-    std::vector<int64_t> ids;for(auto [p,e]:b){if(p<=0||e<=0)return false;ids.push_back(p);}
-    std::sort(ids.begin(),ids.end());return std::adjacent_find(ids.begin(),ids.end())==ids.end();
+inline std::vector<SceneStop> sceneStops(const SceneDef& d){
+    fledge::LifeRoom room;fledge::LifePlaces<Real> places;std::vector<SceneStop> out;
+    for(const auto& r:fledge::sceneStops(detail_scene::sheet(d,room,places)))out.push_back({uint32_t(r[0]),r[1]!=0,std::size_t(r[2]),r[3]});
+    return out;
 }
-inline bool valid(const ParticipantState& p){return p.entity>=0&&p.mark>=0&&uint8_t(p.status)<=uint8_t(StageStatus::Late);}
-inline bool valid(const CueRecord& r){return r.finishedAt>=-1&&r.markers.size()<=kSceneMaxInput&&sortedIds(r.markers);}
+namespace detail_scene {
+// The state as scene_runs.fdg reads and writes it. `other` gives the row of a scene that waits.
+template<class Other> void write(const SceneState& s,fledge::SceneRows& to,Other&& other){
+    const auto options=detail_qte::row(s.options);const auto keys=detail_qte::row(s.qte);
+    to.state={s.scene,s.version,int64_t(s.phase),s.paused,s.skippedScene,s.position,s.cursor,s.nextStop,s.lastSync,s.triggeredAt,s.stopAt,s.deadline,int64_t(s.lastCommand),
+        s.lastTick,s.initialized,s.lastScene,int64_t(s.lastOutcome)};
+    std::copy(options.begin(),options.end(),to.state.begin()+17);std::copy(keys.begin(),keys.end(),to.state.begin()+22);
+    to.done=s.essentialDone;
+    for(const auto& [id,r]:s.cues){fledge::rowAdd(to.records,id,r.emittedAt,r.finishedAt,r.skipped);for(auto m:r.markers)fledge::rowAdd(to.markers,id,m);}
+    for(const auto& [id,p]:s.participants)fledge::rowAdd(to.people,id,p.entity,p.mark,p.status,p.deadline,p.locked);
+    for(const auto& [id,o]:s.results)fledge::rowAdd(to.results,id,o);
+    for(const auto& q:s.queue){fledge::rowAdd(to.queue,q.scene,other(q.scene),to.ties.size(),q.bindings.size());for(auto [p,e]:q.bindings)fledge::rowAdd(to.ties,p,e);}
+}
+}
+inline bool validBindings(const SceneBindings& b){
+    fledge::LifeRoom room;auto& ties=room.row();for(auto [p,e]:b)fledge::rowAdd(ties,p,e);return fledge::soundSceneTies(ties);
+}
+inline bool valid(const ParticipantState& p){return fledge::soundScenePerson(std::array<int64_t,6>{1,p.entity,p.mark,int64_t(p.status),p.deadline,p.locked});}
+inline bool valid(const CueRecord& r){
+    fledge::LifeRoom room;auto& markers=room.row();for(auto m:r.markers)fledge::rowAdd(markers,1,m);return fledge::soundSceneRecord(r.finishedAt,markers);
+}
 inline bool valid(const SceneState& s){
-    if(uint8_t(s.phase)>uint8_t(ScenePhase::Qte)||uint8_t(s.lastOutcome)>uint8_t(SceneOutcome::Aborted)||s.lastScene<0||!valid(s.options)||!valid(s.qte))return false;
-    if(s.phase==ScenePhase::Idle?(s.scene||s.paused||!s.participants.empty()||!s.cues.empty()||!s.essentialDone.empty()):(s.scene<=0||s.version<1))return false;
-    if(!sortedIds(s.essentialDone)||s.essentialDone.size()>kSceneMaxCues||s.cues.size()>kSceneMaxCues||s.participants.size()>kSceneMaxActors||s.queue.size()>kSceneMaxQueue||s.results.size()>kSceneMaxStops)return false;
-    for(const auto& [id,r]:s.cues)if(id<=0||!valid(r))return false;
-    for(const auto& [id,p]:s.participants)if(id<=0||!valid(p))return false;
-    for(const auto& [id,o]:s.results)if(id<=0||o==QteOutcome::None||uint8_t(o)>uint8_t(QteOutcome::Skipped))return false;
-    for(const auto& q:s.queue)if(q.scene<=0||!validBindings(q.bindings))return false;
-    return (s.phase==ScenePhase::Qte)==(s.qte.qte!=0);
+    fledge::LifeRoom room;fledge::SceneRows rows(room);detail_scene::write(s,rows,[](int64_t){return 0;});return fledge::soundScene(rows);
 }
 inline bool compatible(const SceneLibrary& lib,const SceneState& s){
     if(!valid(lib)||!valid(s))return false;
-    for(const auto& q:s.queue)if(!lib.scenes.contains(q.scene))return false;
-    if(!s.scene)return true;
-    auto it=lib.scenes.find(s.scene);if(it==lib.scenes.end())return false;const auto& d=it->second;auto stops=sceneStops(d);
-    if(s.version!=d.version||s.position>d.length||s.cursor>d.cues.size()||s.nextStop>stops.size()||s.lastSync>stops.size()||s.participants.size()!=d.participants.size())return false;
-    for(const auto& [id,p]:d.participants){(void)p;if(!s.participants.contains(id))return false;}
-    for(const auto& [id,r]:s.cues){(void)r;auto c=findCue(d,id);if(!c||!cueReportable(c->kind))return false;}
-    for(auto id:s.essentialDone)if(!findCue(d,id))return false;
-    for(const auto& [id,o]:s.results){(void)o;if(std::none_of(d.qtes.begin(),d.qtes.end(),[&](const auto& q){return q.id==id;}))return false;}
-    if(s.lastSync&&stops[s.lastSync-1].qte)return false;
-    if(s.phase==ScenePhase::Waiting&&(s.nextStop>=stops.size()||stops[s.nextStop].qte))return false;
-    if(s.phase==ScenePhase::Qte&&(s.nextStop>=stops.size()||!stops[s.nextStop].qte||stops[s.nextStop].id!=s.qte.qte))return false;
-    return true;
+    auto it=lib.scenes.find(s.scene);if(s.scene&&it==lib.scenes.end())return false;
+    static const SceneDef none;fledge::LifeRoom room;fledge::LifePlaces<Real> places;fledge::SceneRows rows(room);
+    detail_scene::write(s,rows,[&](int64_t scene){return lib.scenes.contains(scene)?0:-1;});
+    return fledge::sceneFits<Real>(rows,detail_scene::sheet(s.scene?it->second:none,room,places));
 }
 }

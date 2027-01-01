@@ -1,0 +1,372 @@
+// A paused game that goes on in a build made anew, and the comparison of the two builds (engine/livepatch/Relaunch.h). A bundle is "LPRLN1\n", the length
+// of the header as four bytes, the header as JSON, then the bytes of the save, which nobody looks into here.
+use digests
+use encoding
+use json_tree as tree
+
+const MAGIC = "LPRLN1\n"
+const MOST_SAVE = 15728640
+const MOST_HEADER = 524288
+const MOST_TICKS = 300
+const MOST_PROBES = 32
+
+// What a run from one snapshot gave: the checksum after each tick, and what each probe read then.
+struct Trace {
+	tick: long
+	target, digest: str // of the change that ran with it, "" if none did
+	state: [long]
+	probes: [str]
+	values: [long] // of each tick one after the other
+	there: [bool] // whether the probe found something
+}
+
+struct Bundle {
+	patch, build, project: str
+	tick, checksum, state: long
+	preview: Trace?
+}
+
+struct Opened {
+	bundle: Bundle
+	save: int // where its bytes start
+}
+
+// ---- small texts
+
+fn is_hex(s: str, size: int) -> bool {
+	if len(s)!=size { return false }
+	for i in 0..size {
+		let c = s[i]
+		if !(c>=48&&c<=57||c>=97&&c<=102) { return false }
+	}
+	return true
+}
+
+fn hex16(x: long) -> str {
+	let digits = "0123456789abcdef"
+	var out = ""
+	for i in 0..16 {
+		let at = int(x>>(60-4*i)&15)
+		out += digits[at..at+1]
+	}
+	return out
+}
+
+fn _from_hex16(t: tree.Tree) -> long? {
+	if t.kind!=tree.TEXT||!is_hex(t.text, 16) { return none }
+	var x = long(0)
+	for i in 0..16 {
+		let c = t.text[i]
+		x = x<<4|long(c<58 ? c-48 : c-87)
+	}
+	return x
+}
+
+fn is_probe(s: str) -> bool {
+	if s==""||len(s)>96 { return false }
+	for i in 0..len(s) {
+		let c = s[i]
+		// letters, digits, - . / : _
+		if !(c>=65&&c<=90||c>=97&&c<=122||c>=45&&c<=58||c==95) { return false }
+	}
+	return true
+}
+
+// Why these probes and this many ticks are no trace, or "".
+fn wrong(ticks: long, probes: [str]) -> str {
+	if ticks<=0||ticks>MOST_TICKS { return "parity tick count out of range" }
+	if len(probes)>MOST_PROBES { return "too many parity probes" }
+	for i in 0..len(probes) {
+		if !is_probe(probes[i]) { return "invalid parity probe" }
+		for k in 0..i {
+			if probes[k]==probes[i] { return "duplicate parity probe" }
+		}
+	}
+	return ""
+}
+
+// ---- JSON
+
+fn _number(x: long) -> tree.Tree = tree.literal(str(x))
+
+fn _whole(t: tree.Tree, most: long) -> long? {
+	if t.kind!=tree.NUMBER||!is_long(t.text) { return none }
+	let x = long(t.text)
+	return str(x)==t.text&&x>=0&&x<=most ? x : none
+}
+
+fn _exactly(t: tree.Tree, names: [str]) -> bool {
+	if t.kind!=tree.OBJECT||len(t.names)!=len(names) { return false }
+	for n in names {
+		if !tree.has_name(t, n) { return false }
+	}
+	return true
+}
+
+fn trace_tree(t: Trace) -> tree.Tree {
+	let many = len(t.probes)
+	let rows: [tree.Tree] = []
+	for i in 0..len(t.state) {
+		let row: [tree.Tree] = []
+		for p in 0..many { push(row, _found(t, i, p)) }
+		push(rows, tree.list(row))
+	}
+	return tree.object(["tick", "target", "payloadSha256", "state", "probes", "values"], [_number(t.tick), tree.text(t.target), tree.text(t.digest),
+		tree.list(map(t.state, x => tree.text(hex16(x)))), tree.list(map(t.probes, x => tree.text(x))), tree.list(rows)])
+}
+
+fn _found(t: Trace, tick, probe: int) -> tree.Tree {
+	let at = tick*len(t.probes)+probe
+	return t.there[at] ? _number(t.values[at]) : tree.nothing()
+}
+
+fn trace_of(t: tree.Tree) -> Trace? {
+	if !_exactly(t, ["tick", "target", "payloadSha256", "state", "probes", "values"]) { return none }
+	let tick = _whole(tree.part(t, "tick"), 4294967295)
+	let state = tree.part(t, "state")
+	let probes = tree.part(t, "probes")
+	let values = tree.part(t, "values")
+	if tick==none||!tree.is_text(t, "target")||!tree.is_text(t, "payloadSha256")||state.kind!=tree.LIST||probes.kind!=tree.LIST||values.kind!=tree.LIST {
+		return none
+	}
+	let out = Trace { tick: tick??0, target: tree.text_of(t, "target", ""), digest: tree.text_of(t, "payloadSha256", ""), state: [], probes: [], values: [], there: [] }
+	if len(out.target)>192||out.digest!=""&&!is_hex(out.digest, 64)||len(values.items)!=len(state.items) { return none }
+	for s in state.items {
+		if let x = _from_hex16(s) { push(out.state, x) } else { return none }
+	}
+	for p in probes.items {
+		if p.kind!=tree.TEXT { return none }
+		push(out.probes, p.text)
+	}
+	if wrong(long(len(state.items)), out.probes)!="" { return none }
+	for row in values.items {
+		if row.kind!=tree.LIST||len(row.items)!=len(out.probes) { return none }
+		for v in row.items {
+			let empty = v.kind==tree.NOTHING
+			if !empty&&(v.kind!=tree.NUMBER||!is_long(v.text)||str(long(v.text))!=v.text) { return none }
+			push(out.values, empty ? 0 : long(v.text))
+			push(out.there, !empty)
+		}
+	}
+	return out
+}
+
+// ---- the bundle
+
+fn _bytes(s: str, out: [u8]) {
+	for i in 0..len(s) { push(out, s[i]) }
+}
+
+fn _sum(save: [u8]) -> str = str(digests.hex(digests.sha256(save), false))
+
+// What stands in front of the save.
+fn head(b: Bundle, save: [u8]) -> [u8]! {
+	if !is_hex(b.patch, 32)||!is_hex(b.build, 40)||!is_hex(b.project, 64)||b.tick<0||b.tick>4294967295 { fail("invalid relaunch identity") }
+	if len(save)==0||len(save)>MOST_SAVE { fail("relaunch save size out of range") }
+	var preview = tree.nothing()
+	if let p = b.preview {
+		if p.tick!=b.tick { fail("preview trace is not from the bundle tick") }
+		preview = trace_tree(p)
+	}
+	let text = tree.write(tree.object(["version", "patchId", "buildSha", "projectHash", "tick", "checksum", "stateChecksum", "saveBytes", "saveSha256", "preview"],
+		[_number(1), tree.text(b.patch), tree.text(b.build), tree.text(b.project), _number(b.tick), tree.text(hex16(b.checksum)), tree.text(hex16(b.state)),
+			_number(long(len(save))), tree.text(_sum(save)), preview]))
+	if len(text)>MOST_HEADER { fail("relaunch header too large") }
+	let out: [u8] = []
+	_bytes(MAGIC, out)
+	for i in 0..4 { push(out, len(text)>>(8*i)&255) }
+	_bytes(text, out)
+	return out
+}
+
+fn open(data: [u8]) -> Opened! {
+	let first = len(MAGIC)+4
+	if len(data)<first { fail("not a relaunch bundle") }
+	for i in 0..len(MAGIC) {
+		if data[i]!=MAGIC[i] { fail("not a relaunch bundle") }
+	}
+	let size = long(encoding.get_le(data, len(MAGIC), 4))
+	if size==0||size>MOST_HEADER||long(len(data)-first)<size { fail("invalid relaunch header size") }
+	let at = first+int(size)
+	let h = tree.read(str(data[first..at]))??tree.nothing()
+	if h.kind==tree.NOTHING { fail("invalid relaunch header") }
+	if !_exactly(h, ["version", "patchId", "buildSha", "projectHash", "tick", "checksum", "stateChecksum", "saveBytes", "saveSha256", "preview"])||
+		tree.whole_of(h, "version", 0)!=1 {
+		fail("unsupported relaunch header")
+	}
+	let b = Bundle { patch: tree.text_of(h, "patchId", ""), build: tree.text_of(h, "buildSha", ""), project: tree.text_of(h, "projectHash", ""),
+		tick: _whole(tree.part(h, "tick"), 4294967295)??-1, checksum: 0, state: 0, preview: none }
+	let bytes = _whole(tree.part(h, "saveBytes"), MOST_SAVE)??0
+	let checksum = _from_hex16(tree.part(h, "checksum"))
+	let state = _from_hex16(tree.part(h, "stateChecksum"))
+	let sum = tree.text_of(h, "saveSha256", "")
+	if !is_hex(b.patch, 32)||!is_hex(b.build, 40)||!is_hex(b.project, 64)||b.tick<0||bytes==0||checksum==none||state==none||!is_hex(sum, 64) {
+		fail("invalid relaunch identity")
+	}
+	if long(len(data)-at)!=bytes { fail("relaunch save size mismatch") }
+	b.checksum = checksum??0
+	b.state = state??0
+	if _sum(data[at..])!=sum { fail("relaunch save hash mismatch") }
+	let preview = tree.part(h, "preview")
+	if preview.kind!=tree.NOTHING {
+		if let t = trace_of(preview) {
+			if t.tick!=b.tick { fail("invalid preview trace") }
+			b.preview = t
+		} else { fail("invalid preview trace") }
+	}
+	return Opened { bundle: b, save: at }
+}
+
+// ---- how two builds compare
+
+fn _same_texts(a, b: [str]) -> bool {
+	if len(a)!=len(b) { return false }
+	for i in 0..len(a) {
+		if a[i]!=b[i] { return false }
+	}
+	return true
+}
+
+// The names and values of the comparison of what the old build showed with what the new one did.
+fn _compared(old, new: Trace, names: [str], items: [tree.Tree]) {
+	let comparable = old.tick==new.tick&&_same_texts(old.probes, new.probes)&&len(old.state)==len(new.state)
+	var parted = long(-1)
+	let differences: [tree.Tree] = []
+	let same: [tree.Tree] = []
+	if comparable {
+		for i in 0..len(old.state) {
+			if old.state[i]!=new.state[i] {
+				parted = old.tick+long(i)+1
+				break
+			}
+		}
+		let many = len(old.probes)
+		for p in 0..many {
+			var at = -1
+			for i in 0..len(old.state) {
+				let k = i*many+p
+				if old.there[k]!=new.there[k]||old.there[k]&&old.values[k]!=new.values[k] {
+					at = i
+					break
+				}
+			}
+			if at<0 { push(same, tree.text(old.probes[p])) } else {
+				push(differences, tree.object(["probe", "tick", "preview", "build"],
+					[tree.text(old.probes[p]), _number(old.tick+long(at)+1), _found(old, at, p), _found(new, at, p)]))
+			}
+		}
+	}
+	let equal = comparable&&parted<0
+	for n in ["comparable", "equal", "stateEqual", "firstStateDivergence", "differences", "equalProbes"] { push(names, n) }
+	push(items, tree.flag(comparable))
+	push(items, tree.flag(equal&&len(differences)==0))
+	push(items, tree.flag(equal))
+	push(items, parted<0 ? tree.nothing() : _number(parted))
+	push(items, tree.list(differences))
+	push(items, tree.list(same))
+}
+
+// The report of the new build. `trouble` is why it could not be compared; `restored` is false if the save did not even give the same state.
+fn report(patch, build: str, tick: long, restored: bool, trouble: str, old, new: Trace) -> str {
+	let names = ["patchId", "tick", "fromBuild", "restored"]
+	let items = [tree.text(patch), _number(tick), tree.text(build), tree.flag(restored)]
+	if trouble!="" {
+		if restored {
+			push(names, "comparable")
+			push(items, tree.flag(false))
+		}
+		push(names, "error")
+		push(items, tree.text(trouble))
+	} else {
+		_compared(old, new, names, items)
+		push(names, "target")
+		push(items, tree.text(old.target))
+		push(names, "ticks")
+		push(items, _number(long(len(new.state))))
+	}
+	return tree.write(tree.object(names, items))
+}
+
+// ---- for C: a trace is numbers (the tick, how many ticks, the checksums, then 0 or 1 and the value of each probe) and texts (target, digest, probes)
+
+fn of_rows(numbers: [long], texts: [str]) -> Trace {
+	let ticks = int(numbers[1])
+	let t = Trace { tick: numbers[0], target: texts[0], digest: texts[1], state: numbers[2..2+ticks], probes: texts[2..], values: [], there: [] }
+	for i in 0..(len(numbers)-2-ticks)/2 {
+		push(t.there, numbers[2+ticks+2*i]!=0)
+		push(t.values, numbers[3+ticks+2*i])
+	}
+	return t
+}
+
+fn rows(t: Trace, numbers: [long]) {
+	push(numbers, t.tick)
+	push(numbers, long(len(t.state)))
+	for x in t.state { push(numbers, x) }
+	for i in 0..len(t.values) {
+		push(numbers, t.there[i] ? 1 : 0)
+		push(numbers, t.values[i])
+	}
+}
+
+// A bundle: the tick, both checksums, where the save starts, then the trace if there is one; patch, build and project, then its texts.
+fn opened_rows(o: Opened, numbers: [long], texts: fn(str)) {
+	let b = o.bundle
+	for x in [b.tick, b.checksum, b.state, long(o.save)] { push(numbers, x) }
+	for s in [b.patch, b.build, b.project] { texts(s) }
+	if let t = b.preview {
+		rows(t, numbers)
+		texts(t.target)
+		texts(t.digest)
+		for s in t.probes { texts(s) }
+	}
+}
+
+fn _example() -> Trace = Trace { tick: 7, target: "native:pulse", digest: "", state: [1, -1], probes: ["native:pulse/a", "b"], values: [5, 0, -9223372036854775807, 3],
+	there: [true, false, true, true] }
+
+fn _many(s: str, times: int) -> str {
+	var out = ""
+	for _ in 0..times { out += s }
+	return out
+}
+
+fn _why(data: [u8]) -> str {
+	if let _ = open(data) { return "" } else e { return str(e) }
+}
+
+test "a bundle comes back" {
+	let save: [u8] = [0, 255, 10, 3]
+	let b = Bundle { patch: _many("c", 32), build: _many("a", 40), project: _many("b", 64), tick: 7, checksum: -2, state: 81985529216486895, preview: _example() }
+	let data = head(b, save)?
+	let at = len(data)
+	for x in save { push(data, x) }
+	let o = open(data)?
+	assert o.save==at&&o.bundle.patch==b.patch&&o.bundle.checksum==-2&&o.bundle.state==81985529216486895
+	assert contains(str(data[11..at]), "\"checksum\":\"fffffffffffffffe\",\"stateChecksum\":\"0123456789abcdef\",\"saveBytes\":4")
+	let t = o.bundle.preview??_example()
+	assert tree.write(trace_tree(t))==tree.write(trace_tree(_example()))&&!t.there[1]&&t.values[2]==-9223372036854775807
+	data[at] = 1
+	assert _why(data)=="relaunch save hash mismatch"
+	push(data, 1)
+	assert _why(data)=="relaunch save size mismatch"
+	data[0] = 1
+	assert _why(data)=="not a relaunch bundle"&&_why([])=="not a relaunch bundle"
+	b.preview = Trace { tick: 6, target: "", digest: "", state: [1], probes: [], values: [], there: [] }
+	if let _ = head(b, save) { assert false } else e { assert str(e)=="preview trace is not from the bundle tick" }
+}
+
+test "two runs are compared" {
+	let a = _example()
+	assert report("p", "b", 7, true, "", a, a)=="{\"patchId\":\"p\",\"tick\":7,\"fromBuild\":\"b\",\"restored\":true,\"comparable\":true,\"equal\":true,\"stateEqual\":true,"+
+		"\"firstStateDivergence\":null,\"differences\":[],\"equalProbes\":[\"native:pulse/a\",\"b\"],\"target\":\"native:pulse\",\"ticks\":2}"
+	let numbers: [long] = []
+	rows(a, numbers)
+	let b = of_rows(numbers, ["", "", "native:pulse/a", "b"])
+	b.state[1] = 9
+	b.there[1] = true
+	let r = report("p", "b", 7, true, "", a, b)
+	assert contains(r, "\"equal\":false,\"stateEqual\":false,\"firstStateDivergence\":9,\"differences\":[{\"probe\":\"b\",\"tick\":8,\"preview\":null,\"build\":0}]")
+	assert report("p", "b", 7, false, "gone", a, b)=="{\"patchId\":\"p\",\"tick\":7,\"fromBuild\":\"b\",\"restored\":false,\"error\":\"gone\"}"
+	assert wrong(0, [])!=""&&wrong(300, ["a", "a"])=="duplicate parity probe"&&wrong(1, ["a b"])=="invalid parity probe"&&wrong(1, a.probes)==""
+}

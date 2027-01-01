@@ -1,0 +1,47 @@
+// The floors that the package `navigation/ground` finds, column by column, for a mesh that the host keeps.
+use navigation/ground
+use navigation/mesh
+
+value struct GroundFloor {
+	height: f64
+	area: int
+	east: int  // bit i: an agent can step to floor i of the column at x+1
+	north: int // of the column at z+1
+}
+
+// `s`: both corners of the world, then cell, step, tall, climb, radius, slope of ground.Settings. The number of floors of each column
+// goes to `counts`, column x, z at z*width+x. Nothing, and -1 in the first of `counts`, if a value is not valid.
+fn floors(s: [f64], triangles: [ground.Triangle], boxes: [ground.Box], counts: [int]) -> [GroundFloor] {
+	let out: [GroundFloor] = []
+	counts[0] = -1
+	let settings = ground.Settings {
+		low: mesh.vec(s[0], s[1], s[2]), high: mesh.vec(s[3], s[4], s[5]), cell: s[6], step: s[7], tall: s[8], climb: s[9], radius: s[10],
+		slope: s[11], tile: 32
+	}
+	if let g = ground.ground(settings, triangles, boxes) { _collect(g.mesh.world, counts, out) }
+	return out
+}
+
+fn _collect(w: mesh.World, counts: [int], out: [GroundFloor]) {
+	if w.width*w.depth!=len(counts) { return }
+	for z in 0..w.depth {
+		for x in 0..w.width {
+			let here = w.floors(x, z)
+			counts[z*w.width+x] = len(here)
+			for i in 0..len(here) {
+				push(out, GroundFloor {
+					height: here[i].height, area: here[i].area, east: _steps(w, x, z, i, x+1, z), north: _steps(w, x, z, i, x, z+1)
+				})
+			}
+		}
+	}
+}
+
+fn _steps(w: mesh.World, x, z, i, u, v: int) -> int {
+	if u>=w.width||v>=w.depth { return 0 }
+	var bits = 0
+	for j in 0..min(len(w.floors(u, v)), 31) {
+		if w.joined(x, z, i, u, v, j) { bits |= 1<<j }
+	}
+	return bits
+}

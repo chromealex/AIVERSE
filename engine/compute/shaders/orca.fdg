@@ -1,0 +1,206 @@
+// shaders.py: exact
+// Agents that keep out of each other's way, ORCA with the linear programs of RVO2 (engine/fledge/crowd_rules.fdg, engine/nav/GpuOrca.h).
+//
+// `lines` has a point and a direction for each line; an agent has room for its lines and as many more for the third program.
+use number
+use plane
+
+struct Params {
+	info: uvec4 // agents, neighbours at most
+	horizon: uvec4 // 1 over the time to look ahead, 1 over the step
+}
+
+fn _words(a: plane.Two) -> uvec4 { return uvec4(a.x.low, a.x.high, a.y.low, a.y.high) }
+
+value struct Line {
+	point: plane.Two
+	way: plane.Two
+}
+
+fn line(lines: [uvec4], k: u32) -> Line { return Line { point: plane.from(lines[k*2]), way: plane.from(lines[k*2+1]) } }
+
+fn small() -> number.Number { return plane.of(u32(16), u32(0)) }
+fn half() -> number.Number { return plane.of(u32(32768), u32(0)) }
+
+// Of length 1, or 0.
+fn unit(a: plane.Two) -> plane.Two {
+	let l = plane.length2(a)
+	if number.whole(0)<l { return a/l }
+	return plane.two(number.whole(0), number.whole(0))
+}
+
+fn unit_or_x(a: plane.Two, l: number.Number) -> plane.Two {
+	if number.whole(0)<l { return a/l }
+	return plane.two(number.whole(1), number.whole(0))
+}
+
+value struct Answer {
+	found: bool
+	v: plane.Two
+}
+
+// The best velocity on line i that the lines before it allow.
+fn on_line(lines: [uvec4], base, i: u32, radius: number.Number, wanted: plane.Two, by_way: bool) -> Answer {
+	let zero = number.whole(0)
+	let l = line(lines, base+i)
+	let none = Answer { found: false, v: wanted }
+	let along = plane.dot2(l.point, l.way)
+	let left = along*along+radius*radius-plane.dot2(l.point, l.point)
+	if left<zero { return none }
+	let root = number.root(left)
+	var low = -along-root
+	var high = -along+root
+	for k in 0..int(i) {
+		let other = line(lines, base+u32(k))
+		let den = plane.cross(l.way, other.way)
+		let num = plane.cross(other.way, l.point-other.point)
+		if !(small()<number.size(den)) {
+			if num<zero { return none }
+			continue
+		}
+		let t = num/den
+		if den<zero {
+			if low<t { low = t }
+		} else if t<high {
+			high = t
+		}
+		if high<low { return none }
+	}
+	var t = low
+	if by_way {
+		if zero<plane.dot2(wanted, l.way) { t = high }
+	} else {
+		t = plane.dot2(l.way, wanted-l.point)
+		if !(low<t) { t = low }
+		if !(t<high) { t = high }
+	}
+	return Answer { found: true, v: l.point+l.way*t }
+}
+
+value struct Program {
+	failed: u32 // the line that could not be met, or how many there are
+	v: plane.Two
+}
+
+fn solve(lines: [uvec4], base, count: u32, radius: number.Number, wanted: plane.Two, by_way: bool) -> Program {
+	var v = wanted
+	if by_way {
+		v = wanted*radius
+	} else if radius*radius<plane.dot2(wanted, wanted) {
+		v = unit(wanted)*radius
+	}
+	for k in 0..int(count) {
+		let l = line(lines, base+u32(k))
+		if number.whole(0)<plane.cross(l.way, l.point-v) {
+			let a = on_line(lines, base, u32(k), radius, wanted, by_way)
+			if !a.found { return Program { failed: u32(k), v: v } }
+			v = a.v
+		}
+	}
+	return Program { failed: count, v: v }
+}
+
+// Not all lines can be met: the velocity that breaks them least.
+fn least_bad(lines: [uvec4], base, count, begin: u32, radius: number.Number, start: plane.Two, room: u32) -> plane.Two {
+	var v = start
+	var distance = number.whole(0)
+	for k in int(begin)..int(count) {
+		let l = line(lines, base+u32(k))
+		if !(distance<plane.cross(l.way, l.point-v)) { continue }
+		var made = u32(0)
+		for j in 0..k {
+			let other = line(lines, base+u32(j))
+			let d = plane.cross(l.way, other.way)
+			var point = (l.point+other.point)*half()
+			if small()<number.size(d) {
+				point = l.point+l.way*(plane.cross(other.way, l.point-other.point)/d)
+			} else if number.whole(0)<plane.dot2(l.way, other.way) {
+				continue
+			}
+			lines[(room+made)*2] = _words(point)
+			lines[(room+made)*2+1] = _words(unit(other.way-l.way))
+			made += 1
+		}
+		let p = solve(lines, room, made, radius, plane.two(-l.way.y, l.way.x), true)
+		if p.failed>=made { v = p.v }
+		distance = plane.cross(l.way, l.point-v)
+	}
+	return v
+}
+
+value struct Agent {
+	at: plane.Two
+	v: plane.Two
+	radius: number.Number
+}
+
+// The velocities that keep clear of another agent. `share` is how much of the way this one goes.
+fn between(a, b: Agent, horizon, step, share: number.Number) -> Line {
+	let apart = b.at-a.at
+	let v = a.v-b.v
+	let far2 = plane.dot2(apart, apart)
+	let r = a.radius+b.radius
+	let r2 = r*r
+	var way = apart
+	var change = apart
+	if r2<far2 {
+		let w = v-apart*horizon
+		let w2 = plane.dot2(w, w)
+		let d = plane.dot2(w, apart)
+		if d<number.whole(0)&&r2*w2<d*d {
+			let l = number.root(w2)
+			let n = unit_or_x(w, l)
+			way = plane.two(n.y, -n.x)
+			change = n*(r*horizon-l)
+		} else {
+			let leg = number.root(far2-r2)
+			let x = apart.x
+			let y = apart.y
+			if number.whole(0)<plane.cross(apart, w) {
+				way = plane.two(x*leg-y*r, x*r+y*leg)/far2
+			} else {
+				way = plane.two(-(x*leg+y*r), -(-x*r+y*leg))/far2
+			}
+			change = way*plane.dot2(v, way)-v
+		}
+	} else {
+		// They touch: apart within this step.
+		let w = v-apart*step
+		let l = plane.length2(w)
+		let n = unit_or_x(w, l)
+		way = plane.two(n.y, -n.x)
+		change = n*(r*step-l)
+	}
+	return Line { point: a.v+change*share, way: way }
+}
+
+// An agent: position, velocity, {radius, most speed}, wanted velocity. Neighbours: how many, then which, with the top bit if
+// the other one goes half of the way.
+@compute(64)
+fn velocities(@builtin(global_invocation_id) id: uvec3, agents: [uvec4], neighbours: [u32], lines, out: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let most = params.info.y
+	let base = i*2*most
+	let sizes = agents[4*i+2]
+	let own = Agent { at: plane.from(agents[4*i]), v: plane.from(agents[4*i+1]), radius: plane.of(sizes.x, sizes.y) }
+	let speed = plane.of(sizes.z, sizes.w)
+	let horizon = plane.of(params.horizon.x, params.horizon.y)
+	let step = plane.of(params.horizon.z, params.horizon.w)
+	let count = min(neighbours[i*(most+1)], most)
+	for j in 0..int(count) {
+		let which = neighbours[i*(most+1)+1+u32(j)]
+		let b = which&2147483647
+		let other = Agent { at: plane.from(agents[4*b]), v: plane.from(agents[4*b+1]), radius: plane.of(agents[4*b+2].x, agents[4*b+2].y) }
+		var share = number.whole(1)
+		if which!=b { share = half() }
+		let l = between(own, other, horizon, step, share)
+		lines[(base+u32(j))*2] = _words(l.point)
+		lines[(base+u32(j))*2+1] = _words(l.way)
+	}
+	let p = solve(lines, base, count, speed, plane.from(agents[4*i+3]), false)
+	var v = p.v
+	if p.failed<count { v = least_bad(lines, base, count, p.failed, speed, v, base+most) }
+	out[2*i] = _words(v)
+	out[2*i+1] = uvec4(p.failed, count, u32(0), u32(0))
+}

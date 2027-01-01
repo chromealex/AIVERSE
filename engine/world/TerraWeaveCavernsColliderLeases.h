@@ -4,12 +4,16 @@
 // ID namespace disjoint from existing terrain, actors and external systems.
 #include "engine/world/TerraWeaveCavernsStreaming.h"
 #include <cstdint>
-#include <map>
+#include <algorithm>
+#include <vector>
 #include <stdexcept>
 #include <optional>
 #include <limits>
 namespace nemi::terraweave::caverns {
-struct ColliderLease {uint32_t first=0,count=0;uint64_t token=0;};
+struct ColliderLease {
+    uint32_t first=0,count=0;uint64_t token=0;
+    constexpr bool operator==(const ColliderLease&)const=default;
+};
 class CaveColliderLeasePool {
 public:
     CaveColliderLeasePool(uint32_t first,uint32_t count):first_(first),count_(count) {
@@ -17,33 +21,18 @@ public:
             throw std::invalid_argument("Caverns collider pool extent");
     }
     // A pool never silently overlaps a previously reserved live lease.
-    std::optional<ColliderLease> reserve(uint32_t count){
-        if(count==0||count>count_||nextToken_==UINT64_MAX)return {};
-        uint64_t cursor=first_,end=uint64_t(first_)+count_;
-        for(const auto& [start,lease]:live_) {
-            if(uint64_t(start)>=cursor+count)break;
-            cursor=uint64_t(start)+lease.count;
-        }
-        if(cursor+count>end)return {};
-        ColliderLease out{uint32_t(cursor),count,++nextToken_};
-        live_.emplace(out.first,out);
-        return out;
-    }
+    std::optional<ColliderLease> reserve(uint32_t count);
     bool release(ColliderLease lease) {
-        const auto it=live_.find(lease.first);
-        if(it==live_.end()||it->second.token!=lease.token||
-           it->second.count!=lease.count)return false;
+        const auto it=find(lease);
+        if(it==live_.end())return false;
         live_.erase(it);return true;
     }
-    bool holds(ColliderLease lease)const {
-        auto it=live_.find(lease.first);
-        return it!=live_.end()&&it->second.token==lease.token&&
-            it->second.count==lease.count;
-    }
+    bool holds(ColliderLease lease)const{return find(lease)!=live_.end();}
     size_t allocations()const{return live_.size();}
 private:
+    std::vector<ColliderLease>::const_iterator find(const ColliderLease& lease)const{return std::find(live_.begin(),live_.end(),lease);}
     uint32_t first_=0,count_=0;
     uint64_t nextToken_=0;
-    std::map<uint32_t,ColliderLease> live_;
+    std::vector<ColliderLease> live_; // by their first number
 };
 } // namespace nemi::terraweave::caverns

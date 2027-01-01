@@ -1,0 +1,83 @@
+// The C functions of what plays a graph of effects: whether the graphics card can have it (graph_on_card.fdg), its numbers (graph_inputs.fdg) and who
+// plays it (graph_play.fdg). `host` is the C++ object (AskDoor.h).
+use fx_effect
+use game_data
+use game_rows
+use graph_inputs
+use graph_on_card as card
+use graph_play
+use reflect
+use shader_graph
+
+@export(nemi_fdg_graph_play) fn graph_play_of(host: ptr) -> fn(graph_play.PlayDo, long, long, ptr, ptr) -> long {
+	let s = graph_play.play(host)
+	return (what, a, b, at, text) => graph_play.operate(s, what, a, b, at, text)
+}
+
+// Why the card cannot have an effect, or "". `customs` gets which of its curves are not the usual ones.
+@export(nemi_fdg_graph_card_fault) fn graph_card_fault(effect: [u8], has: int, look, program: str, customs: [int]) -> str {
+	if let e = reflect.decode(fx_effect.Effect, effect) {
+		if len(e.emitters)==1 { customs[0] = card.customs(e.emitters[0]) }
+		return card.fault(e, has, look, program)
+	}
+	return "no effect"
+}
+
+@export(nemi_fdg_graph_settings_fault) fn graph_settings_fault(room, burst: long, has: int, numbers, sizes, colours, drags: [f32]) -> str {
+	return card.settings_fault(room, burst, has, numbers, sizes, colours, drags)
+}
+
+@export(nemi_fdg_graph_curves) fn graph_curves(sizes, colours, drags: [f32]) -> [f32] = card.curves(sizes, colours, drags)
+
+@export(nemi_fdg_graph_look_fault) fn graph_look_fault(text: [u8], birth_random: bool, sources: [int]) -> str {
+	if let d = game_rows.open(text) { return card.look_fault(d, birth_random, sources) }
+	return "GPU material needs a particle-domain shaderGraph version 1"
+}
+
+@export(nemi_fdg_graph_choice) fn graph_choice(wants: int, is_cloud, has_names, serves: bool) -> int = card.choice(wants, is_cloud, has_names, serves)
+
+@export(nemi_fdg_graph_choice_fault) fn graph_choice_fault(n: int) -> str = card.choice_fault(n)
+
+@export(nemi_fdg_graph_fingerprint) fn graph_fingerprint(graph, changes: str, flags: [long], owned: bool, cloud: [f32], whole: int, volume: long, files: [u8]) -> str {
+	return card.fingerprint(card.card_name(graph, changes, flags, owned, cloud, whole, volume), files)
+}
+
+@export(nemi_fdg_graph_take) fn graph_take(rows, given, next: [f32], counts: [int]) -> int = graph_inputs.take(rows, given, next, counts)
+
+@export(nemi_fdg_graph_inputs_go_on) fn graph_inputs_go_on(old, new, values: [f32]) -> bool = graph_inputs.go_on(old, new, values)
+
+// A graph of a shader (engine/render/graph/ShaderGraph.cpp): what is wrong or "", its domain, four texts, its pictures, then names of outputs and of their
+// values in turn. `about`: pictures, those with light, nodes, samples, pages, quality.
+@export(nemi_fdg_shader_graph) fn shader_graph_of(texts: [u8], spots: [game_data.TextSpot], expected: str, both: bool, about: [int]) -> [str] {
+	if let p = shader_graph.compile(game_data.tree(texts, texts, spots, 0), expected, both) {
+		let out = ["", p.domain, p.glsl, p.metal, p.vertex_glsl, p.vertex_metal]
+		for x in p.pictures { push(out, x) }
+		for i in 0..len(p.outputs) {
+			push(out, p.outputs[i])
+			push(out, p.values[i])
+		}
+		let numbers = [len(p.pictures), p.bright, p.nodes, p.samples, p.uses_pages ? 1 : 0, p.least]
+		for i in 0..len(numbers) { about[i] = numbers[i] }
+		return out
+	} else e { return [e] }
+}
+
+// What is wrong, the shader.
+@export(nemi_fdg_shader_graph_fill) fn shader_graph_fill(shader, lines, colour: str, pictures: int, metal: bool, regions: [f32]) -> [str] {
+	if let t = shader_graph.filled(shader, lines, colour, pictures, metal, regions) { return ["", t] } else e { return [e, ""] }
+}
+
+// The names of all nodes, a line each; `about`: inputs and where it may stand, for as many as there is room.
+@export(nemi_fdg_shader_graph_nodes) fn shader_graph_nodes(about: [int]) -> str {
+	let names: [str] = []
+	for i in 0..shader_graph.count() {
+		push(names, shader_graph.name_of(i))
+		if 2*i+1<len(about) {
+			about[2*i] = shader_graph.inputs_of(i)
+			about[2*i+1] = shader_graph.where_of(i)
+		}
+	}
+	return join(names, "\n")
+}
+
+@export(nemi_fdg_shader_graph_usual) fn shader_graph_usual(domain: str) -> str = shader_graph.usual(domain)

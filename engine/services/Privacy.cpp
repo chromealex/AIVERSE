@@ -5,15 +5,11 @@
 
 #include "Ads.h"
 #include "Analytics.h"
-#include "engine/platform/PluginJson.h"
+#include "ServiceProvider.h"
 #include "engine/platform/Plugins.h"
-
-#include <vector>
 
 namespace nemi::privacy {
 namespace {
-namespace json = plugins::json;
-
 struct State {
     bool loaded = false;
     bool applying = false;
@@ -29,49 +25,35 @@ void load() {
     State& s = S();
     if (s.loaded) return;
     s.loaded = true;
-    json::Value cfg = json::parseOr(plugins::gameSection("privacy"), json::Value::object());
-    std::vector<std::string> order;
-    const json::Value& prov = cfg["providers"];
-    if (prov.isArray()) for (auto& v : prov.arr) order.push_back(v.str());
-    else if (!prov.isNull()) order.push_back(prov.str());
-    if (order.empty()) order = {"att", "mock-att"};
-    for (auto& n : order) if (plugins::available(n)) { s.provider = n; break; }
+    s.provider = services::firstProvider("privacy", "att mock-att");
     if (s.provider.empty()) return;
     s.tracking = Tracking::NotDetermined; // until the plugin tells otherwise
     s.listener = plugins::addListener(s.provider, [](const std::string& ev, const std::string& data) {
         if (ev != "status") return;
-        S().tracking = parseTracking(json::parseOr(data)["status"].str());
+        S().tracking = parseTracking(services::heard(data, {"status"})[0]);
         apply();
     });
     plugins::call(s.provider, "status", "{}", [](const plugins::Result& r) {
         if (!r.ok) return;
-        Tracking t = parseTracking(json::parseOr(r.data)["status"].str());
+        Tracking t = parseTracking(services::heard(r.data, {"status"})[0]);
         if (t != S().tracking) { S().tracking = t; apply(); }
     });
 }
 
 void answer(const std::function<void(Tracking)>& cb, const plugins::Result& r) {
-    if (r.ok) S().tracking = parseTracking(json::parseOr(r.data)["status"].str());
+    if (r.ok) S().tracking = parseTracking(services::heard(r.data, {"status"})[0]);
     apply();
     if (cb) cb(S().tracking);
 }
 } // namespace
 
-const char* name(Tracking t) {
-    switch (t) {
-    case Tracking::NotDetermined: return "notDetermined";
-    case Tracking::Restricted: return "restricted";
-    case Tracking::Denied: return "denied";
-    case Tracking::Authorized: return "authorized";
-    default: return "unavailable";
-    }
+namespace {
+constexpr const char* kNames[] = {"unavailable", "notDetermined", "restricted", "denied", "authorized"};
 }
+const char* name(Tracking t) { return kNames[int(t)]; }
 
 Tracking parseTracking(const std::string& s) {
-    if (s == "notDetermined") return Tracking::NotDetermined;
-    if (s == "restricted") return Tracking::Restricted;
-    if (s == "denied") return Tracking::Denied;
-    if (s == "authorized") return Tracking::Authorized;
+    for (int i = 1; i < 5; ++i) if (s == kNames[i]) return Tracking(i);
     return Tracking::Unavailable;
 }
 

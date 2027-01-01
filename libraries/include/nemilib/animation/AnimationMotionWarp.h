@@ -9,10 +9,6 @@ namespace nemi::lib::animation {
 struct WarpWindow {
     float begin=0, end=1; // normalized clip progress, 0 <= begin < end <= 1
 };
-inline float warpWeight(float progress,WarpWindow window) {
-    const float u=std::clamp((progress-window.begin)/(window.end-window.begin),0.f,1.f);
-    return u*u*(3.f-2.f*u);
-}
 // Warped absolute root transform since start of clip. Correction eases into
 // target during a configured window. Targets must be supplied in clip/model
 // local coordinates by the caller, not in world space. Root turns are composed.
@@ -30,15 +26,9 @@ inline std::optional<RootMotionTransform> warpedRootAt(
     const auto current=extractClipRootDelta(model,clip,root,0,std::min(t,double(clip.duration)),false);
     const auto last=extractClipRootDelta(model,clip,root,0,clip.duration,false);
     if (!current || !last) return std::nullopt;
-    const float u=warpWeight(float(std::min(t,double(clip.duration))/clip.duration),window);
-    const render::quat inv{
-        -last->rotation.x,-last->rotation.y,-last->rotation.z,last->rotation.w};
-    const render::quat correction=render::qnormalize(inv*target.rotation);
-    RootMotionTransform out;
-    out.position=current->position+(target.position-last->position)*u;
-    out.rotation=render::qnormalize(
-        current->rotation*render::slerp(render::quat{},correction,u));
-    return out;
+    const float progress=float(std::min(t,double(clip.duration))/clip.duration);
+    return fromSpot(fledge::rootLed({current->position,current->rotation},{last->position,last->rotation},
+        {target.position,target.rotation},progress,window.begin,window.end));
 }
 // Relative delta between two warped clip times for host-owned motor request.
 inline std::optional<RootMotionTransform> warpedRootDelta(

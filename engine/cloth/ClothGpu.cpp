@@ -1,5 +1,6 @@
 #include "ClothGpu.h"
-#include "ClothComputeShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/cloth.h"
 #include "engine/gfx/BufferTextureCopy.h"
 #include <algorithm>
 #include <cmath>
@@ -10,7 +11,7 @@ bool GpuSolver::init(gfx::Device& d,Batch& batch,std::span<Cloth> cloths){
     if(batch.hasExecutor()){error_="batch already has an external solver";return false;}
     if(!d.supportsCompute()){error_="compute is unavailable on this RHI backend";return false;}
     const bool metal=d.info().backend==gfx::Backend::Metal;
-    // One kernel body (ClothComputeShaders.h): 7 storage buffers + uniform slot 8, render positions copied from a
+    // The kernel is engine/compute/shaders/cloth.fdg: 7 storage buffers + uniform slot 8, render positions copied from a
     // buffer into the RGBA32F texture. Vulkan / GLES need the 9-slot storage-uniform layout.
     if(!d.supportsStorageBufferTextureCopy()||(!metal&&!d.supportsStorageUniformCompute(9))){
         error_="GPU cloth needs storage-buffer compute with 7 buffers + uniforms and buffer-to-texture copy";return false;}
@@ -27,10 +28,7 @@ bool GpuSolver::init(gfx::Device& d,Batch& batch,std::span<Cloth> cloths){
         count*(8+sizeof(Input)+32*sizeof(CapsuleData))*3+edgeCount_*16+count*40;
     if(memoryBytes_>512u*1024u*1024u||columns_*n_>4096){error_="GPU cloth exceeds the 512 MiB/4096 texture budget";return false;}
     device_=&d;
-    const auto metalSource=clothComputeSource(true),glslSource=clothComputeSource(false);
-    gfx::ComputeDesc cd{metalSource.c_str(),glslSource.c_str(),"XPBD colored cloth",gfx::VulkanComputeLayout::StorageUniforms,64,1,8,9};
-    cd.glesPortable=true;cd.glesBufferMask=0x7fu;
-    shader_=d.createCompute(cd);
+    shader_=compute::createPipeline(d,compute::cloth::cloth(),"XPBD colored cloth");
     if(!shader_.valid()){error_=d.lastError();shutdown();return false;}
     std::vector<render::float4> values(total*3);
     for(size_t i=0;i<count;++i)for(size_t j=0;j<particles;++j){auto p=cloths[i].p_[j],v=cloths[i].velocity_[j];
@@ -94,7 +92,7 @@ bool GpuSolver::execute(std::span<Cloth> cloths,std::span<const size_t> jobs,std
     for(auto job:jobs){maxSub=std::max(maxSub,inputs_[job].meta[0]);maxIter=std::max(maxIter,inputs_[job].meta[1]);}
     std::fill(indices_.begin(),indices_.end(),0u);std::copy(jobs_.begin(),jobs_.end(),indices_.begin());
     std::copy(sources_.begin(),sources_.end(),indices_.begin()+std::ptrdiff_t(cloths.size()));
-    inputWords_.resize(inputs_.size()*(sizeof(Input)/16));std::memcpy(inputWords_.data(),inputs_.data(),inputs_.size()*sizeof(Input));
+    inputWords_.resize(inputs_.size()*(sizeof(Input)/16));std::memcpy(static_cast<void*>(inputWords_.data()),inputs_.data(),inputs_.size()*sizeof(Input));
     for(auto& c:capsules_){inputWords_.push_back(c.a);inputWords_.push_back(c.b);}
     uploadBytes_+=indices_.size()*4+inputWords_.size()*16;
     device_->updateBuffer(buffers_[3],indices_.data(),indices_.size()*4);

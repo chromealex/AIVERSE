@@ -1,0 +1,60 @@
+// The cost of the way from each node of a graph to the nearest goal: buildGraphFlow (engine/nav/GraphSearch.h, package `graphs`).
+// The host runs `sweep` until nothing gets better. Values only fall and are always costs of true ways, so the end is the same
+// on every device.
+
+struct Params {
+	info: uvec4 // nodes, edges, goals
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, values, counter: [u32], params: Params) {
+	let i = id.x
+	if i<4 { counter[i] = u32(0) }
+	if i<params.info.x { values[i] = none() }
+}
+
+@compute(64)
+fn plant(@builtin(global_invocation_id) id: uvec3, goals, values: [u32], params: Params) {
+	if id.x>=params.info.z { return }
+	let goal = goals[id.x]
+	if goal<params.info.x { values[goal] = u32(0) }
+}
+
+// first[v] is where the edges {to, cost} of v start. counter[0]: how many got better.
+@compute(64)
+fn sweep(@builtin(global_invocation_id) id: uvec3, first: [u32], edges: [uvec2], values, counter: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let old = atomic_get(values[i])
+	var best = old
+	for e in int(first[i])..int(first[i+1]) {
+		let edge = edges[e]
+		let there = atomic_get(values[edge.x])
+		if there==none()||edge.y>=none()-there { continue }
+		best = min(best, there+edge.y)
+	}
+	if best<old {
+		atomic_min(values[i], best)
+		atomic_add(counter[0], u32(1))
+	}
+}
+
+// Where to go from each node: the lowest of equal ones.
+@compute(64)
+fn follow(@builtin(global_invocation_id) id: uvec3, first: [u32], edges: [uvec2], values, next: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let here = values[i]
+	var to = none()
+	if here!=none() {
+		for e in int(first[i])..int(first[i+1]) {
+			let edge = edges[e]
+			let there = values[edge.x]
+			if there==none()||edge.y>=none()-there { continue }
+			if there+edge.y==here { to = min(to, edge.x) }
+		}
+	}
+	next[i] = to
+}

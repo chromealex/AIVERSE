@@ -13,8 +13,8 @@
 // fx/<name>.json; upload a new effect file first (Kind Asset) to use a new name.
 #include "LivePatchSession.h"
 #include "engine/data/Json.h"
+#include "engine/fledge/PatchPayloads.h"
 #include "engine/fx/SpectraFxEntityEffects.h"
-#include <charconv>
 #include <functional>
 #include <optional>
 #include <string>
@@ -22,7 +22,6 @@
 namespace nemi::livepatch {
 
 inline constexpr std::string_view kEntityEffectsTarget = "fx-entities";
-inline constexpr std::size_t MaxEntityEffectsPayload = 64u * 1024u;
 
 struct EntityEffectsCandidate {
     uint64_t version = 0;   // layer version the edit was written against
@@ -31,29 +30,14 @@ struct EntityEffectsCandidate {
 
 inline std::optional<EntityEffectsCandidate> parseEntityEffectsCandidate(std::span<const uint8_t> bytes,
                                                                          std::string* why = nullptr) {
-    auto fail = [&](const char* r) -> std::optional<EntityEffectsCandidate> { if (why) *why = r; return std::nullopt; };
-    if (bytes.empty() || bytes.size() > MaxEntityEffectsPayload) return fail("payload size");
-    Json j;
-    try { j = Json::parse(std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size())); }
-    catch (...) { return fail("payload is not JSON"); }
-    if (!j.isObject() || j.size() != 2 || !j.has("version") || !j.has("spectraFx"))
-        return fail("payload must be exactly {version, spectraFx}");
-    const auto& v = j["version"];
-    if (!v.isString()) return fail("version must be a decimal string");
-    const std::string s = v.str();
-    uint64_t version = 0;
-    const auto r = std::from_chars(s.data(), s.data() + s.size(), version);
-    if (s.empty() || s.size() > 20 || (s.size() > 1 && s.front() == '0') || r.ec != std::errc{} ||
-        r.ptr != s.data() + s.size() || version == UINT64_MAX)
-        return fail("version must be a decimal string");
-    const Json& block = j["spectraFx"];
-    if (!block.isNull()) {
-        if (!block.isObject()) return fail("spectraFx must be an object or null");
-        fx::SpectraFxEntityTable probe;   // strict schema: unknown fields and bad references are refused
-        std::string error;
-        if (!probe.read(block, &error)) { if (why) *why = error; return std::nullopt; }
-    }
-    return EntityEffectsCandidate{version, block};
+    EntityEffectsCandidate out;
+    const auto block = fledge::patchEntityEffects(bytes, out.version, why);
+    if (!block) return {};
+    out.block = Json::parse(*block);
+    fx::SpectraFxEntityTable probe;   // strict schema: unknown fields and bad references are refused
+    std::string error;
+    if (!out.block.isNull() && !probe.read(out.block, &error)) { if (why) *why = error; return {}; }
+    return out;
 }
 
 // Host: prepare() returns the transaction (preview/accept/rollback) or null when the edit is refused.

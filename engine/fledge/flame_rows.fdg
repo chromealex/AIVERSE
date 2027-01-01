@@ -1,0 +1,234 @@
+// An effect of shapes at one moment as the rows that flames.fdg reads: what moves is moved, what is not there now is left out.
+// The document (table `definition` of volume_records.fdg) stays as it is.
+use volume_records as records_of
+use records as rec
+use math
+
+extern fn fmodf(x: f32, y: f32) -> f32
+
+const PART_ROWS = 8 // rows of a part
+const MASK_ROWS = 3
+const HEAD_ROWS = 5 // head, size of the box, three rows of the flow
+const MOST_TIME: f32 = 86400.0
+const FAR: f32 = 10000000.0
+
+const ELLIPSOID = 0
+const COLUMN = 1
+const SHEET = 2
+const PLUME = 3
+const BRANCHES = 4
+const FRONT = 5
+
+// Places in the row of a definition.
+const _FLOW = 14
+const _ALL_MASKS = 22
+const _PARTS = 24
+const _MASKS: int = _PARTS+records_of.MOST_PARTS*records_of.PART
+
+// Where an effect stands; a scene puts many of one kind into the world.
+value struct Stand {
+	x: f32
+	y: f32
+	z: f32
+	scale: f32
+	drift_x: f32
+	drift_y: f32
+	drift_z: f32
+}
+
+fn stand_of(f: [f32]) -> Stand = Stand { x: f[0], y: f[1], z: f[2], scale: f[6], drift_x: f[3], drift_y: f[4], drift_z: f[5] }
+
+// What a packed effect takes: the box around it, its smallest detail, and whether it glows.
+struct Packed {
+	ok: bool
+	parts: int
+	masks: int
+	bits: u32 // masks of all parts
+	time: f32
+	strength: f32
+	low: vec3
+	high: vec3
+	feature: f32
+	glows: bool
+}
+
+fn ease(v: f32) -> f32 {
+	let x = min(max(v, 0.0), 1.0)
+	return x*x*(3.0-2.0*x)
+}
+
+fn curve(f: [f32], at: int, u: f32) -> f32 {
+	let x = min(max(u, 0.0), 1.0)
+	let top = f[at+3]
+	if x<top { return f[at]+(f[at+1]-f[at])*ease(x/top) }
+	return f[at+1]+(f[at+2]-f[at+1])*ease((x-top)/(1.0-top))
+}
+
+// How long a thing with {start, duration, period} at `at` is there already; below 0 or from the duration on it is not there.
+fn age(f: [f32], at: int, time: f32) -> f32 {
+	let since = time-f[at]
+	if since<0.0||f[at+2]<=0.0||since<f[at+2] { return since }
+	return fmodf(since, f[at+2])
+}
+
+fn _near(low, high: vec3) -> bool = min(min(low.x, low.y), low.z)>=-FAR&&max(max(high.x, high.y), high.z)<=FAR
+
+fn time_of(f: [f32], seconds: f32) -> f32 = seconds*f[7]+f[8]
+
+fn _pack_mask(f: [f32], w: [u32], at: int, time, x, y, z, scale: f32, to: [vec4], row: int) {
+	let since = age(f, at+10, time)
+	let there = since>=0.0&&since<f[at+11]
+	let moved = min(max(since, 0.0), f[at+11])
+	to[row] = vec4(x+(f[at+1]+f[at+7]*moved)*scale, y+(f[at+2]+f[at+8]*moved)*scale, z+(f[at+3]+f[at+9]*moved)*scale, f32(w[at]))
+	to[row+1] = vec4(f[at+4]*scale, f[at+5]*scale, f[at+6]*scale, f[at+17])
+	var strength: f32 = 0.0
+	if there { strength = curve(f, at+13, since/f[at+11]) }
+	let outside: f32 = w[at+18]!=0 ? 1.0 : 0.0
+	to[row+2] = vec4(strength, outside, 0.0, 0.0)
+}
+
+// Where the parts of an effect go after its head and its flow, or nothing, if only its box is wanted.
+struct Target {
+	parts: [vec4]
+	from: int
+	masks: [vec4]
+	first_mask: int
+	kept: [u32] // which part of the document each one is; may be empty
+	rows: bool
+}
+
+// `level`: the detail; parts that need a finer one are left out.
+fn pack(r: rec.Row, stand: Stand, seconds, level: f32, to: Target) -> Packed {
+	let f = r.f
+	let w = r.w
+	let time = time_of(f, seconds)
+	let detail = math.ceil(level)
+	let scale = stand.scale
+	let x = stand.x+stand.drift_x*time
+	let y = stand.y+stand.drift_y*time
+	let z = stand.z+stand.drift_z*time
+	let strength = curve(f, 9, time/f[13])
+	let bits = w[_ALL_MASKS]
+	let masks = int(w[_MASKS])
+	var count = 0
+	var lx: f32 = 0.0
+	var ly: f32 = 0.0
+	var lz: f32 = 0.0
+	var hx: f32 = 0.0
+	var hy: f32 = 0.0
+	var hz: f32 = 0.0
+	var feature: f32 = 0.0
+	var glows = false
+	var ok = true
+	if to.rows { for i in 0..masks { _pack_mask(f, w, _MASKS+1+i*records_of.MASK, time, x, y, z, scale, to.masks, to.first_mask+i*MASK_ROWS) } }
+	for i in 0..int(w[_PARTS-1]) {
+		let at = _PARTS+i*records_of.PART
+		if f32(w[at+49])>detail { continue }
+		let since = age(f, at+12, time)
+		let duration = f[at+13]
+		if since<0.0||since>=duration { continue }
+		let u = since/duration
+		let power = curve(f, at+15, u)*strength
+		if power<=0.0 { continue }
+		let half = 0.5*since*since
+		let cx = x+(f[at]+f[at+6]*since+f[at+9]*half)*scale
+		let cy = y+(f[at+1]+f[at+7]*since+f[at+10]*half)*scale
+		let cz = z+(f[at+2]+f[at+8]*since+f[at+11]*half)*scale
+		let size = curve(f, at+19, u)*scale
+		let rx = f[at+3]*size
+		let ry = f[at+4]*size
+		let rz = f[at+5]*size
+		let kind = int(w[at+30])
+		let bend = f[at+38]
+		let warp = f[at+39]
+		let thick = f[at+32]
+		// How far the shape goes beyond its size.
+		var ex: f32 = 1.0
+		var ez: f32 = 1.0
+		var fine = min(min(rx, ry), rz)
+		if kind==SHEET||kind==BRANCHES {
+			let along: f32 = 1.24
+			let across = f[at+33]*(1.0+(detail>0.0 ? f32(0.55) : f32(0.0))+(detail>1.0 ? f32(0.22) : f32(0.0))+(detail>2.0 ? f32(0.09) : f32(0.0)))+thick
+			if f[at+36]!=0.0||(warp>0.0&&detail>0.0)||kind==BRANCHES {
+				ex = sqrt(along*along+across*across)
+				if kind==BRANCHES { ex += 0.48 }
+				ez = ex
+			} else {
+				let cs = abs(cos(f[at+31]))
+				let sn = abs(sin(f[at+31]))
+				ex = cs*along+sn*across
+				ez = sn*along+cs*across
+			}
+			fine *= thick*0.5*(1.0-0.65*f[at+34])*(1.0-(detail>0.0 ? f32(0.58)*warp : f32(0.0)))
+		} else if kind!=ELLIPSOID {
+			if kind==PLUME { ex = 1.0+bend+(detail>0.0 ? f32(0.65)*f[at+44] : f32(0.0)) } else { ex = kind==FRONT ? 1.0+bend : 1.0+bend+warp }
+			ez = ex
+			if kind==FRONT { fine *= thick*0.55/(4.0+8.0*warp) }
+		}
+		let wide = rx*ex
+		let deep = rz*ez
+		if !_near(vec3(cx-wide, cy-ry, cz-deep), vec3(cx+wide, cy+ry, cz+deep)) { ok = false }
+		if count==0 {
+			lx = cx-wide
+			ly = cy-ry
+			lz = cz-deep
+			hx = cx+wide
+			hy = cy+ry
+			hz = cz+deep
+			feature = fine
+		} else {
+			lx = min(lx, cx-wide)
+			ly = min(ly, cy-ry)
+			lz = min(lz, cz-deep)
+			hx = max(hx, cx+wide)
+			hy = max(hy, cy+ry)
+			hz = max(hz, cz+deep)
+			feature = min(feature, fine)
+		}
+		if to.rows {
+			let row = to.from+count*PART_ROWS
+			let parts = to.parts
+			parts[row] = vec4(cx, cy, cz, f32(kind))
+			parts[row+1] = vec4(rx, ry, rz, power)
+			parts[row+2] = vec4(f[at+23], f[at+47], f[at+42], f[at+45])
+			parts[row+3] = vec4(f[at+25], f[at+26], f[at+27], f[at+41])
+			let turns: f32 = kind==SHEET||kind==BRANCHES ? f[at+36] : bend
+			let first: f32 = kind==PLUME ? f[at+36] : (kind==FRONT ? f[at+43] : f[at+31])
+			let third: f32 = kind==PLUME ? f[at+44] : f[at+33]
+			parts[row+4] = vec4(f[at+37], turns, warp, f[at+40])
+			parts[row+5] = vec4(first, thick, third, f[at+34])
+			parts[row+6] = vec4(f[at+35], f[at+28], f[at+29], f32(w[at+48]&4095)*0.173)
+			parts[row+7] = vec4(f32((w[at+50]&~bits)|(w[at+49]<<16)), ex, ez, f[at+46])
+			if len(to.kept)>0 { to.kept[count] = u32(i) }
+		}
+		glows = glows||(f[at+42]>0.0&&f[at+45]>0.0)||f[at+25]>0.0||f[at+26]>0.0||f[at+27]>0.0
+		count += 1
+	}
+	if count>0&&detail>0.0 {
+		let pad = f[_FLOW]*scale
+		lx -= pad
+		lz -= pad
+		hx += pad
+		hz += pad
+	}
+	let low = vec3(lx, ly, lz)
+	let high = vec3(hx, hy, hz)
+	return Packed { ok: ok&&_near(low, high), parts: count, masks: masks, bits: bits, time: time, strength: strength, low: low, high: high, feature: feature, glows: glows }
+}
+
+// The three rows of the flow.
+fn pack_flow(f: [f32], stand: Stand, time: f32, to: [vec4], row: int) {
+	to[row] = vec4(stand.x+stand.drift_x*time, stand.y+stand.drift_y*time, stand.z+stand.drift_z*time, stand.scale)
+	to[row+1] = vec4(f[_FLOW], f[_FLOW+1], f[_FLOW+2], f[_FLOW+3])
+	to[row+2] = vec4(f[_FLOW+4], f[_FLOW+5], f[_FLOW+6], f[_FLOW+7])
+}
+
+// One effect with everything before its parts; `whole`: the detail has the finest noise in part (see effect_at of flames.fdg).
+fn pack_all(r: rec.Row, seconds, level: f32, whole: bool, rows, masks: [vec4], row, first_mask: int, kept: [u32]) -> Packed {
+	let stand = stand_of(r.f)
+	let p = pack(r, stand, seconds, level, Target { parts: rows, from: row+HEAD_ROWS, masks: masks, first_mask: first_mask, kept: kept, rows: true })
+	rows[row] = vec4(f32(p.parts), f32(p.masks), f32(p.bits|(whole ? u32(65536) : u32(0))), p.time)
+	rows[row+1] = vec4(level, p.high.x-p.low.x, p.high.y-p.low.y, p.high.z-p.low.z)
+	pack_flow(r.f, stand, p.time, rows, row+2)
+	return p
+}

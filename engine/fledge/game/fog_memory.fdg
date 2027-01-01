@@ -1,0 +1,131 @@
+use game/components
+use game/game
+use game/game_data
+use game/game_state
+use game/map_grid
+use game/mech_units
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/sides
+
+fn entity_less(a: pools.Entity, b: pools.Entity) -> bool {
+	return a.index!=b.index ? a.index<b.index : a.gen<b.gen
+}
+
+fn _in_sight(g: game.Game, vis: [u8], cell: int) -> bool {
+	return cell>=0&&cell<len(vis)&&vis[cell]==2
+}
+
+fn update_fog_memory(g: game.Game, rules: game_data.Rules) {
+	let gs = pairs.the(g.state)
+	let want = rules.fog.memory
+	if want==0||gs.fog_mode==game_data.ordinal_fog_mode(game_data.FogMode.None) {
+		sides.clear(g, g.side_fog_memory)
+		return
+	}
+	let np = sides.sides_of(g, g.side_vision)
+	if np==0 {
+		sides.clear(g, g.side_fog_memory)
+	} else if sides.sides_of(g, g.side_fog_memory)!=np {
+		sides.assign(g, g.side_fog_memory, () => game_state.SideFogMemory { records: [] })
+	}
+	let objects: [game_state.FogMemoryRecord] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let t = pools.row_at(g.transform, e.index)
+		if t<0 { continue }
+		if (g.unit.data[i].flags&components.UNIT_OFF_MAP)!=0 {
+			continue
+		}
+		if g.unit.data[i].type_>=len(rules.types) {
+			continue
+		}
+		let ut = rules.types[g.unit.data[i].type_]
+		if (want&(ut.structure ? game_data.MEMORY_STRUCTURES : game_data.MEMORY_UNITS))==0 {
+			continue
+		}
+		let r = game_state.new_fog_memory_record()
+		r.entity = e
+		r.type_ = g.unit.data[i].type_
+		r.owner = g.owner.data[o].player
+		r.cell = map_grid.cell_of(gs.grid, g.transform.data[t].pos)
+		if r.cell<0 {
+			continue
+		}
+		r.pos = g.transform.data[t].pos
+		r.facing = g.unit.data[i].facing
+		r.hp = g.unit.data[i].hp
+		r.build = num.of(1)
+		let c = pools.row(g.construction, e)
+		if c>=0 {
+			r.build = g.construction.data[c].progress
+			r.flags = r.flags|game_state.FOG_MEM_UNDER_CONSTRUCTION
+		}
+		r.tick = g.tick
+		push(objects, game_state.clone_fog_memory_record(r))
+	}
+	pairs.sort_with(objects, (a, b) => entity_less(a.entity, b.entity))
+	let next: [game_state.FogMemoryRecord] = []
+	for p in 1..np {
+		let vis = sides.of(g, g.side_vision, p).cells
+		let mem = sides.of(g, g.side_fog_memory, p).records
+		pairs.clear(next)
+		var i = 0
+		// merge: old records (sorted) with the objects seen now (sorted)
+		for ob in objects {
+			if ob.owner==p||ob.owner!=0&&outside.simulation_allied(g, p, ob.owner) {
+				continue
+			}
+			// own / allied: always known
+			if !_in_sight(g, vis, ob.cell)||!mech_units.can_see(g, ob.entity, p) {
+				continue
+			}
+			while i<len(mem)&&entity_less(mem[i].entity, ob.entity) {
+				if !_in_sight(g, vis, mem[i].cell) {
+					push(next, mem[i])
+				}
+				i += 1
+			}
+			// not seen, ground out of sight: keep
+			if i<len(mem)&&mem[i].entity==ob.entity {
+				i += 1
+			}
+			// refreshed below
+			push(next, game_state.clone_fog_memory_record(ob))
+		}
+		while i<len(mem) {
+			if !_in_sight(g, vis, mem[i].cell) {
+				push(next, mem[i])
+			}
+			i += 1
+		}
+		pairs.swap(mem, next)
+	}
+}
+
+fn target_in_sight(g: game.Game, player: int, e: pools.Entity) -> bool {
+	if !pools.alive(g.living, e)||!pools.has(g.transform, e) {
+		return false
+	}
+	let gs = pairs.the(g.state)
+	if player==0||player>=sides.sides_of(g, g.side_vision) {
+		return true
+	}
+	let c = map_grid.cell_of(gs.grid, g.transform.data[pools.row(g.transform, e)].pos)
+	return c>=0&&c<len(sides.of(g, g.side_vision, player).cells)&&sides.of(g, g.side_vision, player).cells[c]==2&&mech_units.can_see(g, e, player)
+}
+
+fn remembered_object(g: game.Game, player: int, e: pools.Entity) -> game_state.FogMemoryRecord? {
+	let gs = g.state
+	if gs==none||!(e.index!=4294967295)||player>=sides.sides_of(g, g.side_fog_memory) {
+		return none
+	}
+	let mem = sides.of(g, g.side_fog_memory, player).records
+	let it = pairs.lower_by(mem, e, (r, x) => entity_less(r.entity, x))
+	return !(it==len(mem))&&mem[it].entity==e ? mem[it] : none
+}

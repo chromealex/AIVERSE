@@ -1,0 +1,48 @@
+use game/components
+use game/dense_cell_lists as cells
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+
+fn _match(team: int) -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules:"{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}",
+		map_:"{\"size\":[8,8],\"players\":[{\"team\":1},{\"team\":"+str(team)+"}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]},{\"type\":\"pawn\",\"owner\":2,\"pos\":[1,1]}]}",
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return m.run
+}
+
+test "separation workspace follows the reference through overlap and rewind" {
+	let r = _match(2)?
+	let ref = _match(2)?
+	ref.g.core.generic_separation = true
+	let before = run.moment(r)
+	let sums:[long] = []
+	for i in 0..12 {
+		assert run.step(r)&&run.step(ref)
+		assert run.checksum(r)==run.checksum(ref)
+		push(sums,run.checksum(r))
+	}
+	run.go_back(r,before)
+	for sum in sums {
+		assert run.step(r)
+		assert run.checksum(r)==sum
+	}
+}
+
+test "separation workspace discards a vanished body and earlier pushes" {
+	let r = _match(2)?
+	assert run.step(r)
+	let work = core.core_scratch(r.g).separation
+	assert len(work.bodies)==2&&work.pushed[0]==1&&work.pushed[1]==1
+	let b = work.bodies[1].e
+	let row = pools.row(r.g.unit,b)
+	r.g.unit.data[row].flags = r.g.unit.data[row].flags|components.UNIT_OFF_MAP
+	cells.build(work.cells,4,16,2,i=>0)
+	assert run.step(r)
+	assert work.cells.w==8&&work.cells.h==8&&len(work.cells.next)==1
+	assert len(work.pushed)==1&&work.pushed[0]==0&&work.sums[0].x==num.zero()
+}

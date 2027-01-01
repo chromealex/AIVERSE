@@ -33,19 +33,18 @@
     "docs/particles.md",
     "docs/prisma.md",
     "docs/spectrafx.md",
-    "engine/fx/FxDisplayShaders.h",
+    "engine/render/shaders/particle_display.fdg",
     "engine/fx/FxEffect.cpp",
     "engine/fx/FxEffect.h",
-    "engine/fx/FxInternal.h",
-    "engine/fx/FxRender.cpp",
-    "engine/fx/ParticleSystem.cpp",
+    "engine/fledge/fx_show.fdg",
+    "engine/fx/fledge/ParticleSystem.cpp",
     "engine/fx/ParticleSystem.h",
     "engine/fx/SpectraBatchWorld.cpp",
     "engine/fx/SpectraBatchWorld.h",
     "engine/fx/SpectraFxSceneHost.h",
-    "engine/fx/SpectraGpuPoolWorld.cpp",
+    "engine/fx/fledge/GraphPool.cpp",
     "engine/fx/SpectraGpuPoolWorld.h",
-    "engine/fx/SpectraGraphRuntime.cpp",
+    "engine/fx/fledge/GraphRuntime.cpp",
     "engine/fx/SpectraGraphRuntime.h",
     "engine/fx/SpectraSceneVolumeWorld.h",
     "engine/fx/SpectraSceneVolumetricParticles.h",
@@ -87,7 +86,6 @@
       "status": "pass",
       "note": "ParticleSystem records already-uploaded geometry, Renderer3D invokes a generic display callback after existing PRISMA resolve with original depth. Consumers call renderScene; no genre-specific compositor or alternate tone mapping owner.",
       "evidence": [
-        "engine/fx/FxRender.cpp",
         "engine/render/Renderer3D.cpp",
         "engine/fx/ParticleSystem.h"
       ]
@@ -164,7 +162,6 @@
       "note": "Scoped macOS Debug/Rosetta acceptance: three480-frame scenes plus two720-frame linear/display loads (expected1024particles). Post-warmup CPU block means below16.67ms, sampled completed GPU frames below16.67ms and process peakRSS below512MiB. Allocation review records reusable particle buffers and recurring callback-list allocation; no zero-allocation, p95, leak or cross-device claim.",
       "evidence": [
         "docs/evidence/issues-material-performance-20261127/result.json",
-        "engine/fx/FxRender.cpp",
         "engine/render/Renderer3D.cpp"
       ]
     },
@@ -181,7 +178,6 @@
       "note": "Uses existing gfx blend state, Renderer3D, model/particle owners and PRISMA resolve. No package or competing rendering pipeline added.",
       "evidence": [
         "engine/render/MaterialBlend.h",
-        "engine/fx/FxRender.cpp",
         "engine/render/Renderer3D.cpp"
       ]
     },

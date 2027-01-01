@@ -3,7 +3,6 @@
 // Default zero energy prevents double counting previously baked environmental light.
 #pragma once
 #include "Math3D.h"
-#include <cmath>
 
 namespace nemi::render {
 
@@ -18,19 +17,7 @@ struct GiEnvironmentLight {
     float skyIntensity=0;
 
     bool enabled() const { return sunIntensity>0 || skyIntensity>0; }
-    bool valid() const {
-        const auto color=[](float3 c) {
-            return std::isfinite(c.x) && std::isfinite(c.y) && std::isfinite(c.z) &&
-                   c.x>=0 && c.y>=0 && c.z>=0 &&
-                   c.x<=10000 && c.y<=10000 && c.z<=10000;
-        };
-        return color(sunColor) && color(skyColor) &&
-               std::isfinite(sunIntensity) && sunIntensity>=0 && sunIntensity<=10000 &&
-               std::isfinite(skyIntensity) && skyIntensity>=0 && skyIntensity<=10000 &&
-               std::isfinite(sunDirection.x) && std::isfinite(sunDirection.y) &&
-               std::isfinite(sunDirection.z) &&
-               std::abs(dot(sunDirection,sunDirection)-1.0f) < .002f;
-    }
+    bool valid() const; // engine/fledge/gi_bounce.fdg
     bool operator==(const GiEnvironmentLight& b) const {
         return sunDirection.x==b.sunDirection.x &&
                sunDirection.y==b.sunDirection.y &&

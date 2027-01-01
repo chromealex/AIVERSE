@@ -1,0 +1,763 @@
+// Fights on a board of tactics_board.fdg (engine/fledge/Tactics.h). Units act one after the other by initiative, with action points for
+// moves, shots, a watch that shoots at enemies who walk into its sight, and one delay to the end of a round; or all teams give orders and
+// resolve() lets them happen at once. A unit is its place in the row of all units, which is by number. Chances are drawn one for each shot.
+use chances
+use tactics_board as board
+
+const MOST_UNITS = 256
+const MOST_KINDS = 256
+const MOST_SPEEDS = 16
+const MOST_VALUE = 1000000
+const MOST_ROUND: long = 4294967295
+
+const NOBODY = -1 // has won yet
+const DRAW = 0
+
+// Actions
+const END = 0
+const MOVE = 1
+const ATTACK = 2
+const WATCH = 3
+const DELAY = 4
+
+// Events
+const ROUND = 0
+const TURN = 1
+const DELAYED = 2
+const STEPPED = 3
+const MOVED = 4
+const WATCHES = 5
+const REACTS = 6
+const SHOOTS = 7
+const HITS = 8
+const MISSES = 9
+const DIED = 10
+const BUMPED = 11
+const FIZZLED = 12
+const OVER = 13
+
+value struct TacticsKind {
+	id: long // a wrong one if it is not under its number
+	health, points, reach, aim, damage, flank_damage, best_range, most_range, sight, initiative: int
+}
+
+value struct TacticsLaws {
+	fire: board.TacticsFire
+	rounds: int // 0 for no end
+	attack_ends: bool
+}
+
+struct Scene {
+	b: board.Board
+	laws: TacticsLaws
+	kinds: [TacticsKind] // by number
+}
+
+value struct TacticsFighter {
+	id, def: long
+	kind: int // the place of its def, or -1
+	team, cell, health, points: int
+	first, speeds: int // its changes of speed in the row of all
+	alive, delayed: bool
+}
+
+value struct TacticsSpeed {
+	tag: long
+	delta: int
+	until: int // the last round, bits of a u32
+}
+
+value struct TacticsGuard {
+	unit: long
+	spent: bool
+}
+
+value struct TacticsPlace {
+	last: long // the last command, bits of a u64
+	round: long
+	cursor, orders, guards: int
+	winner: int
+}
+
+value struct TacticsDeed {
+	target: long
+	kind, cell: int
+}
+
+value struct TacticsNews {
+	kind, unit, target: long
+	cell, value: int
+}
+
+struct Fight {
+	units: [TacticsFighter]
+	speeds: [TacticsSpeed]
+	order: [int] // units, in the order of the round
+	guards: [int] // units on watch
+	spent: [bool] // of each unit: its watch has shot
+	p: TacticsPlace
+	news: [TacticsNews]
+	chances: [long]
+}
+
+fn wrong_kind(d: TacticsKind) -> [str] {
+	let p = $"tactics.unitType {d.id}"
+	let out: [str] = []
+	if d.health<1||d.health>MOST_VALUE||d.points<1||d.points>10||d.reach<0||d.reach>64 { push(out, p+": hp 1.., ap 1..10, mobility 0..64") }
+	if d.aim<0||d.aim>1000||d.damage<0||d.damage>MOST_VALUE||d.flank_damage<0||d.flank_damage>MOST_VALUE { push(out, p+": aim 0..1000, damage >= 0") }
+	if d.most_range<1||d.most_range>board.MOST_SIDE||d.best_range<0||d.best_range>d.most_range||d.sight<0||d.sight>board.MOST_SIDE {
+		push(out, p+": ranges 0 <= optimal <= max <= 256, sight 0..256")
+	}
+	if d.initiative<-1000||d.initiative>1000 { push(out, p+".initiative: must be in -1000..1000") }
+	return out
+}
+
+fn _kind_fits(d: TacticsKind) -> bool {
+	if d.id<=0||d.health<1||d.health>MOST_VALUE||d.points<1||d.points>10||d.reach<0||d.reach>64||d.aim<0||d.aim>1000 { return false }
+	if d.damage<0||d.damage>MOST_VALUE||d.flank_damage<0||d.flank_damage>MOST_VALUE||d.most_range<1||d.most_range>board.MOST_SIDE { return false }
+	return d.best_range>=0&&d.best_range<=d.most_range&&d.sight>=0&&d.sight<=board.MOST_SIDE&&d.initiative>=-1000&&d.initiative<=1000
+}
+
+// What is wrong with a scene. `ids` are the numbers under which the kinds are known.
+fn faults(s: Scene, ids: [long]) -> [str] {
+	let out: [str] = []
+	if !board.valid(s.b) { push(out, "tactics.grid: invalid size, cost or cover") }
+	if !board.fair(s.laws.fire) { push(out, "tactics.rules: fire modifiers must be 0..1000 with min <= max and half <= full cover") }
+	if s.laws.rounds<0||s.laws.rounds>100000 { push(out, "tactics.rules.roundLimit: must be in 0..100000") }
+	if len(ids)<1||len(ids)>MOST_KINDS { push(out, "tactics.unitTypes: expected 1..256 types") }
+	for i in 0..len(ids) {
+		if ids[i]<=0||s.kinds[i].id!=ids[i] { push(out, $"tactics.unitType {ids[i]}.id: must be positive and match its key") } else {
+			for t in wrong_kind(s.kinds[i]) { push(out, t) }
+		}
+	}
+	return out
+}
+
+fn valid(s: Scene) -> bool {
+	if s.laws.rounds<0||s.laws.rounds>100000||len(s.kinds)<1||len(s.kinds)>MOST_KINDS||!board.fair(s.laws.fire) { return false }
+	for i in 0..len(s.kinds) { if !_kind_fits(s.kinds[i]) { return false } }
+	return board.valid(s.b)
+}
+
+fn kind_of(s: Scene, id: long) -> int {
+	let n = len(s.kinds)
+	if id>=1&&id<=n&&s.kinds[int(id)-1].id==id { return int(id)-1 }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if s.kinds[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<n&&s.kinds[low].id==id ? low : -1
+}
+
+fn place(units: [TacticsFighter], id: long) -> int {
+	let n = len(units)
+	if id>=1&&id<=n&&units[int(id)-1].id==id { return int(id)-1 }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if units[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<n&&units[low].id==id ? low : -1
+}
+
+// The fight of its rows, or none for one that cannot go on. Units under a wrong number have 0 for it.
+fn open(units: [TacticsFighter], speeds: [TacticsSpeed], order: [long], guards: [TacticsGuard], p: TacticsPlace, stream: [long]) -> Fight? {
+	let n = len(units)
+	if n<1||n>MOST_UNITS||p.round==0||p.winner<NOBODY||p.orders>n||p.cursor<0||p.cursor>p.orders||p.guards>n { return none }
+	if p.winner==NOBODY&&p.cursor>=p.orders { return none }
+	for i in 0..n {
+		let u = units[i]
+		if u.id<=0||u.def<=0||u.team<=0||u.cell<0||u.health<0||u.health>MOST_VALUE||u.points<0||u.points>10||u.alive!=(u.health>0)||u.speeds>MOST_SPEEDS { return none }
+		for k in u.first+1..u.first+u.speeds { if speeds[k-1].tag>=speeds[k].tag { return none } }
+	}
+	let f = Fight { units, speeds, order: array(p.orders, 0), guards: [], spent: array(n, false), p, news: [], chances: stream }
+	let seen = array(n, false)
+	for i in 0..p.orders {
+		let k = place(units, order[i])
+		if k<0||seen[k] { return none }
+		seen[k] = true
+		f.order[i] = k
+	}
+	for i in 0..p.guards {
+		let k = place(units, guards[i].unit)
+		if k<0||i>0&&guards[i-1].unit>=guards[i].unit { return none }
+		push(f.guards, k)
+		f.spent[k] = guards[i].spent
+	}
+	return f
+}
+
+// Whether the units stand on the board, each alone, and are of kinds that there are.
+fn _stands(s: Scene, f: Fight) -> bool {
+	let used = array(len(s.b.cells), false)
+	for i in 0..len(f.units) {
+		f.units[i].kind = kind_of(s, f.units[i].def)
+		let u = f.units[i]
+		if u.kind<0||!board.inside(s.b, u.cell) { return false }
+		if u.alive {
+			if used[u.cell] { return false }
+			used[u.cell] = true
+		}
+	}
+	return true
+}
+
+// Whether a fight fits to a scene.
+fn fits(s: Scene, f: Fight) -> bool = valid(s)&&_stands(s, f)
+
+// Writes the fight back into the rows; the units and speeds are there already.
+fn close(f: Fight, order: [long], guards: [TacticsGuard]) -> TacticsPlace {
+	for i in 0..len(f.order) { order[i] = f.units[f.order[i]].id }
+	for i in 0..len(f.guards) { guards[i] = TacticsGuard { unit: f.units[f.guards[i]].id, spent: f.spent[f.guards[i]] } }
+	let p = f.p
+	return TacticsPlace { last: p.last, round: p.round, cursor: p.cursor, orders: len(f.order), guards: len(f.guards), winner: p.winner }
+}
+
+fn initiative(s: Scene, f: Fight, i: int) -> int {
+	let u = f.units[i]
+	var v = s.kinds[u.kind].initiative
+	for k in u.first..u.first+u.speeds { if long(f.speeds[k].until)&MOST_ROUND>=f.p.round { v += f.speeds[k].delta } }
+	return v
+}
+
+// The unit whose turn it is, or -1.
+fn active(f: Fight) -> int = f.p.winner==NOBODY&&f.p.cursor<len(f.order) ? f.order[f.p.cursor] : -1
+
+fn held(s: Scene, f: Fight, team: int) -> [u8] {
+	let out: [u8] = array(len(s.b.cells), board.FREE)
+	for u in f.units { if u.alive { out[u.cell] = u.team==team ? board.PASS : board.TAKEN } }
+	return out
+}
+
+fn aim(d: TacticsKind) -> board.TacticsAim = board.TacticsAim { aim: d.aim, best: d.best_range, most: d.most_range }
+
+// Whether a team sees a unit: its own, and enemies that one of its living units sees.
+fn seen_by(s: Scene, f: Fight, team, i: int) -> bool {
+	let u = f.units[i]
+	if u.team==team { return true }
+	if !u.alive { return false }
+	for o in f.units { if o.alive&&o.team==team&&board.sees(s.b, o.cell, u.cell, s.kinds[o.kind].sight) { return true } }
+	return false
+}
+
+fn _say(f: Fight, kind: int, unit, target: long, cell, value: int) {
+	push(f.news, TacticsNews { kind, unit, target, cell, value })
+}
+
+fn _end_with(f: Fight, winner: int) {
+	f.p.winner = winner
+	f.guards = []
+	_say(f, OVER, 0, 0, -1, winner)
+}
+
+// Ends the fight if at most one team lives.
+fn _won(f: Fight) -> bool {
+	var team = 0
+	for u in f.units {
+		if !u.alive { continue }
+		if team!=0&&team!=u.team { return false }
+		team = u.team
+	}
+	_end_with(f, team==0 ? DRAW : team)
+	return true
+}
+
+// The team with the most health wins, a tie is a draw.
+fn _by_health(f: Fight) {
+	let left: {int: long} = {}
+	for u in f.units { if u.alive { left[u.team] = (has(left, u.team) ? left[u.team] : 0)+u.health } }
+	var best = DRAW
+	var top: long = -1
+	for team in keys(left) {
+		let v = left[team]
+		if v>top {
+			top = v
+			best = team
+		} else if v==top { best = DRAW }
+	}
+	_end_with(f, best)
+}
+
+fn _line_up(s: Scene, f: Fight) {
+	f.order = []
+	let speed = array(len(f.units), 0)
+	for i in 0..len(f.units) {
+		f.units[i].delayed = false
+		if f.units[i].alive {
+			push(f.order, i)
+			speed[i] = initiative(s, f, i)
+		}
+	}
+	sort_by(f.order, i => -speed[i])
+	f.p.cursor = 0
+}
+
+fn _new_round(s: Scene, f: Fight) {
+	f.p.round = (f.p.round+1)&MOST_ROUND
+	_line_up(s, f)
+}
+
+fn _say_round(f: Fight) {
+	_say(f, ROUND, 0, 0, -1, int(min(f.p.round, long(MOST_VALUE))))
+}
+
+fn _no_guard(f: Fight, i: int) {
+	f.guards = filter(f.guards, k => k!=i)
+	f.spent[i] = false
+}
+
+// The next living unit gets its points, in a new round if need be.
+fn _wake(s: Scene, f: Fight) {
+	while true {
+		while f.p.cursor<len(f.order)&&!f.units[f.order[f.p.cursor]].alive { f.p.cursor += 1 }
+		if f.p.cursor<len(f.order) { break }
+		if s.laws.rounds>0&&f.p.round+1>s.laws.rounds {
+			_by_health(f)
+			return
+		}
+		_new_round(s, f)
+		_say_round(f)
+		if len(f.order)==0 {
+			_end_with(f, DRAW)
+			return
+		}
+	}
+	let i = f.order[f.p.cursor]
+	f.units[i].points = s.kinds[f.units[i].kind].points
+	_no_guard(f, i)
+	_say(f, TURN, f.units[i].id, 0, f.units[i].cell, f.units[i].points)
+}
+
+fn _end_turn(s: Scene, f: Fight) {
+	f.units[f.order[f.p.cursor]].points = 0
+	f.p.cursor += 1
+	_wake(s, f)
+}
+
+// Whether the shot kills.
+fn _shoot(s: Scene, f: Fight, from, to: int, overwatch: bool) -> bool {
+	let a = f.units[from]
+	let b = f.units[to]
+	let d = s.kinds[a.kind]
+	let h = board.shot(s.b, s.laws.fire, a.cell, b.cell, aim(d), overwatch)
+	_say(f, overwatch ? REACTS : SHOOTS, a.id, b.id, b.cell, h.chance)
+	if chances.below(f.chances, 1000)>=h.chance {
+		_say(f, MISSES, a.id, b.id, b.cell, 0)
+		return false
+	}
+	let damage = d.damage+(h.flanked ? d.flank_damage : 0)
+	f.units[to].health = max(0, b.health-damage)
+	_say(f, HITS, a.id, b.id, b.cell, damage)
+	if f.units[to].health>0 { return false }
+	f.units[to].alive = false
+	_no_guard(f, to)
+	_say(f, DIED, b.id, a.id, b.cell, 0)
+	return true
+}
+
+// Units on watch shoot at one that has just come to its cell, each once; whether it dies.
+fn _react(s: Scene, f: Fight, mover: int) -> bool {
+	let m = f.units[mover]
+	for i in f.guards {
+		let w = f.units[i]
+		if f.spent[i]||!w.alive||w.team==m.team { continue }
+		let d = s.kinds[w.kind]
+		if board.distance(s.b, w.cell, m.cell)>d.most_range||!board.sees(s.b, w.cell, m.cell, d.sight) { continue }
+		f.spent[i] = true
+		if _shoot(s, f, i, mover, true) { return true }
+	}
+	return false
+}
+
+struct _Ways {
+	costs, parents: [int]
+	held: [u8]
+}
+
+fn _ways(s: Scene, f: Fight, i, budget: int) -> _Ways {
+	let n = len(s.b.cells)
+	let w = _Ways { costs: array(n, 0), parents: array(n, 0), held: held(s, f, f.units[i].team) }
+	board.reach(s.b, [], f.units[i].cell, budget, w.held, _ => 0, w.costs, w.parents)
+	return w
+}
+
+fn _budget(s: Scene, f: Fight, i: int) -> int = f.units[i].points*s.kinds[f.units[i].kind].reach*board.STEP
+
+fn _may_delay(s: Scene, f: Fight, i: int) -> bool {
+	if f.units[i].delayed||f.units[i].points!=s.kinds[f.units[i].kind].points { return false }
+	for k in f.p.cursor+1..len(f.order) { if f.units[f.order[k]].alive { return true } }
+	return false
+}
+
+fn _may_shoot(s: Scene, f: Fight, i, k: int) -> bool {
+	let u = f.units[i]
+	let t = f.units[k]
+	let d = s.kinds[u.kind]
+	return t.alive&&t.team!=u.team&&board.distance(s.b, u.cell, t.cell)<=min(d.most_range, d.sight)&&board.blocker(s.b, u.cell, t.cell)<0
+}
+
+// What the unit may do now, in order; nothing if it is not its turn.
+fn actions(s: Scene, f: Fight, unit: long) -> [TacticsDeed] {
+	let i = active(f)
+	if i<0||f.units[i].id!=unit { return [] }
+	let out = [TacticsDeed { kind: END, cell: -1, target: 0 }]
+	if f.units[i].points==0 { return out }
+	let w = _ways(s, f, i, _budget(s, f, i))
+	for c in 0..len(w.costs) { if board.may_stop(w.costs, w.held, f.units[i].cell, c) { push(out, TacticsDeed { kind: MOVE, cell: c, target: 0 }) } }
+	for k in 0..len(f.units) { if _may_shoot(s, f, i, k) { push(out, TacticsDeed { kind: ATTACK, cell: -1, target: f.units[k].id }) } }
+	push(out, TacticsDeed { kind: WATCH, cell: -1, target: 0 })
+	if _may_delay(s, f, i) { push(out, TacticsDeed { kind: DELAY, cell: -1, target: 0 }) }
+	return out
+}
+
+// How many points a way of this cost takes.
+fn _points(cost, reach: int) -> int = max(1, (cost+reach*board.STEP-1)/(reach*board.STEP))
+
+// The points that a move of any unit to a cell takes, or 0 if it cannot.
+fn move_cost(s: Scene, f: Fight, i, cell: int) -> int {
+	let reach = s.kinds[f.units[i].kind].reach
+	if reach==0||!board.inside(s.b, cell) { return 0 }
+	let w = _ways(s, f, i, _budget(s, f, i))
+	return board.may_stop(w.costs, w.held, f.units[i].cell, cell) ? _points(w.costs[cell], reach) : 0
+}
+
+// Puts units on the board; false if one does not fit. They have no order yet: `f` starts empty.
+fn begin(s: Scene, f: Fight) -> bool {
+	let n = len(f.units)
+	if !valid(s)||n<1||n>MOST_UNITS { return false }
+	for i in 0..n {
+		let u = f.units[i]
+		let kind = kind_of(s, u.def)
+		if u.id<=0||u.team<=0||kind<0||!board.inside(s.b, u.cell)||s.b.cells[u.cell].cost==0||i>0&&f.units[i-1].id==u.id||u.speeds>MOST_SPEEDS { return false }
+		f.units[i].kind = kind
+		f.units[i].health = s.kinds[kind].health
+		f.units[i].points = 0
+		f.units[i].alive = true
+		f.units[i].delayed = false
+		for k in u.first+1..u.first+u.speeds { if f.speeds[k-1].tag>=f.speeds[k].tag { return false } }
+	}
+	_line_up(s, f)
+	if !_stands(s, f) { return false }
+	_wake(s, f)
+	return true
+}
+
+// Does what the unit may do; false changes nothing that counts.
+fn act(s: Scene, f: Fight, team: int, unit: long, a: TacticsDeed, last: long) -> bool {
+	let i = active(f)
+	if i<0||f.units[i].id!=unit||f.units[i].team!=team { return false }
+	let u = f.units[i]
+	if a.kind!=MOVE&&a.cell!=-1||a.kind!=ATTACK&&a.target!=0||a.kind!=END&&u.points==0 { return false }
+	f.p.last = last
+	if a.kind==END {
+		_end_turn(s, f)
+		return true
+	}
+	if a.kind==DELAY {
+		if !_may_delay(s, f, i) { return false }
+		let order = f.order
+		for k in f.p.cursor+1..len(order) { order[k-1] = order[k] }
+		order[len(order)-1] = i
+		f.units[i].delayed = true
+		f.units[i].points = 0
+		_say(f, DELAYED, u.id, 0, u.cell, 0)
+		_wake(s, f)
+		return true
+	}
+	if a.kind==WATCH {
+		let twice = find(f.guards, i)>=0 // only in a state that was not made here
+		if !twice { push(f.guards, i) }
+		sort(f.guards)
+		f.spent[i] = false
+		_say(f, WATCHES, u.id, 0, u.cell, 0)
+		_end_turn(s, f)
+		return !twice||active(f)==i||f.p.winner!=NOBODY // its turn has ended the watch
+	}
+	if a.kind==MOVE { return board.inside(s.b, a.cell)&&_move(s, f, i, a.cell) }
+	if a.kind!=ATTACK { return false }
+	let to = place(f.units, a.target)
+	if to<0||!_may_shoot(s, f, i, to) { return false }
+	_shoot(s, f, i, to, false)
+	if _won(f) { return true }
+	f.units[i].points = s.laws.attack_ends ? 0 : u.points-1
+	if f.units[i].points==0 { _end_turn(s, f) }
+	return true
+}
+
+fn _move(s: Scene, f: Fight, i, to: int) -> bool {
+	let u = f.units[i]
+	let w = _ways(s, f, i, _budget(s, f, i))
+	if !board.may_stop(w.costs, w.held, u.cell, to) { return false }
+	f.units[i].points -= _points(w.costs[to], s.kinds[u.kind].reach)
+	var died = false
+	for c in board.path(w.costs, w.parents, u.cell, to) {
+		f.units[i].cell = c
+		_say(f, STEPPED, u.id, 0, c, 0)
+		if _react(s, f, i) {
+			died = true
+			break
+		}
+	}
+	_say(f, MOVED, u.id, 0, f.units[i].cell, u.cell)
+	if died {
+		if !_won(f) { _end_turn(s, f) }
+	} else if f.units[i].points==0 { _end_turn(s, f) }
+	return true
+}
+
+// Changes the speed of a unit from the next round on: `row` has room for one more than `n`. Gives how many there are then, or -1.
+fn quicken(row: [TacticsSpeed], n: int, m: TacticsSpeed) -> int {
+	if m.tag<=0||m.delta<-1000||m.delta>1000 { return -1 }
+	var at = 0
+	while at<n&&row[at].tag<m.tag { at += 1 }
+	if at<n&&row[at].tag==m.tag {
+		row[at] = m
+		return n
+	}
+	if n>=MOST_SPEEDS { return -1 }
+	for k in 0..n-at { row[n-k] = row[n-k-1] }
+	row[at] = m
+	return n+1
+}
+
+// What a team sees of a unit.
+value struct TacticsSight {
+	id, def: long
+	team, cell, health, points: int
+	overwatch: bool
+}
+
+value struct TacticsSeen {
+	active: long
+	units, orders: int
+}
+
+// What a team knows: its own units, the enemies in sight, and the order of those.
+fn view(s: Scene, f: Fight, team: int, units: [TacticsSight], order: [long]) -> TacticsSeen {
+	let n = len(f.units)
+	let known = array(n, false)
+	var many = 0
+	for i in 0..n {
+		if !seen_by(s, f, team, i) { continue }
+		let u = f.units[i]
+		known[i] = true
+		units[many] = TacticsSight { id: u.id, def: u.def, team: u.team, cell: u.cell, health: u.health, points: u.points, overwatch: false }
+		many += 1
+	}
+	let guards = array(n, false)
+	for g in f.guards { guards[g] = !f.spent[g] }
+	var at = 0
+	for i in 0..n {
+		if !known[i] { continue }
+		units[at].overwatch = guards[i]
+		at += 1
+	}
+	var orders = 0
+	for i in f.order {
+		if !known[i] { continue }
+		order[orders] = f.units[i].id
+		orders += 1
+	}
+	let now = active(f)
+	return TacticsSeen { active: now>=0&&known[now] ? f.units[now].id : 0, units: many, orders }
+}
+
+// Keeps the events that a team which knows these units may hear of, and hides the cells of others; gives how many stay.
+fn heard(units: [TacticsSight], news: [TacticsNews]) -> int {
+	var n = 0
+	for e in news {
+		let kind = e.kind&255
+		let unit = _knows(units, e.unit)
+		let shot = kind>=REACTS&&kind<=MISSES
+		if !unit&&!shot&&kind!=DIED { continue }
+		let target = e.target==0||(shot||!unit)&&_knows(units, e.target)
+		if !unit&&!target { continue }
+		let hidden = shot ? !target : !unit
+		news[n] = TacticsNews { kind, unit: e.unit, target: e.target, cell: hidden ? -1 : e.cell, value: e.value }
+		n += 1
+	}
+	return n
+}
+
+fn _knows(units: [TacticsSight], id: long) -> bool {
+	if id==0 { return true }
+	for i in 0..len(units) { if units[i].id==id { return true } }
+	return false
+}
+
+// An order for a unit in a round where all teams move at once.
+value struct TacticsWish {
+	unit, attack: long
+	to: int // a cell, or -1
+	watch: bool
+}
+
+// Whether a team may give these orders, which are by unit.
+fn may_order(s: Scene, f: Fight, team: int, wishes: [TacticsWish]) -> bool {
+	if f.p.winner!=NOBODY||team<=0||len(wishes)>MOST_UNITS { return false }
+	for k in 0..len(wishes) {
+		let o = wishes[k]
+		let i = place(f.units, o.unit)
+		if k>0&&wishes[k-1].unit==o.unit||i<0||!f.units[i].alive||f.units[i].team!=team||o.watch&&(o.to>=0||o.attack!=0) { return false }
+		if o.to!=-1 {
+			if !board.inside(s.b, o.to) { return false }
+			let w = _ways(s, f, i, s.kinds[f.units[i].kind].reach*board.STEP)
+			if !board.may_stop(w.costs, w.held, f.units[i].cell, o.to) { return false }
+		}
+		if o.attack!=0 {
+			let t = place(f.units, o.attack)
+			if t<0||!f.units[t].alive||f.units[t].team==team||!seen_by(s, f, team, t) { return false }
+		}
+	}
+	return true
+}
+
+// Whether each team that lives is among these, which are in order.
+fn complete(f: Fight, teams: [int]) -> bool {
+	for u in f.units { if u.alive&&find(teams, u.team)<0 { return false } }
+	return true
+}
+
+struct _Walker {
+	unit: int
+	path: [int]
+	at: int
+	stopped: bool
+}
+
+// A round of orders of all teams: watches, moves step by step, shots that all hit at once, the end of the round. Of two units that want one
+// cell the one with more initiative gets it, then the one with the lower number; two that would change places stay.
+fn resolve(s: Scene, f: Fight, wishes: [TacticsWish], last: long) -> bool {
+	f.p.last = last
+	let all = copy(wishes)
+	sort_by(all, o => o.unit)
+	let who: [int] = []
+	for k in 0..len(all) {
+		let i = place(f.units, all[k].unit)
+		if i<0||all[k].attack!=0&&place(f.units, all[k].attack)<0 { return false }
+		push(who, i)
+	}
+	f.guards = []
+	for k in 0..len(all) {
+		let u = f.units[who[k]]
+		if !all[k].watch||!u.alive { continue }
+		if len(f.guards)>0&&f.guards[len(f.guards)-1]==who[k] { return false }
+		push(f.guards, who[k])
+		f.spent[who[k]] = false
+		_say(f, WATCHES, u.id, 0, u.cell, 0)
+	}
+	let walkers: [_Walker] = []
+	for k in 0..len(all) {
+		if all[k].to<0 { continue }
+		let i = who[k]
+		let w = _ways(s, f, i, s.kinds[f.units[i].kind].reach*board.STEP)
+		push(walkers, _Walker { unit: i, path: board.path(w.costs, w.parents, f.units[i].cell, all[k].to), at: 0, stopped: false })
+	}
+	for _ in 0..board.MOST_SIDE*2 { if !_all_step(s, f, walkers) { break } }
+	_volley(s, f, all, who)
+	f.guards = []
+	if _won(f) { return true }
+	if s.laws.rounds>0&&f.p.round+1>s.laws.rounds {
+		_by_health(f)
+		return true
+	}
+	_new_round(s, f)
+	for i in 0..len(f.units) { f.units[i].points = f.units[i].alive ? s.kinds[f.units[i].kind].points : 0 }
+	_say_round(f)
+	return true
+}
+
+// One step of all that still walk; false when nobody does.
+fn _all_step(s: Scene, f: Fight, walkers: [_Walker]) -> bool {
+	let want = filter(walkers, m => !m.stopped&&f.units[m.unit].alive&&m.at<len(m.path))
+	let n = len(want)
+	if n==0 { return false }
+	let to = map(want, m => m.path[m.at])
+	let speed = map(want, m => initiative(s, f, m.unit))
+	let ok = array(n, true)
+	for i in 0..n { for j in 0..n {
+		if i==j||!ok[i]||!ok[j]||to[i]!=to[j] { continue }
+		let first = speed[i]!=speed[j] ? speed[i]>speed[j] : f.units[want[i].unit].id<f.units[want[j].unit].id
+		ok[first ? j : i] = false
+	} }
+	for i in 0..n { for j in i+1..n {
+		if to[i]==f.units[want[j].unit].cell&&to[j]==f.units[want[i].unit].cell {
+			ok[i] = false
+			ok[j] = false
+		}
+	} }
+	// Who stands where, and which walker that is
+	let stands: {int: int} = {}
+	for k in 0..len(f.units) { if f.units[k].alive { stands[f.units[k].cell] = k } }
+	let walks: {int: int} = {}
+	for i in 0..n { walks[want[i].unit] = i }
+	var changed = true
+	while changed {
+		changed = false
+		for i in 0..n {
+			if !ok[i]||!has(stands, to[i])||stands[to[i]]==want[i].unit { continue }
+			let there = stands[to[i]]
+			if !has(walks, there)||!ok[walks[there]] {
+				ok[i] = false
+				changed = true
+			}
+		}
+	}
+	for i in 0..n {
+		let m = want[i]
+		let id = f.units[m.unit].id
+		if !ok[i] {
+			m.stopped = true
+			_say(f, BUMPED, id, 0, to[i], 0)
+			_say(f, MOVED, id, 0, f.units[m.unit].cell, 0)
+			continue
+		}
+		f.units[m.unit].cell = to[i]
+		m.at += 1
+		_say(f, STEPPED, id, 0, to[i], 0)
+		if m.at==len(m.path) { _say(f, MOVED, id, 0, to[i], 0) }
+	}
+	for i in 0..n {
+		let m = want[i]
+		if ok[i]&&f.units[m.unit].alive&&_react(s, f, m.unit) {
+			m.stopped = true
+			_say(f, MOVED, f.units[m.unit].id, 0, f.units[m.unit].cell, 0)
+		}
+	}
+	return true
+}
+
+fn _volley(s: Scene, f: Fight, all: [TacticsWish], who: [int]) {
+	let hurt = array(len(f.units), long(0))
+	for k in 0..len(all) {
+		if all[k].attack==0||!f.units[who[k]].alive { continue }
+		let u = f.units[who[k]]
+		let to = place(f.units, all[k].attack)
+		let t = f.units[to]
+		let d = s.kinds[u.kind]
+		if !t.alive||board.distance(s.b, u.cell, t.cell)>d.most_range||!board.sees(s.b, u.cell, t.cell, d.sight) {
+			_say(f, FIZZLED, u.id, t.id, t.cell, 0)
+			continue
+		}
+		let h = board.shot(s.b, s.laws.fire, u.cell, t.cell, aim(d), false)
+		_say(f, SHOOTS, u.id, t.id, t.cell, h.chance)
+		if chances.below(f.chances, 1000)>=h.chance {
+			_say(f, MISSES, u.id, t.id, t.cell, 0)
+			continue
+		}
+		let damage = d.damage+(h.flanked ? d.flank_damage : 0)
+		hurt[to] += damage
+		_say(f, HITS, u.id, t.id, t.cell, damage)
+	}
+	for i in 0..len(f.units) {
+		if !f.units[i].alive { continue }
+		f.units[i].health = int(max(long(0), f.units[i].health-hurt[i]))
+		if f.units[i].health==0 {
+			f.units[i].alive = false
+			_say(f, DIED, f.units[i].id, 0, f.units[i].cell, 0)
+		}
+	}
+}

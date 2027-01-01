@@ -1,0 +1,62 @@
+// SystemRegistration<true> in engine/sim/SystemRegistration.h. The callbacks
+// borrow a host for one match and stay outside world snapshots.
+use game/archive
+use game/command
+use game/digest
+use game/num
+use game/vec
+use game/system_access
+
+// The installer binds one concrete instance and may expose one service.
+// The type match stays with the caller, which knows the concrete type.
+// No names, numeric tags or pointers cross the registration boundary.
+interface Owner {}
+struct Binding { instance:Owner, service:Owner? }
+
+fn bind(instance:Owner) -> Binding = Binding {instance,service:none}
+
+fn get_if[T](binding:Binding?,cast:fn(Owner)->T?) -> T? {
+	if let b=binding {
+		if let exact=cast(b.instance) { return exact }
+		if let service=b.service { return cast(service) }
+	}
+	return none
+}
+
+fn require_as[T](binding:Binding?,cast:fn(Owner)->T?) -> T! {
+	if let found=get_if(binding,cast) { return found }
+	fail("wrong simulation module type")
+}
+
+struct SystemRegistration {
+	binding: Binding?
+	characters: fn() -> [HostCharacter]
+	hurt_character: fn(int, int)
+	line_clear: fn(vec.V3, vec.V3) -> bool
+	result: fn() -> int
+	minimum_save_version: fn() -> long
+	owns_command: (fn(command.Command) -> bool)?
+	declare_result: (fn(system_access.Access))?
+	declare_characters: (fn(system_access.Access))?
+	apply_command: fn(command.Command)
+	touch_save_pools: fn() -> int
+	serialize_state: (fn(archive.Archive) -> bool)?
+	hash_state: (fn(digest.Hasher))?
+}
+
+fn _no_damage(slot, amount: int) {}
+fn _no_command(c: command.Command) {}
+
+fn empty() -> SystemRegistration = SystemRegistration {
+	binding:none, characters: () => [], hurt_character: _no_damage, line_clear: (a,b) => true,
+	result: () => 0, minimum_save_version: () => long(0),
+	owns_command: none, declare_result: none, declare_characters: none, apply_command: _no_command,
+	touch_save_pools: () => 0, serialize_state: none, hash_state: none
+}
+
+struct HostCharacter {
+	slot: int
+	health: int
+	pos: vec.V3
+	yaw: num.Num
+}

@@ -62,10 +62,9 @@ struct AnimationGraph {
         std::shared_ptr<const AnimationRig> rig;
         Json config;
     };
-    struct Notify { float time=0.f; std::string name; };
     struct Node {
         std::string id, parameter, target, pole;
-        std::vector<Notify> notifies;
+        std::vector<std::string> notifies;
         Kind kind = Kind::Bind;
         int a = -1, b = -1, clip = -1, hip = -1, knee = -1, foot = -1;
         float weight = 1, speed = 1;
@@ -84,15 +83,32 @@ struct AnimationGraph {
         std::shared_ptr<const AnimationController> controller;  // kind "controller" (AnimationController.h)
 
     };
-    struct Condition { std::string parameter, op; float value = 0; };
-    struct Transition { int to = 0; float fade = .2f, after = 0; std::vector<Condition> conditions; };
-    struct State { std::string id; int output = 0; std::vector<Transition> transitions; std::vector<int> program; };
+    // Laid out as GraphClip, GraphCondition and GraphWay of engine/fledge/graph.fdg.
+    struct ClipStep {
+        int node = 0, first = 0, count = 0; // its names in Node::notifies have their times in noteTimes()
+        int leader = -1;                    // for a synced pair, the clip whose phase this one follows
+        float speed = 0, length = 0;
+        float otherSpeed = 0, otherLength = 0, part = 0; // of the pair, and the weight of its second clip
+        bool loop = true, pair = false, second = false;
+    };
+    struct Condition { int parameter = 0; float value = 0; uint8_t test = 0; }; // the parameter is one of State::parameters
+    struct Transition { int to = 0, first = 0, count = 0; float fade = 0, after = 0; }; // which of State::conditions must hold
+    struct State {
+        std::string id;
+        int output = 0;
+        std::vector<Transition> transitions;
+        std::vector<Condition> conditions;
+        std::vector<std::string> parameters;
+        std::vector<int> program; // the nodes that it needs, in order
+    };
     static std::shared_ptr<const AnimationGraph> compile(const Model& model, const Json& definition, const AnimationOperations& operations = {}, const AnimationTraits& traits = {}, const AnimationGraphs& graphs = {});
     const std::vector<Node>& nodes() const { return nodes_; }
     const std::vector<State>& states() const { return states_; }
     bool hasContacts() const { return contacts_; }
     const AnimationParameters& defaults() const { return defaults_; }
     int initial() const { return initial_; }
+    const std::vector<ClipStep>& clipSteps() const { return clipSteps_; } // of each node, only clips have a length
+    const std::vector<float>& noteTimes() const { return noteTimes_; }
     const Model* model() const { return model_; }
     // True when nothing in the graph can change morph weights (no clip in the
     // model animates them, no native operation/trait, morph-free subgraphs):
@@ -100,11 +116,13 @@ struct AnimationGraph {
     bool morphFree() const { return morphFree_; }
 private:
     bool morphFree_ = false;
-    friend class AnimationGraphCompiler;
+    friend struct GraphReader;
     bool contacts_ = false;
     const Model* model_ = nullptr;
     std::vector<Node> nodes_;
     std::vector<State> states_;
+    std::vector<ClipStep> clipSteps_;
+    std::vector<float> noteTimes_;
     AnimationParameters defaults_;
     int initial_ = 0;
 };
@@ -137,13 +155,18 @@ private:
     std::vector<Pose> poses_;
     std::vector<mat4> world_;
     std::vector<std::vector<float>> nativeState_;
-    std::vector<double> clocks_;
-    std::vector<double> unwrappedClocks_;
-    std::vector<uint8_t> clipStarted_;
-    std::vector<double> syncRate_; // per node: synced clip-seconds per second, <0 = free running
-    std::vector<int> syncLeader_;  // per node: phase leader of a synced follower clip, -1 = none
+    // Laid out as GraphClock of engine/fledge/graph.fdg.
+    struct Clock {
+        double all = 0;  // with all rounds of the clip
+        double time = 0; // in the clip
+        bool fresh = true; // what the clip tells at its first moment is still to be told
+    };
+    std::vector<Clock> clocks_;
+    std::vector<AnimationGraph::ClipStep> clipSteps_; // per node, with the pairs of this update
+    std::vector<AnimationGraph::ClipStep> pending_;   // clips that have not gone on yet
     std::vector<AnimationGraphNotify> notifies_;
     std::vector<GraphNodePlayback> nodes_;
+    std::vector<float> values_; // room for the parameters that transitions ask for
     bool healthy_=true;
     std::string error_;
 };
@@ -257,6 +280,7 @@ private:
     static void evaluateCurrent(AnimationGraphPlayback&, Pose& result);
     static void resetNodes(AnimationGraphPlayback&);
     static void bindChild(AnimationGraphPlayback&, size_t node);
+    static void stepClips(AnimationGraphPlayback&, float dt);
     static void traitFailure(AnimationGraphPlayback&, size_t node, size_t trait);
 };
 } // namespace nemi::render

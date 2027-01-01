@@ -4,8 +4,14 @@
 // Composes Weapons.h; damage, health, impulses and ownership stay with the authoritative owner.
 // All functions are pure (no hidden state): call them from the owning tick/handler with integer
 // ticks and Fixed values. Invalid inputs return std::nullopt without invoking callbacks.
+// The rules are in engine/fledge/shots.fdg.
+#include "engine/fledge/InPlace.h"
+#include "engine/fledge/SmallRows.h"
 #include "engine/mechanics/Weapons.h"
+#include "engine/mechanics/fledge/Shots.h"
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <optional>
@@ -27,16 +33,23 @@ enum class PenetrationStop:uint8_t {None,Material,Power,Damage,Speed,MaxLayers};
 struct PenetrationOutcome {uint32_t collider=0;int64_t material=0;Real thickness{},damageIn{},damageOut{},speedOut{},powerOut{};bool passed=false;};
 struct PenetrationResult {std::vector<PenetrationOutcome> layers;Real damage{},speed{},power{};PenetrationStop stop=PenetrationStop::None;};
 
-inline bool valid(const PenetrationMaterial& m){
-    return m.id>0&&m.resistance>=Real{}&&m.resistance<=1000000_fx&&m.damageFalloff>=Real{}&&m.damageFalloff<=1000_fx
-        &&m.velocityFalloff>=Real{}&&m.velocityFalloff<=1000_fx&&m.minThickness>=Real{}&&m.minThickness<=1000_fx;
+namespace shotDetail {
+using Three=std::span<const Real,3>;
+static_assert(sizeof(Vec3)==3*sizeof(Real));
+inline Three three(const Vec3& v){return fledge::inPlace<const Real,3>(v);}
+static_assert(offsetof(PenetrationMaterial,resistance)==8&&offsetof(PenetrationMaterial,minThickness)==8+3*sizeof(Real));
+using Rows=fledge::SmallRows<320>;
+inline std::span<Real> numbers(Rows& rows,std::size_t n){static_assert(sizeof(Real)==8);return {reinterpret_cast<Real*>(rows.row(n).data()),n};}
+struct Table {std::span<const int64_t> ids;std::span<const Real> numbers;};
+inline Table put(Rows& rows,const MaterialTable& t){
+    const auto ids=rows.row(2*t.size());const auto all=numbers(rows,4*t.size());auto* w=ids.data();auto* n=all.data();
+    for(const auto& [id,m]:t){fledge::rowWrite(w,id==m.id?id:0,m.impenetrable);fledge::rowWrite(n,m.resistance,m.damageFalloff,m.velocityFalloff,m.minThickness);}
+    return {ids,all};
 }
-inline bool valid(const MaterialTable& t){
-    if(t.size()>4096)return false;
-    for(const auto& [id,m]:t)if(id!=m.id||!valid(m))return false;
-    return true;
 }
-inline bool valid(const PenetrationConfig& c){return c.power>=Real{}&&c.power<=1000000000_fx&&c.minDamage>=Real{}&&c.minDamage<=1000000000_fx&&c.minSpeed>=Real{}&&c.minSpeed<=1000000_fx&&c.maxLayers>=1&&c.maxLayers<=64;}
+inline bool valid(const PenetrationMaterial& m){return fledge::soundShotMaterial<Real>(m.id,fledge::inPlace<const Real,4>(m.resistance));}
+inline bool valid(const MaterialTable& t){shotDetail::Rows rows;const auto all=shotDetail::put(rows,t);return fledge::soundShotMaterials<Real>(all.ids,all.numbers);}
+inline bool valid(const PenetrationConfig& c){return fledge::soundShot<Real>(fledge::inPlace<const Real,3>(c.power),c.maxLayers);}
 
 // Collects every collider crossed by the segment (box entry/exit via two swept casts), ordered by
 // (entry, collider id). materialOf(colliderId)->int64_t maps colliders to the project's table.
@@ -58,26 +71,14 @@ std::optional<std::vector<PenetrationLayer>> traceLayers(const world::SpatialWor
 }
 // Unknown or impenetrable materials stop the shot inside that layer. maxLayers bounds entered layers.
 inline std::optional<PenetrationResult> resolvePenetration(const MaterialTable& table,const PenetrationConfig& c,const std::vector<PenetrationLayer>& layers,Real damage,Real speed){
-    if(!valid(table)||!valid(c)||damage<Real{}||damage>1000000000_fx||speed<Real{}||speed>1000000_fx||layers.size()>256)return {};
-    Real previous{};
-    for(const auto& l:layers){if(l.entry<previous||l.entry>1_fx||l.thickness<Real{}||l.thickness>200000_fx)return {};previous=l.entry;}
-    PenetrationResult r;r.damage=damage;r.speed=speed;r.power=c.power;
-    auto stop=[&](PenetrationStop why){r.stop=why;r.damage={};r.speed={};};
-    for(const auto& l:layers){
-        if(r.layers.size()>=c.maxLayers){stop(PenetrationStop::MaxLayers);break;}
-        PenetrationOutcome o{l.collider,l.material,l.thickness,r.damage,{},{},{},false};
-        auto it=table.find(l.material);
-        if(it==table.end()||it->second.impenetrable){o.powerOut=r.power;r.layers.push_back(o);stop(PenetrationStop::Material);break;}
-        const auto& m=it->second;auto thick=fxMax(l.thickness,m.minThickness);o.thickness=thick;auto cost=m.resistance*thick;
-        if(cost>r.power){r.power={};r.layers.push_back(o);stop(PenetrationStop::Power);break;}
-        r.power-=cost;
-        r.damage=r.damage*fxMax(1_fx-m.damageFalloff*thick,Real{});r.speed=r.speed*fxMax(1_fx-m.velocityFalloff*thick,Real{});
-        o.damageOut=r.damage;o.speedOut=r.speed;o.powerOut=r.power;
-        auto spent=r.damage<c.minDamage||r.damage==Real{}?PenetrationStop::Damage:r.speed<c.minSpeed?PenetrationStop::Speed:PenetrationStop::None;
-        o.passed=spent==PenetrationStop::None;r.layers.push_back(o);
-        if(spent!=PenetrationStop::None){stop(spent);break;}
-    }
-    return r;
+    const auto n=layers.size();if(n>256)return {};
+    shotDetail::Rows rows;const auto all=shotDetail::put(rows,table);const auto of=rows.row(n);const auto places=shotDetail::numbers(rows,2*n),out=shotDetail::numbers(rows,5*n);
+    auto* w=of.data();auto* p=places.data();for(const auto& l:layers){*w++=l.material;fledge::rowWrite(p,l.entry,l.thickness);}
+    std::array<Real,3> shot{damage,speed};std::array<int32_t,257> told;
+    const auto many=fledge::shotThrough<Real>(all.ids,all.numbers,fledge::inPlace<const Real,3>(c.power),c.maxLayers,of,places,shot,out,std::span(told).first(n+1));if(many<0)return {};
+    std::optional<PenetrationResult> report;auto& r=report.emplace();r.damage=shot[0];r.speed=shot[1];r.power=shot[2];r.stop=PenetrationStop(told[0]);r.layers.reserve(std::size_t(many));
+    for(std::size_t i=0;i<std::size_t(many);++i)r.layers.push_back({layers[i].collider,layers[i].material,out[5*i],out[5*i+1],out[5*i+2],out[5*i+3],out[5*i+4],told[i+1]!=0});
+    return report;
 }
 
 // ---- Explosions ----------------------------------------------------------------------------
@@ -86,38 +87,22 @@ inline std::optional<PenetrationResult> resolvePenetration(const MaterialTable& 
 struct ExplosionConfig {Real innerRadius=1_fx,outerRadius=5_fx,damage=100_fx,edgeScale{},impulse{};uint32_t maxTargets=64;};
 struct ExplosionTarget {int64_t id=0;Vec3 position{};Real radius{};};
 struct ExplosionHit {int64_t id=0;Real distance{},falloff{},exposure{},damage{},impulse{};Vec3 direction{};};
-inline bool valid(const ExplosionConfig& c){
-    return c.innerRadius>=Real{}&&c.outerRadius>Real{}&&c.innerRadius<=c.outerRadius&&c.outerRadius<=10000_fx&&c.damage>=Real{}&&c.damage<=1000000000_fx
-        &&c.edgeScale>=Real{}&&c.edgeScale<=1_fx&&c.impulse>=Real{}&&c.impulse<=1000000_fx&&c.maxTargets>=1&&c.maxTargets<=4096;
-}
-inline Real explosionFalloff(const ExplosionConfig& c,Real distance){
-    if(distance<=c.innerRadius)return 1_fx;
-    if(distance>c.outerRadius)return {};
-    return 1_fx-(1_fx-c.edgeScale)*(distance-c.innerRadius)/(c.outerRadius-c.innerRadius);
-}
+inline bool valid(const ExplosionConfig& c){return fledge::soundBlast<Real>(fledge::inPlace<const Real,5>(c.innerRadius),c.maxTargets);}
+inline Real explosionFalloff(const ExplosionConfig& c,Real distance){return fledge::blastFelt<Real>(fledge::inPlace<const Real,5>(c.innerRadius),distance);}
 // exposure(const ExplosionTarget&)->Fixed is the owner's LOS/cover query: 1 visible, 0 occluded,
 // values are clamped to [0,1]. It is called once per in-range target in (distance, id) order,
 // stops after maxTargets exposed hits, and is never called for out-of-range targets.
 // Fully occluded targets are omitted. Hits are returned in the same deterministic order.
 template<class Exposure>
 std::optional<std::vector<ExplosionHit>> resolveExplosion(const ExplosionConfig& c,Vec3 center,const std::vector<ExplosionTarget>& targets,Exposure exposure){
-    if(!valid(c)||!weaponBounded(center,100000_fx)||targets.size()>65536)return {};
-    std::vector<int64_t> ids;ids.reserve(targets.size());
-    for(const auto& t:targets){if(t.id<=0||!weaponBounded(t.position,100000_fx)||t.radius<Real{}||t.radius>1000_fx)return {};ids.push_back(t.id);}
-    std::sort(ids.begin(),ids.end());if(std::adjacent_find(ids.begin(),ids.end())!=ids.end())return {};
-    struct Candidate {Real distance;int64_t id;size_t index;};std::vector<Candidate> inRange;
-    for(size_t i=0;i<targets.size();++i){auto d=fxMax((targets[i].position-center).length()-targets[i].radius,Real{});if(d<=c.outerRadius)inRange.push_back({d,targets[i].id,i});}
-    std::sort(inRange.begin(),inRange.end(),[](const auto& a,const auto& b){return a.distance!=b.distance?a.distance<b.distance:a.id<b.id;});
-    std::vector<ExplosionHit> hits;
-    for(const auto& cand:inRange){
-        if(hits.size()>=c.maxTargets)break;
-        const auto& t=targets[cand.index];
-        auto e=fxClamp(Real(exposure(t)),Real{},1_fx);if(e==Real{})continue;
-        auto f=explosionFalloff(c,cand.distance);auto offset=t.position-center;
-        auto dir=offset==Vec3{}?Vec3{{},1_fx,{}}:fxNormalize(offset);
-        hits.push_back({t.id,cand.distance,f,e,c.damage*f*e,c.impulse*f*e,dir});
-    }
-    return hits;
+    if(targets.size()>65536)return {};
+    static_assert(sizeof(ExplosionTarget)==40&&offsetof(ExplosionTarget,position)==8&&offsetof(ExplosionTarget,radius)==32&&sizeof(ExplosionHit)==72&&offsetof(ExplosionHit,distance)==8&&offsetof(ExplosionHit,direction)==48);
+    std::optional<std::vector<ExplosionHit>> report;auto& hits=report.emplace(std::min<std::size_t>(targets.size(),std::min(c.maxTargets,4096u)));
+    struct Asked {const std::vector<ExplosionTarget>& targets;Exposure& exposure;} asked{targets,exposure};
+    const auto many=fledge::blastHits<Real>(fledge::inPlace<const Real,5>(c.innerRadius),c.maxTargets,shotDetail::three(center),{reinterpret_cast<const int64_t*>(targets.data()),5*targets.size()},
+        [](void* world,int32_t i){auto& a=*static_cast<Asked*>(world);return Real(a.exposure(a.targets[std::size_t(i)]));},&asked,{reinterpret_cast<int64_t*>(hits.data()),9*hits.size()});
+    if(many<0)return {};
+    hits.resize(std::size_t(many));return report;
 }
 
 // ---- Ballistic aiming ----------------------------------------------------------------------
@@ -126,43 +111,26 @@ std::optional<std::vector<ExplosionHit>> resolveExplosion(const ExplosionConfig&
 // analytic trajectory passes through the target exactly up to Fixed rounding and |velocity| ~= speed.
 struct LaunchSolution {Vec3 velocity{};Real elevation{},time{};}; // elevation in turns above the horizon
 struct LaunchSolutions {uint32_t count=0;LaunchSolution low{},high{};};    // count==1 -> high==low
+static_assert(sizeof(LaunchSolution)==5*sizeof(Real));
 inline constexpr Real kMaxFlightTime=10000_fx;
 inline LaunchSolution launchFrom(Vec3 delta,Real gravity,Real u){
-    auto t=fxSqrt(u);Vec3 v=(delta+Vec3{{},gravity*u/2,{}})/t;return {v,fxAtan2Turns(v.y,Vec2{v.x,v.z}.length()),t};
+    LaunchSolution out;fledge::throwOf<Real>(shotDetail::three(delta),gravity,u,fledge::inPlace<Real,5>(out.velocity));return out;
 }
 // speed in (0,1000], gravity in [0,1000], |delta| components <= 100000. No solution -> count 0.
 inline std::optional<LaunchSolutions> solveLaunch(Vec3 delta,Real speed,Real gravity){
-    if(speed<Real::fromRatio(1,16)||speed>1000_fx||gravity<Real{}||gravity>1000_fx||!weaponBounded(delta,100000_fx))return {};
-    LaunchSolutions r;auto lengthSq=delta.lengthSq();if(lengthSq==Real{})return r;
-    if(gravity==Real{}){auto t=delta.length()/speed;if(t>kMaxFlightTime||t==Real{})return r;r.count=1;r.low=launchFrom(delta,gravity,t*t);r.high=r.low;return r;}
-    auto a=speed*speed-delta.y*gravity;if(a<=Real{})return r;  // both roots of u are non-positive
-    auto gr=gravity*delta.length();int64_t scale=1;               // scale keeps squares inside Q47.16
-    while(fxMax(a,gr)/scale>Real::fromInt(1<<20))scale*=2;
-    auto as=a/scale,gs=gr/scale,disc=as*as-gs*gs;if(disc<Real{})return r;
-    auto root=fxSqrt(disc)*scale,sum=a+root;
-    auto uLow=lengthSq*2/sum;if(uLow==Real{}||uLow>kMaxFlightTime*kMaxFlightTime)return r;
-    r.count=1;r.low=launchFrom(delta,gravity,uLow);r.high=r.low;
-    auto q=sum*2/gravity;  // uHigh = 2(a+root)/g^2, divided in two steps with an overflow guard
-    if(disc>Real{}&&q<=kMaxFlightTime*kMaxFlightTime*gravity){auto uHigh=q/gravity;if(uHigh>uLow){r.count=2;r.high=launchFrom(delta,gravity,uHigh);}}
-    return r;
+    LaunchSolutions r;const auto many=fledge::throwsTo<Real>(shotDetail::three(delta),speed,gravity,fledge::inPlace<Real,10>(r.low.velocity));
+    if(many<0)return {};
+    r.count=uint32_t(many);return r;
 }
 struct AimConfig {uint32_t maxIterations=8;Real tolerance=Real::fromRatio(1,100);bool preferHigh=false;}; // tolerance in seconds
 struct InterceptSolution {bool found=false,converged=false;uint32_t iterations=0;Vec3 aimPoint{};LaunchSolution launch{};};
-inline bool valid(const AimConfig& c){return c.maxIterations>=1&&c.maxIterations<=64&&c.tolerance>=Real{}&&c.tolerance<=10_fx;}
+static_assert(offsetof(InterceptSolution,launch)==offsetof(InterceptSolution,aimPoint)+3*sizeof(Real));
+inline bool valid(const AimConfig& c){return fledge::soundLead<Real>(c.maxIterations,c.tolerance);}
 // Fixed-point lead iteration for a constant-velocity target, bounded by maxIterations solves.
 // converged==true when consecutive flight times differ by <= tolerance (or the target is static).
 inline std::optional<InterceptSolution> solveIntercept(const AimConfig& c,Vec3 origin,Vec3 target,Vec3 targetVelocity,Real speed,Real gravity){
-    if(!valid(c)||!weaponBounded(origin,100000_fx)||!weaponBounded(target,100000_fx)||!weaponBounded(targetVelocity,1000_fx))return {};
-    InterceptSolution r;Vec3 aim=target;Real previous{};
-    for(uint32_t i=1;i<=c.maxIterations;++i){
-        auto sols=solveLaunch(aim-origin,speed,gravity);
-        if(!sols||!sols->count){r.found=false;r.converged=false;return r;}
-        auto pick=c.preferHigh&&sols->count==2?sols->high:sols->low;
-        r.found=true;r.iterations=i;r.aimPoint=aim;r.launch=pick;
-        if(targetVelocity==Vec3{}||(i>1&&fxAbs(pick.time-previous)<=c.tolerance)){r.converged=true;return r;}
-        previous=pick.time;aim=target+targetVelocity*pick.time;
-        if(!weaponBounded(aim,100000_fx)){r.found=false;return r;}
-    }
-    return r;
+    const std::array<Real,9> places{origin.x,origin.y,origin.z,target.x,target.y,target.z,targetVelocity.x,targetVelocity.y,targetVelocity.z};
+    InterceptSolution r;const auto done=fledge::leadTo<Real>(c.maxIterations,c.tolerance,c.preferHigh,places,speed,gravity,fledge::inPlace<Real,8>(r.aimPoint));if(done<0)return {};
+    r.found=done>=128;r.converged=done>=256;r.iterations=uint32_t(done&127);return r;
 }
 }

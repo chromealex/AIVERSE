@@ -1,0 +1,54 @@
+// Triangles and the tree of boxes that rays of the ambient shade go through (engine/render/LumaWeaveHybridAo*).
+
+// w of a and b: 1, or 0 for a triangle that is not right. w of c: 1, or below zero -1-i if cutout i says where it has holes.
+struct Triangle {
+	a, b, c: vec4
+}
+
+// links: first triangle and how many for a leaf, else zero and the two nodes under it. A leaf for a copy of a thing has the number of
+// its place, 2^32-1 and the root of the thing. A box turned inside out: something under it is wrong.
+struct Node {
+	low, high: vec4
+	links: uvec4
+}
+
+struct Place {
+	x, y, z: vec4 // rows from the world to the thing
+	facts: vec4 // how much longer a vector can get, 1 if it is right
+}
+
+struct Cutout {
+	uv01, uv2_alpha01, alpha2_cut_errors: vec4 // errors: of uv, of alpha
+	page: uvec4 // first texel, width, height, flags
+}
+
+const FAR = 1000001.0
+
+fn right_triangle(t: Triangle) -> bool { return t.a.w==1.0&&t.b.w==1.0&&(t.c.w==1.0||t.c.w<=-1.0&&t.c.w>=-4000000.0&&floor(t.c.w)==t.c.w) }
+
+fn within(v: vec3, limit: float) -> bool { return abs(v.x)<=limit&&abs(v.y)<=limit&&abs(v.z)<=limit }
+
+fn in_order(n: Node) -> bool { return n.low.x<=n.high.x&&n.low.y<=n.high.y&&n.low.z<=n.high.z }
+
+fn right_box(n: Node) -> bool { return in_order(n)&&within(n.low.xyz, FAR)&&within(n.high.xyz, FAR) }
+
+fn wrong_node() -> Node { return Node { low: vec4(1.0), high: vec4(-1.0), links: uvec4(0) } }
+
+fn is_copy(n: Node) -> bool { return ~n.links.y==0 }
+
+fn copy_links(place, root: u32) -> uvec4 { return uvec4(place, ~u32(0), root, 0) }
+
+// A number that is not one, or without an end, makes an answer unknown.
+fn finite(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
+
+struct Ray {
+	from: vec4 // w: how far
+	way: vec4 // w: where it begins
+}
+
+// distance.x: of the nearest hit. validity: known, 1 for a hit or 2 for a share of light, sure, spare. With 2 distance has the share that
+// is seen, its lowest and highest value, and what goes through.
+struct Evidence {
+	distance: vec4
+	validity: uvec4
+}

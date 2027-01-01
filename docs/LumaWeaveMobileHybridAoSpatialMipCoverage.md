@@ -22,7 +22,7 @@ Base: 622061c7. Adds an opt-in spatial alternative to the existing global all-mi
 - engine/render/ModelAlphaSpatialCoverage.h: bounded exact mip views, rational conservative hulls and optional deterministic R8 mip generator.
 - engine/render/ModelAlphaCoverage.h, Model.h, Model.cpp: immutable retained provenance, budget accounting and upload integration.
 - engine/render/ModelVirtualTextureFallback.h: optional explicit virtual-mask mips.
-- engine/render/LumaWeaveHybridAoAlphaRegistry.h, LumaWeaveHybridAoAlphaAbi.h, LumaWeaveHybridAoGpuSources.h, LumaWeaveHybridAoAlphaTrace.h, LumaWeaveHybridAoRendererCapture.h: policy, spatial page flags, bounded traversal and diagnostics.
+- engine/render/LumaWeaveHybridAoAlphaRegistry.h, LumaWeaveHybridAoAlphaAbi.h, LumaWeaveHybridAoGpuSources.h, engine/compute/shaders/ao_trace.fdg, LumaWeaveHybridAoRendererCapture.h: policy, spatial page flags, bounded traversal and diagnostics.
 - tests/render/lumaweave_hybrid_ao_spatial_mips.cpp, CMakeLists.txt: standalone C++20 acceptance and CTest registration.
 
 ## Verification

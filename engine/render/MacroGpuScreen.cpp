@@ -1,8 +1,6 @@
 #include "MacroGpuScreen.h"
-#include "MacroScreenResolveShaders.h"
-#include "MacroTileCaptureShaders.h"
-#include "MacroTileCompositionShaders.h"
-#include "MacroTileFeatherShaders.h"
+#include "engine/compute/Pipeline.h"
+#include "engine/compute/shaders/generated/macro_screen.h"
 #include <algorithm>
 #include <cassert>
 #include <cmath>
@@ -11,145 +9,6 @@
 
 namespace nemi::render::macro {
 namespace {
-
-#if !defined(__EMSCRIPTEN__)
-constexpr const char* kMetalScreen=R"MSL(#include <metal_stdlib>
-using namespace metal;
-#define vec3 float3
-#define vec4 float4
-#define mat4 float4x4
-bool finite4(vec4 x){return all(isfinite(x));}
-struct Surface {
-    vec4 positionDepth, normalHeight, tangentSign, mappedNormalDetail, dxU, dyV;
-};
-struct Point {
-    vec4 positionDepth, normalDetail, halfAxisX, halfAxisY, uvBaseDepth;
-};
-struct Params {
-    mat4 worldToClip;
-    uint width,height,columns,stridePixels;
-    uint samplesPerAxis,detail,firstSample,count;
-    uint zeroToOne,rows,reserved0,reserved1;
-};
-Point invalidPoint() {
-    Point o;
-    o.positionDepth=vec4(0.0f);o.normalDetail=vec4(0.0f);
-    o.halfAxisX=vec4(0.0f);o.halfAxisY=vec4(0.0f);o.uvBaseDepth=vec4(0.0f);
-    return o;
-}
-bool unitVector(vec3 n) {return abs(dot(n,n)-1.0f)<0.001f;}
-Point evaluatePoint(Surface s,Params p,uint id) {
-    Point o=invalidPoint();
-    if(!finite4(s.positionDepth)||!finite4(s.normalHeight)||
-       !finite4(s.tangentSign)||!finite4(s.mappedNormalDetail)||
-       !finite4(s.dxU)||!finite4(s.dyV))return o;
-    float cap=s.mappedNormalDetail.w;
-    if((cap!=1.0f&&cap!=2.0f&&cap!=3.0f)||
-       s.positionDepth.w<0.0f||s.positionDepth.w>1.0f||
-       abs(s.normalHeight.w)>10.0f||abs(s.tangentSign.w)!=1.0f)return o;
-    vec3 n=s.normalHeight.xyz,t=s.tangentSign.xyz,m=s.mappedNormalDetail.xyz;
-    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0f||
-       abs(dot(n,t))>0.001f)return o;
-    vec3 bitangent=cross(n,t)*s.tangentSign.w;
-    if(!unitVector(bitangent)||abs(dot(n,bitangent))>0.001f||abs(dot(t,bitangent))>0.001f)return o;
-    vec3 pos=s.positionDepth.xyz+n*s.normalHeight.w;
-    vec4 clip=p.worldToClip*vec4(pos,1.0f);
-    if(!finite4(clip)||clip.w<=0.0f||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
-    float depth=clip.z/clip.w;
-    if(depth>1.0f||depth<(p.zeroToOne!=0u?0.0f:-1.0f))return o;
-    if(p.zeroToOne==0u)depth=depth*0.5f+0.5f;
-    uint sampleId=p.firstSample+id;
-    uint x=sampleId%p.columns,y=sampleId/p.columns;
-    float hx=0.5f/float(p.samplesPerAxis),hy=hx;
-    if(p.stridePixels>1u){
-        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5f;
-        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5f;
-    }
-    o.positionDepth=vec4(pos,depth);
-    o.normalDetail=vec4(normalize(t*m.x+bitangent*m.y+n*m.z),min(float(p.detail),cap));
-    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0f);
-    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0f);
-    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0f);
-    if(!finite4(o.positionDepth)||!finite4(o.normalDetail)||
-       !finite4(o.halfAxisX)||!finite4(o.halfAxisY))return invalidPoint();
-    return o;
-}
-kernel void cs_main(device const Surface* surfaces [[buffer(0)]],
-                    device Point* points [[buffer(1)]],
-                    constant Params& params [[buffer(8)]],
-                    uint id [[thread_position_in_grid]]) {
-    if(id>=params.count)return;
-    points[id]=evaluatePoint(surfaces[id],params,id);
-}
-)MSL";
-constexpr const char* kVulkanScreen=R"GLSL(#version 450
-layout(local_size_x=64,local_size_y=1,local_size_z=1) in;
-bool finite4(vec4 x){return !any(isnan(x))&&!any(isinf(x));}
-struct Surface {
-    vec4 positionDepth, normalHeight, tangentSign, mappedNormalDetail, dxU, dyV;
-};
-struct Point {
-    vec4 positionDepth, normalDetail, halfAxisX, halfAxisY, uvBaseDepth;
-};
-struct Params {
-    mat4 worldToClip;
-    uint width,height,columns,stridePixels;
-    uint samplesPerAxis,detail,firstSample,count;
-    uint zeroToOne,rows,reserved0,reserved1;
-};
-Point invalidPoint() {
-    Point o;
-    o.positionDepth=vec4(0.0f);o.normalDetail=vec4(0.0f);
-    o.halfAxisX=vec4(0.0f);o.halfAxisY=vec4(0.0f);o.uvBaseDepth=vec4(0.0f);
-    return o;
-}
-bool unitVector(vec3 n) {return abs(dot(n,n)-1.0f)<0.001f;}
-Point evaluatePoint(Surface s,Params p,uint id) {
-    Point o=invalidPoint();
-    if(!finite4(s.positionDepth)||!finite4(s.normalHeight)||
-       !finite4(s.tangentSign)||!finite4(s.mappedNormalDetail)||
-       !finite4(s.dxU)||!finite4(s.dyV))return o;
-    float cap=s.mappedNormalDetail.w;
-    if((cap!=1.0f&&cap!=2.0f&&cap!=3.0f)||
-       s.positionDepth.w<0.0f||s.positionDepth.w>1.0f||
-       abs(s.normalHeight.w)>10.0f||abs(s.tangentSign.w)!=1.0f)return o;
-    vec3 n=s.normalHeight.xyz,t=s.tangentSign.xyz,m=s.mappedNormalDetail.xyz;
-    if(!unitVector(n)||!unitVector(t)||!unitVector(m)||m.z<0.0f||
-       abs(dot(n,t))>0.001f)return o;
-    vec3 bitangent=cross(n,t)*s.tangentSign.w;
-    if(!unitVector(bitangent)||abs(dot(n,bitangent))>0.001f||abs(dot(t,bitangent))>0.001f)return o;
-    vec3 pos=s.positionDepth.xyz+n*s.normalHeight.w;
-    vec4 clip=p.worldToClip*vec4(pos,1.0f);
-    if(!finite4(clip)||clip.w<=0.0f||abs(clip.x)>clip.w||abs(clip.y)>clip.w)return o;
-    float depth=clip.z/clip.w;
-    if(depth>1.0f||depth<(p.zeroToOne!=0u?0.0f:-1.0f))return o;
-    if(p.zeroToOne==0u)depth=depth*0.5f+0.5f;
-    uint sampleId=p.firstSample+id;
-    uint x=sampleId%p.columns,y=sampleId/p.columns;
-    float hx=0.5f/float(p.samplesPerAxis),hy=hx;
-    if(p.stridePixels>1u){
-        hx=float(min(p.stridePixels,p.width-x*p.stridePixels))*0.5f;
-        hy=float(min(p.stridePixels,p.height-y*p.stridePixels))*0.5f;
-    }
-    o.positionDepth=vec4(pos,depth);
-    o.normalDetail=vec4(normalize(t*m.x+bitangent*m.y+n*m.z),min(float(p.detail),cap));
-    o.halfAxisX=vec4(s.dxU.xyz*hx,0.0f);
-    o.halfAxisY=vec4(s.dyV.xyz*hy,0.0f);
-    o.uvBaseDepth=vec4(s.dxU.w,s.dyV.w,s.positionDepth.w,0.0f);
-    if(!finite4(o.positionDepth)||!finite4(o.normalDetail)||
-       !finite4(o.halfAxisX)||!finite4(o.halfAxisY))return invalidPoint();
-    return o;
-}
-layout(std430,set=0,binding=0) readonly buffer SurfaceRecords {Surface data[];} surfaces;
-layout(std430,set=0,binding=1) writeonly buffer PointRecords {Point data[];} points;
-layout(push_constant) uniform ParameterBlock {Params p;} args;
-void main(){
-    uint id=gl_GlobalInvocationID.x;
-    if(id>=args.p.count)return;
-    points.data[id]=evaluatePoint(surfaces.data[id],args.p,id);
-}
-)GLSL";
-#endif
 
 float3 xyz(const float* v){return {v[0],v[1],v[2]};}
 void row(float* dst,float3 v,float w){dst[0]=v.x;dst[1]=v.y;dst[2]=v.z;dst[3]=w;}
@@ -276,96 +135,39 @@ bool makeGpuScreenTileResolveParams(const ScreenGrid& grid,const ScreenTile& til
 }
 
 GpuScreenEvaluator::~GpuScreenEvaluator(){assert(!pipeline_.valid()&&!resolvePipeline_.valid()&&!capturePipeline_.valid()&&!compositePipeline_.valid()&&!featherPipeline_.valid());}
-bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+// The kernels are for Metal and Vulkan only; a page has neither.
+bool GpuScreenEvaluator::make(gfx::Device& dev,RenderDeviceLifetime::Lease& lease,gfx::ComputeHandle& pipeline,
+                              compute::Kernel (*kernel)(),const char* label){
 #if defined(__EMSCRIPTEN__)
-    (void)dev;(void)lease;
-    return false; // No Metal/Vulkan compute backend in WebGL.
+    (void)dev;(void)lease;(void)pipeline;(void)kernel;(void)label;
+    return false;
 #else
     if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
     if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
        (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
-    if(pipeline_.valid())return true;
+    if(pipeline.valid())return true;
     const auto backend=dev.info().backend;
     if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    const bool vk=backend==gfx::Backend::Vulkan;
-    const auto pipeline=dev.createCompute({vk?nullptr:kMetalScreen,vk?kVulkanScreen:nullptr,
-        "MACRO meshless screen point evaluation",gfx::VulkanComputeLayout::BufferPushConstants});
-    if(!pipeline.valid())return false;
-    pipeline_=pipeline;lease_=std::move(lease);return true;
+    const auto made=compute::createPipeline(dev,kernel(),label);
+    if(!made.valid())return false;
+    pipeline=made;lease_=std::move(lease);return true;
 #endif
+}
+bool GpuScreenEvaluator::init(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
+    return make(dev,lease,pipeline_,compute::macro_screen::evaluate,"MACRO meshless screen point evaluation");
 }
 bool GpuScreenEvaluator::initResolve(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
-#if defined(__EMSCRIPTEN__)
-    (void)dev;(void)lease;
-    return false; // No Metal/Vulkan compute backend in WebGL.
-#else
-    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
-       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
-    if(resolvePipeline_.valid())return true;
-    const auto backend=dev.info().backend;
-    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    const bool vk=backend==gfx::Backend::Vulkan;
-    const auto pipeline=dev.createCompute({vk?nullptr:kScreenResolveMetal,vk?kScreenResolveVulkan:nullptr,
-        "MACRO exact screen coverage resolve",gfx::VulkanComputeLayout::BufferPushConstants});
-    if(!pipeline.valid())return false;
-    resolvePipeline_=pipeline;lease_=std::move(lease);return true;
-#endif
+    return make(dev,lease,resolvePipeline_,compute::macro_screen::resolve,"MACRO exact screen coverage resolve");
 }
 bool GpuScreenEvaluator::initTileCapture(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
-#if defined(__EMSCRIPTEN__)
-    (void)dev;(void)lease;
-    return false; // No Metal/Vulkan compute backend in WebGL.
-#else
-    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
-       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
-    if(capturePipeline_.valid())return true;
-    const auto backend=dev.info().backend;
-    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    const bool vk=backend==gfx::Backend::Vulkan;
-    const auto pipeline=dev.createCompute({vk?nullptr:kTileCaptureMetal,vk?kTileCaptureVulkan:nullptr,
-        "MACRO exact raster tile capture",gfx::VulkanComputeLayout::TextureResources});
-    if(!pipeline.valid())return false;
-    capturePipeline_=pipeline;lease_=std::move(lease);return true;
-#endif
+    return make(dev,lease,capturePipeline_,compute::macro_screen::capture,"MACRO exact raster tile capture");
 }
 bool GpuScreenEvaluator::initTileComposition(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
-#if defined(__EMSCRIPTEN__)
-    (void)dev;(void)lease;
-    return false; // No Metal/Vulkan compute backend in WebGL.
-#else
-    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy()||
-       !dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D))return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
-       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
-    if(compositePipeline_.valid())return true;
-    const auto backend=dev.info().backend;
-    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    const bool vk=backend==gfx::Backend::Vulkan;
-    const auto pipeline=dev.createCompute({vk?nullptr:kTileCompositeMetal,vk?kTileCompositeVulkan:nullptr,
-        "MACRO guarded native HDR tile composition",gfx::VulkanComputeLayout::TextureResources});
-    if(!pipeline.valid())return false;
-    compositePipeline_=pipeline;lease_=std::move(lease);return true;
-#endif
+    return dev.supportsStorageTexture(gfx::PixelFormat::RGBA16F,gfx::TextureDimension::Texture2D)&&
+        make(dev,lease,compositePipeline_,compute::macro_screen::compose,"MACRO guarded native HDR tile composition");
 }
 bool GpuScreenEvaluator::initTileFeather(gfx::Device& dev,RenderDeviceLifetime::Lease lease){
-#if defined(__EMSCRIPTEN__)
-    (void)dev;(void)lease;
-    return false; // No Metal/Vulkan compute backend in WebGL.
-#else
-    if(!lease.validFor(dev)||!dev.supportsCompute()||!dev.gpuHealthy())return false;
-    if((pipeline_.valid()||resolvePipeline_.valid()||capturePipeline_.valid()||compositePipeline_.valid()||featherPipeline_.valid())&&
-       (!lease_.validFor(dev)||lease_.generation()!=lease.generation()))return false;
-    if(featherPipeline_.valid())return true;
-    const auto backend=dev.info().backend;
-    if(backend!=gfx::Backend::Metal&&backend!=gfx::Backend::Vulkan)return false;
-    const bool vk=backend==gfx::Backend::Vulkan;
-    const auto pipeline=dev.createCompute({vk?nullptr:kTileFeatherMetal,vk?kTileFeatherVulkan:nullptr,
-        "MACRO local HDR feather",gfx::VulkanComputeLayout::TextureResources});
-    if(!pipeline.valid())return false;
-    featherPipeline_=pipeline;lease_=std::move(lease);return true;
-#endif
+    return make(dev,lease,featherPipeline_,compute::macro_screen::feather,"MACRO local HDR feather");
 }
 bool GpuScreenEvaluator::dispatch(gfx::Device& dev,const ScreenGrid& grid,const mat4& matrix,
         uint64_t first,uint32_t count,gfx::BufferHandle surfaces,gfx::BufferHandle points,
@@ -510,13 +312,13 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     GpuTileCaptureParams p;
     p.viewport[0]=grid.width;p.viewport[1]=grid.height;p.viewport[2]=tile.x;p.viewport[3]=tile.y;
     p.tile[0]=tile.width;p.tile[1]=tile.height;p.tile[2]=tile.samplesPerAxis;
-    const int sampledBase=dev.info().backend==gfx::Backend::Metal?4:0;
+    const int composed=dev.info().backend==gfx::Backend::Metal?1:0; // the storage image is texture 0 there
     if(feather){
         auto fp=p;fp.tile[3]=(target.rowZeroTop?1u:0u)|(target.featherPixels<<8u);
         --budget.remainingDispatches;budget.remainingSamples-=params.pixelCount;
         if(!dev.beginCompute(featherPipeline_))return false;
         struct EndFeather {gfx::Device& dev;~EndFeather(){dev.endCompute();}} end{dev};
-        dev.setComputeTexture(sampledBase,target.sceneColor);
+        dev.setComputeTexture(0,target.sceneColor);
         dev.setComputeBuffer(0,resolved.pixels);dev.setComputeBuffer(1,target.featheredPixels);
         dev.setComputeUniforms(&fp,sizeof fp);
         if(!dev.dispatchChecked(params.pixelCount)||!dev.gpuHealthy())return false;
@@ -527,8 +329,8 @@ bool GpuScreenEvaluator::dispatchTileComposition(gfx::Device& dev,const ScreenGr
     if(!dev.beginCompute(compositePipeline_))return false;
     struct End {gfx::Device& dev;~End(){dev.endCompute();}} end{dev};
     if(!dev.bindComputeStorageTexture(0,target.sceneColor))return false;
-    dev.setComputeTexture(sampledBase,target.nativeMetadata);
-    dev.setComputeTexture(sampledBase+1,target.sceneDepth);
+    dev.setComputeTexture(composed,target.nativeMetadata);
+    dev.setComputeTexture(composed+1,target.sceneDepth);
     dev.setComputeBuffer(0,resolved.captureSamples);
     dev.setComputeBuffer(1,feather?target.featheredPixels:resolved.pixels);
     dev.setComputeUniforms(&p,sizeof p);

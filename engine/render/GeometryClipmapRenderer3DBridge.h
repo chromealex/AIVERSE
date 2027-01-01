@@ -37,8 +37,7 @@ inline bool submitGeometryClipmapDiagnostic(Renderer3D& renderer,
     if(!owner||!owner->owns(view)||view->bakedMorph||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
-    for(uint32_t i=0;i<view->window.plan.count;++i)
-        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,morphCells,colour);
+    (void)makeGeometryClipmapLevelUniforms(view->window.plan,vp,origin,morphCells,colour);
     if(view->displacement&&!material)return false;
     if(bool(checkedReceiverPost)!=bool(checkedReceiverGeometryRevision))return false;
     if(checkedReceiverPost){
@@ -150,9 +149,7 @@ inline bool submitGeometryClipmapMaskedDiagnostic(Renderer3D& renderer,
     if(!owner||!mask||!owner->ownsMasked(view,*mask)||owner->colourFormat()!=mainPassFormat)
         return false;
     const auto vp=geometryClipmapMatrix(renderer.viewProj());
-    for(uint32_t i=0;i<view->window.plan.count;++i)
-        (void)makeGeometryClipmapDrawUniforms(view->window.plan,i,vp,origin,
-                                              mask->morphCells,colour,mask->tileSpanCm);
+    (void)makeGeometryClipmapLevelUniforms(view->window.plan,vp,origin,mask->morphCells,colour,mask->tileSpanCm);
     // Resolve every resource before registering draws and allowing the
     // caller to suppress fallback tiles. A rejected upload keeps fallback.
     if(!owner->prepareMasked(view,mask))return false;

@@ -3,8 +3,9 @@
 #include "engine/render/SunShadowDepthAtlas.h"
 #include "engine/render/VirtualShadowLocalRaster.h"
 #include "engine/render/VirtualShadowLocalFeedback.h"
-#include "engine/render/VirtualShadowLocalSamplingShaders.h"
-#include "engine/render/SunShadowSamplingShaders.h"
+#include "engine/render/VirtualShadowLocalSampling.h"
+#include "engine/render/SunShadowSampling.h"
+#include "engine/render/shaders/generated/page_probe.h"
 #if defined(NEMI_SUN_VSM_TEST_VULKAN)
 #include "engine/gfx/vulkan/Vulkan.h"
 #endif
@@ -79,48 +80,8 @@ struct Fixture {
         const uint16_t ids[]={0,1,2};
         indices=gpu.createBuffer({BufferType::Index,Usage::Immutable,sizeof(ids),ids});
         if(!indices.valid())return false;
-        const std::string probeFS=std::string(sun_vsm_sampling_shader::glslStruct)+R"(
-layout(std140) uniform U0 {SunVsmSampleU params;};
-uniform highp sampler2D tex0;
-uniform highp sampler2DArray tex1;
-in vec2 screen;
-layout(location=0) out vec4 result;
-)"+sun_vsm_sampling_shader::glslHelpers()+R"(
-void main(){
-    int i=int(floor(screen.x*8.0));
-    float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
-    float v=sunVsmVisibility(params,vec3(x,.3,.6),vec3(0,0,1),10.0,.001,tex0,tex1);
-    if(i>=4){
-        float t=params.windows[0].w;
-        vec2 q=i==4?vec2(1.2,126.5*t):i==5?vec2(1.2,127.0*t):
-               i==6?vec2(128.0*t,127.0*t):vec2(-.2,.3);
-        v=vsmFilterLevel(params,q,.4,vec2(0),0,tex0,tex1);
-    }
-    result=vec4(vec3(v>=0.0?v:.125),1.0);
-}
-)";
-        const std::string probeMSL=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+
-            sun_vsm_sampling_shader::metalStruct+sun_vsm_sampling_shader::metalHelpers()+R"(
-struct In{float2 p [[attribute(0)]];};
-struct Out{float4 pos [[position]];float2 screen;};
-vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.p,0,1);o.screen=v.p*.5+.5;return o;}
-fragment float4 fs_main(Out in [[stage_in]],constant SunVsmSampleU& params [[buffer(1)]],
-    depth2d<float> tex0 [[texture(0)]],texture2d_array<float,access::read> tex1 [[texture(1)]]){
-    int i=int(floor(in.screen.x*8.0));
-    float x=i==0?.2:i==1?1.2:i==2?.9375:2.5;
-    float v=sunVsmVisibility(params,float3(x,.3,.6),float3(0,0,1),10.0,.001,tex0,tex1);
-    if(i>=4){
-        float t=params.windows[0].w;
-        float2 q=i==4?float2(1.2,126.5*t):i==5?float2(1.2,127.0*t):
-                 i==6?float2(128.0*t,127.0*t):float2(-.2,.3);
-        v=vsmFilterLevel(params,q,.4,float2(0),0,tex0,tex1);
-    }
-    return float4(float3(v>=0.0?v:.125),1);
-}
-)";
-        ShaderDesc probe;probe.glslVertex=
-            "layout(location=0) in vec2 a_pos;out vec2 screen;void main(){screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
-        probe.glslFragment=probeFS.c_str();probe.msl=probeMSL.c_str();
+        ShaderDesc probe;probe.glslVertex=page_probe::sun::kVertex;
+        probe.glslFragment=page_probe::sun::kFragment;probe.msl=page_probe::sun::kMetal;
         probe.uniformSlots=1;probe.textureSlots=2;probe.requireLinkedProgram=true;probe.label="VSM virtual PCF probe";
         probeShader=gpu.createShader(probe);if(!probeShader.valid())return false;
         PipelineDesc pp;pp.shader=probeShader;pp.attrs[0]={0,VertexFormat::Float2,0};
@@ -306,40 +267,8 @@ vertex float4 vs_main(In v [[stage_in]],constant float4x4& vp [[buffer(1)]]) {
         pipe.colorWrite=false;pipe.cull=CullMode::None;
         localPipeline=gpu.createPipeline(pipe);NEMI_TEST_CHECK(localPipeline.valid());
         // Compile the actual shared receiver helper in the native backend.
-        const std::string probeFS=std::string(local_vsm_sampling_shader::glslStruct)+R"(
-layout(std140) uniform U0 {LocalVsmSampleU params;};
-uniform highp sampler2D tex0;
-uniform highp sampler2DArray tex1;
-in vec2 screen;
-layout(location=0) out vec4 result;
-)"+local_vsm_sampling_shader::glslHelpers()+R"(
-void main(){
-    int i=int(floor(screen.x*8.0))%4;
-    vec3 world=i==0?vec3(.0078125,.0078125,-1.0):
-        i==1?vec3(.0234375,.0234375,-3.0):
-        i==2?vec3(.6,.6,-3.0):vec3(0,0,1);
-    float v=localVsmVisibility(params,world,0.0,tex0,tex1);
-    result=vec4(vec3(v>=0.0?v:.125),1.0);
-}
-)";
-        const std::string probeMSL=std::string("#include <metal_stdlib>\nusing namespace metal;\n")+
-            local_vsm_sampling_shader::metalStruct+local_vsm_sampling_shader::metalHelpers()+R"(
-struct In{float2 p [[attribute(0)]];};
-struct Out{float4 pos [[position]];float2 screen;};
-vertex Out vs_main(In v [[stage_in]]){Out o;o.pos=float4(v.p,0,1);o.screen=v.p*.5+.5;return o;}
-fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[buffer(1)]],
-    depth2d<float> tex0 [[texture(0)]],texture2d_array<float,access::read> tex1 [[texture(1)]]){
-    int i=int(floor(in.screen.x*8.0))%4;
-    float3 world=i==0?float3(.0078125,.0078125,-1.0):
-        i==1?float3(.0234375,.0234375,-3.0):
-        i==2?float3(.6,.6,-3.0):float3(0,0,1);
-    float v=localVsmVisibility(params,world,0.0,tex0,tex1);
-    return float4(float3(v>=0.0?v:.125),1.0);
-}
-)";
-        ShaderDesc probe;probe.glslVertex=
-            "layout(location=0) in vec2 a_pos;out vec2 screen;void main(){screen=a_pos*.5+.5;gl_Position=vec4(a_pos,0,1);}";
-        probe.glslFragment=probeFS.c_str();probe.msl=probeMSL.c_str();
+        ShaderDesc probe;probe.glslVertex=page_probe::lamps::kVertex;
+        probe.glslFragment=page_probe::lamps::kFragment;probe.msl=page_probe::lamps::kMetal;
         probe.uniformSlots=1;probe.textureSlots=2;probe.requireLinkedProgram=true;probe.label="local VSM PCF probe";
         localProbeShader=gpu.createShader(probe);NEMI_TEST_CHECK(localProbeShader.valid());
         PipelineDesc pp;pp.shader=localProbeShader;pp.attrs[0]={0,VertexFormat::Float2,0};
@@ -568,7 +497,7 @@ fragment float4 fs_main(Out in [[stage_in]],constant LocalVsmSampleU& params [[b
 };
 }
 #if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-// nemi_client_runtime brings PlatformMac.mm, whose main() calls nemiMain: the test body becomes nemiMain.
+// nemi_client_runtime brings PlatformMac.cpp, whose main() calls nemiMain: the test body becomes nemiMain.
 #define main() nemiMain(int,char**)
 #endif
 int main() {

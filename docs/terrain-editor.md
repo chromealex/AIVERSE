@@ -72,7 +72,7 @@ The paused screenshot shows the new ground at once; Accept keeps it, Rollback re
 | Brush kernel (CPU reference) | `engine/world/TerrainBrush.h` |
 | GPU twin (Vulkan / GLES / Metal) | `engine/world/GpuTerrainBrush.h`; catalog `world.terrain_sculpt`, `world.terrain_splat` (Tolerance: one height step, one splat step) |
 | Scatter placement | `engine/world/TerrainScatter.h` (`world.terrain_scatter`, exempt: order-dependent, at most 1,024 candidates per dab) |
-| Editor ops | `apps/editor/core/TerrainDetailOps.cpp`, `apps/editor/core/TerrainScatterOps.cpp` |
+| Editor ops | `apps/editor/core/TerrainDetailOps.cpp`, `apps/editor/core/TerrainOps.cpp`, `apps/editor/fledge/terrain_ops.fdg` |
 | Studio brush | `apps/studio-native/StudioSession.cpp` (`strokeDabImpl`), `apps/studio-web/src/panels/SceneBrushBar.tsx` |
 | MARKUP / LivePatch | `engine/livepatch/TerrainPatch.h`, `apps/client/GameClientLivePatch.cpp` |
 | Tests | CTest `terrain_brush` (kernel bit-identical to the old editor code, scatter rules, patch payloads), `compute_gpu_vulkan` / `compute_gpu_gles` / `compute_gpu_metal` (twin parity) |

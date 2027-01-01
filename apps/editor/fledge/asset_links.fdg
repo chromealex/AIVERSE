@@ -1,0 +1,586 @@
+// What the files of a project name: the buffers and pictures of models, the paths in maps and rules. Where a link leads, whether it
+// still does when files move, and which files hang together. AssetLinks.h says more. Paths go from the folder of the project; those of
+// files that people add start with "content/".
+
+use game_data as data
+
+const MOST_NAME = 8192 // bytes of a link or of a place in a document
+const MOST_LINE = 1048576
+const MOST_LINKS = 32768
+const MOST_VALUES = 2000000
+const MOST_DEPTH = 128
+const ROOT = "content/"
+
+// ---- paths
+
+// Without its last part.
+fn folder_of(path: str) -> str {
+	var end = len(path)
+	while end>0&&path[end-1]!='/' { end-- }
+	return path[..end]
+}
+
+fn _parts(path: str) -> [str] {
+	return filter(split(path, "/"), x => x!=""&&x!=".")
+}
+
+// The file that `name` means in `folder`, or an empty text if that is no file below "content/".
+fn placed(folder, name: str) -> str {
+	if name==""||ends_with(name, "/")||name=="."||name==".."||ends_with(name, "/.")||ends_with(name, "/..") { return "" }
+	let out: [str] = []
+	for part in _parts(folder+name) {
+		if part==".."&&len(out)>0&&out[len(out)-1]!=".." { pop(out) } else { push(out, part) }
+	}
+	return len(out)>1&&out[0]=="content" ? join(out, "/") : ""
+}
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	if c>='a'&&c<='f' { return c-'a'+10 }
+	return c>='A'&&c<='F' ? c-'A'+10 : -1
+}
+
+fn _control(c: int) -> bool = c<32||c==127
+
+// A link of a glTF file: a path beside the file with %20 for a space. Not one of the net or of the whole disk.
+fn gltf_path(source, uri: str) -> str {
+	if uri==""||len(uri)>MOST_NAME||uri[0]=='/' { return "" }
+	var coded = false
+	for c in uri {
+		if c==':'||c=='?'||c=='#'||c=='\\'||_control(c) { return "" }
+		if c=='%' { coded = true }
+	}
+	if !coded { return placed(folder_of(source), uri) }
+	let out: [u8] = []
+	var i = 0
+	while i<len(uri) {
+		var c = int(uri[i])
+		if c=='%' {
+			if i+2>=len(uri) { return "" }
+			let high = _digit(int(uri[i+1]))
+			let low = _digit(int(uri[i+2]))
+			if high<0||low<0 { return "" }
+			c = high*16+low
+			i += 2
+			if c=='/'||c=='\\'||c==':'||c=='?'||c=='#'||c=='%'||_control(c) { return "" }
+		}
+		push(out, c)
+		i++
+	}
+	return placed(folder_of(source), str(out))
+}
+
+// OBJ files take each letter as it stands.
+fn obj_path(source, name: str) -> str {
+	if name==""||len(name)>MOST_NAME||name[0]=='/' { return "" }
+	for c in name {
+		if c==':'||c=='\\'||_control(c) { return "" }
+	}
+	return placed(folder_of(source), name)
+}
+
+fn _gap(c: int) -> bool = c==' '||c=='\t'||c=='\r'
+
+fn _trimmed(s: str, lines: bool) -> str {
+	var from = 0
+	var to = len(s)
+	while from<to&&(_gap(int(s[from]))||lines&&s[from]=='\n') { from++ }
+	while to>from&&(_gap(int(s[to-1]))||lines&&s[to-1]=='\n') { to-- }
+	return s[from..to]
+}
+
+// COLLADA: the readers take off "file://".
+fn dae_path(source, uri: str) -> str {
+	let name = _trimmed(uri, true)
+	if starts_with(name, "file:///") { return gltf_path(source, name[8..]) }
+	if starts_with(name, "file://") { return gltf_path(source, name[7..]) }
+	return gltf_path(source, name)
+}
+
+const GLTF = 0
+const OBJ = 1
+const DAE = 2
+const OTHER = 3 // no resource of a model
+
+fn led_to(kind: int, source, name: str) -> str {
+	return kind==OBJ ? obj_path(source, name) : kind==DAE ? dae_path(source, name) : gltf_path(source, name)
+}
+
+// The way from the folder of `owner` to `target`, or an empty text without one.
+fn _way(owner, target: str) -> str {
+	let from = _parts(folder_of(owner))
+	let to = _parts(target)
+	var same = 0
+	while same<len(from)&&same<len(to)&&from[same]==to[same] { same++ }
+	var up = 0
+	for i in same..len(from) { up += from[i]==".." ? -1 : 1 }
+	if up<0 { return "" }
+	let out: [str] = []
+	for _ in 0..up { push(out, "..") }
+	for i in same..len(to) { push(out, to[i]) }
+	return len(out)==0 ? "." : join(out, "/")
+}
+
+const _HEX = "0123456789ABCDEF"
+
+// The link with which a file at `owner` names `target`; an empty text if there is none.
+fn link_to(kind: int, owner, target: str) -> str {
+	let way = _way(owner, target)
+	if kind==OBJ { return obj_path(owner, way)==target ? way : "" }
+	let out: [u8] = []
+	for c in way {
+		if c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='-'||c=='_'||c=='.'||c=='~'||c=='/' {
+			push(out, int(c))
+		} else {
+			push(out, '%')
+			push(out, int(_HEX[int(c)>>4]))
+			push(out, int(_HEX[int(c)&15]))
+		}
+	}
+	let link = str(out)
+	return gltf_path(owner, link)==target ? link : ""
+}
+
+// ---- files that move
+
+struct Moves {
+	from, to: [str]
+	folder: [int] // 1: with all that is in it
+}
+
+// Is `path` the file `of`, or something in the folder `of`?
+fn is_in(path, of: str, folder: bool) -> bool {
+	return starts_with(path, of)&&(len(path)==len(of)||folder&&path[len(of)]=='/')
+}
+
+// Does something else move to `path`?
+fn is_taken(path: str, m: Moves) -> bool {
+	for k in 0..len(m.to) {
+		if is_in(path, m.to[k], m.folder[k]!=0) { return true }
+	}
+	return false
+}
+
+fn moved(path: str, m: Moves) -> str {
+	for i in 0..len(m.from) {
+		if is_in(path, m.from[i], m.folder[i]!=0) { return m.to[i]+path[len(m.from[i])..] }
+	}
+	return path
+}
+
+// Links of files: `link` is what stands in `document` for `path`. Four texts each of them would be slow to look at; so rows.
+struct Links {
+	kind: [int]
+	document, path, link: [str]
+}
+
+// Does link i still lead to its file after the moves, without a change of its document? A file must not take the place of one that a
+// link misses.
+fn stays(all: Links, i: int, m: Moves) -> bool {
+	let owner = moved(all.document[i], m)
+	let target = moved(all.path[i], m)
+	if target==all.path[i] {
+		if is_taken(target, m) { return false }
+		if owner==all.document[i] { return true }
+	}
+	return all.link[i]!=""&&led_to(all.kind[i], owner, all.link[i])==target
+}
+
+fn all_stay(all: Links, m: Moves) -> [int] {
+	return map(range(0, len(all.path)), i => stays(all, i, m) ? 1 : 0)
+}
+
+const TARGET_MOVES = 1
+const STAYS = 2 // after all the moves
+const TOUCHED = 4 // the document or the file of the link moves
+
+// The links that move k of `m` can break: k, the link and the bits above for each. `usual`: the moves whose place is free. `alone`: only
+// one file or folder moves; then links that lead to the same file afterwards are left out.
+fn broken(all: Links, m, usual: Moves, free: [int], alone: bool) -> [int] {
+	let out: [int] = []
+	for k in 0..len(m.from) {
+		if m.from[k]==m.to[k] { continue }
+		let folder = m.folder[k]!=0
+		let one = Moves { from: [m.from[k]], to: [m.to[k]], folder: [m.folder[k]] }
+		for i in 0..len(all.path) {
+			let resource = all.kind[i]!=OTHER
+			let target = is_in(all.path[i], m.from[k], folder)
+			if !target&&!(resource&&(is_in(all.document[i], m.from[k], folder)||is_in(all.path[i], m.to[k], folder))) { continue }
+			if resource&&alone&&free[k]!=0&&stays(all, i, one) { continue }
+			var bits = target ? TARGET_MOVES : 0
+			if resource {
+				if stays(all, i, usual) { bits |= STAYS }
+				if moved(all.document[i], usual)!=all.document[i]||moved(all.path[i], usual)!=all.path[i] { bits |= TOUCHED }
+			}
+			push(out, k)
+			push(out, i)
+			push(out, bits)
+		}
+	}
+	return out
+}
+
+// ---- links in files
+
+// A document as rows, see game_data.fdg.
+struct Doc {
+	s, plain: [u8]
+	rows: [data.TextSpot]
+}
+
+// `label` goes before an error.
+fn read(label: str, s: [u8]) -> Doc! {
+	let rows = array(data.most_rows(len(s)), data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	let plain: [u8] = array(len(s), 0)
+	let wrong = data.scan(s, rows, plain)
+	if wrong!="" { fail(label+wrong) }
+	return Doc { s, plain, rows }
+}
+
+fn text_at(d: Doc, at: int) -> str {
+	let x = d.rows[at]
+	return str((x.count>0 ? d.plain : d.s)[x.from..x.to])
+}
+
+// The row after the value at `at`.
+fn after(d: Doc, at: int) -> int {
+	var i = at
+	var left = 1
+	while left>0 {
+		let x = d.rows[i]
+		i++
+		left += (x.kind==data.LIST||x.kind==data.OBJECT ? x.count : x.kind==data.NAME ? 1 : 0)-1
+	}
+	return i
+}
+
+// The row of a member of the object at `at`, or -1.
+fn member(d: Doc, at: int, name: str) -> int {
+	if d.rows[at].kind!=data.OBJECT { return -1 }
+	var i = at+1
+	for _ in 0..d.rows[at].count {
+		if text_at(d, i)==name { return i+1 }
+		i = after(d, i+1)
+	}
+	return -1
+}
+
+// The buffers and pictures that a glTF document names: the place in it, the link and the file for each. The first text is the number of
+// those that are inside of the model.
+fn of_gltf(source, label: str, s: [u8]) -> [str]! {
+	let d = read(label, s)?
+	if d.rows[0].kind!=data.OBJECT { fail("Invalid glTF dependency document") }
+	let out = [""]
+	var inside = 0
+	for group in ["buffers", "images"] {
+		let at = member(d, 0, group)
+		if at<0 { continue }
+		if d.rows[at].kind!=data.LIST { fail("Invalid glTF resource array") }
+		var item = at+1
+		for n in 0..d.rows[at].count {
+			let uri = member(d, item, "uri")
+			item = after(d, item)
+			if uri<0 {
+				inside++
+				continue
+			}
+			if d.rows[uri].kind!=data.TEXT { fail("Invalid glTF resource URI") }
+			let link = text_at(d, uri)
+			push(out, $"/{group}/{n}/uri")
+			push(out, link)
+			push(out, gltf_path(source, link))
+		}
+	}
+	out[0] = str(inside)
+	return out
+}
+
+fn _is_picture(key: str) -> bool {
+	return match key {
+		"map_Kd"|"map_Bump"|"map_bump"|"bump"|"norm"|"map_Ke" => true
+		_ => false
+	}
+}
+
+// The material files that an OBJ file names, or the pictures of the materials of an MTL file: the line, the word before the link, the
+// link. Unlike `wavefront` of resource_repair.fdg it also gives links without a name, which say that a file is not complete.
+fn of_wavefront(s: str, obj: bool) -> [str]! {
+	let out: [str] = []
+	var material = false
+	var line = 0
+	var start = 0
+	while start<len(s) {
+		line++
+		var end = start
+		while end<len(s)&&s[end]!='\n' { end++ }
+		if end-start>MOST_LINE { fail("Wavefront dependency line budget exceeded") }
+		var from = start
+		start = end+1
+		while from<end&&_gap(int(s[from])) { from++ }
+		// Most lines are numbers: only words that can matter are taken out of the text.
+		if from==end||(obj ? s[from]!='m' : s[from]!='m'&&s[from]!='b'&&s[from]!='n')&&s[from]!=11&&s[from]!=12 { continue }
+		while from<end&&(_gap(int(s[from]))||s[from]==11||s[from]==12) { from++ }
+		var stop = from
+		while stop<end&&!_gap(int(s[stop]))&&s[stop]!=11&&s[stop]!=12 { stop++ }
+		let key = s[from..stop]
+		if !obj&&key=="newmtl" { material = true }
+		if !(obj ? key=="mtllib" : material&&_is_picture(key)) { continue }
+		var link = _trimmed(s[stop..end], false)
+		if !obj {
+			// Options may stand before the path.
+			var i = len(link)
+			while i>0&&link[i-1]!=' '&&link[i-1]!='\t' { i-- }
+			link = link[i..]
+		}
+		push(out, str(line))
+		push(out, key)
+		push(out, link)
+	}
+	return out
+}
+
+// ---- maps and rules
+
+// Joined documents: `s` up to ends[0] is the first one. `labels` go before the error of a document that cannot be read.
+struct Texts {
+	s: [u8]
+	ends: [int]
+	labels: [str]
+}
+
+fn _document(t: Texts, i: int) -> Doc! {
+	return read(t.labels[i]=="" ? "" : t.labels[i]+": ", t.s[(i>0 ? t.ends[i-1] : 0)..t.ends[i]])
+}
+
+// One of `paths` that a document names, with or without "content/", or for folders something in them: its number and that of the
+// document; none if there is no such.
+fn named(t: Texts, paths: [str], folder: [int]) -> [int]! {
+	for i in 0..len(t.ends) {
+		let d = _document(t, i)?
+		let texts = map(filter(range(0, after(d, 0)), k => d.rows[k].kind==data.TEXT&&d.rows[k].to>d.rows[k].from), k => text_at(d, k))
+		for p in 0..len(paths) {
+			for x in texts {
+				if is_in(x, paths[p], folder[p]!=0)||starts_with(x, ROOT)&&is_in(x[len(ROOT)..], paths[p], folder[p]!=0) { return [p, i] }
+			}
+		}
+	}
+	return []
+}
+
+// Where documents may name a file: the number of the document, the place in it as a JSON pointer, the path. A text is taken if it starts
+// with "content/" or if it is one of `files` without that.
+fn candidates(t: Texts, files: [str], room: int) -> [str]! {
+	let known: {str: bool} = {}
+	var longest = 0
+	for x in files {
+		known[x] = true
+		longest = max(longest, len(x)-len(ROOT))
+	}
+	let out: [str] = []
+	var seen = 0
+	for i in 0..len(t.ends) {
+		let d = _document(t, i)?
+		let at = _Walk { d, doc: i, known, longest, room: room*3, out, names: [], size: 0, at: 0, seen }
+		_visit(at)?
+		seen = at.seen
+	}
+	return out
+}
+
+// `names`: the way to the value, `size`: the length of its pointer.
+struct _Walk {
+	d: Doc
+	doc: int
+	known: {str: bool}
+	longest, room: int
+	out: [str]
+	names: [str]
+	size, at, seen: int
+}
+
+fn _visit(w: _Walk) -> ! {
+	w.seen++
+	if len(w.names)>MOST_DEPTH||w.seen>MOST_VALUES||w.size>MOST_NAME { fail("Map reference traversal budget exceeded") }
+	let x = w.d.rows[w.at]
+	if x.kind==data.TEXT {
+		let size = x.to-x.from
+		if size>w.longest&&!in_content(w.d, w.at) {
+			w.at++
+			return
+		}
+		let raw = text_at(w.d, w.at)
+		w.at++
+		let own = starts_with(raw, ROOT)
+		let path = own ? raw : ROOT+raw
+		if own&&len(raw)>len(ROOT)||has(w.known, path) {
+			if len(w.out)>=w.room||len(path)>MOST_NAME { fail("Asset reference result budget exceeded") }
+			push(w.out, str(w.doc))
+			push(w.out, len(w.names)==0 ? "/" : "/"+join(w.names, "/"))
+			push(w.out, path)
+		}
+		return
+	}
+	w.at++
+	if x.kind!=data.LIST&&x.kind!=data.OBJECT { return }
+	let size = w.size
+	for i in 0..x.count {
+		var name = ""
+		if x.kind==data.OBJECT {
+			name = text_at(w.d, w.at)
+			w.at++
+			if contains(name, "~")||contains(name, "/") { name = replace(replace(name, "~", "~0"), "/", "~1") }
+		} else {
+			name = str(i)
+		}
+		push(w.names, name)
+		w.size = size+1+len(name)
+		_visit(w)?
+		pop(w.names)
+	}
+	w.size = size
+}
+
+fn in_content(d: Doc, at: int) -> bool {
+	let x = d.rows[at]
+	if x.to-x.from<len(ROOT) { return false }
+	let s = x.count>0 ? d.plain : d.s
+	for i in 0..len(ROOT) {
+		if s[x.from+i]!=ROOT[i] { return false }
+	}
+	return true
+}
+
+// ---- which files hang together
+
+// The files of links by numbers.
+struct Graph {
+	ids: {str: int}
+	names: [str]
+	document, path: [int]
+}
+
+fn graph(document, path: [str]) -> Graph {
+	let g = Graph { ids: {}, names: [], document: array(len(path), -1), path: array(len(path), -1) }
+	for i in 0..len(path) {
+		// Links of one document mostly follow each other.
+		g.document[i] = i>0&&document[i]==document[i-1] ? g.document[i-1] : _id(g.ids, g.names, document[i])
+		g.path[i] = _id(g.ids, g.names, path[i])
+	}
+	return g
+}
+
+// The links that lead on from a file or a folder, over at most `most` files: the link, how far it is, and 1 if it closes a circle.
+// `back`: against the links. Only files below "content/" lead on.
+fn reached(g: Graph, start: str, folder, back: bool, most: int) -> [int] {
+	let ids = g.ids
+	let names = g.names
+	let source = back ? g.path : g.document
+	let target = back ? g.document : g.path
+	let next: [[int]] = map(names, _ => [])
+	for i in 0..len(source) {
+		if starts_with(names[source[i]], ROOT) { push(next[source[i]], i) }
+	}
+	let far = map(names, _ => -1)
+	let queue: [int] = []
+	if folder {
+		let first = map(filter(range(0, len(names)), id => len(next[id])>0&&is_in(names[id], start, true)), id => names[id])
+		sort(first)
+		for name in first {
+			far[ids[name]] = 0
+			push(queue, ids[name])
+		}
+	} else if has(ids, start) {
+		far[ids[start]] = 0
+		push(queue, ids[start])
+	}
+	let out: [int] = []
+	let row = map(source, _ => -1)
+	var q = 0
+	while q<len(queue) {
+		let at = queue[q]
+		q++
+		if far[at]>=most { continue }
+		for i in next[at] {
+			row[i] = len(out)
+			push(out, i)
+			push(out, far[at]+1)
+			push(out, 0)
+			let to = target[i]
+			if far[to]<0&&starts_with(names[to], ROOT) {
+				far[to] = far[at]+1
+				push(queue, to)
+			}
+		}
+	}
+	// A link to a file that is still open closes a circle.
+	let state = map(names, _ => 0) // 1: open, 2: done
+	let step = map(names, _ => 0)
+	for first in queue {
+		if state[first]!=0 { continue }
+		let open = [first]
+		state[first] = 1
+		while len(open)>0 {
+			let at = open[len(open)-1]
+			if step[at]>=len(next[at]) {
+				state[at] = 2
+				pop(open)
+				continue
+			}
+			let i = next[at][step[at]]
+			step[at]++
+			let to = target[i]
+			if row[i]<0||!starts_with(names[to], ROOT) { continue }
+			if state[to]==1 {
+				out[row[i]+2] = 1
+			} else if state[to]==0 {
+				state[to] = 1
+				push(open, to)
+			}
+		}
+	}
+	return out
+}
+
+fn _id(ids: {str: int}, names: [str], name: str) -> int {
+	let old = get(ids, name, -1)
+	if old>=0 { return old }
+	ids[name] = len(names)
+	push(names, name)
+	return len(names)-1
+}
+
+test "paths" {
+	assert gltf_path("content/a/m.gltf", "../b/My%20tex.png")=="content/b/My tex.png"
+	assert gltf_path("content/a/m.gltf", "../../x.png")==""
+	assert gltf_path("content/a/m.gltf", "http://x/y.png")==""
+	assert gltf_path("content/a/m.gltf", "a%2fb.png")==""
+	assert obj_path("content/a/m.obj", "t%20x.png")=="content/a/t%20x.png"
+	assert dae_path("content/a/m.dae", " file://t.png\n")=="content/a/t.png"
+	assert link_to(GLTF, "content/a/m.gltf", "content/b/My tex.png")=="../b/My%20tex.png"
+	assert link_to(OBJ, "content/m.obj", "content/a b.png")=="a b.png"
+}
+
+test "links after a move" {
+	let all = Links { kind: [GLTF], document: ["content/a/m.gltf"], path: ["content/a/t.png"], link: ["t.png"] }
+	assert stays(all, 0, Moves { from: ["content/a"], to: ["content/b"], folder: [1] })
+	assert !stays(all, 0, Moves { from: ["content/a/t.png"], to: ["content/b/t.png"], folder: [0] })
+	assert !stays(all, 0, Moves { from: ["content/x.png"], to: ["content/a/t.png"], folder: [0] })
+}
+
+fn _bytes(s: str) -> [u8] = map(range(0, len(s)), i => int(s[i]))
+
+test "links in documents" {
+	let s = "{\"a/b\":[\"content/x.png\",\"y.png\",\"z.png\"]}"
+	let t = Texts { s: _bytes(s), ends: [len(s)], labels: [""] }
+	assert join(candidates(t, ["content/y.png"], 9)??[], " ")=="0 /a~1b/0 content/x.png 0 /a~1b/1 content/y.png"
+	assert len(named(t, ["x.png"], [0])??[])==2
+	assert len(named(t, ["x"], [1])??[])==0
+	let doc = "{\"images\":[{\"uri\":\"t.png\"},{}]}"
+	assert join(of_gltf("content/m.gltf", "", _bytes(doc))??[], " ")=="1 /images/0/uri t.png content/t.png"
+	assert join(of_wavefront("v 1 2\n mtllib a b.mtl\r\n", true)??[], "|")=="2|mtllib|a b.mtl"
+}
+
+test "a circle of files" {
+	let found = reached(graph(["content/a", "content/b"], ["content/b", "content/a"]), "content/a", false, false, 4)
+	assert join(map(found, x => str(x)), " ")=="0 1 0 1 2 1"
+}

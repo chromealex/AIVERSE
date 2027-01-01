@@ -60,7 +60,6 @@ kernel void materialQuery(const device RtMaterial* materials [[buffer(0)]],const
 }
 #endif
 
-struct alignas(16) HybridMaterialQueryParams{float glass[4],ao[4];uint32_t counts[4];};
 inline gfx::ComputeHandle createHybridMaterialQuery(gfx::Device& dev,uint32_t capacity){
 #if defined(__EMSCRIPTEN__)
  (void)dev;(void)capacity;return {};
@@ -71,16 +70,7 @@ inline gfx::ComputeHandle createHybridMaterialQuery(gfx::Device& dev,uint32_t ca
  gfx::ComputeDesc d{};d.glsl=g.c_str();d.msl=m.c_str();d.label="Hybrid material query";d.vulkanLayout=gfx::VulkanComputeLayout::TextureResourcesRayQuery;d.textureTableCapacity=capacity;d.localSizeX=64;d.localSizeY=1;return dev.createCompute(d);
 #endif
 }
-inline bool dispatchHybridMaterialQuery(gfx::Device& dev,gfx::ComputeHandle p,const RtFrameResources& scene,HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint64_t budget){
- if(!p.valid()||!scene.available||!scene.tlas.valid()||!scene.textures.valid()||!scene.materials.valid()||!scene.instances.valid()||!scene.instanceRecords||!scene.materialRecords||scene.instanceRecords>16777216u||scene.materialRecords>16777216u||!count||count>budget||!rays.handle.valid()||!hits.handle.valid()||rays.handle.id==hits.handle.id||count>rays.bytes/32||count>hits.bytes/32||hits.handle.id==scene.materials.id||hits.handle.id==scene.instances.id)return false;
- bool metal=dev.info().backend==gfx::Backend::Metal;
- if(!dev.gpuHealthy()||!dev.info().rayTracing||(!metal&&dev.info().backend!=gfx::Backend::Vulkan)||!dev.beginCompute(p))return false;
- struct End{gfx::Device& d;~End(){d.endCompute();}} end{dev};
- dev.setComputeBuffer(0,scene.materials);dev.setComputeBuffer(1,scene.instances);dev.setComputeBuffer(2,rays.handle);dev.setComputeBuffer(3,hits.handle);
- HybridMaterialQueryParams u{};u.glass[3]=float(scene.instanceRecords);u.ao[3]=float(scene.materialRecords);u.counts[0]=count;u.counts[1]=5;
- dev.setComputeUniforms(&u,sizeof u);
- return dev.bindComputeTextureTable(scene.textures)&&dev.bindComputeAccel(metal?1:0,scene.tlas)&&dev.useComputeBuffers(scene.geometry.data(),uint32_t(scene.geometry.size()))&&dev.dispatchChecked(count);
-}
+bool dispatchHybridMaterialQuery(gfx::Device& dev,gfx::ComputeHandle p,const RtFrameResources& scene,HybridLightingBuffer rays,HybridLightingBuffer hits,uint32_t count,uint64_t budget);   // engine/fledge/mixed_rays.fdg
 // Opaque + cutout mask only. Caller certifies all table records and texture
 // indices, residency, coverage and snapshot; skipped invalid records are
 // not certified misses. Transmission is excluded. No native frame hook.

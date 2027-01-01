@@ -1,0 +1,429 @@
+// Houses and bridges for the open game as models, and a try of their doors, gates, windows and roofs: what is asked, what goes to the
+// builders of the engine and what the answer says (docs/building-functional-recipes.md). The host builds and writes the files, see
+// apps/editor/core/BuildingBridgeOps.cpp and BuildingModuleOps.cpp.
+use game_data as data
+use json_part as part
+use ops
+use sound_ops as sound
+
+const _STYLES = "engine/assets/building-styles"
+const _RECIPES = "engine/assets/building-recipes"
+const _SCHEMES = "beam continuous-beam cantilever frame frame-suspended arch-under arch-through truss-deck truss-through "+
+	"cable-stayed suspension combined movable-bascule movable-lift movable-swing pontoon"
+
+fn _is_id(name: str) -> bool = sound.is_name(name)&&!contains(name, ".")
+
+fn _names(a: ops.Ask, folder: str) -> [str] {
+	var out: [str] = []
+	for x in data.member(a.around, "names:"+folder).items {
+		if ends_with(x.text, ".json") { push(out, x.text) }
+	}
+	return out
+}
+
+fn _style(a: ops.Ask, id: str) -> str! {
+	if !_is_id(id) { fail($"invalid style id: '{id}'") }
+	let all = _names(a, _STYLES)
+	if len(all)==0 { fail(_STYLES+" not found") }
+	if !contains(all, id+".json") { fail($"unknown building style: '{id}'") }
+	return id
+}
+
+// ---- what there is
+
+fn _styles(a: ops.Ask) -> data.Node! {
+	let files = _names(a, _STYLES)
+	if len(files)==0 { fail(_STYLES+" not found") }
+	if let texts = ops.answer(a) {
+		let styles = data.new_list()
+		for i in 0..len(files) {
+			let id = files[i][..len(files[i])-5]
+			if let doc = data.parse(texts.items[i].text) {
+				let one = data.new_object()
+				data.put(one, "id", data.text_of(data.text_in(doc, "id", id)))
+				data.put(one, "name", data.text_of(data.text_in(doc, "name", id)))
+				let roles = data.member(doc, "structures")
+				data.put(one, "structures", ops.words(roles.names))
+				let frame = data.member(doc, "engineering")
+				if frame.kind==data.OBJECT { data.put(one, "structuralSystem", data.text_of(data.text_in(frame, "system", "none"))) }
+				push(styles.items, one)
+			}
+		}
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "styles", styles)
+		data.put(out, "recipes", ops.words(_names(a, _RECIPES)))
+		data.put(out, "bridgeSchemes", ops.words(split(_SCHEMES, " ")))
+		data.put(out, "bridgeMaterials", ops.words(["steel", "rc-prestressed", "rc-precast", "stone", "timber"]))
+		return ops.result(out)
+	}
+	return ops.hand_over("ask", "texts", ops.words(map(files, x => "engine:"+_STYLES+"/"+x)))
+}
+
+// ---- what is asked
+
+fn _finite(a: ops.Ask, key: str) -> data.Node! {
+	let x = data.member(a.params, key)
+	if x.kind!=data.NUMBER { fail(key+" must be a finite number") }
+	return x
+}
+
+// Puts in what houses and bridges have in common; the name and the style come before.
+fn _common(a: ops.Ask, with: data.Node) -> ! {
+	let detail = ops.text_param(a, "detail", "standard")
+	let of = find(["", "standard", "lod0", "lod", "strata", "lod1", "lod2", "lod3"], detail)
+	if of<0 { fail("detail must be 'standard', 'lod', 'strata', 'lod1', 'lod2' or 'lod3'") }
+	data.put(with, "detail", data.number_of(max(0, of-3)))
+	data.put(with, "lods", ops.truth(detail=="lod"))
+	data.put(with, "seed", ops.whole_node(max(ops.whole_param(a, "seed", 42), 0)))
+	data.put(with, "targetTriangles", ops.whole_node(min(max(ops.whole_param(a, "targetTriangles", 0), 0), 2000000)))
+}
+
+fn _turned(a: ops.Ask, with: data.Node) -> ! {
+	let yaw = ops.whole_param(a, "yaw", 0)
+	if yaw<0||yaw>3 { fail("yaw must be an integer in 0..3") }
+	data.put(with, "yaw", ops.whole_node(yaw))
+}
+
+fn _started(a: ops.Ask) -> data.Node! {
+	ops.project(a, "no game is open: call open_game first")?
+	let name = ops.text_param(a, "name", "")
+	if !_is_id(name) { fail("name must be 1..64 chars [A-Za-z0-9_-]") }
+	let with = data.new_object()
+	data.put(with, "name", data.text_of(name))
+	return with
+}
+
+fn _pass(a: ops.Ask, with: data.Node, keys: [str]) {
+	for key in keys { if ops.has_param(a, key) { data.put(with, key, data.member(a.params, key)) } }
+}
+
+// ---- what was built
+
+fn _put_short(to: data.Node, from: data.Node, keys: [str], places: int) {
+	for key in keys { data.put(to, key, sound.short(data.member(from, key), places)) }
+}
+
+fn _spot(at: data.Node, places: int) -> data.Node {
+	let out = data.new_list()
+	for x in at.items { push(out.items, sound.short(x, places)) }
+	return out
+}
+
+fn _levels(made: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in data.member(made, "visualLods").items {
+		let one = data.new_object()
+		data.put(one, "detailLevel", data.member(x, "detailLevel"))
+		_put_short(one, x, ["maxPixels"], 1)
+		data.put(one, "triangles", data.member(x, "triangles"))
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _put_file(out, made: data.Node, path: str) {
+	data.put(out, "path", data.member(made, "path"))
+	data.put(out, "relativePath", data.text_of(path))
+	data.put(out, "bytes", data.member(made, "bytes"))
+}
+
+fn _millimetres(x: data.Node) -> data.Node = sound.digits(part.short(f32(sound.number(x))*1000.0, 1))
+
+fn _stairs(all: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in all.items {
+		let one = data.new_object()
+		for key in ["kind", "material", "floor"] { data.put(one, key, data.member(x, key)) }
+		data.put(one, "riserMm", _millimetres(data.member(x, "riser")))
+		data.put(one, "treadMm", _millimetres(data.member(x, "tread")))
+		data.put(one, "blondelMm", _millimetres(data.member(x, "blondel")))
+		data.put(one, "totalSteps", data.member(x, "totalSteps"))
+		_put_short(one, x, ["landingDepthM"], 2)
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _ways_in(all: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in all.items {
+		let one = data.new_object()
+		for key in ["id", "kind", "side", "floorFrom", "floorTo", "safetyCage"] { data.put(one, key, data.member(x, key)) }
+		for key in ["entry", "exit"] { data.put(one, key, _spot(data.member(x, key), 3)) }
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _house(a: ops.Ask) -> data.Node! {
+	let with = _started(a)?
+	let name = ops.text_param(a, "name", "")
+	let style = _style(a, ops.text_param(a, "style", ""))?
+	let path = "content/GeneratedBuildings/"+name+".glb"
+	let by_recipe = ops.text_param(a, "mode", "")=="recipe"||ops.has_param(a, "recipe")||ops.has_param(a, "recipeFile")
+	let kind = ops.text_param(a, "structure", "residence")
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "style", data.text_of(style))
+		data.put(out, "mode", data.text_of(by_recipe ? "recipe" : "preset"))
+		if by_recipe { data.put(out, "recipePath", data.text_of(path+".recipe.json")) } else { data.put(out, "structure", data.text_of(kind)) }
+		data.put(out, "triangles", data.member(made, "triangles"))
+		data.put(out, "visualLods", _levels(made))
+		data.put(out, "boundsMin", _spot(data.member(made, "boundsMin"), 3))
+		data.put(out, "boundsMax", _spot(data.member(made, "boundsMax"), 3))
+		if by_recipe {
+			data.put(out, "stairs", _stairs(data.member(made, "stairs")))
+			data.put(out, "exteriorAccess", _ways_in(data.member(made, "exteriorAccess")))
+		}
+		_put_file(out, made, path)
+		return ops.result(out)
+	}
+	data.put(with, "style", data.text_of(style))
+	_turned(a, with)?
+	if ops.has_param(a, "footingDepth") {
+		let deep = _finite(a, "footingDepth")?
+		if f64(deep.text)<0.0||f64(deep.text)>8.0 { fail("footingDepth must be in 0..8") }
+		data.put(with, "footingDepth", deep)
+	}
+	_common(a, with)?
+	_pass(a, with, ["width", "height", "depth", "facadeSign"])
+	if !by_recipe {
+		let light = find(["", "day", "evening-zones", "evening", "all", "all-lit"], ops.text_param(a, "windowLighting", "day"))
+		if light<0 { fail("windowLighting must be 'day', 'evening-zones' or 'all'") }
+		data.put(with, "windowLighting", data.number_of(light/2))
+		data.put(with, "structure", data.text_of(kind))
+		return ops.hand_over("ask", "building.house", with)
+	}
+	if !ops.has_param(a, "seed") { data.put(with, "seed", data.nothing()) }
+	_pass(a, with, ["pgsExterior", "recipe"])
+	if !ops.has_param(a, "recipe") {
+		if !ops.has_param(a, "recipeFile") { fail("recipe mode requires 'recipe' object or 'recipeFile'") }
+		let file = ops.text_param(a, "recipeFile", "")
+		if contains(file, "..")||contains(file, "/")||contains(file, "\\") {
+			fail("recipeFile must be a filename from engine/assets/building-recipes")
+		}
+		if !contains(_names(a, _RECIPES), file) { fail("built-in recipe not found: "+file) }
+		data.put(with, "recipeFile", data.text_of(file))
+	}
+	return ops.hand_over("ask", "building.rooms", with)
+}
+
+// ---- bridges
+
+// The style that suits a bridge.
+fn _bridge_style(scheme, material: str) -> str {
+	if contains(["stone", "masonry", "stone-masonry", "timber", "wood"], material) { return "medieval-fantasy" }
+	return scheme=="cable-stayed"||scheme=="combined" ? "modern" : "industrial-steel"
+}
+
+fn _parts(all: data.Node, numbers, others: [str]) -> data.Node {
+	let out = data.new_list()
+	for x in all.items {
+		let one = data.new_object()
+		_put_short(one, x, numbers, 2)
+		for key in others { data.put(one, key, data.member(x, key)) }
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _bridge(a: ops.Ask) -> data.Node! {
+	let with = _started(a)?
+	let scheme = ops.text_param(a, "scheme", "")
+	if !contains(split(_SCHEMES, " "), scheme) { fail($"Unknown bridge scheme: '{scheme}'") }
+	let material = ops.text_param(a, "material", "steel")
+	let style = ops.text_param(a, "style", _bridge_style(scheme, material))
+	if let made = ops.answer(a) {
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "scheme", data.text_of(scheme))
+		data.put(out, "material", data.member(made, "material"))
+		data.put(out, "style", data.text_of(style))
+		_put_file(out, made, "content/GeneratedBridges/"+ops.text_param(a, "name", "")+".glb")
+		data.put(out, "triangles", data.member(made, "triangles"))
+		data.put(out, "visualLods", _levels(made))
+		_put_short(out, made, ["mainSpan", "girderDepth", "deckTopY", "clearNavigationHeight"], 2)
+		data.put(out, "trafficPassable", data.member(made, "trafficPassable"))
+		data.put(out, "piers", _parts(data.member(made, "piers"), ["x", "z", "bottomY", "topY", "width"], ["inWater", "hasCutwater"]))
+		data.put(out, "pontoons", _parts(data.member(made, "pontoons"), ["x", "y", "z", "length", "width", "draft"], []))
+		let gates = data.new_list()
+		for x in data.member(made, "gates").items { push(gates.items, _spot(x, 3)) }
+		data.put(out, "gates", gates)
+		return ops.result(out)
+	}
+	data.put(with, "scheme", data.text_of(scheme))
+	data.put(with, "material", data.text_of(material))
+	for key in ["length", "height", "width"] { if ops.has_param(a, key) { data.put(with, key, _finite(a, key)?) } }
+	if ops.has_param(a, "spans") {
+		let spans = ops.whole_param(a, "spans", -1)
+		if spans<0||spans>12 { fail("spans must be an integer in 0..12") }
+		data.put(with, "spans", ops.whole_node(spans))
+	}
+	for key in ["waterLevel", "footingDepth", "openFraction"] { if ops.has_param(a, key) { data.put(with, key, _finite(a, key)?) } }
+	_pass(a, with, ["sidewalks", "streetLamps"])
+	_common(a, with)?
+	_turned(a, with)?
+	data.put(with, "style", data.text_of(_style(a, style)?))
+	return ops.hand_over("ask", "building.bridge", with)
+}
+
+// ---- moving parts
+
+fn _modules(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return ops.result(made) }
+	let style = ops.text_param(a, "style", "")
+	if !_is_id(style) { fail("invalid style id") }
+	if !contains(_names(a, _STYLES), style+".json") { fail("unknown building style: "+style) }
+	let with = data.new_object()
+	data.put(with, "style", data.text_of(style))
+	if ops.has_param(a, "recipe") {
+		data.put(with, "recipe", data.member(a.params, "recipe"))
+	} else {
+		let recipe = ops.text_param(a, "recipeFile", "functional-modules")
+		if !_is_id(recipe) { fail("invalid recipe file name") }
+		if !contains(_names(a, _RECIPES), recipe+".json") { fail("unknown building recipe: "+recipe) }
+		data.put(with, "recipeFile", data.text_of(recipe+".json"))
+	}
+	data.put(with, "ticks", ops.whole_node(ops.whole_param(a, "ticks", 80)))
+	data.put(with, "tickRate", ops.whole_node(ops.whole_param(a, "tickRate", 20)))
+	data.put(with, "defaultSpeed", ops.whole_node(ops.whole_param(a, "defaultSpeed", 100)))
+	data.put(with, "sampleEvery", ops.whole_node(ops.whole_param(a, "sampleEvery", 1)))
+	data.put(with, "verifyReplay", ops.truth(!ops.has_param(a, "verifyReplay")||ops.flag_param(a, "verifyReplay")))
+	let steps = data.new_list()
+	for x in data.member(a.params, "script").items {
+		let one = data.new_object()
+		data.put(one, "tick", ops.whole_node(ops.whole_of(data.member(x, "tick"), 0)))
+		data.put(one, "socket", data.text_of(data.text_in(x, "socket", "")))
+		let action = data.text_in(x, "action", "toggle")
+		if !contains(["open", "close", "toggle"], action) { fail("script action must be open, close or toggle") }
+		data.put(one, "action", data.text_of(action))
+		if data.has_name(x, "durationMs") {
+			data.put(one, "durationMs", ops.whole_node(ops.whole_of(data.member(x, "durationMs"), 0)))
+		} else {
+			let speed = ops.whole_of(data.member(x, "speed"), 0)
+			if speed<0||speed>250 { fail("speed must be 0..250 permille per tick") }
+			data.put(one, "speed", ops.whole_node(speed))
+		}
+		push(steps.items, one)
+	}
+	data.put(with, "script", steps)
+	let blockers = data.member(a.params, "blockers")
+	if blockers.kind==data.LIST { data.put(with, "blockers", blockers) }
+	return ops.hand_over("ask", "building.modules", with)
+}
+
+// The id of an entity: a whole number from 1 up that fits 63 bits, without zeros in front.
+fn _is_scene(id: str) -> bool {
+	if id==""||len(id)>19||id[0]=='0' { return false }
+	for c in id { if c<'0'||c>'9' { return false } }
+	return len(id)<19||id<="9223372036854775807"
+}
+
+fn _live(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "sceneId", "")
+	if !_is_scene(id) { fail("Invalid building scene ID") }
+	if let live = ops.answer(a) { return ops.result(live) }
+	return ops.hand_over("ask", "building.live", data.text_of(id))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "building_list_styles",
+			about: "List all shipped ARCHON building styles (with structure roles), built-in enterable tactical recipes (Blondel "+
+				"stairs, elevator shafts, NYC fire escapes, caged vertical ladders), and all 16 ARCHON bridge constructive "+
+				"schemes x 5 material systems. Does not require an open game.",
+			schema: @"{""type"":""object"",""additionalProperties"":false}",
+			needs: "names:engine/assets/building-styles names:engine/assets/building-recipes",
+			run: _styles,
+		},
+		ops.Op {
+			name: "building_generate",
+			about: "Generate a ARCHON architectural building or enterable tactical building (Blondel stairs, elevator shafts, NYC "+
+				"fire escapes, caged vertical ladders, ARCHON structural exterior) and write a real .glb asset into the open "+
+				"project's content/GeneratedBuildings/<name>.glb (plus .glb.recipe.json for enterable recipes). Supports detail: "+
+				"'standard', 'lod' (unified LOD0-3 extras.aiverseLods), or 'strata' (high-poly with configurable "+
+				"targetTriangles) and sub-grade footingDepth (0..8m) for sloped TerraWeave terrain.",
+			schema: @"{""type"": ""object"",""properties"": {""name"": {""type"": ""string""},""style"": {""type"": ""string""},"+
+				@"""mode"": {""enum"": [""preset"", ""recipe""]},""structure"": {""type"": ""string""},""recipeFile"": {""type"": "+
+				@"""string""},""recipe"": {""type"": ""object""},""width"": {""type"": ""number"", ""minimum"": 4, ""maximum"": "+
+				@"160},""height"": {""type"": ""number"", ""minimum"": 3, ""maximum"": 80},""depth"": {""type"": ""number"", "+
+				@"""minimum"": 4, ""maximum"": 160},""seed"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 2147483647},"+
+				@"""yaw"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 3},""detail"": {""enum"": [""standard"", ""lod"", "+
+				@"""strata"", ""lod1"", ""lod2"", ""lod3""]},""targetTriangles"": {""type"": ""integer"", ""minimum"": 0, "+
+				@"""maximum"": 2000000},""footingDepth"": {""type"": ""number"", ""minimum"": 0, ""maximum"": 8},""pgsExterior"": "+
+				@"{""type"": ""boolean""},""windowLighting"": {""enum"": [""day"", ""evening-zones"", ""all""]},""facadeSign"": "+
+				@"{""type"": ""string""}},""required"": [""name"", ""style""],""additionalProperties"": false}",
+			needs: "names:engine/assets/building-styles names:engine/assets/building-recipes",
+			run: _house,
+		},
+		ops.Op {
+			name: "bridge_generate",
+			about: "Generate any of the 16 ARCHON constructive bridge schemes (beam, continuous-beam, cantilever, frame, "+
+				"frame-suspended, arch-under, arch-through, truss-deck, truss-through, cable-stayed, suspension, combined, "+
+				"movable-bascule, movable-lift, movable-swing, pontoon) x 5 material systems (steel, rc-prestressed, rc-precast, "+
+				"stone, timber) into <project>/content/GeneratedBridges/<name>.glb. Returns NEREID river pier descriptors, "+
+				"pontoon buoyancy descriptors, navigation clearance, and movable drawbridge passability.",
+			schema: @"{""type"": ""object"",""properties"": {""name"": {""type"": ""string""},""scheme"": {""enum"": [""beam"","+
+				@"""continuous-beam"",""cantilever"",""frame"",""frame-suspended"",""arch-under"",""arch-through"",""truss-deck"","+
+				@"""truss-through"",""cable-stayed"",""suspension"",""combined"",""movable-bascule"",""movable-lift"","+
+				@"""movable-swing"",""pontoon""]},""material"": {""enum"": [""steel"",""rc-prestressed"",""rc-precast"",""stone"","+
+				@"""timber""]},""style"": {""type"": ""string""},""length"": {""type"": ""number"", ""minimum"": 12, ""maximum"": "+
+				@"320},""height"": {""type"": ""number"", ""minimum"": 2.2, ""maximum"": 45},""width"": {""type"": ""number"", "+
+				@"""minimum"": 4, ""maximum"": 36},""spans"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 12},"+
+				@"""waterLevel"": {""type"": ""number"", ""minimum"": 0, ""maximum"": 30},""footingDepth"": {""type"": ""number"","+
+				@" ""minimum"": 0, ""maximum"": 10},""openFraction"": {""type"": ""number"", ""minimum"": 0, ""maximum"": 1},"+
+				@"""sidewalks"": {""type"": ""boolean""},""streetLamps"": {""type"": ""boolean""},""detail"": {""enum"": "+
+				@"[""standard"", ""lod"", ""strata"", ""lod1"", ""lod2"", ""lod3""]},""targetTriangles"": {""type"": ""integer"", "+
+				@"""minimum"": 0, ""maximum"": 2000000},""seed"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": "+
+				@"2147483647},""yaw"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 3}},""required"": [""name"", "+
+				@"""scheme""],""additionalProperties"": false}",
+			needs: "names:engine/assets/building-styles",
+			run: _bridge,
+		},
+		ops.Op {
+			name: "building_module_simulate",
+			about: "Run the real building runtime (Simulation + BuildingWorldRuntime + SpatialWorld + regional nav) headless for a "+
+				"style and functional recipe, applying a script of open/close/toggle commands with per-command speed (permille "+
+				"of travel per fixed tick, or durationMs) to doors, gates, operable windows and the sliding roof. Returns ECS "+
+				"module states per sampled tick, collision passability, native nav reachability through entrances, transition "+
+				"events (started/opened/closed/stalled/reversed) and rerun + snapshot-restore checksum parity. Optional blockers "+
+				"place a body in an aperture to test obstruction. Writes nothing.",
+			schema: @"{""type"": ""object"",""properties"": {""style"": {""type"": ""string""},""recipeFile"": {""type"": ""string""},"+
+				@"""recipe"": {""type"": ""object""},""ticks"": {""type"": ""integer"", ""minimum"": 1, ""maximum"": 4000},"+
+				@"""tickRate"": {""type"": ""integer"", ""minimum"": 1, ""maximum"": 240},""defaultSpeed"": {""type"": "+
+				@"""integer"", ""minimum"": 1, ""maximum"": 250},""sampleEvery"": {""type"": ""integer"", ""minimum"": 1, "+
+				@"""maximum"": 4000},""verifyReplay"": {""type"": ""boolean""},""script"": {""type"": ""array"", ""maxItems"": "+
+				@"512, ""items"": {""type"": ""object"", ""properties"": {""tick"": {""type"": ""integer"", ""minimum"": 0},"+
+				@"""socket"": {""type"": ""string""},""action"": {""enum"": [""open"", ""close"", ""toggle""]},""speed"": "+
+				@"{""type"": ""integer"", ""minimum"": 0, ""maximum"": 250},""durationMs"": {""type"": ""integer"", ""minimum"": "+
+				@"0, ""maximum"": 600000}}, ""required"": [""tick"", ""socket"", ""action""], ""additionalProperties"": false}},"+
+				@"""blockers"": {""type"": ""array"", ""maxItems"": 16, ""items"": {""type"": ""object"", ""properties"": "+
+				@"{""socket"": {""type"": ""string""},""from"": {""type"": ""integer"", ""minimum"": 0},""until"": {""type"": "+
+				@"""integer"", ""minimum"": 0}}, ""required"": [""socket"", ""from"", ""until""], ""additionalProperties"": "+
+				@"false}}},""required"": [""style""],""additionalProperties"": false}",
+			needs: "names:engine/assets/building-styles names:engine/assets/building-recipes",
+			run: _modules,
+		},
+		ops.Op {
+			name: "building_module_list",
+			about: "Read live functional module states (door/gate/window/roof position, motion, speed, traversability) and the "+
+				"current tick's transition events of a running building scene, from the play session's 'building.modules' "+
+				"channel. Imported scenes include authoredLift: committed phase, floor, queue, occupancy and node poses. No "+
+				"authored poses are returned during recovery or pending graph ACK. Returns available=false when no runtime is "+
+				"attached. Read-only.",
+			schema: @"{""type"":""object"",""properties"":{""sceneId"":{""type"":""string"",""pattern"":""^[1-9][0-9]{0,18}$""}},"+
+				@"""required"":[""sceneId""],""additionalProperties"":false}",
+			needs: "",
+			run: _live,
+		},
+	]
+}
+
+test "ids and styles" {
+	assert _is_scene("1")&&_is_scene("9223372036854775807")&&!_is_scene("9223372036854775808")&&!_is_scene("01")&&!_is_scene("1a")&&!_is_scene("")
+	assert _bridge_style("beam", "steel")=="industrial-steel"&&_bridge_style("combined", "wood")=="medieval-fantasy"&&_bridge_style("combined", "steel")=="modern"
+	assert len(split(_SCHEMES, " "))==16
+}

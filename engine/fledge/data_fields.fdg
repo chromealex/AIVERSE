@@ -1,0 +1,94 @@
+// Typed reads from documents of game data, with the rules of engine/data/Json.h: a value of another kind counts as if there were none, and
+// a number that is no plain decimal is an error. Numbers of the simulation are read from their text, without f64.
+
+use game_data as data
+use game_rows
+use real
+
+// A number that stands in `s`.
+fn _number[T: real.Real](s: [u8], from, end: int, some: T) -> T! {
+	if let read = real.read(some, s, from, end) { return read }
+	fail($"number '{str(slice(s, from, end))}' is not a plain decimal (exponents are not allowed in game data)")
+}
+
+// Json::integer uses the configured Real for literals with a point.
+if feature("float") {
+	fn _fraction(s:[u8],from,end:int) -> long! = real.cut(_number(s,from,end,real.Float {v:0.0})?)
+} else {
+	fn _fraction(s:[u8],from,end:int) -> long! = real.cut(_number(s,from,end,real.Fix {raw:0})?)
+}
+
+// Whole numbers are read exactly, others lose what is behind the point.
+fn _whole(s: [u8], from, end: int) -> long! {
+	if from>=end { return _fraction(s,from,end)? }
+	let below = s[from]=='-'
+	var i = below ? from+1 : from
+	while i<end-1&&s[i]=='0' { i++ }
+	let first = i
+	var n: long = 0 // below 0, where there is one number more
+	var fits = true
+	while i<end&&s[i]>='0'&&s[i]<='9' {
+		let digit = int(s[i])-'0'
+		if i-first>=18&&(i-first>18||n<-922337203685477580||n==-922337203685477580&&digit>(below ? 8 : 7)) {
+			fits = false
+		} else {
+			n = n*10-digit
+		}
+		i++
+	}
+	if i<end||end==(below ? from+1 : from) { return _fraction(s,from,end)? }
+	if !fits { fail($"integer '{str(slice(s, from, end))}' is out of range") }
+	return below ? n : -n
+}
+
+// `other`, if it is no number.
+fn number[T: real.Real](x: data.Node, other: T) -> T! {
+	return x.kind==data.NUMBER ? (_number(data.bytes_of(x.text), 0, len(x.text), other)?) : other
+}
+
+fn number_in[T: real.Real](at: data.Node, name: str, other: T) -> T! {
+	return number(data.member(at, name), other)
+}
+
+fn whole(x: data.Node, other: long) -> long! {
+	return x.kind==data.NUMBER ? (_whole(data.bytes_of(x.text), 0, len(x.text))?) : other
+}
+
+// The same for rows.
+fn number_at[T: real.Real](d: game_rows.Doc, at: game_rows.At, other: T) -> T! {
+	if game_rows.kind_of(d, at)!=data.NUMBER { return other }
+	let x = d.rows[at.row]
+	return _number(d.text, x.from, x.to, other)
+}
+
+fn whole_at(d: game_rows.Doc, at: game_rows.At, other: long) -> long! {
+	if game_rows.kind_of(d, at)!=data.NUMBER { return other }
+	let x = d.rows[at.row]
+	return _whole(d.text, x.from, x.to)
+}
+
+fn whole_in(at: data.Node, name: str, other: long) -> long! {
+	return whole(data.member(at, name), other)
+}
+
+// The number as an i32 of C++ keeps it: the lowest 32 bits.
+fn narrow(n: long) -> int {
+	let low = n&4294967295
+	return int(low>=2147483648 ? low-4294967296 : low)
+}
+
+fn flag_in(at: data.Node, name: str, other: bool) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH ? x.text=="true" : other
+}
+
+test "numbers" {
+	assert whole(data.parse("9223372036854775807")?, 0)?==9223372036854775807
+	assert whole(data.parse("-0009223372036854775808")?, 0)?==-9223372036854775807-1
+	assert whole(data.parse("-3.9")?, 0)?==-3&&whole(data.parse("\"3\"")?, 7)?==7
+	if let _ = whole(data.parse("9223372036854775808")?, 0) { assert false } else e { assert contains(e, "out of range") }
+	if let _ = number(data.parse("1e3")?, real.Fix { raw: 0 }) { assert false } else e { assert contains(e, "plain decimal") }
+	assert number(data.parse("-1.5")?, real.Fix { raw: 0 })?.raw==-98304
+	assert number(data.parse("0.1")?, real.Float { v: 0.0 })?.v==0.1
+	assert narrow(4294967295)==-1&&narrow(-2147483649)==2147483647
+}

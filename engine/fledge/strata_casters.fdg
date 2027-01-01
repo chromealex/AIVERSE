@@ -1,0 +1,81 @@
+// The clusters of a STRATA part that the card chooses, seen from everywhere, as what stops traced light (engine/render/StrataGpuCasterFrontier.h).
+// The processor only checks whose they are and how many triangles may come; gi_movers.fdg puts them into the tree of a frame.
+// GPU-TWIN: exempt, it orders the work of the card. SIMD: exempt, for the same reason.
+use caster_refit
+use drawn_model
+use gi_movers
+use gi_tree
+use gpu
+use moved_vertices
+use strata_chooser
+use strata_cull
+use strata_model
+use strata_source
+
+const _MOST_PARTS = 16
+
+// One mesh in one place that nothing moves or bends, and whose clusters are all of it.
+fn _fits(m: drawn_model.Model, s: strata_model.StrataModel) -> bool {
+	if m.page==0||m.vertices==0||m.vertices!=m.indices||m.index_bytes==0||m.in_clusters||len(m.skins)>0||m.has_baked||m.clips!=0||m.shapes!=0||len(m.rules)>0||m.sight!=none { return false }
+	if len(m.nodes)!=1||len(m.rest)!=1||m.nodes[0].mesh!=0||m.nodes[0].skin>=0||m.nodes[0].loose||len(m.meshes)!=1 { return false }
+	let h = m.meshes[0]
+	return !h.bends&&len(h.simpler)==0&&s.certified&&len(s.left)==0&&len(s.parts)>0&&len(s.parts)==len(h.parts)&&len(s.parts)<=_MOST_PARTS
+}
+
+fn _part_fits(m: drawn_model.Model, s: strata_model.StrataPart, i: int) -> bool {
+	let p = m.meshes[0].parts[i]
+	if s.mesh!=0||s.part!=i||p.material<0||p.material!=s.material||p.material>=len(m.looks)||!s.certified||strata_model.clusters_of(s)==0||len(s.indices)==0 { return false }
+	return p.shapes==0&&len(p.joints)==0&&len(p.looks)==0&&gi_movers.is_solid(m.looks[p.material])
+}
+
+fn _word(x: long) -> int = unchecked(int(x))
+
+// Chooses the clusters of part `part` for this frame. `w`: the picture whose errors count, `room`: how many triangles they may have; more, and the card
+// refuses them all. `scene` and `revision` name what the light is traced for.
+fn casters(c: strata_chooser.Chooser, r: strata_source.SourceRows, m: drawn_model.Model, part: int, world: mat4, w: strata_chooser.Watch, token: long, room: int, scene, revision: long) -> gi_movers.Groups? {
+	let g = c.cull.g
+	let v = w.view
+	if !gi_movers.can_take_groups(g)||!gpu.healthy(g)||!gpu.can(g, gpu.COMPUTE)||!gpu.can_update_shared(g)||token==0||scene==0||revision==0||gpu.frame(g)==0||gpu.fence(g)==0 { return none }
+	if room<=0||room>gi_tree.MOST||v.most==0||v.most>gi_movers.MOST_CHOSEN||!moved_vertices.plain(world)||!_fits(m, r.clusters)||part<0||part>=len(r.clusters.parts) { return none }
+	if !strata_source.holds(r, m)||long(m.base_vertex)>2147483647 { return none }
+	var offset: long = 0
+	var node: long = 0
+	var first: long = 0
+	var first_node: long = 0
+	for i in 0..len(r.clusters.parts) {
+		let s = r.clusters.parts[i]
+		if !_part_fits(m, s, i) { return none }
+		if i==part {
+			first = offset
+			first_node = node
+		}
+		offset += long(len(s.indices))
+		node += long(strata_model.clusters_of(s))
+	}
+	let s = r.clusters.parts[part]
+	let p = m.meshes[0].parts[part]
+	let last = r.strip.first+long(r.strip.count)
+	let vertices = long(m.base_vertex)+long(p.first_vertex)+long(p.vertices)
+	if !m.looks[p.material].casts||p.vertices==0||p.count==0||p.count%3!=0||offset!=long(r.strip.count)||last>4294967295||vertices>4294967295/15 { return none }
+	if !caster_refit.holds(g, m.indices, 4*last)||!caster_refit.holds(g, m.vertices, 60*vertices) { return none }
+	let one = strata_chooser.Watch { numbers: [], words: [], view: v, matrix: w.matrix, matrix_words: w.matrix_words }
+	strata_chooser.add(one, world, part, token, true)
+	if let chosen = strata_chooser.choose(c, strata_cull.CullKind.Caster, strata_chooser.order(r.metadata, one, gpu.frame(g)), none) {
+		if !strata_cull.holds_caster(c.cull, chosen) { return none }
+		let numbers: [int] = []
+		for k in 0..4 { for x in [world[k].x, world[k].y, world[k].z, world[k].w] { push(numbers, gi_movers.gpu_word(x)) } }
+		for x in [long(v.most), 0, long(room), token, long(part), long(p.material), first_node, long(strata_model.clusters_of(s)), r.strip.first+first, long(len(s.indices)), long(m.base_vertex), long(p.first_vertex), long(p.vertices), 0, 0, 0] {
+			push(numbers, _word(x))
+		}
+		let shape = m.shape_change
+		let look = m.look_change
+		let base = m.base_vertex
+		let still: fn(gpu.Gpu, long, long) -> bool = (g, scene, revision) => strata_cull.holds_caster(c.cull, chosen)&&m.shape_change==shape&&m.look_change==look&&m.base_vertex==base&&strata_source.holds(r, m)
+		return gi_movers.Groups {
+			stamp: gi_movers.stamp(g, scene, revision), numbers
+			buffers: caster_refit.CasterGroups { pool: m.vertices, facts: r.metadata, ranges: chosen.ranges, counters: chosen.counters, offsets: chosen.offsets }
+			still
+		}
+	}
+	return none
+}

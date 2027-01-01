@@ -1,0 +1,380 @@
+// Files of emitters: the stages of an emitter (played by fx_signals.fdg) and emitters on the GPU (SpectraFxGpuEmitterAsset.h).
+// A file with an unknown field, a wrong type or a value out of range is refused as a whole, with the reason.
+use asset_fields as fields
+use game_data as data
+use game_rows as doc
+use json
+
+const SPAWN = 0
+const INITIALIZE = 1
+
+// `letters`: how long the name of its effect is.
+value struct EmitterStage { stage, enabled, letters: int, scale, r, g, b, a: f32 }
+
+fn _is_colour(r, g, b, a: f32) -> bool = _within(r, 0.0, 8.0)&&_within(g, 0.0, 8.0)&&_within(b, 0.0, 8.0)&&_within(a, 0.0, 8.0)
+
+fn _stage_names() -> [str] = ["spawn", "initialize", "update", "render"]
+
+// What is wrong with the stages of an emitter, as a line of `stage_faults`; 0 is nothing. Each stage is there at most once, in the order of a
+// life, and the first one names an effect.
+fn stages_fault(stages: [EmitterStage], n: int) -> int {
+	if n==0||n>4 { return 1 }
+	var last = -1
+	var spawns = false
+	for i in 0..n {
+		let s = stages[i]
+		if s.stage<=last||s.stage>3 { return 2 }
+		last = s.stage
+		if s.stage==SPAWN {
+			if s.enabled==0||s.letters==0||s.letters>256 { return 3 }
+			spawns = true
+		}
+		if !_within(s.scale, 0.0, 1000.0) { return 4 }
+		if !_is_colour(s.r, s.g, s.b, s.a) { return 5 }
+	}
+	return spawns ? 0 : 6
+}
+
+fn stage_faults() -> [str] = [
+	"", "invalid SpectraFX stage count", "SpectraFX stages must be ordered and unique", "SpectraFX Spawn requires a valid effect", "SpectraFX invalid initialize scale",
+	"SpectraFX invalid initialize tint", "SpectraFX program needs Spawn stage"
+]
+
+// Gives "" or what is wrong, then the effect of each stage; `out` has room for four.
+fn read_stages(d: doc.Doc, out: [EmitterStage]) -> [str] {
+	let texts = [""]
+	texts[0] = _stages(d, out, texts)
+	return texts
+}
+
+fn _stages(d: doc.Doc, out: [EmitterStage], texts: [str]) -> str {
+	let root = doc.At { row: 0 }
+	if !fields.is_object(d, root) { return "SpectraFX emitter asset must be object" }
+	let f = fields.fields(d)
+	if !fields.enter(f, root, ["version", "stages"]) { return "SpectraFX unknown emitter asset field: "+fields.strange(f) }
+	if !fields.is_literal(f, "version", "1") { return "SpectraFX emitter asset version must be 1" }
+	let list = fields.find_in(f, "stages")
+	let n = doc.kind_of(d, list)==data.LIST ? d.rows[list.row].count : 0
+	if n==0||n>4 { return "SpectraFX invalid emitter stages" }
+	let known = ["stage", "enabled", "effect", "scale", "tint"]
+	let names = _stage_names()
+	var row = list.row+1
+	for i in 0..n {
+		let at = doc.At { row }
+		row = doc.after(d, row)
+		if !fields.is_object(f.d, at) { return "SpectraFX stage must be object" }
+		if !fields.enter(f, at, known) { return "SpectraFX unknown stage field: "+fields.strange(f) }
+		var s = EmitterStage { stage: fields.choice(f, "stage", names, -2), enabled: 1, letters: 0, scale: 1.0, r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+		if s.stage==-2 { return "SpectraFX stage name missing" }
+		if s.stage<0 { return "SpectraFX unknown stage" }
+		s.enabled = fields.flag(f, "enabled", 1)
+		if f.wrong { return "SpectraFX enabled must be boolean" }
+		let effect = fields.find_in(f, "effect")
+		if effect.row>=0&&doc.kind_of(d, effect)!=data.TEXT { return "SpectraFX effect name must be string" }
+		push(texts, effect.row<0 ? "" : doc.text_of(d, effect.row))
+		s.letters = len(texts[len(texts)-1])
+		let scale = fields.find_in(f, "scale")
+		if scale.row>=0 {
+			if doc.kind_of(d, scale)!=data.NUMBER { return "SpectraFX scale must be numeric" }
+			s.scale = f32(doc.number(d, scale))
+		}
+		let tint = fields.find_in(f, "tint")
+		if tint.row>=0 {
+			if doc.kind_of(d, tint)!=data.LIST||d.rows[tint.row].count!=4 { return "SpectraFX tint must have 4 channels" }
+			let parts = doc.list_of(d, tint)
+			for p in parts { if doc.kind_of(d, p)!=data.NUMBER { return "SpectraFX tint channel must be numeric" } }
+			s.r = f32(doc.number(d, parts[0]))
+			s.g = f32(doc.number(d, parts[1]))
+			s.b = f32(doc.number(d, parts[2]))
+			s.a = f32(doc.number(d, parts[3]))
+		}
+		out[i] = s
+	}
+	let wrong = stages_fault(out, n)
+	return wrong!=0 ? stage_faults()[wrong] : ""
+}
+
+fn _six(x: f32) -> str = fields.six(x)
+
+fn write_stages(stages: [EmitterStage], effects: [str]) -> str {
+	let out = ["{\"version\":1,\"stages\":["]
+	let names = _stage_names()
+	for i in 0..len(stages) {
+		let s = stages[i]
+		push(out, (i>0 ? "," : "")+"{\"stage\":\""+(s.stage>=0&&s.stage<4 ? names[s.stage] : "")+"\",\"enabled\":"+(s.enabled!=0 ? "true" : "false"))
+		if effects[i]!="" { push(out, ",\"effect\":"+json.quote(effects[i])) }
+		if s.stage==INITIALIZE { push(out, ",\"scale\":"+_six(s.scale)+",\"tint\":["+_six(s.r)+","+_six(s.g)+","+_six(s.b)+","+_six(s.a)+"]") }
+		push(out, "}")
+	}
+	push(out, "]}")
+	return join(out, "")
+}
+
+// An emitter on the GPU as numbers: flags are 0 or 1, choices have the numbers of the C++ enums.
+value struct GpuEmitter {
+	preference, required, particles, may_use_cpu: int // backend
+	quality, runs_effect, is_unsorted_fine, sorts, compacts: int
+	rate, per_metre, life, speed, spread, spawn_radius: f32 // spawn
+	burst, seed, most, spawn_shape: int
+	r, g, b, size: f32 // appearance
+	is_additive, look: int
+	thickness, nx, ny, nz, variation, turns: f32
+	smooths_edges, crystal_seed: int
+	ax, ay, az, damping: f32 // environment
+	has_ground, tells_impacts: int
+	ground, bounce, slide: f32
+	near, far, far_share: f32 // distance
+	is_cut_far: int
+}
+
+const CPU = 0
+const AUTO = 1
+const GPU = 2
+
+const HIGH = 3 // FxQuality
+
+const BILLBOARD = 1 // SpectraFxFeature
+const ALPHA = 1<<2
+const GROUND = 1<<13
+const IMPACTS = 1<<14
+
+const POINT = 0
+const SPHERE = 1
+const DISC = 2
+const RING = 3
+
+const SHAPE_CRYSTAL = 8
+const SHAPE_SNOWFLAKE = 9
+
+// `to[0]` has the usual values and gets those of the file. Gives "" or what is wrong, the effect for the CPU, the effect of an impact.
+fn read_gpu(d: doc.Doc, to: [GpuEmitter]) -> [str] {
+	let out = ["", "", ""]
+	out[0] = _gpu(d, to, out)
+	return out
+}
+
+fn _gpu(d: doc.Doc, to: [GpuEmitter], out: [str]) -> str {
+	let root = doc.At { row: 0 }
+	let f = fields.fields(d)
+	let known = fields.enter(f, root, [
+		"version", "cpuEffect", "cpuFallback", "impactEffect", "preference", "quality", "particles", "allowUnsortedAlpha", "allowCpuFallback", "gpuSortAlpha",
+		"gpuIndirectCompaction", "spawn", "appearance", "environment", "lod"
+	])
+	if !fields.is_object(d, root)||!fields.is_literal(f, "version", "1") { return "SpectraFX GPU emitter expects JSON object version 1" }
+	if !known { return "SpectraFX unknown GPU emitter field "+fields.strange(f) }
+	var e = to[0]
+	if fields.has(f, "cpuEffect") {
+		out[1] = fields.text(f, "cpuEffect", "")
+		if !fields.is_text(f, "cpuEffect")||len(out[1])>128 { return "cpuEffect must be an effect name string (<=128)" }
+	}
+	e.runs_effect = fields.choice(f, "cpuFallback", ["twin", "effect"], 0)
+	if e.runs_effect<0 { return "cpuFallback must be twin or effect" }
+	e.is_unsorted_fine = fields.flag(f, "allowUnsortedAlpha", e.is_unsorted_fine)
+	if f.wrong { return "allowUnsortedAlpha must be boolean" }
+	e.sorts = fields.flag(f, "gpuSortAlpha", e.sorts)
+	if f.wrong { return "gpuSortAlpha must be boolean" }
+	e.compacts = fields.flag(f, "gpuIndirectCompaction", e.compacts)
+	if f.wrong { return "gpuIndirectCompaction must be boolean" }
+	if fields.has(f, "impactEffect") {
+		let name = fields.text(f, "impactEffect", "")
+		if !fields.is_text(f, "impactEffect")||len(name)>64 { return "impactEffect must be a safe effect name" }
+		for i in 0..len(name) { if !_is_safe(name[i]) { return "impactEffect contains an unsafe character" } }
+		out[2] = name
+	}
+	e.preference = fields.choice(f, "preference", ["cpu", "auto", "gpu"], AUTO)
+	if e.preference<0 { return "preference must be cpu, gpu or auto" }
+	e.quality = fields.choice(f, "quality", ["off", "low", "medium", "high"], HIGH)
+	if e.quality<0 { return "unknown SpectraFX quality" }
+	e.particles = fields.whole(f, "particles", e.particles)
+	if f.wrong||e.particles<0||e.particles>65536 { return "particles must be 0..65536 integer" }
+	e.may_use_cpu = fields.flag(f, "allowCpuFallback", e.may_use_cpu)
+	if f.wrong { return "allowCpuFallback must be boolean" }
+	e.required = BILLBOARD|ALPHA
+	let part = [e]
+	let places = [fields.find_in(f, "spawn"), fields.find_in(f, "appearance"), fields.find_in(f, "environment"), fields.find_in(f, "lod")]
+	for k in 0..4 {
+		if doc.kind_of(d, places[k])==data.NOTHING { continue }
+		let wrong = match k {
+			0 => _spawn(f, places[k], part)
+			1 => _appearance(f, places[k], part)
+			2 => _environment(f, places[k], part)
+			_ => _distance(f, places[k], part)
+		}
+		if wrong!="" { return wrong }
+	}
+	e = part[0]
+	if e.sorts!=0&&(e.is_additive!=0||e.compacts!=0) { return "gpuSortAlpha requires alpha blend and forbids indirect compaction" }
+	if !is_spawn(e)||!is_appearance(e)||!_is_share(e.damping)||!_is_share(e.bounce)||!_is_share(e.slide) { return "GPU emitter configuration out of range" }
+	if out[2]!=""&&e.tells_impacts==0 { return "impactEffect requires groundCollision.emitImpactEvents" }
+	if e.has_ground!=0 { e.required = e.required|GROUND }
+	if e.tells_impacts!=0 {
+		if e.has_ground==0 { return "emitImpactEvents requires groundCollision.enabled" }
+		e.required = e.required|IMPACTS
+	}
+	if (e.runs_effect==0||e.preference!=CPU)&&e.particles==0 { return "emitter requires nonzero particle capacity" }
+	if e.runs_effect!=0&&out[1]==""&&(e.preference==CPU||e.may_use_cpu!=0) { return "cpuFallback \"effect\" requires cpuEffect" }
+	to[0] = e
+	return ""
+}
+
+fn _is_safe(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'
+
+// A name of a file: letters, digits, _ and -.
+fn is_name(name: str) -> bool {
+	for i in 0..len(name) { if !_is_safe(name[i]) { return false } }
+	return name!=""&&len(name)<=64
+}
+
+fn _is_share(x: f32) -> bool = x>=0.0&&x<=1.0
+
+fn _within(x, low, high: f32) -> bool = x>=low&&x<=high
+
+// Whether the numbers of the spawner are in range.
+fn is_spawn(e: GpuEmitter) -> bool = is_births(e.spawn_shape, e.spawn_radius, e.rate, e.per_metre, e.life, e.speed, e.spread)&&e.most>0&&e.most<=65536
+
+fn is_births(shape: int, radius, rate, per_metre, life, speed, spread: f32) -> bool {
+	match shape {
+		POINT => if radius!=0.0 { return false }
+		RING|DISC|SPHERE => if !(radius>0.0&&radius-radius==0.0) { return false }
+		_ => return false
+	}
+	return _within(rate, 0.0, 100000.0)&&_within(per_metre, 0.0, 100000.0)&&life>0.0&&life<=3600.0&&_within(speed, 0.0, 10000.0)&&_is_share(spread)
+}
+
+fn _is_finite(x, y, z: f32) -> bool = x-x==0.0&&y-y==0.0&&z-z==0.0
+
+// Whether the look is in range.
+fn is_appearance(e: GpuEmitter) -> bool {
+	if !_is_finite(e.r, e.g, e.b)||!_is_finite(e.nx, e.ny, e.nz)||!(e.size>0.0&&e.size<=1000.0) { return false }
+	if e.look!=0&&e.look!=SHAPE_CRYSTAL&&e.look!=SHAPE_SNOWFLAKE { return false }
+	if !_within(e.thickness, 0.01, 1.0)||!_is_share(e.variation)||!_within(e.turns, 0.0, 8.0)||e.crystal_seed<0||e.crystal_seed>0xffffff { return false }
+	return _within(e.nx*e.nx+e.ny*e.ny+e.nz*e.nz, 1.0e-8, 1.0e8)
+}
+
+fn _spawn(f: fields.Fields, at: doc.At, to: [GpuEmitter]) -> str {
+	if !fields.is_object(f.d, at) { return "spawn must be an object" }
+	if !fields.enter(f, at, ["rate", "perMeter", "burst", "life", "speed", "spread", "seed", "maxPerFrame", "shape", "radius"]) { return "unknown spawn field "+fields.strange(f) }
+	var e = to[0]
+	if fields.has(f, "shape") {
+		if !fields.is_text(f, "shape") { return "spawn.shape must be a string" }
+		let shape = fields.choice(f, "shape", ["point", "sphere", "disc", "ring"], -1)
+		if shape<0 { return "unknown spawn.shape" }
+		if shape!=POINT { e.spawn_shape = shape }
+	}
+	e.spawn_radius = fields.number(f, "radius", e.spawn_radius)
+	e.rate = fields.number(f, "rate", e.rate)
+	e.per_metre = fields.number(f, "perMeter", e.per_metre)
+	e.life = fields.number(f, "life", e.life)
+	e.speed = fields.number(f, "speed", e.speed)
+	e.spread = fields.number(f, "spread", e.spread)
+	e.burst = fields.whole(f, "burst", e.burst)
+	e.seed = fields.whole(f, "seed", e.seed)
+	e.most = fields.whole(f, "maxPerFrame", e.most)
+	to[0] = e
+	return f.wrong ? "invalid SpectraFX spawn value" : ""
+}
+
+fn _appearance(f: fields.Fields, at: doc.At, to: [GpuEmitter]) -> str {
+	if !fields.is_object(f.d, at) { return "appearance must be object" }
+	if !fields.enter(f, at, ["radius", "color", "additive", "shape", "crystalThicknessRatio", "crystalNormal", "crystalVariation", "crystalTumbleTurns", "crystalEdgeAA", "crystalSeed"]) { return "unknown appearance field "+fields.strange(f) }
+	var e = to[0]
+	let three: [f32] = array(3, 0.0)
+	e.size = fields.number(f, "radius", e.size)
+	if fields.numbers(f, "color", 3, three, 0) {
+		e.r = three[0]
+		e.g = three[1]
+		e.b = three[2]
+	}
+	e.thickness = fields.number(f, "crystalThicknessRatio", e.thickness)
+	if fields.numbers(f, "crystalNormal", 3, three, 0) {
+		e.nx = three[0]
+		e.ny = three[1]
+		e.nz = three[2]
+	}
+	e.variation = fields.number(f, "crystalVariation", e.variation)
+	e.turns = fields.number(f, "crystalTumbleTurns", e.turns)
+	e.crystal_seed = fields.whole(f, "crystalSeed", e.crystal_seed)
+	if f.wrong { return "invalid GPU appearance" }
+	e.smooths_edges = fields.flag(f, "crystalEdgeAA", e.smooths_edges)
+	if f.wrong { return "appearance.crystalEdgeAA must be boolean" }
+	if fields.has(f, "shape") {
+		if !fields.is_text(f, "shape") { return "appearance.shape must be a string" }
+		match fields.text(f, "shape", "") {
+			"billboard" => e.look = 0
+			"hexCrystal" => e.look = SHAPE_CRYSTAL
+			"snowflake" => e.look = SHAPE_SNOWFLAKE
+			_ => return "appearance.shape must be billboard, hexCrystal or snowflake"
+		}
+	}
+	e.is_additive = fields.flag(f, "additive", e.is_additive)
+	to[0] = e
+	return f.wrong ? "additive must be boolean" : ""
+}
+
+fn _environment(f: fields.Fields, at: doc.At, to: [GpuEmitter]) -> str {
+	if !fields.is_object(f.d, at) { return "environment must be object" }
+	if !fields.enter(f, at, ["acceleration", "damping", "groundCollision"]) { return "unknown environment field "+fields.strange(f) }
+	var e = to[0]
+	let three: [f32] = array(3, 0.0)
+	e.damping = fields.number(f, "damping", e.damping)
+	if fields.numbers(f, "acceleration", 3, three, 0) {
+		e.ax = three[0]
+		e.ay = three[1]
+		e.az = three[2]
+	}
+	if f.wrong { return "invalid environment" }
+	let ground = fields.find_in(f, "groundCollision")
+	if doc.kind_of(f.d, ground)!=data.NOTHING {
+		if !fields.is_object(f.d, ground) { return "groundCollision must be object" }
+		if !fields.enter(f, ground, ["enabled", "height", "restitution", "tangentRetention", "emitImpactEvents"]) { return "unknown groundCollision field "+fields.strange(f) }
+		e.has_ground = fields.flag(f, "enabled", e.has_ground)
+		if f.wrong { return "groundCollision.enabled must be boolean" }
+		e.tells_impacts = fields.flag(f, "emitImpactEvents", e.tells_impacts)
+		if f.wrong { return "groundCollision.emitImpactEvents must be boolean" }
+		e.ground = fields.number(f, "height", e.ground)
+		e.bounce = fields.number(f, "restitution", e.bounce)
+		e.slide = fields.number(f, "tangentRetention", e.slide)
+		if f.wrong { return "invalid groundCollision configuration" }
+	}
+	to[0] = e
+	return ""
+}
+
+fn _distance(f: fields.Fields, at: doc.At, to: [GpuEmitter]) -> str {
+	if !fields.is_object(f.d, at) { return "lod must be an object" }
+	if !fields.enter(f, at, ["near", "far", "farSpawnScale", "cullBeyondFar"]) { return "unknown lod field "+fields.strange(f) }
+	var e = to[0]
+	e.near = fields.number(f, "near", e.near)
+	e.far = fields.number(f, "far", e.far)
+	e.far_share = fields.number(f, "farSpawnScale", e.far_share)
+	if f.wrong { return "invalid GPU LOD distances/scaling" }
+	e.is_cut_far = fields.flag(f, "cullBeyondFar", e.is_cut_far)
+	if f.wrong { return "lod.cullBeyondFar must be boolean" }
+	to[0] = e
+	return is_distance(e.near, e.far, e.far_share) ? "" : "invalid GPU LOD range"
+}
+
+// Whether the distances of the detail are in range; `far` 0 is no detail by distance.
+fn is_distance(near, far, share: f32) -> bool = _is_finite(near, far, share)&&near>=0.0&&far>=0.0&&(far==0.0||far>near)&&_is_share(share)
+
+// The share of new particles at a distance.
+fn share_at(near, far, share: f32, cuts: bool, distance: f32) -> f32 {
+	if !is_distance(near, far, share)||far==0.0 { return 1.0 }
+	if distance-distance!=0.0 { return 0.0 }
+	if distance<=near { return 1.0 }
+	if distance>=far { return cuts ? 0.0 : share }
+	return 1.0+(share-1.0)*min(max((distance-near)/(far-near), 0.0), 1.0)
+}
+
+test "stages of an emitter" {
+	let text = "{\"version\":1,\"stages\":[{\"stage\":\"spawn\",\"enabled\":true,\"effect\":\"fire\"},{\"stage\":\"initialize\",\"enabled\":false,\"scale\":2.5,\"tint\":[1,0.5,0,1]}]}"
+	if let d = doc.open(data.bytes_of(text)) {
+		let out = array(4, EmitterStage { stage: 0, enabled: 0, letters: 0, scale: 0.0, r: 0.0, g: 0.0, b: 0.0, a: 0.0 })
+		let t = read_stages(d, out)
+		assert join(t, ",")==",fire,"&&write_stages(out[0..2], t[1..3])==text
+		out[1].stage = 0
+		assert stage_faults()[stages_fault(out, 2)]=="SpectraFX stages must be ordered and unique"
+	} else { assert false }
+}
+
+test "detail by distance" { assert share_at(10.0, 20.0, 0.5, true, 15.0)==0.75&&share_at(10.0, 20.0, 0.5, true, 20.0)==0.0&&share_at(10.0, 0.0, 0.5, true, 99.0)==1.0 }

@@ -1,0 +1,121 @@
+// The depth of models for maps of shadows. A model that hides all behind it has no fragment shader on Metal.
+
+use scene
+use model_pose
+use model_cover
+use model_shape
+use model_graph
+
+// shaders.py: goes on
+// shaders.py: program whole = shadow_vertex shadow_fragment
+// shaders.py: size U0 = NEMI_INST
+// shaders.py: size U3 = NEMI_BONES
+// shaders.py: bytes joints
+// shaders.py: flat Corner.lod
+// shaders.py: only shadow_vertex.joints = defined(SKINNED) || defined(BAKED)
+// shaders.py: only shadow_vertex.weights = defined(SKINNED) || defined(BAKED)
+// shaders.py: stored U0 = defined(GPU_INSTANCE_BUFFER)
+// shaders.py: fragment = defined(ALPHAMASK) || defined(LODFADE)
+// shaders.py: inline vertex_graph
+// shaders.py: inline fragment_graph
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) place: vec3
+	@location(2) own: vec3
+	@location(3) n: vec3
+	@location(4) paint: vec4
+	@location(5) lod: vec4
+}
+
+@vertex
+fn shadow_vertex(
+	@location(0) at: vec3,
+	@location(1) n: vec3,
+	@location(2) uv: vec2,
+	@location(4) paint: vec4,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(instance_index) index: int,
+	@builtin(vertex_index) vertex: int,
+	@slot(0) @uniform(1) all: [model_shape.Instance],
+	@slot(1) frame: scene.Frame,
+	@slot(2) material: model_shape.Material,
+	@slot(3) @uniform(240) bones: [vec4],
+	@slot(4) @uniform(34) morphs: [vec4],
+	@slot(7) clips: texture2d,
+	@slot(8) targets: texture2d
+) -> Corner {
+	let thing = all[model_shape.instance_of(index)]
+	var shape = model_shape.Shape { at: vec4(at, 1.0), n: n, t: vec3(0.0) }
+	if model_shape.has_targets() { shape = model_shape.mixed(shape, vertex, morphs, targets) }
+	if model_shape.has_joints() { shape = model_shape.moved(shape, model_pose.bones_of(joints, weights, bones)) }
+	if model_shape.has_clip() { shape = model_shape.moved(shape, model_pose.bones_of_clip(joints, weights, bones, clips, thing.clip)) }
+	if model_graph.has_vertex_graph() {
+		let there = thing.model*shape.at
+		let model = thing.model
+		let bent = model_graph.vertex_graph(
+			model_cover.turned(uv, material.uv0, material.uv1), uv,
+			shape.at.xyz, there.xyz, model[0].xyz, model[1].xyz, model[2].xyz, model_shape.outward(model, shape.n), frame.eye.xyz-there.xyz,
+			paint,
+			frame.eye.w,
+			thing.clip, shape.at,
+			shape.n
+		)
+		shape.at = bent.at
+		shape.n = bent.n
+	}
+	let place = thing.model*shape.at
+	return Corner {
+		position: frame.sun_projection*place,
+		uv: model_cover.turned(uv, material.uv0, material.uv1),
+		place: place.xyz,
+		own: shape.at.xyz,
+		n: model_shape.outward(thing.model, shape.n),
+		paint: paint,
+		lod: thing.lod
+	}
+}
+
+// shaders.py: open fades = defined(LODFADE)
+fn fades() -> bool { return true }
+
+// shaders.py: open is_cut = defined(ALPHAMASK)
+fn is_cut() -> bool { return true }
+
+// shaders.py: open has_alpha_map = defined(VIRTUAL_ALPHA_MASK)
+fn has_alpha_map() -> bool { return true }
+
+@fragment
+fn shadow_fragment(
+	corner: Corner,
+	@slot(1) frame: scene.Frame,
+	@slot(2) material: model_shape.Material,
+	@slot(1) base: texture2d,
+	@slot(1) base_sampler: sampler,
+	@slot(15) alphas: texture2d,
+	@slot(15) alphas_sampler: sampler
+) {
+	if fades() {
+		let share = model_cover.pattern(corner.position.xy)
+		if select(share>=corner.lod.x, share<corner.lod.x, corner.lod.y>0.5) { discard() }
+	}
+	if is_cut() {
+		var paint = material.base*sample(base, base_sampler, corner.uv)
+		if has_alpha_map() { paint.a = material.base.a*sample(alphas, alphas_sampler, corner.uv).x }
+		if model_graph.has_graph() {
+			let clip = frame.view_projection*vec4(corner.place, 1.0)
+			let painted = model_graph.fragment_graph(
+				corner.uv,
+				corner.place, corner.own, corner.n, frame.eye.xyz-corner.place,
+				corner.paint,
+				frame.eye.w,
+				clip.xy/max(abs(clip.w), 0.00001)*0.5+0.5,
+				paint, paint, vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0), vec4(0.0)
+			)
+			paint = painted.base
+		}
+		if paint.a<material.misc.x { discard() }
+	}
+}

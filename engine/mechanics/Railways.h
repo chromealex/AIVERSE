@@ -7,6 +7,10 @@
 // and report Arrived/Departed so the owner loads and unloads cargo. Deterministic: trains are processed in ascending id; reservations are
 // granted to the lowest id first. Fixed math; record kind 213.
 #include "engine/mechanics/PolicyCommon.h"
+#include "engine/fledge/Perks.h"
+#include "engine/fledge/Rails.h"
+#include <cstddef>
+#include <cstring>
 namespace nemi::lib::mechanics {
 struct RailSegment {int64_t id=0,block=0,station=0;Real length=10_fx,speedLimit=30_fx;};
 struct RailNetwork {std::map<int64_t,RailSegment> segments;};
@@ -16,43 +20,53 @@ struct RailState {std::map<int64_t,TrainState> trains;std::map<int64_t,int64_t> 
 enum class RailEventKind:uint8_t {Arrived,Departed,WaitingAtSignal,EnteredBlock};
 struct RailEvent {RailEventKind kind{};int64_t train=0,segment=0,station=0;};
 struct RailReport {std::vector<RailEvent> events;std::map<int64_t,std::pair<int64_t,Real>> positions;};   // train -> (segment, offset)
-inline bool valid(const RailNetwork& n){for(auto& [id,s]:n.segments)if(id!=s.id||id<=0||s.block<=0||s.length<=Real{}||s.speedLimit<=Real{})return false;return true;}
-inline bool valid(const RailNetwork& n,const std::map<int64_t,TrainDef>& t){
-    if(!valid(n))return false;for(auto& [id,d]:t){if(id!=d.id||id<=0||d.route.empty()||d.maxSpeed<=Real{}||d.accel<=Real{}||d.brake<=Real{})return false;for(auto s:d.route)if(!n.segments.contains(s))return false;}return true;}
+// Fledge reads these in place.
+static_assert(sizeof(RailSegment)==40&&offsetof(RailSegment,length)==24&&sizeof(Real)==8);
+namespace railDetail {
+struct Train {int64_t id,first,many,stands;Real speed,faster,slower;};
+struct State {int64_t id,leg,until,stands,waits,served;Real at,speed;};
+static_assert(sizeof(Train)==56&&sizeof(State)==64);
+template<class T> std::span<T> room(std::vector<int64_t>& row,std::size_t n){row.resize(n*sizeof(T)/8);return {reinterpret_cast<T*>(row.data()),n};}
+// The network and the trains as rails.fdg takes them.
+struct Rows {
+    std::vector<int64_t> &tracks,&trains,&route;bool named=true;
+    Rows(fledge::PerkRoom& r,const RailNetwork& n,const std::map<int64_t,TrainDef>& t):tracks(r.row()),trains(r.row()),route(r.row()){
+        auto to=room<RailSegment>(tracks,n.segments.size()).begin();for(const auto& [id,s]:n.segments){named&=id==s.id;*to++=s;}
+        auto at=room<Train>(trains,t.size()).begin();
+        for(const auto& [id,d]:t){named&=id==d.id;*at++={id,int64_t(route.size()),int64_t(d.route.size()),d.dwellTicks,d.maxSpeed,d.accel,d.brake};route.insert(route.end(),d.route.begin(),d.route.end());}
+    }
+    operator fledge::RailRows()const{return {fledge::memoryOf(tracks),fledge::memoryOf(trains),route};}
+};
+}
+inline bool valid(const RailNetwork& n){
+    fledge::PerkRoom room;const railDetail::Rows rows(room,n,{});return rows.named&&fledge::soundTracks<Real>(fledge::memoryOf(rows.tracks));
+}
+inline bool valid(const RailNetwork& n,const std::map<int64_t,TrainDef>& t){fledge::PerkRoom room;const railDetail::Rows rows(room,n,t);return rows.named&&fledge::soundRails<Real>(rows);}
 // Place every train at the start of its first segment and reserve that block. Fails when two trains share a block.
 inline std::optional<RailState> placeTrains(const RailNetwork& n,const std::map<int64_t,TrainDef>& trains){
-    if(!valid(n,trains))return std::nullopt;RailState s;
-    for(auto& [id,d]:trains){auto b=n.segments.at(d.route.front()).block;if(s.blockOwner.contains(b))return std::nullopt;s.blockOwner[b]=id;s.trains[id]={0,{},{},0,b,false,false,false};}
+    fledge::PerkRoom room;const railDetail::Rows rows(room,n,trains);if(!rows.named)return std::nullopt;
+    auto& blocks=room.row();fledge::placedTrains<Real>(rows,blocks);if(!blocks.empty()&&blocks[0]<0)return std::nullopt;
+    RailState s;auto b=blocks.begin();for(const auto& [id,d]:trains){(void)d;s.blockOwner[*b]=id;s.trains[id].reserved=*b++;}
     return s;
 }
 inline std::optional<RailReport> stepRail(const RailNetwork& n,const std::map<int64_t,TrainDef>& trains,RailState& state,uint32_t tick,Real dt){
-    if(!valid(n,trains)||!policyDtOk(dt)||!policyTickOk(state.initialized,state.lastTick,tick))return std::nullopt;
-    for(auto& [id,t]:state.trains)if(!trains.contains(id)||t.leg>=trains.at(id).route.size())return std::nullopt;
-    auto s=state;s.initialized=true;s.lastTick=tick;RailReport r;
-    for(auto& [id,t]:s.trains){const auto& d=trains.at(id);
-        auto segId=d.route[t.leg];const auto& seg=n.segments.at(segId);
-        if(t.stopped){if(tick<t.dwellUntil){r.positions[id]={segId,t.offset};continue;}t.stopped=false;r.events.push_back({RailEventKind::Departed,id,segId,seg.station});}
-        auto nextLeg=(t.leg+1)%d.route.size();const auto& next=n.segments.at(d.route[nextLeg]);
-        bool needBlock=next.block!=seg.block;bool canEnter=!needBlock||s.blockOwner.find(next.block)==s.blockOwner.end()||s.blockOwner.at(next.block)==id;
-        auto remaining=seg.length-t.offset;
-        bool stopHere=seg.station!=0&&!t.served;                                     // stop once at the end of a station segment
-        auto limit=fxMin(d.maxSpeed,seg.speedLimit);
-        bool mustStop=stopHere||!canEnter;
-        auto brakingDist=t.speed*t.speed/(d.brake*2);
-        if(mustStop&&remaining<=brakingDist+t.speed*dt)t.speed=fxMax(Real{},t.speed-d.brake*dt);else t.speed=fxMin(limit,t.speed+d.accel*dt);
-        if(!canEnter&&!t.waiting&&remaining<=brakingDist+t.speed*dt){t.waiting=true;r.events.push_back({RailEventKind::WaitingAtSignal,id,segId,0});}
-        auto move=t.speed*dt;
-        if(move>=remaining){
-            if(stopHere){t.offset=seg.length;t.speed={};t.stopped=true;t.served=true;t.dwellUntil=tick+d.dwellTicks;
-                r.events.push_back({RailEventKind::Arrived,id,segId,seg.station});r.positions[id]={segId,t.offset};continue;}
-            if(!canEnter){t.offset=seg.length;t.speed={};r.positions[id]={segId,t.offset};continue;}
-            t.waiting=false;t.offset=move-remaining;
-            if(needBlock){s.blockOwner[next.block]=id;s.blockOwner.erase(seg.block);r.events.push_back({RailEventKind::EnteredBlock,id,next.id,0});}
-            t.leg=nextLeg;t.served=false;if(t.offset>next.length)t.offset=next.length;
-        }else t.offset+=move;
-        r.positions[id]={d.route[t.leg],t.offset};
+    std::optional<RailReport> out;
+    if(!policyDtOk(dt)||!policyTickOk(state.initialized,state.lastTick,tick))return out;
+    fledge::PerkRoom room;const railDetail::Rows rows(room,n,trains);if(!rows.named)return out;
+    auto &words=room.row(),&blocks=room.row(),&told=room.row();const auto list=railDetail::room<railDetail::State>(words,state.trains.size());
+    auto to=list.begin();for(const auto& [id,t]:state.trains)*to++={id,int64_t(t.leg),t.dwellUntil,t.stopped,t.waiting,t.served,t.offset,t.speed};
+    for(const auto& [block,train]:state.blockOwner)fledge::put(blocks,block,train);
+    fledge::stepRails<Real>(rows,fledge::memoryOf(words),blocks,tick,dt,told);
+    if(told.empty()||told[0]<0)return out;
+    auto& r=out.emplace();const int64_t* at=told.data()+1;to=list.begin();
+    for(auto& [id,t]:state.trains){
+        t.leg=std::size_t(to->leg);t.dwellUntil=uint32_t(to->until);t.stopped=to->stands!=0;t.waiting=to->waits!=0;t.served=to->served!=0;t.offset=to->at;t.speed=to->speed;++to;
+        r.positions.emplace_hint(r.positions.end(),id,std::pair{*at++,t.offset});
     }
-    state=std::move(s);return r;
+    r.events.reserve(std::size_t(told[0]));for(auto k=told[0];k>0;--k,at+=4)r.events.push_back({RailEventKind(at[0]),at[1],at[2],at[3]});
+    const std::span<const int64_t> own(at,std::size_t(told.data()+told.size()-at));
+    if(!std::equal(own.begin(),own.end(),blocks.begin(),blocks.end())){state.blockOwner.clear();for(std::size_t i=0;i<own.size();i+=2)state.blockOwner[own[i]]=own[i+1];}
+    state.initialized=true;state.lastTick=tick;return out;
 }
 inline void io(Archive& a,TrainState& t){uint64_t leg=t.leg;a(leg,t.offset,t.speed,t.dwellUntil,t.reserved,t.stopped,t.waiting,t.served);t.leg=std::size_t(leg);}
 inline void io(Archive& a,RailState& s){a(s.trains,s.blockOwner,s.lastTick,s.initialized);}

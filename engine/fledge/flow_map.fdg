@@ -1,0 +1,106 @@
+// A map of the current of a water for its picture (engine/world/NereidFlowMap.h): x and z of the current in m/s, how much it foams, and 1, for
+// each cell of a grid that lies fixed in the world.
+//
+// GPU-TWIN: exempt. The current is that of the simulation, in its own numbers, and a map is made when a water changes.
+use math
+use real
+use water
+
+value struct FlowGrid {
+	x, z, cell: f64 // the corner, metres
+	width, height: int
+}
+
+// The grid over a box. The cells grow twice as large until there are few enough, so that they stay on one grid as the box moves.
+fn grid(x0, z0, x1, z1, cell: f64, most_side: int, most: long) -> FlowGrid {
+	var g = FlowGrid { x: 0.0, z: 0.0, cell, width: 0, height: 0 }
+	while true {
+		g.x = math.floor(x0/g.cell)*g.cell
+		g.z = math.floor(z0/g.cell)*g.cell
+		let w = max(2.0, math.ceil((x1-g.x)/g.cell))
+		let h = max(2.0, math.ceil((z1-g.z)/g.cell))
+		if w<=f64(most_side)&&h<=f64(most_side)&&w*h<=f64(most) {
+			g.width = int(w)
+			g.height = int(h)
+			break
+		}
+		g.cell = g.cell*2.0
+	}
+	return g
+}
+
+fn _raw(v: f64) -> long = long(math.round(v*65536.0))
+
+// The place and the current for each cell, six numbers. `base`: the current of the whole water and the height of its surface. A tenth of a
+// metre below that is where the current is taken.
+fn flows[T: real.Real](
+	g: FlowGrid, base, grade, sloped: [T], river, slides: bool, nodes, currents: [T], fade: T, eddies, out: [T]
+) {
+	let level = [base[3], base[3]]
+	let flow = [base[0], base[1], base[2]]
+	let below = real.ratio(base[0], 1, 10)
+	let runs = len(currents)>0
+	var o = 0
+	for j in 0..g.height {
+		let z = real.from_steps(base[0], _raw(g.z+(f64(j)+0.5)*g.cell))
+		for i in 0..g.width {
+			let x = real.from_steps(base[0], _raw(g.x+(f64(i)+0.5)*g.cell))
+			for k in 0..3 { flow[k] = base[k] }
+			level[0] = base[3]
+			if len(grade)>0 { water.slope(grade, sloped, river, slides, x, z, level, flow) }
+			if runs { water.current(flow, nodes, currents, fade, x, z) }
+			water.swirl(flow, eddies, x, z)
+			out[o] = x
+			out[o+1] = level[0]-below
+			out[o+2] = z
+			out[o+3] = flow[0]
+			out[o+4] = flow[1]
+			out[o+5] = flow[2]
+			o += 6
+		}
+	}
+}
+
+// Four numbers for the picture from the six of a cell. Foam comes from `calm` m/s on.
+fn texels[T: real.Real](from: [T], foams, calm: f32, out: [f32]) {
+	for i in 0..len(from)/6 {
+		let x = f32(min(max(real.float(from[6*i+3]), -1000.0), 1000.0))
+		let z = f32(min(max(real.float(from[6*i+5]), -1000.0), 1000.0))
+		out[4*i] = x
+		out[4*i+1] = z
+		out[4*i+2] = min(max((math.hypotf(x, z)-calm)*f32(0.35)*foams, f32(0.0)), f32(1.0))
+		out[4*i+3] = 1.0
+	}
+}
+
+// The map at a place, as the graphics card reads it between the cells.
+fn sample(g: FlowGrid, map: [f32], x, z: f64, out: [f32]) {
+	let px = min(max((x-g.x)/g.cell-0.5, 0.0), f64(g.width-1))
+	let pz = min(max((z-g.z)/g.cell-0.5, 0.0), f64(g.height-1))
+	let i = int(px)
+	let j = int(pz)
+	let fx = f32(px-f64(i))
+	let fz = f32(pz-f64(j))
+	let a = 4*(j*g.width+i)
+	let b = 4*(j*g.width+min(i+1, g.width-1))
+	let down = 4*(min(j+1, g.height-1)-j)*g.width
+	for k in 0..4 {
+		let p = map[a+k]+(map[b+k]-map[a+k])*fx
+		let q = map[a+down+k]+(map[b+down+k]-map[a+down+k])*fx
+		out[k] = p+(q-p)*fz
+	}
+}
+
+test "a still map of one current" {
+	let g = grid(-20.0, -20.0, 20.0, 20.0, 2.0, 256, 100)
+	assert g.width==10&&g.cell==4.0&&g.x==-20.0
+	let one = real.Fix { raw: 65536 }
+	let out = array(600, one)
+	let none: [real.Fix] = []
+	flows(g, [one, one, one, one], none, none, false, false, none, none, one, none, out)
+	let map: [f32] = array(400, 0.0)
+	texels(out, 1.0, 0.0, map)
+	let at: [f32] = array(4, 0.0)
+	sample(g, map, 3.0, -7.0, at)
+	assert at[0]==1.0&&at[3]==1.0&&out[1].raw==65536-6554&&out[0].raw==-18*65536
+}

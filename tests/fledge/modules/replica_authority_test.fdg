@@ -1,0 +1,283 @@
+// The 900-tick oracle is tests/fledge/replica.cpp, including its order of
+// random draws on both directions of the lossy link.
+use hashes
+use match_bytes as bytes
+use net_conn as net
+use replica_authority as server
+use replica_guest as client
+use replica_host as host
+use replica_layout as wire
+use replica_schema as schema
+
+fn _prop() -> schema.Definition {
+	let d=schema.definition("prop")
+	d.names=["pos","turn","health","speed","awake","name"]
+	d.radius=60.0
+	d.position=0
+	var pos=schema.field_def(wire.OF_VEC3)
+	pos.low= -512.0; pos.high=512.0; pos.precision=0.0625; pos.smooth=true
+	var turn=schema.field_def(wire.OF_QUAT)
+	turn.bits=10; turn.precision=0.0; turn.smooth=true
+	var health=schema.field_def(wire.OF_INT)
+	health.high=100.0
+	var speed=schema.field_def(wire.OF_FLOAT)
+	speed.low= -8.0; speed.high=8.0; speed.precision=0.125
+	d.fields=[pos,turn,health,speed,schema.field_def(wire.OF_BOOL),schema.field_def(wire.OF_STRING)]
+	return d
+}
+
+fn _schema() -> schema.Schema! {
+	let s=schema.schema()
+	let id=schema.add(s,_prop())?
+	assert id==0
+	return s
+}
+
+fn _whole(x:long) -> schema.Value {
+	var v=host.NO_VALUE
+	v.whole=x
+	return schema.number(v)
+}
+
+test "replica authority schema owns declarations, stable hash, layout and reliable values" {
+	let s=_schema()?
+	// Hasher::str prefixes the byte length. doubles use their exact IEEE bits.
+	assert schema.hash(s)==1494787603546974826
+	let other=schema.schema()
+	let d=_prop()
+	d.always=true; d.position= -1; d.radius=13.0; d.priority=4.0
+	d.fields[0].smooth=false
+	let k=schema.add(other,d)?
+	assert schema.hash(other)==schema.hash(s)
+	d.names[0]="changed"
+	d.fields[0].low=0.0
+	assert schema.field(other,k,"pos")==0&&schema.field(other,k,"unknown")== -1
+	assert schema.hash(other)==schema.hash(s)
+	if let bad=schema.add(other,d) { assert bad<0 }
+	let l=schema.layout(s)
+	assert l.class_bits==1&&l.rows[0].snaps==5&&l.rows[0].fields==6&&l.rows[0].slots==8
+	let m=bytes.mail()
+	schema.write(m.b,l.fields[2],_whole(125))
+	schema.write(m.b,l.fields[4],_whole(-8))
+	schema.write(m.b,l.fields[5],schema.text([1,0,255]))
+	if let n=schema.read(m,l.fields[2]) { assert n.number.whole==100 } else { assert false }
+	if let n=schema.read(m,l.fields[4]) { assert n.number.whole==1 } else { assert false }
+	if let n=schema.read(m,l.fields[5]) { assert bytes.same(n.text,[1,0,255]) } else { assert false }
+	assert m.good&&m.at==m.b.n&&schema.read(m,l.fields[5])==none
+	let before=bytes.letters("a long record whose middle changed")
+	let after=bytes.letters("a long record whose 123 changed")
+	let changed=bytes.mail()
+	assert schema.write_delta(changed.b,before,after)
+	if let v=schema.read_delta(changed,before) { assert bytes.same(v.text,after) } else { assert false }
+	assert changed.at==changed.b.n
+}
+
+struct Trial { state,sum:u64 }
+
+fn _below(t:Trial,n:int) -> int {
+	t.state^=t.state<<13
+	t.state^=t.state>>7
+	t.state^=t.state<<17
+	return int((t.state>>20&4294967295)%u64(n))
+}
+
+fn _on_show(t:Trial,original:fn(ptr,int),from_server,loss:bool,p:ptr,n:int) {
+	if from_server {
+		t.sum=hashes.mix64(t.sum,u64(n))
+		for b in net._taken(p,n) { t.sum=hashes.mix64(t.sum,u64(b)) }
+	}
+	if !loss||_below(t,4)!=0 { original(p,n) }
+}
+
+fn _tap(t:Trial,conn:net.Conn,from_server,loss:bool) {
+	let original=conn.show
+	conn.show=(p,n)=>_on_show(t,original,from_server,loss,p,n)
+}
+
+fn _change(t:Trial,s:server.Server,id:int) {
+	var v=host.NO_VALUE
+	v.x=f32(_below(t,2048))*0.125-128.0
+	v.y=f32(_below(t,2048))*0.125-128.0
+	v.z=f32(_below(t,2048))*0.125-128.0
+	server.set(s,id,0,schema.number(v))
+	v.x=f32(_below(t,17))*0.125-1.0
+	v.y=f32(_below(t,17))*0.125-1.0
+	v.z=f32(_below(t,17))*0.125-1.0
+	v.w=f32(_below(t,17))*0.125-1.0
+	server.set(s,id,1,schema.number(v))
+	v=host.NO_VALUE
+	v.whole=_below(t,101)
+	server.set(s,id,2,schema.number(v))
+	v.x=f32(_below(t,128))*0.125-8.0
+	server.set(s,id,3,schema.number(v))
+	v.whole=_below(t,2)
+	server.set(s,id,4,schema.number(v))
+}
+
+test "replica authority agrees with the original 900 tick two client digest" {
+	let defs=_schema()?
+	let options=server.defaults()
+	options.budget=24000
+	let s=server.server(defs,options)
+	let t=Trial {state:1,sum:1469598103934665603}
+	let guests:[client.Client]=[]
+	for i in 0..2 {
+		let pair=net.pair(net.usual_pair())
+		_tap(t,pair[0],true,i==1)
+		_tap(t,pair[1],false,i==1)
+		assert server.attach(s,pair[0],0)==i+1
+		push(guests,client.client(defs,pair[1],client.defaults()))
+	}
+	let ids:[int]=[]
+	for i in 0..300 {
+		let id=server.create(s,0)
+		push(ids,id)
+		_change(t,s,id)
+		server.set(s,id,5,schema.text(bytes.letters($"prop {i}")))
+	}
+	for tick in 0..900 {
+		let now=1000+17*(tick+1)
+		server.poll(s,now)
+		if tick<800 {
+			for i in 0..20 {
+				let id=ids[_below(t,len(ids))]
+				let v=server.value_of(s,id,0)
+				v.number.x+=f32(_below(t,9))*0.0625-0.25
+				server.set(s,id,0,v)
+				if i==0 { _change(t,s,id) }
+			}
+			if tick%40==39 {
+				let which=_below(t,len(ids))
+				server.destroy(s,ids[which])
+				ids[which]=server.create(s,0)
+				_change(t,s,ids[which])
+				let mine=ids[_below(t,len(ids))]
+				server.set_owner(s,mine,_below(t,3))
+			}
+		}
+		let way=f32(min(tick,800))*0.125
+		server.set_viewer(s,1,way-50.0,0.0,0.0)
+		server.set_viewer(s,2,50.0-way,0.0,0.0)
+		server.tick(s)
+		server.broadcast(s,now)
+		for g in guests { client.poll(g,now) }
+	}
+	let stats=server.stats(s)
+	for x in [stats.entries,stats.creates,stats.differences,stats.starved,stats.relevant] { t.sum=hashes.mix64(t.sum,x) }
+	assert t.sum==0x078357aa0ae87917
+	assert server.server_tick(s)==900&&len(server.clients(s))==2
+	var seen=0
+	for g in guests {
+		assert client.ready(g)
+		for id in client.objects(g) {
+			seen+=1
+			assert client.exists(g,id)&&client.incarnation(g,id)!=0&&client.class_of(g,id)==0
+			let here=client.latest(g,id,0).number
+			let there=server.value_of(s,id,0).number
+			let sample=client.sample(g,id,0).number
+			assert abs(here.x-there.x)<=0.04&&abs(here.y-there.y)<=0.04&&abs(here.z-there.z)<=0.04
+			assert abs(here.x-sample.x)<=0.01&&abs(here.y-sample.y)<=0.01&&abs(here.z-sample.z)<=0.01
+			for i in [2,4] { assert client.latest(g,id,i).number.whole==server.value_of(s,id,i).number.whole }
+			assert bytes.same(client.latest(g,id,5).text,server.value_of(s,id,5).text)
+			assert client.owner_of(g,id)==server.owner_of(s,id)
+		}
+	}
+	assert seen>0&&client.snapshot_loss(guests[1])>0.0
+	server.close(s)
+}
+
+test "replica authority applies owner visibility, reliable fields and peer callbacks" {
+	let defs=_schema()?
+	let o=server.defaults()
+	o.messages=1
+	o.inputs=1
+	let s=server.server(defs,o)
+	let joins:[int]=[]
+	let leaves:[int]=[]
+	let messages:[int]=[]
+	let limited:[int]=[]
+	let inputs:[long]=[]
+	s.join=k=>push(joins,k)
+	s.leave=k=>push(leaves,k)
+	s.message=(k,channel,b)=>push(messages,channel+int(b[0]))
+	s.limited=(k,channel,b)=>push(limited,channel+int(b[0]))
+	s.input=(k,seq,b)=>push(inputs,seq+long(b[0]))
+	let pair=net.pair(net.usual_pair())
+	let g=client.client(defs,pair[1],client.defaults())
+	assert server.attach(s,pair[0],0)==1
+	assert !server.set_peer_budget(s,1,4096)
+	client.poll(g,0)
+	server.poll(s,0)
+	assert len(joins)==1&&joins[0]==1
+	assert server.set_peer_budget(s,1,4096)
+	for bad in [-1,1,4095,10000001] { assert !server.set_peer_budget(s,1,bad) }
+	if let stats=server.peer_stats(s,1) { assert stats.budget==4096&&stats.reliable_bytes==10 } else { assert false }
+	client.poll(g,1)
+	client.send(g,42,[1])
+	client.send(g,43,[2])
+	let b:[u8]=[10]
+	assert client.send_input(g,b)==1
+	assert client.send_input(g,b)==2
+	client.poll(g,2)
+	server.poll(s,2)
+	assert len(inputs)==1&&inputs[0]==11
+	assert len(messages)==1&&messages[0]==43&&len(limited)==1&&limited[0]==45
+	server.poll(s,3)
+	assert len(inputs)==2&&inputs[1]==12
+	let id=server.create(s,0)
+	let born=server.incarnation(s,id)
+	let raw=schema.text(array(5000,3))
+	server.set_fields(s,id,[server.Update {field:2,value:_whole(13)},server.Update {field:5,value:raw},
+		server.Update {field:2,value:_whole(135)},server.Update {field:123,value:_whole(1)}])
+	raw.text[0]=1
+	let stored=server.value_of(s,id,5)
+	assert len(stored.text)==wire.MOST_TEXT&&stored.text[0]==3
+	assert server.value_of(s,id,2).number.whole==135
+	assert !server.set_interest(s,id,120.0,1.0,2)&&server.set_interest(s,id,120.0,1.0,0)
+	server.set_owner(s,id,1)
+	assert server.owner_lease(s,id)!=0&&server.send_owner(s,id,21,[1,2])
+	server.set_visible_to(s,id,1,false)
+	assert server.owner_lease(s,id)==0&&!server.send_owner(s,id,21,[3])
+	server.reset_visibility(s,id,0)
+	assert server.owner_lease(s,id)!=0
+	server.kick(s,1)
+	assert len(leaves)==1&&leaves[0]==1&&server.owner_of(s,id)==0
+	assert server.peer_stats(s,1)==none&&len(server.clients(s))==0
+	server.destroy(s,id)
+	assert !server.exists(s,id)
+	assert server.create(s,0)==id&&server.incarnation(s,id)!=born
+	server.close(s)
+}
+
+test "replica authority writes reliable vectors, rotations and signed values and rejects truncated messages" {
+	let d=_prop()
+	d.fields[2].low= -100.0
+	d.position= -1
+	for i in 0..5 { d.fields[i].reliable=true; d.fields[i].smooth=false }
+	let defs=schema.schema()
+	let k=schema.add(defs,d)?
+	let layout=schema.layout(defs)
+	assert layout.rows[k].snaps==0
+	let f=layout.fields
+	let m=bytes.mail()
+	var v=host.NO_VALUE
+	v.x= -1.25; v.y=0.25; v.z=3.0
+	schema.write(m.b,f[0],schema.number(v))
+	var q=host.NO_VALUE
+	q.w=1.0
+	schema.write(m.b,f[1],schema.number(q))
+	schema.write(m.b,f[2],_whole(-78))
+	schema.write(m.b,f[3],schema.number(v))
+	assert m.b.n==48
+	if let a=schema.read(m,f[0]) { assert a.number.x==v.x&&a.number.y==v.y&&a.number.z==v.z } else { assert false }
+	if let a=schema.read(m,f[1]) { assert abs(a.number.w-1.0)<0.001 } else { assert false }
+	if let a=schema.read(m,f[2]) { assert a.number.whole== -78 } else { assert false }
+	if let a=schema.read(m,f[3]) { assert a.number.x==v.x } else { assert false }
+	assert m.at==m.b.n
+	m.at=0
+	m.b.n=23
+	assert schema.read(m,f[0])==none
+	let broken=bytes.mail()
+	bytes.word(broken.b,wire.MOST_TEXT+1)
+	assert schema.read(broken,f[5])==none
+}

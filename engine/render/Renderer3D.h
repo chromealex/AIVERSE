@@ -69,7 +69,6 @@
 #include "ModelStaticEligibility.h"
 #include "CpuMdiAdaptivePolicy.h"
 #include "AutoCpuBatchPolicy.h"
-#include "StaticCrossModelBatchPolicy.h"
 #include "PersistentGpuSceneUpload.h"
 #include "GpuSceneCulling.h"
 #include "GpuSceneDrawCommands.h"
@@ -352,7 +351,7 @@ public:
     // 64 / 128-tap stable disk (4 fetches each); the blocker search stays. Set by touch-device hosts.
     void setMobileShadowFilter(bool on) { sunShadow_.mobileShadowFilter_ = on; }
     // GL hosts that set gfx::Device::setGlslPrelude("#define NEMI_HW_SHADOW ...") before init:
-    // the lit shaders read the shadow map through a compare sampler (Shaders.h). Call before init.
+    // the lit shaders read the shadow map through a compare sampler (sun_shadow.fdg). Call before init.
     void setHardwareShadowCompare(bool on) { sunShadow_.hwShadowCompare_ = on; }
     bool hardwareShadowCompare() const { return sunShadow_.hwShadowCompare_; }
     // The sun shadow map for the lit shaders' slot (a compare view with hardwareShadowCompare).
@@ -631,7 +630,7 @@ public:
         cpuBatches_.cpuMdiPages_.clear(); // reset page-specific costs on whole-scene reload
         cpuBatches_.cpuMdiAdaptive_ = {};
         cpuBatches_.autoCpuBatch_ = {};
-        cpuBatches_.staticCrossPreflight_.release(); // retire temporary scene identities/capacity
+        cpuBatches_.drawOrder_.release(); // retire temporary scene identities/capacity
         cpuBatches_.clearLayouts(); // release borrowed primitive/model references
         staticModels_.staticRenderPacketBytes_ = 0;
         staticModels_.staticMaterialOwnerBytes_ = 0;
@@ -968,7 +967,7 @@ public:
     // reflections on water. On by default with High shadows; NEMI_TRACE=off|on overrides.
     void setTraceEnabled(bool on) { sceneCapture_.traceWanted_ = on; }
     void setModelReflectionsEnabled(bool on) { modelReflections_ = on; }
-    // Ray of those screen-space reflections (water and glossy models, Shaders.h NEMI_*_SSR): length
+    // Ray of those screen-space reflections (water and glossy models, screen_rays.fdg): length
     // and thickness behind a surface in world units, screen steps 4..64. While the frame's PRISMA
     // settings hold a "screenSpaceReflections" effect, its maxDistance/thickness/steps win (one
     // recipe for both paths). Invalid values are ignored.
@@ -1333,12 +1332,6 @@ public:
     const ModelRenderStats& modelStats() const { return modelStats_; }
     const AutoCpuBatchPolicy& autoCpuBatchStats() const { return cpuBatches_.autoCpuBatch_; }
     static constexpr auto kCpuMdiRollingWindow = CpuModelBatches::kCpuMdiRollingWindow;
-    static constexpr auto kCpuMdiSpikeMinSamples = CpuModelBatches::kCpuMdiSpikeMinSamples;
-    static constexpr auto kCpuMdiSpikeMinP95Ms = CpuModelBatches::kCpuMdiSpikeMinP95Ms;
-    static constexpr auto kCpuMdiSpikeMinExcessMs = CpuModelBatches::kCpuMdiSpikeMinExcessMs;
-    static constexpr auto kCpuMdiSpikeP95ToMeanRatio = CpuModelBatches::kCpuMdiSpikeP95ToMeanRatio;
-    static constexpr auto kCpuMdiSustainedMinMedianMs = CpuModelBatches::kCpuMdiSustainedMinMedianMs;
-    static constexpr auto kCpuMdiSustainedMinMeanShare = CpuModelBatches::kCpuMdiSustainedMinMeanShare;
     using CpuMdiRollingSummary = CpuModelBatches::CpuMdiRollingSummary;
     CpuMdiRollingSummary cpuMdiRollingSummary(size_t phase) const { return cpuBatches_.rollingSummary(phase); }
     // Read-only history reset for a new world/scene. Does not touch any
@@ -1513,7 +1506,7 @@ public:
     void setGeometryPacketTap(GeometryPacketTap tap) {
         geometryPacketTap_=std::move(tap);
     }
-    // Inside a custom lit draw (terrain): bind the terrain lightmap for NEMI_*_BAKED_TERRAIN (BakedShaders.h):
+    // Inside a custom lit draw (terrain): bind the terrain lightmap for NEMI_*_BAKED_TERRAIN (model_draw.fdg):
     // uniform block `uniformSlot`, RGBM page at `lightmapSlot`, shadow mask at `maskSlot` (placeholders when none).
     void bindBakedTerrain(int uniformSlot, int lightmapSlot, int maskSlot) { bakedGi_.bindTerrain(*this, uniformSlot, lightmapSlot, maskSlot); }
 
@@ -1745,7 +1738,6 @@ private:
     uint8_t particleOwnerMode_=0;
     gfx::TextureHandle particleOwnerHeight_, particleOwnerNormal_;
     std::vector<uint32_t> order_;
-    std::vector<std::pair<uint32_t,uint32_t>> geometryRuns_;
     gfx::TextureHandle white_, black_, flatNormal_;
     // One-view borrowed atlas; beginScene drops it before the next view.
     // U6 (nine float4, GiDynamicShaders.h): per cascade origin+1/spacing,

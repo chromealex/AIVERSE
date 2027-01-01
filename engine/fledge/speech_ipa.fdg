@@ -1,0 +1,122 @@
+// The sounds of a line in the letters of the IPA, as espeak-ng writes them: neural voices learned to speak from these.
+// engine/audio/speech/Speech.h says more.
+//
+// Russian: а with stress ɑ (a after й), ё ɵ, а and о without stress ʌ (a at the end of a word, ə in a word without stress), и at the
+// end ɪ, ы y, hard л ɭ, ч tʃʲ, щ ɕ. English: the glides oʊ, eɪ, aɪ, aʊ, ɔɪ, then ɹ, ɚ, and ː after long vowels. A voice passes over
+// what it does not know.
+use speech_plan
+use speech_words as words
+
+const STRESS = "ˈ"
+const SOFT = "ʲ"
+
+// By sound; "": it depends on what is around it.
+let RUSSIAN = ["", "", "", "", "", "u", "y", "", "", "", "", "", "", "j", "v", "ɭ", "r", "r", "m", "n", "n", "p", "b", "t", "d", "k", "ɡ", "f", "v", "s", "z", "", "", "x", "x", "θ", "ð", "tʃ", "ts", "dʒ"]
+let ENGLISH = ["", "", "", "", "", "uː", "ɪ", "æ", "", "", "ɪ", "ʊ", "", "j", "w", "l", "ɹ", "ɹ", "m", "n", "ŋ", "p", "b", "t", "d", "k", "ɡ", "f", "v", "s", "z", "ʃ", "ʒ", "h", "h", "θ", "ð", "tʃ", "ts", "dʒ"]
+
+// The sound next to phone i in the same word, or -1.
+fn _beside(p: [speech_plan.SpeechPhone], i, step: int) -> int {
+	let k = i+step
+	return k>=0&&k<len(p)&&p[k].word==p[i].word ? int(p[k].sound) : -1
+}
+
+fn _has_stress(p: [speech_plan.SpeechPhone], i: int) -> bool {
+	for x in p {
+		if x.word==p[i].word&&x.stressed&&words.is_vowel(x.sound) { return true }
+	}
+	return false
+}
+
+fn _russian(p: [speech_plan.SpeechPhone], i: int) -> str {
+	let sound = int(p[i].sound)
+	let stressed = p[i].stressed
+	let last = i+1>=len(p)||p[i+1].word!=p[i].word
+	let before = _beside(p, i, -1)
+	return match sound {
+		words.A|words.AH => stressed ? (before==words.J ? "a" : "ɑ") : !last ? "ʌ" : _has_stress(p, i) ? "a" : "ə"
+		words.O => !stressed ? "ʌ" : before>=0&&(p[i-1].soft||before==words.J) ? "ɵ" : "o"
+		words.E => stressed ? "e" : "ɪ"
+		words.I|words.IH => !stressed&&last ? "ɪ" : "i"
+		words.SH => p[i].soft ? "ɕ" : "ʃ"
+		words.ZH => p[i].soft ? "ʑ" : "ʒ"
+		_ => RUSSIAN[sound]
+	}
+}
+
+fn _is_soft(p: speech_plan.SpeechPhone) -> bool {
+	return match int(p.sound) {
+		words.J|words.SH|words.ZH|words.TS => false
+		words.CH => true
+		_ => p.soft&&!words.is_vowel(p.sound)
+	}
+}
+
+fn _english(p: [speech_plan.SpeechPhone], i: int) -> str {
+	let sound = int(p[i].sound)
+	let stressed = p[i].stressed
+	let before = _beside(p, i, -1)
+	if !stressed&&(sound==words.U||sound==words.I)&&(before==words.O||before==words.E||before==words.A||before==words.AW) {
+		return sound==words.U ? "ʊ" : "ɪ"
+	}
+	var next = _beside(p, i, 1)
+	if next>=0&&p[i+1].stressed { next = -1 }
+	return match sound {
+		words.A => next==words.U||next==words.I ? "a" : "ɑː"
+		words.E => next==words.I ? "e" : "ɛ"
+		words.I => stressed ? "iː" : "i"
+		words.O => next==words.U ? "o" : "ɑː"
+		words.AH => stressed ? "ʌ" : "ə"
+		words.ER => stressed ? "ɜː" : "ɚ"
+		words.AW => next==words.I ? "ɔ" : "ɔː"
+		_ => ENGLISH[sound]
+	}
+}
+
+fn _add(out: [u8], owner: [int], count: [int], text: str, phone: int) {
+	for c in text {
+		push(out, c)
+		if c&0xC0!=0x80 {
+			owner[count[0]] = phone
+			count[0]++
+		}
+	}
+}
+
+// The marks between two words that a voice knows.
+fn _marks(text: str) -> str {
+	let out: [u8] = []
+	for i in 0..len(text) {
+		let c = text[i]
+		if c==','||c=='.'||c=='!'||c=='?'||c==':'||c==';' {
+			if len(out)==0||out[len(out)-1]!=c { push(out, c) }
+		} else if len(out)==0&&c==0xE2&&i+2<len(text)&&text[i+1]==0x80 {
+			if text[i+2]==0x94||text[i+2]==0x93 { push(out, ',') }
+			if text[i+2]==0xA6 { push(out, '.') }
+		}
+	}
+	return str(out)
+}
+
+// All letters one after the other; `owner` gets the phone of each, -1 for spaces and marks.
+fn letters(p: [speech_plan.SpeechPhone], list: [speech_plan.SpeechWord], text: str, owner: [int]) -> str {
+	let out: [u8] = []
+	let count = [0]
+	var word = -1
+	for i in 0..len(p)+1 {
+		let next = i<len(p) ? p[i].word : -1
+		if i<len(p)&&(p[i].sound==words.SIL||next<0||next>=len(list)) { continue }
+		if word>=0&&next!=word {
+			let from = list[word].to
+			let to = next>=0 ? min(list[next].from, len(text)) : len(text)
+			if from<to { _add(out, owner, count, _marks(slice(text, from, to)), -1) }
+			if next>=0 { _add(out, owner, count, " ", -1) }
+		}
+		if next<0 { break }
+		word = next
+		let russian = list[word].russian
+		if p[i].stressed&&words.is_vowel(p[i].sound) { _add(out, owner, count, STRESS, i) }
+		_add(out, owner, count, russian ? _russian(p, i) : _english(p, i), i)
+		if russian&&_is_soft(p[i]) { _add(out, owner, count, SOFT, i) }
+	}
+	return str(out)
+}

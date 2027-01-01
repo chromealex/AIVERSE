@@ -23,7 +23,7 @@ Input processing is **not** ECS authoritative simulation. Never feed float devic
 
 Files:
 - \`engine/gameplay/Input.h\`: legacy \`InputPhase\`, \`Binding\`, \`resolveInput\`, \`deadzone\` and selection helpers (unchanged).
-- \`engine/platform/input/EnhancedInputCore.h\`: header-only pure C++20 core, target \`NEMI::lib_input\` / native \`nemi_native_use_libraries(target input)\`.
+- \`engine/platform/input/EnhancedInputCore.h\`: the interface of the core; its rules are Fledge (\`engine/fledge/input_flow.fdg\`), so programs link \`NEMI::InputFlow\`, target \`NEMI::lib_input\` / native \`nemi_native_use_libraries(target input)\`.
 - \`engine/platform/EnhancedInputAdapter.h\`: OS event and gamepad conversion; requires platform hosting.
 - \`engine/platform/EnhancedInputConfig.h\`: strict JSON action assets and per-user rebinding profiles; requires the engine \`Json\` type, so native modules link engine interfaces if they need it.
 - \`apps/actor/client.cpp\`: FPS reference use; maps action state to the unchanged \`fps::Input\` command.
@@ -562,13 +562,13 @@ xr.focusLost();                     // headset off / XR focus lost: Canceled for
 - Preset `inputflow_presets::xrReference()`: contexts `XR.Locomotion` (Move, Turn, TeleportAim), `XR.Interaction`
   (GrabLeft/Right, UseLeft/Right, amounts, Menu, primary/secondary) and inactive `XR.UI` (non-consuming pinch, priority
   10). Studio's Input panel offers it as "Use XR defaults".
-- Simulator (`engine/platform/XrSimulator.h`): its own InputFlow and rebindable `XR.Simulator` context. WASD/QE move
+- Simulator (`engine/platform/XrSimulator.h`, rules in `engine/fledge/sim_headset.fdg`): its own InputFlow and rebindable `XR.Simulator` context. WASD/QE move
   the head, right mouse + drag looks, IJKL/UO move the active hand, Tab switches left → right → both, H toggles
   controllers ↔ tracked hands, left mouse = trigger/pinch, middle mouse or G = grip/grab, P = point, Z/X = primary/
   secondary, M = menu, arrows = thumbstick. `step(dt)` returns an `XrFrame` for `XrInput::submit`.
   `XrSimulator::syntheticHand()` builds test skeletons.
 - OpenXR (stage X2): `engine/xr/OpenXrInput` suggests bindings for khr/simple, oculus/touch, valve/index,
-  htc/vive, microsoft/motion, pico4 and hand_interaction profiles (table in `engine/xr/OpenXrBindings.h`), reads
+  htc/vive, microsoft/motion, pico4 and hand_interaction profiles (table in `engine/fledge/xr_runtime.fdg`), reads
   `XR_EXT_hand_tracking` joints and vibrates controllers (`vibrate(hand, amplitude, seconds, hz)`). With LENS
   OpenXR output, call `OpenXrStereo::attachInput(&xr)`; every `frame()` then submits controllers, hands and the head
   pose, and focus loss cancels held actions.
@@ -687,7 +687,7 @@ visibility, coordinates and project before using the same placement method as a 
 `UiLayer` scrolls every `overflow: auto | scroll` box with a finger, as native lists do on iOS and Android. The
 primary touch that lands on the UI is forwarded to a private InputFlow owned by the layer (context
 `UI.TouchScroll`: `UiScrollContact` = Touch code 0, `UiScrollPan` = Touch codes 1/2 as Axis2D, mapping IDs 1-3,
-non-consuming). The gesture (`engine/ui/UiTouchScroll.h`, `nemi::ui::TouchScroll`) reads only those action
+non-consuming). The gesture (`engine/fledge/ui_touch.fdg`) reads only those action
 values:
 
 - A finger that moves less than 8 dp is a tap: the press goes to the widget under it as before.

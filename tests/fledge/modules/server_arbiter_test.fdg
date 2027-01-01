@@ -1,0 +1,58 @@
+use game/archive
+use game/command
+use game/match_setup as setup
+use game/replay
+use game/server_data as server
+use match_host as host
+
+fn _files() -> {str:str} {
+	let w = setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[]}")
+	return {"tiny/game.json":"{}", "tiny/rules.json":w.rules, "tiny/map.json":w.map_}
+}
+
+fn _job(sum:u64) -> host.Case = host.Case {
+	game:"arena", map_file:"map.json", sum, seed:1, ticks:20, delay:2,
+	end:0, commands:[], count:0, sums:[]
+}
+
+fn _answer(j:host.Judge,c:host.Case) -> host.Judgement! {
+	let trial = j.begin(c)
+	if let answer = trial.ready() { return answer }
+	fail("missing immediate verdict")
+}
+
+test "Server arbiter owns game directories but reloads the files on every job" {
+	let files = _files()
+	let read:fn(str)->str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	let dirs = {"arena":"tiny"}
+	let j = server.arbiter(dirs,read,0)
+	dirs["arena"] = "different"
+	dirs["added"] = "tiny"
+	let c = _job(server.load("tiny","map.json",read)?.sum)
+	let verdict = _answer(j,c)?
+	assert verdict.good&&verdict.tick==0&&verdict.result==0&&verdict.differs==0
+	c.game = "added"
+	assert _answer(j,c)?.error=="no data for game added"
+	c.game = "arena"
+	files["tiny/map.json"] += " "
+	assert _answer(j,c)?.error=="game data differs from the players'"
+	files["tiny/map.json"] = "{\"viewScripts\":[\"absent.lua\"]}"
+	assert _answer(j,c)?.error=="script not found: absent.lua"
+}
+
+test "Server arbiter requires exactly the confirmed commands including the last byte" {
+	let files = _files()
+	let read:fn(str)->str! = name => has(files,name) ? files[name] : fail("missing "+name)
+	let c = _job(server.load("tiny","map.json",read)?.sum)
+	let j = server.arbiter({"arena":"tiny"},read,0)
+	let a = archive.writer()
+	replay.command_io(a,command.new_command())
+	c.commands = a.data
+	c.end = 1
+	for count in [0,2,1] {
+		c.count = long(count)
+		if count==1 { push(c.commands,1) }
+		let verdict = _answer(j,c)?
+		assert !verdict.good&&verdict.tick==c.end&&verdict.error=="invalid arbiter command stream"
+	}
+}

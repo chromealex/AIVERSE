@@ -1,0 +1,962 @@
+// How a character moves (engine/mechanics/Locomotion.h, LocomotionModes.h): on the ground and in the air, on ledges, ladders and walls, in
+// water, over obstacles, on a rope. One step gives a speed. The owner of the collisions says what is around the body, moves it and asks
+// again; nothing here looks at the world or changes a position.
+//
+// A run of a game is played again from its inputs, so every operation keeps its order.
+use real
+use space
+
+const GROUND = 0
+const AIR = 1
+const LEDGE = 2
+const LADDER = 3
+const SWIM = 4
+const CLIMB = 5
+const MANTLE = 6
+const DASH = 7
+const WALL_SLIDE = 8
+const WALL_RUN = 9
+const GRAPPLE = 10
+const GLIDE = 11
+
+// Ways over an obstacle.
+const OVER = 1
+const VAULT = 2
+const LEDGE_CLIMB = 3
+const LADDER_EXIT = 4
+
+// What happened in a step.
+const JUMPED: long = 0x1
+const LANDED: long = 0x2
+const SLIDE_START: long = 0x4
+const SLIDE_END: long = 0x8
+const LEDGE_GRAB: long = 0x10
+const LEDGE_CLIMBED: long = 0x20
+const LEDGE_RELEASE: long = 0x40
+const LADDER_ATTACH: long = 0x80
+const LADDER_TOP: long = 0x100
+const LADDER_BOTTOM: long = 0x200
+const LADDER_DETACH: long = 0x400
+const WATER_ENTER: long = 0x800
+const WATER_EXIT: long = 0x1000
+const SURFACED: long = 0x2000
+const DIVED: long = 0x4000
+const CLIMB_START: long = 0x8000
+const CLIMB_END: long = 0x10000
+const TIRED: long = 0x20000
+const WALL_JUMP: long = 0x40000
+const MANTLE_START: long = 0x80000
+const VAULT_START: long = 0x100000
+const MANTLE_END: long = 0x200000
+const MANTLE_ABORT: long = 0x400000
+const DASH_START: long = 0x800000
+const DASH_END: long = 0x1000000
+const WALL_SLIDE_START: long = 0x2000000
+const WALL_SLIDE_END: long = 0x4000000
+const WALL_RUN_START: long = 0x8000000
+const WALL_RUN_END: long = 0x10000000
+const GRAPPLE_ATTACH: long = 0x20000000
+const GRAPPLE_RELEASE: long = 0x40000000
+const DROP_THROUGH: long = 0x80000000
+const GLIDE_START: long = 0x100000000
+const GLIDE_END: long = 0x200000000
+// Told in the same number.
+const LEAPT: long = 0x10000000000 // the body jumped in this step
+const THROUGH: long = 0x20000000000 // platforms that hold only from above do not hold it
+
+const WRONG: long = -1 // something given is not sound
+const ASKS: long = -2 // the owner of the strength has to pay first
+
+// The settings: numbers.
+const GROUND_SPEED = 0
+const AIR_SPEED = 1
+const ACCELERATION = 2
+const BRAKING = 3
+const GRAVITY = 4
+const JUMP = 5
+
+const SLOPE = 0 // turns; what is steeper slides
+const SLIDE_ACCELERATION = 1
+const SLIDE_SPEED = 2
+const LEDGE_LOW = 3
+const LEDGE_HIGH = 4
+const SHIMMY = 5
+const LEDGE_DEPTH = 6
+const LADDER_SPEED = 7
+const LADDER_RISE = 8
+const LADDER_DEPTH = 9
+const LADDER_PUSH = 10
+const SWIM_LEAVE = 11
+const SWIM_FROM = 12
+const FLOATS = 13
+const DIVES = 14
+const SWIM_SPEED = 15
+const SWIM_UP = 16
+const SWIM_ACCELERATION = 17
+const BUOYANCY = 18
+const WATER_JUMP = 19
+const CLIMB_SPEED = 20
+const WALL_PUSH = 21
+const MANTLE_LOW = 22
+const VAULT_HIGH = 23
+const MANTLE_HIGH = 24
+const VAULT_FROM = 25
+const DASH_SPEED = 26
+const DASH_AFTER = 27
+const WALL_SLIDE_SPEED = 28
+const RUN_SPEED = 29
+const RUN_FROM = 30
+const RUN_GRAVITY = 31
+const ROPE_LONGEST = 32
+const ROPE_SPEED = 33
+const ROPE_ARRIVES = 34
+const ROPE_REEL = 35
+const GLIDE_FALL = 36
+const GLIDE_SPEED = 37
+
+// The settings: ticks, first of the motion on the ground and in the air.
+const COYOTE = 0
+const BUFFER = 1
+const JUMPS = 2
+
+const LEDGE_TICKS = 0
+const REGRAB = 1
+const LADDER_TICKS = 2
+const VAULT_TICKS = 3
+const MANTLE_TICKS = 4
+const DASH_TICKS = 5
+const DASH_REST = 6
+const AIR_DASHES = 7
+const RUN_TICKS = 8
+const RUN_REST = 9
+const ROPE_TICKS = 10
+const DROP_TICKS = 11
+const REATTACH = 12
+
+// The settings: yes or no.
+const AUTO_LEDGE = 0
+const CAN_CLIMB = 1
+const CAN_DASH = 2
+const CAN_SLIDE = 3
+const CAN_RUN = 4
+const CAN_GRAPPLE = 5
+const SWINGS = 6
+const CAN_GLIDE = 7
+
+// The settings: strength for climbing.
+const STRENGTH = 0 // 0: no end of it
+const DRAIN = 1
+const REGAIN = 2
+
+// The state: numbers, vectors by where they begin. The speed is apart.
+const RISE = 0
+const FORWARD = 3
+const DASHING = 6
+const ROPE = 9
+
+// The state: ticks and yes or no of the motion on the ground and in the air.
+const M_LAST = 0
+const M_GROUND = 1
+const M_JUMP = 2
+const M_JUMPS = 3
+
+const M_BEGUN = 0
+const M_HAS_GROUND = 1
+const M_BUFFERED = 2
+
+// The state: ticks.
+const LAST = 0
+const SINCE = 1
+const RELEASED_AT = 2
+const RISES = 3
+const LASTS = 4
+const DASH_AT = 5
+const DASH_READY = 6
+const DASHED = 7
+const RUN_AT = 8
+const RUN_READY = 9
+const ROPE_AT = 10
+const DROP_AT = 11
+const BLOCKED = 12 // the last wall until this tick; NEVER: until the ground
+
+// The state: small numbers.
+const MODE = 0
+const WAY = 1
+const BEGUN = 2
+const SLIDING = 3
+const UNDER_WATER = 4
+const RELEASED = 5
+const DROPPING = 6
+
+const LEFT = 0 // of the strength
+const LAST_WALL = 1
+
+const NEVER: long = 0xffffffff
+
+// What the player wants.
+const WISH = 0
+const VERTICAL = 2
+const FACING = 3
+
+// What is around the body: numbers.
+const GROUND_NORMAL = 0
+const LEDGE_NORMAL = 3
+const LADDER_NORMAL = 6
+const WALL_NORMAL = 9
+const OBSTACLE_NORMAL = 12
+const CONTACT_NORMAL = 15
+const ANCHOR = 18 // from the body
+const LEDGE_HEIGHT = 21
+const OBSTACLE_HEIGHT = 22
+const OBSTACLE_DEPTH = 23
+const WATER = 24
+
+// Flags.
+const JUMP_PRESSED = 1
+const GRAB = 2
+const DROP = 4
+const DASH_PRESSED = 8
+const ROPE_PRESSED = 16
+const ROPE_FREED = 32
+const JUMP_HELD = 64
+const ON_GROUND = 128
+const CEILING = 256
+const AT_LEDGE = 512
+const AT_LADDER = 1024
+const LADDER_ENDS = 2048
+const LADDER_BEGINS = 4096
+const CLIMBABLE = 8192
+const OBSTACLE = 16384
+const AT_WALL = 32768
+const RUNNABLE = 65536
+const ONE_WAY = 131072
+const ANCHORED = 262144
+
+fn _three[T](list: [T], at: int) -> space.Three[T] = space.Three { x: list[at], y: list[at+1], z: list[at+2] }
+
+fn _put[T](list: [T], at: int, v: space.Three[T]) {
+	list[at] = v.x
+	list[at+1] = v.y
+	list[at+2] = v.z
+}
+
+fn _level[T: real.Real](x, z: T) -> space.Three[T] = space.Three { x, y: real.whole(x, 0), z }
+fn _up[T: real.Real](y: T) -> space.Three[T] = space.Three { x: real.whole(y, 0), y, z: real.whole(y, 0) }
+fn _still[T: real.Real](like: T) -> space.Three[T] = _up(real.whole(like, 0))
+
+fn _long[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+
+fn _unit[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = _long(v)
+	return l==real.whole(l, 0) ? v : space.over(v, l)
+}
+
+fn _nowhere[T: real.Real](v: space.Three[T]) -> bool {
+	let zero = real.whole(v.x, 0)
+	return v.x==zero&&v.y==zero&&v.z==zero
+}
+
+// At most 1 long.
+fn _wish[T: real.Real](x, z: T) -> space.Three[T] {
+	let v = _level(x, z)
+	return real.whole(x, 1)<space.dot(v, v) ? _unit(v) : v
+}
+
+fn _between[T: real.Real](v: T, low, high: long) -> bool = real.in_range(v, real.whole(v, low), real.whole(v, high))
+fn _limit[T: real.Real](v: T) -> T = real.within(v, real.whole(v, -1000), real.whole(v, 1000))
+fn _toward[T: real.Real](v, target, step: T) -> T = v<target ? real.least(v+step, target) : real.most(v-step, target)
+
+fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool = !_beyond(list[at], most)&&!_beyond(list[at+1], most)&&!_beyond(list[at+2], most)
+fn _beyond[T: real.Real](v: T, most: long) -> bool = v<real.whole(v, -most)||real.whole(v, most)<v
+
+fn _after(tick, from: long) -> long = tick-from&NEVER
+
+fn sound_motion[T: real.Real](n: [T], w: [u32]) -> bool {
+	let zero = real.whole(n[0], 0)
+	return _between(n[GROUND_SPEED], 0, 100)&&_between(n[AIR_SPEED], 0, 100)&&zero<n[ACCELERATION]&&_between(n[ACCELERATION], 0, 1000)&&
+		zero<n[BRAKING]&&_between(n[BRAKING], 0, 1000)&&_between(n[GRAVITY], 0, 1000)&&_between(n[JUMP], 0, 100)&&
+		w[JUMPS]>=1&&w[JUMPS]<=16&&w[COYOTE]<=3600&&w[BUFFER]<=3600
+}
+
+const UNSOUND = -1
+const STAYS = 0
+const LEAPS = 1
+
+// The motion on the ground and in the air: `s` is the speed. `settled`: all of it was found sound before. Says if the body jumps, or
+// UNSOUND, and nothing is changed.
+fn move[T: real.Real](n: [T], w: [u32], s: [T], m: [u32], marks: [u8], wx, wz: T, grounded, pressed, ceiling: bool, tick: long, dt: T, settled: bool) -> int {
+	let zero = real.whole(dt, 0)
+	if !settled {
+		if !_inside(s, 0, 1000)||m[M_JUMPS]>16||marks[M_HAS_GROUND]!=0&&m[M_GROUND]>tick||marks[M_BUFFERED]!=0&&m[M_JUMP]>tick { return UNSOUND }
+		if !sound_motion(n, w)||!(zero<dt)||real.whole(dt, 1)<dt||marks[M_BEGUN]!=0&&tick<=m[M_LAST]||!_between(wx, -1, 1)||!_between(wz, -1, 1) { return UNSOUND }
+	}
+	var vy = s[1]
+	marks[M_BEGUN] = 1
+	m[M_LAST] = tick
+	if grounded {
+		m[M_GROUND] = tick
+		marks[M_HAS_GROUND] = 1
+		m[M_JUMPS] = 0
+		if vy<zero { vy = zero }
+	}
+	if ceiling&&zero<vy { vy = zero }
+	if pressed {
+		marks[M_BUFFERED] = 1
+		m[M_JUMP] = tick
+	}
+	if marks[M_BUFFERED]!=0&&_after(tick, m[M_JUMP])>w[BUFFER] { marks[M_BUFFERED] = 0 }
+	let coyote = marks[M_HAS_GROUND]!=0&&_after(tick, m[M_GROUND])<=w[COYOTE]&&m[M_JUMPS]==0
+	if !grounded&&!coyote&&m[M_JUMPS]==0 { m[M_JUMPS] = 1 }
+	let jump = marks[M_BUFFERED]!=0&&!ceiling&&(grounded||coyote||m[M_JUMPS]<w[JUMPS])
+	if jump {
+		vy = n[JUMP]
+		m[M_JUMPS] += 1
+		marks[M_BUFFERED] = 0
+	}
+	let wish = _wish(wx, wz)
+	let speed = grounded ? n[GROUND_SPEED] : n[AIR_SPEED]
+	let gap = _level(wish.x*speed-s[0], wish.z*speed-s[2])
+	let most = (real.steps(space.dot(wish, wish))!=0 ? n[ACCELERATION] : n[BRAKING])*dt
+	let change = most<_long(gap) ? space.scaled(_unit(gap), most) : gap
+	s[0] = s[0]+change.x
+	s[2] = s[2]+change.z
+	s[1] = !grounded||jump ? real.most(vy-n[GRAVITY]*dt, real.whole(dt, -1000)) : vy
+	return jump ? LEAPS : STAYS
+}
+
+fn _ticks(v, least, most: long) -> bool = v>=least&&v<=most
+
+// The settings and the state without their numbers.
+struct Rules {
+	mt, t: [u32]
+	f: [u8]
+	l: [long]
+}
+
+struct Body {
+	mt, t: [u32]
+	mf, f: [u8]
+	l: [long]
+}
+
+// What is wrong with settings, or nothing.
+fn wrong[T: real.Real](mn, n: [T], w: Rules) -> str {
+	let zero = real.whole(n[0], 0)
+	if !sound_motion(mn, w.mt) { return "locomotion: invalid ground/air motion settings" }
+	if n[SLOPE]<zero||real.ratio(zero, 89, 360)<n[SLOPE] { return "locomotion.maxSlope: expected 0..89 degrees" }
+	if !_between(n[SLIDE_ACCELERATION], 0, 1000)||!_between(n[BUOYANCY], 0, 1000) { return "locomotion: acceleration out of range 0..1000" }
+	if n[SWIM_ACCELERATION]<real.from_steps(zero, 1)||!_between(n[SWIM_ACCELERATION], 0, 1000) { return "locomotion.swimAcceleration: expected 0.001..1000" }
+	if !(_between(n[SLIDE_SPEED], 0, 100)&&_between(n[SHIMMY], 0, 100)&&_between(n[LADDER_SPEED], 0, 100)&&_between(n[LADDER_PUSH], 0, 100)&&
+		_between(n[SWIM_SPEED], 0, 100)&&_between(n[SWIM_UP], 0, 100)&&_between(n[WATER_JUMP], 0, 100)&&_between(n[CLIMB_SPEED], 0, 100)&&
+		_between(n[WALL_PUSH], 0, 100)&&_between(n[VAULT_FROM], 0, 100)) {
+		return "locomotion: speed out of range 0..100"
+	}
+	if !(_between(n[LEDGE_LOW], 0, 10)&&_between(n[LEDGE_HIGH], 0, 10)&&_between(n[LEDGE_DEPTH], 0, 10)&&_between(n[LADDER_RISE], 0, 10)&&
+		_between(n[LADDER_DEPTH], 0, 10)&&_between(n[SWIM_LEAVE], 0, 10)&&_between(n[SWIM_FROM], 0, 10)&&_between(n[FLOATS], 0, 10)&&
+		_between(n[DIVES], 0, 10)&&_between(n[MANTLE_LOW], 0, 10)&&_between(n[VAULT_HIGH], 0, 10)&&_between(n[MANTLE_HIGH], 0, 10)) {
+		return "locomotion: distance out of range 0..10"
+	}
+	if !(_ticks(w.t[LEDGE_TICKS], 2, 3600)&&_ticks(w.t[LADDER_TICKS], 2, 3600)&&_ticks(w.t[VAULT_TICKS], 2, 3600)&&_ticks(w.t[MANTLE_TICKS], 2, 3600)) { return "locomotion: timed phase must last 2..3600 ticks" }
+	if w.t[REGRAB]>3600 { return "locomotion.ledgeRegrabTicks: expected 0..3600" }
+	if w.l[STRENGTH]<0||w.l[STRENGTH]>1000000000||!(_ticks(w.l[DRAIN], 0, 1000000)&&_ticks(w.l[REGAIN], 0, 1000000)) { return "locomotion: stamina out of range" }
+	if n[LEDGE_HIGH]<n[LEDGE_LOW] { return "locomotion.ledgeMinHeight: must not exceed ledgeMaxHeight" }
+	if !(zero<n[SWIM_FROM]) { return "locomotion.swimEnterDepth: must be positive" }
+	if n[SWIM_FROM]<n[SWIM_LEAVE] { return "locomotion.swimExitDepth: must not exceed swimEnterDepth" }
+	if n[FLOATS]<n[SWIM_FROM] { return "locomotion.swimEnterDepth: must not exceed floatDepth" }
+	if n[DIVES]<n[FLOATS] { return "locomotion.floatDepth: must not exceed diveDepth" }
+	if n[VAULT_HIGH]<n[MANTLE_LOW] { return "locomotion.mantleMinHeight: must not exceed vaultMaxHeight" }
+	if n[MANTLE_HIGH]<n[VAULT_HIGH] { return "locomotion.vaultMaxHeight: must not exceed mantleMaxHeight" }
+	if !(_between(n[DASH_SPEED], 0, 100)&&_between(n[DASH_AFTER], 0, 100)&&_between(n[WALL_SLIDE_SPEED], 0, 100)&&
+		_between(n[RUN_SPEED], 0, 100)&&_between(n[RUN_FROM], 0, 100)&&_between(n[ROPE_SPEED], 0, 100)&&
+		_between(n[ROPE_REEL], 0, 100)) { return "locomotion: speed out of range 0..100" }
+	if !_between(n[RUN_GRAVITY], 0, 2) { return "locomotion.wallRunGravityScale: expected 0..2" }
+	if !_between(n[ROPE_LONGEST], 0, 1000) { return "locomotion.grappleMaxLength: expected 0..1000" }
+	if !_between(n[ROPE_ARRIVES], 0, 10) { return "locomotion: distance out of range 0..10" }
+	if !(_ticks(w.t[DASH_TICKS], 1, 3600)&&_ticks(w.t[RUN_TICKS], 1, 3600)) { return "locomotion: timed move must last 1..3600 ticks" }
+	if w.t[ROPE_TICKS]<1||w.t[ROPE_TICKS]>36000 { return "locomotion.grappleTicks: expected 1..36000" }
+	if !(_ticks(w.t[DASH_REST], 0, 3600)&&_ticks(w.t[RUN_REST], 0, 3600)&&_ticks(w.t[DROP_TICKS], 0, 3600)) { return "locomotion: cooldown out of range 0..3600" }
+	if w.t[AIR_DASHES]>16 { return "locomotion.airDashes: expected 0..16" }
+	if w.t[REATTACH]>3600 { return "locomotion: cooldown out of range 0..3600" }
+	if !(_between(n[GLIDE_FALL], 0, 100)&&_between(n[GLIDE_SPEED], 0, 100)) { return "locomotion: speed out of range 0..100" }
+	if n[DASH_SPEED]<n[DASH_AFTER] { return "locomotion.dashEndSpeed: must not exceed dashSpeed" }
+	if n[RUN_SPEED]<n[RUN_FROM] { return "locomotion.wallRunMinSpeed: must not exceed wallRunSpeed" }
+	if n[ROPE_LONGEST]<n[ROPE_ARRIVES] { return "locomotion.grappleArrive: must not exceed grappleMaxLength" }
+	return ""
+}
+
+fn sound_state[T: real.Real](v, s: [T], w: Body) -> bool {
+	let zero = real.whole(s[0], 0)
+	let last = w.t[LAST]
+	if !_inside(v, 0, 1000)||!_inside(s, RISE, 1000)||!_inside(s, FORWARD, 1000)||!_inside(s, DASHING, 1000) { return false }
+	if w.mt[M_JUMPS]>16||w.mf[M_HAS_GROUND]!=0&&w.mt[M_GROUND]>w.mt[M_LAST]||w.mf[M_BUFFERED]!=0&&w.mt[M_JUMP]>w.mt[M_LAST] { return false }
+	if w.f[MODE]>GLIDE||w.f[WAY]>LADDER_EXIT||w.l[LEFT]<0||w.l[LEFT]>1000000000||w.t[DASHED]>16||s[ROPE]<real.whole(s[ROPE], 0)||real.whole(s[ROPE], 1000)<s[ROPE] { return false }
+	if w.f[MODE]==DASH&&_nowhere(_three(s, DASHING))||(w.f[MODE]==GRAPPLE)!=(zero<s[ROPE])||(w.f[MODE]==MANTLE)!=(w.f[WAY]!=0) { return false }
+	if w.f[MODE]==MANTLE&&(w.t[LASTS]<2||w.t[LASTS]>3600||w.t[RISES]<1||w.t[RISES]>=w.t[LASTS]) { return false }
+	if w.f[BEGUN]!=0 {
+		return w.t[DASH_AT]<=last&&w.t[RUN_AT]<=last&&w.t[ROPE_AT]<=last&&(w.f[DROPPING]==0||w.t[DROP_AT]<=last)&&
+			w.mt[M_LAST]==last&&w.t[SINCE]<=last&&(w.f[RELEASED]==0||w.t[RELEASED_AT]<=last)
+	}
+	return w.mf[M_BEGUN]==0&&w.f[SLIDING]==0&&w.f[UNDER_WATER]==0&&w.f[RELEASED]==0&&w.f[DROPPING]==0
+}
+
+// A wall has to have a side.
+fn _sided[T: real.Real](g: [T], at: int, there: bool) -> bool {
+	if !there { return true }
+	let v = _unit(_level(g[at], g[at+2]))
+	return real.ratio(v.x, 1, 2)<space.dot(v, v)
+}
+
+fn sound_given[T: real.Real](p, g: [T], flags: int) -> bool {
+	let zero = real.whole(g[0], 0)
+	for i in 0..5 { if !_between(p[i], -1, 1) { return false } }
+	for i in GROUND_NORMAL..ANCHOR { if !_between(g[i], -2, 2) { return false } }
+	if !_inside(g, ANCHOR, 1000)||flags&ANCHORED!=0&&_nowhere(_three(g, ANCHOR)) { return false }
+	if flags&ON_GROUND!=0&&!(zero<g[GROUND_NORMAL+1]) { return false }
+	if !_between(g[LEDGE_HEIGHT], 0, 100)||!_between(g[OBSTACLE_HEIGHT], 0, 100)||!_between(g[OBSTACLE_DEPTH], 0, 100)||!_between(g[WATER], 0, 10000) { return false }
+	return _sided(g, LEDGE_NORMAL, flags&AT_LEDGE!=0)&&_sided(g, LADDER_NORMAL, flags&AT_LADDER!=0)&&_sided(g, WALL_NORMAL, flags&CLIMBABLE!=0)&&
+		_sided(g, OBSTACLE_NORMAL, flags&OBSTACLE!=0)&&_sided(g, CONTACT_NORMAL, flags&AT_WALL!=0)
+}
+
+// One step: the settings, the state, what is given.
+struct Step[T] {
+	mn, n: [T]
+	w: Rules
+	v, s: [T]
+	m: Body
+	p, g: [T]
+	flags: int
+	wall: long
+	tick: long
+	dt: T
+	owner: int // of the strength: 0 the state, 1 somebody else who was not asked yet, 2 who paid, 3 who refused
+	events: long
+	jumped: bool
+	asks: bool
+	settled: bool // the state had begun, so what was found sound holds for the motion too
+}
+
+fn _is[T](k: Step[T], flag: int) -> bool = k.flags&flag!=0
+fn _zero[T: real.Real](k: Step[T]) -> T = real.whole(k.dt, 0)
+fn _side[T: real.Real](k: Step[T], at: int) -> space.Three[T] = _unit(_level(k.g[at], k.g[at+2]))
+fn _along[T: real.Real](side: space.Three[T]) -> space.Three[T] = _level(side.z, real.minus(side.x)) // to the right of who looks at the wall
+fn _speed[T](k: Step[T]) -> space.Three[T] = _three(k.v, 0)
+
+// A speed that is not of the ground or the air.
+fn _go[T: real.Real](k: Step[T], x, y, z: T) {
+	k.v[0] = _limit(x)
+	k.v[1] = _limit(y)
+	k.v[2] = _limit(z)
+	k.m.mt[M_LAST] = k.tick
+	k.m.mf[M_BEGUN] = 1
+	k.m.mf[M_BUFFERED] = 0
+}
+
+fn _go_by[T: real.Real](k: Step[T], v: space.Three[T]) { _go(k, v.x, v.y, v.z) }
+
+fn _halt[T: real.Real](k: Step[T]) {
+	let zero = _zero(k)
+	_go(k, zero, zero, zero)
+}
+
+fn _enter[T](k: Step[T], mode: int, event: long) {
+	k.m.f[MODE] = mode
+	k.m.t[SINCE] = k.tick
+	k.events |= event
+}
+
+// On the ground or in the air again.
+fn _land[T](k: Step[T], event: long) { _enter(k, _is(k, ON_GROUND) ? GROUND : AIR, event) }
+
+fn _end_slide[T](k: Step[T]) {
+	if k.m.f[SLIDING]!=0 {
+		k.m.f[SLIDING] = 0
+		k.events |= SLIDE_END
+	}
+}
+
+fn _ledge[T: real.Real](k: Step[T]) -> bool =
+	_is(k, AT_LEDGE)&&!(k.g[LEDGE_HEIGHT]<k.n[LEDGE_LOW])&&!(k.n[LEDGE_HIGH]<k.g[LEDGE_HEIGHT])&&
+	(k.m.f[RELEASED]==0||_after(k.tick, k.m.t[RELEASED_AT])>k.w.t[REGRAB])
+
+// Where the player wants to go or else looks. Nowhere if neither.
+fn _heading[T: real.Real](k: Step[T]) -> space.Three[T] {
+	let zero = _zero(k)
+	let w = _level(k.p[WISH], k.p[WISH+1])
+	let v = space.dot(w, w)==zero ? _level(k.p[FACING], k.p[FACING+1]) : w
+	return space.dot(v, v)==zero ? _still(zero) : _unit(v)
+}
+
+// Up in the first half of the time, then onto the obstacle. The tick keeps its length, so the way is the height and the depth.
+fn _start_mantle[T: real.Real](k: Step[T], way, normal: int, height, depth: T, ticks: long, carry: T) {
+	let rise = (ticks+1)/2
+	let ahead = ticks-rise
+	k.m.f[MODE] = MANTLE
+	k.m.f[WAY] = way
+	k.m.t[SINCE] = k.tick
+	k.m.t[RISES] = rise
+	k.m.t[LASTS] = ticks
+	let up = _up(_limit(height/real.times(k.dt, rise)))
+	let on = space.scaled(_side(k, normal), real.minus(real.most(depth/real.times(k.dt, ahead), carry)))
+	_put(k.s, RISE, up)
+	_put(k.s, FORWARD, space.Three { x: _limit(on.x), y: _limit(on.y), z: _limit(on.z) })
+	_put(k.v, 0, up)
+}
+
+fn _wall_jump[T: real.Real](k: Step[T], side, carry: space.Three[T], ends: long) {
+	_go_by(k, space.plus(space.plus(space.scaled(side, k.n[WALL_PUSH]), carry), _up(k.mn[JUMP])))
+	k.m.mt[M_JUMPS] = 1
+	_enter(k, AIR, ends|WALL_JUMP|JUMPED)
+	k.jumped = true
+	if k.wall!=0 {
+		k.m.l[LAST_WALL] = k.wall
+		k.m.t[BLOCKED] = k.tick+k.w.t[REATTACH]&NEVER
+	}
+}
+
+fn _glide[T: real.Real](k: Step[T]) {
+	let v = space.scaled(_heading(k), k.n[GLIDE_SPEED])
+	_go_by(k, space.plus(v, _up(real.most(k.v[1]-k.mn[GRAVITY]*k.dt, real.opposite(k.n[GLIDE_FALL])))))
+}
+
+// A pull flies to the anchor. A swing falls and steers a little; the rope only pulls: a tight one takes the speed away from the anchor
+// and what it is stretched by comes back.
+fn _on_rope[T: real.Real](k: Step[T]) {
+	let n = k.n
+	let away = _three(k.g, ANCHOR)
+	let far = _long(away)
+	let to = _unit(away)
+	if k.w.f[SWINGS]==0 {
+		_go_by(k, space.scaled(to, n[ROPE_SPEED]))
+		return
+	}
+	let least = real.ratio(k.dt, 1, 1000)
+	let rope = real.within(k.s[ROPE]-k.p[VERTICAL]*n[ROPE_REEL]*k.dt, real.most(n[ROPE_ARRIVES], least), real.most(n[ROPE_LONGEST], least))
+	k.s[ROPE] = rope
+	let falls = space.Three { x: k.v[0], y: real.most(k.v[1]-k.mn[GRAVITY]*k.dt, real.whole(k.dt, -1000)), z: k.v[2] }
+	let steered = space.plus(falls, space.scaled(_wish(k.p[WISH], k.p[WISH+1]), k.mn[ACCELERATION]*k.dt*real.ratio(k.dt, 1, 4)))
+	if far<rope {
+		_go_by(k, steered)
+		return
+	}
+	let off = space.dot(steered, to)
+	let kept = off<_zero(k) ? space.gap(steered, space.scaled(to, off)) : steered
+	_go_by(k, space.plus(kept, space.scaled(to, real.least((far-rope)/k.dt, n[ROPE_SPEED]))))
+}
+
+fn _try_rope[T: real.Real](k: Step[T]) -> bool {
+	if !_is(k, ROPE_PRESSED)||k.w.f[CAN_GRAPPLE]==0||!_is(k, ANCHORED) { return false }
+	let far = _long(_three(k.g, ANCHOR))
+	if k.n[ROPE_LONGEST]<far||!(k.n[ROPE_ARRIVES]<far) { return false }
+	_end_slide(k)
+	k.s[ROPE] = far
+	k.m.t[ROPE_AT] = k.tick
+	k.m.mf[M_HAS_GROUND] = 0
+	_enter(k, GRAPPLE, GRAPPLE_ATTACH)
+	_on_rope(k)
+	return true
+}
+
+fn _try_dash[T: real.Real](k: Step[T], on_ground: bool) -> bool {
+	if !_is(k, DASH_PRESSED)||k.w.f[CAN_DASH]==0||k.tick<k.m.t[DASH_READY]||!on_ground&&k.m.t[DASHED]>=k.w.t[AIR_DASHES] { return false }
+	let to = _heading(k)
+	if _nowhere(to) { return false }
+	_end_slide(k)
+	if !on_ground { k.m.t[DASHED] += 1 }
+	_put(k.s, DASHING, to)
+	k.m.t[DASH_AT] = k.tick
+	k.m.t[DASH_READY] = k.tick+k.w.t[DASH_TICKS]+k.w.t[DASH_REST]&NEVER
+	_go_by(k, space.scaled(to, k.n[DASH_SPEED]))
+	k.m.mf[M_HAS_GROUND] = 0
+	_enter(k, DASH, DASH_START)
+	return true
+}
+
+fn _pushes[T: real.Real](k: Step[T], side: space.Three[T]) -> bool =
+	space.dot(_level(k.p[WISH], k.p[WISH+1]), side)<real.minus(real.ratio(k.dt, 1, 2))
+
+// In the air beside a wall: a run along it if fast enough, else a slide down while pushing into it.
+fn _try_wall[T: real.Real](k: Step[T]) -> bool {
+	if !_is(k, AT_WALL)||_is(k, ON_GROUND)||k.wall!=0&&k.wall==k.m.l[LAST_WALL]&&k.tick<k.m.t[BLOCKED] { return false }
+	let zero = _zero(k)
+	let side = _side(k, CONTACT_NORMAL)
+	let along = _along(side)
+	let v = _speed(k)
+	let run = space.dot(v, along)
+	if k.w.f[CAN_RUN]!=0&&_is(k, RUNNABLE)&&k.tick>=k.m.t[RUN_READY]&&run!=zero&&!(real.size(run)<k.n[RUN_FROM]) {
+		k.m.t[RUN_AT] = k.tick
+		k.m.t[DASHED] = 0
+		_go_by(k, space.plus(space.scaled(along, run<zero ? real.opposite(k.n[RUN_SPEED]) : k.n[RUN_SPEED]), _up(real.most(v.y, zero))))
+		_enter(k, WALL_RUN, WALL_RUN_START)
+		return true
+	}
+	if k.w.f[CAN_SLIDE]!=0&&v.y<zero&&_pushes(k, side) {
+		k.m.t[DASHED] = 0
+		_go(k, zero, real.most(v.y, real.opposite(k.n[WALL_SLIDE_SPEED])), zero)
+		_enter(k, WALL_SLIDE, WALL_SLIDE_START)
+		return true
+	}
+	return false
+}
+
+fn _walk[T: real.Real](k: Step[T]) -> bool {
+	let n = k.n
+	let w = k.w
+	let m = k.m
+	let g = k.g
+	let zero = _zero(k)
+	let one = real.whole(zero, 1)
+	let before = m.f[MODE]
+	let on_ground = _is(k, ON_GROUND)
+	let up = _unit(_three(g, GROUND_NORMAL))
+	let flat = up.x==zero&&up.y==one&&up.z==zero
+	let walkable = on_ground&&(flat||!(up.y<real.cosine(n[SLOPE])))
+	let steep = on_ground&&!walkable
+	if _try_rope(k)||_try_dash(k, on_ground) { return true }
+	if _is(k, AT_LADDER)&&_is(k, GRAB) {
+		_halt(k)
+		_enter(k, LADDER, LADDER_ATTACH)
+	} else if _is(k, CLIMBABLE)&&_is(k, GRAB)&&w.f[CAN_CLIMB]!=0&&(k.owner!=0||w.l[STRENGTH]==0||m.l[LEFT]>=w.l[DRAIN]) {
+		_halt(k)
+		_enter(k, CLIMB, CLIMB_START)
+	} else if before==GROUND&&on_ground&&_is(k, ONE_WAY)&&_is(k, DROP) {
+		_go(k, k.v[0], zero, k.v[2])
+		m.mf[M_HAS_GROUND] = 0
+		m.f[DROPPING] = 1
+		m.t[DROP_AT] = k.tick
+		m.f[MODE] = AIR
+		k.events |= DROP_THROUGH
+	} else if _is(k, JUMP_PRESSED)&&_is(k, OBSTACLE)&&!(g[OBSTACLE_HEIGHT]<n[MANTLE_LOW])&&!(n[MANTLE_HIGH]<g[OBSTACLE_HEIGHT])&&!_is(k, CEILING) {
+		let fast = _long(_level(k.v[0], k.v[2]))
+		let vault = before==GROUND&&!(n[VAULT_HIGH]<g[OBSTACLE_HEIGHT])&&!(fast<n[VAULT_FROM])
+		_halt(k)
+		_start_mantle(k, vault ? VAULT : OVER, OBSTACLE_NORMAL, g[OBSTACLE_HEIGHT], g[OBSTACLE_DEPTH], w.t[vault ? VAULT_TICKS : MANTLE_TICKS], vault ? fast : zero)
+		k.events |= vault ? VAULT_START : MANTLE_START
+	} else if before==AIR&&!on_ground&&_ledge(k)&&(_is(k, GRAB)||w.f[AUTO_LEDGE]!=0&&!(zero<k.v[1])) {
+		_halt(k)
+		_enter(k, LEDGE, LEDGE_GRAB)
+	} else if before==AIR&&_try_wall(k) {
+	} else if before==AIR&&w.f[CAN_GLIDE]!=0&&!on_ground&&!_is(k, AT_WALL)&&_is(k, JUMP_HELD)&&!_is(k, JUMP_PRESSED)&&k.v[1]<zero {
+		_glide(k)
+		_enter(k, GLIDE, GLIDE_START)
+	} else if steep {
+		// Too steep to jump: faster and faster down the slope.
+		let v = _speed(k)
+		let into = space.dot(v, up)
+		let on = into<zero ? space.gap(v, space.scaled(up, into)) : v
+		let down = _unit(space.Three { x: up.x*up.y, y: up.y*up.y-one, z: up.z*up.y })
+		let faster = space.plus(on, space.scaled(down, n[SLIDE_ACCELERATION]*k.dt))
+		_go_by(k, n[SLIDE_SPEED]<_long(faster) ? space.scaled(_unit(faster), n[SLIDE_SPEED]) : faster)
+		m.f[MODE] = GROUND
+	} else {
+		let done = move(k.mn, w.mt, k.v, m.mt, m.mf, k.p[WISH], k.p[WISH+1], walkable, _is(k, JUMP_PRESSED), _is(k, CEILING), k.tick, k.dt, k.settled)
+		if done==UNSOUND { return false }
+		k.jumped = done==LEAPS
+		if walkable&&!k.jumped&&!flat { k.v[1] = _limit(zero-(up.x*k.v[0]+up.z*k.v[2])/up.y) } // along the slope
+		m.f[MODE] = walkable&&!k.jumped ? GROUND : AIR
+		if k.jumped { k.events |= JUMPED }
+	}
+	if m.f[MODE]!=GROUND&&m.f[MODE]!=AIR {
+		_end_slide(k)
+		return true
+	}
+	if steep!=(m.f[SLIDING]!=0) { k.events |= steep ? SLIDE_START : SLIDE_END }
+	m.f[SLIDING] = steep ? 1 : 0
+	if m.f[MODE]==GROUND {
+		if before==AIR { k.events |= LANDED }
+		if !steep&&k.owner==0 { m.l[LEFT] = min(w.l[STRENGTH], m.l[LEFT]+w.l[REGAIN]) }
+		m.t[DASHED] = 0
+		if m.t[BLOCKED]==NEVER { m.t[BLOCKED] = 0 }
+	}
+	if m.f[MODE]!=before { m.t[SINCE] = k.tick }
+	return true
+}
+
+fn _on_ledge[T: real.Real](k: Step[T]) {
+	let half = real.ratio(k.dt, 1, 2)
+	let lift = k.p[VERTICAL]
+	if !_is(k, AT_LEDGE)||_is(k, DROP)||lift<real.minus(half) {
+		_halt(k)
+		_enter(k, AIR, LEDGE_RELEASE)
+		k.m.f[RELEASED] = 1
+		k.m.t[RELEASED_AT] = k.tick
+	} else if _is(k, JUMP_PRESSED)||half<lift {
+		_halt(k)
+		_start_mantle(k, LEDGE_CLIMB, LEDGE_NORMAL, k.g[LEDGE_HEIGHT], k.n[LEDGE_DEPTH], k.w.t[LEDGE_TICKS], _zero(k))
+		k.events |= LEDGE_CLIMBED
+	} else {
+		_go_by(k, space.scaled(_along(_side(k, LEDGE_NORMAL)), k.p[WISH]*k.n[SHIMMY]))
+	}
+}
+
+fn _on_ladder[T: real.Real](k: Step[T]) {
+	let n = k.n
+	let zero = _zero(k)
+	let lift = k.p[VERTICAL]
+	if !_is(k, AT_LADDER)||_is(k, DROP) {
+		_halt(k)
+		_enter(k, AIR, LADDER_DETACH)
+	} else if _is(k, JUMP_PRESSED) {
+		_go_by(k, space.plus(space.scaled(_side(k, LADDER_NORMAL), n[LADDER_PUSH]), _up(k.mn[JUMP])))
+		k.m.mt[M_JUMPS] = 1
+		_enter(k, AIR, LADDER_DETACH|JUMPED)
+		k.jumped = true
+	} else if _is(k, LADDER_ENDS)&&zero<lift {
+		_halt(k)
+		_start_mantle(k, LADDER_EXIT, LADDER_NORMAL, n[LADDER_RISE], n[LADDER_DEPTH], k.w.t[LADDER_TICKS], zero)
+		k.events |= LADDER_TOP
+	} else if (_is(k, LADDER_BEGINS)||_is(k, ON_GROUND))&&lift<zero {
+		_halt(k)
+		_enter(k, GROUND, LADDER_BOTTOM)
+	} else {
+		_go(k, zero, lift*n[LADDER_SPEED], zero)
+	}
+}
+
+fn _on_wall[T: real.Real](k: Step[T]) {
+	let n = k.n
+	let zero = _zero(k)
+	let lift = k.p[VERTICAL]
+	let side = _side(k, WALL_NORMAL)
+	if zero<lift&&_ledge(k) {
+		_halt(k)
+		_enter(k, LEDGE, CLIMB_END|LEDGE_GRAB)
+	} else if !_is(k, CLIMBABLE)||_is(k, DROP) {
+		_halt(k)
+		_enter(k, AIR, CLIMB_END)
+	} else if _is(k, JUMP_PRESSED) {
+		_go_by(k, space.plus(space.scaled(side, n[WALL_PUSH]), _up(k.mn[JUMP])))
+		k.m.mt[M_JUMPS] = 1
+		_enter(k, AIR, CLIMB_END|WALL_JUMP|JUMPED)
+		k.jumped = true
+	} else if _is(k, ON_GROUND)&&lift<zero {
+		_halt(k)
+		_enter(k, GROUND, CLIMB_END)
+	} else if k.owner==1 {
+		k.asks = true
+	} else if k.owner==3||k.owner==0&&k.w.l[STRENGTH]>0&&k.m.l[LEFT]<k.w.l[DRAIN] {
+		_halt(k)
+		_enter(k, AIR, CLIMB_END|TIRED)
+	} else {
+		if k.owner==0&&k.w.l[STRENGTH]>0 { k.m.l[LEFT] -= k.w.l[DRAIN] }
+		_go_by(k, space.plus(space.scaled(_along(side), k.p[WISH]*n[CLIMB_SPEED]), _up(lift*n[CLIMB_SPEED])))
+	}
+}
+
+fn _in_water[T: real.Real](k: Step[T]) -> bool {
+	let n = k.n
+	let g = k.g
+	let zero = _zero(k)
+	let deep = g[WATER]
+	let lift = k.p[VERTICAL]
+	if deep<n[SWIM_LEAVE] {
+		_land(k, WATER_EXIT)
+		k.m.f[UNDER_WATER] = 0
+		return _walk(k)
+	}
+	if _is(k, JUMP_PRESSED)&&!(n[DIVES]<deep) { // the head is above the water
+		_go(k, k.v[0], n[WATER_JUMP], k.v[2])
+		k.m.mt[M_JUMPS] = 1
+		k.m.f[UNDER_WATER] = 0
+		_enter(k, AIR, WATER_EXIT|JUMPED)
+		k.jumped = true
+		return true
+	}
+	let wanted = space.scaled(_wish(k.p[WISH], k.p[WISH+1]), n[SWIM_SPEED])
+	let gap = _level(wanted.x-k.v[0], wanted.z-k.v[2])
+	let step = n[SWIM_ACCELERATION]*k.dt
+	let change = step<_long(gap) ? space.scaled(_unit(gap), step) : gap
+	let floating = real.within((deep-n[FLOATS])*n[BUOYANCY], real.minus(n[SWIM_UP]), n[SWIM_UP])
+	var target = lift==zero ? floating : lift*n[SWIM_UP]
+	if zero<lift&&!(n[FLOATS]<deep) { target = real.least(target, floating) } // nobody swims above the water
+	if _is(k, ON_GROUND)&&target<zero { target = zero }
+	_go(k, k.v[0]+change.x, _toward(k.v[1], target, step), k.v[2]+change.z)
+	let under = n[DIVES]<deep
+	if under!=(k.m.f[UNDER_WATER]!=0) { k.events |= under ? DIVED : SURFACED }
+	k.m.f[UNDER_WATER] = under ? 1 : 0
+	return true
+}
+
+fn _over[T: real.Real](k: Step[T]) -> bool {
+	let m = k.m
+	let gone = _after(k.tick, m.t[SINCE])
+	if _is(k, CEILING)&&gone<m.t[RISES] {
+		m.f[WAY] = 0
+		_halt(k)
+		_enter(k, AIR, MANTLE_ABORT)
+		return true
+	}
+	if gone<m.t[LASTS] {
+		_go_by(k, _three(k.s, gone<m.t[RISES] ? RISE : FORWARD))
+		return true
+	}
+	let zero = _zero(k)
+	let vault = m.f[WAY]==VAULT
+	let x = vault ? k.s[FORWARD] : zero
+	let z = vault ? k.s[FORWARD+2] : zero
+	_rest_mantle(k)
+	_land(k, MANTLE_END)
+	_put(k.v, 0, _level(x, z))
+	m.mf[M_HAS_GROUND] = 0
+	m.mf[M_BUFFERED] = 0
+	return _walk(k)
+}
+
+fn _rest_mantle[T: real.Real](k: Step[T]) {
+	let still = _still(k.dt)
+	k.m.f[WAY] = 0
+	_put(k.s, RISE, still)
+	_put(k.s, FORWARD, still)
+}
+
+fn _in_dash[T: real.Real](k: Step[T]) -> bool {
+	let to = _three(k.s, DASHING)
+	let blocked = _is(k, AT_WALL)&&space.dot(to, _side(k, CONTACT_NORMAL))<real.minus(real.ratio(k.dt, 1, 2))
+	if _try_rope(k) {
+		k.events |= DASH_END
+		return true
+	}
+	if _after(k.tick, k.m.t[DASH_AT])<k.w.t[DASH_TICKS]&&!blocked {
+		_go_by(k, space.scaled(to, k.n[DASH_SPEED])) // nothing falls in a dash
+		return true
+	}
+	_put(k.v, 0, blocked ? _still(k.dt) : space.scaled(to, k.n[DASH_AFTER]))
+	k.m.mf[M_BUFFERED] = 0
+	_land(k, DASH_END)
+	return _walk(k)
+}
+
+fn _down_wall[T: real.Real](k: Step[T]) -> bool {
+	if _try_rope(k)||_try_dash(k, false) {
+		k.events |= WALL_SLIDE_END
+		return true
+	}
+	let zero = _zero(k)
+	if _is(k, ON_GROUND)||!_is(k, AT_WALL)||!_pushes(k, _side(k, CONTACT_NORMAL)) {
+		_land(k, WALL_SLIDE_END)
+		return _walk(k)
+	}
+	if _is(k, JUMP_PRESSED) {
+		_wall_jump(k, _side(k, CONTACT_NORMAL), _still(zero), WALL_SLIDE_END)
+	} else {
+		_go(k, zero, real.most(k.v[1]-k.mn[GRAVITY]*k.dt, real.opposite(k.n[WALL_SLIDE_SPEED])), zero)
+	}
+	return true
+}
+
+fn _along_wall[T: real.Real](k: Step[T]) -> bool {
+	let m = k.m
+	let rested = k.tick+k.w.t[RUN_REST]&NEVER
+	if _try_rope(k)||_try_dash(k, false) {
+		k.events |= WALL_RUN_END
+		m.t[RUN_READY] = rested
+		return true
+	}
+	let over = _after(k.tick, m.t[RUN_AT])>=k.w.t[RUN_TICKS]
+	if _is(k, ON_GROUND)||!_is(k, AT_WALL)||_is(k, DROP)||over {
+		if !_is(k, ON_GROUND)&&_is(k, AT_WALL)&&k.wall!=0&&over { // this wall again only after the ground
+			m.l[LAST_WALL] = k.wall
+			m.t[BLOCKED] = NEVER
+		}
+		_land(k, WALL_RUN_END)
+		m.t[RUN_READY] = rested
+		return _walk(k)
+	}
+	let side = _side(k, CONTACT_NORMAL)
+	let along = _along(side)
+	let v = _speed(k)
+	let run = space.scaled(along, space.dot(v, along)<_zero(k) ? real.opposite(k.n[RUN_SPEED]) : k.n[RUN_SPEED])
+	if _is(k, JUMP_PRESSED) {
+		m.t[RUN_READY] = rested
+		_wall_jump(k, side, run, WALL_RUN_END)
+	} else {
+		_go_by(k, space.plus(run, _up(real.most(v.y-k.mn[GRAVITY]*k.n[RUN_GRAVITY]*k.dt, real.whole(k.dt, -1000)))))
+	}
+	return true
+}
+
+fn _in_glide[T: real.Real](k: Step[T]) -> bool {
+	if _try_rope(k)||_try_dash(k, false) {
+		k.events |= GLIDE_END
+		return true
+	}
+	if _is(k, ON_GROUND)||_is(k, AT_WALL)||!_is(k, JUMP_HELD) {
+		_land(k, GLIDE_END)
+		return _walk(k)
+	}
+	_glide(k)
+	return true
+}
+
+fn _in_rope[T: real.Real](k: Step[T]) {
+	let there = !_is(k, ANCHORED)||_is(k, ROPE_FREED)||_after(k.tick, k.m.t[ROPE_AT])>=k.w.t[ROPE_TICKS]
+	let v = _speed(k)
+	if !there&&_is(k, JUMP_PRESSED) {
+		_go(k, v.x, real.most(v.y, _zero(k))+k.mn[JUMP], v.z)
+		k.m.mt[M_JUMPS] = 1
+		k.jumped = true
+		_enter(k, AIR, GRAPPLE_RELEASE|JUMPED)
+	} else if there||k.w.f[SWINGS]==0&&!(k.n[ROPE_ARRIVES]<_long(_three(k.g, ANCHOR))) {
+		_go_by(k, v)
+		_land(k, GRAPPLE_RELEASE)
+	} else {
+		_on_rope(k)
+	}
+}
+
+// Into the water from what it does now.
+fn _splash[T: real.Real](k: Step[T]) {
+	let mode = k.m.f[MODE]
+	if mode==CLIMB { k.events |= CLIMB_END }
+	if mode==DASH { k.events |= DASH_END }
+	if mode==WALL_SLIDE { k.events |= WALL_SLIDE_END }
+	if mode==GLIDE { k.events |= GLIDE_END }
+	if mode==WALL_RUN {
+		k.events |= WALL_RUN_END
+		k.m.t[RUN_READY] = k.tick+k.w.t[RUN_REST]&NEVER
+	}
+	_end_slide(k)
+	_enter(k, SWIM, WATER_ENTER)
+}
+
+fn _act[T: real.Real](k: Step[T]) -> bool {
+	match int(k.m.f[MODE]) {
+		LEDGE => _on_ledge(k)
+		LADDER => _on_ladder(k)
+		CLIMB => _on_wall(k)
+		GRAPPLE => _in_rope(k)
+		SWIM => { return _in_water(k) }
+		MANTLE => { return _over(k) }
+		DASH => { return _in_dash(k) }
+		WALL_SLIDE => { return _down_wall(k) }
+		WALL_RUN => { return _along_wall(k) }
+		GLIDE => { return _in_glide(k) }
+		_ => { return _walk(k) }
+	}
+	return true
+}
+
+// One tick. Gives what happened, or WRONG or ASKS, and then the state is spoiled: the caller keeps its own. A sound state that had begun stays
+// sound: speeds are kept in their bounds, counts and times in those of the settings.
+fn step[T: real.Real](mn, n: [T], w: Rules, v, s: [T], m: Body, p, g: [T], flags: int, wall, tick: long, dt: T, owner: int) -> long {
+	let zero = real.whole(dt, 0)
+	if len(wrong(mn, n, w))>0||!sound_state(v, s, m)||!(zero<dt)||real.whole(dt, 1)<dt||m.f[BEGUN]!=0&&tick<=m.t[LAST]||!sound_given(p, g, flags) { return WRONG }
+	let settled = m.f[BEGUN]!=0
+	if !settled {
+		m.l[LEFT] = w.l[STRENGTH]
+		m.f[BEGUN] = 1
+	}
+	let k = Step { mn, n, w, v, s, m, p, g, flags, wall, tick, dt, owner, events: 0, jumped: false, asks: false, settled }
+	let mode = m.f[MODE]
+	let wet = mode==GROUND||mode==CLIMB||mode==DASH||mode==WALL_SLIDE||mode==WALL_RUN||mode==GLIDE||mode==AIR&&!(zero<v[1])
+	if wet&&!(g[WATER]<n[SWIM_FROM]) { _splash(k) }
+	if !_act(k) { return WRONG }
+	if k.asks { return ASKS }
+	if m.f[MODE]!=GRAPPLE { s[ROPE] = zero }
+	if m.f[DROPPING]!=0&&_after(tick, m.t[DROP_AT])>w.t[DROP_TICKS] { m.f[DROPPING] = 0 }
+	if m.f[MODE]!=MANTLE&&m.f[WAY]!=0 { _rest_mantle(k) }
+	m.t[LAST] = tick
+	m.mt[M_LAST] = tick
+	m.mf[M_BEGUN] = 1
+	if !settled&&!sound_state(v, s, m) { return WRONG }
+	return k.events|(k.jumped ? LEAPT : 0)|(m.f[DROPPING]!=0 ? THROUGH : 0)
+}

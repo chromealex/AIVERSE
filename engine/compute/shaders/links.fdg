@@ -1,0 +1,28 @@
+// Links: ways between two places that are no step of the grid. Their table in a buffer is {how many}, then three lists of that many
+// rows: {from, to, cost, off|row in the third list} by `from`, {to, from, cost, off|row} by `to`, and {from, to, cost, link} in the
+// order of the links (engine/nav/GridLinks.h). `off` is the highest bit.
+
+fn none() -> u32 { return u32(4294967295) }
+fn flag() -> u32 { return u32(2147483648) }
+
+// Costs do not go over none().
+fn sum(a, b: u32) -> u32 { return select(a+b, none(), a+b<a) }
+
+fn load(words: [u32], k: u32) -> uvec4 { return uvec4(words[k], words[k+1], words[k+2], words[k+3]) }
+fn row(words: [u32], table, list, j: u32) -> uvec4 { return load(words, table+1+4*(list*words[table]+j)) }
+
+// The first row of a list with this key or a greater one.
+fn first(words: [u32], table, list, key: u32) -> u32 {
+	let count = words[table]
+	var low = u32(0)
+	var high = count
+	while low<high {
+		let m = (low+high)/2
+		if words[table+1+4*(list*count+m)]<key {
+			low = m+1
+		} else {
+			high = m
+		}
+	}
+	return low
+}

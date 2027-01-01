@@ -55,7 +55,7 @@ int main() {
 }
 #else
 #if defined(NEMI_SUN_VSM_TEST_METAL) && defined(__APPLE__)
-#define main() nemiMain(int,char**)   // PlatformMac.mm owns main()
+#define main() nemiMain(int,char**)   // PlatformMac.cpp owns main()
 #endif
 int main() {
 #if defined(NEMI_SUN_VSM_TEST_METAL)

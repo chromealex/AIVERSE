@@ -1,0 +1,196 @@
+// Edits of single things in a running match, for editors: place, health, owner, type; a new thing, one taken away. An edit that is not allowed changes
+// nothing. Only fields that need no more than being written are here; the type and the owner go the way that the game itself goes.
+use game/common_components
+use game/components
+use game/game
+use game/game_core
+use game/game_data
+use game/gameplay_actions
+use game/num
+use game/pairs
+use game/pools
+use game/rules_tuning
+use game/sides
+use game/vec
+use game_data as data
+
+enum ValueKind { Whole, Number, Three }
+
+struct Field { component: str, name: str, title: str, kind: ValueKind }
+
+// Native.cpp binds these callbacks per match. A module owns its ECS
+// data. Only its declarations and handlers belong to the registry.
+struct Binding {
+	id:str
+	field:Field
+	write:fn(pools.Entity,[long])->bool
+	read:(fn(pools.Entity)->[long]?)?
+}
+
+fn copy_field(f:Field) -> Field = Field {component:f.component,name:f.name,title:f.title,kind:f.kind}
+
+fn fields_for(g:game.Game) -> [Field] {
+	let all_ = fields()
+	for b in g.core.native.live_fields { push(all_,copy_field(b.field)) }
+	return all_
+}
+
+fn fields() -> [Field] = [
+	Field { component: "Transform", name: "pos", title: "Position", kind: ValueKind.Three },
+	Field { component: "Transform", name: "yaw", title: "Yaw (turns)", kind: ValueKind.Number },
+	Field { component: "Unit", name: "hp", title: "Health", kind: ValueKind.Number },
+	Field { component: "Unit", name: "energy", title: "Energy", kind: ValueKind.Number },
+	Field { component: "Unit", name: "facing", title: "Facing", kind: ValueKind.Three },
+	Field { component: "Unit", name: "type", title: "Type (rules index)", kind: ValueKind.Whole },
+	Field { component: "Owner", name: "player", title: "Owner (player slot)", kind: ValueKind.Whole }
+][..]
+
+fn _vec(v: [long]) -> vec.V3 = vec.V3 { x: num.from_steps(v[0]), y: num.from_steps(v[1]), z: num.from_steps(v[2]) }
+fn _steps(v: vec.V3) -> [long] = [num.steps(v.x), num.steps(v.y), num.steps(v.z)][..]
+
+// Whole numbers, or numbers in 1/65536; three of a place.
+fn set(g: game.Game, e: pools.Entity, component, field: str, v: [long]) -> bool {
+	for b in g.core.native.live_fields {
+		if b.field.component!=component||b.field.name!=field { continue }
+		if !has(g.core.native.legacy,b.id)||len(v)!=(b.field.kind==ValueKind.Three ? 3 : 1) { return false }
+		let write = b.write
+		return write(e,v[..])
+	}
+	return match component+"."+field {
+		"Transform.pos" => _move(g, e, _vec(v))
+		"Transform.yaw" => _turn(g, e, v[0])
+		"Unit.hp" => _heal(g, e, v[0])
+		"Unit.energy" => _charge(g, e, v[0])
+		"Unit.facing" => _face(g, e, v)
+		"Unit.type" => _change(g, e, v[0])
+		"Owner.player" => _give(g, e, v[0])
+		_ => false
+	}
+}
+
+fn value(g: game.Game, e: pools.Entity, component, field: str) -> [long]? {
+	for b in g.core.native.live_fields {
+		if b.field.component!=component||b.field.name!=field { continue }
+		if !has(g.core.native.legacy,b.id) { return none }
+		if let read = b.read { if let v = read(e) { return v[..] } }
+		return none
+	}
+	let t = pools.row(g.transform, e)
+	let u = pools.row(g.unit, e)
+	let o = pools.row(g.owner, e)
+	if component=="Transform" {
+		if t<0 { return none }
+		if field=="pos" { return _steps(g.transform.data[t].pos) }
+		if field=="yaw" { return [num.steps(g.transform.data[t].yaw)][..] }
+	}
+	if component=="Unit" {
+		if u<0 { return none }
+		if field=="hp" { return [num.steps(g.unit.data[u].hp)][..] }
+		if field=="energy" { return [num.steps(g.unit.data[u].energy)][..] }
+		if field=="facing" { return _steps(g.unit.data[u].facing) }
+		if field=="type" { return [long(g.unit.data[u].type_)][..] }
+	}
+	if component=="Owner"&&field=="player"&&o>=0 { return [long(g.owner.data[o].player)][..] }
+	return none
+}
+
+// Only what moves: a building holds cells of the grid. The place before goes along, so that a picture of a halted match shows no streak.
+fn _move(g: game.Game, e: pools.Entity, p: vec.V3) -> bool {
+	let t = pools.row(g.transform, e)
+	if t<0||pools.has(g.footprint, e) { return false }
+	g.transform.data[t].pos = p
+	g.transform.data[t].prev_pos = p
+	return true
+}
+
+fn _turn(g: game.Game, e: pools.Entity, v: long) -> bool {
+	let t = pools.row(g.transform, e)
+	if t<0||v<0||v>=65536 { return false }
+	g.transform.data[t].yaw = num.from_steps(v)
+	return true
+}
+
+// Never to zero: that is taking the thing away.
+fn _heal(g: game.Game, e: pools.Entity, v: long) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||v<=0||v>num.steps(game_core.stat(g, e, game_data.Stat.MaxHp)) { return false }
+	g.unit.data[u].hp = num.from_steps(v)
+	return true
+}
+
+fn _charge(g: game.Game, e: pools.Entity, v: long) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0 { return false }
+	let types = pairs.the(g.core.rules).types
+	let kind = int(g.unit.data[u].type_)
+	if kind>=len(types)||v<0||v>num.steps(types[kind].max_energy) { return false }
+	g.unit.data[u].energy = num.from_steps(v)
+	return true
+}
+
+fn _face(g: game.Game, e: pools.Entity, v: [long]) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||v[0]==0&&v[1]==0&&v[2]==0 { return false }
+	g.unit.data[u].facing = _vec(v)
+	return true
+}
+
+fn _change(g: game.Game, e: pools.Entity, v: long) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||v<0||v>=len(pairs.the(g.core.rules).types)||g.unit.data[u].hp<=num.zero() { return false }
+	return v==g.unit.data[u].type_||gameplay_actions.transform_unit(g, e, int(v))
+}
+
+fn _give(g: game.Game, e: pools.Entity, v: long) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||!pools.has(g.owner, e)||!pools.has(g.transform, e)||g.unit.data[u].hp<=num.zero() { return false }
+	if v<0||v>=sides.slots(g) { return false }
+	gameplay_actions.set_unit_owner(g, e, int(v))
+	return true
+}
+
+fn add(g: game.Game, type_: str, owner: int, point: vec.V3) -> pools.Entity {
+	let kind = game_data.find_type(pairs.the(g.core.rules), type_)
+	return kind<0 ? pools.nobody() : game_core.spawn_(g, kind, owner, point, false)
+}
+
+// A silent death: the next tick takes it away as it takes away all that die, without rewards and effects.
+fn remove(g: game.Game, e: pools.Entity) -> bool {
+	let u = pools.row(g.unit, e)
+	if u<0||g.unit.data[u].hp<=num.zero() { return false }
+	g.unit.data[u].hp = num.zero()
+	g.unit.data[u].flags |= components.UNIT_SILENT
+	return true
+}
+
+// Tuned numbers of the rules (rules_tuning.fdg) into the match. What things hold already, their health for one, stays.
+fn tune(g: game.Game, base: data.Node, state: str, load: fn(data.Node) -> rules_tuning.Sheet!) -> bool {
+	let live = pairs.the(g.core.rules)
+	return match rules_tuning.tuned(base, rules_tuning.sheet(live), state, load) {
+		ok(s) => _tuned(s, live)
+		err(e) => false
+	}
+}
+
+fn _tuned(s: rules_tuning.Sheet, live: game_data.Rules) -> bool {
+	rules_tuning.copy(s, live)
+	return true
+}
+
+test "a thing is moved, turned and taken away" {
+	let g = game.new_game()
+	let e = game.create(g)
+	assert !set(g, e, "Transform", "yaw", [5])&&value(g, e, "Unit", "hp")==none
+	pools.put(g.transform, e, common_components.new_transform())
+	var u = components.new_unit()
+	u.hp = num.of(3)
+	pools.put(g.unit, e, u)
+	assert set(g, e, "Transform", "pos", [65536, 0, 131072])&&set(g, e, "Transform", "yaw", [100])&&!set(g, e, "Transform", "yaw", [65536])
+	let t = pools.get(g.transform, e)
+	assert t.pos.z==num.of(2)&&t.prev_pos.x==num.of(1)&&num.steps(t.yaw)==100
+	assert set(g, e, "Unit", "facing", [0, 0, 65536])&&!set(g, e, "Unit", "facing", [0, 0, 0])
+	assert remove(g, e)&&!remove(g, e)
+	pools.put(g.footprint, e, components.new_footprint())
+	assert !set(g, e, "Transform", "pos", [0, 0, 0])
+	assert all(fields(), f => value(g, e, f.component, f.name)!=none||f.component=="Owner")
+}

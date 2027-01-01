@@ -11,11 +11,12 @@
 // they are stopped. Scraping drags one surface over the other: the profile of the rougher one is the force.
 // Units are SI, sound is pressure in pascals one metre away. Presentation only, never simulation state.
 //
+// The code is Fledge (engine/fledge/contact_sound.fdg, contact_file.fdg).
+//
 // GPU-TWIN: exempt — a chain of resonators where every sample needs the one before it, due within one audio block; a
-// read-back from the GPU comes later than that. The bank has a SIMD path (resonatorBank).
+// read-back from the GPU comes later than that. The compiler turns the loop over the vibrations into SIMD.
 #pragma once
 #include "ModalShape.h"
-#include "engine/core/simd/Simd.h"
 #include <memory>
 #include <span>
 #include <string>
@@ -64,17 +65,16 @@ public:
     void drive(Vec point, Vec direction, float out[kPadded]) const;
     float curvature(Vec point) const;                    // radius of the surface there, m
     float inertia(Vec point, Vec direction) const;       // kg that a push at `point` has to move; less far from the centre
-    const float* omega() const { return omega_.data(); }
-    const float* decay() const { return decay_.data(); }
-    const float* pressure() const { return pressure_.data(); }
 private:
+    friend struct BodyRows;
     Material material_;
     Shape shape_;
     std::shared_ptr<const ModalModel> model_;
-    std::array<int, kPadded> index_{};                   // audible mode -> mode of the model, kModes and more: diffuse
+    std::array<int32_t, kPadded> index_{};               // audible mode -> mode of the model, kModes and more: diffuse
     std::array<float, kPadded> omega_{}, decay_{}, pressure_{};
     int modes_ = 0;
     float mass_ = 0, extent_ = 1, scale_ = 0, diffuse_ = 0;
+    float outer_ = 0;                                    // volume with the hollow inside, m3
 };
 
 struct Touch {
@@ -95,6 +95,9 @@ struct Sound {
 };
 Sound impact(const Body& a, const Body& b, const Touch& touch, int sampleRate = 48000, float maxSeconds = 4);
 
+// A long contact at a steady speed (Touch::speed) and force (N), as a loop without a seam.
+Sound rubbing(const Body& a, const Body& b, const Touch& touch, float force, bool rolling, float seconds, int sampleRate = 48000);
+
 // An ordinary clip. The loudness range of real contacts (about 100 dB) is folded into the range of a game mix: `volume`
 // receives what to pass as PlayParams::volume.
 std::shared_ptr<const Clip> toClip(const Sound& sound, float* volume = nullptr);
@@ -108,20 +111,16 @@ public:
     Friction(const Body& a, const Body& b, const Touch& touch, int sampleRate = 48000);
     void set(float speed, float force, bool rolling = false);    // m / s, N
     void render(float* out, int count);                          // Pa, overwrites; fades to silence at speed 0
-    float level() const { return level_; }                       // of the last block
+    float level() const { return state_.level; }                       // of the last block
 private:
-    struct Bank { std::array<float, kPadded> x{}, y{}, cos{}, sin{}, gain{}, out{}; int modes = 0; };
-    Bank banks_[2];
-    float grain_ = .001f, rough_ = .3f, click_ = 0, rate_ = 48000;
-    float speed_ = 0, force_ = 0, nextSpeed_ = 0, nextForce_ = 0, level_ = 0, last_ = 0, smooth_ = 0;
-    double travel_ = 0;
-    bool rolling_ = false;
-    uint32_t seed_ = 1;
+    struct State {                                               // ContactRub in contact_sound.fdg
+        double travel = 0;
+        float grain = 0, rough = 0, click = 0, rate = 0, speed = 0, force = 0, nextSpeed = 0, nextForce = 0, level = 0, last = 0, smooth = 0;
+        uint32_t seed = 1;
+        int32_t modes[2]{};
+        bool rolling = false;
+    } state_;
+    std::array<std::array<float, kPadded * 10>, 2> banks_{};      // the resonators of both bodies
 };
-
-// The resonator bank: per sample and mode, turn (x + force * gain, y) by the angle of the mode and shrink it, add y * out.
-// Every backend gives the same bits.
-void resonatorBank(float* x, float* y, const float* cos, const float* sin, const float* gain, const float* out, int padded,
-                   const float* force, float* sum, int count, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
 } // namespace nemi::audio::contact

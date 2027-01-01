@@ -1,0 +1,627 @@
+// What of a world went apart on two computers (engine/net/lockstep/Desync.h, TimeTravel.h): files with the checksums of its parts,
+// what differs between two of them, and that as text. Names are ranges of a row of bytes, so a file that was read keeps its own.
+// GPU-TWIN: exempt — one pass over two lists when somebody asks for it. SIMD: exempt — the same.
+use encoding
+use math
+
+const REPORT: u64 = 0x43535944 // "DYSC"
+const TRACE: u64 = 0x43525454  // "TTRC"
+const VERSION: u64 = 2         // since 2 a report can have the values of each part
+const MOST_ROWS: u64 = 50000000
+const MOST_LABELS: u64 = 65535
+const MOST_TRACE: u64 = 100000000
+
+value struct DesyncHead {
+	checksum: u64
+	data_hash: u64
+	seed: u64
+	tick: long
+	fate: int // 0: good, 1: another kind of file, 2: another version, 3: damaged, 4: cut off
+	detail: int
+	build: int // places and sizes of texts
+	build_size: int
+	label: int
+	label_size: int
+	state: int
+	state_size: int
+	entries: int
+	labels: int
+	values: int
+	has_values: bool
+}
+
+// A part of the world: a system, or one entity of it.
+value struct DesyncPart {
+	id: u64
+	hash: u64
+	name: int
+	size: int
+	first: int // of its values
+	count: int
+	level: int
+}
+
+value struct DesyncLabel {
+	at: int
+	size: int
+}
+
+value struct DesyncValue {
+	bits: u64
+	number: u64 // the bits of an f64
+	label: int
+	kind: int // a letter, see HashSections
+}
+
+// A part that differs: its places in both reports or -1, and the first value that differs or -1.
+value struct DesyncFound {
+	a: int
+	b: int
+	number: int
+}
+
+struct Out {
+	d: [u8]
+	at: int
+}
+
+fn _put(o: Out, v: u64, size: int) {
+	encoding.put_le(o.d, o.at, v, size)
+	o.at += size
+}
+
+fn _put_bytes(o: Out, from: [u8], at, size: int) {
+	_put(o, u64(size), 4)
+	let start = o.at
+	for i in 0..size { o.d[start+i] = from[at+i] }
+	o.at += size
+}
+
+// How many bytes a report takes.
+fn size_of(h: DesyncHead, entries: [DesyncPart], labels: [DesyncLabel]) -> long {
+	var size = 64+long(h.build_size)+long(h.label_size)+long(h.state_size)
+	for e in entries { size += 21+long(e.size) }
+	if h.has_values {
+		size += 4
+		for l in labels { size += 4+long(l.size) }
+		for e in entries { size += 4+21*long(e.count) }
+	}
+	return size
+}
+
+fn write(h: DesyncHead, text: [u8], entries: [DesyncPart], labels: [DesyncLabel], values: [DesyncValue], state, out: [u8]) {
+	let o = Out { d: out, at: 0 }
+	_put(o, REPORT, 4)
+	_put(o, VERSION, 4)
+	_put(o, u64(h.tick), 4)
+	_put(o, h.checksum, 8)
+	_put(o, h.data_hash, 8)
+	_put(o, h.seed, 8)
+	_put_bytes(o, text, h.build, h.build_size)
+	_put_bytes(o, text, h.label, h.label_size)
+	_put(o, u64(h.detail)&0xFFFFFFFF, 4)
+	_put(o, u64(len(entries)), 4)
+	for e in entries {
+		_put_bytes(o, text, e.name, e.size)
+		_put(o, e.id, 8)
+		_put(o, e.hash, 8)
+	}
+	_put_bytes(o, state, 0, len(state))
+	_put(o, u64(len(entries)), 4)
+	for e in entries {
+		out[o.at] = e.level
+		o.at++
+	}
+	_put(o, h.has_values ? 1 : 0, 4)
+	if !h.has_values { return }
+	_put(o, u64(len(labels)), 4)
+	for l in labels { _put_bytes(o, text, l.at, l.size) }
+	for e in entries {
+		_put(o, u64(e.count), 4)
+		for i in e.first..e.first+e.count {
+			let v = values[i]
+			out[o.at] = v.kind
+			o.at++
+			_put(o, u64(v.label), 4)
+			_put(o, v.bits, 8)
+			_put(o, v.number, 8)
+		}
+	}
+}
+
+struct In {
+	d: [u8]
+	at: int
+	good: bool
+}
+
+fn _get(i: In, size: int) -> u64 {
+	if size>len(i.d)-i.at {
+		i.good = false
+		i.at = len(i.d)
+		return 0
+	}
+	i.at += size
+	return encoding.get_le(i.d, i.at-size, size)
+}
+
+// The size of a text; it ends where the next number begins.
+fn _get_text(i: In) -> int {
+	let size = _get(i, 4)
+	if size>u64(len(i.d)-i.at) {
+		i.good = false
+		i.at = len(i.d)
+		return 0
+	}
+	i.at += int(size)
+	return int(size)
+}
+
+// Reads a report. Its texts stay where they are in the bytes. With `counts` it only finds how many rows it needs.
+fn read(d: [u8], counts: bool, entries: [DesyncPart], labels: [DesyncLabel], values: [DesyncValue]) -> DesyncHead {
+	let i = In { d, at: 0, good: true }
+	var h = DesyncHead {
+		checksum: 0, data_hash: 0, seed: 0, tick: 0, fate: 0, detail: 0, build: 0, build_size: 0, label: 0, label_size: 0, state: 0,
+		state_size: 0, entries: 0, labels: 0, values: 0, has_values: false
+	}
+	if _get(i, 4)!=REPORT {
+		h.fate = 1
+		return h
+	}
+	let version = _get(i, 4)
+	if version<1||version>VERSION {
+		h.fate = 2
+		return h
+	}
+	h.tick = long(_get(i, 4))
+	h.checksum = _get(i, 8)
+	h.data_hash = _get(i, 8)
+	h.seed = _get(i, 8)
+	h.build_size = _get_text(i)
+	h.build = i.at-h.build_size
+	h.label_size = _get_text(i)
+	h.label = i.at-h.label_size
+	h.detail = int(long(_get(i, 4))<<32>>32)
+	let count = _get(i, 4)
+	if count>MOST_ROWS {
+		h.fate = 3
+		return h
+	}
+	for n in 0..int(count) {
+		if !i.good { break }
+		let size = _get_text(i)
+		let name = i.at-size
+		let id = _get(i, 8)
+		let hash = _get(i, 8)
+		if !counts { entries[n] = DesyncPart { id, hash, name, size, first: 0, count: 0, level: 1 } }
+		h.entries = n+1
+	}
+	h.state_size = _get_text(i)
+	h.state = i.at-h.state_size
+	if version>=2 {
+		let levels = _get(i, 4)
+		if !i.good||levels!=u64(h.entries) {
+			h.fate = 3
+			return h
+		}
+		for n in 0..h.entries {
+			let level = int(_get(i, 1))
+			if !counts { entries[n].level = level }
+		}
+		if _get(i, 4)==1&&i.good {
+			h.has_values = true
+			let all = _get(i, 4)
+			if all==0||all>MOST_LABELS {
+				h.fate = 3
+				return h
+			}
+			for n in 0..int(all) {
+				if !i.good { break }
+				let size = _get_text(i)
+				if !counts { labels[n] = DesyncLabel { at: i.at-size, size } }
+				h.labels = n+1
+			}
+			for n in 0..h.entries {
+				let many = _get(i, 4)
+				if !i.good||many>MOST_ROWS {
+					h.fate = 3
+					return h
+				}
+				let fits = many*21<=u64(len(d)-i.at)
+				let at = i.at
+				if fits { i.at += int(many)*21 }
+				if counts {
+					if fits { // whether they are good is for the second time
+						h.values += int(many)
+						continue
+					}
+				} else {
+					entries[n].first = h.values
+					entries[n].count = int(many)
+				}
+				if fits {
+					for k in 0..int(many) {
+						let from = at+k*21
+						let label = encoding.get_le(d, from+1, 4)
+						if label>=all {
+							h.fate = 3
+							return h
+						}
+						values[h.values+k] = DesyncValue { bits: encoding.get_le(d, from+5, 8), number: encoding.get_le(d, from+13, 8), label: int(label), kind: d[from] }
+					}
+					h.values += int(many)
+					continue
+				}
+				for _ in 0..int(many) {
+					if !i.good { break }
+					let kind = int(_get(i, 1))
+					let label = _get(i, 4)
+					let bits = _get(i, 8)
+					let number = _get(i, 8)
+					if label>=all {
+						h.fate = 3
+						return h
+					}
+					if !counts { values[h.values] = DesyncValue { bits, number, label: int(label), kind } }
+					h.values++
+				}
+			}
+		}
+	}
+	if !i.good { h.fate = 4 }
+	return h
+}
+
+// ---- the checksums of each tick
+
+fn trace_write(h: DesyncHead, text: [u8], sums: [u64], out: [u8]) {
+	let o = Out { d: out, at: 0 }
+	_put(o, TRACE, 4)
+	_put(o, 1, 4)
+	_put(o, h.data_hash, 8)
+	_put(o, h.seed, 8)
+	_put_bytes(o, text, h.build, h.build_size)
+	_put_bytes(o, text, h.label, h.label_size)
+	_put(o, u64(h.tick), 4)
+	_put(o, u64(len(sums)), 4)
+	for i in 0..len(sums) { encoding.put_le(out, o.at+i*8, sums[i], 8) }
+}
+
+// Here `entries` is how many checksums there are and `state` where they begin.
+fn trace_read(d: [u8]) -> DesyncHead {
+	let i = In { d, at: 0, good: true }
+	var h = DesyncHead {
+		checksum: 0, data_hash: 0, seed: 0, tick: 0, fate: 0, detail: 0, build: 0, build_size: 0, label: 0, label_size: 0, state: 0,
+		state_size: 0, entries: 0, labels: 0, values: 0, has_values: false
+	}
+	if _get(i, 4)!=TRACE {
+		h.fate = 1
+		return h
+	}
+	if _get(i, 4)!=1 {
+		h.fate = 2
+		return h
+	}
+	h.data_hash = _get(i, 8)
+	h.seed = _get(i, 8)
+	h.build_size = _get_text(i)
+	h.build = i.at-h.build_size
+	h.label_size = _get_text(i)
+	h.label = i.at-h.label_size
+	h.tick = long(_get(i, 4))
+	let count = _get(i, 4)
+	if !i.good||count>MOST_TRACE||count*8>u64(len(d)) {
+		h.fate = 3
+		return h
+	}
+	h.entries = int(count)
+	h.state = i.at
+	if count*8>u64(len(d)-i.at) { h.fate = 4 }
+	return h
+}
+
+fn trace_sums(d: [u8], at: int, out: [u64]) {
+	for i in 0..len(out) { out[i] = encoding.get_le(d, at+i*8, 8) }
+}
+
+// ---- what differs
+
+fn _same(a: [u8], at, size: int, b: [u8], from, long_: int) -> bool {
+	if size!=long_ { return false }
+	for i in 0..size { if a[at+i]!=b[from+i] { return false } }
+	return true
+}
+
+fn _mark(text: [u8], e: DesyncPart) -> u64 {
+	var h = e.id*0x9E3779B97F4A7C15
+	for i in e.name..e.name+e.size { h = (h^u64(text[i]))*0x100000001B3 }
+	return h^h>>29
+}
+
+fn _same_label(a_text: [u8], a: [DesyncLabel], i: int, b_text: [u8], b: [DesyncLabel], k: int) -> bool {
+	let x = i<len(a) ? a[i] : DesyncLabel { at: 0, size: 0 }
+	let y = k<len(b) ? b[k] : DesyncLabel { at: 0, size: 0 }
+	return _same(a_text, x.at, x.size, b_text, y.at, y.size)
+}
+
+// The parts that differ, in the order of `a` and then those that only `b` has. Parts are the same by name and number; when some have
+// both the same, the first belongs to the first. `a_values` and `b_values` are empty when one report has no values.
+fn differences(a_text: [u8], a: [DesyncPart], a_labels: [DesyncLabel], a_values: [DesyncValue], b_text: [u8], b: [DesyncPart], b_labels: [DesyncLabel], b_values: [DesyncValue], with_values: bool, found: [DesyncFound]) -> int {
+	var slots = 16
+	while slots<len(b)*2 { slots *= 2 }
+	let heads: [int] = array(slots, -1)
+	let next: [int] = array(len(b), -1)
+	let marks: [u64] = array(len(b), 0)
+	for i in 0..len(b) {
+		let k = len(b)-1-i // so that a chain begins with the first
+		marks[k] = _mark(b_text, b[k])
+		let slot = int(marks[k]&u64(slots-1))
+		next[k] = heads[slot]
+		heads[slot] = k
+	}
+	let taken: [bool] = array(len(b), false)
+	var count = 0
+	for i in 0..len(a) {
+		let e = a[i]
+		let mark = _mark(a_text, e)
+		let slot = int(mark&u64(slots-1))
+		var before = -1
+		var k = heads[slot]
+		while k>=0&&(marks[k]!=mark||b[k].id!=e.id||!_same(a_text, e.name, e.size, b_text, b[k].name, b[k].size)) {
+			before = k
+			k = next[k]
+		}
+		if k<0 {
+			found[count] = DesyncFound { a: i, b: -1, number: -1 }
+			count++
+			continue
+		}
+		if before<0 {
+			heads[slot] = next[k]
+		} else {
+			next[before] = next[k]
+		}
+		taken[k] = true
+		if b[k].hash==e.hash { continue }
+		var number = -1
+		if with_values {
+			for n in 0..max(e.count, b[k].count) {
+				if n<e.count&&n<b[k].count {
+					let x = a_values[e.first+n]
+					let y = b_values[b[k].first+n]
+					if x.kind==y.kind&&x.bits==y.bits&&_same_label(a_text, a_labels, x.label, b_text, b_labels, y.label) { continue }
+				}
+				number = n
+				break
+			}
+		}
+		found[count] = DesyncFound { a: i, b: k, number }
+		count++
+	}
+	for k in 0..len(b) {
+		if !taken[k] {
+			found[count] = DesyncFound { a: -1, b: k, number: -1 }
+			count++
+		}
+	}
+	return count
+}
+
+// ---- as text
+
+const HEX = "0123456789abcdef"
+
+// At least `least` digits.
+fn _hex(v: u64, least: int) -> str {
+	var size = 1
+	while size<16&&v>>(size*4)!=0 { size++ }
+	size = max(size, least)
+	return join(map(range(0, size), i => HEX[int(v>>((size-1-i)*4)&15)..][..1]), "")
+}
+
+// Six digits of a number, without zeros at the end; with an exponent when it is large or small.
+fn _short(v: f64) -> str {
+	if v!=v { return "nan" }
+	if v==0.0 { return "0" }
+	let sign = v<0.0 ? "-" : ""
+	let x = abs(v)
+	if x-x!=0.0 { return sign+"inf" }
+	var power = int(math.floor(math.log10(x)))
+	var digits = _six(x, power)
+	if digits>=1000000 {
+		power++
+		digits = _six(x, power)
+	} else if digits<100000 {
+		power--
+		digits = _six(x, power)
+	}
+	var end = 6
+	while end>1&&digits%10==0 {
+		digits /= 10
+		end--
+	}
+	let t = str(digits)
+	if power<-4||power>=6 {
+		let e = abs(power)
+		return sign+t[..1]+(end>1 ? "."+t[1..] : "")+(power<0 ? "e-" : "e+")+(e<10 ? "0" : "")+str(e)
+	}
+	if power<0 { return sign+"0."+join(array(-power-1, "0"), "")+t }
+	if end<=power+1 { return sign+t+join(array(power+1-end, "0"), "") }
+	return sign+t[..power+1]+"."+t[power+1..]
+}
+
+// x/10^(power-5) as a whole number.
+fn _six(x: f64, power: int) -> long {
+	let up = 5-power
+	let y = up>300 ? x*1.0e300*math.pow(10.0, f64(up-300)) : up>=0 ? x*math.pow(10.0, f64(up)) : x/math.pow(10.0, f64(-up))
+	let n = long(y)
+	let rest = y-f64(n)
+	return rest>0.5||rest==0.5&&n%2==1 ? n+1 : n
+}
+
+fn value_text(v: DesyncValue) -> str {
+	let x = encoding.f64_from_bits(v.number)
+	return match v.kind {
+		'x'|'d' => _short(x)
+		'i' => str(long(v.bits))
+		's' => $"str[{_whole(x)}]#{_hex(v.bits&0xFFFFFFFF, 8)}"
+		'b' => $"bytes[{_whole(x)}]#{_hex(v.bits&0xFFFFFFFF, 8)}"
+		_ => str(v.bits)
+	}
+}
+
+fn _whole(x: f64) -> str {
+	return abs(x)<9.0e18 ? str(long(x)) : _short(x)
+}
+
+// A line for a part, and one for the value that differs. `kind`: 0 changed, 1 only in A, 2 only in B.
+fn part_text(kind: int, name: str, id: u64) -> str {
+	let what = kind==0 ? "changed  " : kind==1 ? "only in A" : "only in B"
+	let number = id!=0 ? " #"+_hex(id, 1) : ""
+	return $"  {what} {name}{number}\n"
+}
+
+fn difference_text(label: str, number: int, a, b: DesyncValue, has_a, has_b: bool) -> str {
+	let x = has_a ? value_text(a) : "(none)"
+	let y = has_b ? value_text(b) : "(none)"
+	let what = label=="" ? "-" : label
+	return $"            {what} value {number}: {x} vs {y}\n"
+}
+
+// ---- where two runs go apart
+
+value struct DesyncSearch {
+	next: long  // the tick to compare
+	equal: long // the last tick that was the same
+	last: long  // the end, or while it narrows the first tick that is known to differ
+	step: long
+	state: int  // 0: goes on, 1: narrows, 2: they differ at `next`, 3: they do not
+}
+
+fn search(from, to, step: long) -> DesyncSearch {
+	return DesyncSearch { next: min(from, to), equal: min(from, to), last: to, step: max(step, 1), state: 0 }
+}
+
+// What to do after tick `next` was compared; `first` tells that it was the first one.
+fn searched(s: DesyncSearch, same, first: bool) -> DesyncSearch {
+	if !same {
+		// A step of one has nothing to narrow; the last one of a narrow search differs for sure.
+		if first||s.state==1||s.next==s.equal+1&&s.step==1 { return DesyncSearch { next: s.next, equal: s.equal, last: s.last, step: s.step, state: 2 } }
+		return DesyncSearch { next: s.equal+1, equal: s.equal, last: s.next, step: s.step, state: 1 }
+	}
+	if s.state==1 {
+		if s.next>=s.last { return DesyncSearch { next: s.next, equal: s.next, last: s.last, step: s.step, state: 2 } }
+		return DesyncSearch { next: s.next+1, equal: s.next, last: s.last, step: s.step, state: 1 }
+	}
+	if s.next>=s.last { return DesyncSearch { next: s.next, equal: s.next, last: s.last, step: s.step, state: 3 } }
+	return DesyncSearch { next: min(s.next+s.step, s.last), equal: s.next, last: s.last, step: s.step, state: 0 }
+}
+
+test "numbers as text" {
+	assert _short(12.5)=="12.5"
+	assert _short(-0.00012345678)=="-0.000123457"
+	assert _short(1234567.0)=="1.23457e+06"
+	assert _short(999999.5)=="1e+06"
+	assert _short(100000.0)=="100000"
+	assert _short(1.0e-5)=="1e-05"
+	assert _short(3.0)=="3"
+	assert _hex(0x1f2e, 8)=="00001f2e"
+	assert _hex(0, 1)=="0"
+}
+
+test "the first tick that differs" {
+	for bad in 0..30 {
+		for step in 1..7 {
+			var s = search(3, 25, step)
+			var first = true
+			while s.state<2 {
+				s = searched(s, s.next<bad, first)
+				first = false
+			}
+			assert s.state==(bad>25 ? 3 : 2)
+			if bad<=25 { assert s.next==max(bad, 3) }
+		}
+	}
+}
+
+// Both hosts use the same order, ownership of the first differing label
+// and display limits. Text ranges refer to the original report buffers.
+fn read_problem(fate:int) -> str {
+	let issues=["","not a desync report","unsupported desync report version","corrupt desync report","truncated desync report"]
+	return issues[fate]
+}
+
+fn problem(tick_a,tick_b:long,data_a,data_b,seed_a,seed_b:u64) -> str {
+	if tick_a!=tick_b { return "reports are for different ticks" }
+	if data_a!=data_b { return "reports are for different game data" }
+	if seed_a!=seed_b { return "reports are for different match seeds" }
+	return ""
+}
+
+value struct DesyncLine {
+	a,b:DesyncValue
+	id:u64
+	kind,index,count_a,count_b:int
+	has_value:bool
+}
+
+value struct DesyncChange {
+	line:DesyncLine
+	hash_a,hash_b:u64
+	name,size,label,label_size:int
+	name_b,label_b:bool
+}
+
+fn _empty_value() -> DesyncValue = DesyncValue {bits:0,number:0,label:0,kind:0}
+
+fn changes(a_text:[u8],a:[DesyncPart],a_labels:[DesyncLabel],a_values:[DesyncValue],
+	b_text:[u8],b:[DesyncPart],b_labels:[DesyncLabel],b_values:[DesyncValue],values:bool) -> [DesyncChange] {
+	let found:[DesyncFound] = array(len(a)+len(b),DesyncFound {a:0,b:0,number:0})
+	let count = differences(a_text,a,a_labels,a_values,b_text,b,b_labels,b_values,values,found)
+	let blank = DesyncLine {id:0,kind:0,index:0,count_a:0,count_b:0,has_value:false,a:_empty_value(),b:_empty_value()}
+	let out = array(count,DesyncChange {line:blank,hash_a:0,hash_b:0,name:0,size:0,label:0,label_size:0,name_b:false,label_b:false})
+	for i in 0..count {
+		let f = found[i]
+		let p = f.a>=0 ? a[f.a] : b[f.b]
+		let kind = f.a<0 ? 2 : f.b<0 ? 1 : 0
+		var line = DesyncLine {id:p.id,kind,index:0,count_a:0,count_b:0,has_value:false,a:_empty_value(),b:_empty_value()}
+		var label = DesyncLabel {at:0,size:0}
+		var label_b = false
+		if values&&kind==0 {
+			let other = b[f.b]
+			line.count_a = p.count
+			line.count_b = other.count
+			let n = f.number
+			if n>=0 {
+				line.has_value = true
+				line.index = n
+				if n<p.count { line.a = a_values[p.first+n] }
+				if n<other.count { line.b = b_values[other.first+n] }
+				label_b = n>=p.count
+				let k = label_b ? line.b.label : line.a.label
+				let names = label_b ? b_labels : a_labels
+				if k>=0&&k<len(names) { label = names[k] }
+			}
+		}
+		out[i] = DesyncChange {line,hash_a:f.a>=0 ? p.hash : 0,hash_b:f.b>=0 ? b[f.b].hash : 0,
+			name:p.name,size:p.size,label:label.at,label_size:label.size,name_b:f.a<0,label_b}
+	}
+	return out
+}
+
+fn format_changes(comparable:bool,why:str,changed:bool,count,limit:int,line:fn(int)->DesyncLine,name:fn(int,bool)->str) -> str {
+	let out:[str]=[]
+	if !comparable { push(out,"not comparable: "+why+"\n") }
+	if count==0 {
+		push(out,changed ? "checksums differ but no section does (state outside the sectioned pass)\n" : "no difference\n")
+	} else {
+		push(out,$"{count} section(s) differ (in hashing order):\n")
+		for i in 0..min(count,limit) {
+			let x = line(i)
+			push(out,part_text(x.kind,name(i,false),x.id))
+			if x.has_value { push(out,difference_text(name(i,true),x.index,x.a,x.b,x.index<x.count_a,x.index<x.count_b)) }
+		}
+		if count>limit { push(out,"...\n") }
+	}
+	return join(out,"")
+}

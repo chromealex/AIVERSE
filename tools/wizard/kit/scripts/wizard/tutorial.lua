@@ -14,7 +14,7 @@
 --    free = true}                                 -- from this step on the enemy plays (its commands are dropped before;
 --                                                 -- its units still defend themselves)
 --
--- State for the view (scripts/view/wizard/tutorial_view.lua): state.wiz_tut = {i, n, need, focus, x, z, over}.
+-- State for the view (scripts/view/wizard/tutorial_view.fdg): state.wiz_tut = {i, n, need, focus, x, z, over}.
 -- Test mode: map initialVars {wiz_tutorial_auto = 1} makes the script play every step itself, through the same gate as
 -- a player (nemi_headless / the wizard's check: the whole tutorial can be finished; `auto` in a step says how).
 local cfg = require("wizard.tutorial_steps")

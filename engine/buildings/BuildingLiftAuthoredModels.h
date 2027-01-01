@@ -8,10 +8,12 @@
 #include <array>
 #include <cmath>
 #include <map>
-#include <set>
 #include <string>
 
 namespace nemi::building {
+// What makes the JSON of a model file no file for this lift, or "": engine/fledge/lift_model.fdg.
+std::string authoredLiftModelFault(const Json& model,const Json& resource,int64_t binaryBytes);
+
 inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
                                   uint32_t feature,BuildingLiftRenderState::AuthoredModels& out,
                                   std::string* error=nullptr){
@@ -31,106 +33,14 @@ inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
         return fail("Expected one JSON and one BIN chunk");
     try{
         const auto json=Json::parse(glb.substr(20,jsonSize));
-        const auto& motion=resource["motion"];
-        const auto& nodes=json["nodes"];
-        const auto& declared=motion["nodes"];
-        if(!json["extras"]["synthetic"].boolean()||!nodes.isArray()||
-           nodes.size()!=declared.size()||json["meshes"].size()!=nodes.size()||
-           json["scenes"].size()!=1||json["scenes"][size_t(0)]["nodes"].size()!=nodes.size()||
-           json["scene"].integer()!=0||json["buffers"].size()!=1||
-           json["buffers"][size_t(0)].has("uri")||json["images"].size()||
-           json["textures"].size()||json["animations"].size()||json["skins"].size()||
-           json["extensionsUsed"].size()||json["extensionsRequired"].size())
-            return fail("Unsupported synthetic reference model structure");
-        // Bound allocations BEFORE invoking the general-purpose GLB loader.
-        // This reference format deliberately has only packed float vertex
-        // accessors, one unindexed triangle primitive per node, no textures.
-        const auto& accessors=json["accessors"];
-        const auto& views=json["bufferViews"];
-        if(!accessors.isArray()||!views.isArray()||accessors.size()>246||
-           views.size()!=accessors.size()||json["materials"].size()>82||
-           json["buffers"][size_t(0)]["byteLength"].integer(-1)!=int64_t(glb.size()-28-jsonSize))
-            return fail("Reference GLB table or binary budget invalid");
-        std::set<int64_t> usedViews;
-        size_t vertexComponents=0;
-        for(const auto& acc:accessors.items()){
-            const auto view=acc["bufferView"].integer(-1),count=acc["count"].integer(-1);
-            const auto type=acc["type"].str();
-            const uint64_t width=type=="VEC3"?3:type=="VEC2"?2:0;
-            if(view<0||size_t(view)>=views.size()||!usedViews.insert(view).second||
-               count<=0||count>500000||!width||acc["componentType"].integer()!=5126||
-               acc.has("sparse")||acc.has("normalized")||acc["byteOffset"].integer()!=0)
-                return fail("Unsupported packed reference accessor");
-            const auto& v=views[size_t(view)];
-            const auto offset=v["byteOffset"].integer(-1),len=v["byteLength"].integer(-1);
-            if(v["buffer"].integer(-1)!=0||offset<0||offset%4||
-               len!=count*int64_t(width)*4||v.has("byteStride")||
-               uint64_t(offset)+uint64_t(len)>glb.size()-28-jsonSize)
-                return fail("Reference accessor exceeds binary chunk");
-            vertexComponents+=size_t(count)*size_t(width);
-            if(vertexComponents>4000000)return fail("Reference vertex budget exceeded");
-        }
-        size_t vertices=0;
-        std::set<int64_t> usedAccessors;
-        for(const auto& mesh:json["meshes"].items()){
-            const auto& primitives=mesh["primitives"];
-            if(!primitives.isArray()||primitives.size()!=1||mesh.has("weights")||mesh.has("extensions"))
-                return fail("Expected one rigid primitive per authored node");
-            const auto& p=primitives[size_t(0)];
-            const auto& attrs=p["attributes"];
-            if(!attrs.isObject()||attrs.size()!=3||p.has("indices")||p.has("targets")||
-               p.has("extensions")||p["mode"].integer(-1)!=4)
-                return fail("Unsupported reference primitive layout");
-            int64_t count=0;
-            for(const auto* semantic:{"POSITION","NORMAL","TEXCOORD_0"}){
-                const auto idx=attrs[semantic].integer(-1);
-                if(idx<0||size_t(idx)>=accessors.size()||!usedAccessors.insert(idx).second)
-                    return fail("Missing or repeated reference vertex accessor");
-                const auto& acc=accessors[size_t(idx)];
-                const bool tex=std::string(semantic)=="TEXCOORD_0";
-                if(acc["type"].str()!=(tex?"VEC2":"VEC3"))return fail("Wrong vertex accessor shape");
-                const auto n=acc["count"].integer();
-                if(count&&n!=count)return fail("Reference attribute counts differ");
-                count=n;
-            }
-            if(count%3)return fail("Incomplete reference triangle");
-            vertices+=size_t(count);
-            if(vertices>500000)return fail("Reference triangle budget exceeded");
-        }
-        if(usedAccessors.size()!=accessors.size())return fail("Unexpected reference accessors");
-        const auto& anchor=json["extras"]["sourceAnchorM"];
-        if(anchor.size()!=3)return fail("Missing reference anchor");
-        for(size_t i=0;i<3;++i)
-            if(!anchor[i].isNumber()||anchor[i].toDouble()!=motion["sourceAnchorM"][i].toDouble())
-                return fail("Reference anchor differs from collision resource");
-        std::map<std::string,const Json*> expected;
-        for(const auto& n:declared.items())expected.emplace(n["id"].str(),&n);
-        std::set<std::string> seen;
-        std::set<int64_t> meshes,roots;
-        for(const auto& root:json["scenes"][size_t(0)]["nodes"].items()){
-            const auto idx=root.integer(-1);
-            if(!root.isNumber()||idx<0||size_t(idx)>=nodes.size()||!roots.insert(idx).second)
-                return fail("Invalid reference root inventory");
-        }
-        for(const auto& n:nodes.items()){
-            const auto id=n["name"].str();
-            const auto it=expected.find(id);
-            const auto mesh=n["mesh"].integer(-1);
-            if(it==expected.end()||!seen.insert(id).second||
-               mesh<0||size_t(mesh)>=nodes.size()||!meshes.insert(mesh).second||
-               n.has("matrix")||n.has("rotation")||n.has("scale")||n.has("children")||
-               n.has("skin")||n.has("weights")||n.has("extensions")||
-               n["translation"].size()!=3)
-                return fail("Unexpected reference node: "+id);
-            for(size_t i=0;i<3;++i)
-                if(!n["translation"][i].isNumber()||
-                   std::abs(n["translation"][i].toDouble()-(*it->second)["closedMm"][i].integer()/1000.)>1e-6)
-                    return fail("Reference translation mismatch: "+id);
-        }
+        // Bound allocations BEFORE invoking the general-purpose GLB loader. This reference format deliberately has only
+        // packed float vertex accessors, one unindexed triangle primitive per node, no textures.
+        if(const auto wrong=authoredLiftModelFault(json,resource,int64_t(glb.size()-28-jsonSize));!wrong.empty())return fail(wrong);
+        const auto& parts=resource["motion"]["nodes"];
         std::vector<std::string> warnings;
         auto model=render::loadGltf("authored-lift.glb",glb,
             [](const std::string&,std::string&){return false;},&warnings);
-        if(!model||!warnings.empty()||model->nodes.size()!=nodes.size()||
+        if(!model||!warnings.empty()||model->nodes.size()!=parts.size()||
            model->vertices.size()>500000||model->indices.size()>1500000||
            !model->images.empty()||!model->skins.empty()||!model->clips.empty())
             return fail("Reference GLB decode rejected or exceeds geometry budget");
@@ -147,7 +57,7 @@ inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
         for(const auto& node:model->nodes){
             if(node.parent>=0||!node.children.empty()||node.mesh<0||
                size_t(node.mesh)>=model->meshes.size()||node.skin>=0||node.light>=0||
-               !expected.contains(node.name))return fail("Decoded node inventory differs");
+               !bounds.contains(node.name))return fail("Decoded node inventory differs");
             const auto& mesh=model->meshes[size_t(node.mesh)];
             if(mesh.primitives.empty()||mesh.deformable||!mesh.lods.empty()||
                !mesh.materialBatches.empty()||mesh.shadowBatch.indexCount)
@@ -193,7 +103,7 @@ inline bool loadAuthoredLiftModels(const std::string& glb,const Json& resource,
             if(!staged.emplace(node.name,std::move(part)).second)
                 return fail("Duplicate decoded node");
         }
-        if(staged.size()!=expected.size())return fail("Missing decoded reference nodes");
+        if(staged.size()!=parts.size())return fail("Missing decoded reference nodes");
         out=std::move(staged);
         if(error)error->clear();return true;
     }catch(const std::exception& e){return fail(e.what());}

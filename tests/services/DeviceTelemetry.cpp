@@ -3,6 +3,7 @@
 // a real crash captured in a child process (POSIX).
 #include "engine/platform/CrashCapture.h"
 #include "engine/platform/DeviceVitals.h"
+#include "engine/platform/PluginJson.h"
 #include "engine/services/Telemetry.h"
 #include "tests/AlwaysCheck.h"
 
@@ -119,7 +120,7 @@ void consentGate() {
     s.flush(100);
     NEMI_TEST_CHECK(server.bodies.empty());          // nothing sent without consent
     NEMI_TEST_CHECK(s.queuedFiles().empty());         // and nothing stored
-    NEMI_TEST_CHECK(s.status().current.frames.count == 0);
+    NEMI_TEST_CHECK(s.status().frames == 0);
     telemetry::setOptIn(false);
     NEMI_TEST_CHECK(telemetry::asked() && !telemetry::optedIn());
     telemetry::setOptIn(true);

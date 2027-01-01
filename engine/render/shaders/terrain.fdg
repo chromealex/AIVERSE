@@ -1,0 +1,481 @@
+// The ground of a game made of a map of heights (engine/view/game/GameTerrainRender.cpp): colours of its corners or up to four materials,
+// cliffs, snow and ice, the light of the scene, and the fog of war. A corner whose alpha is 1 to 15 takes the colour of up to four cells
+// around it, so the mesh stays when the cells change.
+//
+// Three grades: without `textures` only the colours of corners, `textures`, and `textures fine` with relief and cliffs from three sides.
+// `detail`: the slope of each pixel comes from a texture. `bounce`: light from boxes of probes. `compact`: without what needs more than 16
+// textures. `atlas`: the relief of the four materials is in one texture. With `shared_units` the detail takes slots that it leaves free.
+// shaders.py: program plain = ground_vertex ground_fragment
+// shaders.py: program compact = ground_vertex ground_fragment: bounce compact
+// shaders.py: program textured = ground_vertex ground_fragment: textures
+// shaders.py: program fine = ground_vertex ground_fragment: textures fine
+// shaders.py: program fine_atlas = ground_vertex ground_fragment: textures fine atlas
+// shaders.py: program detail = ground_vertex ground_fragment: detail
+// shaders.py: program detail_textured = ground_vertex ground_fragment: detail textures
+// shaders.py: program detail_fine = ground_vertex ground_fragment: detail textures fine
+// shaders.py: program shared = ground_vertex ground_fragment: detail shared_units
+// shaders.py: program shared_textured = ground_vertex ground_fragment: detail textures shared_units
+// shaders.py: native
+// shaders.py: program bounce = ground_vertex ground_fragment: bounce
+// shaders.py: program bounce_textured = ground_vertex ground_fragment: bounce textures
+// shaders.py: program bounce_fine = ground_vertex ground_fragment: bounce textures fine
+// shaders.py: program bounce_detail = ground_vertex ground_fragment: bounce detail
+// shaders.py: program bounce_detail_textured = ground_vertex ground_fragment: bounce detail textures
+// shaders.py: program bounce_detail_fine = ground_vertex ground_fragment: bounce detail textures fine
+// shaders.py: program pages = paged_vertex paged_fragment
+// shaders.py: program pages_textured = paged_vertex paged_fragment: textures
+// shaders.py: program pages_fine = paged_vertex paged_fragment: textures fine
+// shaders.py: program pages_detail = paged_vertex paged_fragment: detail
+// shaders.py: program pages_detail_textured = paged_vertex paged_fragment: detail textures
+// shaders.py: program pages_detail_fine = paged_vertex paged_fragment: detail textures fine
+// shaders.py: program split = paged_vertex paged_fragment: split_pages
+// shaders.py: program split_textured = paged_vertex paged_fragment: split_pages textures
+// shaders.py: program split_fine = paged_vertex paged_fragment: split_pages textures fine
+// shaders.py: program split_detail = paged_vertex paged_fragment: split_pages detail
+// shaders.py: program split_detail_textured = paged_vertex paged_fragment: split_pages detail textures
+// shaders.py: program split_detail_fine = paged_vertex paged_fragment: split_pages detail textures fine
+// shaders.py: switch hardware_shadow NEMI_HW_SHADOW
+// shaders.py: switch no_light_grid NEMI_NO_LIGHT_GRID
+// shaders.py: slot detail_normals = 14 shared_units
+// shaders.py: slot detail_weights = 4 shared_units
+// shaders.py: slot probes = 8 compact
+
+use colour
+use fog_of_war
+use ground_light
+use height_shadow
+use lamp_light
+use loose_tiles
+use probe_boxes
+use scene
+use sun_pages
+use sun_shadow
+
+const TEXTURES = feature("textures")
+const FINE = feature("fine")
+const DETAIL = feature("detail")
+const BOUNCE = feature("bounce")
+const COMPACT = feature("compact")
+const ATLAS = feature("atlas")
+
+struct Terrain {
+	map: vec4 // distances where a corner goes over to its coarser mesh, cells of the map
+	mode: vec4 // shine, 1: materials, 1: relief, 1: fog of war
+	metres: vec4 // of each material
+	cliff: vec4 // metres, how much materials cover the colours, slopes where a cliff begins and is whole
+	fog: vec4 // z 1: the grid is over all cells
+	tints: mat4 // of each material, a: how strong its relief is
+	cliff_tint: vec4 // a 1: cliffs have relief
+	fog_colour: vec4 // a 1: hard cells
+	grid: vec4
+	detail: vec4 // place of the detail
+	rock: vec4 // on slopes: colour, how much
+	blend: vec4 // by height, large patches, hollows, size of a tile in the atlas
+	material: vec4 // 1: light as on real materials, how rough, bits of materials that repeat loosely, 1: roughness is in the textures
+	cover: vec4 // 1: snow and ice, height of snow, height of ice, slope where snow slides off
+	snow: vec4 // colour, shine
+	ice: vec4
+	cover_level: vec4 // how much snow and ice has come; ranges of the cells, 0: the cells say how much
+	cover_band: vec4
+	look: fog_of_war.Look
+}
+
+struct Baked {
+	place: vec4 // of the map in its page
+	mode: vec4 // 1: there is one, scale, 1 light, 2 light and shade, 3 light with the sun in it
+	shade: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) n: vec3
+	@location(1) place: vec3
+	@location(2) colour: vec3
+	@location(3) change: vec3 // of the colour, from what is in the cells
+	@location(4) cover: vec3 // snow, ice, how far over the line of snow
+}
+
+struct Ground {
+	colour: vec3
+	n: vec3
+	rough: float
+	open: float // hollows get less light
+	shine: float
+}
+
+fn cell_change(cell: ivec2, cells: texture2d, changes: texture2d) -> vec3 {
+	let now = load(changes, cell)
+	let before = load(cells, cell).rgb
+	let ore = select(select(vec3(0.80, 0.36, 0.76), vec3(0.30, 0.78, 0.86), now.g<0.75), vec3(0.86, 0.62, 0.20), now.g<0.25)
+	let with_ore = mix(before, ore, max(now.r, 0.0))
+	return select(with_ore, with_ore*0.45+vec3(0.36, 0.16, 0.34)*0.55, now.b>0.5)-before
+}
+
+// Snow or ice of a cell: how much, and how far over the line where it stays.
+fn cell_cover(terrain: Terrain, value: int) -> vec3 {
+	let amount = value%128
+	let least = float(amount-1)/126.0
+	if value>=128 {
+		var ice = float(amount)/127.0
+		if terrain.cover_level.w>0.0 { ice = select(smoothstep(terrain.cover_band.z, terrain.cover_band.w, terrain.cover_level.y-least*terrain.cover_level.w), 0.0, amount==0) }
+		return vec3(0.0, ice, -1.0)
+	}
+	if terrain.cover_level.z<=0.0 { return vec3(float(amount)/127.0, 0.0, -1.0) }
+	if amount==0 { return vec3(0.0, 0.0, -1.0) }
+	let over = terrain.cover_level.x-least*terrain.cover_level.z
+	return vec3(smoothstep(terrain.cover_band.x, terrain.cover_band.y, over), 0.0, over)
+}
+
+fn corner_of(place: vec3, n: vec3, paint: vec4, coarse: vec2, terrain: Terrain, frame: scene.Frame, cells: texture2d, changes: texture2d) -> Corner {
+	var p = place
+	let far = clamp((length(frame.eye.xyz-p)-terrain.map.x)/max(terrain.map.y-terrain.map.x, 0.001), 0.0, 1.0)
+	p.y = mix(p.y, coarse.x, far)
+	let last = ivec2(terrain.map.zw)-1
+	var change = vec3(0.0)
+	let around = int(paint.a*255.0+0.5)
+	if around>0&&around<16 {
+		let corner = ivec2(floor(place.xz+0.5))
+		var count = 0.0
+		for i in 0..4 {
+			if (around>>i)%2==1 {
+				change += cell_change(clamp(corner+ivec2(i%2, i/2)-1, ivec2(0), last), cells, changes)
+				count += 1.0
+			}
+		}
+		change = change/max(count, 1.0)
+	}
+	var cover = vec3(0.0, 0.0, -1.0)
+	var normal = n
+	if terrain.cover.x>0.5 { // snow lifts the ground, ice is flat
+		let at = place.xz-0.5
+		let first = ivec2(floor(at))
+		let part = at-floor(at)
+		cover = vec3(0.0)
+		for i in 0..4 {
+			let by = ivec2(i%2, i/2)
+			let w = select(1.0-part.x, part.x, by.x==1)*select(1.0-part.y, part.y, by.y==1)
+			cover += w*cell_cover(terrain, int(load(changes, clamp(first+by, ivec2(0), last)).a*255.0+0.5))
+		}
+		p.y = p.y+terrain.cover.y*cover.x
+		let ice = clamp(cover.y, 0.0, 1.0)
+		if p.y<terrain.cover.z { p.y = mix(p.y, terrain.cover.z, ice) }
+		normal = normalize(mix(normal, vec3(0.0, 1.0, 0.0), ice))
+	}
+	return Corner { position: frame.view_projection*vec4(p, 1.0), n: normal, place: p, colour: paint.rgb, change: change, cover: cover }
+}
+
+@vertex
+fn ground_vertex(@location(0) place: vec3, @location(1) n: vec3, @location(2) paint: vec4, @location(3) coarse: vec2, @slot(0) terrain: Terrain, @slot(1) frame: scene.Frame, @slot(2) cells: texture2d, @slot(3) changes: texture2d) -> Corner {
+	return corner_of(place, n, paint, coarse, terrain, frame, cells, changes)
+}
+
+@vertex
+fn paged_vertex(@location(0) place: vec3, @location(1) n: vec3, @location(2) paint: vec4, @location(3) coarse: vec2, @slot(0) terrain: Terrain, @slot(1) whole: sun_pages.PagedFrame, @slot(2) cells: texture2d, @slot(3) changes: texture2d) -> Corner {
+	return corner_of(place, n, paint, coarse, terrain, whole.frame, cells, changes)
+}
+
+fn random(p: vec3) -> float {
+	let a = fract(p*0.1031)
+	let b = a+dot(a, a.yzx+33.33)
+	return fract((b.x+b.y)*b.z)
+}
+
+fn noise(p: vec3) -> float {
+	let i = floor(p)
+	let part = fract(p)
+	let f = part*part*(3.0-2.0*part)
+	return mix(mix(mix(random(i), random(i+vec3(1.0, 0.0, 0.0)), f.x), mix(random(i+vec3(0.0, 1.0, 0.0)), random(i+vec3(1.0, 1.0, 0.0)), f.x), f.y),
+		mix(mix(random(i+vec3(0.0, 0.0, 1.0)), random(i+vec3(1.0, 0.0, 1.0)), f.x), mix(random(i+vec3(0.0, 1.0, 1.0)), random(i+vec3(1.0)), f.x), f.y), f.z)
+}
+
+// Noise in the world, less where it is finer than a pixel.
+fn grains(p: vec3, scale: float) -> float {
+	let q = p*scale
+	return (noise(q)-0.5)*(1.0-smoothstep(0.35, 1.0, max(length(dpdx(q)), length(dpdy(q)))))
+}
+
+fn is_loose(terrain: Terrain, layer: int) -> bool { return FINE&&(int(terrain.material.z+0.5)>>layer)%2==1 }
+
+fn layer_colour(terrain: Terrain, picture: texture2d, picture_sampler: sampler, layer: int, uv: vec2, dx: vec2, dy: vec2) -> vec4 {
+	if is_loose(terrain, layer) { return loose_tiles.colour(picture, picture_sampler, loose_tiles.tiles(ivec2(0), uv, max(length(dx), length(dy)), u32(layer)), dx, dy) }
+	return sample_grad(picture, picture_sampler, uv, dx, dy)
+}
+
+// The relief of a material as a way, and its roughness.
+fn relief(terrain: Terrain, picture: texture2d, picture_sampler: sampler, layer: int, uv: vec2, dx: vec2, dy: vec2) -> vec4 {
+	var t = vec4(0.0)
+	if ATLAS { // four tiles with a border, so the pictures repeat without a seam
+		let scale = terrain.blend.w
+		let at = vec2(float(layer%2), float(layer/2))*0.5+(0.5-scale)*0.5+fract(uv)*scale
+		t = sample_grad(picture, picture_sampler, at, dx*scale, dy*scale)
+	} else {
+		t = sample_grad(picture, picture_sampler, uv, dx, dy)
+	}
+	return vec4(t.xyz*2.0-1.0, t.a)
+}
+
+fn turned_relief(terrain: Terrain, picture: texture2d, picture_sampler: sampler, layer: int, uv: vec2, dx: vec2, dy: vec2, turn: int) -> vec4 {
+	let t = relief(terrain, picture, picture_sampler, layer, uv, loose_tiles.turned(dx, turn), loose_tiles.turned(dy, turn))
+	return vec4(loose_tiles.turned(t.xy, turn), t.zw) // green goes against v, so this turns it back
+}
+
+fn layer_relief(terrain: Terrain, picture: texture2d, picture_sampler: sampler, layer: int, uv: vec2, dx: vec2, dy: vec2) -> vec4 {
+	if !is_loose(terrain, layer) { return relief(terrain, picture, picture_sampler, layer, uv, dx, dy) }
+	let t = loose_tiles.tiles(ivec2(0), uv, max(length(dx), length(dy)), u32(layer))
+	let sum = t.weight.x*turned_relief(terrain, picture, picture_sampler, layer, t.uv0, dx, dy, t.turn.x) +
+		t.weight.y*turned_relief(terrain, picture, picture_sampler, layer, t.uv1, dx, dy, t.turn.y) +
+		t.weight.z*turned_relief(terrain, picture, picture_sampler, layer, t.uv2, dx, dy, t.turn.z)
+	return vec4(sum.xy*t.gain, sum.zw)
+}
+
+fn mixed_relief(strength: float, relief: vec4) -> vec3 { return mix(vec3(0.0, 0.0, 1.0), relief.xyz, strength) }
+
+// A way in a texture that lies flat on the map, on a surface with the normal n.
+fn flat_relief(n: vec3, way: vec3) -> vec3 {
+	let along = normalize(vec3(1.0, 0.0, 0.0)-n*n.x)
+	return normalize(along*way.x-cross(along, n)*way.y+n*way.z)
+}
+
+fn three_sides(picture: texture2d, picture_sampler: sampler, q: vec3, dx: vec3, dy: vec3, w: vec3) -> vec4 {
+	return sample_grad(picture, picture_sampler, q.zy, dx.zy, dy.zy)*w.x+sample_grad(picture, picture_sampler, q.xz, dx.xz, dy.xz)*w.y+sample_grad(picture, picture_sampler, q.xy, dx.xy, dy.xy)*w.z
+}
+
+fn sum_of(v: vec4) -> float { return v.x+v.y+v.z+v.w }
+
+fn ground(corner: Corner, terrain: Terrain, weights: texture2d, weights_sampler: sampler, layer0: texture2d, layer1: texture2d, layer2: texture2d, layer3: texture2d, layer_sampler: sampler, relief0: texture2d, relief1: texture2d, relief2: texture2d, relief3: texture2d, relief_sampler: sampler, cliff: texture2d, cliff_relief: texture2d, cliff_sampler: sampler, detail_normals: texture2d, detail_weights: texture2d, linear_clamp: sampler) -> Ground {
+	let place = corner.place
+	var g = Ground { colour: corner.colour, n: normalize(corner.n), rough: terrain.material.y, open: 1.0, shine: terrain.mode.x }
+	var slope_n = g.n
+	var patches = float(1.0) // large patches and hollows
+	var blur = float(0.0)
+	if DETAIL {
+		// Past the edge of the map the last pixels would become stripes: go over to the mesh and to a blurred material.
+		let out = max(max(-place.xz, place.xz-terrain.map.zw), vec2(0.0))
+		let far = clamp(max(out.x, out.y)*0.5, 0.0, 1.0)
+		blur = far*7.0
+		let t = sample_bias(detail_normals, linear_clamp, place.xz*terrain.detail.xy+terrain.detail.zw, blur)
+		let flat = t.rg*2.0-1.0
+		let to_edge = min(min(place.x, place.z), min(terrain.map.z-place.x, terrain.map.w-place.z))
+		let is_border = g.n.y<0.3&&to_edge<0.02
+		if !is_border { g.n = normalize(mix(normalize(vec3(flat.x, sqrt(max(1.0-dot(flat, flat), 0.0)), flat.y)), g.n, far)) }
+		slope_n = g.n
+		patches = (1.0+(t.a-0.5)*terrain.blend.y)*mix(1.0, 0.55+0.9*mix(t.b, 0.5, far), terrain.blend.z)
+		let rocks = smoothstep(terrain.cliff.z, terrain.cliff.w, 1.0-g.n.y)*terrain.rock.w
+		g.colour = mix(g.colour, terrain.rock.rgb*(0.85+0.3*t.a), rocks)*patches
+	}
+	if TEXTURES&&terrain.mode.y>0.5 {
+		var w = vec4(0.0)
+		if DETAIL { w = sample_bias(detail_weights, linear_clamp, place.xz*terrain.detail.xy+terrain.detail.zw, blur) } else { w = sample(weights, weights_sampler, place.xz/terrain.map.zw) }
+		w = w/max(sum_of(w), 0.0001)
+		let p = place.xz
+		let dx = dpdx(p)
+		let dy = dpdy(p)
+		let m = terrain.metres
+		var c0 = vec4(0.0)
+		var c1 = vec4(0.0)
+		var c2 = vec4(0.0)
+		var c3 = vec4(0.0)
+		if DETAIL||w.x>0.002 { c0 = layer_colour(terrain, layer0, layer_sampler, 0, p/m.x, dx/m.x, dy/m.x)*vec4(terrain.tints[0].rgb, 1.0) }
+		if DETAIL||w.y>0.002 { c1 = layer_colour(terrain, layer1, layer_sampler, 1, p/m.y, dx/m.y, dy/m.y)*vec4(terrain.tints[1].rgb, 1.0) }
+		if DETAIL||w.z>0.002 { c2 = layer_colour(terrain, layer2, layer_sampler, 2, p/m.z, dx/m.z, dy/m.z)*vec4(terrain.tints[2].rgb, 1.0) }
+		if DETAIL||w.w>0.002 { c3 = layer_colour(terrain, layer3, layer_sampler, 3, p/m.w, dx/m.w, dy/m.w)*vec4(terrain.tints[3].rgb, 1.0) }
+		let open = vec4(c0.a, c1.a, c2.a, c3.a)
+		if DETAIL {
+			if FINE { // a second picture, turned and larger, hides that they repeat
+				let q = vec2(0.8*p.x-0.6*p.y, 0.6*p.x+0.8*p.y)/3.7
+				let much = vec4(select(0.35, 0.0, is_loose(terrain, 0)), select(0.35, 0.0, is_loose(terrain, 1)), select(0.35, 0.0, is_loose(terrain, 2)), select(0.35, 0.0, is_loose(terrain, 3)))
+				c0 = mix(c0, sample(layer0, layer_sampler, q/m.x)*terrain.tints[0], much.x)
+				c1 = mix(c1, sample(layer1, layer_sampler, q/m.y)*terrain.tints[1], much.y)
+				c2 = mix(c2, sample(layer2, layer_sampler, q/m.z)*terrain.tints[2], much.z)
+				c3 = mix(c3, sample(layer3, layer_sampler, q/m.w)*terrain.tints[3], much.w)
+			}
+			// How bright a material is stands for its height, and the higher one stays on top.
+			let third = vec3(0.33)
+			let heights = w+terrain.blend.x*(vec4(dot(c0.rgb, third), dot(c1.rgb, third), dot(c2.rgb, third), dot(c3.rgb, third))-0.5)
+			let least = max(max(heights.x, heights.y), max(heights.z, heights.w))-0.25*(1.0-0.5*terrain.blend.x)
+			let on_top = max(heights-least, vec4(0.0))*step(vec4(0.002), w)
+			w = mix(w, on_top/max(sum_of(on_top), 0.0001), terrain.blend.x)
+		}
+		var s = w.x*c0.rgb+w.y*c1.rgb+w.z*c2.rgb+w.w*c3.rgb
+		let is_material = terrain.material.x>0.5&&terrain.material.w>0.5
+		if FINE&&(terrain.mode.z>0.5||is_material) {
+			var r0 = vec4(0.0)
+			var r1 = vec4(0.0)
+			var r2 = vec4(0.0)
+			var r3 = vec4(0.0)
+			if w.x>0.002 { r0 = layer_relief(terrain, relief0, relief_sampler, 0, p/m.x, dx/m.x, dy/m.x) }
+			if ATLAS {
+				if w.y>0.002 { r1 = layer_relief(terrain, relief0, relief_sampler, 1, p/m.y, dx/m.y, dy/m.y) }
+				if w.z>0.002 { r2 = layer_relief(terrain, relief0, relief_sampler, 2, p/m.z, dx/m.z, dy/m.z) }
+				if w.w>0.002 { r3 = layer_relief(terrain, relief0, relief_sampler, 3, p/m.w, dx/m.w, dy/m.w) }
+			} else {
+				if w.y>0.002 { r1 = layer_relief(terrain, relief1, relief_sampler, 1, p/m.y, dx/m.y, dy/m.y) }
+				if w.z>0.002 { r2 = layer_relief(terrain, relief2, relief_sampler, 2, p/m.z, dx/m.z, dy/m.z) }
+				if w.w>0.002 { r3 = layer_relief(terrain, relief3, relief_sampler, 3, p/m.w, dx/m.w, dy/m.w) }
+			}
+			let strength = vec4(terrain.tints[0].a, terrain.tints[1].a, terrain.tints[2].a, terrain.tints[3].a)
+			if terrain.mode.z>0.5 {
+				let part = w*step(vec4(0.002), w)
+				let way = part.x*mixed_relief(strength.x, r0)+part.y*mixed_relief(strength.y, r1)+part.z*mixed_relief(strength.z, r2)+part.w*mixed_relief(strength.w, r3)
+				g.n = flat_relief(g.n, normalize(way+vec3(0.0, 0.0, 0.001)))
+			}
+			if is_material {
+				g.open = dot(w, open)
+				g.rough = dot(w, mix(vec4(terrain.material.y), vec4(r0.w, r1.w, r2.w, r3.w), strength))
+			}
+		}
+		let steep = smoothstep(terrain.cliff.z, terrain.cliff.w, 1.0-abs(slope_n.y))
+		let q = place/terrain.cliff.x
+		let qx = dpdx(q)
+		let qy = dpdy(q)
+		if steep>0.002 {
+			let a = abs(slope_n)
+			var c = vec4(0.0)
+			if FINE {
+				let power = a*a*a*a
+				let side = power/(power.x+power.y+power.z)
+				c = three_sides(cliff, cliff_sampler, q, qx, qy, side)
+				var rough = terrain.material.y
+				if terrain.cliff_tint.a>0.5 {
+					let tx = sample_grad(cliff_relief, cliff_sampler, q.zy, qx.zy, qy.zy)
+					let ty = sample_grad(cliff_relief, cliff_sampler, q.xz, qx.xz, qy.xz)
+					let tz = sample_grad(cliff_relief, cliff_sampler, q.xy, qx.xy, qy.xy)
+					let bent = vec3(0.0, tx.y*2.0-1.0, tx.x*2.0-1.0)*side.x+vec3(ty.x*2.0-1.0, 0.0, ty.y*2.0-1.0)*side.y+vec3(tz.x*2.0-1.0, tz.y*2.0-1.0, 0.0)*side.z
+					g.n = normalize(mix(g.n, normalize(bent+slope_n), steep))
+					rough = tx.a*side.x+ty.a*side.y+tz.a*side.z
+				}
+				if is_material {
+					g.open = mix(g.open, c.a, steep)
+					g.rough = mix(g.rough, rough, steep)
+				}
+			} else if a.y>max(a.x, a.z) {
+				c = sample_grad(cliff, cliff_sampler, q.xz, qx.xz, qy.xz)
+			} else if a.x>a.z {
+				c = sample_grad(cliff, cliff_sampler, q.zy, qx.zy, qy.zy)
+			} else {
+				c = sample_grad(cliff, cliff_sampler, q.xy, qx.xy, qy.xy)
+			}
+			s = mix(s, c.rgb*terrain.cliff_tint.rgb, steep)
+		}
+		g.colour = mix(g.colour, s*patches, terrain.cliff.y)
+	}
+	if TEXTURES&&terrain.mode.y<0.5 { // no materials: grains of soil over the colours
+		let small = grains(place+vec3(17.0, 3.0, 29.0), 4.0)
+		var detail = grains(place, 0.7)*0.12+small*0.18
+		if FINE {
+			detail += grains(place+vec3(7.0, 19.0, 11.0), 12.0)*0.10
+			let px = dpdx(place)
+			let py = dpdy(place)
+			let rx = cross(py, g.n)
+			let det = dot(px, rx)
+			let up = (dpdx(small)*rx+dpdy(small)*cross(g.n, px))*sign(det)/max(abs(det), 0.000001)*0.016
+			g.n = normalize(g.n-up/max(1.0, length(up)/0.10))
+		}
+		g.colour = g.colour*(1.0+detail)
+	}
+	if terrain.cover.x>0.5 {
+		var edge = float(0.0)
+		if TEXTURES { edge = grains(place, 1.3)*0.35+grains(place+vec3(5.0, 0.0, 9.0), 5.0)*0.15 }
+		let over = corner.cover.z+edge*0.6
+		let snow_by_level = smoothstep(0.0, 0.12, terrain.cover_level.x)*(0.18*smoothstep(-0.17, 0.03, over)+0.82*smoothstep(-0.055, 0.065, over))
+		let snow_by_cells = smoothstep(0.04, 0.42, corner.cover.x+edge*min(corner.cover.x*4.0, 1.0))
+		let snow = select(snow_by_cells, snow_by_level, terrain.cover_level.z>0.0)*(1.0-smoothstep(terrain.cover.w, terrain.cover.w+0.2, 1.0-slope_n.y))
+		let ice = smoothstep(0.05, 0.45, corner.cover.y)
+		g.colour = mix(mix(g.colour, terrain.snow.rgb*(1.0+edge*0.12), snow), terrain.ice.rgb*(1.0+edge*0.2), ice)
+		g.n = normalize(mix(normalize(mix(g.n, slope_n, snow*0.6)), vec3(0.0, 1.0, 0.0), ice))
+		g.shine = mix(mix(g.shine, terrain.snow.a, snow), terrain.ice.a, ice)
+	}
+	g.colour = g.colour+corner.change
+	return g
+}
+
+// Light made before, and what it leaves of the sun in w.
+fn baked_light(baked: Baked, page: texture2d, shade: texture2d, linear_clamp: sampler, place: vec3, sun: vec3, lit: float) -> vec4 {
+	let uv = place.xz*baked.place.xy+baked.place.zw
+	let s = sample_level(page, linear_clamp, uv, 0.0)
+	let light = s.rgb*s.a*baked.mode.y
+	let mode = int(baked.mode.z+0.5)
+	if mode==2 { return vec4(light, min(lit, sample_level(shade, linear_clamp, uv, 0.0).x)) }
+	if mode==3 { return vec4(max(light-sun*(1.0-lit), min(light, baked.shade.rgb)), 0.0) }
+	return vec4(light, lit)
+}
+
+fn shaded(g: Ground, corner: Corner, terrain: Terrain, frame: scene.Frame, lamps: [vec4], light_map: texture2d, light_sampler: sampler, shadow: float, seen: texture2d, seen_sampler: sampler, heights: texture2d, page: texture2d, shade: texture2d, linear_clamp: sampler, baked: Baked, boxes: [vec4], probes: texture2d) -> vec4 {
+	let place = corner.place
+	let base = g.colour*g.colour
+	let way = normalize(frame.sun.xyz)
+	let to_eye = frame.eye.xyz-place
+	let eye = normalize(to_eye)
+	let facing = max(dot(g.n, way), 0.0)
+	var lit = shadow
+	if !COMPACT&&facing>0.0 { lit = min(lit, height_shadow.hill_shadow(frame, heights, linear_clamp, place)) }
+	lit = lit*lamp_light.cloud_shade(lamps, place)
+	let sun = colour.decode(frame.sun_colour.rgb)*frame.sun.w
+	var around = mix(colour.decode(frame.ground.rgb), colour.decode(frame.sky.rgb), g.n.y*0.5+0.5)
+	if !COMPACT&&baked.mode.x>=0.5 {
+		let made = baked_light(baked, page, shade, linear_clamp, place, sun*facing, lit)
+		around = made.rgb
+		lit = made.w
+	}
+	var c = vec3(0.0)
+	if terrain.material.x>0.5 {
+		c = ground_light.material_light(base, g.n, way, eye, sun, around, lit, g.rough, g.open)+base*0.96*lamp_light.simple_light(lamps, light_map, light_sampler, place, g.n, eye, 0.0)
+	} else {
+		let shine = pow(max(dot(g.n, normalize(way+eye)), 0.0), 40.0)*g.shine
+		let rim = pow(1.0-max(dot(g.n, eye), 0.0), 3.0)*0.25
+		c = base*(around*(1.0+rim)+sun*facing*lit+lamp_light.simple_light(lamps, light_map, light_sampler, place, g.n, eye, terrain.mode.x))+sun*shine*lit
+	}
+	if BOUNCE { c += base*probe_boxes.boxes_light(boxes, probes, place, g.n) }
+	c = scene.fogged(c, colour.decode(frame.fog.rgb), frame.fog.w, length(to_eye))
+	let out = colour.encode(colour.tone(c, frame.sky.w>0.5))
+	if terrain.mode.w<=0.5 { return vec4(out, 1.0) }
+	return vec4(under_fog(terrain, place.xz, corner.position.xy, out, seen, seen_sampler), 1.0)
+}
+
+// The fog of war over the ground. Past the edge of the map nobody has been.
+fn under_fog(terrain: Terrain, place: vec2, pixel: vec2, c: vec3, seen: texture2d, seen_sampler: sampler) -> vec3 {
+	var uv = place/terrain.map.zw
+	var v = float(0.0)
+	let hard = terrain.fog_colour.w>0.5
+	if hard {
+		uv = (floor(place)+0.5)/terrain.map.zw
+		v = sample_level(seen, seen_sampler, uv, 0.0).x
+	} else {
+		v = fog_of_war.field(seen, seen_sampler, uv)
+	}
+	let past = max(max(-uv, uv-1.0), vec2(0.0))*terrain.map.zw
+	let outside = max(past.x, past.y)
+	v = v*select(1.0-smoothstep(0.0, 1.5, outside), step(outside, 0.0), hard)
+	let old = fog_of_war.graded(c, v, terrain.look)
+	let fog = fog_of_war.covered(v, place, pixel, true, terrain.look)
+	var over = fog.rgb
+	var a = fog.a
+	if terrain.grid.a>0.0&&outside<=0.0&&(terrain.fog.z>0.5||a>0.01) {
+		let f = fract(place)
+		let line = terrain.grid.a*(1.0-smoothstep(0.015, 0.05, min(min(f.x, 1.0-f.x), min(f.y, 1.0-f.y))))
+		over = mix(over, terrain.grid.rgb, line/max(a+line, 0.001))
+		a = max(a, line)
+	}
+	return mix(old, colour.shown(vec4(over, 1.0)).rgb, a)
+}
+
+@fragment
+fn ground_fragment(corner: Corner, @slot(0) terrain: Terrain, @slot(1) frame: scene.Frame, @slot(2) @uniform(83) lamps: [vec4], @slot(3) baked: Baked, @slot(6) @uniform(9) boxes: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(4) weights: texture2d, @slot(4) weights_sampler: sampler, @slot(5) layer0: texture2d, @slot(6) layer1: texture2d, @slot(7) layer2: texture2d, @slot(8) layer3: texture2d, @slot(5) layer_sampler: sampler, @slot(9) relief0: texture2d, @slot(10) relief1: texture2d, @slot(11) relief2: texture2d, @slot(12) relief3: texture2d, @slot(9) relief_sampler: sampler, @slot(13) cliff: texture2d, @slot(14) cliff_relief: texture2d, @slot(13) cliff_sampler: sampler, @slot(15) seen: texture2d, @slot(15) seen_sampler: sampler, @slot(16) detail_normals: texture2d, @slot(17) detail_weights: texture2d, @slot(18) heights: texture2d, @slot(19) page: texture2d, @slot(20) shade: texture2d, @slot(21) probes: texture2d, linear_clamp: sampler) -> vec4 {
+	let g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp)
+	let at = sun_shadow.sun_place(frame, corner.place, g.n, false)
+	var lit = float(1.0)
+	if dot(g.n, frame.sun.xyz)>0.0 { lit = sun_shadow.sun_light(frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false) }
+	return shaded(g, corner, terrain, frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes, probes)
+}
+
+@fragment
+fn paged_fragment(corner: Corner, @slot(0) terrain: Terrain, @slot(1) whole: sun_pages.PagedFrame, @slot(2) @uniform(83) lamps: [vec4], @slot(3) baked: Baked, @slot(6) @uniform(9) boxes: [vec4], @slot(0) sun_map: texture2d, @slot(0) sun_sampler: sampler, @slot(1) light_map: texture2d, @slot(1) light_sampler: sampler, @slot(4) weights: texture2d, @slot(4) weights_sampler: sampler, @slot(5) layer0: texture2d, @slot(6) layer1: texture2d, @slot(7) layer2: texture2d, @slot(8) layer3: texture2d, @slot(5) layer_sampler: sampler, @slot(9) relief0: texture2d, @slot(10) relief1: texture2d, @slot(11) relief2: texture2d, @slot(12) relief3: texture2d, @slot(9) relief_sampler: sampler, @slot(13) cliff: texture2d, @slot(14) cliff_relief: texture2d, @slot(13) cliff_sampler: sampler, @slot(15) seen: texture2d, @slot(15) seen_sampler: sampler, @slot(16) detail_normals: texture2d, @slot(17) detail_weights: texture2d, @slot(18) heights: texture2d, @slot(19) page: texture2d, @slot(20) shade: texture2d, @slot(21) probes: texture2d, linear_clamp: sampler, @slot(25) sun_pages_map: texture2d, @slot(26) page_table: texture2d_array, @slot(27) moving_map: texture2d, @slot(28) moving_table: texture2d_array) -> vec4 {
+	let g = ground(corner, terrain, weights, weights_sampler, layer0, layer1, layer2, layer3, layer_sampler, relief0, relief1, relief2, relief3, relief_sampler, cliff, cliff_relief, cliff_sampler, detail_normals, detail_weights, linear_clamp)
+	let at = sun_shadow.sun_place(whole.frame, corner.place, g.n, false)
+	var lit = float(1.0)
+	if dot(g.n, whole.frame.sun.xyz)>0.0 {
+		lit = sun_shadow.sun_light(whole.frame, sun_map, sun_sampler, at, corner.position.xy, 0.0, false)
+		lit = sun_pages.page_light(whole.pages, whole.frame, corner.place, g.n, lit, sun_pages_map, page_table, true, moving_map, moving_table)
+	}
+	return shaded(g, corner, terrain, whole.frame, lamps, light_map, light_sampler, lit, seen, seen_sampler, heights, page, shade, linear_clamp, baked, boxes, probes)
+}

@@ -1,34 +1,30 @@
 # Recording synchronized signals
 
-A host owns a `series::Recording` from `engine/core/TimeSeries.h`. Use one recording per
-session. Store its exported bytes with the owning project/session. External devices are
+A host owns a recording of `engine/fledge/recordings.fdg`. Use one recording per
+session. Store its exported text with the owning project/session. External devices are
 inputs only. During replay use the recorded samples and the same session timestamp for
 all channels. No sampling thread, wall clock or implicit ECS state is installed.
 
-```cpp
-using namespace nemi;
-series::Recording capture;
-if (!capture.add("height", "camera", units::Unit::Millimeter, 0, 500000) ||
-    !capture.add("speed", "tracker", units::Unit::MillimetersPerSecond, -100000, 1000000))
-    return false;
-if (!capture.record(0, 0, 10_fx) || !capture.record(0, 500000, 12_fx) ||
-    !capture.record(1, 100000, 3_fx) || !capture.record(1, 1100000, std::nullopt))
-    return false;
-auto readings = capture.replay(250000); // 11 mm interpolated, speed missing
-auto text = capture.encode();
-series::Recording restored;
-return restored.restore(text);
+```fledge
+use recordings
+
+fn heights() -> str! {
+	let r = recordings.recording()
+	if !recordings.add(r, "height", "camera", "mm", 0, 500000) { fail("no such channel") }
+	recordings.record(r, 0, 0, 10*65536)
+	recordings.record(r, 0, 500000, 12*65536)
+	let x = recordings.at(r.channels[0], 250000) // 11 mm, Interpolated
+	return recordings.encode(r)
+}
 ```
 
 Channels are indexed in insertion order. Session time is source microseconds plus
 the signed offset. Calibrate offsets before ingestion. Supply per-sample timestamps
 for irregular rates. Correct clock drift upstream. Append in increasing order within
 each channel. A missing reading has no numeric meaning, even if its storage is zero.
-Linear interpolation uses bounded Fixed arithmetic and only adjacent present samples
+Values are steps of 1/65536 of the unit. Linear interpolation is exact to one step and only adjacent present samples
 within maxGapUs. No extrapolation or smoothing. Readings retain recorded/interpolated
-quality. Query a single channel with `channels()[i].at(timeUs)` to avoid allocating a
-replay vector. Access channels through a const reference. Do not keep references
-across append, restore or rollback.
+quality. 
 
 ## AITS1 exchange format
 

@@ -3,7 +3,7 @@
   "id": "unpack-path-traversal",
   "owner": "build",
   "changed_paths": [
-    "engine/pack/Unpacker.cpp",
+    "tools/nemibuild/Unpackers.cpp",
     "tests/tests.cpp"
   ],
   "traits": {

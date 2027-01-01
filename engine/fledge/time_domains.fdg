@@ -1,0 +1,231 @@
+// The clocks of a cutscene: the world, the player, the menus and the scene each go at their own pace (nemilib/mechanics/CinematicTime.h).
+// Whole numbers: a pace is counted in parts of a step, and what is left of a step waits for the next tick.
+
+const UNIT: long = 720720 // parts of a step: every ratio up to sixteenths is exact
+const FASTEST: long = 16 // steps in a tick
+const DOMAINS = 32
+const REQUESTS = 256
+const LONGEST: long = 10000000
+const RANK: long = 1000000
+
+const DOMAIN = 6 // key, id, parent, how much, of how much, letters of the name
+const CLOCK = 4 // domain, parts that wait, pace, steps so far
+const ASK = 6 // tag, domain, how much, of how much, rank and duration, how it is put on
+const ACTIVE = 8 // number, then what was asked, start
+const EVENT = 4 // what, request, tag, domain
+const TICK = 4 // domain, steps, pace, steps so far
+
+const _STARTED = 0
+const _EXPIRED = 1
+const _CANCELLED = 2
+const _REJECTED = 3
+
+const _LOW: long = 0xFFFFFFFF
+
+// A pace in parts of a step, or -1.
+fn pace(much, of: long) -> long = of<1||of>UNIT||UNIT%of!=0||much<0||much>FASTEST*of ? -1 : much*(UNIT/of)
+
+fn fault(c: [long]) -> str {
+	let n = len(c)/DOMAIN
+	if n==0||n>DOMAINS { return "domains: expected 1..32 domains" }
+	for i in 0..n {
+		let d = DOMAIN*i
+		let id = c[d]
+		if id<=0||c[d+1]!=id { return $"domain {id}: id must be positive and match its key" }
+		let parent = c[d+2]
+		if parent<0||parent>=id||parent!=0&&_domain(c, parent)<0 { return $"domain {id}.parent: must be 0 or a declared domain with a smaller id" }
+		if pace(c[d+3], c[d+4])<0 { return $"domain {id}.base: ratio must be 0..16 with a denominator dividing 720720" }
+		if c[d+5]>64 { return $"domain {id}.name: at most 64 characters" }
+	}
+	return ""
+}
+
+fn _domain(c: [long], id: long) -> int {
+	for i in 0..len(c)/DOMAIN { if c[DOMAIN*i]==id { return i } }
+	return -1
+}
+
+fn _rank(word: long) -> long = word<<32>>32
+
+fn _lasts(word: long) -> long = word>>32&_LOW
+
+// Is what is asked for in `a` from `at` on sound, apart from its domain?
+fn _sound(a: [long], at: int) -> bool {
+	let rank = _rank(a[at+4])
+	return a[at]>=0&&pace(a[at+2], a[at+3])>=0&&_lasts(a[at+4])<=LONGEST&&rank>=-RANK&&rank<=RANK&&(a[at+5]&255)<=1
+}
+
+fn sound_ask(c, a: [long], at: int) -> bool = _domain(c, a[at+1])>=0&&_sound(a, at)
+
+// `count` requests lie in `active`.
+fn sound_state(clocks, active: [long], count: int, next, last: long, begun: bool) -> bool {
+	let n = len(clocks)/CLOCK
+	if next<1||n>DOMAINS||count>REQUESTS { return false }
+	for i in 0..n {
+		let k = CLOCK*i
+		if clocks[k]<=0||clocks[k+1]<0||clocks[k+1]>=UNIT||clocks[k+2]<0||clocks[k+2]>FASTEST*UNIT { return false }
+	}
+	var before: long = 0
+	for i in 0..count {
+		let a = ACTIVE*i
+		if active[a]<=before||active[a]>=next||(active[a+7]&_LOW)>last||!_sound(active, a+1) { return false }
+		var known = false
+		for k in 0..n { if clocks[CLOCK*k]==active[a+2] { known = true } }
+		if !known { return false }
+		before = active[a]
+	}
+	return begun||n==0&&count==0
+}
+
+fn fits(c, clocks, active: [long], count: int, next, last: long, begun: bool) -> bool {
+	if fault(c)!=""||!sound_state(clocks, active, count, next, last, begun) { return false }
+	if !begun { return true }
+	if len(clocks)/CLOCK!=len(c)/DOMAIN { return false }
+	for i in 0..len(c)/DOMAIN { if clocks[CLOCK*i]!=c[DOMAIN*i] { return false } }
+	return true
+}
+
+const _NEVER: long = 0x7FFFFFFFFFFFFFFF
+
+fn _end(active: [long], a: int) -> long {
+	let lasts = _lasts(active[a+5])
+	return lasts==0 ? _NEVER : (active[a+7]&_LOW)+lasts
+}
+
+// The pace of every domain: requests by their rank, then what the parent does. `order` has room for the requests.
+fn _paces(c, active: [long], count: int, order: [int], paces: [long]) {
+	for i in 0..count {
+		let rank = _rank(active[ACTIVE*i+5])
+		var j = i
+		while j>0&&_rank(active[ACTIVE*order[j-1]+5])>rank {
+			order[j] = order[j-1]
+			j -= 1
+		}
+		order[j] = i
+	}
+	for d in 0..len(c)/DOMAIN {
+		let at = DOMAIN*d
+		var v = pace(c[at+3], c[at+4])
+		for i in 0..count {
+			let a = ACTIVE*order[i]
+			if active[a+2]!=c[at] { continue }
+			let own = pace(active[a+3], active[a+4])
+			v = (active[a+6]&255)==0 ? own : min(v*own/UNIT, FASTEST*UNIT)
+		}
+		if c[at+2]!=0 { v = min(v*paces[_domain(c, c[at+2])]/UNIT, FASTEST*UNIT) }
+		paces[d] = v
+	}
+}
+
+struct _Work {
+	active, events: [long]
+	count, told: int
+}
+
+fn _tell(w: _Work, what: long, number, tag, domain: long) {
+	let e = EVENT*w.told
+	w.events[e] = what
+	w.events[e+1] = number
+	w.events[e+2] = tag
+	w.events[e+3] = domain
+	w.told += 1
+}
+
+fn _remove(w: _Work, i: int) {
+	let active = w.active
+	for k in ACTIVE*i..ACTIVE*(w.count-1) { active[k] = active[k+ACTIVE] }
+	w.count -= 1
+}
+
+// Ends what is over at `now`, the first end first.
+fn _expire(w: _Work, now: long) {
+	while true {
+		var first = -1
+		for i in 0..w.count {
+			let end = _end(w.active, ACTIVE*i)
+			if end<=now&&(first<0||end<_end(w.active, ACTIVE*first)) { first = i }
+		}
+		if first<0 { return }
+		let a = ACTIVE*first
+		_tell(w, _EXPIRED, w.active[a], w.active[a+1], w.active[a+2])
+		_remove(w, first)
+	}
+}
+
+fn _run(clocks, paces: [long], ticks: long, steps: [long]) {
+	for d in 0..len(clocks)/CLOCK {
+		let k = CLOCK*d
+		let total = clocks[k+1]+paces[d]*ticks
+		steps[d] += total/UNIT
+		clocks[k+3] += total/UNIT
+		clocks[k+1] = total%UNIT
+		clocks[k+2] = paces[d]
+	}
+}
+
+// One tick, if all is sound: first the ticks that were left out, then cancel by number and by tag, end, add, count. `active`, `events` and `out` have room;
+// `told` gets how many are active, how many events there are and the next number. False changes nothing. A state that has not begun has rows of zeros for its clocks.
+fn step(c, clocks, active: [long], count: int, next, last: long, begun: bool, tick: long, add, cancel, tags, events, out, told: [long]) -> bool {
+	let n = len(c)/DOMAIN
+	let more = len(add)/ASK
+	if begun ? !fits(c, clocks, active, count, next, last, true) : count>0||next<1||fault(c)!="" { return false }
+	if begun&&tick<=last||more>REQUESTS||len(cancel)>REQUESTS||len(tags)>REQUESTS { return false }
+	for i in 0..more { if !sound_ask(c, add, ASK*i) { return false } }
+	let w = _Work { active, events, count, told: 0 }
+	let order = array(count+more, 0)
+	let paces = array(n, long(0))
+	let steps = array(n, long(0))
+	if begun {
+		var t = last+1
+		while t<tick {
+			_expire(w, t)
+			var until = tick
+			for i in 0..w.count { until = min(until, _end(active, ACTIVE*i)) }
+			_paces(c, active, w.count, order, paces)
+			_run(clocks, paces, until-t, steps)
+			t = until
+		}
+	}
+	var i = 0
+	while i<w.count {
+		let a = ACTIVE*i
+		var gone = false
+		for x in cancel { if x==active[a] { gone = true } }
+		if active[a+1]!=0 { for x in tags { if x==active[a+1] { gone = true } } }
+		if !gone {
+			i += 1
+			continue
+		}
+		_tell(w, _CANCELLED, active[a], active[a+1], active[a+2])
+		_remove(w, i)
+	}
+	_expire(w, tick)
+	var number = next
+	for i in 0..more {
+		let from = ASK*i
+		if w.count>=REQUESTS {
+			_tell(w, _REJECTED, 0, add[from], add[from+1])
+			continue
+		}
+		let a = ACTIVE*w.count
+		active[a] = number
+		for k in 0..ASK { active[a+1+k] = add[from+k] }
+		active[a+7] = tick
+		w.count += 1
+		_tell(w, _STARTED, number, add[from], add[from+1])
+		number += 1
+	}
+	_paces(c, active, w.count, order, paces)
+	_run(clocks, paces, 1, steps)
+	for d in 0..n {
+		let t = TICK*d
+		out[t] = clocks[CLOCK*d]
+		out[t+1] = steps[d]
+		out[t+2] = clocks[CLOCK*d+2]
+		out[t+3] = clocks[CLOCK*d+3]
+	}
+	told[0] = long(w.count)
+	told[1] = long(w.told)
+	told[2] = number
+	return true
+}

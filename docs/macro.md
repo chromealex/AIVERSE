@@ -494,7 +494,7 @@ is not claimed outside that shared domain, and the 32-bit lattice hash
 period is 2^32 cells. Grain-local chart rebasing remains necessary for
 extreme zoom at large UV coordinates.
 
-MacroAppearanceShaders.h transactionally injects the band-limited field
+macro_look.fdg transactionally injects the band-limited field
 into the existing model fragment shader before tint and PBR lighting. It
 adds no textures, Model, mesh, point buffer or render pass. The field uses
 the existing transformed UV and authored tile metric, never pixel-seeded
@@ -600,7 +600,7 @@ linear-albedo reference and use bounded, symmetric colour headroom.
 MacroAppearance.h/.cpp provides evaluateGrainAppearance as the CPU
 reference. MacroAnalytic.h returns the local hit coordinates/footprint
 and extends U6 to 112 bytes (the 48-byte colour-only prefix is unchanged).
-MacroAnalyticShaders.h implements the corresponding GLSL/MSL evaluation
+macro_grains.fdg implements the corresponding GLSL/MSL evaluation
 before the original PBR shading. It preserves the chart field on misses;
 the contribution of the grain field fades with projected grain size.
 The additional coherent bands use local metric coordinates and a
@@ -684,7 +684,7 @@ A missing/unsupported resource, camera/pipeline failure or ineligible
 draw retries appearance-only then base PBR. The 112-byte U6 is unchanged,
 using grain.w for the maximum signed height in metres.
 
-`MacroReliefShaders.h` traverses at most 64 periodic bilinear texel cells
+`macro_height.fdg` traverses at most 64 periodic bilinear texel cells
 per covered fragment and chooses the nearest positive root of the local
 quadratic before the eye. Traversal exhaustion returns the original
 surface. Source chart derivatives, footprint fade and depth tests are
@@ -775,7 +775,7 @@ completed substrate. No partial candidate winner escapes. Negative-only
 relief does not remove source coverage. Existing small-ellipsoid profile
 admission and view-angle/float precision guards remain in effect.
 
-`MacroCompositeShaders.h` adds Renderer3D mode 4 on the existing analytic
+`macro_mix.fdg` adds Renderer3D mode 4 on the existing analytic
 PBR shader. The 112-byte U6 is unchanged; shape.w is the total displacement
 bound, grain.w the authored grain upper radius. Reuse tex13 for the
 resident signed RG16 chart and the stable material-cell seed. Only grain
@@ -1095,7 +1095,7 @@ experimental environment flag `NEMI_MACRO_LOCAL_TILES=1` registers it
 automatically before render when PRISMA is active. The renderer must
 have a live RenderDeviceLifetime lease. Default rendering stays unchanged.
 
-`MacroTileModelShaders.h` adds separate native-centre, base and candidate
+`MacroTileModel.h` adds separate native-centre, base and candidate
 model shader permutations, cached by phase and original MACRO mode.
 U7 contains the vertex clip crop, original physical screen-site mapping
 and exact owner words. Original full-view projection and shading inputs
@@ -1139,7 +1139,7 @@ actual completed or visible output.
 
 The experimental automatic local tile path now also accepts ordinary
 opaque Renderer3D Mesh draws alongside the compatible model/PBR path.
-`MacroTileMeshShaders.h` adds native, base and candidate permutations of
+`NEMI_TILE` in `engine/render/shaders/lit.fdg` adds native, base and candidate permutations of
 the existing lit Mesh shader, with the original vertex/index layout,
 fixed-function depth, lighting, tint and geometry. Only clip xy is
 cropped; the original camera projection stays in U1. Native/base
@@ -2191,7 +2191,7 @@ remain pending. See docs/terrain/geometry-clipmap.md and stage 6c1 handoff.
 
 ### TerraWeave integration stage 6c2a — native grain source contract
 
-Use TerrainControlMacroGrains.h and GeometryClipmapMacroGrainShaders.h
+Use TerrainControlMacroGrains.h and land_relief.fdg
 on the isolated integration branch. The new 32-slot U6 ABI reuses
 AnalyticGpuParams and the U5 fixed metric chart. Main, native-centre
 and candidate share the canonical grain trace; base has no depth
@@ -2402,7 +2402,7 @@ The existing Texture Graph validator/parameter/function expansion remains the au
 
 The CPU reference and generated MSL/GLSL functions evaluate the same scalar field continuously at any canonical chart UV. Each node also propagates a conservative local range bound: use the square-root edge modulus for ellipsoidal grains rather than an invalid global Lipschitz constant, bounded distance/row gradients for the other shapes, and clamped scalar arithmetic for composition. The ray query searches the positive displacement interval from farthest local displacement toward the source plane (nearest to the observer), with a 24-entry stack and 128 interval checks. It discards only intervals excluded by the propagated range plus numeric margin. An admitted root has a finite bracket width <= max(1e-12 m, 0.0005*authored bound); near-contact is reported separately from a bracketed root. An ambiguous interval or work/coordinate limit returns Indeterminate and no usable displacement, never a partial farther winner. Negative relief retains base coverage, rear/grazing rays retain the base. Finite-difference chart normals accompany successful contacts. This is a bounded positive height-field ray solver, not a proof of arbitrary SDF intersections, exact silhouette changes, exact floating-point interval arithmetic or micrometre world-depth precision.
 
-MacroSurfaceRayGpu.h emits graph-specific functions from validated numeric parameters/opcodes, using the existing Metal/Vulkan Texture Graph source conventions. compileSurfaceRayCompute adds a diagnostic 1..256-query compute entry, two aligned 32-byte ray/result records (two vec4/float4 each), existing two storage bindings, no height texture/mesh/new persistent GPU owner. The CPU query and GPU functions have explicit Invalid/Miss/Hit/Indeterminate/NearContact statuses. The actual shared Metal/Vulkan texture-graph RHI acceptance fixture now authors a real dispatch/readback of seven procedural queries against CPU results; no execution is claimed. CPU regressions cover vertical grain hits, signed recess, footprint fade, periodic wrapping, resolution independence, unsupported operation refusal, each morphology range envelope, all eight starter graphs and shader source/ABI guards.
+`engine/render/shaders/macro_trace.fdg` has the search. MacroSurfaceRayText.h writes the field of a graph from validated numeric parameters/opcodes into its holes. The kernel `one` of `macro_trace_check.fdg` is for tests: a diagnostic 1..256-query compute entry, two aligned 32-byte ray/result records (two vec4/float4 each), existing two storage bindings, no height texture/mesh/new persistent GPU owner. The CPU query and GPU functions have explicit Invalid/Miss/Hit/Indeterminate/NearContact statuses. The actual shared Metal/Vulkan texture-graph RHI acceptance fixture now authors a real dispatch/readback of seven procedural queries against CPU results; no execution is claimed. CPU regressions cover vertical grain hits, signed recess, footprint fade, periodic wrapping, resolution independence, unsupported operation refusal, each morphology range envelope, all eight starter graphs and shader source/ABI guards.
 
 The new functions are NOT yet attached to ordinary Renderer3D/STRATA/MACRO replay, LumaWeave BVH, alpha-masked/transmitting receivers or Studio live ray preview. Existing baked material behavior remains the runtime fallback. Graph source-specialized shader caching, actual material/selected draw identity, depth and normal integration, and bounded per-view ray work must be implemented before activating this route. No new asset format, simulation state, persistent object, raw user code execution, or claimed arbitrary SDF support. Build, CTest, shader compilation, physical GPU, Studio and skill catalog NOT RUN.
 
@@ -2412,7 +2412,7 @@ Embedded MACRO surface graphs retain a runtime-only immutable SurfaceRayBinding 
 
 SurfaceRayProgram::specializationKey encodes explicit opcodes, scalar/morphology fields and physical metric rather than hashing JSON or object padding. Equivalent closures with different bake resolutions reuse the same source; changed parameters cannot collide by hash. SurfaceRaySourceCache is a bounded owner-thread cache of generated MSL/GLSL FUNCTIONS (16 variants and 512 KiB total source+key bytes, fail closed, no implicit eviction). It is not a native pipeline cache; its owner must separately account for native phase/backend/render state and GPU fences. Renderer3D records a validated optional binding on actual selected CPU mode-3 opaque draw commands and checks retained binding identity on replay; this is candidate provenance only, not a new selected pipeline. The selected draw, geometry, baked mode, temporal receiver route and RHI ABI remain unchanged.
 
-injectSurfaceRayModelShaders authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
+`placeSurfaceRay` (engine/render/ModelDrawText.h) authors an atomic source-specialized standalone opaque PBR variant using the existing height-relief depth/UV/gradient/metric-chart machinery. A bracketed direct hit writes the projected depth and the analytical geometric normal without doubling the baked normal slope; a certified miss at a supported angle keeps base coverage. Invalid, NearContact, Indeterminate, out-of-range projection or incompatible metric/angle continue through the existing baked height kernel. No new sampler slot, buffer or mesh; the baked texture remains bound as fallback. This source adapter is NOT selected by production Renderer3D; native pipeline admission, compile/failure fallback, aggregate per-view work cap and matched HDR/D32 raster acceptance are still required. GPU/STRATA/ICB source certification and thin/alpha/Luma receivers are not activated. No native build, CTest, shader compiler, physical GPU, Studio or catalog run.
 
 
 ### Stage 20F — renderer-owned direct Surface Graph PSO and view admission
@@ -2539,7 +2539,7 @@ The first reintersection primitive accepts two explicit positive rays on one cal
 
 Compare the reconstructed chart hit positions in metres without periodic wrapping, including both root interval widths and an intermediate-coordinate rounding reserve. Require normal agreement (dot >= 0.99) and separation plus reserve <= min(50 micrometres, minFeature/64). Reject periodic aliases, clipped/invalid rays, unresolved fields and inadequate numerical precision. This is a conservative near-material-point comparison, not a proof of exact mathematical equality or previous-frame visibility.
 
-`SurfaceRayPairQuery` (64 B), `SurfaceRayPairResult` (80 B), `reintersectSurfaceRayPair` and `compileSurfaceRayPairCompute` expose a bounded CPU and generated GLSL/MSL compute adapter, at most 128 pairs per dispatch. No runtime mesh, texture, history allocation or PRISMA path added. The caller must still supply certified same-chart/primitive identity and actual previous raster ray, and validate prior native hit/depth and visibility before any history can be consumed. Stage 20N history paths remain unchanged.
+`SurfaceRayPairQuery` (64 B), `SurfaceRayPairResult` (80 B), `reintersectSurfaceRayPair` and the kernel `both` of `macro_trace_check.fdg` are a bounded CPU and generated GLSL/MSL compute adapter, at most 128 pairs per dispatch. No runtime mesh, texture, history allocation or PRISMA path added. The caller must still supply certified same-chart/primitive identity and actual previous raster ray, and validate prior native hit/depth and visibility before any history can be consumed. Stage 20N history paths remain unchanged.
 
 CPU tests and the existing physical Texture Graph Metal/Vulkan RHI fixture exercise independently directed constant-field and real procedural grain rays, periodic alias, clipped roots, invalid/filtered input and precision rejection. The GPU fixture runs the actual paired compute program and requires bracketed roots and nonzero matches. Native build, GPU dispatch, CTest, Studio and catalog NOT RUN.
 

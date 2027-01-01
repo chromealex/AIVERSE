@@ -1,0 +1,122 @@
+// The small programs of shadows in pages. First which pages a picture needs: from its depths, a few pixels in every frame. The engine reads the answer back
+// (engine/render/SunShadowReceiverFeedback.h, VirtualShadowLocalFeedback.h) and draws those pages.
+// `sun`: for the scenes of Renderer3D. `own`: for those with shaders of their own; one whose depth is not an ordinary one has such a
+// program with its own way to the place. `lamps`: maps of lamps, one of them for each pixel.
+// Then what is drawn into pages: `ground` the relief of a map, `clear` nothing, `copy` and `merge` a depth from another picture and the
+// nearer of two (engine/render/VirtualShadowDepthAtlas.h, SunVirtualShadows.h).
+// shaders.py: program sun = view_vertex sun_fragment
+// shaders.py: program own = view_vertex own_fragment
+// shaders.py: program lamps = view_vertex lamps_fragment
+// shaders.py: program ground = ground_vertex empty_fragment
+// shaders.py: program clear = clear_vertex empty_fragment
+// shaders.py: program copy = texel_vertex copy_fragment
+// shaders.py: program merge = texel_vertex merge_fragment
+
+use page_feedback
+use sun_own
+use sun_pages
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) screen: vec2
+}
+
+@vertex
+fn view_vertex(@location(0) at: vec2) -> Corner { return Corner { position: vec4(at, 0.0, 1.0), screen: at*0.5+0.5 } }
+
+@fragment
+fn sun_fragment(corner: Corner, @slot(0) view: sun_own.View, @slot(0) depths: texture2d) -> vec4 {
+	let shown = sun_own.shown(view, corner.screen, depths)
+	if shown.place.w<0.5 { return vec4(0.0) }
+	// A pixel is as large on the lattice as in the shader of the scene: the steps to its neighbours at the same depth.
+	let pages = sun_own.pages_of(view)
+	let across = sun_pages.from_screen(pages, view.from_clip, shown.uv+vec2(1.0/view.source.x, 0.0), shown.depth)
+	let down = sun_pages.from_screen(pages, view.from_clip, shown.uv+vec2(0.0, 1.0/view.source.y), shown.depth)
+	if !sun_pages.are_finite(across)||!sun_pages.are_finite(down)||min(across.w, down.w)<=0.00000001 { return vec4(0.0) }
+	let q = sun_pages.as_light(pages, shown.place.xyz)
+	let footprint = max(length(sun_pages.as_light(pages, across.xyz/across.w).xy-q.xy), length(sun_pages.as_light(pages, down.xyz/down.w).xy-q.xy))
+	return sun_own.page_for(view, q, length(shown.place.xyz-view.eye.xyz), footprint)
+}
+
+@fragment
+fn own_fragment(corner: Corner, @slot(0) view: sun_own.View, @slot(0) depths: texture2d) -> vec4 {
+	let shown = sun_own.shown(view, corner.screen, depths)
+	if shown.place.w<0.5 { return vec4(0.0) }
+	return sun_own.wanted(view, shown.place.xyz)
+}
+
+struct Lamps { // LocalShadowFeedbackUniforms
+	from_clip: mat4
+	source: vec4 // as in sun_own.View
+	grid: vec4
+	control: vec4 // how many maps, the first one of this frame
+	maps: [mat4; 16]
+	layers: [vec4; 16]
+}
+
+@fragment
+fn lamps_fragment(corner: Corner, @slot(0) lamps: Lamps, @slot(0) depths: texture2d) -> vec4 {
+	let nothing = vec4(0.0)
+	let size = lamps.source.xy
+	let pixel = clamp(floor((corner.screen+lamps.grid.zw/lamps.grid.xy)*size), vec2(0.0), size-1.0)
+	let depth = load(depths, ivec2(vec2(pixel.x, select(pixel.y, size.y-1.0-pixel.y, lamps.source.w>0.5)))).x
+	if !(depth>=0.0&&depth<1.0) { return nothing }
+	let h = lamps.from_clip*vec4((pixel+0.5)/size*2.0-1.0, select(depth*2.0-1.0, depth, lamps.source.z>0.5), 1.0)
+	if !sun_pages.are_finite(h)||h.w<=0.00000001 { return nothing }
+	let count = int(lamps.control.x)
+	if count<1||count>16 { return nothing }
+	// By the cells of the answer, not by pixels: so all maps have their turn however few pixels are asked.
+	let cell = ivec2(clamp(floor(corner.screen*lamps.grid.xy), vec2(0.0), lamps.grid.xy-1.0))
+	let map = (cell.x+cell.y*3+int(lamps.control.y))%count
+	let q = lamps.maps[map]*vec4(h.xyz/h.w, 1.0)
+	if !sun_pages.are_finite(q)||q.w<=0.0 { return nothing }
+	let p = q.xyz/q.w
+	if !(abs(p.x)<=1.0&&abs(p.y)<=1.0&&p.z>=0.0&&p.z<=1.0) { return nothing }
+	let page = ivec2(clamp(floor((p.xy*0.5+0.5)*128.0), vec2(0.0), vec2(127.0)))
+	return page_feedback.encoded(page.x, page.y, 0, int(lamps.layers[map].x))
+}
+
+struct Ground {
+	to_clip: mat4 // of the page
+	eye: vec4 // of the picture, not of the light
+	morph: vec4 // distances where a corner goes over to its coarser mesh
+}
+
+struct Point {
+	@builtin(position) position: vec4
+}
+
+// The corners stand where terrain.fdg puts them.
+@vertex
+fn ground_vertex(@location(0) place: vec3, @location(1) coarse: vec2, @slot(0) ground: Ground) -> Point {
+	let far = clamp((length(ground.eye.xyz-place)-ground.morph.x)/max(ground.morph.y-ground.morph.x, 0.001), 0.0, 1.0)
+	return Point { position: ground.to_clip*vec4(place.x, mix(place.y, coarse.x, far), place.z, 1.0) }
+}
+
+@fragment
+fn empty_fragment() {}
+
+// Not a clear of the picture: the pages next to this one stay.
+@vertex
+fn clear_vertex(@location(0) at: vec2) -> Point { return Point { position: vec4(at, 1.0, 1.0) } }
+
+struct Texels {
+	@builtin(position) position: vec4
+	@location(0) texels: vec4 // of the pages in place, of those that were drawn; below 0: nothing was
+}
+
+struct Depth {
+	@builtin(frag_depth) depth: float
+}
+
+@vertex
+fn texel_vertex(@location(0) at: vec2, @location(1) texels: vec4) -> Texels { return Texels { position: vec4(at, 0.0, 1.0), texels: texels } }
+
+@fragment
+fn copy_fragment(corner: Texels, @slot(0) drawn: texture2d) -> Depth { return Depth { depth: load(drawn, ivec2(corner.texels.zw)).x } }
+
+@fragment
+fn merge_fragment(corner: Texels, @slot(0) still: texture2d, @slot(1) moving: texture2d) -> Depth {
+	let near = load(moving, ivec2(max(corner.texels.zw, vec2(0.0)))).x
+	return Depth { depth: min(load(still, ivec2(corner.texels.xy)).x, select(near, 1.0, corner.texels.z<0.0)) }
+}

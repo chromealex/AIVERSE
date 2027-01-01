@@ -1,0 +1,278 @@
+// The rules of a match of people (`rules.actor`, struct Config of engine/actor/ActorModule.h): every value with its range, in the order in which
+// ActorConfig.cpp takes them. Parts that have a reader of their own (`OTHER`) are read by the caller when their turn comes.
+use game_rows as doc
+use packet
+use project_keys
+use real
+use rules_data
+use rules_doc as rules
+use rules_effects
+use rules_packets
+
+// What the caller reads: the part and the row of its place.
+const LOCOMOTION = 0
+const STANDING = 1
+const GEAR = 2
+const VEHICLES = 3
+const HAS_GEAR = 4 // not a place: is there gear with this id
+
+struct _Reader[T] {
+	b: rules.Book[T]
+	p: packet.Packet
+	other: fn(int, int) -> bool
+}
+
+fn _wrong(what: str) -> ! { fail("actor."+what) }
+
+// A whole number of an object of the document; also for the map of a match (match_map.fdg).
+fn whole_in[T: real.Real](b: rules.Book[T], j: doc.At, key: str, usual, low, high: long) -> long! {
+	if rules.has(b, j, key) {
+		let v = rules.at(b, j, key)
+		if !rules.is_number(b, v)||real.steps(rules.as_real(b, v, b.one)?)%65536!=0 { _wrong(key+": expected integer")? }
+	}
+	let v = rules.whole(b, j, key, usual)?
+	if v<low||v>high { _wrong(key+": outside supported range")? }
+	return v
+}
+
+fn _whole[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual, low, high: long) -> long! = whole_in(r.b, j, key, usual, low, high)?
+
+// Three coordinates into `out`.
+fn triple[T: real.Real](b: rules.Book[T], j: doc.At, out: [T], at: int) -> ! {
+	if !rules.is_list(b, j)||rules.size(b, j)!=3 { fail("actor: expected three coordinates") }
+	for i in 0..3 {
+		let x = rules.item(b, j, i)
+		if !rules.is_number(b, x) { fail("actor: non-numeric coordinate") }
+		let v = rules.as_real(b, x, b.one)?
+		if real.whole(b.one, 100000)<real.size(v) { fail("actor: coordinate exceeds 100 km") }
+		out[at+i] = v
+	}
+}
+
+fn _put_whole[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual, low, high: long) -> long! {
+	let v = _whole(r, j, key, usual, low, high)?
+	packet.put(r.p, v)
+	return v
+}
+
+fn _put_real[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At, key: str, usual, low, high: T) -> T! {
+	if rules.has(r.b, j, key)&&!rules.is_number(r.b, rules.at(r.b, j, key)) { _wrong(key+": expected number")? }
+	let v = rules.number(r.b, j, key, usual)?
+	if v<low||high<v { _wrong(key+": outside supported range")? }
+	packet.real_out(r.p, v)
+	return v
+}
+
+fn _put_flag[T: real.Real](r: _Reader[T], j: doc.At, key: str, usual: bool) -> bool {
+	let v = rules.flag(r.b, j, key, usual)
+	packet.flag(r.p, v)
+	return v
+}
+
+fn _ask[T: real.Real](r: _Reader[T], part, row: int) -> ! {
+	if !r.other(part, row) { fail("") }
+}
+
+fn _put_place[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At) -> ! {
+	let v = array(3, r.b.one)
+	triple(r.b, j, v, 0)?
+	for x in v { packet.real_out(r.p, x) }
+}
+
+fn _weapon[T: real.Real+packet.Sent](r: _Reader[T], w: doc.At) -> ! {
+	let b = r.b
+	if !rules.is_null(b, w)&&!rules.is_object(b, w) { _wrong("weapon: expected object")? }
+	let zero = real.whole(b.one, 0)
+	_put_whole(r, w, "damage", 25, 1, 1000)?
+	_put_whole(r, w, "magazine", 30, 1, 1000)?
+	_put_whole(r, w, "reserve", 120, 0, 100000)?
+	_put_whole(r, w, "intervalTicks", 6, 1, 1000)?
+	_put_whole(r, w, "reloadTicks", 120, 1, 100000)?
+	_put_whole(r, w, "switchTicks", 15, 1, 1000)?
+	packet.text(r.p, rules.text(b, w, "damageType", ""))
+	_put_real(r, w, "range", real.whole(b.one, 300), real.whole(b.one, 1), real.whole(b.one, 10000))?
+	for key in ["spread", "hipSpread", "moveSpread"] { _put_real(r, w, key, zero, zero, real.ratio(b.one, 1, 20))? }
+	_put_real(r, w, "recoil", zero, zero, real.ratio(b.one, 1, 50))?
+	let speed = _put_real(r, w, "bulletSpeed", zero, zero, real.whole(b.one, 2000))?
+	let falls = _put_real(r, w, "bulletGravity", real.whole(b.one, 10), zero, real.whole(b.one, 100))?
+	var flight = rules_data.new_projectile_flight(b.one)
+	if rules.has(b, w, "flight") {
+		let way = rules.at(b, w, "flight")
+		flight = rules_effects.read_flight(b, way, "actor.weapon.flight")?
+		if flight.arc { _wrong("weapon.flight arc requires a target-aim host; use gravity/verticalSpeed for direction-only fire")? }
+		if !rules.above_zero(speed) { _wrong("weapon.flight requires bulletSpeed > 0")? }
+		if !rules.has(b, way, "gravity") { flight.gravity = falls }
+	}
+	rules_packets.put_projectile_flight(b, r.p, flight)
+	_put_real(r, w, "penetration", zero, zero, real.whole(b.one, 10))?
+	_put_real(r, w, "headMultiplier", real.whole(b.one, 2), real.whole(b.one, 1), real.whole(b.one, 5))?
+	_put_real(r, w, "limbMultiplier", real.ratio(b.one, 3, 4), real.ratio(b.one, 1, 10), real.whole(b.one, 1))?
+	_put_whole(r, w, "price", 600, 0, 16000)?
+	_put_whole(r, w, "pellets", 1, 1, 16)?
+	_put_flag(r, w, "automatic", true)
+	packet.text(r.p, rules.text(b, w, "nameKey", "actor.weapon.rifle"))
+	return
+}
+
+fn _motor[T: real.Real+packet.Sent](r: _Reader[T], m: doc.At) -> ! {
+	let one = r.b.one
+	let radius = _put_real(r, m, "radius", real.ratio(one, 3, 10), real.ratio(one, 1, 10), real.whole(one, 2))?
+	let height = _put_real(r, m, "height", real.ratio(one, 18, 10), real.times(radius, 2), real.whole(one, 4))?
+	_put_real(r, m, "crouchHeight", real.whole(one, 1), real.times(radius, 2), height)?
+	let speed = _put_real(r, m, "speed", real.whole(one, 5), real.whole(one, 1), real.whole(one, 30))?
+	_put_real(r, m, "sprintSpeed", real.whole(one, 8), speed, real.whole(one, 50))?
+	_put_real(r, m, "gravity", real.whole(one, 20), real.whole(one, 1), real.whole(one, 100))?
+	_put_real(r, m, "jumpSpeed", real.whole(one, 6), real.whole(one, 0), real.whole(one, 30))?
+	_put_real(r, m, "stepHeight", real.ratio(one, 3, 10), real.whole(one, 0), real.whole(one, 1))?
+}
+
+// What lies in a drop. The types of gear come back: the caller knows the gear only later.
+fn _crate[T: real.Real](r: _Reader[T], j: doc.At, weapons: int, standing: bool) -> [int]! {
+	let gear: [int] = []
+	if !rules.has(r.b, j, "crate") {
+		let usual = standing ? [2, 1, 1, 2, 8, 1, 9, 3] : []
+		packet.put(r.p, len(usual)/2)
+		for v in usual { packet.put(r.p, v) }
+		return gear
+	}
+	let crate = rules.at(r.b, j, "crate")
+	if !rules.is_list(r.b, crate)||rules.size(r.b, crate)>16 { _wrong("crate: expected at most 16 items")? }
+	packet.put(r.p, rules.size(r.b, crate))
+	for item in rules.items(r.b, crate) {
+		let kind = int(_whole(r, item, "type", 0, 1, 255)?)
+		let count = _whole(r, item, "count", 1, 1, 20)?
+		if !(kind>=1&&kind<=9||kind>=100&&kind<100+weapons||kind>=200) { _wrong("crate: invalid item type "+str(kind))? }
+		packet.put(r.p, kind)
+		packet.put(r.p, count)
+		if kind>=200 { push(gear, kind-200) }
+	}
+	return gear
+}
+
+fn _systems[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At, rate: long) -> bool! {
+	let one = r.b.one
+	let enabled = _put_flag(r, j, "enabled", false)
+	_put_flag(r, j, "knockdown", false)
+	_put_whole(r, j, "startArmor", 0, 0, 100)?
+	_put_whole(r, j, "startMoney", 800, 0, 16000)?
+	_put_whole(r, j, "killReward", 300, 0, 16000)?
+	_put_whole(r, j, "winReward", 3000, 0, 16000)?
+	_put_whole(r, j, "lossReward", 1500, 0, 16000)?
+	let times = ["healTicks", "reviveTicks", "bleedTicks", "freezeTicks", "buyTicks", "plantTicks", "defuseTicks", "bombTicks", "grenadeFuse", "smokeTicks", "flashTicks"]
+	let seconds = [3, 4, 30, 3, 20, 3, 5, 40, 2, 15, 3]
+	for i in 0..len(times) { _put_whole(r, j, times[i], rate*seconds[i], 1, 100000)? }
+	_put_whole(r, j, "roundsToWin", 3, 1, 100)?
+	_put_real(r, j, "interactRange", real.whole(one, 3), real.whole(one, 1), real.whole(one, 5))?
+	_put_real(r, j, "blastRadius", real.whole(one, 8), real.whole(one, 1), real.whole(one, 30))?
+	_put_real(r, j, "smokeRadius", real.whole(one, 6), real.whole(one, 1), real.whole(one, 20))?
+	_put_real(r, j, "flashRadius", real.whole(one, 20), real.whole(one, 1), real.whole(one, 50))?
+	return enabled
+}
+
+// How much cars bounce off each other, less than 0 if they do not touch.
+fn _collisions[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At, typed: bool) -> ! {
+	let b = r.b
+	var bounce = real.whole(b.one, -1)
+	if rules.has(b, j, "vehicleCollisions") {
+		let v = rules.at(b, j, "vehicleCollisions")
+		if !typed { _wrong("vehicleCollisions: requires vehicleTypes")? }
+		if rules.is_truth(b, v) {
+			if rules.as_flag(b, v, false) { bounce = real.ratio(b.one, 2, 10) }
+		} else if rules.is_object(b, v) {
+			for m in rules.members(b, v) { if m.name!="restitution" { _wrong("vehicleCollisions: unknown key '"+m.name+"'")? } }
+			bounce = rules.number(b, v, "restitution", real.ratio(b.one, 2, 10))?
+			if bounce<real.whole(b.one, 0)||real.whole(b.one, 1)<bounce { _wrong("vehicleCollisions.restitution: 0..1")? }
+		} else { _wrong("vehicleCollisions: expected true/false or {\"restitution\": 0..1}")? }
+	}
+	packet.real_out(r.p, bounce)
+	return
+}
+
+fn _melee[T: real.Real+packet.Sent](r: _Reader[T], j: doc.At, rate: long) -> ! {
+	let one = r.b.one
+	if !rules.is_null(r.b, j)&&!rules.is_object(r.b, j) { _wrong("melee: expected object")? }
+	_put_flag(r, j, "enabled", false)
+	_put_whole(r, j, "damage", 50, 1, 1000)?
+	_put_whole(r, j, "windupTicks", rate/10, 0, 3600)?
+	_put_whole(r, j, "activeTicks", max(1, rate/15), 1, 3600)?
+	_put_whole(r, j, "recoveryTicks", rate/5, 0, 3600)?
+	_put_whole(r, j, "bufferTicks", rate*2/15, 0, 3600)?
+	_put_whole(r, j, "parryTicks", rate*2/15, 0, 3600)?
+	_put_whole(r, j, "staggerTicks", rate/2, 0, 3600)?
+	let reach = _put_real(r, j, "range", real.whole(one, 2), real.ratio(one, 1, 2), real.whole(one, 10))?
+	_put_real(r, j, "radius", real.ratio(one, 3, 10), real.whole(one, 0), real.whole(one, 2))?
+	_put_real(r, j, "guardTurns", real.ratio(one, 1, 8), real.whole(one, 0), real.ratio(one, 1, 4))?
+	_put_real(r, j, "lockRange", real.whole(one, 8), reach, real.whole(one, 100))?
+}
+
+// `b` holds `rules.actor` with the shared parts in it. `other(part, row)` reads a part; false if it is wrong, then so is all.
+fn read[T: real.Real+packet.Sent](b: rules.Book[T], other: fn(int, int) -> bool) -> [long]! {
+	let r = _Reader { b: b, p: packet.new_packet(), other: other }
+	let j = doc.At { row: 0 }
+	let one = b.one
+	let rate = _put_whole(r, j, "tickRate", 60, 20, 120)?
+	_put_whole(r, j, "snapshotRate", 20, 1, rate)?
+	_put_whole(r, j, "maxPlayers", 100, 1, 200)?
+	_put_whole(r, j, "rewindTicks", 12, 0, 120)?
+	_put_whole(r, j, "inputTimeout", 15, 1, 120)?
+	_put_real(r, j, "interestRadius", real.whole(one, 250), real.whole(one, 10), real.whole(one, 10000))?
+	_put_real(r, j, "worldLimit", real.whole(one, 100000), real.whole(one, 10), real.whole(one, 100000))?
+	let mode = project_keys.mode(rules.text(b, j, "mode", "deathmatch"))
+	if mode!="deathmatch"&&mode!="elimination"&&mode!="lastStanding"&&mode!="bomb" { _wrong("mode: unknown mode")? }
+	packet.text(r.p, mode)
+	_put_flag(r, j, "friendlyFire", false)
+	_put_flag(r, j, "commanders", false)
+	_put_whole(r, j, "roundTicks", 7200, 1, 10000000)?
+	_put_whole(r, j, "respawnTicks", 180, 1, 100000)?
+	if rules.has(b, j, "locomotion") {
+		let way = rules.at(b, j, "locomotion")
+		if !rules.is_object(b, way) { fail("rules.locomotion: expected object") }
+		_ask(r, LOCOMOTION, way.row)?
+	}
+	_motor(r, rules.at(b, j, "motor"))?
+	var weapons = 1
+	if rules.has(b, j, "weapons") {
+		let all = rules.at(b, j, "weapons")
+		weapons = rules.size(b, all)
+		if !rules.is_list(b, all)||weapons<1||weapons>4 { _wrong("weapons: expected 1..4 weapons")? }
+		packet.put(r.p, weapons)
+		for w in rules.items(b, all) { _weapon(r, w)? }
+	} else {
+		packet.put(r.p, 1)
+		_weapon(r, rules.at(b, j, "weapon"))?
+	}
+	let zone = rules.at(b, j, "zone")
+	if rules.has(b, zone, "center") { _put_place(r, rules.at(b, zone, "center"))? } else { for _ in 0..3 { packet.real_out(r.p, real.whole(one, 0)) } }
+	let radius = _put_real(r, zone, "radius", real.whole(one, 2000), real.whole(one, 1), real.whole(one, 100000))?
+	_put_real(r, zone, "endRadius", real.whole(one, 10), real.whole(one, 0), radius)?
+	_put_whole(r, zone, "startTick", 1800, 0, 10000000)?
+	_put_whole(r, zone, "durationTicks", 7200, 1, 10000000)?
+	_put_whole(r, zone, "damagePerSecond", 5, 1, 100)?
+	let standing = rules.has(b, j, "lastStanding")
+	if standing {
+		if mode!="lastStanding" { _wrong("lastStanding: requires actor.mode \"lastStanding\"")? }
+		_ask(r, STANDING, rules.at(b, j, "lastStanding").row)?
+	}
+	let gear = _crate(r, j, weapons, standing)?
+	let enabled = _systems(r, rules.at(b, j, "mechanics"), rate)?
+	if mode=="bomb"&&!enabled { fail("actor bomb mode requires mechanics.enabled") }
+	if rules.has(b, j, "gear") {
+		if !enabled { _wrong("gear: requires mechanics.enabled")? }
+		_ask(r, GEAR, rules.at(b, j, "gear").row)?
+	}
+	for id in gear { if !other(HAS_GEAR, id) { _wrong("crate: unknown gear "+str(id))? } }
+	var bots = rules.nowhere()
+	if rules.has(b, j, "bots") {
+		bots = rules.at(b, j, "bots")
+		if !rules.is_object(b, bots) { _wrong("bots: expected object")? }
+	}
+	rules.send(b, r.p, bots)
+	let typed = rules.has(b, j, "vehicleTypes")
+	if typed {
+		if !enabled { _wrong("vehicleTypes: requires mechanics.enabled")? }
+		_ask(r, VEHICLES, rules.at(b, j, "vehicleTypes").row)?
+	}
+	_collisions(r, j, typed)?
+	_melee(r, rules.at(b, j, "melee"), rate)?
+	return r.p.n
+}

@@ -1,0 +1,111 @@
+// What the puzzles share (engine/fledge/Puzzles.h); puzzle_match3.fdg and others have one kind each.
+// A grid has up to 32 x 32 cells, numbered row after row from the top. Directions: 0 left, 1 right, 2 up, 3 down; everything looks at
+// neighbours in this order, so the same input always gives the same result. Every solver looks at a limited number of nodes.
+const MAX_SIDE = 32
+const MAX_CELLS = 1024
+const MAX_NODES = 2000000
+
+// What a search ended with
+const SOLVED = 0
+const UNSOLVABLE = 1 // proven: everything was tried
+const UNKNOWN = 2 // the nodes ran out first
+const INVALID = 3
+
+fn grid(width, height: int) -> bool = width>=1&&height>=1&&width<=MAX_SIDE&&height<=MAX_SIDE
+
+// The neighbour of a cell, or -1 beyond the edge.
+fn step(width, height, cell, direction: int) -> int {
+	if direction==0 { return cell%width>0 ? cell-1 : -1 }
+	if direction==1 { return cell%width<width-1 ? cell+1 : -1 }
+	if direction==2 { return cell>=width ? cell-width : -1 }
+	return cell<(height-1)*width ? cell+width : -1
+}
+
+fn opposite(direction: int) -> int = direction^1
+
+// Steps between two cells, without diagonals.
+fn distance(width, a, b: int) -> int = abs(a%width-b%width)+abs(a/width-b/width)
+
+// The cells that hang together with `start` through cells of one label, nearest first. `found`: room for all cells; gives how many.
+fn flood[T: eq](width, height, start: int, labels: [T], found: [int]) -> int {
+	let label = labels[start]
+	let seen = array(width*height, false)
+	seen[start] = true
+	found[0] = start
+	var n = 1
+	var i = 0
+	while i<n {
+		let c = found[i]
+		i += 1
+		for d in 0..4 {
+			let q = step(width, height, c, d)
+			if q>=0&&!seen[q]&&labels[q]==label {
+				seen[q] = true
+				found[n] = q
+				n += 1
+			}
+		}
+	}
+	return n
+}
+
+// Joins the cells of equal labels: `region` gets the number of the region of each cell, from 1 in the order of their first cells, or 0
+// for a cell with label 0. `sizes[0]` is of region 1. Gives how many there are.
+fn regions(width, height: int, labels: [int], region, sizes: [int]) -> int {
+	let cells = array(len(labels), 0)
+	var n = 0
+	for c in 0..len(labels) { region[c] = 0 }
+	for c in 0..len(labels) {
+		if labels[c]==0||region[c]!=0 { continue }
+		let size = flood(width, height, c, labels, cells)
+		sizes[n] = size
+		n += 1
+		for i in 0..size { region[cells[i]] = n }
+	}
+	return n
+}
+
+struct Nodes {
+	most, used: long
+}
+
+fn take(n: Nodes) -> bool {
+	if n.used>=n.most { return false }
+	n.used += 1
+	return true
+}
+
+fn good_nodes(most, used: long) -> bool = most>=1&&most<=MAX_NODES&&used<=most
+
+// How a search ended and how many nodes it has used.
+value struct PuzzleEnd {
+	nodes: long
+	outcome: int
+	ways: int // how many solutions were found
+}
+
+fn wrong() -> PuzzleEnd = PuzzleEnd { nodes: 0, outcome: INVALID, ways: 0 }
+
+fn different(a: [int]) -> bool {
+	for i in 1..len(a) { for j in 0..i { if a[i]==a[j] { return false } } }
+	return true
+}
+
+fn swap[T](list: [T], a, b: int) {
+	let t = list[a]
+	list[a] = list[b]
+	list[b] = t
+}
+
+test "neighbours" {
+	assert step(3, 2, 0, 0)==-1&&step(3, 2, 0, 1)==1&&step(3, 2, 0, 2)==-1&&step(3, 2, 0, 3)==3
+	assert step(3, 2, 5, 0)==4&&step(3, 2, 5, 1)==-1&&step(3, 2, 5, 2)==2&&step(3, 2, 5, 3)==-1
+	assert opposite(0)==1&&opposite(3)==2&&distance(3, 0, 5)==3
+}
+
+test "regions" {
+	let region = array(6, 0)
+	let sizes = array(6, 0)
+	assert regions(3, 2, [1, 0, 2, 1, 1, 2], region, sizes)==2
+	assert join(map(region, x => str(x)), "")=="102112"&&sizes[0]==3&&sizes[1]==2
+}

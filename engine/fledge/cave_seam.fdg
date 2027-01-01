@@ -1,0 +1,476 @@
+// Walls of caves that meet at the sides of blocks (engine/world/TerraWeaveCavernsSeamAudit.h and the headers for levels of detail): which edges lie in a side,
+// whether two blocks have the same ones, and how the triangles of a coarse block are cut so that they do.
+use encoding
+use math
+
+value struct CaveChunk {
+	x, y, z: long // which block, in blocks
+	n, size: int // cubes to a side, and their size in cm
+	source: long // two blocks with other numbers here come from caves that somebody changed in between
+	corners, faces: int // of all lists: the first corner, the first number of the triangles
+}
+
+// The edges in one side, those of an even number of triangles left out. Each is two places in the plane, the smaller first; a place is one number.
+struct _Edges {
+	slots: [int] // where in keys, by hash; -1 is empty
+	keys: [long]
+	odd: [bool]
+	count: int // that are odd
+}
+
+fn _edges() -> _Edges = _Edges { slots: array(64, -1), keys: [], odd: [], count: 0 }
+
+fn _slot(e: _Edges, a, b: long) -> int {
+	let last = len(e.slots)-1
+	var h = unchecked(u64(a)*0x9e3779b97f4a7c15+u64(b)*0xd1b54a32d192ed03)
+	h ^= h>>32
+	var i = int(h&u64(last))
+	while e.slots[i]>=0&&(e.keys[e.slots[i]*2]!=a||e.keys[e.slots[i]*2+1]!=b) { i = i+1&last }
+	return i
+}
+
+fn _turn_edge(e: _Edges, p, q: long) {
+	let a = min(p, q)
+	let b = max(p, q)
+	let i = _slot(e, a, b)
+	let k = e.slots[i]
+	if k>=0 {
+		e.odd[k] = !e.odd[k]
+		e.count += e.odd[k] ? 1 : -1
+		return
+	}
+	e.slots[i] = len(e.odd)
+	push(e.keys, a)
+	push(e.keys, b)
+	push(e.odd, true)
+	e.count += 1
+	if len(e.odd)*2>len(e.slots) {
+		e.slots = array(len(e.slots)*2, -1)
+		for j in 0..len(e.odd) { e.slots[_slot(e, e.keys[j*2], e.keys[j*2+1])] = j }
+	}
+}
+
+fn _has(e: _Edges, p, q: long) -> int {
+	let k = e.slots[_slot(e, min(p, q), max(p, q))]
+	return k>=0&&e.odd[k] ? k : -1
+}
+
+// How many edges of one are not in the other.
+fn _alone(a, b: _Edges) -> int {
+	var n = 0
+	for k in 0..len(a.odd) { if a.odd[k]&&_has(b, a.keys[k*2], a.keys[k*2+1])<0 { n += 1 } }
+	return n
+}
+fn _same(a, b: _Edges) -> bool = a.count==b.count&&_alone(a, b)==0
+
+const _WIDE: long = 4294967296
+fn _spot(u, v: long) -> long = u*_WIDE+v
+fn _u(p: long) -> long = (p+2147483648)>>32
+fn _v(p: long) -> long = p-_u(p)*_WIDE
+
+// The triangles of one block.
+struct _Walls {
+	form: CaveChunk
+	looks: [f32] // place in metres and normal for each corner
+	faces: [int]
+	corner, face, many: int // the first ones of this block in the lists, and how many triangles
+	spots: [long] // cm from the first corner of the block, for each corner
+	sides: [_Edges] // of the plane at the start of x, y, z and at the end of each
+	cut: bool
+	split: int // triangles
+}
+
+fn _walls(form: CaveChunk, looks: [f32], faces: [int], corner, end, face, many, wanted: int) -> _Walls {
+	let w = _Walls { form, looks, faces, corner, face, many, spots: array((end-corner)*3, 0), sides: [], cut: false, split: 0 }
+	for i in 0..end-corner { for k in 0..3 { w.spots[i*3+k] = _cm(looks[(corner+i)*6+k]) } }
+	for _ in 0..6 { push(w.sides, _edges()) }
+	for side in 0..6 { if wanted>>side&1==1 { _find_side(w, side%3, side/3*3) } }
+	return w
+}
+// To the nearest centimetre, a half away from 0.
+fn _cm(x: f32) -> long {
+	let at = f64(x)*100.0
+	return at<0.0 ? -long(0.5-at) : long(at+0.5)
+}
+
+fn _find_side(w: _Walls, axis, end: int) {
+	let at = end==0 ? 0 : long(w.form.n)*w.form.size
+	let s = w.spots
+	for t in 0..w.many {
+		let f = w.face+t*3
+		let a = s[w.faces[f]*3+axis]==at
+		let b = s[w.faces[f+1]*3+axis]==at
+		let c = s[w.faces[f+2]*3+axis]==at
+		if a&&b { _side_edge(w, axis, end, w.faces[f], w.faces[f+1]) }
+		if b&&c { _side_edge(w, axis, end, w.faces[f+1], w.faces[f+2]) }
+		if c&&a { _side_edge(w, axis, end, w.faces[f+2], w.faces[f]) }
+	}
+}
+fn _side_edge(w: _Walls, axis, end, i, j: int) {
+	let p = _in_plane(w, axis, i)
+	let q = _in_plane(w, axis, j)
+	if p!=q { _turn_edge(w.sides[axis+end], p, q) }
+}
+fn _in_plane(w: _Walls, axis, i: int) -> long = _spot(w.spots[i*3+(axis==0 ? 1 : 0)], w.spots[i*3+(axis==2 ? 1 : 2)])
+
+// Whether p lies between a and b.
+fn _between(p, a, b: long) -> bool {
+	let ux = _u(b)-_u(a)
+	let uy = _v(b)-_v(a)
+	let vx = _u(p)-_u(a)
+	let vy = _v(p)-_v(a)
+	if ux*vy!=uy*vx { return false }
+	let along = vx*ux+vy*uy
+	return along>=0&&along<=ux*ux+uy*uy
+}
+
+// Cuts the triangles of `w` at a side so that its edges there are those of a finer block; false, and nothing is changed, if the finer edges do not
+// divide the coarse ones.
+fn _cut(w: _Walls, axis, end: int, fine: _Edges) -> bool {
+	let own = w.sides[axis+end]
+	if own.count==0||fine.count==0 { return false }
+	let points: [[long]] = []
+	let lines: [int] = []
+	for k in 0..len(own.odd) {
+		push(points, own.odd[k] ? [own.keys[k*2], own.keys[k*2+1]] : [])
+		if own.odd[k] { push(lines, k) }
+	}
+	for k in 0..len(fine.odd) {
+		if !fine.odd[k] { continue }
+		let a = fine.keys[k*2]
+		let b = fine.keys[k*2+1]
+		var owners = 0
+		for l in lines {
+			if _between(a, own.keys[l*2], own.keys[l*2+1])&&_between(b, own.keys[l*2], own.keys[l*2+1]) {
+				push(points[l], a)
+				push(points[l], b)
+				owners += 1
+			}
+		}
+		if owners!=1 { return false }
+	}
+	for l in lines {
+		// Ends come first and last, and places are ordered as numbers along a line.
+		let all = points[l]
+		sort(all)
+		let once: [long] = []
+		for p in all { if len(once)==0||once[len(once)-1]!=p { push(once, p) } }
+		points[l] = once
+		for i in 1..len(once) { if _has(fine, once[i-1], once[i])<0 { return false } }
+	}
+	let looks = w.looks[w.corner*6..w.corner*6+len(w.spots)*2]
+	let faces: [int] = []
+	var split = 0
+	let place = w.sides[axis+end]
+	let at = end==0 ? 0 : long(w.form.n)*w.form.size
+	for t in 0..w.many {
+		let f = w.face+t*3
+		var hit = -1
+		var line = -1
+		for e in 0..3 {
+			let i = w.faces[f+e]
+			let j = w.faces[f+(e+1)%3]
+			if w.spots[i*3+axis]!=at||w.spots[j*3+axis]!=at { continue }
+			let p = _in_plane(w, axis, i)
+			let q = _in_plane(w, axis, j)
+			if p==q { continue }
+			let k = _has(place, p, q)
+			if k<0 { continue }
+			if hit>=0 { return false }
+			hit = e
+			line = k
+		}
+		if hit<0||len(points[line])==2 {
+			for e in 0..3 { push(faces, w.faces[f+e]) }
+			continue
+		}
+		let from = w.faces[f+hit]
+		let to = w.faces[f+(hit+1)%3]
+		let other = w.faces[f+(hit+2)%3]
+		let all = points[line]
+		let forward = _in_plane(w, axis, from)==all[0]
+		var last = from
+		split += 1
+		for step in 1..len(all)-1 {
+			let n = len(looks)/6
+			_middle(looks, w, axis, at, from, to, all[forward ? step : len(all)-1-step])
+			push(faces, last)
+			push(faces, n)
+			push(faces, other)
+			last = n
+		}
+		push(faces, last)
+		push(faces, to)
+		push(faces, other)
+	}
+	let next = _walls(w.form, looks, faces, 0, len(looks)/6, 0, len(faces)/3, 63)
+	if !_same(next.sides[axis+end], fine) { return false }
+	w.looks = looks
+	w.faces = faces
+	w.corner = 0
+	w.face = 0
+	w.many = len(faces)/3
+	w.spots = next.spots
+	w.sides = next.sides
+	w.cut = true
+	w.split += split
+	return true
+}
+
+// A corner between two others at a place in the plane.
+fn _middle(looks: [f32], w: _Walls, axis: int, at: long, from, to: int, p: long) {
+	let a = _in_plane(w, axis, from)
+	let b = _in_plane(w, axis, to)
+	let dx = f64(_u(b)-_u(a))
+	let dy = f64(_v(b)-_v(a))
+	let t = (f64(_u(p)-_u(a))*dx+f64(_v(p)-_v(a))*dy)/(dx*dx+dy*dy)
+	push(looks, f32(f64(axis==0 ? at : _u(p))/100.0))
+	push(looks, f32(f64(axis==0 ? _u(p) : (axis==1 ? at : _v(p)))/100.0))
+	push(looks, f32(f64(axis==2 ? at : _v(p))/100.0))
+	let n: [f32] = [0.0, 0.0, 0.0]
+	for k in 0..3 {
+		let own = w.looks[(w.corner+from)*6+3+k]
+		n[k] = f32(f64(own)+f64(w.looks[(w.corner+to)*6+3+k]-own)*t)
+	}
+	let far = math.sqrt(n[0]*n[0]+n[1]*n[1]+n[2]*n[2])
+	for k in 0..3 { push(looks, far>0.0 ? n[k]/far : n[k]) }
+}
+
+const SAME = 0 // edges are equal
+const CUT = 1 // one block was cut to fit
+const AGAIN = 2 // both have to be made with cubes of the same size
+
+// Only the sides that somebody asks for, as bits.
+fn _of(chunks: [CaveChunk], looks: [f32], faces: [int], i, wanted: int) -> _Walls {
+	let c = chunks[i]
+	let end = c.corners+_corners(chunks, looks, i)
+	return _walls(c, looks, faces, c.corners, end, c.faces, ((i+1==len(chunks) ? len(faces) : chunks[i+1].faces)-c.faces)/3, wanted)
+}
+
+// Makes blocks fit that stand next to each other. They come in order, by x, then y, then z. The answer: 1 if some come from other caves and do not fit,
+// how many sides, for each side the two blocks, its axis and SAME, CUT or AGAIN, for each block the size of cubes with which it has to be made again or 0, and
+// at last for each block that was cut: its number, how many new corners and how many triangles, six numbers for each corner as bits, three for each triangle.
+fn fit(chunks: [CaveChunk], looks: [f32], faces: [int]) -> [int] {
+	let all: [_Walls] = []
+	let next: [int] = []
+	let wanted = array(len(chunks), 0)
+	for i in 0..len(chunks) {
+		for axis in 0..3 {
+			let j = _next(chunks, i, axis)
+			push(next, j)
+			if j<0 { continue }
+			wanted[i] |= 8<<axis
+			wanted[j] |= 1<<axis
+		}
+	}
+	for i in 0..len(chunks) { push(all, _of(chunks, looks, faces, i, wanted[i])) }
+	let again = array(len(chunks), 0)
+	let sides: [int] = []
+	var strange = 0
+	for i in 0..len(all) {
+		for axis in 0..3 {
+			let j = next[i*3+axis]
+			if j<0 { continue }
+			let a = all[i]
+			let b = all[j]
+			var how = AGAIN
+			if _same(a.sides[axis+3], b.sides[axis]) { how = SAME } else if a.form.source!=b.form.source { strange = 1 } else if a.form.size!=b.form.size {
+				let done = a.form.size>b.form.size ? _cut(a, axis, 3, b.sides[axis]) : _cut(b, axis, 0, a.sides[axis+3])
+				if done { how = CUT }
+			}
+			if how==AGAIN { _again(again, a, b, i, j) }
+			for x in [i, j, axis, how] { push(sides, x) }
+		}
+	}
+	// A cut at one side can change another one.
+	for k in 0..len(sides)/4 {
+		let i = sides[k*4]
+		let j = sides[k*4+1]
+		let axis = sides[k*4+2]
+		if sides[k*4+3]!=AGAIN&&!_same(all[i].sides[axis+3], all[j].sides[axis]) { _again(again, all[i], all[j], i, j) }
+	}
+	let out = [strange, len(sides)/4]
+	for x in sides { push(out, x) }
+	for x in again { push(out, x) }
+	for i in 0..len(all) {
+		let w = all[i]
+		if !w.cut { continue }
+		push(out, i)
+		_tell(out, w, _corners(chunks, looks, i)*6)
+	}
+	return out
+}
+fn _corners(chunks: [CaveChunk], looks: [f32], i: int) -> int = (i+1==len(chunks) ? len(looks)/6 : chunks[i+1].corners)-chunks[i].corners
+fn _again(again: [int], a, b: _Walls, i, j: int) {
+	let size = min(a.form.size, b.form.size)
+	again[i] = again[i]==0 ? size : min(again[i], size)
+	again[j] = again[j]==0 ? size : min(again[j], size)
+}
+
+// The block after another along an axis, or -1.
+fn _next(chunks: [CaveChunk], i, axis: int) -> int {
+	let c = chunks[i]
+	let x = c.x+(axis==0 ? 1 : 0)
+	let y = c.y+(axis==1 ? 1 : 0)
+	let z = c.z+(axis==2 ? 1 : 0)
+	var low = i+1
+	var high = len(chunks)
+	while low<high {
+		let k = (low+high)/2
+		let d = chunks[k]
+		if d.x<x||(d.x==x&&(d.y<y||(d.y==y&&d.z<z))) { low = k+1 } else { high = k }
+	}
+	return low<len(chunks)&&chunks[low].x==x&&chunks[low].y==y&&chunks[low].z==z ? low : -1
+}
+
+// For two blocks, the second after the first along an axis: edges of each at the side between them, and how many of each the other does not have.
+fn compare(chunks: [CaveChunk], looks: [f32], faces: [int], axis: int) -> [int] {
+	let a = _of(chunks, looks, faces, 0, 8<<axis).sides[axis+3]
+	let b = _of(chunks, looks, faces, 1, 1<<axis).sides[axis]
+	return [a.count, b.count, _alone(a, b), _alone(b, a)]
+}
+
+// The first block cut to the edges of the second one, as in `fit` and then how many triangles were cut; no triangles if they are the same already, nothing if that cannot be. `end` is 3 if the second is after the first, or 0.
+fn cut(chunks: [CaveChunk], looks: [f32], faces: [int], axis, end: int) -> [int] {
+	let w = _of(chunks, looks, faces, 0, 1<<(axis+end))
+	let fine = _of(chunks, looks, faces, 1, 1<<(axis+3-end)).sides[axis+3-end]
+	if _same(w.sides[axis+end], fine) { return [0, 0, 0, 0] }
+	if !_cut(w, axis, end, fine) { return [] }
+	let out = [0]
+	_tell(out, w, _corners(chunks, looks, 0)*6)
+	push(out, w.split)
+	return out
+}
+
+// After the number of a block that was cut.
+fn _tell(out: [int], w: _Walls, old: int) {
+	push(out, (len(w.looks)-old)/6)
+	push(out, w.many)
+	for k in old..len(w.looks) { push(out, unchecked(int(encoding.f32_bits(f64(w.looks[k]))))) }
+	for x in w.faces { push(out, x) }
+}
+
+// Corners at the same centimetre become one. In `faces` they get their new numbers, triangles that are left with two corners go. The answer: how many triangles
+// went, then for each new corner its first old one; `looks` gets their normals, the middle of all that were there, in this order.
+fn weld(looks: [f32], faces: [int]) -> [int] {
+	let n = len(looks)/6
+	var size = 16
+	while size<n*2 { size *= 2 }
+	let slots = array(size, -1)
+	let out = [0]
+	let spots: [long] = []
+	let next = array(n, 0)
+	let sums: [f64] = []
+	for i in 0..n {
+		let x = _cm(looks[i*6])
+		let y = _cm(looks[i*6+1])
+		let z = _cm(looks[i*6+2])
+		var h = unchecked(u64(x)*0x9e3779b97f4a7c15+u64(y)*0xd1b54a32d192ed03+u64(z)*0x94d049bb133111eb)
+		h ^= h>>32
+		var s = int(h&u64(size-1))
+		while slots[s]>=0&&(spots[slots[s]*3]!=x||spots[slots[s]*3+1]!=y||spots[slots[s]*3+2]!=z) { s = s+1&size-1 }
+		if slots[s]<0 {
+			slots[s] = len(out)-1
+			push(out, i)
+			push(spots, x)
+			push(spots, y)
+			push(spots, z)
+			for _ in 0..3 { push(sums, 0.0) }
+		}
+		next[i] = slots[s]
+		for k in 0..3 { sums[slots[s]*3+k] += f64(looks[i*6+3+k]) }
+	}
+	var kept = 0
+	for t in 0..len(faces)/3 {
+		let a = next[faces[t*3]]
+		let b = next[faces[t*3+1]]
+		let c = next[faces[t*3+2]]
+		if a==b||b==c||a==c { continue }
+		faces[kept*3] = a
+		faces[kept*3+1] = b
+		faces[kept*3+2] = c
+		kept += 1
+	}
+	out[0] = len(faces)/3-kept
+	for i in 0..len(sums)/3 {
+		// The first old corner is never before the new one, so nothing is lost.
+		for k in 0..6 { looks[i*6+k] = looks[out[i+1]*6+k] }
+		let far = math.sqrt(sums[i*3]*sums[i*3]+sums[i*3+1]*sums[i*3+1]+sums[i*3+2]*sums[i*3+2])
+		if far>0.0 { for k in 0..3 { looks[i*6+3+k] = f32(sums[i*3+k]/far) } }
+	}
+	return out
+}
+
+// For each block the size of cubes of the finest one of all that touch each other, directly or through others.
+fn finest(chunks: [CaveChunk]) -> [int] {
+	let out = array(len(chunks), 0)
+	let links: [[int]] = map(range(0, len(chunks)), _ => [])
+	for i in 0..len(chunks) {
+		for axis in 0..3 {
+			let j = _next(chunks, i, axis)
+			if j<0 { continue }
+			push(links[i], j)
+			push(links[j], i)
+		}
+	}
+	for i in 0..len(chunks) {
+		if out[i]>0 { continue }
+		let group = [i]
+		out[i] = 1
+		var size = chunks[i].size
+		var k = 0
+		while k<len(group) {
+			size = min(size, chunks[group[k]].size)
+			for j in links[group[k]] {
+				if out[j]>0 { continue }
+				out[j] = 1
+				push(group, j)
+			}
+			k += 1
+		}
+		for j in group { out[j] = size }
+	}
+	return out
+}
+
+fn _block(x: long, n, size: int, source: long, first: int) -> CaveChunk = CaveChunk { x, y: 0, z: 0, n, size, source, corners: first, faces: first }
+fn _slope(at: CaveChunk, tall: f64) -> [f32] {
+	let out: [f32] = []
+	let s = f64(at.size)/100.0
+	for z in 0..at.n {
+		for x in 0..at.n {
+			for k in 0..6 {
+				let i = f64(x+(k==1||k==2||k==4 ? 1 : 0))*s
+				let j = f64(z+(k==2||k==4||k==5 ? 1 : 0))*s
+				for v in [i, i*tall+1.0, j, 0.0, 1.0, 0.0] { push(out, f32(v)) }
+			}
+		}
+	}
+	return out
+}
+
+test "a coarse block is cut to the edges of a fine one" {
+	let one = _block(0, 2, 200, 1, 0)
+	let a = _slope(one, 0.0)
+	let b = _slope(_block(0, 4, 100, 1, 0), 0.0)
+	let two = _block(1, 4, 100, 1, len(a)/6)
+	let looks = a[0..len(a)]
+	for x in b { push(looks, x) }
+	let faces = map(range(0, len(looks)/6), i => i<len(a)/6 ? i : i-len(a)/6)
+	let r = fit([one, two], looks, faces)
+	assert r[0]==0&&r[1]==1&&r[4]==0&&r[5]==CUT&&r[6]==0&&r[7]==0&&r[8]==0&&r[9]==2&&r[10]==10
+	assert fit([one, _block(1, 4, 100, 2, len(a)/6)], looks, faces)[0]==1
+	assert len(cut([one, two], looks, faces, 0, 3))==3+12+30+1
+	let same = compare([one, two], looks, faces, 0)
+	assert same[0]==2&&same[1]==4&&same[2]==2&&same[3]==4
+	assert finest([one, two])[0]==100
+}
+
+test "equal corners become one" {
+	let one = _block(0, 3, 100, 1, 0)
+	let looks = _slope(one, 0.5)
+	let faces = map(range(0, len(looks)/6), i => i)
+	let r = weld(looks, faces)
+	assert r[0]==0&&len(r)==17
+	assert looks[4]==1.0&&faces[17*3+1]==15
+}

@@ -1,6 +1,7 @@
 #pragma once
 #include "RegionCheckpointManifest.h"
-#include "RegionWalCommit.h"
+#include "RegionWalReader.h"
+#include "RegionWalTransaction.h"
 #include <filesystem>
 #include <fstream>
 namespace nemi::world {

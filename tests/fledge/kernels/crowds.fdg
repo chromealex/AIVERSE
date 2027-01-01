@@ -1,0 +1,246 @@
+// The kernels for groups on the way (groups.fdg) and for the corners of a path (nav_funnel.fdg) against navigation/flock, crowd, agents
+// and mesh, all on the CPU. The kernels calculate with 1/65536 and the packages with doubles.
+use groups
+use nav_funnel
+use navigation/agents
+use navigation/crowd
+use navigation/flock
+use navigation/mesh
+use record
+use words
+
+const ONE = 65536
+
+fn _at(x: int) -> uvec3 = uvec3(u32(x), 0, 0)
+fn _blank(n: int) -> [uvec4] = array(n, uvec4(0, 0, 0, 0))
+
+// A number of `span` around 0.
+fn _part(d: words.Dice, span: int) -> int = words.roll(d, 255*span)*256+words.roll(d, 256)-255*span*128
+
+struct Three { x, y, z: int }
+
+fn _three(d: words.Dice, x, y, z: int) -> Three = Three { x: _part(d, x), y: _part(d, y), z: _part(d, z) }
+fn _zero() -> Three = Three { x: 0, y: 0, z: 0 }
+fn _add(out: [uvec4], a: Three) {
+	push(out, words.pair(a.x, a.y))
+	push(out, words.one(a.z))
+}
+fn _vec(a: Three) -> flock.Vec = flock.vec(f64(a.x)/65536.0, f64(a.y)/65536.0, f64(a.z)/65536.0)
+fn _read(out: [uvec4], at: int) -> flock.Vec {
+	let a = words.place(out[at])
+	return flock.vec(a.x, a.y, words.number(out[at+1].x, out[at+1].y))
+}
+fn _near(a, b: flock.Vec) -> bool = flock.length(a-b)<0.001*(1.0+flock.length(b))
+fn _fix(x: f64) -> int = int(x*65536.0)
+
+test "a flock" {
+	let d = words.Dice { x: 300 }
+	let n = 160
+	let birds: [flock.Bird] = []
+	let goals: [flock.Vec] = []
+	let pushes: [flock.Vec] = []
+	let rows: [uvec4] = []
+	var place = _zero()
+	for i in 0..n {
+		if i%37!=5 { place = _three(d, 30, 6, 30) }
+		let speed = _three(d, 6, 2, 6)
+		let goal = i%50==0 ? place : _three(d, 80, 1, 80)
+		let more = i%4==0 ? _three(d, 2, 1, 2) : _zero()
+		push(birds, flock.Bird { place: _vec(place), velocity: _vec(speed) })
+		push(goals, _vec(goal))
+		push(pushes, _vec(more))
+		push(rows, words.one(i))
+		for a in [place, speed, goal, more] { _add(rows, a) }
+	}
+	let all = range(0, n)
+	record.buffer("birds", rows)
+	for round in 0..2 {
+		var r = flock.rules()
+		if round==1 {
+			r.most = 1.5
+			r.room = 5.0
+		}
+		let p = groups.Params {
+			info: uvec4(u32(n), 0, 0, 0), ranges: words.pair(_fix(r.sight), _fix(r.room)), others: words.pair(_fix(r.apart), _fix(r.align)),
+			aims: words.pair(_fix(r.together), _fix(r.seek)), limits: words.pair(_fix(r.avoid), _fix(r.most)), quarter: words.one(ONE/4)
+		}
+		let out = _blank(2*n)
+		var wrong = 0
+		var most = 0
+		for i in 0..n {
+			groups.flock(_at(i), rows, out, p)
+			let want = flock.steer(birds, i, all, goals[i], pushes[i], r)
+			if !_near(_read(out, 2*i), want) { wrong++ }
+			if flock.length(want)>r.most-0.01 { most++ }
+		}
+		assert(wrong*100<=n&&(round==0||most>10))
+		record.buffer("out", _blank(2*n))
+		record.run("groups flock", n, [p.info, p.ranges, p.others, p.aims, p.limits, p.quarter], "birds out")
+		record.check("out", out)
+	}
+}
+
+fn _shape(i: int) -> crowd.Shape = i==0 ? crowd.Shape.Line : i==1 ? crowd.Shape.Box : i==2 ? crowd.Shape.Wedge : crowd.Shape.Loose
+
+test "places in a formation" {
+	let d = words.Dice { x: 301 }
+	let table: [u32] = []
+	for i in 0..1025 {
+		let sine: int = int(math.sin(f64(i)*math.PI/2048.0)*65536.0+0.5)
+		push(table, u32(sine))
+	}
+	let people: [uvec4] = []
+	let want: [flock.Vec] = []
+	for shape in 0..4 {
+		for many in [1, 2, 3, 7, 16, 25, 40] {
+			for i in 0..many {
+				if many>7&&i%3!=0 { continue }
+				let space = abs(_part(d, 4))
+				let turn = _part(d, 6)
+				let tilt = _part(d, 1)/2 // to a quarter up or down
+				let way = i%9==0 ? _zero() : Three { x: _part(d, 100), y: 0, z: _part(d, 100) }
+				let goal = _three(d, 500, 20, 500)
+				let leader = _three(d, 500, 50, 500)
+				push(people, uvec4(u32(shape), u32(i), u32(many), 0))
+				push(people, words.pair(space, turn))
+				push(people, words.one(tilt))
+				for a in [way, goal, leader] { _add(people, a) }
+				let o = crowd.offset(_shape(shape), i, many, f64(space)/65536.0)
+				push(want, flock.vec(o.x, 0.0, o.y))
+				// y goes up: seen from above the right side is the other one than in crowd.slot.
+				let ground = crowd.slot(crowd.vec(_vec(goal).x, _vec(goal).z), crowd.vec(_vec(way).x, _vec(way).z), crowd.vec(-o.x, o.y))
+				push(want, flock.vec(ground.x, _vec(goal).y, ground.y))
+				let a = f64(turn)/65536.0*math.PI*2.0
+				let b = f64(tilt)/65536.0*math.PI*2.0
+				push(want, flock.slot(_vec(leader), flock.vec(math.sin(a)*math.cos(b), math.sin(b), math.cos(a)*math.cos(b)), flock.vec(o.x, 0.0, o.y)))
+			}
+		}
+	}
+	let n = len(people)/9
+	let info = uvec4(u32(n), 0, 0, 0)
+	let zero = uvec4(0, 0, 0, 0)
+	let p = groups.Params { info: info, ranges: zero, others: zero, aims: zero, limits: zero, quarter: zero }
+	let out = _blank(6*n)
+	for i in 0..n {
+		groups.slots(_at(i), people, table, out, p)
+		for k in 0..3 { assert(flock.length(_read(out, 6*i+2*k)-want[3*i+k])<0.01) }
+	}
+	record.buffer("people", people)
+	record.numbers("table", table)
+	record.buffer("out", _blank(6*n))
+	record.run("groups slots", n, [info, zero, zero, zero, zero, zero], "people table out")
+	record.check("out", out)
+}
+
+test "where two paths meet" {
+	let d = words.Dice { x: 302 }
+	let tracks: [agents.Track] = []
+	for i in 0..40 {
+		var x = words.roll(d, 4)
+		var y = words.roll(d, 4)
+		let cells = [y*4+x]
+		for k in 0..words.roll(d, 20) {
+			if words.roll(d, 9)==0 {
+				push(cells, -1)
+				continue
+			}
+			x = clamp(x+words.roll(d, 3)-1, 0, 3)
+			y = clamp(y+words.roll(d, 3)-1, 0, 3)
+			push(cells, y*4+x)
+		}
+		push(tracks, agents.Track { cells: i==5 ? [] : cells, cost: 0 })
+	}
+	let paths: [u32] = []
+	var at = len(tracks)+1
+	for t in tracks {
+		push(paths, u32(at))
+		at += len(t.cells)
+	}
+	push(paths, u32(at))
+	for t in tracks {
+		for c in t.cells {
+			let cell: long = c<0 ? 4294967294 : long(c)
+			push(paths, u32(cell))
+		}
+	}
+	let pairs: [uvec4] = []
+	for a in 0..len(tracks) {
+		for b in a+1..len(tracks) { push(pairs, uvec4(u32(a), u32(b), 0, 0)) }
+	}
+	let n = len(pairs)
+	let info = uvec4(u32(n), 0, 0, 0)
+	let zero = uvec4(0, 0, 0, 0)
+	let p = groups.Params { info: info, ranges: zero, others: zero, aims: zero, limits: zero, quarter: zero }
+	let out = _blank(n)
+	var same = 0
+	var change = 0
+	for i in 0..n {
+		groups.conflicts(_at(i), paths, pairs, out, p)
+		if let m = agents.meeting([tracks[int(pairs[i].x)], tracks[int(pairs[i].y)]]) {
+			assert(int(out[i].x)==(m.to<0 ? 1 : 2)&&int(out[i].y)==m.tick&&int(out[i].z)==m.cell)
+			if m.to<0 { same++ } else {
+				assert(int(out[i].w)==m.to)
+				change++
+			}
+		} else {
+			assert(int(out[i].x)==0)
+		}
+	}
+	assert(same>20&&change>1&&same+change<n)
+	record.numbers("paths", paths)
+	record.buffer("pairs", pairs)
+	record.buffer("out", _blank(n))
+	record.run("groups conflicts", n, [info, zero, zero, zero, zero, zero], "paths pairs out")
+	record.check("out", out)
+}
+
+fn _gate(x, left, right: int) -> mesh._Gate {
+	let zero = crowd.vec(0.0, 0.0)
+	return mesh._Gate { left: crowd.vec(f64(x)/16.0, f64(left)/16.0), right: crowd.vec(f64(x)/16.0, f64(right)/16.0), off_left: zero, off_right: zero, height: 0.0 }
+}
+
+// Places in 16ths: then both calculate without rounding.
+test "a path pulled tight" {
+	let d = words.Dice { x: 303 }
+	let gates: [uvec4] = []
+	let paths: [uvec4] = []
+	let want: [[int]] = []
+	var room = 0
+	for i in 0..120 {
+		let n = 2+words.roll(d, 40)
+		var x = words.roll(d, 800)-400
+		var y = words.roll(d, 800)-400
+		let own = [_gate(x, y, y)]
+		for k in 1..n {
+			x += 16+words.roll(d, 48)
+			y += words.roll(d, 96)-48
+			var wide = k+1==n ? 0 : i%5==0 ? 2 : 4+words.roll(d, 48)
+			push(own, _gate(x, y+wide, y-wide))
+		}
+		push(paths, uvec4(u32(len(gates)/2), u32(n), u32(room), u32(n)))
+		room += n
+		for g in own {
+			push(gates, words.pair(_fix(g.left.x), _fix(g.left.y)))
+			push(gates, words.pair(_fix(g.right.x), _fix(g.right.y)))
+		}
+		push(want, mesh._corners(own))
+	}
+	let info = uvec4(u32(len(paths)), 0, 0, 0)
+	let out: [u32] = array(room, u32(0))
+	let results = _blank(len(paths))
+	var all = 0
+	for i in 0..len(paths) {
+		nav_funnel.corners(_at(i), gates, paths, out, results, nav_funnel.Params { info: info })
+		assert(int(results[i].x)==len(want[i])&&int(results[i].y)==0)
+		for k in 0..len(want[i]) { assert(long(out[int(paths[i].z)+k])==long(want[i][k]/2)+(want[i][k]%2==1 ? 2147483648 : 0)) }
+		all += len(want[i])
+	}
+	assert(all>300)
+	record.buffer("gates", gates)
+	record.buffer("paths", paths)
+	record.numbers("corners", array(room, u32(0)))
+	record.buffer("results", _blank(len(paths)))
+	record.run("nav_funnel corners", len(paths), [info], "gates paths corners results")
+	record.check_numbers("corners", out)
+	record.check("results", results)
+}

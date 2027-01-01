@@ -1,0 +1,273 @@
+// Lifts of buildings: doors, trips and passengers in whole millimetres and milliseconds, so that a match on any machine sees the same cabin.
+// The order that a lift gets and the time that passes change its state; who moves bodies with the platform reads `moved`.
+
+use math
+
+const OPEN = 0
+const CLOSING = 1
+const TRAVELING = 2
+const OPENING = 3
+const OFFLINE = 4
+
+const SPEED: long = 1400 // mm in a second
+const DOOR = 650 // ms
+const MOST = 8 // passengers
+
+// What happened, in the events of `advance`.
+const DOORS_CLOSED = 0
+const DEPARTED = 1
+const ARRIVED = 2
+const DOORS_OPENED = 3
+
+// Order of the fields: C++ has the same struct.
+value struct BuildingLift {
+	revision: u64
+	moved_at: u64 // the revision of the last move
+	y, rest: long // height in mm, and the thousandths of a mm that are left of the last step
+	was: long // height before the moves that nobody took yet, when `moved`
+	feature, phase, floor, target, elapsed, passengers: int
+	moved: bool
+}
+
+fn _touch(l: [BuildingLift]) { l[0].revision += 1 }
+
+fn _online(l: BuildingLift, floors: [long]) -> bool = len(floors)>0&&l.phase!=OFFLINE
+
+fn ready(l: BuildingLift, floors: [long], floor: int) -> bool = _online(l, floors)&&l.phase==OPEN&&l.floor==floor
+
+fn _begin(l: [BuildingLift], floors: [long], floor: int) -> bool {
+	if !_online(l[0], floors)||floor<0||floor>=len(floors)||l[0].phase!=OPEN&&l[0].phase!=OPENING { return false }
+	if ready(l[0], floors, floor) { return true }
+	l[0].target = floor
+	l[0].phase = CLOSING
+	l[0].elapsed = 0
+	_touch(l)
+	return true
+}
+
+// Passengers enter at the floor where the lift stands open.
+fn board(l: [BuildingLift], floors: [long], floor, count: int) -> bool {
+	if !ready(l[0], floors, floor)||count<=0||count>MOST-l[0].passengers { return false }
+	l[0].passengers += count
+	_touch(l)
+	return true
+}
+
+fn leave(l: [BuildingLift], floors: [long], floor, count: int) -> bool {
+	if !ready(l[0], floors, floor)||count<=0||count>l[0].passengers { return false }
+	l[0].passengers -= count
+	_touch(l)
+	return true
+}
+
+// Somebody on a floor calls the lift: only an empty one comes.
+fn call(l: [BuildingLift], floors: [long], floor: int) -> bool = l[0].passengers==0&&_begin(l, floors, floor)
+
+// Somebody inside chooses a floor.
+fn go(l: [BuildingLift], floors: [long], floor: int) -> bool = l[0].passengers!=0&&_begin(l, floors, floor)
+
+// Something stands between closing doors. They are open at once, or (`turn`) go back from where they are.
+fn stop_doors(l: [BuildingLift], floors: [long], turn: bool) -> bool {
+	if !_online(l[0], floors)||l[0].phase!=CLOSING { return false }
+	let opened = DOOR-l[0].elapsed
+	let open = !turn||opened==DOOR
+	l[0].phase = open ? OPEN : OPENING
+	l[0].elapsed = open ? 0 : opened
+	l[0].target = l[0].floor
+	l[0].rest = 0
+	_touch(l)
+	return true
+}
+
+// Out of order, or back: then it goes to the nearest floor first, since the doors must not open between floors.
+fn set_offline(l: [BuildingLift], floors: [long], offline: bool) {
+	if len(floors)==0 { return }
+	if offline { l[0].phase = OFFLINE }
+	else {
+		var best = 0
+		for i in 1..len(floors) { if abs(floors[i]-l[0].y)<abs(floors[best]-l[0].y) { best = i } }
+		l[0].target = best
+		l[0].phase = TRAVELING
+	}
+	l[0].elapsed = 0
+	_touch(l)
+}
+
+// The orders, with the numbers that C++ has.
+fn obey(l: [BuildingLift], floors: [long], order, floor, count: int) -> bool {
+	if order==0 { return board(l, floors, floor, count) }
+	if order==1 { return leave(l, floors, floor, count) }
+	if order==2 { return call(l, floors, floor) }
+	if order==3 { return go(l, floors, floor) }
+	if order<6 { return stop_doors(l, floors, order==5) }
+	set_offline(l, floors, order==6)
+	return true
+}
+
+// Up to a second passes. `events` gets kind, floor and revision of each event, `count[0]` their number; ok when something changed.
+fn advance(l: [BuildingLift], floors: [long], ms: int, events: [long], count: [int]) -> bool {
+	count[0] = 0
+	if !_online(l[0], floors)||ms<=0||ms>1000 { return false }
+	var changed = false
+	var left = ms
+	while left>0&&l[0].phase!=OPEN {
+		if l[0].phase!=TRAVELING {
+			let take = min(DOOR-l[0].elapsed, left)
+			left -= take
+			l[0].elapsed += take
+			if l[0].elapsed<DOOR { break }
+			l[0].elapsed = 0
+			changed = true
+			if l[0].phase==CLOSING {
+				l[0].phase = TRAVELING
+				_tell(l, DOORS_CLOSED, events, count)
+				_tell(l, DEPARTED, events, count)
+			} else {
+				l[0].phase = OPEN
+				_tell(l, DOORS_OPENED, events, count)
+			}
+			continue
+		}
+		changed = true
+		let target = floors[l[0].target]
+		let way = target-l[0].y
+		if way!=0 {
+			let far = l[0].rest+long(left)*SPEED
+			let step = min(abs(way), max(far/1000, 1))
+			l[0].rest = far%1000
+			let was = l[0].y
+			l[0].y += way<0 ? -step : step
+			_touch(l)
+			_moved(l, was)
+			left = 0
+			if l[0].y!=target { continue }
+			l[0].elapsed = 0
+			l[0].rest = 0
+		}
+		l[0].floor = l[0].target
+		l[0].phase = OPENING
+		_tell(l, ARRIVED, events, count)
+	}
+	return changed
+}
+
+fn _moved(l: [BuildingLift], was: long) {
+	if l[0].y==was { return }
+	if !l[0].moved { l[0].was = was }
+	l[0].moved = true
+	l[0].moved_at = l[0].revision
+}
+
+fn _tell(l: [BuildingLift], kind: int, events: [long], count: [int]) {
+	_touch(l)
+	let at = count[0]*3
+	if at+2<len(events) {
+		events[at] = kind
+		events[at+1] = l[0].floor
+		events[at+2] = long(l[0].revision)
+	}
+	count[0] += 1
+}
+
+// A state that came from elsewhere: a saved one, or one of the server (`live`), which must be newer than the own one.
+fn fits(own, state: BuildingLift, floors: [long], live: bool) -> bool {
+	let n = len(floors)
+	if n==0||state.feature!=own.feature||state.floor<0||state.floor>=n||state.target<0||state.target>=n { return false }
+	if state.phase<0||state.phase>OFFLINE||state.passengers<0||state.passengers>MOST||state.y<floors[0]||state.y>floors[n-1] { return false }
+	let timed = state.phase==CLOSING||state.phase==OPENING
+	if (state.phase==OPEN||timed)&&state.y!=floors[state.floor] { return false } // at a floor with moving doors
+	if state.elapsed<0 { return false }
+	if live { return state.revision>own.revision&&state.elapsed<=DOOR }
+	if own.moved||state.revision==0||state.revision==0xFFFFFFFFFFFFFFFF||state.rest<0||state.rest>=1000 { return false }
+	if timed ? state.elapsed>=DOOR : state.elapsed!=0 { return false }
+	return !(state.phase==OPEN||state.phase==OPENING)||state.floor==state.target
+}
+
+// Takes such a state. A saved one is where the bodies already are, so it moves nothing.
+fn take(l: [BuildingLift], state: BuildingLift, floors: [long], live: bool) -> bool {
+	if !fits(l[0], state, floors, live) { return false }
+	let own = l[0]
+	l[0] = state
+	l[0].was = own.was
+	l[0].moved = own.moved
+	l[0].moved_at = own.moved_at
+	if live {
+		l[0].rest = own.rest
+		_moved(l, own.y)
+	}
+	return true
+}
+
+// What is wrong with a lift that somebody drew: heights of its platform in mm, the platform from x0, z0 to x1, z1 and how thick it is.
+fn wrong(floors: [long], x0, z0, x1, z1, thick: f32) -> str {
+	if len(floors)<2||len(floors)>8 { return "Authored lift requires fresh controller and 2..8 stops" }
+	for i in 0..len(floors) { if floors[i]<-100000000||floors[i]>100000000||i>0&&floors[i]<=floors[i-1] { return "Invalid authored platform elevations" } }
+	for v in [x0, z0, x1, z1, thick] { if !(abs(v)<=100000.0) { return "Invalid authored platform extent" } }
+	return x1>x0&&z1>z0&&thick>0.0&&thick<=10000.0 ? "" : "Invalid authored platform size"
+}
+
+// How far the doors are open, 0 to 1.
+fn opening(phase, elapsed: int) -> f32 {
+	let t = min(max(f32(elapsed)/f32(DOOR), 0.0), 1.0)
+	return phase==OPEN ? f32(1.0) : phase==CLOSING ? 1.0-t : phase==OPENING ? t : f32(0.0)
+}
+
+// Heights of the floors of a lift in a generated building. Its places are at `y` of floor `at`, one for each floor but the highest, whose
+// height is the one of its rooms: `rooms` are their names, "room/FLOOR/...", with the heights `room_y`.
+fn landings(at: [int], y: [f32], rooms: [str], room_y: [f32]) -> [long]! {
+	let out: [long] = []
+	for i in 0..len(at) {
+		for k in 0..i { if at[k]==at[i] { fail("Duplicate lift landing floor") } }
+	}
+	let order = range(0, len(at))
+	sort_by(order, i => at[i])
+	if len(at)==0||at[order[0]]!=0 { fail("Lift has no ground floor socket") }
+	if len(at)>8||at[order[len(at)-1]]>=8 { fail("Too many lift landings") }
+	for k in 0..len(order) {
+		if at[order[k]]!=k { fail("Lift landings are not consecutive") }
+		let mm = _mm(y[order[k]])
+		if k>0&&mm<=out[k-1] { fail("Lift floor heights must rise strictly") }
+		push(out, mm)
+	}
+	let start = $"room/{len(out)}/"
+	var found = false
+	var top: long = 0
+	for i in 0..len(rooms) {
+		if !starts_with(rooms[i], start) { continue }
+		let mm = _mm(room_y[i])
+		if found&&mm!=top { fail("Top lift floor has inconsistent height") }
+		top = mm
+		found = true
+	}
+	if !found||top<=out[len(out)-1] { fail("Lift missing upper landing") }
+	push(out, top)
+	if len(out)>8 { fail("Lift needs 2 to 8 floors") }
+	return out
+}
+
+fn _mm(y: f32) -> long {
+	return long(math.round(f64(y)*1000.0))
+}
+
+test "a trip" {
+	let floors: [long] = [0, 3000, 6500]
+	let l = [BuildingLift { revision: 1, moved_at: 0, y: 0, rest: 0, was: 0, feature: 3, phase: OPEN, floor: 0, target: 0, elapsed: 0, passengers: 0, moved: false }]
+	let events: [long] = array(12, 0)
+	let count = [0]
+	assert !go(l, floors, 2)&&board(l, floors, 0, 2)&&!call(l, floors, 1)&&go(l, floors, 2)
+	assert !advance(l, floors, 649, events, count)&&advance(l, floors, 1, events, count)
+	assert count[0]==2&&events[0]==DOORS_CLOSED&&events[3]==DEPARTED
+	var steps = 0
+	while l[0].phase==TRAVELING {
+		assert advance(l, floors, 16, events, count)
+		steps++
+	}
+	assert steps==291&&l[0].y==6500&&l[0].moved&&l[0].was==0&&l[0].floor==2
+	assert advance(l, floors, 1000, events, count)&&ready(l[0], floors, 2)&&leave(l, floors, 2, 2)
+	assert !advance(l, floors, 1000, events, count)
+}
+
+test "heights of the floors" {
+	let ok = landings([1, 0], [3.0, 0.0], ["room/2/a", "room/1/a"], [6.0, 3.0])??[]
+	assert len(ok)==3&&ok[1]==3000&&ok[2]==6000
+}

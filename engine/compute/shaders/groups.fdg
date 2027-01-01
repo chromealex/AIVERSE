@@ -1,0 +1,199 @@
+// shaders.py: exact
+// Groups on the way: a flock, places in a formation and paths that meet (engine/fledge/Crowd.h, package `navigation/crowd`).
+use number
+use plane
+
+struct Params {
+	info: uvec4 // x: how many
+	ranges: uvec4 // see others, keep away from others
+	others: uvec4 // how much: away from others, their speed
+	aims: uvec4 // how much: to the middle of others, to the goal
+	limits: uvec4 // how much: away from walls; the highest pull
+	quarter: uvec4 // xy: 1/4
+}
+
+fn none() -> u32 { return u32(4294967294) }
+fn zero() -> number.Number { return number.whole(0) }
+fn nothing() -> number.Three { return number.three(zero(), zero(), zero()) }
+fn length3(a: number.Three) -> number.Number { return number.root(number.dot3(a, a)) }
+fn is_zero(a: number.Number) -> bool { return (a.low|a.high)==0 }
+fn divided(a: number.Three, n: number.Number) -> number.Three { return number.three(a.x/n, a.y/n, a.z/n) }
+
+// Of length 1, or 0.
+fn unit(a: number.Three) -> number.Three {
+	let l = length3(a)
+	if is_zero(l) { return nothing() }
+	return divided(a, l)
+}
+
+fn space(items: [uvec4], at: u32) -> number.Three {
+	let a = items[at]
+	return number.three(plane.of(a.x, a.y), plane.of(a.z, a.w), plane.of(items[at+1].x, items[at+1].y))
+}
+
+fn put(items: [uvec4], at: u32, a: number.Three) {
+	items[at] = uvec4(a.x.low, a.x.high, a.y.low, a.y.high)
+	items[at+1] = uvec4(a.z.low, a.z.high, 0, 0)
+}
+
+// One of the flock is 9 items: {number}, then place, speed, goal and the push of walls, 2 each. The result is its pull.
+@compute(64)
+fn flock(@builtin(global_invocation_id) id: uvec3, birds, out: [uvec4], params: Params) {
+	let i = id.x
+	let n = params.info.x
+	if i>=n { return }
+	let ranges = plane.from(params.ranges)
+	let others = plane.from(params.others)
+	let aims = plane.from(params.aims)
+	let limits = plane.from(params.limits)
+	let one = number.whole(1)
+	let name = birds[9*i]
+	let me = plane.of(name.x, name.y)
+	let place = space(birds, 9*i+1)
+	var apart = nothing()
+	var speeds = nothing()
+	var places = nothing()
+	var count = u32(0)
+	for k in 0..int(n) {
+		let o = u32(k)
+		let other = plane.of(birds[9*o].x, birds[9*o].y)
+		if plane.same(other, me) { continue }
+		let there = space(birds, 9*o+1)
+		let v = place-there
+		let d = length3(v)
+		if ranges.x<d { continue }
+		count += 1
+		speeds = speeds+space(birds, 9*o+3)
+		places = places+there
+		if d<ranges.y {
+			// At the same place the numbers say who goes where.
+			var part = one
+			var way = number.three(one, zero(), zero())
+			if zero()<d {
+				part = (ranges.y-d)/ranges.y
+				way = divided(v, d)
+			} else if !(other<me) {
+				way = number.three(-one, zero(), zero())
+			}
+			apart = apart+way*part
+		}
+	}
+	var pull = apart*others.x+unit(space(birds, 9*i+5)-place)*aims.y+space(birds, 9*i+7)*limits.x
+	if count>0 {
+		let all = number.whole(int(count))
+		let turn = (divided(speeds, all)-space(birds, 9*i+3))*others.y*plane.of(params.quarter.x, params.quarter.y)
+		pull = pull+(turn+unit(divided(places, all)-place)*aims.x)
+	}
+	let l = length3(pull)
+	if limits.y<l { pull = pull*(limits.y/l) }
+	put(out, 2*i, pull)
+}
+
+// Of an angle in turns, 65536 to one, from a table of a quarter in 1024 steps.
+fn sine(table: [u32], angle: u32) -> number.Number {
+	let t = angle&65535
+	let quarter = t>>14
+	var a = t&16383
+	if quarter%2==1 { a = 16384-a }
+	let step = a>>4
+	let part = a&15
+	var v = table[step]
+	if part!=0 { v += ((table[step+1]-v)*part+8)>>4 }
+	let out = plane.of(v, u32(0))
+	if quarter>=2 { return -out }
+	return out
+}
+
+fn half(a: number.Number) -> number.Number {
+	let s = number.size(a)
+	let h = plane.of(s.low>>1|s.high<<31, s.high>>1)
+	if a<zero() { return -h }
+	return h
+}
+
+// Someone is 9 items: {shape, place in it, how many}, {spacing, turn}, {tilt}, then the way of the march, its goal and the place
+// of the leader, 2 each. The result: to the right and back from the leader, the place on the ground, the place in space.
+@compute(64)
+fn slots(@builtin(global_invocation_id) id: uvec3, people: [uvec4], table: [u32], out: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let what = people[9*i]
+	let place = what.y
+	let turn = people[9*i+1].z
+	let tilt = people[9*i+2].x
+	var spacing = plane.from(people[9*i+1]).x
+	var right = zero()
+	var back = zero()
+	if what.x==2 {
+		// A wedge: 1, 3, 5 in a row.
+		var row = u32(0)
+		while (row+1)*(row+1)<=place { row += 1 }
+		right = spacing*number.whole(int(place-row*row)-int(row))
+		back = spacing*number.whole(int(row))
+	} else {
+		var columns = what.z
+		if what.x!=0 {
+			columns = u32(0)
+			while columns*columns<what.z { columns += 1 }
+			columns = max(columns, u32(1))
+		}
+		if what.x==3 { spacing = spacing+spacing }
+		let row = place/columns
+		let in_row = min(columns, what.z-row*columns)
+		right = half(spacing*number.whole(int(2*(place%columns))-(int(in_row)-1)))
+		back = spacing*number.whole(int(row))
+	}
+	var way = space(people, 9*i+3)
+	let l = length3(way)
+	if zero()<l { way = divided(way, l) } else { way = number.three(zero(), zero(), number.whole(1)) }
+	let ground = space(people, 9*i+5)+number.three(-way.z, zero(), way.x)*right-way*back
+	let sin_turn = sine(table, turn)
+	let cos_turn = sine(table, turn+16384)
+	let up = back*sine(table, tilt)
+	let along = back*sine(table, tilt+16384)
+	let leader = space(people, 9*i+7)
+	let x = right*cos_turn+along*sin_turn
+	let z = along*cos_turn-right*sin_turn
+	put(out, 6*i, number.three(right, zero(), back))
+	put(out, 6*i+2, ground)
+	put(out, 6*i+4, leader+number.three(x, up, z))
+}
+
+// The cell of a path at time t; it stays at the last one. Paths may have none() for a time without a cell.
+fn cell(paths: [u32], first, count, t: u32) -> u32 {
+	if count==0 { return none() }
+	return paths[first+min(t, count-1)]
+}
+
+// Where two paths first meet: {1, time, cell} in the same cell or {2, time, both cells} where they change places.
+// paths: where each starts, one more than there are, then the cells.
+@compute(64)
+fn conflicts(@builtin(global_invocation_id) id: uvec3, paths: [u32], pairs, out: [uvec4], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let pair = pairs[i]
+	let a = paths[pair.x]
+	let b = paths[pair.y]
+	let na = paths[pair.x+1]-a
+	let nb = paths[pair.y+1]-b
+	let end = max(na, nb)
+	var found = uvec4(0)
+	for k in 0..int(end) {
+		let t = u32(k)
+		let xa = cell(paths, a, na, t)
+		let xb = cell(paths, b, nb, t)
+		if xa==none()||xb==none() { continue }
+		if xa==xb {
+			found = uvec4(1, t, xa, 0)
+			break
+		}
+		if t+1<end {
+			let ya = cell(paths, a, na, t+1)
+			if xb==ya&&xa==cell(paths, b, nb, t+1) {
+				found = uvec4(2, t, xa, ya)
+				break
+			}
+		}
+	}
+	out[i] = found
+}

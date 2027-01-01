@@ -1,0 +1,430 @@
+// Kinds of shores: those that every game has and the ones of its rules "shoreTypes" (docs/water.md), and the block "waterNetwork" of a map. Values
+// are metres and degrees. Between the engine and this file a kind or a body is a run of numbers and one of texts, see `put` and `take`.
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+use json_tree as tree
+use view_fields as look
+
+// The order of ShoreKind (engine/view/game/GameWater.h).
+const EMBANKMENT = 0
+const CLIFF = 1
+const BEACH = 2
+const NATURAL = 3
+
+fn _kinds() -> [str] = ["embankment", "cliff", "beach", "natural"]
+
+struct Prop {
+	shape, model: str
+	spacing, phase, offset, scale: f32
+}
+
+struct ShoreType {
+	kind: int
+	id, name: str
+	wall_surface, parapet, promenade_surface: str // embankment
+	rock_surface, top_surface: str // cliff
+	sand_surface: str // beach and natural bank
+	wall, parapet_height, post, promenade, stairs: f32
+	low, high, slope_low, slope_high, top: f32
+	narrow, wide: f32
+	rubble, foam, surf, builtin: bool
+	props: [Prop]
+	textures: {str: str}
+}
+
+fn _new() -> ShoreType {
+	return ShoreType {
+		kind: EMBANKMENT, id: "", name: "", wall_surface: "stone", parapet: "railing", promenade_surface: "paving", rock_surface: "rock", top_surface: "grass"
+		sand_surface: "sand", wall: 1.2, parapet_height: 0.9, post: 3.0, promenade: 5.0, stairs: 120.0, low: 6.0, high: 15.0, slope_low: 70.0, slope_high: 85.0, top: 6.0
+		narrow: 15.0, wide: 30.0, rubble: true, foam: true, surf: true, builtin: false, props: [], textures: {}
+	}
+}
+
+fn _named(id, name: str, kind: int, props: [Prop]) -> ShoreType {
+	let t = _new()
+	t.id = id
+	t.name = name
+	t.kind = kind
+	t.props = props
+	t.builtin = true
+	return t
+}
+
+fn _thing(shape: str, spacing, phase: f32) -> Prop = Prop { shape, model: "", spacing, phase, offset: -1.0, scale: 1.0 }
+
+fn _library() -> [ShoreType] {
+	let stone = _named("embankment_stone", "Набережная с каменным парапетом", EMBANKMENT, [_thing("lamp", 25.0, 4.0), _thing("bench", 40.0, 12.0), _thing("bollard", 30.0, 20.0)])
+	stone.parapet = "stone"
+	stone.parapet_height = 0.8
+	let bank = _named("bank", "Травяной берег", NATURAL, [])
+	bank.narrow = 6.0
+	bank.wide = 10.0
+	bank.sand_surface = "soil"
+	bank.surf = false
+	return [
+		_named("embankment", "Набережная", EMBANKMENT, copy(stone.props)),
+		stone,
+		_named("cliff", "Отвесные скалы", CLIFF, []),
+		_named("beach", "Пляж", BEACH, [_thing("umbrella", 16.0, 6.0), _thing("lounger", 16.0, 7.5), _thing("lifeguard", 200.0, 60.0)]),
+		bank
+	]
+}
+
+value struct _Range { from, to: f32 }
+
+// [a, b], or one number for both.
+fn _range(t: look.Block, name: str, now: _Range) -> _Range {
+	let d = t.doc
+	let v = look.part(t, name)
+	if v.row<0 { return now }
+	var r = now
+	if let c = look.list(d, v, 2) {
+		r = _Range { from: look.number_at(d, c[0], now.from), to: look.number_at(d, c[1], now.to) }
+	} else if look.is_number(d, v) {
+		let x = look.number_at(d, v, 0.0)
+		r = _Range { from: x, to: x }
+	}
+	return r.to<r.from ? _Range { from: r.to, to: r.from } : r
+}
+
+fn _kind(name, id: str) -> int! {
+	let kind = find(_kinds(), name)
+	if kind<0 { fail($"shore type '{id}': unknown kind '{name}' (embankment | cliff | beach | natural)") }
+	return kind
+}
+
+// What is there and no truth is `false`, what is not there leaves `now`.
+fn _flag(t: look.Block, name: str, now: bool) -> bool = look.has(t, name) ? look.flag(t, name, false) : now
+
+// Gives the kind itself, changed as `j` says.
+fn _read(t: ShoreType, j: look.Block) -> ShoreType! {
+	let d = j.doc
+	if look.has(j, "name") { t.name = look.word(j, "name", "") }
+	if look.has(j, "kind") { t.kind = _kind(look.word(j, "kind", ""), t.id)? }
+	let wall = look.below(j, "wall")
+	t.wall = look.number(wall, "height", t.wall)
+	t.wall_surface = look.word(wall, "surface", t.wall_surface)
+	let edge = look.below(j, "edge")
+	t.parapet = look.word(edge, "parapet", t.parapet)
+	if t.parapet!="none"&&t.parapet!="railing"&&t.parapet!="stone" { fail($"shore type '{t.id}': edge.parapet '{t.parapet}' (none | railing | stone)") }
+	t.parapet_height = look.number(edge, "height", t.parapet_height)
+	t.post = max(0.5, look.number(edge, "post", t.post))
+	let walk = look.below(j, "promenade")
+	t.promenade = max(0.0, look.number(walk, "width", t.promenade))
+	t.promenade_surface = look.word(walk, "surface", t.promenade_surface)
+	t.stairs = look.number(j, "stairs", t.stairs)
+	let height = _range(j, "height", _Range { from: t.low, to: t.high })
+	t.low = height.from
+	t.high = height.to
+	let slope = _range(j, "slope", _Range { from: t.slope_low, to: t.slope_high })
+	t.slope_low = look.within(slope.from, 20.0, 89.0)
+	t.slope_high = look.within(slope.to, t.slope_low, 89.0)
+	t.top = max(0.0, look.number(j, "topWidth", t.top))
+	if t.kind==CLIFF {
+		t.rock_surface = look.word(j, "surface", t.rock_surface)
+		t.top_surface = look.word(j, "top", t.top_surface)
+	}
+	t.rubble = _flag(j, "rubble", t.rubble)
+	t.foam = _flag(j, "foam", t.foam)
+	let width = _range(j, "width", _Range { from: t.narrow, to: t.wide })
+	t.narrow = width.from
+	t.wide = width.to
+	if t.kind==BEACH||t.kind==NATURAL { t.sand_surface = look.word(j, "surface", t.sand_surface) }
+	t.surf = _flag(j, "surf", t.surf)
+	let props = look.part(j, "props")
+	if props.row>=0 {
+		if doc.kind_of(d, props)!=data.LIST { fail($"shore type '{t.id}': props must be an array") }
+		t.props = []
+		for item in doc.list_of(d, props) {
+			let p = look.open(d, item)
+			let shape = look.word(p, "shape", "")
+			let model = look.word(p, "model", "")
+			if shape==""&&model=="" { fail($"shore type '{t.id}': a prop needs \"shape\" or \"model\"") }
+			push(t.props, Prop {
+				shape, model, spacing: max(1.0, look.number(p, "spacing", 20.0)), phase: look.number(p, "phase", 0.0)
+				offset: look.number(p, "offset", -1.0), scale: look.number(p, "scale", 1.0)
+			})
+		}
+	}
+	let pictures = doc.object_of(d, look.part(j, "textures"))
+	for i in 0..len(pictures.names) {
+		if look.is_text(d, pictures.values[i]) { t.textures[doc.text_of(d, pictures.names[i])] = doc.text_of(d, pictures.values[i].row) }
+	}
+	return t
+}
+
+fn _place(list: [ShoreType], id: str) -> int {
+	for i in 0..len(list) { if list[i].id==id { return i } }
+	return -1
+}
+
+fn _like(t: ShoreType) -> ShoreType {
+	return ShoreType {
+		kind: t.kind, id: t.id, name: t.name, wall_surface: t.wall_surface, parapet: t.parapet, promenade_surface: t.promenade_surface, rock_surface: t.rock_surface
+		top_surface: t.top_surface, sand_surface: t.sand_surface, wall: t.wall, parapet_height: t.parapet_height, post: t.post, promenade: t.promenade, stairs: t.stairs
+		low: t.low, high: t.high, slope_low: t.slope_low, slope_high: t.slope_high, top: t.top, narrow: t.narrow, wide: t.wide, rubble: t.rubble, foam: t.foam, surf: t.surf
+		builtin: t.builtin, props: copy(t.props), textures: copy(t.textures)
+	}
+}
+
+struct Library {
+	cell: f32 // metres of a cell
+	list: [ShoreType]
+}
+
+fn library(d: doc.Doc) -> Library! {
+	let top = look.open(d, doc.At { row: 0 })
+	let nothing = doc.kind_of(d, top.at)==data.NOTHING
+	if !nothing&&!look.is_object(d, top.at) { fail("shoreTypes: an object of shore type id -> definition") }
+	let list = nothing||look.flag(top, "builtin", true) ? _library() : []
+	let all = doc.object_of(d, top.at)
+	for i in 0..len(all.names) {
+		let id = doc.text_of(d, all.names[i])
+		if id=="cellMeters"||id=="builtin" { continue }
+		let v = look.open(d, all.values[i])
+		if !look.is_object(d, v.at) { fail($"shore type '{id}': an object") }
+		let at = _place(list, id)
+		var t = at>=0 ? list[at] : _new()
+		if at<0&&look.has(v, "extends") {
+			let name = look.word(v, "extends", "")
+			let base = _place(list, name)
+			if base<0 { fail($"shore type '{id}': unknown base '{name}'") }
+			t = _like(list[base])
+		} else if at<0&&!look.has(v, "kind") { fail($"shore type '{id}': needs \"kind\" or \"extends\"") }
+		t.id = id
+		t.builtin = false
+		if t.name=="" { t.name = id }
+		let read = _read(t, v)?
+		if at<0 { push(list, read) }
+	}
+	return Library { cell: nothing ? 4.0 : max(0.1, look.number(top, "cellMeters", 4.0)), list }
+}
+
+const _NUMBERS = 18 // of a kind, before those of its props
+
+fn _bit(on: bool) -> f32 = on ? 1.0 : 0.0
+
+// The numbers of a kind go to `row`, its texts to `tell`.
+fn put(t: ShoreType, row: [f32], tell: fn(str)) {
+	for x in [
+		f32(t.kind), t.wall, t.parapet_height, t.post, t.promenade, t.stairs, t.low, t.high, t.slope_low, t.slope_high, t.top, _bit(t.rubble), _bit(t.foam), t.narrow, t.wide,
+		_bit(t.surf), _bit(t.builtin), f32(len(t.props))
+	] { push(row, x) }
+	for s in [t.id, t.name, t.wall_surface, t.parapet, t.promenade_surface, t.rock_surface, t.top_surface, t.sand_surface] { tell(s) }
+	for p in t.props {
+		push(row, p.spacing)
+		push(row, p.phase)
+		push(row, p.offset)
+		push(row, p.scale)
+		tell(p.shape)
+		tell(p.model)
+	}
+	push(row, f32(len(t.textures)))
+	for name in keys(t.textures) {
+		tell(name)
+		tell(get(t.textures, name, ""))
+	}
+}
+
+fn _number(x: f32, places: int) -> tree.Tree = tree.decimals(f64(x), places)
+
+fn _pair(a, b: f32) -> tree.Tree = tree.list([_number(a, 2), _number(b, 2)])
+
+fn _add(to: tree.Tree, name: str, v: tree.Tree) {
+	push(to.names, name)
+	push(to.items, v)
+}
+
+// A kind in the words of a game's rules, from its numbers and texts in the order of `put`.
+fn said_of(row: [f32], texts: [str]) -> str {
+	let kind = int(row[0])
+	let out = tree.object(["id", "name", "kind"], [tree.text(texts[0]), tree.text(texts[1]), tree.text(_kinds()[kind])])
+	if kind==EMBANKMENT {
+		_add(out, "wall", tree.object(["height", "surface"], [_number(row[1], 2), tree.text(texts[2])]))
+		_add(out, "edge", tree.object(["parapet", "height", "post"], [tree.text(texts[3]), _number(row[2], 2), _number(row[3], 2)]))
+		_add(out, "promenade", tree.object(["width", "surface"], [_number(row[4], 2), tree.text(texts[4])]))
+		_add(out, "stairs", _number(row[5], 1))
+	} else if kind==CLIFF {
+		_add(out, "height", _pair(row[6], row[7]))
+		_add(out, "slope", _pair(row[8], row[9]))
+		_add(out, "topWidth", _number(row[10], 2))
+		_add(out, "surface", tree.text(texts[5]))
+		_add(out, "top", tree.text(texts[6]))
+		_add(out, "rubble", tree.flag(row[11]!=0.0))
+		_add(out, "foam", tree.flag(row[12]!=0.0))
+	} else {
+		_add(out, "width", _pair(row[13], row[14]))
+		_add(out, "surface", tree.text(texts[7]))
+		_add(out, "surf", tree.flag(row[15]!=0.0))
+	}
+	let props: [tree.Tree] = []
+	for i in 0..int(row[_NUMBERS-1]) {
+		let keys: [str] = []
+		let values: [tree.Tree] = []
+		for k in 0..2 {
+			if texts[8+i*2+k]!="" {
+				push(keys, k==0 ? "shape" : "model")
+				push(values, tree.text(texts[8+i*2+k]))
+			}
+		}
+		push(keys, "spacing")
+		push(values, _number(row[_NUMBERS+i*4], 2))
+		push(props, tree.object(keys, values))
+	}
+	_add(out, "props", tree.list(props))
+	_add(out, "builtin", tree.flag(row[16]!=0.0))
+	return tree.write(out)
+}
+
+// The order of Kind there.
+const STRAIT = 0
+const RIVER = 1
+const SEA = 2
+
+// The bodies of a map. The numbers of a body: id, kind, depth, 1 for shores that make themselves, the count of its points and three numbers each, the
+// count of its shores and four each (side, from, to, 1 for one that made itself). Its texts: the side of a sea and the kind of each shore. Then
+// the letters of tiles, two texts each.
+fn network(d: doc.Doc, types: [str], tell: fn(str)) -> [f64]! {
+	let top = look.open(d, doc.At { row: 0 })
+	let row: [f64] = []
+	if doc.kind_of(d, top.at)==data.NOTHING { return row }
+	if !look.is_object(d, top.at) { fail("waterNetwork: an object with \"bodies\"") }
+	let bodies = look.part(top, "bodies")
+	if doc.kind_of(d, bodies)!=data.NOTHING&&doc.kind_of(d, bodies)!=data.LIST { fail("waterNetwork.bodies: an array") }
+	let ids: [int] = []
+	for b in doc.list_of(d, bodies) { push(ids, _body(look.open(d, b), ids, types, row, tell)?) }
+	let tiles = doc.object_of(d, look.part(top, "tiles"))
+	for i in 0..len(tiles.names) {
+		let letter = doc.word(d, tiles.values[i], "")
+		if len(letter)==1 {
+			tell(doc.text_of(d, tiles.names[i]))
+			tell(letter)
+		}
+	}
+	return row
+}
+
+// Gives the id.
+fn _body(b: look.Block, ids: [int], types: [str], row: [f64], tell: fn(str)) -> int! {
+	let d = b.doc
+	let id = fields.narrow(fields.whole_at(d, look.part(b, "id"), long(len(ids))+1)?)
+	let who = $"water body {id}"
+	if find(ids, id)>=0 { fail(who+": the id is used twice") }
+	let name = look.word(b, "kind", "river")
+	let kind = find(["strait", "river", "sea"], name)
+	if kind<0 { fail($"{who}: unknown kind '{name}' (strait | river | sea)") }
+	let sea = kind==SEA
+	let line = sea&&look.has(b, "shore") ? look.part(b, "shore") : look.part(b, "points")
+	if doc.kind_of(d, line)!=data.LIST||doc.size_of(d, line)<2 { fail(who+(sea ? ": \"shore\" needs at least two points [x, z]" : ": \"points\" needs at least two points [x, z, width]")) }
+	let points = doc.list_of(d, line)
+	push(row, f64(id))
+	push(row, f64(kind))
+	let depth = len(row)
+	push(row, 0.0)
+	push(row, 0.0)
+	push(row, f64(len(points)))
+	for p in points {
+		if doc.kind_of(d, p)!=data.LIST||doc.size_of(d, p)<2 { fail(who+": a point is [x, z"+(sea ? "]" : ", width]")) }
+		let c = doc.list_of(d, p)
+		let width: f32 = len(c)>2 ? look.number_at(d, c[2], 0.0) : 30.0
+		if !sea&&width<=0.0 { fail(who+": width must be over 0 metres") }
+		push(row, f64(look.number_at(d, c[0], 0.0)))
+		push(row, f64(look.number_at(d, c[1], 0.0)))
+		push(row, f64(width))
+	}
+	let side = sea ? look.word(b, "side", "south") : "south"
+	if side!="north"&&side!="south"&&side!="east"&&side!="west" { fail($"{who}: side '{side}' (north | south | east | west)") }
+	tell(side)
+	let deep = max(0.5, look.number(b, "depth", sea ? 6.0 : 3.0))
+	row[depth] = f64(deep)
+	let shores = look.part(b, "shores")
+	let own = look.list(d, shores, 0)??[]
+	if look.is_text(d, shores)&&!doc.says(d, shores.row, "auto") { fail(who+": shores is \"auto\" or a list of segments") }
+	// A list: entries that were drawn by hand stay, and the gaps fill themselves.
+	row[depth+1] = doc.kind_of(d, shores)==data.NOTHING||look.is_text(d, shores)||doc.kind_of(d, shores)==data.LIST ? 1.0 : 0.0
+	push(row, f64(len(own)))
+	for item in own {
+		let s = look.open(d, item)
+		let from = look.number(s, "from", 0.0)
+		let to = look.number(s, "to", 0.0)
+		let type = look.word(s, "type", "")
+		push(row, fields.narrow(fields.whole_at(d, look.part(s, "side"), 1)?)<0 ? -1.0 : 1.0)
+		push(row, f64(from))
+		push(row, f64(to))
+		push(row, look.flag(s, "auto", false) ? 1.0 : 0.0)
+		if find(types, type)<0 { fail($"{who}: unknown shore type '{type}' (water_types lists them)") }
+		if to<=from { fail(who+": a shore segment needs to > from") }
+		tell(type)
+	}
+	return id
+}
+
+// The block of a map, from the numbers of its bodies and the texts in the order of `network`.
+fn network_said(row: [f64], texts: [str]) -> str {
+	let bodies: [tree.Tree] = []
+	var i = 0
+	var word = 0
+	while i<len(row) {
+		let sea = row[i+1]==f64(SEA)
+		let body = tree.object(["id", "kind"], [tree.literal(str(int(row[i]))), tree.text(sea ? "sea" : row[i+1]==f64(STRAIT) ? "strait" : "river")])
+		if sea { _add(body, "side", tree.text(texts[word])) }
+		word++
+		let depth = tree.decimals(row[i+2], 1)
+		let points: [tree.Tree] = []
+		let count = int(row[i+4])
+		i += 5
+		for _ in 0..count {
+			let p = [tree.decimals(row[i], 2), tree.decimals(row[i+1], 2)]
+			if !sea { push(p, tree.decimals(row[i+2], 1)) }
+			push(points, tree.list(p))
+			i += 3
+		}
+		_add(body, sea ? "shore" : "points", tree.list(points))
+		_add(body, "depth", depth)
+		let shores: [tree.Tree] = []
+		let pieces = int(row[i])
+		i++
+		for _ in 0..pieces {
+			let keys = ["side", "from", "to", "type"]
+			let values = [tree.literal(str(int(row[i]))), tree.decimals(row[i+1], 1), tree.decimals(row[i+2], 1), tree.text(texts[word])]
+			if row[i+3]!=0.0 {
+				push(keys, "auto")
+				push(values, tree.flag(true))
+			}
+			push(shores, tree.object(keys, values))
+			word++
+			i += 4
+		}
+		_add(body, "shores", pieces==0 ? tree.text("auto") : tree.list(shores))
+		push(bodies, body)
+	}
+	let out = tree.object(["bodies"], [tree.list(bodies)])
+	if word<len(texts) {
+		let tiles = tree.object([], [])
+		for k in 0..(len(texts)-word)/2 {
+			push(tiles.names, texts[word+k*2])
+			push(tiles.items, tree.text(texts[word+k*2+1]))
+		}
+		push(out.names, "tiles")
+		push(out.items, tiles)
+	}
+	return tree.write(out)
+}
+
+fn _parsed(text: str) -> doc.Doc = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+
+test "kinds of shores and the water of a map" {
+	let said: [str] = []
+	let lib = library(_parsed("{\"low\":{\"extends\":\"cliff\",\"height\":[3,2],\"props\":[{\"shape\":\"rock\"}]}}"))?
+	let t = lib.list[5]
+	assert len(lib.list)==6&&t.low==2.0&&t.high==3.0&&t.name=="Отвесные скалы"&&len(lib.list[2].props)==0
+	let row: [f32] = []
+	put(t, row, s => push(said, s))
+	assert contains(said_of(row, said), "\"height\":[2,3],\"slope\":[70,85]")
+	if let bad = library(_parsed("{\"x\":{\"kind\":\"y\"}}")) { assert false } else { assert true }
+	let words: [str] = []
+	let map = "{\"bodies\":[{\"id\":3,\"kind\":\"river\",\"points\":[[0,0,20],[5,2.25,20]],\"depth\":3,\"shores\":[{\"side\":-1,\"from\":0,\"to\":9.5,\"type\":\"cliff\"}]}],\"tiles\":{\"water\":\"w\"}}"
+	let bodies = network(_parsed(map), ["cliff"], s => push(words, s))?
+	assert network_said(bodies, words)==map
+}

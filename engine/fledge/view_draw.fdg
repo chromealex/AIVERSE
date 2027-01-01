@@ -1,0 +1,323 @@
+// A model as a picture without a GPU: from one side or from any, with the edges of its parts drawn dark
+// (libraries/include/nemilib/modeling/ImageMatch.h).
+// GPU-TWIN: engine/compute/shaders/picture_match.fdg for the triangles on the pixels, compared in
+// tests/render/compute_gpu_modeling_image_fixture.h; the paint on them is done once for a call and has none.
+use answer
+use game_data as data
+use math
+use mesh_brush
+use model_draft
+use paint_bake
+
+const _HALF_TURN: f32 = 3.14159265358979323846
+
+// Three corners on the screen: x and y in pixels, y down, z from 0 at the eye to 1; then the left, upper, right and lower end.
+value struct ScreenTri {
+	a, b, c, ends: vec4
+}
+
+value struct ViewTri {
+	a, b, c, normal0, normal1, normal2: vec3
+	colour: vec3
+	part: int
+}
+
+value struct ViewWish {
+	yaw, pitch, angle, margin: f32
+	wide, high: int
+	flat, edges: bool // flat: without perspective
+}
+
+value struct ViewSeen {
+	right, up, forward, low, high: vec3
+	metres: f32 // of one pixel; 0 with perspective
+	count: int // of triangles on the screen
+}
+
+struct Asked {
+	view: str
+	wish: ViewWish
+}
+
+// {view, yaw, pitch, projection, fov in degrees, width, height, margin, outline}
+fn asked(p: data.Node) -> Asked! {
+	let view = data.text_in(p, "view", data.has_name(p, "yaw")||data.has_name(p, "pitch") ? "custom" : "front")
+	if !contains(["front", "back", "left", "right", "top", "bottom", "iso", "custom"], view) {
+		fail("view must be front, back, left, right, top, bottom, iso or custom")
+	}
+	let slanted = view=="iso"
+	let yaw = answer.small(p, "yaw", slanted ? 0.65 : 0.0)?
+	let pitch = answer.small(p, "pitch", slanted ? 0.4 : 0.0)?
+	let projection = data.text_in(p, "projection", slanted||view=="custom" ? "perspective" : "ortho")
+	if projection!="ortho"&&projection!="perspective" { fail("projection must be ortho or perspective") }
+	let degrees = answer.small(p, "fov", 43.0)?
+	let angle: f32 = degrees*_HALF_TURN/180.0
+	if !(angle>0.05&&angle<3.0) { fail("fov must be 3..170 degrees") }
+	let wide = answer.whole(p, "width", 512)
+	let high = answer.whole(p, "height", wide)
+	if wide<16||wide>2048||high<16||high>2048 { fail("width/height must be 16..2048") }
+	let margin = answer.small(p, "margin", 0.06)?
+	if !(margin>=0.0&&margin<=0.4) { fail("margin must be 0..0.4") }
+	return Asked { view: view, wish: ViewWish { yaw, pitch, angle, margin, wide, high, flat: projection=="ortho", edges: answer.truth(p, "outline", true) } }
+}
+
+// The triangles of a mesh in the place where it stands.
+fn faces(f: paint_bake.PaintFrame, vertices: [model_draft.DraftVertex], corners: [int], colour: vec3, part: int, out: [ViewTri]) {
+	for i in 0..len(corners)/3 {
+		let a = vertices[corners[3*i]]
+		let b = vertices[corners[3*i+1]]
+		let c = vertices[corners[3*i+2]]
+		out[i] = ViewTri { a: _at(f, a), b: _at(f, b), c: _at(f, c), normal0: _normal(f, a), normal1: _normal(f, b), normal2: _normal(f, c), colour: colour, part: part }
+	}
+}
+
+fn _at(f: paint_bake.PaintFrame, v: model_draft.DraftVertex) -> vec3 = paint_bake.put(f, vec3(v.x, v.y, v.z))
+fn _normal(f: paint_bake.PaintFrame, v: model_draft.DraftVertex) -> vec3 = mesh_brush.unit(paint_bake.turned(f, vec3(v.nx, v.ny, v.nz)))
+
+// ---- Triangles on pixels ----
+
+// How far away the triangle is at a place, if it is there. It may be seen from both sides.
+fn cover(t: ScreenTri, x, y: f32) -> f32? {
+	let e0: f32 = (t.b.x-t.a.x)*(y-t.a.y)-(t.b.y-t.a.y)*(x-t.a.x)
+	let e1: f32 = (t.c.x-t.b.x)*(y-t.b.y)-(t.c.y-t.b.y)*(x-t.b.x)
+	let e2: f32 = (t.a.x-t.c.x)*(y-t.c.y)-(t.a.y-t.c.y)*(x-t.c.x)
+	let area: f32 = e0+e1+e2
+	if area>0.0 {
+		if e0<0.0||e1<0.0||e2<0.0 { return none }
+	} else if area<0.0 {
+		if e0>0.0||e1>0.0||e2>0.0 { return none }
+	} else { return none }
+	let z: f32 = (e1*t.a.z+e2*t.b.z+e0*t.c.z)/area
+	return z>=0.0&&z<=1.0 ? z : none
+}
+
+fn _first(x: f32) -> int = max(0, int(math.ceil(x-0.5)))
+fn _last(x: f32, count: int) -> int = min(count-1, int(floor(x-0.5)))
+
+// The nearest triangle of each pixel by its middle, the first of those that are as near, or -1; and how far away it is.
+fn raster(tris: [ScreenTri], wide, high: int, depth: [f32], shown: [int]) {
+	for i in 0..len(depth) {
+		depth[i] = math.INF
+		shown[i] = -1
+	}
+	for i in 0..len(tris) {
+		let t = tris[i]
+		let x0 = _first(t.ends.x)
+		let x1 = _last(t.ends.z, wide)
+		for y in _first(t.ends.y).._last(t.ends.w, high)+1 {
+			let py: f32 = f32(y)+0.5
+			for x in x0..x1+1 {
+				let px: f32 = f32(x)+0.5
+				if px<t.ends.x||px>t.ends.z||py<t.ends.y||py>t.ends.w { continue }
+				if let z = cover(t, px, py) {
+					let at = y*wide+x
+					if z<depth[at] {
+						depth[at] = z
+						shown[at] = i
+					}
+				}
+			}
+		}
+	}
+}
+
+// ---- The picture ----
+
+fn _angles(view: str, w: ViewWish) -> vec2 {
+	let quarter: f32 = _HALF_TURN*0.5
+	if view=="front" { return vec2(0.0, 0.0) }
+	if view=="back" { return vec2(_HALF_TURN, 0.0) }
+	if view=="right" { return vec2(quarter, 0.0) }
+	if view=="left" { return vec2(-quarter, 0.0) }
+	if view=="top" { return vec2(0.0, quarter) }
+	if view=="bottom" { return vec2(0.0, -quarter) }
+	let pitch: f32 = min(max(w.pitch, -quarter), quarter)
+	return vec2(w.yaw, pitch)
+}
+
+// "+X" for a way along an axis, else its three numbers.
+fn way_name(v: vec3) -> str {
+	let c = [f64(v.x), f64(v.y), f64(v.z)]
+	for k in 0..3 {
+		if abs(c[k])>f64(f32(0.99)) { return (c[k]>0.0 ? "+" : "-")+["X", "Y", "Z"][k] }
+	}
+	return "("+answer.fixed(c[0], 2)+", "+answer.fixed(c[1], 2)+", "+answer.fixed(c[2], 2)+")"
+}
+
+fn _least(a, b: vec3) -> vec3 = vec3(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z))
+fn _most(a, b: vec3) -> vec3 = vec3(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z))
+fn _least3(a, b, c: f32) -> f32 = min(min(a, b), c)
+fn _most3(a, b, c: f32) -> f32 = max(max(a, b), c)
+
+fn _on_screen(a, b, c: vec3) -> ScreenTri {
+	return ScreenTri { a: vec4(a.x, a.y, a.z, 0.0), b: vec4(b.x, b.y, b.z, 0.0), c: vec4(c.x, c.y, c.z, 0.0),
+		ends: vec4(_least3(a.x, b.x, c.x), _least3(a.y, b.y, c.y), _most3(a.x, b.x, c.x), _most3(a.y, b.y, c.y)) }
+}
+
+// Where the eye stands and what it sees; without perspective `side` and `tall` are half of the picture in metres.
+value struct _Eye {
+	right, up, forward, at: vec3
+	x, y, side, tall: f32
+	near, far, deep: f32
+	wide, high: f32
+}
+
+fn _flat_corner(e: _Eye, p: vec3) -> vec3 {
+	let d = p-e.at
+	let x: f32 = ((dot(d, e.right)-e.x)/e.side*0.5+0.5)*e.wide
+	let y: f32 = (0.5-(dot(d, e.up)-e.y)/e.tall*0.5)*e.high
+	let z: f32 = (dot(d, e.forward)+e.deep*1.01)/(e.deep*2.02)
+	return vec3(x, y, z)
+}
+
+fn _corner(e: _Eye, p: vec3) -> vec3 {
+	let d = p-e.at
+	let away: f32 = max(dot(d, e.forward), 1e-9)
+	let share: f32 = 1.0/away
+	let x: f32 = (dot(d, e.right)*share/e.side*0.5+0.5)*e.wide
+	let y: f32 = (0.5-dot(d, e.up)*share/e.tall*0.5)*e.high
+	let z: f32 = (1.0/e.near-share)/(1.0/e.near-1.0/e.far)
+	return vec3(x, y, z)
+}
+
+fn _before(e: _Eye, p: vec3) -> bool = dot(p-e.at, e.forward)>e.near*0.5
+
+// The colour of a triangle at a place on the screen, with a lamp to the upper left of the eye.
+fn _shade(t: ScreenTri, f: ViewTri, forward, lamp: vec3, x, y: f32) -> vec3 {
+	let e0: f32 = (t.b.x-t.a.x)*(y-t.a.y)-(t.b.y-t.a.y)*(x-t.a.x)
+	let e1: f32 = (t.c.x-t.b.x)*(y-t.b.y)-(t.c.y-t.b.y)*(x-t.b.x)
+	let e2: f32 = (t.a.x-t.c.x)*(y-t.c.y)-(t.a.y-t.c.y)*(x-t.c.x)
+	let area: f32 = e0+e1+e2
+	var n: vec3 = f.normal0
+	if area!=0.0 { n = mesh_brush.unit(f.normal0*(e1/area)+f.normal1*(e2/area)+f.normal2*(e0/area)) }
+	if math.sqrt(dot(n, n))<0.5 { n = mesh_brush.unit(cross(f.b-f.a, f.c-f.a)) }
+	if dot(n, forward)>0.0 { n = n*(-1.0) }
+	let lit: f32 = 0.32+0.68*max(0.0, dot(n, lamp))
+	return f.colour*lit
+}
+
+const _STEP: f32 = 0.015 // in depth, where the surface breaks off
+
+fn _is_edge(parts, shown: [int], depth: [f32], wide, high, x, y: int) -> bool {
+	if x==0||y==0||x+1==wide||y+1==high { return true }
+	let at = y*wide+x
+	return _breaks(parts, shown, depth, at, at-1)||_breaks(parts, shown, depth, at, at+1)||_breaks(parts, shown, depth, at, at-wide)||_breaks(parts, shown, depth, at, at+wide)
+}
+
+fn _breaks(parts, shown: [int], depth: [f32], at, next: int) -> bool {
+	return shown[next]<0||parts[shown[next]]!=parts[shown[at]]||abs(depth[next]-depth[at])>_STEP
+}
+
+struct Sheet {
+	tris: [ScreenTri] // these two have room for all triangles
+	parts: [int]
+	depth: [f32] // these two one for each pixel
+	shown: [int]
+	rgba: [u8] // four for each pixel
+}
+
+struct Drawn {
+	seen: ViewSeen
+	camera: data.Node // what the camera was, for people
+}
+
+fn draw(faces: [ViewTri], view: str, w: ViewWish, s: Sheet) -> Drawn! {
+	if len(faces)==0 { fail("model has no triangles to render") }
+	var low: vec3 = vec3(1e30, 1e30, 1e30)
+	var top: vec3 = vec3(-1e30, -1e30, -1e30)
+	for f in faces {
+		low = _least(_least(_least(low, f.a), f.b), f.c)
+		top = _most(_most(_most(top, f.a), f.b), f.c)
+	}
+	// As for a camera of the renderer: yaw around y, pitch up from the ground, at 0 and 0 the eye looks from +z.
+	let turn = _angles(view, w)
+	let cp: f32 = math.cosf(turn.y)
+	let sp: f32 = math.sinf(turn.y)
+	let sy: f32 = math.sinf(turn.x)
+	let cy: f32 = math.cosf(turn.x)
+	let to_eye: vec3 = vec3(sy*cp, sp, cy*cp)
+	let forward: vec3 = to_eye*(-1.0)
+	let over: f32 = sp>0.0 ? 1.0 : -1.0
+	var above: vec3 = vec3(0.0, 1.0, 0.0)
+	if abs(cp)<1e-3 { above = vec3(-sy*over, 0.0, -cy*over) }
+	let right: vec3 = mesh_brush.unit(cross(forward, above))
+	let up: vec3 = cross(right, forward)
+	let middle: vec3 = (low+top)*0.5
+	let across = top-low
+	let radius: f32 = max(1e-4, math.sqrt(dot(across, across))*0.5)
+	let aspect: f32 = f32(w.wide)/f32(w.high)
+	let used: f32 = 1.0-2.0*w.margin
+	let camera = data.new_object()
+	var eye: _Eye = _Eye { right: right, up: up, forward: forward, at: middle, x: 0.0, y: 0.0, side: 0.0, tall: 0.0, near: 0.0, far: 0.0, deep: radius, wide: f32(w.wide), high: f32(w.high) }
+	var metres: f32 = 0.0
+	if w.flat {
+		var x0: f32 = 1e30
+		var x1: f32 = -1e30
+		var y0: f32 = 1e30
+		var y1: f32 = -1e30
+		for f in faces {
+			for k in 0..3 {
+				let p: vec3 = k==0 ? f.a : k==1 ? f.b : f.c
+				let d = p-middle
+				let x: f32 = dot(d, right)
+				let y: f32 = dot(d, up)
+				x0 = min(x0, x)
+				x1 = max(x1, x)
+				y0 = min(y0, y)
+				y1 = max(y1, y)
+			}
+		}
+		let tall: f32 = _most3((y1-y0)*0.5, (x1-x0)*0.5/aspect, radius*1e-3)/used
+		eye.x = (x0+x1)*0.5
+		eye.y = (y0+y1)*0.5
+		eye.tall = tall
+		eye.side = tall*aspect
+		metres = 2.0*tall/f32(w.high)
+		data.put(camera, "metresPerPixel", answer.num(f64(metres), 6))
+	} else {
+		let tangent: f32 = math.tanf(w.angle*0.5)
+		let away: f32 = radius*1.04/(math.sinf(w.angle*0.5)*used)/min(1.0, aspect)
+		eye.at = middle-forward*away
+		eye.near = max(away-radius*1.02, radius*1e-3)
+		eye.far = away+radius*1.02
+		eye.side = tangent*aspect
+		eye.tall = tangent
+		data.put(camera, "eye", answer.vector(eye.at, 4))
+		data.put(camera, "fov", answer.num(f64(w.angle*180.0/_HALF_TURN), 2))
+	}
+	let kept: [int] = []
+	for i in 0..len(faces) {
+		let f = faces[i]
+		if !w.flat&&!(_before(eye, f.a)&&_before(eye, f.b)&&_before(eye, f.c)) { continue }
+		let n = len(kept)
+		s.tris[n] = w.flat ? _on_screen(_flat_corner(eye, f.a), _flat_corner(eye, f.b), _flat_corner(eye, f.c)) : _on_screen(_corner(eye, f.a), _corner(eye, f.b), _corner(eye, f.c))
+		s.parts[n] = f.part
+		push(kept, i)
+	}
+	raster(slice(s.tris, 0, len(kept)), w.wide, w.high, s.depth, s.shown)
+	let lamp = mesh_brush.unit(forward*(-0.75)+up*0.55-right*0.35)
+	for y in 0..w.high {
+		for x in 0..w.wide {
+			let at = y*w.wide+x
+			let t = s.shown[at]
+			if t<0 {
+				let g = 244-y*14/w.high
+				paint_bake.set(s.rgba, at, g, g, g, 255)
+				continue
+			}
+			var c: vec3 = _shade(s.tris[t], faces[kept[t]], forward, lamp, f32(x)+0.5, f32(y)+0.5)
+			if w.edges&&_is_edge(s.parts, s.shown, s.depth, w.wide, w.high, x, y) { c = c*0.3 }
+			paint_bake.set(s.rgba, at, paint_bake.light(c.x), paint_bake.light(c.y), paint_bake.light(c.z), 255)
+		}
+	}
+	data.put(camera, "view", data.text_of(view))
+	data.put(camera, "projection", data.text_of(w.flat ? "ortho" : "perspective"))
+	data.put(camera, "yaw", answer.num(f64(turn.x), 4))
+	data.put(camera, "pitch", answer.num(f64(turn.y), 4))
+	data.put(camera, "screenRight", data.text_of(way_name(right)))
+	data.put(camera, "screenUp", data.text_of(way_name(up)))
+	data.put(camera, "lookDirection", data.text_of(way_name(forward)))
+	data.put(camera, "width", data.number_of(w.wide))
+	data.put(camera, "height", data.number_of(w.high))
+	return Drawn { seen: ViewSeen { right: right, up: up, forward: forward, low: low, high: top, metres: metres, count: len(kept) }, camera: camera }
+}

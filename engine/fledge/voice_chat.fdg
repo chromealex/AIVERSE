@@ -1,0 +1,474 @@
+// Voice chat of one player (engine/voice/VoiceChat.h): the microphone goes out as packets, the packets of the others go to the mixer, one
+// voice for each speaker. An object in a memory of its own: no operation may leave data behind.
+// GPU-TWIN: exempt — one frame of 20 ms for each speaker, and a queue of packets.
+// SIMD: exempt — the loops over samples are in voice_sound.fdg and voice_settings.fdg.
+use math
+use voice_ends as ends
+use voice_net as net
+use voice_settings as settings
+
+// The address inside an array; `from` counts bytes.
+extern fn _floats(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _take(to: [f32], from: ptr, n: long) = "memcpy"
+extern fn _bytes(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const SPEAKS = 0.3        // seconds after the last sound for which somebody counts as speaking
+const RESTS = 2.0         // seconds of silence after which the mixer gets its voice back
+const WAITING = 3*ends.FRAME // samples that the mixer has in store
+const MOST_FRAMES = 16    // of one speaker in one update
+const MOST_PACKETS = 1024 // in one update
+const NEAR = 2            // the channel of those who are close
+const DIRECT = 3          // the channel to one player
+const POSE_EVERY = 0.2    // seconds
+
+// What the host does: (what, who or how much, numbers, bytes).
+enum ChatAsk {
+	MIC      // is there one?
+	LISTEN   // up to so many samples of it; gives how many
+	SEND     // so many bytes; gives 1 if they went
+	RECEIVE  // up to so many bytes; gives the size of the packet, or -1
+	STORED   // samples that the mixer has of a speaker
+	FEED     // a frame for the mixer
+	HEARD    // a frame for whoever listens to all of them
+	START    // a voice: gain, is it at a place, x, y, z, near, far, how much the game gets quieter; gives its number
+	STOP     // a voice
+	VOLUME   // of a voice
+	MOVE     // a voice to x, y, z
+	QUIET    // tell the relay: nothing more of this speaker
+	AUDIBLE  // the opposite
+	BLOCKED  // the relay parts the two in both directions
+	UNBLOCKED
+	TO_ONE   // who alone hears the channel DIRECT
+	STANDS   // the player at x, y, z
+}
+
+value struct ChatSetup {
+	talk: ends.TalkSetup
+	volume: f32
+	duck: f32 // how much quieter the game gets while somebody speaks
+	full: f32 // full loudness up to here
+	silent: f32 // silent from here on
+}
+
+value struct ChatGain {
+	id: long
+	gain: f32
+}
+
+// How things are, in the memory of the host.
+value struct ChatNow {
+	frames: long
+	sent: long
+	received: long
+	dropped: long
+	level: f32 // of the microphone, dB
+	mode: int
+	channel: int
+	talking: bool
+	speech: bool
+}
+
+value struct ChatSpeaker {
+	net: net.JitterCounts
+	id: u32
+	level: f32
+	volume: f32
+	channel: int
+	speaking: bool
+	muted: bool
+	placed: bool // is its voice at a place?
+}
+
+struct _Speaker {
+	id: long
+	ear: ends.Ear
+	voice: long
+	at_place: bool // the voice
+	known: bool    // the place
+	x: f32
+	y: f32
+	z: f32
+	channel: int
+	level: f32
+	heard: f64 // when; -1: never
+}
+
+struct Chat {
+	codec: fn(ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long
+	ask: fn(ChatAsk, long, ptr) -> long
+	tell: fn([ChatSetup], [ChatGain], [long], [ChatSpeaker])
+	now: [ChatNow]
+	setup: [ChatSetup]
+	gains: [ChatGain] // in the order of the ids, as all three
+	muted: [long]
+	speakers: [_Speaker]
+	shown: [ChatSpeaker]
+	talk: ends.Talk
+	coming: [f32] // from the microphone, not yet a whole frame
+	ready: int
+	frame: [f32]
+	packet: [u8]
+	numbers: [f32]
+	given: [f32] // what came with the operation
+	own: long // the player's own id; 0: not known
+	time: f64
+	posed: f64 // when the relay was told the place; -1: never
+	mixer: bool
+	paused: bool
+}
+
+enum ChatOp {
+	UPDATE   // x: the clock in ms, by: seconds
+	PAUSE    // on
+	FRESH    // forget what came from the microphone
+	MODE     // x
+	CHANNEL  // x
+	HOLD     // on
+	ONLY_TO  // x
+	OWN      // x
+	PLACE    // x, three numbers at p
+	NO_PLACE // x
+	POSE     // three numbers at p
+	MUTE     // x, on
+	BLOCK    // x, on
+	GAIN     // x, by
+	OUTPUT   // by
+	SET_CHAT // new settings, SETUP numbers at p: nobody is muted or has a gain
+	ADD_GAIN // x, by: in the order of the ids, as the next
+	ADD_MUTED // x
+	START_CHAT // with these settings
+	LOOK     // gives all of them to `tell`
+	SPEAKERS // the same
+	CLOSE
+}
+
+const SETUP = ends.SETUP+4 // numbers of the host for ChatSetup, in the order of its fields
+
+fn _setup_of(n: [f32]) -> ChatSetup {
+	let more = ends.SETUP
+	return ChatSetup { talk: ends.setup_of(n), volume: n[more], duck: n[more+1], full: n[more+2], silent: n[more+3] }
+}
+
+// `mixer`: is there one? Without it the frames go on by the clock and only to HEARD. `now` has one item.
+fn open(codec: fn(ends.VoiceCodecAsk, long, ptr, int, ptr, int) -> long, ask: fn(ChatAsk, long, ptr) -> long, tell: fn([ChatSetup], [ChatGain], [long], [ChatSpeaker]), now: [ChatNow], setup: [f32], own: long, mixer: bool) -> fn(ChatOp, long, f64, bool, ptr) -> long {
+	let all = _setup_of(setup)
+	let c = Chat {
+		codec, ask, tell, now, setup: [all], gains: [], muted: [], speakers: [], shown: [], talk: ends.new_talk(codec, own, all.talk),
+		coming: array(ends.FRAME, f32(0.0)), ready: 0, frame: array(ends.FRAME, f32(0.0)), packet: array(1024, 0), numbers: array(8, f32(0.0)), given: array(SETUP, f32(0.0)), own,
+		time: 0.0, posed: -1.0, mixer, paused: false
+	}
+	_facts(c)
+	return (op, x, by, on, p) => _call(c, op, x, by, on, p)
+}
+
+fn _facts(c: Chat) {
+	let t = c.talk
+	c.now[0].level = t.chain[0].level
+	c.now[0].mode = t.setup.mode
+	c.now[0].channel = t.setup.channel
+	c.now[0].talking = t.talking
+	c.now[0].speech = t.speech
+}
+
+fn _call(c: Chat, op: ChatOp, x: long, by: f64, on: bool, p: ptr) -> long {
+	match op {
+		ChatOp.UPDATE => _update(c, x, by)
+		ChatOp.PAUSE => _pause(c, on)
+		ChatOp.FRESH => { c.ready = 0 }
+		ChatOp.MODE => _mode(c, int(x))
+		ChatOp.CHANNEL => _channel(c, int(x))
+		ChatOp.HOLD => { c.talk.held = on }
+		ChatOp.ONLY_TO => {
+			_do(c, TO_ONE, x)
+			if x!=0 { _channel(c, DIRECT) }
+		}
+		ChatOp.OWN => { c.own = x }
+		ChatOp.PLACE => {
+			_take(c.given, p, 12)
+			_place(c, _speaker(c, x), c.given)
+		}
+		ChatOp.NO_PLACE => {
+			let i = _find(c, x)
+			if i>=0 { c.speakers[i].known = false }
+		}
+		ChatOp.POSE => {
+			_take(c.given, p, 12)
+			_pose(c, c.given)
+		}
+		ChatOp.MUTE => _mute(c, x, on)
+		ChatOp.BLOCK => {
+			_do(c, on ? BLOCKED : UNBLOCKED, x)
+			if on { _mute(c, x, true) }
+		}
+		ChatOp.GAIN => _gain(c, x, f32(by))
+		ChatOp.OUTPUT => _output(c, f32(by))
+		ChatOp.SET_CHAT => {
+			_take(c.given, p, 4*SETUP)
+			c.setup[0] = _setup_of(c.given)
+			while len(c.gains)>0 { pop(c.gains) }
+			while len(c.muted)>0 { pop(c.muted) }
+		}
+		ChatOp.ADD_GAIN => push(c.gains, ChatGain { id: x, gain: f32(by) })
+		ChatOp.ADD_MUTED => push(c.muted, x)
+		ChatOp.START_CHAT => {
+			ends.set_talk(c.talk, c.setup[0].talk)
+			_output(c, c.setup[0].volume)
+		}
+		ChatOp.LOOK => c.tell(c.setup, c.gains, c.muted, c.shown)
+		ChatOp.SPEAKERS => {
+			_show(c)
+			c.tell(c.setup, c.gains, c.muted, c.shown)
+		}
+		ChatOp.CLOSE => _close(c)
+	}
+	_facts(c)
+	return 0
+}
+
+// Asks the host for something that needs no numbers.
+fn _do(c: Chat, what: ChatAsk, x: long) -> long {
+	return c.ask(what, x, _floats(c.numbers, 0))
+}
+
+fn _close(c: Chat) {
+	for s in c.speakers {
+		_stop(c, s)
+		ends.end_ear(s.ear)
+	}
+	ends.end_talk(c.talk)
+}
+
+fn _mode(c: Chat, mode: int) {
+	c.setup[0].talk.mode = mode
+	c.talk.setup.mode = mode
+}
+
+fn _channel(c: Chat, channel: int) {
+	c.setup[0].talk.channel = channel
+	c.talk.setup.channel = channel
+}
+
+// Where the speaker is or belongs.
+fn _spot(c: Chat, id: long) -> int {
+	var low = 0
+	var high = len(c.speakers)
+	while low<high {
+		let middle = (low+high)/2
+		if c.speakers[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _find(c: Chat, id: long) -> int {
+	let i = _spot(c, id)
+	return i<len(c.speakers)&&c.speakers[i].id==id ? i : -1
+}
+
+fn _no_counts() -> net.JitterCounts {
+	return net.JitterCounts { received: 0, decoded: 0, fec: 0, concealed: 0, late: 0, twice: 0, dropped: 0, spurts: 0, held: 0, jitter: 0.0, target: 0, queued: 0 }
+}
+
+fn _speaker(c: Chat, id: long) -> _Speaker {
+	let i = _spot(c, id)
+	if i==len(c.speakers)||c.speakers[i].id!=id {
+		insert(c.speakers, i, _Speaker { id, ear: ends.new_ear(c.codec, 2, 10, [_no_counts()]), voice: 0, at_place: false, known: false, x: 0.0, y: 0.0, z: 0.0, channel: 0, level: -120.0, heard: -1.0 })
+	}
+	return c.speakers[i]
+}
+
+fn _is_muted(c: Chat, id: long) -> bool {
+	let i = _muted_spot(c, id)
+	return i<len(c.muted)&&c.muted[i]==id
+}
+
+fn _muted_spot(c: Chat, id: long) -> int {
+	var low = 0
+	var high = len(c.muted)
+	while low<high {
+		let middle = (low+high)/2
+		if c.muted[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _gain_spot(c: Chat, id: long) -> int {
+	var low = 0
+	var high = len(c.gains)
+	while low<high {
+		let middle = (low+high)/2
+		if c.gains[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _loud(x: f32) -> f32 {
+	return math.clamp(x, f32(0.0), f32(2.0))
+}
+
+fn _gain_of(c: Chat, id: long) -> f32 {
+	let i = _gain_spot(c, id)
+	return _loud(c.setup[0].volume)*(i<len(c.gains)&&c.gains[i].id==id ? _loud(c.gains[i].gain) : f32(1.0))
+}
+
+fn _tell_gain(c: Chat, s: _Speaker) {
+	if s.voice==0 { return }
+	c.numbers[0] = _gain_of(c, s.id)
+	_do(c, VOLUME, s.voice)
+}
+
+fn _gain(c: Chat, id: long, gain: f32) {
+	let i = _gain_spot(c, id)
+	if i<len(c.gains)&&c.gains[i].id==id {
+		c.gains[i].gain = _loud(gain)
+	} else {
+		insert(c.gains, i, ChatGain { id, gain: _loud(gain) })
+	}
+	let at = _find(c, id)
+	if at>=0 { _tell_gain(c, c.speakers[at]) }
+}
+
+fn _output(c: Chat, volume: f32) {
+	c.setup[0].volume = _loud(volume)
+	for s in c.speakers { _tell_gain(c, s) }
+}
+
+fn _mute(c: Chat, id: long, on: bool) {
+	let i = _muted_spot(c, id)
+	let here = i<len(c.muted)&&c.muted[i]==id
+	if on&&!here { insert(c.muted, i, id) }
+	if !on&&here { remove(c.muted, i) }
+	_do(c, on ? QUIET : AUDIBLE, id)
+	let at = _find(c, id)
+	if on&&at>=0 {
+		_stop(c, c.speakers[at])
+		ends.forget(c.speakers[at].ear)
+	}
+}
+
+fn _place(c: Chat, s: _Speaker, at: [f32]) {
+	s.known = true
+	s.x = at[0]
+	s.y = at[1]
+	s.z = at[2]
+	if s.voice!=0&&s.at_place { _move(c, s) }
+}
+
+fn _move(c: Chat, s: _Speaker) {
+	c.numbers[0] = s.x
+	c.numbers[1] = s.y
+	c.numbers[2] = s.z
+	_do(c, MOVE, s.voice)
+}
+
+fn _pose(c: Chat, at: [f32]) {
+	if c.posed>=0.0&&c.time-c.posed<POSE_EVERY { return }
+	c.posed = c.time
+	for i in 0..3 { c.numbers[i] = at[i] }
+	_do(c, STANDS, 0)
+}
+
+fn _start(c: Chat, s: _Speaker) {
+	if s.voice!=0 { return }
+	s.at_place = s.channel==NEAR&&s.known
+	let n = c.numbers
+	n[0] = _gain_of(c, s.id)
+	n[1] = s.at_place ? 1.0 : 0.0
+	n[2] = s.x
+	n[3] = s.y
+	n[4] = s.z
+	n[5] = c.setup[0].full
+	n[6] = max(c.setup[0].silent, c.setup[0].full+0.1)
+	n[7] = c.setup[0].duck
+	s.voice = _do(c, START, s.id)
+}
+
+fn _stop(c: Chat, s: _Speaker) {
+	if s.voice!=0 { _do(c, STOP, s.voice) }
+	s.voice = 0
+}
+
+fn _pause(c: Chat, on: bool) {
+	c.paused = on
+	if !on { return }
+	for s in c.speakers {
+		_stop(c, s)
+		ends.forget(s.ear)
+	}
+	c.ready = 0
+}
+
+fn _update(c: Chat, now: long, by: f64) {
+	let before = c.time
+	c.time += max(0.0, by)
+	if c.paused { // nothing old may play later
+		while c.ask(RECEIVE, long(len(c.packet)), _bytes(c.packet, 0))>=0 { c.now[0].dropped += 1 }
+		return
+	}
+	if _do(c, MIC, 0)!=0 { _speak(c) }
+	_receive(c, now)
+	let ticks = c.mixer ? MOST_FRAMES : int(min(floor(c.time*50.0)-floor(before*50.0), f64(MOST_FRAMES)))
+	for s in c.speakers { _play(c, s, ticks) }
+}
+
+fn _speak(c: Chat) {
+	while true {
+		let n = int(c.ask(LISTEN, long(ends.FRAME-c.ready), _floats(c.coming, 4*c.ready)))
+		if n<=0 { return }
+		c.ready += n
+		if c.ready<ends.FRAME { continue }
+		c.ready = 0
+		c.now[0].frames += 1
+		let size = ends.say(c.talk, c.coming)
+		if size>0&&c.ask(SEND, long(size), _bytes(c.talk.packet, 0))!=0 { c.now[0].sent += 1 }
+	}
+}
+
+fn _receive(c: Chat, now: long) {
+	for _ in 0..MOST_PACKETS {
+		let size = c.ask(RECEIVE, long(len(c.packet)), _bytes(c.packet, 0))
+		if size<0 { return }
+		if let p = net.read_first(c.packet, int(min(size, long(len(c.packet))))) {
+			if (c.own!=0&&p.speaker==c.own)||_is_muted(c, p.speaker) {
+				c.now[0].dropped += 1
+			} else {
+				c.now[0].received += 1
+				let s = _speaker(c, p.speaker)
+				ends.arrive(s.ear, p.seq, p.flags, p.size, now, _bytes(c.packet, net.HEAD))
+				if p.size>0 { s.channel = p.channel }
+			}
+		} else {
+			c.now[0].dropped += 1
+		}
+	}
+}
+
+fn _play(c: Chat, s: _Speaker, ticks: int) {
+	for _ in 0..ticks {
+		if c.mixer&&s.voice!=0&&_do(c, STORED, s.id)>=WAITING { break }
+		if ends.hear(s.ear, c.frame)==Silence&&!s.ear.buffer[0].playing { break }
+		s.level = settings.level(c.frame)
+		s.heard = c.time
+		if c.mixer {
+			// From flat to a place and back only between the times that somebody speaks.
+			_start(c, s)
+			c.ask(FEED, s.id, _floats(c.frame, 0))
+		}
+		c.ask(HEARD, s.id, _floats(c.frame, 0))
+	}
+	if s.voice==0 { return }
+	if s.heard>=0.0&&c.time-s.heard>RESTS {
+		_stop(c, s)
+	} else if s.at_place&&s.known {
+		_move(c, s)
+	}
+}
+
+fn _show(c: Chat) {
+	while len(c.shown)>0 { pop(c.shown) }
+	for s in c.speakers {
+		push(c.shown, ChatSpeaker {
+			net: s.ear.counts[0], id: s.id, level: s.level, volume: _gain_of(c, s.id), channel: s.channel,
+			speaking: s.heard>=0.0&&c.time-s.heard<=SPEAKS&&s.level>-60.0, muted: _is_muted(c, s.id), placed: s.at_place
+		})
+	}
+}

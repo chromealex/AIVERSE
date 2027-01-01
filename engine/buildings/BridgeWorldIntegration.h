@@ -3,15 +3,18 @@
 // (WaterFlowObstructionComponent for river piers & cutwaters, WaterBuoyancyComponent
 // for floating pontoons), TerraWeave terrain probes, and RoadNetwork drawbridges.
 // Pure engine-layer ECS adapter (no GPU, Studio, or game module dependencies).
+#include "engine/buildings/BridgeWater.h"
 #include "engine/roads/RoadNet.h"
 #include "engine/toolkit/BridgeGenerator.h"
 #include "engine/world/nereid/NereidBuoyancySystems.h"
 #include "engine/world/nereid/NereidFlowObstacles.h"
 #include "engine/world/nereid/NereidWaterSystems.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace nemi::building {
@@ -26,17 +29,7 @@ namespace bridgeWorldDetail {
 inline Real toFx(float m) {
     return Real::fromRatio(int64_t(std::llround(double(m) * 1000.0)), 1000);
 }
-// Rotates a local bridge point (x along [0..L], z along [0..W]) by yaw quarter-turns + worldOrigin.
-inline Vec3 bridgePointToWorld(float x, float y, float z, float L, float W, Vec3 worldOrigin, uint32_t yaw) {
-    float wx = x, wz = z;
-    switch (yaw & 3u) {
-        case 1: wx = W - z; wz = x; break;
-        case 2: wx = L - x; wz = W - z; break;
-        case 3: wx = z; wz = L - x; break;
-        default: break;
-    }
-    return {worldOrigin.x + toFx(wx), worldOrigin.y + toFx(y), worldOrigin.z + toFx(wz)};
-}
+inline Real mm(int64_t v) { return Real::fromRatio(v, 1000); }
 } // namespace bridgeWorldDetail
 
 // Spawns deterministic NEREID ECS water entities for a generated bridge:
@@ -59,18 +52,17 @@ inline BridgeNereidBinding attachBridgeToNereid(
         for (size_t i = 0; i < bridge.piers.size(); ++i) {
             const auto& pier = bridge.piers[i];
             if (!pier.inWater) continue;
-            const Vec3 pos = bridgeWorldDetail::bridgePointToWorld(
-                pier.x, 0.f, pier.z, L, W, worldOrigin, yaw);
+            const auto at = bridges::pierInWater(pier, L, W, yaw);
             const Entity e = world.create();
             WaterFlowObstructionComponent obs;
             obs.waterBody = waterBody;
-            obs.center = {pos.x, pos.z};
-            obs.radius = bridgeWorldDetail::toFx(std::clamp(std::max(pier.width, pier.length * 0.5f), 0.35f, 30.f));
-            obs.bottomY = worldOrigin.y + bridgeWorldDetail::toFx(pier.bottomY);
-            obs.topY = worldOrigin.y + bridgeWorldDetail::toFx(pier.topY);
+            obs.center = {worldOrigin.x + bridgeWorldDetail::mm(at.x), worldOrigin.z + bridgeWorldDetail::mm(at.z)};
+            obs.radius = bridgeWorldDetail::mm(at.radius);
+            obs.bottomY = worldOrigin.y + bridgeWorldDetail::mm(at.bottom);
+            obs.topY = worldOrigin.y + bridgeWorldDetail::mm(at.top);
             if (obs.topY <= obs.bottomY) obs.topY = obs.bottomY + 1_fx;
             obs.permeabilityPermille = 50u;                        // solid masonry/concrete pier
-            obs.deflectionPermille = pier.hasCutwater ? 850u : 600u; // pointed cutwaters cleanly split current
+            obs.deflectionPermille = uint32_t(at.turnsAside);       // pointed cutwaters cleanly split current
             obs.sourceKey = (binding.bridgeId << 16) | (uint64_t(i) + 1ull);
             obs.enabled = true;
             world.add<WaterFlowObstructionComponent>(e, obs);
@@ -79,16 +71,15 @@ inline BridgeNereidBinding attachBridgeToNereid(
     }
 
     for (size_t i = 0; i < bridge.pontoons.size(); ++i) {
-        const auto& pt = bridge.pontoons[i];
-        const Vec3 pos = bridgeWorldDetail::bridgePointToWorld(
-            pt.x, pt.y - pt.draft * 0.5f, pt.z, L, W, worldOrigin, yaw);
+        const auto at = bridges::floatInWater(bridge.pontoons[i], L, W, yaw);
+        const Vec3 pos{worldOrigin.x + bridgeWorldDetail::mm(at.x), worldOrigin.y + bridgeWorldDetail::mm(at.y), worldOrigin.z + bridgeWorldDetail::mm(at.z)};
         const Entity e = world.create();
         world.add<WaterProbeComponent>(e, WaterProbeComponent{pos});
         world.add<WaterContactComponent>(e, WaterContactComponent{});
         WaterBuoyancyComponent buoy;
-        buoy.buoyancyAcceleration = bridgeWorldDetail::toFx(std::clamp(pt.buoyancyAccel, 1.f, 100.f));
+        buoy.buoyancyAcceleration = bridgeWorldDetail::mm(at.lift);
         buoy.linearDrag = Real::fromRatio(5, 2); // moored pontoon damping in river current
-        buoy.immersionHeight = bridgeWorldDetail::toFx(std::clamp(pt.immersionHeight, 0.25f, 10.f));
+        buoy.immersionHeight = bridgeWorldDetail::mm(at.dips);
         buoy.enabled = true;
         world.add<WaterBuoyancyComponent>(e, buoy);
         world.add<WaterVelocityInputComponent>(e, WaterVelocityInputComponent{});
@@ -129,42 +120,30 @@ inline RiverBridgePlacement buildBridgeSpecFromWaterAndTerrain(
     RiverBridgePlacement out;
     const float ax = float(bankA.x.toDouble()), az = float(bankA.z.toDouble());
     const float bx = float(bankB.x.toDouble()), bz = float(bankB.z.toDouble());
-    const float len = std::max(12.f, std::hypot(bx - ax, bz - az));
-
     const float bankAY = terrainHeightAt ? terrainHeightAt(ax, az) : float(bankA.y.toDouble());
     const float bankBY = terrainHeightAt ? terrainHeightAt(bx, bz) : float(bankB.y.toDouble());
-    float minBed = std::min(bankAY, bankBY);
-    float maxWaterY = -1e9f;
-    Entity waterEntity = kNullEntity;
+    std::array<Entity, bridges::kLooks> found;
+    found.fill(kNullEntity);
+    const auto river = bridges::lookAtRiver(ax, az, bx, bz, bankAY, bankBY, terrainHeightAt,
+        [&](int look, float x, float bed, float z) -> std::optional<std::pair<float, float>> {
+            const WaterSample ws = sampleWater(world, {bridgeWorldDetail::toFx(x), bridgeWorldDetail::toFx(bed), bridgeWorldDetail::toFx(z)});
+            if (!ws.found) return std::nullopt;
+            found[size_t(look)] = ws.body;
+            return std::pair{float(ws.surfaceY.toDouble()), float(ws.bottomY.toDouble())};
+        });
 
-    constexpr int kSamples = 16;
-    for (int i = 0; i <= kSamples; ++i) {
-        const float t = float(i) / float(kSamples);
-        const float sx = ax + (bx - ax) * t;
-        const float sz = az + (bz - az) * t;
-        if (terrainHeightAt) minBed = std::min(minBed, terrainHeightAt(sx, sz));
-        const WaterSample ws = sampleWater(world, {bridgeWorldDetail::toFx(sx), bridgeWorldDetail::toFx(minBed), bridgeWorldDetail::toFx(sz)});
-        if (ws.found) {
-            const float sy = float(ws.surfaceY.toDouble());
-            if (sy > maxWaterY) { maxWaterY = sy; waterEntity = ws.body; }
-            minBed = std::min(minBed, float(ws.bottomY.toDouble()));
-        }
-    }
-
-    out.waterBody = waterEntity;
-    out.overWater = waterEntity.valid();
-    out.riverbedMinY = minBed;
-    out.waterSurfaceY = out.overWater ? maxWaterY : minBed;
-    out.worldOrigin = {bankA.x, bridgeWorldDetail::toFx(minBed), bankA.z};
-
-    const float desiredDeckY = std::max(std::max(bankAY, bankBY),
-        out.overWater ? (out.waterSurfaceY + std::max(2.2f, clearanceAboveWaterM)) : (minBed + 4.0f));
+    out.waterBody = river.look < 0 ? kNullEntity : found[size_t(river.look)];
+    out.overWater = out.waterBody.valid();
+    out.riverbedMinY = river.bed;
+    out.waterSurfaceY = river.water;
+    out.worldOrigin = {bankA.x, bridgeWorldDetail::toFx(river.bed), bankA.z};
+    const auto size = bridges::fittingBridge(river, bankAY, bankBY, widthM, clearanceAboveWaterM);
     out.spec.scheme = scheme;
     out.spec.material = material;
-    out.spec.length = std::clamp(len, 12.f, 320.f);
-    out.spec.width = std::clamp(widthM, 4.f, 36.f);
-    out.spec.deckHeight = std::clamp(desiredDeckY - minBed, 2.5f, 45.f);
-    out.spec.waterLevel = out.overWater ? std::max(0.1f, out.waterSurfaceY - minBed) : 0.f;
+    out.spec.length = size.length;
+    out.spec.width = size.width;
+    out.spec.deckHeight = size.deck;
+    out.spec.waterLevel = size.water;
     out.spec.footingDepth = 2.0f;
     return out;
 }

@@ -15,7 +15,7 @@
     "rating-sign-520": {"requires": [], "roadmap": {"system": "ui", "id": "rating-sign-520"}, "api_paths": []},
     "tests-tools-off-520": {"requires": [], "roadmap": {"system": "build", "id": "tests-tools-off-520"}, "api_paths": []},
     "chronos-doubles": {"requires": [], "roadmap": {"system": "gameplay", "id": "chronos-doubles"}, "api_paths": ["libraries/include/nemilib/mechanics/portals-rewind/Chronos.h", "libraries/include/nemilib/mechanics/portals-rewind/ChronosEcs.h"]},
-    "gles-background-program-builds": {"requires": [], "roadmap": {"system": "build", "id": "gles-background-program-builds"}, "api_paths": ["engine/gfx/gl/ProgramBuildPool.h"]},
+    "gles-background-program-builds": {"requires": [], "roadmap": {"system": "build", "id": "gles-background-program-builds"}, "api_paths": ["engine/gfx/gl/fledge/opengl/build_queue.fdg"]},
     "android-long-frame-input": {"requires": [], "roadmap": {"system": "build", "id": "android-long-frame-input"}, "api_paths": ["engine/platform/android/InputWatchdog.h"]},
     "web-shadow-fit": {"requires": [], "roadmap": {"system": "prisma", "id": "web-shadow-fit"}, "api_paths": ["engine/render/SunShadowFit.h"]},
     "transmute": {"requires": [], "roadmap": {"system": "gameplay", "id": "transmute"}, "api_paths": ["engine/mechanics/EcsTransmute.h", "engine/mechanics/EcsTransmuteLease.h", "engine/mechanics/EcsTransmuteBody.h", "engine/mechanics/EcsTransmuteHost.h"]},
@@ -94,7 +94,7 @@
     "site-routes": {"requires": [], "roadmap": {"system": "build", "id": "site-routes"}, "api_paths": []},
     "site-dark-theme": {"requires": [], "roadmap": {"system": "build", "id": "site-dark-theme"}, "api_paths": []},
     "site-system-catalog": {"requires": [], "roadmap": {"system": "build", "id": "site-system-catalog"}, "api_paths": []},
-    "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "accept-ui-touch-scroll"}, "api_paths": ["engine/ui/UiTouchScroll.h"]},
+    "ui-touch-scroll": {"requires": [], "roadmap": {"system": "ui", "id": "accept-ui-touch-scroll"}, "api_paths": ["engine/fledge/ui_touch.fdg"]},
     "sprite-deformation": {"requires": [], "roadmap": {"system": "ui", "id": "sprite-deformation"}, "api_paths": ["engine/render/SpriteDeformation.h"]},
     "ui-sprites": {"requires": [], "roadmap": {"system": "ui", "id": "ui-sprites"}, "api_paths": ["tools/art2d/UiSprites.h", "engine/ui/UiPatch.h"]},
     "livepatch-web-code": {"requires": [], "roadmap": {"system": "studio", "id": "accept-livepatch-web-code"}, "api_paths": ["engine/game/NativeHotReload.h", "engine/agent_bridge/DeviceClient.h"]},
@@ -110,7 +110,7 @@
     "client-splats-unused-field": {"requires": [], "roadmap": {"system": "render", "id": "accept-client-splats-unused-field"}, "api_paths": []},
     "splat-lod-clamp-small-chunk": {"requires": [], "roadmap": {"system": "render", "id": "accept-splat-lod-clamp-small-chunk"}, "api_paths": []},
     "system-access-stage-default": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-system-access-stage-default"}, "api_paths": []},
-    "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "accept-player-mods"}, "api_paths": ["engine/mods/Mods.h", "engine/mods/Ed25519.h"]},
+    "player-mods": {"requires": [], "roadmap": {"system": "gameplay", "id": "accept-player-mods"}, "api_paths": ["engine/mods/Mods.h"]},
     "voice-chat": {"requires": [], "roadmap": {"system": "network", "id": "accept-voice-chat"}, "api_paths": []},
     "neural-inference": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-neural-inference"}, "api_paths": []},
     "liqua-fluids": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "physics", "id": "accept-liqua-fluids"}, "api_paths": ["engine/fluid/Liqua.h", "engine/fluid/LiquaEcs.h", "engine/fluid/GpuLiqua.h"]},
@@ -136,7 +136,7 @@
     "numeric-mode": {"requires": [], "roadmap": {"system": "ecs", "id": "accept-numeric-mode"}, "api_paths": ["engine/core/Fixed.h", "engine/core/NumericMode.h", "engine/core/FixedMath.h"]},
     "compute-gpu-twins": {"requires": [], "roadmap": {"system": "ecs", "id": "compute-gpu-twins"}, "api_paths": []},
     "device-telemetry": {"requires": [], "roadmap": {"system": "build", "id": "accept-device-telemetry"}, "api_paths": ["engine/services/Telemetry.h", "engine/platform/DeviceVitals.h", "engine/platform/CrashCapture.h"]},
-    "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "accept-game-localization"}, "api_paths": ["engine/i18n/Translation.h", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/i18n/FontSet.h", "engine/ui/UiLanguage.h"]},
+    "game-localization": {"requires": [], "roadmap": {"system": "ui", "id": "accept-game-localization"}, "api_paths": ["engine/fledge/string_table.fdg", "engine/i18n/ProjectLocalization.h", "engine/i18n/TextDirection.h", "engine/ui/UiLanguage.h"]},
     "compute-profiler": {"requires": ["compute-gpu-twins"], "roadmap": {"system": "ecs", "id": "compute-profiler"}, "api_paths": ["engine/compute/ComputeTwinCatalog.h"]},
     "pack-bcrypt-link": {"requires": [], "roadmap": {"system": "build", "id": "accept-pack-bcrypt-link"}, "api_paths": []},
     "liqua-heatpass-unused-pi": {"requires": [], "roadmap": {"system": "physics", "id": "accept-liqua-heatpass-unused-pi"}, "api_paths": []},
@@ -170,8 +170,7 @@
         "engine/render/SunShadowProjection.h",
         "engine/render/SunShadowReceiverFeedback.h",
         "engine/render/SunShadowCasterPages.h",
-        "engine/render/SunShadowSampling.h",
-        "engine/render/SunShadowSamplingShaders.h"
+        "engine/render/SunShadowSampling.h"
       ]
     },
     "msvc-interest-iterator": {
@@ -189,36 +188,29 @@
         "id": "accept-spatium-adaptive-queries"
       },
       "api_paths": [
-        "engine/spatial/AdaptiveSpatial.h",
         "engine/spatial/GpuQueryTypes.h",
         "engine/spatial/GpuQuery.h",
-        "engine/spatial/HierarchicalSpatial.h",
         "engine/spatial/GpuGridTypes.h",
         "engine/spatial/GpuGridQuery.h",
-        "engine/spatial/Bvh.h",
         "engine/spatial/GpuWideBvhTypes.h",
         "engine/spatial/GpuWideBvhQuery.h",
         "engine/spatial/GpuQuantizedBvhTypes.h",
         "engine/spatial/SpatialSimd.h",
         "engine/spatial/GpuMortonBvhTypes.h",
         "engine/spatial/GpuMortonBvhBuild.h",
-        "engine/spatial/MortonKeyMergeShader.h",
+        "engine/compute/shaders/morton.fdg",
         "engine/spatial/GpuMortonMaintenanceTypes.h",
         "engine/spatial/GpuMortonMaintenance.h",
-        "engine/spatial/TemporalVisibilityTypes.h",
-        "engine/spatial/GpuTemporalVisibility.h",
         "engine/spatial/SpatialPerformanceRouter.h",
-        "engine/spatial/Spatial.h",
+        "engine/spatial/BoxIndex.h",
         "engine/spatial/SpatialTree.h",
         "engine/spatial/SpatialPredicates.h",
         "engine/spatial/DenseBuckets.h",
         "engine/spatial/IntegerCellRange.h",
         "engine/spatial/BoundedRanking.h",
         "engine/spatial/BudgetedPointBuckets.h",
-        "engine/spatial/BudgetedPointBvh.h",
         "engine/spatial/OrderedCellMap.h",
-        "engine/spatial/HomogeneousClip.h",
-        "engine/spatial/HomogeneousClipShader.h",
+        "engine/compute/shaders/clip_box.fdg",
         "engine/spatial/GpuCandidateMaskTypes.h",
         "engine/spatial/GpuCandidateMask.h",
         "engine/render/StrataSpatialPrefilter.h",
@@ -241,7 +233,6 @@
         "engine/render/StrataMetalIcbArguments.h",
         "engine/render/StrataMetalIcbInstanceRows.h",
         "engine/render/StrataMetalIcbProbe.h",
-        "engine/spatial/FloatCellRange.h",
         "engine/gfx/GpuPresentationWorkBudget.h",
         "engine/render/StrataMetalFrameCost.h",
         "engine/render/StrataMetalIcbRoster.h"
@@ -378,7 +369,7 @@
         "id": "accept-vfx-editor-gpu-twin-markup"
       },
       "api_paths": [
-        "engine/fx/SpectraFxComputeShaders.h",
+        "engine/compute/shaders/particles.fdg",
         "engine/fx/SpectraFxGpuEvolution.h",
         "engine/fx/SpectraFxEntityEffects.h",
         "engine/livepatch/EntityEffectsPatch.h"
@@ -630,7 +621,7 @@
         "id": "volume"
       },
       "api_paths": [
-        "engine/pack/Volume.h"
+        "engine/fledge/volumes.fdg"
       ]
     },
     "checkpoint": {
@@ -730,7 +721,7 @@
         "id": "time-series"
       },
       "api_paths": [
-        "engine/core/TimeSeries.h"
+        "engine/fledge/recordings.fdg"
       ]
     },
     "content-pack-skip-wgslpack": {
@@ -750,7 +741,7 @@
         "id": "coordinate-frames"
       },
       "api_paths": [
-        "engine/core/CoordinateFrames.h"
+        "engine/fledge/frames.fdg"
       ]
     },
     "physical-units": {
@@ -760,7 +751,7 @@
         "id": "physical-units"
       },
       "api_paths": [
-        "engine/core/PhysicalUnits.h"
+        "engine/fledge/units.fdg"
       ]
     },
     "strata-metal-mesh": {
@@ -1292,7 +1283,7 @@
         "engine/render/GeometryClipmapHeightRhi.h",
         "engine/world/TerraWeaveClipmapHeightSource.h",
         "engine/render/GeometryClipmapDrawData.h",
-        "engine/render/GeometryClipmapGpuShaders.h",
+        "engine/render/shaders/land.fdg",
         "engine/render/GeometryClipmapGpuRenderer.h",
         "engine/render/GeometryClipmapRenderer3DBridge.h",
         "engine/render/GeometryClipmapCoverage.h",
@@ -1305,21 +1296,16 @@
         "engine/render/TerrainControlMapRhi.h",
         "engine/render/TerrainControlMaterial.h",
         "engine/render/TerrainControlAtlasPool.h",
-        "engine/render/TerrainControlSamplingShaders.h",
+        "engine/render/shaders/land_layers.fdg",
         "engine/render/TerrainControlPbrBinding.h",
-        "engine/render/GeometryClipmapPbrShaders.h",
         "engine/render/TerrainControlVirtualBinding.h",
-        "engine/render/GeometryClipmapVirtualShaders.h",
         "engine/render/TerrainControlVirtualFeedback.h",
         "engine/render/TerrainControlFarPages.h",
         "engine/render/TerrainControlFarPool.h",
-        "engine/render/GeometryClipmapFarControlShaders.h",
         "engine/render/TerrainControlDisplacement.h",
         "engine/render/GeometryClipmapSurfaceSource.h",
         "engine/render/TerrainControlMacroProfiles.h",
         "engine/render/TerrainControlMacroSampling.h",
-        "engine/render/GeometryClipmapMacroShaders.h",
-        "engine/render/GeometryClipmapMacroReplayShaders.h",
         "engine/render/GeometryClipmapMacroReplay.h"
       ]
     },
@@ -1340,9 +1326,9 @@
         "engine/render/MacroGpuScreen.h",
         "engine/render/MacroAppearance.h",
         "engine/render/MacroAppearanceShared.h",
-        "engine/render/MacroAppearanceShaders.h",
+        "engine/render/shaders/macro_look.fdg",
         "engine/render/MacroAnalytic.h",
-        "engine/render/MacroAnalyticShaders.h"
+        "engine/render/shaders/macro_grains.fdg"
       ]
     },
     "render-subsurface": {
@@ -1460,7 +1446,7 @@
       "api_paths": [
         "engine/render/RtReflections.h",
         "engine/render/RtReflectionShaders.h",
-        "engine/render/RtReflectionComposite.h",
+        "engine/render/shaders/prisma_rays.fdg",
         "engine/render/PrismaData.h",
         "engine/render/Renderer3D.h"
       ]
@@ -1761,7 +1747,7 @@
     "modeling-joints": {
       "requires": ["modeling-library"],
       "roadmap": {"system": "studio", "id": "accept-modeling-joints"},
-      "api_paths": ["libraries/include/nemilib/modeling/Joints.h", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", "engine/physics/JointJson.h"]
+      "api_paths": ["libraries/include/nemilib/modeling/Joints.h", "libraries/include/nemilib/modeling/JointSweep.h", "libraries/include/nemilib/modeling/GpuJointSweep.h", "engine/physics/SceneFile.h"]
     },
     "modeling-fur": {
       "requires": ["modeling-library"],
@@ -1897,7 +1883,7 @@
         "id": "windows-msvc-portability"
       },
       "api_paths": [
-        "engine/fx/SpectraGpuShaders.h",
+        "engine/render/shaders/particle_records.fdg",
         "engine/nav/MapGrid.h",
         "engine/mechanics/MobBehaviour.h",
         "apps/editor/core/ProjectDocumentJournal.h"
@@ -2020,7 +2006,7 @@
       },
       "api_paths": [
         "engine/core/FixedQuaternion.h",
-        "libraries/include/nemilib/algorithms/NoiseBatch.h"
+        "engine/fledge/Noise.h"
       ]
     },
     "studio-model-folder-history": {
@@ -2071,7 +2057,7 @@
         "id": "accept-world-processes-planet-authoring"
       },
       "api_paths": [
-        "apps/studio-native/StudioWorldProcessesEditing.h",
+        "apps/studio-native/StudioSceneMarks.h",
         "libraries/include/nemilib/world/WorldProcessesNativeModule.h"
       ]
     },
@@ -2453,7 +2439,7 @@
       },
       "api_paths": [
         "engine/xr/WebXrProtocol.h",
-        "engine/platform/web/webxr.js"
+        "engine/platform/web/fledge/web/xr.fdg"
       ]
     },
     "xr-webxr-host": {
@@ -2731,7 +2717,7 @@
       "api_paths": [
         "libraries/include/nemilib/mechanics/anatomy/Anatomy.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyEcs.h",
-        "engine/geometry/fracture/MeshFracture.h"
+        "engine/fledge/Breaking.h"
       ]
     },
     "msvc-pcg32-c4146": {
@@ -3380,6 +3366,13 @@
     "msvc-ninja-ccache": {"requires": [], "roadmap": {"system": "build", "id": "msvc-ninja-ccache"}, "api_paths": []},
     "gpu-choice": {"requires": [], "roadmap": {"system": "build", "id": "gpu-choice"}, "api_paths": ["engine/gfx/GpuPreference.h"]},
     "android-32bit": {"requires": [], "roadmap": {"system": "build", "id": "android-32bit"}, "api_paths": []},
+    "fledge-world": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/Trees.h", "engine/world/TerraWeaveArborGrowth.h"]},
+    "fledge-view": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/ui/UiPatch.h", "engine/fledge/MapPicture.h", "engine/fledge/fx_shapes.fdg"]},
+    "fledge-sim": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/world/heat/HeatField.h", "engine/world/ground/SoftGround.h", "engine/world/ground/SoftBody.h"]},
+    "fledge-engine": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/MeshReduce.h", "engine/fledge/MeshUnwrap.h", "engine/fledge/Font.h", "engine/fledge/Solids.h", "engine/fledge/NavGround.h", "engine/fledge/Bevel.h", "engine/fledge/MeshEdit.h", "engine/fledge/Curves.h", "engine/fledge/Outlines.h", "engine/fledge/Contours.h", "engine/fledge/Generators.h", "engine/fledge/Silhouettes.h", "engine/fledge/NavPath.h", "engine/fledge/NavRooms.h", "engine/fledge/Shapes.h", "engine/fledge/Geodesic.h"]},
+    "fledge-clients": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/fledge/scripts/Host.h"]},
+    "fledge-gfx": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/gfx/vulkan/VkGlslText.h"]},
+    "fledge-media": {"requires": [], "roadmap": {"system": "build", "id": "fledge-engine"}, "api_paths": ["engine/audio/gen/NoteRender.h", "engine/voice/VoiceDsp.h"]},
     "ground-tread": {"requires": [], "roadmap": {"system": "terraweave", "id": "accept-ground-tread"}, "api_paths": ["engine/render/GroundTread.h"]}
   },
   "claims": []

@@ -1,0 +1,98 @@
+use game/headless_twins as twins
+use game/match_run as run
+use game/match_setup as setup
+use game/twin_hook
+use game_data as data
+use headless_options as cli
+
+const MAP = @"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}"
+const RULES = @"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+fn _read(path,source:str) -> str! {
+	if path=="p/game.json" { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if path=="p/rules.json" { return RULES }
+	if path=="p/a.json" { return MAP }
+	if path=="income.lua" { return source }
+	fail("unexpected "+path)
+}
+
+fn _match() -> run.Run! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=37
+	return setup.begin(w)?.run
+}
+
+test "twin admission preserves the compiled fallback for nonempty files with nil or absent hooks" {
+	let base=_match()?
+	let other=_match()?
+	for source in ["tick=nil","-- comment","tick,command=nil,nil","local function damage() return 1 end","local n=math.abs(-5)"] {
+		assert run.apply_data(other,"lua:income",data.bytes_of(source))==run.EditResult.Ok
+		assert run.data_state(other,"lua:income")==source
+		if let h=twin_hook.status(other.g,"income") {
+			assert len(h.bodies)==0&&h.errors==0
+		} else { assert false }
+		assert run.step(base)&&run.step(other)
+		assert run.state_checksum(base)==run.state_checksum(other)
+	}
+	let restored=_match()?
+	assert run.read(restored,run.write(other))==""
+	assert run.step(restored)&&run.step(base)
+	assert run.state_checksum(base)==run.state_checksum(restored)
+	assert run.check_data(other,"lua:income","")=="payload size"
+}
+
+test "twin admission runs initializers before ordered retired and current hook checks" {
+	let r=_match()?
+	let previous="function tick(s) s.v.hit=1 end"
+	assert run.apply_data(r,"lua:income",data.bytes_of(previous))==run.EditResult.Ok
+	let cases=[
+		["first -- trailing comment\r\n\n","income.twin.lua:3: syntax error near <eof>"],
+		["local a=2\nlate","income.twin.lua:2: syntax error near <eof>"],
+		["function tick(s) end\nxx","income.twin.lua:2: syntax error near <eof>"],
+		["first second","income.twin.lua:1: syntax error near 'second'"],
+		["first;","income.twin.lua:1: syntax error near ';'"],
+		["first, b\n\n","income.twin.lua:3: '=' expected near <eof>"],
+		["tick=false","tick: must be a function"],
+		["command=42","command: must be a function"],
+		["script_command=0 command='x' tick=nil","command: must be a function"],
+		["filter_command=false tick=1","tick: must be a function"],
+		["function filter_command(s,c) end","filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it"],
+		["function damage(s) end function unit_speed(s) end","unit_speed: this hook is gone since 5.0: write SpeedModifier"],
+		["local n=1//0 tick=nil","top level: income.twin.lua:1: attempt to divide by zero"],
+		["local x=game.tick()","top level: income.twin.lua:1: attempt to index a nil value (global 'game')"],
+		["local n=tonumber('1.5') function damage() end","top level: income.twin.lua:1: tonumber('1.5') is a float: use fx('1.5')"],
+		["local x=math.floor(false)","top level: income.twin.lua:1: math.floor: integer expected"],
+		["tick=nil,\n 1//0","top level: income.twin.lua:2: attempt to divide by zero"]
+	]
+	for row in cases {
+		let why=run.check_data(r,"lua:income",row[0])
+		if why!="lua:income: "+row[1] { fail(row[0]+" got "+why) }
+		assert run.apply_data(r,"lua:income",data.bytes_of(row[0]))==run.EditResult.Refused
+		assert run.data_state(r,"lua:income")==previous
+	}
+	assert run.step(r)&&r.g.core.native.entries[0].fields["hit"]==1
+}
+
+test "twin admission parity emits native-compatible refusal strings and fallback checksums" {
+	let a=cli.parse(["--lua-twin-parity","--require-twins","--seed","37","--twin-ticks","2"],"p")?
+	for source in ["-- comment","tick=nil","tick=false"] {
+		let reply=twins.compare_sources(a,path=>_read(path,source)?,{"income":"income.lua"})?
+		let report=data.parse(reply.out[len("LUA TWIN PARITY ")..])?
+		assert data.member(report,"firstDivergence").text=="-1"
+		if source=="tick=false" {
+			assert reply.code==1&&data.member(report,"refused").items[0].text=="income: lua:income: tick: must be a function"
+		} else {
+			if reply.code!=0 { fail(reply.out) }
+			assert data.member(report,"ticks").text=="2"&&data.member(report,"twinned").items[0].text=="income"
+		}
+	}
+}
+
+test "twin admission distinguishes statement separators from incomplete assignment and preserves line numbers" {
+	let r=_match()?
+	let source=";local a=2;function tick(s);s.v.hit=a;;return;end;"
+	assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Ok
+	assert run.step(r)&&r.g.core.native.entries[0].fields["hit"]==2
+	assert run.check_data(r,"lua:income",source+"\nlate;")=="lua:income: income.twin.lua:2: syntax error near ';'"
+	assert run.check_data(r,"lua:income","function tick(s) return; s.v.x=1 end")!=""
+}

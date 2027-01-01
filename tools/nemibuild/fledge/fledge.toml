@@ -1,0 +1,4 @@
+[package]
+name = "nemi_build_fdg"
+version = "6.0.0"
+capabilities = "read, write, process, env, time"

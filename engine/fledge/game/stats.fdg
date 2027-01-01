@@ -1,0 +1,235 @@
+use game/components
+use game/game
+use game/game_data
+use game/num
+use game/pairs
+use game/pools
+
+struct TypeMods {
+	add: [num.Num]
+	mul: [num.Num]
+}
+
+struct StatSources {
+	script_base: bool
+	mods: TypeMods?
+	player_statuses: [components.StatusInst]?
+}
+
+struct Winner {
+	group: int
+	add: num.Num
+	mul: num.Num
+	strength: num.Num
+}
+
+fn new_stat_sources() -> StatSources {
+	return StatSources {
+		script_base: false,
+		mods: none,
+		player_statuses: none
+	}
+}
+
+fn clone_winner(x: Winner) -> Winner = Winner { group: x.group, add: x.add, mul: x.mul, strength: x.strength }
+
+fn become_winner(x, from: Winner) {
+	x.group = from.group
+	x.add = from.add
+	x.mul = from.mul
+	x.strength = from.strength
+}
+
+fn _grouped(g: game.Game, base: num.Num, winners: [Winner], group: int, a: num.Num, m: num.Num) {
+	let strength = num.size((base+a)*m-base)
+	for each_winner in winners {
+		var winner = each_winner
+		if winner.group==group {
+			if strength>winner.strength||strength==winner.strength&&(a>winner.add||a==winner.add&&m>winner.mul) {
+				become_winner(winner, Winner { group: group, add: a, mul: m, strength: strength })
+			}
+			return
+		}
+	}
+	push(winners, Winner { group: group, add: a, mul: m, strength: strength })
+}
+
+// extra(add, mul): the game's own modifiers (applied in its order); finish(v): final hooks on the result (perks).
+fn effective_stat(g: game.Game, rules: game_data.Rules, e: pools.Entity, s: game_data.Stat, src: StatSources, extra: fn([num.Num], [num.Num]), finish: fn([num.Num])) -> num.Num {
+	let k_one = num.of(1)
+	let u = pools.row(g.unit, e)
+	let t = rules.types[g.unit.data[u].type_]
+	var base = base_stat(t, s)
+	if src.script_base {
+		let ss = pools.find(g.script_stats, e)
+		if ss!=none {
+			for x in pairs.the(ss).list {
+				if x.stat==game_data.ordinal_stat(s) {
+					base = x.base
+				}
+			}
+		}
+	}
+	let add: [num.Num] = [num.zero()]
+	let mul: [num.Num] = [k_one]
+	var lerp = num.zero()
+	if src.mods!=none {
+		add[0] += pairs.the(src.mods).add[game_data.ordinal_stat(s)]
+		mul[0] = mul[0]*pairs.the(src.mods).mul[game_data.ordinal_stat(s)]
+	}
+	let h = pools.find(g.hero, e)
+	if h!=none {
+		for pl in t.per_level {
+			if pl.stat==s {
+				add[0] += num.times(pl.add, pairs.the(h).level-1)
+			}
+		}
+	}
+	// Group candidates are compared against the same authored/script base,
+	// before other modifiers. Equal-strength ties use add then mul, independent of arrival order.
+	let winners: [Winner] = []
+	let b = pools.find(g.buffs, e)
+	if b!=none {
+		for bf in pairs.the(b).list {
+			if bf.stat==s&&bf.until>g.tick {
+				if bf.stacking_group!=0 {
+					_grouped(g, base, winners, bf.stacking_group, bf.add, bf.mul)
+				} else {
+					add[0] += bf.add
+					mul[0] = mul[0]*bf.mul
+				}
+			}
+		}
+	}
+	if rules.advanced_effects {
+		var smul = k_one
+		var floor_ = num.zero()
+		let st = pools.find(g.statuses, e)
+		if st!=none {
+			for in_ in pairs.the(st).list {
+				for m in rules.statuses[in_.def].mods {
+					if m.stat==s&&m.stacking_group==0 {
+						floor_ = num.most(floor_, m.floor_)
+					}
+				}
+			}
+		}
+		let st2 = pools.find(g.statuses, e)
+		if st2!=none {
+			for in_ in pairs.the(st2).list {
+				for m in rules.statuses[in_.def].mods {
+					if m.stat==s {
+						if m.stacking_group!=0 {
+							if in_.until>g.tick&&in_.stacks!=0 {
+								_grouped(g, base, winners, m.stacking_group, m.add, m.mul)
+							}
+						} else {
+							add[0] += num.times(m.add, in_.stacks)
+							lerp += num.times(m.lerp, in_.stacks)
+							for k in 0..in_.stacks {
+								if floor_>num.zero() {
+									smul = smul*m.mul
+								} else {
+									mul[0] = mul[0]*m.mul
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		if floor_>num.zero() {
+			mul[0] = mul[0]*num.most(smul, floor_)
+		}
+		if src.player_statuses!=none {
+			for in_ in pairs.the(src.player_statuses) {
+				for m in rules.statuses[in_.def].mods {
+					if m.stat==s {
+						if m.stacking_group!=0 {
+							if in_.until>g.tick&&in_.stacks!=0 {
+								_grouped(g, base, winners, m.stacking_group, m.add, m.mul)
+							}
+						} else {
+							add[0] += num.times(m.add, in_.stacks)
+							for k in 0..in_.stacks {
+								mul[0] = mul[0]*m.mul
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	// Apply winners in stable group-ID order (fixed-point multiplication rounds).
+	for group in 1..len(rules.modifier_groups)+1 {
+		for winner in winners {
+			if winner.group==group {
+				add[0] += winner.add
+				mul[0] = mul[0]*winner.mul
+				break
+			}
+		}
+	}
+	extra(add, mul)
+	// Damage/Range/GatherRate/AttackSpeed "add" are fractional bonuses on top of 1 / absolute range
+	let v: [num.Num] = [(base+add[0])*mul[0]]
+	finish(v)
+	if lerp>num.zero() {
+		v[0] = v[0]+(k_one-v[0])*num.least(k_one, lerp)
+	}
+	// statuses that pull the stat toward 1
+	if s==game_data.Stat.Speed&&t.speed>num.zero() {
+		if rules.has_min_unit_speed {
+			v[0] = num.most(v[0], rules.min_unit_speed)
+		}
+		if rules.has_max_unit_speed {
+			v[0] = num.least(v[0], rules.max_unit_speed)
+		}
+	}
+	return v[0]
+}
+
+// Base value of stat s of unit type t (before any modifier).
+fn base_stat(t: game_data.UnitType, s: game_data.Stat) -> num.Num {
+	let one = num.of(1)
+	if s==game_data.Stat.MaxHp {
+		return t.max_hp
+	} else if s==game_data.Stat.Armor {
+		return t.armor
+	} else if s==game_data.Stat.Damage {
+		return one
+	} else if s==game_data.Stat.Range {
+		// multiplier on weapon damage
+		return num.zero()
+	} else if s==game_data.Stat.Speed {
+		// bonus added to weapon range
+		return t.speed
+	} else if s==game_data.Stat.Sight {
+		return t.sight
+	} else if s==game_data.Stat.GatherRate {
+		return one
+	} else if s==game_data.Stat.AttackSpeed {
+		return one
+	} else if s==game_data.Stat.ProductionSpeed {
+		return one
+	} else if s==game_data.Stat.EnergyRegen||s==game_data.Stat.Defense||s==game_data.Stat.CooldownRate||s==game_data.Stat.UpgradeCost||s==game_data.Stat.DamageTaken||s==game_data.Stat.Scale {
+		return one
+	} else if s==game_data.Stat.GarrisonCap {
+		return num.of(t.garrison_max)
+	} else if s==game_data.Stat.Lifesteal {
+		return num.zero()
+	} else if s==game_data.Stat.Armor2 {
+		return t.armor2
+	} else {
+		return num.zero()
+	}
+}
+
+fn new_type_mods() -> TypeMods {
+	return TypeMods {
+		add: array(18, num.zero()),
+		mul: array(18, num.zero())
+	}
+}
+
+fn clone_type_mods(x: TypeMods) -> TypeMods = TypeMods { add: x.add[..], mul: x.mul[..] }

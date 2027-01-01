@@ -1,0 +1,292 @@
+// The text side of localization: language tags, plural forms, {placeholders}, pseudo-localization, keys in UI markup.
+// engine/i18n/Localization.h says what each is for.
+
+// Plural categories of CLDR, in the order of nemi::i18n::Plural.
+const ZERO = 0
+const ONE = 1
+const TWO = 2
+const FEW = 3
+const MANY = 4
+const OTHER = 5
+const CATEGORIES = 6
+
+const _ACCENTS = "áƀçðéƒĝĥíĵķĺɱñóþǫŕšţúṽŵẋýžÅƁÇÐÉƑĜĤÍĴĶĹṀÑÓÞǪŔŠŢÛṼŴẊÝŽ"
+
+fn _in(c, first, last: int) -> bool {
+	return c>=first&&c<=last
+}
+
+fn _find(s: str, c, from: int) -> int {
+	for i in from..len(s) {
+		if s[i]==c { return i }
+	}
+	return -1
+}
+
+// "ru_RU.UTF-8" and "RU-ru" are "ru-RU"; "C" and "POSIX" are no language.
+fn tag_of(given: str) -> str {
+	var end = 0
+	while end<len(given)&&given[end]!='.'&&given[end]!='@' { end++ }
+	let tag = given[0..end]
+	if tag=="C"||tag=="POSIX" { return "" }
+	let out: [str] = []
+	for part in split(replace(tag, "_", "-"), "-") {
+		if len(part)==0 { continue }
+		let low = lower(part)
+		if len(out)>0&&len(part)==2 {
+			push(out, upper(part)) // region
+		} else if len(out)>0&&len(part)==4 {
+			push(out, upper(low[0..1])+low[1..4]) // script
+		} else {
+			push(out, low)
+		}
+	}
+	return join(out, "-")
+}
+
+fn base_of(tag: str) -> str {
+	return split(tag_of(tag), "-")[0]
+}
+
+fn _slavic(ones, hundreds, rest: int) -> int {
+	if ones==1&&hundreds!=11 { return ONE }
+	return _in(ones, 2, 4)&&!_in(hundreds, 12, 14) ? FEW : rest
+}
+
+// The category of a whole number: the rules of CLDR. A language that is not here has the rule of English.
+fn plural(tag: str, n: long) -> int = plural_in(base_of(tag), tag, n)
+
+// The same when base_of(tag) is known.
+fn plural_in(base, tag: str, n: long) -> int {
+	let a = n<0 ? -n : n
+	let ones = int(a%10)
+	let hundreds = int(a%100)
+	return match base {
+		"ja"|"zh"|"ko"|"vi"|"th"|"id"|"ms"|"lo"|"my"|"km"|"yue" => OTHER
+		"ru"|"uk"|"be" => _slavic(ones, hundreds, MANY)
+		"pl" => a==1 ? ONE : _in(ones, 2, 4)&&!_in(hundreds, 12, 14) ? FEW : MANY
+		"cs"|"sk" => a==1 ? ONE : a>=2&&a<=4 ? FEW : OTHER
+		"hr"|"sr"|"bs"|"sh" => _slavic(ones, hundreds, OTHER)
+		"lt" => ones==0||_in(hundreds, 11, 19) ? OTHER : ones==1 ? ONE : FEW
+		"lv" => ones==0||_in(hundreds, 11, 19) ? ZERO : ones==1 ? ONE : OTHER
+		"ro" => a==1 ? ONE : a==0||_in(hundreds, 2, 19) ? FEW : OTHER
+		"sl" => hundreds==1 ? ONE : hundreds==2 ? TWO : _in(hundreds, 3, 4) ? FEW : OTHER
+		"ar" => a==0 ? ZERO : a==1 ? ONE : a==2 ? TWO : _in(hundreds, 3, 10) ? FEW : hundreds>=11 ? MANY : OTHER
+		"he"|"iw" => a==1 ? ONE : a==2 ? TWO : OTHER
+		"ga" => a==1 ? ONE : a==2 ? TWO : a>=3&&a<=6 ? FEW : a>=7&&a<=10 ? MANY : OTHER
+		"fr"|"hi"|"bn"|"fa"|"am"|"zu"|"hy"|"kab" => a<=1 ? ONE : OTHER
+		"pt" => (tag=="pt-PT" ? a==1 : a<=1) ? ONE : OTHER // European Portuguese is like English
+		_ => a==1 ? ONE : OTHER
+	}
+}
+
+// Which categories a translation has to give, a bit for each. The numbers below 200 have all of them.
+fn plurals_needed(tag: str) -> int {
+	var bits = 1<<OTHER
+	for n in 0..200 { bits |= 1<<plural(tag, n) }
+	return bits
+}
+
+fn _doubled(s: str, i: int) -> bool {
+	return (s[i]=='{'||s[i]=='}')&&i+1<len(s)&&s[i+1]==s[i]
+}
+
+// Puts values where their names stand in braces. Two braces are one; a name that is not known stays as it is.
+fn fill(pattern: str, names, values: [str]) -> str {
+	let parts: [str] = []
+	var start = 0
+	var i = 0
+	while i<len(pattern) {
+		if _doubled(pattern, i) {
+			push(parts, pattern[start..i+1])
+			i += 2
+			start = i
+			continue
+		}
+		let end = pattern[i]=='{' ? _find(pattern, '}', i+1) : -1
+		let at = end<0 ? -1 : find(names, pattern[i+1..end])
+		if at<0 {
+			i++
+			continue
+		}
+		push(parts, pattern[start..i])
+		push(parts, values[at])
+		i = end+1
+		start = i
+	}
+	push(parts, pattern[start..])
+	return join(parts, "")
+}
+
+// The names in a pattern, sorted, each once.
+fn placeholders(pattern: str) -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(pattern) {
+		if _doubled(pattern, i) {
+			i += 2
+			continue
+		}
+		if pattern[i]=='{' {
+			let end = _find(pattern, '}', i+1)
+			if end<0 { break }
+			push(out, pattern[i+1..end])
+			i = end
+		}
+		i++
+	}
+	sort(out)
+	return unique(out)
+}
+
+fn balanced(pattern: str) -> bool {
+	var open = false
+	var i = 0
+	while i<len(pattern) {
+		let c = pattern[i]
+		if !open&&_doubled(pattern, i) {
+			i += 2
+			continue
+		}
+		if c=='{'||c=='}' {
+			if open==(c=='{') { return false }
+			open = !open
+		}
+		i++
+	}
+	return !open
+}
+
+// What a reader sees: without the placeholders.
+fn visible(pattern: str) -> str {
+	let parts: [str] = []
+	var start = 0
+	var i = 0
+	while i<len(pattern) {
+		if _doubled(pattern, i) {
+			push(parts, pattern[start..i+1])
+			i += 2
+			start = i
+			continue
+		}
+		let end = pattern[i]=='{' ? _find(pattern, '}', i+1) : -1
+		if end>=0 {
+			push(parts, pattern[start..i])
+			i = end
+			start = end+1
+		}
+		i++
+	}
+	push(parts, pattern[start..])
+	return join(parts, "")
+}
+
+// The accented letters of _ACCENTS, one text for each.
+fn _accents() -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(_ACCENTS) {
+		let size = _ACCENTS[i]<0xE0 ? 2 : 3
+		push(out, _ACCENTS[i..i+size])
+		i += size
+	}
+	return out
+}
+
+// Accents on Latin letters, about 35 % longer, in brackets: shows text that is not translated and boxes that are too small.
+fn pseudo(s: str) -> str {
+	let accents = _accents()
+	let parts = ["["]
+	var letters = 0
+	var i = 0
+	while i<len(s) {
+		let c = s[i]
+		let end = c=='{' ? _find(s, '}', i) : -1
+		if end>=0 {
+			push(parts, s[i..end+1])
+			i = end+1
+			continue
+		}
+		if _in(c, 'a', 'z') {
+			push(parts, accents[c-'a'])
+			letters++
+		} else if _in(c, 'A', 'Z') {
+			push(parts, accents[26+c-'A'])
+			letters++
+		} else {
+			push(parts, chr(c))
+			if c>=0xC0 { letters++ }
+		}
+		i++
+	}
+	for k in 0..int((long(letters)*35+99)/100) { push(parts, k%2==1 ? "·" : "–") }
+	push(parts, "]")
+	return join(parts, "")
+}
+
+fn _is_word(c: int) -> bool {
+	return _in(c, 'a', 'z')||_in(c, 'A', 'Z')||_in(c, '0', '9')||c=='_'
+}
+
+fn _after_spaces(s: str, from: int) -> int {
+	var i = from
+	while i<len(s)&&s[i]==' ' { i++ }
+	return i
+}
+
+// The keys of UI markup, as in {{ 'menu.map' | tr(lang) }}, in their order. Not those in comments.
+fn markup_keys(m: str) -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(m) {
+		if m[i]=='<'&&i+4<=len(m)&&m[i..i+4]=="<!--" {
+			let rest = find(m[i..], "-->")
+			if rest<0 { break }
+			i += rest+3
+			continue
+		}
+		if m[i]=='\''||m[i]=='"' {
+			let end = _find(m, m[i], i+1) // the quote that ends the last attribute has none after it
+			var j = end<0 ? len(m) : _after_spaces(m, end+1)
+			if j+1<len(m)&&m[j]=='|' {
+				j = _after_spaces(m, j+1)
+				if j+2<=len(m)&&m[j..j+2]=="tr"&&(j+2==len(m)||!_is_word(m[j+2])) {
+					push(out, m[i+1..end])
+					i = end
+				}
+			}
+			// another quote may begin an attribute with keys inside: go on right after it
+		}
+		i++
+	}
+	return out
+}
+
+test "tags" {
+	assert tag_of("ru_RU.UTF-8")=="ru-RU"
+	assert tag_of("zh_Hant_TW")=="zh-Hant-TW"
+	assert tag_of("POSIX")==""
+	assert base_of("pt-BR")=="pt"
+}
+
+test "plural forms" {
+	assert plural("ru", 21)==ONE
+	assert plural("ru", 12)==MANY
+	assert plural("pl", 21)==MANY
+	assert plural("pt", 0)==ONE
+	assert plural("pt-PT", 0)==OTHER
+	assert plurals_needed("ja")==1<<OTHER
+	assert plurals_needed("en")==1<<ONE|1<<OTHER
+}
+
+test "placeholders" {
+	assert fill("{{a}} {b} {c} {", ["b"], ["2"])=="{a} 2 {c} {"
+	assert join(placeholders("{b} {a} {b} {{c}}"), ",")=="a,b"
+	assert balanced("{a} {{")&&!balanced("{a")&&!balanced("a}")
+	assert visible("a {b} {{c}}")=="a  {c}"
+}
+
+test "pseudo-localization and markup" {
+	assert pseudo("Hi {n}")=="[Ĥí {n}–]"
+	assert join(markup_keys("<!-- 'x' | tr --><p a=\"{{ 'k.a' | tr(l) }}\">{{'k.b'|tr}} 'no' | trim</p>"), ",")=="k.a,k.b"
+}

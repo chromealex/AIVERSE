@@ -15,6 +15,7 @@ import BuildMarkup from './BuildMarkup';
 import './BuildPanel.css';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
+const packLevel = (level?: number | null) => level == null ? level : Math.min(level, 9); // older projects hold up to 22
 const INSTALL_MISSING_KEY = 'aiverse.studio.build.installMissing';
 const MAX_LOG = 400_000; // characters kept in the panel (the full log is in the log file)
 
@@ -53,9 +54,9 @@ function PackageInventory({files,rules,scopeLabel,disabled,saveLevel,setExcluded
       <tbody>{filtered.slice(current*pageSize,(current+1)*pageSize).map(file=><tr key={file.path}><td>{file.path}</td>
         <td>{formatBytes(file.rawBytes)}</td><td>{formatBytes(file.storedBytes)}</td><td>{file.codec}</td><td>
           <StudioSelect aria-label={'Compression for '+file.path} disabled={disabled || /[*?]/.test(file.path)}
-            value={byPath.get(file.path)?.rule.level ?? ''} onChange={e=>saveLevel(file.path,byPath.get(file.path)?.original ?? '',e.target.value==='' ? null : Number(e.target.value))}>
+            value={packLevel(byPath.get(file.path)?.rule.level) ?? ''} onChange={e=>saveLevel(file.path,byPath.get(file.path)?.original ?? '',e.target.value==='' ? null : Number(e.target.value))}>
             <option value="">Default</option><option value={0}>Store</option>
-            {Array.from({length:22},(_,i)=><option key={i} value={i+1}>zstd {i+1}</option>)}
+            {Array.from({length:9},(_,i)=><option key={i} value={i+1}>zstd {i+1}</option>)}
           </StudioSelect></td><td>
           {/\.(png|jpe?g|tga|bmp)$/i.test(file.path) && !file.path.startsWith('_atlas/') &&
             <TextureSizeSelect path={file.path} rule={byPath.get(file.path)?.rule} disabled={disabled || /[*?]/.test(file.path)}
@@ -272,8 +273,8 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
   const atlasDisabled = state.running || savingAtlas || info?.project !== projectPath;
   const setExcluded = (path:string,original:string,exclude:boolean) =>
     void saveAtlas(()=>invoke('studio.buildFileExclusion',{project:projectPath,target,scope:ruleScope,path,original,exclude}));
-  const compression = compressionDraft ?? info?.compression ?? 0;
-  const compressionLabel = compression ? String(compression) : 'Auto (' + (config === 'Debug' ? 3 : 19) + ')';
+  const compression = compressionDraft ?? packLevel(info?.compression) ?? 0;
+  const compressionLabel = compression ? String(compression) : 'Auto (' + (config === 'Debug' ? 3 : 9) + ')';
   const atlas = estimate?.atlas;
   const pages = info?.atlasPages;
   const inheritedPage = typeof pages === 'number' ? pages : pages?.default ?? (['web','android'].includes(target) ? 2048 : 4096);
@@ -298,11 +299,11 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
         </StudioSelect>
       </StudioField>
       <StudioField label={'Pack compression · ' + compressionLabel} htmlFor="build-compression">
-        <input id="build-compression" type="range" min={0} max={22} step={1} value={compression}
+        <input id="build-compression" type="range" min={0} max={9} step={1} value={compression}
           aria-valuetext={compressionLabel} disabled={atlasDisabled}
           onChange={e => setCompressionDraft(Number(e.currentTarget.value))}/>
       </StudioField>
-      {compressionDraft != null && compression !== (info?.compression ?? 0) &&
+      {compressionDraft != null && compression !== packLevel(info?.compression ?? 0) &&
         <StudioButton disabled={atlasDisabled} onClick={() => void saveAtlas(() =>
           invoke('studio.buildCompression',{project:projectPath,original:info?.compression ?? 0,level:compression}))}>
           Apply compression
@@ -467,7 +468,7 @@ export default function BuildPanel({ snapshot, commitSnapshot }: {
           </StudioField>
           {rules.length ? <table aria-label="Configured file rules"><thead><tr><th>Path or pattern</th><th>Settings</th><th>Action</th></tr></thead>
             <tbody>{rules.map(({rule,original},index)=><tr key={index}><td>{rule.match}</td><td>{[
-              rule.exclude && 'Excluded',rule.level==null ? '' : rule.level===0 ? 'Store' : 'zstd '+rule.level,
+              rule.exclude && 'Excluded',rule.level==null ? '' : rule.level===0 ? 'Store' : 'zstd '+packLevel(rule.level),
               rule.maxSize && rule.maxSize+' px',rule.scale && (100*rule.scale)+'%',
             ].filter(Boolean).join(' · ')}</td><td>
               {rule.exclude && !/[*?]/.test(rule.match) && <StudioButton disabled={atlasDisabled}

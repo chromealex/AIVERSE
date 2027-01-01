@@ -85,7 +85,7 @@ if (primary >= 0) {
         if (key.empty() || key.size() > 192) throw std::runtime_error("Invalid inspector action");
         const auto edits = inspector.request(controls, entity, targets.size(), key, context);
         std::vector<std::pair<size_t, Json>> pending;
-        if (!edits.empty()) for (auto index : targets) {
+        if (edits.size() > 0) for (auto index : targets) {
             auto next = inspector.edited(entities[index], edits);
             if (next != entities[index].extra) pending.emplace_back(index, std::move(next));
         }

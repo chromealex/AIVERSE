@@ -105,7 +105,7 @@ echo "--- building nemi_renderbench and nemi_terraweave_vegetation"
 NINJA="$(command -v ninja 2>/dev/null || ls /opt/homebrew/bin/ninja /usr/local/bin/ninja 2>/dev/null | head -1)"
 GEN=(); [ -n "$NINJA" ] && [ ! -f "$BUILD/CMakeCache.txt" ] && GEN=(-G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA")
 # NEMI_ENABLE_PHYSICS: Box3D character controller for --walk (optional engine module, off by default).
-# NEMI_BUILD_AUTOLOD: the meshoptimizer worker nemi_lod_simplify for the LOD gallery (hall 5).
+# NEMI_BUILD_AUTOLOD: the worker nemi_lod_simplify for the LOD gallery (hall 5).
 if [ ! -f "$BUILD/CMakeCache.txt" ] || ! grep -q '^NEMI_ENABLE_PHYSICS:BOOL=ON' "$BUILD/CMakeCache.txt" \
    || ! grep -q '^NEMI_BUILD_AUTOLOD:BOOL=ON' "$BUILD/CMakeCache.txt"; then
   cmake -S "$SRC" -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \

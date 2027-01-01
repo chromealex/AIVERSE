@@ -1,0 +1,600 @@
+// The changes that a document asks of a mesh, one after the other (docs/modeling.md, "Modifiers", "Mesh operations", "Sculpting"):
+// rounded edges, copies, thickness, smoothing, noise, fewer triangles, texture places, brushes, and one body out of two.
+// GPU-TWIN: smoothing, noise and brushes in engine/compute/shaders/mesh_points.fdg and sculpt.fdg; the rest is exempt: topology that is
+// built once for an edit.
+use answer
+use bevel
+use curve_asked
+use decimate
+use encoding
+use game_data as data
+use math
+use mesh_brush
+use mesh_edit
+use places
+use rounding
+use shapes
+use solids
+use unwrap
+
+const _MOST_POINTS = 500000
+const _MOST_CORNERS = 1500000
+const _MOST_TOUCHES = 65536
+const _MOST_WORK = 500000000 // points times touches
+
+struct Body {
+	points: [shapes.Full]
+	corners: [int]
+}
+
+fn wide(v: solids.Vec3) -> vec3 = vec3(v.x, v.y, v.z)
+fn _places(b: Body) -> [solids.Vec3] = map(b.points, p => p.at)
+fn _normals(b: Body) -> [solids.Vec3] = map(b.points, p => p.normal)
+
+fn vertex(at, normal: solids.Vec3, u, v: f32) -> shapes.Full {
+	return shapes.Full { at, normal, u, v, tangent: solids.Vec3 { x: 1.0, y: 0.0, z: 0.0 }, hand: 1.0, color: -1, joints: 0, weights: 0 }
+}
+
+fn body_of(s: mesh_edit.Surface) -> Body {
+	return Body { points: map(s.points, p => vertex(p.at, p.normal, p.u, p.v)), corners: s.corners }
+}
+
+fn _set(b: Body, other: Body) {
+	b.points = other.points
+	b.corners = other.corners
+}
+
+fn _shade(b: Body) { shapes.shade(b.points, b.corners) }
+
+// Texture places, colours and the rest are those of the vertex that each one comes from.
+fn _take(b: Body, made: mesh_edit.Edited) {
+	let old = b.points
+	b.points = map(made.points, p => _laid(old, p))
+	b.corners = made.corners
+}
+
+fn _laid(old: [shapes.Full], p: mesh_edit.Laid) -> shapes.Full {
+	var v = p.source<0 ? vertex(p.at, p.normal, 0.0, 0.0) : old[p.source]
+	v.at = p.at
+	v.normal = p.normal
+	return v
+}
+
+fn _keep(b: Body, kept, corners: [int]) {
+	let old = b.points
+	b.points = map(kept, i => old[i])
+	b.corners = corners
+	_shade(b)
+}
+
+// ---- Texts of the parameters ----
+
+fn _low() -> vec3 = vec3(-1e9, -1e9, -1e9)
+fn _high() -> vec3 = vec3(1e9, 1e9, 1e9)
+
+fn _axis(op: data.Node, what: str) -> int! {
+	let axis = data.text_in(op, "axis", "x")
+	match axis {
+		"x" => return 0
+		"y" => return 1
+		"z" => return 2
+		_ => fail(what)
+	}
+}
+
+// ---- Edges and symmetry ----
+
+fn _round(b: Body, op: data.Node, usual: int) -> ! {
+	let amount = answer.small_as(op, "amount", 0.05, "bevelEdges amount")?
+	let segments = answer.small_as(op, "segments", f32(usual), "bevelEdges segments")?
+	let angle = answer.small_as(op, "angle", 30.0, "bevelEdges angle")?
+	if !(amount>0.0&&amount<=100.0) { fail("bevelEdges amount must be in (0,100] metres") }
+	if !(segments>=1.0&&segments<=16.0)||segments!=floor(segments) { fail("bevelEdges segments must be an integer in [1,16]") }
+	if !(angle>=0.0&&angle<180.0) { fail("bevelEdges angle must be in [0,180) degrees") }
+	let low = answer.vector_as(op, "min", _low(), "bevelEdges min")?
+	let high = answer.vector_as(op, "max", _high(), "bevelEdges max")?
+	let turn: f32 = angle*3.14159265358979/180.0
+	let uv: [f32] = []
+	for p in b.points {
+		push(uv, p.u)
+		push(uv, p.v)
+	}
+	let made = bevel.bevel(_places(b), uv, b.corners, bevel.Style {
+		amount: amount, sharp: math.cosf(turn), segments: int(segments), convex: _wanted(op, "convex") ? 1 : 0, concave: _wanted(op, "concave") ? 1 : 0,
+		low: curve_asked.vec(low), high: curve_asked.vec(high),
+	})?
+	if len(made.corners)>0 { _set(b, body_of(made)) }
+}
+
+// true unless something else is said.
+fn _wanted(op: data.Node, name: str) -> bool {
+	let x = data.member(op, name)
+	return x.kind==data.NOTHING||x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _part(v: solids.Vec3, axis: int) -> f32 = axis==0 ? v.x : axis==1 ? v.y : v.z
+
+fn _with(v: solids.Vec3, axis: int, x: f32) -> solids.Vec3 {
+	return solids.Vec3 { x: axis==0 ? x : v.x, y: axis==1 ? x : v.y, z: axis==2 ? x : v.z }
+}
+
+fn _over(p: shapes.Full, axis: int, twice: f32) -> shapes.Full {
+	var v = p
+	v.at = _with(v.at, axis, twice-_part(v.at, axis))
+	v.normal = _with(v.normal, axis, -_part(v.normal, axis))
+	v.hand = -v.hand
+	return v
+}
+
+fn _corners(b: Body, first: int) -> [solids.Corner] {
+	let points = b.points
+	return map(slice(b.corners, 0, len(b.corners)/3*3), i => solids.Corner { at: points[i].at, normal: points[i].normal, u: points[i].u, v: points[i].v, source: first+i })
+}
+
+fn _cut(from: shapes.Full, c: solids.Corner) -> shapes.Full {
+	var v = from
+	v.at = c.at
+	v.normal = c.normal
+	v.u = c.u
+	v.v = c.v
+	return v
+}
+
+// Cuts at a plane, keeps one side and puts its image on the other.
+fn _symmetrize(b: Body, op: data.Node) -> ! {
+	let axis = _axis(op, "symmetrize axis must be x, y or z")?
+	let keep = data.text_in(op, "keep", "positive")
+	if keep!="positive"&&keep!="negative" { fail("symmetrize keep must be positive or negative") }
+	let at = answer.small_as(op, "at", 0.0, "symmetrize at")?
+	var most: f32 = 0.0
+	for p in b.points { most = max(max(most, abs(p.at.x)), max(abs(p.at.y), abs(p.at.z))) }
+	let half = solids.half(_corners(b, 0), axis, at, keep=="positive" ? 1.0 : -1.0, max(1e-6, most*1e-6))
+	if len(half)==0 { fail("symmetrize kept nothing (is the mesh on the other side of the plane?)") }
+	let old = b.points
+	let points = map(half, c => _cut(old[c.source], c))
+	let n = len(points)
+	if 2*n>_MOST_POINTS { fail("symmetrize exceeds the vertex budget") }
+	let corners = range(0, 2*n)
+	for i in 0..n { push(points, _over(points[i], axis, 2.0*at)) }
+	for i in n/3..2*n/3 {
+		corners[3*i+1] = 3*i+2
+		corners[3*i+2] = 3*i+1
+	}
+	b.points = points
+	b.corners = corners
+}
+
+fn _reflect(b: Body, op: data.Node) -> ! {
+	let axis = _axis(op, "reflect axis must be x, y or z")?
+	for i in 0..len(b.points) { b.points[i] = _over(b.points[i], axis, 0.0) }
+	for t in 0..len(b.corners)/3 {
+		let k = b.corners[3*t+1]
+		b.corners[3*t+1] = b.corners[3*t+2]
+		b.corners[3*t+2] = k
+	}
+}
+
+fn _repeat(b: Body, op: data.Node, mirrored: bool) -> ! {
+	let copies = mirrored ? 1 : answer.whole(op, "count", 2)-1
+	if copies<0||copies>63 { fail("array count must be 1..64") }
+	let points = len(b.points)
+	let used = len(b.corners)
+	if points*(copies+1)>_MOST_POINTS { fail("array exceeds vertex budget") }
+	let step = answer.vector_as(op, "offset", vec3(1.0, 0.0, 0.0), "offset")?
+	let axis = _axis(op, "mirror axis must be x/y/z")?
+	if used*(copies+1)>_MOST_CORNERS { fail("geometry budget exceeded") }
+	for _ in 0..points*copies { push(b.points, b.points[0]) }
+	for _ in 0..used*copies { push(b.corners, 0) }
+	shapes.repeat(b.points, b.corners, points, used, shapes.Copies { step: curve_asked.vec(step), mirror: mirrored ? axis+1 : 0 })
+}
+
+// ---- The points of a surface, each once ----
+
+struct _Points {
+	net: mesh_edit.Net
+	at: [vec3]
+}
+
+fn _points(b: Body) -> _Points {
+	let points = b.points
+	let n = mesh_edit.net(_places(b), b.corners)
+	return _Points { net: n, at: map(n.first, i => wide(points[i].at)) }
+}
+
+fn _put(b: Body, p: _Points, at: [vec3]) {
+	for i in 0..len(b.points) { b.points[i].at = curve_asked.vec(at[p.net.point[i]]) }
+	_shade(b)
+}
+
+fn _smooth(b: Body, op: data.Node) -> ! {
+	let times = answer.exact(op, "iterations", 10, 1, 200, "smooth iterations must be an integer in [1,200]")?
+	let there = answer.small_as(op, "lambda", 0.5, "smooth lambda")?
+	let back = answer.small_as(op, "mu", -0.53, "smooth mu")?
+	if !(there>0.0&&there<=1.0) { fail("smooth lambda must be in (0,1]") }
+	if !(back>= -1.0&&back<=0.0) { fail("smooth mu must be in [-1,0] (0 = plain Laplacian, shrinks)") }
+	let p = _points(b)
+	let kept: [u8] = []
+	if answer.truth(op, "pinBoundary", true) { for x in p.net.border { push(kept, x ? 1 : 0) } }
+	mesh_brush.smooth_times(p.at, p.net.offsets, p.net.neighbours, kept, times, there, back)
+	_put(b, p, p.at)
+}
+
+fn _displace(b: Body, op: data.Node) -> ! {
+	let height = answer.small_as(op, "amplitude", 0.05, "displace amplitude")?
+	let fine = answer.small_as(op, "frequency", 4.0, "displace frequency")?
+	let seed = answer.exact(op, "seed", 0, -2147483647, 2147483647, "displace seed must be an integer")?
+	let layers = answer.exact(op, "octaves", 1, 1, 8, "displace octaves must be an integer in [1,8]")?
+	if !(abs(height)<=10.0) { fail("displace amplitude must be within [-10,10] metres") }
+	if !(fine>0.0&&fine<=1000.0) { fail("displace frequency must be in (0,1000]") }
+	let p = _points(b)
+	let out = copy(p.at)
+	if !mesh_brush.raise(p.at, map(p.net.normals, n => wide(n)), mesh_brush.Bumps { rough: 1, height: height, fine: fine, seed: seed, layers: layers }, out) {
+		fail("displace noise coordinate outside range (|position * frequency * 2^octave| < 32768)")
+	}
+	_put(b, p, out)
+}
+
+// ---- Fewer triangles ----
+
+fn _weld(b: Body, op: data.Node) -> ! {
+	let step = answer.small_as(op, "distance", 1e-5, "weld distance")?
+	if !(step>=1e-6&&step<=1.0) { fail("weld distance must be in [0.000001,1] metres") }
+	let kept: [int] = []
+	let corners = mesh_edit.weld(_places(b), b.corners, step, kept)
+	if len(corners)==0 { fail("weld removed all faces") }
+	_keep(b, kept, corners)
+}
+
+fn _coarsen(b: Body, op: data.Node) -> ! {
+	let step = answer.small_as(op, "cell", 0.05, "cell")?
+	if !(step>=1e-5) { fail("simplification cell must be at least 0.00001") }
+	let kept: [int] = []
+	let corners = mesh_edit.coarsen(_places(b), b.corners, step, kept)
+	if len(corners)==0 { fail("simplification removed all faces") }
+	_keep(b, kept, corners)
+}
+
+fn _decimate(b: Body, op: data.Node) -> ! {
+	let share = answer.small_as(op, "ratio", 0.5, "decimate ratio")?
+	let limit = answer.small_as(op, "error", 0.01, "decimate error")?
+	if !(share>=0.01&&share<=1.0) { fail("decimate ratio must be in [0.01,1]") }
+	if !(limit>0.0&&limit<=1.0) { fail("decimate error must be in (0,1] (fraction of the mesh extent)") }
+	let p = _points(b)
+	let corners: [int] = []
+	for t in 0..len(b.corners)/3 {
+		let x = p.net.point[b.corners[3*t]]
+		let y = p.net.point[b.corners[3*t+1]]
+		let z = p.net.point[b.corners[3*t+2]]
+		if x!=y&&y!=z&&x!=z { for k in [x, y, z] { push(corners, k) } }
+	}
+	let options = decimate.plain()
+	options.keep_border = answer.truth(op, "lockBorder", false)
+	let wanted = max(1, int(f64(len(corners))*f64(share))/3)
+	let made = decimate.reduce(map(p.at, q => decimate.Point { x: q.x, y: q.y, z: q.z }), corners, wanted, limit, options)
+	if len(made.triangles)==0 { fail("decimate removed all faces") }
+	let place = array(len(p.at), -1)
+	let kept: [int] = []
+	for i in 0..len(made.triangles) {
+		let u = made.triangles[i]
+		if place[u]<0 {
+			place[u] = len(kept)
+			push(kept, p.net.first[u])
+		}
+		made.triangles[i] = place[u]
+	}
+	_keep(b, kept, made.triangles)
+}
+
+// ---- Faces ----
+
+// The faces that look along "normal" within "angle" degrees, or have their middle from "min" to "max", or both.
+fn _choice(by: data.Node) -> mesh_edit.Choice! {
+	if by.kind!=data.OBJECT { fail("select must be an object") }
+	let facing = data.has_name(by, "normal")
+	var axis = solids.Vec3 { x: 0.0, y: 1.0, z: 0.0 }
+	var cosine: f32 = 0.0
+	if facing {
+		axis = curve_asked.vec(answer.vector_as(by, "normal", vec3(0.0, 1.0, 0.0), "select normal")?)
+		if !(solids.length(axis)>1e-6) { fail("select normal must not be zero") }
+		axis = solids.unit(axis)
+		let angle = answer.small_as(by, "angle", 30.0, "select angle")?
+		if !(angle>=0.0&&angle<=180.0) { fail("select angle must be in [0,180] degrees") }
+		let turn: f32 = angle*3.14159265/180.0
+		cosine = math.cosf(turn)
+	}
+	let low = answer.vector_as(by, "min", _low(), "select min")?
+	let high = answer.vector_as(by, "max", _high(), "select max")?
+	let inside = data.has_name(by, "min")||data.has_name(by, "max")
+	return mesh_edit.Choice { axis: axis, cosine: cosine, facing: facing ? 1 : 0, inside: inside ? 1 : 0, low: curve_asked.vec(low), high: curve_asked.vec(high) }
+}
+
+fn chosen(b: Body, by: data.Node) -> [int]! {
+	if by.kind==data.NOTHING { return array(len(b.corners)/3, 1) }
+	return map(mesh_edit.choose(_places(b), b.corners, _choice(by)?), x => x ? 1 : 0)
+}
+
+fn _solidify(b: Body, op: data.Node) -> ! {
+	let thick = answer.small_as(op, "thickness", 0.02, "solidify thickness")?
+	if !(thick>0.0&&thick<=10.0) { fail("solidify thickness must be in (0,10] metres") }
+	_take(b, mesh_edit.solidify(_places(b), _normals(b), b.corners, thick)?)
+}
+
+// Each connected group of chosen faces moves along its mean normal and grows around its middle; walls close the gap.
+fn _extrude(b: Body, op: data.Node) -> ! {
+	let far = answer.small_as(op, "distance", 0.1, "extrude distance")?
+	let scale = answer.small_as(op, "scale", 1.0, "extrude scale")?
+	if !(abs(far)<=100.0) { fail("extrude distance must be within [-100,100] metres") }
+	if !(scale>0.0&&scale<=10.0) { fail("extrude scale must be in (0,10]") }
+	if far==0.0&&scale==1.0 { fail("extrude needs a distance or a scale") }
+	let fixed = data.has_name(op, "direction")
+	var way = curve_asked.vec(answer.vector_as(op, "direction", vec3(0.0, 1.0, 0.0), "extrude direction")?)
+	if fixed {
+		if !(solids.length(way)>1e-6) { fail("extrude direction must not be zero") }
+		way = solids.unit(way)
+	}
+	let faces = chosen(b, data.member(op, "select"))?
+	if !contains(faces, 1) { fail("extrude selection matches no triangles") }
+	_take(b, mesh_edit.extrude(_places(b), _normals(b), b.corners, faces, mesh_edit.Pull { along: way, distance: far, scale: scale, fixed: fixed ? 1 : 0 })?)
+}
+
+// ---- Texture places ----
+
+fn _atlas(b: Body, op: data.Node) -> ! {
+	let gap = answer.small_as(op, "padding", 0.04, "atlas padding")?
+	if !(gap>=0.0&&gap<0.25) { fail("padding must be 0..0.25") }
+	let out = map(b.corners, i => b.points[i])
+	shapes.atlas(b.points, b.corners, gap, out)
+	b.points = out
+	b.corners = range(0, len(out))
+}
+
+fn _project(b: Body, op: data.Node) -> ! {
+	let mode = data.text_in(op, "mode", "box")
+	if mode!="box"&&mode!="planar"&&mode!="cylindrical" { fail("unknown UV projection") }
+	shapes.project(b.points, mode=="box" ? 0 : mode=="planar" ? 1 : 2, answer.small_as(op, "scale", 1.0, "uv scale")?)
+}
+
+fn _bits(x: f32) -> long = long(encoding.f32_bits(f64(x)))
+fn _same(a, b: solids.Vec3) -> bool = _bits(a.x)==_bits(b.x)&&_bits(a.y)==_bits(b.y)&&_bits(a.z)==_bits(b.z)
+
+// Charts without overlap that keep the normals of all corners; corners at one place of a chart with one normal are one vertex.
+fn _unwrap(b: Body, op: data.Node) -> ! {
+	let o = unwrap.plain()
+	o.size = answer.exact(op, "resolution", 1024, 64, 8192, "unwrap resolution must be an integer in [64,8192]")?
+	o.gap = answer.exact(op, "padding", 4, 0, 32, "unwrap padding must be an integer in [0,32] texels")?
+	o.scale = 0.0
+	o.rounds = 1
+	let p = _points(b)
+	let mesh = unwrap.Mesh { points: map(p.at, q => unwrap.Vec { x: q.x, y: q.y, z: q.z }), normals: [], corners: map(b.corners, i => p.net.point[i]) }
+	let r = match unwrap.unfold([mesh], o) {
+		ok(x) => x
+		err(e) => fail("unwrap: "+e)
+	}
+	if r.width<=0||r.height<=0 { fail("unwrap could not chart this mesh") }
+	let flat = r.parts[0]
+	let last = array(len(flat.points), -1) // of the vertices made for a place, and which one was made before each
+	let before: [int] = []
+	let points: [shapes.Full] = []
+	let corners: [int] = []
+	for k in 0..len(flat.corners) {
+		let place = flat.corners[k]
+		var v = b.points[b.corners[k]]
+		var at = last[place]
+		while at>=0&&!_same(points[at].normal, v.normal) { at = before[at] }
+		if at<0 {
+			at = len(points)
+			push(before, last[place])
+			last[place] = at
+			v.u = flat.points[place].x/f32(r.width)
+			v.v = flat.points[place].y/f32(r.height)
+			push(points, v)
+		}
+		push(corners, at)
+	}
+	b.points = points
+	b.corners = corners
+}
+
+// ---- Brushes ----
+
+value struct _Hand {
+	brush: int
+	way: f32
+}
+
+fn _hand(name: str) -> _Hand! {
+	return match name {
+		"pull" => _Hand { brush: mesh_brush.RAISE, way: 1.0 }
+		"push" => _Hand { brush: mesh_brush.RAISE, way: -1.0 }
+		"smooth" => _Hand { brush: mesh_brush.SMOOTH, way: 1.0 }
+		"flatten" => _Hand { brush: mesh_brush.FLATTEN, way: 1.0 }
+		"mask" => _Hand { brush: mesh_brush.PROTECT, way: 1.0 }
+		"unmask" => _Hand { brush: mesh_brush.PROTECT, way: -1.0 }
+		"maskInvert" => _Hand { brush: mesh_brush.PROTECT_OTHERS, way: 1.0 }
+		"maskClear" => _Hand { brush: mesh_brush.PROTECT_NONE, way: 1.0 }
+		_ => fail("sculpt brush is push, pull, smooth, flatten, mask, unmask, maskInvert or maskClear")
+	}
+}
+
+fn _within(s: data.Node, name: str, other, low, high: f32) -> f32! {
+	let x = answer.small_as(s, name, other, "sculpt "+name)?
+	if !(x>=low&&x<=high) { fail("sculpt "+name+" must be in ["+places.fixed(f64(low), 6)+","+places.fixed(f64(high), 6)+"]") }
+	return x
+}
+
+fn _mirrors(x: data.Node) -> int! {
+	if x.kind==data.NOTHING { return 0 }
+	if x.kind!=data.TEXT||len(x.text)>3 { fail("sculpt symmetry is a string of axes such as \"x\" or \"xz\"") }
+	var bits = 0
+	for i in 0..len(x.text) {
+		let k = int(x.text[i])-int('x')
+		if k<0||k>2 { fail("sculpt symmetry axes are x, y and z") }
+		bits = bits|1<<k
+	}
+	return bits
+}
+
+struct Stroke {
+	stroke: mesh_brush.BrushStroke
+	points: [mesh_brush.BrushPoint]
+}
+
+fn stroke_of(s: data.Node) -> Stroke! {
+	if s.kind!=data.OBJECT { fail("sculpt stroke must be an object") }
+	let hand = _hand(data.text_in(s, "brush", "pull"))?
+	let points: [mesh_brush.BrushPoint] = []
+	if hand.brush==mesh_brush.PROTECT_OTHERS||hand.brush==mesh_brush.PROTECT_NONE {
+		return Stroke { stroke: mesh_brush.BrushStroke { brush: hand.brush, way: hand.way, radius: 0.1, strength: 0.5, spacing: 0.25, mirrors: 0 }, points: points }
+	}
+	let radius = _within(s, "radius", 0.1, 1e-5, 1000.0)?
+	let strength = _within(s, "strength", 0.5, 0.0, 1.0)?
+	let spacing = _within(s, "spacing", 0.25, 0.05, 4.0)?
+	let mirrors = _mirrors(data.member(s, "symmetry"))?
+	let given = data.member(s, "points")
+	if given.kind!=data.LIST||len(given.items)<1||len(given.items)>4096 { fail("sculpt stroke needs 1..4096 points") }
+	for p in given.items { push(points, _touch(p)?) }
+	return Stroke { stroke: mesh_brush.BrushStroke { brush: hand.brush, way: hand.way, radius: radius, strength: strength, spacing: spacing, mirrors: mirrors }, points: points }
+}
+
+fn _touch(p: data.Node) -> mesh_brush.BrushPoint! {
+	let n = len(p.items)
+	if p.kind!=data.LIST||n!=3&&n!=6&&n!=7 { fail("sculpt point is [x,y,z], [x,y,z,nx,ny,nz] or [x,y,z,nx,ny,nz,pressure]") }
+	let c: [f32] = [0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 1.0]
+	for k in 0..n {
+		let x = p.items[k]
+		if x.kind!=data.NUMBER||!is_f64(x.text) { fail("sculpt point values must be numbers") }
+		c[k] = f32(f64(x.text))
+		if !(abs(c[k])<=1e6) { fail("sculpt point values must be finite") }
+	}
+	let normal = vec3(c[3], c[4], c[5])
+	if !(math.sqrt(dot(normal, normal))>1e-6) { fail("sculpt point normal must not be zero") }
+	if !(c[6]>=0.0&&c[6]<=1.0) { fail("sculpt pressure must be in [0,1]") }
+	return mesh_brush.BrushPoint { at: vec3(c[0], c[1], c[2]), normal: mesh_brush.unit(normal), pressure: c[6] }
+}
+
+fn _sculpt(b: Body, op: data.Node) -> ! {
+	let strokes = data.member(op, "strokes")
+	if strokes.kind!=data.NOTHING&&(strokes.kind!=data.LIST||len(strokes.items)>4096) { fail("sculpt strokes must be an array of at most 4096 strokes") }
+	if len(b.corners)==0 { return }
+	let p = _points(b)
+	let touches: [mesh_brush.BrushTouch] = []
+	for s in strokes.items {
+		let one = stroke_of(s)?
+		for t in mesh_brush.touches(one.stroke, one.points) { push(touches, t) }
+		if len(touches)>_MOST_TOUCHES { fail("sculpt modifier exceeds 65536 dabs; add a new sculpt modifier after remeshing") }
+	}
+	if long(len(touches))*long(len(p.at))>_MOST_WORK { fail("sculpt work budget exceeded (welded vertices x dabs > 5e8)") }
+	let state = map(p.at, q => vec4(q.x, q.y, q.z, 0.0))
+	mesh_brush.apply(state, p.net.offsets, p.net.neighbours, touches)
+	if answer.truth(op, "showMask", false) {
+		for i in 0..len(b.points) { b.points[i].color = _tinted(b.points[i].color, state[p.net.point[i]].w) }
+	}
+	_put(b, p, map(state, s => vec3(s.x, s.y, s.z)))
+}
+
+// Towards dark red where a brush does nothing, for the eyes of who works on it.
+fn _tinted(color: int, held: f32) -> int {
+	let k: f32 = f32(0.7)*held
+	let red = _towards(color&255, 0.75, k)
+	let green = _towards(color>>8&255, 0.12, k)
+	let blue = _towards(color>>16&255, 0.12, k)
+	return color&-16777216|blue<<16|green<<8|red
+}
+
+fn _towards(from: int, to, k: f32) -> int {
+	let v: f32 = f32(from)/255.0
+	return int(math.round(f64(min(max(v+(to-v)*k, 0.0), 1.0)*255.0)))
+}
+
+// ---- Two bodies ----
+
+// "union", "subtract" takes the second from the first, "intersect" keeps what both share.
+fn combine(a, b: Body, how: str) -> Body! {
+	let way = match how {
+		"union" => 0
+		"subtract" => 1
+		"intersect" => 2
+		_ => fail("unknown boolean operation")
+	}
+	if len(a.corners)>30000||len(b.corners)>30000 { fail("CSG input limited to 10000 triangles per operand") }
+	let n = len(a.points)
+	let made = solids.combine(_corners(a, 0), _corners(b, n), way)?
+	if len(made)==0 { fail("boolean result is empty") }
+	return Body { points: map(made, c => _cut(c.source<n ? a.points[c.source] : b.points[c.source-n], c)), corners: range(0, len(made)) }
+}
+
+// ---- All of them ----
+
+fn within(b: Body) -> ! {
+	if len(b.points)>_MOST_POINTS||len(b.corners)>_MOST_CORNERS { fail("geometry budget exceeded") }
+	for p in b.points {
+		if !(_most(p.at)<=1e9&&_most(p.normal)<=1e9&&abs(p.u)<=1e9&&abs(p.v)<=1e9) { fail("geometry contains nonfinite or out-of-range coordinates") }
+	}
+}
+
+// NaN if one of them is.
+fn _most(v: solids.Vec3) -> f32 {
+	let x: f32 = abs(v.x)
+	let y: f32 = abs(v.y)
+	let z: f32 = abs(v.z)
+	return x<=1e9&&y<=1e9&&z<=1e9 ? max(x, max(y, z)) : math.INF
+}
+
+// false if it is a change that is not made here. Without one the body is only checked.
+fn change(b: Body, op: data.Node) -> bool! {
+	if op.kind==data.NOTHING {
+		within(b)?
+		return true
+	}
+	let kind = data.text_in(op, "kind", "")
+	match kind {
+		"bevel" => {
+			let amount = answer.small_as(op, "amount", 0.05, "bevel amount")?
+			if !(amount>0.0) { fail("bevel amount must be positive") }
+			if len(b.corners)>15000 { fail("convex bevel input limited to 5000 triangles") }
+			let points = rounding.chamfer(_places(b), b.corners, amount)?
+			_set(b, body_of(mesh_edit.Surface { points: points, corners: range(0, len(points)) }))
+			shapes.project(b.points, 0, 1.0)
+		}
+		"bevelEdges" => _round(b, op, 1)?
+		"fillet" => _round(b, op, 4)?
+		"symmetrize" => _symmetrize(b, op)?
+		"reflect" => _reflect(b, op)?
+		"smoothSubdivision" => {
+			let levels = answer.whole(op, "levels", 1)
+			if levels<1||levels>4 { fail("smooth subdivision levels must be 1..4") }
+			_take(b, rounding.subdivide(_places(b), b.corners, levels)?)
+			_shade(b)
+			shapes.project(b.points, 0, 1.0)
+		}
+		"transform" => {
+			let by = answer.vector_as(op, "translation", vec3(0.0, 0.0, 0.0), "geometry translation")?
+			let scale = answer.vector_as(op, "scale", vec3(1.0, 1.0, 1.0), "geometry scale")?
+			let turn = answer.vector_as(op, "rotation", vec3(0.0, 0.0, 0.0), "geometry Euler rotation")?
+			if !(scale.x>0.0&&scale.y>0.0&&scale.z>0.0) { fail("geometry scale must be positive") }
+			shapes.move(b.points, curve_asked.vec(by), curve_asked.vec(turn), curve_asked.vec(scale))
+		}
+		"mirror" => _repeat(b, op, true)?
+		"array" => _repeat(b, op, false)?
+		"subdivide" => {
+			let levels = answer.whole(op, "levels", 1)
+			if levels<1||levels>4 { fail("subdivide levels must be 1..4") }
+			_set(b, body_of(shapes.divide(_places(b), b.corners, levels)?))
+		}
+		"simplify" => _coarsen(b, op)?
+		"normals" => _shade(b)
+		"uvAtlas" => _atlas(b, op)?
+		"uv" => _project(b, op)?
+		"weld" => _weld(b, op)?
+		"smooth" => _smooth(b, op)?
+		"displace" => _displace(b, op)?
+		"solidify" => _solidify(b, op)?
+		"decimate" => _decimate(b, op)?
+		"extrude" => _extrude(b, op)?
+		"unwrap" => _unwrap(b, op)?
+		"sculpt" => _sculpt(b, op)?
+		_ => return false
+	}
+	within(b)?
+	return true
+}

@@ -5,10 +5,10 @@
   "changed_paths": [
     "CMakeLists.txt",
     "tools/nemibuild/main.cpp",
-    "tools/nemibuild/SimModuleEvidence.h",
+    "tools/nemibuild/fledge/build_modules.fdg",
     "engine/game/disabled/RoadView.cpp",
     "engine/game/disabled/Rts2DView.cpp",
-    "tests/build/progression_module_evidence.cpp",
+    "tests/fledge/editor_build_modules.cpp",
     "tools/gamecore_wasm_size.py",
     ".github/workflows/gamecore-progression-module.yml",
     "docs/overview.md",

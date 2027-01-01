@@ -1,0 +1,92 @@
+use game_data as data
+use game/game
+use game/chance
+use game/digest
+use game/archive as ar
+use game/library_demo as demo
+use game/native_fields as saved
+
+fn _game() -> game.Game {
+	let g = game.new_game()
+	g.tick_rate = 20
+	return g
+}
+
+test "library demo sequence timing consumption loot tutorial and phase" {
+	let s = demo.setup(data.nothing(),{"fixed":7},{"startup":[8]})?
+	let g = _game()
+	let rng = chance.clone_random(g.chance)
+	assert s.fields["route_length"]==2&&s.fields["recipe_paid"]==1
+	assert s.arrays["stock"][0]==7&&s.arrays["stock"][1]==3
+	// LibraryDemo::hashEncoded with startup scalar fixed=7 and startup=[8].
+	let all = digest.new_hasher()
+	var misses:long = 0
+	var last:long = -1
+	for t in 0..401 {
+		g.tick = t
+		demo.tick(g,s)
+		let h = digest.new_hasher()
+		demo.hash(h,s)
+		digest.wide(all,digest.value_of(h))
+		let f = s.fields
+		if t>=200&&t%20==0 {
+			let pick = chance.below(rng,misses>=2 ? 1 : 10)
+			last = misses>=2||pick==9 ? 2 : 1
+			misses = last==1 ? misses+1 : 0
+		}
+		assert f["workshop.capacity"]==(t<200 ? 10 : 7)
+		assert len(s.arrays["workshop.reservations"])==(t<200 ? 6 : 1)
+		assert s.arrays["workshop.sequence"][3]==min(200,t)
+		assert chance.state(g.chance)==chance.state(rng)&&f["workshop.lastLoot"]==last
+		assert s.arrays["workshop.loot"][1]==misses
+		let count = (t+19)/20
+		assert f["casts_finished"]==count&&f["casting"]==(t%20==0 ? 1 : 0)
+		assert f["tutorial_progress"]==(count>=8 ? 0 : count)
+		assert f["tutorial_complete"]==(count>=8 ? 1 : 0)
+		assert f["phase"]==(1+t/20)%2
+	}
+	assert digest.value_of(all)==-5372921363015452366
+}
+
+test "library demo custom settings v8 canonical read and atomic rejection" {
+	let cfg = data.parse("{\"schemaVersion\":1,\"abilities\":{\"castTicks\":3,\"cooldownTicks\":2}}")?
+	let s = demo.setup(cfg,{"fixed":17},{"row":[5]})?
+	let g = _game()
+	let before = demo.clone(s)
+	for t in 0..204 { g.tick = t; demo.tick(g,s) }
+	assert s.fields["casts_finished"]==41&&s.fields["ready_tick"]==205&&s.fields["casting"]==0
+	let a = ar.writer()
+	assert demo.through(a,s)&&demo.through(ar.reader(a.data),before)
+	assert saved.same(demo.encode(s),demo.encode(before))
+	let h = digest.new_hasher()
+	demo.hash(h,before)
+	let bad:{str:long} = {"fixed":0,"phase":2,"casting":2,"cast_ticks":1,"casts_finished":4294967296,"tutorial_progress":8,"workshop.capacity":11,"workshop.lastLoot":3}
+	for key in keys(bad) {
+		let x = demo.clone(s)
+		x.fields[key] = bad[key]
+		let w = ar.writer()
+		assert demo.through(w,x)&&!demo.through(ar.reader(w.data),before)
+	}
+	let invalid:[[long]] = [[],[1,2],[1,1,1,9223372036854775807],[1,1,1,2,2,1,1,1],[1,1,1,1,1,3,1,1,1,1,3]]
+	for row in invalid {
+		let x = demo.clone(s)
+		x.arrays["workshop.reservations"] = row
+		assert !demo.decode(demo.encode(x),before)
+	}
+	let check = digest.new_hasher()
+	demo.hash(check,before)
+	assert digest.value_of(check)==digest.value_of(h)
+}
+
+test "library demo workshop rollback stops the whole tick" {
+	let g = _game()
+	let s = demo.setup(data.nothing(),{},{})?
+	demo.tick(g,s)
+	let x = demo.clone(s)
+	x.fields["workshop.capacity"] = 2
+	assert demo.decode(demo.encode(x),s)
+	let rng = chance.state(g.chance)
+	g.tick = 200
+	demo.tick(g,s)
+	assert saved.same(demo.encode(x),demo.encode(s))&&chance.state(g.chance)==rng
+}

@@ -105,7 +105,7 @@ can add one per map (docs/game-format.md § Per-map rules overrides).
 The raid ends when all raid players are resolved, the clock ends (the rest time out and lose their bags), or
 on the first extraction with `endOnFirstExtract`. The winner team: most value brought out (+1 per extracted
 raider), a tie is a draw; in PvE with nobody out, a hostile player team if there is one, else a draw. The raid
-sets `GameState::winnerTeam`, and the standard `victory.lua` steps aside while a raid is active.
+sets `GameState::winnerTeam`, and the standard victory rules (`StdRules.cpp`) step aside while a raid is active.
 
 Commands: `kCmdRaid` (`game.command{type = "raid", param = ...}`), `param = op | point << 8`: `1` call (point -1:
 the nearest callable one), `2` abandon.

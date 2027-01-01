@@ -1,0 +1,248 @@
+// Lamps that move by the time alone (engine/render/LumaLightChoreography.h): rows that drive along a line, rings, waves of light along a line and
+// tubes. A video comes out the same each time, and nothing drifts. The lamps of a set have the same names all the time.
+// GPU-TWIN: exempt, some hundred lamps once a frame. SIMD: exempt, sines and branches for each lamp
+use json
+use json_values as js
+use lamp_cells
+use math
+
+const LANE = 0
+const ORBIT = 1
+const PULSE = 2
+const TUBE = 3
+
+value struct MovingGroup {
+	from, to, side, center: vec3
+	speed, fade: f32 // m/s, m at both ends
+	wobble_side, wobble_up, wobble_hz: f32
+	ring, turn, bob, bob_hz: f32 // m, rad/s, m
+	wave, wave_speed, sharp, floor: f32
+	radius, power, source, halo: f32
+	kind, count: int
+	first_color, colors: int
+	shadows: bool
+}
+
+value struct MovingSet {
+	low, high: vec3
+	space: u32 // the upper half of the names of its lamps
+	bounded: bool
+}
+
+value struct MovingHalo {
+	place, color: vec3
+	size, strength: f32
+}
+
+struct Moving {
+	set: MovingSet
+	switch, cell: str
+	groups: [MovingGroup]
+	colors: [vec3]
+}
+
+fn _vec(j: json.Value, other: vec3, what: str) -> vec3! {
+	if js.is_null(j) { return other }
+	if len(json.items(j))!=3 { fail("movingLights: "+what+" needs [x,y,z]") }
+	let v = vec3(f32(json.number_of(json.at(j, 0))), f32(json.number_of(json.at(j, 1))), f32(json.number_of(json.at(j, 2))))
+	if !_finite(v.x)||!_finite(v.y)||!_finite(v.z) { fail("movingLights: nonfinite "+what) }
+	return v
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+fn _number(j: json.Value, key: str, other, low, high: f32) -> f32! {
+	let v: f32 = match json.get(j, key) {
+		json.Num(n) => f32(n)
+		_ => other
+	}
+	if !(v>=low&&v<=high) { fail("movingLights: "+key+" out of range") }
+	return v
+}
+
+fn _whole(j: json.Value, key: str, other: f64) -> f64 {
+	return match json.get(j, key) {
+		json.Num(n) => n
+		_ => other
+	}
+}
+
+fn _group(j: json.Value, colors: [vec3]) -> MovingGroup! {
+	let named = js.text(json.get(j, "type"), "lane")
+	let kind = named=="lane" ? LANE : named=="orbit" ? ORBIT : named=="pulse" ? PULSE : named=="tube" ? TUBE : -1
+	if kind<0 { fail("movingLights: group type must be lane, orbit, pulse or tube") }
+	let n = _whole(j, "count", kind==TUBE ? 1.0 : 0.0)
+	if !(n>=0.0&&n<=f64(lamp_cells.MOST_LAMPS))||n!=floor(n) { fail("movingLights: count must be 0..4096") }
+	let from: vec3 = _vec(json.get(j, "from"), vec3(0.0), "from")?
+	let to: vec3 = _vec(json.get(j, "to"), from, "to")?
+	if kind==TUBE {
+		let long = _long(to-from)
+		if n!=1.0||!(long>=f32(1e-5)&&long<=2000.0) { fail("movingLights: tube requires one nonzero segment up to 2000 m") }
+	}
+	var side: vec3 = _vec(json.get(j, "side"), vec3(0.0, 0.0, 1.0), "side")?
+	let l = _long(side)
+	side = l>f32(1e-6) ? side*(f32(1.0)/l) : vec3(0.0, 0.0, 1.0)
+	let center: vec3 = _vec(json.get(j, "center"), vec3(0.0), "center")?
+	let speed: f32 = _number(j, "speed", 0.0, -100.0, 100.0)?
+	let fade: f32 = _number(j, "fade", 1.0, 0.0, 100.0)?
+	var wobble_side = f32(0.0)
+	var wobble_up = f32(0.0)
+	if js.has_key(j, "wobble") {
+		let w = json.get(j, "wobble")
+		if len(json.items(w))!=2 { fail("movingLights: wobble needs [side, up]") }
+		wobble_side = f32(json.number_of(json.at(w, 0)))
+		wobble_up = f32(json.number_of(json.at(w, 1)))
+		if !(abs(wobble_side)<=100.0&&abs(wobble_up)<=100.0) { fail("movingLights: wobble out of range") }
+	}
+	let wobble_hz: f32 = _number(j, "wobbleHz", 0.3, 0.0, 20.0)?
+	let old_ring: f32 = _number(j, "ringRadius", 1.0, 0.0, 1000.0)?
+	let ring: f32 = _number(j, "orbitRadius", old_ring, 0.0, 1000.0)?
+	let turn: f32 = _number(j, "angularSpeed", 1.0, -100.0, 100.0)?
+	let bob: f32 = _number(j, "bob", 0.0, 0.0, 100.0)?
+	let bob_hz: f32 = _number(j, "bobHz", 0.25, 0.0, 20.0)?
+	let wave: f32 = _number(j, "wavelength", 8.0, 0.1, 1000.0)?
+	let wave_speed: f32 = _number(j, "waveSpeed", 4.0, -1000.0, 1000.0)?
+	let sharp: f32 = _number(j, "sharpness", 4.0, 0.5, 64.0)?
+	let floor_light: f32 = _number(j, "floor", 0.0, 0.0, 1.0)?
+	let radius: f32 = _number(j, "radius", 1.5, 0.05, 1000.0)?
+	let power: f32 = _number(j, "intensity", 1.0, 0.0, 10000.0)?
+	let source: f32 = _number(j, "sourceRadius", 0.0, 0.0, 999.0)?
+	if source>=radius { fail("movingLights: sourceRadius must be below radius") }
+	let halo: f32 = _number(j, "halo", 0.0, 0.0, 10.0)?
+	let first = len(colors)
+	if js.has_key(j, "colors") {
+		for c in json.items(json.get(j, "colors")) {
+			let v: vec3 = _vec(c, vec3(0.0), "colors[]")?
+			if min(v.x, min(v.y, v.z))<0.0||max(v.x, max(v.y, v.z))>10000.0 { fail("movingLights: colour out of range") }
+			push(colors, v)
+		}
+		if len(colors)==first { fail("movingLights: colors must not be empty") }
+	} else {
+		push(colors, vec3(1.0))
+	}
+	return MovingGroup {
+		from, to, side, center, speed, fade, wobble_side, wobble_up, wobble_hz, ring, turn, bob, bob_hz, wave, wave_speed, sharp
+		floor: floor_light, radius, power, source, halo, kind, count: int(n), first_color: first, colors: len(colors)-first
+		shadows: js.truth(json.get(j, "shadows"))
+	}
+}
+
+fn read(text: str) -> Moving! {
+	let j = json.parse(text)?
+	let m = Moving { set: MovingSet { low: vec3(0.0), high: vec3(0.0), space: 1, bounded: false }, switch: "", cell: "", groups: [], colors: [] }
+	if js.is_null(j) { return m }
+	let space = _whole(j, "namespace", 1.0)
+	if !(space>=1.0&&space<=4294967295.0)||space!=floor(space) { fail("movingLights: namespace must be an integer >= 1") }
+	m.set.space = long(space)
+	m.switch = js.text(json.get(j, "switch"), "")
+	m.cell = js.text(json.get(j, "cell"), "")
+	if js.has_key(j, "region") {
+		let r = json.get(j, "region")
+		m.set.bounded = true
+		m.set.low = _vec(json.get(r, "min"), vec3(0.0), "region.min")?
+		m.set.high = _vec(json.get(r, "max"), vec3(0.0), "region.max")?
+		if m.set.low.x>m.set.high.x||m.set.low.y>m.set.high.y||m.set.low.z>m.set.high.z { fail("movingLights: region min > max") }
+	}
+	var count = 0
+	for g in json.items(json.get(j, "groups")) {
+		let read = _group(g, m.colors)?
+		count += read.count
+		push(m.groups, read)
+	}
+	if count>lamp_cells.MOST_LAMPS { fail("movingLights: more than 4096 lights") }
+	return m
+}
+
+fn _long(v: vec3) -> f32 = sqrt(dot(v, v))
+
+fn _cross(a, b: vec3) -> vec3 = vec3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+
+fn _up(g: MovingGroup, along: vec3, long: f32) -> vec3 {
+	let way = long>f32(1e-6) ? along*(f32(1.0)/long) : vec3(1.0, 0.0, 0.0)
+	let up = _cross(g.side, way)
+	if dot(up, up)<f32(1e-8) { return vec3(0.0, 1.0, 0.0) }
+	let l = _long(up)
+	let one: vec3 = l>f32(1e-8) ? up*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+	return one.y<0.0 ? one*f32(-1.0) : one
+}
+
+fn _soft(x: f64) -> f64 {
+	let t = max(0.0, min(1.0, x))
+	return t*t*(3.0-2.0*t)
+}
+
+const _ROUND = 6.283185307179586
+
+value struct _Spot {
+	gain: f64
+	place: vec3
+}
+
+fn _ring(g: MovingGroup, phase, seconds: f64) -> _Spot {
+	let a = phase*_ROUND+f64(g.turn)*seconds
+	let bob = f64(g.bob)*math.sin(_ROUND*(f64(g.bob_hz)*seconds+phase))
+	let x = g.center.x+f32(f64(g.ring)*math.cos(a))
+	return _Spot { gain: 1.0, place: vec3(x, g.center.y+f32(bob), g.center.z+f32(f64(g.ring)*math.sin(a))) }
+}
+
+fn _line(g: MovingGroup, i: int, phase, seconds: f64, along, up: vec3, long: f32) -> _Spot {
+	var s = phase
+	var gain = 1.0
+	if g.kind==LANE&&long>f32(1e-6) {
+		s = phase+f64(g.speed)*seconds/f64(long)
+		s -= floor(s)
+		// Dark at both ends, so nobody sees it go back to the start.
+		let d = s*f64(long)
+		let edge = f64(g.fade)
+		if edge>0.0 { gain = _soft(d/edge)*_soft((f64(long)-d)/edge) }
+	} else if g.count>1 {
+		s = f64(i)/f64(g.count-1)
+	}
+	var p = g.from+along*f32(s)
+	if g.kind==LANE&&(g.wobble_side!=0.0||g.wobble_up!=0.0) {
+		let w = _ROUND*(f64(g.wobble_hz)*seconds+phase*7.31)
+		p = p+g.side*f32(f64(g.wobble_side)*math.sin(w))+up*f32(f64(g.wobble_up)*math.sin(w*1.37+1.1))
+	}
+	if g.kind==PULSE {
+		let wave = 0.5+0.5*math.cos(_ROUND*(s*f64(long)/f64(g.wave)-f64(g.wave_speed)*seconds/f64(g.wave)))
+		gain = f64(g.floor)+f64(f32(1.0)-g.floor)*math.pow(wave, f64(g.sharp))
+	}
+	return _Spot { gain: gain, place: p }
+}
+
+fn _brightest(c: vec3) -> f32 = max(max(c.x, c.y), max(c.z, f32(1e-4)))
+
+// All lamps at a time, those of a dark one too, so the set stays the same. `level`: 0 to 1. Gives the number of glows, -1 if a lamp is not valid.
+fn at(set: MovingSet, groups: [MovingGroup], colors: [vec3], seconds: f64, level: f32, out: [lamp_cells.SceneLamp], halos: [MovingHalo]) -> int {
+	let bright: f64 = _finite(level) ? f64(max(f32(0.0), min(f32(1.0), level))) : 0.0
+	var n = 0
+	var glows = 0
+	for g in groups {
+		let along = g.to-g.from
+		let long = _long(along)
+		let up = _up(g, along, long)
+		for i in 0..g.count {
+			let phase = f64(i)/f64(g.count)
+			var spot = _Spot { gain: 1.0, place: (g.from+g.to)*f32(0.5) }
+			if g.kind==ORBIT { spot = _ring(g, phase, seconds) }
+			else if g.kind!=TUBE { spot = _line(g, i, phase, seconds, along, up, long) }
+			let tube = g.kind==TUBE
+			let l = lamp_cells.SceneLamp {
+				key: u64(set.space)<<32|u64(n), shadow_life: 0
+				place: spot.place, way: tube ? along*(f32(1.0)/long) : vec3(0.0, -1.0, 0.0), color: colors[g.first_color+i%g.colors]
+				range: g.radius, strength: f32(f64(g.power)*spot.gain*bright), inner: 1.0, outer: 0.0
+				radius: g.source, half: tube ? f32(0.5)*long : f32(0.0), weight: 1.0
+				kind: tube ? lamp_cells.TUBE : g.source>0.0 ? lamp_cells.BALL : lamp_cells.POINT
+				shadows: g.shadows, gives_indirect: false, shadow_kind: 0
+			}
+			if !lamp_cells.good(l) { return -1 }
+			out[n] = l
+			n += 1
+			if g.halo>0.0&&l.strength>0.0&&glows<len(halos) {
+				halos[glows] = MovingHalo { place: l.place, color: l.color*(f32(1.0)/_brightest(l.color)), size: g.halo, strength: f32(min(1.0, spot.gain*bright)) }
+				glows += 1
+			}
+		}
+	}
+	return glows
+}

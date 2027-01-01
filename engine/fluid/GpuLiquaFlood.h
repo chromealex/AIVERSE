@@ -1,6 +1,7 @@
 #pragma once
 #include "LiquaFlood.h"
 #include "engine/compute/GpuReal.h"
+#include "engine/compute/shaders/generated/liqua_flood.h"
 #include "engine/spatial/GpuComputeKernel.h"
 
 namespace nemi::fluid {
@@ -10,17 +11,6 @@ struct alignas(16) Params {
     std::array<std::array<uint32_t, 4>, 3> c{};
 };
 
-inline std::string source(bool metal, bool exact) {
-    return spatial::gpuKernelSource(metal, {{"uint","xyz"},{"uint","dst",false}},
-        "uvec4 count; uvec4 c[3];", compute::gpuRealFunctions(exact), R"S(
-if (i >= p.count.x) return;
-R3 v = LD3(xyz,i);
-bool hit = !rLt(v.x,CR(0u)) && rLt(v.x,CR(3u)) &&
-           !rLt(v.y,CR(1u)) && rLt(v.y,CR(4u)) &&
-           !rLt(v.z,CR(2u)) && rLt(v.z,CR(5u));
-dst[i] = hit ? 1u : 0u;
-)S");
-}
 } // namespace flood_detail
 
 template<class S> class GpuLiquaFlood {
@@ -29,7 +19,7 @@ public:
     bool initialize(gfx::Device& d) {
         constexpr bool exact = compute::kGpuRealDeterministic<S>;
         return spatial::gpuKernelSupported(d, 2) && kernel_.initialize(d,
-            {{flood_detail::source(true, exact), flood_detail::source(false, exact), 2}}, "LIQUA flood");
+            {compute::liqua_flood::inside(exact)}, "LIQUA flood");
     }
     void shutdown(gfx::Device& d) { kernel_.shutdown(d); }
     // Packed world-coordinate triples. The output is one uint per particle.

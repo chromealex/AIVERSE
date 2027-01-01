@@ -1,0 +1,36 @@
+// What the kernels of LumaWeave know of the picture (LumaWeaveScreenMetal::ScreenParams). `uv` has y up; a texture may be the other way.
+
+struct Screen {
+	inverse: mat4 // of the view and the projection
+	eye: vec4 // w: 1 if textures are upside down
+	size: vec4 // of the light, then of the scene
+	origin, cell: vec4 // of the grid of lights; cell.w: 1 if no light reaches out of it
+	dims: uvec4 // cells
+	limits: uvec4 // lights, how shadows are done, pixels, rays for each pixel (0: a ray for each light)
+	control: uvec4 // nodes of the tree, number of the frame, width, 1 if depth goes from 0
+	before: mat4 // the view of the shadows before
+	before_eye: vec4 // w: 1 if there are any
+	sizes: uvec4 // nodes and triangles that the buffers have, where the words of shadow maps begin, where to count them
+}
+
+fn texture_uv(uv: vec2, flipped: bool) -> vec2 { return vec2(uv.x, select(uv.y, 1.0-uv.y, flipped)) }
+
+fn depth_at(depth: texture2d, nearest_clamp: sampler, uv: vec2, flipped: bool) -> float { return sample_level(depth, nearest_clamp, clamp(texture_uv(uv, flipped), vec2(0.0), vec2(1.0)), 0.0).x }
+
+fn world_at(inverse: mat4, uv: vec2, depth: float, from_zero: bool) -> vec3 {
+	let h = inverse*vec4(uv*2.0-vec2(1.0), select(depth*2.0-1.0, depth, from_zero), 1.0)
+	return h.xyz/max(abs(h.w), 0.00000001)*select(1.0, -1.0, h.w<0.0)
+}
+
+fn finite4(v: vec4) -> bool {
+	return (bitcast_u32(v.x)&2147483647)<=2139095039&&(bitcast_u32(v.y)&2147483647)<=2139095039&&(bitcast_u32(v.z)&2147483647)<=2139095039&&(bitcast_u32(v.w)&2147483647)<=2139095039
+}
+
+fn within(uv: vec2) -> bool { return uv.x>=0.0&&uv.y>=0.0&&uv.x<1.0&&uv.y<1.0 }
+
+fn facing(n, eye: vec3) -> vec3 {
+	let square = dot(n, n)
+	if square<0.0000000001 { return vec3(0.0, 1.0, 0.0) }
+	let unit = n/sqrt(square)
+	return select(unit, -unit, dot(unit, eye)<0.0)
+}

@@ -158,7 +158,7 @@ CPU. Hosts can use it to aim a moonlight key light (`Renderer3D::lighting`) so t
 shadows match the visible moon; the sky pass itself never changes scene lighting.
 
 Limits: only on Medium/High with HDR (like the rest of the pass); Low/WebGL2 and
-the planet-map starfield (`GamePlanetShaders.h`) still use their own backgrounds.
+the planet-map starfield (`engine/render/shaders/planet_sky.fdg`) still use their own backgrounds.
 Orthographic cameras get only airglow (no stars or moon, the view has one sky
 direction). No star catalogue, eclipses, lunar libration or planets. Exposure is
 host-owned: with auto exposure enabled night skies are brightened accordingly.

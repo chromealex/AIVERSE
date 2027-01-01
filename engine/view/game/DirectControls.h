@@ -105,11 +105,10 @@ public:
     float rawDeflection() const;          // |offset| / radius of the held stick (0 when idle), before the dead zone
     // deflection in [-1, 1]^2 (screen axes: +y down), dead zone removed and rescaled; length <= 1
     void value(float& x, float& y) const;
-    // where to draw: base centre and knob (logical points)
-    void geometry(float screenW, float screenH, float& bx, float& by, float& kx, float& ky) const;
     const DirectControlStickConfig& config() const { return cfg_; }
 
 private:
+    friend class DirectControls;   // draws it
     DirectControlStickConfig cfg_;
     bool active_ = false;
     int64_t pointer_ = -1;

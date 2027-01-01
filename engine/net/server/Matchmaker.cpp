@@ -1,14 +1,15 @@
 // Automatic matchmaking. Queues come from the server config (team count, team size, bot fill,
 // rating window). Players queue with the maps their copy of the game has; a match needs a map
 // every chosen player has with the same data hash and the right team layout.
+// engine/fledge/match_queue.fdg chooses who plays together, and the seats.
 #include "ServerInternal.h"
+#include "engine/fledge/Call.h"
 #include <algorithm>
-#include <cstdlib>
 #include <fstream>
-#include <set>
 #include <sstream>
 
 namespace nemi::net {
+using namespace nemi::fledge::detail;
 
 const QueueConfig* Server::Impl::queue(const std::string& id) const {
     for (auto& q : cfg.queues) if (q.id == id) return &q;
@@ -16,15 +17,9 @@ const QueueConfig* Server::Impl::queue(const std::string& id) const {
 }
 
 static bool mapFits(const MapInfo& m, const QueueConfig& q) {
-    if (m.players() != q.teams * q.teamSize) return false;
-    std::map<uint8_t, int> perTeam;
-    for (auto t : m.slotTeams) ++perTeam[t];
-    if (perTeam.size() != q.teams) return false;
-    for (auto& [t, n] : perTeam) if (n != q.teamSize) return false;
-    return true;
+    const ThreadMemory memory;
+    return nemi_fdg_match_fits({const_cast<uint8_t*>(m.slotTeams.data()), int64_t(m.slotTeams.size())}, int32_t(q.teams), int32_t(q.teamSize));
 }
-
-static bool sameMap(const MapInfo& a, const MapInfo& b) { return a.file == b.file && a.dataHash == b.dataHash; }
 
 void Server::Impl::onQueueJoin(Client& c, ByteReader& rd) {
     const std::string id = rd.str();
@@ -67,48 +62,46 @@ void Server::Impl::matchmake() {
         for (auto& [id, c] : clients) if (c->queueId == q.id && c->conn) waiting.push_back(c.get());
         std::stable_sort(waiting.begin(), waiting.end(), [](Client* a, Client* b) { return a->queuedAt < b->queuedAt; });
         const size_t need = size_t(q.teams) * q.teamSize;
-        std::set<uint32_t> used;
-        for (Client* anchor : waiting) {
-            if (used.count(anchor->id)) continue;
-            const uint64_t waitedSec = (now - anchor->queuedAt) / 1000;
-            const int range = int(q.ratingRange + q.ratingWidenPerSec * waitedSec);
-            const int base = rating(q.id, anchor->key).value;
-            std::vector<Client*> group = {anchor};
-            std::vector<MapInfo> common = anchor->queueMaps;
-            for (Client* o : waiting) {
-                if (group.size() == need) break;
-                if (o == anchor || used.count(o->id) || o->gameId != anchor->gameId) continue;
-                if (std::abs(rating(q.id, o->key).value - base) > range) continue;
-                std::vector<MapInfo> both;
-                for (auto& m : common) for (auto& om : o->queueMaps) if (sameMap(m, om)) { both.push_back(m); break; }
-                if (both.empty()) continue;
-                group.push_back(o);
-                common = std::move(both);
-            }
-            if (group.size() < need && !(q.botFillSec && waitedSec >= q.botFillSec)) continue;
-            for (Client* g : group) used.insert(g->id);
+        std::vector<QueueGuest> guests;
+        std::vector<int32_t> maps;
+        std::map<std::pair<std::string, uint64_t>, int32_t> numbers;   // file and data of a map -> its number
+        std::map<std::string, int32_t> games;
+        guests.reserve(waiting.size());
+        for (const Client* c : waiting) {
+            QueueGuest g{};
+            g.since = int64_t(c->queuedAt); g.rating = rating(q.id, c->key).value;
+            g.game = games.try_emplace(c->gameId, int32_t(games.size())).first->second;
+            g.first = int32_t(maps.size()); g.maps = int32_t(c->queueMaps.size());
+            for (auto& m : c->queueMaps) maps.push_back(numbers.try_emplace({m.file, m.dataHash}, int32_t(numbers.size())).first->second);
+            guests.push_back(g);
+        }
+        const QueueRules rules{int32_t(need), int32_t(q.ratingRange), int32_t(q.ratingWidenPerSec), int32_t(q.botFillSec)};
+        std::vector<int32_t> picked(std::max(need, guests.size())), shared(maps.size()), ranks(need), places(need);
+        int32_t counts[2]{};
+        for (int32_t at = 0;; ++at) {
+            at = nemi_fdg_match_next(items(std::span(guests)), items(std::span(maps)), rules, int64_t(now), at, items(std::span(picked)), items(std::span(shared)), {counts, 2});
+            if (size_t(at) >= guests.size()) break;
+            Client* anchor = waiting[size_t(at)];
+            const auto players = size_t(counts[0]);
 
-            const MapInfo map = common[size_t(rng() % common.size())];
+            const MapInfo map = anchor->queueMaps[size_t(shared[size_t(rng() % uint64_t(counts[1]))])];
             Room& r = createRoom(q.title, anchor->gameId, map, q.settings);
             r.matchmade = true;
             r.queueId = q.id;
             r.hostId = anchor->id;
             // Balance: strongest first, snake order over teams (1,2,2,1,1,2...).
-            std::stable_sort(group.begin(), group.end(), [&](Client* a, Client* b) { return rating(q.id, a->key).value > rating(q.id, b->key).value; });
-            std::vector<uint8_t> teamValues;
-            for (auto t : map.slotTeams) if (std::find(teamValues.begin(), teamValues.end(), t) == teamValues.end()) teamValues.push_back(t);
-            std::sort(teamValues.begin(), teamValues.end());
-            auto takeSlot = [&](uint8_t team) -> int {
-                for (size_t i = 0; i < map.slotTeams.size(); ++i) if (map.slotTeams[i] == team && r.slots[i].kind == SlotKind::Open) return int(i);
-                return -1;
-            };
-            for (size_t i = 0; i < group.size(); ++i) {
-                const size_t round = i / q.teams, pos = i % q.teams;
-                const size_t teamIdx = round % 2 == 0 ? pos : q.teams - 1 - pos;
-                int slot = takeSlot(teamValues[teamIdx]);
-                for (size_t k = 0; slot < 0 && k < teamValues.size(); ++k) slot = takeSlot(teamValues[k]);
-                SlotEntry& s = r.slots[size_t(slot)];
-                s.kind = SlotKind::Human; s.clientId = group[i]->id; s.name = group[i]->name; s.ready = true;
+            std::vector<int32_t> ratingsOf;
+            for (size_t i = 0; i < players; ++i) ratingsOf.push_back(guests[size_t(picked[i])].rating);
+            {
+                const ThreadMemory memory;
+                nemi_fdg_match_seats(items(std::span(ratingsOf)), {const_cast<uint8_t*>(map.slotTeams.data()), int64_t(map.slotTeams.size())}, int32_t(q.teams), items(std::span(ranks)), items(std::span(places)));
+            }
+            std::vector<Client*> group;
+            for (size_t i = 0; i < players; ++i) {
+                Client* c = waiting[size_t(picked[size_t(ranks[i])])];
+                group.push_back(c);
+                SlotEntry& s = r.slots[size_t(places[i])];
+                s.kind = SlotKind::Human; s.clientId = c->id; s.name = c->name; s.ready = true;
             }
             for (size_t i = 0; i < r.slots.size(); ++i)
                 if (r.slots[i].kind == SlotKind::Open) { r.slots[i].kind = SlotKind::Bot; r.slots[i].name = "@net.bot"; r.slots[i].ready = true; }

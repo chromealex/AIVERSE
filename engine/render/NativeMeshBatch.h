@@ -7,6 +7,7 @@
 #include "Renderer3D.h"
 #include "NativePresentationRetirement.h"
 #include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -22,12 +23,13 @@ public:
     ~NativeMeshBatch() noexcept {discard();}
 
     void stage(Mesh& published,const MeshBuilder& builder) {
+        stage(published,builder.vertices(),builder.indices());
+    }
+    void stage(Mesh& published,std::span<const MeshVertex> points,std::span<const uint32_t> corners) {
         if(published_)throw std::logic_error("NativeMeshBatch: already published");
-        const size_t footprint=builder.empty()?0:
-            builder.vertexCount()*sizeof(MeshVertex)+
-            builder.indices().size()*sizeof(uint32_t);
+        const size_t footprint=corners.empty()?0:points.size_bytes()+corners.size_bytes();
         Mesh replacement{};
-        if(!builder.empty())replacement=builder.upload(device_);
+        if(!corners.empty())replacement=uploadMesh(device_,points,corners);
         try {
             for(auto& entry:pending_)
                 if(entry.target==&published) {

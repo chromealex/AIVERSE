@@ -1,0 +1,322 @@
+// The block "world" of a map (docs/planets.md): its bodies, how high their ground is, what lies on their cells, and places on them. The bodies are in
+// the first row of a document, each body with a ground is read into lists of the host.
+
+use cube_sphere
+use game_data as data
+use game_rows as doc
+use packet
+use real
+use rules_doc as rules
+
+const _MOST = 16 // bodies
+const _STAR = 3 // as in BodyKind of engine/spatial/Surface.h
+
+// Flags of cells, as in engine/nav/MapGrid.h.
+const _GROUND = 1
+const _WATER = 2
+const _NO_BUILD = 4
+const _RAMP = 8
+const _ROCK = 16
+const _ROAD = 32
+
+struct WorldBody[T] {
+	id: str
+	kind: int
+	radius: T
+	side: int
+	sea: T
+	shell: T // how high above the ground its orbit is
+	parent: int
+	around: str
+	far, period, phase: T // its own way around the parent
+	x, y, z: T
+}
+
+fn _all[T: real.Real](b: rules.Book[T], world: doc.At) -> [doc.At] = rules.items(b, rules.at(b, world, "bodies"))
+
+fn _find[T: real.Real](all: [WorldBody[T]], id: str) -> int {
+	for i in 0..len(all) { if all[i].id==id { return i } }
+	return -1
+}
+
+fn _kind(name, place: str) -> int! {
+	return match name {
+		"planet" => 1
+		"moon" => 2
+		"star" => _STAR
+		"plane" => fail(place+": kind 'plane' is implicit (a map without a world block)")
+		_ => fail(place+": unknown kind '"+name+"' (planet, moon, star)")
+	}
+}
+
+fn _body[T: real.Real](b: rules.Book[T], j: doc.At, before: [WorldBody[T]]) -> WorldBody[T]! {
+	let zero = real.whole(b.one, 0)
+	let id = rules.text(b, j, "id", "body"+str(len(before)))
+	let place = "map world body '"+id+"'"
+	if _find(before, id)>=0 { fail(place+": defined twice") }
+	let kind = _kind(rules.text(b, j, "kind", "planet"), place)?
+	let radius = rules.number(b, j, "radius", real.whole(b.one, 32))?
+	if radius<real.whole(b.one, 2)||real.whole(b.one, 1200)<radius { fail(place+": radius must be 2..1200") }
+	let side = kind==_STAR ? 0 : rules.int_of(rules.whole(b, j, "faceSize", 0)?)
+	if kind!=_STAR&&(side<2||side>512) { fail(place+": faceSize must be 2..512") }
+	let sea = rules.number(b, j, "seaLevel", zero)?
+	let shell = rules.number(b, j, "orbitAltitude", radius*real.ratio(b.one, 15, 100))?
+	if !(zero<shell)||real.whole(b.one, 1500)<radius+shell { fail(place+": orbitAltitude must be > 0 (radius + altitude <= 1500)") }
+	let out = WorldBody { id, kind, radius, side, sea, shell, parent: -1, around: "", far: zero, period: zero, phase: zero, x: zero, y: zero, z: zero }
+	let way = rules.at(b, j, "orbit")
+	if rules.is_object(b, way) {
+		out.around = rules.text(b, way, "around", "")
+		out.far = rules.number(b, way, "radius", zero)?
+		out.period = rules.number(b, way, "period", zero)?
+		out.phase = rules.number(b, way, "phase", zero)?
+		if !(zero<out.period) { fail(place+": orbit.period must be > 0 (seconds)") }
+	}
+	let pos = rules.at(b, j, "pos")
+	if rules.is_list(b, pos) {
+		out.x = rules.as_real(b, rules.item(b, pos, 0), zero)?
+		out.y = rules.as_real(b, rules.item(b, pos, 1), zero)?
+		out.z = rules.as_real(b, rules.item(b, pos, 2), zero)?
+	}
+	return out
+}
+
+// The bodies, and on which one a match starts.
+// `world` is the block in the document.
+fn bodies[T: real.Real+packet.Sent](b: rules.Book[T], world: doc.At) -> [long]! {
+	let from = _all(b, world)
+	if len(from)==0 { fail("map world: no bodies") }
+	if len(from)>_MOST { fail("map world: at most "+str(_MOST)+" bodies") }
+	let all: [WorldBody[T]] = []
+	for j in from { push(all, _body(b, j, all)?) }
+	for i in 0..len(all) {
+		let x = all[i]
+		if len(x.around)==0 { continue }
+		x.parent = _find(all, x.around)
+		if x.parent<0||x.parent>=i { fail("map world body '"+x.id+"': orbit.around '"+x.around+"' must name an earlier body") }
+	}
+	var start = -1
+	if rules.has(b, world, "start") {
+		let id = rules.text(b, world, "start", "")
+		start = _find(all, id)
+		if start<0 { fail("map world: unknown start body '"+id+"'") }
+	}
+	for i in 0..len(all) { if start<0&&all[i].side>0 { start = i } }
+	if start<0 { fail("map world: no body with a surface") }
+	let p = packet.new_packet()
+	packet.put(p, start)
+	packet.put(p, len(all))
+	for x in all {
+		packet.text(p, x.id)
+		packet.put(p, x.kind)
+		packet.real_out(p, x.radius)
+		packet.put(p, x.side)
+		packet.real_out(p, x.sea)
+		packet.real_out(p, x.shell)
+		packet.put(p, x.parent)
+		packet.real_out(p, x.far)
+		packet.real_out(p, x.period)
+		packet.real_out(p, x.phase)
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	return p.n
+}
+
+fn _name[T: real.Real](b: rules.Book[T], j: doc.At, i: int) -> str = "map world body '"+rules.text(b, j, "id", "body"+str(i))+"'"
+
+fn _short(n: long) -> int = (int(n&65535)^32768)-32768
+
+// Heights of the corners of a body, in steps of 1/16, face by face; they are zero before.
+fn corners[T: real.Real](b: rules.Book[T], world: doc.At, body, side: int, out: [i16]) -> bool! {
+	let j = _all(b, world)[body]
+	let land = rules.at(b, j, "terrain")
+	let from = rules.places(b, rules.at(b, land, "corners"))
+	if len(from)>0 {
+		if len(from)!=len(out) { fail(_name(b, j, body)+": terrain.corners needs 6*(faceSize+1)^2 = "+str(len(out))+" values") }
+		for i in 0..len(out) { out[i] = _short(rules.as_whole(b, from[i], 0)?) }
+	} else if rules.has(b, land, "cornersFile") {
+		let place = _name(b, j, body)+": map terrain.cornersFile '"+rules.text(b, land, "cornersFile", "")+"'"
+		let blob = rules.at(b, land, "cornersBlob")
+		if !rules.is_text(b, blob) { fail(place+" was not loaded (applyCornersFile)") }
+		let spot = b.doc.rows[blob.row]
+		if spot.to-spot.from!=2*len(out) { fail(place+": expected "+str(2*len(out))+" bytes ((w+1)*(h+1) int16), got "+str(spot.to-spot.from)) }
+		let text = b.doc.text
+		for i in 0..len(out) { out[i] = _short(long(text[spot.from+2*i])|long(text[spot.from+2*i+1])<<8) }
+	}
+	_join_seams(side, out)
+	return true
+}
+
+// Corners where faces meet are there two or three times: they get their mean. Tools write them equal.
+fn _join_seams(side: int, out: [i16]) {
+	let ball = cube_sphere.sphere(side, real.Fix { raw: 0 })
+	for face in 0..6 {
+		for j in 0..side+1 {
+			for i in 0..side+1 {
+				if i!=0&&j!=0&&i!=side&&j!=side { continue }
+				let same = cube_sphere.same_corners(ball, face, i, j)
+				if same[0]!=cube_sphere.corner_id(ball, face, i, j) { continue }
+				var sum = 0
+				for k in same { sum += out[k] }
+				let n = len(same)
+				let mean = sum>=0 ? (sum+n/2)/n : -((-sum+n/2)/n)
+				for k in same { out[k] = mean }
+			}
+		}
+	}
+}
+
+// What a letter of a map means.
+fn cell_flags(c: int) -> int {
+	return match c {
+		'~' => _WATER
+		'#' => 0
+		',' => _GROUND|_NO_BUILD
+		'=' => _GROUND|_WATER|_NO_BUILD
+		'/' => _GROUND|_RAMP|_NO_BUILD
+		'R' => _GROUND|_ROCK
+		'+' => _GROUND|_ROAD
+		_ => _GROUND
+	}
+}
+
+// Cells of the match, `wide` in each row; digging: which ground that can be dug lies there, from 1 on, and how hard it is.
+struct WorldCells[T] {
+	wide: int
+	flags: [u8]
+	level: [i8]
+	dig: [u8]
+	hard: [T]
+	res: [i16]
+	much: [T]
+}
+
+struct WorldRules[T] {
+	letters: [int] // of what can be dug
+	hard: [T]
+	goods: [str]
+	most: [T] // of a resource on a cell
+}
+
+fn known[T: real.Real+packet.Sent](n: [long], one: T) -> WorldRules[T] {
+	let p = packet.opened(n)
+	let out: WorldRules[T] = WorldRules { letters: [], hard: [], goods: [], most: [] }
+	for _ in 0..packet.number(p) {
+		push(out.letters, packet.number(p)&255)
+		push(out.hard, packet.real_in(p, one))
+	}
+	for _ in 0..packet.number(p) {
+		push(out.goods, packet.word(p))
+		push(out.most, packet.real_in(p, one))
+	}
+	return out
+}
+
+fn _spot[T: real.Real](b: rules.Book[T], rows: [doc.At], y: int) -> data.TextSpot {
+	return y<len(rows)&&rules.is_text(b, rows[y]) ? b.doc.rows[rows[y].row] : data.TextSpot { kind: data.TEXT, from: 0, to: 0, count: 0 }
+}
+
+// Reads the cells of a body, whose first row in the match is `row`. The cells hold no resources and nothing to dig before.
+fn cells[T: real.Real](b: rules.Book[T], world: doc.At, body, side, row: int, k: WorldRules[T], c: WorldCells[T]) -> bool! {
+	let j = _all(b, world)[body]
+	let faces = rules.places(b, rules.at(b, rules.at(b, j, "terrain"), "faces"))
+	if len(faces)!=0&&len(faces)!=6 { fail(_name(b, j, body)+": terrain.faces needs 6 faces") }
+	let digs = array(256, 0)
+	let flags = array(256, 0)
+	for i in 0..256 { flags[i] = cell_flags(i) }
+	for i in 0..len(k.letters) { if digs[k.letters[i]]==0 { digs[k.letters[i]] = i+1 } }
+	let text = b.doc.text
+	for f in 0..6 {
+		let face = len(faces)>0 ? faces[f] : rules.nowhere()
+		let rows = rules.places(b, rules.at(b, face, "rows"))
+		let levels = rules.places(b, rules.at(b, face, "levels"))
+		for y in 0..side {
+			let line = _spot(b, rows, y)
+			let first = (row+f*side+y)*c.wide
+			for x in 0..side {
+				let letter = line.from+x<line.to ? int(text[line.from+x]) : '.'
+				let dug = digs[letter]
+				c.flags[first+x] = dug>0 ? 0 : flags[letter]
+				if dug>0 {
+					c.dig[first+x] = dug&255
+					c.hard[first+x] = k.hard[dug-1]
+				}
+			}
+			let steps = _spot(b, levels, y)
+			for x in 0..min(side, steps.to-steps.from) {
+				let digit = int(text[steps.from+x])-'0'
+				if digit>=0&&digit<=9 { c.level[first+x] = digit }
+			}
+		}
+		for m in rules.members(b, rules.at(b, face, "fields")) {
+			let which = _good(k.goods, m.name)
+			if which<0 { fail(_name(b, j, body)+" fields: unknown resource '"+m.name+"'") }
+			let piles = rules.places(b, m.value)
+			for y in 0..min(side, len(piles)) {
+				let line = _spot(b, piles, y)
+				let first = (row+f*side+y)*c.wide
+				for x in 0..min(side, line.to-line.from) {
+					let digit = int(text[line.from+x])-'0'
+					if digit<1||digit>9||int(c.flags[first+x])&_GROUND==0 { continue }
+					c.res[first+x] = which
+					c.much[first+x] = real.part(real.times(k.most[which], digit), 9)
+				}
+			}
+		}
+	}
+	return true
+}
+
+fn _good(goods: [str], id: str) -> int {
+	for i in 0..len(goods) { if goods[i]==id { return i } }
+	return -1
+}
+
+// A place of a map {body, face, x, y}: the body, the face, and where on it. `start`: the body where a match starts.
+fn place[T: real.Real+packet.Sent](b: rules.Book[T], names: [str], sides: [int], start: int) -> [long]! = place_at(b, doc.At { row: 0 }, names, sides, start)
+
+fn place_at[T: real.Real+packet.Sent](b: rules.Book[T], j: doc.At, names: [str], sides: [int], start: int) -> [long]! {
+	let which = rules.at(b, j, "body")
+	let named = rules.is_text(b, which) ? rules.as_text(b, which, "") : ""
+	let body = rules.is_text(b, which) ? _good(names, named) : rules.int_of(rules.as_whole(b, which, start)?)
+	if body<0||body>=len(names) { fail("map position: unknown body '"+named+"'") }
+	if sides[body]<=0 { fail("map position: body '"+names[body]+"' has no surface") }
+	let face = rules.int_of(rules.whole(b, j, "face", 0)?)
+	if face<0||face>5 { fail("map position: face must be 0..5") }
+	let zero = real.whole(b.one, 0)
+	let side = real.whole(b.one, sides[body])
+	let p = packet.new_packet()
+	packet.put(p, body)
+	packet.put(p, face)
+	packet.real_out(p, real.within(rules.number(b, j, "x", zero)?, zero, side))
+	packet.real_out(p, real.within(rules.number(b, j, "y", zero)?, zero, side))
+	return p.n
+}
+
+fn _deaf(what, row: int, key, value: str) {}
+
+fn _book(text: str) -> rules.Book[real.Fix] {
+	let d = doc.open(data.bytes_of(text))??rules.fail_open()
+	return rules.Book { doc: d, one: real.Fix { raw: 0 }, hears: false, tell: _deaf, given: len(d.rows) }
+}
+
+test "the ground of a body" {
+	let b = _book("{\"bodies\":[{\"kind\":\"star\"},{\"id\":\"a\",\"faceSize\":2,\"orbit\":{\"around\":\"body0\",\"period\":3},\"terrain\":{\"faces\":[{\"rows\":[\"#D\",\"~\"],\"levels\":[\"12\"],\"fields\":{\"ore\":[\"99\",\"39\"]}},{},{},{},{},{}]}}]}")
+	let p = packet.opened(bodies(b, doc.At { row: 0 })??[])
+	assert packet.number(p)==1&&packet.number(p)==2&&packet.word(p)=="body0"&&packet.number(p)==_STAR
+	let high: [i16] = array(54, 0)
+	high[0] = 9
+	_join_seams(2, high)
+	assert high[0]==3&&len(filter(range(0, 54), i => high[i]==3))==3
+	let zero = real.Fix { raw: 0 }
+	let k = WorldRules { letters: ['D'], hard: [real.Fix { raw: 7 }], goods: ["ore"], most: [real.Fix { raw: 90 }] }
+	let flags: [u8] = array(24, 0)
+	let level: [i8] = array(24, 0)
+	let dig: [u8] = array(24, 0)
+	let res: [i16] = array(24, -1)
+	let c = WorldCells { wide: 2, flags, level, dig, hard: array(24, zero), res, much: array(24, zero) }
+	assert cells(b, doc.At { row: 0 }, 1, 2, 0, k, c)??false
+	assert c.flags[0]==0&&c.dig[1]==1&&c.hard[1].raw==7&&c.flags[2]==_WATER&&c.flags[3]==_GROUND&&c.level[1]==2
+	assert c.res[2]==-1&&c.res[3]==0&&c.much[3].raw==90
+}

@@ -1,0 +1,282 @@
+// Which clusters of a STRATA mesh are drawn (engine/render/StrataGpuCulling.cpp): from the roots down to the first level whose
+// error is small enough on the screen. What is wrong in the data is written down, and then nothing of the result is used.
+use clip_box as box
+
+struct Instance {
+	world: mat4
+	primitive, enabled, token, padding: u32
+}
+
+struct Selected {
+	what: uvec4 // token, first index, indices, material
+	from: uvec4 // node, primitive, first index in the primitive
+}
+
+struct Params {
+	view_projection: mat4
+	instances, room: u32
+	view: uvec2
+	threshold: float // in pixels
+	from_zero: u32
+	cull: u32
+	base_vertex: int
+	kept_nodes: u32 // so many nodes remember if they were refined
+	previous: u32 // 1 if there is a previous frame; with MASK the place of the first instance in the mask
+	keep: float // the threshold changes by this part, so that a node does not go back and forth
+	most_indices: u32 // of all clusters, 0 for no limit
+	flags: u32
+	padding_a, padding_b, padding_c: u32
+}
+
+const DRAWS = 1 // write a draw command for each cluster
+const MASK = 2 // instances that are 0 in the mask are left out
+const VERIFY = 4 // but only if that is so for all their roots too
+
+// `counters`: clusters, 1 if there was no room, nodes seen, 1 if the data is wrong.
+fn wrong(counters: [u32]) { atomic_or(counters[3], u32(1)) }
+
+struct Node {
+	low, high: vec4
+	child, children, first_index, indices: u32
+	material, resident: u32
+	error: float
+	padding: u32
+}
+
+fn read(data: [u32], nodes, id: u32) -> Node {
+	let a = nodes/4+id*16
+	return Node {
+		low: vec4(bitcast_float(data[a]), bitcast_float(data[a+1]), bitcast_float(data[a+2]), 0.0),
+		high: vec4(bitcast_float(data[a+4]), bitcast_float(data[a+5]), bitcast_float(data[a+6]), 0.0),
+		child: data[a+8],
+		children: data[a+9],
+		first_index: data[a+10],
+		indices: data[a+11],
+		material: data[a+12],
+		resident: data[a+13],
+		error: bitcast_float(data[a+14]),
+		padding: u32(0),
+	}
+}
+
+fn pixels(clip: mat4, node: Node, params: Params) -> float { return box.error_pixels(clip, node.low.xyz, node.high.xyz, node.error, params.view, params.from_zero!=0, 1e30) }
+
+// A root that could be refined is never left out: that is decided before the frustum.
+fn never_seen(data: [u32], clip: mat4, params: Params, nodes, roots, count, base, length: u32) -> bool {
+	if params.cull==0||params.keep!=0.0||count==0||count>64 { return false }
+	for r in u32(0)..count {
+		let root = data[roots+r]
+		if root<base||root>=base+length { return false }
+		let n = read(data, nodes, root)
+		if n.resident==0||!box.numbers(n.low)||!box.numbers(n.high)||n.low.x>n.high.x||n.low.y>n.high.y||n.low.z>n.high.z { return false }
+		if n.children!=0&&pixels(clip, n, params)>params.threshold { return false }
+		if !box.outside(clip, n.low.xyz, n.high.xyz, false) { return false }
+	}
+	return true
+}
+
+// `data` is GpuMetadataHeader and what is behind it, `draws` commands of 5 words, `before` and `after` a word for each node.
+@compute(64)
+fn select_clusters(@builtin(global_invocation_id) id: uvec3, data: [u32], instances: [Instance], ranges: [Selected], counters, draws, before, after, mask: [u32], params: Params) {
+	if id.x>=params.instances { return }
+	let primitives = data[1]
+	let node_count = data[2]
+	let root_count = data[3]
+	let nodes = data[5]
+	if data[0]!=2||primitives==0||node_count==0||root_count==0 {
+		wrong(counters)
+		return
+	}
+	let instance = instances[id.x]
+	if instance.enabled==0 { return }
+	if instance.primitive>=primitives {
+		wrong(counters)
+		return
+	}
+	let p = data[4]/4+instance.primitive*8
+	let base = data[p+3]
+	let length = data[p+4]
+	let root_base = data[p+5]
+	let root_length = data[p+6]
+	let gpu_first = data[p+7]
+	if gpu_first==0xffffffff||base>node_count||length>node_count-base||root_base>root_count||root_length>root_count-root_base {
+		wrong(counters)
+		return
+	}
+	let roots = data[6]/4+root_base
+	let clip = params.view_projection*instance.world
+	if params.flags&MASK!=0&&mask[0]==0&&mask[params.previous+id.x+1]==0 {
+		if params.flags&VERIFY==0||never_seen(data, clip, params, nodes, roots, root_length, base, length) { return }
+	}
+	var sum = u32(0)
+	var stack = array(128, u32(0))
+	for r in u32(0)..root_length {
+		let root = data[roots+r]
+		if root<base||root>=base+length {
+			wrong(counters)
+			return
+		}
+		stack[0] = root
+		var top = 1
+		var visits = u32(0)
+		while top>0 {
+			visits += 1
+			top -= 1
+			let at = stack[top]
+			if visits>length||at>=node_count {
+				wrong(counters)
+				return
+			}
+			let node = read(data, nodes, at)
+			atomic_add(counters[2], u32(1))
+			if node.resident==0 {
+				wrong(counters)
+				return
+			}
+			var threshold = params.threshold
+			let kept = params.keep>0.0&&at<params.kept_nodes
+			if kept&&params.previous!=0 { threshold *= select(1.0+params.keep, 1.0-params.keep, before[at]!=0) }
+			var refine = node.children!=0&&pixels(clip, node, params)>threshold
+			if refine {
+				if node.child<base||node.child>=base+length||node.children>base+length-node.child {
+					wrong(counters)
+					return
+				}
+				for c in u32(0)..node.children {
+					if data[nodes/4+(node.child+c)*16+13]==0 {
+						refine = false
+						break
+					}
+				}
+				if refine&&u32(top)+node.children>128 {
+					wrong(counters)
+					return
+				}
+			}
+			if kept { after[at] = u32(refine) }
+			if refine {
+				for c in u32(0)..node.children { stack[top+int(c)] = node.child+node.children-1-c }
+				top += int(node.children)
+				continue
+			}
+			if params.cull!=0&&box.outside(clip, node.low.xyz, node.high.xyz, false) { continue }
+			if node.indices==0||gpu_first>0xffffffff-node.first_index {
+				wrong(counters)
+				return
+			}
+			if params.most_indices!=0 {
+				if node.indices%3!=0||node.indices>params.most_indices-sum {
+					wrong(counters)
+					return
+				}
+				sum += node.indices
+			}
+			let place = atomic_add(counters[0], u32(1))-1
+			if place>=params.room {
+				atomic_or(counters[1], u32(1))
+				continue
+			}
+			let first = gpu_first+node.first_index
+			ranges[place].what = uvec4(instance.token, first, node.indices, node.material)
+			ranges[place].from = uvec4(at, instance.primitive, node.first_index, 0)
+			if params.flags&DRAWS!=0 {
+				draws[place*5] = node.indices
+				draws[place*5+1] = u32(1)
+				draws[place*5+2] = first
+				draws[place*5+3] = bitcast_u32(params.base_vertex)
+				draws[place*5+4] = u32(0)
+			}
+		}
+	}
+}
+
+struct Clear {
+	count, each: u32 // items, and words in one
+	padding: uvec2
+}
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, words: [u32], params: Clear) {
+	if id.x>=params.count { return }
+	for k in u32(0)..params.each { words[id.x*params.each+k] = u32(0) }
+}
+
+struct Finish {
+	room, draws: u32 // clusters, and how many commands there are
+	fallback: u32 // 1: draw all of the mesh if the selection is of no use
+	first_index, indices: u32
+	base_vertex: int
+	nodes, previous: u32
+}
+
+// If the selection is of no use, its commands draw nothing and the nodes remember what they did before.
+@compute(64)
+fn finish(@builtin(global_invocation_id) id: uvec3, draws, counters, before, after: [u32], params: Finish) {
+	if counters[1]==0&&counters[3]==0&&counters[0]<=params.room { return }
+	let i = id.x
+	if i<params.nodes {
+		var old = u32(0)
+		if params.previous!=0 { old = before[i] }
+		after[i] = old
+	}
+	if i>=params.draws { return }
+	draws[i*5] = u32(0)
+	draws[i*5+1] = u32(0)
+	if i==0&&params.fallback!=0 {
+		draws[0] = params.indices
+		draws[1] = u32(1)
+		draws[2] = params.first_index
+		draws[3] = bitcast_u32(params.base_vertex)
+		draws[4] = u32(0)
+	}
+}
+
+struct Encode {
+	room, commands: u32 // clusters, and how many commands there are
+	staged_first, staged: u32 // where the indices of the clusters begin, and how many
+	first_index, indices: u32 // of the whole mesh
+	base_vertex, token: u32
+	primitive, material: u32
+}
+
+// Commands for draws that the card encodes itself (Metal). Everything is looked at before the first is written: a cluster of somebody else, one that is
+// there twice or indices that overlap, and the whole mesh is drawn instead.
+@compute(1)
+fn encode(@builtin(global_invocation_id) id: uvec3, ranges: [Selected], counters: [u32], commands, status: [u32], params: Encode) {
+	if id.x!=0 { return }
+	let made = counters[0]
+	var failed = counters[1]!=0||counters[3]!=0||made>params.room
+	if !failed {
+		for i in u32(0)..made {
+			let what = ranges[i].what
+			let from = ranges[i].from
+			if what.x!=params.token||from.y!=params.primitive||what.w!=params.material||from.w!=0||what.z==0||what.z%3!=0||from.z>params.staged||what.z>params.staged-from.z||
+				what.y!=params.staged_first+from.z { failed = true }
+			if failed { break }
+			for j in u32(0)..i {
+				let other = ranges[j].from
+				if from.x==other.x||from.z<other.z+ranges[j].what.z&&other.z<from.z+what.z { failed = true }
+			}
+		}
+	}
+	for i in u32(0)..params.commands {
+		var count = u32(0)
+		var first = u32(0)
+		if failed {
+			if i==0 {
+				count = params.indices
+				first = params.first_index
+			}
+		} else if i<made {
+			count = ranges[i].what.z
+			first = ranges[i].what.y
+		}
+		let used = count!=0
+		commands[i*5] = count
+		commands[i*5+1] = select(u32(0), u32(1), used)
+		commands[i*5+2] = first
+		commands[i*5+3] = select(u32(0), params.base_vertex, used)
+		commands[i*5+4] = u32(0)
+	}
+	status[0] = select(u32(0), u32(1), failed)
+}

@@ -1,0 +1,185 @@
+// Small helpers over std/js for the parts of this library.
+//
+// Handlers of events are made once for each kind of object and stay (`nemi_web_fdg_keep`): `bind` gives them the object that they are for.
+// A function value made for one call would be gone, and its place used again, when the event comes.
+use c
+use js
+
+link "attempt.js"
+extern fn attempt_call(o: ptr, method: str, args: [ptr]) -> ptr = "attempt_call"
+extern fn attempt_new(kind: ptr, args: [ptr]) -> ptr = "attempt_new"
+
+// o.method(args), and whether it did not throw. The result is thrown away.
+fn tried(o: ptr, method: str, args: [ptr]) -> bool {
+	let answer = attempt_call(o, method, args)
+	let good = js.length(answer)==1
+	js.release(answer)
+	return good
+}
+
+// o.method(args), or null when it throws
+fn call_or_null(o: ptr, method: str, args: [ptr]) -> ptr { return first(attempt_call(o, method, args)) }
+
+// o.method(args), and whether it did not throw; what it threw goes to the console after `name`, when there is one.
+fn worked(o: ptr, method: str, args: [ptr], name: str) -> bool {
+	let answer = attempt_call(o, method, args)
+	let good = js.length(answer)==1
+	if !good { _tell(answer, name) }
+	js.release(answer)
+	return good
+}
+
+// new kind(args), or null when it throws, also with a word to the console
+fn made_or_warned(kind: str, args: [ptr], name: str) -> ptr {
+	let type = js.global(kind)
+	let answer = attempt_new(type, args)
+	js.release(type)
+	if js.length(answer)!=1 { _tell(answer, name) }
+	return first(answer)
+}
+
+fn _tell(answer: ptr, name: str) {
+	if name=="" { return }
+	let error = js.at(answer, 1)
+	warn(name, error)
+	js.release(error)
+}
+
+// new kind(args), or null when it throws or when the browser does not have it
+fn make_or_null(kind: str, args: [ptr]) -> ptr {
+	let type = js.global(kind)
+	if c.is_null(type) { return c.null() }
+	let made = first(attempt_new(type, args))
+	js.release(type)
+	return made
+}
+
+fn first(answer: ptr) -> ptr {
+	let value = js.length(answer)==1 ? js.at(answer, 0) : c.null()
+	js.release(answer)
+	return value
+}
+
+// handler(for_what, ...what the event brings)
+fn bind(handler, for_what: ptr) -> ptr { return js.call(handler, "bind", [c.null(), for_what]) }
+
+fn call_and_forget(o: ptr, method: str, args: [ptr]) { js.release(js.call(o, method, args)) }
+
+// Sets o[key] to a value of which only o has a need.
+fn give(o: ptr, key: str, value: ptr) {
+	js.set(o, key, value)
+	js.release(value)
+}
+
+fn num_at(list: ptr, i: int) -> f64 {
+	let item = js.at(list, i)
+	let value = js.to_num(item)
+	js.release(item)
+	return value
+}
+
+fn num_of(o: ptr, key: str) -> f64 { return js.get_num(o, key) }
+
+// The bytes of a typed array or of an ArrayBuffer, put at `to` in the memory of the host.
+fn put_bytes(bytes: ptr, to: ptr, count: int) {
+	if count==0 { return }
+	let room = js.memory(to, count)
+	call_and_forget(room, "set", [bytes])
+	js.release(room)
+}
+
+// what `bind` gave to the handler, when it is a number of the host
+fn id_at(args: ptr) -> long { return long(num_at(args, 0)) }
+
+// The answer of a promise goes to `ok`, what stopped it to `failed`: both are handlers of the host's object, as `bind` gives them.
+fn when(promise, ok, failed: ptr) {
+	call_and_forget(promise, "then", [ok, failed])
+	for o in [promise, ok, failed] { js.release(o) }
+}
+
+// a handler of `handlers` for one object
+fn bound(handlers: ptr, name: str, for_what: ptr) -> ptr {
+	let handler = js.get(handlers, name)
+	let mine = bind(handler, for_what)
+	js.release(handler)
+	return mine
+}
+
+// Handles for the time of one function: `mine` notes one, `let_go` releases all of them.
+fn mine(bag: [ptr], o: ptr) -> ptr {
+	push(bag, o)
+	return o
+}
+fn let_go(bag: [ptr]) { for o in bag { js.release(o) } }
+fn global(bag: [ptr], name: str) -> ptr { return mine(bag, js.global(name)) }
+fn field(bag: [ptr], o: ptr, name: str) -> ptr { return mine(bag, js.get(o, name)) }
+fn text(bag: [ptr], s: str) -> ptr { return mine(bag, js.from_str(s)) }
+fn number(bag: [ptr], x: f64) -> ptr { return mine(bag, js.from_num(x)) }
+fn yes(bag: [ptr]) -> ptr { return mine(bag, js.from_bool(true)) }
+fn document(bag: [ptr]) -> ptr { return global(bag, "document") }
+
+fn is_function(o: ptr, name: str) -> bool {
+	if c.is_null(o) { return false }
+	let value = js.get(o, name)
+	let good = js.type_of(value)=="function"
+	js.release(value)
+	return good
+}
+
+// Names of the module of Emscripten: FS, IDBFS, GL, Module; null for one that the program does without.
+extern fn inside(name: str) -> ptr = "inside"
+
+fn canvas(bag: [ptr]) -> ptr { return field(bag, mine(bag, inside("Module")), "canvas") }
+
+fn listen(target: ptr, event: str, handler: ptr) {
+	let bag: [ptr] = []
+	call_and_forget(target, "addEventListener", [text(bag, event), handler, yes(bag)])
+	let_go(bag)
+}
+
+// document.body gets an element of this kind and style.
+fn element(kind, css: str) -> ptr {
+	let bag: [ptr] = []
+	let made = js.call(document(bag), "createElement", [text(bag, kind)])
+	js.set_str(field(bag, made, "style"), "cssText", css)
+	let_go(bag)
+	return made
+}
+fn put_into(parent, child: ptr) { call_and_forget(parent, "appendChild", [child]) }
+fn put_into_page(child: ptr) {
+	let bag: [ptr] = []
+	put_into(field(bag, document(bag), "body"), child)
+	let_go(bag)
+}
+
+fn warn(what: str, error: ptr) {
+	let bag: [ptr] = []
+	call_and_forget(global(bag, "console"), "warn", [text(bag, what+js.to_str(error))])
+	let_go(bag)
+}
+
+// The picture of a video, a camera or a decoder as RGBA at `to`, through a canvas that `keeper` holds.
+fn read_pixels(keeper, source: ptr, width, height: int, to: ptr) {
+	let bag: [ptr] = []
+	let w = number(bag, f64(width))
+	let h = number(bag, f64(height))
+	let zero = number(bag, 0.0)
+	var canvas = field(bag, keeper, "canvas")
+	if c.is_null(canvas)||int(num_of(canvas, "width"))!=width||int(num_of(canvas, "height"))!=height {
+		canvas = mine(bag, make_or_null("OffscreenCanvas", [w, h]))
+		if c.is_null(canvas) {
+			canvas = mine(bag, js.call(document(bag), "createElement", [text(bag, "canvas")]))
+			js.set_num(canvas, "width", f64(width))
+			js.set_num(canvas, "height", f64(height))
+		}
+		js.set(keeper, "canvas", canvas)
+		let how = mine(bag, js.new_object())
+		js.set_bool(how, "willReadFrequently", true)
+		give(keeper, "brush", js.call(canvas, "getContext", [text(bag, "2d"), how]))
+	}
+	let brush = field(bag, keeper, "brush")
+	call_and_forget(brush, "drawImage", [source, zero, zero, w, h])
+	let picture = mine(bag, js.call(brush, "getImageData", [zero, zero, w, h]))
+	put_bytes(field(bag, picture, "data"), to, width*height*4)
+	let_go(bag)
+}

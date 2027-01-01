@@ -8,9 +8,8 @@
 //
 // Every filled cell keeps its energy; temperature follows from it, so melting takes the latent heat of the material and stops
 // the thermometer until it is paid (enthalpy method). What one cell loses its neighbour gains to the last unit. Integers
-// only: the result is the same on every machine, on every SIMD backend and on the GPU (GpuHeat.h).
+// only: the result is the same on every machine and on the GPU (GpuHeat.h). Written in Fledge: engine/fledge/heat.fdg.
 #pragma once
-#include "engine/core/simd/Simd.h"
 #include <array>
 #include <bit>
 #include <cmath>
@@ -19,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+namespace nemi { struct MatchCrossing; }
 namespace nemi::heat {
 
 struct HeatMaterial {
@@ -69,9 +69,9 @@ public:
     void air(const HeatAir& a);
     void setAmbient(float kelvin);
 
-    HeatReport step(simd::SimdBackend backend = simd::SimdBackend::Auto);
+    HeatReport step();
     // The parts of step(), for the GPU twin and tests: energy of all cells after conduction, then melting water runs.
-    void conduct(simd::SimdBackend backend = simd::SimdBackend::Auto);
+    void conduct();
     HeatReport settle();
 
     const HeatConfig& config() const { return config_; }
@@ -82,6 +82,7 @@ public:
     float kelvin(int x, int y, int z) const;                  // of the air where nothing is
     bool liquid(size_t i) const { return matter_[i] && energy_[i] >= laws_[matter_[i]].meltFrom + (laws_[matter_[i]].meltTo - laws_[matter_[i]].meltFrom) / 2; }
     bool solid(int x, int y, int z) const { return at(x, y, z) && !liquid(index(x, y, z)); }
+    std::vector<int32_t> temperatures() const;                // of all cells, 1/kKelvin K: faster than kelvin() for each
     float melted(size_t i) const;                             // 0 solid .. 1 liquid
     int64_t energy() const;                                   // of everything
     uint32_t version() const { return version_; }             // grows when a cell melts, freezes, moves or goes
@@ -106,13 +107,10 @@ public:
     }
 
 private:
+    friend struct ::nemi::MatchCrossing;   // engine/game/fledge
     bool restore();
-    void prepare();
     void rates();
-    int32_t energyAt(uint8_t material, float kelvin) const;
-    void swap(size_t a, size_t b);
-    void fall(HeatReport& r);
-    void run(HeatReport& r);
+    void fill(std::array<int, 3> from, std::array<int, 3> to, uint8_t material, float kelvin);
     HeatConfig config_;
     std::vector<HeatLaw> laws_;                               // [0] is air
     std::vector<uint8_t> matter_, was_;                       // was_: liquid after the last step
@@ -122,11 +120,5 @@ private:
     int32_t stillFlow_ = 0;
     uint32_t tick_ = 0, version_ = 1;
 };
-
-// One pass of conduction. `temperature` and `flow` have a border of one cell around the field (size + 2 in every direction).
-void heatTemperatures(std::span<const uint8_t> matter, std::span<const int32_t> energy, std::span<const HeatLaw> laws, std::array<int, 3> size,
-                      std::span<const int32_t> airT, std::span<const int32_t> airG, std::span<int32_t> temperature, std::span<int32_t> flow, simd::SimdBackend backend = simd::SimdBackend::Auto);
-void heatExchange(std::span<const uint8_t> matter, std::array<int, 3> size, std::span<const int32_t> temperature, std::span<const int32_t> flow,
-                  std::span<int32_t> energy, simd::SimdBackend backend = simd::SimdBackend::Auto);
 
 } // namespace nemi::heat

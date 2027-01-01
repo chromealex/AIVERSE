@@ -1,0 +1,503 @@
+// What a ray hit and the light that its surface gives back (engine/render/LumaWeaveHybrid{AttributionBvh,Surface*,PbrEvaluate,Reflection*,
+// OcclusionComposite,VtGpuFeedback,TextureSample,TextureArraySample}.h).
+
+struct Counts { counts: uvec4 }
+
+struct Params {
+	counts: uvec4
+	settings: vec4
+}
+
+struct Ray {
+	from_far: vec4
+	way_near: vec4
+}
+
+// Distance and place in the triangle, how much farther the next hit is; 1 if there is one, its triangle.
+struct Hit {
+	place: vec4
+	status: uvec4
+}
+
+struct Triangle { a, b, c: vec4 }
+
+struct Node {
+	low, high: vec4
+	links: uvec4 // first triangle, how many (0: a branch), children
+}
+
+fn huge() -> float { return 340282300000000000000000000000000000000.0 }
+
+fn far() -> float { return 100000000000000000000.0 }
+
+fn long_right(l: float) -> bool { return l>0.0&&l<huge() }
+
+fn shares_right(c: vec4) -> bool { return c.x>=0.0&&c.x<=1.0&&c.y>=0.0&&c.y<=1.0&&c.z>=0.0&&c.z<=1.0&&c.w>=0.0&&c.w<=1.0 }
+
+fn colour_right(c: vec3, most: float) -> bool { return c.x>=0.0&&c.x<=most&&c.y>=0.0&&c.y<=most&&c.z>=0.0&&c.z<=most }
+
+// The nearest triangle. counts: rays, triangles, nodes, most nodes of a ray. A wrong tree gives no answer.
+@compute(64)
+fn nearest(@builtin(global_invocation_id) id: uvec3, triangles: [Triangle], nodes: [Node], rays: [Ray], hits: [Hit], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	hits[i].place = vec4(0.0)
+	hits[i].status = uvec4(0)
+	let long = length(rays[i].way_near.xyz)
+	let limit = rays[i].from_far.w
+	if !(long_right(long)&&long_right(limit)) { return }
+	let o = rays[i].from_far.xyz
+	let d = rays[i].way_near.xyz/long
+	var best = limit
+	var second = huge()
+	var found = vec2(0.0)
+	var winner = ~u32(0)
+	var stack = array(64, u32(0))
+	var top = u32(1)
+	var visits = u32(0)
+	while top>0 {
+		if visits>=params.counts.w { return }
+		visits += 1
+		top -= 1
+		let n = stack[top]
+		if n>=params.counts.z { return }
+		let low = nodes[n].low
+		let high = nodes[n].high
+		var near = float(0.0)
+		var end = limit
+		var meets = true
+		for k in 0..3 {
+			if !(low[k]<=high[k]) { return }
+			if d[k]==0.0 {
+				if o[k]<low[k]||o[k]>high[k] { meets = false }
+			} else {
+				let a = (low[k]-o[k])/d[k]
+				let b = (high[k]-o[k])/d[k]
+				near = max(near, min(a, b))
+				end = min(end, max(a, b))
+			}
+		}
+		if !meets||near>end { continue }
+		let links = nodes[n].links
+		if links.y==0 {
+			if top>62||links.z>=params.counts.z||links.w>=params.counts.z { return }
+			stack[top] = links.z
+			stack[top+1] = links.w
+			top += 2
+			continue
+		}
+		if links.y>8||links.x>=params.counts.y||links.y>params.counts.y-links.x { return }
+		for j in links.x..links.x+links.y {
+			let from = triangles[j].a.xyz
+			let a = triangles[j].b.xyz-from
+			let b = triangles[j].c.xyz-from
+			let h = cross(d, b)
+			let det = dot(a, h)
+			if det==0.0 { continue }
+			let s = o-from
+			let q = cross(s, a)
+			let u = dot(s, h)/det
+			let v = dot(d, q)/det
+			let z = dot(b, q)/det
+			if !(abs(u)<huge()&&abs(v)<huge()&&abs(z)<huge()) { return }
+			if u<0.0||v<0.0||u+v>1.0||z<=0.0||z>limit { continue }
+			if winner!=~u32(0) {
+				if z>=best {
+					second = min(second, z)
+					continue
+				}
+				second = best
+			}
+			best = z
+			winner = j
+			found = vec2(u, v)
+		}
+	}
+	if winner!=~u32(0) {
+		hits[i].place = vec4(best, found.x, found.y, second-best)
+		hits[i].status = uvec4(1, winner, 0, 0)
+	}
+}
+
+struct Corner {
+	uv01, uv2: vec4
+	normal0, normal1, normal2: vec4
+	entity, geometry, material, who: uvec4
+}
+
+struct Place {
+	uv: vec4 // w of the uv: 1 if it is right; z: distance
+	normal: vec4
+	entity, geometry, address, who: uvec4
+}
+
+// Where on its thing a hit is. counts: hits, triangles. Whether the material is right is not known here.
+@compute(64)
+fn places(@builtin(global_invocation_id) id: uvec3, hits: [Hit], corners: [Corner], out: [Place], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	out[i].uv = vec4(0.0)
+	out[i].normal = vec4(0.0)
+	out[i].entity = uvec4(0)
+	out[i].geometry = uvec4(0)
+	out[i].address = uvec4(0)
+	out[i].who = uvec4(0)
+	let h = hits[i]
+	if h.status.x==1&&h.status.y<params.counts.y {
+		let j = h.status.y
+		let u = h.place.y
+		let v = h.place.z
+		let w = 1.0-u-v
+		let uv = corners[j].uv01.xy*w+corners[j].uv01.zw*u+corners[j].uv2.xy*v
+		let n = corners[j].normal0.xyz*w+corners[j].normal1.xyz*u+corners[j].normal2.xyz*v
+		let long = length(n)
+		if u>=0.0&&v>=0.0&&w>=0.0&&long_right(h.place.x)&&abs(uv.x)<huge()&&abs(uv.y)<huge()&&long_right(long) {
+			out[i].uv = vec4(uv, h.place.x, 1.0)
+			out[i].normal = vec4(n/long, 0.0)
+			out[i].entity = corners[j].entity
+			out[i].geometry = corners[j].geometry
+			out[i].address = uvec4(corners[j].material.x, 0, 0, 0)
+			out[i].who = corners[j].who
+		}
+	}
+}
+
+struct Material {
+	base: vec4 // w: metal
+	glow: vec4 // w: roughness
+	who: uvec4
+}
+
+struct MaterialQuery { address, who: uvec4 }
+
+// counts: queries, materials.
+@compute(64)
+fn materials_of(@builtin(global_invocation_id) id: uvec3, materials: [Material], queries: [MaterialQuery], out: [Material], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let q = queries[i]
+	var base = vec4(0.0)
+	var glow = vec4(0.0)
+	var right = u32(0)
+	if q.address.y==1&&q.address.x<params.counts.y&&(q.who.x!=0||q.who.y!=0)&&(q.who.z!=0||q.who.w!=0) {
+		let m = materials[q.address.x]
+		if m.who.x==q.who.x&&m.who.y==q.who.y&&m.who.z==q.who.z&&m.who.w==q.who.w&&shares_right(m.base)&&colour_right(m.glow.xyz, far())&&
+			m.glow.w>=0.0&&m.glow.w<=1.0 {
+			base = m.base
+			glow = m.glow
+			right = 1
+		}
+	}
+	out[i].base = base
+	out[i].glow = glow
+	out[i].who = uvec4(right, 0, 0, 0)
+}
+
+struct Texels {
+	base: vec4
+	glow: vec4 // w: metal
+	shares: vec4 // roughness, how much of the shade and of the relief, alpha
+	base_texel, orm_texel, glow_texel, normal_texel: vec4
+	normal, along: vec4
+	right: uvec4 // 1; textures that the material has; textures that were read
+}
+
+struct Shaded {
+	base, glow: vec4
+	normal: vec4 // w: shade
+	alpha: vec4
+	right: uvec4
+}
+
+// The surface from its numbers and texels.
+@compute(64)
+fn surfaces(@builtin(global_invocation_id) id: uvec3, inputs: [Texels], out: [Shaded], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = inputs[i]
+	out[i].base = vec4(0.0)
+	out[i].glow = vec4(0.0)
+	out[i].normal = vec4(0.0)
+	out[i].alpha = vec4(0.0)
+	out[i].right = uvec4(0)
+	let has = s.right.y
+	let most = float(10000000000.0)
+	let base = s.base*select(vec4(1.0), s.base_texel, (has&1)!=0)
+	let orm = select(vec4(1.0), s.orm_texel, (has&2)!=0)
+	let glow = select(vec4(1.0), s.glow_texel, (has&4)!=0)
+	let relief = select(vec4(0.5, 0.5, 1.0, 1.0), s.normal_texel, (has&8)!=0)
+	if s.right.x!=1||(has&~u32(15))!=0||(has&s.right.z)!=has||!shares_right(base)||!shares_right(orm)||!shares_right(relief) { return }
+	if !colour_right(glow.xyz, most)||!(glow.w>=0.0&&glow.w<=most)||!colour_right(s.glow.xyz, most)||!(s.glow.w>=0.0&&s.glow.w<=1.0) { return }
+	if !(s.shares.x>=0.0&&s.shares.x<=1.0&&s.shares.y>=0.0&&s.shares.y<=1.0&&s.shares.z>=0.0&&s.shares.z<=8.0&&s.shares.w>=0.0&&s.shares.w<=1.0) { return }
+	let long = length(s.normal.xyz)
+	if !long_right(long) { return }
+	var n = s.normal.xyz/long
+	if (has&8)!=0 {
+		let across = s.along.xyz-n*dot(n, s.along.xyz)
+		let wide = length(across)
+		if !(long_right(wide)&&abs(s.along.w)==1.0) { return }
+		let t = across/wide
+		let b = cross(n, t)*s.along.w
+		let bend = relief.xyz*2.0-vec3(1.0)
+		let bent = t*(bend.x*s.shares.z)+b*(bend.y*s.shares.z)+n*bend.z
+		let size_ = length(bent)
+		if !long_right(size_) { return }
+		n = bent/size_
+	}
+	out[i].base = vec4(base.xyz, s.glow.w*orm.z)
+	out[i].glow = vec4(s.glow.xyz*glow.xyz, s.shares.x*orm.y)
+	out[i].normal = vec4(n, mix(1.0, orm.x, s.shares.y))
+	out[i].alpha = vec4(base.w, s.shares.w, 0.0, 0.0)
+	out[i].right = uvec4(1, 0, 0, 0)
+}
+
+struct Darkened {
+	around, direct: vec4
+	now: vec4 // shade and shadow that the light has already
+	shade, contact: vec4 // x: how much light is left, y: how sure
+	right: uvec4 // all, the shade, the contact
+}
+
+struct Light { around, direct: vec4 }
+
+// The shade and the shadows of near things, each once. settings: how strong they are.
+@compute(64)
+fn darken(@builtin(global_invocation_id) id: uvec3, inputs: [Darkened], out: [Light], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = inputs[i]
+	var a = float(1.0)
+	var c = float(1.0)
+	if s.right.x==1&&s.now.x>=0.0&&s.now.x<=1.0&&s.now.y>=0.0&&s.now.y<=1.0 {
+		a = s.now.x
+		c = s.now.y
+		if s.right.y==1&&s.shade.x>=0.0&&s.shade.x<=1.0&&s.shade.y>=0.0&&s.shade.y<=1.0 { a = mix(a, s.shade.x, s.shade.y*params.settings.x) }
+		if s.right.z==1&&s.contact.x>=0.0&&s.contact.x<=1.0&&s.contact.y>=0.0&&s.contact.y<=1.0 {
+			c = mix(c, min(c, s.contact.x), s.contact.y*params.settings.y)
+		}
+	}
+	out[i].around = vec4(s.around.xyz*a, s.around.w)
+	out[i].direct = vec4(s.direct.xyz*c, s.direct.w)
+}
+
+struct Mirror {
+	place: vec4 // w: how far to look
+	normal: vec4 // w: roughness
+	eye: vec4 // the way to the eye; w: where a ray begins
+	random: vec4 // two numbers, how far from the surface
+}
+
+struct Bounce {
+	normal, eye, base: vec4
+	way: vec4 // w: how likely it was
+	light: vec4
+}
+
+struct Lit {
+	light: vec4
+	state: uvec4 // known, blocked, source, wrong
+}
+
+value struct Sampled {
+	way: vec3
+	likely: float // 0: none
+}
+
+fn reflected(normal, eye: vec3, rough: float, random: vec2) -> Sampled {
+	let none = Sampled { way: vec3(0.0), likely: 0.0 }
+	let nl = length(normal)
+	let vl = length(eye)
+	if !(long_right(nl)&&long_right(vl)&&rough>=0.0&&rough<=1.0&&random.x>=0.0&&random.x<1.0&&random.y>=0.0&&random.y<1.0) { return none }
+	let n = normal/nl
+	let v = eye/vl
+	if dot(n, v)<=0.0 { return none }
+	let a = max(rough*rough, 0.001)
+	let a2 = a*a
+	let phi = 6.28318530718*random.x
+	let c = sqrt((1.0-random.y)/(1.0+(a2-1.0)*random.y))
+	let s = sqrt(max(0.0, 1.0-c*c))
+	let axis = select(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), abs(n.z)<0.999)
+	let t = normalize(cross(axis, n))
+	let b = cross(n, t)
+	let h = normalize(t*(s*cos(phi))+b*(s*sin(phi))+n*c)
+	let vh = dot(v, h)
+	let nh = max(dot(n, h), 0.0)
+	if vh<=0.0 { return none }
+	let way = reflect(-v, h)
+	if dot(n, way)<=0.0 { return none }
+	let den = 1.0-nh*nh+nh*nh*a2
+	let likely = a2*nh/(3.14159265359*den*den*4.0*vh)
+	if !long_right(likely) { return none }
+	return Sampled { way: way, likely: likely }
+}
+
+@compute(64)
+fn mirror_rays(@builtin(global_invocation_id) id: uvec3, mirrors: [Mirror], rays: [Ray], samples: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = mirrors[i]
+	let edge = float(1000000.0)
+	var out = Sampled { way: vec3(0.0), likely: 0.0 }
+	if long_right(s.place.w)&&s.eye.w>0.0&&s.eye.w<s.place.w&&s.random.z>=0.0&&s.random.z<s.place.w&&abs(s.place.x)<=edge&&abs(s.place.y)<=edge&&abs(s.place.z)<=edge {
+		out = reflected(s.normal.xyz, s.eye.xyz, s.normal.w, s.random.xy)
+	}
+	var from_far = vec4(0.0)
+	var way_near = vec4(0.0)
+	if out.likely>0.0 {
+		from_far = vec4(s.place.xyz+normalize(s.normal.xyz)*s.random.z, s.place.w)
+		way_near = vec4(out.way, s.eye.w)
+	}
+	rays[i].from_far = from_far
+	rays[i].way_near = way_near
+	samples[i] = vec4(out.way, out.likely)
+}
+
+@compute(64)
+fn mirror_inputs(@builtin(global_invocation_id) id: uvec3, mirrors: [Mirror], lit: [Lit], base, samples: [vec4], out: [Bounce], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	out[i].normal = mirrors[i].normal
+	out[i].eye = mirrors[i].eye
+	out[i].base = base[i]
+	out[i].way = samples[i]
+	out[i].light = select(vec4(0.0), lit[i].light, lit[i].state.x==1&&lit[i].state.w==0)
+}
+
+// The light that goes to the eye. settings.x: greatest value.
+@compute(64)
+fn mirror_light(@builtin(global_invocation_id) id: uvec3, inputs: [Bounce], out: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = inputs[i]
+	let cap = params.settings.x
+	var result = vec4(0.0)
+	let nl = length(s.normal.xyz)
+	let vl = length(s.eye.xyz)
+	let ll = length(s.way.xyz)
+	if long_right(s.way.w)&&s.light.w>0.0&&s.light.w<=1.0&&s.normal.w>=0.0&&s.normal.w<=1.0&&shares_right(s.base)&&colour_right(s.light.xyz, far())&&
+		long_right(nl)&&long_right(vl)&&long_right(ll) {
+		let n = s.normal.xyz/nl
+		let v = s.eye.xyz/vl
+		let l = s.way.xyz/ll
+		let nv = dot(n, v)
+		let light = dot(n, l)
+		if nv>0.0&&light>0.0&&length(v+l)>0.0 {
+			let h = normalize(v+l)
+			let nh = clamp(dot(n, h), 0.0, 1.0)
+			let vh = clamp(dot(v, h), 0.0, 1.0)
+			let a = max(s.normal.w*s.normal.w, 0.001)
+			let a2 = a*a
+			let den = 1.0-nh*nh+nh*nh*a2
+			let spread = a2/(3.14159265359*den*den)
+			let gv = light*sqrt(nv*nv*(1.0-a2)+a2)
+			let gl = nv*sqrt(light*light*(1.0-a2)+a2)
+			let f0 = mix(vec3(0.04), s.base.xyz, vec3(s.base.w))
+			let fresnel = f0+(vec3(1.0)-f0)*pow(1.0-vh, 5.0)
+			let weight = spread*light/(max(2.0*(gv+gl), 0.000000000001)*s.way.w)
+			result = vec4(min(s.light.xyz*fresnel*min(weight, cap), vec3(cap)), s.light.w)
+		}
+	}
+	out[i] = result
+}
+
+struct Mirrored {
+	scene, now, new: vec4 // `now`: the reflection that the scene has; w of `new`: how sure
+	right: uvec4
+}
+
+// The new reflection in place of the old one. settings.x: how strong.
+@compute(64)
+fn mirror_into(@builtin(global_invocation_id) id: uvec3, inputs: [Mirrored], out: [vec4], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let s = inputs[i]
+	var result = s.scene
+	if s.right.x==1&&s.right.y==1&&s.new.w>0.0&&s.new.w<=1.0&&colour_right(s.scene.xyz, far())&&colour_right(s.new.xyz, far())&&
+		s.now.x>=0.0&&s.now.x<=s.scene.x&&s.now.y>=0.0&&s.now.y<=s.scene.y&&s.now.z>=0.0&&s.now.z<=s.scene.z {
+		result = vec4(s.scene.xyz-s.now.xyz+mix(s.now.xyz, s.new.xyz, vec3(s.new.w*params.settings.x)), s.scene.w)
+	}
+	out[i] = result
+}
+
+struct TexelQuery {
+	uv: vec4 // place, width of the ray where it begins and how it grows
+	size_: vec4 // distance, texture per metre, cosine, side of the texture
+	levels: vec4 // aside, finest and coarsest level that is there
+	right: uvec4 // 1, layer
+}
+
+// The level for a ray of a width, or below zero.
+fn level_of(q: TexelQuery, finest, coarsest: float) -> float {
+	let width = q.uv.z
+	let slope = q.uv.w
+	let s = q.size_
+	if !(width>=0.0&&width<=far()&&slope>=0.0&&slope<=1000000.0&&s.x>=0.0&&s.x<=far()&&s.y>0.0&&s.y<=far()&&s.z>=0.0&&s.z<=1.0&&s.w>=1.0&&s.w<=65536.0&&
+		abs(q.levels.x)<=16.0&&finest>=0.0&&coarsest>=finest&&coarsest<=32.0) { return -1.0 }
+	// Sums of logarithms do not grow too large, a product would.
+	let level = log2(max(width+slope*s.x, 0.00000000000000000001))+log2(s.y)+log2(s.w)-log2(max(s.z, 0.001))+q.levels.x
+	return clamp(level, finest, coarsest)
+}
+
+struct Page {
+	key: uvec4 // level, place, layer
+	urgent: vec4
+}
+
+struct Pages {
+	counts: uvec4 // queries, width, height, levels
+	layers: uvec4
+}
+
+// Two pages of a virtual texture that each query needs.
+@compute(64)
+fn pages_of(@builtin(global_invocation_id) id: uvec3, queries: [TexelQuery], weights: [float], out: [Page], params: Pages) {
+	let i = id.x
+	let c = params.counts
+	if i>=c.x { return }
+	let q = queries[i]
+	let weight = weights[i]
+	let level = level_of(q, 0.0, float(c.w-1))
+	var a = uvec4(0)
+	var b = uvec4(0)
+	var first = float(0.0)
+	var second = float(0.0)
+	if q.right.x==1&&q.right.y<params.layers.x&&level>=0.0&&weight>0.0&&weight<=far()&&abs(q.uv.x)<=100000000.0&&abs(q.uv.y)<=100000000.0 {
+		let x = min(c.y-1, u32(clamp(q.uv.x, 0.0, 1.0)*float(c.y)))
+		let y = min(c.z-1, u32(clamp(q.uv.y, 0.0, 1.0)*float(c.z)))
+		let low = u32(floor(level))
+		let high = u32(ceil(level))
+		a = uvec4(low, x>>low, y>>low, q.right.y)
+		b = uvec4(high, x>>high, y>>high, q.right.y)
+		first = weight
+		second = select(weight, 0.0, low==high)
+	}
+	out[i*2].key = a
+	out[i*2].urgent = vec4(first, 0.0, 0.0, 0.0)
+	out[i*2+1].key = b
+	out[i*2+1].urgent = vec4(second, 0.0, 0.0, 0.0)
+}
+
+fn texel_right(q: TexelQuery, level: float) -> bool { return q.right.x==1&&level>=0.0&&abs(q.uv.x)<=1000000.0&&abs(q.uv.y)<=1000000.0 }
+
+@compute(64)
+fn texels(@builtin(global_invocation_id) id: uvec3, picture: texture2d, linear_repeat: sampler, queries: [TexelQuery], out: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let q = queries[i]
+	let level = level_of(q, q.levels.y, q.levels.z)
+	var result = vec4(0.0)
+	if texel_right(q, level) { result = sample_level(picture, linear_repeat, q.uv.xy, level) }
+	out[i] = result
+}
+
+// counts: queries, layers.
+@compute(64)
+fn layer_texels(@builtin(global_invocation_id) id: uvec3, pictures: texture2d_array, linear_repeat: sampler, queries: [TexelQuery], out: [vec4], params: Counts) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	let q = queries[i]
+	let level = level_of(q, q.levels.y, q.levels.z)
+	var result = vec4(0.0)
+	if texel_right(q, level)&&q.right.y<params.counts.y { result = sample_level(pictures, linear_repeat, q.uv.xy, int(q.right.y), level) }
+	out[i] = result
+}

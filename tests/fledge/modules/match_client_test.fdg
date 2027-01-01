@@ -1,0 +1,563 @@
+// Whole matches of people over the server of matches, over lines that are slow and uneven, with everything in Fledge: the server, the clients, the match
+// and the judge. tests/net_tests.cpp and tests/net_mobile/battle_tests.cpp ask the same of the C++.
+use game/chance
+use game/command
+use game/components
+use game/game_core
+use game/live_command
+use game/match_client as client
+use game/match_join
+use game/match_judge
+use game/match_letters as letters
+use game/match_peer
+use game/match_run
+use game/match_setup
+use game/num
+use game/pools
+use game/replay
+use game_data as data
+use map_info
+use match_host as host
+use match_house as house
+use net_air
+use net_conn
+use net_sim
+use net_tickets
+use net_udp
+use time
+
+if feature("float") {
+	const FLOAT = true
+} else {
+	const FLOAT = false
+}
+const RULES = "{\"ai\":{\"controller\":\"scripted\"},\"victory\":\"keyUnits\",\"types\":{\"hall\":{\"key\":true,\"structure\":{\"footprint\":[2,2]},\"health\":{\"max\":300},\"sight\":9},\"grunt\":{\"health\":{\"max\":90},\"move\":{\"speed\":4},\"sight\":7,\"weapons\":[{\"range\":3,\"damage\":7,\"cooldown\":0.5}]}}}"
+const SUM: u64 = 77
+const WALL: u64 = 1700000000000
+
+fn _no_asset(name: str) -> str! { fail("missing "+name) }
+
+fn _map() -> str {
+	let who: [str] = []
+	for i in 0..6 {
+		push(who, $"@(\"type\":\"grunt\",\"pos\":[{4+i},{6+i%2}],\"owner\":1@)")
+		push(who, $"@(\"type\":\"grunt\",\"pos\":[{18-i},{17-i%2}],\"owner\":2@)")
+	}
+	push(who, "@(\"type\":\"hall\",\"pos\":[3,3],\"owner\":1@)")
+	push(who, "@(\"type\":\"hall\",\"pos\":[19,19],\"owner\":2@)")
+	let text = "@(\"size\":[24,24],\"players\":[@(\"name\":\"North\",\"team\":1@),@(\"name\":\"South\",\"team\":2@)],\"terrain\":["+join(array(24, "\"........................\""), ",")+"],\"entities\":["+join(who, ",")+"]@)"
+	return replace(replace(text, "@(", "{"), "@)", "}")
+}
+
+fn _chart() -> map_info.MapInfo = map_info.MapInfo { file: "maps/m.json", title: "M", sum: SUM, teams: [1, 2] }
+
+fn _made(rules: str, seed: u64, rate, delay: long, role: match_run.Role) -> match_run.Run! {
+	let w = match_setup.Wish { rules, map_: _map(), seed, rate, ways: -1, host: none, script: none, delay, record: true, role }
+	return match_setup.begin(w)?.run
+}
+
+fn _random(c: chance.Random) -> fn([u8]) = to => _fill(c, to)
+
+fn _fill(c: chance.Random, to: [u8]) { for i in 0..len(to) { to[i] = int(chance.next(c)&255) } }
+
+struct Player {
+	c: client.Client
+	run: match_run.Run?
+	hands: chance.Random
+	keys: [str] // of the texts that came
+	next: long // step for the next command
+	attacks: bool
+	frozen, ended, desync: bool
+	result: long
+	starts: int
+}
+
+struct Scene {
+	server: host.Server
+	players: [Player]
+	now: long
+	replays: [str]
+}
+
+struct Line {
+	setup: net_conn.PairSetup
+	conn: [net_conn.Conn]
+	down: long // until then there is no new one
+}
+
+fn _settings() -> host.Settings {
+	let s = host.usual(_random(chance.make_random(5, 1)))
+	s.udp_port = 0
+	s.web_port = 0
+	s.logs = false
+	s.surrender = components.CMD_SURRENDER
+	push(s.queues, host.QueueSettings { id: "1v1", title: "@net.queue.1v1", teams: 2, size: 1, rules: host.usual_rules(), bots_after: 0, range: 150, widen: 10 })
+	s.judge = match_judge.judge((game, file) => match_judge.Files { rules: RULES, map_: _map(), sum: game=="g" ? SUM : 0, script: none, asset: _no_asset }, 4)
+	return s
+}
+
+fn _scene(s: host.Settings) -> Scene = Scene { server: host.new_server(s), players: [], now: 1000, replays: [] }
+
+fn _line(delay, uneven: int, seed: u64) -> Line {
+	let p = net_conn.usual_pair()
+	p.delay = delay
+	p.uneven = uneven
+	p.seed = seed
+	return Line { setup: p, conn: [], down: 0 }
+}
+
+fn _open(s: Scene, l: Line) -> net_conn.Conn? {
+	if s.now<l.down { return none }
+	let two = net_conn.pair(l.setup)
+	host.add(s.server, two[1])
+	l.conn = [two[0]]
+	return two[0]
+}
+
+fn _cut(s: Scene, l: Line, ms: long) {
+	l.down = s.now+ms
+	l.conn[0].close()
+}
+
+fn _player(s: Scene, c: client.Client) -> Player {
+	c.budget = 1000000
+	let p = Player { c, run: none, hands: chance.make_random(u64(len(s.players)+3), 9), keys: [], next: 0, attacks: true, frozen: false, ended: false, desync: false, result: 0, starts: 0 }
+	push(s.players, p)
+	return p
+}
+
+fn _come(s: Scene, name: str, l: Line) -> Player {
+	let c = client.new_client(_open(s, l), client.Identity { name, game: "g", key: u64(name[0]) }, 0)
+	client.reconnect(c, () => _open(s, l), 120000)
+	return _player(s, c)
+}
+
+// Now and then some of the player's people get an order.
+fn _play(p: Player, r: match_run.Run, slot: int) {
+	if r.g.tick<p.next { return }
+	p.next = r.g.tick+3+long(chance.next(p.hands)%20)
+	let c = command.new_command()
+	c.player = slot
+	c.type_ = p.attacks&&chance.next(p.hands)%3!=0 ? components.CMD_ATTACK : components.CMD_MOVE
+	let far = p.attacks&&r.g.tick>300
+	let x = far ? long(slot==1 ? 18 : 4) : long(3+chance.next(p.hands)%18)
+	let z = far ? long(slot==1 ? 18 : 4) : long(3+chance.next(p.hands)%18)
+	c.point.x = num.of(x)
+	c.point.z = num.of(z)
+	for i in 0..len(r.g.unit.owner) {
+		let e = r.g.unit.owner[i]
+		if r.g.owner.data[pools.row(r.g.owner, e)].player==slot&&(far||chance.next(p.hands)%2==0) { push(c.units, e) }
+	}
+	if len(c.units)>0 { match_run.submit(r, c) }
+}
+
+fn _tick(p: Player, now: long, seconds: f64) {
+	if p.frozen { return }
+	client.update(p.c, now)
+	for e in client.take_events(p.c) {
+		if e.text.key!="" { push(p.keys, e.text.key) }
+		if e.kind==client.Happened.MatchEnded {
+			p.ended = true
+			p.result = e.value
+		}
+		if e.kind==client.Happened.Desync { p.desync = true }
+		if e.kind==client.Happened.MatchStarted { p.starts++ }
+	}
+	if client.is_match_ready(p.c) {
+		if let s = p.c.start {
+			if let r = _made(RULES, s.seed, s.rules.ticks, s.rules.delay, match_run.Role.LockstepPeer) {
+				client.attach(p.c, r)
+				p.run = r
+				p.ended = false
+				p.next = 0
+			} else why {
+				print(why)
+				assert false
+			}
+		}
+	}
+	if let peer = p.c.peer {
+		for slot in peer.slots { if peer.now[0].result==0 { _play(p, peer.run, slot) } }
+		client.advance(p.c, seconds)
+	}
+}
+
+fn _run(s: Scene, ms: long) {
+	let end = s.now+ms
+	while s.now<end {
+		host.update(s.server, s.now)
+		for p in s.players { _tick(p, s.now, 0.01) }
+		s.now += 10
+	}
+}
+
+fn _all_ended(s: Scene) -> bool = all(s.players, p => p.ended)
+
+fn _to_end(s: Scene, most: long) {
+	let end = s.now+most
+	while s.now<end&&!_all_ended(s) { _run(s, 100) }
+	assert _all_ended(s)
+}
+
+fn _peer(p: Player) -> match_peer.Peer {
+	if let x = p.c.peer { return x }
+	print(join(p.keys, " "))
+	assert false
+	return _peer(p)
+}
+
+fn _times(p: Player, key: str) -> int = len(filter(p.keys, k => k==key))
+
+fn _tick_of(p: Player) -> long = _peer(p).run.g.tick
+
+fn _sum_of(p: Player) -> long = match_run.checksum(_peer(p).run)
+
+fn _start(s: Scene, rules: house.RoomRules) {
+	let a = s.players[0].c
+	let b = s.players[1].c
+	_run(s, 200)
+	client.create_room(a, "Room", _chart(), rules)
+	_run(s, 300)
+	client.refresh_rooms(b)
+	_run(s, 300)
+	assert len(b.rooms)==1&&b.rooms[0].map_title=="M"&&client.is_host(a)
+	client.join_room(b, b.rooms[0].id, SUM, false)
+	_run(s, 300)
+	client.set_ready(b, true)
+	_run(s, 300)
+	client.start_match(a)
+	_run(s, 400)
+	assert client.is_in_match(a)&&client.is_in_match(b)
+}
+
+fn _record(p: match_peer.Peer) -> replay.Replay! {
+	if let r = replay.decode(replay.encode(match_peer.record(p, "test"))).replay { return r }
+	fail("no record")
+}
+
+// Both got the same end, and so does who plays the record of either.
+fn _same_end(s: Scene) -> ! {
+	let a = _peer(s.players[0])
+	let b = _peer(s.players[1])
+	assert !s.players[0].desync&&!s.players[1].desync&&s.players[0].result==s.players[1].result
+	assert a.now[0].result!=0&&a.now[0].result==b.now[0].result&&a.now[0].result_tick==b.now[0].result_tick&&a.now[0].result_hash==b.now[0].result_hash
+	for p in [a, b] {
+		let rec = _record(p)?
+		assert len(rec.sums)>2&&rec.end<=p.run.g.tick
+		let r = _made(RULES, rec.seed, rec.tick_rate, rec.delay, match_run.Role.Replay)?
+		for c in rec.commands { match_run.inject(r, c) }
+		var next = 0
+		while r.g.tick<rec.end {
+			match_run.step(r)
+			if rec.sums[next].tick==r.g.tick {
+				assert match_run.checksum(r)==rec.sums[next].value
+				next++
+			}
+		}
+		assert next==len(rec.sums)
+	}
+}
+
+test "floating point plays no matches with others" {
+	if !FLOAT { return }
+	let s = _scene(_settings())
+	let a = _come(s, "A", _line(20, 0, 8))
+	_run(s, 300)
+	client.create_room(a.c, "Room", _chart(), host.usual_rules())
+	_run(s, 300)
+	assert a.c.room==none&&client.phase(a.c)!=client.Phase.Online // this line in memory loses the reason when the server closes, sockets do not
+	host.close(s.server)
+}
+
+test "a room, a match that goes back again and again, and one who looks on" {
+	if FLOAT { return }
+	let s = _scene(_settings())
+	let a = _come(s, "Alice", _line(35, 50, 1))
+	let b = _come(s, "Bob", _line(25, 50, 2))
+	let w = _come(s, "Watcher", _line(60, 10, 3))
+	_run(s, 300)
+	assert client.phase(a.c)==client.Phase.Online&&len(a.c.queues)==1&&client.token(a.c)!=0
+	var rules = host.usual_rules()
+	rules.window = 10
+	client.create_room(a.c, "Test", _chart(), rules)
+	_run(s, 300)
+	client.refresh_rooms(b.c)
+	_run(s, 300)
+	client.join_room(b.c, b.c.rooms[0].id, 12345, false) // other data
+	_run(s, 300)
+	assert b.c.room==none&&_times(b, "net.error.data_mismatch")==1
+	client.join_room(b.c, b.c.rooms[0].id, SUM, false)
+	_run(s, 300)
+	client.chat(b.c, "hello")
+	client.start_match(a.c) // Bob is not ready
+	_run(s, 300)
+	assert !client.is_in_match(a.c)&&_times(a, "net.error.not_ready")==1&&_times(a, "net.chat_line")==1
+	client.set_ready(b.c, true)
+	_run(s, 300)
+	client.start_match(a.c)
+	_run(s, 5000)
+	let r = a.c.room?
+	assert len(r.seats)==2&&r.seats[1].name=="Bob"&&r.chart.title=="M"&&r.rules.window==10
+	client.join_room(w.c, r.id, SUM, true)
+	a.attacks = false
+	_run(s, 5000)
+	a.attacks = true
+	_to_end(s, 300000)
+	_same_end(s)?
+	assert _peer(a).counts[0].rollbacks>0&&_peer(a).counts[0].again>0&&_peer(a).counts[0].predicted>0&&client.turn(a.c)==70
+	let end = s.now+20000
+	while s.now<end&&_peer(w).now[0].result==0 { _run(s, 100) }
+	assert len(_peer(w).slots)==0&&_peer(w).now[0].result_hash==_peer(a).now[0].result_hash&&_peer(w).counts[0].rollbacks==0
+	print($"rollbacks {_peer(a).counts[0].rollbacks}, longest {_peer(a).counts[0].longest}, end at {_peer(a).now[0].result_tick}")
+	client.close(a.c)
+	host.close(s.server)
+}
+
+test "a queue, in step, one who freezes and one whose program was closed" {
+	if FLOAT { return }
+	let set = _settings()
+	set.queues[0].rules.window = 0
+	let s = _scene(set)
+	let a = _come(s, "Ann", _line(40, 15, 4))
+	let l = _line(20, 5, 5)
+	let b = _come(s, "Ben", l)
+	_run(s, 300)
+	client.join_queue(a.c, "1v1", [_chart()])
+	_run(s, 200)
+	assert a.c.queue.state==1&&a.c.queue.id=="1v1"
+	client.join_queue(b.c, "1v1", [_chart()])
+	for p in [a, b] { p.attacks = false }
+	_run(s, 10000)
+	let token = client.token(b.c)
+	client.close(b.c) // the program ends
+	b.frozen = true
+	_run(s, 5000)
+	b.c = client.new_client(_open(s, l), client.Identity { name: "Ben", game: "g", key: 66 }, token)
+	b.c.budget = 1000000
+	b.frozen = false
+	_run(s, 2000)
+	assert b.c.start?.goes_on&&_tick_of(b)+10>_tick_of(a)
+	a.frozen = true
+	let from = _tick_of(b)
+	_run(s, 2000)
+	assert _tick_of(b)>from+20 // nobody freezes with her
+	a.frozen = false
+	for p in [a, b] { p.attacks = true }
+	_to_end(s, 300000)
+	_same_end(s)?
+	assert _peer(a).counts[0].rollbacks==0&&_times(a, "net.player.dropped")==1&&_times(a, "net.player.back")==1&&_times(a, "net.rating_up")+_times(a, "net.rating_down")==1
+	assert host.rating(s.server, "1v1", 65)+host.rating(s.server, "1v1", 66)==2000&&host.rating(s.server, "1v1", 65)!=1000
+	host.close(s.server)
+}
+
+test "a line that breaks brings only what was missed" {
+	if FLOAT { return }
+	let s = _scene(_settings())
+	let l = _line(30, 20, 31)
+	let a = _come(s, "Subway", l)
+	_come(s, "Home", _line(30, 20, 33))
+	_start(s, host.usual_rules())
+	_run(s, 3000)
+	let run = _peer(a).run
+	_cut(s, l, 3000)
+	_run(s, 1000)
+	assert client.phase(a.c)==client.Phase.Reconnecting
+	client.suspend(a.c, s.now)
+	client.resume(a.c, s.now+10, 3000)
+	_to_end(s, 300000)
+	_same_end(s)?
+	assert a.starts==1&&_times(a, "net.reconnecting")==1&&_times(a, "net.connected")==2&&_peer(a).counts[0].again<300
+	assert run.g.tick==_tick_of(a)
+	host.close(s.server)
+}
+
+test "different states are found" {
+	if FLOAT { return }
+	let s = _scene(_settings())
+	let a = _come(s, "A", _line(20, 0, 8))
+	let b = _come(s, "B", _line(20, 0, 9))
+	_start(s, host.usual_rules())
+	for p in [a, b] { p.attacks = false }
+	_run(s, 3000)
+	for _ in 0..60 { // a fault on one machine, again and again: going back would mend a single one
+		chance.next(_peer(b).run.g.chance)
+		_run(s, 50)
+	}
+	assert a.desync&&b.desync&&_times(a, "net.desync")>0
+	host.close(s.server)
+}
+
+test "who leaves gives up; when nobody tells the end the server plays the match itself" {
+	if FLOAT { return }
+	let set = _settings()
+	set.grace = 2
+	let s = _scene(set)
+	let a = _come(s, "Stayer", _line(30, 10, 21))
+	let b = _come(s, "Leaver", _line(30, 10, 22))
+	_run(s, 300)
+	for p in [a, b] {
+		p.attacks = false
+		client.join_queue(p.c, "1v1", [_chart()])
+	}
+	_run(s, 5000)
+	client.leave_match(b.c)
+	assert !client.is_in_match(b.c)&&b.c.peer==none
+	a.frozen = true
+	_run(s, 200)
+	if let conn = a.c.conn { conn.close() }
+	let from = time.monotonic()
+	while host.stats(s.server).verdicts==0&&time.monotonic()-from<20000000000 { _run(s, 100) }
+	assert host.stats(s.server).verdicts==1&&host.rating(s.server, "1v1", 83)>1000&&host.rating(s.server, "1v1", 76)<1000
+	host.close(s.server)
+}
+
+test "a pause for all" {
+	if FLOAT { return }
+	let s = _scene(_settings())
+	let a = _come(s, "Painter", _line(30, 15, 41))
+	let l = _line(40, 15, 42)
+	let b = _come(s, "Watcher", l)
+	_start(s, host.usual_rules())
+	for p in [a, b] { p.attacks = false }
+	_run(s, 3000)
+	let before = _tick_of(a)
+	client.ask_pause(a.c, true)
+	_run(s, 2000)
+	assert client.is_pause_reached(a.c)&&client.is_pause_reached(b.c)
+	let stop = _tick_of(a)
+	assert stop>before&&_tick_of(b)==stop&&_sum_of(a)==_sum_of(b)&&b.c.pause?.name=="Painter"&&_times(b, "net.markup.paused")==1
+	assert client.is_my_pause(a.c)&&client.may_go_on(a.c)&&!client.may_go_on(b.c)
+	client.ask_pause(b.c, false) // not Watcher's
+	_run(s, 1000)
+	assert _tick_of(a)==stop&&_tick_of(b)==stop
+	client.ask_pause(a.c, false)
+	_run(s, 2000)
+	assert a.c.pause==none&&b.c.pause==none&&_tick_of(a)>stop+20&&_tick_of(b)>stop+20&&_times(a, "net.markup.resumed")==1
+	client.ask_pause(b.c, true)
+	_run(s, 1500)
+	assert client.is_pause_reached(a.c)&&!client.may_go_on(a.c)
+	let again = _tick_of(a)
+	_cut(s, l, 2000)
+	_run(s, 1500)
+	assert _times(a, "net.markup.paused_orphaned")==1&&client.may_go_on(a.c)
+	client.ask_pause(a.c, true) // takes it over
+	_run(s, 500)
+	assert client.is_my_pause(a.c)&&!a.c.pause?.orphaned&&_tick_of(a)==again
+	client.ask_pause(a.c, false)
+	_run(s, 4000)
+	assert _tick_of(a)>again+20&&_tick_of(b)>again+20
+	for p in [a, b] { p.attacks = true }
+	_to_end(s, 300000)
+	_same_end(s)?
+	host.close(s.server)
+}
+
+fn _edit(e: pools.Entity, component, field: str, value: [long]) -> live_command.LiveEdit {
+	let o = live_command.new_edit(live_command.SET_FIELD)
+	o.entity = e
+	o.component = component
+	o.field = field
+	o.value = value
+	return o
+}
+
+fn _of_first(r: match_run.Run, component, field: str, value: [long]) -> live_command.LiveEdit = _edit(r.g.mobile.owner[0], component, field, value)
+
+test "edits in a pause reach all, also over lines that break" {
+	if FLOAT { return }
+	let s = _scene(_settings())
+	let la = _line(30, 15, 51)
+	let lb = _line(40, 15, 52)
+	let a = _come(s, "Editor", la)
+	let b = _come(s, "Peer", lb)
+	_start(s, host.usual_rules())
+	for p in [a, b] { p.attacks = false }
+	_run(s, 3000)
+	let ra = _peer(a).run
+	let rb = _peer(b).run
+	let place = [long(3*65536), 0, 4*65536]
+	assert match_run.apply_edit(ra, _of_first(ra, "Transform", "pos", place), [])==match_run.EditResult.Hosted
+	client.ask_pause(a.c, true)
+	_run(s, 2000)
+	let stop = _tick_of(a)
+	assert _tick_of(b)==stop&&_sum_of(a)==_sum_of(b)
+	rb.edits_held = client.is_my_pause(b.c)&&client.is_pause_reached(b.c)
+	assert match_run.apply_edit(rb, _of_first(rb, "Transform", "pos", place), [])==match_run.EditResult.Hosted&&!client.commit_edits(b.c, [command.new_command()])
+	ra.edits_held = client.is_my_pause(a.c)&&client.is_pause_reached(a.c)
+	assert match_run.apply_edit(ra, _of_first(ra, "Transform", "pos", place), [])==match_run.EditResult.Ok
+	assert match_run.apply_edit(ra, _of_first(ra, "Unit", "hp", [65536]), [])==match_run.EditResult.Ok
+	let sent = match_run.boundary_edits(ra)
+	assert len(sent)==2&&_sum_of(a)!=_sum_of(b)
+	_cut(s, lb, 1500)
+	_cut(s, la, 2500)
+	assert client.commit_edits(a.c, sent)&&!client.server_has_edits(a.c)
+	client.ask_pause(a.c, false) // waits until the server has them
+	_run(s, 1000)
+	assert a.c.pause!=none&&_tick_of(a)==stop&&_tick_of(b)==stop
+	_run(s, 6000)
+	assert client.server_has_edits(a.c)&&b.c.now[0].live_tick==stop&&!client.edits_wait(b.c)
+	assert _times(b, "net.markup.patch_applied")==1&&_times(b, "net.markup.patch_refused")==0&&_times(a, "net.markup.patch_unsent")==0
+	assert _tick_of(a)>stop+20&&_tick_of(b)>stop+20
+	ra.edits_held = false
+	for p in [a, b] { p.attacks = true }
+	_to_end(s, 300000)
+	_same_end(s)?
+	host.close(s.server)
+}
+
+// ---- hosted, over encrypted UDP that loses packets
+
+fn _claims(slot: int) -> net_tickets.Claims = net_tickets.Claims { game: 31, until: WALL+600000, build: net_tickets.compat_hash("1.0"), player: "u"+str(slot), slot, to_server: [], to_client: [] }
+
+fn _why(text: str, w: match_join.Wish) -> str { if let _ = match_join.join(text, w) { return "" } else e { return e } }
+
+test "a hosted match by ticket, over a bad line" {
+	if FLOAT { return }
+	let key: [u8] = array(32, 7)
+	let random = _random(chance.make_random(77, 3))
+	let set = _settings()
+	set.hosted_only = true
+	let s = _scene(set)
+	let g = host.allocation(31, "g", "1.0", "m", _chart())
+	g.rules = host.battle_rules(20)
+	g.data = data.bytes_of("{\"mode\":\"pve\"}")
+	for i in 1..3 { push(g.players, host.AllocatedPlayer { id: "u"+str(i), slot: i, team: i, kind: 1, name: "P"+str(i), loadout: data.bytes_of("{\"deck\":"+str(i)+"}") }) }
+	host.allocate(s.server, g)?
+	let air = net_sim.new_network(5)
+	let home = net_sim.address(10, 0, 0, 1, 27015)
+	host.attach(s.server, net_sim.open(air, home, net_sim.clean()), key, () => WALL+u64(s.now), net_udp.safe_times(), net_udp.SAFE_REPEAT)
+	let opened = [0]
+	let connect: fn(net_tickets.Ticket) -> net_conn.Conn? = t => _over(air, home, t, opened)
+	let w = match_join.wish("Alice", "g", "1.0", () => WALL+u64(s.now), connect)
+	assert _why("no ticket", w)=="ticket"
+	let old = _claims(1)
+	old.until = WALL-1
+	assert _why(net_tickets.encode(net_tickets.issue(random, key, old, "10.0.0.1:27015")), w)=="expired"
+	let other = _claims(1)
+	other.build = 5
+	assert _why(net_tickets.encode(net_tickets.issue(random, key, other, "10.0.0.1:27015")), w)=="compat"&&opened[0]==0
+	for i in 1..3 { _player(s, match_join.join(net_tickets.encode(net_tickets.issue(random, key, _claims(i), "10.0.0.1:27015")), w)?) }
+	let end = s.now+400000
+	while s.now<end&&!_all_ended(s) {
+		air.now = s.now
+		_run(s, 10)
+	}
+	assert _all_ended(s)
+	_same_end(s)?
+	let a = s.players[0]
+	let p = a.c.payload?
+	assert p.id==31&&len(p.players)==2&&match_join.is_ours(p, "1.0")&&a.c.start?.players[1].name=="P2"
+	let m = data.parse(_map())?
+	match_join.put_payload(m, p)
+	assert data.member(data.member(m, "players").items[1], "deck").text=="2"
+	let done = host.take_reports(s.server)
+	assert len(done)==1&&!done[0].desync&&!done[0].aborted&&done[0].result==a.result
+	print($"hosted: rollbacks {_peer(a).counts[0].rollbacks}, end at {_peer(a).now[0].result_tick}")
+	host.close(s.server)
+}
+
+fn _over(n: net_sim.Network, home: [u8], t: net_tickets.Ticket, opened: [int]) -> net_conn.Conn? {
+	opened[0] += 1
+	let bad = net_air.AirLink { loss: 10, burst: 1, burst_length: 3, delay: 40, uneven: 25, twice: 1 }
+	return net_udp.connect_safe(net_sim.open(n, net_sim.address(10, 1, 0, opened[0], 41000), bad), home, t, net_udp.safe_times(), net_udp.SAFE_REPEAT)
+}

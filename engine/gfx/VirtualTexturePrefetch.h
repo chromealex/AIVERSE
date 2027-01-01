@@ -6,13 +6,9 @@
 #include "VirtualTexturePages.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <limits>
-#include <map>
-#include <set>
 #include <vector>
 
 namespace nemi::gfx {
@@ -50,6 +46,9 @@ struct VirtualTexturePrefetchStats {
     size_t produced = 0;
     bool candidateLimitReached = false;
 };
+
+class VirtualTextureFileStreamer;
+struct VirtualTexturePrefetchDispatch;
 
 // The caller owns the mapping from 3D visibility, camera, landscape, UI etc.
 // to UV coverage. This planner has no game-module or engine-world dependencies.
@@ -94,129 +93,15 @@ public:
     // checks EXACT tile residency, not the parent-fallback sampleability.
     std::vector<VirtualTexturePrefetchRequest> plan(
         const std::vector<VirtualTextureVisibleRegion>& regions,
-        const ExactResidentFn& exactResident = {}) {
-        stats_ = {};
-        std::vector<VirtualTexturePrefetchRequest> output;
-        if (!initialized_) return output;
-        const size_t limitRegions = std::min(regions.size(), config_.maxRegions);
-        stats_.invalidRegions += regions.size() - limitRegions;
-
-        struct Region {
-            VirtualTextureVisibleRegion view;
-            size_t ordinal = 0;
-        };
-        std::vector<Region> valid;
-        valid.reserve(limitRegions);
-        for (size_t i = 0; i < limitRegions; ++i) {
-            auto v = regions[i];
-            if (!std::isfinite(v.u0) || !std::isfinite(v.u1) ||
-                !std::isfinite(v.v0) || !std::isfinite(v.v1) ||
-                v.layer < 0 || v.layer >= config_.virtualLayers ||
-                v.desiredMip < 0 || v.desiredMip >= config_.mipLevels) {
-                ++stats_.invalidRegions;
-                continue;
-            }
-            v.u0 = std::clamp(v.u0,0.0,1.0);
-            v.v0 = std::clamp(v.v0,0.0,1.0);
-            v.u1 = std::clamp(v.u1,0.0,1.0);
-            v.v1 = std::clamp(v.v1,0.0,1.0);
-            if (v.u1 <= v.u0 || v.v1 <= v.v0) {
-                ++stats_.invalidRegions;
-                continue;
-            }
-            valid.push_back({v,i});
-        }
-        // Priority is stable within coarse mip order and independent of
-        // overlapping view submission order for equal-priority regions.
-        std::stable_sort(valid.begin(),valid.end(),[](const auto& a,const auto& b) {
-            return a.view.priority > b.view.priority;
-        });
-        struct Candidate {
-            int priority = 0;
-            bool pin = false;
-        };
-        std::map<VirtualPageKey,Candidate> unique;
-        // Skip already resident or in-flight tiles during enumeration, not
-        // only after the candidate cap fills with already-known coarse mip
-        // pages. A separate visit budget prevents huge resident regions from
-        // causing unbounded map lookups and callback invocations.
-        std::set<VirtualPageKey> skipped;
-        bool full = false;
-        for (int mip=config_.mipLevels-1; mip>=0 && !full; --mip) {
-            for (const auto& region : valid) {
-                const auto& v = region.view;
-                if (mip < v.desiredMip) continue;
-                const int scale = 1 << mip;
-                const int xCount = (config_.tilesX + scale - 1) / scale;
-                const int yCount = (config_.tilesY + scale - 1) / scale;
-                const auto lower = [](double t, int n) {
-                    return std::clamp(int(std::floor(t*double(n))),0,n-1);
-                };
-                const auto upper = [](double t, int n) {
-                    return std::clamp(int(std::ceil(t*double(n)))-1,0,n-1);
-                };
-                const int x0=lower(v.u0,xCount), x1=upper(v.u1,xCount);
-                const int y0=lower(v.v0,yCount), y1=upper(v.v1,yCount);
-                for(int y=y0;y<=y1 && !full;++y) {
-                    for(int x=x0;x<=x1;++x) {
-                        const VirtualPageKey key{mip,x,y,v.layer};
-                        auto found=unique.find(key);
-                        if(found!=unique.end()) {
-                            found->second.priority = std::max(found->second.priority,v.priority);
-                            found->second.pin |= config_.pinCoarsest &&
-                                                 mip == config_.mipLevels-1;
-                            continue;
-                        }
-                        if (skipped.find(key)!=skipped.end()) continue;
-                        if (stats_.examinedPages == config_.maxExaminedPages) {
-                            full=true; break;
-                        }
-                        ++stats_.examinedPages;
-                        if (exactResident && exactResident(key)) {
-                            skipped.emplace(key);
-                            ++stats_.alreadyResident;
-                            continue;
-                        }
-                        if (unique.size()==config_.maxCandidates) {
-                            full=true; break;
-                        }
-                        unique.emplace(key,Candidate{
-                            v.priority, config_.pinCoarsest && mip==config_.mipLevels-1});
-                    }
-                }
-                if(full) break;
-            }
-        }
-        stats_.candidateLimitReached=full;
-        stats_.uniqueCandidates=unique.size();
-        output.reserve(std::min(unique.size(),config_.maxRequestsPerFrame));
-        std::vector<VirtualTexturePrefetchRequest> ordered;
-        ordered.reserve(unique.size());
-        for(const auto& [key,candidate]:unique)
-            ordered.push_back({key,candidate.pin,candidate.priority});
-        std::sort(ordered.begin(),ordered.end(),[](const auto& a,const auto& b) {
-            if(a.key.mip!=b.key.mip) return a.key.mip>b.key.mip;
-            if(a.priority!=b.priority) return a.priority>b.priority;
-            if(a.key.layer!=b.key.layer) return a.key.layer<b.key.layer;
-            if(a.key.y!=b.key.y) return a.key.y<b.key.y;
-            return a.key.x<b.key.x;
-        });
-        for(const auto& candidate:ordered) {
-            if (output.size() == config_.maxRequestsPerFrame) {
-                ++stats_.deferredByBudget;
-                continue;
-            }
-            output.push_back(candidate);
-        }
-        stats_.produced=output.size();
-        return output;
-    }
+        const ExactResidentFn& exactResident = {});
 
     const VirtualTexturePrefetchStats& stats() const { return stats_; }
     const VirtualTexturePrefetchConfig& config() const { return config_; }
     bool ready() const { return initialized_; }
 
 private:
+    friend VirtualTexturePrefetchDispatch prefetchVisibleVirtualPages(VirtualTextureFileStreamer&, VirtualTexturePrefetchPlanner&,
+                                                                      const std::vector<VirtualTextureVisibleRegion>&);
     bool initialized_ = false;
     VirtualTexturePrefetchConfig config_;
     VirtualTexturePrefetchStats stats_;

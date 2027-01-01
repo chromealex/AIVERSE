@@ -1,5 +1,5 @@
 #pragma once
-#include "engine/fx/SpectraFunctionalScreenQuality.h"
+#include "engine/fx/SpectraFunctionalQuality.h"
 namespace nemi::spectra::functional::tests {
 template<class Check> void screenQualityContracts(Check check){
     ScreenQualityPolicy p;ScreenQualityDecision q;

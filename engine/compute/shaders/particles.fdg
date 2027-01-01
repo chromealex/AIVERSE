@@ -1,0 +1,112 @@
+// The particles of SpectraFX that live on the GPU: their step (particle_move.fdg), what is seen of them and its order.
+use particle_move
+
+struct Params {
+	count: u32
+	step: float // seconds
+	keep: float // of the velocity
+	report: float // above 0.5: tell which particles hit the ground
+	pull: vec4
+	ground: vec4 // height, how much of the speed comes back up, how much stays along the ground, 1 if there is ground
+}
+
+// Moves one particle. The result is what is drawn: the place and how much of its life is left.
+fn move_one(places, speeds, hits: [vec4], params: Params, i: u32) -> vec4 {
+	var at = places[i]
+	var speed = speeds[i]
+	var hit = 0.0
+	if particle_move.is_live(at, speed) {
+		let next = particle_move.moved(at, speed, params.step, params.keep, params.pull, params.ground)
+		at = next.at
+		speed = next.speed
+		hit = next.hit
+		places[i] = at
+		speeds[i] = speed
+	}
+	if params.report>0.5 { hits[i] = vec4(at.xyz, hit) }
+	return vec4(at.xyz, particle_move.life_left(at, speed))
+}
+
+fn pixel(i: u32, width: int) -> ivec2 { return ivec2(int(i)%width, int(i)/width) }
+
+@compute(64)
+fn move_to_image(@builtin(global_invocation_id) id: uvec3, @format(rgba32float) drawn: image2d, places, speeds, hits: [vec4], params: Params) {
+	if id.x>=params.count||id.y!=0 { return }
+	store(drawn, pixel(id.x, size(drawn).x), move_one(places, speeds, hits, params, id.x))
+}
+
+// For OpenGL ES, that copies the buffer to the texture.
+@compute(64)
+fn move_to_buffer(@builtin(global_invocation_id) id: uvec3, places, speeds, hits, drawn: [vec4], params: Params) {
+	if id.x>=params.count||id.y!=0 { return }
+	drawn[id.x] = move_one(places, speeds, hits, params, id.x)
+}
+
+struct Pack {
+	count: u32
+	width: u32 // of the textures
+	mode: u32 // 0 for each particle, then 1 once
+	padding: u32
+}
+
+// The numbers of the particles that are seen, one after the other, and the command to draw them.
+@compute(64)
+fn pack_seen(@builtin(global_invocation_id) id: uvec3, @format(rgba32float) packed: image2d, drawn: texture2d, count: [u32], command: [draw_indexed_args], params: Pack) {
+	let i = id.x
+	if params.mode==0 {
+		if i>=params.count { return }
+		if load(drawn, pixel(i, int(params.width))).w<=0.0 { return }
+		let place = atomic_add(count[0], 1)-1
+		// A float holds these numbers exactly.
+		if place<params.count { store(packed, pixel(place, int(params.width)), vec4(float(i), 0.0, 0.0, 1.0)) }
+	} else if i==0 {
+		command[0] = draw_indexed_args { index_count: 6, instance_count: min(atomic_get(count[0]), params.count), first_index: 0, base_vertex: 0, first_instance: 0 }
+	}
+}
+
+struct Item {
+	depth: float
+	particle: u32
+}
+
+struct Sort {
+	eye: vec4
+	forward: vec4
+	count: u32
+	padded: u32 // the next power of two
+	width: u32 // of the textures
+	stage: u32
+	step: u32
+	mode: u32 // 0 begin, 1 one step of the bitonic sort, for each pair, 2 write
+	pad0: u32
+	pad1: u32
+}
+
+// The numbers of the particles, the farthest first. Of two at one depth that with the lower number is first; what is not seen is last.
+@compute(64)
+fn sort_by_depth(@builtin(global_invocation_id) id: uvec3, @format(rgba32float) sorted: image2d, drawn: texture2d, items: [Item], params: Sort) {
+	let i = id.x
+	if i>=params.padded { return }
+	if params.mode==0 {
+		var depth = -3.402823466e38
+		if i<params.count {
+			let p = load(drawn, pixel(i, int(params.width)))
+			if p.w>0.0 { depth = dot(p.xyz-params.eye.xyz, params.forward.xyz) }
+		}
+		items[i] = Item { depth: depth, particle: i }
+	} else if params.mode==1 {
+		if i>=params.padded/2||params.step==0 { return }
+		let left = i/params.step*(params.step*2)+i%params.step
+		let right = left+params.step
+		let a = items[left]
+		let b = items[right]
+		let in_order = a.depth>b.depth||a.depth==b.depth&&a.particle<b.particle
+		let farthest_first = (left&params.stage)==0
+		if farthest_first!=in_order {
+			items[left] = b
+			items[right] = a
+		}
+	} else if i<params.count {
+		store(sorted, pixel(i, int(params.width)), vec4(float(items[i].particle), 0.0, 0.0, 1.0))
+	}
+}

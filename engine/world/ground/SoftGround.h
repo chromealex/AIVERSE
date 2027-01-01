@@ -7,9 +7,9 @@
 //
 // The ground is a height per cell on a hard floor. It carries a pressure of `soft + stiff * how deep it is pressed`, so a body sinks until
 // the ground under it carries its load, and pressed ground stays firm. What gives way is packed or goes to the rim; volume() + packed()
-// never changes. Integers only (1/65536 m): the same tracks on every machine, SIMD backend and on the GPU (GpuGround.h).
+// never changes. Integers only (1/65536 m): the same tracks on every machine and on the GPU (GpuGround.h).
+// The rules are in engine/fledge/soft_ground.fdg; this class holds the memory and calls them.
 #pragma once
-#include "engine/core/simd/Simd.h"
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -68,8 +68,8 @@ public:
     // A hill or a hollow (negative) before the game starts, or a load of new matter.
     void heap(float x, float z, float radius, float height);
     void fall(float height);                                  // fresh snow or sand everywhere
-    GroundTrack press(const GroundTool& tool, simd::SimdBackend backend = simd::SimdBackend::Auto);
-    bool step(simd::SimdBackend backend = simd::SimdBackend::Auto);     // one tick; false: at rest
+    GroundTrack press(const GroundTool& tool);
+    bool step();                                              // one tick; false: at rest
 
     const GroundConfig& config() const { return config_; }
     const GroundMaterial& material() const { return *material_; }
@@ -103,19 +103,18 @@ public:
 private:
     bool restore();
     void prepare();
-    void touch(int x0, int z0, int x1, int z1);               // cells [x0, x1) x [z0, z1) changed
+    // `packed_`, `tick_`, `version_` and `busy_` as soft_ground.fdg keeps them, and back.
+    std::array<int64_t, 7> state() const;
+    void take(const std::array<int64_t, 7>& state);
+    friend class SoftBody;
     GroundConfig config_;
     const GroundMaterial* material_ = nullptr;
-    std::vector<int32_t> height_, top_, old_;                 // top_: where the ground stood unpressed; old_ has a border of one cell
+    std::vector<int32_t> height_, top_;                       // top_: where the ground stood unpressed
     std::vector<uint32_t> tile_;
     int64_t packed_ = 0;
     int32_t straight_ = 0, corner_ = 0;
     uint32_t tick_ = 0, version_ = 1;
     std::array<int32_t, 4> busy_{};                           // cells that may still slide: x0, z0, x1, z1
 };
-
-// One move of the slopes for the rows [from, to). `old` has a border of one cell that repeats the edge. Returns whether a cell changed.
-bool groundSlide(std::span<const int32_t> old, std::array<int, 2> size, std::array<int32_t, 4> area, int32_t straight, int32_t corner,
-                 std::span<int32_t> height, std::span<int32_t> top, simd::SimdBackend backend = simd::SimdBackend::Auto, std::vector<uint8_t>* rows = nullptr);
 
 } // namespace nemi::ground

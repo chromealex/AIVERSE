@@ -40,5 +40,5 @@ Guide: `docs/localization.md`. Runtime and table format: `engine/i18n/README.md`
    `game.setLanguage(tag)` (Lua) or the engine menu picker; `--lang <tag>` / `NEMI_LANG` force one for tests.
 9. Documentation translations follow `skills/workflow/nemi-docs-upkeep`.
 
-Runtime library: `nemi_i18n` (engine/i18n) + `nemi_text` (TextDirection, FontSet). Tooling: the `nemi_i18n`
+Runtime library: `nemi_i18n` (engine/i18n) + `nemi_text` (TextDirection). Tooling: the `nemi_i18n`
 executable (`tools/i18n`), Workspace ops in `apps/editor/core/LocalizationOps.cpp`, Studio panel **Localization**.

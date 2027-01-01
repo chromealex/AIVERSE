@@ -1,0 +1,313 @@
+// Room for the rays of shadows in corners (engine/render/LumaWeaveHybridAo{SoftwareOwner,RigidMotion}.h): three rooms at most, used again when the card is
+// done with them. A picture opens one, traces, sums up and closes it.
+// GPU-TWIN: ao_screen.fdg, ao_trace.fdg. SIMD: exempt, a few numbers for each picture
+use ao_build as build
+use ao_passes as passes
+use ao_scratch as scratch
+use gpu
+use gpu_draw
+
+// The kernels, in the order in which C makes them.
+const PLACES = 0
+const RAYS = 1
+const TRACE = 2 // with copies +1, with holes +2, with light that goes through +4
+const SUMS = 8
+const MIX = 9
+const POSED = 10
+const MOVED = 11
+const KERNELS = 12
+
+@c value struct AoLook {
+	places, ranges, rays, found, out: build.AoBuffer
+	count, each, bytes, fence: long
+	broken: bool
+}
+
+@c value struct AoLookState {
+	slot: int // the room of this picture, -1 for none
+	busy, broken, encoded: bool
+}
+
+// What a picture wants. `good`: everything that is known without the rooms is right.
+@c value struct AoLookAsk {
+	depth, surface, trace: int // `trace`: which kernel goes through the tree
+	good, through: bool
+	count, each, frame, memory: long
+	error, tolerance: f32
+}
+
+struct Looks {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	s: [AoLookState]
+	kernels: [u32]
+	rooms: [AoLook]
+}
+
+fn _empty() -> AoLook {
+	let b = build.no_buffer()
+	return AoLook { places: b, ranges: b, rays: b, found: b, out: b, count: 0, each: 0, bytes: 0, fence: 0, broken: false }
+}
+
+fn looks(g: gpu.Gpu, kernel: fn(int) -> int) -> Looks {
+	return Looks { g, kernel, s: [AoLookState { slot: -1, busy: false, broken: false, encoded: false }], kernels: array(KERNELS, 0), rooms: array(3, _empty()) }
+}
+
+fn _drop(o: Looks, i: int) {
+	let r = o.rooms[i]
+	for b in [r.places, r.ranges, r.rays, r.found, r.out] { scratch.drop_buffer(o.g, b) }
+	o.rooms[i] = _empty()
+}
+
+fn bytes(o: Looks) -> long {
+	var n: long = 0
+	for r in o.rooms { n += r.bytes }
+	return n
+}
+
+fn have_kernel(kernels: [u32], kernel: fn(int) -> int, which: int) -> bool {
+	if kernels[which]==0 { kernels[which] = kernel(which) }
+	return kernels[which]!=0
+}
+
+fn _kernels(o: Looks, trace: int) -> bool {
+	let a = have_kernel(o.kernels, o.kernel, PLACES)
+	let b = have_kernel(o.kernels, o.kernel, RAYS)
+	let c = have_kernel(o.kernels, o.kernel, trace)
+	let d = have_kernel(o.kernels, o.kernel, SUMS)
+	return a&&b&&c&&d
+}
+
+fn _buffer(g: gpu.Gpu, bytes: long, label: str) -> build.AoBuffer = build.AoBuffer {
+	handle: gpu.create_buffer(g, gpu.STORAGE, bytes, gpu.DYNAMIC, label), none: 0, bytes
+}
+
+fn _fill(o: Looks, i: int, n, each: long) -> bool {
+	let label = "Software AO scratch"
+	o.rooms[i].count = n
+	o.rooms[i].each = each
+	o.rooms[i].bytes = n*(96+64*each)
+	o.rooms[i].broken = true
+	o.rooms[i].places = _buffer(o.g, n*48, label)
+	if o.rooms[i].places.handle==0 { return false }
+	o.rooms[i].ranges = _buffer(o.g, n*16, label)
+	if o.rooms[i].ranges.handle==0 { return false }
+	o.rooms[i].rays = _buffer(o.g, n*each*32, label)
+	if o.rooms[i].rays.handle==0 { return false }
+	o.rooms[i].found = _buffer(o.g, n*each*32, label)
+	if o.rooms[i].found.handle==0 { return false }
+	o.rooms[i].out = _buffer(o.g, n*32, label)
+	if o.rooms[i].out.handle==0 { return false }
+	o.rooms[i].broken = false
+	return true
+}
+
+fn _free(r: AoLook, done: long) -> bool = !r.broken&&r.fence<=done
+
+fn _choose(o: Looks, n, each, most, done: long) -> int {
+	let need = n*(96+64*each)
+	var best = -1
+	for i in 0..len(o.rooms) {
+		let r = o.rooms[i]
+		if _free(r, done)&&r.bytes!=0&&r.count>=n&&r.each>=each {
+			best = i
+			break
+		}
+	}
+	for i in 0..len(o.rooms) {
+		if i!=best&&_free(o.rooms[i], done)&&o.rooms[i].bytes!=0&&(bytes(o)>most||best<0&&need>most-bytes(o)) { _drop(o, i) }
+	}
+	if bytes(o)>most { return -1 }
+	if best>=0 { return best }
+	for i in 0..len(o.rooms) {
+		if _free(o.rooms[i], done)&&o.rooms[i].bytes==0 {
+			best = i
+			break
+		}
+	}
+	if best<0 {
+		for i in 0..len(o.rooms) {
+			if _free(o.rooms[i], done) {
+				_drop(o, i)
+				best = i
+				break
+			}
+		}
+	}
+	return best>=0&&need<=most-bytes(o)&&_fill(o, best, n, each) ? best : -1
+}
+
+// Finds a room and makes the rays. `state.slot` says whether there is a room, `state.encoded` whether there are rays in it.
+fn open(o: Looks, a: AoLookAsk, p: [f32], w: [u32]) {
+	o.s[0].slot = -1
+	o.s[0].encoded = false
+	let fence = gpu.fence(o.g)
+	let done = gpu.done_fence(o.g)
+	if o.s[0].busy||o.s[0].broken||!a.good||fence==0||fence<=done||!_kernels(o, a.trace) { return }
+	let i = _choose(o, a.count, a.each, a.memory, done)
+	if i<0 { return }
+	o.rooms[i].fence = fence
+	o.s[0].slot = i
+	o.s[0].busy = true
+	let r = o.rooms[i]
+	o.s[0].encoded = passes.places(o.g, int(o.kernels[PLACES]), a.depth, a.surface, r.places, p, w, a.count)&&
+		passes.rays(o.g, int(o.kernels[RAYS]), r.places, r.rays, r.ranges, a.count, a.each, a.frame, a.count*a.each)
+}
+
+// Lets the rays run through the tree in software.
+fn trace(o: Looks, a: AoLookAsk, scene: passes.AoTraceScene) -> bool {
+	let r = o.rooms[o.s[0].slot]
+	let n = a.count*a.each
+	let none = build.no_buffer()
+	return passes.trace(o.g, int(o.kernels[a.trace]), scene, r.rays, r.found, n, max(scene.error, a.error), a.tolerance, n*scene.visit_work*long(scene.visits), none, none, none)
+}
+
+fn sum(o: Looks, a: AoLookAsk) -> bool {
+	let r = o.rooms[o.s[0].slot]
+	let u: [u32] = array(4, 0)
+	u[0] = a.count
+	u[1] = a.count*a.each
+	u[2] = a.each
+	u[3] = a.through ? 1 : 0
+	return passes.sums(o.g, int(o.kernels[SUMS]), r.found, r.rays, r.ranges, r.out, u, a.count*a.each)
+}
+
+// Whether everything went into the submission in which the room was opened. If not, nobody knows what the card does with it.
+fn close(o: Looks, fence: long) -> bool {
+	o.s[0].busy = false
+	if gpu.healthy(o.g)&&gpu.fence(o.g)==fence { return true }
+	o.rooms[o.s[0].slot].broken = true
+	o.s[0].broken = true
+	return false
+}
+
+fn drop(o: Looks) {
+	for i in 0..len(o.rooms) { _drop(o, i) }
+	drop_kernels(o.g, o.kernels)
+	o.s[0] = AoLookState { slot: -1, busy: false, broken: false, encoded: false }
+}
+
+fn drop_kernels(g: gpu.Gpu, kernels: [u32]) {
+	for i in 0..len(kernels) {
+		if kernels[i]!=0 { gpu.destroy_compute(g, int(kernels[i])) }
+		kernels[i] = 0
+	}
+}
+
+// Where every place was a picture ago, for rigid things
+
+@c value struct AoMoved {
+	table, places: build.AoBuffer
+	fence, bytes: long
+	broken: bool
+}
+
+@c value struct AoMovedAsk {
+	identity: int // the picture that says what a place belongs to
+	deformed, good: bool
+	places: build.AoBuffer
+	low_w, low_h, width, height: u32
+	memory: long
+}
+
+fn _drop_moved(g: gpu.Gpu, m: [AoMoved], i: int) {
+	scratch.drop_buffer(g, m[i].table)
+	scratch.drop_buffer(g, m[i].places)
+	m[i] = AoMoved { table: build.no_buffer(), places: build.no_buffer(), fence: 0, bytes: 0, broken: false }
+}
+
+fn _moved_bytes(m: [AoMoved]) -> long {
+	var n: long = 0
+	for r in m { n += r.bytes }
+	return n
+}
+
+fn _moved_free(r: AoMoved, done: long) -> bool = !r.broken&&r.fence<=done
+
+fn _choose_moved(g: gpu.Gpu, m: [AoMoved], table, places, most, done: long) -> int {
+	let need = table+places
+	var best = -1
+	for i in 0..len(m) {
+		let r = m[i]
+		if _moved_free(r, done)&&r.table.handle!=0&&r.places.handle!=0&&r.table.bytes>=table&&r.places.bytes>=places {
+			best = i
+			break
+		}
+	}
+	for i in 0..len(m) {
+		if i!=best&&_moved_free(m[i], done)&&m[i].bytes!=0&&(_moved_bytes(m)>most||best<0&&need>most-_moved_bytes(m)) { _drop_moved(g, m, i) }
+	}
+	if _moved_bytes(m)>most { return -1 }
+	if best>=0 { return best }
+	for i in 0..len(m) {
+		if _moved_free(m[i], done)&&m[i].bytes==0 {
+			best = i
+			break
+		}
+	}
+	if best<0 {
+		for i in 0..len(m) {
+			if _moved_free(m[i], done) {
+				_drop_moved(g, m, i)
+				best = i
+				break
+			}
+		}
+	}
+	if best<0||need>most-_moved_bytes(m) { return -1 }
+	m[best].bytes = need
+	m[best].table = _buffer(g, table, "AO rigid pose table")
+	m[best].places = _buffer(g, places, "AO rigid guide")
+	if m[best].table.handle==0||m[best].places.handle==0 {
+		m[best].broken = true
+		return -1
+	}
+	return best
+}
+
+// Which room has the answer, -1 for none. `rows`: HybridAoRigidMotionRow, 24 words each.
+fn moved(g: gpu.Gpu, kernel: fn(int) -> int, kernels: [u32], m: [AoMoved], a: AoMovedAsk, rows: [u32]) -> int {
+	let done = gpu.done_fence(g)
+	let fence = gpu.fence(g)
+	let n = long(a.low_w)*long(a.low_h)
+	let format = a.deformed ? gpu_draw.RGBA32F : gpu_draw.RGBA16F
+	if !a.good||fence==0||fence<=done||!passes.picture_like(g, a.identity, long(a.width), long(a.height), format) { return -1 }
+	let count = long(len(rows))/24
+	let table = count*96
+	let places = n*48
+	if table>a.memory||places>a.memory-table||!have_kernel(kernels, kernel, 0) { return -1 }
+	let i = _choose_moved(g, m, table, places, a.memory, done)
+	if i<0 { return -1 }
+	m[i].fence = fence
+	let r = m[i]
+	if !gpu.update_storage(g, int(r.table.handle), rows, count*24, 0)||!gpu.begin_compute(g, int(kernels[0])) { return -1 }
+	gpu.compute_texture(g, 0, a.identity)
+	gpu.compute_buffer(g, 0, int(a.places.handle))
+	gpu.compute_buffer(g, 1, int(r.table.handle))
+	gpu.compute_buffer(g, 2, int(r.places.handle))
+	let u: [u32] = array(8, 0)
+	u[0] = a.low_w
+	u[1] = a.low_h
+	u[2] = a.width
+	u[3] = a.height
+	u[4] = count
+	u[5] = a.deformed ? 1 : 0
+	gpu.compute_words(g, u)
+	let ok = gpu.dispatch(g, n, 1)
+	gpu.end_compute(g)
+	if !gpu.healthy(g)||gpu.fence(g)!=fence {
+		m[i].broken = true
+		return -1
+	}
+	return ok ? i : -1
+}
+
+fn drop_moved(g: gpu.Gpu, kernels: [u32], m: [AoMoved]) {
+	for i in 0..len(m) { _drop_moved(g, m, i) }
+	drop_kernels(g, kernels)
+}
+
+// Three rooms with nothing in them.
+fn no_moved() -> [AoMoved] = array(3, AoMoved { table: build.no_buffer(), places: build.no_buffer(), fence: 0, bytes: 0, broken: false })
+
+fn moved_bytes(m: [AoMoved]) -> long = _moved_bytes(m)

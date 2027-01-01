@@ -1,0 +1,162 @@
+// WorldProcessesPlanetForestPipeline.h, through parsePlanetForestConfig.
+// GPU-TWIN and SIMD exempt for serial setup of at most 64 species.
+use data_fields
+use forest
+use game/actor_rules
+use game/num
+use game/process_bank_config as banks
+use game_data as data
+use trees
+use world_papers
+
+value struct Capsule { radius,half_height,density,friction: num.Num }
+value struct Trunk { species,height,radius: int }
+struct Config {
+	species: [forest.ForestSpecies]
+	growth,decay,nutrient,maximum,baseline,natural_fall: int
+	bodies: {int:Capsule}
+	trunks: {int:Trunk}
+	scales: {str:num.Num}
+}
+
+fn effective(cfg,map_: data.Node) -> data.Node {
+	let world = data.member(map_,"world")
+	return data.member(data.has_name(world,"planetForest") ? world : cfg,"planetForest")
+}
+
+fn _species(o: data.Node) -> forest.ForestSpecies! {
+	if o.kind!=data.OBJECT { fail("planetForest species object") }
+	let id: int = banks._integer(o,"id",0,1,1000000)?
+	let kind = u32(id)
+	let s = forest.ForestSpecies {
+		species:kind,
+		ripe:u64(banks._integer(o,"matureTicks",120000,1,1000000000)?),
+		life:u64(banks._integer(o,"lifespanTicks",2400000,2,1000000000)?),
+		sows:u64(banks._integer(o,"seedIntervalTicks",24000,1,1000000000)?),
+		inherits:banks._integer(o,"inheritancePermille",0,0,1000)?,
+		varies:banks._integer(o,"variationPermille",0,0,500)?,
+		water:banks._integer(o,"minSoilWaterPermille",150,0,1000)?,
+		spread:banks._integer(o,"seedSpreadCm",700,50,20000)?,
+		shade_kills:u64(banks._integer(o,"shadeDeathTicks",240000,1,1000000000)?),
+		flood_kills:u64(banks._integer(o,"floodDeathTicks",80000,1,1000000000)?),
+		drought_kills:u64(banks._integer(o,"droughtDeathTicks",240000,1,1000000000)?),
+		shade:240,flood:450,crown:3000
+	}
+	if !forest.good_species(s) { fail("TerraWeave invalid forest ecology species") }
+	return s
+}
+
+// Only the three structural dimensions of TerraWeaveTreePresets.h affect
+// branch zero. Its axis, length and maximum radius follow trees.recipe.
+let _names = ["spruce","pine","fir","larch","oak","birch","maple","apple","willow","poplar"]
+let _cm = [[1100,2100,30],[1400,2400,34],[1400,2600,35],[1200,2200,26],[900,1700,48],
+	[1000,1900,18],[800,1600,32],[320,650,24],[700,1400,38],[1600,2800,28]]
+
+fn _preset(name: str) -> int {
+	for i in 0..len(_names) { if _names[i]==name { return i } }
+	return -1
+}
+
+fn _profiles(world: data.Node) -> {int:[long]}! {
+	let defs = data.member(data.member(world,"terraweaveForest"),"species")
+	if defs.kind!=data.LIST||len(defs.items)==0||len(defs.items)>64 {
+		fail("planetForest ARBOR collision needs authored world.terraweaveForest species")
+	}
+	let out: {int:[long]} = {}
+	for item in defs.items {
+		let row = world_papers.tree(actor_rules.book(data.write(item))?,_preset,false,0)?
+		let id = int(row[2])
+		if has(out,id) { fail("planetForest duplicate ARBOR species") }
+		out[id] = row
+	}
+	return out
+}
+
+fn _trunk(row: [long]) -> Trunk! {
+	let base = row[0]<0 ? [0,0,int(row[5])] : _cm[int(row[0])]
+	let low = row[3]<0 ? base[0] : int(row[3])
+	let high = row[4]<0 ? base[1] : int(row[4])
+	let trunk = trees.recipe_of([low,high,base[2],0,0,0,0,0,0,0,0,0,0,0,0,0,0,0])
+	let size = trees.recipe_size(trunk,row[2],u64(row[1]),trees.NEAR)
+	if size.height==0 { fail("TerraWeave Arbor profile") }
+	return Trunk {species:int(row[2]),height:size.height,radius:base[2]}
+}
+
+fn _arbor(shape: data.Node) -> bool! {
+	if shape.kind!=data.OBJECT { fail("planetForest naturalFallBody requires object") }
+	for k in shape.names {
+		if !contains(["radiusCm","halfHeightCm","density","frictionPermille","fromArbor"],k) {
+			fail("planetForest naturalFallBody unknown key: "+k)
+		}
+	}
+	let source = data.member(shape,"fromArbor")
+	if data.has_name(shape,"fromArbor")&&source.kind!=data.TRUTH {
+		fail("planetForest naturalFallBody.fromArbor requires Boolean")
+	}
+	if source.text!="true" { return false }
+	if data.has_name(shape,"radiusCm")||data.has_name(shape,"halfHeightCm") {
+		fail("planetForest ARBOR and explicit dimensions are exclusive")
+	}
+	return true
+}
+
+fn _capsule(o: data.Node) -> Capsule! {
+	return Capsule {
+		radius:num.ratio(banks._integer(o,"radiusCm",15,2,100000)?,100),
+		half_height:num.ratio(banks._integer(o,"halfHeightCm",200,2,100000)?,100),
+		density:num.of(banks._integer(o,"density",600,1,1000000)?),
+		friction:num.ratio(banks._integer(o,"frictionPermille",500,0,10000)?,1000)
+	}
+}
+
+fn _scales(world: data.Node) -> {str:num.Num}! {
+	let out: {str:num.Num} = {}
+	let bodies = data.member(world,"bodies")
+	if bodies.kind!=data.LIST { return out }
+	for body in bodies.items {
+		let id = data.text_in(body,"id","")
+		if id==""||has(out,id) { continue }
+		let scale = data.member(data.member(data.member(body,"visual"),"flora"),"scale")
+		out[id] = scale.kind==data.NUMBER ? num.within(data_fields.number(scale,num.zero())?,num.ratio(1,1000),num.of(10)) : num.ratio(6,100)
+	}
+	return out
+}
+
+fn parse(cfg,map_: data.Node) -> Config! {
+	let species = data.member(cfg,"species")
+	let plants = data.member(cfg,"plants")
+	if cfg.kind!=data.OBJECT||species.kind!=data.LIST||len(species.items)==0||len(species.items)>64||
+		plants.kind!=data.LIST||len(plants.items)>4096 {
+		fail("planetForest requires species and plants arrays")
+	}
+	for k in cfg.names {
+		if !contains(["species","plants","weather","growthInterval","decayInterval","nutrientInterval","maxPlants",
+			"baselineNutrients","naturalFallPermille"],k) { fail("planetForest unknown key: "+k) }
+	}
+	let world = data.member(map_,"world")
+	let out = Config {
+		natural_fall:banks._integer(cfg,"naturalFallPermille",0,0,1000)?,
+		growth:banks._integer(cfg,"growthInterval",32,1,100000)?,
+		decay:banks._integer(cfg,"decayInterval",64,1,100000)?,
+		nutrient:banks._integer(cfg,"nutrientInterval",256,1,100000)?,
+		maximum:banks._integer(cfg,"maxPlants",4096,1,4096)?,
+		baseline:banks._integer(cfg,"baselineNutrients",500,0,1000)?,
+		species:[],bodies:{},trunks:{},scales:_scales(world)?
+	}
+	var profiles: {int:[long]} = {}
+	for item in species.items {
+		let s = _species(item)?
+		if any(out.species,x=>x.species==s.species) { fail("planetForest duplicate species") }
+		push(out.species,s)
+		if !data.has_name(item,"naturalFallBody") { continue }
+		let id = int(s.species)
+		let shape = data.member(item,"naturalFallBody")
+		if _arbor(shape)? {
+			if len(profiles)==0 { profiles = _profiles(world)? }
+			if !has(profiles,id) { fail("planetForest missing matching ARBOR species") }
+			out.trunks[id] = _trunk(profiles[id])?
+		}
+		out.bodies[id] = _capsule(shape)?
+	}
+	return out
+}

@@ -1,0 +1,167 @@
+// What the panel of Studio and MCP show of the compute profiler (engine/compute/ComputeReport.h): where each algorithm of the catalogue
+// runs, why that changed, what it costs, and how busy the frame is.
+// GPU-TWIN: exempt — a report.
+// SIMD: exempt — as above.
+use amounts
+use compute_policy as policy
+use json
+
+const MOST_FRAMES = 600 // of a capture
+
+let _modes = ["auto", "cpu", "gpu"] // ComputeMode
+let _paths = ["cpu", "gpu"]
+let _reasons = ["mode", "gpu-unavailable", "gpu-bound", "cpu-bound", "faster", "probe", "probe-done", "thermal"] // SwitchReason
+
+// One algorithm now. Its texts: id, area, check, where the code for the CPU and for the GPU is.
+value struct ComputeRow {
+	last: policy.ComputeStats // in the last frame
+	captured: policy.ComputeStats
+	cpu: f64 // milliseconds for one element, 0: not known
+	gpu: f64
+	average_cpu: f64 // milliseconds in a frame
+	average_gpu: f64
+	elements: u32
+	mode: u8
+	path: u8
+	switchable: bool
+	live: bool // ran at least once
+	available: bool
+}
+
+const TEXTS = 5
+
+value struct ComputeState {
+	frames: long
+	dropped: long
+	cpu: f64 // milliseconds of the last frame
+	gpu: f64
+	target: int // frames that the capture is to have
+	captured: int
+	capturing: bool
+	runs: bool // false without a match: only the catalogue is told
+	device: bool
+}
+
+// A mode by its name, -1 for others.
+fn mode_named(name: str) -> int {
+	for i in 0..len(_modes) { if _modes[i]==name { return i } }
+	return -1
+}
+
+// Why an action of the panel cannot be done, "" if it can. `known`: the catalogue has the algorithm, or all are meant.
+fn refused(action, twin, mode: str, known: bool, frames: long) -> str {
+	if action=="mode" { return mode_named(mode)<0 ? "Invalid compute mode" : known ? "" : $"Unknown compute algorithm '{twin}'" }
+	if action=="capture" { return frames<1||frames>MOST_FRAMES ? "Invalid compute capture size" : "" }
+	return action=="status"||action=="stop" ? "" : "Invalid compute profiler action"
+}
+
+// The document is written into one list of pieces: thousands of short texts are joined once. `name` holds the comma, the quotes and the colon.
+fn _pair(out: [str], name, value: str) {
+	push(out, name)
+	push(out, value)
+}
+
+fn _text(out: [str], name, s: str) { _pair(out, name, json.quote(s)) }
+
+fn _ms(out: [str], name: str, ns: u64) { _pair(out, name, ns==0 ? "0" : amounts.short(f64(ns)/1.0e6, 4)) }
+
+fn _stats(out: [str], name: str, s: policy.ComputeStats) {
+	push(out, name)
+	_pair(out, "{\"cpuCalls\":", str(s.cpu_calls))
+	_pair(out, ",\"gpuCalls\":", str(s.gpu_calls))
+	_ms(out, ",\"cpuMs\":", s.cpu_ns)
+	_ms(out, ",\"gpuHostMs\":", s.gpu_host_ns)
+	_ms(out, ",\"gpuMs\":", s.gpu_ns)
+	_pair(out, ",\"gpuTimed\":", str(s.gpu_timed))
+	_pair(out, ",\"uploadBytes\":", str(s.upload))
+	_pair(out, ",\"readbackBytes\":", str(s.readback))
+	push(out, "}")
+}
+
+// Costs of one element are often millionths of a millisecond: nine digits after the point.
+fn _tiny(v: f64) -> str {
+	if v==0.0 { return "0" }
+	let whole = long(floor(v*1.0e9+0.5))
+	if whole%1000000000==0 { return str(whole/1000000000) }
+	let rest = str(whole%1000000000)
+	var end = len(rest)
+	while rest[end-1]=='0' { end-- }
+	return $"{whole/1000000000}.{"000000000"[..9-len(rest)]}{rest[..end]}"
+}
+
+fn _row(out: [str], r: ComputeRow, texts: [str], at: int, state: ComputeState) {
+	_text(out, "{\"id\":", texts[at])
+	_text(out, ",\"area\":", texts[at+1])
+	_text(out, ",\"check\":", texts[at+2])
+	_text(out, ",\"cpu\":", texts[at+3])
+	_text(out, ",\"gpu\":", texts[at+4])
+	_pair(out, ",\"switchableLive\":", str(r.switchable))
+	if state.runs {
+		_pair(out, ",\"live\":", str(r.live))
+		_text(out, ",\"mode\":", _modes[r.mode])
+		_text(out, ",\"path\":", _paths[r.path])
+		_pair(out, ",\"gpuAvailable\":", str(r.available))
+		_pair(out, ",\"elements\":", str(r.elements))
+		_pair(out, ",\"cpuMsPerElement\":", _tiny(r.cpu))
+		_pair(out, ",\"gpuMsPerElement\":", _tiny(r.gpu))
+		_pair(out, ",\"avgCpuMs\":", amounts.short(r.average_cpu, 4))
+		_pair(out, ",\"avgGpuMs\":", amounts.short(r.average_gpu, 4))
+		_stats(out, ",\"last\":", r.last)
+		if state.captured>0 { _stats(out, ",\"captured\":", r.captured) }
+	}
+	push(out, "}")
+}
+
+fn _switch(out: [str], s: policy.ComputeSwitch, texts: [str]) {
+	_pair(out, "{\"frame\":", str(s.frame))
+	_text(out, ",\"twin\":", texts[TEXTS*int(s.twin)])
+	_text(out, ",\"from\":", _paths[s.from])
+	_text(out, ",\"to\":", _paths[s.to])
+	_text(out, ",\"reason\":", _reasons[s.reason])
+	_pair(out, ",\"cpuMs\":", amounts.short(f64(s.cpu_ms), 4))
+	_pair(out, ",\"gpuMs\":", amounts.short(f64(s.gpu_ms), 4))
+	push(out, "}")
+}
+
+// `history`: of each frame, oldest first, milliseconds of the CPU and the GPU, then of the algorithms on both.
+fn document(state: ComputeState, device: str, rows: [ComputeRow], texts: [str], history: [f32], switches: [policy.ComputeSwitch]) -> str {
+	let out: [str] = []
+	_pair(out, "{\"available\":", str(state.runs))
+	if state.runs {
+		_pair(out, ",\"device\":", state.device ? json.quote(device) : "null")
+		_pair(out, ",\"frames\":", str(state.frames))
+		_pair(out, ",\"load\":{\"cpuFrameMs\":", amounts.short(state.cpu, 3))
+		_pair(out, ",\"gpuFrameMs\":", amounts.short(state.gpu, 3))
+		push(out, "},\"history\":[")
+		for i in 0..len(history)/4 {
+			_pair(out, i>0 ? ",[" : "[", amounts.short(f64(history[4*i]), 3))
+			_pair(out, ",", amounts.short(f64(history[4*i+1]), 3))
+			_pair(out, ",", amounts.short(f64(history[4*i+2]), 4))
+			_pair(out, ",", amounts.short(f64(history[4*i+3]), 4))
+			push(out, "]")
+		}
+		_pair(out, "],\"capture\":{\"active\":", str(state.capturing))
+		_pair(out, ",\"target\":", str(state.target))
+		_pair(out, ",\"frames\":", str(state.captured))
+		_pair(out, ",\"droppedGpuScopes\":", str(state.dropped))
+		push(out, "},\"switches\":[")
+		for i in 0..len(switches) {
+			if i>0 { push(out, ",") }
+			_switch(out, switches[i], texts)
+		}
+		push(out, "]")
+	}
+	push(out, ",\"twins\":[")
+	for i in 0..len(rows) {
+		if i>0 { push(out, ",") }
+		_row(out, rows[i], texts, TEXTS*i, state)
+	}
+	push(out, "]}")
+	return join(out, "")
+}
+
+test "the report of the compute profiler" {
+	assert _tiny(0.0)=="0"&&_tiny(0.000001234)=="0.000001234"&&_tiny(2.5)=="2.5"&&_tiny(12.0)=="12"
+	assert refused("mode", "x", "gpu", false, 0)=="Unknown compute algorithm 'x'"&&refused("mode", "x", "fast", true, 0)=="Invalid compute mode"
+	assert refused("capture", "", "", false, 600)==""&&refused("capture", "", "", false, 601)!=""&&refused("go", "", "", false, 0)!=""
+}

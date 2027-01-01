@@ -1,0 +1,1423 @@
+// A match of people with weapons: shots and what they hit, harm, actions, vehicles without a type, blades, thrown things, rounds and who
+// has won. People, vehicles and the round are the rows of the World itself (engine/actor/ActorPeople.cpp says how they lie), seen as numbers of
+// the simulation, whole numbers and bytes. The world of boxes, bags, new and lost objects belong to the host, that is asked with `ask`.
+
+use real
+use space
+
+// Whole numbers of the rules.
+const R_MODE = 0
+const R_FRIENDLY = 1
+const R_RATE = 2
+const R_REWIND = 3
+const R_TIMEOUT = 4
+const R_RESPAWN = 5
+const R_ROUND = 6
+const R_ZONE_START = 7
+const R_ZONE_LONG = 8
+const R_ZONE_HARM = 9
+const R_ON = 10 // actions, armor, money and vehicles
+const R_KNOCK = 11
+const R_KILL_PAY = 12
+const R_WIN_PAY = 13
+const R_LOSS_PAY = 14
+const R_HEAL = 15
+const R_REVIVE = 16
+const R_BLEED = 17
+const R_FREEZE = 18
+const R_BUY = 19
+const R_PLANT = 20
+const R_DEFUSE = 21
+const R_BOMB = 22
+const R_ROUNDS = 23
+const R_FUSE = 24
+const R_SMOKE = 25
+const R_FLASH = 26
+const R_GEAR = 27
+const R_STANDING = 28 // the rules of the last one standing
+const R_RACE = 29
+const R_MELEE = 30
+const R_BLADE_HARM = 31
+const R_PARRY = 32
+const R_STAGGER = 33
+const R_BAG = 34 // whole numbers in a row of a bag, a row of a blade, and numbers of the simulation in the latter
+const R_BLADE = 35
+const R_BLADE_LONG = 36
+const R_BUILDING = 37 // ids of a building as a box and of a body for a blade
+const R_BODY = 38
+
+// Columns of a person in `at`: a world that was read back can hold them in another order.
+const IN_ID = 0
+const IN_BODY = 1
+const IN_HEALTH = 2
+const IN_ARMS = 3
+const IN_BAG = 4
+const IN_KEYS = 5
+const IN_ACT = 6
+const IN_BLADE = 7
+const IN = 8
+
+const DEATHMATCH = 0
+const STANDING = 2
+const BOMB = 3
+
+// Numbers of the rules.
+const N_RADIUS = 0
+const N_HEIGHT = 1
+const N_CROUCH = 2
+const N_ZONE_X = 3
+const N_ZONE_Z = 4
+const N_ZONE = 5
+const N_ZONE_END = 6
+const N_LIMIT = 7
+const N_REACH = 8
+const N_BLAST = 9
+const N_SMOKE = 10
+const N_FLASH = 11
+const N_BLADE = 12
+const N_BLADE_WIDE = 13
+const N_GUARD = 14
+const N_LOCK = 15
+const N_DT = 16
+
+// A weapon: whole numbers, numbers.
+const GUN = 10
+const G_HARM = 0
+const G_ROUNDS = 1
+const G_RESERVE = 2
+const G_INTERVAL = 3
+const G_RELOAD = 4
+const G_SWITCH = 5
+const G_PRICE = 6
+const G_PELLETS = 7
+const G_AUTO = 8
+const G_FLIGHT = 9
+const G_RANGE = 0
+const G_SPREAD = 1
+const G_HIP = 2
+const G_MOVE = 3
+const G_RECOIL = 4
+const G_SPEED = 5
+const G_FALL = 6
+const G_THROUGH = 7
+const G_HEAD = 8
+const G_LIMB = 9
+
+// Rows of a person: where a field lies, in whole numbers, bytes or numbers of the simulation.
+const ID4 = 3
+const LIFE = 1
+const KILLS = 2
+const ID1 = 12
+const TEAM = 1
+
+const BODY = 10
+const BODY4 = 20
+const BODY1 = 80
+const VELOCITY = 3
+const YAW = 6
+const PITCH = 7
+const GROUNDED = 64
+const CROUCHED = 65
+const PRONE = 66
+const CLIMBING = 67
+const FROZEN = 68
+const VEHICLE = 18
+
+const HEALTH4 = 7
+const HEALTH1 = 28
+const ARMOR = 1
+const DOWNED = 8
+const RESPAWN = 3
+const BLEED = 4
+const BLIND = 5
+const HURT = 6
+
+const ARMS = 11
+const ARMS4 = 22
+const ARMS1 = 88
+const ROUNDS = 1
+const RESERVE = 2
+const KEPT_ROUNDS = 3
+const KEPT_RESERVE = 7
+const SHOTS = 11
+const HITS = 12
+const SWITCH = 13
+const HELD = 56
+const RELOAD = 15
+const NEXT = 16
+const RECOIL = 9
+const AIMING = 80
+const OWNED = 81
+const EXTRAS = 82
+
+const KEYS = 7
+const KEYS4 = 14
+const KEYS1 = 56
+const I_AHEAD = 0
+const I_ASIDE = 1
+const I_YAW = 1
+const I_PITCH = 2
+const I_KEYS = 6
+const I_VIEW = 7
+const I_SEQUENCE = 8
+const I_ACTION = 36
+const I_ARGUMENT = 10
+const I_LAST = 12
+const I_LAST_SEQUENCE = 13
+
+const ACT = 5
+const ACT4 = 10
+const ACT1 = 40
+const A_UNTIL = 1
+const A_TARGET = 2
+const A_FROM = 2
+
+const B_PARRY = 6
+const B_STAGGER = 7
+const B_LOCK = 32
+const B_GUARDS = 33
+const B_TIP = 34
+
+const CAR = 10
+const CAR4 = 20
+const CAR1 = 80
+const C_AT = 1
+const C_VELOCITY = 4
+const C_YAW = 7
+const C_SPEED = 8
+const C_DRIVER = 72
+const C_HEALTH = 19
+
+// Units and buildings of the grid.
+const UNIT = 8
+const UNIT1 = 64
+const U_BUILT = 1
+const U_LOW = 2
+const U_HIGH = 5
+
+const S_START = 0
+const S_END = 1
+const S_BOOM = 2
+const S_A = 3
+const S_B = 4
+const S_WINNER = 5
+const S_PLANTED = 24
+const S_BOMB = 4
+const S_CARRIER = 56
+
+// Something that flies.
+const F_EXPIRES = 1
+const F_OWNER = 8
+const F_KIND = 9
+const F_AT = 2
+const F_VELOCITY = 5
+const F_HARM = 16
+const F_LEFT = 9
+const F_GUN = 80
+const F_THROUGH = 11
+const F_PASSED = 24
+const F_COUNT = 128
+
+const FIRE = 1
+const JUMP = 2
+const RELOADS = 8
+const WEAPONS = 224
+const AIM = 256
+const PRONES = 512
+const STRIKES = 1024
+const BLOCKS = 2048
+const LOCKS = 4096
+
+const NONE = 0
+const FRAG = 1
+const FLASHES = 3
+const HEAL = 4
+const INTERACT = 5
+const DROP = 6
+const BUY = 7
+const PLANT = 8
+const ATTACH = 9
+const VAULT = 10
+
+// What the host is asked; `q` and `w` hold the rest of the question and the answer.
+const ASK_SWEEP = 0 // from, way, half of a box in q; the part in q[0], the id in w[0]
+const ASK_BLOCKED = 1 // a box in q
+const ASK_TOP = 2 // the height of the box with an id
+const ASK_NEAR = 3 // all colliders that a line hits, how many in w[0]
+const ASK_NEXT = 4 // one of them: part and thickness in q; id, has a thickness, its building in w
+const ASK_EMIT = 5
+const ASK_ABSORB = 6
+const ASK_GEAR_FALLS = 7
+const ASK_LOOT = 8
+const ASK_MOVED = 9 // a person
+const ASK_CAR_MOVED = 10
+const ASK_CAR_CHANGED = 11
+const ASK_HIT_BODY = 12
+const ASK_PAST = 13
+const ASK_CHANCE = 14
+const ASK_BULLET = 15
+const ASK_BAG = 16
+const ASK_HAS = 17
+const ASK_SHOT_ROOM = 18
+const ASK_THROW = 19
+const ASK_LOOT_ROOM = 20
+const ASK_SEAT = 21
+const ASK_LOOTS = 22
+const ASK_LOOT_AT = 23
+const ASK_WEAR = 24
+const ASK_LOOT_GONE = 25
+const ASK_TYPED = 26
+const ASK_MAY_FIRE = 27
+const ASK_FRESH = 28
+const ASK_NEW_ROUND = 29
+const ASK_SKYDIVE = 30
+const ASK_THINK = 31
+const ASK_CLOUDS = 32
+const ASK_CLOUD = 33
+const ASK_STEER = 34
+const ASK_WALK = 35
+const ASK_STRIKE = 36
+const ASK_CUTS = 37
+
+struct Match[T] {
+	tick: long
+	c: [long]
+	r: [T]
+	guns: [long]
+	gun: [T]
+	ladders, sites, spawns: [T]
+	bots: [u8]
+	at: [int] // the row of each person in each of its eight columns (IN_ID and on)
+	id4: [int]
+	id1: [u8]
+	body: [T]
+	body4: [int]
+	body1: [u8]
+	health: [int]
+	health1: [u8]
+	arms: [T]
+	arms4: [int]
+	arms1: [u8]
+	money: [int]
+	keys: [T]
+	keys4: [int]
+	keys1: [u8]
+	act: [T]
+	act4: [int]
+	act1: [u8]
+	blade: [T]
+	blade4: [int]
+	blade1: [u8]
+	cars: [int] // rows of vehicles, the oldest first
+	car: [T]
+	car4: [int]
+	car1: [u8]
+	unit: [T]
+	unit1: [u8]
+	units: [int] // index and generation of each body
+	round: [T]
+	round4: [int]
+	round1: [u8]
+	state: [int] // number of the round, who has won
+	hurt_by, hurt_with: [u8] // for the last one standing
+	fly: [T] // what flies now
+	fly4: [int]
+	fly1: [u8]
+	past: [T] // people at an earlier tick: the place; slot, life, health, 1 crouched + 2 prone + 4 downed
+	past4: [int]
+	q: [T]
+	w: [long]
+	ask: fn(int, int, int) -> bool
+	part: T // of a line, where it meets a box
+}
+
+// Held keys of this tick.
+struct Input {
+	ahead, aside, keys, action: int
+	argument: long
+}
+
+fn _people[T](m: Match[T]) -> int = len(m.at)/IN
+fn _at[T](m: Match[T], k: int) -> int = IN*(k-1) // where the rows of a person begin in `at`
+fn _in[T](m: Match[T], k, kind: int) -> int = m.at[IN*(k-1)+kind]
+fn _three[T](n: [T], i: int) -> space.Three[T] = space.Three { x: n[i], y: n[i+1], z: n[i+2] }
+fn _put[T](n: [T], i: int, v: space.Three[T]) {
+	n[i+2] = v.z
+	n[i+1] = v.y
+	n[i] = v.x
+}
+
+fn _tell[T](m: Match[T], what, a, b: int) { let _ = m.ask(what, a, b) }
+
+fn _ticks(x: int) -> long = long(x)&0xFFFFFFFF
+fn _word(x: long) -> int = unchecked(int(x))
+fn _whole[T: real.Real](m: Match[T], n: long) -> T = real.whole(m.r[0], n)
+fn _ratio[T: real.Real](m: Match[T], n, d: long) -> T = real.ratio(m.r[0], n, d)
+fn _vec[T: real.Real](x, y, z: T) -> space.Three[T] = space.Three { x, y, z }
+fn _up[T: real.Real](y: T) -> space.Three[T] = space.Three { x: real.whole(y, 0), y, z: real.whole(y, 0) }
+fn _squared[T: real.Real](v: space.Three[T]) -> T = space.dot(v, v)
+fn _near[T: real.Real](a, b: space.Three[T], radius: T) -> bool = !(radius*radius<_squared(space.gap(a, b)))
+fn _is[T](m: Match[T], rule: int) -> bool = m.c[rule]!=0
+fn _row[T](m: Match[T], id: int) -> int {
+	if id==0 { return -1 }
+	for row in m.cars { if m.car4[CAR4*row]==id { return row } }
+	return -1
+}
+
+fn _place[T](m: Match[T], k: int) -> space.Three[T] = _three(m.body, BODY*_in(m, k, IN_BODY))
+fn _team[T](m: Match[T], k: int) -> int = int(m.id1[ID1*_in(m, k, IN_ID)+TEAM])
+fn _alive[T](m: Match[T], k: int) -> bool = m.health[HEALTH4*_in(m, k, IN_HEALTH)]>0
+fn _down[T](m: Match[T], k: int) -> bool = m.health1[HEALTH1*_in(m, k, IN_HEALTH)+DOWNED]!=0
+fn _driven[T](m: Match[T], k: int) -> int = m.body4[BODY4*_in(m, k, IN_BODY)+VEHICLE]
+fn _acts[T](m: Match[T], k: int) -> int = int(m.act1[ACT1*_in(m, k, IN_ACT)])
+fn _gun[T](m: Match[T], k: int) -> int = int(m.arms1[ARMS1*_in(m, k, IN_ARMS)])
+fn _extras[T](m: Match[T], k: int) -> int = int(m.arms1[ARMS1*_in(m, k, IN_ARMS)+EXTRAS+_gun(m, k)])
+fn _owns[T](m: Match[T], k, gun: int) -> bool = int(m.arms1[ARMS1*_in(m, k, IN_ARMS)+OWNED])>>gun&1!=0
+fn _money[T](m: Match[T], k: int) -> int = m.money[int(m.c[R_BAG])*_in(m, k, IN_BAG)]
+fn _set_money[T](m: Match[T], k: int, v: long) { m.money[int(m.c[R_BAG])*_in(m, k, IN_BAG)] = int(v) }
+
+fn _stop[T](m: Match[T], k: int) {
+	m.act1[ACT1*_in(m, k, IN_ACT)] = 0
+	m.act4[ACT4*_in(m, k, IN_ACT)+A_UNTIL] = 0
+}
+
+fn way[T: real.Real](yaw, pitch: T) -> space.Three[T] {
+	let level = real.cosine(pitch)
+	return _vec(real.sine(yaw)*level, real.sine(pitch), real.cosine(yaw)*level)
+}
+
+fn _tall[T: real.Real](m: Match[T], low, crouched: bool) -> T = low ? _ratio(m, 6, 10) : crouched ? m.r[N_CROUCH] : m.r[N_HEIGHT]
+fn _height[T: real.Real](m: Match[T], k: int) -> T {
+	let b = BODY1*_in(m, k, IN_BODY)
+	return _tall(m, m.body1[b+PRONE]!=0||_down(m, k), m.body1[b+CROUCHED]!=0)
+}
+fn _eye[T: real.Real](m: Match[T], k: int) -> space.Three[T] = space.plus(_place(m, k), _up(_height(m, k)-_ratio(m, 1, 10)))
+
+// Does a line meet a box? Then `part` says where.
+fn _meets[T: real.Real](m: Match[T], start, delta, low, high: space.Three[T]) -> bool {
+	let zero = _whole(m, 0)
+	let one = _whole(m, 1)
+	var enter = zero
+	var leave = one
+	for axis in 0..3 {
+		let p = axis==0 ? start.x : axis==1 ? start.y : start.z
+		let d = axis==0 ? delta.x : axis==1 ? delta.y : delta.z
+		let lo = axis==0 ? low.x : axis==1 ? low.y : low.z
+		let hi = axis==0 ? high.x : axis==1 ? high.y : high.z
+		if d==zero {
+			if p<lo||hi<p { return false }
+			continue
+		}
+		var first = (lo-p)/d
+		var last = (hi-p)/d
+		if last<first {
+			let t = first
+			first = last
+			last = t
+		}
+		if !(first<enter) { enter = first }
+		if last<leave { leave = last }
+		if leave<enter { return false }
+	}
+	if leave<zero||one<enter { return false }
+	m.part = enter
+	return true
+}
+
+fn _meets_body[T: real.Real](m: Match[T], start, delta, feet: space.Three[T], height, wider: T) -> bool {
+	let r = m.r[N_RADIUS]
+	let low = _vec(feet.x-r-wider, feet.y-wider, feet.z-r-wider)
+	let high = _vec(feet.x+r+wider, feet.y+height+wider, feet.z+r+wider)
+	return _meets(m, start, delta, low, high)
+}
+
+// Is there something between the two ends? The question to the world of boxes.
+fn _sweep[T: real.Real](m: Match[T], from, delta, half: space.Three[T]) -> bool {
+	_put(m.q, 6, half)
+	_put(m.q, 3, delta)
+	_put(m.q, 0, from)
+	return m.ask(ASK_SWEEP, 0, 0)
+}
+fn _wall[T: real.Real](m: Match[T], from, delta: space.Three[T]) -> bool = _sweep(m, from, delta, _up(_whole(m, 0)))
+
+fn _emit[T](m: Match[T], kind, who: int, value: long, at: space.Three[T]) {
+	_put(m.q, 0, at)
+	m.w[0] = value
+	_tell(m, ASK_EMIT, kind, who)
+}
+
+fn _release[T](m: Match[T], k: int) {
+	for row in m.cars {
+		if int(m.car1[CAR1*row+C_DRIVER])==k {
+			m.car1[CAR1*row+C_DRIVER] = 0
+			_tell(m, ASK_CAR_CHANGED, row, 0)
+		}
+	}
+}
+
+// First gear or armor, then the hit counts, then knocked down or dead with what falls to the ground, then the event.
+fn damage[T: real.Real](m: Match[T], source, k, harm: int, head: bool) {
+	let h = HEALTH4*_in(m, k, IN_HEALTH)
+	if m.health[h]<=0||harm<=0 { return }
+	let attacker = source>0&&source<=_people(m)
+	if attacker&&source!=k&&!_is(m, R_FRIENDLY)&&_team(m, source)==_team(m, k) { return }
+	var amount = harm
+	if _is(m, R_GEAR) {
+		m.w[0] = long(amount)
+		if m.ask(ASK_ABSORB, k, head ? 1 : 2) { amount = _word(m.w[0]) }
+	} else if _is(m, R_ON)&&!head {
+		let kept = min(m.health[h+ARMOR], amount/2)
+		m.health[h+ARMOR] -= kept
+		amount -= kept
+	}
+	m.health[h+HURT] = _word(m.tick)
+	_stop(m, k)
+	if len(m.hurt_by)>=k&&attacker&&source!=k {
+		m.hurt_by[k-1] = source
+		m.hurt_with[k-1] = _gun(m, source)+1
+	}
+	if attacker { m.arms4[ARMS4*_in(m, source, IN_ARMS)+HITS] += 1 }
+	let team = _team(m, k)
+	if _is(m, R_ON)&&_is(m, R_KNOCK)&&!_down(m, k)&&amount>=m.health[h] {
+		var mate = false
+		for i in 1.._people(m)+1 { if i!=k&&_team(m, i)==team&&_alive(m, i)&&!_down(m, i) { mate = true } }
+		if mate {
+			_release(m, k)
+			m.body4[BODY4*_in(m, k, IN_BODY)+VEHICLE] = 0
+			m.health1[HEALTH1*_in(m, k, IN_HEALTH)+DOWNED] = 1
+			m.health[h] = 30
+			m.health[h+BLEED] = _word(m.tick+m.c[R_BLEED])
+			return
+		}
+	}
+	if amount>0 { m.health[h] -= min(m.health[h], amount) }
+	if m.health[h]!=0 { return }
+	m.health1[HEALTH1*_in(m, k, IN_HEALTH)+DOWNED] = 0
+	m.health[h+RESPAWN] = _word(m.tick+m.c[R_RESPAWN])
+	if attacker&&source!=k&&_team(m, source)!=team {
+		m.id4[ID4*_in(m, source, IN_ID)+KILLS] += 1
+		_set_money(m, source, min(16000, long(_money(m, source))+m.c[R_KILL_PAY]))
+	}
+	if _is(m, R_ON) {
+		if int(m.round1[S_CARRIER])==k {
+			m.round1[S_CARRIER] = 0
+			_put(m.round, S_BOMB, _place(m, k))
+		}
+		if _owns(m, k, _gun(m, k)) { _drop(m, k) }
+		if _is(m, R_GEAR) { _tell(m, ASK_GEAR_FALLS, k, 0) }
+		_release(m, k)
+		m.body4[BODY4*_in(m, k, IN_BODY)+VEHICLE] = 0
+	}
+	_emit(m, 2, source, long(k), _place(m, k))
+}
+
+// The weapon in the hands falls to the ground, if there is room for more things.
+fn _drop[T](m: Match[T], k: int) {
+	let a = ARMS4*_in(m, k, IN_ARMS)
+	_put(m.q, 0, _place(m, k))
+	m.w[2] = long(_extras(m, k))
+	m.w[1] = long(m.arms4[a+RESERVE])
+	m.w[0] = long(m.arms4[a+ROUNDS])
+	_tell(m, ASK_LOOT, 100+_gun(m, k), 1)
+}
+
+// A vehicle that breaks kills its driver.
+fn hurt_car[T: real.Real](m: Match[T], source, row, amount: int) {
+	let h = CAR4*row+C_HEALTH
+	m.car4[h] = int(max(0, long(m.car4[h])-long(amount)))
+	let driver = int(m.car1[CAR1*row+C_DRIVER])
+	_tell(m, ASK_CAR_CHANGED, row, 0)
+	if m.car4[h]!=0||driver==0 { return }
+	m.car1[CAR1*row+C_DRIVER] = 0
+	m.body4[BODY4*_in(m, driver, IN_BODY)+VEHICLE] = 0
+	damage(m, source, driver, 1000, false)
+}
+
+fn _hostile[T](m: Match[T], row, team: int) -> bool {
+	let t = int(m.unit1[UNIT1*row])
+	return t==255||t!=0&&t!=team||_is(m, R_FRIENDLY)&&t!=0
+}
+
+// The grid takes the hit with its own rules after the host.
+fn _hit_unit[T](m: Match[T], source, row, amount, gun: int) {
+	if amount<=0||source==0||source>_people(m)||!_hostile(m, row, _team(m, source)) { return }
+	m.arms4[ARMS4*_in(m, source, IN_ARMS)+HITS] += 1
+	m.w[1] = long(source)
+	m.w[0] = long(amount)
+	_tell(m, ASK_HIT_BODY, row, gun)
+}
+
+fn _share[T: real.Real](m: Match[T], amount: int, by: T) -> int = _word(real.floored(_whole(m, long(amount))*by))
+
+// One shot along a line; says whether it was stopped. `past`: people stand where they stood then. `flies`: it is the step of a bullet, that
+// remembers what it went through.
+fn trace[T: real.Real](m: Match[T], source: int, eye, delta: space.Three[T], harm, gun: int, past, flies: bool) -> bool {
+	var amount = harm
+	var best = _whole(m, 1)
+	var victim = 0
+	var feet = eye
+	var tall = best
+	if _whole(m, 0)<_squared(delta) {
+		for i in 0..(past ? len(m.past4)/4 : _people(m)) {
+			let k = past ? m.past4[4*i] : i+1
+			if k==source { continue }
+			let r = _at(m, k)
+			if past ? m.past4[4*i+2]<=0||m.past4[4*i+1]!=m.id4[ID4*m.at[r+IN_ID]+LIFE] : m.health[HEALTH4*m.at[r+IN_HEALTH]]<=0 { continue }
+			let marks = past ? m.past4[4*i+3] : 0
+			let height = past ? _tall(m, marks&6!=0, marks&1!=0) : _height(m, k)
+			let stands = past ? _three(m.past, 3*i) : _place(m, k)
+			if _meets_body(m, eye, delta, stands, height, _whole(m, 0))&&m.part<best {
+				best = m.part
+				victim = k
+				feet = stands
+				tall = height
+			}
+		}
+	}
+	var car = -1
+	let one = _whole(m, 1)
+	let two = _whole(m, 2)
+	for row in m.cars {
+		if m.car4[CAR4*row+C_HEALTH]<=0||int(m.car1[CAR1*row+C_DRIVER])==source { continue }
+		let p = _three(m.car, CAR*row+C_AT)
+		if _meets(m, eye, delta, _vec(p.x-one, p.y, p.z-two), _vec(p.x+one, p.y+two, p.z+two))&&m.part<best {
+			best = m.part
+			car = row
+			victim = 0
+		}
+	}
+	var unit = -1
+	for row in 0..len(m.unit1)/UNIT1 {
+		if m.unit1[UNIT1*row+U_BUILT]!=0 { continue }
+		if _meets(m, eye, delta, _three(m.unit, UNIT*row+U_LOW), _three(m.unit, UNIT*row+U_HIGH))&&m.part<best {
+			best = m.part
+			unit = row
+			victim = 0
+			car = -1
+		}
+	}
+	var through = flies ? m.fly[F_THROUGH] : m.gun[GUN*gun+G_THROUGH]
+	var blocked = false
+	_put(m.q, 3, delta)
+	_put(m.q, 0, eye)
+	if m.ask(ASK_NEAR, 0, 0) {
+		for i in 0..int(m.w[0]) {
+			_tell(m, ASK_NEXT, i, 0)
+			let entry = m.q[0]
+			if best<entry { continue }
+			let id = _word(m.w[0])
+			let many = flies ? int(m.fly1[F_COUNT]) : 0
+			var passed = false
+			for p in 0..many { if m.fly4[F_PASSED+p]==id { passed = true } }
+			if passed { continue }
+			if _is(m, R_ON)&&m.w[1]!=0&&!(through<m.q[1])&&(!flies||many<8) {
+				through = through-m.q[1]
+				amount = unchecked(amount*3)/4
+				if flies {
+					m.fly4[F_PASSED+many] = id
+					m.fly1[F_COUNT] = many+1
+				}
+			} else {
+				best = entry
+				victim = 0
+				car = -1
+				blocked = true
+				unit = int(m.w[2])
+			}
+		}
+	}
+	if flies {
+		m.fly[F_THROUGH] = through
+		m.fly4[F_HARM] = amount
+	}
+	let point = space.plus(eye, space.scaled(delta, best))
+	_emit(m, 1, source, long(victim), point)
+	if car>=0 {
+		hurt_car(m, source, car, amount)
+		return true
+	}
+	if unit>=0 {
+		_hit_unit(m, source, unit, amount, flies ? int(m.fly1[F_GUN]) : _gun(m, source))
+		return true
+	}
+	if victim==0 { return blocked }
+	var head = false
+	if _is(m, R_ON) {
+		let up = point.y-feet.y
+		head = tall*_ratio(m, 4, 5)<up
+		if head { amount = _share(m, amount, m.gun[GUN*gun+G_HEAD]) } else if up<tall*_ratio(m, 2, 5) {
+			amount = _share(m, amount, m.gun[GUN*gun+G_LIMB])
+		}
+	}
+	damage(m, source, victim, amount, head)
+	return true
+}
+
+fn _chance[T: real.Real](m: Match[T]) -> T { // -1 to 1
+	_tell(m, ASK_CHANCE, 0, 0)
+	return real.times(m.q[0], 2)-_whole(m, 1)
+}
+
+fn _shoot[T: real.Real](m: Match[T], k: int) {
+	let b = BODY*_in(m, k, IN_BODY)
+	let a = ARMS4*_in(m, k, IN_ARMS)
+	let earliest = m.tick>m.c[R_REWIND] ? m.tick-m.c[R_REWIND] : 0
+	m.w[0] = min(max(_ticks(m.keys4[KEYS4*_in(m, k, IN_KEYS)+I_VIEW]), earliest), m.tick)
+	let past = m.ask(ASK_PAST, 0, 0)
+	let eye = _eye(m, k)
+	let gun = _gun(m, k)
+	let g = GUN*gun
+	let on = _is(m, R_ON)
+	let recoil = ARMS*_in(m, k, IN_ARMS)+RECOIL
+	m.arms4[a+ROUNDS] -= 1
+	m.arms4[a+NEXT] = _word(m.tick+m.guns[g+G_INTERVAL])
+	m.arms4[a+SHOTS] += 1
+	let pellets = int(m.guns[g+G_PELLETS])
+	let wide = m.gun[g+G_SPREAD]
+	for pellet in 0..pellets {
+		var yaw = m.body[b+YAW]
+		var pitch = m.body[b+PITCH]
+		if on {
+			var spread = m.gun[g+G_HIP]*(m.arms1[ARMS1*_in(m, k, IN_ARMS)+AIMING]!=0 ? _ratio(m, 1, 4) : _whole(m, 1))
+			let x = m.body[b+VELOCITY]
+			let z = m.body[b+VELOCITY+2]
+			if _whole(m, 1)<x*x+z*z { spread = spread+m.gun[g+G_MOVE] }
+			if _extras(m, k)&1!=0 { spread = real.part(spread, 2) }
+			if pellets>1 { spread = spread+wide }
+			yaw = yaw+_chance(m)*spread
+			pitch = pitch+(_chance(m)*spread+m.arms[recoil])
+		} else if pellets>1 {
+			yaw = yaw+real.times(wide, long(pellet%3-1))
+			pitch = pitch+real.times(wide, long(pellet/3-1))
+		}
+		let most = _ratio(m, 24, 100)
+		pitch = real.within(pitch, real.minus(most), most)
+		if (on||m.guns[g+G_FLIGHT]!=0)&&_whole(m, 0)<m.gun[g+G_SPEED] {
+			m.q[4] = pitch
+			m.q[3] = yaw
+			_put(m.q, 0, eye)
+			_tell(m, ASK_BULLET, k, gun)
+		} else { let _ = trace(m, k, eye, space.scaled(way(yaw, pitch), m.gun[g+G_RANGE]), int(m.guns[g+G_HARM]), gun, past, false) }
+	}
+	if on {
+		let more = m.gun[g+G_RECOIL]*(_extras(m, k)&2!=0 ? _ratio(m, 3, 4) : _whole(m, 1))
+		m.arms[recoil] = real.least(_ratio(m, 1, 20), m.arms[recoil]+more)
+	}
+}
+
+fn _inside[T: real.Real](p: space.Three[T], n: [T], i: int) -> bool =
+	!(p.x<n[i])&&!(n[i+3]<p.x)&&!(p.y<n[i+1])&&!(n[i+4]<p.y)&&!(p.z<n[i+2])&&!(n[i+5]<p.z)
+
+fn _in_any[T: real.Real](p: space.Three[T], n: [T]) -> bool {
+	for i in 0..len(n)/6 { if _inside(p, n, 6*i) { return true } }
+	return false
+}
+
+fn _begin[T](m: Match[T], k, kind: int, long_: long, target: int) {
+	let a = _at(m, k)
+	m.act1[ACT1*m.at[a+IN_ACT]] = kind
+	m.act4[ACT4*m.at[a+IN_ACT]+A_UNTIL] = _word(m.tick+long_)
+	m.act4[ACT4*m.at[a+IN_ACT]+A_TARGET] = target
+	_put(m.act, ACT*m.at[a+IN_ACT]+A_FROM, _place(m, k))
+}
+
+fn _take[T](m: Match[T], k, kind: int, count: long, by_gear: bool) -> bool {
+	m.w[1] = by_gear ? 1 : 0
+	m.w[0] = count
+	return m.ask(ASK_BAG, k, kind)
+}
+
+// Can a person reach the place, with nothing between?
+fn _reaches[T: real.Real](m: Match[T], k: int, p: space.Three[T]) -> bool {
+	let at = _place(m, k)
+	return _near(at, p, m.r[N_REACH])&&!_wall(m, space.plus(at, _up(_whole(m, 1))), space.gap(p, at))
+}
+
+fn _buy[T: real.Real](m: Match[T], k: int, argument: long) {
+	if m.c[R_MODE]!=BOMB||m.round4[S_END]!=0||(m.tick-_ticks(m.round4[S_START])&0xFFFFFFFF)>m.c[R_BUY]||m.round1[S_PLANTED]!=0 { return }
+	if argument>=long(len(m.guns)/GUN)||!_near(_place(m, k), _three(m.spawns, 3*(k-1)), _whole(m, 6)) { return }
+	let gun = int(argument)
+	let g = GUN*gun
+	if long(_money(m, k))<m.guns[g+G_PRICE] { return }
+	_set_money(m, k, long(_money(m, k))-m.guns[g+G_PRICE])
+	let a = _at(m, k)
+	let owned = ARMS1*m.at[a+IN_ARMS]+OWNED
+	m.arms1[owned] = int(m.arms1[owned])|1<<gun
+	m.arms4[ARMS4*m.at[a+IN_ARMS]+KEPT_ROUNDS+gun] = int(m.guns[g+G_ROUNDS])
+	m.arms4[ARMS4*m.at[a+IN_ARMS]+KEPT_RESERVE+gun] = int(m.guns[g+G_RESERVE])
+	if _gun(m, k)==gun {
+		m.arms4[ARMS4*m.at[a+IN_ARMS]+ROUNDS] = int(m.guns[g+G_ROUNDS])
+		m.arms4[ARMS4*m.at[a+IN_ARMS]+RESERVE] = int(m.guns[g+G_RESERVE])
+	}
+}
+
+fn _vault[T: real.Real](m: Match[T], k: int) {
+	let a = _at(m, k)
+	if m.body1[BODY1*m.at[a+IN_BODY]+GROUNDED]==0||m.body1[BODY1*m.at[a+IN_BODY]+PRONE]!=0 { return }
+	let at = _place(m, k)
+	let zero = _whole(m, 0)
+	let ahead = space.scaled(way(m.body[BODY*m.at[a+IN_BODY]+YAW], zero), _whole(m, 2))
+	if !_wall(m, space.plus(at, _up(_ratio(m, 1, 2))), ahead) { return }
+	if !m.ask(ASK_TOP, _word(m.w[0]), 0) { return }
+	let up = m.q[0]-at.y+_ratio(m, 1, 10)
+	if !(zero<up)||_ratio(m, 15, 10)<up { return }
+	let half_tall = real.part(_height(m, k), 2)
+	let r = m.r[N_RADIUS]
+	let half = _vec(r, half_tall, r)
+	let middle = space.plus(at, _up(half_tall))
+	if _sweep(m, middle, _up(up), half)||_sweep(m, space.plus(middle, _up(up)), ahead, half) { return }
+	_put(m.body, BODY*m.at[a+IN_BODY], space.plus(at, space.plus(_up(up), ahead)))
+	_put(m.body, BODY*m.at[a+IN_BODY]+VELOCITY, _up(zero))
+	_tell(m, ASK_MOVED, k, 0)
+}
+
+fn _leave[T: real.Real](m: Match[T], k: int) {
+	let row = _row(m, _driven(m, k))
+	if row<0 { return }
+	let r = m.r[N_RADIUS]
+	let p = space.plus(_three(m.car, CAR*row+C_AT), _vec(_whole(m, 2), _ratio(m, 1, 10), _whole(m, 0)))
+	_put(m.q, 3, _vec(p.x+r, p.y+_height(m, k), p.z+r))
+	_put(m.q, 0, _vec(p.x-r, p.y+_ratio(m, 1, 100), p.z-r))
+	if m.ask(ASK_BLOCKED, 0, 0) { return }
+	_put(m.body, BODY*_in(m, k, IN_BODY), p)
+	m.car1[CAR1*row+C_DRIVER] = 0
+	m.body4[BODY4*_in(m, k, IN_BODY)+VEHICLE] = 0
+	_tell(m, ASK_CAR_CHANGED, row, 0)
+	_tell(m, ASK_MOVED, k, 0)
+}
+
+// Takes the first thing in reach that is of use; says whether there was one.
+fn _pick_up[T: real.Real](m: Match[T], k: int) -> bool {
+	if !m.ask(ASK_LOOTS, 0, 0) { return false }
+	let a = _at(m, k)
+	for i in 0..int(m.w[0]) {
+		_tell(m, ASK_LOOT_AT, i, 0)
+		let kind = int(m.w[0])
+		let count = m.w[1]
+		let rounds = int(m.w[2])
+		let reserve = int(m.w[3])
+		let extras = int(m.w[4])
+		if !_reaches(m, k, _three(m.q, 0)) { continue }
+		if kind>=100&&kind<200 {
+			let gun = kind-100
+			if _owns(m, k, gun) { continue }
+			m.arms1[ARMS1*m.at[a+IN_ARMS]+OWNED] = int(m.arms1[ARMS1*m.at[a+IN_ARMS]+OWNED])|1<<gun
+			m.arms4[ARMS4*m.at[a+IN_ARMS]+KEPT_ROUNDS+gun] = rounds
+			m.arms4[ARMS4*m.at[a+IN_ARMS]+KEPT_RESERVE+gun] = reserve
+			m.arms1[ARMS1*m.at[a+IN_ARMS]+EXTRAS+gun] = extras
+			if _gun(m, k)==gun {
+				m.arms4[ARMS4*m.at[a+IN_ARMS]+ROUNDS] = rounds
+				m.arms4[ARMS4*m.at[a+IN_ARMS]+RESERVE] = reserve
+			}
+		} else if kind==2 { m.health[HEALTH4*m.at[a+IN_HEALTH]+ARMOR] = 100 } else if kind==9 {
+			m.arms4[ARMS4*m.at[a+IN_ARMS]+RESERVE] = int(min(100000, long(m.arms4[ARMS4*m.at[a+IN_ARMS]+RESERVE])+30*count))
+		} else if kind>=200 {
+			m.w[0] = 0
+			if !m.ask(ASK_WEAR, i, k) { continue }
+			if m.w[0]!=0 { return true } // the old piece lies there now
+		} else if !_take(m, k, kind, count, true) { continue }
+		_tell(m, ASK_LOOT_GONE, i, 0)
+		return true
+	}
+	return false
+}
+
+fn _interact[T: real.Real](m: Match[T], k: int) {
+	let a = _at(m, k)
+	if _driven(m, k)!=0 {
+		if !m.ask(ASK_SEAT, k, 0) { _leave(m, k) }
+		return
+	}
+	if m.body1[BODY1*m.at[a+IN_BODY]+CLIMBING]!=0 {
+		m.body1[BODY1*m.at[a+IN_BODY]+CLIMBING] = 0
+		return
+	}
+	let team = _team(m, k)
+	if m.c[R_MODE]==BOMB {
+		let planted = m.round1[S_PLANTED]!=0
+		if planted&&team==2&&_reaches(m, k, _three(m.round, S_BOMB)) {
+			_begin(m, k, INTERACT, m.c[R_DEFUSE], 0)
+			return
+		}
+		if !planted&&m.round1[S_CARRIER]==0&&team==1&&_reaches(m, k, _three(m.round, S_BOMB)) {
+			m.round1[S_CARRIER] = k
+			return
+		}
+	}
+	for i in 1.._people(m)+1 {
+		if _down(m, i)&&_team(m, i)==team&&_reaches(m, k, _place(m, i)) {
+			_begin(m, k, INTERACT, m.c[R_REVIVE], i)
+			return
+		}
+	}
+	if _pick_up(m, k)||m.ask(ASK_SEAT, k, 0) { return }
+	for row in m.cars {
+		if m.car4[CAR4*row+C_HEALTH]<=0||m.car1[CAR1*row+C_DRIVER]!=0||m.ask(ASK_TYPED, row, 0) { continue }
+		let p = _three(m.car, CAR*row+C_AT)
+		if !_reaches(m, k, p) { continue }
+		m.car1[CAR1*row+C_DRIVER] = k
+		m.body4[BODY4*m.at[a+IN_BODY]+VEHICLE] = m.car4[CAR4*row]
+		_put(m.body, BODY*m.at[a+IN_BODY], p)
+		_tell(m, ASK_CAR_CHANGED, row, 0)
+		_tell(m, ASK_MOVED, k, 0)
+		return
+	}
+	if _in_any(_place(m, k), m.ladders) { m.body1[BODY1*m.at[a+IN_BODY]+CLIMBING] = 1 }
+}
+
+fn _action[T: real.Real](m: Match[T], k, kind: int, argument: long) {
+	let a = _at(m, k)
+	if !_alive(m, k)||_down(m, k)||_acts(m, k)!=NONE { return }
+	if kind==BUY {
+		_buy(m, k, argument)
+		return
+	}
+	if _driven(m, k)!=0&&kind!=INTERACT { return }
+	let gun = _gun(m, k)
+	let extras = ARMS1*m.at[a+IN_ARMS]+EXTRAS+gun
+	if kind>=FRAG&&kind<=FLASHES {
+		if !m.ask(ASK_SHOT_ROOM, 0, 0)||!_take(m, k, kind+2, -1, false) { return }
+		let ahead = way(m.body[BODY*m.at[a+IN_BODY]+YAW], m.body[BODY*m.at[a+IN_BODY]+PITCH])
+		_put(m.q, 3, space.plus(space.scaled(ahead, _whole(m, 15)), _up(_whole(m, 3))))
+		_put(m.q, 0, _eye(m, k))
+		m.w[0] = m.tick+m.c[R_FUSE]
+		_tell(m, ASK_THROW, k, kind)
+	} else if kind==DROP {
+		if !m.ask(ASK_LOOT_ROOM, 0, 0)||!_owns(m, k, gun) { return }
+		_drop(m, k)
+		m.arms1[ARMS1*m.at[a+IN_ARMS]+OWNED] = int(m.arms1[ARMS1*m.at[a+IN_ARMS]+OWNED])&~(1<<gun)
+		m.arms4[ARMS4*m.at[a+IN_ARMS]+ROUNDS] = 0
+		m.arms4[ARMS4*m.at[a+IN_ARMS]+RESERVE] = 0
+		m.arms1[extras] = 0
+		m.arms4[ARMS4*m.at[a+IN_ARMS]+RELOAD] = 0
+	} else if kind==ATTACH {
+		if argument<6||argument>8||!_owns(m, k, gun) { return }
+		let bit = 1<<int(argument)-6
+		if int(m.arms1[extras])&bit==0&&_take(m, k, int(argument), -1, false) { m.arms1[extras] = int(m.arms1[extras])|bit }
+	} else if kind==VAULT { _vault(m, k) } else if kind==HEAL {
+		if m.health[HEALTH4*m.at[a+IN_HEALTH]]<100&&m.ask(ASK_HAS, k, 1) { _begin(m, k, kind, m.c[R_HEAL], 0) }
+	} else if kind==PLANT {
+		if m.c[R_MODE]!=BOMB||_team(m, k)!=1||int(m.round1[S_CARRIER])!=k||m.round1[S_PLANTED]!=0 { return }
+		if m.tick>=_ticks(m.round4[S_START])+m.c[R_FREEZE]&&_in_any(_place(m, k), m.sites) { _begin(m, k, kind, m.c[R_PLANT], 0) }
+	} else if kind==INTERACT { _interact(m, k) }
+}
+
+fn _finish[T](m: Match[T], team: int) {
+	if m.round4[S_END]!=0 { return }
+	m.round4[S_WINNER] = team
+	m.round4[S_END] = _word(m.tick+m.c[R_RATE]*3)
+	if team==1 { m.round4[S_A] += 1 } else if team==2 { m.round4[S_B] += 1 }
+	for k in 1.._people(m)+1 {
+		_set_money(m, k, min(16000, long(_money(m, k))+m.c[_team(m, k)==team ? R_WIN_PAY : R_LOSS_PAY]))
+		_stop(m, k)
+	}
+	if long(m.round4[S_A])>=m.c[R_ROUNDS]||long(m.round4[S_B])>=m.c[R_ROUNDS] { m.state[1] = team }
+}
+
+// What was begun goes on, ends or stops.
+fn _go_on[T: real.Real](m: Match[T], k: int, i: Input) {
+	let kind = _acts(m, k)
+	let a = _at(m, k)
+	let at = _place(m, k)
+	let target = m.act4[ACT4*m.at[a+IN_ACT]+A_TARGET]
+	var valid = _near(at, _three(m.act, ACT*m.at[a+IN_ACT]+A_FROM), _ratio(m, 1, 2))&&i.keys&FIRE==0&&i.ahead==0&&i.aside==0
+	if kind==HEAL { valid = valid&&m.health[HEALTH4*m.at[a+IN_HEALTH]]<100&&m.ask(ASK_HAS, k, 1) }
+	if kind==PLANT { valid = valid&&m.round1[S_PLANTED]==0&&int(m.round1[S_CARRIER])==k }
+	if kind==INTERACT&&target!=0 { valid = valid&&_down(m, target)&&_alive(m, target)&&_reaches(m, k, _place(m, target)) }
+	if kind==INTERACT&&target==0 { valid = valid&&m.round1[S_PLANTED]!=0&&_near(at, _three(m.round, S_BOMB), m.r[N_REACH]) }
+	if valid&&m.tick<_ticks(m.act4[ACT4*m.at[a+IN_ACT]+A_UNTIL]) { return }
+	if valid {
+		if kind==HEAL&&_take(m, k, 1, -1, false) { m.health[HEALTH4*m.at[a+IN_HEALTH]] = min(100, m.health[HEALTH4*m.at[a+IN_HEALTH]]+60) }
+		if kind==PLANT {
+			m.round1[S_PLANTED] = 1
+			_put(m.round, S_BOMB, at)
+			m.round1[S_CARRIER] = 0
+			m.round4[S_BOOM] = _word(m.tick+m.c[R_BOMB])
+		}
+		if kind==INTERACT {
+			if target!=0 {
+				let t = _at(m, target)
+				m.health1[HEALTH1*m.at[t+IN_HEALTH]+DOWNED] = 0
+				m.health[HEALTH4*m.at[t+IN_HEALTH]] = 40
+				m.health[HEALTH4*m.at[t+IN_HEALTH]+BLEED] = 0
+			} else { _finish(m, 2) }
+		}
+	}
+	_stop(m, k)
+}
+
+fn _drive[T: real.Real](m: Match[T], k, row: int, i: Input, frozen: bool) {
+	let c = CAR*row
+	let dt = m.r[N_DT]
+	let zero = _whole(m, 0)
+	if !frozen {
+		m.car[c+C_YAW] = m.car[c+C_YAW]-real.part(_ratio(m, long(i.aside), 1000)*dt, 4) // the right side of the driver is a negative turn
+		let speed = space.scaled(way(m.car[c+C_YAW], zero), m.car[c+C_SPEED])
+		let delta = space.scaled(space.scaled(speed, _ratio(m, long(i.ahead), 1000)), dt)
+		let from = _three(m.car, c+C_AT)
+		let one = _whole(m, 1)
+		let hit = _sweep(m, space.plus(from, _up(one)), delta, _vec(one, one, _whole(m, 2)))
+		let to = space.plus(from, space.scaled(delta, hit ? real.most(zero, m.q[0]-_ratio(m, 1, 100)) : one))
+		let most = m.r[N_LIMIT]
+		_put(m.car, c+C_AT, _vec(real.within(to.x, real.minus(most), most), to.y, real.within(to.z, real.minus(most), most)))
+		_put(m.car, c+C_VELOCITY, space.over(delta, dt))
+	}
+	_put(m.body, BODY*_in(m, k, IN_BODY), space.plus(_three(m.car, c+C_AT), _up(_whole(m, 1))))
+	_put(m.body, BODY*_in(m, k, IN_BODY)+VELOCITY, _three(m.car, c+C_VELOCITY))
+	_tell(m, ASK_MOVED, k, 0)
+	_tell(m, ASK_CAR_MOVED, row, 0)
+}
+
+fn _rules[T: real.Real](m: Match[T], k: int, i: Input) {
+	let a = _at(m, k)
+	let recoil = ARMS*m.at[a+IN_ARMS]+RECOIL
+	m.arms[recoil] = real.most(_whole(m, 0), m.arms[recoil]-_ratio(m, 1, m.c[R_RATE]*5))
+	m.arms1[ARMS1*m.at[a+IN_ARMS]+AIMING] = i.keys&AIM!=0 ? 1 : 0
+	if _down(m, k)&&m.tick>=_ticks(m.health[HEALTH4*m.at[a+IN_HEALTH]+BLEED]) {
+		damage(m, 0, k, 1000, false)
+		i.ahead = 0
+		i.aside = 0
+		i.keys = 0
+		i.action = NONE
+		return
+	}
+	let frozen = m.c[R_MODE]==BOMB&&(m.round4[S_END]!=0||m.tick<_ticks(m.round4[S_START])+m.c[R_FREEZE])
+	m.body1[BODY1*m.at[a+IN_BODY]+FROZEN] = frozen ? 1 : 0
+	if i.action!=NONE&&(!frozen||i.action==BUY) { _action(m, k, i.action, i.argument) }
+	m.keys1[KEYS1*m.at[a+IN_KEYS]+I_ACTION] = 0
+	if _acts(m, k)!=NONE { _go_on(m, k, i) }
+	if m.body1[BODY1*m.at[a+IN_BODY]+CLIMBING]!=0&&!_in_any(_place(m, k), m.ladders) { m.body1[BODY1*m.at[a+IN_BODY]+CLIMBING] = 0 }
+	let row = _row(m, _driven(m, k))
+	if row>=0&&!m.ask(ASK_TYPED, row, 0) { _drive(m, k, row, i, frozen) }
+	let sits = _driven(m, k)!=0
+	if frozen||_down(m, k)||sits {
+		// Passengers and gunners may shoot.
+		i.keys = i.keys&(frozen||_down(m, k)||!m.ask(ASK_MAY_FIRE, k, 0) ? PRONES : FIRE|AIM|RELOADS|WEAPONS)
+		if frozen||sits {
+			i.ahead = 0
+			i.aside = 0
+		}
+	}
+}
+
+// Do the smoke clouds hide what is on the line?
+fn _hidden[T: real.Real](m: Match[T], eye, delta: space.Three[T], clouds: [T]) -> bool {
+	let r = m.r[N_SMOKE]
+	for i in 0..len(clouds)/3 {
+		let c = _three(clouds, 3*i)
+		if _meets(m, eye, delta, _vec(c.x-r, c.y-r, c.z-r), _vec(c.x+r, c.y+r, c.z+r)) { return true }
+	}
+	return false
+}
+
+fn _toward[T: real.Real](x, z: T) -> T {
+	let yaw = real.bearing(x, z)
+	return yaw<real.whole(x, 0) ? yaw+real.whole(x, 1) : yaw
+}
+
+// A plain bot for the slots without a player: shoots at the nearest enemy that it sees.
+fn _plain_bot[T: real.Real](m: Match[T], k: int) {
+	var clouds: [T] = []
+	if _is(m, R_ON)&&m.ask(ASK_CLOUDS, 0, 0) {
+		for i in 0..int(m.w[0]) {
+			_tell(m, ASK_CLOUD, i, 0)
+			push(clouds, m.q[0])
+			push(clouds, m.q[1])
+			push(clouds, m.q[2])
+		}
+	}
+	let a = _at(m, k)
+	let gun = GUN*_gun(m, k)
+	let at = _place(m, k)
+	let one = _up(_whole(m, 1))
+	var target = 0
+	var nearest = m.gun[gun+G_RANGE]*m.gun[gun+G_RANGE]
+	for i in 1.._people(m)+1 {
+		if !_alive(m, i)||_down(m, i)||_team(m, i)==_team(m, k) { continue }
+		let there = _place(m, i)
+		let far = _squared(space.gap(there, at))
+		if !(far<nearest) { continue }
+		let eye = space.plus(at, one)
+		let delta = space.gap(space.plus(there, one), eye)
+		if _wall(m, eye, delta)||_hidden(m, eye, delta, clouds) { continue }
+		nearest = far
+		target = i
+	}
+	let i4 = KEYS4*m.at[a+IN_KEYS]
+	let zero = _whole(m, 0)
+	m.keys4[i4+I_AHEAD] = 0
+	m.keys4[i4+I_ASIDE] = 0
+	m.keys[KEYS*m.at[a+IN_KEYS]+I_YAW] = zero
+	m.keys[KEYS*m.at[a+IN_KEYS]+I_PITCH] = zero
+	m.keys4[i4+I_KEYS] = 0
+	m.keys4[i4+I_SEQUENCE] = 0
+	m.keys1[KEYS1*m.at[a+IN_KEYS]+I_ACTION] = 0
+	m.keys4[i4+I_ARGUMENT] = 0
+	m.keys4[i4+I_LAST] = _word(m.tick)
+	m.keys4[i4+I_VIEW] = _word(m.tick)
+	if target!=0 {
+		let d = space.gap(_place(m, target), at)
+		m.keys[KEYS*m.at[a+IN_KEYS]+I_YAW] = _toward(d.x, d.z)
+		m.keys[KEYS*m.at[a+IN_KEYS]+I_PITCH] = real.bearing(d.y, real.root(d.x*d.x+d.z*d.z))
+		m.keys4[i4+I_AHEAD] = _whole(m, 100)<nearest ? 700 : 0
+		m.keys4[i4+I_ASIDE] = (m.tick/90+long(k))%2!=0 ? 350 : -350
+		let ready = m.guns[gun+G_AUTO]!=0||m.arms1[ARMS1*m.at[a+IN_ARMS]+HELD]==0&&m.tick>=_ticks(m.arms4[ARMS4*m.at[a+IN_ARMS]+NEXT])
+		m.keys4[i4+I_KEYS] = m.arms4[ARMS4*m.at[a+IN_ARMS]+ROUNDS]!=0 ? (ready ? FIRE : 0) : RELOADS
+	}
+	_tell(m, ASK_STEER, k, 0)
+}
+
+// Does the attacker stand where the guard of `k` faces?
+fn _guarded[T: real.Real](m: Match[T], k, attacker: int) -> bool {
+	let d = space.gap(_place(m, attacker), _place(m, k))
+	let far = d.x*d.x+d.z*d.z
+	if far==_whole(m, 0) { return true }
+	let face = way(m.body[BODY*_in(m, k, IN_BODY)+YAW], _whole(m, 0))
+	return !(face.x*d.x+face.z*d.z<real.root(far)*real.cosine(m.r[N_GUARD]))
+}
+
+fn _lock[T: real.Real](m: Match[T], k, keys: int, alive: bool) {
+	let lock = int(m.c[R_BLADE])*4*_in(m, k, IN_BLADE)+B_LOCK
+	let at = _place(m, k)
+	let most = m.r[N_LOCK]*m.r[N_LOCK]
+	if alive&&keys&LOCKS!=0 {
+		m.blade1[lock] = 0
+		var best = most
+		for i in 1.._people(m)+1 {
+			if !_alive(m, i)||_down(m, i)||_team(m, i)==_team(m, k) { continue }
+			let far = _squared(space.gap(_place(m, i), at))
+			if far<best {
+				best = far
+				m.blade1[lock] = i
+			}
+		}
+	}
+	let t = int(m.blade1[lock])
+	if t==0 { return }
+	let d = space.gap(_place(m, t), at)
+	if !alive||!_alive(m, t)||_down(m, t)||_team(m, t)==_team(m, k)||real.times(most, 4)<_squared(d) { m.blade1[lock] = 0 } else {
+		m.body[BODY*_in(m, k, IN_BODY)+YAW] = _toward(d.x, d.z)
+	}
+}
+
+// The tip of the blade goes from where it was to where it is, so that a fast turn misses nobody.
+fn _blade[T: real.Real](m: Match[T], k: int, i: Input) {
+	let row = _at(m, k)
+	let b4 = int(m.c[R_BLADE])*m.at[row+IN_BLADE]
+	let b1 = 4*b4
+	let b = int(m.c[R_BLADE_LONG])*m.at[row+IN_BLADE]
+	let alive = _alive(m, k)&&!_down(m, k)
+	let block = alive&&_driven(m, k)==0&&i.keys&BLOCKS!=0
+	if block&&m.blade1[b1+B_GUARDS]==0 { m.blade4[b4+B_PARRY] = _word(m.tick+m.c[R_PARRY]) } // when the key goes down, not while it is held
+	m.blade1[b1+B_GUARDS] = block ? 1 : 0
+	_lock(m, k, i.keys, alive)
+	let free = alive&&_driven(m, k)==0&&!block&&_acts(m, k)==NONE&&m.tick>=_ticks(m.blade4[b4+B_STAGGER])
+	if !m.ask(ASK_STRIKE, k, free ? (i.keys&STRIKES!=0 ? 3 : 1) : 0)||!alive {
+		m.blade1[b1+B_TIP] = 0
+		return
+	}
+	let zero = _whole(m, 0)
+	let shoulder = space.plus(_place(m, k), _up(_height(m, k)*_ratio(m, 3, 4)))
+	let tip = space.plus(shoulder, space.scaled(way(m.body[BODY*m.at[row+IN_BODY]+YAW], zero), m.r[N_BLADE]))
+	let start = m.blade1[b1+B_TIP]!=0 ? _three(m.blade, b) : shoulder
+	let delta = space.gap(tip, start)
+	_put(m.blade, b, tip)
+	m.blade1[b1+B_TIP] = 1
+	let wide = m.r[N_BLADE_WIDE]
+	for t in 1.._people(m)+1 {
+		if t==k||!_alive(m, t)||_down(m, t)||_team(m, t)==_team(m, k)&&!_is(m, R_FRIENDLY) { continue }
+		if !_cuts(m, start, delta, _place(m, t), _height(m, t), wide) { continue }
+		let part = m.part
+		m.w[0] = long(t)
+		if !m.ask(ASK_CUTS, k, 0) { continue }
+		let t4 = int(m.c[R_BLADE])*_in(m, t, IN_BLADE)
+		let guarded = _guarded(m, t, k)
+		let contact = guarded&&m.tick<_ticks(m.blade4[t4+B_PARRY]) ? 2 : guarded&&m.blade1[4*t4+B_GUARDS]!=0 ? 1 : 0
+		if contact==2 { m.blade4[b4+B_STAGGER] = _word(m.tick+m.c[R_STAGGER]) } else if contact==0 {
+			damage(m, k, t, int(m.c[R_BLADE_HARM]), false)
+			m.blade4[t4+B_STAGGER] = _word(m.tick+m.c[R_STAGGER])
+		}
+		_emit(m, 4, k, long(t|contact<<8), space.plus(start, space.scaled(delta, part)))
+	}
+	// Units and buildings neither block nor parry; the event names nobody.
+	let more = _vec(wide, wide, wide)
+	for u in 0..len(m.unit1)/UNIT1 {
+		if !_hostile(m, u, _team(m, k))&&!_is(m, R_FRIENDLY) { continue }
+		if !_cuts_box(m, start, delta, space.gap(_three(m.unit, UNIT*u+U_LOW), more), space.plus(_three(m.unit, UNIT*u+U_HIGH), more)) { continue }
+		let part = m.part
+		m.w[0] = m.c[R_BODY]+(long(m.units[2*u])&0xFFFFFFFF)
+		if !m.ask(ASK_CUTS, k, 0) { continue }
+		_hit_unit(m, k, u, int(m.c[R_BLADE_HARM]), -1)
+		_emit(m, 4, k, 0, space.plus(start, space.scaled(delta, part)))
+	}
+}
+
+fn _cuts_box[T: real.Real](m: Match[T], start, delta, low, high: space.Three[T]) -> bool {
+	if !(start.x<low.x)&&!(high.x<start.x)&&!(start.y<low.y)&&!(high.y<start.y)&&!(start.z<low.z)&&!(high.z<start.z) {
+		m.part = _whole(m, 0)
+		return true
+	}
+	return _meets(m, start, delta, low, high)
+}
+fn _cuts[T: real.Real](m: Match[T], start, delta, feet: space.Three[T], height, wide: T) -> bool {
+	let r = m.r[N_RADIUS]
+	return _cuts_box(m, start, delta, _vec(feet.x-r-wide, feet.y-wide, feet.z-r-wide), _vec(feet.x+r+wide, feet.y+height+wide, feet.z+r+wide))
+}
+
+fn _arm[T: real.Real](m: Match[T], k: int, i: Input) {
+	let a = _at(m, k)
+	let w = ARMS4*m.at[a+IN_ARMS]
+	let other = (i.keys&WEAPONS)>>5
+	if other!=0&&other<=len(m.guns)/GUN&&other-1!=_gun(m, k)&&_owns(m, k, other-1) {
+		m.arms4[w+KEPT_ROUNDS+_gun(m, k)] = m.arms4[w+ROUNDS]
+		m.arms4[w+KEPT_RESERVE+_gun(m, k)] = m.arms4[w+RESERVE]
+		m.arms1[ARMS1*m.at[a+IN_ARMS]] = other-1
+		m.arms4[w+ROUNDS] = m.arms4[w+KEPT_ROUNDS+other-1]
+		m.arms4[w+RESERVE] = m.arms4[w+KEPT_RESERVE+other-1]
+		m.arms4[w+RELOAD] = 0
+		m.arms4[w+SWITCH] = _word(m.tick+m.guns[GUN*(other-1)+G_SWITCH])
+	}
+	m.keys4[KEYS4*m.at[a+IN_KEYS]+I_KEYS] = m.keys4[KEYS4*m.at[a+IN_KEYS]+I_KEYS]&~WEAPONS
+	let g = GUN*_gun(m, k)
+	let holds = int(m.guns[g+G_ROUNDS])
+	let most = _extras(m, k)&4!=0 ? holds+holds/2 : holds
+	let done = _ticks(m.arms4[w+RELOAD])
+	if done!=0&&m.tick>=done {
+		let moved = min(most-m.arms4[w+ROUNDS], m.arms4[w+RESERVE])
+		m.arms4[w+ROUNDS] += moved
+		m.arms4[w+RESERVE] -= moved
+		m.arms4[w+RELOAD] = 0
+	}
+	let takes = m.guns[g+G_RELOAD]
+	if i.keys&RELOADS!=0&&m.arms4[w+RELOAD]==0&&m.arms4[w+RESERVE]>0&&m.arms4[w+ROUNDS]<most&&m.tick<0xFFFFFFFF-takes {
+		m.arms4[w+RELOAD] = _word(m.tick+takes)
+	}
+	let trigger = i.keys&FIRE!=0
+	let b4 = int(m.c[R_BLADE])*m.at[a+IN_BLADE]
+	if trigger&&!_down(m, k)&&(_driven(m, k)==0||m.ask(ASK_MAY_FIRE, k, 0))&&_acts(m, k)==NONE&&m.blade1[4*b4+B_GUARDS]==0&&m.tick>=_ticks(m.blade4[b4+B_STAGGER])&&
+		_owns(m, k, _gun(m, k))&&(m.guns[g+G_AUTO]!=0||m.arms1[ARMS1*m.at[a+IN_ARMS]+HELD]==0)&&m.arms4[w+RELOAD]==0&&m.arms4[w+ROUNDS]>0&&
+		m.tick>=_ticks(m.arms4[w+NEXT])&&m.tick>=_ticks(m.arms4[w+SWITCH]) { _shoot(m, k) }
+	m.arms1[ARMS1*m.at[a+IN_ARMS]+HELD] = trigger ? 1 : 0
+}
+
+fn _zone[T: real.Real](m: Match[T], k: int) {
+	let start = m.c[R_ZONE_START]
+	if m.c[R_MODE]!=STANDING||_is(m, R_STANDING)||m.tick<start||m.tick%m.c[R_RATE]!=0 { return }
+	let t = _ratio(m, min(m.tick-start, m.c[R_ZONE_LONG]), m.c[R_ZONE_LONG])
+	let radius = m.r[N_ZONE]+(m.r[N_ZONE_END]-m.r[N_ZONE])*t
+	let at = _place(m, k)
+	let x = at.x-m.r[N_ZONE_X]
+	let z = at.z-m.r[N_ZONE_Z]
+	let h = HEALTH4*_in(m, k, IN_HEALTH)
+	if radius*radius<x*x+z*z { m.health[h] = int(max(0, long(m.health[h])-m.c[R_ZONE_HARM])) }
+}
+
+// Everybody in the order of the slots: back to life, in the air, bots, actions, the walk, the blade and the weapon.
+fn people[T: real.Real](m: Match[T]) {
+	for k in 1.._people(m)+1 {
+		let a = _at(m, k)
+		if !_alive(m, k) {
+			if m.c[R_MODE]!=DEATHMATCH||m.tick<_ticks(m.health[HEALTH4*m.at[a+IN_HEALTH]+RESPAWN]) {
+				_tell(m, ASK_SKYDIVE, k, 0) // a body in the air falls on
+				continue
+			}
+			_tell(m, ASK_FRESH, k, 1)
+		}
+		if m.ask(ASK_SKYDIVE, k, 0) { continue }
+		let i4 = KEYS4*m.at[a+IN_KEYS]
+		if m.bots[k-1]!=0&&m.keys4[i4+I_LAST_SEQUENCE]==0&&!_is(m, R_RACE)&&!m.ask(ASK_THINK, k, 0) { _plain_bot(m, k) }
+		let i = Input {
+			ahead: m.keys4[i4+I_AHEAD], aside: m.keys4[i4+I_ASIDE], keys: m.keys4[i4+I_KEYS],
+			action: int(m.keys1[KEYS1*m.at[a+IN_KEYS]+I_ACTION]), argument: _ticks(m.keys4[i4+I_ARGUMENT])
+		}
+		if (m.tick-_ticks(m.keys4[i4+I_LAST])&0xFFFFFFFF)>m.c[R_TIMEOUT] {
+			i.ahead = 0
+			i.aside = 0
+			i.keys = 0
+			i.action = NONE
+		}
+		if _is(m, R_ON) { _rules(m, k, i) }
+		if _driven(m, k)==0 {
+			m.w[2] = long(i.keys)
+			m.w[1] = long(i.aside)
+			m.w[0] = long(i.ahead)
+			_tell(m, ASK_WALK, k, i.action)
+		}
+		if _is(m, R_MELEE) { _blade(m, k, i) }
+		m.keys4[i4+I_KEYS] = m.keys4[i4+I_KEYS]&~JUMP // a jump is once, the rest is held
+		_arm(m, k, i)
+		if m.body[BODY*m.at[a+IN_BODY]+1]<_whole(m, -100) {
+			m.health[HEALTH4*m.at[a+IN_HEALTH]] = 0
+			m.health[HEALTH4*m.at[a+IN_HEALTH]+RESPAWN] = _word(m.tick+m.c[R_RESPAWN])
+		}
+		_zone(m, k)
+	}
+}
+
+fn _new_round[T: real.Real](m: Match[T]) {
+	m.round4[S_START] = _word(m.tick)
+	m.round4[S_END] = 0
+	m.round4[S_BOOM] = 0
+	m.round4[S_WINNER] = 0
+	m.round1[S_PLANTED] = 0
+	_put(m.round, S_BOMB, _up(_whole(m, 0)))
+	m.round1[S_CARRIER] = 0
+	m.state[0] += 1
+	for k in 1.._people(m)+1 {
+		_tell(m, ASK_FRESH, k, 0)
+		if _team(m, k)==1&&m.round1[S_CARRIER]==0 { m.round1[S_CARRIER] = k }
+	}
+	_tell(m, ASK_NEW_ROUND, 0, 0)
+}
+
+// Rounds with a bomb: the time before the next one, and who has won this one.
+fn rounds[T: real.Real](m: Match[T]) {
+	if m.c[R_MODE]!=BOMB { return }
+	if m.round4[S_END]!=0 {
+		if m.tick>=_ticks(m.round4[S_END]) { _new_round(m) }
+		return
+	}
+	let start = _ticks(m.round4[S_START])
+	if m.tick<start+m.c[R_FREEZE] { return }
+	var attack = false
+	var defense = false
+	for k in 1.._people(m)+1 {
+		if !_alive(m, k)||_down(m, k) { continue }
+		if _team(m, k)==1 { attack = true }
+		if _team(m, k)==2 { defense = true }
+	}
+	let planted = m.round1[S_PLANTED]!=0
+	if planted&&m.tick>=_ticks(m.round4[S_BOOM]) { _finish(m, 1) } else if !defense { _finish(m, 1) } else if !attack&&!planted {
+		_finish(m, 2)
+	} else if !planted&&(m.tick-start&0xFFFFFFFF)>=m.c[R_ROUND] { _finish(m, 2) }
+}
+
+// Who has won the match: with `teams` the last team that stands; when the time is over the one with the most kills or nobody.
+fn ending[T](m: Match[T], teams: bool) {
+	if teams {
+		var found = 0
+		var many = 0
+		for k in 1.._people(m)+1 {
+			if !_alive(m, k)||_down(m, k)||many>0&&_team(m, k)==found { continue }
+			found = _team(m, k)
+			many += 1
+		}
+		if many<=1 { m.state[1] = many==0 ? -1 : found }
+	}
+	if m.tick+1<m.c[R_ROUND]||m.state[1]!=0 { return }
+	var winner = -1
+	if m.c[R_MODE]==DEATHMATCH {
+		let kills = array(256, 0)
+		let there = array(256, false)
+		for k in 1.._people(m)+1 {
+			kills[_team(m, k)] += m.id4[ID4*_in(m, k, IN_ID)+KILLS]
+			there[_team(m, k)] = true
+		}
+		var best = -1
+		for t in 0..256 {
+			if !there[t] { continue }
+			if kills[t]>best {
+				best = kills[t]
+				winner = t
+			} else if kills[t]==best { winner = -1 }
+		}
+	}
+	m.state[1] = winner
+}
+
+// The step of a bullet, a thrown thing or a cloud; says whether it is gone.
+fn flight[T: real.Real](m: Match[T]) -> bool {
+	let f = m.fly
+	let dt = m.r[N_DT]
+	let kind = int(m.fly1[F_KIND])
+	let owner = int(m.fly1[F_OWNER])
+	let over = m.tick>=_ticks(m.fly4[F_EXPIRES])
+	let at = _three(f, F_AT)
+	let velocity = _three(f, F_VELOCITY)
+	let zero = _whole(m, 0)
+	var gone = false
+	if kind==0 {
+		let gun = int(m.fly1[F_GUN])
+		var delta = space.scaled(velocity, dt)
+		let far = real.root(_squared(delta))
+		if f[F_LEFT]<far&&zero<far { delta = space.scaled(delta, f[F_LEFT]/far) }
+		gone = trace(m, owner, at, delta, m.fly4[F_HARM], gun, false, true)
+		_put(f, F_AT, space.plus(at, delta))
+		f[F_LEFT] = f[F_LEFT]-far
+		f[F_VELOCITY+1] = f[F_VELOCITY+1]-m.gun[GUN*gun+G_FALL]*dt
+		gone = gone||!(zero<f[F_LEFT])||over
+	} else if kind==4 { gone = over } else if !over {
+		let falls = _vec(velocity.x, velocity.y-_whole(m, 10)*dt, velocity.z)
+		let delta = space.scaled(falls, dt)
+		let tenth = _ratio(m, 1, 10)
+		if _sweep(m, at, delta, _vec(tenth, tenth, tenth)) {
+			let normal = _three(m.q, 1)
+			_put(f, F_AT, space.plus(at, space.scaled(delta, real.most(zero, m.q[0]-_ratio(m, 1, 100)))))
+			let back = space.scaled(space.scaled(normal, space.dot(falls, normal)), _whole(m, 2))
+			_put(f, F_VELOCITY, space.over(space.gap(falls, back), _whole(m, 2)))
+		} else {
+			_put(f, F_AT, space.plus(at, delta))
+			_put(f, F_VELOCITY, falls)
+		}
+	} else if kind==2 {
+		m.fly1[F_KIND] = 4
+		m.fly4[F_EXPIRES] = _word(m.tick+m.c[R_SMOKE])
+		_put(f, F_VELOCITY, _up(zero))
+	} else {
+		_burst(m, owner, at, kind==1)
+		gone = true
+	}
+	let most = m.r[N_LIMIT]
+	return gone||most<real.size(f[F_AT])||most<real.size(f[F_AT+1])||most<real.size(f[F_AT+2])
+}
+
+fn _burst[T: real.Real](m: Match[T], owner: int, at: space.Three[T], harms: bool) {
+	let radius = m.r[harms ? N_BLAST : N_FLASH]
+	let one = _whole(m, 1)
+	for k in 1.._people(m)+1 {
+		if !_alive(m, k) { continue }
+		let delta = space.gap(_eye(m, k), at)
+		let far = real.root(_squared(delta))
+		if radius<far||_wall(m, at, delta) { continue }
+		if harms { damage(m, owner, k, _share(m, 100, one-far/radius), false) } else {
+			let b = BODY*_in(m, k, IN_BODY)
+			let sees = _whole(m, 0)<space.dot(way(m.body[b+YAW], m.body[b+PITCH]), _vec(_whole(m, 0)-delta.x, _whole(m, 0)-delta.y, _whole(m, 0)-delta.z))
+			let blind = HEALTH4*_in(m, k, IN_HEALTH)+BLIND
+			m.health[blind] = _word(max(_ticks(m.health[blind]), m.tick+(sees ? m.c[R_FLASH] : m.c[R_FLASH]/4)))
+		}
+	}
+	if !harms { return }
+	for u in 0..len(m.unit1)/UNIT1 {
+		let low = _three(m.unit, UNIT*u+U_LOW)
+		let high = _three(m.unit, UNIT*u+U_HIGH)
+		let near = _vec(real.within(at.x, low.x, high.x), real.within(at.y, low.y, high.y), real.within(at.z, low.z, high.z))
+		let delta = space.gap(near, at)
+		let far = real.root(_squared(delta))
+		if !(far<radius) { continue }
+		let built = m.unit1[UNIT1*u+U_BUILT]!=0
+		if _wall(m, at, delta)&&!(built&&m.w[0]==(m.c[R_BUILDING]+(long(m.units[2*u])&0xFFFFFFFF)&0xFFFFFFFF)) { continue }
+		_hit_unit(m, owner, u, _share(m, 100, one-far/radius), -1)
+	}
+}
+
+const DO_DAMAGE = 0
+const DO_CAR = 1
+const DO_FLIGHT = 2
+const DO_ROUNDS = 3
+const DO_PEOPLE = 4
+const DO_ENDING = 5
+const DO_UNIT = 6
+
+fn run[T: real.Real](m: Match[T], what, a, b, c: int) -> bool {
+	match what {
+		DO_DAMAGE => damage(m, a, b, _word(m.w[0]), c!=0)
+		DO_CAR => hurt_car(m, a, b, c)
+		DO_FLIGHT => return flight(m)
+		DO_ROUNDS => rounds(m)
+		DO_PEOPLE => people(m)
+		DO_ENDING => ending(m, a!=0)
+		DO_UNIT => _hit_unit(m, a, b, c, int(m.w[0]))
+		_ => return false
+	}
+	return true
+}

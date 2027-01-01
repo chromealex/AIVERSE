@@ -1,0 +1,170 @@
+// AETHER: smoke, poison and oxygen go from cell to cell of the world (libraries/include/nemilib/world/AetherEcs.h).
+use ecs
+use processes
+use real
+use space
+
+const CELL: long = 1000000000
+const DUCT: long = 10000000
+
+@c value struct GasCell {
+	smoke, toxin, oxygen: long
+	tick: u32
+	on: bool
+}
+
+@c value struct GasDuct {
+	source, target: ecs.Entity
+	most: long // goes through in a tick
+	one_way, on: bool
+}
+
+@c value struct GasFlux {
+	cell: ecs.Entity
+	smoke, toxin, oxygen: long
+	on: bool
+}
+
+// Whether a step may go. If so, `ways` gets the open ducts, by entity: room for two for each.
+fn ready(cells: ecs.Column[GasCell], ducts: ecs.Column[GasDuct], fluxes: int, ways: processes.Ways, many: [int], tick: long) -> int {
+	let n = len(cells.owner)
+	if n>8192||len(ducts.owner)>32768||fluxes>8192 { return processes.REFUSED }
+	var same = 0
+	for c in cells.data {
+		if !_cell(c) { return processes.REFUSED }
+		if long(c.tick)==tick { same += 1 }
+	}
+	let turn = processes.turn(same, n)
+	if turn!=processes.CHANGED { return turn }
+	for r in processes.in_order(ducts.owner) {
+		let d = ducts.data[r]
+		if !d.on { continue }
+		if !processes.within(d.most, DUCT) { return processes.REFUSED }
+		let a = ecs.row(cells, d.source)
+		let b = ecs.row(cells, d.target)
+		if a<0||b<0||a==b||!cells.data[a].on||!cells.data[b].on { continue }
+		_way(ways, many, a, b, d.most)
+		if !d.one_way { _way(ways, many, b, a, d.most) }
+	}
+	return turn
+}
+
+fn _way(ways: processes.Ways, many: [int], a, b: int, most: long) {
+	ways.from[many[0]] = a
+	ways.to[many[0]] = b
+	ways.cap[many[0]] = most
+	many[0] += 1
+}
+
+fn _cell(c: GasCell) -> bool = processes.within(c.smoke, CELL)&&processes.within(c.toxin, CELL)&&processes.within(c.oxygen, CELL)
+fn _rate(v: long) -> bool = processes.near(v, DUCT)
+
+// After `ready`, with its ways. `cells` are a copy.
+fn advance(cells: ecs.Column[GasCell], fluxes: ecs.Column[GasFlux], ways: processes.Ways, tick: long) -> bool {
+	let n = len(cells.owner)
+	let mass = array(3*n, long(0))
+	for i in 0..n {
+		mass[i] = cells.data[i].smoke
+		mass[n+i] = cells.data[i].toxin
+		mass[2*n+i] = cells.data[i].oxygen
+	}
+	if !processes.spread(mass, n, ways, [0, 0, 0]) { return false }
+	for r in processes.in_order(fluxes.owner) {
+		let f = fluxes.data[r]
+		if !f.on { continue }
+		if !_rate(f.smoke)||!_rate(f.toxin)||!_rate(f.oxygen) { return false }
+		let i = ecs.row(cells, f.cell)
+		if i<0||!cells.data[i].on { continue }
+		mass[i] += f.smoke
+		mass[n+i] += f.toxin
+		mass[2*n+i] += f.oxygen
+		if !processes.within(mass[i], CELL)||!processes.within(mass[n+i], CELL)||!processes.within(mass[2*n+i], CELL) { return false }
+	}
+	for i in 0..n { cells.data[i] = GasCell { smoke: mass[i], toxin: mass[n+i], oxygen: mass[2*n+i], tick: u32(tick), on: cells.data[i].on } }
+	return all(cells.data, c => _cell(c))
+}
+
+// Flames of PHYSIS in a cell take oxygen and give smoke (nemilib/world/AetherPhysisBridge.h): so much at full fire.
+@c value struct GasFire {
+	oxygen, smoke: long
+	tick: u64 // of the climate
+	on: bool
+}
+
+const _FLAME = 1 // which of the four numbers of a place in danger
+
+// Whose turn it is in this tick: the rows of the fires and of the cells, which are of the same entity. -1 if a fire is not sound. Nothing changes.
+fn burning[T](fires: ecs.Column[GasFire], cells: ecs.Column[GasCell], dangers: ecs.Column[T], tick: u64, who, where: [int]) -> int {
+	var many = 0
+	for i in 0..len(fires.data) {
+		let f = fires.data[i]
+		if !f.on||f.tick==tick { continue }
+		if !processes.within(f.oxygen, DUCT)||!processes.within(f.smoke, DUCT) { return -1 }
+		let r = ecs.row(cells, fires.owner[i])
+		if r<0||!cells.data[r].on||!_cell(cells.data[r])||!ecs.has(dangers, fires.owner[i]) { continue }
+		who[many] = i
+		where[many] = r
+		many += 1
+	}
+	return many
+}
+
+fn burn[T: real.Real](fires: ecs.Column[GasFire], cells: [GasCell], dangers: ecs.Column[T], tick: u64, who, where: [int]) {
+	for k in 0..len(who) {
+		let i = who[k]
+		let f = fires.data[i]
+		let flame = dangers.data[4*ecs.row(dangers, fires.owner[i])+_FLAME]
+		let part = real.steps(real.within(flame, real.whole(flame, 0), real.whole(flame, 1)))
+		let c = cells[where[k]]
+		cells[where[k]].oxygen = c.oxygen-min(c.oxygen, f.oxygen*part/65536)
+		cells[where[k]].smoke = c.smoke+min(CELL-c.smoke, f.smoke*part/65536)
+		fires.data[i].tick = tick
+	}
+}
+
+// Light gases rise and heavy ones sink, the more the warmer it is (nemilib/world/AetherPhysisStratification.h). Of a place: where it is, the
+// pull there, the warmth. `rules`: how each of the three gases rises, in thousandths; what a degree adds; the degrees at which it adds nothing.
+const STAND = 7
+const _WARMTH = 6
+
+fn _place[T](s: [T], i: int) -> space.Three[T] = space.Three { x: s[STAND*i], y: s[STAND*i+1], z: s[STAND*i+2] }
+fn _pull[T](s: [T], i: int) -> space.Three[T] = space.Three { x: s[STAND*i+3], y: s[STAND*i+4], z: s[STAND*i+5] }
+
+// How much the way from a to b goes up, -1 to 1.
+fn rises[T: real.Real](stands: [T], a, b: int) -> T {
+	let way = space.gap(_place(stands, b), _place(stands, a))
+	let far = real.root(space.dot(way, way))
+	let zero = real.whole(far, 0)
+	let to = far==zero ? space.Three { x: zero, y: zero, z: zero } : space.over(way, far)
+	let pull = space.scaled(space.plus(_pull(stands, a), _pull(stands, b)), real.ratio(far, 1, 2))
+	return real.within(real.minus(space.dot(pull, to))/real.whole(far, 10), real.whole(far, -1), real.whole(far, 1))
+}
+
+fn _warms[T: real.Real](stands: [T], warm: [u8], a, b: int, rules: [long]) -> long {
+	if warm[a]==0||warm[b]==0 { return 0 }
+	let mean = (stands[STAND*a+_WARMTH]+stands[STAND*b+_WARMTH])*real.ratio(stands[0], 1, 2)
+	return real.cut(real.times(mean-real.whole(mean, rules[4]), rules[3]))
+}
+
+// What is added to the difference of the ends of each open way, for each gas, in thousandths of their mean. `body`: on which planet a place
+// is. Both ways between two places give the same but for the sign. False if a way goes from one planet to another.
+fn leans[T: real.Real](ways: processes.Ways, owner: [ecs.Entity], body: [int], stands: [T], warm: [u8], rules, out: [long]) -> bool {
+	for w in 0..len(ways.from) {
+		for k in 0..3 { out[3*w+k] = 0 }
+		if ways.cap[w]==0 { continue }
+		let a = ways.from[w]
+		let b = ways.to[w]
+		if body[a]!=body[b] { return false }
+		let onward = processes._packed(owner[a])<processes._packed(owner[b])
+		let up = onward ? rises(stands, a, b) : rises(stands, b, a)
+		let warmth = _warms(stands, warm, a, b, rules)
+		for k in 0..3 {
+			let much = real.cut(real.times(up, processes.held(rules[k]+warmth, 1000)))
+			out[3*w+k] = onward ? much : -much
+		}
+	}
+	return true
+}
+
+// The difference that moves a gas from one place to the other, for pictures.
+fn drives(from, to, lean: long) -> long = from-to+(from+to)/2*lean/1000

@@ -1,0 +1,225 @@
+// Cameras of Linux (Video4Linux2): the devices, their modes, and pictures from memory that the driver shares. Metadata devices are left out.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// The numbers and layouts of <linux/videodev2.h>. tests/fledge/linux_layout.cpp holds them against it.
+const QUERYCAP = 0x80685600
+const ENUM_FMT = 0xc0405602
+const S_FMT = 0xc0d05605
+const REQBUFS = 0xc0145608
+const QUERYBUF = 0xc0585609
+const QBUF = 0xc058560f
+const DQBUF = 0xc0585611
+const STREAMON = 0x40045612
+const STREAMOFF = 0x40045613
+const S_PARM = 0xc0cc5616
+const ENUM_FRAMESIZES = 0xc02c564a
+const ENUM_FRAMEINTERVALS = 0xc034564b
+
+const NV12 = 0x3231564e
+const YUYV = 0x56595559
+const MJPEG = 0x47504a4d
+
+const CAPTURE = 1 // V4L2_BUF_TYPE_VIDEO_CAPTURE
+const MAPPED = 1 // V4L2_MEMORY_MMAP
+const DISCRETE = 1
+const NO_FIELD = 1
+const FULL_RANGE = 1
+const CAN_CAPTURE = 0x1
+const CAN_STREAM = 0x4000000
+const BROKEN = 0x40 // V4L2_BUF_FLAG_ERROR
+
+const OPEN_FLAGS = 0x80802 // read and write, no waiting, not for child programs
+const AGAIN = 11
+const INTERRUPTED = 4
+const READABLE = 1
+const TO_READ_AND_WRITE = 3
+const SHARED = 1
+
+// The numbers that the host keeps for a camera
+const FILE = 0 // plus 1, so that 0 is none
+const FORMAT = 1
+const STRIDE = 2
+const WIDTH = 3
+const HEIGHT = 4
+const FPS = 5
+const FULL = 6 // values from 0 to 255
+const BUFFERS = 7 // how many, then address and bytes of each
+const MOST_BUFFERS = 32
+
+fn _name(format: int) -> str { return format==NV12 ? "nv12" : format==YUYV ? "yuyv" : format==MJPEG ? "mjpeg" : "" }
+
+fn _ask(file: int, what: long, about: [int]) -> bool {
+	while native.small(native.system("ioctl", file, what, native.at_ints(about)))<0 { if native.errno()!=INTERRUPTED { return false } }
+	return true
+}
+
+fn _error() -> str { return native.from_text(native.system("strerror", native.errno(), 0, 0), 256) }
+
+fn _open(path: str) -> int {
+	let name = native.text(path)
+	return native.small(native.system("open", native.at_bytes(name), OPEN_FLAGS, 0))
+}
+
+fn _close(file: int) { native.system("close", file, 0, 0) }
+
+// The name of the camera, "" when the device gives no pictures
+fn _card(file: int) -> str {
+	let about: [int] = array(26, 0) // v4l2_capability
+	if !_ask(file, QUERYCAP, about) { return "" }
+	let can = about[21]<0 ? about[22] : about[21] // V4L2_CAP_DEVICE_CAPS: what this device can, not all of them
+	if can&CAN_CAPTURE==0||can&CAN_STREAM==0 { return "" }
+	let name = native.from_text(native.at_ints(about)+16, 32)
+	return name=="" ? "camera" : name
+}
+
+fn _modes(file: int, mode: fn(int, int, int, str)) {
+	var kind = 0
+	while true {
+		let format: [int] = array(16, 0) // v4l2_fmtdesc
+		format[0] = kind
+		format[1] = CAPTURE
+		if !_ask(file, ENUM_FMT, format) { break }
+		kind += 1
+		let pixels = format[11]
+		if _name(pixels)=="" { continue }
+		var i = 0
+		while true {
+			let size: [int] = array(11, 0) // v4l2_frmsizeenum
+			size[0] = i
+			size[1] = pixels
+			if !_ask(file, ENUM_FRAMESIZES, size) { break }
+			i += 1
+			if size[2]!=DISCRETE { // any size in steps: the largest
+				mode(size[4], size[7], 0, _name(pixels))
+				break
+			}
+			mode(size[3], size[4], _rate(file, pixels, size[3], size[4]), _name(pixels))
+		}
+	}
+}
+
+// The most pictures in a second, 0 for unknown
+fn _rate(file, pixels, width, height: int) -> int {
+	var best = 0
+	var i = 0
+	while true {
+		let step: [int] = array(13, 0) // v4l2_frmivalenum
+		step[0] = i
+		step[1] = pixels
+		step[2] = width
+		step[3] = height
+		if !_ask(file, ENUM_FRAMEINTERVALS, step) { break }
+		i += 1
+		if step[4]==DISCRETE&&step[5]!=0&&step[6]/step[5]>best { best = step[6]/step[5] }
+	}
+	return best
+}
+
+// Every camera: `found` gets its device and name, then `mode` each width, height, rate and format.
+fn list(found: fn(str, str), mode: fn(int, int, int, str)) {
+	for i in 0..64 {
+		let path = $"/dev/video{i}"
+		let file = _open(path)
+		if file<0 { continue }
+		let name = _card(file)
+		if name!="" {
+			found(path, name)
+			_modes(file, mode)
+		}
+		_close(file)
+	}
+}
+
+// Starts a camera. `mode` hears its modes, then `choose` gives the one to take as width, height and format, "" for none. `told` gets
+// the reason when it fails; close it then too.
+fn start(row: [long], path: str, fps: int, mode: fn(int, int, int, str), choose: fn(int) -> int, told: fn(str)) -> bool {
+	let file = _open(path)
+	if file<0 { return _fail(told, path, _error()) }
+	row[FILE] = file+1
+	if _card(file)=="" { return _fail(told, path, "not a video capture device") }
+	_modes(file, mode)
+	let width = choose(0)
+	if width<=0 { return _fail(told, path, "no NV12, YUYV or Motion-JPEG mode") }
+	let wish = choose(2)
+	let format: [int] = array(52, 0) // v4l2_format; `fmt.pix` begins at 2
+	format[0] = CAPTURE
+	format[2] = width
+	format[3] = choose(1)
+	format[4] = wish==0 ? NV12 : wish==1 ? YUYV : MJPEG
+	format[5] = NO_FIELD
+	if !_ask(file, S_FMT, format) { return _fail(told, path, $"VIDIOC_S_FMT: {_error()}") }
+	row[FORMAT] = format[4]
+	row[WIDTH] = format[2]
+	row[HEIGHT] = format[3]
+	row[STRIDE] = format[6]!=0 ? format[6] : format[2]*(format[4]==YUYV ? 2 : 1)
+	row[FULL] = format[12]==FULL_RANGE ? 1 : 0
+	if _name(format[4])=="" { return _fail(told, path, "driver switched to an unsupported pixel format") }
+	if fps>0 {
+		let rate: [int] = array(51, 0) // v4l2_streamparm
+		rate[0] = CAPTURE
+		rate[3] = 1
+		rate[4] = fps
+		if _ask(file, S_PARM, rate)&&rate[3]!=0 { row[FPS] = rate[4]/rate[3] }
+	}
+	return _share(row, file, path, told)
+}
+
+// The pictures of the driver as memory of this program
+fn _share(row: [long], file: int, path: str, told: fn(str)) -> bool {
+	let wanted: [int] = [4, CAPTURE, MAPPED, 0, 0] // v4l2_requestbuffers
+	if !_ask(file, REQBUFS, wanted)||wanted[0]<2 { return _fail(told, path, "cannot allocate capture buffers") }
+	for i in 0..(wanted[0]<MOST_BUFFERS ? wanted[0] : MOST_BUFFERS) {
+		let one = _buffer(i)
+		if !_ask(file, QUERYBUF, one) { return _fail(told, path, "VIDIOC_QUERYBUF") }
+		let size = one[18]
+		let at = native.system_many("mmap", [0, size, TO_READ_AND_WRITE, SHARED, file, one[16]])
+		if at==-1 { return _fail(told, path, "mmap") }
+		row[BUFFERS+1+i*2] = at
+		row[BUFFERS+2+i*2] = size
+		row[BUFFERS] = i+1
+		if !_ask(file, QBUF, one) { return _fail(told, path, "VIDIOC_QBUF") }
+	}
+	let on: [int] = [CAPTURE]
+	return _ask(file, STREAMON, on)||_fail(told, path, $"VIDIOC_STREAMON: {_error()}")
+}
+
+fn _buffer(i: int) -> [int] {
+	let one: [int] = array(22, 0) // v4l2_buffer
+	one[0] = i
+	one[1] = CAPTURE
+	one[15] = MAPPED
+	return one
+}
+
+fn _fail(told: fn(str), path, why: str) -> bool {
+	told(path=="" ? why : $"{path}: {why}")
+	return false
+}
+
+// Waits up to a tenth of a second for a picture: `picture` gets its bytes and its time in microseconds. False when the camera is gone.
+fn next(row: [long], picture: fn(ptr, int, long), told: fn(str)) -> bool {
+	let file = int(row[FILE])-1
+	let waits: [int] = [file, READABLE] // pollfd: the lower half of the second is what to wait for
+	let r = native.small(native.system("poll", native.at_ints(waits), 1, 100))
+	if r<0&&native.errno()!=INTERRUPTED { return _fail(told, "", $"poll: {_error()}") }
+	if r<=0 { return true }
+	let one = _buffer(0)
+	if !_ask(file, DQBUF, one) { return native.errno()==AGAIN||_fail(told, "", $"VIDIOC_DQBUF: {_error()}") } // unplugged
+	if one[3]&BROKEN==0&&one[0]>=0&&one[0]<int(row[BUFFERS])&&one[2]>0 {
+		let time = native.at_ints(one)+24
+		picture(native.pointer(row[BUFFERS+1+one[0]*2]), one[2], native.peek(time, 8)*1000000+native.peek(time+8, 8))
+	}
+	_ask(file, QBUF, one)
+	return true
+}
+
+fn stop(row: [long]) {
+	if row[FILE]==0 { return }
+	let file = int(row[FILE])-1
+	let off: [int] = [CAPTURE]
+	_ask(file, STREAMOFF, off)
+	for i in 0..int(row[BUFFERS]) { native.system("munmap", row[BUFFERS+1+i*2], row[BUFFERS+2+i*2], 0) }
+	_close(file)
+	row[FILE] = 0
+}

@@ -153,70 +153,23 @@ Json snapshot(const Workspace& w) {
     r.set("liveApplied", Json::fromBool(false));
     return r;
 }
-double groupNumber(const Json& value) {
-    if (!value.isNumber() || !std::isfinite(value.toDouble()))
-        throw std::invalid_argument("Expected a finite transform value");
-    return value.toDouble();
-}
-physis_authoring::FieldPivot groupPoint(const Json& value) {
-    if (!value.isArray() || value.size()!=3) throw std::invalid_argument("Expected three coordinates");
-    return {groupNumber(value[0]),groupNumber(value[1]),groupNumber(value[2])};
-}
-
-Json editZoneGroup(Workspace& w,const Json& p) {
-    using namespace physis_authoring;
-    requireRevision(w,p);
-    const Json& list=p["ids"];
-    if (!list.isArray() || list.size()==0 || list.size()>2048) throw std::invalid_argument("Select 1 to 2048 zones");
-    std::vector<std::string> ids;
-    for (const auto& item:list.items()) {
-        if (!item.isString() || item.str().empty()) throw std::invalid_argument("Invalid zone ID");
-        ids.push_back(item.str());
-    }
-    const auto before=w.map.revision;
-    const auto action=p.getStr("action");
-    const auto& config=read(w.map);
-    bool ok=false;
+// The operations physis_zone and physis_zone_group: their parameters are those of the steps of zone_edits.fdg.
+Json editZones(Workspace& w, const Json& p, const char* name, const char* selected, const char* note) {
+    requireRevision(w, p);
+    const auto before = w.map.revision;
+    const auto action = p.getStr("action");
     std::string error;
-    if (action=="move") {
-        const auto offset=groupPoint(p["offset"]);
-        std::set<std::string> selected(ids.begin(),ids.end());
-        std::vector<FieldPosition> positions;
-        for (const auto* key:{"windZones","storms","gravityFields"}) {
-            for (const auto& field:config[key].items()) {
-                auto id=field.getStr("id");
-                if (!selected.count(id)) continue;
-                const auto pos=groupPoint(field["center"]);
-                positions.push_back({id,pos.x+offset.x,pos.y+offset.y,pos.z+offset.z});
-            }
-        }
-        if (positions.size()!=ids.size()) throw std::invalid_argument("Unknown or duplicate selected zone");
-        ok=moveFields(w.map,positions,true,&error);
-    } else if (action=="transform") {
-        const std::map<std::string,FieldPivotMode> modes={{"active",FieldPivotMode::Active},{"mean",FieldPivotMode::Median},
-            {"bounds",FieldPivotMode::BoundsCenter},{"origin",FieldPivotMode::WorldOrigin},{"custom",FieldPivotMode::Custom}};
-        const auto mode=modes.find(p.getStr("pivot"));
-        if (mode==modes.end()) throw std::invalid_argument("Choose a transform pivot");
-        const double angle=groupNumber(p["yaw"]),scale=groupNumber(p["scale"]);
-        FieldPivot pivot,custom;
-        if (mode->second==FieldPivotMode::Custom) custom=groupPoint(p["point"]);
-        ok=computeFieldPivot(config,ids,ids.front(),mode->second,custom,pivot,&error) &&
-           transformFields(w.map,ids,pivot.x,pivot.y,pivot.z,angle,scale,&error);
-    } else if (action=="duplicate") {
-        std::vector<std::string> copies;
-        ok=duplicateFields(w.map,ids,0,0,0,copies,&error);
-        ids=std::move(copies);
-    } else if (action=="remove") {
-        ok=removeFields(w.map,ids,&error);
-        ids.clear();
-    } else throw std::invalid_argument("Unknown zone group action");
-    if (!ok) throw std::invalid_argument(error);
-    Json result=snapshot(w),selection=Json::array();
-    for (const auto& id:ids) selection.push(Json::string(id));
-    result.set("ids",std::move(selection));
-    result.set("changed",Json::fromBool(before!=w.map.revision));
-    if (before!=w.map.revision) {
-        Change change;change.kind=Change::Map;change.text="PHYSIS zone group updated";w.note(change);
+    Json answer;
+    if (!physis_authoring::edit(w.map, name, p, &error, &answer, true, action == "duplicate" || action == "transform"))
+        throw std::invalid_argument(error);
+    Json result = snapshot(w);
+    result.set(selected, answer[selected]);
+    result.set("changed", Json::fromBool(before != w.map.revision));
+    if (before != w.map.revision) {
+        Change change;
+        change.kind = Change::Map;
+        change.text = note;
+        w.note(change);
     }
     return result;
 }
@@ -261,48 +214,10 @@ void registerPhysisOps(Workspace& ws) {
         });
     add("physis_zone_group","Transform, translate, duplicate or delete selected map zones as one validated Undo operation.",
         R"({"properties":{"action":{"type":"string","enum":["transform","move","duplicate","remove"]},"ids":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":2048},"expectedRevision":{"type":"integer","minimum":0},"offset":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"pivot":{"type":"string","enum":["mean","bounds","active","origin","custom"]},"point":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3},"yaw":{"type":"number"},"scale":{"type":"number"}},"required":["action","ids","expectedRevision"],"additionalProperties":false})",
-        [w](const Json& p){return editZoneGroup(*w,p);});
+        [w](const Json& p){return editZones(*w,p,"group","ids","PHYSIS zone group updated");});
     add("physis_zone", "Create, duplicate, patch or remove one authored map zone with Undo and revision checking.",
         R"({"properties":{"action":{"type":"string","enum":["add","duplicate","edit","remove"]},"kind":{"type":"string","enum":["wind","storm","gravity"]},"id":{"type":"string"},"patch":{"type":"object"},"expectedRevision":{"type":"integer","minimum":0}},"required":["action","expectedRevision"],"additionalProperties":false})",
-        [w](const Json& p) {
-            requireRevision(*w,p);
-            const auto before=w->map.revision;
-            auto action=p.getStr("action"), id=p.getStr("id");
-            std::string error;
-            bool ok=false;
-            if (action=="add") {
-                using Kind=physis::AuthoredFieldKind;
-                const auto kind=p.getStr("kind");
-                if (kind!="wind" && kind!="storm" && kind!="gravity") throw std::invalid_argument("Choose a zone type");
-                ok=physis_authoring::addField(w->map,kind=="wind"?Kind::Wind:kind=="storm"?Kind::Storm:Kind::Gravity,0,0,0,id,&error);
-            } else if (action=="duplicate") {
-                std::vector<std::string> added;
-                ok=physis_authoring::duplicateFields(w->map,{id},0,0,0,added,&error);
-                if (ok) id=added.front();
-            } else if (action=="remove") {
-                ok=physis_authoring::removeField(w->map,id,&error);
-                id.clear();
-            } else if (action=="edit") {
-                std::string collection; size_t index=0; Json entry;
-                if (!physis_authoring::findField(physis_authoring::read(w->map),id,collection,index,&entry))
-                    throw std::invalid_argument("PHYSIS zone no longer exists");
-                const auto& patch=p["patch"];
-                if (!patch.isObject() || patch.has("id")) throw std::invalid_argument("Supply zone properties with an unchanged ID");
-                for (const auto& [key,value]:patch.members()) {
-                    if (value.isNull()) entry.erase(key);
-                    else entry.set(key,value);
-                }
-                ok=physis_authoring::replaceField(w->map,id,entry,&error);
-            } else throw std::invalid_argument("Unknown PHYSIS zone action");
-            if (!ok) throw std::invalid_argument(error);
-            auto r=snapshot(*w);
-            r.set("id",Json::string(id));
-            r.set("changed",Json::fromBool(before!=w->map.revision));
-            if (before!=w->map.revision) {
-                Change change;change.kind=Change::Map;change.text="PHYSIS zones updated";w->note(change);
-            }
-            return r;
-        });
+        [w](const Json& p){return editZones(*w,p,"zone","id","PHYSIS zones updated");});
     add("physis_set", "Atomically replace the open map's PHYSIS config with Undo/Redo. Read physis_get first and supply its revision as expectedRevision; stale edits fail. config:null removes the block. Does not save files or apply live/remote simulation changes.",
         R"({"properties":{"config":{"type":["object","null"]},"expectedRevision":{"type":"integer","minimum":0}},"required":["config","expectedRevision"],"additionalProperties":false})", [w](const Json& p) {
             const auto& config = requiredConfig(p);

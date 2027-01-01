@@ -54,10 +54,7 @@ inline std::optional<SnowContactSite> locatePlanarSnowContact(const World& world
        climate->settings.width<=0||climate->settings.height<=0||
        uint64_t(climate->settings.width)*climate->settings.height!=climate->cells.size())return {};
     const int64_t step=int64_t(climate->settings.cellSizeMeters)*kQ16One;
-    const auto index=[&](Real p){
-        int64_t r=q16(p)%step;if(r<0)r+=step;
-        return uint16_t(r*state->config.subdivisions/step);
-    };
+    const auto index=[&](Real p){return fledge::trackPart(q16(p),step,state->config.subdivisions);};
     const auto e=cellAtPosition(world,point);
     if(!world.alive(e)||!world.has<SnowpackLayer>(e))return {};
     return SnowContactSite{e,index(point.x),index(point.z)};

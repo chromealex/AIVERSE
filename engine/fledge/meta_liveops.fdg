@@ -1,0 +1,257 @@
+// Whether the definitions of a game's services can be used: the schema of the live policies
+// (tools/meta/liveops.schema.json), names that must exist, orders without circles, schedules that end after they start.
+
+use json
+use meta_data as base
+use graphs
+use meta_boards as boards
+use meta_chats as chats
+use meta_config as rules
+use meta_schema as schema
+
+fn _assets(economy, v: json.Value) -> !base.Refusal {
+	let b = base.bundle(v)?
+	for k in keys(b) { base.require(rules.cap(economy, k)>=b[k], "unknown asset or cap: "+k)? }
+}
+
+// Checks a value against the part of JSON Schema that the file of the policies uses.
+fn _valid(v, s, economy: json.Value, place: str, depth: int) -> !base.Refusal {
+	base.require(depth<=40, place+": nesting")?
+	let kind = base.text(s, "type")
+	if kind=="object" {
+		base.require(base.is_object(v), place+": expected object")?
+		base.require(!base.has_field(s, "maxProperties")||long(base.size(v))<=base.whole(s, "maxProperties"), place+": object size")?
+		for k in json.items(s["required"]) { base.require(base.has_field(v, json.str_of(k)), place+": missing "+json.str_of(k))? }
+		let known = s["properties"]
+		let other = s["additionalProperties"]
+		for k in keys(base.fields(v)) {
+			base.require(base.is_id(k), place+": invalid/duplicate key")?
+			if base.has_field(known, k) {
+				_valid(v[k], known[k], economy, place+"."+k, depth+1)?
+			} else if base.is_object(other) {
+				_valid(v[k], other, economy, place+"."+k, depth+1)?
+			} else {
+				base.require(base.flag_or(s, "additionalProperties", true), place+": unknown key "+k)?
+			}
+		}
+		if base.flag(s, "x-assets") { _assets(economy, v)? }
+	} else if kind=="array" {
+		base.require(base.is_list(v)&&long(base.size(v))>=base.whole(s, "minItems")&&long(base.size(v))<=base.whole_or(s, "maxItems", 1000), place+": array size")?
+		let seen: {str: bool} = {}
+		for x in json.items(v) {
+			if base.flag(s, "uniqueItems") {
+				let as_text = json.write(base.canonical(x))
+				base.require(!has(seen, as_text), place+": duplicate item")?
+				seen[as_text] = true
+			}
+			_valid(x, s["items"], economy, place+"[]", depth+1)?
+		}
+	} else if kind=="integer" {
+		let _ = base.integer(v, base.whole(s, "minimum"), base.whole_or(s, "maximum", base.MOST))?
+	} else if kind=="boolean" {
+		base.require(base.is_flag(v), place+": boolean")?
+	} else if kind=="string" {
+		let n = long(len(json.str_of(v)))
+		base.require(base.is_text(v)&&n>=base.whole(s, "minLength")&&n<=base.whole_or(s, "maxLength", 128), place+": string length")?
+	}
+	if base.has_field(s, "enum") {
+		base.require(any(json.items(s["enum"]), x => json.str_of(x)==json.str_of(v)&&base.is_text(x)==base.is_text(v)), place+": enum")?
+	}
+}
+
+// The names that a definition depends on must exist and never lead back to it.
+fn _no_circle(all: json.Value, needs: fn(json.Value) -> [str], place: str) -> !base.Refusal {
+	let order = keys(base.fields(all))
+	let at: {str: int} = {}
+	for i in 0..len(order) { at[order[i]] = i }
+	let g: [[int]] = []
+	for k in order {
+		let to: [int] = []
+		for n in needs(all[k]) {
+			base.require(has(at, n), place+": unknown reference "+n)?
+			push(to, at[n])
+		}
+		push(g, to)
+	}
+	base.require(graphs.topological(g)!=none, place+": dependency cycle")?
+}
+
+fn _required(v: json.Value) -> [str] = map(json.items(v["requires"]), x => json.str_of(x))
+
+fn _tables(v: json.Value) -> [str] = map(filter(json.items(v["entries"]), e => base.has_field(e, "table")), e => base.text(e, "table"))
+
+fn _next(v: json.Value) -> [str] = map(filter(["accept", "reject"], k => base.has_field(v, k)), k => base.text(v, k))
+
+fn _schedule(v: json.Value, id: str) -> !base.Refusal { base.require(base.whole(v, "end")==0||base.whole(v, "end")>base.whole(v, "start"), id+": schedule")? }
+
+fn _chests(economy, all: json.Value) -> !base.Refusal {
+	_no_circle(all, _tables, "loot")?
+	for id in base.names(all) {
+		let seen: {str: bool} = {}
+		var rare = false
+		for e in json.items(all[id]["entries"]) {
+			base.require(!has(seen, base.text(e, "id")), id+": duplicate entry")?
+			seen[base.text(e, "id")] = true
+			base.require(base.has_field(e, "reward")!=base.has_field(e, "table"), id+": exactly reward or table")?
+			rare = rare||base.flag(e, "rare")
+			base.require(!base.has_field(e, "uniqueAsset")||(rules.cap(economy, base.text(e, "uniqueAsset"))>=0&&base.has_field(e, "duplicateReward")), id+": unique asset/fallback")?
+		}
+		base.require(base.whole(all[id], "pity")==0||rare, id+": pity without rare entry")?
+	}
+}
+
+fn _chains(economy, all: json.Value) -> !base.Refusal {
+	for id in base.names(all) {
+		let nodes = all[id]["nodes"]
+		base.require(base.has_field(nodes, base.text(all[id], "start")), id+": chain start")?
+		_no_circle(nodes, _next, "chain "+id)?
+		for k in keys(base.fields(nodes)) {
+			let offer = economy["offers"][base.text(nodes[k], "offer")]
+			base.require(base.is_object(offer)&&base.text(offer, "product")=="", id+": chain needs a virtual offer")?
+		}
+	}
+}
+
+fn check_live(x, economy: json.Value) -> !base.Refusal {
+	if let s = json.parse(schema.TEXT) {
+		_valid(x, s, economy, "liveops", 0)?
+	} else e {
+		base.require(false, e)?
+	}
+	_chests(economy, x["loot"])?
+	for id in base.names(x["research"]) {
+		let r = x["research"][id]
+		_no_circle(r["nodes"], _required, "research "+id)?
+		base.require(long(base.size(r["nodes"]))>=base.whole(r, "prestigeCount"), id+": prestige count")?
+	}
+	_no_circle(x["quests"], _required, "quests")?
+	for id in base.names(x["events"]) {
+		var total: long = 0
+		let seen: {str: bool} = {}
+		for phase in json.items(x["events"][id]["phases"]) {
+			total = base.plus(total, base.whole(phase, "duration"))?
+			base.require(!has(seen, base.text(phase, "id")), id+": duplicate phase")?
+			seen[base.text(phase, "id")] = true
+		}
+		base.require(total<=base.whole(x["events"][id], "period"), id+": phases exceed period")?
+	}
+	for part in ["albums", "events", "wars"] {
+		for id in base.names(x[part]) { _schedule(x[part][id], id)? }
+	}
+	for id in base.names(x["wars"]) { base.require(base.whole(x["wars"][id], "end")>base.whole(x["wars"][id], "start"), id+": finite war end required")? }
+	for id in base.names(x["jobs"]) {
+		let r = x["jobs"][id]
+		base.require(rules.cap(economy, base.text(r, "speedAsset"))>=0, id+": speed asset")?
+		base.require(base.whole(r, "maxQueued")>=base.whole(r, "slots"), id+": queue capacity")?
+	}
+	for id in base.names(x["ratings"]) {
+		let r = x["ratings"][id]
+		base.require(base.whole(r, "minimum")<=base.whole(r, "initial")&&base.whole(r, "initial")<=base.whole(r, "maximum"), id+": rating range")?
+	}
+	for id in base.names(x["matchmaking"]) {
+		let r = x["matchmaking"][id]
+		base.require(base.whole(r, "maxRange")>=base.whole(r, "initialRange"), id+": matchmaking range")?
+		base.require(base.has_field(x["ratings"], base.text(r, "rating")), id+": unknown matchmaking rating")?
+	}
+	for id in base.names(x["referrals"]) {
+		let codes = x["referrals"][id]["codes"]
+		for k in keys(base.fields(codes)) { _schedule(codes[k], id+": promo")? }
+	}
+	_chains(economy, x["chains"])?
+}
+
+// ---------- the other definitions ----------
+
+fn _named(v: json.Value, part: str) -> !base.Refusal {
+	if !base.has_field(v, part) { return }
+	base.require(base.is_object(v[part]), part)?
+	for k in keys(base.fields(v[part])) { base.require(base.is_id(k), "expected id (1..128 bytes)")? }
+}
+
+fn _clans(economy, g: json.Value) -> !base.Refusal {
+	base.only(g, ["maxMembers", "inviteSeconds", "createCost", "goals"])?
+	if base.has_field(g, "maxMembers") { let _ = base.integer(g["maxMembers"], 1, 10000)? }
+	if base.has_field(g, "inviteSeconds") { let _ = base.integer(g["inviteSeconds"], 1, base.MOST)? }
+	if base.has_field(g, "createCost") { _assets(economy, g["createCost"])? }
+	_named(g, "goals")?
+	for k in base.names(g["goals"]) {
+		let r = g["goals"][k]
+		base.only(r, ["asset", "amount", "reward"])?
+		base.require(rules.cap(economy, base.id(r["asset"])?)>=0, "goal asset")?
+		let _ = base.integer(r["amount"], 1, base.MOST)?
+		_assets(economy, r["reward"])?
+	}
+}
+
+fn _items(economy, all: json.Value) -> !base.Refusal {
+	for k in base.names(all) {
+		let r = all[k]
+		base.only(r, ["asset", "slots", "upgradeCosts", "salvage", "mergeCount", "mergeTo", "metadata"])?
+		if base.has_field(r, "asset") { base.require(rules.cap(economy, base.id(r["asset"])?)>=0, "item redemption asset")? }
+		base.require(base.is_list(r["slots"]), "item slots")?
+		let seen: {str: bool} = {}
+		for s in json.items(r["slots"]) {
+			let slot = base.id(s)?
+			base.require(!has(seen, slot), "duplicate slot")?
+			seen[slot] = true
+		}
+		base.require(base.is_list(r["upgradeCosts"]), "upgradeCosts")?
+		for b in json.items(r["upgradeCosts"]) { _assets(economy, b)? }
+		_assets(economy, r["salvage"])?
+		if base.has_field(r, "mergeCount") {
+			let _ = base.integer(r["mergeCount"], 2, 100)?
+			base.require(base.has_field(all, base.id(r["mergeTo"])?), "merge target")?
+		} else {
+			base.require(!base.has_field(r, "mergeTo"), "mergeCount missing")?
+		}
+		base.require(!base.has_field(r, "metadata")||base.is_object(r["metadata"]), "metadata")?
+	}
+}
+
+fn _tournaments(economy, all: json.Value) -> !base.Refusal {
+	for k in base.names(all) {
+		let r = all[k]
+		base.only(r, ["start", "end", "groupSize", "promote", "demote", "maxLeague", "rewards", "board"])?
+		base.require(base.integer(r["end"], 1, base.MOST)?>base.amount(r["start"])?, "tournament interval")?
+		let group = base.integer(r["groupSize"], 2, 10000)?
+		base.require(base.amount(r["promote"])?+base.amount(r["demote"])?<=group, "promotion overlap")?
+		let _ = base.integer(r["maxLeague"], 0, 100)?
+		base.require(base.is_list(r["rewards"])&&long(base.size(r["rewards"]))<=group, "rewards")?
+		for b in json.items(r["rewards"]) { _assets(economy, b)? }
+		boards.check_rules(r["board"])?
+		base.require(base.whole_or(r["board"], "maxPlayers", 100000)>=group, "board capacity below group size")?
+		let when = r["board"]["season"]
+		base.require(base.whole(when, "period")==0&&base.whole(when, "start")==0&&base.whole(when, "end")==0, "tournament owns season")?
+	}
+}
+
+// The definitions of all services of a game: {economy, boards, chats, extensions}.
+fn check(all: json.Value) -> !base.Refusal {
+	base.only(all, ["version", "economy", "boards", "chats", "extensions"])?
+	if base.has_field(all, "version") { let _ = base.integer(all["version"], 1, 1)? }
+	let economy = all["economy"]
+	rules.check(economy)?
+	_named(all, "boards")?
+	_named(all, "chats")?
+	for k in base.names(all["boards"]) { boards.check_rules(all["boards"][k])? }
+	for k in base.names(all["chats"]) { chats.check_rules(all["chats"][k])? }
+	if !base.has_field(all, "extensions") { return }
+	let x = all["extensions"]
+	base.only(x, ["initial", "friends", "clans", "items", "entitlements", "tournaments", "liveops"])?
+	if base.has_field(x, "initial") { _assets(economy, x["initial"])? }
+	if base.has_field(x, "friends") {
+		base.only(x["friends"], ["maxFriends", "maxRequests"])?
+		for k in keys(base.fields(x["friends"])) { let _ = base.integer(x["friends"][k], 1, 10000)? }
+	}
+	if base.has_field(x, "clans") { _clans(economy, x["clans"])? }
+	for part in ["items", "entitlements", "tournaments"] { _named(x, part)? }
+	_items(economy, x["items"])?
+	for k in base.names(x["entitlements"]) {
+		let r = x["entitlements"][k]
+		base.only(r, ["tag", "metadata"])?
+		let _ = base.id(r["tag"])?
+		base.require(!base.has_field(r, "metadata")||base.is_object(r["metadata"]), "metadata")?
+	}
+	_tournaments(economy, x["tournaments"])?
+	if base.has_field(x, "liveops") { check_live(x["liveops"], economy)? }
+}

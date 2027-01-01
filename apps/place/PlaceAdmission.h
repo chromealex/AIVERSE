@@ -19,6 +19,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include "engine/spatial/fledge/PlaceRules.h"
 #include "engine/net/Conn.h"
 #include "engine/net/Crypto.h"
 #include "engine/net/MatchTicket.h"
@@ -49,9 +50,8 @@ public:
     bool allow(const std::string& key, uint64_t nowMs);
     size_t size() const { return buckets_.size(); }
 private:
-    struct Bucket { double tokens; uint64_t at; };
     double rate_, burst_;
-    std::map<std::string, Bucket> buckets_;
+    std::map<std::string, fledge::place::Bucket> buckets_;
     uint64_t lastSweep_ = 0;
 };
 // "udp 1.2.3.4:5" / "ws [::1]:5" -> the address without the port (what a rate limit is keyed by).

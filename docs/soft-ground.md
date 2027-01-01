@@ -3,7 +3,7 @@
 Snow, mud, sand and clay give way under a load and keep the track. Jelly and rubber come back after a load, dough and clay keep
 the dent. Both belong to the simulation: the same tracks on every machine, in saves and in replays.
 
-Code: `engine/world/ground/`: `SoftGround.h` (a field of heights), `GpuGround.h` (its moving slopes on the GPU, bit for bit), `SoftBody.h`
+The rules are in Fledge: `engine/fledge/soft_ground.fdg` and `soft_body.fdg`. Code: `engine/world/ground/`: `SoftGround.h` (a field of heights), `GpuGround.h` (its moving slopes on the GPU, bit for bit), `SoftBody.h`
 (a lattice of links), `GroundEcs.h` (entities and the map section). Picture: `engine/render/GroundSurface.h`. Skill:
 `skills/world/nemi-soft-ground/SKILL.md`. Demo: `demos/soft-ground`.
 

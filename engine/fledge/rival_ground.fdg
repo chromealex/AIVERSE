@@ -1,0 +1,303 @@
+// The ground of a map as a computer player sees it (engine/game/ComputerPlayerTerrain.h): what can be walked, how wide the ways are, what
+// is overlooked from above, and ways that avoid climbs and such places. Whole numbers only, but for the heights of hills.
+
+use collections
+use real
+
+const _UNIT = 256 // a level of a cliff
+const _AROUND = 4 // how many cells far a higher place matters
+const _WIDEST = 15
+const _GROUND = 1 // of the flags of a cell
+const _RAMP = 8
+const FAR = 1073741824
+
+// `near`: the eight neighbours of each cell of a planet, first the four beside it; empty for a flat map.
+struct Field { wide, high: int, near: [int] }
+
+// Fills `pass` (1 where the ground can be walked: `slope` is empty on maps of cliffs; `things` are the places x, y, wide, high of what the
+// players built, which does not count) unless `kept` has it already, and `height`. Tells if some ground is higher than other.
+fn survey[T: real.Real](f: Field, flags: [u8], slope, blocked: [u16], steepest: int, things: [int], kept, pass: [u8], levels: [i8], hills: [T], step: T, height: [int]) -> bool {
+	let count = f.wide*f.high
+	if len(kept)==count {
+		for i in 0..count { pass[i] = kept[i] }
+	} else {
+		for i in 0..count { pass[i] = blocked[i]==0 ? 1 : 0 }
+		for i in 0..len(things)/4 {
+			for y in max(0, things[4*i+1])..min(f.high, things[4*i+1]+things[4*i+3]) {
+				for x in max(0, things[4*i])..min(f.wide, things[4*i]+things[4*i+2]) { pass[y*f.wide+x] = 1 }
+			}
+		}
+		for i in 0..count { pass[i] = pass[i]&flags[i]&_GROUND }
+		for i in 0..len(slope) { if slope[i]>steepest { pass[i] = 0 } }
+	}
+	if len(hills)>0 {
+		for i in 0..count { height[i] = int(real.floored(real.times(hills[i]/step, _UNIT))) }
+	} else {
+		for i in 0..count { height[i] = int(levels[i])*_UNIT }
+	}
+	var low = FAR
+	var high = -FAR
+	for i in 0..count {
+		if (flags[i]&_GROUND)==0 { continue }
+		low = min(low, height[i])
+		high = max(high, height[i])
+	}
+	return high-low>=_UNIT/4
+}
+
+// How many steps it is to where nobody can walk, up to 15.
+fn width(f: Field, pass, clear: [u8]) {
+	let w = f.wide
+	let count = w*f.high
+	if len(f.near)==0 {
+		for y in 0..f.high {
+			for x in 0..w {
+				let i = y*w+x
+				let edge = x==0||y==0||x==w-1||y==f.high-1
+				clear[i] = pass[i]==0 ? 0 : edge ? 1 : min(_WIDEST, min(int(clear[i-1]), int(clear[i-w]))+1)
+			}
+		}
+		for k in 0..count {
+			let i = count-1-k
+			if i%w==w-1||i>=count-w { continue }
+			clear[i] = min(int(clear[i]), min(int(clear[i+1]), int(clear[i+w]))+1)
+		}
+		return
+	}
+	let queue: [int] = []
+	for c in 0..count {
+		clear[c] = _WIDEST
+		var edge = pass[c]==0
+		for k in 0..4 { edge = edge||f.near[8*c+k]<0 }
+		if !edge { continue }
+		clear[c] = pass[c]
+		push(queue, c)
+	}
+	var at = 0
+	while at<len(queue) {
+		let c = queue[at]
+		at++
+		let next = int(clear[c])+1
+		if next>_WIDEST { continue }
+		for k in 0..4 {
+			let n = f.near[8*c+k]
+			if n<0||clear[n]<=next { continue }
+			clear[n] = next
+			push(queue, n)
+		}
+	}
+}
+
+// How much the highest ground around a cell is above it, and how much it is above the lowest.
+fn overlook(f: Field, height, over, crest: [int]) {
+	let w = f.wide
+	let count = w*f.high
+	var top = copy(height)
+	var low = copy(height)
+	var top2 = array(count, 0)
+	var low2 = array(count, 0)
+	if len(f.near)==0 {
+		for _ in 0.._AROUND {
+			for y in 0..f.high {
+				let from = y*w
+				let end = from+w-1
+				if w==1 {
+					top2[from] = top[from]
+					low2[from] = low[from]
+					continue
+				}
+				for i in from+1..end {
+					top2[i] = max(max(top[i-1], top[i]), top[i+1])
+					low2[i] = min(min(low[i-1], low[i]), low[i+1])
+				}
+				top2[from] = max(top[from], top[from+1])
+				low2[from] = min(low[from], low[from+1])
+				top2[end] = max(top[end-1], top[end])
+				low2[end] = min(low[end-1], low[end])
+			}
+			for y in 0..f.high {
+				let up = y>0 ? w : 0
+				let down = y<f.high-1 ? w : 0
+				for i in y*w..y*w+w {
+					top[i] = max(max(top2[i-up], top2[i]), top2[i+down])
+					low[i] = min(min(low2[i-up], low2[i]), low2[i+down])
+				}
+			}
+		}
+	} else {
+		for _ in 0.._AROUND {
+			for c in 0..count {
+				var a = top[c]
+				var b = low[c]
+				for k in 0..8 {
+					let n = f.near[8*c+k]
+					if n<0 { continue }
+					a = max(a, top[n])
+					b = min(b, low[n])
+				}
+				top2[c] = a
+				low2[c] = b
+			}
+			let t = top
+			top = top2
+			top2 = t
+			let l = low
+			low = low2
+			low2 = l
+		}
+	}
+	for c in 0..count {
+		over[c] = max(0, top[c]-height[c])
+		crest[c] = height[c]-low[c]
+	}
+}
+
+// Who walks: `levels` are empty where only `pass` counts, else cliffs are climbed on ramps, one level at a time.
+struct Walk { field: Field, pass: [u8], levels: [i8], flags: [u8] }
+
+fn _may(w: Walk, a, b: int) -> bool = b>=0&&_open(w.pass, w.levels, w.flags, a, b)
+
+fn _open(pass: [u8], levels: [i8], flags: [u8], a, b: int) -> bool {
+	if pass[b]==0 { return false }
+	if len(levels)==0||levels[a]==levels[b] { return true }
+	return abs(int(levels[a])-int(levels[b]))==1&&((flags[a]|flags[b])&_RAMP)!=0
+}
+
+// The cells beside c that can be reached from it, -1 for the others, in the first four places of `out`.
+fn _beside(w: Walk, c: int, out: [int]) {
+	let wide = w.field.wide
+	if len(w.field.near)>0 {
+		for k in 0..4 { out[k] = w.field.near[8*c+k] }
+	} else {
+		let x = c%wide
+		out[0] = x+1<wide ? c+1 : -1
+		out[1] = x>0 ? c-1 : -1
+		out[2] = c+wide<len(w.pass) ? c+wide : -1
+		out[3] = c>=wide ? c-wide : -1
+	}
+	for k in 0..4 { if !_may(w, c, out[k]) { out[k] = -1 } }
+}
+
+// And those at its corners in the next four. No corners are cut.
+fn _across(w: Walk, c: int, out: [int]) {
+	let pass = w.pass
+	let levels = w.levels
+	let flags = w.flags
+	let near = w.field.near
+	let ahead = out[0]
+	let back = out[1]
+	for k in 4..8 {
+		let a = k<6 ? ahead : back
+		let b = out[k%2==0 ? 2 : 3]
+		var n = -1
+		if a>=0&&b>=0 { n = len(near)>0 ? near[8*c+k] : a+b-c }
+		out[k] = n>=0&&_open(pass, levels, flags, c, n)&&_open(pass, levels, flags, a, n)&&_open(pass, levels, flags, b, n) ? n : -1
+	}
+}
+
+// What a way costs beyond its length: `climb` for each level up, `seen` for each level that the ground around is above it, and `avoid`
+// of each cell, if there is any.
+struct Prices { height, over: [int], avoid: [u16], climb, seen: long }
+
+// The cells of the cheapest way between two cells that can be walked, of those the one whose cells come first; empty if there is none or
+// more than `most` cells were looked at.
+fn way(w: Walk, p: Prices, from, to: int, most: int) -> [int] {
+	let count = w.field.wide*w.field.high
+	let costs = array(count, FAR)
+	let before = array(count, -1)
+	let open = collections.heap[long]()
+	let near = array(8, -1)
+	let height = p.height
+	let over = p.over
+	let avoid = p.avoid
+	costs[from] = 0
+	collections.heap_push(open, long(from))
+	var seen = 0
+	while collections.heap_len(open)>0 {
+		let top = collections.heap_pop(open)??0
+		let c = int(top&4294967295)
+		let cost = int(top>>32)
+		if cost!=costs[c] { continue }
+		if c==to { break }
+		seen++
+		if seen>most { break }
+		_beside(w, c, near)
+		_across(w, c, near)
+		for k in 0..8 {
+			let n = near[k]
+			if n<0 { continue }
+			var next = long(cost)+(k<4 ? 10 : 14)
+			let up = height[n]-height[c]
+			if up>0 { next += long(up)*p.climb/_UNIT }
+			next += long(over[n])*p.seen/_UNIT
+			if len(avoid)>0 { next += long(avoid[n]) }
+			if next>=long(costs[n]) { continue }
+			costs[n] = int(next)
+			before[n] = c
+			collections.heap_push(open, next<<32|long(n))
+		}
+	}
+	let out: [int] = []
+	if costs[to]>=FAR { return out }
+	var c = to
+	while c>=0 {
+		push(out, c)
+		c = before[c]
+	}
+	reverse(out)
+	return out
+}
+
+// Ten for each step beside another from the nearest of some cells, FAR where it would be more than `most`.
+fn distances(w: Walk, from: [int], most: int, out: [int]) {
+	for i in 0..len(out) { out[i] = FAR }
+	let near = array(4, -1)
+	let queue: [int] = []
+	for c in from {
+		if c<0||out[c]==0 { continue }
+		out[c] = 0
+		push(queue, c)
+	}
+	var at = 0
+	while at<len(queue) {
+		let c = queue[at]
+		at++
+		let next = out[c]+10
+		if next-10>=most { continue }
+		_beside(w, c, near)
+		for k in 0..4 {
+			let n = near[k]
+			if n<0||out[n]<=next { continue }
+			out[n] = next
+			push(queue, n)
+		}
+	}
+}
+
+test "a wall with a gap" {
+	let f = Field { wide: 5, high: 5, near: [] }
+	let pass: [u8] = array(25, 1)
+	for y in 0..4 { pass[5*y+2] = 0 }
+	let none_: [i8] = []
+	let w = Walk { field: f, pass, levels: none_, flags: pass }
+	let flat = array(25, 0)
+	let avoid: [u16] = []
+	let p = Prices { height: flat, over: flat, avoid, climb: 0, seen: 0 }
+	let a = way(w, p, 0, 4, 1000)
+	assert a[0]==0&&a[len(a)-1]==4&&contains(a, 22)
+	pass[22] = 0
+	assert len(way(w, p, 0, 4, 1000))==0
+	let clear: [u8] = array(25, 0)
+	width(f, pass, clear)
+	assert clear[0]==1&&clear[2]==0&&clear[11]==1
+}
+
+test "a tower is seen from four cells" {
+	let f = Field { wide: 9, high: 9, near: [] }
+	let height = array(81, 0)
+	height[40] = 512
+	let over = array(81, 0)
+	let crest = array(81, 0)
+	overlook(f, height, over, crest)
+	assert over[0]==512&&over[40]==0&&crest[40]==512&&crest[41]==0
+}

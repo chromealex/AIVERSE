@@ -1,13 +1,13 @@
-// SYNAPSE: SYNDS1 dataset file format. File I/O, outside the GPU twin rule.
+// SYNAPSE: SYNDS1 dataset files. The format is engine/fledge/neural_examples.fdg: file I/O, outside the GPU twin rule.
 #include "engine/neural/NeuralDataset.h"
 
+#include "engine/fledge/Call.h"
+
 #include <bit>
-#include <cstring>
 #include <fstream>
 
 namespace nemi::neural {
-
-static constexpr char kMagic[8] = {'S', 'Y', 'N', 'D', 'S', '1', 0, 0};
+using namespace fledge::detail;
 
 bool NeuralDataset::add(uint32_t tick, uint32_t entity, uint32_t episode, float reward, const std::vector<float>& obs,
                         const std::vector<float>& act) {
@@ -24,18 +24,9 @@ bool NeuralDataset::add(uint32_t tick, uint32_t entity, uint32_t episode, float 
     return true;
 }
 
-static void putU32(std::vector<uint8_t>& out, uint32_t v) {
-    for (int i = 0; i < 4; ++i) out.push_back(uint8_t(v >> (8 * i)));
-}
-static uint32_t getU32(const uint8_t* p) { return uint32_t(p[0]) | uint32_t(p[1]) << 8 | uint32_t(p[2]) << 16 | uint32_t(p[3]) << 24; }
-
 std::vector<uint8_t> NeuralDataset::bytes() const {
-    std::vector<uint8_t> out(kMagic, kMagic + 8);
-    putU32(out, obs_);
-    putU32(out, act_);
-    out.reserve(out.size() + data_.size() * 4);
-    for (float f : data_) putU32(out, std::bit_cast<uint32_t>(f));
-    return out;
+    const ThreadMemory memory;
+    return copiedAs<uint8_t>(nemi_fdg_net_examples_write(items(std::span(data_)), obs_, act_));
 }
 
 bool NeuralDataset::save(const std::string& path, std::string& error) const {
@@ -49,18 +40,16 @@ bool NeuralDataset::save(const std::string& path, std::string& error) const {
 
 bool NeuralDataset::load(const std::vector<uint8_t>& b, NeuralDataset& out, std::string& error) {
     out.clear();
-    if (b.size() < 16 || std::memcmp(b.data(), kMagic, 8) != 0) { error = "not a SYNDS1 dataset"; return false; }
-    const uint32_t o = getU32(b.data() + 8), a = getU32(b.data() + 12);
-    const size_t stride = 4 + size_t(o) + a, body = (b.size() - 16) / 4;
-    if ((b.size() - 16) % 4 != 0 || (body != 0 && (o == 0 || a == 0)) || (body != 0 && body % stride != 0)) {
-        error = "truncated SYNDS1 dataset";
-        return false;
-    }
-    out.obs_ = body ? o : 0;
-    out.act_ = body ? a : 0;
-    out.data_.resize(body);
-    for (size_t i = 0; i < body; ++i) out.data_[i] = std::bit_cast<float>(getU32(b.data() + 16 + 4 * i));
-    out.rows_ = body ? body / stride : 0;
+    if (b.size() > kMost) { error = "the dataset is larger than 2 GB"; return false; }
+    const ThreadMemory memory;
+    const Items file = items(std::span(b));
+    fl_arr_long sizes{};
+    if (nemi_fdg_net_examples_sizes(file, &sizes)) { error = nemi_fdg_error(); return false; }
+    out.obs_ = uint32_t(sizes.ptr[0]);
+    out.act_ = uint32_t(sizes.ptr[1]);
+    out.data_.resize((b.size() - 16) / 4);
+    nemi_fdg_net_examples_read(items(std::span(out.data_)), file);
+    out.rows_ = out.data_.size() / out.stride();
     return true;
 }
 

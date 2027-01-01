@@ -1,0 +1,413 @@
+// Grids of light probes around the eye (DDGI, engine/render/LumaWeaveDdgi*.h): where they are, the pictures that hold their light, what stays when
+// a grid moves and how many rays each gets. The light itself is made by the shaders in probe_light.fdg of engine/compute/shaders.
+use math
+
+const MOST_PROBES = 2147483647
+const MOST_LEVELS = 16
+const MOST_ASKS = 256
+const PROBE = 32 // bytes
+const NEW = -1 // in place of a probe that was there before
+
+value struct GridPlace {
+	grid, volume: u64
+	x, y, z, spacing: f64
+	nx, ny, nz: int
+	cascade: int
+}
+
+// On the card as it is here
+value struct GridProbe {
+	x, y, z: f32 // away from its place
+	trust: f32
+	state: int // 0: nothing is known yet
+	last: int
+	revision_low, revision_high: int
+}
+
+fn _finite(x: f64) -> bool = x-x==0.0
+
+// How many probes, 0 if the grid is not possible.
+fn count(nx, ny, nz: int) -> int {
+	if nx<1||ny<1||nz<1 { return 0 }
+	let n = long(nx)*ny
+	if n>MOST_PROBES { return 0 }
+	let all = n*nz
+	return all>MOST_PROBES ? 0 : int(all)
+}
+
+fn _side(at: f64, n: int, spacing: f64) -> bool = _finite(at)&&_finite(at+f64(n-1)*spacing)
+
+fn good_place(p: GridPlace) -> int {
+	if p.grid==0||p.volume==0||!_finite(p.spacing)||p.spacing<=0.0 { return 0 }
+	if !_side(p.x, p.nx, p.spacing)||!_side(p.y, p.ny, p.spacing)||!_side(p.z, p.nz, p.spacing) { return 0 }
+	return count(p.nx, p.ny, p.nz)
+}
+
+value struct GridPoint { x, y, z: f64 }
+
+fn point(p: GridPlace, i: int) -> GridPoint {
+	let row = i/p.nx
+	return GridPoint { x: p.x+f64(i%p.nx)*p.spacing, y: p.y+f64(row%p.ny)*p.spacing, z: p.z+f64(row/p.ny)*p.spacing }
+}
+
+fn _same_grid(a, b: GridPlace) -> bool {
+	return a.grid==b.grid&&a.volume==b.volume&&a.cascade==b.cascade&&a.nx==b.nx&&a.ny==b.ny&&a.nz==b.nz&&a.spacing==b.spacing
+}
+
+// ---- Pictures of the light: a square for each probe with an edge of one point around it
+
+value struct GridPicture {
+	bytes: long
+	probes, side: int // points of a square without its edge
+	stride, columns, rows: int
+	width, height: int
+	good: bool
+}
+
+fn no_picture() -> GridPicture = GridPicture { bytes: 0, probes: 0, side: 0, stride: 0, columns: 0, rows: 0, width: 0, height: 0, good: false }
+
+// As square as possible. Eight bytes for a point.
+fn picture(probes, side, most: int, budget: long) -> GridPicture {
+	if probes<1||side<2||side>64||most<side+2 { return no_picture() }
+	let stride = side+2
+	let limit = most/stride
+	if long(limit)*limit<probes { return no_picture() }
+	var low = 1
+	var high = limit
+	while low<high {
+		let middle = low+(high-low)/2
+		if long(middle)*middle>=probes { high = middle } else { low = middle+1 }
+	}
+	let rows = int((long(probes)+low-1)/low)
+	let points = long(low*stride)*(rows*stride)
+	if points>budget/8 { return no_picture() }
+	return GridPicture { bytes: points*8, probes: probes, side: side, stride: stride, columns: low, rows: rows, width: low*stride, height: rows*stride, good: true }
+}
+
+fn good_picture(p: GridPicture) -> bool {
+	return p.probes>0&&p.side>=2&&p.side<=64&&p.stride==p.side+2&&p.columns>0&&p.rows>0&&long(p.columns)*p.rows>=p.probes&&
+		long(p.columns)*p.stride==p.width&&long(p.rows)*p.stride==p.height&&p.width<=16384&&p.height<=16384&&p.bytes==long(p.width)*p.height*8
+}
+
+// Where the square of a probe begins, without its edge: x+y*2^32, or -1.
+fn square(p: GridPicture, probe: int) -> long {
+	if probe<0||probe>=p.probes||p.columns<1 { return -1 }
+	return long(probe%p.columns*p.stride+1)|long(probe/p.columns*p.stride+1)<<32
+}
+
+// ---- Grids in grids, each with twice the spacing of the one before
+
+value struct GridLevel {
+	place: GridPlace
+	light, depth: GridPicture
+	bytes: long
+}
+
+value struct GridWish {
+	grid, volume: u64 // of the first level
+	x, y, z, spacing: f64
+	budget: long
+	nx, ny, nz: int
+	light, depth: int // points of a side
+	most: int // of a picture
+}
+
+fn _corner(eye: f64, n: int, spacing: f64) -> f64 = (floor(eye/spacing)-f64(n/2))*spacing
+
+fn levels(w: GridWish, out: [GridLevel]) -> bool {
+	let n = len(out)
+	if w.grid==0||w.volume==0||n<1||n>MOST_LEVELS||w.volume>18446744073709551615-u64(n-1)||!_finite(w.spacing)||w.spacing<=0.0 { return false }
+	if !_finite(w.x)||!_finite(w.y)||!_finite(w.z)||w.nx<2||w.ny<2||w.nz<2 { return false }
+	let probes = count(w.nx, w.ny, w.nz)
+	if probes==0 { return false }
+	var left = w.budget
+	var spacing = w.spacing
+	for i in 0..n {
+		let p = GridPlace { grid: w.grid, volume: w.volume+u64(i), x: _corner(w.x, w.nx, spacing), y: _corner(w.y, w.ny, spacing), z: _corner(w.z, w.nz, spacing), spacing: spacing,
+			nx: w.nx, ny: w.ny, nz: w.nz, cascade: i }
+		if good_place(p)==0 { return false }
+		let more = long(probes)*48 // the probes and what is known of them
+		if more>left { return false }
+		let room = (left-more)/3
+		let light = picture(probes, w.light, w.most, room)
+		if !light.good { return false }
+		let depth = picture(probes, w.depth, w.most, room-light.bytes)
+		if !depth.good { return false }
+		let bytes = more+3*(light.bytes+depth.bytes)
+		left -= bytes
+		out[i] = GridLevel { place: p, light: light, depth: depth, bytes: bytes }
+		spacing *= 2.0
+	}
+	return true
+}
+
+fn _inside(at, from: f64, n: int, spacing: f64) -> f64 {
+	if n<2||!_finite(at) { return -1.0 }
+	let x = (at-from)/spacing
+	return _finite(x)&&x>=0.0&&x<=f64(n-1) ? min(x, f64(n-1)-x) : -1.0
+}
+
+// How much of a level counts at a place: less at its edge, where the next one takes over. `fade` is in cells.
+fn weight(p: GridPlace, x, y, z, fade: f64) -> f64 {
+	if !_finite(p.spacing)||p.spacing<=0.0||!_finite(fade)||fade<=0.0 { return 0.0 }
+	let a = _inside(x, p.x, p.nx, p.spacing)
+	let b = _inside(y, p.y, p.ny, p.spacing)
+	let c = _inside(z, p.z, p.nz, p.spacing)
+	let edge = min(min(a, b), c)
+	if edge<0.0 { return 0.0 }
+	let t = min(edge/fade, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// ---- A grid that goes along with the eye
+
+value struct GridMove {
+	x, y, z: long // in cells
+	kept, fresh: int
+	good: bool
+}
+
+fn _no_move() -> GridMove = GridMove { x: 0, y: 0, z: 0, kept: 0, fresh: 0, good: false }
+
+fn _cells(from, to, spacing: f64) -> long {
+	let d = (to-from)/spacing
+	if !_finite(d)||abs(d)>4503599627370496.0 { return -9007199254740992 }
+	let whole = d<0.0 ? -f64(floor(0.5-d)) : f64(floor(d+0.5))
+	return abs(d-whole)>0.000001 ? long(-9007199254740992) : long(whole)
+}
+
+// `before` gets for each probe the place where it was, or NEW.
+fn shift(old, next: GridPlace, before: [int]) -> GridMove {
+	let n = count(old.nx, old.ny, old.nz)
+	if old.grid==0||!_same_grid(old, next)||!_finite(old.spacing)||old.spacing<=0.0||n==0||n!=len(before) { return _no_move() }
+	let x = _cells(old.x, next.x, old.spacing)
+	let y = _cells(old.y, next.y, old.spacing)
+	let z = _cells(old.z, next.z, old.spacing)
+	let far: long = -9007199254740992
+	if x==far||y==far||z==far { return _no_move() }
+	var kept = 0
+	// The part of a row that was there
+	let low = int(min(max(-x, long(0)), long(old.nx)))
+	let high = int(min(max(long(old.nx)-x, long(0)), long(old.nx)))
+	var at = 0
+	for k in 0..old.nz {
+		let inside = k+z>=0&&k+z<old.nz
+		for j in 0..old.ny {
+			let row = inside&&j+y>=0&&j+y<old.ny&&high>low
+			if !row {
+				for i in 0..old.nx { before[at+i] = NEW }
+			} else {
+				let from = int(x+old.nx*(j+y+old.ny*(k+z)))
+				for i in 0..low { before[at+i] = NEW }
+				for i in low..high { before[at+i] = from+i }
+				for i in high..old.nx { before[at+i] = NEW }
+				kept += high-low
+			}
+			at += old.nx
+		}
+	}
+	return GridMove { x: x, y: y, z: z, kept: kept, fresh: n-kept, good: true }
+}
+
+fn no_probe() -> GridProbe = GridProbe { x: 0.0, y: 0.0, z: 0.0, trust: 0.0, state: 0, last: 0, revision_low: 0, revision_high: 0 }
+
+// The probes at their new places. False if `before` is not of this grid.
+fn carry(probes: [GridProbe], before: [int], out: [GridProbe]) -> bool {
+	let n = len(probes)
+	if len(before)!=n||len(out)!=n { return false }
+	for i in 0..n {
+		let from = before[i]
+		if from==NEW { out[i] = no_probe() } else {
+			if from<0||from>=n { return false }
+			out[i] = probes[from]
+		}
+	}
+	return true
+}
+
+fn moves_to(old, next: GridPlace) -> bool = _same_grid(old, next)&&_finite(next.x)&&_finite(next.y)&&_finite(next.z)
+
+fn forget(probes: [GridProbe]) {
+	for i in 0..len(probes) { probes[i] = no_probe() }
+}
+
+// Puts a probe away from its place, out of a wall. 0: not possible, 1: it is there already, 2: done, and it is new.
+fn put_off(probes: [GridProbe], i: int, spacing, x, y, z: f64) -> int {
+	if i<0||i>=len(probes) { return 0 }
+	let way = math.sqrt(x*x+y*y+z*z)
+	if !_finite(way)||way>spacing*0.45 { return 0 }
+	let a = f32(x)
+	let b = f32(y)
+	let c = f32(z)
+	if !_finite(f64(a))||!_finite(f64(b))||!_finite(f64(c)) { return 0 }
+	let p = probes[i]
+	if p.x==a&&p.y==b&&p.z==c { return 1 }
+	var next = no_probe()
+	next.x = a
+	next.y = b
+	next.z = c
+	probes[i] = next
+	return 2
+}
+
+fn fresh(probes: [GridProbe]) -> int {
+	var n = 0
+	for i in 0..len(probes) { n += probes[i].state==0 ? 1 : 0 }
+	return n
+}
+
+value struct GridSpan { first, end: int }
+
+// Which probes are not the same as on the card, from words of both.
+fn changed(old, now: [int]) -> GridSpan {
+	let words = PROBE/4
+	let n = min(len(old), len(now))
+	var first = 0
+	while first<n&&old[first]==now[first] { first += 1 }
+	if first==n { return GridSpan { first: n/words, end: 0 } }
+	var last = n-1
+	while old[last]==now[last] { last -= 1 }
+	return GridSpan { first: first/words, end: last/words+1 }
+}
+
+// ---- Rays
+
+// How many rays a frame can have, from how long the card took for the ones before.
+value struct RayBudget {
+	least, most, now: u64
+	time: f64 // in ms, of many frames
+	calm: int // frames in a row with much time left
+	unused: int
+}
+
+fn budget(least, most: u64) -> RayBudget = RayBudget { least: min(least, most), most: most, now: most, time: 0.0, calm: 0, unused: 0 }
+
+fn _down(b: RayBudget, now: u64) -> RayBudget {
+	var n = b
+	n.now = max(b.least, now)
+	n.calm = 0
+	return n
+}
+
+fn measured(b: RayBudget, took, wanted: f64, hot: bool) -> RayBudget {
+	if hot { return _down(b, b.now/2) }
+	if !_finite(took)||!_finite(wanted)||took<0.0||wanted<=0.0 { return b }
+	var n = b
+	n.time = b.time>0.0 ? b.time*0.9+took*0.1 : took
+	if n.time>wanted { return _down(n, n.now-n.now/4) }
+	n.calm = n.time<wanted*0.7 ? n.calm+1 : 0
+	if n.calm>=60 {
+		n.now += min(n.most-n.now, max(u64(1), n.now/8))
+		n.calm = 0
+	}
+	return n
+}
+
+value struct GridAsk {
+	volume: u64
+	cascade, probes, rays: int // rays of a probe
+	most, fresh: int // probes in a frame; probes that know nothing yet
+	unused: int
+}
+
+fn _later(a, b: GridAsk) -> bool {
+	if (a.fresh>0)!=(b.fresh>0) { return b.fresh>0 }
+	return a.cascade>b.cascade
+}
+
+// Shares rays between grids: each gets a probe, another one first in each frame; then those with new probes and the finer ones take the rest.
+// `out` gets how many probes each may update. False if something is not possible.
+fn share(asks: [GridAsk], rays: u64, frame: long, out: [int]) -> bool {
+	let n = len(asks)
+	if n<1||n>MOST_ASKS { return false }
+	for i in 0..n {
+		if asks[i].volume==0||asks[i].rays<1 { return false }
+		for j in 0..i {
+			if asks[j].volume==asks[i].volume { return false }
+		}
+	}
+	let order = array(n, 0)
+	let start = int(frame%n)
+	var left = rays
+	for k in 0..n {
+		let i = (k+start)%n
+		order[k] = i
+		out[i] = 0
+		if asks[i].probes>0&&asks[i].most>0&&left>=u64(asks[i].rays) {
+			out[i] = 1
+			left -= u64(asks[i].rays)
+		}
+	}
+	for k in 1..n {
+		let i = order[k]
+		var at = k
+		while at>0&&_later(asks[order[at-1]], asks[i]) {
+			order[at] = order[at-1]
+			at -= 1
+		}
+		order[at] = i
+	}
+	for k in 0..n {
+		let i = order[k]
+		let a = asks[i]
+		let more = min(u64(max(min(a.probes, a.most)-out[i], 0)), left/u64(a.rays))
+		out[i] += int(more)
+		left -= more*u64(a.rays)
+	}
+	return true
+}
+
+value struct GridTurn { first, probes, rays, next: int }
+
+// The probes whose turn it is; `next` is for the frame after.
+fn turn(at, many, rays: int, budget: u64, most: int) -> GridTurn {
+	if many<1||rays<1||most<1 { return GridTurn { first: 0, probes: 0, rays: 0, next: at } }
+	let first = at%many
+	let n = int(min(budget/u64(rays), u64(min(min(most, many-first), MOST_PROBES/rays))))
+	return GridTurn { first: first, probes: n, rays: rays, next: (first+n)%many }
+}
+
+test "pictures and levels" {
+	let p = picture(10, 6, 64, 100000)
+	assert p.good&&p.columns==4&&p.rows==3&&p.width==32&&good_picture(p)
+	assert square(p, 5)==long(9)|long(9)<<32&&square(p, 10)==-1
+	assert !picture(10, 6, 16, 100000).good&&!picture(10, 6, 64, 8).good
+	let w = GridWish { grid: 1, volume: 5, x: 3.2, y: 0.0, z: -9.0, spacing: 1.0, budget: 100000000, nx: 4, ny: 4, nz: 4, light: 6, depth: 14, most: 4096 }
+	let l = GridLevel { place: GridPlace { grid: 0, volume: 0, x: 0.0, y: 0.0, z: 0.0, spacing: 0.0, nx: 0, ny: 0, nz: 0, cascade: 0 }, light: no_picture(), depth: no_picture(), bytes: 0 }
+	let out = array(3, l)
+	assert levels(w, out)&&out[0].place.x==1.0&&out[2].place.spacing==4.0&&out[2].place.volume==7
+	assert weight(out[0].place, 2.5, -0.5, -9.5, 1.0)==1.0&&weight(out[0].place, 9.0, 0.0, -9.0, 1.0)==0.0
+}
+
+test "a grid moves" {
+	let a = GridPlace { grid: 1, volume: 1, x: 0.0, y: 0.0, z: 0.0, spacing: 0.5, nx: 3, ny: 2, nz: 2, cascade: 0 }
+	var b = a
+	assert point(a, 7).x==0.5&&point(a, 7).z==0.5
+	b.x = 0.5
+	let before = array(12, 0)
+	let m = shift(a, b, before)
+	assert m.good&&m.x==1&&m.kept==8&&m.fresh==4&&before[0]==1&&before[2]==NEW&&before[3]==4
+	b.x = 0.6
+	assert !shift(a, b, before).good
+	b.x = -40.0
+	assert shift(a, b, before).fresh==12
+	let probes = array(12, no_probe())
+	assert put_off(probes, 3, 0.5, 0.1, 0.0, 0.0)==2&&put_off(probes, 3, 0.5, 0.1, 0.0, 0.0)==1&&put_off(probes, 3, 0.5, 0.3, 0.0, 0.0)==0
+	assert fresh(probes)==12
+	assert changed([0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], array(16, 0)).first==1
+}
+
+test "rays are shared" {
+	var b = budget(10, 100)
+	b = measured(b, 20.0, 10.0, false)
+	assert b.now==75&&measured(b, 1.0, 1.0, true).now==37
+	let a = GridAsk { volume: 1, cascade: 1, probes: 100, rays: 2, most: 50, fresh: 0, unused: 0 }
+	var c = a
+	c.volume = 2
+	c.cascade = 0
+	let out = [0, 0]
+	assert share([a, c], 60, 3, out)&&out[0]==1&&out[1]==29
+	assert !share([a, a], 60, 3, out)
+	let t = turn(7, 10, 4, 100, 50)
+	assert t.first==7&&t.probes==3&&t.next==0
+}

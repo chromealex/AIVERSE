@@ -1,0 +1,170 @@
+// Web requests through the HttpURLConnection of Java, for Android. Each runs on a thread of its own from start to end.
+// GPU-TWIN: exempt - calls of the operating system.
+use jni
+use native
+
+// Where a request failed, 0 for nowhere; with LATE when the server took too long
+const NO_JAVA = 1
+const ADDRESS = 2
+const OPENING = 3
+const WAY = 4 // that no other address may answer
+const METHOD = 5
+const CONNECTING = 6
+const SENDING = 7
+const ANSWER = 8
+const STREAM = 9
+const READING = 10
+const REFUSED = 11 // the host wanted no more
+const LATE = 256
+
+const BLOCK = 65536
+const MOST_HEADERS = 200
+
+const STRING = "Ljava/lang/String;"
+
+struct Wish {
+	address: str
+	method: str
+	headers: [str] // name, value, name, ...
+	body: ptr
+	size: int
+	connect: int // milliseconds that it may take
+	read: int
+	follow: bool // to another address
+	alone: bool // the connection ends with the request; else the next one may use it
+}
+
+struct Host {
+	began: fn(int) -> bool // the status; whether the rest is wanted
+	header: fn(str, str)
+	took: fn(ptr, int) -> bool // a part of the body; whether more is wanted
+}
+
+let _STEPS = [
+	"", "cannot attach to the JavaVM", "URL failed", "openConnection failed", "redirect policy failed", "setRequestMethod failed", "connect failed",
+	"send failed", "HTTP request failed", "getInputStream failed", "read failed", ""
+]
+
+// The same with a reason. A request that is alone wants the answer whole: one that breaks off counts as too long, one without a stream is empty.
+fn told(vm: long, w: Wish, host: Host, why: fn(str)) -> int {
+	let out = request(vm, w, host)
+	let step = out&LATE-1
+	if w.alone&&step==STREAM { return 0 }
+	if w.alone&&step==READING { return REFUSED }
+	if step!=0 { why(_STEPS[step]) }
+	return out
+}
+
+fn _failed(e: long, step: int) -> int {
+	let how = jni.threw(e, "java/net/SocketTimeoutException")
+	return how==0 ? 0 : how==2 ? step|LATE : step
+}
+
+fn request(vm: long, w: Wish, host: Host) -> int {
+	let e = jni.env(vm)
+	if e==0 { return NO_JAVA }
+	jni.begin(e)
+	let out = _request(e, w, host)
+	jni.clear(e)
+	jni.end(e)
+	jni.leave(vm)
+	return out
+}
+
+fn _request(e: long, w: Wish, host: Host) -> int {
+	let of_url = jni.class(e, "java/net/URL")
+	let url = jni.make(e, of_url, "(Ljava/lang/String;)V", [jni.wide(e, w.address)])
+	var bad = _failed(e, ADDRESS)
+	if bad!=0 { return bad }
+	let c = jni.ask(e, url, of_url, "openConnection", "()Ljava/net/URLConnection;", [])
+	bad = _failed(e, OPENING)
+	if bad!=0 { return bad }
+	let of = jni.class(e, "java/net/HttpURLConnection")
+	if !w.follow {
+		jni.run(e, c, jni.method(e, of, "setInstanceFollowRedirects", "(Z)V"), [0])
+		bad = _failed(e, WAY)
+		if bad!=0 { return bad }
+	}
+	jni.run(e, c, jni.method(e, of, "setConnectTimeout", "(I)V"), [w.connect])
+	jni.run(e, c, jni.method(e, of, "setReadTimeout", "(I)V"), [w.read])
+	jni.run(e, c, jni.method(e, of, "setRequestMethod", "(Ljava/lang/String;)V"), [jni.wide(e, w.method)])
+	bad = _failed(e, METHOD)
+	if bad!=0 { return bad }
+	let set = jni.method(e, of, "setRequestProperty", "(Ljava/lang/String;Ljava/lang/String;)V")
+	for i in 0..len(w.headers)/2 {
+		let name = jni.wide(e, w.headers[2*i])
+		let value = jni.wide(e, w.headers[2*i+1])
+		jni.run(e, c, set, [name, value])
+		bad = _failed(e, ANSWER)
+		if bad!=0 { return bad }
+		jni.drop(e, value)
+		jni.drop(e, name)
+	}
+	if w.size>0 {
+		bad = _send(e, c, of, w)
+		if bad!=0 { return bad }
+	}
+	let status = jni.number(e, c, jni.method(e, of, "getResponseCode", "()I"), [])
+	bad = _failed(e, ANSWER)
+	if bad!=0 { return bad }
+	if host.began(status) {
+		_headers(e, c, of, host)
+		bad = _body(e, c, of, status, host)
+	}
+	if w.alone { jni.run(e, c, jni.method(e, of, "disconnect", "()V"), []) }
+	return bad
+}
+
+fn _send(e, c, of: long, w: Wish) -> int {
+	jni.run(e, c, jni.method(e, of, "setDoOutput", "(Z)V"), [1])
+	let out = jni.ask(e, c, of, "getOutputStream", "()Ljava/io/OutputStream;", [])
+	let bad = _failed(e, CONNECTING)
+	if bad!=0 { return bad }
+	let of_out = jni.class(e, "java/io/OutputStream")
+	jni.run(e, out, jni.method(e, of_out, "write", "([B)V"), [jni.bytes(e, native.at(w.body), w.size)])
+	if !jni.pending(e) { jni.run(e, out, jni.method(e, of_out, "close", "()V"), []) }
+	return _failed(e, SENDING)
+}
+
+// The first one is the line with the status.
+fn _headers(e, c, of: long, host: Host) {
+	let key = jni.method(e, of, "getHeaderFieldKey", "(I)Ljava/lang/String;")
+	let value = jni.method(e, of, "getHeaderField", "(I)Ljava/lang/String;")
+	for i in 1..MOST_HEADERS {
+		let k = jni.object(e, c, key, [i])
+		if jni.pending(e) { jni.clear(e) }
+		if k==0 { return }
+		let v = jni.object(e, c, value, [i])
+		if jni.pending(e) { jni.clear(e) }
+		host.header(jni.from_wide(e, k, ""), jni.from_wide(e, v, ""))
+		jni.drop(e, v)
+		jni.drop(e, k)
+	}
+}
+
+fn _body(e, c, of: long, status: int, host: Host) -> int {
+	let from = jni.ask(e, c, of, status>=400 ? "getErrorStream" : "getInputStream", "()Ljava/io/InputStream;", [])
+	let bad = _failed(e, STREAM)
+	if bad!=0||from==0 { return bad }
+	let of_from = jni.class(e, "java/io/InputStream")
+	let out = _parts(e, from, jni.method(e, of_from, "read", "([B)I"), host)
+	jni.run(e, from, jni.method(e, of_from, "close", "()V"), [])
+	jni.clear(e)
+	return out
+}
+
+fn _parts(e, from, read: long, host: Host) -> int {
+	let block = jni.bytes(e, 0, BLOCK)
+	let here: [u8] = array(BLOCK, 0)
+	let at = native.at_bytes(here)
+	let arguments = [block]
+	if block==0 { return _failed(e, READING) }
+	while true {
+		let n = jni.number(e, from, read, arguments)
+		if jni.pending(e) { return _failed(e, READING) }
+		if n<0 { return 0 }
+		jni.take_bytes(e, block, at, n)
+		if !host.took(native.pointer(at), n) { return REFUSED }
+	}
+	return 0
+}

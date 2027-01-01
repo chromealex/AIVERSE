@@ -1,0 +1,81 @@
+use game/map_grid as grid
+use game/map_ways as rows
+use game/outside
+use game/vec
+use map_ways as ways
+
+// Match the old full queue through pull and the final world-space waypoint.
+fn _compare(g:grid.MapGrid, start,goal:vec.V3, soft:bool, size,budget:int) {
+	let job = grid.new_map_path_job()
+	job.from=start
+	job.to=goal
+	job.layer=1
+	job.max_nodes=budget
+	job.clear=size
+	job.soft=soft
+	if !grid.open_job(g,job) {
+		let plane=grid._flat_plane(g,g.search)
+		let old=outside.flat_way(rows.new_map_rows(),plane,job.gx,job.gy,job.end_a,grid.index(g,job.gx,job.gy),budget)
+		grid.finish_path(g,g.search,job,ways.cells(old),old.state==ways.FOUND)
+	}
+	let actual:[vec.V3]=[]
+	assert grid.find_path(g,start,goal,1,actual,budget,size,soft)==job.found
+	assert len(actual)==len(job.out)
+	for i in 0..len(actual) { assert actual[i]==job.out[i] }
+}
+
+test "blocked flat exact paths preserve ties penalties budgets and opt-in redirection" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,13,11)
+	let goal=grid.cell_center(g,6,5)
+	grid.block(g,6,5,1,1,1)
+	for i in 0..11 { grid.mark_soft(g,4,i) }
+	for stage in 0..4 {
+		// First eight open neighbours, then only diagonal approaches,
+		// a 5x5 building, and a barrier hiding the geometrically closest cell.
+		if stage==1 {
+			for i in [-1,1] {
+				grid.block(g,6+i,5,1,1,1)
+				grid.block(g,6,5+i,1,1,1)
+			}
+		}
+		if stage==2 { grid.block(g,4,3,5,5,1) }
+		if stage==3 { grid.block(g,2,0,1,11,1) }
+		for soft in [false,true] {
+			for n in [0,1,4,9,500] {
+				for i in [0,1,2,3,4,5,6,7] {
+					let from=grid.cell_center(g,[1,11,6,6,1,11,1,11][i],[5,5,0,10,0,0,10,10][i])
+					_compare(g,from,goal,soft,i%3,n)
+				}
+			}
+		}
+	}
+	g.blocked_goal_nearest=true
+	_compare(g,grid.cell_center(g,11,4),goal,true,2,500)
+	g.blocked_goal_nearest=false
+	for x in [-1,13] { _compare(g,grid.cell_center(g,1,3),grid.cell_center(g,x,4),true,1,500) }
+	grid.block(g,0,0,10,11,1)
+	_compare(g,grid.cell_center(g,4,4),goal,true,0,500)
+}
+
+test "blocked flat stops when an improved partial path is impossible" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,32,24)
+	grid.block(g,14,10,3,3,1)
+	let start=grid.index(g,12,11)
+	let goal=grid.index(g,15,11)
+	let guess=ways.Straight {width:32,x:15,y:11}
+	let land=grid.map_grid_land(g,1,-1)
+	let body=rows.MapBody {size:0,start,goal,room:[],taken:g.soft}
+	let plane=outside._plane(land,body)
+	let old=outside.flat_way(rows.new_map_rows(),plane,15,11,start,goal,40000)
+	let now=outside.flat_search(rows.new_map_rows(),plane,guess,start,goal,40000)
+	ways.finish_blocked(now,plane,guess)
+	assert old.state==ways.FAILED&&old.state==now.state
+	assert now.best==old.best&&now.nearest==old.nearest
+	assert old.left==40000-759&&now.left==40000-2
+	let a=ways.cells(now)
+	let b=ways.cells(old)
+	assert len(a)==len(b)
+	for i in 0..len(a) { assert a[i]==b[i] }
+}

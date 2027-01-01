@@ -1,0 +1,211 @@
+// Watches a playtest once a second (engine/playtest/Playtest.h, docs/playtest.md): objects that cannot get on, players who do
+// nothing or whose commands change nothing. Reads only what it is given and never changes the match.
+use amounts
+use math
+
+// IncidentKind in Playtest.h. The index is part of the native interface.
+fn kind_names() -> [str] = ["crash","script-error","stuck","dead-end","idle","frozen","timeout","nondeterministic"]
+fn failure(kind:int) -> bool = kind==0||kind==1||kind==7
+
+// An object that wants to move: where it stood when it last got on, and since which tick.
+value struct PlaytestMover { id: long, x, z: f64, since: long, told: bool }
+
+// Of the settings of a playtest, in ticks and units of the world.
+value struct PlaytestLimits { ticks: long, distance, arrived: f64 }
+
+// Objects stuck in one cell of the world, `x`, `z` is their middle; `first`: place of the first one in the list.
+value struct PlaytestStuck { cell_x, cell_z: long, first, count: int, x, z: f64 }
+
+// A player: ticks of the last change and of the last command, how many objects, what was told already.
+value struct PlaytestWatch { progress, command: long, objects: int, dead_end, idle: bool, found: int }
+
+const DEAD_END = 1
+const IDLE = 2
+
+// `ids` and `rows` (x, z and the goal x, z of each) are what wants to move now. Gives what to remember of them, and in `stuck` 1 for
+// each of the rows that is found to be stuck now.
+fn follow(old: [PlaytestMover], ids: [long], rows: [f64], tick: long, limits: PlaytestLimits, stuck: [u8]) -> [PlaytestMover] {
+	return _is_rising(ids)&&_is_sorted(old) ? _follow_sorted(old, ids, rows, tick, limits, stuck) : _follow_any(old, ids, rows, tick, limits, stuck)
+}
+
+fn _is_rising(ids: [long]) -> bool {
+	for i in 1..len(ids) { if ids[i-1]>=ids[i] { return false } }
+	return true
+}
+
+fn _is_sorted(all: [PlaytestMover]) -> bool {
+	for i in 1..len(all) { if all[i-1].id>=all[i].id { return false } }
+	return true
+}
+
+fn _follow_sorted(old: [PlaytestMover], ids: [long], rows: [f64], tick: long, limits: PlaytestLimits, stuck: [u8]) -> [PlaytestMover] {
+	let out: [PlaytestMover] = []
+	var k = 0
+	for i in 0..len(ids) {
+		while k<len(old)&&old[k].id<ids[i] { k++ }
+		push(out, k<len(old)&&old[k].id==ids[i] ? _next(old[k], rows, i, tick, limits, stuck) : _new(ids[i], rows, i, tick))
+	}
+	return out
+}
+
+fn _follow_any(old: [PlaytestMover], ids: [long], rows: [f64], tick: long, limits: PlaytestLimits, stuck: [u8]) -> [PlaytestMover] {
+	let known: {long: PlaytestMover} = {}
+	for m in old { known[m.id] = m }
+	let at: {long: int} = {}
+	let out: [PlaytestMover] = []
+	for i in 0..len(ids) {
+		let id = ids[i]
+		if has(at, id) { // twice in the list
+			out[at[id]] = _next(out[at[id]], rows, i, tick, limits, stuck)
+			continue
+		}
+		at[id] = len(out)
+		push(out, has(known, id) ? _next(known[id], rows, i, tick, limits, stuck) : _new(id, rows, i, tick))
+	}
+	return out
+}
+
+fn _new(id: long, rows: [f64], i: int, tick: long) -> PlaytestMover {
+	return PlaytestMover { id: id, x: rows[4*i], z: rows[4*i+1], since: tick, told: false }
+}
+
+fn _next(m: PlaytestMover, rows: [f64], i: int, tick: long, limits: PlaytestLimits, stuck: [u8]) -> PlaytestMover {
+	let x = rows[4*i]
+	let z = rows[4*i+1]
+	if math.hypot(x-m.x, z-m.z)>limits.distance { return _new(m.id, rows, i, tick) }
+	var out = m
+	if math.hypot(x-rows[4*i+2], z-rows[4*i+3])<=limits.arrived { // waits where it wanted to be
+		out.since = tick
+	} else if !m.told&&tick-m.since>=limits.ticks {
+		out.told = true
+		stuck[i] = 1
+	}
+	return out
+}
+
+// The stuck ones at `spots` (x, z of each) by cells of `size` units, in the order of the cells.
+fn groups(spots: [f64], size: f64) -> [PlaytestStuck] {
+	let out: [PlaytestStuck] = []
+	for i in 0..len(spots)/2 {
+		let x = long(floor(spots[2*i]/size))
+		let z = long(floor(spots[2*i+1]/size))
+		var at = 0
+		while at<len(out)&&(out[at].cell_x!=x||out[at].cell_z!=z) { at++ }
+		if at==len(out) { push(out, PlaytestStuck { cell_x: x, cell_z: z, first: i, count: 0, x: 0.0, z: 0.0 }) }
+		out[at].count++
+		out[at].x += spots[2*i]
+		out[at].z += spots[2*i+1]
+	}
+	for i in 0..len(out) {
+		out[i].x /= f64(out[i].count)
+		out[i].z /= f64(out[i].count)
+	}
+	sort_by(out, (a, b) => a.cell_x<b.cell_x||a.cell_x==b.cell_x&&a.cell_z<b.cell_z)
+	return out
+}
+
+// Keep only cells whose incident the host actually accepted. The key is
+// the original grid cell, never inferred from its floating point centroid.
+value struct PlaytestCell { x, z, incident: long }
+value struct PlaytestEpisode {
+	cell_x, cell_z, incident, entity: long
+	x, z, goal_x, goal_z: f64
+	first, count: int
+}
+
+// Map the first hit in a sorted group back through the compact hit list.
+// Returning an existing incident preserves its owner, centroid, goal and frame.
+fn episodes(ids:[long], rows:[f64], stuck:[u8], size:f64, cells:[PlaytestCell]) -> [PlaytestEpisode] {
+	let hits:[int] = []
+	let spots:[f64] = []
+	for i in 0..len(ids) {
+		if stuck[i]==0 { continue }
+		push(hits,i)
+		push(spots,rows[4*i])
+		push(spots,rows[4*i+1])
+	}
+	let out:[PlaytestEpisode] = []
+	if len(hits)==0 { return out }
+	for g in groups(spots,max(1.0,size)) {
+		var incident:long = -1
+		for c in cells {
+			if c.x==g.cell_x&&c.z==g.cell_z {
+				incident = c.incident
+				break
+			}
+		}
+		let first = hits[g.first]
+		push(out,PlaytestEpisode {cell_x:g.cell_x,cell_z:g.cell_z,incident,entity:ids[first],
+			x:g.x,z:g.z,goal_x:rows[4*first+2],goal_z:rows[4*first+3],first:g.first,count:g.count})
+	}
+	return out
+}
+
+value struct PlaytestFreeze { quiet:f64, reported,tell:bool }
+
+// Keep the old latch when the match has ended. The hosts sample after
+// processing commands and movement, before adding any timeout finding.
+fn freeze(tick,active,rate:long, seconds:f64, reported,ended:bool) -> PlaytestFreeze {
+	let quiet = f64((tick-active)&4294967295)/f64(rate)
+	let now = ended ? reported : !(quiet<seconds)
+	return PlaytestFreeze {quiet,reported:now,tell:now&&!reported}
+}
+
+// A player who is in the match and has `objects` now; `found` says what is told of them for the first time.
+fn look(before: PlaytestWatch, objects: int, tick: long, rate, dead_end_seconds, idle_seconds: f64, plays: bool) -> PlaytestWatch {
+	var w = before
+	w.found = 0
+	if objects!=w.objects {
+		w.objects = objects
+		w.progress = tick
+	}
+	if !plays { return w }
+	if w.progress==tick { w.dead_end = false }
+	if w.command==tick { w.idle = false }
+	if !w.dead_end&&f64(tick-w.progress)/rate>=dead_end_seconds&&w.command>w.progress {
+		w.dead_end = true
+		w.found |= DEAD_END
+	}
+	if !w.idle&&f64(tick-w.command)/rate>=idle_seconds {
+		w.idle = true
+		w.found |= IDLE
+	}
+	return w
+}
+
+// ---- what is written about them
+
+fn _place(x, z: f64) -> str = "("+amounts.decimal(x, 1)+", "+amounts.decimal(z, 1)+")"
+
+fn stuck_text(count, times: long, x, z, seconds, goal_x, goal_z: f64) -> str {
+	let there = _place(x, z)
+	let goal = ", trying to reach "+_place(goal_x, goal_z)
+	let long_for = amounts.decimal(seconds, 0)
+	if times>1 { return $"{count} objects got stuck near {there} {times} times (each over {long_for} s){goal}" }
+	return $"{count} object{count==1 ? "" : "s"} stuck near {there} for {long_for} s{goal}"
+}
+
+fn dead_end_text(name: str, seconds: f64, objects: int) -> str {
+	return $"{name} keeps issuing commands but nothing of theirs changed for {amounts.decimal(seconds, 0)} s (no own event, object count {objects})"
+}
+
+fn idle_text(name: str, seconds: f64) -> str = $"{name} issued no command for {amounts.decimal(seconds, 0)} s while alive"
+
+fn frozen_text(seconds: f64) -> str = $"nothing moved and no event happened for {amounts.decimal(seconds, 0)} s"
+
+fn timeout_text(seconds: f64) -> str = $"no winner after {amounts.decimal(seconds, 0)} game seconds (stalemate or unreachable objective)"
+
+test "a mover that stands is stuck once" {
+	let limits = PlaytestLimits { ticks: 40, distance: 1.0, arrived: 2.0 }
+	let stuck: [u8] = [0, 0]
+	let rows = [5.0, 5.0, 30.0, 30.0, 1.0, 1.0, 2.0, 2.0]
+	var known = follow([], [7, 9], rows, 20, limits, stuck)
+	known = follow(known, [7, 9], rows, 60, limits, stuck)
+	assert stuck[0]==1&&stuck[1]==0&&known[0].told&&known[1].since==60
+	stuck[0] = 0
+	known = follow(known, [9, 7, 7], [1.0, 1.0, 2.0, 2.0, 5.0, 5.0, 30.0, 30.0, 9.0, 5.0, 30.0, 30.0], 120, limits, [0, 0, 0])
+	assert len(known)==2&&!known[1].told&&known[1].since==120
+	let g = groups([17.0, 1.0, 1.0, 1.0, 19.0, 3.0], 8.0)
+	assert len(g)==2&&g[0].first==1&&g[1].count==2&&g[1].x==18.0
+	assert stuck_text(1, 1, 5.0, 5.0, 30.0, 30.0, 30.0)=="1 object stuck near (5.0, 5.0) for 30 s, trying to reach (30.0, 30.0)"
+}

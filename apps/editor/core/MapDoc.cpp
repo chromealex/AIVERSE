@@ -1,5 +1,7 @@
 #include "apps/editor/core/DocumentLightIdentity.h"
 #include "MapDoc.h"
+#include "MapRowsJson.h"
+#include "apps/editor/fledge/MapCheck.h"
 #include "PreviewMapReadScope.h"
 #include "ProjectFileEdits.h"
 #include "engine/pack/Sha256.h"
@@ -15,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <set>
+#include <string_view>
+#include <unordered_map>
 #include "engine/sim/Simulation.h"
 #include "engine/game/GameCore.h"
 #include <filesystem>
@@ -215,6 +219,45 @@ void MapDoc::replaceData(MapData&& d) {
     touched();
 }
 
+Json playersJson(const std::vector<DocPlayer>& list) {
+    Json players = Json::array();
+    for (auto& p : list) {
+        Json pj = Json::object();
+        pj.set("name", Json::string(p.name));
+        pj.set("team", Json::number(int64_t(p.team)));
+        if (!p.faction.empty()) pj.set("faction", Json::string(p.faction));
+        if (p.hasStart && p.startAt.isObject()) pj.set("start", p.startAt);
+        else if (p.hasStart) { Json s = Json::array(); s.push(Json::number(double(p.startX), 2)); s.push(Json::number(double(p.startZ), 2)); pj.set("start", s); }
+        if (p.waves) pj.set("waves", Json::fromBool(true));
+        if (!p.resources.empty()) {
+            Json r = Json::object();
+            for (auto& [k, v] : p.resources) r.set(k, Json::number(double(v), 2));
+            pj.set("resources", r);
+        }
+        for (auto& [k, v] : p.extra.members()) pj.set(k, v);
+        players.push(pj);
+    }
+    return players;
+}
+
+std::vector<DocPlayer> playersFrom(const Json& list) {
+    std::vector<DocPlayer> players;
+    for (auto& p : list.items()) {
+        DocPlayer dp;
+        dp.name = p.getStr("name", "Player");
+        dp.team = int(p.getInt("team", int64_t(players.size() + 1)));
+        dp.faction = p.getStr("faction");
+        if (p["start"].isObject()) { dp.hasStart = true; dp.startAt = p["start"]; dp.startX = jf(p["start"]["x"]); dp.startZ = jf(p["start"]["y"]); }
+        else if (p.has("start")) { dp.hasStart = true; dp.startX = jf(p["start"][0]); dp.startZ = jf(p["start"][p["start"].size() >= 3 ? 2 : 1]); }
+        dp.waves = p.getBool("waves", false);
+        for (auto& [r, v] : p["resources"].members()) dp.resources.push_back({r, jf(v)});
+        for (auto& [k, v] : p.members())
+            if (k != "name" && k != "team" && k != "faction" && k != "start" && k != "waves" && k != "resources") dp.extra.set(k, v);
+        players.push_back(dp);
+    }
+    return players;
+}
+
 bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
     try {
         MapData d;
@@ -227,20 +270,12 @@ bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
         d.cells.assign(n, '.'); d.levels.assign(n, 0); d.heights.assign(n, 0);
         d.fieldRes.assign(n, -1); d.fieldAmt.assign(n, 0); d.regions.assign(n, '.');
         const Json& t = j["terrain"];
-        for (size_t y = 0; y < t["rows"].size() && int(y) < d.h; ++y) {
-            std::string r = t["rows"][y].str();
-            for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) d.cells[d.idx(int(x), int(y))] = r[x];
-        }
+        fledge::readRows(rowsOf(t["rows"]), {d.w, d.h, d.cells}, fledge::CellKind::Cells);
         for (auto& r : t["rects"].items()) { // legacy rectangles are baked into the rows
-            std::string ty = r.getStr("type", ".");
-            char c = ty == "water" ? '~' : ty == "blocked" ? '#' : ty == "nobuild" ? ',' : ty == "rock" ? 'R' : ty == "ramp" ? '/' : ty.size() == 1 ? ty[0] : '.';
-            int x0 = int(r["rect"][0].integer()), y0 = int(r["rect"][1].integer()), rw = int(r["rect"][2].integer()), rh = int(r["rect"][3].integer());
-            for (int y = y0; y < y0 + rh; ++y) for (int x = x0; x < x0 + rw; ++x) if (d.inside(x, y)) d.cells[d.idx(x, y)] = c;
+            const Json& at = r["rect"];
+            fledge::oldRect({d.w, d.h, d.cells}, r.getStr("type", "."), int(at[0].integer()), int(at[1].integer()), int(at[2].integer()), int(at[3].integer()));
         }
-        for (size_t y = 0; y < t["levels"].size() && int(y) < d.h; ++y) {
-            std::string r = t["levels"][y].str();
-            for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) if (r[x] >= '0' && r[x] <= '9') d.levels[d.idx(int(x), int(y))] = int8_t(r[x] - '0');
-        }
+        fledge::readRows(rowsOf(t["levels"]), {d.w, d.h, d.levels}, fledge::CellKind::Levels);
         for (size_t i = 0; i < t["heights"].size() && i < n; ++i) d.heights[i] = int16_t(t["heights"][i].integer());
         if (t["corners"].size() > 0) {
             d.corners.assign(size_t((d.w + 1) * (d.h + 1)), 0);
@@ -257,44 +292,15 @@ bool MapDoc::parseJson(const Json& j, MapData& out, std::string* err) {
             auto it = std::find(d.fieldResources.begin(), d.fieldResources.end(), res);
             int ri = int(it - d.fieldResources.begin());
             if (it == d.fieldResources.end()) d.fieldResources.push_back(res);
-            if (f.has("rows")) {
-                for (size_t y = 0; y < f["rows"].size() && int(y) < d.h; ++y) {
-                    std::string r = f["rows"][y].str();
-                    for (size_t x = 0; x < r.size() && int(x) < d.w; ++x)
-                        if (r[x] >= '1' && r[x] <= '9') { d.fieldRes[d.idx(int(x), int(y))] = int8_t(ri); d.fieldAmt[d.idx(int(x), int(y))] = uint8_t(r[x] - '0'); }
-                }
-            } else {
-                int cx = int(jf(f["center"][0])), cy = int(jf(f["center"][f["center"].size() >= 3 ? 2 : 1])), rad = int(f.getInt("radius", 3));
-                for (int y = cy - rad; y <= cy + rad; ++y)
-                    for (int x = cx - rad; x <= cx + rad; ++x) {
-                        int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
-                        if (!d.inside(x, y) || d2 > rad * rad) continue;
-                        d.fieldRes[d.idx(x, y)] = int8_t(ri);
-                        d.fieldAmt[d.idx(x, y)] = uint8_t(std::clamp(9 - d2 * 6 / std::max(1, rad * rad), 3, 9));
-                    }
-            }
+            if (f.has("rows")) fledge::readFieldRows(rowsOf(f["rows"]), d.w, d.h, d.fieldRes, d.fieldAmt, ri);
+            else fledge::roundField(d.w, d.h, d.fieldRes, d.fieldAmt, ri, int(jf(f["center"][0])),
+                                    int(jf(f["center"][f["center"].size() >= 3 ? 2 : 1])), int(f.getInt("radius", 3)));
         }
         if (const Json& rg = j["regions"]; rg.isObject()) {
-            for (size_t y = 0; y < rg["rows"].size() && int(y) < d.h; ++y) {
-                std::string r = rg["rows"][y].str();
-                for (size_t x = 0; x < r.size() && int(x) < d.w; ++x) d.regions[d.idx(int(x), int(y))] = r[x] == ' ' ? '.' : r[x];
-            }
+            fledge::readRows(rowsOf(rg["rows"]), {d.w, d.h, d.regions}, fledge::CellKind::Regions);
             for (auto& [k, v] : rg["names"].members()) if (!k.empty()) d.regionNames[k[0]] = v.str();
         }
-        d.players.clear();
-        for (auto& p : j["players"].items()) {
-            DocPlayer dp;
-            dp.name = p.getStr("name", "Player");
-            dp.team = int(p.getInt("team", int64_t(d.players.size() + 1)));
-            dp.faction = p.getStr("faction");
-            if (p["start"].isObject()) { dp.hasStart = true; dp.startAt = p["start"]; dp.startX = jf(p["start"]["x"]); dp.startZ = jf(p["start"]["y"]); }
-            else if (p.has("start")) { dp.hasStart = true; dp.startX = jf(p["start"][0]); dp.startZ = jf(p["start"][p["start"].size() >= 3 ? 2 : 1]); }
-            dp.waves = p.getBool("waves", false);
-            for (auto& [r, v] : p["resources"].members()) dp.resources.push_back({r, jf(v)});
-            for (auto& [k, v] : p.members())
-                if (k != "name" && k != "team" && k != "faction" && k != "start" && k != "waves" && k != "resources") dp.extra.set(k, v);
-            d.players.push_back(dp);
-        }
+        d.players = playersFrom(j["players"]);
         for (auto& e : j["entities"].items()) {
             DocEntity de;
             de.id = e.getStr("id");
@@ -340,38 +346,11 @@ Json MapDoc::toJson(bool withGrids) const {
     size.push(Json::number(int64_t(d.w))); size.push(Json::number(int64_t(d.h)));
     if (!d.planet()) j.set("size", size);
     if (d.roadsOnly) j.set("roadsOnly", Json::fromBool(true));
-    Json players = Json::array();
-    for (auto& p : d.players) {
-        Json pj = Json::object();
-        pj.set("name", Json::string(p.name));
-        pj.set("team", Json::number(int64_t(p.team)));
-        if (!p.faction.empty()) pj.set("faction", Json::string(p.faction));
-        if (p.hasStart && p.startAt.isObject()) pj.set("start", p.startAt);
-        else if (p.hasStart) { Json s = Json::array(); s.push(Json::number(double(p.startX), 2)); s.push(Json::number(double(p.startZ), 2)); pj.set("start", s); }
-        if (p.waves) pj.set("waves", Json::fromBool(true));
-        if (!p.resources.empty()) {
-            Json r = Json::object();
-            for (auto& [k, v] : p.resources) r.set(k, Json::number(double(v), 2));
-            pj.set("resources", r);
-        }
-        for (auto& [k, v] : p.extra.members()) pj.set(k, v);
-        players.push(pj);
-    }
-    j.set("players", players);
+    j.set("players", playersJson(d.players));
     Json terrain = Json::object();
-    Json rows = Json::array();
-    bool flat = std::all_of(d.cells.begin(), d.cells.end(), [](char c) { return c == '.'; });
-    if (withGrids && !flat) for (int y = 0; y < d.h; ++y) rows.push(Json::string(std::string(d.cells.begin() + y * d.w, d.cells.begin() + (y + 1) * d.w)));
-    if (withGrids) terrain.set("rows", rows);
-    if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; })) {
-        Json lv = Json::array();
-        for (int y = 0; y < d.h; ++y) {
-            std::string r(size_t(d.w), '0');
-            for (int x = 0; x < d.w; ++x) r[size_t(x)] = char('0' + std::clamp<int>(d.levels[d.idx(x, y)], 0, 9));
-            lv.push(Json::string(r));
-        }
-        terrain.set("levels", lv);
-    }
+    if (withGrids) terrain.set("rows", fledge::layerMatters(d.cells, '.') ? rowsJson({d.cells.data(), d.cells.size()}, d.w) : Json::array());
+    if (withGrids && std::any_of(d.levels.begin(), d.levels.end(), [](int8_t v) { return v != 0; }))
+        terrain.set("levels", rowsJson(fledge::levelRows(d.levels), d.w));
     if (withGrids && std::any_of(d.heights.begin(), d.heights.end(), [](int16_t v) { return v != 0; })) {
         Json hs = Json::array();
         for (auto v : d.heights) hs.push(Json::number(int64_t(v)));
@@ -405,25 +384,17 @@ Json MapDoc::toJson(bool withGrids) const {
     else j.set("terrain", terrain);
     Json fields = Json::array();
     for (size_t ri = 0; ri < d.fieldResources.size(); ++ri) {
-        bool any = false;
-        Json fr = Json::array();
-        for (int y = 0; y < d.h; ++y) {
-            std::string r(size_t(d.w), '0');
-            for (int x = 0; x < d.w; ++x)
-                if (d.fieldRes[d.idx(x, y)] == int8_t(ri) && d.fieldAmt[d.idx(x, y)] > 0) { r[size_t(x)] = char('0' + d.fieldAmt[d.idx(x, y)]); any = true; }
-            fr.push(Json::string(r));
-        }
-        if (!any) continue;
+        const std::string rows = fledge::fieldRows(d.fieldRes, d.fieldAmt, int(ri));
+        if (rows.empty()) continue;
         Json f = Json::object();
         f.set("resource", Json::string(d.fieldResources[ri]));
-        f.set("rows", fr);
+        f.set("rows", rowsJson(rows, d.w));
         fields.push(f);
     }
     if (withGrids && fields.size() && !d.planet()) j.set("fields", fields);
-    if (!d.regionNames.empty() || std::any_of(d.regions.begin(), d.regions.end(), [](char c) { return c != '.'; })) {
-        Json rg = Json::object(), rr = Json::array();
-        for (int y = 0; y < d.h; ++y) rr.push(Json::string(std::string(d.regions.begin() + y * d.w, d.regions.begin() + (y + 1) * d.w)));
-        if (withGrids) rg.set("rows", rr);
+    if (!d.regionNames.empty() || fledge::layerMatters(d.regions, '.')) {
+        Json rg = Json::object();
+        if (withGrids) rg.set("rows", rowsJson({d.regions.data(), d.regions.size()}, d.w));
         Json names = Json::object();
         for (auto& [c, nm] : d.regionNames) names.set(std::string(1, c), Json::string(nm));
         rg.set("names", names);
@@ -740,21 +711,11 @@ void MapDoc::resize(int w, int h) {
     w = std::clamp(w, 8, game::kMaxMapSize); h = std::clamp(h, 8, game::kMaxMapSize);
     beginEdit();
     MapData& d = data;
-    auto remap = [&](auto& v, auto fill) {
-        std::remove_reference_t<decltype(v)> out(size_t(w * h), fill);
-        for (int y = 0; y < std::min(h, d.h); ++y)
-            for (int x = 0; x < std::min(w, d.w); ++x) out[size_t(y * w + x)] = v[size_t(y * d.w + x)];
-        v.swap(out);
-    };
-    remap(d.cells, '.'); remap(d.levels, int8_t(0)); remap(d.heights, int16_t(0));
-    remap(d.fieldRes, int8_t(-1)); remap(d.fieldAmt, uint8_t(0)); remap(d.regions, '.');
-    if (!d.corners.empty()) {
-        std::vector<int16_t> out(size_t((w + 1) * (h + 1)), 0);
-        // keep the overlap; new rows / columns continue the old edge height (no cliff at the seam)
-        for (int y = 0; y <= h; ++y)
-            for (int x = 0; x <= w; ++x) out[size_t(y * (w + 1) + x)] = d.corners[size_t(std::min(y, d.h) * (d.w + 1) + std::min(x, d.w))];
-        d.corners.swap(out);
-    }
+    const auto resize = [&]<class Item>(std::vector<Item>& layer, int fill) { fledge::resizeLayer(layer, d.w, d.h, w, h, Item(fill)); };
+    resize(d.cells, '.'); resize(d.levels, 0); resize(d.heights, 0);
+    resize(d.fieldRes, -1); resize(d.fieldAmt, 0); resize(d.regions, '.');
+    // new rows / columns continue the old edge height (no cliff at the seam)
+    if (!d.corners.empty()) fledge::resizeLayer(d.corners, d.w + 1, d.h + 1, w + 1, h + 1, int16_t(0), true);
     d.detail.clear(); d.detailSplat.clear(); d.detailScale = 0;   // resize drops the visual detail (re-synthesised / re-sculpted)
     d.w = w; d.h = h;
 }
@@ -767,65 +728,51 @@ void MapDoc::setCorners(bool on) {
 }
 
 namespace {
-template <class Fn> void brush(const MapData& d, int cx, int cy, int r, Fn&& fn) {
-    for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x)
-            if (d.inside(x, y) && (x - cx) * (x - cx) + (y - cy) * (y - cy) <= r * r + r) fn(d.idx(x, y));
+template <class Item> void disc(const MapData& d, std::vector<Item>& layer, int cx, int cy, int r, int item) {
+    fledge::paintDisc({d.w, d.h, layer}, cx, cy, r, item);
 }
-template <class Fn> void rect(const MapData& d, int x0, int y0, int x1, int y1, Fn&& fn) {
-    if (x0 > x1) std::swap(x0, x1);
-    if (y0 > y1) std::swap(y0, y1);
-    for (int y = std::max(0, y0); y <= std::min(d.h - 1, y1); ++y)
-        for (int x = std::max(0, x0); x <= std::min(d.w - 1, x1); ++x) fn(d.idx(x, y));
+template <class Item> void rect(const MapData& d, std::vector<Item>& layer, int x0, int y0, int x1, int y1, int item) {
+    fledge::paintRect({d.w, d.h, layer}, x0, y0, x1, y1, item);
 }
 } // namespace
 
-void MapDoc::paint(int cx, int cy, int r, char c) { brush(data, cx, cy, r, [&](size_t i) { data.cells[i] = c; }); touched(); }
-void MapDoc::paintRect(int x0, int y0, int x1, int y1, char c) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.cells[i] = c; }); touched(); }
-void MapDoc::setLevel(int cx, int cy, int r, int lv) { brush(data, cx, cy, r, [&](size_t i) { data.levels[i] = int8_t(std::clamp(lv, 0, 9)); }); touched(); }
-void MapDoc::setLevelRect(int x0, int y0, int x1, int y1, int lv) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.levels[i] = int8_t(std::clamp(lv, 0, 9)); }); touched(); }
-void MapDoc::paintRegion(int cx, int cy, int r, char c) { brush(data, cx, cy, r, [&](size_t i) { data.regions[i] = c; }); touched(); }
-void MapDoc::paintRegionRect(int x0, int y0, int x1, int y1, char c) { rect(data, x0, y0, x1, y1, [&](size_t i) { data.regions[i] = c; }); touched(); }
+void MapDoc::paint(int cx, int cy, int r, char c) { disc(data, data.cells, cx, cy, r, c); touched(); }
+void MapDoc::paintRect(int x0, int y0, int x1, int y1, char c) { rect(data, data.cells, x0, y0, x1, y1, c); touched(); }
+void MapDoc::setLevel(int cx, int cy, int r, int lv) { disc(data, data.levels, cx, cy, r, std::clamp(lv, 0, 9)); touched(); }
+void MapDoc::setLevelRect(int x0, int y0, int x1, int y1, int lv) { rect(data, data.levels, x0, y0, x1, y1, std::clamp(lv, 0, 9)); touched(); }
+void MapDoc::paintRegion(int cx, int cy, int r, char c) { disc(data, data.regions, cx, cy, r, c); touched(); }
+void MapDoc::paintRegionRect(int x0, int y0, int x1, int y1, char c) { rect(data, data.regions, x0, y0, x1, y1, c); touched(); }
+
+namespace {
+int fieldPlace(MapData& d, const std::string& res) {
+    const auto it = std::find(d.fieldResources.begin(), d.fieldResources.end(), res);
+    const int at = int(it - d.fieldResources.begin());
+    if (it == d.fieldResources.end()) d.fieldResources.push_back(res);
+    return at;
+}
+} // namespace
+
+void MapDoc::paintFieldRect(int x0, int y0, int x1, int y1, const std::string& res, int amount) {
+    rect(data, data.fieldRes, x0, y0, x1, y1, amount > 0 ? fieldPlace(data, res) : -1);
+    rect(data, data.fieldAmt, x0, y0, x1, y1, amount > 0 ? std::min(amount, 9) : 0);
+    touched();
+}
 
 void MapDoc::paintField(int cx, int cy, int r, const std::string& res, int amount) {
-    int ri = -1;
-    if (amount > 0) {
-        auto it = std::find(data.fieldResources.begin(), data.fieldResources.end(), res);
-        ri = int(it - data.fieldResources.begin());
-        if (it == data.fieldResources.end()) data.fieldResources.push_back(res);
-    }
-    brush(data, cx, cy, r, [&](size_t i) {
-        if (amount <= 0) { data.fieldRes[i] = -1; data.fieldAmt[i] = 0; return; }
-        data.fieldRes[i] = int8_t(ri);
-        data.fieldAmt[i] = uint8_t(std::clamp(amount, 1, 9));
-    });
+    const int ri = amount > 0 ? fieldPlace(data, res) : -1;
+    disc(data, data.fieldRes, cx, cy, r, ri);
+    disc(data, data.fieldAmt, cx, cy, r, amount > 0 ? std::min(amount, 9) : 0);
     touched();
 }
 
 void MapDoc::raise(int cx, int cy, int r, int delta) {
-    for (int y = cy - r; y <= cy + r; ++y)
-        for (int x = cx - r; x <= cx + r; ++x) {
-            if (!data.inside(x, y)) continue;
-            float dd = std::sqrt(float((x - cx) * (x - cx) + (y - cy) * (y - cy)));
-            if (dd > r + 0.5f) continue;
-            float k = 1.0f - dd / float(r + 1);
-            auto& hv = data.heights[data.idx(x, y)];
-            hv = int16_t(std::clamp(int(hv) + int(std::lround(delta * k)), -160, 320));
-        }
+    fledge::raiseCells(data.heights, data.w, data.h, cx, cy, r, delta);
     touched();
 }
 
 void MapDoc::autoRamps() {
     // Every ramp cell must touch both levels; extend lone ramp cells across the cliff edge.
-    std::vector<char> c = data.cells;
-    for (int y = 0; y < data.h; ++y)
-        for (int x = 0; x < data.w; ++x) {
-            if (data.cell(x, y) != '/') continue;
-            for (auto [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}})
-                if (data.inside(x + dx, y + dy) && std::abs(data.level(x + dx, y + dy) - data.level(x, y)) == 1 && data.cell(x + dx, y + dy) == '.')
-                    c[data.idx(x + dx, y + dy)] = '/';
-        }
-    data.cells.swap(c);
+    data.cells = fledge::withLongerRamps(data.cells, data.w, data.h, data.levels);
     touched();
 }
 
@@ -833,21 +780,13 @@ void MapDoc::mirror(bool point) {
     beginEdit();
     auto& d = data;
     const int W = d.w, H = d.h;
-    for (int y = 0; y < H; ++y)
-        for (int x = W / 2; x < W; ++x) {
-            size_t to = d.idx(x, y), from = d.idx(W - 1 - x, point ? H - 1 - y : y);
-            d.cells[to] = d.cells[from]; d.levels[to] = d.levels[from]; d.heights[to] = d.heights[from];
-            d.fieldRes[to] = d.fieldRes[from]; d.fieldAmt[to] = d.fieldAmt[from];
-        }
+    const auto copyHalf = [&](auto& layer) { fledge::mirrorLayer(layer, W, H, W / 2, point); };
+    copyHalf(d.cells); copyHalf(d.levels); copyHalf(d.heights); copyHalf(d.fieldRes); copyHalf(d.fieldAmt);
     if (!d.detail.empty() && d.detailScale > 0) { // visual detail heightmap (+ splat) follows the cells
-        const int k = d.detailScale, SW = W * k + 1, SH = H * k + 1;
-        const bool sp = d.detailSplat.size() == size_t(SW) * size_t(SH) * 4;
-        for (int j = 0; j < SH; ++j)
-            for (int i = (SW + 1) / 2; i < SW; ++i) {
-                const size_t to = size_t(j) * size_t(SW) + size_t(i), from = size_t(point ? SH - 1 - j : j) * size_t(SW) + size_t(SW - 1 - i);
-                d.detail[to] = d.detail[from];
-                if (sp) std::memcpy(&d.detailSplat[to * 4], &d.detailSplat[from * 4], 4);
-            }
+        const int SW = W * d.detailScale + 1, SH = H * d.detailScale + 1;
+        fledge::mirrorLayer(d.detail, SW, SH, (SW + 1) / 2, point);
+        if (d.detailSplat.size() == size_t(SW) * size_t(SH) * 4)
+            fledge::mirrorItems(d.detailSplat.data(), size_t(SW) * size_t(SH), 4, SW, SH, (SW + 1) / 2, point);
     }
     std::vector<DocEntity> left;
     std::vector<int> map(d.entities.size(), -1);
@@ -885,29 +824,40 @@ void MapDoc::mirrorPoint() { mirror(true); }
 std::string MapDoc::ascii(int maxW) const {
     const auto& d = data;
     int step = std::max(1, (d.w + maxW - 1) / maxW);
-    std::vector<std::string> rows;
-    for (int y = 0; y < d.h; y += step) {
-        std::string r;
-        for (int x = 0; x < d.w; x += step) {
-            size_t i = d.idx(x, y);
-            char c = d.cells[i];
-            if (c == '.' && d.levels[i] > 0) c = char('0' + d.levels[i]);
-            if (d.fieldRes[i] >= 0 && d.fieldAmt[i] > 0) c = '$';
-            r += c;
-        }
-        rows.push_back(r);
-    }
-    for (size_t k = 0; k < d.entities.size(); ++k) {
-        const auto& e = d.entities[k];
-        int x = int(e.x) / step, y = int(e.z) / step;
-        if (y >= 0 && y < int(rows.size()) && x >= 0 && x < int(rows[size_t(y)].size()))
-            rows[size_t(y)][size_t(x)] = hostileOwner(e.owner) ? 'x' : e.owner > 0 && e.owner <= 26 ? char('A' + (e.owner - 1)) : e.owner < 0 ? 'x' : 'n';
+    std::vector<int32_t> things;
+    std::string names;
+    for (const auto& e : d.entities) {
+        things.push_back(int(e.x) / step);
+        things.push_back(int(e.z) / step);
+        names += hostileOwner(e.owner) ? 'x' : e.owner > 0 && e.owner <= 26 ? char('A' + (e.owner - 1)) : e.owner < 0 ? 'x' : 'n';
     }
     std::string out = "legend: . ground ~ water # blocked , no-build = shallow / ramp R rock 1-9 cliff level $ resource field; "
                       "A/B/C.. objects of player 1/2/3.., n neutral, x hostile creeps; scale 1:" + std::to_string(step) + "\n";
-    for (auto& r : rows) out += r + "\n";
+    return out + fledge::mapLetters({d.cells, d.levels, d.fieldRes, d.fieldAmt}, d.w, d.h, step, things, names);
+}
+
+namespace {
+fledge::CheckedObjects objectsOf(const MapData& d, const game::Rules& rules) {
+    using Row = fledge::CheckedObjects;
+    Row out;
+    std::unordered_map<std::string_view, int> known;
+    for (const auto& e : d.entities) {
+        const auto [at, fresh] = known.try_emplace(e.type, -1);
+        if (fresh) at->second = rules.findType(e.type);
+        const auto* t = at->second < 0 ? nullptr : &rules.types[size_t(at->second)];
+        out.x.push_back(e.x);
+        out.z.push_back(e.z);
+        out.owner.push_back(e.owner);
+        out.kind.push_back(!t ? int32_t(Row::kUnknown) : (t->structure ? Row::kStructure : t->speed <= Real{} ? Row::kFixed : 0) |
+                                                             (t->layer & game::kLayerNaval ? Row::kNaval : 0) | (t->layer & game::kLayerAir ? Row::kAir : 0));
+        out.wide.push_back(t ? t->footprintW : 0);
+        out.tall.push_back(t ? t->footprintH : 0);
+        out.ids.push_back(e.id);
+        out.types.push_back(e.type);
+    }
     return out;
 }
+} // namespace
 
 std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJson) const {
     std::vector<Issue> out;
@@ -919,36 +869,21 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
     if (real < 1 || (d.players.size() < 2 && !singlePlayerPlayable(d, rulesJson)))
         out.push_back({true, editorText("editor.map.need_players", "Нужно минимум 2 игрока (или одиночная карта: рейд, враждебные существа, "
                                                                    "волны, монстры или скрипты)"), -1, "editor.map.need_players"});
-    std::set<std::string> ids;
-    for (size_t i = 0; i < d.entities.size(); ++i) {
-        const auto& e = d.entities[i];
-        int ti = rules.findType(e.type);
-        std::string nm = e.id.empty() ? e.type : e.id;
-        if (ti < 0) { out.push_back({true, nm + ": неизвестный тип", int(i)}); continue; }
-        if (!e.id.empty() && !ids.insert(e.id).second) out.push_back({true, "Повторяющийся id: " + e.id, int(i)});
-        if ((e.owner < -1 || e.owner > int(d.players.size())) && !hostileOwner(e.owner)) out.push_back({true, nm + ": владелец вне диапазона", int(i)});
-        if (d.planet()) continue;   // positions checked by validateWorld, terrain by the loader below
-        if (e.x < 0 || e.z < 0 || e.x > d.w || e.z > d.h) out.push_back({true, nm + ": за пределами карты", int(i)});
-        const auto& t = rules.types[size_t(ti)];
-        char c = d.cell(int(std::floor(e.x)), int(std::floor(e.z)));
-        bool naval = t.layer & game::kLayerNaval, air = t.layer & game::kLayerAir;
-        // a unit that never moves (scenery, markers: move speed 0) stands wherever it is placed, as the loader allows
-        const bool fixedProp = !t.structure && t.speed <= Real{};
-        if (!air && !fixedProp && !d.roadsOnly && ((naval && c != '~' && c != '=') || (!naval && (c == '~' || c == '#'))))
-            out.push_back({true, nm + ": стоит на непроходимой клетке", int(i)});
+    const auto add = [&](std::vector<fledge::MapFinding>&& found) {
+        for (auto& f : found) out.push_back({f.error, std::move(f.text), f.object});
+    };
+    const fledge::CheckedObjects objects = objectsOf(d, rules);
+    add(fledge::checkMapObjects(objects, {d.cells, d.w, d.h, d.planet(), d.roadsOnly}, int(d.players.size())));
+    fledge::CheckedPlayers players;
+    players.scripted = rulesJson["scripts"].isArray() && rulesJson["scripts"].size() > 0;
+    for (const auto& p : d.players) {
+        using Row = fledge::CheckedPlayers;
+        players.names.push_back(p.name);
+        players.factions.push_back(p.faction);
+        players.flags.push_back((p.waves ? Row::kWaves : 0) | (p.hasStart ? Row::kStart : 0) |
+                                (!p.faction.empty() && rules.findFaction(p.faction) >= 0 ? Row::kFaction : 0));
     }
-    // A player without map objects or a start point is only a warning: scripts or triggers may create the army,
-    // and an empty side is a fine way to try a map out (with "noUnits" victory it simply loses at once).
-    const bool scripted = rulesJson["scripts"].isArray() && rulesJson["scripts"].size() > 0;
-    for (size_t p = 1; p <= d.players.size(); ++p) {
-        if (d.players[p - 1].waves) continue;
-        bool has = d.players[p - 1].hasStart;
-        for (auto& e : d.entities) if (e.owner == int(p)) has = true;
-        if (!has) out.push_back({false, "У игрока " + d.players[p - 1].name + " нет стартовых объектов или стартовой точки" +
-                                            (scripted ? std::string(" (их должны создать скрипты)") : std::string())});
-        if (!d.players[p - 1].faction.empty() && rules.findFaction(d.players[p - 1].faction) < 0)
-            out.push_back({true, "Игрок " + d.players[p - 1].name + ": неизвестная фракция " + d.players[p - 1].faction});
-    }
+    add(fledge::checkMapPlayers(players, objects));
     for (const auto& r : d.fieldResources)
         if (rules.findResource(r) < 0) out.push_back({true, "Поле ресурса: неизвестный ресурс " + r});
     if (d.detailScale > 0 && !d.detail.empty() && !d.planet()) { // visual detail vs the simulated ground (units would float / sink)
@@ -958,18 +893,7 @@ std::vector<Issue> MapDoc::validate(const game::Rules& rules, const Json& rulesJ
                                   " клетках (макс. " + std::to_string(int(dv.maxDev * 100) / 100.0).substr(0, 4) + ", напр. клетка " + std::to_string(dv.x) + "," +
                                   std::to_string(dv.y) + "): юниты будут висеть или проваливаться"});
     }
-    for (size_t i = 0; i < d.entities.size() && !d.planet(); ++i) {
-        int ti = rules.findType(d.entities[i].type);
-        if (ti < 0 || !rules.types[size_t(ti)].structure) continue;
-        for (size_t k = i + 1; k < d.entities.size(); ++k) {
-            int tk = rules.findType(d.entities[k].type);
-            if (tk < 0 || !rules.types[size_t(tk)].structure) continue;
-            const auto& a = rules.types[size_t(ti)];
-            const auto& b = rules.types[size_t(tk)];
-            if (std::fabs(d.entities[i].x - d.entities[k].x) * 2 < a.footprintW + b.footprintW && std::fabs(d.entities[i].z - d.entities[k].z) * 2 < a.footprintH + b.footprintH)
-                out.push_back({false, d.entities[i].type + " и " + d.entities[k].type + " перекрываются", int(i)});
-        }
-    }
+    if (!d.planet()) add(fledge::overlappingBuildings(objects));
     if (d.roadsOnly && d.roads.empty()) out.push_back({true, "Карта «только дороги», но дорог нет"});
     // heightfield terrain (rules terrain.model)
     if (rules.terrain.heightfield() && d.corners.empty() && !d.planet())

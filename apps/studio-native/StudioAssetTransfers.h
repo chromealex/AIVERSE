@@ -2,6 +2,7 @@
 // Only trusted native pickers may supply external filesystem paths.
 // No browser-supplied absolute path is ever accepted for an import.
 #pragma once
+#include "apps/editor/fledge/AssetMoves.h"
 #include "apps/studio-native/StudioAssetCatalog.h"
 #include <filesystem>
 #include <functional>
@@ -55,13 +56,9 @@ private:
     std::vector<StudioTransferEntry> entries_;
 };
 // Prepared relocation operations are project-relative, never browser input.
-struct StudioBatchRelocation {
-    std::string from,to,digest;
-    bool directory=false;
-    // Nested version swaps change the whole tree identity twice, including
-    // the intermediate state where the model is in its recovery slot.
-    std::string parent{},parentBefore{},parentAfter{};
-};
+// Nested version swaps change the whole tree identity twice, including
+// the intermediate state where the model is in its recovery slot.
+using StudioBatchRelocation=fledge::AssetMove;
 struct StudioBatchResourceEdit {
     editor::ProjectFileEdit edit; // original project-relative physical path
     std::string destination;      // final project-relative physical path

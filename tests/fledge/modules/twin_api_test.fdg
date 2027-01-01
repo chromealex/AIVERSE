@@ -1,0 +1,77 @@
+use game/game
+use game/twin_api as api
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/outside
+use game/pairs
+use game/resource_goal as goal
+use game/sides
+use game_data as data
+
+fn _match() -> run.Run! {
+	let m = setup.begin(setup.Wish {
+		rules: "{\"types\":{\"pawn\":{\"move\":{\"speed\":1}}},\"resources\":{\"gold\":{\"kind\":\"stock\",\"start\":17},\"wood\":{\"kind\":\"stock\",\"start\":0,\"capped\":true,\"storage\":5}},\"victory\":{\"mode\":\"survive\",\"seconds\":600}}"
+		map_: "{\"size\":[8,8],\"players\":[{\"team\":3},{\"team\":4}],\"entities\":[{\"type\":\"pawn\",\"owner\":1,\"pos\":[1,1]}]}"
+		seed: 1, rate: 20, ways: -1, host: none, script: none, delay: 2, record: true, role: run.Role.Offline
+	})?
+	return m.run
+}
+
+// examples/native/income/income.twin.lua, including tick zero.
+fn _income(g: game.Game, fields: {str: long}) -> ! {
+	if g.tick%g.tick_rate!=0 { return }
+	let name = api.resource_name(g,fields["resource"])?
+	for slot in api.players(g) {
+		if api.player_alive(g,slot)? { api.give(g,slot,name,fields["amount"])? }
+	}
+}
+
+test "twin API income matches native stock and checksums for uncapped gold" {
+	let a = _match()?
+	let b = _match()?
+	let fields = goal.setup(a.g,"income",data.parse("{\"amount\":2.5}")?)?
+	for g in [a.g,b.g] { pairs.the(outside.simulation_player(g,2)).alive = false }
+	let seats = api.players(b.g)
+	assert len(seats)==2&&seats[0]==1&&seats[1]==2
+	assert api.resource_name(b.g,0)?=="gold"
+	assert api.resource_name(b.g,1)?=="wood"
+	for t in [0,1,19,20] {
+		a.g.tick = t
+		b.g.tick = t
+		goal.tick(a.g,"income",fields)
+		_income(b.g,fields)?
+		assert run.checksum(a)==run.checksum(b)
+	}
+	assert sides.of(b.g,b.g.player_economy,1).stock[0]==num.of(22)
+	assert sides.of(b.g,b.g.player_economy,2).stock[0]==num.of(17)
+}
+
+test "twin API game.give honors capacity and allows signed Q16 grants to dead players" {
+	let a = _match()?.g
+	let b = _match()?.g
+	let fields = goal.setup(a,"income",data.parse("{\"resource\":\"wood\",\"amount\":7}")?)?
+	goal.tick(a,"income",fields)
+	_income(b,fields)?
+	assert sides.of(a,a.player_economy,1).stock[1]==num.of(7)
+	let p = sides.of(b,b.player_economy,1)
+	assert p.stock[1]==num.of(5)
+	pairs.the(outside.simulation_player(b,1)).alive = false
+	api.give(b,1,"wood",-1)?
+	assert p.stock[1]==num.from_steps(5*65536-1)
+}
+
+test "twin API rejects invalid indices and grants before narrowing" {
+	let m = _match()?
+	let g = m.g
+	let before = run.checksum(m)
+	for slot in [long(-1),0,3,255,257,4294967297] {
+		assert !api.player_alive(g,slot)?
+		if let _ = api.give(g,slot,"ore",65536) { assert false } else why { assert why==$"unknown player {slot}" }
+	}
+	for i in [long(-1),2,4294967296] {
+		if let _ = api.resource_name(g,i) { assert false } else why { assert why==$"twin.resource_name: invalid resource index {i}" }
+	}
+	if let _ = api.give(g,1,"ore",65536) { assert false } else why { assert why=="unknown resource 'ore'" }
+	assert run.checksum(m)==before
+}

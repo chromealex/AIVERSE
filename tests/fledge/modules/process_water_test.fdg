@@ -1,0 +1,55 @@
+// checkPlanetTerrainWater in world_processes_gamecore_native_test.cpp
+use game/game
+use game/nereid_sphere_water as sea
+use game/num
+use game/pairs
+use game/pools
+use game/process_water as water
+use game/surface
+use game/vec
+
+test "planet shore respects terrain height and sea ownership" {
+	let planet = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(planet)
+	moon.id = "moon"
+	let s = surface.Surface {bodies:[planet,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	let g = game.new_game()
+	let body = game.create(g)
+	let other = game.create(g)
+	var ocean = sea.new_water_sphere_component()
+	ocean.center = surface.anchor(0)
+	ocean.surface_radius = num.of(65)
+	ocean.floor_radius = num.of(50)
+	ocean.current_speed = num.of(2)
+	pools.put(g.water_sphere_component,body,ocean)
+	ocean.center = surface.anchor(1)
+	ocean.priority = 100
+	pools.put(g.water_sphere_component,other,ocean)
+	let offset = surface.cell_dir(s,surface.grid_cell(s,0,0,7,7))*num.ratio(129,2)
+	let p = surface.anchor(0)+offset
+	let t = num.zero()
+	let before = water.sample(g,s,p,t)
+	assert before.found&&before.body==body&&before.submerged&&before.floor_radius==num.of(64)
+	let raised = surface.clone_surface(s)
+	let lower = surface.clone_surface(s)
+	for i in 0..moon.corner_base {
+		raised.corners[i] = 32
+		lower.corners[i] = -16
+	}
+	assert !water.sample(g,raised,p,t).found
+	assert water.sample(g,raised,surface.anchor(1)+offset,t).body==other
+	let wet = pairs.the(water.shore(g,lower,p,t,500,200,100))
+	assert wet.wet==1000&&wet.water.body==body&&wet.wave==500&&wet.slope==200&&wet.shield==100
+	assert wet.flow.y==t&&vec.square(wet.flow)>t
+	assert pairs.the(water.shore(g,raised,p,t,0,0,0)).wet==0
+	assert water.sample(g,s,p,t).submerged
+	assert water.shore(g,s,p,t,0,8001,0)==none
+	assert water.shore(g,s,surface.anchor(0),t,0,0,0)==none
+	raised.tab = none
+	assert !water.sample(g,raised,p,t).found
+}

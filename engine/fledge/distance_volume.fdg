@@ -1,0 +1,560 @@
+// Distances to a body that is put together from others: ground with caves, tunnels and rooms cut out of it, for the distance fields of
+// LumaWeave (engine/compute/shaders/field_make.fdg). The cuts are a program that runs in its order, not a set.
+// Coordinates are metres of one region, at most `space.LIMIT` either way.
+use geometry/space
+use math
+use spatial
+use spatial/bvh as trees
+
+// The true distance is from `low` to `high`: below 0 inside of a body, above 0 outside. What nobody knows is `none`, never 0.
+// Joining and cutting keeps the greatest speed at which a distance can change, but the result is no exact distance.
+value struct Span {
+	low, high: f64
+}
+
+enum Place { Inside, Outside, Unsure }
+
+fn finite(x: f64) -> bool = x-x==0.0
+
+fn valid(s: Span) -> bool = finite(s.low)&&finite(s.high)&&s.low<=s.high
+
+fn place(s: Span) -> Place? {
+	if !valid(s) { return none }
+	return s.high<0.0 ? Place.Inside : s.low>0.0 ? Place.Outside : Place.Unsure
+}
+
+// From limits of the distance without a sign; `inside` has to be known for the surface itself.
+fn signed(low, high: f64, inside: bool?) -> Span? {
+	if !finite(low)||!finite(high)||low<0.0||high<low { return none }
+	if let yes = inside {
+		return yes ? Span { low: -high, high: -low } : Span { low: low, high: high }
+	}
+	return Span { low: -high, high: high }
+}
+
+// How far one can go without passing the surface, if a distance changes by at most `speed` for a metre.
+fn safe_step(s: Span, speed, error: f64) -> f64? {
+	if !valid(s)||!finite(speed)||speed<=0.0||!finite(error)||error<0.0 { return none }
+	let away = s.low>0.0 ? s.low : s.high<0.0 ? -s.high : 0.0
+	return max(0.0, away-error)/speed
+}
+
+fn limited(s: Span, reach: f64) -> Span? {
+	if !valid(s)||!finite(reach)||reach<=0.0 { return none }
+	return Span { low: math.clamp(s.low, -reach, reach), high: math.clamp(s.high, -reach, reach) }
+}
+
+enum How { Join, Common, Cut }
+
+fn combine(how: How, a, b: Span) -> Span? {
+	if !valid(a)||!valid(b) { return none }
+	return match how {
+		Join => Span { low: min(a.low, b.low), high: min(a.high, b.high) }
+		Common => Span { low: max(a.low, b.low), high: max(a.high, b.high) }
+		Cut => Span { low: max(a.low, -b.high), high: max(a.high, -b.low) }
+	}
+}
+
+fn _around(d, error: f64) -> Span? {
+	if !finite(d)||!finite(error)||error<0.0 { return none }
+	let s = Span { low: d-error, high: d+error }
+	if valid(s) { return s }
+	return none
+}
+
+enum Shape { Ball, Block, Rod }
+
+// One body and what is done with it.
+struct Edit {
+	id, life, change: long // who it is, which life of this id, which change of that life; none is 0
+	shape: Shape
+	how: How
+	a, b: space.Vec // the middle and half the size of a block; the ends of a rod
+	radius: f64
+	error: f64 // metres by which the calculation may be wrong
+}
+
+struct Edits {
+	world, region, tick: long
+	whole: bool // nothing is missing
+	list: [Edit]
+}
+
+fn _named(e: Edit) -> bool = e.id!=0&&e.life!=0&&e.change!=0
+
+fn _length(v: space.Vec) -> f64 = math.sqrt(space.dot(v, v))
+
+fn distance(e: Edit, p: space.Vec) -> Span? {
+	if !space.valid(p)||!space.valid(e.a) { return none }
+	if e.shape==Shape.Block {
+		let h = e.b
+		if !space.valid(h)||!(h.x>0.0&&h.y>0.0&&h.z>0.0) { return none }
+		let v = p-e.a
+		let q = space.vec(abs(v.x)-h.x, abs(v.y)-h.y, abs(v.z)-h.z)
+		let out = _length(space.vec(max(q.x, 0.0), max(q.y, 0.0), max(q.z, 0.0)))
+		return _around(out+min(max(q.x, max(q.y, q.z)), 0.0), e.error)
+	}
+	if !finite(e.radius)||e.radius<=0.0 { return none }
+	if e.shape==Shape.Ball { return _around(_length(p-e.a)-e.radius, e.error) }
+	if !space.valid(e.b) { return none }
+	return _around(_length(p-space.nearest_on_segment(space.Segment { a: e.a, b: e.b }, p))-e.radius, e.error)
+}
+
+// `ground` with all edits done to it.
+fn evaluate(s: Edits, world, region: long, p: space.Vec, ground: Span, most: int) -> Span? {
+	if !s.whole||s.world!=world||s.region!=region||!valid(ground)||len(s.list)>most { return none }
+	var out = ground
+	for e in s.list {
+		if !_named(e) { return none }
+		out = combine(e.how, out, distance(e, p)?)?
+	}
+	return out
+}
+
+// Where an edit can change a distance that is limited to a reach: beyond this box and that reach it does nothing. None for `Common`, which
+// can take away all of the ground.
+fn bounds(e: Edit) -> space.Box? {
+	if e.how==How.Common||!finite(e.error)||e.error<0.0||!space.valid(e.a) { return none }
+	var low = e.a
+	var high = e.a
+	var wide = e.b
+	if e.shape==Shape.Block {
+		if !(wide.x>0.0&&wide.y>0.0&&wide.z>0.0) { return none }
+	} else {
+		if !finite(e.radius)||e.radius<=0.0 { return none }
+		if e.shape==Shape.Rod {
+			low = space.vec(min(e.a.x, e.b.x), min(e.a.y, e.b.y), min(e.a.z, e.b.z))
+			high = space.vec(max(e.a.x, e.b.x), max(e.a.y, e.b.y), max(e.a.z, e.b.z))
+		}
+		wide = space.vec(e.radius, e.radius, e.radius)
+	}
+	let margin = wide+space.vec(e.error, e.error, e.error)
+	let box = space.Box { low: low-margin, high: high+margin }
+	if space.valid_box(box) { return box }
+	return none
+}
+
+fn _usable(e: Edit) -> bool {
+	if !_named(e) { return false }
+	if let _ = distance(e, e.a) { return true }
+	return false
+}
+
+// Edits in a tree of boxes, to ask which of them a part of the field needs.
+struct Index {
+	source: Edits
+	tree: trees.Tree
+	always: [int] // edits without a box
+	most: int
+}
+
+const _STEPS = 1024.0 // whole coordinates of the tree for a metre
+
+fn _item(i: int, b: space.Box) -> spatial.Item {
+	let low = spatial.Point { x: long(floor(b.low.x*_STEPS)), y: long(floor(b.low.y*_STEPS)), z: long(floor(b.low.z*_STEPS)) }
+	let high = spatial.Point { x: long(math.ceil(b.high.x*_STEPS)), y: long(math.ceil(b.high.y*_STEPS)), z: long(math.ceil(b.high.z*_STEPS)) }
+	return spatial.Item { id: i, box: spatial.Box { low: low, high: high } }
+}
+
+fn index(s: Edits, most: int) -> Index? {
+	if !s.whole||len(s.list)>most { return none }
+	let items: [spatial.Item] = []
+	let always: [int] = []
+	for i in 0..len(s.list) {
+		if !_usable(s.list[i]) { return none }
+		if let b = bounds(s.list[i]) { push(items, _item(i, b)) } else { push(always, i) }
+	}
+	return Index { source: s, tree: trees.tree_with(items, trees.Policy.Median, 8, 4)?, always: always, most: most }
+}
+
+enum Update { Refused, Moved, Rebuilt }
+
+// The same edits one or more ticks later, moved or changed. Another list of edits, or one that has lost its place in time, is refused:
+// make a new index then. When moves have made the tree slower than `percent` of what it was, it is made again.
+fn update(t: Index, s: Edits, percent: int) -> Update {
+	let old = t.source
+	if !s.whole||s.world!=old.world||s.region!=old.region||s.tick<=old.tick||len(s.list)!=len(old.list) { return Update.Refused }
+	let items: [spatial.Item] = []
+	var free = 0
+	for i in 0..len(s.list) {
+		let a = old.list[i]
+		let b = s.list[i]
+		if a.id!=b.id||a.life!=b.life||b.change<a.change||!_usable(b) { return Update.Refused }
+		let was_free = free<len(t.always)&&t.always[free]==i
+		if let box = bounds(b) {
+			if was_free { return Update.Refused }
+			push(items, _item(i, box))
+		} else {
+			if !was_free { return Update.Refused }
+			free++
+		}
+	}
+	if !trees.refit(t.tree, items) { return Update.Refused }
+	t.source = s
+	return trees.rebuild(t.tree, percent) ? Update.Rebuilt : Update.Moved
+}
+
+// The edits that can change a field limited to `reach` inside of a box, in their order. `margin` is for what the box and the numbers of
+// the graphics card may be wrong by; the box has the samples around a brick in it. None if there are more than `most`.
+fn near(t: Index, box: space.Box, reach, margin: f64, most: int) -> Edits? {
+	if !space.valid_box(box)||!finite(reach)||reach<=0.0||!finite(margin)||margin<0.0||len(t.always)>most { return none }
+	let far = space.vec(reach+margin, reach+margin, reach+margin)
+	let wide = space.Box { low: box.low-far, high: box.high+far }
+	if !space.valid_box(wide) { return none }
+	let found = trees.query(t.tree, _item(0, wide).box)
+	if len(found)+len(t.always)>most { return none }
+	let which = map(found, i => int(i))
+	for i in t.always { push(which, i) }
+	sort(which)
+	let s = t.source
+	return Edits { world: s.world, region: s.region, tick: s.tick, whole: true, list: map(which, i => s.list[i]) }
+}
+
+// The edits as the kernels read them.
+struct Packed {
+	numbers: [f32] // 8 for each edit: a and the radius, b and the error
+	kinds: [u32] // 4 for each: the shape (0 ball, 1 block, 2 rod), what to do (0 join, 1 common, 2 cut), 0, 0
+}
+
+// An f32 that is above x.
+fn above(x: f64) -> f32 = f32(f64(f32(x))*1.00000012+1e-44)
+
+// The errors get larger by what the numbers lose. None if a coordinate is beyond `limit` metres (at most a million).
+fn pack(s: Edits, world, region: long, most: int, limit: f64) -> Packed? {
+	if !s.whole||s.world!=world||s.region!=region||!(limit>0.0&&limit<=1000000.0)||len(s.list)>most { return none }
+	let out = Packed { numbers: [], kinds: [] }
+	for e in s.list {
+		if !_usable(e)||!space.valid(e.b) { return none }
+		let block = e.shape==Shape.Block
+		var error = e.error
+		let given = [e.a.x, e.a.y, e.a.z, block ? 0.0 : e.radius, e.b.x, e.b.y, e.b.z]
+		for i in 0..7 {
+			let x = given[i]
+			let small = f32(x)
+			if abs(x)>limit||(block ? i>3 : i==3)&&!(small>0.0) { return none }
+			error += abs(x-f64(small))
+			push(out.numbers, small)
+		}
+		let last = above(error)
+		if !finite(f64(last)) { return none }
+		push(out.numbers, last)
+		push(out.kinds, block ? 1 : e.shape==Shape.Ball ? 0 : 2)
+		push(out.kinds, e.how==How.Join ? 0 : e.how==How.Common ? 1 : 2)
+		push(out.kinds, 0)
+		push(out.kinds, 0)
+	}
+	return out
+}
+
+fn _add(s: Edits, id, life, change: long, shape: Shape, a, b: space.Vec, radius, error: f64) {
+	push(s.list, Edit { id: id, life: life, change: change, shape: shape, how: How.Cut, a: a, b: b, radius: radius, error: error })
+}
+
+// Cuts a tunnel along a way of straight parts, with the ids from `first`. `error` has in it how far a curve is from these parts.
+fn tunnel(s: Edits, way: [space.Vec], radius, error: f64, first, life, change: long, most: int) -> bool {
+	let parts = len(way)-1
+	if parts<1||first<=0||life==0||change==0||!finite(radius)||radius<=0.0||!finite(error)||error<0.0||len(s.list)>most { return false }
+	if parts>most-len(s.list)||first+parts<first { return false }
+	for p in way {
+		if !space.valid(p) { return false }
+	}
+	for e in s.list {
+		if e.id>=first&&e.id-first<parts { return false }
+	}
+	for i in 0..parts { _add(s, first+i, life, change, Shape.Rod, way[i], way[i+1], radius, error) }
+	return true
+}
+
+fn room(s: Edits, middle, half: space.Vec, error: f64, id, life, change: long, most: int) -> bool {
+	if len(s.list)>=most { return false }
+	for e in s.list {
+		if e.id==id { return false }
+	}
+	_add(s, id, life, change, Shape.Block, middle, half, 0.0, error)
+	if _usable(s.list[len(s.list)-1]) { return true }
+	let _ = pop(s.list)
+	return false
+}
+
+// A brick of distances with a sign in 16 bits.
+struct Brick {
+	scale, error: f32
+	count: int
+	unknown: int
+	words: [u32] // two samples each; 0x8000 is one that nobody knows
+}
+
+const _TOP = 32760.0
+const _HOLE = 0x8000
+
+fn quantize(from: [Span?], more_error: f64) -> Brick? {
+	if len(from)==0||len(from)>42875||!finite(more_error)||more_error<0.0 { return none }
+	var top = 0.0
+	for s in from {
+		if let v = s { if valid(v) { top = max(top, max(abs(v.low), abs(v.high))) } }
+	}
+	let scale = above(max(top/_TOP, 1.2e-38))
+	if !finite(f64(scale)) { return none }
+	let words: [u32] = array((len(from)+1)/2, 0x80008000)
+	var error = 0.0
+	var unknown = 0
+	for i in 0..len(from) {
+		if let v = from[i] {
+			if valid(v) {
+				let q = int(math.clamp(math.round((v.low*0.5+v.high*0.5)/f64(scale)), -_TOP, _TOP))
+				let back = f64(q)*f64(scale)
+				error = max(error, max(abs(back-v.low), abs(back-v.high)))
+				let shift = i%2*16
+				words[i/2] = words[i/2]&~(0xFFFF<<shift)&0xFFFFFFFF|long(q&0xFFFF)<<shift
+				continue
+			}
+		}
+		unknown++
+	}
+	let last = above(error+more_error)
+	if !finite(f64(last)) { return none }
+	return Brick { scale: scale, error: last, count: len(from), unknown: unknown, words: words }
+}
+
+fn sample(b: Brick, i: int) -> Span? {
+	if i<0||i>=b.count||i/2>=len(b.words)||!(b.scale>0.0)||!(b.error>=0.0) { return none }
+	let bits = int(b.words[i/2]>>i%2*16&0xFFFF)
+	if bits==_HOLE { return none }
+	let q = bits>_HOLE ? bits-65536 : bits
+	if abs(q)>int(_TOP) { return none }
+	return _around(f64(q)*f64(b.scale), f64(b.error))
+}
+
+enum Seen { Unknown, Near, Nothing, Tired }
+
+value struct Trace {
+	seen: Seen // Near: the surface may be here
+	t: f64
+	steps: int
+}
+
+// What is known at a point of a ray.
+value struct Here {
+	span: Span
+	speed: f64 // the most by which the distance changes for a metre
+	room: f64 // metres along the ray for which this is true
+	signed: bool
+}
+
+// Walks along a ray by steps that cannot pass a surface.
+fn trace(from, direction: space.Vec, most, close: f64, steps: int, here: fn(space.Vec, space.Vec) -> Here?) -> Trace {
+	let long_way = _length(direction)
+	if !space.valid(from)||!finite(long_way)||long_way<=0.0||!finite(most)||most<0.0||!finite(close)||close<=0.0 {
+		return Trace { seen: Seen.Unknown, t: 0.0, steps: 0 }
+	}
+	let way = direction*(1.0/long_way)
+	var t = 0.0
+	for i in 0..steps {
+		let unknown = Trace { seen: Seen.Unknown, t: t, steps: i+1 }
+		if let h = here(from+way*t, way) {
+			if !h.signed&&h.span.low<0.0||!finite(h.room)||h.room<=0.0 { return unknown }
+			if let step = safe_step(h.span, h.speed, 0.0) {
+				if step<=close { return Trace { seen: Seen.Near, t: t, steps: i+1 } }
+				let go = min(step, h.room)
+				if go>most-t { return Trace { seen: Seen.Nothing, t: most, steps: i+1 } }
+				if !(t+go>t) { return unknown }
+				t += go
+			} else { return unknown }
+		} else { return unknown }
+	}
+	return Trace { seen: Seen.Tired, t: t, steps: steps }
+}
+
+value struct Bracket {
+	low, high: f64
+	done: bool
+}
+
+fn _side(s: Span?) -> int {
+	if let v = s {
+		if valid(v) { return v.low>0.0 ? 1 : v.high<0.0 ? -1 : 0 }
+	}
+	return 0
+}
+
+// Closes in on a surface between two places of a ray, one of them known to be inside and one outside.
+fn bracket(low, high, close: f64, steps: int, at: fn(f64) -> Span?) -> Bracket? {
+	if !finite(low)||!finite(high)||low>=high||!finite(close)||close<=0.0 { return none }
+	let first = _side(at(low))
+	let last = _side(at(high))
+	if first==0||last==0||first==last { return none }
+	var out = Bracket { low: low, high: high, done: false }
+	for i in 0..steps {
+		if out.high-out.low<=close { break }
+		let mid = out.low+(out.high-out.low)*0.5
+		let side = mid>out.low&&mid<out.high ? _side(at(mid)) : 0
+		if side==0 { break }
+		if side==first { out.low = mid } else { out.high = mid }
+	}
+	out.done = out.high-out.low<=close
+	return out
+}
+
+value struct Normal {
+	way: space.Vec
+	error: f64 // of the difference that was measured, as a part of it
+}
+
+fn normal(p: space.Vec, h, most_error: f64, at: fn(space.Vec) -> Span?) -> Normal? {
+	if !space.valid(p)||!finite(h)||h<=0.0||!(most_error>=0.0&&most_error<1.0) { return none }
+	let g: [f64] = []
+	let e: [f64] = []
+	for axis in [space.vec(h, 0.0, 0.0), space.vec(0.0, h, 0.0), space.vec(0.0, 0.0, h)] {
+		let a = at(p+axis)?
+		let b = at(p-axis)?
+		if !valid(a)||!valid(b) { return none }
+		push(g, (a.low-b.high)*0.5+(a.high-b.low)*0.5)
+		push(e, (a.high-b.low)*0.5-(a.low-b.high)*0.5)
+	}
+	let way = space.vec(g[0], g[1], g[2])
+	let size = _length(way)
+	let error = _length(space.vec(e[0], e[1], e[2]))/size
+	if !finite(size)||size<=0.0||!(error<=most_error) { return none }
+	return Normal { way: way*(1.0/size), error: error }
+}
+
+// Whether a point is inside of a closed surface whose triangles all turn the same way: by how often the surface goes around it.
+fn inside(p: space.Vec, triangles: [space.Triangle]) -> Place {
+	var turns = 0.0
+	var lost = 0.0
+	for t in triangles {
+		var a = t.a-p
+		var b = t.b-p
+		var c = t.c-p
+		let la = _length(a)
+		let lb = _length(b)
+		let lc = _length(c)
+		if !(la>0.0&&lb>0.0&&lc>0.0)||!finite(la+lb+lc) { return Place.Unsure }
+		a = a*(1.0/la)
+		b = b*(1.0/lb)
+		c = c*(1.0/lc)
+		let up = space.dot(a, space.cross(b, c))
+		let down = 1.0+space.dot(a, b)+space.dot(b, c)+space.dot(c, a)
+		if up==0.0&&down==0.0 { return Place.Unsure }
+		let part = 2.0*math.atan2(up, down)-lost
+		let next = turns+part
+		lost = next-turns-part
+		turns = next
+	}
+	let around = abs(turns/(4.0*math.PI))
+	return around<0.1 ? Place.Outside : abs(around-1.0)<0.1 ? Place.Inside : Place.Unsure
+}
+
+fn _edits(list: [Edit]) -> Edits = Edits { world: 1, region: 2, tick: 1, whole: true, list: list }
+
+fn _edit(id: long, shape: Shape, how: How, a, b: space.Vec, radius: f64) -> Edit = Edit { id, life: 1, change: 1, shape, how, a, b, radius, error: 0.001 }
+
+test "a cave in the ground" {
+	let s = _edits([])
+	let way = [space.vec(0.0, 0.0, 0.0), space.vec(10.0, 0.0, 0.0), space.vec(10.0, -5.0, 0.0)]
+	assert tunnel(s, way, 2.0, 0.01, 10, 1, 1, 8)
+	assert !tunnel(s, way, 2.0, 0.01, 11, 1, 1, 8) // ids are taken
+	assert room(s, space.vec(10.0, -8.0, 0.0), space.vec(3.0, 2.0, 3.0), 0.01, 20, 1, 1, 8)
+	assert !room(s, space.vec(0.0, 0.0, 0.0), space.vec(3.0, 0.0, 3.0), 0.01, 21, 1, 1, 8)
+	assert len(s.list)==3
+	let deep = Span { low: -50.0, high: -50.0 }
+	if let d = evaluate(s, 1, 2, space.vec(5.0, 0.0, 0.0), deep, 8) {
+		assert abs(d.low-1.99)<1e-12&&abs(d.high-2.01)<1e-12 // in the middle of the tunnel: air
+		assert (place(d)??Place.Unsure)==Place.Outside
+	} else { assert false }
+	if let d = evaluate(s, 1, 2, space.vec(5.0, 6.0, 0.0), deep, 8) {
+		assert abs(d.low+4.01)<1e-12&&abs(d.high+3.99)<1e-12
+		assert (place(d)??Place.Unsure)==Place.Inside
+	} else { assert false }
+	if let _ = evaluate(s, 1, 3, space.vec(5.0, 6.0, 0.0), deep, 8) { assert false }
+}
+
+test "the index gives what matters, in its order" {
+	let list: [Edit] = []
+	for i in 0..300 {
+		let x = f64(i*37%300)
+		push(list, _edit(i+1, i%3==0 ? Shape.Ball : Shape.Rod, i%2==0 ? How.Join : How.Cut, space.vec(x, 0.0, 0.0), space.vec(x+1.0, 1.0, 0.0), 0.5))
+	}
+	list[7].how = How.Common
+	let s = _edits(list)
+	if let t = index(s, 1000) {
+		for i in 0..30 {
+			let p = space.vec(f64(i)*10.0, 0.3, 0.2)
+			let near_p = near(t, space.Box { low: p, high: p }, 2.0, 0.01, 1000)
+			if let few = near_p {
+				assert len(few.list)<20
+				let all = evaluate(s, 1, 2, p, Span { low: 0.4, high: 0.5 }, 1000)??Span { low: 9.0, high: 9.0 }
+				let part = evaluate(few, 1, 2, p, Span { low: 0.4, high: 0.5 }, 1000)??Span { low: 8.0, high: 8.0 }
+				assert math.clamp(all.low, -2.0, 2.0)==math.clamp(part.low, -2.0, 2.0)
+				assert math.clamp(all.high, -2.0, 2.0)==math.clamp(part.high, -2.0, 2.0)
+			} else { assert false }
+		}
+		let later = _edits(map(list, e => Edit { id: e.id, life: 1, change: 2, shape: e.shape, how: e.how, a: e.a*0.1, b: e.b*0.1, radius: 0.5, error: 0.0 }))
+		assert update(t, later, 150)==Update.Refused // the same tick
+		later.tick = 2
+		assert update(t, later, 150)!=Update.Refused
+		later.tick = 3
+		later.list[7].how = How.Cut
+		let changed = _edits(copy(later.list))
+		changed.tick = 4
+		assert update(t, changed, 150)==Update.Refused
+	} else { assert false }
+}
+
+test "numbers for the graphics card" {
+	let s = _edits([_edit(1, Shape.Block, How.Common, space.vec(0.1, 2.0, 3.0), space.vec(1.0, 1.0, 1.0), 0.0), _edit(2, Shape.Ball, How.Cut, space.vec(1.0, 2.0, 3.0), space.vec(0.0, 0.0, 0.0), 0.5)])
+	if let p = pack(s, 1, 2, 4, 1000.0) {
+		assert len(p.numbers)==16&&p.numbers[3]==0.0&&p.numbers[11]==0.5
+		assert p.kinds[0]==1&&p.kinds[1]==1&&p.kinds[4]==0&&p.kinds[5]==2
+		assert f64(p.numbers[7])>0.001&&f64(p.numbers[7])<0.00101
+	} else { assert false }
+	if let _ = pack(s, 1, 2, 4, 2.0) { assert false }
+}
+
+test "samples of 16 bits hold what they were made from" {
+	let from: [Span?] = []
+	for i in 0..125 {
+		if i%7==3 { push(from, none) } else { push(from, Span { low: f64(i)*0.05-3.0, high: f64(i)*0.05-2.98 }) }
+	}
+	if let b = quantize(from, 0.001) {
+		assert b.unknown==18&&len(b.words)==63
+		for i in 0..125 {
+			if let was = from[i] {
+				let s = sample(b, i)??Span { low: 1.0, high: 0.0 }
+				assert s.low<=was.low&&s.high>=was.high&&s.high-s.low<0.03
+			} else {
+				if let _ = sample(b, i) { assert false }
+			}
+		}
+		if let _ = sample(b, 125) { assert false }
+	} else { assert false }
+}
+
+test "a ray, a surface between two places, its normal" {
+	let ball = _edit(1, Shape.Ball, How.Join, space.vec(0.0, 0.0, 0.0), space.vec(0.0, 0.0, 0.0), 2.0)
+	let at: fn(space.Vec) -> Span? = p => distance(ball, p)
+	let hit = trace(space.vec(-10.0, 0.0, 0.0), space.vec(2.0, 0.0, 0.0), 100.0, 0.01, 64, (p, _) => Here { span: at(p)??Span { low: 1.0, high: 0.0 }, speed: 1.0, room: 5.0, signed: true })
+	assert hit.seen==Seen.Near&&abs(hit.t-8.0)<0.012
+	let miss = trace(space.vec(-10.0, 3.0, 0.0), space.vec(1.0, 0.0, 0.0), 100.0, 0.01, 64, (p, _) => Here { span: at(p)??Span { low: 1.0, high: 0.0 }, speed: 1.0, room: 5.0, signed: true })
+	assert miss.seen==Seen.Nothing&&miss.t==100.0
+	if let b = bracket(7.0, 9.3, 0.01, 40, t => at(space.vec(t-10.0, 0.0, 0.0))) {
+		assert b.done&&b.low<=8.0&&b.high>=8.0
+	} else { assert false }
+	if let _ = bracket(1.0, 2.0, 0.01, 40, t => at(space.vec(t-10.0, 0.0, 0.0))) { assert false }
+	if let n = normal(space.vec(0.0, 2.0, 0.0), 0.1, 0.5, at) {
+		assert abs(n.way.y-1.0)<1e-9&&n.error<0.02
+	} else { assert false }
+}
+
+test "inside of a closed surface" {
+	let o = space.vec(0.0, 0.0, 0.0)
+	let x = space.vec(1.0, 0.0, 0.0)
+	let y = space.vec(0.0, 1.0, 0.0)
+	let z = space.vec(0.0, 0.0, 1.0)
+	let body = [space.Triangle { a: o, b: y, c: x }, space.Triangle { a: o, b: x, c: z }, space.Triangle { a: o, b: z, c: y }, space.Triangle { a: x, b: y, c: z }]
+	assert inside(space.vec(0.1, 0.1, 0.1), body)==Place.Inside
+	assert inside(space.vec(1.0, 1.0, 1.0), body)==Place.Outside
+	assert inside(o, body)==Place.Unsure
+	assert (place(signed(1.0, 2.0, true)??Span { low: 0.0, high: 0.0 })??Place.Unsure)==Place.Inside
+	assert (limited(Span { low: -9.0, high: 1.0 }, 2.0)??Span { low: 0.0, high: 0.0 }).low==-2.0
+}

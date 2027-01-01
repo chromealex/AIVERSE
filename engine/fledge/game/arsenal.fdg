@@ -1,0 +1,779 @@
+use game/archive
+use game/combat
+use game/command
+use game/common_components
+use game/components
+use game/digest
+use game/direct_control
+use game/direct_control_input
+use game/driving
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/planets
+use game/pools
+use game/projectile_programs
+use game/sides
+use game/simulation
+use game/vec
+use game/weapon_cadence
+
+const LAYER_FREE_FIRE: int = 0x40
+const LAYER_HITS_NEUTRAL: int = 0x80
+fn no_arsenal() -> ArsenalRules = arsenal_rules_with([], [])
+const WEAPON_NEXT: long = 1
+const WEAPON_PREV: long = -1
+const WEAPON_SLOT: long = 100
+
+struct ArsenalHand {
+	hero: pools.Entity
+	current: int
+	ready_at: long
+	ammo: [int]
+	aim_active: bool
+	aim_trigger: bool
+	aim_pending: bool
+	aim_slot: int
+	aim_until: long
+	precise_remaining: num.Num
+}
+
+struct ArsenalRules {
+	enabled: bool
+	weapons: [ArsenalWeapon]
+	pickups: [ArsenalPickupType]
+	money: int
+	lose_on_death: bool
+	hits_neutral: bool
+	pay_neutral: bool
+	death_fine: num.Num
+	pickup_reach: num.Num
+	aim_windup: bool
+	precise_cadence: bool
+}
+
+struct ArsenalStore {
+	hands: [ArsenalHand]
+}
+
+struct Taker {
+	player: int
+	hero: pools.Entity
+	pos: vec.V3
+	radius: num.Num
+}
+
+@c value struct ArsenalCrate {
+	kind: u16
+	respawn_at: u32
+}
+
+struct ArsenalPickupType {
+	type_: int
+	weapon: int
+	ammo: int
+	money: num.Num
+	heal: num.Num
+	price: num.Num
+	respawn_seconds: num.Num
+	respawn_ticks: long
+}
+
+struct ArsenalWeapon {
+	weapon: str
+	name: str
+	icon: str
+	start: int
+	max_: int
+	pellets: int
+	spread: num.Num
+	windup: bool
+	index: [i16]
+}
+
+fn new_arsenal_rules() -> ArsenalRules {
+	return ArsenalRules {
+		enabled: false,
+		weapons: [],
+		pickups: [],
+		money: -1,
+		lose_on_death: true,
+		hits_neutral: true,
+		pay_neutral: true,
+		death_fine: num.zero(),
+		pickup_reach: num.ratio(1, 4),
+		aim_windup: false,
+		precise_cadence: false
+	}
+}
+
+fn arsenal_rules_with(weapons_: [ArsenalWeapon], pickups: [ArsenalPickupType]) -> ArsenalRules {
+	let it = new_arsenal_rules()
+	it.weapons = weapons_
+	it.pickups = pickups
+	return it
+}
+
+fn new_arsenal_crate() -> ArsenalCrate {
+	return ArsenalCrate {
+		kind: 0,
+		respawn_at: 0
+	}
+}
+
+fn fire(g: game.Game, h: ArsenalHand, hero: pools.Entity, player: int) {
+	let r = rules_of(g)
+	let td = direct_control.direct_control_rules(g)
+	let pilot = sides.of(g, g.direct_control_pilot, player)
+	var trigger = pilot.input.fire||pilot.input.aim&&pairs.the(td).aim_fires
+	if r.aim_windup {
+		// rule arsenal.aimWindup: a quarter second with the weapon raised before the first shot
+		// Saved first-shot windup: a tap is queued, sustained fire keeps its normal cadence.
+		if h.current<len(r.weapons)&&r.weapons[h.current].windup {
+			let aiming = pilot.input.aim||pilot.input.fire
+			if aiming&&(!h.aim_active||h.aim_slot!=h.current) {
+				h.aim_until = g.tick+max((outside.simulation_tick_rate(g)+3)/4, 1)
+				h.aim_slot = h.current
+			}
+			if trigger&&!h.aim_trigger {
+				h.aim_pending = true
+			}
+			h.aim_trigger = trigger
+			h.aim_active = aiming
+			trigger = trigger||h.aim_pending
+			if trigger&&g.tick<h.aim_until {
+				return
+			}
+			if trigger&&g.tick>=h.ready_at&&h.precise_remaining<=num.zero() {
+				h.aim_pending = false
+			}
+		}
+	}
+	if !trigger||g.tick<h.ready_at||h.precise_remaining>num.zero() {
+		return
+	}
+	if h.current>=len(h.ammo)||h.ammo[h.current]==0 {
+		fall_back(h)
+		return
+	}
+	let u = pools.row(g.unit, hero)
+	if (g.unit.data[u].flags&(components.UNIT_DISABLED|components.UNIT_IN_HAND))!=0 {
+		return
+	}
+	let b = pools.find(g.buffs, hero)
+	if b!=none&&pairs.the(b).stun_until>g.tick {
+		return
+	}
+	let aw = r.weapons[h.current]
+	let wi = aw.index[g.unit.data[u].type_]
+	if wi<0 {
+		return
+	}
+	let t = game_core.rules(g).types[g.unit.data[u].type_]
+	let wd = t.weapons[wi]
+	let pos = g.transform.data[pools.row(g.transform, hero)].pos
+	var dir = pilot.input.aim ? dir_of(pilot.input.aim_angle) : g.unit.data[u].facing
+	dir = outside.fixed_math_fx_normalize(helpers.flat(dir))
+	if vec.square(dir)==num.zero() {
+		dir = vec.V3 { x: num.zero(), y: num.zero(), z: num.one() }
+	}
+	let range_ = wd.range_+game_core.stat(g, hero, game_data.Stat.Range)
+	dir = snap(g, hero, player, dir, range_)
+	g.unit.data[u].facing = dir
+	let atk_speed = num.most(game_core.stat(g, hero, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+	let precise = wd.precise_cooldown&&r.precise_cadence
+	let held = pilot.input.fire||pilot.input.aim&&pairs.the(td).aim_fires
+	let budget: long = precise&&held ? weapon_cadence.MAX_CADENCE_SHOTS_PER_TICK : long(1)
+	let slot = h.current
+	var shot: long = 0
+	while shot<budget&&h.ammo[slot]!=0&&(!precise||weapon_cadence.cadence_ready(h.precise_remaining)) {
+		if precise {
+			h.precise_remaining = weapon_cadence.accept_cadence_shot(h.precise_remaining, wd.cooldown, true)
+			h.ready_at = g.tick+1
+		} else {
+			let cd = num.cut(num.times(wd.cooldown/atk_speed, outside.simulation_tick_rate(g)))
+			h.ready_at = g.tick+max(cd, 1)
+			h.precise_remaining = num.zero()
+		}
+		if h.ammo[slot]>0 {
+			h.ammo[slot] -= 1
+		}
+		let damage_ = wd.damage*game_core.stat(g, hero, game_data.Stat.Damage)
+		events.emit(g, simulation.sim_event_with(components.EV_ATTACK, player, hero, pools.nobody(), wi, pos+dir*(t.radius+num.ratio(15, 100))))
+		// at the muzzle: the flash and the sound
+		let base = direct_control_input.direct_control_angle_of(dir)
+		for k in 0..aw.pellets {
+			var angle = base
+			if aw.pellets>1 {
+				angle += int(num.steps(num.part(num.times(aw.spread, 2*k-(aw.pellets-1)), 2*(aw.pellets-1))))
+			}
+			// even fan
+			let d = dir_of(angle)
+			if wd.projectile_speed<=num.zero() {
+				hitscan(g, hero, player, wi, pos, d, damage_)
+				continue
+			}
+			let pr = components.new_projectile()
+			pr.source = hero
+			pr.owner = player
+			pr.speed = wd.projectile_speed
+			pr.damage = damage_
+			pr.splash = wd.splash
+			pr.damage_type = wd.damage_type
+			pr.layers = wd.targets|LAYER_FREE_FIRE|(r.hits_neutral ? LAYER_HITS_NEUTRAL : 0)
+			pr.source_type = g.unit.data[u].type_
+			pr.weapon = wi
+			let start = planets.lift(g, pos, num.ratio(6, 10))
+			pr.aim = wd.flight.enabled ? start+d*range_ : planets.lift(g, pos+d*range_, num.ratio(4, 10))
+			// no program: lands at full range (grenade)
+			projectile_programs.init_projectile_program(g, pr, start)
+			let p = game.create(g)
+			pools.put(g.transform, p, common_components.Transform { pos: start, prev_pos: start, yaw: num.zero() })
+			pools.place(g.projectile, p, components.clone_projectile(pr))
+			pools.put(g.owner, p, common_components.Owner { player: player })
+		}
+		shot += 1
+	}
+	if h.ammo[slot]==0 {
+		fall_back(h)
+	}
+}
+
+fn _step(g: game.Game, hero: pools.Entity, wd: game_data.WeaponDef, player: int, r: ArsenalRules, from: vec.V3, dir: vec.V3, reach: num.Num, best: [pools.Entity], best_along: [num.Num], c: pools.Entity) {
+	if c==hero||!pools.alive(g.living, c) {
+		return
+	}
+	let cu = pools.row(g.unit, c)
+	let co = pools.row(g.owner, c)
+	if cu<0||co<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	let ct = game_core.rules(g).types[g.unit.data[cu].type_]
+	if ct.invulnerable||!game_data.weapon_target_matches(wd, ct.layer, ct.tags) {
+		return
+	}
+	if !game_core.hostile(g, player, g.owner.data[co].player)&&!(r.hits_neutral&&g.owner.data[co].player==0) {
+		return
+	}
+	let off = helpers.flat(g.transform.data[pools.row(g.transform, c)].pos-from)
+	let along = vec.dot(off, dir)
+	if along<num.zero()||along>reach+ct.radius {
+		return
+	}
+	let side2 = vec.dot(off, off)-along*along
+	if side2>ct.radius*ct.radius {
+		return
+	}
+	if !(best[0].index!=4294967295)||along<best_along[0]||along==best_along[0]&&c.index<best[0].index {
+		best[0] = c
+		best_along[0] = along
+	}
+}
+
+fn hitscan(g: game.Game, hero: pools.Entity, player: int, weapon: int, from: vec.V3, dir: vec.V3, damage_: num.Num) {
+	let r = rules_of(g)
+	let g_ = game_core.state(g).grid
+	let ht = game_core.rules(g).types[g.unit.data[pools.row(g.unit, hero)].type_]
+	let wd = ht.weapons[weapon]
+	// walls: the first cell along the ray no ground unit can enter
+	var reach = wd.range_
+	let step = num.ratio(1, 8)
+	var d = step
+	while d<=wd.range_ {
+		let q = from+dir*d
+		if !map_grid.passable(g_, map_grid.cell_x(g_, q.x), map_grid.cell_y(g_, q.z), game_data.LAYER_GROUND) {
+			reach = d
+			break
+		}
+		d += step
+	}
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_along: [num.Num] = [num.zero()]
+	map_grid.query(g, game_core.state(g).hash_, from+dir*num.part(reach, 2), num.part(reach, 2)+num.of(2), p1 => _step(g, hero, wd, player, r, from, dir, reach, best, best_along, p1))
+	if best[0].index!=4294967295 {
+		combat.deal_damage(g, best[0], damage_, wd.damage_type, hero, player, wd)
+	}
+}
+
+fn _step_snap(g: game.Game, hero: pools.Entity, player: int, pos: vec.V3, range_: num.Num, dir: vec.V3, tr: direct_control.DirectControlRules, best: [pools.Entity], best_d: [num.Num], c: pools.Entity) {
+	if c==hero||!pools.alive(g.living, c) {
+		return
+	}
+	let cu = pools.row(g.unit, c)
+	let co = pools.row(g.owner, c)
+	if cu<0||co<0||g.unit.data[cu].hp<=num.zero()||(g.unit.data[cu].flags&components.UNIT_OFF_MAP)!=0 {
+		return
+	}
+	if game_core.rules(g).types[g.unit.data[cu].type_].invulnerable||!game_core.hostile(g, player, g.owner.data[co].player) {
+		return
+	}
+	let cp = g.transform.data[pools.row(g.transform, c)].pos
+	if !game_core.is_visible(g, player, cp) {
+		return
+	}
+	let off = helpers.flat(cp-pos)
+	let l = vec.length(off)
+	if l<=num.zero()||l>range_||vec.dot(off, dir)<tr.snap_cos*l {
+		return
+	}
+	if !(best[0].index!=4294967295)||l<best_d[0]||l==best_d[0]&&c.index<best[0].index {
+		best[0] = c
+		best_d[0] = l
+	}
+}
+
+fn snap(g: game.Game, hero: pools.Entity, player: int, dir: vec.V3, range_: num.Num) -> vec.V3 {
+	let tr = pairs.the(direct_control.direct_control_rules(g))
+	if !tr.snap_on||tr.snap_cos<num.of(-1) {
+		return dir
+	}
+	let pos = g.transform.data[pools.row(g.transform, hero)].pos
+	let best: [pools.Entity] = [pools.new_entity()]
+	let best_d: [num.Num] = [num.zero()]
+	map_grid.query(g, game_core.state(g).hash_, pos, range_+num.of(2), p1 => _step_snap(g, hero, player, pos, range_, dir, tr, best, best_d, p1))
+	if !(best[0].index!=4294967295) {
+		return dir
+	}
+	return outside.fixed_math_fx_normalize(helpers.flat(g.transform.data[pools.row(g.transform, best[0])].pos-pos))
+}
+
+fn crates(g: game.Game, st: ArsenalStore) {
+	let r = rules_of(g)
+	let now = g.tick
+	let types = game_core.rules(g).types
+	// collectors: heroes on foot, heroes at the wheel (the car body collects)
+	let takers: [Taker] = []
+	for pl in 1..len(st.hands) {
+		let hero = direct_control.direct_control_hero_of(g, pl)
+		if !pools.alive(g.living, hero)||g.unit.data[pools.row(g.unit, hero)].hp<=num.zero() {
+			continue
+		}
+		var body = hero
+		if driving.driving_data(g)!=none&&pairs.the(driving.driving_data(g)).rules.enabled {
+			let car = driving.driving_vehicle_of(g, hero)
+			if car.index!=4294967295 {
+				body = car
+			}
+		}
+		if !pools.alive(g.living, body) {
+			continue
+		}
+		var radius = types[g.unit.data[pools.row(g.unit, body)].type_].radius
+		if body!=hero {
+			// a car collects with its whole length
+			for v in pairs.the(driving.driving_data(g)).rules.vehicles {
+				if v.type_==g.unit.data[pools.row(g.unit, body)].type_ {
+					radius = num.most(radius, num.part(v.length, 2))
+				}
+			}
+		}
+		push(takers, Taker { player: pl, hero: hero, pos: g.transform.data[pools.row(g.transform, body)].pos, radius: radius })
+	}
+	for ce in pools.by_index(g.arsenal_crate) {
+		// ascending entity index, as the former list
+		let c = pools.row(g.arsenal_crate, ce)
+		let cu = pools.row(g.unit, ce)
+		if g.arsenal_crate.data[c].respawn_at!=0 {
+			if g.arsenal_crate.data[c].respawn_at==4294967295||now<g.arsenal_crate.data[c].respawn_at {
+				continue
+			}
+			g.arsenal_crate.data[c].respawn_at = 0
+			g.unit.data[cu].flags = g.unit.data[cu].flags&~components.UNIT_IN_CARGO
+			events.emit(g, simulation.sim_event_with(components.EV_SPAWNED, g.owner.data[pools.row(g.owner, ce)].player, ce, pools.nobody(), g.unit.data[cu].type_, g.transform.data[pools.row(g.transform, ce)].pos))
+		}
+		let p = r.pickups[g.arsenal_crate.data[c].kind]
+		let cp = g.transform.data[pools.row(g.transform, ce)].pos
+		for t in takers {
+			if helpers.dist2_d(t.pos, cp)>t.radius+types[g.unit.data[cu].type_].radius+r.pickup_reach {
+				continue
+			}
+			if !take(g, st.hands[t.player], t.hero, t.player, p) {
+				continue
+			}
+			g.unit.data[cu].flags = g.unit.data[cu].flags|components.UNIT_IN_CARGO
+			// off the map until it comes back
+			g.arsenal_crate.data[c].respawn_at = p.respawn_ticks>0 ? now+p.respawn_ticks : long(4294967295)
+			events.emit(g, simulation.sim_event_with(components.EV_ITEM, t.player, t.hero, ce, g.arsenal_crate.data[c].kind, cp))
+			break
+		}
+	}
+}
+
+fn adopt_crates(g: game.Game, st: ArsenalStore) {
+	let r = rules_of(g)
+	// crates are components on the pickup units: they leave with them
+	if len(r.pickups)==0 {
+		return
+	}
+	let fresh: [pairs.Pair[pools.Entity, ArsenalCrate]] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let c = pools.row_at(g.transform, e.index)
+		if c<0 { continue }
+		let it = pairs.lower_by(r.pickups, g.unit.data[i].type_, (p, t) => p.type_<t)
+		if it==len(r.pickups)||r.pickups[it].type_!=g.unit.data[i].type_||pools.has(g.arsenal_crate, e) {
+			continue
+		}
+		push(fresh, pairs.Pair { a: e, b: ArsenalCrate { kind: it-0, respawn_at: 0 } })
+	}
+	for row in fresh {
+		pools.put(g.arsenal_crate, row.a, row.b)
+	}
+	// after the walk: adding may move the pool
+}
+
+fn loadout(g: game.Game, h: ArsenalHand, hero: pools.Entity, player: int, died: bool) {
+	let r = rules_of(g)
+	let first = len(h.ammo)==0
+	if first||died&&r.lose_on_death {
+		pairs.assign(h.ammo, len(r.weapons), 0)
+		for i in 0..len(r.weapons) {
+			h.ammo[i] = r.weapons[i].start
+		}
+		h.current = 0
+		var i = len(r.weapons)
+		while true {
+			let was = i
+			i -= 1
+			let more = was>0
+			if !more { break }
+			if selectable(h, i) {
+				h.current = i
+				break
+			}
+		}
+		// best weapon held
+	}
+	if died&&r.death_fine>num.zero()&&r.money>=0 {
+		let eco = sides.of(g, g.player_economy, player)
+		let fine = num.least(r.death_fine, num.most(num.zero(), eco.stock[r.money]))
+		if fine>num.zero() {
+			game_core.add_resource(g, player, r.money, -fine)
+		}
+	}
+	h.hero = hero
+	h.ready_at = g.tick
+	h.precise_remaining = num.zero()
+}
+
+fn fall_back(h: ArsenalHand) {
+	// the weapon in hand ran dry: the next lower slot with ammo, else the next higher one
+	var i = h.current-1
+	while i>=0 {
+		if selectable(h, i) {
+			h.current = i
+			return
+		}
+		i -= 1
+	}
+	for i2 in h.current+1..len(h.ammo) {
+		if selectable(h, i2) {
+			h.current = i2
+			return
+		}
+	}
+}
+
+fn selectable(h: ArsenalHand, slot: int) -> bool {
+	return slot<len(h.ammo)&&h.ammo[slot]!=0
+}
+
+fn rules_of(g: game.Game) -> ArsenalRules {
+	let r = arsenal_rules(g)
+	return r!=none ? pairs.the(r) : no_arsenal()
+}
+
+fn dir_of(angle: int) -> vec.V3 {
+	return direct_control_input.direct_control_direction(angle)
+}
+
+fn take(g: game.Game, h: ArsenalHand, hero: pools.Entity, player: int, p: ArsenalPickupType) -> bool {
+	let r = rules_of(g)
+	let hu = pools.row(g.unit, hero)
+	let max_hp = game_core.stat(g, hero, game_data.Stat.MaxHp)
+	var useful = p.money>num.zero()
+	if p.heal>num.zero()&&g.unit.data[hu].hp<max_hp {
+		useful = true
+	}
+	if p.weapon>=0 {
+		let have = h.ammo[p.weapon]
+		if have>=0&&have<r.weapons[p.weapon].max_ {
+			useful = true
+		}
+	}
+	if !useful {
+		return false
+	}
+	// full: the crate stays for later
+	if p.price>num.zero() {
+		let eco = sides.of(g, g.player_economy, player)
+		if eco.stock[r.money]<p.price {
+			if g.tick%max(outside.simulation_tick_rate(g), 1)==0 {
+				events.emit(g, simulation.sim_event_with(components.EV_NOT_ENOUGH, player, hero, pools.nobody(), r.money, g.transform.data[pools.row(g.transform, hero)].pos))
+			}
+			return false
+		}
+		game_core.add_resource(g, player, r.money, -p.price)
+	}
+	if p.money>num.zero() {
+		game_core.add_resource(g, player, r.money, p.money)
+	}
+	if p.heal>num.zero() {
+		g.unit.data[hu].hp = num.least(max_hp, g.unit.data[hu].hp+p.heal)
+	}
+	if p.weapon>=0 {
+		let at = p.weapon
+		let fresh = h.ammo[at]==0
+		if h.ammo[at]>=0 {
+			h.ammo[at] = min(r.weapons[p.weapon].max_, h.ammo[at]+p.ammo)
+		}
+		if fresh {
+			h.current = p.weapon
+		}
+		// a weapon you did not have goes into your hand
+	}
+	return true
+}
+
+fn arsenal_neutral_kill(g: game.Game, victim: pools.Entity, killer: int) {
+	let r = rules_of(g)
+	if arsenal_rules(g)==none||!r.pay_neutral||killer==0||killer==game_data.HOSTILE_NEUTRAL {
+		return
+	}
+	game_core.pay_unit_bounty(g, victim, killer)
+}
+
+fn arsenal_is_crate(g: game.Game, e: pools.Entity) -> bool {
+	return arsenal_store(g)!=none&&pools.has(g.arsenal_crate, e)
+}
+
+fn arsenal_hand(g: game.Game, player: int) -> ArsenalHand? {
+	let st = arsenal_store(g)
+	return st!=none&&player<len(pairs.the(st).hands) ? pairs.the(st).hands[player] : none
+}
+
+fn tick_arsenal(g: game.Game) {
+	let r = rules_of(g)
+	let st = arsenal_store(g)
+	if st==none {
+		return
+	}
+	if g.tick%max(outside.simulation_tick_rate(g), 1)==0 {
+		adopt_crates(g, pairs.the(st))
+	}
+	// crates spawned by scripts
+	for pl in 1..len(pairs.the(st).hands) {
+		let h = pairs.the(st).hands[pl]
+		let hero = direct_control.direct_control_hero_of(g, pl)
+		if !pools.alive(g.living, hero)||g.unit.data[pools.row(g.unit, hero)].hp<=num.zero() {
+			continue
+		}
+		if hero!=h.hero||len(h.ammo)==0 {
+			loadout(g, h, hero, pl, h.hero.index!=4294967295)
+		}
+		// a new hero: respawned
+	}
+	crates(g, pairs.the(st))
+	for pl in 1..len(pairs.the(st).hands) {
+		let h = pairs.the(st).hands[pl]
+		let hero = h.hero
+		if !pools.alive(g.living, hero)||g.unit.data[pools.row(g.unit, hero)].hp<=num.zero()||hero!=direct_control.direct_control_hero_of(g, pl) {
+			continue
+		}
+		let c = pools.find(g.combat, hero)
+		if c!=none {
+			pairs.the(c).target_ = pools.nobody()
+			pairs.the(c).auto_target = false
+		}
+		// the hand fires, not the unit's weapon system
+		if r.precise_cadence {
+			let speed = num.most(game_core.stat(g, hero, game_data.Stat.AttackSpeed), num.ratio(1, 10))
+			h.precise_remaining = weapon_cadence.advance_weapon_cadence(h.precise_remaining, g.dt*speed, true)
+		}
+		if driving.driving_data(g)==none||!driving.driving_is_driving(g, hero) {
+			fire(g, h, hero, pl)
+		}
+		// at the wheel the fire button is the handbrake
+		if r.precise_cadence {
+			h.precise_remaining = weapon_cadence.finish_weapon_cadence(h.precise_remaining)
+		}
+	}
+}
+
+fn arsenal_command(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_!=components.CMD_DIRECT_CONTROL_WEAPON {
+		return false
+	}
+	let st = arsenal_store(g)
+	if st==none||cmd.player==0||cmd.player>=len(pairs.the(st).hands) {
+		return true
+	}
+	let h = pairs.the(st).hands[cmd.player]
+	let n = len(h.ammo)
+	if n==0 {
+		return true
+	}
+	if cmd.param==WEAPON_NEXT||cmd.param==WEAPON_PREV {
+		let step = cmd.param==WEAPON_NEXT ? 1 : n-1
+		var k = 1
+		var i = (h.current+step)%n
+		while k<n {
+			if selectable(h, i) {
+				h.current = i
+				break
+			}
+			k += 1
+			i = (i+step)%n
+		}
+	} else if cmd.param>=WEAPON_SLOT&&cmd.param<WEAPON_SLOT+n&&selectable(h, int(cmd.param-WEAPON_SLOT)) {
+		h.current = int(cmd.param-WEAPON_SLOT)
+	}
+	return true
+}
+
+fn arsenal_store(g: game.Game) -> ArsenalStore? {
+	return arsenal_rules(g)!=none ? g.arsenal_store : none
+}
+
+fn arsenal_store2(g: game.Game) -> ArsenalStore? {
+	return arsenal_rules(g)!=none ? g.arsenal_store : none
+}
+
+fn arsenal_rules(g: game.Game) -> ArsenalRules? {
+	return g.arsenal_rules
+}
+
+fn new_arsenal_hand() -> ArsenalHand {
+	return ArsenalHand {
+		hero: pools.nobody(),
+		current: 0,
+		ready_at: 0,
+		ammo: [],
+		aim_active: false,
+		aim_trigger: false,
+		aim_pending: false,
+		aim_slot: -1,
+		aim_until: 0,
+		precise_remaining: num.zero()
+	}
+}
+
+fn arsenal_hand_with(ammo: [int]) -> ArsenalHand {
+	let it = new_arsenal_hand()
+	it.ammo = ammo
+	return it
+}
+
+fn _step_io_arsenal(g: game.Game, a: archive.Archive, r: ArsenalRules, c: int) {
+	g.arsenal_crate.data[c].kind = archive.small(a, g.arsenal_crate.data[c].kind, 2)
+	g.arsenal_crate.data[c].respawn_at = archive.half(a, g.arsenal_crate.data[c].respawn_at)
+	if g.arsenal_crate.data[c].kind>=len(r.pickups) {
+		archive.fail(a)
+	}
+}
+
+fn io_arsenal(g: game.Game, a: archive.Archive) {
+	let r = rules_of(g)
+	let st = arsenal_store(g)
+	if st==none {
+		return
+	}
+	let fractional_header: long = 0x41435731
+	// ACW1
+	var n: long = len(pairs.the(st).hands)
+	var header: long = r.precise_cadence ? fractional_header : n
+	header = archive.half(a, header)
+	let stored_fractional = header==fractional_header
+	if stored_fractional {
+		if !r.precise_cadence {
+			archive.fail(a)
+			return
+		}
+		n = archive.half(a, n)
+	} else {
+		n = header
+	}
+	// Legacy saves begin with the hand count and retain the readyAt tick.
+	if !a.writing {
+		if n>256 {
+			archive.fail(a)
+			return
+		}
+		pairs.assign_with(pairs.the(st).hands, int(n), () => arsenal_hand_with([]))
+	}
+	for hd in pairs.the(st).hands {
+		var k: long = len(hd.ammo)
+		hd.hero = archive.entity(a, hd.hero)
+		hd.current = archive.signed(a, hd.current, 2)
+		hd.ready_at = archive.half(a, hd.ready_at)
+		k = archive.half(a, k)
+		if !a.writing {
+			if k>32 {
+				archive.fail(a)
+				return
+			}
+			pairs.assign(hd.ammo, int(k), 0)
+		}
+		for at_x in 0..len(hd.ammo) {
+			hd.ammo[at_x] = archive.signed(a, hd.ammo[at_x], 4)
+		}
+		hd.aim_active = archive.flag(a, hd.aim_active)
+		hd.aim_trigger = archive.flag(a, hd.aim_trigger)
+		hd.aim_pending = archive.flag(a, hd.aim_pending)
+		hd.aim_slot = archive.signed(a, hd.aim_slot, 2)
+		hd.aim_until = archive.half(a, hd.aim_until)
+		if stored_fractional {
+			hd.precise_remaining = archive.number(a, hd.precise_remaining)
+			if hd.precise_remaining<num.zero() {
+				archive.fail(a)
+				return
+			}
+		}
+	}
+	// crates: ArsenalCrate components (ECS-only E2.4), ascending entity index
+	game_state.io_by_index6(g, a, p1 => _step_io_arsenal(g, a, r, p1))
+}
+
+fn hash_arsenal(g: game.Game, h: digest.Hasher, include_cadence: bool) {
+	let r = rules_of(g)
+	let st = arsenal_store(g)
+	if st==none {
+		return
+	}
+	digest.narrow(h, len(pairs.the(st).hands))
+	for a in pairs.the(st).hands {
+		digest.entity(h, a.hero)
+		digest.signed_narrow(h, a.current)
+		digest.narrow(h, a.ready_at)
+		if include_cadence&&r.precise_cadence {
+			digest.number(h, a.precise_remaining)
+		}
+		digest.narrow(h, len(a.ammo))
+		for n in a.ammo {
+			digest.signed_narrow(h, n)
+		}
+		if r.aim_windup {
+			digest.narrow(h, a.aim_active ? 1 : 0)
+			digest.narrow(h, a.aim_trigger ? 1 : 0)
+			digest.narrow(h, a.aim_pending ? 1 : 0)
+			digest.signed_narrow(h, a.aim_slot)
+			digest.narrow(h, a.aim_until)
+		}
+	}
+	let crates2 = pools.by_index(g.arsenal_crate)
+	digest.narrow(h, len(crates2))
+	for e in crates2 {
+		let c = pools.row(g.arsenal_crate, e)
+		digest.entity(h, e)
+		digest.narrow(h, g.arsenal_crate.data[c].kind)
+		digest.narrow(h, g.arsenal_crate.data[c].respawn_at)
+	}
+}

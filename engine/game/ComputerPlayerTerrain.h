@@ -24,10 +24,8 @@ struct AITerrain {
 
     void build(Simulation& sim, GameCore& m, const std::vector<uint8_t>* savedPass = nullptr);   // savedPass: from a save state
     bool valid() const { return cells > 0; }
-    // 8 neighbours of a walkable cell, f(n, cost 10 | 14); no corner cutting; never across bodies
-    template <class F> void neighbors(const MapGrid& g, int c, F&& f) const;
     int nearestWalkable(const MapGrid& g, int c, int radius = 8) const;
-    // Weighted shortest route between two cells (Dijkstra, ties by cell index). Extra cost per step:
+    // Weighted shortest route between two cells (Dijkstra, ties by cell index) with steps to 8 neighbours for 10 or 14, no corner cutting. Extra cost per step:
     // climb (elevation gained) * climbW / kUnit, over[n] * exposureW / kUnit, avoid[n] when given.
     bool route(const MapGrid& g, int from, int to, int climbW, int exposureW, const std::vector<uint16_t>* avoid,
                std::vector<int>& out, int maxVisit = 1 << 22) const;
@@ -35,32 +33,5 @@ struct AITerrain {
     static constexpr int32_t kFar = 1 << 30;
     void distances(const MapGrid& g, const std::vector<int>& from, int32_t limit, std::vector<int32_t>& out) const;
 };
-
-template <class F> void AITerrain::neighbors(const MapGrid& g, int c, F&& f) const {
-    static constexpr int dx[8] = {1, -1, 0, 0, 1, 1, -1, -1}, dy[8] = {0, 0, 1, -1, 1, -1, 1, -1};
-    auto stepOk = [&](int a, int b) {
-        if (b < 0 || !pass[size_t(b)]) return false;
-        if (g.hf || sphere) return true;
-        const int la = g.level[size_t(a)], lb = g.level[size_t(b)];
-        if (la == lb) return true;
-        return (la - lb == 1 || lb - la == 1) && ((g.flags[size_t(a)] | g.flags[size_t(b)]) & kCellRamp);
-    };
-    int orth[4];
-    for (int k = 0; k < 4; ++k) {
-        int n;
-        if (sphere) n = g.surf->neighbor(c, k);
-        else { const int x = c % w + dx[k], y = c / w + dy[k]; n = x >= 0 && y >= 0 && x < w && y < cells / w ? y * w + x : -1; }
-        orth[k] = stepOk(c, n) ? n : -1;
-        if (orth[k] >= 0) f(orth[k], 10);
-    }
-    for (int k = 4; k < 8; ++k) {
-        const int o1 = orth[dx[k] > 0 ? 0 : 1], o2 = orth[dy[k] > 0 ? 2 : 3];
-        if (o1 < 0 || o2 < 0) continue;
-        int n;
-        if (sphere) n = g.surf->neighbor(c, k);
-        else n = (c / w + dy[k]) * w + c % w + dx[k];
-        if (stepOk(c, n) && stepOk(o1, n) && stepOk(o2, n)) f(n, 14);
-    }
-}
 
 } // namespace nemi::game

@@ -17,7 +17,7 @@
         @media (orientation: portrait) { #tut { top: 64dp; } }
     </style>
 </head>
-<!-- Game wizard kit: the tutorial panel. Values from scripts/view/wizard/tutorial_view.lua (ui.set "tut"), buttons send
+<!-- Game wizard kit: the tutorial panel. Values from scripts/view/wizard/tutorial_view.fdg ("tut"), buttons send
      the hidden script commands wiz_tut_next / wiz_tut_skip (rules "commands", "card": false). -->
 <body>
 <div class="root" data-model="script">

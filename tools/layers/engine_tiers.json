@@ -7,7 +7,8 @@
     "core",
     "pulse",
     "data",
-    "strategy"
+    "strategy",
+    "fledge"
    ],
    "what": "numbers, containers, hashes, serialization"
   },
@@ -26,6 +27,7 @@
    "dirs": [
     "gfx",
     "platform",
+    "system",
     "services",
     "compute",
     "atlas",
@@ -37,7 +39,7 @@
    "name": "simulation-core",
    "dirs": [
     "spatial",
-    "geometry",
+   
     "sim",
     "physis",
     "markup",

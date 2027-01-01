@@ -143,7 +143,7 @@ void invalidFiles(){
     // Simulate an offset table that points to the same physical row twice.
     // Both entries now reference y=-2; the parser must reject duplicates.
     expect(offsetAt!=0,"synthetic offset table located");
-    uint64_t first=0;exr_detail::u64(data,offsetAt,first);
+    uint64_t first=0;std::memcpy(&first,data.data()+offsetAt,sizeof first);
     patch64(data,offsetAt+8,first);
     expect(!parseOpenExr(data,img,err)&&!err.empty(),
            "duplicate physical scanline offset refuses");

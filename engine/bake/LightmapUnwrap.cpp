@@ -1,7 +1,7 @@
 #include "LightmapUnwrap.h"
 #include <algorithm>
 #include <cmath>
-#include "xatlas.h"
+#include "engine/fledge/MeshUnwrap.h"
 
 namespace nemi::bake {
 
@@ -16,10 +16,9 @@ int unwrapLightmapUvs(render::Model& m, float texelsPerUnit, int padding, std::s
         bool skinned = false;
         for (const auto& p : mesh.primitives) skinned |= !p.jointPalette.empty();
         if (skinned) continue;   // skinned meshes are lit by probes
-        xatlas::Atlas* atlas = xatlas::Create();
+        std::vector<fledge::UnwrapInput> input;
         double area = 0;
         std::vector<std::vector<uint32_t>> local(mesh.primitives.size());
-        bool failed = false;
         for (size_t pi = 0; pi < mesh.primitives.size(); ++pi) {
             const auto& p = mesh.primitives[pi];
             uint32_t first = 0, count = 0;
@@ -31,46 +30,30 @@ int unwrapLightmapUvs(render::Model& m, float texelsPerUnit, int padding, std::s
                 const auto& a = m.vertices[first + li[t]].pos, &b = m.vertices[first + li[t + 1]].pos, &c = m.vertices[first + li[t + 2]].pos;
                 area += 0.5 * double(render::length(render::cross(b - a, c - a)));
             }
-            xatlas::MeshDecl d;
-            if (count == 0 || li.empty()) { error = m.path + ": mesh '" + mesh.name + "': empty primitive"; failed = true; break; }
-            d.vertexCount = count;
-            d.vertexPositionData = &m.vertices[first].pos;
-            d.vertexPositionStride = sizeof(render::ModelVertex);
-            d.vertexNormalData = &m.vertices[first].nrm;
-            d.vertexNormalStride = sizeof(render::ModelVertex);
-            d.indexCount = uint32_t(li.size());
-            d.indexData = li.data();
-            d.indexFormat = xatlas::IndexFormat::UInt32;
-            const auto err = xatlas::AddMesh(atlas, d, uint32_t(mesh.primitives.size()));
-            if (err != xatlas::AddMeshError::Success) { error = m.path + ": mesh '" + mesh.name + "': " + xatlas::StringForEnum(err); failed = true; break; }
+            if (count == 0 || li.empty()) { error = m.path + ": mesh '" + mesh.name + "': empty primitive"; return -1; }
+            input.push_back({.indices = li, .positions = &m.vertices[first].pos.x, .normals = &m.vertices[first].nrm.x,
+                             .vertexCount = count, .stride = sizeof(render::ModelVertex)});
         }
-        if (failed || area <= 0) { xatlas::Destroy(atlas); if (failed) return -1; continue; }
-        xatlas::ChartOptions co;
-        co.maxIterations = 2;
-        xatlas::PackOptions po;
-        po.padding = uint32_t(std::clamp(padding, 1, 8));
-        po.bilinear = true;
-        // single atlas sized for the expected lightmap density (padding then means texels in the bake)
-        po.texelsPerUnit = std::max(0.05f, texelsPerUnit);
-        po.resolution = 0;
-        xatlas::Generate(atlas, co, po);
-        const float dim = float(std::max(atlas->width, atlas->height));
-        if (atlas->meshCount != mesh.primitives.size() || dim <= 0) { xatlas::Destroy(atlas); continue; }
+        if (area <= 0) continue;
+        // one sheet sized for the expected lightmap density (padding then means texels in the bake)
+        const auto flat = fledge::unwrapMeshes(input, {.texelsPerUnit = std::max(0.05f, texelsPerUnit),
+                                                       .padding = std::clamp(padding, 1, 8), .iterations = 2});
+        if (!flat.failure.empty()) { error = m.path + ": mesh '" + mesh.name + "': " + flat.failure; return -1; }
+        const float dim = float(std::max(flat.width, flat.height));
+        if (dim <= 0) continue;
         render::LightmapUvMesh lm;
         lm.mesh = int(mi);
         lm.prims.resize(mesh.primitives.size());
         for (size_t pi = 0; pi < mesh.primitives.size(); ++pi) {
-            const xatlas::Mesh& xm = atlas->meshes[pi];
+            const fledge::UnwrapPart& part = flat.parts[pi];
             auto& lp = lm.prims[pi];
-            lp.xref.resize(xm.vertexCount); lp.uv.resize(size_t(xm.vertexCount) * 2);
-            for (uint32_t v = 0; v < xm.vertexCount; ++v) {
-                lp.xref[v] = xm.vertexArray[v].xref;
-                for (int k = 0; k < 2; ++k)
-                    lp.uv[size_t(v) * 2 + size_t(k)] = uint16_t(std::clamp(xm.vertexArray[v].uv[k] / dim, 0.0f, 1.0f) * 65535.0f + 0.5f);
+            lp.xref.reserve(part.vertices.size()); lp.uv.reserve(part.vertices.size() * 2);
+            for (const fledge::UnwrapVertex& v : part.vertices) {
+                lp.xref.push_back(v.source);
+                for (float texel : {v.x, v.y}) lp.uv.push_back(uint16_t(std::clamp(texel / dim, 0.0f, 1.0f) * 65535.0f + 0.5f));
             }
-            lp.indices.assign(xm.indexArray, xm.indexArray + xm.indexCount);
+            lp.indices.assign(part.indices.begin(), part.indices.end());
         }
-        xatlas::Destroy(atlas);
         out.push_back(std::move(lm));
     }
     if (out.empty()) return 0;

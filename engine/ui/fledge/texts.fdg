@@ -1,0 +1,41 @@
+// Words of a game in the player's language, for the menus
+use json
+use profiles
+
+extern fn nemi_menu_text(key: str, name: str, n: f64) -> str
+extern fn nemi_menu_has_text(key: str) -> bool
+
+fn word(key: str) -> str = nemi_menu_text(key, "", 0.0)
+
+fn counted(key: str, name: str, n: f64) -> str = nemi_menu_text(key, name, n)
+
+// "@key": the text of the game in the player's language
+fn local(v: json.Value) -> json.Value {
+	let s = json.str_of(v)
+	return starts_with(s, "@") ? json.Str(word(s[1..])) : v
+}
+
+fn currency(id: str) -> str = nemi_menu_has_text("currency."+id) ? word("currency."+id) : id
+
+fn _amount(v: json.Value) -> str {
+	return match v {
+		json.Str(s) => s
+		_ => json.write(v)
+	}
+}
+
+// "+40 gold  +1 gems", by name; `sign` stands before each number
+fn amounts(all: json.Value, sign: str) -> str {
+	let values = profiles.named(all)
+	let names = keys(values)
+	sort(names)
+	return join(map(names, k => sign+_amount(values[k])+" "+currency(k)), "  ")
+}
+
+// As `amounts`; a game may have its own words for a price in "price.NAME"
+fn price(all: json.Value) -> str {
+	let values = profiles.named(all)
+	let names = keys(values)
+	sort(names)
+	return join(map(names, k => nemi_menu_has_text("price."+k) ? counted("price."+k, "count", profiles.number(values[k])) : _amount(values[k])+" "+currency(k)), "  ")
+}

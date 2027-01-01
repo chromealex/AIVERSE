@@ -1,4 +1,4 @@
-// TerraWeave: bounded, sparse grass patch management and soil disturbance.
+// TerraWeave: bounded, sparse grass patch management and soil disturbance. The work is in Fledge: engine/fledge/grass_cover.fdg.
 // A patch represents up to 262,144 potential blades, with no per-blade ECS
 // entities, persistent arrays, or iteration during dig/erosion updates.
 #pragma once
@@ -25,13 +25,10 @@ struct GrassCoverChange {
 class GrassCoverRegistry {
 public:
     static constexpr size_t kMaxPatches=4096;
-    static constexpr size_t kMaxBucketPatches=64;
-    static constexpr int64_t kBucketCm=6400;
 
     size_t size() const {return patches_.size();}
     void exchangeSnapshotState(GrassCoverRegistry& other) noexcept {
         patches_.swap(other.patches_);
-        buckets_.swap(other.buckets_);
     }
     const GrassPatch* find(uint64_t key) const {
         const auto it=patches_.find(key);
@@ -49,14 +46,15 @@ public:
         if(patches.size()>kMaxPatches)
             throw std::length_error("TerraWeave grass registry budget");
         std::map<uint64_t,GrassPatch> next;
+        checkGrassPatches(patches);
         for(const auto& patch:patches) {
-            validate(patch);
+            if(!patch.key)
+                throw std::invalid_argument("TerraWeave grass patch key must be nonzero");
             if(!next.emplace(patch.key,patch).second)
                 throw std::invalid_argument("TerraWeave duplicate grass patch");
         }
-        auto buckets=buildBuckets(next);
+        checkDensity(next);
         patches_.swap(next);
-        buckets_.swap(buckets);
     }
     void upsert(GrassPatch patch) {
         validate(patch);
@@ -64,17 +62,12 @@ public:
         if(!next.contains(patch.key) && next.size()>=kMaxPatches)
             throw std::length_error("TerraWeave grass registry budget");
         next.insert_or_assign(patch.key,std::move(patch));
-        auto buckets=buildBuckets(next);
+        checkDensity(next);
         patches_.swap(next);
-        buckets_.swap(buckets);
     }
     bool erase(uint64_t key){
         if(!patches_.contains(key))return false;
-        auto next=patches_;
-        next.erase(key);
-        auto buckets=buildBuckets(next);
-        patches_.swap(next);
-        buckets_.swap(buckets);
+        patches_.erase(key);
         return true;
     }
     // Replace sparse aggregate cover from a trusted revision-ordered
@@ -132,75 +125,25 @@ public:
         if(earth.vertices.size()>65536)
             throw std::length_error("TerraWeave grass earth edit budget");
 
-        std::map<uint64_t,uint64_t> weightedDamage;
-        std::set<EarthVertex> visited;
-        for(const auto& edit:earth.vertices) {
-            if(!visited.insert(edit.vertex).second)
-                throw std::invalid_argument("TerraWeave duplicate grass earth vertex");
-            const int64_t x=edit.vertex.x*int64_t(spacingCm);
-            const int64_t z=edit.vertex.z*int64_t(spacingCm);
-            const RectCm cell{x,z,x+spacingCm,z+spacingCm};
-            validateRect(cell);
-            const uint64_t diff=edit.afterCm>=edit.beforeCm ?
-                uint64_t(int64_t(edit.afterCm)-edit.beforeCm) :
-                uint64_t(int64_t(edit.beforeCm)-edit.afterCm);
-            const uint32_t severity=uint32_t(
-                std::min<uint64_t>(1000u,diff*20u));
-            if(!severity)continue;
-            const int64_t bx0=detail::floorDiv(cell.minX,kBucketCm);
-            const int64_t bx1=detail::floorDiv(cell.maxX-1,kBucketCm);
-            const int64_t bz0=detail::floorDiv(cell.minZ,kBucketCm);
-            const int64_t bz1=detail::floorDiv(cell.maxZ-1,kBucketCm);
-            // Each edit touches at most 3x3 grass bins (10m grid cells,
-            // 64m grass bins). Dedup patch IDs across bucket borders.
-            std::set<uint64_t> candidates;
-            for(int64_t bz=bz0;bz<=bz1;++bz)
-                for(int64_t bx=bx0;bx<=bx1;++bx)
-                    if(const auto it=buckets_.find({bx,bz});
-                       it!=buckets_.end())
-                        candidates.insert(it->second.begin(),it->second.end());
-            for(uint64_t id:candidates) {
-                const GrassPatch& patch=patches_.at(id);
-                const uint64_t overlap=overlapArea(cell,patch.bounds);
-                if(overlap)weightedDamage[id]+=overlap*severity;
-            }
-        }
-
-        // All calculations complete before modifying saved patch coverage.
-        auto next=patches_;
+        const auto all=list(patches_);
+        const auto cover=fledge::digGrass(all,earth.vertices,spacingCm);
+        if(cover.empty() && !all.empty())
+            throw std::invalid_argument("TerraWeave duplicate grass earth vertex or outside of the world");
         std::vector<GrassCoverChange> changes;
-        changes.reserve(weightedDamage.size());
-        for(const auto& [id,weighted]:weightedDamage) {
-            auto& patch=next.at(id);
-            const uint64_t area=areaCm2(patch.bounds);
-            const uint32_t loss=uint32_t(std::min<uint64_t>(
-                1000u,(weighted+area/2u)/area));
-            const uint32_t before=patch.coveragePermille;
-            const uint32_t after=uint32_t(
-                uint64_t(before)*(1000u-loss)/1000u);
+        for(size_t i=0;i<cover.size();++i) {
+            auto& patch=patches_.at(all[i]->key);
+            const uint32_t before=patch.coveragePermille,after=uint32_t(cover[i]);
             if(before==after)continue;
             patch.coveragePermille=after;
-            changes.push_back({id,before,after,earth.revision});
+            changes.push_back({patch.key,before,after,earth.revision});
         }
-        patches_.swap(next);
         return changes;
     }
 
 private:
-    using Bucket=std::pair<int64_t,int64_t>;
     static bool intersects(RectCm a,RectCm b) {
         return a.maxX>b.minX && b.maxX>a.minX &&
                a.maxZ>b.minZ && b.maxZ>a.minZ;
-    }
-    static uint64_t areaCm2(RectCm r) {
-        return uint64_t(r.maxX-r.minX)*uint64_t(r.maxZ-r.minZ);
-    }
-    static uint64_t overlapArea(RectCm a,RectCm b) {
-        if(!intersects(a,b))return 0;
-        return uint64_t(std::min(a.maxX,b.maxX)-
-                        std::max(a.minX,b.minX))*
-               uint64_t(std::min(a.maxZ,b.maxZ)-
-                        std::max(a.minZ,b.minZ));
     }
     static void validateRect(RectCm rect) {
         if(rect.minX>=rect.maxX || rect.minZ>=rect.maxZ ||
@@ -213,27 +156,17 @@ private:
             throw std::invalid_argument("TerraWeave grass patch key must be nonzero");
         (void)prepareGrassPatch(patch); // also validates bounded geometry and ecology
     }
-    static std::map<Bucket,std::vector<uint64_t>>
-    buildBuckets(const std::map<uint64_t,GrassPatch>& patches){
-        std::map<Bucket,std::vector<uint64_t>> out;
-        for(const auto& [id,patch]:patches){
-            const RectCm r=patch.bounds;
-            const int64_t x0=detail::floorDiv(r.minX,kBucketCm);
-            const int64_t x1=detail::floorDiv(r.maxX-1,kBucketCm);
-            const int64_t z0=detail::floorDiv(r.minZ,kBucketCm);
-            const int64_t z1=detail::floorDiv(r.maxZ-1,kBucketCm);
-            for(int64_t z=z0;z<=z1;++z)
-                for(int64_t x=x0;x<=x1;++x){
-                    auto& v=out[{x,z}];
-                    if(v.size()>=kMaxBucketPatches)
-                        throw std::length_error("TerraWeave grass local patch density budget");
-                    v.push_back(id);
-                }
-        }
+    static std::vector<const GrassPatch*> list(const std::map<uint64_t,GrassPatch>& patches){
+        std::vector<const GrassPatch*> out;
+        out.reserve(patches.size());
+        for(const auto& entry:patches)out.push_back(&entry.second);
         return out;
     }
+    static void checkDensity(const std::map<uint64_t,GrassPatch>& patches){
+        if(fledge::crowdedGrass(list(patches)))
+            throw std::length_error("TerraWeave grass local patch density budget");
+    }
     std::map<uint64_t,GrassPatch> patches_;
-    std::map<Bucket,std::vector<uint64_t>> buckets_;
 };
 
 } // namespace nemi::terraweave

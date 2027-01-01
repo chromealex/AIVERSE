@@ -1,0 +1,18 @@
+use game/num
+
+fn numeric_mode() -> NumericMode = num.FLOAT ? NumericMode.Float : NumericMode.Deterministic
+fn deterministic_simulation() -> bool = numeric_mode()==NumericMode.Deterministic
+
+enum NumericMode { Deterministic, Float }
+
+fn ordinal_numeric_mode(x: NumericMode) -> int {
+	return match x {
+		Deterministic => 0
+		Float => 1
+	}
+}
+
+fn numeric_mode_of(n: int) -> NumericMode {
+	if n==1 { return NumericMode.Float }
+	return NumericMode.Deterministic
+}

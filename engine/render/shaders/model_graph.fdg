@@ -1,0 +1,52 @@
+// The places of a shader graph in the shaders of models (engine/render/graph/ShaderGraph.h). tools/fledge/shaders.py writes both functions into
+// the shaders that call them, with their parameters as variables of these names, and the engine puts there what it makes of the nodes. It reads
+// the first ones and changes the last ones: ModelGraphText.h knows the names.
+
+// shaders.py: open has_vertex_graph = defined(NEMI_VERTEX_GRAPH)
+fn has_vertex_graph() -> bool { return true }
+
+// shaders.py: open has_graph = defined(NEMI_GRAPH)
+fn has_graph() -> bool { return true }
+
+struct Bent {
+	at: vec4
+	n: vec3
+}
+
+// The point in the model and what stands on its surface there.
+fn vertex_graph(
+	sg_uv, sg_uv0: vec2,
+	sg_object, sg_world, sg_c0, sg_c1, sg_c2, sg_normal, sg_view: vec3,
+	sg_color: vec4,
+	sg_time: float,
+	sg_anim, sg_at: vec4,
+	sg_turn: vec3
+) -> Bent {
+	var bent = Bent { at: sg_at, n: sg_turn }
+	bent.n = sg_turn
+	return bent
+}
+
+// The fourth value of the last four says that the graph has given it.
+struct Painted {
+	base: vec4
+	surface: vec4 // roughness, metallic, occlusion
+	given: vec4 // 1: the graph gives that one of `surface`
+	emission: vec4
+	n: vec4
+	under: vec4 // colour of the light that comes through skin
+	depth: vec4 // thickness, 1; how much comes through, 1
+}
+
+fn fragment_graph(
+	sg_uv: vec2,
+	sg_world, sg_object, sg_normal, sg_view: vec3,
+	sg_color: vec4,
+	sg_time: float,
+	sg_screen: vec2,
+	sg_input, sg_base, sg_surface, sg_given, sg_emission, sg_n, sg_under, sg_depth: vec4
+) -> Painted {
+	var painted = Painted { base: sg_base, surface: sg_surface, given: sg_given, emission: sg_emission, n: sg_n, under: sg_under, depth: sg_depth }
+	painted.base = sg_base
+	return painted
+}

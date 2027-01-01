@@ -1,0 +1,41 @@
+// Static createTypedIncomeModule from examples/native/income/Income.cpp.
+// GPU-TWIN and SIMD exempt for serial installation and ordered stock updates.
+use game/game
+use game/match_run as run
+use game/native
+use game/native_fields as wire
+use game/native_system as system
+use game/pools
+use game/resource_goal as goal
+use game/rule_scripts
+use game/system_access as access
+use game_data as data
+
+struct State { amount, resource: long }
+
+fn handles(id:str) -> bool = id=="income"
+
+fn _copy(s:State) -> State = State {amount:s.amount,resource:s.resource}
+fn _encode(s:State) -> wire.Projection =
+	wire.Projection {fields:{"amount":s.amount,"resource":s.resource},arrays:{}}
+
+// NativeSystem::ported pins both settings. Reject even an otherwise valid
+// save for a different configuration, before replacing the current state.
+fn _decode(x:wire.Projection,s:State) -> bool = wire.same(x,_encode(s))
+
+fn _tick(g:game.Game,s:State) {
+	if g.tick%g.tick_rate==0 { goal.grant(g,s.amount,int(s.resource)) }
+}
+
+fn install(r:run.Run,s:rule_scripts.Scripts,id:str,cfg,map_:data.Node,placed:[pools.Entity],command:int) -> native.Entry! {
+	if !handles(id) { fail("unexpected typed Income module") }
+	let fields = goal.setup(r.g,id,cfg)?
+	let initial = State {amount:fields["amount"],resource:fields["resource"]}
+	let slot = system.encoded(r,id,"native.income.State",initial,_copy,_encode,_decode,none)?
+	let a = access.named("")
+	access.read(a,["PlayerInfo"])
+	access.read_world(a,["PlayerRoster","SideRoster"])
+	access.write(a,["PlayerEconomy"])
+	system.step(slot,a,_tick)
+	return native.Entry {id,config:data.write(cfg),version:1,command,fields:{},valid:(a,b)=>len(b)==0}
+}

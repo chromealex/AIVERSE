@@ -1,0 +1,119 @@
+// CommandFeed and Commander, engine/net/authority/Commander.cpp.
+// Reuse the short native replay scenario to exercise actual match state.
+use game/actor_commander as cmd
+use game/actor_wire as wire
+use game/archive
+use game/command
+use game/components
+use game/digest
+use game/map_grid as grid
+use game/match_run as sim
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game_data as data
+use net_conn as net
+
+const RULES=@"{""types"":{""scout"":{""health"":{""max"":40},""move"":{""speed"":3,""radius"":0.4}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+const MAP=@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""scout"",""owner"":1,""pos"":[2,2]},{""type"":""scout"",""owner"":2,""pos"":[8,8]}]}"
+
+fn _hash(raw:[u8]) -> u64 {
+	let h=digest.new_hasher()
+	digest.raw(h,raw)
+	return unchecked(u64(h.at))
+}
+
+fn _game() -> sim.Run! {
+	let w=setup._small(MAP)
+	w.rules=RULES
+	w.seed=9
+	return setup.begin(w)?.run
+}
+
+test "authority feed matches C++ snapshot and every command frame" {
+	let r=_game()?
+	let packets:[[u8]]=[]
+	assert cmd.match_packets(r,2,10,b=>push(packets,b))
+	assert len(packets)==2&&len(packets[0])==34
+	if !num.FLOAT {
+		assert _hash(packets[0])==13788243661516897387
+		assert len(packets[1])==2920&&_hash(packets[1])==9977451839580731316
+	}
+	let f=cmd.feed()
+	for i in 0..20 {
+		if i==5 {
+			let c=command.new_command()
+			c.tick=5
+			c.player=1
+			c.seq=1
+			c.type_=components.CMD_MOVE
+			c.units=[r.g.mobile.owner[0]]
+			c.point=grid.cell_center(pairs.the(r.g.state).grid,7,2)
+			cmd.staged(f,c)
+			sim.inject(r,command.clone_command(c))
+			c.player=2
+			c.units=[]
+		}
+		assert sim.step(r)
+		cmd.executed(f,r,i,true)
+	}
+	let frames=cmd.take_frames(f)
+	assert len(frames)==1&&len(cmd.take_frames(f))==0
+	let h=sim.checksum(r)
+	if !num.FLOAT {
+		assert len(frames[0])==233&&_hash(frames[0])==8953896389851703115
+		assert unchecked(u64(h))==2448521299498187584
+	}
+	assert cmd.confirm(f,20,h)==cmd.Verdict.Ok
+	assert cmd.confirm(f,20,h^1)==cmd.Verdict.Differs
+	assert cmd.confirm(f,5,0)==cmd.Verdict.Unknown
+	cmd.executed(f,r,20,false)
+	assert cmd.confirm(f,20,h)==cmd.Verdict.Unknown
+	if num.FLOAT { return }
+	let pair=net.pair(net.usual_pair())
+	let c=cmd.open(pair[1],data.parse(RULES)?,data.parse(MAP)?)?
+	for b in packets { assert cmd._accept(c,b) }
+	assert c.ready&&c.header.slot==2&&cmd.connected(c)
+	let view=_game()?
+	cmd.attach(c,view)?
+	assert cmd._accept(c,frames[0])
+	for _ in 0..10 { cmd.update(c,0.25) }
+	assert view.g.tick==20&&sim.checksum(view)==h
+	cmd.detach(c)
+	pair[0].close()
+	pair[1].close()
+}
+
+test "authority feed wraps consecutive uint32 ticks and rejects a gap" {
+	if num.FLOAT { return }
+	let pair=net.pair(net.usual_pair())
+	let c=cmd.client(pair[1],0)?
+	c.header.tick=4294967295
+	let b=cmd._packet(wire.FRAMES)
+	for tick in [long(4294967295),0,1] {
+		archive.half(b,tick)
+		archive.half(b,0)
+	}
+	assert cmd._accept(c,b.data)
+	assert len(c.frames)==3&&c.frames[1].tick==0&&c.frames[2].tick==1
+	let bad=cmd._packet(wire.FRAMES)
+	archive.half(bad,3)
+	archive.half(bad,0)
+	assert !cmd._accept(c,bad.data)
+	pair[0].close()
+	pair[1].close()
+}
+
+test "authority feed retains the last sixty confirmations and drops unwatched input" {
+	let f=cmd.feed()
+	let r=_game()?
+	for t in 1..62 {
+		r.g.tick=t*20
+		cmd.executed(f,r,r.g.tick-1,true)
+	}
+	assert len(f.sums)==60&&cmd.confirm(f,20,0)==cmd.Verdict.Unknown
+	assert has(f.sums,long(40))
+	cmd.staged(f,command.new_command())
+	cmd.executed(f,r,1220,false)
+	assert len(f.frames)==0&&len(f.staged)==0&&len(f.sums)==0
+}

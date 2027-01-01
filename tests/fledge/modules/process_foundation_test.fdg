@@ -1,0 +1,158 @@
+// checkPlanetFoundationLoss in tests/world_processes_gamecore_native_test.cpp
+use cube_sphere as cube
+use ecs
+use ecs_world as world
+use fracture
+use game/common_components as common
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/process_foundation as base
+use game/surface
+use game/vec
+use processes
+use shatter
+
+struct Fixture {
+	g: game.Game
+	s: fracture.Structure
+	previous,next: surface.Surface
+	rows: [base.Foundation]
+	root,child,other,moon: ecs.Entity
+	pos,safe,lunar: vec.V3
+}
+
+fn _surface() -> surface.Surface {
+	let terra = surface.BodyDef {
+		id:"terra",kind:surface.BodyKind.Planet,radius:num.of(64),face_size:8,
+		sea_level:num.zero(),orbit_altitude:num.zero(),parent:-1,orbit_radius:num.zero(),
+		orbit_period:num.zero(),orbit_phase:num.zero(),pos:vec.new_v3(),row_base:0,corner_base:0
+	}
+	let moon = surface.clone_body_def(terra)
+	moon.id = "moon"
+	let s = surface.Surface {bodies:[terra,moon],start_body:0,w:0,h:0,corners:[],tab:none}
+	surface.surface_build(s)
+	return s
+}
+
+fn _member(g: game.Game,s: fracture.Structure,pos: vec.V3,anchored: bool) -> ecs.Entity {
+	let owner = game.create(g)
+	let e = pools.in_world(owner)
+	var t = common.new_transform()
+	t.pos = pos
+	pools.put(g.transform,owner,t)
+	world.put(s.members,e,shatter.ShatterMember {anchored,broken:false,detached:false})
+	world.put(s.falls,e,fracture.no_note())
+	return e
+}
+
+fn _fixture() -> Fixture {
+	let previous = _surface()
+	let next = surface.clone_surface(previous)
+	let sphere = cube.sphere(8,num.zero())
+	for i in 7..9 {
+		for j in 7..9 {
+			for k in cube.same_corners(sphere,0,i,j) {next.corners[k]= -16}
+		}
+	}
+	let g = game.new_game()
+	let s = fracture.structure(g.world)
+	let pos = surface.cell_center(previous,surface.grid_cell(previous,0,0,7,7))
+	let safe = surface.cell_center(previous,surface.grid_cell(previous,0,1,3,3))
+	let lunar = surface.cell_center(previous,surface.grid_cell(previous,1,0,7,7))
+	let root = _member(g,s,pos,true)
+	let child = _member(g,s,pos,false)
+	let other = _member(g,s,safe,true)
+	let moon = _member(g,s,lunar,true)
+	world.put(s.bonds,pools.in_world(game.create(g)),shatter.ShatterBond {
+		first:root,second:child,strength:100,damage:0,enabled:true
+	})
+	let rows = [base.foundation(root,"terra",[pos]),base.foundation(other,"terra",[safe]),base.foundation(moon,"moon",[lunar])]
+	return Fixture {g,s,previous,next,rows,root,child,other,moon,pos,safe,lunar}
+}
+
+test "planet FRACTURE foundation loss propagates once, rolls back and respects redundant contacts" {
+	let f = _fixture()
+	let p = f.s.members
+	let before = world.keep(p)
+	let events = world.keep(f.s.falls)
+	let malformed = copy(f.rows)
+	push(malformed,f.rows[0])
+	assert base.reconcile(f.s,f.previous,f.next,malformed,7)==none
+	assert p.data[0].anchored&&len(fracture.pending(f.s))==0
+	let result = pairs.the(base.reconcile(f.s,f.previous,f.next,f.rows,7))
+	assert len(result.lost_anchors)==1&&ecs.same(result.lost_anchors[0],f.root)
+	assert len(result.newly_detached)==2&&ecs.same(result.newly_detached[0],f.root)&&ecs.same(result.newly_detached[1],f.child)
+	assert !p.data[0].anchored&&p.data[0].detached&&p.data[1].detached
+	assert !p.data[2].detached&&!p.data[3].detached
+	assert len(result.preserve_pose)==4
+	for i in 0..4 {assert result.preserve_pose[i]==pools.packed(pools.of_world(p.owner[i]))}
+	for e in [f.root,f.child] {assert pools.get(f.g.transform,pools.of_world(e)).pos==f.pos}
+	let pending = fracture.pending(f.s)
+	assert len(pending)==2&&pending[0].tick==7&&pending[1].tick==7
+	let again = pairs.the(base.reconcile(f.s,f.previous,f.next,f.rows,7))
+	assert len(again.lost_anchors)==0&&len(again.newly_detached)==0&&len(fracture.pending(f.s))==2
+	assert len(again.preserve_pose)==4
+	world.restore(p,before)
+	world.restore(f.s.falls,events)
+	assert p.data[0].anchored&&len(fracture.pending(f.s))==0
+	push(f.rows[0].feet,f.safe)
+	let redundant = pairs.the(base.reconcile(f.s,f.previous,f.next,f.rows,7))
+	assert len(redundant.lost_anchors)==0&&!p.data[1].detached
+	f.rows[0].minimum_contacts = 2
+	let both = pairs.the(base.reconcile(f.s,f.previous,f.next,f.rows,7))
+	assert len(both.lost_anchors)==1&&len(fracture.pending(f.s))==2
+}
+
+test "planet FRACTURE rejects invalid support batches before changing the graph" {
+	let f = _fixture()
+	assert base.reconcile(f.s,f.previous,_surface(),f.rows,7)==none
+	assert base.reconcile(f.s,f.previous,f.next,f.rows,processes.NEVER)==none
+	let bad = base.foundation(f.other,"terra",[f.safe])
+	let rows = [f.rows[0],bad]
+	bad.minimum_contacts = 0
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.minimum_contacts = 1
+	bad.maximum_gap = num.of(5)
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.maximum_gap = num.ratio(1,8)
+	bad.feet = [f.lunar]
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.feet = [surface.project(f.previous,f.safe,num.of(2))]
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.feet = array(65,f.safe)
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.feet = [f.safe]
+	bad.body_id = "missing"
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	bad.body_id = "terra"
+	bad.member = ecs.Entity {index:f.other.index,gen:f.other.gen+1}
+	assert base.reconcile(f.s,f.previous,f.next,rows,7)==none
+	assert f.s.members.data[0].anchored&&!f.s.members.data[1].detached&&len(fracture.pending(f.s))==0
+}
+
+test "planet FRACTURE raised ground supports anchors and preserves broken or detached poses" {
+	let f = _fixture()
+	for i in 0..len(f.next.corners) {
+		if f.next.corners[i]<0 {f.next.corners[i]=16}
+	}
+	f.s.members.data[1].broken = true
+	f.s.members.data[3].detached = true
+	let change = pairs.the(base.reconcile(f.s,f.previous,f.next,[f.rows[0]],7))
+	assert len(change.lost_anchors)==0&&len(change.newly_detached)==0&&len(change.preserve_pose)==3
+	assert change.preserve_pose[1]==pools.packed(pools.of_world(f.child))
+	assert change.preserve_pose[2]==pools.packed(pools.of_world(f.moon))
+	assert f.s.members.data[0].anchored&&len(fracture.pending(f.s))==0
+}
+
+test "planet FRACTURE reports losses by packed owner and leaves members without notes out of the outbox" {
+	let f = _fixture()
+	let extra = pools.in_world(game.create(f.g))
+	world.put(f.s.members,extra,shatter.ShatterMember {anchored:true,broken:false,detached:false})
+	let row = base.foundation(extra,"terra",[f.pos])
+	let change = pairs.the(base.reconcile(f.s,f.previous,f.next,[row,f.rows[0]],7))
+	assert len(change.lost_anchors)==2&&ecs.same(change.lost_anchors[0],f.root)&&ecs.same(change.lost_anchors[1],extra)
+	assert len(change.newly_detached)==3&&ecs.same(change.newly_detached[2],extra)
+	assert len(change.preserve_pose)==3&&len(fracture.pending(f.s))==2
+}

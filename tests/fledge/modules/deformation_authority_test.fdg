@@ -1,0 +1,84 @@
+// GameCore.cpp registration, with the plates from tests/physics/deformation_mesh.cpp.
+use encoding
+use game/archive
+use game/deformation_motion as motion
+use game/match_peer as peer
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/persistent_ecs as saved
+use game/pools
+
+const ID = "game.deformation.motion"
+
+fn _plates(role: run.Role, kind: int) -> setup.Wish {
+	let w = setup._small(@"{""size"":[8,8],""players"":[{""name"":""A"",""team"":1}],
+		""terrain"":{""rows"":[""........"",""........"",""........"",""........"",""........"",""........"",""........"",""........""]},
+		""entities"":[{""type"":""plate"",""owner"":1,""pos"":[3,3]},{""type"":""plate"",""owner"":1,""pos"":[6,3]}]}")
+	w.role = role
+	let flags = @"""box3dMesh"":"+(kind==3 ? "false" : "true")+@",""box3dDynamic"":"+(kind==4 ? "false" : "true")+
+		(kind==2 ? @",""collision"":false" : "")
+	let desc = kind==1 ? @"""sprite"":{""sheet"":""plate.png"",""size"":[2,2],""anchor"":[0.5,0.5],""deformation"":{""strength"":0," : @"""view"":{""model"":""plate.obj"",""forward"":""+x"",""center"":false,""deformation"":{""points"":[],"
+	w.rules = @"{""types"":{""plate"":{""health"":{""max"":10},"+desc+flags+"}}}}}"
+	return w
+}
+
+test "deformation authority native GameCore checksums for all roles and recipes" {
+	let plain = num.FLOAT ? u64(0xa97a8b179174f72d) : u64(0x165b2ff68739029a)
+	let moving = num.FLOAT ? u64(0xedf5ef2d58d9afb3) : u64(0xf1be4c349b74d11e)
+	for role in [run.Role.Offline,run.Role.Authority,run.Role.LockstepPeer,run.Role.ReplicaClient,run.Role.Mirror,run.Role.Replay] {
+		for kind in 0..5 {
+			let w = _plates(role,kind)
+			for enabled in [false,true] {
+				let m = enabled ? setup.begin_with_physics(w)? : setup.begin(w)?
+				let may = enabled&&(role==run.Role.Offline||role==run.Role.Authority)
+				let carried = may&&kind<2
+				assert run.can_use_single_authority_physics(m.run)==may
+				assert contains(saved.component_ids(m.run.parts),ID)==carried
+				assert unchecked(u64(run.checksum(m.run)))==(carried ? moving : plain)
+				if role==run.Role.LockstepPeer&&enabled { assert peer.why_not(m.run)!="" }
+			}
+		}
+	}
+}
+
+// Native capturePersistentSchema on the first plate (id 1), including entity and count.
+const FIXED = "01000000010000000000000000000000000000000000000000000000000000000000000000000000000000000080fcffffffffff00000000000000000000000000000000000000000000000000000000000000000000010000000000010900000003"
+const FLOATING = "01000000010000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000cc00000000000000000000000000000000000000000000000000000000000000000000000000000f03f010900000003"
+
+test "deformation authority native motion bytes migrations and rollback" {
+	let m = setup.begin_with_physics(_plates(run.Role.Offline,0))?
+	let r = m.run
+	let p = m.g.deformation_motion
+	let e = m.g.unit.owner[0]
+	let x = motion.new_deformation_motion()
+	x.linear.y = num.ratio(-7,2)
+	x.asleep = true
+	assert motion.set_limit(x,9)&&motion.set_policy(x,3)
+	pools.put(p,e,x)
+	let schema = r.parts.all[saved._find(r.parts,ID)]
+	assert schema.version==3&&len(schema.older)==2
+	let a = archive.writer()
+	schema.write(a)
+	assert a.ok&&encoding.hex(str(a.data))==(num.FLOAT ? FLOATING : FIXED)
+	let sum = run.checksum(r)
+	let original = run.write(r)
+	let snapshot = run.share_moment(r)
+	run.before_write(r)
+	pools.drop(p,e)
+	assert run.checksum(r)!=sum
+	run.go_back(r,snapshot)
+	assert run.checksum(r)==sum&&pools.get(p,e).impact_policy==3
+	for old in schema.older {
+		let reader = archive.reader(a.data[..len(a.data)-(old.version==2 ? 1 : 5)])
+		old.read(reader)
+		assert reader.ok&&archive.left(reader)==0
+		let loaded = pools.get(p,e)
+		assert loaded.impact_limit==(old.version==2 ? 9 : 0)&&loaded.impact_policy==0
+		assert loaded.linear.y==x.linear.y&&loaded.asleep
+	}
+	assert run.read(r,original)==""&&run.checksum(r)==sum
+	let plain = setup.begin(_plates(run.Role.Offline,0))?.run
+	let before = run.checksum(plain)
+	assert run.read(plain,original)!=""&&run.checksum(plain)==before
+}

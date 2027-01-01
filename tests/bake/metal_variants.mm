@@ -1,7 +1,7 @@
 // Compile the runtime sources on the actual Metal device, including the normal-mapped path.
 #import <Metal/Metal.h>
-#include "engine/render/ModelShaders.h"
-#include "engine/view/game/GamePlanetShaders.h"
+#include "engine/render/ModelProgram.h"
+#include "engine/render/shaders/generated/planet.h"
 #include "engine/gfx/ColorSpace.h"
 #include <cstdio>
 #include <cmath>
@@ -9,17 +9,20 @@
 // Read back the same helper used by the planet vertex shader, including the
 // case where the camera rotates the body-local wave vector into view space.
 static bool checkSwell(id<MTLDevice> device) {
-    const char* source = "#include <metal_stdlib>\nusing namespace metal;\n"
-        NEMI_NEREID_SWELL("float3","float4")
+    const std::string planet = nemi::render::planet::plain().metal;
+    const size_t found = planet.find(" swell_height("), end = planet.find("\n}\n", found);
+    if (found == std::string::npos || end == std::string::npos) return false;
+    const size_t begin = planet.rfind('\n', found) + 1;
+    const std::string source = "#include <metal_stdlib>\nusing namespace metal;\n" + planet.substr(begin, end + 3 - begin) +
         R"(kernel void sampleSwell(device float* heights [[buffer(0)]],
                                    uint i [[thread_position_in_grid]]) {
             const float t = float(i % 80) / 80.0;
             const float3 n = i < 80 ? float3(0,0,1) : float3(1,0,0);
             const float3 k = i < 80 ? float3(2,0,0.125) : float3(0.125,0,-2);
-            heights[i] = nereidSwell(n, float4(k,t), i < 160 ? 2.f : 0.f);
+            heights[i] = swell_height(n, float4(k,t), i < 160 ? 2.f : 0.f);
         })";
     NSError* error = nil;
-    id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source] options:nil error:&error];
+    id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()] options:nil error:&error];
     if (!lib) { std::fprintf(stderr, "%s\n", error.localizedDescription.UTF8String); return false; }
     auto pipeline = [device newComputePipelineStateWithFunction:[lib newFunctionWithName:@"sampleSwell"] error:&error];
     auto buffer = [device newBufferWithLength:sizeof(float)*240 options:MTLResourceStorageModeShared];
@@ -49,9 +52,10 @@ int main() {
         int count = 0;
         for (const char* variant : {"LIGHTMAP", "PROBES"})
             for (int quality : {0,1,2}) for (int gi : {1,2}) for (bool hdr : {false,true}) {
-                const auto source = nemi::gfx::colorShaderPrefix(true,hdr) + std::string("#define ") + variant + " 1\n#define NEMI_Q " +
-                    std::to_string(quality) + "\n#define NEMI_GIQ " + std::to_string(gi) +
-                    "\n#define NORMALMAP 1\n" + nemi::render::shaders::kModelMSL;
+                nemi::render::ModelVariant model;
+                model.normalMap = true; model.quality = quality; model.bakedLow = gi == 1;
+                (std::string_view(variant) == "LIGHTMAP" ? model.lightmap : model.probes) = true;
+                const auto source = nemi::gfx::colorShaderPrefix(true,hdr) + nemi::render::modelTexts(model).metal;
                 NSError* error = nil;
                 id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
                                                         options:nil error:&error];
@@ -61,12 +65,11 @@ int main() {
                 }
                 ++count;
             }
-        for (int tier : {0,1,2}) for (int detail : {0,1}) for (bool replay : {false,true}) for (bool hdr : {false,true}) {
-            auto source = nemi::gfx::colorShaderPrefix(true,hdr) +
-                std::string(replay ? "#define PLANET_AO_REPLAY 1\n" : "") +
-                "#define PLANET_TIER " + std::to_string(tier) +
-                "\n#define PLANET_DETAIL " + std::to_string(detail) + "\n" +
-                nemi::game::shaders::kPlanetMSL;
+        namespace programs = nemi::render::planet;
+        for (int tier : {0,1}) for (int detail : {0,1}) for (bool replay : {false,true}) for (bool hdr : {false,true}) {
+            const auto text = replay ? (tier ? (detail ? programs::replay_detail_textured() : programs::replay_textured()) : detail ? programs::replay_detail() : programs::replay())
+                : tier ? (detail ? programs::detail_textured() : programs::textured()) : detail ? programs::detail() : programs::plain();
+            const auto source = nemi::gfx::colorShaderPrefix(true,hdr) + text.metal;
             NSError* error = nil;
             id<MTLLibrary> lib = [device newLibraryWithSource:[NSString stringWithUTF8String:source.c_str()]
                                                       options:nil error:&error];

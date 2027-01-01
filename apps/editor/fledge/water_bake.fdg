@@ -1,0 +1,115 @@
+// Water of splines written into the cells of a map: '~' under water, '#' under cliffs, and what stood there before, so that it can come
+// back. A row of cells is `wide` letters; `tiles` has a letter for each cell or 0, or it is empty.
+
+const _SMALL = 8 // cells of a piece of land that nobody needs a bridge to
+
+// The cells under roads and `around` cells next to them; eight numbers for each part of a road: both ends of a curve and between them
+// what bends it.
+fn road_cells(roads: [f32], wide, tall, around: int) -> [u8] {
+	let out: [u8] = array(wide*tall, 0)
+	for at in 0..len(roads)/8 {
+		let p: [f32] = array(8, f32(0.0))
+		for i in 0..8 { p[i] = roads[at*8+i] }
+		let x = f64(p[6]-p[0])
+		let z = f64(p[7]-p[1])
+		let steps = max(2, int(f32(sqrt(x*x+z*z))*2.0))
+		for k in 0..steps+1 {
+			let t = f32(k)/f32(steps)
+			let i = int(floor(_on(p, 0, t)))
+			let j = int(floor(_on(p, 1, t)))
+			for y in max(j-around, 0)..min(j+around+1, tall) { for c in max(i-around, 0)..min(i+around+1, wide) { out[y*wide+c] = 1 } }
+		}
+	}
+	return out
+}
+
+fn _on(p: [f32], side: int, t: f32) -> f32 {
+	let u = f32(1.0)-t
+	return u*u*u*p[side]+f32(3.0)*u*u*t*p[2+side]+f32(3.0)*u*t*t*p[4+side]+t*t*t*p[6+side]
+}
+
+// Three numbers for each cell that `write` changed: its place, its letter and that of its tile, or 0.
+fn restore(cells, tiles: [u8], changed: [int]) {
+	for i in 0..len(changed)/3 {
+		let at = changed[3*i]
+		if at<0||at>=len(cells) { continue }
+		if changed[3*i+1]!=0 { cells[at] = changed[3*i+1] }
+		if changed[3*i+2]!=0&&len(tiles)>0&&tiles[at]!=0 { tiles[at] = changed[3*i+2] }
+	}
+}
+
+// Gives the counts of wet cells and of cliffs, then what `restore` takes. `water` and `stone` are letters of tiles, 0 for none.
+fn write(cells, tiles, wet, cliff: [u8], water, stone: int) -> [int] {
+	let out = [0, 0]
+	for at in 0..len(cells) {
+		if wet[at]==0&&cliff[at]==0 { continue }
+		let under = wet[at]!=0
+		out[under ? 0 : 1] += 1
+		let want = under ? '~' : '#'
+		let tile = under ? water : stone
+		let old = len(tiles)>0 ? int(tiles[at]) : 0
+		if cells[at]==want&&(tile==0||old==tile) { continue }
+		push(out, at)
+		push(out, int(cells[at]))
+		push(out, tile!=0 ? old : 0)
+		cells[at] = want
+		if tile!=0&&old!=0 { tiles[at] = tile }
+	}
+	return out
+}
+
+// The pieces of land that hang together over the sides of cells, two numbers each: how many cells, and the first one.
+fn land(cells, roads: [u8], wide: int) -> [int] {
+	let out: [int] = []
+	let count = len(cells)
+	let free = array(count, false)
+	for i in 0..count { free[i] = cells[i]!='~'&&cells[i]!='#'||roads[i]!=0 }
+	let open: [int] = []
+	for first in 0..count {
+		if !free[first] { continue }
+		free[first] = false
+		push(open, first)
+		var size = 0
+		while len(open)>0 {
+			let at = pop(open)
+			size += 1
+			let x = at%wide
+			for next in [x+1<wide ? at+1 : -1, x>0 ? at-1 : -1, at+wide, at-wide] {
+				if next>=0&&next<count&&free[next] {
+					free[next] = false
+					push(open, next)
+				}
+			}
+		}
+		if size>=_SMALL {
+			push(out, size)
+			push(out, first)
+		}
+	}
+	return out
+}
+
+test "a river and back" {
+	let cells: [u8] = array(100, '.')
+	let tiles: [u8] = array(100, 'g')
+	let wet: [u8] = array(100, 0)
+	let cliff: [u8] = array(100, 0)
+	for y in 0..10 {
+		wet[10*y+4] = 1
+		cliff[10*y+5] = 1
+	}
+	let changed = write(cells, tiles, wet, cliff, 'w', 0)
+	assert changed[0]==10&&changed[1]==10&&len(changed)==62
+	assert tiles[4]=='w'&&tiles[5]=='g'&&cells[5]=='#'
+	let none_there: [u8] = array(100, 0)
+	let parts = land(cells, none_there, 10)
+	assert len(parts)==4&&parts[0]==40&&parts[3]==6
+	let road: [f32] = [1.5, 5.5, 3.0, 5.5, 6.0, 5.5, 8.5, 5.5]
+	let bridge = road_cells(road, 10, 10, 1)
+	assert bridge[64]==1&&bridge[74]==0
+	assert len(land(cells, bridge, 10))==2
+	let list: [int] = []
+	for i in 2..len(changed) { push(list, changed[i]) }
+	restore(cells, tiles, list)
+	for i in 0..100 { assert cells[i]=='.'&&tiles[i]=='g' }
+}

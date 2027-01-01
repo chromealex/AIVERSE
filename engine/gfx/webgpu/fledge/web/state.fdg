@@ -1,0 +1,632 @@
+// What the WebGPU backend keeps. The C++ class (WebGPUDevice.cpp) calls it through one function value, see calls.fdg. Objects in the
+// lists are used again and changed in place, never replaced: memory of long-lived data that is replaced stays until the page ends.
+// A `ptr` from `webgpu` or `js` is a handle of a JavaScript object; it is let go with `drop`, and the browser frees the object when
+// the commands that use it are done. So nothing here is destroyed while the commands of a frame may still need it.
+use c
+use js
+use web/pack
+use webgpu as gpu
+
+const UNIFORM_SLOTS = 8
+const TEXTURE_SLOTS = 32
+const FIRST_TEXTURE = 8 // binding of tex0, see glsl_text.fdg
+const COLORS = 4 // kMaxRenderTargetColors
+const ATTRIBUTES = 8
+const UNIFORM_RANGE: long = 16384 // of each slot: a block may be as large as every WebGL 2 context takes
+const CHUNK: long = 1048576 // of the uniforms of a frame; UNIFORM_RANGE more lie behind its end
+const PASSES = 512 // places in the table of passes, a power of two
+const GROUPS = 8192 // places in the table of bind groups, a power of two
+const MOST_GROUPS = 4096
+
+// PixelFormat of Gfx.h
+const RGBA8 = 0
+const R8 = 1
+const DEPTH = 2
+const RGBA32F = 3
+const ETC2_RGB8 = 4
+const RGBA8_SRGB = 11
+const RGBA16F = 12
+const RG8 = 16
+const R16F = 17
+const RG16F = 18
+const R32F = 19
+const RG32F = 20
+const FORMATS = 30
+// what the window has
+const BGRA8 = 30
+const SCREEN_DEPTH = 31
+const NO_FORMAT = -1
+
+// BufferType
+const VERTEX = 0
+const INDEX = 1
+const STORAGE = 2
+const INDIRECT = 3
+
+// TextureDimension
+const D2 = 1
+const D3 = 2
+const D2_ARRAY = 3
+
+// GPUTextureUsage, GPUBufferUsage
+const COPY_SRC = 1
+const COPY_DST = 2
+const TEXTURE_BINDING = 4
+const STORAGE_BINDING = 8
+const RENDER_ATTACHMENT = 16
+const MAP_READ = 1
+const BUFFER_COPY_SRC = 4
+const BUFFER_COPY_DST = 8
+const BUFFER_INDEX = 16
+const BUFFER_VERTEX = 32
+const BUFFER_UNIFORM = 64
+const BUFFER_STORAGE = 128
+const BUFFER_INDIRECT = 256
+const QUERY_RESOLVE = 512
+
+// Places in the row of numbers that C++ reads without a call.
+const SEEN_SERIAL = 0 // frames begun
+const SEEN_SUBMITTED = 1
+const SEEN_DONE = 2 // frames that the GPU has finished
+const SEEN_FRAME = 3 // a frame is open
+const SEEN_LOST = 4
+const SEEN_MISSED = 5 // the pack lacks a program
+const SEEN_IDLE = 6 // what was submitted before ASK_IDLE is done
+
+// What the statistics count (?webgpustats=1)
+const COUNT_FRAMES = 0
+const COUNT_PASSES = 1
+const COUNT_SCREEN = 2
+const COUNT_COLOR_LOADS = 3
+const COUNT_DEPTH_LOADS = 4
+const COUNT_DEPTH_STORES = 5
+const COUNT_SCREEN_DEPTH_LOADS = 6
+const COUNT_DRAWS = 7
+const COUNT_PIPELINES = 8
+const COUNT_VERTEX_BUFFERS = 9
+const COUNT_INDEX_BUFFERS = 10
+const COUNT_GROUPS = 11
+const COUNT_NEW_GROUPS = 12
+const COUNT_PIXELS = 13
+const COUNTS = 14
+
+struct Host {
+	say: fn(str) // a line for the console
+	log: fn(str)
+	fault: fn(str) // lastError
+	name: fn(str) // of the GPU
+	allow: fn(str, str, str) -> bool // maker, architecture, description
+	ready: fn(bool, str) // the device works, or why not
+	final: fn(int, int, bool, ptr) // shader, its byte inputs, linear; row: hashes and texts of both stages for the pack
+	miss: fn(str, str, ptr, ptr) // keys and texts of a program that the pack lacks; a kernel has one of each
+	room: fn(long, long, long, long) -> ptr // ticket, width, height, bytes: where the bytes go, null if nobody waits; 0 bytes: it failed
+	tell: fn() // bytes came while C++ was not calling: its callbacks may run now
+}
+
+// Ids of the objects in a list: place + 1, and how often the place was used, so that an old id finds nothing.
+struct Ids {
+	ids: [int]
+	uses: [int]
+	free: [int]
+}
+
+struct Buffer {
+	gpu: ptr
+	serial: long // of the object behind it
+	kind: int
+	dynamic: bool
+	size: long
+	drawn: long // the stretch of commands that last reads it
+	grouped: bool // bind groups of kernels keep it
+	written: long // the frame that last wrote [from, to)
+	from: long
+	to: long
+}
+
+struct Texture {
+	gpu: ptr
+	view: ptr // the whole of it
+	serial: long // of the view
+	w: int
+	h: int
+	depth: int
+	layers: int
+	mips: int
+	samples: int
+	format: int
+	linear: bool
+	repeat: bool
+	target: bool
+	mipmaps: bool
+	storage: bool
+	array: bool
+	volume: bool
+	drawn: long
+}
+
+struct View {
+	texture: int
+	gpu: ptr
+	serial: long
+	dimension: int
+}
+
+struct SamplerObject {
+	gpu: ptr
+	serial: long
+	compare: bool
+}
+
+// Both stages of a program and what they declare.
+struct Program {
+	vertex: ptr
+	fragment: ptr
+	bindings: [pack.Binding] // by group and number
+	stages: [int] // of each: 1 vertex, 2 fragment
+	used: int // slots of its textures that are not depth
+	uniforms: [int] // slots
+	key: str
+	error: str
+	missing: bool // skipped, not refused
+}
+
+struct Variant {
+	colors: [int]
+	depth: int
+	samples: int
+	hdr: bool
+	unfilterable: int // slots
+	program: int
+	serial: long // of its layouts
+	pipeline: ptr
+	layout0: ptr
+	layout1: ptr
+}
+
+struct Pipeline {
+	shader: int
+	stride: int
+	lines: bool
+	index: int // IndexType
+	cull: int
+	blend: int
+	depth_test: bool
+	depth_write: bool
+	depth_equal: bool
+	depth_always: bool
+	color_write: bool
+	depth_only: bool
+	bias: f64
+	slope: f64
+	samples: int
+	format: int
+	per_instance: bool
+	attributes: int
+	places: [int] // location, VertexFormat and offset of each attribute
+	bytes: int // locations with VertexFormat::UByte4
+	variants: [Variant]
+}
+
+struct Chunk {
+	gpu: ptr
+	serial: long
+	bytes: ptr // what flush sends
+	used: long
+}
+
+struct Limits {
+	textures: int // of a stage
+	samplers: int
+	storages: int
+	images: int
+	layers: int
+	volume: int
+	groups: int // work groups in a direction
+}
+
+struct Pass {
+	open: bool
+	skipped: bool
+	gpu: ptr
+	colors: [int]
+	depth: int
+	samples: int
+	hdr: bool
+	w: int
+	h: int
+}
+
+// What the open pass has already, so that it is not sent again.
+struct Known {
+	pipeline: int // its id, 0: none
+	variant: int
+	groups: bool // of the textures and chunks that are bound now
+	bound: [int] // places in the table, by group
+	offsets: [u32]
+	offsets_sent: bool
+	vertices: long // serial of the buffer
+	vertex_at: long
+	indices: long
+	index_at: long
+	index: int
+}
+
+struct Table {
+	a: [long] // two hashes make the key; 0: an empty place
+	b: [long]
+	groups: [ptr]
+	count: int
+}
+
+// Descriptions of passes that came before: most frames draw into the same targets.
+struct Passes {
+	a: [long] // as in Table
+	b: [long]
+	how: [ptr]
+	first: [ptr] // its first colour, or null
+	stamped: [bool] // it has places for times
+	count: int
+}
+
+// The description of a write into a texture: only what differs from the one before is written into it.
+struct Put {
+	how: ptr // null: none was written yet
+	origin: ptr
+	layout: ptr
+	size: ptr
+	last: [int] // level, x, y, z, bytes of a line, lines, w, h
+}
+
+struct Window {
+	canvas: ptr
+	context: ptr
+	format: int
+	w: int
+	h: int
+	copied: bool // its texture can be read
+	depth: ptr
+	depth_view: ptr
+	tried: bool // to get the texture of this frame
+	texture: ptr
+	view: ptr
+	stores_depth: bool
+	blit: bool // passes draw into `back`, which is then drawn on the window
+	back: ptr
+	back_view: ptr
+	blit_pipeline: ptr
+	blit_group: ptr
+	capture: long // ticket
+}
+
+struct Device {
+	host: Host
+	seen: ptr
+	gpu: ptr
+	queue: ptr
+	encoder: ptr // of the open frame, or null
+	lost: bool
+	closed: bool // C++ has let go of it: nothing of its own may be called or written
+	record: bool
+	stats: bool
+	name: str // of the adapter, for messages
+	counts: [long] // COUNT_*, for the statistics
+	bc: bool
+	etc: bool
+	astc: bool
+	stamps: bool
+	float_filter: bool
+	indirect: bool
+	limits: Limits
+	slots: int // that a fragment shader may name
+	pack: pack.Pack
+	next: long // serial of the next object
+	frame: long
+	stretch: long // commands between two submits: one for a frame, more where submit_so_far cuts it
+	window: Window
+	pass: Pass
+	known: Known
+	table: Table
+	passes: Passes
+	put: Put
+	buffer_ids: Ids
+	buffers: [Buffer]
+	texture_ids: Ids
+	textures: [Texture]
+	view_ids: Ids
+	views: [View]
+	sampler_ids: Ids
+	samplers: [int] // of each id its place in `made`
+	made: [SamplerObject]
+	described: {str: int} // by its description
+	common: [int] // by the bits of samplers.common
+	shader_ids: Ids
+	shaders: [bool] // linear
+	pipeline_ids: Ids
+	pipelines: [Pipeline]
+	programs: [Program]
+	by_key: {long: int}
+	dummies: {int: int} // places in `spare`
+	spare: [SamplerObject] // their views
+	chunks: [Chunk]
+	chunk: int
+	uniform_chunks: [int] // by slot; -1: nothing was set
+	uniform_starts: [long]
+	bound: [int] // textures, their own views and samplers, by slot
+	bound_views: [int]
+	bound_samplers: [int]
+	pipeline: int
+	vertices: int
+	vertex_at: long
+	indices: int
+	index_at: long
+	mip_pipelines: [ptr] // by format
+	row: ptr // for Host.final
+}
+
+// ---- rows of 8 bytes from C++
+
+fn at(row: ptr, i: int) -> long { return c.u64_at(row, i) }
+
+fn int_at(row: ptr, i: int) -> int { return int(c.u64_at(row, i)) }
+
+fn flag_at(row: ptr, i: int) -> bool { return c.u64_at(row, i)!=0 }
+
+fn float_at(row: ptr, i: int) -> f64 { return f64(c.f32_at(row, 2*long(i))) }
+
+// A pointer of C in a value of 8 bytes.
+fn ptr_at(row: ptr, i: int) -> ptr { return c.ptr_at(c.offset(row, 8*long(i)), 0) }
+
+fn put(row: ptr, i: int, v: long) { c.set_u64_at(row, i, v) }
+
+fn see(d: Device, i: int, v: long) { c.set_u64_at(d.seen, i, v) }
+
+fn low(v: long) -> int { return int(v<<32>>32) }
+
+fn high(v: long) -> int { return int(v>>32) }
+
+fn no(d: Device, why: str) -> bool {
+	d.host.fault("WebGPU"+why)
+	return false
+}
+
+// ---- ids
+
+fn ids() -> Ids { return Ids { ids: [], uses: [], free: [] } }
+
+// A free place; the list grows by one if it is len(list).
+fn take(x: Ids) -> int {
+	if len(x.free)>0 {
+		let i = pop(x.free)
+		x.ids[i] = i+1|x.uses[i]<<20
+		return i
+	}
+	push(x.ids, len(x.ids)+1)
+	push(x.uses, 0)
+	return len(x.ids)-1
+}
+
+fn find(x: Ids, id: int) -> int {
+	let i = (id&1048575)-1
+	return i>=0&&i<len(x.ids)&&x.ids[i]==id ? i : -1
+}
+
+fn free(x: Ids, i: int) {
+	x.ids[i] = 0
+	x.uses[i] = (x.uses[i]+1)&2047
+	push(x.free, i)
+}
+
+fn serial(d: Device) -> long {
+	d.next += 1
+	return d.next
+}
+
+// ---- JavaScript
+
+fn drop(p: ptr) {
+	if !c.is_null(p) { js.release(p) }
+}
+
+// An object from JSON with ' in place of ".
+fn made(text: str) -> ptr { return js.parse(replace(text, "'", "\"")) }
+
+// o.key = v, and v is let go.
+fn give(o: ptr, key: str, v: ptr) {
+	js.set(o, key, v)
+	js.release(v)
+}
+
+fn list(items: [ptr]) -> ptr {
+	let l = js.list(items)
+	for x in items { js.release(x) }
+	return l
+}
+
+// A number for JSON, which has neither infinities nor NaN.
+fn number(x: f64) -> str { return x==x ? str(min(3.4e38, max(-3.4e38, x))) : "0" }
+
+fn label(o: ptr, text: ptr) {
+	if !c.is_null(text) { js.set_str(o, "label", c.text(text)) }
+}
+
+// ---- formats
+
+fn format_name(f: int) -> str {
+	return match f {
+		0 => "rgba8unorm"
+		1 => "r8unorm"
+		2 => "depth32float" // sampled, compared and read back
+		3 => "rgba32float"
+		4 => "etc2-rgb8unorm"
+		5 => "etc2-rgba8unorm"
+		6 => "bc1-rgba-unorm"
+		7 => "bc3-rgba-unorm"
+		8 => "bc7-rgba-unorm"
+		9 => "astc-4x4-unorm"
+		10 => "astc-6x6-unorm"
+		11 => "rgba8unorm-srgb"
+		12 => "rgba16float"
+		13 => "bc4-r-unorm"
+		14 => "bc5-rg-unorm"
+		15 => "eac-r11unorm"
+		16 => "rg8unorm"
+		17 => "r16float"
+		18 => "rg16float"
+		19 => "r32float"
+		20 => "rg32float"
+		21 => "bc6h-rgb-ufloat"
+		22 => "bc6h-rgb-float"
+		23 => "bc1-rgba-unorm-srgb"
+		24 => "bc3-rgba-unorm-srgb"
+		25 => "bc7-rgba-unorm-srgb"
+		26 => "etc2-rgb8unorm-srgb"
+		27 => "etc2-rgba8unorm-srgb"
+		28 => "astc-4x4-unorm-srgb"
+		29 => "astc-6x6-unorm-srgb"
+		BGRA8 => "bgra8unorm"
+		// Enough for the depth that the engine writes, and cheaper to keep in the tiles of a phone than depth32float.
+		SCREEN_DEPTH => "depth24plus"
+		_ => ""
+	}
+}
+
+fn is_bc(f: int) -> bool { return f>=6&&f<=8||f==13||f==14||f>=21&&f<=25 }
+
+fn is_etc(f: int) -> bool { return f==4||f==5||f==15||f==26||f==27 }
+
+fn is_astc(f: int) -> bool { return f==9||f==10||f==28||f==29 }
+
+fn is_compressed(f: int) -> bool { return is_bc(f)||is_etc(f)||is_astc(f) }
+
+fn is_depth(f: int) -> bool { return f==DEPTH||f==SCREEN_DEPTH }
+
+fn block_size(f: int) -> int { return f==10||f==29 ? 6 : 4 }
+
+fn block_bytes(f: int) -> int { return f==4||f==15||f==6||f==23||f==26||f==13 ? 8 : 16 }
+
+// 0: texels that C++ cannot give or take one by one.
+fn pixel_bytes(f: int) -> int {
+	return match f {
+		R8 => 1
+		RG8|R16F => 2
+		RGBA8|RGBA8_SRGB|RG16F|R32F => 4
+		RG32F|RGBA16F => 8
+		RGBA32F => 16
+		_ => 0
+	}
+}
+
+fn supports(d: Device, f: int) -> bool {
+	if is_bc(f) { return d.bc }
+	if is_etc(f) { return d.etc }
+	if is_astc(f) { return d.astc }
+	return f>=0&&f<FORMATS
+}
+
+// ---- objects
+
+fn texture(d: Device, id: int) -> int { return id==0 ? -1 : find(d.texture_ids, id) }
+
+fn unfilterable(d: Device, t: Texture) -> bool {
+	return is_depth(t.format)||!d.float_filter&&(t.format==R32F||t.format==RG32F||t.format==RGBA32F)
+}
+
+fn dimension_name(dimension: int) -> str { return dimension==D2_ARRAY ? "2d-array" : dimension==D3 ? "3d" : "2d" }
+
+fn make_buffer(d: Device, size: long, usage: int, name: ptr) -> ptr {
+	let to = gpu.buffer_descriptor(size, usage)
+	label(to, name)
+	let b = gpu.device_create_buffer(d.gpu, to)
+	js.release(to)
+	return b
+}
+
+// ---- commands
+
+fn submit(d: Device, encoder: ptr) {
+	let commands = gpu.command_encoder_finish(encoder)
+	gpu.queue_submit(d.queue, [commands])
+	js.release(commands)
+	js.release(encoder)
+}
+
+// Commands of the frame, or a list of their own that `sent` submits.
+fn commands(d: Device) -> ptr { return c.is_null(d.encoder) ? gpu.device_create_command_encoder(d.gpu) : d.encoder }
+
+fn sent(d: Device, encoder: ptr) {
+	if c.is_null(d.encoder) { submit(d, encoder) }
+}
+
+// The uniforms of a frame go to the GPU once, ahead of its commands: the queue keeps the order.
+fn flush(d: Device) {
+	for x in d.chunks {
+		if x.used>0 { write(d, x.gpu, 0, x.bytes, (x.used+3)&-4) }
+	}
+}
+
+// Sends the commands of the open frame, so that the writes that follow come after them.
+fn submit_so_far(d: Device) {
+	flush(d)
+	submit(d, d.encoder)
+	d.encoder = gpu.device_create_command_encoder(d.gpu)
+	d.stretch += 1
+}
+
+// `start` and `bytes` are multiples of 4.
+fn write(d: Device, buffer: ptr, start: long, data: ptr, bytes: long) {
+	let from = js.memory(data, int(bytes))
+	gpu.queue_write_buffer_object(d.queue, buffer, start, from)
+	js.release(from)
+}
+
+fn count(d: Device, what: int, by: long) {
+	if d.stats { d.counts[what] += by }
+}
+
+// ---- bind groups
+
+// All of them, once a texture, view or pipeline is gone: its objects would stay alive in them.
+fn forget_groups(d: Device) {
+	d.known.groups = false
+	d.known.bound[0] = -1
+	d.known.bound[1] = -1
+	if d.table.count==0 { return }
+	for i in 0..GROUPS {
+		if d.table.a[i]!=0 {
+			d.table.a[i] = 0
+			js.release(d.table.groups[i])
+		}
+	}
+	d.table.count = 0
+}
+
+const FIRST = -7046029254386353131
+const SECOND = -4417276706812531889
+
+fn mix(h, v, by: long) -> long {
+	let x = (h^v)*by
+	return x^x>>32
+}
+
+fn drop_pass(p: Passes, i: int) {
+	p.a[i] = 0
+	p.stamped[i] = false
+	js.release(p.how[i])
+	drop(p.first[i])
+}
+
+// All of them, once a texture or the window's own ones are gone: their views would stay alive in them.
+fn forget_passes(d: Device) {
+	let p = d.passes
+	if p.count==0 { return }
+	for i in 0..PASSES {
+		if p.a[i]!=0 { drop_pass(p, i) }
+	}
+	p.count = 0
+}
+
+fn forget_put(d: Device) {
+	if c.is_null(d.put.how) { return }
+	for x in [d.put.size, d.put.layout, d.put.origin, d.put.how] { js.release(x) }
+	d.put.how = c.null()
+}

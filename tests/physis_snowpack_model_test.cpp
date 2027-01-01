@@ -1,4 +1,4 @@
-// Standalone deterministic numerical oracle; no ECS/runtime link required.
+// Deterministic numerical oracle; no ECS or runtime needed.
 #include "engine/physis/PhysisSnowpack.h"
 #include "AlwaysCheck.h"
 #include <cstdio>
@@ -29,28 +29,23 @@ int main(){
     auto mass=p.swe;(void)advanceSnowColumn(p,l,{{},80_fx,{}},c);
     NEMI_TEST_CHECK(p.swe==Real{}&&p.depth==Real{}&&l.meltedSWE==mass);
     c.snowfallMmPerHour=c.driftMmPerHour=100000;c.compactMmPerHour=2500;c.meltMmPerHourPerC=8000;
-    std::array<SnowColumn,32> cols{};std::array<SnowpackLayer,32> ls{};
-    cols[0]={snowpackMaxSWE,snowDepthFor(snowpackMaxSWE,c.freshDensityPermille)};ls[0].depth=cols[0].depth;
+    // A row of 32 columns in changing wind: water, depth, taken, refused and melted of each.
+    std::array<Real,160> row{};std::array<int64_t,128> rest{};std::array<Real,224> air{};std::array<Real,32> freezing{};std::array<uint8_t,32> live;
+    live.fill(1);row[0]=snowpackMaxSWE;row[1]=snowDepthFor(snowpackMaxSWE,c.freshDensityPermille);
     uint32_t rng=42;auto random=[&](){rng=rng*1664525u+1013904223u;return rng;};
     uint64_t rejected=0,moved=0;
+    const auto total=[&](size_t what){Real sum{};for(size_t i=0;i<32;++i)sum+=row[5*i+what];return sum;};
     for(int t=0;t<5000;++t){
-        Real before{},accepted{},melted{},after{};
-        std::array<Real,32> request{};
-        for(size_t i=0;i<cols.size();++i){
-            before+=cols[i].swe;
-            const Real temp=Real::fromInt(int(random()%25)-15);
-            request[i]=advanceSnowColumn(cols[i],ls[i],{Real::fromRatio(random()%1001,1000),temp,Real::fromInt(random()%30)},c);
-            accepted+=ls[i].snowfallAccepted;melted+=ls[i].meltedSWE;rejected+=uint64_t(q16(ls[i].snowfallRejected));
-            NEMI_TEST_CHECK(validSnowLayer(cols[i].swe,ls[i],c));
+        for(size_t i=0;i<32;++i){
+            air[7*i]=Real::fromInt(int(random()%25)-15);
+            air[7*i+3]=Real::fromInt(int(random()%59)-29);
+            air[7*i+6]=Real::fromRatio(random()%1001,1000);
         }
-        auto frozen=cols;
-        for(size_t i=0;i<cols.size();++i){
-            auto j=(i+1)%cols.size();auto f=planSnowTransfer(frozen[i],cols[j],request[i]);
-            NEMI_TEST_CHECK(f.swe>=Real{}&&f.swe<=frozen[i].swe&&f.depth>=Real{}&&f.depth<=frozen[i].depth);
-            moved+=uint64_t(q16(f.swe));applySnowTransfer(cols[i],cols[j],f);
-        }
-        for(size_t i=0;i<cols.size();++i){normalizeSnowDepth(cols[i],c);ls[i].depth=cols[i].depth;after+=cols[i].swe;NEMI_TEST_CHECK(validSnowLayer(cols[i].swe,ls[i],c));}
-        NEMI_TEST_CHECK(after==before+accepted-melted);
+        const auto old=row;const Real before=total(0);
+        NEMI_TEST_CHECK(fledge::tickSnow<Real>(row,rest,live,air,freezing,32,snowRules(c)));
+        NEMI_TEST_CHECK(fledge::soundSnow<Real>(row,rest,live,snowRules(c)));
+        NEMI_TEST_CHECK(total(0)==before+total(2)-total(4));
+        for(size_t i=0;i<32;++i){rejected+=uint64_t(q16(row[5*i+3]));moved+=uint64_t(q16(fxAbs(row[5*i]-old[5*i]-row[5*i+2]+row[5*i+4])));}
     }
     NEMI_TEST_CHECK(moved>0&&rejected>0);
     std::printf("Snow column PASS: 20/60 Hz hour equality, SWE raw=%lld depth raw=%lld; 160000 randomized columns, exact conservation; drift=%llu rejected=%llu\n",(long long)q16(a.swe),(long long)q16(a.depth),(unsigned long long)moved,(unsigned long long)rejected);

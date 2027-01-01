@@ -1,0 +1,616 @@
+// AI6, the main computer player of Bunker Wars: what every point is worth to attack, defend, upgrade, convert or fill, and the orders that
+// follow. The tables are those of the game. #AI6FIX: places where the game divided by zero or took a missing way for a short one.
+use battle
+use real
+
+const ROW = 6
+
+const STANDARD = 0
+const DOMINATION = 1
+const HILL = 2
+
+const MAP_11001 = 1 // tests an attack, then lets the player develop
+const MAP_17005 = 2 // keeps out of a wave of frost that comes again and again
+
+// What is known of a point: BwAI::PS of BwAI.h, in two parts as an array holds structs of up to 64 bytes in place
+struct BwState[T] {
+	available: T // units that can go
+	attack_coming, defense_coming: T
+	attack, defense: T
+	coming, attackers, defenders: int
+	enemy: int // the first one that comes, or -1
+}
+
+// When the first and the last of the units on their way come, in seconds
+struct BwTimes[T] {
+	first_attack, first_defense, last_attack, last_defense: T
+}
+
+// What a profile and the rules say: BwMind of BwAI.h
+struct BwMind[T] {
+	safety, reserve, scan, defend_time: T
+	tower_factor, smithy_factor, distance_factor: T
+	upgrade_after: T
+	frost_every, frost_rest: T
+	develop: T
+	near, far: T // 200 and 2400 pixels of the game in cells
+	hill_goal: T
+	min_group, attacks, defenses: int // the least of a group; most sends of a think, 0: any number
+	one_upgrade, structured, converts: int
+	frost_attacks, frost_defenses: int
+	custom, mode: int
+	state: int // of MAP_11001: 0 the test, 1 the player develops, 2 as usual
+	target: int // of the test
+	attacking: int // this think attacks, else it moves units between own points
+	own_points: int
+	players: int
+}
+
+// An order: SEND units; UPGRADE from into type `to`; WAIT, a send after `wait` seconds
+struct BwOrder[T] {
+	wait: T
+	kind, from, to, units: int
+}
+
+const SEND = 0
+const UPGRADE = 1
+const WAIT = 2
+const STATE = 3 // `to` is the new state of MAP_11001
+
+const DEFEND = 0
+const LEVEL = 1
+const FILL = 2
+const ATTACK = 3
+const TO_HOUSE = 4
+const TO_SMITHY = 5
+const TO_TOWER = 6
+
+struct Rank[T] {
+	kind, point: int
+	rank: T
+	need: int
+}
+
+struct Think[T] {
+	b: battle.Battle[T]
+	m: BwMind[T]
+	states: [BwState[T]]
+	coming: [int] // by point and slot: units on their way
+	attack_after, factor: [T] // by point
+	slots: [int] // of the players
+	hill: [T] // their points
+	side: [int] // points of the player that MAP_11001 leaves alone
+}
+
+// Twice, halves and quarters of these: units a house of a level is worth with 0 to 4 smithies
+let _VILLAGE = [
+	44, 57, 64, 69, 72,
+	96, 118, 132, 142, 148,
+	156, 183, 204, 219, 228,
+	224, 252, 280, 300, 312,
+	300, 325, 360, 385, 400
+]
+// in 1/40
+let _UPGRADES = [
+	1200, 1050, 1260, 1410, 1500,
+	1000, 875, 1050, 1175, 1250,
+	640, 560, 672, 752, 800
+]
+let _CONVERSIONS = [
+	50, 50, 50, 50, 50, // to a house
+	60, 50, 40, 30, 1073741824, // to a smithy
+	5, 10, 15, 20, 30 // to a tower
+]
+
+fn _lerp[T: real.Real](a, b, t: T) -> T = a+(b-a)*t
+fn _absolute[T: real.Real](b: battle.Battle[T], a: T) -> T = a<battle.zero(b) ? real.minus(a) : a
+fn _whole[T: real.Real](a: T) -> int = int(real.cut(a))
+fn _smithies[T: real.Real](t: Think[T], player: int) -> int = min(t.b.sides[player].smithies, 4)
+
+// What a point is worth for a player
+fn _worth[T: real.Real](t: Think[T], player, i, level: int) -> T {
+	let b = t.b
+	let s = b.spots[i]
+	let column = _smithies(t, player)
+	var rank = battle.zero(b)
+	if b.plans[i].dominates!=0||b.plans[i].hill!=0 {
+		rank = real.ratio(b.time, _VILLAGE[20+column], 2)
+	} else if s.role==battle.HOUSE {
+		rank = real.ratio(b.time, _VILLAGE[(min(max(level, 1), 5)-1)*5+column], 2)
+	} else if s.role==battle.TOWER||s.role==battle.SMITHY {
+		let houses = battle.count_role(b, -1, battle.HOUSE)
+		let share = houses>0 ? real.part(battle.number(b, battle.count_role(b, player, battle.HOUSE)*2), houses) : battle.zero(b)
+		let factor = s.role==battle.TOWER ? t.m.tower_factor : t.m.smithy_factor
+		rank = real.times(real.times(factor, 5), battle.ways_beside(b, i))*share
+	}
+	return rank*t.factor[i]
+}
+
+// Units of enemies that are as near to a point as the player's own
+fn _counter_attack[T: real.Real](t: Think[T], player, i: int) -> T {
+	let b = t.b
+	let own = battle.ways_to_own(b, i, player)
+	let radius = real.part(own.nearest+own.middle, 2)*t.m.scan
+	var need = battle.zero(b)
+	for q in 0..len(b.spots) {
+		let o = b.spots[q].owner
+		if o==0||battle.ally(b, o, player) { continue }
+		let d = battle.distance(b, i, q)
+		if !(d<battle.zero(b))&&!(radius<d) { need = need+t.states[q].available } // #AI6FIX: not those without a way
+	}
+	return need
+}
+
+// Units that the owner of a point can bring to it in some time
+fn _help[T: real.Real](t: Think[T], i: int, time: T) -> T {
+	let b = t.b
+	let owner = b.spots[i].owner
+	let middle = battle.ways_to_own(b, i, owner).middle
+	if middle==battle.zero(b) { return battle.zero(b) }
+	let possible = battle.number(b, ROW)*(time-middle/b.sides[owner].speed)/battle.row_time(b, owner)
+	let state = t.states[i]
+	let limit = battle.number(b, b.sides[owner].units-state.defenders)-state.available
+	if possible<battle.zero(b) { return battle.zero(b) }
+	return limit<possible ? limit : possible
+}
+
+fn _friends_coming[T: real.Real](t: Think[T], i, player: int) -> int {
+	var count = 0
+	for s in 0..t.b.slots {
+		let units = t.coming[i*t.b.slots+s]
+		if units!=0&&battle.ally(t.b, s, player) { count += units }
+	}
+	return count
+}
+
+fn _attack_rank[T: real.Real](t: Think[T], player, i: int) -> Rank[T]? {
+	let b = t.b
+	let zero = battle.zero(b)
+	let s = b.spots[i]
+	if s.on_screen==0 { return none }
+	let worth = _worth(t, player, i, s.level)+_worth(t, player, i, s.level-1)
+	let own = battle.ways_to_own(b, i, player)
+	let half = real.ratio(b.time, 1, 2)
+	let safety = t.m.safety
+	var way = own.farthest
+	if safety==zero {
+		way = own.nearest
+	} else if safety<half {
+		way = _lerp(own.nearest, own.middle, real.times(safety, 2))
+	} else if safety==half {
+		way = own.middle
+	} else if safety<battle.number(b, 1) {
+		way = _lerp(own.middle, own.farthest, real.times(safety-half, 2))
+	}
+	if way==zero { return none }
+	let side = b.sides[player]
+	let state = t.states[i]
+	let time = way*t.m.distance_factor/side.speed
+	let friends = _friends_coming(t, i, player)
+	let help = s.owner==0 ? _counter_attack(t, player, i) : _help(t, i, time)
+	let row = battle.row_time(b, player)
+	let on_the_way = battle.least(s.production*time, battle.most(zero, battle.number(b, s.room)-state.available))
+	let against = (state.available+on_the_way)*s.next_defense/side.damage
+	let fight = real.times(row, real.floored(real.part(against, ROW)))
+	let produced = battle.most(on_the_way, s.production*fight)
+	let defense = state.available+battle.number(b, 1)+produced+battle.number(b, state.coming-friends)+help
+	let each = side.damage/s.next_defense-real.part(s.production*row, ROW)
+	// #AI6FIX: the point makes units faster than the attack kills them
+	var need = (zero<each ? battle.ceiled(defense/each) : 1048576)-friends
+	if need>=0 { need = max(need, t.m.min_group) }
+	let factor = own.middle/t.m.far
+	if !(zero<factor) { return none }
+	return Rank { kind: ATTACK, point: i, rank: (worth-battle.number(b, need))/factor, need: need }
+}
+
+struct Hill[T] {
+	own, sum, least_other: T
+}
+
+fn _hill[T: real.Real](t: Think[T], player: int) -> Hill[T] {
+	var sum = battle.zero(t.b)
+	var other = t.m.hill_goal
+	var own = battle.zero(t.b)
+	for i in 0..len(t.slots) {
+		sum = sum+t.hill[i]
+		if t.slots[i]==player { own = t.hill[i] } else { other = battle.least(other, t.hill[i]) }
+	}
+	return Hill { own: own, sum: sum, least_other: other }
+}
+
+// The rank of an attack in this mode and on this map
+fn _target_rank[T: real.Real](t: Think[T], player, i, state: int) -> Rank[T]? {
+	let b = t.b
+	if t.m.custom==MAP_11001 {
+		if state==0 {
+			if i!=t.m.target { return none }
+			return Rank { kind: ATTACK, point: i, rank: battle.number(b, 1000), need: 5 }
+		}
+		if state==1&&contains(t.side, i) { return none }
+	}
+	let r = _attack_rank(t, player, i)?
+	var rank = r.rank
+	if t.m.mode==DOMINATION&&b.plans[i].dominates!=0 {
+		// of the player that the bot is, also when it is the rank for an enemy
+		let total = battle.count_objectives(b, -1)
+		let own = battle.count_objectives(b, b.me)
+		let enemy = total-own-battle.count_objectives(b, 0)
+		let ahead = max(own, enemy)
+		let left = total-ahead
+		let k = left>0 ? real.part(battle.number(b, ahead+abs(own-enemy)), left) : real.part(battle.endless(b), 1024)
+		rank = rank+_absolute(b, rank)*(real.ratio(b.time, 1, 5)+k)
+	} else if t.m.mode==HILL&&b.plans[i].hill!=0 {
+		let h = _hill(t, player)
+		let goal = battle.most(t.m.hill_goal, battle.number(b, 1))
+		let left = battle.number(b, 1)-h.sum/real.times(goal, max(1, t.m.players))
+		rank = battle.most(battle.zero(b), rank)+battle.number(b, 200)*left*_absolute(b, h.own-h.least_other)
+	}
+	return Rank { kind: r.kind, point: i, rank: rank, need: r.need }
+}
+
+fn _can_defend[T: real.Real](t: Think[T], player, i, enemy: int) -> bool {
+	let b = t.b
+	if b.spots[i].on_screen==0 { return false }
+	let own = battle.ways_to_own(b, i, player).middle
+	if own==battle.zero(b) { return false }
+	let other = battle.ways_to_own(b, i, enemy).middle
+	if other==battle.zero(b) { return true }
+	let holds = real.part(t.states[i].available, ROW)*battle.row_time(b, enemy)
+	let mine = own/b.sides[player].speed
+	let theirs = other/b.sides[enemy].speed+holds
+	return !(battle.zero(b)<mine)||!(theirs/mine<t.m.defend_time)
+}
+
+fn _defense_rank[T: real.Real](t: Think[T], player, i, state: int) -> Rank[T]? {
+	let b = t.b
+	let s = t.states[i]
+	if s.enemy<0||!_can_defend(t, player, i, s.enemy) { return none }
+	let theirs = _target_rank(t, s.enemy, i, state)?
+	let coming = s.enemy<b.slots ? t.coming[i*b.slots+s.enemy] : 0
+	let need = battle.number(b, coming)*b.sides[s.enemy].damage-(s.available+battle.number(b, s.defenders))*b.spots[i].defense+battle.number(b, 5)
+	return Rank { kind: DEFEND, point: i, rank: theirs.rank, need: battle.ceiled(need) }
+}
+
+fn _upgrade_rank[T: real.Real](t: Think[T], player, i: int) -> Rank[T]? {
+	let s = t.b.spots[i]
+	if s.on_screen==0||s.level<1||s.level>3 { return none }
+	let plan = t.b.plans[i]
+	let need = plan.next_level>=0 ? plan.upgrade_cost : 0
+	if s.role==battle.HOUSE {
+		return Rank { kind: LEVEL, point: i, rank: real.ratio(t.b.time, _UPGRADES[(s.level-1)*5+_smithies(t, player)], 40), need: need }
+	}
+	if s.role==battle.TOWER { return Rank { kind: LEVEL, point: i, rank: _worth(t, player, i, s.level), need: need } }
+	return none
+}
+
+fn _converted(p: battle.BwPlan, kind: int) -> int = kind==TO_HOUSE ? p.to_house : kind==TO_SMITHY ? p.to_smithy : p.to_tower
+
+fn _convert_to[T: real.Real](t: Think[T], player, i, kind: int, worth: T) -> Rank[T]? {
+	let p = t.b.plans[i]
+	if _converted(p, kind)<0 { return none }
+	if kind==TO_SMITHY&&p.smithies>0&&t.b.sides[player].smithies>=p.smithies { return none }
+	let rank = battle.number(t.b, _CONVERSIONS[(kind-TO_HOUSE)*5+_smithies(t, player)])
+	if !(worth<rank) { return none }
+	return Rank { kind: kind, point: i, rank: rank, need: kind==TO_HOUSE ? p.house_cost : kind==TO_SMITHY ? p.smithy_cost : p.tower_cost }
+}
+
+fn _convert_rank[T: real.Real](t: Think[T], player, i: int) -> Rank[T]? {
+	let s = t.b.spots[i]
+	if s.on_screen==0||s.role<battle.HOUSE||s.role>battle.SMITHY { return none }
+	let worth = _worth(t, player, i, s.level)
+	let first = _convert_to(t, player, i, s.role==battle.HOUSE ? TO_SMITHY : TO_HOUSE, worth)
+	if first!=none { return first }
+	return _convert_to(t, player, i, s.role==battle.TOWER ? TO_SMITHY : TO_TOWER, worth)
+}
+
+// Units that a point needs against the enemies near it
+fn _fill_rank[T: real.Real](t: Think[T], player, i: int) -> Rank[T]? {
+	let b = t.b
+	if b.spots[i].on_screen==0 { return none }
+	let ways = battle.ways_to_enemies(b, i, player)
+	if ways.nearest==battle.zero(b)||ways.middle==battle.zero(b) { return none }
+	let holds = t.m.mode==DOMINATION&&b.plans[i].dominates!=0
+	let radius = holds ? ways.middle : real.part(ways.nearest+ways.middle, 2)
+	var units = 0
+	for q in 0..len(b.spots) {
+		let o = b.spots[q].owner
+		if o==0||battle.ally(b, o, player) { continue }
+		let d = battle.distance(b, i, q)
+		if !(d<battle.zero(b))&&!(radius<d) { units += _whole(t.states[q].available) }
+	}
+	let s = t.states[i]
+	return Rank { kind: FILL, point: i, rank: holds ? ways.nearest : radius, need: units-_whole(s.available)-s.defenders }
+}
+
+struct Ranks[T] {
+	attack, fill: [Rank[T]] // the best first
+}
+
+fn _add[T](list: [Rank[T]], r: Rank[T]?) {
+	if let found = r { push(list, found) }
+}
+
+fn _ranks[T: real.Real](t: Think[T], state: int) -> Ranks[T] {
+	let b = t.b
+	let me = b.me
+	let zero = battle.zero(b)
+	let attack: [Rank[T]] = []
+	let fill: [Rank[T]] = []
+	let upgrades = !(b.time<t.m.upgrade_after)&&!(t.m.one_upgrade!=0&&battle.upgrades(b, me))
+	for i in 0..len(b.spots) {
+		let s = b.spots[i]
+		if battle.ally(b, s.owner, me) {
+			_add(attack, _defense_rank(t, me, i, state))
+			if upgrades&&s.owner==me {
+				_add(attack, _upgrade_rank(t, me, i))
+				_add(attack, _convert_rank(t, me, i))
+			}
+			_add(fill, _fill_rank(t, me, i))
+			continue
+		}
+		let after = t.attack_after[i]
+		if zero<after&&s.screen_time<after { continue }
+		if let r = _target_rank(t, me, i, state) {
+			var rank = r.rank
+			if s.owner!=0 {
+				let anger = battle.least(battle.number(b, 5), b.time)/battle.number(b, 5)
+				if !(rank<zero) {
+					rank = rank*anger
+				} else {
+					rank = zero<anger ? rank/anger : real.minus(battle.endless(b)) // #AI6FIX: the first tick
+				}
+			}
+			push(attack, Rank { kind: r.kind, point: i, rank: rank, need: r.need })
+		}
+	}
+	sort_by(attack, (x, y) => y.rank<x.rank)
+	sort_by(fill, (x, y) => x.rank<y.rank)
+	return Ranks { attack: attack, fill: fill }
+}
+
+struct Free {
+	units: [int] // by point
+	total: int
+}
+
+// Units that may leave each point
+fn _free[T: real.Real](t: Think[T], ranks: [Rank[T]]) -> Free {
+	let b = t.b
+	let n = len(b.spots)
+	let keep = array(n, 0)
+	for r in ranks {
+		if r.kind!=DEFEND||b.spots[r.point].owner!=b.me { continue }
+		let s = t.states[r.point]
+		let need = r.need+s.defenders
+		let available = _whole(s.available)
+		keep[r.point] = need>=0 ? available : available+need+5
+	}
+	if battle.zero(b)<t.m.reserve {
+		for i in 0..n {
+			if b.spots[i].owner==b.me&&keep[i]==0 { keep[i] = battle.ceiled(_counter_attack(t, b.me, i)*t.m.reserve) }
+		}
+	}
+	let free = array(n, 0)
+	var total = 0
+	for i in 0..n {
+		if b.spots[i].owner!=b.me { continue }
+		free[i] = _whole(t.states[i].available)
+		if keep[i]>0 { free[i] = max(free[i]-keep[i], 0) }
+		total += free[i]
+	}
+	if t.m.mode==DOMINATION {
+		// keeps units on the objectives when the enemy has more of them
+		let all = battle.count_objectives(b, -1)
+		let enemy = all-battle.count_objectives(b, b.me)-battle.count_objectives(b, 0)
+		let k = real.ratio(b.time, 2, 3)*real.part(battle.number(b, enemy), max(1, all-1))
+		for i in 0..n {
+			if free[i]==0||b.plans[i].dominates==0 { continue }
+			free[i] = _whole(battle.most(battle.zero(b), battle.number(b, free[i])-t.states[i].available*k))
+		}
+	}
+	return Free { units: free, total: total }
+}
+
+// Whether a group gets there before the next wave of frost
+fn _before_frost[T: real.Real](t: Think[T], r: Rank[T], from, units: int) -> bool {
+	let b = t.b
+	let m = t.m
+	if m.custom!=MAP_17005||!(battle.zero(b)<m.frost_every) { return true }
+	if r.kind==ATTACK ? m.frost_attacks==0 : m.frost_defenses==0 { return true }
+	let since = b.time-real.times(m.frost_every, real.floored(b.time/m.frost_every))
+	if since<m.frost_rest { return false }
+	let arrives = battle.distance(b, r.point, from)/b.sides[b.me].speed
+	return !(m.frost_every-since<arrives+real.times(battle.row_time(b, b.me), units/ROW))
+}
+
+// Whether a group with fewer units than needed goes too
+fn _goes_short[T: real.Real](t: Think[T], r: Rank[T], missing: int) -> bool {
+	let b = t.b
+	if missing<=0||r.kind==DEFEND&&missing<5 { return true }
+	if t.m.mode!=HILL||b.plans[r.point].hill==0 { return false }
+	let h = _hill(t, b.me)
+	let low = battle.least(h.own, h.least_other)
+	let k = battle.zero(b)<low ? _absolute(b, h.own-h.least_other)/low : battle.endless(b)
+	return !(k<real.ratio(b.time, 1, 2))&&missing<r.need/3
+}
+
+struct Source[T] {
+	from, units: int
+	rank: T
+}
+
+fn _send[T: real.Real](t: Think[T], r: Rank[T], free: [int], orders: [BwOrder[T]]) -> bool {
+	let b = t.b
+	let target = b.spots[r.point]
+	let sources: [Source[T]] = []
+	for i in 0..len(free) {
+		if b.spots[i].on_screen==0||i==r.point||free[i]<=0||!battle.can_go(b, i, r.point) { continue }
+		let d = battle.distance(b, i, r.point)
+		if !(battle.zero(b)<d) { continue }
+		let rank = (r.kind==DEFEND ? battle.ways_to_enemies(b, i, b.me).middle : t.states[i].available)/d
+		push(sources, Source { from: i, units: free[i], rank: rank })
+	}
+	sort_by(sources, (x, y) => y.rank<x.rank)
+	let lost = target.next_defense/b.sides[b.me].damage
+	let sends: [Source[T]] = []
+	var need = r.need
+	for s in sources {
+		var units = min(max(need, 0), s.units)
+		var dead = battle.dead(b, s.from, r.point, units, b.me)
+		while units<s.units&&battle.number(b, units)-real.times(lost, dead)<battle.number(b, need) {
+			units += 1
+			dead = battle.dead(b, s.from, r.point, units, b.me)
+		}
+		if dead<=units&&_before_frost(t, r, s.from, units) {
+			push(sends, Source { from: s.from, units: units, rank: battle.distance(b, r.point, s.from) })
+			need -= units-dead
+		}
+		if need<=0 { break }
+	}
+	if len(sends)==0||!_goes_short(t, r, need) { return false }
+	if r.kind==ATTACK&&t.m.structured!=0 {
+		// all of them arrive together
+		sort_by(sends, (x, y) => y.rank<x.rank)
+		let longest = sends[0].rank
+		for s in sends {
+			push(orders, BwOrder { wait: (longest-s.rank)/b.sides[b.me].speed, kind: WAIT, from: s.from, to: r.point, units: s.units })
+		}
+		return true
+	}
+	let limit = r.kind==ATTACK ? t.m.attacks : t.m.defenses
+	var count = 0
+	for s in sends {
+		if target.owner==b.me||!(target.screen_time<t.attack_after[r.point]) {
+			push(orders, BwOrder { wait: battle.zero(b), kind: SEND, from: s.from, to: r.point, units: s.units })
+			count += 1
+		}
+		if limit>0&&count>=limit { break }
+	}
+	return true
+}
+
+fn _fill[T: real.Real](t: Think[T], ranks: [Rank[T]], free: Free, orders: [BwOrder[T]]) {
+	let b = t.b
+	let own = t.m.own_points
+	if len(ranks)==0||own<3 { return }
+	let risk = min(own-3, 4)
+	var best = 0
+	for i in 0..min(risk+1, len(ranks)) {
+		if ranks[i].need>ranks[best].need&&ranks[i].need<=free.total { best = i }
+	}
+	let target = ranks[best].point
+	var need = max(ranks[best].need, t.m.min_group)
+	var count = 0
+	var i = len(ranks)-1
+	while i>=risk+2&&need>0 {
+		let from = ranks[i].point
+		let units = free.units[from]
+		i -= 1
+		if units<t.m.min_group||!battle.can_go(b, from, target) { continue }
+		let dead = battle.dead(b, from, target, units, b.me)
+		if dead>units { continue }
+		push(orders, BwOrder { wait: battle.zero(b), kind: SEND, from: from, to: target, units: units })
+		need -= units
+		count += 1
+		if t.m.defenses>0&&count>=t.m.defenses { break }
+	}
+}
+
+fn _build[T: real.Real](t: Think[T], r: Rank[T], free: Free, orders: [BwOrder[T]]) -> bool {
+	let s = t.b.plans[r.point]
+	if s.upgrading!=0||free.units[r.point]<r.need||r.kind!=LEVEL&&t.m.converts==0 { return false }
+	let kind = r.kind==LEVEL ? s.next_level : _converted(s, r.kind)
+	if kind<0 { return false }
+	push(orders, BwOrder { wait: battle.zero(t.b), kind: UPGRADE, from: r.point, to: kind, units: 0 })
+	return true
+}
+
+// The orders of one think, in the order in which they are given
+fn think[T: real.Real](t: Think[T]) -> [BwOrder[T]] {
+	let orders: [BwOrder[T]] = []
+	var state = t.m.state
+	if t.m.custom==MAP_11001&&state==1&&!(t.b.time<t.m.develop) {
+		state = 2
+		push(orders, BwOrder { wait: battle.zero(t.b), kind: STATE, from: 0, to: state, units: 0 })
+	}
+	let ranks = _ranks(t, state)
+	let free = _free(t, ranks.attack)
+	if t.m.attacking==0 {
+		_fill(t, ranks.fill, free, orders)
+		return orders
+	}
+	for r in ranks.attack {
+		if r.need<=0 { continue }
+		if r.kind==ATTACK||r.kind==DEFEND ? _send(t, r, free.units, orders) : _build(t, r, free, orders) { break }
+	}
+	return orders
+}
+
+// What comes to each point and what is there. reserved: units of a point that wait for their time to go; near: 200 pixels.
+// coming, by point and slot, gets the units on their way, times when they come.
+fn look[T: real.Real](b: battle.Battle[T], reserved: [int], near: T, coming: [int], times: [BwTimes[T]]) -> [BwState[T]] {
+	let n = len(b.spots)
+	let zero = battle.zero(b)
+	let on_way: [[int]] = []
+	for i in 0..n { push(on_way, []) }
+	for g in 0..len(b.marches) {
+		let m = b.marches[g]
+		if !(near<m.nearest&&real.part(m.length, 2)<m.nearest) { push(on_way[m.to], g) } // past half of the way
+	}
+	let first = battle.front(b, b.me)/b.sides[b.me].speed // when the first units could meet
+	let states: [BwState[T]] = []
+	for i in 0..n {
+		let s = b.spots[i]
+		var attack = zero
+		var defense = zero
+		var first_attack = battle.endless(b)
+		var first_defense = first_attack
+		var last_attack = zero
+		var last_defense = zero
+		var attackers = 0
+		var defenders = 0
+		var enemy = -1
+		for g in on_way[i] {
+			let m = b.marches[g]
+			let units = m.outside+m.inside
+			if m.owner<b.slots { coming[i*b.slots+m.owner] += units }
+			let speed = b.sides[m.owner].speed
+			let from = m.nearest/speed
+			let to = m.farthest/speed
+			if battle.ally(b, m.owner, s.owner) {
+				defenders += units
+				defense = defense+real.times(s.defense, units)
+				first_defense = battle.least(first_defense, from)
+				last_defense = battle.most(last_defense, to)
+			} else {
+				attackers += units
+				attack = attack+real.times(b.sides[m.owner].damage, units)
+				first_attack = battle.least(first_attack, from)
+				last_attack = battle.most(last_attack, to)
+				if enemy<0&&!battle.ally(b, m.owner, b.me) { enemy = m.owner }
+			}
+		}
+		var units = battle.number(b, s.units+s.leaving)
+		for m in b.marches {
+			if m.from!=i||m.inside==0 { continue }
+			var leaves = battle.least(battle.number(b, m.inside), units)
+			if m.owner!=b.me { leaves = battle.least(leaves, battle.number(b, ROW*real.floored(first/battle.row_time(b, m.owner)))) }
+			units = units-leaves
+		}
+		units = units-battle.number(b, reserved[i])
+		let available = s.on_screen!=0 ? battle.most(units, zero) : zero
+		times[i] = BwTimes { first_attack: first_attack, first_defense: first_defense, last_attack: last_attack, last_defense: last_defense }
+		push(states, BwState {
+			available: available
+			attack_coming: attack
+			defense_coming: defense
+			attack: available*b.sides[s.owner].damage
+			defense: available*s.defense
+			coming: attackers+defenders
+			attackers: attackers
+			defenders: defenders
+			enemy: enemy
+		})
+	}
+	return states
+}

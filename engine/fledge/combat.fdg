@@ -1,0 +1,653 @@
+// Close combat (engine/mechanics/Melee.h, CombatActions.h): the time of a blow, shapes that hit and are hit, dodging, guard and parry, poise,
+// the lock on a target. The rules say what came of it; health, strength and movement stay with their owners.
+//
+// Yaw is in turns: 0 looks along +z, +x is to the right. A run of a game is played again from its inputs, so every operation keeps its order.
+use real
+
+const FAR = 100000 // metres from the middle of the world
+const LARGEST = 1000 // metres
+const MOST_SHAPES = 64
+const MOST_BODIES = 4096
+const LATEST: long = 0xffffffff // tick
+
+const UNSOUND = -1 // something given is not sound, and nothing is changed
+
+// Phases of a blow.
+const IDLE = 0
+const WINDUP = 1
+const ACTIVE = 2
+const RECOVERY = 3
+
+// Kinds of shapes.
+const SPHERE = 0
+const CAPSULE = 1
+const BOX = 2
+
+fn between[T: real.Real](v: T, low, high: long) -> bool = real.in_range(v, real.whole(v, low), real.whole(v, high))
+
+fn _inside[T: real.Real](list: [T], at: int, most: long) -> bool =
+	between(list[at], -most, most)&&between(list[at+1], -most, most)&&between(list[at+2], -most, most)
+
+fn wrap[T: real.Real](turns: T) -> T {
+	let r = real.steps(turns)%65536
+	return real.from_steps(turns, r>32768 ? r-65536 : r<=-32768 ? r+65536 : r)
+}
+
+// ---- Shapes: SHAPE numbers each. The first is left alone, then the middle or one end, the other end, the half sizes of a box, the radius,
+// the yaw. Kinds are apart.
+const SHAPE = 12
+const A = 1
+const B = 4
+const HALF = 7
+const RADIUS = 10
+const YAW = 11
+
+struct Shape[T] {
+	kind: int
+	ax, ay, az, bx, by, bz, hx, hy, hz, radius, yaw: T
+	sine, cosine, back_sine, back_cosine: T // of the yaw and of the yaw back, for boxes
+}
+
+fn sound_shape[T: real.Real](n: [T], at, kind: int) -> bool {
+	let zero = real.whole(n[at+RADIUS], 0)
+	if kind<0||kind>BOX||!_inside(n, at+A, FAR)||!_inside(n, at+B, FAR)||!between(n[at+RADIUS], 0, LARGEST)||!between(n[at+YAW], -1, 1) { return false }
+	return kind!=BOX||n[at+RADIUS]==zero&&between(n[at+HALF], 0, LARGEST)&&between(n[at+HALF+1], 0, LARGEST)&&between(n[at+HALF+2], 0, LARGEST)
+}
+
+// A number and its opposite do not round alike, so both ways are kept.
+fn _turned[T: real.Real](s: Shape[T]) -> Shape[T] {
+	if s.kind==BOX {
+		let back = real.minus(s.yaw)
+		s.sine = real.sine(s.yaw)
+		s.cosine = real.cosine(s.yaw)
+		s.back_sine = real.sine(back)
+		s.back_cosine = real.cosine(back)
+	}
+	return s
+}
+
+fn shape_at[T: real.Real](n: [T], at, kind: int) -> Shape[T] {
+	let yaw = n[at+YAW]
+	let zero = real.whole(yaw, 0)
+	return _turned(Shape {
+		kind, ax: n[at+A], ay: n[at+A+1], az: n[at+A+2], bx: n[at+B], by: n[at+B+1], bz: n[at+B+2],
+		hx: n[at+HALF], hy: n[at+HALF+1], hz: n[at+HALF+2], radius: n[at+RADIUS], yaw,
+		sine: zero, cosine: zero, back_sine: zero, back_cosine: zero
+	})
+}
+
+// Where a body stands.
+struct Pose[T] {
+	x, y, z, yaw, sine, cosine: T
+}
+
+fn pose_at[T: real.Real](n: [T], at: int) -> Pose[T] =
+	Pose { x: n[at], y: n[at+1], z: n[at+2], yaw: n[at+3], sine: real.sine(n[at+3]), cosine: real.cosine(n[at+3]) }
+
+fn sound_pose[T: real.Real](n: [T], at: int) -> bool = _inside(n, at, FAR)&&between(n[at+3], -1, 1)
+
+fn placed[T: real.Real](s: Shape[T], p: Pose[T]) -> Shape[T] {
+	return _turned(Shape {
+		kind: s.kind,
+		ax: p.x+(s.ax*p.cosine+s.az*p.sine), ay: p.y+s.ay, az: p.z+(s.az*p.cosine-s.ax*p.sine),
+		bx: p.x+(s.bx*p.cosine+s.bz*p.sine), by: p.y+s.by, bz: p.z+(s.bz*p.cosine-s.bx*p.sine),
+		hx: s.hx, hy: s.hy, hz: s.hz, radius: s.radius, yaw: wrap(s.yaw+p.yaw),
+		sine: s.sine, cosine: s.cosine, back_sine: s.sine, back_cosine: s.sine
+	})
+}
+
+// The numbers of a shape of a body, put into the world.
+fn place[T: real.Real](n, pose, out: [T]) {
+	let p = pose_at(pose, 0)
+	for at in 0..2 {
+		let i = A+3*at
+		out[i] = p.x+(n[i]*p.cosine+n[i+2]*p.sine)
+		out[i+1] = p.y+n[i+1]
+		out[i+2] = p.z+(n[i+2]*p.cosine-n[i]*p.sine)
+	}
+	out[YAW] = wrap(n[YAW]+p.yaw)
+}
+
+fn _near_world[T: real.Real](s: Shape[T]) -> bool =
+	between(s.ax, -FAR, FAR)&&between(s.ay, -FAR, FAR)&&between(s.az, -FAR, FAR)&&between(s.bx, -FAR, FAR)&&between(s.by, -FAR, FAR)&&between(s.bz, -FAR, FAR)
+
+// The square of the way from a point to the middle, the line or the box of a shape.
+fn to_core[T: real.Real](x, y, z: T, s: Shape[T]) -> T {
+	let zero = real.whole(x, 0)
+	let dx = x-s.ax
+	let dy = y-s.ay
+	let dz = z-s.az
+	if s.kind==SPHERE { return dx*dx+dy*dy+dz*dz }
+	if s.kind==CAPSULE {
+		let ex = s.bx-s.ax
+		let ey = s.by-s.ay
+		let ez = s.bz-s.az
+		let long_square = ex*ex+ey*ey+ez*ez
+		if !(zero<long_square) { return dx*dx+dy*dy+dz*dz }
+		let t = real.within((dx*ex+dy*ey+dz*ez)/long_square, zero, real.whole(x, 1))
+		let qx = x-(s.ax+ex*t)
+		let qy = y-(s.ay+ey*t)
+		let qz = z-(s.az+ez*t)
+		return qx*qx+qy*qy+qz*qz
+	}
+	// turned back by the yaw of the box
+	let lx = dx*s.back_cosine+dz*s.back_sine
+	let lz = dz*s.back_cosine-dx*s.back_sine
+	let qx = lx-real.within(lx, real.minus(s.hx), s.hx)
+	let qy = dy-real.within(dy, real.minus(s.hy), s.hy)
+	let qz = lz-real.within(lz, real.minus(s.hz), s.hz)
+	return qx*qx+qy*qy+qz*qz
+}
+
+fn _on_line[T: real.Real](c, s: Shape[T], i: long) -> T {
+	let t = real.from_steps(c.ax, i)
+	return to_core(c.ax+(c.bx-c.ax)*t, c.ay+(c.by-c.ay)*t, c.az+(c.bz-c.az)*t, s)
+}
+
+// The same from the line of a capsule. The way to a convex core is convex along the line, so thirds of it are cut off.
+fn _line_to_core[T: real.Real](c, s: Shape[T]) -> T {
+	var low: long = 0
+	var high: long = 65536
+	while high-low>2 {
+		let third = (high-low)/3
+		if _on_line(c, s, high-third)<_on_line(c, s, low+third) { low += third } else { high -= third }
+	}
+	var best = real.least(_on_line(c, s, 0), _on_line(c, s, 65536))
+	for i in low..high+1 { best = real.least(best, _on_line(c, s, i)) }
+	return best
+}
+
+// Do the shadows of two boxes on the line (x, z) of the ground lie apart?
+fn _apart[T: real.Real](a, b: Shape[T], x, z: T) -> bool {
+	let ra = a.hx*real.size(a.cosine*x+real.minus(a.sine)*z)+a.hz*real.size(a.sine*x+a.cosine*z)
+	let rb = b.hx*real.size(b.cosine*x+real.minus(b.sine)*z)+b.hz*real.size(b.sine*x+b.cosine*z)
+	return ra+rb<real.size((b.ax-a.ax)*x+(b.az-a.az)*z)
+}
+
+fn _boxes[T: real.Real](a, b: Shape[T]) -> bool =
+	!(a.hy+b.hy<real.size(b.ay-a.ay))&&!_apart(a, b, a.cosine, real.minus(a.sine))&&!_apart(a, b, a.sine, a.cosine)&&
+	!_apart(a, b, b.cosine, real.minus(b.sine))&&!_apart(a, b, b.sine, b.cosine)
+
+// Touching counts.
+fn _touch[T: real.Real](x, y: Shape[T]) -> bool {
+	if x.kind==BOX&&y.kind==BOX { return _boxes(x, y) }
+	let p = x.kind==BOX ? y : x
+	let q = x.kind==BOX ? x : y
+	let reach = p.radius+q.radius
+	let square = p.kind==SPHERE ? to_core(p.ax, p.ay, p.az, q) : _line_to_core(p, q)
+	return !(reach*reach<square)
+}
+
+fn overlap[T: real.Real](a: [T], a_kind: int, b: [T], b_kind: int) -> bool =
+	sound_shape(a, 0, a_kind)&&sound_shape(b, 0, b_kind)&&_touch(shape_at(a, 0, a_kind), shape_at(b, 0, b_kind))
+
+// ---- Blows: how many, then BLOW numbers of each in rising order of who it is: its number, five ticks, and from where up to where in the same
+// list the blows stand that it may go on with.
+const BLOW = 8
+const WIND = 1
+const ACTS = 2
+const RECOVERS = 3
+const CANCEL_FROM = 4
+const BUFFER = 5
+const COMBOS = 6
+const COMBOS_END = 7
+
+fn _blow(b: [long], id: long) -> int {
+	var low = 0
+	var high = int(b[0])
+	while low<high {
+		let middle = (low+high)/2
+		if b[1+BLOW*middle]<id { low = middle+1 } else { high = middle }
+	}
+	let at = 1+BLOW*low
+	return low<int(b[0])&&b[at]==id ? at : -1
+}
+
+fn _all(b: [long], at: int) -> long = b[at+WIND]+b[at+ACTS]+b[at+RECOVERS]
+
+fn sound_blows(b: [long]) -> bool {
+	if b[0]<1||b[0]>1024 { return false }
+	for i in 0..int(b[0]) {
+		let at = 1+BLOW*i
+		if b[at]<=0||b[at+ACTS]==0||b[at+WIND]>3600||b[at+ACTS]>3600||b[at+RECOVERS]>3600 { return false }
+		if b[at+CANCEL_FROM]>_all(b, at)||b[at+BUFFER]>3600 { return false }
+		for k in int(b[at+COMBOS])..int(b[at+COMBOS_END]) { if _blow(b, b[k])<0 { return false } }
+	}
+	return true
+}
+
+fn _phase(b: [long], at: int, age: long) -> int {
+	if age<b[at+WIND] { return WINDUP }
+	if age<b[at+WIND]+b[at+ACTS] { return ACTIVE }
+	return age<_all(b, at) ? RECOVERY : IDLE
+}
+
+// Where the blow of somebody is; IDLE too for a blow that is not there or did not begin yet.
+fn phase(b: [long], who, age: long) -> int {
+	let at = _blow(b, who)
+	return at<0||age<0 ? IDLE : _phase(b, at, age)
+}
+
+// The state of who strikes: two numbers of blows and three ticks.
+const NOW = 0
+const QUEUED = 1
+const STARTED = 0
+const QUEUED_AT = 1
+const LAST = 2
+
+const DONE = 0
+const CLEARED = 1 // the blow is over or a new one starts: nobody was hit yet
+const ASKS = 2 // the owner has to allow the blow that waits; nothing is changed
+
+// One tick. `asked`: 0 nobody was asked yet, 1 allowed, 2 refused. `who` gets the blow that waits for ASKS. `known`: these
+// blows were found sound before.
+fn strike(b: [long], known: bool, s: [long], ticks: [u32], begun: [u8], tick, wanted: long, asked: int, who: [long]) -> int {
+	if !known&&!sound_blows(b)||begun[0]!=0&&tick<=ticks[LAST]||wanted!=0&&_blow(b, wanted)<0 { return UNSOUND }
+	let now = s[NOW]!=0 ? _blow(b, s[NOW]) : -1
+	if s[NOW]!=0&&now<0||s[QUEUED]!=0&&_blow(b, s[QUEUED])<0 { return UNSOUND }
+	var queued = wanted!=0 ? wanted : s[QUEUED]
+	let queued_at = wanted!=0 ? tick : long(ticks[QUEUED_AT])
+	let waits = tick-queued_at&LATEST
+	let age = tick-ticks[STARTED]&LATEST
+	let phase_now = now<0||tick<ticks[STARTED] ? IDLE : _phase(b, now, age)
+	var may = phase_now==IDLE
+	if queued!=0&&waits>b[_blow(b, queued)+BUFFER] { queued = 0 }
+	if queued!=0&&now>=0 {
+		if waits>b[now+BUFFER] {
+			queued = 0
+		} else if age>=b[now+CANCEL_FROM] {
+			for k in int(b[now+COMBOS])..int(b[now+COMBOS_END]) { if b[k]==queued { may = true } }
+		}
+	}
+	let starts = queued!=0&&may
+	if starts&&asked==0 {
+		who[0] = queued
+		return ASKS
+	}
+	ticks[LAST] = tick
+	ticks[QUEUED_AT] = queued_at
+	begun[0] = 1
+	s[QUEUED] = queued
+	if starts&&asked==1 {
+		s[NOW] = queued
+		s[QUEUED] = 0
+		ticks[STARTED] = tick
+		return CLEARED
+	}
+	if phase_now!=IDLE { return DONE }
+	s[NOW] = 0
+	return CLEARED
+}
+
+// Where a number goes into a rising list, or -1 less its place if it is there.
+fn slot(list: [long], id: long) -> int {
+	var low = 0
+	var high = len(list)
+	while low<high {
+		let middle = (low+high)/2
+		if list[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(list)&&list[low]==id ? -1-low : low
+}
+
+// Is every number of a list there once? They stand `step` apart, in any order, and are above 0.
+fn distinct(ids: [long], step, many: int) -> bool {
+	var sorted = 1 // most owners keep them in rising order
+	while sorted<many&&ids[step*sorted]>ids[step*(sorted-1)] { sorted += 1 }
+	if sorted>=many { return true }
+	var room = 16
+	while room<2*many { room *= 2 }
+	let mask = room-1
+	let seen = array(room, long(0))
+	for i in 0..many {
+		let id = ids[step*i]
+		var at = int((id^id>>9^id>>23^id>>41)&mask)
+		while seen[at]!=0 {
+			if seen[at]==id { return false }
+			at = at+1&mask
+		}
+		seen[at] = id
+	}
+	return true
+}
+
+// Shapes in the memory of their owner, `step` words of 8 bytes each, seen in three ways: a number first, the kind and the numbers from the
+// word `head`. Those of the group g go from starts[g] up to starts[g+1].
+struct Shapes[T] {
+	starts: [int]
+	ids: [long]
+	numbers: [T]
+	bytes: [u8]
+	step, head: int
+}
+
+const STRUCK_SHAPE = 13 // words, with the numbers from the word 1
+const STRIKING_SHAPE = 14 // with two ticks in the word 1, from and to, and the numbers from the word 2
+
+fn _kind[T](x: Shapes[T], k: int) -> int = x.bytes[8*(x.step*k+x.head)]
+fn _sound_at[T: real.Real](x: Shapes[T], k: int) -> bool = sound_shape(x.numbers, x.step*k+x.head, _kind(x, k))
+fn _put[T: real.Real](x: Shapes[T], k: int, p: Pose[T]) -> Shape[T] = placed(shape_at(x.numbers, x.step*k+x.head, _kind(x, k)), p)
+
+fn _sound_group[T: real.Real](x: Shapes[T], from, to: int) -> bool {
+	if to-from>MOST_SHAPES { return false }
+	var before: long = 0
+	for k in from..to {
+		let id = x.ids[x.step*k]
+		if id<=before||!_sound_at(x, k) { return false }
+		before = id
+	}
+	return true
+}
+
+// Shapes that hit, by blow: `blows` in rising order.
+fn sound_strikes[T: real.Real](b, blows: [long], x: Shapes[T], spans: [u32]) -> bool {
+	if !sound_blows(b)||len(blows)>b[0] { return false }
+	for g in 0..len(blows) {
+		let at = _blow(b, blows[g])
+		if at<0||x.starts[g]==x.starts[g+1]||!_sound_group(x, x.starts[g], x.starts[g+1]) { return false }
+		for k in x.starts[g]..x.starts[g+1] {
+			let from = long(spans[2*(x.step*k+1)])
+			let to = long(spans[2*(x.step*k+1)+1])
+			if from>=to||from<b[at+WIND]||to>b[at+WIND]+b[at+ACTS] { return false }
+		}
+	}
+	return true
+}
+
+// Bodies in the memory of their owner, `step` words each, seen in two ways: number, team, place and yaw.
+struct Bodies[T] {
+	ids: [long]
+	numbers: [T]
+	step, many: int
+}
+
+fn _sound_body[T: real.Real](b: Bodies[T], i: int) -> bool =
+	b.ids[b.step*i]>0&&b.ids[b.step*i+1]>=0&&sound_pose(b.numbers, b.step*i+2)
+
+// Whom a blow hits now, in rising order of who they are: for each its place among the bodies, the shape that hits, the one that is hit.
+// Empty if nothing hits; [-1] if something is not sound. Each body is hit once in a blow: `hit` are those before, in rising order.
+fn hits[T: real.Real](b, blows: [long], x: Shapes[T], spans: [u32], blow, age: long, me: Bodies[T], own: Shapes[T], own_many: int,
+	them: Bodies[T], hurt: Shapes[T], hit: [long], friends: bool) -> [int] {
+	let none: [int] = []
+	let many = them.many
+	if !sound_strikes(b, blows, x, spans)||!_sound_body(me, 0)||!_sound_group(own, 0, own_many)||many>MOST_BODIES { return [-1] }
+	var rising = true
+	for i in 0..many {
+		if !_sound_body(them, i)||hurt.starts[i]==hurt.starts[i+1]||!_sound_group(hurt, hurt.starts[i], hurt.starts[i+1]) { return [-1] }
+		if i>0&&them.ids[them.step*i]<=them.ids[them.step*(i-1)] { rising = false }
+	}
+	if !rising&&!distinct(them.ids, them.step, many) { return [-1] }
+	let now = _blow(b, blow)
+	let g = -1-slot(blows, blow)
+	if now<0||g<0||_phase(b, now, age)!=ACTIVE { return none }
+	let acts: [int] = []
+	let strikes: [Shape[T]] = []
+	let mine = pose_at(me.numbers, 2)
+	for k in x.starts[g]..x.starts[g+1] {
+		let from = 2*(x.step*k+1)
+		if age>=spans[from]&&age<spans[from+1] {
+			push(acts, k)
+			push(strikes, _put(x, k, mine))
+		}
+	}
+	if len(acts)==0 { return none }
+	let order = array(many, 0)
+	for i in 0..many { order[i] = i }
+	if !rising { sort_by(order, i => them.ids[them.step*i]) }
+	let team = me.ids[1]
+	let out: [int] = []
+	for i in order {
+		let id = them.ids[them.step*i]
+		if id==me.ids[0]||!friends&&team!=0&&team==them.ids[them.step*i+1]||len(hit)+len(out)/3>=4096||slot(hit, id)<0 { continue }
+		let theirs = pose_at(them.numbers, them.step*i+2)
+		let last = hurt.starts[i+1]
+		var found = false
+		for s in 0..len(acts) {
+			if found { break }
+			if !_near_world(strikes[s]) { continue }
+			for k in hurt.starts[i]..last {
+				let theirs_now = _put(hurt, k, theirs)
+				if _near_world(theirs_now)&&_touch(strikes[s], theirs_now) {
+					push(out, i)
+					push(out, acts[s])
+					push(out, k)
+					found = true
+					break
+				}
+			}
+		}
+	}
+	return out
+}
+
+// ---- Dodging: `c` how long, not to be hurt from and to, the rest after it; `t` when it began, when the next may, the last tick; `marks` 1
+// if there was one, 1 if begun.
+fn sound_dodge(c: [u32]) -> bool = c[0]>0&&c[0]<=3600&&c[1]<=c[2]&&c[2]<=c[0]&&c[3]<=36000
+
+fn dodging(c, t: [u32], marks: [u8], tick: long) -> bool = marks[0]!=0&&tick>=t[0]&&tick-t[0]<c[0]
+
+// 1 if a dodge starts, 0 if not, UNSOUND, or ASKS. `asked` as above.
+fn dodge(c, t: [u32], marks: [u8], tick: long, wanted: bool, asked: int) -> int {
+	if !sound_dodge(c)||marks[1]!=0&&tick<=t[2] { return UNSOUND }
+	let ready = tick+c[0]+c[3]
+	let may = wanted&&(marks[0]==0||tick>=t[1])&&!dodging(c, t, marks, tick)&&ready<=LATEST
+	if may&&asked==0 { return ASKS }
+	marks[1] = 1
+	t[2] = tick
+	if !may||asked!=1 { return 0 }
+	marks[0] = 1
+	t[0] = tick
+	t[1] = ready
+	return 1
+}
+
+// ---- Guard: `arc` the half of what it covers; `c` ticks in which it parries, ticks before it can parry again; `t` when it was raised, the
+// last tick; `marks` 1 if raised, can parry, was ever raised, begun.
+fn sound_guard[T: real.Real](arc: T, c: [u32]) -> bool = real.in_range(arc, real.whole(arc, 0), real.ratio(arc, 1, 2))&&c[0]<=3600&&c[1]<=36000
+
+fn guard[T: real.Real](arc: T, c, t: [u32], marks: [u8], tick: long, held: bool) -> bool {
+	if !sound_guard(arc, c)||marks[3]!=0&&tick<=t[1] { return false }
+	marks[3] = 1
+	t[1] = tick
+	if held&&marks[0]==0 {
+		marks[0] = 1
+		marks[1] = marks[2]==0||(tick-t[0]&LATEST)>=c[1] ? 1 : 0
+		marks[2] = 1
+		t[0] = tick
+	} else if !held {
+		marks[0] = 0
+	}
+	return true
+}
+
+fn covers[T: real.Real](arc, dx, dz, yaw: T) -> bool {
+	let zero = real.whole(dx, 0)
+	return dx==zero&&dz==zero||!(arc<real.size(wrap(real.bearing(dx, dz)-yaw)))
+}
+
+// What becomes of a blow.
+const HIT = 0
+const BLOCKED = 1
+const PARRIED = 2
+const EVADED = 3
+
+// ---- Poise in thousandths: blows wear it down, at 0 it breaks for a while. `c` most, regained in a tick, share of a blocked blow; `w` ticks
+// until it comes back, then stuns: of a hit, of a block, of a break, of a parry. `t` of the last blow, the end of the stun, the last tick;
+// `marks` 1 if broken, was hurt, begun.
+fn sound_poise(c: [long], w: [u32]) -> bool =
+	c[0]>0&&c[0]<=1000000000&&c[1]>=0&&c[1]<=1000000000&&c[2]>=0&&c[2]<=1000&&w[0]<=36000&&w[1]<=3600&&w[2]<=3600&&w[3]<=3600&&w[4]<=3600
+
+fn steady(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick: long) -> bool {
+	if !sound_poise(c, w)||marks[2]!=0&&tick<=t[2]||poise[0]>c[0] { return false }
+	if marks[2]==0 {
+		marks[2] = 1
+		poise[0] = c[0]
+	} else if marks[0]!=0 {
+		if tick>=t[1] {
+			marks[0] = 0
+			marks[1] = 0
+			poise[0] = c[0]
+		}
+	} else {
+		let from = max(long(t[2]), marks[1]!=0 ? long(t[0])+w[0] : 0)
+		if tick>from { poise[0] = min(c[0], poise[0]+c[1]*(tick-from)) }
+	}
+	t[2] = tick
+	return true
+}
+
+fn _stun(t: [u32], tick, ticks: long) { t[1] = max(long(t[1]), min(tick+ticks, LATEST)) }
+
+// The poise that a blow took, twice, and 1 more if it broke; or UNSOUND.
+fn shake(c: [long], w: [u32], poise: [long], t: [u32], marks: [u8], tick, harm: long, contact: int) -> long {
+	if !sound_poise(c, w)||marks[2]==0||t[2]!=tick||harm<0||harm>1000000000||contact<HIT||contact>EVADED { return UNSOUND }
+	if marks[0]!=0 { return 0 }
+	let taken = contact==HIT ? harm : contact==BLOCKED ? harm*c[2]/1000 : 0
+	var stun = contact==HIT ? long(w[1]) : contact==BLOCKED ? long(w[2]) : 0
+	if taken>0 {
+		poise[0] -= taken
+		marks[1] = 1
+		t[0] = tick
+	}
+	let broke = poise[0]<=0
+	if broke {
+		poise[0] = 0
+		marks[0] = 1
+		stun = max(stun, long(w[3]))
+	}
+	if stun!=0 { _stun(t, tick, stun) }
+	return 2*taken+(broke ? 1 : 0)
+}
+
+fn parried(c: [long], w, t: [u32], marks: [u8], tick: long) -> bool {
+	if !sound_poise(c, w)||marks[2]==0||t[2]!=tick { return false }
+	_stun(t, tick, long(w[4]))
+	return true
+}
+
+// ---- The lock on a target: how far and how wide it takes one, how far it holds one, how much distance and angle weigh. Candidates have
+// their number, their place and 1 if they can be a target, CANDIDATE words of 8 bytes each: the same memory in three ways.
+const CANDIDATE = 5
+
+const RANGE = 0
+const HOLDS = 1
+const WIDE = 2
+
+struct Crowd[T] {
+	ids: [long]
+	places: [T]
+	marks: [u8]
+	many: int
+}
+
+fn sound_lock[T: real.Real](c: [T], weights: [long]) -> bool {
+	let zero = real.whole(c[0], 0)
+	return zero<c[RANGE]&&!(c[HOLDS]<c[RANGE])&&between(c[HOLDS], 0, FAR)&&zero<c[WIDE]&&!(real.ratio(zero, 1, 2)<c[WIDE])&&
+		weights[0]>=0&&weights[0]<=1000000&&weights[1]>=0&&weights[1]<=1000000
+}
+
+fn sound_crowd[T: real.Real](k: Crowd[T]) -> bool {
+	if k.many>MOST_BODIES { return false }
+	var rising = true
+	for i in 0..k.many {
+		let at = CANDIDATE*i
+		if k.ids[at]<=0||!_inside(k.places, at+1, FAR) { return false }
+		if i>0&&k.ids[at]<=k.ids[at-CANDIDATE] { rising = false }
+	}
+	return rising||distinct(k.ids, CANDIDATE, k.many)
+}
+
+fn _gap[T: real.Real](eye: [T], k: Crowd[T], i, axis: int) -> T = k.places[CANDIDATE*i+1+axis]-eye[axis]
+fn _targetable[T](k: Crowd[T], i: int) -> bool = k.marks[8*(CANDIDATE*i+4)]!=0
+
+// How well a candidate fits, less is better; under 0 if it does not.
+fn score[T: real.Real](c: [T], weights: [long], eye: [T], k: Crowd[T], i: int) -> T {
+	let zero = real.whole(c[0], 0)
+	let no = real.whole(zero, -1)
+	if !_targetable(k, i) { return no }
+	let x = _gap(eye, k, i, 0)
+	let y = _gap(eye, k, i, 1)
+	let z = _gap(eye, k, i, 2)
+	let far = real.root(x*x+y*y+z*z)
+	if c[RANGE]<far { return no }
+	let angle = x==zero&&z==zero ? zero : real.size(wrap(real.bearing(x, z)-eye[3]))
+	if c[WIDE]<angle { return no }
+	return real.times(far/c[RANGE], weights[0])+real.times(angle/c[WIDE], weights[1])
+}
+
+// The best candidate or 0; of two as good the one with the smaller number.
+fn best[T: real.Real](c: [T], weights: [long], eye: [T], k: Crowd[T]) -> long {
+	let zero = real.whole(c[0], 0)
+	var found: long = 0
+	var least = zero
+	for i in 0..k.many {
+		let s = score(c, weights, eye, k, i)
+		let id = k.ids[CANDIDATE*i]
+		if !(s<zero)&&(found==0||s<least||s==least&&id<found) {
+			found = id
+			least = s
+		}
+	}
+	return found
+}
+
+// Who comes next to the right (1) or the left (-1) of the one at `held`, or 0.
+fn _beside[T: real.Real](c: [T], weights: [long], eye: [T], k: Crowd[T], held, way: int) -> long {
+	let zero = real.whole(c[0], 0)
+	let base = real.bearing(_gap(eye, k, held, 0), _gap(eye, k, held, 2))
+	var found: long = 0
+	var turn = zero
+	var near = zero
+	for i in 0..k.many {
+		let id = k.ids[CANDIDATE*i]
+		if i==held||score(c, weights, eye, k, i)<zero { continue }
+		let x = _gap(eye, k, i, 0)
+		let y = _gap(eye, k, i, 1)
+		let z = _gap(eye, k, i, 2)
+		let d = wrap(real.bearing(x, z)-base)
+		if way>0&&!(zero<d)||way<0&&!(d<zero) { continue }
+		let wide = real.size(d)
+		let far = x*x+y*y+z*z
+		if found==0||wide<turn||wide==turn&&(far<near||far==near&&id<found) {
+			found = id
+			turn = wide
+			near = far
+		}
+	}
+	return found
+}
+
+const CHANGED = 1
+const BROKEN = 2
+
+// One tick: `target` who is held or 0. Gives CHANGED and BROKEN together, or UNSOUND.
+fn hold[T: real.Real](c: [T], weights: [long], target: [long], last: [u32], begun: [u8], tick: long, eye: [T], k: Crowd[T], toggle: bool, way: int) -> int {
+	if !sound_lock(c, weights)||!sound_pose(eye, 0)||!sound_crowd(k)||begun[0]!=0&&tick<=last[0]||target[0]<0||way<-1||way>1 { return UNSOUND }
+	let before = target[0]
+	var now = before
+	var held = -1
+	var broken = false
+	if now!=0 {
+		for i in 0..k.many { if k.ids[CANDIDATE*i]==now { held = i } }
+		if held>=0 {
+			let x = _gap(eye, k, held, 0)
+			let y = _gap(eye, k, held, 1)
+			let z = _gap(eye, k, held, 2)
+			if !_targetable(k, held)||c[HOLDS]*c[HOLDS]<x*x+y*y+z*z { held = -1 }
+		}
+		if held<0 {
+			now = 0
+			broken = true
+		}
+	}
+	if toggle {
+		now = held>=0 ? 0 : best(c, weights, eye, k)
+	} else if way!=0&&held>=0 {
+		let next = _beside(c, weights, eye, k, held, way)
+		if next!=0 { now = next }
+	}
+	target[0] = now
+	last[0] = tick
+	begun[0] = 1
+	return (now!=before ? CHANGED : 0)|(broken ? BROKEN : 0)
+}

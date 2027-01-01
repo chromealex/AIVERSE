@@ -1,0 +1,1333 @@
+// A settlement: people with needs, moods and hours of the day, their jobs, stockpiles, workshops and alarms, one tick at a time
+// (engine/toolkit/fledge/Colony.h). All numbers are whole, so that every machine gets the same.
+
+const NEED_MOST: long = 100000
+const MOOD_MOST: long = 100000
+const AMOUNT_MOST: long = 1000000000000
+const SPEED_MOST: long = 100000
+const MOST_JOBS = 16384
+const MOST_KINDS = 4096
+const MOST_PAIRS = 256
+
+// What an hour is for
+const ANYTHING = 0
+const WORK = 1
+const SLEEP = 2
+const LEISURE = 3
+
+// What somebody does
+const IDLE = 0
+const WORKING = 1
+const SLEEPING = 2
+const RESTING = 3
+const EATING = 4
+const BROKEN = 5
+const HURT = 6
+
+// Moods
+const BREAKING = 0
+const LOW = 1
+const CONTENT = 2
+const HIGH = 3
+
+// Kinds of jobs
+const RECIPE = 0
+const HAUL = 1
+const BUILD = 2
+const GATHER = 3
+const ANSWER = 4 // to an alarm
+
+const WAITING: long = 0
+const ACTIVE: long = 1
+const DONE: long = 2
+
+// Commands
+const SET_PRIORITY = 0
+const SET_HOUR = 1
+const SET_BILL = 2
+const CLEAR_BILL = 3
+const ORDER_BUILD = 4
+const ORDER_GATHER = 5
+const CANCEL_JOB = 6
+
+// Events
+const NEED_LOW = 0
+const NEED_CRITICAL = 1
+const NEED_RECOVERED = 2
+const NEW_MOOD = 3
+const MENTAL_BREAK = 4
+const ATE = 5
+const STARVING = 6
+const JOB_CREATED = 7
+const JOB_ASSIGNED = 8
+const JOB_RELEASED = 9
+const JOB_COMPLETED = 10
+const JOB_BLOCKED = 11
+const PRODUCED = 12
+const HAULED = 13
+const BUILT = 14
+const GATHERED = 15
+const ALARM_RAISED = 16
+const ALARM_WORKED = 17
+const ALARM_RESOLVED = 18
+const COMMAND_IGNORED = 19
+
+// ---- Laws. Lists are in the order of their ids; `odd` marks one that stands under another number than its own. `from` is the first
+// number of its pairs in `pairs`, `count` says how many pairs there are.
+
+value struct SettleConfig {
+	hour, mood, break_at, low_at, high_at, break_ticks, low_speed, speed, high_speed, most_answers: long
+}
+
+value struct SettleNeed {
+	id, decay, first, low, critical, recovered: long
+	from, count: int // pairs: below this value, this mood
+	odd: bool
+}
+
+value struct SettleTrade {
+	id, priority: long // of those who say nothing
+	odd: bool
+}
+
+value struct SettleRecipe {
+	id, station, trade, work: long
+	from, count: int // what goes in
+	out_from, out_count: int
+	odd: bool
+}
+
+value struct SettlePlan {
+	id, trade, work, station: long
+	from, count: int // its price
+	power, odd: bool
+}
+
+value struct SettleGather {
+	id, trade, resource, yields, work: long
+	odd: bool
+}
+
+value struct SettleHaul {
+	id, from, to, resource, keep, batch, work, trade: long
+	odd: bool
+}
+
+value struct SettleDanger {
+	id, trade, priority, work, mood: long
+	preempts, any_hour, odd: bool
+}
+
+struct Laws {
+	c: SettleConfig
+	rest: long // the need that sleep is for, or 0
+	needs: [SettleNeed]
+	restores: [long] // activity (its lowest byte), need, per tick
+	meals: [long] // resource, need, amount, ticks
+	trades: [SettleTrade]
+	recipes: [SettleRecipe]
+	plans: [SettlePlan]
+	gathers: [SettleGather]
+	hauls: [SettleHaul]
+	dangers: [SettleDanger]
+	pairs: [long]
+}
+
+// ---- The settlement
+
+value struct SettleFolk {
+	id, hours_a, hours_b, hours_c, mood, busy, calm, job, restoring: long // the hours are 24 bytes; busy and calm until these ticks
+	wishes, wish_count: int // pairs in `facts`: trade, priority
+	skills, skill_count: int // trade, thousandths of speed
+	needs, need_count: int // need, value
+	band, activity: int
+	hurt, odd: bool
+}
+
+value struct SettlePile {
+	id, capacity: long
+	stock, stock_count: int // pairs in `facts`
+	tickets, ticket_count: int
+	odd: bool
+}
+
+value struct SettleTicket {
+	id, owner: long // the job and the worker
+	from, count: int
+}
+
+value struct SettleStation {
+	id, kind, pile, recipe, target, job: long
+	power, odd: bool
+}
+
+value struct SettleJob {
+	id, priority, worker, status, trade, ref, site, from, to, node, amount, work, progress, alarm, created: long
+	kind: int // -1: gone
+	blocked, odd: bool
+}
+
+value struct SettleAlarm {
+	id, kind, ref, severity, raised, worked: long // id 0: gone
+	odd: bool
+}
+
+value struct SettleClock {
+	next_job, next_alarm, next_structure, last_command, last_tick: long
+	started: bool
+}
+
+struct State {
+	folk: [SettleFolk]
+	piles: [SettlePile]
+	tickets: [SettleTicket]
+	stations: [SettleStation]
+	jobs: [SettleJob]
+	alarms: [SettleAlarm]
+	facts: [long]
+	t: SettleClock
+}
+
+struct Input {
+	commands: [long] // seq, kind (its lowest byte), folk, target, ref, value, pile
+	raised: [long] // kind, ref, severity
+	clear: [long]
+	moods: [long] // pairs: folk, mood
+	hurt: [long] // pairs: folk, 0 or 1
+	unpowered: [long]
+	gather: [long] // pairs: node, amount
+}
+
+// Where the value for a key is among `count` pairs from `from` on; -1 if the key is not there.
+fn fact(facts: [long], from, count: int, id: long) -> int {
+	if count<=8 {
+		var i = from
+		let end = from+2*count
+		while i<end&&facts[i]<id { i += 2 }
+		return i<end&&facts[i]==id ? i+1 : -1
+	}
+	var low = 0
+	var high = count
+	while low<high {
+		let mid = (low+high)/2
+		if facts[from+2*mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<count&&facts[from+2*low]==id ? from+2*low+1 : -1
+}
+
+fn _fact_or(facts: [long], from, count: int, id, other: long) -> long {
+	let i = fact(facts, from, count, id)
+	return i<0 ? other : facts[i]
+}
+
+fn _folk(list: [SettleFolk], id: long) -> int {
+	let n = len(list)
+	if id>=1&&id<=n&&list[int(id)-1].id==id { return int(id)-1 }
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if list[mid].id<id { low = mid+1 } else { high = mid }
+	}
+	return low<n&&list[low].id==id ? low : -1
+}
+
+fn pile(list: [SettlePile], id: long) -> int {
+	var i = 0
+	if len(list)>8 {
+		var high = len(list)
+		while i<high {
+			let mid = (i+high)/2
+			if list[mid].id<id { i = mid+1 } else { high = mid }
+		}
+	} else { while i<len(list)&&list[i].id<id { i++ } }
+	return i<len(list)&&list[i].id==id ? i : -1
+}
+
+fn _station(list: [SettleStation], id: long) -> int {
+	var i = 0
+	var high = len(list)
+	while i<high {
+		let mid = (i+high)/2
+		if list[mid].id<id { i = mid+1 } else { high = mid }
+	}
+	return i<len(list)&&list[i].id==id ? i : -1
+}
+
+fn _job(list: [SettleJob], id: long) -> int {
+	var i = 0
+	var high = len(list)
+	while i<high {
+		let mid = (i+high)/2
+		if list[mid].id<id { i = mid+1 } else { high = mid }
+	}
+	return i<len(list)&&list[i].id==id&&list[i].kind>=0 ? i : -1
+}
+
+fn _alarm(list: [SettleAlarm], id: long) -> int {
+	for i in 0..len(list) { if list[i].id==id { return i } }
+	return -1
+}
+
+// ---- What is wrong
+
+// The ids of all laws in one list, kind after kind; each kind ends where the next begins.
+struct Places {
+	ids: [long]
+	needs, trades, recipes, plans, gathers, hauls, dangers: int // where each ends
+}
+
+fn places(l: Laws) -> Places {
+	let needs = len(l.needs)
+	let trades = needs+len(l.trades)
+	let recipes = trades+len(l.recipes)
+	let plans = recipes+len(l.plans)
+	let gathers = plans+len(l.gathers)
+	let hauls = gathers+len(l.hauls)
+	let dangers = hauls+len(l.dangers)
+	let ids = array(dangers, long(0))
+	for i in 0..len(l.needs) { ids[i] = l.needs[i].id }
+	for i in 0..len(l.trades) { ids[needs+i] = l.trades[i].id }
+	for i in 0..len(l.recipes) { ids[trades+i] = l.recipes[i].id }
+	for i in 0..len(l.plans) { ids[recipes+i] = l.plans[i].id }
+	for i in 0..len(l.gathers) { ids[plans+i] = l.gathers[i].id }
+	for i in 0..len(l.hauls) { ids[gathers+i] = l.hauls[i].id }
+	for i in 0..len(l.dangers) { ids[hauls+i] = l.dangers[i].id }
+	return Places { ids, needs, trades, recipes, plans, gathers, hauls, dangers }
+}
+
+// Ids mostly count from 1.
+fn _first(ids: [long], from, to: int, id: long) -> bool = id>=1&&id<=to-from&&ids[from+int(id)-1]==id
+
+// The place of an id among those from `from` to `to`, counted from `from`; -1 if it is not there.
+fn place(ids: [long], from, to: int, id: long) -> int {
+	var low = from
+	var high = to
+	while low<high {
+		let mid = (low+high)/2
+		if ids[mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<to&&ids[low]==id ? low-from : -1
+}
+
+fn need_at(x: Places, id: long) -> int = _first(x.ids, 0, x.needs, id) ? int(id)-1 : place(x.ids, 0, x.needs, id)
+fn trade_at(x: Places, id: long) -> int = _first(x.ids, x.needs, x.trades, id) ? int(id)-1 : place(x.ids, x.needs, x.trades, id)
+fn recipe_at(x: Places, id: long) -> int = _first(x.ids, x.trades, x.recipes, id) ? int(id)-1 : place(x.ids, x.trades, x.recipes, id)
+fn plan_at(x: Places, id: long) -> int = _first(x.ids, x.recipes, x.plans, id) ? int(id)-1 : place(x.ids, x.recipes, x.plans, id)
+fn gather_at(x: Places, id: long) -> int = _first(x.ids, x.plans, x.gathers, id) ? int(id)-1 : place(x.ids, x.plans, x.gathers, id)
+fn haul_at(x: Places, id: long) -> int = _first(x.ids, x.gathers, x.hauls, id) ? int(id)-1 : place(x.ids, x.gathers, x.hauls, id)
+fn danger_at(x: Places, id: long) -> int = _first(x.ids, x.hauls, x.dangers, id) ? int(id)-1 : place(x.ids, x.hauls, x.dangers, id)
+
+fn _amount(x: long) -> bool = x>=1&&x<=AMOUNT_MOST
+
+fn quantities(facts: [long], from, count: int, may_be_empty: bool) -> bool {
+	if count==0 { return may_be_empty }
+	if count>MOST_PAIRS { return false }
+	for k in 0..count { if facts[from+2*k]<=0||!_amount(facts[from+2*k+1]) { return false } }
+	return true
+}
+
+// The first thing that is wrong with the laws, or an empty text.
+fn fault(l: Laws, x: Places) -> str {
+	let c = l.c
+	if c.hour<1||c.hour>1000000 { return "config.ticksPerHour: 1..1000000" }
+	if c.break_at>=c.low_at||c.low_at>=c.high_at||c.break_at< -MOOD_MOST||c.high_at>MOOD_MOST { return "config: breakAt < lowAt < highAt within mood limits" }
+	if c.mood< -MOOD_MOST||c.mood>MOOD_MOST { return "config.moodBase: out of range" }
+	if c.break_ticks<1||c.break_ticks>10000000 { return "config.breakTicks: 1..10000000" }
+	if min(c.low_speed, min(c.speed, c.high_speed))<0||max(c.low_speed, max(c.speed, c.high_speed))>SPEED_MOST { return "config: speeds 0..100000" }
+	if c.most_answers<1||c.most_answers>1024 { return "config.maxResponseJobs: 1..1024" }
+	if len(l.needs)>MOST_KINDS { return "needs: too many" }
+	for n in l.needs {
+		if n.id<=0||n.odd { return $"need {n.id}: id mismatch" }
+		if n.decay<0||n.decay>NEED_MOST||n.first<0||n.first>NEED_MOST { return $"need {n.id}: decay/initial out of range" }
+		if n.critical<0||n.critical>n.low||n.low>n.recovered||n.recovered>NEED_MOST { return $"need {n.id}: 0 <= criticalAt <= lowAt <= recoveredAt <= max" }
+		var before: long = -1
+		for k in 0..n.count {
+			let below = l.pairs[n.from+2*k]
+			let mood = l.pairs[n.from+2*k+1]
+			if below<=before||below>NEED_MOST+1||mood< -MOOD_MOST||mood>MOOD_MOST { return $"need {n.id}.mood: ascending below, mood within limits" }
+			before = below
+		}
+	}
+	if l.rest!=0&&need_at(x, l.rest)<0 { return "restNeed: unknown need" }
+	for i in 0..len(l.restores)/3 {
+		let doing = int(l.restores[3*i]&255)
+		let per_tick = l.restores[3*i+2]
+		if need_at(x, l.restores[3*i+1])<0||per_tick<=0||per_tick>NEED_MOST||doing!=SLEEPING&&doing!=RESTING&&doing!=WORKING { return $"restores[{i}]: unknown need or invalid rate/activity" }
+	}
+	for i in 0..len(l.meals)/4 {
+		let amount = l.meals[4*i+2]
+		let ticks = l.meals[4*i+3]
+		if l.meals[4*i]<=0||need_at(x, l.meals[4*i+1])<0||amount<=0||amount>NEED_MOST||ticks<1||ticks>1000000 { return $"meals[{i}]: invalid" }
+	}
+	if max(len(l.trades), max(len(l.recipes), max(len(l.plans), max(len(l.gathers), max(len(l.hauls), len(l.dangers))))))>MOST_KINDS { return "too many definitions" }
+	for w in l.trades { if w.id<=0||w.odd||w.priority<0||w.priority>4 { return $"work {w.id}: id mismatch or default priority 0..4" } }
+	for r in l.recipes {
+		if r.id<=0||r.odd||r.station<=0||trade_at(x, r.trade)<0||!_amount(r.work)||!quantities(l.pairs, r.from, r.count, true)||!quantities(l.pairs, r.out_from, r.out_count, false) {
+			return $"recipe {r.id}: invalid (workstation type, work type, work or quantities)"
+		}
+	}
+	for b in l.plans { if b.id<=0||b.odd||trade_at(x, b.trade)<0||!_amount(b.work)||b.station<0||!quantities(l.pairs, b.from, b.count, true) { return $"blueprint {b.id}: invalid" } }
+	for g in l.gathers { if g.id<=0||g.odd||trade_at(x, g.trade)<0||g.resource<=0||!_amount(g.yields)||!_amount(g.work) { return $"gather {g.id}: invalid" } }
+	for h in l.hauls {
+		if h.id<=0||h.odd||h.from<=0||h.to<=0||h.from==h.to||h.resource<=0||!_amount(h.keep)||!_amount(h.batch)||!_amount(h.work)||trade_at(x, h.trade)<0 { return $"haul {h.id}: invalid" }
+	}
+	for a in l.dangers {
+		if a.id<=0||a.odd||trade_at(x, a.trade)<0||a.priority< -1000000||a.priority>1000000||!_amount(a.work)||a.mood< -MOOD_MOST||a.mood>MOOD_MOST { return $"alert {a.id}: invalid" }
+	}
+	return ""
+}
+
+fn _all_within(facts: [long], from, count: int, most: long) -> bool {
+	for k in 0..count { if facts[from+2*k]<=0||facts[from+2*k+1]<0||facts[from+2*k+1]>most { return false } }
+	return true
+}
+
+fn valid_folk(c: SettleFolk, facts: [long]) -> bool {
+	if c.id<=0||c.odd||max(c.wish_count, max(c.skill_count, c.need_count))>MOST_KINDS { return false }
+	if !_all_within(facts, c.wishes, c.wish_count, 4)||!_all_within(facts, c.skills, c.skill_count, SPEED_MOST)||!_all_within(facts, c.needs, c.need_count, NEED_MOST) { return false }
+	if (c.hours_a|c.hours_b|c.hours_c)&-217020518514230020!=0 { return false } // every byte is at most 3
+	return c.mood>= -MOOD_MOST&&c.mood<=MOOD_MOST&&c.band<=HIGH&&c.activity<=HURT&&c.busy>=0&&c.calm>=0&&c.job>=0&&c.restoring>=0
+}
+
+fn valid(s: State) -> bool {
+	if len(s.folk)>1024||len(s.jobs)>MOST_JOBS||len(s.piles)>MOST_KINDS||len(s.stations)>MOST_KINDS||len(s.alarms)>MOST_KINDS { return false }
+	if s.t.next_job<1||s.t.next_alarm<1||s.t.next_structure<1||s.t.last_command<0||s.t.last_tick<0 { return false }
+	for c in s.folk { if !valid_folk(c, s.facts)||c.job!=0&&_job(s.jobs, c.job)<0 { return false } }
+	for p in s.piles {
+		if p.id<=0||p.odd||p.capacity<0||p.capacity>AMOUNT_MOST||!quantities(s.facts, p.stock, p.stock_count, true) { return false }
+		for i in p.tickets..p.tickets+p.ticket_count {
+			let t = s.tickets[i]
+			if _job(s.jobs, t.id)<0||t.owner<=0||t.count==0 { return false }
+			for k in 0..t.count { if s.facts[t.from+2*k]<=0||s.facts[t.from+2*k+1]<=0 { return false } }
+		}
+	}
+	for w in s.stations { if w.id<=0||w.odd||w.kind<=0||pile(s.piles, w.pile)<0||w.recipe<0||w.target<0||w.job<0 { return false } }
+	for j in s.jobs {
+		if j.id<=0||j.id>=s.t.next_job||j.odd||j.kind>ANSWER||j.status==DONE||j.work<1||j.work>AMOUNT_MOST||j.progress<0||j.progress>j.work*1000||j.amount<0||j.amount>AMOUNT_MOST { return false }
+		if j.status==ACTIVE {
+			let i = _folk(s.folk, j.worker)
+			if i<0||s.folk[i].job!=j.id { return false }
+		}
+		if j.status==WAITING&&j.worker!=0 { return false }
+	}
+	for a in s.alarms { if a.id<=0||a.id>=s.t.next_alarm||a.odd||a.kind<=0||a.severity<0||a.worked<0 { return false } }
+	return true
+}
+
+// Whether a command has the form of its kind; what it names may still be missing.
+fn good_command(kind: int, folk, target, ref, value, at: long) -> bool {
+	if kind==SET_PRIORITY { return folk>0&&ref>0&&value>=0&&value<=4 }
+	if kind==SET_HOUR { return folk>0&&target>=0&&target<24&&value>=0&&value<=LEISURE }
+	if kind==SET_BILL { return target>0&&ref>0&&value>=0&&value<=AMOUNT_MOST }
+	if kind==ORDER_BUILD { return ref>0&&at>0 }
+	if kind==ORDER_GATHER { return ref>0&&target>0&&at>0 }
+	return (kind==CLEAR_BILL||kind==CANCEL_JOB)&&target>0
+}
+
+fn _good_input(s: State, x: Places, q: Input) -> bool {
+	if len(q.commands)>7*4096||len(q.raised)>3*1024||len(q.clear)>1024||len(q.unpowered)>65536||len(q.gather)>2*65536 { return false }
+	for i in 0..len(q.raised)/3 { if danger_at(x, q.raised[3*i])<0||q.raised[3*i+2]<1||q.raised[3*i+2]>1000000||q.raised[3*i+1]<0 { return false } }
+	for i in 0..len(q.moods)/2 { if _folk(s.folk, q.moods[2*i])<0||q.moods[2*i+1]< -MOOD_MOST||q.moods[2*i+1]>MOOD_MOST { return false } }
+	for i in 0..len(q.hurt)/2 { if _folk(s.folk, q.hurt[2*i])<0 { return false } }
+	for i in 0..len(q.gather)/2 { if q.gather[2*i]<=0||q.gather[2*i+1]<0||q.gather[2*i+1]>AMOUNT_MOST { return false } }
+	for i in 1..len(q.unpowered) { if q.unpowered[i]<q.unpowered[i-1] { return false } }
+	return true
+}
+
+// ---- Stock that jobs have reserved
+
+value struct _Ticket {
+	id, owner: long
+	from, count: int // pairs in `amounts` of the tick
+}
+
+struct _Store {
+	capacity: long
+	cells: [long] // for each resource, rising: which, how much, how much of it is reserved
+	tickets: [_Ticket]
+	changed: bool
+}
+
+fn _slot(p: _Store, resource: long) -> int {
+	var i = 0
+	while i<len(p.cells)&&p.cells[i]<resource { i += 3 }
+	if i==len(p.cells)||p.cells[i]!=resource {
+		insert(p.cells, i, resource)
+		insert(p.cells, i+1, 0)
+		insert(p.cells, i+2, 0)
+	}
+	return i
+}
+
+fn _store(s: State, p: SettlePile, amounts: [long]) -> _Store {
+	let n = p.stock_count
+	let cells = array(3*n, long(0))
+	for k in 0..n {
+		cells[3*k] = s.facts[p.stock+2*k]
+		cells[3*k+1] = s.facts[p.stock+2*k+1]
+	}
+	let out = _Store { capacity: p.capacity, cells, tickets: [], changed: false }
+	for i in p.tickets..p.tickets+p.ticket_count {
+		let t = s.tickets[i]
+		let from = len(amounts)
+		for k in 0..2*t.count { push(amounts, s.facts[t.from+k]) }
+		push(out.tickets, _Ticket { id: t.id, owner: t.owner, from, count: t.count })
+		_hold(out, amounts, from, t.count, 1)
+	}
+	return out
+}
+
+fn _hold(p: _Store, amounts: [long], from, count: int, sign: long) {
+	for k in 0..count {
+		let i = _slot(p, amounts[from+2*k])
+		p.cells[i+2] += sign*amounts[from+2*k+1]
+	}
+}
+
+fn _free(p: _Store, resource: long) -> long {
+	var i = 0
+	while i<len(p.cells) {
+		if p.cells[i]==resource { return p.cells[i+1]-p.cells[i+2] }
+		i += 3
+	}
+	return 0
+}
+
+fn _have(p: _Store, resource: long) -> long {
+	var i = 0
+	while i<len(p.cells) {
+		if p.cells[i]==resource { return p.cells[i+1] }
+		i += 3
+	}
+	return 0
+}
+
+fn _total(p: _Store) -> long {
+	var n: long = 0
+	var i = 1
+	while i<len(p.cells) {
+		n += p.cells[i]
+		i += 3
+	}
+	return n
+}
+
+fn _room(p: _Store) -> long = p.capacity==0 ? AMOUNT_MOST : max(0, p.capacity-_total(p))
+
+fn _add(p: _Store, resource, n: long) {
+	if n<=0 { return }
+	let i = _slot(p, resource)
+	p.cells[i+1] = min(AMOUNT_MOST, p.cells[i+1]+n)
+	p.changed = true
+}
+
+fn _ticket(p: _Store, id: long) -> int {
+	for i in 0..len(p.tickets) { if p.tickets[i].id==id { return i } }
+	return -1
+}
+
+// Reserves the last pairs of `amounts`, from `from` on.
+fn _reserve(p: _Store, id, owner: long, amounts: [long], from: int) -> bool {
+	if _ticket(p, id)>=0 { return false }
+	let count = (len(amounts)-from)/2
+	for k in 0..count { if amounts[from+2*k+1]<=0||_free(p, amounts[from+2*k])<amounts[from+2*k+1] { return false } }
+	_hold(p, amounts, from, count, 1)
+	push(p.tickets, _Ticket { id, owner, from, count })
+	p.changed = true
+	return true
+}
+
+fn _drop(p: _Store, id, owner: long, amounts: [long], take: bool) -> bool {
+	let i = _ticket(p, id)
+	if i<0||p.tickets[i].owner!=owner { return false }
+	let a = p.tickets[i]
+	if take { for k in 0..a.count { if _free(p, amounts[a.from+2*k])<0 { return false } } }
+	_hold(p, amounts, a.from, a.count, -1)
+	if take { for k in 0..a.count { p.cells[_slot(p, amounts[a.from+2*k])+1] -= amounts[a.from+2*k+1] } }
+	remove(p.tickets, i)
+	p.changed = true
+	return true
+}
+
+// ---- A tick
+
+struct _Tick {
+	l: Laws
+	x: Places
+	s: State
+	now: long
+	stores: [_Store]
+	amounts: [long] // of the tickets
+	live: int // jobs that are not gone
+	trades: [long] // those of the laws, then others that jobs name
+	job_trade: [int] // of each job: its place in `trades`
+	wide: int
+	rank: [int] // for each of the folk and each trade: its priority
+	wishes: [long] // new ones: place of the folk, trade, priority
+	events: [long]
+}
+
+fn _say(t: _Tick, kind: int, folk, job, id, value: long) {
+	push(t.events, kind)
+	push(t.events, folk)
+	push(t.events, job)
+	push(t.events, id)
+	push(t.events, value)
+}
+
+fn _new_job(t: _Tick, kind: int, trade, ref, work: long) -> SettleJob {
+	return SettleJob { id: 0, priority: 0, worker: 0, status: WAITING, trade, ref, site: 0, from: 0, to: 0, node: 0, amount: 0, work, progress: 0, alarm: 0, created: t.now, kind, blocked: false, odd: false }
+}
+
+fn _create(t: _Tick, draft: SettleJob) -> long {
+	var j = draft
+	j.id = t.s.t.next_job
+	t.s.t.next_job += 1
+	push(t.s.jobs, j)
+	push(t.job_trade, trade_at(t.x, j.trade))
+	t.live += 1
+	_say(t, JOB_CREATED, 0, j.id, j.ref, j.kind)
+	return j.id
+}
+
+// Its worker leaves the job and gives back what was reserved; the progress stays.
+fn _release(t: _Tick, i: int) {
+	let j = t.s.jobs[i]
+	if j.status!=ACTIVE { return }
+	t.s.jobs[i].worker = 0
+	t.s.jobs[i].status = WAITING
+	if j.from!=0 {
+		let p = pile(t.s.piles, j.from)
+		if p>=0 { _drop(t.stores[p], j.id, j.worker, t.amounts, false) }
+	}
+	let c = _folk(t.s.folk, j.worker)
+	if c>=0&&t.s.folk[c].job==j.id { t.s.folk[c].job = 0 }
+	_say(t, JOB_RELEASED, j.worker, j.id, j.ref, j.kind)
+}
+
+fn _leave(t: _Tick, c: int) {
+	let id = t.s.folk[c].job
+	if id==0 { return }
+	let i = _job(t.s.jobs, id)
+	if i>=0 { _release(t, i) }
+	t.s.folk[c].job = 0
+}
+
+fn _cancel(t: _Tick, id: long) {
+	let i = _job(t.s.jobs, id)
+	if i<0 { return }
+	_release(t, i)
+	for w in 0..len(t.s.stations) { if t.s.stations[w].job==id { t.s.stations[w].job = 0 } }
+	t.s.jobs[i].kind = -1
+	t.live -= 1
+}
+
+fn _band(c: SettleConfig, mood: long) -> int = mood<c.break_at ? BREAKING : mood<c.low_at ? LOW : mood>=c.high_at ? HIGH : CONTENT
+
+fn _hour(c: SettleFolk, hour: int) -> int {
+	let x = hour<8 ? c.hours_a : hour<16 ? c.hours_b : c.hours_c
+	return int((x>>(8*(hour&7)))&255)
+}
+
+fn _obey(t: _Tick, kind: int, folk, target, ref, value, at: long) -> bool {
+	let s = t.s
+	if !good_command(kind, folk, target, ref, value, at) { return false }
+	if kind==SET_PRIORITY {
+		let c = _folk(s.folk, folk)
+		let k = trade_at(t.x, ref)
+		if c<0||k<0 { return false }
+		t.rank[c*t.wide+k] = int(value)
+		push(t.wishes, c)
+		push(t.wishes, ref)
+		push(t.wishes, value)
+		if value==0&&s.folk[c].job!=0&&s.jobs[_job(s.jobs, s.folk[c].job)].trade==ref { _leave(t, c) }
+		return true
+	}
+	if kind==SET_HOUR {
+		let c = _folk(s.folk, folk)
+		if c<0 { return false }
+		let shift = 8*(int(target)&7)
+		let keep = ~(long(255)<<shift)
+		if target<8 { s.folk[c].hours_a = s.folk[c].hours_a&keep|value<<shift } else if target<16 { s.folk[c].hours_b = s.folk[c].hours_b&keep|value<<shift } else {
+			s.folk[c].hours_c = s.folk[c].hours_c&keep|value<<shift
+		}
+		return true
+	}
+	if kind==SET_BILL||kind==CLEAR_BILL {
+		let w = _station(s.stations, target)
+		if w<0 { return false }
+		let old = s.stations[w]
+		if kind==SET_BILL {
+			let r = recipe_at(t.x, ref)
+			if r<0||t.l.recipes[r].station!=old.kind { return false }
+		}
+		if old.job!=0&&(kind==CLEAR_BILL||old.recipe!=ref) { _cancel(t, old.job) }
+		s.stations[w].recipe = kind==SET_BILL ? ref : 0
+		s.stations[w].target = kind==SET_BILL ? value : 0
+		return true
+	}
+	if kind==CANCEL_JOB {
+		let i = _job(s.jobs, target)
+		if i<0||s.jobs[i].kind!=BUILD&&s.jobs[i].kind!=GATHER { return false }
+		_cancel(t, target)
+		return true
+	}
+	if pile(s.piles, at)<0||t.live>=MOST_JOBS { return false }
+	if kind==ORDER_BUILD {
+		let b = plan_at(t.x, ref)
+		if b<0 { return false }
+		var j = _new_job(t, BUILD, t.l.plans[b].trade, ref, t.l.plans[b].work)
+		j.from = at
+		_create(t, j)
+		return true
+	}
+	let g = gather_at(t.x, ref)
+	if g<0 { return false }
+	let law = t.l.gathers[g]
+	var j = _new_job(t, GATHER, law.trade, ref, law.work)
+	j.node = target
+	j.to = at
+	j.amount = law.yields
+	_create(t, j)
+	return true
+}
+
+// What a job names must be there: the laws may have changed since, or the owner may have taken away a pile.
+fn _known(t: _Tick) -> bool {
+	let s = t.s
+	for j in s.jobs {
+		let there = match j.kind {
+			0 => recipe_at(t.x, j.ref)>=0&&_station(s.stations, j.site)>=0&&pile(s.piles, j.from)>=0&&pile(s.piles, j.to)>=0
+			1 => haul_at(t.x, j.ref)>=0&&pile(s.piles, j.from)>=0&&pile(s.piles, j.to)>=0
+			2 => plan_at(t.x, j.ref)>=0&&pile(s.piles, j.from)>=0
+			3 => gather_at(t.x, j.ref)>=0&&pile(s.piles, j.to)>=0
+			_ => true
+		}
+		if !there { return false }
+	}
+	for w in s.stations { if w.recipe!=0&&recipe_at(t.x, w.recipe)<0 { return false } }
+	for a in s.alarms { if danger_at(t.x, a.kind)<0 { return false } }
+	for c in s.folk {
+		for k in 0..c.need_count { if need_at(t.x, s.facts[c.needs+2*k])<0 { return false } }
+		if t.l.rest!=0&&fact(s.facts, c.needs, c.need_count, t.l.rest)<0 { return false }
+		for m in 0..len(t.l.meals)/4 { if fact(s.facts, c.needs, c.need_count, t.l.meals[4*m+1])<0 { return false } }
+		for r in 0..len(t.l.restores)/3 { if t.l.restores[3*r]&255==RESTING&&fact(s.facts, c.needs, c.need_count, t.l.restores[3*r+1])<0 { return false } }
+	}
+	return true
+}
+
+fn _start(l: Laws, x: Places, s: State, now: long) -> _Tick {
+	let amounts: [long] = []
+	let t = _Tick { l, x, s, now, stores: map(s.piles, p => _store(s, p, amounts)), amounts, live: len(s.jobs), trades: x.ids[x.needs..x.trades], job_trade: array(len(s.jobs), 0), wide: 0, rank: [], wishes: [], events: [] }
+	for i in 0..len(s.jobs) {
+		let trade = s.jobs[i].trade
+		var k = trade_at(x, trade)
+		if k<0 {
+			k = find(t.trades, trade)
+			if k<0 {
+				k = len(t.trades)
+				push(t.trades, trade)
+			}
+		}
+		t.job_trade[i] = k
+	}
+	let wide = len(t.trades)
+	t.wide = wide
+	t.rank = array(len(s.folk)*wide, 0)
+	for c in 0..len(s.folk) {
+		let f = s.folk[c]
+		for k in 0..len(l.trades) { t.rank[c*wide+k] = int(l.trades[k].priority) }
+		for k in 0..f.wish_count {
+			let trade = s.facts[f.wishes+2*k]
+			var i = trade_at(x, trade)
+			if i<0 { i = find(t.trades, trade) }
+			if i>=0 { t.rank[c*wide+i] = int(s.facts[f.wishes+2*k+1]) }
+		}
+	}
+	return t
+}
+
+fn _alarms(t: _Tick, q: Input) {
+	let s = t.s
+	for id in q.clear {
+		let a = _alarm(s.alarms, id)
+		if a<0||id==0 { continue }
+		for i in 0..len(s.jobs) { if s.jobs[i].kind>=0&&s.jobs[i].alarm==id { _cancel(t, s.jobs[i].id) } }
+		_say(t, ALARM_RESOLVED, 0, 0, id, s.alarms[a].ref)
+		remove(s.alarms, a)
+	}
+	for i in 0..len(q.raised)/3 {
+		if len(s.alarms)>=MOST_KINDS { break }
+		let kind = q.raised[3*i]
+		let ref = q.raised[3*i+1]
+		let severity = q.raised[3*i+2]
+		let law = t.l.dangers[danger_at(t.x, kind)]
+		let id = s.t.next_alarm
+		s.t.next_alarm += 1
+		push(s.alarms, SettleAlarm { id, kind, ref, severity, raised: t.now, worked: 0, odd: false })
+		_say(t, ALARM_RAISED, 0, 0, id, ref)
+		for _ in 0..int(min(severity, t.l.c.most_answers)) {
+			if t.live>=MOST_JOBS { break }
+			var j = _new_job(t, ANSWER, law.trade, kind, law.work)
+			j.alarm = id
+			j.node = ref
+			_create(t, j)
+		}
+	}
+}
+
+fn _feel(t: _Tick, q: Input) {
+	let l = t.l
+	let s = t.s
+	let facts = s.facts
+	let many = len(l.needs)
+	var alarm_mood: long = 0
+	for a in s.alarms { alarm_mood += l.dangers[danger_at(t.x, a.kind)].mood }
+	let gain = array(7*many, long(0)) // for each activity and need
+	for r in 0..len(l.restores)/3 { gain[int(l.restores[3*r]&255)*many+need_at(t.x, l.restores[3*r+1])] += l.restores[3*r+2] }
+	for i in 0..len(s.folk) {
+		let c = s.folk[i]
+		var mood = l.c.mood+alarm_mood
+		for k in 0..c.need_count {
+			let id = facts[c.needs+2*k]
+			let at = k<many&&l.needs[k].id==id ? k : need_at(t.x, id)
+			let n = l.needs[at]
+			let old = facts[c.needs+2*k+1]
+			let x = max(0, min(NEED_MOST, old-n.decay+gain[c.activity*many+at]))
+			facts[c.needs+2*k+1] = x
+			if old>n.low&&x<=n.low { _say(t, NEED_LOW, c.id, 0, id, x) }
+			if old>n.critical&&x<=n.critical { _say(t, NEED_CRITICAL, c.id, 0, id, x) }
+			if old<=n.low&&x>n.low { _say(t, NEED_RECOVERED, c.id, 0, id, x) }
+			for m in 0..n.count {
+				if x<l.pairs[n.from+2*m] {
+					mood += l.pairs[n.from+2*m+1]
+					break
+				}
+			}
+		}
+		if len(q.moods)>0 { mood += _fact_or(q.moods, 0, len(q.moods)/2, c.id, 0) }
+		mood = max(-MOOD_MOST, min(MOOD_MOST, mood))
+		s.folk[i].mood = mood
+		let band = _band(l.c, mood)
+		if band!=c.band {
+			s.folk[i].band = band
+			_say(t, NEW_MOOD, c.id, 0, 0, band)
+		}
+	}
+}
+
+// Whether an alarm that this one has a priority for calls; `calls` has a list of trades.
+fn _called(t: _Tick, i: int, calls: [int]) -> bool {
+	for k in calls { if t.rank[i*t.wide+k]>0 { return true } }
+	return false
+}
+
+fn _eat(t: _Tick, i: int, calls: [int]) -> bool {
+	let l = t.l
+	let s = t.s
+	for m in 0..len(l.meals)/4 {
+		let c = s.folk[i]
+		let resource = l.meals[4*m]
+		let need = l.meals[4*m+1]
+		let n = l.needs[need_at(t.x, need)]
+		let at = fact(s.facts, c.needs, c.need_count, need)
+		let x = s.facts[at]
+		if x>n.low||c.busy>t.now&&!(x<=n.critical&&c.activity==BROKEN) { continue }
+		if c.activity==WORKING&&x>n.critical&&_called(t, i, calls) { continue } // they eat only when it is critical
+		var from = 0
+		while from<len(t.stores)&&_free(t.stores[from], resource)<1 { from++ }
+		if from==len(t.stores) {
+			if x<=n.critical&&t.now%l.c.hour==0 { _say(t, STARVING, c.id, 0, need, x) }
+			continue
+		}
+		let p = t.stores[from]
+		p.cells[_slot(p, resource)+1] -= 1
+		p.changed = true
+		s.facts[at] = min(NEED_MOST, x+l.meals[4*m+2])
+		_leave(t, i)
+		s.folk[i].activity = EATING
+		s.folk[i].busy = t.now+l.meals[4*m+3]
+		_say(t, ATE, c.id, 0, resource, s.facts[at])
+		return true
+	}
+	return false
+}
+
+fn _sleep(t: _Tick, i: int) {
+	if t.s.folk[i].activity!=SLEEPING { _leave(t, i) }
+	t.s.folk[i].activity = SLEEPING
+	t.s.folk[i].restoring = t.l.rest
+}
+
+// Everybody chooses what to do; gives those who want to work.
+fn _choose(t: _Tick) -> [int] {
+	let l = t.l
+	let s = t.s
+	let all: [int] = [] // trades that alarms call for
+	let any_hour: [int] = [] // those that call in hours of sleep too
+	for a in s.alarms {
+		let law = l.dangers[danger_at(t.x, a.kind)]
+		let k = trade_at(t.x, law.trade)
+		if find(all, k)<0 { push(all, k) }
+		if law.any_hour&&find(any_hour, k)<0 { push(any_hour, k) }
+	}
+	let hour = int(t.now/l.c.hour%24)
+	let want: [int] = []
+	for i in 0..len(s.folk) {
+		if s.folk[i].hurt {
+			_leave(t, i)
+			s.folk[i].activity = HURT
+			continue
+		}
+		if s.folk[i].activity==HURT { s.folk[i].activity = IDLE }
+		if _eat(t, i, all)||s.folk[i].busy>t.now { continue }
+		let c = s.folk[i]
+		if c.band==BREAKING&&t.now>=c.calm {
+			_leave(t, i)
+			s.folk[i].activity = BROKEN
+			s.folk[i].busy = t.now+l.c.break_ticks
+			s.folk[i].calm = t.now+2*l.c.break_ticks
+			_say(t, MENTAL_BREAK, c.id, 0, 0, c.mood)
+			continue
+		}
+		let block = _hour(c, hour)
+		let called = _called(t, i, any_hour)
+		if l.rest!=0 {
+			let n = l.needs[need_at(t.x, l.rest)]
+			let x = s.facts[fact(s.facts, c.needs, c.need_count, l.rest)]
+			if x<=n.critical||c.activity==SLEEPING&&x<n.recovered&&!called&&block!=WORK {
+				_sleep(t, i)
+				continue
+			}
+		}
+		if block==SLEEP&&!called {
+			_sleep(t, i)
+			continue
+		}
+		if block==LEISURE&&!called {
+			_leave(t, i)
+			s.folk[i].activity = RESTING
+			continue
+		}
+		push(want, i)
+	}
+	return want
+}
+
+// Bills of the workshops and rules of hauling: one open job for each.
+fn _plan(t: _Tick) {
+	let l = t.l
+	let s = t.s
+	for w in 0..len(s.stations) {
+		let a = s.stations[w]
+		if a.recipe==0||a.job!=0||t.live>=MOST_JOBS { continue }
+		let r = l.recipes[recipe_at(t.x, a.recipe)]
+		if a.target>0&&_have(t.stores[pile(s.piles, a.pile)], l.pairs[r.out_from])>=a.target { continue }
+		var j = _new_job(t, RECIPE, r.trade, r.id, r.work)
+		j.site = a.id
+		j.from = a.pile
+		j.to = a.pile
+		s.stations[w].job = _create(t, j)
+	}
+	if len(l.hauls)==0 { return }
+	let open = array(len(l.hauls), false)
+	for j in s.jobs { if j.kind==HAUL { open[haul_at(t.x, j.ref)] = true } }
+	for i in 0..len(l.hauls) {
+		let h = l.hauls[i]
+		let from = pile(s.piles, h.from)
+		let to = pile(s.piles, h.to)
+		if from<0||to<0||t.live>=MOST_JOBS||open[i] { continue }
+		let amount = min(min(h.batch, h.keep-_have(t.stores[to], h.resource)), min(_free(t.stores[from], h.resource), _room(t.stores[to])))
+		if amount<=0 { continue }
+		var j = _new_job(t, HAUL, h.trade, h.id, h.work)
+		j.from = h.from
+		j.to = h.to
+		j.amount = amount
+		_create(t, j)
+	}
+}
+
+// Whether what a job needs is free now.
+fn _ready(t: _Tick, j: SettleJob) -> bool {
+	if j.kind>=GATHER { return true }
+	let p = t.stores[pile(t.s.piles, j.from)]
+	if j.kind==HAUL { return _free(p, t.l.hauls[haul_at(t.x, j.ref)].resource)>0 }
+	var from = 0
+	var many = 0
+	if j.kind==RECIPE {
+		let r = t.l.recipes[recipe_at(t.x, j.ref)]
+		from = r.from
+		many = r.count
+	} else {
+		let b = t.l.plans[plan_at(t.x, j.ref)]
+		from = b.from
+		many = b.count
+	}
+	for k in 0..many { if _free(p, t.l.pairs[from+2*k])<t.l.pairs[from+2*k+1] { return false } }
+	return true
+}
+
+// Adds the pairs that a job needs to `amounts`.
+fn _price(t: _Tick, j: SettleJob) {
+	if j.kind==HAUL {
+		push(t.amounts, t.l.hauls[haul_at(t.x, j.ref)].resource)
+		push(t.amounts, j.amount)
+		return
+	}
+	var from = 0
+	var many = 0
+	if j.kind==RECIPE {
+		let r = t.l.recipes[recipe_at(t.x, j.ref)]
+		from = r.from
+		many = r.count
+	} else {
+		let b = t.l.plans[plan_at(t.x, j.ref)]
+		from = b.from
+		many = b.count
+	}
+	for k in from..from+2*many { push(t.amounts, t.l.pairs[k]) }
+}
+
+// The waiting job of the trade that somebody puts first; among those the most important, then the oldest. -1: none
+fn _pick(t: _Tick, i: int, boost: [long], only_answers: bool) -> int {
+	let c = t.s.folk[i]
+	var best = -1
+	var best_rank = 5
+	var best_priority: long = 0
+	let jobs = t.s.jobs
+	for k in 0..len(jobs) {
+		let j = jobs[k]
+		if j.kind<0||j.status!=WAITING||only_answers&&j.kind!=ANSWER { continue }
+		let trade = t.job_trade[k]
+		let rank = t.rank[i*t.wide+trade]
+		let priority = j.priority+boost[trade]
+		if rank==0||rank>best_rank||rank==best_rank&&priority<=best_priority&&best>=0 { continue }
+		if _fact_or(t.s.facts, c.skills, c.skill_count, j.trade, 1000)<=0||!_ready(t, j) { continue }
+		best = k
+		best_rank = rank
+		best_priority = priority
+	}
+	return best
+}
+
+fn _assign(t: _Tick, want: [int]) {
+	let l = t.l
+	let s = t.s
+	let boost = array(t.wide, long(0))
+	var preempts = false
+	for a in s.alarms {
+		let law = l.dangers[danger_at(t.x, a.kind)]
+		boost[trade_at(t.x, law.trade)] += law.priority
+		preempts = preempts||law.preempts
+	}
+	for i in want {
+		var next = -1
+		let id = s.folk[i].id
+		if s.folk[i].job!=0 {
+			if preempts&&s.jobs[_job(s.jobs, s.folk[i].job)].kind!=ANSWER { next = _pick(t, i, boost, true) }
+			if next<0 {
+				s.folk[i].activity = WORKING
+				continue
+			}
+			_leave(t, i)
+		}
+		if next<0 { next = _pick(t, i, boost, false) }
+		if next<0 {
+			// Without a job they rest while a need that rest is for is low.
+			let c = s.folk[i]
+			var rests = false
+			for r in 0..len(l.restores)/3 {
+				let need = l.restores[3*r+1]
+				if l.restores[3*r]&255==RESTING&&s.facts[fact(s.facts, c.needs, c.need_count, need)]<=l.needs[need_at(t.x, need)].low { rests = true }
+			}
+			s.folk[i].activity = rests ? RESTING : IDLE
+			continue
+		}
+		let j = s.jobs[next]
+		if j.kind<GATHER {
+			let p = t.stores[pile(s.piles, j.from)]
+			// The stock may have been used since the job came up.
+			if j.kind==HAUL { s.jobs[next].amount = min(j.amount, _free(p, l.hauls[haul_at(t.x, j.ref)].resource)) }
+			let from = len(t.amounts)
+			_price(t, s.jobs[next])
+			if len(t.amounts)>from&&!_reserve(p, j.id, id, t.amounts, from) {
+				s.folk[i].activity = IDLE
+				continue
+			}
+		}
+		s.jobs[next].status = ACTIVE
+		s.jobs[next].worker = id
+		s.folk[i].job = j.id
+		s.folk[i].activity = WORKING
+		_say(t, JOB_ASSIGNED, id, j.id, j.ref, j.kind)
+	}
+}
+
+fn _sum(pairs: [long], from, count: int) -> long {
+	var n: long = 0
+	for k in 0..count { n += pairs[from+2*k+1] }
+	return n
+}
+
+fn _work(t: _Tick, q: Input, built: [SettleStation]) {
+	let l = t.l
+	let s = t.s
+	let c = l.c
+	let gathered = array(len(q.gather)/2, long(0))
+	for i in 0..len(s.folk) {
+		let f = s.folk[i]
+		if f.activity!=WORKING||f.job==0 { continue }
+		let at = _job(s.jobs, f.job)
+		let j = s.jobs[at]
+		let whole = j.work*1000
+		var blocked = j.kind==RECIPE&&s.stations[_station(s.stations, j.site)].power&&_dark(q.unpowered, j.site)
+		var progress = j.progress
+		if !blocked {
+			let speed = f.band==BREAKING ? long(0) : f.band==LOW ? c.low_speed : f.band==HIGH ? c.high_speed : c.speed
+			progress = min(whole, progress+_fact_or(s.facts, f.skills, f.skill_count, j.trade, 1000)*speed/1000)
+			s.jobs[at].progress = progress
+			if progress==whole&&j.kind==HAUL { blocked = _room(t.stores[pile(s.piles, j.to)])<j.amount }
+			if progress==whole&&j.kind==RECIPE {
+				let to = t.stores[pile(s.piles, j.to)]
+				let r = l.recipes[recipe_at(t.x, j.ref)]
+				blocked = to.capacity!=0&&_total(to)-_sum(l.pairs, r.from, r.count)+_sum(l.pairs, r.out_from, r.out_count)>to.capacity
+			}
+		}
+		if blocked!=j.blocked {
+			s.jobs[at].blocked = blocked
+			if blocked { _say(t, JOB_BLOCKED, f.id, j.id, j.ref, j.kind) }
+		}
+		if blocked||progress<whole { continue }
+		if j.kind<GATHER {
+			let free = j.kind==RECIPE ? l.recipes[recipe_at(t.x, j.ref)].count==0 : j.kind==BUILD&&l.plans[plan_at(t.x, j.ref)].count==0
+			if !free&&!_drop(t.stores[pile(s.piles, j.from)], j.id, f.id, t.amounts, true) { continue }
+		}
+		if j.kind==RECIPE {
+			let r = l.recipes[recipe_at(t.x, j.ref)]
+			for k in 0..r.out_count { _add(t.stores[pile(s.piles, j.to)], l.pairs[r.out_from+2*k], l.pairs[r.out_from+2*k+1]) }
+			s.stations[_station(s.stations, j.site)].job = 0
+			_say(t, PRODUCED, f.id, j.id, j.ref, _sum(l.pairs, r.out_from, r.out_count))
+		} else if j.kind==HAUL {
+			_add(t.stores[pile(s.piles, j.to)], l.hauls[haul_at(t.x, j.ref)].resource, j.amount)
+			_say(t, HAULED, f.id, j.id, j.ref, j.amount)
+		} else if j.kind==BUILD {
+			let b = l.plans[plan_at(t.x, j.ref)]
+			let id = s.t.next_structure
+			s.t.next_structure += 1
+			if b.station!=0&&_station(s.stations, id)<0 { push(built, SettleStation { id, kind: b.station, pile: j.from, recipe: 0, target: 0, job: 0, power: b.power, odd: false }) }
+			_say(t, BUILT, f.id, j.id, j.ref, id)
+		} else if j.kind==GATHER {
+			let k = fact(q.gather, 0, len(q.gather)/2, j.node)
+			let p = t.stores[pile(s.piles, j.to)]
+			var n: long = 0
+			if k>=0 {
+				n = max(0, min(min(j.amount, q.gather[k]-gathered[k/2]), _room(p)))
+				gathered[k/2] += n
+			}
+			_add(p, l.gathers[gather_at(t.x, j.ref)].resource, n)
+			_say(t, GATHERED, f.id, j.id, j.node, n)
+		} else {
+			let a = _alarm(s.alarms, j.alarm)
+			if a>=0 {
+				s.alarms[a].worked += 1
+				_say(t, ALARM_WORKED, f.id, j.id, j.alarm, s.alarms[a].ref)
+			}
+		}
+		_say(t, JOB_COMPLETED, f.id, j.id, j.ref, j.kind)
+		s.folk[i].job = 0
+		s.jobs[at].kind = -1
+		t.live -= 1
+		if j.alarm!=0&&!any(s.jobs, o => o.kind>=0&&o.alarm==j.alarm) {
+			let a = _alarm(s.alarms, j.alarm)
+			if a>=0 {
+				_say(t, ALARM_RESOLVED, 0, 0, j.alarm, s.alarms[a].ref)
+				remove(s.alarms, a)
+			}
+		}
+	}
+}
+
+fn _dark(ids: [long], id: long) -> bool {
+	var low = 0
+	var high = len(ids)
+	while low<high {
+		let mid = (low+high)/2
+		if ids[mid]<id { low = mid+1 } else { high = mid }
+	}
+	return low<len(ids)&&ids[low]==id
+}
+
+// One tick. The folk, their needs and the stations change in place; the rest is in the row that comes back: the number of events and each
+// with five numbers; how many work, are idle, sleep and are broken; the next job, alarm and structure and the last command; the number of
+// new wishes and each with the place of the folk, trade and priority; the number of piles that changed, and for each its place, the
+// number of resources and of tickets, the resources with amounts, and the tickets with job, owner, number of amounts and those; the number
+// of new stations and each with id, kind, pile and power; the number of jobs and each with 17 numbers; the number of alarms and each with
+// six. Nothing comes back for a tick that is not later than the last, or if the laws, the settlement or the input are wrong.
+fn step(l: Laws, given: State, now: long, q: Input) -> [long] {
+	let x = places(l)
+	if now<0||given.t.started&&now<=given.t.last_tick||fault(l, x)!=""||!valid(given)||!_good_input(given, x, q) { return [] }
+	let s = State { folk: given.folk, piles: given.piles, tickets: given.tickets, stations: given.stations, jobs: copy(given.jobs), alarms: copy(given.alarms), facts: given.facts, t: given.t }
+	let t = _start(l, x, s, now)
+	if !_known(t) { return [] }
+	for i in 0..len(q.commands)/7 {
+		let seq = q.commands[7*i]
+		let kind = int(q.commands[7*i+1]&255)
+		if seq<=s.t.last_command||!_obey(t, kind, q.commands[7*i+2], q.commands[7*i+3], q.commands[7*i+4], q.commands[7*i+5], q.commands[7*i+6]) { _say(t, COMMAND_IGNORED, q.commands[7*i+2], 0, kind, seq) }
+		s.t.last_command = max(s.t.last_command, seq)
+	}
+	for i in 0..len(q.hurt)/2 { s.folk[_folk(s.folk, q.hurt[2*i])].hurt = q.hurt[2*i+1]!=0 }
+	_alarms(t, q)
+	_feel(t, q)
+	let want = _choose(t)
+	_plan(t)
+	_assign(t, want)
+	let built: [SettleStation] = []
+	_work(t, q, built)
+	return _row(t, built)
+}
+
+fn _row(t: _Tick, built: [SettleStation]) -> [long] {
+	let s = t.s
+	// Room for all; what is left over at the end stays 0.
+	var size = 32+len(t.events)+len(t.wishes)+2*len(t.amounts)+4*len(built)+17*t.live+6*len(s.alarms)
+	for p in t.stores { size += 3+len(p.cells)+3*len(p.tickets) }
+	let out = array(size, long(0))
+	out[0] = len(t.events)/5
+	for i in 0..len(t.events) { out[1+i] = t.events[i] }
+	var at = 1+len(t.events)
+	for c in s.folk {
+		if c.activity==WORKING { out[at] += 1 }
+		if c.activity==IDLE { out[at+1] += 1 }
+		if c.activity==SLEEPING { out[at+2] += 1 }
+		if c.activity==BROKEN { out[at+3] += 1 }
+	}
+	out[at+4] = s.t.next_job
+	out[at+5] = s.t.next_alarm
+	out[at+6] = s.t.next_structure
+	out[at+7] = s.t.last_command
+	out[at+8] = len(t.wishes)/3
+	at += 9
+	for n in t.wishes {
+		out[at] = n
+		at++
+	}
+	let changed = at
+	at++
+	for i in 0..len(t.stores) {
+		let p = t.stores[i]
+		if !p.changed { continue }
+		out[changed] += 1
+		let head = at
+		out[head] = i
+		out[head+2] = len(p.tickets)
+		at += 3
+		for k in 0..len(p.cells)/3 {
+			if p.cells[3*k+1]<=0 { continue }
+			out[at] = p.cells[3*k]
+			out[at+1] = p.cells[3*k+1]
+			at += 2
+			out[head+1] += 1
+		}
+		for a in p.tickets {
+			out[at] = a.id
+			out[at+1] = a.owner
+			out[at+2] = a.count
+			at += 3
+			for k in a.from..a.from+2*a.count {
+				out[at] = t.amounts[k]
+				at++
+			}
+		}
+	}
+	out[at] = len(built)
+	at++
+	for w in built {
+		out[at] = w.id
+		out[at+1] = w.kind
+		out[at+2] = w.pile
+		out[at+3] = w.power ? 1 : 0
+		at += 4
+	}
+	out[at] = t.live
+	at++
+	for j in s.jobs {
+		if j.kind<0 { continue }
+		out[at] = j.id
+		out[at+1] = j.priority
+		out[at+2] = j.worker
+		out[at+3] = j.status
+		out[at+4] = j.kind
+		out[at+5] = j.trade
+		out[at+6] = j.ref
+		out[at+7] = j.site
+		out[at+8] = j.from
+		out[at+9] = j.to
+		out[at+10] = j.node
+		out[at+11] = j.amount
+		out[at+12] = j.work
+		out[at+13] = j.progress
+		out[at+14] = j.alarm
+		out[at+15] = j.created
+		out[at+16] = j.blocked ? 1 : 0
+		at += 17
+	}
+	out[at] = len(s.alarms)
+	at++
+	for a in s.alarms {
+		out[at] = a.id
+		out[at+1] = a.kind
+		out[at+2] = a.ref
+		out[at+3] = a.severity
+		out[at+4] = a.raised
+		out[at+5] = a.worked
+		at += 6
+	}
+	return out
+}
+
+// Hours from the first to the second of each pair are for sleep and for leisure, past midnight too; the others for work. -1: none
+fn hours(sleep_from, sleep_to, leisure_from, leisure_to: int) -> [int] {
+	let out = array(24, WORK)
+	_mark(out, leisure_from, leisure_to, LEISURE)
+	_mark(out, sleep_from, sleep_to, SLEEP)
+	return out
+}
+
+fn _mark(out: [int], from, to, what: int) {
+	if from<0||to<0 { return }
+	var h = from%24
+	while h!=to%24 {
+		out[h] = what
+		h = (h+1)%24
+	}
+}
+
+fn first_band(c: SettleConfig) -> int = _band(c, c.mood)
+
+test "hours" {
+	let h = hours(22, 6, 18, 22)
+	assert h[23]==SLEEP&&h[5]==SLEEP&&h[6]==WORK&&h[19]==LEISURE
+	assert hours(0, 8, 20, 24)[21]==LEISURE
+}
+
+fn _laws() -> Laws {
+	return Laws { c: SettleConfig { hour: 10, mood: 0, break_at: -60000, low_at: -20000, high_at: 40000, break_ticks: 120, low_speed: 700, speed: 1000, high_speed: 1200, most_answers: 64 }, rest: 0,
+		needs: [SettleNeed { id: 1, decay: 100, first: 80000, low: 40000, critical: 10000, recovered: 100000, from: 0, count: 0, odd: false }], restores: [], meals: [3, 1, 50000, 5],
+		trades: [SettleTrade { id: 1, priority: 3, odd: false }], recipes: [SettleRecipe { id: 1, station: 1, trade: 1, work: 2, from: 0, count: 1, out_from: 2, out_count: 1, odd: false }], plans: [], gathers: [],
+		hauls: [], dangers: [], pairs: [1, 2, 3, 1] }
+}
+
+test "a cook" {
+	let l = _laws()
+	let cook = SettleFolk { id: 5, hours_a: 72340172838076673, hours_b: 72340172838076673, hours_c: 72340172838076673, mood: 0, busy: 0, calm: 0, job: 0, restoring: 0, wishes: 0, wish_count: 0, skills: 0, skill_count: 0,
+		needs: 0, need_count: 1, band: CONTENT, activity: IDLE, hurt: false, odd: false }
+	let s = State { folk: [cook], piles: [SettlePile { id: 1, capacity: 0, stock: 2, stock_count: 1, tickets: 0, ticket_count: 0, odd: false }], tickets: [],
+		stations: [SettleStation { id: 7, kind: 1, pile: 1, recipe: 1, target: 0, job: 0, power: false, odd: false }], jobs: [], alarms: [], facts: [1, 80000, 1, 9],
+		t: SettleClock { next_job: 1, next_alarm: 1, next_structure: 1, last_command: 0, last_tick: 0, started: false } }
+	assert fault(l, places(l))==""
+	assert valid(s)
+	let r = step(l, s, 0, Input { commands: [], raised: [], clear: [], moods: [], hurt: [], unpowered: [], gather: [] })
+	assert r[0]==2&&r[1]==JOB_CREATED&&r[6]==JOB_ASSIGNED
+	assert s.folk[0].job==1&&s.folk[0].activity==WORKING&&s.facts[1]==79900
+}

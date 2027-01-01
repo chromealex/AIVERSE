@@ -1,0 +1,188 @@
+// Damage of a vehicle by zones (engine/mechanics/VehicleDamage.h): boxes with whole health and armour, what the vehicle loses with the health
+// of each, the zones without which it does not drive.
+//
+// `words`, `n` and `marks` are one memory: whole numbers, numbers of the simulation, bytes.
+use real
+
+// A zone: id, the middle and half the size of its box, health, armour, 1 for one that the vehicle needs. `step` numbers of 64 bits each.
+const Z_MIDDLE = 1
+const Z_HALF = 4
+const Z_HEALTH = 7
+const Z_ARMOUR = 8
+const Z_NEEDED = 72 // a byte
+
+struct Zones[T] {
+	words: [long]
+	n: [T]
+	marks: [u8]
+	step: int
+	loses: [long] // zone (its place) and what it slows
+	left: [T] // what is left of that without health, 0 to 1
+}
+
+const LARGEST = 1000 // metres
+const FAR = 100000
+const MOST_HEALTH = 1000000000
+
+// Harm: id, zone or 0, a point on the vehicle, amount, which mends if it is below 0.
+const H_ZONE = 1
+const H_POINT = 2
+const H_AMOUNT = 5
+const HARM = 6
+
+const DAMAGED = 9
+const DESTROYED = 10
+const MENDED = 11
+const DISABLED = 12
+const REPAIRED = 13
+const IGNORED = 14
+
+const S_LAST = 0
+const S_DISABLED = 1
+
+fn _within[T: real.Real](n: [T], at, many: int, most: long) -> bool {
+	let high = real.whole(n[at], most)
+	let low = real.whole(n[at], -most)
+	for i in at..at+many { if !real.in_range(n[i], low, high) { return false } }
+	return true
+}
+
+fn sound[T: real.Real](z: Zones[T]) -> bool {
+	let many = len(z.words)/z.step
+	if many>32 { return false }
+	for i in 0..many {
+		let a = z.step*i
+		let zero = real.whole(z.n[a], 0)
+		if z.words[a]<=0||i>0&&z.words[a]<=z.words[a-z.step]||z.words[a+Z_HEALTH]<=0||z.words[a+Z_HEALTH]>MOST_HEALTH||!_within(z.n, a+Z_MIDDLE, 6, LARGEST) { return false }
+		for k in 0..3 { if !(zero<z.n[a+Z_HALF+k]) { return false } }
+		if !real.in_range(z.n[a+Z_ARMOUR], zero, real.whole(zero, 100)) { return false }
+	}
+	var before: long = -1
+	var same = 0
+	for i in 0..len(z.left) {
+		let v = z.left[i]
+		same = z.loses[2*i]==before ? same+1 : 1
+		before = z.loses[2*i]
+		if same>8||z.loses[2*i+1]>4||v<real.whole(v, 0)||real.whole(v, 1)<v { return false }
+	}
+	return true
+}
+
+// The zone in which a point of the vehicle is, or the nearest one, the first of several: its place, -1 without zones.
+fn at[T: real.Real](z: Zones[T], x, y, z_: T) -> int {
+	var best = -1
+	var least = x
+	for i in 0..len(z.words)/z.step {
+		let a = z.step*i
+		let dx = _outside(x, z.n[a+Z_MIDDLE], z.n[a+Z_HALF])
+		let dy = _outside(y, z.n[a+Z_MIDDLE+1], z.n[a+Z_HALF+1])
+		let dz = _outside(z_, z.n[a+Z_MIDDLE+2], z.n[a+Z_HALF+2])
+		let square = dx*dx+dy*dy+dz*dz
+		if best<0||square<least {
+			best = i
+			least = square
+		}
+	}
+	return best
+}
+
+fn _outside[T: real.Real](p, middle, half: T) -> T = real.most(real.size(p-middle)-half, real.whole(p, 0))
+
+// What is left of the engine, the grip, the steering, the brakes and the lift. `health`: -1 for a zone without a state.
+fn left[T: real.Real](z: Zones[T], health: [long], disabled: bool, out: [T]) {
+	let one = real.whole(out[0], 1)
+	for i in 0..5 { out[i] = one }
+	if disabled { out[0] = real.whole(one, 0) }
+	for i in 0..len(z.left) {
+		let zone = int(z.loses[2*i])
+		if health[zone]<0||z.loses[2*i+1]>4 { continue }
+		let what = int(z.loses[2*i+1])
+		let share = real.ratio(one, health[zone], z.words[z.step*zone+Z_HEALTH])
+		out[what] = out[what]*(z.left[i]+(one-z.left[i])*share)
+	}
+}
+
+fn _tell(out: [long], kind: int, zone, what: long) {
+	push(out, long(kind))
+	push(out, zone)
+	push(out, what)
+}
+
+// Harm in the order of the ids. Writes `health` and `s`; gives 1 and the events (kind, zone, number), or nothing if something is not sound.
+fn step[T: real.Real](z: Zones[T], health, s: [long], harm: [long], h: [T]) -> [long] {
+	if !sound(z)||s[S_LAST]<0||len(harm)/HARM>1024 { return [] }
+	for i in 0..len(health) { if health[i]<0||health[i]>z.words[z.step*i+Z_HEALTH] { return [] } }
+	let many = len(harm)/HARM
+	let order = array(many, 0)
+	for i in 0..many {
+		let a = HARM*i
+		if harm[a]<=0||harm[a+H_ZONE]<0||harm[a+H_AMOUNT]<-MOST_HEALTH||harm[a+H_AMOUNT]>MOST_HEALTH||!_within(h, a+H_POINT, 3, FAR) { return [] }
+		var k = i
+		while k>0&&harm[HARM*order[k-1]]>harm[a] {
+			order[k] = order[k-1]
+			k -= 1
+		}
+		if k>0&&harm[HARM*order[k-1]]==harm[a] { return [] }
+		order[k] = i
+	}
+	let out: [long] = [1]
+	for i in order {
+		let a = HARM*i
+		var zone = -1
+		if harm[a+H_ZONE]==0 { zone = at(z, h[a+H_POINT], h[a+H_POINT+1], h[a+H_POINT+2]) } else {
+			for k in 0..len(health) { if z.words[z.step*k]==harm[a+H_ZONE] { zone = k } }
+		}
+		let id = zone>=0 ? z.words[z.step*zone] : harm[a+H_ZONE]
+		if harm[a]<=s[S_LAST]||zone<0 {
+			_tell(out, IGNORED, id, harm[a])
+			continue
+		}
+		s[S_LAST] = harm[a]
+		let b = z.step*zone
+		let amount = harm[a+H_AMOUNT]
+		if amount>=0 {
+			let taken = real.cut(real.whole(h[a], amount)*z.n[b+Z_ARMOUR])
+			if taken<=0||health[zone]==0 {
+				_tell(out, IGNORED, id, harm[a])
+				continue
+			}
+			health[zone] = max(0, health[zone]-taken)
+			_tell(out, DAMAGED, id, health[zone])
+			if health[zone]>0 { continue }
+			_tell(out, DESTROYED, id, 0)
+			if z.marks[8*b+Z_NEEDED]!=0&&s[S_DISABLED]==0 {
+				s[S_DISABLED] = 1
+				_tell(out, DISABLED, id, 0)
+			}
+			continue
+		}
+		health[zone] = min(z.words[b+Z_HEALTH], health[zone]-amount)
+		_tell(out, MENDED, id, health[zone])
+		var broken = false
+		for k in 0..len(health) { if z.marks[8*z.step*k+Z_NEEDED]!=0&&health[k]==0 { broken = true } }
+		if s[S_DISABLED]!=0&&!broken {
+			s[S_DISABLED] = 0
+			_tell(out, REPAIRED, id, 0)
+		}
+	}
+	return out
+}
+
+// Between the world and the vehicle at (px, py, pz), which looks along `yaw`; pitch and roll are only for the eye.
+fn local[T: real.Real](px, py, pz, yaw: T, at, out: [T]) {
+	let fx = real.sine(yaw)
+	let fz = real.cosine(yaw)
+	let x = at[0]-px
+	let z = at[2]-pz
+	out[0] = x*fz+z*real.minus(fx)
+	out[1] = at[1]-py
+	out[2] = x*fx+z*fz
+}
+
+fn world[T: real.Real](px, py, pz, yaw: T, at: [T], i: int, out: [T], to: int) {
+	let fx = real.sine(yaw)
+	let fz = real.cosine(yaw)
+	out[to] = px+(fz*at[i]+fx*at[i+2])
+	out[to+1] = py+at[i+1]
+	out[to+2] = pz+(real.minus(fx)*at[i]+fz*at[i+2])
+}

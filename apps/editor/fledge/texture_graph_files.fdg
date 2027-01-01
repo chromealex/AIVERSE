@@ -1,0 +1,184 @@
+// Files of the graphs of textures in a project: texturegraphs/NAME.json, and what is made of them in content/textures. The host,
+// apps/editor/core/MaterialOps.cpp, holds the lock of the project and writes the pictures.
+use fs
+use game_data as data
+use ops
+use texture_fields as fields
+
+const _MOST_GRAPH = 262144
+const _MOST_PICTURE: long = 16777216
+
+fn _is_there(path: str) -> bool = fs.exists(path)||fs.is_link(path)
+
+// The size of a file that is no link, -1 for anything else.
+fn size(path: str) -> long {
+	if fs.is_link(path)||!fs.exists(path) { return -1 }
+	let info = fs.info(path)??fs.Info { size: -1, modified: 0.0, is_dir: false, is_file: false, mode: 0 }
+	return info.is_file ? info.size : -1
+}
+
+// ---- graphs
+
+fn _folder(root: str) -> str! {
+	let dir = fs.join(root, "texturegraphs")
+	if fs.is_link(dir) { fail("texturegraphs directory is a symlink") }
+	return dir
+}
+
+fn _graph_file(root, name: str) -> str! {
+	if !fields.is_name(name) { fail("invalid texture graph name") }
+	return fs.join(_folder(root)?, name+".json")
+}
+
+fn _read(path: str) -> data.Node! {
+	let bytes = size(path)
+	if bytes<0||bytes>_MOST_GRAPH { fail("texture graph missing or invalid") }
+	return data.parse(fs.read(path, 0, bytes)?)?
+}
+
+fn graph(root, name: str) -> data.Node! = _read(_graph_file(root, name)?)?
+
+fn graphs(root: str) -> [str]! {
+	let dir = _folder(root)?
+	let out: [str] = []
+	if !fs.exists(dir) { return out }
+	for name in fs.list(dir)? {
+		if !ends_with(name, ".json")||!fields.is_name(name[..len(name)-5])||size(fs.join(dir, name))<0 { continue }
+		push(out, name[..len(name)-5])
+	}
+	sort(out)
+	return out
+}
+
+fn _put(file, text: str) -> ! {
+	let stage = file+".stage"
+	if _is_there(stage) { fail("publication already in progress or stale staging directory") }
+	fs.make_dir(stage)?
+	let pending = fs.join(stage, "payload")
+	let done = _moved(pending, file, text)
+	if let _ = fs.remove(stage) {}
+	done?
+}
+
+fn _moved(pending, file, text: str) -> ! {
+	fs.write(pending, text)?
+	fs.rename(pending, file)?
+}
+
+// {"root", "name", "graph", "expected": what the file is thought to be, "surface": a MACRO one, which may not have gone meanwhile}
+fn _save(a: ops.Ask) -> data.Node! {
+	let file = _graph_file(ops.text_param(a, "root", ""), ops.text_param(a, "name", ""))?
+	let expected = data.member(a.params, "expected")
+	let there = fs.exists(file)
+	if !there&&ops.flag_param(a, "surface")&&ops.has_param(a, "expected") { fail("texture graph removed; reload before save") }
+	if there&&(expected.kind!=data.OBJECT||data.write(_read(file)?)!=data.write(expected)) { fail("texture graph changed; reload before save") }
+	if fs.is_link(file) { fail("symlink destination rejected") }
+	let text = data.indented(data.member(a.params, "graph"), 2)+"\n"
+	if len(text)>_MOST_GRAPH { fail("saved texture graph exceeds 256 KiB file limit") }
+	fs.make_dir(fs.dir(file))?
+	_put(file, text)?
+	return ops.result(data.nothing())
+}
+
+// ---- pictures that a graph reads
+
+// The full path of a picture under content, of at most `most` bytes, that is behind no link.
+fn picture(root, path: str, most: long) -> str! {
+	if len(path)>512||contains(path, "\0")||contains(path, "\\")||contains(path, ":")||!(path=="content"||starts_with(path, "content/")) {
+		fail("image asset must be inside project content")
+	}
+	var at = root
+	if ends_with(path, "/") { fail("invalid image asset path") }
+	for part in split(path, "/") {
+		if part=="" { continue }
+		if part=="."||part==".." { fail("invalid image asset path") }
+		at = fs.join(at, part)
+		if fs.is_link(at) { fail("image asset symlink rejected") }
+	}
+	let bytes = size(at)
+	if bytes<0 { fail("image asset missing") }
+	if bytes==0||bytes>_MOST_PICTURE||bytes>most { fail("image asset exceeds encoded read budget") }
+	return at
+}
+
+fn _picture(a: ops.Ask) -> data.Node! {
+	return ops.result(data.text_of(picture(ops.text_param(a, "root", ""), ops.text_param(a, "path", ""), ops.whole_param(a, "most", _MOST_PICTURE))?))
+}
+
+// ---- pictures that are made
+
+let _BLOCKS = ["bc1", "bc3", "bc4", "bc5"]
+let _OUTSIDE = ["bc7", "bc6h", "bc6hs", "astc4x4", "astc6x6"]
+
+// Whether a kind of output can be in a format.
+fn _fits(kind, format: str) -> ! {
+	let light = kind=="radiance"
+	if contains(_BLOCKS, format) {
+		if light||format=="bc4"&&kind!="scalar"||format=="bc5"&&kind!="normal" { fail("BC4 is scalar-only, BC5 is normal-only; radiance must remain HDR") }
+	} else if contains(_OUTSIDE, format) {
+		if light!=starts_with(format, "bc6") { fail("Incompatible external codec format") }
+	} else if format=="png" {
+		if light { fail("radiance must be exported as EXR") }
+	} else if format!="exr"||!light { fail("unknown texture format '"+format+"'") }
+}
+
+fn _ending(format: str) -> str = format=="png"||format=="exr" ? "."+format : ("_"+format+(starts_with(format, "astc") ? ".ktx2" : ".dds"))
+
+fn _textures(root: str) -> str! {
+	let dir = fs.join(fs.join(root, "content"), "textures")
+	if fs.is_link(fs.join(root, "content"))||fs.is_link(dir) { fail("texture destination symlink rejected") }
+	return dir
+}
+
+// {"root", "name", "output", "kind", "format", "width", "height"}: where a new picture goes. The "answer" of the operation, the full path
+// "file" and the folder "stage", in which it is made first. Without "output" it is a folder of pictures.
+fn _place(a: ops.Ask) -> data.Node! {
+	let name = ops.text_param(a, "name", "")
+	let output = ops.text_param(a, "output", "")
+	let format = ops.text_param(a, "format", "")
+	let width = ops.whole_param(a, "width", 0)
+	if !fields.is_name(name) { fail(output=="" ? "invalid texture set name" : "invalid texture name") }
+	let dir = _textures(ops.text_param(a, "root", ""))?
+	let answer = ops.with_all(data.new_object(), data.new_object())
+	data.put(answer, "ok", ops.truth(true))
+	var file = name
+	if output!="" {
+		_fits(ops.text_param(a, "kind", ""), format)?
+		if width<8||width>(output=="environment" ? 4096 : 1024) { fail("invalid completed texture image") }
+		file = name+"_"+output+_ending(format)
+		data.put(answer, "path", data.text_of("content/textures/"+file))
+		data.put(answer, "output", data.text_of(output))
+		data.put(answer, "size", ops.whole_node(width))
+		if format=="exr" {
+			data.put(answer, "width", ops.whole_node(width))
+			data.put(answer, "height", ops.whole_node(ops.whole_param(a, "height", width)))
+			data.put(answer, "format", data.text_of("exr-rgba16f"))
+		} else if format!="png" { data.put(answer, "format", data.text_of(format)) }
+	}
+	let path = fs.join(dir, file)
+	let stage = output=="" ? fs.join(dir, "."+name+".stage") : path+".stage"
+	if _is_there(stage) { fail(output==""||format=="png" ? "Legacy staging requires offline inspection" : "texture already exists or staging busy") }
+	if _is_there(path) { fail(output=="" ? "texture set exists" : "texture already exists") }
+	fs.make_dir(dir)?
+	let out = data.new_object()
+	data.put(out, "answer", answer)
+	data.put(out, "file", data.text_of(path))
+	data.put(out, "stage", data.text_of(stage))
+	return ops.result(out)
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+fn table() -> [ops.Op] = [_op("save", _save), _op("picture", _picture), _op("place", _place)]
+
+test "a format is for some outputs only" {
+	_fits("normal", "bc5")?
+	_fits("radiance", "bc6h")?
+	for pair in [["color", "bc4"], ["radiance", "png"], ["color", "exr"], ["color", "bc6hs"], ["radiance", "astc4x4"], ["color", "gif"]] {
+		match _fits(pair[0], pair[1]) {
+			ok => assert(false)
+			err(_) => {}
+		}
+	}
+	assert(_ending("astc4x4")=="_astc4x4.ktx2"&&_ending("exr")==".exr")
+}

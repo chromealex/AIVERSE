@@ -31,7 +31,7 @@ float water(float p0, float p1, float p2, float p3, float t) {
     const float t2 = t * t, t3 = t2 * t;
     return 0.5f * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3);
 }
-// view/game/GameTerrainDetail.cpp / GamePlanetDetail.cpp (float Horner).
+// view/game/GameTerrainDetail.cpp (float Horner).
 float horner(float a, float b, float c, float d, float t) {
     return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
 }

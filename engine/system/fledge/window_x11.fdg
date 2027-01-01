@@ -1,0 +1,356 @@
+// The window of Linux: X11 and EGL, both looked for while the program runs, so that one without a screen starts too.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+use desktop
+
+// Numbers and layouts of <X11/Xlib.h> and <EGL/egl.h> for 64-bit systems. tests/fledge/linux_layout.cpp holds them against it.
+const KEY_PRESS = 2
+const KEY_RELEASE = 3
+const BUTTON_PRESS = 4
+const BUTTON_RELEASE = 5
+const MOTION = 6
+const FOCUS_IN = 9
+const FOCUS_OUT = 10
+const CONFIGURE = 22
+const CLIENT_MESSAGE = 33
+const LISTEN = 0x22804f // keys, buttons, pointer, exposure, structure, focus
+const TO_THE_MANAGER = 0x180000 // SubstructureRedirectMask | SubstructureNotifyMask
+const POINTER_ONLY = 0x4c // PointerMotionMask | ButtonPressMask | ButtonReleaseMask
+
+const EGL_ES3 = 0x30a0
+const EGL_GL = 0x30a2
+
+// The numbers that the host keeps for a window
+const X11 = 0 // the library
+const DISPLAY = 1
+const WINDOW = 2
+const DELETE = 3 // the atom for "the user closes the window"
+const INPUT = 4 // the input context, 0 for none
+const LOCKED = 5
+const WIDTH = 6
+const HEIGHT = 7
+const TOUCH = 8
+const PINCH = 9
+const PENDING = 10 // the functions that every picture calls
+const NEXT = 11
+const FILTER = 12
+const EGL = 13
+const EGL_DISPLAY = 14
+const SURFACE = 15
+const CONTEXT = 16
+const SWAP = 17
+
+fn _x(row: [long], name: str, a, b, c: long) -> long { return native.call(native.symbol(row[X11], name), a, b, c, 0, 0) }
+
+fn _x_many(row: [long], name: str, arguments: [long]) -> long { return native.call_many(native.symbol(row[X11], name), arguments) }
+
+fn _atom(row: [long], name: str) -> long {
+	let bytes = native.text(name)
+	return _x(row, "XInternAtom", row[DISPLAY], native.at_bytes(bytes), 0)
+}
+
+fn _bit(on: bool, bit: long) -> long { return on ? bit : 0 }
+
+fn _modifiers(state: long) -> int {
+	return int(_bit(state&1!=0, desktop.SHIFT)|_bit(state&4!=0, desktop.CONTROL)|_bit(state&8!=0, desktop.ALT)|_bit(state&0x40!=0, desktop.SUPER))
+}
+
+// Asks the window manager for a state of the window (EWMH): 1 to add, 0 to remove
+fn _state(row: [long], on: bool, first, second: str) {
+	let event: [long] = array(24, 0)
+	event[0] = CLIENT_MESSAGE
+	event[4] = row[WINDOW]
+	event[5] = _atom(row, "_NET_WM_STATE")
+	event[6] = 32
+	event[7] = on ? 1 : 0
+	event[8] = _atom(row, first)
+	event[9] = second=="" ? 1 : _atom(row, second) // 1 there: asked by a program
+	event[10] = second=="" ? 0 : 1
+	_x_many(row, "XSendEvent", [row[DISPLAY], _x(row, "XDefaultRootWindow", row[DISPLAY], 0, 0), 0, TO_THE_MANAGER, native.at_longs(event)])
+	_x(row, "XFlush", row[DISPLAY], 0, 0)
+}
+
+fn fullscreen(row: [long], on: bool) {
+	if row[WINDOW]!=0 { _state(row, on, "_NET_WM_STATE_FULLSCREEN", "") }
+}
+
+fn title(row: [long], name: str) {
+	if row[WINDOW]==0 { return }
+	let bytes = native.text(name)
+	_x(row, "XStoreName", row[DISPLAY], row[WINDOW], native.at_bytes(bytes))
+}
+
+// The size that the window manager may give: fixed, a least size, the shape
+fn _sizes(row: [long], wish: [int]) {
+	let hints: [int] = array(20, 0) // XSizeHints: `flags` is the first two
+	let fixed = wish[desktop.W_RESIZABLE]==0
+	if fixed {
+		hints[0] = 0x30 // PMinSize | PMaxSize
+		hints[6] = wish[desktop.W_WIDTH]
+		hints[7] = wish[desktop.W_HEIGHT]
+		hints[8] = wish[desktop.W_WIDTH]
+		hints[9] = wish[desktop.W_HEIGHT]
+	} else if wish[desktop.W_LEAST_WIDTH]>0||wish[desktop.W_LEAST_HEIGHT]>0 {
+		hints[0] = 0x10
+		hints[6] = max(1, wish[desktop.W_LEAST_WIDTH])
+		hints[7] = max(1, wish[desktop.W_LEAST_HEIGHT])
+	}
+	if wish[desktop.W_KEEP_ASPECT]!=0&&!fixed {
+		hints[0] = hints[0]|0x80 // PAspect
+		for i in 0..2 {
+			hints[12+i*2] = wish[desktop.W_WIDTH]
+			hints[13+i*2] = wish[desktop.W_HEIGHT]
+		}
+	}
+	if hints[0]!=0 { _x(row, "XSetWMNormalHints", row[DISPLAY], row[WINDOW], native.at_ints(hints)) }
+}
+
+// Opens the window. False when there is no screen to open it on.
+fn open(row: [long], wish: [int], name: str) -> bool {
+	row[X11] = native.library(["libX11.so.6", "libX11.so"])
+	if row[X11]==0 { return false }
+	row[DISPLAY] = _x(row, "XOpenDisplay", 0, 0, 0)
+	if row[DISPLAY]==0 { return false }
+	row[PENDING] = native.symbol(row[X11], "XPending")
+	row[NEXT] = native.symbol(row[X11], "XNextEvent")
+	row[FILTER] = native.symbol(row[X11], "XFilterEvent")
+	row[WIDTH] = wish[desktop.W_WIDTH]
+	row[HEIGHT] = wish[desktop.W_HEIGHT]
+	row[TOUCH] = wish[desktop.W_TOUCH]
+	let display = row[DISPLAY]
+	let set: [long] = array(14, 0) // XSetWindowAttributes
+	set[9] = LISTEN
+	let root = _x(row, "XDefaultRootWindow", display, 0, 0)
+	row[WINDOW] = _x_many(row, "XCreateWindow", [display, root, 0, 0, row[WIDTH], row[HEIGHT], 0, 0, 1, 0, 0x800, native.at_longs(set)])
+	title(row, name)
+	row[DELETE] = _atom(row, "WM_DELETE_WINDOW")
+	let protocols: [long] = [row[DELETE]]
+	_x_many(row, "XSetWMProtocols", [display, row[WINDOW], native.at_longs(protocols), 1])
+	_sizes(row, wish)
+	// Runs of agents and tests open the window without the focus: a time of 0 for the last action of the user asks the window manager so.
+	// One in the background refuses the keyboard too. They keep their size, since a large one would cover the screen.
+	let presence = wish[desktop.W_PRESENCE]
+	if presence!=desktop.FOREGROUND {
+		let never: [long] = [0]
+		_x_many(row, "XChangeProperty", [display, row[WINDOW], _atom(row, "_NET_WM_USER_TIME"), 6, 32, 0, native.at_longs(never), 1])
+		if presence==desktop.BACKGROUND {
+			let hints: [long] = [1, 0, 0, 0, 0, 0, 0] // XWMHints: InputHint, no input
+			_x(row, "XSetWMHints", display, row[WINDOW], native.at_longs(hints))
+		}
+	}
+	_x(row, "XMapWindow", display, row[WINDOW], 0)
+	if presence==desktop.FOREGROUND&&wish[desktop.W_MODE]==desktop.MAXIMIZED { _state(row, true, "_NET_WM_STATE_MAXIMIZED_VERT", "_NET_WM_STATE_MAXIMIZED_HORZ") }
+	let method = _x_many(row, "XOpenIM", [display, 0, 0, 0])
+	if method!=0 {
+		let style = native.text("inputStyle")
+		let client = native.text("clientWindow")
+		row[INPUT] = _x_many(row, "XCreateIC", [method, native.at_bytes(style), 0x408, native.at_bytes(client), row[WINDOW], 0])
+	}
+	return true
+}
+
+fn close(row: [long]) {
+	_x(row, "XDestroyWindow", row[DISPLAY], row[WINDOW], 0)
+	_x(row, "XCloseDisplay", row[DISPLAY], 0, 0)
+	row[DISPLAY] = 0
+	row[WINDOW] = 0
+}
+
+// Gives the program everything that has happened. `typed` gets the text of a key after its event.
+fn events(row: [long], tell: fn(int, f32, f32, f32, f32, long, int), typed: fn(str)) {
+	let event: [long] = array(24, 0) // XEvent
+	let at = native.at_longs(event)
+	while native.small(native.call(row[PENDING], row[DISPLAY], 0, 0, 0, 0))!=0 {
+		native.call(row[NEXT], row[DISPLAY], at, 0, 0, 0)
+		if row[INPUT]!=0&&native.small(native.call(row[FILTER], at, 0, 0, 0, 0))!=0 { continue }
+		_one(row, event, at, tell, typed)
+	}
+}
+
+fn _one(row, event: [long], at: long, tell: fn(int, f32, f32, f32, f32, long, int), typed: fn(str)) {
+	let kind = native.small(event[0])
+	if kind==CLIENT_MESSAGE {
+		if event[7]==row[DELETE] { desktop.simple(tell, desktop.QUIT) }
+	} else if kind==CONFIGURE {
+		let width = native.small(event[7])
+		let height = native.small(event[7]>>32)
+		if width==row[WIDTH]&&height==row[HEIGHT] { return }
+		row[WIDTH] = width
+		row[HEIGHT] = height
+		tell(desktop.RESIZED, f32(width), f32(height), 0.0, 0.0, 0, 0)
+	} else if kind==FOCUS_IN {
+		desktop.simple(tell, desktop.FOCUS_GAINED)
+	} else if kind==FOCUS_OUT {
+		lock(row, false)
+		desktop.simple(tell, desktop.FOCUS_LOST)
+	} else if kind>=KEY_PRESS&&kind<=MOTION {
+		let x = native.small(event[8])
+		let y = native.small(event[8]>>32)
+		let state = event[10]&0xffffffff
+		if kind==MOTION {
+			_moved(row, x, y, state, tell)
+		} else if kind==BUTTON_PRESS||kind==BUTTON_RELEASE {
+			_pressed(row, kind==BUTTON_PRESS, native.small(event[10]>>32), f32(x), f32(y), state, tell)
+		} else {
+			let sign = _x(row, "XLookupKeysym", at, 0, 0)
+			tell(kind==KEY_PRESS ? desktop.KEY_DOWN : desktop.KEY_UP, 0.0, 0.0, 0.0, 0.0, sign, _modifiers(state))
+			if kind==KEY_PRESS { _typed(row, at, typed) }
+		}
+	}
+}
+
+fn _moved(row: [long], x, y: int, state: long, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	if row[TOUCH]!=0 {
+		if state&0x100!=0 { _finger(row, desktop.TOUCH_MOVE, f32(x), f32(y), 0, tell) }
+		return
+	}
+	if row[LOCKED]==0 {
+		tell(desktop.MOUSE_MOVE, f32(x), f32(y), 0.0, 0.0, 0, _modifiers(state))
+		return
+	}
+	let middle_x = int(row[WIDTH])/2
+	let middle_y = int(row[HEIGHT])/2
+	if x==middle_x&&y==middle_y { return } // the way back to the middle
+	_to_the_middle(row)
+	tell(desktop.MOUSE_MOVE, f32(x), f32(y), f32(x-middle_x), f32(y-middle_y), 0, _modifiers(state))
+}
+
+fn _to_the_middle(row: [long]) {
+	_x_many(row, "XWarpPointer", [row[DISPLAY], 0, row[WINDOW], 0, 0, 0, 0, row[WIDTH]/2, row[HEIGHT]/2])
+}
+
+fn _pressed(row: [long], down: bool, button: int, x, y: f32, state: long, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	if button>=4&&button<=7 { // the wheel
+		if !down { return }
+		let across: f32 = button==6 ? 1.0 : button==7 ? -1.0 : 0.0
+		let along: f32 = button==4 ? 1.0 : button==5 ? -1.0 : 0.0
+		tell(desktop.MOUSE_WHEEL, x, y, across, along, 0, _modifiers(state))
+	} else if row[TOUCH]!=0&&button==1 {
+		if down { row[PINCH] = state&4!=0 ? 1 : 0 }
+		_finger(row, down ? desktop.TOUCH_BEGIN : desktop.TOUCH_END, x, y, _modifiers(state), tell)
+		if !down { row[PINCH] = 0 }
+	} else {
+		tell(down ? desktop.MOUSE_DOWN : desktop.MOUSE_UP, x, y, 0.0, 0.0, button==1 ? 0 : button==3 ? 1 : 2, _modifiers(state))
+	}
+}
+
+// The left button as a finger; with Control held at the press a second one mirrors it around the middle, as in the simulator of iOS
+fn _finger(row: [long], kind: int, x, y: f32, more: int, tell: fn(int, f32, f32, f32, f32, long, int)) {
+	tell(kind, x, y, 0.0, 0.0, 1, more)
+	if row[PINCH]!=0 { tell(kind, f32(row[WIDTH])-x, f32(row[HEIGHT])-y, 0.0, 0.0, 2, more) }
+}
+
+fn _typed(row: [long], at: long, typed: fn(str)) {
+	let bytes: [u8] = array(16, 0)
+	let more: [long] = [0, 0] // the key sign and the status, which nobody needs
+	let to = native.at_bytes(bytes)
+	let sign = native.at_longs(more)
+	let n = native.small(row[INPUT]!=0 ? _x_many(row, "Xutf8LookupString", [row[INPUT], at, to, 15, sign, sign+8]) : _x_many(row, "XLookupString", [at, to, 15, sign, 0]))
+	if n>0 { typed(str(bytes[..min(n, 15)])) }
+}
+
+// Holds the pointer in the window and hides it: moves then tell how far it went.
+fn lock(row: [long], on: bool) -> bool {
+	if on==(row[LOCKED]!=0) { return true }
+	if row[WINDOW]==0 { return false }
+	if on {
+		let empty: [long] = [0, 0]
+		let nothing = native.at_longs(empty)
+		let shape = _x_many(row, "XCreateBitmapFromData", [row[DISPLAY], row[WINDOW], nothing, 8, 8])
+		let cursor = _x_many(row, "XCreatePixmapCursor", [row[DISPLAY], shape, shape, nothing, nothing, 0, 0])
+		let r = native.small(_x_many(row, "XGrabPointer", [row[DISPLAY], row[WINDOW], 1, POINTER_ONLY, 1, 1, row[WINDOW], cursor, 0]))
+		_x(row, "XFreeCursor", row[DISPLAY], cursor, 0)
+		_x(row, "XFreePixmap", row[DISPLAY], shape, 0)
+		if r!=0 { return false }
+		_to_the_middle(row)
+	} else { _x(row, "XUngrabPointer", row[DISPLAY], 0, 0) }
+	row[LOCKED] = on ? 1 : 0
+	return true
+}
+
+// The picture of the pointer: `rgba` as the program has it, `bgra` the same with the colours times alpha. An empty one brings back the usual.
+fn cursor(row: [long], rgba, bgra: [u8], width, height, x, y: int) -> bool {
+	if row[WINDOW]==0 { return false }
+	if len(rgba)==0 {
+		_x(row, "XUndefineCursor", row[DISPLAY], row[WINDOW], 0)
+		return true
+	}
+	let made = _coloured(row, bgra, width, height, x, y)
+	let cursor = made!=0 ? made : _two_colours(row, rgba, width, height, x, y)
+	if cursor==0 { return false }
+	_x(row, "XDefineCursor", row[DISPLAY], row[WINDOW], cursor)
+	_x(row, "XFreeCursor", row[DISPLAY], cursor, 0)
+	return true
+}
+
+fn _coloured(row: [long], bgra: [u8], width, height, x, y: int) -> long {
+	let library = native.library(["libXcursor.so.1", "libXcursor.so"])
+	if library==0 { return 0 }
+	let picture = native.call(native.symbol(library, "XcursorImageCreate"), width, height, 0, 0, 0)
+	if picture==0 { return 0 }
+	let spot: [int] = [x, y]
+	native.copy(picture+16, native.at_ints(spot), 8) // xhot, yhot
+	native.copy(native.peek(picture+32, 8), native.at_bytes(bgra), width*height*4)
+	let made = native.call(native.symbol(library, "XcursorImageLoadCursor"), row[DISPLAY], picture, 0, 0, 0)
+	native.call(native.symbol(library, "XcursorImageDestroy"), picture, 0, 0, 0, 0)
+	return made
+}
+
+// Without that library a pointer has two colours
+fn _two_colours(row: [long], rgba: [u8], width, height, x, y: int) -> long {
+	let stride = (width+7)/8
+	let light: [u8] = array(stride*height, 0)
+	let solid: [u8] = array(stride*height, 0)
+	for line in 0..height {
+		for column in 0..width {
+			let p = 4*(line*width+column)
+			let i = line*stride+column/8
+			let bit = 1<<(column%8)
+			if rgba[p+3]>=128 { solid[i] = solid[i]|bit }
+			if rgba[p]+rgba[p+1]+rgba[p+2]>=384 { light[i] = light[i]|bit }
+		}
+	}
+	let shape = _x_many(row, "XCreateBitmapFromData", [row[DISPLAY], row[WINDOW], native.at_bytes(light), width, height])
+	let mask = _x_many(row, "XCreateBitmapFromData", [row[DISPLAY], row[WINDOW], native.at_bytes(solid), width, height])
+	let colours: [u16] = [0, 0, 0, 0, 65535, 65535, 65535, 0, 0, 0, 0, 0, 0, 0, 0, 0] // two XColor: white, black
+	let white = native.at_shorts(colours)
+	let made = shape!=0&&mask!=0 ? _x_many(row, "XCreatePixmapCursor", [row[DISPLAY], shape, mask, white, white+16, x, y]) : 0
+	if shape!=0 { _x(row, "XFreePixmap", row[DISPLAY], shape, 0) }
+	if mask!=0 { _x(row, "XFreePixmap", row[DISPLAY], mask, 0) }
+	return made
+}
+
+fn _egl(row: [long], name: str, arguments: [long]) -> long { return native.call_many(native.symbol(row[EGL], name), arguments) }
+
+// OpenGL for the window: ES 3, or `whole` for 3.3 of a desktop. False when the driver has no fitting settings.
+fn gl_start(row: [long], whole: bool) -> bool {
+	row[EGL] = native.library(["libEGL.so.1", "libEGL.so"])
+	if row[EGL]==0 { return false }
+	let display = _egl(row, "eglGetDisplay", [row[DISPLAY]])
+	row[EGL_DISPLAY] = display
+	_egl(row, "eglInitialize", [display, 0, 0])
+	_egl(row, "eglBindAPI", [whole ? EGL_GL : EGL_ES3])
+	// renderable type, surface type (a window), red, green, blue, depth
+	let wish: [int] = [0x3040, whole ? 8 : 0x40, 0x3033, 4, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3025, 24, 0x3038]
+	let found: [long] = [0, 0]
+	let settings = native.at_longs(found)
+	let ok = native.small(_egl(row, "eglChooseConfig", [display, native.at_ints(wish), settings, 1, settings+8]))
+	if ok==0||native.small(found[1])==0 { return false }
+	let version: [int] = whole ? [0x3098, 3, 0x30fb, 3, 0x30fd, 1, 0x3038] : [0x3098, 3, 0x3038]
+	row[CONTEXT] = _egl(row, "eglCreateContext", [display, found[0], 0, native.at_ints(version)])
+	row[SURFACE] = _egl(row, "eglCreateWindowSurface", [display, found[0], row[WINDOW], 0])
+	_egl(row, "eglMakeCurrent", [display, row[SURFACE], row[SURFACE], row[CONTEXT]])
+	_egl(row, "eglSwapInterval", [display, 1])
+	row[SWAP] = native.symbol(row[EGL], "eglSwapBuffers")
+	return true
+}
+
+fn gl_show(row: [long]) { native.call(row[SWAP], row[EGL_DISPLAY], row[SURFACE], 0, 0, 0) }
+
+fn gl_stop(row: [long]) {
+	let display = row[EGL_DISPLAY]
+	_egl(row, "eglMakeCurrent", [display, 0, 0, 0])
+	_egl(row, "eglDestroySurface", [display, row[SURFACE]])
+	_egl(row, "eglDestroyContext", [display, row[CONTEXT]])
+	_egl(row, "eglTerminate", [display])
+}

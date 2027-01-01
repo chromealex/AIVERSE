@@ -1,0 +1,112 @@
+// The kernel of engine/compute/shaders/convex_pairs.fdg against geometry/convex, both on the CPU.
+use convex_pairs
+use geometry/convex as bodies
+use geometry/space
+use record
+use words
+
+fn _one(d: words.Dice) -> f64 { return f64(words.roll(d, 32769)-16384)/16384.0 }
+fn _wide(v: vec4) -> space.Vec { return space.vec(f64(v.x), f64(v.y), f64(v.z)) }
+fn _corner(x, y, z: f64) -> vec4 { return vec4(float(x), float(y), float(z), 0.0) }
+
+// Boxes and corners on ellipsoids.
+fn _body(d: words.Dice, kind: int) -> [vec4] {
+	let x = 6.0*_one(d)
+	let y = 6.0*_one(d)
+	let z = 6.0*_one(d)
+	let a = 0.5+3.0*abs(_one(d))
+	let b = 0.5+3.0*abs(_one(d))
+	let c = 0.5+3.0*abs(_one(d))
+	let out: [vec4] = []
+	if kind%5==0 {
+		for k in 0..8 { push(out, _corner(k&1!=0 ? x+a : x-a, k&2!=0 ? y+b : y-b, k&4!=0 ? z+c : z-c)) }
+		return out
+	}
+	let count = 6+words.roll(d, 40)
+	while len(out)<count {
+		let u = _one(d)
+		let v = _one(d)
+		let w = _one(d)
+		let l = sqrt(u*u+v*v+w*w)+0.001
+		push(out, _corner(x+a*u/l, y+b*v/l, z+c*w/l))
+	}
+	return out
+}
+
+test "how far apart or how deep" {
+	let d = words.Dice { x: 45 }
+	let shapes = map(range(0, 60), i => _body(d, i))
+	let corners: [vec4] = []
+	let first: [int] = []
+	for s in shapes {
+		push(first, len(corners))
+		for c in s { push(corners, c) }
+	}
+	let n = 220
+	let pairs: [uvec4] = []
+	let chosen: [int] = []
+	for i in 0..n {
+		let a = words.roll(d, 60)
+		var b = words.roll(d, 60)
+		if a==b { b = (a+1)%60 }
+		push(chosen, a)
+		push(chosen, b)
+		push(pairs, uvec4(u32(first[a]), u32(len(shapes[a])), u32(first[b]), u32(len(shapes[b]))))
+	}
+	let zero = uvec4(0, 0, 0, 0)
+	let results = map(range(0, n), i => convex_pairs.Result { info: zero, a: vec4(0.0), b: vec4(0.0) })
+	let p = convex_pairs.Params { info: uvec4(u32(n), u32(len(corners)), 64, 64), tolerance: vec4(0.00001, 0.0001, 0.0, 0.0) }
+	record.buffer("corners", map(corners, c => record.bits(c)))
+	record.buffer("pairs", pairs)
+	record.numbers("results", array(12*n, u32(0)))
+	for i in 0..n { convex_pairs.pairs(uvec3(u32(i), 0, 0), corners, pairs, results, p) }
+	record.run("convex_pairs pairs", n, [p.info, record.bits(p.tolerance)], "corners pairs results")
+	let out: [u32] = []
+	for i in 0..n {
+		// Rounding may change the steps, the nearest points of bodies with parallel sides and the way out of a shallow one.
+		let info: uvec4 = results[i].info
+		let a = record.bits(results[i].a)
+		let clear = info.x==2&&results[i].a.w>0.01
+		for v in [info.x, record.any_word(), record.any_word(), u32(0)] { push(out, v) }
+		for v in [a.x, a.y, a.z] { push(out, clear ? v : record.any_word()) }
+		push(out, a.w)
+		for v in 0..4 { push(out, record.any_word()) }
+	}
+	record.near("results", 0.002, out)
+	var apart = 0
+	var together = 0
+	var unknown = 0
+	for i in 0..n {
+		let a = map(shapes[chosen[2*i]], c => _wide(c))
+		let b = map(shapes[chosen[2*i+1]], c => _wide(c))
+		let r = results[i]
+		let far = f64(r.a.w)
+		if r.info.x==3 {
+			unknown++
+			continue
+		}
+		if let gap = bodies.distance(a, b, 1e-6, 200) {
+			if r.info.x==1 {
+				assert(gap.distance>0.0||far<0.002)
+				assert(abs(gap.distance-far)<=0.001*(1.0+far))
+				assert(abs(sqrt(space.squared_distance(_wide(r.a), _wide(r.b)))-far)<=0.002*(1.0+far))
+				apart++
+				continue
+			}
+			assert(r.info.x==2&&gap.distance<0.002)
+		} else {
+			assert(false)
+		}
+		if let c = bodies.contact(a, b, 1e-6, 200) {
+			assert(abs(c.depth-far)<=0.002*(1.0+far))
+			assert(c.depth<0.01||abs(space.dot(c.normal, _wide(r.a)))>0.99)
+			together++
+		} else {
+			assert(false)
+		}
+	}
+	print($"{apart} apart, {together} together, {unknown} unknown")
+	assert(apart>30)
+	assert(together>15)
+	assert(unknown*20<n)
+}

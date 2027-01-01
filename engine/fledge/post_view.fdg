@@ -1,0 +1,156 @@
+// What PRISMA decides for a view before its scene is drawn (engine/render/Prisma.cpp): whether frames may be brought together, on how much
+// memory, how large the scene is drawn, and by how much the picture is shifted in each frame so that they show more together than one alone.
+use post_cost
+use post_effects as fx
+use post_frame as frame
+
+// ---- memory
+
+// A sum that stays at the largest number.
+fn _sum(a, b: u64) -> u64 = a>18446744073709551615-b ? 18446744073709551615 : a+b
+
+// Bytes that are known of: what is drawn into, what the renderer has besides, what waits for the GPU to be freed.
+fn known_bytes(parts: [u64]) -> u64 {
+	var all: u64 = 0
+	for p in parts { all = _sum(all, p) }
+	return all
+}
+
+// ---- time
+
+value struct PostTimed {
+	sequence: u64 // of the measurement of this view alone, 0 if there is none
+	read: u64 // what the GPU had finished then
+	done: u64 // ... and has now
+}
+
+// The time of a view counts for eight frames; after that the time of the whole frame is taken.
+fn own_time(t: PostTimed) -> bool = t.sequence>0&&(t.done==0||t.read==0||t.done>=t.read&&t.done-t.read<=8)
+
+// ---- the size of the scene
+
+const PLAIN = 0 // the frame stands alone
+const REFUSED = 1 // it would need more memory for its history than the view may have
+const STEADY = 2 // frames are brought together, none is shifted
+const SHIFTED = 3 // ... shifted, in full size
+const SMALLER = 4 // ... and drawn smaller
+
+value struct PostAsk {
+	width, height, level: int
+	least: int // the level that the effect needs
+	history_mib: int // that the view may have, 0: any
+	works, hdr, wanted, shift, larger, follows: bool // the device; the effect is there; what the environment allows
+}
+
+value struct PostSizing {
+	memory: u64 // that PRISMA may have before the scene gets smaller
+	mode: int
+	scale: f32
+	follows: bool // the time of the GPU
+}
+
+// `v`: the numbers of the effect that brings frames together.
+fn sizing(v: [f32], a: PostAsk) -> PostSizing {
+	var out = PostSizing { memory: 0, mode: PLAIN, scale: 1.0, follows: false }
+	if a.width<64||a.height<64||!a.works||!a.hdr||a.level!=fx.HIGH||!a.wanted||a.level<a.least||!(v[0]>0.0) { return out }
+	if a.history_mib>0&&u64(a.width)*u64(a.height)*16>u64(a.history_mib)*1048576 {
+		out.mode = REFUSED
+		return out
+	}
+	out.mode = STEADY
+	if !a.shift||!(v[4]>0.0) { return out }
+	out.mode = SHIFTED
+	if !a.larger { return out }
+	out.mode = SMALLER
+	out.scale = frame.step_of(frame.within(v[6], 0.5, 1.0))
+	if a.follows&&v[8]>0.5 {
+		out.follows = true
+		out.memory = u64(frame.within(v[11], 32.0, 4096.0))*1048576
+	}
+	return out
+}
+
+fn drawn_size(width, height: int, scale: f32) -> post_cost.PostSize {
+	return scale>=0.999 ? post_cost.PostSize { width, height } : post_cost.PostSize { width: post_cost.side(width, scale), height: post_cost.side(height, scale) }
+}
+
+// ---- shifting the picture
+
+// The first eight points of the sequence of Halton with 2 and 3, around the middle.
+const PHASES = 8
+let _POINTS: [f32] = [0.0, -0.16666666, -0.25, 0.16666669, 0.25, -0.3888889, -0.375, -0.055555552, 0.125, 0.2777778, -0.125, -0.2777778, 0.375, 0.055555582, -0.4375, 0.3888889]
+
+value struct PostShift {
+	sequence: u64
+	x, y: f32 // by which part of the picture
+	before_x, before_y: f32
+	most: f32 // points
+	angle, closest, farthest: f32
+	known, straight, on: bool
+}
+
+value struct PostLens {
+	angle, closest, farthest: f32
+	straight: bool
+}
+
+value struct Shifted {
+	shift: PostShift
+	x, y: f32 // for the matrix of the camera
+	changed: bool // another lens: no frame before fits, nor how things moved
+	fresh: bool // the shifts begin anew
+}
+
+fn _phase(sequence: u64, axis: int) -> f32 = _POINTS[2*int(sequence%8)+axis]
+
+// The point of an upscaler that keeps its own history, in points of the scene.
+fn phase(sequence: u64) -> vec2 = vec2(_phase(sequence, 0), _phase(sequence, 1))
+
+fn shifted(before: PostShift, l: PostLens, most: f32, width, height: int) -> Shifted {
+	var s = before
+	let amount = frame.within(most, 0.0, 0.5)
+	let changed = s.known&&(s.straight!=l.straight||abs(s.angle-l.angle)>0.002||abs(s.closest-l.closest)>0.0001||abs(s.farthest-l.farthest)>0.01)
+	let fresh = changed||!s.on||abs(s.most-amount)>0.000001
+	if fresh {
+		s.sequence = 0
+		s.before_x = 0.0
+		s.before_y = 0.0
+	}
+	s.known = true
+	s.straight = l.straight
+	s.angle = l.angle
+	s.closest = l.closest
+	s.farthest = l.farthest
+	let x = 2.0*(_phase(s.sequence, 0)*2.0*amount)/f32(width)
+	let y = 2.0*(_phase(s.sequence, 1)*2.0*amount)/f32(height)
+	s.sequence++
+	s.x = x*0.5
+	s.y = y*0.5
+	s.on = true
+	s.most = amount
+	return Shifted { shift: s, x, y, changed, fresh }
+}
+
+test "a view with little memory keeps no history" {
+	let v: [f32] = [0.9, 0.1, 1.0, 1.0, 0.5, 1.0, 0.7, 0.0, 1.0, 16.0, 0.5, 256.0]
+	var a = PostAsk { width: 1920, height: 1080, level: fx.HIGH, least: fx.HIGH, history_mib: 16, works: true, hdr: true, wanted: true, shift: true, larger: true, follows: true }
+	assert sizing(v, a).mode==REFUSED
+	a.history_mib = 64
+	let s = sizing(v, a)
+	assert s.mode==SMALLER&&s.follows&&s.memory==268435456&&s.scale==0.6875
+	a.shift = false
+	assert sizing(v, a).mode==STEADY
+	let half = drawn_size(1920, 1080, 0.5)
+	assert half.width==960&&half.height==540
+}
+
+test "another lens begins the shifts anew" {
+	let l = PostLens { angle: 1.0, closest: 0.1, farthest: 100.0, straight: false }
+	let none_ = PostShift { sequence: 0, x: 0.0, y: 0.0, before_x: 0.0, before_y: 0.0, most: 0.0, angle: 0.0, closest: 0.0, farthest: 0.0, known: false, straight: false, on: false }
+	let first = shifted(none_, l, 0.5, 100, 100)
+	assert first.fresh&&!first.changed&&first.x==0.0&&first.shift.sequence==1
+	let second = shifted(first.shift, l, 0.5, 100, 100)
+	assert !second.fresh&&second.x==-0.005
+	assert shifted(second.shift, PostLens { angle: 1.1, closest: 0.1, farthest: 100.0, straight: false }, 0.5, 100, 100).changed
+	assert known_bytes([18446744073709551000, 1000])==18446744073709551615
+}

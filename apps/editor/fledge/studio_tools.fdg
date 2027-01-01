@@ -1,0 +1,243 @@
+// The panels of Studio that run operations of the editor (Workspace ops, the same ones an agent gets, so every edit is checked and can be
+// undone): which operations each panel may run, which of them only read, and the audit of paths in data files that point at no file.
+// apps/studio-native/StudioTools.h calls this.
+
+struct _Panel { name, ops: str }
+
+// Operations of a panel whose part of the engine is not in the build do not exist; the panel is then hidden.
+fn _panels() -> [_Panel] = [
+	_Panel { name: "building_generator", ops: "building_graph_diagnostics building_module_simulate building_module_list" },
+	_Panel { name: "simulation_profiler", ops: "time_series_preview scenario_timeline_preview" },
+	_Panel { name: "compute_profiler", ops: "studio_compute_profile" },
+	_Panel { name: "voice_chat", ops: "voice_get voice_set voice_simulate" },
+	_Panel { name: "video", ops: "video_list video_info video_preview video_frame video_codecs camera_list camera_grab clip_record clip_list" },
+	_Panel { name: "speech", ops: "speech_voices speech_preview speech_voice_set speech_lines speech_bake" },
+	_Panel { name: "sound_generator", ops: "audio_generate_providers audio_generate_preview audio_generate_sound audio_generate_music audio_generate_livepatch "+
+			"audio_contact_materials audio_contact_preview audio_contact_sound audio_sound_paths audio_sound_walls" },
+	_Panel { name: "device_telemetry", ops: "studio_device_telemetry" },
+	_Panel { name: "localization", ops: "i18n_status i18n_languages_add i18n_pending i18n_apply i18n_fonts i18n_fit_estimate i18n_fit_check" },
+	_Panel { name: "time_travel", ops: "timetravel_open timetravel_status timetravel_seek timetravel_state timetravel_commands timetravel_find_divergence "+
+			"timetravel_trace_write timetravel_trace_compare timetravel_restore_check timetravel_close" },
+	_Panel { name: "splats", ops: "rules_list splat_list splat_info splat_preview splat_convert splat_proxy splat_light splat_place" },
+	_Panel { name: "pulse_profiler", ops: "pulse_summary pulse_hotspots pulse_situations pulse_frame pulse_compare pulse_experiment_report pulse_survey_report "+
+			"pulse_reproduction_report" },
+	_Panel { name: "feature_readiness", ops: "feature_readiness_get feature_readiness_query feature_readiness_status_get feature_readiness_refresh" },
+	_Panel { name: "terrain", ops: "terrain_ground_cover terrain_picture_stones terrain_season_get terrain_season_set terraweave_photo_preview "+
+			"terraweave_photo_import terraweave_clipmap_get terraweave_clipmap_set map_info planet_info terrain_sculpt "+
+			"terraweave_sparse_paint terrain_level terrain_height terrain_heights terrain_paint terraweave_meadow_get "+
+			"terraweave_meadow_set terrain_paint_material terrain_material terrain_layer_tiling terrain_detail heightmap_import "+
+			"heightmap_export" },
+	_Panel { name: "caverns", ops: "terraweave_caverns_paint terraweave_caverns_pick" },
+	_Panel { name: "water", ops: "water_types water_network water_set water_delete water_shores water_bake nereid_water_state" },
+	_Panel { name: "roads", ops: "simulation_budget_plan road_types road_network road_add road_delete road_node_set road_edge_set road_split road_toggle "+
+			"road_type_set road_stop_set road_driveway_set" },
+	_Panel { name: "tiles", ops: "tileset_list tile_info tiles_init tile_paint tiles_remove" },
+	_Panel { name: "fog", ops: "rules_get rules_merge rules_delete" },
+	_Panel { name: "generate", ops: "gen_presets map_generate map_generation_disable map_mirror map_resize map_validate map_ascii" },
+	_Panel { name: "postfx", ops: "view_postfx postfx_get postfx_physical_sky_get postfx_physical_sky_set postfx_compositor_set postfx_volumes_set "+
+			"postfx_catalog postfx_add postfx_set postfx_enable postfx_remove postfx_preset postfx_estimate postfx_lut_neutral" },
+	_Panel { name: "effects", ops: "fx_list fx_templates fx_get fx_set fx_bind fx_delete" },
+	_Panel { name: "lightbake", ops: "lightbake_get lightbake_set lightbake_clear lightbake_atlas_preview" },
+	_Panel { name: "shader_graph", ops: "shader_graph_create shader_graph_apply" },
+	_Panel { name: "ai_graph", ops: "ai_graph_list ai_graph_get ai_graph_validate ai_graph_catalog ai_graph_set ai_graph_history_status ai_graph_history_step "+
+			"ai_policy_train ai_model_list ai_model_get ai_model_validate ai_model_set strategic_campaign_state strategic_campaign_apply" },
+	_Panel { name: "static_geometry", ops: "geometry_instances_list geometry_strata_set" },
+	_Panel { name: "models", ops: "asset_list model_info neural_material_compress neural_material_check neural_material_restore material_techniques_get "+
+			"material_techniques_set geometry_catalog geometry_analyze strata_capabilities strata_model_analyze geometry_proxy_analyze "+
+			"geometry_proxy_bake geometry_proxy_lod" },
+	_Panel { name: "scripts", ops: "script_api script_list script_read script_write script_check" },
+	_Panel { name: "overlays", ops: "overlay_plan_preview overlay_placement_preview overlay_templates overlay_list overlay_get overlay_set overlay_delete "+
+			"overlay_preview" },
+	_Panel { name: "branding", ops: "branding_get branding_set splash_preview icons_preview object_deformation_preview sprite_deformation_preview "+
+			"ui_sprites_preview ui_sprites_create" },
+	_Panel { name: "fields", ops: "field_list field_get field_paint field_set_rules region_paint territory_paint" },
+	_Panel { name: "physis", ops: "physis_zone_group physis_zone physis_demo physis_get physis_validate physis_set heat_materials heat_preview heat_set "+
+			"ground_materials ground_preview ground_set" },
+	_Panel { name: "actor", ops: "actor_get actor_set lens_scene_get lens_camera_presets lens_scene_validate lens_scene_set lens_camera_set lens_camera_delete" },
+	_Panel { name: "raid", ops: "raid_info raid_set raid_point raid_run" },
+	_Panel { name: "haptics", ops: "haptics_get haptics_validate haptics_preview haptics_set" },
+	_Panel { name: "xr", ops: "xr_bindings xr_ar_recording_info xr_ar_recording_hit" },
+	_Panel { name: "liqua", ops: "liqua_presets liqua_list liqua_get liqua_set liqua_delete liqua_preview" },
+	_Panel { name: "lockstep", ops: "lockstep_project_get lockstep_project_set lockstep_replay_verify lockstep_desync_report lockstep_desync_diff "+
+			"world_shard_trial" },
+	_Panel { name: "build", ops: "asset_license_check" },
+	_Panel { name: "online", ops: "online_project_get online_project_set online_server_config_set online_server_config_get online_rooms_get online_rooms_set "+
+			"online_fleet_status" },
+	_Panel { name: "mods", ops: "mods_policy_get mods_policy_set mods_resolve mods_preview_file mods_new mods_manifest_update" },
+	_Panel { name: "playtest", ops: "playtest_report_get playtest_run map_softlock_check mechanic_blocks mechanic_compose mechanic_apply" },
+	_Panel { name: "balance", ops: "balance_curve_catalog balance_curve_evaluate balance_curve_trial balance_curve_get balance_curve_preview balance_curve_set "+
+			"balance_curve_study balance_curve_experiment balance_stats balance_duel balance_matrix balance_batch match_run scenario_run "+
+			"rules_lint number_format_preview prestige_preview" },
+	_Panel { name: "fx_graph", ops: "fx_graph_list fx_graph_node_catalog fx_graph_get fx_graph_validate fx_graph_set fx_graph_edit fx_graph_bake fx_graph_delete "+
+			"fx_graph_draft_list fx_graph_draft_get fx_graph_draft_set fx_graph_draft_publish fx_graph_preview fx_asset_check "+
+			"fx_replay_prepare fx_replay_status fx_replay_capture fx_checkpoint_timeline fx_checkpoint_file fx_replay_preset_list "+
+			"fx_replay_preset_get fx_replay_preset_save fx_replay_preset_check fx_replay_preset_relocate_preview "+
+			"fx_replay_preset_relocate_apply fx_replay_preset_portable_export fx_replay_preset_portable_preview "+
+			"fx_replay_preset_portable_apply fx_replay_package_list fx_replay_package_export fx_replay_package_preview "+
+			"fx_replay_package_apply" },
+	_Panel { name: "fx_functions", ops: "fx_gpu_list fx_gpu_read fx_gpu_validate fx_gpu_save fx_function_list fx_function_get fx_function_set fx_function_import "+
+			"fx_function_export fx_import_unity" },
+	_Panel { name: "modeling", ops: "anatomy_atlas_preview medical_viewer_preview modeling_inspector_preview modeling_preview modeling_catalog "+
+			"modeling_volume_texture_import modeling_list modeling_get modeling_create modeling_edit modeling_validate strata_capabilities "+
+			"strata_model_analyze modeling_apply modeling_build modeling_duplicate modeling_lod modeling_export modeling_script "+
+			"modeling_live_packet modeling_pick modeling_gizmo modeling_sculpt modeling_undo modeling_redo modeling_describe "+
+			"modeling_curve modeling_snap modeling_place modeling_mirror modeling_joints modeling_joint_set modeling_joint_pose "+
+			"modeling_joint_clip modeling_joint_physics modeling_joint_sweep modeling_collision modeling_fracture modeling_generators "+
+			"modeling_generate modeling_variants modeling_texture_bake modeling_view modeling_reference modeling_outline "+
+			"modeling_graph_set modeling_graph_import modeling_graph_publish texture_patterns texture_generate texture_graph_catalog "+
+			"texture_graph_image_asset texture_graph_list texture_graph_get texture_graph_validate texture_graph_set texture_graph_preview "+
+			"texture_graph_bake texture_graph_templates texture_graph_bake_set texture_graph_cache texture_graph_material_variant "+
+			"texture_graph_gpu_preview texture_graph_publications_get texture_graph_publication_finalize "+
+			"texture_graph_publication_quarantine texture_graph_quarantine_get texture_graph_quarantine_restore "+
+			"texture_graph_publication_resume" },
+	_Panel { name: "anim_assets", ops: "animation_model_info animation_root_motion_generate animation_ragdoll_generate animation_asset_list animation_avatar_suggest "+
+			"animation_avatar_validate modeling_list animation_get animation_asset_get animation_asset_save animation_generate "+
+			"animation_bake animation_sample" },
+	_Panel { name: "anim_graph", ops: "graph_catalog graph_list graph_get graph_node_catalog graph_validate graph_diagnostics graph_dependencies "+
+			"graph_property_schema graph_asset_dependencies graph_runtime_capabilities graph_runtime_probe graph_live_snapshot "+
+			"graph_live_watch graph_live_profile graph_gpu_profile graph_debug_session animation_graph_preview animation_graph_edit "+
+			"animation_graph_list animation_graph_get animation_graph_validate animation_graph_set animation_graph_apply "+
+			"animation_montage_validate" },
+	_Panel { name: "anim_rig", ops: "animation_avatar_suggest animation_avatar_validate rig_auto_weights rig_edit animation_ragdoll_generate "+
+			"animation_root_motion_generate" },
+	_Panel { name: "model_anim", ops: "model_info animation_editor animation_edit" },
+	_Panel { name: "motion_director", ops: "motion_list motion_create motion_get motion_set motion_undo motion_redo motion_validate motion_providers motion_sample "+
+			"motion_generate motion_retarget modeling_list" },
+	_Panel { name: "video_mocap", ops: "mocap_estimators mocap_list mocap_import mocap_estimate mocap_get mocap_process mocap_solve mocap_frame "+
+			"mocap_estimate_picture mocap_record_camera" },
+	_Panel { name: "snapshot_diff", ops: "game_file_read" },
+	_Panel { name: "project_data", ops: "game_file_read game_file_write" },
+	_Panel { name: "project", ops: "game_info set_manifest web_graphics gpu_preference" },
+	_Panel { name: "world_persistence", ops: "world_save_list world_save_status world_save_page world_save_backups world_save_pool_start world_save_pool_status "+
+			"world_save_pool_stop world_save_pool_restart world_save_create world_save_checkpoint world_save_retention_preview "+
+			"world_save_retention_apply world_save_fork world_job_start world_job_status world_job_cancel world_job_release "+
+			"world_simulation_lod_get world_simulation_lod_validate world_simulation_lod_set world_region_residency_get "+
+			"world_region_residency_validate world_region_residency_set" },
+	_Panel { name: "hierarchy", ops: "editor_select" },
+	_Panel { name: "project_import", ops: "port_scan port_report port_item port_resolve port_import" },
+	_Panel { name: "catalog", ops: "package_search package_info package_status package_add package_remove package_install" },
+	_Panel { name: "terraweave_generator", ops: "map_info terraweave_preview terraweave_generate terraweave_forest_get terraweave_forest_set" },
+]
+
+// The operations that a panel may run, none for a panel that is not known.
+fn of_panel(name: str) -> [str] {
+	for p in _panels() {
+		if p.name==name { return split(p.ops, " ") }
+	}
+	return []
+}
+
+fn is_known_panel(name: str) -> bool = len(of_panel(name))>0
+
+fn is_allowed(op: str) -> bool {
+	if op==""||contains(op, " ") { return false }
+	for p in _panels() {
+		if contains(" "+p.ops+" ", " "+op+" ") { return true }
+	}
+	return false
+}
+
+// They change neither the project nor the map, though their names do not say so: trials in memory, comparisons, tables, reports.
+const _READS = " asset_license_check terraweave_photo_preview balance_curve_study balance_curve_evaluate balance_curve_trial "+
+	"balance_curve_catalog animation_graph_edit animation_graph_preview animation_ragdoll_generate animation_root_motion_generate "+
+	"editor_select ai_policy_train motion_providers mocap_estimators mocap_frame mocap_estimate_picture xr_bindings "+
+	"xr_ar_recording_info xr_ar_recording_hit i18n_pending i18n_fonts building_graph_diagnostics view_postfx "+
+	"building_module_simulate world_shard_trial neural_material_check mechanic_compose mechanic_blocks ground_preview "+
+	"ground_materials heat_preview heat_materials liqua_preview liqua_presets lockstep_replay_verify lockstep_desync_diff "+
+	"mods_resolve mods_preview_file feature_readiness_query feature_readiness_refresh texture_graph_preview "+
+	"texture_graph_image_asset texture_graph_catalog texture_graph_templates texture_graph_cache strata_capabilities "+
+	"graph_diagnostics graph_dependencies graph_property_schema graph_asset_dependencies graph_runtime_capabilities "+
+	"graph_runtime_probe graph_live_snapshot graph_live_watch graph_live_profile graph_gpu_profile graph_debug_session "+
+	"simulation_budget_plan terraweave_caverns_pick project_history_status world_save_page world_save_backups "+
+	"world_save_retention_preview world_job_status world_simulation_lod_get world_simulation_lod_validate "+
+	"world_region_residency_get world_region_residency_validate "
+
+const _READING_ENDS = "_get _list _info _types _network _catalog _templates _presets _validate _ascii _estimate _api _read _check _preview _analyze _state _export _run _scan _report _sample _stats _duel _matrix _batch _suggest _patterns _item _lint _search _status"
+
+// Such an operation gets no step to undo and the page is not read anew.
+fn only_reads(op: str) -> bool {
+	if op=="" { return false }
+	if op!=""&&!contains(op, " ")&&contains(_READS, " "+op+" ") { return true }
+	if op=="lockstep_desync_report" { return false } // it writes the file that was chosen
+	if starts_with(op, "timetravel_") { return true } // a replay is simulated again
+	if starts_with(op, "pulse_") { return contains(of_panel("pulse_profiler"), op) }
+	for end in split(_READING_ENDS, " ") {
+		if len(op)>len(end)&&ends_with(op, end) { return true }
+	}
+	return false
+}
+
+// "terrain_paint_material" is "Terrain paint material" in the history.
+fn label(op: str) -> str {
+	if op=="" { return "" }
+	let out = replace(op, "_", " ")
+	return upper(slice(out, 0, 1))+slice(out, 1, len(out))
+}
+
+// Requests of a page after which it reads the document anew, without "studio." in front.
+const _CHANGES = " openMap newMap entityCreate entityDelete entityDuplicate mapPropertiesSet mapPlayer mapArea mapRegionName setProperty save "+
+	"undo redo nereidFlowSet planetForestPlant planetForestMove planetForestSet renderLightingSet lightingSet lightAdd lightUpdate "+
+	"lightDelete materialPatch materialCreate buildingPublishMaterial setProperties componentAdd componentRemove entityMove "+
+	"entitiesAssign entitiesDelete entitiesDuplicate assetPlace worldProcessAreaSet worldProcessAreaBatchMove "+
+	"worldProcessAreaBatchResize entityFlags rulesSet rulesDocumentSave entitiesAlign historyJump projectHistoryStep "+
+	"assetMetaPatch assetHistoryStep assetTransferCommit assetDelete assetFolderCreate assetTrashApply assetHistoryResetApply "+
+	"agentHistoryStep agentUndoAll agentBatchApply "
+
+fn changes_document(method: str) -> bool {
+	return starts_with(method, "studio.")&&!contains(method, " ")&&contains(_CHANGES, " "+slice(method, 7, len(method))+" ")
+}
+
+// ---- audit
+
+const _FILES = " .png .jpg .jpeg .webp .bsp .gltf .glb .obj .fbx .lua .rml .rcss .wav .ogg .mp3 .json .rtex .ktx2 "
+
+fn _ending(path: str) -> str {
+	var slash = -1
+	var dot = -1
+	for i in 0..len(path) {
+		if path[i]=='/' { slash = i }
+		if path[i]=='.' { dot = i }
+	}
+	return dot>slash+1 ? slice(path, dot, len(path)) : ""
+}
+
+fn _ends_text(c: int) -> bool = c=='"'||c=='\''||c=='\n'||c=='\r'
+
+// Texts between quotes that name a file of a project: "content/a.png", but no address, no pattern and nothing outside of the project.
+fn quoted_files(s: str) -> [str] {
+	let out: [str] = []
+	var i = 0
+	while i<len(s) {
+		if s[i]!='"'&&s[i]!='\'' {
+			i++
+			continue
+		}
+		var end = i+1
+		while end<len(s)&&end-i<=240&&!_ends_text(s[end]) { end++ }
+		if end>=len(s)||end-i<4||s[end]!='"'&&s[end]!='\'' {
+			i++
+			continue
+		}
+		let path = slice(s, i+1, end)
+		i = end+1
+		let ending = _ending(path)
+		if ending==""||contains(ending, " ")||!contains(_FILES, " "+ending+" ") { continue }
+		if contains(path, "://")||contains(path, "$"+"{")||contains(path, "%")||contains(path, "..")||contains(path, "\\")||path[0]=='/' { continue }
+		push(out, path)
+	}
+	return out
+}
+
+test "operations of panels" {
+	assert contains(of_panel("heat"), "nothing")==false&&is_known_panel("water")&&!is_known_panel("nothing")
+	assert is_allowed("water_set")&&!is_allowed("water")&&!is_allowed("water_set water_delete")&&!is_allowed("")
+	assert only_reads("water_types")&&!only_reads("water_set")&&!only_reads("lockstep_desync_report")&&only_reads("timetravel_close")
+	assert only_reads("pulse_frame")&&!only_reads("pulse_other_get")&&!only_reads("_get")
+	assert changes_document("studio.newMap")&&!changes_document("newMap")&&!changes_document("studio.")&&!changes_document("studio.select")
+	assert label("terrain_paint_material")=="Terrain paint material"
+}
+
+test "paths in data files" {
+	let found = quoted_files("{\"a\":\"content/a.png\",'b.lua', \"http://x/a.png\" \"../a.png\" \".png\" \"dir/x.jso\" \"a.obj")
+	assert len(found)==2&&found[0]=="content/a.png"&&found[1]=="b.lua"
+}

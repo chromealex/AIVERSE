@@ -1,0 +1,639 @@
+// Trees of boxes for light that is worked out on the card: over the triangles of a piece of the world, over the pieces, checked before they
+// are uploaded, and rays through them (engine/render/GiGpuBvh.h, GiGpuBvhValidator.h, GiChunkedGeometry.h, GiGpuCasterRefitTopology.h).
+// Each node halves its items by their middles along its longest side. A parent comes before its children, the left half first.
+// GPU-TWIN: the kernels that read these nodes in shaders/gi; the refit has its twin in GiGpuCasterRefitMetal.h.
+use gi_lattice
+use simd
+
+const LEAF = 4
+const STACK = 64 // of the shaders
+const MOST = 65536
+const NONE = -1
+
+// As GiGpuBvhTri and GiGpuBvhNode in memory
+value struct GiTri {
+	a, b, c, color: vec4
+}
+
+// Of a leaf: the first triangle and how many. Else count is 0 and these are its children, the right one can be NONE.
+value struct GiNode {
+	low, high: vec4
+	left, right, first, count: int
+}
+
+value struct GiBox {
+	low, high: vec3
+}
+
+value struct GiRow {
+	first, count: int
+}
+
+value struct _Key {
+	key: f32
+	at: int
+}
+
+struct _Room {
+	lows, highs, middles: [simd.f32x4]
+	order: [int]
+	keys, spare: [_Key]
+	nodes: [GiNode]
+	made: int
+	leaf: int
+	by_number: bool // equal middles go by the number of the item, else they stay as they are
+	late: bool // of two equal sides the later is cut
+}
+
+fn _low(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_lt(b, a), b, a)
+
+fn _high(a, b: simd.f32x4) -> simd.f32x4 = simd.f32x4_mask_select(simd.f32x4_lt(a, b), b, a)
+
+fn _wide(v: vec4) -> simd.f32x4 = simd.f32x4(v.x, v.y, v.z, 0.0)
+
+fn _narrow(v: simd.f32x4) -> vec4 = vec4(v.a, v.b, v.c, 0.0)
+
+fn _room(many, leaf: int, by_number, late: bool) -> _Room {
+	let none = simd.f32x4_splat(0.0)
+	let key = _Key { key: 0.0, at: 0 }
+	return _Room {
+		lows: array(many, none)
+		highs: array(many, none)
+		middles: array(many, none)
+		order: array(many, 0)
+		keys: array(many, key)
+		spare: array(many, key)
+		nodes: array(2*many, blank())
+		made: 0
+		leaf: leaf
+		by_number: by_number
+		late: late
+	}
+}
+
+fn blank() -> GiNode = GiNode { low: vec4(0.0), high: vec4(0.0), left: 0, right: 0, first: 0, count: 0 }
+
+// Of the item `a`, which stands before `b`
+fn _stays(a, b: _Key, by_number: bool) -> bool = !(b.key<a.key)&&(!by_number||a.key!=b.key||a.at<b.at)
+
+fn _sort(r: _Room, first, end: int) {
+	let keys = r.keys
+	let by_number = r.by_number
+	if end-first<=12 {
+		for i in first+1..end {
+			let k = keys[i]
+			var at = i
+			while at>first&&!_stays(keys[at-1], k, by_number) {
+				keys[at] = keys[at-1]
+				at -= 1
+			}
+			keys[at] = k
+		}
+		return
+	}
+	let half = first+(end-first)/2
+	_sort(r, first, half)
+	_sort(r, half, end)
+	if _stays(keys[half-1], keys[half], by_number) { return }
+	let spare = r.spare
+	for i in first..half { spare[i] = keys[i] }
+	var i = first
+	var j = half
+	var to = first
+	while i<half&&j<end {
+		if _stays(spare[i], keys[j], by_number) {
+			keys[to] = spare[i]
+			i += 1
+		} else {
+			keys[to] = keys[j]
+			j += 1
+		}
+		to += 1
+	}
+	while i<half {
+		keys[to] = spare[i]
+		i += 1
+		to += 1
+	}
+}
+
+fn _axis(x, y, z: f32, late: bool) -> int {
+	if late ? x>y : x>=y { return z>x ? 2 : 0 }
+	return z>y ? 2 : 1
+}
+
+fn _node(r: _Room, first, end: int) -> int {
+	let order = r.order
+	var low = r.lows[order[first]]
+	var high = r.highs[order[first]]
+	for i in first+1..end {
+		low = _low(low, r.lows[order[i]])
+		high = _high(high, r.highs[order[i]])
+	}
+	let at = r.made
+	r.made += 1
+	let n = end-first
+	if n<=r.leaf {
+		r.nodes[at] = GiNode { low: _narrow(low), high: _narrow(high), left: 0, right: 0, first: first, count: n }
+		return at
+	}
+	let size = high-low
+	let axis = _axis(size.a, size.b, size.c, r.late)
+	for i in first..end {
+		let m = r.middles[order[i]]
+		r.keys[i] = _Key { key: axis==0 ? m.a : axis==1 ? m.b : m.c, at: order[i] }
+	}
+	_sort(r, first, end)
+	for i in first..end { order[i] = r.keys[i].at }
+	let half = first+n/2
+	let left = _node(r, first, half)
+	let right = _node(r, half, end)
+	r.nodes[at] = GiNode { low: _narrow(low), high: _narrow(high), left: left, right: right, first: 0, count: 0 }
+	return at
+}
+
+fn _go(r: _Room) -> [GiNode] {
+	if len(r.order)==0 { return [] }
+	for i in 0..len(r.order) { r.order[i] = i }
+	_node(r, 0, len(r.order))
+	return r.nodes[..r.made]
+}
+
+// The nodes, the root first. Puts `tris` in the order of the leaves; `order`, empty or as long, gets where each was.
+fn build(tris: [GiTri], order: [int]) -> [GiNode] {
+	let r = _room(len(tris), LEAF, false, false)
+	for i in 0..len(tris) {
+		let a = _wide(tris[i].a)
+		let b = _wide(tris[i].b)
+		let c = _wide(tris[i].c)
+		r.lows[i] = _low(a, _low(b, c))
+		r.highs[i] = _high(a, _high(b, c))
+		r.middles[i] = (a+b)+c
+	}
+	let nodes = _go(r)
+	for i in 0..len(order) { order[i] = r.order[i] }
+	_carry(tris, r.order)
+	return nodes
+}
+
+// Puts what stands at order[i] to i. `order` is used up.
+fn _carry(tris: [GiTri], order: [int]) {
+	for i in 0..len(tris) {
+		if order[i]==i { continue }
+		let kept = tris[i]
+		var to = i
+		while order[to]!=i {
+			let from = order[to]
+			tris[to] = tris[from]
+			order[to] = to
+			to = from
+		}
+		tris[to] = kept
+		order[to] = to
+	}
+}
+
+fn _boxes(r: _Room, boxes: [GiBox]) {
+	for i in 0..len(boxes) {
+		let b = boxes[i]
+		r.lows[i] = simd.f32x4(b.low.x, b.low.y, b.low.z, 0.0)
+		r.highs[i] = simd.f32x4(b.high.x, b.high.y, b.high.z, 0.0)
+		r.middles[i] = r.lows[i]+r.highs[i]
+	}
+}
+
+// A tree over pieces of the world for rays on the processor. The leaves name places in `order`.
+fn over(boxes: [GiBox], order: [int]) -> [GiNode] {
+	let r = _room(len(boxes), LEAF, true, true)
+	_boxes(r, boxes)
+	let nodes = _go(r)
+	for i in 0..len(order) { order[i] = r.order[i] }
+	return nodes
+}
+
+// The same for the card: a leaf has one piece, its only child is the root of that piece, roots[i].
+fn above(boxes: [GiBox], roots: [int]) -> [GiNode] {
+	let r = _room(len(boxes), 1, true, false)
+	_boxes(r, boxes)
+	let nodes = _go(r)
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		if n.count>0 { nodes[i] = GiNode { low: n.low, high: n.high, left: roots[r.order[n.first]], right: NONE, first: 0, count: 0 } }
+	}
+	return nodes
+}
+
+// Nodes of a piece as they are when its nodes begin at `node` and its triangles at `tri`; written to `to` from `node` on.
+fn settle(nodes: [GiNode], node, tri: int, to: [GiNode]) {
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		to[node+i] = n.count!=0 ? GiNode { low: n.low, high: n.high, left: n.left, right: n.right, first: n.first+tri, count: n.count } : GiNode { low: n.low, high: n.high, left: n.left+node, right: n.right==NONE ? NONE : n.right+node, first: n.first, count: 0 }
+	}
+}
+
+// Does a ray meet the box before `limit`?
+fn meets(lx, ly, lz, hx, hy, hz: f32, from, way: vec3, limit, flat: f32) -> bool {
+	var near: f32 = 0.0
+	var far = limit
+	if !(abs(way.x)<flat) {
+		let a = (lx-from.x)/way.x
+		let b = (hx-from.x)/way.x
+		near = _more(near, _less(a, b))
+		far = _less(far, _more(a, b))
+	} else if from.x<lx||from.x>hx { return false }
+	if !(abs(way.y)<flat) {
+		let a = (ly-from.y)/way.y
+		let b = (hy-from.y)/way.y
+		near = _more(near, _less(a, b))
+		far = _less(far, _more(a, b))
+	} else if from.y<ly||from.y>hy { return false }
+	if !(abs(way.z)<flat) {
+		let a = (lz-from.z)/way.z
+		let b = (hz-from.z)/way.z
+		near = _more(near, _less(a, b))
+		far = _less(far, _more(a, b))
+	} else if from.z<lz||from.z>hz { return false }
+	return near<=far
+}
+
+fn _more(a, b: f32) -> f32 = a<b ? b : a
+
+fn _less(a, b: f32) -> f32 = b<a ? b : a
+
+fn _in(nodes: [GiNode], i: int, from, way: vec3, limit, flat: f32) -> bool {
+	return meets(nodes[i].low.x, nodes[i].low.y, nodes[i].low.z, nodes[i].high.x, nodes[i].high.y, nodes[i].high.z, from, way, limit, flat)
+}
+
+struct GiWalk {
+	nodes: [GiNode]
+	order: [int]
+	boxes: [GiBox]
+	from, way: vec3
+	near: fn(int, f32) -> f32 // the way to what the ray meets in a piece, or the limit
+	seen, asked: int // nodes and pieces
+}
+
+// The way to the first thing in all pieces.
+fn walk(w: GiWalk, limit: f32) -> f32 = len(w.nodes)==0||!(limit>0.0) ? limit : _walk(w, 0, limit)
+
+fn _walk(w: GiWalk, at: int, limit: f32) -> f32 {
+	w.seen += 1
+	if !_in(w.nodes, at, w.from, w.way, limit, 1e-9) { return limit }
+	let count = w.nodes[at].count
+	if count==0 { return _walk(w, w.nodes[at].right, _walk(w, w.nodes[at].left, limit)) }
+	var best = limit
+	let first = w.nodes[at].first
+	for i in first..first+count {
+		let piece = w.order[i]
+		let b = w.boxes[piece]
+		if !meets(b.low.x, b.low.y, b.low.z, b.high.x, b.high.y, b.high.z, w.from, w.way, best, 1e-9) { continue }
+		w.asked += 1
+		let near = w.near
+		let hit = near(piece, best)
+		if hit<best { best = hit }
+	}
+	return best
+}
+
+value struct GiHit {
+	normal, color: vec3
+	distance: f32
+	tris, nodes: int // that were looked at; nodes is -1 if the tree is broken or deeper than the stack
+}
+
+// Where the surface of a triangle really is: a texture can have holes or lift it toward the ray.
+interface Skin {
+	fn moved(s: Self, at: int, b, c, distance: f32) -> f32
+}
+
+struct Bare {
+	unused: bool
+}
+
+impl Skin for Bare {
+	fn moved(s: Bare, at: int, b, c, distance: f32) -> f32 = distance
+}
+
+struct Asked {
+	ask: fn(int, f32, f32, f32) -> f32
+}
+
+impl Skin for Asked {
+	fn moved(s: Asked, at: int, b, c, distance: f32) -> f32 {
+		let ask = s.ask
+		return ask(at, b, c, distance)
+	}
+}
+
+// A ray for boxes: along an axis on which it does not move it is as if the way there were 1 and only the side counts.
+value struct _Ray {
+	from, way: simd.f32x4
+	flat, unused: int // flat: 1 if so on some axis
+}
+
+fn _meets(n: GiNode, r: _Ray, from, way: vec3, limit: f32) -> bool {
+	if r.flat!=0 { return meets(n.low.x, n.low.y, n.low.z, n.high.x, n.high.y, n.high.z, from, way, limit, 1e-10) }
+	let a = (simd.f32x4(n.low.x, n.low.y, n.low.z, n.low.w)-r.from)/r.way
+	let b = (simd.f32x4(n.high.x, n.high.y, n.high.z, n.high.w)-r.from)/r.way
+	let near = _low(a, b)
+	let far = _high(a, b)
+	return _more(_more(0.0, near.a), _more(near.b, near.c))<=_less(_less(limit, far.a), _less(far.b, far.c))
+}
+
+// The first thing that a ray meets, as the shaders look for it. `more` is how far a skin can lift a surface. The skin gets a triangle, the
+// shares of its corners b and c and the way; what it gives is not nearer than the way and too long if there is a hole.
+fn trace[S: Skin](nodes: [GiNode], tris: [GiTri], skin: S, from, way: vec3, limit, more: f32, stack: [int]) -> GiHit {
+	var best = limit
+	var best_at = -1
+	var seen = 0
+	var looked = 0
+	if len(nodes)==0||len(stack)<STACK { return _hit(tris, -1, limit, 0, len(nodes)==0 ? 0 : -1) }
+	var top = 0
+	var at = 0 // -1: take the next one from the stack
+	let last = len(tris)
+	let ray = _Ray { from: simd.f32x4(from.x, from.y, from.z, 0.0), way: simd.f32x4(way.x, way.y, way.z, 1.0), flat: abs(way.x)<f32(1e-10)||abs(way.y)<f32(1e-10)||abs(way.z)<f32(1e-10) ? 1 : 0, unused: 0 }
+	while at>=0||top>0 {
+		if at<0 {
+			top -= 1
+			unchecked { at = stack[top] } // below STACK
+		}
+		seen += 1
+		if at<0||at>=len(nodes) { return _hit(tris, -1, limit, looked, -1) }
+		var first = 0
+		var count = 0
+		unchecked { // `at` is a node, and `top` stays below STACK
+			if !_meets(nodes[at], ray, from, way, best+more) {
+				at = -1
+				continue
+			}
+			first = nodes[at].first
+			count = nodes[at].count
+			if count==0 {
+				let right = nodes[at].right
+				if top+(right!=NONE ? 2 : 1)>STACK { return _hit(tris, -1, limit, looked, -1) }
+				if right!=NONE {
+					stack[top] = right
+					top += 1
+				}
+				at = nodes[at].left
+				if at<0 { return _hit(tris, -1, limit, looked, -1) }
+				continue
+			}
+		}
+		at = -1
+		looked += count
+		if first<0||count<0||count>last-first { return _hit(tris, -1, limit, looked, -1) }
+		for i in first..first+count {
+			var u: f32 = 0.0
+			var v: f32 = 0.0
+			var hit: f32 = 0.0
+			unchecked { // the leaf is inside `tris`
+				let ax = tris[i].a.x
+				let ay = tris[i].a.y
+				let az = tris[i].a.z
+				let e1x = tris[i].b.x-ax
+				let e1y = tris[i].b.y-ay
+				let e1z = tris[i].b.z-az
+				let e2x = tris[i].c.x-ax
+				let e2y = tris[i].c.y-ay
+				let e2z = tris[i].c.z-az
+				let px = way.y*e2z-way.z*e2y
+				let py = way.z*e2x-way.x*e2z
+				let pz = way.x*e2y-way.y*e2x
+				let det = e1x*px+e1y*py+e1z*pz
+				if abs(det)<f32(1e-10) { continue }
+				let k = f32(1.0)/det
+				let sx = from.x-ax
+				let sy = from.y-ay
+				let sz = from.z-az
+				u = (sx*px+sy*py+sz*pz)*k
+				// what rounds off at an edge that two triangles share
+				if u<f32(-5e-7)||u>f32(1.0)+f32(5e-7) { continue }
+				let qx = sy*e1z-sz*e1y
+				let qy = sz*e1x-sx*e1z
+				let qz = sx*e1y-sy*e1x
+				v = (way.x*qx+way.y*qy+way.z*qz)*k
+				if v<f32(-5e-7)||u+v>f32(1.0)+f32(5e-7) { continue }
+				hit = (e2x*qx+e2y*qy+e2z*qz)*k
+			}
+			if !(hit>f32(0.001)&&hit<best+more) { continue }
+			let real = moved(skin, i, u, v, hit)
+			if real>f32(0.001)&&real<=hit&&real<best {
+				best = real
+				best_at = i
+			}
+		}
+	}
+	return _hit(tris, best_at, best, looked, seen)
+}
+
+fn _hit(tris: [GiTri], best_at: int, best: f32, looked, seen: int) -> GiHit {
+	var normal = vec3(0.0)
+	var color = vec3(0.0)
+	if best_at>=0 {
+		let t = tris[best_at]
+		let n = cross(vec3(t.b.x-t.a.x, t.b.y-t.a.y, t.b.z-t.a.z), vec3(t.c.x-t.a.x, t.c.y-t.a.y, t.c.z-t.a.z))
+		let l: f32 = sqrt(dot(n, n))
+		normal = l>f32(1e-8) ? n*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+		color = vec3(t.color.x, t.color.y, t.color.z)
+	}
+	return GiHit { normal: normal, color: color, distance: best, tris: looked, nodes: seen }
+}
+
+value struct GiCheck {
+	fault: int // 0: the tree can go to the card; else see `why`
+	nodes, tris, deep: int
+}
+
+fn why(fault: int) -> str {
+	match fault {
+		0 => { return "" }
+		1 => { return "invalid GPU GI packet capacity" }
+		2 => { return "nonempty GPU GI packet requires root and triangle data" }
+		3 => { return "GPU GI packet physical capacity exceeded" }
+		4 => { return "GPU GI BVH child index outside node storage" }
+		5 => { return "GPU GI BVH traversal exceeds 64-level stack" }
+		6 => { return "GPU GI BVH cycle" }
+		7 => { return "GPU GI BVH has invalid node bounds" }
+		8 => { return "GPU GI BVH leaf triangle range invalid" }
+		9 => { return "GPU GI BVH leaf contains invalid triangle" }
+		10 => { return "GPU GI BVH self-cycle" }
+		_ => { return "GPU GI BVH child AABB escapes parent" }
+	}
+}
+
+// Is `x` less than `least`, by more than the step between two neighbouring numbers? A tolerance that grows with the place would let
+// triangles out of their boxes in a large world, and light would leak there.
+fn _under(x, least: f32) -> bool {
+	if !(x<least) { return false }
+	let between = f32((f64(x)+f64(least))*0.5)
+	return between>x&&between<least||!gi_lattice.finite(x)
+}
+
+fn _holds(n: GiNode, low, high: vec4) -> bool {
+	if _under(low.x, n.low.x)||_under(low.y, n.low.y)||_under(low.z, n.low.z) { return false }
+	return !_under(n.high.x, high.x)&&!_under(n.high.y, high.y)&&!_under(n.high.z, high.z)
+}
+
+fn _finite(v: vec4) -> bool = gi_lattice.finite(v.x)&&gi_lattice.finite(v.y)&&gi_lattice.finite(v.z)
+
+fn _color(c: vec4) -> bool = _finite(c)&&c.x>=0.0&&c.y>=0.0&&c.z>=0.0&&c.x<=10000.0&&c.y<=10000.0&&c.z<=10000.0
+
+struct _Check {
+	nodes: [GiNode]
+	tris: [GiTri]
+	state: [int] // 1: on the way down here, 2: done
+	reached, held, deep: int
+}
+
+// Follows what a ray can reach: a wrong number must not get to the shaders. Freed places in between are not looked at.
+fn check(nodes: [GiNode], tris: [GiTri], most: int) -> GiCheck {
+	if most<=0||most>MOST { return _bad(1) }
+	if len(nodes)==0&&len(tris)==0 { return _bad(0) }
+	if len(nodes)==0||len(tris)==0 { return _bad(2) }
+	if len(tris)>most||len(nodes)>2*most+4096 { return _bad(3) }
+	let c = _Check { nodes: nodes, tris: tris, state: array(len(nodes), 0), reached: 0, held: 0, deep: 0 }
+	let fault = _visit(c, 0, 0)
+	return GiCheck { fault: fault, nodes: c.reached, tris: c.held, deep: c.deep }
+}
+
+fn _bad(fault: int) -> GiCheck = GiCheck { fault: fault, nodes: 0, tris: 0, deep: 0 }
+
+fn _visit(c: _Check, at, deep: int) -> int {
+	if at<0||at>=len(c.nodes) { return 4 }
+	if deep>=STACK { return 5 }
+	if c.state[at]==1 { return 6 }
+	if c.state[at]==2 { return 0 } // a child of two parents is no harm
+	c.state[at] = 1
+	let n = c.nodes[at]
+	if !_finite(n.low)||!_finite(n.high)||n.low.x>n.high.x||n.low.y>n.high.y||n.low.z>n.high.z { return 7 }
+	c.deep = max(c.deep, deep+1)
+	c.reached += 1
+	if n.count!=0 {
+		if n.count<0||n.count>LEAF||n.first<0||n.first>len(c.tris)-n.count { return 8 }
+		for i in n.first..n.first+n.count {
+			let t = c.tris[i]
+			if !_finite(t.a)||!_finite(t.b)||!_finite(t.c)||!_color(t.color)||!_holds(n, t.a, t.a)||!_holds(n, t.b, t.b)||!_holds(n, t.c, t.c) { return 9 }
+		}
+		c.held += n.count
+	} else {
+		if n.left==at||n.right==at { return 10 }
+		if !_fits(c, n, n.left)||n.right!=NONE&&!_fits(c, n, n.right) { return 11 }
+		let left = _visit(c, n.left, deep+1)
+		if left!=0 { return left }
+		if n.right!=NONE {
+			let right = _visit(c, n.right, deep+1)
+			if right!=0 { return right }
+		}
+	}
+	c.state[at] = 2
+	return 0
+}
+
+fn _fits(c: _Check, n: GiNode, child: int) -> bool = child<0||child>=len(c.nodes)||_holds(n, c.nodes[child].low, c.nodes[child].high)
+
+// The box that rays of probes can reach: a ray from a probe, from there one to the sun or to a lamp, and a cell for what rounds off. Its low
+// side is above the high one if a number is not valid.
+fn reach(l: gi_lattice.GiLattice, way, lamp: f32) -> GiBox {
+	let far = f32(2.0)*way+lamp+l.spacing
+	let good = gi_lattice.finite3(l.origin)&&gi_lattice.finite(l.spacing)&&l.spacing>0.0&&l.x>0&&l.y>0&&l.z>0&&gi_lattice.finite(way)&&way>0.0&&gi_lattice.finite(lamp)&&lamp>=0.0
+	if !good { return GiBox { low: vec3(1.0), high: vec3(0.0) } }
+	return GiBox { low: l.origin-vec3(far), high: l.origin+vec3(l.spacing*f32(l.x), l.spacing*f32(l.y), l.spacing*f32(l.z))+vec3(far) }
+}
+
+// Which boxes touch it: 1 in `out`. A piece that light can meet is never left out, or light would leak there.
+fn touched(boxes: [GiBox], r: GiBox, out: [int]) {
+	for i in 0..len(boxes) {
+		let b = boxes[i]
+		out[i] = b.low.x<=r.high.x&&b.high.x>=r.low.x&&b.low.y<=r.high.y&&b.high.y>=r.low.y&&b.low.z<=r.high.z&&b.high.z>=r.low.z ? 1 : 0
+	}
+}
+
+// Nodes for triangles that the card makes in their order: the boxes are worked out later, level by level from the last. Writes the levels
+// and gives the nodes, or none if `many` is not valid.
+fn shape(many: int, levels: [GiRow]) -> [GiNode] {
+	if many<=0||many>MOST { return [] }
+	let nodes = array(2*many, blank())
+	let parts = array(2*many, GiRow { first: 0, count: 0 })
+	parts[0] = GiRow { first: 0, count: many }
+	var first = 0
+	var last = 1
+	var end = 1
+	var level = 0
+	while first<last {
+		levels[level] = GiRow { first: first, count: last-first }
+		level += 1
+		for i in first..last {
+			let p = parts[i]
+			if p.count<=LEAF {
+				nodes[i] = GiNode { low: vec4(0.0), high: vec4(0.0), left: 0, right: 0, first: p.first, count: p.count }
+				continue
+			}
+			nodes[i] = GiNode { low: vec4(0.0), high: vec4(0.0), left: end, right: end+1, first: 0, count: 0 }
+			parts[end] = GiRow { first: p.first, count: p.count/2 }
+			parts[end+1] = GiRow { first: p.first+p.count/2, count: p.count-p.count/2 }
+			end += 2
+		}
+		first = last
+		last = end
+	}
+	return nodes[..end]
+}
+
+fn good_tri(t: GiTri) -> bool = _near(t.a)&&_near(t.b)&&_near(t.c)&&_color(t.color)
+
+fn _near(p: vec4) -> bool = _finite(p)&&abs(p.x)<=50000000.0&&abs(p.y)<=50000000.0&&abs(p.z)<=50000000.0
+
+// What the card does with the nodes of `shape`: children come after their parent, so from the last to the first.
+fn refit(nodes: [GiNode], tris: [GiTri]) {
+	for k in 0..len(nodes) {
+		let i = len(nodes)-1-k
+		let n = nodes[i]
+		var low = simd.f32x4_splat(0.0)
+		var high = low
+		if n.count>0 {
+			low = _wide(tris[n.first].a)
+			high = low
+			for j in n.first..n.first+n.count {
+				let a = _wide(tris[j].a)
+				let b = _wide(tris[j].b)
+				let c = _wide(tris[j].c)
+				low = _low(_low(_low(low, a), b), c)
+				high = _high(_high(_high(high, a), b), c)
+			}
+		} else {
+			low = _low(_wide(nodes[n.left].low), _wide(nodes[n.right].low))
+			high = _high(_wide(nodes[n.left].high), _wide(nodes[n.right].high))
+		}
+		nodes[i] = GiNode { low: _narrow(low), high: _narrow(high), left: n.left, right: n.right, first: n.first, count: n.count }
+	}
+}
+
+fn _tri(x, z: f32) -> GiTri = GiTri { a: vec4(x, 0.0, z, 0.0), b: vec4(x+1.0, 0.0, z, 0.0), c: vec4(x, 1.0, z, 0.0), color: vec4(1.0, 0.5, 0.0, 0.0) }
+
+test "a tree holds its triangles and a ray finds one" {
+	let tris = array(100, _tri(0.0, 0.0))
+	for i in 0..100 { tris[i] = _tri(f32(i*37%100), f32(i%3)) }
+	let order = array(100, 0)
+	let nodes = build(tris, order)
+	let c = check(nodes, tris, 8192)
+	assert c.fault==0
+	assert c.tris==100
+	assert tris[7].a.x==f32(order[7]*37%100)
+	let h = trace(nodes, tris, Bare { unused: true }, vec3(42.2, 0.2, -5.0), vec3(0.0, 0.0, 1.0), 50.0, 0.0, array(STACK, 0))
+	assert abs(h.distance-5.0-tris[0].a.z*0.0)<3.0
+	assert h.color.y==0.5
+	nodes[0].left = 0
+	assert check(nodes, tris, 8192).fault==10
+}
+
+test "a tree for the card is refitted" {
+	let tris = array(37, _tri(0.0, 0.0))
+	for i in 0..37 { tris[i] = _tri(f32(i), 0.0) }
+	let levels = array(STACK, GiRow { first: 0, count: 0 })
+	let nodes = shape(37, levels)
+	refit(nodes, tris)
+	assert check(nodes, tris, 100).fault==0
+	assert nodes[0].high.x==37.0
+	assert levels[0].count==1
+}

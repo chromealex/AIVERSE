@@ -1,0 +1,342 @@
+// Lights of the open map and its block "lighting" (time of day, clouds, storm) for agents and Studio; the format is in
+// engine/view/game/GameLights.h. The groups of rules are the same for the documents that Studio and MapDoc change by themselves.
+use amounts
+use game_data as data
+use ops
+use sound_ops as sound
+
+let _numbers = ["x", "z", "height", "radius", "intensity", "flicker", "angle", "softness", "pitch", "yaw", "sweep", "sweepSpeed", "beam", "sourceRadius", "length"]
+let _shadows = ["auto", "vsm", "rayTraced", "hybrid", "off"]
+let _sun = ["off", "auto", "combined", "split"]
+
+const _MOST_PAGES = 32.0
+
+fn _rounded(v: f64) -> data.Node = sound.digits(amounts.short(v, 3))
+
+fn _okay() -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	return out
+}
+
+fn _list_or_new(x: data.Node) -> data.Node = x.kind==data.LIST ? x : data.new_list()
+
+// ---- one light
+
+// The light with the fields of `with`; what is not there stays.
+fn changed(light, with: data.Node) -> data.Node! {
+	var out = light.kind==data.OBJECT ? light : data.new_object()
+	if data.has_name(with, "shadowMode") {
+		if !contains(_shadows, data.text_in(with, "shadowMode", "")) { fail("shadow mode must be auto, vsm, rayTraced, hybrid or off") }
+		data.put(out, "shadowMode", data.member(with, "shadowMode"))
+	}
+	for key in _numbers {
+		let x = data.member(with, key)
+		if x.kind==data.NUMBER { data.put(out, key, _rounded(f64(x.text))) }
+	}
+	if data.has_name(with, "halo") {
+		let x = data.member(with, "halo")
+		data.put(out, "halo", x.kind==data.NUMBER ? _rounded(f64(x.text)) : ops.truth(x.kind!=data.TRUTH||x.text=="true"))
+	}
+	let color = data.member(with, "color").items
+	if len(color)>=3 {
+		let list = data.new_list()
+		for i in 0..3 { push(list.items, _rounded(sound.number(color[i]))) }
+		data.put(out, "color", list)
+	}
+	if data.has_name(with, "name") { data.put(out, "name", data.text_of(data.text_in(with, "name", ""))) }
+	if data.has_name(with, "bake") {
+		let bake = data.text_in(with, "bake", "")
+		out = _named(out, "bake", bake, bake=="mixed"||bake=="baked")
+	}
+	if data.has_name(with, "pattern") {
+		let pattern = data.text_in(with, "pattern", "")
+		out = _named(out, "pattern", pattern, pattern!="steady"&&pattern!="")
+	}
+	let rate = data.member(with, "rate")
+	if rate.kind==data.NUMBER { data.put(out, "rate", _rounded(f64(rate.text))) }
+	for key in ["electric", "nightOnly"] {
+		let x = data.member(with, key)
+		if data.has_name(with, key) { data.put(out, key, ops.truth(x.kind==data.TRUTH&&x.text=="true")) }
+	}
+	if data.has_name(with, "type") {
+		let kind = data.text_in(with, "type", "")
+		out = _named(out, "type", kind, kind=="spot"||kind=="sphere"||kind=="tube")
+		if kind!="spot" { out = _less(out, ["angle", "softness", "pitch", "sweep", "sweepSpeed"]) }
+		if kind!="spot"&&kind!="tube" { out = data.without(out, "yaw") }
+		if kind!="sphere"&&kind!="tube" { out = data.without(out, "sourceRadius") }
+		if kind!="tube" { out = data.without(out, "length") }
+	}
+	return data.has_name(with, "x")||data.has_name(with, "z") ? data.without(out, "pos") : out
+}
+
+fn _less(of: data.Node, keys: [str]) -> data.Node {
+	var out = of
+	for key in keys { out = data.without(out, key) }
+	return out
+}
+
+// A text under `key`, or nothing there when it is the usual one.
+fn _named(of: data.Node, key, value: str, kept: bool) -> data.Node {
+	if !kept { return data.without(of, key) }
+	data.put(of, key, data.text_of(value))
+	return of
+}
+
+// ---- names that a light keeps
+
+// Gives an "entityId" to the lights without one, and to a second one with the same. Those of an old map come from their places, so that
+// it reads the same everywhere; the new ones from `stamp`, the time and a number of the host.
+fn with_ids(lights, stamp: data.Node) -> data.Node {
+	let used: {str: bool} = {}
+	for x in lights.items {
+		let id = data.text_in(x, "entityId", "")
+		if id!="" { used[id] = true }
+	}
+	let seen: {str: bool} = {}
+	var number = ops.whole_of(data.member(stamp, "number"), 0)
+	for i in 0..len(lights.items) {
+		let light = lights.items[i]
+		if light.kind!=data.OBJECT { continue }
+		var id = data.text_in(light, "entityId", "")
+		if id!=""&&!has(seen, id) {
+			seen[id] = true
+			continue
+		}
+		if stamp.kind==data.NOTHING {
+			id = $"legacy-light-{i}"
+			while has(used, id) { id += "-migrated" }
+		} else {
+			id = ""
+			while id==""||has(used, id) {
+				id = $"light-{data.text_in(stamp, "clock", "")}-{number}"
+				number++
+			}
+		}
+		used[id] = true
+		seen[id] = true
+		data.put(light, "entityId", data.text_of(id))
+	}
+	return lights
+}
+
+// ---- the block "lighting"
+
+// The block with the members of `patch`, null for one that goes away.
+fn lit(block, patch: data.Node) -> data.Node! {
+	let gone = data.member(patch, "remove")
+	if gone.kind==data.TRUTH&&gone.text=="true" { return data.nothing() }
+	var out = block.kind==data.OBJECT ? block : data.new_object()
+	for i in 0..len(patch.names) {
+		let key = patch.names[i]
+		let x = patch.items[i]
+		if key=="preset"&&x.kind==data.TEXT&&x.text=="" {
+			out = data.without(out, key)
+		} else if key!="remove" {
+			data.put(out, key, x)
+		}
+	}
+	if data.has_name(out, "sunVsmMode")&&!contains(_sun, data.text_in(out, "sunVsmMode", "")) {
+		fail("lighting sunVsmMode must be off, auto, combined or split")
+	}
+	if data.has_name(out, "sunVsmPageJobs") {
+		let x = data.member(out, "sunVsmPageJobs")
+		let jobs = x.kind==data.NUMBER ? f64(x.text) : -1.0
+		if !(jobs>=0.0&&jobs<=_MOST_PAGES&&floor(jobs)==jobs) { fail("lighting sunVsmPageJobs must be an integer in 0..32") }
+	}
+	return out
+}
+
+// ---- operations
+
+fn _lights(a: ops.Ask) -> data.Node = data.member(a.around, "map.lights")
+
+fn _save(lights, answer: data.Node) -> data.Node = ops.map_part("lights", lights, [], "", answer)
+
+fn _list(a: ops.Ask) -> data.Node! {
+	let out = _okay()
+	data.put(out, "lights", _list_or_new(_lights(a)))
+	data.put(out, "lighting", data.member(a.around, "map.lighting"))
+	return ops.result(out)
+}
+
+fn _add(a: ops.Ask) -> data.Node! {
+	let light = data.new_object()
+	data.put(light, "x", data.number_of(0))
+	data.put(light, "z", data.number_of(0))
+	data.put(light, "height", data.number_of(1))
+	data.put(light, "radius", data.number_of(4))
+	data.put(light, "intensity", _rounded(1.5))
+	let lights = _list_or_new(_lights(a))
+	push(lights.items, changed(light, a.params)?)
+	let out = _okay()
+	data.put(out, "index", data.number_of(len(lights.items)-1))
+	return _save(with_ids(lights, data.member(a.around, "stamp")), out)
+}
+
+fn _place(a: ops.Ask, op: str) -> int! {
+	let i = ops.whole_param(a, "index", -1)
+	if i<0||i>=long(len(_lights(a).items)) { fail($"{op}: no light with index {i}") }
+	return int(i)
+}
+
+fn _update(a: ops.Ask) -> data.Node! {
+	let i = _place(a, "light_update")?
+	let lights = _lights(a)
+	lights.items[i] = changed(lights.items[i], a.params)?
+	return _save(lights, _okay())
+}
+
+fn _delete(a: ops.Ask) -> data.Node! {
+	if ops.flag_param(a, "all") { return _save(data.nothing(), _okay()) }
+	let gone = _place(a, "light_delete")?
+	let left = data.new_list()
+	for i in 0..len(_lights(a).items) {
+		if i!=gone { push(left.items, _lights(a).items[i]) }
+	}
+	return _save(left, _okay())
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let block = data.member(a.around, "map.lighting")
+	let before = data.write(block)
+	let next = lit(block, a.params)?
+	let out = _okay()
+	data.put(out, "lighting", next)
+	let world = data.member(a.around, "map.world").text=="true"
+	if world&&data.write(next)==before { return ops.result(out) }
+	let step = ops.map_part("lighting", next, [], "", out)
+	data.put(step, "checked", data.text_of("lighting_set")) // a map of a world goes through the checks of its game
+	return step
+}
+
+fn _apply_rule(a: ops.Ask) -> data.Node! = changed(data.member(a.params, "light"), data.member(a.params, "patch"))?
+
+fn _lit_rule(a: ops.Ask) -> data.Node! = lit(data.member(a.params, "block"), data.member(a.params, "patch"))?
+
+fn _ids_rule(a: ops.Ask) -> data.Node! = with_ids(data.member(a.params, "lights"), data.member(a.params, "stamp"))
+
+fn rules() -> [ops.Op] {
+	return [
+		ops.Op { name: "apply", about: "", schema: "", needs: "", run: _apply_rule },
+		ops.Op { name: "lighting", about: "", schema: "", needs: "", run: _lit_rule },
+		ops.Op { name: "ids", about: "", schema: "", needs: "", run: _ids_rule },
+	]
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "light_list",
+			about: "Decorative lights of the open map ('lights') and its 'lighting' block (time of day, dayLength, clouds, storm).",
+			schema: @"{""properties"":{}}",
+			needs: "map.lights map.lighting",
+			run: _list,
+		},
+		ops.Op {
+			name: "light_add",
+			about: "Add a decorative point light to the map (lantern, campfire, lava glow): x, z in cells; height above ground "+
+				"(default 1); color [r,g,b] 0..1; radius in cells (default 4); intensity (default 1.5); flicker 0..1 for fire; "+
+				"halo = glow sprite size. type 'spot' makes a searchlight / lamp cone: angle, pitch, yaw (0 = +x, 90 = +z), "+
+				"sweep for a swinging searchlight. Shown once the cell is explored. Cheap on every quality tier, including old "+
+				"Android.",
+			schema: @"{""properties"":{""x"":{""type"":""number""},""z"":{""type"":""number""},""height"":{""type"":""number"","+
+				@"""description"":""above the ground""},""color"":{""type"":""array"",""items"":{""type"":""number""},"+
+				@"""description"":""[r, g, b] 0..1""},""radius"":{""type"":""number"",""description"":""cells""},"+
+				@"""intensity"":{""type"":""number""},""flicker"":{""type"":""number"",""description"":""0..1, fire""},"+
+				@"""halo"":{""type"":""number"",""description"":""glow sprite size, 0 = none""},""name"":{""type"":""string""},"+
+				@"""type"":{""type"":""string"",""enum"":[""point"",""spot"",""sphere"",""tube""],""description"":""spot = "+
+				@"searchlight / lamp cone; sphere / tube = area sources shaded as such by Luma direct lighting (a point "+
+				@"elsewhere)""},""sourceRadius"":{""type"":""number"",""description"":""sphere / tube: emitter radius (default "+
+				@"0.25)""},""length"":{""type"":""number"",""description"":""tube: length along yaw (default 2)""},"+
+				@"""angle"":{""type"":""number"",""description"":""spot cone, degrees (default 40)""},"+
+				@"""softness"":{""type"":""number"",""description"":""spot edge 0..1""},""pitch"":{""type"":""number"","+
+				@"""description"":""spot: degrees below the horizon (default 35)""},""yaw"":{""type"":""number"","+
+				@"""description"":""spot: direction, degrees (0 = +x, 90 = +z)""},""sweep"":{""type"":""number"","+
+				@"""description"":""spot: swing amplitude, degrees (searchlight)""},""sweepSpeed"":{""type"":""number"","+
+				@"""description"":""degrees per second""},""pattern"":{""type"":""string"",""enum"":[""steady"",""pulse"","+
+				@"""strobe"",""beacon""],""description"":""beacon: spots rotate, points blink""},""rate"":{""type"":""number"","+
+				@"""description"":""pattern frequency, Hz""},""nightOnly"":{""type"":""boolean"",""description"":""on at dusk, "+
+				@"off at dawn""},""electric"":{""type"":""boolean"",""description"":""affected by power / damage (map lights: "+
+				@"always powered)""},""shadowMode"":{""type"":""string"",""enum"":[""auto"",""vsm"",""rayTraced"",""hybrid"","+
+				@"""off""]},""bake"":{""type"":""string"",""enum"":[""realtime"",""mixed"",""baked""],""description"":""light "+
+				@"baker (lightbake_bake): mixed = realtime + baked bounce, baked = only baked (realtime light off once baked)""}},"+
+				@"""required"":[""x"",""z""]}",
+			needs: "map.lights stamp",
+			run: _add,
+		},
+		ops.Op {
+			name: "light_update",
+			about: "Change a decorative map light by index (fields as in light_add; omitted fields are kept).",
+			schema: @"{""properties"":{""index"":{""type"":""integer""},""x"":{""type"":""number""},""z"":{""type"":""number""},"+
+				@"""height"":{""type"":""number"",""description"":""above the ground""},""color"":{""type"":""array"","+
+				@"""items"":{""type"":""number""},""description"":""[r, g, b] 0..1""},""radius"":{""type"":""number"","+
+				@"""description"":""cells""},""intensity"":{""type"":""number""},""flicker"":{""type"":""number"","+
+				@"""description"":""0..1, fire""},""halo"":{""type"":""number"",""description"":""glow sprite size, 0 = none""},"+
+				@"""name"":{""type"":""string""},""type"":{""type"":""string"",""enum"":[""point"",""spot"",""sphere"",""tube""],"+
+				@"""description"":""spot = searchlight / lamp cone; sphere / tube = area sources shaded as such by Luma direct "+
+				@"lighting (a point elsewhere)""},""sourceRadius"":{""type"":""number"",""description"":""sphere / tube: emitter "+
+				@"radius (default 0.25)""},""length"":{""type"":""number"",""description"":""tube: length along yaw (default "+
+				@"2)""},""angle"":{""type"":""number"",""description"":""spot cone, degrees (default 40)""},"+
+				@"""softness"":{""type"":""number"",""description"":""spot edge 0..1""},""pitch"":{""type"":""number"","+
+				@"""description"":""spot: degrees below the horizon (default 35)""},""yaw"":{""type"":""number"","+
+				@"""description"":""spot: direction, degrees (0 = +x, 90 = +z)""},""sweep"":{""type"":""number"","+
+				@"""description"":""spot: swing amplitude, degrees (searchlight)""},""sweepSpeed"":{""type"":""number"","+
+				@"""description"":""degrees per second""},""pattern"":{""type"":""string"",""enum"":[""steady"",""pulse"","+
+				@"""strobe"",""beacon""],""description"":""beacon: spots rotate, points blink""},""rate"":{""type"":""number"","+
+				@"""description"":""pattern frequency, Hz""},""nightOnly"":{""type"":""boolean"",""description"":""on at dusk, "+
+				@"off at dawn""},""electric"":{""type"":""boolean"",""description"":""affected by power / damage (map lights: "+
+				@"always powered)""},""shadowMode"":{""type"":""string"",""enum"":[""auto"",""vsm"",""rayTraced"",""hybrid"","+
+				@"""off""]},""bake"":{""type"":""string"",""enum"":[""realtime"",""mixed"",""baked""],""description"":""light "+
+				@"baker (lightbake_bake): mixed = realtime + baked bounce, baked = only baked (realtime light off once baked)""}},"+
+				@"""required"":[""index""]}",
+			needs: "map.lights",
+			run: _update,
+		},
+		ops.Op {
+			name: "light_delete",
+			about: "Delete a decorative map light by index, or all of them with all=true.",
+			schema: @"{""properties"":{""index"":{""type"":""integer""},""all"":{""type"":""boolean""}}}",
+			needs: "map.lights",
+			run: _delete,
+		},
+		ops.Op {
+			name: "lighting_set",
+			about: "Set the map's 'lighting' block (overrides game.json 'lighting', which set_manifest edits): time 0..1 (0 "+
+				"midnight, 0.25 dawn, 0.5 noon, 0.75 dusk), dayLength = game seconds per day (0 = time stays), nightLevel 0..1, "+
+				"clouds 0..1, cloudStrength, cloudScale, wind [x,z] cells/s, storm 0..1 (overcast + lightning), preset desert | "+
+				"snow | volcanic | overcast | cave (cave = underground: permanent night, only lights). sunVsmMode "+
+				"off|auto|combined|split and sunVsmPageJobs 0..32 request VSM; runtime may fall back until the source is "+
+				"certified. skyDome = true or {zenith [r,g,b], glow [r,g,b], glowStrength, height, disc}: gradient sky behind "+
+				"the scene (horizon = fog colour) instead of the flat clear colour. Omitted fields are kept; an empty preset "+
+				"inherits the project palette; remove=true deletes the block.",
+			schema: @"{""properties"":{""time"":{""type"":""number""},""dayLength"":{""type"":""number""},"+
+				@"""nightLevel"":{""type"":""number""},""clouds"":{""type"":""number""},""cloudStrength"":{""type"":""number""},"+
+				@"""cloudScale"":{""type"":""number""},""wind"":{""type"":""array"",""items"":{""type"":""number""}},"+
+				@"""storm"":{""type"":""number""},""preset"":{""type"":""string"",""enum"":["""",""desert"",""snow"",""volcanic"","+
+				@"""overcast"",""cave""]},""sunVsmMode"":{""type"":""string"",""enum"":[""off"",""auto"",""combined"",""split""]},"+
+				@"""sunVsmPageJobs"":{""type"":""integer"",""minimum"":0,""maximum"":32},""skyDome"":{""type"":[""boolean"","+
+				@"""object""]},""remove"":{""type"":""boolean""}}}",
+			needs: "map.lighting map.world",
+			run: _set,
+		},
+	]
+}
+
+test "a light" {
+	let spot = data.parse("{\"x\":1,\"pos\":[1,2],\"type\":\"spot\",\"yaw\":10,\"pitch\":5}")?
+	let tube = data.write(changed(spot, data.parse("{\"z\":2.00049,\"type\":\"tube\",\"halo\":\"a\"}")?)?)
+	assert tube==@"{""x"":1,""type"":""tube"",""yaw"":10,""z"":2,""halo"":true}"
+}
+
+test "names of lights" {
+	let old = data.parse("[{},{\"entityId\":\"a\"},{\"entityId\":\"a\"},{\"entityId\":\"legacy-light-0\"},5]")?
+	assert data.write(with_ids(old, data.nothing()))==@"[{""entityId"":""legacy-light-0-migrated""},{""entityId"":""a""},{""entityId"":""legacy-light-2""},{""entityId"":""legacy-light-0""},5]"
+	let fresh = with_ids(data.parse("[{},{}]")?, data.parse("{\"clock\":\"7\",\"number\":3}")?)
+	assert data.write(fresh)==@"[{""entityId"":""light-7-3""},{""entityId"":""light-7-4""}]"
+}
+
+test "the block of light" {
+	assert data.write(lit(data.nothing(), data.parse("{\"time\":0.5,\"preset\":\"\"}")?)?)=="{\"time\":0.5}"
+	assert lit(data.nothing(), data.parse("{\"remove\":true}")?)?.kind==data.NOTHING
+}

@@ -1,0 +1,287 @@
+// What a map says about World Processes: the components of an object, their fields with bounds and usual values, links to other objects by
+// their IDs. Studio edits them and a game makes components of the ECS from them (libraries/include/nemilib/world/WorldProcesses*Authoring.h,
+// WorldProcessesExtendedLinks.h, GranularDocument.h). Fields that only a running game writes are not here, so a map cannot forge them.
+// GPU-TWIN: exempt — checks of documents.
+// SIMD: exempt — as above.
+use game_data as data
+use game_rows as rows
+
+// Groups of components, in the order in which they came.
+const NO_FORM = 0
+const ALONE = 1
+const LINKED = 2
+const EXTENDED = 3
+const EXTENDED_LINKS = 4
+
+// Kinds of fields.
+const FLAG = 1 // "true" or "false"
+const WHOLE = 2 // "usual/lowest/highest"
+const HEX = 3 // 16 digits
+const LINK = 4 // "@Component": the ID of an object that has it, or of any with "@Entity"
+const CELLS = 5 // a list of numbers
+
+// A component per text: its name, its group, its fields. A field with "?" may be missing.
+let _FORMS = [
+	"EchoZone 1 enabled=true",
+	"FractureMember 1 anchored=false",
+	"AetherGasCell 1 smoke=0/0/1000000000 toxin=0/0/1000000000 oxygen=0/0/1000000000 enabled=true",
+	"EchoPortal 2 from=@EchoZone to=@EchoZone loss=0/0/1000000 bidirectional=true enabled=false",
+	"EchoEmitter 2 zone=@EchoZone intensity=1/1/1000000 enabled=false",
+	"EchoReceiver 2 zone=@EchoZone threshold=1/0/1000000 enabled=false",
+	"FractureBond 2 first=@FractureMember second=@FractureMember strength=1/1/1000000000 damage=0/0/1000000000 enabled=false",
+	"AetherDuct 2 from=@AetherGasCell to=@AetherGasCell maximumPerTick=0/0/10000000 oneWay=false enabled=false",
+	"AetherFlux 2 cell=@AetherGasCell smoke=0/-10000000/10000000 toxin=0/-10000000/10000000 oxygen=0/-10000000/10000000 enabled=false",
+	"MorphNode 3 restX=0/-1000000/1000000 restY=0/-1000000/1000000 restZ=0/-1000000/1000000 drag=100/0/1000 anchored=false enabled=true gravityImpulseMilli?=0/0/1000000 gravityRelative?=true",
+	"CrowdAgent 3 x=0/-1000000/1000000 z=0/-1000000/1000000 goalX=0/-1000000/1000000 goalZ=0/-1000000/1000000 radius=20/0/2000 speed=20/0/1000 enabled=true",
+	"ImprintCell 3 footprint=0/0/1000000 scent=0/0/1000000 residue=0/0/1000000 footprintFade=10/0/100000 scentFade=10/0/100000 residueFade=1/0/100000 enabled=true",
+	"CircuitNode 3 supply=0/0/1000000 demand=0/0/1000000 drive=false enabled=true",
+	"GranularField 3 capacity=1000/1/1000000 initialMass=0/0/1000000 enabled=true",
+	"EvolveRegion 3 durability=1000000000/0/1000000000 fertility=500000000/0/1000000000 succession=0/0/1000000000 pollution=0/0/1000000000 enabled=true",
+	"EvolveArea 3 halfWidthCm=1000/50/50000 halfDepthCm=1000/50/50000 offsetXcm=0/-100000000/100000000 offsetZcm=0/-100000000/100000000 enabled=true",
+	"SocietyPerson 3 knowledgeHex=#0000000000000000 credibility=1000/0/1000 acceptance=250000/0/1000000 enabled=true",
+	"MorphSpring 4 a=@MorphNode b=@MorphNode restDx=0/-1000000/1000000 restDy=0/-1000000/1000000 restDz=0/-1000000/1000000 stiffness=400/0/1000 enabled=false",
+	"MorphForce 4 node=@MorphNode x=0/-1000000/1000000 y=0/-1000000/1000000 z=0/-1000000/1000000 enabled=false",
+	"CrowdSlot 4 x=0/-1000000/1000000 z=0/-1000000/1000000 enabled=true",
+	"CrowdPreference 4 agent=@CrowdAgent slot0=@CrowdSlot slot1=@CrowdSlot slot2=@CrowdSlot slot3=@CrowdSlot enabled=false",
+	"ImprintLink 4 a=@ImprintCell b=@ImprintCell transfer=0/0/100000 enabled=false",
+	"ImprintDeposit 4 cell=@ImprintCell footprint=0/0/100000 scent=0/0/100000 residue=0/0/100000 enabled=false",
+	"ImprintTracker 4 source=@Entity cell=@ImprintCell minimumDistance=25/0/1000000 footprint=50/0/100000 scent=10/0/100000 residue=0/0/100000 enabled=false",
+	"CircuitWire 4 from=@CircuitNode to=@CircuitNode bidirectional=true enabled=false",
+	"CircuitGate 4 inputA=@CircuitNode inputB=@CircuitNode output=@CircuitNode op=0/0/3 enabled=false",
+	"CircuitSwitch 4 node=@CircuitNode closed=false enabled=false",
+	"CircuitDevice 4 node=@CircuitNode kind=0/0/5 requireSignal=true enabled=false",
+	"GranularSource 4 field=@GranularField x=0/0/127 y=0/0/127 delta=0/-100000/100000 enabled=false",
+	"EvolvePressure 4 region=@EvolveRegion wear=0/0/1000000 recovery=0/0/1000000 enrichment=0/0/1000000 consumption=0/0/1000000 contamination=0/0/1000000 purification=0/0/1000000 growth=0/0/1000000 regression=0/0/1000000 enabled=false",
+	"SocietyContact 4 source=@SocietyPerson target=@SocietyPerson trust=1000/0/1000 enabled=false",
+	"SocietyMessage 4 source=@SocietyPerson topicsHex=#0000000000000000 enabled=false",
+	"SocietyNpcTrigger 4 person=@SocietyPerson topicsHex=#0000000000000001 actionId=1/1/4294967295 mode=0/0/2 once=true enabled=false",
+]
+
+// The two ways to say a field of cells: one cell with a mass, or a grid.
+let _GRID = ["width=1/1/128", "height=1/1/128", "capacity=1000/1/1000000", "mass=[]", "solid=[]", "enabled=true"]
+
+struct ProcessField {
+	name: str
+	kind: int
+	usual: str // as JSON without quotes
+	low, high: long
+	target: str // the component that a LINK wants
+	optional: bool
+}
+
+fn _field(text: str) -> ProcessField {
+	let cut = find(text, "=")
+	let rest = text[cut+1..]
+	let optional = cut>0&&text[cut-1]=='?'
+	let name = text[..optional ? cut-1 : cut]
+	let out = ProcessField { name: name, kind: FLAG, usual: rest, low: 0, high: 0, target: "", optional: optional }
+	if starts_with(rest, "@") {
+		out.kind = LINK
+		out.usual = ""
+		out.target = rest[1..]
+	} else if starts_with(rest, "#") {
+		out.kind = HEX
+		out.usual = rest[1..]
+	} else if rest=="[]" {
+		out.kind = CELLS
+	} else if rest!="true"&&rest!="false" {
+		let parts = split(rest, "/")
+		out.kind = WHOLE
+		out.usual = parts[0]
+		out.low = long(parts[1])
+		out.high = long(parts[2])
+	}
+	return out
+}
+
+fn _form(id: str) -> str {
+	for f in _FORMS { if starts_with(f, id)&&len(f)>len(id)&&f[len(id)]==' ' { return f } }
+	return ""
+}
+
+// The names of all components.
+fn ids() -> [str] = map(_FORMS, f => f[..find(f, " ")])
+
+fn group_of(id: str) -> int {
+	let form = _form(id)
+	return id==""||form=="" ? NO_FORM : int(form[len(id)+1..len(id)+2])
+}
+
+// The fields of a component in their order, without those of the grid.
+fn fields_of(id: str) -> [ProcessField] {
+	let form = _form(id)
+	if id==""||form=="" { return [] }
+	return map(split(form[len(id)+3..], " "), t => _field(t))
+}
+
+fn _field_of(id, key: str) -> ProcessField? {
+	for f in fields_of(id) { if f.name==key { return f } }
+	if id=="GranularField" { for t in _GRID { if starts_with(t, key+"=") { return _field(t) } } }
+	return none
+}
+
+fn target_of(id, key: str) -> str {
+	if let f = _field_of(id, key) { return f.target }
+	return ""
+}
+
+// [lowest, highest] of a WHOLE, [] for other fields.
+fn bounds_of(id, key: str) -> [long] {
+	if let f = _field_of(id, key) { if f.kind==WHOLE { return [f.low, f.high] } }
+	return []
+}
+
+// JSON with the usual values.
+fn usual(id: str) -> str {
+	let parts: [str] = []
+	for f in fields_of(id) {
+		if f.optional { continue }
+		let quoted = f.kind==HEX||f.kind==LINK
+		push(parts, "\""+f.name+"\":"+(quoted ? "\""+f.usual+"\"" : f.usual))
+	}
+	return len(parts)==0 ? "null" : "{"+join(parts, ",")+"}"
+}
+
+// The fields that a change of this one needs too, with 0 where they are missing.
+fn needed_with(id, key: str) -> [str] {
+	if id=="EvolveArea"&&starts_with(key, "offset") { return ["offsetXcm", "offsetZcm"] }
+	return id=="MorphNode"&&key=="gravityRelative" ? ["gravityImpulseMilli"] : []
+}
+
+// ---- checks
+
+// A number without a point and an exponent.
+fn _whole(d: rows.Doc, at: rows.At, low, high: long) -> bool {
+	if rows.kind_of(d, at)!=data.NUMBER { return false }
+	let text = rows.text_of(d, at.row)
+	for i in 0..len(text) { if !(text[i]>='0'&&text[i]<='9'||i==0&&text[i]=='-') { return false } }
+	return is_long(text)&&long(text)>=low&&long(text)<=high
+}
+
+fn _whole_of(d: rows.Doc, at: rows.At) -> long {
+	let text = rows.kind_of(d, at)==data.NUMBER ? rows.text_of(d, at.row) : ""
+	return is_long(text) ? long(text) : 0
+}
+
+fn _hex(text: str) -> bool {
+	if len(text)!=16 { return false }
+	for c in text { if !(c>='0'&&c<='9'||c>='a'&&c<='f'||c>='A'&&c<='F') { return false } }
+	return true
+}
+
+fn _is_id(text: str) -> bool { // "" for none
+	if len(text)>128 { return false }
+	for c in text { if c<32||c==127 { return false } }
+	return true
+}
+
+fn is_value(id, key: str, d: rows.Doc, at: rows.At) -> bool {
+	let f = _field_of(id, key)??_field("=true")
+	if f.name=="" { return false }
+	let kind = rows.kind_of(d, at)
+	if f.kind==FLAG { return kind==data.TRUTH }
+	if f.kind==WHOLE { return _whole(d, at, f.low, f.high) }
+	if f.kind==CELLS { return kind==data.LIST }
+	if kind!=data.TEXT { return false }
+	let text = rows.text_of(d, at.row)
+	if f.kind==LINK { return _is_id(text) }
+	return _hex(text)&&!(id=="SocietyNpcTrigger"&&text=="0000000000000000")
+}
+
+// What is wrong with a component, "" if nothing is.
+fn wrong_with(id: str, d: rows.Doc, at: rows.At) -> str {
+	let group = group_of(id)
+	if group==NO_FORM { return "Unknown component of World Processes" }
+	if rows.kind_of(d, at)!=data.OBJECT { return "Expected a component object" }
+	let o = rows.object_of(d, at)
+	if id=="GranularField"&&rows.get(o, "width").row>=0 { return _wrong_grid(o) }
+	let fields = fields_of(id)
+	var known = 0
+	for f in fields {
+		let value = rows.get(o, f.name)
+		if value.row<0 {
+			// Maps from before the offsets have neither of them.
+			let old = id=="EvolveArea"&&rows.get(o, "offsetXcm").row<0&&rows.get(o, "offsetZcm").row<0&&starts_with(f.name, "offset")
+			if !f.optional&&!old { return "Missing field: "+f.name }
+			continue
+		}
+		known += 1
+		if !is_value(id, f.name, d, value) { return "Invalid field: "+f.name }
+	}
+	if known!=rows.size_of(d, at) { return "Unexpected fields" }
+	return _wrong_together(id, o, fields)
+}
+
+fn _text(o: rows.Object, name: str) -> str = rows.word(o.doc, rows.get(o, name), "")
+
+fn _wrong_together(id: str, o: rows.Object, fields: [ProcessField]) -> str {
+	if id=="MorphNode"&&rows.get(o, "gravityRelative").row>=0&&rows.get(o, "gravityImpulseMilli").row<0 { return "Missing field: gravityImpulseMilli" }
+	if id=="GranularField"&&_whole_of(o.doc, rows.get(o, "initialMass"))>_whole_of(o.doc, rows.get(o, "capacity")) { return "Granular initialMass exceeds capacity" }
+	if id=="FractureBond"&&_whole_of(o.doc, rows.get(o, "damage"))>_whole_of(o.doc, rows.get(o, "strength")) { return "Bond damage exceeds strength" }
+	if !rows.flag(o.doc, rows.get(o, "enabled"), false) { return "" }
+	let links = filter(fields, f => f.kind==LINK)
+	var bound = 0
+	for f in links {
+		if _text(o, f.name)!="" {
+			bound += 1
+			continue
+		}
+		let free = id=="CrowdPreference"&&f.name!="agent"||id=="CircuitGate"&&f.name=="inputB"&&_whole_of(o.doc, rows.get(o, "op"))==3
+		if !free { return "Enabled component needs a target: "+f.name }
+	}
+	if id=="CrowdPreference"&&bound<2 { return "Preference needs agent and at least one slot" }
+	// Two links to the same kind join two objects.
+	let pair = len(links)==2&&links[0].target==links[1].target
+	return pair&&_text(o, links[0].name)==_text(o, links[1].name) ? "Self-link not allowed" : ""
+}
+
+fn _wrong_grid(o: rows.Object) -> str {
+	let d = o.doc
+	for t in _GRID {
+		let f = _field(t)
+		if !is_value("GranularField", f.name, d, rows.get(o, f.name)) { return "Invalid GRANULAR grid header" }
+	}
+	if len(o.names)!=len(_GRID) { return "Unknown GRANULAR grid key" }
+	let count = int(_whole_of(d, rows.get(o, "width"))*_whole_of(d, rows.get(o, "height")))
+	let mass = rows.get(o, "mass")
+	let solid = rows.get(o, "solid")
+	if rows.size_of(d, mass)!=count||rows.size_of(d, solid)!=count { return "GRANULAR cell arrays have wrong dimensions" }
+	let capacity = _whole_of(d, rows.get(o, "capacity"))
+	let masses = rows.list_of(d, mass)
+	let solids = rows.list_of(d, solid)
+	for i in 0..count {
+		if !_whole(d, masses[i], 0, capacity)||!_whole(d, solids[i], 0, 1) { return "GRANULAR invalid cell mass/obstacle" }
+		if _whole_of(d, solids[i])==1&&_whole_of(d, masses[i])!=0 { return "Blocked GRANULAR cell must be empty" }
+	}
+	return ""
+}
+
+test "forms" {
+	assert len(_FORMS)==33&&group_of("EchoZone")==ALONE&&group_of("Echo")==NO_FORM&&group_of("")==NO_FORM
+	assert usual("CrowdSlot")=="{\"x\":0,\"z\":0,\"enabled\":true}"&&usual("nothing")=="null"
+	assert target_of("ImprintTracker", "source")=="Entity"&&target_of("EchoZone", "enabled")==""
+	assert join(map(bounds_of("AetherFlux", "toxin"), n => str(n)), " ")=="-10000000 10000000"
+	for form in _FORMS {
+		let id = split(form, " ")[0]
+		let doc = rows.open(_bytes(usual(id)))??rows.Doc { text: [], plain: [], rows: [] }
+		assert wrong_with(id, doc, rows.At { row: 0 })==""
+	}
+}
+
+fn _bytes(text: str) -> [u8] {
+	let out: [u8] = []
+	for c in text { push(out, c) }
+	return out
+}
+
+fn _said(id, text: str) -> str = wrong_with(id, rows.open(_bytes(text))??rows.Doc { text: [], plain: [], rows: [] }, rows.At { row: 0 })
+
+test "wrong components" {
+	assert _said("CrowdSlot", "{\"x\":0,\"z\":1.0,\"enabled\":true}")=="Invalid field: z"
+	assert _said("CrowdSlot", "{\"x\":0,\"z\":1,\"enabled\":true,\"y\":1}")=="Unexpected fields"
+	assert _said("ImprintLink", "{\"a\":\"p\",\"b\":\"p\",\"transfer\":0,\"enabled\":true}")=="Self-link not allowed"
+	assert _said("EvolveArea", "{\"halfWidthCm\":50,\"halfDepthCm\":50,\"enabled\":true}")==""
+	assert _said("EvolveArea", "{\"halfWidthCm\":50,\"halfDepthCm\":50,\"offsetXcm\":0,\"enabled\":true}")=="Missing field: offsetZcm"
+	assert _said("GranularField", "{\"width\":2,\"height\":1,\"capacity\":5,\"mass\":[0,5],\"solid\":[1,0],\"enabled\":true}")==""
+	assert _said("GranularField", "{\"width\":2,\"height\":1,\"capacity\":5,\"mass\":[1,5],\"solid\":[1,0],\"enabled\":true}")=="Blocked GRANULAR cell must be empty"
+}

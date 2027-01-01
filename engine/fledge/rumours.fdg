@@ -1,0 +1,106 @@
+// What somebody believes after reports that say yes or no to a claim (engine/fledge/Minds.h). A report that is passed on is still the same report. The memory of
+// C++ in place: `small`, 16 bit: 0 how many are kept, 1 how much fades each time, 2 the weight of the unknown; `mid`, 32 bit: 2 ticks between that, 8 the
+// last tick; `big`, 64 bit: 2 revision, 3 the last receipt.
+
+value struct MindReport {
+	receipt, claim, root, source: u64
+	seen, heard: u32 // ticks
+	confidence, credibility: u16 // 0 to 1000
+	topic: u8
+	against: u8 // 0 for yes, 1 for no
+}
+
+const REPORTS = 64
+const LAST: u64 = 18446744073709551615
+const INVALID = -1
+const STORED = 0
+const KNOWN = 1000
+const FORGOTTEN = 2000
+
+fn sound_report(e: MindReport) -> bool =
+	e.receipt!=0&&e.claim!=0&&e.root!=0&&e.source!=0&&e.seen<=e.heard&&e.confidence!=0&&e.confidence<=1000&&e.credibility<=1000&&e.topic<64&&e.against<=1
+
+fn _before(claim, root: u64, b: MindReport) -> bool = claim<b.claim||claim==b.claim&&root<b.root
+
+fn sound(small: [u16], mid: [u32], big: [u64], reports: [MindReport], many: int) -> bool {
+	if small[0]==0||small[0]>REPORTS||mid[2]==0||small[1]>1000||small[2]==0||small[2]>1000||many>small[0]||big[2]==0&&(big[3]!=0||mid[8]!=0||many>0) { return false }
+	for i in 0..many {
+		let e = reports[i]
+		if !sound_report(e)||e.receipt>big[3]||e.heard>mid[8] { return false }
+		if i>0 {
+			let last = reports[i-1]
+			if !_before(last.claim, last.root, e)||last.claim==e.claim&&last.topic!=e.topic { return false }
+		}
+	}
+	return true
+}
+
+fn weight(e: MindReport, fades: int, interval, now: long) -> int {
+	if now<e.seen||interval==0 { return 0 }
+	let lost = (now-e.seen)/interval*fades
+	return lost>=e.confidence ? 0 : int((e.confidence-lost)*e.credibility/1000)
+}
+
+// Takes in a report. `reports` has room for one more. Gives how many there are then, plus one of the words above.
+fn hear(small: [u16], mid: [u32], big: [u64], reports: [MindReport], many: int, expected: u64, e: MindReport, now: long) -> int {
+	if !sound(small, mid, big, reports, many)||expected!=big[2]||big[2]==LAST||now<mid[8]||!sound_report(e)||e.receipt<=big[3]||e.heard!=now { return INVALID }
+	var k = 0
+	for i in 0..many {
+		let old = reports[i]
+		if old.claim==e.claim&&old.topic!=e.topic { return INVALID }
+		if _before(old.claim, old.root, e) { k = i+1 }
+	}
+	let same = k<many&&reports[k].claim==e.claim&&reports[k].root==e.root
+	if same&&(reports[k].against!=e.against||reports[k].seen!=e.seen) { return INVALID }
+	big[2] += 1
+	big[3] = e.receipt
+	mid[8] = now
+	if same { return many+KNOWN }
+	let interval: long = mid[2]
+	let w = weight(e, small[1], interval, now)
+	if w==0 { return many+FORGOTTEN }
+	var n = many
+	if many==small[0] {
+		var weak = 0
+		var least = weight(reports[0], small[1], interval, now)
+		for i in 1..many {
+			let v = weight(reports[i], small[1], interval, now)
+			if v<least||v==least&&reports[i].receipt<reports[weak].receipt {
+				weak = i
+				least = v
+			}
+		}
+		if w<least { return many+FORGOTTEN }
+		for i in weak..many-1 { reports[i] = reports[i+1] }
+		if weak<k { k -= 1 }
+		n -= 1
+	}
+	var i = n
+	while i>k {
+		reports[i] = reports[i-1]
+		i -= 1
+	}
+	reports[k] = e
+	return n+1+STORED
+}
+
+// `out`: how much speaks for it, against it, what is unknown (thousandths), the number of reports. Gives 0 if something is not sound, 1 unknown, 2 true, 3 not
+// true, 4 disputed, as somebody believes.
+fn believe(small: [u16], mid: [u32], big: [u64], reports: [MindReport], claim: u64, topic: int, allowed: u64, now: long, enough: int, out: [int]) -> int {
+	if !sound(small, mid, big, reports, len(reports))||claim==0||topic>=64||allowed>>topic&1==0||now<mid[8]||enough<501||enough>1000 { return 0 }
+	var yes = 0
+	var no = 0
+	out[3] = 0
+	for e in reports {
+		if e.claim!=claim||e.topic!=topic { continue }
+		let w = weight(e, small[1], long(mid[2]), now)
+		if w==0 { continue }
+		out[3] += 1
+		if e.against==0 { yes += w } else { no += w }
+	}
+	let all = yes+no+small[2]
+	out[0] = yes*1000/all
+	out[1] = no*1000/all
+	out[2] = 1000-out[0]-out[1]
+	return out[0]>=enough ? 2 : out[1]>=enough ? 3 : yes>0&&no>0 ? 4 : 1
+}

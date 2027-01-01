@@ -1,14 +1,14 @@
 // Deterministic tile-period measurement for repeating ground PBR maps.
 // A periodic gravel map is sampled on a metric ground grid at three pixel
 // footprints (near / mid / far) by: the plain repeat, the legacy TerraWeave
-// 4-tile detile (CPU replica of terrainControlSampleMaterial) and the shared
+// 4-tile detile (land_layers.tap here) and the shared
 // stochastic lattice (StochasticTileSampling.h). The one-tile-lag correlation
 // of albedo luminance and of the normal X response must vanish for the new
-// kernel while contrast stays that of a single sample. Shader wiring checks
-// confirm every consumer uses the same kernel text.
+// kernel while contrast stays that of a single sample. The shaders
+// have it from loose_tiles.fdg.
 #include "engine/render/StochasticTileSampling.h"
-#include "engine/render/GeometryClipmapVirtualShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
+#include "engine/render/LandProgram.h"
+#include "engine/view/game/GameTerrainProgram.h"
 #include "tests/render/TilePeriodMetric.h"
 #include <cstdio>
 #include <string>
@@ -50,7 +50,7 @@ std::array<double,2> shade(const Mips& albedo,const Mips& normal,Mode mode,doubl
     double nx=0;
     if(mode==Mode::Plain){a=albedo.trilinear(u,v,footprint);nx=2*normal.trilinear(u,v,footprint)[0]-1;}
     else if(mode==Mode::Legacy){
-        // Replica of terrainControlSampleMaterial (TerrainControlSamplingShaders.h), slot 0.
+        // As land_layers.tap, slot 0.
         const double px=std::floor(u/4),py=std::floor(v/4),phx=u-px*4,phy=v-py*4;
         const auto smooth=[](double e){return e*e*(3-2*e);};
         const double fx=smooth(phx/4),fy=smooth(phy/4);
@@ -136,27 +136,17 @@ int main(){
     }
     std::printf("max luminance step over 1e-4 tile: %.4f\n",jump);
     check(jump<.02,"stochastic blend is continuous (no lattice seams)");
-    // Same arithmetic and wiring in every shader consumer.
-    const std::string glsl=NEMI_STOCHASTIC_TILE_GLSL,msl=NEMI_STOCHASTIC_TILE_MSL;
-    for(const char* token:{"1.75*uv.x-uv.y","2.0*uv.y","smoothstep(0.03125,0.125,footprint)","w*=w;","/1.75,0.5*float(site.y)",
-                           "0x9e3779b9u","/32768.0","7*patchCell.x-4*patchCell.y"})
-        check(glsl.find(token)!=std::string::npos&&msl.find(token)!=std::string::npos,token);
-    check(render::kStochasticTileGainFadeStart==1.0/32.0&&render::kStochasticTileGainFadeEnd==1.0/8.0,"C++ gain fade matches shaders");
-    using namespace render::shaders;
-    for(bool transition:{false,true}){
-        const auto d=geometryClipmapPbrShaderSource(transition),v=geometryClipmapVirtualShaderSource(transition),
-                   f=geometryClipmapVirtualShaderSource(transition,true);
-        check(d.fragment.find("c.noDetile,((u_flags.z>>slot)&1u)!=0u)")!=std::string::npos&&
-              d.metal.find("c.noDetile,((u.flags.z>>slot)&1u)!=0u)")!=std::string::npos,"clipmap direct PBR reads the U2 stochastic mask");
-        check(v.fragment.find("terrainVirtualMaterial(layers,anchor,uv,gx,gy,slot,c.noDetile,((u_flags.z>>slot)&1u)!=0u)")!=std::string::npos&&
-              v.metal.find("slot,c.noDetile,((u.flags.z>>slot)&1u)!=0u)")!=std::string::npos,"clipmap virtual-texture PBR reads the mask");
-        check(f.fragment.find("terrainStochasticVirtualTap(")!=std::string::npos&&f.metal.find("terrainStochasticVirtualTap(")!=std::string::npos,
-              "virtual-texture feedback requests the stochastic colour/normal pages");
-    }
-    const std::string gameGl=game::shaders::kTerrainFS,gameMsl=game::shaders::kTerrainMSL;
-    check(gameGl.find("terrainSplatAlbedo(tex5,0,")!=std::string::npos&&gameGl.find("terrainSplatNormal(tex12,3,")!=std::string::npos&&
-          gameMsl.find("terrainSplatAlbedo(tex5,s5,0,u.pbr.z,")!=std::string::npos&&gameMsl.find("terrainSplatNormal(tex12,s12,3,u.pbr.z,")!=std::string::npos,
-          "game terrain splat layers use the shared kernel (GLSL and MSL)");
+    // The numbers of loose_tiles.fdg, and the ground of large worlds uses it.
+    const auto land=render::landTexts({}),pages=render::landTexts({.pages=true}),asks=render::landTexts({.shows=render::LandVariant::Shows::Pages,.pages=true});
+    for(const auto* texts:{&land,&pages,&asks})
+        for(const std::string* text:{&texts->fragment,&texts->metal})
+            check(text->find("1.75")!=std::string::npos&&text->find("site_uv(")!=std::string::npos&&text->find("loose_tap(")!=std::string::npos,
+                  "the ground of large worlds repeats loosely, and asks for the pages of that");
+    check(render::kStochasticTileGainFadeStart==1.0/32.0&&render::kStochasticTileGainFadeEnd==1.0/8.0,"C++ gain fade");
+    const auto game=game::terrainProgram({.tier=2}),coarse=game::terrainProgram({.tier=1});
+    for(const std::string* text:{&game.fragment,&game.metal})
+        check(text->find(" tiles(")!=std::string::npos&&text->find("turned_relief(")!=std::string::npos,"game terrain layers repeat loosely (GLSL and MSL)");
+    check(coarse.fragment.find("turned_relief(")==std::string::npos,"the relief of layers is for tier 2");
     // A slope drawn in a turned patch leans the same way in the world. The game terrain reads green against v
     // (n = T x - B y, B along v), so its normal takes the turn of the lookup and not the turn back.
     for(uint32_t turn=0;turn<4;++turn) {
@@ -165,8 +155,6 @@ int main(){
         const auto xy=render::stochasticTileTurn(-a,b,turn);           // the map stores (-a,+b), green up
         check(std::abs(xy[0]+slope[0])<1e-12&&std::abs(-xy[1]+slope[1])<1e-12,"turned normal of the game terrain");
     }
-    check(gameGl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&gameMsl.find("tn.xy=avStochasticTurn(tn.xy,c.turn[i])")!=std::string::npos&&
-          gameGl.find("return normalize(T * tn.x - B * tn.y + n * tn.z)")!=std::string::npos,"game terrain turns its normals for green against v");
     std::printf("%s (%d failed)\n",failures?"FAIL":"PASS",failures);
     return failures?1:0;
 }

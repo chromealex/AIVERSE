@@ -1,0 +1,293 @@
+// Same seeded host responses and byte stream as tests/fledge/house_people.cpp.
+// Hash every query and every resulting route field, including rejected paths.
+use game/building_agents as agent
+use chances
+use random
+use game/command
+use game/digest as hash
+use game/num
+use game/pools
+use game/vec
+use house_walker as walk
+
+struct Fake {
+	r:random.Pcg
+	dice:[chances.Die]
+	h:hash.Hasher
+	pos:vec.V3
+	missing,rider:bool
+	scene,soil,epoch:u64
+}
+
+fn _hash() -> hash.Hasher = hash.Hasher {at:1469598103934665603,by_parts:false,said:[]}
+// Every native call to below uses a constant bound. Prepare each of
+// the same rejection thresholds once for the complete trace.
+fn _dice() -> [chances.Die] {
+	let all:[chances.Die] = []
+	for n in 2..201 { push(all,chances.die(n)) }
+	return all
+}
+fn _new(seed:u64,dice:[chances.Die]) -> Fake = Fake {
+	r:random.pcg(seed,0xda3e39cb94b95bdb),dice,h:_hash(),pos:vec.new_v3(),missing:false,rider:false,
+	scene:0,soil:5,epoch:1
+}
+fn _draw(f:Fake,n:int) -> long = chances.drawn(f.r,f.dice[n-2])
+fn _yes(f:Fake,n:int) -> bool = !chances.zero(f.r,f.dice[n-2])
+fn _spot(f:Fake) -> vec.V3 {
+	// Exact eighths, like spot(Random&) in house_people.cpp.
+	let x = _draw(f,200)
+	let y = _draw(f,3)
+	let z = _draw(f,200)
+	return vec.V3 {x:num.from_steps(x*8192),y:num.of(3*y),z:num.from_steps(z*8192)}
+}
+
+fn _byte(f:Fake,n:int) { f.h.at = unchecked((f.h.at^long(n))*1099511628211) }
+fn _note(f:Fake,s:str) {
+	for x in s { _byte(f,int(x)) }
+	_byte(f,255)
+}
+fn _word(f:Fake,n:long) { hash.narrow(f.h,n) }
+fn _point(f:Fake,p:vec.V3) {
+	hash.wide(f.h,num.steps(p.x))
+	hash.wide(f.h,num.steps(p.y))
+	hash.wide(f.h,num.steps(p.z))
+}
+fn _bounds(f:Fake,b:agent.Bounds) { _point(f,b.low); _point(f,b.high) }
+
+fn _move(f:Fake,p:vec.V3,k:int) -> int {
+	_note(f,"move")
+	_point(f,p)
+	_byte(f,k)
+	let went = _draw(f,12)
+	if went==0 { return walk.STUCK }
+	if went<9 { f.pos = p }
+	if went==8 { f.pos = vec.V3 {x:p.x+num.ratio(_draw(f,20),2000),y:p.y,z:p.z} }
+	return went<7 ? walk.REACHED : 0
+}
+
+fn _motor(f:Fake) -> agent.Motor = agent.motor(
+	e=>f.missing ? none : f.pos,(e,p,k)=>_move(f,p,k),e=>_note(f,"stop")
+)
+fn _path(f:Fake,from,to:vec.V3,p:agent.Path) -> bool {
+	_note(f,"path")
+	_point(f,from)
+	_point(f,to)
+	p.revision = f.soil
+	if !_yes(f,12) { return false }
+	let n = _yes(f,80) ? int(_draw(f,4)) : 4097
+	p.points = array(n,vec.new_v3())
+	for i in 0..n { p.points[i] = _spot(f) }
+	if n>0 { p.points[n-1] = to }
+	return true
+}
+fn _revision(f:Fake) -> u64 {
+	if !_yes(f,30) { f.soil += 1 }
+	_note(f,"soil")
+	return _yes(f,40) ? f.soil : 0
+}
+fn _world(f:Fake) -> agent.World = agent.World {
+	ready:()=>_yes(f,40),active:s=>_yes(f,40),revision:s=>_revision(f),path:(s,x,y,p)=>_path(f,x,y,p)
+}
+fn _entrance(f:Fake,id:str) -> agent.Entrance? {
+	_note(f,"entrance")
+	_note(f,id)
+	let outside = _spot(f)
+	let door = agent.Entrance {outside,inside:_spot(f),room:"hall"}
+	return _yes(f,30) ? door : none
+}
+fn _coin(f:Fake,name:str,n:int) -> bool { _note(f,name); return _yes(f,n) }
+fn _door(f:Fake,player:int) -> command.Command? {
+	_note(f,"door")
+	_byte(f,player)
+	_byte(f,1)
+	return _yes(f,8) ? command.new_command() : none
+}
+fn _lift(f:Fake,feature,floor_:long,kind:int) -> command.Command? {
+	_note(f,"lift")
+	_word(f,feature)
+	_word(f,floor_)
+	_byte(f,kind)
+	return _yes(f,8) ? command.new_command() : none
+}
+fn _send(f:Fake,c:command.Command) { _note(f,"send"); _word(f,c.seq) }
+fn _open(f:Fake,feature,floor_:long) -> bool {
+	_note(f,"open")
+	_word(f,feature)
+	_word(f,floor_)
+	return _yes(f,2)
+}
+fn _plan(f:Fake,from,to:str) -> agent.Plan {
+	_note(f,"route")
+	_note(f,from)
+	_note(f,to)
+	let ok = _yes(f,6)
+	let p = agent.Plan {first:none,revision:f.soil,error:ok ? "" : "shut"}
+	if !ok||!_yes(f,12) { return p }
+	let room = _yes(f,3) ? "kitchen" : to
+	let action = int(_draw(f,3))
+	let x:vec.V3? = _yes(f,12) ? _spot(f) : none
+	let y:vec.V3? = _yes(f,12) ? _spot(f) : none
+	let n = _yes(f,60) ? 1+int(_draw(f,5)) : 4095
+	let corridor = array(n,vec.new_v3())
+	for i in 0..n { corridor[i] = _spot(f) }
+	p.first = agent.Leg {connection:"",from_room:"",to_room:room,action,from:x,to:y,corridor,anchored:false}
+	return p
+}
+fn _access(f:Fake) -> agent.Access? {
+	_note(f,"access")
+	let from_floor = _draw(f,3)
+	let to_floor = 3+_draw(f,3)
+	let approach = _spot(f)
+	let board = _spot(f)
+	let a = agent.Access {feature:7,from_floor,to_floor,approach,board,exit:_spot(f)}
+	return _yes(f,20) ? a : none
+}
+fn _house(f:Fake) -> agent.House = agent.House {
+	world:_world(f),entrance:(s,id)=>_entrance(f,id),traverse:(s,id)=>_coin(f,"traverse",3),
+	open:(s,id,e,p)=>_door(f,p),lift_order:(s,k,l,e,p,a)=>_lift(f,k,l,a),deliver:c=>_send(f,c),
+	passenger:(e,s,k)=>f.rider&&s==f.scene&&k==7,boardable:(s,k,l)=>_open(f,k,l),
+	plan:(s,x,y)=>_plan(f,x,y),lift:(s,leg)=>_access(f)
+}
+
+fn walkers(n:int) -> u64 = _walkers(n,true)
+// Query stream plus one phase byte per tick, without scanning the route.
+fn queries(n:int) -> u64 = _walkers(n,false)
+
+fn _walkers(n:int,full:bool) -> u64 {
+	let h = _hash()
+	let dice = _dice()
+	let six = dice[4]
+	let e = pools.nobody()
+	// One installed motor and one host, like the ECS iteration. Reset the
+	// independent world and PCG stream before each simulated actor.
+	let f = _new(1,dice)
+	let m = _motor(f)
+	let host = _house(f)
+	for i in 0..n {
+		f.r = random.pcg(u64(i+1),0xda3e39cb94b95bdb)
+		f.soil = 5
+		f.h.at = 1469598103934665603
+		let player = _yes(f,20) ? 3 : 0
+		f.pos = _spot(f)
+		let r = agent.blank()
+		r.scene = 9
+		r.goal = "attic"
+		r.entrance = "front"
+		r.feature = 7
+		r.phase = _yes(f,2) ? walk.TO_DOOR : walk.PLANS
+		if !_yes(f,30) { r.sequence = 4294967294 }
+		var now:long = _yes(f,30) ? 1 : 4294967255
+		for _ in 0..60 {
+			let way = chances.drawn(f.r,six)
+			f.rider = way>1
+			f.scene = way==2 ? 8 : 9
+			agent.advance(host,m,e,player,r,now)
+			if full {
+				for p in r.path { _point(f,p) }
+				_byte(f,r.phase)
+				_word(f,r.waypoint)
+				_word(f,r.sequence)
+				_word(f,r.next_request)
+				hash.wide(f.h,long(r.revision))
+				_note(f,r.room)
+				_note(f,r.next_room)
+				_note(f,r.error)
+				_word(f,r.from_floor)
+				_word(f,r.to_floor)
+				_point(f,r.approach)
+				_point(f,r.board)
+				_point(f,r.exit)
+			} else { _byte(f,r.phase) }
+			now = (now+1+chances.drawn(f.r,six))&4294967295
+		}
+		hash.wide(h,f.h.at)
+	}
+	return unchecked(u64(h.at))
+}
+
+fn _riding(f:Fake) -> bool { _note(f,"rides"); return f.rider }
+fn _landing(f:Fake,l:long) -> bool { _note(f,"landing"); _word(f,l); return _yes(f,3) }
+fn _phase(f:Fake) -> int { return _coin(f,"trip",3) ? 3 : int(_draw(f,6)) }
+fn _ask(f:Fake,x,y:long) { _note(f,"ask"); _word(f,x); _word(f,y) }
+fn _body(f:Fake) -> agent.Bounds? {
+	if !_coin(f,"bounds",12) { return none }
+	return agent.Bounds {low:f.pos,high:f.pos+vec.V3 {x:num.ratio(4,8),y:num.ratio(14,8),z:num.ratio(4,8)}}
+}
+fn _fits(f:Fake,l:long,from,to:agent.Bounds,b:bool) -> bool {
+	_note(f,"passage")
+	_word(f,l)
+	_bounds(f,from)
+	_bounds(f,to)
+	_byte(f,b ? 1 : 0)
+	return !_yes(f,3)
+}
+fn _board(f:Fake) -> bool { f.rider = _coin(f,"board",3); return f.rider }
+fn _floor(f:Fake,l:long) { _note(f,"floor"); _word(f,l) }
+fn _lease(f:Fake) -> agent.Lease? { return _coin(f,"lease",5) ? agent.Lease {id:4,generation:6} : none }
+fn _exit(f:Fake,l:long,b:agent.Bounds,key:agent.Lease) -> bool {
+	_note(f,"exit")
+	_word(f,l)
+	_bounds(f,b)
+	_word(f,key.id)
+	hash.wide(f.h,long(key.generation))
+	if !_yes(f,3) { return false }
+	f.rider = false
+	return true
+}
+fn _lift_host(f:Fake) -> agent.Authored = agent.Authored {
+	world:_world(f),epoch:()=>f.epoch,riding:(s,e)=>_riding(f),ready:(s,l)=>_landing(f,l),
+	phase:(s,e)=>_phase(f),enqueue:(s,e,x,y)=>_ask(f,x,y),bounds:(s,e)=>_body(f),
+	fits:(s,l,x,y,b)=>_fits(f,l,x,y,b),board:(s,e)=>_board(f),request:(s,e,l)=>_floor(f,l),
+	exit:(s,e,l,b,k)=>_exit(f,l,b,k)
+}
+
+fn riders(n:int) -> u64 {
+	let dice = _dice()
+	let h = _hash()
+	for i in 0..n {
+		let f = _new(u64(i+1),dice)
+		let m = _motor(f)
+		let host = _lift_host(f)
+		f.pos = _spot(f)
+		let r = agent.trip()
+		r.scene = 9
+		r.from_floor = 1
+		r.to_floor = 2
+		r.epoch = f.epoch
+		r.revision = f.soil
+		r.landing = _spot(f)
+		r.cabin = _spot(f)
+		r.outside = _spot(f)
+		r.goal = _spot(f)
+		if _yes(f,2) { r.cabin = vec.V3 {x:r.landing.x+num.ratio(4,1000),y:r.cabin.y,z:r.cabin.z} }
+		r.path = [_spot(f),r.landing]
+		for _ in 0..80 {
+			if !_yes(f,60) { f.epoch += 1 }
+			if !_yes(f,200) { f.rider = !f.rider }
+			f.missing = !_yes(f,60)
+			agent.advance_trip(host,m,pools.nobody(),r,e=>_lease(f))
+			for p in r.path { _point(f,p) }
+			_byte(f,r.phase)
+			_word(f,r.waypoint)
+			hash.wide(f.h,long(r.revision))
+			hash.wide(f.h,long(r.epoch))
+			_byte(f,r.crossing ? 1 : 0)
+			_note(f,r.error)
+			_bounds(f,r.crossing_from)
+			_point(f,r.target_)
+		}
+		hash.wide(h,f.h.at)
+	}
+	return unchecked(u64(h.at))
+}
+
+test "building agents follow the native room and stair trace" {
+	assert walkers(100)==0xdc485bf6aa19ef60
+}
+test "building agents follow the native authored rider trace" {
+	let expected:u64 = num.FLOAT ? 0x6e72486c44f43641 : 0x184eacee6a9d5b83
+	assert riders(100)==expected
+}
+test "building agents keep native queries and phase changes without scanning route fields" {
+	assert queries(100)==0xda60dc9431b6575d
+}

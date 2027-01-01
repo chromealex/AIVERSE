@@ -1,0 +1,61 @@
+use game/game
+use game/num
+use game/pools
+
+struct DeformationShape {
+	columns: int
+	rows: int
+	by_health: bool
+	points: [DeformationPoint]
+}
+
+struct DeformationPoint {
+	x: num.Num
+	y: num.Num
+	z: num.Num
+	radius: num.Num
+	dx: num.Num
+	dy: num.Num
+	dz: num.Num
+	strength: num.Num
+}
+
+struct ObjectDeformation {
+	shape: DeformationShape?
+}
+
+fn new_object_deformation() -> ObjectDeformation {
+	return ObjectDeformation {
+		shape: none
+	}
+}
+
+fn valid(s: DeformationShape, picture: bool) -> bool {
+	if s.columns<2||s.columns>48||s.rows<2||s.rows>48 { return false }
+	let one = num.one()
+	let zero = num.zero()
+	for p in s.points {
+		for v in [p.x, p.y, p.z, p.radius, p.dx, p.dy, p.dz, p.strength] { if !(v<=num.of(32767)&&v>=num.of(-32767)) { return false } }
+		if p.radius<=zero||p.strength<zero { return false }
+		if !picture { continue }
+		if p.x<zero||p.y<zero||p.x>one||p.y>one||p.radius<num.ratio(15, 100)||p.radius>one||p.strength>one { return false }
+		if p.dx<num.of(-1)||p.dx>one||p.dy<num.of(-1)||p.dy>one { return false }
+	}
+	return true
+}
+
+fn _copy(p: DeformationPoint) -> DeformationPoint = DeformationPoint {
+	x: p.x, y: p.y, z: p.z, radius: p.radius, dx: p.dx, dy: p.dy, dz: p.dz, strength: p.strength
+}
+
+// Publish a snapshot. Later edits to the caller's points must not affect contacts or saves.
+fn set_object_deformation(g: game.Game, e: pools.Entity, next: DeformationShape, sprite: bool) -> bool {
+	if !pools.alive(g.living, e)||!valid(next, sprite) { return false }
+	let shape = DeformationShape { columns: next.columns, rows: next.rows, by_health: next.by_health, points: map(next.points, p => _copy(p)) }
+	pools.put(g.object_deformation, e, ObjectDeformation { shape })
+	return true
+}
+
+fn clear_object_deformation(g: game.Game, e: pools.Entity) {
+	if pools.alive(g.living, e)&&pools.has(g.object_deformation, e) { pools.drop(g.object_deformation, e) }
+}

@@ -1,0 +1,267 @@
+// The row of numbers that the page (engine/platform/web/fledge/web/xr.fdg) makes of a frame of WebXR, read back: head, controllers, hands, and
+// the room that a phone sees. engine/xr/WebXrProtocol.h says what lies where.
+use ar
+use ar_camera as cam
+use xr_pose as pose
+
+const _MAGIC: f32 = 22610.0
+
+const _HEAD = 13
+
+const _BUTTONS = 8
+
+const _JOINTS = 25
+
+const _SOURCE = 247
+
+const _ROOM = 10
+
+// A joint of a hand: XrJoint of the engine.
+value struct XrKnot {
+	at: pose.XrStand
+	radius: f32
+}
+
+// A finger on the screen of a phone, or a look.
+value struct ScreenRay {
+	ray: pose.XrStand
+	pressed: bool
+}
+
+value struct XrWebFrame {
+	time: f64
+	light: cam.ArGlow
+	good: bool
+	kind: int // 0 none, 1 for a headset, 2 for the room of a phone
+	room: bool // Is there something about the room?
+	seen: int
+	rays: int
+	sheets: int
+	points: int
+	held: int // controllers that give input: 1 the left one, 2 the right one
+	hands: int // hands whose joints are given
+	tracked: int // hands of which all joints are known
+}
+
+fn _bad() -> XrWebFrame = XrWebFrame { time: 0.0, light: cam.dark(), good: false, kind: 0, room: false, seen: 0, rays: 0, sheets: 0, points: 0, held: 0, hands: 0, tracked: 0 }
+
+fn _number(d: [f32], i: int) -> f32 {
+	let v = d[i]
+	return v-v==0.0 ? v : 0.0
+}
+
+// The nearest integer, or -1 for one that is not from `low` to `high`.
+fn _whole(d: [f32], i, low, high: int) -> int {
+	let v = f64(_number(d, i))
+	if v<=f64(low)-0.5||v>=f64(high)+0.5 { return -1 }
+	return v<0.0 ? 0 : int(v+0.5)
+}
+
+fn _pose(d: [f32], i: int, known: bool) -> pose.XrStand {
+	let q = vec4(_number(d, i+3), _number(d, i+4), _number(d, i+5), _number(d, i+6))
+	let n = sqrt(q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w)
+	let good = n>1e-6
+	return pose.XrStand {
+		x: _number(d, i), y: _number(d, i+1), z: _number(d, i+2),
+		qx: good ? q.x/n : 0.0, qy: good ? q.y/n : 0.0, qz: good ? q.z/n : 0.0, qw: good ? q.w/n : 1.0,
+		valid: known&&good
+	}
+}
+
+// Numbers of buttons, of axes and of the joints: XrInput.h of the engine.
+const _PAD = 15
+
+const _AXES = 8
+
+const _HAND = 26
+
+const _BASE = 11 // the middle finger where it leaves the wrist
+
+const _KNUCKLE = 12
+
+// The buttons that the first six of WebXR are, and those that say whether a finger lies on them.
+let _PLACES = [0, 1, 6, 5, 2, 3]
+
+let _TOUCHES = [7, -1, -1, 8, 9, 10]
+
+// What a gamepad of a headset gives, as buttons and axes of the engine.
+fn _pad(d: [f32], at: int, flags, count, sticks: int, buttons, axes: [f32], b, a: int) {
+	if (flags&4)==0 {
+		// a thing with nothing to press but itself
+		buttons[b] = (flags&16)!=0 ? 1.0 : 0.0
+		axes[a] = buttons[b]
+		buttons[b+1] = (flags&32)!=0 ? 1.0 : 0.0
+		axes[a+1] = buttons[b+1]
+		return
+	}
+	for i in 0..min(count, 6) {
+		let value = _number(d, at+i*3)
+		buttons[b+_PLACES[i]] = max(value, _number(d, at+i*3+1))
+		if _TOUCHES[i]>=0 { buttons[b+_TOUCHES[i]] = _number(d, at+i*3+2) }
+		if i<2 { axes[a+i] = value }
+	}
+	// down is above 0 on a gamepad
+	let s = at+_BUTTONS*3+1
+	if sticks>1 {
+		axes[a+4] = _number(d, s)
+		axes[a+5] = -_number(d, s+1)
+	}
+	if sticks>3 {
+		axes[a+2] = _number(d, s+2)
+		axes[a+3] = -_number(d, s+3)
+	}
+}
+
+fn _hand(d: [f32], at: int, out: [XrKnot], from: int) -> bool {
+	var all = true
+	for j in 0.._JOINTS {
+		let p = _pose(d, at+j*8, true)
+		out[from+j+1] = XrKnot { at: p, radius: _number(d, at+j*8+7) }
+		all = all&&p.valid
+	}
+	// WebXR has no palm: it is in the middle of the hand and lies as its bone does
+	let a = out[from+_BASE]
+	let b = out[from+_KNUCKLE]
+	let mid = vec3((a.at.x+b.at.x)*0.5, (a.at.y+b.at.y)*0.5, (a.at.z+b.at.z)*0.5)
+	var palm = pose.stand(mid, pose.turn(a.at))
+	palm.valid = a.at.valid&&b.at.valid
+	out[from] = XrKnot { at: palm, radius: a.radius }
+	return all
+}
+
+// `stands` gets the head, then where each hand holds its controller and to where that points. A row that is broken gives a frame that is
+// not `good`. The lists must be long enough: 5 stands, 2 of each list of buttons, axes and joints, 8 rays, a sheet for every ten
+// numbers and a point for every two.
+fn frame(d: [f32], stands: [pose.XrStand], buttons, axes: [f32], joints: [XrKnot], rays: [ScreenRay], sheets: [ar.ArSheet], points: [f32]) -> XrWebFrame {
+	if len(d)<_HEAD||d[0]!=_MAGIC||_whole(d, 1, 0, 1000)!=1 { return _bad() }
+	let sources = _whole(d, 12, 0, 8)
+	var f = _bad()
+	f.time = f64(_number(d, 2))
+	f.kind = _whole(d, 3, 0, 2)
+	if sources<0||f.kind<0||len(d)<_HEAD+sources*_SOURCE { return _bad() }
+	stands[0] = _pose(d, 5, _number(d, 4)!=0.0)
+	var used = 0
+	for s in 0..sources {
+		let at = _HEAD+s*_SOURCE
+		let hand = _whole(d, at, 0, 2)
+		let way = _whole(d, at+1, 0, 3)
+		let flags = _whole(d, at+2, 0, 63)
+		let count = _whole(d, at+17, 0, _BUTTONS)
+		let sticks = _whole(d, at+42, 0, 4)
+		if hand<0||way<0||flags<0||count<0||sticks<0 { return _bad() }
+		let aim = _pose(d, at+10, (flags&2)!=0)
+		if way>=2||hand==0 {
+			// fingers on the screen and looks point at things, they are no hands
+			rays[f.rays] = ScreenRay { ray: aim, pressed: (flags&16)!=0 }
+			f.rays += 1
+			continue
+		}
+		if (used&hand)!=0 { continue }
+		used |= hand
+		let h = hand-1
+		if (flags&8)!=0 {
+			f.hands |= hand
+			if _hand(d, at+47, joints, h*_HAND) { f.tracked |= hand }
+			// the engine finds out from the joints what a bare hand does
+			if (flags&4)==0 { continue }
+		}
+		f.held |= hand
+		stands[1+h*2] = _pose(d, at+3, (flags&1)!=0)
+		stands[2+h*2] = aim
+		_pad(d, at+18, flags, count, sticks, buttons, axes, h*_PAD, h*_AXES)
+	}
+	let room = _HEAD+sources*_SOURCE
+	f.good = true
+	if room==len(d)||f.kind!=2 { return f }
+	return _room(d, room, f, sheets, points)
+}
+
+fn _room(d: [f32], start: int, was: XrWebFrame, sheets: [ar.ArSheet], points: [f32]) -> XrWebFrame {
+	if len(d)<start+_ROOM { return _bad() }
+	var f = was
+	f.room = true
+	f.seen = _whole(d, start, 0, 2)
+	let many = _whole(d, start+9, 0, 4096)
+	if f.seen<0||many<0 { return _bad() }
+	f.light = cam.ArGlow {
+		power: _number(d, start+2), red: _number(d, start+3), green: _number(d, start+4), blue: _number(d, start+5),
+		x: _number(d, start+6), y: _number(d, start+7), z: _number(d, start+8), valid: _number(d, start+1)!=0.0
+	}
+	var at = start+_ROOM
+	for s in 0..many {
+		if at+10>len(d) { return _bad() }
+		let id = max(0.0, _number(d, at))
+		let wall = _whole(d, at+1, 0, 1)
+		let place = _pose(d, at+2, true)
+		let n = _whole(d, at+9, 0, 4096)
+		at += 10
+		if wall<0||n<0||at+n*2>len(d) { return _bad() }
+		var low = vec2(0.0, 0.0)
+		var high = low
+		let first = f.points
+		for v in 0..n {
+			let p = vec2(_number(d, at+v*2), _number(d, at+v*2+1))
+			low = v==0 ? p : vec2(min(low.x, p.x), min(low.y, p.y))
+			high = v==0 ? p : vec2(max(high.x, p.x), max(high.y, p.y))
+			if v<ar.CORNERS {
+				points[(first+v)*2] = p.x
+				points[(first+v)*2+1] = p.y
+			}
+		}
+		at += n*2
+		if id<1.0 { continue }
+		let count = min(n, ar.CORNERS)
+		ar.wind(points, first, count) // WebXR does not say in which order they come
+		let up = pose.turned(pose.turn(place), vec3(0.0, 1.0, 0.0))
+		sheets[f.sheets] = ar.ArSheet {
+			id: u64(long(f64(id))), into: 0, at: place, wide: high.x-low.x, deep: high.y-low.y,
+			sort: wall==1 ? ar.WALL : up.y>=0.0 ? ar.FLOOR : ar.CEILING, seen: ar.WELL, first, count
+		}
+		f.sheets += 1
+		f.points += count
+	}
+	return f
+}
+
+// What one eye sees: its part of the picture, where the eye is, and how far it sees to each side.
+value struct WebView {
+	eye: pose.XrStand
+	x: int
+	y: int
+	wide: int
+	high: int
+	left: f32
+	right: f32
+	down: f32
+	up: f32
+}
+
+const VIEW = 27
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+// From a projection of WebXR, column by column. `valid` is false for one that is none.
+fn sight(m: [f32], i: int) -> cam.ArSight {
+	if len(m)<i+16||!(abs(m[i])>1e-6)||!(abs(m[i+5])>1e-6)||m[i+11]!=-1.0 { return cam.no_sight() }
+	let left = (m[i+8]-1.0)/m[i]
+	let right = (m[i+8]+1.0)/m[i]
+	let down = (m[i+9]-1.0)/m[i+5]
+	let up = (m[i+9]+1.0)/m[i+5]
+	let good = _finite(left)&&_finite(right)&&_finite(down)&&_finite(up)&&left<right&&down<up
+	return cam.ArSight { left, right, down, up, valid: good }
+}
+
+// Gives how many of the up to 4 views it could read: all of them or none.
+fn views(d: [f32], out: [WebView]) -> int {
+	let n = len(d)/VIEW
+	if len(d)%VIEW!=0||n>4 { return 0 }
+	for k in 0..n {
+		let at = k*VIEW
+		let s = sight(d, at+4)
+		let w = int(d[at+2])
+		let h = int(d[at+3])
+		if w<=0||h<=0||!s.valid { return 0 }
+		out[k] = WebView { eye: _pose(d, at+20, true), x: int(d[at]), y: int(d[at+1]), wide: w, high: h, left: s.left, right: s.right, down: s.down, up: s.up }
+	}
+	return n
+}

@@ -1,0 +1,209 @@
+// Boats that float on the water of their owner, and aircraft (nemilib/mechanics/Watercraft.h). A hull is made of blocks; each of them that displaces water
+// asks how high the water stands at its place. +y is up, a yaw of 0 looks along +z, angles are in turns.
+use real
+use space
+
+const FAR = 100000
+const FASTEST = 1000
+const BLOCK = 5 // place, mass, volume
+
+fn _at[T](n: [T], a: int) -> space.Three[T] = space.Three { x: n[a], y: n[a+1], z: n[a+2] }
+
+fn _put[T](n: [T], a: int, v: space.Three[T]) {
+	n[a+2] = v.z
+	n[a+1] = v.y
+	n[a] = v.x
+}
+
+fn _limited[T: real.Real](v: space.Three[T], most: long) -> bool {
+	let high = real.whole(v.x, most)
+	return !(high<real.size(v.x)||high<real.size(v.y)||high<real.size(v.z))
+}
+
+// The mass, its middle and the inertia of a hull into `out`; then for each block that displaces water its place from the middle and its volume, four numbers
+// each, into `points`. Gives how many of these there are, -1 if something is wrong.
+fn hull[T: real.Real](blocks, out, points: [T]) -> int {
+	let all = len(blocks)/BLOCK
+	if all==0||all>4096 { return -1 }
+	let zero = real.whole(blocks[0], 0)
+	var mass = zero
+	var sum = space.Three { x: zero, y: zero, z: zero }
+	for i in 0..all {
+		let b = BLOCK*i
+		let at = _at(blocks, b)
+		if !(zero<blocks[b+3])||blocks[b+4]<zero||!_limited(at, 1000) { return -1 }
+		mass = mass+blocks[b+3]
+		sum = space.plus(sum, space.scaled(at, blocks[b+3]))
+	}
+	let middle = space.over(sum, mass)
+	let quarter = real.ratio(zero, 1, 4)
+	var inertia = zero
+	var many = 0
+	for i in 0..all {
+		let b = BLOCK*i
+		let d = space.gap(_at(blocks, b), middle)
+		inertia = inertia+blocks[b+3]*(d.x*d.x+d.z*d.z+quarter)
+		if zero<blocks[b+4] {
+			points[4*many+3] = blocks[b+4]
+			_put(points, 4*many, d)
+			many += 1
+		}
+	}
+	out[4] = inertia
+	_put(out, 1, middle)
+	out[0] = mass
+	return many
+}
+
+struct _Turn[T] {
+	cr, sr, cp, sp, cy, sy: T
+}
+
+fn _turn[T: real.Real](yaw, pitch, roll: T) -> _Turn[T] =
+	_Turn { cr: real.cosine(roll), sr: real.sine(roll), cp: real.cosine(pitch), sp: real.sine(pitch), cy: real.cosine(yaw), sy: real.sine(yaw) }
+
+fn _turned[T: real.Real](v: space.Three[T], t: _Turn[T]) -> space.Three[T] {
+	let ax = v.x*t.cr-v.y*t.sr
+	let ay = v.x*t.sr+v.y*t.cr
+	let by = ay*t.cp+v.z*t.sp
+	let bz = v.z*t.cp-ay*t.sp
+	return space.Three { x: ax*t.cy+bz*t.sy, y: by, z: bz*t.cy-ax*t.sy }
+}
+
+// A direction turned by roll, pitch and yaw, in place; the angles stand behind it.
+fn turned[T: real.Real](n: [T]) { _put(n, 0, _turned(_at(n, 0), _turn(n[3], n[4], n[5]))) }
+
+fn _sound_time[T: real.Real](dt: T) -> bool = real.whole(dt, 0)<dt&&!(real.whole(dt, 1)<dt)
+
+// How a boat moves: place, speed, yaw, pitch, roll and how fast these three change.
+const YAW = 6
+const PITCH = 7
+const ROLL = 8
+
+// One tick of a boat, in place. `c`: density of the water, gravity, drag, drag that grows with speed, damping of turns, thrust, rudder, height of a block,
+// roll at which it lies on its side. `water` gets a place in `ask` and leaves there the height of the water and how it flows. `told` gets how much is
+// under water in thousandths and the lift; the result is 1 for on its side and 2 for sunk, -1 if something is wrong.
+fn boat[T: real.Real](c, frame, points, s: [T], throttle, rudder, dt: T, ask: [T], water: fn(int) -> bool, told: [T]) -> int {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let mass = frame[0]
+	let many = len(points)/4
+	if !_sound_time(dt)||many==0||!(zero<mass)||one<real.size(throttle)||one<real.size(rudder) { return -1 }
+	let place = _at(s, 0)
+	let turn = _turn(s[YAW], s[PITCH], s[ROLL])
+	let height = c[7]
+	let low = real.part(height, 2)
+	var up = real.opposite(c[1])*mass
+	var pitch = zero
+	var roll = zero
+	var under = zero
+	var total = zero
+	var flow = space.Three { x: zero, y: zero, z: zero }
+	for i in 0..many {
+		let p = _at(points, 4*i)
+		let there = space.plus(place, _turned(p, turn))
+		_put(ask, 0, there)
+		water(i)
+		let part = real.within(ask[0]-(there.y-low), zero, height)/height
+		let volume = points[4*i+3]*part
+		let lift = volume*c[0]*c[1]
+		up = up+lift
+		pitch = pitch+(zero-lift)*p.z
+		roll = roll+lift*p.x
+		under = under+volume
+		total = total+points[4*i+3]
+		flow = space.plus(flow, space.scaled(_at(ask, 1), part))
+	}
+	let wet = zero<total ? under/total : zero
+	told[1] = up+c[1]*mass
+	told[0] = wet*real.whole(wet, 1000)
+	var force = space.Three { x: zero, y: up, z: zero }
+	let v = _at(s, 3)
+	var turning = s[9]
+	if zero<wet {
+		let through = space.gap(v, space.over(flow, real.whole(zero, many)))
+		let fast = real.root(space.dot(through, through))
+		force = space.plus(force, space.scaled(through, (zero-(c[2]+c[3]*fast))*mass*wet))
+		let ahead = space.Three { x: turn.sy, y: zero, z: turn.cy }
+		force = space.plus(force, space.scaled(ahead, throttle*c[5]*wet))
+		turning = turning+rudder*c[6]*space.dot(v, ahead)*dt*wet/real.whole(zero, 4)
+	}
+	let speed = space.plus(v, space.scaled(space.over(force, mass), dt))
+	let to = space.plus(place, space.scaled(speed, dt))
+	let inertia = real.most(frame[4], one)
+	let slow = real.whole(zero, 50)
+	let kept = real.most(zero, one-c[4]*dt)
+	let tips = (s[10]+pitch/inertia*dt/slow)*kept
+	let rolls = (s[11]+roll/inertia*dt/slow)*kept
+	turning = turning*kept
+	let half = real.ratio(zero, 1, 2)
+	let quarter = real.ratio(zero, 1, 4)
+	var yaw = s[YAW]+turning*dt
+	if one<yaw { yaw = yaw-one }
+	if yaw<zero { yaw = yaw+one }
+	let leans = real.within(s[ROLL]+rolls*dt, real.opposite(half), half)
+	if !_limited(to, FAR)||!_limited(speed, FASTEST) { return -1 }
+	s[11] = rolls
+	s[10] = tips
+	s[9] = turning
+	s[ROLL] = leans
+	s[PITCH] = real.within(s[PITCH]+tips*dt, real.opposite(quarter), quarter)
+	s[YAW] = yaw
+	_put(s, 3, speed)
+	_put(s, 0, to)
+	return (real.size(leans)<c[8] ? 0 : 1)+(!(wet<one)&&force.y<zero ? 2 : 0)
+}
+
+// One tick of an aircraft, in place: place, speed, yaw, pitch, roll. `c`: mass, area of the wings, density of the air, how lift grows with the angle, angle
+// of the stall, drag without lift, drag of the lift, thrust, how fast it pitches, rolls and yaws, gravity, height of the ground. `does`: throttle,
+// elevator, aileron, rudder, then the wind. `told` gets angle, lift, drag and speed in the air. The result is 1 for a stall, 2 for on the ground, 4 for a
+// crash, -1 if something is wrong.
+fn aircraft[T: real.Real](c, s, does: [T], dt: T, told: [T]) -> int {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	if !_sound_time(dt)||!(zero<c[0])||does[0]<zero||one<does[0]||one<real.size(does[1])||one<real.size(does[2])||one<real.size(does[3]) { return -1 }
+	let half = real.ratio(dt, 1, 2)
+	let most = real.ratio(dt, 1, 4)-real.ratio(dt, 1, 100)
+	let pitch = real.within(s[PITCH]+does[1]*c[8]*dt, real.opposite(most), most)
+	var roll = s[ROLL]+does[2]*c[9]*dt
+	if half<roll { roll = roll-one }
+	if roll<real.opposite(half) { roll = roll+one }
+	let yaw = s[YAW]+(does[3]*c[10]+real.sine(roll)*real.ratio(dt, 1, 10))*dt
+	let ahead = _turned(space.Three { x: zero, y: zero, z: one }, _turn(yaw, pitch, zero))
+	let up = _turned(space.Three { x: zero, y: one, z: zero }, _turn(yaw, pitch, roll))
+	let v = _at(s, 3)
+	let air = space.gap(v, _at(does, 4))
+	let speed = real.root(space.dot(air, air))
+	let way = zero<speed ? space.over(air, speed) : ahead
+	let angle = real.arc_sine(real.within(zero-space.dot(way, up), real.opposite(one), one))
+	let stalled = c[4]<real.size(angle)
+	let straight = angle*c[3]*real.whole(dt, 6)
+	let lifts = stalled ? straight*real.ratio(dt, 2, 5) : straight
+	let press = real.part(c[2]*speed*speed, 2)*c[1]
+	let lift = press*lifts
+	let drag = press*(c[5]+c[6]*lifts*lifts)
+	told[3] = speed
+	told[2] = drag
+	told[1] = lift
+	told[0] = angle
+	let over = space.gap(up, space.scaled(way, space.dot(up, way)))
+	let size = real.root(space.dot(over, over))
+	let lift_way = size==zero ? space.Three { x: zero, y: zero, z: zero } : space.over(over, size)
+	let push = space.plus(space.gap(space.scaled(lift_way, lift), space.scaled(way, drag)), space.scaled(ahead, does[0]*c[7]))
+	let force = space.Three { x: push.x, y: push.y+real.opposite(c[11])*c[0], z: push.z }
+	var fast = space.plus(v, space.scaled(space.over(force, c[0]), dt))
+	var to = space.plus(_at(s, 0), space.scaled(fast, dt))
+	var marks = stalled ? 1 : 0
+	if !(c[12]<to.y) {
+		to = space.Three { x: to.x, y: c[12], z: to.z }
+		marks += fast.y<real.whole(dt, -5)||real.ratio(dt, 1, 12)<real.size(roll) ? 6 : 2
+		if fast.y<zero { fast = space.Three { x: fast.x, y: zero, z: fast.z } }
+	}
+	if !_limited(to, FAR)||!_limited(fast, FASTEST) { return -1 }
+	s[ROLL] = roll
+	s[PITCH] = pitch
+	s[YAW] = yaw
+	_put(s, 3, fast)
+	_put(s, 0, to)
+	return marks
+}

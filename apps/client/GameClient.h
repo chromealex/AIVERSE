@@ -36,7 +36,7 @@
 #include "engine/i18n/GameLanguage.h"
 #include "engine/net/NetClient.h"
 #include "engine/platform/Platform.h"
-#include "engine/render/ImGuiLayer.h"
+#include "engine/render/FlatDraw.h"
 #include "engine/render/PrismaData.h"
 #include "engine/render/HybridAoScenePolicy.h"
 #include "engine/render/BakedLighting.h"
@@ -70,6 +70,8 @@
 #include "engine/view/RuntimeTextureGraphTask.h"
 #include "engine/services/Store.h"
 #include "engine/sim/Simulation.h"
+#include "engine/ui/GameMenus.h"
+#include "engine/ui/MatchDocuments.h"
 #include "engine/ui/UiLayer.h"
 #include "engine/game/ComputerPlayer.h"
 #include "engine/game/Localize.h"
@@ -130,8 +132,6 @@ struct Notice { std::string text, style; double until; };
 class GameClient {
     friend class HostedClient;
     friend struct LuaApi;   // ClientScript.cpp: the `game` table for UI scripts
-    struct ScriptUiApi;     // ClientScriptUi.cpp: scripthost.event / send for engine/ui/lib/scriptui.lua
-    friend struct ScriptUiApi;
 public:
     GameClient();
     ~GameClient(); // out-of-line: owns an optional incomplete-type Caverns GPU host
@@ -144,7 +144,7 @@ public:
     // Startup in steps, one per frame, so the splash screen (ClientSplash.h) keeps animating.
     static constexpr int kInitSteps = 6;
     void initStep(gfx::Device& dev, int step);
-    void drawLoadingStatus(gfx::Device& dev, double dt, float progress, const std::string& label);
+    void drawLoadingStatus(gfx::Device& dev, float progress, const std::string& label);
     std::string initLabel(int step) const;
     bool mapLoading() const { return mapLoading_; }
     static float initWeight(int step);   // share of the loading progress bar
@@ -531,9 +531,10 @@ private:
     bool scriptCommandKey(const std::vector<std::string>& actions, bool repeat);
     std::string scriptCommandHint();
     void issueViewCommands();
-    // ClientScriptUi.cpp: view scripts' ui.* -> data model "script" and ui/hud documents (scriptui.lua)
+    // ClientScriptUi.cpp: view scripts' ui.* -> data model "script" and ui/hud documents (engine/ui/MatchDocuments.h)
     void initScriptUi();
-    void scriptUiReset();
+    void initMenus();
+    void saveUserFile(const std::string& name, const std::string& json, std::string* error);   // storage.save
     void scriptUiFrame();
     int scriptCmd_ = -1;
     std::vector<Entity> scriptSelection_;
@@ -651,7 +652,9 @@ private:
     std::unique_ptr<render::Renderer3D> insetR3d_;
     gfx::TextureHandle insetColor_, insetDepth_;
     int insetW_ = 0, insetH_ = 0;
-    ImGuiLayer overlay_;      // world-space overlays of GameView (health bars) still draw through ImGui
+    FlatDraw overlay_;      // over the frame, under the interface: overlays of GameView, controls, HUD of a race
+    ui::MatchDocuments matchDocuments_;   // outlives the context of ui_
+    ui::GameMenus menus_;                 // this too
     ui::UiLayer ui_;
     Rml::DataModelHandle model_;
     Rml::ElementDocument* menuDoc_ = nullptr;

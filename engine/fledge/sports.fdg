@@ -1,0 +1,658 @@
+// Ball games (nemilib/mechanics/SportsRules.h): who has the ball, passes, shots, tackles, goals, the lines of the field, restarts, periods and fouls. The
+// field lies along x with the goals at both ends; team 0 plays towards +x first.
+use chances
+use real
+
+// Whole settings, in their order.
+const PERIODS = 0
+const PERIOD_TICKS = 1
+const OVERTIME_TICKS = 2 // 0 for until a goal
+const RESTART_DELAY = 3
+const MOST_ADDED = 4
+const CLOCK = 5
+const SWAP_ENDS = 6
+const GOLDEN = 7
+const TACKLE = 8 // chances of 1000 from here
+const INTERCEPT = 9
+const FOUL_BEHIND = 10
+const FOUL_FAILED = 11
+const FACE_OFF = 12
+const STUNNED_FOR = 13 // ticks from here
+const KEEP_FOR = 14
+const KICK_LOCK = 15
+
+// Settings with a point.
+const PICKUP = 0
+const CONTROL_SPEED = 1
+const DRIBBLE = 2
+const FRICTION = 3
+const BOUNCE = 4
+const REACH = 5
+const PASS_SLOW = 6
+const PASS_FAST = 7
+const SHOT_SLOW = 8
+const SHOT_FAST = 9
+const PASS_ERROR = 10
+const SHOT_ERROR = 11
+
+// The field.
+const LENGTH = 0 // half of it, as the width and the goal
+const WIDTH = 1
+const GOAL = 2
+const BOX_DEPTH = 3
+const BOX_WIDTH = 4
+const PENALTY_SPOT = 5
+const GOAL_KICK = 6
+
+const LINES = 0
+const WALLS = 1
+const FACE_OFFS = 2
+
+const _CLOCK_STOPS = 1
+const _CLOCK_ADDS = 2
+
+// The match in whole numbers.
+const TEAM = 0 // two
+const SCORE = 2 // two
+const OWNER = 4
+const LAST_TOUCH = 5
+const LAST_TEAM = 6
+const KICKER = 7
+const KICKED_AT = 8
+const OWNED_SINCE = 9
+const PHASE = 10
+const RESTART = 11
+const RESTART_TEAM = 12
+const RESTART_AT = 13
+const PERIOD = 14
+const ELAPSED = 15
+const ADDED = 16
+const LAST_TICK = 17
+const OVERTIME = 18
+const STARTED = 19
+const WINNER = 20 // -1 for a draw
+
+// The match with a point: the ball, how it moves, where it restarts.
+const BALL = 0
+const MOVES = 2
+const SPOT = 4
+
+const LIVE = 0
+const DEAD = 1
+const FINISHED = 2
+
+const KICKOFF = 1
+const THROW_IN = 2
+const CORNER = 3
+const FROM_GOAL = 4
+const FREE_KICK = 5
+const PENALTY = 6
+const FACE_OFF_AT = 7
+
+const PLAYER = 6 // id, team, tackle, control, accuracy, 1 for plays
+const BODY = 4 // place, how it moves
+const ACTION = 4 // player, what, to whom, power
+const EVENT = 5 // what, team, player, value, other player
+const STUN = 2 // player, until when; rising
+
+const PASS = 1
+const SHOOT = 2
+const TACKLING = 3
+
+const _POSSESSION = 1
+const _INTERCEPTION = 2
+const _PASS = 3
+const _SHOT = 4
+const _TACKLE_WON = 5
+const _TACKLE_LOST = 6
+const _FOUL = 7
+const _GOAL = 8
+const _OUT = 9
+const _AWARDED = 10
+const _TAKEN = 11
+const _PERIOD_STARTS = 12
+const _PERIOD_ENDS = 13
+const _OVERTIME_STARTS = 14
+const _MATCH_ENDS = 15
+const _IGNORED = 16
+
+const MOST_PLAYERS = 64
+const _MOST_ACTIONS = 256
+const _MOST_SPOTS = 32
+const _MOST_TICKS: long = 100000000
+const _FAR: long = 10000
+const _FASTEST: long = 200
+const _TICK: long = 0xFFFFFFFF
+
+struct Rules[T] {
+	c: [long]
+	r: [T]
+	field: [T]
+	boundary: int
+	spots: [T]
+}
+
+struct Match[T] {
+	s: [long]
+	at: [T]
+	stunned: [long] // with room for all players
+	many: [int] // how many are stunned
+	players: [long]
+	bodies: [T]
+	events: [long]
+}
+
+// The place at `a` in a row.
+fn flat[T](n: [T], a: int) -> real.Flat[T] = real.Flat { x: n[a], y: n[a+1] }
+
+fn _put[T](n: [T], a: int, v: real.Flat[T]) {
+	n[a+1] = v.y
+	n[a] = v.x
+}
+
+fn length[T: real.Real](v: real.Flat[T]) -> T = real.root(real.dot(v, v))
+fn square[T: real.Real](v: real.Flat[T]) -> T = real.dot(v, v)
+fn _still[T: real.Real](v: real.Flat[T]) -> bool = v.x==real.whole(v.x, 0)&&v.y==real.whole(v.x, 0)
+
+// Of length 1, or 0 for no way at all.
+fn heading[T: real.Real](v: real.Flat[T]) -> real.Flat[T] {
+	let l = length(v)
+	if !(real.whole(l, 0)<l) { return real.Flat { x: real.whole(l, 0), y: real.whole(l, 0) } }
+	return real.Flat { x: v.x/l, y: v.y/l }
+}
+
+fn _above[T: real.Real](v, high: T) -> bool = real.whole(v, 0)<v&&real.at_most(v, high)
+fn _from_zero[T: real.Real](v, high: T) -> bool = real.in_range(v, real.whole(v, 0), high)
+fn up_to[T: real.Real](v: T, high: long) -> bool = _from_zero(v, real.whole(v, high))
+fn above_to[T: real.Real](v: T, high: long) -> bool = _above(v, real.whole(v, high))
+fn part_of_all(v: long) -> bool = v>=0&&v<=1000
+fn bounded[T: real.Real](v: real.Flat[T], most: long) -> bool = real.at_most(real.size(v.x), real.whole(v.x, most))&&real.at_most(real.size(v.y), real.whole(v.y, most))
+
+fn _field[T: real.Real](g: Rules[T]) -> bool {
+	let f = g.field
+	let long_half = f[LENGTH]
+	let wide_half = f[WIDTH]
+	if !above_to(long_half, _FAR)||!above_to(wide_half, _FAR)||!_above(f[GOAL], wide_half)||!_from_zero(f[BOX_DEPTH], long_half) { return false }
+	if !_from_zero(f[BOX_WIDTH], wide_half)||!_from_zero(f[PENALTY_SPOT], long_half)||!_from_zero(f[GOAL_KICK], long_half) { return false }
+	if g.boundary<0||g.boundary>FACE_OFFS||len(g.spots)>2*_MOST_SPOTS { return false }
+	for i in 0..len(g.spots)/2 { if !real.at_most(real.size(g.spots[2*i]), long_half)||!real.at_most(real.size(g.spots[2*i+1]), wide_half) { return false } }
+	return true
+}
+
+fn sound_field[T: real.Real](field: [T], boundary: int, spots: [T]) -> bool = _field(Rules { c: [], r: [], field, boundary, spots })
+
+fn sound_rules[T: real.Real](c: [long], r: [T]) -> bool {
+	if c[PERIODS]<1||c[PERIODS]>16||c[PERIOD_TICKS]<1||c[PERIOD_TICKS]>_MOST_TICKS||c[OVERTIME_TICKS]>_MOST_TICKS||c[RESTART_DELAY]>100000 { return false }
+	if c[MOST_ADDED]>_MOST_TICKS||c[CLOCK]>_CLOCK_ADDS||c[STUNNED_FOR]>100000||c[KEEP_FOR]>100000||c[KICK_LOCK]>100000 { return false }
+	for i in TACKLE..FACE_OFF+1 { if !part_of_all(c[i]) { return false } }
+	if !above_to(r[PICKUP], 100)||!up_to(r[CONTROL_SPEED], _FASTEST)||!up_to(r[DRIBBLE], 100)||!up_to(r[FRICTION], 1000)||!up_to(r[BOUNCE], 1)||!up_to(r[REACH], 100) { return false }
+	if !above_to(r[PASS_SLOW], _FASTEST)||!real.in_range(r[PASS_FAST], r[PASS_SLOW], real.whole(r[0], _FASTEST)) { return false }
+	if !above_to(r[SHOT_SLOW], _FASTEST)||!real.in_range(r[SHOT_FAST], r[SHOT_SLOW], real.whole(r[0], _FASTEST)) { return false }
+	let quarter = real.ratio(r[0], 1, 4)
+	return _from_zero(r[PASS_ERROR], quarter)&&_from_zero(r[SHOT_ERROR], quarter)
+}
+
+// 0, 1, or -1 for another team.
+fn side_of(s: [long], team: long) -> int = team==s[TEAM] ? 0 : team==s[TEAM+1] ? 1 : -1
+fn _other(s: [long], team: long) -> long = team==s[TEAM] ? s[TEAM+1] : s[TEAM]
+
+fn sound_match[T: real.Real](s: [long], at: [T], stunned: [long], many: int) -> bool {
+	if s[TEAM]<=0||s[TEAM+1]<=0||s[TEAM]==s[TEAM+1]||s[SCORE]<0||s[SCORE+1]<0||!bounded(flat(at, BALL), _FAR)||!bounded(flat(at, MOVES), _FASTEST) { return false }
+	if s[OWNER]<0||s[LAST_TOUCH]<0||s[KICKER]<0||s[PHASE]>FINISHED||s[RESTART]>FACE_OFF_AT||!bounded(flat(at, SPOT), _FAR) { return false }
+	if s[PERIOD]<1||s[PERIOD]>64||s[ELAPSED]>_MOST_TICKS||s[ADDED]>_MOST_TICKS||s[WINNER]<-1||many>MOST_PLAYERS { return false }
+	if s[LAST_TEAM]!=0&&side_of(s, s[LAST_TEAM])<0||s[RESTART_TEAM]!=0&&side_of(s, s[RESTART_TEAM])<0||s[WINNER]>0&&side_of(s, s[WINNER])<0 { return false }
+	for i in 0..many { if stunned[STUN*i]<=0 { return false } }
+	return true
+}
+
+// 1 if a team plays towards +x now, -1 for the other way, 0 for another team.
+fn attacks(c, s: [long], team: long) -> int {
+	let i = side_of(s, team)
+	if i<0 { return 0 }
+	let swapped = c[SWAP_ENDS]!=0&&(s[PERIOD]-1&_TICK)%2==1
+	return (i==0)!=swapped ? 1 : -1
+}
+
+// How long the period is, 0 for without an end.
+fn _period(c, s: [long]) -> long = (s[OVERTIME]!=0 ? c[OVERTIME_TICKS] : c[PERIOD_TICKS])
+
+fn ticks_left(c, s: [long]) -> long {
+	let all = _period(c, s)
+	if all==0 { return 0 }
+	let until = all+(c[CLOCK]==_CLOCK_ADDS ? min(s[ADDED], c[MOST_ADDED]) : 0)&_TICK
+	return max(0, until-s[ELAPSED])
+}
+
+// One tick of a ball that rolls: `at` has its place and how it moves. False if it lies still.
+fn _roll[T: real.Real](at: [T], a: int, brake, dt: T) -> bool {
+	let speed = length(flat(at, a+2))
+	if !(real.whole(speed, 0)<speed) { return false }
+	let slower = real.most(real.whole(speed, 0), speed-brake)
+	let v = real.scaled(flat(at, a+2), slower/speed)
+	_put(at, a+2, v)
+	_put(at, a, real.plus(flat(at, a), real.scaled(v, dt)))
+	return true
+}
+
+// `ball`: its place and how it moves, changed in place.
+fn rolled[T: real.Real](ball: [T], friction, dt: T, ticks: long) {
+	var i: long = 0
+	while i<ticks&&_roll(ball, 0, friction*dt, dt) { i += 1 }
+}
+
+// The first tick when somebody who runs can reach the ball, or -1; `ball` moves on to where it is then.
+fn meets[T: real.Real](ball: [T], friction, pickup: T, from: real.Flat[T], speed, dt: T, horizon: long) -> long {
+	let step = speed*dt
+	for k in 0..horizon+1 {
+		if k>0 { _roll(ball, 0, friction*dt, dt) }
+		if !(real.times(step, k)<length(real.less(flat(ball, 0), from))-pickup) { return k }
+	}
+	return -1
+}
+
+fn _error[T: real.Real](dice: [long], most: T) -> T {
+	if !(real.whole(most, 0)<most) { return real.whole(most, 0) }
+	let steps = real.steps(most)
+	return real.from_steps(most, chances.below(dice, min(steps*2+1, _TICK))-steps)
+}
+
+fn happens(dice: [long], chance: long) -> bool {
+	if chance<=0||chance>=1000 { return chance>0 }
+	return chances.below(dice, 1000)<chance
+}
+
+fn toss(dice: [long]) -> bool = chances.below(dice, 2)!=0
+
+fn _tell(events: [long], what, team, player, value, extra: long) {
+	push(events, what)
+	push(events, team)
+	push(events, player)
+	push(events, value)
+	push(events, extra)
+}
+
+fn find(rows: [long], size: int, id: long) -> int {
+	for i in 0..len(rows)/size { if rows[size*i]==id { return i } }
+	return -1
+}
+
+fn _stunned[T](m: Match[T], id, tick: long) -> bool {
+	for i in 0..m.many[0] { if m.stunned[STUN*i]==id { return tick<m.stunned[STUN*i+1] } }
+	return false
+}
+
+fn _stun[T](m: Match[T], id, until: long) {
+	var i = m.many[0]
+	for k in 0..m.many[0] {
+		if m.stunned[STUN*k]==id {
+			m.stunned[STUN*k+1] = until
+			return
+		}
+	}
+	m.many[0] = i+1
+	while i>0&&m.stunned[STUN*(i-1)]>id {
+		m.stunned[STUN*i] = m.stunned[STUN*(i-1)]
+		m.stunned[STUN*i+1] = m.stunned[STUN*(i-1)+1]
+		i -= 1
+	}
+	m.stunned[STUN*i] = id
+	m.stunned[STUN*i+1] = until
+}
+
+fn _stop[T: real.Real](m: Match[T]) {
+	m.s[OWNER] = 0
+	m.at[MOVES] = real.whole(m.at[0], 0)
+	m.at[MOVES+1] = real.whole(m.at[0], 0)
+}
+
+fn _award[T: real.Real](g: Rules[T], m: Match[T], tick: long, kind: int, team: long, spot: real.Flat[T]) {
+	m.s[PHASE] = DEAD
+	m.s[RESTART] = kind
+	m.s[RESTART_TEAM] = team
+	m.s[RESTART_AT] = tick+g.c[RESTART_DELAY]&_TICK
+	_put(m.at, SPOT, spot)
+	_stop(m)
+	_put(m.at, BALL, spot)
+	_tell(m.events, _AWARDED, team, 0, kind, 0)
+}
+
+fn _middle[T: real.Real](like: T) -> real.Flat[T] = real.Flat { x: real.whole(like, 0), y: real.whole(like, 0) }
+
+fn _start_period[T: real.Real](g: Rules[T], m: Match[T], tick: long) {
+	m.s[ELAPSED] = 0
+	m.s[ADDED] = 0
+	_tell(m.events, m.s[OVERTIME]!=0 ? _OVERTIME_STARTS : _PERIOD_STARTS, 0, 0, m.s[PERIOD], 0)
+	_award(g, m, tick, KICKOFF, m.s[TEAM+int((m.s[PERIOD]-1)%2)], _middle(m.at[0]))
+}
+
+fn _finish[T: real.Real](m: Match[T]) {
+	let one = m.s[SCORE]
+	let two = m.s[SCORE+1]
+	m.s[PHASE] = FINISHED
+	_stop(m)
+	m.s[WINNER] = one>two ? m.s[TEAM] : two>one ? m.s[TEAM+1] : -1
+	_tell(m.events, _MATCH_ENDS, m.s[WINNER], 0, one, two)
+}
+
+// Who of a team stands nearest and can play, or -1.
+fn _nearest[T: real.Real](m: Match[T], team: long, spot: real.Flat[T], tick: long) -> int {
+	var best = -1
+	var least = real.whole(spot.x, 0)
+	for i in 0..len(m.players)/PLAYER {
+		let p = PLAYER*i
+		if m.players[p+5]==0||m.players[p+1]!=team||_stunned(m, m.players[p], tick) { continue }
+		let d = square(real.less(flat(m.bodies, BODY*i), spot))
+		if best<0||d<least||d==least&&m.players[p]<m.players[PLAYER*best] {
+			best = i
+			least = d
+		}
+	}
+	return best
+}
+
+fn _take[T: real.Real](m: Match[T], player: int, tick: long) {
+	_stop(m)
+	m.s[OWNER] = m.players[PLAYER*player]
+	m.s[LAST_TOUCH] = m.players[PLAYER*player]
+	m.s[LAST_TEAM] = m.players[PLAYER*player+1]
+	m.s[OWNED_SINCE] = tick
+}
+
+// How far on its way, 0 to 1, a ball crossed a line.
+fn _crossed[T: real.Real](from, to, line: T) -> T = to==from ? real.whole(to, 0) : real.within((line-from)/(to-from), real.whole(to, 0), real.whole(to, 1))
+
+fn _sided[T: real.Real](v: T, side: int) -> T = side<0 ? real.opposite(v) : v
+
+// A ball beyond a line. True if that is dealt with: a goal, a restart.
+fn _lines[T: real.Real](g: Rules[T], m: Match[T], tick: long, from: real.Flat[T]) -> bool {
+	let to = flat(m.at, BALL)
+	let none_at = real.whole(to.x, 0)
+	let far = g.field[LENGTH]
+	let wide = g.field[WIDTH]
+	let first = m.s[TEAM]
+	if far<real.size(to.x) {
+		let side = none_at<to.x ? 1 : -1
+		let line = _sided(far, side)
+		let y = from.y+(to.y-from.y)*_crossed(from.x, to.x, line)
+		let attacker = attacks(g.c, m.s, first)==side ? first : m.s[TEAM+1]
+		if !(g.field[GOAL]<real.size(y)) {
+			let i = SCORE+side_of(m.s, attacker)
+			m.s[i] = m.s[i]+1
+			_tell(m.events, _GOAL, attacker, m.s[LAST_TEAM]==attacker ? m.s[LAST_TOUCH] : 0, m.s[i], m.s[LAST_TOUCH])
+			if m.s[OVERTIME]!=0&&g.c[GOLDEN]!=0 {
+				_put(m.at, BALL, real.Flat { x: line, y })
+				_finish(m)
+			} else { _award(g, m, tick, KICKOFF, _other(m.s, attacker), _middle(line)) }
+			return true
+		}
+		if g.boundary==WALLS {
+			m.at[BALL] = line
+			m.at[BALL+1] = real.within(to.y, real.opposite(wide), wide)
+			if m.s[OWNER]==0 { m.at[MOVES] = real.opposite(m.at[MOVES])*g.r[BOUNCE] }
+			return false
+		}
+		_tell(m.events, _OUT, m.s[LAST_TEAM], m.s[LAST_TOUCH], side, 0)
+		if g.boundary==FACE_OFFS { return false }
+		let defender = _other(m.s, attacker)
+		if m.s[LAST_TEAM]==defender {
+			_award(g, m, tick, CORNER, attacker, real.Flat { x: line, y: y<none_at ? real.opposite(wide) : wide })
+		} else { _award(g, m, tick, FROM_GOAL, defender, real.Flat { x: line-_sided(g.field[GOAL_KICK], side), y: none_at }) }
+		return true
+	}
+	if wide<real.size(to.y) {
+		let side = none_at<to.y ? 1 : -1
+		let line = _sided(wide, side)
+		if g.boundary==WALLS {
+			m.at[BALL+1] = line
+			if m.s[OWNER]==0 { m.at[MOVES+1] = real.opposite(m.at[MOVES+1])*g.r[BOUNCE] }
+			return false
+		}
+		let x = real.within(from.x+(to.x-from.x)*_crossed(from.y, to.y, line), real.opposite(far), far)
+		_tell(m.events, _OUT, m.s[LAST_TEAM], m.s[LAST_TOUCH], 2*side, 0)
+		if g.boundary==FACE_OFFS { return false }
+		_award(g, m, tick, THROW_IN, m.s[LAST_TEAM]!=0 ? _other(m.s, m.s[LAST_TEAM]) : first, real.Flat { x, y: line })
+		return true
+	}
+	return false
+}
+
+fn _sound_players[T: real.Real](m: Match[T]) -> bool {
+	let all = len(m.players)/PLAYER
+	if all>MOST_PLAYERS { return false }
+	var most: long = 0
+	for i in 0..all {
+		let p = PLAYER*i
+		let id = m.players[p]
+		if id<=0||side_of(m.s, m.players[p+1])<0||!part_of_all(m.players[p+2])||!part_of_all(m.players[p+3])||!part_of_all(m.players[p+4]) { return false }
+		if !bounded(flat(m.bodies, BODY*i), _FAR)||!bounded(flat(m.bodies, BODY*i+2), _FASTEST) { return false }
+		if id<=most { for k in 0..i { if m.players[PLAYER*k]==id { return false } } }
+		most = max(most, id)
+	}
+	return true
+}
+
+fn _way_of[T: real.Real](g: Rules[T], m: Match[T], v: real.Flat[T], team: long) -> real.Flat[T] {
+	let way = heading(v)
+	return _still(way) ? real.Flat { x: real.whole(v.x, attacks(g.c, m.s, team)), y: real.whole(v.x, 0) } : way
+}
+
+// One tackle; true for a foul, which ends all others.
+fn _tackle[T: real.Real](g: Rules[T], m: Match[T], p, holder: int, tick: long, dice: [long]) -> bool {
+	let id = m.players[PLAYER*p]
+	let team = m.players[PLAYER*p+1]
+	let whom = m.players[PLAYER*holder]
+	let at = flat(m.bodies, BODY*holder)
+	let won = happens(dice, min(max(g.c[TACKLE]+(m.players[PLAYER*p+2]-m.players[PLAYER*holder+3])/2, 50), 950))
+	let way = heading(flat(m.bodies, BODY*holder+2))
+	let behind = !_still(way)&&real.dot(way, heading(real.less(flat(m.bodies, BODY*p), at)))<real.opposite(real.ratio(at.x, 1, 2))
+	if happens(dice, behind ? g.c[FOUL_BEHIND] : won ? 0 : g.c[FOUL_FAILED]) {
+		_tell(m.events, _FOUL, team, id, behind ? 1 : 0, whom)
+		_stun(m, id, tick+g.c[STUNNED_FOR]&_TICK)
+		let f = g.field
+		let goal = _sided(f[LENGTH], -attacks(g.c, m.s, team))
+		let nothing = real.whole(goal, 0)
+		if !(f[BOX_DEPTH]<real.size(at.x-goal))&&!(f[BOX_WIDTH]<real.size(at.y))&&nothing<f[BOX_DEPTH] {
+			_award(g, m, tick, PENALTY, m.players[PLAYER*holder+1], real.Flat { x: nothing<goal ? goal-f[PENALTY_SPOT] : goal+f[PENALTY_SPOT], y: nothing })
+		} else {
+			_award(g, m, tick, FREE_KICK, m.players[PLAYER*holder+1], real.Flat { x: real.within(at.x, real.opposite(f[LENGTH]), f[LENGTH]), y: real.within(at.y, real.opposite(f[WIDTH]), f[WIDTH]) })
+		}
+		return true
+	}
+	if won { _take(m, p, tick) } else { _stun(m, id, tick+g.c[STUNNED_FOR]&_TICK) }
+	_tell(m.events, won ? _TACKLE_WON : _TACKLE_LOST, team, id, 0, whom)
+	return false
+}
+
+// A pass or a shot; false if there is nobody to pass to.
+fn _kick[T: real.Real](g: Rules[T], m: Match[T], p: int, shot: bool, target: real.Flat[T], receiver, power, tick: long, dice: [long]) -> bool {
+	let slow = g.r[shot ? SHOT_SLOW : PASS_SLOW]
+	let speed = slow+(g.r[shot ? SHOT_FAST : PASS_FAST]-slow)*real.ratio(slow, power, 1000)
+	let ball = flat(m.at, BALL)
+	var to = target
+	if !shot&&receiver!=0 {
+		let r = find(m.players, PLAYER, receiver)
+		if r<0||m.players[PLAYER*r+1]!=m.players[PLAYER*p+1]||r==p { return false }
+		let there = flat(m.bodies, BODY*r)
+		to = there
+		for _ in 0..2 { to = real.plus(there, real.scaled(flat(m.bodies, BODY*r+2), length(real.less(to, ball))/speed)) }
+	}
+	let straight = _way_of(g, m, real.less(to, ball), m.players[PLAYER*p+1])
+	let turn = _error(dice, g.r[shot ? SHOT_ERROR : PASS_ERROR]*real.ratio(slow, 1000-m.players[PLAYER*p+4], 1000))
+	let c = real.cosine(turn)
+	let s = real.sine(turn)
+	m.s[LAST_TOUCH] = m.players[PLAYER*p]
+	m.s[LAST_TEAM] = m.players[PLAYER*p+1]
+	_put(m.at, MOVES, real.Flat { x: (straight.x*c-straight.y*s)*speed, y: (straight.x*s+straight.y*c)*speed })
+	m.s[OWNER] = 0
+	m.s[KICKER] = m.players[PLAYER*p]
+	m.s[KICKED_AT] = tick
+	_tell(m.events, shot ? _SHOT : _PASS, m.players[PLAYER*p+1], m.players[PLAYER*p], real.cut(speed*real.whole(speed, 1000)), receiver)
+	return true
+}
+
+fn _act[T: real.Real](g: Rules[T], m: Match[T], actions: [long], targets: [T], tick: long, dice: [long]) {
+	var order: [int] = []
+	for i in 0..len(actions)/ACTION {
+		if actions[ACTION*i+1]==0 { continue }
+		var at = len(order)
+		push(order, i)
+		while at>0&&actions[ACTION*order[at-1]]>actions[ACTION*i] {
+			order[at] = order[at-1]
+			at -= 1
+		}
+		order[at] = i
+	}
+	for k in 0..len(order) {
+		let a = ACTION*order[k]
+		let id = actions[a]
+		let p = find(m.players, PLAYER, id)
+		let what = actions[a+1]
+		var done = false
+		if (k==0||actions[ACTION*order[k-1]]!=id)&&m.s[PHASE]==LIVE&&m.players[PLAYER*p+5]!=0&&!_stunned(m, id, tick) {
+			if what==TACKLING {
+				let holder = m.s[OWNER]!=0 ? find(m.players, PLAYER, m.s[OWNER]) : -1
+				if holder>=0&&m.players[PLAYER*holder+1]!=m.players[PLAYER*p+1]&&tick>=(m.s[OWNED_SINCE]+g.c[KEEP_FOR]&_TICK)&&!(g.r[REACH]<length(real.less(flat(m.bodies, BODY*holder), flat(m.bodies, BODY*p)))) {
+					done = true
+					if _tackle(g, m, p, holder, tick, dice) { return }
+				}
+			} else if m.s[OWNER]==id { done = _kick(g, m, p, what==SHOOT, flat(targets, 2*order[k]), actions[a+2], actions[a+3], tick, dice) }
+		}
+		if !done { _tell(m.events, _IGNORED, m.players[PLAYER*p+1], id, what, 0) }
+	}
+}
+
+// A free ball: it rolls, and those near its way get it, the first on the way first.
+fn _free[T: real.Real](g: Rules[T], m: Match[T], tick: long, dt: T, dice: [long]) {
+	let from = flat(m.at, BALL)
+	if !_roll(m.at, BALL, g.r[FRICTION]*dt, dt) { _put(m.at, BALL, real.plus(from, real.scaled(flat(m.at, MOVES), dt))) } // too slow to have a length
+	let way = real.less(flat(m.at, BALL), from)
+	let far = square(way)
+	let nothing = real.whole(dt, 0)
+	let fast = g.r[CONTROL_SPEED]<length(flat(m.at, MOVES))
+	var who: [int] = []
+	var when: [T] = []
+	var off: [T] = []
+	for i in 0..len(m.players)/PLAYER {
+		let id = m.players[PLAYER*i]
+		if m.players[PLAYER*i+5]==0||id==m.s[KICKER]&&tick<(m.s[KICKED_AT]+g.c[KICK_LOCK]&_TICK) { continue }
+		let at = flat(m.bodies, BODY*i)
+		let t = nothing<far ? real.within(real.dot(real.less(at, from), way)/far, nothing, real.whole(dt, 1)) : nothing
+		let d = length(real.less(real.plus(from, real.scaled(way, t)), at))
+		if g.r[PICKUP]<d||_stunned(m, id, tick) { continue }
+		push(who, i)
+		push(when, t)
+		push(off, d)
+	}
+	for k in 0..len(who) {
+		var best = k
+		for i in k+1..len(who) {
+			let nearer = off[i]==off[best] ? m.players[PLAYER*who[i]]<m.players[PLAYER*who[best]] : off[i]<off[best]
+			if when[i]==when[best] ? nearer : when[i]<when[best] { best = i }
+		}
+		let p = who[best]
+		let t = when[best]
+		who[best] = who[k]
+		when[best] = when[k]
+		off[best] = off[k]
+		if fast&&!happens(dice, min(max(g.c[INTERCEPT]+(m.players[PLAYER*p+3]-500)/2, 0), 1000)) { continue }
+		let caught = m.s[KICKER]!=0&&m.s[LAST_TEAM]!=m.players[PLAYER*p+1]
+		_put(m.at, BALL, real.plus(from, real.scaled(way, t)))
+		_take(m, p, tick)
+		_tell(m.events, caught ? _INTERCEPTION : _POSSESSION, m.players[PLAYER*p+1], m.players[PLAYER*p], 0, m.s[KICKER])
+		return
+	}
+}
+
+fn _clock[T: real.Real](g: Rules[T], m: Match[T], tick: long) {
+	let c = g.c
+	let s = m.s
+	let live = s[PHASE]==LIVE
+	if live||c[CLOCK]!=_CLOCK_STOPS { s[ELAPSED] = s[ELAPSED]+1 }
+	if !live&&c[CLOCK]==_CLOCK_ADDS&&s[ADDED]<c[MOST_ADDED] { s[ADDED] = s[ADDED]+1 }
+	let until = _period(c, s)+(c[CLOCK]==_CLOCK_ADDS ? min(s[ADDED], c[MOST_ADDED]) : 0)
+	if s[OVERTIME]!=0&&c[OVERTIME_TICKS]==0||s[ELAPSED]<until { return }
+	_tell(m.events, _PERIOD_ENDS, 0, 0, s[PERIOD], 0)
+	let more = s[OVERTIME]==0&&s[PERIOD]<c[PERIODS]
+	if !more&&(s[SCORE]!=s[SCORE+1]||s[OVERTIME]!=0||c[OVERTIME_TICKS]==0&&c[GOLDEN]==0) {
+		_finish(m)
+		return
+	}
+	if !more { s[OVERTIME] = 1 }
+	s[PERIOD] = s[PERIOD]+1
+	_start_period(g, m, tick)
+}
+
+// One tick; false if something is wrong, and then nothing has changed.
+fn step[T: real.Real](g: Rules[T], m: Match[T], tick: long, dt: T, actions: [long], targets: [T], dice: [long]) -> bool {
+	let s = m.s
+	if !sound_rules(g.c, g.r)||!_field(g)||!sound_match(s, m.at, m.stunned, m.many[0])||!above_to(dt, 1)||len(actions)>ACTION*_MOST_ACTIONS||s[STARTED]!=0&&tick<=s[LAST_TICK] { return false }
+	if !_sound_players(m)||s[OWNER]!=0&&find(m.players, PLAYER, s[OWNER])<0 { return false }
+	for i in 0..len(actions)/ACTION {
+		let a = ACTION*i
+		if find(m.players, PLAYER, actions[a])<0||actions[a+1]>TACKLING||!bounded(flat(targets, 2*i), _FAR)||!part_of_all(actions[a+3])||actions[a+2]<0 { return false }
+	}
+	if s[STARTED]==0 {
+		s[STARTED] = 1
+		_start_period(g, m, tick)
+	}
+	var kept = 0
+	for i in 0..m.many[0] {
+		if m.stunned[STUN*i+1]<=tick||find(m.players, PLAYER, m.stunned[STUN*i])<0 { continue }
+		m.stunned[STUN*kept] = m.stunned[STUN*i]
+		m.stunned[STUN*kept+1] = m.stunned[STUN*i+1]
+		kept += 1
+	}
+	m.many[0] = kept
+	s[LAST_TICK] = tick
+	if s[PHASE]==FINISHED { return true }
+	if s[PHASE]==DEAD&&tick>=s[RESTART_AT] { _restart(g, m, tick, dice) }
+	_act(g, m, actions, targets, tick, dice)
+	if s[PHASE]==LIVE { _move(g, m, tick, dt, dice) }
+	if s[PHASE]!=FINISHED { _clock(g, m, tick) }
+	return true
+}
+
+// The nearest of the team takes it; both teams fight for a face-off.
+fn _restart[T: real.Real](g: Rules[T], m: Match[T], tick: long, dice: [long]) {
+	let s = m.s
+	let spot = flat(m.at, SPOT)
+	var taker = -1
+	if s[RESTART]==FACE_OFF_AT||s[RESTART_TEAM]==0 {
+		let one = _nearest(m, s[TEAM], spot, tick)
+		let two = _nearest(m, s[TEAM+1], spot, tick)
+		taker = one<0 ? two : one
+		if one>=0&&two>=0&&!happens(dice, min(max(g.c[FACE_OFF]+(m.players[PLAYER*one+3]-m.players[PLAYER*two+3])/2, 0), 1000)) { taker = two }
+	} else { taker = _nearest(m, s[RESTART_TEAM], spot, tick) }
+	if taker<0 { return }
+	_put(m.at, BALL, spot)
+	_take(m, taker, tick)
+	s[PHASE] = LIVE
+	_tell(m.events, _TAKEN, m.players[PLAYER*taker+1], m.players[PLAYER*taker], s[RESTART], 0)
+	s[RESTART] = 0
+}
+
+fn _move[T: real.Real](g: Rules[T], m: Match[T], tick: long, dt: T, dice: [long]) {
+	let from = flat(m.at, BALL)
+	if m.s[OWNER]!=0 {
+		let o = find(m.players, PLAYER, m.s[OWNER])
+		let v = flat(m.bodies, BODY*o+2)
+		_put(m.at, BALL, real.plus(flat(m.bodies, BODY*o), real.scaled(_way_of(g, m, v, m.players[PLAYER*o+1]), g.r[DRIBBLE])))
+		_put(m.at, MOVES, v)
+	} else { _free(g, m, tick, dt, dice) }
+	if _lines(g, m, tick, from)||g.boundary!=FACE_OFFS { return }
+	let ball = flat(m.at, BALL)
+	let far = g.field[LENGTH]
+	let wide = g.field[WIDTH]
+	if !(far<real.size(ball.x))&&!(wide<real.size(ball.y)) { return }
+	let near = real.Flat { x: real.within(ball.x, real.opposite(far), far), y: real.within(ball.y, real.opposite(wide), wide) }
+	var best = -1
+	var least = far
+	for i in 0..len(g.spots)/2 {
+		let d = square(real.less(flat(g.spots, 2*i), near))
+		if best<0||d<least {
+			best = i
+			least = d
+		}
+	}
+	_award(g, m, tick, FACE_OFF_AT, 0, best<0 ? _middle(far) : flat(g.spots, 2*best))
+}

@@ -1,0 +1,221 @@
+// Icons and the first screen of a game: "icons" and "splash" of game.json, what they come to, how they are changed, and pictures of them
+// (docs/game-format.md). The host reads the pictures and draws, see apps/editor/core/BrandingOps.cpp.
+use game_data as data
+use ops
+use sound_ops as sound
+
+const _CLOSED = "no game is open: call open_game first"
+
+fn _block(a: ops.Ask, key: str) -> data.Node = data.member(a.around, "manifest."+key)
+
+// What a change says over what there is: objects go into one another, null takes a member out.
+fn _merged(base, change: data.Node) -> data.Node {
+	if base.kind!=data.OBJECT||change.kind!=data.OBJECT { return change }
+	let out = data.new_object()
+	for i in 0..len(base.names) { data.put(out, base.names[i], base.items[i]) }
+	var gone: [str] = []
+	for i in 0..len(change.names) {
+		let x = change.items[i]
+		if x.kind==data.NOTHING { push(gone, change.names[i]) } else { data.put(out, change.names[i], _merged(data.member(base, change.names[i]), x)) }
+	}
+	var rest = out
+	for name in gone { rest = data.without(rest, name) }
+	return rest
+}
+
+// The answer of a look at both blocks.
+fn _resolved(seen, block: data.Node) -> data.Node {
+	let master = data.text_in(seen, "master", "")
+	let screen = data.member(seen, "splash")
+	let on = screen.kind==data.OBJECT
+	let how = block.kind!=data.OBJECT ? "engine" : data.has_name(block, "base") ? "engine+changes" : "custom"
+	let now = data.new_object()
+	data.put(now, "iconMaster", data.text_of(master=="" ? "(built-in default icon)" : master))
+	data.put(now, "splashEnabled", ops.truth(on))
+	data.put(now, "splashMode", data.text_of(on ? how : "none"))
+	if on {
+		data.put(now, "splashLayers", data.member(screen, "layers"))
+		data.put(now, "splashSequenceSeconds", sound.short(data.member(screen, "sequence"), 2))
+		data.put(now, "splashMinimumSeconds", sound.short(data.member(screen, "minimum"), 2))
+		data.put(now, "splashImages", data.member(screen, "images"))
+		data.put(now, "nativeLaunchImage", data.member(screen, "launchImage"))
+		data.put(now, "nativeLaunchBackground", data.member(screen, "launchColour"))
+	}
+	let out = data.new_object()
+	data.put(out, "resolved", now)
+	data.put(out, "warnings", data.member(seen, "warnings"))
+	return out
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let icons = _block(a, "icons")
+	let splash = _block(a, "splash")
+	if let seen = ops.answer(a) {
+		let out = _resolved(seen, splash)
+		data.put(out, "icons", icons)
+		data.put(out, "iconsVersion", data.text_of(data.indented(icons, 2)))
+		let one = _block(a, "icon")
+		if one.kind!=data.NOTHING { data.put(out, "icon", one) }
+		data.put(out, "splash", splash)
+		data.put(out, "splashVersion", data.text_of(data.indented(splash, 2)))
+		data.put(out, "splashDefaults", data.member(seen, "usual"))
+		data.put(out, "portrait", ops.truth(_is_portrait(a)))
+		return ops.result(out)
+	}
+	return _look(icons, splash)
+}
+
+fn _look(icons, splash: data.Node) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "icons", icons)
+	data.put(with, "splash", splash)
+	return ops.hand_over("ask", "branding.look", with)
+}
+
+fn _is_portrait(a: ops.Ask) -> bool = _block(a, "orientation").text=="portrait"
+
+fn _set(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	if !ops.has_param(a, "icons")&&!ops.has_param(a, "splash") { fail("nothing to set: pass 'icons' and/or 'splash'") }
+	for key in ["icons", "splash"] {
+		let version = key=="icons" ? "expectedIconsVersion" : "expectedSplashVersion"
+		if ops.has_param(a, version)&&ops.text_param(a, version, "")!=data.indented(_block(a, key), 2) {
+			fail((key=="icons" ? "Icon" : "Splash")+" settings changed. Reload before saving.")
+		}
+	}
+	let keys = ["icons", "splash"]
+	var values: [data.Node] = []
+	for key in keys {
+		let old = _block(a, key)
+		let new = data.member(a.params, key)
+		if !ops.has_param(a, key) {
+			push(values, old)
+			continue
+		}
+		if key=="icons"&&new.kind!=data.NOTHING&&new.kind!=data.OBJECT { fail("icons: expected an object or null") }
+		push(values, ops.flag_param(a, "merge") ? _merged(old, new) : new)
+	}
+	if let seen = ops.answer(a) {
+		let out = _resolved(seen, values[1])
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "summary", data.text_of("game.json: icons / splash updated"))
+		return ops.save_all(keys, values, "Edit project branding", "иконки и заставка", out)
+	}
+	return _look(values[0], values[1])
+}
+
+// ---- pictures
+
+fn _icons(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let platform = ops.text_param(a, "platform", "")
+	if let drawn = ops.answer(a) {
+		if platform=="" { return ops.with_kept(ops.result(drawn)) }
+		if len(data.member(drawn, "variants").items)==0 { fail("Unknown icon platform: "+platform) }
+		return ops.with_kept_in(ops.result(drawn), "variants", "png")
+	}
+	return ops.hand_over("ask", "branding.icons", data.text_of(platform))
+}
+
+fn _side(a: ops.Ask, key: str, usual: int) -> int = int(min(max(ops.whole_param(a, key, usual), 32), 1920))
+
+fn _splash(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let got = ops.answers(a)
+	if len(got)==0 { return ops.hand_over("ask", "branding.splash", data.nothing()) }
+	let screen = data.member(got[0], "splash")
+	if screen.kind!=data.OBJECT { fail("Splash screen is turned off") }
+	let minimum = f32(sound.number(data.member(screen, "minimum")))
+	var times: [f32] = []
+	for t in data.member(a.params, "times").items { push(times, f32(sound.number(t))) }
+	if len(times)==0 {
+		let whole = max(2.0, max(f32(sound.number(data.member(screen, "sequence"))), minimum))
+		for i in 0..5 { push(times, whole*f32(i)/4.0*0.98) }
+	}
+	let shown = times[..min(len(times), 12)]
+	let apart = ops.flag_param(a, "frames")
+	if len(got)==1 {
+		let upright = _is_portrait(a)
+		let w = _side(a, "width", upright ? 180 : 320)
+		let h = _side(a, "height", upright ? 320 : 180)
+		let moments = data.new_list()
+		for t in shown { push(moments.items, sound.digits(str(f64(t)))) }
+		let with = data.new_object()
+		data.put(with, "apart", ops.truth(apart))
+		data.put(with, "width", data.number_of(apart ? min(w, 480) : w))
+		data.put(with, "height", data.number_of(apart ? min(h, 480) : h))
+		data.put(with, "times", moments)
+		return ops.hand_over("ask", "branding.frames", with)
+	}
+	let warnings = data.new_list()
+	for x in got { for w in data.member(x, "warnings").items { push(warnings.items, w) } }
+	let out = data.new_object()
+	if apart {
+		data.put(out, "frames", data.nothing())
+		data.put(out, "warnings", warnings)
+	} else {
+		let moments = data.new_list()
+		for t in shown { push(moments.items, sound.short(sound.digits(str(f64(t))), 2)) }
+		data.put(out, "times", moments)
+		data.put(out, "minimumSeconds", sound.short(data.member(screen, "minimum"), 2))
+		data.put(out, "warnings", warnings)
+	}
+	return ops.with_kept(ops.result(out))
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "branding_get",
+			about: "Game icons and splash screen: game.json 'icons' (master image >= 1024 px + per-platform overrides: ios, macos, "+
+				"android {legacy, round, foreground, background, monochrome}, windows, web, linux; "+
+				"padding/background/cornerRadius for opaque icons) and 'splash' (background, image/frames/sheet, fit, logos with "+
+				"animation keyframes or fadeIn/fadeOut/pulse/rotate/slide/zoom, minSeconds, maxSeconds, loop, skippable, "+
+				"progress bar, native launch screen). Returns both blocks, what they resolve to and warnings. Format: "+
+				"rules_schema, section 'Icons and splash'.",
+			schema: @"{}",
+			needs: "manifest.icons manifest.icon manifest.splash manifest.orientation",
+			run: _get,
+		},
+		ops.Op {
+			name: "branding_set",
+			about: "Set game.json 'icons' and/or 'splash' (validated before saving; images are project-relative paths). Pass null "+
+				"to remove a block; merge=true merges objects into the existing blocks (null values remove keys). Check the "+
+				"result with icons_preview / splash_preview.",
+			schema: @"{""properties"": {""icons"": {""description"": ""icons block (object) or null""}, ""splash"": {""description"": "+
+				@"""Splash settings, false to disable or null for the engine default""},""merge"": {""type"": ""boolean""}, "+
+				@"""expectedSplashVersion"": {""type"":""string""}, ""expectedIconsVersion"": {""type"":""string"","+
+				@"""description"":""Optional iconsVersion from branding_get for conflict detection""}}}",
+			needs: "manifest.icons manifest.splash",
+			run: _set,
+		},
+		ops.Op {
+			name: "icons_preview",
+			about: "Render every icon the build generates (iOS, macOS, Android legacy/round/adaptive with circle and squircle masks,"+
+				" Windows .ico sizes, web favicon/apple-touch/PWA/maskable, Linux hicolor) at real pixel size into one PNG "+
+				"contact sheet. Pass platform to receive that platform's labeled PNG variants instead.",
+			schema: @"{""properties"":{""platform"":{""type"":""string"",""enum"":[""iOS"",""macOS"",""Android"",""Windows"",""Web"","+
+				@"""Linux""]}}}",
+			needs: "",
+			run: _icons,
+		},
+		ops.Op {
+			name: "splash_preview",
+			about: "Render the splash screen at a few moments of its timeline (default: 5 frames over the logo sequence) into a PNG "+
+				"strip, with the progress bar as if loading took the minimum time. width/height of each frame in pixels (default "+
+				"320x180, portrait games 180x320).",
+			schema: @"{""properties"": {""times"": {""type"": ""array"", ""items"": {""type"": ""number""}, ""description"": "+
+				@"""seconds""},""width"": {""type"": ""integer""}, ""height"": {""type"": ""integer""}, ""frames"": {""type"": "+
+				@"""boolean"",""description"":""Return separate timeline PNGs, up to 480 pixels per side""}}}",
+			needs: "manifest.orientation",
+			run: _splash,
+		},
+	]
+}
+
+test "changes of a block" {
+	let old = data.parse("{\"a\":{\"x\":1,\"y\":2},\"b\":3}")?
+	assert data.write(_merged(old, data.parse("{\"a\":{\"x\":null,\"z\":{\"q\":null}},\"c\":4}")?))==@"{""a"":{""y"":2,""z"":{""q"":null}},""b"":3,""c"":4}"
+	assert _merged(old, data.nothing()).kind==data.NOTHING
+}

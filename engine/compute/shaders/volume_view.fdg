@@ -1,0 +1,330 @@
+// The light and the smoke of a volume between the camera and the scene (engine/fx/SpectraGpuVolumeRenderer.h): a gas in a grid
+// (gas.fdg), one effect of shapes (flames.fdg), several in one box, or an effect in a gas.
+use flames
+use flame_rays as rays_of
+
+struct Params {
+	inverse: mat4 // of the projection and the view
+	info: uvec4 // size of the picture, n of the grid, most steps of a ray
+	box: vec4 // low corner, size of a cell
+	camera: vec4 // 1 if the picture is upside down, 1 or 2: depth of clip space, how far to see, how much light gets through anyway
+	smoke: vec4 // w: extinction
+	fire: vec4 // w: emission
+	controls: vec4 // heat from which on it glows, or steps for a hot part of the ray; ambient light, reach of shadows, anisotropy
+	sun: vec4
+	sun_color: vec4 // w: color of the embers in 3 bytes
+	limits: vec4 // steps of a shadow, lights, detail of the smoke, embers
+	detail: vec4 // where the detail of the smoke has moved to; w: size of the smallest feature
+	light0: vec4 // w: radius
+	light1: vec4
+	light2: vec4
+	light3: vec4
+	color0: vec4
+	color1: vec4
+	color2: vec4
+	color3: vec4
+}
+
+fn pick(a, b, c, d: vec4, i: int) -> vec4 {
+	if i==0 { return a }
+	if i==1 { return b }
+	if i==2 { return c }
+	return d
+}
+
+const GAS = 0
+const EFFECT = 1
+const EFFECTS = 2
+const BOTH = 3
+
+// The velocity and the fields of a cell are two rows of `cells`; cells in a wall are empty.
+fn cell_row(p: ivec3, n: int) -> int { return 2*((p.z*n+p.y)*n+p.x) }
+
+fn row_between(cells: [vec4], p: vec3, box: vec4, n, row: int) -> vec3 {
+	var q = (p-box.xyz)/box.w
+	if q.x<0.0||q.y<0.0||q.z<0.0||q.x>=float(n)||q.y>=float(n)||q.z>=float(n) { return vec3(0.0) }
+	q = clamp(q-vec3(0.5), vec3(0.0), vec3(float(n-1)))
+	let b = min(ivec3(q), ivec3(n-2))
+	let f = q-vec3(b)
+	let at = cell_row(b, n)+row
+	let y = 2*n
+	let z = 2*n*n
+	let low = mix(mix(cells[at].xyz, cells[at+2].xyz, f.x), mix(cells[at+y].xyz, cells[at+y+2].xyz, f.x), f.y)
+	let high = mix(mix(cells[at+z].xyz, cells[at+z+2].xyz, f.x), mix(cells[at+z+y].xyz, cells[at+z+y+2].xyz, f.x), f.y)
+	return mix(low, high, f.z)
+}
+
+// An effect in a gas: rows 2 to 6 of its parts are the box of the gas; n, how much smoke, fire and shapes there is; how much the shapes
+// glow, whether they need heat, from which heat on and how softly; the color of the fire; how far the gas moves the shapes.
+fn both(cells, parts, masks: [vec4], p: vec3) -> flames.Medium {
+	let weights = parts[3]
+	let heat_of = parts[4]
+	let fire = parts[5]
+	let flow = parts[6]
+	let n = int(weights.x)
+	let gas = row_between(cells, p, parts[2], n, 1)
+	let gate = mix(1.0, smoothstep(0.0, max(0.001, heat_of.w), max(0.0, gas.y-heat_of.z)), heat_of.y)
+	var shapes = flames.nothing()
+	if parts[0].x>0.0&&gate>0.0&&(weights.w>0.0||heat_of.x>0.0) {
+		var away = vec3(0.0)
+		if flow.x>0.0&&flow.y>0.0 {
+			away = row_between(cells, p, parts[2], n, 0)*flow.x
+			away = away*min(1.0, flow.y/max(1e-6, length(away)))
+		}
+		shapes = flames.effect(parts, masks, p-away, p, 0, 0, true)
+	}
+	var heat = max(0.0, gas.y-heat_of.z)*fire.w
+	if heat>0.0&&weights.z>0.0 { heat = heat*flames.flicker(p) } else { heat = 0.0 }
+	let smoke = gas.x*weights.y
+	return flames.Medium {
+		optical: vec4(smoke+shapes.optical.x*weights.w*gate, fire.xyz*(heat*weights.z)+shapes.optical.yzw*(heat_of.x*gate)),
+		scatter: smoke+shapes.scatter*weights.w*gate,
+	}
+}
+
+// Of a gas alone optical is {smoke, heat}.
+fn medium_at(kind: int, cells, parts, masks: [vec4], params: Params, p: vec3, wanted: u32) -> flames.Medium {
+	if kind==EFFECT { return flames.effect(parts, masks, p, p, 0, 0, false) }
+	if kind==EFFECTS { return flames.effects(parts, masks, p, wanted) }
+	if kind==BOTH { return both(cells, parts, masks, p) }
+	let gas = row_between(cells, p, params.box, int(params.info.z), 1)
+	return flames.Medium { optical: vec4(gas.xy, 0.0, 0.0), scatter: gas.x }
+}
+
+fn top_of(kind: int, parts: [vec4], params: Params) -> vec3 {
+	if kind==GAS { return params.box.xyz+vec3(params.box.w*float(params.info.z)) }
+	return params.box.xyz+parts[1].yzw
+}
+
+fn phase(cosine, g: float) -> float {
+	let v = max(0.001, 1.0+g*g-2.0*g*cosine)
+	return (1.0-g*g)/(12.5663706*v*sqrt(v))
+}
+
+fn shadow(kind: int, cells, parts, masks: [vec4], params: Params, p, way: vec3, reach: float) -> float {
+	let steps = int(params.limits.x)
+	if steps==0||reach<=0.0 { return 1.0 }
+	let ray = rays_of.through(p, way, params.box.xyz, top_of(kind, parts, params), reach)
+	if ray.y<=ray.x { return 1.0 }
+	let ds = (ray.y-ray.x)/float(steps)
+	var thick = 0.0
+	for i in 0..steps {
+		let q = p+way*(ray.x+(float(i)+0.5)*ds)
+		let density = medium_at(kind, cells, parts, masks, params, q, 255).optical.x
+		if density>0.0 { thick += density*flames.billows(q-params.detail.xyz, params.limits.z)*params.smoke.w*ds }
+		if thick>12.0 { break }
+	}
+	return exp(-thick)
+}
+
+// The shadow on what is behind the volume, with as many steps as the picture needs: few of them would print slices of the smoke on
+// the ground. Four places around the ray stand for a light that has a size.
+fn shadow_on(kind: int, cells, parts, masks: [vec4], params: Params, p: vec3) -> float {
+	let way = params.sun.xyz
+	let ray = rays_of.through(p, way, params.box.xyz, top_of(kind, parts, params), params.controls.z)
+	if ray.y<=ray.x { return 1.0 }
+	let long = ray.y-ray.x
+	let count = int(clamp(ceil(long/params.box.w), 1.0, params.limits.x*16.0))
+	let ds = long/float(count)
+	var axis = vec3(1.0, 0.0, 0.0)
+	if abs(way.y)<0.9 { axis = vec3(0.0, 1.0, 0.0) }
+	let side = normalize(cross(way, axis))
+	let up = cross(side, way)
+	var thick = 0.0
+	for i in 0..count {
+		let t = ray.x+(float(i)+0.5)*ds
+		let radius = params.box.w*0.35+t*0.045
+		let q = p+way*t
+		var sum = 0.0
+		for k in 0..4 {
+			var off = side
+			if k>=2 { off = up }
+			sum += medium_at(kind, cells, parts, masks, params, q+off*(radius*float(1-2*(k%2))), 255).optical.x
+		}
+		let density = 0.25*sum
+		if density>0.0 { thick += density*params.smoke.w*ds*flames.billows(q-params.detail.xyz, params.limits.z*0.25) }
+		if thick>10.0 { break }
+	}
+	return exp(-thick)
+}
+
+// The color of a pixel with the volume before it.
+fn seen(kind: int, cells, parts, masks: [vec4], params: Params, id: uvec2, behind: vec4, depth: float) -> vec4 {
+	if !(depth>=0.0&&depth<=1.0) { return behind }
+	var place = (vec2(id)+vec2(0.5))/vec2(params.info.xy)
+	if params.camera.x>0.5 { place.y = 1.0-place.y }
+	let clip = place*2.0-1.0
+	let near = params.inverse*vec4(clip, 1.0-params.camera.y, 1.0)
+	let far = params.inverse*vec4(clip, min(depth, 0.99999)*params.camera.y+1.0-params.camera.y, 1.0)
+	if abs(near.w)<1e-8||abs(far.w)<1e-8 { return behind }
+	let eye = near.xyz/near.w
+	let end = far.xyz/far.w
+	var reach = length(end-eye)
+	if !(reach>1e-6) { return behind }
+	let way = (end-eye)/reach
+	let on_scene = depth<0.99999
+	if on_scene { reach = min(reach, params.camera.z) } else { reach = params.camera.z }
+	var back = behind
+	if on_scene&&params.sun.w>0.0&&params.limits.x>0.0 {
+		let direct = params.sun.w/(1.0+params.controls.y+params.sun.w)
+		back = vec4(behind.xyz*(1.0-direct*(1.0-shadow_on(kind, cells, parts, masks, params, end))), behind.w)
+	}
+	var wanted = u32(255)
+	if kind==EFFECTS {
+		// Of 16*16 tiles of the picture: which effects may be there. The shadows above need all of them.
+		let first = u32(parts[0].w)
+		if first!=0 {
+			let tile = uvec2(clamp(floor(place*16.0), vec2(0.0), vec2(15.0)))
+			let n = tile.x+16*tile.y
+			wanted = u32(parts[first+n/4][n%4])
+		}
+		if wanted==0 { return back }
+	}
+	let ray = rays_of.through(eye, way, params.box.xyz, top_of(kind, parts, params), reach)
+	if ray.y<=ray.x { return back }
+	var step_ = params.box.w*0.5
+	if kind!=GAS { step_ = max(0.000001, params.detail.w*0.5) }
+	let steps = u32(clamp(ceil((ray.y-ray.x)/step_), 1.0, float(params.info.w)))
+	let ds = (ray.y-ray.x)/float(steps)
+	let jitter = (flames.hash(vec3(float(id.x), float(id.y), 0.0))-0.5)*0.7
+	var through_ = 1.0
+	var light = vec3(0.0)
+
+	// Shapes may give their steps to the parts of the ray where something is, more to those that glow.
+	let hot = u32(clamp(params.controls.x, 1.0, 8.0))
+	var adaptive = kind!=GAS&&params.controls.x>=1.0
+	var rays = uvec2(0)
+	var runs = u32(0)
+	var total = u32(0)
+	if adaptive {
+		rays = rays_of.occupied(kind==EFFECTS, kind==BOTH, parts, eye, way, ray)
+		if rays.x==0 { return back }
+		var last = u32(0)
+		for k in 0..16 {
+			let w = rays_of.share(rays, u32(k), hot)
+			total += w
+			if w>0&&w!=last { runs += 1 }
+			last = w
+		}
+		adaptive = runs>0&&runs<=steps
+	}
+	var before = u32(0) // shares of the runs so far
+	var spent = u32(0)
+	var bin = u32(0)
+	var left = u32(0)
+	var run_steps = u32(0)
+	var run_from = ray.x
+	var run_ds = ds
+	for i in 0..int(steps) {
+		if through_<=0.0001 { break }
+		var t = ray.x+(float(i)+0.5+jitter)*ds
+		var dt = ds
+		if adaptive {
+			if left==0 {
+				while bin<16 {
+					if rays_of.share(rays, bin, hot)!=0 { break }
+					bin += 1
+				}
+				if bin>=16 { break }
+				let from = bin
+				let w = rays_of.share(rays, bin, hot)
+				bin += 1
+				while bin<16 {
+					if rays_of.share(rays, bin, hot)!=w { break }
+					bin += 1
+				}
+				before += (bin-from)*w
+				let so_far = (steps-runs)*before/total
+				run_steps = 1+so_far-spent
+				spent = so_far
+				left = run_steps
+				let sixteenth = (ray.y-ray.x)/16.0
+				run_from = ray.x+sixteenth*float(from)
+				var run_to = ray.y
+				if bin!=16 { run_to = ray.x+sixteenth*float(bin) }
+				run_ds = (run_to-run_from)/float(run_steps)
+			}
+			t = run_from+(float(run_steps-left)+0.5+jitter)*run_ds
+			dt = run_ds
+			left -= 1
+		}
+		let p = eye+way*t
+		let medium = medium_at(kind, cells, parts, masks, params, p, wanted)
+		let density = medium.optical.x
+		let sigma = max(0.0, density)*params.smoke.w*flames.billows(p-params.detail.xyz, params.limits.z)
+		var glow = medium.optical.yzw
+		if kind==GAS {
+			let heat = max(0.0, medium.optical.y-params.controls.x)*params.fire.w*flames.flicker(p)
+			if sigma<=0.0&&heat<=0.0 { continue }
+			glow = params.fire.xyz*heat
+		} else if sigma<=0.0&&max(max(glow.x, glow.y), glow.z)<=0.0 {
+			continue
+		}
+		let kept = exp(-sigma*dt)
+		let taken = 1.0-kept
+		var bright = 0.0
+		if density>0.0 { bright = clamp(medium.scatter/density, 0.0, 1.0) }
+		var integral = dt
+		if sigma>1e-5 { integral = taken/sigma }
+		var incident = vec3(params.controls.y)
+		if sigma>0.0 {
+			// The sun, then the lights.
+			for l in 0..int(params.limits.y)+1 {
+				var to = params.sun.xyz
+				var far_ = params.controls.z
+				var color = params.sun_color.xyz
+				var strength = params.sun.w
+				if l==0 {
+					if params.sun.w<=0.0 { continue }
+				} else {
+					let lamp = pick(params.light0, params.light1, params.light2, params.light3, l-1)
+					let away = lamp.xyz-p
+					far_ = length(away)
+					if far_<=1e-5||far_>=lamp.w { continue }
+					to = away/far_
+					var fades = 1.0-far_/lamp.w
+					fades = fades*fades/(1.0+far_*far_)
+					let shine = pick(params.color0, params.color1, params.color2, params.color3, l-1)
+					color = shine.xyz
+					strength = shine.w*fades
+				}
+				let clear = clamp(shadow(kind, cells, parts, masks, params, p, to, far_), 0.0, 1.0)
+				incident += color*(strength*phase(dot(way, to), params.controls.w)*mix(clear, sqrt(sqrt(clear)), params.camera.w))
+			}
+		}
+		let bytes = u32(params.sun_color.w+0.5)
+		let tint = vec3(float(bytes&255), float((bytes>>8)&255), float((bytes>>16)&255))*(1.0/255.0)
+		let ember = max(0.0, flames.hash(floor(p*8.0))-0.999)*1000.0*params.limits.w*min(1.0, max(0.0, density))*dt
+		light += through_*(params.smoke.xyz*incident*(taken*bright)+glow*integral+vec3(8.0, 1.4, 0.15)*tint*ember)
+		through_ *= kept
+	}
+	return vec4(clamp(back.xyz*through_+light, vec3(0.0), vec3(65504.0)), back.w)
+}
+
+@compute(64)
+fn gas(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) target_: image2d, scene: texture2d, depth: texture2d, cells: [vec4], params: Params) {
+	if id.x>=params.info.x||id.y>=params.info.y { return }
+	let at = ivec2(id.xy)
+	store(target_, at, seen(GAS, cells, cells, cells, params, id.xy, load(scene, at), load(depth, at).x))
+}
+
+@compute(64)
+fn shapes(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) target_: image2d, scene: texture2d, depth: texture2d, parts, masks: [vec4], params: Params) {
+	if id.x>=params.info.x||id.y>=params.info.y { return }
+	let at = ivec2(id.xy)
+	store(target_, at, seen(EFFECT, parts, parts, masks, params, id.xy, load(scene, at), load(depth, at).x))
+}
+
+@compute(64)
+fn many_shapes(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) target_: image2d, scene: texture2d, depth: texture2d, parts, masks: [vec4], params: Params) {
+	if id.x>=params.info.x||id.y>=params.info.y { return }
+	let at = ivec2(id.xy)
+	store(target_, at, seen(EFFECTS, parts, parts, masks, params, id.xy, load(scene, at), load(depth, at).x))
+}
+
+@compute(64)
+fn shapes_in_gas(@builtin(global_invocation_id) id: uvec3, @format(rgba16float) target_: image2d, scene: texture2d, depth: texture2d, cells, parts, masks: [vec4], params: Params) {
+	if id.x>=params.info.x||id.y>=params.info.y { return }
+	let at = ivec2(id.xy)
+	store(target_, at, seen(BOTH, cells, parts, masks, params, id.xy, load(scene, at), load(depth, at).x))
+}

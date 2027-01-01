@@ -1,0 +1,618 @@
+// Whole worlds made from a seed: the ground of all bodies, where the players start, roads between them, and what stands on
+// planets and moons. Players share one planet, equal by turns about its poles, or each has the same planet alone. 16 bits after the point unless a
+// name says otherwise.
+//
+// GPU-TWIN: exempt. Made once when a match starts; each thing takes the place that those before it left.
+use collections
+use cube_sphere
+use map_fill
+use map_noise
+use map_shape
+use planet_land
+use real
+use soft_ground
+use space
+
+// Kinds of bodies.
+const STAR = 0
+const PLANET = 1
+const MOON = 2
+
+const _ANY = 2147483647
+const _FAR: long = 9223372036854775807
+
+value struct WorldPlan {
+	seed: u64
+	near: long // so far from a start is near, cells
+	riches, moon_riches: long // how many times more
+	players: int
+	main: int // the body where players start
+	turns: int // the main planet has so many equal parts
+	base, core: int // radius of a base, and of the part of it that is only for a player's own things
+	shared: bool
+	joined: bool // bases have to hang together
+}
+
+value struct WorldBody {
+	kind, side: int
+	build, walk: int // how much the ground of a building and of a cell may rise, 4096 is one step of the world
+}
+
+// Things for all.
+value struct WorldSort {
+	kind, owner: int // of FillType; 0 for nobody, -1 against all
+	near, far, moon, pole: int // for each player, in all, on each moon, on the poles
+	places, placed: int // first and number of given places near a start
+}
+
+// What came of it, in order.
+const START = 0 // of a player: the place
+const PUT = 1 // a thing: the place, owner, sort or item as in FillEvent
+const NO_ROOM = 2 // for an item of the start
+const FEW = 3 // near bases: how many there are, how many there should be
+const REPAIRS = 4 // how many roads were made
+const RICHES = 5 // near a player: how many things
+
+value struct WorldEvent {
+	x, y: long // on the face
+	what, kind, owner, from: int
+	body, face: int
+	more: int
+}
+
+struct _Body[T] {
+	b: WorldBody
+	p: planet_land.Planet[T]
+	taken: [u8]
+}
+
+struct _Start[T] {
+	body: int
+	at: space.Three[T]
+}
+
+struct _World[T] {
+	w: WorldPlan
+	all: [_Body[T]]
+	types: [map_fill.FillType]
+	starts: [_Start[T]]
+	random: u64
+	exact: bool // parts of the main planet are equal to the last cell
+	undo: [int] // cell and what was taken before, of what is being put
+	out: [WorldEvent]
+}
+
+fn _below[T](g: _World[T], n: int) -> int {
+	g.random = map_shape.next(g.random)
+	return map_shape.below(g.random, n)
+}
+
+// For each body one of `reliefs` and `airs`. Heights, cells and biomes of all bodies go one after another into the last three lists.
+fn make[T: real.Real](
+	w: WorldPlan, like: T, bodies: [WorldBody], reliefs: [planet_land.PlanetRelief], airs: [planet_land.PlanetAir], types: [map_fill.FillType],
+	items: [map_fill.FillItem], sorts: [WorldSort], places: [map_fill.FillPlace], rich, heights: [int], cells, biomes: [u8]
+) -> [WorldEvent] {
+	let all: [_Body[T]] = []
+	for i in 0..len(bodies) {
+		let b = bodies[i]
+		let p = planet_land.planet(b.kind==STAR ? 1 : b.side, like)
+		let taken: [u8] = array(len(p.cells), map_fill.FREE)
+		push(all, _Body { b, p, taken })
+	}
+	let g = _World { w, all, types, starts: [], random: w.seed^0x77306c64, exact: w.shared&&(w.turns==2||w.turns==4), undo: [], out: [] }
+	_grounds(g, reliefs)
+	_starts(g)
+	for i in 0..len(all) { if bodies[i].kind!=STAR { planet_land.classify(all[i].p, airs[i]) } }
+	if w.shared&&w.players>1&&w.joined { _join(g, airs[w.main]) }
+	for s in g.starts {
+		let spot = cube_sphere.spot_at(all[s.body].p.ball, s.at)
+		push(g.out, WorldEvent { x: real.steps(spot.x), y: real.steps(spot.y), what: START, kind: 0, owner: 0, from: 0, body: s.body, face: spot.face, more: 0 })
+	}
+	_reserve(g)
+	for i in 0..len(items) { _item(g, items[i], i) }
+	for i in 0..len(sorts) { _near(g, sorts[i], i, places) }
+	for i in 0..len(sorts) { _far(g, sorts[i], i) }
+	for k in 0..len(all) { if bodies[k].kind==MOON { for i in 0..len(sorts) { _on_moon(g, k, sorts[i], i) } } }
+	_count(g, rich)
+	var a = 0
+	var b = 0
+	for i in 0..len(all) {
+		if bodies[i].kind==STAR { continue }
+		let p = all[i].p
+		for k in 0..len(p.heights) { heights[a+k] = p.heights[k] }
+		for k in 0..len(p.cells) {
+			cells[b+k] = p.cells[k]
+			biomes[b+k] = p.biomes[k]
+		}
+		a += len(p.heights)
+		b += len(p.cells)
+	}
+	return g.out
+}
+
+// --- The ground --------------------------------------------------------------------------------------------------------------------------------
+
+fn _grounds[T: real.Real](g: _World[T], reliefs: [planet_land.PlanetRelief]) {
+	for i in 0..len(g.all) {
+		if g.all[i].b.kind==STAR { continue }
+		let main = i==g.w.main&&g.w.shared
+		planet_land.raise(g.all[i].p, reliefs[i], main ? g.w.turns : 1)
+		if main { _equal_parts(g, g.all[i].p) }
+	}
+}
+
+// The corner that is like one, k parts further on.
+fn _corner_like[T: real.Real](p: planet_land.Planet[T], corner, k, parts: int) -> cube_sphere.CubeCell {
+	let s = cube_sphere.spot_at(p.ball, cube_sphere.turned(p.corners[corner], k, parts))
+	let n = long(p.ball.side)
+	return cube_sphere.CubeCell { face: s.face, x: int(min(max(real.steps(s.x)+32768>>16, 0), n)), y: int(min(max(real.steps(s.y)+32768>>16, 0), n)) }
+}
+
+fn _equal_parts[T: real.Real](g: _World[T], p: planet_land.Planet[T]) {
+	if !g.exact { return }
+	let row = p.ball.side+1
+	let from = copy(p.heights)
+	for c in 0..len(from) {
+		var first = cube_sphere.same_corners(p.ball, c/(row*row), c%row, c/row%row)[0]
+		for k in 1..g.w.turns {
+			let q = _corner_like(p, c, k, g.w.turns)
+			first = min(first, cube_sphere.same_corners(p.ball, q.face, q.x, q.y)[0])
+		}
+		p.heights[c] = from[first]
+	}
+	planet_land.even_seams(p)
+}
+
+// How much the ground of a cell rises.
+fn _rise(heights: [int], i, row: int) -> int {
+	let a = min(min(heights[i], heights[i+1]), min(heights[i+row], heights[i+row+1]))
+	return max(max(heights[i], heights[i+1]), max(heights[i+row], heights[i+row+1]))-a
+}
+
+fn _walkable[T](b: _Body[T], c: int) -> bool {
+	let letter = b.p.cells[c]
+	if letter!=map_shape.OPEN&&letter!=map_shape.FORD { return false }
+	if b.b.walk==_ANY { return true }
+	let at = cube_sphere.cell_of(b.p.ball, c)
+	return _rise(b.p.heights, cube_sphere.corner_id(b.p.ball, at.face, at.x, at.y), b.p.ball.side+1)<=b.b.walk
+}
+
+// --- Starts ------------------------------------------------------------------------------------------------------------------------------------
+
+// The part of a turn about the poles in which a direction is.
+fn _part_of[T: real.Real](d: space.Three[T], parts: int) -> long {
+	if parts<=1 { return 0 }
+	return min(max(_east(d)*parts/65536, 0), parts-1)
+}
+fn _east[T: real.Real](d: space.Three[T]) -> long {
+	let a = real.steps(real.bearing(d.z, d.x))
+	return a<0 ? a+65536 : a
+}
+
+// The best place for a base: near the equator, on even land, away from the edges of a face and in the middle of its part.
+fn _choose[T: real.Real](g: _World[T], p: planet_land.Planet[T]) -> space.Three[T] {
+	let heights = map(range(0, len(p.cells)), c => planet_land.height_of(p, c))
+	let base = g.w.base
+	let n = p.ball.side
+	let clear = min(base, n/2-1)
+	var best = -_FAR
+	var at = 0
+	for c in 0..len(p.cells) {
+		let d = p.middles[c]
+		if g.w.turns>1&&_part_of(d, g.w.turns)!=0 { continue }
+		let north = planet_land.latitude(d)
+		if north>22937 { continue }
+		var score = -north*2-_below(g, 32768)
+		var low = _ANY
+		var high = -_ANY
+		var dry = 0
+		let own = cube_sphere.cell_of(p.ball, c)
+		let whole = own.x>=base&&own.y>=base&&own.x+base<n&&own.y+base<n
+		var dy = -base
+		while dy<=base {
+			var dx = -base
+			while dx<=base {
+				let o = whole ? c+dy*n+dx : cube_sphere.beside(p.ball, c, dx, dy)
+				dx += 2
+				if o<0 { continue }
+				let h = heights[o]
+				low = min(low, h)
+				high = max(high, h)
+				if h>=0 { dry += 1 }
+			}
+			dy += 2
+		}
+		if high>=low { score -= long(high-low)*16 }
+		let edge = min(min(own.x, n-1-own.x), min(own.y, n-1-own.y))
+		if edge<clear { score -= long(clear-edge)*32768 }
+		if p.sea { score += long(dry)*16384 }
+		if g.w.turns>1 { score -= abs(_east(d)-65536/(2*g.w.turns))*2 }
+		if score<=best { continue }
+		best = score
+		at = c
+	}
+	return p.middles[at]
+}
+
+fn _starts[T: real.Real](g: _World[T]) {
+	let w = g.w
+	let main = g.all[w.main].p
+	let first = _choose(g, main)
+	if !w.shared {
+		for i in 0..len(g.all) { if g.all[i].b.kind==PLANET&&len(g.starts)<w.players { push(g.starts, _Start { body: i, at: first }) } }
+	} else if w.turns>1 {
+		for k in 0..w.players { push(g.starts, _Start { body: w.main, at: cube_sphere.turned(first, k, w.turns) }) }
+	} else {
+		push(g.starts, _Start { body: w.main, at: first })
+		let good = filter(range(0, (len(main.cells)+2)/3), i => !main.sea||planet_land.height_of(main, i*3)>=0)
+		if len(good)==0 { for _ in 1..w.players { push(g.starts, g.starts[0]) } } else {
+			for c in planet_land.spread(main, map(good, i => i*3), first, w.players-1) { push(g.starts, _Start { body: w.main, at: main.middles[c] }) }
+		}
+	}
+	for s in g.starts { let p = g.all[s.body].p; planet_land.flatten(p, s.at, long(w.base)*65536/(4*main.ball.side), p.sea ? 4096 : -1073741824) }
+	for i in 0..len(g.all) {
+		if g.all[i].b.kind==STAR { continue }
+		planet_land.even_seams(g.all[i].p)
+		if i==w.main&&w.shared { _equal_parts(g, g.all[i].p) }
+	}
+}
+
+// --- Roads between starts ----------------------------------------------------------------------------------------------------------------------
+
+fn _next_to[T](p: planet_land.Planet[T], c, way: int) -> int = cube_sphere.beside(p.ball, c, way==0 ? 1 : (way==1 ? -1 : 0), way==2 ? 1 : (way==3 ? -1 : 0))
+
+fn _join[T: real.Real](g: _World[T], air: planet_land.PlanetAir) {
+	let b = g.all[g.w.main]
+	let p = b.p
+	let at = map(g.starts, s => cube_sphere.cell_at(p.ball, s.at))
+	var made = 0
+	for _ in 0..8 {
+		let open = map(range(0, len(p.cells)), c => _walkable(b, c))
+		let seen = _reached(p, open, at[0])
+		let lost = filter(at, c => !seen[c])
+		if len(lost)==0 { break }
+		made += 1
+		let way = _cheapest(p, open, at[0], lost[0])
+		_road(g, b, way)
+		planet_land.classify(p, air)
+		for c in way {
+			for k in 0..g.w.turns {
+				let i = k==0 ? c : cube_sphere.cell_at(p.ball, cube_sphere.turned(p.middles[c], k, g.w.turns))
+				if p.cells[i]==map_shape.WALL||p.cells[i]==map_shape.WATER { p.cells[i] = map_shape.OPEN }
+			}
+		}
+		for c in way { b.taken[c] = map_fill.PASSAGE }
+	}
+	push(g.out, WorldEvent { x: 0, y: 0, what: REPAIRS, kind: 0, owner: 0, from: made, body: 0, face: 0, more: 0 })
+}
+
+fn _reached[T](p: planet_land.Planet[T], open: [bool], from: int) -> [bool] {
+	let seen = array(len(open), false)
+	let next = [from]
+	seen[from] = true
+	while len(next)>0 {
+		let c = pop(next)
+		for way in 0..4 {
+			let to = _next_to(p, c, way)
+			if to<0||seen[to]||!open[to] { continue }
+			seen[to] = true
+			push(next, to)
+		}
+	}
+	return seen
+}
+
+fn _cheapest[T](p: planet_land.Planet[T], open: [bool], from, to: int) -> [int] {
+	let cost: [long] = array(len(open), _FAR)
+	let by = array(len(open), -1)
+	let next: collections.Heap[long] = collections.heap()
+	cost[from] = 0
+	collections.heap_push(next, long(from))
+	while collections.heap_len(next)>0 {
+		let e = collections.heap_pop(next) ?? 0
+		let i = int(e&0x7fffffff)
+		if e>>31!=cost[i] { continue }
+		if i==to { break }
+		for way in 0..4 {
+			let j = _next_to(p, i, way)
+			if j<0 { continue }
+			let c = cost[i]+(open[j] ? 10 : (p.cells[j]==map_shape.WATER ? 50 : 70))
+			if c>=cost[j] { continue }
+			cost[j] = c
+			by[j] = i
+			collections.heap_push(next, c<<31|long(j))
+		}
+	}
+	let way: [int] = []
+	var i = to
+	while i>=0 {
+		push(way, i)
+		i = by[i]
+	}
+	reverse(way)
+	return way
+}
+
+// Heights along a way, evened, with climbs that a body can walk, for the way and as much on each side, in all equal parts.
+fn _road[T: real.Real](g: _World[T], b: _Body[T], way: [int]) {
+	let p = b.p
+	let low = map(way, c => long(max(planet_land.height_of(p, c), p.sea ? 1024 : -536870912)))
+	let h = map(range(0, len(way)), k => _mean(low, max(k-3, 0), min(k+4, len(low))))
+	let climb = b.b.walk==_ANY ? 536870911 : max(1, b.b.walk/3)
+	for k in 1..len(h) { h[k] = min(max(h[k], h[k-1]-climb), h[k-1]+climb) }
+	for j in 1..len(h) {
+		let k = len(h)-1-j
+		h[k] = min(max(h[k], h[k+1]-climb), h[k+1]+climb)
+	}
+	let n = p.ball.side
+	for k in 0..len(way) {
+		let c = cube_sphere.cell_of(p.ball, way[k])
+		for part in 0..g.w.turns {
+			for dj in -1..3 {
+				for di in -1..3 {
+					var q = cube_sphere.CubeCell { face: c.face, x: min(max(c.x+di, 0), n), y: min(max(c.y+dj, 0), n) }
+					if part>0 { q = _corner_like(p, cube_sphere.corner_id(p.ball, q.face, q.x, q.y), part, g.w.turns) }
+					for i in cube_sphere.same_corners(p.ball, q.face, q.x, q.y) { p.heights[i] = h[k] }
+				}
+			}
+		}
+	}
+}
+
+fn _mean(a: [long], from, to: int) -> int {
+	var sum: long = 0
+	for i in from..to { sum += a[i] }
+	return int(sum/(to-from))
+}
+
+// --- Room for things ---------------------------------------------------------------------------------------------------------------------------
+
+// In cells along the ground.
+fn _cells_between[T: real.Real](p: planet_land.Planet[T], a, b: space.Three[T]) -> long = real.steps(cube_sphere.arc(a, b))*4*p.ball.side
+
+fn _reserve[T: real.Real](g: _World[T]) {
+	for s in g.starts {
+		let b = g.all[s.body]
+		for c in 0..len(b.taken) {
+			if b.taken[c]!=map_fill.PASSAGE&&_cells_between(b.p, b.p.middles[c], s.at)<=long(g.w.core)<<16 { b.taken[c] = map_fill.HOME }
+		}
+	}
+}
+
+value struct _Spot {
+	found: bool
+	face, cx, cy: int
+	x, y: long
+}
+fn _nowhere() -> _Spot = _Spot { found: false, face: 0, cx: 0, cy: 0, x: 0, y: 0 }
+
+fn _fits[T](b: _Body[T], t: map_fill.FillType, face, cx, cy: int, home, apart: bool) -> bool {
+	let p = b.p
+	let n = p.ball.side
+	let wide = t.building ? t.wide : 1
+	let high = t.building ? t.high : 1
+	if cx<0||cy<0||cx+wide>n||cy+high>n { return false }
+	for y in cy..cy+high {
+		for x in cx..cx+wide {
+			let c = cube_sphere.id(p.ball, face, x, y)
+			let taken = b.taken[c]
+			if taken==map_fill.TAKEN||taken==map_fill.HOME&&!home||taken==map_fill.PASSAGE&&t.building||p.cells[c]!=map_shape.OPEN { return false }
+			if !t.building&&!_walkable(b, c) { return false }
+		}
+	}
+	if !t.building { return true }
+	var low = _ANY
+	var top = -_ANY
+	for y in cy..cy+high+1 {
+		for x in cx..cx+wide+1 {
+			let h = p.heights[cube_sphere.corner_id(p.ball, face, x, y)]
+			low = min(low, h)
+			top = max(top, h)
+		}
+	}
+	if long(top)-low>b.b.build { return false }
+	if !apart { return true }
+	for y in max(cy-1, 0)..min(cy+high+1, n) {
+		for x in max(cx-1, 0)..min(cx+wide+1, n) { if b.taken[cube_sphere.id(p.ball, face, x, y)]==map_fill.TAKEN { return false } }
+	}
+	return true
+}
+
+// The nearest place with room in some direction, ring by ring on its face.
+fn _find[T: real.Real](g: _World[T], b: _Body[T], kind: int, d: space.Three[T], home, apart: bool, radius: int) -> _Spot {
+	let t = g.types[kind]
+	let s = cube_sphere.spot_at(b.p.ball, d)
+	let x = real.steps(s.x)
+	let y = real.steps(s.y)
+	let bx = t.building ? int(x-(long(t.wide)<<15)+32768>>16) : int(real.floored(s.x))
+	let by = t.building ? int(y-(long(t.high)<<15)+32768>>16) : int(real.floored(s.y))
+	for r in 0..radius+1 {
+		for dy in -r..r+1 {
+			var dx = -r
+			while dx<=r {
+				let cx = bx+dx
+				let cy = by+dy
+				dx += abs(dy)==r||r==0 ? 1 : 2*r
+				if !_fits(b, t, s.face, cx, cy, home, apart) { continue }
+				if t.building { return _Spot { found: true, face: s.face, cx, cy, x: (long(cx)<<16)+(long(t.wide)<<15), y: (long(cy)<<16)+(long(t.high)<<15) } }
+				if r==0 { return _Spot { found: true, face: s.face, cx, cy, x, y } }
+				return _Spot { found: true, face: s.face, cx, cy, x: (long(cx)<<16)+32768, y: (long(cy)<<16)+32768 }
+			}
+		}
+	}
+	return _nowhere()
+}
+
+// --- Putting things ----------------------------------------------------------------------------------------------------------------------------
+
+fn _mark[T](g: _World[T], b: _Body[T], kind: int, s: _Spot) {
+	let t = g.types[kind]
+	if !t.building { return }
+	for y in s.cy..s.cy+t.high {
+		for x in s.cx..s.cx+t.wide {
+			let c = cube_sphere.id(b.p.ball, s.face, x, y)
+			push(g.undo, c)
+			push(g.undo, b.taken[c])
+			b.taken[c] = map_fill.TAKEN
+		}
+	}
+}
+
+fn _put[T](g: _World[T], body, kind, owner, from: int, s: _Spot) {
+	_mark(g, g.all[body], kind, s)
+	push(g.out, WorldEvent { x: s.x, y: s.y, what: PUT, kind, owner, from, body, face: s.face, more: 0 })
+}
+
+// One thing for each of so many equal parts, or nothing at all. `own`: each belongs to its player.
+fn _put_all[T: real.Real](g: _World[T], body, kind: int, d: space.Three[T], own: bool, owner, from: int, home, apart: bool, radius, parts: int) -> bool {
+	let b = g.all[body]
+	let before = len(g.out)
+	g.undo = []
+	for k in 0..parts {
+		let s = _find(g, b, kind, cube_sphere.turned(d, k, g.w.turns), home, apart, k==0 ? radius : (g.exact ? 0 : 2))
+		if !s.found {
+			while len(g.out)>before { pop(g.out) }
+			var i = len(g.undo)-2
+			while i>=0 {
+				b.taken[g.undo[i]] = g.undo[i+1]
+				i -= 2
+			}
+			return false
+		}
+		_put(g, body, kind, own ? k+1 : owner, from, s)
+	}
+	return true
+}
+
+// So many cells along the sides of the face from each start.
+fn _for_all[T: real.Real](g: _World[T], kind: int, x, y: long, own: bool, owner, from: int, home, apart: bool, radius: int) -> bool {
+	let first = g.starts[0]
+	let d = _from_start(g, first, x, y)
+	if g.w.shared&&g.w.turns>1 { return _put_all(g, first.body, kind, d, own, owner, from, home, apart, radius, g.w.players) }
+	var ok = true
+	for k in 0..g.w.players {
+		let start = g.starts[k]
+		let s = _find(g, g.all[start.body], kind, g.w.shared ? _from_start(g, start, x, y) : d, home, apart, radius)
+		if s.found { _put(g, start.body, kind, own ? k+1 : owner, from, s) } else { ok = false }
+	}
+	return ok
+}
+
+fn _from_start[T: real.Real](g: _World[T], s: _Start[T], x, y: long) -> space.Three[T] {
+	let ball = g.all[s.body].p.ball
+	return cube_sphere.stepped(ball, cube_sphere.spot_at(ball, s.at).face, s.at, x, y)
+}
+
+fn _item[T: real.Real](g: _World[T], it: map_fill.FillItem, number: int) {
+	for n in 0..it.count {
+		if !_for_all(g, it.kind, it.x+long(n%4)*52428, it.y+long(n/4)*52428, true, 0, -1-number, true, false, 3) {
+			push(g.out, WorldEvent { x: 0, y: 0, what: NO_ROOM, kind: it.kind, owner: 0, from: 0, body: 0, face: 0, more: 0 })
+		}
+	}
+}
+
+fn _near[T: real.Real](g: _World[T], s: WorldSort, from: int, places: [map_fill.FillPlace]) {
+	let count = int(s.near*g.w.riches+32768>>16)
+	let like = g.starts[0].at.x
+	var got = 0
+	for n in 0..count {
+		var x: long = 0
+		var y: long = 0
+		if n<s.placed {
+			x = places[s.places+n].x
+			y = places[s.places+n].y
+		} else {
+			let turn = real.from_steps(like, _below(g, 65536))
+			let r = long(g.w.base+1+_below(g, 3))<<16
+			x = r*real.steps(real.cosine(turn))>>16
+			y = r*real.steps(real.sine(turn))>>16
+		}
+		var ok = _for_all(g, s.kind, x, y, false, s.owner, from, false, true, 3)
+		for _ in 0..6 { // as far another way
+			if ok { break }
+			let turn = real.from_steps(like, _below(g, 65536))
+			let r = map_noise.far(x, y)
+			ok = _for_all(g, s.kind, r*real.steps(real.cosine(turn))>>16, r*real.steps(real.sine(turn))>>16, false, s.owner, from, false, true, 2)
+		}
+		if ok { got += 1 }
+	}
+	if got<count { push(g.out, WorldEvent { x: 0, y: 0, what: FEW, kind: s.kind, owner: 0, from: got, body: 0, face: 0, more: count }) }
+}
+
+// Far from all starts, by chance, and what is on the poles, which are the same for all.
+fn _far[T: real.Real](g: _World[T], s: WorldSort, from: int) {
+	let w = g.w
+	let count = int(s.far*w.riches+32768>>16)
+	let body = g.starts[0].body
+	let b = g.all[body]
+	let equal = w.shared&&w.turns>1
+	var placed = 0
+	for _ in 0..count*60+40 {
+		if placed>=count { break }
+		let d = b.p.middles[_below(g, len(b.p.cells))]
+		if equal&&_part_of(d, w.turns)!=0 { continue }
+		if any(g.starts, at => at.body==body&&_cells_between(b.p, d, at.at)<w.near+131072) { continue }
+		if w.shared {
+			if _put_all(g, body, s.kind, d, false, s.owner, from, false, true, 1, equal ? w.players : 1) { placed += 1 }
+			continue
+		}
+		let spots = map(g.starts, at => _find(g, g.all[at.body], s.kind, d, false, true, 0))
+		if !all(spots, at => at.found) { continue }
+		for k in 0..len(spots) { _put(g, g.starts[k].body, s.kind, s.owner, from, spots[k]) }
+		placed += 1
+	}
+	let zero = real.whole(b.p.middles[0].x, 0)
+	for q in 0..s.pole {
+		_put_all(g, body, s.kind, space.Three { x: zero, y: real.whole(zero, q%2==1 ? -1 : 1), z: zero }, false, s.owner, from, false, true, 2, 1)
+	}
+}
+
+fn _on_moon[T: real.Real](g: _World[T], body: int, s: WorldSort, from: int) {
+	let b = g.all[body]
+	let count = int(long(max(s.moon, 0))*g.w.moon_riches*g.w.riches/65536+32768>>16)
+	var placed = 0
+	for _ in 0..count*40+20 {
+		if placed>=count { break }
+		let at = _find(g, b, s.kind, b.p.middles[_below(g, len(b.p.cells))], false, true, 1)
+		if !at.found { continue }
+		_put(g, body, s.kind, 0, from, at)
+		placed += 1
+	}
+}
+
+// How many things of worth are near each start; `rich` has 1 for types that count.
+fn _count[T: real.Real](g: _World[T], rich: [int]) {
+	let all_of = array(g.w.players, 0)
+	for e in g.out {
+		if e.what!=PUT||rich[e.kind]==0 { continue }
+		let p = g.all[e.body].p
+		let like = p.middles[0].x
+		let d = cube_sphere.towards(p.ball, e.face, real.from_steps(like, e.x), real.from_steps(like, e.y))
+		for k in 0..len(g.starts) { if g.starts[k].body==e.body&&_cells_between(p, d, g.starts[k].at)<=g.w.near { all_of[k] += 1 } }
+	}
+	for k in 0..len(all_of) { push(g.out, WorldEvent { x: 0, y: 0, what: RICHES, kind: k, owner: 0, from: all_of[k], body: 0, face: 0, more: 0 }) }
+}
+
+test "all players get the same planet" {
+	for players in [1, 2, 3] {
+		let w = WorldPlan { seed: 9, near: 8<<16, riches: 65536, moon_riches: 131072, players, main: 1, turns: players, base: 4, core: 2, shared: true, joined: true }
+		let bodies = [
+			WorldBody { kind: STAR, side: 1, build: _ANY, walk: _ANY }, WorldBody { kind: PLANET, side: 16, build: _ANY, walk: _ANY },
+			WorldBody { kind: MOON, side: 8, build: _ANY, walk: _ANY }
+		]
+		let r = planet_land.PlanetRelief { scale: 1572864, noise: 3, octaves: 3, gain: 32768, ridged: 0, warp: 0, relief: 32768, craters: 0, water: 26214, weave: true }
+		let a = planet_land.PlanetAir { noise: 3, peaks: 63569, ice: 6553, barren: false, smooth: false, weave: true }
+		let types = [map_fill.FillType { building: true, wide: 2, high: 2, yard: false }, map_fill.FillType { building: false, wide: 0, high: 0, yard: false }]
+		let items = [map_fill.FillItem { kind: 0, count: 1, x: 0, y: 0 }, map_fill.FillItem { kind: 1, count: 3, x: 196608, y: 0 }]
+		let sorts = [WorldSort { kind: 0, owner: 0, near: 2, far: 2, moon: 3, pole: 0, places: 0, placed: 0 }]
+		let heights = array(6*(17*17+9*9), 0)
+		let cells: [u8] = array(6*(256+64), 0)
+		let biomes: [u8] = array(len(cells), 0)
+		let made = make(w, real.Fix { raw: 0 }, bodies, [r, r, r], [a, a, a], types, items, sorts, [], [1, 0], heights, cells, biomes)
+		assert len(filter(made, e => e.what==START))==players
+		assert len(filter(made, e => e.what==PUT&&e.owner>0))==4*players
+		assert len(filter(made, e => e.what==PUT&&e.body==2))==6
+		let near = filter(made, e => e.what==RICHES)
+		assert len(near)==players&&all(near, e => players==3||e.from==near[0].from)
+	}
+}

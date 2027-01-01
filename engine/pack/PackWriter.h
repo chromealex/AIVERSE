@@ -12,7 +12,7 @@
 namespace nemi::pack {
 
 struct WriteOptions {
-    int level = 19;          // zstd level (1..22); 19 is a good size/time trade-off for release
+    int level = 9;           // zstd level, 1 (quick) to 9 (small); higher counts as 9
     unsigned threads = 0;    // 0 = hardware concurrency
     bool compress = true;    // false: everything stored (debugging, fastest builds)
     bool external = false;   // set kFlagExternal (also set automatically by addPack of an external pack)
@@ -48,6 +48,8 @@ public:
     // Reads patterns from a `.rpakignore` file (one per line, `#` comments). Missing file is fine.
     void loadFile(const std::string& path);
     bool ignored(const std::string& relPath, bool isDir) const;
+
+    const std::vector<std::string>& patterns() const { return patterns_; }
 
 private:
     std::vector<std::string> patterns_;

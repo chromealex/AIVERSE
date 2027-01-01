@@ -1,0 +1,418 @@
+// Light that goes into a material and comes out somewhere else: leaves, skin, wax, marble, snow (docs/subsurface.md). One set of numbers for
+// all of them; engine/assets/materials/subsurface-presets.json has ready ones.
+use json
+use json_values as js
+use math
+use subsurface_presets
+
+// None: ordinary material. Wrap: light reaches around the edge. Thin: a sheet, a part of the light goes to the far side. Volume: through the
+// object, less with the length of the way, which comes from the shadow map of the sun.
+enum Mode { None, Wrap, Thin, Volume }
+
+struct Block {
+	mode: Mode
+	preset: str // where the numbers come from; the renderer does not read it
+	colour: vec3 // of the light that comes back
+	free: vec3 // how far light goes before it hits something, for each colour, in metres
+	strength: f32
+	backlight: f32 // in parts of `strength`
+	falloff: f32 // of the backlight: an exponent, 0 = from `wrap`
+	wrap: f32
+	thin: f32 // the part of the light that leaves on the far side
+	tint: vec3 // of the light that went through
+	thickness: f32 // the longest way through, in metres; 0 = none is measured
+	picture: int // whose numbers multiply `thickness`, or -1
+	channel: int // of that picture
+	forward: f32 // -0.95 to 0.95; above 0 light keeps its direction
+	bends: f32 // the index of refraction; 1 = no loss at the surface
+	lamps: bool // light of lamps goes through too
+	ambient: bool // and light from all around
+	occluded: bool // ambient occlusion makes the light of the sun darker too
+}
+
+struct Parameter {
+	key: str
+	kind: str // "number", "color", "mode", "bool", "texture", "channel", "preset"
+	low, high, usual: f32
+	about: str
+}
+
+fn _parameter(key, kind: str, low, high, usual: f32, about: str) -> Parameter {
+	return Parameter { key: key, kind: kind, low: low, high: high, usual: usual, about: about }
+}
+
+// All keys of a material, their kinds and ranges, also for Studio and MCP.
+fn parameters() -> [Parameter] {
+	return [
+		_parameter("preset", "preset", 0.0, 0.0, 0.0, "catalog preset to start from (engine/assets/materials/subsurface-presets.json)"),
+		_parameter("mode", "mode", 0.0, 0.0, 0.0, "none | wrap | thin | volume"),
+		_parameter("color", "color", 0.0, 4.0, 1.0, "linear tint of the scattered light [r,g,b]"),
+		_parameter("mfp", "color", 0.0001, 10.0, 0.1, "mean free path, world units: a number or [r,g,b] (volume attenuation)"),
+		_parameter("strength", "number", 0.0, 4.0, 0.0, "wrapped-diffuse scatter amount"),
+		_parameter("backlight", "number", 0.0, 8.0, 0.0, "backlight amount relative to strength"),
+		_parameter("backlightFalloff", "number", 0.0, 64.0, 0.0, "backlight lobe exponent, 0 = from wrap"),
+		_parameter("wrap", "number", 0.0, 1.0, 0.5, "wrap width"),
+		_parameter("thinTransmission", "number", 0.0, 1.0, 0.0, "fraction of the diffuse light leaving through the far side"),
+		_parameter("transmissionTint", "color", 0.0, 4.0, 1.0, "linear tint of transmitted light [r,g,b]"),
+		_parameter("thickness", "number", 0.0, 100.0, 0.0, "world units: volume max path and local-light path, 0 = artistic"),
+		_parameter("thicknessMap", "texture", 0.0, 0.0, 0.0, "texture whose channel scales thickness (shares the occlusion slot)"),
+		_parameter("thicknessChannel", "channel", 0.0, 3.0, 1.0, "r | g | b | a of thicknessMap (glTF: g)"),
+		_parameter("anisotropy", "number", -0.95, 0.95, 0.0, "phase g: > 0 forward scattering (leaves, snow, ice)"),
+		_parameter("ior", "number", 1.0, 3.0, 1.0, "index of refraction for the Fresnel loss of transmitted light, 1 = none"),
+		_parameter("localLights", "bool", 0.0, 1.0, 1.0, "point, spot and grid lights transmit too"),
+		_parameter("ambientTransmission", "bool", 0.0, 1.0, 1.0, "thin sheets pass ambient / GI light from the far side"),
+		_parameter("occlusionAffectsScatter", "bool", 0.0, 1.0, 0.0, "ambient occlusion also darkens the sun scatter")
+	]
+}
+
+let _keys = map(parameters(), p => p.key)
+let _low = map(parameters(), p => p.low)
+let _high = map(parameters(), p => p.high)
+let _usual = map(parameters(), p => p.usual)
+
+fn _modes() -> [str] { return ["none", "wrap", "thin", "volume"] }
+fn _channels() -> [str] { return ["r", "g", "b", "a"] }
+
+fn plain() -> Block {
+	return Block { mode: Mode.None, preset: "", colour: vec3(1.0), free: vec3(0.1), strength: 0.0, backlight: 0.0, falloff: 0.0, wrap: 0.5, thin: 0.0, tint: vec3(1.0),
+		thickness: 0.0, picture: -1, channel: 1, forward: 0.0, bends: 1.0, lamps: true, ambient: true, occluded: false }
+}
+
+fn mode_of(i: int) -> Mode {
+	return match i {
+		1 => Mode.Wrap
+		2 => Mode.Thin
+		3 => Mode.Volume
+		_ => Mode.None
+	}
+}
+
+fn number_of(m: Mode) -> int {
+	return match m {
+		None => 0
+		Wrap => 1
+		Thin => 2
+		Volume => 3
+	}
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _within(x, low, high, other: f32) -> f32 {
+	return _finite(x) ? min(max(x, low), high) : other
+}
+
+fn _allowed(key: str, x: f32) -> f32 {
+	for i in 0..len(_keys) {
+		if _keys[i]==key { return _within(x, _low[i], _high[i], _usual[i]) }
+	}
+	return x
+}
+
+// The presets as numbers, 23 for each: a preset is asked for by name while a scene is made.
+let _names = keys_of(_presets())
+let _rows = _all_rows()
+
+fn _presets() -> json.Value {
+	let all = json.parse(subsurface_presets.TEXT)??json.Value.Null
+	return all["presets"]
+}
+
+fn keys_of(j: json.Value) -> [str] {
+	return match j {
+		Obj(o) => keys(o)
+		_ => []
+	}
+}
+
+fn _all_rows() -> [f32] {
+	let all = _presets()
+	let out: [f32] = []
+	for name in keys_of(all) {
+		let b = plain()
+		if js.is_object(all[name]) { _change(b, all[name], Applied { warnings: [], picture: none }) } // none starts from another one
+		for c in [b.colour, b.free, b.tint] {
+			push(out, c.x)
+			push(out, c.y)
+			push(out, c.z)
+		}
+		for x in [b.strength, b.backlight, b.falloff, b.wrap, b.thin, b.thickness, b.forward, b.bends] { push(out, x) }
+		for i in [number_of(b.mode), b.picture, b.channel, b.lamps ? 1 : 0, b.ambient ? 1 : 0, b.occluded ? 1 : 0] { push(out, f32(i)) }
+	}
+	return out
+}
+
+fn _vector(i: int) -> vec3 { return vec3 { x: _rows[i], y: _rows[i+1], z: _rows[i+2] } }
+
+// The named preset, or none.
+fn preset(name: str) -> Block? {
+	for k in 0..len(_names) {
+		if _names[k]!=name { continue }
+		let i = k*23
+		return Block { mode: mode_of(int(_rows[i+17])), preset: name, colour: _vector(i), free: _vector(i+3), strength: _rows[i+9], backlight: _rows[i+10],
+			falloff: _rows[i+11], wrap: _rows[i+12], thin: _rows[i+13], tint: _vector(i+6), thickness: _rows[i+14], picture: int(_rows[i+18]),
+			channel: int(_rows[i+19]), forward: _rows[i+15], bends: _rows[i+16], lamps: _rows[i+20]>0.0, ambient: _rows[i+21]>0.0, occluded: _rows[i+22]>0.0 }
+	}
+	return none
+}
+
+fn _copy(to, from: Block) {
+	to.mode = from.mode
+	to.preset = from.preset
+	to.colour = from.colour
+	to.free = from.free
+	to.strength = from.strength
+	to.backlight = from.backlight
+	to.falloff = from.falloff
+	to.wrap = from.wrap
+	to.thin = from.thin
+	to.tint = from.tint
+	to.thickness = from.thickness
+	to.picture = from.picture
+	to.channel = from.channel
+	to.forward = from.forward
+	to.bends = from.bends
+	to.lamps = from.lamps
+	to.ambient = from.ambient
+	to.occluded = from.occluded
+}
+
+// What `apply` found: warnings, and the path of a picture that the caller has to load. "" is no picture, none that the text names none.
+struct Applied {
+	warnings: [str]
+	picture: str?
+}
+
+fn _number(o: json.Value, key: str, other: f32, to: Applied) -> f32 {
+	let v = o[key]
+	if js.is_null(v) { return other }
+	if !js.is_number(v) {
+		push(to.warnings, $"{key} must be a number")
+		return other
+	}
+	let x = f32(js.number(v, 0.0))
+	let y = _allowed(key, x)
+	if x!=y { push(to.warnings, $"{key} out of range") }
+	return y
+}
+
+fn _colour(o: json.Value, key: str, other: vec3, one: bool, to: Applied) -> vec3 {
+	let v = o[key]
+	if js.is_null(v) { return other }
+	if one&&js.is_number(v) { return vec3(_allowed(key, f32(js.number(v, 0.0)))) }
+	if !js.is_array(v)||js.count(v)<3||!js.is_number(json.at(v, 0))||!js.is_number(json.at(v, 1))||!js.is_number(json.at(v, 2)) {
+		push(to.warnings, $"{key} must be [r, g, b]")
+		return other
+	}
+	let c = js.vec3_of(v, 0.0)
+	let x = _allowed(key, c.x)
+	let y = _allowed(key, c.y)
+	let z = _allowed(key, c.z)
+	if x!=c.x||y!=c.y||z!=c.z { push(to.warnings, $"{key} out of range") }
+	return vec3(x, y, z)
+}
+
+fn _flag(o: json.Value, key: str, other: bool, to: Applied) -> bool {
+	return match o[key] {
+		Null => other
+		Bool(b) => b
+		_ => _no_flag(key, other, to)
+	}
+}
+
+fn _no_flag(key: str, other: bool, to: Applied) -> bool {
+	push(to.warnings, $"{key} must be true or false")
+	return other
+}
+
+fn _start(b: Block, name: str, to: Applied) {
+	if let p = preset(name) { _copy(b, p) } else { push(to.warnings, $"unknown preset '{name}'") }
+}
+
+// The name of a preset, "none", or an object with the keys of `parameters`: first "preset", then the others change it.
+fn apply(b: Block, j: json.Value) -> Applied {
+	let out = Applied { warnings: [], picture: none }
+	match j {
+		Null => {}
+		Str(name) => {
+			if name=="none" { _copy(b, plain()) } else { _start(b, name, out) }
+		}
+		Obj(o) => _object(b, j, out)
+		_ => push(out.warnings, "expected a preset name or an object")
+	}
+	return out
+}
+
+fn _known(key: str) -> bool {
+	for i in 0..len(_keys) { if _keys[i]==key { return true } }
+	return false
+}
+
+fn _object(b: Block, o: json.Value, to: Applied) {
+	if js.has_key(o, "preset") { _start(b, js.text(o["preset"], ""), to) }
+	_change(b, o, to)
+}
+
+fn _change(b: Block, o: json.Value, to: Applied) {
+	match o {
+		Obj(m) => {
+			for key in keys(m) {
+				if key!="description"&&!_known(key) { push(to.warnings, $"unknown key '{key}'") }
+			}
+		}
+		_ => {}
+	}
+	if js.has_key(o, "mode") {
+		let i = find(_modes(), js.text(o["mode"], ""))
+		if i>=0 { b.mode = mode_of(i) } else { push(to.warnings, "mode must be none, wrap, thin or volume") }
+	}
+	b.colour = _colour(o, "color", b.colour, false, to)
+	b.free = _colour(o, "mfp", b.free, true, to)
+	b.strength = _number(o, "strength", b.strength, to)
+	b.backlight = _number(o, "backlight", b.backlight, to)
+	b.falloff = _number(o, "backlightFalloff", b.falloff, to)
+	b.wrap = _number(o, "wrap", b.wrap, to)
+	b.thin = _number(o, "thinTransmission", b.thin, to)
+	b.tint = _colour(o, "transmissionTint", b.tint, false, to)
+	b.thickness = _number(o, "thickness", b.thickness, to)
+	b.forward = _number(o, "anisotropy", b.forward, to)
+	b.bends = _number(o, "ior", b.bends, to)
+	b.lamps = _flag(o, "localLights", b.lamps, to)
+	b.ambient = _flag(o, "ambientTransmission", b.ambient, to)
+	b.occluded = _flag(o, "occlusionAffectsScatter", b.occluded, to)
+	if js.has_key(o, "thicknessChannel") {
+		let c = o["thicknessChannel"]
+		let i = js.is_number(c) ? js.whole(c, -1) : find(_channels(), js.text(c, ""))
+		if i>=0&&i<=3 { b.channel = i } else { push(to.warnings, "thicknessChannel must be r, g, b or a") }
+	}
+	if js.has_key(o, "thicknessMap") {
+		let path = js.text(o["thicknessMap"], "")
+		if path=="" { b.picture = -1 } else { to.picture = path }
+	}
+}
+
+// As "%.6f" without zeros at the end.
+fn _digits(x: f32) -> str {
+	let s = six(x)
+	if !contains(s, ".") { return s }
+	var n = len(s)
+	while s[n-1]=='0' { n -= 1 }
+	if s[n-1]=='.' { n -= 1 }
+	return s[0..n]=="-0" ? "0" : s[0..n]
+}
+
+fn six(x: f32) -> str {
+	let v = f64(x)*1000000.0 // exact: 24 bits and 14
+	if !(abs(v)<9e15) { return str(f64(x)) }
+	var n = long(floor(abs(v)))
+	let rest = abs(v)-floor(abs(v))
+	if rest>0.5||rest==0.5&&n%2==1 { n += 1 }
+	let end = str(n%1000000)
+	let sign = x<0.0 ? "-" : ""
+	let zeros = join(array(7-len(end), ""), "0")
+	return $"{sign}{n/1000000}.{zeros}{end}"
+}
+
+fn _rgb(c: vec3) -> str { return $"[{_digits(c.x)},{_digits(c.y)},{_digits(c.z)}]" }
+
+// Every number, so that a new version of the presets does not change the material.
+fn text(b: Block) -> str {
+	let start = b.preset=="" ? "" : "\"preset\":"+json.quote(b.preset)+","
+	return "{"+start+
+		"\"mode\":\""+_modes()[number_of(b.mode)]+"\",\"color\":"+_rgb(b.colour)+",\"mfp\":"+_rgb(b.free)+
+		",\"strength\":"+_digits(b.strength)+",\"backlight\":"+_digits(b.backlight)+",\"backlightFalloff\":"+_digits(b.falloff)+
+		",\"wrap\":"+_digits(b.wrap)+",\"thinTransmission\":"+_digits(b.thin)+",\"transmissionTint\":"+_rgb(b.tint)+
+		",\"thickness\":"+_digits(b.thickness)+",\"thicknessChannel\":\""+_channels()[b.channel&3]+
+		"\",\"anisotropy\":"+_digits(b.forward)+",\"ior\":"+_digits(b.bends)+",\"localLights\":"+str(b.lamps)+
+		",\"ambientTransmission\":"+str(b.ambient)+",\"occlusionAffectsScatter\":"+str(b.occluded)+"}"
+}
+
+fn _round(x: f32) -> f32 { return f32(math.round(f64(x))) }
+
+// The older numbers of a material as such a block, which gives the same frame: `thin` a sheet; `strength`, `colour` and `scale` light around the
+// edge; `depth` how far it goes, in the way in which one number kept it together with `thin`.
+fn from_old(thin, strength: f32, colour: vec3, scale, depth: f32) -> Block {
+	let b = plain()
+	let t = _within(thin, 0.0, 1.0, 0.0)
+	let s = _within(strength, 0.0, 1.0, 0.0)
+	if t<=0.0&&s<=0.0 { return b }
+	let wrap = _within(scale, 0.0, 1.0, 0.0)
+	let far = _within(depth, 0.0, 0.999, 0.0)
+	let steps = _round(t*255.0)
+	let packed = steps+far
+	b.mode = s<=0.0 ? Mode.Thin : far>0.0 ? Mode.Volume : Mode.Wrap
+	b.colour = colour
+	b.strength = s
+	b.wrap = wrap
+	b.backlight = wrap*0.5
+	b.thin = steps/255.0
+	b.thickness = packed-floor(packed)
+	if b.thickness>0.0 { b.free = vec3(b.thickness/3.0) }
+	b.lamps = false
+	b.ambient = false
+	b.occluded = true
+	return b
+}
+
+// thickness/free; a whole number if it is that but for rounding.
+fn _ratio(thickness, free: f32) -> f32 {
+	if thickness<=0.0 { return 0.0 }
+	let q = thickness/_within(free, 0.0001, 10.0, 0.1)
+	let k = _round(q)
+	let near: f32 = 0.00001
+	return k>0.0&&abs(q-k)<=near*k ? k : q
+}
+
+// Five rows of four for the shader (ModelShaders.h, SUBSURFACE): colour and strength; tint and wrap; thickness/free and thickness; thin*255,
+// falloff, forward, bends; backlight, source, channel, flags (1 lamps, 2 ambient, 4 occluded). `source` is the slot of the picture with the
+// thickness: 0 none, 1 occlusion, 2 metal and roughness.
+fn pack(b: Block, source: int, out: [f32]) {
+	out[0] = _within(b.colour.x, 0.0, 4.0, 1.0)
+	out[1] = _within(b.colour.y, 0.0, 4.0, 1.0)
+	out[2] = _within(b.colour.z, 0.0, 4.0, 1.0)
+	out[3] = _within(b.strength, 0.0, 4.0, 0.0)
+	out[4] = _within(b.tint.x, 0.0, 4.0, 1.0)
+	out[5] = _within(b.tint.y, 0.0, 4.0, 1.0)
+	out[6] = _within(b.tint.z, 0.0, 4.0, 1.0)
+	out[7] = _within(b.wrap, 0.0, 1.0, 0.5)
+	let volume = b.mode==Mode.Volume
+	let sheet = b.mode==Mode.Thin&&source>0 // takes light away over its thickness, but the shadow map does not measure it
+	let thickness = volume||sheet ? _within(b.thickness, 0.0, 100.0, 0.0) : 0.0
+	out[8] = _ratio(thickness, b.free.x)
+	out[9] = _ratio(thickness, b.free.y)
+	out[10] = _ratio(thickness, b.free.z)
+	out[11] = volume ? thickness : 0.0
+	out[12] = _round(_within(b.thin, 0.0, 1.0, 0.0)*255.0)
+	out[13] = _within(b.falloff, 0.0, 64.0, 0.0)
+	out[14] = _within(b.forward, -0.95, 0.95, 0.0)
+	out[15] = _within(b.bends, 1.0, 3.0, 1.0)
+	out[16] = _within(b.backlight, 0.0, 8.0, 0.0)
+	out[17] = f32(min(max(source, 0), 2))
+	out[18] = f32(b.channel&3)
+	out[19] = f32((b.lamps ? 1 : 0)+(b.ambient ? 2 : 0)+(b.occluded ? 4 : 0))
+}
+
+test "every preset is right and comes back from its text" {
+	let all = json.parse(subsurface_presets.TEXT)?
+	var count = 0
+	match all["presets"] {
+		Obj(m) => {
+			for name in keys(m) {
+				let j = m[name]
+				assert len(apply(plain(), j).warnings)==0
+				let b = preset(name)??plain()
+				assert b.mode!=Mode.None&&b.preset==name
+				let again = plain()
+				assert len(apply(again, json.parse(text(b))?).warnings)==0
+				assert text(again)==text(b)
+				count += 1
+			}
+		}
+		_ => {}
+	}
+	assert count>=13
+}
+
+test "digits" {
+	assert _digits(0.1)=="0.1"&&_digits(-0.000001)=="-0.000001"&&_digits(3.0)=="3"&&_digits(-0.0)=="0"&&_digits(0.05)=="0.05"
+}

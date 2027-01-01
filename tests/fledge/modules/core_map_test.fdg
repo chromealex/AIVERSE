@@ -1,0 +1,66 @@
+use game/match_run as run
+use game_data as data
+use game/pools
+use game/game_core as core
+use game/pairs
+use game/rule_scripts as scripts
+use game/match_setup as setup
+use game/match_start as start
+
+fn _unexpected(s:start.Start,r:run.Run) -> ! { fail("unexpected host setup") }
+
+test "core map rejects all shared planet arrays before host installation" {
+	for world in [@"{""bodies"":[]}",@"{""bodies"":[{}]}",@"{""bodies"":[{""generate"":{}}]}"] {
+		let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1}],""world"":"+world+"}")
+		w.host=setup.Host {characters:false,begin:_unexpected}
+		if let _=setup.begin(w) { assert false }
+		else why { assert why=="map world: planets cannot share a match with actor or voxel systems" }
+	}
+}
+
+fn _inspect(r:run.Run,s:scripts.Scripts,rules,whole:data.Node,placed:[pools.Entity]) -> ! {
+	assert data.member(whole,"generated").kind==data.OBJECT
+	let custom=data.member(whole,"project")
+	assert custom.kind==data.OBJECT&&data.text_in(custom,"key","")=="hello"
+	assert data.member(custom,"watch").kind==data.LIST
+}
+
+fn _generated() -> setup.Wish = setup._small(@"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],""project"":{""key"":""hello"",""watch"":[1,2]},""generate"":{""params"":{""shape"":""classic"",""connect"":""none""}}}")
+
+test "core map project setup sees copied objects in a generated document" {
+	let m=setup.begin_with(_generated(),_inspect)?
+	assert m.g.core.grid
+}
+
+test "core map reports generation only for a generated match and protects the stored source" {
+	let m=setup.begin(_generated())?
+	assert pairs.the(core.generated_map(m.g))==core.match_map(m.g)
+	let first=core.map_data(m.g)?
+	assert data.member(first,"terrain").kind==data.OBJECT&&!data.has_name(first,"generate")
+	data.put(first,"project",data.nothing())
+	let second=core.map_data(m.g)?
+	assert data.text_in(data.member(second,"project"),"key","")=="hello"
+}
+
+test "core map keeps static collider holes and initial placements through restore" {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+	""entities"":[{""type"":""rock"",""pos"":[4,4]},{""type"":""scout"",""owner"":1,""pos"":[8,8]}]}")
+	w.rules=@"{""types"":{""rock"":{""collider"":true,""move"":{""radius"":0.4}},""scout"":{""health"":{""max"":40}}}}"
+	let m=setup.begin(w)?
+	assert core.generated_map(m.g)==none
+	let rows=core.map_placed(m.g)
+	assert len(rows)==2&&rows[0]==pools.nobody()&&pools.has(m.g.unit,rows[1])
+	let id=rows[1]
+	rows[1]=pools.nobody()
+	m.placed[1]=pools.nobody()
+	assert core.map_placed(m.g)[1]==id
+	let before=run.moment(m.run)
+	let bytes=run.write(m.run)
+	assert len(bytes)>0&&run.step(m.run)
+	run.go_back(m.run,before)
+	assert core.map_placed(m.g)[1]==id
+	let fresh=setup.begin(w)?
+	assert run.read(fresh.run,bytes)==""&&core.map_placed(fresh.g)[1]==id
+	assert run.checksum(fresh.run)==run.checksum(m.run)
+	assert core.match_map(fresh.g)==core.match_map(m.g)
+}

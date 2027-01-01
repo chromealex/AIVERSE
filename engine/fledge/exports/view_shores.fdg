@@ -1,0 +1,46 @@
+// Calls for the banks of a map's water and the shores along them (view_shores.fdg, view_shore_mesh.fdg; engine/view/fledge/ViewShores.h).
+use model_draft
+use view_shore_mesh as mesh
+use view_shores as shores
+
+fn _map(w, h: int, cell: f32) -> shores.ShoreMap = shores.ShoreMap { w, h, cell }
+
+@export(nemi_fdg_shore_banks) fn banks(points: [vec3], sea: shores.Sea, w, h: int, cell: f32, told: [long]) -> [shores.ShorePoint] {
+	return shores.banks(points, sea, _map(w, h, cell), told)
+}
+
+@export(nemi_fdg_shore_wet) fn wet(points: [vec3], sea: shores.Sea, w, h: int, cell: f32, out: [u8]) {
+	shores.wet(points, sea, _map(w, h, cell), out)
+}
+
+@export(nemi_fdg_shore_open) fn open(points: [shores.ShorePoint], wet: [u8], w, h: int) {
+	shores.open(points, wet, w, h)
+}
+
+@export(nemi_fdg_shore_cliff_cells) fn cliff_cells(points: [shores.ShorePoint], look: shores.ShoreLook, body, side: int, from, to: f32, w, h: int, cell: f32, out: [u8]) {
+	shores.under_cliff(points, look, body, side, from, to, _map(w, h, cell), out)
+}
+
+@export(nemi_fdg_shore_auto) fn auto_shores(
+	points: [shores.ShorePoint], built: fn(int, int) -> bool, w, h: int, cell: f32, river, sea, first, last: bool, body, side: int, kinds: ivec4, drawn: [shores.ShoreSpan]
+) -> [shores.ShoreSpan] {
+	return shores.shores(shores.ShoreTown {
+		points, built, m: _map(w, h, cell), river, sea, first, last, body, side, embankment: kinds.x, cliff: kinds.y, beach: kinds.z, natural: kinds.w
+	}, drawn)
+}
+
+@export(nemi_fdg_shore_cliff) fn cliff(look: shores.ShoreLook, body, side: int, s, from, to: f32, falls_first, falls_last: bool) -> f32 {
+	return shores.cliff_height(look, body, side, s, from, to, falls_first, falls_last)
+}
+@export(nemi_fdg_shore_beach) fn beach(look: shores.ShoreLook, body, side: int, s: f32) -> f32 = shores.beach_width(look, body, side, s)
+@export(nemi_fdg_shore_footprint) fn footprint(look: shores.ShoreLook, cell: f32) -> f32 = shores.footprint(look, cell)
+
+@export(nemi_fdg_shore_material) fn material(surface: str) -> int = mesh.material(surface)
+@export(nemi_fdg_shore_tile) fn tile(material, size: int) -> [u8] = mesh.tile(material, size)
+
+@export(nemi_fdg_shore_mesh) fn shore_mesh(
+	points: [shores.ShorePoint], banks: [mesh.ShoreBank], segments: [mesh.ShoreSegment], looks: [shores.ShoreLook], things: [mesh.ShoreThing], names: [str],
+	ground: fn(f32, f32) -> f32, uneven: bool, metre, water: f32, part: fn(mesh.ShorePart), corners: fn(mesh.ShoreCorners), place: fn(mesh.ShorePlace)
+) -> [model_draft.DraftVertex] {
+	return mesh.build(mesh.Shores { points, banks, segments, looks, things, names, ground, uneven, metre, water }, mesh.ShoreTaker { part, corners, place })
+}

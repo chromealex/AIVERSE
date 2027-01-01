@@ -1,0 +1,178 @@
+// Areas and handles of world processes that are dragged in Studio: which side moves, which one stays, what a group becomes, where an edge
+// snaps to. Lengths are whole centimetres unless said otherwise.
+
+use math
+
+const FARTHEST: i64 = 100000000
+const SMALLEST: i64 = 50
+const LARGEST: i64 = 50000
+const MOST = 1000000 // of either number of a ratio
+
+// One axis of an area. Half is -1 if the change is refused.
+value struct Span {
+	center, half: i64
+}
+
+fn _refused() -> Span = Span { center: 0, half: -1 }
+
+fn is_inside(s: Span) -> bool = s.half>=SMALLEST&&s.half<=LARGEST&&s.center>=s.half-FARTHEST&&s.center<=FARTHEST-s.half
+
+// a/b, halves away from zero; b is above zero
+fn _over(a, b: i64) -> i64 = a>=0 ? (a+b/2)/b : -((b/2-a)/b)
+
+fn middle(of: [i64]) -> i64 {
+	var sum: i64 = 0
+	for v in of { sum += v }
+	return _over(sum, max(i64(len(of)), 1))
+}
+
+// n/d as large around the pivot, or around its own centre
+fn scaled(s: Span, pivot, n, d: i64, alone: bool) -> Span {
+	let far = FARTHEST*10
+	if s.half<0||s.half>far||n<1||d<1||n>MOST||d>MOST||s.center>far||s.center<-far||pivot>far||pivot<-far { return _refused() }
+	let half = _over(s.half*n, d)
+	if alone { return Span { center: s.center, half } }
+	return Span { center: _over(pivot*d+(s.center-pivot)*n, d), half }
+}
+
+// One side is dragged to `edge`, the other one stays. The span stays even, so that the centre is a whole number.
+fn stretched(s: Span, edge: i64, up: bool) -> Span {
+	if up {
+		let still = s.center-s.half
+		let e = math.clamp(edge, still+SMALLEST*2, still+LARGEST*2)
+		let half = (e-still)/2
+		return Span { center: still+half, half }
+	}
+	let still = s.center+s.half
+	let e = math.clamp(edge, still-LARGEST*2, still-SMALLEST*2)
+	let half = (still-e)/2
+	return Span { center: still-half, half }
+}
+
+// side: 0 the centre moves, 1 or -1 that edge does; both: the opposite edge moves as much
+fn dragged(s: Span, side: int, to: i64, both: bool) -> Span {
+	if side==0 { return Span { center: to, half: s.half } }
+	if both { return Span { center: s.center, half: math.clamp(abs(to-s.center), SMALLEST, LARGEST) } }
+	return stretched(s, to, side>0)
+}
+
+// Four numbers for each area: centre and half along x, the same along z. Empty: one of them would leave the world or its sizes.
+fn group(rows: [i64], pivot_x, nx, dx, pivot_z, nz, dz: i64, alone: bool) -> [i64] {
+	let out = array(len(rows), i64(0))
+	for i in 0..len(rows)/4 {
+		let x = scaled(Span { center: rows[i*4], half: rows[i*4+1] }, pivot_x, nx, dx, alone)
+		let z = scaled(Span { center: rows[i*4+2], half: rows[i*4+3] }, pivot_z, nz, dz, alone)
+		if !is_inside(x)||!is_inside(z) { return [] }
+		out[i*4] = x.center
+		out[i*4+1] = x.half
+		out[i*4+2] = z.center
+		out[i*4+3] = z.half
+	}
+	return out
+}
+
+const ROW = 4
+
+// Edges of neighbours near `to`. A row is centre and half along the dragged axis, then across it. Only neighbours that overlap across count;
+// of two at the same distance the one whose name comes first wins. Gives the row, the edge from `zero`, and where the two overlap; empty if none is near.
+fn snap(own_center, own_half, zero: f64, rows: [f64], names: [str], to, reach: f64) -> [f64] {
+	var out: [f64] = []
+	var best = 0.0
+	for i in 0..len(names) {
+		let r = i*ROW
+		if rows[r+1]<f64(SMALLEST)||rows[r+1]>f64(LARGEST)||rows[r+3]<f64(SMALLEST)||rows[r+3]>f64(LARGEST) { continue }
+		let start = max(own_center-own_half, rows[r+2]-rows[r+3])
+		let end = min(own_center+own_half, rows[r+2]+rows[r+3])
+		if end<=start { continue }
+		for side in 0..2 {
+			let edge = (side==0 ? rows[r]-rows[r+1] : rows[r]+rows[r+1])-zero
+			let away = abs(edge-to)
+			if away>reach { continue }
+			if len(out)==0||away<best||(away==best&&names[i]<names[int(out[0])]) {
+				best = away
+				out = [f64(i), edge, start, end]
+			}
+		}
+	}
+	return out
+}
+
+const RADIUS = 1
+const GRID_WIDE = 2
+const GRID_TALL = 3
+const WIDE = 4
+const DEEP = 5
+const WIDE_LOW = 6
+const DEEP_LOW = 7
+const CENTER_X = 8
+const CENTER_Z = 9
+const CORNER = 12
+
+fn _cm(metres: f64) -> f32 = f32(math.clamp(math.round(metres*100.0), -f64(FARTHEST), f64(FARTHEST)))
+
+fn _cells(metres, size: f32) -> f32 = f32(math.clamp(math.round(abs(f64(metres))*2.0/f64(size)), 1.0, 128.0))
+
+// What a handle says when the mouse is at x, z: metres for a radius, cells for a grid, centimetres for the rest. NaN: it has no length.
+fn pulled(kind: int, size, x, z, owner_x, owner_z: f32) -> f32 {
+	if x-x!=0.0||z-z!=0.0 { return math.NAN }
+	let dx = f64(x-owner_x)
+	let dz = f64(z-owner_z)
+	return match kind {
+		RADIUS => f32(math.clamp(math.hypot(dx, dz), 0.5, 500.0))
+		GRID_WIDE => _cells(x-owner_x, size)
+		GRID_TALL => _cells(z-owner_z, size)
+		CENTER_X => _cm(dx)
+		CENTER_Z => _cm(dz)
+		WIDE|WIDE_LOW|CORNER => _cm(f64(x)-f64(owner_x))
+		DEEP|DEEP_LOW => _cm(f64(z)-f64(owner_z))
+		_ => math.NAN
+	}
+}
+
+// Points are x, y pairs. Numbers of those not farther than reach, the nearest first.
+fn near(points: [f32], x, y, reach: f64) -> [int] {
+	let out: [int] = []
+	let away: [f64] = []
+	for i in 0..len(points)/2 {
+		let dx = f64(points[i*2])-x
+		let dy = f64(points[i*2+1])-y
+		let d = dx*dx+dy*dy
+		if !(d<=reach*reach) { continue }
+		var at = len(out)
+		push(out, i)
+		push(away, d)
+		while at>0&&away[at-1]>d {
+			away[at] = away[at-1]
+			out[at] = out[at-1]
+			at -= 1
+		}
+		away[at] = d
+		out[at] = i
+	}
+	return out
+}
+
+test "a side moves and the other one stays" {
+	let s = stretched(Span { center: 100, half: 200 }, 501, true)
+	assert(s.center==200&&s.half==300)
+	let t = stretched(Span { center: 100, half: 200 }, 1000, false)
+	assert(t.center==250&&t.half==50)
+}
+
+test "a group" {
+	assert(middle([1, 2])==2)
+	assert(middle([-1, -2])==-2)
+	let got = group([0, 100, 1000, 100], 0, 2, 1, 0, 1, 2, false)
+	assert(len(got)==4&&got[0]==0&&got[1]==200&&got[2]==500&&got[3]==50)
+	assert(len(group([0, 60, 1000, 60], 0, 1, 1, 0, 1, 2, false))==0)
+}
+
+test "the nearest first" {
+	let got = near([0.0, 9.0, 1.0, 0.0, 50.0, 0.0, 0.0, 1.0], 0.0, 0.0, 11.0)
+	assert(len(got)==3&&got[0]==1&&got[1]==3&&got[2]==0)
+}
+
+test "edges snap to a neighbour" {
+	let got = snap(0.0, 100.0, 0.0, [500.0, 100.0, 50.0, 100.0], ["b"], 390.0, 100.0)
+	assert(len(got)==4&&got[0]==0.0&&got[1]==400.0&&got[2]==-50.0&&got[3]==100.0)
+}

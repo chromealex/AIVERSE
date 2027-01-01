@@ -1,0 +1,72 @@
+// Words said into a text field of the wizard for games: one field at a time has the microphone, and only that field gets the words.
+use panel_seats as seats
+
+// What somebody who tells about a game is likely to say: names of games, often English in Russian speech, and words of the trade.
+fn _expected() -> [str] = ["StarCraft", "StarCraft 2", "Warcraft", "Warcraft 3", "Command & Conquer", "Red Alert", "Age of Empires", "Company of Heroes", "Dune", "Total War", "They Are Billions", "Northgard", "Stronghold", "Settlers", "Anno", "Rise of Nations", "Supreme Commander", "Clash Royale", "Clash of Clans", "Brawl Stars", "Rush Royale", "Kingdom Rush", "Bloons", "Plants vs Zombies", "Dota", "League of Legends", "Mindustry", "Factorio", "RimWorld", "Frostpunk", "Northgard", "Bad North", "Mini Metro", "Auto Chess", "Hearthstone", "RTS", "MOBA", "tower defense", "Tower Defense", "idle", "roguelike", "рогалик", "PvP", "PvE", "GDD", "ГДД", "мета", "метагейм", "юниты", "юнит", "апгрейды", "апгрейд", "прокачка", "фракции", "фракция", "ресурсы", "лут", "боссы", "босс", "волны", "лейны", "гарнизон", "башни", "казармы", "рабочие", "харвестер", "микро", "макро", "туман войны", "скирмиш", "кампания", "туториал", "софт валюта", "хард валюта", "гемы", "кристаллы", "золото", "боевой пропуск", "батл пасс", "ежедневные награды", "сундуки", "лутбоксы", "гача", "кланы", "лидерборд", "рейтинг", "ивенты", "оффлайн доход", "монетизация", "реклама за награду", "инапы", "мобилка", "портрет", "сай-фай", "стимпанк", "фэнтези", "постапокалипсис", "зомби", "орки", "эльфы", "роботы", "мехи"]
+
+struct Dictation { owner: str }
+
+fn dictation() -> Dictation = Dictation { owner: "" }
+
+struct Heard {
+	supported: bool
+	phase, text, error: str // idle, starting, listening, finishing, done
+}
+
+fn cancel(d: Dictation, ears: seats.Ears) {
+	if d.owner!="" { ears.cancel() }
+	d.owner = ""
+}
+
+fn handle(d: Dictation, action, owner, language: str, ears: seats.Ears) -> Heard! {
+	let out = Heard { supported: ears.there(), phase: "idle", text: "", error: "" }
+	if action=="available" { return out }
+	if owner==""||len(owner)>96 { fail("Invalid dictation session") }
+	if action=="start" {
+		if !out.supported { fail("Use system dictation in this text field") }
+		if d.owner!=""||ears.busy() { fail("Another field is using dictation") }
+		d.owner = owner
+		ears.start(seats.locale(language=="" ? "en" : language), _expected())
+	} else if action!="poll"&&action!="stop"&&action!="cancel" { fail("Unknown dictation action") }
+	if d.owner!=owner { return out }
+	if action=="cancel" {
+		cancel(d, ears)
+		return out
+	}
+	if action=="stop" { ears.stop() }
+	if ears.busy() {
+		out.phase = ears.recording() ? "listening" : ears.listening() ? "starting" : "finishing"
+		out.text = ears.so_far()
+		return out
+	}
+	out.phase = "done"
+	out.text = ears.take()
+	out.error = ears.error()
+	d.owner = ""
+	return out
+}
+
+struct _Toy {
+	busy: bool
+	said: str
+}
+
+fn _begin(t: _Toy) -> bool {
+	t.busy = true
+	return true
+}
+
+fn _end(t: _Toy) -> bool {
+	t.busy = false
+	return true
+}
+
+test "one field speaks at a time" {
+	let t = _Toy { busy: false, said: "a tower defense" }
+	let ears = seats.Ears { there: () => true, start: (l, w) => l=="ru-RU"&&len(w)==102&&_begin(t), stop: () => _end(t), cancel: () => _end(t), recording: () => t.busy, listening: () => t.busy, busy: () => t.busy, so_far: () => "a", error: () => "", take: () => t.said }
+	let d = dictation()
+	assert handle(d, "start", "idea", "ru", ears)?.phase=="listening"&&handle(d, "poll", "other", "", ears)?.phase=="idle"
+	assert (handle(d, "start", "other", "ru", ears)??Heard { supported: true, phase: "refused", text: "", error: "" }).phase=="refused"
+	let x = handle(d, "stop", "idea", "", ears)?
+	assert x.phase=="done"&&x.text=="a tower defense"&&d.owner==""
+}

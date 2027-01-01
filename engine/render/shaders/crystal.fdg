@@ -1,0 +1,97 @@
+// The solid of a snow crystal, of 1 or 19 prisms (engine/render/MacroCrystal.h), for a ray in its space: the plate lies between
+// z = 0 and 1 and inside the square from -1 to 1.
+
+value struct Span {
+	low: float
+	high: float
+	normal: vec3 // where the ray leaves
+	hit: bool
+}
+
+const PLATE = 8
+const STAR = 9
+
+fn finite(v: float) -> bool { return (bitcast_u32(v)&2147483647)<=2139095039 }
+fn finite3(v: vec3) -> bool { return finite(v.x)&&finite(v.y)&&finite(v.z) }
+fn finite4(v: vec4) -> bool { return finite3(v.xyz)&&finite(v.w) }
+
+fn arm(i: int) -> vec2 {
+	let k = i%6
+	let high = float(0.8660254037844386)
+	if k==0 { return vec2(1.0, 0.0) }
+	if k==1 { return vec2(0.5, high) }
+	if k==2 { return vec2(-0.5, high) }
+	if k==3 { return vec2(-1.0, 0.0) }
+	if k==4 { return vec2(-0.5, -high) }
+	return vec2(0.5, -high)
+}
+
+// The part of the span on the inner side of a plane.
+fn cut(q, d, normal: vec3, offset: float, span: Span) -> Span {
+	var next = span
+	next.hit = false
+	let speed = dot(normal, d)
+	let distance = offset-dot(normal, q)
+	if !span.hit||!finite(speed)||!finite(distance) { return next }
+	if speed==0.0 {
+		next.hit = distance>=0.0
+		return next
+	}
+	let t = distance/speed
+	if !finite(t) { return next }
+	if speed>0.0 {
+		if t<next.high {
+			next.high = t
+			next.normal = normal
+		}
+	} else {
+		next.low = max(next.low, t)
+	}
+	next.hit = next.high>next.low
+	return next
+}
+
+fn prism(q, d: vec3, origin, axis: vec2, start, end, width: float, span: Span) -> Span {
+	let a = vec3(axis, 0.0)
+	let b = vec3(-axis.y, axis.x, 0.0)
+	let p = q-vec3(origin, 0.0)
+	return cut(p, d, -b, width, cut(p, d, b, width, cut(p, d, -a, -start, cut(p, d, a, end, span))))
+}
+
+fn chosen(best, next: Span, last: bool) -> Span {
+	if next.hit&&(!best.hit||select(next.low<best.low, next.high>best.high, last)) { return next }
+	return best
+}
+
+// The first or the last of the prisms on the ray.
+fn crystal_hit(kind: int, q, d: vec3, from, to, arm_length, branch_length: float, last: bool) -> Span {
+	var slab = Span { low: from, high: to, normal: vec3(0.0), hit: false }
+	if (kind!=PLATE&&kind!=STAR)||!finite3(q)||!finite3(d)||!(dot(d, d)>0.0)||!finite(from)||!finite(to)||!(to>from) { return slab }
+	slab.hit = true
+	slab = cut(q, d, vec3(0.0, 0.0, 1.0), 1.0, slab)
+	slab = cut(q, d, vec3(0.0, 0.0, -1.0), 0.0, slab)
+	slab = cut(q, d, vec3(1.0, 0.0, 0.0), 1.0, slab)
+	slab = cut(q, d, vec3(-1.0, 0.0, 0.0), 1.0, slab)
+	slab = cut(q, d, vec3(0.0, 1.0, 0.0), 1.0, slab)
+	slab = cut(q, d, vec3(0.0, -1.0, 0.0), 1.0, slab)
+	if !slab.hit { return slab }
+	var best = slab
+	best.hit = false
+	// The hexagon in the middle, then an arm with two branches in each of six directions.
+	var middle = slab
+	for i in 0..6 { middle = cut(q, d, vec3(arm(i), 0.0), select(0.2, 0.8, kind==PLATE), middle) }
+	best = chosen(best, middle, last)
+	if kind==STAR {
+		for i in 0..18 {
+			let a = arm(i/3)
+			var next = slab
+			if i%3==0 {
+				next = prism(q, d, vec2(0.0), a, 0.1, arm_length, 0.1, slab)
+			} else {
+				next = prism(q, d, a*0.4, arm(i/3+select(5, 1, i%3==1)), 0.0, branch_length, 0.075, slab)
+			}
+			best = chosen(best, next, last)
+		}
+	}
+	return best
+}

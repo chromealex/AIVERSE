@@ -1,0 +1,164 @@
+// GatherModule.cpp callbacks share the planner's one action stamp.
+// GPU-TWIN and SIMD exempt for serial owner dispatch.
+use ecs_world as world
+use game/ai_llm_bridge as llm
+use game/gather_llm_strategy as strategy
+use game/gather_community as community
+use game/gather_creativity as creative
+use game/gather_evolution as trials
+use game/gather_module as gather
+use game/gather_story as story
+use game/pairs
+use mind_turns as turns
+
+struct Lab {
+	c: community.Community
+	e: trials.Evolution
+	choices: creative.Creativity?
+	bridge: llm.Runtime?
+	advice: strategy.Strategy?
+}
+
+// Same project command as CommunityStory.h. Preserve the engine's
+// live-edit precedence when the two command codes coincide.
+const REPLY = 0x7ffe
+
+fn _install_advice(lab: Lab) -> ! {
+	let c = lab.c
+	let l = c.l
+	let cfg = l.community
+	if cfg.llm_reply_ticks==0&&cfg.llm_strategy_ticks==0 { return }
+	if l.planner.turns.own[2+turns.ADVICE]<llm.CREDITS { fail("gatherLab.community: LLM bridge cap insufficient") }
+	if cfg.llm_strategy_ticks>0&&(!gather.creative(l,0)||lab.choices==none) {
+		fail("gatherLab.community: LLM strategy requires creative speaker")
+	}
+	let b = llm.install(l.m,l.planner.turns,REPLY,"demo.ai.community.llm-expiry")?
+	llm.attach(b,l.agents[0].actor)
+	lab.bridge = b
+	if cfg.llm_reply_ticks>0 { story.enable_advice(c.narrative,l.m,b,cfg.llm_reply_ticks) }
+	if cfg.llm_strategy_ticks>0 {
+		if let q = lab.choices { lab.advice = strategy.setup(c,q,lab.e,b)? }
+	}
+}
+
+fn _pending(c: community.Community) -> bool = story.pending(c.narrative,c.l.agents[0].actor,community.context(c))
+
+fn _check(lab: Lab, i: int) {
+	if i!=0 { return }
+	if let b = lab.bridge {
+		let c = lab.c
+		let actor = c.l.agents[0].actor
+		let dialogue = _pending(c)
+		if story.awaiting(c.narrative)&&!dialogue { llm.cancel(b,actor) }
+		if let s = lab.advice {
+			let worker = c.worker
+			if strategy.pending(s)&&(dialogue||!worker(actor)||!(gather.progress(c.l,0)??gather.initial()).in_flight) {
+				strategy.cancel(s)
+			}
+		}
+	}
+}
+
+fn _moving(lab: Lab, i: int) {
+	if i==0 {
+		if let s = lab.advice {
+			if !_pending(lab.c) { strategy.sample(s) }
+		}
+	}
+}
+
+fn _dialogue(c: community.Community, i: int) -> int {
+	if i!=0||!_pending(c) { return 0 }
+	return story.awaiting(c.narrative) ? 2 : 1
+}
+
+fn _cancel_choice(lab: Lab, i: int) {
+	if gather.creative(lab.c.l,i) {
+		if let q = lab.choices { creative.cancel(q,i) }
+	}
+}
+fn _cancel(lab: Lab, i: int) {
+	trials.cancel(lab.e,lab.c.l.agents[i].actor)
+	_cancel_choice(lab,i)
+}
+
+fn _finish(lab: Lab, i: int, events: [gather.Deposit], deposited, empty: bool) {
+	if i==0 {
+		if let s = lab.advice { strategy.cancel(s) }
+	}
+	if !deposited {
+		_cancel_choice(lab,i)
+		if !empty {
+			trials.cancel(lab.e,lab.c.l.agents[i].actor)
+			return
+		}
+	} else if gather.creative(lab.c.l,i) {
+		if let q = lab.choices {
+			if !creative.finish(q,i,true) { pairs.stop("Community creative trip rejected") }
+		}
+	}
+	if !trials.finish(lab.e,i,deposited,deposited) { pairs.stop("Community trial rejected") }
+	community.outcome(lab.c,i,events,deposited)
+}
+
+fn _prepare(lab: Lab) {
+	community.prepare(lab.c)
+	trials.advance(lab.e)
+	if let s = lab.advice {
+		if !_pending(lab.c) { strategy.advance(s) }
+	}
+	if let q = lab.choices {
+		for i in 0..len(lab.c.l.agents) {
+			if gather.creative(lab.c.l,i) { creative.evaluate(q,i) }
+		}
+	}
+}
+
+fn _choose(lab: Lab, i: int) -> long {
+	var preference: long = 0
+	if i==0 {
+		if let s = lab.advice { preference = strategy.preference(s) }
+	}
+	if let q = lab.choices { return creative.choose(q,i,preference) }
+	return 0
+}
+
+fn _accepted(lab: Lab, i: int, action: long) {
+	if let q = lab.choices {
+		if !creative.accepted(q,i,action) { pairs.stop("Community creative receipt rejected") }
+	}
+}
+
+fn connect(l: gather.Lab) -> gather.Hooks! = bind(l,[])
+
+fn bind(l: gather.Lab, sessions: [Lab]) -> gather.Hooks! {
+	let h = gather.hooks()
+	if !l.community.enabled { return h }
+	if l.planner.turns.own[2+turns.EVOLUTION]<trials.CREDITS { fail("gatherLab.community: Evolution cap insufficient") }
+	let c = community.install(l)?
+	let e = trials.setup(l,trials.Facts {
+		worker:c.worker,member:a=>community.member(c.d,a),may_work:a=>community.may(c,a),
+		depot:()=>community.depot(l),board:()=>world.has(c.d.group.boards,c.d.base)
+	})?
+	let lab = Lab { c,e,choices:none,bridge:none,advice:none }
+	if creative.present(l) { lab.choices = creative.setup(l,c.worker,a=>community.may(c,a))? }
+	_install_advice(lab)?
+	push(sessions,lab)
+	h.check = i=>_check(lab,i)
+	h.moving = i=>_moving(lab,i)
+	h.sample = rows=>community.sample(c,rows)
+	h.unavailable = i=>_cancel_choice(lab,i)
+	h.finish = (i,events,arrived,empty)=>_finish(lab,i,events,arrived,empty)
+	h.dialogue = i=>_dialogue(c,i)
+	h.may = i=>community.may(c,l.agents[i].actor)
+	h.begin = i=>trials.begin(e,i)
+	h.utility = (i,key)=>community.utility(c,l.agents[i].actor,key)+trials.utility(e,l.agents[i].actor,key)
+	h.genome = i=>trials.active(e,l.agents[i].actor)
+	h.sampled = ()=>trials.sample(e)
+	h.knowledge = ()=>community.knowledge(c)
+	h.prepare = ()=>_prepare(lab)
+	h.choose = i=>_choose(lab,i)
+	h.accepted = (i,action)=>_accepted(lab,i,action)
+	h.cancel = i=>_cancel(lab,i)
+	return h
+}

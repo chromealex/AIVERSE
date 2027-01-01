@@ -1,0 +1,271 @@
+// Coarser levels of a square of ground (engine/render/TerraWeaveTerrainLod.h). A level leaves out points inside of the square and keeps every one on
+// its rim, so squares of different levels meet without a gap. The square is checked first: it has to be the one that bodies stand on.
+//
+// GPU-TWIN: exempt. Once for each square that is loaded.
+use math
+use model_draft
+
+const LEVELS = 3
+fn stride(level: int) -> int = 2<<level
+
+enum LevelFault { None, Finite, Extent, Place, Height, Shared, Hole, Index, Winding, Cell, Diagonal, Uncovered }
+
+fn words(f: LevelFault) -> str {
+	let what = match f {
+		None => ""
+		Finite => "finite position"
+		Extent => "position extent"
+		Place => "grid position"
+		Height => "source height mismatch"
+		Shared => "needs shared smooth normals and UVs"
+		Hole => "incomplete grid"
+		Index => "index"
+		Winding => "winding/cell"
+		Cell => "cell"
+		Diagonal => "diagonal/duplicate"
+		Uncovered => "holes"
+	}
+	return "Terra terrain LOD "+what
+}
+
+struct Square {
+	cells: int // on a side, a power of 2
+	size: int // metres
+	points: [model_draft.DraftVertex]
+	at: [int] // the point of each place of the grid
+	fault: LevelFault
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+
+// `corners` are those of the square alone and `heights` its ground in centimetres.
+fn square(cells, size: int, points: [model_draft.DraftVertex], corners: [int], heights: [int]) -> Square {
+	let n = cells+1
+	let s = Square { cells, size, points, at: array(n*n, -1), fault: LevelFault.None }
+	let places = array(len(points), 0)
+	s.fault = _places(s, heights, places)
+	if s.fault==LevelFault.None&&any(s.at, i => i<0) { s.fault = LevelFault.Hole }
+	if s.fault==LevelFault.None { s.fault = _covers(s, corners, places) }
+	return s
+}
+
+fn _places(s: Square, heights, places: [int]) -> LevelFault {
+	let n = s.cells+1
+	let step = f64(s.size)/f64(s.cells)
+	let far = f32(s.size)+f32(0.0001)
+	for i in 0..len(s.points) {
+		let v = s.points[i]
+		if !(_finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_finite(v.nx)&&_finite(v.ny)&&_finite(v.nz)&&_finite(v.u)&&_finite(v.v)) { return LevelFault.Finite }
+		if v.x<f32(-0.0001)||v.z<f32(-0.0001)||v.x>far||v.z>far { return LevelFault.Extent }
+		let x = int(math.round(f64(v.x)/step))
+		let z = int(math.round(f64(v.z)/step))
+		if x<0||z<0||x>s.cells||z>s.cells||abs(f64(v.x)-f64(x)*step)>0.0001||abs(f64(v.z)-f64(z)*step)>0.0001 { return LevelFault.Place }
+		let place = z*n+x
+		places[i] = place
+		let allowed = 1.0/65536.0+abs(f64(v.y))*(1.0/16777216.0)+0.000001
+		if abs(f64(v.y)-f64(heights[place])/100.0)>allowed { return LevelFault.Height }
+		if s.at[place]<0 {
+			s.at[place] = i
+		} else {
+			let o = s.points[s.at[place]]
+			if abs(o.y-v.y)>f32(0.0001)||_other(o.nx, v.nx)||_other(o.ny, v.ny)||_other(o.nz, v.nz)||_other(o.u, v.u)||_other(o.v, v.v)||o.colour!=v.colour {
+				return LevelFault.Shared
+			}
+		}
+	}
+	return LevelFault.None
+}
+fn _other(a, b: f32) -> bool = abs(a-b)>f32(0.00001)
+
+// Each cell has its two triangles once, cut as the collision cuts it.
+fn _covers(s: Square, corners, places: [int]) -> LevelFault {
+	let n = s.cells+1
+	let covered = array(s.cells*s.cells, 0)
+	for t in 0..len(corners)/3 {
+		for k in 0..3 { if u64(corners[3*t+k])>=u64(len(places)) { return LevelFault.Index } }
+		let a = places[corners[3*t]]
+		let b = places[corners[3*t+1]]
+		let c = places[corners[3*t+2]]
+		if (b/n-a/n)*(c%n-a%n)-(b%n-a%n)*(c/n-a/n)!=1 { return LevelFault.Winding }
+		let x = min(a%n, min(b%n, c%n))
+		let z = min(a/n, min(b/n, c/n))
+		if x>=s.cells||z>=s.cells { return LevelFault.Cell }
+		let low = min(a, min(b, c))
+		let high = max(a, max(b, c))
+		let mid = a+b+c-low-high
+		let first = z*n+x
+		let bit = low!=first||high!=first+n+1 ? 0 : mid==first+1 ? 1 : mid==first+n ? 2 : 0
+		let cell = z*s.cells+x
+		if bit==0||(covered[cell]&bit)!=0 { return LevelFault.Diagonal }
+		covered[cell] = covered[cell]|bit
+	}
+	return any(covered, m => m!=3) ? LevelFault.Uncovered : LevelFault.None
+}
+
+value struct LevelLook {
+	stride, triangles: int
+	error, pixels: f32 // metres, and the size on the screen below which it is enough
+}
+
+struct Levels {
+	points: [int] // of the square, that the new points repeat, for all levels one after another
+	corners: [int] // counted from the first new point
+	starts: [int] // for each level its first point and corner, and the ends
+	looks: [LevelLook]
+}
+
+fn _height(s: Square, x, z: int) -> f64 = f64(s.points[s.at[z*(s.cells+1)+x]].y)
+
+// `wanted` is the greatest error in pixels.
+fn levels(s: Square, wanted: f32) -> Levels {
+	let out = Levels { points: [], corners: [], starts: [], looks: [] }
+	var low = _height(s, 0, 0)
+	var high = low
+	for i in s.at {
+		let y = f64(s.points[i].y)
+		low = min(low, y)
+		high = max(high, y)
+	}
+	let across = sqrt(2.0*f64(s.size)*f64(s.size)+(high-low)*(high-low))
+	var before: f32 = 1.0/0.0
+	for k in 0..LEVELS {
+		let triangles = _triangles(s, stride(k))
+		let error = _error(s, triangles)
+		let pixels = min(f32(512.0)/f32(stride(k)/2), min(before*f32(0.75), f32(f64(wanted)*across/max(error, 0.000001))))
+		before = pixels
+		push(out.starts, len(out.points))
+		push(out.starts, len(out.corners))
+		let first = len(out.points)
+		let made = array(len(s.at), -1)
+		for place in triangles {
+			if made[place]<0 {
+				made[place] = len(out.points)
+				push(out.points, s.at[place])
+			}
+			push(out.corners, made[place])
+		}
+		push(out.looks, LevelLook { stride: stride(k), triangles: len(triangles)/3, error: f32(error), pixels })
+	}
+	push(out.starts, len(out.points))
+	push(out.starts, len(out.corners))
+	return out
+}
+
+// Three places of the grid for each triangle. Inside two for a cell; at the rim a fan from the middle to each point of the rim.
+fn _triangles(s: Square, stride: int) -> [int] {
+	let n = s.cells+1
+	let out: [int] = []
+	for i in 0..s.cells/stride {
+		for j in 0..s.cells/stride {
+			let z = i*stride
+			let x = j*stride
+			let a = z*n+x
+			let b = a+stride
+			let d = a+stride*n
+			let c = d+stride
+			if x>0&&z>0&&x+stride<s.cells&&z+stride<s.cells {
+				for p in [a, c, b, a, d, c] { push(out, p) }
+				continue
+			}
+			let rim: [int] = []
+			_side(rim, a, d, x==0 ? stride : 1)
+			_side(rim, d, c, z+stride==s.cells ? stride : 1)
+			_side(rim, c, b, x+stride==s.cells ? stride : 1)
+			_side(rim, b, a, z==0 ? stride : 1)
+			let middle = (z+stride/2)*n+x+stride/2
+			for k in 0..len(rim) {
+				push(out, middle)
+				push(out, rim[k])
+				push(out, rim[(k+1)%len(rim)])
+			}
+		}
+	}
+	return out
+}
+fn _side(rim: [int], from, to, parts: int) {
+	for k in 0..parts { push(rim, from+(to-from)*k/parts) }
+}
+
+// How far the ground is from the triangles at most. Both are flat between the points of the grid and the places where a side of a triangle
+// crosses a line of the grid or a diagonal, so it is enough to look there.
+fn _error(s: Square, triangles: [int]) -> f64 {
+	let n = s.cells+1
+	var worst = 0.0
+	for t in 0..len(triangles)/3 {
+		let ax = triangles[3*t]%n
+		let az = triangles[3*t]/n
+		let bx = triangles[3*t+1]%n
+		let bz = triangles[3*t+1]/n
+		let cx = triangles[3*t+2]%n
+		let cz = triangles[3*t+2]/n
+		let ah = _height(s, ax, az)
+		let bh = _height(s, bx, bz)
+		let ch = _height(s, cx, cz)
+		let whole = f64((bz-cz)*(ax-cx)+(cx-bx)*(az-cz))
+		for z in min(az, min(bz, cz))..max(az, max(bz, cz))+1 {
+			for x in min(ax, min(bx, cx))..max(ax, max(bx, cx))+1 {
+				let u = f64((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/whole
+				let v = f64((cz-az)*(x-cx)+(ax-cx)*(z-cz))/whole
+				if u>=-0.000000001&&v>=-0.000000001&&u+v<=1.0+0.000000001 { worst = max(worst, abs(_height(s, x, z)-(ah*u+bh*v+ch*(1.0-u-v)))) }
+			}
+		}
+		worst = max(worst, _along(s, ax, az, bx, bz, ah, bh))
+		worst = max(worst, _along(s, bx, bz, cx, cz, bh, ch))
+		worst = max(worst, _along(s, cx, cz, ax, az, ch, ah))
+	}
+	return worst
+}
+
+fn _along(s: Square, x0, z0, x1, z1: int, h0, h1: f64) -> f64 {
+	var worst = 0.0
+	for axis in 0..3 {
+		let p = axis==0 ? x0 : axis==1 ? z0 : x0-z0
+		let q = axis==0 ? x1 : axis==1 ? z1 : x1-z1
+		for k in min(p, q)+1..max(p, q) {
+			let t = f64(k-p)/f64(q-p)
+			worst = max(worst, abs(_ground(s, f64(x0)+f64(x1-x0)*t, f64(z0)+f64(z1-z0)*t)-(h0+(h1-h0)*t)))
+		}
+	}
+	return worst
+}
+
+// The ground itself at a place between the points, in cells.
+fn _ground(s: Square, x, z: f64) -> f64 {
+	let i = min(s.cells-1, int(max(0.0, math.floor(x))))
+	let j = min(s.cells-1, int(max(0.0, math.floor(z))))
+	let u = max(0.0, min(1.0, x-f64(i)))
+	let v = max(0.0, min(1.0, z-f64(j)))
+	let a = _height(s, i, j)
+	let b = _height(s, i+1, j)
+	let c = _height(s, i+1, j+1)
+	let d = _height(s, i, j+1)
+	return v<=u ? a+(b-a)*u+(c-b)*v : a+(c-d)*u+(d-a)*v
+}
+
+test "levels of a hill keep its rim" {
+	let n = 9
+	let points: [model_draft.DraftVertex] = []
+	let heights: [int] = []
+	let corners: [int] = []
+	for z in 0..n {
+		for x in 0..n {
+			let h = x==4&&z==4 ? 300 : 0
+			push(heights, h)
+			push(points, model_draft.DraftVertex {
+				x: f32(x*2), y: f32(h)/100.0, z: f32(z*2), nx: 0.0, ny: 1.0, nz: 0.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: -1, joints: 0
+				weights: 0
+			})
+			if x<8&&z<8 {
+				let a = z*n+x
+				for p in [a, a+n+1, a+1, a, a+n, a+n+1] { push(corners, p) }
+			}
+		}
+	}
+	let s = square(8, 16, points, corners, heights)
+	assert s.fault==LevelFault.None
+	let l = levels(s, 1.5)
+	assert len(l.looks)==3&&l.looks[0].error<=3.0&&l.looks[2].triangles==32
+	for k in 0..3 { assert l.looks[k].pixels>0.0&&(k==0||l.looks[k].pixels<l.looks[k-1].pixels) }
+	corners[0] = 1
+	assert square(8, 16, points, corners, heights).fault!=LevelFault.None
+}

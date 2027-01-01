@@ -1,0 +1,231 @@
+// Doors that turn or slide (nemilib/mechanics/Doors.h). A tick has two halves: the orders, then each door by one step, which stops or goes back when someone
+// stands in its way. Locks open with a key, doors for one way only from their side.
+use handling as hands
+use real
+use space
+
+const OPENS = 16
+const OPENED = 17
+const CLOSES = 18
+const CLOSED = 19
+const BLOCKED = 20
+const TURNED_BACK = 21
+const REFUSED = 22
+const UNLOCKED = 23
+const LOCKED = 24
+
+const IS_LOCKED = 7
+const WRONG_SIDE = 8
+const NO_KEY = 9
+
+const SHUT = 0
+const OPENING = 1
+const OPEN = 2
+const CLOSING = 3
+
+const TOGGLE = 0
+const TO_OPEN = 1
+const TO_CLOSE = 2
+const TO_LOCK = 3
+const TO_UNLOCK = 4
+
+// A door: id, collider, 1 for sliding, ticks to open, to close, until it closes by itself (0 for never), 1 if it goes back when blocked, key (0 for
+// none), side that opens it (0 for both), 1 if it calls itself otherwise; lowest and highest corner when shut, hinge, slide, turn when open.
+const DOOR = 10
+const DOOR_NUMBERS = 13
+
+// How it stands: id, phase, how open, since when, who moved it, 1 for locked, 1 for blocked. A tick opens it by the ticks it takes to close and the
+// other way round, so that it is open at the product of both.
+const STANDS = 7
+
+// An order: who, door, what, 1 for one that no lock stops, first and end of its keys; where one stands. Rising by door, then by who.
+const ORDER = 6
+
+struct Doors[T] {
+	words: [long]
+	numbers: [T]
+}
+
+fn sound_door[T: real.Real](d: Doors[T], i: int) -> bool {
+	let a = DOOR*i
+	let p = DOOR_NUMBERS*i
+	let w = d.words
+	let n = d.numbers
+	for k in 0..3 { if !hands.limited(n, p+3*k, hands.FAR) { return false } }
+	if w[a]<=0||w[a+9]!=0||w[a+2]<0||w[a+2]>1||!hands.limited(n, p+9, hands.WIDEST) { return false }
+	for k in p..p+3 {
+		let wide = n[k+3]-n[k]
+		if !(real.whole(wide, 0)<wide)||real.whole(wide, 2*hands.WIDEST)<wide { return false }
+	}
+	return !(real.ratio(n[p], 1, 2)<real.size(n[p+12]))&&w[a+3]>=1&&w[a+3]<=hands.PHASE&&w[a+4]>=1&&w[a+4]<=hands.PHASE&&w[a+5]<=hands.LONGEST&&w[a+7]>=0&&w[a+8]>=-1&&w[a+8]<=1
+}
+
+fn sound_doors[T: real.Real](d: Doors[T]) -> bool {
+	if len(d.words)>DOOR*hands.MANY { return false }
+	for i in 0..len(d.words)/DOOR { if !sound_door(d, i) { return false } }
+	return true
+}
+
+fn sound(s, doors: [long], last: long) -> bool {
+	if len(s)>STANDS*hands.MANY { return false }
+	for i in 0..len(s)/STANDS {
+		let a = STANDS*i
+		let k = hands.find(doors, DOOR, s[a])
+		if k<0||s[a+1]<0||s[a+1]>CLOSING||s[a+2]<0||s[a+3]>last { return false }
+		let most = doors[DOOR*k+3]*doors[DOOR*k+4]
+		if s[a+2]>most||s[a+1]==SHUT&&s[a+2]!=0||s[a+1]==OPEN&&s[a+2]!=most { return false }
+	}
+	return true
+}
+
+// The box of a door that is `open` of `most` open: lowest and highest corner into `out`.
+fn box[T: real.Real](d: Doors[T], i: int, open: long, out: [T], to: int) {
+	let n = d.numbers
+	let p = DOOR_NUMBERS*i
+	let most = d.words[DOOR*i+3]*d.words[DOOR*i+4]
+	let part = real.ratio(n[p], max(0, min(open, most)), most)
+	if d.words[DOOR*i+2]!=0 {
+		let way = space.scaled(hands.at(n, p+9), part)
+		hands.put(out, to+3, space.plus(hands.at(n, p+3), way))
+		hands.put(out, to, space.plus(hands.at(n, p), way))
+		return
+	}
+	let turn = n[p+12]*part
+	let c = real.cosine(turn)
+	let s = real.sine(turn)
+	let hx = n[p+6]
+	let hz = n[p+8]
+	let ax = n[p]-hx
+	let bx = n[p+3]-hx
+	let az = n[p+2]-hz
+	let bz = n[p+5]-hz
+	// the four corners, in the order that the first of two equal ones keeps its place
+	let x1 = hx+ax*c+az*s
+	let x2 = hx+ax*c+bz*s
+	let x3 = hx+bx*c+az*s
+	let x4 = hx+bx*c+bz*s
+	let z1 = hz-ax*s+az*c
+	let z2 = hz-ax*s+bz*c
+	let z3 = hz-bx*s+az*c
+	let z4 = hz-bx*s+bz*c
+	out[to+5] = real.most(real.most(z1, z2), real.most(z3, z4))
+	out[to+4] = n[p+4]
+	out[to+3] = real.most(real.most(x1, x2), real.most(x3, x4))
+	out[to+2] = real.least(real.least(z1, z2), real.least(z3, z4))
+	out[to+1] = n[p+1]
+	out[to] = real.least(real.least(x1, x2), real.least(x3, x4))
+}
+
+fn _middle[T: real.Real](n: [T], p: int) -> space.Three[T] = space.over(space.plus(hands.at(n, p), hands.at(n, p+3)), real.whole(n[p], 2))
+
+// On which side of the shut door a place is: -1, 0, 1.
+fn side[T: real.Real](n: [T], p: int, place: [T], at: int) -> int {
+	let m = _middle(n, p)
+	let v = n[p+5]-n[p+2]<n[p+3]-n[p] ? place[at+2]-m.z : place[at]-m.x
+	let zero = real.whole(v, 0)
+	return zero<v ? 1 : v<zero ? -1 : 0
+}
+
+// One tick, in place. `shown` gets how open each door is in thousandths, `boxes` its box. Gives false, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](n: [T], c: [long], d: Doors[T], s: [long], last, tick: long, orders: Doors[T], keys: [long], world: hands.World[T], shown: [long], boxes: [T], told: hands.Told[T]) -> bool {
+	if !hands.sound(n, c)||!sound_doors(d)||!sound(s, d.words, last)||len(orders.words)>ORDER*hands.MANY { return false }
+	for i in 0..len(orders.words)/ORDER {
+		let o = ORDER*i
+		let w = orders.words
+		if w[o]<0||hands.find(s, STANDS, w[o+1])<0||w[o+2]<0||w[o+2]>TO_UNLOCK||w[o+5]-w[o+4]>64||!hands.limited(orders.numbers, 3*i, hands.FAR) { return false }
+	}
+	for i in 0..len(orders.words)/ORDER { _order(d, s, orders, i, keys, told) }
+	let skin = n[hands.SKIN]
+	for i in 0..len(s)/STANDS {
+		let a = STANDS*i
+		let k = hands.find(d.words, DOOR, s[a])
+		let b = DOOR*k
+		let most = d.words[b+3]*d.words[b+4]
+		let at = _middle(d.numbers, DOOR_NUMBERS*k)
+		let id = s[a]
+		if s[a+1]==OPEN&&d.words[b+5]!=0&&tick-s[a+3]>=d.words[b+5] {
+			s[a+4] = 0
+			s[a+1] = CLOSING
+			hands.tell(told, CLOSES, id, 0, 0, 0, at)
+		}
+		if s[a+1]==OPENING||s[a+1]==CLOSING {
+			let opens = s[a+1]==OPENING
+			let next = opens ? min(most, s[a+2]+d.words[b+4]) : max(0, s[a+2]-d.words[b+3])
+			box(d, k, next, world.ask, 0)
+			for j in 0..3 {
+				world.ask[j] = world.ask[j]+skin
+				world.ask[j+3] = world.ask[j+3]-skin
+			}
+			let who = world.look(d.words[b+1], -1)
+			if who>0 {
+				if !opens&&d.words[b+6]!=0 {
+					s[a+6] = 0
+					s[a+1] = OPENING
+					hands.tell(told, TURNED_BACK, id, s[a+4], 0, who, at)
+				} else {
+					if s[a+6]==0 { hands.tell(told, BLOCKED, id, s[a+4], 0, who, at) }
+					s[a+6] = 1
+				}
+			} else {
+				s[a+6] = 0
+				s[a+2] = next
+				if opens&&next==most {
+					s[a+3] = tick
+					s[a+1] = OPEN
+					hands.tell(told, OPENED, id, s[a+4], 0, 0, at)
+				} else if !opens&&next==0 {
+					s[a+1] = SHUT
+					hands.tell(told, CLOSED, id, s[a+4], 0, 0, at)
+				}
+			}
+		}
+		shown[i] = s[a+2]*1000/most
+		box(d, k, s[a+2], boxes, 6*i)
+	}
+	return true
+}
+
+fn _order[T: real.Real](d: Doors[T], s: [long], orders: Doors[T], i: int, keys: [long], told: hands.Told[T]) {
+	let o = ORDER*i
+	let w = orders.words
+	let a = STANDS*hands.find(s, STANDS, w[o+1])
+	let k = hands.find(d.words, DOOR, w[o+1])
+	let b = DOOR*k
+	let id = w[o+1]
+	let who = w[o]
+	let at = _middle(d.numbers, DOOR_NUMBERS*k)
+	let what = w[o+2]!=TOGGLE ? w[o+2] : s[a+1]==SHUT||s[a+1]==CLOSING ? TO_OPEN : TO_CLOSE
+	var key = w[o+3]!=0
+	if !key&&d.words[b+7]!=0 { for j in int(w[o+4])..int(w[o+5]) { if keys[j]==d.words[b+7] { key = true } } }
+	if what==TO_LOCK||what==TO_UNLOCK {
+		let lock: long = what==TO_LOCK ? 1 : 0
+		if s[a+5]==lock { return }
+		if key { s[a+5] = lock }
+		hands.tell(told, !key ? REFUSED : lock!=0 ? LOCKED : UNLOCKED, id, who, key ? 0 : NO_KEY, 0, at)
+		return
+	}
+	if what==TO_CLOSE {
+		if s[a+1]==OPEN||s[a+1]==OPENING {
+			s[a+4] = who
+			s[a+1] = CLOSING
+			hands.tell(told, CLOSES, id, who, 0, 0, at)
+		}
+		return
+	}
+	if s[a+1]==OPEN||s[a+1]==OPENING { return }
+	if s[a+5]!=0 {
+		if !key {
+			hands.tell(told, REFUSED, id, who, IS_LOCKED, 0, at)
+			return
+		}
+		s[a+5] = 0
+		hands.tell(told, UNLOCKED, id, who, 0, 0, at)
+	}
+	if d.words[b+8]!=0&&w[o+3]==0&&side(d.numbers, DOOR_NUMBERS*k, orders.numbers, 3*i)!=d.words[b+8] {
+		hands.tell(told, REFUSED, id, who, WRONG_SIDE, 0, at)
+		return
+	}
+	s[a+4] = who
+	s[a+1] = OPENING
+	hands.tell(told, OPENS, id, who, 0, 0, at)
+}

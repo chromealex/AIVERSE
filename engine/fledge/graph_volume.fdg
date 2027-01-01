@@ -1,0 +1,51 @@
+// Branches of gas in a graph of an effect: their stages and what the editor begins with.
+use json_tree as jt
+
+let _stages = ["VolumeDomain", "VolumeSource", "VolumeAdvection", "VolumeCombustion", "VolumePressure", "VolumeOutput"]
+
+fn stage(kind: str) -> int = find(_stages, kind)
+
+// Whether a stage may stand right behind another. Only sources may follow each other.
+fn follows(a, b: int) -> bool = a>=0&&b>0&&(a<b||a==b&&a==1)&&a!=5
+
+fn has_volume(g: jt.Tree) -> bool = any(_items(g, "nodes"), n => stage(jt.text_of(n, "type", ""))>=0)
+
+fn _items(t: jt.Tree, name: str) -> [jt.Tree] {
+	let v = jt.part(t, name)
+	return v.kind==jt.LIST ? v.items : []
+}
+
+fn _free(ids: [str], name: str) -> str {
+	if !contains(ids, name) { return name }
+	var i = 2
+	while contains(ids, name+str(i)) { i += 1 }
+	return name+str(i)
+}
+
+const _SOFT = "{\"position\":[0,0,0],\"radius\":0.55,\"smoke\":8,\"temperature\":1,\"fuel\":0,\"acceleration\":[0,3,0]}"
+const _HOT = "{\"position\":[0,0,0],\"radius\":0.55,\"smoke\":3,\"temperature\":12,\"fuel\":8,\"acceleration\":[0,3,0]}"
+const _FOG = "{\"position\":[0,0,0],\"radius\":1.5,\"smoke\":8,\"temperature\":0,\"fuel\":0,\"acceleration\":[0,0,0]}"
+const _BLAST = "{\"mode\":\"impulse\",\"duration\":0.65,\"position\":[0,0.5,0],\"radius\":1.2,\"smoke\":10,\"temperature\":25,\"fuel\":18,\"acceleration\":[0,6,0],\"radialAcceleration\":35}"
+
+// The graph with one more branch: a volume, a source, the move of the gas, fire, pressure and the output in a row.
+fn with_preset(g: jt.Tree, name: str) -> jt.Tree! {
+	let nodes = copy(_items(g, "nodes"))
+	let links = copy(_items(g, "links"))
+	if jt.whole_of(g, "version", 0)!=2||jt.part(g, "nodes").kind!=jt.LIST||jt.part(g, "links").kind!=jt.LIST||jt.part(g, "outputs").kind!=jt.LIST||has_volume(g)||len(nodes)>250||len(links)>507||len(_items(g, "outputs"))>=16 { fail("Graph cannot admit a volume branch") }
+	if !contains(["fire", "smoke", "magic", "fog", "explosion", "trail"], name) { fail("Unknown volume preset") }
+	let cold = name=="smoke"||name=="fog"||name=="trail"
+	let domain = name=="trail" ? "{\"attachment\":\"trail\",\"dimension\":48,\"origin\":[-7,-2,-7],\"cellSize\":0.3}" : "{\"dimension\":32,\"origin\":[-2,-1,-2],\"cellSize\":0.125}"
+	let source = name=="fog" ? _FOG : name=="explosion" ? _BLAST : cold ? _SOFT : _HOT
+	let colour = name=="magic" ? "[0.5,1.5,7]" : "[6,1.4,0.15]"
+	let emission = cold ? 0 : name=="explosion" ? 2 : 1
+	let parts = [domain, source, "{\"buoyancy\":1,\"smokeDecay\":0.35,\"temperatureDecay\":1.2}", cold ? "{\"ignition\":0.3,\"burnRate\":0,\"heatYield\":2,\"smokeYield\":0.5}" : "{\"ignition\":0.3,\"burnRate\":6,\"heatYield\":2,\"smokeYield\":0.5}", "{\"pressureIterations\":12}", "{\"smokeColor\":[0.35,0.36,0.4],\"fireColor\":"+colour+",\"extinction\":2,\"emission\":"+str(emission)+",\"emissionThreshold\":0.4}"]
+	let ids = map(nodes, n => jt.text_of(n, "id", ""))
+	for i in 0..6 {
+		let id = _free(ids, "volume_"+["domain", "source", "advect", "burn", "pressure", "output"][i])
+		let at = [jt.literal(str([40, 270, 500, 730, 960, 1190][i])), jt.literal("320")]
+		if i>0 { push(links, jt.object(["from", "to"], [jt.text(ids[len(ids)-1]), jt.text(id)])) }
+		push(ids, id)
+		push(nodes, jt.object(["id", "type", "properties", "position"], [jt.text(id), jt.text(_stages[i]), jt.read(parts[i])?, jt.list(at)]))
+	}
+	return jt.with(jt.with(jt.with(g, "nodes", jt.list(nodes)), "links", jt.list(links)), "outputs", jt.added(jt.part(g, "outputs"), jt.text(ids[len(ids)-1])))
+}

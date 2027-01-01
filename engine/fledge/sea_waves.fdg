@@ -1,0 +1,390 @@
+// The open sea as a sum of waves: wind waves and swell (Elfouhaily et al. 1997) in five bands of wavelength. The amplitudes the transform on
+// the GPU moves on from (engine/render/NereidSeaWaves.h), a few rows at a time so that no frame waits for them, and the largest waves for what
+// rides on them, summed at one place. Steps count work, not time, so every machine takes as many.
+// Only for what is seen and for what floats on it in the picture: never an input of the simulation. GPU-TWIN: the displacement sheet itself.
+use math
+use simd
+
+extern fn tanh(x: f64) -> f64
+extern fn remainder(x, y: f64) -> f64
+
+const BANDS = 5
+const TAU: f64 = 6.283185307179586476925286766559
+const PI: f64 = 3.14159265358979323846
+const OMEGA: f64 = 0.84 // how old the sea is
+const LOOP: f64 = 1024.0 // seconds until the sea repeats
+const STEP = 8000 // points with a wave in a step: seventeen steps or so with 256 points to a band
+const WAVE = 16 // what a point with a wave costs, in points without one
+const TWO_DRAWS: u64 = 3663131626 // 2*0x6D2B79F5 in 32 bits
+
+value struct SeaWind {
+	gravity, speed, swell, heading: f64 // heading: where the wind blows to, radians from east to north
+	seed: long
+}
+
+// One wave of the sheet: its height and its point, the band times all points of a band plus the place in the band.
+value struct SeaHigh {
+	height: f64
+	point: int
+}
+
+// One wave that a body rides on: turns to the east and to the north, the way it runs, radians in a second, where it starts.
+value struct SeaCrest {
+	kx, ky, dx, dy, pace, phase, height: f64
+	band: int
+}
+
+value struct SeaSum {
+	east, north, up: f64
+}
+
+// What follows from the wind, in balance with it; gravity enters through the dispersion.
+struct Sea {
+	gravity, heading: f64
+	shortest: f64 // wave number where the skin of the water takes over from gravity
+	kp, cp, us, cm, am, sg, ks, wide, rms: f64
+}
+
+fn band_long(b: int) -> f64 = match b { 0 => 2311.0, 1 => 367.0, 2 => 58.7, 3 => 9.31, _ => 1.483 }
+fn _band_turn(b: int) -> f64 = match b { 0 => 0.0, 1 => 0.42, 2 => -0.31, 3 => 0.83, _ => -0.67 }
+
+fn shortest(gravity: f64) -> f64 = 370.0*sqrt(gravity/9.81)
+
+fn _pace(gravity, shortest, k: f64) -> f64 = sqrt(gravity*k*(1.0+k/shortest*(k/shortest)))
+
+fn _sea(w: SeaWind) -> Sea {
+	let g = w.gravity
+	let u = max(w.speed, 0.5)
+	let shortest = shortest(g)
+	let kp = g*(OMEGA/u)*(OMEGA/u)
+	let cp = _pace(g, shortest, kp)/kp
+	let z0 = 3.7e-5*u*u/g*math.pow(u/cp, 0.9)
+	let us = 0.41*u/math.log(10.0/z0)
+	let cm = sqrt(2.0*g/shortest)
+	// A swell from a wind far away: long, even, from another side.
+	let ks = kp*0.36
+	return Sea {
+		gravity: g, heading: w.heading, shortest: shortest, kp: kp, cp: cp, us: us, cm: cm,
+		am: 0.01*max(0.05, us<cm ? 1.0+math.log(us/cm) : 1.0+3.0*math.log(us/cm)), sg: 0.08*(1.0+4.0/(OMEGA*OMEGA*OMEGA)),
+		ks: ks, wide: ks*0.16, rms: u*u/g*0.035*w.swell
+	}
+}
+
+value struct SeaCurve {
+	all: f64 // strength of the waves of one length
+	along: f64 // how much more of them run with the wind than across it
+}
+
+fn _curve(s: Sea, k: f64) -> SeaCurve {
+	let c = _pace(s.gravity, s.shortest, k)/k
+	let l = math.exp(-1.25*(s.kp/k)*(s.kp/k))
+	let r = sqrt(k/s.kp)-1.0
+	let low = 0.5*0.006*sqrt(OMEGA)*s.cp/c*l*math.pow(1.7, math.exp(-r*r/(2.0*s.sg*s.sg)))*math.exp(-OMEGA/sqrt(10.0)*r)
+	let high = 0.5*s.am*s.cm/c*math.exp(-0.25*(k/s.shortest-1.0)*(k/s.shortest-1.0))*l
+	return SeaCurve { all: low+high, along: tanh(math.log(2.0)/4.0+4.0*math.pow(c/s.cp, 2.5)+0.13*s.us/s.cm*math.pow(s.cm/c, 2.5)) }
+}
+
+fn _cut(band, n: int) -> f64 = TAU/band_long(band)*f64(n)*(band==0 ? 0.25 : 0.21)
+
+fn _mixed(seed: u64) -> f64 {
+	var t = (seed^seed>>15)*(1|seed)&0xFFFFFFFF
+	t = (t+((t^t>>7)*(61|t)&0xFFFFFFFF)&0xFFFFFFFF)^t
+	return f64(long(t^t>>14))/4294967296.0
+}
+
+// What was drawn before a point: two numbers for each point before it.
+fn _seed(w: SeaWind, point: int) -> u64 = u64(1234567+w.seed%100003)+TWO_DRAWS*u64(point)&0xFFFFFFFF
+
+fn _swell_way(x: f64) -> f64 {
+	let c = math.cos(math.clamp(math.atan2(math.sin(x), math.cos(x))*4.0, -PI/2.0, PI/2.0))
+	return c*c
+}
+
+// One row of a band: two numbers for each point into `one`. `far` keeps what depends on the length of a wave only: eight points share it.
+// Points without a wave only draw their two numbers, so that the others stay what they are.
+fn _row(s: Sea, w: SeaWind, n, b, y: int, one, far, sums: [f64], big: [SeaHigh]) -> int {
+	let half = n/2
+	let long_ = band_long(b)
+	let d = TAU/long_
+	let c = math.cos(_band_turn(b))
+	let sn = math.sin(_band_turn(b))
+	let from = b>0 ? _cut(b-1, n) : 0.0
+	let to = b<BANDS-1 ? _cut(b, n) : 1e9
+	let wc = math.cos(w.heading)
+	let ws = math.sin(w.heading)
+	let py = f64(y<half ? y : y-n)*d
+	var seed = _seed(w, (b*n+y)*n)
+	var cost = n
+	var sum = sums[0]
+	var slope = sums[1]
+	for x in 0..n {
+		let at = (y*n+x)*2
+		let px = f64(x<half ? x : x-n)*d
+		let kk = px*px+py*py
+		if x==half||y==half||kk<=from*from||kk>to*to||kk<=0.0 {
+			seed = seed+TWO_DRAWS&0xFFFFFFFF
+			one[at] = 0.0
+			one[at+1] = 0.0
+			continue
+		}
+		let k = sqrt(kk)
+		seed = seed+0x6D2B79F5&0xFFFFFFFF
+		let r = sqrt(-2.0*math.log(1.0-_mixed(seed)*0.9999))
+		seed = seed+0x6D2B79F5&0xFFFFFFFF
+		let t = TAU*_mixed(seed)
+		let kx = c*px-sn*py
+		let ky = sn*px+c*py
+		let ax = min(x, n-x)
+		let ay = min(y, n-y)
+		let e = (max(ax, ay)*(half+1)+min(ax, ay))*3
+		if far[e]<0.0 {
+			let v = _curve(s, k)
+			let q = (k-s.ks)/s.wide
+			far[e] = v.all/(TAU*k*k*k*k)
+			far[e+1] = v.along
+			far[e+2] = abs(q)<13.0 ? s.rms*s.rms*math.exp(-q*q/2.0)/(s.wide*2.5066*s.ks)*4.0/PI : 0.0
+		}
+		let f = (kx*wc+ky*ws)/k // cosine of the way between wave and wind
+		var p = far[e]*(1.0+far[e+1]*(2.0*f*f-1.0))*(1.0+math.clamp(f*1.6, -0.94, 0.94))
+		if far[e+2]>0.0 { p += far[e+2]*_swell_way(math.atan2(ky, kx)-(w.heading+0.75)) }
+		p *= d*d
+		let a = sqrt(p)/2.0
+		sum += p
+		slope += p*kk
+		cost += WAVE
+		one[at] = a*r*math.cos(t)
+		one[at+1] = a*r*math.sin(t)
+		if b<3&&a>0.0 { push(big, SeaHigh { height: 2.0*a*r, point: (b*n+y)*n+x }) }
+	}
+	sums[0] = sum
+	sums[1] = slope
+	return cost
+}
+
+// Every point beside the one that runs against it, scaled to a few units.
+fn _pair(n, b: int, one, sums: [f64], start, scale, steep: [f32]) {
+	let s: f32 = sums[0]>0.0 ? f32(4.0/sqrt(sums[0])) : f32(1.0)
+	scale[b] = s
+	steep[b] = sums[1]>0.0 ? f32(sqrt(sums[0]/sums[1])) : f32(1.0)
+	sums[0] = 0.0
+	sums[1] = 0.0
+	let by = f64(s)
+	for y in 0..n {
+		let against = (n-y)%n*n
+		var o = (y*n*BANDS+b*n)*4
+		for x in 0..n {
+			let j = (y*n+x)*2
+			let m = (against+(n-x)%n)*2
+			start[o] = f32(one[j]*by)
+			start[o+1] = f32(one[j+1]*by)
+			start[o+2] = f32(one[m]*by)
+			start[o+3] = f32(-one[m+1]*by)
+			o += 4
+		}
+	}
+}
+
+// Some of the work. `at` holds the band and the row that come next, the band is BANDS when the amplitudes are whole. Gives the waves of these
+// rows that a body can ride on.
+fn step(w: SeaWind, n: int, all: bool, at: [int], one, far, sums: [f64], start, scale, steep: [f32]) -> [SeaHigh] {
+	let s = _sea(w)
+	let big: [SeaHigh] = []
+	var left = STEP*WAVE
+	while at[0]<BANDS&&(all||left>0) {
+		if at[1]==0 { for i in 0..(n/2+1)*(n/2+1) { far[i*3] = -1.0 } }
+		if at[1]<n {
+			left -= _row(s, w, n, at[0], at[1], one, far, sums, big)
+			at[1] = at[1]+1
+		} else {
+			_pair(n, at[0], one, sums, start, scale, steep)
+			at[0] = at[0]+1
+			at[1] = 0
+			left = 0
+		}
+	}
+	return big
+}
+
+fn _crest(wind: SeaWind, n: int, short: f64, w: SeaHigh) -> SeaCrest {
+	let band = w.point/(n*n)
+	let x = w.point%n
+	let y = w.point/n%n
+	let long_ = band_long(band)
+	let px = f64(x<n/2 ? x : x-n)*(TAU/long_)
+	let py = f64(y<n/2 ? y : y-n)*(TAU/long_)
+	let c = math.cos(_band_turn(band))
+	let s = math.sin(_band_turn(band))
+	let kx = c*px-s*py
+	let ky = s*px+c*py
+	let k = sqrt(px*px+py*py)
+	let t = TAU*_mixed(_seed(wind, w.point)+TWO_DRAWS&0xFFFFFFFF)
+	// A point of the sheet stands in its middle, half a step from the corner the transform counts from.
+	return SeaCrest {
+		kx: kx/TAU, ky: ky/TAU, dx: kx/k, dy: ky/k, pace: floor(_pace(wind.gravity, short, k)/(TAU/LOOP)+0.5)*(TAU/LOOP)/TAU,
+		phase: (t-(px+py)*long_/f64(2*n))/TAU, height: w.height, band: band
+	}
+}
+
+// The waves a body rides on: from the largest down to where half a hundredth of their strength is left out. Most waves are smaller than that, so
+// they are counted by their size first and only the ones that can belong are put in order.
+const SIZES = 4096
+fn largest(wind: SeaWind, n: int, waves: [SeaHigh]) -> [SeaCrest] {
+	var top = 0.0
+	var all = 0.0
+	for w in waves {
+		top = max(top, w.height)
+		all += w.height*w.height
+	}
+	if top<=0.0 { return [] }
+	let sizes = array(SIZES, 0.0)
+	let by = f64(SIZES-1)/top
+	for w in waves { sizes[int(w.height*by)] += w.height*w.height }
+	var least = SIZES
+	var sum = 0.0
+	while least>0&&sum<all*0.995 {
+		least--
+		sum += sizes[least]
+	}
+	let kept: [SeaHigh] = []
+	for w in waves { if int(w.height*by)>=least-1 { push(kept, w) } } // one more: sums in another order differ in the last digits
+	sort_by(kept, (a, b) => a.height>b.height)
+	let out: [SeaCrest] = []
+	let short = shortest(wind.gravity)
+	sum = 0.0
+	for w in kept {
+		if sum>=all*0.995 { break }
+		sum += w.height*w.height
+		push(out, _crest(wind, n, short, w))
+	}
+	return out
+}
+
+// Waves shorter than the last band: always roughness.
+fn rest(w: SeaWind, n: int) -> f64 {
+	let s = _sea(w)
+	var sum = 0.0
+	var k = TAU/band_long(BANDS-1)*f64(n)/2.0
+	while k<4000.0 {
+		sum += _curve(s, k).all/k*k*0.03/2.0
+		k *= 1.03
+	}
+	return sum
+}
+
+// Four waves that are summed together. Lengths are in turns: a wave stands at kx*east+ky*north-pace*seconds+phase; dx and dy are the way it runs.
+value struct SeaFour {
+	kx0, kx1, kx2, kx3, ky0, ky1, ky2, ky3, pace0, pace1, pace2, pace3, phase0, phase1, phase2, phase3: f64
+	dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3, height0, height1, height2, height3: f32
+}
+
+// How far a wave is from its last whole turn or its next one.
+const NEAREST: f64 = 6755399441055744.0 // 1.5*2^52: added and taken away again it leaves the nearest whole number
+fn _part(kx, ky, pace, phase: simd.f64x2, east, north, seconds: f64) -> simd.f64x2 {
+	let turns = kx*east+ky*north-pace*seconds+phase
+	return turns-(turns+NEAREST-NEAREST)
+}
+
+// Sum of the first `count` groups of waves at a place in metres and a moment in seconds, for less than 2^31 turns. Sines to a thousandth: there
+// are thousands of waves.
+fn sum(waves: [SeaFour], count: int, east, north, seconds: f64) -> SeaSum {
+	var e = simd.f32x4_splat(f32(0.0))
+	var n = e
+	var u = e
+	let eight: f32 = 8.0
+	let sixteen: f32 = 16.0
+	let low: f32 = 0.775
+	let high: f32 = 0.225
+	let quarter: f32 = 0.25
+	for i in 0..count {
+		let w = waves[i]
+		let p = _part(simd.f64x2(w.kx0, w.kx1), simd.f64x2(w.ky0, w.ky1), simd.f64x2(w.pace0, w.pace1), simd.f64x2(w.phase0, w.phase1), east, north, seconds)
+		let q = _part(simd.f64x2(w.kx2, w.kx3), simd.f64x2(w.ky2, w.ky3), simd.f64x2(w.pace2, w.pace3), simd.f64x2(w.phase2, w.phase3), east, north, seconds)
+		let x = simd.f32x4(f32(p.a), f32(p.b), f32(q.a), f32(q.b))
+		let a = simd.f32x4_abs(x)
+		let s = eight*x-sixteen*x*a
+		let r = quarter-a
+		let c = eight*r-sixteen*r*simd.f32x4_abs(r)
+		let h = simd.f32x4(w.height0, w.height1, w.height2, w.height3)
+		let side = s*(low+high*simd.f32x4_abs(s))*h
+		e = e-side*simd.f32x4(w.dx0, w.dx1, w.dx2, w.dx3)
+		n = n-side*simd.f32x4(w.dy0, w.dy1, w.dy2, w.dy3)
+		u = u+c*(low+high*simd.f32x4_abs(c))*h
+	}
+	return SeaSum { east: f64(simd.f32x4_sum(e)), north: f64(simd.f32x4_sum(n)), up: f64(simd.f32x4_sum(u)) }
+}
+
+// Metres of depth in which the waves of a band lose most of their height.
+fn shoal(b: int) -> f64 = match b { 0 => 3.2, 1 => 1.3, 2 => 0.35, 3 => 0.10, _ => 0.03 }
+
+// The height of the surface over a place, and in `east` how far the waves have carried the water that stands here from its place on the still
+// sea. near: the groups of each band that move the water sideways enough to matter; open: the share of the waves of an open sea.
+fn stand(a, b, c: [SeaFour], near: [int], east, north, seconds, depth, open: f64) -> SeaSum {
+	var qe = east
+	var qn = north
+	var up = 0.0
+	var aside = 0.0
+	for pass in 0..3 { // the point of the still sea that has come to stand here
+		var de = 0.0
+		var dn = 0.0
+		up = 0.0
+		for band in 0..3 {
+			let waves = band==0 ? a : band==1 ? b : c
+			let part = (1.0-math.exp(-depth/shoal(band)))*open
+			let s = sum(waves, pass<2 ? min(near[band], len(waves)) : len(waves), qe, qn, seconds)
+			de += s.east*part
+			dn += s.north*part
+			up += s.up*part
+		}
+		if pass<2 {
+			qe = east-de
+			qn = north-dn
+		} else {
+			aside = math.hypot(de, dn)
+		}
+	}
+	return SeaSum { east: aside, north: 0.0, up: up }
+}
+
+// Where the wind blows to at a height `y` of a unit sphere, radians from the east to the north: trade winds, westerlies, polar winds. A body that is locked or turns slowly
+// has one cell of wind to the pole.
+fn belt(y: f64, is_slow: bool) -> f64 {
+	let lat = math.asin(math.clamp(y, -1.0, 1.0))
+	let a = abs(lat)*180.0/PI
+	let side = lat<0.0 ? -1.0 : 1.0
+	let west = is_slow||a<30.0||a>62.0
+	return (west ? PI : 0.0)+side*(west ? 0.45 : 0.4)
+}
+
+fn differs(a, b: SeaWind) -> bool {
+	let turn = a.heading-b.heading
+	let same = a.gravity==b.gravity&&a.speed==b.speed&&a.swell==b.swell&&b.heading==b.heading&&a.seed==b.seed
+	return !same||abs(math.atan2(math.sin(turn), math.cos(turn)))>0.3
+}
+
+fn _share(x: f64) -> f32 = f32(x-floor(x))
+// Whole numbers that a float holds; past 8 million cells the noise begins anew.
+fn _cell(x: f64) -> f32 = f32(remainder(floor(x), 16777216.0))
+
+// Of the block of sea_waves.fdg of the shaders: for each band its axes over its length and where the place stands in it, then the places in eight
+// sheets of noise and their cells. side: points of a band.
+fn sheets(e, n: f64, side: int, out: [f32]) {
+	for b in 0..BANDS {
+		let c = math.cos(_band_turn(b))
+		let s = math.sin(_band_turn(b))
+		let l = band_long(b)
+		out[b*4] = f32(c/l)
+		out[b*4+1] = f32(s/l)
+		out[b*4+2] = f32(f64(side)/l)
+		out[b*4+3] = f32(shoal(b))
+		out[20+b*4] = _share((c*e+s*n)/l)
+		out[20+b*4+1] = _share((c*n-s*e)/l)
+	}
+	for i in 0..8 {
+		let wide = match i { 0 => 1900.0, 1 => 430.0, 2 => 137.0, 3 => 41.0, 4 => 71.0, 5 => 19.0, 6 => 12.0, _ => 6.0 }
+		let tall = match i { 0 => 900.0, 1 => 270.0, _ => wide }
+		out[40+i*4] = _share(e/wide)
+		out[40+i*4+1] = _share(n/tall)
+		out[72+i*4] = _cell(e/wide)
+		out[72+i*4+1] = _cell(n/tall)
+	}
+}

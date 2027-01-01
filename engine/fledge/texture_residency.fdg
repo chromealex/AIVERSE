@@ -1,0 +1,41 @@
+// Which levels of a streamed texture are on the GPU. A level can be sampled when all of its layers are there and every coarser one too.
+
+const ABSENT = 0
+const CLAIMED = 1 // somebody uploads it
+const RESIDENT = 2
+
+// The next absent part, coarse levels first: level*layers+layer. -1 if there is none.
+fn next(states: [u8], levels, layers: int) -> int {
+	for back in 0..levels {
+		let start = (levels-1-back)*layers
+		for i in start..start+layers {
+			if states[i]==ABSENT { return i }
+		}
+	}
+	return -1
+}
+
+fn whole(states: [u8], level, layers: int) -> bool {
+	for i in level*layers..(level+1)*layers {
+		if states[i]!=RESIDENT { return false }
+	}
+	return true
+}
+
+// The finest level that can be sampled; `levels` if there is none.
+fn finest(states: [u8], levels, layers: int) -> int {
+	var level = levels
+	while level>0&&whole(states, level-1, layers) { level-- }
+	return level
+}
+
+test "a level waits for all of its layers" {
+	let states: [u8] = array(6, 0)
+	assert next(states, 3, 2)==4&&finest(states, 3, 2)==3
+	states[4] = CLAIMED
+	assert next(states, 3, 2)==5
+	states[4] = RESIDENT
+	assert finest(states, 3, 2)==3
+	states[5] = RESIDENT
+	assert finest(states, 3, 2)==2&&next(states, 3, 2)==2
+}

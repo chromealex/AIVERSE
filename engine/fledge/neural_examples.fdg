@@ -1,0 +1,129 @@
+// Files of examples for the training of networks (engine/neural/NeuralDataset.h), in the format SYNDS1: a head of 16 bytes, then rows of words of
+// four bytes: tick, entity, episode, reward, what was seen, what was done. The words cross as they stand in the file.
+
+use encoding
+use fs
+use gpu
+
+const HEAD = 16
+const MAGIC = "SYNDS1\0\0"
+
+fn write(words: [u32], seen, done: long) -> [u8] {
+	let out: [u8] = array(HEAD+len(words)*4, 0)
+	for i in 0..8 {
+		out[i] = MAGIC[i]
+	}
+	_word(out, 8, seen)
+	_word(out, 12, done)
+	for i in 0..len(words) {
+		_word(out, HEAD+i*4, words[i])
+	}
+	return out
+}
+
+fn _word(out: [u8], at: int, w: long) {
+	out[at] = int(w&255)
+	out[at+1] = int(w>>8&255)
+	out[at+2] = int(w>>16&255)
+	out[at+3] = int(w>>24&255)
+}
+
+// How many numbers of a row were seen and done, both 0 without rows.
+fn sizes(file: [u8]) -> [long]! {
+	if len(file)<HEAD {
+		fail("not a SYNDS1 dataset")
+	}
+	for i in 0..8 {
+		if file[i]!=MAGIC[i] {
+			fail("not a SYNDS1 dataset")
+		}
+	}
+	let seen = long(encoding.get_le(file, 8, 4))
+	let done = long(encoding.get_le(file, 12, 4))
+	let words = (len(file)-HEAD)/4
+	if (len(file)-HEAD)%4!=0||words!=0&&(seen==0||done==0||words%(4+seen+done)!=0) {
+		fail("truncated SYNDS1 dataset")
+	}
+	return words==0 ? [long(0), 0] : [seen, done]
+}
+
+fn read(words: [u32], file: [u8]) {
+	for i in 0..len(words) {
+		let at = HEAD+i*4
+		words[i] = long(file[at])|long(file[at+1])<<8|long(file[at+2])<<16|long(file[at+3])<<24
+	}
+}
+
+// Examples that are being collected. The first one says how many numbers each has.
+struct Examples {
+	words: [u32]
+	seen, done: int
+}
+
+fn examples() -> Examples = Examples { words: [], seen: 0, done: 0 }
+
+fn _stride(x: Examples) -> int = 4+x.seen+x.done
+
+fn count(x: Examples) -> int = len(x.words)/_stride(x)
+
+// False: nothing was seen or done, or another count of numbers than before.
+fn add(x: Examples, tick, entity, episode: long, reward: f32, seen, done: [f32]) -> bool {
+	if len(seen)==0||len(done)==0 { return false }
+	if len(x.words)==0 {
+		x.seen = len(seen)
+		x.done = len(done)
+	}
+	if len(seen)!=x.seen||len(done)!=x.done { return false }
+	push(x.words, tick)
+	push(x.words, entity)
+	push(x.words, episode)
+	push(x.words, gpu.bits(reward))
+	for v in seen { push(x.words, gpu.bits(v)) }
+	for v in done { push(x.words, gpu.bits(v)) }
+	return true
+}
+
+fn _numbers(x: Examples, row, from, many: int) -> [f32] = map(range(0, many), i => gpu.number(x.words[row*_stride(x)+from+i]))
+
+fn tick(x: Examples, row: int) -> long = x.words[row*_stride(x)]
+fn entity(x: Examples, row: int) -> long = x.words[row*_stride(x)+1]
+fn episode(x: Examples, row: int) -> long = x.words[row*_stride(x)+2]
+fn reward(x: Examples, row: int) -> f32 = gpu.number(x.words[row*_stride(x)+3])
+fn seen(x: Examples, row: int) -> [f32] = _numbers(x, row, 4, x.seen)
+fn done(x: Examples, row: int) -> [f32] = _numbers(x, row, 4+x.seen, x.done)
+
+fn file_of(x: Examples) -> [u8] = write(x.words, x.seen, x.done)
+
+fn from_file(file: [u8]) -> Examples! {
+	let two = sizes(file)?
+	let x = Examples { words: array((len(file)-HEAD)/4, 0), seen: int(two[0]), done: int(two[1]) }
+	read(x.words, file)
+	return x
+}
+
+fn save(x: Examples, path: str) -> ! {
+	if let _ = fs.write(path, str(file_of(x))) {} else { fail("cannot write dataset file") }
+}
+
+test "a file and back" {
+	let words: [u32] = [1, 2, 3, 4294967295, 5, 6, 7]
+	let file = write(words, 1, 2)
+	assert len(file)==44
+	let two = sizes(file)??[]
+	assert two[0]==1&&two[1]==2
+	let again: [u32] = array(7, 0)
+	read(again, file)
+	assert again[3]==4294967295&&again[6]==7
+	pop(file)
+	if let _ = sizes(file) { assert false }
+}
+
+test "examples are collected" {
+	let x = examples()
+	assert !add(x, 1, 2, 3, 0.0, [], [1.0])
+	assert add(x, 7, 2, 3, 0.5, [1.0, -2.0], [4.0])&&add(x, 4294967295, 2, 4, -0.5, [5.0, 6.0], [8.0])
+	assert !add(x, 9, 2, 3, 0.5, [1.0], [4.0])&&count(x)==2
+	let back = from_file(file_of(x))?
+	assert count(back)==2&&tick(back, 1)==4294967295&&episode(back, 1)==4&&reward(back, 1)==-0.5
+	assert seen(back, 0)[1]==-2.0&&done(back, 1)[0]==8.0
+}

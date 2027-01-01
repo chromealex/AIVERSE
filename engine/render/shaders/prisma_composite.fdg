@@ -1,0 +1,528 @@
+// The last pass of PRISMA: everything that is laid over the finished scene in one draw. The engine picks the effects by what it defines
+// before the text (kPfNames in engine/render/Prisma.cpp), one program for each mix that a frame asks for.
+// Textures: 0 scene, 1 bloom, 2 blurred for the tilt-shift, 3 sun shafts, 4 colour table, 5 to 8 of a shader graph, 9 exposure, 10 flares,
+// 11 dirt of the lens, 12 streaks, 13 halation, 14 depth of the scene.
+// shaders.py: hole graph_over
+// shaders.py: open has_distort = defined(PF_DISTORT)
+// shaders.py: open has_haze = defined(PF_HAZE)
+// shaders.py: open has_shock = defined(PF_SHOCK)
+// shaders.py: open moves_picture = defined(PF_DISTORT) || defined(PF_HAZE) || defined(PF_SHOCK)
+// shaders.py: open has_pixelate = defined(PF_PIXELATE)
+// shaders.py: open splits_colours = defined(PF_CA) || defined(PF_DISTORT)
+// shaders.py: open has_fringes = defined(PF_CA)
+// shaders.py: open has_sharpen = defined(PF_SHARPEN)
+// shaders.py: open has_tilt = defined(PF_TILT)
+// shaders.py: open has_bloom = defined(PF_BLOOM)
+// shaders.py: open has_shafts = defined(PF_SHAFTS)
+// shaders.py: open has_flare = defined(PF_FLARE)
+// shaders.py: open has_dirt_picture = defined(PF_DIRT_TEX)
+// shaders.py: open has_streaks = defined(PF_STREAKS)
+// shaders.py: open has_halation = defined(PF_HALATION)
+// shaders.py: open has_exposure = defined(PF_AUTO_EXPOSURE)
+// shaders.py: open has_grade = defined(PF_GRADE)
+// shaders.py: open has_lut = defined(PF_LUT)
+// shaders.py: open has_posterize = defined(PF_POSTERIZE)
+// shaders.py: open has_vignette = defined(PF_VIGNETTE)
+// shaders.py: open has_grain = defined(PF_GRAIN)
+// shaders.py: open has_underwater = defined(PF_UNDERWATER)
+// shaders.py: open has_underwater_depth = defined(PF_UNDERWATER_DEPTH)
+// shaders.py: open has_waterline = defined(PF_WATERLINE)
+// shaders.py: open has_drops = defined(PF_LENS_WATER)
+// shaders.py: open has_fade = defined(PF_FADE)
+// shaders.py: open has_bars = defined(PF_LETTERBOX)
+// shaders.py: open has_graph = defined(PF_GRAPH)
+
+use post
+use postfx_hole as hole
+
+struct Look {
+	px: vec4
+	grade0: vec4
+	grade1: vec4
+	lift: vec4
+	gamma: vec4
+	gain: vec4
+	filt: vec4
+	vig: vec4
+	bloom: vec4
+	shafts: vec4
+	tilt: vec4
+	fade: vec4
+	lut: vec4
+	lbox: vec4
+	graph_frame: vec4
+	underwater0: vec4
+	underwater1: vec4
+	underwater2: vec4
+	inverse_view_proj0: vec4
+	inverse_view_proj1: vec4
+	inverse_view_proj2: vec4
+	inverse_view_proj3: vec4
+	underwater_camera: vec4
+	lens_water0: vec4
+	lens_water1: vec4
+	lens_water2: vec4
+	waterline0: vec4
+	waterline1: vec4
+	distort0: vec4
+	distort1: vec4
+	haze: vec4
+	shock0: vec4
+	shock1: vec4
+	shock2: vec4
+	shock3: vec4
+	shock_s: vec4
+	flare: vec4
+	streaks: vec4
+	halation: vec4
+}
+
+fn has_distort() -> bool { return true }
+fn has_haze() -> bool { return true }
+fn has_shock() -> bool { return true }
+fn moves_picture() -> bool { return true }
+fn has_pixelate() -> bool { return true }
+fn splits_colours() -> bool { return true }
+fn has_fringes() -> bool { return true }
+fn has_sharpen() -> bool { return true }
+fn has_tilt() -> bool { return true }
+fn has_bloom() -> bool { return true }
+fn has_shafts() -> bool { return true }
+fn has_flare() -> bool { return true }
+fn has_dirt_picture() -> bool { return true }
+fn has_streaks() -> bool { return true }
+fn has_halation() -> bool { return true }
+fn has_exposure() -> bool { return true }
+fn has_grade() -> bool { return true }
+fn has_lut() -> bool { return true }
+fn has_posterize() -> bool { return true }
+fn has_vignette() -> bool { return true }
+fn has_grain() -> bool { return true }
+fn has_underwater() -> bool { return true }
+fn has_underwater_depth() -> bool { return true }
+fn has_waterline() -> bool { return true }
+fn has_drops() -> bool { return true }
+fn has_fade() -> bool { return true }
+fn has_bars() -> bool { return true }
+fn has_graph() -> bool { return true }
+
+@vertex
+fn vs_main(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+fn noise(p: vec2) -> float {
+	return fract(sin(dot(p, vec2(12.9898, 78.233)))*43758.5453)
+}
+fn lens_hash(p: vec2) -> float {
+	var q = fract(vec3(p.x, p.y, p.x)*0.1031)
+	q += dot(q, q.yzx+33.33)
+	return fract((q.x+q.y)*q.z)
+}
+// Waterline (lensWater "waterline"): world point on the view ray through
+// screen position sp at clip depth z, from four inverse view-projection columns.
+fn unprojected(u: Look, sp: vec2, z: float) -> vec3 {
+	let h = u.inverse_view_proj0*(sp.x*2.0-1.0)+u.inverse_view_proj1*(sp.y*2.0-1.0)+u.inverse_view_proj2*z+u.inverse_view_proj3
+	return h.xyz/max(abs(h.w), 0.000001)*select(-1.0, 1.0, h.w>=0.0)
+}
+// Lens distortion (lensDistortion): d0 = (k, panini, scale, aspect), d1 = (tan half fov x, y, chromatic, -).
+// Panini_Generic of the Unity/UE post stacks; then radial barrel (k > 0) / pincushion (k < 0).
+fn distorted(sp: vec2, d0: vec4, d1: vec4) -> vec2 {
+	var c = (sp-vec2(0.5))*2.0/max(d0.z, 0.0001)
+	if d0.y>0.0001 {
+		var v = c*d1.xy
+		let dd = d0.y
+		let view_dist = 1.0+dd
+		let hyp = v.x*v.x+view_dist*view_dist
+		let isect_d = v.x*dd
+		let discrim = max(hyp-isect_d*isect_d, 0.0)
+		let cyl_minus_d = (-isect_d*v.x+view_dist*sqrt(discrim))/hyp
+		let cyl = cyl_minus_d+dd
+		v = v*(cyl/view_dist)/max(cyl-dd, 0.0001)
+		c = v/max(d1.xy, vec2(0.0001))
+	}
+	let a = c*vec2(d0.w, 1.0)
+	let r2 = dot(a, a)/(d0.w*d0.w+1.0)
+	c *= 1.0+d0.x*r2
+	return c*0.5+vec2(0.5)
+}
+// Shockwave ring offset (heatHaze): w = (centre uv, radius, thickness), uv units of height.
+fn shock_offset(sp: vec2, w: vec4, strength: float, aspect: float) -> vec2 {
+	if w.z<=0.0||strength==0.0 { return vec2(0.0) }
+	let d = (sp-w.xy)*vec2(aspect, 1.0)
+	let r = length(d)
+	let x = (r-w.z)/max(w.w, 0.0001)
+	let ring = exp(-x*x*3.0)*x
+	return d/max(r, 0.0001)*vec2(1.0/max(aspect, 0.0001), 1.0)*ring*strength
+}
+// Procedural lens dirt: three layers of soft random smudges (lensFlare without a dirt texture).
+fn dirt_layer(p: vec2, scale: float, seed: float) -> float {
+	let g = p*scale
+	let c = floor(g)
+	let f = fract(g)
+	var v = float(0.0)
+	for y in -1..2 {
+		for x in -1..2 {
+			let cell = vec2(float(x), float(y))
+			let id = c+cell+vec2(seed)
+			let h = lens_hash(id)
+			let o = vec2(lens_hash(id+vec2(7.1, 2.3)), lens_hash(id+vec2(3.7, 9.1)))
+			let r = 0.25+0.55*lens_hash(id+vec2(11.3, 5.9))
+			let dd = length(cell+o-f)
+			v = max(v, (1.0-smoothstep(r*0.3, r, dd))*step(0.5, h)*(0.35+0.65*h))
+		}
+	}
+	return v
+}
+fn smudges(p: vec2) -> float {
+	return clamp(dirt_layer(p, 2.5, 1.0)*0.6+dirt_layer(p, 6.0, 13.0)*0.45+dirt_layer(p, 15.0, 29.0)*0.3, 0.0, 1.0)
+}
+// Three travelling waves; w = (surfaceOffset, height, length, speed).
+fn water_wave(p: vec2, t: float, w: vec4) -> float {
+	let k = 6.2831853/max(w.z, 0.05)
+	let c = t*w.w*k
+	return w.y*(0.6*sin(p.x*k+c)+0.4*sin(p.y*k*0.71-c*1.3)+0.25*sin((p.x+p.y)*k*1.9+c*0.7))
+}
+
+@fragment
+fn fs_main(
+	corner: post.Corner,
+	@slot(0) u: Look,
+	@slot(0) scene: texture2d,
+	@slot(0) scene_sampler: sampler,
+	@slot(1) glow: texture2d,
+	@slot(1) glow_sampler: sampler,
+	@slot(2) soft: texture2d,
+	@slot(2) soft_sampler: sampler,
+	@slot(3) rays: texture2d,
+	@slot(3) rays_sampler: sampler,
+	@slot(4) table: texture2d,
+	@slot(4) table_sampler: sampler,
+	@slot(5) first: texture2d,
+	@slot(5) first_sampler: sampler,
+	@slot(6) second: texture2d,
+	@slot(6) second_sampler: sampler,
+	@slot(7) third: texture2d,
+	@slot(7) third_sampler: sampler,
+	@slot(8) fourth: texture2d,
+	@slot(8) fourth_sampler: sampler,
+	@slot(9) exposure: texture2d,
+	@slot(9) exposure_sampler: sampler,
+	@slot(10) ghosts: texture2d,
+	@slot(10) ghosts_sampler: sampler,
+	@slot(11) dirt: texture2d,
+	@slot(11) dirt_sampler: sampler,
+	@slot(12) lines: texture2d,
+	@slot(12) lines_sampler: sampler,
+	@slot(13) halo: texture2d,
+	@slot(13) halo_sampler: sampler,
+	@slot(14) depths: texture2d,
+	@slot(14) depths_sampler: sampler,
+) -> vec4 {
+	let s = corner.at
+	// When output-history reconstruction fails after a jittered scene frame,
+	// restore stable screen-space sampling in the fallback composite.
+	// graphFrame.zw remains zero on normal frames; the caller owns this
+	// uniform and leaves HUD/UI rasterization untouched.
+	var sp = clamp(s+u.graph_frame.zw, vec2(0.0), vec2(1.0))
+	var inside_picture = float(1.0)
+	if has_distort() {
+		sp = distorted(sp, u.distort0, u.distort1)
+		inside_picture = step(0.0, sp.x)*step(sp.x, 1.0)*step(0.0, sp.y)*step(sp.y, 1.0)
+	}
+	if has_haze() {
+		let t = u.graph_frame.x*u.haze.z
+		let m = select(1.0-smoothstep(u.haze.w-0.12, u.haze.w, sp.y), 1.0, u.haze.w>=0.999)
+		let nn = vec2(sin(sp.y*u.haze.y*6.2831853+t*3.1+sin(sp.x*u.haze.y*2.3+t)), cos(sp.x*u.haze.y*4.7-t*2.3+sin(sp.y*u.haze.y*3.1-t*0.7)))
+		sp += nn*u.haze.x*u.px.xy*m
+	}
+	if has_shock() {
+		let aspect = u.px.y/u.px.x
+		sp += shock_offset(sp, u.shock0, u.shock_s.x, aspect)+shock_offset(sp, u.shock1, u.shock_s.y, aspect) +
+			shock_offset(sp, u.shock2, u.shock_s.z, aspect)+shock_offset(sp, u.shock3, u.shock_s.w, aspect)
+	}
+	if moves_picture() { sp = clamp(sp, vec2(0.0), vec2(1.0)) }
+	if has_pixelate() {
+		let cell = u.px.xy*u.grade1.w
+		sp = (floor(sp/cell)+0.5)*cell
+	}
+	let uv = post.turned(sp, u.px.z)
+	var col = vec3(0.0)
+	if splits_colours() {
+		var cd = vec2(0.0)
+		if has_fringes() { cd += (sp-0.5)*(u.vig.w*0.012) }
+		if has_distort() { cd += (sp-0.5)*(u.distort1.z*0.02) }
+		cd = post.way(cd, u.px.z)
+		col = vec3(sample_level(scene, scene_sampler, uv+cd, 0.0).r, sample_level(scene, scene_sampler, uv, 0.0).g, sample_level(scene, scene_sampler, uv-cd, 0.0).b)
+	} else {
+		col = sample_level(scene, scene_sampler, uv, 0.0).rgb
+	}
+	if has_sharpen() {
+		let o = u.px.xy*0.66
+		let n = (sample_level(scene, scene_sampler, uv+o, 0.0).rgb+sample_level(scene, scene_sampler, uv-o, 0.0).rgb)*0.5
+		col = max(col+(col-n)*(u.bloom.w*1.5), vec3(0.0))
+	}
+	if has_tilt() {
+		let dy = abs(sp.y-u.tilt.x)
+		let m = smoothstep(u.tilt.y*0.5, u.tilt.y*0.5+u.tilt.z+0.0001, dy)
+		col = mix(col, sample_level(soft, soft_sampler, uv, 0.0).rgb, m)
+	}
+	if has_bloom() { col += sample_level(glow, glow_sampler, uv, 0.0).rgb*u.bloom.rgb }
+	if has_shafts() { col += sample_level(rays, rays_sampler, uv, 0.0).rgb*u.shafts.rgb }
+	if has_flare() {
+		// Lens dirt lights up where flare / bloom light reaches the lens.
+		var dirt_mask = float(0.0)
+		if has_dirt_picture() {
+			dirt_mask = sample_level(dirt, dirt_sampler, vec2(s.x, 1.0-s.y), 0.0).r
+		} else {
+			dirt_mask = smudges(s*vec2(u.px.y/u.px.x, 1.0))
+		}
+		col += sample_level(ghosts, ghosts_sampler, uv, 0.0).rgb*u.flare.rgb*(1.0+u.flare.w*dirt_mask)
+		if has_bloom() { col += sample_level(glow, glow_sampler, uv, 0.0).rgb*u.bloom.rgb*(u.flare.w*dirt_mask) }
+	}
+	if has_streaks() { col += sample_level(lines, lines_sampler, uv, 0.0).rgb*u.streaks.rgb }
+	if has_halation() { col += sample_level(halo, halo_sampler, uv, 0.0).rgb*u.halation.rgb }
+	if has_exposure() {
+		// HDR-only 1x1 GPU-adapted exposure, before ACES/sRGB. A fourth
+		// Shader Graph texture occupies slot 8; the composite then reserves
+		// slot 9 for exposure instead. The CPU binding plan matches this flag.
+		col *= clamp(sample_level(exposure, exposure_sampler, vec2(0.5), 0.0).r, 0.00024414, 4096.0)
+	}
+	col = hole.display(col, u.filt)
+	if has_grade() {
+		col *= u.grade1.rgb
+		col = u.gain.rgb*(col+u.lift.rgb*(vec3(1.0)-col))
+		col = pow(max(col, vec3(0.0)), u.gamma.rgb)
+		col = (col-vec3(0.5))*u.grade0.y+vec3(0.5)
+		col = mix(vec3(dot(col, vec3(0.2126, 0.7152, 0.0722))), col, u.grade0.z)
+		col = clamp(col, vec3(0.0), vec3(1.0))
+	}
+	if has_lut() {
+		let c = clamp(col, vec3(0.0), vec3(1.0))
+		let n = u.lut.x
+		let bz = c.b*(n-1.0)
+		let s0 = floor(bz)
+		let s1 = min(s0+1.0, n-1.0)
+		let x = (c.r*(n-1.0)+0.5)/(n*n)
+		var y = (c.g*(n-1.0)+0.5)/n
+		if u.lut.y>0.5 { y = 1.0-y }
+		let la = sample_level(table, table_sampler, vec2(x+s0/n, y), 0.0).rgb
+		let lb = sample_level(table, table_sampler, vec2(x+s1/n, y), 0.0).rgb
+		col = mix(col, mix(la, lb, bz-s0), u.shafts.w)
+	}
+	if has_posterize() { col = floor(col*u.grade0.w+vec3(0.5))/u.grade0.w }
+	if has_vignette() {
+		let aspect = u.px.y/u.px.x
+		let d = (s-vec2(0.5))*vec2(aspect, 1.0)
+		let r = length(d)/length(vec2(aspect, 1.0)*0.5)
+		let m = smoothstep(mix(0.85, 0.0, u.gamma.w), 1.0, r)
+		col = mix(col, u.vig.rgb, m*u.lift.w)
+	}
+	if has_grain() {
+		let g = floor(s/(u.px.xy*u.filt.w))
+		col += vec3((noise(g+u.px.w*vec2(17.0, 31.0))-0.5)*u.gain.w)
+	}
+	// Lens fraction that is out of the water; only that part carries drops.
+	var lens_dry = float(1.0)
+	let above_water = col
+	if has_underwater() {
+		// Prisma owns the full-screen composite. All distortion samples use
+		// the resolved scene source, with a clamped UV to avoid edge wraps.
+		// underwater1.z is distortion strength, .w is scattering.
+		// graphFrame.y is a decaying impulse on crossing the water surface.
+		let phase = u.graph_frame.x
+		let pulse = u.graph_frame.y
+		let strength = clamp(u.underwater0.w*u.underwater1.z+pulse*0.004, 0.0, 0.02)
+		// Low: one directional wave; Medium: two; High: three.
+		// Dynamic uniforms retain one shared shader variant for all tiers.
+		var wave = vec2(sin(s.y*31.0+phase*2.7), 0.0)
+		if u.underwater2.z>1.5 { wave += vec2(0.35*sin(s.x*43.0-phase*1.8), cos(s.x*27.0+phase*2.1)) }
+		if u.underwater2.z>2.5 { wave += vec2(0.16*sin((s.x+s.y)*67.0+phase*1.1), 0.12*cos((s.x-s.y)*59.0-phase)) }
+		let warped = clamp(uv+post.way(wave*strength, u.px.z), vec2(0.002), vec2(0.998))
+		if strength>0.00001 {
+			// Shift the already graded colour by the refraction difference;
+			// mixing the raw TEX0 sample in would undo grading (orange sand).
+			let warped_color = sample_level(scene, scene_sampler, warped, 0.0).rgb
+			col += (warped_color-sample_level(scene, scene_sampler, uv, 0.0).rgb)*clamp(u.underwater0.w+pulse*0.35, 0.0, 1.0)
+		}
+		// Screen-space approximation: near-depth haze and environmental
+		// scattering. No per-object depth/caustics are claimed here.
+		var optical_distance = min(u.underwater1.y+5.0, 120.0)
+		if has_underwater_depth() {
+			// Sample the completed scene depth. Unproject through four columns
+			// of inverse view-projection supplied by the renderer.
+			// Invalid sky depth falls back to the camera-depth approximation.
+			let raw_depth = sample_level(depths, depths_sampler, post.turned(s, u.px.z), 0.0).r
+			if raw_depth<0.9999&&raw_depth>=0.0 {
+				let ndc_z = select(raw_depth*2.0-1.0, raw_depth, u.underwater_camera.w>0.5)
+				let clip = vec4(s*2.0-1.0, ndc_z, 1.0)
+				let world_position = u.inverse_view_proj0*clip.x+u.inverse_view_proj1*clip.y+u.inverse_view_proj2*clip.z+u.inverse_view_proj3*clip.w
+				if abs(world_position.w)>0.00001 {
+					let hit_position = world_position.xyz/world_position.w
+					// Optical absorption only along the portion of the ray
+					// below the water plane (camera may be above it).
+					let start_depth = u.underwater2.w // surfaceY - cameraY
+					let end_depth = start_depth+(u.underwater_camera.y-hit_position.y)
+					var immersed_fraction = float(0.0)
+					if start_depth>=0.0&&end_depth>=0.0 {
+						immersed_fraction = 1.0
+					} else if start_depth>0.0||end_depth>0.0 {
+						immersed_fraction = max(start_depth, end_depth)/max(abs(start_depth)+abs(end_depth), 0.00001)
+					}
+					optical_distance = clamp(length(hit_position-u.underwater_camera.xyz)*immersed_fraction, 0.0, 120.0)
+				}
+			}
+		}
+		let extinction = 1.0-exp(-u.underwater1.x*optical_distance)
+		let scatter_weight = clamp(u.underwater1.w*u.underwater2.y*(0.2+0.8*extinction), 0.0, 1.0)
+		let weight = clamp(u.underwater0.w*max(0.12, extinction+scatter_weight*0.25), 0.0, 1.0)
+		col = mix(col, u.underwater0.rgb, weight)
+		col += u.underwater0.rgb*scatter_weight*u.underwater0.w*0.06
+		col *= 1.0-u.underwater0.w*clamp(u.underwater1.y*0.012, 0.0, 0.35)
+	}
+	if has_waterline() {
+		// Camera at the surface: the lens is tested against the (waving) water
+		// plane, pixel by pixel. Below the line keeps the underwater optics,
+		// above it the dry image; a bright refracting meniscus follows the line.
+		let z_near = select(-1.0, 0.0, u.waterline1.w>0.5)
+		let s1 = s+vec2(0.0, u.px.y)
+		let n0 = unprojected(u, s, z_near)
+		let f0 = unprojected(u, s, 1.0)
+		let n1 = unprojected(u, s1, z_near)
+		let f1 = unprojected(u, s1, 1.0)
+		let d0 = normalize(f0-n0)
+		let d1 = normalize(f1-n1)
+		let lens = u.waterline1.y
+		let t = u.graph_frame.x
+		let l0 = u.underwater_camera.xyz+d0*lens
+		let l1 = u.underwater_camera.xyz+d1*lens
+		// > 0: the water surface is above this lens point (submerged pixel).
+		let h0 = u.waterline0.x+water_wave(l0.xz, t, u.waterline0)-d0.y*lens
+		let h1 = u.waterline0.x+water_wave(l1.xz, t, u.waterline0)-d1.y*lens
+		let signed_px = h0/max(abs(h1-h0), 0.000001)
+		let wet = clamp(signed_px*0.5+0.5, 0.0, 1.0)
+		col = mix(above_water, col, wet)
+		lens_dry = 1.0-wet
+		let meniscus = u.waterline1.x
+		if meniscus>0.01 {
+			let band = 1.0-smoothstep(0.0, meniscus, abs(signed_px))
+			let side = select(-1.0, 1.0, signed_px>0.0)
+			let bend_uv = clamp(uv+post.way(vec2(0.0, side*band*meniscus*u.px.y*0.8), u.px.z), vec2(0.002), vec2(0.998))
+			let bent = sample_level(scene, scene_sampler, bend_uv, 0.0).rgb
+			col = mix(col, bent*1.08+vec3(0.05), band*0.7)
+			col += vec3(0.22)*pow(band, 6.0)*(0.4+0.6*u.waterline1.z)
+		}
+	}
+	if has_drops() {
+		// Stable lens-space droplets: no water-world simulation or history texture.
+		let lens_pixel = u.px.xy*vec2(1.0, u.lens_water1.w)
+		// Just emerged: everything that was under water is one refracting film
+		// whose ragged top edge drains down (gravity, ease-in) to the water level.
+		let lens_age = u.lens_water1.y
+		// First third: the film clings to the lens; then it drains (ease-in).
+		let sheet_t = select(1.0, clamp((lens_age-0.33*u.lens_water2.z)/(0.67*u.lens_water2.z), 0.0, 1.0), u.lens_water2.z>0.001)
+		let sheet_edge = 0.035*sin(s.x*23.0+lens_age*3.0)+0.02*sin(s.x*57.0-lens_age*5.0)+0.05*(lens_hash(vec2(floor(s.x*9.0), 3.0))-0.5)
+		let sheet_top = 1.08-1.25*pow(sheet_t, 1.6)+sheet_edge*(0.4+sheet_t)
+		let in_sheet = smoothstep(0.0, 0.012, sheet_top-s.y)*clamp(u.lens_water2.w, 0.0, 1.0)*step(0.0001, u.lens_water2.w)
+		let cell_size = max(lens_pixel*u.lens_water0.y*4.0, vec2(0.0001))
+		let moving = s/cell_size+vec2(0.0, u.lens_water1.y*u.lens_water1.x/max(u.lens_water0.y*4.0, 1.0))
+		let cell = floor(moving)
+		let local = fract(moving)
+		var coverage = float(0.0)
+		var rim = float(0.0)
+		var glint = float(0.0)
+		var refract_offset = vec2(0.0)
+		// Neighbour cells let fully jittered droplets cross cell boundaries
+		// without a visible grid, clipped circles or a texture atlas.
+		for iy in -1..2 {
+			for ix in -1..2 {
+				let neighbour = vec2(float(ix), float(iy))
+				let id = cell+neighbour
+				let seed = lens_hash(id+vec2(73.1, 19.7))
+				if seed>u.lens_water0.z { continue }
+				let centre = vec2(lens_hash(id), lens_hash(id+vec2(17.0, 29.0)))
+				let size = 0.22+0.78*lens_hash(id+vec2(39.2, 5.7))
+				var q = (local-neighbour-centre)*4.0/size
+				q.y *= select(1.05, 0.7, q.y>0.0)
+				let radius = dot(q, q)
+				let c = 1.0-smoothstep(0.65, 1.0, radius)
+				if c>coverage {
+					coverage = c
+					refract_offset = q*(1.0-clamp(radius, 0.0, 1.0))*size
+					rim = c*smoothstep(0.5, 0.95, radius)
+					glint = rim*max(0.0, -q.x+q.y)
+				}
+			}
+		}
+		// Meandering rivulets left by the draining film (lensWater "streaks"):
+		// a thin refracting tube, bright on one side, with a drop at its head.
+		if u.lens_water2.x>0.001 {
+			let big_cell = max(lens_pixel*u.lens_water0.y*vec2(10.0, 30.0), vec2(0.0001))
+			let slide = s/big_cell+vec2(0.0, lens_age*u.lens_water1.x*1.2/max(u.lens_water0.y*30.0, 1.0))
+			let bid = floor(slide)
+			let bl = fract(slide)
+			if lens_hash(bid+vec2(5.3, 91.1))<u.lens_water2.x*0.55 {
+				let ph = lens_hash(bid)*6.2831
+				let centre = 0.5+0.26*sin(bl.y*5.0+ph)+0.09*sin(bl.y*13.0+ph*1.7)
+				let width = 0.05*(0.6+0.8*lens_hash(bid+vec2(2.0, 7.0)))
+				let head_y = float(0.12)
+				let along = clamp((bl.y-head_y)/0.8, 0.0, 1.0)
+				let w = width*mix(1.0, 0.45, along)
+				let d = bl.x-centre
+				let tube = (1.0-smoothstep(w*0.5, w, abs(d)))*step(head_y, bl.y)*(1.0-smoothstep(0.75, 0.95, bl.y))
+				let hr = width*1.8
+				let hq = vec2((bl.x-(0.5+0.26*sin(head_y*5.0+ph)+0.09*sin(head_y*13.0+ph*1.7)))/hr, (bl.y-head_y)/(hr*big_cell.x/big_cell.y))
+				let hd = dot(hq, hq)
+				let head = 1.0-smoothstep(0.55, 1.0, hd)
+				let c2 = max(tube, head)
+				if c2>coverage {
+					coverage = c2
+					let nx = clamp(d/max(w, 0.0001), -1.0, 1.0)
+					refract_offset = select(hq*(1.0-clamp(hd, 0.0, 1.0)), vec2(nx*1.3*(1.0-0.5*nx*nx), 0.0), tube>head)
+					rim = select(head*smoothstep(0.5, 0.95, hd), tube*smoothstep(0.35, 1.0, abs(nx))*0.9, tube>head)
+					glint = max(glint, select(head*smoothstep(0.2, 0.8, max(0.0, -hq.x+hq.y)*0.6), tube*smoothstep(0.1, 0.8, -nx)*0.9, tube>head))
+				}
+			}
+		}
+		let film = pow(max(0.0, sin(s.x*53.0+sin(s.y*11.0+u.lens_water1.y*u.lens_water1.x/max(u.lens_water0.y, 1.0)))), 12.0)*u.lens_water1.z
+		let offset = (refract_offset*coverage+vec2(film*0.25, film*0.08))*u.lens_water0.w*lens_pixel
+		// Water-covered lens (below the waterline) has no drops, trails or film.
+		let lens_amount = u.lens_water0.x*lens_dry*(1.0-in_sheet)
+		let original = sample_level(scene, scene_sampler, uv, 0.0).rgb
+		let bent = sample_level(scene, scene_sampler, clamp(uv+post.way(offset, u.px.z), vec2(0.002), vec2(0.998)), 0.0).rgb
+		col += (bent-original)*lens_amount
+		col *= 1.0-0.055*rim*lens_amount
+		col += vec3(0.035)*glint*lens_amount
+		col += vec3(1.0, 0.96, 0.86)*pow(glint, 3.0)*u.lens_water2.y*0.8*lens_amount
+		if in_sheet>0.001 {
+			// Fine flowing ripples (draining downward), moderate refraction.
+			let fy = s.y*u.lens_water1.w
+			let flow_n = 0.6*vec2(sin(fy*90.0+lens_age*16.0+sin(s.x*41.0)*1.5), cos(s.x*83.0-fy*37.0+lens_age*9.0)) +
+				0.4*vec2(sin(s.x*173.0+fy*121.0+lens_age*21.0), sin(fy*157.0-s.x*61.0+lens_age*17.0))
+			let edge_band = 1.0-smoothstep(0.0, 0.03, abs(sheet_top-s.y))
+			let sheet_offset = (flow_n*1.1+vec2(0.0, -2.2*edge_band))*lens_pixel*u.lens_water0.w
+			// Applied as a refraction difference over the graded colour, like the
+			// drops: no raw-HDR leak, the film only bends and brightens light.
+			let sheet_original = sample_level(scene, scene_sampler, uv, 0.0).rgb
+			let sheet_bent = sample_level(scene, scene_sampler, clamp(uv+post.way(sheet_offset, u.px.z), vec2(0.002), vec2(0.998)), 0.0).rgb
+			var sheet_col = col+(sheet_bent-sheet_original)
+			// Flowing glare streaks along the draining water (not a dot grid).
+			let streak = pow(clamp(0.5+0.5*sin(s.x*61.0+flow_n.x*2.2+lens_age*2.0), 0.0, 1.0), 24.0)*clamp(0.5+0.5*flow_n.y, 0.0, 1.0)
+			sheet_col += vec3(0.20, 0.21, 0.21)*streak*(0.4+0.6*u.lens_water2.y)
+			// A water layer on the glass: slightly darker, cooler, less contrast.
+			sheet_col = mix(sheet_col, sheet_col*vec3(0.88, 0.94, 0.97)+vec3(0.02, 0.03, 0.035), 0.6)
+			sheet_col += vec3(0.30)*pow(edge_band, 3.0)*(0.5+0.5*u.lens_water2.y)
+			sheet_col *= 1.0-0.18*smoothstep(0.03, 0.0, abs(sheet_top-0.04-s.y))
+			col = mix(col, sheet_col, in_sheet*lens_dry*clamp(u.lens_water0.x*1.4, 0.0, 1.0))
+		}
+	}
+	if has_fade() { col = mix(col, u.fade.rgb, u.fade.w) }
+	if has_bars() {
+		if s.y<u.lbox.w*0.5||s.y>1.0-u.lbox.w*0.5 { col = u.lbox.rgb }
+	}
+	col *= inside_picture // lensDistortion: black outside the distorted image
+	col += vec3((noise(s*1931.0+u.px.w)-0.5)/255.0) // dither: no banding in gradients / vignette
+	if has_graph() {
+		return hole.graph_over(s, s, vec4(col, 1.0), u.graph_frame.x, u.filt, u.px.z, scene, scene_sampler, first, first_sampler, second, second_sampler, third,
+			third_sampler, fourth, fourth_sampler)
+	}
+	return vec4(clamp(col, vec3(0.0), vec3(1.0)), 1.0)
+}

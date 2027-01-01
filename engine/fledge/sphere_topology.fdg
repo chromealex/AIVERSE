@@ -1,0 +1,60 @@
+// engine/spatial/SphereTopology.h. Both grids expose the same CSR rows.
+// Serial topology construction preserves neighbour order. GPU twins use
+// GpuCubeSphere and GpuGeodesicSphere for the underlying queries.
+use cube_sphere as cube
+use geodesic as geo
+use real
+use space
+
+struct Topology[T] {
+	grid: cube.CubeSphere[T]?
+	frequency: int
+	cells: geo.Sphere
+}
+
+struct Steps { first,to,cost: [int] }
+
+fn _point[T: real.Real](v: space.Three[T]) -> geo.Point =
+	geo.Point {x:int(real.steps(v.x)),y:int(real.steps(v.y)),z:int(real.steps(v.z))}
+
+fn cubed[T: real.Real](side: int, like: T) -> Topology[T] {
+	let grid = cube.sphere(side,like)
+	let centres = map(cube.cell_ways(grid),v=>_point(v))
+	let corners = map(cube.corner_ways(grid),v=>_point(v))
+	let areas = array(len(centres),long(0))
+	let first = [0]
+	let next: [int] = []
+	for i in 0..len(centres) {
+		let c = cube.cell_of(grid,i)
+		let a = cube.corner_id(grid,c.face,c.x,c.y)
+		let b = a+grid.side+1
+		areas[i] = geo.quad_area(corners[a],corners[a+1],corners[b+1],corners[b])
+		cube.append_neighbours(grid,i,next)
+		push(first,len(next))
+	}
+	let cells = geo.Sphere {centres,first,next,areas,face_centres:[],face_starts:[]}
+	return Topology {grid,frequency:0,cells}
+}
+
+fn geodesic[T: real.Real](n: int, like: T) -> Topology[T] {
+	let frequency = max(1,min(2048,n))
+	let grid: cube.CubeSphere[T]? = none
+	return Topology {grid,frequency,cells:geo.sphere(frequency)}
+}
+
+fn count[T](t: Topology[T]) -> int = len(t.cells.centres)
+fn max_neighbours[T](t: Topology[T]) -> int = t.grid==none ? 6 : 8
+fn neighbours[T](t: Topology[T], cell: int) -> [int] = t.cells.next[t.cells.first[cell]..t.cells.first[cell+1]]
+fn step_chord[T](t: Topology[T], a,b: int) -> long = geo.chord(t.cells.centres[a],t.cells.centres[b])
+
+fn cell_from_dir[T: real.Real](t: Topology[T], d: space.Three[T]) -> int {
+	if let grid = t.grid { return cube.cell_at(grid,d) }
+	return geo.cell_under(t.cells,real.steps(d.x),real.steps(d.y),real.steps(d.z))
+}
+
+fn bake[T](t: Topology[T]) -> Steps {
+	let s = t.cells
+	let cost = array(len(s.next),0)
+	geo.chords(s.centres,s.first,s.next,cost)
+	return Steps {first:s.first[..],to:s.next[..],cost}
+}

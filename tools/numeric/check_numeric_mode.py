@@ -4,7 +4,7 @@
 Code written against the simulation scalar Real compiles in both numeric modes (deterministic: Real = Fixed,
 float: Real = FloatReal). Two kinds of use are counted per file outside the owners of the representation
 (engine/core/Fixed*.h/.cpp, FixedMath*, the Archive/Hasher codecs and the fixed-point shader helpers
-engine/(spatial|compute)/GpuFixedPoint.h):
+engine/compute/shaders/number.fdg):
 
   representation  Fixed::raw, fromRaw, Fixed::kFracBits / kOne: exist only on Fixed, so the float build fails.
   bridge          q16(), fromQ16(), kQ16One, kQ16FracBits (engine/core/Fixed.h): explicit Q16 quantization that

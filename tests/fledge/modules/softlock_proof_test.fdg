@@ -1,0 +1,114 @@
+// The public results of tests/fledge/compare/old_sums/softlock_proof.cpp.
+use softlock as proof
+
+fn _line(cell:int)->[int] {
+	let steps:[int] = []
+	if cell>0 { proof.append_step(steps,proof.Step {cell:cell-1,corner_a:-1,corner_b:-1}) }
+	if cell<4 { proof.append_step(steps,proof.Step {cell:cell+1,corner_a:-1,corner_b:-1}) }
+	return steps
+}
+
+fn _need(i:int)->proof.Need = proof.Need {item:i,how:proof.GE,value:1}
+fn _act(name:str,cells:[int])->proof.Action = proof.Action {
+	name,kind:proof.CHOICE,cells,needs:[],rise:_need(0),effects:[],opens:[],closes:[],
+	once:false,goal:false,lose:false,possible:true
+}
+
+fn _board(mask:int)->proof.Map {
+	let key = _act("key",[1])
+	key.once=true
+	key.effects=[proof.Effect {item:0,add:true,value:1}]
+	key.kind=(mask&2)!=0 ? proof.ENTER : proof.CHOICE
+	key.possible=(mask&4)==0
+	let door = _act("open",[])
+	door.opens=[0]
+	door.needs=[_need(0)]
+	door.kind=(mask&8)!=0 ? proof.RISE : proof.CHOICE
+	let pay = _act("pay",[3])
+	pay.needs=[_need(0)]
+	pay.effects=[proof.Effect {item:0,add:true,value:-1}]
+	pay.closes=[0]
+	pay.lose=(mask&16)!=0
+	let goal = _act("exit",[4])
+	goal.needs=[_need(0)]
+	goal.goal=(mask&32)==0
+	return proof.Map {
+		walkable:[1,1,1,1,1],starts:[0,4],first:[0],stock:[1],steps:_line,
+		gates:[proof.Gate {name:"door",cells:[2],open:(mask&1)!=0}],
+		links:[proof.Link {name:"drop",from:[0],to:3,needs:[]}],actions:[key,door,pay,goal]
+	}
+}
+
+fn _sum(h:u64,r:proof.Result)->u64 {
+	assert r.error==""
+	var total = h
+	for x in proof.written(r) { total=unchecked((total^u64(x))*1099511628211) }
+	return total
+}
+
+test "softlock proof preserves complete native findings, limits and reduction" {
+	for reduce in [false,true] {
+		var h:u64 = 14695981039346656037
+		let seen = [0,0,0,0]
+		for mask in 0..256 {
+			let o = proof.options()
+			o.reduce=reduce
+			if (mask&64)!=0 { o.max_findings=1 }
+			if (mask&128)!=0 { o.budget=1 }
+			let r = proof.evaluate(_board(mask),5,true,o)
+			h=_sum(h,r)
+			seen[r.status]++
+		}
+		assert seen[0]==48&&seen[1]==64&&seen[2]==80&&seen[3]==64
+		let m = _board(0)
+		m.starts=[0]
+		m.gates=[]
+		m.links=[]
+		m.actions=[]
+		m.first=array(8,0)
+		m.stock=array(8,0)
+		m.stock[0]=1
+		let goal = _act("goal",[4])
+		goal.goal=true
+		for i in 0..8 {
+			let pick = _act("pick",[1])
+			pick.once=true
+			pick.effects=[proof.Effect {item:i,add:true,value:1}]
+			push(m.actions,pick)
+			push(goal.needs,_need(i))
+		}
+		push(m.actions,goal)
+		let o = proof.options()
+		o.budget=40
+		o.reduce=reduce
+		let r = proof.evaluate(m,5,true,o)
+		assert r.status==(reduce ? proof.SAFE : proof.TOO_MANY)
+		assert _sum(h,r)==(reduce ? 166877711983564180 : 6587497563307087012)
+	}
+}
+
+fn _invalid(r:proof.Result,why:str) {
+	assert r.status==proof.INVALID&&r.error==why
+	let row=proof.written(r)
+	assert len(row)==8
+	for i in 1..len(row) { assert row[i]==0 }
+}
+
+test "softlock proof returns empty native invalid results without calling a missing provider" {
+	let m = _board(0)
+	let o = proof.options()
+	assert o.budget==200000&&o.max_findings==16&&o.reduce
+	m.starts=[]
+	o.budget=0
+	_invalid(proof.evaluate(m,4,true,o),proof.NO_CELLS)
+	_invalid(proof.evaluate(m,5,false,o),proof.NO_CELLS)
+	_invalid(proof.evaluate(m,5,true,o),"budget must be positive")
+	o.budget=1
+	_invalid(proof.evaluate(m,5,true,o),"no start")
+	m.starts=[0]
+	m.stock=[]
+	_invalid(proof.evaluate(m,5,true,o),"missing variable flags")
+	m.stock=[1]
+	m.actions[1].opens=[1]
+	_invalid(proof.evaluate(m,5,true,o),"action 'open': unknown gate")
+}

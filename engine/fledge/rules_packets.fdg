@@ -1,0 +1,3641 @@
+// The structs of rules_data as one list of numbers, in the order of the `fields` of engine/game/fledge/RulesFields.h.
+use packet
+use real
+use rules_data
+use rules_doc as rules
+
+fn take_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.Rules[T] {
+	return rules_data.Rules {
+		acquisition_order: rules_data.acquisition_order_of(packet.number(p))
+		modifier_groups: map(range(0, packet.number(p)), _ => packet.word(p))
+		has_min_unit_speed: packet.truth(p)
+		has_max_unit_speed: packet.truth(p)
+		min_unit_speed: packet.real_in(p, one)
+		max_unit_speed: packet.real_in(p, one)
+		scripted_ai: packet.truth(p)
+		ai_controller: packet.word(p)
+		mech: take_mech_rules(p, one)
+		overkill: packet.truth(p)
+		resources: map(range(0, packet.number(p)), _ => take_resource_def(p, one))
+		tag_names: map(range(0, packet.number(p)), _ => packet.word(p))
+		armor_types: map(range(0, packet.number(p)), _ => packet.word(p))
+		damage_types: map(range(0, packet.number(p)), _ => packet.word(p))
+		damage_table: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => packet.real_in(p, one)))
+		types: map(range(0, packet.number(p)), _ => take_unit_type(p, one))
+		techs: map(range(0, packet.number(p)), _ => take_tech_def(p, one))
+		factions: map(range(0, packet.number(p)), _ => take_faction_def(p, one))
+		upkeep: map(range(0, packet.number(p)), _ => take_upkeep_tier(p, one))
+		supply_cap: packet.real_in(p, one)
+		max_queue: packet.number(p)
+		cost_model: rules_data.cost_model_of(packet.number(p))
+		sell_refund: packet.real_in(p, one)
+		build_radius: packet.number(p)
+		level_height: packet.real_in(p, one)
+		wave_clock: packet.real_in(p, one)
+		auto_build_pool: map(range(0, packet.number(p)), _ => packet.number(p))
+		auto_build_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		auto_build_growth: packet.real_in(p, one)
+		victory: take_victory_rules(p, one)
+		heights: take_height_rules(p, one)
+		ai: take_ai_rules(p, one)
+		fog: take_fog_rules(p, one)
+		terrain: take_terrain_rules(p, one)
+		regions: take_region_rules(p, one)
+		diggables: map(range(0, packet.number(p)), _ => take_diggable_def(p, one))
+		rooms: map(range(0, packet.number(p)), _ => take_room_def(p, one))
+		territory: take_territory_rules(p, one)
+		hand: take_hand_rules(p, one)
+		possession: take_possession_rules(p, one)
+		player_abilities: map(range(0, packet.number(p)), _ => take_player_ability_def(p, one))
+		payloads: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => take_effect_def(p, one)))
+		statuses: map(range(0, packet.number(p)), _ => take_status_def(p, one))
+		status_tag_names: map(range(0, packet.number(p)), _ => packet.word(p))
+		st_temp: packet.number(p)
+		st_link: packet.number(p)
+		st_redirect: packet.number(p)
+		st_fake: packet.number(p)
+		any_collect: packet.truth(p)
+		any_hit_cap: packet.truth(p)
+		any_death_gain: packet.truth(p)
+		user_statuses: packet.number(p)
+		loadout_slots: packet.number(p)
+		building_storage: packet.truth(p)
+		road_network: take_road_network_rules(p, one)
+		lanes: take_lane_rules(p, one)
+		routes: take_route_rules(p, one)
+		movement: take_movement_rules(p, one)
+		settlers: packet.truth(p)
+		advanced_effects: packet.truth(p)
+		dungeon: packet.truth(p)
+		armor: take_armor_rules(p, one)
+		heroes: take_hero_rules(p, one)
+		originals: packet.truth(p)
+		player_mod_types: map(range(0, packet.number(p)), _ => packet.number(p))
+		per_unit_resources: map(range(0, packet.number(p)), _ => packet.number(p))
+		foundation: take_foundation_rules(p, one)
+		traps: map(range(0, packet.number(p)), _ => take_trap_def(p, one))
+		fidelity: packet.truth(p)
+		st_trap_hidden: packet.number(p)
+		st_trap_seen: packet.number(p)
+		grid_fields: map(range(0, packet.number(p)), _ => take_grid_field_def(p, one))
+		raid: take_raid_rules(p, one)
+		modes: take_modes_rules(p, one)
+		perk_hits: map(range(0, packet.number(p)), _ => packet.number(p))
+	}
+}
+
+fn take_mech_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.MechRules[T] {
+	return rules_data.MechRules {
+		any: packet.truth(p)
+		defend_radius: packet.real_in(p, one)
+		retreat: packet.truth(p)
+		retreat_speed: packet.real_in(p, one)
+		retreat_damage_taken: packet.real_in(p, one)
+		transports: packet.truth(p)
+		detection: packet.truth(p)
+		max_detect: packet.real_in(p, one)
+		toggles: packet.truth(p)
+		veterancy: packet.truth(p)
+		vet: take_veterancy_table(p, one)
+		vet_heal: packet.truth(p)
+		vet_from_cost: packet.real_in(p, one)
+		walls: packet.truth(p)
+		gates: packet.truth(p)
+		bridges: packet.truth(p)
+		tunnels: packet.truth(p)
+		ammo: packet.truth(p)
+		merge: packet.truth(p)
+		tunnel_nets: map(range(0, packet.number(p)), _ => packet.word(p))
+		market: packet.truth(p)
+		currency: packet.number(p)
+		base_price: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		market_fee: packet.real_in(p, one)
+		price_step: packet.real_in(p, one)
+		lot: packet.real_in(p, one)
+		tribute_fee: packet.real_in(p, one)
+		tribute: packet.truth(p)
+		diplomacy: packet.truth(p)
+		traders: packet.truth(p)
+		items: map(range(0, packet.number(p)), _ => take_item_def(p, one))
+		has_items: packet.truth(p)
+		cycles: map(range(0, packet.number(p)), _ => take_cycle_def(p, one))
+		hazards: map(range(0, packet.number(p)), _ => take_hazard_def(p, one))
+		deck: packet.truth(p)
+		hand: packet.number(p)
+		deploy_near: packet.real_in(p, one)
+		deploy_own_half: packet.truth(p)
+		cover_levels: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		cover_tags: packet.mask(p)
+		suppression: packet.truth(p)
+		sup_decay: packet.real_in(p, one)
+		sup_suppressed: packet.real_in(p, one)
+		sup_pinned: packet.real_in(p, one)
+		sup_speed: packet.real_in(p, one)
+		sup_attack: packet.real_in(p, one)
+		sup_tags: packet.mask(p)
+		combat3: packet.truth(p)
+		staffing: packet.truth(p)
+		growth: packet.truth(p)
+		autonomy: packet.truth(p)
+		power: packet.truth(p)
+		infection: packet.truth(p)
+		ruins_any: packet.truth(p)
+		rounds: packet.truth(p)
+		prepare_time: packet.real_in(p, one)
+		fight_time: packet.real_in(p, one)
+		round_count: packet.number(p)
+		round_reset: packet.truth(p)
+		lives_res: packet.number(p)
+		damage_per_unit: packet.real_in(p, one)
+		round_income: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		morale: packet.truth(p)
+		morale_max: packet.real_in(p, one)
+		morale_regen: packet.real_in(p, one)
+		hit_loss: packet.real_in(p, one)
+		ally_death: packet.real_in(p, one)
+		ally_radius: packet.real_in(p, one)
+		flank_side: packet.real_in(p, one)
+		flank_rear: packet.real_in(p, one)
+		waver_at: packet.real_in(p, one)
+		rout_at: packet.real_in(p, one)
+		rally_at: packet.real_in(p, one)
+		rout_speed: packet.real_in(p, one)
+		waver_attack: packet.real_in(p, one)
+		general_regen: packet.real_in(p, one)
+		general_radius: packet.real_in(p, one)
+		general_death: packet.real_in(p, one)
+		morale_tags: packet.mask(p)
+		general_tags: packet.mask(p)
+		fatigue: packet.truth(p)
+		fat_run: packet.real_in(p, one)
+		fat_fight: packet.real_in(p, one)
+		fat_recover: packet.real_in(p, one)
+		tired_at: packet.real_in(p, one)
+		exhausted_at: packet.real_in(p, one)
+		tired_mul: packet.real_in(p, one)
+		exhausted_mul: packet.real_in(p, one)
+		fatigue_tags: packet.mask(p)
+		charge: packet.truth(p)
+		supply: packet.truth(p)
+		supply_tags: packet.mask(p)
+		supply_attrition: packet.real_in(p, one)
+		supply_speed: packet.real_in(p, one)
+		supply_attack: packet.real_in(p, one)
+		army_block: packet.truth(p)
+		conveyors: packet.truth(p)
+		altitude: packet.truth(p)
+		turns: packet.truth(p)
+		turn_move_seconds: packet.real_in(p, one)
+		turn_attacks: packet.number(p)
+		turn_time_limit: packet.real_in(p, one)
+	}
+}
+
+fn take_resource_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ResourceDef[T] {
+	return rules_data.ResourceDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		kind: rules_data.resource_kind_of(packet.number(p))
+		start: packet.real_in(p, one)
+		storage: packet.real_in(p, one)
+		capped: packet.truth(p)
+		field: packet.truth(p)
+		field_regrow: packet.real_in(p, one)
+		field_cell_max: packet.real_in(p, one)
+		deficit_production_mult: packet.real_in(p, one)
+		deficit_disable_tags: packet.mask(p)
+		global: packet.truth(p)
+		convert_to: packet.number(p)
+		regen: packet.real_in(p, one)
+		convert_rate: packet.real_in(p, one)
+		gain_kill: packet.real_in(p, one)
+		gain_capture: packet.real_in(p, one)
+		gain_captured: packet.real_in(p, one)
+		gain_upgrade: packet.real_in(p, one)
+		gain_lost: packet.real_in(p, one)
+		gain_defended: packet.real_in(p, one)
+		min: packet.real_in(p, one)
+		hud_label_format: packet.word(p)
+		per_unit_mods: map(range(0, packet.number(p)), _ => take_pair_u64_stat_mod(p, one))
+	}
+}
+
+fn take_unit_type[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.UnitType[T] {
+	return rules_data.UnitType {
+		mech: take_mech_type(p, one)
+		id: packet.word(p)
+		name: packet.word(p)
+		tags: packet.mask(p)
+		structure: packet.truth(p)
+		walls: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => packet.real_in(p, one)))
+		collider: packet.truth(p)
+		max_hp: packet.real_in(p, one)
+		armor: packet.real_in(p, one)
+		armor_type: packet.number(p)
+		regen: packet.real_in(p, one)
+		invulnerable: packet.truth(p)
+		selectable: packet.truth(p)
+		radius: packet.real_in(p, one)
+		vision_block: packet.real_in(p, one)
+		eye_height: packet.real_in(p, one)
+		sees_over: packet.truth(p)
+		mass: packet.real_in(p, one)
+		layer: packet.number(p)
+		path_layer: packet.number(p)
+		max_slope: packet.real_in(p, one)
+		speed: packet.real_in(p, one)
+		transit_speed: packet.real_in(p, one)
+		footprint_w: packet.number(p)
+		footprint_h: packet.number(p)
+		body_height: packet.real_in(p, one)
+		sight: packet.real_in(p, one)
+		weapons: map(range(0, packet.number(p)), _ => take_weapon_def(p, one))
+		max_energy: packet.real_in(p, one)
+		energy_regen: packet.real_in(p, one)
+		start_energy: packet.real_in(p, one)
+		abilities: map(range(0, packet.number(p)), _ => take_ability_def(p, one))
+		statuses: map(range(0, packet.number(p)), _ => packet.number(p))
+		level: packet.number(p)
+		blocks_lanes: packet.truth(p)
+		hero: packet.truth(p)
+		xp_levels: map(range(0, packet.number(p)), _ => packet.number(p))
+		per_level: map(range(0, packet.number(p)), _ => take_stat_mod(p, one))
+		xp_value: packet.real_in(p, one)
+		bounty: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		unique_: packet.truth(p)
+		members: packet.number(p)
+		reinforce_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		reinforce_time: packet.real_in(p, one)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		build_time: packet.real_in(p, one)
+		supply_used: packet.real_in(p, one)
+		supply_provided: packet.real_in(p, one)
+		income: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		storage: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		provides: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		consumes: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		produces: map(range(0, packet.number(p)), _ => packet.number(p))
+		researches: map(range(0, packet.number(p)), _ => packet.number(p))
+		builds: map(range(0, packet.number(p)), _ => packet.number(p))
+		build_mode: rules_data.build_mode_of(packet.number(p))
+		build_power: packet.real_in(p, one)
+		gathers: map(range(0, packet.number(p)), _ => take_gather_def(p, one))
+		resource_node: packet.number(p)
+		resource_amount: packet.real_in(p, one)
+		owner_only: packet.truth(p)
+		dropoff_mask: packet.take(p)
+		requires: map(range(0, packet.number(p)), _ => take_requirement(p, one))
+		charges_max: packet.number(p)
+		charge_interval: packet.real_in(p, one)
+		warp_field: packet.number(p)
+		warp_time: packet.real_in(p, one)
+		place_on: packet.number(p)
+		takes_over_node: packet.truth(p)
+		terrain_req: rules_data.terrain_req_of(packet.number(p))
+		extends_base: packet.truth(p)
+		creep_radius: packet.number(p)
+		field_spawn_rate: packet.real_in(p, one)
+		field_spawn_res: packet.number(p)
+		field_spawn_radius: packet.number(p)
+		deploys_to: packet.number(p)
+		wreck: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		sellable: packet.truth(p)
+		garrison_max: packet.number(p)
+		spawn_unit: packet.number(p)
+		spawn_interval: packet.real_in(p, one)
+		capturable: packet.truth(p)
+		garrison_defense: packet.real_in(p, one)
+		garrison_decay: packet.real_in(p, one)
+		enters_garrison: packet.truth(p)
+		capture_time: packet.real_in(p, one)
+		capture_radius: packet.real_in(p, one)
+		victory_point: packet.truth(p)
+		captures_region: packet.truth(p)
+		leash: packet.real_in(p, one)
+		wanders: packet.truth(p)
+		wander_radius: packet.real_in(p, one)
+		worker: packet.truth(p)
+		counts_for_victory: packet.truth(p)
+		key: packet.truth(p)
+		wave_unit: packet.number(p)
+		wave_count: packet.number(p)
+		upgrades: map(range(0, packet.number(p)), _ => packet.number(p))
+		score: packet.real_in(p, one)
+		dig_rate: packet.real_in(p, one)
+		claimer_time: packet.real_in(p, one)
+		claim_radius: packet.real_in(p, one)
+		claim_rate: packet.real_in(p, one)
+		claimed_by_territory: packet.truth(p)
+		has_needs: packet.truth(p)
+		needs: take_needs_def(p, one)
+		attractable: packet.truth(p)
+		attract: take_attract_def(p, one)
+		portal_interval: packet.real_in(p, one)
+		portal_pool: map(range(0, packet.number(p)), _ => packet.number(p))
+		store_capacity: packet.real_in(p, one)
+		recipe: take_recipe_def(p, one)
+		carrier_capacity: packet.real_in(p, one)
+		train_from: packet.number(p)
+		auto_train_unit: packet.number(p)
+		auto_train_interval: packet.real_in(p, one)
+		armor2: packet.real_in(p, one)
+		class_armors: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		class_mask: packet.mask(p)
+		shield_max: packet.real_in(p, one)
+		shield_regen: packet.real_in(p, one)
+		shield_delay: packet.real_in(p, one)
+		shield_armor: packet.real_in(p, one)
+		max_gatherers: packet.number(p)
+		field_id: packet.number(p)
+		field_radius: packet.real_in(p, one)
+		needs_field: packet.number(p)
+		queue_slots: packet.number(p)
+		crewed: packet.truth(p)
+		crew: packet.number(p)
+		crew_open: packet.truth(p)
+		crew_accepts: packet.mask(p)
+		crews: packet.truth(p)
+		infect_by: packet.mask(p)
+		infect_spawn: packet.number(p)
+		infect_count: packet.number(p)
+		eats: packet.number(p)
+		resurface: packet.real_in(p, one)
+		on_death: packet.number(p)
+		upgrade_garrison: packet.number(p)
+		capture_as: packet.number(p)
+		garrison_keep: packet.number(p)
+		clash: packet.truth(p)
+		player_mods: map(range(0, packet.number(p)), _ => take_pair_mod_target_stat_mod(p, one))
+		player_mods_max: packet.number(p)
+		player_mods_by_count: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => packet.real_in(p, one)))
+		learn_at: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => packet.number(p)))
+		cost_growth: packet.real_in(p, one)
+		crush_tags: packet.mask(p)
+		faction_mask: packet.take(p)
+		auto_train_advance: packet.truth(p)
+		requires_regions: packet.number(p)
+		owns_region: packet.truth(p)
+		death_field_res: packet.number(p)
+		death_field_radius: packet.real_in(p, one)
+		death_field_amount: packet.real_in(p, one)
+		foundation: packet.truth(p)
+		weathers: packet.truth(p)
+		trap: packet.number(p)
+		field_emit: map(range(0, packet.number(p)), _ => take_field_emit_def(p, one))
+		view: rules.sent(packet.number(p))
+		card_slot: rules.sent(packet.number(p))
+		hotkey: packet.word(p)
+	}
+}
+
+fn take_tech_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TechDef[T] {
+	return rules_data.TechDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		levels: packet.number(p)
+		cost_growth: packet.real_in(p, one)
+		time: packet.real_in(p, one)
+		requires: map(range(0, packet.number(p)), _ => take_requirement(p, one))
+		effects: map(range(0, packet.number(p)), _ => take_pair_mod_target_stat_mod(p, one))
+		requires_any_count: packet.number(p)
+		requires_any: map(range(0, packet.number(p)), _ => packet.number(p))
+		card_slot: rules.sent(packet.number(p))
+		hotkey: packet.word(p)
+	}
+}
+
+fn take_faction_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FactionDef[T] {
+	return rules_data.FactionDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		start: map(range(0, packet.number(p)), _ => take_faction_start(p, one))
+	}
+}
+
+fn take_upkeep_tier[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.UpkeepTier[T] {
+	return rules_data.UpkeepTier {
+		supply: packet.real_in(p, one)
+		gather_mult: packet.real_in(p, one)
+		res_mask: packet.take(p)
+		income_mult: packet.real_in(p, one)
+	}
+}
+
+fn take_amount[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.Amount[T] {
+	return rules_data.Amount {
+		res: packet.number(p)
+		value: packet.real_in(p, one)
+	}
+}
+
+fn take_victory_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.VictoryRules[T] {
+	return rules_data.VictoryRules {
+		mode: rules_data.victory_mode_of(packet.number(p))
+		tickets: packet.real_in(p, one)
+		ticket_drain: packet.real_in(p, one)
+		survive_seconds: packet.real_in(p, one)
+		key_loses: packet.truth(p)
+		share: packet.real_in(p, one)
+	}
+}
+
+fn take_height_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.HeightRules[T] {
+	return rules_data.HeightRules {
+		block_vision: packet.truth(p)
+		miss_uphill: packet.real_in(p, one)
+		range_per_level: packet.real_in(p, one)
+		damage_per_level: packet.real_in(p, one)
+	}
+}
+
+fn take_ai_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.AIRules {
+	return rules_data.AIRules {
+		workers_per_base: packet.number(p)
+		first_attack_army: packet.number(p)
+		army_growth: packet.number(p)
+		max_attack_army: packet.number(p)
+		towers: packet.number(p)
+		scouts: packet.number(p)
+		invasion_size: packet.number(p)
+		climb_weight: packet.number(p)
+		exposure_weight: packet.number(p)
+		escalate_seconds: packet.number(p)
+		terrain: packet.number(p)
+	}
+}
+
+fn take_fog_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FogRules[T] {
+	return rules_data.FogRules {
+		mode: rules_data.fog_mode_of(packet.number(p))
+		share_allies: packet.truth(p)
+		line_of_sight: packet.truth(p)
+		rock_height: packet.real_in(p, one)
+		ellipse: packet.number(p)
+		memory: packet.number(p)
+	}
+}
+
+fn take_terrain_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TerrainRules[T] {
+	return rules_data.TerrainRules {
+		model: rules_data.terrain_model_of(packet.number(p))
+		max_slope_ground: packet.real_in(p, one)
+		max_slope_sand: packet.real_in(p, one)
+		build_slope: packet.real_in(p, one)
+		uphill_speed: packet.real_in(p, one)
+		downhill_speed: packet.real_in(p, one)
+		eye_height: packet.real_in(p, one)
+		target_height: packet.real_in(p, one)
+		slope_classes: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+	}
+}
+
+fn take_region_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RegionRules[T] {
+	return rules_data.RegionRules {
+		enabled: packet.truth(p)
+		claim_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		claim_cost_growth: packet.real_in(p, one)
+		build_only_owned: packet.truth(p)
+		production_per_region: packet.real_in(p, one)
+		require_explored: packet.truth(p)
+		supply_lines: packet.truth(p)
+		clear_first: packet.truth(p)
+	}
+}
+
+fn take_diggable_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.DiggableDef[T] {
+	return rules_data.DiggableDef {
+		ch: packet.number(p)
+		hardness: packet.real_in(p, one)
+		yields: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		infinite: packet.truth(p)
+		fortifiable: packet.truth(p)
+	}
+}
+
+fn take_room_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RoomDef[T] {
+	return rules_data.RoomDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		supply: packet.real_in(p, one)
+		income: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		storage: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		provides: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		work_yield: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		work_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		work_xp: packet.real_in(p, one)
+		view: rules.sent(packet.number(p))
+	}
+}
+
+fn take_territory_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TerritoryRules[T] {
+	return rules_data.TerritoryRules {
+		enabled: packet.truth(p)
+		claim_by: rules_data.claim_by_of(packet.number(p))
+		start_from_regions: packet.truth(p)
+		start_radius: packet.number(p)
+		build_only_owned: packet.truth(p)
+		income_per_cell: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		fortify_time: packet.real_in(p, one)
+	}
+}
+
+fn take_hand_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.HandRules[T] {
+	return rules_data.HandRules {
+		max: packet.number(p)
+		own_territory_only: packet.truth(p)
+		slap_damage: packet.real_in(p, one)
+		slap_duration: packet.real_in(p, one)
+		slap_speed: packet.real_in(p, one)
+		slap_work: packet.real_in(p, one)
+	}
+}
+
+fn take_possession_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PossessionRules[T] {
+	return rules_data.PossessionRules {
+		enabled: packet.truth(p)
+		first_person: packet.truth(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		drain: map(range(0, packet.number(p)), _ => take_amount(p, one))
+	}
+}
+
+fn take_player_ability_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PlayerAbilityDef[T] {
+	return rules_data.PlayerAbilityDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		cooldown: packet.real_in(p, one)
+		initial_cooldown: packet.real_in(p, one)
+		charges_max: packet.number(p)
+		rearm_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		rearm_time: packet.real_in(p, one)
+		target: rules_data.target_kind_of(packet.number(p))
+		effects: map(range(0, packet.number(p)), _ => take_effect_def(p, one))
+		payload: packet.number(p)
+		cast_time: packet.real_in(p, one)
+		requires: map(range(0, packet.number(p)), _ => packet.number(p))
+		passive: packet.truth(p)
+		status: packet.number(p)
+		auto_every: packet.real_in(p, one)
+		smart: rules_data.smart_rule_of(packet.number(p))
+		levels: map(range(0, packet.number(p)), _ => take_player_ability_def(p, one))
+	}
+}
+
+fn take_effect_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.EffectDef[T] {
+	return rules_data.EffectDef {
+		kind: rules_data.effect_kind_of(packet.number(p))
+		amount: packet.real_in(p, one)
+		amount_max: packet.real_in(p, one)
+		random_amount: packet.truth(p)
+		chain_fx: packet.word(p)
+		use_weapon_damage: packet.truth(p)
+		weapon_damage: packet.real_in(p, one)
+		weapon_index: packet.number(p)
+		percent: packet.real_in(p, one)
+		radius: packet.real_in(p, one)
+		duration: packet.real_in(p, one)
+		chance: packet.real_in(p, one)
+		damage_type: packet.number(p)
+		mod: take_stat_mod(p, one)
+		spawn_type: packet.number(p)
+		count: packet.number(p)
+		limit: packet.number(p)
+		enemies: packet.truth(p)
+		allies: packet.truth(p)
+		filter: take_target_filter(p, one)
+		status: packet.number(p)
+		payload: packet.number(p)
+		delivery: take_delivery_def(p, one)
+		resource: packet.number(p)
+		transfer: packet.truth(p)
+		gain: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		to_type: packet.number(p)
+		keep_chance: packet.real_in(p, one)
+		level_delta: packet.number(p)
+		dispel_tags: packet.mask(p)
+		dispel_from: packet.number(p)
+		mode: packet.number(p)
+		fake: packet.truth(p)
+		of_lost: packet.truth(p)
+		from_caster: packet.truth(p)
+		kill_tags: packet.mask(p)
+		tp_from: packet.number(p)
+		tp_to: packet.number(p)
+		script_fn: packet.word(p)
+		script_args: rules.sent(packet.number(p))
+		field_name: packet.word(p)
+		field: packet.number(p)
+		field_op: packet.number(p)
+		field_amount: packet.real_in(p, one)
+		field_value: packet.number(p)
+		budget: packet.number(p)
+		area_radius: packet.truth(p)
+		levels: packet.real_in(p, one)
+		levels_max: packet.truth(p)
+		slot_mask: packet.take(p)
+		duration_max: packet.real_in(p, one)
+		every: packet.real_in(p, one)
+		run_to: packet.number(p)
+		max_points: packet.number(p)
+		target_chance: packet.real_in(p, one)
+		swap_type: packet.truth(p)
+	}
+}
+
+fn take_status_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.StatusDef[T] {
+	return rules_data.StatusDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		tags: packet.mask(p)
+		flags: packet.take(p)
+		mods: map(range(0, packet.number(p)), _ => take_stat_mod(p, one))
+		tick_amount: packet.real_in(p, one)
+		tick_damage_type: packet.number(p)
+		tick_interval: packet.real_in(p, one)
+		tick_payload: packet.number(p)
+		shield: packet.real_in(p, one)
+		stacking: rules_data.stacking_of(packet.number(p))
+		max_stacks: packet.number(p)
+		on_expire: packet.number(p)
+		on_captured: packet.number(p)
+		on_hit: packet.number(p)
+		income_mult: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		garrison_per_second: packet.real_in(p, one)
+		send_share: packet.real_in(p, one)
+		capture_sent: packet.truth(p)
+		view: rules.sent(packet.number(p))
+		spread_chance: packet.real_in(p, one)
+		slots: packet.take(p)
+		on_spawn: packet.number(p)
+		end_on_capture: packet.truth(p)
+		commandable: packet.truth(p)
+		command_capture: packet.truth(p)
+		command_percent: packet.real_in(p, one)
+		transfer: packet.truth(p)
+		transfer_grab: packet.real_in(p, one)
+		transfer_fill: packet.real_in(p, one)
+		transfer_speed: packet.real_in(p, one)
+		transfer_percent: packet.real_in(p, one)
+		collect: packet.truth(p)
+		collect_add: packet.real_in(p, one)
+		hit_cap: packet.real_in(p, one)
+		end_when_empty: packet.truth(p)
+		death_gain: map(range(0, packet.number(p)), _ => take_amount(p, one))
+	}
+}
+
+fn take_road_network_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RoadNetworkRules[T] {
+	return rules_data.RoadNetworkRules {
+		enabled: packet.truth(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		speed: packet.real_in(p, one)
+		required: packet.truth(p)
+	}
+}
+
+fn take_lane_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.LaneRules[T] {
+	return rules_data.LaneRules {
+		enabled: packet.truth(p)
+		left: packet.number(p)
+		right: packet.number(p)
+		spacing: packet.real_in(p, one)
+	}
+}
+
+fn take_route_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RouteRules[T] {
+	return rules_data.RouteRules {
+		lines: packet.number(p)
+		column_padding: packet.real_in(p, one)
+		fly_column_padding: packet.real_in(p, one)
+		trim: packet.real_in(p, one)
+		smooth: packet.number(p)
+		in_out: packet.real_in(p, one)
+		jitter: packet.real_in(p, one)
+		fade: packet.real_in(p, one)
+		coverage_step: packet.real_in(p, one)
+		groups: packet.truth(p)
+		row_spacing: packet.real_in(p, one)
+		fly_row_spacing: packet.real_in(p, one)
+		fly_all: packet.truth(p)
+		fly_single: packet.truth(p)
+	}
+}
+
+fn take_movement_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.MovementRules[T] {
+	return rules_data.MovementRules {
+		rvo: packet.truth(p)
+		separation: packet.truth(p)
+		neighbors: packet.number(p)
+		time_horizon: packet.real_in(p, one)
+		flow: take_flow_field_rules(p, one)
+		blocked_goal_nearest: packet.truth(p)
+		path_mode: packet.number(p)
+		hybrid_maze_ratio: packet.real_in(p, one)
+		air_over_rock: packet.truth(p)
+		planet_hpa_cells: packet.number(p)
+		async_paths: packet.truth(p)
+		pipelined_avoidance: packet.truth(p)
+		path_budget: packet.number(p)
+		path_aging: packet.number(p)
+		magic_box: packet.real_in(p, one)
+	}
+}
+
+fn take_armor_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ArmorRules[T] {
+	return rules_data.ArmorRules {
+		model: rules_data.armor_model_of(packet.number(p))
+		negative_exp: packet.truth(p)
+		plain_floor: packet.truth(p)
+		classes: map(range(0, packet.number(p)), _ => packet.word(p))
+		base_classes: packet.number(p)
+		per_point: packet.real_in(p, one)
+		min_damage: packet.real_in(p, one)
+		min_share: packet.real_in(p, one)
+	}
+}
+
+fn take_hero_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.HeroRules[T] {
+	return rules_data.HeroRules {
+		skills: packet.truth(p)
+		max: packet.number(p)
+		free_first: packet.truth(p)
+		tiers: map(range(0, packet.number(p)), _ => packet.number(p))
+		revive: packet.truth(p)
+		revive_share: packet.real_in(p, one)
+		revive_per_level: packet.real_in(p, one)
+		revive_time_share: packet.real_in(p, one)
+		revive_max_time: packet.real_in(p, one)
+		revive_max_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+	}
+}
+
+fn take_foundation_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FoundationRules[T] {
+	return rules_data.FoundationRules {
+		enabled: packet.truth(p)
+		start_hp: packet.real_in(p, one)
+		decay: packet.real_in(p, one)
+		floor_: packet.real_in(p, one)
+		lost_with_building: packet.truth(p)
+	}
+}
+
+fn take_trap_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TrapDef[T] {
+	return rules_data.TrapDef {
+		radius: packet.real_in(p, one)
+		filter: take_target_filter(p, one)
+		payload: packet.number(p)
+		charges: packet.number(p)
+		rearm: packet.real_in(p, one)
+		arm_time: packet.real_in(p, one)
+		hidden: packet.truth(p)
+		reveal_for: packet.real_in(p, one)
+		remove_when_empty: packet.truth(p)
+	}
+}
+
+fn take_grid_field_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.GridFieldDef[T] {
+	return rules_data.GridFieldDef {
+		id: packet.word(p)
+		fixed: packet.truth(p)
+		resolution: packet.number(p)
+		def: packet.number(p)
+		min: packet.number(p)
+		max: packet.number(p)
+		per_player: packet.truth(p)
+		kernels: map(range(0, packet.number(p)), _ => take_field_kernel_def(p, one))
+		effects: map(range(0, packet.number(p)), _ => take_field_effect_def(p, one))
+		view: rules.sent(packet.number(p))
+		initial: rules.sent(packet.number(p))
+	}
+}
+
+fn take_raid_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidRules[T] {
+	return rules_data.RaidRules {
+		enabled: packet.truth(p)
+		pvp: packet.truth(p)
+		duration: packet.real_in(p, one)
+		start_delay: packet.real_in(p, one)
+		raider_types: map(range(0, packet.number(p)), _ => packet.number(p))
+		raider_tags: packet.mask(p)
+		loss: rules_data.raid_loss_of(packet.number(p))
+		pickup_radius: packet.real_in(p, one)
+		remove_all: packet.truth(p)
+		end_on_first_extract: packet.truth(p)
+		item_value: map(range(0, packet.number(p)), _ => packet.take(p))
+		item_asset: map(range(0, packet.number(p)), _ => packet.word(p))
+		loot: map(range(0, packet.number(p)), _ => take_raid_loot_table(p, one))
+		interact: map(range(0, packet.number(p)), _ => take_raid_interact_def(p, one))
+		any_interact: packet.truth(p)
+		point_defaults: take_raid_point_def(p, one)
+		points: map(range(0, packet.number(p)), _ => take_raid_point_def(p, one))
+		objectives: map(range(0, packet.number(p)), _ => take_raid_objective_def(p, one))
+	}
+}
+
+fn take_modes_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ModesRules[T] {
+	return rules_data.ModesRules {
+		any: packet.truth(p)
+		stats: packet.truth(p)
+		garrison_points: packet.truth(p)
+		domination: packet.truth(p)
+		dom_hold: packet.real_in(p, one)
+		dom_rule: rules_data.domination_rule_of(packet.number(p))
+		dom_type: packet.number(p)
+		dom_garrison: packet.number(p)
+		koh: packet.truth(p)
+		koh_score: packet.real_in(p, one)
+		koh_team_score: packet.real_in(p, one)
+		koh_rate: packet.real_in(p, one)
+		koh_alarm: packet.real_in(p, one)
+		koh_type: packet.number(p)
+		koh_garrison: packet.number(p)
+		time_limit: packet.truth(p)
+		time_seconds: packet.real_in(p, one)
+		time_win: rules_data.time_win_of(packet.number(p))
+		time_coef: packet.real_in(p, one)
+		time_speed: map(range(0, packet.number(p)), _ => take_pair_tt(p, one))
+		sudden_death: packet.truth(p)
+		sd_at: packet.real_in(p, one)
+		sd_preview: packet.real_in(p, one)
+		sd_preview_speed: packet.real_in(p, one)
+		sd_end: packet.real_in(p, one)
+		sd_counter: packet.real_in(p, one)
+		sd_status: packet.number(p)
+		sd_rule_sets: map(range(0, packet.number(p)), _ => map(range(0, packet.number(p)), _ => take_timed_rule(p, one)))
+		zones: packet.truth(p)
+		zone_start: map(range(0, packet.number(p)), _ => take_zone_step(p, one))
+		zone_steps: map(range(0, packet.number(p)), _ => take_zone_step(p, one))
+		zone_neutral_type: packet.number(p)
+		zone_sd_delay: packet.real_in(p, one)
+		conquest_team: packet.truth(p)
+		timed_rules: map(range(0, packet.number(p)), _ => take_timed_rule(p, one))
+		levels: map(range(0, packet.number(p)), _ => take_resource_levels(p, one))
+	}
+}
+
+fn take_veterancy_table[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.VeterancyTable[T] {
+	return rules_data.VeterancyTable {
+		xp: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		per_level: map(range(0, packet.number(p)), _ => take_stat_mod(p, one))
+		set: packet.truth(p)
+	}
+}
+
+fn take_item_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ItemDef[T] {
+	return rules_data.ItemDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		mods: map(range(0, packet.number(p)), _ => take_stat_mod(p, one))
+		heal: packet.real_in(p, one)
+		energy: packet.real_in(p, one)
+		status: packet.number(p)
+		status_duration: packet.real_in(p, one)
+		charges: packet.number(p)
+		consumable: packet.truth(p)
+	}
+}
+
+fn take_cycle_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.CycleDef[T] {
+	return rules_data.CycleDef {
+		id: packet.word(p)
+		length: packet.real_in(p, one)
+		offset: packet.real_in(p, one)
+		phases: map(range(0, packet.number(p)), _ => take_cycle_phase(p, one))
+	}
+}
+
+fn take_hazard_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.HazardDef[T] {
+	return rules_data.HazardDef {
+		field: packet.number(p)
+		area: packet.word(p)
+		status: packet.number(p)
+		damage: packet.real_in(p, one)
+		tags: packet.mask(p)
+		layers: packet.number(p)
+	}
+}
+
+fn take_pair_u64_stat_mod[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairU64StatMod[T] {
+	return rules_data.PairU64StatMod {
+		a: packet.mask(p)
+		b: take_stat_mod(p, one)
+	}
+}
+
+fn take_mech_type[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.MechType[T] {
+	return rules_data.MechType {
+		stance: rules_data.stance_mode_of(packet.number(p))
+		stance_set: packet.truth(p)
+		retreat_point: packet.truth(p)
+		cargo_size: packet.number(p)
+		transport: take_transport_def(p, one)
+		detects: packet.real_in(p, one)
+		toggles: map(range(0, packet.number(p)), _ => take_toggle_def(p, one))
+		veterancy: packet.number(p)
+		vet_table: take_veterancy_table(p, one)
+		kill_xp: packet.real_in(p, one)
+		wall: packet.truth(p)
+		gate: packet.number(p)
+		bridge: packet.truth(p)
+		tunnel: packet.number(p)
+		ammo: map(range(0, packet.number(p)), _ => packet.number(p))
+		dock_slots: packet.number(p)
+		rearm_time: packet.real_in(p, one)
+		merge_with: packet.number(p)
+		merge_result: packet.number(p)
+		split_type: packet.number(p)
+		split_count: packet.number(p)
+		market: packet.truth(p)
+		trade_rate: packet.real_in(p, one)
+		inventory_slots: packet.number(p)
+		shop_items: map(range(0, packet.number(p)), _ => packet.number(p))
+		shop_radius: packet.real_in(p, one)
+		drops: map(range(0, packet.number(p)), _ => take_item_drop(p, one))
+		gives_cover: packet.number(p)
+		arcs: packet.truth(p)
+		arc_side: packet.real_in(p, one)
+		arc_rear: packet.real_in(p, one)
+		suppress: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		turret_rate: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		crater: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		infect: map(range(0, packet.number(p)), _ => packet.number(p))
+		ruins: packet.number(p)
+		crush_damage: packet.real_in(p, one)
+		crush_tags: packet.mask(p)
+		staff: packet.number(p)
+		grow_unit: packet.number(p)
+		grow_interval: packet.real_in(p, one)
+		grow_cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		autonomous: packet.truth(p)
+		power_field: packet.real_in(p, one)
+		needs_power: packet.truth(p)
+		infect_spawn: packet.number(p)
+		infect_count: packet.number(p)
+		morale_max: packet.real_in(p, one)
+		charge_bonus: packet.real_in(p, one)
+		charge_run: packet.real_in(p, one)
+		charge_shock: packet.real_in(p, one)
+		charge_cooldown: packet.real_in(p, one)
+		supply_radius: packet.real_in(p, one)
+		belt_speed: packet.real_in(p, one)
+		belt_accepts: packet.mask(p)
+		out_res: packet.number(p)
+		out_amount: packet.real_in(p, one)
+		out_interval: packet.real_in(p, one)
+		craft_in: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		craft_out: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		craft_time: packet.real_in(p, one)
+		alt_min: packet.real_in(p, one)
+		alt_max: packet.real_in(p, one)
+		alt_climb: packet.real_in(p, one)
+		alt_start: packet.real_in(p, one)
+	}
+}
+
+fn take_weapon_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.WeaponDef[T] {
+	return rules_data.WeaponDef {
+		flight: take_projectile_flight(p, one)
+		id: packet.word(p)
+		range: packet.real_in(p, one)
+		min_range: packet.real_in(p, one)
+		damage: packet.real_in(p, one)
+		cooldown: packet.real_in(p, one)
+		precise_cooldown: packet.truth(p)
+		windup: packet.real_in(p, one)
+		backswing: packet.real_in(p, one)
+		targets: packet.number(p)
+		target_tags: packet.mask(p)
+		ignore_tags: packet.mask(p)
+		extra_targets: packet.number(p)
+		extra_target_tags: packet.mask(p)
+		extra_ignore_tags: packet.mask(p)
+		projectile_speed: packet.real_in(p, one)
+		splash: packet.real_in(p, one)
+		damage_type: packet.number(p)
+		on_hit: packet.number(p)
+		on_hit_chance: packet.real_in(p, one)
+		charge_time: packet.real_in(p, one)
+		range_aspect: packet.real_in(p, one)
+		armor_class: packet.number(p)
+		attack_light: packet.truth(p)
+		hits_walls: packet.truth(p)
+		wrecks_tag: packet.word(p)
+		bonus: map(range(0, packet.number(p)), _ => take_pair_u64_t(p, one))
+		kills_crew: packet.real_in(p, one)
+		attacks: map(range(0, packet.number(p)), _ => take_class_attack(p, one))
+	}
+}
+
+fn take_ability_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.AbilityDef[T] {
+	return rules_data.AbilityDef {
+		id: packet.word(p)
+		name: packet.word(p)
+		target: rules_data.target_kind_of(packet.number(p))
+		range: packet.real_in(p, one)
+		cooldown: packet.real_in(p, one)
+		initial_cooldown: packet.real_in(p, one)
+		energy_cost: packet.real_in(p, one)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		required_level: packet.number(p)
+		requires: map(range(0, packet.number(p)), _ => packet.number(p))
+		autocast: packet.truth(p)
+		effects: map(range(0, packet.number(p)), _ => take_effect_def(p, one))
+		payload: packet.number(p)
+		aura: packet.truth(p)
+		aura_radius: packet.real_in(p, one)
+		cast_time: packet.real_in(p, one)
+		backswing: packet.real_in(p, one)
+		channel: packet.truth(p)
+		channel_time: packet.real_in(p, one)
+		channel_interval: packet.real_in(p, one)
+		charges_max: packet.number(p)
+		smart: rules_data.smart_rule_of(packet.number(p))
+		levels: map(range(0, packet.number(p)), _ => take_ability_def(p, one))
+		card_slot: rules.sent(packet.number(p))
+	}
+}
+
+fn take_stat_mod[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.StatMod[T] {
+	return rules_data.StatMod {
+		stat: rules_data.stat_of(packet.number(p))
+		add: packet.real_in(p, one)
+		mul: packet.real_in(p, one)
+		lerp: packet.real_in(p, one)
+		floor_: packet.real_in(p, one)
+		stacking_group: packet.number(p)
+	}
+}
+
+fn take_gather_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.GatherDef[T] {
+	return rules_data.GatherDef {
+		res: packet.number(p)
+		carry: packet.real_in(p, one)
+		time: packet.real_in(p, one)
+	}
+}
+
+fn take_requirement[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.Requirement {
+	return rules_data.Requirement {
+		tech: packet.truth(p)
+		index: packet.number(p)
+	}
+}
+
+fn take_needs_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.NeedsDef[T] {
+	return rules_data.NeedsDef {
+		hunger: take_need_def(p, one)
+		sleep: take_need_def(p, one)
+		pay_interval: packet.real_in(p, one)
+		pay: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		works: map(range(0, packet.number(p)), _ => packet.number(p))
+		work_time: packet.real_in(p, one)
+		happy_start: packet.real_in(p, one)
+		unmet_rate: packet.real_in(p, one)
+		recovery: packet.real_in(p, one)
+		slap_loss: packet.real_in(p, one)
+		unpaid_loss: packet.real_in(p, one)
+		leave_below: packet.real_in(p, one)
+		leave_after: packet.real_in(p, one)
+	}
+}
+
+fn take_attract_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.AttractDef[T] {
+	return rules_data.AttractDef {
+		rooms: map(range(0, packet.number(p)), _ => take_pair_int_int(p, one))
+		resources: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		weight: packet.real_in(p, one)
+	}
+}
+
+fn take_recipe_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RecipeDef[T] {
+	return rules_data.RecipeDef {
+		enabled: packet.truth(p)
+		in_: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		out: map(range(0, packet.number(p)), _ => take_amount(p, one))
+		time: packet.real_in(p, one)
+		from_res: packet.number(p)
+		radius: packet.real_in(p, one)
+		buffer: packet.number(p)
+	}
+}
+
+fn take_pair_mod_target_stat_mod[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairModTargetStatMod[T] {
+	return rules_data.PairModTargetStatMod {
+		a: take_mod_target(p, one)
+		b: take_stat_mod(p, one)
+	}
+}
+
+fn take_field_emit_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FieldEmitDef[T] {
+	return rules_data.FieldEmitDef {
+		field: packet.number(p)
+		amount: packet.number(p)
+		radius: packet.real_in(p, one)
+		mode: packet.number(p)
+		period: packet.take(p)
+		while_building: packet.truth(p)
+	}
+}
+
+fn take_faction_start[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FactionStart[T] {
+	return rules_data.FactionStart {
+		type: packet.number(p)
+		dx: packet.real_in(p, one)
+		dz: packet.real_in(p, one)
+		count: packet.number(p)
+	}
+}
+
+fn take_target_filter[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TargetFilter[T] {
+	return rules_data.TargetFilter {
+		shape: rules_data.shape_of(packet.number(p))
+		width: packet.real_in(p, one)
+		angle: packet.real_in(p, one)
+		ring: packet.real_in(p, one)
+		enemies: packet.truth(p)
+		allies: packet.truth(p)
+		self: packet.truth(p)
+		neutral: packet.truth(p)
+		layers: packet.number(p)
+		units: packet.truth(p)
+		structures: packet.truth(p)
+		garrisons: packet.truth(p)
+		in_transit: packet.truth(p)
+		tags: packet.mask(p)
+		ignore_tags: packet.mask(p)
+		type: packet.number(p)
+		min_level: packet.number(p)
+		max_level: packet.number(p)
+		max_targets: packet.number(p)
+		sort_: rules_data.sort_by_of(packet.number(p))
+		own_first: packet.truth(p)
+		area: packet.word(p)
+		explicit_shape: packet.truth(p)
+		route: packet.number(p)
+		aspect: packet.real_in(p, one)
+	}
+}
+
+fn take_delivery_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.DeliveryDef[T] {
+	return rules_data.DeliveryDef {
+		flight: take_projectile_flight(p, one)
+		speed: packet.real_in(p, one)
+		homing: packet.truth(p)
+		arc: packet.truth(p)
+		collide: packet.truth(p)
+		arc_height: packet.real_in(p, one)
+		scatter: packet.real_in(p, one)
+		falloff: packet.real_in(p, one)
+		delay: packet.real_in(p, one)
+		lifetime: packet.real_in(p, one)
+		interval: packet.real_in(p, one)
+		trigger: rules_data.area_trigger_of(packet.number(p))
+		motion: rules_data.area_motion_of(packet.number(p))
+		max_triggers: packet.number(p)
+		sight: packet.real_in(p, one)
+		blocks_vision: packet.real_in(p, one)
+		teleport: packet.truth(p)
+		teleport_offset: rules_data.Place { x: packet.real_in(p, one), y: packet.real_in(p, one), z: packet.real_in(p, one) }
+		death_spawn: packet.number(p)
+		jumps: packet.number(p)
+		jump_radius: packet.real_in(p, one)
+		jump_falloff: packet.real_in(p, one)
+		origins: packet.number(p)
+		consume: packet.truth(p)
+		goal: packet.number(p)
+		on_arrive: packet.number(p)
+		on_expire: packet.number(p)
+		on_death: packet.number(p)
+		lifetime_max: packet.real_in(p, one)
+		accel: packet.real_in(p, one)
+		min_speed: packet.real_in(p, one)
+		max_speed: packet.real_in(p, one)
+		from_point: packet.truth(p)
+		grow: packet.real_in(p, one)
+		orbit_a: packet.real_in(p, one)
+		orbit_b: packet.real_in(p, one)
+		orbit_speed: packet.real_in(p, one)
+		orbit_expand: packet.real_in(p, one)
+		stagger: packet.real_in(p, one)
+		offsets: map(range(0, packet.number(p)), _ => real.Flat { x: packet.real_in(p, one), y: packet.real_in(p, one) })
+		shuffle: packet.truth(p)
+		shots: packet.number(p)
+	}
+}
+
+fn take_flow_field_rules[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FlowFieldRules[T] {
+	return rules_data.FlowFieldRules {
+		min_group: packet.number(p)
+		min_cells: packet.number(p)
+		waves: packet.truth(p)
+		spread: packet.real_in(p, one)
+		max_fields: packet.number(p)
+		budget_mb: packet.number(p)
+	}
+}
+
+fn take_field_kernel_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FieldKernelDef {
+	return rules_data.FieldKernelDef {
+		kind: rules_data.field_kernel_kind_of(packet.number(p))
+		period: packet.take(p)
+		phase: packet.take(p)
+		amount: packet.number(p)
+		percent: packet.number(p)
+		rate: packet.number(p)
+		eight: packet.truth(p)
+		above: packet.number(p)
+		below: packet.number(p)
+		set: packet.number(p)
+		chance: packet.number(p)
+		fuel_chance: packet.number(p)
+		fuel: take_field_fuel_def(p, one)
+		units_per_height: packet.take(p)
+		min_depth: packet.number(p)
+		fuel_field: packet.number(p)
+		out: packet.number(p)
+	}
+}
+
+fn take_field_effect_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FieldEffectDef[T] {
+	return rules_data.FieldEffectDef {
+		kind: rules_data.field_effect_kind_of(packet.number(p))
+		above: packet.number(p)
+		period: packet.take(p)
+		per_second: packet.real_in(p, one)
+		damage_type: packet.number(p)
+		mul: packet.real_in(p, one)
+		height: packet.real_in(p, one)
+		status: packet.number(p)
+		seconds: packet.real_in(p, one)
+		resource: packet.number(p)
+		scaled: packet.truth(p)
+		who: rules_data.field_who_of(packet.number(p))
+		tags: packet.mask(p)
+		not_tags: packet.mask(p)
+		units: packet.truth(p)
+		structures: packet.truth(p)
+		all: packet.truth(p)
+	}
+}
+
+fn take_raid_loot_table[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidLootTable[T] {
+	return rules_data.RaidLootTable {
+		id: packet.word(p)
+		rolls_min: packet.number(p)
+		rolls_max: packet.number(p)
+		entries: map(range(0, packet.number(p)), _ => take_raid_loot_entry(p, one))
+		total: packet.take(p)
+	}
+}
+
+fn take_raid_interact_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidInteractDef[T] {
+	return rules_data.RaidInteractDef {
+		on: packet.truth(p)
+		hold: packet.real_in(p, one)
+		range: packet.real_in(p, one)
+		loot: packet.number(p)
+		objective: packet.word(p)
+		fn_: packet.word(p)
+		uses: packet.number(p)
+		cooldown: packet.real_in(p, one)
+		consume: packet.truth(p)
+		single: packet.truth(p)
+		interrupt_on_damage: packet.truth(p)
+		leave: rules_data.raid_leave_of(packet.number(p))
+	}
+}
+
+fn take_raid_point_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidPointDef[T] {
+	return rules_data.RaidPointDef {
+		id: packet.word(p)
+		x: packet.real_in(p, one)
+		z: packet.real_in(p, one)
+		radius: packet.real_in(p, one)
+		channel: packet.real_in(p, one)
+		opens_at: packet.real_in(p, one)
+		open: packet.real_in(p, one)
+		sleep: packet.real_in(p, one)
+		arrival: packet.real_in(p, one)
+		departure: packet.real_in(p, one)
+		requires: map(range(0, packet.number(p)), _ => packet.word(p))
+		scope: rules_data.raid_scope_of(packet.number(p))
+		contest: rules_data.raid_contest_of(packet.number(p))
+		leave: rules_data.raid_leave_of(packet.number(p))
+		interrupt_on_damage: packet.truth(p)
+		capacity: packet.number(p)
+		call: packet.truth(p)
+		follow: packet.truth(p)
+		team: packet.number(p)
+		fn_: packet.word(p)
+	}
+}
+
+fn take_raid_objective_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidObjectiveDef[T] {
+	return rules_data.RaidObjectiveDef {
+		id: packet.word(p)
+		text: packet.word(p)
+		kind: rules_data.raid_obj_kind_of(packet.number(p))
+		item: packet.number(p)
+		type: packet.number(p)
+		x: packet.real_in(p, one)
+		z: packet.real_in(p, one)
+		radius: packet.real_in(p, one)
+		count: packet.number(p)
+		shared: packet.truth(p)
+		required: packet.truth(p)
+		reward: map(range(0, packet.number(p)), _ => take_pair_str_long(p, one))
+	}
+}
+
+fn take_pair_tt[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairTT[T] {
+	return rules_data.PairTT {
+		a: packet.real_in(p, one)
+		b: packet.real_in(p, one)
+	}
+}
+
+fn take_timed_rule[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TimedRule[T] {
+	return rules_data.TimedRule {
+		status: packet.number(p)
+		slots: map(range(0, packet.number(p)), _ => take_time_slot(p, one))
+		level_res: packet.number(p)
+	}
+}
+
+fn take_zone_step[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ZoneStep[T] {
+	return rules_data.ZoneStep {
+		rect: take_mode_rect(p, one)
+		stay: packet.real_in(p, one)
+		move: packet.real_in(p, one)
+		next: packet.number(p)
+	}
+}
+
+fn take_resource_levels[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ResourceLevels[T] {
+	return rules_data.ResourceLevels {
+		res: packet.number(p)
+		levels: map(range(0, packet.number(p)), _ => take_level_def(p, one))
+	}
+}
+
+fn take_cycle_phase[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.CyclePhase[T] {
+	return rules_data.CyclePhase {
+		id: packet.word(p)
+		until: packet.real_in(p, one)
+		status: packet.number(p)
+	}
+}
+
+fn take_transport_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TransportDef[T] {
+	return rules_data.TransportDef {
+		slots: packet.number(p)
+		accept_tags: packet.mask(p)
+		accept_layers: packet.number(p)
+		fire_from: packet.number(p)
+		load_range: packet.real_in(p, one)
+		unload_interval: packet.real_in(p, one)
+		kill_on_death: packet.real_in(p, one)
+		kill_on_death_set: packet.truth(p)
+		heal: packet.real_in(p, one)
+		damage_per_cargo: packet.real_in(p, one)
+		weapon_from_cargo: packet.truth(p)
+	}
+}
+
+fn take_toggle_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ToggleDef[T] {
+	return rules_data.ToggleDef {
+		ability: packet.number(p)
+		status: packet.number(p)
+		drain: packet.real_in(p, one)
+	}
+}
+
+fn take_item_drop[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ItemDrop[T] {
+	return rules_data.ItemDrop {
+		item: packet.number(p)
+		chance: packet.real_in(p, one)
+	}
+}
+
+fn take_projectile_flight[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ProjectileFlight[T] {
+	return rules_data.ProjectileFlight {
+		enabled: packet.truth(p)
+		homing: packet.truth(p)
+		block_terrain: packet.truth(p)
+		radius: packet.real_in(p, one)
+		max_distance: packet.real_in(p, one)
+		lifetime: packet.real_in(p, one)
+		gravity: packet.real_in(p, one)
+		vertical_speed: packet.real_in(p, one)
+		split_budget: packet.number(p)
+		modifiers: map(range(0, packet.number(p)), _ => take_projectile_modifier(p, one))
+		arc: packet.truth(p)
+		arc_height: packet.real_in(p, one)
+		arc_height_per_distance: packet.real_in(p, one)
+	}
+}
+
+fn take_pair_u64_t[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairU64T[T] {
+	return rules_data.PairU64T {
+		a: packet.mask(p)
+		b: packet.real_in(p, one)
+	}
+}
+
+fn take_class_attack[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ClassAttack[T] {
+	return rules_data.ClassAttack {
+		cls: packet.number(p)
+		amount: packet.real_in(p, one)
+	}
+}
+
+fn take_need_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.NeedDef[T] {
+	return rules_data.NeedDef {
+		enabled: packet.truth(p)
+		interval: packet.real_in(p, one)
+		room: packet.number(p)
+		structure: packet.number(p)
+		starve: packet.real_in(p, one)
+		time: packet.real_in(p, one)
+		cost: map(range(0, packet.number(p)), _ => take_amount(p, one))
+	}
+}
+
+fn take_pair_int_int[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairIntInt {
+	return rules_data.PairIntInt {
+		a: packet.number(p)
+		b: packet.number(p)
+	}
+}
+
+fn take_mod_target[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ModTarget {
+	return rules_data.ModTarget {
+		tags: packet.mask(p)
+		type: packet.number(p)
+		all: packet.truth(p)
+	}
+}
+
+fn take_field_fuel_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.FieldFuelDef {
+	return rules_data.FieldFuelDef {
+		field: packet.number(p)
+		field_min: packet.number(p)
+		materials: map(range(0, packet.number(p)), _ => packet.number(p))
+		terrain: packet.word(p)
+		tags: packet.mask(p)
+	}
+}
+
+fn take_raid_loot_entry[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.RaidLootEntry[T] {
+	return rules_data.RaidLootEntry {
+		item: packet.number(p)
+		res: packet.number(p)
+		count_min: packet.number(p)
+		count_max: packet.number(p)
+		amount: packet.real_in(p, one)
+		weight: packet.take(p)
+	}
+}
+
+fn take_pair_str_long[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.PairStrLong {
+	return rules_data.PairStrLong {
+		a: packet.word(p)
+		b: packet.take(p)
+	}
+}
+
+fn take_time_slot[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.TimeSlot[T] {
+	return rules_data.TimeSlot {
+		check_time: packet.truth(p)
+		inverse: packet.truth(p)
+		from: packet.real_in(p, one)
+		to: packet.real_in(p, one)
+		iterate: packet.truth(p)
+		every: packet.real_in(p, one)
+		duration: packet.real_in(p, one)
+		level_behind: packet.truth(p)
+		behind: packet.number(p)
+		every_abilities: packet.number(p)
+	}
+}
+
+fn take_mode_rect[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ModeRect[T] {
+	return rules_data.ModeRect {
+		x: packet.real_in(p, one)
+		z: packet.real_in(p, one)
+		w: packet.real_in(p, one)
+		h: packet.real_in(p, one)
+	}
+}
+
+fn take_level_def[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.LevelDef[T] {
+	return rules_data.LevelDef {
+		at: packet.real_in(p, one)
+		mod_tags: map(range(0, packet.number(p)), _ => packet.mask(p))
+		mod_stat: map(range(0, packet.number(p)), _ => packet.number(p))
+		mod_add: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		mod_mul: map(range(0, packet.number(p)), _ => packet.real_in(p, one))
+		decay_every: packet.real_in(p, one)
+		decay_amount: packet.real_in(p, one)
+		decay_after: packet.real_in(p, one)
+	}
+}
+
+fn take_projectile_modifier[T: real.Real+packet.Sent](p: packet.Packet, one: T) -> rules_data.ProjectileModifier[T] {
+	return rules_data.ProjectileModifier {
+		kind: rules_data.projectile_mod_kind_of(packet.number(p))
+		factor: packet.real_in(p, one)
+		radius: packet.real_in(p, one)
+		angle: packet.real_in(p, one)
+		after: packet.real_in(p, one)
+		count: packet.number(p)
+		timed: packet.truth(p)
+	}
+}
+
+fn put_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.Rules[T]) {
+	packet.put(p, rules_data.ordinal_acquisition_order(v.acquisition_order))
+	packet.put(p, len(v.modifier_groups))
+	for x in v.modifier_groups {
+		packet.text(p, x)
+	}
+	packet.flag(p, v.has_min_unit_speed)
+	packet.flag(p, v.has_max_unit_speed)
+	packet.real_out(p, v.min_unit_speed)
+	packet.real_out(p, v.max_unit_speed)
+	packet.flag(p, v.scripted_ai)
+	packet.text(p, v.ai_controller)
+	put_mech_rules(b, p, v.mech)
+	packet.flag(p, v.overkill)
+	packet.put(p, len(v.resources))
+	for x in v.resources {
+		put_resource_def(b, p, x)
+	}
+	packet.put(p, len(v.tag_names))
+	for x in v.tag_names {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.armor_types))
+	for x in v.armor_types {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.damage_types))
+	for x in v.damage_types {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.damage_table))
+	for x in v.damage_table {
+		packet.put(p, len(x))
+		for x in x {
+			packet.real_out(p, x)
+		}
+	}
+	packet.put(p, len(v.types))
+	for x in v.types {
+		put_unit_type(b, p, x)
+	}
+	packet.put(p, len(v.techs))
+	for x in v.techs {
+		put_tech_def(b, p, x)
+	}
+	packet.put(p, len(v.factions))
+	for x in v.factions {
+		put_faction_def(b, p, x)
+	}
+	packet.put(p, len(v.upkeep))
+	for x in v.upkeep {
+		put_upkeep_tier(b, p, x)
+	}
+	packet.real_out(p, v.supply_cap)
+	packet.put(p, v.max_queue)
+	packet.put(p, rules_data.ordinal_cost_model(v.cost_model))
+	packet.real_out(p, v.sell_refund)
+	packet.put(p, v.build_radius)
+	packet.real_out(p, v.level_height)
+	packet.real_out(p, v.wave_clock)
+	packet.put(p, len(v.auto_build_pool))
+	for x in v.auto_build_pool {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.auto_build_cost))
+	for x in v.auto_build_cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.auto_build_growth)
+	put_victory_rules(b, p, v.victory)
+	put_height_rules(b, p, v.heights)
+	put_ai_rules(b, p, v.ai)
+	put_fog_rules(b, p, v.fog)
+	put_terrain_rules(b, p, v.terrain)
+	put_region_rules(b, p, v.regions)
+	packet.put(p, len(v.diggables))
+	for x in v.diggables {
+		put_diggable_def(b, p, x)
+	}
+	packet.put(p, len(v.rooms))
+	for x in v.rooms {
+		put_room_def(b, p, x)
+	}
+	put_territory_rules(b, p, v.territory)
+	put_hand_rules(b, p, v.hand)
+	put_possession_rules(b, p, v.possession)
+	packet.put(p, len(v.player_abilities))
+	for x in v.player_abilities {
+		put_player_ability_def(b, p, x)
+	}
+	packet.put(p, len(v.payloads))
+	for x in v.payloads {
+		packet.put(p, len(x))
+		for x in x {
+			put_effect_def(b, p, x)
+		}
+	}
+	packet.put(p, len(v.statuses))
+	for x in v.statuses {
+		put_status_def(b, p, x)
+	}
+	packet.put(p, len(v.status_tag_names))
+	for x in v.status_tag_names {
+		packet.text(p, x)
+	}
+	packet.put(p, v.st_temp)
+	packet.put(p, v.st_link)
+	packet.put(p, v.st_redirect)
+	packet.put(p, v.st_fake)
+	packet.flag(p, v.any_collect)
+	packet.flag(p, v.any_hit_cap)
+	packet.flag(p, v.any_death_gain)
+	packet.put(p, v.user_statuses)
+	packet.put(p, v.loadout_slots)
+	packet.flag(p, v.building_storage)
+	put_road_network_rules(b, p, v.road_network)
+	put_lane_rules(b, p, v.lanes)
+	put_route_rules(b, p, v.routes)
+	put_movement_rules(b, p, v.movement)
+	packet.flag(p, v.settlers)
+	packet.flag(p, v.advanced_effects)
+	packet.flag(p, v.dungeon)
+	put_armor_rules(b, p, v.armor)
+	put_hero_rules(b, p, v.heroes)
+	packet.flag(p, v.originals)
+	packet.put(p, len(v.player_mod_types))
+	for x in v.player_mod_types {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.per_unit_resources))
+	for x in v.per_unit_resources {
+		packet.put(p, x)
+	}
+	put_foundation_rules(b, p, v.foundation)
+	packet.put(p, len(v.traps))
+	for x in v.traps {
+		put_trap_def(b, p, x)
+	}
+	packet.flag(p, v.fidelity)
+	packet.put(p, v.st_trap_hidden)
+	packet.put(p, v.st_trap_seen)
+	packet.put(p, len(v.grid_fields))
+	for x in v.grid_fields {
+		put_grid_field_def(b, p, x)
+	}
+	put_raid_rules(b, p, v.raid)
+	put_modes_rules(b, p, v.modes)
+	packet.put(p, len(v.perk_hits))
+	for x in v.perk_hits {
+		packet.put(p, x)
+	}
+}
+
+fn put_victory_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.VictoryRules[T]) {
+	packet.put(p, rules_data.ordinal_victory_mode(v.mode))
+	packet.real_out(p, v.tickets)
+	packet.real_out(p, v.ticket_drain)
+	packet.real_out(p, v.survive_seconds)
+	packet.flag(p, v.key_loses)
+	packet.real_out(p, v.share)
+}
+
+fn put_flow_field_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FlowFieldRules[T]) {
+	packet.put(p, v.min_group)
+	packet.put(p, v.min_cells)
+	packet.flag(p, v.waves)
+	packet.real_out(p, v.spread)
+	packet.put(p, v.max_fields)
+	packet.put(p, v.budget_mb)
+}
+
+fn put_ai_player_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.AIPlayerRules) {
+	packet.flag(p, v.set)
+	packet.text(p, v.preset)
+	put_ai_rules(b, p, v.knobs)
+	packet.put(p, v.think_ticks)
+	packet.put(p, v.aggression_milli)
+}
+
+fn put_timed_rule[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TimedRule[T]) {
+	packet.put(p, v.status)
+	packet.put(p, len(v.slots))
+	for x in v.slots {
+		put_time_slot(b, p, x)
+	}
+	packet.put(p, v.level_res)
+}
+
+fn put_trigger_set[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TriggerSet[T]) {
+	packet.put(p, len(v.defs))
+	for x in v.defs {
+		put_trigger_def(b, p, x)
+	}
+	packet.put(p, len(v.area_names))
+	for x in v.area_names {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.areas))
+	for x in v.areas {
+		put_trig_area(b, p, x)
+	}
+}
+
+fn put_env_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvDef[T]) {
+	packet.flag(p, v.active)
+	packet.real_out(p, v.scale)
+	put_env_weather_def(b, p, v.weather)
+	put_env_wind_def(b, p, v.wind)
+	packet.put(p, len(v.zones))
+	for x in v.zones {
+		put_env_zone(b, p, x)
+	}
+	packet.put(p, len(v.splines))
+	for x in v.splines {
+		put_env_spline(b, p, x)
+	}
+	packet.put(p, len(v.trample))
+	for x in v.trample {
+		put_env_trample_def(b, p, x)
+	}
+	put_env_fog_def(b, p, v.fog)
+}
+
+fn put_mech_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.MechRules[T]) {
+	packet.flag(p, v.any)
+	packet.real_out(p, v.defend_radius)
+	packet.flag(p, v.retreat)
+	packet.real_out(p, v.retreat_speed)
+	packet.real_out(p, v.retreat_damage_taken)
+	packet.flag(p, v.transports)
+	packet.flag(p, v.detection)
+	packet.real_out(p, v.max_detect)
+	packet.flag(p, v.toggles)
+	packet.flag(p, v.veterancy)
+	put_veterancy_table(b, p, v.vet)
+	packet.flag(p, v.vet_heal)
+	packet.real_out(p, v.vet_from_cost)
+	packet.flag(p, v.walls)
+	packet.flag(p, v.gates)
+	packet.flag(p, v.bridges)
+	packet.flag(p, v.tunnels)
+	packet.flag(p, v.ammo)
+	packet.flag(p, v.merge)
+	packet.put(p, len(v.tunnel_nets))
+	for x in v.tunnel_nets {
+		packet.text(p, x)
+	}
+	packet.flag(p, v.market)
+	packet.put(p, v.currency)
+	packet.put(p, len(v.base_price))
+	for x in v.base_price {
+		packet.real_out(p, x)
+	}
+	packet.real_out(p, v.market_fee)
+	packet.real_out(p, v.price_step)
+	packet.real_out(p, v.lot)
+	packet.real_out(p, v.tribute_fee)
+	packet.flag(p, v.tribute)
+	packet.flag(p, v.diplomacy)
+	packet.flag(p, v.traders)
+	packet.put(p, len(v.items))
+	for x in v.items {
+		put_item_def(b, p, x)
+	}
+	packet.flag(p, v.has_items)
+	packet.put(p, len(v.cycles))
+	for x in v.cycles {
+		put_cycle_def(b, p, x)
+	}
+	packet.put(p, len(v.hazards))
+	for x in v.hazards {
+		put_hazard_def(b, p, x)
+	}
+	packet.flag(p, v.deck)
+	packet.put(p, v.hand)
+	packet.real_out(p, v.deploy_near)
+	packet.flag(p, v.deploy_own_half)
+	packet.put(p, len(v.cover_levels))
+	for x in v.cover_levels {
+		packet.real_out(p, x)
+	}
+	packet.put_mask(p, v.cover_tags)
+	packet.flag(p, v.suppression)
+	packet.real_out(p, v.sup_decay)
+	packet.real_out(p, v.sup_suppressed)
+	packet.real_out(p, v.sup_pinned)
+	packet.real_out(p, v.sup_speed)
+	packet.real_out(p, v.sup_attack)
+	packet.put_mask(p, v.sup_tags)
+	packet.flag(p, v.combat3)
+	packet.flag(p, v.staffing)
+	packet.flag(p, v.growth)
+	packet.flag(p, v.autonomy)
+	packet.flag(p, v.power)
+	packet.flag(p, v.infection)
+	packet.flag(p, v.ruins_any)
+	packet.flag(p, v.rounds)
+	packet.real_out(p, v.prepare_time)
+	packet.real_out(p, v.fight_time)
+	packet.put(p, v.round_count)
+	packet.flag(p, v.round_reset)
+	packet.put(p, v.lives_res)
+	packet.real_out(p, v.damage_per_unit)
+	packet.put(p, len(v.round_income))
+	for x in v.round_income {
+		put_amount(b, p, x)
+	}
+	packet.flag(p, v.morale)
+	packet.real_out(p, v.morale_max)
+	packet.real_out(p, v.morale_regen)
+	packet.real_out(p, v.hit_loss)
+	packet.real_out(p, v.ally_death)
+	packet.real_out(p, v.ally_radius)
+	packet.real_out(p, v.flank_side)
+	packet.real_out(p, v.flank_rear)
+	packet.real_out(p, v.waver_at)
+	packet.real_out(p, v.rout_at)
+	packet.real_out(p, v.rally_at)
+	packet.real_out(p, v.rout_speed)
+	packet.real_out(p, v.waver_attack)
+	packet.real_out(p, v.general_regen)
+	packet.real_out(p, v.general_radius)
+	packet.real_out(p, v.general_death)
+	packet.put_mask(p, v.morale_tags)
+	packet.put_mask(p, v.general_tags)
+	packet.flag(p, v.fatigue)
+	packet.real_out(p, v.fat_run)
+	packet.real_out(p, v.fat_fight)
+	packet.real_out(p, v.fat_recover)
+	packet.real_out(p, v.tired_at)
+	packet.real_out(p, v.exhausted_at)
+	packet.real_out(p, v.tired_mul)
+	packet.real_out(p, v.exhausted_mul)
+	packet.put_mask(p, v.fatigue_tags)
+	packet.flag(p, v.charge)
+	packet.flag(p, v.supply)
+	packet.put_mask(p, v.supply_tags)
+	packet.real_out(p, v.supply_attrition)
+	packet.real_out(p, v.supply_speed)
+	packet.real_out(p, v.supply_attack)
+	packet.flag(p, v.army_block)
+	packet.flag(p, v.conveyors)
+	packet.flag(p, v.altitude)
+	packet.flag(p, v.turns)
+	packet.real_out(p, v.turn_move_seconds)
+	packet.put(p, v.turn_attacks)
+	packet.real_out(p, v.turn_time_limit)
+}
+
+fn put_resource_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ResourceDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_resource_kind(v.kind))
+	packet.real_out(p, v.start)
+	packet.real_out(p, v.storage)
+	packet.flag(p, v.capped)
+	packet.flag(p, v.field)
+	packet.real_out(p, v.field_regrow)
+	packet.real_out(p, v.field_cell_max)
+	packet.real_out(p, v.deficit_production_mult)
+	packet.put_mask(p, v.deficit_disable_tags)
+	packet.flag(p, v.global)
+	packet.put(p, v.convert_to)
+	packet.real_out(p, v.regen)
+	packet.real_out(p, v.convert_rate)
+	packet.real_out(p, v.gain_kill)
+	packet.real_out(p, v.gain_capture)
+	packet.real_out(p, v.gain_captured)
+	packet.real_out(p, v.gain_upgrade)
+	packet.real_out(p, v.gain_lost)
+	packet.real_out(p, v.gain_defended)
+	packet.real_out(p, v.min)
+	packet.text(p, v.hud_label_format)
+	packet.put(p, len(v.per_unit_mods))
+	for x in v.per_unit_mods {
+		put_pair_u64_stat_mod(b, p, x)
+	}
+}
+
+fn put_unit_type[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.UnitType[T]) {
+	put_mech_type(b, p, v.mech)
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put_mask(p, v.tags)
+	packet.flag(p, v.structure)
+	packet.put(p, len(v.walls))
+	for x in v.walls {
+		packet.put(p, len(x))
+		for x in x {
+			packet.real_out(p, x)
+		}
+	}
+	packet.flag(p, v.collider)
+	packet.real_out(p, v.max_hp)
+	packet.real_out(p, v.armor)
+	packet.put(p, v.armor_type)
+	packet.real_out(p, v.regen)
+	packet.flag(p, v.invulnerable)
+	packet.flag(p, v.selectable)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.vision_block)
+	packet.real_out(p, v.eye_height)
+	packet.flag(p, v.sees_over)
+	packet.real_out(p, v.mass)
+	packet.put(p, v.layer)
+	packet.put(p, v.path_layer)
+	packet.real_out(p, v.max_slope)
+	packet.real_out(p, v.speed)
+	packet.real_out(p, v.transit_speed)
+	packet.put(p, v.footprint_w)
+	packet.put(p, v.footprint_h)
+	packet.real_out(p, v.body_height)
+	packet.real_out(p, v.sight)
+	packet.put(p, len(v.weapons))
+	for x in v.weapons {
+		put_weapon_def(b, p, x)
+	}
+	packet.real_out(p, v.max_energy)
+	packet.real_out(p, v.energy_regen)
+	packet.real_out(p, v.start_energy)
+	packet.put(p, len(v.abilities))
+	for x in v.abilities {
+		put_ability_def(b, p, x)
+	}
+	packet.put(p, len(v.statuses))
+	for x in v.statuses {
+		packet.put(p, x)
+	}
+	packet.put(p, v.level)
+	packet.flag(p, v.blocks_lanes)
+	packet.flag(p, v.hero)
+	packet.put(p, len(v.xp_levels))
+	for x in v.xp_levels {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.per_level))
+	for x in v.per_level {
+		put_stat_mod(b, p, x)
+	}
+	packet.real_out(p, v.xp_value)
+	packet.put(p, len(v.bounty))
+	for x in v.bounty {
+		put_amount(b, p, x)
+	}
+	packet.flag(p, v.unique_)
+	packet.put(p, v.members)
+	packet.put(p, len(v.reinforce_cost))
+	for x in v.reinforce_cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.reinforce_time)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.build_time)
+	packet.real_out(p, v.supply_used)
+	packet.real_out(p, v.supply_provided)
+	packet.put(p, len(v.income))
+	for x in v.income {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.storage))
+	for x in v.storage {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.provides))
+	for x in v.provides {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.consumes))
+	for x in v.consumes {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.produces))
+	for x in v.produces {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.researches))
+	for x in v.researches {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.builds))
+	for x in v.builds {
+		packet.put(p, x)
+	}
+	packet.put(p, rules_data.ordinal_build_mode(v.build_mode))
+	packet.real_out(p, v.build_power)
+	packet.put(p, len(v.gathers))
+	for x in v.gathers {
+		put_gather_def(b, p, x)
+	}
+	packet.put(p, v.resource_node)
+	packet.real_out(p, v.resource_amount)
+	packet.flag(p, v.owner_only)
+	packet.put(p, v.dropoff_mask)
+	packet.put(p, len(v.requires))
+	for x in v.requires {
+		put_requirement(b, p, x)
+	}
+	packet.put(p, v.charges_max)
+	packet.real_out(p, v.charge_interval)
+	packet.put(p, v.warp_field)
+	packet.real_out(p, v.warp_time)
+	packet.put(p, v.place_on)
+	packet.flag(p, v.takes_over_node)
+	packet.put(p, rules_data.ordinal_terrain_req(v.terrain_req))
+	packet.flag(p, v.extends_base)
+	packet.put(p, v.creep_radius)
+	packet.real_out(p, v.field_spawn_rate)
+	packet.put(p, v.field_spawn_res)
+	packet.put(p, v.field_spawn_radius)
+	packet.put(p, v.deploys_to)
+	packet.put(p, len(v.wreck))
+	for x in v.wreck {
+		put_amount(b, p, x)
+	}
+	packet.flag(p, v.sellable)
+	packet.put(p, v.garrison_max)
+	packet.put(p, v.spawn_unit)
+	packet.real_out(p, v.spawn_interval)
+	packet.flag(p, v.capturable)
+	packet.real_out(p, v.garrison_defense)
+	packet.real_out(p, v.garrison_decay)
+	packet.flag(p, v.enters_garrison)
+	packet.real_out(p, v.capture_time)
+	packet.real_out(p, v.capture_radius)
+	packet.flag(p, v.victory_point)
+	packet.flag(p, v.captures_region)
+	packet.real_out(p, v.leash)
+	packet.flag(p, v.wanders)
+	packet.real_out(p, v.wander_radius)
+	packet.flag(p, v.worker)
+	packet.flag(p, v.counts_for_victory)
+	packet.flag(p, v.key)
+	packet.put(p, v.wave_unit)
+	packet.put(p, v.wave_count)
+	packet.put(p, len(v.upgrades))
+	for x in v.upgrades {
+		packet.put(p, x)
+	}
+	packet.real_out(p, v.score)
+	packet.real_out(p, v.dig_rate)
+	packet.real_out(p, v.claimer_time)
+	packet.real_out(p, v.claim_radius)
+	packet.real_out(p, v.claim_rate)
+	packet.flag(p, v.claimed_by_territory)
+	packet.flag(p, v.has_needs)
+	put_needs_def(b, p, v.needs)
+	packet.flag(p, v.attractable)
+	put_attract_def(b, p, v.attract)
+	packet.real_out(p, v.portal_interval)
+	packet.put(p, len(v.portal_pool))
+	for x in v.portal_pool {
+		packet.put(p, x)
+	}
+	packet.real_out(p, v.store_capacity)
+	put_recipe_def(b, p, v.recipe)
+	packet.real_out(p, v.carrier_capacity)
+	packet.put(p, v.train_from)
+	packet.put(p, v.auto_train_unit)
+	packet.real_out(p, v.auto_train_interval)
+	packet.real_out(p, v.armor2)
+	packet.put(p, len(v.class_armors))
+	for x in v.class_armors {
+		packet.real_out(p, x)
+	}
+	packet.put_mask(p, v.class_mask)
+	packet.real_out(p, v.shield_max)
+	packet.real_out(p, v.shield_regen)
+	packet.real_out(p, v.shield_delay)
+	packet.real_out(p, v.shield_armor)
+	packet.put(p, v.max_gatherers)
+	packet.put(p, v.field_id)
+	packet.real_out(p, v.field_radius)
+	packet.put(p, v.needs_field)
+	packet.put(p, v.queue_slots)
+	packet.flag(p, v.crewed)
+	packet.put(p, v.crew)
+	packet.flag(p, v.crew_open)
+	packet.put_mask(p, v.crew_accepts)
+	packet.flag(p, v.crews)
+	packet.put_mask(p, v.infect_by)
+	packet.put(p, v.infect_spawn)
+	packet.put(p, v.infect_count)
+	packet.put(p, v.eats)
+	packet.real_out(p, v.resurface)
+	packet.put(p, v.on_death)
+	packet.put(p, v.upgrade_garrison)
+	packet.put(p, v.capture_as)
+	packet.put(p, v.garrison_keep)
+	packet.flag(p, v.clash)
+	packet.put(p, len(v.player_mods))
+	for x in v.player_mods {
+		put_pair_mod_target_stat_mod(b, p, x)
+	}
+	packet.put(p, v.player_mods_max)
+	packet.put(p, len(v.player_mods_by_count))
+	for x in v.player_mods_by_count {
+		packet.put(p, len(x))
+		for x in x {
+			packet.real_out(p, x)
+		}
+	}
+	packet.put(p, len(v.learn_at))
+	for x in v.learn_at {
+		packet.put(p, len(x))
+		for x in x {
+			packet.put(p, x)
+		}
+	}
+	packet.real_out(p, v.cost_growth)
+	packet.put_mask(p, v.crush_tags)
+	packet.put(p, v.faction_mask)
+	packet.flag(p, v.auto_train_advance)
+	packet.put(p, v.requires_regions)
+	packet.flag(p, v.owns_region)
+	packet.put(p, v.death_field_res)
+	packet.real_out(p, v.death_field_radius)
+	packet.real_out(p, v.death_field_amount)
+	packet.flag(p, v.foundation)
+	packet.flag(p, v.weathers)
+	packet.put(p, v.trap)
+	packet.put(p, len(v.field_emit))
+	for x in v.field_emit {
+		put_field_emit_def(b, p, x)
+	}
+	rules.send(b, p, v.view)
+	rules.send(b, p, v.card_slot)
+	packet.text(p, v.hotkey)
+}
+
+fn put_tech_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TechDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.put(p, v.levels)
+	packet.real_out(p, v.cost_growth)
+	packet.real_out(p, v.time)
+	packet.put(p, len(v.requires))
+	for x in v.requires {
+		put_requirement(b, p, x)
+	}
+	packet.put(p, len(v.effects))
+	for x in v.effects {
+		put_pair_mod_target_stat_mod(b, p, x)
+	}
+	packet.put(p, v.requires_any_count)
+	packet.put(p, len(v.requires_any))
+	for x in v.requires_any {
+		packet.put(p, x)
+	}
+	rules.send(b, p, v.card_slot)
+	packet.text(p, v.hotkey)
+}
+
+fn put_faction_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FactionDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, len(v.start))
+	for x in v.start {
+		put_faction_start(b, p, x)
+	}
+}
+
+fn put_upkeep_tier[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.UpkeepTier[T]) {
+	packet.real_out(p, v.supply)
+	packet.real_out(p, v.gather_mult)
+	packet.put(p, v.res_mask)
+	packet.real_out(p, v.income_mult)
+}
+
+fn put_amount[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.Amount[T]) {
+	packet.put(p, v.res)
+	packet.real_out(p, v.value)
+}
+
+fn put_height_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.HeightRules[T]) {
+	packet.flag(p, v.block_vision)
+	packet.real_out(p, v.miss_uphill)
+	packet.real_out(p, v.range_per_level)
+	packet.real_out(p, v.damage_per_level)
+}
+
+fn put_ai_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.AIRules) {
+	packet.put(p, v.workers_per_base)
+	packet.put(p, v.first_attack_army)
+	packet.put(p, v.army_growth)
+	packet.put(p, v.max_attack_army)
+	packet.put(p, v.towers)
+	packet.put(p, v.scouts)
+	packet.put(p, v.invasion_size)
+	packet.put(p, v.climb_weight)
+	packet.put(p, v.exposure_weight)
+	packet.put(p, v.escalate_seconds)
+	packet.put(p, v.terrain)
+}
+
+fn put_fog_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FogRules[T]) {
+	packet.put(p, rules_data.ordinal_fog_mode(v.mode))
+	packet.flag(p, v.share_allies)
+	packet.flag(p, v.line_of_sight)
+	packet.real_out(p, v.rock_height)
+	packet.put(p, v.ellipse)
+	packet.put(p, v.memory)
+}
+
+fn put_terrain_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TerrainRules[T]) {
+	packet.put(p, rules_data.ordinal_terrain_model(v.model))
+	packet.real_out(p, v.max_slope_ground)
+	packet.real_out(p, v.max_slope_sand)
+	packet.real_out(p, v.build_slope)
+	packet.real_out(p, v.uphill_speed)
+	packet.real_out(p, v.downhill_speed)
+	packet.real_out(p, v.eye_height)
+	packet.real_out(p, v.target_height)
+	packet.put(p, len(v.slope_classes))
+	for x in v.slope_classes {
+		packet.real_out(p, x)
+	}
+}
+
+fn put_region_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RegionRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.put(p, len(v.claim_cost))
+	for x in v.claim_cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.claim_cost_growth)
+	packet.flag(p, v.build_only_owned)
+	packet.real_out(p, v.production_per_region)
+	packet.flag(p, v.require_explored)
+	packet.flag(p, v.supply_lines)
+	packet.flag(p, v.clear_first)
+}
+
+fn put_diggable_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.DiggableDef[T]) {
+	packet.put(p, v.ch)
+	packet.real_out(p, v.hardness)
+	packet.put(p, len(v.yields))
+	for x in v.yields {
+		put_amount(b, p, x)
+	}
+	packet.flag(p, v.infinite)
+	packet.flag(p, v.fortifiable)
+}
+
+fn put_room_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RoomDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.supply)
+	packet.put(p, len(v.income))
+	for x in v.income {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.storage))
+	for x in v.storage {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.provides))
+	for x in v.provides {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.work_yield))
+	for x in v.work_yield {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.work_cost))
+	for x in v.work_cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.work_xp)
+	rules.send(b, p, v.view)
+}
+
+fn put_territory_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TerritoryRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.put(p, rules_data.ordinal_claim_by(v.claim_by))
+	packet.flag(p, v.start_from_regions)
+	packet.put(p, v.start_radius)
+	packet.flag(p, v.build_only_owned)
+	packet.put(p, len(v.income_per_cell))
+	for x in v.income_per_cell {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.fortify_time)
+}
+
+fn put_hand_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.HandRules[T]) {
+	packet.put(p, v.max)
+	packet.flag(p, v.own_territory_only)
+	packet.real_out(p, v.slap_damage)
+	packet.real_out(p, v.slap_duration)
+	packet.real_out(p, v.slap_speed)
+	packet.real_out(p, v.slap_work)
+}
+
+fn put_possession_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PossessionRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.flag(p, v.first_person)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.drain))
+	for x in v.drain {
+		put_amount(b, p, x)
+	}
+}
+
+fn put_player_ability_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PlayerAbilityDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.cooldown)
+	packet.real_out(p, v.initial_cooldown)
+	packet.put(p, v.charges_max)
+	packet.put(p, len(v.rearm_cost))
+	for x in v.rearm_cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.rearm_time)
+	packet.put(p, rules_data.ordinal_target_kind(v.target))
+	packet.put(p, len(v.effects))
+	for x in v.effects {
+		put_effect_def(b, p, x)
+	}
+	packet.put(p, v.payload)
+	packet.real_out(p, v.cast_time)
+	packet.put(p, len(v.requires))
+	for x in v.requires {
+		packet.put(p, x)
+	}
+	packet.flag(p, v.passive)
+	packet.put(p, v.status)
+	packet.real_out(p, v.auto_every)
+	packet.put(p, rules_data.ordinal_smart_rule(v.smart))
+	packet.put(p, len(v.levels))
+	for x in v.levels {
+		put_player_ability_def(b, p, x)
+	}
+}
+
+fn put_effect_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EffectDef[T]) {
+	packet.put(p, rules_data.ordinal_effect_kind(v.kind))
+	packet.real_out(p, v.amount)
+	packet.real_out(p, v.amount_max)
+	packet.flag(p, v.random_amount)
+	packet.text(p, v.chain_fx)
+	packet.flag(p, v.use_weapon_damage)
+	packet.real_out(p, v.weapon_damage)
+	packet.put(p, v.weapon_index)
+	packet.real_out(p, v.percent)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.duration)
+	packet.real_out(p, v.chance)
+	packet.put(p, v.damage_type)
+	put_stat_mod(b, p, v.mod)
+	packet.put(p, v.spawn_type)
+	packet.put(p, v.count)
+	packet.put(p, v.limit)
+	packet.flag(p, v.enemies)
+	packet.flag(p, v.allies)
+	put_target_filter(b, p, v.filter)
+	packet.put(p, v.status)
+	packet.put(p, v.payload)
+	put_delivery_def(b, p, v.delivery)
+	packet.put(p, v.resource)
+	packet.flag(p, v.transfer)
+	packet.put(p, len(v.gain))
+	for x in v.gain {
+		put_amount(b, p, x)
+	}
+	packet.put(p, v.to_type)
+	packet.real_out(p, v.keep_chance)
+	packet.put(p, v.level_delta)
+	packet.put_mask(p, v.dispel_tags)
+	packet.put(p, v.dispel_from)
+	packet.put(p, v.mode)
+	packet.flag(p, v.fake)
+	packet.flag(p, v.of_lost)
+	packet.flag(p, v.from_caster)
+	packet.put_mask(p, v.kill_tags)
+	packet.put(p, v.tp_from)
+	packet.put(p, v.tp_to)
+	packet.text(p, v.script_fn)
+	rules.send(b, p, v.script_args)
+	packet.text(p, v.field_name)
+	packet.put(p, v.field)
+	packet.put(p, v.field_op)
+	packet.real_out(p, v.field_amount)
+	packet.put(p, v.field_value)
+	packet.put(p, v.budget)
+	packet.flag(p, v.area_radius)
+	packet.real_out(p, v.levels)
+	packet.flag(p, v.levels_max)
+	packet.put(p, v.slot_mask)
+	packet.real_out(p, v.duration_max)
+	packet.real_out(p, v.every)
+	packet.put(p, v.run_to)
+	packet.put(p, v.max_points)
+	packet.real_out(p, v.target_chance)
+	packet.flag(p, v.swap_type)
+}
+
+fn put_status_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.StatusDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put_mask(p, v.tags)
+	packet.put(p, v.flags)
+	packet.put(p, len(v.mods))
+	for x in v.mods {
+		put_stat_mod(b, p, x)
+	}
+	packet.real_out(p, v.tick_amount)
+	packet.put(p, v.tick_damage_type)
+	packet.real_out(p, v.tick_interval)
+	packet.put(p, v.tick_payload)
+	packet.real_out(p, v.shield)
+	packet.put(p, rules_data.ordinal_stacking(v.stacking))
+	packet.put(p, v.max_stacks)
+	packet.put(p, v.on_expire)
+	packet.put(p, v.on_captured)
+	packet.put(p, v.on_hit)
+	packet.put(p, len(v.income_mult))
+	for x in v.income_mult {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.garrison_per_second)
+	packet.real_out(p, v.send_share)
+	packet.flag(p, v.capture_sent)
+	rules.send(b, p, v.view)
+	packet.real_out(p, v.spread_chance)
+	packet.put(p, v.slots)
+	packet.put(p, v.on_spawn)
+	packet.flag(p, v.end_on_capture)
+	packet.flag(p, v.commandable)
+	packet.flag(p, v.command_capture)
+	packet.real_out(p, v.command_percent)
+	packet.flag(p, v.transfer)
+	packet.real_out(p, v.transfer_grab)
+	packet.real_out(p, v.transfer_fill)
+	packet.real_out(p, v.transfer_speed)
+	packet.real_out(p, v.transfer_percent)
+	packet.flag(p, v.collect)
+	packet.real_out(p, v.collect_add)
+	packet.real_out(p, v.hit_cap)
+	packet.flag(p, v.end_when_empty)
+	packet.put(p, len(v.death_gain))
+	for x in v.death_gain {
+		put_amount(b, p, x)
+	}
+}
+
+fn put_road_network_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RoadNetworkRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.speed)
+	packet.flag(p, v.required)
+}
+
+fn put_lane_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.LaneRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.put(p, v.left)
+	packet.put(p, v.right)
+	packet.real_out(p, v.spacing)
+}
+
+fn put_route_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RouteRules[T]) {
+	packet.put(p, v.lines)
+	packet.real_out(p, v.column_padding)
+	packet.real_out(p, v.fly_column_padding)
+	packet.real_out(p, v.trim)
+	packet.put(p, v.smooth)
+	packet.real_out(p, v.in_out)
+	packet.real_out(p, v.jitter)
+	packet.real_out(p, v.fade)
+	packet.real_out(p, v.coverage_step)
+	packet.flag(p, v.groups)
+	packet.real_out(p, v.row_spacing)
+	packet.real_out(p, v.fly_row_spacing)
+	packet.flag(p, v.fly_all)
+	packet.flag(p, v.fly_single)
+}
+
+fn put_movement_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.MovementRules[T]) {
+	packet.flag(p, v.rvo)
+	packet.flag(p, v.separation)
+	packet.put(p, v.neighbors)
+	packet.real_out(p, v.time_horizon)
+	put_flow_field_rules(b, p, v.flow)
+	packet.flag(p, v.blocked_goal_nearest)
+	packet.put(p, v.path_mode)
+	packet.real_out(p, v.hybrid_maze_ratio)
+	packet.flag(p, v.air_over_rock)
+	packet.put(p, v.planet_hpa_cells)
+	packet.flag(p, v.async_paths)
+	packet.flag(p, v.pipelined_avoidance)
+	packet.put(p, v.path_budget)
+	packet.put(p, v.path_aging)
+	packet.real_out(p, v.magic_box)
+}
+
+fn put_armor_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ArmorRules[T]) {
+	packet.put(p, rules_data.ordinal_armor_model(v.model))
+	packet.flag(p, v.negative_exp)
+	packet.flag(p, v.plain_floor)
+	packet.put(p, len(v.classes))
+	for x in v.classes {
+		packet.text(p, x)
+	}
+	packet.put(p, v.base_classes)
+	packet.real_out(p, v.per_point)
+	packet.real_out(p, v.min_damage)
+	packet.real_out(p, v.min_share)
+}
+
+fn put_hero_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.HeroRules[T]) {
+	packet.flag(p, v.skills)
+	packet.put(p, v.max)
+	packet.flag(p, v.free_first)
+	packet.put(p, len(v.tiers))
+	for x in v.tiers {
+		packet.put(p, x)
+	}
+	packet.flag(p, v.revive)
+	packet.real_out(p, v.revive_share)
+	packet.real_out(p, v.revive_per_level)
+	packet.real_out(p, v.revive_time_share)
+	packet.real_out(p, v.revive_max_time)
+	packet.put(p, len(v.revive_max_cost))
+	for x in v.revive_max_cost {
+		put_amount(b, p, x)
+	}
+}
+
+fn put_foundation_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FoundationRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.real_out(p, v.start_hp)
+	packet.real_out(p, v.decay)
+	packet.real_out(p, v.floor_)
+	packet.flag(p, v.lost_with_building)
+}
+
+fn put_trap_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrapDef[T]) {
+	packet.real_out(p, v.radius)
+	put_target_filter(b, p, v.filter)
+	packet.put(p, v.payload)
+	packet.put(p, v.charges)
+	packet.real_out(p, v.rearm)
+	packet.real_out(p, v.arm_time)
+	packet.flag(p, v.hidden)
+	packet.real_out(p, v.reveal_for)
+	packet.flag(p, v.remove_when_empty)
+}
+
+fn put_grid_field_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.GridFieldDef[T]) {
+	packet.text(p, v.id)
+	packet.flag(p, v.fixed)
+	packet.put(p, v.resolution)
+	packet.put(p, v.def)
+	packet.put(p, v.min)
+	packet.put(p, v.max)
+	packet.flag(p, v.per_player)
+	packet.put(p, len(v.kernels))
+	for x in v.kernels {
+		put_field_kernel_def(b, p, x)
+	}
+	packet.put(p, len(v.effects))
+	for x in v.effects {
+		put_field_effect_def(b, p, x)
+	}
+	rules.send(b, p, v.view)
+	rules.send(b, p, v.initial)
+}
+
+fn put_raid_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidRules[T]) {
+	packet.flag(p, v.enabled)
+	packet.flag(p, v.pvp)
+	packet.real_out(p, v.duration)
+	packet.real_out(p, v.start_delay)
+	packet.put(p, len(v.raider_types))
+	for x in v.raider_types {
+		packet.put(p, x)
+	}
+	packet.put_mask(p, v.raider_tags)
+	packet.put(p, rules_data.ordinal_raid_loss(v.loss))
+	packet.real_out(p, v.pickup_radius)
+	packet.flag(p, v.remove_all)
+	packet.flag(p, v.end_on_first_extract)
+	packet.put(p, len(v.item_value))
+	for x in v.item_value {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.item_asset))
+	for x in v.item_asset {
+		packet.text(p, x)
+	}
+	packet.put(p, len(v.loot))
+	for x in v.loot {
+		put_raid_loot_table(b, p, x)
+	}
+	packet.put(p, len(v.interact))
+	for x in v.interact {
+		put_raid_interact_def(b, p, x)
+	}
+	packet.flag(p, v.any_interact)
+	put_raid_point_def(b, p, v.point_defaults)
+	packet.put(p, len(v.points))
+	for x in v.points {
+		put_raid_point_def(b, p, x)
+	}
+	packet.put(p, len(v.objectives))
+	for x in v.objectives {
+		put_raid_objective_def(b, p, x)
+	}
+}
+
+fn put_modes_rules[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ModesRules[T]) {
+	packet.flag(p, v.any)
+	packet.flag(p, v.stats)
+	packet.flag(p, v.garrison_points)
+	packet.flag(p, v.domination)
+	packet.real_out(p, v.dom_hold)
+	packet.put(p, rules_data.ordinal_domination_rule(v.dom_rule))
+	packet.put(p, v.dom_type)
+	packet.put(p, v.dom_garrison)
+	packet.flag(p, v.koh)
+	packet.real_out(p, v.koh_score)
+	packet.real_out(p, v.koh_team_score)
+	packet.real_out(p, v.koh_rate)
+	packet.real_out(p, v.koh_alarm)
+	packet.put(p, v.koh_type)
+	packet.put(p, v.koh_garrison)
+	packet.flag(p, v.time_limit)
+	packet.real_out(p, v.time_seconds)
+	packet.put(p, rules_data.ordinal_time_win(v.time_win))
+	packet.real_out(p, v.time_coef)
+	packet.put(p, len(v.time_speed))
+	for x in v.time_speed {
+		put_pair_tt(b, p, x)
+	}
+	packet.flag(p, v.sudden_death)
+	packet.real_out(p, v.sd_at)
+	packet.real_out(p, v.sd_preview)
+	packet.real_out(p, v.sd_preview_speed)
+	packet.real_out(p, v.sd_end)
+	packet.real_out(p, v.sd_counter)
+	packet.put(p, v.sd_status)
+	packet.put(p, len(v.sd_rule_sets))
+	for x in v.sd_rule_sets {
+		packet.put(p, len(x))
+		for x in x {
+			put_timed_rule(b, p, x)
+		}
+	}
+	packet.flag(p, v.zones)
+	packet.put(p, len(v.zone_start))
+	for x in v.zone_start {
+		put_zone_step(b, p, x)
+	}
+	packet.put(p, len(v.zone_steps))
+	for x in v.zone_steps {
+		put_zone_step(b, p, x)
+	}
+	packet.put(p, v.zone_neutral_type)
+	packet.real_out(p, v.zone_sd_delay)
+	packet.flag(p, v.conquest_team)
+	packet.put(p, len(v.timed_rules))
+	for x in v.timed_rules {
+		put_timed_rule(b, p, x)
+	}
+	packet.put(p, len(v.levels))
+	for x in v.levels {
+		put_resource_levels(b, p, x)
+	}
+}
+
+fn put_time_slot[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TimeSlot[T]) {
+	packet.flag(p, v.check_time)
+	packet.flag(p, v.inverse)
+	packet.real_out(p, v.from)
+	packet.real_out(p, v.to)
+	packet.flag(p, v.iterate)
+	packet.real_out(p, v.every)
+	packet.real_out(p, v.duration)
+	packet.flag(p, v.level_behind)
+	packet.put(p, v.behind)
+	packet.put(p, v.every_abilities)
+}
+
+fn put_trigger_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TriggerDef[T]) {
+	packet.text(p, v.id)
+	packet.flag(p, v.once)
+	packet.flag(p, v.enabled)
+	packet.flag(p, v.for_each_player)
+	packet.put(p, rules_data.ordinal_trig_event(v.event))
+	packet.real_out(p, v.seconds)
+	packet.put(p, v.area)
+	put_trig_filter(b, p, v.filter)
+	put_trig_player(b, p, v.player)
+	packet.put(p, v.index)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_trig_cmp(v.cmp))
+	packet.real_out(p, v.value)
+	packet.put(p, len(v.conditions))
+	for x in v.conditions {
+		put_trig_condition(b, p, x)
+	}
+	packet.put(p, len(v.actions))
+	for x in v.actions {
+		put_trig_action(b, p, x)
+	}
+}
+
+fn put_trig_area[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigArea[T]) {
+	packet.real_out(p, v.x)
+	packet.real_out(p, v.z)
+	packet.real_out(p, v.w)
+	packet.real_out(p, v.h)
+}
+
+fn put_env_weather_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvWeatherDef[T]) {
+	packet.flag(p, v.rain)
+	packet.flag(p, v.snow)
+	packet.flag(p, v.lightning)
+	packet.flag(p, v.blizzard)
+	packet.flag(p, v.winter)
+	packet.real_out(p, v.puddles_fill)
+	packet.real_out(p, v.puddles_dry)
+	packet.real_out(p, v.rain_wait)
+	packet.real_out(p, v.no_rain_wait)
+	packet.real_out(p, v.snow_restore)
+	packet.real_out(p, v.snow_wait)
+	packet.real_out(p, v.snow_fill_chance)
+	packet.real_out(p, v.snow_fill_min)
+	packet.real_out(p, v.snow_fill_max)
+	packet.real_out(p, v.blizzard_wait)
+	packet.real_out(p, v.blizzard_fill)
+	packet.real_out(p, v.blizzard_kill_speed)
+	packet.real_out(p, v.blizzard_speed)
+	packet.real_out(p, v.blizzard_resist_min)
+	packet.real_out(p, v.blizzard_resist_max)
+	packet.real_out(p, v.lightning_kill_time)
+	packet.real_out(p, v.lightning_range)
+	packet.real_out(p, v.lightning_time)
+	packet.real_out(p, v.lightning_wait)
+	packet.put(p, v.lightning_kill_chance)
+	packet.put(p, v.lightning_structure_kill)
+	packet.text(p, v.burn_id)
+	packet.real_out(p, v.rain_spread)
+	packet.text(p, v.blizzard_var)
+	packet.put(p, v.burn_field)
+	packet.put(p, v.burn_value)
+	packet.real_out(p, v.burn_radius)
+}
+
+fn put_env_wind_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvWindDef[T]) {
+	packet.flag(p, v.enabled)
+	packet.real_out(p, v.idle_min)
+	packet.real_out(p, v.idle_max)
+	packet.real_out(p, v.blow_min)
+	packet.real_out(p, v.blow_max)
+	packet.real_out(p, v.force_min)
+	packet.real_out(p, v.force_max)
+}
+
+fn put_env_zone[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvZone[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.tag)
+	packet.put(p, rules_data.ordinal_env_zone_kind(v.kind))
+	packet.put(p, len(v.poly))
+	for x in v.poly {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.real_out(p, v.center.x)
+	packet.real_out(p, v.center.y)
+	packet.real_out(p, v.center.z)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.slowdown)
+}
+
+fn put_env_spline[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvSpline[T]) {
+	packet.text(p, v.id)
+	packet.put(p, len(v.points))
+	for x in v.points {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.put(p, len(v.nodes))
+	for x in v.nodes {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+		packet.real_out(p, x.z)
+	}
+	packet.put(p, len(v.cum))
+	for x in v.cum {
+		packet.real_out(p, x)
+	}
+	packet.real_out(p, v.length)
+	packet.flag(p, v.loop)
+	packet.put(p, v.skill)
+	packet.real_out(p, v.velocity)
+	packet.real_out(p, v.emit_period)
+	packet.real_out(p, v.first_emission)
+	packet.flag(p, v.enabled)
+}
+
+fn put_env_trample_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvTrampleDef[T]) {
+	packet.text(p, v.field_id)
+	packet.text(p, v.kill_id)
+	packet.put(p, v.field)
+	packet.real_out(p, v.per_second)
+	packet.put(p, len(v.speed))
+	for x in v.speed {
+		put_pair_tt(b, p, x)
+	}
+	packet.real_out(p, v.lerp_speed)
+	packet.real_out(p, v.restore)
+	packet.flag(p, v.snow_restore)
+	packet.put(p, v.kill_field)
+	packet.put(p, v.kill_above)
+	packet.put(p, v.hide_status)
+	packet.real_out(p, v.hide_above)
+	packet.flag(p, v.skip_roads)
+}
+
+fn put_env_fog_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.EnvFogDef[T]) {
+	packet.flag(p, v.memory)
+	packet.real_out(p, v.start_size)
+	packet.real_out(p, v.start_time)
+}
+
+fn put_veterancy_table[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.VeterancyTable[T]) {
+	packet.put(p, len(v.xp))
+	for x in v.xp {
+		packet.real_out(p, x)
+	}
+	packet.put(p, len(v.per_level))
+	for x in v.per_level {
+		put_stat_mod(b, p, x)
+	}
+	packet.flag(p, v.set)
+}
+
+fn put_item_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ItemDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.mods))
+	for x in v.mods {
+		put_stat_mod(b, p, x)
+	}
+	packet.real_out(p, v.heal)
+	packet.real_out(p, v.energy)
+	packet.put(p, v.status)
+	packet.real_out(p, v.status_duration)
+	packet.put(p, v.charges)
+	packet.flag(p, v.consumable)
+}
+
+fn put_cycle_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.CycleDef[T]) {
+	packet.text(p, v.id)
+	packet.real_out(p, v.length)
+	packet.real_out(p, v.offset)
+	packet.put(p, len(v.phases))
+	for x in v.phases {
+		put_cycle_phase(b, p, x)
+	}
+}
+
+fn put_hazard_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.HazardDef[T]) {
+	packet.put(p, v.field)
+	packet.text(p, v.area)
+	packet.put(p, v.status)
+	packet.real_out(p, v.damage)
+	packet.put_mask(p, v.tags)
+	packet.put(p, v.layers)
+}
+
+fn put_pair_u64_stat_mod[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairU64StatMod[T]) {
+	packet.put_mask(p, v.a)
+	put_stat_mod(b, p, v.b)
+}
+
+fn put_mech_type[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.MechType[T]) {
+	packet.put(p, rules_data.ordinal_stance_mode(v.stance))
+	packet.flag(p, v.stance_set)
+	packet.flag(p, v.retreat_point)
+	packet.put(p, v.cargo_size)
+	put_transport_def(b, p, v.transport)
+	packet.real_out(p, v.detects)
+	packet.put(p, len(v.toggles))
+	for x in v.toggles {
+		put_toggle_def(b, p, x)
+	}
+	packet.put(p, v.veterancy)
+	put_veterancy_table(b, p, v.vet_table)
+	packet.real_out(p, v.kill_xp)
+	packet.flag(p, v.wall)
+	packet.put(p, v.gate)
+	packet.flag(p, v.bridge)
+	packet.put(p, v.tunnel)
+	packet.put(p, len(v.ammo))
+	for x in v.ammo {
+		packet.put(p, x)
+	}
+	packet.put(p, v.dock_slots)
+	packet.real_out(p, v.rearm_time)
+	packet.put(p, v.merge_with)
+	packet.put(p, v.merge_result)
+	packet.put(p, v.split_type)
+	packet.put(p, v.split_count)
+	packet.flag(p, v.market)
+	packet.real_out(p, v.trade_rate)
+	packet.put(p, v.inventory_slots)
+	packet.put(p, len(v.shop_items))
+	for x in v.shop_items {
+		packet.put(p, x)
+	}
+	packet.real_out(p, v.shop_radius)
+	packet.put(p, len(v.drops))
+	for x in v.drops {
+		put_item_drop(b, p, x)
+	}
+	packet.put(p, v.gives_cover)
+	packet.flag(p, v.arcs)
+	packet.real_out(p, v.arc_side)
+	packet.real_out(p, v.arc_rear)
+	packet.put(p, len(v.suppress))
+	for x in v.suppress {
+		packet.real_out(p, x)
+	}
+	packet.put(p, len(v.turret_rate))
+	for x in v.turret_rate {
+		packet.real_out(p, x)
+	}
+	packet.put(p, len(v.crater))
+	for x in v.crater {
+		packet.real_out(p, x)
+	}
+	packet.put(p, len(v.infect))
+	for x in v.infect {
+		packet.put(p, x)
+	}
+	packet.put(p, v.ruins)
+	packet.real_out(p, v.crush_damage)
+	packet.put_mask(p, v.crush_tags)
+	packet.put(p, v.staff)
+	packet.put(p, v.grow_unit)
+	packet.real_out(p, v.grow_interval)
+	packet.put(p, len(v.grow_cost))
+	for x in v.grow_cost {
+		put_amount(b, p, x)
+	}
+	packet.flag(p, v.autonomous)
+	packet.real_out(p, v.power_field)
+	packet.flag(p, v.needs_power)
+	packet.put(p, v.infect_spawn)
+	packet.put(p, v.infect_count)
+	packet.real_out(p, v.morale_max)
+	packet.real_out(p, v.charge_bonus)
+	packet.real_out(p, v.charge_run)
+	packet.real_out(p, v.charge_shock)
+	packet.real_out(p, v.charge_cooldown)
+	packet.real_out(p, v.supply_radius)
+	packet.real_out(p, v.belt_speed)
+	packet.put_mask(p, v.belt_accepts)
+	packet.put(p, v.out_res)
+	packet.real_out(p, v.out_amount)
+	packet.real_out(p, v.out_interval)
+	packet.put(p, len(v.craft_in))
+	for x in v.craft_in {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.craft_out))
+	for x in v.craft_out {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.craft_time)
+	packet.real_out(p, v.alt_min)
+	packet.real_out(p, v.alt_max)
+	packet.real_out(p, v.alt_climb)
+	packet.real_out(p, v.alt_start)
+}
+
+fn put_weapon_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.WeaponDef[T]) {
+	put_projectile_flight(b, p, v.flight)
+	packet.text(p, v.id)
+	packet.real_out(p, v.range)
+	packet.real_out(p, v.min_range)
+	packet.real_out(p, v.damage)
+	packet.real_out(p, v.cooldown)
+	packet.flag(p, v.precise_cooldown)
+	packet.real_out(p, v.windup)
+	packet.real_out(p, v.backswing)
+	packet.put(p, v.targets)
+	packet.put_mask(p, v.target_tags)
+	packet.put_mask(p, v.ignore_tags)
+	packet.put(p, v.extra_targets)
+	packet.put_mask(p, v.extra_target_tags)
+	packet.put_mask(p, v.extra_ignore_tags)
+	packet.real_out(p, v.projectile_speed)
+	packet.real_out(p, v.splash)
+	packet.put(p, v.damage_type)
+	packet.put(p, v.on_hit)
+	packet.real_out(p, v.on_hit_chance)
+	packet.real_out(p, v.charge_time)
+	packet.real_out(p, v.range_aspect)
+	packet.put(p, v.armor_class)
+	packet.flag(p, v.attack_light)
+	packet.flag(p, v.hits_walls)
+	packet.text(p, v.wrecks_tag)
+	packet.put(p, len(v.bonus))
+	for x in v.bonus {
+		put_pair_u64_t(b, p, x)
+	}
+	packet.real_out(p, v.kills_crew)
+	packet.put(p, len(v.attacks))
+	for x in v.attacks {
+		put_class_attack(b, p, x)
+	}
+}
+
+fn put_ability_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.AbilityDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_target_kind(v.target))
+	packet.real_out(p, v.range)
+	packet.real_out(p, v.cooldown)
+	packet.real_out(p, v.initial_cooldown)
+	packet.real_out(p, v.energy_cost)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+	packet.put(p, v.required_level)
+	packet.put(p, len(v.requires))
+	for x in v.requires {
+		packet.put(p, x)
+	}
+	packet.flag(p, v.autocast)
+	packet.put(p, len(v.effects))
+	for x in v.effects {
+		put_effect_def(b, p, x)
+	}
+	packet.put(p, v.payload)
+	packet.flag(p, v.aura)
+	packet.real_out(p, v.aura_radius)
+	packet.real_out(p, v.cast_time)
+	packet.real_out(p, v.backswing)
+	packet.flag(p, v.channel)
+	packet.real_out(p, v.channel_time)
+	packet.real_out(p, v.channel_interval)
+	packet.put(p, v.charges_max)
+	packet.put(p, rules_data.ordinal_smart_rule(v.smart))
+	packet.put(p, len(v.levels))
+	for x in v.levels {
+		put_ability_def(b, p, x)
+	}
+	rules.send(b, p, v.card_slot)
+}
+
+fn put_stat_mod[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.StatMod[T]) {
+	packet.put(p, rules_data.ordinal_stat(v.stat))
+	packet.real_out(p, v.add)
+	packet.real_out(p, v.mul)
+	packet.real_out(p, v.lerp)
+	packet.real_out(p, v.floor_)
+	packet.put(p, v.stacking_group)
+}
+
+fn put_gather_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.GatherDef[T]) {
+	packet.put(p, v.res)
+	packet.real_out(p, v.carry)
+	packet.real_out(p, v.time)
+}
+
+fn put_requirement[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.Requirement) {
+	packet.flag(p, v.tech)
+	packet.put(p, v.index)
+}
+
+fn put_needs_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.NeedsDef[T]) {
+	put_need_def(b, p, v.hunger)
+	put_need_def(b, p, v.sleep)
+	packet.real_out(p, v.pay_interval)
+	packet.put(p, len(v.pay))
+	for x in v.pay {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.works))
+	for x in v.works {
+		packet.put(p, x)
+	}
+	packet.real_out(p, v.work_time)
+	packet.real_out(p, v.happy_start)
+	packet.real_out(p, v.unmet_rate)
+	packet.real_out(p, v.recovery)
+	packet.real_out(p, v.slap_loss)
+	packet.real_out(p, v.unpaid_loss)
+	packet.real_out(p, v.leave_below)
+	packet.real_out(p, v.leave_after)
+}
+
+fn put_attract_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.AttractDef[T]) {
+	packet.put(p, len(v.rooms))
+	for x in v.rooms {
+		put_pair_int_int(b, p, x)
+	}
+	packet.put(p, len(v.resources))
+	for x in v.resources {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.weight)
+}
+
+fn put_recipe_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RecipeDef[T]) {
+	packet.flag(p, v.enabled)
+	packet.put(p, len(v.in_))
+	for x in v.in_ {
+		put_amount(b, p, x)
+	}
+	packet.put(p, len(v.out))
+	for x in v.out {
+		put_amount(b, p, x)
+	}
+	packet.real_out(p, v.time)
+	packet.put(p, v.from_res)
+	packet.real_out(p, v.radius)
+	packet.put(p, v.buffer)
+}
+
+fn put_pair_mod_target_stat_mod[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairModTargetStatMod[T]) {
+	put_mod_target(b, p, v.a)
+	put_stat_mod(b, p, v.b)
+}
+
+fn put_field_emit_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FieldEmitDef[T]) {
+	packet.put(p, v.field)
+	packet.put(p, v.amount)
+	packet.real_out(p, v.radius)
+	packet.put(p, v.mode)
+	packet.put(p, v.period)
+	packet.flag(p, v.while_building)
+}
+
+fn put_faction_start[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FactionStart[T]) {
+	packet.put(p, v.type)
+	packet.real_out(p, v.dx)
+	packet.real_out(p, v.dz)
+	packet.put(p, v.count)
+}
+
+fn put_target_filter[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TargetFilter[T]) {
+	packet.put(p, rules_data.ordinal_shape(v.shape))
+	packet.real_out(p, v.width)
+	packet.real_out(p, v.angle)
+	packet.real_out(p, v.ring)
+	packet.flag(p, v.enemies)
+	packet.flag(p, v.allies)
+	packet.flag(p, v.self)
+	packet.flag(p, v.neutral)
+	packet.put(p, v.layers)
+	packet.flag(p, v.units)
+	packet.flag(p, v.structures)
+	packet.flag(p, v.garrisons)
+	packet.flag(p, v.in_transit)
+	packet.put_mask(p, v.tags)
+	packet.put_mask(p, v.ignore_tags)
+	packet.put(p, v.type)
+	packet.put(p, v.min_level)
+	packet.put(p, v.max_level)
+	packet.put(p, v.max_targets)
+	packet.put(p, rules_data.ordinal_sort_by(v.sort_))
+	packet.flag(p, v.own_first)
+	packet.text(p, v.area)
+	packet.flag(p, v.explicit_shape)
+	packet.put(p, v.route)
+	packet.real_out(p, v.aspect)
+}
+
+fn put_delivery_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.DeliveryDef[T]) {
+	put_projectile_flight(b, p, v.flight)
+	packet.real_out(p, v.speed)
+	packet.flag(p, v.homing)
+	packet.flag(p, v.arc)
+	packet.flag(p, v.collide)
+	packet.real_out(p, v.arc_height)
+	packet.real_out(p, v.scatter)
+	packet.real_out(p, v.falloff)
+	packet.real_out(p, v.delay)
+	packet.real_out(p, v.lifetime)
+	packet.real_out(p, v.interval)
+	packet.put(p, rules_data.ordinal_area_trigger(v.trigger))
+	packet.put(p, rules_data.ordinal_area_motion(v.motion))
+	packet.put(p, v.max_triggers)
+	packet.real_out(p, v.sight)
+	packet.real_out(p, v.blocks_vision)
+	packet.flag(p, v.teleport)
+	packet.real_out(p, v.teleport_offset.x)
+	packet.real_out(p, v.teleport_offset.y)
+	packet.real_out(p, v.teleport_offset.z)
+	packet.put(p, v.death_spawn)
+	packet.put(p, v.jumps)
+	packet.real_out(p, v.jump_radius)
+	packet.real_out(p, v.jump_falloff)
+	packet.put(p, v.origins)
+	packet.flag(p, v.consume)
+	packet.put(p, v.goal)
+	packet.put(p, v.on_arrive)
+	packet.put(p, v.on_expire)
+	packet.put(p, v.on_death)
+	packet.real_out(p, v.lifetime_max)
+	packet.real_out(p, v.accel)
+	packet.real_out(p, v.min_speed)
+	packet.real_out(p, v.max_speed)
+	packet.flag(p, v.from_point)
+	packet.real_out(p, v.grow)
+	packet.real_out(p, v.orbit_a)
+	packet.real_out(p, v.orbit_b)
+	packet.real_out(p, v.orbit_speed)
+	packet.real_out(p, v.orbit_expand)
+	packet.real_out(p, v.stagger)
+	packet.put(p, len(v.offsets))
+	for x in v.offsets {
+		packet.real_out(p, x.x)
+		packet.real_out(p, x.y)
+	}
+	packet.flag(p, v.shuffle)
+	packet.put(p, v.shots)
+}
+
+fn put_field_kernel_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FieldKernelDef) {
+	packet.put(p, rules_data.ordinal_field_kernel_kind(v.kind))
+	packet.put(p, v.period)
+	packet.put(p, v.phase)
+	packet.put(p, v.amount)
+	packet.put(p, v.percent)
+	packet.put(p, v.rate)
+	packet.flag(p, v.eight)
+	packet.put(p, v.above)
+	packet.put(p, v.below)
+	packet.put(p, v.set)
+	packet.put(p, v.chance)
+	packet.put(p, v.fuel_chance)
+	put_field_fuel_def(b, p, v.fuel)
+	packet.put(p, v.units_per_height)
+	packet.put(p, v.min_depth)
+	packet.put(p, v.fuel_field)
+	packet.put(p, v.out)
+}
+
+fn put_field_effect_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FieldEffectDef[T]) {
+	packet.put(p, rules_data.ordinal_field_effect_kind(v.kind))
+	packet.put(p, v.above)
+	packet.put(p, v.period)
+	packet.real_out(p, v.per_second)
+	packet.put(p, v.damage_type)
+	packet.real_out(p, v.mul)
+	packet.real_out(p, v.height)
+	packet.put(p, v.status)
+	packet.real_out(p, v.seconds)
+	packet.put(p, v.resource)
+	packet.flag(p, v.scaled)
+	packet.put(p, rules_data.ordinal_field_who(v.who))
+	packet.put_mask(p, v.tags)
+	packet.put_mask(p, v.not_tags)
+	packet.flag(p, v.units)
+	packet.flag(p, v.structures)
+	packet.flag(p, v.all)
+}
+
+fn put_raid_loot_table[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidLootTable[T]) {
+	packet.text(p, v.id)
+	packet.put(p, v.rolls_min)
+	packet.put(p, v.rolls_max)
+	packet.put(p, len(v.entries))
+	for x in v.entries {
+		put_raid_loot_entry(b, p, x)
+	}
+	packet.put(p, v.total)
+}
+
+fn put_raid_interact_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidInteractDef[T]) {
+	packet.flag(p, v.on)
+	packet.real_out(p, v.hold)
+	packet.real_out(p, v.range)
+	packet.put(p, v.loot)
+	packet.text(p, v.objective)
+	packet.text(p, v.fn_)
+	packet.put(p, v.uses)
+	packet.real_out(p, v.cooldown)
+	packet.flag(p, v.consume)
+	packet.flag(p, v.single)
+	packet.flag(p, v.interrupt_on_damage)
+	packet.put(p, rules_data.ordinal_raid_leave(v.leave))
+}
+
+fn put_raid_point_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidPointDef[T]) {
+	packet.text(p, v.id)
+	packet.real_out(p, v.x)
+	packet.real_out(p, v.z)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.channel)
+	packet.real_out(p, v.opens_at)
+	packet.real_out(p, v.open)
+	packet.real_out(p, v.sleep)
+	packet.real_out(p, v.arrival)
+	packet.real_out(p, v.departure)
+	packet.put(p, len(v.requires))
+	for x in v.requires {
+		packet.text(p, x)
+	}
+	packet.put(p, rules_data.ordinal_raid_scope(v.scope))
+	packet.put(p, rules_data.ordinal_raid_contest(v.contest))
+	packet.put(p, rules_data.ordinal_raid_leave(v.leave))
+	packet.flag(p, v.interrupt_on_damage)
+	packet.put(p, v.capacity)
+	packet.flag(p, v.call)
+	packet.flag(p, v.follow)
+	packet.put(p, v.team)
+	packet.text(p, v.fn_)
+}
+
+fn put_raid_objective_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidObjectiveDef[T]) {
+	packet.text(p, v.id)
+	packet.text(p, v.text)
+	packet.put(p, rules_data.ordinal_raid_obj_kind(v.kind))
+	packet.put(p, v.item)
+	packet.put(p, v.type)
+	packet.real_out(p, v.x)
+	packet.real_out(p, v.z)
+	packet.real_out(p, v.radius)
+	packet.put(p, v.count)
+	packet.flag(p, v.shared)
+	packet.flag(p, v.required)
+	packet.put(p, len(v.reward))
+	for x in v.reward {
+		put_pair_str_long(b, p, x)
+	}
+}
+
+fn put_pair_tt[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairTT[T]) {
+	packet.real_out(p, v.a)
+	packet.real_out(p, v.b)
+}
+
+fn put_zone_step[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ZoneStep[T]) {
+	put_mode_rect(b, p, v.rect)
+	packet.real_out(p, v.stay)
+	packet.real_out(p, v.move)
+	packet.put(p, v.next)
+}
+
+fn put_resource_levels[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ResourceLevels[T]) {
+	packet.put(p, v.res)
+	packet.put(p, len(v.levels))
+	for x in v.levels {
+		put_level_def(b, p, x)
+	}
+}
+
+fn put_trig_filter[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigFilter) {
+	packet.put(p, v.type)
+	packet.put_mask(p, v.tags)
+	packet.flag(p, v.structures)
+	packet.flag(p, v.units)
+}
+
+fn put_trig_player[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigPlayer) {
+	packet.put(p, v.slot)
+	packet.put(p, v.rel)
+}
+
+fn put_trig_condition[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigCondition[T]) {
+	packet.put(p, v.kind)
+	put_trig_player(b, p, v.player)
+	put_trig_filter(b, p, v.filter)
+	packet.put(p, v.area)
+	packet.put(p, v.index)
+	packet.text(p, v.name)
+	packet.put(p, rules_data.ordinal_trig_cmp(v.cmp))
+	packet.real_out(p, v.value)
+	packet.flag(p, v.negate)
+	rules.send(b, p, v.args)
+}
+
+fn put_trig_action[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TrigAction[T]) {
+	packet.put(p, v.kind)
+	put_trig_player(b, p, v.player)
+	put_trig_filter(b, p, v.filter)
+	packet.put(p, v.area)
+	packet.flag(p, v.triggering_unit)
+	packet.put(p, v.type)
+	packet.put(p, v.count)
+	packet.put(p, v.index)
+	packet.real_out(p, v.amount)
+	packet.real_out(p, v.duration)
+	put_stat_mod(b, p, v.mod)
+	packet.real_out(p, v.at.x)
+	packet.real_out(p, v.at.y)
+	packet.real_out(p, v.at.z)
+	packet.flag(p, v.has_at)
+	packet.flag(p, v.attack_move)
+	packet.text(p, v.text)
+	packet.text(p, v.name)
+	packet.text(p, v.op)
+	packet.text(p, v.speaker)
+	packet.text(p, v.portrait)
+	packet.text(p, v.voice)
+	packet.flag(p, v.flag)
+	rules.send(b, p, v.args)
+}
+
+fn put_cycle_phase[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.CyclePhase[T]) {
+	packet.text(p, v.id)
+	packet.real_out(p, v.until)
+	packet.put(p, v.status)
+}
+
+fn put_transport_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.TransportDef[T]) {
+	packet.put(p, v.slots)
+	packet.put_mask(p, v.accept_tags)
+	packet.put(p, v.accept_layers)
+	packet.put(p, v.fire_from)
+	packet.real_out(p, v.load_range)
+	packet.real_out(p, v.unload_interval)
+	packet.real_out(p, v.kill_on_death)
+	packet.flag(p, v.kill_on_death_set)
+	packet.real_out(p, v.heal)
+	packet.real_out(p, v.damage_per_cargo)
+	packet.flag(p, v.weapon_from_cargo)
+}
+
+fn put_toggle_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ToggleDef[T]) {
+	packet.put(p, v.ability)
+	packet.put(p, v.status)
+	packet.real_out(p, v.drain)
+}
+
+fn put_item_drop[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ItemDrop[T]) {
+	packet.put(p, v.item)
+	packet.real_out(p, v.chance)
+}
+
+fn put_projectile_flight[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ProjectileFlight[T]) {
+	packet.flag(p, v.enabled)
+	packet.flag(p, v.homing)
+	packet.flag(p, v.block_terrain)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.max_distance)
+	packet.real_out(p, v.lifetime)
+	packet.real_out(p, v.gravity)
+	packet.real_out(p, v.vertical_speed)
+	packet.put(p, v.split_budget)
+	packet.put(p, len(v.modifiers))
+	for x in v.modifiers {
+		put_projectile_modifier(b, p, x)
+	}
+	packet.flag(p, v.arc)
+	packet.real_out(p, v.arc_height)
+	packet.real_out(p, v.arc_height_per_distance)
+}
+
+fn put_pair_u64_t[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairU64T[T]) {
+	packet.put_mask(p, v.a)
+	packet.real_out(p, v.b)
+}
+
+fn put_class_attack[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ClassAttack[T]) {
+	packet.put(p, v.cls)
+	packet.real_out(p, v.amount)
+}
+
+fn put_need_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.NeedDef[T]) {
+	packet.flag(p, v.enabled)
+	packet.real_out(p, v.interval)
+	packet.put(p, v.room)
+	packet.put(p, v.structure)
+	packet.real_out(p, v.starve)
+	packet.real_out(p, v.time)
+	packet.put(p, len(v.cost))
+	for x in v.cost {
+		put_amount(b, p, x)
+	}
+}
+
+fn put_pair_int_int[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairIntInt) {
+	packet.put(p, v.a)
+	packet.put(p, v.b)
+}
+
+fn put_mod_target[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ModTarget) {
+	packet.put_mask(p, v.tags)
+	packet.put(p, v.type)
+	packet.flag(p, v.all)
+}
+
+fn put_field_fuel_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.FieldFuelDef) {
+	packet.put(p, v.field)
+	packet.put(p, v.field_min)
+	packet.put(p, len(v.materials))
+	for x in v.materials {
+		packet.put(p, x)
+	}
+	packet.text(p, v.terrain)
+	packet.put_mask(p, v.tags)
+}
+
+fn put_raid_loot_entry[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.RaidLootEntry[T]) {
+	packet.put(p, v.item)
+	packet.put(p, v.res)
+	packet.put(p, v.count_min)
+	packet.put(p, v.count_max)
+	packet.real_out(p, v.amount)
+	packet.put(p, v.weight)
+}
+
+fn put_pair_str_long[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.PairStrLong) {
+	packet.text(p, v.a)
+	packet.put(p, v.b)
+}
+
+fn put_mode_rect[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ModeRect[T]) {
+	packet.real_out(p, v.x)
+	packet.real_out(p, v.z)
+	packet.real_out(p, v.w)
+	packet.real_out(p, v.h)
+}
+
+fn put_level_def[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.LevelDef[T]) {
+	packet.real_out(p, v.at)
+	packet.put(p, len(v.mod_tags))
+	for x in v.mod_tags {
+		packet.put_mask(p, x)
+	}
+	packet.put(p, len(v.mod_stat))
+	for x in v.mod_stat {
+		packet.put(p, x)
+	}
+	packet.put(p, len(v.mod_add))
+	for x in v.mod_add {
+		packet.real_out(p, x)
+	}
+	packet.put(p, len(v.mod_mul))
+	for x in v.mod_mul {
+		packet.real_out(p, x)
+	}
+	packet.real_out(p, v.decay_every)
+	packet.real_out(p, v.decay_amount)
+	packet.real_out(p, v.decay_after)
+}
+
+fn put_projectile_modifier[T: real.Real+packet.Sent](b: rules.Book[T], p: packet.Packet, v: rules_data.ProjectileModifier[T]) {
+	packet.put(p, rules_data.ordinal_projectile_mod_kind(v.kind))
+	packet.real_out(p, v.factor)
+	packet.real_out(p, v.radius)
+	packet.real_out(p, v.angle)
+	packet.real_out(p, v.after)
+	packet.put(p, v.count)
+	packet.flag(p, v.timed)
+}

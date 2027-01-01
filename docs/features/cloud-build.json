@@ -6,8 +6,7 @@
     ".github/workflows/cloud-build-selftest.yml",
     ".github/workflows/game-build.yml",
     "CMakeLists.txt",
-    "apps/editor/core/CloudBuildOps.cpp",
-    "apps/editor/core/CloudBuildOps.h",
+    "apps/editor/fledge/cloud_ops.fdg",
     "apps/editor/core/Workspace.cpp",
     "apps/studio-web/package.json",
     "apps/studio-web/src/mock.ts",
@@ -39,7 +38,7 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Reusable game-build.yml, game repo stub, tools/cloudbuild/cloud_build.py, editor core CloudBuildOps, Studio BuildCloud card. cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok).",
+      "note": "Reusable game-build.yml, game repo stub, tools/cloudbuild/cloud_build.py, editor cloud_ops.fdg, Studio BuildCloud card. cloud-build-selftest runs 49270284433 (linux, android, web, macOS ok; windows failed on engine bug fixed in main 39d4df6b), 49274550517 (windows ok), 49289009925 (iOS ok).",
       "evidence": [
         "docs/evidence/cloud-build-tool-tests-3.json"
       ]
@@ -49,13 +48,13 @@
       "note": "No Nemi servers: builds run in the game developer's own GitHub Actions or runner; editor core calls the Python tool over gh like other toolchain ops; secrets never on command lines.",
       "evidence": [
         "docs/cloud-build.md",
-        "apps/editor/core/CloudBuildOps.cpp",
+        "apps/editor/fledge/cloud_ops.fdg",
         "tools/cloudbuild/cloud_build.py"
       ]
     },
     "native_api": {
       "status": "pass",
-      "note": "tools/cloudbuild/cloud_build.py commands (JSON) and C++ cloudBuildTool()/registerCloudBuildOps.",
+      "note": "tools/cloudbuild/cloud_build.py commands (JSON) and cloud_ops.fdg.",
       "evidence": [
         "docs/evidence/cloud-build-tool-tests-3.json"
       ]
@@ -87,7 +86,7 @@
       "note": "No per-entity data: cloud build options (platforms, config, TestFlight, signing secrets) are fields of the Build panel Cloud build card.",
       "evidence": [
         "apps/studio-web/src/panels/BuildCloud.tsx",
-        "apps/editor/core/CloudBuildOps.cpp"
+        "apps/editor/fledge/cloud_ops.fdg"
       ]
     },
     "persistence": {

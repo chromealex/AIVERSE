@@ -1,6 +1,7 @@
-// Particle effect operations for agents (see FxOps.h). Paths are confined to the open game's fx/
-// folder; the Unity importer only reads the given source and writes into the game.
+// What the operations of apps/editor/fledge/fx_ops.fdg ask of the host: the files of the open game's fx/ folder, and what the engine's
+// own loader makes of an effect or of the bindings. The importer of Unity effects only reads its source and writes into the game.
 #include "FxOps.h"
+#include "FledgeOps.h"
 #include "ShellCommand.h"
 #include <algorithm>
 #include <cmath>
@@ -8,7 +9,6 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <iterator>
 #include <set>
 #include <stdexcept>
@@ -21,14 +21,14 @@ namespace nemi::editor {
 
 // SpectraFX graph authoring is in a separate translation unit.
 void registerSpectraGraphOps(Workspace& ws);
-void registerSpectraGpuFileOps(Workspace& ws);
 
 namespace {
+
+struct FxCheck { std::vector<std::string> errors, warnings; int emitters = 0; };
 
 Json str(const std::string& s) { return Json::string(s); }
 Json strings(const std::vector<std::string>& v) { Json a = Json::array(); for (auto& s : v) a.push(str(s)); return a; }
 
-void needGame(const Workspace& ws) { if (ws.project.dir.empty()) throw std::runtime_error("no game is open (open_game)"); }
 fs::path fxDir(const Workspace& ws) { return fs::path(ws.project.dir) / "fx"; }
 fs::path fxFile(const Workspace& ws, const std::string& n) { return fxDir(ws) / (n + ".json"); }
 
@@ -38,17 +38,10 @@ bool readText(const fs::path& p, std::string& out) {
     out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
     return true;
 }
-void writeText(const fs::path& p, const std::string& text) {
-    std::error_code ec;
-    fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::binary | std::ios::trunc);
-    if (!(f << text)) throw std::runtime_error("cannot write " + p.filename().string());
-}
 
-std::string needName(const Json& p, const char* key = "name") {
-    const std::string n = p.getStr(key);
-    if (!validFxName(n)) throw std::runtime_error(std::string("'") + key + "' must be an effect name: a-z, 0-9, _ (got '" + n + "')");
-    return n;
+Json fileText(const Workspace& ws, const std::string& name) {
+    std::string text;
+    return readText(fxFile(ws, name), text) ? str(text) : Json();
 }
 
 std::vector<std::string> effectNames(const Workspace& ws) {
@@ -58,25 +51,6 @@ std::vector<std::string> effectNames(const Workspace& ws) {
         if (it->is_regular_file(ec) && it->path().extension() == ".json" && it->path().stem() != "fx") out.push_back(it->path().stem().string());
     std::sort(out.begin(), out.end());
     return out;
-}
-
-Json loadBank(const Workspace& ws, std::string* text = nullptr) {
-    std::string t;
-    if (!readText(fxFile(ws, "fx"), t)) { if (text) text->clear(); return Json::object(); }
-    if (text) *text = t;
-    Json j = Json::parse(t);
-    return j.isObject() ? j : Json::object();
-}
-
-// Writes fx.json keeping the comment lines above the first '{' (the file's explanation for humans).
-void saveBank(const Workspace& ws, const Json& bank, const std::string& oldText) {
-    std::string head;
-    size_t brace = oldText.find('{');
-    if (brace != std::string::npos) {
-        std::string pre = oldText.substr(0, brace);
-        if (pre.find("//") != std::string::npos) head = pre;
-    }
-    writeText(fxFile(ws, "fx"), head + bank.dump(2) + "\n");
 }
 
 // Headless particle system reading the game's files: what the game would load.
@@ -97,32 +71,6 @@ std::vector<std::string> bindingWarnings(const Workspace& ws, const Json& bank) 
     if (!bridge.init(l.ps, ws.project.rules, bank, &err)) w.push_back(err);
     for (auto& x : bridge.warnings()) w.push_back(x);
     return w;
-}
-
-// Every place fx.json uses an effect: "events.died.unit", "types.tank.weapons.cannon.hit", ...
-void bindingUses(const Json& bank, std::vector<std::pair<std::string, std::string>>& out) {
-    auto eff = [](const Json& v) { return v.isString() ? v.str() : v.isObject() ? v.getStr("effect") : std::string(); };
-    auto add = [&](const std::string& where, const Json& v) { std::string e = eff(v); if (!e.empty()) out.push_back({where, e}); };
-    for (auto& [k, v] : bank["events"].members()) add("events." + k, v);
-    for (auto& [t, tj] : bank["types"].members())
-        for (auto& [k, v] : tj.members()) {
-            if (k == "weapons") { for (auto& [w, wj] : v.members()) for (auto& [c, x] : wj.members()) add("types." + t + ".weapons." + w + "." + c, x); }
-            else if (k == "abilities") { for (auto& [a, x] : v.members()) add("types." + t + ".abilities." + a, x); }
-            else add("types." + t + "." + k, v);
-        }
-    for (auto& [w, wj] : bank["weapons"].members()) for (auto& [c, x] : wj.members()) add("weapons." + w + "." + c, x);
-    for (auto& [a, x] : bank["abilities"].members()) add("abilities." + a, x);
-}
-
-void noteFx(Workspace& ws, const std::string& text) { ws.note({Change::Fx, 0, 0, -1, -1, -1, text}); }
-
-Json result(const FxCheck& c, const std::string& summary) {
-    Json r = Json::object();
-    r.set("ok", Json::fromBool(c.errors.empty()));
-    if (!c.errors.empty()) r.set("errors", strings(c.errors));
-    r.set("warnings", strings(c.warnings));
-    if (!summary.empty()) r.set("summary", str(summary));
-    return r;
 }
 
 // "#rrggbb" multiply + uniform scale of everything with a length in it (templates).
@@ -195,17 +143,6 @@ std::string pythonExe() {
 #endif
 }
 
-const char* kCueAliases[][2] = {{"spawn", "spawned"}, {"death", "died"}, {"die", "died"}, {"level_up", "levelUp"}, {"levelup", "levelUp"},
-                                {"build_done", "buildDone"}, {"build_placed", "buildPlaced"}, {"region_claimed", "regionClaimed"}};
-
-std::string cueName(std::string c) {
-    for (auto& a : kCueAliases) if (c == a[0]) c = a[1];
-    for (size_t i = 0; i < size_t(game::FxCue::Count); ++i) if (c == game::fxCueName(game::FxCue(i))) return c;
-    std::string all;
-    for (size_t i = 0; i < size_t(game::FxCue::Count); ++i) all += std::string(i ? ", " : "") + game::fxCueName(game::FxCue(i));
-    throw std::runtime_error("unknown cue '" + c + "' (" + all + ")");
-}
-
 } // namespace
 
 bool validFxName(const std::string& n) {
@@ -214,6 +151,7 @@ bool validFxName(const std::string& n) {
     return true;
 }
 
+namespace {
 FxCheck checkFx(const Workspace& ws, const std::string& name, const Json& j) {
     FxCheck c;
     if (name == "fx") {
@@ -246,379 +184,135 @@ FxCheck checkFx(const Workspace& ws, const std::string& name, const Json& j) {
     return c;
 }
 
-void registerFxOps(Workspace& ws) {
-    auto add = [&ws](const char* name, const std::string& desc, const char* schema, Workspace::OpFn fn) {
-        ws.registerOp({name, desc, Json::parse(schema), std::move(fn)});
-    };
 
-    add("fx_list", "Particle effects of the open game (fx/*.json): emitters, looping, lifetime, textures, load errors; where each is "
-        "bound in fx/fx.json, and the bindings' warnings.", R"({"properties": {}})", [&ws](const Json&) {
-        needGame(ws);
-        std::string bankText;
-        Json bank;
-        std::vector<std::string> warn;
-        try { bank = loadBank(ws, &bankText); } catch (const std::exception& e) { warn.push_back(std::string("fx/fx.json: ") + e.what()); bank = Json::object(); }
-        std::vector<std::pair<std::string, std::string>> uses;
-        bindingUses(bank, uses);
-        Json list = Json::array();
-        Loader l(ws);
-        for (auto& n : effectNames(ws)) {
-            Json e = Json::object();
-            e.set("name", str(n));
-            l.ps.clearErrors();
-            int id = l.ps.effect(n);
-            if (const fx::EffectDef* d = l.ps.def(id)) {
-                e.set("emitters", Json::number(int64_t(d->emitters.size())));
-                e.set("looping", Json::fromBool(d->looping()));
-                if (!d->looping()) e.set("lifetime", Json::number(double(d->lifetime()), 2));
-                std::set<std::string> tex;
-                for (auto& em : d->emitters) { tex.insert(em.texture); if (em.trail.enabled) tex.insert(em.trail.texture); }
-                e.set("textures", strings(std::vector<std::string>(tex.begin(), tex.end())));
-            } else e.set("errors", strings(l.ps.errors()));
-            std::vector<std::string> where;
-            for (auto& [w, eff] : uses) if (eff == n) where.push_back(w);
-            e.set("boundAt", strings(where));
-            list.push(e);
-        }
-        for (auto& w : bindingWarnings(ws, bank)) warn.push_back(w);
-        Json r = Json::object();
-        r.set("effects", list);
-        r.set("warnings", strings(warn));
-        r.set("summary", str("Эффектов: " + std::to_string(list.size())));
-        return r;
-    });
+Json checked(const Workspace& ws, const std::string& name, const std::string& text) {
+    const FxCheck c = checkFx(ws, name, Json::parse(text));
+    Json out = Json::object();
+    out.set("errors", strings(c.errors));
+    out.set("warnings", strings(c.warnings));
+    out.set("emitters", Json::number(int64_t(c.emitters)));
+    return out;
+}
 
-    add("fx_get", "Read an effect (name without .json; 'fx' = the event bindings): raw text and the parsed JSON. Format: engine/fx/FxEffect.h "
-        "(top comment lists every key incl. trails, sub-emitters, noise, lights), bindings: engine/fx/GameFx.h.",
-        R"({"properties": {"name": {"type": "string"}, "allowMissing": {"type": "boolean"}}, "required": ["name"]})", [&ws](const Json& p) {
-        needGame(ws);
-        const std::string n = needName(p);
+// Effects that an import has written, as the game loads them.
+Json checkedFiles(const Workspace& ws, const Json& names) {
+    Json out = Json::array();
+    for (const auto& name : names.items()) {
+        Json row = Json::object();
+        row.set("name", name);
         std::string text;
-        if (n == "fx" && p.getBool("allowMissing") && !fs::exists(fxFile(ws, n))) {
-            Json missing = Json::object();
-            missing.set("missing", Json::fromBool(true));
-            return missing;
-        }
-        if (!readText(fxFile(ws, n), text)) throw std::runtime_error("fx/" + n + ".json not found (fx_list shows the effects, fx_templates gives starting points)");
-        Json r = Json::object();
-        r.set("name", str(n));
-        r.set("text", str(text));
-        try { r.set("json", Json::parse(text)); } catch (const std::exception& e) { r.set("parseError", str(e.what())); }
-        return r;
-    });
-
-    add("fx_set", "Create or replace an effect (name without .json; 'fx' = the event bindings) from 'json' (object) or 'text'. Validated "
-        "with the engine's loader first: unknown keys, out-of-range values and missing particle sources are errors with the exact path "
-        "(emitters[1].trail.time: must be in 0.01..10); missing textures / sub-effects are warnings. Then fx_preview to look at it in the linked Studio.",
-        R"({"properties": {"name": {"type": "string"}, "json": {"type": "object"}, "text": {"type": "string"}, "expectedSource": {"type": ["string","null"]}}, "required": ["name"]})",
-        [&ws](const Json& p) {
-        needGame(ws);
-        const std::string n = needName(p);
-        std::string text;
-        Json j;
-        if (p.has("json")) { j = p["json"]; text = j.dump(2) + "\n"; }
-        else if (p.has("text")) {
-            text = p.getStr("text");
-            try { j = Json::parse(text); }
-            catch (const std::exception& e) { throw std::runtime_error(std::string("invalid JSON, not saved: ") + e.what()); }
-        } else throw std::runtime_error("give 'json' (an object) or 'text'");
-        FxCheck c = checkFx(ws, n, j);
-        if (!c.errors.empty()) { Json r = result(c, ""); r.set("summary", str("Не сохранено: " + std::to_string(c.errors.size()) + " ошибок")); return r; }
-        const bool existed = fs::exists(fxFile(ws, n));
-        if (p.has("expectedSource")) {
-            const Json& expected = p["expectedSource"];
-            std::string current;
-            const bool matches = expected.isNull() ? !existed :
-                expected.isString() && readText(fxFile(ws, n), current) && current == expected.str();
-            if (!matches) throw std::runtime_error("File changed on disk. Reload it before saving.");
-        }
-        writeText(fxFile(ws, n), text);
-        noteFx(ws, (existed ? "Изменён эффект " : "Создан эффект ") + n);
-        return result(c, (existed ? "Эффект изменён: fx/" : "Эффект создан: fx/") + n + ".json");
-    });
-
-    add("fx_delete", "Delete an effect file. Refuses while fx.json or another effect's subEmitters use it, unless 'unbind': true (removes those "
-        "bindings; sub-emitter references are only reported).",
-        R"({"properties": {"name": {"type": "string"}, "unbind": {"type": "boolean"}}, "required": ["name"]})", [&ws](const Json& p) {
-        needGame(ws);
-        const std::string n = needName(p);
-        if (n == "fx") throw std::runtime_error("fx.json holds the bindings: edit it with fx_bind / fx_set instead");
-        if (!fs::exists(fxFile(ws, n))) throw std::runtime_error("fx/" + n + ".json not found");
-        std::string bankText;
-        Json bank = loadBank(ws, &bankText);
-        std::vector<std::pair<std::string, std::string>> uses;
-        bindingUses(bank, uses);
-        std::vector<std::string> where, subs;
-        for (auto& [w, e] : uses) if (e == n) where.push_back(w);
-        for (auto& other : effectNames(ws)) {
-            if (other == n) continue;
-            std::string t;
-            if (readText(fxFile(ws, other), t) && t.find("\"" + n + "\"") != std::string::npos) subs.push_back(other);
-        }
-        if (!where.empty() && !p.getBool("unbind")) {
-            std::string all;
-            for (auto& w : where) all += (all.empty() ? "" : ", ") + w;
-            throw std::runtime_error("'" + n + "' is bound at " + all + ": pass unbind: true to remove those bindings too");
-        }
-        int removed = 0;
-        if (!where.empty()) {   // drop every binding whose effect is n
-            std::function<void(Json&)> strip = [&](Json& o) {
-                auto& m = o.membersMut();
-                for (size_t i = 0; i < m.size();) {
-                    Json& v = m[i].second;
-                    std::string e = v.isString() ? v.str() : v.isObject() ? v.getStr("effect") : "";
-                    if (e == n) { m.erase(m.begin() + long(i)); ++removed; continue; }
-                    if (v.isObject() && !v.has("effect")) strip(v);
-                    ++i;
-                }
-            };
-            strip(bank);
-            saveBank(ws, bank, bankText);
-        }
-        std::error_code ec;
-        fs::remove(fxFile(ws, n), ec);
-        if (ec) throw std::runtime_error("cannot delete fx/" + n + ".json: " + ec.message());
-        noteFx(ws, "Удалён эффект " + n);
-        Json r = Json::object();
-        r.set("ok", Json::fromBool(true));
-        r.set("unbound", Json::number(int64_t(removed)));
-        if (!subs.empty()) r.set("warnings", strings({"still referenced as a sub-emitter by: " + [&] { std::string s; for (auto& x : subs) s += (s.empty() ? "" : ", ") + x; return s; }()}));
-        r.set("summary", str("Эффект удалён: " + n));
-        return r;
-    });
-
-    {
-        size_t count = 0;
-        const FxTemplate* t = fxTemplates(count);
-        std::string ids;
-        for (size_t i = 0; i < count; ++i) ids += (i ? ", " : "") + std::string(t[i].id);
-        add("fx_templates", "Ready effect recipes (built-in textures only, quality tiers set): " + ids + ". Without 'template': the list with "
-            "descriptions. With 'template' and 'name': writes fx/<name>.json; optional 'color' (\"#rrggbb\", multiplies the colours), "
-            "'scale' (sizes, speeds, distances), 'overwrite'. Then tune with fx_set and look with fx_preview in the linked Studio.",
-            R"({"properties": {"template": {"type": "string"}, "name": {"type": "string"}, "color": {"type": "string"},
-                "scale": {"type": "number"}, "overwrite": {"type": "boolean"}}})", [&ws](const Json& p) {
-            size_t count = 0;
-            const FxTemplate* t = fxTemplates(count);
-            if (!p.has("template")) {
-                Json list = Json::array();
-                for (size_t i = 0; i < count; ++i) {
-                    Json e = Json::object();
-                    e.set("template", str(t[i].id));
-                    e.set("description", str(t[i].description));
-                    list.push(e);
-                }
-                Json r = Json::object();
-                r.set("templates", list);
-                return r;
-            }
-            needGame(ws);
-            const std::string id = p.getStr("template");
-            const FxTemplate* tp = nullptr;
-            for (size_t i = 0; i < count; ++i) if (id == t[i].id) tp = &t[i];
-            if (!tp) throw std::runtime_error("unknown template '" + id + "' (fx_templates without arguments lists them)");
-            const std::string n = p.has("name") ? needName(p) : id;
-            if (fs::exists(fxFile(ws, n)) && !p.getBool("overwrite")) throw std::runtime_error("fx/" + n + ".json exists: pass overwrite: true or another name");
-            std::string text = tp->json;
-            const float k = float(p["scale"].toDouble(1));
-            if (!(k > 0.01f && k < 100)) throw std::runtime_error("scale must be in 0.01..100");
-            fx::float4 tint{1, 1, 1, 1};
-            if (p.has("color") && !fx::parseColor(p["color"], tint)) throw std::runtime_error("color must be \"#rrggbb\"");
-            if (p.has("color") || k != 1) {
-                fx::EffectDef d;
-                std::vector<std::string> errs;
-                fx::parseEffect(Json::parse(text), "template", d, errs);
-                tintAndScale(d, tint, k);
-                Json out = fx::effectToJson(d);
-                out.set("comment", str(std::string("From template '") + tp->id + "': " + tp->description));
-                text = out.dump(2) + "\n";
-            } else text = "// From template '" + std::string(tp->id) + "': " + tp->description + "\n" + text + "\n";
-            FxCheck c = checkFx(ws, n, Json::parse(text));
-            if (!c.errors.empty()) return result(c, "");
-            writeText(fxFile(ws, n), text);
-            noteFx(ws, "Эффект из шаблона " + id + ": " + n);
-            Json r = result(c, "Эффект " + n + " создан из шаблона " + id);
-            r.set("name", str(n));
-            r.set("emitters", Json::number(int64_t(c.emitters)));
-            return r;
-        });
+        if (readText(fxFile(ws, name.str()), text)) {
+            const FxCheck c = checkFx(ws, name.str(), Json::parse(text));
+            if (!c.errors.empty()) row.set("errors", strings(c.errors));
+            if (!c.warnings.empty()) row.set("warnings", strings(c.warnings));
+        } else row.set("errors", strings({"not written"}));
+        out.push(row);
     }
+    return out;
+}
 
-    add("fx_import_unity", "Make the same effect as a Unity one: 'source' = a .prefab, a folder (Unity package folder / Assets subfolder with "
-        "prefabs, .mat, textures and .meta files) or a .unitypackage. Converts every ParticleSystem (child systems = layers, sub-emitters = "
-        "extra effects) into fx/<name>.json and copies textures to fx/textures. Returns the importer's report: per system what was "
-        "mapped, approximated or dropped (VFX Graph, custom shaders, meshes, scripts). Optional: 'prefab' (filter), 'scale' (Unity metres -> "
-        "game units), 'ignoreRootRotation', 'dryRun'. Then fx_bind; look with fx_preview in the linked Studio.",
-        R"({"properties": {"source": {"type": "string"}, "name": {"type": "string"}, "prefab": {"type": "string"}, "scale": {"type": "number"},
-            "ignoreRootRotation": {"type": "boolean"}, "dryRun": {"type": "boolean"}}, "required": ["source"]})", [&ws](const Json& p) {
-        needGame(ws);
-        std::string src = p.getStr("source");
-        if (src.empty()) throw std::runtime_error("'source' is required: path to a .prefab, a folder or a .unitypackage");
-        if (src.rfind("~/", 0) == 0) if (const char* h = std::getenv("HOME")) src = std::string(h) + src.substr(1);
-        std::error_code ec;
-        if (!fs::exists(src, ec)) throw std::runtime_error("source not found: " + src);
-        const fs::path script = fs::path(ws.engineDir) / "tools" / "importers" / "unity_vfx" / "import.py";
-        if (!fs::exists(script, ec)) throw std::runtime_error("importer not found: " + script.string());
-        std::string cmd = shellQuote(pythonExe()) + " " + shellQuote(script.string()) + " --source " + shellQuote(src) + " --game " +
-                          shellQuote(ws.project.dir) + " --json";
-        if (p.has("name")) cmd += " --name " + shellQuote(needName(p));
-        if (p.has("prefab")) cmd += " --prefab " + shellQuote(p.getStr("prefab"));
-        if (p.has("scale")) {
-            double s = p["scale"].toDouble(1);
-            if (!(s > 0)) throw std::runtime_error("scale must be > 0");
-            char b[32]; std::snprintf(b, sizeof b, "%g", s);
-            cmd += std::string(" --scale ") + b;
-        }
-        if (p.getBool("ignoreRootRotation")) cmd += " --ignore-root-rotation";
-        if (p.getBool("dryRun")) cmd += " --dry-run";
-        int rc = 0;
-        std::string out = runCommand(cmd + " 2>&1", rc);
-        size_t brace = out.rfind('{', 0) == 0 ? 0 : out.find("\n{");
-        if (brace != std::string::npos && brace > 0) ++brace;
-        if (brace == std::string::npos) throw std::runtime_error("the importer failed (is Python 3 installed? set NEMI_PYTHON):\n" + out.substr(0, 3000));
-        Json rep;
-        try { rep = Json::parse(out.substr(brace)); }
-        catch (const std::exception&) { throw std::runtime_error("the importer failed:\n" + out.substr(0, 3000)); }
-        // the engine's view of what was written: same loader as the game
-        Json checks = Json::array();
-        int bad = 0;
-        if (!p.getBool("dryRun"))
-            for (auto& e : rep["effects"].items()) {
-                const std::string n = e.getStr("name");
-                std::string text;
-                Json c = Json::object();
-                c.set("name", str(n));
-                if (!readText(fxFile(ws, n), text)) { c.set("errors", strings({"not written"})); ++bad; checks.push(c); continue; }
-                FxCheck fc = checkFx(ws, n, Json::parse(text));
-                if (!fc.errors.empty()) { c.set("errors", strings(fc.errors)); ++bad; }
-                if (!fc.warnings.empty()) c.set("warnings", strings(fc.warnings));
-                checks.push(c);
-            }
-        rep.set("engineCheck", checks);
-        const size_t made = rep["effects"].size();
-        if (made && !p.getBool("dryRun")) noteFx(ws, "Импорт из Unity: " + std::to_string(made) + " эффект(ов)");
-        rep.set("summary", str(made ? "Импортировано эффектов: " + std::to_string(made) + (bad ? " (с ошибками: " + std::to_string(bad) + ")" : "")
-                                    : "Ничего не импортировано"));
-        if (!made && rep["warnings"].size()) throw std::runtime_error(rep["warnings"][size_t(0)].str());
-        return rep;
-    });
+Json effects(const Workspace& ws) {
+    Json list = Json::array(), out = Json::object();
+    Loader l(ws);
+    for (auto& n : effectNames(ws)) {
+        Json e = Json::object();
+        e.set("name", str(n));
+        l.ps.clearErrors();
+        if (const fx::EffectDef* d = l.ps.def(l.ps.effect(n))) {
+            e.set("emitters", Json::number(int64_t(d->emitters.size())));
+            e.set("looping", Json::fromBool(d->looping()));
+            if (!d->looping()) e.set("lifetime", Json::number(double(d->lifetime()), 2));
+            std::set<std::string> tex;
+            for (auto& em : d->emitters) { tex.insert(em.texture); if (em.trail.enabled) tex.insert(em.trail.texture); }
+            e.set("textures", strings(std::vector<std::string>(tex.begin(), tex.end())));
+        } else e.set("errors", strings(l.ps.errors()));
+        list.push(e);
+    }
+    out.set("bindings", fileText(ws, "fx"));
+    out.set("effects", list);
+    return out;
+}
 
-    add("fx_bind", "Attach an effect to game events in fx/fx.json (or detach with effect: null; remove: true deletes the entry so fallbacks "
-        "apply). cue: attack, hit, miss, died, spawned, ready, buildPlaced, buildDone, gathered, captured, levelUp, ability, upgraded, sold, "
-        "regionClaimed, wave, chainJump (beam or projectile; chainKey selects the authored jump), trail (projectile), damaged (loop while hp < below). Scope (most specific wins in the game): type + weapon / "
-        "ability, type, weapon (any type), ability (any type), category (structure | air | unit), or all. Options: height, scale, "
-        "teamColor, below, upright (play along +Y: explosions), clear (trail vanishes with its projectile). Returns the binding warnings "
-        "of the whole file.",
-        R"({"properties": {"effect": {"type": ["string", "null"]}, "cue": {"type": "string"}, "type": {"type": "string"},
-            "chainKey":{"type":"string"}, "mode":{"enum":["beam","projectile"]}, "lifetime":{"type":"number","exclusiveMinimum":0}, "color":{"type":"integer"},
-            "weapon": {"type": "string"}, "ability": {"type": "string"}, "category": {"type": "string", "enum": ["structure", "air", "unit"]},
-            "height": {"type": "number"}, "scale": {"type": "number"}, "teamColor": {"type": "boolean"}, "below": {"type": "number"},
-            "upright": {"type": "boolean"}, "clear": {"type": "boolean"}, "node": {"type": "string"}, "offset": {"type": "array", "items": {"type":"number"}, "minItems":3,"maxItems":3}, "inheritRotation": {"type":"boolean"}, "inheritScale": {"type":"boolean"}, "anchor": {"type":"string","enum":["subject","target"]}, "remove": {"type": "boolean"}}})", [&ws](const Json& p) {
-        needGame(ws);
-        const auto& R = ws.project.rules;
-        const bool remove = p.getBool("remove");
-        const bool beamOnly = !p.has("effect") && p.getStr("mode") == "beam";
-        const bool none = !remove && !beamOnly && p["effect"].isNull();
-        std::string eff;
-        if (!remove && !none && !beamOnly) {
-            eff = needName(p, "effect");
-            if (!fs::exists(fxFile(ws, eff))) throw std::runtime_error("fx/" + eff + ".json does not exist (fx_set / fx_templates / fx_import_unity first)");
-        }
-        const std::string ability = p.getStr("ability"), weapon = p.getStr("weapon"), type = p.getStr("type"), cat = p.getStr("category");
-        std::string cue = p.has("cue") ? cueName(p.getStr("cue")) : ability.empty() ? "" : "ability";
-        if (cue.empty()) throw std::runtime_error("'cue' is required (died, hit, attack, ability, spawned, ...)");
-        if (!weapon.empty() && cue != "attack" && cue != "hit" && cue != "trail") throw std::runtime_error("weapon bindings take cue attack, hit or trail");
-        const auto chainKey = p.getStr("chainKey", ability);
-        if (cue == "chainJump" && (!type.empty() || !cat.empty() || !weapon.empty()))
-            throw std::runtime_error("chainJump accepts a chainKey, ability, or global fallback");
-        if (cue != "chainJump" && (p.has("chainKey") || p.has("mode") || p.has("lifetime") || p.has("color")))
-            throw std::runtime_error("chain options require cue chainJump");
-        if (p.has("mode") && p.getStr("mode") != "beam" && p.getStr("mode") != "projectile")
-            throw std::runtime_error("chain mode must be beam or projectile");
-        if (p.has("lifetime") && (!p["lifetime"].isNumber() || p["lifetime"].toDouble() <= 0 || p["lifetime"].toDouble() > 60))
-            throw std::runtime_error("chain lifetime must be positive and at most 60 seconds");
-        if (!ability.empty() && cue != "ability" && cue != "chainJump") throw std::runtime_error("ability bindings take cue 'ability'");
-        int t = -1;
-        if (!type.empty() && (t = R.findType(type)) < 0) throw std::runtime_error("unknown type '" + type + "' (rules_list)");
-        auto hasWeapon = [&](const game::UnitType& ut) { return std::any_of(ut.weapons.begin(), ut.weapons.end(), [&](auto& w) { return w.id == weapon; }); };
-        auto hasAbility = [&](const game::UnitType& ut) { return std::any_of(ut.abilities.begin(), ut.abilities.end(), [&](auto& a) { return a.id == ability; }); };
-        if (!weapon.empty() && (t >= 0 ? !hasWeapon(R.types[size_t(t)]) : std::none_of(R.types.begin(), R.types.end(), hasWeapon)))
-            throw std::runtime_error("no " + std::string(t >= 0 ? "weapon '" + weapon + "' on type '" + type + "'" : "type has a weapon '" + weapon + "'"));
-        if (!ability.empty() && (t >= 0 ? !hasAbility(R.types[size_t(t)]) : std::none_of(R.types.begin(), R.types.end(), hasAbility)))
-            throw std::runtime_error("no " + std::string(t >= 0 ? "ability '" + ability + "' on type '" + type + "'" : "type has an ability '" + ability + "'"));
-        if (!cat.empty() && (t >= 0 || !weapon.empty() || !ability.empty())) throw std::runtime_error("'category' only applies to events for all types");
+Json mentions(const Workspace& ws, const std::string& name) {
+    Json out = Json::object();
+    std::vector<std::string> others;
+    for (auto& other : effectNames(ws)) {
+        std::string text;
+        if (other != name && readText(fxFile(ws, other), text) && text.find("\"" + name + "\"") != std::string::npos) others.push_back(other);
+    }
+    out.set("exists", Json::fromBool(fs::exists(fxFile(ws, name))));
+    out.set("bindings", fileText(ws, "fx"));
+    out.set("others", strings(others));
+    return out;
+}
 
-        Json value;
-        if (none) value = Json();
-        else if (!remove) {
-            const bool obj = p.has("height") || p.has("scale") || p.has("teamColor") || p.has("below") || p.has("upright") || p.has("clear") || p.has("node") || p.has("offset") || p.has("inheritRotation") || p.has("inheritScale") || p.has("anchor") || p.has("mode") || p.has("lifetime") || p.has("color");
-            if (!obj) value = str(eff);
-            else {
-                value = Json::object();
-                if (!beamOnly) value.set("effect", str(eff));
-                for (const char* key : {"mode","lifetime","color"}) if (p.has(key)) value.set(key, p[key]);
-                if (p.has("height")) value.set("height", Json::number(p["height"].toDouble(), 3));
-                if (p.has("scale")) value.set("scale", Json::number(p["scale"].toDouble(1), 3));
-                if (p.has("teamColor")) value.set("teamColor", Json::fromBool(p.getBool("teamColor")));
-                if (p.has("below")) value.set("below", Json::number(p["below"].toDouble(0.5), 3));
-                if (p.getBool("upright")) value.set("upright", Json::fromBool(true));
-                if(p.has("node")) {
-                    if(!p["node"].isString()||p.getStr("node").empty())throw std::runtime_error("node must be a nonempty name");
-                    value.set("node",p["node"]);
-                }
-                if(p.has("offset")) {
-                    const auto& o=p["offset"];
-                    if(!o.isArray()||o.size()!=3||!o[0].isNumber()||!o[1].isNumber()||!o[2].isNumber())throw std::runtime_error("offset must have three numbers");
-                    value.set("offset",o);
-                }
-                for(const char* key:{"inheritRotation","inheritScale"})if(p.has(key)){
-                    if(p[key].type()!=Json::Type::Bool)throw std::runtime_error(std::string(key)+" must be boolean");
-                    value.set(key,p[key]);
-                }
-                if(p.has("anchor")) {
-                    const auto a=p.getStr("anchor");
-                    if(a!="subject"&&a!="target")throw std::runtime_error("anchor must be subject or target");
-                    value.set("anchor",p["anchor"]);
-                }
-                if (p.getBool("clear")) {
-                    if (cue != "trail") throw std::runtime_error("'clear' applies to trail bindings");
-                    value.set("clear", Json::fromBool(true));
-                }
-            }
-        }
-        std::string bankText;
-        Json bank = loadBank(ws, &bankText);
-        std::vector<std::string> path;
-        if (cue == "chainJump" && !chainKey.empty()) path = {"chainJumps", chainKey};
-        else if (t >= 0) {
-            path = {"types", type};
-            if (!weapon.empty()) path.insert(path.end(), {"weapons", weapon, cue});
-            else if (!ability.empty()) path.insert(path.end(), {"abilities", ability});
-            else path.push_back(cue);
-        } else if (!weapon.empty()) path = {"weapons", weapon, cue};
-        else if (!ability.empty()) path = {"abilities", ability};
-        else path = {"events", cat.empty() ? cue : cue + "." + cat};
-        Json* node = &bank;
-        for (size_t i = 0; i + 1 < path.size(); ++i) {
-            Json* next = node->find(path[i]);
-            if (!next || !next->isObject()) { node->set(path[i], Json::object()); next = node->find(path[i]); }
-            node = next;
-        }
-        std::string where;
-        for (auto& s : path) where += (where.empty() ? "" : ".") + s;
-        if (remove) { if (!node->erase(path.back())) throw std::runtime_error(where + " is not bound"); }
-        else node->set(path.back(), value);
-        std::vector<std::string> warn = bindingWarnings(ws, bank);
-        saveBank(ws, bank, bankText);
-        noteFx(ws, remove ? "Привязка снята: " + where : none ? "Без эффекта: " + where : "Привязка: " + where + " → " + eff);
-        Json r = Json::object();
-        r.set("ok", Json::fromBool(true));
-        r.set("binding", str(where));
-        r.set("warnings", strings(warn));
-        r.set("summary", str(remove ? "Привязка снята: " + where : where + " → " + (none ? std::string("нет эффекта") : eff)));
-        return r;
-    });
+// Whether the effect, the type, its weapon and its ability are there; without a type any type will do.
+Json place(const Workspace& ws, const Json& asked) {
+    const auto& R = ws.project.rules;
+    const std::string type = asked.getStr("type"), weapon = asked.getStr("weapon"), ability = asked.getStr("ability");
+    const int t = R.findType(type);
+    const auto any = [&](const auto& test) { return type.empty() ? std::any_of(R.types.begin(), R.types.end(), test) : t >= 0 && test(R.types[size_t(t)]); };
+    const auto armed = [&](const game::UnitType& u) { return std::any_of(u.weapons.begin(), u.weapons.end(), [&](auto& w) { return w.id == weapon; }); };
+    const auto able = [&](const game::UnitType& u) { return std::any_of(u.abilities.begin(), u.abilities.end(), [&](auto& a) { return a.id == ability; }); };
+    Json out = Json::object(), cues = Json::array();
+    for (size_t i = 0; i < size_t(game::FxCue::Count); ++i) cues.push(str(game::fxCueName(game::FxCue(i))));
+    out.set("exists", Json::fromBool(fs::exists(fxFile(ws, asked.getStr("effect")))));
+    out.set("cues", cues);
+    out.set("type", Json::fromBool(t >= 0));
+    out.set("weapon", Json::fromBool(any(armed)));
+    out.set("ability", Json::fromBool(any(able)));
+    out.set("bindings", fileText(ws, "fx"));
+    return out;
+}
+
+Json tinted(const Json& asked) {
+    fx::float4 tint{1, 1, 1, 1};
+    if (asked.has("color") && !fx::parseColor(asked["color"], tint)) throw std::runtime_error("color must be \"#rrggbb\"");
+    fx::EffectDef d;
+    std::vector<std::string> errors;
+    fx::parseEffectText(asked.getStr("text"), "template", d, errors);
+    tintAndScale(d, tint, float(asked["scale"].toDouble(1)));
+    return fx::effectToJson(d);
+}
+
+Json fromUnity(const Workspace& ws, const Json& asked) {
+    std::string source = asked[size_t(0)].str();
+    if (source.rfind("~/", 0) == 0) if (const char* h = std::getenv("HOME")) source = std::string(h) + source.substr(1);
+    std::error_code ec;
+    if (!fs::exists(source, ec)) throw std::runtime_error("source not found: " + source);
+    const fs::path script = fs::path(ws.engineDir) / "tools" / "importers" / "unity_vfx" / "import.py";
+    if (!fs::exists(script, ec)) throw std::runtime_error("importer not found: " + script.string());
+    std::string cmd = shellQuote(pythonExe()) + " " + shellQuote(script.string()) + " --source " + shellQuote(source) + " --game " +
+                      shellQuote(ws.project.dir) + " --json";
+    for (size_t i = 1; i < asked.size(); ++i) cmd += " " + shellQuote(asked[i].str());
+    int rc = 0;
+    const std::string out = runCommand(cmd + " 2>&1", rc);
+    size_t brace = out.rfind('{', 0) == 0 ? 0 : out.find("\n{");
+    if (brace != std::string::npos && brace > 0) ++brace;
+    if (brace == std::string::npos) throw std::runtime_error("the importer failed (is Python 3 installed? set NEMI_PYTHON):\n" + out.substr(0, 3000));
+    try { return Json::parse(out.substr(brace)); }
+    catch (const std::exception&) { throw std::runtime_error("the importer failed:\n" + out.substr(0, 3000)); }
+}
+
+} // namespace
+
+std::optional<Json> fxAnswer(const Workspace& ws, const std::string& what, const Json& with) {
+    if (what == "fx.file") return fileText(ws, with.str());
+    if (what == "fx.effects") return effects(ws);
+    if (what == "fx.mentions") return mentions(ws, with.str());
+    if (what == "fx.place") return place(ws, with);
+    if (what == "fx.warnings") return strings(bindingWarnings(ws, with));
+    if (what == "fx.check") return checked(ws, with.getStr("name"), with.getStr("text"));
+    if (what == "fx.checks") return checkedFiles(ws, with);
+    if (what == "fx.tinted") return tinted(with);
+    if (what == "fx.import") return fromUnity(ws, with);
+    return {};
+}
+
+void registerFxOps(Workspace& ws) {
+    registerFledgeOps(ws, "fx");
     registerSpectraGraphOps(ws);
-    registerSpectraGpuFileOps(ws);
+    registerFledgeOps(ws, "fxfiles");
 }
 
 } // namespace nemi::editor

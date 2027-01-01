@@ -1,0 +1,104 @@
+// Eyes and hair of people (VIVID): what is seen of them before there is light, and how they throw it back.
+
+use lamp_light
+use model_cover
+
+// Where a ray through the front of the eye meets the iris. optics: middle of the iris in the texture, its radius, depth of the chamber.
+fn behind_cornea(uv: vec2, optics: vec4, index: float, n: vec3, tangent: vec4, eye: vec3) -> vec2 {
+	let t = normalize(tangent.xyz-n*dot(n, tangent.xyz))
+	let b = cross(n, t)*tangent.w
+	let ray = refract(-eye, n, 1.0/clamp(index, 1.0, 2.0))
+	let r = length(uv-optics.xy)/optics.z
+	let inside = 1.0-smoothstep(0.8, 1.0, r)
+	// The chamber is deepest over the pupil.
+	return uv+vec2(dot(ray, t), dot(ray, b))*(inside*optics.w*(1.25-0.5*min(r*r, 1.0))/max(0.35, -dot(ray, n)))
+}
+
+// The white of the eye: thin vessels, more of them at the corners, and a warm tint. at: from the middle of the iris in its radii.
+fn white_of_eye(base: vec3, at: vec2, wet: float) -> vec3 {
+	let r = length(at)
+	let white = smoothstep(1.1, 1.5, r)
+	let turn = atan2(at.y, at.x)
+	let lines = model_cover.noise(vec3(cos(turn)*4.0, sin(turn)*4.0, r*2.2))*0.65+model_cover.noise(vec3(cos(turn)*11.0, sin(turn)*11.0, r*5.0))*0.35
+	let wide = fwidth(lines)
+	let vessel = (1.0-smoothstep(0.0, 0.018+wide, abs(lines-0.5)))*0.018/(0.018+wide)
+	let much = white*smoothstep(1.3, 2.2, r)*clamp(wet, 0.3, 1.0)
+	return mix(base, base*vec3(0.86, 0.42, 0.38), vessel*much*0.6)*mix(vec3(1.0), vec3(1.0, 0.95, 0.92), white)
+}
+
+fn chance(cell, more: float) -> float { return fract(sin(cell*12.9898+more)*43758.547) }
+
+// How much of a card the hair on it covers. mode: 2 strands across the card, 4 lashes, 6 hair with its own texture. What is thinner than a
+// pixel fades and does not flicker.
+fn hair_cover(mode: float, uv: vec2, own, n, tangent: vec3) -> float {
+	if mode>5.5 {
+		// A card is 0.2425 wide in the texture. The cap has its own place below the strands.
+		let share = min(1.0, 0.060625/max(fwidth(uv.x), 0.0001))
+		return mix(share, 1.0, smoothstep(0.93, 0.95, uv.y))
+	}
+	if mode>3.5 {
+		let across = uv.x*210.0
+		let band = fract(uv.y*6.0)
+		let h = chance(floor(across), floor(uv.y*6.0)*4.1)
+		let long = 0.35+0.5*fract(h*7.31)
+		let t = clamp((band-0.08)/long, 0.0, 1.0)
+		let x = fract(across+t*t*(h-0.5)*0.8)-0.5
+		let wide = max(fwidth(across), 0.0001)
+		let half = 0.10*(1.0-0.7*t)
+		let strand = 1.0-smoothstep(half, half+wide, abs(x))
+		return mix(strand*step(0.3, h)*step(band, 0.08+long)*step(0.08, band), 0.25, smoothstep(0.5, 1.5, wide))
+	}
+	let t = normalize(tangent)
+	let b = normalize(cross(normalize(n), t)+vec3(0.000001))
+	let across = dot(own, b)*650.0
+	let cell = floor(across)
+	let h = chance(cell, floor(dot(own, t)*35.0+fract(sin(cell)*43.7)*3.0)*78.233)
+	let wide = max(fwidth(across), 0.0001)
+	let strand = 1.0-smoothstep(0.35, 0.35+wide, abs(fract(across)-0.5))
+	return mix(strand*step(0.22, h), 0.3, smoothstep(0.35, 1.0, wide)) // far away: only what the soft edge draws
+}
+
+// The three lobes of Marschner along the strand t: white and towards the root, in the colour of the hair and towards the tip, and through
+// the hair from a light behind it.
+fn hair_shine(t, n, way, eye, base: vec3, wide: float) -> vec3 {
+	let half = normalize(way+eye)
+	let c1 = dot(normalize(t+n*0.10), half)
+	let c2 = dot(normalize(t-n*0.14), half)
+	let s1 = sqrt(max(1.0-c1*c1, 0.0))
+	let s2 = sqrt(max(1.0-c2*c2, 0.0))
+	let hue = base/max(max(base.r, base.g), max(base.b, 0.0001))
+	let along = dot(t, way)
+	let front = vec3(pow(s1, mix(60.0, 280.0, 1.0-wide))*0.16)+mix(vec3(1.0), hue, 0.6)*pow(s2, mix(14.0, 64.0, 1.0-wide))*0.07
+	let back = mix(base, hue, 0.5)*pow(max(dot(-way, eye), 0.0), 6.0)*sqrt(max(1.0-along*along, 0.0))*0.45
+	return front*smoothstep(-0.2, 0.4, dot(n, way))+back
+}
+
+// A strand has light wherever it crosses it. A part of the card keeps the hair a volume and not a pile of sheets.
+fn hair_light(t, n, way: vec3) -> float {
+	let along = dot(t, way)
+	return mix(max((dot(n, way)+0.5)/1.5, 0.0), sqrt(max(1.0-along*along, 0.0))*0.8, 0.45)
+}
+
+// Shine of the lamps in the wet film over the eye. power: how small the points are.
+fn lamps_in_eye(lamps: [vec4], place, n, eye: vec3, power: float) -> vec3 {
+	var sum = vec3(0.0)
+	for i in 0..min(int(lamps[lamp_light.INFO].x), 8) {
+		let lamp = lamp_light.near_lamp(lamps, i, place)
+		let half = lamp.way+eye
+		let shine = pow(clamp(dot(n, half)/sqrt(max(dot(half, half), 0.000001)), 0.0, 1.0), power)
+		sum += lamps[lamp_light.COLOURS+i].rgb*(lamp.fade*shine*(power+8.0)*0.125*max(dot(n, lamp.way), 0.0))
+	}
+	return sum
+}
+
+// The front of the eye gathers light on the side of the iris that looks away from it. at: as in white_of_eye.
+fn gathered(sun, sun_way: vec3, lamp: lamp_light.Key, at: vec2, n: vec3, tangent: vec4) -> vec3 {
+	let r = length(at)
+	if r>=1.0 { return vec3(0.0) }
+	let t = normalize(tangent.xyz-n*dot(n, tangent.xyz))
+	let b = cross(n, t)*tangent.w
+	let s = vec2(dot(sun_way, t), dot(sun_way, b))
+	let l = vec2(dot(lamp.way, t), dot(lamp.way, b))
+	let iris = (1.0-smoothstep(0.75, 1.0, r))*smoothstep(0.15, 0.4, r)
+	return (sun*clamp(-dot(s, at), 0.0, 1.0)*max(dot(n, sun_way), 0.0)+lamp.light*clamp(-dot(l, at), 0.0, 1.0)*max(dot(n, lamp.way), 0.0))*iris*1.4
+}

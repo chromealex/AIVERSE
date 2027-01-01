@@ -1,0 +1,66 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+const MAP=@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""drone"",""owner"":1,""pos"":[2,2]},{""type"":""drone"",""owner"":2,""pos"":[9,9]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""items"":{""ore"":{""name"":""Ore""}},""types"":{""drone"":{""health"":{""max"":90},""inventory"":{""slots"":5}}},""raid"":{""mode"":""pvp"",""duration"":30,""raiders"":[""drone""],""items"":{""ore"":{""value"":5}},""loot"":{""vault"":{""entries"":[{""item"":""ore""}]}},""objectives"":[{""id"":""goal"",""kind"":""kill"",""type"":""drone"",""count"":5}],""points"":[{""id"":""lz"",""x"":2,""z"":2,""requires"":[""goal""]}]}}"
+const SOURCE=@"on(""tick"",function(t)
+ if t~=2 then return end
+ assert(raid.active())
+ local p=raid.players()
+ local x=raid.points()[1]
+ game.log(raid.phase(),raid.time_left(),#p,p[1],p[2],x.id,x.phase,x.x,x.z,x.radius,x.channel,x.fill,x.used,x.caller)
+ assert(raid.point(""lz"").id==""lz"" and not raid.can_use(1,""lz""))
+ assert(not raid.progress(1,""goal"",2))
+ local a=raid.player(1)
+ game.log(a.slot,a.team,a.status,a.kills,a.objectives.goal.progress)
+ assert(raid.complete(1,""goal"") and raid.can_use(1,""lz""))
+ assert(raid.give(1,""ore"") and raid.give(1,""ore"",2,true))
+ local b=raid.player(1)
+ game.log(b.carried.ore,b.secured.ore,b.value,raid.spawn_loot(""vault"",6,4,1))
+ assert(raid.fail(2,""abandoned""))
+ assert(raid.extract(1,""lz""))
+ game.log(raid.player(2).status,raid.player(1).status)
+ game.log(raid.receipt(1))
+end)"
+const RECEIPT=@"{""schema"":1,""id"":""raid-68515ab33a0cda25-p1"",""match"":""68515ab33a0cda25"",""mode"":""pvp"",""player"":1,""team"":1,""outcome"":""extracted"",""final"":false,""point"":""lz"",""ms"":100,""winner"":false,""completed"":true,""value"":15,""secured"":{""ore"":3},""lost"":{},""resources"":{},""objectives"":{""goal"":{""done"":true,""progress"":5,""count"":5}},""kills"":0,""reward"":{""ore"":3}}"
+
+fn _run(rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(MAP),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "project raid queries and actions match Lua including the in-tick receipt" {
+	let out=_run(RULES,SOURCE)?
+	let expected=num.FLOAT ? "a30870a843dde806" : "fa23882110f1aa29"
+	for line in ["running 29.9 2 1 2 lz open 0 0 3 5 0 0 0","1 1 in_raid 0 2","1 2 10 1","abandoned extracted",RECEIPT] {
+		if !contains(out,"[script t=2] "+line) { fail(out[..min(len(out),700)]) }
+	}
+	if !contains(out,"Checksum: "+expected) { fail(out[len(out)-min(len(out),300)..]) }
+}
+
+test "raid queries without a raid and a local table of the same name" {
+	let rules=split(RULES,",\"raid\"")[0]+",\"victory\":{\"mode\":\"survive\",\"seconds\":10}}"
+	let out=_run(rules,@"on('start',function()
+		assert(not raid.active() and raid.phase()==nil and raid.time_left()==nil)
+		assert(#raid.players()==0 and #raid.points()==0)
+		local raid={active=function() return 'local' end}
+		game.log(raid.active())
+	end)")?
+	assert contains(out,"[script t=0] local")
+}
+
+test "invalid raid arguments disable only the failing handlers with native messages" {
+	let out=_run(RULES,@"on(""start"",function() raid.give(1,""unknown"") end)
+on(""start"",function() raid.point(""absent"") end)
+on(""start"",function() raid.player(257) end)
+on(""start"",function() raid.fail(1,""invalid"") end)
+on(""start"",function() raid.progress(1,""goal"",""x"") end)")?
+	for why in ["unknown item 'unknown'","unknown extraction point 'absent'","player 257 is not a raider",
+		"raid.fail: \"dead\", \"timeout\" or \"abandoned\" expected","amount: integer expected"] {
+		if !contains(out,why) { fail(out[..min(len(out),700)]) }
+	}
+}

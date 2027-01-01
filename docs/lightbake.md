@@ -34,8 +34,8 @@ is lightmapped, a moved one falls back to probes. Animated nodes therefore are n
 - Models with a second UV set use it: glTF `TEXCOORD_1`, FBX second UV set (Unity's UV2; values in
   [0, 1]). Unskinned primitives only; stored in `ModelVertex::joints` as two unorm16
   (`engine/render/LightmapUv.h`), so the vertex layout is unchanged.
-- Otherwise the baker unwraps the mesh with **xatlas** (MIT, `third_party/xatlas`, pinned
-  f700c7790aaa030e794b52ba7791a05c085faf0c) and writes `<model>.lmuv` next to the model; `loadModel`
+- Otherwise the baker unwraps the mesh with `engine/fledge/MeshUnwrap.h` (a port of xatlas to
+  Fledge, [fledge-in-engine.md](fledge-in-engine.md)) and writes `<model>.lmuv` next to the model; `loadModel`
   applies it from then on (it checks a hash of the source geometry, a stale sidecar is ignored with a
   warning). Commit the `.lmuv` files with the models.
 - Each mesh has its own [0, 1] space; each placed node gets a region sized by `texelsPerUnit` × its world
@@ -86,7 +86,7 @@ Presets: `preview` (16 samples, 1 bounce, 2 texels/m), `medium` (64, 2, 4), `hig
 integration of every page on a `gfx::Device` (Vulkan, OpenGL ES 3.1 or Metal, one kernel body). Everything else
 (scene build, regions, rasterization, denoise, dilation, RGBM, probes) is the CPU code via
 `bakeLightingWith(..., integrator)`. Same algorithm and random streams as the CPU; the GPU traces its own
-`spatial::FloatBoxHierarchy` instead of the SAH tree, so grazing rays can pick another triangle and the result is
+tree of `float_tree.fdg` instead of the SAH tree, so grazing rays can pick another triangle and the result is
 close, not identical. Checked against the CPU bake by tolerance (decoded PSNR >= 40 dB, mean abs <= 0.5 % of the
 peak, sun mask <= 1/255; measured 47-50 dB): tests `bake_gpu_vulkan`, `bake_gpu_gles`, `bake_gpu_metal`. Marked
 `GPU-TWIN: exempt — baked output, not sim state; tolerance-verified`. The baker submits its own frames, so pass a
@@ -103,10 +103,9 @@ other file). Settings live in the map's `"bake"` block.
 
 ## Hooks for other renderers
 
-- Models: automatic (`Renderer3D::drawModel`, `ModelShaders.h` variants `LIGHTMAP` / `PROBES`).
-- Terrain and other custom lit shaders: `NEMI_GLSL_BAKED_TERRAIN(block, lmTex, maskTex)` /
-  `NEMI_MSL_BAKED_TERRAIN` (`engine/render/BakedShaders.h`) and `Renderer3D::bindBakedTerrain(uniformSlot,
-  lightmapSlot, maskSlot)`; the flat terrain (`GameTerrainShaders.h`) uses U3 + tex19 / tex20. The baker's
+- Models: automatic (`Renderer3D::drawModel`, `model_draw.fdg` variants `LIGHTMAP` / `PROBES`).
+- Terrain and other custom lit shaders: the baked block and its two textures as `terrain.fdg` declares them, and `Renderer3D::bindBakedTerrain(uniformSlot,
+  lightmapSlot, maskSlot)`; the flat terrain (`terrain.fdg`) uses U3 + tex19 / tex20. The baker's
   terrain covers [0, w] × [0, h] of the map.
 
 ## Example (templates/showcase, valley)

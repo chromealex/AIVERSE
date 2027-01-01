@@ -1,0 +1,403 @@
+// Models of Warcraft III as text, .mdl. Errors begin with "path:line: ".
+use mdx_data as mdx
+use model_draft
+
+// The words up to a comma, and what stands behind them in { }.
+struct _Item {
+	words: [str]
+	inside: [_Item]
+	block: bool
+	line: int
+}
+
+enum _Kind { End, Word, Open, Close, Comma, Colon }
+
+struct _Text {
+	path: str
+	data: str
+	at: int
+	line: int
+	kind: _Kind
+	word: str
+	s: mdx.Source
+}
+
+fn _error(t: _Text, what: str) -> str {
+	return $"{t.path}:{t.line}: {what}"
+}
+
+fn _next(t: _Text) -> ! {
+	let s = t.data
+	while true {
+		while t.at<len(s)&&model_draft.is_space(s[t.at]) {
+			if s[t.at]=='\n' { t.line++ }
+			t.at++
+		}
+		if t.at+1>=len(s)||s[t.at]!='/'||s[t.at+1]!='/' { break }
+		while t.at<len(s)&&s[t.at]!='\n' { t.at++ }
+	}
+	t.word = ""
+	t.kind = _Kind.End
+	if t.at>=len(s) { return }
+	let c = s[t.at]
+	if c==0 { fail(_error(t, "a byte 0 in the text")) }
+	if _is_mark(c) {
+		t.at++
+		if c!='"' {
+			t.kind = c=='{' ? _Kind.Open : c=='}' ? _Kind.Close : c==',' ? _Kind.Comma : _Kind.Colon
+			return
+		}
+		let from = t.at
+		while t.at<len(s)&&s[t.at]!='"' { t.at++ }
+		if t.at>=len(s) { fail(_error(t, "unterminated string")) }
+		t.word = s[from..t.at]
+		for i in from..t.at {
+			if s[i]=='\n' { t.line++ }
+		}
+		t.at++
+	} else {
+		let from = t.at
+		while t.at<len(s)&&!model_draft.is_space(s[t.at])&&!_is_mark(s[t.at]) { t.at++ }
+		t.word = s[from..t.at]
+	}
+	t.kind = _Kind.Word
+}
+
+fn _is_mark(c: int) -> bool {
+	return c=='{'||c=='}'||c==','||c==':'||c=='"'||c==0
+}
+
+fn _items(t: _Text, depth: int) -> [_Item]! {
+	if depth>32 { fail(_error(t, "blocks nested too deeply")) }
+	let out: [_Item] = []
+	var item = _Item { words: [], inside: [], block: false, line: t.line }
+	while true {
+		_next(t)?
+		match t.kind {
+			Colon => push(item.words, ":")
+			Word => push(item.words, t.word)
+			_ => {
+				let kind = t.kind
+				if kind==_Kind.Open {
+					item.inside = _items(t, depth+1)?
+					if t.kind!=_Kind.Close { fail(_error(t, "missing '}'")) }
+					item.block = true
+				}
+				if len(item.words)>0||item.block { push(out, item) }
+				item = _Item { words: [], inside: [], block: false, line: t.line }
+				if kind==_Kind.End||kind==_Kind.Close { return out }
+			}
+		}
+	}
+	return out
+}
+
+fn _number(t: _Text, word: str) -> f32! {
+	let n = model_draft.text(word, 0)
+	while n.at<len(word)&&model_draft.is_space(word[n.at]) { n.at++ }
+	if !model_draft.number(n) {
+		if let _ = model_draft.special(word[n.at..]) { return 0.0 }
+		fail(_error(t, $"number expected, got '{word}'"))
+	}
+	let v = f32(n.value)
+	return model_draft.finite(v) ? v : 0.0
+}
+
+fn _whole(t: _Text, i: _Item, word: int) -> int! {
+	return mdx.nearest(_number(t, _word(i, word))?)
+}
+
+fn _word(i: _Item, n: int) -> str {
+	return n<len(i.words) ? i.words[n] : ""
+}
+
+fn _is(i: _Item, name: str) -> bool {
+	return len(i.words)>0&&i.words[0]==name
+}
+
+// The numbers of an item: its words from `from` on, then all in its block.
+fn _numbers(t: _Text, i: _Item, from: int) -> [f32]! {
+	let out: [f32] = []
+	_collect(t, i, from, out)?
+	return out
+}
+
+fn _collect(t: _Text, i: _Item, from: int, out: [f32]) -> ! {
+	for n in from..len(i.words) {
+		if i.words[n]!=":" { push(out, _number(t, i.words[n])?) }
+	}
+	for k in i.inside { _collect(t, k, 0, out)? }
+}
+
+fn _resize(a: [f32], size: int) {
+	while len(a)>size { pop(a) }
+	while len(a)<size { push(a, 0.0) }
+}
+
+fn _track(t: _Text, i: _Item, parts: int) -> mdx.Track! {
+	t.line = i.line
+	let out = mdx.track(parts)
+	for k in i.inside {
+		t.line = k.line
+		if len(k.words)==0 { continue }
+		match k.words[0] {
+			"DontInterp" => out.join = 0
+			"Linear" => out.join = 1
+			"Hermite" => out.join = 2
+			"Bezier" => out.join = 3
+			"GlobalSeqId" => out.global = _whole(t, k, 1)?
+			"InTan"|"OutTan" => {
+				let v = _numbers(t, k, 1)?
+				_resize(v, parts)
+				let to = k.words[0]=="InTan" ? out.before : out.after
+				_resize(to, max(0, len(out.frames)-1)*parts)
+				for x in v { push(to, x) }
+			}
+			_ => {
+				if _word(k, 1)!=":" { continue }
+				push(out.frames, _whole(t, k, 0)?)
+				let v = _numbers(t, k, 2)?
+				if len(v)<parts { fail(_error(t, $"keyframe needs {parts} values")) }
+				for n in 0..parts { push(out.values, v[n]) }
+			}
+		}
+	}
+	if out.join>1 {
+		_resize(out.before, len(out.values))
+		_resize(out.after, len(out.values))
+	}
+	return out
+}
+
+fn _section(t: _Text, i: _Item) -> ! {
+	t.line = i.line
+	if len(i.words)==0 { return }
+	let s = t.s
+	match i.words[0] {
+		"Version" => {
+			for k in i.inside {
+				if _is(k, "FormatVersion") { s.version = long(_whole(t, k, 1)?)&long(0xffffffff) }
+			}
+		}
+		"Sequences" => {
+			for k in i.inside {
+				if !_is(k, "Anim") { continue }
+				let q = mdx.Sequence { name: _word(k, 1), from: 0, to: 0, once: false }
+				for a in k.inside {
+					if _is(a, "Interval") {
+						let v = _numbers(t, a, 1)?
+						if len(v)>=2 {
+							q.from = mdx.whole(v[0])
+							q.to = mdx.whole(v[1])
+						}
+					} else if _is(a, "NonLooping") {
+						q.once = true
+					}
+				}
+				push(s.sequences, q)
+			}
+		}
+		"GlobalSequences" => {
+			for k in i.inside {
+				if _is(k, "Duration") { push(s.globals, _whole(t, k, 1)?) }
+			}
+		}
+		"Textures" => {
+			for k in i.inside {
+				if !_is(k, "Bitmap") { continue }
+				let x = mdx.Texture { file: "", replaceable: 0, flags: 0 }
+				for a in k.inside {
+					match _word(a, 0) {
+						"Image" => x.file = _word(a, 1)
+						"ReplaceableId" => x.replaceable = long(_whole(t, a, 1)?)&long(0xffffffff)
+						"WrapWidth" => x.flags = x.flags|1
+						"WrapHeight" => x.flags = x.flags|2
+						_ => {}
+					}
+				}
+				push(s.textures, x)
+			}
+		}
+		"Materials" => {
+			for k in i.inside {
+				if _is(k, "Material") { _material(t, k)? }
+			}
+		}
+		"Geoset" => _geoset(t, i)?
+		"GeosetAnim" => {
+			let v = mdx.Visibility { alpha: 1.0, geoset: -1, track: mdx.track(3) }
+			for k in i.inside {
+				if _is(k, "static")&&_word(k, 1)=="Alpha" { v.alpha = _number(t, _word(k, 2))? }
+				if _is(k, "Alpha") { v.track = _track(t, k, 1)? }
+				if _is(k, "GeosetId") { v.geoset = _whole(t, k, 1)? }
+			}
+			push(s.visibility, v)
+		}
+		"Light"|"ParticleEmitter"|"ParticleEmitter2"|"ParticleEmitterPopcorn"|"RibbonEmitter" => {
+			s.emitters = true
+			_object(t, i)?
+		}
+		"Bone"|"Helper"|"Attachment"|"EventObject"|"CollisionShape" => _object(t, i)?
+		"PivotPoints" => {
+			for k in i.inside {
+				let v = _numbers(t, k, 0)?
+				if len(v)>=3 { push(s.pivots, _vec3(v)) }
+			}
+		}
+		_ => {}
+	}
+}
+
+fn _vec3(v: [f32]) -> vec3 {
+	let x: f32 = v[0]
+	let y: f32 = v[1]
+	let z: f32 = v[2]
+	return vec3(x, y, z)
+}
+
+fn _object(t: _Text, i: _Item) -> ! {
+	let o = mdx.object(_word(i, 1))
+	var numbered = false
+	for k in i.inside {
+		t.line = k.line
+		match _word(k, 0) {
+			"ObjectId" => {
+				o.id = _whole(t, k, 1)?
+				numbered = o.id!=-2
+			}
+			"Parent" => o.parent = _whole(t, k, 1)?
+			"Translation" => o.places = _track(t, k, 3)?
+			"Rotation" => o.turns = _track(t, k, 4)?
+			"Scaling" => o.sizes = _track(t, k, 3)?
+			"Billboarded"|"BillboardedLockX"|"BillboardedLockY"|"BillboardedLockZ"|"CameraAnchored" => o.flags = o.flags|8
+			"DontInherit" => o.flags = o.flags|1
+			_ => {}
+		}
+	}
+	if !numbered { o.id = len(t.s.objects) }
+	push(t.s.objects, o)
+}
+
+fn _material(t: _Text, i: _Item) -> ! {
+	let m = mdx.Mat { shader: "", layers: [] }
+	for k in i.inside {
+		t.line = k.line
+		if _is(k, "Shader") { m.shader = _word(k, 1) }
+		if !_is(k, "Layer") { continue }
+		let l = mdx.layer()
+		for a in k.inside {
+			t.line = a.line
+			match _word(a, 0) {
+				"FilterMode" => l.filter = max(0, find(["None", "Transparent", "Blend", "Additive", "AddAlpha", "Modulate", "Modulate2x"], _word(a, 1)))
+				"Unshaded" => l.shading = l.shading|1
+				"TwoSided" => l.shading = l.shading|16
+				"static" => {
+					if _word(a, 1)=="TextureID" { l.texture = _whole(t, a, 2)? }
+					if _word(a, 1)=="Alpha" { l.alpha = _number(t, _word(a, 2))? }
+				}
+				"TextureID" => {
+					let v = _track(t, a, 1)?
+					if len(v.values)>0 { l.texture = mdx.whole(v.values[0]) }
+				}
+				_ => {}
+			}
+		}
+		push(m.layers, l)
+	}
+	push(t.s.materials, m)
+}
+
+// The numbers of each item in a block, `parts` or more.
+fn _rows(t: _Text, i: _Item, parts: int) -> [[f32]]! {
+	let out: [[f32]] = []
+	for k in i.inside {
+		let v = _numbers(t, k, 0)?
+		if len(v)<parts { fail(_error(t, $"vector needs {parts} values")) }
+		push(out, v)
+	}
+	return out
+}
+
+fn _geoset(t: _Text, i: _Item) -> ! {
+	let g = mdx.geoset()
+	let skin: [u8] = []
+	for k in i.inside {
+		t.line = k.line
+		match _word(k, 0) {
+			"Vertices" => {
+				for v in _rows(t, k, 3)? { push(g.places, _vec3(v)) }
+			}
+			"Normals" => {
+				for v in _rows(t, k, 3)? { push(g.normals, _vec3(v)) }
+			}
+			"TVertices" => {
+				if len(g.uvs)>0 { continue }
+				for r in _rows(t, k, 2)? {
+					let u: f32 = r[0]
+					let v: f32 = r[1]
+					push(g.uvs, vec2(u, v))
+				}
+			}
+			"Tangents" => {
+				for v in _rows(t, k, 4)? {
+					let w: f32 = v[3]
+					push(g.tangents, vec4(_vec3(v), w))
+				}
+			}
+			"VertexGroup" => {
+				for v in _numbers(t, k, 1)? { push(g.group, _index(v)) }
+			}
+			"SkinWeights" => {
+				for v in _numbers(t, k, 2)? { push(skin, int(min(max(v, 0.0), 255.0))) }
+			}
+			"Faces" => {
+				for f in k.inside {
+					let corners: [int] = []
+					for v in _numbers(t, f, 1)? {
+						if v<0.0||v>65535.0 { fail(_error(t, "face index out of range")) }
+						push(corners, int(v))
+					}
+					let kind = _is(f, "Triangles") ? 4 : _is(f, "TriangleStrip") ? 5 : _is(f, "TriangleFan") ? 6 : 0
+					mdx.add_faces(t.s, g, kind, corners, 0, len(corners))
+				}
+			}
+			"Groups" => {
+				for m in k.inside {
+					if !_is(m, "Matrices") { continue }
+					let v = _numbers(t, m, 1)?
+					push(g.sizes, len(v))
+					for x in v { push(g.bones, _index(x)) }
+				}
+			}
+			"MaterialID" => g.material = _whole(t, k, 1)?
+			"LevelOfDetail" => g.level = _whole(t, k, 1)?
+			_ => {}
+		}
+	}
+	g.skin = str(skin)
+	push(t.s.geosets, g)
+}
+
+fn _index(v: f32) -> int {
+	if !(v>0.0)||v>=9000000000000000000.0 { return 0 }
+	let n = long(f64(v))
+	return unchecked(int(n))
+}
+
+fn read(path, file: str) -> mdx.Source! {
+	let t = _Text { path: path, data: file, at: 0, line: 1, kind: _Kind.End, word: "", s: mdx.source() }
+	let items = _items(t, 0)?
+	if t.kind!=_Kind.End { fail(_error(t, "unexpected '}'")) }
+	for i in items { _section(t, i)? }
+	return t.s
+}
+
+test "lines, words and keys" {
+	if let _ = read("a.mdl", "Version {\n \"") { assert false } else e { assert e=="a.mdl:2: unterminated string" }
+	if let s = read("a.mdl", "Bone \"b\" { Parent 3, // x\n Translation 1 { Hermite, 10: { 1, 2, 3 }, InTan { 4, 5, 6 }, } }") {
+		let t = s.objects[0].places
+		assert s.objects[0].parent==3&&t.join==2&&t.frames[0]==10&&t.values[2]==3.0&&t.before[0]==4.0&&t.after[1]==0.0
+	} else e {
+		assert e==""
+	}
+}

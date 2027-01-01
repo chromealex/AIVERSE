@@ -1,0 +1,226 @@
+// Which pages of a virtual texture the GPU has drawn: a small picture whose texels name pages (page_feedback.fdg of the shaders writes them),
+// read some frames later. The pages go to a loader, or to whoever draws the pages itself.
+use gpu
+use gpu_draw
+use gpu_targets
+use page_loader
+use virtual_prefetch
+
+struct Setup {
+	width: int
+	height: int
+	depth: bool // with a depth test
+	seen: virtual_prefetch.Limits // of the texture and of a frame
+	pixels: long // of a picture, at most
+	unique: int // pages told apart in it
+	most: int // of them given, those of most texels
+	frames: int // that ask for the pages of one picture, if not all can be asked for at once
+}
+
+struct Feedback {
+	g: gpu.Gpu
+	targets: gpu_targets.Targets
+	setup: Setup
+	on: bool
+	ticket: long // of the picture that is read, 0 for none
+	texels: [int] // a part of it
+	fresh: bool // `regions` were not given to anybody yet
+	regions: [virtual_prefetch.Region]
+	tally: virtual_prefetch.Tally
+	numbers: [long] // of it
+	late: [virtual_prefetch.Region] // of which pages are missing still
+	left: int // frames for them
+	error: str
+}
+
+const MOST_PIXELS = 16777216
+const MOST_FRAMES = 1024
+const PART = 4096 // texels that are read together: they stay in the first cache
+
+fn feedback(g: gpu.Gpu) -> Feedback {
+	let seen = virtual_prefetch.Limits { tiles_x: 0, tiles_y: 0, levels: 0, layers: 0, regions: 0, candidates: 0, examined: 0, requests: 0, pin_coarsest: false }
+	let setup = Setup { width: 0, height: 0, depth: false, seen, pixels: 0, unique: 0, most: 0, frames: 0 }
+	let numbers: [long] = array(virtual_prefetch.DECODE_NUMBERS, 0)
+	return Feedback { g, targets: gpu_targets.targets(g), setup, on: false, ticket: 0, texels: array(PART, 0), fresh: false, regions: [],
+		tally: virtual_prefetch.new_tally(numbers), numbers, late: [], left: 0, error: "" }
+}
+
+// Keeps the memory for the next picture.
+fn _empty(a: [virtual_prefetch.Region]) {
+	while len(a)>0 { pop(a) }
+}
+
+fn _no(f: Feedback, why: str) -> bool {
+	f.error = why
+	return false
+}
+
+// If the texels can name every page, and the limits make sense.
+fn _decodes(s: Setup) -> bool {
+	let l = s.seen
+	return l.tiles_x<=2048&&l.tiles_y<=2048&&l.layers<=16&&s.pixels>=1&&s.pixels<=MOST_PIXELS&&s.unique>=1&&s.unique<=65536&&s.most>=1&&s.most<=s.unique
+}
+
+fn _start(f: Feedback, s: Setup) -> bool {
+	if s.frames<1||s.frames>MOST_FRAMES { return _no(f, "virtual feedback deferred frame budget must be 1..1024") }
+	if !virtual_prefetch.limits_fit(s.seen) { return _no(f, "GPU feedback and prefetch virtual tile geometry differ") }
+	if !_decodes(s) { return _no(f, "GPU feedback decoder rejected config or resource budget") }
+	f.setup = s
+	f.on = true
+	f.error = ""
+	return true
+}
+
+// For pictures that somebody else draws: `read`.
+fn open_reading(f: Feedback, s: Setup) -> bool {
+	close(f)
+	return _start(f, s)
+}
+
+fn open(f: Feedback, s: Setup) -> bool {
+	close(f)
+	let g = f.g
+	if s.width<1||s.height<1||long(s.width)*long(s.height)>s.pixels||!gpu.can_with(g, gpu.FORMAT, gpu_draw.RGBA8, 0)||
+		s.depth&&!gpu.can_with(g, gpu.FORMAT, gpu_draw.DEPTH, 0)||!gpu.can_with(g, gpu.DIMENSION, gpu_draw.D2, 0)||!gpu.can(g, gpu.TARGET_PASSES) {
+		return _no(f, "feedback pass needs a supported bounded RGBA8 2D render target")
+	}
+	if !gpu_targets.open(f.targets, gpu_targets.setup(s.width, s.height, [gpu_draw.RGBA8], s.depth)) { return _no(f, f.targets.error) }
+	if _start(f, s) { return true }
+	gpu_targets.close(f.targets)
+	return false
+}
+
+// What was seen before is forgotten if the size is another one.
+fn resize(f: Feedback, width, height: int) -> bool {
+	if !can_draw(f)||f.targets.active { return _no(f, "feedback pass must be idle and initialized to resize") }
+	let s = f.setup
+	if width==s.width&&height==s.height { return true }
+	return open(f, Setup { width, height, depth: s.depth, seen: s.seen, pixels: s.pixels, unique: s.unique, most: s.most, frames: s.frames })
+}
+
+fn close(f: Feedback) {
+	if f.ticket!=0 { gpu.drop(f.g, f.ticket) }
+	gpu_targets.close(f.targets)
+	f.on = false
+	f.ticket = 0
+	f.fresh = false
+	_empty(f.regions)
+	_empty(f.late)
+	f.left = 0
+}
+
+fn can_draw(f: Feedback) -> bool { return f.on&&gpu_targets.is_open(f.targets) }
+
+// Opens the pass, cleared to no page. Its shader writes one color of RGBA8 without blending: `pipeline`. In a frame, outside of a pass.
+fn begin(f: Feedback) -> bool {
+	arrive(f)
+	if !can_draw(f)||f.targets.active||f.ticket!=0||f.fresh { return _no(f, "feedback target unavailable or previous sample not consumed") }
+	let clear = gpu_draw.pass_desc(0, 0)
+	clear.r = 0.0
+	clear.g = 0.0
+	clear.b = 0.0
+	clear.a = 0.0
+	clear.clear_depth = f.setup.depth
+	if !gpu_targets.begin(f.targets, 0, 0, clear) {
+		let why = gpu.last_error(f.g)
+		return _no(f, why=="" ? "feedback render pass rejected by device" : why)
+	}
+	gpu_draw.viewport(f.g, 0, 0, f.setup.width, f.setup.height)
+	gpu_draw.scissor(f.g, 0, 0, f.setup.width, f.setup.height)
+	f.error = ""
+	return true
+}
+
+// Ends the pass and has its picture read, or forgets it if not all was drawn.
+fn end(f: Feedback, whole: bool) -> bool {
+	if !f.targets.active { return _no(f, "no active feedback render pass") }
+	gpu_targets.end(f.targets)
+	if !whole { return _no(f, "feedback draw callback refused or failed") }
+	return read(f, gpu_targets.sampled(f.targets, 0), 0, 0)
+}
+
+// One picture at a time.
+fn read(f: Feedback, texture, level, layer: int) -> bool {
+	arrive(f)
+	if !f.on||texture==0||f.ticket!=0||f.fresh { return _no(f, "GPU feedback unavailable, pending or awaiting consumption") }
+	_empty(f.regions)
+	f.ticket = gpu.read_texture(f.g, texture, level, layer)
+	if f.ticket==0 {
+		let why = gpu.last_error(f.g)
+		return _no(f, why=="" ? "native backend refused async feedback readback" : why)
+	}
+	f.error = ""
+	return true
+}
+
+// Looks whether the picture is here. Everything else asks this first.
+fn arrive(f: Feedback) {
+	if f.ticket==0||gpu.ready(f.g, f.ticket)<0 { return }
+	let r = gpu.reading(f.g, f.ticket)
+	let n = int(r.bytes/4)
+	let t = f.tally
+	virtual_prefetch.clear_tally(t)
+	f.fresh = r.format==gpu_draw.RGBA8&&r.width>0&&r.height>0&&long(r.width)*long(r.height)<=f.setup.pixels&&r.bytes==4*long(r.width)*long(r.height)
+	if f.fresh {
+		for part in 0..(n+PART-1)/PART {
+			let size = min(PART, n-part*PART)
+			gpu.take_part(f.g, f.ticket, part*PART, f.texels, size)
+			virtual_prefetch.tally(t, f.texels, size, f.setup.seen, f.setup.unique)
+		}
+		virtual_prefetch.regions_into(t, f.setup.seen, f.setup.most, f.regions)
+	} else {
+		f.error = "feedback readback must be exact, bounded RGBA8 UNORM pixels"
+	}
+	gpu.drop(f.g, f.ticket)
+	f.ticket = 0
+}
+
+fn pending(f: Feedback) -> bool {
+	arrive(f)
+	return f.ticket!=0
+}
+
+// Whether there is a new picture, once for each: its pages are `regions` then. For pages that are drawn and not loaded.
+fn take(f: Feedback) -> bool {
+	arrive(f)
+	if !f.fresh { return false }
+	f.fresh = false
+	_empty(f.late)
+	f.left = 0
+	return true
+}
+
+// Once per frame: whether there are pages to ask for, those of `late`, which are of a new picture or what is left of the last one. Then
+// `asked` says whether all of them were asked for.
+fn wants(f: Feedback) -> bool {
+	arrive(f)
+	if f.fresh {
+		let done = f.late
+		f.late = f.regions
+		f.regions = done // its memory, for the next picture
+		f.fresh = false
+		f.left = f.setup.frames
+	}
+	if len(f.late)==0||f.left==0 { return false }
+	f.left -= 1
+	return true
+}
+
+fn asked(f: Feedback, all: bool) {
+	if all||f.left==0 { _empty(f.late) }
+}
+
+// `numbers`: of virtual_prefetch.plan, `tickets`: of the loader.
+fn load(f: Feedback, l: page_loader.Loader, numbers, tickets: [long]) {
+	if !wants(f) { return }
+	let refused = page_loader.see(l, f.late, f.setup.seen, numbers, tickets)
+	asked(f, refused==0&&numbers[virtual_prefetch.DEFERRED]==0&&numbers[virtual_prefetch.FULL]==0)
+}
+
+// For the shader that draws the names of pages.
+fn pipeline(shader: int, attributes: [gpu_draw.Attribute], stride: int, depth: bool) -> gpu_draw.PipelineDesc {
+	let d = gpu_draw.pipeline_desc(shader, attributes, stride, "VirtualTextureFeedback")
+	d.depth_test = depth
+	d.depth_write = depth
+	return d
+}

@@ -1,0 +1,131 @@
+// The NEREID sea in even light, without a scene: a sheet of the ground, colour and height, and its depth instead of the picture of a scene. For
+// tests, and the shortest pattern for a host with a renderer of its own: see the top of sea_scene.fdg.
+// shaders.py: program surface = surface_vertex surface_fragment
+// shaders.py: program murky = surface_vertex surface_fragment: murk
+// shaders.py: program dim = over_vertex dim_fragment
+// shaders.py: program haze = over_vertex haze_fragment
+// shaders.py: program sky = target_vertex sky_fragment
+// shaders.py: program height = target_vertex height_fragment
+
+use sea_lens
+use sea_light
+use sea_surface
+use sea_waves
+
+struct Air {
+	sun: vec4 // light of the star; w, what is drawn: 0 the light, 1 its square root, 2 red for water, 3 red for a depth of its own, 4 white 12 cm over the still sea
+	sky: vec4 // light of the whole sky on level ground
+	dome: vec4 // what the water mirrors
+}
+
+fn kept(lens: sea_lens.Lens, air: Air, light: vec3, position: vec4) -> vec3 {
+	if air.sun.w<0.5 { return light }
+	if air.sun.w<1.5 { return sqrt(light) }
+	if air.sun.w<2.5 { return vec3(1.0, 0.0, 0.0) }
+	if air.sun.w<3.5 { return vec3(select(0.0, 1.0, abs(position.z-0.5)>0.0001&&position.z>0.0&&position.z<1.0), 0.0, 0.0) }
+	let d = sea_lens.ray(lens, sea_lens.rows(lens, position.xy/lens.size.xy))
+	return vec3(select(0.0, 1.0, lens.up.w+dot(d, lens.up.xyz)*sea_lens.far(lens, 1.0-position.z, sea_lens.along(lens, d))>0.12))
+}
+
+@vertex
+fn surface_vertex(
+	@builtin(vertex_index) index: int,
+	@builtin(instance_index) instance: int,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(3) @uniform(6) levels: [vec4],
+	@slot(0) moves: texture2d_array,
+	@slot(0) moves_sampler: sampler,
+	@slot(2) bed: texture2d,
+) -> sea_surface.Corner {
+	return sea_surface.corner(lens, waves, levels, moves, moves_sampler, bed, index, instance)
+}
+
+@fragment
+fn surface_fragment(
+	corner: sea_surface.Corner,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(2) air: Air,
+	@slot(3) @uniform(6) levels: [vec4],
+	@slot(0) moves: texture2d_array,
+	@slot(0) moves_sampler: sampler,
+	@slot(1) slopes: texture2d_array,
+	@slot(1) slopes_sampler: sampler,
+	@slot(2) bed: texture2d,
+	@slot(3) sky: texture2d,
+	@slot(3) sky_sampler: sampler,
+	@slot(4) bubbles: texture2d,
+	@slot(4) bubbles_sampler: sampler,
+	@slot(5) depth: texture2d,
+	@slot(6) sheet: texture2d,
+	@slot(6) sheet_sampler: sampler,
+	@slot(7) marks: texture2d,
+	@slot(7) marks_sampler: sampler,
+) -> vec4 {
+	let place = sea_surface.under(lens, corner, depth)
+	let light = sea_surface.Light { sun: air.sun.xyz, sky: air.sky.xyz, lamp: vec3(0.0) }
+	let seen = sea_surface.surface(lens, waves, levels, moves, moves_sampler, slopes, slopes_sampler, bed, sky, sky_sampler, bubbles, bubbles_sampler, depth, sheet, sheet_sampler, marks, marks_sampler, corner, place, light, false)
+	let shown = sea_surface.finished(seen, kept(lens, air, seen.light.xyz, corner.position), kept(lens, air, seen.beach.xyz, corner.position))
+	if seen.light.w<=0.0&&shown.w<=0.002 { discard() }
+	return shown
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+}
+
+@vertex
+fn over_vertex(@builtin(vertex_index) i: int) -> Corner {
+	let uv = vec2(float((i<<1)&2), float(i&2))
+	return Corner { position: vec4(uv*2.0-1.0, 0.0, 1.0), uv: uv }
+}
+
+// The eye under water: what it sees loses its light on the way down to it and on the way to the eye, then the water's own glow comes over it.
+@fragment
+fn dim_fragment(
+	corner: Corner,
+	@slot(0) lens: sea_lens.Lens,
+	@slot(1) @uniform(29) waves: [vec4],
+	@slot(2) air: Air,
+	@slot(1) slopes: texture2d_array,
+	@slot(1) slopes_sampler: sampler,
+	@slot(5) depth: texture2d,
+) -> vec4 {
+	let left = sea_light.left(lens, waves, slopes, slopes_sampler, depth, corner.uv)
+	return vec4(select(left, sqrt(left), air.sun.w>0.5&&air.sun.w<1.5), 1.0) // of a picture in roots the root
+}
+
+@fragment
+fn haze_fragment(corner: Corner, @slot(0) lens: sea_lens.Lens, @slot(2) air: Air, @slot(5) depth: texture2d) -> vec4 {
+	let d = sea_lens.ray(lens, corner.uv)
+	let t = min(sea_lens.ground_far(lens, depth, sea_lens.rows(lens, corner.uv), d), 10000.0)
+	return vec4(kept(lens, air, sea_light.glow(lens, d, t, lens.down.w, lens.up.xyz, sea_light.daylight(air.sun.xyz, air.sky.xyz, lens.sun.w)), corner.position), 1.0)
+}
+
+struct Target {
+	@builtin(position) position: vec4
+}
+
+@vertex
+fn target_vertex(@builtin(vertex_index) i: int) -> Target {
+	return Target { position: vec4(float((i<<1)&2)*2.0-1.0, float(i&2)*2.0-1.0, 0.0, 1.0) }
+}
+
+// The sky around the eye for the mirror of the water.
+@fragment
+fn sky_fragment(@slot(2) air: Air) -> vec4 { return vec4(air.dome.xyz, 1.0) }
+
+// Height of the waves over a deep sea under the eye, 16 m in two bytes: to compare with SeaWaves::height().
+@fragment
+fn height_fragment(@slot(1) @uniform(29) waves: [vec4], @slot(0) moves: texture2d_array, @slot(0) moves_sampler: sampler) -> vec4 {
+	var q = vec2(0.0)
+	var m = vec3(0.0)
+	for pass in 0..5 { // the point of the still sea that has come to stand here
+		m = sea_waves.moved(waves, moves, moves_sampler, q, 900.0, 900.0, 0.02, vec2(1.0), 0.0)
+		q = -m.xy
+	}
+	let z = clamp((m.z+8.0)/16.0, 0.0, 1.0)*255.0
+	return vec4(floor(z)/255.0, fract(z), 0.0, 1.0)
+}

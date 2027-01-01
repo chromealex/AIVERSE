@@ -1,0 +1,70 @@
+// A number as text with a few places, as "%.4f" of C rounds it.
+
+let _TENS = [1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000]
+
+value struct _Split {
+	whole: u64
+	part: int // after the point, as an integer of so many places
+	below: bool // less than 0, also when nothing is left of it
+}
+
+fn _split(v: f64, places: int) -> _Split {
+	if v!=v { return _Split { whole: u64(0), part: 0, below: false } }
+	let x = min(abs(v), 1.8e19)
+	var whole = u64(floor(x))
+	let rest = x-floor(x)
+	let tens = _TENS[places]
+	let scaled = rest*f64(tens)
+	var part = int(floor(scaled))
+	let over = scaled-f64(part)
+	if abs(over-0.5)<1e-6 {
+		// so near to a tie that the product must be exact
+		let high = floor(rest*281474976710656.0)
+		let low = (rest*281474976710656.0-high)*281474976710656.0
+		let n = ((u128(u64(high))<<48)+u128(u64(low)))*u128(tens)
+		part = int(u64(n>>96))
+		let left = n-(u128(part)<<96)
+		let half = u128(1)<<95
+		if left>half||left==half&&(places>0 ? part%2 : int(whole%2))==1 { part += 1 }
+	} else if over>0.5 { part += 1 }
+	if part==tens {
+		part = 0
+		whole += u64(1)
+	}
+	return _Split { whole, part, below: v<0.0 }
+}
+
+fn _tail(part, digits: int) -> str {
+	let end = str(part)
+	return "."+"000000000"[0..digits-len(end)]+end
+}
+
+// Without zeros at the end. `places` is up to 9, and what is no number is 0.
+fn text(v: f64, places: int) -> str {
+	let s = _split(v, places)
+	let sign = s.below&&(s.whole>0||s.part>0) ? "-" : ""
+	if s.part==0 { return sign+str(s.whole) }
+	var part = s.part
+	var digits = places
+	while part%10==0 {
+		part /= 10
+		digits -= 1
+	}
+	return sign+str(s.whole)+_tail(part, digits)
+}
+
+// With all its places.
+fn fixed(v: f64, places: int) -> str {
+	let s = _split(v, places)
+	return (s.below ? "-" : "")+str(s.whole)+(places>0 ? _tail(s.part, places) : "")
+}
+
+// In a column: at its right or its left edge
+fn right(s: str, wide: int) -> str { return _gap(wide-len(s))+s }
+fn left(s: str, wide: int) -> str { return s+_gap(wide-len(s)) }
+
+fn _gap(n: int) -> str {
+	var out = ""
+	for _i in 0..n { out += " " }
+	return out
+}

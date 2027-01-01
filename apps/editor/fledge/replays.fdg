@@ -1,0 +1,228 @@
+// Recorded replays of effects: which files their graph needs, whether those are still the same, and new names for files that moved.
+// Replays.h says more. A replay is sure of its files or refuses them, so this takes fewer forms of links than asset_links.fdg.
+
+use asset_links as links
+use game_data as data
+
+const MOST_FILES = 64
+const DEEPEST = 64
+const MOST_PATH = 520
+const MOST_LINK = 512
+const MIX_START: u64 = 0xcbf29ce484222325
+const MOST_GLB_TEXT = 1048576
+
+struct _Found { all: [str] }
+
+fn _add(f: _Found, path: str) -> ! {
+	for x in f.all {
+		if x==path { return }
+	}
+	push(f.all, path)
+	if len(f.all)>MOST_FILES { fail("Too many replay dependencies") }
+}
+
+fn _sorted(f: _Found) -> [str] {
+	sort(f.all)
+	return f.all
+}
+
+// Adds to `out` the row of every text in the value at `at`, names of members not. The result is the row after the value.
+fn _texts(d: links.Doc, at, depth: int, out: [int]) -> int! {
+	if depth>DEEPEST { fail("Replay graph nesting limit exceeded") }
+	let x = d.rows[at]
+	if x.kind==data.TEXT { push(out, at) }
+	var i = at+1
+	if x.kind<data.LIST { return i }
+	for _ in 0..x.count { i = _texts(d, x.kind==data.OBJECT ? i+1 : i, depth+1, out)? }
+	return i
+}
+
+fn _add_content(f: _Found, d: links.Doc) -> ! {
+	let rows: [int] = []
+	_texts(d, 0, 0, rows)?
+	for at in rows {
+		if links.in_content(d, at) { _add(f, links.text_at(d, at))? }
+	}
+}
+
+// The files that a link beside the file `owner` means. What is inside of a file ("data:") is no other file.
+fn _add_link(f: _Found, owner, link: str) -> ! {
+	if starts_with(link, "data:") { return }
+	var plain = link!=""&&len(link)<=MOST_LINK&&link[0]!='/'
+	for c in link { plain = plain&&c>=32&&c!='\\'&&c!=':'&&c!='%'&&c!='?'&&c!='#' }
+	if !plain { fail("Unsupported replay resource URI in "+owner) }
+	let path = links.placed(links.folder_of(owner), link)
+	if path=="" { fail("Replay resource URI escapes content") }
+	_add(f, path)?
+}
+
+fn _add_gltf(f: _Found, d: links.Doc, owner: str) -> ! {
+	for group in ["buffers", "images"] {
+		let at = links.member(d, 0, group)
+		if at<0||d.rows[at].kind==data.NOTHING { continue }
+		if d.rows[at].kind!=data.LIST { fail("Invalid glTF dependency table") }
+		var item = at+1
+		for _ in 0..d.rows[at].count {
+			if d.rows[item].kind!=data.OBJECT { fail("Invalid glTF dependency entry") }
+			let uri = links.member(d, item, "uri")
+			if uri>=0 {
+				if d.rows[uri].kind!=data.TEXT { fail("Invalid glTF URI") }
+				_add_link(f, owner, links.text_at(d, uri))?
+			}
+			item = links.after(d, item)
+		}
+	}
+}
+
+fn _blank(c: int) -> bool = c==' '||c>=9&&c<=13
+
+fn _words(s: [u8], from, end: int) -> [str] {
+	let out: [str] = []
+	var i = from
+	while i<end {
+		if _blank(int(s[i])) {
+			i++
+			continue
+		}
+		let start = i
+		while i<end&&!_blank(int(s[i])) { i++ }
+		push(out, str(s[start..i]))
+	}
+	return out
+}
+
+fn _is_picture(key: str) -> bool {
+	return starts_with(key, "map_")||key=="bump"||key=="disp"||key=="decal"||key=="refl"||key=="norm"
+}
+
+fn _unclear(name: str) -> bool = name[0]=='-'||contains(name, "\"")||contains(name, "'")
+
+fn _add_wavefront(f: _Found, s: [u8], owner: str, obj: bool) -> ! {
+	var start = 0
+	while start<len(s) {
+		let from = start
+		var end = from // of what counts of the line
+		var last = -1  // its last letter
+		var i = from
+		while i<len(s)&&s[i]!='\n'&&s[i]!='#' {
+			if s[i]!=' '&&s[i]!='\t'&&!(s[i]=='\r'&&(i+1==len(s)||s[i+1]=='\n')) { last = i }
+			i++
+		}
+		end = i
+		while i<len(s)&&s[i]!='\n' { i++ }
+		start = i+1
+		if last<0 { continue }
+		if s[last]=='\\' { fail("Unsupported Wavefront line continuation") }
+		var first = from
+		while first<end&&_blank(int(s[first])) { first++ }
+		if first==end { continue }
+		// Most lines are numbers: only what can be a link is cut into words.
+		let c = int(s[first])
+		if obj ? c!='m' : c!='m'&&c!='b'&&c!='d'&&c!='r'&&c!='n' { continue }
+		let words = _words(s, first, end)
+		if obj&&words[0]=="mtllib" {
+			for name in words[1..] {
+				if _unclear(name) { fail("Unsupported OBJ material reference") }
+				_add_link(f, owner, name)?
+			}
+			if len(words)==1 { fail("Empty OBJ material reference") }
+		} else if !obj&&_is_picture(words[0]) {
+			// One name without options: what is not clear must not look as if it had been checked.
+			if len(words)!=2||_unclear(words[1]) { fail("Unsupported MTL texture reference or options") }
+			_add_link(f, owner, words[1])?
+		}
+	}
+}
+
+const JSON = 0
+const GLTF = 1
+const OBJ = 2
+const MTL = 3
+
+// The files that the file `owner` with this text names, sorted.
+fn files_of(kind: int, owner: str, s: [u8]) -> [str]! {
+	let f = _Found { all: [] }
+	if kind==OBJ||kind==MTL {
+		_add_wavefront(f, s, owner, kind==OBJ)?
+		return _sorted(f)
+	}
+	let d = links.read("", s)?
+	_add_content(f, d)?
+	if kind==GLTF { _add_gltf(f, d, owner)? }
+	return _sorted(f)
+}
+
+fn _renamed(at: data.Node, names: {str: str}) {
+	for i in 0..len(at.items) {
+		let x = at.items[i]
+		if x.kind==data.TEXT { at.items[i] = data.text_of(has(names, x.text) ? names[x.text] : x.text) } else { _renamed(x, names) }
+	}
+}
+
+// The document with the texts `to` in place of `from`.
+fn with_names(document: str, from, to: [str]) -> str! {
+	let names: {str: str} = {}
+	for i in 0..len(from) { names[from[i]] = to[i] }
+	let all = data.new_list()
+	push(all.items, data.parse(document)?)
+	_renamed(all, names)
+	return data.write(all.items[0])
+}
+
+// FNV-1a, which shows changes and is no protection. h: what the bytes before gave.
+fn mixed(h: u64, s: [u8]) -> u64 {
+	var out = h
+	for c in s { out = (out^u64(c))*1099511628211 }
+	return out
+}
+
+fn _number(s: [u8], at: int) -> long = long(s[at])|long(s[at+1])<<8|long(s[at+2])<<16|long(s[at+3])<<24
+
+// The size of the JSON after the first 20 bytes of a GLB file of `size` bytes. room: how much may still be read.
+fn glb_text(head: [u8], size, room: long) -> int! {
+	let length = _number(head, 12)
+	let known = _number(head, 0)==0x46546c67&&_number(head, 4)==2&&_number(head, 8)==size&&_number(head, 16)==0x4e4f534a
+	if !known||length==0||length%4!=0||length+20>size||length>MOST_GLB_TEXT||length+20>room {
+		fail("Invalid or oversized GLB JSON chunk")
+	}
+	return int(length)
+}
+
+// May a replay read this file of the project? Only one below "content/" with a plain path.
+fn check_path(path: str) -> ! {
+	var plain = starts_with(path, "content/")&&len(path)<=MOST_PATH
+	for c in path { plain = plain&&c>=32&&c!='\\'&&c!=':' }
+	if !plain { fail("Unsafe replay resource path") }
+	for part in split(path, "/") {
+		if part=="."||part==".." { fail("Unsafe replay resource component") }
+	}
+	if ends_with(path, "/") { fail("Unsafe replay resource component") }
+}
+
+fn is_guid(s: str) -> bool {
+	if len(s)!=32 { return false }
+	for c in s {
+		if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false }
+	}
+	return true
+}
+
+fn _of(kind: int, owner, s: str) -> str {
+	return match files_of(kind, owner, map(range(0, len(s)), i => int(s[i]))) {
+		ok(list) => join(list, " ")
+		err(e) => "! "+e
+	}
+}
+
+test "files that a replay needs" {
+	assert _of(JSON, "", "{\"a\": [\"content/b.png\", \"x\"], \"content/no\": \"content/a.png\"}")=="content/a.png content/b.png"
+	assert _of(GLTF, "content/m/a.gltf", "{\"buffers\": [{\"uri\": \"../b.bin\"}, {\"uri\": \"data:x\"}, {}]}")=="content/b.bin"
+	assert _of(GLTF, "content/a.gltf", "{\"images\": [{\"uri\": \"../b.bin\"}]}")=="! Replay resource URI escapes content"
+	assert _of(OBJ, "content/a.obj", "v 1 2\nmtllib a.mtl b.mtl # c\r\n")=="content/a.mtl content/b.mtl"
+	assert _of(MTL, "content/a.mtl", "map_Kd -s 1 a.png")=="! Unsupported MTL texture reference or options"
+}
+
+test "new names" {
+	assert (with_names("{\"a\":[\"b\",1.50]}", ["b"], ["c"])??"")=="{\"a\":[\"c\",1.50]}"
+	assert is_guid("0123456789abcdef0123456789abcdef")&&!is_guid("0123456789ABCDEF0123456789abcdef")
+}

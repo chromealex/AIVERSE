@@ -1,0 +1,859 @@
+// Light baked into pictures of surfaces and into probes in the air: regions and pages, the surface behind each texel, paths of
+// light, smoothing. engine/bake/BakeScene.h explains the units. The twin on the GPU is engine/compute/shaders/light_baker.fdg.
+//
+// Random numbers depend only on the texel or probe, so any number of threads gives the same light.
+use math
+use ray_tree as rays
+use vectors
+
+const _TURN: f32 = 6.2831855
+const _TINY: f32 = 1e-20
+
+// Bits of BakeMatter.flags
+const VERTEX_COLORS = 1
+const TWO_SIDES = 2
+const PICTURE = 4
+const HOLES = 8 // the picture says where the surface is
+
+// Bits of BakeWork.flags
+const SUN = 1
+const WAYS = 2    // keep the way from which the light comes
+const SUN_IN_PICTURE = 4
+
+// A triangle in the world. `v0`, `e1`, `e2` are those of rays.RayTri.
+value struct BakeTri {
+	v0, e1, e2: vectors.Vec
+	n0, n1, n2: vectors.Vec
+	face: vectors.Vec
+	t0, t1, t2: vectors.Uv
+	c0, c1, c2: u32
+	matter: int
+	instance: int
+}
+
+value struct BakeMatter {
+	albedo: vectors.Vec
+	emissive: vectors.Vec
+	cutoff: f32
+	texels: int // place of the first one
+	width: int
+	height: int
+	flags: int
+}
+
+value struct BakeLamp {
+	pos, color, dir: vectors.Vec
+	radius: f32
+	outer: f32 // cosines of a spot; below -1.5 it shines all around
+	inner: f32
+	baked_only: int
+}
+
+value struct BakeWork {
+	sun, sun_color, sky, ground: vectors.Vec
+	sun_cos: f32
+	sky_strength: f32
+	small: f32 // rays start so far off a surface
+	texel: f32 // size in the world
+	strength: f32
+	ao_distance: f32
+	ao_strength: f32
+	samples: int
+	bounces: int
+	sun_rays: int
+	flags: int
+	seed: u32
+}
+
+// A receiver in its page, without padding. `item` is the caller's number.
+value struct BakeRegion {
+	item: int
+	w: int
+	h: int
+	page: int
+	x: int
+	y: int
+}
+
+value struct BakeTexel {
+	pos, normal, face: vectors.Vec
+	region: int // -1: nothing there
+}
+
+value struct BakeLit {
+	indirect, direct, way: vectors.Vec
+	sun: f32 // the part of it that is seen
+	valid: int
+}
+
+// What rays run through. Not for two threads: it has the state of the random numbers and the stack of a search.
+struct Scene {
+	work: BakeWork
+	nodes: [rays.RayNode]
+	corners: [rays.RayTri]
+	tris: [BakeTri]
+	matters: [BakeMatter]
+	texels: [u32]
+	lamps: [BakeLamp]
+	random: u64
+	stack: [int]
+}
+
+fn scene(work: BakeWork, nodes: [rays.RayNode], corners: [rays.RayTri], tris: [BakeTri], matters: [BakeMatter], texels: [u32], lamps: [BakeLamp]) -> Scene {
+	return Scene {
+		work: work, nodes: nodes, corners: corners, tris: tris, matters: matters, texels: texels, lamps: lamps, random: 0,
+		stack: array(rays.DEEP, 0)
+	}
+}
+
+fn _plain(nodes: [rays.RayNode], corners: [rays.RayTri], tris: [BakeTri], matters: [BakeMatter], texels: [u32]) -> Scene {
+	let o = vectors.up(0.0)
+	let none = BakeWork {
+		sun: o, sun_color: o, sky: o, ground: o, sun_cos: 1.0, sky_strength: 0.0, small: 0.0, texel: 1.0, strength: 1.0,
+		ao_distance: 0.0, ao_strength: 0.0, samples: 1, bounces: 0, sun_rays: 1, flags: 0, seed: 0
+	}
+	return scene(none, nodes, corners, tris, matters, texels, [])
+}
+
+fn albedo(tris: [BakeTri], matters: [BakeMatter], texels: [u32], id: int, u, v: f32) -> vectors.Vec {
+	return _albedo(_plain([], [], tris, matters, texels), matters[tris[id].matter], tris[id], u, v)
+}
+
+fn hidden(nodes: [rays.RayNode], corners: [rays.RayTri], tris: [BakeTri], matters: [BakeMatter], texels: [u32], from, way: vectors.Vec, most: f32) -> bool {
+	return _hidden(_plain(nodes, corners, tris, matters, texels), from, way, most)
+}
+
+// Random numbers: PCG32
+
+const _MULTIPLIER: u64 = 6364136223846793005
+const _STEP: u64 = 1442695040888963407
+
+fn _key(a, b: u64) -> u64 {
+	var h = a^b+0x9e3779b97f4a7c15+(a<<6)+(a>>2)
+	h = (h^h>>33)*0xff51afd7ed558ccd
+	h = (h^h>>33)*0xc4ceb9fe1a85ec53
+	return h^h>>33
+}
+
+fn _start(s: Scene, key: u64) {
+	s.random = key*_MULTIPLIER+_STEP
+	_part(s)
+	_part(s)
+}
+
+// 0 to 1
+fn _part(s: Scene) -> f32 {
+	let old = s.random
+	s.random = old*_MULTIPLIER+_STEP
+	let x = (old>>18^old)>>27&0xffffffff
+	let turn = int(old>>59)
+	return f32(int((x>>turn|x<<(32-turn&31)&0xffffffff)>>8))*f32(5.9604645e-8)
+}
+
+fn _mul(a, b: vectors.Vec) -> vectors.Vec = vectors.vec(a.x*b.x, a.y*b.y, a.z*b.z)
+
+fn _minus(a: vectors.Vec) -> vectors.Vec = vectors.vec(-a.x, -a.y, -a.z)
+
+fn _luma(c: vectors.Vec) -> f32 = f32(0.2126)*c.x+f32(0.7152)*c.y+f32(0.0722)*c.z
+
+fn _less_than_one(x: f32) -> f32 = min(max(x, f32(0.0)), f32(1.0))
+
+// A direction r and z off the axis n, turned by a part of a whole turn.
+fn _around(n: vectors.Vec, r, z, part: f32) -> vectors.Vec {
+	let s: f32 = n.z>=0.0 ? 1.0 : -1.0
+	let a = f32(-1.0)/(s+n.z)
+	let b = n.x*n.y*a
+	let angle = _TURN*part
+	let side = vectors.vec(f32(1.0)+s*n.x*n.x*a, s*b, -s*n.x)
+	return vectors.unit(side*(r*math.cos(angle))+vectors.vec(b, s+n.y*n.y*a, -n.y)*(r*math.sin(angle))+n*z)
+}
+
+fn _half_sphere(n: vectors.Vec, u1, u2: f32) -> vectors.Vec = _around(n, math.sqrt(u1), math.sqrt(max(f32(0.0), f32(1.0)-u1)), u2)
+
+// To a point of the sun.
+fn _to_sun(s: Scene) -> vectors.Vec {
+	let u1 = _part(s)
+	let c = f32(1.0)-u1*(f32(1.0)-s.work.sun_cos)
+	return _around(s.work.sun, math.sqrt(max(f32(0.0), f32(1.0)-c*c)), c, _part(s))
+}
+
+// Surfaces
+
+fn _texel(s: Scene, m: BakeMatter, t: BakeTri, u, v: f32) -> long {
+	let w = f32(1.0)-u-v
+	let x = t.t0.u*w+t.t1.u*u+t.t2.u*v
+	let y = t.t0.v*w+t.t1.v*u+t.t2.v*v
+	let i = min(m.width-1, int((x-floor(x))*f32(m.width)))
+	let j = min(m.height-1, int((y-floor(y))*f32(m.height)))
+	return s.texels[m.texels+j*m.width+i]
+}
+
+impl rays.Cover for Scene {
+	fn there(s: Scene, id: int, u, v: f32) -> bool {
+		let m = s.matters[s.tris[id].matter]
+		return m.flags&HOLES==0||f32(int(_texel(s, m, s.tris[id], u, v)>>24))/f32(255.0)>=m.cutoff
+	}
+}
+
+fn _color(c: long) -> vectors.Vec {
+	return vectors.vec(f32(int(c&255)), f32(int(c>>8&255)), f32(int(c>>16&255)))*f32(0.003921569)
+}
+
+fn _linear(c: long) -> f32 {
+	let s = f32(int(c&255))/f32(255.0)
+	return s*(s*(s*f32(0.30530602)+f32(0.6821711))+f32(0.012522878))
+}
+
+fn _albedo(s: Scene, m: BakeMatter, t: BakeTri, u, v: f32) -> vectors.Vec {
+	var a = m.albedo
+	if m.flags&VERTEX_COLORS!=0&&t.c0&t.c1&t.c2&0xffffff!=0xffffff {
+		a = _mul(a, _color(t.c0)*(f32(1.0)-u-v)+_color(t.c1)*u+_color(t.c2)*v)
+	}
+	if m.flags&PICTURE!=0 {
+		let c = _texel(s, m, t, u, v)
+		a = _mul(a, vectors.vec(_linear(c), _linear(c>>8), _linear(c>>16)))
+	}
+	let most: f32 = 0.98
+	return vectors.vec(min(a.x, most), min(a.y, most), min(a.z, most))
+}
+
+fn _trace(s: Scene, from, way: vectors.Vec) -> rays.RayHit {
+	return rays.trace(s.nodes, s.corners, s, from, way, 0.0, rays.FAR, false, s.stack)
+}
+
+fn _hidden(s: Scene, from, way: vectors.Vec, most: f32) -> bool {
+	return rays.trace(s.nodes, s.corners, s, from, way, 0.0, most, true, s.stack).id>=0
+}
+
+fn _sky(w: BakeWork, way: vectors.Vec) -> vectors.Vec {
+	let c = w.ground+(w.sky-w.ground)*(f32(0.5)+f32(0.75)*way.y)
+	return rays.high(c, vectors.up(0.0))*w.sky_strength
+}
+
+value struct _Shine {
+	way: vectors.Vec
+	far: f32
+	part: f32 // 0: it does not reach
+}
+
+// How a lamp shines on a point, if nothing is between.
+fn _shine(l: BakeLamp, at: vectors.Vec) -> _Shine {
+	let to = l.pos-at
+	let d2 = vectors.dot(to, to)
+	if d2>=l.radius*l.radius||d2<f32(1e-8) { return _Shine { way: to, far: 0.0, part: 0.0 } }
+	var a = f32(1.0)-d2/(l.radius*l.radius)
+	a = a*a
+	let far = math.sqrt(d2)
+	let way = to*(f32(1.0)/far)
+	if l.outer>-1.5 {
+		let c = vectors.dot(_minus(way), vectors.unit(l.dir))
+		let x = _less_than_one((c-l.outer)/max(l.inner-l.outer, f32(1e-4)))
+		let soft = x*x*(f32(3.0)-f32(2.0)*x)
+		a = a*(soft*soft)
+	}
+	return _Shine { way: way, far: far, part: a }
+}
+
+value struct _Light {
+	sum: vectors.Vec
+	way: vectors.Vec
+}
+
+// The light of the lamps on a surface; of those that are only in the picture, if `baked` is set.
+fn _lamps_at(s: Scene, at, n: vectors.Vec, baked: bool) -> _Light {
+	var out = _Light { sum: vectors.up(0.0), way: vectors.up(0.0) }
+	for i in 0..len(s.lamps) {
+		if baked&&s.lamps[i].baked_only==0 { continue }
+		let l = _shine(s.lamps[i], at)
+		if l.part<=0.0 { continue }
+		let facing = vectors.dot(n, l.way)
+		if facing<=0.0||_hidden(s, at+n*s.work.small, l.way, l.far-s.work.small*2.0) { continue }
+		let light = s.lamps[i].color*(l.part*facing)
+		out.sum = out.sum+light
+		out.way = out.way+l.way*_luma(light)
+	}
+	return out
+}
+
+value struct _Path {
+	light: vectors.Vec
+	t: f32 // of the first hit
+	back: bool // the first hit is the back of a surface
+}
+
+// The light that comes from where `way` points.
+fn _path(s: Scene, start, first: vectors.Vec, bounces: int) -> _Path {
+	var out = _Path { light: vectors.up(0.0), t: rays.FAR, back: false }
+	var from = start
+	var way = first
+	var through = vectors.vec(1.0, 1.0, 1.0)
+	let small = s.work.small
+	var b = 0
+	while true {
+		let hit = _trace(s, from, way)
+		if hit.id<0 {
+			out.light = out.light+_mul(through, _sky(s.work, way))
+			return out
+		}
+		let t = s.tris[hit.id]
+		let m = s.matters[t.matter]
+		let at = from+way*hit.t
+		var n = vectors.unit(t.n0*(f32(1.0)-hit.u-hit.v)+t.n1*hit.u+t.n2*hit.v)
+		let behind = vectors.dot(t.face, way)>0.0
+		let two_sides = m.flags&TWO_SIDES!=0
+		if behind&&two_sides {
+			n = _minus(n)
+		} else if vectors.dot(n, t.face)<0.0 { // broken normals
+			n = t.face
+		}
+		if b==0 {
+			out.t = hit.t
+			out.back = behind&&!two_sides
+		}
+		if behind&&!two_sides { return out } // inside of something closed
+		out.light = out.light+_mul(through, m.emissive)
+		if b>=bounces { return out }
+		let albedo = _albedo(s, m, t, hit.u, hit.v)
+		var direct = vectors.up(0.0)
+		if s.work.flags&SUN!=0 {
+			let to = _to_sun(s)
+			let facing = vectors.dot(n, to)
+			if facing>0.0&&!_hidden(s, at+n*small, to, rays.FAR) { direct = s.work.sun_color*facing }
+		}
+		direct = _with_lamps(direct, s, at, n)
+		out.light = out.light+_mul(_mul(through, albedo), direct)
+		b++
+		if b>=bounces { return out }
+		through = _mul(through, albedo)
+		if max(max(through.x, through.y), through.z)<f32(0.01) { return out }
+		let u1 = _part(s)
+		way = _half_sphere(n, u1, _part(s))
+		from = at+n*small
+	}
+	return out
+}
+
+fn _with_lamps(direct: vectors.Vec, s: Scene, at, n: vectors.Vec) -> vectors.Vec = len(s.lamps)==0 ? direct : direct+_lamps_at(s, at, n, false).sum
+
+// Sample k of a sequence that fills a square evenly (R2), moved by a random part.
+fn _even(start, step: f32, k: int) -> f32 {
+	let x = start+step*f32(k+1)
+	return x-floor(x)
+}
+
+// Lights the texels from..end of a page.
+fn light(s: Scene, page: int, texels: [BakeTexel], out: [BakeLit], from, end: int) {
+	for i in from..end {
+		if texels[i].region>=0 {
+			_start(s, texel_key(s.work, page, i))
+			out[i] = _lit(s, texels[i])
+		}
+	}
+}
+
+// Where the random numbers of a texel begin.
+fn texel_key(w: BakeWork, page, i: int) -> u64 = _key(_key(u64(w.seed), u64(page)), u64(i))
+
+// The same in an array of its own, for a part of the work.
+fn light_part(s: Scene, page: int, texels: [BakeTexel], from, end: int) -> [BakeLit] {
+	let out = array(end-from, BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 1.0, valid: 0 })
+	for i in from..end {
+		if texels[i].region>=0 {
+			_start(s, texel_key(s.work, page, i))
+			out[i-from] = _lit(s, texels[i])
+		}
+	}
+	return out
+}
+
+fn _lit(s: Scene, at: BakeTexel) -> BakeLit {
+	let w = s.work
+	let from = at.pos+at.face*w.small
+	let r1 = _part(s)
+	let r2 = _part(s)
+	var sum = vectors.up(0.0)
+	var from_way = vectors.up(0.0)
+	var backs = 0
+	var near = 0
+	for k in 0..w.samples {
+		let way = _half_sphere(at.normal, _even(r1, 0.7548777, k), _even(r2, 0.5698403, k))
+		if vectors.dot(way, at.face)<=0.0 { continue }
+		let p = _path(s, from, way, w.bounces)
+		sum = sum+p.light
+		from_way = from_way+way*_luma(p.light)
+		if p.back&&p.t<w.texel*2.0 { backs++ }
+		if w.ao_distance>0.0&&p.t<w.ao_distance { near++ }
+	}
+	var out = BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 1.0, valid: 0 }
+	if backs*10>w.samples { return out } // inside of something: spread() fills it
+	out.valid = 1
+	out.indirect = sum*(w.strength/f32(w.samples))
+	if w.ao_distance>0.0 {
+		out.indirect = out.indirect*math.pow(max(f32(0.0), f32(1.0)-f32(near)/f32(w.samples)), w.ao_strength)
+	}
+	out.sun = 0.0
+	if w.flags&SUN!=0 {
+		for _ in 0..w.sun_rays {
+			if !_hidden(s, from, _to_sun(s), rays.FAR) { out.sun += 1.0 }
+		}
+		out.sun /= f32(w.sun_rays)
+	}
+	// The same light from all sides has a mean way of 2n/3. Without that part a flat sky makes no highlight.
+	let mean = from_way*(f32(1.0)/max(_luma(sum), f32(1e-6)))
+	let far = math.sqrt(vectors.dot(mean, mean))
+	let part = _less_than_one(f32(3.0)*far-f32(2.0))*_luma(out.indirect)/max(far, f32(1e-6))
+	let lamps = _lamps_at(s, from, at.normal, true)
+	out.direct = lamps.sum
+	out.way = mean*part+lamps.way
+	if w.flags&SUN_IN_PICTURE!=0&&w.flags&SUN!=0 {
+		let sun = w.sun_color*(max(f32(0.0), vectors.dot(at.normal, w.sun))*out.sun)
+		out.direct = out.direct+sun
+		out.way = out.way+w.sun*_luma(sun)
+	}
+	out.way = w.flags&WAYS==0 ? vectors.up(0.0) : out.way*(f32(1.0)/max(_luma(out.indirect+out.direct), f32(1e-6)))
+	return out
+}
+
+// Geometry. A `world` has 16 numbers by columns, `normals` those of its inverse.
+
+fn _at(m: [f32], p: vectors.Vec, w: f32) -> vectors.Vec {
+	return vectors.vec(m[0]*p.x+m[4]*p.y+m[8]*p.z+m[12]*w, m[1]*p.x+m[5]*p.y+m[9]*p.z+m[13]*w, m[2]*p.x+m[6]*p.y+m[10]*p.z+m[14]*w)
+}
+
+fn _turned(m: [f32], n: vectors.Vec) -> vectors.Vec {
+	return vectors.unit(vectors.vec(m[0]*n.x+m[1]*n.y+m[2]*n.z, m[4]*n.x+m[5]*n.y+m[6]*n.z, m[8]*n.x+m[9]*n.y+m[10]*n.z))
+}
+
+fn _mirrored(m: [f32]) -> bool {
+	let x = _at(m, vectors.vec(1.0, 0.0, 0.0), 0.0)
+	return vectors.dot(vectors.cross(x, _at(m, vectors.up(1.0), 0.0)), _at(m, vectors.vec(0.0, 0.0, 1.0), 0.0))<0.0
+}
+
+// The triangles of an instance in the world. `matters` are those of the triangles, `names` what they stand for in the scene;
+// both can be empty. `wrong` gets 1 for a point and 2 for a matter that is not there; `count` is that of all matters.
+fn triangles(points, normals: [vectors.Vec], uvs: [vectors.Uv], colors: [u32], index: [int], matters, names: [u16], count, instance: int, world, inverse: [f32], wrong: [int]) -> [BakeTri] {
+	let out: [BakeTri] = []
+	let mirrored = _mirrored(world)
+	let n = len(points)
+	for t in 0..len(index)/3 {
+		let a = index[t*3]
+		let b = index[t*3+(mirrored ? 2 : 1)]
+		let c = index[t*3+(mirrored ? 1 : 2)]
+		if a<0||a>=n||b<0||b>=n||c<0||c>=n {
+			wrong[0] = 1
+			return []
+		}
+		let p = _at(world, points[a], 1.0)
+		let e1 = _at(world, points[b], 1.0)-p
+		let e2 = _at(world, points[c], 1.0)-p
+		let up = vectors.cross(e1, e2)
+		if vectors.dot(up, up)<_TINY { continue }
+		let face = vectors.unit(up)
+		let own = t<len(matters) ? matters[t] : 0
+		let matter = len(names)==0 ? own : names[min(own, len(names)-1)]
+		if matter>=count {
+			wrong[0] = 2
+			return []
+		}
+		push(out, BakeTri {
+			v0: p, e1: e1, e2: e2, n0: _normal(normals, inverse, a, face), n1: _normal(normals, inverse, b, face), n2: _normal(normals, inverse, c, face),
+			face: face, t0: _uv(uvs, a), t1: _uv(uvs, b), t2: _uv(uvs, c), c0: _rgb(colors, a), c1: _rgb(colors, b), c2: _rgb(colors, c),
+			matter: matter, instance: instance
+		})
+	}
+	return out
+}
+
+fn _normal(normals: [vectors.Vec], inverse: [f32], i: int, face: vectors.Vec) -> vectors.Vec = i<len(normals) ? _turned(inverse, normals[i]) : face
+
+fn _uv(uvs: [vectors.Uv], i: int) -> vectors.Uv = i<len(uvs) ? uvs[i] : vectors.uv(0.0, 0.0)
+
+fn _rgb(colors: [u32], i: int) -> long = i<len(colors) ? colors[i] : 0xffffffff
+
+// Texels on a side of a region whose whole picture would cover the surface with one texel per unit, or 0 without a surface.
+fn side(points: [vectors.Vec], uvs: [vectors.Uv], index: [int], world: [f32]) -> f64 {
+	var space = 0.0
+	var flat = 0.0
+	for t in 0..len(index)/3 {
+		let p = _at(world, points[index[t*3]], 1.0)
+		let up = vectors.cross(_at(world, points[index[t*3+1]], 1.0)-p, _at(world, points[index[t*3+2]], 1.0)-p)
+		space += 0.5*f64(math.sqrt(vectors.dot(up, up)))
+		let a = uvs[index[t*3]]
+		let b = uvs[index[t*3+1]]
+		let c = uvs[index[t*3+2]]
+		flat += 0.5*f64(abs((b.u-a.u)*(c.v-a.v)-(c.u-a.u)*(b.v-a.v)))
+	}
+	return space<=0.0||flat<=1e-12 ? 0.0 : sqrt(space/flat)
+}
+
+// Puts the regions on shelves, the highest first. Gives the width and height of each page, or nothing if one is too large.
+fn pack(regions: [BakeRegion], page_size, pad: int) -> [int] {
+	let order = range(0, len(regions))
+	sort_by(order, (a, b) => regions[a].h!=regions[b].h ? regions[a].h>regions[b].h : regions[a].w>regions[b].w)
+	let pages: [int] = []
+	var x = 0
+	var y = 0
+	var shelf = 0
+	for i in order {
+		let w = regions[i].w+pad*2
+		let h = regions[i].h+pad*2
+		if w>page_size||h>page_size { return [] }
+		if x+w>page_size {
+			y += shelf
+			x = 0
+			shelf = 0
+		}
+		if len(pages)==0||y+h>page_size {
+			x = 0
+			y = 0
+			shelf = 0
+			for _ in 0..2 { push(pages, 0) }
+		}
+		let page = len(pages)/2-1
+		regions[i].page = page
+		regions[i].x = x
+		regions[i].y = y
+		x += w
+		shelf = max(shelf, h)
+		pages[page*2] = max(pages[page*2], x)
+		pages[page*2+1] = max(pages[page*2+1], y+shelf)
+	}
+	return map(pages, _power) // for small GPUs and compression in blocks
+}
+
+fn _power(n: int) -> int {
+	var p = 4
+	while p<n { p *= 2 }
+	return p
+}
+
+value struct _Corner {
+	pos: vectors.Vec
+	normal: vectors.Vec
+	x, y: f32 // in the page
+}
+
+// Finds the surface behind the texels of region `id`, first where the middle of a texel is in a triangle, then where a triangle
+// only touches it.
+fn draw(texels: [BakeTexel], width, id: int, r: BakeRegion, pad: int, points, normals: [vectors.Vec], uvs: [vectors.Uv], index: [int], world, inverse: [f32]) {
+	let mirrored = _mirrored(world)
+	for pass in 0..2 {
+		for t in 0..len(index)/3 {
+			let p = map(range(0, 3), k => _at(world, points[index[t*3+k]], 1.0))
+			let up = vectors.cross(p[1]-p[0], p[2]-p[0])
+			if vectors.dot(up, up)<_TINY { continue }
+			let face = mirrored ? _minus(vectors.unit(up)) : vectors.unit(up)
+			let q = map(range(0, 3), k => _corner(r, pad, p[k], _normal(normals, inverse, index[t*3+k], face), uvs[index[t*3+k]]))
+			_draw(texels, width, id, r, pad, q, face, pass==1)
+		}
+	}
+}
+
+fn _corner(r: BakeRegion, pad: int, p, n: vectors.Vec, uv: vectors.Uv) -> _Corner {
+	return _Corner { pos: p, normal: n, x: uv.u*f32(r.w)+f32(r.x+pad), y: uv.v*f32(r.h)+f32(r.y+pad) }
+}
+
+fn _draw(texels: [BakeTexel], width, id: int, r: BakeRegion, pad: int, corners: [_Corner], face: vectors.Vec, touch: bool) {
+	let a = corners[0]
+	let b = corners[1]
+	let c = corners[2]
+	let area = (b.x-a.x)*(c.y-a.y)-(c.x-a.x)*(b.y-a.y)
+	if abs(area)<f32(1e-12) { return }
+	let grow: f32 = touch ? 0.75 : 0.0
+	let least = touch ? -grow*2.0/math.sqrt(abs(area)) : f32(-1e-5)
+	let y_end = min(r.y+r.h+pad*2-1, int(math.ceil(max(max(a.y, b.y), c.y)+grow)))
+	let x_end = min(r.x+r.w+pad*2-1, int(math.ceil(max(max(a.x, b.x), c.x)+grow)))
+	for y in max(r.y, int(floor(min(min(a.y, b.y), c.y)-grow)))..y_end+1 {
+		for x in max(r.x, int(floor(min(min(a.x, b.x), c.x)-grow)))..x_end+1 {
+			let at = y*width+x
+			if touch&&texels[at].region>=0 { continue }
+			let px = f32(x)+f32(0.5)
+			let py = f32(y)+f32(0.5)
+			var v = ((px-a.x)*(c.y-a.y)-(c.x-a.x)*(py-a.y))/area
+			var w = ((b.x-a.x)*(py-a.y)-(px-a.x)*(b.y-a.y))/area
+			var u = f32(1.0)-v-w
+			if u<least||v<least||w<least { continue }
+			if touch {
+				u = _less_than_one(u)
+				v = _less_than_one(v)
+				w = _less_than_one(w)
+				let all = u+v+w
+				u /= all
+				v /= all
+				w /= all
+			}
+			let n = vectors.unit(a.normal*u+b.normal*v+c.normal*w)
+			texels[at] = BakeTexel {
+				pos: a.pos*u+b.pos*v+c.pos*w, normal: vectors.dot(n, face)<f32(0.05) ? face : n, face: face, region: id
+			}
+		}
+	}
+}
+
+// Pictures
+
+// Smooths the indirect light of a surface but not over edges and hard shadows: a kernel of 5x5 at growing steps.
+fn smooth(lit: [BakeLit], texels: [BakeTexel], width: int, texel: f32) {
+	let share: [f32] = [0.0625, 0.25, 0.375, 0.25, 0.0625]
+	let height = len(lit)/width
+	let soft = map(lit, l => l.indirect)
+	for pass in 0..3 {
+		let step = 1<<pass
+		let far = texel*f32(step)*f32(2.5)
+		let light = f32(4.0)/f32(step)
+		for y in 0..height {
+			for x in 0..width {
+				let c = y*width+x
+				if lit[c].valid==0 { continue }
+				let bright = _luma(lit[c].indirect)
+				var sum = vectors.up(0.0)
+				var all: f32 = 0.0
+				for dy in max(-2, -(y/step))..min(2, (height-1-y)/step)+1 {
+					for dx in max(-2, -(x/step))..min(2, (width-1-x)/step)+1 {
+						let q = c+(dy*width+dx)*step
+						if lit[q].valid==0||texels[q].region!=texels[c].region { continue }
+						let facing = max(f32(0.0), vectors.dot(texels[c].normal, texels[q].normal))
+						let f2 = facing*facing
+						let f4 = f2*f2
+						let d = texels[q].pos-texels[c].pos
+						let near = math.exp(-vectors.dot(d, d)/(far*far))
+						let alike = math.exp(-abs(_luma(lit[q].indirect)-bright)/(light*max(bright, f32(1e-3))+f32(1e-4)))
+						let k = share[dx+2]*share[dy+2]*(f4*f4)*near*alike
+						sum = sum+lit[q].indirect*k
+						all += k
+					}
+				}
+				soft[c] = all>0.0 ? vectors.vec(sum.x/all, sum.y/all, sum.z/all) : lit[c].indirect
+			}
+		}
+		for i in 0..len(lit) { lit[i].indirect = soft[i] }
+	}
+}
+
+// Fills texels of the regions of a page without light, padding too, with the mean of those around them.
+fn spread(lit: [BakeLit], width, page, pad: int, regions: [BakeRegion]) {
+	for r in regions {
+		if r.page!=page { continue }
+		let x_end = r.x+r.w+pad*2
+		let y_end = r.y+r.h+pad*2
+		var open: [int] = []
+		for y in r.y..y_end {
+			for x in r.x..x_end {
+				if lit[y*width+x].valid==0 { push(open, y*width+x) }
+			}
+		}
+		for _ in 0..pad+6 {
+			let found: [int] = []
+			let left: [int] = []
+			for at in open {
+				let x = at%width
+				let y = at/width
+				var sum = BakeLit { indirect: vectors.up(0.0), direct: vectors.up(0.0), way: vectors.up(0.0), sun: 0.0, valid: 0 }
+				for yy in max(y-1, r.y)..min(y+2, y_end) {
+					for xx in max(x-1, r.x)..min(x+2, x_end) {
+						let l = lit[yy*width+xx]
+						if l.valid!=1 { continue }
+						sum.indirect = sum.indirect+l.indirect
+						sum.direct = sum.direct+l.direct
+						sum.way = sum.way+l.way
+						sum.sun += l.sun
+						sum.valid += 1
+					}
+				}
+				if sum.valid==0 {
+					push(left, at)
+					continue
+				}
+				let n = f32(sum.valid)
+				lit[at] = BakeLit {
+					indirect: vectors.vec(sum.indirect.x/n, sum.indirect.y/n, sum.indirect.z/n),
+					direct: vectors.vec(sum.direct.x/n, sum.direct.y/n, sum.direct.z/n), way: sum.way*(f32(1.0)/n), sun: sum.sun/n,
+					valid: 2 // from the next round on
+				}
+				push(found, at)
+			}
+			for at in found { lit[at].valid = 1 }
+			open = left
+			if len(found)==0||len(open)==0 { break }
+		}
+	}
+}
+
+fn _byte(x: f32) -> int = int(_less_than_one(x)*f32(255.0)+f32(0.5))
+
+// Light as colour and a common factor, 1 is `most`.
+fn rgbm(c: vectors.Vec, most: f32) -> [u8] {
+	let out: [u8] = array(4, 0)
+	_rgbm(out, 0, c, most)
+	return out
+}
+
+fn _rgbm(out: [u8], at: int, c: vectors.Vec, most: f32) {
+	let r = max(f32(0.0), c.x)/most
+	let g = max(f32(0.0), c.y)/most
+	let b = max(f32(0.0), c.z)/most
+	let m = math.ceil(_less_than_one(max(max(max(r, g), b), f32(1e-6)))*f32(255.0))/f32(255.0)
+	out[at] = _byte(r/m)
+	out[at+1] = _byte(g/m)
+	out[at+2] = _byte(b/m)
+	out[at+3] = _byte(m)
+}
+
+// The light of a page and then what is seen of the sun, with `ways` the way of the light too; four bytes for a texel.
+fn pictures(lit: [BakeLit], most: f32, ways: bool) -> [u8] {
+	let n = len(lit)*4
+	let out: [u8] = array(n*2, 255)
+	for i in 0..len(lit) {
+		let l = lit[i]
+		_rgbm(out, i*4, l.indirect+l.direct, most)
+		let at = n+i*4
+		let sun = _byte(l.sun)
+		for k in 0..3 { out[at+k] = sun }
+		if ways {
+			out[at+1] = _way(l.way.x)
+			out[at+2] = _way(l.way.y)
+			out[at+3] = _way(l.way.z)
+		}
+	}
+	return out
+}
+
+fn _way(x: f32) -> int = 128+int(math.round(min(max(x, f32(-1.0)), f32(1.0))*f32(127.0)))
+
+// Probes: light from all sides in 12 numbers, the mean and how it grows along x, y and z, each red, green, blue.
+
+value struct BakeGrid {
+	origin: vectors.Vec
+	cell: vectors.Vec
+	nx: int
+	ny: int
+	nz: int
+}
+
+fn grid(low, high: vectors.Vec, spacing, height: f32, most: int) -> BakeGrid {
+	var step = max(spacing, f32(0.25))
+	let top = min(high.y, low.y+max(height, step))
+	let size = vectors.vec(high.x-low.x, top-low.y, high.z-low.z)
+	while _along(size.x, step)*_along(size.y, step)*_along(size.z, step)>max(most, 8) { step *= f32(1.25) }
+	let g = BakeGrid { origin: low, cell: size, nx: int(_along(size.x, step)), ny: int(_along(size.y, step)), nz: int(_along(size.z, step)) }
+	let least: f32 = 0.001
+	return BakeGrid {
+		origin: low, cell: vectors.vec(max(size.x/f32(g.nx-1), least), max(max(size.y, f32(0.01))/f32(g.ny-1), least), max(size.z/f32(g.nz-1), least)),
+		nx: g.nx, ny: g.ny, nz: g.nz
+	}
+}
+
+fn _along(size, step: f32) -> long = max(2, long(math.ceil(size/step))+1)
+
+// Lights probes from..end; `valid` gets 0 for those inside of something.
+fn probes(s: Scene, g: BakeGrid, samples: int, out: [f32], valid: [u8], from, end: int) {
+	for i in from..end { valid[i] = _probe(s, g, samples, out, i, i*12) ? 1 : 0 }
+}
+
+// The same into arrays that begin with the probe `from`.
+fn probe_part(s: Scene, g: BakeGrid, samples: int, out: [f32], valid: [u8], from, end: int) {
+	for i in from..end { valid[i-from] = _probe(s, g, samples, out, i, (i-from)*12) ? 1 : 0 }
+}
+
+fn _add(out: [f32], at: int, light, way: vectors.Vec, k, grow: f32) {
+	let c = light*k
+	let g = light*grow
+	out[at] += c.x
+	out[at+1] += c.y
+	out[at+2] += c.z
+	for a in 0..3 {
+		let d = a==0 ? way.x : a==1 ? way.y : way.z
+		out[at+3+a*3] += g.x*d
+		out[at+4+a*3] += g.y*d
+		out[at+5+a*3] += g.z*d
+	}
+}
+
+fn _probe(s: Scene, g: BakeGrid, samples: int, out: [f32], i, at: int) -> bool {
+	let x = i%g.nx
+	let y = i/g.nx%g.ny
+	let z = i/(g.nx*g.ny)
+	let p = vectors.vec(g.origin.x+g.cell.x*f32(x), g.origin.y+g.cell.y*f32(y)+f32(0.05), g.origin.z+g.cell.z*f32(z))
+	_start(s, _key(u64(s.work.seed)^0x5052, u64(i)))
+	let r1 = _part(s)
+	let r2 = _part(s)
+	for k in 0..12 { out[at+k] = 0.0 }
+	var backs = 0
+	for k in 0..samples {
+		let up = f32(1.0)-f32(2.0)*_even(r1, 0.7548777, k)
+		let r = math.sqrt(max(f32(0.0), f32(1.0)-up*up))
+		let angle = _TURN*_even(r2, 0.5698403, k)
+		let way = vectors.vec(r*math.cos(angle), up, r*math.sin(angle))
+		let path = _path(s, p, way, max(s.work.bounces, 1))
+		if path.back { backs++ }
+		_add(out, at, path.light, way, 1.0, 1.0)
+	}
+	let part = f32(1.0)/f32(samples)
+	for k in 0..12 { out[at+k] = out[at+k]*part*s.work.strength*(k<3 ? f32(1.0) : f32(2.0)) }
+	// Things that move get the light of lamps that are only in the pictures from here.
+	for l in s.lamps {
+		if l.baked_only==0 { continue }
+		let shine = _shine(l, p)
+		if shine.part<=0.0||_hidden(s, p, shine.way, shine.far-s.work.small) { continue }
+		_add(out, at, l.color*shine.part, shine.way, 0.25, 0.5)
+	}
+	return backs*4<samples
+}
+
+// Gives probes inside of something the mean of their neighbours.
+fn fill(g: BakeGrid, out: [f32], valid: [u8]) {
+	for _ in 0..16 {
+		let found: [int] = []
+		for i in 0..len(valid) {
+			if valid[i]!=0 { continue }
+			let x = i%g.nx
+			let y = i/g.nx%g.ny
+			let z = i/(g.nx*g.ny)
+			let near: [int] = []
+			if x+1<g.nx { push(near, i+1) }
+			if x>0 { push(near, i-1) }
+			if y+1<g.ny { push(near, i+g.nx) }
+			if y>0 { push(near, i-g.nx) }
+			if z+1<g.nz { push(near, i+g.nx*g.ny) }
+			if z>0 { push(near, i-g.nx*g.ny) }
+			let good = filter(near, j => valid[j]==1)
+			if len(good)==0 { continue }
+			for k in 0..12 {
+				var sum: f32 = 0.0
+				for j in good { sum += out[j*12+k] }
+				out[i*12+k] = sum/f32(len(good))
+			}
+			push(found, i)
+		}
+		if len(found)==0 { return }
+		for i in found { valid[i] = 1 }
+	}
+}
+
+// Light at a point on a surface that looks along n.
+fn from_probes(g: BakeGrid, coefficients: [f32], p, n: vectors.Vec) -> vectors.Vec {
+	let x = _between((p.x-g.origin.x)/g.cell.x, g.nx)
+	let y = _between((p.y-g.origin.y)/g.cell.y, g.ny)
+	let z = _between((p.z-g.origin.z)/g.cell.z, g.nz)
+	let sum: [f32] = array(12, 0.0)
+	for c in 0..8 {
+		let at = min(x.first+(c&1), g.nx-1)+g.nx*(min(y.first+(c>>1&1), g.ny-1)+g.ny*min(z.first+(c>>2), g.nz-1))
+		let k = _side(x, c&1)*_side(y, c>>1&1)*_side(z, c>>2)
+		for i in 0..12 { sum[i] += coefficients[at*12+i]*k }
+	}
+	let light = map(range(0, 3), i => max(f32(0.0), sum[i]+sum[3+i]*n.x+sum[6+i]*n.y+sum[9+i]*n.z))
+	return vectors.vec(light[0], light[1], light[2])
+}
+
+value struct _Between {
+	first: int
+	part: f32
+}
+
+fn _between(x: f32, n: int) -> _Between {
+	let inside = min(max(x, f32(0.0)), f32(n-1))
+	let first = min(int(inside), max(n-2, 0))
+	return _Between { first: first, part: n>1 ? inside-f32(first) : 0.0 }
+}
+
+fn _side(b: _Between, second: int) -> f32 = second!=0 ? b.part : f32(1.0)-b.part

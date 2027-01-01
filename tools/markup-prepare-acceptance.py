@@ -10,7 +10,7 @@ SOURCE = "demos/client-command-controls"
 FILES = (
     "game.json", "rules.json", "maps/controls.json",
     "models/portrait-animated.gltf", "models/portrait-static.gltf",
-    "scripts/view/controls.lua", "ui/minimap-probe.png", "ui/shortcut-probe.png",
+    "scripts/view/controls.fdg", "ui/minimap-probe.png", "ui/shortcut-probe.png",
 )
 ROOT = Path(__file__).resolve().parents[1]
 

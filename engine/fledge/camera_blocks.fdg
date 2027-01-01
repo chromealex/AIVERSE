@@ -1,0 +1,236 @@
+// The cameras of a game as people write them: ready framings with a name, and the readers of each kind of camera (engine/data/CameraPresets.h,
+// engine/render/CameraBehavior.h, CameraShoulder.h). A block may name a framing; what it says itself comes before that.
+use camera_boom
+use camera_ground
+use data_fields as fields
+use game_data as data
+use game_rows as doc
+use real
+
+const _DEGREE: f32 = 0.017453292519943278
+
+// The framings, each in the keys of the block it is for. The names tell the framing, not a game.
+fn framings() -> str = @"{
+""overhead"":           {""projection"": ""perspective"", ""pitch"": 54.4, ""fov"": 43, ""rotate"": true},
+""overhead-flat"":      {""projection"": ""perspective"", ""pitch"": 70, ""fov"": 35, ""rotate"": false},
+""overhead-pixel"":     {""projection"": ""ortho"", ""pitch"": 90, ""yaw"": 0, ""pixelsPerCell"": 32, ""rotate"": false},
+""overhead-isometric"": {""projection"": ""ortho"", ""pitch"": 35.264, ""yaw"": 45, ""rotate"": false},
+
+""follow"":             {""pitch"": 58, ""distance"": 20, ""minDistance"": 10, ""maxDistance"": 40, ""smoothing"": 6,
+""lookAhead"": 2.5, ""aimLookAhead"": 1.5, ""lookAheadSmoothing"": 3, ""bounds"": true},
+""follow-overhead"":    {""pitch"": 90, ""distance"": 16, ""minDistance"": 8, ""maxDistance"": 30, ""smoothing"": 8,
+""lookAhead"": 2, ""aimLookAhead"": 1, ""bounds"": true},
+""follow-speed"":       {""pitch"": 90, ""distance"": 16, ""minDistance"": 8, ""maxDistance"": 30, ""smoothing"": 6,
+""lookAhead"": 1.5, ""speedZoom"": {""from"": 4, ""to"": 18, ""distance"": 28, ""smoothing"": 1.5},
+""velocityLookAhead"": 0.35, ""maxLookAhead"": 8, ""bounds"": true},
+""follow-telephoto"":   {""pitch"": 57.8, ""distance"": 320, ""minDistance"": 116, ""maxDistance"": 420, ""fov"": 20,
+""smoothing"": 5, ""lookAhead"": 2.5, ""fogFollow"": true},
+
+""chase"":              {""distance"": 11, ""height"": 1.4, ""pitch"": 14.9, ""lead"": 2.5, ""fov"": 60.2, ""near"": 0.1, ""far"": 1500},
+""chase-low"":          {""distance"": 7, ""height"": 0.9, ""pitch"": 8, ""lead"": 1.5, ""fov"": 70, ""near"": 0.1, ""far"": 1500},
+
+""first-person"":       {""fov"": 69.9, ""sensitivity"": 0.0004, ""aimSensitivity"": 0.00015, ""pitchLimit"": 89.3, ""near"": 0.03, ""far"": 1000}
+}"
+
+// The kind of camera a framing is for, "" if it is no framing.
+fn kind_of(name: str) -> str {
+	if starts_with(name, "overhead") { return "overhead" }
+	if starts_with(name, "follow") { return "follow" }
+	if starts_with(name, "chase") { return "chase" }
+	return starts_with(name, "first-person") ? "firstPerson" : ""
+}
+
+// The order of fields is that of the headers.
+value struct OverheadLook {
+	pitch, yaw, fov: f32 // radians
+	zoom, nearest, farthest: f32 // -1: as it is
+	cell, aspect: f32
+	present, flat, turns: bool
+}
+
+value struct ChaseSettings {
+	distance, height, pitch, lead, fov, near_end, far_end: f32
+}
+
+value struct EyeSettings {
+	rate, aim_rate, limit: f32 // turns a pixel; turns to both sides of the horizon
+	fov, near_end, far_end: f32
+	upside_down: bool
+}
+
+value struct ShoulderSettings {
+	profile: camera_boom.BoomProfile
+	on, left: bool
+}
+
+// A block and the framing that it names.
+struct Block {
+	own: doc.Object
+	ready: doc.Object
+}
+
+// `d` begins with the block.
+fn block(d: doc.Doc) -> Block {
+	let at = doc.At { row: 0 }
+	let own = doc.object_of(d, at)
+	let none_ready = doc.object_of(d, doc.At { row: -1 })
+	let name = doc.get(own, "preset")
+	if doc.kind_of(d, name)!=data.TEXT { return Block { own, ready: none_ready } }
+	if let all = doc.open(data.bytes_of(framings())) { return Block { own, ready: doc.below(doc.object_of(all, at), doc.text_of(d, name.row)) } }
+	return Block { own, ready: none_ready }
+}
+
+value struct _Found {
+	at: doc.At
+	own: bool
+}
+
+fn _find(b: Block, name: str) -> _Found {
+	let at = doc.get(b.own, name)
+	return at.row>=0 ? _Found { at, own: true } : _Found { at: doc.get(b.ready, name), own: false }
+}
+
+fn _doc(b: Block, f: _Found) -> doc.Doc = f.own ? b.own.doc : b.ready.doc
+
+fn _of(d: doc.Doc, at: doc.At, other: f32) -> f32 = doc.kind_of(d, at)==data.NUMBER ? f32(doc.number(d, at)) : other
+
+fn _number(b: Block, name: str, other: f32) -> f32 {
+	let f = _find(b, name)
+	return _of(_doc(b, f), f.at, other)
+}
+
+fn _flag(b: Block, name: str, other: bool) -> bool {
+	let f = _find(b, name)
+	return doc.flag(_doc(b, f), f.at, other)
+}
+
+fn _held(v, low, high: f32) -> f32 = v<low ? low : high<v ? high : v
+
+fn _least(v, low: f32) -> f32 = v<low ? low : v
+
+// Of a number that the simulation could read as well.
+fn _exact[T: real.Real](b: Block, name: str, other: f32, some: T) -> f32! {
+	let f = _find(b, name)
+	let d = _doc(b, f)
+	return doc.kind_of(d, f.at)==data.NUMBER ? f32(real.float(fields.number_at(d, f.at, some)?)) : other
+}
+
+fn _is_object(d: doc.Doc) -> bool = doc.kind_of(d, doc.At { row: 0 })==data.OBJECT
+
+fn overhead[T: real.Real](d: doc.Doc, some: T) -> OverheadLook! {
+	var c = OverheadLook { pitch: 0.95, yaw: 0.0, fov: 0.75, zoom: -1.0, nearest: -1.0, farthest: -1.0, cell: 0.0, aspect: 0.0, present: false, flat: false, turns: true }
+	if !_is_object(d) { return c }
+	let b = block(d)
+	let f = _find(b, "projection")
+	c.present = true
+	c.flat = doc.word(_doc(b, f), f.at, "perspective")=="ortho"
+	c.pitch = _held(_exact(b, "pitch", 54.4, some)?, 5.0, 90.0)*_DEGREE
+	c.yaw = (_exact(b, "yaw", 0.0, some)?)*_DEGREE
+	c.fov = _held(_exact(b, "fov", 43.0, some)?, 5.0, 120.0)*_DEGREE
+	c.zoom = _exact(b, "zoom", -1.0, some)?
+	c.nearest = _exact(b, "zoomMin", -1.0, some)?
+	c.farthest = _exact(b, "zoomMax", -1.0, some)?
+	c.cell = _exact(b, "pixelsPerCell", 0.0, some)?
+	c.aspect = _least(_exact(b, "designAspect", 0.0, some)?, 0.0)
+	c.turns = _flag(b, "rotate", !c.flat)
+	return c
+}
+
+// What the block does not say stays as it is.
+fn follow(d: doc.Doc, was: camera_ground.FollowSettings) -> camera_ground.FollowSettings {
+	if !_is_object(d) { return was }
+	let b = block(d)
+	var c = was
+	c.pitch = _number(b, "pitch", c.pitch)
+	c.yaw = _number(b, "yaw", c.yaw)
+	c.distance = _number(b, "distance", c.distance)
+	c.nearest = _number(b, "minDistance", c.nearest)
+	c.farthest = _number(b, "maxDistance", c.farthest)
+	c.smoothing = _number(b, "smoothing", c.smoothing)
+	c.ahead = _number(b, "lookAhead", c.ahead)
+	c.aim_ahead = _number(b, "aimLookAhead", c.aim_ahead)
+	c.ahead_smoothing = _number(b, "lookAheadSmoothing", c.ahead_smoothing)
+	c.margin = _number(b, "margin", c.margin)
+	c.speed_ahead = _number(b, "velocityLookAhead", c.speed_ahead)
+	c.most_ahead = _number(b, "maxLookAhead", c.most_ahead)
+	c.fov = _number(b, "fov", c.fov)
+	let zoom = _find(b, "speedZoom")
+	let from = _doc(b, zoom)
+	if doc.kind_of(from, zoom.at)==data.OBJECT {
+		let z = doc.object_of(from, zoom.at)
+		c.speed_from = _least(_of(from, doc.get(z, "from"), 0.0), 0.0)
+		c.speed_to = _of(from, doc.get(z, "to"), 0.0)
+		c.speed_distance = _of(from, doc.get(z, "distance"), c.distance)
+		c.speed_smoothing = _least(_of(from, doc.get(z, "smoothing"), c.speed_smoothing), 0.0)
+	}
+	c.keeps_ahead = _flag(b, "lockOffsetIfNoInput", c.keeps_ahead)
+	c.bounds = _flag(b, "bounds", c.bounds)
+	c.fog = _flag(b, "fogFollow", c.fog)
+	let p = _find(b, "projection")
+	if p.at.row>=0 {
+		let word = doc.word(_doc(b, p), p.at, "")
+		c.projection = word=="ortho" ? camera_ground.FLAT : word=="perspective" ? camera_ground.PERSPECTIVE : camera_ground.KEEP
+	}
+	return c
+}
+
+fn chase(d: doc.Doc) -> ChaseSettings {
+	var c = ChaseSettings { distance: 11.0, height: 1.4, pitch: 0.26, lead: 2.5, fov: 1.05, near_end: 0.1, far_end: 1500.0 }
+	if !_is_object(d) { return c }
+	let b = block(d)
+	c.distance = _least(_number(b, "distance", c.distance), 0.1)
+	c.height = _number(b, "height", c.height)
+	c.pitch = _held(_number(b, "pitch", c.pitch/_DEGREE), -80.0, 89.0)*_DEGREE
+	c.lead = _number(b, "lead", c.lead)
+	c.fov = _held(_number(b, "fov", c.fov/_DEGREE), 5.0, 120.0)*_DEGREE
+	c.near_end = _least(_number(b, "near", c.near_end), 0.001)
+	c.far_end = _least(_number(b, "far", c.far_end), c.near_end*2.0)
+	return c
+}
+
+fn eyes(d: doc.Doc) -> EyeSettings {
+	var c = EyeSettings { rate: 0.0004, aim_rate: 0.00015, limit: 0.248, fov: 1.22, near_end: 0.03, far_end: 1000.0, upside_down: false }
+	if !_is_object(d) { return c }
+	let b = block(d)
+	c.rate = _least(_number(b, "sensitivity", c.rate), 0.0)
+	c.aim_rate = _least(_number(b, "aimSensitivity", c.aim_rate), 0.0)
+	c.limit = _held(_number(b, "pitchLimit", c.limit*360.0), 1.0, 89.9)/360.0
+	c.fov = _held(_number(b, "fov", c.fov/_DEGREE), 5.0, 120.0)*_DEGREE
+	c.near_end = _least(_number(b, "near", c.near_end), 0.001)
+	c.far_end = _least(_number(b, "far", c.far_end), c.near_end*2.0)
+	c.upside_down = _flag(b, "invertY", c.upside_down)
+	return c
+}
+
+// This one has no framings.
+fn shoulder(d: doc.Doc, usual: camera_boom.BoomProfile) -> ShoulderSettings {
+	let nothing = doc.object_of(d, doc.At { row: -1 })
+	let b = Block { own: _is_object(d) ? doc.object_of(d, doc.At { row: 0 }) : nothing, ready: nothing }
+	var p = usual
+	p.distance = _held(_number(b, "distance", p.distance), 0.1, 100.0)
+	p.nearest = _held(_number(b, "minDistance", p.nearest), 0.01, p.distance)
+	p.height = _held(_number(b, "height", p.height), -10.0, 10.0)
+	p.shoulder = _held(_number(b, "offset", p.shoulder), 0.0, 10.0)
+	p.radius = _held(_number(b, "radius", p.radius), 0.01, 2.0)
+	p.fov = _held(_number(b, "fov", p.fov), 5.0, 120.0)
+	return ShoulderSettings { profile: p, on: _flag(b, "enabled", false), left: _flag(b, "left", false) }
+}
+
+fn _open(text: str) -> doc.Doc! {
+	if let d = doc.open(data.bytes_of(text)) { return d }
+	fail("no document")
+}
+
+test "a block comes before the framing that it names" {
+	let c = chase(_open("{\"preset\": \"chase-low\", \"lead\": 4}")?)
+	assert(c.distance==7.0&&c.lead==4.0)
+	let e = eyes(_open("{\"preset\": \"nobody\", \"near\": 2}")?)
+	assert(e.near_end==2.0&&e.rate==0.0004)
+	let o = overhead(_open("{\"preset\": \"overhead-pixel\"}")?, real.Fix { raw: 0 })?
+	assert(o.flat&&o.present&&!o.turns&&o.cell==32.0)
+	assert(!(overhead(_open("[1]")?, real.Fix { raw: 0 })?).present)
+}
+
+test "a name tells the kind" {
+	assert(kind_of("follow-speed")=="follow"&&kind_of("first-person")=="firstPerson"&&kind_of("other")=="")
+}

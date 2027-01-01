@@ -1,0 +1,71 @@
+// Storeys of a tactics board (engine/fledge/TacticsLevels.h): boards of one size on each other, joined by stairs, ladders and jumps.
+// Who stands higher sees over the lower one, hits better and finds less cover. All cells are one row, storey by storey.
+use tactics_board as board
+
+const MOST_LEVELS = 16
+
+value struct TacticsStairs {
+	from_level, from, to_level, to: int
+	cost: int // 2 is one step to the side
+	both: bool
+}
+
+struct Tower {
+	b: board.Board // its cells are those of all storeys
+	levels: int
+	floors: [u8] // of each cell: a floor that ends the sight from above
+	bonus: int // thousandths for each storey that the target is lower
+}
+
+fn valid(t: Tower, stairs: [TacticsStairs]) -> bool {
+	let size = t.b.width*t.b.height
+	if t.levels<1||t.levels>MOST_LEVELS||!board.fits(t.b.width, t.b.height, size)||len(t.b.cells)!=size*t.levels||len(t.floors)!=len(t.b.cells) { return false }
+	if t.bonus<0||t.bonus>1000 { return false }
+	for s in stairs {
+		if s.from_level<0||s.from_level>=t.levels||s.to_level<0||s.to_level>=t.levels||s.from<0||s.from>=size||s.to<0||s.to>=size||s.cost<1||s.cost>1000 { return false }
+	}
+	return board.sound(t.b.cells)
+}
+
+fn on_level(t: Tower, level: int) -> int = level*t.b.width*t.b.height
+
+// Costs and parents of all cells as board.reach() gives them.
+fn reach(t: Tower, stairs: [TacticsStairs], start, budget: int, taken: fn(long) -> long, costs, parents: [int]) {
+	let links: [board.TacticsLink] = []
+	for s in stairs {
+		let from = on_level(t, s.from_level)+s.from
+		let to = on_level(t, s.to_level)+s.to
+		push(links, board.TacticsLink { from, to, cost: s.cost })
+		if s.both { push(links, board.TacticsLink { from: to, to: from, cost: s.cost }) }
+	}
+	board.reach(t.b, links, start, budget, array(len(t.b.cells), board.ASK), taken, costs, parents)
+}
+
+// The board of one storey.
+fn storey(t: Tower, level: int) -> board.Board {
+	let from = on_level(t, level)
+	return board.Board { hex: t.b.hex, width: t.b.width, height: t.b.height, cells: t.b.cells[from..from+t.b.width*t.b.height] }
+}
+
+fn _open(t: Tower, from_level, from, to_level, to: int) -> bool {
+	let low = min(from_level, to_level)
+	let cell = from_level<to_level ? from : to
+	for l in low+1..max(from_level, to_level)+1 { if t.floors[on_level(t, l)+cell]!=0 { return false } }
+	return true
+}
+
+fn sees(t: Tower, from_level, from, to_level, to, sight: int) -> bool {
+	return _open(t, from_level, from, to_level, to)&&board.sees(storey(t, max(from_level, to_level)), from, to, sight)
+}
+
+// The line of the shot is on the higher storey.
+fn shot(t: Tower, f: board.TacticsFire, from_level, from, to_level, to: int, w: board.TacticsAim, overwatch: bool) -> board.TacticsHit {
+	if !_open(t, from_level, from, to_level, to) { return board.miss() }
+	let b = storey(t, max(from_level, to_level))
+	if from!=to&&!board.sees(b, from, to, 1000) { return board.miss() }
+	let h = board.shot(b, f, from, to, w, overwatch)
+	let up = from_level-to_level
+	if up<=0||!h.clear||!h.near { return h }
+	let hit = long(h.chance)+long(up)*t.bonus+(h.cover==board.HALF ? f.half : (h.cover==board.FULL ? f.full-f.half : 0))
+	return board.TacticsHit { blocker: h.blocker, cover: h.cover, distance: h.distance, chance: int(max(long(f.least), min(long(f.most), hit))), flanked: h.flanked, exposed: h.exposed, near: true, clear: true }
+}

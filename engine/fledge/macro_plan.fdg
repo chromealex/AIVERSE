@@ -1,0 +1,392 @@
+// Which grains of a surface a view has to draw (MACRO), without a list of all of them: a square of cells, one grain in each, is cut into
+// four until a part is small enough on the screen for one way to draw it. docs/macro-microgeometry.md
+use climate
+use macro_profile as profile
+
+// Aggregate: no grains, the material stands for them. The others are finer and finer.
+enum GrainDetail { Aggregate, Point, Surfel, Analytic }
+
+// A piece of a surface: a point, two directions that are at right angles, and `side` cells along each. Surfaces, seeds and numbers of cells make
+// the grains, so that they do not change with the pieces or the camera.
+value struct GrainPatch {
+	surface: u64 // not 0
+	first_u, first_v: long // its cells in those of the surface
+	side: int // a power of two
+	x, y, z: f32
+	ux, uy, uz: f32
+	vx, vy, vz: f32
+	lift: f32 // how far the relief below may move the grains
+	look: profile.MacroMaterial
+	most: int // the finest detail that is allowed, 0 to 3
+	ready: bool // false: something that it needs is not there yet
+}
+
+value struct Grain {
+	hash: u64
+	u, v: long
+	x, y, z: f32 // along u, up, along v
+	size, aspect, turn, chance: f32
+}
+
+value struct GrainView {
+	x, y, z: f32
+	fx, fy, fz: f32 // where it looks
+	scale: f32 // pixels of a metre that is a metre away; without perspective of any
+	nearest: f32
+	flat: bool // no perspective
+	from_zero: bool // depth starts at 0, not at -1
+	cut: bool // leave out what is not in the picture
+	point, surfel, analytic: f32 // from how many pixels
+	most: int // detail
+	nodes, regions: int // limits
+	grains: long
+}
+
+const MOST_SIDE = 32768
+const MOST_NODES = 1048576
+const MOST_PATCHES = 65536
+
+struct Region {
+	u, v, side: int
+	detail: GrainDetail
+}
+
+struct Plan {
+	regions: [Region]
+	all, drawn, left, hidden: long // grains: drawn one by one, left to the material, not in the picture
+	nodes: int // that were looked at
+	limited: bool // a limit left something to the material
+}
+
+fn _chance(key: u64, channel: u64) -> f32 {
+	return f32(f64(climate.mix(key^climate.mix(channel))>>40)/16777216.0)
+}
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _dot(ax, ay, az, bx, by, bz: f32) -> f32 { return ax*bx+ay*by+az*bz }
+
+fn _one(x, y, z: f32) -> bool {
+	return abs(_dot(x, y, z, x, y, z)-1.0)<0.0001
+}
+
+fn good_patch(p: GrainPatch) -> bool {
+	let last = 9223372036854775807-long(max(p.side, 1)-1)
+	let g = p.look
+	if p.surface==0||p.side<1||p.side>MOST_SIDE||p.side&p.side-1!=0||p.first_u>last||p.first_v>last { return false }
+	if !(abs(p.x)<=10000000.0)||!(abs(p.y)<=10000000.0)||!(abs(p.z)<=10000000.0) { return false }
+	if !_one(p.ux, p.uy, p.uz)||!_one(p.vx, p.vy, p.vz)||!(abs(_dot(p.ux, p.uy, p.uz, p.vx, p.vy, p.vz))<0.0001) { return false }
+	let two: f32 = 2.0
+	return p.lift>=0.0&&p.lift<=10.0&&g.cell>=0.000001&&_finite(g.cell)&&f64(g.cell)*f64(p.side)<=1000000.0&&g.small>0.0&&g.small<=g.large&&
+		g.large<=two*g.cell&&g.tall>=0.0&&g.tall<=two*g.cell&&g.aspect>0.0&&g.aspect<=1.0&&profile.good_layout(g)&&g.shade>=0.0&&g.shade<=1.0
+}
+
+fn good_view(clip: [f32], v: GrainView) -> bool {
+	for x in clip { if !_finite(x) { return false } }
+	return v.most>=0&&v.most<=3&&_finite(v.x)&&_finite(v.y)&&_finite(v.z)&&_one(v.fx, v.fy, v.fz)&&_finite(v.scale)&&v.scale>0.0&&_finite(v.nearest)&&v.nearest>0.0&&
+		v.point>0.0&&v.point<v.surfel&&v.surfel<v.analytic&&_finite(v.analytic)&&v.nodes>0&&v.nodes<=MOST_NODES&&v.regions>0&&v.regions<=MOST_NODES&&
+		v.grains>=0&&v.grains<=1073741824
+}
+
+fn _fibres(g: profile.MacroMaterial) -> bool { return g.layout==5||g.layout==6 }
+
+// Pores and crystals have no grains to give one by one.
+fn whole_only(g: profile.MacroMaterial) -> bool { return g.layout>=7&&g.layout<=9 }
+
+fn _widest(g: profile.MacroMaterial) -> f32 {
+	if !_fibres(g) { return 1.0 }
+	let two: f32 = 2.0
+	return min(two*g.aspect, 0.25)
+}
+
+// The largest width of what one sees of a grain.
+fn _width(g: profile.MacroMaterial) -> f32 {
+	let part: f32 = g.layout==7 ? 0.275 : g.layout==9 ? 0.075 : 1.0 // the rim of a pore, the arm of a snowflake
+	return g.large*_widest(g)*part
+}
+
+// The grain of a cell of a good patch.
+fn grain(p: GrainPatch, u, v: int) -> Grain? {
+	let g = p.look
+	if !good_patch(p)||whole_only(g)||u<0||v<0||u>=p.side||v>=p.side { return none }
+	let cu = p.first_u+long(u)
+	let cv = p.first_v+long(v)
+	let h = climate.mix(climate.mix(p.surface)^climate.mix(g.seed^0x62bb)^climate.mix(u64(cu)^0x91a3)^climate.mix(u64(cv)^0xde3f))
+	let cell = f64(g.cell)
+	var x = f32((f64(u)+0.1+0.8*f64(_chance(h, 1)))*cell)
+	var z = f32((f64(v)+0.1+0.8*f64(_chance(h, 3)))*cell)
+	let size = g.small+(g.large-g.small)*_chance(h, 4)
+	let one: f32 = 1.0
+	var aspect = g.aspect+(one-g.aspect)*_chance(h, 5)
+	var turn = _chance(h, 6)*6.2831855
+	if _fibres(g) {
+		aspect = g.aspect+(_widest(g)-g.aspect)*_chance(h, 5)
+		let half: f32 = 0.5
+		let two: f32 = 2.0
+		let r = half*size/g.cell
+		let along = g.layout==5
+		let ex = along ? r : r*aspect
+		let ey = along ? r*aspect : r
+		x = f32((f64(u)+f64(ex)+f64((one-two*ex)*_chance(h, 1)))*cell)
+		z = f32((f64(v)+f64(ey)+f64((one-two*ey)*_chance(h, 3)))*cell)
+		turn = along ? 0.0 : 1.5707964
+	}
+	return Grain { hash: h, u: cu, v: cv, x: x, y: _chance(h, 2)*g.tall, z: z, size: size, aspect: aspect, turn: turn, chance: _chance(h, 7) }
+}
+
+value struct _Node {
+	u, v, side: int
+}
+
+value struct _Ball {
+	x, y, z: f64
+	r: f64
+	depth: f64
+}
+
+struct _Work {
+	p: GrainPatch
+	v: GrainView
+	sides: [f64] // five numbers for each side of what the view sees: a plane and the length of its normal
+}
+
+fn _place(o, u, v, a, b: f32) -> f32 { return o+u*a+v*b }
+
+// Around a square of cells and all that can stand on it, a bit larger for rounding.
+fn _ball(p: GrainPatch, v: GrainView, n: _Node) -> _Ball {
+	let half: f32 = f32(n.side)*0.5
+	let s = p.look.cell
+	let a = (f32(n.u)+half)*s
+	let b = (f32(n.v)+half)*s
+	let x = f64(_place(p.x, p.ux, p.vx, a, b))
+	let y = f64(_place(p.y, p.uy, p.vy, a, b))
+	let z = f64(_place(p.z, p.uz, p.vz, a, b))
+	let r = f64(half)*f64(s)*1.4142135623730951*1.001+f64(p.look.tall)+f64(p.look.large)+f64(p.lift)
+	let extra = 8.0*1.1920928955078125e-7*(abs(x)+abs(y)+abs(z)+r+1.0)
+	let depth = (x-f64(v.x))*f64(v.fx)+(y-f64(v.y))*f64(v.fy)+(z-f64(v.z))*f64(v.fz)
+	return _Ball { x: x, y: y, z: z, r: r+extra, depth: depth }
+}
+
+fn _sides(clip: [f32], v: GrainView) -> [f64] {
+	let out: [f64] = []
+	if !v.cut { return out }
+	for k in 0..6 {
+		let sign = k%2==0 ? 1.0 : -1.0
+		let w = k==4&&v.from_zero ? 0.0 : 1.0
+		for i in 0..4 { push(out, w*f64(clip[i*4+3])+sign*f64(clip[i*4+k/2])) }
+		let at = k*5
+		push(out, sqrt(out[at]*out[at]+out[at+1]*out[at+1]+out[at+2]*out[at+2]))
+	}
+	return out
+}
+
+fn _outside(sides: [f64], b: _Ball) -> bool {
+	for k in 0..len(sides)/5 {
+		let at = k*5
+		if sides[at]*b.x+sides[at+1]*b.y+sides[at+2]*b.z+sides[at+3]<-b.r*sides[at+4] { return true }
+	}
+	return false
+}
+
+fn _detail(v: GrainView, width: f32, depth: f64) -> int {
+	let pixels = f64(width)*f64(v.scale)/(v.flat ? 1.0 : max(f64(v.nearest), depth))
+	if v.most==3&&pixels>=f64(v.analytic) { return 3 }
+	if v.most>=2&&pixels>=f64(v.surfel) { return 2 }
+	return v.most>=1&&pixels>=f64(v.point) ? 1 : 0
+}
+
+fn _kind(detail: int) -> GrainDetail {
+	return match detail {
+		1 => GrainDetail.Point
+		2 => GrainDetail.Surfel
+		3 => GrainDetail.Analytic
+		_ => GrainDetail.Aggregate
+	}
+}
+
+fn _emit(to: Plan, n: _Node, detail: int) {
+	push(to.regions, Region { u: n.u, v: n.v, side: n.side, detail: _kind(detail) })
+	let count = long(n.side)*long(n.side)
+	if detail==0 { to.left += count } else { to.drawn += count }
+}
+
+// The four quarters, the farthest first, as the last one pushed is the next to look at.
+fn _quarters(w: _Work, n: _Node, waiting: [_Node]) {
+	let h = n.side/2
+	let first = len(waiting)
+	for k in 0..4 {
+		let kid = _Node { u: n.u+(k&1)*h, v: n.v+(k>>1)*h, side: h }
+		let depth = _ball(w.p, w.v, kid).depth
+		push(waiting, kid)
+		var i = len(waiting)-1
+		while i>first&&_later(w, waiting[i-1], kid, depth) {
+			waiting[i] = waiting[i-1]
+			i -= 1
+		}
+		waiting[i] = kid
+	}
+}
+
+// Whether `a` comes after b, which is that deep.
+fn _later(w: _Work, a, b: _Node, depth: f64) -> bool {
+	let other = _ball(w.p, w.v, a).depth
+	if other!=depth { return other<depth }
+	return a.v!=b.v ? a.v<b.v : a.u<b.u
+}
+
+// Adds the regions of a good patch; `v` has what is left of the limits.
+fn _walk(w: _Work, to: Plan) {
+	let p = w.p
+	let v = w.v
+	let before = len(to.regions)
+	let nodes = to.nodes
+	let drawn = to.drawn
+	let width = _width(p.look)
+	let waiting = [_Node { u: 0, v: 0, side: p.side }]
+	while len(waiting)>0 {
+		let n = waiting[len(waiting)-1]
+		let _ = pop(waiting)
+		to.nodes += 1
+		let count = long(n.side)*long(n.side)
+		let b = _ball(p, v, n)
+		if _outside(w.sides, b) {
+			to.hidden += count
+			continue
+		}
+		let near = _detail(v, width, b.depth-b.r)
+		if near==0 {
+			_emit(to, n, 0)
+			continue
+		}
+		let rest = v.grains-(to.drawn-drawn)
+		let fits = count<=rest
+		if fits&&(n.side==1||near==_detail(v, width, b.depth+b.r)) {
+			_emit(to, n, near)
+			continue
+		}
+		// Each node that waits needs a look and a region of its own.
+		if n.side>1&&rest>0&&to.nodes-nodes+len(waiting)+4<=v.nodes&&len(to.regions)-before+len(waiting)+4<=v.regions {
+			_quarters(w, n, waiting)
+			continue
+		}
+		to.limited = true
+		_emit(to, n, fits ? near : 0)
+	}
+}
+
+fn _empty() -> Plan { return Plan { regions: [], all: 0, drawn: 0, left: 0, hidden: 0, nodes: 0, limited: false } }
+
+fn _one_patch(p: GrainPatch, v: GrainView, sides: [f64], to: Plan) {
+	if whole_only(p.look) {
+		_emit(to, _Node { u: 0, v: 0, side: p.side }, 0)
+		to.nodes += 1
+		return
+	}
+	_walk(_Work { p: p, v: v, sides: sides }, to)
+}
+
+fn plan(clip: [f32], v: GrainView, p: GrainPatch) -> Plan! {
+	if !good_patch(p)||!good_view(clip, v) { fail("invalid MACRO patch or view") }
+	let to = _empty()
+	to.all = long(p.side)*long(p.side)
+	_one_patch(p, v, _sides(clip, v), to)
+	return to
+}
+
+enum GrainRoute { Planned, Missing, Off, Limit }
+
+// What became of a patch: its regions, or all of it is left to the material.
+value struct GrainChoice {
+	route: GrainRoute
+	first, count: int
+	drawn, left, hidden: long
+	nodes: int
+}
+
+struct Scene {
+	plan: Plan
+	choices: [GrainChoice]
+}
+
+fn _before(patches: [GrainPatch], depth: [f64], i, k: int) -> bool {
+	if depth[i]!=depth[k] { return depth[i]<depth[k] }
+	let a = patches[i]
+	let b = patches[k]
+	if a.surface!=b.surface { return a.surface<b.surface }
+	if a.first_u!=b.first_u { return a.first_u<b.first_u }
+	if a.first_v!=b.first_v { return a.first_v<b.first_v }
+	if a.side!=b.side { return a.side<b.side }
+	if a.look.seed!=b.look.seed { return a.look.seed<b.look.seed }
+	return i<k
+}
+
+// All patches of a scene under one limit, the nearest first.
+fn scene(clip: [f32], v: GrainView, patches: [GrainPatch]) -> Scene! {
+	if !good_view(clip, v)||len(patches)>MOST_PATCHES { fail("invalid MACRO scene view or patch count") }
+	let to = _empty()
+	let choices: [GrainChoice] = []
+	let depth: [f64] = array(len(patches), 0.0)
+	let order: [int] = []
+	for i in 0..len(patches) {
+		let p = patches[i]
+		if !good_patch(p)||p.most<0||p.most>3 { fail("invalid MACRO scene patch or detail cap") }
+		let count = long(p.side)*long(p.side)
+		to.all += count
+		let use = p.ready&&p.most>0&&v.most>0
+		push(choices, GrainChoice { route: p.ready ? GrainRoute.Off : GrainRoute.Missing, first: 0, count: 0, drawn: 0, left: use ? 0 : count, hidden: 0, nodes: 0 })
+		if use {
+			let b = _ball(p, v, _Node { u: 0, v: 0, side: p.side })
+			depth[i] = b.depth-b.r
+			push(order, i)
+		} else {
+			to.left += count
+		}
+	}
+	sort_by(order, (i, k) => _before(patches, depth, i, k))
+	let sides = _sides(clip, v)
+	for i in order {
+		let p = patches[i]
+		var rest = v
+		rest.nodes = v.nodes-to.nodes
+		rest.regions = v.regions-len(to.regions)
+		rest.grains = v.grains-to.drawn
+		rest.most = min(v.most, p.most)
+		if rest.nodes<=0||rest.regions<=0||rest.grains<=0 {
+			let count = long(p.side)*long(p.side)
+			choices[i] = GrainChoice { route: GrainRoute.Limit, first: 0, count: 0, drawn: 0, left: count, hidden: 0, nodes: 0 }
+			to.left += count
+			to.limited = true
+			continue
+		}
+		let first = len(to.regions)
+		let drawn = to.drawn
+		let left = to.left
+		let hidden = to.hidden
+		let nodes = to.nodes
+		_one_patch(p, rest, sides, to)
+		choices[i] = GrainChoice { route: GrainRoute.Planned, first: first, count: len(to.regions)-first, drawn: to.drawn-drawn, left: to.left-left, hidden: to.hidden-hidden,
+			nodes: to.nodes-nodes }
+	}
+	return Scene { plan: to, choices: choices }
+}
+
+fn _some_patch() -> GrainPatch {
+	var look = profile.plain()
+	look.mode = profile.MacroMode.Granular
+	return GrainPatch { surface: 7, first_u: 0, first_v: 0, side: 64, x: 0.0, y: 0.0, z: 0.0, ux: 1.0, uy: 0.0, uz: 0.0, vx: 0.0, vy: 0.0, vz: -1.0, lift: 0.0,
+		look: look, most: 3, ready: true }
+}
+
+test "every grain is counted once" {
+	let clip: [f32] = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+	let v = GrainView { x: 0.0, y: 0.02, z: 0.01, fx: 0.0, fy: -1.0, fz: 0.0, scale: 540.0, nearest: 0.01, flat: false, from_zero: true, cut: false, point: 0.5,
+		surfel: 2.0, analytic: 8.0, most: 3, nodes: 4096, regions: 1024, grains: 65536 }
+	let p = _some_patch()
+	let r = plan(clip, v, p)?
+	assert r.all==4096&&r.drawn+r.left+r.hidden==4096
+	var side = 0
+	for x in r.regions { side += x.side*x.side }
+	assert side==4096
+	assert scene(clip, v, [p, p])?.plan.all==8192
+	assert grain(p, 3, 4)!=none&&grain(p, 64, 0)==none
+}

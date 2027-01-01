@@ -53,10 +53,10 @@ bool ClientSpine::create(const std::string& name, const Json& o, std::string& er
     for (const Json& a : o["idle"].items()) v.idle.push_back(a.str());
     spine::SpinePlayback& pb = v.playback;
     pb.tracks.defaultMix = float(o["mix"].toDouble(0.2));
-    if (o.has("skin")) spine::setPoseSkin(pb.pose, o.getStr("skin"));
+    if (o.has("skin")) pb.pose.setSkin(o.getStr("skin"));
     std::string anim = o.getStr("animation", v.idle.empty() ? std::string() : v.idle[0]);
-    if (anim.empty() && !pb.pose.data().animations.empty()) anim = pb.pose.data().animations[0].name;
-    if (!anim.empty()) spine::playAnimation(pb.tracks, 0, anim, o.getBool("loop", true));
+    if (anim.empty() && !pb.pose.data->animations.empty()) anim = pb.pose.data->animations[0];
+    if (!anim.empty()) pb.tracks.setAnimation(0, anim, o.getBool("loop", true));
     gfx::TextureDesc td;
     td.width = v.width;
     td.height = v.height;
@@ -86,21 +86,20 @@ bool ClientSpine::remove(const std::string& name) {
 bool ClientSpine::play(const std::string& name, const std::string& anim, bool loop, int track, bool add, float delay) {
     auto it = views_.find(name);
     if (it == views_.end()) return false;
-    return spine::playAnimation(portraits_.get<View>(it->second).playback.tracks, track, anim, loop, add, delay);
+    auto& tracks = portraits_.get<View>(it->second).playback.tracks;
+    return add ? tracks.addAnimation(track, anim, loop, delay) : tracks.setAnimation(track, anim, loop);
 }
 
 bool ClientSpine::skin(const std::string& name, const std::string& s) {
     auto it = views_.find(name);
     if (it == views_.end()) return false;
-    return spine::setPoseSkin(portraits_.get<View>(it->second).playback.pose, s);
+    return portraits_.get<View>(it->second).playback.pose.setSkin(s);
 }
 
 std::vector<std::string> ClientSpine::animations(const std::string& name) const {
-    std::vector<std::string> out;
     auto it = views_.find(name);
-    if (it != views_.end())
-        for (const auto& a : portraits_.tryGetConst<View>(it->second)->playback.pose.data().animations) out.push_back(a.name);
-    return out;
+    if (it == views_.end()) return {};
+    return portraits_.tryGetConst<View>(it->second)->playback.pose.data->animations;
 }
 
 void ClientSpine::render(float dt) {
@@ -113,18 +112,18 @@ void ClientSpine::render(float dt) {
         auto listener = [&](const spine::TrackEvent& e) {
             if (e.type == spine::TrackEvent::Complete && e.track == 0 && !v.idle.empty() &&
                 std::find(v.idle.begin(), v.idle.end(), e.animation) != v.idle.end()) {
-                v.nextIdle = true;   // switched after update(): the state is iterating its tracks now
+                v.nextIdle = true;   // switched after the step
             }
             if (!onEvent || (e.type != spine::TrackEvent::Event && e.type != spine::TrackEvent::Complete)) return;
             Json j = Json::object();
             j.set("view", Json::string(name));
             j.set("type", Json::string(e.type == spine::TrackEvent::Event ? "event" : "complete"));
             j.set("animation", Json::string(e.animation));
-            if (e.data) {
-                j.set("name", Json::string(e.data->name));
-                j.set("int", Json::number(int64_t(e.key->intValue)));
-                j.set("float", Json::number(double(e.key->floatValue)));
-                j.set("string", Json::string(e.key->string));
+            if (e.mark) {
+                j.set("name", Json::string(e.mark->name));
+                j.set("int", Json::number(int64_t(e.mark->intValue)));
+                j.set("float", Json::number(double(e.mark->floatValue)));
+                j.set("string", Json::string(e.mark->string));
             }
             pending.emplace_back(id, std::move(j));
         };
@@ -132,14 +131,14 @@ void ClientSpine::render(float dt) {
         if (v.nextIdle) {
             v.nextIdle = false;
             v.rnd = v.rnd * 1103515245u + 12345u;   // presentation only
-            spine::playAnimation(v.playback.tracks, 0, v.idle[(v.rnd >> 16) % v.idle.size()], true);
+            v.playback.tracks.setAnimation(0, v.idle[(v.rnd >> 16) % v.idle.size()], true);
         }
         if (!v.fitted) {   // frame the first posed frame once: the view doesn't zoom with the animation
-            spine::poseBounds(v.playback.pose, v.bounds);
+            v.bounds = v.playback.pose.bounds();
             v.fitted = true;
         }
         float mvp[16];
-        spine::fitMatrix(v.bounds, v.width, v.height, v.pad, flip, mvp);
+        spine::fitMatrix(v.bounds.data(), v.width, v.height, v.pad, flip, mvp);
         gfx::PassDesc pass;
         pass.colorTarget = v.target;
         pass.clearColor[0] = pass.clearColor[1] = pass.clearColor[2] = pass.clearColor[3] = 0;

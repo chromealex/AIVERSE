@@ -28,12 +28,7 @@
       "cmakeTarget": null,
       "dependencies": [
         "engine/core/FixedInterpolation.h",
-        "engine/core/FixedQuaternion.h",
-        "engine/core/FixedMatrix.h",
-        "engine/core/FixedCurves.h",
-        "engine/core/FixedNumerical.h",
-        "engine/core/FixedLinear.h",
-        "engine/core/FixedQR.h"
+        "engine/core/FixedQuaternion.h"
       ]
     },
     {
@@ -53,29 +48,27 @@
     },
     {
       "id": "graphs",
-      "version": "0.3.0",
+      "version": "0.4.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "engine/core/Graphs.h",
       "skill": "skills/core/nemi-graphs/SKILL.md",
-      "summary": "Graph traversal, weighted paths, connectivity, spanning forests and integral flows",
-      "notes": "Integer graph algorithms; signed paths flag negative cycles; flow budgets and restrictions documented in skill. No new verification.",
+      "summary": "Breadth-first ways, topological order, cheapest ways from many sources and connected parts",
+      "notes": "The code is the Fledge package graphs (engine/fledge/Graphs.h). Integer costs below 2^63 - 1; an edge, a vertex or a cost that is not valid gives no result.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_graphs",
       "runtime": "header",
-      "linkDependencies": [],
-      "packageDependencies": [],
-      "dependencies": [
-        "engine/core/GraphFlow.h",
-        "engine/core/GraphAnalysis.h"
-      ]
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
+      "packageDependencies": []
     },
     {
       "id": "spatial",
       "version": "0.15.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "engine/spatial/Spatial.h",
+      "source": "engine/spatial/BoxIndex.h",
       "skill": "skills/world/nemi-spatial-queries/SKILL.md",
       "summary": "Generic spatial grids, hashes, BVH and trees",
       "notes": "Engine-owned canonical integer queries; GameCore ordered bucket candidates use the shared dense backend; SpatialWorld uses the ordered sparse cell backend; PHYSIS uses budgeted ordinal point buckets; NEREID uses the shared allocation-free BVH visitor; Caverns uses shared budgeted grid/BVH point queries; TerraWeave building exclusion, scatter and residency use shared bounded point/cell traversal; TerraWeave road/polygon masks and sparse forest selection reuse shared point and ordered map traversal; Geometry and STRATA use shared exact homogeneous clip predicates; other query migration pending. Include engine/spatial headers; package target and namespace unchanged. Integer AABB; floating distance queries not lockstep guaranteed.",
@@ -85,38 +78,31 @@
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "engine/spatial/Bvh.h",
-        "engine/spatial/AdaptiveSpatial.h",
-        "engine/spatial/HierarchicalSpatial.h",
         "engine/spatial/SpatialTree.h",
         "engine/spatial/DenseBuckets.h",
         "engine/spatial/IntegerCellRange.h",
         "engine/spatial/BudgetedPointBuckets.h",
-        "engine/spatial/BudgetedPointBvh.h",
         "engine/spatial/OrderedCellMap.h",
-        "engine/spatial/HomogeneousClip.h",
-        "engine/spatial/HomogeneousClipShader.h",
+        "engine/compute/shaders/clip_box.fdg",
         "skills/core/nemi-spatial/SKILL.md"
       ]
     },
     {
       "id": "grid",
-      "version": "0.4.0",
+      "version": "0.5.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/Grid.h",
+      "source": "libraries/include/nemilib/algorithms/GpuGridFields.h",
       "skill": "skills/core/nemi-grid/SKILL.md",
-      "summary": "2D/3D grid traversal, components, morphology, distance fields and seeded watershed",
-      "notes": "Use row-major IDs. Zero cells are blocked. Bound work and cache under NativeState. Test borders and unreachable cells. algorithms/GpuGridFields.h is a bit-identical GPU twin of the distance fields, propagation, volume distance/flood/components and gridComponents (includes engine/spatial/GpuComputeKernel.h, see docs/compute-gpu.md); gridWatershed stays CPU-only.",
+      "summary": "Distance fields, parts and spreading values on 2D and 3D grids, on the CPU and the GPU",
+      "notes": "The CPU functions are the Fledge package grid, called through engine/fledge/Grid.h (link nemi_fledge). GpuGridFields.h is their bit-identical GPU twin (docs/compute-gpu.md). Row-major cells; every value of a mask but 0 counts. Bound work and cache under NativeState.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_grid",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "libraries/include/nemilib/algorithms/GridFields.h",
-        "libraries/include/nemilib/algorithms/GridVolume.h",
-        "libraries/include/nemilib/algorithms/GridWatershed.h"
+        "engine/fledge/Grid.h"
       ]
     },
     {
@@ -371,6 +357,12 @@
         "engine/gameplay/Configuration.h",
         "engine/platform/input/EnhancedInputCore.h",
         "engine/platform/input/InputFlowCore.h",
+        "engine/platform/input/InputFlow.cpp",
+        "engine/platform/input/InputFile.cpp",
+        "engine/platform/input/InputDevices.cpp",
+        "engine/platform/input/TouchMotion.h",
+        "engine/platform/input/VoiceInput.h",
+        "engine/platform/input/XrInput.h",
         "engine/platform/InputFlow.h",
         "engine/platform/EnhancedInputPresets.h",
         "engine/platform/EnhancedInputProfileIO.h",
@@ -401,7 +393,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -421,7 +415,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "diagnostics"
       ]
@@ -463,7 +459,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "diagnostics"
       ]
@@ -587,7 +585,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -657,7 +657,9 @@
         "engine/gameplay/Configuration.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -1025,6 +1027,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_tag_conditions",
       "dependencies": [
+        "engine/mechanics/fledge/Items.h",
+        "engine/mechanics/fledge/Items.cpp",
+        "engine/fledge/oaths.fdg",
+        "engine/fledge/SmallRows.h",
         "libraries/include/nemilib/systems/Oath.h",
         "tests/libraries/oath_tests.cpp",
         "libraries/include/nemilib/systems/OathInventory.h",
@@ -1186,7 +1192,7 @@
       "dependencies": [
         "docs/bots.md",
         "engine/game/ComputerPlayer.h",
-        "engine/game/ComputerPlayerTactics.cpp"
+        "engine/fledge/game/computer_player.fdg"
       ],
       "runtime": "header",
       "linkDependencies": [],
@@ -1543,6 +1549,13 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_weapon_policies",
       "dependencies": [
+        "engine/mechanics/fledge/Shots.h",
+        "engine/mechanics/fledge/Shots.cpp",
+        "engine/mechanics/fledge/Feeds.h",
+        "engine/mechanics/fledge/Feeds.cpp",
+        "engine/fledge/shots.fdg",
+        "engine/fledge/feeds.fdg",
+        "engine/fledge/SmallRows.h",
         "libraries/include/nemilib/mechanics/Configured.h",
         "engine/mechanics/Persistence.h",
         "libraries/include/nemilib/mechanics/Data.h",
@@ -1572,6 +1585,13 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_action_bots",
       "dependencies": [
+        "engine/mechanics/fledge/Duels.h",
+        "engine/mechanics/fledge/Duels.cpp",
+        "engine/fledge/duels.fdg",
+        "engine/fledge/SmallRows.h",
+        "engine/mechanics/fledge/Squads.h",
+        "engine/mechanics/fledge/Squads.cpp",
+        "engine/fledge/squads.fdg",
         "libraries/include/nemilib/bots/ActionBotCommon.h",
         "libraries/include/nemilib/bots/MeleeBot.h",
         "libraries/include/nemilib/bots/RangedBot.h",
@@ -1788,23 +1808,24 @@
     },
     {
       "id": "big-numbers",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-subsystem",
       "source": "libraries/include/nemilib/strategy/BigNumber.h",
       "skill": "skills/core/nemi-big-numbers/SKILL.md",
       "summary": "Exact bounded nonnegative integers (BigNumber), deterministic signed decimal floating numbers far beyond int64 (BigFloat: 18-digit mantissa, exponent up to 10^15, roots, log10, pow) and localized UI number formatting (suffix, scientific, engineering, letters, full)",
-      "notes": "Integer-only arithmetic: bit-identical on every platform, safe in ECS ticks. BigFloat rounds half away from zero at 18 digits. Formatting is presentation only; language presets via numberFormatFor, game tables via applyNumberOverrides. Persist through strategy/Persistence.h in NativeState. Capability I2. Do not duplicate built-in owners.",
-      "verifiedPlatforms": [
-        "macos-arm64"
-      ],
+      "notes": "The code is the Fledge package bignum, called through engine/fledge/BigNumber.h (link nemi_fledge). Integer-only arithmetic: bit-identical on every platform, safe in ECS ticks. BigFloat rounds half away from zero at 18 digits. Formatting is presentation only; language presets via numberFormatFor, game tables via applyNumberOverrides. Persist through strategy/Persistence.h in NativeState. Capability I2. Do not duplicate built-in owners.",
+      "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_big_numbers",
       "dependencies": [
+        "engine/fledge/BigNumber.h",
         "libraries/include/nemilib/strategy/Persistence.h",
         "docs/strategy-libraries.md"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": []
     },
     {
@@ -1896,7 +1917,9 @@
         "engine/core/Graphs.h"
       ],
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
       "packageDependencies": [
         "graphs"
       ]
@@ -2025,6 +2048,15 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_physical_interactions",
       "dependencies": [
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/carrying.fdg",
+        "engine/fledge/pushing.fdg",
+        "engine/fledge/ropes.fdg",
+        "engine/fledge/door_moves.fdg",
+        "engine/fledge/platforms.fdg",
+        "engine/fledge/breaking_things.fdg",
         "libraries/include/nemilib/mechanics/PhysicalCommon.h",
         "libraries/include/nemilib/mechanics/InteractionConfig.h",
         "libraries/include/nemilib/mechanics/Carry.h",
@@ -2102,6 +2134,10 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_sports_rules",
       "dependencies": [
+        "engine/mechanics/fledge/Games.h",
+        "engine/mechanics/fledge/Games.cpp",
+        "engine/fledge/sports.fdg",
+        "engine/fledge/sports_team.fdg",
         "libraries/include/nemilib/mechanics/SportsRules.h",
         "libraries/include/nemilib/mechanics/SportsFormation.h",
         "libraries/include/nemilib/bots/SportsBot.h",
@@ -2140,7 +2176,6 @@
         "libraries/include/nemilib/mechanics/ColonyData.h",
         "libraries/include/nemilib/mechanics/ColonyConfigured.h",
         "libraries/include/nemilib/mechanics/ColonyPersistence.h",
-        "libraries/include/nemilib/mechanics/SettlementJson.h",
         "engine/mechanics/Persistence.h",
         "libraries/include/nemilib/bots/ColonyPlanner.h",
         "libraries/include/nemilib/bots/ColonyPlannerData.h",
@@ -2174,6 +2209,11 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_survival_ecology",
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/life_body.fdg",
+        "engine/fledge/ecology.fdg",
+        "engine/fledge/animals.fdg",
         "libraries/include/nemilib/mechanics/Survival.h",
         "libraries/include/nemilib/mechanics/Ecology.h",
         "libraries/include/nemilib/mechanics/EcologyAnimals.h",
@@ -2181,7 +2221,6 @@
         "libraries/include/nemilib/mechanics/EcologyData.h",
         "libraries/include/nemilib/mechanics/SurvivalConfigured.h",
         "libraries/include/nemilib/mechanics/SurvivalPersistence.h",
-        "libraries/include/nemilib/mechanics/SettlementJson.h",
         "engine/mechanics/Persistence.h",
         "engine/mechanics/Senses.h",
         "examples/libraries/mechanics/production-survival/ecology.json",
@@ -3093,7 +3132,13 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/fledge/SmallRows.h",
+        "engine/mechanics/fledge/Items.h",
+        "engine/mechanics/fledge/Items.cpp",
+        "engine/fledge/items.fdg"
+      ]
     },
     {
       "id": "quest-journal",
@@ -3110,7 +3155,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/quests.fdg"
+      ]
     },
     {
       "id": "wounds-disease",
@@ -3161,7 +3211,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/relations.fdg"
+      ]
     },
     {
       "id": "utility-networks",
@@ -3180,6 +3235,12 @@
       ],
       "packageDependencies": [],
       "dependencies": [
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/pipes.fdg",
+        "engine/mechanics/fledge/Life.h",
+        "engine/mechanics/fledge/Life.cpp",
+        "engine/fledge/herds.fdg",
         "libraries/include/nemilib/mechanics/NexusHeat.h"
       ]
     },
@@ -3215,7 +3276,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/city_politics.fdg"
+      ]
     },
     {
       "id": "transit-schedules",
@@ -3232,7 +3298,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/transit.fdg"
+      ]
     },
     {
       "id": "tactics-levels",
@@ -3274,23 +3345,6 @@
       ]
     },
     {
-      "id": "turn-search",
-      "version": "0.1.0",
-      "layer": "simulation",
-      "status": "cpp-subsystem",
-      "source": "libraries/include/nemilib/bots/TurnSearch.h",
-      "skill": "skills/ai/nemi-turn-search/SKILL.md",
-      "summary": "Generic game-tree search for any turn rules: iterative-deepening alpha-beta with a node budget and seeded MCTS, both explaining the chosen move",
-      "notes": "Capability T4. Two-sided games; hidden information needs determinization by the owner (see card-games CardBot). Tests: tests/libraries/policy_mechanics_tests.cpp.",
-      "verifiedPlatforms": [],
-      "runtime": "header",
-      "cmakeTarget": "NEMI::lib_turn_search",
-      "linkDependencies": [
-        "nemi_engine"
-      ],
-      "packageDependencies": []
-    },
-    {
       "id": "hero-match",
       "version": "0.1.0",
       "layer": "simulation",
@@ -3305,7 +3359,12 @@
       "linkDependencies": [
         "nemi_engine"
       ],
-      "packageDependencies": []
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/mechanics/fledge/Society.h",
+        "engine/mechanics/fledge/Society.cpp",
+        "engine/fledge/hero_match.fdg"
+      ]
     },
     {
       "id": "watercraft",
@@ -3377,67 +3436,42 @@
       "packageDependencies": []
     },
     {
-      "id": "geometry-algorithms",
-      "version": "0.4.0",
-      "layer": "simulation",
-      "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/algorithms/Geometry2D.h",
-      "skill": "skills/core/nemi-geometry-algorithms/SKILL.md",
-      "summary": "Planar geometry, triangulation, Voronoi, 3D ray and primitive distance/overlap queries",
-      "notes": "Coordinate bound ±1e9; no render dependencies.",
-      "verifiedPlatforms": [],
-      "cmakeTarget": "NEMI::lib_geometry_algorithms",
-      "runtime": "header",
-      "linkDependencies": [],
-      "packageDependencies": [],
-      "dependencies": [
-        "libraries/include/nemilib/algorithms/GeometryClip.h",
-        "libraries/include/nemilib/algorithms/Voronoi.h",
-        "libraries/include/nemilib/algorithms/Geometry3D.h",
-        "libraries/include/nemilib/algorithms/GeometryDistance.h",
-        "libraries/include/nemilib/algorithms/GeometryConvex.h",
-        "libraries/include/nemilib/algorithms/GeometryEPA.h",
-        "libraries/include/nemilib/algorithms/GeometryManifold.h",
-        "libraries/include/nemilib/algorithms/GeometryContactCache.h",
-        "libraries/include/nemilib/algorithms/GeometrySweep.h"
-      ]
-    },
-    {
       "id": "random",
-      "version": "0.2.0",
+      "version": "0.3.0",
       "layer": "simulation",
       "status": "cpp-foundation",
       "source": "libraries/include/nemilib/algorithms/Random.h",
       "skill": "skills/core/nemi-random/SKILL.md",
-      "summary": "Portable RNG, weighted sampling, distributions, low discrepancy and spatial sampling",
-      "notes": "Explicit state; no replacement of simulation RNG.",
+      "summary": "Portable RNG, shuffles and weighted choice",
+      "notes": "Explicit state; no replacement of simulation RNG. Distributions and even points: random and package sampling of Fledge.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_random",
       "runtime": "header",
       "linkDependencies": [],
       "packageDependencies": [],
       "dependencies": [
-        "libraries/include/nemilib/algorithms/RandomSampling.h",
-        "libraries/include/nemilib/algorithms/RandomSequences.h",
-        "libraries/include/nemilib/algorithms/SpatialSampling.h",
-        "libraries/include/nemilib/algorithms/BlueNoise.h"
+        "engine/mechanics/fledge/Hands.h",
+        "engine/mechanics/fledge/Hands.cpp",
+        "engine/fledge/handling.fdg",
+        "engine/fledge/boats.fdg"
       ]
     },
     {
       "id": "noise",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "layer": "simulation",
       "status": "cpp-foundation",
-      "source": "libraries/include/nemilib/algorithms/Noise.h",
+      "source": "libraries/include/nemilib/algorithms/GpuNoise.h",
       "skill": "skills/core/nemi-noise/SKILL.md",
-      "summary": "Deterministic scalar, simplex, cellular, fractal, vector, warp, curl and SIMD batch noise",
-      "notes": "Fixed-point scalar kernels and allocation-free AoS/SoA batch sampling; NoiseSimd.h adds SSE2/AVX2/NEON interpolation for Value batch values, scalar fallback. Other kernels remain scalar. GpuNoise.h is a bit-identical GPU twin of every kernel (Vulkan, GLES 3.1, Metal; includes engine/spatial/GpuComputeKernel.h, see docs/compute-gpu.md). Legacy GenNoise unchanged.",
+      "summary": "Deterministic value, gradient, simplex, cellular, fractal, vector, warp and curl noise, on the CPU and the GPU",
+      "notes": "The CPU functions are the Fledge package noise, called through engine/fledge/Noise.h (link nemi_fledge). GpuNoise.h is their bit-identical GPU twin (docs/compute-gpu.md). Legacy GenNoise unchanged.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_noise",
       "runtime": "header",
       "linkDependencies": [],
-      "packageDependencies": [
-        "random"
+      "packageDependencies": [],
+      "dependencies": [
+        "engine/fledge/Noise.h"
       ]
     },
     {
@@ -3469,9 +3503,16 @@
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_process_simulation",
       "runtime": "header",
-      "linkDependencies": [],
+      "linkDependencies": [
+        "nemi_engine"
+      ],
       "packageDependencies": [
         "random"
+      ],
+      "dependencies": [
+        "engine/mechanics/fledge/Workflows.h",
+        "engine/mechanics/fledge/Workflows.cpp",
+        "engine/fledge/workflows.fdg"
       ]
     },
     {
@@ -3488,12 +3529,12 @@
       "runtime": "header",
       "dependencies": [
         "libraries/include/nemilib/mechanics/anatomy/AnatomyTypes.h",
+        "engine/mechanics/fledge/Anatomy.h",
+        "engine/fledge/anatomy.fdg",
+        "engine/fledge/anatomy_hits.fdg",
+        "engine/fledge/anatomy_file.fdg",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyBuilder.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyGeometry.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyWoundAndSupport.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyContext.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyPasses.h",
-        "libraries/include/nemilib/mechanics/anatomy/AnatomyRepair.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyPipeline.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomySpatialIndex.h",
         "libraries/include/nemilib/mechanics/anatomy/AnatomyPersistence.h",
@@ -3523,26 +3564,21 @@
       "version": "0.1.0",
       "layer": "presentation",
       "status": "cpp-foundation",
-      "source": "engine/geometry/fracture/MeshFracture.h",
+      "source": "engine/fledge/Breaking.h",
       "skill": "skills/core/nemi-mesh-fracture/SKILL.md",
-      "summary": "Engine-agnostic runtime mesh plane slicing, closed-loop cap triangulation with holes, connected island splitting, 2D radial glass shatter and 3D Voronoi fracture backed by SPATIUM",
-      "notes": "Zero engine/render dependency; reuses SPATIUM FloatBoxHierarchy, Tetrahedralization, Delaunay2, OrientedBox, ConvexHull3 and ConvexDecomposition. Presentation/geometry cooking driven by deterministic simulation seeds and cut planes. Tests: tests/libraries/mesh_fracture_tests.cpp.",
+      "summary": "Meshes that break or are cut: closed pieces around a blow or of a pane of glass, both sides of a plane, new sides with their texture, joints, mass and neighbours",
+      "notes": "Written in Fledge (engine/fledge/breaking.fdg over the package geometry), linked as nemi_fledge. For pictures and rigid bodies: float numbers, driven by seeds and planes of the simulation. Tests: tests/fledge/breaking.cpp.",
       "verifiedPlatforms": [],
       "cmakeTarget": "NEMI::lib_mesh_fracture",
       "runtime": "header",
       "dependencies": [
-        "engine/geometry/fracture/MeshFractureTypes.h",
-        "engine/geometry/fracture/MeshConnectivity.h",
-        "engine/geometry/fracture/MeshCapTriangulator.h",
-        "engine/geometry/fracture/MeshPlaneSlicer.h",
-        "engine/geometry/fracture/ShardProperties.h",
-        "engine/geometry/fracture/VoronoiFracture.h",
-        "tests/libraries/mesh_fracture_tests.cpp"
+        "engine/fledge/breaking.fdg",
+        "tests/fledge/breaking.cpp"
       ],
-      "linkDependencies": [],
-      "packageDependencies": [
-        "spatial"
-      ]
+      "linkDependencies": [
+        "nemi_fledge"
+      ],
+      "packageDependencies": []
     }
   ]
 }

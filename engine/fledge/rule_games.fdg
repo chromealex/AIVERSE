@@ -1,0 +1,375 @@
+// Rules of matches: goals on a map (nemilib/mechanics/MatchObjectivesData.h), sports (SportsData.h), senses (SensesData.h), stories (Data.h) and the
+// last one standing (engine/mechanics/laststanding/Data.h).
+use file_kit as kit
+use game_data as data
+use game_rows as doc
+use real
+use rule_files as rules
+use rule_rows as rows
+
+const _FAR: long = 100000000
+const _WIDE: long = 1000000000
+const _METRES = 1000000.0 // how far a match goes
+const _TICKS: long = 100000000
+
+fn _once(s: rows.Sheet, seen: {long: bool}, id: long, fault: str) {
+	if has(seen, id) { rows.say(s, fault) }
+	seen[id] = true
+}
+
+// ---- Goals.
+fn _length[T: real.Real](one: T, at: [long]) -> bool {
+	let x = real.ratio(one, at[0], 1000)
+	let y = real.ratio(one, at[1], 1000)
+	let z = real.ratio(one, at[2], 1000)
+	return x*x+y*y+z*z<real.ratio(one, 1, 100)
+}
+
+fn objectives(s: rows.Sheet, file: doc.At) {
+	let spots = "expected [x,y,z] in milli-metres"
+	let p = rows.place(s, file, "objectives", ["zones", "payload", "route"])
+	let zones = kit.has(p, "zones") ? rows.items(s, kit.at(p, "zones"), 256, "objectives.zones: expected array of at most 256") : []
+	rows.put(s, long(len(zones)))
+	let seen: {long: bool} = {}
+	for i in 0..len(zones) {
+		let q = rows.place(s, zones[i], $"objectives.zones[{i}]", ["id", "kind", "center", "radiusMilli", "heightMilli"])
+		let id = rows.num(s, q, "id", 1, rules.HIGHEST)
+		_once(s, seen, id, q.path+$".id: duplicate zone id {id}")
+		rows.word(s, q, "kind", ["capture", "hill", "extraction", "bombSite"], "expected \"capture\", \"hill\", \"extraction\" or \"bombSite\"")
+		rows.spot(s, kit.at(q, "center"), q.path+".center", 3, -_FAR, _FAR, spots)
+		rows.num(s, q, "radiusMilli", 1, _WIDE)
+		rows.num_or(s, q, "heightMilli", 1, _WIDE, _WIDE)
+	}
+	rows.put(s, kit.has(p, "payload") ? 1 : 0)
+	if kit.has(p, "payload") {
+		let q = rows.place(s, kit.at(p, "payload"), "objectives.payload", ["path", "checkpointsMilli"])
+		let way = rows.items(s, kit.at(q, "path"), 1024, "objectives.payload.path: expected array of at most 1024")
+		if len(way)<2 { rows.say(s, "objectives.payload.path: needs at least 2 points") }
+		rows.put(s, long(len(way)))
+		var last: [long] = [rows.ABSENT, 0, 0]
+		for i in 0..len(way) {
+			let path = $"objectives.payload.path[{i}]"
+			let now = rows.spot(s, way[i], path, 3, -_FAR, _FAR, spots)
+			if now[0]==last[0]&&now[1]==last[1]&&now[2]==last[2] { rows.say(s, path+": repeats the previous point") }
+			last = now
+		}
+		let stops = kit.has(q, "checkpointsMilli") ? rows.items(s, kit.at(q, "checkpointsMilli"), 256, "objectives.payload.checkpointsMilli: expected array of at most 256") : []
+		rows.put(s, long(len(stops)))
+		for i in 0..len(stops) { rows.num_at(s, stops[i], "objectives.payload.checkpointsMilli", $"[{i}]", 1, 1000000000000) }
+	}
+	let gates = kit.has(p, "route") ? _gates(s, kit.at(p, "route")) : []
+	rows.put(s, long(len(gates)))
+	var last: long = 0
+	for i in 0..len(gates) {
+		let q = rows.place(s, gates[i], $"objectives.route.gates[{i}]", ["id", "center", "normal", "radiusMilli"])
+		let id = rows.num(s, q, "id", 1, rules.HIGHEST)
+		if id<=last { rows.say(s, q.path+".id: gate ids must ascend") }
+		last = id
+		rows.spot(s, kit.at(q, "center"), q.path+".center", 3, -_FAR, _FAR, spots)
+		let normal = rows.spot(s, kit.at(q, "normal"), q.path+".normal", 3, -_FAR, _FAR, spots)
+		let short = s.exact ? _length(real.Fix { raw: 0 }, normal) : _length(real.Float { v: 0.0 }, normal)
+		if short { rows.say(s, q.path+".normal: needs a length of at least 100 milli-units") }
+		rows.num(s, q, "radiusMilli", 1, _WIDE)
+	}
+}
+
+fn _gates(s: rows.Sheet, v: doc.At) -> [doc.At] {
+	let r = rows.place(s, v, "objectives.route", ["gates"])
+	let all = rows.items(s, kit.at(r, "gates"), 1024, "objectives.route.gates: expected array of at most 1024")
+	if len(all)==0 { rows.say(s, "objectives.route.gates: needs at least 1 gate") }
+	return all
+}
+
+// ---- Sports.
+fn _pair(s: rows.Sheet, v: doc.At, path: str, far: long) -> [long] = rows.spot(s, v, path, 2, -far, far, "expected [x,y] in milli-units")
+
+fn _field(s: rows.Sheet, v: doc.At) {
+	let path = "sports.field"
+	let p = rows.place(s, v, path, ["halfLengthMilli", "halfWidthMilli", "goalHalfWidthMilli", "penaltyDepthMilli", "penaltyHalfWidthMilli", "penaltySpotMilli", "goalKickDepthMilli", "boundary", "faceoffSpotsMilli"])
+	let far: long = 10000000
+	let half = rows.num_or(s, p, "halfLengthMilli", 1, far, 20000)
+	let wide = rows.num_or(s, p, "halfWidthMilli", 1, far, 12000)
+	let goal = rows.num_or(s, p, "goalHalfWidthMilli", 1, far, 3000)
+	let depth = rows.num_or(s, p, "penaltyDepthMilli", 0, far, 6000)
+	let side = rows.num_or(s, p, "penaltyHalfWidthMilli", 0, far, 7000)
+	let spot = rows.num_or(s, p, "penaltySpotMilli", 0, far, 5000)
+	let kick = rows.num_or(s, p, "goalKickDepthMilli", 0, far, 3000)
+	rows.word_or(s, p, "boundary", ["lines", "walls", "faceoff"], 0, "expected lines, walls or faceoff")
+	let spots = kit.has(p, "faceoffSpotsMilli") ? rows.items(s, kit.at(p, "faceoffSpotsMilli"), 32, path+".faceoffSpotsMilli: expected an array of at most 32 spots") : []
+	rows.put(s, long(len(spots)))
+	let first = len(s.out)
+	for i in 0..len(spots) { _pair(s, spots[i], path+$".faceoffSpotsMilli[{i}]", far) }
+	if goal>wide { rows.say(s, path+".goalHalfWidthMilli: must not exceed halfWidthMilli") }
+	if depth>half||spot>half||kick>half { rows.say(s, path+".penaltyDepthMilli: penalty/goal-kick depths must not exceed halfLengthMilli") }
+	if side>wide { rows.say(s, path+".penaltyHalfWidthMilli: must not exceed halfWidthMilli") }
+	for i in 0..len(spots) { if abs(s.out[first+2*i])>half||abs(s.out[first+2*i+1])>wide { rows.say(s, path+$".faceoffSpotsMilli[{i}]: outside the field") } }
+}
+
+fn sports(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "sports", ["field", "formations"])
+	rows.put(s, kit.has(p, "field") ? 1 : 0)
+	if kit.has(p, "field") { _field(s, kit.at(p, "field")) }
+	let all = kit.has(p, "formations") ? rows.items(s, kit.at(p, "formations"), 64, "sports.formations: expected an array of at most 64 formations") : []
+	rows.put(s, long(len(all)))
+	let seen: {long: bool} = {}
+	for i in 0..len(all) {
+		let path = $"sports.formations[{i}]"
+		let f = rows.place(s, all[i], path, ["id", "slots"])
+		if !kit.has(f, "id")||!kit.has(f, "slots") { rows.say(s, path+": id and slots are required") }
+		let id = rows.num(s, f, "id", 1, rules.HIGHEST)
+		_once(s, seen, id, path+$".id: duplicate id {id}")
+		let slots = doc.list_of(s.r.doc, kit.at(f, "slots"))
+		if len(slots)==0||len(slots)>32 { rows.say(s, path+".slots: expected 1..32 slots") }
+		rows.put(s, long(len(slots)))
+		var last: long = 0
+		for k in 0..len(slots) {
+			let q = rows.place(s, slots[k], path+$".slots[{k}]", ["id", "role", "baseMilli", "attackMilli", "defendMilli", "ballPullMilli"])
+			if !kit.has(q, "id")||!kit.has(q, "role")||!kit.has(q, "baseMilli") { rows.say(s, q.path+": id, role and baseMilli are required") }
+			let id = rows.num(s, q, "id", 1, rules.HIGHEST)
+			if id<=last { rows.say(s, q.path+".id: slot ids must be strictly ascending") }
+			last = id
+			rows.word(s, q, "role", ["keeper", "defender", "midfielder", "forward"], "expected keeper, defender, midfielder or forward")
+			_pair(s, kit.at(q, "baseMilli"), q.path+".baseMilli", 1000)
+			for key in ["attackMilli", "defendMilli"] { if kit.has(q, key) { _pair(s, kit.at(q, key), q.path+"."+key, 1000) } else { rows.no_spot(s, 2) } }
+			rows.maybe(s, q, "ballPullMilli", 0, 1000)
+		}
+	}
+}
+
+// ---- Senses.
+fn _ids(s: rows.Sheet, p: kit.Place, key: str) -> [long] {
+	let path = p.path+"."+key
+	return rows.ids(s, rows.items_if(s, kit.at(p, key), 64, path+": expected an array of at most 64 ids"), path, 1)
+}
+
+fn senses(s: rows.Sheet, file: doc.At) {
+	let p = rows.place(s, file, "senses", ["disguises", "hidingSpots"])
+	for key in ["disguises", "hidingSpots"] { if kit.has(p, key) { rows.items(s, kit.at(p, key), 4096, "senses."+key+": expected an array of at most 4096 entries") } }
+	let masks = doc.list_of(s.r.doc, kit.at(p, "disguises"))
+	rows.put(s, long(len(masks)))
+	let seen: {long: bool} = {}
+	for v in masks {
+		let q0 = rows.place(s, v, "senses.disguises[]", ["id", "factions", "zones", "blownBy", "scaleMilli", "trespassScaleMilli"])
+		let id = rows.num(s, q0, "id", 1, rules.HIGHEST)
+		let q = kit.Place { o: q0.o, path: $"senses.disguise {id}" }
+		_once(s, seen, id, q.path+": duplicate id")
+		if len(_ids(s, q, "factions"))==0 { rows.say(s, q.path+".factions: list at least one fooled team") }
+		_ids(s, q, "zones")
+		_ids(s, q, "blownBy")
+		rows.maybe(s, q, "scaleMilli", 0, 4000)
+		rows.maybe(s, q, "trespassScaleMilli", 0, 4000)
+	}
+	let spots = doc.list_of(s.r.doc, kit.at(p, "hidingSpots"))
+	rows.put(s, long(len(spots)))
+	let had: {long: bool} = {}
+	for v in spots {
+		let q0 = rows.place(s, v, "senses.hidingSpots[]", ["id", "position", "capacity"])
+		let id = rows.num(s, q0, "id", 1, rules.HIGHEST)
+		let q = kit.Place { o: q0.o, path: $"senses.hidingSpot {id}" }
+		_once(s, had, id, q.path+": duplicate id")
+		rows.spot(s, kit.at(q, "position"), q.path+".position", 3, -_FAR, _FAR, "expected [x,y,z] in milli-metres")
+		rows.maybe(s, q, "capacity", 1, 64)
+	}
+}
+
+// ---- Stories. Their faults name what is wrong, but not where.
+fn _told(s: rows.Sheet, p: kit.Place, key, label: str) -> long {
+	let v = kit.at(p, key)
+	let quiet = kit.reader(s.r.doc, s.exact)
+	let n = rules.integer(quiet, v, "", "", -rules.HIGHEST-1, rules.HIGHEST)
+	if quiet.wrong!="" { rows.say(s, "story."+label+(kit.is_number(s.r, v) ? ": invalid integer" : ": expected integer")) }
+	rows.put(s, n)
+	return n
+}
+
+fn _words(s: rows.Sheet, p: kit.Place) {
+	let word = rows.text(s, kit.at(p, "textKey"))
+	if word=="" { rows.say(s, "story: expected nonempty localization key") }
+	rows.put_text(s, word)
+}
+
+fn story(s: rows.Sheet, file: doc.At) {
+	let root = rows.place(s, file, "story", ["nodes"])
+	let nodes = rows.items(s, kit.at(root, "nodes"), 10000, "story.nodes: expected at most 10000 nodes")
+	rows.put(s, long(len(nodes)))
+	let seen: {long: bool} = {}
+	for v in nodes {
+		let p = rows.place(s, v, "story", ["id", "textKey", "choices"])
+		let id = _told(s, p, "id", "id")
+		_words(s, p)
+		let ways = rows.items(s, kit.at(p, "choices"), 128, "story.choices: expected at most 128 choices")
+		rows.put(s, long(len(ways)))
+		for w in ways {
+			let q = rows.place(s, w, "story", ["id", "next", "textKey", "conditions", "changes"])
+			_told(s, q, "id", "choice.id")
+			_told(s, q, "next", "next")
+			_words(s, q)
+			for key in ["conditions", "changes"] { if kit.has(q, key) { rows.items(s, kit.at(q, key), 256, "story."+key+": expected at most 256 records") } }
+			let when = doc.list_of(s.r.doc, kit.at(q, "conditions"))
+			rows.put(s, long(len(when)))
+			for c in when {
+				let r = rows.place(s, c, "story", ["key", "minimum", "maximum"])
+				for key in ["key", "minimum", "maximum"] { _told(s, r, key, key) }
+			}
+			let then = doc.list_of(s.r.doc, kit.at(q, "changes"))
+			rows.put(s, long(len(then)))
+			for c in then {
+				let r = rows.place(s, c, "story", ["key", "value", "add"])
+				if kit.has(r, "add")&&kit.kind(s.r, kit.at(r, "add"))!=data.TRUTH { rows.say(s, "story.add: expected bool") }
+				_told(s, r, "key", "key")
+				_told(s, r, "value", "value")
+				rows.put(s, doc.flag(s.r.doc, kit.at(r, "add"), false) ? 1 : 0)
+			}
+		}
+		_once(s, seen, id, "story: duplicate node id")
+	}
+}
+
+// ---- The last one standing. Distances are metres, times are steps.
+fn _tick(s: rows.Sheet, p: kit.Place, key: str, low, other: long) -> long = rows.num_or(s, p, key, low, _TICKS, other)
+
+// A number between two others; `other` if it is left out, then the caller's stays.
+fn _size(s: rows.Sheet, p: kit.Place, key: str, low, high, other: f64) -> f64 {
+	let v = kit.at(p, key)
+	if v.row<0 {
+		rows.put(s, rows.ABSENT)
+		return other
+	}
+	let path = p.path+"."+key
+	let n = kit.is_number(s.r, v) ? rows.size_of(s, v) : rows.Size { row: 0, size: 0.0, fits: false }
+	if !n.fits { rows.say(s, path+": expected number") }
+	// limits as the numbers of the simulation have them
+	let least = _near(s, low)
+	if n.size<least||n.size>high { rows.say(s, path+": must be in "+rows.four(least)+".."+rows.four(high)) }
+	rows.put(s, n.row)
+	return n.size
+}
+
+fn _near(s: rows.Sheet, x: f64) -> f64 = s.exact ? floor(x*65536.0+0.5)/65536.0 : x
+
+fn _far(s: rows.Sheet, p: kit.Place, key: str, low, other: f64) -> f64 = _size(s, p, key, low, _METRES, other)
+
+fn _point(s: rows.Sheet, v: doc.At, path: str) -> [f64] {
+	let out = [0.0, 0.0]
+	let two = doc.list_of(s.r.doc, v)
+	if len(two)!=2 {
+		rows.say(s, path+": expected [x,z] in metres")
+		return out
+	}
+	for i in 0..2 {
+		if !kit.is_number(s.r, two[i]) {
+			rows.say(s, path+": expected [x,z] in metres")
+			continue
+		}
+		let n = rows.size_of(s, two[i])
+		if !n.fits||abs(n.size)>_METRES { rows.say(s, path+": coordinates must stay within +/-1000000") }
+		rows.put(s, n.row)
+		out[i] = n.size
+	}
+	return out
+}
+
+fn _wide[T: real.Real](one: T, a, b: [f64]) -> f64 {
+	let x = real.from_steps(one, long((b[0]-a[0])*65536.0))
+	let y = real.from_steps(one, long((b[1]-a[1])*65536.0))
+	return real.float(real.part(real.root(x*x+y*y), 2))
+}
+
+fn _flags(s: rows.Sheet, p: kit.Place, keys: [str]) { rows.flags(s, p, keys, "expected true or false") }
+
+fn _ring(s: rows.Sheet, z: kit.Place, a, b: [f64]) {
+	let path = z.path
+	rows.put(s, kit.has(z, "center") ? 1 : 0)
+	if kit.has(z, "center") { _point(s, kit.at(z, "center"), path+".center") }
+	let x = b[0]-a[0]
+	let y = b[1]-a[1]
+	let half = s.exact ? _wide(real.Fix { raw: 0 }, a, b) : sqrt(x*x+y*y)/2.0
+	var last = _far(s, z, "radius", 0.01, half)
+	_tick(s, z, "startTick", 0, 0)
+	_size(s, z, "centerPull", 0.0, 1.0, 1.0)
+	let harm = rows.num_or(s, z, "preDamage", 0, 1000000, 0)
+	let pause = _tick(s, z, "preDamageInterval", 0, 0)
+	if harm!=0&&pause==0 { rows.say(s, path+".preDamageInterval: needs at least 1 tick when preDamage is set") }
+	let phases = doc.list_of(s.r.doc, kit.at(z, "phases"))
+	if len(phases)==0||len(phases)>32 { rows.say(s, path+".phases: expected 1..32 phases") }
+	rows.put(s, long(len(phases)))
+	for i in 0..len(phases) {
+		let q = rows.place(s, phases[i], path+$".phases[{i}]", ["wait", "shrink", "radius", "damage", "interval", "center"])
+		_tick(s, q, "wait", 0, 0)
+		_tick(s, q, "shrink", 0, 1)
+		if !kit.has(q, "radius") { rows.say(s, q.path+".radius: required") }
+		let now = _far(s, q, "radius", 0.0, 0.0)
+		if now>last { rows.say(s, q.path+".radius: must not exceed the previous radius ("+rows.four(last)+")") }
+		last = now
+		let hurt = rows.num_or(s, q, "damage", 0, 1000000, 1)
+		let every = _tick(s, q, "interval", 0, 30)
+		if hurt!=0&&every==0 { rows.say(s, q.path+".interval: needs at least 1 tick when damage is set") }
+		rows.put(s, kit.has(q, "center") ? 1 : 0)
+		if kit.has(q, "center") { _point(s, kit.at(q, "center"), q.path+".center") }
+	}
+}
+
+fn last_standing(s: rows.Sheet, file: doc.At, root: str) {
+	let j = rows.place(s, file, root, ["bounds", "zone", "flight", "drop", "bombardment", "supplyDrops", "standings", "lobby"])
+	if kit.kind(s.r, kit.at(j, "bounds"))==data.NOTHING { rows.say(s, root+".bounds: required") }
+	let area = kit.below(s.r, j, "bounds", ["min", "max"])
+	let a = _point(s, kit.at(area, "min"), area.path+".min")
+	let b = _point(s, kit.at(area, "max"), area.path+".max")
+	if !(a[0]<b[0]&&a[1]<b[1]) { rows.say(s, area.path+": min must be below max on both axes") }
+	if kit.kind(s.r, kit.at(j, "zone"))==data.NOTHING { rows.say(s, root+".zone: required") }
+	_ring(s, kit.below(s.r, j, "zone", ["center", "radius", "startTick", "centerPull", "phases", "preDamage", "preDamageInterval"]), a, b)
+	for key in ["flight", "drop", "bombardment", "supplyDrops", "standings", "lobby"] {
+		let there = kit.has(j, key)
+		rows.put(s, there ? 1 : 0)
+		if !there { continue }
+		if key=="flight" {
+			let p = kit.below(s.r, j, key, ["speed", "altitude", "margin", "crossRadius", "doorOpen", "exitCarry"])
+			_size(s, p, "speed", 0.001, 1000.0, 0.0)
+			for k in ["altitude", "margin", "crossRadius"] { _far(s, p, k, 0.0, 0.0) }
+			rows.maybe(s, p, "doorOpen", 0, _TICKS)
+			_size(s, p, "exitCarry", 0.0, 1.0, 0.0)
+		} else if key=="drop" {
+			let p = kit.below(s.r, j, key, ["gravity", "fallSpeed", "diveFallSpeed", "glideSpeed", "diveGlideSpeed", "chuteFallSpeed", "chuteSpeed", "steer", "autoDeployHeight", "minDeployHeight", "chuteDelay"])
+			_size(s, p, "gravity", 0.001, 1000.0, 0.0)
+			let fall = _size(s, p, "fallSpeed", 0.001, 1000.0, 2.0)
+			let dive = _size(s, p, "diveFallSpeed", 0.001, 1000.0, 3.0)
+			for k in ["glideSpeed", "diveGlideSpeed", "chuteFallSpeed", "chuteSpeed", "steer"] { _size(s, p, k, 0.001, 1000.0, 0.0) }
+			let own = _far(s, p, "autoDeployHeight", 0.0, 150.0)
+			let least = _far(s, p, "minDeployHeight", 0.0, 40.0)
+			rows.maybe(s, p, "chuteDelay", 0, _TICKS)
+			if dive<fall { rows.say(s, p.path+".diveFallSpeed: must be at least fallSpeed") }
+			if own<least { rows.say(s, p.path+".autoDeployHeight: must be at least minDeployHeight") }
+		} else if key=="bombardment" {
+			let p = kit.below(s.r, j, key, ["firstTick", "interval", "duration", "maxStrikes", "radius", "warning", "shellInterval", "shellsPerVolley", "shellRadius", "damage"])
+			rows.maybe(s, p, "firstTick", 0, _TICKS)
+			let every = _tick(s, p, "interval", 1, 3600)
+			let lasts = _tick(s, p, "duration", 1, 600)
+			if lasts>every { rows.say(s, p.path+".duration: must not exceed interval") }
+			rows.maybe(s, p, "maxStrikes", 0, _TICKS)
+			_far(s, p, "radius", 0.01, 0.0)
+			rows.maybe(s, p, "warning", 0, _TICKS)
+			rows.maybe(s, p, "shellInterval", 1, _TICKS)
+			rows.maybe(s, p, "shellsPerVolley", 1, 64)
+			_far(s, p, "shellRadius", 0.01, 0.0)
+			rows.maybe(s, p, "damage", 0, 1000000)
+		} else if key=="supplyDrops" {
+			let p = kit.below(s.r, j, key, ["firstTick", "interval", "maxDrops", "fall", "altitude", "lootTable", "edgeMargin"])
+			rows.maybes(s, p, ["firstTick", "interval", "maxDrops", "fall"], [0, _TICKS, 1, _TICKS, 0, 256, 0, _TICKS])
+			_far(s, p, "altitude", 0.0, 0.0)
+			rows.maybe(s, p, "lootTable", 1, rules.HIGHEST)
+			_far(s, p, "edgeMargin", 0.0, 0.0)
+		} else if key=="standings" {
+			let keys = ["knockdowns", "finishKnocked", "friendlyCredit"]
+			_flags(s, kit.below(s.r, j, key, keys), keys)
+		} else {
+			let p = kit.below(s.r, j, key, ["minPlayers", "fillPlayers", "maxPlayers", "maxWait", "countdown", "fillWithBots"])
+			let most = rows.num_or(s, p, "maxPlayers", 1, 1024, 100)
+			let fill = rows.num_or(s, p, "fillPlayers", 1, 1024, min(100, most))
+			let least = rows.num_or(s, p, "minPlayers", 1, 1024, min(2, fill))
+			if least>fill||fill>most { rows.say(s, p.path+": needs minPlayers <= fillPlayers <= maxPlayers") }
+			rows.maybe(s, p, "maxWait", 0, _TICKS)
+			rows.maybe(s, p, "countdown", 0, _TICKS)
+			_flags(s, p, ["fillWithBots"])
+		}
+	}
+}

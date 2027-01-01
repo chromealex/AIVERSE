@@ -1,0 +1,49 @@
+use game/match_run as run
+use game/match_setup as setup
+use game_data as data
+use process_forms as forms
+
+fn _match(flags: str,groups: [str]) -> run.Run! {
+	let rows = join(array(12,"\"............\""),",")
+	let docs = data.new_object()
+	for kind in forms.ids() {
+		if any(groups,k=>starts_with(kind,k)) { data.put(docs,kind,data.parse(forms.usual(kind))?) }
+	}
+	let p = setup.begin(setup.Wish {
+		rules:"{\"nativeModules\":[{\"id\":\"world_processes\",\"config\":"+flags+"}],\"victory\":{\"mode\":\"score\",\"seconds\":1000,\"keyLoses\":false},\"types\":{\"hall\":{\"structure\":true,\"health\":{\"max\":500},\"footprint\":[2,2]}}}"
+		map_:"{\"size\":[12,12],\"terrain\":["+rows+"],\"players\":[{\"team\":1},{\"team\":2}],\"entities\":[{\"id\":\"a\",\"type\":\"hall\",\"pos\":[3,3],\"owner\":1,\"components\":"+data.write(docs)+"},{\"type\":\"hall\",\"pos\":[8,8],\"owner\":2}]}"
+		seed:1,rate:20,ways:-1,host:none,script:none,delay:0,record:true,role:run.Role.Offline
+	})?
+	return p.run
+}
+
+test "world suite orders explicit and authored groups identically" {
+	let flags = "{\"society\":true,\"granular\":true,\"morph\":true,\"circuit\":true}"
+	let groups = ["Morph","Circuit","Granular","Society"]
+	let order = ["morph.constraints","circuit.switch_inputs","circuit.power_logic","circuit.device_outputs",
+		"granular.settle","society.knowledge","society.npc_reactions"]
+	for r in [_match(flags,[])?,_match("{}",groups)?,_match(flags,groups)?] {
+		assert len(r.project_parts.all)==15
+		assert join(filter(map(r.systems,s=>s.name),name=>contains(order,name)),",")==join(order,",")
+		assert run.step(r)
+		let saved = run.write(r)
+		assert run.step(r)
+		let expected = run.checksum(r)
+		assert run.read(r,saved)==""&&run.step(r)&&run.checksum(r)==expected
+	}
+}
+
+test "world suite restores all 33 authored components with the native group order" {
+	let groups = ["Echo","Fracture","Aether","Morph","Crowd","Imprint","Circuit","Granular","Evolve","Society"]
+	let order = ["echo.propagation","fracture.support","aether.transport","morph.constraints","crowd.nav_routes",
+		"crowd.avoidance","imprint.crowd_sampling","imprint.motion_trails","imprint.diffusion",
+		"circuit.switch_inputs","circuit.power_logic","circuit.device_outputs","granular.settle",
+		"evolve.physis_climate","evolve.succession","society.knowledge","society.npc_reactions"]
+	let r = _match("{}",groups)?
+	assert len(r.project_parts.all)==38
+	assert join(filter(map(r.systems,s=>s.name),name=>contains(order,name)),",")==join(order,",")
+	for i in 0..5 { assert run.step(r) }
+	let loaded = _match("{}",groups)?
+	assert run.read(loaded,run.write(r))==""
+	for i in 0..10 { assert run.step(r)&&run.step(loaded)&&run.checksum(r)==run.checksum(loaded) }
+}

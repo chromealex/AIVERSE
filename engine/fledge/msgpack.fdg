@@ -1,0 +1,230 @@
+// MessagePack, https://msgpack.org. A value is a row of items: a list or a map stands before what it holds. Nothing here
+// trusts the bytes that were read: what does not fit is refused.
+
+const NIL = 0
+const BOOL = 1
+const INT = 2 // below zero
+const UINT = 3
+const FLOAT32 = 4
+const FLOAT64 = 5
+const STR = 6
+const BIN = 7
+const ARRAY = 8
+const MAP = 9
+const EXT = 10
+const TROUBLE = 11
+
+const SHORT = 0
+const DEEP = 1
+const LARGE = 2
+const RESERVED = 3
+
+value struct Item {
+	bits: long // the number; where text and bytes begin; how many a list or a map holds; where trouble was met
+	size: long // of text and bytes
+	kind: int
+	extra: int // the type of an EXT; what the trouble is
+}
+
+// The functions below write at `n` and give the place behind what they wrote.
+fn _byte(out: [u8], n, v: int) -> int {
+	out[n] = v
+	return n+1
+}
+
+// A first byte, then the lowest bytes of v, the highest first.
+fn _marked(out: [u8], n, mark: int, v: long, bytes: int) -> int {
+	out[n] = mark
+	if bytes==8 {
+		out[n+1] = int(v>>56&255)
+		out[n+2] = int(v>>48&255)
+		out[n+3] = int(v>>40&255)
+		out[n+4] = int(v>>32&255)
+	}
+	let end = n+bytes
+	if bytes>=4 {
+		out[end-3] = int(v>>24&255)
+		out[end-2] = int(v>>16&255)
+	}
+	if bytes>=2 { out[end-1] = int(v>>8&255) }
+	out[end] = int(v&255)
+	return end+1
+}
+
+fn _whole(out: [u8], at: int, v: long, negative: bool) -> int {
+	if !negative {
+		if v>=0&&v<128 { return _byte(out, at, int(v)) }
+		else if v>=0&&v<256 { return _marked(out, at, 0xcc, v, 1) }
+		else if v>=0&&v<65536 { return _marked(out, at, 0xcd, v, 2) }
+		else if v>=0&&v<=0xffffffff { return _marked(out, at, 0xce, v, 4) }
+		else { return _marked(out, at, 0xcf, v, 8) }
+	} else if v>=-32 { return _byte(out, at, int(v&255)) }
+	else if v>=-128 { return _marked(out, at, 0xd0, v, 1) }
+	else if v>=-32768 { return _marked(out, at, 0xd1, v, 2) }
+	else if v>=-2147483648 { return _marked(out, at, 0xd2, v, 4) }
+	else { return _marked(out, at, 0xd3, v, 8) }
+}
+
+// How long text, bytes and containers are: `small` for one byte, or 0 where the format has none.
+fn _size(out: [u8], at: int, n: long, small, middle, large: int) -> int {
+	if n<=255&&small!=0 { return _marked(out, at, small, n, 1) }
+	else if n<=65535 { return _marked(out, at, middle, n, 2) }
+	else { return _marked(out, at, large, n, 4) }
+}
+
+fn _text_size(out: [u8], at: int, n: long, old: bool) -> int {
+	if n<=31 { return _byte(out, at, 0xa0|int(n)) } else { return _size(out, at, n, old ? 0 : 0xd9, 0xda, 0xdb) }
+}
+
+fn _ext_size(out: [u8], at: int, size: long, kind: int) -> int {
+	let fixed = size==1 ? 0xd4 : size==2 ? 0xd5 : size==4 ? 0xd6 : size==8 ? 0xd7 : size==16 ? 0xd8 : 0
+	let n = fixed!=0 ? _byte(out, at, fixed) : _size(out, at, size, 0xc7, 0xc8, 0xc9)
+	return _byte(out, n, kind&255)
+}
+
+fn _count(out: [u8], at: int, n: long, few, middle, large: int) -> int {
+	if n<=15 { return _byte(out, at, few|int(n)) } else { return _size(out, at, n, 0, middle, large) }
+}
+
+// `old`: the format before 2013, where text and bytes are the same and EXT is only its bytes.
+fn write(items: [Item], bytes: [u8], old: bool) -> [u8] {
+	let out: [u8] = array(room(items, bytes), 0)
+	return out[..write_to(items, bytes, old, out)]
+}
+
+// Enough for `write_to`: no item has more than 9 bytes before its text.
+fn room(items: [Item], bytes: [u8]) -> int = len(items)*9+len(bytes)
+
+// Writes at the start of `out` and tells how many bytes.
+fn write_to(items: [Item], bytes: [u8], old: bool, out: [u8]) -> int {
+	var n = 0
+	for v in items {
+		if v.kind==STR||v.kind==BIN||v.kind==EXT {
+			if v.kind==STR||old { n = _text_size(out, n, v.size, old) }
+			else if v.kind==BIN { n = _size(out, n, v.size, 0xc4, 0xc5, 0xc6) }
+			else { n = _ext_size(out, n, v.size, v.extra) }
+			let from = int(v.bits)
+			let size = int(v.size)
+			for i in 0..size { out[n+i] = bytes[from+i] }
+			n += size
+		}
+		else if v.kind==INT||v.kind==UINT { n = _whole(out, n, v.bits, v.kind==INT&&v.bits<0) }
+		else if v.kind==FLOAT64 { n = _marked(out, n, 0xcb, v.bits, 8) }
+		else if v.kind==FLOAT32 { n = _marked(out, n, 0xca, v.bits, 4) }
+		else if v.kind==BOOL { n = _byte(out, n, v.bits!=0 ? 0xc3 : 0xc2) }
+		else if v.kind==ARRAY { n = _count(out, n, v.bits, 0x90, 0xdc, 0xdd) }
+		else if v.kind==MAP { n = _count(out, n, v.bits, 0x80, 0xde, 0xdf) }
+		else { n = _byte(out, n, 0xc0) }
+	}
+	return n
+}
+
+fn _number(b: [u8], at, bytes: int) -> long {
+	var v: long = 0
+	for i in at..at+bytes { v = v<<8|long(b[i]) }
+	return v
+}
+
+fn _signed(v: long, bytes: int) -> long {
+	let up = 64-8*bytes
+	return v<<up>>up
+}
+
+// What a first byte says: what follows it, and how many bytes the number or the size after it has.
+value struct _Mark {
+	kind: int
+	bytes: int
+	size: int // known without reading, or -1
+}
+
+fn _mark(b: int) -> _Mark {
+	if b<=0x7f||b>=0xe0 { return _Mark { kind: b<=0x7f ? UINT : INT, bytes: 0, size: b } }
+	if b<=0x8f { return _Mark { kind: MAP, bytes: 0, size: b&15 } }
+	if b<=0x9f { return _Mark { kind: ARRAY, bytes: 0, size: b&15 } }
+	if b<=0xbf { return _Mark { kind: STR, bytes: 0, size: b&31 } }
+	if b==0xc0 { return _Mark { kind: NIL, bytes: 0, size: 0 } }
+	if b==0xc1 { return _Mark { kind: TROUBLE, bytes: 0, size: 0 } }
+	if b<=0xc3 { return _Mark { kind: BOOL, bytes: 0, size: b&1 } }
+	if b<=0xc6 { return _Mark { kind: BIN, bytes: 1<<b-0xc4, size: -1 } }
+	if b<=0xc9 { return _Mark { kind: EXT, bytes: 1<<b-0xc7, size: -1 } }
+	if b<=0xcb { return _Mark { kind: b==0xca ? FLOAT32 : FLOAT64, bytes: b==0xca ? 4 : 8, size: -1 } }
+	if b<=0xcf { return _Mark { kind: UINT, bytes: 1<<b-0xcc, size: -1 } }
+	if b<=0xd3 { return _Mark { kind: INT, bytes: 1<<b-0xd0, size: -1 } }
+	if b<=0xd8 { return _Mark { kind: EXT, bytes: 0, size: 1<<b-0xd4 } }
+	if b<=0xdb { return _Mark { kind: STR, bytes: 1<<b-0xd9, size: -1 } }
+	if b<=0xdd { return _Mark { kind: ARRAY, bytes: 2<<b-0xdc, size: -1 } }
+	return _Mark { kind: MAP, bytes: 2<<b-0xde, size: -1 }
+}
+
+fn _refused(what, at: int) -> [Item] {
+	return [Item { bits: long(at), size: 0, kind: TROUBLE, extra: what }]
+}
+
+// The first value of `b` and, as the last item, a UINT with the number of bytes it took; or one item of TROUBLE.
+fn read(b: [u8], most_deep, most_items: long) -> [Item] {
+	let out: [Item] = []
+	let left: [long] = [] // what the open lists and maps still wait for
+	var held: long = 0
+	var at = 0
+	while true {
+		if at==len(b) { return _refused(SHORT, at) }
+		let first = int(b[at])
+		let m = _mark(first)
+		if m.kind==TROUBLE { return _refused(RESERVED, at) }
+		at++
+		if m.bytes>len(b)-at { return _refused(SHORT, at) }
+		var v = m.size>=0 ? long(m.size) : _number(b, at, m.bytes)
+		at += m.bytes
+		var item = Item { bits: v, size: 0, kind: m.kind, extra: 0 }
+		if m.kind==INT {
+			item.bits = m.bytes==0 ? long(first)-256 : _signed(v, m.bytes)
+			if item.bits>=0 { item.kind = UINT }
+		} else if m.kind==STR||m.kind==BIN||m.kind==EXT {
+			if m.kind==EXT {
+				if at==len(b) { return _refused(SHORT, at) }
+				item.extra = int(_signed(long(b[at]), 1))
+				at++
+			}
+			if v>long(len(b)-at) { return _refused(SHORT, at) }
+			item.bits = long(at)
+			item.size = v
+			at += int(v)
+		}
+		push(out, item)
+		if m.kind==ARRAY||m.kind==MAP {
+			if long(len(left))>=most_deep { return _refused(DEEP, at) }
+			// each needs a byte at least: an absurd number is refused before memory is taken for it
+			if v>long(len(b)-at)||held+v>most_items { return _refused(LARGE, at) }
+			held += v
+			push(left, m.kind==MAP ? 2*v : v)
+		} else if len(left)>0 {
+			left[len(left)-1]--
+		}
+		while len(left)>0&&left[len(left)-1]==0 {
+			pop(left)
+			if len(left)>0 { left[len(left)-1]-- }
+		}
+		if len(left)==0 { break }
+	}
+	push(out, Item { bits: long(at), size: 0, kind: UINT, extra: 0 })
+	return out
+}
+
+fn trouble(what: int, at: long) -> str {
+	let words = ["unexpected end of data", "nesting too deep", "container too large", "reserved byte 0xc1"]
+	return $"{words[what]} at byte {at}"
+}
+
+test "values and their bytes" {
+	let one: fn(int, long) -> Item = (kind, bits) => Item { bits: bits, size: 0, kind: kind, extra: 0 }
+	let list = [one(MAP, 1), Item { bits: 0, size: 1, kind: STR, extra: 0 }, one(ARRAY, 2), one(INT, -129), one(UINT, 300)]
+	let b = write(list, [97], false)
+	assert len(b)==10&&b[0]==0x81&&b[4]==0xd1&&b[5]==0xff&&b[6]==0x7f&&b[7]==0xcd&&b[9]==44
+	let back = read(b, 64, 100)
+	assert len(back)==6
+	assert back[3].bits==-129&&back[4].bits==300&&back[5].bits==10
+	assert read(b[..5], 64, 100)[0].kind==TROUBLE
+	assert read([0xdd, 255, 255, 255, 255, 0], 64, 100)[0].extra==LARGE
+	assert read([0x91, 0x91, 0], 1, 100)[0].extra==DEEP
+	assert trouble(RESERVED, 3)=="reserved byte 0xc1 at byte 3"
+}

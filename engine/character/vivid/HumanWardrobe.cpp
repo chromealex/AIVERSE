@@ -1,14 +1,14 @@
 #include "HumanWardrobe.h"
+#include "engine/render/PoseCalls.h"
 #include <set>
 namespace nemi::vivid {
 using namespace render;
+using fledge::detail::view;
 namespace {
-float3 direction(const mat4& m,float3 v){auto r=m*float4{v.x,v.y,v.z,0};return {r.x,r.y,r.z};}
 void need(bool ok,const std::string& message){if(!ok)throw std::invalid_argument(message);}
-void key(const Json& value){need(value.isString()&&!value.str().empty()&&value.str().size()<=512,"Invalid wardrobe asset/name");}
-void names(const Json& list){need(list.isArray()&&list.size()<=256,"Invalid hidden mesh list");for(const auto& v:list.items())key(v);}
-float3 vec(const Json& j,float3 fallback){if(j.isNull())return fallback;need(j.isArray()&&j.size()==3,"Expected XYZ vector");float v[3];for(int k=0;k<3;++k){need(j[size_t(k)].isNumber()&&std::isfinite(j[size_t(k)].toDouble())&&std::abs(j[size_t(k)].toDouble())<=100,"Invalid transform");v[k]=float(j[size_t(k)].toDouble());}return {v[0],v[1],v[2]};}
-void known(const Json& j,std::initializer_list<const char*> fields){need(j.isObject(),"Expected wardrobe object");for(const auto& [k,v]:j.members()){bool ok=false;for(auto f:fields)ok|=k==f;need(ok,"Unknown wardrobe field: "+k);}}
+fl_arr_mat4 mats(const std::vector<render::mat4>& m){return {reinterpret_cast<::mat4*>(const_cast<render::mat4*>(m.data())),int64_t(m.size())};}
+void done(int failed){if(failed!=0)throw std::invalid_argument(nemi_fdg_error());}
+float3 vec(const Json& j,float3 other){return j.isNull()?other:float3{float(j[0].toDouble()),float(j[1].toDouble()),float(j[2].toDouble())};} // checked by validateHumanWardrobe
 void hide(Model& model,const Json& list){for(const auto& name:list.items()) {bool found=false;for(const auto& mesh:model.meshes)found|=mesh.name==name.str();for(auto& node:model.nodes)if(node.mesh>=0&&model.meshes[size_t(node.mesh)].name==name.str()){node.mesh=-1;node.skin=-1;found=true;}need(found,"Hidden mesh not found: "+name.str());}}
 void prune(Model& m){
  std::vector<int> remap(m.meshes.size(),-1);std::vector<MeshDef> meshes;
@@ -92,65 +92,66 @@ void mask(Model& model,const Json& entry,const FileReader& reader,int size) {
  need(m.baseTex<0||(source&&!runtimeGraphImage(*source)),"Body mask requires an authored CPU texture");
  Image out;out.name=m.name+".visibility";out.width=source?source->width:size;out.height=source?source->height:size;out.repeat=source?source->repeat:true;
  if(source){need(source->rgba.size()==size_t(out.width)*out.height*4,"Body colour pixels unavailable");out.rgba=source->rgba;}else out.rgba.resize(size_t(out.width)*out.height*4,255);
- for(int y=0;y<out.height;++y)for(int x=0;x<out.width;++x){const size_t from=(size_t(y*maskImage.height/out.height)*maskImage.width+x*maskImage.width/out.width)*4;const size_t to=(size_t(y)*out.width+x)*4+3;out.rgba[to]=uint8_t((unsigned(out.rgba[to])*maskImage.rgba[from]+127)/255);}
+ nemi_fdg_wardrobe_hide(items(std::span(out.rgba)),out.width,out.height,items(std::span(maskImage.rgba)),maskImage.width,maskImage.height);
  const int imageIndex=int(model.images.size());model.images.push_back(std::move(out));setImportedMaterialImage(m,&Material::baseTex,imageIndex);if(m.alpha==AlphaMode::Opaque){m.alpha=AlphaMode::Mask;m.alphaCutoff=.5f;}
 }
-// Bake the bind-pose deformation into vertices and morph vectors; move joint
-// pivots and translation keys by the corresponding bind offset. Runtime retains
-// the original single skeleton/Animator, with no live body modifier required.
-void body(Model& m,const HumanAppearance& look) {
- bool active=false;for(const auto& f:appearanceFields)if(std::string_view(f.key).starts_with("body.")&&look.get(f.key)!=1)active=true;if(!active)return;
- const auto sourceVertices=m.vertices;
- const auto old=m.bindWorld;auto warped=old;applyHumanBody(m,look,warped);
- auto next=old;std::vector<bool> joints(m.nodes.size());for(const auto& skin:m.skins)for(int n:skin.joints)joints.at(size_t(n))=true;
- std::vector<float3> offsets(m.nodes.size());
- for(int index:m.order){auto& n=m.nodes[size_t(index)];const auto p=n.parent<0?mat4{}:next[size_t(n.parent)];if(joints[size_t(index)]){const auto newT=p.inverse().transformPoint({warped[size_t(index)].m[12],warped[size_t(index)].m[13],warped[size_t(index)].m[14]});offsets[size_t(index)]=newT-n.t;n.t=newT;}next[size_t(index)]=p*mat4::trs(n.t,n.r,n.s);}
- std::set<int> owners;
- for(size_t ni=0;ni<m.nodes.size();++ni){const auto& node=m.nodes[ni];if(node.mesh<0)continue;need(owners.insert(node.mesh).second,"Body bake requires unique mesh owners");
-  auto local=next[ni].inverse();
-  if(node.skin>=0){const auto& skin=m.skins.at(size_t(node.skin));need(!skin.joints.empty(),"Empty character skin");const auto rest=old.at(size_t(skin.joints[0]))*skin.inverseBind.at(0);for(size_t j=1;j<skin.joints.size();++j){const auto check=old.at(size_t(skin.joints[j]))*skin.inverseBind.at(j);for(int k=0;k<16;++k)need(std::abs(check.m[k]-rest.m[k])<.003f,"Nonuniform skin bind space cannot bake body");}local=rest.inverse();}
-  std::vector<int> levels{node.mesh};
-  for(const auto& lod:m.meshes[size_t(node.mesh)].lods)levels.push_back(lod.mesh);
-  for(int meshIndex:levels){
-  auto& mesh=m.meshes.at(size_t(meshIndex));
-  for(auto& p:mesh.primitives){std::vector<bool> referenced(p.vertexCount);for(uint32_t ii=0;ii<p.indexCount;++ii){const auto vertex=m.indices.at(p.firstIndex+ii);need(vertex>=p.firstVertex&&vertex-p.firstVertex<p.vertexCount,"Primitive vertex range invalid");referenced[vertex-p.firstVertex]=true;}
-  for(uint32_t vi=0;vi<p.vertexCount;++vi){if(!referenced[vi])continue;auto& v=m.vertices.at(p.firstVertex+vi);v=sourceVertices.at(p.firstVertex+vi);mat4 deform;
-   // Quantized UNORM weights can sum to 254 or 256. Match the GPU
-   // normalization exactly; dividing by 255 dents adjacent triangles.
-   const bool skinned=node.skin>=0&&!p.jointPalette.empty();
-   if(skinned){mat4 rest;for(float& x:rest.m)x=0;for(float& x:deform.m)x=0;const auto& skin=m.skins.at(size_t(node.skin));const float total=float(v.weights[0])+v.weights[1]+v.weights[2]+v.weights[3];need(total>0,"Unweighted skinned vertex");for(int k=0;k<4;++k)if(v.weights[k]){const size_t j=p.jointPalette.at(v.joints[k]);const auto matrix=warped.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j);const auto original=old.at(size_t(skin.joints.at(j)))*skin.inverseBind.at(j);for(int c=0;c<16;++c){deform.m[c]+=matrix.m[c]*(v.weights[k]/total);rest.m[c]+=original.m[c]*(v.weights[k]/total);}}deform=rest.inverse()*deform;}
-   else deform=local*warped[ni];
-   v.pos=deform.transformPoint(v.pos);const auto normal=skinned?deform:deform.normalMatrix();v.nrm=normalize(direction(normal,v.nrm));const auto tangent=normalize(direction(deform,{v.tangent.x,v.tangent.y,v.tangent.z}));v.tangent={tangent.x,tangent.y,tangent.z,v.tangent.w};
-   for(int target=0;target<p.morphTargets;++target){const size_t off=(size_t(target)*p.vertexCount+vi)*6;need(off+6<=p.morphDeltas.size(),"Missing CPU morphs");auto& d=p.morphDeltas;const auto dp=direction(deform,{d[off],d[off+1],d[off+2]}),dn=direction(normal,{d[off+3],d[off+4],d[off+5]});d[off]=dp.x;d[off+1]=dp.y;d[off+2]=dp.z;d[off+3]=dn.x;d[off+4]=dn.y;d[off+5]=dn.z;}
-  }}
-  }
- }
- for(auto& skin:m.skins)for(size_t j=0;j<skin.joints.size();++j){const size_t n=size_t(skin.joints[j]);skin.inverseBind[j]=next[n].inverse()*old[n]*skin.inverseBind[j];}
- for(auto& clip:m.clips)for(auto& c:clip.channels)if(c.path==AnimChannel::Translation){const auto d=offsets.at(size_t(c.node));const size_t stride=c.interp==AnimChannel::CubicSpline?9:3,start=c.interp==AnimChannel::CubicSpline?3:0;for(size_t k=start;k+2<c.values.size();k+=stride){c.values[k]+=d.x;c.values[k+1]+=d.y;c.values[k+2]+=d.z;}}
- m.finalize();
+// Works the build of the body into vertices, shapes of the face, joints and keys of the clips, so that nothing has to bend the body later.
+void body(Model& m, const HumanAppearance& look) {
+    bool active = false;
+    for (const auto& f : appearanceFields()) active |= std::string_view(f.key).starts_with("body.") && look.get(f.key) != 1;
+    if (!active) return;
+    const auto from = m.vertices;
+    const auto old = m.bindWorld;
+    auto warped = old;
+    applyHumanBody(m, look, warped);
+    std::vector<BodyNode> nodes;
+    nodes.reserve(m.nodes.size());
+    for (const auto& n : m.nodes) nodes.push_back({n.parent, 0, {n.t.x, n.t.y, n.t.z}, {n.s.x, n.s.y, n.s.z}, {n.r.x, n.r.y, n.r.z, n.r.w}});
+    for (const auto& skin : m.skins)
+        for (int n : skin.joints) nodes.at(size_t(n)).joint = 1;
+    auto next = old;
+    std::vector<vec3> moves(m.nodes.size(), vec3{});
+    nemi_fdg_body_stand(whole(m.order), items(std::span(nodes)), mats(warped), mats(next), {moves.data(), int64_t(moves.size())});
+    for (size_t i = 0; i < moves.size(); ++i) m.nodes[i].t = {nodes[i].place.x, nodes[i].place.y, nodes[i].place.z};
+    std::set<int> owners;
+    std::vector<render::mat4> to, rest;
+    for (size_t ni = 0; ni < m.nodes.size(); ++ni) {
+        const auto& node = m.nodes[ni];
+        if (node.mesh < 0) continue;
+        need(owners.insert(node.mesh).second, "Body bake requires unique mesh owners");
+        const auto* skin = node.skin >= 0 ? &m.skins.at(size_t(node.skin)) : nullptr;
+        auto local = next[ni].inverse();
+        if (skin) {
+            need(!skin->joints.empty(), "Empty character skin");
+            ::mat4 back;
+            done(nemi_fdg_body_space(whole(skin->joints), mats(old), mats(skin->inverseBind), &back));
+            std::memcpy(static_cast<void*>(&local), &back, sizeof local);
+        }
+        std::vector<int> levels{node.mesh};
+        for (const auto& lod : m.meshes[size_t(node.mesh)].lods) levels.push_back(lod.mesh);
+        for (int level : levels)
+            for (auto& p : m.meshes.at(size_t(level)).primitives) {
+                need(size_t(p.firstVertex) + p.vertexCount <= m.vertices.size() && size_t(p.firstIndex) + p.indexCount <= m.indices.size(), "Primitive vertex range invalid");
+                to.clear(), rest.clear();
+                if (skin)
+                    for (const auto j : p.jointPalette) {
+                        const auto n = size_t(skin->joints.at(j));
+                        to.push_back(warped.at(n) * skin->inverseBind.at(j));
+                        rest.push_back(old.at(n) * skin->inverseBind.at(j));
+                    }
+                done(nemi_fdg_body_bake(items(std::span(m.vertices)), items(std::span(from)), view(std::span(m.indices).subspan(p.firstIndex, p.indexCount)), int(p.firstVertex),
+                                        int(p.vertexCount), mats(to), mats(rest), given(local * warped[ni]), p.morphTargets, view(p.morphDeltas)));
+            }
+    }
+    for (auto& skin : m.skins) nemi_fdg_body_tie(whole(skin.joints), mats(next), mats(old), mats(skin.inverseBind));
+    for (auto& clip : m.clips)
+        for (auto& c : clip.channels)
+            if (c.path == AnimChannel::Translation) nemi_fdg_body_shift(view(c.values), moves.at(size_t(c.node)), c.interp == AnimChannel::CubicSpline);
+    m.finalize();
 }
 }
 void bakeHumanBody(Model& model,const HumanAppearance& look){(void)HumanAppearance::fromJson(look.toJson());body(model,look);}
-void validateHumanWardrobe(const Json& r) {
- known(r,{"version","hiddenMeshes","items","sockets"});
- if(r.has("sockets")){
-  need(r["sockets"].isArray()&&r["sockets"].size()<=128,"Too many sockets");std::set<std::string> socketNames;
-  for(const auto& socket:r["sockets"].items()){
-   known(socket,{"name","bone","translation","rotation","scale"});key(socket["name"]);key(socket["bone"]);need(socketNames.insert(socket.getStr("name")).second,"Duplicate socket name");
-   vec(socket["translation"],{});vec(socket["rotation"],{});const auto scale=vec(socket["scale"],{1,1,1});need(scale.x>.001f&&scale.y>.001f&&scale.z>.001f,"Socket scale must be positive");
-  }
- }need(r["version"].isNumber()&&r["version"].toDouble()==1,"Wardrobe version must be 1");names(r["hiddenMeshes"]);need(r["items"].isArray()&&r["items"].size()<=32,"Wardrobe allows up to 32 items");std::set<std::string> ids,slots;
- for(const auto& item:r["items"].items()){
-  known(item,{"id","asset","slot","enabled","bone","translation","rotation","scale","hideMeshes","masks","finish","independentRig","attachmentRule","socket","tint"});
-  need(!item.has("tint")||(item["tint"].isArray()&&item["tint"].size()==3&&[&]{for(const auto& c:item["tint"].items())if(!c.isNumber()||!(c.toDouble()>=0&&c.toDouble()<=4))return false;return true;}()),"Clothing tint must be [r,g,b] in 0..4");
-  if(item.has("attachmentRule")){need(item.getStr("attachmentRule")=="keep_world"||item.getStr("attachmentRule")=="snap","Invalid attachment rule");need(item.getBool("independentRig"),"Attachment rules require a separate skeleton");}
-  if(item.has("socket")){need(item["socket"].isString(),"Invalid socket name");need(item.getStr("socket").empty()||item.getStr("bone").empty(),"Choose bone or socket, not both");}
-need(!item.has("independentRig")||item["independentRig"].type()==Json::Type::Bool,"Invalid independent rig flag");need(!item.has("finish")||item.getStr("finish")=="cloth"||item.getStr("finish")=="source","Unknown clothing finish");key(item["id"]);key(item["asset"]);key(item["slot"]);need(ids.insert(item.getStr("id")).second,"Duplicate clothing ID");need((item["enabled"]==Json::fromBool(true)||item["enabled"]==Json::fromBool(false)),"Clothing enabled must be boolean");
-  if(item.getBool("enabled"))need(slots.insert(item.getStr("slot")).second,"Choose one clothing item per slot");
-  need(item["bone"].isString()&&item.getStr("bone").size()<=256,"Invalid socket bone");vec(item["translation"],{});vec(item["rotation"],{});const auto s=vec(item["scale"],{1,1,1});need(s.x>.001f&&s.y>.001f&&s.z>.001f,"Accessory scale must be positive");names(item["hideMeshes"]);
-  need(item["masks"].isArray()&&item["masks"].size()<=16,"Too many body masks");for(const auto& mask:item["masks"].items()){known(mask,{"material","texture"});key(mask["material"]);key(mask["texture"]);}
- }
-}
+void validateHumanWardrobe(const Json& r) { done(nemi_fdg_wardrobe_check(given(r.dump(-1)))); }
 Json inspectHumanWardrobe(const Model& model){auto result=Json::object(),meshes=Json::array(),bones=Json::array(),materials=Json::array();std::set<std::string> names;for(const auto& n:model.nodes){if(n.mesh>=0)names.insert(model.meshes.at(size_t(n.mesh)).name);bones.push(Json::string(n.name));}for(const auto& n:names)meshes.push(Json::string(n));for(const auto& m:model.materials)materials.push(Json::string(m.name));result.set("meshes",meshes);result.set("bones",bones);result.set("materials",materials);return result;}
 std::unique_ptr<Model> assembleHumanCharacter(const std::string& base,const FileReader& read,const Json& wardrobe,const HumanAppearance& look,int size,const HumanFaceShape* face){
  validateHumanWardrobe(wardrobe);auto model=loadModel(base,read);need(bool(model),"Cannot import base character");requireOfflineImages(*model);model->finalize();

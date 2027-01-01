@@ -29,9 +29,7 @@ Json robotDocument();
 Json edit(const Json &document, const Json &commands);
 Build build(const Json &document, const std::atomic<bool> *cancel = nullptr, GeometryCache *cache = nullptr);
 Mesh geometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-Mesh volumeCsgGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-Mesh cableGeometry(const Json &specification, const std::atomic<bool> *cancel = nullptr);
-// Stage M9 (Curves.cpp). A curve: a point list, or {"type": polyline|catmullRom|bezier|circle|rect, "points",
+// Stage M9 (engine/fledge/curve_asked.fdg). A curve: a point list, or {"type": polyline|catmullRom|bezier|circle|rect, "points",
 // "closed", "samples", "round", "radius", "size", "angle", "center", "resample"}; dims 2 (profiles) or 3 (paths;
 // circle and rect lie in XZ). length[i] is the arclength at points[i] (one more entry when closed).
 struct CurveSamples {
@@ -41,18 +39,8 @@ struct CurveSamples {
 };
 CurveSamples sampleCurve(const Json &specification, int dimensions, bool closedDefault = false);
 Json curveJson(const CurveSamples &curve);
-// sweep (profile along path: twist, scale, up, caps, smooth), loft (sections: profile/at/rotate/scale, samples,
-// smooth, steps, caps) and lathe (profile, segments, angle, caps, smooth). extrude is a sweep along a fixed path.
-Mesh sweepGeometry(const Json &specification, const std::vector<render::float3> *fixedPath = nullptr);
-Mesh loftGeometry(const Json &specification);
-Mesh latheGeometry(const Json &specification);
 Mesh booleanMesh(const Mesh &a, const Mesh &b, const std::string &operation);
-void bevelConvex(Mesh &mesh, float amount);
-void smoothSubdivision(Mesh &mesh, int levels);
 void modifier(Mesh &mesh, const Json &operation);
-// Mesh operations of stage M2 (MeshOps.cpp): weld, smooth, displace, solidify, decimate, remesh. Returns false for
-// other kinds.
-bool meshOperation(Mesh &mesh, const Json &operation, const std::atomic<bool> *cancel = nullptr);
 Mesh remeshVolume(const Mesh &source, int resolution, int dimension, const std::atomic<bool> *cancel = nullptr);
 // Parts (stage M3, Parts.cpp): built-in part library and instance expansion (run by build before parameters).
 Json builtinParts();
@@ -88,11 +76,9 @@ Json physicsBodies(const Json &collision, const std::string &prefix, const std::
 // Stage M8. Split a node into 2..32 editable Voronoi pieces (boolean intersect of the node and a cell each) and report
 // bonds between pieces whose cells share a face (for FRACTURE members/bonds). Returns {document, pieces, bonds}.
 Json fractureDocument(const Json &document, const std::string &node, int pieces, uint64_t seed);
-// Texture baking (4.1.0, TextureBake.cpp): build() bakes every visible node with a "bake" key from its source node
+// Texture baking (4.1.0, engine/fledge/model_paint.fdg): build() bakes every visible node with a "bake" key from its source node
 // (default itself) into its UVs and, with "lods":true, into each LOD level: normal, occlusion, curvature masks and
 // procedural wear (edge wear, dirt, chips) as textures of a material copy. Returns per-node reports ("textureBakes").
-Json applyTextureBakes(Model &model, const Json &document, const std::map<std::string, Mesh> &built,
-                       const std::atomic<bool> *cancel = nullptr);
 Json textureBakeCatalog();
 // SHATTER D2. Turn a fractureDocument result into a destruction asset (engine/destruction/Asset.h, format
 // "aiverse.destruction" v1): one chunk per piece with world bounds, an intact level-0 chunk (options.intact, default
@@ -105,12 +91,7 @@ Json gizmoEdit(const Json &document, const std::string &node, const std::string 
 // Stage M10: gizmo with snapping {"move": metres, "angle": degrees, "scale": step} (0 or missing = free).
 Json gizmoEdit(const Json &document, const std::string &node, const std::string &mode, float dx, float dy, float yaw,
                float pitch, const Json &snap);
-// Stage M10 (Edges.cpp). Modifiers: bevelEdges {amount, segments, angle, convex, concave, min, max} chamfers (segments
-// 1) or rounds sharp edges of any manifold mesh; symmetrize {axis, keep, at} cuts at a plane and mirrors the kept
-// half; reflect {axis} mirrors in place.
-void bevelEdges(Mesh &mesh, const Json &operation);
-void symmetrize(Mesh &mesh, const Json &operation);
-void reflect(Mesh &mesh, const Json &operation);
+// Stage M10 (engine/fledge/model_place.fdg).
 // Snap a world point to the built model: options {targets: [vertex, edge, face, grid] in priority order, radius,
 // grid, node (only), exclude}. Returns {kind, position, normal?, node?, distance}.
 Json snapPoint(const Model &model, render::float3 point, const Json &options = Json());
@@ -120,7 +101,6 @@ Json placeOnSurface(const Json &document, const std::string &node, const std::st
                     GeometryCache *cache = nullptr);
 // Mirror a top-level node into a new node across a parent-space plane (axis x/y/z through the parent origin).
 Json mirrorNode(const Json &document, const std::string &node, const std::string &newId, const std::string &axis);
-render::quat basisRotation(render::float3 up, render::float3 forward);
 std::string exportGlb(const Model &model);
 Pose samplePose(const Model &model, const Json &request);
 std::string exportGlb(const Model &model, const Json& assetExtras);

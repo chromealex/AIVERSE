@@ -5,10 +5,12 @@
 // loot nearby (weapons not owned, better gear, medkits / ammo), healing when hurt and out of combat.
 // Bot state is the BotMemory component (ActorState bytes, saved and hashed); meshes are derived from collision at setup.
 #include "ActorModule.h"
+#include "engine/fledge/Call.h"
 #include "engine/bots/Combatant.h"
 #include "engine/bots/Persistence.h"
 #include <algorithm>
 namespace nemi::actor {
+using fledge::detail::items;
 struct BotHost { lib::bots::ActorConfig config;std::vector<lib::bots::NavMesh> meshes; };
 // Rebuild only derived navigation geometry; never reset BotMemory, controller
 // state or gameplay RNG. Failed construction leaves previous meshes intact.
@@ -47,6 +49,7 @@ void ActorHost::setupBots(Simulation& sim,const Json&) {
         sim.world().add<BotMemory>(e,BotMemory{lib::bots::saveFps({})});
 }
 namespace {
+fledge::detail::Items list(const std::vector<Real>& v){return items(std::span<const Real>(v));}
 bool insideXZ(const world::Bounds& b,Vec3 p){return p.x>=b.min.x&&p.x<=b.max.x&&p.z>=b.min.z&&p.z<=b.max.z&&p.y>=b.min.y&&p.y<=b.max.y;}
 }
 bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
@@ -120,65 +123,38 @@ bool ActorHost::thinkBot(Simulation& sim,CharacterRef a) {
         ++diagnostics->executed;
     }
     // Objective: wanted loot within 25 m (closest), else a point inside the next circle (spread by slot).
-    std::optional<Vec3> objective;std::optional<Loot> want;Real best=625_fx;
+    std::optional<Vec3> objective;std::optional<Loot> want;
     const auto* loadout=gear(sim,a.slot);
-    for(const auto& l:loot(sim)){
-        auto d=(l.pos-a.pos).lengthSq();if(d>best)continue;bool useful=false;
-        if(l.type>=200){if(loadout){lib::systems::GearPiece piece{l.type-200,l.ammo};auto it=config_.gear.find(piece.def);
-            if(it!=config_.gear.end()){auto cur=loadout->slots.find(it->second.slot);useful=lib::systems::betterGear(config_.gear,piece,cur==loadout->slots.end()?nullptr:&cur->second);}}}
-        else if(l.type>=100)useful=!(a.owned&(1u<<uint32_t(l.type-100)));
-        else useful=l.type==1||l.type==9||(l.type==2&&a.armor<50);
-        if(useful){best=d;want=l;}
-    }
+    const auto lying=loot(sim);
+    std::vector<Real> places;std::vector<int32_t> kinds;places.reserve(3*lying.size());kinds.reserve(lying.size());
+    for(const auto& l:lying){places.insert(places.end(),{l.pos.x,l.pos.y,l.pos.z});kinds.push_back(l.type);}
+    auto better=[&](int32_t i){   // worn things: only what is better than what is worn now
+        if(!loadout)return false;
+        const auto& l=lying[size_t(i)];const lib::systems::GearPiece piece{l.type-200,l.ammo};const auto it=config_.gear.find(piece.def);
+        if(it==config_.gear.end())return false;
+        const auto cur=loadout->slots.find(it->second.slot);return lib::systems::betterGear(config_.gear,piece,cur==loadout->slots.end()?nullptr:&cur->second);
+    };
+    const fledge::detail::ThreadMemory memory;
+    if(!lying.empty())if(const int32_t found=fledge::detail::pick<Real>(nemi_fdg_people_wanted_thing,nemi_fdg_people_wanted_thing_float)(list(places),items(std::span<const int32_t>(kinds)),
+            fledge::detail::value(a.pos.x),fledge::detail::value(a.pos.y),fledge::detail::value(a.pos.z),a.owned,a.armor,{[](void* f,int32_t i){return (*static_cast<decltype(better)*>(f))(i);},&better});found>=0)want=lying[size_t(found)];
     if(want)objective=want->pos;
-    else if(s.lastStanding.enabled){auto t=lib::mechanics::safeZoneTarget(config_.lastStanding->zone,s.lastStanding.zone);
-        auto turn=Real::fromRatio(int64_t(a.slot)*37%100,100);auto r=t.radius*Real::fromRatio(int64_t(a.slot)%5+1,8);
-        objective=Vec3{t.center.x+fxSinTurns(turn)*r,a.pos.y,t.center.y+fxCosTurns(turn)*r};}
+    else if(s.lastStanding.enabled){auto t=lib::mechanics::safeZoneTarget(config_.lastStanding->zone,s.lastStanding.zone);Real spot[2]{};
+        fledge::detail::pick<Real>(nemi_fdg_people_ring_place,nemi_fdg_people_ring_place_float)(items(std::span(spot)),fledge::detail::value(t.center.x),fledge::detail::value(t.center.y),fledge::detail::value(t.radius),a.slot);
+        objective=Vec3{spot[0],a.pos.y,spot[1]};}
     // Navigation: the building mesh the bot stands in; a goal inside another building goes through its door.
     // The navmesh covers each floor; flights of stairs are crossed by walking straight from one end to the other.
     const lib::bots::NavMesh* mesh=nullptr;const BuildingRegion* region=nullptr;
     for(size_t i=0;i<buildingRegions_.size();++i)if(insideXZ(buildingRegions_[i].bounds,a.pos)){mesh=&host.meshes[i];region=&buildingRegions_[i];}
     if(objective&&!mesh)for(const auto& r:buildingRegions_)if(insideXZ(r.bounds,*objective)){objective=r.door;break;}
-    // Still on a flight (between its ends, inside its lane): finish it toward the objective's height first.
-    if(objective&&region)for(const auto& [bottom,top]:region->stairs){
-        if(a.pos.y<bottom.y-Real::fromRatio(1,10)||a.pos.y>top.y+Real::fromRatio(1,10))continue;
-        auto lane=top-bottom;lane.y={};auto along=a.pos-bottom;along.y={};auto t=along.dot(lane)/lane.lengthSq();
-        if(t<=Real::fromRatio(1,20)||t>=Real::fromRatio(19,20))continue;   // at an end: back on the floor's navmesh
-        auto off=bottom+lane*t-a.pos;off.y={};if(off.length()>Real::fromRatio(6,10))continue;
-        auto d=(objective->y>=a.pos.y?top:bottom)-a.pos;auto yaw=fxAtan2Turns(d.x,d.z);if(yaw<Real{})yaw+=1_fx;
-        Input step;step.yaw=yaw;step.forward=1000;step.viewTick=now;a.input=step;a.lastInputTick=now;return true;
-    }
-    if(objective&&region&&insideXZ(region->bounds,*objective)&&fxAbs(objective->y-a.pos.y)>Real::fromRatio(1,2)){
-        bool up=objective->y>a.pos.y;
-        for(size_t k=0;k<region->stairs.size();++k){const auto& [bottom,top]=region->stairs[k];
-            auto from=up?bottom:top,to=up?top:bottom;if(fxAbs(from.y-a.pos.y)>Real::fromRatio(1,2)&&!(a.pos.y>bottom.y&&a.pos.y<top.y))continue;
-            auto lane=(to-from);lane.y={};auto along=(a.pos-from);along.y={};auto t=q16(lane.lengthSq())?along.dot(lane)/lane.lengthSq():Real{};
-            auto offLane=(from+lane*fxClamp(t,Real{},1_fx)-a.pos);offLane.y={};
-            bool onFlight=t>=-Real::fromRatio(1,10)&&t<=1_fx&&offLane.length()<Real::fromRatio(1,2);
-            // The navmesh reaches a hall point beside the stairwell (clear of the walls); from there walk straight to
-            // the first step and up / down the flight.
-            auto hall=up?region->halls[k].first:region->halls[k].second;
-            auto toFrom=(from-a.pos).xz().length();
-            if(onFlight||toFrom<Real::fromRatio(3,10)||(hall-a.pos).xz().length()<Real::fromRatio(5,10)||toFrom<(hall-from).xz().length()){
-                auto target=onFlight||toFrom<Real::fromRatio(3,10)?to:from;auto d=target-a.pos;auto yaw=fxAtan2Turns(d.x,d.z);if(yaw<Real{})yaw+=1_fx;
-                Input step;step.yaw=yaw;step.forward=1000;step.viewTick=now;a.input=step;a.lastInputTick=now;return true;
-            }
-            objective=hall;break;
-        }
-    }
-    // On the landing strip of a flight's end (narrow, next to the stairwell hole): walk to that end's hall first.
-    if(region)for(size_t k=0;k<region->stairs.size();++k){
-        const auto& [bottom,top]=region->stairs[k];
-        for(int e=0;e<2;++e){
-            auto end=e?top:bottom,other=e?bottom:top;auto hall=e?region->halls[k].second:region->halls[k].first;
-            if(fxAbs(end.y-a.pos.y)>Real::fromRatio(3,10))continue;
-            auto out=end-other;out.y={};auto n=fxNormalize(out);auto rel=a.pos-end;rel.y={};
-            auto along=rel.dot(n),side=rel.x*n.z-rel.z*n.x;
-            if(along< -Real::fromRatio(1,2)||along>Real::fromRatio(12,10)||fxAbs(side)>Real::fromRatio(8,10))continue;
-            auto d=hall-a.pos;d.y={};if(d.length()<Real::fromRatio(3,10))continue;
-            auto yaw=fxAtan2Turns(d.x,d.z);if(yaw<Real{})yaw+=1_fx;
-            Input step;step.yaw=yaw;step.forward=1000;step.viewTick=now;a.input=step;a.lastInputTick=now;return true;
-        }
+    if(region) {
+        const Vec3 goal=objective.value_or(Vec3{});
+        Real n[13]={a.pos.x,a.pos.y,a.pos.z,goal.x,goal.y,goal.z,region->bounds.min.x,region->bounds.min.y,region->bounds.min.z,region->bounds.max.x,region->bounds.max.y,region->bounds.max.z,{}};
+        std::vector<Real> stairs;stairs.reserve(12*region->stairs.size());
+        for(size_t k=0;k<region->stairs.size();++k)
+            for(const Vec3& p:{region->stairs[k].first,region->stairs[k].second,region->halls[k].first,region->halls[k].second})stairs.insert(stairs.end(),{p.x,p.y,p.z});
+        const int32_t way=fledge::detail::pick<Real>(nemi_fdg_people_stairs_way,nemi_fdg_people_stairs_way_float)(items(std::span(n)),list(stairs),objective.has_value());
+        if(way==1){Input step;step.yaw=n[12];step.forward=1000;step.viewTick=now;a.input=step;a.lastInputTick=now;return true;}
+        if(way==2)objective=Vec3{n[3],n[4],n[5]};
     }
     auto command=lib::bots::combatantCommand(sim,*this,a.slot,host.config,{},bot,objective,mesh);
     if(!command)return true;   // keep the previous input this tick

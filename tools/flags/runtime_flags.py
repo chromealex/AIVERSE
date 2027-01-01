@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Catalog of NEMI_* runtime flags (environment variables) read by the engine and the apps.
 
-Every string literal "NEMI_<NAME>" in C++ sources under engine/, apps/, libraries/, games/ and platform/ is either a
+Every string literal "NEMI_<NAME>" in C++ and Fledge sources under engine/, apps/, libraries/, games/ and platform/ is either a
 runtime flag listed in tools/flags/runtime_flags.json ("flags") or a non-flag name listed there under "not_flags"
 (shader defines, drag-and-drop payload ids, ...). The check fails on an unlisted literal and on a listed flag that no
 code reads any more, so the catalog stays complete and only holds live flags. docs/runtime-flags.md is generated from
@@ -18,8 +18,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "tools/flags/runtime_flags.json"
 DOC = ROOT / "docs/runtime-flags.md"
-TOPS = ("engine", "apps", "libraries", "games", "platform")
-EXT = {".h", ".hpp", ".cpp", ".cc", ".mm", ".inc"}
+TOPS = ("engine", "apps", "libraries", "games", "platform", "tools/nemibuild")
+EXT = {".h", ".hpp", ".cpp", ".cc", ".mm", ".inc", ".fdg"}
 LIT = re.compile(r'"(NEMI_[A-Z][A-Z0-9_]*)"')
 COMMENT = re.compile(r"//\s*(.+)$")
 

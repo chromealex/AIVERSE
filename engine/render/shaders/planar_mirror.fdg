@@ -1,0 +1,33 @@
+// The surface of a plane mirror (Renderer3DMirror.cpp) shows the picture of the reflection at its own place on the screen.
+// That picture was drawn with x turned around, which keeps the order of the corners of a triangle, so x is turned back. It
+// has the colours of the scene's target. A mirror with a mask (wet ground) covers by the mask and the Fresnel term of water.
+
+struct Mirror {
+	projection: mat4 // with the view
+	tint: vec4
+	screen: vec4 // xy: one over the pixels of the target; z: 1 with a mask
+	eye: vec4
+	normal: vec4
+}
+
+struct Corner {
+	@builtin(position) position: vec4
+	@location(0) uv: vec2
+	@location(1) place: vec3
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, mirror: Mirror) -> Corner {
+	return Corner { position: mirror.projection*vec4(at, 1.0), uv: uv, place: at }
+}
+
+@fragment
+fn fs_main(corner: Corner, mirror: Mirror, reflection: texture2d, reflection_sampler: sampler, mask: texture2d, mask_sampler: sampler) -> vec4 {
+	let screen = corner.position.xy*mirror.screen.xy
+	var cover = 1.0
+	if mirror.screen.z>0.5 {
+		let facing = clamp(dot(normalize(mirror.eye.xyz-corner.place), mirror.normal.xyz), 0.0, 1.0)
+		cover = sample(mask, mask_sampler, corner.uv).r*(0.02+0.98*pow(1.0-facing, 5.0))
+	}
+	return vec4(sample(reflection, reflection_sampler, vec2(1.0-screen.x, screen.y)).rgb*mirror.tint.rgb, cover)
+}

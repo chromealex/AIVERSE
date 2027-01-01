@@ -1,0 +1,72 @@
+// Greedy windowed string pulling over a polyline of `count` points: from the
+// current point i, take the farthest j in (i, i+window] that visible(i, j)
+// accepts (falling back to i+1), append j and continue from j. Returns the
+// kept indices (the start point 0 is not included). window >= count keeps the
+// whole look-ahead; a bounded window keeps long paths O(n * window).
+fn string_pull_indices(count_: int, window: int, visible: fn(int, int) -> bool) -> [int] {
+	let kept: [int] = []
+	var i = 0
+	while i+1<count_ {
+		// A zero look-ahead must still advance to the adjacent point.
+		var j = window>=count_-1-i ? count_-1 : i+max(1,window)
+		// min(count-1, i+window) without overflow
+		while j>i+1&&!visible(i, j) {
+			j -= 1
+		}
+		push(kept, j)
+		i = j
+	}
+	return kept
+}
+
+// Grid line of sight and string pulling (SPATIUM stage 46). Moved from the map
+// grid (MapGrid::lineWalkable and its three string-pulling loops), which now
+// call these; results are bit-identical to the previous private copies.
+//
+// gridLineWalk: integer Bresenham from (x0,y0) to (x1,y1) that also checks the
+// side cells of every diagonal step, so a walkable line never clips a corner.
+//   passable(x,y)          - the start cell may be entered at all;
+//   cellOk(x,y)            - every visited cell (start and end included);
+//   canStep(ax,ay,bx,by)   - one king move; on a diagonal step all four
+//                            orthogonal moves around the 2x2 block must pass.
+// Pure integer arithmetic: identical on every platform and in the GPU twin
+// (GpuGridAnyAngle.h).
+fn grid_line_walk(x0: int, y0: int, x1: int, y1: int, passable: fn(int, int) -> bool, cell_ok: fn(int, int) -> bool, can_step: fn(int, int, int, int) -> bool) -> bool {
+	let dx = abs(x1-x0)
+	let dy = abs(y1-y0)
+	let sx = x0<x1 ? 1 : -1
+	let sy = y0<y1 ? 1 : -1
+	var err_ = dx-dy
+	var x = x0
+	var y = y0
+	if !passable(x, y) {
+		return false
+	}
+	while true {
+		if !cell_ok(x, y) {
+			return false
+		}
+		if x==x1&&y==y1 {
+			return true
+		}
+		let e2 = 2*err_
+		var nx = x
+		var ny = y
+		if e2>-dy {
+			err_ -= dy
+			nx += sx
+		}
+		if e2<dx {
+			err_ += dx
+			ny += sy
+		}
+		if nx!=x&&ny!=y&&(!can_step(x, y, nx, y)||!can_step(x, y, x, ny)||!can_step(nx, y, nx, ny)||!can_step(x, ny, nx, ny)) {
+			return false
+		}
+		if !can_step(x, y, nx, ny) {
+			return false
+		}
+		x = nx
+		y = ny
+	}
+}

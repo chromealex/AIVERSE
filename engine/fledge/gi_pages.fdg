@@ -1,0 +1,368 @@
+// Where the trees of the pieces of a world lie in the two long buffers that the card reads (engine/render/GiGpuPagedBvhArena.h,
+// GiGpuSparsePatch.h). A piece that did not change stays where it is, so only changed parts are uploaded.
+// GPU-TWIN: exempt, some hundreds of pieces, only when the world changes. SIMD: exempt, for the same reason.
+use encoding
+use gi_tree
+use gpu
+
+const _BLOCK = 16 // items that are compared at once
+const TOP = 4096 // nodes at the start for the tree above the pieces
+
+value struct GiSpan {
+	first, room: int
+}
+
+value struct GiPage {
+	id: long
+	low, high: vec3
+	tri_first, tri_room, node_first, node_room: int
+	tris, nodes: int
+	written: int // 1: it has to be copied to its place
+}
+
+value struct GiPiece {
+	id: long
+	low, high: vec3
+	tris, nodes: int
+	same: int // 1: the same triangles as those of the page with this id
+}
+
+value struct GiLayout {
+	fault: int // 1: no room is left even if all pieces move together
+	tri_end, node_end: int
+	free_tris, free_nodes: int // how many gaps
+	reused, written, relocated, added, removed: int
+	compacted: int
+}
+
+struct _Gaps {
+	all: [GiSpan] // in order, no two touch
+	many, end, limit: int
+}
+
+// Twice as much until `need` fits.
+fn grow(old, need, most: int) -> int {
+	var room = max(1, old)
+	while room<need { room = room>most/2 ? most : room*2 }
+	return room
+}
+
+fn _release(g: _Gaps, s: GiSpan) {
+	if s.room==0 { return }
+	var at = g.many
+	while at>0&&g.all[at-1].first>s.first { at -= 1 }
+	let left = at>0&&g.all[at-1].first+g.all[at-1].room==s.first
+	let right = at<g.many&&s.first+s.room==g.all[at].first
+	if left {
+		g.all[at-1].room = g.all[at-1].room+s.room
+		if right {
+			g.all[at-1].room = g.all[at-1].room+g.all[at].room
+			_drop(g, at)
+		}
+	} else if right { g.all[at] = GiSpan { first: s.first, room: s.room+g.all[at].room } } else {
+		for k in 0..g.many-at { g.all[g.many-k] = g.all[g.many-k-1] }
+		g.all[at] = s
+		g.many += 1
+	}
+}
+
+fn _drop(g: _Gaps, at: int) {
+	g.many -= 1
+	for i in at..g.many { g.all[i] = g.all[i+1] }
+}
+
+// The first gap that is large enough, else at the end; room 0: there is none.
+fn _take(g: _Gaps, need: int) -> GiSpan {
+	let room = grow(0, need, g.limit)
+	for i in 0..g.many {
+		if g.all[i].room<room { continue }
+		let first = g.all[i].first
+		if g.all[i].room==room { _drop(g, i) } else { g.all[i] = GiSpan { first: first+room, room: g.all[i].room-room } }
+		return GiSpan { first: first, room: room }
+	}
+	if g.end>g.limit||room>g.limit-g.end { return GiSpan { first: 0, room: 0 } }
+	let first = g.end
+	g.end += room
+	return GiSpan { first: first, room: room }
+}
+
+fn _same_page(p: GiPiece) -> GiPage {
+	return GiPage { id: p.id, low: p.low, high: p.high, tri_first: 0, tri_room: 0, node_first: 0, node_room: 0, tris: 0, nodes: 0, written: 1 }
+}
+
+// Finds a place for each piece; `now` gets its page. `pages` and `pieces` go by id. The gaps are read from the first `told.free_*` spans of
+// the lists and written back; there is room for as many more as there are pages. If gaps are too small all pieces move together.
+fn plan(pages: [GiPage], pieces: [GiPiece], told: GiLayout, tri_gaps, node_gaps: [GiSpan], tri_limit, node_limit: int, now: [GiPage]) -> GiLayout {
+	let tris = _Gaps { all: tri_gaps, many: told.free_tris, end: told.tri_end, limit: tri_limit }
+	let nodes = _Gaps { all: node_gaps, many: told.free_nodes, end: told.node_end, limit: node_limit }
+	let out = _once(pages, pieces, tris, nodes, now)
+	if out.fault==0 { return out }
+	var again = _once([], pieces, _Gaps { all: tri_gaps, many: 0, end: 0, limit: tri_limit }, _Gaps { all: node_gaps, many: 0, end: TOP, limit: node_limit }, now)
+	again.compacted = 1
+	return again
+}
+
+fn _once(pages: [GiPage], pieces: [GiPiece], tris, nodes: _Gaps, now: [GiPage]) -> GiLayout {
+	var out = GiLayout { fault: 0, tri_end: 0, node_end: 0, free_tris: 0, free_nodes: 0, reused: 0, written: 0, relocated: 0, added: 0, removed: 0, compacted: 0 }
+	var k = 0
+	for p in pages {
+		while k<len(pieces)&&_before(pieces[k].id, p.id) { k += 1 }
+		if k<len(pieces)&&pieces[k].id==p.id { continue }
+		_release(tris, GiSpan { first: p.tri_first, room: p.tri_room })
+		_release(nodes, GiSpan { first: p.node_first, room: p.node_room })
+		out.removed = out.removed+1
+	}
+	k = 0
+	for i in 0..len(pieces) {
+		let piece = pieces[i]
+		while k<len(pages)&&_before(pages[k].id, piece.id) { k += 1 }
+		let old = k<len(pages)&&pages[k].id==piece.id
+		var page = old ? pages[k] : _same_page(piece)
+		if old&&piece.same!=0&&page.tris==piece.tris&&page.nodes==piece.nodes {
+			page.written = 0
+			now[i] = page
+			out.reused = out.reused+1
+			continue
+		}
+		if !old { out.added = out.added+1 }
+		let more_tris = piece.tris>page.tri_room
+		let more_nodes = piece.nodes>page.node_room
+		if more_tris {
+			let s = _take(tris, piece.tris)
+			if s.room==0 {
+				out.fault = 1
+				return out
+			}
+			_release(tris, GiSpan { first: page.tri_first, room: page.tri_room })
+			page.tri_first = s.first
+			page.tri_room = s.room
+		}
+		if more_nodes {
+			let s = _take(nodes, piece.nodes)
+			if s.room==0 {
+				out.fault = 1
+				return out
+			}
+			_release(nodes, GiSpan { first: page.node_first, room: page.node_room })
+			page.node_first = s.first
+			page.node_room = s.room
+		}
+		if old&&(more_tris||more_nodes) { out.relocated = out.relocated+1 }
+		page.low = piece.low
+		page.high = piece.high
+		page.tris = piece.tris
+		page.nodes = piece.nodes
+		page.written = 1
+		now[i] = page
+		out.written = out.written+1
+	}
+	out.tri_end = tris.end
+	out.node_end = nodes.end
+	out.free_tris = tris.many
+	out.free_nodes = nodes.many
+	return out
+}
+
+// The ids are numbers without a sign.
+fn _before(a, b: long) -> bool = (a<0)==(b<0) ? a<b : b<0
+
+// Copies the tree of one piece to its page.
+fn put(p: GiPage, tris: [gi_tree.GiTri], nodes: [gi_tree.GiNode], to_tris: [gi_tree.GiTri], to_nodes: [gi_tree.GiNode]) {
+	for i in 0..len(tris) { to_tris[p.tri_first+i] = tris[i] }
+	gi_tree.settle(nodes, p.node_first, p.tri_first, to_nodes)
+}
+
+value struct GiPatch {
+	full: int
+	changed, items: int // that differ, that are uploaded
+	parts: int
+}
+
+// Which items of `words` numbers each differ from before; the runs of them go to `parts`. More runs than fit, or most items: all at once,
+// because many small uploads cost more than one.
+fn patch(old, now: [int], words: int, fresh: bool, parts: [gi_tree.GiRow]) -> GiPatch = patch_rows(WordRows { old, now, words }, fresh, parts)
+
+// Items as they were and as they are now.
+interface GiRows {
+	fn before(r: Self) -> int
+	fn many(r: Self) -> int
+	fn bytes(r: Self) -> int // of an item
+	fn differ(r: Self, first, count: int) -> bool
+	fn send(r: Self, g: gpu.Gpu, buffer, first, count: int) -> bool // those of now, to their place in the buffer
+}
+
+struct WordRows {
+	old, now: [int]
+	words: int
+}
+
+impl GiRows for WordRows {
+	fn before(r: WordRows) -> int = len(r.old)/r.words
+	fn many(r: WordRows) -> int = len(r.now)/r.words
+	fn bytes(r: WordRows) -> int = 4*r.words
+	fn differ(r: WordRows, first, count: int) -> bool = _differs(r.old, r.now, first*r.words, count*r.words)
+	fn send(r: WordRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, r.now, first, 4*long(r.words), count, 4*long(r.words)*long(first))
+}
+
+// `at`: where the first item is in the bytes of `words`
+fn _send(g: gpu.Gpu, buffer: int, words: [int], first: int, each: long, count: int, at: long) -> bool {
+	return gpu.data_at(g.door, gpu.UPDATE_SHARED, buffer, each*long(first), gpu.inside_ints(words, at), each*long(count))!=0
+}
+
+struct TriRows {
+	old, now: [gi_tree.GiTri]
+}
+
+impl GiRows for TriRows {
+	fn before(r: TriRows) -> int = len(r.old)
+	fn many(r: TriRows) -> int = len(r.now)
+	fn bytes(r: TriRows) -> int = 64
+	fn differ(r: TriRows, first, count: int) -> bool {
+		for i in first..first+count {
+			let a = r.old[i]
+			let b = r.now[i]
+			if _other(a.a, b.a)||_other(a.b, b.b)||_other(a.c, b.c)||_other(a.color, b.color) { return true }
+		}
+		return false
+	}
+	fn send(r: TriRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, tri_words(r.now, first, count), first, 64, count, 0)
+}
+
+struct NodeRows {
+	old, now: [gi_tree.GiNode]
+}
+
+impl GiRows for NodeRows {
+	fn before(r: NodeRows) -> int = len(r.old)
+	fn many(r: NodeRows) -> int = len(r.now)
+	fn bytes(r: NodeRows) -> int = 48
+	fn differ(r: NodeRows, first, count: int) -> bool {
+		for i in first..first+count {
+			let a = r.old[i]
+			let b = r.now[i]
+			if a.left!=b.left||a.right!=b.right||a.first!=b.first||a.count!=b.count||_other(a.low, b.low)||_other(a.high, b.high) { return true }
+		}
+		return false
+	}
+	fn send(r: NodeRows, g: gpu.Gpu, buffer, first, count: int) -> bool = _send(g, buffer, node_words(r.now, first, count), first, 48, count, 0)
+}
+
+fn tri_words(all: [gi_tree.GiTri], first, count: int) -> [int] {
+	let out = array(16*count, 0)
+	for i in 0..count {
+		let t = all[first+i]
+		_put(out, 16*i, t.a)
+		_put(out, 16*i+4, t.b)
+		_put(out, 16*i+8, t.c)
+		_put(out, 16*i+12, t.color)
+	}
+	return out
+}
+
+fn node_words(all: [gi_tree.GiNode], first, count: int) -> [int] {
+	let out = array(12*count, 0)
+	for i in 0..count {
+		let n = all[first+i]
+		_put(out, 12*i, n.low)
+		_put(out, 12*i+4, n.high)
+		out[12*i+8] = n.left
+		out[12*i+9] = n.right
+		out[12*i+10] = n.first
+		out[12*i+11] = n.count
+	}
+	return out
+}
+
+fn _put(out: [int], at: int, v: vec4) {
+	out[at] = _word(v.x)
+	out[at+1] = _word(v.y)
+	out[at+2] = _word(v.z)
+	out[at+3] = _word(v.w)
+}
+
+fn _word(x: f32) -> int = unchecked(int(encoding.f32_bits(f64(x))))
+
+// Bits, for a zero with a sign is another one on the card too.
+fn _other(a, b: vec4) -> bool = _word(a.x)!=_word(b.x)||_word(a.y)!=_word(b.y)||_word(a.z)!=_word(b.z)||_word(a.w)!=_word(b.w)
+
+fn patch_rows[R: GiRows](r: R, fresh: bool, parts: [gi_tree.GiRow]) -> GiPatch {
+	let many = many(r)
+	let before = fresh ? 0 : min(before(r), many)
+	if many==0 { return GiPatch { full: 0, changed: 0, items: 0, parts: 0 } }
+	var changed = 0
+	var n = 0
+	var open = -1
+	var i = 0
+	while i<=many {
+		if open<0&&i+_BLOCK<=before&&!differ(r, i, _BLOCK) {
+			i += _BLOCK
+			continue
+		}
+		if i<many&&(i>=before||differ(r, i, 1)) {
+			if open<0 { open = i }
+			changed += 1
+		} else if open>=0 {
+			if n<len(parts) { parts[n] = gi_tree.GiRow { first: open, count: i-open } }
+			n += 1
+			open = -1
+		}
+		i += 1
+	}
+	if fresh||n>len(parts)||changed>many*3/5 {
+		parts[0] = gi_tree.GiRow { first: 0, count: many }
+		return GiPatch { full: 1, changed: changed, items: many, parts: 1 }
+	}
+	return GiPatch { full: 0, changed: changed, items: changed, parts: n }
+}
+
+fn _differs(a, b: [int], first, words: int) -> bool {
+	var d = 0
+	unchecked {
+		for k in first..first+words { d = d|(a[k]^b[k]) }
+	}
+	return d!=0
+}
+
+fn _piece(id: long, n: int) -> GiPiece = GiPiece { id: id, low: vec3(0.0), high: vec3(1.0), tris: n, nodes: 2*n, same: 1 }
+
+test "pieces stay, gaps are used again and all move when there is no room" {
+	let start = GiLayout { fault: 0, tri_end: 0, node_end: TOP, free_tris: 0, free_nodes: 0, reused: 0, written: 0, relocated: 0, added: 0, removed: 0, compacted: 0 }
+	let a = array(8, GiSpan { first: 0, room: 0 })
+	let b = array(8, GiSpan { first: 0, room: 0 })
+	let pages = array(3, _same_page(_piece(0, 0)))
+	let one = plan([], [_piece(1, 3), _piece(2, 4), _piece(3, 1)], start, a, b, 12, TOP+99, pages)
+	assert one.added==3
+	assert one.tri_end==9
+	assert pages[1].tri_first==4
+	let next = array(2, pages[0])
+	let two = plan(pages, [_piece(1, 3), _piece(3, 1)], one, a, b, 12, TOP+99, next)
+	assert two.reused==2
+	assert two.free_tris==1
+	assert a[0].first==4
+	let last = array(2, pages[0])
+	let three = plan(next, [_piece(3, 1), _piece(4, 8)], two, a, b, 12, TOP+99, last)
+	assert three.fault==0
+	assert three.compacted==0
+	assert three.removed==1
+	assert last[1].tri_first==0
+	let four = plan(last, [_piece(3, 1), _piece(4, 8), _piece(5, 3)], three, a, b, 12, TOP+99, array(3, pages[0]))
+	assert four.fault==1
+}
+
+test "only what differs is uploaded" {
+	let parts = array(2, gi_tree.GiRow { first: 0, count: 0 })
+	let old = array(40, 0)
+	let now = array(40, 0)
+	now[5] = 1
+	now[7] = 1
+	let p = patch(old, now, 2, false, parts)
+	assert p.parts==1
+	assert parts[0].first==2
+	assert parts[0].count==2
+	assert patch(old, now, 2, true, parts).full==1
+	let t = array(3, gi_tree.GiTri { a: vec4(0.0), b: vec4(1.0), c: vec4(2.0), color: vec4(3.0) })
+	let u = copy(t)
+	assert patch_rows(TriRows { old: t, now: u }, false, parts).parts==0
+	u[2].c.z = 5.0
+	assert patch_rows(TriRows { old: t, now: u }, false, parts).items==1&&parts[0].first==2
+}

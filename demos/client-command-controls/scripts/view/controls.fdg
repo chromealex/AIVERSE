@@ -1,0 +1,15 @@
+use game
+use view
+
+struct State {}
+
+fn start() -> State {
+	view.listen("ui.keydown")
+	return State {}
+}
+
+fn on_event(s: State, event: str) -> bool {
+	if view.text("key")!="F7" { return false }
+	view.select(game.units(1, "tower"))
+	return true
+}

@@ -1,4 +1,4 @@
-"""Sound generation over MCP (apps/editor/core/SoundGenOps.cpp): providers, preview, sound / music in describe, synth
+"""Sound generation over MCP (apps/editor/fledge/sound_ops.fdg): providers, preview, sound / music in describe, synth
 and bake modes, a process provider (fake model), refusals, and the MARKUP LivePatch payload."""
 import base64
 import json

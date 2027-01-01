@@ -1,0 +1,156 @@
+// The head of Stanford PLY files and the values in them, as text and as bytes in both orders: for models (model_ply.fdg) and scans
+// (splat_files.fdg).
+use encoding
+use model_draft
+
+enum Kind { I8, U8, I16, U16, I32, U32, F32, F64 }
+
+const TEXT = 0
+const LOW_FIRST = 1
+const HIGH_FIRST = 2
+
+struct Property {
+	name: str
+	kind: Kind
+	list: bool
+	count: Kind
+}
+
+struct Element {
+	name: str
+	count: long
+	properties: [Property]
+}
+
+struct Body {
+	bytes: model_draft.Bytes
+	order: int
+	text: model_draft.Text
+}
+
+fn kind(name: str) -> Kind? {
+	return match name {
+		"char"|"int8" => Kind.I8
+		"uchar"|"uint8" => Kind.U8
+		"short"|"int16" => Kind.I16
+		"ushort"|"uint16" => Kind.U16
+		"int"|"int32" => Kind.I32
+		"uint"|"uint32" => Kind.U32
+		"float"|"float32" => Kind.F32
+		"double"|"float64" => Kind.F64
+		_ => none
+	}
+}
+
+fn _raw(data: str, at, count, order: int) -> u64 {
+	var v = u64(0)
+	for i in 0..count { v = v<<8|u64(data[order==HIGH_FIRST ? at+i : at+count-1-i]) }
+	return v
+}
+
+// The number of a kind in a file that is not text. All its bytes must be there.
+fn number_at(data: str, at: int, kind: Kind, order: int) -> f64 {
+	return match kind {
+		I8 => f64(long(_raw(data, at, 1, order))<<56>>56)
+		U8 => f64(data[at])
+		I16 => f64(long(_raw(data, at, 2, order))<<48>>48)
+		U16 => f64(_raw(data, at, 2, order))
+		I32 => f64(long(_raw(data, at, 4, order))<<32>>32)
+		U32 => f64(_raw(data, at, 4, order))
+		F32 => order==LOW_FIRST ? encoding.from_f32_le(data, at) : encoding.from_f32_be(data, at)
+		F64 => encoding.f64_from_bits(_raw(data, at, 8, order))
+	}
+}
+
+fn value(b: Body, kind: Kind) -> f64! {
+	if b.order==TEXT { return _written(b)? }
+	let count = bytes_of(kind)
+	model_draft.need(b.bytes, count)?
+	let at = b.bytes.at
+	b.bytes.at += count
+	return number_at(b.bytes.data, at, kind, b.order)
+}
+
+fn _written(b: Body) -> f64! {
+	let t = b.text
+	let end = b.bytes.end
+	while t.at<end&&model_draft.is_space(t.data[t.at]) { t.at++ }
+	if t.at>=end { fail("unexpected end of file") }
+	let from = t.at
+	let known = model_draft.number(t)
+	while t.at<end&&!model_draft.is_space(t.data[t.at]) { t.at++ }
+	if known { return t.value }
+	if let v = model_draft.special(t.data[from..t.at]) { return v }
+	fail($"bad number '{t.data[from..min(t.at, from+20)]}'")
+}
+
+struct Head {
+	order: int
+	up_is_z: bool
+	picture: str
+	elements: [Element]
+}
+
+fn head(s: str, end: int) -> Head! {
+	let h = Head { order: -1, up_is_z: false, picture: "", elements: [] }
+	for line in split(s[..end], "\n") {
+		let words = model_draft.words(line)
+		if len(words)==0 { continue }
+		let first = words[0]
+		if first=="format"&&len(words)>=2 {
+			if words[1]=="ascii" {
+				h.order = TEXT
+			} else if words[1]=="binary_little_endian" {
+				h.order = LOW_FIRST
+			} else if words[1]=="binary_big_endian" {
+				h.order = HIGH_FIRST
+			} else {
+				fail($"unknown PLY format '{words[1]}'")
+			}
+		} else if first=="comment"||first=="obj_info" {
+			let small = lower(line)
+			if len(words)>=3&&lower(words[1])=="texturefile" { h.picture = trim(line[(find(small, "texturefile")+11)..]) }
+			if contains(small, "up_axis z")||contains(small, "z_up") { h.up_is_z = true }
+		} else if first=="element"&&len(words)>=3 {
+			let t = model_draft.text(words[2], 0)
+			let count = model_draft.number(t) ? long(t.value) : long(0)
+			push(h.elements, Element { name: words[1], count: count, properties: [] })
+		} else if first=="property"&&len(words)>=3 {
+			if len(h.elements)==0 { fail("property before any element") }
+			let list = words[1]=="list"
+			if list&&len(words)<5 { fail($"bad list property '{trim(line)}'") }
+			let count = list ? kind(words[2]) : Kind.U8
+			let kind = kind(words[list ? 3 : 1])
+			if list&&(kind==none||count==none) { fail($"bad list property '{trim(line)}'") }
+			if kind==none { fail($"unknown property type '{words[1]}'") }
+			let p = Property { name: words[list ? 4 : 2], kind: kind??Kind.U8, list: list, count: count??Kind.U8 }
+			push(h.elements[len(h.elements)-1].properties, p)
+		}
+	}
+	if h.order<0 { fail("PLY header without a format line") }
+	return h
+}
+
+struct Opened {
+	head: Head
+	from: int // where the values begin
+}
+
+fn open(file: str) -> Opened! {
+	if !starts_with(file, "ply") { fail("not a PLY file (missing 'ply' magic)") }
+	let end = find(file, "end_header")
+	if end<0 { fail("PLY header without end_header") }
+	var from = end
+	while from<len(file)&&file[from]!='\n' { from++ }
+	return Opened { head: head(file, end)?, from: min(from+1, len(file)) }
+}
+
+// The bytes of a value that is not text.
+fn bytes_of(k: Kind) -> int {
+	return match k {
+		I8|U8 => 1
+		I16|U16 => 2
+		F64 => 8
+		_ => 4
+	}
+}

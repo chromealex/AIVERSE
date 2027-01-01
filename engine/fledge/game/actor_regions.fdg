@@ -1,0 +1,827 @@
+// Which region of a large world owns every person, car, thing and shot of a match of people (engine/actor/ActorRegion*.cpp): regions are cubes of
+// 32 metres, each thing has an id that never comes back. After a tick the book is brought up to date (`sync`): new things get an id, those that
+// crossed a border go over, a car together with all that sit in it. What nobody is near can sleep until somebody comes (`residency`), and a game
+// may send a person or a car far away between two ticks (`send`). There is nothing of all this without `regionOwnership` in the rules.
+use archive
+use game/actor
+use game/actor_host as host
+use game/actor_land
+use game/actor_people
+use game/actor_rules
+use game/actor_save
+use game/actor_vehicles
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/region_pending as pending
+use game/region_activation as activation
+use game/vec
+use game/vehicle_rules
+use game/vehicles
+use game/wall_loads as walls
+use game_rows as doc
+use match_people as m
+use region_book as book
+use region_cold as cold
+use region_ledger
+use region_mutations as mutations
+use region_owners as owners
+use region_rest as rest
+use rule_rows
+use rules_doc as rules
+use world_solids
+
+const SIZE = 32 // of a region
+
+// What was reported about a thing since the last `sync`.
+const SPAWNED = pending.SPAWNED
+const MOVED = pending.MOVED
+const RETIRED = pending.RETIRED
+const MOST_MOVES = pending.MOST_MOVES
+
+// A thing that sleeps: loot, or a car in a list of one.
+struct Sleeper {
+	id, revision: u64
+	who: pools.Entity
+	x, y, z: int
+	thing: host.Lying?
+	car: host.Cars?
+}
+
+// Dense component order in a native save. Only the standalone archive needs this.
+// Each entry is a packed entity handle. Values still live in ties and asleep.
+struct Layout { stable, dormant: [u64] }
+
+fn _drop_row(rows: [u64], who: u64) {
+	let i = pairs.place_where(rows, x => x==who)
+	if i==len(rows) { return }
+	let last = pop(rows)
+	if i<len(rows) { rows[i] = last }
+}
+
+fn retired(h: host.Host, e: pools.Entity) {
+	if let r = h.regions { if let order = r.layout { _drop_row(order.stable, pools.packed(e)) } }
+}
+
+struct Regions {
+	layout: Layout?
+	b: owners.Book
+	journal: mutations.Writer // ephemeral observer and scratch, rebound after recovery
+	ties: [owners.OwnedPair] // the handle of each thing and its id, in order of handles
+	marks: {u64: int} // by handle and one more
+	acknowledged: u64
+	moves: [pending.Move] // by id
+	ready: [pending.Move] // those that were there when the tick began
+	moved: u64
+	// Rest.
+	radius, budget: int // 0: nothing rests
+	wishes: [activation.Wish]
+	changed: u64 // regions that were laid to rest
+	asleep: [Sleeper] // by id
+	told: [int] // of the last tick: see TOLD_*
+}
+
+const TOLD_EYES = 0
+const TOLD_REGIONS = 1 // that sleep
+const TOLD_ASLEEP = 2
+const TOLD_WOKEN = 3
+const TOLD_MIXED = 4 // woken because something came to rest there
+const TOLD_LAID = 5
+const _TOLD = 6
+
+fn _new(radius, budget: int) -> Regions {
+	let b = region_ledger.empty()
+	return Regions {
+		layout: none, b, journal: mutations.writer(b, mutations.lane()), ties: [], marks: {}, acknowledged: 0,
+		moves: [], ready: [], moved: 0, radius, budget, wishes: [], changed: 0, asleep: [], told: array(_TOLD, 0)
+	}
+}
+
+fn journal(r: Regions) -> mutations.Writer {
+	r.journal.b = r.b
+	return r.journal
+}
+
+fn blank(r: Regions) -> Regions = _new(r.radius, r.budget)
+fn fresh() -> Regions = _new(0, 0)
+
+// By the rules of the whole match, when all is in its place.
+fn begin(h: host.Host, all: rules.Book[num.Num]) -> ! {
+	let at = rules.at(all, doc.At { row: 0 }, "regionOwnership")
+	if at.row<0 { return }
+	if !rules.is_object(all, at) { fail("regionOwnership: expected an object") }
+	let row = actor_rules.row_of(rules.json(all, at), 30, "regionOwnership")?
+	let on = rule_rows.taken(row)!=0
+	let radius = int(rule_rows.taken(row))
+	let budget = int(rule_rows.taken(row))
+	if on&&h.rules.mode=="bomb" { fail("regionOwnership.residency: bomb rounds reset every vehicle; residency is not supported") }
+	h.regions = on ? _new(max(radius, _reach(h)), budget) : _new(0, 0)
+	sync(h)
+}
+
+// Nobody must reach what sleeps: the farthest that anything acts, and one region to go.
+fn _reach(h: host.Host) -> int {
+	let r = h.rules
+	var far = num.of(25) // where bots look for loot
+	for x in [r.mechanics.reach, r.mechanics.blast, r.mechanics.flash_wide, r.mechanics.smoke_wide, r.melee.range, r.melee.lock] { far = num.most(far, x) }
+	for w in r.weapons { far = num.most(far, w.range) }
+	return int(min(num.cut(far)/SIZE+2, 1024))
+}
+
+// ---- places ----
+
+fn _cell(h: host.Host, x: num.Num) -> int = int(world_solids.cell(h.solids, num.steps(x)))
+
+fn _row(r: Regions, id: u64) -> int = book.find_in(r.b.rows, int(r.b.book[book.ROWS]), id)
+
+fn id_of(r: Regions, e: pools.Entity) -> u64 {
+	let at = rest.tie(r.ties, pools.packed(e))
+	return at<0 ? 0 : r.ties[at].other
+}
+
+fn _who(r: Regions, id: u64) -> pools.Entity {
+	for t in r.ties { if t.other==id { return pools.unpacked(t.who) } }
+	return pools.nobody()
+}
+
+fn _person(h: host.Host, e: pools.Entity) -> int = 1+pairs.place_where(h.who, x => x==e)
+fn _car(h: host.Host, e: pools.Entity) -> int = pairs.place_where(h.cars.owner, x => x==e)
+fn _is_person(h: host.Host, e: pools.Entity) -> bool = _person(h, e)<=len(h.who)
+fn _is_car(h: host.Host, e: pools.Entity) -> bool = _car(h, e)<len(h.cars.owner)
+
+// ---- reports ----
+
+fn mark(h: host.Host, e: pools.Entity, what: int) {
+	if let r = h.regions {
+		if !pending.mark(r.marks,e,what) { pairs.stop("regionOwnership: too many reports in one tick") }
+	}
+}
+
+// The thing stands there now: is this another region?
+fn moved(h: host.Host, e: pools.Entity, at: vec.V3) {
+	if let r = h.regions {
+		let row = _row(r, id_of(r, e))
+		if row<0||r.b.rows[row].live!=1 { pairs.stop("regionOwnership: something moved that nobody owns") }
+		let o = r.b.rows[row]
+		if o.x!=_cell(h, at.x)||o.y!=_cell(h, at.y)||o.z!=_cell(h, at.z) { mark(h, e, MOVED) }
+	}
+}
+
+fn person_moved(h: host.Host, k: int) { if h.regions!=none { moved(h, h.who[k-1], actor_people.pos(h.people, k)) } }
+fn car_moved(h: host.Host, row: int) { if h.regions!=none { moved(h, h.cars.owner[row], host.car_pos(h.cars, row)) } }
+
+// ---- who belongs together ----
+
+fn _entity_and_one(e: pools.Entity) -> u64 = e.index==pools.NONE ? 0 : pools.packed(e)+1
+
+// The car whose seat somebody of a grid has, and one more.
+fn _rides(h: host.Host, e: pools.Entity) -> u64 {
+	let at = pools.row(h.g.vehicle_occupant, e)
+	return at<0 ? 0 : pools.packed(h.g.vehicle_occupant.data[at].vehicle)+1
+}
+
+fn _slot(h: host.Host, who: long) -> pools.Entity = who>=1&&who<=h.people.count ? h.who[int(who)-1] : pools.nobody()
+
+// A car with a type and all in it, by handles.
+fn _crew(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) -> [u64]! {
+	let seats: [rest.OwnedSeat] = []
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let slot = d.seats.occupants[seat]
+		let who = _slot(h, slot)
+		push(seats, rest.OwnedSeat { seat, actor: slot, who: _entity_and_one(who), rides: _rides(h, who) })
+	}
+	let riders: [owners.OwnedPair] = []
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) { push(riders, owners.OwnedPair { who: pools.packed(grid.owner[i]), other: pools.packed(grid.data[i].vehicle) }) }
+	let out = array(2+len(seats)+len(riders), u64(0))
+	let n = rest.crew(pools.packed(e), _entity_and_one(d.driver), _rides(h, d.driver), seats, riders, out)
+	if n<0 { fail("regionOwnership: invalid car seats") }
+	return out[..n]
+}
+
+fn _riders(h: host.Host, car: long) -> [int] = filter(range(1, h.people.count+1), k => actor_people.as_long(actor_people.vehicle(h.people, k))==car)
+
+// ---- the book after a tick ----
+
+fn _now(h: host.Host, r: Regions, e: pools.Entity, rank: int, key: long, at: vec.V3) -> owners.OwnedNow {
+	let id = id_of(r, e)
+	return owners.OwnedNow {
+		who: pools.packed(e), id: id, key: id!=0 ? id : u64(key), rank: id!=0 ? 0 : rank, x: _cell(h, at.x), y: _cell(h, at.y), z: _cell(h, at.z), parked: 0
+	}
+}
+
+// The world is there where a car went into another region. The match begins before anybody can read the world; then its first tick waits.
+fn _there(h: host.Host, car: pools.Entity) -> bool = !actor_land.is_open(h)||actor_land.covers_around(h, host.car_pos(h.cars, _car(h, car)), num.of(2))
+
+fn sync(h: host.Host) { if let r = h.regions { _sync(h, r) } }
+
+fn _sync(h: host.Host, r: Regions) {
+	let p = h.people
+	let now: [owners.OwnedNow] = []
+	let riders: [owners.OwnedPair] = []
+	for k in 1..p.count+1 {
+		push(now, _now(h, r, h.who[k-1], 1, k, actor_people.pos(p, k)))
+		if actor_people.vehicle(p, k)!=0 { push(riders, owners.OwnedPair { who: pools.packed(h.who[k-1]), other: u64(actor_people.as_long(actor_people.vehicle(p, k))) }) }
+	}
+	let rides: [owners.OwnedRide] = []
+	let members: [u64] = []
+	for c in host.rows_of_cars(h) {
+		let e = h.cars.owner[c]
+		let at = _now(h, r, e, 2, host.car_id(h.cars, c), host.car_pos(h.cars, c))
+		push(now, at)
+		let first = len(members)
+		let d = vehicles.drive_of(h.g, e)
+		if d!=none { if let all = _crew(h, e, pairs.the(d)) { pairs.append(members, all) } else e { pairs.stop(e) } }
+		let who = host.car_driver(h.cars, c)
+		if d==none&&who>p.count { pairs.stop("regionOwnership: bad driver slot") }
+		push(rides, owners.OwnedRide {
+			who: at.who, id: u64(host.car_id(h.cars, c)), driver: d==none&&who!=0 ? pools.packed(h.who[who-1])+1 : 0, x: at.x, y: at.y, z: at.z, first, count: len(members)-first,
+			typed: d!=none ? 1 : 0
+		})
+	}
+	for i in 0..len(h.things.owner) {
+		let t = pools.at(h.things, i)
+		push(now, _now(h, r, h.things.owner[i], 3, t.id, t.pos))
+	}
+	for i in 0..len(h.shots.owner) {
+		let s = pools.at(h.shots, i)
+		push(now, _now(h, r, h.shots.owner[i], 4, actor_people.as_long(s.w[0]), actor_people.three(s.n, m.F_AT)))
+	}
+	let ties = map(r.asleep, s => owners.OwnedPair { who: pools.packed(s.who), other: s.id })
+	let nobody = owners.OwnedPair { who: 0, other: 0 }
+	for _ in now { push(ties, nobody) }
+	let marks: [u64] = map(pairs.in_order_of_keys(r.marks), key => key-1)
+	let told = array(owners.TOLD, 0)
+	told[owners.TIES] = len(r.asleep)
+	let lost: [u64] = []
+	let seats = array(len(members)+len(riders)+2*len(rides), nobody)
+	let before: [owners.OwnedPair] = []
+	let wrong = mutations.reconcile(journal(r), now, ties, r.ties, lost, marks, rides, members, riders, seats, before, 0, i => _there(h, pools.unpacked(rides[i].who)), told)
+	if wrong!=owners.OK { pairs.stop("regionOwnership: the book does not fit the match ("+str(wrong)+")") }
+	r.ties = ties
+	if let order = r.layout { for t in now { if t.rank!=0 { push(order.stable, t.who) } } }
+	r.acknowledged += u64(len(r.marks))
+	r.marks = {}
+}
+
+// ---- rest ----
+
+fn _eyes(h: host.Host) -> [int] {
+	let out: [int] = []
+	let see: fn(vec.V3) -> int = v => _see(h, out, v)
+	for k in 1..h.people.count+1 { see(actor_people.pos(h.people, k)) }
+	for s in h.shots.data { see(actor_people.three(s.n, m.F_AT)) }
+	return out
+}
+
+// Each region once.
+fn _see(h: host.Host, out: [int], at: vec.V3) -> int {
+	let x = _cell(h, at.x)
+	let y = _cell(h, at.y)
+	let z = _cell(h, at.z)
+	for i in 0..len(out)/3 { if out[3*i]==x&&out[3*i+1]==y&&out[3*i+2]==z { return i } }
+	for v in [x, y, z] { push(out, v) }
+	return len(out)/3-1
+}
+
+fn _low(x, y, z: int) -> vec.V3 = host.v3(num.of(long(x)*SIZE), num.of(long(y)*SIZE), num.of(long(z)*SIZE))
+fn _high(x, y, z: int) -> vec.V3 {
+	let last = num.of(SIZE)-num.ratio(1, 1000)
+	return _low(x, y, z)+host.v3(last, last, last)
+}
+
+// The regions that sleep up to so many regions from a person or a shot.
+fn asleep_near(h: host.Host, r: Regions, far: int) -> [walls.Reach] {
+	let out: [walls.Reach] = []
+	if r.radius==0 { return out }
+	let eyes = _eyes(h)
+	let seen: [int] = []
+	for s in r.asleep {
+		let o = r.b.rows[_row(r, s.id)]
+		if any(range(0, len(seen)/3), i => seen[3*i]==o.x&&seen[3*i+1]==o.y&&seen[3*i+2]==o.z) { continue }
+		for i in 0..len(eyes)/3 {
+			if max(abs(long(eyes[3*i])-o.x), max(abs(long(eyes[3*i+1])-o.y), abs(long(eyes[3*i+2])-o.z)))>far { continue }
+			for v in [o.x, o.y, o.z] { push(seen, v) }
+			push(out, walls.Reach { low: _low(o.x, o.y, o.z), high: _high(o.x, o.y, o.z) })
+			break
+		}
+	}
+	return out
+}
+
+// Loot, or a car without a type that nobody is in and that is not about to be sent away (the C++ stopped then).
+fn _may_rest(h: host.Host, r: Regions, who: u64) -> bool {
+	let e = pools.unpacked(who)
+	if pools.has(h.things, e) { return true }
+	if len(r.moves)>0&&any(r.moves, x => x.id==id_of(r, e)) { return false }
+	let row = _car(h, e)
+	if row>=len(h.cars.owner) { return false }
+	return host.car_driver(h.cars, row)==0&&len(_riders(h, host.car_id(h.cars, row)))==0&&vehicles.drive_of(h.g, e)==none&&!pools.has(h.g.vehicle_occupant, e)
+}
+
+fn _wake(h: host.Host, r: Regions, at: rest.OwnedPlace) {
+	let stay: [Sleeper] = []
+	for s in r.asleep {
+		let o = r.b.rows[_row(r, s.id)]
+		if o.x!=at.x||o.y!=at.y||o.z!=at.z {
+			push(stay, s)
+			continue
+		}
+		if s.x!=o.x||s.y!=o.y||s.z!=o.z||s.revision!=o.revision { pairs.stop("regionOwnership.residency: what sleeps has another owner") }
+		if let order = r.layout { _drop_row(order.dormant, pools.packed(s.who)) }
+		if let t = s.thing { pools.put(h.things, s.who, t) }
+		if let c = s.car { host.bring_car(h, c) }
+	}
+	r.asleep = stay
+}
+
+fn _lay_down(h: host.Host, r: Regions, at: rest.OwnedPlace, all: [u64]) {
+	let who = all[at.first..at.first+at.count]
+	if let order = r.layout {
+		let rows = who[..]
+		sort_by(rows, x => id_of(r, pools.unpacked(x)))
+		for x in rows { push(order.dormant, x) }
+	}
+	for one in who {
+		let e = pools.unpacked(one)
+		let id = id_of(r, e)
+		let o = r.b.rows[_row(r, id)]
+		let s = Sleeper { id, revision: o.revision, who: e, x: o.x, y: o.y, z: o.z, thing: pools.find(h.things, e), car: none }
+		if s.thing!=none { pools.drop(h.things, e) } else { s.car = host.take_car(h, _car(h, e)) }
+		insert(r.asleep, pairs.lower_by(r.asleep, id, (x, v) => x.id<v), s)
+	}
+	r.changed += 1
+}
+
+// Who comes near wakes a region, and so does a thing that came to lie in one; then far regions go to sleep, a few in a tick.
+fn _rest(h: host.Host, r: Regions) {
+	r.wishes = [] // of a save, they are decided anew
+	let live = int(r.b.book[book.LIVE])
+	let ids = map(r.ties, t => owners.OwnedPair { who: t.other, other: t.who })
+	let things = array(live, u64(0))
+	let places = array(live, rest.OwnedPlace { x: 0, y: 0, z: 0, first: 0, count: 0, asleep: 0, away: 0 })
+	let eyes = _eyes(h)
+	let n = rest.places(r.b.rows[..int(r.b.book[book.ROWS])], r.b.live[..live], ids, map(r.asleep, s => s.id), eyes, things, places)
+	if n<0 { pairs.stop("regionOwnership.residency: live identity is not materialized") }
+	let told = array(_TOLD, 0)
+	told[TOLD_EYES] = len(eyes)/3
+	told[TOLD_ASLEEP] = len(r.asleep)
+	for i in 0..n {
+		let at = places[i]
+		if at.asleep==0 { continue }
+		told[TOLD_REGIONS] += 1
+		let mixed = at.asleep!=at.count
+		let there = actor_land.covers(h, _low(at.x, at.y, at.z), _high(at.x, at.y, at.z))
+		if at.away>r.radius&&(!mixed||!there) { continue }
+		if !there { pairs.stop("regionOwnership.residency: wake refused") }
+		_wake(h, r, at)
+		told[TOLD_WOKEN] += 1
+		if mixed { told[TOLD_MIXED] += 1 }
+	}
+	let far: [rest.OwnedPlace] = []
+	for i in 0..n {
+		let at = places[i]
+		if len(far)>=r.budget { break }
+		if at.asleep==0&&at.away>r.radius+1&&all(things[at.first..at.first+at.count], who => _may_rest(h, r, who)) { push(far, at) }
+	}
+	for at in far { _lay_down(h, r, at, things) }
+	told[TOLD_LAID] = len(far)
+	r.told = told
+}
+
+// ---- sent from outside ----
+
+// Who goes along with a person or a car.
+fn _together(h: host.Host, r: Regions, e: pools.Entity) -> [pools.Entity]! {
+	if !pools.alive(h.g.living, e) { fail("region move entity is dead") }
+	let row = _car(h, e)
+	let out = [e]
+	if row<len(h.cars.owner) {
+		let id = host.car_id(h.cars, row)
+		if let d = vehicles.drive_of(h.g, e) { return _all_of(h, e, d, id)? }
+		let who = host.car_driver(h.cars, row)
+		if who>h.people.count { fail("invalid vehicle driver slot") }
+		if who!=0 { push(out, h.who[who-1]) }
+		for k in _riders(h, id) { push(out, h.who[k-1]) }
+	} else if _is_person(h, e) { if actor_people.vehicle(h.people, _person(h, e))!=0 { fail("occupied character must move with its vehicle") } } else {
+		fail("region move requires a live character or car")
+	}
+	sort_by(out, x => pools.packed(x))
+	pairs.drop_doubles_by(out, (x, y) => x==y)
+	for x in out { if id_of(r, x)==0 { fail("group member missing persistent region identity") } }
+	return out
+}
+
+// The same of a car with a type: its seats and the people have to say the same.
+fn _all_of(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive, id: long) -> [pools.Entity]! {
+	let t = vehicle_rules.type_(h.rides.rules, d.type_)
+	if t==none { fail("typed car has no registered controller definition") }
+	if !actor_save.sound_drive(d) { fail("invalid typed vehicle controller or seats") }
+	let drives = d.driver.index!=pools.NONE
+	if drives&&_slot(h, d.player)!=d.driver { fail("typed driver slot does not match ECS Entity") }
+	let crew = _crew(h, e, d)?
+	let told = [pools.packed(e)]
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let who = d.seats.occupants[seat]
+		if !any(pairs.the(t).seats.seats, s => s.id==seat)||who<1||who>h.people.count { fail("missing or duplicated typed car seat definition") }
+		if actor_people.as_long(actor_people.vehicle(h.people, int(who)))!=id { fail("seat passenger is not bound to this car") }
+		push(told, pools.packed(_slot(h, who)))
+	}
+	sort_by(told, x => x)
+	if drives&&pairs.place(told, pools.packed(d.driver))==len(told) { fail("typed driver is not represented by a real seat") }
+	if len(told)!=len(crew)||!all(range(0, len(told)), i => told[i]==crew[i]) { fail("extra reverse-linked occupant is absent from seat map") }
+	for k in _riders(h, id) { if pairs.place(told, pools.packed(h.who[k-1]))==len(told) { fail("typed car is missing an occupied actor") } }
+	return map(crew, x => pools.unpacked(x))
+}
+
+// A person or a car shall go there, before the next tick; a car with all in it. A later order for the same one takes the place of this.
+fn send(h: host.Host, e: pools.Entity, to: vec.V3) -> ! {
+	if let r = h.regions {
+		let most = h.rules.limit
+		if num.size(to.x)>most||num.size(to.y)>most||num.size(to.z)>most { fail("destination exceeds world limits") }
+		let group = _together(h, r, e)?
+		let id = id_of(r, e)
+		let at = pairs.place_where(r.moves, x => x.id==id)
+		if at<len(r.moves) {
+			if r.moves[at].to==to { return }
+		} else if len(r.moves)>=MOST_MOVES { fail("too many pending region moves") }
+		for x in r.moves {
+			if x.id==id { continue }
+			for other in _together(h, r, _who(r, x.id))? { if any(group, x => x==other) { fail("overlapping pending vehicle/occupant moves") } }
+		}
+		if at<len(r.moves) { r.moves[at].to = to } else { insert(r.moves, pairs.lower_by(r.moves, id, (x, v) => x.id<v), pending.Move { id, to }) }
+		return
+	}
+	fail("region ownership is not enabled")
+}
+
+fn send_id(h: host.Host, id: u64, to: vec.V3) -> ! {
+	if id==0 { fail("zero region stable ID") }
+	if let r = h.regions {
+		let row = _row(r, id)
+		if row<0||r.b.rows[row].live!=1 { fail("stable ID is missing or tombstoned") }
+		send(h, _who(r, id), to)?
+		return
+	}
+	fail("stable ID is missing or tombstoned")
+}
+
+// ---- a car given over from outside ----
+
+// What is wrong with those in a car that shall go over, "" if nothing is.
+fn _torn(h: host.Host, e: pools.Entity, d: vehicles.VehicleDrive) -> str {
+	let drives = d.driver.index!=pools.NONE
+	if drives&&!pools.alive(h.g.living, d.driver) { return "vehicle driver is stale" }
+	if drives&&_rides(h, d.driver)!=0&&_rides(h, d.driver)!=pools.packed(e)+1 { return "driver occupant points to another vehicle" }
+	let known = [e]
+	if drives { push(known, d.driver) }
+	let seen: {long: bool} = {}
+	for seat in pairs.in_order_of_keys(d.seats.occupants) {
+		let slot = d.seats.occupants[seat]
+		if seat<=0||slot<=0||has(seen, slot) { return "duplicate or invalid seat occupants" }
+		seen[slot] = true
+		let who = _slot(h, slot)
+		if !pools.alive(h.g.living, who)||who==e { return "seat actor has no live ECS entity" }
+		if _rides(h, who)!=0&&_rides(h, who)!=pools.packed(e)+1 { return "seat actor belongs to another vehicle" }
+		push(known, who)
+	}
+	let grid = h.g.vehicle_occupant
+	for i in 0..len(grid.owner) {
+		if grid.data[i].vehicle!=e&&any(known, x => x==grid.owner[i]) { return "inconsistent reverse occupant link" }
+	}
+	return ""
+}
+
+// A car with a type and all in it goes from the region `from` to the one that it stands in now, `to` (three numbers each), at once and not at the end
+// of the tick: all of them or, with an error, none.
+fn hand_over(h: host.Host, e: pools.Entity, from, to: [int]) -> ! {
+	let row = _car(h, e)
+	if h.regions==none||row==len(h.cars.owner) { fail("world-space region ownership or vehicle is unavailable") }
+	let r = pairs.the(h.regions)
+	if !actor.ready(h) { fail("destination collision/navigation is not ready") }
+	let at = host.car_pos(h.cars, row)
+	if actor_land.is_open(h)&&!actor_land.covers_around(h, at, num.of(2)) { fail("destination vehicle bounds are not collision resident") }
+	if _cell(h, at.x)!=to[0]||_cell(h, at.y)!=to[1]||_cell(h, at.z)!=to[2] { fail("vehicle has not reached the destination region") }
+	let drive = vehicles.drive_of(h.g, e)
+	if drive==none { fail("entity is not a shared VehicleDrive") }
+	let d = pairs.the(drive)
+	let why = _torn(h, e, d)
+	if why!="" { fail(why) }
+	let moving: [book.Owned] = []
+	for who in _crew(h, e, d)? {
+		let id = id_of(r, pools.unpacked(who))
+		if id==0 { fail("vehicle group member lacks stable region identity") }
+		let at = _row(r, id)
+		if at<0||r.b.rows[at].live!=1||r.b.rows[at].x!=from[0]||r.b.rows[at].y!=from[1]||r.b.rows[at].z!=from[2] {
+			fail("vehicle group has stale or conflicting region owners")
+		}
+		push(moving, r.b.rows[at])
+	}
+	if !mutations.transfer(journal(r), moving, to[0], to[1], to[2], true) { fail("transfer failed ledger validation; no owner changed") }
+}
+
+// Before the keys of a tick: only what was ordered up to now is done in it, if the world is there for the tick.
+fn ready(h: host.Host, there: bool) { if let r = h.regions { r.ready = there ? map(r.moves, x => pending.Move { id: x.id, to: x.to }) : [] } }
+
+fn _go(h: host.Host, r: Regions) {
+	let groups: [[pools.Entity]] = []
+	let what: [pending.Move] = []
+	let seen: {u64: bool} = {}
+	for x in r.ready {
+		if !any(r.moves, y => y.id==x.id&&y.to==x.to) { continue }
+		if let group = _together(h, r, _who(r, x.id)) {
+			for e in group {
+				if has(seen, pools.packed(e)) { pairs.stop("region move overlapping groups") }
+				seen[pools.packed(e)] = true
+			}
+			if !actor_land.covers_around(h, x.to, num.of(4)) { pairs.stop("region move destination not admitted before tick") }
+			push(groups, group)
+			push(what, x)
+		} else e { pairs.stop("region move preflight invalidated: "+e) }
+	}
+	if r.moved>u64(18446744073709551615)-u64(len(what)) { pairs.stop("region move counter exhausted") }
+	let dirty:[pools.Entity] = []
+	for group in groups { pairs.append(dirty,group) }
+	if !pending.can_mark_many(r.marks,dirty) { pairs.stop("regionOwnership: dirty group capacity exhausted") }
+	for i in 0..len(what) {
+		let e = _who(r, what[i].id)
+		let car = _car(h, e)
+		if car<len(h.cars.owner)&&vehicles.drive_of(h.g, e)!=none { actor_vehicles.put_down(h, car, what[i].to) } else {
+			let way = what[i].to-(car<len(h.cars.owner) ? host.car_pos(h.cars, car) : actor_people.pos(h.people, _person(h, e)))
+			for x in groups[i] {
+				if _is_person(h, x) { actor_people.set_pos(h.people, _person(h, x), actor_people.pos(h.people, _person(h, x))+way) } else {
+					let row = _car(h, x)
+					actor_people.put(h.cars.n, row*m.CAR+m.C_AT, host.car_pos(h.cars, row)+way)
+				}
+			}
+		}
+	}
+	if len(what)==0 { return }
+	if !pending.mark_many(r.marks,dirty,MOVED) { pairs.stop("regionOwnership: atomic dirty group mark failed") }
+	r.moved += u64(len(what))
+	pairs.drop_where(r.moves, x => any(r.ready, y => y.id==x.id&&y.to==x.to))
+}
+
+// First in a tick, after the keys.
+fn begin_tick(h: host.Host) {
+	if let r = h.regions {
+		if r.radius>0 { _rest(h, r) }
+		if len(r.moves)>0&&len(r.ready)>0 { _go(h, r) }
+	}
+}
+
+// ---- bytes, as the C++ kept each part ----
+
+fn _layout(a: archive.Archive, n: int) { if archive.wide(a, n, 4)!=n { a.ok = false } }
+
+fn _many(a: archive.Archive, n, most: int) -> int {
+	let count = archive.wide(a, n, 4)
+	if count>most { a.ok = false }
+	return a.ok ? int(count) : 0
+}
+
+fn marks_bytes(a: archive.Archive, r: Regions) {
+	let q = pending.Dirty { entries:r.marks, acknowledged:r.acknowledged }
+	pending.dirty_bytes(a,q)
+	if a.ok&&!a.writing { r.marks = q.entries; r.acknowledged = q.acknowledged }
+}
+
+fn _point(a: archive.Archive, v: vec.V3) -> vec.V3 = pending.point(a,v)
+
+fn moves_bytes(a: archive.Archive, r: Regions) {
+	let q = pending.Requests { destinations:r.moves, applied:r.moved }
+	pending.moves_bytes(a,q)
+	if a.ok&&!a.writing { r.moves = q.destinations; r.moved = q.applied }
+}
+
+fn wishes_bytes(a: archive.Archive, r: Regions) {
+	let q = activation.Queue { pending:r.wishes, applied:r.changed }
+	activation.through(a,q)
+	if a.ok&&!a.writing { r.wishes = q.pending; r.changed = q.applied }
+}
+
+const _THING = "aiverse.actor.loot"
+const _CAR = "aiverse.actor.vehicle"
+
+fn _record(s: Sleeper) -> cold.Record? {
+	if (s.car==none)==(s.thing==none) { return none }
+	let a = archive.writer()
+	_body_bytes(a,s)
+	if !a.ok { return none }
+	let owner = book.Owned { id:s.id, x:s.x, y:s.y, z:s.z, revision:s.revision, live:1 }
+	let blob = cold.Blob { name:s.car!=none ? _CAR : _THING, version:1, data:a.data }
+	return cold.Record { owner, components:[blob] }
+}
+
+fn _sleeper(r: cold.Record, from_steps: bool) -> Sleeper? {
+	if len(r.components)!=1||r.components[0].version!=1 { return none }
+	let b = r.components[0]
+	let o = r.owner
+	let s = Sleeper { id:o.id, revision:o.revision, who:pools.nobody(), x:o.x, y:o.y, z:o.z, thing:none, car:none }
+	if b.name==_THING { s.thing = host.blank_thing() } else if b.name==_CAR { s.car = host.blank_car() } else { return none }
+	let part = archive.reader(b.data)
+	part.from_steps = from_steps
+	_body_bytes(part,s)
+	if !part.ok||archive.left(part)!=0 { return none }
+	return s
+}
+
+fn _body_bytes(a: archive.Archive, s: Sleeper) {
+	if let t = s.thing { actor.thing_bytes(a, t) }
+	if let c = s.car { actor.car_bytes(a, c, 0) }
+}
+
+// Whose handle an id is comes from the ties.
+fn sleepers_bytes(a: archive.Archive, r: Regions) {
+	if a.writing {
+		cold.write(a,len(r.asleep),i => _record(r.asleep[i]))
+		return
+	}
+	let store = cold.Store { rows:[] }
+	cold.through(a,store)
+	if !a.ok { return }
+	let next:[Sleeper] = []
+	for row in store.rows {
+		if let s = _sleeper(row,a.from_steps) { push(next,s) } else { a.ok = false; return }
+	}
+	r.asleep = next
+}
+
+fn ties_bytes(a: archive.Archive, r: Regions) {
+	r.ties = archive.many(a, r.ties, 16, () => owners.OwnedPair { who: 0, other: 0 }, t => _tie_bytes(a, t))
+}
+
+fn _tie_bytes(a: archive.Archive, t: owners.OwnedPair) -> owners.OwnedPair {
+	let who = archive.unsigned(a, t.who)
+	return owners.OwnedPair { who, other: archive.unsigned(a, t.other) }
+}
+
+fn _bytes(a: archive.Archive, r: Regions) {
+	ties_bytes(a, r)
+	region_ledger.bytes(a, r.b)
+	marks_bytes(a, r)
+	moves_bytes(a, r)
+	if r.radius==0 { return }
+	wishes_bytes(a, r)
+	sleepers_bytes(a, r)
+}
+
+fn save(h: host.Host, a: archive.Archive) { if let r = h.regions { _bytes(a, r) } }
+
+// After the state of the match itself. False changes nothing.
+fn load(h: host.Host, a: archive.Archive) -> bool {
+	if let old = h.regions {
+		let r = _new(old.radius, old.budget)
+		_bytes(a, r)
+		if !a.ok||!_sound(h, r) { return false }
+		h.regions = r
+	}
+	return true
+}
+
+// Each thing that lives has one id and one row; what sleeps lies where its row says and is not in the match.
+fn _sound(h: host.Host, r: Regions) -> bool {
+	let ids = map(r.ties, t => t.other)
+	sort_by(ids, x => x)
+	let live = r.b.live[..int(r.b.book[book.LIVE])]
+	if len(ids)!=len(live)||!all(range(0, len(ids)), i => ids[i]==live[i]) { return false }
+	for i in 1..len(r.ties) { if r.ties[i-1].who>=r.ties[i].who { return false } }
+	for s in r.asleep {
+		let row = _row(r, s.id)
+		if row<0 { return false }
+		let o = r.b.rows[row]
+		if !cold.matches(o,s.id,s.x,s.y,s.z,s.revision) { return false }
+		s.who = _who(r, s.id)
+	}
+	for t in r.ties {
+		let e = pools.unpacked(t.who)
+		let sleeps = any(r.asleep, s => s.id==t.other)
+		let here = _is_person(h, e)||_is_car(h, e)||pools.has(h.things, e)||pools.has(h.shots, e)
+		if !pools.alive(h.g.living, e)||sleeps==here { return false }
+	}
+	return all(r.moves, x => _who(r, x.id).index!=pools.NONE)
+}
+
+// ---- tests ----
+
+const _MAP = "{\"players\":[{\"team\":1},{\"team\":2}],\"spawns\":[[0,0.01,0],[10,0.01,0]],\"colliders\":[{\"id\":1,\"min\":[-900,-2,-900],\"max\":[900,0,900]}],\"loot\":[{\"pos\":[700,0.01,0],\"type\":2,\"count\":1},{\"pos\":[5,0.01,5],\"type\":1,\"count\":2}],\"vehicles\":[{\"pos\":[-600,0.01,0]}],\"bombSites\":[{\"min\":[-8,0,-8],\"max\":[8,3,8]}]}"
+
+fn _match(mode, block: str) -> host.Host! {
+	let g = game.new_game()
+	g.tick_rate = 20
+	g.dt = num.ratio(1, 20)
+	for _ in 0..2 { pools.born(g.living) }
+	let text = "{\"actor\":{\"tickRate\":20,\"worldLimit\":900,\"mode\":\""+mode+"\",\"weapons\":[{\"damage\":10,\"range\":60}],\"mechanics\":{\"enabled\":true}},\"regionOwnership\":"+block+"}"
+	return actor.begin(g, text, _MAP, [1, 2], none)?
+}
+
+fn _made(mode, block: str) -> host.Host {
+	let out: [host.Host] = []
+	if let h = _match(mode, block) { push(out, h) } else e { pairs.stop(e) }
+	return out[0]
+}
+
+fn _step(h: host.Host) {
+	actor.ready(h)
+	actor.tick(h)
+	h.g.tick += 1
+}
+
+fn _why(r: bool!) -> str {
+	if let _ = r { return "" } else e { return e }
+}
+
+fn _sent(h: host.Host, id: u64, x: int) -> bool! {
+	send_id(h, id, host.v3(num.of(x), num.ratio(1, 100), num.zero()))?
+	return true
+}
+
+fn _wrong(mode, block: str) -> str {
+	if let _ = _match(mode, block) { return "" } else e { return e }
+}
+
+test "blocks of the rules" {
+	assert _wrong("bomb", "{\"residency\":{}}")=="regionOwnership.residency: bomb rounds reset every vehicle; residency is not supported"
+	assert _wrong("deathmatch", "7")=="regionOwnership: expected an object"
+	assert _wrong("deathmatch", "{\"residency\":{\"radius\":0}}")=="regionOwnership.residency.radius: expected 1..64 regions"
+	assert _wrong("bomb", "{}")==""
+}
+
+test "far things sleep, and are saved asleep" {
+	let h = _made("deathmatch", "{\"residency\":{\"radius\":1,\"maxTransitionsPerTick\":1}}")
+	let r = pairs.the(h.regions)
+	assert int(r.b.book[book.LIVE])==5
+	assert len(h.things.owner)==2&&len(h.cars.owner)==1
+	_step(h)
+	assert len(r.asleep)==1 // one region in a tick
+	_step(h)
+	assert len(r.asleep)==2&&r.changed==2
+	assert len(h.things.owner)==1&&len(h.cars.owner)==0
+	let a = archive.writer()
+	save(h, a)
+	assert _why(_sent(h, 1, 700))=="" // the first person goes to the far thing
+	_step(h)
+	assert r.moved==1&&len(r.moves)==0
+	_step(h)
+	assert len(h.things.owner)==2&&r.told[TOLD_WOKEN]==1
+	assert load(h, archive.reader(a.data))==false // it is awake: another match than the one that was saved
+	let back = archive.writer()
+	save(h, back)
+	assert load(h, archive.reader(back.data))
+	let again = archive.writer()
+	save(h, again)
+	assert len(again.data)==len(back.data)&&all(range(0, len(back.data)), i => again.data[i]==back.data[i])
+}
+
+test "orders" {
+	let h = _made("deathmatch", "{}")
+	let r = pairs.the(h.regions)
+	assert _why(_sent(h, 0, 1))=="zero region stable ID"
+	assert _why(_sent(h, 99, 1))=="stable ID is missing or tombstoned"
+	assert _why(_sent(h, 4, 1))=="region move requires a live character or car"
+	assert _why(_sent(h, 1, 901))=="destination exceeds world limits"
+	actor_people.set_vehicle(h.people, 2, h.cars.w[0])
+	h.cars.b[m.C_DRIVER] = 2
+	assert _why(_sent(h, 2, 1))=="occupied character must move with its vehicle"
+	assert _why(_sent(h, 3, 300))==""
+	assert _why(_sent(h, 3, 400))==""
+	assert _why(_sent(h, 1, 400))==""
+	assert len(r.moves)==2
+	_step(h)
+	assert r.moved==2&&num.cut(host.car_pos(h.cars, 0).x)>=399
+	assert num.cut(actor_people.pos(h.people, 2).x)>=399
+	assert r.b.rows[2].x==12&&r.b.rows[1].x==12 // car and driver together
+	let grid = _made("deathmatch", "{\"residency\":{}}")
+	assert _why(_sent(grid, 3, 500))==""
+	_step(grid) // it does not fall asleep before it goes
+	assert pairs.the(grid.regions).moved==1
+}
+
+test "cold actor payload rejection preserves prior sleepers" {
+	let h = _made("deathmatch", "{\"residency\":{\"radius\":1,\"maxTransitionsPerTick\":1}}")
+	let r = pairs.the(h.regions)
+	_step(h)
+	_step(h)
+	let out = archive.writer()
+	sleepers_bytes(out,r)
+	let stored = cold.Store {rows:[]}
+	let scan = archive.reader(out.data)
+	cold.through(scan,stored)
+	assert scan.ok&&archive.left(scan)==0&&len(stored.rows)==2
+	let previous = r.asleep[0].revision
+	stored.rows[0].owner.revision += 1
+	let b = stored.rows[1].components[0]
+	let name = b.name
+	for fault in 0..3 {
+		b.name = fault==0 ? "other" : name
+		b.version = fault==1 ? 2 : 1
+		if fault==2 { push(b.data,0) }
+		let altered = archive.writer()
+		cold.through(altered,stored)
+		assert altered.ok
+		let input = archive.reader(altered.data)
+		sleepers_bytes(input,r)
+		assert !input.ok&&len(r.asleep)==2&&r.asleep[0].revision==previous
+	}
+}

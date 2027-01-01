@@ -1,0 +1,160 @@
+// The shadow of the sun in parts: near the eye small ones with much detail, far away large ones. How to cut the view, which
+// place each part of the shadow map has, and which boxes throw a shadow into it. engine/compute/shaders/shadow_casters.fdg
+// does `casters` on the GPU with `slack` more room, so it never leaves out a box that is needed.
+use geometry/space
+use math
+
+const MOST = 8 // parts
+
+struct View {
+	eye, way, up: space.Vec // way: where it looks
+	angle, wide: f64 // the angle from the bottom to the top of the picture in radians, width by height
+	near, far: f64
+}
+
+// The view between two distances, as the light sees it. u and v lie across the light.
+struct Part {
+	near, far: f64
+	light, u, v: space.Vec
+	outline: [f64] // two numbers for each corner, against the clock
+	reach: f64 // how far the part goes along the light
+	room: f64 // how much numbers may be off
+	middle: space.Vec // of the shadow map, along u, v and the light; moves by whole texels
+	half: f64 // of the side of the shadow map
+}
+
+// Where the parts begin and end. `uneven` 0: all as long; 1: each longer than the one before by the same factor.
+fn cuts(near, far: f64, count: int, uneven: f64) -> [f64]? {
+	if !(near>0.0)||!(far>near)||!(far<1e30)||count<1||count>MOST||!(uneven>=0.0&&uneven<=1.0) { return none }
+	let out = [near]
+	for i in 1..count {
+		let f = f64(i)/f64(count)
+		push(out, uneven*near*math.pow(far/near, f)+(1.0-uneven)*(near+(far-near)*f))
+	}
+	push(out, far)
+	return out
+}
+
+fn _unit(a: space.Vec) -> space.Vec { return a*(1.0/sqrt(space.dot(a, a))) }
+
+// The corners of the view between two distances, the near ones first.
+fn corners(v: View, near, far: f64) -> [space.Vec] {
+	let way = _unit(v.way)
+	let right = _unit(space.cross(way, v.up))
+	let up = space.cross(right, way)
+	let tall = math.tan(v.angle*0.5)
+	let out: [space.Vec] = []
+	for k in 0..8 {
+		let z = k<4 ? near : far
+		push(out, v.eye+way*z+right*(k%2==0 ? -tall*v.wide*z : tall*v.wide*z)+up*(k/2%2==0 ? -tall*z : tall*z))
+	}
+	return out
+}
+
+fn _turn(a, b, c: [f64]) -> f64 { return (b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]) }
+
+// The outline of points in a plane, against the clock.
+fn _outline(points: [[f64]]) -> [f64] {
+	let p = copy(points)
+	sort_by(p, (a, b) => a[0]<b[0]||a[0]==b[0]&&a[1]<b[1])
+	let out: [f64] = []
+	for side in 0..2 {
+		let line: [[f64]] = []
+		for i in 0..len(p) {
+			let q = p[side==0 ? i : len(p)-1-i]
+			while len(line)>1&&_turn(line[len(line)-2], line[len(line)-1], q)<=0.0 { pop(line) }
+			push(line, q)
+		}
+		// the last point is the first one of the other side
+		for i in 0..len(line)-1 {
+			push(out, line[i][0])
+			push(out, line[i][1])
+		}
+	}
+	return out
+}
+
+// None if the view or the light has no direction. `texels`: of a side of the shadow map.
+fn parts(v: View, light: space.Vec, count: int, uneven: f64, texels: int) -> [Part]? {
+	let across = space.cross(v.way, v.up)
+	if !(space.dot(light, light)>0.0)||!(space.dot(across, across)>0.0)||!(v.angle>0.0&&v.angle<math.PI)||!(v.wide>0.0)||texels<1 { return none }
+	if let at = cuts(v.near, v.far, count, uneven) {
+		let out: [Part] = []
+		let l = _unit(light)
+		let u = _unit(space.cross(l, abs(l.x)<0.9 ? space.vec(1.0, 0.0, 0.0) : space.vec(0.0, 1.0, 0.0)))
+		let w = space.cross(l, u)
+		for i in 0..count {
+			let c = corners(v, at[i], at[i+1])
+			var middle = space.vec(0.0, 0.0, 0.0)
+			var reach = -1e300
+			var size = 0.0
+			let flat: [[f64]] = []
+			for p in c {
+				middle = middle+p*0.125
+				reach = max(reach, space.dot(p, l))
+				size = max(size, max(abs(p.x), max(abs(p.y), abs(p.z))))
+				push(flat, [space.dot(p, u), space.dot(p, w)])
+			}
+			var half = 0.0
+			for p in c { half = max(half, sqrt(space.squared_distance(p, middle))) }
+			// a size in steps, so that it stays the same when the view turns
+			half = math.ceil(half*16.0)/16.0
+			let texel = 2.0*half/f64(texels)
+			let at_texel = space.vec(floor(space.dot(middle, u)/texel)*texel, floor(space.dot(middle, w)/texel)*texel, space.dot(middle, l))
+			push(out, Part { near: at[i], far: at[i+1], light: l, u: u, v: w, outline: _outline(flat), reach: reach, room: (size+1.0)*1e-5, middle: at_texel, half: half })
+		}
+		return out
+	}
+	return none
+}
+
+// Is there a line across `axis` with the part on one side and the box on the other? The box is a middle and half its size.
+fn _apart(p: Part, x, y: f64, middle, half: space.Vec) -> bool {
+	let long = sqrt(x*x+y*y)
+	if long<1e-9 { return false }
+	var low = 1e300
+	var high = -1e300
+	for i in 0..len(p.outline)/2 {
+		let s = x*p.outline[2*i]+y*p.outline[2*i+1]
+		low = min(low, s)
+		high = max(high, s)
+	}
+	let axis = p.u*x+p.v*y
+	let at = space.dot(axis, middle)
+	let size = abs(axis.x)*half.x+abs(axis.y)*half.y+abs(axis.z)*half.z
+	return at-size>high+p.room*long||at+size<low-p.room*long
+}
+
+// Whether the shadow of a box may fall into a part.
+fn reaches(p: Part, b: space.Box) -> bool {
+	let middle = (b.low+b.high)*0.5
+	let half = (b.high-b.low)*0.5
+	let l = p.light
+	if space.dot(middle, l)-abs(l.x)*half.x-abs(l.y)*half.y-abs(l.z)*half.z>p.reach+p.room { return false }
+	let u = p.u
+	let v = p.v
+	if _apart(p, v.x, -u.x, middle, half)||_apart(p, v.y, -u.y, middle, half)||_apart(p, v.z, -u.z, middle, half) { return false }
+	let n = len(p.outline)/2
+	for i in 0..n {
+		let k = (i+1)%n
+		if _apart(p, p.outline[2*k+1]-p.outline[2*i+1], p.outline[2*i]-p.outline[2*k], middle, half) { return false }
+	}
+	return true
+}
+
+// A bit for each part that a box throws a shadow into.
+fn casters(all: [Part], b: space.Box) -> int {
+	var out = 0
+	for i in 0..len(all) {
+		if reaches(all[i], b) { out |= 1<<i }
+	}
+	return out
+}
+
+// A part as the kernel takes it: the light and its reach, u and the room, v and the number of corners, eight corners.
+fn row(p: Part, slack: f64) -> [f32] {
+	let out: [f32] = []
+	for x in [p.light.x, p.light.y, p.light.z, p.reach, p.u.x, p.u.y, p.u.z, p.room*slack, p.v.x, p.v.y, p.v.z, f64(len(p.outline)/2)] { push(out, f32(x)) }
+	for i in 0..16 { push(out, i<len(p.outline) ? f32(p.outline[i]) : f32(0.0)) }
+	return out
+}

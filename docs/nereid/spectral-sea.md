@@ -38,11 +38,11 @@ does not ask for it draws the same wave mesh with the same six sines as before.
 | File | Job |
 | --- | --- |
 | `engine/render/NereidSeaSpectrum.h` | the start spectrum of a wind, a step a frame |
-| `engine/render/NereidSeaWaves.h` | transform, sheets of displacement and slope, `SeaWaves::glsl()` for other shaders |
+| `engine/render/NereidSeaWaves.h` | transform, sheets of displacement and slope; `sea_transform.fdg`, and `sea_waves.fdg` for other shaders |
 | `engine/render/NereidSeaHeight.h` | the largest of the same waves summed on the CPU, for what rides on them (SSE/AVX2/NEON by `Simd.h`, same bits) |
-| `engine/render/NereidSea.h` | the picture: grid, shore, light, under water. Knows no scene: `SeaHost` gives air, depth mapping, ground heights |
+| `engine/render/NereidSea.h` | the picture: grid, shore, light, under water. Knows no scene: `SeaHost` gives the shaders with its air, ground heights |
 | `engine/world/NereidSeaScene.h` | host for `Renderer3D`: camera, `Lighting`, the opaque picture and its depth |
-| `engine/render/PortableShader.h` | one GLSL body for GLES, WebGL, Vulkan and WebGPU, rewritten to MSL for Metal |
+| `engine/render/shaders/sea_*.fdg` | the shaders in Fledge, one text for every backend: `sea_surface` the picture, `sea_bed` the ground around the eye, `sea_lens` the eye and the ground it sees, `sea_light` light in the water, `sea_scene` the programs for `Renderer3D` with its air |
 
 `WorldScene` draws it by itself. Ground heights for the shoal come from the procedural forest terrain or from
 `WorldScene::setNereidSeaBed(x, z, step)`; without them depth is read from the picture, then waves in the shallows keep their
@@ -53,7 +53,10 @@ When the wind changes, on a planet from belt to belt, the new spectrum is worked
 
 A host with its own renderer and depth, or a planet seen from orbit, uses `NereidSea` directly: `SeaModel` takes a radius, and
 without `ownWind` trade winds, westerlies and polar winds follow the latitude. A sheet of the ground (colour, height over the
-sea) instead of the picture works at any distance. Things that swim in it take `NereidSea::optics()` for the same light.
+sea) instead of the picture works at any distance. Things that swim in it use the modules `sea_lens` and
+`sea_light` for the same light, with what `NereidSea::bind()` gives.
+The air is a part of the host's shaders: it copies `sea_scene.fdg`, or `sea_even.fdg` for a sheet of the ground, puts its own air there and makes
+the header with `tools/fledge/shaders.py`; `SeaHost::shaders` takes the programs. A depth of its own goes into its copy of `sea_space.fdg`.
 `NereidSea::thin(1)` makes the water thin and lit from above, to show a whole wreck: a drawing, not the sea as it is, so say so
 beside the picture. `litDepth()` is then the depth whose light is drawn, `depth()` stays the true one.
 A sheet holds 60000 where no ground is seen. Close under the horizon that is common over the deep, and an island under the horizon shows
@@ -76,7 +79,7 @@ It needs `SeaHost::heights`. Swell bent round a headland is not computed.
 `SeaHost::ice` may tell the share of the water under ice round a place. Waves and surf die out some hundred metres behind the edge of
 whole ice, sooner or later with its share, and open water between floes only ripples. The sea draws no ice.
 
-`SeaHost::murk`: g of `SeaFrame::marks` is how thick the water stands at a pixel, 0..1: silt, algae or peat. Such water hides its bed within a few
+The feature `murk` of a host's shaders: g of `SeaFrame::marks` is how thick the water stands at a pixel, 0..1: silt, algae or peat. Such water hides its bed within a few
 metres and has the colour of the sheet there, so a host paints the bed under thick water in the colour of that water. A host whose sheet is the picture
 of the scene (`sees`) gets the colour of silt.
 

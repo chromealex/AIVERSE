@@ -1,0 +1,108 @@
+use crowd_rules as orca
+use game/components
+use game/dense_cell_lists as cells
+use game/map_grid as grid
+use game/game_core as core
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pools
+use game/units
+use game/vec
+
+// Idle allies, a held unit on the same spot and two passing enemy groups.
+// Densely occupied cells, sparse cells and an off-map unit share the workspace.
+fn _platoon(mode:str) -> run.Run! {
+	let rows:[str] = []
+	for i in 0..28 {
+		let x = i<14 ? 5+i%3 : 15-i%3
+		let y = 6+i%4
+		push(rows,@"{""type"":""pawn"",""owner"":"+str(i<14 ? 1 : 2)+@",""pos"":["+str(x)+","+str(y)+"]}")
+	}
+	let w = setup._small(@"{""size"":[24,16],""players"":[{""team"":1},{""team"":2}],""entities"":["+join(rows,",")+"]}")
+	w.rules = @"{""types"":{""pawn"":{""move"":{""speed"":3,""radius"":0.4}}},""victory"":{""mode"":""survive"",""seconds"":600},""movement"":{""avoidance"":"""+mode+@"""}}"
+	let m = setup.begin(w)?
+	for i in 0..len(m.placed) {
+		let e = m.placed[i]
+		let u = pools.row(m.g.unit,e)
+		if i==0 { m.g.unit.data[u].flags |= components.UNIT_HOLD }
+		else if i==12 { m.g.unit.data[u].flags |= components.UNIT_OFF_MAP }
+		else if i%4!=0 {
+			units.move_to(m.g,e,vec.V3 {x:num.of(i<14 ? 20 : 2),y:num.zero(),z:num.of(6+i%4)},num.zero())
+		}
+	}
+	return m.run
+}
+
+test "planar movement restores dense traffic with both movement policies" {
+	// Captured before fusing the two mobile passes, in order rvo then simple.
+	let fixed:[long] = [1272856385121778093,-1189420926660741901,8083243369085394520,
+		-2904474240015487813,-2531838668540981225,-6995746538779499687]
+	let floating:[long] = [399952218980358172,-388723285760446893,7568674671524915582,
+		-727051417937431811,9071185982482312620,1124080715149274986]
+	let sums = num.FLOAT ? floating : fixed
+	var at = 0
+	for mode in ["rvo","simple"] {
+		let r = _platoon(mode)?
+		let before = run.moment(r)
+		let sequence:[long] = []
+		for i in 0..50 {
+			assert run.step(r)
+			let h = run.checksum(r)
+			push(sequence,h)
+			if i==0||i==9||i==49 {
+				assert h==sums[at]
+				at += 1
+			}
+		}
+		assert len(core.core_scratch(r.g).separation.bodies)==27
+		run.go_back(r,before)
+		for h in sequence { assert run.step(r)&&run.checksum(r)==h }
+	}
+	assert at==len(sums)
+}
+
+test "planar movement checks pushes and waypoints at blocked edges" {
+	let g = grid.new_map_grid()
+	grid.map_grid_init(g,4,4)
+	let a = grid.cell_center(g,1,1)
+	let b = grid.cell_center(g,2,1)
+	let near = vec.V3 {x:a.x+num.ratio(1,10),y:num.zero(),z:a.z}
+	g.blocked[grid.index(g,2,1)] = 1
+	assert !units._planar_step(g,a,b,1,true)&&!units._planar_step(g,a,b,1,false)
+	g.blocked[grid.index(g,1,1)] = 1
+	assert units._planar_step(g,a,near,1,false)&&units._planar_step(g,a,near,1,true)
+	assert units._planar_step(g,a,b,1,true)&&!units._planar_step(g,a,b,1,false)
+}
+
+test "planar movement replaces old links on grid resize without refilling the list" {
+	let rows = cells.new_dense_cell_lists()
+	let pos = [0,2,2,15,12,10]
+	cells.build(rows,4,4,len(pos),i=>pos[i])
+	let got:[int] = []
+	cells.visit(rows,cells.clamped_rect(rows,1,0,3,3),i=>push(got,i))
+	assert len(got)==4&&got[0]==1&&got[1]==2&&got[2]==5&&got[3]==3
+	cells.build(rows,8,2,2,i=>7)
+	cells.visit(rows,cells.clamped_rect(rows,7,0,7,0),i=>push(got,i))
+	assert len(got)==6&&got[4]==0&&got[5]==1
+	cells.visit(rows,cells.clamped_rect(rows,0,0,6,1),i=>push(got,i))
+	assert len(got)==6
+}
+
+fn _line(x,y,dx,dy:int) -> orca.Line[num.Num] = orca.Line {
+	point:orca.Two {x:num.of(x),y:num.of(y)},along:orca.Two {x:num.of(dx),y:num.of(dy)}
+}
+
+test "planar movement reuses only active projections for inconsistent ORCA lines" {
+	let wish = orca.Two {x:num.zero(),y:num.zero()}
+	let out = [wish]
+	let projected:[orca.Line[num.Num]] = []
+	let all = [_line(1,0,0,-1),_line(0,1,1,0),_line(-1,0,0,1),_line(0,-1,-1,0)]
+	let first = orca.nearest_into(all,num.of(3),wish,out,projected)
+	assert first.x==num.zero()&&first.y==num.zero()&&len(projected)>=2
+	let next = orca.nearest_into([all[0],all[2]],num.of(3),wish,out,projected)
+	// Opposing constraints tie on x. The original farthest solver selects the low endpoint.
+	assert next.x==num.zero()&&next.y==num.of(3)
+	let feasible = orca.nearest_into([all[0]],num.of(3),wish,out,projected)
+	assert feasible.x==num.one()&&feasible.y==num.zero()
+}

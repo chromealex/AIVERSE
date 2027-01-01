@@ -321,6 +321,7 @@ bool StudioFacialGpuPreview::sync(
                         [](const auto& c){return c.name=="vivid_generated_walk";})) {
             try {
                 prepared.model->clips.push_back(vivid::humanWalkPreviewClip(*prepared.model,{}));
+                render::packClip(prepared.model->clips.back());
             } catch(const std::invalid_argument&) {
                 // A partial artist rig can still display authored clips and static poses.
             }

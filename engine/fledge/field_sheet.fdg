@@ -1,0 +1,272 @@
+// Fields of a map (heat, water, gas, influence) as a sheet over its ground (docs/fields.md, engine/view/game/GameFieldView.cpp): how the block "view"
+// wants it to look, the picture with a point for each cell and the places of the particles.
+//
+// GPU-TWIN: exempt. The picture is made when the field changes, the shader does the rest.
+use game_data as data
+use game_rows as doc
+use view_fields as look
+use view_ground
+
+// Movements
+const STILL = 0
+const FIRE = 1
+const WATER = 2
+const PULSE = 3
+const DRIFT = 4
+
+value struct MapFieldLook {
+	low, high: f64 // the ends of the colours
+	least: f64 // less is not drawn
+	hot: f64 // where particles come
+	speed, height, every: f32 // `every`: seconds between particles
+	moves, fog, most: int // `fog`: 0 for all, 1 where it was explored, 2 where it is seen. `most`: particles at once
+	shows, adds, has_cells: int
+}
+
+value struct MapFieldKind {
+	low, high, usual: int // `low` and `high` as in the simulation; 0 for both: without ends
+	has_ends, is_fixed, has_owners: bool
+}
+
+const STOPS = 4
+const _ROW = 5 // a stop: its place, red, green, blue, alpha
+
+fn _stops(to: [f32], from: [f32]) {
+	for i in 0..STOPS*_ROW {
+		let last = len(from)-_ROW+i%_ROW
+		to[i] = i<len(from) ? from[i] : i%_ROW==0 ? f32(1.0) : from[last]
+	}
+}
+
+fn _word(d: doc.Doc, b: look.Block, name: str) -> str = doc.word(d, look.part(b, name), "")
+
+fn _f64(d: doc.Doc, at: doc.At, other: f64) -> f64 = look.is_number(d, at) ? doc.number(d, at) : other
+
+// `stops`: 4 rows. `tell` hears the effect of the particles.
+fn read(d: doc.Doc, at: doc.At, kind: MapFieldKind, stops: [f32], tell: fn(str)) -> MapFieldLook {
+	let b = look.open(d, at)
+	let unit: f64 = kind.is_fixed ? 1.0/65536.0 : 1.0
+	let usual = f64(kind.usual)*unit
+	let low = kind.has_ends ? max(f64(kind.low)*unit, usual) : usual
+	let high = kind.has_ends ? f64(kind.high)*unit : low+(kind.is_fixed ? 1.0 : 100.0)
+	let least = low+(kind.is_fixed ? 0.01 : 1.0)
+	var l = MapFieldLook {
+		low, high, least, hot: 1.0, speed: 1.0, height: 0.06, every: 1.5, moves: STILL, fog: 1, most: 24, shows: look.flag(b, "show", true) ? 1 : 0, adds: 0, has_cells: 0
+	}
+	match look.word(b, "preset", kind.has_owners ? "creep" : "heat") {
+		"fire" => {
+			_stops(stops, [0.0, 0.35, 0.05, 0.0, 0.35, 0.35, 0.95, 0.30, 0.04, 0.75, 0.75, 1.0, 0.62, 0.15, 0.9, 1.0, 1.0, 0.93, 0.6, 0.95])
+			l.moves = FIRE
+			l.adds = 1
+			l.hot = least
+		}
+		"lava" => {
+			_stops(stops, [0.0, 0.15, 0.03, 0.02, 0.8, 0.4, 0.75, 0.12, 0.02, 0.92, 0.8, 1.0, 0.45, 0.05, 0.96, 1.0, 1.0, 0.85, 0.35, 1.0])
+			l.moves = FIRE
+			l.speed = 0.3
+		}
+		"water" => {
+			_stops(stops, [0.0, 0.25, 0.5, 0.75, 0.35, 0.25, 0.18, 0.42, 0.72, 0.6, 1.0, 0.06, 0.18, 0.45, 0.85])
+			l.moves = WATER
+		}
+		"gas" => {
+			_stops(stops, [0.0, 0.45, 0.75, 0.2, 0.1, 1.0, 0.55, 0.85, 0.15, 0.6])
+			l.moves = DRIFT
+			l.height = 0.5
+		}
+		"creep" => {
+			_stops(stops, [0.0, 0.45, 0.2, 0.55, 0.25, 1.0, 0.55, 0.25, 0.65, 0.55])
+			l.moves = PULSE
+		}
+		_ => { _stops(stops, [0.0, 0.1, 0.2, 0.9, 0.3, 0.5, 0.95, 0.85, 0.2, 0.55, 1.0, 0.95, 0.15, 0.1, 0.7]) }
+	}
+	let ends = look.part(b, "range")
+	if doc.kind_of(d, ends)==data.LIST&&doc.size_of(d, ends)==2 {
+		l.low = _f64(d, look.item(d, ends, 0), l.low)
+		l.high = _f64(d, look.item(d, ends, 1), l.high)
+	}
+	if l.high<=l.low { l.high = l.low+1.0 }
+	l.least = _f64(d, look.part(b, "threshold"), l.least)
+	_colours(d, look.part(b, "colors"), l, stops)
+	if look.has(b, "blend") { l.adds = _word(d, b, "blend")=="add" ? 1 : 0 }
+	if look.has(b, "animate") {
+		l.moves = match _word(d, b, "animate") {
+			"fire" => FIRE
+			"water" => WATER
+			"pulse" => PULSE
+			"drift" => DRIFT
+			_ => STILL
+		}
+	}
+	l.speed = look.number(b, "speed", l.speed)
+	l.height = look.number(b, "height", l.height)
+	l.has_cells = look.flag(b, "cells", false) ? 1 : 0
+	if look.has(b, "fog") {
+		l.fog = match _word(d, b, "fog") {
+			"none" => 0
+			"visible" => 2
+			_ => 1
+		}
+	}
+	let sparks = look.part(b, "particles")
+	if look.is_object(d, sparks) {
+		let p = look.open(d, sparks)
+		tell(look.word(p, "effect", ""))
+		l.hot = _f64(d, look.part(p, "above"), l.least)
+		l.most = int(min(max(look.whole(d, look.part(p, "max"), 24), 0), 256))
+		l.every = f32(max(0.1, _f64(d, look.part(p, "every"), 1.5)))
+	}
+	return l
+}
+
+// Own colours: a value, a colour and how dense it is. Without one that can be read the usual ones stay.
+fn _colours(d: doc.Doc, at: doc.At, l: MapFieldLook, stops: [f32]) {
+	var n = 0
+	for c in doc.list_of(d, at) {
+		if n>=STOPS||doc.size_of(d, c)<2||doc.kind_of(d, c)!=data.LIST { continue }
+		let own = doc.list_of(d, c)
+		let rgb = _colour(d, own[1])
+		let to = n*_ROW
+		stops[to] = f32(min(max((_f64(d, own[0], 0.0)-l.low)/(l.high-l.low), 0.0), 1.0))
+		stops[to+1] = rgb.r
+		stops[to+2] = rgb.g
+		stops[to+3] = rgb.b
+		stops[to+4] = len(own)>2 ? f32(_f64(d, own[2], 0.7)) : f32(0.7)
+		n++
+	}
+	if n==0 { return }
+	for i in n*_ROW..STOPS*_ROW { stops[i] = i%_ROW==0 ? f32(1.0) : stops[i-_ROW] }
+}
+
+// Of a list numbers up to 1 or up to 255 are taken.
+fn _colour(d: doc.Doc, at: doc.At) -> look.Rgb {
+	if let c = look.list(d, at, 3) { return look.Rgb { r: _part(d, c[0]), g: _part(d, c[1]), b: _part(d, c[2]) } }
+	return look.hex_colour(doc.word(d, at, ""))??look.Rgb { r: 1.0, g: 1.0, b: 1.0 }
+}
+
+fn _part(d: doc.Doc, at: doc.At) -> f32 {
+	let v = _f64(d, at, 0.0)
+	return f32(v>1.0 ? v/255.0 : v)
+}
+
+// A field over a map: `cell` cells of the map for one of the field, a layer after another.
+value struct MapFieldGrid {
+	w, h, cell, layers: int
+	map_w, map_h: int
+}
+
+// The cell of the map under the first corner of a cell.
+fn _sight(g: MapFieldGrid, sight: [u8], x, y: int) -> int {
+	let i = min(g.map_h-1, y*g.cell)*g.map_w+min(g.map_w-1, x*g.cell)
+	return i<len(sight) ? int(sight[i]) : 2
+}
+
+// RGBA: how much there is, and with several layers the colour of the strongest one (`owners`: RGB of each). `coarse`: cells for a side of a point.
+fn picture(g: MapFieldGrid, l: MapFieldLook, unit: f64, numbers: [int], sight: [u8], owners: [u8], coarse: int, out: [u8]) {
+	let cells = g.w*g.h
+	let wide = (g.w+coarse-1)/coarse
+	let hidden = len(sight)>0&&l.fog>0
+	let range = l.high-l.low
+	for i in 0..len(out) { out[i] = 0 }
+	for y in 0..g.h {
+		for x in 0..g.w {
+			let c = y*g.w+x
+			if hidden&&_sight(g, sight, x, y)<l.fog { continue }
+			var most = numbers[c]
+			var owner = 0
+			for i in 1..g.layers {
+				let v = numbers[i*cells+c]
+				if v>most {
+					most = v
+					owner = i
+				}
+			}
+			let v = f64(most)*unit
+			if v<l.least { continue }
+			let a = int(min(max((v-l.low)/range, 1.0/255.0), 1.0)*255.0+0.5)
+			let to = (y/coarse*wide+x/coarse)*4
+			if a<=int(out[to+3]) { continue }
+			if g.layers>1 {
+				out[to] = owners[owner*3]
+				out[to+1] = owners[owner*3+1]
+				out[to+2] = owners[owner*3+2]
+			}
+			out[to+3] = a
+		}
+	}
+}
+
+// Cells that send out particles now: up to `l.most` of the hot ones that are seen, spread over the list from `start` on.
+fn sparks(g: MapFieldGrid, l: MapFieldLook, unit: f64, numbers: [int], sight: [u8], start: int) -> [int] {
+	let cells = g.w*g.h
+	let hot = array(cells, 0)
+	var n = 0
+	for c in 0..cells {
+		var most = numbers[c]
+		for i in 1..g.layers { most = max(most, numbers[i*cells+c]) }
+		if f64(most)*unit<l.hot||len(sight)>0&&_sight(g, sight, c%g.w, c/g.w)<2 { continue }
+		hot[n] = c
+		n++
+	}
+	let count = min(n, l.most)
+	if count<=0 { return [] }
+	let step = max(1, n/count)
+	return map(range(0, count), k => hot[(start+k*step)%n])
+}
+
+// How many cells of the map a square of the sheet has along its side, and its points along a side of `size` cells.
+fn step(w, h: int) -> int = max(1, max(w, h)/256)
+fn points(size, by: int) -> int = (size+by-1)/by+1
+
+// The sheet never dips under a plateau: a point is as high as the highest cell next to it. `points`: x, y, z.
+fn sheet(w, h: int, height: fn(f32, f32) -> f32, out: [f32], corners: [u32]) {
+	let by = step(w, h)
+	let wide = points(w, by)
+	let high = points(h, by)
+	let half = f32(by)*0.5
+	for j in 0..high {
+		for i in 0..wide {
+			let x = f32(min(i*by, w))
+			let z = f32(min(j*by, h))
+			var top: f32 = -1000000000.0
+			for dz in 0..2 {
+				for dx in 0..2 {
+					top = max(top, height(_middle(x+f32((dx-1)*by)+half, w), _middle(z+f32((dz-1)*by)+half, h)))
+				}
+			}
+			let to = (j*wide+i)*3
+			out[to] = x
+			out[to+1] = top
+			out[to+2] = z
+		}
+	}
+	let _ = view_ground.squares(corners, 0, wide, high)
+}
+
+fn _middle(x: f32, size: int) -> f32 = min(max(x, 0.5), f32(size)-0.5)
+
+fn _look(text: str, stops: [f32], said: [str]) -> MapFieldLook {
+	let d = doc.open(data.bytes_of(text))??doc.Doc { text: [], plain: [], rows: [] }
+	return read(d, doc.At { row: 0 }, MapFieldKind { low: 0, high: 0, usual: 0, has_ends: false, is_fixed: false, has_owners: false }, stops, s => push(said, s))
+}
+
+test "looks" {
+	let stops = array(STOPS*_ROW, f32(0.0))
+	let said: [str] = []
+	let fire = _look("{\"preset\":\"fire\",\"colors\":[5,[0.5]],\"particles\":{\"effect\":\"smoke\",\"max\":900}}", stops, said)
+	assert fire.moves==FIRE&&fire.adds==1&&stops[5]==0.35&&fire.most==256&&said[0]=="smoke"&&fire.hot==1.0
+	let own = _look("{\"colors\":[[0,\"#ff0000\"],[50,[0,255,0],1]],\"fog\":\"none\"}", stops, said)
+	assert own.fog==0&&stops[1]==1.0&&stops[4]==0.7&&stops[5]==0.5&&stops[7]==1.0&&stops[10]==1.0&&stops[12]==1.0
+}
+
+test "pictures and particles" {
+	let stops = array(STOPS*_ROW, f32(0.0))
+	let l = _look("{\"threshold\":2,\"particles\":{\"above\":50,\"max\":2}}", stops, [])
+	let g = MapFieldGrid { w: 2, h: 2, cell: 1, layers: 2, map_w: 2, map_h: 2 }
+	let numbers = [0, 100, 1, 60, 0, 0, 0, 70]
+	let out: [u8] = array(16, 0)
+	picture(g, l, 1.0, numbers, [2, 2, 2, 1], [9, 9, 9, 7, 7, 7], 1, out)
+	assert out[7]==255&&out[4]==9&&out[3]==0&&out[11]==0&&out[12]==7
+	let hot = sparks(g, l, 1.0, numbers, [], 1)
+	assert len(hot)==2&&hot[0]==3&&hot[1]==1&&len(sparks(g, l, 1.0, numbers, [1, 1, 1, 1], 0))==0
+}

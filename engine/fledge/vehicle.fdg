@@ -1,0 +1,931 @@
+// The motion of vehicles (engine/mechanics/VehicleControllers.h): cars on wheels with gears, tyres and springs, tracks, hovercraft and
+// aircraft. One step from the state, the input and what the owner found under the vehicle, with no other authority. +y is up, a yaw of 0 looks
+// along +z, a positive yaw turns right, angles are in turns.
+//
+// A run of a race is played again from its inputs, so every operation keeps its order.
+use real
+
+const WHEELS = 0
+const TRACKS = 1
+const HOVER = 2
+const FLIGHT = 3
+
+const GEAR = 1
+const DRIFT = 2
+const DRIFT_END = 3
+const AIRBORNE = 4
+const LANDED = 5
+const STALLED = 6
+const RECOVERED = 7
+const SPIN = 8
+
+const FAR = 100000 // metres from the middle of the world
+const FASTEST = 1000 // m/s
+const MOST_WHEELS = 16
+const MOST_GEARS = 16
+const MOST_POINTS = 64 // of a curve
+
+// What happened: kind and value in turn.
+struct Log {
+	list: [long]
+	many: int
+}
+
+fn _tell(log: Log, kind: int, what: long) {
+	log.list[2*log.many] = long(kind)
+	log.list[2*log.many+1] = what
+	log.many += 1
+}
+
+const NUMBERS = 17
+const WORDS = 8
+
+// A vehicle in motion. With springs a car keeps the motion of its body in fields that the other kinds use for themselves: `sink` is how deep
+// it sits, `air` how fast that changes, `left` and `right` the turning of pitch and roll.
+struct Ride[T] {
+	x, y, z, vx, vy, vz: T
+	yaw, turning, pitch, roll, steer, rpm, air, sink, pull, left, right: T
+	gear: long
+	until: long // the tick at which the gear is in
+	slips: long // a bit for each wheel
+	last: long
+	grounded, drifting, stalled, begun: bool
+}
+
+fn _ride[T: real.Real](s: [T], w: [long]) -> Ride[T] = Ride {
+	x: s[0], y: s[1], z: s[2], vx: s[3], vy: s[4], vz: s[5],
+	yaw: s[6], turning: s[7], pitch: s[8], roll: s[9], steer: s[10], rpm: s[11], air: s[12], sink: s[13], pull: s[14], left: s[15], right: s[16],
+	gear: w[0], until: w[1], slips: w[2], last: w[3],
+	grounded: w[4]!=0, drifting: w[5]!=0, stalled: w[6]!=0, begun: w[7]!=0
+}
+
+fn _store[T: real.Real](r: Ride[T], s: [T], w: [long]) {
+	s[0] = r.x
+	s[1] = r.y
+	s[2] = r.z
+	s[3] = r.vx
+	s[4] = r.vy
+	s[5] = r.vz
+	s[6] = r.yaw
+	s[7] = r.turning
+	s[8] = r.pitch
+	s[9] = r.roll
+	s[10] = r.steer
+	s[11] = r.rpm
+	s[12] = r.air
+	s[13] = r.sink
+	s[14] = r.pull
+	s[15] = r.left
+	s[16] = r.right
+	w[0] = r.gear
+	w[1] = r.until
+	w[2] = r.slips
+	w[3] = r.last
+	w[4] = r.grounded ? 1 : 0
+	w[5] = r.drifting ? 1 : 0
+	w[6] = r.stalled ? 1 : 0
+	w[7] = r.begun ? 1 : 0
+}
+
+// What the driver does: throttle and brake 0 to 1, the others -1 to 1.
+struct Pedals[T] {
+	throttle, brake, steer, pitch, roll, yaw: T
+	hand, up, down: bool
+}
+
+// What is under the vehicle: three numbers for each wheel (grip, rolling, height) if the owner looked at each.
+struct Under[T] {
+	grounded: bool
+	height, nx, ny, nz, grip, rolling: T
+	wheels: [T]
+	touch: [int]
+}
+
+// What damage leaves of it, 0 to 1.
+struct Health[T] {
+	engine, grip, steering, brakes, lift: T
+}
+
+fn _above[T: real.Real](v: T, most: long) -> bool = real.whole(v, 0)<v&&!(real.whole(v, most)<v)
+fn _from[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
+fn _around[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, -most), real.whole(v, most))
+
+fn wrap[T: real.Real](turns: T) -> T {
+	let r = real.steps(turns)%65536
+	return real.from_steps(turns, r>32768 ? r-65536 : r<=-32768 ? r+65536 : r)
+}
+
+fn _sign[T: real.Real](v: T) -> T {
+	let zero = real.whole(v, 0)
+	return zero<v ? real.whole(v, 1) : v<zero ? real.whole(v, -1) : zero
+}
+
+fn toward[T: real.Real](v, target, step: T) -> T = v<target ? real.least(target, v+step) : real.most(target, v-step)
+
+// Points of a curve in list: x in rising order and y.
+fn _sound_curve[T: real.Real](list: [T], at, many: int) -> bool {
+	if many<1||many>MOST_POINTS { return false }
+	for i in 0..many {
+		if !_around(list[at+2*i], 100000)||!_around(list[at+2*i+1], 100000) { return false }
+		if i>0&&!(list[at+2*i-2]<list[at+2*i]) { return false }
+	}
+	return true
+}
+
+fn _curve[T: real.Real](list: [T], at, many: int, x: T) -> T {
+	if !(list[at]<x) { return list[at+1] }
+	for i in 1..many {
+		let b = at+2*i
+		if !(list[b]<x) {
+			let t = (x-list[b-2])/(list[b]-list[b-2])
+			return list[b-1]+(list[b+1]-list[b-1])*t
+		}
+	}
+	return list[at+2*many-1]
+}
+
+// The falling of all but aircraft and hovercraft, which hold themselves.
+fn _fall[T: real.Real](r: Ride[T], k: Under[T], gravity, dt: T, log: Log) {
+	if k.grounded {
+		if !r.grounded { _tell(log, LANDED, _thousandths(real.size(r.vy))) }
+		r.y = k.height
+		r.vy = real.whole(dt, 0)
+		r.grounded = true
+	} else {
+		if r.grounded { _tell(log, AIRBORNE, 0) }
+		r.grounded = false
+		r.vy = r.vy-gravity*dt
+		r.y = r.y+r.vy*dt
+	}
+}
+
+fn _thousandths[T: real.Real](v: T) -> long = real.cut(v*real.whole(v, 1000))
+
+// The settings of a car, in the order of VehicleWheeledConfig: these numbers, then the gears, the curves and four numbers for each wheel.
+const MASS = 0
+const GRAVITY = 1
+const CENTRE = 2 // height of the centre of mass
+const IDLE = 3
+const REDLINE = 4
+const SHIFT_UP = 5
+const SHIFT_DOWN = 6
+const REVERSE = 7
+const FINAL = 8
+const EFFICIENCY = 9
+const BRAKES = 10
+const HANDBRAKE = 11
+const HAND_GRIP = 12
+const MOST_STEER = 13
+const STEER_RATE = 14
+const STEER_FALLOFF = 15
+const FRICTION = 16
+const DRAG = 17
+const ROLLING = 18
+const DRIFT_FROM = 19
+const DRIFT_TO = 20
+const DRIFT_SPEED = 21
+const STIFFNESS = 22
+const DAMPING = 23
+const TRAVEL = 24
+const BUMP = 25
+const ANTI_ROLL = 26
+const LISTS = 27
+
+// Whole numbers: how many gears, points of torque, of the grip along and across, wheels; ticks of a change of gears, 1 if the gears change
+// themselves; then what each wheel does.
+const COUNTS = 7
+const DRIVEN = 1
+const STEERED = 2
+const BRAKED = 4
+const HAND = 8
+
+struct Car[T] {
+	n: [T]
+	w: [int]
+	gears, torque, along, across, wheels: int // where the lists begin
+}
+
+fn _car[T: real.Real](n: [T], w: [int]) -> Car[T] {
+	let torque = LISTS+w[0]
+	let along = torque+2*w[1]
+	let across = along+2*w[2]
+	return Car { n, w, gears: LISTS, torque, along, across, wheels: across+2*w[3] }
+}
+
+fn _sound_car[T: real.Real](c: Car[T]) -> bool {
+	let n = c.n
+	let w = c.w
+	let zero = real.whole(n[0], 0)
+	let one = real.whole(zero, 1)
+	if !_above(n[MASS], 1000000)||!_from(n[GRAVITY], 100)||!_from(n[CENTRE], 10) { return false }
+	if !_sound_curve(n, c.torque, w[1])||!_sound_curve(n, c.along, w[2])||!_sound_curve(n, c.across, w[3]) { return false }
+	if !(zero<n[IDLE])||!(n[IDLE]<n[REDLINE])||real.whole(zero, 30000)<n[REDLINE] { return false }
+	if n[SHIFT_DOWN]<n[IDLE]||!(n[SHIFT_DOWN]<n[SHIFT_UP])||n[REDLINE]<n[SHIFT_UP] { return false }
+	if w[0]<1||w[0]>MOST_GEARS||!_above(n[REVERSE], 50)||!_above(n[FINAL], 50)||!_above(n[EFFICIENCY], 1)||w[5]<0||w[5]>600 { return false }
+	for i in 0..w[0] {
+		if !_above(n[c.gears+i], 50)||i>0&&!(n[c.gears+i]<n[c.gears+i-1]) { return false }
+	}
+	if !_from(n[BRAKES], 10000000)||!_from(n[HANDBRAKE], 10000000)||!_from(n[HAND_GRIP], 1) { return false }
+	if n[MOST_STEER]<zero||real.ratio(zero, 1, 4)<n[MOST_STEER]||!_from(n[STEER_RATE], 10)||!_from(n[STEER_FALLOFF], FASTEST) { return false }
+	if !_above(n[FRICTION], 10)||!_from(n[DRAG], 1000)||!_from(n[ROLLING], 100000)||!_from(n[DRIFT_SPEED], FASTEST) { return false }
+	if n[DRIFT_TO]<zero||n[DRIFT_FROM]<n[DRIFT_TO]||real.ratio(zero, 1, 4)<n[DRIFT_FROM] { return false }
+	if w[4]<1||w[4]>MOST_WHEELS { return false }
+	var driven = false
+	for i in 0..w[4] {
+		let at = c.wheels+4*i
+		if !_around(n[at], 50)||!_around(n[at+1], 50)||!_around(n[at+2], 50)||!_above(n[at+3], 5) { return false }
+		driven = driven||(w[COUNTS+i]&DRIVEN)!=0
+	}
+	if !_from(n[STIFFNESS], 1000000)||!_from(n[DAMPING], 200000)||!_above(n[TRAVEL], 2)||!_from(n[BUMP], 100)||!_from(n[ANTI_ROLL], 1000000) { return false }
+	return driven
+}
+
+fn _sound_ride[T: real.Real](r: Ride[T]) -> bool {
+	if !_around(r.x, FAR)||!_around(r.y, FAR)||!_around(r.z, FAR)||!_around(r.vx, FASTEST)||!_around(r.vy, FASTEST)||!_around(r.vz, FASTEST) { return false }
+	if !_around(r.yaw, 1)||!_around(r.pitch, 1)||!_around(r.roll, 1)||!_around(r.steer, 1)||!_around(r.turning, 100)||!_from(r.rpm, 30000) { return false }
+	if !_around(r.air, FASTEST)||!_around(r.sink, FASTEST)||!_around(r.pull, 100000)||!_around(r.left, FASTEST)||!_around(r.right, FASTEST) { return false }
+	return r.gear>=-1&&r.gear<=long(MOST_GEARS)&&(!r.begun||r.until<=((r.last+601)&0xffffffff))
+}
+
+fn _sound_under[T: real.Real](k: Under[T]) -> bool {
+	if !_around(k.height, FAR)||!_around(k.nx, 1)||!_above(k.ny, 1)||!_around(k.nz, 1)||!_from(k.grip, 4)||!_from(k.rolling, 16) { return false }
+	if len(k.touch)>MOST_WHEELS { return false }
+	for i in 0..len(k.touch) {
+		if !_from(k.wheels[3*i], 4)||!_from(k.wheels[3*i+1], 16)||!_around(k.wheels[3*i+2], 10) { return false }
+	}
+	return true
+}
+
+fn _sound_pedals[T: real.Real](p: Pedals[T]) -> bool = _from(p.throttle, 1)&&_from(p.brake, 1)&&_around(p.steer, 1)&&_around(p.pitch, 1)&&_around(p.roll, 1)&&_around(p.yaw, 1)
+// throttle, brake, steer, pitch, roll, yaw
+fn sound_pedals[T: real.Real](p: [T]) -> bool = _sound_pedals(_pedals(p, 0))
+fn _pedals[T: real.Real](p: [T], buttons: int) -> Pedals[T] = Pedals {
+	throttle: p[0], brake: p[1], steer: p[2], pitch: p[3], roll: p[4], yaw: p[5],
+	hand: (buttons&1)!=0, up: (buttons&2)!=0, down: (buttons&4)!=0
+}
+fn _sound_health[T: real.Real](h: Health[T]) -> bool = _from(h.engine, 1)&&_from(h.grip, 1)&&_from(h.steering, 1)&&_from(h.brakes, 1)&&_from(h.lift, 1)
+
+// The numbers of a tracked vehicle, a hovercraft and an aircraft, in the order of their structs.
+fn _sound_other[T: real.Real](kind: int, n: [T]) -> bool {
+	if !_above(n[0], 1000000)||!_from(n[1], 100) { return false }
+	if kind==TRACKS {
+		return _above(n[2], FASTEST)&&_from(n[3], FASTEST)&&_above(n[4], 1000)&&_above(n[5], 1000)&&_above(n[6], 50)&&_from(n[7], 1000)&&_from(n[8], 100)&&_from(n[9], FASTEST)
+	}
+	if kind==HOVER {
+		return _above(n[2], 100)&&_from(n[3], 1000)&&_from(n[4], 1000)&&_from(n[5], 100000000)&&_from(n[6], 100000000)&&_from(n[7], 10000)&&_from(n[8], 1000)&&_from(n[9], 10)&&_above(n[10], 100)
+	}
+	if !_from(n[2], 100000000)||!_from(n[3], 10000)||!_above(n[4], FASTEST)||n[5]<n[4]||!_from(n[5], FASTEST) { return false }
+	if !_from(n[6], 10)||!_from(n[7], 10)||!_from(n[8], 10)||!_above(n[9], 1)||!_above(n[10], 1)||!_from(n[11], 10)||!_from(n[12], 10) { return false }
+	let steep = real.ratio(n[0], 24, 100)
+	return !(steep<n[9])&&!(steep<n[10])&&_from(n[13], 1)&&_from(n[14], 10)&&_from(n[15], 1000)&&_from(n[16], 1000)
+}
+
+fn sound[T: real.Real](kind: int, numbers: [T], words: [int]) -> bool {
+	if kind==WHEELS { return _sound_car(_car(numbers, words)) }
+	return kind>WHEELS&&kind<=FLIGHT&&_sound_other(kind, numbers)
+}
+
+fn sound_state[T: real.Real](state: [T], words: [long]) -> bool = _sound_ride(_ride(state, words))
+
+// How far the springs give under a car that stands on level ground.
+fn sag[T: real.Real](mass, gravity, stiffness: T, wheels: int) -> T {
+	let zero = real.whole(mass, 0)
+	if !(zero<stiffness)||wheels<1 { return zero }
+	return real.least(real.part(mass*gravity, wheels)/stiffness, real.whole(zero, 4))
+}
+
+// ---- springs
+
+// The body over its wheels: how deep it sits, pitch and roll in radians, and how fast each changes.
+struct Pose[T] {
+	deep, sinking, pitch, pitching, roll, rolling: T
+}
+
+struct Springs[T] {
+	any: bool // a wheel is on the ground
+	share: T // the mass over one wheel
+	pitch, roll: T // how hard the body is to turn
+	road: [T]
+	touch: [bool]
+	mate: [int] // the wheel at the other end of the axle, or -1
+	load, comp, rate: [T]
+}
+
+fn _tau[T: real.Real](zero: T) -> T = real.ratio(zero, 6283185, 1000000)
+
+fn _pose[T: real.Real](r: Ride[T]) -> Pose[T] {
+	let tau = _tau(r.x)
+	return Pose { deep: r.sink, sinking: r.air, pitch: r.pitch*tau, pitching: r.left*tau, roll: r.roll*tau, rolling: r.right*tau }
+}
+
+fn _touches[T: real.Real](k: Under[T], i: int) -> bool = len(k.touch)==0 ? k.grounded : k.touch[i]!=0
+
+// Empty if the car has no springs.
+fn _springs[T: real.Real](c: Car[T], k: Under[T]) -> Springs[T] {
+	let n = c.n
+	let zero = real.whole(n[0], 0)
+	let many = zero<n[STIFFNESS] ? c.w[4] : 0
+	let bump = real.times(n[TRAVEL], 2)
+	let u = Springs {
+		any: false, share: real.part(n[MASS], c.w[4]), pitch: zero, roll: zero,
+		road: array(many, zero), touch: array(many, false), mate: array(many, -1),
+		load: array(many, zero), comp: array(many, zero), rate: array(many, zero)
+	}
+	if many==0 { return u }
+	var zz = zero
+	var xx = zero
+	for i in 0..many {
+		let x = n[c.wheels+4*i]
+		let z = n[c.wheels+4*i+2]
+		zz = zz+z*z
+		xx = xx+x*x
+		u.touch[i] = _touches(k, i)
+		if len(k.touch)>0 { u.road[i] = real.within(k.wheels[3*i+2], real.minus(bump), bump) }
+		u.any = u.any||u.touch[i]
+		if x==zero { continue }
+		for j in 0..many {
+			if j!=i&&n[c.wheels+4*j+2]==z&&n[c.wheels+4*j]==real.minus(x) {
+				u.mate[i] = j
+				break
+			}
+		}
+	}
+	u.pitch = n[MASS]*real.most(real.part(zz, many), real.ratio(zero, 1, 10))
+	u.roll = n[MASS]*real.most(real.part(xx, many), real.ratio(zero, 1, 10))
+	return u
+}
+
+// The load on every wheel. Wheels on the ground only push; when all are in the air the springs pull the body back.
+fn _loads[T: real.Real](c: Car[T], u: Springs[T], b: Pose[T]) {
+	let n = c.n
+	let zero = real.whole(n[0], 0)
+	let many = c.w[4]
+	for i in 0..many {
+		let x = n[c.wheels+4*i]
+		let z = n[c.wheels+4*i+2]
+		u.comp[i] = b.deep-z*b.pitch+x*b.roll+(u.touch[i] ? u.road[i] : zero)
+		u.rate[i] = b.sinking-z*b.pitching+x*b.rolling
+	}
+	for i in 0..many {
+		if u.any&&!(u.touch[i]&&zero<u.comp[i]) {
+			u.load[i] = zero
+			continue
+		}
+		var f = n[STIFFNESS]*u.comp[i]+n[DAMPING]*u.rate[i]
+		if n[TRAVEL]<u.comp[i] { f = f+n[STIFFNESS]*n[BUMP]*(u.comp[i]-n[TRAVEL]) }
+		let j = u.mate[i]
+		if j>=0&&(!u.any||u.touch[j]&&zero<u.comp[j]) { f = f+n[ANTI_ROLL]*(u.comp[i]-u.comp[j]) }
+		u.load[i] = u.any ? real.most(f, zero) : f
+	}
+}
+
+fn _whole(steps: long) -> long = (steps+65535)/65536 // rounded up
+
+// Moves the body for a tick, in parts of at most 1/240 s and at least two for each swing of the stiffest spring.
+fn _bounce[T: real.Real](c: Car[T], u: Springs[T], r: Ride[T], dt, along, across, gravity: T) {
+	let n = c.n
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let mass = n[MASS]
+	let b = _pose(r)
+	let stiff = n[STIFFNESS]*(one+n[BUMP])+real.times(n[ANTI_ROLL], 2)
+	let rate = real.root(stiff/u.share)+n[DAMPING]/u.share
+	let parts = min(max(max(_whole(real.steps(dt)*240), _whole(real.steps(real.times(dt*rate, 2)))), long(1)), long(64))
+	let h = real.part(dt, parts)
+	let steep = real.ratio(dt, 1, 2)
+	let fast = real.whole(dt, 50)
+	let deep = real.times(n[TRAVEL], 4)
+	for _ in 0..int(parts) {
+		_loads(c, u, b)
+		var sum = zero
+		var nod = zero
+		var tip = zero
+		for i in 0..c.w[4] {
+			sum = sum+u.load[i]
+			nod = nod+u.load[i]*n[c.wheels+4*i+2]
+			tip = tip-u.load[i]*n[c.wheels+4*i]
+		}
+		var down = real.minus(sum)/mass
+		if u.any {
+			down = gravity-sum/mass
+			nod = nod+mass*along*n[CENTRE]
+			tip = tip-mass*across*n[CENTRE]
+		}
+		nod = nod/u.pitch
+		tip = tip/u.roll
+		b.sinking = real.within(b.sinking+down*h, real.minus(fast), fast)
+		b.deep = real.within(b.deep+b.sinking*h, real.minus(deep), deep+one)
+		b.pitching = real.within(b.pitching+nod*h, real.minus(fast), fast)
+		b.pitch = real.within(b.pitch+b.pitching*h, real.minus(steep), steep)
+		b.rolling = real.within(b.rolling+tip*h, real.minus(fast), fast)
+		b.roll = real.within(b.roll+b.rolling*h, real.minus(steep), steep)
+	}
+	// What is slower than a part of a step can show is noise. Without it a parked car can sleep.
+	let still = real.ratio(dt, 1, 512)
+	if u.any&&real.size(b.sinking)<still&&real.size(b.pitching)<still&&real.size(b.rolling)<still {
+		b.sinking = zero
+		b.pitching = zero
+		b.rolling = zero
+	}
+	let tau = _tau(dt)
+	r.sink = b.deep
+	r.air = b.sinking
+	r.pitch = b.pitch/tau
+	r.left = b.pitching/tau
+	r.roll = b.roll/tau
+	r.right = b.rolling/tau
+}
+
+// ---- wheels
+
+// What the owner is told about a step: the numbers FORWARD to BRAKING, then five for each wheel: load, give of the spring, force along and
+// across, slip.
+const FORWARD = 0
+const SLIP = 1
+const ALONG = 2 // acceleration
+const ACROSS = 3
+const BRAKING = 4
+const WHEEL = 5
+
+// A bit for each of these for each wheel; behind the wheels 1 if the car skids.
+const TOUCHES = 1
+const BRAKES_ON = 2
+const LOCKED = 4
+const SLIPPING = 8
+
+fn _shift[T: real.Real](r: Ride[T], gear: long, tick: long, ticks: int, log: Log) {
+	if gear==r.gear { return }
+	r.gear = gear
+	r.until = (tick+long(ticks))&0xffffffff
+	_tell(log, GEAR, gear)
+}
+
+fn _drive[T: real.Real](c: Car[T], r: Ride[T], tick: long, dt: T, p: Pedals[T], k: Under[T], h: Health[T], log: Log, told: [T], marks: [int]) {
+	let n = c.n
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let half = real.ratio(dt, 1, 2)
+	let many = c.w[4]
+	let mass = n[MASS]
+	let fx = real.sine(r.yaw)
+	let fz = real.cosine(r.yaw)
+	let rx = fz
+	let rz = real.minus(fx)
+	var vx = r.vx
+	var vz = r.vz
+	let ahead = vx*fx+vz*fz
+	let speed_along = real.size(ahead)
+	var most = n[MOST_STEER]*h.steering
+	if zero<n[STEER_FALLOFF] { most = most*n[STEER_FALLOFF]/(n[STEER_FALLOFF]+speed_along) }
+	r.steer = toward(r.steer, p.steer*most, n[STEER_RATE]*dt)
+
+	// The gears: by themselves they go into reverse when the brake is held at a standstill, by hand one at a time.
+	let top = long(c.w[0])
+	let auto = c.w[6]!=0
+	if auto {
+		if r.gear>=1&&zero<p.brake&&p.throttle==zero&&ahead<half {
+			_shift(r, -1, tick, c.w[5], log)
+		} else if r.gear<=0&&zero<p.throttle&&real.minus(half)<ahead {
+			_shift(r, 1, tick, c.w[5], log)
+		} else if r.gear==0&&zero<p.brake&&ahead<half {
+			_shift(r, -1, tick, c.w[5], log)
+		}
+	} else if p.up&&r.gear<top {
+		_shift(r, r.gear+1, tick, c.w[5], log)
+	} else if p.down&&r.gear>-1 {
+		_shift(r, r.gear-1, tick, c.w[5], log)
+	}
+	let swapped = auto&&r.gear==-1
+	let drive = swapped ? p.brake : p.throttle
+	let brake = swapped ? p.throttle : p.brake
+	let shifting = tick<r.until
+	let gear = r.gear>0 ? n[c.gears+int(r.gear)-1] : r.gear<0 ? real.minus(n[REVERSE]) : zero
+
+	// Accumulate the radius of all driven wheels and the geometry in
+	// wheel order. Only the braking and traction counts require contact.
+	var radius = zero
+	var driven = 0
+	var spread = zero
+	var front = zero
+	var rear = zero
+	var braked = 0
+	var held = 0
+	var pushed = 0
+	var steers = false
+	for i in 0..many {
+		let x = n[c.wheels+4*i]
+		let z = n[c.wheels+4*i+2]
+		spread = spread+(x*x+z*z)
+		front = real.most(front, z)
+		rear = real.least(rear, z)
+		let does = c.w[COUNTS+i]
+		if does&DRIVEN!=0 {
+			radius = radius+n[c.wheels+4*i+3]
+			driven += 1
+		}
+		if !_touches(k, i) { continue }
+		steers = steers||does&STEERED!=0
+		if does&BRAKED!=0 { braked += 1 }
+		if does&HAND!=0 { held += 1 }
+		if does&DRIVEN!=0 { pushed += 1 }
+	}
+
+	// The engine turns with the driven wheels, or freely.
+	radius = real.part(radius, driven)
+	let coupled = speed_along/radius*real.ratio(dt, 9549297, 1000000)*real.size(gear)*n[FINAL]
+	if r.gear==0||shifting {
+		r.rpm = n[IDLE]+real.part((n[REDLINE]-n[IDLE])*drive, 2)
+	} else {
+		r.rpm = real.within(real.most(n[IDLE], coupled), n[IDLE], n[REDLINE])
+	}
+	let torque = coupled<n[REDLINE] ? _curve(n, c.torque, c.w[1], r.rpm)*drive*h.engine : zero
+	let push = shifting||r.gear==0 ? zero : torque*gear*n[FINAL]/radius*n[EFFICIENCY]
+	if auto&&r.gear>=1&&!shifting {
+		if !(coupled<n[SHIFT_UP])&&r.gear<top {
+			_shift(r, r.gear+1, tick, c.w[5], log)
+		} else if !(n[SHIFT_DOWN]<coupled)&&r.gear>1 {
+			_shift(r, r.gear-1, tick, c.w[5], log)
+		}
+	}
+
+	// The tyres: load, the limit of the grip, the slip to the side, and both forces inside a circle.
+	let share = real.part(mass, many)
+	let base = front-rear
+	let shifted = zero<base ? mass*r.pull*n[CENTRE]/base/real.most(one, real.part(real.whole(dt, many), 2)) : zero
+	// The static load model needs none of the six suspension arrays.
+	let springs: Springs[T]? = zero<n[STIFFNESS] ? _springs(c, k) : none
+	if let u = springs { _loads(c, u, _pose(r)) }
+	var force_x = zero
+	var force_z = zero
+	var twist = zero
+	var rear_slip = zero
+	var rolls = zero
+	var stopping = zero
+	var slips = 0
+	var grounded = 0
+	let omega = r.turning*_tau(dt)
+	// Every steered wheel sees the same orientation during this step.
+	let co = steers ? real.cosine(r.steer) : one
+	let si = steers ? real.sine(r.steer) : zero
+	let steered_x = fx*co+fz*si
+	let steered_z = fz*co-fx*si
+	let static_load = springs==none ? real.part(mass*n[GRAVITY], many) : zero
+	let wheel_push = pushed>0 ? real.part(push, pushed) : zero
+	let foot_force = braked>0&&zero<brake ? real.part(n[BRAKES]*brake*h.brakes, braked) : zero
+	let hand_force = held>0&&p.hand ? real.part(n[HANDBRAKE], held) : zero
+	for i in 0..many {
+		let x = n[c.wheels+4*i]
+		let z = n[c.wheels+4*i+2]
+		let does = c.w[COUNTS+i]
+		let row = WHEEL+5*i
+		if let u = springs { told[row+1] = real.most(u.comp[i], zero) }
+		if !_touches(k, i) { continue }
+		grounded += 1
+		let alone = len(k.touch)>0
+		rolls = rolls+(alone ? k.wheels[3*i+1] : one)
+		let grip = k.grip*(alone ? k.wheels[3*i] : one)*h.grip
+		let wx = does&STEERED!=0 ? steered_x : fx
+		let wz = does&STEERED!=0 ? steered_z : fz
+		let sx = wz
+		let sz = real.minus(wx)
+		let px = vx+rx*(omega*z)-fx*(omega*x)
+		let pz = vz+rz*(omega*z)-fz*(omega*x)
+		let rolling = px*wx+pz*wz
+		let sliding = px*sx+pz*sz
+		var load = zero
+		if let u = springs {
+			load = u.load[i]
+		} else {
+			load = real.most(zero, static_load+(zero<z ? real.minus(shifted) : z<zero ? shifted : zero))
+		}
+		let limit = n[FRICTION]*load*grip
+		var fl = does&DRIVEN!=0 ? wheel_push : zero
+		var side = one
+		let foot = does&BRAKED!=0&&braked>0&&zero<brake
+		let hand = does&HAND!=0&&held>0&&p.hand
+		let braking = foot||hand
+		let stop = braking ? share*real.size(rolling)/dt : zero
+		var mark = TOUCHES
+		if foot {
+			let b = real.least(foot_force, stop)
+			fl = fl-_sign(rolling)*b
+			stopping = stopping+b
+		}
+		if hand {
+			fl = real.minus(_sign(rolling))*real.least(hand_force, stop)
+			side = n[HAND_GRIP]
+		}
+		if braking { mark |= BRAKES_ON }
+		var slipping = false
+		if zero<limit&&limit<real.size(fl) {
+			fl = _sign(fl)*limit*_curve(n, c.along, c.w[2], real.size(fl)/limit)
+			slipping = true
+			if braking { mark |= LOCKED }
+		}
+		if limit==zero { fl = zero }
+		let slip = real.bearing(real.size(sliding), real.most(real.size(rolling), half))
+		let cap = real.part(share*real.size(sliding)/dt, 2)
+		var ft = real.within(real.minus(_sign(sliding))*limit*_curve(n, c.across, c.w[3], slip)*side, real.minus(cap), cap)
+		let size = real.root(fl*fl+ft*ft)
+		if limit<size&&zero<size {
+			let scale = limit/size
+			fl = fl*scale
+			ft = ft*scale
+			slipping = true
+		}
+		if does&STEERED==0 { rear_slip = real.most(rear_slip, slip) }
+		if slipping {
+			slips |= 1<<i
+			mark |= SLIPPING
+		}
+		told[row] = load
+		told[row+2] = fl
+		told[row+3] = ft
+		told[row+4] = slip
+		marks[i] = mark
+		let gx = wx*fl+sx*ft
+		let gz = wz*fl+sz*ft
+		force_x = force_x+gx
+		force_z = force_z+gz
+		twist = twist+(z*(gx*rx+gz*rz)-x*(gx*fx+gz*fz))
+	}
+	let speed = real.root(vx*vx+vz*vz)
+	let rolling = len(k.touch)==0 ? k.rolling : k.rolling*(grounded>0 ? real.part(rolls, grounded) : one)
+	let air = speed*n[DRAG]
+	force_x = force_x-vx*air
+	force_z = force_z-vz*air
+	if grounded>0 {
+		let slow = n[ROLLING]*rolling
+		let weight = mass*n[GRAVITY]*k.ny
+		force_x = force_x-vx*slow+k.nx*weight
+		force_z = force_z-vz*slow+k.nz*weight
+		// Without the throttle it rolls to a stop at 0.8 m/s2.
+		if drive==zero&&zero<speed {
+			let least = real.least(mass*real.ratio(dt, 4, 5), mass*speed/dt)
+			force_x = force_x-vx/speed*least
+			force_z = force_z-vz/speed*least
+		}
+	}
+	let ax = force_x/mass
+	let az = force_z/mass
+	vx = vx+ax*dt
+	vz = vz+az*dt
+	r.pull = ax*fx+az*fz
+	let across = ax*rx+az*rz
+	told[ALONG] = r.pull
+	told[ACROSS] = across
+	told[BRAKING] = stopping
+	if grounded>0&&drive==zero&&k.nx==zero&&k.nz==zero&&!(zero<vx*r.vx+vz*r.vz) {
+		vx = zero
+		vz = zero
+	}
+	let inertia = mass*real.most(real.part(spread, many), real.ratio(dt, 1, 10))
+	r.turning = r.turning+twist/inertia/_tau(dt)*dt
+	// Parked: rounding must not make it creep or spin.
+	if grounded>0&&drive==zero&&real.root(vx*vx+vz*vz)<real.ratio(dt, 5, 100)&&real.root(ax*ax+az*az)<real.ratio(dt, 5, 10)&&real.size(r.turning)<real.ratio(dt, 1, 100) {
+		vx = zero
+		vz = zero
+		r.turning = zero
+	}
+	_go(r, vx, vz, dt)
+	if long(slips)&~r.slips!=0 { _tell(log, SPIN, long(slips)) }
+	r.slips = long(slips)
+	told[SLIP] = rear_slip
+	let now = real.root(vx*vx+vz*vz)
+	if !r.drifting&&grounded>0&&!(now<n[DRIFT_SPEED])&&!(rear_slip<n[DRIFT_FROM]) {
+		r.drifting = true
+		_tell(log, DRIFT, _thousandths(rear_slip))
+	} else if r.drifting&&(rear_slip<n[DRIFT_TO]||now<real.part(n[DRIFT_SPEED], 2)||grounded==0) {
+		r.drifting = false
+		_tell(log, DRIFT_END, 0)
+	}
+	if let u = springs { _bounce(c, u, r, dt, told[ALONG], across, n[GRAVITY]*(grounded>0 ? k.ny : one)) }
+	var skids = r.drifting
+	for i in 0..many { skids = skids||marks[i]&LOCKED!=0 }
+	marks[many] = skids ? 1 : 0
+}
+
+fn _go[T: real.Real](r: Ride[T], vx, vz, dt: T) {
+	r.yaw = wrap(r.yaw+r.turning*dt)
+	r.vx = vx
+	r.vz = vz
+	r.x = r.x+vx*dt
+	r.z = r.z+vz*dt
+}
+
+// ---- tracks
+
+fn _track[T: real.Real](now, target: T, n: [T], h: Health[T], grip, dt: T) -> T {
+	let zero = real.whole(dt, 0)
+	let braking = target==zero||!(_sign(target)==_sign(now))&&!(now==zero)
+	return toward(now, target, (braking ? n[5]*h.brakes : n[4])*grip*dt)
+}
+
+fn _crawl[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: Health[T]) {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let fx = real.sine(r.yaw)
+	let fz = real.cosine(r.yaw)
+	let rx = fz
+	let rz = real.minus(fx)
+	let throttle = p.throttle-p.brake
+	let steer = p.steer*h.steering*n[9]
+	let base = throttle<zero ? throttle*n[3]*h.engine : throttle*n[2]*h.engine
+	let back = real.minus(n[3])*h.engine
+	let ahead = n[2]*h.engine
+	let grip = k.grounded ? k.grip*h.grip : zero
+	r.left = _track(r.left, real.within(base+steer, back, ahead), n, h, grip, dt)
+	r.right = _track(r.right, real.within(base-steer, back, ahead), n, h, grip, dt)
+	var along = real.part(r.left+r.right, 2)
+	let side = (r.vx*rx+r.vz*rz)*real.most(zero, one-n[7]*grip*dt)
+	if k.grounded { r.turning = (r.left-r.right)/n[6]/_tau(dt) }
+	along = along-along*real.least(one, n[8]*dt)
+	var vx = r.vx
+	var vz = r.vz
+	if k.grounded {
+		let slope = n[1]*k.ny*dt
+		vx = fx*along+rx*side+k.nx*slope
+		vz = fz*along+rz*side+k.nz*slope
+	}
+	_go(r, vx, vz, dt)
+}
+
+// ---- hovercraft
+
+fn _float[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: Health[T], log: Log) {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let fx = real.sine(r.yaw)
+	let fz = real.cosine(r.yaw)
+	let rx = fz
+	let rz = real.minus(fx)
+	r.turning = toward(r.turning, p.steer*n[9]*h.steering, n[10]*dt)
+	let push = (p.throttle*n[5]-p.brake*n[6])*h.engine
+	var along = r.vx*fx+r.vz*fz
+	var side = r.vx*rx+r.vz*rz
+	along = along+(push-along*real.size(along)*n[7])/n[0]*dt
+	side = side*real.most(zero, one-n[8]*dt)
+	let up = k.grounded ? (k.height+n[2]-r.y)*n[3]*h.lift-r.vy*n[4] : real.minus(n[1])
+	r.vy = r.vy+up*dt
+	r.y = r.y+r.vy*dt
+	if k.grounded&&r.y<k.height {
+		if r.vy<zero { _tell(log, LANDED, _thousandths(real.size(r.vy))) }
+		r.y = k.height
+		r.vy = real.most(r.vy, zero)
+	}
+	if k.grounded!=r.grounded { _tell(log, k.grounded ? LANDED : AIRBORNE, 0) }
+	r.grounded = k.grounded
+	_go(r, fx*along+rx*side, fz*along+rz*side, dt)
+}
+
+// ---- aircraft
+
+fn _fly[T: real.Real](n: [T], r: Ride[T], dt: T, p: Pedals[T], k: Under[T], h: Health[T], log: Log) {
+	let zero = real.whole(dt, 0)
+	let one = real.whole(dt, 1)
+	let fastest = real.whole(dt, FASTEST)
+	r.air = real.most(r.air, zero) // a car may have left something below 0 here
+	let control = r.stalled ? n[13] : one
+	r.pitch = real.within(r.pitch+(p.pitch*n[6]*control-(r.stalled ? n[14] : zero))*dt, real.minus(n[9]), n[9])
+	r.roll = p.roll==zero ? toward(r.roll, zero, n[12]*dt) : real.within(r.roll+p.roll*n[7]*control*dt, real.minus(n[10]), n[10])
+	let lift = zero<n[4] ? real.least(one, r.air*r.air/(n[4]*n[4]))*h.lift : zero
+	r.turning = (p.yaw*n[8]+r.roll/n[10]*n[11]*lift)*h.steering
+	var pull = (p.throttle*n[2]*h.engine-r.air*r.air*n[3])/n[0]-n[1]*real.sine(r.pitch)
+	if r.grounded { pull = pull-n[16]*p.brake }
+	r.air = real.within(r.air+pull*dt, zero, fastest)
+	r.sink = lift<one&&!r.grounded ? r.sink+n[1]*(one-lift)*dt : real.most(zero, r.sink-n[15]*dt)
+	r.sink = real.least(r.sink, real.part(fastest, 2))
+	if !r.grounded&&!r.stalled&&r.air<n[4] {
+		r.stalled = true
+		_tell(log, STALLED, _thousandths(r.air))
+	} else if r.stalled&&(!(r.air<n[5])||r.grounded) {
+		r.stalled = false
+		_tell(log, RECOVERED, 0)
+	}
+	r.yaw = wrap(r.yaw+r.turning*dt)
+	let level = real.cosine(r.pitch)
+	r.vx = real.sine(r.yaw)*level*r.air
+	r.vy = real.sine(r.pitch)*r.air-r.sink
+	r.vz = real.cosine(r.yaw)*level*r.air
+	r.x = r.x+r.vx*dt
+	r.y = r.y+r.vy*dt
+	r.z = r.z+r.vz*dt
+	if k.grounded&&!(k.height<r.y) {
+		if !r.grounded { _tell(log, LANDED, _thousandths(real.size(r.vy))) }
+		r.y = k.height
+		r.vy = zero
+		r.sink = zero
+		r.pitch = real.most(r.pitch, zero)
+		r.roll = zero
+		r.grounded = true
+	} else if r.grounded&&(!k.grounded||k.height<r.y) {
+		r.grounded = false
+		_tell(log, AIRBORNE, 0)
+	}
+}
+
+// One step of a vehicle for a tick later than its last. Writes the state, what happened and what is told; the answer is how many things
+// happened, or -1, and nothing written, if something given is not sound.
+fn step[T: real.Real](kind: int, numbers: [T], counts: [int], state: [T], words: [long], tick: long, dt: T, pedals: [T], buttons: int, on_ground: bool, under, wheels: [T], touch: [int], health, told: [T], marks: [int], events: [long]) -> int {
+	let r = _ride(state, words)
+	let p = _pedals(pedals, buttons)
+	let k = Under { grounded: on_ground, height: under[0], nx: under[1], ny: under[2], nz: under[3], grip: under[4], rolling: under[5], wheels, touch }
+	let h = Health { engine: health[0], grip: health[1], steering: health[2], brakes: health[3], lift: health[4] }
+	let many = step_ride(kind,numbers,counts,r,tick,dt,p,k,h,told,marks,events)
+	if many>=0 { _store(r,state,words) }
+	return many
+}
+
+// Both the flat host ABI and the typed match adapter operate on a private
+// Ride. A rejected step publishes nothing to the authoritative state.
+fn step_ride[T: real.Real](kind: int, numbers: [T], counts: [int], r: Ride[T], tick: long, dt: T, p: Pedals[T], k: Under[T], h: Health[T], told: [T], marks: [int], events: [long]) -> int {
+	let zero = real.whole(dt, 0)
+	if !sound(kind, numbers, counts)||!_sound_ride(r)||!_sound_pedals(p)||!_sound_under(k)||!_sound_health(h) { return -1 }
+	if !_above(dt, 1)||r.begun&&tick<=r.last { return -1 }
+	let log = Log { list: events, many: 0 }
+	if kind==WHEELS {
+		let c = _car(numbers, counts)
+		if len(k.touch)!=0&&len(k.touch)!=counts[4]||r.gear>long(counts[0]) { return -1 }
+		let falling = r.vy
+		let flew = !r.grounded
+		_fall(r, k, numbers[GRAVITY], dt, log)
+		// The speed of the fall goes into the springs.
+		if zero<numbers[STIFFNESS]&&flew&&r.grounded&&falling<zero { r.air = real.least(r.air-falling, real.whole(dt, 50)) }
+		_drive(c, r, tick, dt, p, k, h, log, told, marks)
+	} else if kind==TRACKS {
+		_fall(r, k, numbers[1], dt, log)
+		_crawl(numbers, r, dt, p, k, h)
+	} else if kind==HOVER {
+		_float(numbers, r, dt, p, k, h, log)
+	} else {
+		_fly(numbers, r, dt, p, k, h, log)
+	}
+	let near: fn(T, long) -> T = (v, most) => real.within(v, real.whole(v, -most), real.whole(v, most))
+	r.x = near(r.x, FAR)
+	r.y = near(r.y, FAR)
+	r.z = near(r.z, FAR)
+	r.vx = near(r.vx, FASTEST)
+	r.vy = near(r.vy, FASTEST)
+	r.vz = near(r.vz, FASTEST)
+	r.turning = near(r.turning, 100)
+	r.pull = near(r.pull, 100000)
+	r.last = tick
+	r.begun = true
+	let latest = (tick+601)&0xffffffff
+	if r.until>latest { r.until = latest }
+	told[FORWARD] = r.vx*real.sine(r.yaw)+r.vz*real.cosine(r.yaw)
+	if kind!=WHEELS { told[ALONG] = r.pull }
+	return log.many
+}
+
+fn _n(v: long) -> real.Fix = real.Fix { raw: v*65536 }
+
+// Pedals from keys or two sticks: throttle, brake, steer, pitch and yaw go to `out`. Forward and right are -1 to 1, up is in turns.
+fn axes[T: real.Real](out: [T], ahead, right, up: T) {
+	let zero = real.whole(ahead, 0)
+	let one = real.whole(ahead, 1)
+	out[0] = real.most(zero, ahead)
+	out[1] = real.most(zero, real.minus(ahead))
+	out[2] = real.within(real.minus(right), real.whole(ahead, -1), one)
+	out[3] = real.within(real.times(real.minus(up), 4), real.whole(ahead, -1), one)
+	out[4] = out[2]
+}
+
+// Throttle, brake and steer from one stick on a screen: at an angle, so far from the middle. As a tank it is up and down and to the sides, else the car
+// turns to where the stick points. `yaw`, `east` and `north` are the car's direction and speed.
+fn stick[T: real.Real](out: [T], tank: bool, angle, far, yaw, east, north: T) {
+	let zero = real.whole(far, 0)
+	let one = real.whole(far, 1)
+	let least = real.whole(far, -1)
+	if tank {
+		let more = real.ratio(far, 3, 2)
+		let push_ = real.minus(real.cosine(angle))*far*more
+		out[0] = real.within(push_, zero, one)
+		out[1] = real.within(real.minus(push_), zero, one)
+		out[2] = real.within(real.minus(real.sine(angle))*far*more, least, one)
+	} else if !(zero<far) { // let go: it rolls to a stop
+		if real.ratio(far, 1, 2)<east*real.sine(yaw)+north*real.cosine(yaw) { out[1] = real.ratio(far, 3, 10) }
+	} else {
+		let off = wrap(angle-yaw)
+		out[2] = real.within(real.times(off, 6), least, one)
+		out[0] = real.ratio(far, 1, 4)<real.size(off) ? real.part(far, 2) : far
+	}
+}
+
+test "a hovercraft comes to rest at its height" {
+	let half = real.Fix { raw: 32768 }
+	let numbers = [_n(800), _n(10), _n(2), _n(30), _n(9), _n(9000), _n(4000), _n(1), _n(1), half, _n(3)]
+	let state = array(NUMBERS, _n(0))
+	let words = array(WORDS, long(0))
+	words[4] = 1
+	let told = array(WHEEL, _n(0))
+	let one = _n(1)
+	let none: [real.Fix] = []
+	let nothing: [int] = []
+	for t in 1..400 {
+		let many = step(HOVER, numbers, nothing, state, words, long(t), real.Fix { raw: 3277 }, array(6, _n(0)), 0, true, [_n(5), _n(0), one, _n(0), one, one], none, nothing, array(5, one), told, nothing, array(16, long(0)))
+		assert many>=0
+	}
+	assert real.size(state[1]-_n(7))<real.Fix { raw: 2000 }
+	assert step(HOVER, numbers, nothing, state, words, 399, one, array(6, _n(0)), 0, true, [_n(5), _n(0), one, _n(0), one, one], none, nothing, array(5, one), told, nothing, array(16, long(0)))==-1
+}

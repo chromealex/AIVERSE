@@ -1,0 +1,257 @@
+// ShardJournal.h/.cpp. GPU-TWIN and SIMD exempt for serial replay, locking
+// and durable writes. A journal directory belongs to a single world.
+use c
+use encoding
+use fs
+use kept_file as kept
+use world_wal as wal
+
+const FRAME=8388608
+const BUSY="the journal is in use by another server"
+const DAMAGED="the journal is damaged"
+const BAD_SNAPSHOT="the snapshot is damaged"
+
+struct Image {lease:u64,snapshot:[u8],records:[[u8]]}
+struct Disk {dir:str,generation:u64,lock:kept.KeptFile,writer:wal.Wal}
+struct Journal {
+	lease,writes,stop:u64
+	stored:bool
+	snapshot:[u8]
+	records:[[u8]]
+	disk:Disk?
+}
+
+fn memory() -> Journal = Journal {lease:0,writes:0,stop:0,stored:false,snapshot:[],records:[],disk:none}
+
+fn file(folder:str) -> Journal {
+	let j=memory()
+	j.disk=Disk {dir:folder,generation:0,lock:kept.closed(),writer:wal.closed()}
+	return j
+}
+
+fn stop_at(j:Journal,write:u64,stored:bool) { j.stop=write; j.stored=stored }
+
+fn bytes(j:Journal) -> long {
+	var size=long(len(j.snapshot))
+	for row in j.records { size+=len(row) }
+	return size
+}
+
+fn close(j:Journal) {
+	if let d=j.disk {
+		wal.close(d.writer)
+		kept.close(d.lock)
+	}
+}
+
+fn _path(d:Disk,generation:u64,suffix:str) -> str = fs.join(d.dir,$"world.{generation}"+suffix)
+
+// Only touch files owned by this journal. Leave foreign files and directories alone.
+fn _generation(name:str) -> u64? {
+	if !starts_with(name,"world.") { return none }
+	let end=find(name[6..],".")+6
+	if end<=6 { return none }
+	let suffix=name[end..]
+	if suffix!=".snapshot"&&suffix!=".snapshot.new"&&suffix!=".wal" { return none }
+	var g:u64=0
+	for i in 6..end {
+		if name[i]<'0'||name[i]>'9' { return none }
+		let n=u64(int(name[i])-'0')
+		if g>(u64(0xffffffffffffffff)-n)/10 { return none }
+		g=g*10+n
+	}
+	return g
+}
+
+fn _remove(path:str) -> bool {
+	if fs.is_link(path) { return false }
+	if !fs.exists(path) { return true }
+	if let info=fs.info(path) {
+		if info.is_file { if let _=fs.remove(path) { return true } }
+	}
+	return false
+}
+
+fn _chunk(out:[u8],payload:[u8]) -> bool {
+	for b in payload { push(out,b) }
+	return true
+}
+
+fn _unpack(records:[[u8]],payload:[u8]) -> bool {
+	var at=0
+	while at<len(payload) {
+		if len(payload)-at<4 { return false }
+		let n=wal._u32(payload,at)
+		at+=4
+		if n>len(payload)-at { return false }
+		push(records,payload[at..at+int(n)])
+		at+=int(n)
+	}
+	return true
+}
+
+fn _read(d:Disk,out:Image) -> ! {
+	if !kept.is_open(d.lock) {
+		if let _=fs.make_dir(d.dir) {} else { fail(BUSY) }
+		if fs.is_link(d.dir) { fail(BUSY) }
+		let path=fs.join(d.dir,"world-session.lock")
+		if fs.is_link(path)||kept.hold(d.lock,path,false)!=kept.OK { fail(BUSY) }
+	}
+	wal.close(d.writer)
+	d.generation=0
+	let names=fs.list(d.dir)?
+	for name in names {
+		if ends_with(name,".snapshot") {
+			if let g=_generation(name) { d.generation=max(g,d.generation) }
+		}
+	}
+	if d.generation!=0 {
+		let path=_path(d,d.generation,".snapshot")
+		if fs.is_link(path) { fail(BAD_SNAPSHOT) }
+		let scan=wal.scan(path,0,0,(n,b)=>_chunk(out.snapshot,b))
+		if scan.end!=wal.WalEnd.End||scan.frames==0 { fail(BAD_SNAPSHOT) }
+	}
+	let log=_path(d,d.generation,".wal")
+	if fs.is_link(log)||wal.open(d.writer,log,0,true,[])!=wal.Wrote.Ok { fail(DAMAGED) }
+	if wal.scan(log,0,0,(n,b)=>_unpack(out.records,b)).end!=wal.WalEnd.End {
+		wal.close(d.writer)
+		fail(DAMAGED)
+	}
+	for name in names {
+		if let g=_generation(name) {
+			if g!=d.generation||ends_with(name,".new") { _remove(fs.join(d.dir,name)) }
+		}
+	}
+}
+
+fn take(j:Journal) -> Image! {
+	let out=Image {lease:0,snapshot:[],records:[]}
+	if let d=j.disk { _read(d,out)? }
+	else {
+		out.snapshot=j.snapshot[..]
+		for row in j.records { push(out.records,row[..]) }
+	}
+	j.lease=unchecked(j.lease+1)
+	out.lease=j.lease
+	return out
+}
+
+fn _lose(j:Journal,d:Disk) -> bool {
+	j.lease=unchecked(j.lease+1)
+	wal.close(d.writer)
+	return false
+}
+
+fn append(j:Journal,lease:u64,records:[[u8]]) -> bool {
+	if lease!=j.lease { return false }
+	if let d=j.disk {
+		if lease==0||!kept.is_open(d.writer.file) { return false }
+		var i=0
+		while i<len(records) {
+			let payload:[u8]=[]
+			while i<len(records) {
+				let row=records[i]
+				if len(payload)>0&&long(len(payload))+len(row)+4>FRAME { break }
+				if len(row)>wal.MOST-4 { return _lose(j,d) }
+				for k in 0..4 { push(payload,(len(row)>>(8*k))&255) }
+				_chunk(payload,row)
+				i++
+			}
+			if wal.append(d.writer,unchecked(d.writer.last+1),payload)!=wal.Wrote.Ok { return _lose(j,d) }
+		}
+		return true
+	}
+	j.writes=unchecked(j.writes+1)
+	if j.writes==j.stop&&!j.stored { return false }
+	for row in records { push(j.records,row[..]) }
+	return j.writes!=j.stop
+}
+
+fn _write(out:kept.KeptFile,snapshot:[u8]) -> bool {
+	var at=0
+	var seq:u64=0
+	while at<len(snapshot)||seq==0 {
+		let end=at+min(FRAME,len(snapshot)-at)
+		seq+=1
+		if !kept.add(out,wal.frame(seq,snapshot[at..end])) { return false }
+		at=end
+	}
+	return true
+}
+
+// On POSIX, use the directory descriptor to publish into the directory
+// we opened, and never truncate an existing staging file. mkstemp avoids
+// passing mode bits through a variadic openat call on Apple arm64.
+if target.os=="macos"||target.os=="linux" {
+	extern fn _temp(name:[u8]) -> int = "mkstemp"
+	extern fn _link(dir:int,name:str,dest:int,ready:str,flags:int) -> int = "linkat"
+	extern fn _rename(dir:int,name:str,dest:int,ready:str) -> int = "renameat"
+	extern fn _unlink(dir:int,name:str,flags:int) -> int = "unlinkat"
+
+	fn _stage(dir,name:str,snapshot:[u8]) -> bool {
+		let flags=target.os=="macos" ? 0x1100100 : target.arch=="arm64" ? 0x8c000 : 0xb0000
+		let folder=kept._open(dir,flags)
+		if folder<0 { return false }
+		let template=encoding.bytes(fs.join(dir,".nemi-shard-XXXXXX"))
+		push(template,0)
+		let fd=_temp(template)
+		if fd<0 { kept._close(folder); return false }
+		let random=fs.base(str(template[..len(template)-1]))
+		let tmp=name+".new"
+		let linked=_link(folder,random,folder,tmp,0)==0
+		_unlink(folder,random,0)
+		let written=linked&&_write(kept.KeptFile {handle:fd},snapshot)
+		let closed=kept._close(fd)==0
+		let done=written&&closed&&_rename(folder,tmp,folder,name)==0
+		if linked&&!done { _unlink(folder,tmp,0) }
+		kept._close(folder)
+		return done
+	}
+} else {
+	fn _stage(dir,name:str,snapshot:[u8]) -> bool {
+		let path=fs.join(dir,name)
+		let tmp=path+".new"
+		let out=kept.closed()
+		if target.os=="windows" {
+			out.handle=kept._create(kept._wide(tmp),kept._READ_WRITE,0,c.null(),1,0x80,c.null())
+			if !kept.is_open(out) { return false }
+		} else {
+			if fs.is_link(tmp)||fs.exists(tmp)||kept.hold(out,tmp,false)!=kept.OK { return false }
+		}
+		let written=_write(out,snapshot)
+		kept.close(out)
+		if written { if let _=fs.rename(tmp,path) { return true } }
+		_remove(tmp)
+		return false
+	}
+}
+
+fn _publish(d:Disk,snapshot:[u8]) -> bool {
+	let before=d.generation
+	let next=unchecked(before+1)
+	let log=_path(d,next,".wal")
+	if next==0||!_remove(log) { return false }
+	let fresh=wal.closed()
+	if wal.open(fresh,log,0,false,[])!=wal.Wrote.Ok { return false }
+	wal.close(fresh)
+	let path=_path(d,next,".snapshot")
+	if fs.is_link(path)||fs.exists(path)||!_stage(d.dir,fs.base(path),snapshot) { return false }
+	d.generation=next
+	if wal.open(d.writer,log,0,false,[])!=wal.Wrote.Ok { return false }
+	_remove(_path(d,before,".snapshot"))
+	_remove(_path(d,before,".wal"))
+	return true
+}
+
+fn replace(j:Journal,lease:u64,snapshot:[u8]) -> bool {
+	if lease!=j.lease { return false }
+	if let d=j.disk {
+		if lease==0||!kept.is_open(d.writer.file) { return false }
+		return _publish(d,snapshot)||_lose(j,d)
+	}
+	j.writes=unchecked(j.writes+1)
+	if j.writes==j.stop&&!j.stored { return false }
+	j.snapshot=snapshot[..]
+	j.records=[]
+	return j.writes!=j.stop
+}

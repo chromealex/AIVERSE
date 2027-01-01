@@ -1,0 +1,268 @@
+// The cameras of a game, cameras.json, for agents and Studio (engine/sim/CameraSceneAsset.h): read, checked by the loader of the engine and
+// written as a whole. A change names the state that it was made for, so that nobody writes over the work of somebody else.
+use game_data as data
+use ops
+
+const _MOST = 1048576 // bytes
+const _OTHER = "camera scene changed during the edit; call lens_scene_get and reapply your edit"
+
+fn _ask(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+fn _is_ok(at: data.Node) -> bool = data.member(at, "ok").text=="true"
+
+// ---- the same scene, whatever the order of its members and the spelling of its numbers
+
+fn same(a, b: data.Node) -> bool {
+	if a.kind!=b.kind||len(a.items)!=len(b.items) { return false }
+	if a.kind==data.NUMBER { return a.text==b.text||f64(a.text)==f64(b.text) }
+	if a.kind==data.OBJECT {
+		for i in 0..len(a.names) {
+			if !data.has_name(b, a.names[i])||!same(a.items[i], data.member(b, a.names[i])) { return false }
+		}
+		return true
+	}
+	for i in 0..len(a.items) {
+		if !same(a.items[i], b.items[i]) { return false }
+	}
+	return a.text==b.text
+}
+
+// ---- reading and checking
+
+fn _file(got: data.Node) -> data.Node! {
+	if data.has_name(got, "text") { return data.parse(data.text_in(got, "text", ""))? }
+	return data.parse("{\"version\":1,\"cameras\":[]}")?
+}
+
+fn _check(scene: data.Node, optics: long) -> data.Node! {
+	if len(data.write(scene))>_MOST { fail("camera scene exceeds 1 MiB") }
+	let with = data.new_object()
+	data.put(with, "scene", scene)
+	data.put(with, "optics", ops.whole_node(optics))
+	return _ask("lens.check", with)
+}
+
+// What the loader said, with what a game client can show.
+fn _checked(got, scene: data.Node) -> data.Node {
+	if !_is_ok(got) { return got }
+	data.put(got, "count", data.number_of(len(data.member(scene, "cameras").items)))
+	var shown = true
+	for c in data.member(data.member(got, "normalizedScene"), "cameras").items {
+		if data.text_in(data.member(c, "output"), "kind", "")!="texture" { shown = false }
+	}
+	data.put(got, "clientCompatible", ops.truth(shown))
+	return got
+}
+
+fn _get(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("lens.file", data.nothing()) }
+	let scene = _file(got[0])?
+	if len(got)==1 { return _check(scene, 0)? }
+	let out = _checked(got[1], scene)
+	data.put(out, "scene", scene)
+	data.put(out, "revision", data.member(got[0], "revision"))
+	data.put(out, "exists", ops.truth(data.has_name(got[0], "text")))
+	data.put(out, "clientEnabled", ops.truth(data.member(data.member(a.around, "manifest.lens"), "enabled").text=="true"))
+	return ops.result(out)
+}
+
+fn _validate(a: ops.Ask) -> data.Node! {
+	let scene = data.member(a.params, "scene")
+	if let got = ops.answer(a) { return ops.result(_checked(got, scene)) }
+	return _check(scene, ops.whole_param(a, "opticsId", 0))?
+}
+
+fn _presets(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let only = ops.text_param(a, "name", "")
+		let list = data.new_list()
+		for x in all.items {
+			if only==""||data.text_in(x, "name", "")==only { push(list.items, x) }
+		}
+		if only!=""&&len(list.items)==0 { fail("unknown camera preset '"+only+"'") }
+		let out = data.new_object()
+		data.put(out, "ok", ops.truth(true))
+		data.put(out, "presets", list)
+		return ops.result(out)
+	}
+	return _ask("lens.presets", data.nothing())
+}
+
+// ---- writing
+
+// The scene of the file, if the change was made for that one.
+fn _current(a: ops.Ask, file: data.Node) -> data.Node! {
+	let scene = _file(file)?
+	let asked = data.member(a.params, "expectedRevision")
+	if asked.kind==data.TEXT {
+		if asked.text!=data.text_in(file, "revision", "") {
+			fail("camera scene changed (expectedRevision is stale); call lens_scene_get and reapply your edit")
+		}
+		return scene
+	}
+	let seen = data.member(a.params, "expectedScene")
+	if seen.kind!=data.OBJECT||!same(scene, seen) {
+		fail("camera scene changed or expectedRevision/expectedScene missing; call lens_scene_get and reapply your edit")
+	}
+	return scene
+}
+
+// The answers from `at` on are those of a check and of the file that is written then.
+fn _save(a: ops.Ask, at: int, scene: data.Node) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==at { return _check(scene, 0)? }
+	let out = _checked(got[at], scene)
+	if !_is_ok(out) { return ops.result(out) }
+	if len(got)==at+1 {
+		let text = data.indented(scene, 2)+"\n"
+		if len(text)>_MOST { fail("camera scene exceeds 1 MiB") }
+		let with = data.new_object()
+		data.put(with, "text", data.text_of(text))
+		data.put(with, "revision", data.member(got[0], "revision"))
+		return _ask("lens.save", with)
+	}
+	let revision = data.text_in(got[at+1], "revision", "")
+	if revision=="" { fail(_OTHER) }
+	data.put(out, "scene", scene)
+	data.put(out, "revision", data.text_of(revision))
+	data.put(out, "reloadRequired", ops.truth(true))
+	let step = ops.noted(ops.result(out), "LENS: cameras.json saved; Reload camera window")
+	data.put(step, "kind", data.text_of("project"))
+	return step
+}
+
+fn _set(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("lens.file", data.nothing()) }
+	let _ = _current(a, got[0])?
+	return _save(a, 1, data.member(a.params, "scene"))?
+}
+
+fn _id(x: data.Node) -> long! {
+	let id = ops.whole_of(x, 0)
+	if x.kind!=data.NUMBER||id<=0||f64(x.text)!=f64(id) { fail("camera id must be a positive integer") }
+	return id
+}
+
+fn _place(scene: data.Node, id: long) -> int {
+	let all = data.member(scene, "cameras").items
+	for i in 0..len(all) {
+		if ops.whole_of(data.member(all[i], "id"), 0)==id { return i }
+	}
+	return -1
+}
+
+// A change of one camera: the file, the check that it can be changed, then `change`.
+fn _one(a: ops.Ask, change: fn(data.Node) -> data.Node!) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask("lens.file", data.nothing()) }
+	let scene = _current(a, got[0])?
+	if len(got)==1 { return _check(scene, 0)? }
+	if !_is_ok(got[1]) { fail("repair invalid scene with lens_scene_set first") }
+	return _save(a, 2, change(scene)?)?
+}
+
+fn _put_camera(a: ops.Ask, scene: data.Node) -> data.Node! {
+	let camera = data.member(a.params, "camera")
+	let at = _place(scene, _id(data.member(camera, "id"))?)
+	if at>=0 { data.member(scene, "cameras").items[at] = camera } else { push(data.member(scene, "cameras").items, camera) }
+	return scene
+}
+
+fn _drop_camera(a: ops.Ask, scene: data.Node) -> data.Node! {
+	let gone = _place(scene, _id(data.member(a.params, "id"))?)
+	if gone<0 { fail("camera id not found") }
+	let left = data.new_list()
+	for i in 0..len(data.member(scene, "cameras").items) {
+		if i!=gone { push(left.items, data.member(scene, "cameras").items[i]) }
+	}
+	data.put(scene, "cameras", left)
+	return scene
+}
+
+fn _camera_set(a: ops.Ask) -> data.Node! = _one(a, s => _put_camera(a, s))?
+
+fn _camera_delete(a: ops.Ask) -> data.Node! = _one(a, s => _drop_camera(a, s))?
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "lens_scene_get",
+			about: "Read project cameras.json (missing = empty v1 scene), runtime validation and normalized defaults. Does not "+
+				"render. Returns an opaque revision: pass it as expectedRevision when editing (expectedScene with the returned "+
+				"scene is still accepted).",
+			schema: @"{""properties"":{}}",
+			needs: "manifest.lens",
+			run: _get,
+		},
+		ops.Op {
+			name: "lens_camera_presets",
+			about: "List the named camera presets (engine/data/CameraPresets.h): name, body (overhead = game.json camera, follow = "+
+				"topDown.camera / a map camera / a cameras.json camera \"follow\" block, chase / firstPerson = rules or map "+
+				"camera.chase / camera.firstPerson) and their keys. Pass a name to get one. Use a preset in any of those blocks "+
+				"as {\"preset\": name, ...overrides}. Read only.",
+			schema: @"{""properties"":{""name"":{""type"":""string""}}}",
+			needs: "",
+			run: _presets,
+		},
+		ops.Op {
+			name: "lens_scene_validate",
+			about: "Validate a v1 camera scene with the native loader, without changing files. normalizedScene exposes "+
+				"defaults/clamping; clientCompatible means texture-only outputs, not GPU acceptance.",
+			schema: @"{""properties"":{""scene"":{""type"":""object""},""opticsId"":{""type"":""integer"",""minimum"":1,"+
+				@"""description"":""Include physical lens readouts for the selected camera id""}},""required"":[""scene""]}",
+			needs: "",
+			run: _validate,
+		},
+		ops.Op {
+			name: "lens_scene_set",
+			about: "Replace cameras.json after native validation. Requires expectedRevision (or expectedScene) from lens_scene_get; "+
+				"a stale one fails without writing. Saves immediately; no editor undo. Reload the LENS window/restart the client "+
+				"to consume it. Does not enable game.json lens.enabled.",
+			schema: @"{""properties"":{""scene"":{""type"":""object""},""expectedRevision"":{""type"":""string""},"+
+				@"""expectedScene"":{""type"":""object""}},""required"":[""scene""]}",
+			needs: "",
+			run: _set,
+		},
+		ops.Op {
+			name: "lens_camera_set",
+			about: "Create or replace one complete camera record by positive id, preserving other records. Requires "+
+				"expectedRevision (or expectedScene) from lens_scene_get. For partial edits merge locally first. Saves "+
+				"immediately; Reload LENS afterward.",
+			schema: @"{""properties"":{""camera"":{""type"":""object""},""expectedRevision"":{""type"":""string""},"+
+				@"""expectedScene"":{""type"":""object""}},""required"":[""camera""]}",
+			needs: "",
+			run: _camera_set,
+		},
+		ops.Op {
+			name: "lens_camera_delete",
+			about: "Remove one camera record by positive id. Requires expectedRevision (or expectedScene) from lens_scene_get; "+
+				"unknown ids fail without writes. Saves immediately; no undo or live GPU resource deletion.",
+			schema: @"{""properties"":{""id"":{""type"":""integer"",""minimum"":1},""expectedRevision"":{""type"":""string""},"+
+				@"""expectedScene"":{""type"":""object""}},""required"":[""id""]}",
+			needs: "",
+			run: _camera_delete,
+		},
+	]
+}
+
+test "the same scene" {
+	assert same(data.parse("{\"a\":1.0,\"b\":[1,{}]}")?, data.parse("{\"b\":[1e0,{}],\"a\":1}")?)
+	assert !same(data.parse("{\"a\":1}")?, data.parse("{\"a\":\"1\"}")?)
+	assert !same(data.parse("[true]")?, data.parse("[false]")?)
+	assert !same(data.parse("{\"a\":1}")?, data.parse("{\"b\":1}")?)
+}
+
+fn _ask_of(params, got: str) -> ops.Ask! {
+	let around = data.new_object()
+	data.put(around, "got", data.parse(got)?)
+	return ops.Ask { params: data.parse(params)?, file: [], around: around }
+}
+
+test "one camera" {
+	let files = "[{\"text\":\"{\\\"cameras\\\":[{\\\"id\\\":1},{\\\"id\\\":2}]}\",\"revision\":\"r\"},{\"ok\":true},{\"ok\":true}]"
+	let step = _camera_delete(_ask_of(@"{""id"":1,""expectedRevision"":""r""}", files)?)?
+	assert contains(data.write(step), @"\""id\"": 2")&&!contains(data.write(step), @"\""id\"": 1")
+	if let _ = _camera_delete(_ask_of(@"{""id"":3,""expectedRevision"":""r""}", files)?) { assert false } else e { assert e=="camera id not found" }
+}

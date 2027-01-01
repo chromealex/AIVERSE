@@ -31,7 +31,7 @@ public:
     const std::vector<Page>& pages() const { return pages_; }
     gfx::TextureHandle probeTexture() const { return probeTex_; }
     int probeTextureWidth() const { return probeWidth_; }
-    // Shader GI block (BakedShaders.h): 16 floats.
+    // Shader GI block (model_draw.fdg): 16 floats.
     float daylightScale(const Lighting&) const;
     void giBlock(float out[16]) const;
     // Terrain block (3 x vec4) for bindBakedTerrain; false without a terrain lightmap.

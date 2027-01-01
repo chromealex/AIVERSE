@@ -13,12 +13,12 @@ inline bool storeVoxelTicks(game::NativeState& state,const std::string& key,cons
 }
 inline std::optional<VoxelTickState> loadVoxelTicks(const game::NativeState& state,const std::string& key,std::size_t maxPending=1<<20){
     auto it=state.arrays.find(key);if(it==state.arrays.end())return {};const auto& d=it->second;
-    if(d.size()<6||d[0]!=1||d[1]!=kVoxelTicksRecord||d[2]<0||d[3]<0||(d[4]!=0&&d[4]!=1)||d[5]<0||static_cast<std::uint64_t>(d[5])>maxPending||d.size()!=6+static_cast<std::size_t>(d[5])*5)return {};
+    if(!fledge::voxelTurnsGood(d,maxPending))return {};
     VoxelTickState s;s.sequence=static_cast<std::uint64_t>(d[2]);s.lastTick=static_cast<std::uint64_t>(d[3]);s.started=d[4]==1;
-    for(std::size_t i=6;i<d.size();i+=5){if(d[i]<0||d[i+1]<=0||static_cast<std::uint64_t>(d[i+1])>s.sequence)return {};
+    for(std::size_t i=6;i<d.size();i+=5){
         BlockPos p{static_cast<std::int32_t>(d[i+2]),static_cast<std::int32_t>(d[i+3]),static_cast<std::int32_t>(d[i+4])};
-        if(d[i+2]!=p.x||d[i+3]!=p.y||d[i+4]!=p.z||s.due.count(p))return {};
-        s.due[p]=static_cast<std::uint64_t>(d[i]);s.queue.insert({static_cast<std::uint64_t>(d[i]),static_cast<std::uint64_t>(d[i+1]),p});}
+        if(!s.due.emplace(p,static_cast<std::uint64_t>(d[i])).second)return {};
+        s.queue.insert({static_cast<std::uint64_t>(d[i]),static_cast<std::uint64_t>(d[i+1]),p});}
     return s;
 }
 }

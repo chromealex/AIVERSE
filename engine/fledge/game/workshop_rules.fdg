@@ -1,0 +1,467 @@
+// Project mechanics RulesBindings.h and RulesActions.h. Only the match can
+// authorize the original order. Damage and gate changes go to the game.
+// GPU-TWIN and SIMD exempt for sparse setup, archive IO and ordered commands.
+use archive as ar
+use bag_rules as bags
+use ecs
+use ecs_world as world
+use forensics as evidence
+use game/combat
+use game/command
+use game/components as unit
+use game/game
+use game/game_core as core
+use game/gate_lock
+use game/gather_society as knowledge
+use game/match_run as run
+use game/num
+use game/pairs
+use game/persistent_ecs as registry
+use game/pools
+use game/rule_scripts
+use game/workshop_fields as fields
+use oaths
+use sign_glyphs as signs
+use society
+use world_saves as saves
+
+const OATH = 0x4f415448
+const MAX_EVENT: u64 = 0xffffffffffffffff
+struct Link { peer: ecs.Entity, share: int }
+struct Promise { active: [u32], count: int, last: long }
+struct Gear { slots, items: [long] }
+struct File { transfers, claims: [long] }
+struct Book { revision: long, player: int, last: u64, pages: [int] }
+struct Runtime {
+	g: game.Game
+	m: run.Run
+	parts: registry.Registry
+	s: rule_scripts.Scripts
+	links: world.Pool[Link]
+	cursor: u64
+	present: bool
+	promises: world.Pool[Promise]
+	gear: world.Pool[Gear]
+	social: knowledge.Runtime
+	files: world.Pool[File]
+	slots: world.Pool[bool]
+	books: world.Pool[Book]
+	gates: world.Pool[u64]
+}
+
+fn _schema(a: ar.Archive) {
+	if ar.wide(a,1,1)!=1 { a.ok=false }
+}
+
+fn _link(a: ar.Archive,x: Link) -> Link {
+	_schema(a)
+	let peer=ar.entity(a,x.peer)
+	let share=int(ar.wide(a,x.share,2))
+	if share>10000||share>0&&peer.index<0 {a.ok=false}
+	return Link {peer,share}
+}
+
+fn _cursor(a:ar.Archive,r:Runtime) {
+	r.present=saves.once(a,r.present,()=>_last(a,r))
+}
+fn _last(a:ar.Archive,r:Runtime) {
+	_schema(a)
+	r.cursor=ar.unsigned(a,r.cursor)
+}
+
+fn _blank() -> Promise = Promise {active:array(oaths.MOST*oaths.OATH,u32(0)),count:0,last:-1}
+fn _promise(a:ar.Archive,x:Promise) -> Promise {
+	_schema(a)
+	let settled=ar.flag(a,x.last>=0)
+	let tick=ar.wide(a,max(x.last,long(0)),4)
+	let count=int(ar.wide(a,x.count,1))
+	let next=_blank()
+	if count>oaths.MOST||!settled&&tick!=0 { a.ok=false
+		return next }
+	next.count=count
+	next.last=settled ? tick : -1
+	for i in 0..count {
+		for j in 0..11 {
+			let k=i*oaths.OATH+j
+			next.active[k]=ar.wide(a,x.active[k],4)
+		}
+	}
+	if !oaths.sound(next.active,count,next.last) {a.ok=false}
+	return next
+}
+
+fn _gear(a:ar.Archive,x:Gear) -> Gear {
+	_schema(a)
+	let n=int(ar.wide(a,len(x.slots),1))
+	let next=Gear {slots:[],items:[]}
+	if n>64||len(x.slots)!=len(x.items) {a.ok=false
+		return next}
+	for i in 0..n {
+		let slot=ar.wide(a,a.writing ? x.slots[i] : 0,4)
+		let item=ar.wide(a,a.writing ? x.items[i] : 0,8)
+		if slot>=64||item<=0||contains(next.slots,slot) {a.ok=false}
+		push(next.slots,slot)
+		push(next.items,item)
+	}
+	return next
+}
+
+// Keep custody rows and claims private. Only the topic bits reach SOCIETY.
+fn _file(a:ar.Archive,x:File) -> File {
+	_schema(a)
+	let n=int(ar.wide(a,len(x.transfers)/evidence.TRANSFER,1))
+	let m=int(ar.wide(a,len(x.claims)/evidence.CLAIM,1))
+	let next=File {transfers:[],claims:[]}
+	if len(x.transfers)%evidence.TRANSFER!=0||len(x.claims)%evidence.CLAIM!=0||n>evidence.MOST||m>evidence.MOST {a.ok=false
+		return next}
+	let cases:[long]=[]
+	var last:[long]=[]
+	for i in 0..n {
+		let row:[long]=[]
+		for width in [8,4,8,8,8,8,1,8,8,8] {
+			let v=ar.wide(a,a.writing ? x.transfers[len(next.transfers)] : 0,width)
+			push(row,v)
+			push(next.transfers,v)
+		}
+		if !evidence.sound_transfer(row,i,last) {a.ok=false}
+		push(cases,row[0])
+		last=row
+	}
+	for i in 0..m {
+		let row:[long]=[]
+		for width in [8,8,8,8,1,4,4] {
+			push(row,ar.wide(a,a.writing ? x.claims[i*evidence.CLAIM+len(row)] : 0,width))
+		}
+		if !evidence.sound_claim(cases,next.claims,row) {a.ok=false}
+		for v in row {push(next.claims,v)}
+	}
+	return next
+}
+
+fn _words() -> [int] {
+	let w=array(signs.SIGNS,0)
+	w[0]=1
+	w[1]=2
+	return w
+}
+
+fn _book(a:ar.Archive,x:Book) -> Book {
+	_schema(a)
+	let revision=ar.wide(a,x.revision,4)
+	let player=int(ar.wide(a,x.player,1))
+	let last=ar.unsigned(a,x.last)
+	let pages:[int]=[]
+	for v in x.pages {push(pages,ar.signed(a,v,4))}
+	if revision==0||player==0||!signs.sound_saved(pages,last!=0)||!signs.sound(pages,_words(),last!=0) {a.ok=false}
+	return Book {revision,player,last,pages}
+}
+
+fn _check(r:Runtime) -> str {
+	for b in r.books.data {if !signs.sound(b.pages,_words(),b.last!=0) {return "inconsistent gate vocabulary"}}
+	return ""
+}
+
+fn _registered(r:Runtime,name:str) -> bool = registry._find(r.parts,name)>=0
+fn _register[T](r:Runtime,p:world.Pool[T],id:str,blank:T,io:fn(ar.Archive,T)->T) {
+	knowledge._register(r.parts,r.g.world,p,id,blank,io)
+}
+
+fn _rows(g:game.Game,bindings:[fields.Binding],id:str)->[fields.Binding] {
+	let rows:[fields.Binding]=[]
+	let seen:{u64:bool}={}
+	for b in bindings {
+		let k=pools.packed(b.e)
+		if b.id==id&&pools.alive(g.living,b.e)&&!has(seen,k) {
+			seen[k]=true
+			push(rows,b)
+		}
+	}
+	sort_by(rows,b=>pools.packed(b.e))
+	return rows
+}
+
+fn _nexus(r:Runtime,rows:[fields.Binding]) {
+	if len(rows)==0 {return}
+	_register(r,r.links,"nexus.damage.link",Link {peer:ecs.nobody(),share:0},_link)
+	r.present=true
+	registry.part(r.parts,saves.Part {name:"nexus.damage.cursor",version:1,go:a=>_cursor(a,r)},registry.RESOURCE)
+	let groups:{long:[fields.Binding]}={}
+	for b in rows {
+		let channel=b.values[0]
+		if !has(groups,channel) {groups[channel]=[]}
+		push(groups[channel],b)
+	}
+	let order=keys(groups)
+	sort(order)
+	for channel in order {
+		let pair=groups[channel]
+		if len(pair)!=2 {continue}
+		for i in 0..2 {
+			world.put(r.links,pools.in_world(pair[i].e),Link {peer:pools.in_world(pair[1-i].e),share:int(pair[i].values[1])})
+		}
+	}
+}
+
+fn _settle(r:Runtime,i:int,events:[u32]) -> int {
+	let p=r.promises.data[i]
+	let next=copy(p.active)
+	let ended:[u32]=array(oaths.ENDED*oaths.MOST,u32(0))
+	if oaths.settle(next,p.count,p.last,r.g.tick,events,0,ended)!=1||ended[1]!=(len(events)==0 ? 0 : 1) {return -1}
+	world.changes(r.promises,i)
+	r.promises.data[i]=Promise {active:next,count:0,last:r.g.tick}
+	return int(ended[2])
+}
+fn _expiry(r:Runtime) {
+	for i in 0..len(r.promises.data) {
+		let p=r.promises.data[i]
+		if p.count==1&&p.active[0]==OATH&&r.g.tick>=p.active[3] {_settle(r,i,[])}
+	}
+}
+
+fn _oaths(m:run.Run,r:Runtime,rows:[fields.Binding]) {
+	if len(rows)==0 {return}
+	_register(r,r.promises,"oath.state",_blank(),_promise)
+	run.add(m,"project.oath.expiry",false,g=>_expiry(r))
+	for b in rows {
+		let p=_blank()
+		let rule:[u32]=array(oaths.RULE,u32(0))
+		rule[0]=OATH
+		rule[2]=b.values[0]
+		for i in 0..2 {
+			let bit=int(b.values[i+1])
+			rule[10+4*i+bit/32]=long(1)<<(bit%32)
+		}
+		rule[16]=b.values[3]
+		if oaths.accept(p.active,0,-1,rule,r.g.tick,[0,0],[0,0]) {
+			p.count=1
+			world.put(r.promises,pools.in_world(b.e),p)
+		}
+	}
+}
+
+fn _advance(r:Runtime) {knowledge.advance(r.social,r.g.tick)}
+fn _empty_contact()->society.SocietyContact = society.SocietyContact {source:ecs.nobody(),target:ecs.nobody(),trust:0,on:false}
+fn _forensics(m:run.Run,r:Runtime,rows:[fields.Binding]) {
+	if len(rows)==0 {return}
+	let s=r.social
+	_register(r,s.people,"society.person",knowledge._person(),knowledge._read_person)
+	_register(r,s.contacts,"society.contact",_empty_contact(),knowledge._contact)
+	_register(r,s.messages,"society.message",society.SocietyMessage {source:ecs.nobody(),topics:0,on:true},knowledge._message)
+	run.add(m,"project.forensics.knowledge",false,g=>_advance(r))
+	_register(r,s.scopes,"society.disclosure.scope",society.SocietyScope {shares:0,takes:society.ALL},knowledge._scope)
+	_register(r,r.files,"society.forensics.file",File {transfers:[],claims:[]},_file)
+	for b in rows {
+		let e=pools.in_world(b.e)
+		let topic=u64(1)<<int(b.values[2])
+		world.put(s.people,e,society.SocietyPerson {knowledge:topic,credibility:b.values[0],acceptance:b.values[1],on:true,tick:4294967295})
+		world.put(s.scopes,e,society.SocietyScope {shares:b.values[3]!=0 ? topic : 0,takes:society.ALL})
+		world.put(r.files,e,File {transfers:[],claims:[]})
+	}
+}
+
+fn _glyph(r:Runtime,rows:[fields.Binding]) {
+	if len(rows)==0 {return}
+	_register(r,r.books,"glyph.book",Book {revision:0,player:0,last:0,pages:array(signs.SIGNS*2,0)},_book)
+	registry.validator(r.parts,"project.glyph.words",()=>_check(r))
+	for b in rows {
+		let pages=array(signs.SIGNS*2,0)
+		for j in 0..int(b.values[2]) {signs.observe(pages,_words(),j+1,j+1)}
+		world.put(r.books,pools.in_world(b.e),Book {revision:b.values[1],player:int(b.values[0]),last:u64(b.values[2]),pages})
+	}
+}
+
+fn install(m:run.Run,bindings:[fields.Binding],s:rule_scripts.Scripts) -> Runtime! {
+	let g=m.g
+	for b in bindings {
+		if (b.id=="Nexus"||b.id=="Oath"||b.id=="Forensics"||b.id=="Glyph")&&pools.alive(g.living,b.e)&&!fields.valid(b) {
+			fail("project_mechanics: invalid "+b.id+" fields")
+		}
+	}
+	let w=g.world
+	let social=knowledge.Runtime {people:world.member(w),contacts:world.member(w),messages:world.member(w),scopes:world.member(w)}
+	let r=Runtime {g,m,parts:m.parts,s,social,links:world.member(w),present:false,cursor:0,promises:world.member(w),gear:world.member(w),files:world.member(w),slots:world.member(w),books:world.member(w),gates:world.member(w)}
+	let links=_rows(g,bindings,"Nexus")
+	let promises=_rows(g,bindings,"Oath")
+	let files=_rows(g,bindings,"Forensics")
+	let books=_rows(g,bindings,"Glyph")
+	// The registry holds opaque archive closures, not typed component handles.
+	// Refuse a conflicting owner before inserting a second schema.
+	for id in ["nexus.damage.link","nexus.damage.cursor","oath.state","society.person","society.contact","society.message","society.disclosure.scope","society.forensics.file","glyph.book"] {
+		if !_registered(r,id) {continue}
+		if (starts_with(id,"nexus.")&&len(links)>0)||(id=="oath.state"&&len(promises)>0)||(starts_with(id,"society.")&&len(files)>0)||(id=="glyph.book"&&len(books)>0) {fail("project_mechanics: existing owner for "+id)}
+	}
+	_nexus(r,links)
+	_oaths(m,r,promises)
+	_forensics(m,r,files)
+	_glyph(r,books)
+	return r
+}
+
+fn _enabled(r:Runtime,id:str) -> bool {
+	for c in r.s.commands {if c.id==id&&c.native=="project_mechanics" {return true}}
+	return false
+}
+
+fn _bare(g:game.Game,e:pools.Entity) -> bool = !pools.has(g.inventory,e)&&!pools.has(g.item_bag,e)
+
+fn _close(r:Runtime) {
+	let c=r.social.contacts
+	for e in r.slots.owner {
+		let i=world.row(c,e)
+		if i>=0&&c.data[i].on {world.put(c,e,_empty_contact())}
+	}
+}
+
+fn actions(r:Runtime,bindings:[fields.Binding]) -> ! {
+	let equip=_enabled(r,"oath_equip")&&!_registered(r,"project.oath.equipment")
+	let interview=_enabled(r,"forensics_interview")
+	let gate=_enabled(r,"glyph_toggle")
+	for b in bindings {
+		if !pools.alive(r.g.living,b.e) {continue}
+		let e=pools.in_world(b.e)
+		if equip&&b.id=="Oath"&&world.row(r.promises,e)>=0&&world.row(r.gear,e)<0&&_bare(r.g,b.e) {
+			if len(r.gear.owner)==0 {_register(r,r.gear,"project.oath.equipment",Gear {slots:[],items:[]},_gear)}
+			world.put(r.gear,e,Gear {slots:[],items:[]})
+		}
+		if gate&&b.id=="Glyph"&&world.row(r.books,e)>=0&&world.row(r.gates,e)<0 {
+			if len(r.gates.owner)==0 {
+				if _registered(r,"project.glyph.gate") {fail("project_mechanics: existing glyph gate owner")}
+				_register(r,r.gates,"project.glyph.gate",u64(0),ar.unsigned)
+			}
+			world.put(r.gates,e,u64(0))
+		}
+		if interview&&b.id=="Forensics"&&world.row(r.files,e)>=0&&world.row(r.social.contacts,e)<0 {
+			if len(r.slots.owner)==0 {
+				if _registered(r,"project.forensics.interview") {fail("project_mechanics: existing interview owner")}
+				_register(r,r.slots,"project.forensics.interview",true,(a,x)=>true)
+				run.add(r.m,"project.forensics.close",false,g=>_close(r))
+			}
+			world.put(r.slots,e,true)
+			world.put(r.social.contacts,e,_empty_contact())
+		}
+	}
+}
+
+fn _mine(g:game.Game,e:pools.Entity,seat:int) -> bool {
+	if seat==0||!pools.alive(g.living,e)||!pools.has(g.owner,e)||pools.get(g.owner,e).player!=seat||!pools.has(g.unit,e)||!pools.has(g.transform,e) {return false}
+	let u=pools.get(g.unit,e)
+	return u.hp>num.zero()&&(u.flags&(unit.UNIT_OFF_MAP|unit.UNIT_HIDDEN|unit.UNIT_UNDER_CONSTRUCTION))==0
+}
+
+fn _near(g:game.Game,actor,target:pools.Entity,seat:int) -> bool {
+	if actor==target||!_mine(g,target,seat) {return false}
+	let a=pools.get(g.transform,actor).pos
+	let b=pools.get(g.transform,target).pos
+	let dx=b.x-a.x
+	let dz=b.z-a.z
+	let limit=num.of(6)
+	return dx>=-limit&&dx<=limit&&dz>=-limit&&dz<=limit&&dx*dx+dz*dz<=num.of(36)
+}
+
+fn deliver(r:Runtime,target:pools.Entity,incoming:num.Num,event:u64,terminal:fn(pools.Entity,num.Num)) -> bool {
+	let g=r.g
+	let i=world.row(r.links,pools.in_world(target))
+	if !r.present||event<=r.cursor||i<0||!pools.has(g.unit,target)||pools.get(g.unit,target).hp<=num.zero()||incoming<=num.zero()||num.FLOAT&&(num.bits(incoming)&0x7ff0000000000000)==0x7ff0000000000000 {return false}
+	let link=r.links.data[i]
+	if link.share<0||link.share>10000||link.share>0&&link.peer.index<0 {return false}
+	let partner=pools.of_world(link.peer)
+	let share=partner!=target&&pools.has(g.unit,partner)&&pools.get(g.unit,partner).hp>num.zero() ? incoming*num.ratio(link.share,10000) : num.zero()
+	r.cursor=event
+	if incoming>share {terminal(target,incoming-share)}
+	if share>num.zero() {terminal(partner,share)}
+	return true
+}
+fn _pulse(r:Runtime,actor:pools.Entity,seat:int) -> bool {
+	let e=pools.in_world(actor)
+	let i=world.row(r.links,e)
+	if i<0||!r.present||r.cursor==MAX_EVENT {return false}
+	let partner=r.links.data[i].peer
+	let j=world.row(r.links,partner)
+	if j<0||!ecs.same(r.links.data[j].peer,e)||!_near(r.g,actor,pools.of_world(partner),seat) {return false}
+	return deliver(r,actor,num.of(20),r.cursor+1,(who,amount)=>combat.environment_damage(r.g,who,amount,pools.nobody()))
+}
+
+fn _equip(r:Runtime,actor:pools.Entity) -> bool {
+	let e=pools.in_world(actor)
+	let i=world.row(r.promises,e)
+	let k=world.row(r.gear,e)
+	if i<0||k<0||len(r.gear.data[k].slots)!=0||!_bare(r.g,actor)||!_registered(r,"project.oath.equipment") {return false}
+	let p=r.promises.data[i]
+	let a=p.active
+	if p.count!=1||a[0]!=OATH||r.g.tick>=a[3]||a[10]>1 {return false}
+	let tags=u64(a[4])|(u64(a[5])<<32)
+	if tags==0||(tags&(tags-1))!=0 {return false}
+	var bit=0
+	while (tags>>bit)!=1 {bit++}
+	let id=long(0x4f410000)+bit
+	let kind=bags.BagKind {id,most:1,weight:0,places:1}
+	if bags.wear([bags.BagStack {kind:id,count:1}],[],[kind],id,0).reason!=bags.OK {return false}
+	let effect=_settle(r,i,[256,0,a[4],a[5]])
+	if effect<0 {return false}
+	world.put(r.gear,e,Gear {slots:[0],items:[id]})
+	if effect==1 {combat.environment_damage(r.g,actor,num.of(10),pools.nobody())}
+	return true
+}
+
+fn _interview(r:Runtime,actor,witness:ecs.Entity) -> bool {
+	let s=r.social
+	let i=world.row(s.contacts,actor)
+	let a=world.row(s.people,actor)
+	let b=world.row(s.people,witness)
+	let offer=world.row(s.scopes,witness)
+	let scope=world.row(s.scopes,actor)
+	if i<0||s.contacts.data[i].on||world.row(r.slots,actor)<0||world.row(r.files,witness)<0||world.row(r.files,actor)<0||a<0||b<0||offer<0||scope<0 {return false}
+	let source=s.people.data[b]
+	let listener=s.people.data[a]
+	if !source.on||!listener.on||source.credibility>1000||listener.credibility>1000||source.acceptance>1000000||listener.acceptance>1000000||1000*source.credibility<listener.acceptance {return false}
+	if (source.knowledge&s.scopes.data[offer].shares&s.scopes.data[scope].takes&~listener.knowledge)==0 {return false}
+	world.put(s.contacts,actor,society.SocietyContact {source:witness,target:actor,trust:1000,on:true})
+	return true
+}
+
+fn _gate(r:Runtime,actor,target:pools.Entity,player:int,learn:bool) -> bool {
+	let g=r.g
+	let e=pools.in_world(actor)
+	let i=world.row(r.books,e)
+	if i<0||!pools.has(g.bridge_laid,target)||!pools.has(g.footprint,target) {return false}
+	let types=pairs.the(g.core.rules).types
+	let kind=pools.get(g.unit,target).type_
+	if kind>=len(types)||types[kind].mech.gate==0 {return false}
+	let b=r.books.data[i]
+	if player!=b.player||b.revision==0||!signs.sound(b.pages,_words(),b.last!=0) {return false}
+	if learn {
+		if b.last==MAX_EVENT {return false}
+		for j in 0..2 {
+			if b.pages[2*j]==j+1 {continue}
+			let pages=copy(b.pages)
+			if !signs.observe(pages,_words(),j+1,j+1) {return false}
+			world.put(r.books,e,Book {player,revision:b.revision,last:b.last+1,pages})
+			return true
+		}
+		return false
+	}
+	let k=world.row(r.gates,e)
+	if k<0||r.gates.data[k]==MAX_EVENT||!signs.reads(b.pages,1,2,1,2)||!pools.alive(g.living,target) {return false}
+	let cmd=command.new_command()
+	cmd.player=player
+	cmd.type_=unit.CMD_LOCK
+	cmd.units=[target]
+	let before=pools.get(g.bridge_laid,target).laid
+	cmd.param=before ? 1 : 2
+	gate_lock.apply_gate_lock_command(g,core.state(g).grid,types,cmd)
+	if pools.get(g.bridge_laid,target).laid==before {return false}
+	world.put(r.gates,e,r.gates.data[k]+1)
+	return true
+}
+
+fn action(r:Runtime,id:str,c:command.Command) -> bool {
+	if len(c.units)!=1||c.tick!=r.g.tick||len(c.args_)!=0||!_enabled(r,id) {return false}
+	let actor=c.units[0]
+	if !_mine(r.g,actor,c.player) {return false}
+	if id=="nexus_pulse" {return c.target_==pools.nobody()&&_pulse(r,actor,c.player)}
+	if id=="oath_equip" {return c.target_==pools.nobody()&&_equip(r,actor)}
+	if !_near(r.g,actor,c.target_,c.player) {return false}
+	if id=="forensics_interview" {return _interview(r,pools.in_world(actor),pools.in_world(c.target_))}
+	if id=="glyph_learn"||id=="glyph_toggle" {return _gate(r,actor,c.target_,c.player,id=="glyph_learn")}
+	return false
+}

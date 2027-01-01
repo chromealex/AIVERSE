@@ -1,0 +1,867 @@
+use game/clones
+use game/command
+use game/components
+use game/digest
+use game/events
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/helpers
+use game/map_grid
+use game/num
+use game/pairs
+use game/pools
+use game/sides
+use game/simulation
+use game/units
+use game/vec
+
+fn dx4__settlers() -> [int] = [1, -1, 0, 0]
+fn dy4__settlers() -> [int] = [0, 0, 1, -1]
+
+struct Deplete {
+	node: pools.Entity
+	amount: num.Num
+	cell: int
+}
+
+struct Bld {
+	e: pools.Entity
+	pos: vec.V3
+	store: bool
+	work: bool
+	site: bool
+	cap: num.Num
+}
+
+fn _step(g: game.Game, g_: map_grid.MapGrid, out: [int], x: int, y: int) {
+	if !map_grid.inside(g_, x, y) {
+		return
+	}
+	let c = game_state.settler_roads(g).road_comp[map_grid.index(g_, x, y)]
+	if c>=0&&pairs.place(out, c)==len(out) {
+		push(out, c)
+	}
+}
+
+fn road_comps_of(g: game.Game, gs: game_state.GameState, e: pools.Entity) -> [int] {
+	let out: [int] = []
+	let g_ = gs.grid
+	let f = pools.row(g.footprint, e)
+	if f<0||len(game_state.settler_roads(g).road_comp)==0 {
+		return out
+	}
+	for_ring(g, f, (p1, p2) => _step(g, g_, out, p1, p2))
+	return out
+}
+
+// Cells around (and under) a structure footprint.
+fn for_ring(g: game.Game, f: int, fn_: fn(int, int)) {
+	for y in g.footprint.data[f].y-1..g.footprint.data[f].y+g.footprint.data[f].h+1 {
+		for x in g.footprint.data[f].x-1..g.footprint.data[f].x+g.footprint.data[f].w+1 {
+			fn_(x, y)
+		}
+	}
+}
+
+fn sum_(v: [num.Num]) -> num.Num {
+	var s = num.zero()
+	for x in v {
+		s += x
+	}
+	return s
+}
+
+fn sync_storehouses(g: game.Game) {
+	let dt = g.dt
+	for p in 1..sides.slots(g) {
+		for r in 0..len(pairs.the(g.core.rules).resources) {
+			if !is_good(g, r) {
+				continue
+			}
+			let inc = sides.of(g, g.player_economy, p).income[r]*dt
+			if inc>num.zero() {
+				deposit_goods(g, p, r, inc)
+			} else if inc<num.zero() {
+				withdraw_goods(g, p, r, -inc)
+			}
+		}
+	}
+	for at_p in sides.all(g, g.player_economy) {
+		let p = sides.of(g, g.player_economy, at_p)
+		for r in 0..len(pairs.the(g.core.rules).resources) {
+			if is_good(g, r) {
+				p.stock[r] = num.zero()
+			}
+		}
+	}
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let e = g.inventory.owner[i]
+		let inv = pools.at(g.inventory, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g)||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||pairs.the(g.core.rules).types[g.unit.data[u].type_].store_capacity<=num.zero() {
+			continue
+		}
+		for r in 0..len(pairs.the(g.core.rules).resources) {
+			if is_good(g, r) {
+				let it = sides.of(g, g.player_economy, g.owner.data[o].player)
+				let at = r
+				it.stock[at] += inv.have[r]
+			}
+		}
+	}
+}
+
+fn withdraw_goods(g: game.Game, player: int, res: int, from_amount: num.Num) {
+	let amount = [from_amount]
+	if amount[0]<=num.zero() {
+		return
+	}
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let e = g.inventory.owner[i]
+		let inv = pools.at(g.inventory, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if amount[0]<=num.zero()||g.owner.data[o].player!=player||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0||pairs.the(g.core.rules).types[g.unit.data[u].type_].store_capacity<=num.zero() {
+			continue
+		}
+		let take = num.least(amount[0], inv.have[res])
+		inv.have[res] -= take
+		amount[0] -= take
+	}
+}
+
+fn deposit_goods(g: game.Game, player: int, res: int, from_amount: num.Num) {
+	let amount = [from_amount]
+	if amount[0]<=num.zero() {
+		return
+	}
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let e = g.inventory.owner[i]
+		let inv = pools.at(g.inventory, i)
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		if amount[0]<=num.zero()||g.owner.data[o].player!=player||(g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0 {
+			continue
+		}
+		let t = pairs.the(g.core.rules).types[g.unit.data[u].type_]
+		if t.store_capacity<=num.zero() {
+			continue
+		}
+		let put = num.least(amount[0], num.most(num.zero(), t.store_capacity-sum_(inv.have)))
+		inv.have[res] += put
+		amount[0] -= put
+	}
+}
+
+fn recompute_roads(g: game.Game) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	game_state.settler_roads(g).roads_dirty = false
+	pairs.assign(game_state.settler_roads(g).road_comp, len(g_.flags), -1)
+	var comp = 0
+	for i in 0..len(g_.flags) {
+		if (g_.flags[i]&map_grid.CELL_ROAD)==0||game_state.settler_roads(g).road_comp[i]>=0 {
+			continue
+		}
+		let q = [i][..]
+		game_state.settler_roads(g).road_comp[i] = comp
+		var qi = 0
+		while qi<len(q) {
+			let x = q[qi]%g_.w
+			let y = q[qi]/g_.w
+			for k in 0..4 {
+				let nx = x+dx4__settlers()[k]
+				let ny = y+dy4__settlers()[k]
+				if !map_grid.inside(g_, nx, ny) {
+					continue
+				}
+				let n = map_grid.index(g_, nx, ny)
+				if (g_.flags[n]&map_grid.CELL_ROAD)==0||game_state.settler_roads(g).road_comp[n]>=0 {
+					continue
+				}
+				game_state.settler_roads(g).road_comp[n] = comp
+				push(q, n)
+			}
+			qi += 1
+		}
+		comp += 1
+	}
+}
+
+fn _approach(g: game.Game, e: pools.Entity, t: pools.Entity) {
+	units.move_to(g, e, g.transform.data[pools.row(g.transform, t)].pos, pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, t)].type_].radius+pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, e)].type_].radius+num.ratio(4, 10))
+}
+
+fn run_haul(g: game.Game, e: pools.Entity, o: components.Order) -> bool {
+	let c = pools.row(g.carrier, e)
+	let m = pools.find(g.mobile, e)
+	if c<0||g.carrier.data[c].res<0 {
+		return true
+	}
+	o.timer += g.dt
+	if o.timer>num.of(90) {
+		return true
+	}
+	// stuck: give the job up
+	if o.state==0 {
+		if !pools.alive(g.living, g.carrier.data[c].from)||!pools.has(g.inventory, g.carrier.data[c].from) {
+			return true
+		}
+		_approach(g, e, g.carrier.data[c].from)
+		o.state = 1
+		return false
+	}
+	if o.state==1 {
+		if !pools.alive(g.living, g.carrier.data[c].from)||!pools.has(g.inventory, g.carrier.data[c].from) {
+			return true
+		}
+		if game_core.contact_distance(g, e, g.carrier.data[c].from)>num.ratio(8, 10) {
+			if m!=none&&!pairs.the(m).moving {
+				o.state = 0
+			}
+			return false
+		}
+		units.stop_moving(g, e)
+		let inv = pools.get(g.inventory, g.carrier.data[c].from)
+		let take = num.least(g.carrier.data[c].amount, inv.have[g.carrier.data[c].res])
+		inv.have[g.carrier.data[c].res] -= take
+		g.carrier.data[c].loaded = take
+		if take<=num.zero() {
+			return true
+		}
+		o.state = 2
+		if !pools.alive(g.living, g.carrier.data[c].to) {
+			return true
+		}
+		_approach(g, e, g.carrier.data[c].to)
+		return false
+	}
+	if !pools.alive(g.living, g.carrier.data[c].to)||!pools.has(g.inventory, g.carrier.data[c].to) {
+		// destination gone: put the load back into a storehouse
+		deposit_goods(g, g.owner.data[pools.row(g.owner, e)].player, g.carrier.data[c].res, g.carrier.data[c].loaded)
+		g.carrier.data[c].loaded = num.zero()
+		return true
+	}
+	if game_core.contact_distance(g, e, g.carrier.data[c].to)>num.ratio(8, 10) {
+		if m!=none&&!pairs.the(m).moving {
+			_approach(g, e, g.carrier.data[c].to)
+		}
+		return false
+	}
+	units.stop_moving(g, e)
+	let it = pools.get(g.inventory, g.carrier.data[c].to)
+	let at = g.carrier.data[c].res
+	it.have[at] += g.carrier.data[c].loaded
+	events.emit(g, simulation.sim_event_with(components.EV_DELIVERED, g.owner.data[pools.row(g.owner, e)].player, e, g.carrier.data[c].to, g.carrier.data[c].res, g.transform.data[pools.row(g.transform, e)].pos))
+	g.carrier.data[c].loaded = num.zero()
+	g.carrier.data[c].res = -1
+	return true
+}
+
+fn _pave(g: game.Game, pl: int, g_: map_grid.MapGrid, gs: game_state.GameState, cells: [int]) {
+	let cost = clones.clone_list_amount(pairs.the(g.core.rules).road_network.cost)
+	for c in cost {
+		c.value_ = num.times(c.value_, len(cells))
+	}
+	if len(cells)==0||!game_core.pay(g, pl, cost, num.zero(), true) {
+		return
+	}
+	for i in cells {
+		g_.flags[i] = g_.flags[i]|map_grid.CELL_ROAD
+		events.emit(g, simulation.sim_event_with(components.EV_ROAD_BUILT, pl, pools.nobody(), pools.nobody(), i, map_grid.cell_center(g_, i%g_.w, i/g_.w)))
+	}
+	game_state.settler_roads(g).roads_dirty = true
+	gs.territory_dirty = true
+}
+
+fn _pavable(g: game.Game, g_: map_grid.MapGrid, pl: int, i: int) -> bool {
+	return (g_.flags[i]&map_grid.CELL_GROUND)!=0&&(g_.flags[i]&map_grid.CELL_ROAD)==0&&g_.blocked[i]==0&&(!pairs.the(g.core.rules).territory.enabled||g_.territory[i]==pl)
+}
+
+fn _step_apply_settlers_command(g: game.Game, g_: map_grid.MapGrid, target_cell: [u8], x: int, y: int) {
+	if map_grid.inside(g_, x, y) {
+		target_cell[map_grid.index(g_, x, y)] = 1
+	}
+}
+
+fn _step_apply_settlers_command2(g: game.Game, g_: map_grid.MapGrid, parent: [int], q: [int], x: int, y: int) {
+	if !map_grid.inside(g_, x, y) {
+		return
+	}
+	let i = map_grid.index(g_, x, y)
+	if (g_.flags[i]&map_grid.CELL_GROUND)!=0&&g_.blocked[i]==0&&parent[i]==-2 {
+		parent[i] = -1
+		push(q, i)
+	}
+}
+
+fn apply_settlers_command(g: game.Game, cmd: command.Command) {
+	let gs = game_core.state(g)
+	let g_ = gs.grid
+	let pl = cmd.player
+	if !pairs.the(g.core.rules).road_network.enabled||pl==0||pl>=sides.slots(g) {
+		return
+	}
+	if cmd.type_==components.CMD_BUILD_ROAD {
+		let rw: [int] = [0]
+		let rh: [int] = [0]
+		let extra: [int] = [0]
+		components.unpack_rect(cmd.param, rw, rh, extra)
+		rw[0] = min(max(rw[0], 1), 64)
+		rh[0] = min(max(rh[0], 1), 64)
+		let x0 = map_grid.cell_x(g_, cmd.point.x)
+		let y0 = map_grid.cell_y(g_, cmd.point.z)
+		let cells: [int] = []
+		for y in y0..y0+rh[0] {
+			for x in x0..x0+rw[0] {
+				if !map_grid.inside(g_, x, y) {
+					continue
+				}
+				let i = map_grid.index(g_, x, y)
+				if extra[0]==1 {
+					if (g_.flags[i]&map_grid.CELL_ROAD)!=0&&(!pairs.the(g.core.rules).territory.enabled||g_.territory[i]==pl) {
+						g_.flags[i] = g_.flags[i]&~map_grid.CELL_ROAD
+						gs.territory_dirty = true
+						game_state.settler_roads(g).roads_dirty = gs.territory_dirty
+						events.emit(g, simulation.sim_event_with(components.EV_ROAD_BUILT, 0, pools.nobody(), pools.nobody(), i, map_grid.cell_center(g_, x, y)))
+					}
+				} else if _pavable(g, g_, pl, i) {
+					push(cells, i)
+				}
+			}
+		}
+		_pave(g, pl, g_, gs, cells)
+		return
+	}
+	if cmd.type_!=components.CMD_CONNECT_ROAD {
+		return
+	}
+	if game_state.settler_roads(g).roads_dirty {
+		recompute_roads(g)
+	}
+	// targets: road components touching an own storehouse, else the storehouse rings themselves
+	let stores: [pools.Entity] = []
+	for i in 0..len(g.unit.owner) {
+		if i>=len(g.unit.owner) { break }
+		let e = g.unit.owner[i]
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let c = pools.row_at(g.footprint, e.index)
+		if c<0 { continue }
+		if g.owner.data[o].player==pl&&pairs.the(g.core.rules).types[g.unit.data[i].type_].store_capacity>num.zero() {
+			push(stores, e)
+		}
+	}
+	let target_comps: [int] = []
+	let target_cell: [u8] = array(len(g_.flags), 0)
+	for s in stores {
+		for c in road_comps_of(g, gs, s) {
+			push(target_comps, c)
+		}
+		for_ring(g, pools.row(g.footprint, s), (p1, p2) => _step_apply_settlers_command(g, g_, target_cell, p1, p2))
+	}
+	for i in 0..len(g_.flags) {
+		if game_state.settler_roads(g).road_comp[i]>=0&&!(pairs.place(target_comps, game_state.settler_roads(g).road_comp[i])==len(target_comps)) {
+			target_cell[i] = 1
+		}
+	}
+	for e in cmd.units {
+		let o = pools.row(g.owner, e)
+		let f = pools.row(g.footprint, e)
+		if o<0||f<0||g.owner.data[o].player!=pl||!(pairs.place_where(stores, it => it==e)==len(stores)) {
+			continue
+		}
+		if len(stores)>0&&road_connected(g, e, stores[0]) {
+			continue
+		}
+		// multi-source BFS from the ring of the structure to the nearest target cell
+		let parent = array(len(g_.flags), -2)
+		let q: [int] = []
+		for_ring(g, f, (p1, p2) => _step_apply_settlers_command2(g, g_, parent, q, p1, p2))
+		var hit = -1
+		var qi = 0
+		while qi<len(q)&&hit<0 {
+			let c = q[qi]
+			if target_cell[c]!=0 {
+				hit = c
+				break
+			}
+			let x = c%g_.w
+			let y = c/g_.w
+			for k in 0..4 {
+				let nx = x+dx4__settlers()[k]
+				let ny = y+dy4__settlers()[k]
+				if !map_grid.inside(g_, nx, ny) {
+					continue
+				}
+				let n = map_grid.index(g_, nx, ny)
+				if parent[n]!=-2||(g_.flags[n]&map_grid.CELL_GROUND)==0||g_.blocked[n]!=0||!map_grid.can_step(g_, x, y, nx, ny, game_data.LAYER_GROUND) {
+					continue
+				}
+				if pairs.the(g.core.rules).territory.enabled&&g_.territory[n]!=pl {
+					continue
+				}
+				parent[n] = c
+				push(q, n)
+			}
+			qi += 1
+		}
+		if hit<0 {
+			continue
+		}
+		let cells: [int] = []
+		var c = hit
+		while c>=0 {
+			if _pavable(g, g_, pl, c) {
+				push(cells, c)
+			}
+			c = parent[c]
+		}
+		sort(cells)
+		_pave(g, pl, g_, gs, cells)
+		recompute_roads(g)
+		for i in 0..len(g_.flags) {
+			if game_state.settler_roads(g).road_comp[i]>=0 {
+				for s in stores {
+					for c2 in road_comps_of(g, gs, s) {
+						if game_state.settler_roads(g).road_comp[i]==c2 {
+							target_cell[i] = 1
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+fn _source(g: game.Game, rc: game_data.RecipeDef, o: int, tr: int, g_: map_grid.MapGrid, node: [pools.Entity], cell: [int]) -> bool {
+	node[0] = pools.nobody()
+	cell[0] = -1
+	if rc.from_res<0 {
+		return true
+	}
+	node[0] = units.find_nearest_resource(g, g.owner.data[o].player, g.transform.data[tr].pos, rc.from_res, rc.radius)
+	if node[0].index!=4294967295 {
+		return true
+	}
+	let c: [vec.V3] = [vec.new_v3()]
+	if game_core.find_nearest_field_cell(g, g.transform.data[tr].pos, rc.from_res, c, int(num.cut(rc.radius))).index!=4294967295&&helpers.dist2_d(c[0], g.transform.data[tr].pos)<=rc.radius {
+		cell[0] = map_grid.index(g_, map_grid.cell_x(g_, c[0].x), map_grid.cell_y(g_, c[0].z))
+		return true
+	}
+	return false
+}
+
+fn _each_workshop(g: game.Game, rules: game_data.Rules, g_: map_grid.MapGrid, dt: num.Num, depletes: [Deplete], e: pools.Entity, ws: int, inv: components.Inventory, u: int, o: int, tr: int) {
+	if (g.unit.data[u].flags&(components.UNIT_UNDER_CONSTRUCTION|components.UNIT_DISABLED))!=0||g.owner.data[o].player==0||g.owner.data[o].player>=sides.slots(g) {
+		return
+	}
+	let rc = rules.types[g.unit.data[u].type_].recipe
+	// goods live in the building; player-wide resources (buildings gather
+	// straight into the stock) are taken from and credited to the player
+	let eco = sides.of(g, g.player_economy, g.owner.data[o].player)
+	if !g.workshop.data[ws].running {
+		for a in rc.in_ {
+			if (is_good(g, a.res) ? inv.have[a.res] : eco.stock[a.res])<a.value_ {
+				return
+			}
+		}
+		for a in rc.out {
+			if is_good(g, a.res)&&inv.have[a.res]>=num.times(a.value_, rc.buffer) {
+				return
+			}
+		}
+		let node: [pools.Entity] = [pools.new_entity()]
+		let cell: [int] = [0]
+		if !_source(g, rc, o, tr, g_, node, cell) {
+			return
+		}
+		for a in rc.in_ {
+			if is_good(g, a.res) {
+				inv.have[a.res] -= a.value_
+			} else {
+				eco.stock[a.res] -= a.value_
+			}
+		}
+		g.workshop.data[ws].running = true
+		g.workshop.data[ws].progress = num.zero()
+	}
+	g.workshop.data[ws].progress += dt*sides.of(g, g.player_economy, g.owner.data[o].player).production_mult*game_core.stat(g, e, game_data.Stat.ProductionSpeed)/rc.time
+	if g.workshop.data[ws].progress<num.one() {
+		return
+	}
+	let node: [pools.Entity] = [pools.new_entity()]
+	let cell: [int] = [0]
+	if !_source(g, rc, o, tr, g_, node, cell) {
+		return
+	}
+	// resource ran out meanwhile: wait
+	g.workshop.data[ws].running = false
+	g.workshop.data[ws].progress = num.zero()
+	var taken = num.zero()
+	for a in rc.out {
+		if is_good(g, a.res) {
+			inv.have[a.res] += a.value_
+		} else {
+			game_core.add_resource(g, g.owner.data[o].player, a.res, a.value_)
+		}
+		if a.res==rc.from_res||taken==num.zero() {
+			taken = a.value_
+		}
+	}
+	if rc.from_res>=0 {
+		push(depletes, Deplete { node: node[0], amount: taken, cell: cell[0] })
+	}
+	events.emit(g, simulation.sim_event_with(components.EV_PRODUCED, g.owner.data[o].player, e, pools.nobody(), rc.out[0].res, g.transform.data[tr].pos))
+}
+
+fn _assign(g: game.Game, idle: [pools.Entity], rules: game_data.Rules, from: pools.Entity, to: pools.Entity, res: int, want: num.Num) -> num.Num {
+	let fp = g.transform.data[pools.row(g.transform, from)].pos
+	var bi = 0
+	var bd = num.zero()
+	for k in 0..len(idle) {
+		let d = helpers.dist2_d(g.transform.data[pools.row(g.transform, idle[k])].pos, fp)
+		if k==0||d<bd {
+			bd = d
+			bi = k
+		}
+	}
+	let cr = idle[bi]
+	let amount = num.least(want, rules.types[g.unit.data[pools.row(g.unit, cr)].type_].carrier_capacity)
+	remove(idle, bi)
+	g.carrier.data[pools.row(g.carrier, cr)] = components.Carrier { from: from, to: to, res: res, amount: amount, loaded: num.zero() }
+	let o = components.new_order()
+	o.type_ = components.OrderType.Haul
+	o.target_ = to
+	game_core.issue(g, cr, o, false)
+	let it = pools.get(g.inventory, from)
+	it.reserved[res] += amount
+	let it2 = pools.get(g.inventory, to)
+	it2.incoming[res] += amount
+	return amount
+}
+
+fn _best_source(g: game.Game, blds: [Bld], rules: game_data.Rules, dest: Bld, res: int) -> pools.Entity {
+	var best = pools.new_entity()
+	var best_d = num.zero()
+	var best_rank = 9
+	for s in blds {
+		if s.e==dest.e||!(s.store||s.work) {
+			continue
+		}
+		if s.work {
+			var outputs = false
+			for a in rules.types[g.unit.data[pools.row(g.unit, s.e)].type_].recipe.out {
+				if a.res==res {
+					outputs = true
+				}
+			}
+			if !outputs {
+				continue
+			}
+		}
+		let inv = pools.get(g.inventory, s.e)
+		if inv.have[res]-inv.reserved[res]<=num.zero() {
+			continue
+		}
+		if !road_connected(g, s.e, dest.e) {
+			continue
+		}
+		let rank = s.work ? 0 : 1
+		// fresh output before the storehouse buffer
+		let d = helpers.dist2_d(s.pos, dest.pos)
+		if !(best.index!=4294967295)||rank<best_rank||rank==best_rank&&d<best_d {
+			best = s.e
+			best_d = d
+			best_rank = rank
+		}
+	}
+	return best
+}
+
+fn _clear_outputs(g: game.Game, blds: [Bld], idle: [pools.Entity], rules: game_data.Rules, blocked_only: bool) {
+	for s in blds {
+		if len(idle)==0 {
+			break
+		}
+		if !s.work {
+			continue
+		}
+		let rc = rules.types[g.unit.data[pools.row(g.unit, s.e)].type_].recipe
+		for a in rc.out {
+			let inv = pools.get(g.inventory, s.e)
+			let avail = inv.have[a.res]-inv.reserved[a.res]
+			if avail<=num.zero()||len(idle)==0 {
+				continue
+			}
+			if blocked_only&&(!is_good(g, a.res)||inv.have[a.res]<num.times(a.value_, rc.buffer)) {
+				continue
+			}
+			var best = pools.new_entity()
+			var best_d = num.zero()
+			for st in blds {
+				if !st.store {
+					continue
+				}
+				let si = pools.get(g.inventory, st.e)
+				if sum_(si.have)+sum_(si.incoming)>=st.cap||!road_connected(g, s.e, st.e) {
+					continue
+				}
+				let d = helpers.dist2_d(st.pos, s.pos)
+				if !(best.index!=4294967295)||d<best_d {
+					best = st.e
+					best_d = d
+				}
+			}
+			if best.index!=4294967295 {
+				_assign(g, idle, rules, s.e, best, a.res, avail)
+			}
+		}
+	}
+}
+
+fn sys_settlers(g: game.Game) {
+	let rules = pairs.the(g.core.rules)
+	let gs = pairs.the(g.state)
+	let g_ = gs.grid
+	let dt = g.dt
+	let nr = len(rules.resources)
+	if game_state.settler_roads(g).roads_dirty&&rules.road_network.enabled {
+		recompute_roads(g)
+	}
+	// ---- workshops: consume inputs, produce outputs (raw producers deplete nearby nodes / fields)
+	let depletes: [Deplete] = []
+	for i in 0..len(g.workshop.owner) {
+		if i>=len(g.workshop.owner) { break }
+		let e = g.workshop.owner[i]
+		let r = pools.row_at(g.inventory, e.index)
+		if r<0 { continue }
+		let u = pools.row_at(g.unit, e.index)
+		if u<0 { continue }
+		let o = pools.row_at(g.owner, e.index)
+		if o<0 { continue }
+		let tr = pools.row_at(g.transform, e.index)
+		if tr<0 { continue }
+		let inv = pools.of_index(g.inventory, e.index)
+		_each_workshop(g, rules, g_, dt, depletes, e, i, inv, u, o, tr)
+	}
+	// goods live in the building; player-wide resources (buildings gather
+	// straight into the stock) are taken from and credited to the player
+	// resource ran out meanwhile: wait
+	for d in depletes {
+		if d.node.index!=4294967295&&pools.alive(g.living, d.node) {
+			let rs = pools.row(g.resource_stock, d.node)
+			if g.resource_stock.data[rs].infinite {
+				continue
+			}
+			g.resource_stock.data[rs].amount -= d.amount
+			if g.resource_stock.data[rs].amount<=num.zero() {
+				let nu = pools.row(g.unit, d.node)
+				g.unit.data[nu].hp = num.zero()
+				g.unit.data[nu].flags = g.unit.data[nu].flags|components.UNIT_SILENT
+			}
+		} else if d.cell>=0 {
+			g_.field_amt[d.cell] = num.most(num.zero(), g_.field_amt[d.cell]-d.amount)
+			gs.fields_dirty = true
+		}
+	}
+	// ---- carrier jobs (every 10 ticks): construction sites and workshop inputs first, then clear outputs
+	if g.tick%10!=0 {
+		return
+	}
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let inv = pools.at(g.inventory, i)
+		pairs.fill(inv.incoming, num.zero())
+		pairs.fill(inv.reserved, num.zero())
+	}
+	for i in 0..len(g.carrier.owner) {
+		if i>=len(g.carrier.owner) { break }
+		let e = g.carrier.owner[i]
+		let r = pools.row_at(g.orders, e.index)
+		if r<0 { continue }
+		let ord = pools.of_index(g.orders, e.index)
+		if len(ord.queue)==0||ord.queue[0].type_!=components.OrderType.Haul||g.carrier.data[i].res<0 {
+			continue
+		}
+		let loaded = ord.queue[0].state>=2
+		if !loaded {
+			let fi = pools.find(g.inventory, g.carrier.data[i].from)
+			if fi!=none {
+				let it = pairs.the(fi)
+				let at = g.carrier.data[i].res
+				it.reserved[at] += g.carrier.data[i].amount
+			}
+		}
+		let ti = pools.find(g.inventory, g.carrier.data[i].to)
+		if ti!=none {
+			let it = pairs.the(ti)
+			let at = g.carrier.data[i].res
+			it.incoming[at] += loaded ? g.carrier.data[i].loaded : g.carrier.data[i].amount
+		}
+	}
+	for p in 1..sides.slots(g) {
+		let blds: [Bld] = []
+		let idle: [pools.Entity] = []
+		for i in 0..len(g.inventory.owner) {
+			if i>=len(g.inventory.owner) { break }
+			let e = g.inventory.owner[i]
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let tr = pools.row_at(g.transform, e.index)
+			if tr<0 { continue }
+			if g.owner.data[o].player!=p {
+				continue
+			}
+			let t = rules.types[g.unit.data[u].type_]
+			let site = (g.unit.data[u].flags&components.UNIT_UNDER_CONSTRUCTION)!=0&&pools.has(g.construction, e)
+			push(blds, Bld { e: e, pos: g.transform.data[tr].pos, store: t.store_capacity>num.zero()&&!site, work: t.recipe.enabled&&!site, site: site, cap: t.store_capacity })
+		}
+		for i in 0..len(g.carrier.owner) {
+			if i>=len(g.carrier.owner) { break }
+			let e = g.carrier.owner[i]
+			let r = pools.row_at(g.orders, e.index)
+			if r<0 { continue }
+			let u = pools.row_at(g.unit, e.index)
+			if u<0 { continue }
+			let o = pools.row_at(g.owner, e.index)
+			if o<0 { continue }
+			let ord = pools.of_index(g.orders, e.index)
+			if g.owner.data[o].player==p&&len(ord.queue)==0&&g.unit.data[u].hp>num.zero()&&(g.unit.data[u].flags&(components.UNIT_IN_HAND|components.UNIT_POSSESSED))==0 {
+				push(idle, e)
+			}
+		}
+		if len(idle)==0||len(blds)==0 {
+			continue
+		}
+		// fresh output before the storehouse buffer
+		// clear workshop outputs into the nearest storehouse with room; workshops whose output buffer is full (they
+		// stand still) go before the input deliveries, else a busy network never empties them (coins at the mint)
+		_clear_outputs(g, blds, idle, rules, true)
+		for d in blds {
+			if len(idle)==0 {
+				break
+			}
+			if !d.site&&!d.work {
+				continue
+			}
+			let t = rules.types[g.unit.data[pools.row(g.unit, d.e)].type_]
+			let wants: [game_data.Amount] = []
+			if d.site {
+				for c in t.cost {
+					if is_good(g, c.res) {
+						push(wants, game_data.clone_amount(c))
+					}
+				}
+			} else {
+				for a in t.recipe.in_ {
+					push(wants, game_data.Amount { res: a.res, value_: num.times(a.value_, t.recipe.buffer) })
+				}
+			}
+			for a in wants {
+				var guard = 0
+				while guard<8&&len(idle)>0 {
+					let inv = pools.get(g.inventory, d.e)
+					let need = a.value_-inv.have[a.res]-inv.incoming[a.res]
+					if need<=num.zero() {
+						break
+					}
+					let src = _best_source(g, blds, rules, d, a.res)
+					if !(src.index!=4294967295) {
+						break
+					}
+					let si = pools.get(g.inventory, src)
+					_assign(g, idle, rules, src, d.e, a.res, num.least(need, si.have[a.res]-si.reserved[a.res]))
+					guard += 1
+				}
+			}
+		}
+		_clear_outputs(g, blds, idle, rules, false)
+	}
+}
+
+fn upfront_cost(g: game.Game, cost: [game_data.Amount]) -> [game_data.Amount] {
+	if !pairs.the(g.core.rules).building_storage {
+		return clones.clone_list_amount(cost)
+	}
+	let out: [game_data.Amount] = []
+	for c in cost {
+		if !is_good(g, c.res) {
+			push(out, game_data.clone_amount(c))
+		}
+	}
+	return out
+}
+
+fn road_connected(g: game.Game, a: pools.Entity, b: pools.Entity) -> bool {
+	if !pairs.the(g.core.rules).road_network.enabled||!pairs.the(g.core.rules).road_network.required {
+		return true
+	}
+	let gs = game_core.state(g)
+	if game_state.settler_roads(g).roads_dirty {
+		recompute_roads(g)
+	}
+	if !pools.has(g.footprint, a)||!pools.has(g.footprint, b) {
+		return true
+	}
+	// units deliver anywhere
+	let ca = road_comps_of(g, gs, a)
+	let cb = road_comps_of(g, gs, b)
+	for c in ca {
+		if !(pairs.place(cb, c)==len(cb)) {
+			return true
+		}
+	}
+	return false
+}
+
+fn is_good(g: game.Game, res: int) -> bool {
+	return pairs.the(g.core.rules).building_storage&&res<len(pairs.the(g.core.rules).resources)&&pairs.the(g.core.rules).resources[res].kind==game_data.ResourceKind.Stock&&!pairs.the(g.core.rules).resources[res].global
+}
+
+fn hash_settlers(g: game.Game, h: digest.Hasher) {
+	let gs = game_core.state(g)
+	for i in 0..len(g.inventory.owner) {
+		if i>=len(g.inventory.owner) { break }
+		let e = g.inventory.owner[i]
+		let inv = pools.at(g.inventory, i)
+		digest.entity(h, e)
+		for x in inv.have {
+			digest.number(h, x)
+		}
+	}
+	for i in 0..len(g.workshop.owner) {
+		if i>=len(g.workshop.owner) { break }
+		let e = g.workshop.owner[i]
+		digest.entity(h, e)
+		digest.number(h, g.workshop.data[i].progress)
+		digest.narrow(h, g.workshop.data[i].running ? 1 : 0)
+	}
+	for i in 0..len(g.carrier.owner) {
+		if i>=len(g.carrier.owner) { break }
+		let e = g.carrier.owner[i]
+		digest.entity(h, e)
+		digest.entity(h, g.carrier.data[i].from)
+		digest.entity(h, g.carrier.data[i].to)
+		digest.signed_narrow(h, g.carrier.data[i].res)
+		digest.number(h, g.carrier.data[i].amount)
+		digest.number(h, g.carrier.data[i].loaded)
+	}
+	for f in gs.grid.flags {
+		digest.narrow(h, f)
+	}
+}

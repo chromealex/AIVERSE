@@ -1,11 +1,14 @@
-// REEL clip recording. See ClipRecorder.h.
+// REEL clip recording. See ClipRecorder.h. The rules are Fledge (engine/fledge/clip.fdg, clip_recorder.fdg): the size, which pictures are
+// taken, the times in the file, what happens when an encoder refuses, what an instant replay keeps and how it becomes a file. Here are the
+// encoders, the file, the bytes of the samples and the threads.
 // No GPU twin here: queueing, timing, encoder calls and muxing, under the exemption video.clip_recorder
 // (ClipRecorder.h); the per-pixel steps are rgbaHalve / rgbaToNv12 (VideoColor.h, twins in GpuVideoColor.h).
 #include "ClipRecorder.h"
 
+#include "engine/fledge/HeldObject.h"
+
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstring>
@@ -15,20 +18,18 @@
 #include <thread>
 
 namespace nemi::video {
+using namespace fledge::detail;
 
 void clipSize(int w, int h, int maxW, int maxH, int& outW, int& outH, int& halvings) {
-    halvings = 0;
-    maxW = std::max(2, maxW); maxH = std::max(2, maxH);
-    while ((w > maxW || h > maxH) && w > 1 && h > 1) { w = (w + 1) / 2; h = (h + 1) / 2; ++halvings; }
-    outW = w & ~1; outH = h & ~1;
-    if (outW < 2 || outH < 2) outW = outH = 0;
+    const ClipSize s = nemi_fdg_clip_size(w, h, maxW, maxH);
+    outW = s.width; outH = s.height; halvings = s.halvings;
 }
 
 namespace {
 
 constexpr uint32_t kVideoTimescale = 90000;
 
-int64_t to90k(int64_t us) { return (us * int64_t(kVideoTimescale) + 500000) / 1000000; }
+constexpr int64_t kNever = INT64_MIN;
 
 bool isMp4Codec(Codec c) { return c == Codec::H264 || c == Codec::Hevc || c == Codec::Aac; }
 
@@ -38,16 +39,29 @@ std::string withExtension(const std::string& path, const char* ext) {
     return p.string();
 }
 
-struct Job {
-    bool picture = false;
-    std::string savePath;   // instant replay: write the memory to this file
-    VideoFrame frame;
-    std::vector<float> sound;
-};
+void makeFolder(const std::string& path) {
+    std::error_code ec;
+    const auto parent = std::filesystem::path(path).parent_path();
+    if (!parent.empty()) std::filesystem::create_directories(parent, ec);
+}
+
+bool beginFile(FileSink& file, MovieWriter& writer, const std::string& path, bool mp4) {
+    writer = MovieWriter{};
+    return file.open(path) && writer.begin(file, mp4 ? MovieWriter::Brand::Mp4 : MovieWriter::Brand::QuickTime);
+}
+
+using Recorder = fledge::HeldObject<fl_fn_ClipOp_long_long_long_long__long>;
 
 } // namespace
 
 struct ClipRecorder::Impl {
+    struct Job {
+        bool picture = false;
+        std::string savePath;   // instant replay: write the memory to this file
+        VideoFrame frame;
+        std::vector<float> sound;
+    };
+
     ClipConfig cfg;
     // shared between the caller and the worker (mu)
     mutable std::mutex mu;
@@ -56,464 +70,292 @@ struct ClipRecorder::Impl {
     size_t queuedPictures = 0;
     bool stopRequested = false;
     ClipStatus status;
-    int64_t lastTakenUs = INT64_MIN;
-    int64_t droppedEndUs = INT64_MIN;   // end of the last dropped picture (recording clock): the clip lasts until then
+    ClipPace pace{kNever, kNever, 0, 0, false};   // lost_end: end of the last dropped picture (recording clock), the clip lasts until then
     std::thread worker;
 
     // worker only
     std::unique_ptr<VideoEncoder> venc;
     std::unique_ptr<AudioEncoder> aenc;
-    FileSink file;
-    MovieWriter writer;
+    FileSink file, replayFile;
+    MovieWriter writer, replayWriter;
     uint32_t videoTrack = 0, audioTrack = 0;
-    bool tracksAdded = false, videoBegun = false, failed = false, finishing = false, done = false;
-    int srcW = 0, srcH = 0, halvings = 0, clipW = 0, clipH = 0;
-    int64_t firstUs = -1;
-    // video samples are written one behind (the next sample's time gives the duration)
-    bool havePending = false;
-    EncodedSample pending;
-    int64_t pendingDts = 0;
-    int64_t lastVideoEndUs = 0;
-    std::vector<EncodedSample> earlyVideo;     // encoded before the tracks were added
-    std::vector<float> soundBeforePicture;      // sound from before the first picture (trimmed once it arrives)
-    uint64_t soundFramesIn = 0;                 // frames handed to the audio encoder
-    std::vector<EncodedSample> earlyAudio;
-    int64_t audioDts = 0;                       // in samples
+    bool replay = false, done = false;
+    int width = 0, height = 0;                  // of the clip, once its encoder has begun
+    VideoFrame frame;                           // the picture at hand
+    std::span<const float> heard;               // the sound at hand
+    std::vector<float> heardRow, keptSound;     // keptSound: from before the first picture
+    std::vector<EncodedSample> newPictures, newSounds;   // from the encoders
+    size_t nextPicture = 0, nextSound = 0;
+    std::deque<EncodedSample> pictures, sounds; // they wait for the file or for a replay
+    ClipPiece piece{};
+    ClipFacts facts{};
+    ReplayStatus saving, replayResult;          // replayResult: (mu)
+    std::unique_ptr<Recorder> rules;
 
-    // instant replay (cfg.replaySeconds > 0): encoded samples kept in memory instead of the file
-    struct HeldVideo { EncodedSample s; int64_t dts = 0; };        // dts in 90 kHz
-    struct HeldAudio { std::vector<uint8_t> data; int64_t start = 0; int64_t frames = 0; bool sync = true; };   // in samples
-    bool replay = false;
-    std::deque<HeldVideo> heldVideo;
-    std::deque<HeldAudio> heldAudio;
-    size_t heldBytes = 0;
-    ReplayStatus replayResult;                  // (mu)
+    void open() {
+        rules = std::make_unique<Recorder>(16384, [&] {
+            const auto asked = [](void* self, ClipAsk what, int64_t x, int64_t y, int64_t z, int64_t w) {
+                const InMemory outside(nullptr);
+                return static_cast<Impl*>(self)->ask(what, x, y, z, w);
+            };
+            return nemi_fdg_clip_recorder({asked, this}, fledge::sameLayout<fl_arr_ClipPiece>(piece), fledge::sameLayout<fl_arr_ClipFacts>(facts), cfg.fps,
+                                          cfg.maxWidth, cfg.maxHeight, int32_t(cfg.sampleRate), cfg.channels, replay ? cfg.replaySeconds : 0.0, aenc != nullptr);
+        });
+    }
+    int64_t tell(ClipOp op, int64_t x = 0, int64_t y = 0, int64_t z = 0, int64_t w = 0) {
+        const int64_t r = rules->call(op, x, y, z, w);
+        std::lock_guard<std::mutex> l(mu);
+        status.width = facts.width; status.height = facts.height;
+        status.frames = uint64_t(facts.frames);
+        status.bytes = uint64_t(facts.bytes);
+        status.durationUs = facts.lasting;
+        return r;
+    }
 
-    void fail(std::string why) {
-        if (failed) return;
-        failed = true;
+    void fail(int64_t fault, int64_t w, int64_t h) {
+        const auto name = [](const auto& encoder) { return std::string(encoder->backend()); };
+        std::string why;
+        switch (fault) {   // ClipFault
+        case 0: why = "mux: " + writer.error(); break;
+        case 1: why = "cannot create the clip file"; break;
+        case 2: why = "picture too small to record"; break;
+        case 3: why = "video encoder " + name(venc) + " refused " + std::to_string(w) + "x" + std::to_string(h); break;
+        case 4: why = "video encoder " + name(venc) + " failed"; break;
+        case 5: why = "RGBA -> NV12"; break;
+        case 6: why = "video encoder finish"; break;
+        case 7: why = "audio encoder " + name(aenc) + " failed"; break;
+        case 8: why = "audio encoder builtin failed"; break;
+        case 9: why = "audio encoder finish"; break;
+        case 10: why = "no pictures were recorded"; break;
+        default: why = "file write error"; break;
+        }
         std::lock_guard<std::mutex> l(mu);
         status.ok = false;
         if (status.error.empty()) status.error = std::move(why);
     }
-    void publish() {
-        if (replay) return;   // trimHeld() keeps the replay numbers
-        std::lock_guard<std::mutex> l(mu);
-        status.width = clipW; status.height = clipH;
-        status.bytes = file.position();
-        status.durationUs = lastVideoEndUs;
-    }
 
-    // ---------------------------------------------------------------- muxing
-    bool addTracks() {
-        if (tracksAdded) return true;
-        MovieWriter::VideoTrackDesc vd;
-        vd.codec = venc->codec(); vd.width = uint16_t(clipW); vd.height = uint16_t(clipH); vd.timescale = kVideoTimescale;
-        vd.codecConfig = venc->codecConfig();
-        if ((vd.codec == Codec::H264 || vd.codec == Codec::Hevc) && vd.codecConfig.empty()) return false;   // not known yet
-        if (aenc && aenc->codec() == Codec::Aac && aenc->codecConfig().empty()) return false;
-        if (replay) { tracksAdded = true; return true; }   // the tracks are made per saved replay
-        videoTrack = writer.addVideoTrack(vd);
-        if (!videoTrack) { fail("mux: " + writer.error()); return false; }
-        if (aenc) {
-            MovieWriter::AudioTrackDesc ad;
-            ad.codec = aenc->codec(); ad.sampleRate = cfg.sampleRate; ad.channels = cfg.channels;
-            ad.codecConfig = aenc->codecConfig();
-            ad.primingFrames = aenc->primingFrames();
-            if (ad.codec == Codec::Aac && ad.codecConfig.empty()) return false;   // not known yet
-            audioTrack = writer.addAudioTrack(ad);
-            if (!audioTrack) { fail("mux: " + writer.error()); return false; }
-        }
-        tracksAdded = true;
-        return true;
+    // ---------------------------------------------------------------- the encoders
+    VideoEncoderConfig pictureConfig(int64_t w, int64_t h) const {
+        VideoEncoderConfig c;
+        c.width = int(w); c.height = int(h); c.fpsNum = cfg.fps; c.fpsDen = 1;
+        c.bitrateKbps = cfg.bitrateKbps; c.keyframeInterval = cfg.fps * (replay ? 1 : 2);   // a replay is cut at sync pictures
+        c.quality = cfg.quality;
+        return c;
     }
-    void writeVideo(const EncodedSample& s) {
-        const int64_t dts = to90k(s.dtsUs);
-        if (replay) return holdVideo(s, dts);
-        if (havePending) {
-            const int64_t dur = std::max<int64_t>(1, dts - pendingDts);
-            if (!writer.writeSample(videoTrack, pending.data, pendingDts, uint32_t(dur), pending.sync,
-                                    int32_t(to90k(pending.ptsUs) - pendingDts)))
-                return fail("mux: " + writer.error());
-            std::lock_guard<std::mutex> l(mu);
-            ++status.frames;
-        }
-        pending = s; pendingDts = std::max(dts, havePending ? pendingDts + 1 : int64_t(0));
-        havePending = true;
-        lastVideoEndUs = std::max(lastVideoEndUs, s.ptsUs + std::max<int64_t>(s.durationUs, 0));
-    }
-    void writeAudio(const EncodedSample& s) {
-        if ((!audioTrack && !replay) || s.data.empty()) return;
-        // PCM: the frames in the chunk; AAC: one access unit is always 1024 frames (AAC-LC).
-        int64_t dur = isPcm(aenc->codec()) ? int64_t(s.data.size() / (size_t(cfg.channels) * 2))
-                    : aenc->codec() == Codec::Aac ? 1024 : (s.durationUs * int64_t(cfg.sampleRate) + 500000) / 1000000;
-        if (dur <= 0) dur = 1024;
-        if (replay) {
-            heldBytes += s.data.size();
-            heldAudio.push_back({s.data, audioDts, dur, s.sync});
-            audioDts += dur;
-            trimHeld();
-            return;
-        }
-        if (!writer.writeSample(audioTrack, s.data, audioDts, uint32_t(dur), s.sync)) return fail("mux: " + writer.error());
-        audioDts += dur;
-    }
-    void videoOut(std::vector<EncodedSample>& v) {
-        for (auto& s : v) {
-            if (failed) return;
-            if (!tracksAdded) { earlyVideo.push_back(std::move(s)); continue; }
-            writeVideo(s);
-        }
-        v.clear();
-        if (!tracksAdded && !earlyVideo.empty() && addTracks()) {
-            for (auto& s : earlyVideo) if (!failed) writeVideo(s);
-            earlyVideo.clear();
-            for (auto& s : earlyAudio) if (!failed) writeAudio(s);
-            earlyAudio.clear();
-        }
-    }
-    void audioOut(std::vector<EncodedSample>& a) {
-        for (auto& s : a) {
-            if (failed) return;
-            if (!tracksAdded) earlyAudio.push_back(std::move(s));
-            else writeAudio(s);
-        }
-        a.clear();
-    }
-
-    // ---------------------------------------------------------------- instant replay
-    void holdVideo(const EncodedSample& s, int64_t dts) {
-        if (!heldVideo.empty()) dts = std::max(dts, heldVideo.back().dts + 1);
-        heldBytes += s.data.size();
-        heldVideo.push_back({s, dts});
-        lastVideoEndUs = std::max(lastVideoEndUs, s.ptsUs + std::max<int64_t>(s.durationUs, 1000000 / std::max(1, cfg.fps)));
-        trimHeld();
-    }
-    // Keeps the newest sync picture that still leaves replaySeconds behind it, and the sound from there on.
-    void trimHeld() {
-        if (heldVideo.empty()) return;
-        const int64_t keep = int64_t(cfg.replaySeconds * kVideoTimescale);
-        const int64_t newest = heldVideo.back().dts;
-        size_t cut = 0;
-        for (size_t i = 1; i < heldVideo.size(); ++i)
-            if (heldVideo[i].s.sync && newest - heldVideo[i].dts >= keep) cut = i;
-        for (size_t i = 0; i < cut; ++i) { heldBytes -= heldVideo.front().s.data.size(); heldVideo.pop_front(); }
-        const int64_t fromFrame = heldVideo.front().dts * int64_t(cfg.sampleRate) / kVideoTimescale;
-        while (heldAudio.size() > 1 && heldAudio[1].start <= fromFrame) { heldBytes -= heldAudio.front().data.size(); heldAudio.pop_front(); }
-        std::lock_guard<std::mutex> l(mu);
-        status.width = clipW; status.height = clipH;
-        status.frames = heldVideo.size();
-        status.bytes = heldBytes;
-        status.durationUs = (newest - heldVideo.front().dts) * 1000000 / kVideoTimescale + 1000000 / std::max(1, cfg.fps);
-    }
-    void saveHeld(const std::string& path) {
-        ReplayStatus r;
-        auto done = [&](std::string error) {
-            if (!error.empty()) { r.ok = false; r.error = std::move(error); }
-            std::lock_guard<std::mutex> l(mu);
-            r.saved = replayResult.saved + 1;
-            replayResult = std::move(r);
-        };
-        if (heldVideo.empty() || !tracksAdded) return done("nothing recorded yet");
-        const bool mp4 = isMp4Codec(venc->codec()) && (!aenc || isMp4Codec(aenc->codec()));
-        r.path = withExtension(path, mp4 ? ".mp4" : ".mov");
-        std::error_code ec;
-        const auto parent = std::filesystem::path(r.path).parent_path();
-        if (!parent.empty()) std::filesystem::create_directories(parent, ec);
-        FileSink f;
-        MovieWriter w;
-        if (!f.open(r.path) || !w.begin(f, mp4 ? MovieWriter::Brand::Mp4 : MovieWriter::Brand::QuickTime)) return done("cannot create the replay file");
-        MovieWriter::VideoTrackDesc vd;
-        vd.codec = venc->codec(); vd.width = uint16_t(clipW); vd.height = uint16_t(clipH); vd.timescale = kVideoTimescale;
-        vd.codecConfig = venc->codecConfig();
-        const uint32_t vt = w.addVideoTrack(vd);
-        if (!vt) return done("mux: " + w.error());
-        const int64_t t0 = heldVideo.front().dts;
-        const int64_t from = t0 * int64_t(cfg.sampleRate) / kVideoTimescale;
-        const int64_t frameTicks = kVideoTimescale / std::max(1, cfg.fps);
-        int64_t videoTicks = heldVideo.back().dts + frameTicks - t0;
-        uint32_t at = 0;
-        int64_t soundFrames = 0;
-        if (aenc && !heldAudio.empty()) {
-            MovieWriter::AudioTrackDesc ad;
-            ad.codec = aenc->codec(); ad.sampleRate = cfg.sampleRate; ad.channels = cfg.channels;
-            ad.codecConfig = aenc->codecConfig();
-            if (ad.codec == Codec::Aac) {
-                // Keep the packet straddling the cut and the AAC decoder pre-roll.
-                // Rounding to the nearest packet can erase the first audible transient.
-                const int64_t skip = from + aenc->primingFrames() - heldAudio.front().start;
-                if (skip < 0 || skip > INT32_MAX) return done("invalid replay audio edit");
-                ad.primingFrames = uint32_t(skip);
-                soundFrames = -skip;
-            }
-            at = w.addAudioTrack(ad);
-            if (!at) return done("mux: " + w.error());
-        }
-        struct Part { std::span<const uint8_t> data; uint32_t frames; bool sync; };
-        std::vector<Part> parts;
-        if (at) {
-            const int64_t until = from + videoTicks * int64_t(cfg.sampleRate) / kVideoTimescale;
-            const bool pcm = isPcm(aenc->codec());
-            const size_t frameBytes = size_t(cfg.channels) * 2;
-            for (const HeldAudio& h : heldAudio) {
-                if (soundFrames >= until - from) break;
-                if (pcm) {
-                    const int64_t skip = std::clamp<int64_t>(from - h.start, 0, h.frames);
-                    const int64_t take = std::min<int64_t>(h.frames - skip, until - from - soundFrames);
-                    if (take <= 0) continue;
-                    parts.push_back({std::span<const uint8_t>(h.data.data() + size_t(skip) * frameBytes, size_t(take) * frameBytes),
-                                     uint32_t(take), true});
-                    soundFrames += take;
-                } else {
-                    parts.push_back({std::span<const uint8_t>(h.data), uint32_t(h.frames), h.sync});
-                    soundFrames += h.frames;
-                }
-            }
-            // The newest sound is still inside the encoder (AAC: priming plus a part-filled packet, ~60-70 ms): end
-            // the pictures where the sound ends, so both tracks have one length. Sound short by more than that is
-            // missing for another reason (a stalled device, a capture run on game time): keep the pictures.
-            const int64_t soundTicks = soundFrames * kVideoTimescale / std::max<int64_t>(1, cfg.sampleRate);
-            if (soundTicks > 0 && soundTicks < videoTicks && videoTicks - soundTicks <= kVideoTimescale / 10)
-                videoTicks = std::max<int64_t>(soundTicks, frameTicks);
-        }
-        size_t written = 0;
-        for (size_t i = 0; i < heldVideo.size(); ++i) {
-            const HeldVideo& h = heldVideo[i];
-            if (i > 0 && h.dts - t0 >= videoTicks) break;
-            const int64_t next = std::min<int64_t>(i + 1 < heldVideo.size() ? heldVideo[i + 1].dts : h.dts + frameTicks, t0 + videoTicks);
-            if (!w.writeSample(vt, h.s.data, h.dts - t0, uint32_t(std::max<int64_t>(1, next - h.dts)), h.s.sync,
-                               int32_t(to90k(h.s.ptsUs) - h.dts)))
-                return done("mux: " + w.error());
-            ++written;
-        }
-        r.frames = written;
-        r.durationUs = videoTicks * 1000000 / kVideoTimescale;
-        int64_t dts = 0;
-        for (const Part& part : parts) {
-            if (!w.writeSample(at, part.data, dts, part.frames, part.sync)) return done("mux: " + w.error());
-            dts += part.frames;
-        }
-        if (!w.finish()) return done("mux: " + w.error());
-        r.bytes = f.position();
-        if (!f.close()) return done("file write error");
-        std::fprintf(stderr, "[clip] replay saved: %llu pictures, %.2f s\n", (unsigned long long)r.frames, double(r.durationUs) / 1e6);
-        done({});
-    }
-
-    // A platform encoder that refuses the clip's size or settings: record with the built-in Motion-JPEG instead.
-    // Nothing but the file header has been written yet, so the file starts over as .mov.
-    bool fallBackToBuiltin(VideoEncoderConfig vc) {
+    bool plainPictures(int64_t w, int64_t h) {
         if (venc->backend() == "builtin") return false;
         auto mjpeg = createVideoEncoder(Codec::Mjpeg);
-        if (!mjpeg) return false;
-        clipSize(srcW, srcH, std::min(cfg.maxWidth, 1280), std::min(cfg.maxHeight, 720), clipW, clipH, halvings);
-        vc.width = clipW; vc.height = clipH;
-        if (!clipW || !mjpeg->begin(vc)) return false;
-        if (!reopen(false)) return false;
-        std::fprintf(stderr, "[clip] %s refused %dx%d: recording with the built-in codec\n", std::string(venc->backend()).c_str(), vc.width, vc.height);
+        if (!mjpeg || !mjpeg->begin(pictureConfig(w, h))) return false;
+        std::fprintf(stderr, "[clip] %s refused the pictures: recording with the built-in codec\n", std::string(venc->backend()).c_str());
         venc = std::move(mjpeg);
         std::lock_guard<std::mutex> l(mu);
         status.videoBackend = "builtin";
         status.videoCodec = Codec::Mjpeg;
         return true;
     }
-
-    // Starts the file over (only the header has been written): another extension and brand.
-    bool reopen(bool mp4) {
-        if (replay) return true;   // nothing written to a file in replay mode
-        const std::string old = status.path, next = withExtension(cfg.path, mp4 ? ".mp4" : ".mov");
-        file.close();
-        std::error_code ec;
-        std::filesystem::remove(old, ec);
-        writer = MovieWriter{};
-        if (!file.open(next) || !writer.begin(file, mp4 ? MovieWriter::Brand::Mp4 : MovieWriter::Brand::QuickTime)) {
-            fail("cannot create the clip file");
-            return false;
-        }
-        std::lock_guard<std::mutex> l(mu);
-        status.path = next;
-        return true;
-    }
-
-    // A platform audio encoder that fails before anything was written (a browser without an AAC encoder):
-    // record the sound as PCM instead. The sound it already took is replaced by silence of the same length,
-    // so the pictures and the sound stay in step; the clip becomes .mov (MP4 has no PCM).
-    bool audioFallBack() {
-        if (!aenc || tracksAdded || aenc->backend() == "builtin") return false;
+    bool plainSound() {   // the clip becomes .mov: MP4 has no PCM
+        if (aenc->backend() == "builtin") return false;
         auto pcm = createAudioEncoder(Codec::PcmS16LE);
         if (!pcm || !pcm->begin(cfg.sampleRate, cfg.channels)) return false;
         std::fprintf(stderr, "[clip] %s audio encoder failed: recording the sound as PCM\n", std::string(aenc->backend()).c_str());
         aenc = std::move(pcm);
-        earlyAudio.clear();
-        if (!reopen(false)) return true;
-        {
-            std::lock_guard<std::mutex> l(mu);
-            status.audioBackend = "builtin";
-            status.audioCodec = Codec::PcmS16LE;
+        newSounds.clear();
+        nextSound = 0;
+        std::lock_guard<std::mutex> l(mu);
+        status.audioBackend = "builtin";
+        status.audioCodec = Codec::PcmS16LE;
+        return true;
+    }
+    void halve() {
+        std::vector<uint32_t> half;
+        rgbaHalve(frame.rgba, frame.width, frame.height, half);
+        frame.rgba.swap(half);
+        frame.width = (frame.width + 1) / 2; frame.height = (frame.height + 1) / 2;
+    }
+    void resize(int w, int h, bool nearest) {
+        std::vector<uint32_t> out(size_t(w) * size_t(h));
+        if (nearest) rgbaNearest(frame.rgba, frame.width, frame.height, out, w, h);
+        else for (int y = 0; y < h; ++y) std::memcpy(out.data() + size_t(y) * size_t(w), frame.rgba.data() + size_t(y) * size_t(frame.width), size_t(w) * 4);
+        frame.rgba.swap(out);
+        frame.width = w; frame.height = h;
+    }
+    int64_t encodePicture(int64_t us, int64_t lasting) {
+        if (venc->inputLayout() == PixelLayout::Nv12 && frame.layout == PixelLayout::Rgba8) {
+            YuvImage y;
+            y.colorSpace = {YuvMatrix::Bt709, YuvRange::Limited};
+            if (!rgbaToNv12(frame.rgba, frame.width, frame.height, y)) return -1;
+            frame.yuv = std::move(y);
+            frame.rgba.clear();
+            frame.layout = PixelLayout::Nv12;
         }
-        const uint64_t taken = soundFramesIn;
-        soundFramesIn = 0;
-        if (taken) {
-            std::vector<float> silence(size_t(taken) * cfg.channels, 0.f);
-            std::vector<EncodedSample> out;
-            if (!aenc->encode(silence, out)) { fail("audio encoder builtin failed"); return true; }
-            soundFramesIn = taken;
-            audioOut(out);
-        }
+        frame.ptsUs = us;
+        frame.durationUs = lasting;
+        return venc->encode(frame, newPictures);
+    }
+    int64_t keptBecomesHeard(int64_t skip) {
+        heardRow.clear();
+        if (size_t(skip) < keptSound.size()) heardRow.assign(keptSound.begin() + ptrdiff_t(skip), keptSound.end());
+        keptSound = {};
+        heard = heardRow;
+        return int64_t(heard.size());
+    }
+    // The next sample of an encoder goes behind the waiting ones.
+    bool next(std::vector<EncodedSample>& from, size_t& at, std::deque<EncodedSample>& to, bool empty) {
+        while (!empty && at < from.size() && from[at].data.empty()) ++at;
+        if (at == from.size()) { from.clear(); at = 0; return false; }
+        to.push_back(std::move(from[at++]));
+        const EncodedSample& s = to.back();
+        piece = {s.dtsUs, s.ptsUs, s.durationUs, int64_t(s.data.size()), s.sync};
+        return true;
+    }
+    static int64_t drop(std::deque<EncodedSample>& from, int64_t n) {
+        int64_t bytes = 0;
+        for (; n > 0; --n) { bytes += int64_t(from.front().data.size()); from.pop_front(); }
+        return bytes;
+    }
+
+    // ---------------------------------------------------------------- the file
+    bool mp4() const { return isMp4Codec(venc->codec()) && (!aenc || isMp4Codec(aenc->codec())); }
+    bool codecsKnown() const {
+        const Codec c = venc->codec();
+        if ((c == Codec::H264 || c == Codec::Hevc) && venc->codecConfig().empty()) return false;
+        return !aenc || aenc->codec() != Codec::Aac || !aenc->codecConfig().empty();
+    }
+    uint32_t addPictures(MovieWriter& w) const {
+        MovieWriter::VideoTrackDesc d;
+        d.codec = venc->codec(); d.width = uint16_t(width); d.height = uint16_t(height); d.timescale = kVideoTimescale;
+        d.codecConfig = venc->codecConfig();
+        return w.addVideoTrack(d);
+    }
+    uint32_t addSounds(MovieWriter& w, uint32_t priming) const {
+        MovieWriter::AudioTrackDesc d;
+        d.codec = aenc->codec(); d.sampleRate = cfg.sampleRate; d.channels = cfg.channels;
+        d.codecConfig = aenc->codecConfig();
+        d.primingFrames = priming;
+        return w.addAudioTrack(d);
+    }
+    // Only the header has been written: the file starts over with another extension and brand.
+    bool reopen() {
+        const std::string next = withExtension(cfg.path, ".mov");
+        file.close();
+        std::error_code ec;
+        std::filesystem::remove(status.path, ec);
+        if (!beginFile(file, writer, next, false)) return false;
+        std::lock_guard<std::mutex> l(mu);
+        status.path = next;
+        return true;
+    }
+    static bool write(MovieWriter& w, uint32_t track, std::deque<EncodedSample>& from, int64_t dts, int64_t lasting, int64_t shift) {
+        const EncodedSample s = std::move(from.front());
+        from.pop_front();
+        return w.writeSample(track, s.data, dts, uint32_t(lasting), s.sync, int32_t(shift));
+    }
+
+    // ---------------------------------------------------------------- a replay
+    bool saved(std::string error) {
+        if (!error.empty()) { saving.ok = false; saving.error = std::move(error); }
+        replayFile.close();
+        std::lock_guard<std::mutex> l(mu);
+        saving.saved = replayResult.saved + 1;
+        replayResult = std::move(saving);
+        return false;
+    }
+    bool saveBegin() {
+        const bool m = mp4();
+        saving.path = withExtension(saving.path, m ? ".mp4" : ".mov");
+        makeFolder(saving.path);
+        if (!beginFile(replayFile, replayWriter, saving.path, m)) return saved("cannot create the replay file");
+        videoTrack = addPictures(replayWriter);
+        return videoTrack || saved("mux: " + replayWriter.error());
+    }
+    bool saveTrack(int64_t priming) {
+        audioTrack = addSounds(replayWriter, aenc->codec() == Codec::Aac ? uint32_t(priming) : 0);
+        return audioTrack || saved("mux: " + replayWriter.error());
+    }
+    bool savePicture(int64_t i, int64_t dts, int64_t lasting, int64_t shift) {
+        const EncodedSample& s = pictures[size_t(i)];
+        return replayWriter.writeSample(videoTrack, s.data, dts, uint32_t(lasting), s.sync, int32_t(shift)) || saved("mux: " + replayWriter.error());
+    }
+    bool saveSound(int64_t i, int64_t dts, int64_t lasting, int64_t from) {
+        const EncodedSample& s = sounds[size_t(i)];
+        std::span<const uint8_t> data(s.data);
+        const size_t frameBytes = size_t(cfg.channels) * 2;
+        if (from >= 0) data = data.subspan(size_t(from) * frameBytes, size_t(lasting) * frameBytes);
+        return replayWriter.writeSample(audioTrack, data, dts, uint32_t(lasting), from >= 0 || s.sync) || saved("mux: " + replayWriter.error());
+    }
+    bool saveEnd(int64_t frames, int64_t lasting) {
+        saving.frames = uint64_t(frames);
+        saving.durationUs = lasting;
+        if (!replayWriter.finish()) return saved("mux: " + replayWriter.error());
+        saving.bytes = replayFile.position();
+        if (!replayFile.close()) return saved("file write error");
+        std::fprintf(stderr, "[clip] replay saved: %llu pictures, %.2f s\n", (unsigned long long)saving.frames, double(lasting) / 1e6);
+        saved({});
         return true;
     }
 
-    // ---------------------------------------------------------------- pictures
-    void fit(VideoFrame& f) {
-        if (f.layout != PixelLayout::Rgba8 && (f.width != clipW || f.height != clipH || halvings)) f.makeRgba();
-        if (f.layout != PixelLayout::Rgba8) return;
-        if (f.width == srcW && f.height == srcH) {
-            std::vector<uint32_t> tmp;
-            int w = f.width, h = f.height;
-            for (int i = 0; i < halvings; ++i) {
-                rgbaHalve(f.rgba, w, h, tmp);
-                f.rgba.swap(tmp);
-                w = (w + 1) / 2; h = (h + 1) / 2;
-            }
-            if (w != clipW || h != clipH) {   // drop the odd last column / row
-                std::vector<uint32_t> even(size_t(clipW) * size_t(clipH));
-                for (int y = 0; y < clipH; ++y)
-                    std::memcpy(even.data() + size_t(y) * size_t(clipW), f.rgba.data() + size_t(y) * size_t(w), size_t(clipW) * 4);
-                f.rgba.swap(even);
-            }
-        } else {   // size changed mid-recording (window resize): nearest pixel to the clip size
-            std::vector<uint32_t> out(size_t(clipW) * size_t(clipH));
-            for (int y = 0; y < clipH; ++y) {
-                const size_t sy = size_t(std::min<int64_t>(f.height - 1, int64_t(y) * f.height / clipH));
-                for (int x = 0; x < clipW; ++x)
-                    out[size_t(y) * size_t(clipW) + size_t(x)] =
-                        f.rgba[sy * size_t(f.width) + size_t(std::min<int64_t>(f.width - 1, int64_t(x) * f.width / clipW))];
-            }
-            f.rgba.swap(out);
+    int64_t ask(ClipAsk what, int64_t x, int64_t y, int64_t z, int64_t w) {
+        switch (what) {
+        case ClipAsk_START_PICTURES: width = int(x); height = int(y); return venc->begin(pictureConfig(x, y));
+        case ClipAsk_PLAIN_PICTURES: if (!plainPictures(x, y)) return 0; width = int(x); height = int(y); return 1;
+        case ClipAsk_PLAIN_SOUND: return plainSound();
+        case ClipAsk_REOPEN: return reopen();
+        case ClipAsk_TO_RGBA: frame.makeRgba(); return frame.layout == PixelLayout::Rgba8;
+        case ClipAsk_HALVE: halve(); return 1;
+        case ClipAsk_CROP: resize(int(x), int(y), false); return 1;
+        case ClipAsk_NEAREST: resize(int(x), int(y), true); return 1;
+        case ClipAsk_ENCODE_PICTURE: return encodePicture(x, y);
+        case ClipAsk_COLLECT_PICTURES: venc->collect(newPictures); return 1;
+        case ClipAsk_END_PICTURES: return venc->finish(newPictures);
+        case ClipAsk_KEEP_SOUND: keptSound.insert(keptSound.end(), heard.begin(), heard.end()); return 1;
+        case ClipAsk_KEPT_SOUND: return keptBecomesHeard(x);
+        case ClipAsk_ENCODE_SOUND: return aenc->encode(heard.first(size_t(x)), newSounds);
+        case ClipAsk_ENCODE_SILENCE: return aenc->encode(std::vector<float>(size_t(x) * cfg.channels, 0.f), newSounds);
+        case ClipAsk_SILENCE: heardRow.assign(size_t(x) * cfg.channels, 0.f); heard = heardRow; return int64_t(heard.size());
+        case ClipAsk_COLLECT_SOUND: aenc->collect(newSounds); return 1;
+        case ClipAsk_END_SOUND: return aenc->finish(newSounds);
+        case ClipAsk_NEXT_PICTURE: return next(newPictures, nextPicture, pictures, true);
+        case ClipAsk_NEXT_SOUND: return next(newSounds, nextSound, sounds, false);
+        case ClipAsk_BUSY: return venc->inFlight() || (aenc && aenc->inFlight());
+        case ClipAsk_SOUND_KIND: return isPcm(aenc->codec()) ? 1 : aenc->codec() == Codec::Aac ? 2 : 0;
+        case ClipAsk_SOUND_HEAD: return aenc->primingFrames();
+        case ClipAsk_CODECS_KNOWN: return codecsKnown();
+        case ClipAsk_ADD_TRACKS:
+            videoTrack = addPictures(writer);
+            if (videoTrack && aenc) audioTrack = addSounds(writer, aenc->primingFrames());
+            return videoTrack && (!aenc || audioTrack);
+        case ClipAsk_WRITE_PICTURE: return write(writer, videoTrack, pictures, x, y, z);
+        case ClipAsk_WRITE_SOUND: return write(writer, audioTrack, sounds, x, y, 0);
+        case ClipAsk_DROP_PICTURES: return drop(pictures, x);
+        case ClipAsk_DROP_SOUNDS: return drop(sounds, x);
+        case ClipAsk_PLACE: return int64_t(file.position());
+        case ClipAsk_END_FILE: return writer.finish();
+        case ClipAsk_CLOSE_FILE: return file.close();
+        case ClipAsk_REMOVE_FILE: { std::error_code ec; return std::filesystem::remove(status.path, ec); }
+        case ClipAsk_SAVE_BEGIN: return saveBegin();
+        case ClipAsk_SAVE_TRACK: return saveTrack(x);
+        case ClipAsk_SAVE_PICTURE: return savePicture(x, y, z, w);
+        case ClipAsk_SAVE_SOUND: return saveSound(x, y, z, w);
+        case ClipAsk_SAVE_END: return saveEnd(x, y);
+        case ClipAsk_SAVE_FAIL:
+            if (x != 12) return saved("invalid replay audio edit");
+            saving.path.clear();
+            return saved("nothing recorded yet");
+        case ClipAsk_FAIL: fail(x, y, z); return 0;
         }
-        f.width = clipW; f.height = clipH;
-    }
-    void picture(VideoFrame f) {
-        if (failed) return;
-        if (firstUs < 0) {
-            firstUs = f.ptsUs;
-            srcW = f.width; srcH = f.height;
-            clipSize(f.width, f.height, cfg.maxWidth, cfg.maxHeight, clipW, clipH, halvings);
-            if (!clipW) return fail("picture too small to record");
-            VideoEncoderConfig vc;
-            vc.width = clipW; vc.height = clipH; vc.fpsNum = std::max(1, cfg.fps); vc.fpsDen = 1;
-            vc.bitrateKbps = cfg.bitrateKbps; vc.keyframeInterval = std::max(1, cfg.fps) * (replay ? 1 : 2);   // replay cuts at sync pictures
-            vc.quality = cfg.quality;
-            if (!venc->begin(vc) && !fallBackToBuiltin(vc)) return fail(std::string("video encoder ") + std::string(venc->backend()) + " refused " +
-                                              std::to_string(clipW) + "x" + std::to_string(clipH));
-            videoBegun = true;
-            // Sound before the first picture is not part of the clip.
-            const uint64_t skip = uint64_t(std::max<int64_t>(0, firstUs)) * cfg.sampleRate / 1000000 * cfg.channels;
-            std::vector<float> rest;
-            if (skip < soundBeforePicture.size()) rest.assign(soundBeforePicture.begin() + ptrdiff_t(skip), soundBeforePicture.end());
-            soundBeforePicture.clear();
-            soundBeforePicture.shrink_to_fit();
-            sound(rest);
-        }
-        fit(f);
-        if (venc->inputLayout() == PixelLayout::Nv12 && f.layout == PixelLayout::Rgba8) {
-            YuvImage y;
-            y.colorSpace = {YuvMatrix::Bt709, YuvRange::Limited};
-            if (!rgbaToNv12(f.rgba, f.width, f.height, y)) return fail("RGBA -> NV12");
-            f.yuv = std::move(y);
-            f.rgba.clear();
-            f.layout = PixelLayout::Nv12;
-        }
-        f.ptsUs -= firstUs;
-        f.durationUs = 1000000 / std::max(1, cfg.fps);
-        std::vector<EncodedSample> out;
-        if (!venc->encode(f, out)) return fail(std::string("video encoder ") + std::string(venc->backend()) + " failed");
-        venc->collect(out);
-        videoOut(out);
-        publish();
-    }
-    void sound(std::span<const float> s) {
-        if (!aenc || failed || s.empty()) return;
-        if (!videoBegun) { soundBeforePicture.insert(soundBeforePicture.end(), s.begin(), s.end()); return; }
-        const size_t whole = s.size() - s.size() % cfg.channels;
-        std::vector<EncodedSample> out;
-        if (!aenc->encode(s.first(whole), out)) {
-            if (!audioFallBack()) return fail(std::string("audio encoder ") + std::string(aenc->backend()) + " failed");
-            if (failed || !aenc->encode(s.first(whole), out)) return fail("audio encoder builtin failed");
-        }
-        soundFramesIn += whole / cfg.channels;
-        aenc->collect(out);
-        audioOut(out);
+        return 0;
     }
 
-    // ---------------------------------------------------------------- end
-    // Starts the drain once; true when everything is written (asynchronous encoders may need several calls).
+    // True when everything is written (asynchronous encoders may need several calls).
     bool finishStep() {
         if (done) return true;
-        std::vector<EncodedSample> out;
-        if (!finishing) {
-            finishing = true;
-            {   // pictures dropped at the end still count as time on screen (the last written picture stays)
-                std::lock_guard<std::mutex> l(mu);
-                if (droppedEndUs != INT64_MIN && firstUs >= 0) lastVideoEndUs = std::max(lastVideoEndUs, droppedEndUs - firstUs);
-            }
-            // The last picture stays on screen until the clip stops: a game frame that took long (or the stop key
-            // pressed well after the last picture) must not leave the sound running past the picture track.
-            if (aenc && cfg.sampleRate)
-                lastVideoEndUs = std::max(lastVideoEndUs, int64_t(soundFramesIn * 1000000 / cfg.sampleRate));
-            if (!failed && videoBegun) {
-                if (!venc->finish(out)) fail("video encoder finish");
-                videoOut(out);
-                if (aenc) {
-                    // Pad the sound to the picture length (no audio device, a quiet start).
-                    const uint64_t wantFrames = uint64_t(std::max<int64_t>(0, lastVideoEndUs)) * cfg.sampleRate / 1000000;
-                    if (soundFramesIn < wantFrames) {
-                        std::vector<float> silence(size_t(wantFrames - soundFramesIn) * cfg.channels, 0.f);
-                        sound(silence);
-                    }
-                    if (!aenc->finish(out)) {
-                        if (audioFallBack()) { if (!failed && !aenc->finish(out)) fail("audio encoder finish"); }
-                        else fail("audio encoder finish");
-                    }
-                    audioOut(out);
-                }
-            }
-        }
-        if (!failed && videoBegun) {
-            venc->collect(out);
-            videoOut(out);
-            if (aenc) { aenc->collect(out); audioOut(out); }
-            if (venc->inFlight() || (aenc && aenc->inFlight())) return false;
-            if (!tracksAdded && !earlyVideo.empty()) addTracks();
-            if (havePending && tracksAdded) {
-                const uint32_t dur = uint32_t(std::max<int64_t>(1, to90k(lastVideoEndUs) - pendingDts));
-                if (!writer.writeSample(videoTrack, pending.data, pendingDts, dur, pending.sync,
-                                        int32_t(to90k(pending.ptsUs) - pendingDts)))
-                    fail("mux: " + writer.error());
-                else { std::lock_guard<std::mutex> l(mu); ++status.frames; }
-                havePending = false;
-            }
-        }
-        if (replay) {   // nothing to close: saveReplay() wrote the files
-            done = true;
-            std::lock_guard<std::mutex> l(mu);
-            status.recording = false;
-            status.finished = true;
-            return true;
-        }
-        if (!videoBegun && !failed) fail("no pictures were recorded");
-        if (tracksAdded && !writer.finish() && !failed) fail("mux: " + writer.error());
-        publish();
-        if (!file.close() && !failed) fail("file write error");
-        if (!tracksAdded) {   // nothing usable: remove the empty file
-            std::error_code ec;
-            std::filesystem::remove(status.path, ec);
-        }
-        done = true;
+        int64_t lost;
+        { std::lock_guard<std::mutex> l(mu); lost = pace.lost_end; }
+        done = tell(ClipOp_FINISH, lost) != 0;
+        if (!done) return false;
         std::lock_guard<std::mutex> l(mu);
         status.recording = false;
         status.finished = true;
-        status.bytes = tracksAdded ? status.bytes : 0;
         return true;
     }
 
@@ -537,13 +379,16 @@ struct ClipRecorder::Impl {
                 if (job.picture) --queuedPictures;
             }
             if (!job.savePath.empty()) {
-                // what the encoders finished so far goes in too
-                std::vector<EncodedSample> out;
-                if (videoBegun && !failed) { venc->collect(out); videoOut(out); }
-                if (aenc && !failed) { aenc->collect(out); audioOut(out); }
-                saveHeld(job.savePath);
-            } else if (job.picture) picture(std::move(job.frame));
-            else sound(job.sound);
+                saving = {};
+                saving.path = job.savePath;
+                tell(ClipOp_SAVE);
+            } else if (job.picture) {
+                frame = std::move(job.frame);
+                tell(ClipOp_SEE, frame.width, frame.height, frame.ptsUs, frame.layout == PixelLayout::Rgba8);
+            } else {
+                heard = job.sound;
+                tell(ClipOp_HEAR, int64_t(heard.size()));
+            }
         }
     }
 };
@@ -584,18 +429,16 @@ bool ClipRecorder::start(const ClipConfig& config, std::string* error) {
     }
     m->replay = m->cfg.replaySeconds > 0;
     if (!m->replay) {   // instant replay writes only on saveReplay()
-        const bool mp4 = isMp4Codec(m->venc->codec()) && (!m->aenc || isMp4Codec(m->aenc->codec()));
-        m->status.path = withExtension(m->cfg.path, mp4 ? ".mp4" : ".mov");
-        std::error_code ec;
-        const auto parent = std::filesystem::path(m->status.path).parent_path();
-        if (!parent.empty()) std::filesystem::create_directories(parent, ec);
-        if (!m->file.open(m->status.path)) return bad("cannot create the clip file");
-        if (!m->writer.begin(m->file, mp4 ? MovieWriter::Brand::Mp4 : MovieWriter::Brand::QuickTime)) return bad("mux: " + m->writer.error());
+        m->status.path = withExtension(m->cfg.path, m->mp4() ? ".mp4" : ".mov");
+        makeFolder(m->status.path);
+        if (!beginFile(m->file, m->writer, m->status.path, m->mp4()))
+            return bad(m->writer.error().empty() ? "cannot create the clip file" : "mux: " + m->writer.error());
     }
     m->status.recording = true;
     m->status.videoBackend = std::string(m->venc->backend());
     m->status.videoCodec = m->venc->codec();
     if (m->aenc) { m->status.audioBackend = std::string(m->aenc->backend()); m->status.audioCodec = m->aenc->codec(); }
+    m->open();
     impl_ = m;
 #if !defined(__EMSCRIPTEN__) || defined(__EMSCRIPTEN_PTHREADS__)
     if (m->cfg.threaded) m->worker = std::thread([m] { m->step(true); });
@@ -614,9 +457,7 @@ bool ClipRecorder::recording() const {
 bool ClipRecorder::frameDue(int64_t timeUs) const {
     if (!recording()) return false;
     std::lock_guard<std::mutex> l(impl_->mu);
-    const int64_t period = 1000000 / impl_->cfg.fps;
-    if (impl_->cfg.maxSeconds > 0 && double(timeUs) > impl_->cfg.maxSeconds * 1e6) return false;
-    return impl_->lastTakenUs == INT64_MIN || timeUs + period / 8 >= impl_->lastTakenUs + period;
+    return nemi_fdg_clip_due(impl_->pace, timeUs, impl_->cfg.fps, impl_->cfg.maxSeconds);
 }
 
 bool ClipRecorder::pushFrame(int width, int height, std::vector<uint8_t> rgba, int64_t timeUs) {
@@ -634,21 +475,12 @@ bool ClipRecorder::pushFrame(VideoFrame frame) {
     {
         std::lock_guard<std::mutex> l(m.mu);
         if (!m.status.recording || m.stopRequested) return false;
-        const int64_t period = 1000000 / m.cfg.fps;
-        const bool late = m.cfg.maxSeconds > 0 && double(frame.ptsUs) > m.cfg.maxSeconds * 1e6;
-        const bool early = m.lastTakenUs != INT64_MIN && frame.ptsUs + period / 8 < m.lastTakenUs + period;
-        if (early) return false;
-        if (!late && m.lastTakenUs != INT64_MIN) {
-            const int64_t slots = (frame.ptsUs - m.lastTakenUs + period / 2) / period;
-            if (slots > 1) m.status.missed += uint64_t(slots - 1);
-        }
-        if (late || m.queuedPictures >= std::max<size_t>(1, m.cfg.maxQueuedFrames) || !m.status.ok) {
-            ++m.status.dropped;
-            if (!late) { m.droppedEndUs = std::max(m.droppedEndUs, frame.ptsUs + period); m.lastTakenUs = frame.ptsUs; }
-            return false;
-        }
-        m.lastTakenUs = frame.ptsUs;
-        Job j;
+        const bool room = m.queuedPictures < std::max<size_t>(1, m.cfg.maxQueuedFrames) && m.status.ok;
+        m.pace = nemi_fdg_clip_offer(m.pace, frame.ptsUs, m.cfg.fps, m.cfg.maxSeconds, room);
+        m.status.missed = uint64_t(m.pace.missed);
+        m.status.dropped = uint64_t(m.pace.lost);
+        if (!m.pace.taken) return false;
+        Impl::Job j;
         j.picture = true;
         j.frame = std::move(frame);
         m.jobs.push_back(std::move(j));
@@ -667,7 +499,7 @@ void ClipRecorder::pushSound(std::span<const float> interleaved) {
         if (!m.jobs.empty() && !m.jobs.back().picture && m.jobs.back().savePath.empty()) {
             m.jobs.back().sound.insert(m.jobs.back().sound.end(), interleaved.begin(), interleaved.end());
         } else {
-            Job j;
+            Impl::Job j;
             j.sound.assign(interleaved.begin(), interleaved.end());
             m.jobs.push_back(std::move(j));
         }
@@ -710,7 +542,7 @@ bool ClipRecorder::saveReplay(const std::string& path) {
     {
         std::lock_guard<std::mutex> l(m.mu);
         if (m.cfg.replaySeconds <= 0 || !m.status.recording || m.stopRequested) return false;
-        Job j;
+        Impl::Job j;
         j.savePath = path;
         m.jobs.push_back(std::move(j));
     }

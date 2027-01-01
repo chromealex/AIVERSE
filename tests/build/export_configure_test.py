@@ -3,38 +3,19 @@
 
     python3 tests/build/export_configure_test.py [--project DIR] [--keep]
 
-nemibuild (tools/nemibuild/main.cpp, exportSources) copies only part of the engine tree into a
+nemibuild (tools/nemibuild/fledge/game_sources.fdg) copies only part of the engine tree into a
 game's build: the directories listed there plus CMakeLists.txt and LICENSE. The root CMakeLists.txt is
 the same file the engine builds with, so every target it adds unconditionally must have its sources in
 that set; a tool or test under tools/, tests/ or games/ breaks every game export (Xcode project for iOS,
-desktop, web, Android). This test reads the exported set from exportSources itself, recreates it with
+desktop, web, Android). This test reads the exported set from that file itself, recreates it with
 symlinks in a temp folder and runs a CMake configure with the options nemibuild passes (cmakeVars).
 It fails on any configure error, naming the missing file CMake reports.
 """
-import argparse, os, re, shutil, subprocess, sys, tempfile
+import argparse, os, shutil, subprocess, sys, tempfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-MAIN = os.path.join(ROOT, "tools", "nemibuild", "main.cpp")
-
-
-def exported_paths():
-    """Repository-relative paths exportSources copies, read from its source so the test follows it."""
-    text = open(MAIN, encoding="utf-8").read()
-    m = re.search(r"void exportSources\(const Options& o, const fs::path& dst\) \{(.*?)\n\}", text, re.S)
-    if not m:
-        sys.exit("exportSources not found in tools/nemibuild/main.cpp")
-    body = m.group(1)
-    paths = []
-    loop = re.search(r"for \(const char\* d : \{([^}]*)\}\)", body)
-    if loop:
-        paths += re.findall(r'"([^"]+)"', loop.group(1))
-    for chain in re.findall(r"copy(?:Dir|File)\(o\.engine((?:\s*/\s*\"[^\"]+\")+)", body):
-        paths.append("/".join(re.findall(r'"([^"]+)"', chain)))
-    paths = sorted(set(paths))
-    for need in ("engine", "CMakeLists.txt"):
-        if need not in paths:
-            sys.exit(f"exportSources no longer copies {need}? parsed: {paths}")
-    return paths
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from exported_sources import exported_paths  # noqa: E402
 
 
 def main():
@@ -83,7 +64,7 @@ def main():
                     errors += [l for l in lines[i:i + 5] if l.strip()] + [""]
             print("\n".join(errors[:80]) or out[-4000:])
             print(f"FAIL: the exported game sources ({', '.join(paths)}) do not configure; guard the target with "
-                  "if(EXISTS ...) or add its files to exportSources")
+                  "if(EXISTS ...) or add its files to game_sources.fdg")
             return 1
         print(f"exported sources configure: ok ({len(paths)} exported paths)")
         return 0

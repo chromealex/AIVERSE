@@ -3,7 +3,6 @@
 // pool. Previous consecutive submission requests are a prediction, not a
 // GPU completion token or proof of the current view's visibility.
 #include "MacroAdaptiveReplay.h"
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -52,52 +51,14 @@ class ReplayViewScheduler {
 public:
     void clear()noexcept{*this=ReplayViewScheduler{};}
     ReplayFairGrant claim(uint64_t fence,uint64_t identity,uint32_t wanted,
-                           uint32_t stableAvailable,uint32_t burstAvailable)noexcept{
-        if(!fence||!wanted)return {};
-        if(fence!=fence_)begin(fence,stableAvailable);
-        ReplayFairGrant g;g.previousContenders=previousCount_;
-        if(contains(current_,currentCount_,identity)){
-            g.duplicate=true;g.deferred=true;return g;
-        }
-        if(currentCount_==current_.size()){
-            g.registryFull=true;g.deferred=true;return g;
-        }
-        current_[currentCount_++]=identity;
-        if(!previousCount_||(previousCount_==1&&previous_[0]==identity)){
-            g.jobs=std::min({wanted,burstAvailable,burstTileScratchJobsPerSubmission});
-        }else if(previousCount_>1&&contains(reserved_,reservedCount_,identity)){
-            g.jobs=std::min({wanted,stableAvailable,1u});
-        }
-        g.deferred=g.jobs<wanted;
-        return g;
-    }
+                           uint32_t stableAvailable,uint32_t burstAvailable)noexcept;
 private:
-    template<size_t N>
-    static bool contains(const std::array<uint64_t,N>& a,uint32_t count,uint64_t id)noexcept{
-        return std::find(a.begin(),a.begin()+count,id)!=a.begin()+count;
-    }
-    void begin(uint64_t fence,uint32_t available)noexcept{
-        if(!fence_||fence<=fence_||fence-fence_!=1){
-            previousCount_=0;cursor_=0;
-        }else{
-            previous_=current_;previousCount_=currentCount_;
-            std::sort(previous_.begin(),previous_.begin()+previousCount_);
-        }
-        fence_=fence;currentCount_=reservedCount_=0;
-        if(previousCount_<=1)return;
-        const auto end=previous_.begin()+previousCount_;
-        const auto first=std::upper_bound(previous_.begin(),end,cursor_);
-        uint32_t index=first==end?0u:uint32_t(first-previous_.begin());
-        const uint32_t count=std::min({available,stableTileScratchJobsPerSubmission,previousCount_});
-        for(uint32_t i=0;i<count;++i){
-            cursor_=previous_[index];reserved_[reservedCount_++]=cursor_;
-            index=(index+1u)%previousCount_;
-        }
-    }
-    uint64_t fence_=0,cursor_=0;
-    uint32_t previousCount_=0,currentCount_=0,reservedCount_=0;
-    std::array<uint64_t,maxReplayFairViews> previous_{},current_{};
-    std::array<uint64_t,stableTileScratchJobsPerSubmission> reserved_{};
+    // ViewTurns of engine/fledge/screen_tiles.fdg: the views of the last submission, of this one, and those with a reservation.
+    struct State {
+        uint64_t fence=0,last=0;
+        int32_t previous=0,current=0,reserved=0;
+    } state_;
+    std::array<uint64_t,2*maxReplayFairViews+stableTileScratchJobsPerSubmission> views_{};
 };
 
 } // namespace nemi::render::macro

@@ -1,0 +1,43 @@
+// Historical snapshots from 3c3272df40. Only the six physics components
+// are handed to the native-format registry in this test.
+use game/match_run as run
+use game/units
+use game/num
+use game/persistent_ecs as kept
+use game/pools
+use game/workshop_physics as physics
+use workshop_chunks as chunks
+
+test "workshop physics reads and rewrites all six historical chunks" {
+	let m = chunks.world()
+	let b = chunks.bindings(m)?
+	let r = physics.install(m,b)?
+	let placed = chunks.placed()
+	let runner = placed[0]
+	let stand = placed[2]
+	// Setup needs a movement slot only. No gameplay step is run on this
+	// fixture world, whose only input is the saved workshop component set.
+	run.add(m,"movement",false,g=>units.sys_movement(g))
+	physics.actions(r,b)?
+	kept.seal(m.parts)
+	let ids = ["polaris.grip","polaris.magnet","resonance.drive","resonance.resonator","umbra.hold","umbra.projection"]
+	assert len(m.parts.all)==6
+	for i in 0..6 { assert m.parts.all[i].id==ids[i] }
+	for tick in [8,13,31] {
+		chunks.roundtrip(m.parts,tick)?
+		let drive = pools.get(r.drives,stand)
+		let pin = pools.get(r.pins,stand)
+		let grip = pools.get(r.grips,stand)
+		assert pools.get(r.magnets_,runner).pole== -1
+		if tick==8 {
+			assert grip.target==runner&&grip.player==1&&!grip.held
+			assert pin.player==0&&drive.frequency==num.zero()
+		} else if tick==13 {
+			assert grip.player==0&&pin.target==runner&&pin.player==1
+			assert drive.player==1&&drive.frequency==num.of(160)&&drive.level==num.ratio(7,16)&&drive.rises==0
+		} else {
+			assert grip.player==0&&pin.player==0&&drive.player==0
+			assert drive.level>num.zero()&&drive.rises==1&&pools.get(r.magnets_,stand).pole== -1
+		}
+	}
+}

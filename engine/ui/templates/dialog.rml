@@ -4,14 +4,6 @@
     <link type="text/rcss" href="../theme.rcss"/>
     <link type="text/rcss" href="../screens.rcss"/>
     <link type="text/rcss" href="../skin.rcss"/>
-    <script>
-        -- ui.popup("$NAME", {title = "...", text = "...", ok = function() end, cancel = function() end, alert = true (OK only)})
-        function Dialog_close(which)
-            local p = ui.params("$NAME")
-            ui.closePopup("$NAME")
-            if p[which] then p[which]() end
-        end
-    </script>
 </head>
 <body>
 <div class="root" data-model="meta">
@@ -20,8 +12,8 @@
             <h1>{{params.title}}</h1>
             <p>{{params.text}}</p>
             <div class="buttons">
-                <button class="primary" onclick="Dialog_close('ok')">@meta.ok</button>
-                <button data-if="!params.alert" onclick="Dialog_close('cancel')">@meta.cancel</button>
+                <button class="primary" data-event-click="call('dialog.close', 'ok')">@meta.ok</button>
+                <button data-if="!params.alert" data-event-click="call('dialog.close', 'cancel')">@meta.cancel</button>
             </div>
         </div>
     </div>

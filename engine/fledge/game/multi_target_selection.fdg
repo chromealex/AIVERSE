@@ -1,0 +1,45 @@
+use game/bounded_ranking
+use game/num
+use game/pools
+
+struct NearestWeaponTargets {
+	ranking: bounded_ranking.BoundedRanking
+}
+
+struct RankedWeaponTarget {
+	entity: pools.Entity
+	distance: num.Num
+}
+
+fn new_nearest_weapon_targets() -> NearestWeaponTargets {
+	return NearestWeaponTargets {
+		ranking: bounded_ranking.new_bounded_ranking()
+	}
+}
+
+fn clone_ranked_weapon_target(x: RankedWeaponTarget) -> RankedWeaponTarget = RankedWeaponTarget { entity: x.entity, distance: x.distance }
+
+fn become_ranked_weapon_target(x, from: RankedWeaponTarget) {
+	x.entity = from.entity
+	x.distance = from.distance
+}
+
+fn new_ranked_weapon_target() -> RankedWeaponTarget {
+	return RankedWeaponTarget {
+		entity: pools.nobody(),
+		distance: num.zero()
+	}
+}
+
+fn consider(me: NearestWeaponTargets, entity: pools.Entity, distance: num.Num) {
+	if !(entity.index!=4294967295) {
+		return
+	}
+	bounded_ranking.consider(me.ranking, RankedWeaponTarget { entity: entity, distance: distance }, (a, b) => a.distance<b.distance||a.distance==b.distance&&pools.packed(a.entity)<pools.packed(b.entity), (a, b) => a.entity==b.entity)
+}
+
+fn make_nearest_weapon_targets(limit: int) -> NearestWeaponTargets {
+	let me = new_nearest_weapon_targets()
+	me.ranking = bounded_ranking.make_bounded_ranking(limit)
+	return me
+}

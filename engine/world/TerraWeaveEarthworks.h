@@ -1,8 +1,10 @@
 // TerraWeave Earthworks: deterministic, bounded excavation/fill and
 // shoreline terrain edits over a sparse R16-like centimetre overlay.
+// Strokes are worked out in Fledge: engine/fledge/earthworks.fdg.
 // The native scene owner applies changes to render meshes, physics and navmesh
 // after this pure CPU operation; no ECS/renderer mutation happens here.
 #pragma once
+#include "engine/world/fledge/Forest.h"
 #include "engine/world/TerraWeave.h"
 #include <algorithm>
 #include <array>
@@ -13,6 +15,7 @@
 #include <functional>
 #include <limits>
 #include <map>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -126,6 +129,21 @@ public:
         const auto it=heights_.find(key);
         return it==heights_.end()?base_(x,z):it->second;
     }
+    // Of all vertices on these columns and rows, both in order, row by row. As heightAt, but it goes through the changed ones in their order.
+    void heightsAt(std::span<const int64_t> columns,std::span<const int64_t> rows,std::span<int32_t> out)const {
+        for(size_t c=0;c<columns.size();++c){
+            auto it=heights_.end();
+            int left=0;
+            for(size_t r=0;r<rows.size();++r){
+                const EarthVertex key{columns[c],rows[r]};
+                const auto [x,z]=worldPosition(key);
+                while(left>0&&it!=heights_.end()&&it->first<key){++it;--left;}
+                if(left==0)it=heights_.lower_bound(key);
+                left=8;
+                out[r*columns.size()+c]=it!=heights_.end()&&it->first==key?it->second:base_(x,z);
+            }
+        }
+    }
     int32_t heightAtWorldVertex(int64_t xCm,int64_t zCm)const {
         if(xCm%spacingCm_||zCm%spacingCm_)
             throw std::invalid_argument("TerraWeave Earthworks requires grid-aligned vertices");
@@ -168,48 +186,24 @@ public:
     // Guaranteed all-or-none for an entire stroke. Recompute a final
     // candidate set before mutation; exceptions never publish half a hole.
     EarthworkChange sculpt(EarthworkBrush brush) {
-        if(brush.radiusCm<1||brush.radiusCm>50000||
-           brush.depthCm<1||brush.depthCm>20000||
-           (brush.mode!=EarthworkMode::Dig &&
-            brush.mode!=EarthworkMode::Fill))
-            throw std::invalid_argument("TerraWeave Earthworks brush");
-        checkWorld(brush.centerXcm,brush.centerZcm);
-        const int64_t r=brush.radiusCm;
-        if(brush.centerXcm-r<-kWorldLimitCm+spacingCm_||
-           brush.centerZcm-r<-kWorldLimitCm+spacingCm_||
-           brush.centerXcm+r>kWorldLimitCm-spacingCm_||
-           brush.centerZcm+r>kWorldLimitCm-spacingCm_)
-            throw std::out_of_range("TerraWeave Earthworks brush extent");
-        const int64_t x0=detail::floorDiv(brush.centerXcm-r,spacingCm_);
-        const int64_t x1=detail::floorDiv(brush.centerXcm+r,spacingCm_);
-        const int64_t z0=detail::floorDiv(brush.centerZcm-r,spacingCm_);
-        const int64_t z1=detail::floorDiv(brush.centerZcm+r,spacingCm_);
-        const int64_t count=(x1-x0+1)*(z1-z0+1);
-        if(count>65536)
-            throw std::length_error("TerraWeave Earthworks stroke budget");
+        fledge::EarthFault fault{};
         EarthworkChange change;
-        change.dirty={x0*spacingCm_,z0*spacingCm_,
-                      (x1+1)*spacingCm_,(z1+1)*spacingCm_};
-        change.vertices.reserve(size_t(count));
-        const int64_t radiusSq=r*r;
-        for(int64_t z=z0;z<=z1;++z)for(int64_t x=x0;x<=x1;++x){
-            const int64_t dx=x*spacingCm_-brush.centerXcm;
-            const int64_t dz=z*spacingCm_-brush.centerZcm;
-            const int64_t d2=dx*dx+dz*dz;
-            if(d2>radiusSq)continue;
-            const int64_t attenuation=(radiusSq-d2)*1000/radiusSq;
-            const int64_t amount=std::max<int64_t>(
-                1,int64_t(brush.depthCm)*attenuation/1000);
-            const EarthVertex key{x,z};
-            const int64_t before=heightAt(key);
-            const int64_t requested=brush.mode==EarthworkMode::Dig ?
-                std::max<int64_t>(bedrockCm_,before-amount):
-                before+amount;
-            if(requested>std::numeric_limits<int32_t>::max())
-                throw std::out_of_range("TerraWeave Earthworks height overflow");
-            if(before==requested)continue;
-            change.vertices.push_back({key,int32_t(before),int32_t(requested)});
+        if(brush.mode!=EarthworkMode::Dig && brush.mode!=EarthworkMode::Fill)
+            fault=fledge::EarthFault::Brush;
+        else
+            change.vertices=fledge::strokeEarth(brush,spacingCm_,bedrockCm_,
+                [this](int64_t x,int64_t z){return heightAt({x,z});},fault);
+        switch(fault){
+        case fledge::EarthFault::None:break;
+        case fledge::EarthFault::Brush:throw std::invalid_argument("TerraWeave Earthworks brush");
+        case fledge::EarthFault::Outside:throw std::out_of_range("TerraWeave Earthworks brush extent");
+        case fledge::EarthFault::TooMany:throw std::length_error("TerraWeave Earthworks stroke budget");
+        case fledge::EarthFault::TooHigh:throw std::out_of_range("TerraWeave Earthworks height overflow");
         }
+        const auto corner=[this](int64_t at){return detail::floorDiv(at,spacingCm_)*spacingCm_;};
+        const int64_t r=brush.radiusCm;
+        change.dirty={corner(brush.centerXcm-r),corner(brush.centerZcm-r),
+                      corner(brush.centerXcm+r)+spacingCm_,corner(brush.centerZcm+r)+spacingCm_};
         if(change.vertices.empty())return change;
         return commit(std::move(change));
     }

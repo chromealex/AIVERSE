@@ -27,9 +27,9 @@
     "engine/actor/ActorModule.cpp",
     "engine/actor/ActorModule.h",
     "engine/actor/ActorProjectiles.cpp",
-    "engine/fx/FxInternal.h",
+    "engine/fledge/fx_show.fdg",
     "engine/view/game/GameFx.cpp",
-    "engine/fx/ParticleSystem.cpp",
+    "engine/fx/fledge/ParticleSystem.cpp",
     "engine/fx/ParticleSystem.h",
     "engine/game/Combat.cpp",
     "engine/game/Components.h",
@@ -104,7 +104,7 @@
         "engine/view/ProjectilePresentation.h",
         "engine/sim/ProjectileData.h",
         "engine/game/ProjectilePrograms.cpp",
-        "engine/game/ProjectileEvents.h"
+        "engine/fledge/game/projectile_events.fdg"
       ]
     },
     "studio": {
@@ -114,7 +114,7 @@
         "engine/view/ProjectilePresentation.h",
         "engine/sim/ProjectileData.h",
         "engine/game/ProjectilePrograms.cpp",
-        "engine/game/ProjectileEvents.h"
+        "engine/fledge/game/projectile_events.fdg"
       ]
     },
     "inspector": {
@@ -124,7 +124,7 @@
         "engine/view/ProjectilePresentation.h",
         "engine/sim/ProjectileData.h",
         "engine/game/ProjectilePrograms.cpp",
-        "engine/game/ProjectileEvents.h"
+        "engine/fledge/game/projectile_events.fdg"
       ]
     },
     "persistence": {

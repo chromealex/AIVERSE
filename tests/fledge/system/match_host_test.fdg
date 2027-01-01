@@ -1,0 +1,581 @@
+// The server of matches as a program has it: lobbies, voices, the judge in its thread, replays, a machine that plays along, hosted matches over an encrypted
+// connection and the desk of a matchmaker over TCP. tests/net_mobile/battle_tests.cpp and tests/net_tests.cpp ask the same of the C++.
+use battle_control
+use encoding
+use fs
+use game/replay
+use game/match_letters as letters
+use game_data as data
+use map_info
+use match_bytes as bytes
+use judge_thread
+use match_host as host
+use match_house as house
+use match_ports
+use net_air
+use net_conn
+use net_sim
+use net_tickets
+use net_udp
+use net_ways
+use sockets
+use time
+use voice_net
+
+link "SocketHost.c"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const WALL: u64 = 1700000000000
+const COMPAT = "1.0|protocol:3|map:x"
+
+fn _settings() -> host.Settings {
+	let s = host.usual(r => net_ways.random(r))
+	s.udp_port = 0
+	s.web_port = 0
+	s.logs = false
+	return s
+}
+
+fn _closed() -> host.Server {
+	let s = _settings()
+	s.hosted_only = true
+	return host.new_server(s)
+}
+
+fn _claims(game: u64, player: str, slot: int, compat: str) -> net_tickets.Claims {
+	return net_tickets.Claims { game, until: WALL+600000, build: net_tickets.compat_hash(compat), player, slot, to_server: [], to_client: [] }
+}
+
+fn _allocation(id: u64, humans: int) -> host.Allocation {
+	let a = host.allocation(id, "g", COMPAT, "x", map_info.MapInfo { file: "heroduel", title: "", sum: 1, teams: [1, 2] })
+	a.rules = host.battle_rules(20)
+	for i in 1..3 { push(a.players, host.AllocatedPlayer { id: i<=humans ? "u"+str(i) : "", slot: i, team: i, kind: i<=humans ? 1 : 2, name: "", loadout: [] }) }
+	return a
+}
+
+// ---- a player
+
+struct Player {
+	conn: net_conn.Conn
+	got: {int: [u8]} // the last message of each kind
+	count: {int: int}
+}
+
+fn _player(c: net_conn.Conn) -> Player = Player { conn: c, got: {}, count: {} }
+
+fn _say(p: Player, kind: int, fill: fn(bytes.Bag)) {
+	let b = bytes.bag()
+	bytes.byte(b, kind)
+	fill(b)
+	p.conn.say(bytes.give(b), b.n)
+}
+
+fn _hello(b: bytes.Bag, name: str) {
+	bytes.word(b, 3)
+	bytes.words(b, name)
+	bytes.words(b, "g")
+	bytes.wide(b, name=="" ? 0 : u64(name[0]))
+	bytes.wide(b, 0)
+	bytes.wide(b, 0)
+	bytes.word(b, 0)
+}
+
+fn _hear(p: Player, now: long) {
+	p.conn.update(now)
+	for m in net_conn.all(p.conn) {
+		p.got[int(m[0])] = m
+		p.count[int(m[0])] = get(p.count, int(m[0]), 0)+1
+	}
+}
+
+fn _mail(p: Player, kind: int) -> bytes.Mail {
+	let m = bytes.mail()
+	let d = p.got[kind]
+	bytes.add(m.b, d, 1, len(d)-1)
+	return m
+}
+
+struct Scene {
+	server: host.Server
+	players: [Player]
+	now: long
+}
+
+fn _run(s: Scene, ms: long) {
+	let end = s.now+ms
+	while s.now<end {
+		for p in s.players { _hear(p, s.now) }
+		host.update(s.server, s.now)
+		s.now += 10
+	}
+	for p in s.players { _hear(p, s.now) }
+}
+
+fn _come(s: Scene, name: str) -> Player {
+	let two = net_conn.pair(net_conn.usual_pair())
+	host.add(s.server, two[1])
+	let p = _player(two[0])
+	push(s.players, p)
+	_say(p, 1, b => _hello(b, name))
+	return p
+}
+
+fn _come_trusted(s: Scene, game: u64, slot: int) -> Player {
+	let two = net_conn.pair(net_conn.usual_pair())
+	host.add_trusted(s.server, two[1], _claims(game, "u"+str(slot), slot, COMPAT))
+	let p = _player(two[0])
+	push(s.players, p)
+	_say(p, 1, b => _hello(b, "P"+str(slot)))
+	return p
+}
+
+fn _whole(b: bytes.Bag, tick: long, sum: u64) {
+	bytes.word(b, tick)
+	bytes.wide(b, sum)
+}
+
+test "who may play in a hosted match" {
+	let s = _closed()
+	let bad = _allocation(5, 2)
+	bad.players[1].slot = 1
+	if let _ = host.allocate(s, bad) { assert false } else e { assert contains(e, "twice") }
+	if let _ = host.allocate(s, _allocation(6, 0)) { assert false } else e { assert contains(e, "no human") }
+	host.allocate(s, _allocation(7, 2))?
+	if let _ = host.allocate(s, _allocation(7, 2)) { assert false }
+	assert host.admits(s, _claims(7, "u1", 1, COMPAT))&&!host.admits(s, _claims(7, "u1", 2, COMPAT))&&!host.admits(s, _claims(7, "mallory", 1, COMPAT))
+	assert !host.admits(s, _claims(7, "u1", 1, "0.9|protocol:3|map:x"))&&!host.admits(s, _claims(8, "u1", 1, COMPAT))
+	let quick = _allocation(9, 2)
+	quick.join_ms = 1000
+	host.allocate(s, quick)?
+	host.update(s, 10)
+	host.update(s, 2000)
+	let r = host.take_reports(s)
+	assert len(r)==1&&r[0].id==9&&r[0].aborted&&r[0].reason=="net.end.no_show"&&len(r[0].players)==2&&!r[0].agreed
+	assert host.release(s, 7)&&!host.release(s, 7)
+	let released = host.take_reports(s)
+	assert len(released)==1&&released[0].aborted&&released[0].reason=="net.end.released"
+	let scene = Scene { server: s, players: [], now: 3000 }
+	let p = _come(scene, "x")
+	_run(scene, 200)
+	assert has(p.got, letters.ERROR)
+	let error = letters.open(letters.ERROR,p.got[letters.ERROR][1..],[])?
+	assert letters.trouble(error).text.key=="net.error.ticket_required"
+	host.close(s)
+}
+
+fn _empty_input(b:bytes.Bag,tick:long) {
+	bytes.word(b,tick)
+	bytes.word(b,0)
+}
+
+test "a match goes on from a checkpoint" {
+	// Preserve the existing padded-frame tolerance cases as well.
+	for trial in 0..4 {
+		let delay = trial%2==0 ? 1 : 5
+		let a = _allocation(83, 2)
+		a.seed = 123
+		a.rules = house.RoomRules { ticks: 20, delay, window: 0, lag: 500, sums: 20, behind: 60, watch: false }
+		a.restore = host.Checkpoint { seed: 123, compat: COMPAT, tick: 60, sum: 111, elapsed: 0, count: 0, commands: [] }
+		let s = Scene { server: _closed(), players: [], now: 0 }
+		host.allocate(s.server, a)?
+		for i in 1..3 { _come_trusted(s, 83, i) }
+		let first = 60+delay
+		_run(s, 100)
+		assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick==first
+		for i in 0..2 {
+			if trial<2 { _say(s.players[i],15,b=>_empty_input(b,first)) }
+			else { _say(s.players[i],15,b=>_whole(b,first,0)) }
+			_run(s, 100)
+			assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick==first+i
+		}
+	}
+}
+
+test "a checkpoint needs the sums of both" {
+	let s = Scene { server: _closed(), players: [], now: 0 }
+	let a = _allocation(82, 2)
+	a.seed = 123
+	host.allocate(s.server, a)?
+	for i in 1..3 { _come_trusted(s, 82, i) }
+	_run(s, 3000)
+	for p in s.players { _say(p, 16, b => _whole(b, 20, 111)) }
+	_run(s, 100)
+	let c = host.checkpoint(s.server, 82)?
+	assert c.tick==20&&c.sum==111&&c.seed==123&&c.compat==COMPAT
+	_say(s.players[0], 16, b => _whole(b, 40, 222))
+	_run(s, 11000)
+	assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].tick>240
+	assert host.checkpoint(s.server, 82)?.tick==20&&host.checkpoint(s.server,82)?.sum==111
+	for p in s.players { _say(p, 16, b => _whole(b, 260, 333)) }
+	_run(s, 100)
+	assert host.checkpoint(s.server,82)?.tick==260&&host.checkpoint(s.server, 82)?.sum==333&&host.checkpoint(s.server, 81)==none
+}
+
+test "a match whose owner is silent" {
+	let s = Scene { server: _closed(), players: [], now: 0 }
+	host.allocate(s.server, _allocation(84, 2))?
+	for i in 1..3 { _come_trusted(s, 84, i) }
+	_run(s, 3000)
+	let h = host.hosted(s.server)
+	assert len(h)==1&&h[0].phase==1&&h[0].joined==2
+	s.players[0].conn.close()
+	_run(s, 100)
+	assert len(host.hosted(s.server))==1&&host.hosted(s.server)[0].phase==1
+	host.expire(s.server, 84)
+	_run(s, 100)
+	assert s.players[1].conn.state()==net_conn.ConnState.Closed&&len(host.take_reports(s.server))==0
+	for x in host.hosted(s.server) { assert x.phase==2 }
+}
+
+// ---- a lobby, from the first word to the replay
+
+fn _map(b: bytes.Bag) {
+	map_info.put(b, map_info.MapInfo { file: "maps/m.json", title: "M", sum: 77, teams: [1, 2] })
+}
+
+fn _create(b: bytes.Bag) {
+	bytes.words(b, "Room")
+	_map(b)
+	house.put_rules(b, host.usual_rules())
+}
+
+fn _join(b: bytes.Bag, id: long) {
+	bytes.word(b, id)
+	bytes.wide(b, 77)
+	bytes.byte(b, 0)
+}
+
+fn _command(b: bytes.Bag, tick, param: long) {
+	bytes.word(b, tick)
+	bytes.word(b, 1)
+	bytes.new_command(b, 1, 5, param, 2, 7, 8)
+}
+
+fn _result(b: bytes.Bag, tick: long, result: long, sum: u64) {
+	bytes.word(b, tick)
+	bytes.word(b, result)
+	bytes.wide(b, sum)
+}
+
+fn _judge(c: host.Case) -> host.Judgement {
+	time.sleep(30)
+	let good = c.game=="g"&&c.map_file=="maps/m.json"&&c.sum==77&&c.count>0&&len(c.sums)==1&&c.sums[0].sum==5
+	return host.Judgement { good, result: 2, tick: c.end, sum: 99, differs: 0, error: "" }
+}
+
+// Two players in a match, whose room is `room`.
+fn _lobby(s: Scene) -> long {
+	let a = _come(s, "Ann")
+	let b = _come(s, "Bob")
+	_run(s, 50)
+	_say(a, 3, x => _create(x))
+	_run(s, 50)
+	let room = bytes.get_word(_mail(a, 67))
+	_say(b, 4, x => _join(x, room))
+	_run(s, 50)
+	for p in [a, b] { _say(p, 10, x => bytes.byte(x, 1)) }
+	_run(s, 50)
+	_say(a, 11, x => bytes.room(x, 1))
+	_run(s, 100)
+	return room
+}
+
+test "a lobby, its judge and the replay" {
+	let folder = fs.temp_dir()?
+	fs.make_dir(folder+"/game")?
+	fs.write(folder+"/game/game.json", "{\"module\": \"actor\", \"rules\": \"r.json\"}")?
+	let set = _settings()
+	let lines: [str] = []
+	set.logs = true
+	set.log = x => push(lines, x)
+	set.build = "test"
+	set.replays = folder+"/replays"
+	set.ratings = folder+"/ratings.txt"
+	set.games["g"] = folder+"/game"
+	set.judge = judge_thread.in_thread(c => _judge(c))
+	let s = Scene { server: host.new_server(set), players: [], now: 0 }
+	_lobby(s)
+	let a = s.players[0]
+	let b = s.players[1]
+	assert has(a.got, 69)&&has(b.got, 69)&&host.stats(s.server).matches==1&&host.stats(s.server).clients==2
+	_say(a, 15, x => _command(x, 8, -5))
+	_run(s, 1500)
+	for p in s.players { _say(p, 16, x => _whole(x, 20, 5)) }
+	_run(s, 50)
+	_say(a, 17, x => _result(x, 25, 1, 1))
+	_say(b, 17, x => _result(x, 25, 2, 1))
+	_run(s, 50)
+	assert host.busy(s.server)
+	for i in 0..100 {
+		if !host.busy(s.server) { break }
+		time.sleep(10)
+		_run(s, 10)
+	}
+	assert !host.busy(s.server)&&has(a.got, 74)
+	assert bytes.get_word(_mail(a, 74))==2
+	let n = host.stats(s.server)
+	assert n.started==1&&n.finished==1&&n.verdicts==1&&n.matches==0
+	let r = replay.decode(encoding.bytes(fs.read(s.server.replay, 0, 1<<30)?)).replay?
+	assert r.module=="actor"&&ends_with(r.rules_path, "/game/r.json")&&ends_with(r.map_path, "/game/maps/m.json")&&r.build=="test"&&r.last_sum==99&&r.data_sum==77
+	assert len(r.commands)==3 // two say who has the seats
+	let c = r.commands[2]
+	assert c.tick==8&&c.type_==5&&c.param==-5&&c.player==1&&len(c.args_)==2&&len(r.sums)==1&&r.sums[0].value==5
+	assert contains(lines[0], "[     0.0] ")&&contains(join(lines, ""), "conn #1 loopback-b")&&contains(join(lines, ""), "replay ")
+	a.conn.close()
+	_run(s, 50)
+	host.close(s.server)
+	assert b.conn.state()==net_conn.ConnState.Closed
+}
+
+test "voices with datagrams and without" {
+	for quick in [true, false] {
+		let set = _settings()
+		set.voice = true
+		let s = Scene { server: host.new_server(set), players: [], now: 0 }
+		_lobby(s)
+		if !quick { // the listener's connection has none
+			let c = s.server.conns[2]
+			c.throw = (p, n) => false
+		}
+		let d = _voice()
+		assert net_conn.throw(s.players[0].conn, d)
+		_run(s, 50)
+		let t = s.server.traffic[0]
+		assert t.received==1&&t.forwarded==1
+		if quick {
+			let got = net_conn.catch(s.players[1].conn)?
+			assert len(got)==len(d)&&encoding.get_le(got, 2, 4)==1
+		} else {
+			let got = s.players[1].got[host.VOICE_RELAYED]
+			assert len(got)==len(d)+1&&encoding.get_le(got, 3, 4)==1
+		}
+		assert net_conn.catch(s.players[0].conn)==none
+	}
+}
+
+fn _voice() -> [u8] {
+	let d: [u8] = array(60, 0)
+	voice_net.write(voice_net.PacketHead { speaker: 0, seq: 3, size: 20, channel: 0, flags: 0 }, array(20, 7), d)
+	return d[..voice_net.HEAD+20]
+}
+
+struct Heard {
+	ticks: int
+	commands: long
+}
+
+fn _machine_hears(h: Heard, count: long) -> bool {
+	h.ticks += 1
+	h.commands += count
+	return h.ticks<40
+}
+
+test "a machine that plays along" {
+	let set = _settings()
+	let h = Heard { ticks: 0, commands: 0 }
+	set.machines = host.Machines { kind: 900, make: c => _make(c, h) }
+	let s = Scene { server: host.new_server(set), players: [], now: 0 }
+	_lobby(s)
+	assert len(s.server.machines)==1
+	_run(s, 1000)
+	assert h.ticks>10&&h.commands==3 // two say who has the seats
+	_run(s, 3000)
+	assert h.ticks==40&&len(s.server.machines)==0
+}
+
+fn _make(c: host.MachineCase, h: Heard) -> host.Machine? {
+	if c.game!="g"||c.map.file!="maps/m.json"||len(c.players)!=2||c.players[1].name!="Bob"||c.rules.ticks!=20 { return none }
+	return host.Machine { slots: [], take: t => _machine_takes(t), hear: (t, d, n) => _machine_hears(h, n), sum: t => none }
+}
+
+// At tick 4: a command about unit 3.
+fn _machine_takes(tick: long) -> [u8]? {
+	if tick!=4 { return none }
+	let b = bytes.bag()
+	bytes.word(b, tick)
+	bytes.byte(b, 0)
+	bytes.byte(b, 0)
+	bytes.byte(b, 900&255)
+	bytes.byte(b, 900>>8)
+	bytes.word(b, 0)
+	bytes.word(b, 1)
+	bytes.word(b, 3)
+	bytes.word(b, 1)
+	bytes.word(b, 0xFFFFFFFF)
+	bytes.word(b, 0)
+	for _ in 0..4 { bytes.wide(b, 0) }
+	return b.d[..b.n]
+}
+
+test "matches of someone else's matchmaker" {
+	let set = _settings()
+	let told: [str] = []
+	set.ticket = t => t=="good" ? host.Ticket { outside: "m1", user: 11, watches: false, name: "" } : none
+	set.started = x => push(told, "started "+x)
+	set.ended = e => push(told, $"{e.outside} {e.started} {e.reason!=""} {len(e.of.seats)} {e.of.seats[0].joined}")
+	let s = Scene { server: host.new_server(set), players: [], now: 0 }
+	let seat = host.ReservedSeat { team: 1, bot: false, name: "Ann", user: 11 }
+	let r = host.Reservation { outside: "m1", game: "g", map_file: "maps/m.json", rules: host.usual_rules(), seats: [seat, host.ReservedSeat { team: 2, bot: true, name: "", user: 0 }], wait: 5, fill: false }
+	host.reserve(s.server, r)?
+	if let _ = host.reserve(s.server, r) { assert false } else e { assert e!="" }
+	r.outside = "m2"
+	host.reserve(s.server, r)?
+	assert host.reservations(s.server)==2
+	let p = _come(s, "Ann")
+	_say(p, 13, b => _queue_ticket(b))
+	_run(s, 500)
+	assert host.reservations(s.server)==1&&told[0]=="started m1"&&has(p.got, 69)
+	_run(s, 6000)
+	assert host.reservations(s.server)==0&&told[1]=="m2 false true 2 false"
+}
+
+fn _queue_ticket(b: bytes.Bag) {
+	bytes.words(b, "ticket:good")
+	bytes.word(b, 1)
+	_map(b)
+}
+
+test "a hosted match over a bad encrypted link" {
+	let s = _closed()
+	let n = net_sim.new_network(5)
+	n.now = 1000
+	let key = net_ways.new_key()
+	let server = net_sim.address(10, 0, 0, 1, 27015)
+	host.attach(s, net_sim.open(n, server, net_sim.clean()), key, () => WALL+u64(n.now), net_udp.safe_times(), net_udp.SAFE_REPEAT)
+	let a = _allocation(31, 1)
+	a.players[0].loadout = encoding.bytes("deck")
+	a.data = encoding.bytes("pve")
+	host.allocate(s, a)?
+	let t = net_tickets.issue(r => net_ways.random(r), key, _claims(31, "u1", 1, COMPAT), "x:1")
+	let known = [false]
+	let p = _player(net_udp.connect_safe(net_sim.open(n, net_sim.address(10, 1, 0, 9, 41000), net_air.link("bad", known)), server, t, net_udp.safe_times(), net_udp.SAFE_REPEAT))
+	_say(p, 1, b => _hello(b, "Alice"))
+	for i in 0..1000 {
+		n.now += 10
+		host.update(s, n.now)
+		_hear(p, n.now)
+		if has(p.got, 69)&&has(p.got, 70) { break }
+	}
+	assert known[0]&&has(p.got, 77)&&has(p.got, 69)&&has(p.got, 70)
+	assert contains(str(p.got[77]), "deck")&&contains(str(p.got[77]), "pve")
+	assert host.stats(s).matches==1&&net_udp.sessions(s.safe?)==1
+	host.close(s)
+}
+
+// ---- the desk of a matchmaker
+
+struct Office {
+	desk: match_ports.Desk
+	key: [u8]
+	clock: [u64]
+}
+
+fn _office(s: host.Server, games: {str: str}) -> Office {
+	let key = net_ways.new_key()
+	let clock = [WALL]
+	return Office {
+		desk: match_ports.desk(s, match_ports.DeskSettings { key, most: 1, address: "203.0.113.5:27017", late: 30000, clock: () => clock[0], games }), key, clock
+	}
+}
+
+fn _read(o: Office, line: str) -> data.Node! {
+	let from = battle_control.signed(o.key, encoding.bytes(line))
+	if from==0 { fail("not signed") }
+	return data.parse(line[from..])?
+}
+
+fn _call(o: Office, text: str) -> data.Node! = _read(o, match_ports.answer(o.desk, encoding.bytes(battle_control.sign(o.key, text))))
+
+fn _yes(x: data.Node) -> bool = data.member(x, "ok").text=="true"
+
+fn _request(op, nonce, more: str) -> str = "{\"op\":\""+op+"\",\"ts\":\"1700000000000\",\"nonce\":\""+nonce+"\""+more+"}"
+
+const MATCH = ",\"match\":{\"matchId\":\"77\",\"gameId\":\"g\",\"compatKey\":\"1.0|protocol:3|map:x\",\"map\":@,\"seed\":\"5\",\"players\":[{\"playerId\":\"u1\",\"slot\":1,\"loadout\":\"0a0b\"},{\"slot\":2,\"bot\":true}]}"
+const MAP = "{\"file\":\"heroduel\",\"dataHash\":\"ab\",\"slotTeams\":[1,2]}"
+
+test "requests are signed, new and in time" {
+	let s = _closed()
+	let games: {str: str} = {}
+	let o = _office(s, games)
+	let alloc = _request("allocate", "n1", replace(MATCH, "@", MAP))
+	let r = _call(o, alloc)?
+	assert _yes(r)&&data.text_in(r, "matchId", "")=="77"&&data.text_in(r, "server", "")=="203.0.113.5:27017"&&match_ports.running(o.desk)==1
+	assert host.admits(s, _claims(77, "u1", 1, COMPAT))
+	assert !_yes(_call(o, alloc)?)
+	let wrong = _read(o, match_ports.answer(o.desk, encoding.bytes(battle_control.sign(net_ways.new_key(), alloc))))?
+	assert data.text_in(wrong, "error", "")=="bad signature"
+	o.clock[0] = WALL+600000
+	assert !_yes(_call(o, _request("status", "n2", ""))?)
+	o.clock[0] = WALL
+	assert starts_with(data.text_in(_call(o, replace(replace(alloc, "n1", "n3"), "77", "78"))?, "error", ""), "full")
+	let st = _call(o, _request("status", "n4", ""))?
+	assert data.member(st, "running").text=="1"&&len(data.member(st, "matches").items)==1&&data.text_in(data.member(st, "matches").items[0], "phase", "")=="waiting"
+	assert _yes(_call(o, _request("release", "n5", ",\"matchId\":\"77\""))?)
+	let reports = data.member(_call(o, _request("reports", "n6", ""))?, "reports").items
+	assert len(reports)==1&&data.text_in(reports[0], "matchId", "")=="77"&&data.member(reports[0], "aborted").text=="true"
+}
+
+test "the desk over TCP, with a map by its name" {
+	let folder = fs.temp_dir()?
+	fs.make_dir(folder+"/maps")?
+	fs.write(folder+"/rules.json", "{\"include\": \"more.json\"}")?
+	fs.write(folder+"/more.json", "{\"a\": 1}")?
+	fs.write(folder+"/maps/m.json", "{\"players\": [{\"team\": 3}, {}]}")?
+	let m = map_info.describe(folder, "maps/m.json", "rules.json", "")?
+	assert m.title=="maps/m.json"&&len(m.teams)==2&&m.teams[0]==3&&m.teams[1]==2&&m.sum==map_info.sum_of([folder+"/rules.json", folder+"/more.json", folder+"/maps/m.json"])
+	let s = _closed()
+	let o = _office(s, {"g": folder})
+	match_ports.listen_desk(o.desk, 0, true)?
+	let socket = sockets.tcp_connect(net_ways.address("127.0.0.1", o.desk.number, true)?)
+	let all = battle_control.sign(o.key, _request("allocate", "a", replace(MATCH, "@", "\"maps/m.json\"")))+"\r\n"+battle_control.sign(o.key, _request("status", "b", ""))+"\n"
+	let goes = encoding.bytes(all)
+	var sent = 0
+	var came = ""
+	let piece: [u8] = array(4096, 0)
+	for i in 0..1000 {
+		if sent<len(goes)&&sockets.tcp_state(socket)>0 { sent += max(0, sockets.tcp_send(socket, _at(goes, sent), min(100, len(goes)-sent))) }
+		match_ports.update_desk(o.desk)
+		let n = sockets.tcp_recv(socket, _at(piece, 0), 4096)
+		if n>0 { came += str(piece[..n]) }
+		if len(split(came, "\n"))==3 { break }
+		time.sleep(1)
+	}
+	let lines = split(came, "\n")
+	assert len(lines)==3&&_yes(_read(o, lines[0])?)&&data.member(_read(o, lines[1])?, "running").text=="1"
+	sockets.close(socket)
+	for i in 0..100 {
+		match_ports.update_desk(o.desk)
+		if len(o.desk.peers)==0 { break }
+		time.sleep(1)
+	}
+	assert len(o.desk.peers)==0
+	match_ports.close_desk(o.desk)
+}
+
+test "settings from a file" {
+	let s = host.load("{\"name\": \"N\", \"udpPort\": 5, \"games\": {\"a\": \"b\"}, \"voice\": {\"maxPacketsPerSec\": 900}, \"defaults\": {\"tickRate\": 30}, \"queues\": [{\"teams\": 99}, {\"id\": \"q\", \"title\": \"T\", \"tickRate\": 10}]}", r => net_ways.random(r))?
+	assert s.name=="N"&&s.udp_port==5&&s.web_port==27016&&s.games["a"]=="b"&&s.voice&&s.voices.rate==200&&s.logs
+	assert len(s.queues)==2&&s.queues[0].id=="queue1"&&s.queues[0].title=="queue1"&&s.queues[0].teams==16&&s.queues[0].rules.ticks==30&&s.queues[1].title=="T"&&s.queues[1].rules.ticks==10
+	assert host.battle_rules(0).window==12
+}
+
+test "players over real sockets" {
+	let set = _settings()
+	set.udp_port = 47115
+	set.web_port = 47116
+	let ports = match_ports.listen(host.new_server(set), true)?
+	if let _ = match_ports.listen(host.new_server(set), true) { assert false } else e { assert contains(e, "47115") }
+	let all = [_player(net_ways.connect("127.0.0.1:47115")?), _player(net_ways.connect("ws://127.0.0.1:47116")?)]
+	for p in all { _say(p, 1, b => _hello(b, "Ann")) }
+	var now: long = 1
+	while now<3000&&!(has(all[0].got, 64)&&has(all[1].got, 64)) {
+		match_ports.update(ports, now)
+		for p in all { _hear(p, now) }
+		time.sleep(1)
+		now += 1
+	}
+	assert has(all[0].got, 64)&&has(all[1].got, 64)&&host.stats(ports.server).clients==2
+	host.close(ports.server)
+	match_ports.close(ports)
+}

@@ -1,6 +1,6 @@
 """Minimal glTF 2.0 binary writer for animation-only files (node hierarchy + animations).
 
-The engine's glTF loader reads them (engine/render/ModelGltf.cpp) and a model's clip sidecar binds
+The engine's glTF loader reads them (engine/fledge/model_gltf.fdg) and a model's clip sidecar binds
 their channels to the model's nodes by path (engine/render/ModelClips.h)."""
 import json
 import struct

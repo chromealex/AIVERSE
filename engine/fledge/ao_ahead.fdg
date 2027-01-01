@@ -1,0 +1,488 @@
+// Rays for shadows in corners that the ray tracing hardware goes along first (engine/render/LumaWeaveHybridAoNative{Assist,AssistAdaptive,Diagnostic}.h).
+// AHEAD: what the hardware found makes a ray shorter; the exact trace in software goes along the short ray, and along the whole one only where that did
+// not find the same. CHECKED: both go along the whole ray, and the card counts how often they agree. In both the counts come back frames later.
+// GPU-TWIN: ao_hardware.fdg and ao_trace.fdg of the shaders. SIMD: exempt, a few numbers for each picture
+use ao_build as build
+use ao_hardware as hard
+use ao_passes as passes
+use ao_scratch as scratch
+use gpu
+
+const AHEAD = 0
+const CHECKED = 1
+
+value struct AoAheadNeed {
+	a, b, bytes, work: long // `a` and `b`: groups of four words for steps in between; work 0: it cannot be done
+	visits, none: int // of the short ray
+}
+
+fn _nothing() -> AoAheadNeed = AoAheadNeed { a: 0, b: 0, bytes: 0, work: 0, visits: 0, none: 0 }
+
+// `work` is the worst case, in which every ray needs the hardware, the short and the whole way; the whole way counts where rays are asked for.
+fn need(kind: int, rays, visits: long) -> AoAheadNeed {
+	let s = hard.steps_of(rays)
+	if s.work==0 { return _nothing() }
+	if kind==CHECKED { return AoAheadNeed { a: s.a, b: s.b, bytes: rays*64+32+16*(s.a+s.b), work: rays*2+s.work, visits: 0, none: 0 } }
+	if visits<8||visits>65536 { return _nothing() }
+	let short = min(32, visits/2)
+	return AoAheadNeed { a: 0, b: 0, bytes: rays*96, work: rays*(24*short+4)+s.work, visits: int(short), none: 0 }
+}
+
+// What a picture got to know: for AHEAD wrong rays, rays without a short way, those where it was enough and those where it was not; for CHECKED equal
+// hits, equal misses, contradictions and unknown ones. `whole`: all triangles were right.
+@c value struct AoAheadNews {
+	source, revision, view: u64
+	fence: long
+	rays, a, b, c, d: u32
+	valid, whole: bool
+}
+
+fn no_news() -> AoAheadNews = AoAheadNews { source: 0, revision: 0, view: 0, fence: 0, rays: 0, a: 0, b: 0, c: 0, d: 0, valid: false, whole: false }
+
+// AHEAD uses the first three buffers: what the hardware found, short rays, what they found. CHECKED: what the hardware found, what both say, steps, the end.
+@c value struct AoAheadRoom {
+	hits, second, third, fourth, last: build.AoBuffer
+	bytes, fence, asked: long // `asked`: the reading that is on its way
+	ticket: AoAheadNews
+	count: u32
+	ready, leaving: bool
+}
+
+@c value struct AoAheadState {
+	kind: int
+	busy, broken, known: bool
+	counting: bool // the picture is right already, only the counts may fail
+	counts: bool // they are on their way
+	latest: AoAheadNews
+}
+
+struct Ahead {
+	g: gpu.Gpu
+	kernel: fn(int) -> int
+	ledger: fn(int, long) -> long
+	s: [AoAheadState]
+	kernels: [u32]
+	rooms: [AoAheadRoom]
+}
+
+fn _empty() -> AoAheadRoom {
+	let b = build.no_buffer()
+	return AoAheadRoom { hits: b, second: b, third: b, fourth: b, last: b, bytes: 0, fence: 0, asked: 0, ticket: no_news(), count: 0, ready: false, leaving: false }
+}
+
+fn no_state(kind: int) -> AoAheadState = AoAheadState { kind, busy: false, broken: false, known: false, counting: false, counts: false, latest: no_news() }
+
+fn ahead(g: gpu.Gpu, kernel: fn(int) -> int, ledger: fn(int, long) -> long, kind: int) -> Ahead {
+	return Ahead { g, kernel, ledger, s: [no_state(kind)], kernels: array(hard.KERNELS, 0), rooms: array(3, _empty()) }
+}
+
+fn no_trial() -> AoTrial = AoTrial { tag: 0, fence: 0, view: 0, ahead: false }
+
+fn no_trials() -> AoTrials {
+	let none = AoPace { mean: 0.0, view: 0, samples: 0, none: 0 }
+	return AoTrials { soft: none, hard: none, last: 0, last_hard: 0, last_soft: 0, known: false, better: false }
+}
+
+fn ahead_bytes(rooms: [AoAheadRoom]) -> long {
+	var n: long = 0
+	for r in rooms { n += r.bytes }
+	return n
+}
+
+fn _forget(o: Ahead, i: int) {
+	if o.rooms[i].asked!=0 { gpu.drop(o.g, o.rooms[i].asked) }
+	o.rooms[i].asked = 0
+	o.rooms[i].ticket = no_news()
+}
+
+fn _drop(o: Ahead, i: int) {
+	_forget(o, i)
+	let r = o.rooms[i]
+	for b in [r.hits, r.second, r.third, r.fourth, r.last] { scratch.drop_buffer(o.g, b) }
+	var e = _empty()
+	e.bytes = r.bytes
+	e.fence = r.fence
+	e.count = r.count
+	o.rooms[i] = e
+}
+
+fn _done_with(r: AoAheadRoom, done: long) -> bool = !r.leaving&&r.asked==0&&r.fence<=done
+
+fn _leave_all(o: Ahead, done, fence: long) {
+	for i in 0..len(o.rooms) {
+		if o.rooms[i].bytes!=0&&_done_with(o.rooms[i], done) {
+			_drop(o, i)
+			o.rooms[i].leaving = true
+			o.rooms[i].fence = fence
+		}
+	}
+}
+
+fn _hear(o: Ahead, i: int) {
+	let r = o.rooms[i]
+	let size = gpu.ready(o.g, r.asked)
+	if size<0 { return }
+	if size==32 {
+		let w: [u32] = array(8, 0)
+		gpu.take_into(o.g, r.asked, w)
+		o.rooms[i].asked = 0
+		let rays = long(r.ticket.rays)
+		let whole = long(w[4])==1
+		var good = long(w[0])+long(w[1])+long(w[2])+long(w[3])==rays&&w[6]==0&&w[7]==0
+		if o.s[0].kind==AHEAD { good = good&&long(w[4])==rays&&w[5]==0 } else { good = good&&long(w[4])<=1&&long(w[5])==rays&&(whole||w[0]==0&&w[1]==0&&w[2]==0) }
+		let last = o.s[0].latest
+		if good&&(r.ticket.fence>last.fence||r.ticket.fence==last.fence&&r.ticket.view>=last.view) {
+			var n = r.ticket
+			n.valid = true
+			n.whole = o.s[0].kind==CHECKED&&whole
+			n.a = w[0]
+			n.b = w[1]
+			n.c = w[2]
+			n.d = w[3]
+			o.s[0].latest = n
+		}
+	}
+	_forget(o, i)
+}
+
+fn collect(o: Ahead, until: long) {
+	if o.s[0].broken { return }
+	let done = min(until, gpu.done_fence(o.g))
+	o.ledger(hard.COLLECT, done)
+	for i in 0..len(o.rooms) {
+		let r = o.rooms[i]
+		if r.leaving&&r.fence<=done {
+			if r.bytes!=0 { o.ledger(hard.RETIRE, r.bytes) }
+			o.rooms[i] = _empty()
+		} else if r.asked!=0&&r.fence<=done { _hear(o, i) }
+	}
+}
+
+fn _choose(o: Ahead, count, bytes, memory, done, fence: long) -> int {
+	if ahead_bytes(o.rooms)<=memory {
+		for i in 0..len(o.rooms) {
+			let r = o.rooms[i]
+			if r.ready&&_done_with(r, done)&&long(r.count)>=count { return i }
+		}
+	}
+	// What the card gives back late is not free in this frame.
+	_leave_all(o, done, fence)
+	let now = ahead_bytes(o.rooms)
+	if now>memory||bytes>memory-now { return -1 }
+	for i in 0..len(o.rooms) {
+		if o.rooms[i].bytes==0 { return i }
+	}
+	return -1
+}
+
+fn _fill(o: Ahead, i: int, count: long, n: AoAheadNeed, fence: long) -> bool {
+	if o.ledger(hard.RESERVE, n.bytes)==0 { return false }
+	let checked = o.s[0].kind==CHECKED
+	let label = checked ? "Native AO diagnostic scratch" : "Native AO prefix scratch"
+	o.rooms[i].bytes = n.bytes
+	o.rooms[i].fence = fence
+	o.rooms[i].count = count
+	o.rooms[i].hits = hard.fixed_buffer(o.g, count*32, label)
+	if !hard.made(o.g, o.rooms[i].hits) { return false }
+	o.rooms[i].second = hard.fixed_buffer(o.g, count*32, label)
+	if !hard.made(o.g, o.rooms[i].second) { return false }
+	if !checked {
+		o.rooms[i].third = hard.fixed_buffer(o.g, count*32, label)
+		if !hard.made(o.g, o.rooms[i].third) { return false }
+	} else {
+		if n.a!=0 {
+			o.rooms[i].third = hard.fixed_buffer(o.g, n.a*16, label)
+			if !hard.made(o.g, o.rooms[i].third) { return false }
+		}
+		if n.b!=0 {
+			o.rooms[i].fourth = hard.fixed_buffer(o.g, n.b*16, label)
+			if !hard.made(o.g, o.rooms[i].fourth) { return false }
+		}
+		o.rooms[i].last = hard.fixed_buffer(o.g, 32, label)
+		if !hard.made(o.g, o.rooms[i].last) { return false }
+	}
+	o.rooms[i].ready = true
+	return true
+}
+
+// All about the rays of a picture. `good`: the scene in software is of copies without holes, of the same source and version as the one in hardware.
+@c value struct AoAheadAsk {
+	rays, found: build.AoBuffer // for AHEAD `found` is written, for CHECKED it has what the software found
+	source, view: u64
+	count, memory, work: long
+	error, tolerance: f32
+	good: bool
+}
+
+fn _ask_back(o: Ahead, i: int, from: build.AoBuffer, scene: hard.AoHardScene, count, fence: long) -> bool {
+	let asked = gpu.read_buffer(o.g, int(from.handle), 0, 32)
+	if asked==0 { return false }
+	o.rooms[i].asked = asked
+	o.rooms[i].ticket = AoAheadNews { source: scene.source, revision: scene.revision, view: scene.view, fence, rays: count, a: 0, b: 0, c: 0, d: 0, valid: false, whole: false }
+	return true
+}
+
+fn _one_step(o: Ahead, kernel: int, buffers: [int], n, next: long, later: bool, count, fence: long) -> bool {
+	let u: [u32] = array(4, 0)
+	u[0] = n
+	u[1] = next
+	u[2] = later ? 1 : 0
+	u[3] = count
+	return gpu.run(o.g, kernel, buffers, u, next, 1)&&hard.still_same(o.g, fence)
+}
+
+// Counts how the rays ended. Nobody needs the short rays any more: they give the memory for it.
+fn _count(o: Ahead, i: int, scene: hard.AoHardScene, count, fence: long) -> bool {
+	if !hard.have_kernel(o.kernels, o.kernel, hard.COUNT)||!hard.still_same(o.g, fence) { return false }
+	let r = o.rooms[i]
+	var from = r.hits
+	var to = r.second
+	var later = false
+	var odd = false
+	var n = count
+	while true {
+		let next = (n+hard.FAN-1)/hard.FAN
+		to = odd ? r.third : r.second
+		if !hard.holds(o.g, from, n*(later ? 16 : 4))||!hard.holds(o.g, to, next==1 ? 32 : next*16)||from.handle==to.handle { return false }
+		if !_one_step(o, int(o.kernels[hard.COUNT]), [int(from.handle), int(to.handle)], n, next, later, count, fence) { return false }
+		if next==1 { break }
+		from = to
+		n = next
+		later = true
+		odd = !odd
+	}
+	return _ask_back(o, i, to, scene, count, fence)&&hard.still_same(o.g, fence)
+}
+
+fn _count_checked(o: Ahead, i: int, all: build.AoBuffer, count, fence: long) -> bool {
+	let r = o.rooms[i]
+	var from = r.second
+	var later = false
+	var odd = false
+	var n = count
+	while true {
+		let next = (n+hard.FAN-1)/hard.FAN
+		let to = next==1 ? r.last : odd ? r.fourth : r.third
+		if !hard.holds(o.g, from, n*(later ? 16 : 32))||!hard.holds(o.g, to, next==1 ? 32 : next*16)||from.handle==to.handle||all.handle==from.handle||all.handle==to.handle { return false }
+		if !_one_step(o, int(o.kernels[hard.ANSWERS]), [int(from.handle), int(to.handle), int(all.handle)], n, next, later, count, fence) { return false }
+		if next==1 { return true }
+		from = to
+		n = next
+		later = true
+		odd = !odd
+	}
+	return false
+}
+
+fn _trace_ahead(o: Ahead, i: int, a: AoAheadAsk, scene: hard.AoHardScene, soft: passes.AoTraceScene, n: AoAheadNeed, fence: long) -> bool {
+	let g = o.g
+	let q = hard.have_kernel(o.kernels, o.kernel, hard.QUERY)
+	let p = hard.have_kernel(o.kernels, o.kernel, hard.SHORTER)
+	let t = hard.have_kernel(o.kernels, o.kernel, hard.TRACE)
+	let h = hard.have_kernel(o.kernels, o.kernel, hard.HINTED)
+	if !q||!p||!t||!h||!o.rooms[i].ready&&!_fill(o, i, a.count, n, fence) { return false }
+	let r = o.rooms[i]
+	let size = a.count*32
+	let all = [a.rays, a.found, scene.all, scene.right, soft.triangles, soft.nodes, soft.copies, r.hits, r.second, r.third]
+	let least = [size, size, 4, long(scene.triangles)*4, long(soft.triangle_count)*48, long(soft.node_count)*48, long(soft.copy_count)*64, size, size, size]
+	for k in 0..len(all) {
+		if !hard.holds(g, all[k], least[k]) { return false }
+	}
+	if !hard.distinct(all) { return false }
+	o.rooms[i].fence = fence
+	if !hard.query(g, int(o.kernels[hard.QUERY]), scene, a.source, a.view, a.rays, r.hits, a.count, a.count) { return false }
+	let u: [u32] = array(8, 0)
+	u[0] = a.count
+	u[1] = scene.copies
+	u[2] = scene.triangles
+	u[4] = gpu.bits(a.error)
+	u[5] = gpu.bits(soft.edge_guard)
+	if !gpu.run(g, int(o.kernels[hard.SHORTER]), [int(a.rays.handle), int(r.hits.handle), int(r.second.handle)], u, a.count, 1)||!hard.still_same(g, fence) { return false }
+	// No number of the hardware becomes an answer: the short way is gone along by the same exact trace, with few steps.
+	let none = build.no_buffer()
+	var short = soft
+	short.visits = n.visits
+	if !passes.trace(g, int(o.kernels[hard.TRACE]), short, r.second, r.third, a.count, a.error, a.tolerance, a.count*soft.visit_work*long(n.visits), none, none, none)||!hard.still_same(g, fence) { return false }
+	// The hits of the hardware are not needed any more: their first words get what was decided for each ray.
+	if !passes.trace(g, int(o.kernels[hard.HINTED]), soft, a.rays, a.found, a.count, a.error, a.tolerance, a.count*soft.visit_work*long(soft.visits), r.second, r.third, r.hits)||!hard.still_same(g, fence) { return false }
+	o.s[0].counting = true
+	o.s[0].counts = _count(o, i, scene, a.count, fence)
+	return true
+}
+
+fn _trace_checked(o: Ahead, i: int, a: AoAheadAsk, scene: hard.AoHardScene, soft: passes.AoTraceScene, n: AoAheadNeed, fence: long) -> bool {
+	let g = o.g
+	let q = hard.have_kernel(o.kernels, o.kernel, hard.QUERY)
+	let c = hard.have_kernel(o.kernels, o.kernel, hard.COMPARE)
+	let s = hard.have_kernel(o.kernels, o.kernel, hard.ANSWERS)
+	if !q||!c||!s||!o.rooms[i].ready&&!_fill(o, i, a.count, n, fence) { return false }
+	let r = o.rooms[i]
+	if !hard.compare_fits(g, scene, soft, a.rays, r.hits, a.found, r.second, a.count) { return false }
+	if !hard.distinct([a.rays, a.found, scene.all, scene.right, soft.triangles, soft.nodes, soft.copies, r.hits, r.second, r.third, r.fourth, r.last]) { return false }
+	o.rooms[i].fence = fence
+	if !hard.query(g, int(o.kernels[hard.QUERY]), scene, a.source, a.view, a.rays, r.hits, a.count, a.count) { return false }
+	if !hard.compare(g, int(o.kernels[hard.COMPARE]), scene, a.rays, r.hits, a.found, r.second, a.count, a.error, a.tolerance, soft.edge_guard)||!hard.still_same(g, fence) { return false }
+	return _count_checked(o, i, scene.all, a.count, fence)&&_ask_back(o, i, r.last, scene, a.count, fence)
+}
+
+// Whether there is anything to do; then the ledger has to be there.
+fn wanted(g: gpu.Gpu, s: AoAheadState, a: AoAheadAsk, scene: hard.AoHardScene, soft: passes.AoTraceScene) -> bool {
+	let fence = gpu.fence(g)
+	let n = need(s.kind, a.count, long(soft.visits))
+	return !s.busy&&!s.broken&&n.work!=0&&n.bytes<=a.memory&&n.work<=a.work&&fence!=0&&fence>gpu.done_fence(g)&&gpu.healthy(g)&&gpu.fact(g, gpu.RAY_HARDWARE)!=0&&
+		hard.pair_fits(scene, soft, a.good, a.source, a.view, fence, a.error, a.tolerance)
+}
+
+// AHEAD: writes what the rays found; if not, the caller may let them all go in software. CHECKED: compares.
+fn run(o: Ahead, a: AoAheadAsk, scene: hard.AoHardScene, soft: passes.AoTraceScene) -> bool {
+	let fence = gpu.fence(o.g)
+	let done = gpu.done_fence(o.g)
+	let n = need(o.s[0].kind, a.count, long(soft.visits))
+	o.s[0].counting = false
+	o.s[0].counts = false
+	collect(o, done)
+	let i = _choose(o, a.count, n.bytes, a.memory, done, fence)
+	if i<0 { return false }
+	o.s[0].busy = true
+	let ok = o.s[0].kind==AHEAD ? _trace_ahead(o, i, a, scene, soft, n, fence) : _trace_checked(o, i, a, scene, soft, n, fence)
+	return finish(o, ok, fence)
+}
+
+fn finish(o: Ahead, ok: bool, fence: long) -> bool {
+	o.s[0].busy = false
+	if hard.still_same(o.g, fence) { return ok }
+	o.s[0].broken = true
+	return false
+}
+
+fn trim(o: Ahead) {
+	if o.s[0].busy||o.s[0].broken||!gpu.healthy(o.g) { return }
+	let done = gpu.done_fence(o.g)
+	let fence = gpu.fence(o.g)
+	collect(o, done)
+	if fence>done { _leave_all(o, done, fence) }
+}
+
+fn can_go(g: gpu.Gpu, s: AoAheadState, rooms: [AoAheadRoom], until: long) -> bool {
+	if s.busy||s.broken { return false }
+	let done = s.known ? min(until, gpu.done_fence(g)) : until
+	for r in rooms {
+		if r.bytes!=0&&r.fence>done { return false }
+	}
+	return true
+}
+
+// After the card has done everything.
+fn drop(o: Ahead) {
+	for i in 0..len(o.rooms) {
+		_drop(o, i)
+		if o.rooms[i].bytes!=0 { o.ledger(hard.RETIRE, o.rooms[i].bytes) }
+		o.rooms[i] = _empty()
+	}
+	for i in hard.QUERY..hard.KERNELS {
+		if o.kernels[i]!=0 { gpu.destroy_compute(o.g, int(o.kernels[i])) }
+		o.kernels[i] = 0
+	}
+}
+
+// Whether the hardware is worth it: measured on the same scene, camera and picture. It changes only the way, never the answer.
+
+@c value struct AoPace {
+	mean: f64
+	view: long
+	samples, none: int
+}
+
+@c value struct AoTrial {
+	tag, fence, view: long
+	ahead: bool
+}
+
+@c value struct AoTrials {
+	soft, hard: AoPace
+	last, last_hard, last_soft: long // pictures
+	known, better: bool
+}
+
+const _FRESH = 128 // pictures for which a measurement is good
+
+fn _fresh(p: AoPace, view: long) -> bool = p.samples!=0&&view>=p.view&&view-p.view<=_FRESH
+
+fn _sure(p: AoPace, view: long) -> bool = _fresh(p, view)&&p.samples>=3
+
+fn _added(old: AoPace, ms: f64, view: long) -> AoPace {
+	var p = old
+	if view<=p.view||!(ms>0.0)||ms-ms!=0.0 { return p }
+	if !_fresh(p, view) {
+		p.mean = 0.0
+		p.samples = 0
+	}
+	p.samples = min(32, p.samples+1)
+	p.mean += (ms-p.mean)*(1.0/f64(min(8, p.samples)))
+	p.view = view
+	return p
+}
+
+const NOT_YET = -1e300 // in place of a time: it is still on its way
+
+// Takes the times that have come. `take`: the time of a tag in ms, NOT_YET, or something that is no time.
+fn times(s: [AoTrials], trials: [AoTrial], view, done: long, take: fn(long) -> f64, cancel: fn(long)) {
+	for i in 0..len(trials) {
+		let t = trials[i]
+		if t.tag==0 { continue }
+		if view<t.view||view-t.view>240 {
+			cancel(t.tag)
+		} else {
+			if t.fence>done { continue }
+			let ms = take(t.tag)
+			if ms==NOT_YET { continue }
+			if view-t.view<=_FRESH {
+				if t.ahead { s[0].hard = _added(s[0].hard, ms, t.view) } else { s[0].soft = _added(s[0].soft, ms, t.view) }
+			}
+		}
+		trials[i] = AoTrial { tag: 0, fence: 0, view: 0, ahead: false }
+	}
+	let o = s[0]
+	if !_sure(o.soft, view)||!_sure(o.hard, view) {
+		s[0].better = false
+	} else if o.better {
+		if o.hard.mean>=o.soft.mean*0.95 { s[0].better = false }
+	} else if o.hard.mean<o.soft.mean*0.85 { s[0].better = true }
+}
+
+fn _waits(trials: [AoTrial], ahead: bool) -> bool {
+	for t in trials {
+		if t.tag!=0&&t.ahead==ahead { return true }
+	}
+	return false
+}
+
+// Whether the hardware goes ahead in this picture: at first the software is measured, then the hardware now and then, then the better one with a
+// look at the other from time to time.
+fn choose(s: [AoTrials], trials: [AoTrial], view: long) -> bool {
+	let o = s[0]
+	if view!=o.last||!o.known { return false }
+	var ahead = false
+	if _sure(o.soft, view) {
+		if o.better {
+			ahead = view-o.last_soft<16||_waits(trials, false)
+		} else {
+			let pause = _sure(o.hard, view) ? 32 : 4
+			ahead = view-o.last_hard>=pause&&!_waits(trials, true)
+		}
+	}
+	if ahead { s[0].last_hard = view } else { s[0].last_soft = view }
+	return ahead
+}
+
+// What is known now: times and how many samples; 0 where it is too old.
+value struct AoPaces {
+	soft_ms, hard_ms: f64
+	soft_samples, hard_samples: int
+}
+
+fn paces(s: AoTrials) -> AoPaces {
+	let a = _fresh(s.soft, s.last)
+	let b = _fresh(s.hard, s.last)
+	return AoPaces { soft_ms: a ? s.soft.mean : 0.0, hard_ms: b ? s.hard.mean : 0.0, soft_samples: a ? s.soft.samples : 0, hard_samples: b ? s.hard.samples : 0 }
+}

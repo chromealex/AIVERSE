@@ -1,0 +1,176 @@
+// Rays through the picture of depths, without the graphics card: the nearest and the farthest depth of ever larger squares let a ray jump
+// over what it cannot hit. The twin on the graphics card is engine/compute/shaders/ao_trace.fdg.
+use math
+
+struct Level {
+	width, height: int
+	near, far: [f32] // of each square; 0 is at the eye, 1 is nothing
+}
+
+// Depths of a picture and all levels above it, to one square. `reversed`: 1 is at the eye.
+fn pyramid(width, height: int, depth: [f32], reversed: bool) -> [Level]? {
+	if width<1||height<1||width>16384||height>16384||len(depth)!=width*height { return none }
+	for z in depth {
+		if !(z>=0.0&&z<=1.0) { return none }
+	}
+	let first = map(depth, z => f32(reversed ? 1.0-f64(z) : f64(z)))
+	let out = [Level { width: width, height: height, near: first, far: first }]
+	while out[len(out)-1].width>1||out[len(out)-1].height>1 {
+		let from = out[len(out)-1]
+		let w = (from.width+1)/2
+		let h = (from.height+1)/2
+		let next = Level { width: w, height: h, near: [], far: [] }
+		for y in 0..h {
+			for x in 0..w {
+				var near = 1.0
+				var far = 0.0
+				for b in y*2..min(y*2+2, from.height) {
+					for a in x*2..min(x*2+2, from.width) {
+						near = min(near, f64(from.near[b*from.width+a]))
+						far = max(far, f64(from.far[b*from.width+a]))
+					}
+				}
+				push(next.near, f32(near))
+				push(next.far, f32(far))
+			}
+		}
+		push(out, next)
+	}
+	return out
+}
+
+value struct Point { x, y, z: f64 } // pixels and depth
+
+enum Answer { Nothing, Hit, Gave_Up, Wrong }
+
+value struct Found {
+	answer: Answer
+	t: f64 // along the line, 0..1
+	sure: f64 // less near the edge of the picture
+	visits: int
+}
+
+value struct _Square {
+	level, x, y: int
+	from, to: f64 // along the line
+}
+
+value struct _Span { from, to: f64 }
+
+fn _clip(s: _Span, start, step, low, high: f64) -> _Span {
+	if step==0.0 { return start>=low&&start<high ? s : _Span { from: 1.0, to: 0.0 } }
+	let a = (low-start)/step
+	let b = (high-start)/step
+	return _Span { from: max(s.from, min(a, b)), to: min(s.to, max(a, b)) }
+}
+
+fn _through(levels: [Level], a, b: Point, level, x, y: int, s: _Span) -> _Square {
+	let size = f64(1<<level)
+	let across = _clip(s, a.x, b.x-a.x, f64(x)*size, min(f64(x+1)*size, f64(levels[0].width)))
+	let both = _clip(across, a.y, b.y-a.y, f64(y)*size, min(f64(y+1)*size, f64(levels[0].height)))
+	return _Square { level: level, x: x, y: y, from: both.from, to: both.to }
+}
+
+// Where the line from `a` to `b` first goes behind a surface that is `thick` deep. Gives up after `most` squares.
+fn trace(levels: [Level], a, b: Point, thick, start: f64, most: int) -> Found {
+	let finite = abs(a.x)+abs(a.y)+abs(b.x)+abs(b.y)<math.INF
+	if len(levels)==0||most<1||!(thick>=0.0&&thick<math.INF)||!(start>=0.0&&start<=1.0)||!finite||!(a.z>=0.0&&a.z<=1.0&&b.z>=0.0&&b.z<=1.0) {
+		return Found { answer: Answer.Wrong, t: 0.0, sure: 0.0, visits: 0 }
+	}
+	let open: [_Square] = []
+	let root = _through(levels, a, b, len(levels)-1, 0, 0, _Span { from: start, to: 1.0 })
+	if root.from<root.to { push(open, root) }
+	let dz = b.z-a.z
+	var visits = 0
+	var best = math.INF
+	while len(open)>0 {
+		let n = pop(open)
+		if n.from>=best { continue }
+		if visits==most { return Found { answer: Answer.Gave_Up, t: 0.0, sure: 0.0, visits: visits } }
+		visits++
+		let l = levels[n.level]
+		let near = f64(l.near[n.y*l.width+n.x])
+		let far = f64(l.far[n.y*l.width+n.x])+thick
+		if near>=1.0 { continue }
+		var from = n.from
+		if dz==0.0 {
+			if a.z<near||a.z>far { continue }
+		} else {
+			let t0 = (near-a.z)/dz
+			let t1 = (far-a.z)/dz
+			from = max(from, min(t0, t1))
+			if from>min(n.to, max(t0, t1)) { continue }
+		}
+		if n.level==0 {
+			if from<n.to { best = min(best, from) }
+			continue
+		}
+		let under = levels[n.level-1]
+		let first = len(open)
+		for y in n.y*2..min(n.y*2+2, under.height) {
+			for x in n.x*2..min(n.x*2+2, under.width) {
+				let k = _through(levels, a, b, n.level-1, x, y, _Span { from: n.from, to: n.to })
+				if k.from>=k.to { continue }
+				push(open, k)
+				var i = len(open)-1
+				while i>first&&open[i-1].from<k.from { // the first of the line is taken first
+					open[i] = open[i-1]
+					i--
+				}
+				open[i] = k
+			}
+		}
+	}
+	if best==math.INF { return Found { answer: Answer.Nothing, t: 0.0, sure: 0.0, visits: visits } }
+	let x = a.x+(b.x-a.x)*best
+	let y = a.y+(b.y-a.y)*best
+	let edge = min(min(x, y), min(f64(levels[0].width)-x, f64(levels[0].height)-y))
+	return Found { answer: Answer.Hit, t: best, sure: min(max(edge/8.0, 0.0), 1.0), visits: visits }
+}
+
+fn _depths() -> [f32] = map(range(0, 40*25), i => f32(i%40>20&&i/40>8 ? 0.3 : 0.8+f64(i*7%11)*0.01))
+
+test "levels of depth" {
+	if let p = pyramid(40, 25, _depths(), false) {
+		assert len(p)==7&&p[1].width==20&&p[1].height==13&&p[6].width==1
+		assert p[6].near[0]==f32(0.3)&&p[6].far[0]==f32(0.9)
+	} else { assert false }
+	if let p = pyramid(2, 1, [0.25, 1.0], true) { assert p[1].near[0]==0.0&&p[1].far[0]==0.75 } else { assert false }
+	if let _ = pyramid(2, 2, [0.25, 1.0], true) { assert false }
+	if let _ = pyramid(2, 1, [0.25, 1.5], true) { assert false }
+}
+
+test "the same as pixel by pixel" {
+	let depth = _depths()
+	if let p = pyramid(40, 25, depth, false) {
+		var hits = 0
+		for i in 0..300 {
+			let a = Point { x: f64(i*7%40)+0.5, y: f64(i*3%25)+0.25, z: f64(i%9)*0.1 }
+			let b = Point { x: f64(i*11%40)+0.75, y: f64(i*13%25)+0.5, z: f64(i*5%11)*0.1 }
+			var best = math.INF
+			for k in 0..len(depth) { // each pixel on its own
+				let s = _through(p, a, b, 0, k%40, k/40, _Span { from: 0.001, to: 1.0 })
+				if s.from>=s.to { continue }
+				let near = f64(depth[k])
+				let dz = b.z-a.z
+				if dz==0.0 {
+					if a.z>=near&&a.z<=near+0.05 { best = min(best, s.from) }
+					continue
+				}
+				let from = max(s.from, min((near-a.z)/dz, (near+0.05-a.z)/dz))
+				if from<=min(s.to, max((near-a.z)/dz, (near+0.05-a.z)/dz))&&from<s.to { best = min(best, from) }
+			}
+			let f = trace(p, a, b, 0.05, 0.001, 10000)
+			assert f.answer==(best<math.INF ? Answer.Hit : Answer.Nothing)
+			if best<math.INF {
+				assert f.t==best
+				hits++
+			}
+		}
+		assert hits>50&&hits<250
+		let f = trace(p, Point { x: 5.0, y: 12.0, z: 0.32 }, Point { x: 35.0, y: 12.0, z: 0.32 }, 0.05, 0.001, 10000)
+		assert abs(f.t-16.0/30.0)<0.000001&&f.sure==1.0&&f.visits<60
+		assert trace(p, Point { x: 5.0, y: 12.0, z: 0.32 }, Point { x: 35.0, y: 12.0, z: 0.32 }, 0.05, 0.001, 3).answer==Answer.Gave_Up
+		assert trace(p, Point { x: 5.0, y: 12.0, z: 1.5 }, Point { x: 35.0, y: 12.0, z: 0.32 }, 0.05, 0.001, 3).answer==Answer.Wrong
+	} else { assert false }
+}

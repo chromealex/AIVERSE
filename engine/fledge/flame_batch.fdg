@@ -1,0 +1,214 @@
+// What the picture of several effects needs beside their parts: which parts are near a cell, all effects in one box for one ray, and
+// which effects a tile of the screen may show. The readers are flames.fdg and volume_view.fdg.
+use flame_rows as rows_of
+use flames
+use records as rec
+
+const CELL_ROWS = 66 // low corner, size, 64 cells
+const MOST_EFFECTS = 8
+const MOST_PARTS = 128
+const MOST_MASKS = 64
+const FIRST: int = 2+3*MOST_EFFECTS // the row of the first effect
+const TILE_ROWS = 64
+const _EPSILON: f32 = 1.1920929e-7
+
+// Rows with the parts that each of 4*4*4 cells touches, as four numbers of 16 bits. Gives how many parts all cells have together, below 0
+// if the cells do not save more than they cost, or 0 if the parts cannot be put into cells. A bit too much is no mistake: the part itself
+// is asked in the end.
+fn cells(parts: [vec4], from, count: int, to: [vec4], at: int) -> int {
+	if count<1||count>64 { return 0 }
+	var low = vec3(0.0)
+	var high = vec3(0.0)
+	let ends: [vec3] = array(2*count, vec3(0.0))
+	for i in 0..count {
+		let row = from+i*rows_of.PART_ROWS
+		let c = parts[row].xyz
+		let flags = parts[row+7]
+		let r = parts[row+1].xyz*vec3(flags.y, 1.0, flags.z)
+		let far = _most(c)
+		let wide = _most(r)
+		if !(far<=rows_of.FAR&&wide<=rows_of.FAR&&r.x>0.0&&r.y>0.0&&r.z>0.0) { return 0 }
+		let pad = vec3(16.0*_EPSILON*max(1.0, max(far, wide)))
+		ends[2*i] = c-r-pad
+		ends[2*i+1] = c+r+pad
+		low = i==0 ? ends[2*i] : min(low, ends[2*i])
+		high = i==0 ? ends[2*i+1] : max(high, ends[2*i+1])
+	}
+	let size = high-low
+	if !(size.x>0.0&&size.y>0.0&&size.z>0.0) { return 0 }
+	// Which parts touch each of the four slabs across x, y and z: a cell has those that touch all three of its slabs.
+	let slabs: [long] = array(12, 0)
+	var all = 0
+	let cx = 4.0/f64(size.x)
+	let cy = 4.0/f64(size.y)
+	let cz = 4.0/f64(size.z)
+	for i in 0..count {
+		all += _touch(slabs, 0, i, ends[2*i].x, ends[2*i+1].x, low.x, cx)*_touch(slabs, 4, i, ends[2*i].y, ends[2*i+1].y, low.y, cy)*_touch(slabs, 8, i, ends[2*i].z, ends[2*i+1].z, low.z, cz)
+	}
+	to[at] = vec4(low, 0.0)
+	to[at+1] = vec4(size, 0.0)
+	for z in 0..4 {
+		for y in 0..4 {
+			let side = slabs[8+z]&slabs[4+y]
+			let row = at+2+4*(y+4*z)
+			for x in 0..4 {
+				let here = side&slabs[x]
+				let a = f32(here&65535)
+				let b = f32(here>>16&65535)
+				if count<=32 { to[row+x] = vec4(a, b, 0.0, 0.0) } else { to[row+x] = vec4(a, b, f32(here>>32&65535), f32(here>>48&65535)) }
+			}
+		}
+	}
+	return worth(all, count) ? all : -all
+}
+
+fn _most(v: vec3) -> f32 = max(max(abs(v.x), abs(v.y)), abs(v.z))
+
+fn _cell(p, low: f32, cells: f64, pad: f64) -> int = int(min(max((f64(p)-f64(low))*cells+pad, 0.0), 3.0))
+
+// Puts a part into the slabs from..from+4 that it touches, and gives how many those are.
+fn _touch(slabs: [long], from, part: int, low, high, start: f32, cells: f64) -> int {
+	let first = _cell(low, start, cells, -0.0001)
+	let last = _cell(high, start, cells, 0.0001)
+	let bit = long(1)<<part
+	for k in 0..4 { slabs[from+k] |= k>=first&&k<=last ? bit : long(0) }
+	return last-first+1
+}
+
+// Whether cells save more than they cost: only with many parts that are not everywhere.
+fn worth(all, count: int) -> bool = all>0&&count>=24&&count<=64&&2*all<=count*64
+
+// All effects of a box so far. rows: {effects, parts, masks, first row of the tiles}, {0, size of the box}, for each effect {low corner,
+// its first row}, {high corner, its first mask row}, {1 if it glows, its number for the caller}, and then the effects themselves.
+struct Batch {
+	rows: [vec4]
+	masks: [vec4]
+	counts: [u32] // effects, parts, masks, rows
+	box: [f32] // low, high, the smallest detail
+}
+
+fn begin(b: Batch) {
+	for i in 0..FIRST { b.rows[i] = vec4(0.0) }
+	for i in 0..3 { b.counts[i] = 0 }
+	b.counts[3] = u32(FIRST)
+	for i in 0..7 { b.box[i] = 0.0 }
+}
+
+// False if there is no room for it or it is too far away.
+fn add(b: Batch, r: rec.Row, number: int, seconds, level: f32, whole: bool) -> bool {
+	let n = int(b.counts[0])
+	let row = int(b.counts[3])
+	let masks = int(b.counts[2])
+	let none_: [u32] = []
+	let empty: [vec4] = []
+	// Without rows first: the document may have more parts than there is room for.
+	let p = rows_of.pack(r, rows_of.stand_of(r.f), seconds, level, rows_of.Target { parts: empty, from: 0, masks: empty, first_mask: 0, kept: none_, rows: false })
+	if !p.ok { return false }
+	if p.parts==0 { return true }
+	if n>=MOST_EFFECTS||int(b.counts[1])+p.parts>MOST_PARTS||masks+p.masks>MOST_MASKS { return false }
+	let _again = rows_of.pack_all(r, seconds, level, whole, b.rows, b.masks, row, 3*masks, none_)
+	let pad = vec3(32.0*_EPSILON*max(1.0, max(_most(p.low), _most(p.high))))
+	let low = p.low-pad
+	let high = p.high+pad
+	if _most(low)>rows_of.FAR||_most(high)>rows_of.FAR { return false }
+	let size = high-low
+	b.rows[row+1] = vec4(level, size)
+	b.rows[2+3*n] = vec4(low, f32(row))
+	b.rows[3+3*n] = vec4(high, f32(3*masks))
+	let glows: f32 = p.glows ? 1.0 : 0.0
+	b.rows[4+3*n] = vec4(glows, f32(number), 0.0, 0.0)
+	let box = b.box
+	for i in 0..3 {
+		box[i] = n==0 ? low[i] : min(box[i], low[i])
+		box[3+i] = n==0 ? high[i] : max(box[3+i], high[i])
+	}
+	box[6] = n==0 ? p.feature : min(box[6], p.feature)
+	b.counts[0] = u32(n+1)
+	b.counts[1] += u32(p.parts)
+	b.counts[2] += u32(p.masks)
+	b.counts[3] = u32(row+rows_of.HEAD_ROWS+rows_of.PART_ROWS*p.parts)
+	b.rows[0] = vec4(f32(n+1), f32(b.counts[1]), f32(b.counts[2]), 0.0)
+	b.rows[1] = vec4(0.0, box[3]-box[0], box[4]-box[1], box[5]-box[2])
+	return true
+}
+
+fn _tile(v: f32) -> int = int(min(max(v*16.0, 0.0), 15.0))
+
+const _NOWHERE: f32 = 1e30
+
+// Which effects each of 16*16 tiles may show, a bit for each. `view`: 16 numbers, one column after the other. What cannot be told for
+// sure is everywhere; one tile and two pixels are added around.
+fn tiles(rows: [vec4], count: int, view: [f32], width, height: int, to: [u8]) {
+	for i in 0..len(to) { to[i] = 0 }
+	for i in 0..count {
+		let low = rows[2+3*i]
+		let high = rows[3+3*i]
+		var x0 = _NOWHERE
+		var y0 = _NOWHERE
+		var x1 = -_NOWHERE
+		var y1 = -_NOWHERE
+		var sure = _most(low.xyz)<=1e5&&_most(high.xyz)<=1e5
+		let e = 64.0*_EPSILON
+		for corner in 0..4 {
+			if !sure { break }
+			let pz = corner>=2 ? high.z : low.z
+			let py = (corner&1)!=0 ? high.y : low.y
+			// The same for both ends along x: the sums, and how large they may be wrong.
+			let xz = view[8]*pz
+			let yz = view[9]*pz
+			let wz = view[11]*pz
+			let xy = view[4]*py
+			let yy = view[5]*py
+			let wy = view[7]*py
+			let xs = abs(xy)+abs(xz)+abs(view[12])
+			let ys = abs(yy)+abs(yz)+abs(view[13])
+			let ws = abs(wy)+abs(wz)+abs(view[15])
+			for j in 0..2 {
+				let px = j!=0 ? high.x : low.x
+				let xx = view[0]*px
+				let yx = view[1]*px
+				let wx = view[3]*px
+				let w = wx+wy+wz+view[15]
+				let ew = e*(abs(wx)+ws)
+				let x = (xx+xy+xz+view[12])/w
+				let y = (yx+yy+yz+view[13])/w
+				let ex = (e*(abs(xx)+xs)+abs(x)*ew)/(w-ew)
+				let ey = (e*(abs(yx)+ys)+abs(y)*ew)/(w-ew)
+				if !(w>1e-5&&w>ew&&abs(x)+abs(y)+ex+ey<=_NOWHERE) { sure = false }
+				let left = 0.5*(x-ex+1.0)
+				let right = 0.5*(x+ex+1.0)
+				let low_end = 0.5*(y-ey+1.0)
+				let top = 0.5*(y+ey+1.0)
+				x0 = left<x0 ? left : x0
+				x1 = right>x1 ? right : x1
+				y0 = low_end<y0 ? low_end : y0
+				y1 = top>y1 ? top : y1
+			}
+		}
+		let bit = u32(1)<<i
+		if !sure {
+			for k in 0..256 { to[k] = to[k]|bit }
+			continue
+		}
+		let wide = 0.0625+2.0/f32(width)
+		let tall = 0.0625+2.0/f32(height)
+		if x1+wide<0.0||x0-wide>1.0||y1+tall<0.0||y0-tall>1.0 { continue }
+		let left = _tile(x0-wide)
+		let right = _tile(x1+wide)
+		for y in _tile(y0-tall).._tile(y1+tall)+1 {
+			for x in left..right+1 { to[x+16*y] = to[x+16*y]|bit }
+		}
+	}
+}
+
+// Puts the tiles behind the effects, once.
+fn add_tiles(b: Batch, of_tiles: [u8]) -> bool {
+	let first = int(b.counts[3])
+	if b.rows[0].w!=0.0||first<FIRST||first+TILE_ROWS>len(b.rows)||b.counts[0]>MOST_EFFECTS { return false }
+	let limit = 1<<int(b.counts[0])
+	for v in of_tiles { if v>=limit { return false } }
+	for i in 0..TILE_ROWS { b.rows[first+i] = vec4(f32(of_tiles[4*i]), f32(of_tiles[4*i+1]), f32(of_tiles[4*i+2]), f32(of_tiles[4*i+3])) }
+	b.rows[0].w = f32(first)
+	b.counts[3] = u32(first+TILE_ROWS)
+	return true
+}

@@ -1,0 +1,109 @@
+// Community.h and BehaviorCultureEcs.h. The gather owner verifies receipts
+// before teaching. This module never changes cargo or the economy.
+// GPU-TWIN and SIMD exempt for ordered receipt processing and archive IO.
+use archive as ar
+use culture
+use ecs
+use ecs_world as world
+use game/persistent_ecs as registry
+use world_saves as saves
+
+struct Practice {
+	config: [u16]
+	mid: [u32]
+	big: [u64]
+	norms: [culture.MindNorm]
+}
+
+struct Runtime {
+	base: ecs.Entity
+	groups, learners: world.Pool[Practice]
+}
+
+fn _blank() -> Practice = Practice {
+	config: [250,50,500,700,300], mid: array(10,0), big: array(4,0), norms: []
+}
+
+fn _valid(p: Practice, group: bool) -> bool {
+	if group { return culture.sound(p.config,p.mid,p.big,p.norms) }
+	return culture.sound_learner(p.mid,p.big,p.norms,len(p.norms))
+}
+
+// The group stores lastTick then generation. The learner stores them in
+// reverse order. Their in-memory slots correspond to the shared culture API.
+fn through(a: ar.Archive, old: Practice, group: bool) -> Practice {
+	let p = a.writing ? old : _blank()
+	if a.writing&&!_valid(p,group) { a.ok = false; return p }
+	if group {
+		for i in 0..5 { p.config[i] = ar.wide(a,p.config[i],2) }
+	}
+	let b = group ? 2 : 0
+	let m = group ? 8 : 4
+	for i in b..b+2 { p.big[i] = ar.unsigned(a,p.big[i]) }
+	for i in m..m+2 { p.mid[i] = ar.wide(a,p.mid[i],4) }
+	let count = ar.wide(a,len(p.norms),4)
+	if !a.ok||count>culture.MOST { a.ok = false; return p }
+	for i in 0..int(count) {
+		let row = a.writing ? p.norms[i] : culture.MindNorm { id:0, strength:0, adopted:false }
+		let id = ar.wide(a,row.id,4)
+		let strength = ar.wide(a,row.strength,2)
+		let adopted = ar.flag(a,row.adopted)
+		if !a.writing { push(p.norms,culture.MindNorm { id,strength,adopted }) }
+	}
+	if !_valid(p,group) { a.ok = false }
+	return p
+}
+
+fn _schema(w: world.World, pool: world.Pool[Practice], group: bool) -> saves.Part {
+	return saves.Part {
+		name: group ? "ai.culture.group" : "ai.culture.learner", version: 1,
+		go: a => saves.pool(a,w,pool,_blank(),(e,x) => through(a,x,group))
+	}
+}
+
+fn install(w: world.World, parts: registry.Registry, base: ecs.Entity, actors: [ecs.Entity], keys_: [long]) -> Runtime! {
+	let r = Runtime { base, groups:world.member(w), learners:world.member(w) }
+	let group = _blank()
+	for key in keys_ {
+		if key<1||key>16 { fail("invalid community slot key") }
+		push(group.norms,culture.MindNorm { id:key, strength:500, adopted:false })
+	}
+	if !_valid(group,true) { fail("invalid community slot order") }
+	world.put(r.groups,base,group)
+	for e in actors { world.put(r.learners,e,_blank()) }
+	registry.part(parts,_schema(w,r.groups,true),registry.COMPONENT)
+	registry.part(parts,_schema(w,r.learners,false),registry.COMPONENT)
+	return r
+}
+
+fn _copy(p: Practice) -> Practice = Practice {
+	config:p.config, mid:copy(p.mid), big:copy(p.big), norms:copy(p.norms)
+}
+
+// Stage both changes so a stale teaching receipt cannot partially update a depot.
+fn outcome(r: Runtime, e: ecs.Entity, now: long, ordinal: int, key: long, success: bool) -> bool {
+	if ordinal<0||ordinal>=16||key<1||key>16 { return false }
+	let group = world.row(r.groups,r.base)
+	let learner = world.row(r.learners,e)
+	if group<0||learner<0 { return false }
+	let p = _copy(r.groups.data[group])
+	let own = _copy(r.learners.data[learner])
+	let receipt = u64((now+1)*256+ordinal)
+	let reward = success ? 1000 : -500
+	if !culture.learn(p.config,p.mid,p.big,p.norms,[receipt,0],[0,0,key,0],[0,0,0,0,0,0,reward,1000],p.big[2],now) { return false }
+	let count = len(own.norms)
+	push(own.norms,culture.MindNorm { id:0,strength:0,adopted:false })
+	let n = culture.teach(own.mid,own.big,own.norms,count,p.config,p.mid,p.big,p.norms,own.big[0],receipt,1,[key],now)
+	if n<0 { return false }
+	if n==count { pop(own.norms) }
+	world.put(r.groups,r.base,p)
+	world.put(r.learners,e,own)
+	return true
+}
+
+fn utility(r: Runtime, e: ecs.Entity, key: long, coordinates: bool) -> int {
+	let i = world.row(r.learners,e)
+	if i<0||key<1||key>16 { return 0 }
+	let p = r.learners.data[i]
+	return culture.worth(p.mid,p.big,p.norms,key,coordinates ? 200 : 100)/10
+}

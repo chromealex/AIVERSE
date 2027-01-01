@@ -236,7 +236,7 @@ TEST(navmesh_rts_hybrid_paths) {
     for (int y = 10; y < 54; ++y) g.flags[size_t(g.index(30, y))] = game::kCellWater;   // a wall in the open half
     g.setPathMode(game::MapGrid::kPathHybrid);
     const nav::Mesh* m = g.navMeshFor(game::kLayerGround);
-    CHECK(m && m->tileSize() == game::HpaGraph::kC);
+    CHECK(m && m->tileSize() == fledge::kMapTile);
     int coarse = 0, open = 0;
     for (size_t i = 0; i < m->tileCount(); ++i) (m->tileInfo(i).coarse ? coarse : open)++;
     CHECK(coarse >= 8 && open >= 8 && m->coarseAt(80, 30) && !m->coarseAt(10, 30));

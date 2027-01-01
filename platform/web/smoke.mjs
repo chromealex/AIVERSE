@@ -72,7 +72,7 @@ try {
   });
   page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
   page.on('requestfailed', (r) => {
-    // A page that falls back to WebGL2 aborts its WebGPU shader pack download on purpose (GfxWebGPU.cpp).
+    // A page that falls back to WebGL2 aborts its WebGPU shader pack download on purpose (engine/gfx/webgpu/fledge).
     if (/\/shaders\.wgslpack$/.test(new URL(r.url()).pathname) && r.failure()?.errorText === 'net::ERR_ABORTED') return;
     errors.push(`request failed: ${r.url()}`);
   });

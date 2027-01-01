@@ -13,6 +13,7 @@
 #include "VividEnemyActor.h"
 #include <algorithm>
 #include <cmath>
+#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <set>
@@ -22,13 +23,10 @@
 namespace nemi::demo::anatomy_fps {
 
 namespace proj_tuning {
-constexpr float kGravity = 14.5f;
 constexpr float kBloodGravity = 13.5f;
 constexpr float kSparkGravity = 9.5f;
-constexpr float kGrenadeRadius = 0.08f;
 constexpr float kBlastPhysicsRadius = 4.8f;
 constexpr float kBlastPropRadius = 4.4f;
-constexpr float kBlastPieceRadius = 4.5f;
 constexpr std::size_t kMaxSparks = 160u;
 } // namespace proj_tuning
 
@@ -82,17 +80,14 @@ struct SpasProjectileSim final {
                             const render::float3& pos,
                             const render::float3& normal,
                             int count) {
-        for (int i = 0; i < count; ++i) {
-            SparkParticle s;
-            s.pos = pos + normal * 0.02f;
-            s.vel = normal * 2.5f + render::float3{
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0025f,
-                (static_cast<float>(rng.below(1501)) + 200.0f) * 0.0025f,
-                (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0025f
-            };
-            s.maxAge = 0.18f + static_cast<float>(rng.below(18)) * 0.01f;
-            sparks.push_back(s);
-            if (sparks.size() > proj_tuning::kMaxSparks) sparks.erase(sparks.begin());
+        called::Dice dice(rng);
+        const fl_arr_f32 made = nemi_anatomy_sparks(dice, pos.x, pos.y, pos.z, normal.x, normal.y, normal.z, count);
+        for (int64_t at = 0; at < made.len; at += called::kNumbers<SparkParticle>) {
+            const float* row = made.ptr + at;
+            sparks.push_back({called::vec(row), called::vec(row + 3), row[6], row[7]});
+        }
+        if (sparks.size() > proj_tuning::kMaxSparks) {
+            sparks.erase(sparks.begin(), sparks.end() - static_cast<std::ptrdiff_t>(proj_tuning::kMaxSparks));
         }
     }
 
@@ -126,29 +121,14 @@ struct SpasProjectileSim final {
 
         w.telemetry.totalPropShards += totalPropBlast;
         w.telemetry.totalSevered += totalSev + totalGib;
-        w.telemetry.lastHitSummary = "M67 Frag Blast | sev=" + std::to_string(totalSev) +
-                                     " | gib=" + std::to_string(totalGib) +
-                                     (totalPropBlast > 0 ? (" | shards=" + std::to_string(totalPropBlast)) : "");
+        w.telemetry.lastHitSummary = called::text(nemi_anatomy_told_blast(totalSev, totalGib, totalPropBlast));
     }
 
     static void updateGrenades(SpasBallisticsWorld& w, float dt) {
         for (auto it = w.grenades.begin(); it != w.grenades.end();) {
-            it->fuseSec -= dt;
-            it->vel.y -= proj_tuning::kGravity * dt;
-            it->pos += it->vel * dt;
-            bool bounced = false;
-            w.level.collideFragment(it->pos, it->vel, proj_tuning::kGrenadeRadius, bounced);
-            if (it->pos.y < proj_tuning::kGrenadeRadius) {
-                it->pos.y = proj_tuning::kGrenadeRadius;
-                it->vel.y = -it->vel.y * 0.42f;
-                it->vel.x *= 0.72f;
-                it->vel.z *= 0.72f;
-                bounced = true;
-            }
-            if (bounced && render::length(it->vel) > 0.8f) {
-                w.audio.play3D("ricochet", it->pos, 0.45f, 0.8f);
-            }
-            if (it->fuseSec <= 0.0f) {
+            const int events = nemi_anatomy_grenade(w.level.boxes(), called::row(&*it, 1), dt);
+            if (events & 1) w.audio.play3D("ricochet", it->pos, 0.45f, 0.8f);
+            if (events & 2) {
                 const render::float3 c = it->pos;
                 it = w.grenades.erase(it);
                 detonateGrenade(w, c);
@@ -224,30 +204,16 @@ private:
     }
 
     static void pushFloorPiecesFromBlast(std::vector<SeveredLimbPiece>& pieces, const render::float3& center) {
-        for (auto& pc : pieces) {
-            const render::float3 delta = pc.pos - center;
-            const float d = render::length(delta);
-            if (d < proj_tuning::kBlastPieceRadius) {
-                const render::float3 dir = d > 0.05f ? (delta * (1.0f / d)) : render::float3{0, 1, 0};
-                const float falloff = 1.0f - (d / proj_tuning::kBlastPieceRadius);
-                pc.vel += dir * (5.5f * falloff) + render::float3{0.0f, 3.0f * falloff + 0.8f, 0.0f};
-                pc.settled = false;
-            }
+        for (auto& piece : pieces) {
+            if (nemi_anatomy_blown(numbers(piece), center.x, center.y, center.z)) piece.settled = false;
         }
     }
 
     static void dispatchPhysicsContactAudio(SpasBallisticsWorld& w) {
         for (const auto& ch : w.physWorld.contactHits()) {
-            const float vol = std::clamp(ch.approachSpeed * 0.14f, 0.28f, 0.88f);
-            if (ch.material == SchismPhysicsMaterial::Glass) {
-                w.audio.play3D("glass_shatter", ch.point, vol * 0.65f, 1.22f);
-            } else if (ch.material == SchismPhysicsMaterial::Metal) {
-                w.audio.play3D("ricochet", ch.point, vol * 0.75f, 0.85f);
-            } else if (ch.material == SchismPhysicsMaterial::Concrete) {
-                w.audio.play3D("concrete_fracture", ch.point, vol * 0.60f, 1.05f);
-            } else {
-                w.audio.play3D("limb_thud", ch.point, vol * 0.70f);
-            }
+            const int stuff = static_cast<int>(ch.material);
+            const AnatomyKnock knock = nemi_anatomy_knock(stuff, ch.approachSpeed);
+            w.audio.play3D(called::text(nemi_anatomy_knock_sound(stuff)), ch.point, knock.loud, knock.high);
         }
         w.physWorld.clearContactHits();
     }
@@ -256,62 +222,37 @@ private:
         for (auto& piece : w.pieces) {
             piece.age += dt;
             if (piece.settled) continue;
-            piece.vel.y -= proj_tuning::kGravity * dt;
-            piece.pos += piece.vel * dt;
-            piece.rot += piece.angVel * dt;
-
-            bool wallBounce = false;
-            w.level.collideFragment(piece.pos, piece.vel, piece.restRadius, wallBounce);
-            if (wallBounce && render::length(piece.vel) > 0.9f) {
-                w.audio.play3D("limb_thud", piece.pos, 0.65f);
+            const AnatomyLanding landing = nemi_anatomy_piece(w.level.boxes(), numbers(piece), dt);
+            if (landing.events & 1) w.audio.play3D("limb_thud", piece.pos, 0.65f);
+            if (!(landing.events & 4)) continue;
+            if (!piece.playedImpactSound && landing.fall > 0.6f) {
+                piece.playedImpactSound = true;
+                w.audio.play3D("limb_thud", piece.pos, std::clamp(landing.fall * 0.22f, 0.35f, 1.0f));
             }
-            if (piece.pos.y <= piece.restRadius) {
-                piece.pos.y = piece.restRadius;
-                const float impactSpd = std::abs(piece.vel.y);
-                if (!piece.playedImpactSound && impactSpd > 0.6f) {
-                    piece.playedImpactSound = true;
-                    w.audio.play3D("limb_thud", piece.pos, std::clamp(impactSpd * 0.22f, 0.35f, 1.0f));
-                }
-                if (!piece.spawnedPool) {
-                    piece.spawnedPool = true;
-                    if (piece.pieceKind != 2) {
-                        VividGoreSpawner::spawnBloodPool(
-                            w.bloodPools, {piece.pos.x, 0.018f, piece.pos.z},
-                            piece.pieceKind == 1 ? 0.24f : 0.36f, w.rng);
-                    }
-                }
-                piece.vel.y = -piece.vel.y * 0.22f;
-                piece.vel.x *= 0.56f;
-                piece.vel.z *= 0.56f;
-                piece.angVel = piece.angVel * 0.50f;
-                if (std::abs(piece.vel.y) < 0.25f && std::hypot(piece.vel.x, piece.vel.z) < 0.22f) {
-                    piece.vel = {};
-                    piece.angVel = {};
-                    piece.settled = true;
+            if (!piece.spawnedPool) {
+                piece.spawnedPool = true;
+                if (piece.pieceKind != 2) {
+                    VividGoreSpawner::spawnBloodPool(
+                        w.bloodPools, {piece.pos.x, 0.018f, piece.pos.z},
+                        piece.pieceKind == 1 ? 0.24f : 0.36f, w.rng);
                 }
             }
+            piece.settled = (landing.events & 2) != 0;
         }
     }
 
+    // Place, speed, how it is turned, how it turns, and how high it lies: the row of fledge/loose.fdg.
+    static fl_arr_f32 numbers(SeveredLimbPiece& piece) {
+        assert(&piece.restRadius - &piece.pos.x == 12);
+        return {&piece.pos.x, 13};
+    }
+
     static void stepPoolsAndParticles(SpasBallisticsWorld& w, float dt) {
-        for (auto& pool : w.bloodPools) {
-            if (pool.currentRadius < pool.targetRadius) {
-                pool.currentRadius = std::min(pool.targetRadius, pool.currentRadius + dt * 0.34f);
-            }
-        }
-        for (auto& p : w.particles) {
-            p.age += dt;
-            p.vel.y -= proj_tuning::kBloodGravity * dt;
-            p.pos += p.vel * dt;
-            if (p.pos.y < 0.015f) { p.pos.y = 0.015f; p.vel = {}; }
-        }
+        if (!w.bloodPools.empty()) nemi_anatomy_grow(called::rows(w.bloodPools), called::kNumbers<BloodPool>, dt);
+        if (!w.particles.empty()) nemi_anatomy_drift(called::rows(w.particles), called::kNumbers<BloodParticle>, 7, proj_tuning::kBloodGravity, dt, true);
         std::erase_if(w.particles, [](const BloodParticle& p) { return p.age >= p.maxAge; });
 
-        for (auto& s : w.sparks) {
-            s.age += dt;
-            s.vel.y -= proj_tuning::kSparkGravity * dt;
-            s.pos += s.vel * dt;
-        }
+        if (!w.sparks.empty()) nemi_anatomy_drift(called::rows(w.sparks), called::kNumbers<SparkParticle>, 6, proj_tuning::kSparkGravity, dt, false);
         std::erase_if(w.sparks, [](const SparkParticle& s) { return s.age >= s.maxAge; });
     }
 };

@@ -1,0 +1,289 @@
+// A driver of a race that a machine plays (engine/bots/RaceBot.h): it follows a line around the course, brakes for the bends, passes slower cars and
+// drives faster or slower with its place. It gives what a player would press and never moves a car.
+//
+// A run of a race is played again from its inputs, so every operation keeps its order.
+use real
+use vehicle
+
+// Rules, numbers and then two whole numbers behind them.
+const C_AHEAD = 0
+const C_AHEAD_TIME = 1
+const C_SPEED = 2
+const C_BEND = 3
+const C_BRAKE = 4
+const C_HORIZON = 5
+const C_MARGIN = 6
+const C_STEER = 7
+const C_MOST_STEER = 8
+const C_ASIDE = 9
+const C_LANE_STEP = 10
+const C_PASS = 11
+const C_LANE = 12
+const C_LONG = 13
+const C_WIDE = 14
+const C_FOLLOW = 15
+const C_SLIDE = 16
+const C_SLIDE_SPEED = 17
+const C_SKILL = 18 // thousandths
+const C_BAND = 19 // thousandths
+
+// The line: points of three numbers, how far each is from the first one along it, how much it bends there (1/m), how long it is.
+struct Line[T] {
+	points, far, bends: [T]
+	long: T
+}
+
+const MOST_POINTS = 4096
+const MOST_OTHERS = 256
+const FAR = 100000
+
+fn _from[T: real.Real](v: T, most: long) -> bool = real.in_range(v, real.whole(v, 0), real.whole(v, most))
+fn _above[T: real.Real](v: T, most: long) -> bool = real.whole(v, 0)<v&&real.at_most(v, real.whole(v, most))
+
+fn sound[T: real.Real](c: [T], skill, band: long) -> bool {
+	let speed = _from(c[C_AHEAD], 1000)&&_from(c[C_AHEAD_TIME], 10)&&_above(c[C_SPEED], 1000)&&_above(c[C_BEND], 1000)&&_above(c[C_BRAKE], 1000)&&_from(c[C_HORIZON], 10000)&&_from(c[C_MARGIN], 100)
+	let zero = real.whole(c[0], 0)
+	let steer = _from(c[C_STEER], 100)&&zero<c[C_MOST_STEER]&&!(real.ratio(zero, 1, 4)<c[C_MOST_STEER])
+	let others = _from(c[C_ASIDE], 100)&&_from(c[C_LANE_STEP], 10)&&_from(c[C_PASS], 1000)&&_from(c[C_LANE], 100)&&_from(c[C_LONG], 100)&&_from(c[C_WIDE], 100)&&_from(c[C_FOLLOW], 1000)
+	let slide = real.in_range(c[C_SLIDE], zero, real.ratio(zero, 1, 2))&&_from(c[C_SLIDE_SPEED], 1000)
+	return speed&&steer&&others&&slide&&skill>=100&&skill<=2000&&band>=0&&band<=500
+}
+
+fn sound_line[T: real.Real](l: Line[T]) -> bool {
+	let n = len(l.points)/3
+	return n>=3&&n<=MOST_POINTS&&len(l.far)==n&&len(l.bends)==n&&real.whole(l.long, 0)<l.long
+}
+
+fn _placed[T: real.Real](n: [T], at: int, most: long) -> bool {
+	let high = real.whole(n[at], most)
+	let low = real.whole(n[at], -most)
+	for i in at..at+3 { if !real.in_range(n[i], low, high) { return false } }
+	return true
+}
+
+fn _size[T: real.Real](x, y: T) -> T = real.root(x*x+y*y)
+
+// Fills `far`, `bends` and `long` of a closed line of points; false if two neighbours are at one place or there are too few or too many.
+fn measure[T: real.Real](points, far, bends, long_: [T]) -> bool {
+	let n = len(points)/3
+	if n<3||n>MOST_POINTS { return false }
+	long_[0] = real.whole(points[0], 0)
+	for i in 0..n {
+		let b = i+1<n ? 3*(i+1) : 0
+		if !_placed(points, 3*i, FAR) { return false }
+		let size = _size(points[b]-points[3*i], points[b+2]-points[3*i+2])
+		if !(real.whole(size, 0)<size) { return false }
+		far[i] = long_[0]
+		long_[0] = long_[0]+size
+	}
+	let round = real.ratio(points[0], 6283185, 1000000)
+	for i in 0..n {
+		let a = i>0 ? 3*(i-1) : 3*(n-1)
+		let b = i+1<n ? 3*(i+1) : 0
+		let x1 = points[3*i]-points[a]
+		let z1 = points[3*i+2]-points[a+2]
+		let x2 = points[b]-points[3*i]
+		let z2 = points[b+2]-points[3*i+2]
+		let turn = vehicle.wrap(real.bearing(x2, z2)-real.bearing(x1, z1))
+		bends[i] = real.size(turn)*round/real.part(_size(x1, z1)+_size(x2, z2), 2)
+	}
+	return true
+}
+
+// How far along the line the place next to (x, z) is, looked for in `window` parts from a little before part `hint[0]`, which becomes the one found.
+fn along[T: real.Real](l: Line[T], x, z: T, hint: [int], window: int) -> T {
+	return _along(l, x, z, long(hint[0]), window, hint, none)
+}
+
+// The standalone session and the driver's own state already hold a wide hint.
+// Write the winning segment directly to the caller's row in either representation.
+fn progress[T: real.Real](l: Line[T], x, z: T, hint: [long], window: int) -> T =
+	_along(l, x, z, hint[0], window, none, hint)
+
+// A projection clamps t to [0,1]. Its coordinate is between a and a+d,
+// including rounding of the latter. An equal square keeps the earlier segment.
+fn _excluded[T: real.Real](a, d, x, square, zero: T) -> bool {
+	let low = d<zero ? a+d : a
+	let high = d<zero ? a : a+d
+	if x<low { let gap = low-x; return !(gap*gap<square) }
+	if high<x { let gap = high-x; return !(gap*gap<square) }
+	return false
+}
+
+fn _along[T: real.Real](l: Line[T], x, z: T, start: long, window: int, narrow: [int]?, wide: [long]?) -> T {
+	let n = len(l.points)/3
+	let p = l.points
+	let zero = real.whole(x, 0)
+	let one = real.whole(x, 1)
+	// The native hint carries uint32 bits. Narrow only after the unsigned modulo.
+	var best = int((start&4294967295)%long(n))
+	var least = zero
+	var square = zero
+	var share = zero
+	// Only prune within the measured course limits. Even the sum of
+	// two squared spans of 200000 fits the fixed-point representation.
+	let low = real.whole(x,-FAR)
+	let high = real.whole(x,FAR)
+	var bounded = real.in_range(x,low,high)&&real.in_range(z,low,high)
+	var i = best>=2 ? best-2 : best+n-2
+	bounded = bounded&&real.in_range(p[3*i],low,high)&&real.in_range(p[3*i+2],low,high)
+	for k in 0..(window==0||window>n ? n : window) {
+		let a = 3*i
+		let b = i+1<n ? a+3 : 0
+		let dx = p[b]-p[a]
+		let dz = p[b+2]-p[a+2]
+		bounded = bounded&&real.in_range(p[b],low,high)&&real.in_range(p[b+2],low,high)
+		if k>0&&bounded&&(_excluded(p[a+2],dz,z,square,zero)||_excluded(p[a],dx,x,square,zero)) {
+			i = i+1<n ? i+1 : 0
+			continue
+		}
+		let size = dx*dx+dz*dz
+		let t = zero<size ? real.within(((x-p[a])*dx+(z-p[a+2])*dz)/size, zero, one) : zero
+		let ex = p[a]+dx*t-x
+		let ez = p[a+2]+dz*t-z
+		let far = ex*ex+ez*ez
+		if k==0||far<square { // a larger square has no smaller root
+			let root = real.root(far)
+			if k==0||root<least {
+				best = i
+				least = root
+				square = far
+				share = t
+			}
+		}
+		i = i+1<n ? i+1 : 0
+	}
+	if let h = narrow { h[0] = best }
+	if let h = wide { h[0] = best }
+	let b = best+1<n ? 3*(best+1) : 0
+	return l.far[best]+_size(p[b]-p[3*best], p[b+2]-p[3*best+2])*share
+}
+
+// The place at `far` along the line, and the way to the right of it: x, y, z, x, z.
+fn place[T: real.Real](l: Line[T], far: T, out: [T]) {
+	let n = len(l.points)/3
+	let p = l.points
+	let whole = real.steps(l.long)
+	let s = real.from_steps(far, (real.steps(far)%whole+whole)%whole)
+	var low = 0
+	var high = n
+	while low<high {
+		let middle = (low+high)/2
+		if s<l.far[middle] { high = middle } else { low = middle+1 }
+	}
+	let i = max(low-1, 0)
+	let a = 3*i
+	let b = i+1<n ? a+3 : 0
+	let dx = p[b]-p[a]
+	let dz = p[b+2]-p[a+2]
+	let size = _size(dx, dz)
+	let zero = real.whole(s, 0)
+	let t = zero<size ? (s-l.far[i])/size : zero
+	out[0] = p[a]+dx*t
+	out[1] = p[a+1]+(p[b+1]-p[a+1])*t
+	out[2] = p[a+2]+dz*t
+	out[3] = zero<size ? dz/size : zero
+	out[4] = zero<size ? real.minus(dx)/size : zero
+}
+
+// Another car: id, place, speed.
+const O_PLACE = 1
+const O_SPEED = 4
+const OTHER = 7
+
+// State: which part of the line, whom it passes, 1 for one that has driven; and how far beside the line it is and wants to be.
+const S_PART = 0
+const S_PASSES = 1
+const S_BEGUN = 2
+
+// The car: place, speed, yaw. `y`: beside the line, wanted beside the line. `out` gets throttle, brake, steering, where it steers to and how fast it wants to go.
+// Gives 1, 3 with the handbrake, 0 if something is not sound.
+fn drive[T: real.Real](c: [T], skill, band: long, l: Line[T], s: [long], y: [T], car: [T], place_, racers: long, ids: [long], others, out: [T]) -> int {
+	let zero = real.whole(y[0], 0)
+	if !sound(c, skill, band)||!sound_line(l)||!_from(real.size(y[0]), 100)||!real.at_most(real.size(y[1]), real.whole(zero, 100))||s[S_PASSES]<0||len(ids)/OTHER>MOST_OTHERS { return 0 }
+	if racers<1||place_<1||place_>racers||!_placed(car, 0, FAR)||!_placed(car, 3, 1000) { return 0 }
+	let one = real.whole(zero, 1)
+	let n = len(l.far)
+	let done = _along(l, car[0], car[2], s[S_PART]%long(n), s[S_BEGUN]!=0 ? min(n, 24) : n, none, s)
+	let fx = real.sine(car[6])
+	let fz = real.cosine(car[6])
+	let speed = car[3]*fx+car[5]*fz
+	var pace = skill
+	if racers>1&&band!=0 { pace = pace*(1000+band*(2*(place_-1)-(racers-1))/(racers-1))/1000 }
+	let share = real.ratio(zero, pace, 1000)
+	var target = c[C_SPEED]*share
+	// The slowest of the bends up to the horizon, with the brakes that are left until there.
+	let grip = c[C_BEND]*real.least(share, one)
+	let straight = real.ratio(zero, 1, 10000)
+	var i = int(s[S_PART])
+	for _ in 0..n {
+		i = i+1<n ? i+1 : 0
+		var far = l.far[i]-done
+		if far<zero { far = far+l.long }
+		if c[C_HORIZON]<far { break }
+		if !(straight<l.bends[i]) { continue }
+		let bend = real.root(grip/l.bends[i])
+		target = real.least(target, real.root(bend*bend+real.times(c[C_BRAKE]*far, 2)))
+	}
+	// Whom it has beside it, and the nearest slower one ahead.
+	var beside: long = 0
+	var beside_side = zero
+	var beside_ahead = zero
+	var blocker: long = 0
+	var blocker_side = zero
+	var blocker_ahead = zero
+	for k in 0..len(ids)/OTHER {
+		let a = OTHER*k
+		let dx = others[a+O_PLACE]-car[0]
+		let dz = others[a+O_PLACE+2]-car[2]
+		let ahead = dx*fx+dz*fz
+		let side = dx*fz+dz*real.minus(fx)
+		if c[C_LANE]<real.size(side) { continue }
+		let near = real.size(ahead)
+		if !(c[C_LONG]<near) {
+			if beside==0||near<beside_ahead||near==beside_ahead&&ids[a]<beside {
+				beside = ids[a]
+				beside_ahead = near
+				beside_side = side
+			}
+			continue
+		}
+		if !(zero<ahead)||c[C_PASS]<ahead { continue }
+		let theirs = others[a+O_SPEED]*fx+others[a+O_SPEED+2]*fz
+		if real.size(side)<c[C_WIDE]&&!(c[C_FOLLOW]<ahead) { target = real.least(target, real.most(zero, theirs+real.part(ahead-c[C_LONG], 2))) }
+		if !(theirs<speed+real.ratio(zero, 1, 2)) { continue }
+		if blocker==0||ahead<blocker_ahead||ahead==blocker_ahead&&ids[a]<blocker {
+			blocker = ids[a]
+			blocker_ahead = ahead
+			blocker_side = side
+		}
+	}
+	let left = real.minus(c[C_ASIDE])
+	var wants = zero
+	if beside!=0 { wants = beside_side<zero ? c[C_ASIDE] : left } else if blocker!=0 {
+		wants = blocker==s[S_PASSES] ? y[1] : blocker_side<zero ? c[C_ASIDE] : left
+	}
+	y[1] = wants
+	y[0] = vehicle.toward(y[0], wants, c[C_LANE_STEP])
+	s[S_PASSES] = beside!=0 ? 0 : blocker
+	s[S_BEGUN] = 1
+	// The seven-value car row may serve as output after these final reads.
+	// Use its first five output slots for the target and normal, consuming
+	// the normal before putting the final target in slots 3..5.
+	let x = car[0]
+	let z = car[2]
+	let yaw = car[6]
+	place(l, done+c[C_AHEAD]+real.most(speed, zero)*c[C_AHEAD_TIME], out)
+	out[5] = out[2]+out[4]*y[0]
+	out[3] = out[0]+out[3]*y[0]
+	out[4] = out[1]
+	out[6] = target
+	let error = vehicle.wrap(real.bearing(out[3]-x, out[5]-z)-yaw)
+	out[0] = zero
+	out[1] = zero
+	out[2] = real.within(error*c[C_STEER]/c[C_MOST_STEER], real.whole(zero, -1), one)
+	if speed<target-c[C_MARGIN] { out[0] = one } else if target+c[C_MARGIN]<speed {
+		out[1] = real.within((speed-target)/(real.times(c[C_MARGIN], 4)+one), real.ratio(zero, 1, 4), one)
+	} else { out[0] = real.ratio(zero, 1, 2) }
+	return zero<c[C_SLIDE]&&!(real.size(error)<c[C_SLIDE])&&!(speed<c[C_SLIDE_SPEED]) ? 3 : 1
+}

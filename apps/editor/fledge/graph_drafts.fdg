@@ -1,0 +1,533 @@
+// Changes of a draft of a graph: materials and textures ("shader", "texture"), animations ("motionweave"), and single properties of a node of a
+// model. A draft may be wrong; the compiler of its kind judges it afterwards. The hosts are apps/editor/core/GraphDraftEdits.h,
+// GraphPropertySchema.h and AnimationPreviewSession.h; whole animations are in animation_ops.fdg.
+use game_data as data
+use ops
+
+fn _need(is_so: bool, why: str) -> ! {
+	if !is_so { fail(why) }
+}
+
+// The items of a list; other values have none.
+fn _items(at: data.Node, name: str) -> [data.Node] {
+	let list = data.member(at, name)
+	return list.kind==data.LIST ? list.items : []
+}
+
+fn _id(at: data.Node) -> str = data.text_in(at, "id", "")
+
+fn _place(rows: [data.Node], id: str) -> int {
+	for i in 0..len(rows) { if _id(rows[i])==id { return i } }
+	return -1
+}
+
+fn _is_name(s: str) -> bool {
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return s!=""&&len(s)<=64
+}
+
+// A graph of a shader that a page of Studio may send: names, places on the sheet, and not too much of it. Its compiler judges the rest.
+fn is_shader_draft(graph: data.Node) -> bool {
+	let domain = data.text_in(graph, "domain", "")
+	let nodes = data.member(graph, "nodes")
+	if domain!="material"&&domain!="postfx"&&domain!="particle"||nodes.kind!=data.LIST||len(nodes.items)>128 { return false }
+	let ids: {str: bool} = {}
+	for node in nodes.items {
+		if !_is_name(_id(node))||!_is_name(data.text_in(node, "op", ""))||has(ids, _id(node)) { return false }
+		ids[_id(node)] = true
+		let at = data.member(node, "position")
+		if at.kind!=data.NOTHING {
+			if at.kind!=data.LIST||len(at.items)!=2 { return false }
+			for x in at.items { if x.kind!=data.NUMBER||!is_f64(x.text)||!(abs(f64(x.text))<=1000000.0) { return false } }
+		}
+		let inputs = data.member(node, "inputs")
+		if inputs.kind!=data.NOTHING&&(inputs.kind!=data.LIST||len(inputs.items)>16) { return false }
+	}
+	return len(data.indented(graph, -1))<=262144
+}
+
+fn _exists(graph: data.Node, list, id: str) -> bool = id!=""&&_place(_items(graph, list), id)>=0
+
+fn _entry(graph: data.Node, list, id: str) -> int! {
+	_need(data.member(graph, list).kind==data.LIST&&id!="", "invalid collection or ID")?
+	let at = _place(_items(graph, list), id)
+	_need(at>=0, "unknown graph entry")?
+	return at
+}
+
+// The list of that name, a new one if there is none.
+fn _list(at: data.Node, name: str) -> data.Node {
+	if data.member(at, name).kind==data.NOTHING { data.put(at, name, data.new_list()) }
+	return data.member(at, name)
+}
+
+fn _append(graph: data.Node, list: str, value: data.Node, most: int) -> ! {
+	let id = _id(value)
+	_need(value.kind==data.OBJECT&&id!=""&&len(id)<=64, "invalid new ID")?
+	let rows = _list(graph, list)
+	_need(rows.kind==data.LIST&&len(rows.items)<most&&!_exists(graph, list, id), "duplicate ID or collection limit")?
+	push(rows.items, value)
+}
+
+fn _replace(graph: data.Node, list: str, edit: data.Node) -> ! {
+	let id = data.text_in(edit, "node", "")
+	let value = data.member(edit, "value")
+	_need(value.kind==data.OBJECT&&_id(value)==id&&id!="", "replacement must preserve ID")?
+	let at = _entry(graph, list, id)?
+	data.member(graph, list).items[at] = value
+}
+
+fn _without(rows: data.Node, name, id: str) {
+	if rows.kind!=data.LIST { return }
+	var i = 0
+	while i<len(rows.items) { if data.text_in(rows.items[i], name, "")==id { remove(rows.items, i) } else { i++ } }
+}
+
+fn _move(node, edit: data.Node) -> ! {
+	let to = data.member(edit, "value")
+	_need(_numbers(to, 2), "position requires two finite numbers")?
+	data.put(node, "position", to)
+}
+
+// "index" of an edit, -1 if it has none that a list can have.
+fn _index(edit: data.Node) -> int {
+	let x = data.member(edit, "index")
+	if !_is_number(x) { return -1 }
+	let v = f64(x.text)
+	return v>=0.0&&v<1e9&&floor(v)==v ? int(v) : -1
+}
+
+// ---- properties
+
+fn _is_number(x: data.Node) -> bool {
+	return x.kind==data.NUMBER&&is_f64(x.text) // no for one that is too large
+}
+
+fn _numbers(x: data.Node, count: int) -> bool {
+	if x.kind!=data.LIST||len(x.items)!=count { return false }
+	for one in x.items { if !_is_number(one) { return false } }
+	return true
+}
+
+// Names and kinds of the properties that a node has.
+fn _properties(family: str, node: data.Node) -> [str] {
+	let op = data.text_in(node, "op", "")
+	let kind = data.text_in(node, "kind", "")
+	let out: [str] = []
+	if family=="shader" {
+		if op=="constant"||op=="parameter" { _add(out, "value", "scalar-or-rgba") }
+		if op=="parameter" { _add(out, "name", "nonempty-string") }
+		if op=="sampleTexture"||op=="sampleTextureLod" { _add(out, "texture", "project-path") }
+		if op=="swizzle" { _add(out, "mask", "rgba-swizzle") }
+		_add(out, "position", "vec2")
+	} else if family=="motionweave" {
+		if kind=="clip" {
+			_add(out, "clip", "nonempty-string")
+			_add(out, "speed", "nonnegative-number")
+			_add(out, "loop", "boolean")
+		}
+		if kind=="blend"||kind=="additive"||kind=="twoBoneIK" {
+			_add(out, "weight", "unit-number")
+			_add(out, "parameter", "string")
+		}
+		if kind=="blend" { _add(out, "sync", "boolean") }
+		if kind=="subgraph" { _add(out, "graph", "nonempty-string") }
+		_add(out, "position", "vec2")
+	} else if family=="modeling" {
+		_add(out, "translation", "vec3")
+		_add(out, "rotation", "vec4")
+		_add(out, "scale", "positive-vec3")
+		_add(out, "material", "string")
+		_add(out, "construction", "boolean")
+	}
+	return out
+}
+
+fn _add(to: [str], name, kind: str) {
+	push(to, name)
+	push(to, kind)
+}
+
+fn _fields(family: str, node: data.Node) -> data.Node {
+	let list = _properties(family, node)
+	let out = data.new_object()
+	for i in 0..len(list)/2 {
+		let one = data.new_object()
+		data.put(one, "type", data.text_of(list[2*i+1]))
+		if data.has_name(node, list[2*i]) { data.put(one, "value", data.member(node, list[2*i])) }
+		data.put(out, list[2*i], one)
+	}
+	return out
+}
+
+fn is_project_path(s: str) -> bool {
+	if s==""||len(s)>512||s[0]=='/'||contains(s, "..") { return false }
+	for c in s { if c=='\\'||c==':'||c==0 { return false } }
+	return true
+}
+
+fn _is_mask(s: str) -> bool {
+	for c in s { if c!='r'&&c!='g'&&c!='b'&&c!='a' { return false } }
+	return len(s)==4
+}
+
+fn _all_positive(x: data.Node) -> bool {
+	for one in x.items { if f64(one.text)<=0.000001 { return false } }
+	return true
+}
+
+fn _fits(kind: str, x: data.Node) -> bool {
+	let is_text = x.kind==data.TEXT
+	return match kind {
+		"boolean" => x.kind==data.TRUTH
+		"string" => is_text&&len(x.text)<=256
+		"nonempty-string" => is_text&&len(x.text)<=256&&x.text!=""
+		"project-path" => is_text&&is_project_path(x.text)
+		"rgba-swizzle" => is_text&&_is_mask(x.text)
+		"scalar-or-rgba" => _is_number(x)||_numbers(x, 4)
+		"vec2" => _numbers(x, 2)
+		"vec3" => _numbers(x, 3)
+		"vec4" => _numbers(x, 4)
+		"positive-vec3" => _numbers(x, 3)&&_all_positive(x)
+		"nonnegative-number" => _is_number(x)&&f64(x.text)>=0.0
+		"unit-number" => _is_number(x)&&f64(x.text)>=0.0&&f64(x.text)<=1.0
+		_ => false
+	}
+}
+
+fn _set(family: str, node, edit: data.Node) -> ! {
+	let key = data.text_in(edit, "property", "")
+	let list = _properties(family, node)
+	for i in 0..len(list)/2 {
+		if list[2*i]==key&&data.has_name(edit, "value")&&_fits(list[2*i+1], data.member(edit, "value")) {
+			data.put(node, key, data.member(edit, "value"))
+			return
+		}
+	}
+	fail("unsupported property or invalid typed value")
+}
+
+// ---- edits
+
+fn _edit_material(graph, edit: data.Node) -> ! {
+	let action = data.text_in(edit, "action", "")
+	let id = data.text_in(edit, "node", "")
+	let nodes = data.member(graph, "nodes")
+	match action {
+		"setProperty" => _set("shader", nodes.items[_entry(graph, "nodes", id)?], edit)?
+		"add" => _append(graph, "nodes", data.member(edit, "value"), 192)?
+		"replaceNode" => _replace(graph, "nodes", edit)?
+		"deleteNode" => {
+			_entry(graph, "nodes", id)?
+			_without(nodes, "id", id)
+		}
+		"move" => _move(nodes.items[_entry(graph, "nodes", id)?], edit)?
+		"connect"|"disconnect" => _join(graph, edit, action=="connect")?
+		"setOutput" => {
+			let output = data.text_in(edit, "output", "")
+			_need(output!=""&&_exists(graph, "nodes", id), "output and existing node required")?
+			_need(data.member(graph, "outputs").kind==data.OBJECT, "outputs object required")?
+			data.put(data.member(graph, "outputs"), output, data.text_of(id))
+		}
+		_ => fail("unsupported shader draft action")
+	}
+}
+
+fn _join(graph, edit: data.Node, on: bool) -> ! {
+	let node = data.member(graph, "nodes").items[_entry(graph, "nodes", data.text_in(edit, "to", ""))?]
+	let slot = _index(edit)
+	_need(slot>=0, "input index required")?
+	let inputs = _items(node, "inputs")
+	_need(slot<len(inputs), "input slot not found")?
+	let from = data.text_in(edit, "from", "")
+	_need(!on||_exists(graph, "nodes", from), "source node missing")?
+	inputs[slot] = data.text_of(on ? from : "")
+}
+
+fn _edit_animation(graph, edit: data.Node) -> ! {
+	let action = data.text_in(edit, "action", "")
+	let id = data.text_in(edit, "node", "")
+	let nodes = data.member(graph, "nodes")
+	match action {
+		"setProperty" => _set("motionweave", nodes.items[_entry(graph, "nodes", id)?], edit)?
+		"add" => _append(graph, "nodes", data.member(edit, "value"), 128)?
+		"replaceNode" => _replace(graph, "nodes", edit)?
+		"deleteNode" => {
+			_entry(graph, "nodes", id)?
+			_drop(graph, id)?
+		}
+		"rename" => _rename(graph, id, data.text_in(edit, "to", ""))?
+		"connect" => _connect(graph, data.text_in(edit, "from", ""), data.text_in(edit, "to", ""), data.text_in(edit, "toPort", ""))?
+		"move" => _move(nodes.items[_entry(graph, "nodes", id)?], edit)?
+		"addState" => _append(graph, "states", data.member(edit, "value"), 64)?
+		"replaceState" => _replace(graph, "states", edit)?
+		"setInitial" => {
+			_need(_exists(graph, "states", id), "state not found")?
+			data.put(graph, "initial", data.text_of(id))
+		}
+		"setOutput" => {
+			_need(_exists(graph, "nodes", id), "pose node not found")?
+			let to = data.has_name(edit, "state") ? data.member(graph, "states").items[_entry(graph, "states", data.text_in(edit, "state", ""))?] : graph
+			data.put(to, "output", data.text_of(id))
+		}
+		"addTransition"|"removeTransition"|"replaceTransition" => _edit_transition(graph, edit, action)?
+		_ => fail("unsupported animation draft action")
+	}
+}
+
+fn _edit_transition(graph, edit: data.Node, action: str) -> ! {
+	let list = _list(data.member(graph, "states").items[_entry(graph, "states", data.text_in(edit, "state", ""))?], "transitions")
+	_need(list.kind==data.LIST, "transitions array required")?
+	let value = data.member(edit, "value")
+	let leads = value.kind==data.OBJECT&&_exists(graph, "states", data.text_in(value, "to", ""))
+	if action=="addTransition" {
+		_need(len(list.items)<64&&leads, "invalid transition destination or limit")?
+		push(list.items, value)
+		return
+	}
+	let i = _index(edit)
+	_need(i>=0&&i<len(list.items), "transition index invalid")?
+	if action=="removeTransition" {
+		remove(list.items, i)
+	} else {
+		_need(leads, "invalid transition destination")?
+		list.items[i] = value
+	}
+}
+
+fn _edited(a: ops.Ask) -> data.Node! {
+	let family = ops.text_param(a, "family", "")
+	let graph = data.member(a.params, "graph")
+	for edit in _items(a.params, "edits") {
+		if family=="motionweave" {
+			_edit_animation(graph, edit)?
+		} else {
+			_need(family!="texture"||data.text_in(edit, "action", "")!="setProperty", "replace texture node properties as a complete node")?
+			_edit_material(graph, edit)?
+		}
+	}
+	return graph
+}
+
+// ---- animations
+
+fn _wrong(why: str) -> str = "animation document: "+why
+
+fn _ports(node: data.Node) -> [str] {
+	return match data.text_in(node, "kind", "") {
+		"blend"|"additive" => ["a", "b"]
+		"rig"|"stack"|"native"|"twoBoneIK" => ["input"]
+		_ => []
+	}
+}
+
+// Its nodes in an order in which each comes after those that it takes a pose from.
+fn _sort(graph: data.Node) -> ! {
+	let nodes = _items(graph, "nodes")
+	_need(len(nodes)>0&&len(nodes)<=128, _wrong("expected 1..128 nodes"))?
+	let place: {str: int} = {}
+	for i in 0..len(nodes) {
+		let id = _id(nodes[i])
+		_need(id!=""&&!has(place, id), _wrong("duplicate/empty node id"))?
+		place[id] = i
+	}
+	let marks = array(len(nodes), 0)
+	let out = data.new_list()
+	for i in 0..len(nodes) { _visit(nodes, place, marks, i, out)? }
+	data.put(graph, "nodes", out)
+}
+
+fn _visit(nodes: [data.Node], place: {str: int}, marks: [int], i: int, out: data.Node) -> ! {
+	_need(marks[i]!=1, _wrong("cycle"))?
+	if marks[i]==2 { return }
+	marks[i] = 1
+	for port in _ports(nodes[i]) {
+		let from = get(place, data.text_in(nodes[i], port, ""), -1)
+		_need(from>=0, _wrong("missing input"))?
+		_visit(nodes, place, marks, from, out)?
+	}
+	marks[i] = 2
+	push(out.items, nodes[i])
+}
+
+fn _connect(graph: data.Node, from, to, port: str) -> ! {
+	var found = false
+	for node in _items(graph, "nodes") {
+		if _id(node)==to {
+			_need(contains(_ports(node), port), _wrong("invalid input port"))?
+			data.put(node, port, data.text_of(from))
+			found = true
+		}
+	}
+	_need(found, _wrong("unknown node"))?
+	_sort(graph)?
+}
+
+fn _rename(graph: data.Node, from, to: str) -> ! {
+	_need(to!="", _wrong("empty id"))?
+	var found = false
+	for node in _items(graph, "nodes") {
+		_need(_id(node)!=to, _wrong("duplicate id"))?
+		if node.kind==data.OBJECT&&_id(node)==from {
+			data.put(node, "id", data.text_of(to))
+			found = true
+		}
+		for port in _ports(node) { _swap(node, port, from, to) }
+	}
+	_need(found, _wrong("unknown node"))?
+	_swap(graph, "output", from, to)
+	for state in _items(graph, "states") { _swap(state, "output", from, to) }
+}
+
+fn _swap(at: data.Node, name, from, to: str) {
+	if data.text_in(at, name, "")==from { data.put(at, name, data.text_of(to)) }
+}
+
+fn _drop(graph: data.Node, id: str) -> ! {
+	for node in _items(graph, "nodes") {
+		for port in _ports(node) { _need(data.text_in(node, port, "")!=id, _wrong("disconnect consumers first"))? }
+	}
+	_need(data.text_in(graph, "output", "")!=id, _wrong("select another output first"))?
+	for state in _items(graph, "states") { _need(data.text_in(state, "output", "")!=id, _wrong("state uses this node"))? }
+	if data.has_name(graph, "nodes") { _without(data.member(graph, "nodes"), "id", id) } else { data.put(graph, "nodes", data.new_object()) }
+}
+
+fn _state(graph: data.Node, id: str) -> int! {
+	let at = id=="" ? -1 : _place(_items(graph, "states"), id)
+	_need(at>=0, _wrong("unknown state"))?
+	return at
+}
+
+fn _rename_state(graph: data.Node, id, name: str) -> ! {
+	let at = _state(graph, id)?
+	let states = _items(graph, "states")
+	_need(name!=""&&_place(states, name)<0, _wrong("enter a unique state name"))?
+	data.put(states[at], "id", data.text_of(name))
+	for state in states { for one in _items(state, "transitions") { _swap(one, "to", id, name) } }
+	_swap(graph, "initial", id, name)
+}
+
+fn _drop_state(graph: data.Node, id: str) -> data.Node! {
+	let at = _state(graph, id)?
+	let states = _items(graph, "states")
+	remove(states, at)
+	if len(states)==0 { return data.without(data.without(graph, "states"), "initial") }
+	for state in states { _without(data.member(state, "transitions"), "to", id) }
+	_swap(graph, "initial", id, _id(states[0]))
+	return graph
+}
+
+// One change of the nodes or states of an animation; gives the graph after it.
+fn changed(graph: data.Node, action, id, to, port: str) -> data.Node! {
+	match action {
+		"sort" => _sort(graph)?
+		"connect" => _connect(graph, id, to, port)?
+		"rename" => _rename(graph, id, to)?
+		"remove" => _drop(graph, id)?
+		"renameState" => _rename_state(graph, id, to)?
+		_ => { return _drop_state(graph, id)? }
+	}
+	return graph
+}
+
+// ---- new parts of an animation
+
+const _GRAPH = "{\"parameters\":{},\"nodes\":[{\"id\":\"bind\",\"kind\":\"bind\",\"position\":[30,50]}],\"output\":\"bind\"}"
+const _MATCHING = "{\"root\":\"\",\"clips\":[\"\"],\"bones\":[],\"trajectory\":[{\"time\":0.3,\"parameter\":\"future\"}],\"fps\":30,\"searchInterval\":0.1,\"blend\":0.15,\"stripRoot\":true}"
+const _CONTACTS = "{\"world\":true,\"up\":[0,1,0],\"maxSlope\":45,\"rootAdjust\":0.5,\"collisionWeight\":30,\"maxCorrection\":0.05,\"feet\":[{\"bone\":\"\",\"offset\":[0,0,0],\"up\":[0,1,0],\"radius\":0.08,\"probeUp\":0.3,\"probeDown\":0.6,\"releaseDistance\":0.5,\"weight\":20,\"align\":0.5}],\"capsules\":[{\"bone\":\"\",\"offset\":[0,0,0],\"radius\":0.1,\"samples\":4}],\"obstacles\":[],\"balance\":{\"strength\":0.5,\"margin\":0.02,\"masses\":[{\"bone\":\"\",\"mass\":1,\"offset\":[0,0,0]}]}}"
+const _SURFACE = "\"velocity\":\"velocity\",\"clearance\":0.5,\"probe\":0.8,\"stepDistance\":0.3,\"stepHeight\":0.15,\"stepDuration\":0.25,\"turnSpeed\":4,\"maxSpeed\":2,\"bodyRadius\":0.2,\"minSupport\":3,\"maxSwing\":1,\"world\":true,\"followSurface\":true,\"legs\":[],\"obstacles\":[],\"capsules\":[],\"collisionIterations\":24"
+const _FULL_BODY = "\"iterations\":24,\"rootPull\":0,\"damping\":0.05,\"tolerance\":0.001,\"effectors\":[{\"bone\":\"\",\"target\":\"target\",\"weight\":1}],\"joints\":[]"
+const _JOINT = "{\"bone\":\"\",\"stiffness\":0,\"min\":[-3.14,-3.14,-3.14],\"max\":[3.14,3.14,3.14],\"preferred\":[0,0,0]}"
+const _LEG = "{\"hip\":\"\",\"knee\":\"\",\"foot\":\"\",\"home\":[0,-0.5,0],\"pole\":[0,0.5,0]}"
+const _OBSTACLE = "{\"kind\":\"box\",\"point\":[0,0,0],\"extent\":[0.5,0.5,0.5],\"radius\":0.5,\"normal\":[0,1,0]}"
+
+// The members that a kind of node begins with.
+fn _of_node(kind: str) -> str {
+	return match kind {
+		"clip" => "\"clip\":\"\",\"loop\":true,\"speed\":1"
+		"blend"|"additive" => "\"weight\":0.5"
+		"rig" => "\"units\":[]"
+		"stack" => "\"traits\":[]"
+		"subgraph" => "\"graph\":\"\",\"bindings\":{}"
+		"native" => "\"operation\":\"\",\"config\":{}"
+		"twoBoneIK" => "\"hip\":\"\",\"knee\":\"\",\"foot\":\"\",\"target\":\"\",\"pole\":\"\""
+		"motionMatching" => "\"database\":"+_MATCHING
+		_ => ""
+	}
+}
+
+// The same of a unit of a rig.
+fn _of_unit(op: str) -> str {
+	return match op {
+		"transform" => "\"translation\":[0,0,0],\"rotation\":[0,0,0],\"scale\":[1,1,1],\"space\":\"local\",\"additive\":true"
+		"copy" => "\"source\":\"\",\"space\":\"local\""
+		"aim" => "\"axis\":[0,0,1],\"target\":\"target\""
+		"twoBoneIK" => "\"knee\":\"\",\"end\":\"\",\"target\":\"\",\"pole\":\"\""
+		"limit" => "\"min\":[-1,-1,-1],\"max\":[1,1,1]"
+		"surfaceLocomotion" => _SURFACE
+		"fullBodyIK" => _FULL_BODY
+		_ => ""
+	}
+}
+
+fn new_graph() -> data.Node! = data.parse(_GRAPH)
+
+fn new_node(kind, id, input: str) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "id", data.text_of(id))
+	data.put(out, "kind", data.text_of(kind))
+	data.put(out, "position", data.parse("[250,80]")?)
+	for port in _ports(out) { data.put(out, port, data.text_of(input)) }
+	return ops.with_all(out, data.parse($"{{{_of_node(kind)}}}")?)
+}
+
+fn new_unit(op: str) -> data.Node! {
+	let out = data.parse("{\"op\":\"\",\"bone\":\"\",\"weight\":1}")?
+	data.put(out, "op", data.text_of(op))
+	return ops.with_all(out, data.parse($"{{{_of_unit(op)}}}")?)
+}
+
+fn _first(at: data.Node, name: str) -> data.Node = _items(at, name)[0]
+
+fn new_contacts(root, foot: str) -> data.Node! {
+	let out = data.parse(_CONTACTS)?
+	data.put(_first(out, "feet"), "bone", data.text_of(foot))
+	data.put(_first(out, "capsules"), "bone", data.text_of(root))
+	data.put(_first(data.member(out, "balance"), "masses"), "bone", data.text_of(root))
+	return out
+}
+
+fn presets() -> data.Node! {
+	let contacts = new_contacts("", "")?
+	let out = data.new_object()
+	data.put(out, "effectors", _first(new_unit("fullBodyIK")?, "effectors"))
+	data.put(out, "feet", _first(contacts, "feet"))
+	data.put(out, "capsules", _first(contacts, "capsules"))
+	data.put(out, "masses", _first(data.member(contacts, "balance"), "masses"))
+	data.put(out, "joints", data.parse(_JOINT)?)
+	data.put(out, "legs", data.parse(_LEG)?)
+	data.put(out, "obstacles", data.parse(_OBSTACLE)?)
+	return out
+}
+
+fn _property(a: ops.Ask) -> data.Node! {
+	let node = data.member(a.params, "node")
+	_set(ops.text_param(a, "family", ""), node, data.member(a.params, "edit"))?
+	return node
+}
+
+fn _op(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name, about: "", schema: "{}", needs: "", run }
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		_op("edits", a => _edited(a)), _op("property", a => _property(a)),
+		_op("fields", a => _fields(ops.text_param(a, "family", ""), data.member(a.params, "node"))),
+		_op("new_graph", _ => new_graph()), _op("sort", a => changed(a.params, "sort", "", "", "")),
+	]
+}
+
+test "a draft of a shader" {
+	let good = "{\"domain\":\"material\",\"nodes\":[{\"id\":\"a\",\"op\":\"mix\",\"position\":[1,-2.5],\"inputs\":[]}]}"
+	assert is_shader_draft(data.parse(good)?)&&!is_shader_draft(data.parse(replace(good, "mix", "m x"))?)&&!is_shader_draft(data.parse(replace(good, "-2.5", "1000001"))?)
+}

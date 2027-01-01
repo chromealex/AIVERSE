@@ -25,12 +25,13 @@
 //   SSR hit, environment atlas; storage buffers 0/1 (bindings 12/13): RtMaterialGpu[], RtInstanceGpu[];
 //   uniform block binding 16 (RtReflectionUniforms); TLAS binding 17; set 1: bindless texture table.
 #pragma once
+#include <cstdint>
 #include "RtTraversalShaders.h"
 #include "RtGeometryShaders.h"
 
 #include "GiDynamicShaders.h"
 #include "LightShaders.h"
-#include "LumaWeaveVulkanShaders.h"
+#include "engine/compute/shaders/generated/luma_light.h"
 #include "ReflectionProbeShaders.h"
 #include "RtHitShading.h"
 
@@ -90,16 +91,7 @@ inline std::string rtReplaceOnce(std::string s, const std::string& from, const s
     const size_t at = s.find(from);
     return at == std::string::npos ? std::string() : s.replace(at, from.size(), to);
 }
-// [from, to) of s (from included, to excluded); empty when an anchor is missing.
-inline std::string rtBetween(const std::string& s, const std::string& from, const std::string& to) {
-    const size_t a = s.find(from);
-    if (a == std::string::npos) return {};
-    const size_t b = s.find(to, a + from.size());
-    return b == std::string::npos ? std::string() : s.substr(a, b - a);
-}
-// LumaWeave lights at hits: the LumaWeave Vulkan shader text itself (struct LumaLight, lumaLightPoint,
-// lumaSourceRadius, directUnshadowed and the PBR-reflected lumaPbrReflected), without its buffers / main.
-// Empty when an anchor moved: the kernel then compiles without RT_LUMA and PRISMA reports it.
+// LumaWeave lights at hits: the functions of its own kernels (engine/compute/shaders/luma_light.fdg).
 // WebGL2 cannot execute hardware ray-query compute. Keep source APIs empty.
 #if defined(__EMSCRIPTEN__)
 inline std::string rtLumaGlsl() { return {}; }
@@ -108,12 +100,7 @@ inline std::string glslKernelCommon(uint32_t) { return {}; }
 inline std::string glslKernel(uint32_t) { return {}; }
 #else
 inline std::string rtLumaGlsl() {
-    const std::string lights = NEMI_GLSL_LUMA_VK_LIGHTS, body = NEMI_GLSL_LUMA_VK_DIRECT_BODY;
-    const std::string light = rtBetween(lights, "struct LumaLight {", "struct Tri");
-    const std::string fns = rtBetween(lights, "// Kinds 0 point", "float importance(");
-    const std::string pbr = rtBetween(body, "vec3 lumaPbrReflected(", "#endif\nvoid main()");
-    if (light.empty() || fns.empty() || pbr.empty()) return {};
-    return "#define RT_LUMA 1\n" + light + fns + pbr;
+    return std::string("#define RT_LUMA 1\n") + luma_light::kGlsl;
 }
 inline std::string rtHitLightingGlsl() {
     std::string lights = rtReplaceOnce(NEMI_GLSL_LIGHTS_AT("RtLightBlock", "rtLightTex"),
@@ -316,16 +303,17 @@ float rtrHitAo(vec3 P, vec3 n, uvec2 p, float sampleIndex) {
 }
 // LumaWeave lights at a hit (luma.x): the LumaWeave cluster grid of the frame (LumaWeaveClusters CSR: cell =
 // (first, count, total, flags bit0 = overflow -> all lights), candidates packed 4 per uvec4 after the cells) and its
-// PBR-reflected direct term (lumaPbrReflected, the LumaWeave High/Ultra receiver formula, exact estimator: every
+// PBR-reflected direct term (luma_reflected, the LumaWeave High/Ultra receiver formula, exact estimator: every
 // candidate), shadow-casting lights through the TLAS with shadowRays. Data words in rtLumaData: lights (5 uvec4
 // each), cells, candidates.
 #ifdef RT_LUMA
+struct LumaLight { vec4 place, colour, way, settings; uvec4 identity; };
 LumaLight rtrLumaLight(uint i) {
     uint b = i * 5u;
     LumaLight l;
-    l.positionRadius = uintBitsToFloat(rtLumaData[b]);
-    l.colorIntensity = uintBitsToFloat(rtLumaData[b + 1u]);
-    l.directionCone = uintBitsToFloat(rtLumaData[b + 2u]);
+    l.place = uintBitsToFloat(rtLumaData[b]);
+    l.colour = uintBitsToFloat(rtLumaData[b + 1u]);
+    l.way = uintBitsToFloat(rtLumaData[b + 2u]);
     l.settings = uintBitsToFloat(rtLumaData[b + 3u]);
     l.identity = rtLumaData[b + 4u];
     return l;
@@ -356,10 +344,10 @@ vec3 rtrLumaLights(RtSurface s, vec3 P, vec3 V) {
         uint id = scanAll ? j : rtLumaData[cellBase + cellCount + k / 4u][k % 4u];
         if (id >= lightCount) continue;
         LumaLight l = rtrLumaLight(id);
-        vec3 c = lumaPbrReflected(l, P, s.normal, V, s.base, s.metallic, s.roughness);
+        vec3 c = luma_reflected(l.place, l.colour, l.way, l.settings, l.identity.z, P, s.normal, V, s.base, s.metallic, s.roughness);
         if (!(max(c.r, max(c.g, c.b)) > 0.0)) continue;
         if (l.settings.z > 0.5) {
-            vec3 toLight = lumaLightPoint(l, P) - P;
+            vec3 toLight = luma_point(l.place, l.way, l.identity.z, P) - P;
             float d = length(toLight);
             if (d > 0.05) c *= rtrLightShadow(P + s.normal * 0.02, toLight / d, d);
         }

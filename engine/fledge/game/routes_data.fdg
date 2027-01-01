@@ -1,0 +1,115 @@
+use game_data as data
+use json_out as json
+use packet
+use real
+use routes_data as engine
+use game/num
+use game/outside
+use game/pairs
+use game/vec
+
+struct RouteDef {
+	from: str
+	to: str
+	points: [vec.V2]
+	offsets: [[num.Num]]
+	lines: [[vec.V2]]
+	zones: [u32]
+	slowdown: [num.Num]
+	blockers: [str]
+	coverage: [pairs.Pair[str, [num.Num]]]
+	flying: bool
+}
+
+struct RouteRules {
+	lines: int
+	column_padding: num.Num
+	fly_column_padding: num.Num
+	trim_: num.Num
+	smooth: int
+	in_out: num.Num
+	jitter: num.Num
+	fade: num.Num
+	coverage_step: num.Num
+	groups: bool
+	row_spacing: num.Num
+	fly_row_spacing: num.Num
+	fly_all: bool
+	fly_single: bool
+}
+
+struct ScreenDef {
+	enabled: bool
+	size: vec.V2
+	center: vec.V2
+	left: num.Num
+	right: num.Num
+	top: num.Num
+	bottom: num.Num
+	smooth: num.Num
+}
+
+fn new_route_def() -> RouteDef {
+	return RouteDef {
+		from: "",
+		to: "",
+		points: [],
+		offsets: [],
+		lines: [],
+		zones: [],
+		slowdown: [],
+		blockers: [],
+		coverage: [],
+		flying: false
+	}
+}
+
+fn new_screen_def() -> ScreenDef {
+	return ScreenDef {
+		enabled: false,
+		size: vec.V2 { x: num.zero(), y: num.zero() },
+		center: vec.V2 { x: num.zero(), y: num.zero() },
+		left: num.zero(),
+		right: num.zero(),
+		top: num.zero(),
+		bottom: num.zero(),
+		smooth: num.of(10)
+	}
+}
+
+// Lane offset label of line k: even lines to the left (-1, -2, ...), odd to the right (+1, +2, ...), so sorting by
+// |offset| keeps the line order (GameCore::lanesBetween).
+fn route_line_offset(k: int) -> int {
+	return k%2==0 ? -(k/2+1) : k/2+1
+}
+
+fn spot(p: real.Flat[num.Num]) -> vec.V2 = vec.V2 { x: p.x, y: p.y }
+
+fn of_route(x: engine.Route[num.Num]) -> RouteDef = RouteDef {
+	from: x.from, to: x.to, points: map(x.points, p => spot(p)), offsets: map(range(0, len(x.offsets)/8), i => x.offsets[8*i..8*i+8]), lines: map(x.lines, l => map(l, p => spot(p))),
+	zones: map(x.zones, v => v), slowdown: x.slow, blockers: x.blockers, coverage: map(x.covered, c => pairs.Pair { a: c.tower, b: c.distances }), flying: x.flying
+}
+
+// Geometry alone does not need gates or tower coverage. The map and packet do.
+fn _complete(r: RouteDef) -> engine.Route[num.Num] {
+	let x = outside._route(r)
+	x.blockers = r.blockers
+	x.covered = map(r.coverage, c => engine._Covered { tower: c.a, distances: c.b })
+	return x
+}
+
+fn route(from: packet.Packet) -> RouteDef = of_route(engine.take_route(from, num.one()))
+
+fn numbers(p: packet.Packet) -> [long] = p.n
+
+fn pack(to: packet.Packet, r: RouteDef) {
+	engine.put_route(to, _complete(r))
+}
+
+fn packed(r: RouteDef) -> packet.Packet {
+	let out = packet.new_packet()
+	pack(out, r)
+	return out
+}
+
+fn route_to_json(r: RouteDef) -> data.Node = json.tree(engine.write_route(_complete(r)))

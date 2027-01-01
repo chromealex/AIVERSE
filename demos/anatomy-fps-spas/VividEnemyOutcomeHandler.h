@@ -58,19 +58,11 @@ struct VividEnemyOutcomeContext {
 
 struct VividEnemyOutcomeHandler final {
     static render::float3 toWorldPt(const render::mat4& bodyWorld, Vec3 v) noexcept {
-        return bodyWorld.transformPoint({
-            static_cast<float>(v.x.toDouble()),
-            static_cast<float>(v.y.toDouble()),
-            static_cast<float>(v.z.toDouble())
-        });
+        return bodyWorld.transformPoint(called::floats(v));
     }
 
     static render::float3 toWorldDir(const render::mat4& bodyWorld, Vec3 v) noexcept {
-        return bodyWorld.transformDir({
-            static_cast<float>(v.x.toDouble()),
-            static_cast<float>(v.y.toDouble()),
-            static_cast<float>(v.z.toDouble())
-        });
+        return bodyWorld.transformDir(called::floats(v));
     }
 
     static render::float3 updateCapabilitiesAndImpact(const lib::mechanics::AnatomyStepResult& result,
@@ -92,21 +84,12 @@ struct VividEnemyOutcomeHandler final {
         if (!result.capabilities.disarmedSlots.empty()) ctx.kin.disarmed = true;
 
         const auto& sup = result.capabilities.support;
-        ctx.kin.limpFactor = std::clamp(static_cast<float>(sup.limpFactorMilli) / 1000.0f, 0.0f, 1.0f);
-        if (std::abs(sup.balanceShiftMilli.x.toDouble()) > 10.0) {
-            ctx.kin.balanceShiftX = sup.balanceShiftMilli.x.toDouble() >= 0.0 ? 1.0f : -1.0f;
-            ctx.kin.limpSideSign = ctx.kin.balanceShiftX;
-        }
+        const AnatomyHurt hurt = called::hurt(0, sup);
+        ctx.kin.limpFactor = hurt.limp;
+        if (hurt.side != 0.0f) ctx.kin.balanceShiftX = ctx.kin.limpSideSign = hurt.side;
         if (sup.lastImpactZoneId > 0) {
             ctx.kin.impactZoneId = sup.lastImpactZoneId;
-            ctx.kin.impactLocalDir = render::normalize({
-                static_cast<float>(sup.lastImpactDirection.x.toDouble()),
-                static_cast<float>(sup.lastImpactDirection.y.toDouble()),
-                static_cast<float>(sup.lastImpactDirection.z.toDouble())
-            });
-            if (render::length(ctx.kin.impactLocalDir) < 1e-4f) {
-                ctx.kin.impactLocalDir = {0.0f, 0.0f, -1.0f};
-            }
+            ctx.kin.impactLocalDir = {hurt.x, hurt.y, hurt.z};
         }
         if (result.capabilities.staggered || result.capabilities.knockedDown || !result.surfaceCues.empty()) {
             ctx.kin.staggerTimer = std::max(ctx.kin.staggerTimer, result.capabilities.staggered ? 0.34f : 0.22f);
@@ -116,8 +99,7 @@ struct VividEnemyOutcomeHandler final {
         }
 
         const render::float3 worldImpactDir = render::normalize(ctx.bodyWorld.transformDir(ctx.kin.impactLocalDir));
-        const float impulseMag = std::clamp(static_cast<float>(sup.lastImpactImpulseMilli) * 0.018f, 6.0f, 38.0f);
-        return worldImpactDir * impulseMag + render::float3{0.0f, 2.0f, 0.0f};
+        return worldImpactDir * hurt.force + render::float3{0.0f, hurt.lift, 0.0f};
     }
 
     static void applyWoundsAndExitSplatters(const lib::mechanics::AnatomyStepResult& result,
@@ -201,65 +183,36 @@ struct VividEnemyOutcomeHandler final {
         for (const auto& stump : result.stumpCaps) {
             const auto zIt = ctx.zoneToAnchorNode.find(stump.detachedZoneId);
             const int anchorNode = (zIt != ctx.zoneToAnchorNode.end()) ? zIt->second : -1;
-            float stumpRad = 0.048f;
-            if (const auto nIt = ctx.zoneToName.find(stump.detachedZoneId); nIt != ctx.zoneToName.end()) {
-                if (nIt->second == "head") stumpRad = 0.056f;
-                else if (nIt->second.find("thigh") != std::string::npos) stumpRad = 0.068f;
-                else if (nIt->second.find("calf") != std::string::npos) stumpRad = 0.046f;
-                else if (nIt->second.find("hand") != std::string::npos) stumpRad = 0.032f;
-            }
-            ctx.stumps.push_back({
-                stump.parentZoneId, stump.detachedZoneId, anchorNode,
-                {static_cast<float>(stump.localPoint.x.toDouble()),
-                 static_cast<float>(stump.localPoint.y.toDouble()),
-                 static_cast<float>(stump.localPoint.z.toDouble())},
-                {static_cast<float>(stump.axis.x.toDouble()),
-                 static_cast<float>(stump.axis.y.toDouble()),
-                 static_cast<float>(stump.axis.z.toDouble())},
-                stumpRad
-            });
+            const auto nIt = ctx.zoneToName.find(stump.detachedZoneId);
+            const float radius = nemi_anatomy_stump(called::given(nIt != ctx.zoneToName.end() ? std::string_view(nIt->second) : std::string_view()));
+            ctx.stumps.push_back({stump.parentZoneId, stump.detachedZoneId, anchorNode, called::floats(stump.localPoint),
+                                  called::floats(stump.axis), radius});
         }
 
         std::set<int64_t> gibbedHandled;
-        const float intensity = std::clamp(ctx.goreSettings.goreChunkIntensity, 0.0f, 1.0f);
         for (const auto& frag : result.severedFragments) {
             const render::float3 hitW = toWorldPt(ctx.bodyWorld, frag.localOrigin);
             summary.mainImpactWorld = hitW;
             render::float3 vel = toWorldDir(ctx.bodyWorld, frag.linearImpulse);
-            const float spd = render::length(vel);
-            const float maxSpd = frag.isGib ? 5.8f : 4.2f;
-            const float minSpd = frag.isGib ? 1.8f : 1.2f;
-            if (spd > maxSpd) vel = vel * (maxSpd / spd);
-            else if (spd > 1e-4f && spd < minSpd) vel = vel * (minSpd / spd);
-            vel.y = std::clamp(vel.y + (frag.isGib ? 1.3f : 0.8f), 0.45f, 3.2f);
+            vel = called::vec(nemi_anatomy_off(frag.isGib, vel.x, vel.y, vel.z, 0.0f, 0.0f, 0.0f).ptr);
+            const AnatomyMess mess = nemi_anatomy_mess(frag.isGib, ctx.goreSettings.goreChunkIntensity);
 
-            if (!frag.isGib) {
+            if (frag.isGib) {
+                summary.anyGib = true;
+                if (!gibbedHandled.insert(frag.rootZoneId).second) continue;
+                VividGoreSpawner::spawnTexturedGibSubChunks(
+                    ctx.bundle, frag, ctx.zoneToAnchorNode, ctx.facePose, ctx.pose, ctx.modelWorld,
+                    hitW, vel, mess.skins, ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
+            } else {
                 summary.anyCleanSever = true;
                 VividGoreSpawner::spawnDetachedLimbPiece(
                     ctx.bundle, frag, ctx.zoneToNodes, ctx.zoneToName, ctx.zoneToAnchorNode,
                     ctx.facePose, ctx.nodeMaterials, ctx.pose, ctx.modelWorld, hitW, vel,
                     ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
-                if (intensity > 0.35f) {
-                    VividGoreSpawner::spawnExtraMeatChunks(
-                        hitW, vel, intensity > 0.75f ? 2 : 1, ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
-                }
-                VividGoreSpawner::spawnBloodBurst(hitW, render::normalize(vel), 14 + static_cast<int>(10.0f * intensity), ctx.particles, ctx.visualRng);
-                VividGoreSpawner::spawnBloodPool(ctx.bloodPools, {hitW.x, 0.018f, hitW.z}, 0.34f, ctx.visualRng);
-            } else if (gibbedHandled.insert(frag.rootZoneId).second) {
-                summary.anyGib = true;
-                const int texLimit = std::clamp(static_cast<int>(std::round(1.0f + 2.0f * intensity)), 1, 3);
-                VividGoreSpawner::spawnTexturedGibSubChunks(
-                    ctx.bundle, frag, ctx.zoneToAnchorNode, ctx.facePose, ctx.pose, ctx.modelWorld,
-                    hitW, vel, texLimit, ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
-                if (intensity > 0.45f) {
-                    const int meat = std::clamp(static_cast<int>(std::round(2.5f * intensity)), 1, 3);
-                    VividGoreSpawner::spawnExtraMeatChunks(hitW, vel, meat, ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
-                }
-                VividGoreSpawner::spawnBloodBurst(hitW, render::normalize(vel), 16 + static_cast<int>(14.0f * intensity), ctx.particles, ctx.visualRng);
-                VividGoreSpawner::spawnBloodPool(ctx.bloodPools, {hitW.x, 0.018f, hitW.z}, 0.46f, ctx.visualRng);
-            } else {
-                summary.anyGib = true;
             }
+            VividGoreSpawner::spawnExtraMeatChunks(hitW, vel, mess.lumps, ctx.pieces, ctx.visualRng, ctx.maxPiecesBudget);
+            VividGoreSpawner::spawnBloodBurst(hitW, render::normalize(vel), mess.drops, ctx.particles, ctx.visualRng);
+            VividGoreSpawner::spawnBloodPool(ctx.bloodPools, {hitW.x, 0.018f, hitW.z}, mess.pool, ctx.visualRng);
         }
     }
 

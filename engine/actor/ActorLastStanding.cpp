@@ -6,10 +6,13 @@
 // 9 = gear piece broke (player = wearer, value = gear slot; ActorSystems damage).
 #include "engine/data/ProjectKeys.h"
 #include "ActorModule.h"
+#include "engine/fledge/Call.h"
 #include "engine/core/FixedMath.h"
 #include <algorithm>
+#include <bit>
 namespace nemi::actor {
 using namespace lib::mechanics;
+using fledge::detail::items;
 namespace {
 uint64_t seedFrom(Simulation& sim,uint32_t salt){Random g=sim.rng();uint64_t a=g.next(),b=g.next();return (a<<32|b)^(uint64_t(salt)*0x9e3779b97f4a7c15ull);}
 }
@@ -33,10 +36,9 @@ void ActorHost::setupLastStanding(Simulation& sim,const Json& map) {
     run.lastAttacker.assign(count,0);run.lastWeapon.assign(count,0);
 }
 Real ActorHost::groundBelow(Vec3 p) const {
-    // Short segments keep the hit fraction precise (Q16 fractions of a 100 km ray would be metres off).
-    constexpr auto step=256_fx;auto top=p+Vec3{{},1_fx,{}};
-    for(int i=0;i<1024&&top.y> -config_.worldLimit;++i,top.y-=step){auto hit=collision_.cast(top,{{},-step,{}});if(hit.hit)return top.y-step*hit.fraction;}
-    return Real{};
+    Real n[2]{};auto ask=[&]{const auto hit=collision_.cast({p.x,n[1],p.z},{{},-256_fx,{}});n[0]=hit.fraction;return hit.hit;};
+    const fledge::detail::SmallMemory memory;
+    return std::bit_cast<Real>(fledge::detail::pick<Real>(nemi_fdg_people_ground_below,nemi_fdg_people_ground_below_float)(items(std::span(n)),fledge::detail::value(p.y),fledge::detail::value(config_.worldLimit),{[](void* f){return (*static_cast<decltype(ask)*>(f))();},&ask}));
 }
 // Moves an actor that has not landed yet. Returns true while it is still in the air (skip the ground motor).
 bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
@@ -45,9 +47,9 @@ bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
     auto& d=run.divers[a.slot-1];if(d.phase==SkydivePhase::Landed)return false;
     const auto& r=*config_.lastStanding;SkydiveInput in;
     Input input=a.input;if(sim.tick()-a.lastInputTick>config_.inputTimeout){input.forward=input.right=0;input.buttons=0;}
-    Real f=Real::fromRatio(input.forward,1000),rt=Real::fromRatio(input.right,1000);
-    Vec2 forward{fxSinTurns(input.yaw),fxCosTurns(input.yaw)},right{forward.y,-forward.x};
-    in.move=forward*f+right*rt;in.move={fxClamp(in.move.x,-1_fx,1_fx),fxClamp(in.move.y,-1_fx,1_fx)};
+    const fledge::detail::ThreadMemory memory;
+    Real way[2]{};fledge::detail::pick<Real>(nemi_fdg_people_air_keys,nemi_fdg_people_air_keys_float)(items(std::span(way)),fledge::detail::value(input.yaw),input.forward,input.right);
+    in.move={way[0],way[1]};
     in.jump=in.deploy=(input.buttons&Jump)!=0;in.dive=(input.buttons&Sprint)!=0;
     if(a.health<=0)in={};   // a body keeps falling to the ground
     else if(bots_[a.slot-1]&&a.lastSequence==0){
@@ -55,7 +57,8 @@ bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
         auto span=run.flight.durationTicks>r.flight->doorOpenTicks?run.flight.durationTicks-r.flight->doorOpenTicks:1u;
         auto jumpAt=run.flight.startTick+r.flight->doorOpenTicks+uint32_t(seedFrom(sim,100+a.slot)%span);
         in={};in.jump=sim.tick()>=jumpAt;
-        if(d.phase!=SkydivePhase::Aboard){auto to=spawns_[a.slot-1].xz()-d.position.xz();if(to.lengthSq()>1_fx){auto n=fxNormalize(Vec3{to.x,{},to.y});in.move={n.x,n.z};}}
+        if(d.phase!=SkydivePhase::Aboard){auto to=spawns_[a.slot-1].xz()-d.position.xz();way[0]=way[1]={};
+            fledge::detail::pick<Real>(nemi_fdg_people_air_home,nemi_fdg_people_air_home_float)(items(std::span(way)),fledge::detail::value(to.x),fledge::detail::value(to.y));in.move={way[0],way[1]};}
     }
     auto ground=d.phase==SkydivePhase::Aboard?Real{}:groundBelow(d.position);
     auto events=stepSkydiver(r.drop,*r.flight,run.flight,d,in,ground,sim.tick());
@@ -70,8 +73,8 @@ bool ActorHost::skydive(Simulation& sim,CharacterRef a) {
 void ActorHost::steerLastStandingBot(Simulation& sim,CharacterRef a) {
     auto& run=state(sim).lastStanding;if(!run.enabled||a.input.buttons||a.input.forward)return;
     auto target=safeZoneTarget(config_.lastStanding->zone,run.zone);
-    if(insideCircle(LastStandingCircle{target.center,target.radius*Real::fromRatio(9,10)},a.pos))return;
-    auto delta=target.center-a.pos.xz();auto yaw=fxAtan2Turns(delta.x,delta.y);if(yaw<Real{})yaw+=1_fx;
+    const Real yaw=std::bit_cast<Real>(fledge::detail::pick<Real>(nemi_fdg_people_ring_turn,nemi_fdg_people_ring_turn_float)(fledge::detail::value(target.center.x),fledge::detail::value(target.center.y),fledge::detail::value(target.radius),fledge::detail::value(a.pos.x),fledge::detail::value(a.pos.z)));
+    if(yaw<Real{})return;
     a.input.yaw=yaw;a.input.forward=1000;a.input.buttons|=Sprint;
 }
 void ActorHost::tickLastStanding(Simulation& sim) {
@@ -94,12 +97,7 @@ void ActorHost::tickLastStanding(Simulation& sim) {
         Vec3 at{e.point.x,groundBelow({e.point.x,1000_fx,e.point.y}),e.point.y};
         sim.emit({hostEventType(sim.world(),7),0,{},{},int64_t(e.id)|int64_t(uint8_t(e.kind))<<16,at});
         if(e.kind==SupplyDropEventKind::Landed)for(auto item:config_.crate)if(sim.world().countExisting<Loot>()<kMaxLoot){
-            Loot l{s.nextObject++,at,item.type,item.count};
-            // Gear (200 + id) carries its durability like map and building loot; weapons are 100..199. Gear used to
-            // fall into the weapon branch and read config_.weapons out of bounds: crate contents (and every later
-            // checksum) depended on stray memory, so fps_survival differed between runs and platforms.
-            if(item.type>=200){l.count=1;l.ammo=int32_t(config_.gear.at(item.type-200).durability);}
-            else if(item.type>=100){const auto& w=config_.weapons[size_t(item.type-100)];l.count=1;l.ammo=w.magazine;l.reserve=w.reserve;}
+            Loot l=lootOf(item.type,item.count,at);l.id=s.nextObject++;   // gear comes whole, weapons loaded
             spawnLoot(sim,l);
         }
     }
@@ -108,14 +106,15 @@ void ActorHost::tickLastStanding(Simulation& sim) {
 void ActorHost::settleLastStanding(Simulation& sim) {
     auto& s=state(sim);auto& run=s.lastStanding;if(!run.enabled||run.standings.finished)return;
     const auto& cfg=config_.lastStanding->standings;auto now=sim.tick();
-    std::vector<std::pair<int64_t,int64_t>> outs;std::vector<KillFeedEvent> feed;
+    std::vector<std::pair<int64_t,int64_t>> outs;std::vector<KillFeedEvent> feed;std::vector<Real> places;std::vector<int32_t> who;
+    forEachCharacter(sim,[&](CharacterRef m){places.insert(places.end(),{m.pos.x,m.pos.y,m.pos.z});who.insert(who.end(),{m.team,m.health>0&&!m.downed});});
     forEachCharacter(sim,[&](CharacterRef a){
         auto& c=run.standings.players[a.slot];auto attacker=int64_t(run.lastAttacker[a.slot-1]),weapon=int64_t(run.lastWeapon[a.slot-1]);
         if(a.health<=0&&c.life!=LastStandingLife::Out)outs.push_back({a.slot,attacker});
         else if(a.health>0&&a.downed&&c.life==LastStandingLife::Standing){if(auto e=reportDown(cfg,run.standings,a.slot,attacker,weapon,now))feed.insert(feed.end(),e->begin(),e->end());}
         else if(a.health>0&&!a.downed&&c.life==LastStandingLife::Knocked){
-            int64_t reviver=0;Real best;
-            forEachCharacter(sim,[&](CharacterRef m){if(m.team==a.team&&m.slot!=a.slot&&m.health>0&&!m.downed){auto d=(m.pos-a.pos).lengthSq();if(!reviver||d<best){reviver=m.slot;best=d;}}});
+            const fledge::detail::ThreadMemory memory;
+            const int32_t reviver=fledge::detail::pick<Real>(nemi_fdg_people_nearest_helper,nemi_fdg_people_nearest_helper_float)(items(std::span<const Real>(places)),items(std::span<const int32_t>(who)),a.slot);
             if(reviver)if(auto e=reportRevive(run.standings,a.slot,reviver,now))feed.insert(feed.end(),e->begin(),e->end());
         }
     });

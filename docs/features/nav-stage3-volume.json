@@ -13,27 +13,9 @@
     "docs/devlog/systems.json",
     "docs/features/nav-stage3-volume.json",
     "docs/nav.md",
-    "engine/nav/CellRouteGraph.h",
-    "engine/nav/GpuCellSearch.h",
-    "engine/nav/GpuSparseVolumeAnyAngle.h",
-    "engine/nav/GpuSparseVolumeFlowField.h",
-    "engine/nav/GpuSparseVolumeHierarchy.h",
-    "engine/nav/GpuSphereNavigation.h",
-    "engine/nav/SparseNavVolume.h",
-    "engine/nav/SparseVolumeAnyAngle.h",
-    "engine/nav/SparseVolumeFlowField.h",
-    "engine/nav/SparseVolumeHierarchy.h",
-    "engine/nav/SphereNavigation.h",
+    "engine/fledge/SpaceWays.h",
     "skills/core/nemi-nav/SKILL.md",
-    "tests/libraries/nav_sparse_anyangle.cpp",
-    "tests/libraries/nav_sparse_flow.cpp",
-    "tests/libraries/nav_sparse_hierarchy.cpp",
-    "tests/libraries/nav_sphere.cpp",
-    "tests/render/nav_gpu_fixture.h",
-    "tests/render/nav_gpu_sparse_anyangle_fixture.h",
-    "tests/render/nav_gpu_sparse_flow_fixture.h",
-    "tests/render/nav_gpu_sparse_hierarchy_fixture.h",
-    "tests/render/nav_gpu_sphere_fixture.h"
+    "tests/render/nav_gpu_fixture.h"
   ],
   "traits": {
     "editable": false,
@@ -46,11 +28,7 @@
       "status": "pass",
       "note": "Sparse brick walkability source (bricks / SVO / dense), hierarchical volume search, 3D flow fields, volume Theta* and Lazy Theta*, planet A* / HPA* / flow fields on cube-sphere and geodesic topologies with great-circle smoothing; each with a GPU twin.",
       "evidence": [
-        "engine/nav/SparseNavVolume.h",
-        "engine/nav/SparseVolumeHierarchy.h",
-        "engine/nav/SparseVolumeFlowField.h",
-        "engine/nav/SparseVolumeAnyAngle.h",
-        "engine/nav/SphereNavigation.h"
+        "engine/fledge/SpaceWays.h"
       ]
     },
     "architecture": {

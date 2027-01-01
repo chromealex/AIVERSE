@@ -1,0 +1,2274 @@
+// The graph of a building with rooms: cells of the plan, walls between them with doors and windows, stairs, elevators, ladders, balconies,
+// galleries, damage, what every room is for and what stands in it.
+
+use house_kit
+use house_mesh
+use math
+
+fn building_feature_side_of(x: int) -> house_kit.BuildingFeatureSide {
+	return match x {
+		1 => house_kit.BuildingFeatureSide.Back
+		2 => house_kit.BuildingFeatureSide.Left
+		3 => house_kit.BuildingFeatureSide.Right
+		_ => house_kit.BuildingFeatureSide.Front
+	}
+}
+
+fn building_room_use_of(x: int) -> house_kit.BuildingRoomUse {
+	return match x {
+		1 => house_kit.BuildingRoomUse.Bedroom
+		2 => house_kit.BuildingRoomUse.Kitchen
+		3 => house_kit.BuildingRoomUse.Office
+		4 => house_kit.BuildingRoomUse.Meeting
+		5 => house_kit.BuildingRoomUse.Workshop
+		6 => house_kit.BuildingRoomUse.Storage
+		7 => house_kit.BuildingRoomUse.Retail
+		8 => house_kit.BuildingRoomUse.Circulation
+		9 => house_kit.BuildingRoomUse.Empty
+		_ => house_kit.BuildingRoomUse.Lounge
+	}
+}
+
+fn _solid(graph: house_kit.BuildingStructureGraph, p: house_kit.BuildingGraphPart, x0, y0, z0, x1, y1, z1: f32, owner: int) {
+	if x1-x0>0.0001&&y1-y0>0.0001&&z1-z0>0.0001 {
+		push(graph.solids, house_kit.BuildingGraphSolid { part: p, x0: x0, y0: y0, z0: z0, x1: x1, y1: y1, z1: z1, feature_index: owner, roof_top: vec4(-1.0, -1.0, -1.0, -1.0), collision_only: false, furniture_index: -1, damage_cut: false })
+	}
+}
+
+fn _occupied_cell(recipe: house_kit.FunctionalBuildingRecipe, x, z, floor_: int) -> bool {
+	return functional_cell(recipe, x, z, floor_)
+}
+
+fn _core_cell(recipe: house_kit.FunctionalBuildingRecipe, x, z: int) -> bool {
+	return _occupied_cell(recipe, x, z, recipe.floors-1)
+}
+
+fn _occupied_point(recipe: house_kit.FunctionalBuildingRecipe, room_w, room_d, x, z: f32, floor_: int) -> bool {
+	return _occupied_cell(recipe, (int(x/room_w)), (int(z/room_d)), floor_)
+}
+
+fn _footprint_slab(shaped: bool, graph: house_kit.BuildingStructureGraph, w, d: f32, recipe: house_kit.FunctionalBuildingRecipe, room_w, room_d: f32, part: house_kit.BuildingGraphPart, y0, y1: f32, floor_: int) {
+	if !shaped {
+		_solid(graph, part, 0.0, y0, 0.0, w, y1, d, -1)
+		return
+	}
+	for z in 0..recipe.rooms_z {
+		for x in 0..recipe.rooms_x {
+			if _occupied_cell(recipe, x, z, floor_) {
+				_solid(graph, part, f32(x)*room_w, y0, f32(z)*room_d, f32((x+1))*room_w, y1, f32((z+1))*room_d, -1)
+			}
+		}
+	}
+}
+
+fn _fits_span(spans: [vec2], a, b, pad: f32) -> bool {
+	for span in spans {
+		if a>=span.x+pad-0.0001&&b<=span.y-pad+0.0001 {
+			return true
+		}
+	}
+	return false
+}
+
+fn _by_start(a, b: house_kit.Hole) -> bool {
+	if a.start!=b.start {
+		return a.start<b.start
+	}
+	if a.feature!=b.feature {
+		return a.feature<b.feature
+	}
+	return a.copy_<b.copy_
+}
+
+fn _wall_section(wall: f32, spans: [vec2], side: int, graph: house_kit.BuildingStructureGraph, plane: f32, type_: house_kit.BuildingGraphPart, a, b, bottom, top: f32, owner: int, thin: bool, interior: f32) {
+	if b-a<0.0001||top-bottom<0.0001 {
+		return
+	}
+	// Window panes are a thin separate solid, not an opaque
+	// full-thickness wall painted like glass. An operable sash is a
+	// thin moving leaf offset toward the interior behind the fixed pane.
+	let t: f32 = (type_==house_kit.BuildingGraphPart.WindowPane||thin) ? 0.05 : wall
+	let inset = (wall-t)*0.5+interior
+	for span in spans {
+		let lo = max(a, span.x)
+		let hi = min(b, span.y)
+		if hi-lo<0.0001 {
+			continue
+		}
+		let kind_ = building_feature_side_of(side)
+		if kind_==house_kit.BuildingFeatureSide.Front {
+			_solid(graph, type_, lo, bottom, plane+inset, hi, top, plane+inset+t, owner)
+		} else if kind_==house_kit.BuildingFeatureSide.Back {
+			_solid(graph, type_, lo, bottom, plane-inset-t, hi, top, plane-inset, owner)
+		} else if kind_==house_kit.BuildingFeatureSide.Left {
+			_solid(graph, type_, plane+inset, bottom, lo, plane+inset+t, top, hi, owner)
+		} else if kind_==house_kit.BuildingFeatureSide.Right {
+			_solid(graph, type_, plane-inset-t, bottom, lo, plane-inset, top, hi, owner)
+		}
+	}
+}
+
+fn _prism(side: int, graph: house_kit.BuildingStructureGraph, hole: house_kit.Hole, part: house_kit.BuildingGraphPart, u0, v0, y0, u1, v1, y1: f32) {
+	if side<2 {
+		_solid(graph, part, u0, y0, v0, u1, y1, v1, hole.feature)
+	} else {
+		_solid(graph, part, v0, y0, u0, v1, y1, u1, hole.feature)
+	}
+}
+
+fn _room_id(f, x, z: int) -> str {
+	return "room/"+str(f)+"/"+str(x)+"/"+str(z)
+}
+
+fn _edge(recipe: house_kit.FunctionalBuildingRecipe, floor_, nx, nz: int) -> bool {
+	return !(_occupied_cell(recipe, nx, nz, floor_))&&!(functional_terrace_cell(recipe, nx, nz, floor_))
+}
+
+fn _room_id_for(floor_, x, z: int) -> str {
+	return "room/"+str(floor_)+"/"+str(x)+"/"+str(z)
+}
+
+fn _ext_box(side2: int, graph: house_kit.BuildingStructureGraph, ec: house_kit.ExteriorClimbSpec, d, w: f32, part: house_kit.BuildingGraphPart, u0, y0, n0, u1, y1, n1: f32) {
+	// Side local frame: u along wall [0..wallLen], n outward > 0 from outer wall plane!
+	if side2==0 {
+		_solid(graph, part, u0, y0, -n1, u1, y1, -n0, ec.feature)
+	} else if side2==1 {
+		// Front (-Z)
+		_solid(graph, part, u0, y0, d+n0, u1, y1, d+n1, ec.feature)
+	} else if side2==2 {
+		// Back (+Z)
+		_solid(graph, part, -n1, y0, u0, -n0, y1, u1, ec.feature)
+	} else {
+		// Left (-X)
+		_solid(graph, part, w+n0, y0, u0, w+n1, y1, u1, ec.feature)
+	}
+	// Right (+X)
+}
+
+fn _ext_pt(side2: int, d, w, u, y, n: f32) -> vec3 {
+	if side2==0 {
+		return vec3(u, y, -n)
+	} else if side2==1 {
+		return vec3(u, y, d+n)
+	} else if side2==2 {
+		return vec3(-n, y, u)
+	} else {
+		return vec3(w+n, y, u)
+	}
+}
+
+fn _climb_gaps(exterior_climbs: [house_kit.ExteriorClimbSpec], p_t: f32, edge_side: int, edge_len: f32) -> [vec2] {
+	let gaps: [vec2] = []
+	for ec in exterior_climbs {
+		if !ec.value_.roof_access||house_kit.ordinal_building_feature_side(ec.value_.side)!=edge_side {
+			continue
+		}
+		let uc3: f32 = ec.value_.position>=0.0 ? ec.value_.position : edge_len*0.5
+		let fw2: f32 = ec.value_.width>0.0 ? ec.value_.width : 4.2
+		let g_half: f32 = (ec.value_.kind==house_kit.BuildingFeatureKind.FireEscape) ? max(fw2*0.5-0.35, 0.95) : 0.55
+		push(gaps, vec2(max(p_t, uc3-g_half), min(edge_len-p_t, uc3+g_half)))
+	}
+	sort_by(gaps, x => x.y)
+	sort_by(gaps, x => x.x)
+	return gaps
+}
+
+fn _add_seg(edge_side: int, graph: house_kit.BuildingStructureGraph, h, p_h, p_t, d, w, a, b: f32) {
+	if b-a<0.1 {
+		return
+	}
+	if edge_side==0 {
+		_solid(graph, house_kit.BuildingGraphPart.Trim, a, h, 0.0, b, h+p_h, p_t, -1)
+	} else if edge_side==1 {
+		// Front (-Z)
+		_solid(graph, house_kit.BuildingGraphPart.Trim, a, h, d-p_t, b, h+p_h, d, -1)
+	} else if edge_side==2 {
+		// Back (+Z)
+		_solid(graph, house_kit.BuildingGraphPart.Trim, 0.0, h, a, p_t, h+p_h, b, -1)
+	} else {
+		// Left (-X)
+		_solid(graph, house_kit.BuildingGraphPart.Trim, w-p_t, h, a, w, h+p_h, b, -1)
+	}
+	// Right (+X)
+}
+
+fn _emit_parapet_edge(exterior_climbs: [house_kit.ExteriorClimbSpec], p_t: f32, graph: house_kit.BuildingStructureGraph, h, p_h, d, w: f32, edge_side: int, edge_len: f32) {
+	let gaps2 = _climb_gaps(exterior_climbs, p_t, edge_side, edge_len)
+	var cur: f32 = 0.0
+	// Front (-Z)
+	// Back (+Z)
+	// Left (-X)
+	// Right (+X)
+	for gp in gaps2 {
+		if gp.x>cur {
+			_add_seg(edge_side, graph, h, p_h, p_t, d, w, cur, gp.x)
+		}
+		cur = max(cur, gp.y)
+	}
+	_add_seg(edge_side, graph, h, p_h, p_t, d, w, cur, edge_len)
+}
+
+fn _pieces(exterior_climbs: [house_kit.ExteriorClimbSpec], p_t: f32, edge_side: int, a, b: f32, on_outer: bool, edge_len: f32) -> [vec2] {
+	let out: [vec2] = []
+	if !on_outer {
+		push(out, vec2(a, b))
+		return out
+	}
+	let gaps3 = _climb_gaps(exterior_climbs, p_t, edge_side, edge_len)
+	var cur2 = a
+	for gp in gaps3 {
+		let ga = max(a, gp.x)
+		let gb = min(b, gp.y)
+		if gb<=ga {
+			continue
+		}
+		if ga>cur2+0.1 {
+			push(out, vec2(cur2, ga))
+		}
+		cur2 = max(cur2, gb)
+	}
+	if b>cur2+0.1 {
+		push(out, vec2(cur2, b))
+	}
+	return out
+}
+
+fn _available(recipe: house_kit.FunctionalBuildingRecipe, top_floor: int, used: [bool], x, z: int) -> bool {
+	return _occupied_cell(recipe, x, z, top_floor)&&!used[z*6+x]
+}
+
+fn _height(nx, nz: int, h: f32, recipe: house_kit.FunctionalBuildingRecipe, profile: house_kit.FunctionalRoofProfile, along_x2: bool, i, j: int) -> f32 {
+	let u = 2.0*f32(i)/f32(nx)-1.0
+	let v2 = 2.0*f32(j)/f32(nz)-1.0
+	return h+recipe.roof_rise*functional_roof_fraction(profile, along_x2 ? v2 : u, along_x2 ? u : v2)
+}
+
+fn _norm(i, n: int) -> f32 {
+	return 2.0*f32(i)/f32(n)-1.0
+}
+
+// Every wall and roof SOLID, door leaf and socket is compiled from one graph.
+// Render/physics simply consume the same solids: openings cannot retain an
+// unseen closed collider. Sockets remain stable under palette changes.
+fn build_functional_structure_graph(recipe: house_kit.FunctionalBuildingRecipe) -> house_kit.BuildingStructureGraph {
+	let graph = house_kit.new_building_structure_graph()
+	graph.error = validate_functional_recipe(recipe)
+	if !(len(graph.error)==0) {
+		return graph
+	}
+	let w = recipe.width
+	let h = functional_core_height(recipe)
+	let d = recipe.depth
+	let floor_top: f32 = 0.24
+	let wall: f32 = 0.36
+	let roof_thickness: f32 = 0.28
+	let slab_thick: f32 = 0.24
+	let storey = (h-floor_top-roof_thickness)/f32(recipe.floors)
+	let shaped = non_rectangular_footprint(recipe)
+	let room_w = w/f32(recipe.rooms_x)
+	let room_d = d/f32(recipe.rooms_z)
+	let per_floor = !(len(recipe.floor_footprints)==0)
+	_footprint_slab(shaped, graph, w, d, recipe, room_w, room_d, house_kit.BuildingGraphPart.Floor, 0.0, floor_top, 0)
+	// Inter-storey slabs are cut AFTER core placement, so neither their
+	// visible mesh nor the conservative collider fills a staircase/lift shaft.
+	let walls: [[[[house_kit.Hole]]]] = [[[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]], [[[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []], [[], [], [], [], [], [], []]]]
+	var roof_index = -1
+	let cores: [house_kit.VerticalCore] = []
+	let exterior_climbs: [house_kit.ExteriorClimbSpec] = []
+	for i in 0..len(recipe.features) {
+		let f = recipe.features[i]
+		if f.kind==house_kit.BuildingFeatureKind.SlidingRoof {
+			roof_index = i
+			continue
+		}
+		if f.kind==house_kit.BuildingFeatureKind.FireEscape||f.kind==house_kit.BuildingFeatureKind.Ladder {
+			push(exterior_climbs, house_kit.ExteriorClimbSpec { feature: i, value_: house_kit.copy_building_feature(f) })
+			continue
+		}
+		if f.kind==house_kit.BuildingFeatureKind.Stairs||f.kind==house_kit.BuildingFeatureKind.Elevator {
+			// Unspecified cores use the first available room cell, not the
+			// building centre where a partition intersection may be located.
+			let default_x: int = len(cores)==0 ? 0 : min(recipe.rooms_x-1, 1)
+			var cx: f32 = f.position>=0.0 ? f.position : (f32(default_x)+0.5)*room_w
+			var cz: f32 = f.position_z>=0.0 ? f.position_z : room_d*0.5
+			if shaped&&(f.position<0.0||f.position_z<0.0) {
+				var found = false
+				var z = 0
+				while z<recipe.rooms_z&&!found {
+					var x = 0
+					while x<recipe.rooms_x&&!found {
+						if !(_core_cell(recipe, x, z)) {
+							x++
+							continue
+						}
+						let tx: f32 = f.position>=0.0 ? f.position : (f32(x)+0.5)*room_w
+						let tz: f32 = f.position_z>=0.0 ? f.position_z : (f32(z)+0.5)*room_d
+						if tx-f.width*0.5<f32(x)*room_w+0.35||tx+f.width*0.5>f32((x+1))*room_w-0.35||tz-f.depth*0.5<f32(z)*room_d+0.35||tz+f.depth*0.5>f32((z+1))*room_d-0.35 {
+							x++
+							continue
+						}
+						var free = true
+						for prev in cores {
+							if tx-f.width*0.5<prev.x1+0.35&&tx+f.width*0.5>prev.x0-0.35&&tz-f.depth*0.5<prev.z1+0.35&&tz+f.depth*0.5>prev.z0-0.35 {
+								free = false
+							}
+						}
+						if free {
+							cx = tx
+							cz = tz
+							found = true
+						}
+						x++
+					}
+					z++
+				}
+				if !found {
+					graph.error = "No occupied room fits the vertical core"
+					return graph
+				}
+			}
+			let x0 = cx-f.width*0.5
+			let x1 = cx+f.width*0.5
+			let z0 = cz-f.depth*0.5
+			let z1 = cz+f.depth*0.5
+			if x0<0.35||x1>w-0.35||z0<0.35||z1>d-0.35 {
+				graph.error = "Vertical core must stay inside the structural perimeter"
+				return graph
+			}
+			let ix = min((int(cx/room_w)), recipe.rooms_x-1)
+			let iz = min((int(cz/room_d)), recipe.rooms_z-1)
+			if !(_core_cell(recipe, ix, iz))||x0<f32(ix)*room_w+0.35||x1>(f32(ix+1))*room_w-0.35||z0<f32(iz)*room_d+0.35||z1>(f32(iz+1))*room_d-0.35 {
+				graph.error = "Vertical core must fit inside one room without crossing partitions"
+				return graph
+			}
+			for previous in cores {
+				if x0<previous.x1+0.35&&x1>previous.x0-0.35&&z0<previous.z1+0.35&&z1>previous.z0-0.35 {
+					graph.error = "Vertical cores overlap or lack separating supports"
+					return graph
+				}
+			}
+			push(cores, house_kit.VerticalCore { kind: f.kind, feature: i, x0: x0, z0: z0, x1: x1, z1: z1, room_x: ix, room_z: iz, stair_kind: f.stair_kind, stair_material: f.stair_material, shaft_kind: f.shaft_kind, landing_depth: f.landing_depth })
+			continue
+		}
+		let side = house_kit.ordinal_building_feature_side(f.side)
+		let outer: int = side==1 ? recipe.rooms_z : side==3 ? recipe.rooms_x : 0
+		let line: int = f.wall_line<0 ? outer : f.wall_line
+		let row = ((walls[per_floor ? f.floor_ : 0])[side])[line]
+		for j in 0..f.count_ {
+			push(row, house_kit.Hole { feature: i, copy_: j, value_: house_kit.copy_building_feature(f), start: 0.0, end: 0.0, placed: false })
+		}
+	}
+	for floor_ in 0..((per_floor ? recipe.floors : 1)) {
+		for side in 0..4 {
+			for line in 0..((side<2 ? recipe.rooms_z : recipe.rooms_x)+1) {
+				let row2 = walls[floor_][side][line]
+				let wall_bottom: f32 = per_floor ? floor_top+storey*f32(floor_) : floor_top
+				let wall_top: f32 = per_floor&&floor_+1<recipe.floors ? wall_bottom+storey : h
+				let normal_count: int = side<2 ? recipe.rooms_z : recipe.rooms_x
+				let outer2: int = side==1||side==3 ? normal_count : 0
+				let plane: f32 = line==normal_count ? (side<2 ? d : w) : f32(line)*(side<2 ? room_d : room_w)
+				let length: f32 = side<2 ? w : d
+				let margin: f32 = 0.72
+				let clearance: f32 = 0.35
+				let spans: [vec2] = []
+				let count_: int = side<2 ? recipe.rooms_x : recipe.rooms_z
+				let cell: f32 = side<2 ? room_w : room_d
+				for i in 0..count_ {
+					let l = line
+					let j = i
+					let active: bool = side==0 ? _occupied_cell(recipe, j, l, floor_)&&!(_occupied_cell(recipe, j, l-1, floor_)) : side==1 ? _occupied_cell(recipe, j, l-1, floor_)&&!(_occupied_cell(recipe, j, l, floor_)) : side==2 ? _occupied_cell(recipe, l, j, floor_)&&!(_occupied_cell(recipe, l-1, j, floor_)) : _occupied_cell(recipe, l-1, j, floor_)&&!(_occupied_cell(recipe, l, j, floor_))
+					if !active {
+						continue
+					}
+					let a = f32(i)*cell
+					let b: f32 = (i+1==count_) ? length : f32((i+1))*cell
+					if !(len(spans)==0)&&abs((spans[len(spans)-1]).y-a)<0.001 {
+						(spans[len(spans)-1]).y = b
+					} else {
+						push(spans, vec2(a, b))
+					}
+				}
+				if len(spans)==0 {
+					if !(len(row2)==0) {
+						graph.error = "Selected facade grid line has no exposed wall"
+						return graph
+					}
+					continue
+				}
+				// Place exact groups first; reserve their full footprint including
+				// minimum structural piers before packing automatic properties.
+				for hole in row2 {
+					if hole.value_.position>=0.0 {
+						let f2 = hole.value_
+						let span = f32(f2.count_)*f2.width+(f32(f2.count_-1))*f2.spacing
+						hole.start = f2.position-span*0.5+f32(hole.copy_)*(f2.width+f2.spacing)
+						hole.end = hole.start+f2.width
+						hole.placed = true
+						if (shaped||line!=outer2)&&!(_fits_span(spans, hole.start, hole.end, margin)) {
+							graph.error = "Explicit opening crosses a footprint recess or corner"
+							return graph
+						}
+					}
+				}
+				let occupied: [house_kit.Hole] = []
+				for hole in row2 {
+					if hole.placed {
+						push(occupied, hole)
+					}
+				}
+				sort_by(occupied, (a, b) => _by_start(a, b))
+				for i in 1..len(occupied) {
+					if occupied[i].start-(occupied[i-1]).end<clearance-0.0001 {
+						graph.error = "Explicit openings overlap or leave too little pier on "+building_feature_side_name(building_feature_side_of(side))
+						return graph
+					}
+				}
+				// When all are automatic, preserve the older evenly spaced layout.
+				if !shaped&&line==outer2&&len(occupied)==0&&!(len(row2)==0) {
+					var needed: f32 = 0.0
+					for hole in row2 {
+						needed += hole.value_.width
+					}
+					let gap = (length-2.0*margin-needed)/(f32(len(row2)+1))
+					if gap<clearance {
+						graph.error = "Entrances cannot fit on "+building_feature_side_name(building_feature_side_of(side))
+						return graph
+					}
+					var cursor = margin+gap
+					for hole in row2 {
+						hole.start = cursor
+						hole.end = cursor+hole.value_.width
+						hole.placed = true
+						cursor = hole.end+gap
+					}
+				} else {
+					// Mixed automatic/exact: deterministic first-fit into the free
+					// intervals. No auto feature can displace an explicit socket.
+					for hole in row2 {
+						if hole.placed {
+							continue
+						}
+						var inserted = false
+						sort_by(occupied, (a, b) => _by_start(a, b))
+						for span in spans {
+							var cursor2 = span.x+margin
+							var j2 = 0
+							while j2<=len(occupied) {
+								let end: f32 = min(span.y-margin, j2<len(occupied) ? occupied[j2].start-clearance : length-margin)
+								if cursor2+hole.value_.width<=end+0.0001 {
+									hole.start = cursor2
+									hole.end = cursor2+hole.value_.width
+									hole.placed = true
+									push(occupied, hole)
+									inserted = true
+									break
+								}
+								if j2<len(occupied) {
+									cursor2 = max(cursor2, occupied[j2].end+clearance)
+								}
+								j2++
+							}
+							if inserted {
+								break
+							}
+						}
+						if !inserted {
+							graph.error = "No free wall span for automatic opening on "+building_feature_side_name(building_feature_side_of(side))
+							return graph
+						}
+					}
+				}
+				sort_by(row2, (a, b) => _by_start(a, b))
+				// A partially open door leaf must retract into the usable side wall,
+				// never protrude beyond the recipe's exact final model envelope.
+				for hole in row2 {
+					if hole.value_.open>=0.9999 {
+						continue
+					}
+					// leaves are fully retracted
+					if hole.value_.operable {
+						continue
+					}
+					// a window sash travels vertically inside its own frame
+					let retract = hole.value_.width*0.5*hole.value_.open
+					if hole.start-retract<0.0||hole.end+retract>length||((shaped||line!=outer2)&&!(_fits_span(spans, hole.start-retract, hole.end+retract, 0.0))) {
+						graph.error = "Door leaves cannot retract within the requested wall span"
+						return graph
+					}
+				}
+				// Window panes are a thin separate solid, not an opaque
+				// full-thickness wall painted like glass. An operable sash is a
+				// thin moving leaf offset toward the interior behind the fixed pane.
+				var cursor3: f32 = 0.0
+				for hole in row2 {
+					let upper_door = hole.value_.floor_>0&&hole.value_.kind==house_kit.BuildingFeatureKind.PersonnelDoor
+					let balcony = upper_door&&hole.value_.balcony_depth>0.0
+					if balcony {
+						let f3 = hole.value_
+						let center = (hole.start+hole.end)*0.5
+						let j3 = (int(center/cell))
+						let l2 = line
+						let tx2: int = side<2 ? j3 : (side==2 ? l2-1 : l2)
+						let tz2: int = side<2 ? (side==0 ? l2-1 : l2) : j3
+						let a2 = hole.start-0.6
+						let b2 = hole.end+0.6
+						let normal_size: f32 = side<2 ? room_d : room_w
+						if tx2<0||tz2<0||tx2>=recipe.rooms_x||tz2>=recipe.rooms_z||a2<f32(j3)*cell+0.2||b2>f32((j3+1))*cell-0.2||f3.balcony_depth>normal_size-0.4 {
+							graph.error = "Balcony must fit inside one recessed facade cell with side clearance"
+							return graph
+						}
+						for k in 0..recipe.floors {
+							if _occupied_cell(recipe, tx2, tz2, k) {
+								graph.error = "Balcony projection requires a clear void on every floor"
+								return graph
+							}
+						}
+						for prev in graph.balconies {
+							if prev.x==tx2&&prev.z==tz2 {
+								graph.error = "Only one balcony is supported per void column"
+								return graph
+							}
+						}
+						// A connected deck touches the facade, with solid parapets
+						// on its three free edges. Supports remain in the void.
+						let direction: f32 = (side==0||side==2) ? f32(-1.0) : 1.0
+						let tip = plane+direction*f3.balcony_depth
+						let lo2 = min(plane, tip)
+						let hi2 = max(plane, tip)
+						let y = floor_top+storey*f32(f3.floor_)+slab_thick
+						_prism(side, graph, hole, house_kit.BuildingGraphPart.Floor, a2, lo2, y-slab_thick, b2, hi2, y)
+						let rail: f32 = 0.14
+						_prism(side, graph, hole, house_kit.BuildingGraphPart.Trim, a2, lo2, y, a2+rail, hi2, y+1.1)
+						_prism(side, graph, hole, house_kit.BuildingGraphPart.Trim, b2-rail, lo2, y, b2, hi2, y+1.1)
+						let rail_lo: f32 = direction<0.0 ? tip : tip-rail
+						_prism(side, graph, hole, house_kit.BuildingGraphPart.Trim, a2, rail_lo, y, b2, rail_lo+rail, y+1.1)
+						for u in [a2+0.24, b2-0.24] {
+							if f3.balcony_support==house_kit.BuildingBalconySupport.Columns {
+								let v = tip-direction*0.24
+								_prism(side, graph, hole, house_kit.BuildingGraphPart.Trim, u-0.12, v-0.12, 0.0, u+0.12, v+0.12, y-slab_thick)
+							} else {
+								// Horizontal rectangular support beam seated into the host wall.
+								let seat = plane-direction*0.18
+								let end2 = tip-direction*0.12
+								_prism(side, graph, hole, house_kit.BuildingGraphPart.Trim, u-0.12, min(seat, end2), y-slab_thick-0.24, u+0.12, max(seat, end2), y-slab_thick)
+							}
+						}
+						push(graph.balconies, house_kit.BuildingGraphBalcony { socket_id: "entrance/"+str(hole.feature)+"/"+str(hole.copy_), floor_: f3.floor_, x: tx2, z: tz2, x0: side<2 ? a2 : lo2, y: y, z0: side<2 ? lo2 : a2, x1: side<2 ? b2 : hi2, z1: side<2 ? hi2 : b2, support: f3.balcony_support })
+					}
+					if upper_door&&!balcony {
+						// Every cell overlapped by the opening must have a real deck on the exterior side.
+						var found2 = false
+						for i in 0..count_ {
+							if min(hole.end, f32((i+1))*cell)-max(hole.start, f32(i)*cell)<=0.0001 {
+								continue
+							}
+							let l3 = line
+							let j4 = i
+							let tx3: int = side<2 ? j4 : (side==2 ? l3-1 : l3)
+							let tz3: int = side<2 ? (side==0 ? l3-1 : l3) : j4
+							if !(functional_terrace_cell(recipe, tx3, tz3, floor_)) {
+								graph.error = "Upper door opens onto an unsupported or enclosed cell"
+								return graph
+							}
+							found2 = true
+						}
+						if !found2 {
+							graph.error = "Upper door has no terrace landing"
+							return graph
+						}
+					}
+					_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Wall, cursor3, hole.start, wall_bottom, wall_top, -1, false, 0.0)
+					let window = hole.value_.kind==house_kit.BuildingFeatureKind.Window
+					let bottom: f32 = floor_top+storey*f32(hole.value_.floor_)+(hole.value_.floor_!=0 ? slab_thick : 0.0)+(window ? hole.value_.sill : 0.0)
+					let top = bottom+hole.value_.height
+					if top+0.15>wall_top+0.0001 {
+						graph.error = "Opening frame exceeds its storey wall"
+						return graph
+					}
+					if window||upper_door {
+						_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Wall, hole.start, hole.end, wall_bottom, bottom, -1, false, 0.0)
+					}
+					_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Wall, hole.start, hole.end, top, wall_top, -1, false, 0.0)
+					let frame: f32 = 0.14
+					_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Trim, hole.start-frame, hole.start, bottom, top, hole.feature, false, 0.0)
+					_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Trim, hole.end, hole.end+frame, bottom, top, hole.feature, false, 0.0)
+					_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Trim, hole.start-frame, hole.end+frame, top, top+0.15, hole.feature, false, 0.0)
+					if window&&hole.value_.operable {
+						// Double-hung sash: the upper pane is static glazing; the lower
+						// sash is a movable leaf (runtime-owned like a door leaf) that
+						// slides up behind it by `open` of its own height.
+						let y0 = bottom+0.06
+						let y1 = top-0.06
+						let mid = (y0+y1)*0.5
+						let lift = (mid-y0)*hole.value_.open
+						_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.WindowPane, hole.start+0.06, hole.end-0.06, mid, y1, hole.feature, false, 0.0)
+						_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.DoorLeaf, hole.start+0.06, hole.end-0.06, y0+lift, mid+lift, hole.feature, true, 0.06)
+					} else if window {
+						_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.WindowPane, hole.start+0.06, hole.end-0.06, bottom+0.06, top-0.06, hole.feature, false, 0.0)
+					} else {
+						let half = hole.value_.width*0.5
+						let shift = half*hole.value_.open
+						if hole.value_.open<0.9999 {
+							_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.DoorLeaf, hole.start-shift, hole.start+half-shift, bottom+0.05, top-0.05, hole.feature, false, 0.0)
+							_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.DoorLeaf, hole.end-half+shift, hole.end+shift, bottom+0.05, top-0.05, hole.feature, false, 0.0)
+						}
+					}
+					let longitudinal = (hole.start+hole.end)*0.5
+					var px = longitudinal
+					var pz = plane-1.0
+					if side==1 {
+						pz = plane+1.0
+					}
+					if side==2 {
+						px = plane-1.0
+						pz = longitudinal
+					}
+					if side==3 {
+						px = plane+1.0
+						pz = longitudinal
+					}
+					push(graph.sockets, house_kit.BuildingGraphSocket { id: (window ? "window/" : "entrance/")+str(hole.feature)+"/"+str(hole.copy_), kind: hole.value_.kind, side: building_feature_side_of(side), feature_index: hole.feature, repeat_index: hole.copy_, x: px, y: window||upper_door ? bottom : 0.0, z: pz, width: hole.value_.width, height: hole.value_.height, depth: 0.0, open: hole.value_.open, wall_plane: plane, floor_: hole.value_.floor_, opening_bottom: bottom, operable: window&&hole.value_.operable })
+					cursor3 = hole.end
+				}
+				_wall_section(wall, spans, side, graph, plane, house_kit.BuildingGraphPart.Wall, cursor3, length, wall_bottom, wall_top, -1, false, 0.0)
+			}
+		}
+	}
+	// A room is an accessible rectangular cell, not merely a decorative
+	// rectangle. Real internal partitions are segmented around each opening.
+	// Connections record room adjacency for later navmesh/door integrations.
+	let cell_w = w/f32(recipe.rooms_x)
+	let cell_d = d/f32(recipe.rooms_z)
+	for f in 0..recipe.floors {
+		let level = floor_top+storey*f32(f)
+		let bottom2: f32 = level+(f!=0 ? slab_thick : 0.0)
+		let ceiling = min(h-roof_thickness, level+storey)
+		let lintel = min(bottom2+2.2, ceiling-0.2)
+		for z in 0..recipe.rooms_z {
+			for x in 0..recipe.rooms_x {
+				if _occupied_cell(recipe, x, z, f) {
+					push(graph.rooms, house_kit.BuildingGraphRoom { id: _room_id(f, x, z), floor_: f, x: x, z: z, x0: f32(x)*cell_w, y0: bottom2, z0: f32(z)*cell_d, x1: (f32(x+1))*cell_w, y1: ceiling, z1: (f32(z+1))*cell_d })
+				}
+			}
+		}
+		for x in 1..recipe.rooms_x {
+			for z in 0..recipe.rooms_z {
+				if !(_occupied_cell(recipe, x-1, z, f))||!(_occupied_cell(recipe, x, z, f)) {
+					continue
+				}
+				let at = f32(x)*cell_w
+				let mid2 = (f32(z)+0.5)*cell_d
+				let a3 = mid2-0.6
+				let c = mid2+0.6
+				let z_start: f32 = f32(z)*cell_d+((!(_occupied_cell(recipe, x-1, z-1, f))||!(_occupied_cell(recipe, x, z-1, f))) ? wall : 0.0)
+				let z_end: f32 = (f32(z+1))*cell_d-((!(_occupied_cell(recipe, x-1, z+1, f))||!(_occupied_cell(recipe, x, z+1, f))) ? wall : 0.0)
+				if a3>z_start+0.02 {
+					_solid(graph, house_kit.BuildingGraphPart.Partition, at-0.12, bottom2, z_start, at+0.12, ceiling, a3, -1)
+				}
+				if z_end>c+0.02 {
+					_solid(graph, house_kit.BuildingGraphPart.Partition, at-0.12, bottom2, c, at+0.12, ceiling, z_end, -1)
+				}
+				_solid(graph, house_kit.BuildingGraphPart.Partition, at-0.12, lintel, a3, at+0.12, ceiling, c, -1)
+				push(graph.connections, house_kit.BuildingGraphConnection { id: "passage/x/"+str(f)+"/"+str(x)+"/"+str(z), from: _room_id(f, x-1, z), to: _room_id(f, x, z), floor_: f, x: at, y: bottom2, z: mid2, width: 1.2, height: lintel-bottom2, kind: house_kit.BuildingConnectionKind.Passage })
+			}
+		}
+		for z in 1..recipe.rooms_z {
+			for x in 0..recipe.rooms_x {
+				if !(_occupied_cell(recipe, x, z-1, f))||!(_occupied_cell(recipe, x, z, f)) {
+					continue
+				}
+				let at2 = f32(z)*cell_d
+				let mid3 = (f32(x)+0.5)*cell_w
+				let a4 = mid3-0.6
+				let c2 = mid3+0.6
+				let x_start: f32 = f32(x)*cell_w+((!(_occupied_cell(recipe, x-1, z-1, f))||!(_occupied_cell(recipe, x-1, z, f))) ? wall : 0.0)
+				let x_end: f32 = (f32(x+1))*cell_w-((!(_occupied_cell(recipe, x+1, z-1, f))||!(_occupied_cell(recipe, x+1, z, f))) ? wall : 0.0)
+				if a4>x_start+0.02 {
+					_solid(graph, house_kit.BuildingGraphPart.Partition, x_start, bottom2, at2-0.12, a4, ceiling, at2+0.12, -1)
+				}
+				if x_end>c2+0.02 {
+					_solid(graph, house_kit.BuildingGraphPart.Partition, c2, bottom2, at2-0.12, x_end, ceiling, at2+0.12, -1)
+				}
+				_solid(graph, house_kit.BuildingGraphPart.Partition, a4, lintel, at2-0.12, c2, ceiling, at2+0.12, -1)
+				push(graph.connections, house_kit.BuildingGraphConnection { id: "passage/z/"+str(f)+"/"+str(x)+"/"+str(z), from: _room_id(f, x, z-1), to: _room_id(f, x, z), floor_: f, x: mid3, y: bottom2, z: at2, width: 1.2, height: lintel-bottom2, kind: house_kit.BuildingConnectionKind.Passage })
+			}
+		}
+	}
+	// Wall sockets carry the exact authored opening centre and width. Clip
+	// the opening interval against every boundary cell; a wide gate may
+	// overlap more than one room. Do not add exterior shortcuts to room routes.
+	for socket in graph.sockets {
+		if socket.kind!=house_kit.BuildingFeatureKind.PersonnelDoor&&socket.kind!=house_kit.BuildingFeatureKind.SmallGate&&socket.kind!=house_kit.BuildingFeatureKind.LargeGate {
+			continue
+		}
+		let along_x = socket.side==house_kit.BuildingFeatureSide.Front||socket.side==house_kit.BuildingFeatureSide.Back
+		let center2: f32 = along_x ? socket.x : socket.z
+		for room in graph.rooms {
+			if room.floor_!=socket.floor_ {
+				continue
+			}
+			let plane2 = building_socket_wall_plane(socket, w, d)
+			let boundary: bool = socket.side==house_kit.BuildingFeatureSide.Front ? abs(room.z0-plane2)<0.001&&!(_occupied_cell(recipe, room.x, room.z-1, room.floor_)) : socket.side==house_kit.BuildingFeatureSide.Back ? abs(room.z1-plane2)<0.001&&!(_occupied_cell(recipe, room.x, room.z+1, room.floor_)) : socket.side==house_kit.BuildingFeatureSide.Left ? abs(room.x0-plane2)<0.001&&!(_occupied_cell(recipe, room.x-1, room.z, room.floor_)) : abs(room.x1-plane2)<0.001&&!(_occupied_cell(recipe, room.x+1, room.z, room.floor_))
+			if !boundary {
+				continue
+			}
+			let a5: f32 = max(center2-socket.width*0.5, along_x ? room.x0 : room.z0)
+			let b3: f32 = min(center2+socket.width*0.5, along_x ? room.x1 : room.z1)
+			if b3-a5>0.001 {
+				if socket.floor_==0 {
+					push(graph.exterior_apertures, house_kit.BuildingExteriorAperture { socket_id: socket.id, room_id: room.id, start: a5, end: b3 })
+				} else {
+					let tx4: int = room.x+(socket.side==house_kit.BuildingFeatureSide.Left ? -1 : socket.side==house_kit.BuildingFeatureSide.Right ? 1 : 0)
+					let tz4: int = room.z+(socket.side==house_kit.BuildingFeatureSide.Front ? -1 : socket.side==house_kit.BuildingFeatureSide.Back ? 1 : 0)
+					let balcony2 = any(graph.balconies, deck => deck.socket_id==socket.id&&deck.x==tx4&&deck.z==tz4)
+					if functional_terrace_cell(recipe, tx4, tz4, room.floor_)||balcony2 {
+						push(graph.terrace_access, house_kit.BuildingTerraceAccess { socket_id: socket.id, room_id: room.id, floor_: room.floor_, x: tx4, z: tz4 })
+					}
+				}
+			}
+		}
+	}
+	// Cut rectangular shafts from EVERY upper slab using a bounded planar
+	// partition. Each emitted floor box remains a real collision solid.
+	for floor_ in 1..recipe.floors {
+		let y2 = floor_top+storey*f32(floor_)
+		var xs: [f32] = [f32(0.0), w]
+		var zs: [f32] = [f32(0.0), d]
+		if shaped {
+			for x in 1..recipe.rooms_x {
+				push(xs, f32(x)*room_w)
+			}
+			for z in 1..recipe.rooms_z {
+				push(zs, f32(z)*room_d)
+			}
+		}
+		for core in cores {
+			push(xs, core.x0)
+			push(xs, core.x1)
+			push(zs, core.z0)
+			push(zs, core.z1)
+		}
+		sort(xs)
+		sort(zs)
+		xs = distinct(xs, 0.0)
+		zs = distinct(zs, 0.0)
+		for ix in 1..len(xs) {
+			for iz in 1..len(zs) {
+				let mx = (xs[ix-1]+xs[ix])*0.5
+				let mz = (zs[iz-1]+zs[iz])*0.5
+				var hole = false
+				for core in cores {
+					if mx>core.x0&&mx<core.x1&&mz>core.z0&&mz<core.z1 {
+						hole = true
+						break
+					}
+				}
+				if !hole&&(!shaped||_occupied_point(recipe, room_w, room_d, mx, mz, floor_)) {
+					_solid(graph, house_kit.BuildingGraphPart.Floor, xs[ix-1], y2, zs[iz-1], xs[ix], y2+slab_thick, zs[iz], -1)
+				} else if per_floor&&_occupied_point(recipe, room_w, room_d, mx, mz, floor_-1)&&!(_occupied_point(recipe, room_w, room_d, mx, mz, floor_)) {
+					_solid(graph, recipe.walkable_setbacks ? house_kit.BuildingGraphPart.Floor : house_kit.BuildingGraphPart.Roof, xs[ix-1], y2, zs[iz-1], xs[ix], y2+slab_thick, zs[iz], -1)
+				}
+			}
+		}
+	}
+	// Supported roof decks are real Floor solids so the existing static
+	// navigation source can sample them. Parapets are collidable Trim solids.
+	// No parapet along an interior wall or across adjacent deck cells.
+	if recipe.walkable_setbacks {
+		for floor_ in 1..recipe.floors {
+			let y3 = floor_top+storey*f32(floor_)+slab_thick
+			let rail2: f32 = 0.14
+			let rail_height: f32 = 1.1
+			for z in 0..recipe.rooms_z {
+				for x in 0..recipe.rooms_x {
+					if !(functional_terrace_cell(recipe, x, z, floor_)) {
+						continue
+					}
+					let x02 = f32(x)*room_w
+					let x12 = f32((x+1))*room_w
+					let z02 = f32(z)*room_d
+					let z12 = f32((z+1))*room_d
+					push(graph.terraces, house_kit.BuildingGraphTerrace { floor_: floor_, x: x, z: z, x0: x02, y: y3, z0: z02, x1: x12, z1: z12 })
+					if _edge(recipe, floor_, x-1, z) {
+						_solid(graph, house_kit.BuildingGraphPart.Trim, x02, y3, z02, x02+rail2, y3+rail_height, z12, -1)
+					}
+					if _edge(recipe, floor_, x+1, z) {
+						_solid(graph, house_kit.BuildingGraphPart.Trim, x12-rail2, y3, z02, x12, y3+rail_height, z12, -1)
+					}
+					if _edge(recipe, floor_, x, z-1) {
+						_solid(graph, house_kit.BuildingGraphPart.Trim, x02, y3, z02, x12, y3+rail_height, z02+rail2, -1)
+					}
+					if _edge(recipe, floor_, x, z+1) {
+						_solid(graph, house_kit.BuildingGraphPart.Trim, x02, y3, z12-rail2, x12, y3+rail_height, z12, -1)
+					}
+				}
+			}
+		}
+	}
+	// Model two opposite stairs flights with a turn landing. Treads are
+	// physical boxes; semantic vertical links remain separate from navmesh.
+	for core in cores {
+		let cx2 = (core.x0+core.x1)*0.5
+		let cz2 = (core.z0+core.z1)*0.5
+		if core.kind==house_kit.BuildingFeatureKind.Elevator {
+			// Slim fixed guide rails make the lift-shaft footprint visible
+			// without filling its movement volume with a solid collider.
+			let e: f32 = 0.09
+			for x in [core.x0+0.12, core.x1-0.12] {
+				for z in [core.z0+0.12, core.z1-0.12] {
+					_solid(graph, house_kit.BuildingGraphPart.ElevatorGuide, x-e, floor_top, z-e, x+e, h-roof_thickness, z+e, core.feature)
+				}
+			}
+			if core.shaft_kind!=house_kit.BuildingElevatorShaftKind.Open {
+				// Enclosed concrete / steel-frame / panoramic glass elevator shaft
+				// leaving a clear landing doorway on the front (-Z) face of every floor!
+				let st_w: f32 = core.shaft_kind==house_kit.BuildingElevatorShaftKind.Concrete ? f32(0.18) : 0.1
+				let top_y = h-roof_thickness
+				// Left, right, and back shaft walls (full height).
+				_solid(graph, house_kit.BuildingGraphPart.ShaftWall, core.x0-st_w, floor_top, core.z0-st_w, core.x0, top_y, core.z1+st_w, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.ShaftWall, core.x1, floor_top, core.z0-st_w, core.x1+st_w, top_y, core.z1+st_w, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.ShaftWall, core.x0, floor_top, core.z1, core.x1, top_y, core.z1+st_w, core.feature)
+				// Front wall with landing portal openings on every floor.
+				let door_w = min(max((core.x1-core.x0)*0.68, 0.95), 1.6)
+				let dx0 = cx2-door_w*0.5
+				let dx1 = cx2+door_w*0.5
+				for fl in 0..recipe.floors {
+					let fy0: f32 = floor_top+storey*f32(fl)+(fl!=0 ? slab_thick : 0.0)
+					let fy1: f32 = (fl+1<recipe.floors) ? (floor_top+storey*(f32(fl+1))+slab_thick) : top_y
+					let d_top = min(fy0+2.2, fy1-0.12)
+					if dx0>core.x0+0.02 {
+						_solid(graph, house_kit.BuildingGraphPart.ShaftWall, core.x0, fy0, core.z0-st_w, dx0, fy1, core.z0, core.feature)
+					}
+					if core.x1>dx1+0.02 {
+						_solid(graph, house_kit.BuildingGraphPart.ShaftWall, dx1, fy0, core.z0-st_w, core.x1, fy1, core.z0, core.feature)
+					}
+					if fy1>d_top+0.02 {
+						_solid(graph, house_kit.BuildingGraphPart.ShaftWall, dx0, d_top, core.z0-st_w, dx1, fy1, core.z0, core.feature)
+					}
+				}
+			}
+		}
+		var floor_ = 0
+		while floor_+1<recipe.floors {
+			let bottom3: f32 = floor_top+storey*f32(floor_)+(floor_!=0 ? slab_thick : 0.0)
+			let next = floor_top+storey*(f32(floor_+1))+slab_thick
+			let climb = next-bottom3
+			let from = _room_id_for(floor_, core.room_x, core.room_z)
+			let to = _room_id_for(floor_+1, core.room_x, core.room_z)
+			let token = str(core.feature)+"/"+str(floor_)
+			push(graph.connections, house_kit.BuildingGraphConnection { id: "vertical/"+token, from: from, to: to, floor_: floor_, x: cx2, y: bottom3, z: cz2, width: core.x1-core.x0, height: climb, kind: core.kind==house_kit.BuildingFeatureKind.Stairs ? house_kit.BuildingConnectionKind.Stair : house_kit.BuildingConnectionKind.Elevator })
+			push(graph.sockets, house_kit.BuildingGraphSocket { id: (core.kind==house_kit.BuildingFeatureKind.Stairs ? "stairs/" : "lift/")+token, kind: core.kind, side: house_kit.BuildingFeatureSide.Front, feature_index: core.feature, repeat_index: floor_, x: cx2, y: bottom3, z: cz2, width: core.x1-core.x0, height: climb, depth: core.z1-core.z0, open: 0.0, wall_plane: -1.0, floor_: 0, opening_bottom: 0.24, operable: false })
+			if core.kind==house_kit.BuildingFeatureKind.Elevator {
+				if floor_==0 {
+					_solid(graph, house_kit.BuildingGraphPart.ElevatorPlatform, core.x0, bottom3, core.z0, core.x1, bottom3+0.18, core.z1, core.feature)
+				}
+				floor_++
+				continue
+			}
+			let well_w = core.x1-core.x0
+			let well_d = core.z1-core.z0
+			if core.stair_kind==house_kit.BuildingStairKind.Spiral {
+				// Spiral staircase (винтовая лестница для башен): Blondel treads along walk-line r = 2/3 R!
+				let outer_r = min(well_w, well_d)*0.48
+				let walk_r = max(outer_r*0.67, 0.55)
+				let col_r = min(max(outer_r*0.18, 0.14), 0.32)
+				let b_sol = solve_blondel_stair(climb, false, 0.0, false)
+				let d_theta = min(max(b_sol.tread/walk_r, 0.16), 0.38)
+				// Central newel support column.
+				_solid(graph, house_kit.BuildingGraphPart.StairStringer, cx2-col_r, bottom3, cz2-col_r, cx2+col_r, next+0.95, cz2+col_r, core.feature)
+				for j in 0..b_sol.total_steps {
+					let a_mid = f32(j)*d_theta
+					let y02 = bottom3+b_sol.riser*f32(j)
+					let y12 = bottom3+b_sol.riser*(f32(j+1))
+					let r_mid = (col_r+outer_r)*0.5
+					let tx5 = cx2+math.cosf(a_mid)*r_mid
+					let tz5 = cz2+math.sinf(a_mid)*r_mid
+					let half_step = min(max((outer_r-col_r)*0.48, 0.22), 0.9)
+					let half_tread = max(b_sol.tread*0.52, 0.14)
+					let ca = abs(math.cosf(a_mid))
+					let sa = abs(math.sinf(a_mid))
+					let hx = max(ca*half_step+sa*half_tread, 0.16)
+					let hz = max(sa*half_step+ca*half_tread, 0.16)
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, max(core.x0, tx5-hx), y02, max(core.z0, tz5-hz), min(core.x1, tx5+hx), y12, min(core.z1, tz5+hz), core.feature)
+					if (j%2)==0 {
+						let rx = cx2+math.cosf(a_mid)*(outer_r-0.05)
+						let rz = cz2+math.sinf(a_mid)*(outer_r-0.05)
+						_solid(graph, house_kit.BuildingGraphPart.StairRailing, rx-0.03, y12, rz-0.03, rx+0.03, y12+0.95, rz+0.03, core.feature)
+					}
+				}
+				push(graph.stairs, house_kit.BuildingStairMetrics { feature_index: core.feature, floor_: floor_, kind: core.stair_kind, material: core.stair_material, total_steps: b_sol.total_steps, riser: b_sol.riser, tread: b_sol.tread, blondel_sum: b_sol.blondel_sum, landing_depth: 0.0, center_x: cx2, center_z: cz2, radius: outer_r, bottom_y: bottom3, top_y: next, well_x0: core.x0, well_z0: core.z0, well_x1: core.x1, well_z1: core.z1 })
+			} else if core.stair_kind==house_kit.BuildingStairKind.Straight {
+				// Single straight flight with optional intermediate rest landing on tall storeys (>3.2m).
+				let has_mid = (climb>3.2)
+				let land_d: f32 = has_mid ? (core.landing_depth>0.0 ? core.landing_depth : 1.2) : 0.0
+				let run_avail = max(well_d-land_d, 1.2)
+				let b_sol2: house_kit.BlondelStairSolution = solve_blondel_stair(climb, has_mid, has_mid ? run_avail*0.5 : run_avail, false)
+				let first_half: int = has_mid ? (b_sol2.total_steps/2) : b_sol2.total_steps
+				let step_run = run_avail/f32(b_sol2.total_steps)
+				var z_cur = core.z0
+				for j in 0..b_sol2.total_steps {
+					if has_mid&&j==first_half {
+						let mid_y = bottom3+b_sol2.riser*f32(first_half)
+						_solid(graph, house_kit.BuildingGraphPart.StairLanding, core.x0, mid_y-0.16, z_cur, core.x1, mid_y, z_cur+land_d, core.feature)
+						z_cur += land_d
+					}
+					let y03 = bottom3+b_sol2.riser*f32(j)
+					let y13 = bottom3+b_sol2.riser*(f32(j+1))
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, core.x0+0.06, y03, z_cur, core.x1-0.06, y13, z_cur+step_run, core.feature)
+					z_cur += step_run
+				}
+				// Side guard railings along straight flight.
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, bottom3+0.9, core.z0, core.x0+0.06, next+0.95, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x1-0.06, bottom3+0.9, core.z0, core.x1, next+0.95, core.z1, core.feature)
+				push(graph.stairs, house_kit.BuildingStairMetrics { feature_index: core.feature, floor_: floor_, kind: core.stair_kind, material: core.stair_material, total_steps: b_sol2.total_steps, riser: b_sol2.riser, tread: b_sol2.tread, blondel_sum: b_sol2.blondel_sum, landing_depth: land_d, center_x: cx2, center_z: cz2, radius: 0.0, bottom_y: bottom3, top_y: next, well_x0: core.x0, well_z0: core.z0, well_x1: core.x1, well_z1: core.z1 })
+			} else if core.stair_kind==house_kit.BuildingStairKind.PublicU {
+				// Grand public / hotel / hospital split-return П-staircase:
+				// wide central flight -> spacious inter-floor rest gallery -> twin symmetric upper return flights!
+				let land_d2: f32 = core.landing_depth>0.0 ? min(max(core.landing_depth, 1.4), well_d*0.42) : min(max(well_d*0.26, 1.65), 2.6)
+				let half_run = max(well_d-land_d2, 1.2)
+				let b_sol3 = solve_blondel_stair(climb, true, half_run, false)
+				let per_flight = b_sol3.total_steps/2
+				let mid4 = bottom3+climb*0.5
+				let center_w = min(max(well_w*0.38, 1.5), 2.8)
+				let side_w = max((well_w-center_w-0.36)*0.5, 1.05)
+				let run_step = half_run/f32(per_flight)
+				for j in 0..per_flight {
+					let z03 = core.z0+run_step*f32(j)
+					let z13 = core.z0+run_step*(f32(j+1))
+					let y04 = bottom3+b_sol3.riser*f32(j)
+					let y14 = bottom3+b_sol3.riser*(f32(j+1))
+					// Wide central ascending flight (+Z).
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, cx2-center_w*0.5, y04, z03, cx2+center_w*0.5, y14, z13, core.feature)
+					// Twin symmetric upper return flights (-Z) flanking the central atrium!
+					let bz0 = core.z0+run_step*(f32(per_flight-j-1))
+					let bz1 = core.z0+run_step*(f32(per_flight-j))
+					let by0 = mid4+b_sol3.riser*f32(j)
+					let by1 = mid4+b_sol3.riser*(f32(j+1))
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, core.x0, by0, bz0, core.x0+side_w, by1, bz1, core.feature)
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, core.x1-side_w, by0, bz0, core.x1, by1, bz1, core.feature)
+				}
+				// Spacious full-width inter-floor rest gallery / mezzanine landing!
+				_solid(graph, house_kit.BuildingGraphPart.StairLanding, core.x0, mid4-0.18, core.z1-land_d2, core.x1, mid4, core.z1, core.feature)
+				// Guardrails framing the spacious rest gallery & twin return flights.
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0+side_w, mid4, core.z1-land_d2, core.x0+side_w+0.07, mid4+1.02, core.z1-land_d2+0.07, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x1-side_w-0.07, mid4, core.z1-land_d2, core.x1-side_w, mid4+1.02, core.z1-land_d2+0.07, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, mid4, core.z1-0.07, core.x1, mid4+1.02, core.z1, core.feature)
+				// Upper floor slab-opening guardrails along 3 sides (leaving z=core.z0 stair exit open!).
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, next, core.z1-0.07, core.x1, next+1.05, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, next, core.z0, core.x0+0.07, next+1.05, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x1-0.07, next, core.z0, core.x1, next+1.05, core.z1, core.feature)
+				push(graph.stairs, house_kit.BuildingStairMetrics { feature_index: core.feature, floor_: floor_, kind: core.stair_kind, material: core.stair_material, total_steps: b_sol3.total_steps, riser: b_sol3.riser, tread: b_sol3.tread, blondel_sum: b_sol3.blondel_sum, landing_depth: land_d2, center_x: cx2, center_z: cz2, radius: 0.0, bottom_y: bottom3, top_y: next, well_x0: core.x0, well_z0: core.z0, well_x1: core.x1, well_z1: core.z1 })
+			} else {
+				// Classical civil 2-flight switchback staircase solved by Blondel's formula (2a + b = 600..640mm)!
+				let land_d3: f32 = core.landing_depth>0.0 ? min(max(core.landing_depth, 0.9), well_d*0.38) : (well_d>=7.0 ? f32(1.25) : 0.9)
+				let mid5 = bottom3+climb*0.5
+				let lane = (core.x1-core.x0-0.18)*0.5
+				let half_run2 = max(well_d-land_d3, 1.2)
+				let b_sol4 = solve_blondel_stair(climb, true, half_run2, false)
+				let per_flight2 = b_sol4.total_steps/2
+				let rise = b_sol4.riser
+				let run_span = min(half_run2, max(f32(per_flight2)*b_sol4.tread, half_run2*0.86))
+				for j in 0..per_flight2 {
+					let z04 = core.z0+run_span*f32(j)/f32(per_flight2)
+					let z14 = core.z0+run_span*(f32(j+1))/f32(per_flight2)
+					let y05 = bottom3+rise*f32(j)
+					let y15 = bottom3+rise*(f32(j+1))
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, core.x0, y05, z04, core.x0+lane, y15, z14, core.feature)
+					let back0 = core.z0+run_span*(f32(per_flight2-j-1))/f32(per_flight2)
+					let back1 = core.z0+run_span*(f32(per_flight2-j))/f32(per_flight2)
+					let by02 = mid5+rise*f32(j)
+					let by12 = mid5+rise*(f32(j+1))
+					_solid(graph, house_kit.BuildingGraphPart.StairTread, core.x1-lane, by02, back0, core.x1, by12, back1, core.feature)
+				}
+				_solid(graph, house_kit.BuildingGraphPart.StairLanding, core.x0, mid5-0.14, core.z1-land_d3, core.x1, mid5, core.z1, core.feature)
+				// Landing back safety guardrail + upper-floor stairwell opening perimeter guardrails (leaving top exit open!).
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, mid5, core.z1-0.07, core.x1, mid5+1.02, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, next, core.z1-0.07, core.x1, next+1.05, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x0, next, core.z0, core.x0+0.07, next+1.05, core.z1, core.feature)
+				_solid(graph, house_kit.BuildingGraphPart.StairRailing, core.x1-0.07, next, core.z0, core.x1, next+1.05, core.z1, core.feature)
+				push(graph.stairs, house_kit.BuildingStairMetrics { feature_index: core.feature, floor_: floor_, kind: core.stair_kind, material: core.stair_material, total_steps: b_sol4.total_steps, riser: rise, tread: run_span/f32(per_flight2), blondel_sum: 2.0*rise+run_span/f32(per_flight2), landing_depth: land_d3, center_x: cx2, center_z: cz2, radius: 0.0, bottom_y: bottom3, top_y: next, well_x0: core.x0, well_z0: core.z0, well_x1: core.x1, well_z1: core.z1 })
+			}
+			floor_++
+		}
+	}
+	// Exterior tactical climbs: NYC-style steel fire escapes & vertical caged ladders!
+	for ec in exterior_climbs {
+		let f4 = ec.value_
+		let side2 = house_kit.ordinal_building_feature_side(f4.side)
+		let wall_len: f32 = (side2<2) ? w : d
+		// Side local frame: u along wall [0..wallLen], n outward > 0 from outer wall plane!
+		// Front (-Z)
+		// Back (+Z)
+		// Left (-X)
+		// Right (+X)
+		if f4.kind==house_kit.BuildingFeatureKind.FireEscape {
+			let fw: f32 = f4.width>0.0 ? f4.width : 4.2
+			let fd: f32 = f4.depth>0.0 ? f4.depth : 1.35
+			let uc: f32 = f4.position>=0.0 ? f4.position : wall_len*0.5
+			let u0 = uc-fw*0.5
+			let u1 = uc+fw*0.5
+			let top_level: int = f4.roof_access ? recipe.floors : (recipe.floors-1)
+			let rail_h: f32 = 1.05
+			// Ground access socket.
+			if true {
+				let gp = _ext_pt(side2, d, w, u0+0.6, 0.0, fd*0.55)
+				push(graph.sockets, house_kit.BuildingGraphSocket { id: "fire-escape/"+str(ec.feature)+"/0", kind: house_kit.BuildingFeatureKind.FireEscape, side: f4.side, feature_index: ec.feature, repeat_index: 0, x: gp.x, y: gp.y, z: gp.z, width: fw, height: 0.0, depth: fd, open: 1.0, wall_plane: -1.0, floor_: 0, opening_bottom: 0.0, operable: false })
+			}
+			for fl in 0..top_level {
+				let y_bot: f32 = (fl==0) ? 0.0 : (floor_top+storey*f32(fl)+slab_thick)
+				let y_top: f32 = (fl+1==recipe.floors) ? h : (floor_top+storey*(f32(fl+1))+slab_thick)
+				let climb2 = y_top-y_bot
+				// Cantilevered steel grate balcony at yTop!
+				_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairLanding, u0, y_top-0.12, 0.02, u1, y_top, fd)
+				// Guardrails around outer balcony perimeter (front + two ends).
+				_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairRailing, u0, y_top, fd-0.06, u1, y_top+rail_h, fd)
+				_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairRailing, u0, y_top, 0.02, u0+0.06, y_top+rail_h, fd)
+				_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairRailing, u1-0.06, y_top, 0.02, u1, y_top+rail_h, fd)
+				// Zig-zag steel stair flight from yBot to yTop (Blondel utility pitch a~172mm, b~265mm).
+				let flight_run = max(fw-1.4, 1.4)
+				let b_sol5 = solve_blondel_stair(climb2, false, flight_run, true)
+				let go_right = ((fl%2)==0)
+				let run_u0: f32 = go_right ? (u0+0.7) : (u1-0.7)
+				let run_u1: f32 = go_right ? (u1-0.7) : (u0+0.7)
+				let stair_n0: f32 = 0.22
+				let stair_n1 = fd-0.14
+				for j in 0..b_sol5.total_steps {
+					let t0 = f32(j)/f32(b_sol5.total_steps)
+					let t1 = (f32(j+1))/f32(b_sol5.total_steps)
+					let su_a = run_u0+(run_u1-run_u0)*t0
+					let su_b = run_u0+(run_u1-run_u0)*t1
+					let sy0 = y_bot+b_sol5.riser*f32(j)
+					let sy1 = y_bot+b_sol5.riser*(f32(j+1))
+					_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairTread, min(su_a, su_b), sy0, stair_n0, max(su_a, su_b), sy1, stair_n1)
+				}
+				let p0 = _ext_pt(side2, d, w, run_u0, y_bot, fd*0.55)
+				let p1 = _ext_pt(side2, d, w, run_u1, y_top, fd*0.55)
+				push(graph.sockets, house_kit.BuildingGraphSocket { id: "fire-escape/"+str(ec.feature)+"/"+str(fl+1), kind: house_kit.BuildingFeatureKind.FireEscape, side: f4.side, feature_index: ec.feature, repeat_index: fl+1, x: p1.x, y: p1.y, z: p1.z, width: fw, height: climb2, depth: fd, open: 1.0, wall_plane: -1.0, floor_: fl+1, opening_bottom: y_top, operable: false })
+				push(graph.exterior_access, house_kit.BuildingExteriorAccess { id: "fire-escape/"+str(ec.feature)+"/"+str(fl), kind: house_kit.BuildingFeatureKind.FireEscape, side: f4.side, feature_index: ec.feature, floor_from: fl, floor_to: fl+1, entry_x: p0.x, entry_y: p0.y, entry_z: p0.z, exit_x: p1.x, exit_y: p1.y, exit_z: p1.z, width: stair_n1-stair_n0, safety_cage: false })
+				push(graph.stairs, house_kit.BuildingStairMetrics { feature_index: ec.feature, floor_: fl, kind: house_kit.BuildingStairKind.Straight, material: house_kit.BuildingStairMaterial.Steel, total_steps: b_sol5.total_steps, riser: b_sol5.riser, tread: b_sol5.tread, blondel_sum: b_sol5.blondel_sum, landing_depth: 0.7, center_x: p0.x, center_z: p0.z, radius: 0.0, bottom_y: y_bot, top_y: y_top, well_x0: 0.0, well_z0: 0.0, well_x1: 0.0, well_z1: 0.0 })
+			}
+		} else {
+			// Vertical steel tactical ladder (приставная лестница с шагом перекладин 300 мм + защитная клетка).
+			let lw: f32 = f4.width>0.0 ? f4.width : 0.52
+			let uc2: f32 = f4.position>=0.0 ? f4.position : wall_len*0.5
+			let top_y2: f32 = f4.roof_access ? h : (floor_top+storey*f32(max(recipe.floors-1, 1))+slab_thick)
+			let n_rail: f32 = 0.22
+			let r_thick: f32 = 0.05
+			// Twin vertical side rails rising +1.05m above top landing as gooseneck grab rails!
+			_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.LadderRail, uc2-lw*0.5, 0.0, n_rail, uc2-lw*0.5+r_thick, top_y2+1.05, n_rail+r_thick)
+			_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.LadderRail, uc2+lw*0.5-r_thick, 0.0, n_rail, uc2+lw*0.5, top_y2+1.05, n_rail+r_thick)
+			// Horizontal steel rungs strictly every 300 mm (0.30 m) per PGS/OSHA standard!
+			let n_rungs = max(int(floor(top_y2/0.3)), 3)
+			for ri in 1..n_rungs+1 {
+				let ry = f32(ri)*0.3
+				if ry>top_y2+0.02 {
+					break
+				}
+				_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.LadderRung, uc2-lw*0.5+r_thick, ry-0.02, n_rail+0.005, uc2+lw*0.5-r_thick, ry+0.02, n_rail+0.045)
+			}
+			// Optional safety cage hoops above 2.4m (защитная клетка).
+			if f4.safety_cage&&top_y2>3.0 {
+				let cage_r: f32 = 0.38
+				var cy: f32 = 2.45
+				while cy<top_y2+0.95 {
+					_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairRailing, uc2-cage_r, cy, n_rail+0.04, uc2+cage_r, cy+0.045, n_rail+0.04+cage_r*2.0)
+					cy += 1.2
+				}
+				for sx in [-cage_r, 0.0, cage_r] {
+					let sn: f32 = (sx==0.0) ? (n_rail+cage_r*2.0) : (n_rail+cage_r)
+					_ext_box(side2, graph, ec, d, w, house_kit.BuildingGraphPart.StairRailing, uc2+sx-0.02, 2.45, sn-0.02, uc2+sx+0.02, top_y2+0.95, sn+0.02)
+				}
+			}
+			let b_pt = _ext_pt(side2, d, w, uc2, 0.0, n_rail+0.25)
+			let t_pt = _ext_pt(side2, d, w, uc2, top_y2, n_rail+0.25)
+			push(graph.sockets, house_kit.BuildingGraphSocket { id: "ladder/"+str(ec.feature)+"/bottom", kind: house_kit.BuildingFeatureKind.Ladder, side: f4.side, feature_index: ec.feature, repeat_index: 0, x: b_pt.x, y: b_pt.y, z: b_pt.z, width: lw, height: top_y2, depth: 0.4, open: 1.0, wall_plane: -1.0, floor_: 0, opening_bottom: 0.0, operable: false })
+			push(graph.sockets, house_kit.BuildingGraphSocket { id: "ladder/"+str(ec.feature)+"/top", kind: house_kit.BuildingFeatureKind.Ladder, side: f4.side, feature_index: ec.feature, repeat_index: 1, x: t_pt.x, y: t_pt.y, z: t_pt.z, width: lw, height: top_y2, depth: 0.4, open: 1.0, wall_plane: -1.0, floor_: recipe.floors, opening_bottom: top_y2, operable: false })
+			push(graph.exterior_access, house_kit.BuildingExteriorAccess { id: "ladder/"+str(ec.feature), kind: house_kit.BuildingFeatureKind.Ladder, side: f4.side, feature_index: ec.feature, floor_from: 0, floor_to: recipe.floors, entry_x: b_pt.x, entry_y: b_pt.y, entry_z: b_pt.z, exit_x: t_pt.x, exit_y: t_pt.y, exit_z: t_pt.z, width: lw, safety_cage: f4.safety_cage })
+		}
+	}
+	let roof_base = h-roof_thickness
+	if roof_index<0 {
+		_footprint_slab(shaped, graph, w, d, recipe, room_w, room_d, house_kit.BuildingGraphPart.Roof, roof_base, h, recipe.floors-1)
+		// ARCHON flat-roof 1.10m safety parapet whenever flat roof is accessible (roofParapet, pgsExterior or roofAccess climbs),
+		// covering BOTH rectangular and shaped/stepped roofs & terraces, and automatically carving clean walk-through gates
+		// right where exterior fire-escapes or ladders land!
+		var has_roof_climb = false
+		for ec in exterior_climbs {
+			if ec.value_.roof_access {
+				has_roof_climb = true
+			}
+		}
+		if recipe.roof_profile==house_kit.FunctionalRoofProfile.Flat&&(recipe.roof_parapet||recipe.pgs_exterior||has_roof_climb) {
+			let p_h: f32 = 1.1
+			let p_t: f32 = 0.26
+			if !shaped {
+				// Front (-Z)
+				// Back (+Z)
+				// Left (-X)
+				// Right (+X)
+				_emit_parapet_edge(exterior_climbs, p_t, graph, h, p_h, d, w, 0, w)
+				_emit_parapet_edge(exterior_climbs, p_t, graph, h, p_h, d, w, 1, w)
+				_emit_parapet_edge(exterior_climbs, p_t, graph, h, p_h, d, w, 2, d)
+				_emit_parapet_edge(exterior_climbs, p_t, graph, h, p_h, d, w, 3, d)
+			} else {
+				// Shaped / stepped buildings (L-shape, U-courtyard, setbacks): emit 1.10m safety parapets around
+				// every exposed roof and terrace edge while still carving exterior climb gates on outer edges!
+				let c_w = w/f32(recipe.rooms_x)
+				let c_d = d/f32(recipe.rooms_z)
+				for fl in 0..recipe.floors {
+					let r_y: f32 = (fl+1==recipe.floors) ? h : (floor_top+storey*(f32(fl+1))+slab_thick)
+					let is_top = (fl+1==recipe.floors)
+					for rz in 0..recipe.rooms_z {
+						for rx in 0..recipe.rooms_x {
+							if !(_occupied_cell(recipe, rx, rz, fl)) {
+								continue
+							}
+							if !is_top&&_occupied_cell(recipe, rx, rz, fl+1) {
+								continue
+							}
+							// covered by storey above
+							let x03 = f32(rx)*c_w
+							let x13 = (f32(rx+1))*c_w
+							let z05 = f32(rz)*c_d
+							let z15 = (f32(rz+1))*c_d
+							// The pieces of an edge that no climb leads over.
+							if !(_occupied_cell(recipe, rx, rz-1, fl)) {
+								for e in _pieces(exterior_climbs, p_t, 0, x03, x13, rz==0, w) {
+									_solid(graph, house_kit.BuildingGraphPart.Trim, e.x, r_y, z05, e.y, r_y+p_h, z05+p_t, -1)
+								}
+							}
+							if !(_occupied_cell(recipe, rx, rz+1, fl)) {
+								for e in _pieces(exterior_climbs, p_t, 1, x03, x13, rz+1==recipe.rooms_z, w) {
+									_solid(graph, house_kit.BuildingGraphPart.Trim, e.x, r_y, z15-p_t, e.y, r_y+p_h, z15, -1)
+								}
+							}
+							if !(_occupied_cell(recipe, rx-1, rz, fl)) {
+								for e in _pieces(exterior_climbs, p_t, 2, z05, z15, rx==0, d) {
+									_solid(graph, house_kit.BuildingGraphPart.Trim, x03, r_y, e.x, x03+p_t, r_y+p_h, e.y, -1)
+								}
+							}
+							if !(_occupied_cell(recipe, rx+1, rz, fl)) {
+								for e in _pieces(exterior_climbs, p_t, 3, z05, z15, rx+1==recipe.rooms_x, d) {
+									_solid(graph, house_kit.BuildingGraphPart.Trim, x13-p_t, r_y, e.x, x13, r_y+p_h, e.y, -1)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+		let profile = recipe.roof_profile
+		if shaped&&profile!=house_kit.FunctionalRoofProfile.Flat {
+			// Cover the top occupied mask by disjoint maximal rectangles.
+			// Deterministic row-major anchor, largest area then longest X.
+			// Unlike an envelope roof, no section bridges a courtyard.
+			let used = array(36, false)
+			let top_floor = recipe.floors-1
+			for z in 0..recipe.rooms_z {
+				for x in 0..recipe.rooms_x {
+					if !(_available(recipe, top_floor, used, x, z)) {
+						continue
+					}
+					var best_x = 1
+					var best_z = 1
+					var dz = 1
+					while z+dz<=recipe.rooms_z {
+						var dx = 1
+						while x+dx<=recipe.rooms_x {
+							if dx*dz<best_x*best_z||(dx*dz==best_x*best_z&&dx<=best_x) {
+								dx++
+								continue
+							}
+							var fit = true
+							for j in z..z+dz {
+								for i in x..x+dx {
+									if !(_available(recipe, top_floor, used, i, j)) {
+										fit = false
+									}
+								}
+							}
+							if fit {
+								best_x = dx
+								best_z = dz
+							}
+							dx++
+						}
+						dz++
+					}
+					for j in z..z+best_z {
+						for i in x..x+best_x {
+							used[j*6+i] = true
+						}
+					}
+					let ax = f32(x)*room_w
+					let az = f32(z)*room_d
+					let bx: f32 = x+best_x==recipe.rooms_x ? w : f32((x+best_x))*room_w
+					let bz: f32 = z+best_z==recipe.rooms_z ? d : f32((z+best_z))*room_d
+					let w2 = bx-ax
+					let d2 = bz-az
+					let along_x2 = w2>d2
+					push(graph.roof_sections, house_kit.BuildingRoofSection { x0: ax, z0: az, x1: bx, z1: bz, base: h, rise: recipe.roof_rise, ridge_along_x: along_x2 })
+					if profile==house_kit.FunctionalRoofProfile.Terrace||profile==house_kit.FunctionalRoofProfile.Pagoda {
+						let levels: int = profile==house_kit.FunctionalRoofProfile.Pagoda ? 3 : 4
+						let dy = recipe.roof_rise/f32(levels)
+						for k in 0..levels {
+							let inset2 = 0.095*f32(k)
+							_solid(graph, house_kit.BuildingGraphPart.Roof, ax+w2*inset2, h+dy*f32(k), az+d2*inset2, bx-w2*inset2, h+dy*f32((k+1)), bz-d2*inset2, -1)
+						}
+						continue
+					}
+					let two_axis = profile==house_kit.FunctionalRoofProfile.Dome||profile==house_kit.FunctionalRoofProfile.Hip
+					let nx: int = two_axis||!along_x2 ? 12 : 1
+					let nz: int = two_axis||along_x2 ? 12 : 1
+					for j in 0..nz {
+						for i in 0..nx {
+							let corners = vec4(_height(nx, nz, h, recipe, profile, along_x2, i, j), _height(nx, nz, h, recipe, profile, along_x2, i+1, j), _height(nx, nz, h, recipe, profile, along_x2, i+1, j+1), _height(nx, nz, h, recipe, profile, along_x2, i, j+1))
+							let peak = max(max(max(corners.x, corners.y), corners.z), corners.w)
+							if peak<=h+0.0001 {
+								continue
+							}
+							let before = len(graph.solids)
+							_solid(graph, house_kit.BuildingGraphPart.Roof, ax+w2*f32(i)/f32(nx), h, az+d2*f32(j)/f32(nz), ax+w2*f32((i+1))/f32(nx), peak, az+d2*f32((j+1))/f32(nz), -1)
+							if len(graph.solids)!=before {
+								(graph.solids[len(graph.solids)-1]).roof_top = corners
+							}
+						}
+					}
+				}
+			}
+		} else if profile==house_kit.FunctionalRoofProfile.Terrace||profile==house_kit.FunctionalRoofProfile.Pagoda {
+			let levels2: int = profile==house_kit.FunctionalRoofProfile.Pagoda ? 3 : 4
+			let dy2 = recipe.roof_rise/f32(levels2)
+			for level in 0..levels2 {
+				let f5 = 1.0-0.19*f32(level)
+				let x2 = w*(1.0-f5)*0.5
+				let z2 = d*(1.0-f5)*0.5
+				_solid(graph, house_kit.BuildingGraphPart.Roof, x2, h+dy2*f32(level), z2, w-x2, h+dy2*f32((level+1)), d-z2, -1)
+			}
+		} else if profile!=house_kit.FunctionalRoofProfile.Flat {
+			let nx2 = 12
+			let nz2: int = (profile==house_kit.FunctionalRoofProfile.Dome||profile==house_kit.FunctionalRoofProfile.Hip) ? 12 : 1
+			for z in 0..nz2 {
+				for x in 0..nx2 {
+					var peak2: f32 = 0.0
+					for dz in [0, 1] {
+						for dx in [0, 1] {
+							peak2 = max(peak2, functional_roof_fraction(profile, _norm(x+dx, nx2), _norm(z+dz, nz2)))
+						}
+					}
+					// Collision is a conservative per-cell prism; the visible
+					// surface is clipped to the same cells by the mesh owner.
+					if peak2>0.0 {
+						_solid(graph, house_kit.BuildingGraphPart.Roof, w*f32(x)/f32(nx2), h, d*f32(z)/f32(nz2), w*f32((x+1))/f32(nx2), h+recipe.roof_rise*peak2, d*f32((z+1))/f32(nz2), -1)
+					}
+				}
+			}
+		}
+	} else {
+		let roof = recipe.features[roof_index]
+		let cx3: f32 = roof.position>=0.0 ? roof.position : w*0.5
+		let cz3: f32 = roof.position_z>=0.0 ? roof.position_z : d*0.5
+		let x04 = cx3-roof.width*0.5
+		let x14 = cx3+roof.width*0.5
+		let z06 = cz3-roof.depth*0.5
+		let z16 = cz3+roof.depth*0.5
+		_solid(graph, house_kit.BuildingGraphPart.Roof, 0.0, roof_base, 0.0, x04, h, d, -1)
+		_solid(graph, house_kit.BuildingGraphPart.Roof, x14, roof_base, 0.0, w, h, d, -1)
+		_solid(graph, house_kit.BuildingGraphPart.Roof, x04, roof_base, 0.0, x14, h, z06, -1)
+		_solid(graph, house_kit.BuildingGraphPart.Roof, x04, roof_base, z16, x14, h, d, -1)
+		let half2 = roof.width*0.5
+		let travel = half2*roof.open
+		_solid(graph, house_kit.BuildingGraphPart.RoofPanel, x04-travel, roof_base, z06, x04+half2-travel, h, z16, roof_index)
+		_solid(graph, house_kit.BuildingGraphPart.RoofPanel, x04+half2+travel, roof_base, z06, x14+travel, h, z16, roof_index)
+		push(graph.sockets, house_kit.BuildingGraphSocket { id: "roof/"+str(roof_index), kind: house_kit.BuildingFeatureKind.SlidingRoof, side: roof.side, feature_index: roof_index, repeat_index: 0, x: cx3, y: h, z: cz3, width: roof.width, height: 0.0, depth: roof.depth, open: roof.open, wall_plane: -1.0, floor_: 0, opening_bottom: 0.24, operable: false })
+	}
+	if cut_corner(recipe) {
+		apply(graph, recipe)
+	}
+	if len(graph.error)==0&&!(apply_building_damage(graph, recipe)) {
+		return graph
+	}
+	if len(graph.error)==0 {
+		furnish_functional_building(graph, recipe)
+		build_furniture_sockets(graph)
+		decorate_functional_building(graph, recipe)
+	}
+	return graph
+}
+
+fn _finite(v: f32) -> bool {
+	return abs(v)<=3.4028235e38
+}
+
+fn _valid_mask(recipe: house_kit.FunctionalBuildingRecipe, mask: [str]) -> bool {
+	if len(mask)!=recipe.rooms_z {
+		return false
+	}
+	for row in mask {
+		if len(row)!=recipe.rooms_x||!only_cells(row) {
+			return false
+		}
+	}
+	return true
+}
+
+fn validate_functional_recipe(recipe: house_kit.FunctionalBuildingRecipe) -> str {
+	if !_finite(recipe.width)||!_finite(recipe.height)||!_finite(recipe.depth)||recipe.width<8.0||recipe.width>160.0||recipe.depth<8.0||recipe.depth>160.0||recipe.height<4.0||recipe.height>80.0 {
+		return "Functional building W/H/D must fit 8..160 / 4..80 / 8..160 metres"
+	}
+	if !_finite(recipe.roof_rise)||house_kit.ordinal_functional_roof_profile(recipe.roof_profile)>house_kit.ordinal_functional_roof_profile(house_kit.FunctionalRoofProfile.Pagoda)||(recipe.roof_profile==house_kit.FunctionalRoofProfile.Flat ? recipe.roof_rise!=0.0 : (recipe.roof_rise<0.5||recipe.roof_rise>min(recipe.height*0.45, 12.0))) {
+		return "Invalid architectural roof profile or rise"
+	}
+	if len(recipe.features)>24 {
+		return "Too many building properties (maximum 24)"
+	}
+	if recipe.floors<1||recipe.floors>8||recipe.rooms_x<1||recipe.rooms_x>6||recipe.rooms_z<1||recipe.rooms_z>6||recipe.floors*recipe.rooms_x*recipe.rooms_z>128 {
+		return "Invalid floors or room counts"
+	}
+	if !(len(recipe.floor_footprints)==0)&&(!(len(recipe.footprint)==0)||len(recipe.floor_footprints)!=recipe.floors) {
+		return "Use either one footprint or exactly one mask per floor"
+	}
+	if !(len(recipe.footprint)==0)&&!(_valid_mask(recipe, recipe.footprint)) {
+		return "Invalid footprint dimensions or cells"
+	}
+	for mask in recipe.floor_footprints {
+		if !(_valid_mask(recipe, mask)) {
+			return "Invalid floor footprint dimensions or cells"
+		}
+	}
+	if !(len(recipe.footprint)==0)||!(len(recipe.floor_footprints)==0) {
+		let masks: int = len(recipe.floor_footprints)==0 ? 1 : recipe.floors
+		for floor_ in 0..masks {
+			let queue: [[int]] = []
+			var left = false
+			var right = false
+			var front = false
+			var back = false
+			var count_ = 0
+			for z in 0..recipe.rooms_z {
+				for x in 0..recipe.rooms_x {
+					if functional_cell(recipe, x, z, floor_) {
+						if floor_!=0&&!(functional_cell(recipe, x, z, floor_-1)) {
+							return "Upper footprint requires occupied support below"
+						}
+						if len(queue)==0 {
+							push(queue, [x, z])
+						}
+						count_++
+						left = left||x==0
+						right = right||x+1==recipe.rooms_x
+						front = front||z==0
+						back = back||z+1==recipe.rooms_z
+					}
+				}
+			}
+			if len(queue)==0 {
+				return "Every storey needs an occupied cell"
+			}
+			if floor_==0&&(!left||!right||!front||!back) {
+				return "Ground footprint must occupy all four envelope extrema"
+			}
+			let seen = array(36, false)
+			seen[queue[0][1]*6+queue[0][0]] = true
+			var i = 0
+			while i<len(queue) {
+				let c = copy(queue[i])
+				for d in [[1, 0], [-1, 0], [0, 1], [0, -1]] {
+					let x = c[0]+d[0]
+					let z = c[1]+d[1]
+					if functional_cell(recipe, x, z, floor_)&&!seen[z*6+x] {
+						seen[z*6+x] = true
+						push(queue, [x, z])
+					}
+				}
+				i++
+			}
+			if len(queue)!=count_ {
+				return "Footprint cells must be edge-connected"
+			}
+		}
+	}
+	let chamfered = (recipe.corner_chamfers.x!=0.0||recipe.corner_chamfers.y!=0.0||recipe.corner_chamfers.z!=0.0||recipe.corner_chamfers.w!=0.0)
+	let max_cut = min(0.4*min(recipe.width/f32(recipe.rooms_x), recipe.depth/f32(recipe.rooms_z)), 4.0)
+	for part in 0..4 {
+		let c = recipe.corner_chamfers[part]
+		if !_finite(c)||c<0.0||c>max_cut||(c>0.0&&c<0.5) {
+			return "Corner cut must be zero or .5..4 metres and fit its corner room"
+		}
+	}
+	if chamfered&&(non_rectangular_footprint(recipe)||recipe.roof_profile!=house_kit.FunctionalRoofProfile.Flat||recipe.walkable_setbacks) {
+		return "Chamfers currently require a rectangular room mask and flat roof"
+	}
+	if len(recipe.damage_zones)>16 {
+		return "At most sixteen authored damage zones"
+	}
+	if chamfered&&!(len(recipe.damage_zones)==0) {
+		return "Damage zones currently require orthogonal walls"
+	}
+	for zone in recipe.damage_zones {
+		if house_kit.ordinal_building_damage_kind(zone.kind)>house_kit.ordinal_building_damage_kind(house_kit.BuildingDamageKind.Roof) {
+			return "Unknown damage target"
+		}
+		if zone.kind==house_kit.BuildingDamageKind.Roof&&recipe.roof_profile!=house_kit.FunctionalRoofProfile.Flat {
+			return "Authored roof damage requires a flat roof"
+		}
+		let limits = vec3(recipe.width, recipe.height, recipe.depth)
+		for i in 0..3 {
+			if !_finite(zone.minimum[i])||!_finite(zone.maximum[i])||zone.minimum[i]<0.0||zone.maximum[i]>limits[i]||zone.maximum[i]-zone.minimum[i]<0.01 {
+				return "Damage zone bounds must be inside the building envelope"
+			}
+		}
+	}
+	if recipe.walkable_setbacks&&(len(recipe.floor_footprints)==0||recipe.floors<2) {
+		return "Walkable setbacks require independent floors"
+	}
+	if recipe.walkable_setbacks {
+		var has_setback = false
+		for f in 1..recipe.floors {
+			for z in 0..recipe.rooms_z {
+				for x in 0..recipe.rooms_x {
+					if functional_terrace_cell(recipe, x, z, f) {
+						has_setback = true
+					}
+				}
+			}
+		}
+		if !has_setback {
+			return "Walkable setbacks require at least one supported removed upper cell"
+		}
+	}
+	if house_kit.ordinal_building_interior_profile(recipe.interior_profile)>house_kit.ordinal_building_interior_profile(house_kit.BuildingInteriorProfile.Mixed)||recipe.furniture_density>4||len(recipe.room_uses)>128 {
+		return "Invalid interior profile, furniture density or room override count"
+	}
+	if recipe.interior_profile!=house_kit.BuildingInteriorProfile.None&&chamfered {
+		return "Furnishing chamfered rooms requires polygon-aware placement"
+	}
+	if recipe.interior_profile==house_kit.BuildingInteriorProfile.None&&(!(len(recipe.room_uses)==0)||recipe.interior_lighting||recipe.interior_decor) {
+		return "Room use overrides require an enabled interior profile"
+	}
+	for i in 0..len(recipe.room_uses) {
+		let edit = recipe.room_uses[i]
+		if edit.floor_>=recipe.floors||edit.x>=recipe.rooms_x||edit.z>=recipe.rooms_z||(edit.override_use&&house_kit.ordinal_building_room_use(edit.use_)>house_kit.ordinal_building_room_use(house_kit.BuildingRoomUse.Empty))||edit.furniture_density<-1||edit.furniture_density>4||edit.lighting<-1||edit.lighting>1||edit.decor<-1||edit.decor>1||!(functional_cell(recipe, edit.x, edit.z, edit.floor_)) {
+			return "Room use override references an invalid or absent room"
+		}
+		for j in 0..i {
+			if edit.floor_==recipe.room_uses[j].floor_&&edit.x==recipe.room_uses[j].x&&edit.z==recipe.room_uses[j].z {
+				return "Duplicate room use override"
+			}
+		}
+	}
+	let storey = (functional_core_height(recipe)-0.52)/f32(recipe.floors)
+	if storey<2.8||recipe.width/f32(recipe.rooms_x)<2.5||recipe.depth/f32(recipe.rooms_z)<2.5 {
+		return "Storey or room dimensions too small"
+	}
+	var roofs = 0
+	var portals = 0
+	var verticals = 0
+	var exterior_climbs = 0
+	for f in recipe.features {
+		if !_finite(f.width)||!_finite(f.height)||!_finite(f.depth)||!_finite(f.open)||!_finite(f.position)||!_finite(f.position_z)||!_finite(f.spacing)||!_finite(f.landing_depth)||f.open<0.0||f.open>1.0||f.count_<1||f.count_>8||f.landing_depth<0.0||f.landing_depth>4.0||(f.position<0.0&&f.position!=-1.0)||(f.position_z<0.0&&f.position_z!=-1.0)||f.spacing<0.35||f.spacing>8.0 {
+			return "Invalid feature count, placement, spacing or open fraction"
+		}
+		if f.operable&&f.kind!=house_kit.BuildingFeatureKind.Window {
+			return "Only windows take the operable flag; doors, gates and roofs are always operable"
+		}
+		let is_exterior_climb = f.kind==house_kit.BuildingFeatureKind.FireEscape||f.kind==house_kit.BuildingFeatureKind.Ladder
+		let wall_feature = f.kind!=house_kit.BuildingFeatureKind.SlidingRoof&&f.kind!=house_kit.BuildingFeatureKind.Stairs&&f.kind!=house_kit.BuildingFeatureKind.Elevator&&!is_exterior_climb
+		let line_count: int = ((f.side==house_kit.BuildingFeatureSide.Front||f.side==house_kit.BuildingFeatureSide.Back) ? recipe.rooms_z : recipe.rooms_x)
+		if house_kit.ordinal_building_feature_side(f.side)>house_kit.ordinal_building_feature_side(house_kit.BuildingFeatureSide.Right)||f.wall_line<-1||f.wall_line>line_count||(!wall_feature&&f.wall_line!=-1) {
+			return "Invalid facade grid line"
+		}
+		if is_exterior_climb {
+			exterior_climbs++
+			if exterior_climbs>8||f.count_!=1 {
+				return "Exterior fire escapes and ladders require count=1 (max 8)"
+			}
+			let wall_len: f32 = (f.side==house_kit.BuildingFeatureSide.Front||f.side==house_kit.BuildingFeatureSide.Back) ? recipe.width : recipe.depth
+			if f.kind==house_kit.BuildingFeatureKind.FireEscape {
+				if recipe.floors<2&&!f.roof_access {
+					return "Fire escape requires 2+ floors or roofAccess"
+				}
+				let fw: f32 = f.width>0.0 ? f.width : 3.8
+				let fd: f32 = f.depth>0.0 ? f.depth : 1.35
+				if fw<2.6||fw>wall_len-1.2||fd<1.0||fd>2.2 {
+					return "Fire escape requires width 2.6..(wall-1.2)m and depth 1.0..2.2m"
+				}
+				if f.position>=0.0&&(f.position-fw*0.5<0.4||f.position+fw*0.5>wall_len-0.4) {
+					return "Fire escape extends beyond exterior wall"
+				}
+			} else {
+				let lw: f32 = f.width>0.0 ? f.width : 0.5
+				if lw<0.36||lw>0.9 {
+					return "Vertical ladder width must be 0.36..0.90m"
+				}
+				if f.position>=0.0&&(f.position-lw*0.5<0.4||f.position+lw*0.5>wall_len-0.4) {
+					return "Vertical ladder extends beyond exterior wall"
+				}
+			}
+			continue
+		}
+		if !_finite(f.balcony_depth)||f.balcony_depth<0.0||house_kit.ordinal_building_balcony_support(f.balcony_support)>house_kit.ordinal_building_balcony_support(house_kit.BuildingBalconySupport.Columns) {
+			return "Invalid balcony depth or support"
+		}
+		if f.balcony_depth>0.0&&(f.kind!=house_kit.BuildingFeatureKind.PersonnelDoor||f.floor_==0||f.count_!=1||f.position<0.0||len(recipe.floor_footprints)==0||f.wall_line<=0||f.wall_line>=line_count||f.balcony_depth<1.4||f.balcony_depth>(f.balcony_support==house_kit.BuildingBalconySupport.Cantilever ? f32(1.8) : 3.0)) {
+			return "Balcony requires one upper personnel door, explicit inner facade and position, independent floors and bounded depth"
+		}
+		if f.kind==house_kit.BuildingFeatureKind.SlidingRoof {
+			if non_rectangular_footprint(recipe)||chamfered {
+				return "Retractable roof requires an uncut rectangular footprint"
+			}
+			if recipe.roof_profile!=house_kit.FunctionalRoofProfile.Flat {
+				return "Retractable roofs require the flat architectural profile"
+			}
+			if f.floor_!=0 {
+				return "Roof floor must be zero"
+			}
+			roofs++
+			if roofs>1||f.count_!=1||f.width<1.0||f.depth<1.0||f.width>recipe.width*0.48||f.depth>recipe.depth*0.75 {
+				return "Sliding roof requires one aperture fitting inside the roof"
+			}
+			if f.position>=0.0&&(f.position-f.width*0.5<0.6||f.position+f.width*0.5>recipe.width-0.6) {
+				return "Sliding roof X position crosses its structural frame"
+			}
+			if f.position_z>=0.0&&(f.position_z-f.depth*0.5<0.6||f.position_z+f.depth*0.5>recipe.depth-0.6) {
+				return "Sliding roof Z position crosses its structural frame"
+			}
+			continue
+		}
+		if f.kind==house_kit.BuildingFeatureKind.Stairs||f.kind==house_kit.BuildingFeatureKind.Elevator {
+			verticals++
+			if verticals>4||recipe.floors<2||f.count_!=1||f.floor_!=0 {
+				return "Vertical cores require 2+ floors, start at floor 0 and have count=1 (max 4)"
+			}
+			if f.kind==house_kit.BuildingFeatureKind.Stairs {
+				let climb = storey+0.24
+				if storey>8.5 {
+					return "Storey height exceeds maximum safe stair climb (8.5m)"
+				}
+				if f.stair_kind==house_kit.BuildingStairKind.Spiral {
+					if f.width<2.1||f.depth<2.1 {
+						return "Spiral stairs require at least 2.1 by 2.1 metres"
+					}
+				} else if f.stair_kind==house_kit.BuildingStairKind.Straight {
+					let n_steps = int(math.ceilf(climb/0.18+0.0001))
+					let min_land: f32 = (climb>3.2) ? f32(1.0) : 0.0
+					if f.width<1.1||f.depth<min_land+f32(n_steps)*0.24 {
+						return "Straight stair well too narrow or too short for safe Blondel pitch"
+					}
+				} else if f.stair_kind==house_kit.BuildingStairKind.PublicU {
+					let land: f32 = f.landing_depth>0.0 ? max(f.landing_depth, 1.4) : 1.8
+					let per_flight = (int(math.ceilf(climb/0.18+0.0001)+1.0))/2
+					if f.width<3.8||f.depth<land+f32(per_flight)*0.24 {
+						return "Public U-stairs require >=3.8m width and enough depth for rest gallery + Blondel flights"
+					}
+				} else {
+					if f.width<2.4||f.depth<5.6 {
+						return "Switchback stairs require at least 2.4m width and 5.6m depth"
+					}
+					let per_flight2 = (int(math.ceilf(climb/0.18+0.0001)+1.0))/2
+					if f.depth<0.9+f32(per_flight2)*0.24 {
+						return "Stair well too short for <=0.18m risers and >=0.24m treads"
+					}
+				}
+			} else if f.width<1.4||f.depth<1.4 {
+				return "Lift platform requires at least 1.4 by 1.4 metres"
+			}
+			if f.width>recipe.width/f32(recipe.rooms_x)-0.7||f.depth>recipe.depth/f32(recipe.rooms_z)-0.7 {
+				return "Vertical core must fit completely inside one room cell"
+			}
+			continue
+		}
+		if f.floor_>=recipe.floors {
+			return "Opening floor out of range"
+		}
+		let window = f.kind==house_kit.BuildingFeatureKind.Window
+		if !window&&f.floor_!=0&&((!recipe.walkable_setbacks&&f.balcony_depth<=0.0)||f.kind!=house_kit.BuildingFeatureKind.PersonnelDoor||f.position<0.0) {
+			return "Upper entrances require a personnel door with explicit position on a walkable setback"
+		}
+		if !(abs(f.sill)<=3.4028235e38)||f.sill<0.0||f.sill>4.0 {
+			return "Invalid sill"
+		}
+		portals += f.count_
+		if portals>32 {
+			return "Too many wall apertures"
+		}
+		let max_width: f32 = window ? f32(6.0) : f.kind==house_kit.BuildingFeatureKind.LargeGate ? f32(20.0) : f.kind==house_kit.BuildingFeatureKind.SmallGate ? f32(8.0) : 3.0
+		if f.width<0.85||f.width>max_width||f.height<(window ? f32(0.4) : 2.0)||f.height>(window ? 3.5 : storey-0.6)||(window&&(f.sill<0.65||f.sill+f.height>storey-0.4)) {
+			return "Opening too large for selected storey"
+		}
+		let length: f32 = (f.side==house_kit.BuildingFeatureSide.Front||f.side==house_kit.BuildingFeatureSide.Back) ? recipe.width : recipe.depth
+		if f.position>=0.0 {
+			let span = f32(f.count_)*f.width+(f32(f.count_-1))*f.spacing
+			if f.position-span*0.5<0.72||f.position+span*0.5>length-0.72 {
+				return "Explicit wall opening group extends outside the usable wall"
+			}
+		}
+	}
+	return ""
+}
+
+fn functional_core_height(r: house_kit.FunctionalBuildingRecipe) -> f32 {
+	return r.height-r.roof_rise
+}
+
+fn non_rectangular_footprint(r: house_kit.FunctionalBuildingRecipe) -> bool {
+	for row in r.footprint {
+		if gap_in(row) {
+			return true
+		}
+	}
+	for mask in r.floor_footprints {
+		for row in mask {
+			if gap_in(row) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+fn functional_cell(r: house_kit.FunctionalBuildingRecipe, x, z, floor_: int) -> bool {
+	if x<0||z<0||x>=r.rooms_x||z>=r.rooms_z||floor_>=r.floors {
+		return false
+	}
+	let mask: [str] = len(r.floor_footprints)==0 ? r.footprint : r.floor_footprints[floor_]
+	return len(mask)==0||mask[z][x]=='1'
+}
+
+fn building_feature_side_name(side: house_kit.BuildingFeatureSide) -> str {
+	if side==house_kit.BuildingFeatureSide.Front {
+		return "front"
+	} else if side==house_kit.BuildingFeatureSide.Back {
+		return "back"
+	} else if side==house_kit.BuildingFeatureSide.Left {
+		return "left"
+	} else if side==house_kit.BuildingFeatureSide.Right {
+		return "right"
+	}
+	return "unknown"
+}
+
+fn functional_terrace_cell(r: house_kit.FunctionalBuildingRecipe, x, z, floor_: int) -> bool {
+	return r.walkable_setbacks&&floor_>0&&floor_<r.floors&&functional_cell(r, x, z, floor_-1)&&!(functional_cell(r, x, z, floor_))
+}
+
+fn building_socket_wall_plane(s: house_kit.BuildingGraphSocket, w, d: f32) -> f32 {
+	if s.wall_plane>=0.0 {
+		return s.wall_plane
+	}
+	return s.side==house_kit.BuildingFeatureSide.Back ? d : s.side==house_kit.BuildingFeatureSide.Right ? w : 0.0
+}
+
+// A sorted row without the numbers that are nearer than `near` to the one before (0: equal to it).
+fn distinct(row: [f32], near: f32) -> [f32] {
+	let out: [f32] = []
+	for x in row {
+		if len(out)==0||(near>0.0 ? !(abs(out[len(out)-1]-x)<near) : out[len(out)-1]!=x) {
+			push(out, x)
+		}
+	}
+	return out
+}
+
+fn _flight_steps(two_flights: bool, total: int) -> int {
+	return two_flights ? (total+1)/2 : total
+}
+
+// Exact Blondel ergonomic stair solver (2a + b = 600..640 mm, comfort default a=150mm, b=300mm).
+fn solve_blondel_stair(climb: f32, two_flights: bool, max_flight_run: f32, utility: bool) -> house_kit.BlondelStairSolution {
+	var out = house_kit.new_blondel_stair_solution()
+	if climb<=0.1 {
+		return out
+	}
+	let target_riser: f32 = utility ? f32(0.172) : 0.15
+	let max_riser: f32 = utility ? f32(0.2) : 0.18
+	let min_tread: f32 = utility ? f32(0.24) : 0.26
+	let max_tread: f32 = utility ? f32(0.3) : 0.32
+	let blondel_target: f32 = utility ? f32(0.61) : 0.615
+	var n: int = max(int(math.round(climb/target_riser)), two_flights ? 6 : 4)
+	if two_flights&&((n&1))!=0 {
+		n++
+	}
+	while climb/f32(n)>max_riser+0.0005 {
+		n += (two_flights ? 2 : 1)
+	}
+	// If maxFlightRun is tight (e.g. tall legacy test storey), prefer slightly steeper riser within <=maxRiser
+	// so tread going stays comfortably >= minTread and 2a+b stays in Blondel's band.
+	if max_flight_run>0.5 {
+		while n>(two_flights ? 6 : 4) {
+			let cur_run = max_flight_run/(f32(_flight_steps(two_flights, n)))
+			if cur_run>=min_tread {
+				break
+			}
+			let smaller: int = n-(two_flights ? 2 : 1)
+			if climb/f32(smaller)>max_riser+0.0005 {
+				break
+			}
+			n = smaller
+		}
+	}
+	out.total_steps = n
+	out.riser = climb/f32(n)
+	var ideal_tread = min(max(blondel_target-2.0*out.riser, min_tread), max_tread)
+	if max_flight_run>0.5 {
+		let fit_tread = max_flight_run/(f32(_flight_steps(two_flights, n)))
+		if fit_tread<ideal_tread {
+			ideal_tread = max(fit_tread, 0.24)
+		}
+	}
+	out.tread = ideal_tread
+	out.blondel_sum = 2.0*out.riser+out.tread
+	out.run_length = (f32(_flight_steps(two_flights, n)))*out.tread
+	return out
+}
+
+fn functional_roof_fraction(profile: house_kit.FunctionalRoofProfile, x, z: f32) -> f32 {
+	// x,z are normalized to [-1,1]; integer grid stations include the
+	// summit. All profiles have a deterministic closed, supported cap.
+	let ax = abs(x)
+	let az = abs(z)
+	if profile==house_kit.FunctionalRoofProfile.Gable {
+		return max(1.0-ax, 0.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Shed {
+		return min(max((x+1.0)*0.5, 0.0), 1.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Barrel {
+		return max(1.0-x*x, 0.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Hip {
+		return max(1.0-max(ax, az), 0.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Dome {
+		return max(1.0-x*x-z*z, 0.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Terrace {
+		return max(1.0-max(ax, az), 0.0)
+	} else if profile==house_kit.FunctionalRoofProfile.Pagoda {
+		return max(1.0-max(ax, az)*max(ax, az), 0.0)
+	} else {
+		return 0.0
+	}
+}
+
+fn cut_corner(r: house_kit.FunctionalBuildingRecipe) -> bool {
+	return r.corner_chamfers.x>0.0||r.corner_chamfers.y>0.0||r.corner_chamfers.z>0.0||r.corner_chamfers.w>0.0
+}
+
+fn _trim(cuts: vec4, planes: [vec3], from_p: [vec2]) -> [vec2] {
+	var p = from_p
+	for i in 0..4 {
+		if cuts[i]>0.0 {
+			p = clip(p, planes[i].x, planes[i].y, planes[i].z)
+		}
+	}
+	return p
+}
+
+fn _append(graph: house_kit.BuildingStructureGraph, source: house_kit.BuildingGraphSolid, poly_: [vec2]) {
+	if len(poly_)<3||area(poly_)<1e-05 {
+		return
+	}
+	push(graph.visual_prisms, house_kit.BuildingGraphVisualPrism { part: source.part, y0: source.y0, y1: source.y1, polygon: copy(poly_) })
+	var xs: [f32] = []
+	for p in poly_ {
+		push(xs, p.x)
+	}
+	sort(xs)
+	xs = distinct(xs, 1e-05)
+	for i in 1..len(xs) {
+		let l = house_mesh.span(poly_, xs[i-1])
+		let h = house_mesh.span(poly_, xs[i])
+		let slope = abs(l.x-h.x)>0.0001||abs(l.y-h.y)>0.0001
+		let steps: int = slope ? max(int(math.ceilf((xs[i]-xs[i-1])/0.08)), 1) : 1
+		for j in 0..steps {
+			let x0 = xs[i-1]+(xs[i]-xs[i-1])*f32(j)/f32(steps)
+			let x1 = xs[i-1]+(xs[i]-xs[i-1])*f32((j+1))/f32(steps)
+			let a = house_mesh.span(poly_, x0)
+			let b = house_mesh.span(poly_, x1)
+			// Walkable slabs are inscribed, never provide support beyond
+			// the exact visual outline. Walls use conservative coverage.
+			let floor_ = source.part==house_kit.BuildingGraphPart.Floor
+			let z0: f32 = floor_ ? max(a.x, b.x) : min(a.x, b.x)
+			let z1: f32 = floor_ ? min(a.y, b.y) : max(a.y, b.y)
+			if x1-x0<0.001||z1-z0<0.001 {
+				continue
+			}
+			let s = house_kit.copy_building_graph_solid(source)
+			s.x0 = x0
+			s.x1 = x1
+			s.z0 = z0
+			s.z1 = z1
+			s.collision_only = true
+			push(graph.solids, s)
+		}
+	}
+}
+
+fn apply(graph: house_kit.BuildingStructureGraph, r: house_kit.FunctionalBuildingRecipe) -> bool {
+	let w = r.width
+	let d = r.depth
+	let cuts = r.corner_chamfers
+	let planes = [vec3(1.0, 1.0, cuts.x), vec3(f32(-1), 1.0, cuts.y-w), vec3(f32(-1), f32(-1), cuts.z-w-d), vec3(1.0, f32(-1), cuts.w-d)]
+	graph.footprint_polygon = _trim(cuts, planes, rectangle(0.0, 0.0, w, d))
+	// Preserve all aperture motion envelopes, even when the initial pose is open.
+	for s in graph.sockets {
+		if s.kind==house_kit.BuildingFeatureKind.Stairs||s.kind==house_kit.BuildingFeatureKind.Elevator||s.kind==house_kit.BuildingFeatureKind.FireEscape||s.kind==house_kit.BuildingFeatureKind.Ladder {
+			continue
+		}
+		let along_x = s.side==house_kit.BuildingFeatureSide.Front||s.side==house_kit.BuildingFeatureSide.Back
+		let center: f32 = along_x ? s.x : s.z
+		let start_cut: f32 = s.side==house_kit.BuildingFeatureSide.Front ? cuts.x : s.side==house_kit.BuildingFeatureSide.Back ? cuts.w : s.side==house_kit.BuildingFeatureSide.Left ? cuts.x : cuts.y
+		let end_cut: f32 = s.side==house_kit.BuildingFeatureSide.Front ? cuts.y : s.side==house_kit.BuildingFeatureSide.Back ? cuts.z : s.side==house_kit.BuildingFeatureSide.Left ? cuts.w : cuts.z
+		let reserve: f32 = s.kind==house_kit.BuildingFeatureKind.Window ? s.width*0.5+0.15 : s.width+0.15
+		if (start_cut>0.0&&center-reserve<start_cut+0.36)||(end_cut>0.0&&center+reserve>(along_x ? w : d)-end_cut-0.36) {
+			graph.error = "Opening or full door travel intersects a chamfered corner"
+			return false
+		}
+	}
+	let original = graph.solids
+	graph.solids = []
+	// Walkable slabs are inscribed, never provide support beyond
+	// the exact visual outline. Walls use conservative coverage.
+	for s in original {
+		let p = _trim(cuts, planes, rectangle(s.x0, s.z0, s.x1, s.z1))
+		if abs(area(p)-(s.x1-s.x0)*(s.z1-s.z0))<0.0001 {
+			push(graph.solids, s)
+			continue
+		}
+		if s.feature_index>=0||s.part==house_kit.BuildingGraphPart.Partition {
+			graph.error = "Chamfer intersects a feature or internal partition"
+			return false
+		}
+		_append(graph, s, p)
+	}
+	// A true diagonal wall band follows each cut plane, extending inward
+	// by the perpendicular wall thickness and joining the straight walls.
+	for i in 0..4 {
+		if cuts[i]>0.0 {
+			let p2 = planes[i]
+			let band = clip(graph.footprint_polygon, -p2.x, -p2.y, -(p2.z+f32(0.36)*1.4142135))
+			let wall = house_kit.new_building_graph_solid()
+			wall.part = house_kit.BuildingGraphPart.Wall
+			wall.y0 = 0.24
+			wall.y1 = (r.roof_profile==house_kit.FunctionalRoofProfile.Flat&&r.roof_parapet) ? (r.height+1.1) : r.height
+			_append(graph, wall, band)
+		}
+	}
+	if len(graph.solids)>20000 {
+		graph.error = "Chamfer physical strip budget exceeded"
+		return false
+	}
+	return true
+}
+
+fn _intersection(s: house_kit.BuildingGraphSolid, z: house_kit.BuildingDamageZone) -> house_kit.BuildingGraphSolid {
+	let q = house_kit.copy_building_graph_solid(s)
+	q.x0 = max(s.x0, z.minimum.x)
+	q.y0 = max(s.y0, z.minimum.y)
+	q.z0 = max(s.z0, z.minimum.z)
+	q.x1 = min(s.x1, z.maximum.x)
+	q.y1 = min(s.y1, z.maximum.y)
+	q.z1 = min(s.z1, z.maximum.z)
+	return q
+}
+
+fn _valid(eps: f32, s: house_kit.BuildingGraphSolid) -> bool {
+	return s.x1-s.x0>=eps&&s.y1-s.y0>=eps&&s.z1-s.z0>=eps
+}
+
+fn _add(s: house_kit.BuildingGraphSolid, eps: f32, next: [house_kit.BuildingGraphSolid], x0, y0, z0, x1, y1, z1: f32) {
+	let p = house_kit.copy_building_graph_solid(s)
+	p.x0 = x0
+	p.y0 = y0
+	p.z0 = z0
+	p.x1 = x1
+	p.y1 = y1
+	p.z1 = z1
+	p.damage_cut = true
+	if _valid(eps, p) {
+		push(next, p)
+	}
+}
+
+// Deterministic authored damage, separate from the authoritative runtime
+// fracture policy. Subtract an axis-aligned region into at most six disjoint
+// remaining pieces; both rendering and static collision consume these.
+fn apply_building_damage(graph: house_kit.BuildingStructureGraph, recipe: house_kit.FunctionalBuildingRecipe) -> bool {
+	let eps: f32 = 0.001
+	for index in 0..len(recipe.damage_zones) {
+		let zone = recipe.damage_zones[index]
+		let part: house_kit.BuildingGraphPart = zone.kind==house_kit.BuildingDamageKind.Wall ? house_kit.BuildingGraphPart.Wall : zone.kind==house_kit.BuildingDamageKind.Window ? house_kit.BuildingGraphPart.WindowPane : house_kit.BuildingGraphPart.Roof
+		let next: [house_kit.BuildingGraphSolid] = []
+		var removed = false
+		for s in graph.solids {
+			let q2 = _intersection(s, zone)
+			if !(_valid(eps, q2)) {
+				push(next, s)
+				continue
+			}
+			// Do not sever a door, moving roof panel, or circulation core
+			// while their independent runtime owners still reference it.
+			if s.part==house_kit.BuildingGraphPart.DoorLeaf||s.part==house_kit.BuildingGraphPart.RoofPanel||s.part==house_kit.BuildingGraphPart.StairTread||s.part==house_kit.BuildingGraphPart.StairLanding||s.part==house_kit.BuildingGraphPart.ElevatorGuide||s.part==house_kit.BuildingGraphPart.ElevatorPlatform||(zone.kind==house_kit.BuildingDamageKind.Wall&&s.part==house_kit.BuildingGraphPart.Trim&&s.feature_index>=0) {
+				graph.error = "Damage zone intersects a protected functional feature"
+				return false
+			}
+			if s.part!=part {
+				push(next, s)
+				continue
+			}
+			if zone.kind==house_kit.BuildingDamageKind.Window {
+				// A shattered pane is removed as one authored piece.
+				push(graph.removed_damage, house_kit.BuildingRemovedDamage { zone: index, solid: house_kit.copy_building_graph_solid(s) })
+				removed = true
+				continue
+			}
+			if s.roof_top.x>=0.0||s.collision_only {
+				graph.error = "Damage requires ordinary rectangular solids"
+				return false
+			}
+			_add(s, eps, next, s.x0, s.y0, s.z0, q2.x0, s.y1, s.z1)
+			_add(s, eps, next, q2.x1, s.y0, s.z0, s.x1, s.y1, s.z1)
+			_add(s, eps, next, q2.x0, s.y0, s.z0, q2.x1, q2.y0, s.z1)
+			_add(s, eps, next, q2.x0, q2.y1, s.z0, q2.x1, s.y1, s.z1)
+			_add(s, eps, next, q2.x0, q2.y0, s.z0, q2.x1, q2.y1, q2.z0)
+			_add(s, eps, next, q2.x0, q2.y0, q2.z1, q2.x1, q2.y1, s.z1)
+			push(graph.removed_damage, house_kit.BuildingRemovedDamage { zone: index, solid: house_kit.copy_building_graph_solid(q2) })
+			removed = true
+		}
+		if !removed {
+			graph.error = "Damage zone did not intersect an undamaged target"
+			return false
+		}
+		if len(next)>20000||len(graph.removed_damage)>4096 {
+			graph.error = "Damaged building exceeds piece budget"
+			return false
+		}
+		graph.solids = next
+	}
+	return true
+}
+
+// Portable room furnishing. Reserved circulation is a cross plus a full
+// perimeter corridor, so arbitrary perimeter apertures can reach the cross.
+// All furniture is a static graph obstacle, not an independently spawned ECS object.
+fn furnish_functional_building(graph: house_kit.BuildingStructureGraph, recipe: house_kit.FunctionalBuildingRecipe) {
+	if recipe.interior_profile==house_kit.BuildingInteriorProfile.None {
+		return
+	}
+	let clearance: f32 = 1.2
+	let wall: f32 = 0.36
+	let half_cross: f32 = 0.75
+	for room in graph.rooms {
+		let h = house_kit.room_lot(recipe.seed, room.floor_, room.x, room.z)
+		let vertical = any(graph.connections, e => e.kind!=house_kit.BuildingConnectionKind.Passage&&(e.from==room.id||e.to==room.id))
+		let entrance = any(graph.exterior_apertures, e => e.room_id==room.id)
+		let terrace = any(graph.terrace_access, e => e.room_id==room.id)
+		var use_ = house_kit.BuildingRoomUse.Lounge
+		if recipe.interior_profile==house_kit.BuildingInteriorProfile.Residential {
+			use_ = building_room_use_of(h%3)
+		} else if recipe.interior_profile==house_kit.BuildingInteriorProfile.Office {
+			use_ = (h%3==0) ? house_kit.BuildingRoomUse.Meeting : house_kit.BuildingRoomUse.Office
+		} else if recipe.interior_profile==house_kit.BuildingInteriorProfile.Industrial {
+			use_ = ((h%2))!=0 ? house_kit.BuildingRoomUse.Workshop : house_kit.BuildingRoomUse.Storage
+		} else if recipe.interior_profile==house_kit.BuildingInteriorProfile.Commercial {
+			use_ = ((h%3))!=0 ? house_kit.BuildingRoomUse.Retail : house_kit.BuildingRoomUse.Storage
+		} else if recipe.interior_profile==house_kit.BuildingInteriorProfile.Mixed {
+			use_ = building_room_use_of(h%8)
+		} else {
+		}
+		let edit = functional_room_override(recipe, room.floor_, room.x, room.z)
+		if edit.override_use {
+			use_ = edit.use_
+		}
+		let density: int = edit.furniture_density>=0 ? edit.furniture_density : recipe.furniture_density
+		if vertical||entrance||terrace {
+			use_ = house_kit.BuildingRoomUse.Circulation
+		}
+		push(graph.room_uses, house_kit.BuildingGraphRoomUse { room_id: room.id, use_: use_ })
+		if use_==house_kit.BuildingRoomUse.Circulation||use_==house_kit.BuildingRoomUse.Empty {
+			continue
+		}
+		let mx = (room.x0+room.x1)*0.5
+		let mz = (room.z0+room.z1)*0.5
+		let inset = wall+clearance
+		let zones = [vec4(room.x0+inset, room.z0+inset, mx-half_cross, mz-half_cross), vec4(mx+half_cross, room.z0+inset, room.x1-inset, mz-half_cross), vec4(room.x0+inset, mz+half_cross, mx-half_cross, room.z1-inset), vec4(mx+half_cross, mz+half_cross, room.x1-inset, room.z1-inset)]
+		var kinds = array(4, house_kit.BuildingFurnitureKind.Sofa)
+		if use_==house_kit.BuildingRoomUse.Lounge {
+			kinds = [house_kit.BuildingFurnitureKind.Sofa, house_kit.BuildingFurnitureKind.Table, house_kit.BuildingFurnitureKind.Cabinet, house_kit.BuildingFurnitureKind.Bench]
+		} else if use_==house_kit.BuildingRoomUse.Bedroom {
+			kinds = [house_kit.BuildingFurnitureKind.Bed, house_kit.BuildingFurnitureKind.Cabinet, house_kit.BuildingFurnitureKind.Desk, house_kit.BuildingFurnitureKind.Bench]
+		} else if use_==house_kit.BuildingRoomUse.Kitchen {
+			kinds = [house_kit.BuildingFurnitureKind.Counter, house_kit.BuildingFurnitureKind.Table, house_kit.BuildingFurnitureKind.Cabinet, house_kit.BuildingFurnitureKind.Counter]
+		} else if use_==house_kit.BuildingRoomUse.Office {
+			kinds = [house_kit.BuildingFurnitureKind.Desk, house_kit.BuildingFurnitureKind.Desk, house_kit.BuildingFurnitureKind.Cabinet, house_kit.BuildingFurnitureKind.Desk]
+		} else if use_==house_kit.BuildingRoomUse.Meeting {
+			kinds = [house_kit.BuildingFurnitureKind.Table, house_kit.BuildingFurnitureKind.Bench, house_kit.BuildingFurnitureKind.Cabinet, house_kit.BuildingFurnitureKind.Table]
+		} else if use_==house_kit.BuildingRoomUse.Workshop {
+			kinds = [house_kit.BuildingFurnitureKind.Machine, house_kit.BuildingFurnitureKind.Counter, house_kit.BuildingFurnitureKind.Shelf, house_kit.BuildingFurnitureKind.Bench]
+		} else if use_==house_kit.BuildingRoomUse.Storage {
+			kinds = [house_kit.BuildingFurnitureKind.Shelf, house_kit.BuildingFurnitureKind.Crate, house_kit.BuildingFurnitureKind.Shelf, house_kit.BuildingFurnitureKind.Crate]
+		} else if use_==house_kit.BuildingRoomUse.Retail {
+			kinds = [house_kit.BuildingFurnitureKind.Counter, house_kit.BuildingFurnitureKind.Shelf, house_kit.BuildingFurnitureKind.Table, house_kit.BuildingFurnitureKind.Shelf]
+		} else {
+			continue
+		}
+		for i in 0..density {
+			let zone = (i+(h&3))%4
+			let q = zones[zone]
+			let kind = kinds[i]
+			var w: f32 = 1.0
+			var d: f32 = 0.6
+			var height: f32 = 0.85
+			if kind==house_kit.BuildingFurnitureKind.Sofa {
+				w = 1.9
+				d = 0.8
+				height = 0.88
+			} else if kind==house_kit.BuildingFurnitureKind.Bed {
+				w = 1.4
+				d = 2.0
+				height = 0.9
+			} else if kind==house_kit.BuildingFurnitureKind.Desk {
+				w = 1.3
+				d = 0.65
+				height = 0.76
+			} else if kind==house_kit.BuildingFurnitureKind.Table {
+				w = 1.3
+				d = 0.85
+				height = 0.76
+			} else if kind==house_kit.BuildingFurnitureKind.Cabinet {
+				w = 0.9
+				d = 0.55
+				height = 1.65
+			} else if kind==house_kit.BuildingFurnitureKind.Bench {
+				w = 1.4
+				d = 0.48
+				height = 0.48
+			} else if kind==house_kit.BuildingFurnitureKind.Counter {
+				w = 1.5
+				d = 0.65
+				height = 0.95
+			} else if kind==house_kit.BuildingFurnitureKind.Machine {
+				w = 1.4
+				d = 1.0
+				height = 1.25
+			} else if kind==house_kit.BuildingFurnitureKind.Shelf {
+				w = 1.15
+				d = 0.5
+				height = 1.65
+			} else if kind==house_kit.BuildingFurnitureKind.Crate {
+				w = 0.8
+				d = 0.8
+				height = 0.7
+			}
+			if ((h>>(zone+4))&1)!=0 {
+				let kept = w
+				w = d
+				d = kept
+			}
+			if w>q.z-q.x||d>q.w-q.y||height>room.y1-room.y0-0.3 {
+				continue
+			}
+			let x0 = q.x+(q.z-q.x-w)*0.5
+			let z0 = q.y+(q.w-q.y-d)*0.5
+			let solid = house_kit.new_building_graph_solid()
+			solid.part = house_kit.BuildingGraphPart.Trim
+			solid.x0 = x0
+			solid.x1 = x0+w
+			solid.z0 = z0
+			solid.z1 = z0+d
+			solid.y0 = room.y0
+			solid.y1 = room.y0+height
+			// Check real structural and prior furniture bounds. Keep slabs
+			// at the support height and permit touching but never penetration.
+			if any(graph.solids, s => s.x0<solid.x1-0.001&&s.x1>solid.x0+0.001&&s.z0<solid.z1-0.001&&s.z1>solid.z0+0.001&&s.y0<solid.y1-0.001&&s.y1>solid.y0+0.001) {
+				continue
+			}
+			solid.furniture_index = len(graph.furniture)
+			push(graph.furniture, house_kit.BuildingGraphFurniture { id: "furniture/"+room.id+"/"+str(zone), room_id: room.id, floor_: room.floor_, kind: kind, x0: solid.x0, y0: solid.y0, z0: solid.z0, x1: solid.x1, y1: solid.y1, z1: solid.z1 })
+			push(graph.solids, solid)
+		}
+	}
+}
+
+// One exclusive interaction socket per item. Approach is outside the
+// conservative collider, with actor-radius/headroom clearance and floor support.
+fn build_furniture_sockets(graph: house_kit.BuildingStructureGraph) {
+	let radius: f32 = 0.3
+	let headroom: f32 = 1.9
+	let gap: f32 = 0.48
+	for item in graph.furniture {
+		let room_at = room_with(graph, item.room_id)
+		if room_at<0 {
+			continue
+		}
+		let room = graph.rooms[room_at]
+		let mx = (item.x0+item.x1)*0.5
+		let mz = (item.z0+item.z1)*0.5
+		let rx = (room.x0+room.x1)*0.5
+		let rz = (room.z0+room.z1)*0.5
+		let points = [vec2(mx, item.z0-gap), vec2(mx, item.z1+gap), vec2(item.x0-gap, mz), vec2(item.x1+gap, mz)]
+		sort_by(points, (a, b) => abs(a.x-rx)+abs(a.y-rz)<abs(b.x-rx)+abs(b.y-rz))
+		let action: house_kit.BuildingFurnitureAction = item.kind==house_kit.BuildingFurnitureKind.Sofa||item.kind==house_kit.BuildingFurnitureKind.Bench ? house_kit.BuildingFurnitureAction.Sit : item.kind==house_kit.BuildingFurnitureKind.Bed ? house_kit.BuildingFurnitureAction.Rest : item.kind==house_kit.BuildingFurnitureKind.Desk||item.kind==house_kit.BuildingFurnitureKind.Table ? house_kit.BuildingFurnitureAction.Work : item.kind==house_kit.BuildingFurnitureKind.Machine ? house_kit.BuildingFurnitureAction.Operate : item.kind==house_kit.BuildingFurnitureKind.Cabinet||item.kind==house_kit.BuildingFurnitureKind.Shelf||item.kind==house_kit.BuildingFurnitureKind.Crate ? house_kit.BuildingFurnitureAction.Store : house_kit.BuildingFurnitureAction.Inspect
+		for p in points {
+			let x = p.x
+			let z = p.y
+			let y = item.y0
+			if x-radius<room.x0+0.36||x+radius>room.x1-0.36||z-radius<room.z0+0.36||z+radius>room.z1-0.36||y+headroom>room.y1 {
+				continue
+			}
+			var supported = false
+			var blocked = false
+			for s in graph.solids {
+				if s.part==house_kit.BuildingGraphPart.Floor&&abs(s.y1-y)<0.002&&x-radius>=s.x0&&x+radius<=s.x1&&z-radius>=s.z0&&z+radius<=s.z1 {
+					supported = true
+				}
+				if s.x0<x+radius&&s.x1>x-radius&&s.z0<z+radius&&s.z1>z-radius&&s.y0<y+headroom&&s.y1>y+0.001 {
+					blocked = true
+				}
+			}
+			if !supported||blocked {
+				continue
+			}
+			let overlap = any(graph.furniture_sockets, s => s.floor_==item.floor_&&abs(s.x-x)<2.0*radius&&abs(s.z-z)<2.0*radius)
+			if overlap {
+				continue
+			}
+			push(graph.furniture_sockets, house_kit.BuildingFurnitureSocket { id: "use/"+item.id, furniture_id: item.id, room_id: item.room_id, floor_: item.floor_, action: action, x: x, y: y, z: z, target_x: mx, target_y: item.y1, target_z: mz })
+			break
+		}
+	}
+}
+
+// Fixtures are attached to real ceiling slabs; decor sits on static furniture.
+fn decorate_functional_building(graph: house_kit.BuildingStructureGraph, recipe: house_kit.FunctionalBuildingRecipe) {
+	if recipe.interior_profile==house_kit.BuildingInteriorProfile.None {
+		return
+	}
+	for room in graph.rooms {
+		let edit = functional_room_override(recipe, room.floor_, room.x, room.z)
+		if !(edit.lighting>=0 ? edit.lighting!=0 : recipe.interior_lighting) {
+			continue
+		}
+		let vertical = any(graph.connections, e => e.kind!=house_kit.BuildingConnectionKind.Passage&&(e.from==room.id||e.to==room.id))
+		if vertical||room.y1-room.y0<2.45 {
+			continue
+		}
+		let mx = (room.x0+room.x1)*0.5
+		let mz = (room.z0+room.z1)*0.5
+		let w = room.x1-room.x0
+		let d = room.z1-room.z0
+		// Max four lights per room, and only under an existing solid slab.
+		let nx: int = w>=8.0 ? 2 : 1
+		let nz: int = d>=8.0 ? 2 : 1
+		for z in 0..nz {
+			for x in 0..nx {
+				let px: f32 = nx==1 ? mx : room.x0+w*(f32(x)+0.5)/f32(nx)
+				let pz: f32 = nz==1 ? mz : room.z0+d*(f32(z)+0.5)/f32(nz)
+				let ceiling = room.y1
+				let supported = any(graph.solids, s => (s.part==house_kit.BuildingGraphPart.Floor||s.part==house_kit.BuildingGraphPart.Roof)&&abs(s.y0-ceiling)<0.002&&px-0.22>=s.x0&&px+0.22<=s.x1&&pz-0.22>=s.z0&&pz+0.22<=s.z1)
+				if !supported {
+					continue
+				}
+				let blocked = any(graph.solids, s => s.y0<ceiling-0.001&&s.y1>ceiling-0.22&&s.x0<px+0.22&&s.x1>px-0.22&&s.z0<pz+0.22&&s.z1>pz-0.22)
+				if blocked {
+					continue
+				}
+				let warm = recipe.interior_profile==house_kit.BuildingInteriorProfile.Residential
+				push(graph.interior_lights, house_kit.BuildingGraphInteriorLight { id: "light/"+room.id+"/"+str(z*nx+x), room_id: room.id, floor_: room.floor_, x: px, y: ceiling-0.19, z: pz, ceiling: ceiling, color: warm ? vec3(1.0, 0.78, 0.55) : vec3(0.88, 0.94, 1.0), intensity: min(max(w*d/(f32(nx*nz))*3.0, 35.0), 220.0), range_: min(max(max(w/f32(nx), d/f32(nz)), 3.0), 12.0) })
+			}
+		}
+	}
+	for item in graph.furniture {
+		if item.kind!=house_kit.BuildingFurnitureKind.Desk&&item.kind!=house_kit.BuildingFurnitureKind.Table&&item.kind!=house_kit.BuildingFurnitureKind.Counter {
+			continue
+		}
+		let x = (item.x0+item.x1)*0.5
+		let z = (item.z0+item.z1)*0.5
+		let y = item.y1
+		let room_at = room_with(graph, item.room_id)
+		if room_at<0 {
+			continue
+		}
+		let room = graph.rooms[room_at]
+		if y+0.3>room.y1-0.3 {
+			continue
+		}
+		let edit2 = functional_room_override(recipe, room.floor_, room.x, room.z)
+		if !(edit2.decor>=0 ? edit2.decor!=0 : recipe.interior_decor) {
+			continue
+		}
+		push(graph.interior_decor, house_kit.BuildingGraphDecor { id: "decor/"+item.id, room_id: item.room_id, floor_: item.floor_, x0: x-0.13, y0: y, z0: z-0.11, x1: x+0.13, y1: y+0.28, z1: z+0.11 })
+	}
+}
+
+fn only_cells(row: str) -> bool {
+	for c in row {
+		if c!='0'&&c!='1' {
+			return false
+		}
+	}
+	return true
+}
+
+fn gap_in(row: str) -> bool {
+	for c in row {
+		if c=='0' {
+			return true
+		}
+	}
+	return false
+}
+
+fn _distance(a, b, c: f32, p: vec2) -> f32 {
+	return a*p.x+b*p.y-c
+}
+
+fn clip(poly_: [vec2], a, b, c: f32) -> [vec2] {
+	let out: [vec2] = []
+	if len(poly_)==0 {
+		return out
+	}
+	var prev = poly_[len(poly_)-1]
+	var d0 = _distance(a, b, c, prev)
+	for cur in poly_ {
+		let d1 = _distance(a, b, c, cur)
+		if int((d0>=0.0))!=int((d1>=0.0)) {
+			let t = d0/(d0-d1)
+			push(out, vec2(prev.x+(cur.x-prev.x)*t, prev.y+(cur.y-prev.y)*t))
+		}
+		if d1>=0.0 {
+			push(out, cur)
+		}
+		prev = cur
+		d0 = d1
+	}
+	return out
+}
+
+fn rectangle(x0, z0, x1, z1: f32) -> [vec2] {
+	return [vec2(x0, z0), vec2(x1, z0), vec2(x1, z1), vec2(x0, z1)]
+}
+
+fn area(p: [vec2]) -> f32 {
+	var sum_: f32 = 0.0
+	for i in 0..len(p) {
+		let a = p[i]
+		let b = p[(i+1)%len(p)]
+		sum_ += a.x*b.y-a.y*b.x
+	}
+	return abs(sum_)*0.5
+}
+
+fn functional_room_override(r: house_kit.FunctionalBuildingRecipe, floor_, x, z: int) -> house_kit.BuildingRoomUseOverride {
+	for edit in r.room_uses {
+		if edit.floor_==floor_&&edit.x==x&&edit.z==z {
+			return edit
+		}
+	}
+	return house_kit.BuildingRoomUseOverride { floor_: 0, x: 0, z: 0, use_: house_kit.BuildingRoomUse.Empty, override_use: false, furniture_density: -1, lighting: -1, decor: -1 }
+}
+
+fn room_with(graph: house_kit.BuildingStructureGraph, id: str) -> int {
+	for i in 0..len(graph.rooms) {
+		if graph.rooms[i].id==id {
+			return i
+		}
+	}
+	return -1
+}

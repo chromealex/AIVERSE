@@ -1,0 +1,49 @@
+// Named ScriptEngine callbacks. Serial VM argument construction and the
+// ordered timer queue are SIMD and GPU-TWIN exempt.
+use game/game
+use game/pools
+use game/project_tables as convert
+use game/rule_scripts as scripts
+use game/tables
+use game/twin_base as base
+use game/twin_tick as vm
+
+fn _handle(e:pools.Entity) -> long = unchecked(long(pools.packed(e)))
+
+fn argument(h:vm.Hook,g:game.Game,c:scripts.Call) -> vm.Value! {
+	if c.kind==scripts.CallKind.Timer { return convert.value(h,c.arg)? }
+	let fields = {"x":vm._fx(c.at.x),"z":vm._fx(c.at.z)}
+	if !tables.is_nothing(c.payload) { fields["args"]=convert.value(h,c.payload)? }
+	if c.kind==scripts.CallKind.Effect {
+		fields["owner"]=vm._number(c.player)
+		fields["scale"]=vm._fx(c.scale)
+		if pools.alive(g.living,c.unit) { fields["caster"]=vm._number(_handle(c.unit)) }
+		if pools.alive(g.living,c.target) { fields["target"]=vm._number(_handle(c.target)) }
+		if c.source_type!="" { fields["source_type"]=vm._text(c.source_type) }
+		let targets:[long]=[]
+		for e in c.targets { if pools.alive(g.living,e) { push(targets,_handle(e)) } }
+		fields["targets"]=vm._list(targets,0,false)
+	} else {
+		fields["player"]=vm._number(c.player)
+		fields["tick"]=vm._number(g.tick)
+		if pools.alive(g.living,c.unit) { fields["unit"]=vm._number(_handle(c.unit)) }
+		if c.kind==scripts.CallKind.Action { fields["trigger"]=vm._text(c.trigger) }
+	}
+	return vm._record(h,fields)
+}
+
+fn after(h:vm.Hook,g:game.Game,args:[vm.Value]) -> [vm.Value]! {
+	let seconds=base._real("after: seconds",vm._at(args,0),len(args)==0)?
+	let name=vm._at(args,1)
+	if name.kind!=vm.STRING&&name.kind!=vm.INTEGER {
+		fail("after: global function name expected (a string: timers must survive save/rollback)")
+	}
+	let id=name.kind==vm.STRING ? split(name.text,"\0")[0] : str(name.n)
+	var arg=tables.Nothing
+	if len(args)>2&&args[2].kind!=vm.NIL {
+		if let v=convert.strict(h,args[2]) { arg=v }
+		else why { fail("after: argument can't be stored: "+why) }
+	}
+	scripts.after(g,seconds,id,arg)
+	return []
+}

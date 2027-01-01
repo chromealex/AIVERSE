@@ -1,0 +1,349 @@
+// Which pages of the shadow maps a picture needs, from what the GPU counted in it: the pages it reads and those beside them, which
+// the filter reads at an edge (engine/render/SunShadowReceiverFeedback.h, VirtualShadowLocalFeedback.h). For a scene with its own
+// shaders also the coarser pages over them, how coarse the picture has to be to fit the pool, and how the pages to draw are laid
+// into one picture (engine/render/SunVirtualShadows.h).
+// GPU-TWIN: exempt, the GPU counts (page_views.fdg), this orders its answer. SIMD: exempt, lists
+
+use math
+use shadow_pages
+use virtual_prefetch
+
+const LEVELS = 8 // of the sun
+const VIEWS = 2
+const BLOCK = 8 // pages on a side of what is drawn in one call
+const SCRATCH = 16 // pages on a side of the picture that is drawn into
+
+// The way a map of a lamp looks. Maps with the same `lamp` are the sides of one cube.
+value struct ShadowFace {
+	right, up, ahead: vec3
+	lamp: int // -1: not a side of a cube
+	side: int
+}
+
+// Places in the numbers of `expand`.
+const DIRECT = 0
+const ALL = 1
+const STALE = 2
+const TWICE = 3
+const LEFT_OUT = 4
+const NUMBERS = 5
+
+struct _Found {
+	place: [int] // by cell: number of the page + 1
+	cells, priorities: [int]
+	count, direct: int
+	twice, dropped: int
+	most: int // pages beside the read ones
+}
+
+fn _cell(l: shadow_pages.ShadowLayer, x, y: int) -> int = l.rank<<14|(y-l.y)*shadow_pages.SIDE|x-l.x
+
+fn _add(f: _Found, cell, priority: int, beside: bool) {
+	let i = f.place[cell]-1
+	if i>=0 {
+		f.twice++
+		if !beside||i>=f.direct { f.priorities[i] = max(f.priorities[i], priority) }
+		return
+	}
+	if beside&&f.count-f.direct>=f.most {
+		f.dropped++
+		return
+	}
+	f.cells[f.count] = cell
+	f.priorities[f.count] = priority
+	f.count++
+	f.place[cell] = f.count
+}
+
+fn side_of(d: vec3) -> int {
+	if d.x-d.x!=0.0||d.y-d.y!=0.0||d.z-d.z!=0.0 { return -1 }
+	let x = abs(d.x)
+	let y = abs(d.y)
+	let z = abs(d.z)
+	if max(max(x, y), z)<=0.0 { return -1 }
+	if x>=y&&x>=z { return d.x>=0.0 ? 0 : 1 }
+	if y>=z { return d.y>=0.0 ? 2 : 3 }
+	return d.z>=0.0 ? 4 : 5
+}
+
+// A page over the edge of a side of the cube is looked up on the side it leads to, with those around it.
+fn _over_edge(f: _Found, layers: [shadow_pages.ShadowLayer], faces: [ShadowFace], layer, x, y, priority: int) {
+	let from = faces[layer]
+	let a = f32(2.0)*(f32(x)+0.5)/f32(shadow_pages.SIDE)-1.0
+	let b = f32(2.0)*(f32(y)+0.5)/f32(shadow_pages.SIDE)-1.0
+	let ray = from.ahead+from.right*a+from.up*b
+	let side = side_of(ray)
+	for i in 0..len(layers) {
+		let to = faces[i]
+		if !layers[i].live||to.lamp!=from.lamp||to.side!=side { continue }
+		let z = dot(to.ahead, ray)
+		if !(z>0.0) { return }
+		let u = min(max(0.5+0.5*f64(dot(to.right, ray))/f64(z), 0.0), 1.0)
+		let v = min(max(0.5+0.5*f64(dot(to.up, ray))/f64(z), 0.0), 1.0)
+		let at_x = min(int(u*f64(shadow_pages.SIDE)), shadow_pages.SIDE-1)
+		let at_y = min(int(v*f64(shadow_pages.SIDE)), shadow_pages.SIDE-1)
+		for dy in -1..2 {
+			for dx in -1..2 {
+				if shadow_pages.in_window(layers[i], at_x+dx, at_y+dy) { _add(f, _cell(layers[i], at_x+dx, at_y+dy), priority, true) }
+			}
+		}
+		return
+	}
+}
+
+fn _of_rank(layers: [shadow_pages.ShadowLayer]) -> [int] {
+	let of = array(len(layers), 0)
+	for i in 0..len(layers) { of[layers[i].rank] = i }
+	return of
+}
+
+fn _wish(l: shadow_pages.ShadowLayer, layer, cell, priority: int) -> shadow_pages.ShadowWish {
+	let x = l.x+(cell&shadow_pages.SIDE-1)
+	let y = l.y+(cell>>7&shadow_pages.SIDE-1)
+	return shadow_pages.ShadowWish { layer, x, y, priority }
+}
+
+// The pages the picture reads come first and never give way to those beside them. `was`: the windows when the picture was taken.
+// `faces` is empty for the sun, `place` has a place for each cell and is all zero before and after.
+fn expand(seen: [virtual_prefetch.Region], was, layers: [shadow_pages.ShadowLayer], faces: [ShadowFace], place: [int], most: int, numbers: [int]) -> [shadow_pages.ShadowWish] {
+	let count = min(len(seen), shadow_pages.MOST_WISHES)
+	// Over an edge of a cube a page has up to five neighbours on the other side for each of its own.
+	let room = min(len(place), len(faces)>0 ? 49*count : 9*count)
+	let f = _Found { place, cells: array(room, 0), priorities: array(room, 0), count: 0, direct: 0, twice: 0, dropped: 0, most: len(faces)>0 ? shadow_pages.MOST_WISHES : 2147483647 }
+	for i in 0..count {
+		let r = seen[i]
+		let good = r.level==0&&r.layer>=0&&r.layer<len(layers)&&r.u0>=0.0&&r.u0<1.0&&r.v0>=0.0&&r.v0<1.0
+		if !good||!was[r.layer].live||!layers[r.layer].kept {
+			numbers[STALE]++
+			continue
+		}
+		let w = was[r.layer]
+		let x = w.x+shadow_pages.wrapped(int(r.u0*f64(shadow_pages.SIDE))-w.x)
+		let y = w.y+shadow_pages.wrapped(int(r.v0*f64(shadow_pages.SIDE))-w.y)
+		if !shadow_pages.in_window(layers[r.layer], x, y) {
+			numbers[STALE]++
+			continue
+		}
+		_add(f, _cell(layers[r.layer], x, y), max(1, r.priority), false)
+	}
+	f.direct = f.count
+	let of_rank = _of_rank(layers)
+	let around: [int] = f.cells[0..f.direct]
+	if len(faces)>0 { sort(around) } // which ones are left out if there are too many
+	for cell in around {
+		let layer = of_rank[cell>>14]
+		let l = layers[layer]
+		let at_x = cell&shadow_pages.SIDE-1
+		let at_y = cell>>7&shadow_pages.SIDE-1
+		let priority = max(1, f.priorities[place[cell]-1]/8)
+		for dy in -1..2 {
+			for dx in -1..2 {
+				if dx==0&&dy==0 { continue }
+				let x = at_x+dx
+				let y = at_y+dy
+				if x>=0&&x<shadow_pages.SIDE&&y>=0&&y<shadow_pages.SIDE {
+					_add(f, l.rank<<14|y<<7|x, priority, true)
+				} else if len(faces)>0&&faces[layer].lamp>=0 {
+					_over_edge(f, layers, faces, layer, x, y, priority)
+				}
+			}
+		}
+	}
+	let first = array(f.direct, long(0))
+	let rest = array(f.count-f.direct, long(0))
+	for i in 0..f.count {
+		let key = (long(2147483647)-long(f.priorities[i]))<<20|long(f.cells[i])
+		if i<f.direct { first[i] = key } else { rest[i-f.direct] = key }
+		place[f.cells[i]] = 0
+	}
+	sort(first)
+	sort(rest)
+	let take = min(most, f.count)
+	let out = array(take, shadow_pages.ShadowWish { layer: 0, x: 0, y: 0, priority: 0 })
+	for i in 0..take {
+		let key = i<f.direct ? first[i] : rest[i-f.direct]
+		let cell = int(key&0xFFFFF)
+		let layer = of_rank[cell>>14]
+		out[i] = _wish(layers[layer], layer, cell, int(long(2147483647)-(key>>20)))
+	}
+	numbers[DIRECT] = min(f.direct, take)
+	numbers[ALL] = take
+	numbers[TWICE] = f.twice
+	numbers[LEFT_OUT] = f.dropped+f.count-take+len(seen)-count
+	return out
+}
+
+// Joins what several views ask for: `lists` one after the other, each up to its place in `ends`. Every view gives one new page a round,
+// the first view first, so the order says what is needed most. `place` as above; `numbers`: pages outside, twice, left out.
+fn merge(layers: [shadow_pages.ShadowLayer], lists: [shadow_pages.ShadowWish], ends, place: [int], most: int, numbers: [int]) -> [shadow_pages.ShadowWish] {
+	let next = array(len(ends), 0)
+	for i in 1..len(ends) { next[i] = ends[i-1] }
+	let out: [shadow_pages.ShadowWish] = []
+	let marked: [int] = []
+	var more = true
+	while more {
+		more = false
+		for i in 0..len(ends) {
+			while next[i]<ends[i] {
+				let w = lists[next[i]]
+				next[i]++
+				if !shadow_pages.shown(layers, w.layer, w.x, w.y) {
+					numbers[0]++
+					continue
+				}
+				let cell = _cell(layers[w.layer], w.x, w.y)
+				if place[cell]!=0 {
+					numbers[1]++
+					continue
+				}
+				place[cell] = 1
+				push(marked, cell)
+				more = true
+				if len(out)<most {
+					push(out, shadow_pages.ShadowWish { layer: w.layer, x: w.x, y: w.y, priority: shadow_pages.MOST_WISHES-len(out) })
+				} else {
+					numbers[2]++
+				}
+				break
+			}
+		}
+	}
+	for cell in marked { place[cell] = 0 }
+	return out
+}
+
+// ---- a scene with its own shaders: two suns, the shown one and the next, of 8 levels each
+
+// What a view asks for, the most needed first: the pages two levels over those the picture reads, which also serve what comes into it
+// before its own page is drawn; the pages it reads (the first `direct` of `wishes`); then those beside them. `eye`: the page of the
+// eye in each of the coarsest `eyes` levels, which always stand. At most `room` of them.
+fn ask(layers: [shadow_pages.ShadowLayer], best: [int], view: int, wishes: [shadow_pages.ShadowWish], direct: int, eye_x, eye_y: f64, eyes, room, more: int) -> [shadow_pages.ShadowWish] {
+	let first = view*LEVELS
+	let all: [shadow_pages.ShadowWish] = []
+	for i in 0..len(wishes) {
+		let w = wishes[i]
+		let base = i<direct ? 2<<24 : 0
+		push(all, shadow_pages.ShadowWish { layer: first+w.layer, x: w.x, y: w.y, priority: base+min(w.priority, (1<<24)-1) })
+		if w.layer+2<LEVELS { push(all, shadow_pages.ShadowWish { layer: first+w.layer+2, x: w.x>>2, y: w.y>>2, priority: base+(1<<24) }) }
+	}
+	for level in LEVELS-eyes..LEVELS {
+		let l = layers[first+level]
+		let x = floor(eye_x/l.cell)
+		let y = floor(eye_y/l.cell)
+		if !(abs(x)<=536870912.0&&abs(y)<=536870912.0)||!shadow_pages.in_window(l, int(x), int(y)) { continue }
+		for dy in -1..2 {
+			for dx in -1..2 { push(all, shadow_pages.ShadowWish { layer: first+level, x: int(x)+dx, y: int(y)+dy, priority: (2<<24)-1 }) }
+		}
+	}
+	let none: [shadow_pages.ShadowArea] = []
+	let list = shadow_pages.order(layers, none, all, best, array(shadow_pages.NUMBERS, 0))
+	let of_rank = _of_rank(layers)
+	let out = array(min(len(list), room), shadow_pages.ShadowWish { layer: 0, x: 0, y: 0, priority: 0 })
+	for i in 0..len(out) {
+		let cell = int(list[i]&0xFFFFF)
+		let layer = of_rank[cell>>14]
+		out[i] = _wish(layers[layer], layer, cell, int(long(2147483647)-(list[i]>>20))+more)
+	}
+	return out
+}
+
+// Levels by which the whole picture reads coarser pages, so that what it asks for fits `room`. Pages of the coarsest level cannot
+// become fewer that way: a wide view to the horizon may ask for more of them than there are, and the rest, the least seen first,
+// does without. They never make the ground at the eye coarse: `finer` pages keep half of the room.
+fn fit(coarser: f32, finer, coarsest, all_room: f64) -> f32 {
+	let room = max(all_room*0.5, all_room-coarsest)
+	if finer<=room&&(coarser<=0.0||finer>room*0.45) { return coarser }
+	return min(max(coarser+f32(0.5*math.log2(max(finer, room*0.1)/(room*0.8))), 0.0), f32(LEVELS))
+}
+
+// A page to draw. `at_x`, `at_y`: pages from the lower left corner of the picture that is drawn into, -1 if it has no place there.
+value struct ShadowCell {
+	layer, x, y: int
+	slot: int
+	at_x, at_y: int
+}
+
+// Pages x0..x1, y0..y1 of a layer, the last ones included.
+value struct ShadowBlock {
+	layer: int
+	x0, y0, x1, y1: int
+	at_x, at_y: int
+}
+
+fn _same(b: ShadowBlock, c: ShadowCell) -> bool = b.layer==c.layer&&b.x0>>3==c.x>>3&&b.y0>>3==c.y>>3
+
+// Pages of a layer that stand near each other are drawn together, and the blocks are laid on shelves, the highest first. A page of a
+// block without a place waits.
+fn gather(cells: [ShadowCell]) -> [ShadowBlock] {
+	let found: [ShadowBlock] = []
+	let of = array(len(cells), 0)
+	for i in 0..len(cells) {
+		let c = cells[i]
+		var at = 0
+		while at<len(found)&&!_same(found[at], c) { at++ }
+		of[i] = at
+		if at==len(found) {
+			push(found, ShadowBlock { layer: c.layer, x0: c.x, y0: c.y, x1: c.x, y1: c.y, at_x: -1, at_y: -1 })
+		} else {
+			let b = found[at]
+			found[at] = ShadowBlock {
+				layer: b.layer, x0: min(b.x0, c.x), y0: min(b.y0, c.y), x1: max(b.x1, c.x), y1: max(b.y1, c.y), at_x: -1, at_y: -1
+			}
+		}
+	}
+	let out: [ShadowBlock] = []
+	var x = 0
+	var y = 0
+	var high = 0
+	for back in 0..BLOCK {
+		let h = BLOCK-back
+		for i in 0..len(found) {
+			let b = found[i]
+			if b.y1-b.y0+1!=h { continue }
+			let w = b.x1-b.x0+1
+			if x+w>SCRATCH {
+				x = 0
+				y += high
+				high = 0
+			}
+			if y+h>SCRATCH { continue }
+			found[i] = ShadowBlock { layer: b.layer, x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1, at_x: x, at_y: y }
+			push(out, found[i])
+			x += w
+			high = max(high, h)
+		}
+	}
+	for i in 0..len(cells) {
+		let c = cells[i]
+		let b = found[of[i]]
+		let there = b.at_x>=0
+		cells[i] = ShadowCell {
+			layer: c.layer, x: c.x, y: c.y, slot: c.slot, at_x: there ? b.at_x+c.x-b.x0 : -1, at_y: there ? b.at_y+c.y-b.y0 : -1
+		}
+	}
+	return out
+}
+
+fn _layer(rank: int) -> shadow_pages.ShadowLayer = shadow_pages.ShadowLayer { cell: 1.0, x: 0, y: 0, rank, live: true, kept: true }
+
+test "a page that is read comes before those beside it" {
+	let layers = [_layer(0)]
+	let place = array(16384, 0)
+	let r = virtual_prefetch.Region { u0: 0.0, v0: 5.5/128.0, u1: 0.0, v1: 0.0, layer: 0, level: 0, priority: 1 }
+	let faces: [ShadowFace] = []
+	let n = array(NUMBERS, 0)
+	let out = expand([r], layers, layers, faces, place, 100, n)
+	assert(len(out)==6&&out[0].x==0&&out[0].y==5&&n[DIRECT]==1)
+	for v in place { assert(v==0) }
+}
+
+test "neighbours are drawn at once" {
+	let cells = [ShadowCell { layer: 1, x: 8, y: 0, slot: 3, at_x: 0, at_y: 0 }, ShadowCell { layer: 1, x: 10, y: 1, slot: 4, at_x: 0, at_y: 0 },
+		ShadowCell { layer: 2, x: 8, y: 0, slot: 5, at_x: 0, at_y: 0 }]
+	let blocks = gather(cells)
+	assert(len(blocks)==2&&blocks[0].x1==10&&cells[1].at_x==2&&cells[1].at_y==1&&cells[2].at_x==3)
+}
+
+test "a picture that asks for too much reads coarser pages" {
+	assert(fit(0.0, 100.0, 10.0, 512.0)==0.0&&fit(0.0, 2000.0, 10.0, 512.0)>0.5&&fit(2.0, 10.0, 10.0, 512.0)<2.0)
+}

@@ -1,0 +1,163 @@
+// Map "world" at the start of a match: bodies in space, their ground as one grid of six faces each, and their seas.
+use game/game
+use game/game_data
+use game/game_state
+use game/ground_setup
+use game/map_grid
+use game/map_grid_sphere
+use game/match_start as start
+use game/nereid_sphere_water
+use game/nereid_water
+use game/num
+use game/num_packet
+use game/pairs
+use game/planet_sea_grid
+use game/planet_sea_volume as volumes
+use game/pools
+use game/rule_book as book
+use game/surface
+use game/vec
+use game_rows as doc
+use packet
+use rules_doc
+use world_block
+
+const _MOST_CELLS = 3145728
+
+fn _bodies(s: start.Start, world: doc.At) -> surface.Surface! {
+	let p = packet.opened(world_block.bodies(s.r.b, world)?)
+	let one = num.one()
+	let start_body = packet.number(p)
+	let out = surface.Surface { bodies: [], start_body, w: 0, h: 0, corners: [], tab: none }
+	for _ in 0..packet.number(p) {
+		let id = packet.word(p)
+		let kind = surface.body_kind_of(packet.number(p))
+		let radius = packet.real_in(p, one)
+		let face_size = packet.number(p)
+		let sea_level = packet.real_in(p, one)
+		let orbit_altitude = packet.real_in(p, one)
+		let parent = packet.number(p)
+		let orbit_radius = packet.real_in(p, one)
+		let orbit_period = packet.real_in(p, one)
+		let orbit_phase = packet.real_in(p, one)
+		let x = packet.real_in(p, one)
+		let y = packet.real_in(p, one)
+		let z = packet.real_in(p, one)
+		push(out.bodies, surface.BodyDef { id, kind, radius, face_size, sea_level, orbit_altitude, parent, orbit_radius, orbit_period, orbit_phase, pos: vec.V3 { x, y, z }, row_base: 0, corner_base: 0 })
+	}
+	surface.surface_build(out)
+	if out.w*out.h>_MOST_CELLS { fail("map world: too many cells (at most 3.1M)") }
+	for i in 0..len(out.bodies) {
+		let b = out.bodies[i]
+		if !surface.has_surface(b) { continue }
+		let own = out.corners[b.corner_base..b.corner_base+6*(b.face_size+1)*(b.face_size+1)]
+		world_block.corners(s.r.b, world, i, b.face_size, own)?
+		for k in 0..len(own) { out.corners[b.corner_base+k] = own[k] }
+	}
+	return out
+}
+
+fn _cells(s: start.Start, world: doc.At, on: surface.Surface, g: map_grid.MapGrid) -> ! {
+	let rules_ = start.rules_of(s)
+	map_grid.map_grid_init(g, on.w, on.h)
+	pairs.assign(g.flags, on.w*on.h, 0) // cells beside smaller bodies: nobody passes there
+	let known = world_block.WorldRules {
+		letters: map(rules_.diggables, d => d.ch), hard: map(rules_.diggables, d => d.hardness), goods: map(rules_.resources, r => r.id), most: map(rules_.resources, r => r.field_cell_max)
+	}
+	let cells = world_block.WorldCells { wide: on.w, flags: g.flags, level: g.level, dig: g.dig, hard: g.dig_hp, res: g.field_res, much: g.field_amt }
+	for i in 0..len(on.bodies) {
+		let b = on.bodies[i]
+		if surface.has_surface(b) { world_block.cells(s.r.b, world, i, b.face_size, b.row_base, known, cells)? }
+	}
+	if rules_.terrain.model==game_data.TerrainModel.Flat { pairs.assign(g.level, on.w*on.h, 0) }
+	return
+}
+
+fn _axis(s: start.Start, j: doc.At, usual: vec.V3) -> vec.V3! {
+	if !book.is_list(s.r, j)||rules_doc.size(s.r.b, j)!=3 { return usual }
+	return vec.V3 { x: start.number_at(s, j, 0)?, y: start.number_at(s, j, 1)?, z: start.number_at(s, j, 2)? }
+}
+
+struct Sea { body: nereid_sphere_water.WaterSphereComponent, waves: nereid_sphere_water.WaterSphereWavesComponent?, conserved: bool }
+
+// true, or {"depth", "current", "axis", "priority", "kind", "waves": {"amplitude", "period", "cycles", "direction"}}.
+fn sea(s: start.Start, j: doc.At, center: vec.V3, radius: num.Num, where: str) -> Sea! {
+	let zero = num.zero()
+	if radius<=zero { fail(where+": the sea surface radius must be > 0") }
+	let depth = book.number(s.r, j, "depth", radius*num.ratio(1, 4))?
+	if depth<=zero||depth>radius { fail(where+": depth must be 0 < depth <= surface radius") }
+	let usual = nereid_sphere_water.new_water_sphere_component()
+	let axis = _axis(s, book.at(s.r, j, "axis"), usual.axis)?
+	let body = nereid_sphere_water.WaterSphereComponent {
+		kind: book.word(s.r, j, "kind", "ocean")=="lake" ? nereid_water.WaterKind.Lake : nereid_water.WaterKind.Ocean, center, surface_radius: radius, floor_radius: radius-depth, axis,
+		current_speed: book.number(s.r, j, "current", zero)?, priority: rules_doc.int_of(book.whole(s.r, j, "priority", 0)?), enabled: true
+	}
+	let out = Sea { body, waves: none, conserved: book.flag(s.r, j, "conserveVolume", false) }
+	let w = book.at(s.r, j, "waves")
+	if book.is_object(s.r, w) {
+		let still = nereid_sphere_water.new_water_sphere_waves_component()
+		let waves = nereid_sphere_water.WaterSphereWavesComponent {
+			amplitude: book.number(s.r, w, "amplitude", num.one())?, period: book.number(s.r, w, "period", still.period)?, cycles: book.number(s.r, w, "cycles", still.cycles)?,
+			direction: _axis(s, book.at(s.r, w, "direction"), still.direction)?
+		}
+		if waves.amplitude<zero||waves.amplitude>=depth||waves.period<=zero||waves.cycles<zero||vec.square(waves.direction)<=zero {
+			fail(where+".waves: amplitude 0..depth, period > 0, cycles >= 0, direction non-zero")
+		}
+		out.waves = waves
+	}
+	if vec.square(axis)<=zero { fail(where+": axis must be non-zero") }
+	return out
+}
+
+fn _seas(s: start.Start, world: doc.At, on: surface.Surface) -> bool! {
+	let g = s.g
+	let all = book.items(s.r, world, "bodies")
+	for j in all {
+		let drift = book.at(s.r, book.at(s.r, j, "nereid"), "drift")
+		if drift.row>=0&&!rules_doc.is_truth(s.r.b, drift) { fail("map world body nereid.drift must be boolean") }
+	}
+	var conserved = false
+	for i in 0..len(on.bodies) {
+		let j = book.at(s.r, all[i], "nereid")
+		if !book.is_object(s.r, j)&&!rules_doc.as_flag(s.r.b, j, false) { continue }
+		let b = on.bodies[i]
+		let where = "map world body '"+b.id+"' nereid"
+		if !surface.has_surface(b) { fail(where+": a star has no sea") }
+		let water = sea(s, j, surface.anchor(i), b.radius+b.sea_level, where)?
+		let e = game.create(g)
+		pools.put(g.water_sphere_component, e, water.body)
+		if let w = water.waves { pools.put(g.water_sphere_waves_component, e, w) }
+		if !water.conserved { continue }
+		if start.rules_of(s).terrain.model!=game_data.TerrainModel.Heightfield { fail(where+": conserveVolume requires heightfield terrain") }
+		if !volumes.initialize_planet_sea_volume(g, on, e) { fail(where+": invalid conserved sea (wet volume, <=128 face size, no gameplay waves)") }
+		conserved = true
+	}
+	return conserved
+}
+
+// Cells under the level of a sea that keeps its volume are water, the others are land. False if the seas do not fit the bodies.
+fn refresh_seas(g: game.Game, on: surface.Surface, grid: map_grid.MapGrid) -> bool =
+	planet_sea_grid.refresh_planet_sea_grid(g,on,grid)
+
+fn setup(s: start.Start) -> ! {
+	let g = s.g
+	let world = start.part(s, "world")
+	let on = _bodies(s, world)?
+	let state = pairs.the(g.state)
+	let grid = state.grid
+	_cells(s, world, on, grid)?
+	let conserved = _seas(s, world, on)?
+	if g.planet_surface_state==none { g.planet_surface_state = game_state.new_planet_surface_state() }
+	let planet = pairs.the(g.planet_surface_state)
+	planet.surface = on
+	planet.authored_surface = on
+	planet.revision = 0
+	grid.surf = on
+	state.hash_.surf = on
+	if start.rules_of(s).terrain.model==game_data.TerrainModel.Heightfield {
+		ground_setup.slopes(s, grid)
+		map_grid_sphere.enable_sphere_heights(grid, start.rules_of(s).level_height)
+	}
+	if conserved&&!refresh_seas(g, on, grid) { fail("invalid conserved sea grid") }
+	return
+}

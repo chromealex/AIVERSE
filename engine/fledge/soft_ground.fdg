@@ -1,0 +1,465 @@
+// Soft ground (engine/world/ground/SoftGround.h): snow, mud, sand and soil keep the tracks of what stood on them. A height for
+// each cell on a hard floor. The ground carries a pressure of `soft`+`stiff`*how deep it is pressed, so a body sinks until the
+// ground under it carries its load. What gives way is packed or goes to the rim; the sum of the heights and what was packed
+// never changes. Whole numbers only, 1/65536 m: the same on every machine and on the GPU (engine/compute/shaders/soft_ground.fdg).
+use math
+
+struct Material {
+	name: str
+	numbers: Traits
+}
+
+@c struct Traits {
+	soft: f32 // Pa it carries before it gives way
+	stiff: f32 // Pa more for each metre pressed
+	aside: f32 // share that goes to the rim, the rest is packed
+	slope: f32 // steepest slope that holds, height over length
+	wall: f32 // metres: a vertical step that holds by itself
+	lazy: int // ticks between two moves of a slope
+	colour, packed_colour: int
+}
+
+// Chosen so that a person of 80 kg on one boot sinks as in life: powder to the knee, settled snow over the ankle, wet mud a hand,
+// sand two fingers.
+fn materials() -> [Material] {
+	let out: [Material] = []
+	//              soft   stiff      aside slope wall lazy
+	_add(out, "powder", 500.0, 60000.0, 0.05, 0.9, 0.10, 1, 0xf7fbff, 0xcfe0f0)
+	_add(out, "snow", 3000.0, 250000.0, 0.10, 1.2, 0.25, 1, 0xf3f8ff, 0xbfd3e8)
+	_add(out, "mud", 2000.0, 240000.0, 0.85, 0.10, 0.015, 3, 0x6b4a30, 0x4a3120)
+	_add(out, "sand", 3000.0, 900000.0, 0.75, 0.62, 0.0, 1, 0xdcbf86, 0xb99a62)
+	_add(out, "soil", 25000.0, 2500000.0, 0.45, 0.9, 0.03, 2, 0x6f5238, 0x523a26)
+	_add(out, "clay", 15000.0, 900000.0, 0.90, 1.5, 0.15, 2, 0xa9694a, 0x8a5138)
+	_add(out, "ash", 800.0, 120000.0, 0.10, 0.7, 0.02, 1, 0x8d8a88, 0x66625f)
+	return out
+}
+
+fn _add(out: [Material], name: str, soft, stiff, aside, slope, wall: f32, lazy, colour, packed_colour: int) {
+	push(out, Material { name, numbers: Traits { soft, stiff, aside, slope, wall, lazy, colour, packed_colour } })
+}
+
+const METRE = 65536
+const TILE = 32
+const MOST_DEPTH = 4.0
+const PAD = 536870912 // a bottom that touches nothing
+
+// Places in `state`: what was pressed out for good, ticks, version, and the cells that may still slide (x0, z0, x1, z1).
+const PACKED = 0
+const TICK = 1
+const VERSION = 2
+const BUSY = 3
+
+// A field in the memory of the caller. `top` is where the ground stood unpressed, `tiles` the version of the last change in
+// each tile.
+struct Field {
+	nx, nz: int
+	cell: f32
+	m: Traits
+	height, top: [int]
+	tiles: [u32]
+	state: [long]
+}
+
+@c struct Tool {
+	shape: u8 // 0 a box, 1 a foot (an ellipse), 2 a wheel that rolls along `ax, az`, 3 a ball
+	x, z: f32 // metres from the corner of the field
+	ax, az: f32
+	width, length, radius: f32
+	load: f32 // newtons
+	lowest: f32 // the bottom never goes below this height
+}
+
+@c struct Track {
+	height, sink: f32
+	cells: int
+	carried: bool
+}
+
+fn tool() -> Tool = Tool { shape: 0, x: 0.0, z: 0.0, ax: 0.0, az: 1.0, width: 0.1, length: 0.3, radius: 0.3, load: 0.0, lowest: 0.0 }
+
+fn inside(f: Field, x, z: int) -> bool = x>=0&&z>=0&&x<f.nx&&z<f.nz
+fn at(f: Field, x, z: int) -> int = inside(f, x, z) ? f.height[x+f.nx*z] : 0
+
+fn pressed(f: Field, x, z: int) -> f32 {
+	if !inside(f, x, z) { return 0.0 }
+	let i = x+f.nx*z
+	return f32(f.top[i]-f.height[i])/f32(METRE)
+}
+
+fn volume(f: Field) -> long {
+	var total: long = 0
+	for h in f.height { total += h }
+	return total
+}
+
+fn tiles(n: int) -> int = (n+TILE-1)/TILE
+fn tile_version(f: Field, x, z: int) -> long = long(f.tiles[x+tiles(f.nx)*z])
+
+fn fixed(metres: f64) -> int = int(min(max(math.round(metres*65536.0), -1073741824.0), 1073741824.0))
+
+// The whole part of the square root.
+fn root(v: long) -> long {
+	if v<=0 { return 0 }
+	var r = long(sqrt(f64(v)))
+	while unchecked(r*r)>v { r -= 1 }
+	while unchecked((r+1)*(r+1))<=v { r += 1 }
+	return r
+}
+
+// The steepest steps that hold, along the sides of a cell and across its corner.
+fn limits(m: Traits, cell: f32) -> [int] {
+	return [fixed(f64(m.slope)*f64(cell)+f64(m.wall)), fixed(f64(m.slope)*f64(cell)*1.41421356+f64(m.wall))]
+}
+
+// The cells [x0, x1) x [z0, z1) changed.
+fn _touch(f: Field, x0, z0, x1, z1: int) {
+	let a = max(x0, 0)
+	let b = max(z0, 0)
+	let c = min(x1, f.nx)
+	let d = min(z1, f.nz)
+	if a>=c||b>=d { return }
+	let s = f.state
+	s[VERSION] = (s[VERSION]+1)&0xffffffff
+	let across = tiles(f.nx)
+	for z in b/TILE..(d-1)/TILE+1 {
+		for x in a/TILE..(c-1)/TILE+1 { f.tiles[x+across*z] = s[VERSION] }
+	}
+	let rest = s[BUSY]>=s[BUSY+2]
+	s[BUSY] = rest ? a : min(s[BUSY], a)
+	s[BUSY+1] = rest ? b : min(s[BUSY+1], b)
+	s[BUSY+2] = rest ? c : max(s[BUSY+2], c)
+	s[BUSY+3] = rest ? d : max(s[BUSY+3], d)
+}
+
+// A round hill, or a hollow if `height` is negative.
+fn heap(f: Field, x, z, radius, height: f32) {
+	let r = radius/f.cell
+	let cx = x/f.cell
+	let cz = z/f.cell
+	let x0 = max(0, int(cx-r))
+	let z0 = max(0, int(cz-r))
+	let x1 = min(f.nx, int(min(cx+r, 1e6))+2)
+	let z1 = min(f.nz, int(min(cz+r, 1e6))+2)
+	for k in z0..z1 {
+		for i in x0..x1 {
+			let dx = (f32(i)+0.5-cx)/r
+			let dz = (f32(k)+0.5-cz)/r
+			let q = 1.0-dx*dx-dz*dz
+			if q<=0.0 { continue }
+			let at = i+f.nx*k
+			let now = min(max(f.height[at]+fixed(f64(height*q*q)), 0), fixed(MOST_DEPTH))
+			f.top[at] = now
+			f.height[at] = now
+		}
+	}
+	_touch(f, x0, z0, x1, z1)
+}
+
+// Fresh matter everywhere.
+fn fall(f: Field, height: f32) {
+	let add = fixed(f64(max(height, 0.0)))
+	if add==0 { return }
+	let most = fixed(MOST_DEPTH)
+	for i in 0..len(f.height) {
+		f.height[i] = max(f.height[i], min(f.height[i]+add, most))
+		f.top[i] = max(f.top[i], f.height[i])
+	}
+	_touch(f, 0, 0, f.nx, f.nz)
+}
+
+// Metres above the floor, between cells.
+fn height_at(f: Field, x, z: f32) -> f32 {
+	let fx = min(max(x/f.cell-0.5, 0.0), f32(f.nx-1))
+	let fz = min(max(z/f.cell-0.5, 0.0), f32(f.nz-1))
+	let ix = min(int(fx), max(0, f.nx-2))
+	let iz = min(int(fz), max(0, f.nz-2))
+	let u = fx-f32(ix)
+	let v = fz-f32(iz)
+	let near = _metres(f, ix, iz)*(1.0-u)+_metres(f, ix+1, iz)*u
+	let far = _metres(f, ix, iz+1)*(1.0-u)+_metres(f, ix+1, iz+1)*u
+	return near*(1.0-v)+far*v
+}
+
+fn _metres(f: Field, x, z: int) -> f32 = f32(f.height[min(x, f.nx-1)+f.nx*min(z, f.nz-1)])/65536.0
+
+// The part of the field under a tool, and how high the tool is there above its lowest point.
+struct _Patch {
+	x0, z0, n: int
+	shape: [int]
+}
+
+// What the ground pushes back with the tool at the height `low`.
+fn _push(f: Field, p: _Patch, soft, stiff: long, low: int) -> long {
+	let height = f.height
+	let top = f.top
+	let shape = p.shape
+	let n = p.n
+	var cells: long = 0
+	var deep: long = 0
+	for row in 0..len(shape)/n {
+		let from = p.x0+f.nx*(p.z0+row)
+		let own = n*row
+		for x in 0..n {
+			// no jump, so that several cells are done at once
+			let up = shape[own+x]
+			let here = height[from+x]
+			let upper = top[from+x]
+			let bottom = max(unchecked(up+low), 0)
+			let more = unchecked(upper-bottom)>>4
+			let one = here>bottom ? 1 : 0
+			let pressed = unchecked(more&-one)
+			cells = unchecked(cells+long(one))
+			deep = unchecked(deep+long(pressed))
+		}
+	}
+	return soft*cells*(METRE/16)+stiff*deep
+}
+
+fn press(f: Field, t: Tool) -> Track {
+	let nothing = Track { height: 0.0, sink: 0.0, cells: 0, carried: false }
+	let foot = t.shape==1
+	let wheel = t.shape==2
+	let ball = t.shape==3
+	let cell = f64(f.cell)
+	let half_width = ball ? f64(t.radius) : f64(t.width)/2.0
+	let half_length = ball||wheel ? f64(t.radius) : f64(t.length)/2.0
+	if !(t.load>0.0&&half_width>0.0&&half_length>0.0&&half_width<=20.0&&half_length<=20.0) { return nothing }
+	if !(abs(f64(t.x))<1e5&&abs(f64(t.z))<1e5) { return nothing }
+	var ax = f64(t.ax)
+	var az = f64(t.az)
+	let way = sqrt(ax*ax+az*az)
+	ax = way>1e-6 ? ax/way : 0.0
+	az = way>1e-6 ? az/way : 1.0
+	let least = cell*0.7072 // a circle of this radius always holds the middle of a cell: a narrow foot is never lost
+	let reach = sqrt(half_width*half_width+half_length*half_length)+least
+	let x0 = max(0, int(floor((f64(t.x)-reach)/cell)))
+	let z0 = max(0, int(floor((f64(t.z)-reach)/cell)))
+	let x1 = min(f.nx, int(math.ceil((f64(t.x)+reach)/cell))+1)
+	let z1 = min(f.nz, int(math.ceil((f64(t.z)+reach)/cell))+1)
+	if x0>=x1||z0>=z1 { return nothing }
+
+	let n = x1-x0
+	let shape = array(n*(z1-z0), PAD)
+	let radius: long = fixed(f64(t.radius))
+	let w: long = max(1, fixed(max(half_width, least)))
+	let l: long = max(1, fixed(max(half_length, least)))
+	var highest = 0
+	var any = false
+	for z in z0..z1 {
+		for x in x0..x1 {
+			let dx = (f64(x)+0.5)*cell-f64(t.x)
+			let dz = (f64(z)+0.5)*cell-f64(t.z)
+			let along: long = fixed(dx*ax+dz*az)
+			let side: long = fixed(dx*az-dz*ax)
+			var up: long = -1
+			if ball {
+				let q = radius*radius-along*along-side*side
+				if q>=0 { up = radius-root(q) }
+			} else if wheel {
+				let q = radius*radius-along*along
+				if q>=0&&abs(side)<=w { up = radius-root(q) }
+			} else if foot {
+				if ((along*along)>>16)*w/l*w/l+((side*side)>>16)<=(w*w)>>16 { up = 0 }
+			} else if abs(along)<=l&&abs(side)<=w {
+				up = 0
+			}
+			if up<0 { continue }
+			shape[x-x0+n*(z-z0)] = int(up)
+			highest = max(highest, f.height[x+f.nx*z]-int(up))
+			any = true
+		}
+	}
+	if !any { return nothing }
+
+	// the lowest place where the ground still pushes back less than the load
+	let patch = _Patch { x0, z0, n, shape }
+	let soft = long(math.round(f64(f.m.soft)))
+	let stiff = long(math.round(f64(f.m.stiff)))
+	let load = long(math.round(min(f64(t.load), 1e9)/(cell*cell)*4096.0))
+	var low = min(max(fixed(f64(t.lowest)), 0), highest)
+	var high = highest // the ground carries at `low`, or that is the floor, and not at `high`
+	let carried = _push(f, patch, soft, stiff, low)>=load
+	while carried&&high-low>1 {
+		let middle = low+(high-low)/2
+		if _push(f, patch, soft, stiff, middle)>=load { low = middle } else { high = middle }
+	}
+
+	var gone: long = 0
+	var cells = 0
+	let hit = array(len(shape), false)
+	for z in z0..z1 {
+		let from = x0+f.nx*z
+		let own = n*(z-z0)
+		for x in 0..n {
+			let bottom = max(shape[own+x]+low, 0)
+			let here = f.height[from+x]
+			if here<=bottom { continue }
+			gone += here-bottom
+			f.height[from+x] = bottom
+			hit[own+x] = true
+			cells += 1
+		}
+	}
+	let track = Track { height: f32(low)/65536.0, sink: f32(highest-low)/65536.0, cells, carried }
+	if cells==0 { return track }
+
+	// the rim: cells around the tool that did not give way
+	let rim = max(1, int(math.round(0.06/cell)))
+	let rx0 = max(0, x0-rim)
+	let rz0 = max(0, z0-rim)
+	let rx1 = min(f.nx, x1+rim)
+	let rz1 = min(f.nz, z1+rim)
+	let ring: [int] = []
+	for z in rz0..rz1 {
+		for x in rx0..rx1 {
+			let inside = x>=x0&&x<x1&&z>=z0&&z<z1
+			// under the tool: it gave way, or it was too low
+			if inside&&shape[x-x0+n*(z-z0)]!=PAD { continue }
+			if _near(hit, n, x-x0, z-z0, rim) { push(ring, x+f.nx*z) }
+		}
+	}
+	var aside = len(ring)==0 ? 0 : gone*long(math.round(f64(f.m.aside)*1024.0))/1024
+	f.state[PACKED] += gone-aside
+	let each = len(ring)==0 ? 0 : aside/len(ring)
+	aside -= each*len(ring)
+	for i in ring {
+		f.height[i] += int(each)+(aside>0 ? 1 : 0)
+		if aside>0 { aside -= 1 }
+		f.top[i] = max(f.top[i], f.height[i])
+	}
+	_touch(f, rx0, rz0, rx1, rz1)
+	return track
+}
+
+fn _near(hit: [bool], n, x, z, rim: int) -> bool {
+	for k in max(0, z-rim)..min(len(hit)/n, z+rim+1) {
+		for i in max(0, x-rim)..min(n, x+rim+1) {
+			if hit[i+n*k] { return true }
+		}
+	}
+	return false
+}
+
+// What comes from a neighbour that is `up` higher, less what goes there.
+fn _slide(up, limit, share: int) -> int = unchecked((_over(up-limit)>>share)-(_over(-up-limit)>>share))
+
+// max(v, 0), in a form that every C compiler makes SIMD of.
+fn _over(v: int) -> int = v&~(v>>31)
+
+// One move of the slopes in a row of n cells. `c` has the heights before, of this row at `from` and of its neighbours at `behind` and
+// `front`, each with a border of one cell.
+fn _move(f: Field, c, sums: [int], own, from, behind, front, straight, corner, n: int) -> bool {
+	let height = f.height
+	let top = f.top
+	let left = from-1
+	let right = from+1
+	for x in 0..n {
+		let h = c[from+x]
+		let a = c[left+x]
+		let b = c[right+x]
+		let d = c[behind+x]
+		let e = c[front+x]
+		sums[x] = unchecked(_slide(a-h, straight, 3)+_slide(b-h, straight, 3)+_slide(d-h, straight, 3)+_slide(e-h, straight, 3))
+	}
+	var changed = 0
+	for x in 0..n {
+		let h = c[from+x]
+		let a = c[behind-1+x]
+		let b = c[behind+1+x]
+		let d = c[front-1+x]
+		let e = c[front+1+x]
+		let s = sums[x]
+		let sum = unchecked(s+_slide(a-h, corner, 4)+_slide(b-h, corner, 4)+_slide(d-h, corner, 4)+_slide(e-h, corner, 4))
+		sums[x] = sum
+		changed = changed|sum
+	}
+	if changed==0 { return false }
+	for x in 0..n {
+		let sum = sums[x]
+		let before = c[from+x]
+		let h = unchecked(before+sum)
+		let t = top[own+x]
+		height[own+x] = h
+		// matter that comes is loose, matter that goes was on top
+		top[own+x] = unchecked(h+_over(t+(sum&sum>>31)-h))
+	}
+	return true
+}
+
+// The heights of n cells of row z from x on, and of one more at each end. Behind the edge of the field is its last cell.
+fn _heights(f: Field, old: [int], to, z, x, n: int) {
+	let height = f.height
+	let from = f.nx*min(max(z, 0), f.nz-1)
+	for i in 0..n { old[to+i] = height[from+x+i] }
+	old[to-1] = height[from+max(x-1, 0)]
+	old[to+n] = height[from+min(x+n, f.nx-1)]
+}
+
+// One tick: steep sides slide. False: at rest.
+fn step(f: Field) -> bool {
+	let s = f.state
+	s[TICK] = (s[TICK]+1)&0xffffffff
+	if s[BUSY]>=s[BUSY+2] { return false }
+	if s[TICK]%f.m.lazy!=0 { return true }
+	let x0 = max(0, int(s[BUSY])-1)
+	let z0 = max(0, int(s[BUSY+1])-1)
+	let x1 = min(f.nx, int(s[BUSY+2])+1)
+	let z1 = min(f.nz, int(s[BUSY+3])+1)
+	let n = x1-x0
+	let wide = n+2
+	// the heights before the move, of the row behind, this one and the next one
+	let old = array(3*wide, 0)
+	_heights(f, old, 1, z0-1, x0, n)
+	_heights(f, old, wide+1, z0, x0, n)
+	for i in 0..4 { s[BUSY+i] = 0 }
+	let limit = limits(f.m, f.cell)
+	let sums = array(n, 0)
+	var first = z1
+	var last = z0
+	for z in z0..z1 {
+		let row = z-z0
+		let front = (row+2)%3*wide+1
+		_heights(f, old, front, z+1, x0, n)
+		if _move(f, old, sums, x0+f.nx*z, (row+1)%3*wide+1, row%3*wide+1, front, limit[0], limit[1], n) {
+			first = min(first, z)
+			last = z+1
+		}
+	}
+	if first>=last { return false }
+	_touch(f, x0, first, x1, last)
+	return true
+}
+
+// Whether saved numbers can be ones of a field of this size.
+fn sound(f: Field) -> bool {
+	for i in 0..len(f.height) {
+		if f.height[i]<0||f.top[i]<f.height[i]||f.top[i]>268435456 { return false }
+	}
+	let s = f.state
+	return s[BUSY]>=0&&s[BUSY+1]>=0&&s[BUSY+2]<=f.nx&&s[BUSY+3]<=f.nz
+}
+
+fn checksum(f: Field) -> u64 {
+	var h: u64 = 1469598103934665603
+	for x in f.height { h = (h^u64(x))*1099511628211 }
+	for x in f.top { h = (h^u64(x))*1099511628211 }
+	return h^u64(f.state[PACKED])
+}
+
+fn made(nx, nz: int, cell: f32, m: Traits, depth: f64) -> Field {
+	let n = nx*nz
+	return Field { nx, nz, cell, m, height: array(n, fixed(depth)), top: array(n, fixed(depth)), tiles: array(tiles(nx)*tiles(nz), 1), state: [0, 0, 1, 0, 0, 0, 0] }
+}
+
+test "a load is carried and nothing is lost" {
+	for m in materials() {
+		let f = made(40, 40, 0.05, m.numbers, 1.0)
+		let before = sum(f.height)
+		let t = Tool { shape: 0, x: 1.0, z: 1.0, ax: 0.0, az: 1.0, width: 0.3, length: 0.3, radius: 0.0, load: 1800.0, lowest: 0.0 }
+		let track = press(f, t)
+		let deep = max(0.0, (20000.0-f64(m.numbers.soft))/f64(m.numbers.stiff))
+		assert abs(f64(track.sink)-deep)<0.002
+		for _ in 0..100 { step(f) }
+		assert sum(f.height)+f.state[PACKED]==before
+	}
+}

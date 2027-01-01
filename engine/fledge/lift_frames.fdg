@@ -1,0 +1,168 @@
+// What a server tells about the lifts of a building and who rides them, as the bytes of a packet; numbers with the lowest byte first.
+use encoding
+
+value struct LiftNow {
+	name: u32
+	phase: u8 // up to OFF
+	floor, wanted: u32
+	height: long // mm
+	elapsed: u32 // ms of the phase
+	revision: u64
+	riders: u32
+}
+
+value struct LiftRider { actor: u64, lift: u32 }
+
+value struct LiftFrame { scene, tick: u64, lifts, riders: int }
+
+const MAGIC: u64 = 0x5446494C
+const HEAD = 28
+const LIFT = 32
+const RIDER = 12
+const MOST_LIFTS = 32
+const MOST_RIDERS = 256
+const OFF = 4
+const DOORS = 650 // ms
+const CABIN = 8 // riders
+
+// What is wrong with a frame, or "".
+fn fault(scene: u64, lifts: [LiftNow], riders: [LiftRider]) -> str {
+	if scene==0 { return "Lift state has no scene identity" }
+	if len(lifts)>MOST_LIFTS||len(riders)>MOST_RIDERS { return "Lift replication entity budget exceeded" }
+	for i in 0..len(lifts) {
+		let a = lifts[i]
+		if a.phase>OFF||a.floor>=8||a.wanted>=8||a.elapsed>DOORS||a.riders>CABIN||a.revision==0||a.height<0||a.height>1000000 {
+			return "Invalid lift snapshot values"
+		}
+		for k in 0..i { if lifts[k].name==a.name { return "Duplicate lift feature index" } }
+	}
+	let inside = array(len(lifts), 0)
+	for i in 0..len(riders) {
+		let r = riders[i]
+		if (r.actor&0xffffffff)==0xffffffff { return "Invalid or duplicated passenger actor ID" }
+		for k in 0..i { if riders[k].actor==r.actor { return "Invalid or duplicated passenger actor ID" } }
+		var at = 0
+		while at<len(lifts)&&lifts[at].name!=r.lift { at++ }
+		if at==len(lifts) { return "Passenger references missing lift" }
+		inside[at] += 1
+		if inside[at]>CABIN { return "Lift passenger count exceeds limit" }
+	}
+	// A cabin also carries things that are no actors: only more actors than riders are wrong.
+	for i in 0..len(lifts) { if inside[i]>int(lifts[i].riders) { return "Passenger identities exceed lift occupancy" } }
+	return ""
+}
+
+fn _put(to: [u8], at, count: int, x: u64) -> int {
+	var rest = x
+	for i in at..at+count {
+		to[i] = int(rest&255)
+		rest >>= 8
+	}
+	return at+count
+}
+
+// The packet of a frame without a fault.
+fn packed(scene, tick: u64, lifts: [LiftNow], riders: [LiftRider]) -> [u8] {
+	let out: [u8] = array(HEAD+len(lifts)*LIFT+len(riders)*RIDER, 0)
+	var at = _put(out, 0, 4, MAGIC)
+	at = _put(out, at, 4, 1) // the version, and flags that are 0
+	at = _put(out, at, 8, scene)
+	at = _put(out, at, 8, tick)
+	at = _put(out, at, 2, u64(len(lifts)))
+	at = _put(out, at, 2, u64(len(riders)))
+	for a in lifts {
+		at = _put(out, at, 4, u64(a.name))
+		at = _put(out, at, 4, u64(a.phase)|u64(a.floor)<<8|u64(a.wanted)<<16|u64(a.riders)<<24)
+		at = _put(out, at, 8, u64(a.height))
+		at = _put(out, at, 4, u64(a.elapsed))
+		at = _put(out, at, 8, a.revision)
+		at += 4 // for later
+	}
+	for r in riders {
+		at = _put(out, at, 8, r.actor)
+		at = _put(out, at, 4, u64(r.lift))
+	}
+	return out
+}
+
+fn _get(from: [u8], at, count: int) -> u64 = encoding.get_le(from, at, count)
+
+fn head(from: [u8]) -> LiftFrame! {
+	if len(from)<HEAD||len(from)>HEAD+MOST_LIFTS*LIFT+MOST_RIDERS*RIDER { fail("Truncated or oversized lift state packet") }
+	if _get(from, 0, 4)!=MAGIC||_get(from, 4, 4)!=1 { fail("Unsupported lift protocol header") }
+	let lifts = int(_get(from, 24, 2))
+	let riders = int(_get(from, 26, 2))
+	if lifts>MOST_LIFTS||riders>MOST_RIDERS||len(from)!=HEAD+lifts*LIFT+riders*RIDER { fail("Lift state packet lengths exceed declared bounds") }
+	return LiftFrame { scene: _get(from, 8, 8), tick: _get(from, 16, 8), lifts, riders }
+}
+
+// The rest of a packet with a good head, into lists as long as it says.
+fn read(from: [u8], lifts: [LiftNow], riders: [LiftRider]) -> bool! {
+	var at = HEAD
+	for i in 0..len(lifts) {
+		lifts[i] = LiftNow {
+			name: long(_get(from, at, 4)), phase: from[at+4], floor: from[at+5], wanted: from[at+6], riders: from[at+7],
+			height: unchecked(long(_get(from, at+8, 8))), elapsed: long(_get(from, at+16, 4)), revision: _get(from, at+20, 8)
+		}
+		if _get(from, at+28, 4)!=0 { fail("Nonzero lift reserved flags") }
+		at += LIFT
+	}
+	for i in 0..len(riders) {
+		riders[i] = LiftRider { actor: _get(from, at, 8), lift: long(_get(from, at+8, 4)) }
+		at += RIDER
+	}
+	let wrong = fault(_get(from, 8, 8), lifts, riders)
+	if wrong!="" { fail(wrong) }
+	return true
+}
+
+// What a player asks of a lift: who, in what order, which lift and floor, and one of the four orders that there are.
+value struct LiftAsk { scene, actor, turn: u64, lift, floor: u32, what: u8 }
+
+const ASK: u64 = 0x444D434C
+const ASK_SIZE = 44
+
+fn good_ask(a: LiftAsk) -> bool = a.scene!=0&&a.actor!=0&&a.turn!=0&&a.what<4&&a.floor<8
+
+fn ask_packed(a: LiftAsk) -> [u8] {
+	let out: [u8] = array(ASK_SIZE, 0)
+	var at = _put(out, 0, 4, ASK)
+	at = _put(out, at, 4, 1)
+	at = _put(out, at, 8, a.scene)
+	at = _put(out, at, 8, a.actor)
+	at = _put(out, at, 8, a.turn)
+	at = _put(out, at, 4, u64(a.lift))
+	at = _put(out, at, 4, u64(a.floor))
+	_put(out, at, 4, u64(a.what))
+	return out
+}
+
+fn ask_read(from: [u8]) -> LiftAsk! {
+	if len(from)!=ASK_SIZE { fail("Building lift command packet has invalid length") }
+	if _get(from, 0, 4)!=ASK||_get(from, 4, 4)!=1 { fail("Unsupported building lift command header") }
+	if _get(from, 41, 3)!=0 { fail("Building lift command contains nonzero reserved bytes") }
+	let a = LiftAsk {
+		scene: _get(from, 8, 8), actor: _get(from, 16, 8), turn: _get(from, 24, 8), lift: long(_get(from, 32, 4)), floor: long(_get(from, 36, 4)), what: from[40]
+	}
+	if !good_ask(a) { fail("Building lift command has invalid fields") }
+	return a
+}
+
+test "a frame comes back from its bytes" {
+	let lifts = [LiftNow { name: 3, phase: 2, floor: 1, wanted: 4, height: 5200, elapsed: 120, revision: 9, riders: 2 }]
+	let riders = [LiftRider { actor: 4294967300, lift: 3 }]
+	assert fault(7, lifts, riders)==""
+	let bytes = packed(7, 11, lifts, riders)
+	assert len(bytes)==HEAD+LIFT+RIDER
+	if let h = head(bytes) {
+		assert h.scene==7&&h.tick==11&&h.lifts==1&&h.riders==1
+		let back = [lifts[0]]
+		back[0].name = 0
+		if let _ = read(bytes, back, [LiftRider { actor: 0, lift: 0 }]) { assert back[0].name==3&&back[0].height==5200&&back[0].wanted==4&&back[0].riders==2&&back[0].revision==9 } else { assert false }
+	} else {
+		assert false
+	}
+	bytes[59] = 1 // the last byte that is kept free
+	if let _ = read(bytes, lifts, riders) { assert false }
+	assert fault(7, lifts, [LiftRider { actor: 1, lift: 4 }])=="Passenger references missing lift"
+}

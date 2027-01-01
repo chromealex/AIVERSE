@@ -10,6 +10,9 @@
 #include <stdexcept>
 
 namespace nemi::terraweave::caverns {
+// The axes east, up and south of a chart at a place of a face, a direction from the middle of the planet; false if they do not stand upright on each
+// other (engine/fledge/cave_planet.fdg).
+bool cavePlanetAxes(int face,Vec3 place,Vec3& east,Vec3& up,Vec3& south);
 class CavePlanetFrame {
 public:
     static CavePlanetFrame make(std::shared_ptr<const game::Surface> surface,
@@ -32,20 +35,8 @@ public:
         out.anchor_=anchor;out.body_=body;out.surface_=std::move(surface);
         const auto local=out.surface_->facePoint(body,anchor.face,anchor.a,anchor.b,false);
         out.origin_=local;
-        out.up_=fxNormalize(local);
-        Vec3 east,south;
-        spatial::CubeSphere::faceTangents(anchor.face,out.up_,east,south);
-        // Face tangents on warped cube faces need not be orthogonal.
-        // Construct a right-handed basis with +Y radial outward.
-        out.east_=fxNormalize(east-out.up_*east.dot(out.up_));
-        out.south_=fxNormalize(fxCross(out.east_,out.up_));
-        out.east_=fxNormalize(fxCross(out.up_,out.south_));
-        const auto tolerance=Real::fromRatio(1,256);
-        const auto unit=Real::fromInt(1);
-        for(auto v:{out.east_,out.up_,out.south_})
-            if(fxAbs(v.lengthSq()-unit)>tolerance)throw std::invalid_argument("Caverns planet invalid chart basis");
-        if(fxAbs(out.east_.dot(out.up_))>tolerance||fxAbs(out.east_.dot(out.south_))>tolerance||
-           fxAbs(out.up_.dot(out.south_))>tolerance)throw std::invalid_argument("Caverns planet nonorthogonal chart");
+        if(!cavePlanetAxes(anchor.face,local,out.east_,out.up_,out.south_))
+            throw std::invalid_argument("Caverns planet invalid chart basis");
         return out;
     }
     const CavePlanetAnchor& anchor()const noexcept{return anchor_;}

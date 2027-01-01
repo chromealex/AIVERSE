@@ -1,0 +1,638 @@
+// Plugins of Studio: what the packages in the plugin folder say about themselves, which of them may run and in what order, and their
+// windows. plugin_files.fdg reads the folder and checks the bytes of files; the host, apps/editor/core/StudioPlugin.cpp, loads native code. Each function
+// gets what it needs as one object:
+//   found    folders with the name of a plugin: {"id", "link": is it a link, "plugin", "panel"}, the last two are the text of plugin.json
+//            and panel.json, {"error"} for one that cannot be read, nothing without the file
+//   state    the text of state.json, or null
+//   target   the system and processor, "linux-x86_64"
+//   safe     no plugin runs in this session
+//   api      [major, minor, text] of the interface of the engine
+use game_data as data
+use names
+use ops
+
+const _ABI = "aiverse-studio-plugin-1"
+// Two layouts from before that one: the first has a window of its own, the second adds to windows of Studio.
+const _ABI_WINDOW = "aiverse-studio-1"
+const _ABI_MEDICAL = "aiverse-medical-1"
+const DISABLED = "Disabled in Plugin Manager."
+
+fn _put_text(to: data.Node, key, value: str) { data.put(to, key, data.text_of(value)) }
+
+fn _flag(at: data.Node, key: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _rows(at: data.Node, key: str) -> [data.Node] {
+	let x = data.member(at, key)
+	return x.kind==data.LIST ? x.items : []
+}
+
+fn _text(at: data.Node, key: str) -> str = data.text_in(at, key, "")
+
+fn _is(kind: int, name: str) -> bool = names.is_name(kind, data.bytes_of(name))
+
+fn _title(id: str) -> str = names.said(id, names.title_of)
+
+// The first with this id, or null.
+fn with_id(list: [data.Node], id: str) -> data.Node {
+	for x in list { if _text(x, "id")==id { return x } }
+	return data.nothing()
+}
+
+// ---- what is on the disk
+
+fn _doc(file: data.Node) -> data.Node! {
+	if file.kind!=data.TEXT { fail(data.text_in(file, "error", "Missing package file")) }
+	return data.parse(file.text)?
+}
+
+struct _Disk {
+	found: [data.Node]
+	disabled: {str: bool}
+	state: data.Node
+	target: str
+	safe: bool
+	major, minor: long
+	api: str
+}
+
+fn _disk(a: data.Node) -> _Disk {
+	let text = data.member(a, "state")
+	var state = data.nothing()
+	if text.kind==data.TEXT { if let doc = data.parse(text.text) { state = doc } } // without a state all that is installed is enabled
+	let disabled: {str: bool} = {}
+	for x in _rows(state, "disabled") { if x.kind==data.TEXT&&_is(names.PLUGIN, x.text) { disabled[x.text] = true } }
+	let api = _rows(a, "api")
+	return _Disk {
+		found: _rows(a, "found"),
+		disabled: disabled,
+		state: state,
+		target: _text(a, "target"),
+		safe: _flag(a, "safe"),
+		major: len(api)>2 ? long(api[0].text) : 0,
+		minor: len(api)>2 ? long(api[1].text) : 0,
+		api: len(api)>2 ? api[2].text : "",
+	}
+}
+
+// ---- what a manifest asks for
+
+fn _part(s: str) -> long {
+	if len(s)<1||len(s)>9||len(s)>1&&s[0]=='0' { return -1 }
+	for c in s { if c<'0'||c>'9' { return -1 } }
+	return long(s)
+}
+
+// This is the interface of the host, not the version of the package or of what it needs.
+fn _check_api(d: _Disk, info: data.Node) -> ! {
+	if !data.has_name(info, "minApiVersion") { return } // the contract from before
+	let text = _text(info, "minApiVersion")
+	let dot = find(text, ".")
+	let major = dot<0 ? -1 : _part(text[..dot])
+	let minor = dot<0 ? -1 : _part(text[dot+1..])
+	if major<0||minor<0 { fail("Invalid minApiVersion: expected major.minor") }
+	if major!=d.major||minor>d.minor { fail("Requires Studio API "+text+" (same major). Host API: "+d.api) }
+}
+
+struct _Need { id, range: str }
+
+// {"id": "range"}, [{"id": ..., "version": "range"}], from before [{"id": ..., "baseline": "1.5.3"}] or ["id"].
+fn _needs(info: data.Node) -> [_Need]! {
+	let out: [_Need] = []
+	let raw = data.member(info, "requires")
+	if raw.kind==data.OBJECT {
+		for name in raw.names { push(out, _Need { id: name, range: _text(raw, name) }) }
+	} else if raw.kind==data.LIST {
+		for x in raw.items {
+			if x.kind==data.TEXT { push(out, _Need { id: x.text, range: "" }) }
+			if x.kind==data.OBJECT { push(out, _Need { id: _text(x, "id"), range: data.text_in(x, "version", _text(x, "baseline")) }) }
+		}
+	}
+	for x in out { if !_is(names.PLUGIN, x.id) { fail("Invalid plugin requirement") } }
+	return out
+}
+
+fn _native_file(d: _Disk, info: data.Node) -> str = _text(data.member(data.member(info, "entry"), "native"), d.target)
+
+fn _hash(info: data.Node, file: str) -> str = _text(data.member(info, "files"), file)
+
+fn _begins(id: str) -> str = replace(id, "-", "_")+"_"
+
+// Operations that a plugin answers in JavaScript: {name, description, schema}, with names that begin with the one of the plugin.
+fn _operations(id: str, info: data.Node) -> data.Node! {
+	let out = data.new_list()
+	let list = data.member(data.member(info, "contributes"), "ops")
+	if list.kind==data.NOTHING { return out }
+	if list.kind!=data.LIST||len(list.items)>32 { fail("Invalid plugin operations") }
+	let taken: {str: bool} = {}
+	for op in list.items {
+		let name = _text(op, "name")
+		let about = data.member(op, "description")
+		let schema = data.member(op, "schema")
+		let named = op.kind==data.OBJECT&&_is(names.OPERATION, name)&&starts_with(name, _begins(id))&&!has(taken, name)
+		if !named||about.kind!=data.TEXT||len(about.text)>1024||schema.kind!=data.NOTHING&&schema.kind!=data.OBJECT {
+			fail("Invalid plugin operation: "+name)
+		}
+		taken[name] = true
+		let one = data.new_object()
+		_put_text(one, "name", name)
+		data.put(one, "description", about)
+		let any = data.new_object()
+		_put_text(any, "type", "object")
+		data.put(one, "schema", schema.kind==data.OBJECT ? schema : any)
+		push(out.items, one)
+	}
+	return out
+}
+
+// What the user accepted at the installation, as far as the package still asks for it.
+fn _permissions(d: _Disk, id: str, info: data.Node) -> data.Node {
+	let asked: {str: bool} = {}
+	for x in _rows(info, "permissions") { if x.kind==data.TEXT { asked[x.text] = true } }
+	let out = data.new_list()
+	for x in _rows(data.member(d.state, "permissions"), id) { if x.kind==data.TEXT&&has(asked, x.text) { push(out.items, x) } }
+	return out
+}
+
+fn _version_of(at: data.Node) -> str! {
+	for key in ["plugin", "panel"] { if data.has_name(at, key) { return _text(_doc(data.member(at, key))?, "version") } }
+	return ""
+}
+
+fn _title_of(at: data.Node) -> str {
+	for key in ["plugin", "panel"] {
+		if !data.has_name(at, key) { continue }
+		if let doc = _doc(data.member(at, key)) { if _text(doc, "title")!="" { return _text(doc, "title") } } else { break }
+	}
+	return _title(_text(at, "id"))
+}
+
+// Why a plugin with these requirements cannot run, or "".
+fn _lacks(d: _Disk, needs: [_Need]) -> str! {
+	for x in needs {
+		let at = with_id(d.found, x.id)
+		if at.kind!=data.OBJECT { return "Install "+x.id+" first." }
+		if has(d.disabled, x.id) { return "Enable "+x.id+" first." }
+		if data.has_name(at, "plugin") { _check_api(d, _doc(data.member(at, "plugin"))?)? }
+		if x.range!="" {
+			let have = _version_of(at)?
+			if !names.version_fits(have, x.range)? { return "Needs "+_title_of(at)+" "+x.range+"; installed "+have+"." }
+		}
+	}
+	return ""
+}
+
+// ---- plugins with a page: their module runs in the page of Studio, trusted, or in a frame by itself, sandboxed
+
+fn _is_page_plugin(id: str, info: data.Node) -> bool {
+	let trust = _text(info, "trust")
+	return _text(info, "abi")==_ABI&&_text(info, "id")==id&&(trust=="trusted"||trust=="sandboxed")&&_text(data.member(info, "entry"), "ui")!=""
+}
+
+// Fills in the manifest, and gives why the plugin cannot run. Not for a disabled one: that is not in the list, "hidden".
+fn _describe(d: _Disk, out: data.Node, id: str, info: data.Node) -> str! {
+	_put_text(out, "version", _text(info, "version"))
+	names.version_fits(_text(info, "version"), "")? // refuses what is no version
+	if _text(info, "title")!="" { _put_text(out, "title", _text(info, "title")) }
+	let native = _native_file(d, info)!=""
+	data.put(out, "native", ops.truth(native))
+	let trusted = _text(info, "trust")=="trusted"
+	if !trusted { data.put(out, "permissions", _permissions(d, id, info)) }
+	if has(d.disabled, id) {
+		data.put(out, "hidden", ops.truth(true))
+		return ""
+	}
+	var reason = native&&!trusted ? "A native module needs trust: trusted" : ""
+	if d.safe { reason = "Safe mode: plugins are off for this session." }
+	if reason=="" {
+		_check_api(d, info)?
+		data.put(out, "ops", _operations(id, info)?)
+	}
+	let needs = _needs(info)?
+	return reason!="" ? reason : _lacks(d, needs)?
+}
+
+// For each plugin with a page {id, version, title, reason, trust, native, permissions, ops, windows, files: [[name, hash, most bytes]],
+// revision, minApiVersion}; the reason is "" when it may run. The host checks the files, and native code. With "only" there is just the
+// plugin with that id, and with "operation" just those that may have it.
+fn pages(a: data.Node) -> data.Node! {
+	let d = _disk(a)
+	let only = _text(a, "only")
+	let operation = _text(a, "operation")
+	let out = data.new_list()
+	for at in d.found {
+		if _flag(at, "link")||!data.has_name(at, "plugin") { continue }
+		let id = _text(at, "id")
+		if only!=""&&id!=only||operation!=""&&!starts_with(operation, _begins(id)) { continue }
+		let one = data.new_object()
+		_put_text(one, "id", id)
+		_put_text(one, "version", "")
+		_put_text(one, "title", _title(id))
+		_put_text(one, "revision", "::")
+		for key in ["reason", "trust"] { _put_text(one, key, "") }
+		data.put(one, "native", ops.truth(false))
+		for key in ["permissions", "ops", "windows", "files"] { data.put(one, key, data.new_list()) }
+		if let info = _doc(data.member(at, "plugin")) {
+			if !_is_page_plugin(id, info) { continue }
+			_put_text(one, "trust", _text(info, "trust"))
+			let entry = data.member(info, "entry")
+			let ui = _text(entry, "ui")
+			let style = _text(entry, "style")
+			let files = data.new_list()
+			push(files.items, ops.words([ui, _hash(info, ui), "4194304"]))
+			if style!="" { push(files.items, ops.words([style, _hash(info, style), "1048576"])) }
+			data.put(one, "files", files)
+			// A reload of a plugin in work may change its contract without another script or version.
+			_put_text(one, "revision", _hash(info, ui)+":"+_hash(info, style)+":"+_text(info, "minApiVersion"))
+			if data.has_name(info, "minApiVersion") { _put_text(one, "minApiVersion", _text(info, "minApiVersion")) }
+			data.put(one, "windows", _named_windows(data.member(info, "contributes")))
+			if let reason = _describe(d, one, id, info) { _put_text(one, "reason", reason) } else e { _put_text(one, "reason", e) }
+		} else e {
+			_put_text(one, "reason", e)
+		}
+		if !data.has_name(one, "hidden") { push(out.items, one) }
+	}
+	return out
+}
+
+fn _named_windows(at: data.Node) -> data.Node {
+	let out = data.new_list()
+	for x in _rows(at, "windows") { if _is(names.WINDOW, _text(x, "id")) { push(out.items, x) } }
+	return out
+}
+
+// What the page of Studio gets: the list above, with what the page said about each.
+fn runtime(a: data.Node) -> data.Node! {
+	let list = data.new_list()
+	let said = data.member(a, "page")
+	for u in _rows(a, "pages") {
+		let one = data.new_object()
+		for key in ["id", "version", "revision"] { data.put(one, key, data.member(u, key)) }
+		_put_text(one, "engineApiVersion", _text(a, "engine"))
+		if data.has_name(u, "minApiVersion") { data.put(one, "minApiVersion", data.member(u, "minApiVersion")) }
+		data.put(one, "title", data.member(u, "title"))
+		data.put(one, "ready", ops.truth(_text(u, "reason")==""))
+		for key in ["reason", "native", "trust", "permissions"] { data.put(one, key, data.member(u, key)) }
+		data.put(one, "ops", ops.words(map(_rows(u, "ops"), x => _text(x, "name"))))
+		// "ready": the package can load. "page": what its activate(studio) did.
+		let state = data.member(said, _text(u, "id"))
+		if state.kind==data.OBJECT&&_text(state, "version")==_text(u, "version") { data.put(one, "page", data.without(state, "version")) }
+		push(list.items, one)
+	}
+	let out = data.new_object()
+	data.put(out, "safeMode", ops.truth(_flag(a, "safe")))
+	data.put(out, "plugins", list)
+	return out
+}
+
+fn _cut(s: str, most: int) -> str {
+	if len(s)<=most { return s }
+	var end = most
+	while end>0&&s[end]>=128&&s[end]<192 { end-- } // not in the middle of a letter
+	return s[..end]
+}
+
+// {id: {version, state, error}} of what the page said.
+fn _page_states(a: data.Node) -> data.Node! {
+	let out = data.new_object()
+	for x in _rows(a, "plugins") {
+		let id = _text(x, "id")
+		let state = _text(x, "state")
+		if !_is(names.PLUGIN, id)||state!="running"&&state!="failed"&&state!="skipped"&&state!="off" { continue }
+		let one = data.new_object()
+		_put_text(one, "version", _cut(_text(x, "version"), 64))
+		_put_text(one, "state", state)
+		_put_text(one, "error", _cut(_text(x, "error"), 1024))
+		data.put(out, id, one)
+		if len(out.names)>=256 { break }
+	}
+	return out
+}
+
+// ---- native packages: they load once, at the start
+
+// For each package {id, abi, version, title, reason}, and for one that may load "needs" and "plan": what `_plan` says, or {"error"}.
+fn packages(a: data.Node) -> data.Node! {
+	let d = _disk(a)
+	let out = data.new_list()
+	for at in d.found {
+		if _flag(at, "link")||!data.has_name(at, "plugin") { continue }
+		let id = _text(at, "id")
+		let one = data.new_object()
+		_put_text(one, "id", id)
+		for key in ["abi", "version"] { _put_text(one, key, "") }
+		_put_text(one, "title", _title(id))
+		_put_text(one, "reason", "")
+		if let _ = _package(d, one, _doc(data.member(at, "plugin"))) { } else e { _put_text(one, "reason", e) }
+		push(out.items, one)
+	}
+	return out
+}
+
+fn _package(d: _Disk, out: data.Node, read: data.Node!) -> bool! {
+	let info = read?
+	let id = _text(out, "id")
+	let abi = _text(info, "abi")
+	for key in ["abi", "version"] { _put_text(out, key, _text(info, key)) }
+	if _text(info, "title")!="" { _put_text(out, "title", _text(info, "title")) }
+	names.version_fits(_text(info, "version"), "")?
+	_check_api(d, info)?
+	if _text(info, "id")!=id||abi!=_ABI&&abi!=_ABI_WINDOW&&abi!=_ABI_MEDICAL { fail("Incompatible package") }
+	if has(d.disabled, id) { fail(DISABLED) }
+	if d.safe { fail("Safe mode: plugins are off for this session.") }
+	if let needs = _needs(info) {
+		let list = data.new_list()
+		for x in needs { push(list.items, ops.words([x.id, x.range])) }
+		data.put(out, "needs", list)
+	} else e {
+		data.put(out, "needs", _error(e))
+	}
+	data.put(out, "plan", _error(""))
+	if let plan = _plan(d, info, _text(out, "title")) { data.put(out, "plan", plan) } else e { data.put(out, "plan", _error(e)) }
+	return true
+}
+
+fn _error(text: str) -> data.Node {
+	let out = data.new_object()
+	_put_text(out, "error", text)
+	return out
+}
+
+// What the host has to load: "ui", "style" and "module" as [name, hash], a name may be "", the "symbol" of the module, and whether the
+// operations need the open project, the "windows", and the windows of Studio that it "extends".
+fn _plan(d: _Disk, info: data.Node, title: str) -> data.Node! {
+	let abi = _text(info, "abi")
+	let out = data.new_object()
+	var module = abi==_ABI_MEDICAL ? "medical.module" : "plugin.module"
+	var symbol = abi==_ABI_MEDICAL ? "aiverseMedicalV1" : "aiverseStudioV1"
+	var ui = "panel.js"
+	var style = "panel.css"
+	var windows = data.new_list()
+	if abi==_ABI {
+		let entry = data.member(info, "entry")
+		let native = data.member(entry, "native")
+		ui = _text(entry, "ui")
+		style = _text(entry, "style")
+		module = _native_file(d, info)
+		symbol = "aiverseStudioPluginV1"
+		if native.kind==data.OBJECT&&len(native.items)>0&&module=="" { fail("No native module for "+d.target) }
+		if module!=""&&_text(info, "trust")!="trusted" { fail("A native module needs trust: trusted") }
+		windows.items = _rows(data.member(info, "contributes"), "windows")
+	} else if abi==_ABI_WINDOW {
+		push(windows.items, _main_window(title))
+	}
+	data.put(out, "ui", ops.words([ui, _hash(info, ui)]))
+	data.put(out, "style", ops.words([style, _hash(info, style)]))
+	data.put(out, "module", ops.words([module, _hash(info, module)]))
+	_put_text(out, "symbol", symbol)
+	data.put(out, "projectScoped", ops.truth(abi!=_ABI_MEDICAL))
+	data.put(out, "windows", windows)
+	data.put(out, "extends", ops.words(abi==_ABI_MEDICAL ? ["modeling", "simulation_profiler"] : []))
+	return out
+}
+
+fn _main_window(title: str) -> data.Node {
+	let out = data.new_object()
+	_put_text(out, "id", "main")
+	_put_text(out, "title", title)
+	return out
+}
+
+// Which of the "pending" packages is next, looked for from the place "from" on and around: {"at", "reason"}, the reason is why it cannot
+// load. A package waits for all that it needs. "at" is -1 when each of them waits for another one.
+fn _next(a: data.Node) -> data.Node! {
+	let pending = _rows(a, "pending")
+	let ready = _rows(a, "ready")
+	let from = int(data.member(a, "from").text)
+	let out = data.new_object()
+	for i in 0..len(pending) {
+		let at = (from+i)%len(pending)
+		let why = _waits(pending[at], pending, ready)
+		if why=="wait" { continue }
+		data.put(out, "at", data.number_of(at))
+		_put_text(out, "reason", why)
+		return out
+	}
+	data.put(out, "at", data.number_of(-1))
+	return out
+}
+
+// "" when it can load, "wait", or why it never can.
+fn _waits(x: data.Node, pending, ready: [data.Node]) -> str {
+	if _text(x, "reason")!="" { return _text(x, "reason") }
+	let needs = data.member(x, "needs")
+	if needs.kind==data.OBJECT { return _text(needs, "error") }
+	for need in needs.items {
+		let id = need.items[0].text
+		let range = need.items[1].text
+		let have = with_id(ready, id)
+		if have.kind!=data.OBJECT { return with_id(pending, id).kind==data.OBJECT ? "wait" : "Install "+id+" first." }
+		let title = _text(have, "title")
+		if !_flag(have, "loaded") { return "Enable or repair "+title+" first." }
+		if range=="" { continue }
+		if let fits = names.version_fits(_text(have, "version"), range) {
+			if !fits { return "Needs "+title+" "+range+"; installed "+_text(have, "version")+"." }
+		} else e {
+			return e
+		}
+	}
+	return _text(data.member(x, "plan"), "error")
+}
+
+// Refuses names that a module may not give its operations.
+fn _module_operations(a: data.Node) -> data.Node! {
+	let taken: {str: bool} = {}
+	for op in _rows(a, "operations") {
+		let name = _text(op, "name")
+		let strange = _text(a, "abi")==_ABI&&!starts_with(name, _begins(_text(a, "id")))
+		if strange||!_is(names.OPERATION, name)||data.member(op, "schema").kind!=data.OBJECT||has(taken, name) { fail("Invalid operation: "+name) }
+		taken[name] = true
+	}
+	return data.nothing()
+}
+
+// ---- windows
+
+// The windows of a package that is only a page. Without "windows" it has one, panel.html.
+fn _panel_windows(info: data.Node) -> [data.Node] {
+	if !data.has_name(info, "windows") {
+		let one = _main_window(_text(info, "title"))
+		_put_text(one, "file", "panel.html")
+		_put_text(one, "sha256", _text(info, "sha256"))
+		if data.has_name(info, "titles") { data.put(one, "titles", data.member(info, "titles")) }
+		return [one]
+	}
+	return filter(_rows(info, "windows"), x => _is(names.WINDOW, _text(x, "id"))&&_is(names.PAGE, _text(x, "file"))&&len(_text(x, "sha256"))==64)
+}
+
+fn _panel(at: data.Node) -> data.Node! {
+	let info = _doc(data.member(at, "panel"))?
+	if _text(info, "id")!=_text(at, "id")||_text(info, "abi")!="aiverse-panel-1" { fail("Incompatible panel package") }
+	return info
+}
+
+// {"file", "sha256", "version"} of the "window" of the package "at".
+fn window(a: data.Node) -> data.Node! {
+	let info = _panel(data.member(a, "at"))?
+	for x in _panel_windows(info) {
+		if _text(x, "id")!=_text(a, "window") { continue }
+		let out = data.new_object()
+		for key in ["file", "sha256"] { _put_text(out, key, _text(x, key)) }
+		_put_text(out, "version", _text(info, "version"))
+		return out
+	}
+	fail("Unknown plugin window")
+}
+
+struct _Windows { list: data.Node, id, kind, reason: str }
+
+fn _add_windows(to: _Windows, windows: [data.Node]) {
+	for w in windows {
+		if !_is(names.WINDOW, _text(w, "id")) { continue }
+		let one = data.new_object()
+		_put_text(one, "panel", "plugin:"+to.id+"/"+_text(w, "id"))
+		_put_text(one, "plugin", to.id)
+		_put_text(one, "window", _text(w, "id"))
+		_put_text(one, "title", _text(w, "title")=="" ? to.id : _text(w, "title"))
+		let titles = data.member(w, "titles")
+		if titles.kind==data.OBJECT { data.put(one, "titles", titles) }
+		_put_text(one, "kind", to.kind)
+		data.put(one, "ready", ops.truth(to.reason==""))
+		_put_text(one, "reason", to.reason)
+		push(to.list.items, one)
+	}
+}
+
+// {"windows", "skipped": what is wrong with packages}. "pages" is the list for the page, "packages" what became of the native ones:
+// {id, loaded, reason, windows}.
+fn all_windows(a: data.Node) -> data.Node! {
+	let d = _disk(a)
+	let list = data.new_list()
+	let skipped = data.new_list()
+	for at in d.found {
+		let id = _text(at, "id")
+		if _flag(at, "link")||has(d.disabled, id) { continue } // a disabled plugin has no windows
+		if let _ = _windows_of(a, at, _Windows { list: list, id: id, kind: "", reason: "" }) { } else e { push(skipped.items, data.text_of(e)) }
+	}
+	let out = data.new_object()
+	data.put(out, "windows", list)
+	data.put(out, "skipped", skipped)
+	return out
+}
+
+fn _windows_of(a, at: data.Node, to: _Windows) -> bool! {
+	if data.has_name(at, "panel") {
+		to.kind = "html"
+		_add_windows(to, _panel_windows(_panel(at)?))
+		return true
+	}
+	let page = with_id(_rows(a, "pages"), to.id)
+	if page.kind==data.OBJECT { // the page draws these; no restart for them unless native code changed
+		to.kind = "plugin"
+		to.reason = _text(page, "reason")
+		_add_windows(to, _rows(page, "windows"))
+		return true
+	}
+	if !data.has_name(at, "plugin") { return true }
+	to.kind = "extension"
+	let native = with_id(_rows(a, "packages"), to.id)
+	if _flag(native, "loaded") {
+		_add_windows(to, _rows(native, "windows"))
+		return true
+	}
+	let info = _doc(data.member(at, "plugin"))?
+	let fresh = native.kind!=data.OBJECT||_text(native, "reason")==DISABLED
+	to.reason = fresh ? "Restart Studio to load this plugin." : _text(native, "reason")+" Then restart Studio."
+	if _text(info, "abi")==_ABI { _add_windows(to, _rows(data.member(info, "contributes"), "windows")) }
+	if _text(info, "abi")==_ABI_WINDOW { _add_windows(to, [_main_window(data.text_in(info, "title", _title(to.id)))]) }
+	return true
+}
+
+// ---- the manager
+
+let _FOR_ALL = ["status", "refresh", "devmode_on", "devmode_off"]
+let _FOR_ONE = ["install", "update", "remove", "enable", "disable", "reload_local"]
+
+// The arguments of the manager. "install_local" gets the folder of a plugin in place of an id; "absolute" says whether it is a full path.
+fn _arguments(a: data.Node) -> data.Node! {
+	let action = _text(a, "action")
+	let id = _text(a, "id")
+	if len(filter(_FOR_ALL, x => x==action))>0 { return ops.words([action]) }
+	if action=="install_local" {
+		if id==""||len(id)>4096||contains(id, "\r")||contains(id, "\n")||!_flag(a, "absolute") { fail("Choose the plugin folder by its full path") }
+	} else {
+		if len(filter(_FOR_ONE, x => x==action))==0 { fail("Unknown plugin action") }
+		if !_is(names.PLUGIN, id) { fail("Invalid plugin id") }
+	}
+	return ops.words([action, id])
+}
+
+fn _whole(at: data.Node, key: str) -> data.Node {
+	let x = data.member(at, key)
+	return x.kind==data.NUMBER&&!starts_with(x.text, "-") ? x : data.number_of(0)
+}
+
+// How far the download is, from the "text" of the file that the manager writes; null when there is none or an old one.
+fn progress(a: data.Node) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "active", ops.truth(false))
+	let text = data.member(a, "text")
+	if text.kind!=data.TEXT { return out }
+	if let state = data.parse(text.text) { // it may be half written
+		if !_is(names.PLUGIN, _text(state, "id")) { return out }
+		data.put(out, "active", ops.truth(true))
+		_put_text(out, "id", _text(state, "id"))
+		let phase = _text(state, "phase")
+		_put_text(out, "phase", phase=="install"||phase=="connect" ? phase : "download")
+		for key in ["received", "total"] { data.put(out, key, _whole(state, key)) }
+	}
+	return out
+}
+
+// The answer of the manager with what runs now: native packages stay until a restart, pages change at once.
+fn status(a: data.Node) -> data.Node! {
+	let d = _disk(a)
+	let result = data.member(a, "result")
+	let list = data.new_list()
+	for x in _rows(result, "plugins") {
+		let id = _text(x, "id")
+		let kind = _text(x, "kind")
+		let enabled = _flag(x, "enabled")
+		let wanted = enabled ? _text(x, "installed") : ""
+		let known = with_id(_rows(a, "packages"), id)
+		let running = _flag(known, "loaded")
+		let hot = kind=="panel"||kind=="plugin"&&!_has_native(d, with_id(d.found, id))
+		let active = hot ? wanted : running ? _text(known, "version") : ""
+		_put_text(x, "active", active)
+		data.put(x, "restart", ops.truth(kind!="panel"&&kind!=""&&active!=wanted))
+		if running&&len(_rows(known, "extends"))>0 { data.put(x, "extends", data.member(known, "extends")) }
+		if enabled&&!running&&known.kind==data.OBJECT&&_text(known, "reason")!=DISABLED { data.put(x, "loadError", data.member(known, "reason")) }
+		push(list.items, x)
+	}
+	let out = result.kind==data.OBJECT ? result : data.new_object()
+	data.put(out, "plugins", list)
+	data.put(out, "windows", data.member(a, "windows"))
+	return out
+}
+
+fn _has_native(d: _Disk, at: data.Node) -> bool {
+	if let info = _doc(data.member(at, "plugin")) { return _text(info, "abi")==_ABI&&_native_file(d, info)!="" }
+	return false
+}
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		_part_of("pages", pages),
+		_part_of("page_states", _page_states),
+		_part_of("next", _next),
+		_part_of("module_operations", _module_operations),
+		_part_of("arguments", _arguments),
+	]
+}

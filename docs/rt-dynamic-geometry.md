@@ -10,7 +10,7 @@ scene is off.
 
 Any `drawModel` primitive that the raster deforms in the vertex shader is traced through a **pose buffer**:
 
-| Raster path (ModelShaders.h) | RT pose job (`RtDeform`) |
+| Raster path (model_draw.fdg) | RT pose job (`RtDeform`) |
 |---|---|
 | `SKINNED`: joint palette from `ModelDraw::nodeWorld` | `kRtDeformSkin`: the same `paletteMatrices` rows |
 | `BAKED`: `Model::baked.tex` rows A/B + mix from `ModelDraw::baked` | `kRtDeformBaked`: the same rows, palette slot -> joint |

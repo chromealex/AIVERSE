@@ -1,0 +1,485 @@
+// Augmented reality of Android through the C library of ARCore (libarcore_sdk_c.so, which the app of a game with AR brings): a session that the host
+// asks for its newest frame, planes, anchors, light, the camera's picture and its depth. The host keeps the addresses that ARCore gave.
+// GPU-TWIN: exempt - calls of the operating system.
+use activity
+use jni
+use native
+
+// The functions, found once: places in the host's list
+const AVAILABLE = 0
+const CREATE = 1
+const NEW_CONFIG = 2
+const SET_PLANES = 3
+const SET_LIGHT = 4
+const SET_FOCUS = 5
+const HAS_DEPTH = 6
+const SET_DEPTH = 7
+const CONFIGURE = 8
+const END_CONFIG = 9
+const SET_TEXTURE = 10
+const SET_DISPLAY = 11
+const RESUME = 12
+const NEW_FRAME = 13
+const NEW_POSE = 14
+const NEW_LIGHT = 15
+const NEW_LIST = 16
+const RELEASE = 17
+const DETACH = 18
+const END_ANCHOR = 19
+const END_LIST = 20
+const END_LIGHT = 21
+const END_POSE = 22
+const END_FRAME = 23
+const PAUSE = 24
+const END = 25
+const UPDATE = 26
+const TIME = 27
+const CAMERA = 28
+const CAMERA_STATE = 29
+const CAMERA_POSE = 30
+const LENS = 31
+const END_CAMERA = 32
+const ANCHOR_STATE = 33
+const ANCHOR_POSE = 34
+const LIGHT = 35
+const LIGHT_STATE = 36
+const BRIGHTNESS = 37
+const COLORS = 38
+const ANCHOR_ON = 39
+const ANCHOR = 40
+const PICTURE = 41
+const FORMAT = 42
+const PLANES = 43
+const WIDTH = 44
+const HEIGHT = 45
+const BYTES = 46
+const LINE = 47
+const STEP = 48
+const END_PICTURE = 49
+const PLACE_IN = 50
+const DEPTH = 51
+const POSE = 52
+const ALL = 53
+const SIZE = 54
+const ITEM = 55
+const STATE = 56
+const KIND = 57
+const CENTER = 58
+const EXTENT_X = 59
+const EXTENT_Z = 60
+const OUTLINE_SIZE = 61
+const OUTLINE = 62
+const PART_OF = 63
+
+// What the host keeps: the functions, then
+const SESSION = 64
+const FRAME = 65
+const PLACE = 66 // an ArPose to write in
+const GLOW = 67 // an ArLightEstimate
+const LIST = 68
+const TEXTURE = 69 // that ARCore writes the camera's picture into
+const STAMP = 70 // nanoseconds of the last frame, -1 for none
+const NEXT_PLANE = 71 // number that the next plane gets
+const KNOWN = 72 // how many planes the host's list has: address and number of each
+const TURN = 73 // of the display, with its size
+const DISPLAY_WIDTH = 74
+const DISPLAY_HEIGHT = 75
+
+const PLANE = 0x41520101 // AR_TRACKABLE_PLANE
+const STOPPED = 2 // AR_TRACKING_STATE
+const YUV = 0x23
+const DEPTH_16 = 0x30
+const IN_TEXTURE = 1 // AR_COORDINATES_2D
+const IN_PICTURE = 3
+const IN_VIEW = 8
+const MOST_NUMBERS = 128 // of an outline
+const INSTALLED = 203 // AR_AVAILABILITY_SUPPORTED
+
+const EXTERNAL = 0x8d65 // GL_TEXTURE_EXTERNAL_OES
+
+// The numbers that the host lends
+const LENS_AT = 7 // behind a pose of 7: 16 of the camera
+const EXTENT_AT = 7 // behind the pose of a plane
+const OUTLINE_AT = 9
+
+extern fn _with_floats(f, a, b: long, x, y: f32, c: long) = "nemi_system_call_floats"
+extern fn _ask_all(rows: [long], n: int, item: long) = "nemi_system_call_all"
+
+// Their names in that order
+fn _names() -> [str] {
+	return ["ArCoreApk_checkAvailability", "ArSession_create", "ArConfig_create", "ArConfig_setPlaneFindingMode", "ArConfig_setLightEstimationMode",
+		"ArConfig_setFocusMode", "ArSession_isDepthModeSupported", "ArConfig_setDepthMode", "ArSession_configure", "ArConfig_destroy",
+		"ArSession_setCameraTextureName", "ArSession_setDisplayGeometry", "ArSession_resume", "ArFrame_create", "ArPose_create", "ArLightEstimate_create",
+		"ArTrackableList_create", "ArTrackable_release", "ArAnchor_detach", "ArAnchor_release", "ArTrackableList_destroy", "ArLightEstimate_destroy",
+		"ArPose_destroy", "ArFrame_destroy", "ArSession_pause", "ArSession_destroy", "ArSession_update", "ArFrame_getTimestamp", "ArFrame_acquireCamera",
+		"ArCamera_getTrackingState", "ArCamera_getDisplayOrientedPose", "ArCamera_getProjectionMatrix", "ArCamera_release", "ArAnchor_getTrackingState",
+		"ArAnchor_getPose", "ArFrame_getLightEstimate", "ArLightEstimate_getState", "ArLightEstimate_getPixelIntensity", "ArLightEstimate_getColorCorrection",
+		"ArTrackable_acquireNewAnchor", "ArSession_acquireNewAnchor", "ArFrame_acquireCameraImage", "ArImage_getFormat", "ArImage_getNumberOfPlanes",
+		"ArImage_getWidth", "ArImage_getHeight", "ArImage_getPlaneData", "ArImage_getPlaneRowStride", "ArImage_getPlanePixelStride", "ArImage_release",
+		"ArFrame_transformCoordinates2d", "ArFrame_acquireDepthImage16Bits", "ArPose_getPoseRaw", "ArSession_getAllTrackables", "ArTrackableList_getSize",
+		"ArTrackableList_acquireItem", "ArTrackable_getTrackingState", "ArPlane_getType", "ArPlane_getCenterPose", "ArPlane_getExtentX", "ArPlane_getExtentZ",
+		"ArPlane_getPolygonSize", "ArPlane_getPolygon", "ArPlane_acquireSubsumedBy"]
+}
+
+fn _ar(row: [long], f: int, a, b, c, d: long) -> long { return native.call(row[f], a, b, c, d, 0) }
+
+fn _good(answer: long) -> bool { return native.small(answer)==0 }
+
+fn _log(text: str) {
+	let tag = native.text("nemi-ar")
+	let line = native.text(text)
+	let write = native.symbol(native.library(["liblog.so"]), "__android_log_write")
+	if write!=0 { native.call(write, 4, native.at_bytes(tag), native.at_bytes(line), 0, 0) }
+}
+
+// Whether the phone has ARCore: "" or why not
+fn find(row: [long], vm, game: long) -> str {
+	let e = game==0 ? 0 : jni.env(vm)
+	if e==0 { return "no Android activity" }
+	let from = native.library(["libarcore_sdk_c.so"])
+	let names = _names()
+	for i in 0..len(names) {
+		row[i] = from==0 ? 0 : native.symbol(from, names[i])
+		if row[i]==0 { return "this device does not support ARCore" }
+	}
+	let out: [int] = [0]
+	_ar(row, AVAILABLE, e, game, native.at_ints(out), 0)
+	if out[0]==INSTALLED { return "" }
+	_log($"ARCore unavailable ({out[0]})")
+	return match out[0] {
+		1 => "ARCore availability is still being checked: try again"
+		201|202 => "Google Play Services for AR is not installed or too old"
+		_ => "this device does not support ARCore"
+	}
+}
+
+fn _gl(name: str, a, b, c: long) -> long { return native.call(native.symbol(native.library(["libGLESv3.so"]), name), a, b, c, 0, 0) }
+
+fn _has_gl() -> bool { return native.call(native.symbol(native.library(["libEGL.so"]), "eglGetCurrentContext"), 0, 0, 0, 0, 0)!=0 }
+
+fn _said(text: str) {}
+
+// "" or why it did not work. The camera needs the person's yes: the first call asks for it, and the program tries again later.
+fn start(row, planes, anchors: [long], vm, game: long, horizontal, vertical, light, depth: bool) -> str {
+	stop(row, planes, anchors)
+	let e = game==0 ? 0 : jni.env(vm)
+	var why = ""
+	if e==0 {
+		why = "no Android activity"
+	} else if !_has_gl() {
+		why = "ARCore needs the GL renderer (no current EGL context)"
+	} else {
+		let allowed = activity.call(vm, game, [0], "cameraPermission", "()I", [], [], _said)
+		if allowed==0||allowed==1 {
+			activity.call(vm, game, [0], "requestCamera", "()V", [], [], _said)
+			return "waiting for camera permission"
+		}
+		why = allowed!=2 ? "camera permission denied" : _start(row, e, game, horizontal, vertical, light, depth)
+	}
+	if why!="" {
+		_log($"ARCore not started: {why}")
+		stop(row, planes, [])
+	}
+	return why
+}
+
+// The address where ARCore may put one of its own
+fn _cell(row: [long], at: int) -> long { return native.at_longs(row)+at*8 }
+
+fn _start(row: [long], e, game: long, horizontal, vertical, light, depth: bool) -> str {
+	if !_good(_ar(row, CREATE, e, game, _cell(row, SESSION), 0))||row[SESSION]==0 {
+		row[SESSION] = 0
+		return "ArSession_create failed"
+	}
+	let s = row[SESSION]
+	let config: [long] = [0]
+	_ar(row, NEW_CONFIG, s, native.at_longs(config), 0, 0)
+	let c = config[0]
+	_ar(row, SET_PLANES, s, c, (horizontal ? 1 : 0)+(vertical ? 2 : 0), 0)
+	_ar(row, SET_LIGHT, s, c, light ? 1 : 0, 0)
+	_ar(row, SET_FOCUS, s, c, 1, 0)
+	if depth {
+		let can: [int] = [0]
+		_ar(row, HAS_DEPTH, s, 1, native.at_ints(can), 0)
+		if can[0]!=0 { _ar(row, SET_DEPTH, s, c, 1, 0) }
+	}
+	let configured = _ar(row, CONFIGURE, s, c, 0, 0)
+	_ar(row, END_CONFIG, c, 0, 0, 0)
+	if !_good(configured) { return "ArSession_configure refused the configuration" }
+	let texture: [int] = [0]
+	_gl("glGenTextures", 1, native.at_ints(texture), 0)
+	_gl("glBindTexture", EXTERNAL, texture[0], 0)
+	_gl("glTexParameteri", EXTERNAL, 0x2801, 0x2601) // smaller and larger: linear
+	_gl("glTexParameteri", EXTERNAL, 0x2800, 0x2601)
+	_gl("glTexParameteri", EXTERNAL, 0x2802, 0x812f) // both ways: up to the edge
+	_gl("glTexParameteri", EXTERNAL, 0x2803, 0x812f)
+	_gl("glBindTexture", EXTERNAL, 0, 0)
+	row[TEXTURE] = texture[0]
+	_ar(row, SET_TEXTURE, s, texture[0], 0, 0)
+	_display(row)
+	if !_good(_ar(row, RESUME, s, 0, 0, 0)) { return "ArSession_resume failed (camera permission?)" }
+	_ar(row, NEW_FRAME, s, _cell(row, FRAME), 0, 0)
+	_ar(row, NEW_POSE, s, 0, _cell(row, PLACE), 0)
+	_ar(row, NEW_LIGHT, s, _cell(row, GLOW), 0, 0)
+	_ar(row, NEW_LIST, s, _cell(row, LIST), 0, 0)
+	return ""
+}
+
+fn _display(row: [long]) { if row[DISPLAY_WIDTH]>0 { _ar(row, SET_DISPLAY, row[SESSION], row[TURN], row[DISPLAY_WIDTH], row[DISPLAY_HEIGHT]) } }
+
+fn display(row: [long], turn, width, height: int) {
+	row[TURN] = turn
+	row[DISPLAY_WIDTH] = width
+	row[DISPLAY_HEIGHT] = height
+	if row[SESSION]!=0 { _display(row) }
+}
+
+fn stop(row, planes, anchors: [long]) {
+	let s = row[SESSION]
+	if s==0 { return }
+	for i in 0..int(row[KNOWN]) { _ar(row, RELEASE, planes[2*i], 0, 0, 0) }
+	for a in anchors { drop(row, a) }
+	let places = [LIST, GLOW, PLACE, FRAME]
+	let ends = [END_LIST, END_LIGHT, END_POSE, END_FRAME]
+	for i in 0..len(places) { if row[places[i]]!=0 { _ar(row, ends[i], row[places[i]], 0, 0, 0) } }
+	_ar(row, PAUSE, s, 0, 0, 0)
+	_ar(row, END, s, 0, 0, 0)
+	if row[TEXTURE]!=0&&_has_gl() {
+		let texture = [int(row[TEXTURE])]
+		_gl("glDeleteTextures", 1, native.at_ints(texture), 0)
+	}
+	for i in SESSION..STAMP { row[i] = 0 }
+	row[STAMP] = -1
+	row[KNOWN] = 0
+}
+
+fn drop(row: [long], anchor: long) {
+	_ar(row, DETACH, row[SESSION], anchor, 0, 0)
+	_ar(row, END_ANCHOR, anchor, 0, 0, 0)
+}
+
+// Asks for a new frame: how many planes ARCore has, -1 without a new frame. The host's list of planes then needs room for twice as many more.
+fn update(row: [long]) -> int {
+	let s = row[SESSION]
+	if s==0||!_good(_ar(row, UPDATE, s, row[FRAME], 0, 0)) { return -1 }
+	let stamp: [long] = [0]
+	_ar(row, TIME, s, row[FRAME], native.at_longs(stamp), 0)
+	if stamp[0]==row[STAMP] { return -1 }
+	row[STAMP] = stamp[0]
+	_ar(row, ALL, s, PLANE, row[LIST], 0)
+	let n: [int] = [0]
+	_ar(row, SIZE, s, row[LIST], native.at_ints(n), 0)
+	return n[0]
+}
+
+struct Tell {
+	camera: fn(int) // its state: 0 good, 1 paused, 2 none; its pose and lens are in the numbers
+	plane: fn(long, int, int, int, long) // number, side (0 up, 1 down, 2 upright), state, points of its outline, the plane that swallowed it
+	anchor: fn(int, int) // which one, its state
+	light: fn(f32, f32, f32, f32) // brightness, red, green, blue
+}
+
+fn _pose(row: [long], numbers: [f32]) { _ar(row, POSE, row[SESSION], row[PLACE], native.at_floats(numbers), 0) }
+
+fn _state(row: [long], f: int, of: long, out: [int]) -> int {
+	out[0] = STOPPED
+	_ar(row, f, row[SESSION], of, native.at_ints(out), 0)
+	return out[0]
+}
+
+// Tells the host what the frame of `update` has.
+fn read(row, planes, anchors: [long], n: int, numbers: [f32], tell: Tell) {
+	let s = row[SESSION]
+	let at: [long] = [0]
+	let small: [int] = [0, 0, 0] // of a plane: state, side, numbers of its outline
+	_ar(row, CAMERA, s, row[FRAME], native.at_longs(at), 0)
+	let camera = at[0]
+	let state = _state(row, CAMERA_STATE, camera, small)
+	_ar(row, CAMERA_POSE, s, camera, row[PLACE], 0)
+	_pose(row, numbers)
+	_with_floats(row[LENS], s, camera, 0.1, 100.0, native.at_floats(numbers)+4*LENS_AT)
+	tell.camera(state)
+	_ar(row, END_CAMERA, camera, 0, 0, 0)
+	_planes(row, planes, n, numbers, at, small, tell)
+	let questions = [row[ANCHOR_STATE], s, 0, native.at_ints(small), row[ANCHOR_POSE], s, 0, row[PLACE], row[POSE], s, row[PLACE], native.at_floats(numbers)]
+	for i in 0..len(anchors) {
+		small[0] = STOPPED
+		_ask_all(questions, 3, anchors[i])
+		tell.anchor(i, small[0])
+	}
+	_ar(row, LIGHT, s, row[FRAME], row[GLOW], 0)
+	small[0] = 0
+	_ar(row, LIGHT_STATE, s, row[GLOW], native.at_ints(small), 0)
+	if small[0]==1 {
+		for i in 0..5 { numbers[i] = 1.0 }
+		_ar(row, BRIGHTNESS, s, row[GLOW], native.at_floats(numbers), 0)
+		_ar(row, COLORS, s, row[GLOW], native.at_floats(numbers)+4, 0)
+		tell.light(numbers[0], numbers[1], numbers[2], numbers[3])
+	}
+}
+
+// The number of a plane. ARCore has one object for each, so its address names it while we hold a reference: a new one stays held, that of a known one
+// goes back.
+fn _number(row, planes: [long], plane: long, likely: int) -> long {
+	let known = int(row[KNOWN])
+	if likely<known&&planes[2*likely]==plane { // ARCore keeps their order
+		_ar(row, RELEASE, plane, 0, 0, 0)
+		return planes[2*likely+1]
+	}
+	for i in 0..known {
+		if planes[2*i]==plane {
+			_ar(row, RELEASE, plane, 0, 0, 0)
+			return planes[2*i+1]
+		}
+	}
+	let number = row[NEXT_PLANE]
+	planes[2*known] = plane
+	planes[2*known+1] = number
+	row[KNOWN] = known+1
+	row[NEXT_PLANE] = number+1
+	return number
+}
+
+fn _planes(row, planes: [long], n: int, numbers: [f32], at: [long], small: [int], tell: Tell) {
+	let s = row[SESSION]
+	let questions = [
+		row[KIND], s, 0, native.at_ints(small)+4,
+		row[CENTER], s, 0, row[PLACE],
+		row[POSE], s, row[PLACE], native.at_floats(numbers),
+		row[EXTENT_X], s, 0, native.at_floats(numbers)+4*EXTENT_AT,
+		row[EXTENT_Z], s, 0, native.at_floats(numbers)+4*(EXTENT_AT+1),
+		row[OUTLINE_SIZE], s, 0, native.at_ints(small)+8,
+		row[PART_OF], s, 0, native.at_longs(at)
+	]
+	var gone = false
+	for i in 0..n {
+		at[0] = 0
+		_ar(row, ITEM, s, row[LIST], i, native.at_longs(at))
+		let plane = at[0]
+		let state = _state(row, STATE, plane, small)
+		let number = _number(row, planes, plane, i)
+		if state==STOPPED {
+			gone = true
+			continue
+		}
+		at[0] = 0
+		_ask_all(questions, 7, plane)
+		let size = small[2]
+		if size>MOST_NUMBERS {
+			_long_outline(row, plane, size, numbers)
+		} else if size>0 {
+			_ar(row, OUTLINE, s, plane, native.at_floats(numbers)+4*OUTLINE_AT, 0)
+		}
+		let whole = at[0]==0 ? 0 : _number(row, planes, at[0], 0)
+		tell.plane(number, small[1], state, max(0, min(size, MOST_NUMBERS))/2, whole)
+	}
+	if gone { _forget(row, planes, n, at, small) }
+}
+
+fn _long_outline(row: [long], plane: long, size: int, numbers: [f32]) {
+	let all: [f32] = array(size, 0.0)
+	_ar(row, OUTLINE, row[SESSION], plane, native.at_floats(all), 0)
+	for i in 0..MOST_NUMBERS { numbers[OUTLINE_AT+i] = all[i] }
+}
+
+// Planes that ARCore gave up for good
+fn _forget(row, planes: [long], n: int, at: [long], small: [int]) {
+	for i in 0..n {
+		at[0] = 0
+		_ar(row, ITEM, row[SESSION], row[LIST], i, native.at_longs(at))
+		let plane = at[0]
+		if _state(row, STATE, plane, small)==STOPPED {
+			for k in 0..int(row[KNOWN]) {
+				if planes[2*k]!=plane { continue }
+				let last = int(row[KNOWN])-1
+				planes[2*k] = planes[2*last]
+				planes[2*k+1] = planes[2*last+1]
+				row[KNOWN] = last
+				_ar(row, RELEASE, plane, 0, 0, 0)
+				break
+			}
+		}
+		_ar(row, RELEASE, plane, 0, 0, 0)
+	}
+}
+
+// A new anchor on a plane of that number, or in the room; 0 when ARCore cannot make one
+fn add(row, planes: [long], plane: long, pose: [f32]) -> long {
+	let s = row[SESSION]
+	if s==0 { return 0 }
+	let out: [long] = [0, 0]
+	_ar(row, NEW_POSE, s, native.at_floats(pose), native.at_longs(out), 0)
+	var ok = false
+	for i in 0..int(row[KNOWN]) { if planes[2*i+1]==plane { ok = _good(_ar(row, ANCHOR_ON, s, planes[2*i], out[0], _cell(out, 1))) } }
+	if !ok { ok = _good(_ar(row, ANCHOR, s, out[0], _cell(out, 1), 0)) }
+	_ar(row, END_POSE, out[0], 0, 0, 0)
+	return ok ? out[1] : 0
+}
+
+fn _picture(row: [long], f, format: int) -> long {
+	if row[SESSION]==0||row[STAMP]<0 { return 0 }
+	let image: [long] = [0]
+	if !_good(_ar(row, f, row[SESSION], row[FRAME], native.at_longs(image), 0))||image[0]==0 { return 0 }
+	if _ask(row, FORMAT, image[0])==format { return image[0] }
+	_ar(row, END_PICTURE, image[0], 0, 0, 0)
+	return 0
+}
+
+fn _ask(row: [long], f: int, image: long) -> int {
+	let out: [int] = [0]
+	_ar(row, f, row[SESSION], image, native.at_ints(out), 0)
+	return out[0]
+}
+
+fn _of_plane(row: [long], f: int, image: long, i: int) -> int {
+	let out: [int] = [0]
+	_ar(row, f, row[SESSION], image, i, native.at_ints(out))
+	return out[0]
+}
+
+// Where three corners of the view, (0, 0), (1, 0) and (0, 1), lie in the picture
+fn _corners(row: [long], place: int, six: [f32]) {
+	let view: [f32] = [0.0, 0.0, 1.0, 0.0, 0.0, 1.0]
+	native.call_many(row[PLACE_IN], [row[SESSION], row[FRAME], IN_VIEW, 3, native.at_floats(view), place, native.at_floats(six)])
+}
+
+// Shows the camera's picture of the last frame: its light and two planes of color, width, height, bytes from line to line of the light and of the
+// colors, and from one color to the next.
+fn picture(row: [long], six: [f32], take: fn(ptr, ptr, ptr, int, int, int, int, int)) {
+	let image = _picture(row, PICTURE, YUV)
+	if image==0 { return }
+	if _ask(row, PLANES, image)==3 {
+		let at: [long] = [0, 0, 0]
+		let size: [int] = [0]
+		for i in 0..3 { native.call(row[BYTES], row[SESSION], image, i, _cell(at, i), native.at_ints(size)) }
+		_corners(row, IN_PICTURE, six)
+		take(
+			native.pointer(at[0]),
+			native.pointer(at[1]),
+			native.pointer(at[2]),
+			_ask(row, WIDTH, image),
+			_ask(row, HEIGHT, image),
+			_of_plane(row, LINE, image, 0),
+			_of_plane(row, LINE, image, 1),
+			_of_plane(row, STEP, image, 1)
+		)
+	}
+	_ar(row, END_PICTURE, image, 0, 0, 0)
+}
+
+// Shows the depth of the last frame: millimeters of 2 bytes, width, height, bytes from line to line. It lies like the camera's texture.
+fn depth(row: [long], six: [f32], take: fn(ptr, int, int, int)) {
+	let image = _picture(row, DEPTH, DEPTH_16)
+	if image==0 { return }
+	let at: [long] = [0]
+	let size: [int] = [0]
+	native.call(row[BYTES], row[SESSION], image, 0, native.at_longs(at), native.at_ints(size))
+	let w = _ask(row, WIDTH, image)
+	let h = _ask(row, HEIGHT, image)
+	let line = _of_plane(row, LINE, image, 0)
+	if at[0]!=0&&size[0]>=line*(h-1)+w*2 {
+		_corners(row, IN_TEXTURE, six)
+		take(native.pointer(at[0]), w, h, line)
+	}
+	_ar(row, END_PICTURE, image, 0, 0, 0)
+}

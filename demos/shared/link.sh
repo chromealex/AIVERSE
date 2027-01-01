@@ -19,4 +19,4 @@ fi
 em++ -std=c++20 -O2 -flto -DNDEBUG -DRMLUI_STATIC_LIB -ffile-prefix-map="$root"=. -I"$root" -I"$root/libraries/include" -isystem "$root/third_party/box3d/include" @"$rsp/includes_CXX.rsp" \
     "$@" @"$rsp/linkLibs.rsp" -o "$out" \
     -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=2097152 \
-    -lidbfs.js -sFETCH=1 -lwebsocket.js
+    -lidbfs.js --js-library "$root/engine/platform/web/fledge/generated/nemi_web_fdg.js"

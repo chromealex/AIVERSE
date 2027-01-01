@@ -1,0 +1,235 @@
+use game/archive
+use game/command
+use game/components
+use game/digest
+use game/game
+use game/game_core
+use game/outside
+use game/pairs
+use game/sides
+use game/texts
+use game/through
+
+const PROMPT_INTERACT: long = -1
+
+struct Prompt {
+	id: str
+	title: str
+	lines: [str]
+	options: [str]
+}
+
+struct PromptPick {
+	tick: long
+	player: int
+	id: str
+	option: int
+}
+
+struct PromptInvocation {
+	function: str
+	argument: str
+}
+
+struct PromptStore {
+	picks: [PromptPick]
+}
+
+fn clone_prompt_pick(x: PromptPick) -> PromptPick = PromptPick { tick: x.tick, player: x.player, id: x.id, option: x.option }
+
+fn become_prompt_pick(x, from: PromptPick) {
+	x.tick = from.tick
+	x.player = from.player
+	x.id = from.id
+	x.option = from.option
+}
+
+fn clone_prompt(x: Prompt) -> Prompt = Prompt { id: x.id, title: x.title, lines: x.lines[..], options: x.options[..] }
+
+fn become_prompt(x, from: Prompt) {
+	x.id = from.id
+	x.title = from.title
+	x.lines = from.lines[..]
+	x.options = from.options[..]
+}
+
+struct SidePrompt {
+	prompt: Prompt
+}
+
+fn new_side_prompt() -> SidePrompt {
+	return SidePrompt {
+		prompt: new_prompt()
+	}
+}
+
+fn new_prompt() -> Prompt {
+	return Prompt {
+		id: "",
+		title: "",
+		lines: [],
+		options: []
+	}
+}
+
+fn close_prompt(g: game.Game, player: int) {
+	let st = prompt_store(g)
+	if st!=none&&player>=0&&player<sides.sides_of(g, g.side_prompt) {
+		sides.of(g, g.side_prompt, player).prompt = Prompt { id: "", title: "", lines: [], options: [] }
+	}
+}
+
+fn show_prompt(g: game.Game, player: int, p: Prompt) -> bool {
+	let st = prompt_store(g)
+	if st==none||player<=0||player>=sides.sides_of(g, g.side_prompt)||p.id==""||texts.at(p.id, chr(':'))>=0 {
+		return false
+	}
+	if len(p.options)==0||len(p.options)>9||len(p.lines)>8 {
+		return false
+	}
+	sides.of(g, g.side_prompt, player).prompt = clone_prompt(p)
+	return true
+}
+
+fn prompt_picks(g: game.Game) -> [PromptPick] {
+	let out: [PromptPick] = []
+	let st = prompt_store(g)
+	if st!=none {
+		for k in pairs.the(st).picks {
+			if k.tick==g.tick {
+				push(out, clone_prompt_pick(k))
+			}
+		}
+	}
+	return out
+}
+
+fn prompt_of(g: game.Game, player: int) -> Prompt? {
+	let st = prompt_store(g)
+	return st!=none&&player>=0&&player<sides.sides_of(g, g.side_prompt)&&open(sides.of(g, g.side_prompt, player).prompt) ? sides.of(g, g.side_prompt, player).prompt : none
+}
+
+fn open(me: Prompt) -> bool {
+	return !(me.id=="")
+}
+
+fn prompt_command(g: game.Game, cmd: command.Command) -> bool {
+	if cmd.type_!=components.CMD_PROMPT {
+		return false
+	}
+	let vm = game_core.scripts(g)
+	if vm!=none {
+		let call_ = consume_prompt(g, cmd)
+		if call_!=none {
+			outside.script_engine_allow_named(g, pairs.the(vm), pairs.the(call_).function, cmd.player, pairs.the(call_).argument)
+		}
+	}
+	return true
+}
+
+fn consume_prompt(g: game.Game, cmd: command.Command) -> PromptInvocation? {
+	if cmd.type_!=components.CMD_PROMPT {
+		return none
+	}
+	let st = prompt_store(g)
+	if st==none||cmd.player<=0||cmd.player>=sides.sides_of(g, g.side_prompt) {
+		return none
+	}
+	var p = sides.of(g, g.side_prompt, cmd.player).prompt
+	pairs.drop_where(pairs.the(st).picks, k => k.tick!=g.tick)
+	if cmd.param==PROMPT_INTERACT {
+		if open(p) {
+			return none
+		}
+		push(pairs.the(st).picks, PromptPick { tick: g.tick, player: cmd.player, id: "", option: 0 })
+		return PromptInvocation { function: "on_interact", argument: "" }
+	}
+	if !open(p)||cmd.param<0||cmd.param>=len(p.options) {
+		return none
+	}
+	let option = int(cmd.param+1)
+	let call_ = PromptInvocation { function: "on_prompt", argument: p.id+":"+str(option) }
+	push(pairs.the(st).picks, PromptPick { tick: g.tick, player: cmd.player, id: p.id, option: option })
+	become_prompt(p, Prompt { id: "", title: "", lines: [], options: [] })
+	return call_
+}
+
+fn prompt_store(g: game.Game) -> PromptStore? {
+	return g.prompt_store
+}
+
+fn new_prompt_pick() -> PromptPick {
+	return PromptPick {
+		tick: 0,
+		player: 0,
+		id: "",
+		option: 0
+	}
+}
+
+fn prompt_pick_with(id: str) -> PromptPick {
+	let it = new_prompt_pick()
+	it.id = id
+	return it
+}
+
+fn io_prompts(g: game.Game, a: archive.Archive) {
+	let st = prompt_store(g)
+	if st==none {
+		return
+	}
+	var n: long = sides.sides_of(g, g.side_prompt)
+	n = archive.half(a, n)
+	if !a.writing&&n!=sides.sides_of(g, g.side_prompt) {
+		archive.fail(a)
+		return
+	}
+	for s in 0..n {
+		let p = sides.of(g, g.side_prompt, s).prompt
+		p.id = archive.text(a, p.id)
+		p.title = archive.text(a, p.title)
+		through.through_list_str(a, p.lines)
+		through.through_list_str(a, p.options)
+	}
+	var np: long = len(pairs.the(st).picks)
+	np = archive.half(a, np)
+	if !a.writing {
+		if np>100000 {
+			archive.fail(a)
+			return
+		}
+		pairs.assign_with(pairs.the(st).picks, int(np), () => prompt_pick_with(""))
+	}
+	for k in pairs.the(st).picks {
+		k.tick = archive.half(a, k.tick)
+		k.player = archive.small(a, k.player, 1)
+		k.id = archive.text(a, k.id)
+		k.option = archive.signed(a, k.option, 4)
+	}
+}
+
+fn hash_prompts(g: game.Game, h: digest.Hasher) {
+	let st = prompt_store(g)
+	if st==none {
+		return
+	}
+	for s in 0..sides.sides_of(g, g.side_prompt) {
+		let p = sides.of(g, g.side_prompt, s).prompt
+		digest.text(h, p.id)
+		digest.text(h, p.title)
+		digest.narrow(h, len(p.lines))
+		for s2 in p.lines {
+			digest.text(h, s2)
+		}
+		digest.narrow(h, len(p.options))
+		for s2 in p.options {
+			digest.text(h, s2)
+		}
+	}
+	for k in pairs.the(st).picks {
+		digest.narrow(h, k.tick)
+		digest.narrow(h, k.player)
+		digest.text(h, k.id)
+		digest.signed_narrow(h, k.option)
+	}
+}

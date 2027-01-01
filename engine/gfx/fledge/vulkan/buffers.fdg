@@ -1,0 +1,452 @@
+// Buffers. One that changes every frame has several versions: a write goes to one that the GPU no longer reads, which first gets
+// the writes it missed.
+use c
+use vk
+use vulkan/memory
+use vulkan/state as s
+
+const LOG = 256 // writes kept for versions that missed them
+
+// Of a freed object, else a new one: the place in the list.
+fn place(free: [int], count: int) -> int {
+	return len(free)>0 ? pop(free) : count
+}
+
+fn _usage(d: s.Device, type_: int) -> long {
+	// Reads back copy from any buffer. Vertices and indices are also read by compute (software BVH, deformation), one Storage page
+	// of GlobalGeometryPool is vertex and index input, and compute writes the arguments of draws.
+	var u = vk.BUFFER_USAGE_TRANSFER_DST_BIT|vk.BUFFER_USAGE_TRANSFER_SRC_BIT|vk.BUFFER_USAGE_STORAGE_BUFFER_BIT
+	if type_==s.INDEX||type_==s.STORAGE { u |= vk.BUFFER_USAGE_INDEX_BUFFER_BIT }
+	if type_==s.VERTEX||type_==s.STORAGE { u |= vk.BUFFER_USAGE_VERTEX_BUFFER_BIT }
+	if type_==s.INDIRECT||type_==s.STORAGE { u |= vk.BUFFER_USAGE_INDIRECT_BUFFER_BIT }
+	// geometry of ray tracing goes into builds by its address
+	if d.rays&&type_!=s.INDIRECT {
+		u |= vk.BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT|vk.BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+	}
+	return u
+}
+
+fn _new() -> s.Buffer {
+	return s.Buffer {
+		live: false, type_: 0, size: 0, host: false, discard: false, versions: [], count: 0, current: 0, shadow: vk.null(), writes: 0,
+		log_from: 0, log_at: [], log_size: [], log_write: [], counted: false, updates: 0, requested: 0, shadowed: 0, mapped: 0,
+		preserved: 0, allocations: 0, reused: 0
+	}
+}
+
+fn _clear_log(b: s.Buffer) {
+	while len(b.log_at)>0 {
+		pop(b.log_at)
+		pop(b.log_size)
+		pop(b.log_write)
+	}
+	b.log_from = b.writes
+}
+
+// A version after the others, not counted yet: b.versions[b.count]. False if there is no memory.
+fn _version(d: s.Device, b: s.Buffer, size: long, host: bool) -> bool {
+	if b.count==len(b.versions) { push(b.versions, s.Version { buffer: vk.null(), mem: s.no_memory(), used: 0, synced: 0 }) }
+	let v = b.versions[b.count]
+	v.buffer = memory.make_buffer(d, size, _usage(d, b.type_), host, v.mem)
+	v.used = 0
+	v.synced = 0
+	return !vk.is_null(v.buffer)
+}
+
+// Only this version is left.
+fn _keep_last(d: s.Device, b: s.Buffer) {
+	for i in 0..b.count {
+		memory.later_with(d, s.T_BUFFER, b.versions[i].buffer, b.versions[i].mem)
+		b.versions[i].buffer = vk.null()
+	}
+	let first = b.versions[0]
+	b.versions[0] = b.versions[b.count]
+	b.versions[b.count] = first
+	b.count = 1
+	b.current = 0
+}
+
+fn _to_gpu(d: s.Device, to, data: ptr, at, size, stage, access: long) -> bool {
+	let i = memory.stage(d, size)
+	if i<0 { return false }
+	let k = d.chunks[i]
+	let from = k.used-memory.round(size)
+	vk.copy_mem(c.offset(k.mem.mapped, from), data, size)
+	let cb = memory.transfer(d)
+	memory.copy_buffer(d, cb, k.buffer, to, from, at, size)
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_WRITE_BIT, stage, access)
+	return true
+}
+
+// Row: type, size, dynamic, discard on update, data or null. The id, or 0.
+fn create(d: s.Device, row: ptr) -> long {
+	let n = place(d.free_buffers, len(d.buffers))
+	if n==len(d.buffers) { push(d.buffers, _new()) }
+	let b = d.buffers[n]
+	let size = s.at(row, 1)
+	let data = vk.ptr_at(row, 4)
+	b.type_ = s.int_at(row, 0)
+	b.size = max(size, 4)
+	b.host = s.flag_at(row, 2)
+	b.discard = s.flag_at(row, 3)
+	b.count = 0
+	b.current = 0
+	b.writes = 0
+	_clear_log(b)
+	b.counted = b.type_==s.INDIRECT&&b.host
+	b.updates = 0
+	b.requested = 0
+	b.shadowed = 0
+	b.mapped = 0
+	b.preserved = 0
+	b.allocations = 1
+	b.reused = 0
+	if !_version(d, b, b.size, b.host) {
+		push(d.free_buffers, n)
+		return 0
+	}
+	let v = b.versions[0]
+	if b.host {
+		b.shadow = c.alloc(b.size)
+		if !vk.is_null(data) {
+			vk.copy_mem(b.shadow, data, size)
+			b.shadowed += size
+		}
+		vk.copy_mem(v.mem.mapped, b.shadow, b.size)
+		b.mapped += b.size
+	} else if !vk.is_null(data)&&size>0 {
+		// a buffer without its contents must not look like a good one
+		let all = vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT
+		if !_to_gpu(d, v.buffer, data, 0, size, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, all) {
+			memory.free_buffer(d, v.buffer, v.mem)
+			push(d.free_buffers, n)
+			s.fault(d, "immutable buffer staging allocation failed")
+			return 0
+		}
+	}
+	b.count = 1
+	b.live = true
+	return long(n+1)
+}
+
+fn destroy(d: s.Device, id: int) {
+	if !s.has_buffer(d, id) { return }
+	let b = d.buffers[id-1]
+	for i in 0..b.count { memory.later_with(d, s.T_BUFFER, b.versions[i].buffer, b.versions[i].mem) }
+	free_shadow(b)
+	b.count = 0
+	b.live = false
+	push(d.free_buffers, id-1)
+}
+
+fn free_shadow(b: s.Buffer) {
+	if !vk.is_null(b.shadow) { c.free(b.shadow) }
+	b.shadow = vk.null()
+}
+
+// Logs a write of the shadow and marks the version that has it. One over the whole buffer brings the version up to date, one that
+// leaves an old tail does not, any other keeps what it was.
+fn _record(b: s.Buffer, v: s.Version, at, size: long, old_tail: bool) {
+	let fresh = at==0&&size>=b.size||v.synced==b.writes&&!old_tail
+	b.writes++
+	v.synced = fresh ? b.writes : s.UNSYNCED
+	if b.count<2 {
+		_clear_log(b)
+		return
+	}
+	// writes that all versions which can use the log have, and the last one that another version has
+	var oldest = b.writes
+	var newest: long = -1
+	for i in 0..b.count {
+		let has = b.versions[i].synced
+		if has!=s.UNSYNCED&&has>=b.log_from {
+			oldest = min(oldest, has)
+			if i!=b.current { newest = max(newest, has) }
+		}
+	}
+	let last = len(b.log_at)-1
+	if last>=0&&b.log_write[last]>newest&&at==b.log_at[last]+b.log_size[last] { // goes on where the last one ended
+		b.log_size[last] += size
+		b.log_write[last] = b.writes
+		return
+	}
+	var kept = 0
+	for i in 0..len(b.log_at) {
+		if b.log_write[i]<=oldest { continue }
+		if kept!=i {
+			b.log_at[kept] = b.log_at[i]
+			b.log_size[kept] = b.log_size[i]
+			b.log_write[kept] = b.log_write[i]
+		}
+		kept++
+	}
+	while len(b.log_at)>kept {
+		pop(b.log_at)
+		pop(b.log_size)
+		pop(b.log_write)
+	}
+	if kept>=LOG {
+		b.log_from = b.log_write[0]
+		remove(b.log_at, 0)
+		remove(b.log_size, 0)
+		remove(b.log_write, 0)
+	}
+	push(b.log_at, at)
+	push(b.log_size, size)
+	push(b.log_write, b.writes)
+}
+
+// The writes that the version missed, or all of the shadow if they are not known or would cost as much.
+fn _catch_up(b: s.Buffer, v: s.Version) {
+	if v.synced==b.writes { return }
+	var full = v.synced==s.UNSYNCED||v.synced<b.log_from
+	if !full {
+		var missed: long = 0
+		for i in 0..len(b.log_at) {
+			if b.log_write[i]>v.synced { missed += b.log_size[i] }
+		}
+		full = missed>=b.size
+	}
+	var copied: long = 0
+	if full {
+		vk.copy_mem(v.mem.mapped, b.shadow, b.size)
+		copied = b.size
+	} else {
+		for i in 0..len(b.log_at) {
+			if b.log_write[i]<=v.synced { continue }
+			vk.copy_mem(c.offset(v.mem.mapped, b.log_at[i]), c.offset(b.shadow, b.log_at[i]), b.log_size[i])
+			copied += b.log_size[i]
+		}
+	}
+	v.synced = b.writes
+	b.mapped += copied
+	b.preserved += copied
+}
+
+// The place of a version that the GPU does not read, or -1 if there is no memory for one: never one in flight.
+fn _writable(d: s.Device, b: s.Buffer) -> int {
+	let now = b.versions[b.current]
+	if now.used<d.serial&&now.used<=d.completed { return b.current }
+	for i in 0..b.count {
+		if i!=b.current&&b.versions[i].used<=d.completed { return i }
+	}
+	if !_version(d, b, b.size, true) { return -1 }
+	b.versions[b.count].synced = s.UNSYNCED
+	b.count++
+	return b.count-1
+}
+
+// Everything that can fail is done before the old versions and the shadow change.
+fn _grow(d: s.Device, b: s.Buffer, data: ptr, size, at: long) -> bool {
+	let room = (at+size)*3/2
+	if !_version(d, b, room, true) { return false }
+	let v = b.versions[b.count]
+	let shadow = c.alloc(room)
+	if b.host { vk.copy_mem(shadow, b.shadow, b.size) }
+	vk.copy_mem(c.offset(shadow, at), data, size)
+	let prefix = b.host&&b.discard&&at==0
+	vk.copy_mem(v.mem.mapped, shadow, prefix ? size : room)
+	free_shadow(b)
+	b.shadow = shadow
+	b.host = true
+	b.size = room
+	_keep_last(d, b)
+	v.synced = prefix&&size<room ? s.UNSYNCED : b.writes
+	_clear_log(b)
+	b.updates++
+	b.requested += size
+	b.shadowed += size
+	b.mapped += prefix ? size : room
+	b.allocations++
+	return true
+}
+
+fn update(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
+	if !s.has_buffer(d, id)||vk.is_null(data)||size<=0||at<0||at>0x7FFFFFFFFFFFFFFF-size { return false }
+	let b = d.buffers[id-1]
+	if at+size>b.size { return _grow(d, b, data, size, at) }
+	if b.host&&b.count==1 { // one version, not read by the GPU, with all writes: the same as below without the log
+		let only = b.versions[0]
+		if only.used<d.serial&&only.used<=d.completed&&only.synced==b.writes&&!(at==0&&b.discard&&size<b.size) {
+			vk.copy_mem(c.offset(b.shadow, at), data, size)
+			vk.copy_mem(c.offset(only.mem.mapped, at), data, size)
+			b.writes++
+			only.synced = b.writes
+			b.log_from = b.writes
+			b.shadowed += size
+			b.mapped += size
+			b.updates++
+			b.requested += size
+			b.reused++
+			return true
+		}
+	}
+	if !b.host {
+		let reads = vk.ACCESS_VERTEX_ATTRIBUTE_READ_BIT|vk.ACCESS_INDEX_READ_BIT
+		return _to_gpu(d, b.versions[0].buffer, data, at, size, vk.PIPELINE_STAGE_VERTEX_INPUT_BIT, reads)
+	}
+	let whole = at==0&&(b.discard||size>=b.size)
+	let count = b.count
+	let n = _writable(d, b)
+	if n<0 { return false }
+	b.current = n
+	let v = b.versions[n]
+	if !whole { _catch_up(b, v) }
+	vk.copy_mem(c.offset(b.shadow, at), data, size)
+	vk.copy_mem(c.offset(v.mem.mapped, at), data, size)
+	_record(b, v, at, size, whole&&size<b.size)
+	b.shadowed += size
+	b.mapped += size
+	b.updates++
+	b.requested += size
+	if b.count>count { b.allocations++ } else { b.reused++ }
+	return true
+}
+
+// One write made of some that followed each other.
+fn update_joined(d: s.Device, id: int, data: ptr, size, at, joined: long) {
+	if update(d, id, data, size, at)&&joined>0 {
+		let b = d.buffers[id-1]
+		b.updates += joined
+		if b.host { b.reused += joined }
+	}
+}
+
+// Writes of a list of commands (`play` of draw.fdg) that follow one another, from command `i`; the number of the next one. Several into a
+// buffer that the GPU does not read are done here at once, as `update` does each.
+fn updates(d: s.Device, list: ptr, i, count: int) -> int {
+	let head = s.at(list, 3*i)
+	let id = int(head>>32&0xFFFFFFFF)
+	let more = i+1<count&&s.at(list, 3*i+3)==head
+	if more&&s.has_buffer(d, id) {
+		let b = d.buffers[id-1]
+		if b.host&&b.count==1 {
+			let only = b.versions[0]
+			if only.used<d.serial&&only.used<=d.completed&&only.synced==b.writes {
+				let k = _direct(b, only.mem.mapped, list, head, i, count)
+				if k>i {
+					only.synced = b.writes
+					b.log_from = b.writes
+					return k
+				}
+			}
+		}
+	}
+	let how = s.at(list, 3*i+2)
+	update_joined(d, id, vk.ptr_at(list, 3*i+1), how&0xFFFFF, how>>32, how>>20&0xFFF)
+	return i+1
+}
+
+fn _direct(b: s.Buffer, mapped, list: ptr, head: long, i, count: int) -> int {
+	let shadow = b.shadow
+	let room = b.size
+	var bytes: long = 0
+	var joined: long = 0
+	var k = i
+	while k<count&&s.at(list, 3*k)==head {
+		let how = s.at(list, 3*k+2)
+		let size = how&0xFFFFF
+		let at = how>>32
+		if size==0||at<0||at+size>room||at==0&&b.discard&&size<room { break }
+		let from = vk.ptr_at(list, 3*k+1)
+		vk.copy_mem(c.offset(shadow, at), from, size)
+		vk.copy_mem(c.offset(mapped, at), from, size)
+		bytes += size
+		joined += how>>20&0xFFF
+		k++
+	}
+	let n = long(k-i)
+	b.writes += n
+	b.shadowed += bytes
+	b.mapped += bytes
+	b.requested += bytes
+	b.updates += n+joined
+	b.reused += n+joined
+	return k
+}
+
+// The current version, now used by this frame. Null for a wrong id.
+fn resolve(d: s.Device, id: int) -> ptr {
+	if !s.has_buffer(d, id) { return vk.null() }
+	let b = d.buffers[id-1]
+	let v = b.versions[b.current]
+	v.used = d.serial
+	return v.buffer
+}
+
+fn _gpu_only(d: s.Device, id: int) -> bool {
+	return s.has_buffer(d, id)&&d.buffers[id-1].type_==s.STORAGE&&!d.buffers[id-1].host
+}
+
+fn _between(d: s.Device) -> bool {
+	return d.healthy&&d.recording&&!d.in_pass&&d.computing==0
+}
+
+fn _inside(size, at, whole: long) -> bool {
+	return size>0&&at>=0&&(size|at)&3==0&&at<=whole&&size<=whole-at
+}
+
+fn _copy_after_all(d: s.Device, from, to: ptr, from_at, to_at, size, reads: long) {
+	let cb = s.main_commands(d)
+	let all = vk.ACCESS_MEMORY_READ_BIT|vk.ACCESS_MEMORY_WRITE_BIT
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, all, vk.PIPELINE_STAGE_TRANSFER_BIT, reads|vk.ACCESS_TRANSFER_WRITE_BIT)
+	memory.copy_buffer(d, cb, from, to, from_at, to_at, size)
+	memory.barrier(d, cb, vk.PIPELINE_STAGE_TRANSFER_BIT, vk.ACCESS_TRANSFER_WRITE_BIT, vk.PIPELINE_STAGE_ALL_COMMANDS_BIT, all)
+}
+
+// Between the commands of the frame, in the buffer that the GPU owns.
+fn update_storage(d: s.Device, id: int, data: ptr, size, at: long) -> bool {
+	if !_between(d)||!_gpu_only(d, id)||vk.is_null(data)||!_inside(size, at, d.buffers[id-1].size) { return false }
+	let mem = s.no_memory()
+	let from = memory.make_buffer(d, size, vk.BUFFER_USAGE_TRANSFER_SRC_BIT, true, mem)
+	if vk.is_null(from) { return false }
+	if vk.is_null(mem.mapped) {
+		memory.free_buffer(d, from, mem)
+		return false
+	}
+	vk.copy_mem(mem.mapped, data, size)
+	_copy_after_all(d, from, resolve(d, id), 0, at, size, 0)
+	memory.later_with(d, s.T_BUFFER, from, mem)
+	return true
+}
+
+// Row: from, to, size, start in from, start in to.
+fn copy_storage(d: s.Device, row: ptr) -> bool {
+	let from = s.int_at(row, 0)
+	let to = s.int_at(row, 1)
+	let size = s.at(row, 2)
+	let from_at = s.at(row, 3)
+	let to_at = s.at(row, 4)
+	if !_between(d)||from==to||!_gpu_only(d, from)||!_gpu_only(d, to) { return false }
+	if !_inside(size, from_at, d.buffers[from-1].size)||!_inside(size, to_at, d.buffers[to-1].size) { return false }
+	_copy_after_all(d, resolve(d, from), resolve(d, to), from_at, to_at, size, vk.ACCESS_TRANSFER_READ_BIT)
+	return true
+}
+
+// The numbers of BufferUpdateStats that this backend has. False if the buffer has none.
+fn stats(d: s.Device, id: int, row: ptr) -> bool {
+	if !s.has_buffer(d, id)||!d.buffers[id-1].counted { return false }
+	let b = d.buffers[id-1]
+	var room: long = 0
+	for i in 0..b.count { room += b.versions[i].mem.size }
+	s.put(row, 0, b.updates)
+	s.put(row, 1, b.requested)
+	s.put(row, 2, b.mapped)
+	s.put(row, 3, b.shadowed)
+	s.put(row, 4, b.preserved)
+	s.put(row, 5, b.allocations)
+	s.put(row, 6, b.reused)
+	s.put(row, 7, room)
+	s.put(row, 8, b.host ? b.size : 0)
+	return true
+}
+
+// Row: size, versions, whether compute can bind all of it.
+fn info(d: s.Device, id: int, row: ptr) -> bool {
+	if !s.has_buffer(d, id) { return false }
+	let b = d.buffers[id-1]
+	s.put(row, 0, b.size)
+	s.put(row, 1, long(b.count))
+	s.put(row, 2, b.size<=vk.get_PhysicalDeviceLimits_maxStorageBufferRange(d.limits) ? 1 : 0)
+	return true
+}

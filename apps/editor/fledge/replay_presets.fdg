@@ -1,0 +1,281 @@
+// Saved replays of effects: what a preset may say, a plan for its files after they moved, and a form without the path of its project.
+// The host, apps/editor/core/SpectraGraphOps.cpp, reads and writes presets, finds files by their GUID and compares their content.
+use game_data as data
+use ops
+use replays
+
+const _MOST_BYTES = 65536
+const _MOST_ROWS = 64
+const _MOST_PARAMETERS = 8
+const _PORTABLE = "aiverse.spectrafx.replay.portable"
+let _KEPT = [
+	"format", "version", "graphSignature", "camera", "tick", "speed", "loop", "background", "grid", "axes", "parameters", "gpuBirthRandom",
+	"gpuOwnedAllocation", "seed", "gpuShaderSeed", "gpuAllocationSeed", "dependencyVersion", "dependencies",
+]
+
+fn _said(at: data.Node, key: str) -> str = data.text_in(at, key, "")
+
+fn _is_truth(at: data.Node, key: str) -> bool = data.member(at, key).kind==data.TRUTH
+
+fn _version(at: data.Node, key: str, otherwise: long) -> long = ops.whole_of(data.member(at, key), otherwise)
+
+fn _within(at: data.Node, low, high: f64) -> bool {
+	if at.kind!=data.NUMBER||!is_f64(at.text) { return false }
+	let x = f64(at.text)
+	return x>=low&&x<=high
+}
+
+fn _count(at: data.Node, high: f64) -> bool = _within(at, 0.0, high)&&floor(f64(at.text))==f64(at.text)
+
+fn _is_word(name: str) -> bool {
+	if name==""||len(name)>48||name[0]>='0'&&name[0]<='9' { return false }
+	for c in name {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_') { return false }
+	}
+	return true
+}
+
+fn _is_stage(p: data.Node) -> bool {
+	let speed = data.member(p, "speed")
+	let x = speed.kind==data.NUMBER ? f64(speed.text) : 0.0
+	let ground = _said(p, "background")
+	return _count(data.member(p, "tick"), 3600.0)&&(x==0.25||x==0.5||x==1.0||x==2.0||x==4.0)&&_is_truth(p, "loop")&&_is_truth(p, "grid")&&
+		_is_truth(p, "axes")&&(ground=="dark"||ground=="neutral"||ground=="light"||ground=="black")
+}
+
+fn _is_camera(at: data.Node) -> bool {
+	for key in ["targetX", "targetY", "targetZ"] {
+		if !_within(data.member(at, key), -1000000.0, 1000000.0) { return false }
+	}
+	return _within(data.member(at, "yaw"), -1000.0, 1000.0)&&_within(data.member(at, "pitch"), -1.56, 1.56)&&
+		_within(data.member(at, "distance"), 0.01, 100000.0)&&_is_truth(at, "ortho")
+}
+
+// Random numbers come from one seed, or from none.
+fn _is_seeded(p: data.Node) -> bool {
+	for key in ["gpuBirthRandom", "gpuOwnedAllocation"] {
+		if data.has_name(p, key)&&!_is_truth(p, key) { return false }
+	}
+	if _is_on(p, "gpuOwnedAllocation")&&data.has_name(p, "gpuAllocationSeed") { return false }
+	var seeds = 0
+	for key in ["seed", "gpuAllocationSeed", "gpuShaderSeed"] {
+		if !data.has_name(p, key) { continue }
+		seeds++
+		if !_count(data.member(p, key), key=="gpuShaderSeed" ? 4294967295.0 : 2147483647.0) { return false }
+	}
+	return seeds<=1
+}
+
+fn _is_on(at: data.Node, key: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _check(p: data.Node, project: str) -> ! {
+	let named = p.kind==data.OBJECT&&_said(p, "format")=="aiverse.spectrafx.replay"&&_version(p, "version", -1)==1
+	let path = data.member(p, "projectPath")
+	if !named||path.kind!=data.TEXT||path.text!=project||_said(p, "graphSignature")=="" {
+		fail("Invalid replay preset format or project identity")
+	}
+	let graph = data.parse(_said(p, "graphSignature"))?
+	if graph.kind!=data.OBJECT||_version(graph, "version", 0)!=2 { fail("Replay signature must contain Graph v2") }
+	if !_is_stage(p) { fail("Invalid replay timeline or stage") }
+	if !_is_camera(data.member(p, "camera")) { fail("Invalid replay camera") }
+	if !_is_seeded(p) { fail("Invalid replay seed mode") }
+	let values = data.member(p, "parameters")
+	if values.kind!=data.OBJECT||len(values.items)>_MOST_PARAMETERS { fail("Invalid replay parameters") }
+	for i in 0..len(values.names) {
+		let spec = data.member(data.member(graph, "instanceParameters"), values.names[i])
+		let low = data.member(spec, "min")
+		let high = data.member(spec, "max")
+		let known = _is_word(values.names[i])&&_within(values.items[i], -1000000.0, 1000000.0)&&low.kind==data.NUMBER&&high.kind==data.NUMBER
+		if !known||!_within(values.items[i], f64(low.text), f64(high.text)) { fail("Invalid replay scalar: "+values.names[i]) }
+	}
+}
+
+// {"preset", "project"}
+fn _checked(q: data.Node) -> data.Node! {
+	_check(data.member(q, "preset"), _said(q, "project"))?
+	return data.new_object()
+}
+
+// ---- files that moved
+
+// {"preset"}: the GUIDs of its files.
+fn _wanted(q: data.Node) -> data.Node! {
+	let p = data.member(q, "preset")
+	let rows = data.member(p, "dependencies")
+	let version = _version(p, "dependencyVersion", 1)
+	if rows.kind!=data.LIST||len(rows.items)>_MOST_ROWS||version<1||version>3 { fail("Replay has no supported dependency baseline") }
+	let out = data.new_list()
+	let seen: {str: bool} = {}
+	for row in rows.items {
+		let path = _said(row, "path")
+		let guid = _said(row, "guid")
+		let known = starts_with(path, "content/")&&len(path)<=replays.MOST_PATH&&!has(seen, path)&&data.member(row, "content").kind==data.TEXT
+		if !known||data.has_name(row, "guid")&&!replays.is_guid(guid) { fail("Invalid replay dependency baseline") }
+		seen[path] = true
+		if guid!="" { push(out.items, data.text_of(guid)) }
+	}
+	return out
+}
+
+fn _change(to, state, detail: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "to", data.text_of(to))
+	data.put(out, "state", data.text_of(state))
+	data.put(out, "detail", data.text_of(detail))
+	return out
+}
+
+// {"preset", "found": GUID and the paths of all files with it}: where each file is now. The host compares the "unchanged" ones.
+fn _targets(q: data.Node) -> data.Node! {
+	let found = data.member(q, "found")
+	let out = data.new_list()
+	for row in data.member(data.member(q, "preset"), "dependencies").items {
+		let path = _said(row, "path")
+		let guid = _said(row, "guid")
+		let places = data.member(found, guid).items
+		if guid=="" { push(out.items, _change(path, "unchanged", "")) } else if len(places)==0 {
+			push(out.items, _change(path, "missing", "GUID not found"))
+		} else if len(places)>1 {
+			push(out.items, _change(path, "conflict", "Duplicate GUID"))
+		} else {
+			push(out.items, _change(places[0].text, "unchanged", ""))
+		}
+	}
+	return out
+}
+
+// {"preset", "targets": as above, with what the host has seen}: the plan. The host asks once more if the files of "candidate" are those of
+// its graph, because a file may name others beside itself.
+fn _plan(q: data.Node) -> data.Node! {
+	let p = data.member(q, "preset")
+	let rows = data.member(p, "dependencies").items
+	let targets = data.member(q, "targets").items
+	let changes = data.new_list()
+	let expected: {str: data.Node} = {}
+	let from: [str] = []
+	let to: [str] = []
+	var conflicts = false
+	let source = data.write(p)
+	for i in 0..len(rows) {
+		let path = _said(rows[i], "path")
+		let now = _said(targets[i], "to")
+		var state = _said(targets[i], "state")
+		var detail = _said(targets[i], "detail")
+		if state=="unchanged" {
+			if has(expected, now) {
+				state = "conflict"
+				detail = "Multiple old dependencies map to one destination"
+			} else {
+				if now!=path {
+					state = "moved"
+					push(from, path)
+					push(to, now)
+				}
+				expected[now] = data.new_object()
+				ops.with_all(expected[now], rows[i])
+				data.put(expected[now], "path", data.text_of(now))
+			}
+		}
+		conflicts = conflicts||state!="unchanged"&&state!="moved"
+		let change = data.new_object()
+		data.put(change, "from", data.text_of(path))
+		ops.with_all(change, _change(now, state, detail))
+		if data.has_name(rows[i], "guid") { data.put(change, "guid", data.member(rows[i], "guid")) }
+		push(changes.items, change)
+	}
+	let out = data.new_object()
+	data.put(out, "changes", changes)
+	if conflicts {
+		data.put(out, "state", data.text_of("conflict"))
+		return out
+	}
+	let candidate = data.new_object()
+	ops.with_all(candidate, p)
+	if len(from)>0 { data.put(candidate, "graphSignature", data.text_of(replays.with_names(_said(p, "graphSignature"), from, to)?)) }
+	let list = data.new_list()
+	let paths = keys(expected)
+	sort(paths)
+	for path in paths { push(list.items, expected[path]) }
+	data.put(candidate, "dependencies", list)
+	let text = data.write(candidate)
+	if len(text)>_MOST_BYTES { return _unlike(changes) }
+	data.put(out, "state", data.text_of(len(from)==0 ? "matching" : "ready"))
+	// It shows that a plan is old, and is no protection.
+	var revision = replays.MIX_START
+	for s in [source, text] { revision = replays.mixed(replays.mixed(revision, data.bytes_of(s)), [0xff]) }
+	data.put(out, "planRevision", data.text_of(str(revision)))
+	data.put(out, "candidate", candidate)
+	return out
+}
+
+fn _unlike(changes: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "changes", changes)
+	data.put(out, "state", data.text_of("conflict"))
+	data.put(out, "detail", data.text_of("Remapped graph does not reproduce the recorded dependency closure"))
+	return out
+}
+
+// {"plan"}, when the files of its candidate are others.
+fn _refused(q: data.Node) -> data.Node! = _unlike(data.member(data.member(q, "plan"), "changes"))
+
+// ---- between projects
+
+// Neither the path of the project nor what is not known goes along. The graph itself is there, its files are not.
+fn _recipe(p: data.Node) -> data.Node {
+	let out = data.new_object()
+	for key in _KEPT {
+		if data.has_name(p, key) { data.put(out, key, data.member(p, key)) }
+	}
+	return out
+}
+
+fn _export(q: data.Node) -> data.Node! {
+	let portable = data.new_object()
+	data.put(portable, "format", data.text_of(_PORTABLE))
+	data.put(portable, "version", data.number_of(1))
+	data.put(portable, "recipe", _recipe(data.member(q, "preset")))
+	if len(data.write(portable))>_MOST_BYTES { fail("Portable replay exceeds 64 KiB") }
+	let out = data.new_object()
+	data.put(out, "portable", portable)
+	return out
+}
+
+// {"portable", "project"}: the preset for this project.
+fn _import(q: data.Node) -> data.Node! {
+	let portable = data.member(q, "portable")
+	let recipe = data.member(portable, "recipe")
+	let named = portable.kind==data.OBJECT&&_said(portable, "format")==_PORTABLE&&_version(portable, "version", -1)==1
+	if !named||len(data.write(portable))>_MOST_BYTES||recipe.kind!=data.OBJECT||data.has_name(recipe, "projectPath") {
+		fail("Invalid portable replay envelope")
+	}
+	let out = _recipe(recipe)
+	data.put(out, "projectPath", data.text_of(_said(q, "project")))
+	if len(data.write(out))>_MOST_BYTES { fail("Replay exceeds target size limit") }
+	_check(out, _said(q, "project"))?
+	// Only the most complete list of files, and never a new one in its place without a word.
+	if _version(out, "dependencyVersion", 0)!=3||data.member(out, "dependencies").kind!=data.LIST {
+		fail("Portable replay requires a version 3 dependency manifest")
+	}
+	return out
+}
+
+fn _part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names, as a group of ops.fdg that is not in the list of operations.
+fn table() -> [ops.Op] {
+	return [
+		_part_of("check", _checked),
+		_part_of("wanted", _wanted),
+		_part_of("targets", _targets),
+		_part_of("plan", _plan),
+		_part_of("refused", _refused),
+		_part_of("export", _export),
+		_part_of("import", _import),
+	]
+}

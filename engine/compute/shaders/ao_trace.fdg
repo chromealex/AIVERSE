@@ -1,0 +1,354 @@
+// Rays of the ambient shade through the trees of ao_scene.fdg (engine/render/LumaWeaveHybridAoSoftwareTrace.h). An answer is only given
+// when it is sure: an edge that is hit too close, a texel that could be another, too many nodes or wrong data leave it unknown.
+use ao_scene as scene
+
+const COPIES = feature("copies") // the tree has copies of things
+const HOLES = feature("holes")
+const THROUGH = feature("through") // some light goes through thin sheets
+const HINT = feature("hint") // a shorter ray was tried before
+// shaders.py: trace = trace
+// shaders.py: trace_copies = trace: copies
+// shaders.py: trace_holes = trace: holes
+// shaders.py: trace_copies_holes = trace: copies holes
+// shaders.py: trace_through = trace: holes through
+// shaders.py: trace_copies_through = trace: copies holes through
+// shaders.py: trace_hint = trace: copies hint
+
+struct Params {
+	counts: uvec4 // rays, triangles, nodes, most nodes to visit
+	origin: vec4 // of the tree; w: how much larger boxes are taken
+	settings: vec4 // error of a distance, widest answer, how close to an edge, how flat along the ray
+	tree: uvec4 // root, places, texels, kind of the source: from 3 on its triangles say whether they are right
+	through: vec4 // widest answer
+}
+
+value struct Cover {
+	state: int // 0: wrong data, 1: not sure, 2: known
+	sheet: bool
+	low, high, cut: float
+}
+
+fn covers(state: int) -> Cover { return Cover { state: state, sheet: false, low: 0.0, high: 0.0, cut: 0.0 } }
+
+fn wrapped(i, n: int, repeats: bool) -> int {
+	if !repeats { return clamp(i, 0, n-1) }
+	let v = i%n
+	return select(v, v+n, v<0)
+}
+
+// Lowest and highest alpha of a texel, or below zero.
+fn alpha_of(texels: [u32], i: u32) -> vec2 {
+	let bits = texels[i]
+	let low = bits&255
+	let high = bits>>8&255
+	if bits>>16!=0||low>high { return vec2(-1.0) }
+	return vec2(float(low), float(high))/255.0
+}
+
+fn between(a, b, c, d: vec2, x, y: float) -> vec2 { return mix(mix(a, b, x), mix(c, d, x), y) }
+
+// How much of the light a cutout holds at (u, v): from low to high. `edge`: error of u and v.
+fn cover(cutouts: [scene.Cutout], texels: [u32], i, texel_count: u32, w, u, v, edge: float) -> Cover {
+	let c = cutouts[i]
+	let first = c.page.x
+	let width = c.page.y
+	let height = c.page.z
+	let flags = c.page.w
+	if width==0||height==0||width>4096||height>4096||(flags&~u32(31))!=0||(flags&16)!=0&&((flags&1)==0||width>64||height>64) { return covers(0) }
+	if first>=texel_count||width*height>texel_count-first { return covers(0) }
+	let sheet = (flags&8)!=0
+	if sheet&&!THROUGH { return covers(0) }
+	let uv0 = c.uv01.xy
+	let uv1 = c.uv01.zw
+	let uv2 = c.uv2_alpha01.xy
+	if !(scene.within(vec3(uv0, uv1.x), 1000000.0)&&scene.within(vec3(uv1.y, uv2), 1000000.0)) { return covers(0) }
+	let a0 = c.uv2_alpha01.z
+	let a1 = c.uv2_alpha01.w
+	let a2 = c.alpha2_cut_errors.x
+	let cut = c.alpha2_cut_errors.y
+	let uv_error = c.alpha2_cut_errors.z
+	let error = c.alpha2_cut_errors.w
+	if !(a0>=0.0&&a0<=1.0&&a1>=0.0&&a1<=1.0&&a2>=0.0&&a2<=1.0&&cut>=0.0&&cut<=1.0&&(!sheet||cut==0.0)) { return covers(0) }
+	if !(uv_error>=0.0&&uv_error<=0.25&&error>=0.0&&error<=1.0) { return covers(0) }
+	var span = vec2(0.0)
+	if width==1&&height==1 {
+		span = alpha_of(texels, first)
+		if span.x<0.0 { return covers(0) }
+	} else {
+		let nearest = (flags&1)!=0
+		let place = uv0*w+uv1*u+uv2*v
+		let guard = vec2(uv_error)+edge*(abs(uv1-uv0)+abs(uv2-uv0))
+		let size_ = vec2(float(width), float(height))
+		let bias = vec2(select(0.5, 0.0, nearest))
+		let low = (place-guard)*size_-bias
+		let high = (place+guard)*size_-bias
+		if !(abs(low.x)<=8000000.0&&abs(low.y)<=8000000.0&&abs(high.x)<=8000000.0&&abs(high.y)<=8000000.0&&low.x<=high.x&&low.y<=high.y) { return covers(0) }
+		let cell = floor(low)
+		let last = floor(high)
+		let around = (flags&2)!=0
+		let along = (flags&4)!=0
+		let n = int(width)
+		let m = int(height)
+		if (flags&16)!=0 {
+			// Each texel holds all that a filter can see there, so up to four of them are enough.
+			if last.x-cell.x>1.0||last.y-cell.y>1.0 { return covers(1) }
+			span = vec2(1.0, 0.0)
+			for y in int(cell.y)..int(last.y)+1 {
+				for x in int(cell.x)..int(last.x)+1 {
+					let q = alpha_of(texels, first+u32(wrapped(y, m, along))*width+u32(wrapped(x, n, around)))
+					if q.x<0.0 { return covers(0) }
+					span = vec2(min(span.x, q.x), max(span.y, q.y))
+				}
+			}
+		} else {
+			if cell.x!=last.x||cell.y!=last.y { return covers(1) }
+			let x0 = u32(wrapped(int(cell.x), n, around))
+			let y0 = u32(wrapped(int(cell.y), m, along))
+			span = alpha_of(texels, first+y0*width+x0)
+			if span.x<0.0 { return covers(0) }
+			if !nearest {
+				let x1 = u32(wrapped(int(cell.x)+1, n, around))
+				let y1 = u32(wrapped(int(cell.y)+1, m, along))
+				let b = alpha_of(texels, first+y0*width+x1)
+				let d = alpha_of(texels, first+y1*width+x0)
+				let e = alpha_of(texels, first+y1*width+x1)
+				if b.x<0.0||d.x<0.0||e.x<0.0 { return covers(0) }
+				let f = clamp(low-cell, vec2(0.0), vec2(1.0))
+				let g = clamp(high-cell, vec2(0.0), vec2(1.0))
+				let p = between(span, b, d, e, f.x, f.y)
+				let q = between(span, b, d, e, g.x, f.y)
+				let r = between(span, b, d, e, f.x, g.y)
+				let s = between(span, b, d, e, g.x, g.y)
+				span = vec2(min(min(p.x, q.x), min(r.x, s.x)), max(max(p.y, q.y), max(r.y, s.y)))
+			}
+		}
+	}
+	let own = a0*w+a1*u+a2*v
+	let own_guard = edge*(abs(a1-a0)+abs(a2-a0))
+	let low = max(0.0, span.x*clamp(own-own_guard, 0.0, 1.0)-error)
+	let high = min(1.0, span.y*clamp(own+own_guard, 0.0, 1.0)+error)
+	if !(low>=0.0&&low<=high&&high<=1.0) { return covers(0) }
+	return Cover { state: 2, sheet: sheet, low: low, high: high, cut: cut }
+}
+
+// What a blocker at a distance leaves of the light: more, the farther it is.
+fn faded(near, far, end: float) -> vec2 {
+	let f = vec2(near, far)/end
+	return f*f*(vec2(3.0)-2.0*f)
+}
+
+fn wider(a, b: vec2) -> vec2 { return clamp(a*b+vec2(-0.00001, 0.00001), vec2(0.0), vec2(1.0)) }
+
+fn unknown() -> scene.Evidence { return scene.Evidence { distance: vec4(0.0), validity: uvec4(0) } }
+
+// The whole way through the tree.
+fn look(triangles: [scene.Triangle], nodes: [scene.Node], places: [scene.Place], cutouts: [scene.Cutout], texels: [u32], params: Params, ray_from, ray_way: vec4) -> scene.Evidence {
+	let start = ray_way.w
+	let end = ray_from.w
+	let error = params.settings.x
+	let edge = params.settings.z
+	let world_from = ray_from.xyz-params.origin.xyz
+	let world_way = ray_way.xyz
+	var from = world_from
+	var way = world_way
+	var way_length = float(1.0)
+	var plane_error = error
+	var stack = array(64, u32(0))
+	stack[0] = params.tree.x
+	var depth = u32(1)
+	var visits = u32(0)
+	var base = u32(0)
+	var in_copy = false
+	var found = false
+	var unsure = false
+	var best = end
+	var seen = vec2(1.0) // share of light that is seen, lowest and highest
+	var passed = vec2(1.0)
+	var layers = 0
+	while depth>0 {
+		if COPIES {
+			// Done with the thing: back to the tree of the world.
+			if in_copy&&depth==base {
+				in_copy = false
+				from = world_from
+				way = world_way
+				way_length = 1.0
+				plane_error = error
+			}
+		}
+		if visits>=params.counts.w { return unknown() }
+		visits += 1
+		depth -= 1
+		let id = stack[depth]
+		if id>=params.counts.z { return unknown() }
+		let node = nodes[id]
+		if !scene.right_box(node) { return unknown() }
+		var low = start
+		var high = end
+		var meets = true
+		for k in 0..3 {
+			let a = node.low[k]-params.origin.w
+			let b = node.high[k]+params.origin.w
+			if way[k]==0.0 {
+				if from[k]<a||from[k]>b { meets = false }
+			} else {
+				let x = (a-from[k])/way[k]
+				let y = (b-from[k])/way[k]
+				if !(scene.finite(x)&&scene.finite(y)) { return unknown() }
+				low = max(low, min(x, y))
+				high = min(high, max(x, y))
+			}
+		}
+		if !meets||low>high { continue }
+		let first = node.links.x
+		let count = node.links.y
+		if COPIES {
+			if scene.is_copy(node) {
+				if in_copy||first>=params.tree.y||node.links.z>=params.counts.z||node.links.z==id||depth>=64 { return unknown() }
+				let place = places[first]
+				if !(place.facts.y==1.0&&place.facts.x>=1.0&&place.facts.x<=129.0) { return unknown() }
+				from = vec3(dot(place.x.xyz, world_from)+place.x.w, dot(place.y.xyz, world_from)+place.y.w, dot(place.z.xyz, world_from)+place.z.w)
+				way = vec3(dot(place.x.xyz, world_way), dot(place.y.xyz, world_way), dot(place.z.xyz, world_way))
+				way_length = length(way)
+				plane_error = error*place.facts.x
+				if !(scene.within(from, 1000000.0)&&way_length>=1.0/129.0&&way_length<=129.0&&plane_error>=0.0&&plane_error<=1000000.0) { return unknown() }
+				// The way keeps its length, so a distance along it is still one of the world.
+				in_copy = true
+				base = depth
+				stack[depth] = node.links.z
+				depth += 1
+				continue
+			}
+		}
+		if count==0 {
+			if depth>62||node.links.z>=params.counts.z||node.links.w>=params.counts.z||node.links.z==node.links.w { return unknown() }
+			stack[depth] = node.links.z
+			stack[depth+1] = node.links.w
+			depth += 2
+			continue
+		}
+		if count>8||first>=params.counts.y||count>params.counts.y-first { return unknown() }
+		if COPIES { if !in_copy { return unknown() } }
+		for j in first..first+count {
+			let t = triangles[j]
+			if params.tree.w>=3 {
+				if t.a.w!=1.0||t.b.w!=1.0 { return unknown() }
+				if !HOLES { if t.c.w!=1.0 { return unknown() } }
+			}
+			let a = t.b.xyz-t.a.xyz
+			let b = t.c.xyz-t.a.xyz
+			let h = cross(way, b)
+			let normal = cross(a, b)
+			let area = length(normal)
+			let det = dot(a, h)
+			if !(area>0.0&&scene.finite(area)&&scene.finite(det)) { return unknown() }
+			let s = from-t.a.xyz
+			if abs(det)<=params.settings.w*area*way_length {
+				let p0 = dot(s+way*start, normal)/area
+				let p1 = dot(s+way*end, normal)/area
+				if !(scene.finite(p0)&&scene.finite(p1)) { return unknown() }
+				if p0<=plane_error&&p1>=-plane_error||p1<=plane_error&&p0>=-plane_error { unsure = true }
+				continue
+			}
+			let q = cross(s, a)
+			let u = dot(s, h)/det
+			let v = dot(way, q)/det
+			let hit = dot(b, q)/det
+			if !(scene.finite(u)&&scene.finite(v)&&scene.finite(hit)) { return unknown() }
+			let w = 1.0-u-v
+			if u<-edge||v<-edge||w<-edge||hit<start-error||hit>end+error { continue }
+			if u<=edge||v<=edge||w<=edge||hit<start+error||hit>end-error {
+				unsure = true
+				continue
+			}
+			if HOLES {
+				if t.c.w!=1.0 {
+					if !(t.c.w<=-1.0&&t.c.w>=-4000000.0&&floor(t.c.w)==t.c.w) { return unknown() }
+					let which = u32(-t.c.w-1.0)
+					if which>=params.counts.y { return unknown() }
+					let c = cover(cutouts, texels, which, params.tree.z, w, u, v, edge)
+					if c.state==0 { return unknown() }
+					if c.state==1 {
+						unsure = true
+						continue
+					}
+					if THROUGH {
+						if c.sheet {
+							layers += 1
+							if layers>32 { return unknown() }
+							let f = faded(clamp((hit-error)/end, 0.0, 1.0), clamp((hit+error)/end, 0.0, 1.0), 1.0)
+							seen = wider(seen, vec2(1.0-c.high*(1.0-f.x), 1.0-c.low*(1.0-f.y)))
+							passed = wider(passed, vec2(1.0-c.high, 1.0-c.low))
+							continue
+						}
+					}
+					if c.high<c.cut { continue }
+					if c.low<c.cut {
+						unsure = true
+						continue
+					}
+				}
+			}
+			if !found||hit<best {
+				best = hit
+				found = true
+			}
+		}
+	}
+	if unsure { return unknown() }
+	if THROUGH {
+		if found {
+			seen = wider(seen, faded(max(start, best-error), min(end, best+error), end))
+			passed = vec2(0.0)
+		}
+		let widest = params.through.x
+		if !(widest>=0.0&&widest<=1.0&&seen.x>=0.0&&seen.x<=seen.y&&seen.y<=1.0&&passed.x>=0.0&&passed.x<=passed.y&&passed.y<=1.0) { return unknown() }
+		if !(seen.y-seen.x<=widest&&passed.y-passed.x<=widest) { return unknown() }
+		return scene.Evidence { distance: vec4((seen.x+seen.y)*0.5, seen, (passed.x+passed.y)*0.5), validity: uvec4(1, 2, 1, 0) }
+	}
+	if !found { return scene.Evidence { distance: vec4(0.0), validity: uvec4(1, 0, 0, 0) } }
+	let near = max(start, best-error)
+	let far = min(end, best+error)
+	if !(far-near<=params.settings.y) { return unknown() }
+	return scene.Evidence { distance: vec4(near+(far-near)*0.5, 0.0, 0.0, 0.0), validity: uvec4(1, 1, 1, 0) }
+}
+
+// Whether a source of this kind belongs to this kernel.
+fn right_kind(kind: u32) -> bool {
+	if THROUGH { if kind!=8&&kind!=9 { return false } } else {
+		if HOLES { if kind!=6&&kind!=7 { return false } } else { if kind>=6 { return false } }
+	}
+	let copies = kind==5||kind==7||kind==9
+	if COPIES { return copies }
+	return !copies
+}
+
+// decisions: 0 for a wrong ray, 1 when no shorter ray was tried, 2 when its answer is taken, 3 when it did not help.
+@compute(64)
+fn trace(@builtin(global_invocation_id) id: uvec3, triangles: [scene.Triangle], nodes: [scene.Node], rays: [scene.Ray], results: [scene.Evidence], places: [scene.Place], cutouts: [scene.Cutout], texels: [u32], short_rays: [scene.Ray], short_results: [scene.Evidence], decisions: [u32], params: Params) {
+	let i = id.x
+	if i>=params.counts.x { return }
+	results[i] = unknown()
+	if HINT { decisions[i] = 0 }
+	if !right_kind(params.tree.w) { return }
+	let from = rays[i].from
+	let way = rays[i].way
+	let long = length(way.xyz)
+	if !(long>0.999&&long<1.001&&way.w>=0.0&&from.w>way.w&&from.w<=1000000.0&&scene.within(from.xyz-params.origin.xyz, 1000000.0)) { return }
+	if HINT {
+		// A sure hit of the same but shorter ray is the nearest hit of this one too. That it hits nothing says nothing.
+		let other = short_rays[i]
+		let answer = short_results[i]
+		let hit = answer.distance.x
+		let cut = other.from.w
+		let same = other.way.x==way.x&&other.way.y==way.y&&other.way.z==way.z&&other.way.w==way.w&&other.from.x==from.x&&other.from.y==from.y&&other.from.z==from.z
+		let tried = same&&cut>way.w&&cut<from.w
+		decisions[i] = select(1, 3, tried)
+		if tried&&answer.validity.x==1&&answer.validity.y==1&&answer.validity.z==1&&answer.validity.w==0&&hit>way.w&&cut-hit>2.0*params.settings.x+0.00001*max(1.0, abs(hit)) {
+			decisions[i] = 2
+			results[i] = answer
+			return
+		}
+	}
+	results[i] = look(triangles, nodes, places, cutouts, texels, params, from, way)
+}

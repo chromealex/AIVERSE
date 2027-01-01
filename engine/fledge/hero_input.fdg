@@ -1,0 +1,113 @@
+// What a player says to a hero (engine/net/HeroInput.h): the stick, the aim and the fire button in one number, and the buttons of abilities.
+// Angles are in steps of 1/65536 of a turn: 0 is +z, 16384 is +x. Lengths of a stick go up to 1000.
+use math
+use real
+
+const STEPS: long = 65536
+const FULL: long = 1000
+const AIM: long = 4398046511104
+const FIRE: long = 8796093022208
+
+value struct HeroStick {
+	way: int
+	length: int
+	aim_way: int
+	aim: bool
+	fire: bool
+}
+
+fn pack(s: HeroStick) -> long = long(s.way&65535)|(min(max(long(s.length), 0), FULL)<<16)|(long(s.aim_way&65535)<<26)|(s.aim ? AIM : 0)|(s.fire ? FIRE : 0)
+
+// Any number gives a sound stick.
+fn unpack(p: long) -> HeroStick = HeroStick { way: int(p&65535), length: int(min((p>>16)&1023, FULL)), aim_way: int((p>>26)&65535), aim: p&AIM!=0, fire: p&FIRE!=0 }
+
+// The nearest of so many ways around; 0: as it is.
+fn sector(way: long, sectors: int) -> int {
+	let w = (way%STEPS+STEPS)%STEPS
+	if sectors<=0||long(sectors)>=STEPS { return int(w) }
+	let n = long(sectors)
+	return int((w*n*2+STEPS)/(STEPS*2)%n*STEPS/n)
+}
+
+// Up to the next of so many steps; 0 in the dead zone.
+fn level(length: long, steps: int, dead: long) -> int {
+	if length<=dead||length<=0 { return 0 }
+	let l = min(length, FULL)
+	if steps<=0 { return int(l) }
+	let n = long(steps)
+	return int((l*n+FULL-1)/FULL*FULL/n)
+}
+
+fn way_x[T: real.Real](way: int, like: T) -> T = real.sine(real.from_steps(like, long(way&65535)))
+fn way_z[T: real.Real](way: int, like: T) -> T = real.cosine(real.from_steps(like, long(way&65535)))
+
+// A button of an ability: which one, how it is touched (0 tap, 1 down, 2 up, 3 called off), and the way of its stick, -1 without one.
+value struct HeroButton {
+	which: int // -1: not sound
+	touch: int
+	way: int
+}
+
+fn button(p: long) -> HeroButton = HeroButton { which: p<0||p>>42!=0 ? -1 : int(p&255), touch: int((p>>8)&3), way: p&1024!=0 ? int((p>>16)&65535) : -1 }
+
+const ESCAPE = 255 // the button that saves a hero, not one of its kind
+
+// What a button says as a number: `way` -1 for none, `far` in 1/1000 of the reach (0: all of it); `aimed`: the point of the command counts, also at 0.
+fn button_said(which, touch, way, far: int, aimed: bool) -> long {
+	let at = long(which&255)|(long(touch&3)<<8)|(min(max(long(far), 0), FULL)<<32)
+	return at|(way>=0 ? 1024|(long(way&65535)<<16) : 0)|(aimed ? 2048 : 0)
+}
+
+// The sticks of a player: only a change has to be sent, since a hero does what it was told last until it is told something else.
+struct Hands {
+	sectors: int // ways around
+	steps: int   // lengths of the stick
+	dead: f32
+	last: long   // what was said
+	spoke: bool
+}
+
+fn hands() -> Hands = Hands { sectors: 45, steps: 1, dead: 0.05, last: 0, spoke: false }
+
+// The number for a command, if it is another than before.
+fn moved(h: Hands, mx, mz, ax, az: f32, fire: bool) -> long? {
+	let now = pack(stick(mx, mz, ax, az, fire, h.sectors, h.steps, h.dead))
+	if h.spoke&&now==h.last { return none }
+	h.last = now
+	h.spoke = true
+	return now
+}
+
+fn way_of(x, z: f32) -> int {
+	let a = math.atan2(f64(x), f64(z))/6.283185307179586
+	return int(long(math.round((a<0.0 ? a+1.0 : a)*65536.0))&65535)
+}
+
+// Sticks as ways over the ground, not longer than 1.
+fn stick(mx, mz, ax, az: f32, fire: bool, sectors, steps: int, dead: f32) -> HeroStick {
+	let length = level(long(math.roundf(min(1.0, sqrt(mx*mx+mz*mz))*1000.0)), steps, long(dead*1000.0))
+	let aim = sqrt(ax*ax+az*az)>dead
+	return HeroStick { way: length>0 ? sector(long(way_of(mx, mz)), sectors) : 0, length, aim_way: aim ? way_of(ax, az) : 0, aim, fire }
+}
+
+test "a stick there and back" {
+	let s = stick(0.5, 0.0, 0.0, -1.0, true, 45, 1, 0.05)
+	assert s.length==1000&&s.way==sector(16384, 45)&&s.aim&&s.aim_way==32768&&s.fire
+	let b = unpack(pack(s))
+	assert b.way==s.way&&b.length==s.length&&b.aim_way==s.aim_way&&b.aim&&b.fire
+	assert unpack(-1).length==1000
+	assert stick(0.01, 0.0, 0.0, 0.0, false, 45, 1, 0.05).length==0
+	assert sector(65535, 45)==0&&sector(-1, 0)==65535
+	assert level(1, 4, 0)==250&&level(1000, 4, 0)==1000
+}
+
+test "a button" {
+	let p = button_said(3, 2, 512, 400, true)
+	assert button(p).which==3&&button(p).touch==2&&button(p).way==512&&(p>>32)==400&&p&2048!=0
+	assert button(button_said(ESCAPE, 0, -1, 0, false)).way==-1
+	let h = hands()
+	assert moved(h, 0.0, 0.0, 0.0, 0.0, false)?==0&&moved(h, 0.01, 0.0, 0.0, 0.0, false)==none&&moved(h, 1.0, 0.0, 0.0, 0.0, false)!=none
+	assert button(0).which==0&&button(0).way==-1
+	assert button(1024|(512<<16)|512).touch==2&&button(1024|(512<<16)).way==512
+	assert button(-5).which==-1
+}

@@ -1,0 +1,289 @@
+// The metal plate of the sprite grid demo: its painted picture and its sheet, which gives way where it is hit
+use math
+use solids
+
+const WIDTH = 1280
+const HEIGHT = 512
+const _DARK = 0x20262b
+
+// ---- the picture: rounded boxes and strokes with smooth edges
+
+// How far a point is outside of a shape, below zero inside
+value struct _Shape {
+	from, to: vec2 // the middle of a box and its half size without the rounding, or the ends of a stroke
+	radius: f32
+	stroke: bool
+}
+
+fn _away(s: _Shape, x, y: f32) -> f32 {
+	if s.stroke {
+		let along = s.to-s.from
+		let px: f32 = x-s.from.x
+		let py: f32 = y-s.from.y
+		let k: f32 = min(max((px*along.x+py*along.y)/max(0.001, dot(along, along)), 0.0), 1.0)
+		let dx: f32 = px-along.x*k
+		let dy: f32 = py-along.y*k
+		return sqrt(dx*dx+dy*dy)-s.radius
+	}
+	let dx: f32 = abs(x-s.from.x)-s.to.x
+	let dy: f32 = abs(y-s.from.y)-s.to.y
+	let ox: f32 = max(dx, 0.0)
+	let oy: f32 = max(dy, 0.0)
+	return sqrt(ox*ox+oy*oy)+min(max(dx, dy), 0.0)-s.radius
+}
+
+fn _part(rgb, shift: int) -> f32 { return f32(rgb>>shift&255) }
+
+fn _cover(px: [vec3], x0, y0, x1, y1: f32, rgb: int, s: _Shape) {
+	let colour = vec3(_part(rgb, 16), _part(rgb, 8), _part(rgb, 0))
+	for y in max(0, int(y0)-2)..min(HEIGHT, int(y1)+3) {
+		for x in max(0, int(x0)-2)..min(WIDTH, int(x1)+3) {
+			let a: f32 = 0.5-_away(s, f32(x)+0.5, f32(y)+0.5)
+			if a<=0.0 { continue }
+			let i = y*WIDTH+x
+			px[i] = a>=1.0 ? colour : px[i]*(1.0-a)+colour*a
+		}
+	}
+}
+
+fn _rect(px: [vec3], x, y, w, h, r: f32, rgb: int) {
+	let half_w: f32 = w/2.0
+	let half_h: f32 = h/2.0
+	_cover(px, x, y, x+w, y+h, rgb, _Shape { from: vec2(x+half_w, y+half_h), to: vec2(half_w-r, half_h-r), radius: r, stroke: false })
+}
+
+fn _stroke(px: [vec3], ax, ay, bx, by, r: f32, rgb: int) {
+	_cover(px, min(ax, bx)-r, min(ay, by)-r, max(ax, bx)+r, max(ay, by)+r, rgb, _Shape { from: vec2(ax, ay), to: vec2(bx, by), radius: r, stroke: true })
+}
+
+// AX-07: x and y of both ends of every stroke
+fn _letters() -> [int] {
+	return [
+		110, 296, 165, 118, 165, 118, 220, 296, 130, 240, 200, 240,
+		268, 118, 372, 296, 372, 118, 268, 296,
+		424, 208, 486, 208,
+		560, 118, 616, 118, 560, 296, 616, 296, 536, 144, 536, 270, 640, 144, 640, 270,
+		536, 144, 560, 118, 616, 118, 640, 144, 536, 270, 560, 296, 616, 296, 640, 270,
+		692, 118, 800, 118, 800, 118, 730, 296,
+	]
+}
+
+// The picture, four bytes a pixel
+fn painting() -> [u8] {
+	let px: [vec3] = array(WIDTH*HEIGHT, vec3(15.3, 20.4, 25.5))
+	let w: f32 = f32(WIDTH)
+	let h: f32 = f32(HEIGHT)
+	_rect(px, 4.0, 4.0, w-8.0, h-8.0, 34.0, 0x8d9aa2)
+	_rect(px, 10.0, 12.0, w-20.0, h-22.0, 32.0, 0x4e5e68)
+	_rect(px, 38.0, 38.0, w-76.0, h-76.0, 26.0, 0x1c252c)
+	for i in 0..24 {
+		_rect(px, 46.0, 46.0+f32(i)*17.5, w-92.0, 18.5, i==0||i==23 ? 9.0 : 0.0, (0xf2-i*2)<<16|(0x9c-i*2)<<8|0x2a)
+	}
+	_rect(px, 78.0, 80.0, w-156.0, 7.0, 3.0, 0xffd68a)
+	_rect(px, 78.0, 424.0, w-156.0, 7.0, 3.0, 0x7b2f18)
+	for i in 0..9 {
+		for k in 0..10 {
+			let x: f32 = 100.0+38.0*f32(i)+2.4*f32(k)
+			_stroke(px, x, 392.0, x+24.0, 342.0, 2.6, _DARK)
+		}
+	}
+	let ends = _letters()
+	for i in 0..len(ends)/4 { _stroke(px, f32(ends[i*4]), f32(ends[i*4+1]), f32(ends[i*4+2]), f32(ends[i*4+3]), 13.0, _DARK) }
+	for i in 0..4 {
+		_rect(px, 872.0, 136.0+64.0*f32(i), 316.0, 30.0, 13.0, 0x632e1f)
+		_rect(px, 872.0, 141.0+64.0*f32(i), 316.0, 22.0, 10.0, _DARK)
+	}
+	for i in 0..6 {
+		for k in 0..2 {
+			let x: f32 = 44.0+238.4*f32(i)
+			let y: f32 = k==0 ? 24.0 : h-24.0
+			_rect(px, x-13.0, y-13.0, 26.0, 26.0, 13.0, 0x18232b)
+			_rect(px, x-10.0, y-10.0, 20.0, 20.0, 10.0, 0xb1bcc1)
+			_rect(px, x-7.0, y-2.0, 14.0, 4.0, 2.0, 0x27353e)
+		}
+	}
+	let out: [u8] = array(WIDTH*HEIGHT*4, 0)
+	for i in 0..len(px) {
+		let p = px[i]
+		out[i*4] = int(p.x+0.5)
+		out[i*4+1] = int(p.y+0.5)
+		out[i*4+2] = int(p.z+0.5)
+		out[i*4+3] = 255
+	}
+	return out
+}
+
+// ---- the sheet
+
+const WIDE: f32 = 7.2
+const TALL: f32 = 2.88
+const THICK: f32 = 0.09
+
+fn rows(columns: int) -> int { return max(2, int(f32(columns)*0.4+0.5)) }
+
+fn _share(v: f32) -> str { return str(math.floor(v*10000.0+0.5)/10000.0) }
+
+// The recipe for the sprite deformation of the engine. `hits`: x and y of each, 0..1. `strength`, `radius` in percent
+fn recipe(columns: int, hits: [f32], strength, radius: int) -> str {
+	var text = $"{{\"columns\":{columns},\"rows\":{rows(columns)},\"strength\":0"
+	for i in 0..len(hits)/2 {
+		let y = hits[i*2+1]
+		text += i==0 ? ",\"points\":[" : ","
+		text += $"{{\"x\":{_share(hits[i*2])},\"y\":{_share(y)},\"dy\":{y<0.5 ? 1 : -1},\"strength\":{f64(strength)/100.0},\"radius\":{f64(radius)/100.0}}}"
+	}
+	return text+(len(hits)>0 ? "]}" : "}")
+}
+
+struct Sheet {
+	columns, rows: int
+	at, facing: [vec3] // `facing` is as long as the triangles around the corner are large
+}
+
+// `points`: of every corner its place in the picture and how far it is pushed there. It gives way backwards by half of the push.
+fn _sheet(columns: int, points: [f32], middle: f32) -> Sheet {
+	let n = columns+1
+	let rows = len(points)/4/n-1
+	let zero = vec3(0.0, 0.0, 0.0)
+	let at = array(n*(rows+1), zero)
+	let facing = array(n*(rows+1), zero)
+	for i in 0..len(at) {
+		let dx = points[i*4+2]
+		let dy = points[i*4+3]
+		let x: f32 = dx*WIDE
+		let y: f32 = dy*TALL
+		at[i] = vec3((points[i*4]+dx-0.5)*WIDE, middle-(points[i*4+1]+dy-0.5)*TALL, -0.5*sqrt(x*x+y*y))
+	}
+	for y in 0..rows {
+		for x in 0..columns {
+			let i = y*n+x
+			let a = at[i]
+			let b = at[i+1]
+			let c = at[i+n+1]
+			let d = at[i+n]
+			let upper = solids.cross(c-a, b-a)
+			let lower = solids.cross(d-a, c-a)
+			facing[i] = facing[i]+upper+lower
+			facing[i+1] = facing[i+1]+upper
+			facing[i+n+1] = facing[i+n+1]+upper+lower
+			facing[i+n] = facing[i+n]+lower
+		}
+	}
+	return Sheet { columns: columns, rows: rows, at: at, facing: facing }
+}
+
+fn _corner(out: [f32], i: int, p, n: vec3, u, v: f32) {
+	out[i] = p.x
+	out[i+1] = p.y
+	out[i+2] = p.z
+	out[i+3] = n.x
+	out[i+4] = n.y
+	out[i+5] = n.z
+	out[i+6] = u
+	out[i+7] = v
+}
+
+fn _rim(out: [f32], i: int, p, q: vec3) {
+	let back = vec3(0.0, 0.0, -THICK)
+	let normal = solids.unit(solids.cross(q-p, back))
+	_corner(out, i, p, normal, 0.0, 0.0)
+	_corner(out, i+8, q, normal, 0.0, 0.0)
+	_corner(out, i+16, q+back, normal, 0.0, 0.0)
+	_corner(out, i+24, p+back, normal, 0.0, 0.0)
+}
+
+// The painted front, the steel behind it and the rim. Place, normal and place in the picture of every corner, eight numbers each
+fn corners(columns: int, points: [f32], middle: f32) -> [f32] {
+	let s = _sheet(columns, points, middle)
+	let at = s.at
+	let count = len(at)
+	let out: [f32] = array(count*16+(columns+s.rows)*64, 0.0)
+	for i in 0..count {
+		let normal = solids.unit(s.facing[i])
+		_corner(out, i*8, at[i], normal, points[i*4], points[i*4+1])
+		_corner(out, (count+i)*8, at[i]-vec3(0.0, 0.0, THICK), -normal, points[i*4], points[i*4+1])
+	}
+	let n = columns+1
+	let last = s.rows*n
+	for x in 0..columns {
+		let i = count*16+x*64
+		_rim(out, i, at[x], at[x+1])
+		_rim(out, i+32, at[last+x+1], at[last+x])
+	}
+	for y in 0..s.rows {
+		let i = count*16+(columns+y)*64
+		_rim(out, i, at[(y+1)*n], at[y*n])
+		_rim(out, i+32, at[y*n+columns], at[(y+1)*n+columns])
+	}
+	return out
+}
+
+// The corners of its triangles: first those of the front
+fn triangles(columns, rows: int) -> [int] {
+	let n = columns+1
+	let count = n*(rows+1)
+	let front = columns*rows*6
+	let out: [int] = array(front*2+(columns+rows)*12, 0)
+	for y in 0..rows {
+		for x in 0..columns {
+			let i = (y*columns+x)*6
+			let a = y*n+x
+			_three(out, i, a, a+n+1, a+1)
+			_three(out, i+3, a, a+n, a+n+1)
+			_three(out, front+i, a+count, a+1+count, a+n+1+count)
+			_three(out, front+i+3, a+count, a+n+1+count, a+n+count)
+		}
+	}
+	for i in 0..2*(columns+rows) {
+		let first = count*2+i*4
+		_three(out, front*2+i*6, first, first+1, first+2)
+		_three(out, front*2+i*6+3, first, first+2, first+3)
+	}
+	return out
+}
+
+fn _three(out: [int], i, a, b, c: int) {
+	out[i] = a
+	out[i+1] = b
+	out[i+2] = c
+}
+
+fn _place(out: [f32], i: int, p, n: vec3) {
+	out[i] = p.x
+	out[i+1] = p.y
+	out[i+2] = p.z
+	out[i+3] = n.x
+	out[i+4] = n.y
+	out[i+5] = n.z
+}
+
+fn _line(out: [f32], at: int, s: Sheet, i, j: int) {
+	let p = s.at[i]
+	let q = s.at[j]
+	let normal = solids.unit(s.facing[i]+s.facing[j])
+	let side = solids.unit(solids.cross(normal, q-p))*0.009
+	let up = normal*0.012
+	_place(out, at, p+up-side, normal)
+	_place(out, at+6, p+up+side, normal)
+	_place(out, at+12, q+up+side, normal)
+	_place(out, at+18, q+up-side, normal)
+}
+
+// The mesh of the sprite as thin strips a little in front of the paint: place and normal of the four corners of each
+fn lines(columns: int, points: [f32], middle: f32) -> [f32] {
+	let s = _sheet(columns, points, middle)
+	let n = columns+1
+	let out: [f32] = array(columns*s.rows*144, 0.0)
+	for y in 0..s.rows {
+		for x in 0..columns {
+			let i = (y*columns+x)*144
+			let a = y*n+x
+			_line(out, i, s, a, a+1)
+			_line(out, i+24, s, a+1, a+n+1)
+			_line(out, i+48, s, a+n+1, a)
+			_line(out, i+72, s, a, a+n+1)
+			_line(out, i+96, s, a+n+1, a+n)
+			_line(out, i+120, s, a+n, a)
+		}
+	}
+	return out
+}

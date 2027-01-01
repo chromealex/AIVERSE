@@ -1,0 +1,145 @@
+// Whole numbers of 64 bits as two halves: not every graphics API has them. They wrap, as int64_t made with unsigned steps does.
+
+value struct Wide {
+	low: u32
+	high: u32 // with the sign
+}
+
+fn whole(low: u32) -> Wide { return Wide { low: low, high: u32(0) } }
+fn wide(a: int) -> Wide { return Wide { low: u32(a), high: u32(a>>31) } }
+fn +(a, b: Wide) -> Wide {
+	let low = a.low+b.low
+	return Wide { low: low, high: a.high+b.high+select(u32(0), u32(1), low<a.low) }
+}
+fn -(a, b: Wide) -> Wide { return Wide { low: a.low-b.low, high: a.high-b.high-select(u32(0), u32(1), a.low<b.low) } }
+fn -(a: Wide) -> Wide { return whole(u32(0))-a }
+
+// The low 64 bits. The cross terms go through product_u32 too: Adreno got a plain product of a negative number wrong here.
+fn *(a, b: Wide) -> Wide {
+	let p = product_u32(a.low, b.low)
+	return Wide { low: p.low, high: p.high+product_u32(a.low, b.high).low+product_u32(a.high, b.low).low }
+}
+
+fn <(a, b: Wide) -> bool {
+	if a.high!=b.high { return int(a.high)<int(b.high) }
+	return a.low<b.low
+}
+
+// All bits of the product of two numbers without a sign.
+fn product_u32(a, b: u32) -> Wide {
+	let a0 = a&65535
+	let a1 = a>>16
+	let b0 = b&65535
+	let b1 = b>>16
+	let p00 = a0*b0
+	let p01 = a0*b1
+	let p10 = a1*b0
+	let middle = (p00>>16)+(p01&65535)+(p10&65535)
+	return Wide { low: (p00&65535)|(middle<<16), high: a1*b1+(p01>>16)+(p10>>16)+(middle>>16) }
+}
+
+fn product(a, b: int) -> Wide {
+	let p = product_u32(u32(a), u32(b))
+	return Wide { low: p.low, high: p.high-select(u32(0), u32(b), a<0)-select(u32(0), u32(a), b<0) }
+}
+
+// -1, 0 or 1.
+fn sign_of(a: Wide) -> int {
+	if int(a.high)<0 { return -1 }
+	return select(0, 1, (a.low|a.high)!=0)
+}
+
+// As numbers without a sign.
+fn below(a, b: Wide) -> bool {
+	return a.high<b.high||a.high==b.high&&a.low<b.low
+}
+
+fn _half(a: Wide) -> Wide { return Wide { low: (a.low>>1)|(a.high<<31), high: a.high>>1 } }
+
+// The largest r with r*r <= a, a number without a sign below 2^63.
+fn root(a: Wide) -> u32 {
+	var left = a
+	var r = Wide { low: u32(0), high: u32(0) }
+	var bit = Wide { low: u32(0), high: u32(1073741824) }
+	if a.high==0 { bit = Wide { low: u32(1073741824), high: u32(0) } }
+	while below(left, bit)&&(bit.low|bit.high)!=0 { bit = _half(_half(bit)) }
+	while (bit.low|bit.high)!=0 {
+		let next = r+bit
+		r = _half(r)
+		if !below(left, next) {
+			left = left-next
+			r = r+bit
+		}
+		bit = _half(_half(bit))
+	}
+	return r.low
+}
+
+// The whole part of a/b, both without a sign; b is not 0.
+fn ratio(a: Wide, b: u32) -> Wide {
+	if a.high==0 { return Wide { low: a.low/b, high: u32(0) } }
+	let high = a.high/b
+	var r = a.high%b
+	var low = u32(0)
+	for i in 0..32 {
+		let k = u32(31-i)
+		let carry = r>>31
+		r = (r<<1)|((a.low>>k)&1)
+		if carry!=0||r>=b {
+			r -= b
+			low = low|(u32(1)<<k)
+		}
+	}
+	return Wide { low: low, high: high }
+}
+
+fn is_zero(a: Wide) -> bool { return (a.low|a.high)==0 }
+fn is_negative(a: Wide) -> bool { return int(a.high)<0 }
+fn equal(a, b: Wide) -> bool { return a.low==b.low&&a.high==b.high }
+fn differing(a, b: Wide) -> Wide { return Wide { low: a.low^b.low, high: a.high^b.high } }
+
+fn size(a: Wide) -> Wide {
+	if is_negative(a) { return -a }
+	return a
+}
+
+// The bits k places down, for k from 1 to 63.
+fn bits_down(a: Wide, k: u32) -> Wide {
+	if k>=32 { return whole(a.high>>(k-32)) }
+	return Wide { low: (a.low>>k)|(a.high<<(32-k)), high: a.high>>k }
+}
+
+// a/2^k rounded down, for k from 1 to 32.
+fn down(a: Wide, k: u32) -> Wide {
+	let sign = u32(int(a.high)>>31)
+	if k==32 { return Wide { low: a.high, high: sign } }
+	return Wide { low: (a.low>>k)|(a.high<<(32-k)), high: (a.high>>k)|(sign<<(32-k)) }
+}
+
+// a/2^k rounded towards zero, for k from 1 to 32.
+fn over(a: Wide, k: u32) -> Wide {
+	if !is_negative(a) { return down(a, k) }
+	return down(a+whole(u32(4294967295)>>(32-k)), k)
+}
+
+// a/b rounded towards zero, for b > 0.
+fn quotient(a: Wide, b: u32) -> Wide {
+	let q = ratio(size(a), b)
+	if is_negative(a) { return -q }
+	return q
+}
+
+fn fits_int(a: Wide) -> bool { return a.high==u32(int(a.low)>>31) }
+
+// 2^k
+fn power(k: u32) -> Wide {
+	if k>=32 { return Wide { low: u32(0), high: u32(1)<<(k-32) } }
+	return whole(u32(1)<<k)
+}
+
+// Another number for each number, with no pattern to see: the end of SplitMix64.
+fn mixed(a: Wide) -> Wide {
+	var x = differing(a, bits_down(a, u32(30)))*Wide { low: u32(484763065), high: u32(3210233709) }
+	x = differing(x, bits_down(x, u32(27)))*Wide { low: u32(321982955), high: u32(2496678331) }
+	return differing(x, bits_down(x, u32(31)))
+}

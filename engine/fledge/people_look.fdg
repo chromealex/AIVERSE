@@ -1,0 +1,431 @@
+// The look of a person over the surfaces of an imported model: skin with freckles, pores and makeup, eyes, hair, teeth and cloth. Each role
+// makes a graph from the picture of the material (engine/character/vivid/HumanAppearance.h). `values` are those of look_fields, in order.
+use look_fields
+use look_graph as lg
+use math
+use people_surfaces as ps
+use vectors
+
+// What is known about a material and what the look decides.
+value struct LookMaterial {
+	free: vectors.Vec // how far light goes under skin, for each colour: that of ready skin, then that of this one
+	portrait, eyes, brows, teeth: int // the skin of a head, the eyes, brows and teeth of the library of heads
+	right: int // the eye on the right
+	picture, rough_picture, normal_picture: int // whether there are such pictures
+	masked, drawn: int // whether its picture cuts it out, and whether the look is drawn into a picture
+	shading, white: int // white: its colour is not used
+	normal, occlusion, cutoff, roughness, thickness: f32
+	gloss_a, gloss_b: f32
+	eye_x, eye_y, eye_size, eye_depth: f32
+}
+
+struct Worn {
+	graph: lg.Graph
+	material: LookMaterial
+	colour, roughness: int // nodes; no roughness (-1): the picture of the material decides it
+}
+
+struct _Look {
+	g: lg.Graph
+	values: [f32]
+	input, uv: int
+}
+
+fn _of(l: _Look, key: str) -> f32 = l.values[look_fields.place(key)]
+
+fn _rgb(l: _Look, key: str) -> int = lg.colour(l.g, _of(l, key+"R"), _of(l, key+"G"), _of(l, key+"B"))
+
+fn _bright(l: _Look) -> int = lg.node(l.g, lg.DOT, l.input, lg.colour(l.g, 0.2126, 0.7152, 0.0722), -1)
+
+fn _held(x, low, high: f32) -> f32 = min(max(x, low), high)
+
+fn _range(g: lg.Graph, x: int, low, high: f32) -> int = lg.node(g, lg.RANGE, x, lg.one(g, low), lg.one(g, high))
+
+// 1+x*k.
+fn _more(g: lg.Graph, x: int, k: f32) -> int = lg.add(g, lg.one(g, 1.0), lg.times(g, x, k))
+
+fn _spots(l: _Look, at: int, scale: f32) -> int = lg.less(l.g, lg.noise(l.g, at, scale), 0.5)
+
+// 1 within an ellipse of the picture, 0 outside.
+fn _ellipse(l: _Look, u, v, width, height: f32) -> int {
+	let g = l.g
+	let off = lg.mul(g, lg.sub(g, l.uv, lg.four(g, u, v, 0.0, 1.0)), lg.four(g, f32(1.0)/width, f32(1.0)/height, 0.0, 0.0))
+	return lg.rest(g, lg.smooth(g, 0.55, 1.0, lg.of(g, lg.LENGTH, off)))
+}
+
+fn _two(l: _Look, off, v, width, height: f32) -> int {
+	let u = _of(l, "makeup.faceU")
+	return lg.of(l.g, lg.CLAMP, lg.add(l.g, _ellipse(l, u-off, v, width, height), _ellipse(l, u+off, v, width, height)))
+}
+
+fn _freckled(l: _Look, colour, at: int, gain, density, pores: f32) -> int {
+	let g = l.g
+	let freckles = lg.smooth(g, f32(1.0)-density*f32(0.45), 1.0, lg.noise(g, at, _of(l, "skin.freckleScale")))
+	let marked = lg.mul(g, colour, lg.rest(g, lg.times(g, freckles, gain)))
+	return lg.mul(g, marked, _more(g, _spots(l, at, _of(l, "skin.poreScale")), pores))
+}
+
+// The whole numbers of a seed, mixed.
+fn _mixed(seed: long) -> long {
+	let all: long = 0xffffffff
+	var b = seed+0x9e3779b9&all
+	b = b^b>>16
+	b = b*0x7feb352d&all
+	b = b^b>>15
+	b = b*0x846ca68b&all
+	return b^b>>16
+}
+
+// Skin that is made from numbers. The painted shades, lips and brows of the picture `colour` stay in it.
+fn _generated(l: _Look, colour: int, picture: bool) -> int {
+	let g = l.g
+	let bits = _mixed(long(_of(l, "skinGen.seed")))
+	let at = lg.add(g, l.uv, lg.four(g, f32(bits&65535)/f32(65536.0), f32(bits>>16)/f32(65536.0), 0.0, 0.0))
+	let deep = _of(l, "skinGen.tone")
+	let warm = _of(l, "skinGen.warmth")
+	var skin = lg.colour(
+		g, f32(0.74)*math.expf(f32(-2.38)*deep)*(f32(1.0)+f32(0.09)*warm), f32(0.47)*math.expf(f32(-2.82)*deep)*(f32(1.0)+f32(0.025)*warm),
+		f32(0.36)*math.expf(f32(-2.93)*deep)*(f32(1.0)-f32(0.16)*warm)
+	)
+	if picture { skin = lg.mul(g, skin, lg.add(g, lg.one(g, 0.58), lg.times(g, colour, 2.0))) }
+	let broad = lg.add(g, _spots(l, at, 7.0), lg.times(g, _spots(l, at, 29.0), 0.45))
+	skin = lg.mul(g, skin, _more(g, broad, f32(0.75)*_of(l, "skinGen.variation")))
+	let flush = _of(l, "skinGen.flush")
+	let blood = lg.colour(g, f32(0.48)*flush, f32(-0.35)*flush, f32(-0.32)*flush)
+	skin = lg.mul(g, skin, lg.add(g, lg.one(g, 1.0), lg.mul(g, _spots(l, at, 14.0), blood)))
+	let freckles = _of(l, "skinGen.freckles")
+	return _freckled(l, skin, at, f32(0.83)*freckles, f32(0.48)+f32(0.47)*freckles, f32(0.32)*_of(l, "skinGen.pores"))
+}
+
+fn _makeup(l: _Look, skin: int) -> int {
+	let g = l.g
+	var colour = skin
+	let middle = _of(l, "makeup.faceU")
+	let stubble = _of(l, "makeup.stubble")
+	if stubble>0.0 {
+		let size = _of(l, "makeup.stubbleSize")
+		let dots = lg.node(g, lg.STEP, lg.one(g, f32(1.0)-_of(l, "makeup.stubbleDensity")*f32(0.5)), lg.noise(g, l.uv, 900.0), -1)
+		let place = _ellipse(l, middle, _of(l, "makeup.stubbleV"), size*f32(1.4), size)
+		colour = lg.mul(g, colour, lg.rest(g, lg.times(g, lg.mul(g, dots, place), stubble*f32(0.65))))
+	}
+	let shadow = _of(l, "makeup.shadow")
+	if shadow>0.0 {
+		let place = _two(l, _of(l, "makeup.shadowOffset"), _of(l, "makeup.shadowV"), _of(l, "makeup.shadowW"), _of(l, "makeup.shadowH"))
+		colour = lg.mix(g, colour, lg.mul(g, colour, _rgb(l, "makeup.shadow")), lg.times(g, place, shadow))
+	}
+	let blush = _of(l, "makeup.blush")
+	if blush>0.0 {
+		let size = _of(l, "makeup.blushSize")
+		let place = _two(l, _of(l, "makeup.blushOffset"), _of(l, "makeup.blushV"), size, size)
+		colour = lg.mix(g, colour, lg.mul(g, colour, lg.times(g, _rgb(l, "makeup.blush"), 1.5)), lg.times(g, place, blush*f32(0.6)))
+	}
+	let lips = _of(l, "makeup.lips")
+	if lips>0.0 {
+		let place = _ellipse(l, middle, _of(l, "makeup.lipV"), _of(l, "makeup.lipW"), _of(l, "makeup.lipH"))
+		colour = lg.mix(g, colour, _rgb(l, "makeup.lip"), lg.times(g, place, lips*f32(0.85)))
+	}
+	return colour
+}
+
+fn _exp2(x: f32) -> f32 = math.powf(2.0, x)
+
+fn _toned(l: _Look, group: str) -> int {
+	let g = l.g
+	return lg.times(g, lg.mix(g, _bright(l), l.input, lg.one(g, _of(l, group+"saturation"))), _exp2(_of(l, group+"exposure")))
+}
+
+fn _skin(l: _Look, w: Worn) {
+	let g = l.g
+	var m = w.material
+	m.roughness = _held(_of(l, "skin.roughness")-_of(l, "skin.oiliness")*f32(0.2)-_of(l, "skin.wetness")*f32(0.3), 0.15, 1.0)
+	m.normal = min(f32(2.0), _of(l, "skin.normal")*(f32(1.0)+f32(0.55)*_of(l, "skin.wrinkles")))
+	if m.drawn==0 {
+		m.shading = ps.SKIN
+		m.gloss_a = _of(l, "skin.scatter")
+		m.gloss_b = _of(l, "skin.wetness")
+	}
+	// melanin lies above and takes green and blue, blood lies below and takes them too
+	let k = _of(l, "skin.scatterMm")/(f32(1000.0)*max(m.free.x, f32(1e-6)))
+	let melanin = _of(l, "skin.melanin")
+	let blood = _of(l, "skin.hemoglobin")
+	m.free = vectors.vec(
+		m.free.x*k, m.free.y*k*(f32(1.0)-f32(0.35)*melanin)*(f32(1.0)-f32(0.3)*blood), m.free.z*k*(f32(1.0)-f32(0.5)*melanin)*(f32(1.0)-f32(0.15)*blood)
+	)
+	m.thickness = _of(l, "skin.transmission")
+	m.occlusion = _of(l, "skin.cavity")
+	var colour = lg.mix(g, lg.colour(g, 0.45, 0.3, 0.22), _toned(l, "skin."), lg.one(g, _of(l, "skin.texture")))
+	colour = lg.plus(g, lg.times(g, lg.less(g, colour, 0.18), _of(l, "skin.contrast")+f32(0.08)*_of(l, "skin.wrinkles")), 0.18)
+	colour = lg.mul(g, colour, _rgb(l, "skin.tint"))
+	let red = _of(l, "skin.redness")
+	colour = lg.mul(g, colour, lg.colour(g, f32(1.0)+red*f32(0.4), f32(1.0)-red*f32(0.18), f32(1.0)-red*f32(0.2)))
+	let own = _freckled(
+		l, colour, l.uv, _of(l, "skin.freckles")*_of(l, "skin.freckleTone"), _of(l, "skin.freckleDensity"), f32(0.12)*_of(l, "skin.pores")
+	)
+	let amount = _of(l, "skinGen.amount")
+	if amount>0.0 {
+		colour = lg.mix(g, own, _generated(l, colour, m.picture!=0), lg.one(g, amount))
+		m.roughness = _between(m.roughness, f32(0.78)-f32(0.41)*_of(l, "skinGen.sheen"), amount)
+	} else { colour = own }
+	let patches = _of(l, "skin.complexion")
+	if patches>0.0 {
+		let both = lg.add(g, _spots(l, l.uv, 26.0), lg.mul(g, lg.one(g, 0.5), _spots(l, l.uv, 87.0)))
+		let tint = lg.colour(g, f32(0.24)*patches, f32(-0.13)*patches, f32(-0.17)*patches)
+		colour = lg.mul(g, colour, lg.add(g, lg.one(g, 1.0), lg.mul(g, both, tint)))
+	}
+	let lips = _of(l, "skin.vividLips")
+	if m.portrait!=0&&lips>0.0 {
+		// where they are on the pictures of the library of heads, whose u goes down the face
+		let tint = lg.colour(g, f32(0.15)*lips, f32(-0.34)*lips, f32(-0.24)*lips)
+		colour = lg.mul(g, colour, lg.add(g, lg.one(g, 1.0), lg.mul(g, _ellipse(l, 0.906, 0.51684, 0.016, 0.024), tint)))
+	}
+	w.colour = _makeup(l, colour)
+	w.material = m
+}
+
+// std::lerp.
+fn _between(a, b, t: f32) -> f32 {
+	if a<=0.0&&b>=0.0||a>=0.0&&b<=0.0 { return t*b+(f32(1.0)-t)*a }
+	if t==1.0 { return b }
+	let x = a+t*(b-a)
+	return (t>1.0)==(b>a) ? (b<x ? x : b) : (b>x ? x : b)
+}
+
+fn _cloth(l: _Look, w: Worn) {
+	w.material.roughness = _of(l, "cloth.roughness")
+	w.material.normal = _of(l, "cloth.normal")
+	w.material.shading = ps.CLOTH
+	w.material.gloss_a = _of(l, "cloth.sheen")
+	w.material.gloss_b = _of(l, "cloth.sheenRoughness")
+	w.colour = lg.mul(l.g, _toned(l, "cloth."), _rgb(l, "cloth.tint"))
+}
+
+fn _teeth(l: _Look, w: Worn) {
+	let g = l.g
+	w.material.roughness = 0.46
+	if w.material.teeth==0||w.material.picture==0 {
+		w.colour = lg.times(g, l.input, _of(l, "mouth.enamel"))
+		return
+	}
+	// gums and teeth share a picture: red and dark places stay as they are
+	w.material.roughness = 0.38
+	let green = lg.of(g, lg.GREEN, l.input)
+	let pale = lg.smooth(g, 0.001, 0.022, lg.sub(g, green, lg.times(g, lg.of(g, lg.RED, l.input), 0.39)))
+	let open = lg.mul(g, pale, lg.smooth(g, 0.012, 0.066, green))
+	let ivory = lg.mul(g, l.input, lg.colour(g, 2.38, 2.58, 2.66))
+	w.colour = lg.mix(g, l.input, lg.times(g, ivory, _of(l, "mouth.enamel")), open)
+}
+
+// Brows and beard. Gives the coverage.
+fn _short_hair(l: _Look, w: Worn, role: str) -> int {
+	let g = l.g
+	w.material.roughness = 0.76
+	w.material.white = 1
+	let melanin = _of(l, role+".melanin")
+	let grey = _of(l, role+".gray")
+	var alpha = lg.of(g, lg.ALPHA, l.input)
+	let seed = lg.of(g, _of(l, "hair.attributeAtlas")>0.5 ? lg.BLUE : lg.GREEN, l.input)
+	let pigment = lg.colour(g, math.expf(f32(-4.6)*melanin), math.expf(f32(-6.0)*melanin), math.expf(f32(-7.0)*melanin))
+	var colour = pigment
+	if grey==1.0 { colour = lg.one(g, 0.48) } else if grey!=0.0 {
+		colour = lg.mix(g, pigment, lg.one(g, 0.48), lg.smooth(g, f32(0.98)-grey, f32(1.02)-grey, seed))
+	}
+	let detail = _of(l, "brows.fibreDetail")
+	if w.material.brows!=0&&role=="brows"&&detail>0.0 {
+		// some brows have only coverage: these strands show too, and thin edges get thinner
+		let strength = lg.one(g, detail)
+		let ink = lg.add(g, lg.times(g, alpha, 0.68), lg.times(g, lg.smooth(g, 0.0, 0.027, seed), 0.32))
+		let tone = lg.add(g, lg.one(g, 0.47), lg.times(g, ink, 0.83))
+		colour = lg.mul(g, colour, lg.mix(g, lg.one(g, 1.0), tone, strength))
+		alpha = lg.mix(g, alpha, lg.mul(g, alpha, lg.smooth(g, 0.12, 0.91, alpha)), strength)
+		if w.material.masked!=0 { w.material.cutoff = 0.44 }
+	}
+	if w.material.drawn==0 {
+		w.material.shading = ps.HAIR
+		w.material.gloss_a = 0.08
+		w.material.gloss_b = 0.65
+	}
+	w.colour = colour
+	return lg.of(g, lg.CLAMP, lg.times(g, alpha, _of(l, role+".coverage")))
+}
+
+// Cards of hair. Their pictures have the place along the strand and a number of the strand in red and green, or, as an atlas of attributes,
+// the depth in the card and the number in green and blue, or just a painted colour (hair.diffuseDetail). Gives the coverage.
+fn _hair(l: _Look, w: Worn) -> int {
+	let g = l.g
+	let atlas = _of(l, "hair.attributeAtlas")>0.5
+	let detail = atlas ? f32(0.0) : _of(l, "hair.diffuseDetail")
+	let root = atlas||detail>0.0 ? lg.one(g, 1.0) : lg.of(g, lg.RED, l.input)
+	let seed = lg.of(g, atlas ? lg.BLUE : lg.GREEN, l.input)
+	let melanin = _of(l, "hair.melanin")
+	let red = _of(l, "hair.redness")
+	let pigment = lg.colour(
+		g, math.expf(f32(-4.6)*melanin), math.expf(f32(-6.0)*melanin)*(f32(1.0)-f32(0.55)*red), math.expf(f32(-7.0)*melanin)*(f32(1.0)-f32(0.75)*red)
+	)
+	let variation = _of(l, "hair.variation")
+	var colour = lg.mul(g, pigment, _rgb(l, "hair.dye"))
+	colour = lg.mul(g, colour, lg.add(g, lg.one(g, f32(1.0)-variation*f32(0.5)), lg.times(g, seed, variation)))
+	let part = _of(l, "hair.gray")
+	let grey = part<=0.0 ? lg.one(g, 0.0) : part>=1.0 ? lg.one(g, 1.0) : lg.smooth(g, f32(0.98)-part, f32(1.02)-part, seed)
+	colour = lg.mix(g, colour, lg.one(g, _of(l, "hair.grayLightness")), grey)
+	colour = lg.mul(g, colour, lg.rest(g, lg.times(g, lg.rest(g, root), _of(l, "hair.rootDarkening"))))
+	let start = _of(l, "hair.ombreStart")
+	let tips = lg.times(g, lg.smooth(g, start, start+_of(l, "hair.ombreSoftness"), root), _of(l, "hair.ombre"))
+	colour = lg.mix(g, colour, _rgb(l, "hair.tip"), tips)
+	if detail>0.0 {
+		let shade = _range(g, lg.add(g, lg.one(g, 0.42), lg.times(g, _bright(l), 5.0)), 0.42, 2.5)
+		colour = lg.mul(g, colour, lg.mix(g, lg.one(g, 1.0), shade, lg.one(g, detail)))
+	}
+	let some = lg.node(g, lg.STEP, lg.one(g, f32(1.00001)-_of(l, "hair.highlights")), lg.of(g, lg.FRACT, lg.times(g, seed, 7.13)), -1)
+	colour = lg.mix(g, colour, _rgb(l, "hair.tip"), lg.times(g, some, _of(l, "hair.highlightStrength")))
+	if atlas {
+		// deep in a card it is darker
+		let shade = _of(l, "hair.depthShade")
+		colour = lg.mul(g, colour, lg.add(g, lg.one(g, f32(1.0)-shade), lg.times(g, lg.of(g, lg.GREEN, l.input), shade)))
+	}
+	w.material.white = 1
+	w.material.roughness = _of(l, "hair.roughness")
+	w.material.shading = ps.HAIR
+	if w.material.masked!=0 { w.material.cutoff = _of(l, "hair.cutoff") }
+	// 2 more: the shader cuts strands into cards whose picture has no coverage
+	w.material.gloss_a = _of(l, "hair.shine")+(_of(l, "hair.strandCoverage")>0.5 ? f32(2.0) : f32(0.0))
+	w.material.gloss_b = _of(l, "hair.shineWidth")
+	w.colour = colour
+	let alpha = lg.of(g, lg.ALPHA, l.input)
+	// only the thin edges get thinner
+	let eased = lg.mul(g, alpha, lg.mix(g, lg.one(g, 0.65), lg.one(g, 1.0), lg.smooth(g, 0.0, _of(l, "hair.cutoff"), alpha)))
+	return lg.of(g, lg.CLAMP, lg.times(g, eased, _of(l, "hair.coverage")))
+}
+
+fn _lashes(l: _Look, w: Worn) -> int {
+	w.material.roughness = _of(l, "lashes.roughness")
+	if w.material.drawn==0 {
+		// 4 more: the shader makes lashes on cards without coverage
+		w.material.shading = ps.HAIR
+		w.material.gloss_a = f32(0.2)+(_of(l, "lashes.procedural")>0.5 ? f32(4.0) : f32(0.0))
+		w.material.gloss_b = 0.6
+	}
+	if w.material.masked!=0 { w.material.cutoff = _of(l, "lashes.cutoff") }
+	return lg.of(l.g, lg.CLAMP, lg.times(l.g, lg.of(l.g, lg.ALPHA, l.input), _of(l, "lashes.coverage")))
+}
+
+fn _eyes(l: _Look, w: Worn) {
+	let g = l.g
+	let own = w.material.eyes!=0
+	let scale = _of(l, "eyes.irisUvScale")
+	let size = _of(l, "eyes.irisSize")
+	let pupil_size = _of(l, "eyes.pupilSize")
+	let tears = _of(l, "eyes.tearFilm")
+	w.material.roughness = _of(l, "eyes.roughness")
+	w.material.shading = ps.EYE
+	w.material.gloss_a = _of(l, "eyes.corneaIor")
+	w.material.gloss_b = tears
+	w.material.eye_x = _of(l, w.material.right!=0 ? "eyes.rightU" : "eyes.leftU")
+	w.material.eye_y = _of(l, "eyes.centerV")
+	w.material.eye_size = size/scale
+	w.material.eye_depth = _of(l, "eyes.depth")
+	let off = lg.sub(g, l.uv, lg.four(g, w.material.eye_x, w.material.eye_y, 0.0, 1.0))
+	let far = lg.times(g, lg.of(g, lg.LENGTH, off), scale)
+	let outside = lg.smooth(g, size-f32(0.006), size+f32(0.006), far)
+	let around = lg.smooth(g, pupil_size-f32(0.004), pupil_size+f32(0.004), far)
+	let fibre = _of(l, "eyes.irisTexture")
+	let made = own&&_of(l, "eyes.bakedIris")<0.5
+	var lid = -1
+	var fibres = -1
+	if made {
+		// noise on a circle goes around without a seam and follows the pupil; coarse bundles, finer rays outwards
+		let way = lg.node(g, lg.DIVIDE, lg.times(g, off, scale), lg.plus(g, far, 0.0001), -1)
+		let out = lg.times(g, off, scale/size)
+		let bundles = _rays(g, way, 6.0, out, 1.7)
+		let strands = _rays(g, way, 14.0, out, 3.0)
+		let hollows = _rays(g, way, 3.0, out, 6.0)
+		let fine = lg.mul(g, lg.less(g, strands, 0.5), lg.add(g, lg.one(g, 0.4), lg.times(g, hollows, 1.35)))
+		let relief = lg.add(g, lg.times(g, lg.less(g, bundles, 0.5), 1.45), fine)
+		let pigment = _range(g, lg.add(g, lg.one(g, 1.0), relief), 0.28, 1.85)
+		// a warm uneven ring between the pupil and the edge
+		let edge = lg.add(g, far, lg.times(g, lg.less(g, hollows, 0.5), f32(0.43)*size))
+		let span = max(f32(0.001), size-pupil_size)
+		let outer = lg.smooth(g, pupil_size+f32(0.23)*span, pupil_size+f32(0.47)*span, edge)
+		let ring = lg.mul(g, lg.smooth(g, pupil_size, pupil_size+f32(0.009), far), lg.rest(g, outer))
+		let warm = lg.mix(g, lg.one(g, 1.0), lg.colour(g, 1.34, 1.05, 0.79), ring)
+		fibres = lg.mix(g, lg.one(g, 1.0), lg.mul(g, pigment, warm), lg.one(g, fibre))
+		// the wet edge of the lower lid
+		let x = lg.of(g, lg.RED, off)
+		let v = lg.add(g, lg.of(g, lg.GREEN, off), lg.times(g, lg.mul(g, x, x), 1.65))
+		let rim = lg.mul(g, lg.smooth(g, 0.063, 0.073, v), lg.rest(g, lg.smooth(g, 0.073, 0.082, v)))
+		lid = lg.mul(g, lg.smooth(g, 0.04, 0.076, v), lg.smooth(g, size*f32(0.91), size*f32(1.15), far))
+		w.roughness = lg.mix(g, lg.one(g, w.material.roughness), lg.one(g, 0.08), lg.times(g, rim, tears))
+	} else {
+		// how bright the picture is around its middle grey
+		fibres = lg.mix(g, lg.one(g, 1.0), _range(g, lg.times(g, _bright(l), 2.0), 0.15, 2.2), lg.one(g, fibre))
+	}
+	let border = _of(l, "eyes.limbusWidth")
+	let dark = _of(l, "eyes.limbus")
+	var colour = lg.mul(g, _rgb(l, "eyes.iris"), fibres)
+	colour = lg.mul(g, colour, lg.rest(g, lg.times(g, lg.smooth(g, size-border, size, far), dark)))
+	colour = lg.mix(g, colour, _white(l, made, lid, off, far, size, scale), outside)
+	colour = lg.mix(g, lg.one(g, 0.003), colour, around)
+	// an eye that is painted: its picture with a soft ring
+	let twice = border*f32(2.0)
+	let ring = lg.mul(g, lg.smooth(g, size-twice, size, far), lg.rest(g, lg.smooth(g, size, size+twice, far)))
+	let painted = lg.mul(g, l.input, lg.rest(g, lg.times(g, ring, dark*f32(0.6))))
+	colour = lg.mix(g, colour, painted, lg.one(g, _of(l, "eyes.bakedIris")))
+	let shadow = _of(l, "eyes.lidShadow")
+	if own&&shadow>0.0 {
+		// under the upper lid and towards the corners
+		let x = lg.of(g, lg.RED, off)
+		let arch = lg.sub(g, lg.of(g, lg.GREEN, off), lg.times(g, lg.mul(g, x, x), 1.8))
+		let shade = lg.mix(g, lg.one(g, 0.17), lg.one(g, 1.0), lg.smooth(g, -0.076, 0.037, arch))
+		let ends = lg.smooth(g, size*f32(1.06), size*f32(1.95), far)
+		var both = lg.mul(g, shade, lg.mix(g, lg.one(g, 1.0), lg.one(g, made ? f32(0.79) : f32(0.47)), ends))
+		if made { both = lg.mul(g, both, lg.mix(g, lg.one(g, 1.0), lg.one(g, 0.42), lid)) }
+		colour = lg.mul(g, colour, lg.mix(g, lg.one(g, 1.0), both, lg.one(g, shadow)))
+	}
+	w.colour = colour
+}
+
+fn _rays(g: lg.Graph, way: int, turns: f32, out: int, along: f32) -> int {
+	return lg.of(g, lg.NOISE, lg.add(g, lg.times(g, way, turns), lg.times(g, out, along)))
+}
+
+// The white of the eye, with fine vessels towards the corners when it is made here.
+fn _white(l: _Look, made: bool, lid, off, far: int, size, scale: f32) -> int {
+	let g = l.g
+	let light = _of(l, "eyes.scleraLightness")
+	let red = _of(l, "eyes.redness")
+	let detail = _of(l, "eyes.scleraDetail")
+	let white = lg.colour(g, light, light*(f32(1.0)-f32(0.3)*red), light*(f32(1.0)-f32(0.4)*red))
+	let plain = lg.mix(g, white, lg.mul(g, white, l.input), lg.one(g, detail))
+	if !made { return plain }
+	let ends = lg.smooth(g, size*f32(1.19), size*f32(2.05), far)
+	let at = lg.times(g, off, scale)
+	let field = lg.noise(g, at, 16.0)
+	let bent = lg.add(g, field, lg.times(g, lg.less(g, lg.noise(g, at, 39.0), 0.5), 0.35))
+	let vessel = lg.mul(g, lg.smooth(g, 0.42, 0.49, bent), lg.rest(g, lg.smooth(g, 0.49, 0.56, bent)))
+	let marks = lg.add(g, lg.times(g, lg.less(g, field, 0.5), 2.2), lg.times(g, vessel, 1.85))
+	let some = lg.mul(g, lg.times(g, marks, detail), lg.smooth(g, size, size*f32(1.4), far))
+	let much = _range(g, lg.add(g, lg.mix(g, ends, lg.one(g, 1.0), lid), some), 0.0, 1.24)
+	let tint = lg.colour(g, f32(1.0)+f32(0.36)*red, f32(1.0)-f32(0.77)*red, f32(1.0)-f32(0.63)*red)
+	return lg.mix(g, plain, lg.mul(g, plain, tint), much)
+}
+
+// `role` is skin, cloth, teeth, oral, brows, beard, hair, lashes or eyes.
+fn wear(role: str, values: [f32], material: LookMaterial) -> Worn {
+	let g = lg.graph()
+	let l = _Look { g, values, input: lg.input(g, lg.INPUT), uv: lg.input(g, lg.UV) }
+	let w = Worn { graph: g, material, colour: l.input, roughness: -1 }
+	w.material.shading = ps.PLAIN
+	w.material.roughness = 0.65
+	var alpha = -1
+	if role=="skin" { _skin(l, w) } else if role=="cloth" { _cloth(l, w) } else if role=="teeth" { _teeth(l, w) } else if role=="oral" {
+		w.material.roughness = f32(0.48)-f32(0.3)*_of(l, "mouth.wetness")
+	} else if role=="brows"||role=="beard" { alpha = _short_hair(l, w, role) } else if role=="hair" { alpha = _hair(l, w) } else if role=="lashes" {
+		alpha = _lashes(l, w)
+	} else if role=="eyes" { _eyes(l, w) }
+	if alpha<0 { alpha = lg.of(g, lg.ALPHA, l.input) }
+	// a picture of the roughness of this skin stays and is multiplied by the number
+	let mapped = w.material.portrait!=0&&w.material.rough_picture!=0
+	if mapped&&w.material.normal_picture!=0 { w.material.normal = min(f32(2.0), w.material.normal*(f32(0.35)+_of(l, "skin.pores"))) }
+	w.colour = lg.node(g, lg.SET_ALPHA, lg.of(g, lg.CLAMP, w.colour), alpha, -1)
+	if mapped { w.roughness = -1 } else if w.roughness<0 { w.roughness = lg.one(g, w.material.roughness) }
+	return w
+}

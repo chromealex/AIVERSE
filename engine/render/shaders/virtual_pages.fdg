@@ -1,0 +1,93 @@
+// Colours from a virtual texture: `atlas` has the pages that are in memory, one in each layer with a rim, and `table` says for each tile which
+// layer has it, or a coarser page that does: number of the layer (two bytes), level, from 0.5 on it is there.
+//
+// modes: beyond the edges in x and y the texture 0 stays at the edge, 1 starts again, 2 is mirrored.
+
+struct Page {
+	uv: vec2
+	scale: vec2 // from steps in the whole texture to those in the page
+	layer: int // -1: it is not there
+	level: int // from coarser ones there is only a part
+}
+
+// NaN and what is so large that its square may not be a number.
+fn is_small(x: float) -> bool { return abs(x)<=100000000.0 }
+fn are_small(v: vec2) -> bool { return is_small(v.x)&&is_small(v.y) }
+
+fn wrapped(x: float, mode: int) -> float {
+	if mode==1 { return fract(x) }
+	if mode==2 { return 1.0-abs(fract(x*0.5)*2.0-1.0) }
+	return x
+}
+
+fn page_of(atlas: texture2d_array, table: texture2d_array, uv: vec2, layer: int, rim: float, modes: ivec2) -> Page {
+	let none = Page { uv: vec2(0.5), scale: vec2(0.0), layer: -1, level: -1 }
+	let tiles = size(table)
+	if layer<0||layer>=layers(table)||tiles.x<=0||tiles.y<=0 { return none }
+	let at = clamp(vec2(wrapped(uv.x, modes.x), wrapped(uv.y, modes.y)), vec2(0.0), vec2(0.99999994))
+	let found = load(table, clamp(ivec2(at*vec2(tiles)), ivec2(0), tiles-1), layer)
+	let number = ivec4(floor(found*255.0+0.5))
+	if number.w<128 { return none }
+	let place = number.x+256*number.y
+	let texels = size(atlas)
+	if place>=layers(atlas)||texels.x<=0||texels.y<=0 { return none }
+	let across = vec2(tiles)/exp2(float(number.z))
+	// The texels of the rim go over into those of the next page. Without a rim only the middles of texels are safe.
+	let edge = select(0.5, rim, rim>0.0)/vec2(texels)
+	if edge.x>=0.5||edge.y>=0.5 { return none }
+	return Page { uv: mix(edge, 1.0-edge, fract(at*across)), scale: (1.0-2.0*edge)*across, layer: place, level: number.z }
+}
+
+fn way_of(x: float, mode: int) -> float {
+	if mode==0 { return select(0.0, 1.0, x>0.0&&x<1.0) }
+	return select(1.0, -1.0, mode==2&&fract(x*0.5)>=0.5)
+}
+
+// `other` is for a place whose page is not there.
+fn colour_at(atlas: texture2d_array, smooth_sampler: sampler, table: texture2d_array, uv: vec2, layer: int, rim: float, other: vec4, modes: ivec2) -> vec4 {
+	let page = page_of(atlas, table, uv, layer, rim, modes)
+	let found = sample(atlas, smooth_sampler, page.uv, max(page.layer, 0))
+	return select(other, found, page.layer>=0)
+}
+
+fn colour_of(atlas: texture2d_array, smooth_sampler: sampler, page: Page, x_step, y_step: vec2, other: vec4) -> vec4 {
+	if page.layer<0 { return other }
+	return sample_grad(atlas, smooth_sampler, page.uv, page.layer, x_step*page.scale, y_step*page.scale)
+}
+
+// `table` has the tiles for all levels here: `levels` layers for each layer of the texture.
+fn between_levels(atlas: texture2d_array, smooth_sampler: sampler, table: texture2d_array, uv: vec2, layer: int, rim: float, other: vec4, x_step, y_step: vec2, level: float, levels: int, modes: ivec2) -> vec4 {
+	if !are_small(uv)||!are_small(x_step)||!are_small(y_step)||!is_small(rim)||!is_small(level) { return other }
+	let all = layers(table)
+	if levels<1||levels>30||layer<0||all<levels { return other }
+	if layer>=all/levels||all%levels!=0 { return other }
+	let l = clamp(level, 0.0, float(levels-1))
+	let fine = int(floor(l))
+	let coarse = min(fine+1, levels-1)
+	let way = vec2(way_of(uv.x, modes.x), way_of(uv.y, modes.y))
+	let a = colour_of(atlas, smooth_sampler, page_of(atlas, table, uv, layer*levels+fine, rim, modes), x_step*way, y_step*way, other)
+	if coarse==fine { return a }
+	let b = colour_of(atlas, smooth_sampler, page_of(atlas, table, uv, layer*levels+coarse, rim, modes), x_step*way, y_step*way, other)
+	return mix(a, b, l-float(fine))
+}
+
+// Up to 8 places along the longer side of the pixel in the texture, each with its own page. texels: the size of the whole texture.
+fn along_pixel(atlas: texture2d_array, smooth_sampler: sampler, table: texture2d_array, uv: vec2, layer: int, rim: float, other: vec4, x_step, y_step, texels: vec2, bias: float, levels, most: int, modes: ivec2) -> vec4 {
+	if !are_small(uv)||!are_small(x_step)||!are_small(y_step)||!are_small(texels)||!is_small(bias)||!is_small(rim) { return other }
+	let all = max(texels, vec2(1.0))
+	let x = length(x_step*all)
+	let y = length(y_step*all)
+	let long = max(x, y)
+	let short = max(1.0, min(x, y))
+	let count = int(min(float(clamp(most, 1, 8)), max(1.0, ceil(long/short))))
+	let part = float(count)
+	let steps = select(y_step, x_step, x>=y)
+	let level = max(0.0, log2(max(max(short, long/part), 1.0))+bias)
+	var sum = vec4(0.0)
+	for i in 0..8 {
+		if i>=count { break }
+		let at = uv+((float(i)+0.5)/part-0.5)*steps
+		sum += between_levels(atlas, smooth_sampler, table, at, layer, rim, other, select(x_step, x_step/part, x>=y), select(y_step/part, y_step, x>=y), level, levels, modes)
+	}
+	return sum/part
+}

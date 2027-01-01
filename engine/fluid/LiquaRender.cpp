@@ -1,6 +1,6 @@
 // Presentation-only liquid surface rendering (float): no CPU reference and no twin pair, checked by captured frames.
 #include "engine/fluid/LiquaRender.h"
-#include "engine/fluid/LiquaShaders.h"
+#include "engine/render/shaders/generated/liqua_draw.h"
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -23,26 +23,21 @@ LiquaRenderMaterial liquaRenderPreset(LiquaPreset preset) {
 
 namespace {
 constexpr int kColumns = 1024;
-std::string metalWith(const char* vs, const char* fs) {
-    if (!shaders::kMetal[0]) return {};
-    return std::string("#define ") + vs + " vs_main\n#define " + fs + " fs_main\n" + shaders::kMetal;
-}
 } // namespace
 
 bool LiquaRenderer::init(gfx::Device& d) {
     shutdown();
     device_ = &d;
     auto fail = [&](const char* what) { error_ = std::string(what) + ": " + d.lastError(); shutdown(); return false; };
-    const std::string mDepth = metalWith("vs_splat", "fs_depth"), mThick = metalWith("vs_splat", "fs_thickness");
-    const std::string mSmooth = metalWith("vs_screen", "fs_smooth"), mComp = metalWith("vs_screen", "fs_composite");
-    auto shader = [&](const char* vs, const char* fs, const std::string& msl, int textures, const char* label) {
-        gfx::ShaderDesc s; s.glslVertex = vs; s.glslFragment = fs; s.msl = msl.empty() ? nullptr : msl.c_str();
+    auto shader = [&](const char* vs, const char* fs, const char* msl, int textures, const char* label) {
+        gfx::ShaderDesc s; s.glslVertex = vs; s.glslFragment = fs; s.msl = msl;
         s.textureSlots = textures; s.uniformSlots = 1; s.label = label; return d.createShader(s);
     };
-    depthShader_ = shader(shaders::kSplatVertex, shaders::kDepthFragment, mDepth, 1, "liqua depth splat");
-    thicknessShader_ = shader(shaders::kSplatVertex, shaders::kThicknessFragment, mThick, 1, "liqua thickness");
-    smoothShader_ = shader(shaders::kScreenVertex, shaders::kSmoothFragment, mSmooth, 1, "liqua depth smoothing");
-    compositeShader_ = shader(shaders::kScreenVertex, shaders::kCompositeFragment, mComp, 3, "liqua composite");
+    namespace draws = render::liqua_draw;
+    depthShader_ = shader(draws::depth::kVertex, draws::depth::kFragment, draws::depth::kMetal, 1, "liqua depth splat");
+    thicknessShader_ = shader(draws::thickness::kVertex, draws::thickness::kFragment, draws::thickness::kMetal, 1, "liqua thickness");
+    smoothShader_ = shader(draws::smooth_depth::kVertex, draws::smooth_depth::kFragment, draws::smooth_depth::kMetal, 1, "liqua depth smoothing");
+    compositeShader_ = shader(draws::composite::kVertex, draws::composite::kFragment, draws::composite::kMetal, 3, "liqua composite");
     if (!depthShader_.valid() || !thicknessShader_.valid() || !smoothShader_.valid() || !compositeShader_.valid())
         return fail("liqua shaders");
 
@@ -156,11 +151,10 @@ void LiquaRenderer::fillUniforms(const LiquaCamera& c) {
 bool LiquaRenderer::ensureWaterPipeline() {
     if (waterPipe_.valid()) return true;
     if (!waterShader_.valid()) {
-        const auto msl = metalWith("vs_mesh", "fs_mesh");
         gfx::ShaderDesc s;
-        s.glslVertex = shaders::kMeshVertex;
-        s.glslFragment = shaders::kMeshFragment;
-        s.msl = msl.empty() ? nullptr : msl.c_str();
+        s.glslVertex = render::liqua_draw::mesh::kVertex;
+        s.glslFragment = render::liqua_draw::mesh::kFragment;
+        s.msl = render::liqua_draw::mesh::kMetal;
         s.uniformSlots = 1;
         s.textureSlots = 0;
         s.label = "liqua mesh depth";

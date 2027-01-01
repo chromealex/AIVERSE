@@ -1,0 +1,236 @@
+// Smoke and fire in a box of n*n*n cells on the GPU, with the kernels of engine/compute/shaders/gas.fdg. A tick writes into the two buffers of
+// cells that nobody sees; only when all of its passes are accepted the last of them becomes the gas. gas_box.fdg does the same on the processor.
+//
+// The object is two rows that the caller keeps: `parts`, the buffers and kernels, and `now`, numbers.
+use gas_box
+use gpu
+use math
+
+// Places in `parts`.
+const CELLS = 0 // three buffers
+const PRESSURE = 3 // two
+const SOLID = 5
+const FLOWS = 6
+const COUNTS = 7 // of particles in a cell, made when some come
+const STEP = 8 // kernels
+const GIVE = 9
+const PARTS = 10
+
+// Places in `now`.
+const CURRENT = 0 // which of the three buffers is the gas
+const TICKS = 1
+const PASSES = 2
+const REFUSED = 3
+const LAST = 4 // the frame that used the buffers last, UNKNOWN if that cannot be told
+const STARTED = 5
+const WALLED = 6 // the walls are on the GPU
+const NOW = 7
+
+const UNKNOWN: long = -1
+const CELL_BYTES = 32
+const SOURCE = 12
+const WORDS = 232 // with 16 sources and one more
+
+// Kernel modes.
+const EMPTY = 0
+const CARRY = 1
+const DIVERGE = 2
+const RELAX = 3
+const FREE = 4
+
+// All buffers but the counts.
+fn bytes(n: long) -> long = n*n*n*(3*CELL_BYTES+4+3*4)
+
+// `kernel` is a Kernel of engine/compute/Pipeline.h. What is made stays in `parts` even if something is missing: destroy them.
+fn make(g: gpu.Gpu, n: long, kernel: ptr, parts: [u32]) -> bool {
+	let count = n*n*n
+	for i in 0..3 { parts[CELLS+i] = _storage(g, count*CELL_BYTES, "SpectraFX volume cells") }
+	parts[SOLID] = _storage(g, count*4, "SpectraFX volume solid mask")
+	for i in 0..2 { parts[PRESSURE+i] = _storage(g, count*4, "SpectraFX volume pressure") }
+	parts[FLOWS] = _storage(g, count*4, "SpectraFX volume divergence")
+	parts[STEP] = gpu.create_kernel(g, kernel, gpu.PLAIN, "SpectraFX dense volume gas")
+	for i in 0..COUNTS {
+		if parts[i]==0 { return false }
+	}
+	return parts[STEP]!=0
+}
+
+fn _storage(g: gpu.Gpu, size: long, label: str) -> int = gpu.create_buffer(g, gpu.STORAGE, size, 0, label)
+
+fn destroy(g: gpu.Gpu, parts: [u32]) {
+	for i in 0..PARTS {
+		if parts[i]==0 { continue }
+		if i<STEP { gpu.destroy_buffer(g, int(parts[i])) } else { gpu.destroy_compute(g, int(parts[i])) }
+		parts[i] = 0
+	}
+}
+
+// Whether passes can be written down now.
+fn ready(g: gpu.Gpu) -> bool = gpu.healthy(g)&&gpu.can_update_shared(g)&&gpu.fence(g)!=0
+
+fn mark(g: gpu.Gpu, now: [long]) {
+	let fence = gpu.fence(g)
+	if fence==0 { now[LAST] = UNKNOWN } else if now[LAST]!=UNKNOWN { now[LAST] = max(now[LAST], fence) }
+}
+
+fn _bits(x: f32) -> u32 = bitcast_u32(x)
+
+fn _place(to: [u32], at: int, v: vec3) {
+	to[at] = _bits(v.x)
+	to[at+1] = _bits(v.y)
+	to[at+2] = _bits(v.z)
+}
+
+// What a tick takes: the box, and the sources as they flicker now, the last of them only in this tick (`once`, for `seconds`).
+fn numbers(box: [f32], n, rounds: int, sources: [f32], once: [f32], seconds: f32, tick: long) -> [u32] {
+	let to: [u32] = array(WORDS, 0)
+	let count = len(sources)/SOURCE
+	let more = seconds>=0.0 ? 1 : 0
+	to[1] = n
+	to[2] = count+more
+	to[3] = rounds>0 ? 1 : 0
+	for i in 0..4 {
+		to[4+i] = _bits(box[2+i])
+		to[8+i] = _bits(f32(math.exp(-box[14+i]*gas_box.TICK)))
+		to[12+i] = _bits(box[18+i])
+	}
+	to[16] = _bits(box[12])
+	to[17] = _bits(box[13])
+	to[18] = _bits(box[22])
+	let down = vec3(box[6], box[7], box[8])
+	let up = length(down)>0.000001 ? normalize(-down) : vec3(0.0, 0.0, 0.0)
+	for i in 0..3 { to[20+i] = _bits(box[9+i]) }
+	_place(to, 24, up)
+	let one: [f32] = array(SOURCE, 0.0)
+	for s in 0..count {
+		for i in 0..SOURCE { one[i] = sources[s*SOURCE+i] }
+		gas_box.flicker(one, int(tick))
+		_source(to, s, one, gas_box.TICK)
+	}
+	if more==1 { _source(to, count, once, seconds) }
+	return to
+}
+
+fn _source(to: [u32], s: int, row: [f32], seconds: f32) {
+	let at = 28+s*SOURCE
+	for i in 0..11 { to[at+i] = _bits(row[i]) }
+	to[at+11] = _bits(seconds)
+}
+
+fn _pass(g: gpu.Gpu, parts: [u32], now: [long], words: [u32], mode, from, to, pressure: int, count: long) -> bool {
+	if !gpu.begin_compute(g, int(parts[STEP])) { return false }
+	mark(g, now)
+	gpu.compute_buffer(g, 0, int(parts[CELLS+from]))
+	gpu.compute_buffer(g, 1, int(parts[CELLS+to]))
+	gpu.compute_buffer(g, 2, int(parts[SOLID]))
+	gpu.compute_buffer(g, 3, int(parts[PRESSURE+pressure]))
+	gpu.compute_buffer(g, 4, int(parts[PRESSURE+1-pressure]))
+	gpu.compute_buffer(g, 5, int(parts[FLOWS]))
+	words[0] = mode
+	gpu.compute_words(g, words)
+	let ok = gpu.dispatch(g, count, 1)
+	gpu.end_compute(g)
+	if ok { now[PASSES] += 1 }
+	return ok
+}
+
+fn _walls(g: gpu.Gpu, parts: [u32], now: [long], walls: [u32]) -> bool {
+	if now[WALLED]!=0 { return true }
+	mark(g, now)
+	if !gpu.update_storage(g, int(parts[SOLID]), walls, len(walls), 0) { return false }
+	now[WALLED] = 1
+	return true
+}
+
+// Empties the box. The answer is what went wrong, or nothing.
+fn clear(g: gpu.Gpu, parts: [u32], now: [long], walls, words: [u32]) -> str {
+	if !ready(g)||!_walls(g, parts, now, walls) { return "GPU volume clear requires active healthy frame" }
+	let from = int(now[CURRENT])
+	let to = (from+1)%3
+	if !_pass(g, parts, now, words, EMPTY, from, to, 0, len(walls)) { return "GPU volume clear dispatch rejected" }
+	now[CURRENT] = to
+	now[STARTED] = 1
+	now[TICKS] = 0
+	return ""
+}
+
+fn step(g: gpu.Gpu, parts: [u32], now: [long], walls, words: [u32], rounds: int) -> str {
+	let wrong = _step(g, parts, now, walls, words, rounds)
+	if wrong!="" { now[REFUSED] += 1 }
+	return wrong
+}
+
+fn _step(g: gpu.Gpu, parts: [u32], now: [long], walls, words: [u32], rounds: int) -> str {
+	if !ready(g)||!_walls(g, parts, now, walls) { return "GPU volume requires active healthy frame and mask upload" }
+	let n = long(len(walls))
+	if now[STARTED]==0 {
+		if !_pass(g, parts, now, words, EMPTY, 1, 0, 0, n) { return "GPU volume initial clear rejected" }
+		now[CURRENT] = 0
+		now[STARTED] = 1
+	}
+	let from = int(now[CURRENT])
+	let moved = (from+1)%3
+	let to = (from+2)%3
+	if !_pass(g, parts, now, words, CARRY, from, moved, 0, n) { return "GPU volume advection rejected" }
+	if rounds>0 {
+		if !_pass(g, parts, now, words, DIVERGE, moved, to, 1, n) { return "GPU volume divergence rejected" }
+		for i in 0..rounds {
+			if !_pass(g, parts, now, words, RELAX, moved, to, i%2, n) { return "GPU volume pressure iteration rejected" }
+		}
+	}
+	if !_pass(g, parts, now, words, FREE, moved, to, rounds%2, n) { return "GPU volume projection rejected" }
+	now[CURRENT] = to
+	now[TICKS] += 1
+	return ""
+}
+
+// Particles give smoke, heat and fuel (`given`, each) to the cells that they are in. `states`: their buffer, `slots`: how many it has.
+fn give(g: gpu.Gpu, parts: [u32], now: [long], box: [f32], n, states: int, slots: long, given: vec3) -> str {
+	let words: [u32] = array(12, 0)
+	for i in 0..4 { words[i] = _bits(box[2+i]) }
+	_place(words, 4, given)
+	words[9] = n
+	words[10] = slots
+	let from = int(now[CURRENT])
+	let to = (from+1)%3
+	for mode in 0..3 {
+		if !gpu.begin_compute(g, int(parts[GIVE])) { return "Particle deposition encoder rejected" }
+		mark(g, now)
+		words[8] = mode
+		gpu.compute_buffer(g, 0, states)
+		gpu.compute_buffer(g, 1, int(parts[CELLS+from]))
+		gpu.compute_buffer(g, 2, int(parts[CELLS+to]))
+		gpu.compute_buffer(g, 3, int(parts[SOLID]))
+		gpu.compute_buffer(g, 4, int(parts[COUNTS]))
+		gpu.compute_words(g, words)
+		let ok = gpu.dispatch(g, mode==1 ? slots : long(n)*n*n, 1)
+		gpu.end_compute(g)
+		if !ok { return "Particle deposition dispatch rejected" }
+		now[PASSES] += 1
+	}
+	now[CURRENT] = to
+	return ""
+}
+
+test "the words of a tick" {
+	let box: [f32] = array(23, 0.0)
+	box[5] = 0.25
+	box[7] = -9.81
+	box[14] = 60.0
+	box[22] = 20.0
+	let sources: [f32] = array(12, 1.0)
+	sources[11] = 0.0
+	let once: [f32] = array(12, 2.0)
+	let alone = numbers(box, 8, 0, sources, once, -1.0, 3)
+	assert len(alone)==WORDS&&alone[1]==8&&alone[2]==1&&alone[3]==0
+	assert alone[7]==_bits(0.25)&&alone[25]==_bits(1.0)&&alone[18]==_bits(20.0)
+	assert alone[8]==0x3EBC5AB2&&alone[9]==_bits(1.0)
+	assert alone[28]==_bits(1.0)&&alone[39]==_bits(gas_box.TICK)&&alone[40]==0
+	let both = numbers(box, 8, 6, sources, once, 0.5, 3)
+	assert both[2]==2&&both[3]==1&&both[40]==_bits(2.0)&&both[51]==_bits(0.5)
+}
+
+test "bytes of a box" {
+	assert bytes(8)==57344
+	assert bytes(96)==99090432
+}

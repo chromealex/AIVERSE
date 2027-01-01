@@ -13,6 +13,7 @@
 #include <vector>
 #include "../../data/Json.h"
 #include "../../render/Math3D.h"
+#include "engine/view/fledge/ViewPlanet.h"
 #include "engine/nav/MapGrid.h"
 #include "engine/spatial/Surface.h"
 
@@ -92,7 +93,6 @@ private:
     int radius_ = -1;
     std::vector<std::vector<int32_t>> pad_;   // per body: 6 faces x (N+2r)^2 grid cells
     std::vector<uint8_t> src_;
-    std::vector<uint16_t> row_;
 };
 
 // Sim-space positions of planet maps: body b's things live around Surface::anchor(b) (Surface.h).
@@ -110,9 +110,11 @@ struct PlanetDetailParams {
 
 class PlanetSurface {
 public:
-    struct Rect { int x0 = 0, y0 = 0, x1 = -1, y1 = -1; };
+    struct Rect : fledge::ViewArea {
+        Rect(int a = 0, int b = 0, int c = -1, int d = -1) : ViewArea{a, b, c, d} {}
+    };
     void init(const PlanetBody& b);
-    // Sub-cell detail grid (GamePlanetDetail.cpp): M = N * k samples per face side, (M+1)^2 per face, seam
+    // Sub-cell detail grid (engine/fledge/view_planet.fdg): M = N * k samples per face side, (M+1)^2 per face, seam
     // samples bit-identical across faces (one canonical direction, averaged height). Explicit heights
     // (b.detail, b.detailK == k) or synthesis: Catmull-Rom through the corners (continued across seams),
     // fine 3D noise per cell kind, crater field on moons. heightAt / normalAt / raycast follow it.
@@ -129,8 +131,7 @@ public:
     float gridHeight(int face, int i, int j) const { return k_ ? dh_[size_t(gridIndex(face, i, j))] : cornerHeight(face, i, j); }
     render::float3 gridPos(int face, int i, int j) const { return gridDir(face, i, j) * (radius_ + gridHeight(face, i, j)); }
     const render::float3& gridNormal(int face, int i, int j) const { return k_ ? dn_[size_t(gridIndex(face, i, j))] : cornerNormal(face, i, j); }
-    float gridCavity(int face, int i, int j) const;   // 0.5 flat, < 0.5 ridge, > 0.5 hollow (detail only)
-    float coarseHeightAt(render::float3 dir) const;   // the corner grid surface (synthesis, sim comparison)
+    fledge::OrbGround grid() const { return k_ ? fine() : coarse(); }   // what is drawn, for the functions of ViewPlanet.h
     // New corner heights of the same body: heights everywhere, normals only inside the per-face corner
     // rects [x0, x1] x [y0, y1] (grown by one corner). rect[f].x1 < x0 = face unchanged.
     void updateHeights(const PlanetBody& b, const Rect (&rect)[6]);
@@ -146,6 +147,8 @@ public:
     const render::float3& cornerNormal(int face, int i, int j) const { return normals_[size_t(cornerIndex(face, i, j))]; }
     int canonical(int face, int i, int j) const { return canon_[size_t(cornerIndex(face, i, j))]; }
     uint8_t cellFlags(int face, int x, int y) const;
+    std::span<const float> corners() const { return heights_; }
+    std::span<const uint8_t> flags() const { return flags_; }
     void setFlags(const std::vector<uint8_t>& flags) { flags_ = flags; }   // then resynthDetail over the changed cells
 
     // Continuous maps (same tangent warp as Sphere, in float).
@@ -153,8 +156,11 @@ public:
     void faceFromDir(render::float3 d, int& face, float& a, float& b) const;
     // Surface along a direction (exactly the mesh triangles: diagonal (0,0)-(1,1) per cell).
     float heightAt(render::float3 dir) const;
+    float coarseHeightAt(render::float3 dir) const;   // as the corners of the cells alone have it
     render::float3 surfacePoint(render::float3 dir) const;
     render::float3 normalAt(render::float3 dir) const;
+    // Its heights as drawn, for the marks on the ground.
+    fledge::OrbGround drawnGround() const;
     // Body-local ray (dir normalized) -> first hit with the terrain (or the ocean when `ocean`).
     bool raycast(render::float3 origin, render::float3 dir, render::float3& hit, float seaLevel = -1e9f) const;
 
@@ -171,12 +177,11 @@ private:
     std::vector<float> dh_;
     std::vector<int> dcanon_;
     PlanetDetailParams dp_;
-    void synthRect(const PlanetBody& b, int face, int i0, int j0, int i1, int j1);
-    void normalsRect(int face, int i0, int j0, int i1, int j1);
-    void seamAverage(int face, int i0, int j0, int i1, int j1);
-    void detailRange();
-    render::float3 coarseNormalAt(render::float3 dir) const;
-    render::float3 sampleNormal(int face, int i, int j) const;
+    fledge::OrbGround coarse() const;
+    fledge::OrbGround fine() const;
+    std::span<const float> drawn() const { return k_ ? dh_ : heights_; }
+    void range();
+    fledge::OrbSource source(const PlanetBody& b) const;
 };
 
 } // namespace nemi::game

@@ -1,0 +1,369 @@
+use drawn_model
+use encoding
+use gpu
+use macro_optics
+use macro_profile as profile
+use model_draft
+use model_trial as models
+use relief_budget
+use relief_frame as frame
+use relief_heights as heights
+use snow_coat as snow
+
+const DEBUG = false
+struct Rand { x: long }
+fn some(d: Rand, n: long) -> int {
+	d.x = (d.x*1103515245+12345)&0x7FFFFFFF
+	return int((d.x>>4)%n)
+}
+fn part(d: Rand) -> f32 = f32(some(d, 10001))*f32(0.0001)
+fn put(h: [long], n: long) { h[0] = (h[0]*1000003+(n&0xFFFFFFFFFF))&0xFFFFFFFFFFF }
+fn putf(h: [long], x: f32) { put(h, x==0.0 ? 0 : gpu.bits(x)) }
+fn putb(h: [long], b: bool) { put(h, b ? 1 : 0) }
+fn put4(h: [long], v: vec4) {
+	putf(h, v.x)
+	putf(h, v.y)
+	putf(h, v.z)
+	putf(h, v.w)
+}
+fn putu(h: [long], x: u64) {
+	put(h, long(x&0xFFFFFFFF))
+	put(h, long(x>>32))
+}
+fn says(h: [long], text: str) { if DEBUG { print("  F "+text) }
+	 for c in encoding.bytes(text) { put(h, long(c)) } }
+
+fn odd(d: Rand, usual: f32) -> f32 {
+	let k = some(d, 60)
+	let off: f32 = 0.0
+	if k==0 { return off/off }
+	if k==1 { return f32(1.0)/off }
+	if k==2 { return -usual }
+	if k==3 { return off }
+	if k==4 { return usual*1000.0 }
+	return usual
+}
+
+fn stamp(d: Rand, seed: int) -> frame.FrameMark {
+	var f = frame.no_surfaces()
+	let r = Rand { x: seed }
+	let n = some(r, 4)
+	let from = some(d, 4)
+	for i in 0..n {
+		let m = frame.new_mark()
+		let who = (i+from)%n
+		frame.mark(m, u64(who*77777+5))
+		frame.mark_float(m, f32(who)*0.25)
+		if some(d, 40)==0 { frame.mark_float(m, odd(d, 1.0)) }
+		f = frame.with_surface(f, m, some(d, 30)!=0, some(d, 40)==0, some(d, 20)==0)
+	}
+	return f
+}
+
+fn pose(d: Rand) -> mat4 {
+	let k = some(d, 5)
+	let x = part(d)
+	var m = mat4(1.0)
+	if k==1 { m = mat4(vec4(0.0, 1.0, 0.0, 0.0), vec4(-1.0, 0.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(x, 0.0, 0.0, 1.0)) }
+	if k==2 { m = mat4(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(x, x, 0.0, 1.0)) }
+	if k==3 { m = mat4(vec4(1.0+x*0.01, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(x, x, 0.0, 1.0)) }
+	return m
+}
+
+@export(gi_trial_small) fn small(seed: int, h: [long]) {
+	let d = Rand { x: seed }
+	let a = stamp(d, seed)
+	let b = stamp(d, some(d, 4)==0 ? seed+1 : seed)
+	putu(h, a.sum)
+	putu(h, a.second)
+	put(h, a.count*100+a.deep*10+a.rays)
+	putb(h, a.unsure)
+	putb(h, frame.may_reuse(a, b))
+	let m = pose(d)
+	let n = pose(d)
+	let fa = frame.RigidFrame { mark: a, world: m, sure: some(d, 20)!=0 }
+	let fb = frame.RigidFrame { mark: b, world: n, sure: some(d, 20)!=0 }
+	putb(h, frame.good_rigid(fa))
+	let moved = frame.rigid_motion(fa, fb, pose(d))
+	putb(h, moved.good)
+	if moved.good {
+		h[1] += 1
+		for i in 0..4 { put4(h, moved.m[i]) }
+	}
+	// sampling
+	let w = some(d, 5000)
+	let t = some(d, 5000)
+	let more = frame.more_pixels(w, t, some(d, 6), some(d, 9)==0 ? 20000000 : long(some(d, 16777217)))
+	for x in [long(more.shown_width), more.shown_height, more.width, more.height, more.each, more.samples, more.limited ? 1 : 0] { put(h, x) }
+	for x in ["", "1", "2", "4", "44", "3"] { put(h, frame.wish_of(x)) }
+	putb(h, frame.may_mark(w, t, some(d, 40)))
+	putb(h, frame.may_remember(w, t, some(d, 60)))
+	// purse
+	let wished = u64(some(d, 40000000))
+	var now = relief_budget.limits(u64(some(d, 40000000)))
+	now.draws = some(d, 80)
+	now.ms = 2.5
+	let p = frame.purse(wished, now)
+	for _ in 0..8 {
+		let pw = u64(some(d, 2000))
+		let pt = u64(some(d, 2000))
+		let i = u64(3*some(d, 9000))
+		let g = u64(some(d, 12))
+		putb(h, frame.may_repeat(p, pw*pt/16, pw*pt/4, i, g))
+		putb(h, frame.may_mark_rays(p, pw*pt/16, i, g))
+		putb(h, frame.pay(p, pw/4, pt/4, i, g))
+	}
+	for x in [long(p.rays), long(p.spent), long(p.limits.wished), long(p.limits.rays), p.draws, p.tried, p.refused, p.refused_again, p.refused_marks, p.limits.draws] { put(h, x) }
+	h[2] += p.tried
+	// snow
+	for _ in 0..6 {
+		var rule = snow.usual_rule()
+		rule.full = odd(d, 0.02+part(d)*0.1)
+		rule.patch = odd(d, 0.01+part(d))
+		let depth = odd(d, some(d, 3)==0 ? part(d)*0.05 : part(d))
+		var base = profile.preset(profile.presets()[some(d, 23)])
+		if some(d, 9)==0 { base.mode = profile.MacroMode.Off }
+		if some(d, 9)==0 { base.tile_u = odd(d, 1.0) }
+		let c = snow.coat_of(depth, rule)
+		putb(h, c.good)
+		if c.good {
+			putf(h, c.cover)
+			putf(h, c.thick)
+			putf(h, c.scale)
+		}
+		put(h, snow.byte_of_depth(depth, rule))
+		if let q = snow.under_snow(base, depth, rule) {
+			putf(h, q.coat_cover)
+			putf(h, q.coat_thick)
+			putf(h, q.coat_scale)
+			put(h, q.coat)
+			h[3] += 1
+		} else { put(h, 77) }
+		let x = odd(d, part(d)*1.2)
+		let y = odd(d, part(d)*0.06)
+		putf(h, snow.whiteness(x, y))
+		put(h, snow.white_byte(x))
+		let by = some(d, 256)
+		let bz = some(d, 256)
+		putf(h, snow.triangle_whiteness(by, bz, some(d, 256)))
+		putf(h, snow.white(x, y, 0.3))
+		let water = long(some(d, 700000))-1000
+		let deep = water+some(d, 14000000)-100
+		putb(h, snow.good_layer(some(d, 5)==0 ? 0 : water, some(d, 9)==0 ? 0 : deep, 655360, u64(5), u64(4+some(d, 3))))
+	}
+}
+
+fn pixels_of(d: Rand, w, t: int) -> [u8] {
+	let rgba: [u8] = []
+	for _ in 0..w*t {
+		push(rgba, 108+some(d, 40))
+		push(rgba, 108+some(d, 40))
+		push(rgba, 225+some(d, 30))
+		push(rgba, 255)
+	}
+	return rgba
+}
+
+fn spoil(d: Rand, p: heights.ReliefPicture, l: drawn_model.Look, m: heights.ReliefModel) {
+	let k = some(d, 40)
+	if k==0 { p.repeats = !p.repeats }
+	if k==1 { p.near = !p.near }
+	if k==2 { p.borrowed = true }
+	if k==3 {
+		p.borrowed = true
+		p.leased = true
+	}
+	if k==4 { p.packed = true }
+	if k==5 {
+		p.packed = true
+		p.packed_two = true
+	}
+	if k==6 { p.card_packed = true }
+	if k==7 { p.two_numbers = true }
+	if k==8 { p.linear = true }
+	if k==9 { p.small_side = 2 }
+	if k==10 { p.cover = true }
+	if k==11 { p.cover_copies = true }
+	if k==12 { p.threshold = 9 }
+	if k==13 { p.retired = true }
+	if k==14 { p.made = 4 }
+	if k==15 { p.name = "#texture-graph/a" }
+	if k==16 { p.width = 5 }
+	if k==17 { p.height = 1 }
+	if k==18 { p.rgba = [] }
+	if k==19 { p.pixels = 999 }
+	if k==20&&heights.is_made(p) { p.from.bumps = 3.0 }
+	if k==21 { p.card = 0 }
+	if k==22 { l.alpha = model_draft.Alpha.Mask }
+	if k==23 { l.clear = true }
+	if k==24 { l.fringe = true }
+	if k==25 { l.light = drawn_model.Light.Plain }
+	if k==26 { l.bumps = odd(d, 2.0) }
+	if k==27 { l.uv_turn = odd(d, 0.5) }
+	if k==28 { l.uv_at = vec2(odd(d, 0.5), 0.0) }
+	if k==29 { l.fine.tile_u = odd(d, 0.02) }
+	if k==30 { l.fine.relief = odd(d, 0.003) }
+	if k==31 { l.fine.detail = some(d, 4) }
+	if k==32 { l.normals = some(d, 5)-1 }
+	if k==33 { m.look_change += 1 }
+	if k==34 { l.fine.density = 0.5 }
+	if k==35 { p.sent = none }
+	if k==36 { l.fine.height = some(d, 4)-1 }
+	if k==37 { p.width = 9 }
+}
+
+fn result(h: [long], r: bool!) -> bool {
+	match r {
+		ok(x) => {
+			putb(h, x)
+			return true
+		}
+		err(e) => {
+			says(h, e)
+			return false
+		}
+	}
+}
+
+fn solved(h: [long], m: heights.ReliefModel, l: drawn_model.Look) -> bool! {
+	let r = heights.solve(m.pictures, l, 12)?
+	put(h, r.width*100+r.height)
+	for x in r.heights { putf(h, x) }
+	for x in r.normals { putf(h, x) }
+	put(h, r.how.iterations)
+	putf(h, r.how.scale)
+	return true
+}
+
+fn baked(m: heights.ReliefModel, l: drawn_model.Look, n: heights.Numbers) -> bool! {
+	heights.bake(m, l, n, 12)?
+	return true
+}
+
+fn late(g: gpu.Gpu, m: heights.ReliefModel, waiting: [heights.WaitingPicture], l: drawn_model.Look, path: str, keep: bool, make: fn(int, int) -> int) -> bool! {
+	heights.make_late(g, m, waiting, l, path, keep, 256, p => stage(m, waiting, p, make))?
+	return true
+}
+
+fn stage(m: heights.ReliefModel, waiting: [heights.WaitingPicture], p: heights.ReliefPicture, make: fn(int, int) -> int) -> int {
+	let at = len(m.pictures)+len(waiting)
+	p.card = make(p.width, p.height)
+	if p.keeps_heights { p.sent = sent_of(p) }
+	p.rgba = []
+	push(waiting, heights.WaitingPicture { at, picture: p })
+	return at
+}
+
+fn sent_of(p: heights.ReliefPicture) -> heights.SentHeights {
+	let wide = heights.is_made(p)
+	let bytes: [u8] = []
+	for i in 0..len(p.rgba)/4 {
+		push(bytes, p.rgba[i*4])
+		if wide { push(bytes, p.rgba[i*4+1]) }
+	}
+	return heights.SentHeights { card: p.card, width: p.width, height: p.height, wide, repeats: p.repeats, near: p.near, bytes, from: p.from }
+}
+
+fn look_at(h: [long], g: gpu.Gpu, m: heights.ReliefModel, l: drawn_model.Look) {
+	putb(h, heights.heights_wanted(l))
+	putb(h, heights.is_fine(l))
+	put(h, heights.most_detail(l, 2))
+	if heights.pair(m, l)!=none { h[4] += 1 }
+	let c = heights.heights_on_card(g, m, l)
+	put(h, c)
+	if c!=0 { h[5] += 1 }
+}
+
+fn put_pack(h: [long], p: macro_optics.MacroPack) {
+	putb(h, p.good)
+	if !p.good { return }
+	h[6] += 1
+	for v in [p.metric, p.detail, p.grain, p.shape, p.view, p.pigment] { put4(h, v) }
+	for x in [p.seed, p.bands, p.tier, p.layer] { put(h, x) }
+}
+
+@export(gi_trial_heights_run) fn heights_run(door: ptr, seed: int, cards: [int], make: fn(int, int) -> int, h: [long]) {
+	let d = Rand { x: seed }
+	let g = gpu.Gpu { door }
+	let l = models.plain_look()
+	l.fine = profile.preset(profile.presets()[some(d, 23)])
+	let plain = some(d, 2)==0
+	if plain {
+		l.fine = profile.plain()
+		l.fine.mode = [profile.MacroMode.Normal, profile.MacroMode.Granular, profile.MacroMode.Height][some(d, 3)]
+	}
+	l.fine.tile_u = 0.01+part(d)*0.02
+	l.fine.tile_v = 0.01
+	l.fine.relief = 0.0005+part(d)*0.002
+	l.fine.detail = 1+some(d, 3)
+	l.bumps = 0.5+part(d)
+	l.normals = 0
+	let given = l.fine.mode==profile.MacroMode.Height||l.fine.mode==profile.MacroMode.Granular&&some(d, 3)==0
+	l.fine.height = given ? 1 : -1
+	if some(d, 8)==0 {
+		l.fine.fine_u = 2
+		l.fine.fine_tall = 0.0001
+		l.fine.fine_both = some(d, 2)==0
+	}
+	let sides = [4, 8, 6]
+	let w = sides[some(d, 3)]
+	let t = sides[some(d, 3)]
+	let m = heights.ReliefModel { id: 1, pictures: [], shape_change: 1, look_change: 1, vertices: 1, indices: 2, first_index: 0, base_vertex: 0, own_clusters: false, closed: false, of: none }
+	let n = heights.Numbers { last: 100 }
+	for i in 0..3 {
+		let p = heights.new_picture(["normals", "heights", "third"][i], w, t, pixels_of(d, w, t))
+		push(m.pictures, p)
+	}
+	if some(d, 3)==0 { spoil(d, m.pictures[some(d, 2)], l, m) }
+	h[1] += result(h, solved(h, m, l)) ? 1 : 0
+	for _ in 0..1+some(d, 3) {
+		h[2] += result(h, baked(m, l, n)) ? 1 : 0
+		put(h, l.heights)
+		put(h, len(m.pictures))
+		if some(d, 4)==0 { l.bumps *= 1.25 }
+	}
+	for p in m.pictures { if heights.is_made(p) { for x in p.rgba { put(h, long(x)) } } }
+	// everything goes to the card
+	for i in 0..len(m.pictures) {
+		let p = m.pictures[i]
+		p.card = cards[i]
+		if p.pixels==0&&!heights.is_made(p)&&len(p.rgba)>0 { p.pixels = heights.new_number(n) }
+		if some(d, 12)!=0&&len(p.rgba)==p.width*p.height*4 { p.sent = sent_of(p) }
+	}
+	look_at(h, g, m, l)
+	if some(d, 3)==0 { spoil(d, m.pictures[some(d, len(m.pictures))], l, m) }
+	look_at(h, g, m, l)
+	let kept = heights.keep(g, m, l)
+	if let k = kept {
+		h[3] += 1
+		putb(h, k.grains)
+		for x in k.heights { putf(h, x) }
+		putb(h, heights.still_kept(k, g, m, l))
+	} else { put(h, 5) }
+	let waiting: [heights.WaitingPicture] = []
+	for _ in 0..1+some(d, 3) {
+		h[7] += result(h, late(g, m, waiting, l, some(d, 20)==0 ? "other" : "normals", some(d, 2)==0, make)) ? 1 : 0
+		put(h, l.heights)
+		if some(d, 3)==0 { l.fine.relief *= 1.5 }
+	}
+	put(h, len(waiting))
+	for x in waiting { push(m.pictures, x.picture) }
+	if len(waiting)>0 { m.look_change += 1 }
+	look_at(h, g, m, l)
+	if some(d, 2)==0 { spoil(d, m.pictures[some(d, len(m.pictures))], l, m) }
+	if let k = kept { putb(h, heights.still_kept(k, g, m, l)) } else { put(h, 5) }
+	if let k = heights.keep(g, m, l) {
+		h[3] += 1
+		for x in k.heights { putf(h, x) }
+	} else { put(h, 6) }
+	let eye = [vec3(0.0, 0.0, 1.0), vec3(0.6, 0.0, 0.8), vec3(0.6, 0.0, 0.9)][some(d, 3)]
+	put_pack(h, heights.pack_heights(l.fine, eye, some(d, 2)==0, some(d, 2)==0))
+	put_pack(h, heights.pack_both(l.fine, eye, some(d, 2)==0, some(d, 2)==0))
+	for _ in 0..20 {
+		let r = 0.001+part(d)*0.01
+		let x = odd(d, (part(d)-0.5)*0.01)
+		put(h, heights.code(x, r))
+		let hi = some(d, 256)
+		putf(h, heights.metres(hi, some(d, 256), r))
+	}
+}

@@ -1,0 +1,400 @@
+// The settings of graphs of poses from JSON (graph.fdg plays them). What a graph is made of goes to the host piece by piece, in the order of the
+// text, and the parts that others read, rigs, searches, controllers and the host's own operations, are read by the host when their place comes.
+use graph as g
+use json
+use json_values as js
+
+// Pieces belong to the graph that was entered last. A bool: false stops the reading, the host knows why.
+struct GraphHost {
+	joint: fn(str) -> int // of the model, -1: there is none
+	clip: fn(str) -> int
+	length: fn(int) -> f32 // of a clip
+	parents: [int]
+	number: fn(str, f32) -> bool // a new parameter; false: it cannot be one
+	vector: fn(str, vec3) -> bool
+	is_number, is_vector: fn(str) -> bool
+	child_is: fn(str) -> int // of the graph that was left last: 1 a number, 2 a vector, 0 nothing
+	rig: fn(int, int) -> bool // of a node and of its trait, or -1
+	search: fn(int) -> int // how many moments it has, -1: stops
+	controller: fn(int) -> bool
+	operation: fn(int, str) -> int // 0: done, 1: there is none, 2: stops
+	trait: fn(int, int, str) -> int
+	enter: fn(str)
+	leave: fn()
+	node: fn(g.GraphNode, str, str, str, str) // its id, parameter, target, pole; what follows belongs to it
+	note: fn(f32, str)
+	bind: fn(str, str) // a parameter of the child, one of this graph
+	state: fn(str, int, bool) // its output, whether the graph starts there
+	step: fn(int) // of the state: the nodes that it needs, in order
+	way: fn(int, f32, f32) // of the state: where to, the seconds of the change, those that the state lasts at least
+	condition: fn(str, g.GraphTest, f32)
+}
+
+struct _Reading {
+	host: GraphHost
+	graphs: {str: json.Value}
+	open: [str] // the graphs that are being read
+	nodes, moments: int
+}
+
+fn _number(j: json.Value, other: f32) -> f32! {
+	let n = match j {
+		Null => return other
+		Num(n) => n
+		_ => fail("expected a number")
+	}
+	if !(abs(n)<=1000000.0) { fail("number outside finite range +/-1000000") }
+	return f32(n)
+}
+
+fn _vector(j: json.Value) -> vec3! {
+	if !js.is_array(j)||js.count(j)!=3 { fail("expected [x,y,z]") }
+	let x: f32 = _number(json.at(j, 0), 0.0)?
+	let y: f32 = _number(json.at(j, 1), 0.0)?
+	let z: f32 = _number(json.at(j, 2), 0.0)?
+	return vec3(x, y, z)
+}
+
+fn _truth(j: json.Value, key: str, other: bool) -> bool {
+	return match json.get(j, key) {
+		Bool(b) => b
+		_ => other
+	}
+}
+
+fn _name(j: json.Value, key: str) -> str {
+	return js.text(json.get(j, key), "")
+}
+
+fn _items(j: json.Value) -> [json.Value] {
+	return match j {
+		Arr(a) => a
+		_ => []
+	}
+}
+
+fn _members(j: json.Value) -> {str: json.Value} {
+	let nothing: {str: json.Value} = {}
+	return match j {
+		Obj(m) => m
+		_ => nothing
+	}
+}
+
+fn _ref(ids: {str: int}, name, what: str) -> int! {
+	if !has(ids, name) { fail($"unknown {what} '{name}'") }
+	return ids[name]
+}
+
+fn _parameters(r: _Reading, j: json.Value) -> ! {
+	if js.has_key(j, "parameters")&&!js.is_object(j["parameters"]) { fail("parameters must be an object") }
+	let list = _members(j["parameters"])
+	for name in keys(list) {
+		let known = match list[name] {
+			Arr(a) => r.host.vector(name, _vector(list[name])?)
+			Bool(b) => r.host.number(name, b ? 1.0 : 0.0)
+			_ => r.host.number(name, _number(list[name], 0.0)?)
+		}
+		if !known { fail($"invalid parameter '{name}'") }
+	}
+}
+
+// A graph while its nodes are read.
+struct _Nodes {
+	ids: {str: int}
+	list: [g.GraphNode]
+	names: [str]
+}
+
+fn _scalar(r: _Reading, name: str) -> ! {
+	if name!=""&&!r.host.is_number(name) { fail($"undeclared scalar parameter '{name}'") }
+}
+
+fn _place(r: _Reading, name: str) -> ! {
+	if !r.host.is_vector(name) { fail($"undeclared vector parameter '{name}'") }
+}
+
+fn _new(kind: g.GraphKind) -> g.GraphNode {
+	return g.GraphNode { kind: kind, a: -1, b: -1, clip: -1, hip: -1, knee: -1, foot: -1, mask: -1, weight: 1.0, speed: 1.0, loop: true, sync: false }
+}
+
+struct _Note {
+	time: f32
+	name: str
+}
+
+// What a node has besides its numbers; given to the host after it.
+struct _More {
+	target, pole: str
+	notes: [_Note]
+	binds: [[str]]
+}
+
+fn _notes(r: _Reading, n: g.GraphNode, list: json.Value, more: _More) -> ! {
+	if !js.is_array(list)||js.count(list)>256 { fail("clip notifies must be an array of up to 256 keys") }
+	let length = r.host.length(n.clip)
+	for j in _items(list) {
+		let time = _number(j["time"], -1.0)?
+		let name = _name(j, "name")
+		if !js.is_object(j)||name==""||len(name)>128||time<0.0||time>length||n.loop&&time>=length { fail("invalid clip notify time/name") }
+		push(more.notes, _Note { time: time, name: name })
+	}
+}
+
+fn _clip(r: _Reading, j: json.Value, id: str, more: _More) -> g.GraphNode! {
+	var n = _new(g.GraphKind.Clip)
+	let name = _name(j, "clip")
+	n.clip = r.host.clip(name)
+	if n.clip<0 { fail($"node '{id}': unknown clip '{name}'") }
+	n.speed = _number(j["speed"], 1.0)?
+	n.loop = _truth(j, "loop", true)
+	if n.speed<0.0 { fail("negative clip speed") }
+	if js.has_key(j, "notifies") { _notes(r, n, j["notifies"], more)? }
+	return n
+}
+
+const _EARLIER = "earlier input node"
+
+fn _mix(r: _Reading, j: json.Value, id: str, s: _Nodes, kind: g.GraphKind) -> g.GraphNode! {
+	var n = _new(kind)
+	n.a = _ref(s.ids, _name(j, "a"), _EARLIER)?
+	n.b = _ref(s.ids, _name(j, "b"), _EARLIER)?
+	n.sync = _truth(j, "sync", false)
+	if !n.sync { return n }
+	if kind!=g.GraphKind.Blend||n.a==n.b { fail($"node '{id}': sync requires a blend of two different clips") }
+	for input in [n.a, n.b] {
+		let clip = s.list[input]
+		if clip.kind!=g.GraphKind.Clip||!clip.loop||!(r.host.length(clip.clip)>0.0) {
+			fail($"node '{id}': sync inputs must be looping clips with a positive duration")
+		}
+		if any(s.list, o => o.sync&&(o.a==input||o.b==input)) { fail($"node '{id}': clip '{s.names[input]}' already belongs to another sync blend") }
+	}
+	return n
+}
+
+fn _reach(r: _Reading, j: json.Value, id: str, s: _Nodes, more: _More) -> g.GraphNode! {
+	var n = _new(g.GraphKind.Reach)
+	n.a = _ref(s.ids, _name(j, "input"), _EARLIER)?
+	n.hip = r.host.joint(_name(j, "hip"))
+	n.knee = r.host.joint(_name(j, "knee"))
+	n.foot = r.host.joint(_name(j, "foot"))
+	if min(n.hip, min(n.knee, n.foot))<0||n.hip==n.knee||n.knee==n.foot||n.hip==n.foot||r.host.parents[n.knee]!=n.hip||r.host.parents[n.foot]!=n.knee {
+		fail($"node '{id}': IK requires a direct hip/knee/foot chain")
+	}
+	more.target = _name(j, "target")
+	more.pole = _name(j, "pole")
+	_place(r, more.target)?
+	_place(r, more.pole)?
+	return n
+}
+
+fn _child(r: _Reading, j: json.Value, depth: int, more: _More) -> g.GraphNode! {
+	let name = _name(j, "graph")
+	if !has(r.graphs, name) { fail($"unknown subgraph '{name}'") }
+	if any(r.open, o => o==name) { fail($"recursive subgraph '{name}'") }
+	push(r.open, name)
+	r.host.enter(name)
+	_graph(r, r.graphs[name], depth+1)?
+	r.host.leave()
+	let _ = pop(r.open)
+	if js.has_key(j, "bindings")&&!js.is_object(j["bindings"]) { fail("bindings must be an object") }
+	let binds = _members(j["bindings"])
+	for child in keys(binds) {
+		let own = js.text(binds[child], "")
+		if own==""&&js.text(binds[child], "?")=="?" { fail("binding must name a parent parameter") }
+		match r.host.child_is(child) {
+			1 => _scalar(r, own)?
+			2 => _place(r, own)?
+			_ => fail($"unknown child parameter '{child}'")
+		}
+		if own=="" { fail("empty parent parameter") }
+		push(more.binds, [child, own])
+	}
+	return _new(g.GraphKind.Child)
+}
+
+const _STOPPED = "" // the host knows more
+
+fn _by_host(done: bool) -> ! {
+	if !done { fail(_STOPPED) }
+}
+
+fn _own(r: _Reading, j: json.Value, id: str, s: _Nodes, depth: int, more: _More) -> g.GraphNode! {
+	let kind = _name(j, "kind")
+	let at = len(s.list)
+	match kind {
+		"bind" => return _new(g.GraphKind.Bind)
+		"clip" => return _clip(r, j, id, more)?
+		"blend" => return _mix(r, j, id, s, g.GraphKind.Blend)?
+		"additive" => return _mix(r, j, id, s, g.GraphKind.Add)?
+		"twoBoneIK" => return _reach(r, j, id, s, more)?
+		"subgraph" => return _child(r, j, depth, more)?
+		"motionMatching" => {
+			let moments = r.host.search(at)
+			_by_host(moments>=0)?
+			r.moments += moments
+			if r.moments>16384 { fail("expanded graph exceeds 16384 motion frames") }
+			return _new(g.GraphKind.Search)
+		}
+		"controller" => {
+			_by_host(r.host.controller(at))?
+			return _new(g.GraphKind.Control)
+		}
+		"stack"|"rig"|"native" => {}
+		_ => fail($"unknown node kind '{kind}'")
+	}
+	var n = _new(kind=="stack" ? g.GraphKind.Stack : kind=="rig" ? g.GraphKind.Rig : g.GraphKind.Own)
+	n.a = _ref(s.ids, _name(j, "input"), _EARLIER)?
+	if kind=="rig" { _by_host(r.host.rig(at, -1))? }
+	if kind=="native" {
+		let done = r.host.operation(at, _name(j, "operation"))
+		if done==1 { fail("unknown or invalid native operation") }
+		_by_host(done==0)?
+	}
+	return n
+}
+
+fn _traits(r: _Reading, n: g.GraphNode, at: int, list: json.Value) -> ! {
+	if n.kind!=g.GraphKind.Stack||!js.is_array(list)||js.count(list)>16 { fail("traits require a stack node with at most 16 entries") }
+	let all = _items(list)
+	for i in 0..len(all) {
+		if _name(all[i], "kind")=="rig" {
+			_by_host(r.host.rig(at, i))?
+			continue
+		}
+		let done = r.host.trait(at, i, _name(all[i], "trait"))
+		if done==1 { fail("unknown/invalid trait") }
+		_by_host(done==0)?
+	}
+}
+
+fn _node(r: _Reading, j: json.Value, s: _Nodes, depth: int) -> ! {
+	let id = _name(j, "id")
+	if id==""||has(s.ids, id) { fail($"empty or duplicate node id '{id}'") }
+	let more = _More { target: "", pole: "", notes: [], binds: [] }
+	var n = _own(r, j, id, s, depth, more)?
+	if js.has_key(j, "traits") { _traits(r, n, len(s.list), j["traits"])? }
+	n.weight = _number(j["weight"], 1.0)?
+	if n.weight<0.0||n.weight>1.0 { fail("weight must be 0..1") }
+	let parameter = _name(j, "parameter")
+	_scalar(r, parameter)?
+	if js.has_key(j, "mask") {
+		let root = _name(j, "mask")
+		n.mask = r.host.joint(root)
+		if n.mask<0 { fail($"unknown mask root '{root}'") }
+	}
+	r.host.node(n, id, parameter, more.target, more.pole)
+	for note in more.notes { r.host.note(note.time, note.name) }
+	for b in more.binds { r.host.bind(b[0], b[1]) }
+	s.ids[id] = len(s.list)
+	push(s.list, n)
+	push(s.names, id)
+}
+
+fn _test(name: str) -> g.GraphTest! {
+	return match name {
+		"eq" => g.GraphTest.Same
+		"ne" => g.GraphTest.Other
+		"gt" => g.GraphTest.More
+		"ge" => g.GraphTest.Least
+		"lt" => g.GraphTest.Less
+		"le" => g.GraphTest.Most
+		_ => fail($"unknown comparison '{name}'")
+	}
+}
+
+fn _ways(r: _Reading, list: json.Value, states: {str: int}) -> ! {
+	if !js.is_null(list)&&(!js.is_array(list)||js.count(list)>64) { fail("transitions must be an array of at most 64 entries") }
+	for j in _items(list) {
+		let to = _ref(states, _name(j, "to"), "destination state")?
+		let fade = _number(j["fade"], 0.2)?
+		let after = _number(j["after"], 0.0)?
+		if fade<0.0||after<0.0 { fail("negative transition time") }
+		let when = j["when"]
+		if !js.is_array(when)&&!(js.is_object(when)&&js.count(when)==0)||js.count(when)>32 { fail("transition when must be an array of at most 32 conditions") }
+		r.host.way(to, fade, after)
+		for c in _items(when) {
+			let name = _name(c, "parameter")
+			let value = _number(c["value"], 1.0)?
+			if name=="" { fail("empty condition parameter") }
+			_scalar(r, name)?
+			r.host.condition(name, _test(js.text(c["op"], "eq"))?, value)
+		}
+	}
+}
+
+// Each node that a state needs, once, those that others take from first.
+fn _program(r: _Reading, s: _Nodes, output: int) {
+	let needed = array(len(s.list), false)
+	needed[output] = true
+	for k in 0..output+1 {
+		let i = output-k
+		if !needed[i] { continue }
+		if s.list[i].a>=0 { needed[s.list[i].a] = true }
+		if s.list[i].b>=0 { needed[s.list[i].b] = true }
+	}
+	for i in 0..output+1 {
+		if needed[i] { r.host.step(i) }
+	}
+}
+
+struct _State {
+	id: str
+	output: int
+}
+
+fn _states(r: _Reading, j: json.Value, s: _Nodes) -> ! {
+	if !js.has_key(j, "states") {
+		let output = _ref(s.ids, _name(j, "output"), "output node")?
+		r.host.state("default", output, true)
+		_program(r, s, output)
+		return
+	}
+	let list = j["states"]
+	if !js.is_array(list)||js.count(list)==0||js.count(list)>64 { fail("states must contain 1..64 entries") }
+	let places: {str: int} = {}
+	let states: [_State] = []
+	for v in _items(list) {
+		let id = _name(v, "id")
+		let output = _ref(s.ids, _name(v, "output"), "output node")?
+		if id==""||has(places, id) { fail("empty or duplicate state id") }
+		places[id] = len(states)
+		push(states, _State { id: id, output: output })
+	}
+	let first = _ref(places, js.text(j["initial"], states[0].id), "initial state")?
+	for i in 0..len(states) {
+		r.host.state(states[i].id, states[i].output, i==first)
+		_program(r, s, states[i].output)
+		_ways(r, json.at(list, i)["transitions"], places)?
+	}
+}
+
+fn _graph(r: _Reading, j: json.Value, depth: int) -> ! {
+	if depth>8 { fail("nested graph depth exceeds 8") }
+	if !js.is_object(j) { fail("expected object") }
+	_parameters(r, j)?
+	let nodes = j["nodes"]
+	if !js.is_array(nodes)||js.count(nodes)==0||js.count(nodes)>128 { fail("nodes must contain 1..128 entries") }
+	r.nodes += js.count(nodes)
+	if r.nodes>512 { fail("expanded graph exceeds 512 nodes") }
+	let ids: {str: int} = {}
+	let s = _Nodes { ids: ids, list: [], names: [] }
+	for v in _items(nodes) { _node(r, v, s, depth)? }
+	_states(r, j, s)?
+}
+
+// `more` are graphs that the host has for nodes of the kind subgraph; those in the settings come first.
+fn _read(j, more: json.Value, host: GraphHost) -> ! {
+	if js.has_key(j, "graphs")&&!js.is_object(j["graphs"]) { fail("graphs must be an object") }
+	let graphs: {str: json.Value} = {}
+	for list in [_members(more), _members(j["graphs"])] {
+		for name in keys(list) { graphs[name] = list[name] }
+	}
+	if len(graphs)>64 { fail("at most 64 graph definitions") }
+	_graph(_Reading { host: host, graphs: graphs, open: [], nodes: 0, moments: 0 }, j, 0)?
+}
+
+// An empty refusal: the host stopped it.
+fn read(j, more: json.Value, host: GraphHost) -> ! {
+	if let _ = _read(j, more, host) { return } else e { fail(e==_STOPPED ? "" : $"animationGraph: {e}") }
+}

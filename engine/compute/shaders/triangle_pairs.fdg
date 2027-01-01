@@ -1,0 +1,146 @@
+// Two triangles that touch: the axis between them, when they meet on their way, and how they bounce. The same as
+// engine/fledge/mesh_sweep.fdg and third_party/box3d/src/mesh_pair_axes.inl on the CPU.
+
+struct Params {
+	info: uvec4 // pairs
+}
+
+value struct Apart {
+	axis: vec3
+	gap: float
+}
+
+value struct Triangle {
+	a: vec3
+	b: vec3
+	c: vec3
+}
+
+fn edge(t: Triangle, k: int) -> vec3 {
+	if k==0 { return t.b-t.a }
+	if k==1 { return t.c-t.b }
+	return t.a-t.c
+}
+
+// The normals of the faces and the products of the edges separate triangles that are not parallel. In one plane it is the normals of
+// the six edges, so that flat things can slide along each other.
+fn apart(a, b: Triangle, centers: vec3) -> Apart {
+	let na = normalize(cross(a.b-a.a, a.c-a.a))
+	let nb = normalize(cross(b.b-b.a, b.c-b.a))
+	let turn = cross(na, nb)
+	let is_parallel = dot(turn, turn)<1e-10
+	let beside = cross(na, centers)
+	let flat = is_parallel&&abs(dot(na, b.a-a.a))<1e-6&&dot(beside, beside)>1e-10
+	var best = Apart { axis: na, gap: -1e30 }
+	var first = 0
+	if flat { first = 1 }
+	var last = 11
+	if is_parallel { last = 7 }
+	for k in first..last {
+		var axis = na
+		if is_parallel {
+			if k>3 { axis = cross(na, edge(b, k-4)) } else if k>0 { axis = cross(na, edge(a, k-1)) }
+		} else if k==1 {
+			axis = nb
+		} else if k>1 {
+			axis = cross(edge(a, (k-2)/3), edge(b, (k-2)%3))
+		}
+		if dot(axis, axis)<1e-20 { continue }
+		axis = normalize(axis)
+		let pa = vec3(dot(axis, a.a), dot(axis, a.b), dot(axis, a.c))
+		let pb = vec3(dot(axis, b.a), dot(axis, b.b), dot(axis, b.c))
+		let ahead = min(pb.x, min(pb.y, pb.z))-max(pa.x, max(pa.y, pa.z))
+		let behind = min(pa.x, min(pa.y, pa.z))-max(pb.x, max(pb.y, pb.z))
+		let gap = max(ahead, behind)
+		if gap>best.gap {
+			var turned = behind>ahead
+			if abs(ahead-behind)<1e-6 { turned = dot(axis, centers)<0.0 }
+			if turned { axis = -axis }
+			best = Apart { axis: axis, gap: gap }
+		}
+	}
+	return best
+}
+
+fn triangle(points: [vec4], at: u32) -> Triangle { return Triangle { a: points[at].xyz, b: points[at+1].xyz, c: points[at+2].xyz } }
+
+// A pair is two triangles and the way between their centers; the result is the axis and the distance.
+@compute(64)
+fn separate(@builtin(global_invocation_id) id: uvec3, pairs, found: [vec4], params: Params) {
+	if id.x>=params.info.x { return }
+	let at = 7*id.x
+	let best = apart(triangle(pairs, at), triangle(pairs, at+3), pairs[at+6].xyz)
+	found[id.x] = vec4(best.axis, best.gap)
+}
+
+fn part_way(from, to: Triangle, t: float) -> Triangle { return Triangle { a: mix(from.a, to.a, t), b: mix(from.b, to.b, t), c: mix(from.c, to.c, t) } }
+
+// A pair is both triangles before and after the step, the skin in the first w; the result is the axis and which part of the step they
+// can go. An axis that separates them does so until the two corners that come together fastest have met.
+@compute(64)
+fn meet(@builtin(global_invocation_id) id: uvec3, pairs, found: [vec4], params: Params) {
+	if id.x>=params.info.x { return }
+	let at = 12*id.x
+	let skin = pairs[at].w
+	let a0 = triangle(pairs, at)
+	let b0 = triangle(pairs, at+3)
+	let a1 = triangle(pairs, at+6)
+	let b1 = triangle(pairs, at+9)
+	var time = 0.0
+	var part = 1.0
+	var axis = vec3(0.0)
+	for n in 0..64 {
+		let a = part_way(a0, a1, time)
+		let b = part_way(b0, b1, time)
+		let best = apart(a, b, b.a-a.a)
+		axis = best.axis
+		let fastest = max(max(dot(axis, a1.a-a0.a), dot(axis, a1.b-a0.b)), dot(axis, a1.c-a0.c))
+		let slowest = min(min(dot(axis, b1.a-b0.a), dot(axis, b1.b-b0.b)), dot(axis, b1.c-b0.c))
+		let closing = fastest-slowest
+		if best.gap<=skin+1e-6 {
+			// Triangles that rest on each other or go apart are left to the solver.
+			if time>0.0||(best.gap>0.0&&closing>0.0) { part = time }
+			break
+		}
+		if closing<=0.0 { break }
+		let next = time+(best.gap-skin)/closing
+		if next>=1.0 { break }
+		if next<=time||n==63 {
+			part = time
+			break
+		}
+		time = next
+	}
+	found[id.x] = vec4(axis, part)
+}
+
+// A pair is {relative velocity, sum of 1/mass}, {axis}, {arm of a, 1/inertia}, {arm of b, 1/inertia}, {bounce, friction}; the result
+// is the impulse and its part along the axis.
+@compute(64)
+fn bounce(@builtin(global_invocation_id) id: uvec3, pairs, found: [vec4], params: Params) {
+	if id.x>=params.info.x { return }
+	let at = 5*id.x
+	let v = pairs[at].xyz
+	let mass = pairs[at].w
+	let axis = pairs[at+1].xyz
+	let a = pairs[at+2]
+	let b = pairs[at+3]
+	let into = dot(v, axis)
+	let turn_a = cross(a.xyz, axis)
+	let turn_b = cross(b.xyz, axis)
+	let weight = mass+a.w*dot(turn_a, turn_a)+b.w*dot(turn_b, turn_b)
+	var hit = 0.0
+	if weight>0.0&&into<0.0 { hit = -(1.0+pairs[at+4].x)*into/weight }
+	var impulse = hit*axis
+	let after = v+(hit*mass*axis+hit*a.w*cross(turn_a, a.xyz)+hit*b.w*cross(turn_b, b.xyz))
+	let slip = after-dot(after, axis)*axis
+	let speed = length(slip)
+	let friction = pairs[at+4].y
+	if speed>1e-6&&friction>0.0&&hit>0.0 {
+		let t = (1.0/speed)*slip
+		let ta = cross(a.xyz, t)
+		let tb = cross(b.xyz, t)
+		impulse = impulse-min(friction*hit, speed/(mass+a.w*dot(ta, ta)+b.w*dot(tb, tb)))*t
+	}
+	found[id.x] = vec4(impulse, hit)
+}

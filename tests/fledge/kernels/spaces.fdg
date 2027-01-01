@@ -1,0 +1,462 @@
+// The kernels that go through large spaces of cells against the packages of Fledge, all on the CPU: voxel_tree.fdg against
+// spatial/voxels; sparse_paths.fdg, brick_paths.fdg and brick_field.fdg against navigation/volume, volume_regions and volume_field.
+use brick_field
+use brick_paths
+use brick_rows
+use graph_field
+use grid_rows
+use navigation/volume
+use navigation/volume_field
+use navigation/volume_regions
+use record
+use sparse_paths
+use spatial/bricks
+use spatial/voxels
+use volume_paths
+use voxel_tree
+use words
+
+const NONE: long = 4294967295
+
+fn _at(x: int) -> uvec3 = uvec3(u32(x), 0, 0)
+fn _four(a, b, c, d: long) -> uvec4 = uvec4(u32(a), u32(b), u32(c), u32(d))
+fn _floats(a, b, c, d: f32) -> vec4 = vec4(a, b, c, d)
+
+fn _rows(list: [u32]) -> [u32] = list
+
+test "rays through a tree of voxels" {
+	let d = words.Dice { x: 11 }
+	for levels in 1..7 {
+		let side = 1<<levels
+		let some: [voxels.Voxel] = []
+		for i in 0..side*side/2 {
+			push(some, voxels.Voxel { x: words.roll(d, side), y: words.roll(d, side), z: words.roll(d, side), value: words.roll(d, 1000000) })
+		}
+		if let t = voxels.tree(levels, some) {
+			let nodes: [u32] = map(t.nodes, x => x)
+			let values: [u32] = map(t.values, x => x)
+			let rays: [voxels.Ray] = []
+			let ways: [voxel_tree.Ray] = []
+			let flat: [uvec4] = []
+			for i in 0..200 {
+				let r = voxels.Ray {
+					x: f32(words.roll(d, 300*side)-100*side)/100.0,
+					y: f32(words.roll(d, 300*side)-100*side)/100.0,
+					z: f32(words.roll(d, 300*side)-100*side)/100.0,
+					along_x: f32(words.roll(d, 21)-10)/8.0,
+					along_y: f32(words.roll(d, 21)-10)/8.0,
+					along_z: f32(words.roll(d, 21)-10)/8.0,
+					from: 0.0,
+					to: i%9==0 ? f32(side)/2.0 : 1000.0
+				}
+				push(rays, r)
+				let way = voxel_tree.Ray { origin: _floats(r.x, r.y, r.z, r.from), way: _floats(r.along_x, r.along_y, r.along_z, r.to) }
+				push(ways, way)
+				push(flat, record.bits(way.origin))
+				push(flat, record.bits(way.way))
+			}
+			let hits: [uvec4] = array(200, _four(0, 0, 0, 0))
+			let p = voxel_tree.Params { info: _four(200, long(levels), 0, 0) }
+			var met = 0
+			for i in 0..200 {
+				voxel_tree.rays(_at(i), nodes, values, ways, hits, p)
+				if let h = voxels.ray(t, rays[i]) {
+					met++
+					assert(long(hits[i].x)==long(h.x|h.y<<10|h.z<<20)&&long(hits[i].y)==long(h.value)&&bitcast_float(hits[i].z)==h.t)
+				} else {
+					assert(long(hits[i].x)==NONE)
+				}
+			}
+			assert(levels<4||met>2)
+			if levels==5 {
+				record.numbers("nodes", nodes)
+				record.numbers("values", values)
+				record.buffer("ways", flat)
+				record.buffer("hits", array(200, _four(0, 0, 0, 0)))
+				record.run("voxel_tree rays", 200, [p.info], "nodes values ways hits")
+				record.check("hits", hits)
+			}
+		} else { assert(false) }
+	}
+}
+
+fn _roll_cell(d: words.Dice, s: volume.Space) -> volume.Cell { return volume.cell(words.roll(d, s.width), words.roll(d, s.height), words.roll(d, s.depth)) }
+fn _free_cell(d: words.Dice, s: volume.Space) -> volume.Cell {
+	var c = _roll_cell(d, s)
+	while volume.blocked(s, c) { c = _roll_cell(d, s) }
+	return c
+}
+
+// Boxes, single cells and links; with `filled` halls in rock.
+fn _space(d: words.Dice, width, height, depth: int, filled: bool, boxes, joins: int) -> volume.Space {
+	let s = volume.space(width, height, depth, filled)??volume.Space { width: 1, height: 1, depth: 1, filled: false, version: 0, links: [], open: [], _bricks: {}, _edges: [], _out: {}, _into: {} }
+	for i in 0..boxes {
+		let c = _roll_cell(d, s)
+		volume.set_box(s, c, volume.cell(c.x+words.roll(d, 7), c.y+words.roll(d, 7), c.z+words.roll(d, 7)), !filled)
+	}
+	for i in 0..width*height*depth/9 { volume.set(s, _roll_cell(d, s), i%3!=0) }
+	for i in 0..joins {
+		let l = volume.Link { from: _free_cell(d, s), to: _free_cell(d, s), cost: 20+words.roll(d, 60), both_ways: i%2==0 }
+		if let n = volume.link(s, l) { s.open[n] = i%4!=3 }
+	}
+	return s
+}
+
+fn _cell_words(c: volume.Cell, last: long) -> uvec4 { return _four(long(c.x), long(c.y), long(c.z), last) }
+
+test "straight lines and ways of them" {
+	let d = words.Dice { x: 12 }
+	var clear = 0
+	var reached = 0
+	var partly = 0
+	var over = 0
+	for round in 0..4 {
+		let s = _space(d, 18+3*round, 10+round, 14+2*round, round>=2, 14+10*round, 4*round)
+		let rows = brick_rows.lines(s)
+		let ends: [uvec4] = []
+		let pairs: [volume.Cell] = []
+		for i in 0..200 {
+			let a = i%3==0 ? _roll_cell(d, s) : _free_cell(d, s)
+			let b = _roll_cell(d, s)
+			push(pairs, a)
+			push(pairs, b)
+			push(ends, _cell_words(a, long(i%2)))
+			push(ends, _cell_words(b, 0))
+		}
+		let seen: [uvec4] = array(200, _four(0, 0, 0, 0))
+		let zero = _four(0, 0, 0, 0)
+		let p = sparse_paths.Params { info: _four(200, 0, 0, 0), extra: zero, pace: zero }
+		for i in 0..200 {
+			sparse_paths.line(_at(i), rows.words, ends, seen, p)
+			let free = volume.sight(s, pairs[2*i], pairs[2*i+1])
+			assert(int(seen[i].x)==int(free))
+			clear += int(free)
+		}
+		if round==1 {
+			record.numbers("space", rows.words)
+			record.buffer("ends", ends)
+			record.buffer("seen", array(200, zero))
+			record.run("sparse_paths line", 200, [p.info, p.extra, p.pace], "space ends seen")
+			record.check("seen", seen)
+		}
+		// 0: over any cells, 1: the lazy search.
+		for lazy in 0..2 {
+			let many = 12
+			let cells = s.width*s.height*s.depth
+			let table = long(2*cells+64)
+			let room = long(4*cells+64)
+			let long_ = long(cells+1)
+			let edges = long(len(s._edges))
+			let stride = 4*table+2*edges+16
+			let queries: [uvec4] = []
+			let from: [volume.Cell] = []
+			let to: [volume.Cell] = []
+			let most: [int] = []
+			for i in 0..many {
+				push(from, i%7==6 ? _roll_cell(d, s) : _free_cell(d, s))
+				push(to, _free_cell(d, s))
+				push(most, i%5==2 ? 10+words.roll(d, 40) : 1048576)
+				push(queries, _cell_words(from[i], long(most[i])))
+				push(queries, _cell_words(to[i], 0))
+			}
+			let q = sparse_paths.Params { info: _four(1, long(lazy), table, room), extra: _four(long_, long(rows.links), long(int(edges>0)), stride), pace: _four(0, 1, 0, 0) }
+			for i in 0..many {
+				let scratch: [u32] = array(int(stride), 0)
+				let items: [uvec4] = array(int(room), zero)
+				let results: [uvec4] = array(1, zero)
+				let path: [u32] = array(int(2*long_), 0)
+				sparse_paths.search(_at(0), rows.words, [queries[2*i], queries[2*i+1]], scratch, items, results, path, q)
+				let r = results[0]
+				if let w = volume.free_path(s, from[i], to[i], most[i], lazy==1) {
+					assert(int(r.x)==(w.reached ? 1 : 16)&&int(r.y)==w.looked&&int(r.z)==len(w.cells)&&long(r.w)==w.cost)
+					for k in 0..len(w.cells) {
+						let key = volume._key(w.cells[k])
+						assert(long(path[2*k])==(key&NONE)&&long(path[2*k+1])==(key>>32)+(w.links[k]>=0 ? 2147483648 : 0))
+						over += int(w.links[k]>=0)
+					}
+					reached += int(w.reached)
+					partly += int(!w.reached)
+				} else {
+					assert(int(r.x)==32)
+				}
+				if round==1&&i<2 {
+					record.numbers("space", rows.words)
+					record.buffer("queries", [queries[2*i], queries[2*i+1]])
+					record.numbers("scratch", array(int(stride), u32(0)))
+					record.buffer("items", array(int(room), zero))
+					record.buffer("results", [zero])
+					record.numbers("path", array(int(2*long_), u32(0)))
+					record.run("sparse_paths search", 1, [q.info, q.extra, q.pace], "space queries scratch items results path")
+					record.check("results", results)
+					record.check_numbers("path", path)
+				}
+			}
+		}
+	}
+	assert(clear>20&&reached>20&&partly>3&&over>0)
+}
+
+test "from brick to brick" {
+	let d = words.Dice { x: 13 }
+	var reached = 0
+	var over = 0
+	for round in 0..4 {
+		let s = _space(d, 40, 24+8*round, 30, round>=2, 90+80*(round/2), 3*round)
+		let rows = brick_rows.rooms(s)
+		let zero = _four(0, 0, 0, 0)
+		let edges = len(s._edges)
+		let parts = _four(long(rows.bricks), long(rows.ends), long(rows.links), long(int(edges>0)))
+		let stock = _four(long(rows.count), long(rows.doors), 0, 0)
+		let costs: [u32] = array(len(rows.costs), 0)
+		let near: [u32] = array(512, 0)
+		let items: [uvec4] = array(13328, zero)
+		let p = brick_paths.Params { info: _four(1, 512, 13328, 0), parts: parts, bricks: stock, caps: zero }
+		for i in 0..rows.count {
+			let one = brick_paths.Params { info: _four(1, 512, 13328, long(i)), parts: parts, bricks: stock, caps: zero }
+			brick_paths.costs_within(_at(0), rows.words, costs, near, items, one)
+		}
+		assert(len(costs)>0)
+		for i in 0..len(costs) { assert(long(costs[i])==long(rows.costs[i])) }
+		if round==0 {
+			let four = brick_paths.Params { info: _four(4, 512, 13328, 0), parts: parts, bricks: stock, caps: zero }
+			let some: [u32] = array(len(rows.costs), 0)
+			for i in 0..4 {
+				let one = brick_paths.Params { info: _four(1, 512, 13328, long(i)), parts: parts, bricks: stock, caps: zero }
+				brick_paths.costs_within(_at(0), rows.words, some, near, items, one)
+			}
+			record.numbers("space", rows.words)
+			record.numbers("costs", array(len(some), u32(0)))
+			record.numbers("near", array(2048, u32(0)))
+			record.buffer("items", array(4*13328, zero))
+			record.run("brick_paths costsWithin", 4, [four.info, four.parts, four.bricks, four.caps], "space costs near items")
+			record.check_numbers("costs", some)
+		}
+		let r = volume_regions.regions(s)
+		let nodes: long = 4096
+		let table = 2*nodes+1
+		let row = long(rows.most+1)
+		let stride = 7*nodes+table+2*row+1+1024+192+2*long(edges)+nodes
+		let room = 32*nodes
+		for i in 0..12 {
+			var from = i==7 ? _roll_cell(d, s) : _free_cell(d, s)
+			var to = _free_cell(d, s)
+			if i>8&&round>0 {
+				from = s.links[i%2].from
+				to = s.links[i%2].to
+			}
+			let most = i==4 ? 5 : 1048576
+			let exact = i%3==0
+			let queries = [_cell_words(from, long(most)), _cell_words(to, exact ? 0 : 6)]
+			let scratch: [u32] = array(int(stride), 0)
+			let heap: [uvec4] = array(int(room), zero)
+			let results: [uvec4] = array(2, zero)
+			let path: [uvec4] = array(2000, zero)
+			let q = brick_paths.Params { info: _four(1, stride, room, 2000), parts: parts, bricks: stock, caps: _four(nodes, table, row, 0) }
+			brick_paths.search(_at(0), rows.words, costs, queries, scratch, heap, results, path, q)
+			if let w = volume_regions.path(r, from, to, most, exact) {
+				assert(int(results[0].w)==0)
+				assert(int(results[0].x)==int(w.reached))
+				assert(int(results[0].y)==w.looked)
+
+				if w.reached {
+					assert(long(results[1].x)==w.cost&&int(results[0].z)==len(w.cells))
+					for k in 0..len(w.cells) {
+						assert(int(path[k].x)==w.cells[k].x&&int(path[k].y)==w.cells[k].y&&int(path[k].z)==w.cells[k].z&&int(path[k].w)==w.links[k]+1)
+						over += int(w.links[k]>=0)
+					}
+					reached++
+				}
+			} else {
+				assert(int(results[0].w)==8)
+			}
+			if round==1&&i<2 {
+				record.numbers("space", rows.words)
+				record.numbers("costs", costs)
+				record.buffer("queries", queries)
+				record.numbers("scratch", array(int(stride), u32(0)))
+				record.buffer("items", array(int(room), zero))
+				record.buffer("results", [zero, zero])
+				record.buffer("path", array(2000, zero))
+				record.run("brick_paths search", 1, [q.info, q.parts, q.bricks, q.caps], "space costs queries scratch items results path")
+				record.check("results", results)
+				record.check("path", path)
+			}
+		}
+	}
+	assert(reached>20&&over>0)
+}
+
+test "the cost to the nearest goal" {
+	let d = words.Dice { x: 14 }
+	var ways = 0
+	var over = 0
+	for round in 0..5 {
+		let s = _space(d, 45, 30, 27, round==3, 60+100*(round/3), 6)
+		let goals = [_free_cell(d, s), _free_cell(d, s), _roll_cell(d, s)]
+		let area = volume_field.area()
+		area.near = round<3 ? round : -1
+		if round>=3 {
+			area.along = [goals[0], goals[1], goals[2]]
+			area.wide = round-3
+		}
+		assert(brick_rows.reached(s, goals, volume_field.area())==none)
+		if let slots = brick_rows.reached(s, goals, area) {
+			let rows = brick_rows.field(s, slots)
+			let number = brick_rows.numbers(slots)
+			let n = 512*len(slots)
+			let edges = len(s._edges)
+			let starts: [u32] = []
+			for g in goals {
+				let at = brick_rows.place(s, number, g)
+				if at!=NONE { push(starts, at) }
+			}
+			let info = _four(long(n), long(edges), long(len(starts)), 0)
+			let values: [u32] = array(n, 0)
+			let counter: [u32] = array(4, 0)
+			let g = graph_field.Params { info: info }
+			for i in 0..n { graph_field.clear(_at(i), values, counter, g) }
+			for i in 0..len(starts) { graph_field.plant(_at(i), starts, values, g) }
+			let p = brick_field.Params { info: info }
+			counter[0] = 1
+			var sweeps = 0
+			while int(counter[0])>0 {
+				counter[0] = 0
+				for i in 0..n+edges { brick_field.sweep(_at(i), rows, values, counter, p) }
+				sweeps++
+			}
+			let next: [u32] = array(n, 0)
+			for i in 0..n { brick_field.directions(_at(i), rows, values, next, p) }
+			if let f = volume_field.field(s, goals, area) {
+				for i in 0..n {
+					let c = volume_regions._in(slots[i>>9], i&511)
+					let cost = volume.blocked(s, c) ? NONE : volume_field.cost(f, c)??NONE
+					assert(long(values[i])==cost)
+					if cost==NONE||cost==0 {
+						assert(long(next[i])==NONE)
+						continue
+					}
+					if let step = volume_field.next(f, c) {
+						ways++
+						if int(next[i])>=26 {
+							let e = s._edges[int(next[i])-26]
+							assert(e.link==step.link&&volume._key(e.to)==volume._key(step.cell))
+							over++
+						} else {
+							assert(step.link<0&&volume._key(volume._side(c, int(next[i])))==volume._key(step.cell))
+						}
+					} else { assert(false) }
+				}
+			} else { assert(false) }
+			if round==0 {
+				record.numbers("space", rows)
+				record.numbers("goals", starts)
+				record.numbers("values", array(n, u32(0)))
+				record.numbers("counter", array(4, u32(0)))
+				record.numbers("next", array(n, u32(0)))
+				record.run("graph_field clear", n, [info], "values counter")
+				record.run("graph_field plant", len(starts), [info], "goals values")
+				// Threads that run at the same time need more sweeps than one after another.
+				for i in 0..60 { record.run("brick_field sweep", n+edges, [info], "space values counter") }
+				record.run("brick_field directions", n, [info], "space values next")
+				record.check_numbers("values", values)
+				record.check_numbers("next", next)
+			}
+		} else { assert(false) }
+	}
+	assert(ways>1000&&over>0)
+}
+
+test "spaces of voxels and of values in bricks" {
+	let d = words.Dice { x: 15 }
+	for filled in [false, true] {
+		let some: [voxels.Voxel] = []
+		let b = bricks.bricks(-1)
+		for i in 0..3000 {
+			let v = voxels.Voxel { x: words.roll(d, 32), y: words.roll(d, 32), z: words.roll(d, 32), value: i%5 }
+			let c = bricks.cell(v.x-20, v.y+7, v.z-3)
+			if bricks.value(b, c)>=0 { continue }
+			push(some, v)
+			bricks.set(b, c, i%5)
+		}
+		let one = brick_rows.of_bricks(b, bricks.cell(-20, 7, -3), bricks.cell(12, 39, 29), filled, v => v<3)
+		if let t = voxels.tree(5, some) {
+			if let two = brick_rows.of_voxels(t, filled, v => v<3) {
+				if let s = one {
+					var blocked = 0
+					for i in 0..32768 {
+						let x = i%32
+						let y = i/32%32
+						let z = i/1024
+						let v = bricks.value(b, bricks.cell(x-20, y+7, z-3))
+						let c = volume.cell(x, y, z)
+						assert(volume.blocked(s, c)==(v<0 ? filled : v<3)&&volume.blocked(two, c)==volume.blocked(s, c))
+						blocked += int(volume.blocked(s, c))
+					}
+					assert(blocked>1000&&blocked<32000)
+				} else { assert(false) }
+			} else { assert(false) }
+		} else { assert(false) }
+	}
+	assert(brick_rows.of_bricks(bricks.bricks(0), bricks.cell(0, 0, 0), bricks.cell(0, 1, 1), false, v => v>0)==none)
+}
+
+test "ways through a small volume" {
+	let d = words.Dice { x: 16 }
+	var partial = 0
+	var over = 0
+	for round in 0..4 {
+		let s = _space(d, 13+2*round, 7+round, 11+round, false, 40, 2*round)
+		for i in 0..120 { volume.set(s, _roll_cell(d, s), true) }
+		for l in s.links {
+			volume.set(s, l.from, false)
+			volume.set(s, l.to, false)
+		}
+		for i in 0..len(s.open) { s.open[i] = i%4!=3 }
+		let n = s.width*s.height*s.depth
+		let edges = len(s._edges)
+		let cells = grid_rows.space(s)
+		let asked = 20
+		let queries: [uvec4] = []
+		for i in 0..asked {
+			let start = grid_rows.number(s, _free_cell(d, s))
+			let goal = grid_rows.number(s, _free_cell(d, s))
+			push(queries, _four(long(start), long(goal), i%5==2 ? 15+words.roll(d, 40) : 200000, 0))
+		}
+		let stride = 2*n+2*edges
+		let room = 27*n+edges
+		let size = _four(long(s.width), long(s.height), long(s.depth), long(n))
+		let info = _four(long(asked), long(len(s.links)), long(stride), long(room))
+		let extra = _four(long(n), 0, 0, 0)
+		let scratch: [u32] = array(stride*asked, u32(0))
+		let items = array(room*asked, _four(0, 0, 0, 0))
+		let results = array(asked, _four(0, 0, 0, 0))
+		let path: [u32] = array(n*asked, u32(0))
+		let p = volume_paths.Params { size: size, info: info, extra: extra }
+		for i in 0..asked {
+			volume_paths.search(_at(i), cells, queries, scratch, items, results, path, p)
+			let most: int = int(queries[i].z)
+			if let w = volume.path(s, grid_rows.cell(s, int(queries[i].x)), grid_rows.cell(s, int(queries[i].y)), most) {
+				assert(int(results[i].x)==(w.reached ? 1 : 0)&&int(results[i].y)==w.looked)
+				assert(int(results[i].z)==len(w.cells)&&int(results[i].w)==0)
+				for k in 0..len(w.cells) {
+					let linked = w.links[k]>=0
+					if linked { over++ }
+					assert(long(path[i*n+k])==long(grid_rows.number(s, w.cells[k]))+(linked ? 2147483648 : 0))
+				}
+				if !w.reached { partial++ }
+			} else { assert(false) }
+		}
+		if round==1 {
+			record.numbers("cells", cells)
+			record.buffer("queries", queries)
+			record.numbers("scratch", array(stride*asked, u32(0)))
+			record.buffer("items", array(room*asked, _four(0, 0, 0, 0)))
+			record.buffer("results", array(asked, _four(0, 0, 0, 0)))
+			record.numbers("path", array(n*asked, u32(0)))
+			record.run("volume_paths search", asked, [size, info, extra], "cells queries scratch items results path")
+			record.check("results", results)
+			record.check_numbers("path", path)
+		}
+	}
+	assert(partial>0&&over>0)
+}

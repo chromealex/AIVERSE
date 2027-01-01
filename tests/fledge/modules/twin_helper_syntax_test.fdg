@@ -1,0 +1,58 @@
+use game/lua_tokens as lex
+use game/match_setup as setup
+use game/rule_scripts as rules
+use game/tables
+use game/twin_syntax as syntax
+use game/twin_tick as vm
+use game/twin_units as units
+
+test "project helper declarations bind recursively and share global and unit tables" {
+	let lines:[int]=[]
+	let tokens=lex.located(@"
+		local function add(u,n)
+			if n<=0 then return state.sum end
+			state.sum=state.sum+n
+			game.data(u).total=state.sum
+			return add(u,n-1)
+		end
+		function answer(u,...)
+			return add(u,...),game.data(u).total
+		end
+		state.sum=0
+		return answer(u,4)
+		end",true,lines)?
+	let first=syntax.project_helper(tokens,lines,1)?
+	assert first.body.op=="function"&&first.body.text=="add"&&first.body.line==2
+	assert tokens[first.next]=="function"
+	let second=syntax.project_helper(tokens,lines,first.next)?
+	assert second.body.text=="answer"&&second.body.args[0].op=="binding"&&second.body.args[1].op=="rest"
+	assert tokens[second.next]=="state"
+	let callback=syntax.project_parameters(tokens,lines,second.next,["u"])?
+	let body=callback.body
+	let args=[first.body,second.body]
+	for node in body.args { push(args,node) }
+	body.args=args
+	let h=vm.prepare_project(body)?
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],
+		""entities"":[{""type"":""scout"",""pos"":[2,2],""owner"":1}]}")
+	w.script=rules.scripts()
+	let p=setup.begin(w)?
+	let values=vm.project_results(h,p.g,[units._handle(p.placed[0])])
+	if h.errors!=0 { fail(h.last) }
+	assert len(values)==2&&values[0].n==10&&values[1].n==10
+	assert tables.whole(rules.state(p.g),"sum")==10
+	assert tables.whole(rules.data(p.g,p.placed[0]),"total")==10
+}
+
+test "project helper parser guards the boundary and validates parameter positions" {
+	for n in ["_","tick","x2"] { assert syntax.project_parameter(n) }
+	for n in ["game","state","...","if","x.y",""] { assert !syntax.project_parameter(n) }
+	for src in ["local function f() end","function f(a)","function f() break end","function f(state) end",
+		"function game() end","function f() state={} end","function f() return twin.resource_name(1) end",
+		"function f("+join(array(201,"n"),",")+") end"] {
+		let lines:[int]=[]
+		let tokens=lex.located(src,true,lines)?
+		if let _=syntax.project_helper(tokens,lines,0) { fail(src) }
+	}
+	if let _=syntax.project_helper(["function",""],[],0) { assert false }
+}

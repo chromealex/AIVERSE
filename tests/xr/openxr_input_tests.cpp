@@ -22,12 +22,12 @@ static bool endsWith(std::string_view s, std::string_view tail) { return s.size(
 
 static void tableChecks() {
     std::set<std::string_view> names;
-    for (const auto& a : ax::kOpenXrActions) {
+    for (const auto& a : ax::openXrActions()) {
         CHECK(!a.name.empty() && a.name.size() < 64 && names.insert(a.name).second);
         for (char c : a.name) CHECK((c >= 'a' && c <= 'z') || c == '_' );  // OpenXR well-formed action names
     }
     std::set<std::string_view> profiles;
-    for (const auto& p : ax::kOpenXrProfiles) {
+    for (const auto& p : ax::openXrProfiles()) {
         CHECK(p.path.rfind("/interaction_profiles/", 0) == 0 && profiles.insert(p.path).second);
         std::set<std::pair<int, int>> seen;
         bool grip = false, aim = false, haptic = false;
@@ -36,7 +36,7 @@ static void tableChecks() {
             CHECK(b.component.rfind("/input/", 0) == 0 || b.component.rfind("/output/", 0) == 0);
             for (int h = 0; h < 2; ++h)
                 if (b.hands & (1 << h)) CHECK(seen.insert({int(b.action), h}).second);  // one source per action and hand
-            const auto kind = ax::kOpenXrActions[std::size_t(b.action)].kind;
+            const auto kind = ax::openXrActions()[std::size_t(b.action)].kind;
             switch (kind) {
             case ax::OpenXrActionKind::Pose: CHECK(endsWith(b.component, "/pose")); break;
             case ax::OpenXrActionKind::Haptic: CHECK(b.component == "/output/haptic"); break;
@@ -52,7 +52,7 @@ static void tableChecks() {
         CHECK(haptic == (p.extension != "XR_EXT_hand_interaction"));  // tracked hands cannot vibrate
         if (!p.extension.empty()) {
             bool listed = false;
-            for (auto e : ax::kOpenXrInputExtensions) listed |= e == p.extension;
+            for (auto e : ax::openXrInputExtensions()) listed |= e == p.extension;
             CHECK(listed);
         }
     }
@@ -156,7 +156,7 @@ static int liveRun() {
 
 int main() {
     tableChecks();
-    std::cout << "OpenXR binding table: " << ax::kOpenXrProfiles.size() << " profiles checked\n";
+    std::cout << "OpenXR binding table: " << ax::openXrProfiles().size() << " profiles checked\n";
     const int live = liveRun();
     if (live == 0) std::cout << "OpenXR input live run passed\n";
     return live;

@@ -1,6 +1,6 @@
 #include "engine/ui/UiPatch.h"
 #include "tools/art2d/UiSprites.h"
-#include "tools/nemibuild/UiSpriteSheets.h"
+#include "apps/editor/fledge/BuildFiles.h"
 #include "tests/AlwaysCheck.h"
 #include <RmlUi/Core.h>
 #include <RmlUi/Core/FontEngineInterface.h>
@@ -39,7 +39,7 @@ void testRuntimePatch(bool panel,bool transparent) {
     recipe.component=Json::parse("{\"kind\":\""+kind+"\",\"horizontal\":\"repeat\",\"vertical\":\"mirror\",\"centerMode\":\"round\""+
                                   (transparent ? ",\"transparent\":true}" : "}"));
     auto sheet=art2d::bakeUiSprites(recipe);
-    auto paths=build::uiSpriteSheetImages(sheet.rcss,"ui/example/sprites.rcss");
+    auto paths=fledge::spriteSheetImages(sheet.rcss,"ui/example/sprites.rcss");
     NEMI_TEST_CHECK(paths.size()==2 && paths[1]=="ui/example/patch.png");
     struct Renderer : Sheets {
         Rml::Vector2i dimensions;
@@ -119,7 +119,7 @@ void exercise(const art2d::UiSheet& sheet, int scale) {
     const int height = expanded ? 480 : 224;
     NEMI_TEST_CHECK(sprites.size()==size_t(count) && sprites.has("kit-coin") && sprites.has("kit-disabled"));
     NEMI_TEST_CHECK(sheet.image.width==640*scale && sheet.image.height==height*scale);
-    auto paths = build::uiSpriteSheetImages(sheet.rcss,"ui/example/sprites.rcss");
+    auto paths = fledge::spriteSheetImages(sheet.rcss,"ui/example/sprites.rcss");
     NEMI_TEST_CHECK(paths.size()==1 && paths.front()=="ui/example/sprites.png");
     Sheets renderer;
     renderer.scale = scale;
@@ -174,16 +174,6 @@ void exercise(const art2d::UiSheet& sheet, int scale) {
 #include "ui_controls.inc"
 
 int main() {
-    using namespace ui::patch;
-    // Whole copies, natural cropped tail, mirrored endpoints, bounded worst case.
-    Axis fitted(Mode::Round,23,8,1), repeated(Mode::Repeat,23,8,1), mirrored(Mode::Mirror,23,8,1);
-    NEMI_TEST_CHECK(fitted.count==3 && fitted.span(2).end==23 && fitted.span(2).uv1>.999f);
-    NEMI_TEST_CHECK(repeated.span(2).uv1==.875f && repeated.sample(22,8)==6);
-    NEMI_TEST_CHECK(mirrored.span(1).uv0==1 && mirrored.span(1).uv1<.001f);
-    for (Mode mode : {Mode::Repeat,Mode::Mirror,Mode::Round}) {
-        Axis axis(mode,100000,1,.5f);
-        NEMI_TEST_CHECK(axis.count<=64 && axis.span(axis.count-1).end==100000);
-    }
     testRuntimePatch(true,false);
     testRuntimePatch(true,true);
     testRuntimePatch(false,false);

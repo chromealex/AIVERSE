@@ -1,0 +1,377 @@
+// What the parts of the game wizard (docs/game-wizard.md) share: what a template's rules offer, the texts of the new game, the
+// answer of a step, and short forms for documents.
+
+use game_data as data
+use unicode
+
+value struct TypeCan {
+	structure, mobile, combat, worker, node, garrison, enters, air, field: bool
+}
+
+struct WizardType {
+	id, name: str
+	can: TypeCan
+	supply, supply_cost: int
+	produces, builds, gathers, needs, factions: [str]
+	node_resource, deploys_to, build_mode: str
+	cost: data.Node // resource: amount, without time and supply
+}
+
+// The game that a step works on. A step changes `rules` and `manifest` with set_rule and set_manifest only.
+struct Game {
+	given, spec, rules, map, manifest: data.Node
+	types: [WizardType]
+	texts: {str: {str: str}} // key: language: text
+	lang: str // the main language
+	currencies: [str]
+	answer: data.Node // what the editor has to do, see wizard_step
+	files, maps, new_rules, new_manifest, done, warnings: data.Node
+}
+
+// ---- documents
+
+fn truth(b: bool) -> data.Node {
+	return data.Node { kind: data.TRUTH, text: b ? "true" : "false", names: [], items: [] }
+}
+
+fn count(n: long) -> data.Node {
+	return data.Node { kind: data.NUMBER, text: str(n), names: [], items: [] }
+}
+
+fn list(texts: [str]) -> data.Node {
+	let out = data.new_list()
+	for s in texts { push(out.items, data.text_of(s)) }
+	return out
+}
+
+fn pair(name: str, value: data.Node) -> data.Node {
+	let out = data.new_object()
+	data.put(out, name, value)
+	return out
+}
+
+fn _filled(at: data.Node, values: [data.Node]) -> data.Node {
+	if at.kind==data.TEXT&&len(at.text)==2&&at.text[0]=='$' { return values[int(at.text[1])-'0'] }
+	for i in 0..len(at.items) { at.items[i] = _filled(at.items[i], values) }
+	return at
+}
+
+// A document written with ' in place of ". '$0' is the first of `values`.
+fn doc(text: str, values: [data.Node]) -> data.Node! {
+	return _filled(data.parse(replace(text, "'", "\""))?, values)
+}
+
+fn items(at: data.Node, name: str) -> [data.Node] {
+	let x = data.member(at, name)
+	return x.kind==data.LIST ? x.items : []
+}
+
+fn names(at: data.Node, name: str) -> [str] {
+	return data.member(at, name).names
+}
+
+fn _text(x: data.Node) -> str {
+	return x.kind==data.TEXT ? x.text : ""
+}
+
+fn texts_in(at: data.Node, name: str) -> [str] {
+	return map(items(at, name), x => _text(x))
+}
+
+fn is_true(at: data.Node, name: str) -> bool {
+	return data.member(at, name).text=="true"&&data.member(at, name).kind==data.TRUTH
+}
+
+// A number with a fraction loses it, as in the simulation.
+fn whole(x: data.Node, otherwise: long) -> long {
+	if x.kind!=data.NUMBER { return otherwise }
+	let is_whole = !contains(x.text, ".")&&!contains(x.text, "e")&&!contains(x.text, "E")
+	return is_whole ? long(x.text) : long(f64(x.text))
+}
+
+fn whole_in(at: data.Node, name: str, otherwise: long) -> long {
+	return whole(data.member(at, name), otherwise)
+}
+
+// The list of that name with one more text.
+fn longer(at: data.Node, name, more: str) -> data.Node {
+	let out = data.new_list()
+	for x in items(at, name) { push(out.items, x) }
+	push(out.items, data.text_of(more))
+	return out
+}
+
+// ---- texts
+
+fn _letter(c: int) -> bool {
+	return c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'
+}
+
+// The words of a text in small letters.
+fn words(s: str) -> [str] {
+	let out: [str] = []
+	let all = unicode.lower(s)
+	var from = 0
+	for i in 0..len(all)+1 {
+		if i<len(all)&&(all[i]>=128||_letter(int(all[i]))) { continue }
+		if i>from { push(out, all[from..i]) }
+		from = i+1
+	}
+	return out
+}
+
+fn hash(s: str) -> long {
+	var h: long = 2166136261
+	for c in s { h = (h^long(c))*16777619&0xFFFFFFFF }
+	return h
+}
+
+// The start of a text without half a letter at the end.
+fn start_of(s: str, most: int) -> str {
+	if len(s)<=most { return s }
+	var n = most
+	while n>0&&(int(s[n])&0xC0)==0x80 { n-- }
+	return s[..n]
+}
+
+fn _lua(out: [u8], at: data.Node, deep: int) {
+	if at.kind==data.NUMBER {
+		_add(out, str(whole(at, 0))) // the scripts of a simulation have no fractions
+	} else if at.kind==data.TEXT {
+		push(out, '"')
+		for c in at.text {
+			if c=='"'||c=='\\' { push(out, '\\') }
+			if c=='\n' {
+				_add(out, "\\n")
+			} else {
+				push(out, c)
+			}
+		}
+		push(out, '"')
+	} else if at.kind<data.LIST {
+		_add(out, at.kind==data.TRUTH ? at.text : "nil")
+	} else if len(at.items)==0 {
+		_add(out, "{}")
+	} else if at.kind==data.LIST {
+		let lines = len(filter(at.items, x => x.kind>=data.LIST))>0
+		push(out, '{')
+		for i in 0..len(at.items) {
+			if lines {
+				_line(out, deep+2)
+			} else if i>0 {
+				_add(out, ", ")
+			}
+			_lua(out, at.items[i], deep+2)
+			if lines { push(out, ',') }
+		}
+		if lines { _line(out, deep) }
+		push(out, '}')
+	} else {
+		push(out, '{')
+		for i in 0..len(at.items) {
+			let name = at.names[i]
+			_add(out, i>0 ? ", " : " ")
+			if _is_name(name) {
+				_add(out, name)
+			} else {
+				push(out, '[')
+				_lua(out, data.text_of(name), 0)
+				push(out, ']')
+			}
+			_add(out, " = ")
+			_lua(out, at.items[i], deep+2)
+		}
+		_add(out, " }")
+	}
+}
+
+fn _add(out: [u8], s: str) {
+	for c in s { push(out, c) }
+}
+
+fn _line(out: [u8], deep: int) {
+	push(out, '\n')
+	for deep { push(out, ' ') }
+}
+
+fn _is_name(s: str) -> bool {
+	if s==""||s[0]>='0'&&s[0]<='9' { return false }
+	for c in s {
+		if !_letter(int(c))&&c!='_' { return false }
+	}
+	return true
+}
+
+// A document as a table of Lua.
+fn lua(at: data.Node) -> str {
+	let out: [u8] = []
+	_lua(out, at, 0)
+	return str(out)
+}
+
+// ---- the game
+
+fn _read_type(id: str, t, resources: data.Node) -> WizardType {
+	let cost = data.new_object()
+	var supply_cost = 0
+	for res in names(t, "cost") {
+		let amount = whole_in(data.member(t, "cost"), res, 0)
+		if res=="supply" {
+			supply_cost = int(amount)
+		} else if res!="time"&&data.has_name(resources, res) { // the other names, such as growth, are no resources
+			data.put(cost, res, count(amount))
+		}
+	}
+	return WizardType {
+		id: id, name: data.text_in(t, "name", id)
+		can: TypeCan {
+			structure: data.has_name(t, "structure"), mobile: data.has_name(t, "move")
+			combat: data.has_name(t, "weapons")||data.has_name(t, "weapon"), worker: data.has_name(t, "gather")
+			node: data.has_name(t, "resourceNode"), garrison: data.has_name(t, "garrison")
+			enters: data.has_name(t, "entersGarrison"), air: data.text_in(data.member(t, "move"), "layer", "")=="air"
+			field: data.has_name(t, "powerField")
+		}
+		supply: int(whole_in(t, "supply", 0)), supply_cost: supply_cost, produces: texts_in(t, "produces")
+		builds: texts_in(t, "builds"), gathers: names(t, "gather"), needs: _only_texts(t, "requires")
+		factions: _only_texts(t, "factions"), node_resource: data.text_in(data.member(t, "resourceNode"), "resource", "")
+		deploys_to: data.text_in(t, "deploysTo", ""), build_mode: data.text_in(t, "buildMode", ""), cost: cost
+	}
+}
+
+fn _only_texts(t: data.Node, name: str) -> [str] {
+	return map(filter(items(t, name), x => x.kind==data.TEXT), x => x.text)
+}
+
+fn types_of(rules: data.Node) -> [WizardType] {
+	let out: [WizardType] = []
+	let all = data.member(rules, "types")
+	for i in 0..len(all.names) {
+		if all.items[i].kind==data.OBJECT {
+			push(out, _read_type(all.names[i], all.items[i], data.member(rules, "resources")))
+		}
+	}
+	return out
+}
+
+fn open(given: data.Node) -> Game {
+	let spec = data.member(given, "spec")
+	let texts: {str: {str: str}} = {}
+	let old = data.member(given, "texts")
+	for i in 0..len(old.names) {
+		let by: {str: str} = {}
+		for k in 0..len(old.items[i].names) { by[old.items[i].names[k]] = old.items[i].items[k].text }
+		texts[old.names[i]] = by
+	}
+	let answer = data.new_object()
+	return Game {
+		given: given, spec: spec, rules: data.member(given, "rules"), map: data.member(given, "map")
+		manifest: data.member(given, "manifest"), types: types_of(data.member(given, "rules")), texts: texts
+		lang: data.text_in(given, "lang", "ru"), currencies: texts_in(spec, "currencies"), answer: answer
+		files: _part(answer, "files"), maps: _part(answer, "maps"), new_rules: _part(answer, "rules")
+		new_manifest: _part(answer, "manifest"), done: _list_part(answer, "done"), warnings: _list_part(answer, "warnings")
+	}
+}
+
+fn _part(answer: data.Node, name: str) -> data.Node {
+	let out = data.new_object()
+	data.put(answer, name, out)
+	return out
+}
+
+fn _list_part(answer: data.Node, name: str) -> data.Node {
+	let out = data.new_list()
+	data.put(answer, name, out)
+	return out
+}
+
+fn texts_of(g: Game) -> data.Node {
+	let texts = data.new_object()
+	for key in keys(g.texts) {
+		let by = data.new_object()
+		for lang in keys(g.texts[key]) { data.put(by, lang, data.text_of(g.texts[key][lang])) }
+		push(texts.names, key)
+		push(texts.items, by)
+	}
+	return texts
+}
+
+fn set_rule(g: Game, name: str, value: data.Node) {
+	data.put(g.rules, name, value)
+	data.put(g.new_rules, name, value)
+}
+
+fn set_manifest(g: Game, name: str, value: data.Node) {
+	data.put(g.manifest, name, value)
+	data.put(g.new_manifest, name, value)
+}
+
+fn did(g: Game, s: str) {
+	push(g.done.items, data.text_of(s))
+}
+
+fn warn(g: Game, s: str) {
+	push(g.warnings.items, data.text_of(s))
+}
+
+fn say(g: Game, key, ru, en: str) {
+	if !has(g.texts, key) { g.texts[key] = {} }
+	g.texts[key]["ru"] = ru
+	g.texts[key]["en"] = en
+}
+
+// The one of two texts that is in the main language.
+fn ours(g: Game, ru, en: str) -> str {
+	return g.lang=="ru" ? ru : en
+}
+
+fn chosen(g: Game, name: str) -> bool {
+	return is_true(g.spec, name)
+}
+
+fn number(g: Game, name: str) -> int {
+	return int(whole_in(g.spec, name, 0))
+}
+
+fn word(g: Game, name: str) -> str {
+	return data.text_in(g.spec, name, "")
+}
+
+fn type_at(g: Game, id: str) -> int {
+	for i in 0..len(g.types) {
+		if g.types[i].id==id { return i }
+	}
+	return -1
+}
+
+fn is_for(t: WizardType, faction: str) -> bool {
+	return len(t.factions)==0||faction==""||contains(t.factions, faction)
+}
+
+// The name of a type in the texts of the wizard, those of the template or its rules.
+fn type_name(g: Game, id, lang: str) -> str {
+	let key = "type."+id
+	if has(g.texts, key) {
+		if has(g.texts[key], lang) { return g.texts[key][lang] }
+		if has(g.texts[key], "en") { return g.texts[key]["en"] }
+	}
+	let known = data.text_in(data.member(data.member(g.given, "langs"), lang), key, "")
+	if known!="" { return known }
+	let at = type_at(g, id)
+	return at<0 ? id : g.types[at].name
+}
+
+fn resource_name(g: Game, id, lang: str) -> str {
+	let key = "resource."+id
+	if has(g.texts, key)&&has(g.texts[key], lang) { return g.texts[key][lang] }
+	let known = data.member(data.member(data.member(g.given, "langs"), lang), key)
+	return known.kind==data.TEXT ? known.text : data.text_in(data.member(data.member(g.rules, "resources"), id), "name", id)
+}
+
+test "words, tables of Lua and documents" {
+	assert join(words("Замок ЁЖ, Big-Tank 2"), "|")=="замок|ёж|big|tank|2"
+	assert hash("")==2166136261&&hash("a")==0xE40C292C
+	assert start_of("абв", 3)=="а"
+	let d = doc("{'a':[1,2.7],'b c':'$0','d':[{'e':true}],'f':[]}", [data.text_of("x\"")])?
+	assert lua(d)=="{ a = {1, 2}, [\"b c\"] = \"x\\\"\", d = {\n    { e = true },\n  }, f = {} }"
+	assert whole(doc("-1.5", [])?, 0)==-1
+}

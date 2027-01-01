@@ -1,0 +1,119 @@
+// Session.cpp kLocomotion and kTraversal records.
+use game/actor_authority as auth
+use game/actor_people as people
+use game/actor_wire as wire
+use game/headless_actor as arena
+use game/match_run as run
+use game/match_setup as setup
+use game/num
+use game/pairs
+use game/vec
+use game_data as data
+use hashes
+use locomotion as loco
+use match_people as m
+use snapshot_delta as delta
+
+fn _moving() -> auth.Server! {
+	let lines = split(read_file("actor_matches.txt"),"\n")
+	for i in 0..len(lines)-2 {
+		if trim(lines[i])!="M 78 1 20 0"||!contains(lines[i+1],"locomotion") { continue }
+		let rules = lines[i+1]
+		let map_ = lines[i+2]
+		let w = setup.Wish {rules,map_,seed:78,rate:20,delay:0,ways:-1,host:none,script:none,record:false,role:run.Role.Authority}
+		let doc = data.parse(map_)?
+		let game = arena.arena(w,doc,name=>"")?
+		return auth.server(game.r,game.h,wire.content(data.parse(rules)?,doc))
+	}
+	fail("missing movement fixture")
+}
+
+fn _records(s:auth.Server,slot:int) -> delta.Records = pairs.the(wire.records(s.h,slot,run.result(s.m)))
+fn _view(s:auth.Server,slot:int) -> wire.Snapshot = pairs.the(wire.snapshot(_records(s,slot)))
+
+fn _native(s:auth.Server,slot:int,digest:u64) {
+	let r = _records(s,slot)
+	let index = delta.place(r,5<<28)
+	assert r.ids[index]==wire.MOVEMENT&&r.ends[index]-delta.start(r,index)==256
+	if !num.FLOAT { assert hashes.fnv64_bytes(hashes.FNV64,r.bytes[delta.start(r,index)..r.ends[index]])==digest }
+	let body = pairs.the(pairs.the(wire.snapshot(r)).locomotion)
+	let own = pairs.the(s.h.modes).who[slot-1]
+	assert body.life==own.life&&body.keys==own.keys&&body.ground==own.ground&&body.tied==own.tied
+	assert body.m.f[loco.MODE]==own.m.f[loco.MODE]
+}
+
+test "actor movement records match the original two owners through a jump" {
+	let s = _moving()?
+	assert wire.supported(s.h)
+	_native(s,1,10230350207601840893)
+	_native(s,2,10230350207601840893)
+	for i in 0..15 {
+		let c = wire.keys(1,i+1,[500,120,0,0,i==5 ? m.JUMP : 0,long(i),0,0])
+		c.tick = i
+		run.inject(s.m,c)
+		assert auth.step(s)
+	}
+	_native(s,1,2415278026079132882)
+	_native(s,2,129616180773461079)
+}
+
+test "actor movement records expose only the pose for a visible remote life" {
+	let s = _moving()?
+	let all_ = pairs.the(s.h.modes).who
+	let p = s.h.people
+	let far = vec.V3 {x:num.of(90000),y:num.zero(),z:num.zero()}
+	people.set_pos(p,2,far)
+	let w = all_[2]
+	w.m.f[loco.MODE] = loco.GRAPPLE
+	w.n[loco.ROPE] = num.of(6)
+	w.on_rope = true
+	w.keys = 16384
+	w.tied = vec.V3 {x:num.of(8),y:num.of(3),z:num.one()}
+	all_[3].m.f[loco.MODE] = loco.WALL_RUN
+	let r = _records(s,1)
+	let v = pairs.the(wire.snapshot(r))
+	assert v.characters.count==3&&v.traversal[3]==wire.GRAPPLE&&v.traversal[4]==wire.WALL_RUN
+	assert v.traversal[1]==0&&v.traversal[2]==0
+	assert r.ids[len(r.ids)-2]==wire.POSE+3&&r.ids[len(r.ids)-1]==wire.POSE+4
+	assert len(r.bytes)-r.ends[len(r.ids)-3]==2
+	let own = _view(s,3)
+	assert own.traversal[3]==0&&pairs.the(own.locomotion).keys==16384
+	assert pairs.the(own.locomotion).tied==w.tied&&pairs.the(v.locomotion).keys==0
+	w.life+=1
+	assert _view(s,1).traversal[3]==0
+	w.life-=1
+	people.set_vehicle(p,3,7)
+	assert _view(s,1).traversal[3]==0
+	people.set_vehicle(p,3,0)
+	people.set_health(p,3,0)
+	assert _view(s,1).traversal[3]==0
+	people.set_health(p,3,100)
+	people.set_pos(p,3,far)
+	assert _view(s,1).traversal[3]==0
+}
+
+test "actor movement records reject invalid bodies and hidden or forged poses" {
+	let s = _moving()?
+	let p = s.h.people
+	let modes = pairs.the(s.h.modes)
+	modes.who[1].m.f[loco.MODE] = loco.WALL_RUN
+	let r = _records(s,1)
+	let k = len(r.ids)-1
+	assert r.ids[k]==wire.POSE+2&&r.ids[k-1]==wire.MOVEMENT
+	let start = delta.start(r,k-1)
+	for at in [start+248,start+254] { // invalid button bit or anchored without Grapple
+		r.bytes[at] = 1
+		assert wire.snapshot(r)==none
+		r.bytes[at] = 0
+	}
+	let pose = delta.start(r,k)
+	for value in [0,3,255] { r.bytes[pose] = value; assert wire.snapshot(r)==none }
+	r.bytes[pose] = wire.WALL_RUN
+	for slot in [0,1,5,201] { r.ids[k] = wire.POSE+slot; assert wire.snapshot(r)==none }
+	r.ids[k] = wire.POSE+2
+	assert wire.snapshot(r)!=none
+	people.set_health(p,2,0)
+	let dead = _records(s,1)
+	delta.add(dead,wire.POSE+2,[wire.WALL_RUN],0,1)
+	assert wire.snapshot(dead)==none
+}

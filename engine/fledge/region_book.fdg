@@ -1,0 +1,294 @@
+// Which region of the world owns each thing that lasts. A thing has an id that never comes back: one that is gone leaves a row with `live` 0.
+// Every change gets the next revision, so who looks on can ask for what changed since the last one it saw.
+//
+// The rows are the memory of the caller, which makes room before a call: one row, one id and one note for each thing of the call.
+// `rows` stand by id, `live` are the ids that are there, `notes` say in order of revision whose row changed. A note is stale when its row
+// has a later revision; stale ones go when there are many (`sweep`), and until then going back is to cut the notes off.
+
+@c value struct Owned {
+	id: u64
+	x, y, z: int // the region
+	revision: u64
+	live: u8
+}
+
+value struct OwnedChange {
+	revision, id: u64
+}
+
+// What `book` holds.
+const LAST = 0 // revision
+const RETIRED = 1 // no id up to this one can come any more
+const HISTORY = 2 // nobody can ask for changes since an earlier revision
+const ROWS = 3 // how many
+const LIVE = 4
+const NOTES = 5
+const BEFORE = 6
+const BOOK = 7
+
+const MOST = 1000000 // things
+const _NEVER = 2 // `live` in a row of `before`: there was none
+const _LAST_ONE: u64 = 0xffffffffffffffff
+
+fn _count(book: [u64], what: int) -> int = int(book[what])
+
+// The first row from which on ids are not below `id`.
+fn _place(rows: [Owned], n: int, id: u64) -> int {
+	if n==0||rows[n-1].id<id { return n }
+	// Ids mostly come one after the other, then the place is known.
+	let ahead = id-rows[0].id
+	if id>=rows[0].id&&ahead<u64(n)&&rows[int(ahead)].id==id { return int(ahead) }
+	var low = 0
+	var high = n
+	while low<high {
+		let middle = (low+high)/2
+		if rows[middle].id<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn find_in(rows: [Owned], n: int, id: u64) -> int {
+	let at = _place(rows, n, id)
+	return at<n&&rows[at].id==id ? at : -1
+}
+
+fn find(rows: [Owned], id: u64) -> int = find_in(rows, len(rows), id)
+
+fn _put(rows: [Owned], n: int, at: int, r: Owned) {
+	for i in 0..n-at { rows[n-i] = rows[n-i-1] }
+	rows[at] = r
+}
+
+fn _live_place(live: [u64], n: int, id: u64) -> int {
+	if n==0||live[n-1]<id { return n }
+	var low = 0
+	var high = n
+	while low<high {
+		let middle = (low+high)/2
+		if live[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+fn _live_add(live: [u64], book: [u64], id: u64) {
+	let n = _count(book, LIVE)
+	let at = _live_place(live, n, id)
+	if at<n&&live[at]==id { return }
+	for i in 0..n-at { live[n-i] = live[n-i-1] }
+	live[at] = id
+	book[LIVE] = u64(n+1)
+}
+
+fn _live_drop(live: [u64], book: [u64], id: u64) {
+	let n = _count(book, LIVE)
+	let at = _live_place(live, n, id)
+	if at==n||live[at]!=id { return }
+	for i in at..n-1 { live[i] = live[i+1] }
+	book[LIVE] = u64(n-1)
+}
+
+fn _noted(notes: [OwnedChange], book: [u64], id: u64) -> u64 {
+	let next: u64 = book[LAST]+1
+	notes[_count(book, NOTES)] = OwnedChange { revision: next, id: id }
+	book[NOTES] += 1
+	book[LAST] = next
+	return next
+}
+
+// Keeps what a row was before the first change of a transaction. `before` has no rows outside of one.
+fn _remember(before: [Owned], book: [u64], old: Owned) {
+	if len(before)==0 { return }
+	let n = _count(book, BEFORE)
+	let at = _place(before, n, old.id)
+	if at<n&&before[at].id==old.id { return }
+	_put(before, n, at, old)
+	book[BEFORE] = u64(n+1)
+}
+
+fn spawn(rows: [Owned], live: [u64], notes: [OwnedChange], before: [Owned], book: [u64], r: Owned, most: int) -> bool {
+	let n = _count(book, ROWS)
+	if r.id==0||r.id<=book[RETIRED]||n>=most||book[LAST]==_LAST_ONE { return false }
+	let at = _place(rows, n, r.id)
+	if at<n&&rows[at].id==r.id { return false }
+	_remember(before, book, Owned { id: r.id, x: 0, y: 0, z: 0, revision: 0, live: _NEVER })
+	_put(rows, n, at, Owned { id: r.id, x: r.x, y: r.y, z: r.z, revision: _noted(notes, book, r.id), live: 1 })
+	book[ROWS] = u64(n+1)
+	_live_add(live, book, r.id)
+	return true
+}
+
+fn despawn(rows: [Owned], live: [u64], notes: [OwnedChange], before: [Owned], book: [u64], r: Owned) -> bool {
+	let at = find_in(rows, _count(book, ROWS), r.id)
+	if at<0||!_owned(rows[at], r)||book[LAST]==_LAST_ONE { return false }
+	let old = rows[at]
+	_remember(before, book, old)
+	rows[at] = Owned { id: old.id, x: old.x, y: old.y, z: old.z, revision: _noted(notes, book, r.id), live: 0 }
+	_live_drop(live, book, r.id)
+	return true
+}
+
+fn _owned(a, b: Owned) -> bool = a.live==1&&a.x==b.x&&a.y==b.y&&a.z==b.z
+
+// Things that move together, each from the region its row in `moving` names: all of them or none. They get their revisions by id, in whatever
+// order they stand. `moving` is put in order. `each`: also those that stay count when the revisions run out.
+fn transfer(rows: [Owned], notes: [OwnedChange], before: [Owned], book: [u64], moving: [Owned], x, y, z: int, each: bool) -> bool {
+	let n = _count(book, ROWS)
+	if len(moving)==0 { return false }
+	for i in 1..len(moving) { // few, and mostly in order
+		let r = moving[i]
+		var at = i
+		while at>0&&moving[at-1].id>r.id {
+			moving[at] = moving[at-1]
+			at -= 1
+		}
+		if at<i { moving[at] = r }
+	}
+	var steps: u64 = 0
+	for i in 0..len(moving) {
+		let r = moving[i]
+		if r.id==0||i>0&&moving[i-1].id==r.id { return false }
+		let at = find_in(rows, n, r.id)
+		if at<0||!_owned(rows[at], r) { return false }
+		if each||r.x!=x||r.y!=y||r.z!=z { steps += 1 }
+	}
+	if steps>_LAST_ONE-book[LAST] { return false }
+	for r in moving {
+		if r.x==x&&r.y==y&&r.z==z { continue }
+		let at = find_in(rows, n, r.id)
+		_remember(before, book, rows[at])
+		rows[at] = Owned { id: r.id, x: x, y: y, z: z, revision: _noted(notes, book, r.id), live: 1 }
+	}
+	return true
+}
+
+// Back to `first`, the revision before the transaction, by the rows that it kept.
+fn undo(rows: [Owned], live: [u64], notes: [OwnedChange], before: [Owned], book: [u64], first: u64) {
+	// First what goes, then what comes back: so `live` never gets longer than it was.
+	let kept = _count(book, BEFORE)
+	for i in 0..kept {
+		let old = before[i]
+		let n = _count(book, ROWS)
+		let at = find_in(rows, n, old.id)
+		if at<0 { continue }
+		if old.live==_NEVER {
+			for k in at..n-1 { rows[k] = rows[k+1] }
+			book[ROWS] = u64(n-1)
+		} else { rows[at] = old }
+		if old.live!=1 { _live_drop(live, book, old.id) }
+	}
+	for i in 0..kept { if before[i].live==1 { _live_add(live, book, before[i].id) } }
+	var n = _count(book, NOTES)
+	while n>0&&notes[n-1].revision>first { n -= 1 }
+	book[NOTES] = u64(n)
+	book[LAST] = first
+	book[BEFORE] = 0
+}
+
+fn _fresh(rows: [Owned], n: int, note: OwnedChange) -> bool {
+	let at = find_in(rows, n, note.id)
+	return at>=0&&rows[at].revision==note.revision
+}
+
+// Drops stale notes when they are more than half. Not within a transaction.
+fn sweep(rows: [Owned], notes: [OwnedChange], book: [u64]) {
+	let n = _count(book, ROWS)
+	let had = _count(book, NOTES)
+	if had<=2*n+64 { return }
+	var kept = 0
+	for i in 0..had {
+		if _fresh(rows, n, notes[i]) {
+			notes[kept] = notes[i]
+			kept += 1
+		}
+	}
+	book[NOTES] = u64(kept)
+}
+
+// Takes out rows of what is gone, the oldest first, up to the revision `through`; says how many.
+fn compact(rows: [Owned], notes: [OwnedChange], book: [u64], through: u64, limit: long) -> int {
+	let n = _count(book, ROWS)
+	let had = _count(book, NOTES)
+	var gone = 0
+	var kept = 0
+	for i in 0..had {
+		let note = notes[i]
+		let at = find_in(rows, n, note.id)
+		if at<0||rows[at].revision!=note.revision { continue }
+		if note.revision<=through&&long(gone)<limit&&rows[at].live==0 {
+			if book[RETIRED]<note.id { book[RETIRED] = note.id }
+			if book[HISTORY]<note.revision { book[HISTORY] = note.revision }
+			let r = rows[at]
+			rows[at] = Owned { id: r.id, x: r.x, y: r.y, z: r.z, revision: 0, live: 0 }
+			gone += 1
+			continue
+		}
+		notes[kept] = note
+		kept += 1
+	}
+	book[NOTES] = u64(kept)
+	if gone==0 { return 0 }
+	var stay = 0
+	for i in 0..n {
+		if rows[i].revision!=0 {
+			rows[stay] = rows[i]
+			stay += 1
+		}
+	}
+	book[ROWS] = u64(stay)
+	return gone
+}
+
+// The rows that changed after a revision, as they are now, in the order of the changes, into `out` as far as it goes. Gives how many, and one
+// more than `out` holds if there are more.
+fn since(rows: [Owned], notes: [OwnedChange], after: u64, out: [Owned]) -> int =
+	since_in(rows,len(rows),notes,len(notes),after,out)
+
+// A host can retain unused capacity after a rollback. Search the live
+// prefixes directly so a small page never copies the entire ledger.
+fn since_in(rows:[Owned],count:int,notes:[OwnedChange],used:int,after:u64,out:[Owned])->int {
+	var low = 0
+	var high = used
+	while low<high {
+		let middle = (low+high)/2
+		if notes[middle].revision<=after { low = middle+1 } else { high = middle }
+	}
+	var n = 0
+	for i in low..used {
+		let at = find_in(rows, count, notes[i].id)
+		if at<0||rows[at].revision!=notes[i].revision { continue }
+		if n==len(out) { return n+1 }
+		out[n] = rows[at]
+		n += 1
+	}
+	return n
+}
+
+// Rows that were read from a save: puts them in order and writes `live` and `notes`. False if they cannot be right.
+fn adopt(rows: [Owned], live: [u64], notes: [OwnedChange], book: [u64]) -> bool {
+	let last = book[LAST]
+	if book[HISTORY]>last||(book[HISTORY]!=0)!=(book[RETIRED]!=0) { return false }
+	var sorted = true
+	for i in 0..len(rows) {
+		let r = rows[i]
+		if r.id==0||r.live>1||r.revision==0||r.revision>last { return false }
+		if i>0&&rows[i-1].id>=r.id { sorted = false }
+		notes[i] = OwnedChange { revision: r.revision, id: r.id }
+	}
+	if !sorted {
+		sort_by(rows, r => r.id)
+		for i in 1..len(rows) { if rows[i-1].id==rows[i].id { return false } }
+	}
+	sort_by(notes, n => n.revision)
+	for i in 1..len(notes) { if notes[i-1].revision==notes[i].revision { return false } }
+	var n = 0
+	for r in rows {
+		if r.live==1 {
+			live[n] = r.id
+			n += 1
+		}
+	}
+	book[ROWS] = u64(len(rows))
+	book[LIVE] = u64(n)
+	book[NOTES] = u64(len(rows))
+	return true
+}

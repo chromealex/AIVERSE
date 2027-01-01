@@ -1,6 +1,6 @@
 // TerraWeave ecology in 3D: EVOLVE decides who lives, sprouts and dies on an ECS World, the engine's renderer draws the plot.
 #include "nemilib/world/EvolvePlanetForestEcology.h"
-#include "demos/shared/Stage.h"
+#include "demos/shared/ShapeView.h"
 #include "engine/render/TerraWeaveGrownTreeModel.h"
 #include "engine/render/TerraWeaveVertexWind.h"
 #include "engine/world/TerraWeaveGrassTuft.h"
@@ -77,10 +77,12 @@ std::unique_ptr<render::Model> tussock(std::string_view form) {
     m.subsurface = render::subsurfacePreset("foliage");
     model->materials = {m};
     render::Primitive p; p.material = 0; p.vertexCount = uint32_t(mesh.vertices.size()); p.indexCount = uint32_t(mesh.indices.size());
-    for (const auto& v : mesh.vertices) {
-        const float open = .45f + .55f * float(v.color & 255) / 255, dry = float(v.color >> 8 & 255) / 255;
-        render::ModelVertex out; out.pos = {v.x * .01f, v.y * .01f, v.z * .01f}; out.nrm = {v.nx, v.ny, v.nz};
-        out.color = render::rgbaf({(.13f + .50f * dry) * open, (.33f + .16f * dry) * open, (.05f + .16f * dry) * open, float(v.color >> 24) / 255});
+    std::vector<int32_t> paint;
+    for (const auto& v : mesh.vertices) paint.push_back(int32_t(v.color));
+    const auto colours = demo::fours(nemi_demos_tussock(demo::row(paint)));
+    for (size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const auto& v = mesh.vertices[i];
+        render::ModelVertex out; out.pos = {v.x * .01f, v.y * .01f, v.z * .01f}; out.nrm = {v.nx, v.ny, v.nz}; out.color = render::rgbaf(colours[i]);
         model->vertices.push_back(out);
     }
     model->indices = mesh.indices;
@@ -97,11 +99,11 @@ void look() {
 // The parent and the offspring that the table of the page compares.
 void marked(uint64_t& first, uint64_t& second) {
     const auto& list = world->resourceConst<ForestEcologyResource>()->plants;
-    first = second = 0;
-    for (const auto& p : list) if (!p.dead && p.id.key == 1) first = 1;
-    for (const auto& p : list) if (!first && !p.dead && std::any_of(list.begin(), list.end(), [&](const auto& q) { return !q.dead && q.lineage.parentKey == p.id.key; })) first = p.id.key;
-    for (const auto& p : list) if (!first && !p.dead) first = p.id.key;
-    for (const auto& p : list) if (!second && first && !p.dead && p.lineage.parentKey == first) second = p.id.key;
+    std::vector<int64_t> rows;
+    for (const auto& p : list) rows.insert(rows.end(), {int64_t(p.id.key), int64_t(p.lineage.parentKey), int64_t(p.dead)});
+    const fl_arr_int found = nemi_demos_compared({rows.data(), int64_t(rows.size())});
+    first = found.ptr[0] < 0 ? 0 : list[size_t(found.ptr[0])].id.key;
+    second = found.ptr[1] < 0 ? 0 : list[size_t(found.ptr[1])].id.key;
 }
 void build(gfx::Device& dev) {
     TreeProfile p; p.minHeightCm = p.maxHeightCm = 620; p.trunkRadiusCm = 11; p.crownRadiusCm = 210;
@@ -116,14 +118,7 @@ void build(gfx::Device& dev) {
     }
     clump = tussock("timothy");
     require(render::uploadModel(dev, *clump), "Grass upload failed");
-    render::MeshBuilder hoop; // flat ring under a marked plant
-    constexpr int n = 48;
-    for (int i = 0; i <= n; ++i) for (float r : {.86f, 1.f}) {
-        const float a = float(i) / n * 2 * std::numbers::pi_v<float>;
-        hoop.addVertex({std::cos(a) * r, 0, std::sin(a) * r}, {0, 1, 0}, 0xffffffffu);
-    }
-    for (uint32_t i = 0; i < uint32_t(n) * 2; i += 2) { hoop.addTriangle(i, i + 1, i + 2); hoop.addTriangle(i + 1, i + 3, i + 2); hoop.addTriangle(i, i + 2, i + 1); hoop.addTriangle(i + 1, i + 2, i + 3); }
-    ring = hoop.upload(dev);
+    ring = demo::made(dev, 3); // under a marked plant
     render::MeshBuilder pin; pin.cone({0, 0, 0}, .27f, .7f, 20); pin.sphere({0, -.06f, 0}, .29f, 12, 20);
     drop = pin.upload(dev);
 }
@@ -161,10 +156,9 @@ void command(int device, int widget, float) {
 void frame(gfx::Device&, double dt) {
     auto& r = stage.renderer;
     moisture += ((wet ? 1.f : 0.f) - moisture) * std::min(1.f, float(dt) * 2.5f);
-    const auto between = [](float4 dry, float4 fresh) { const float k = moisture; return float4{dry.x + (fresh.x - dry.x) * k, dry.y + (fresh.y - dry.y) * k, dry.z + (fresh.z - dry.z) * k, 1}; };
+    const auto ground = demo::fours(nemi_demos_plot_ground(moisture, grass));
     const float4 wind = stage.wind(.35f, .10f);
-    const auto blades = between({1.9f, 1.15f, .9f, 1}, {.95f, 1.05f, .85f, 1});
-    meadow.draw(stage, between({1.55f, 1.05f, .85f, 1}, grass ? float4{.95f, .92f, .85f, 1} : float4{.9f, 1.f, .85f, 1}), blades, wind, grass ? .3f : 1.f); // tussocks stand on a mown lawn
+    meadow.draw(stage, ground[0], ground[1], wind, grass ? .3f : 1.f); // tussocks stand on a mown lawn
 
     const auto axes = lib::worldprocess::surfaceFrame(&surface, center);
     const auto& records = world->resourceConst<ForestEcologyResource>()->plants;
@@ -196,12 +190,12 @@ void frame(gfx::Device&, double dt) {
         const auto place = render::mat4::translate(s.at) * render::mat4::rotateY(float(h & 1023) * .00614f);
         if (grass) {
             d.model = clump.get();
-            d.tint = float4{1.55f - .55f * s.foliage, .80f + .20f * s.foliage, .75f + .25f * s.foliage, 1};
-            for (int i = 0; i < 9; ++i) { // a clump widens as it grows
-                const float a = float(i) * 2.4f, reach = .5f * size * std::sqrt(float(i) / 9), tall = size * (2.3f - .7f * float(i) / 9);
-                d.persistentId = (key + 1) * 16 + uint64_t(i);
-                d.world = place * render::mat4::translate({std::cos(a) * reach, 0, std::sin(a) * reach}) * render::mat4::rotateY(a * 1.7f) * render::mat4::scale({tall, tall, tall});
+            d.tint = demo::four(nemi_demos_plant(s.foliage, true));
+            d.persistentId = (key + 1) * 16;
+            for (const float4& one : demo::fours(nemi_demos_clump(size))) {
+                d.world = place * render::mat4::translate({one.x, 0, one.y}) * render::mat4::rotateY(one.z) * render::mat4::scale({one.w, one.w, one.w});
                 r.drawModel(d);
+                ++d.persistentId;
             }
         } else {
             const auto form = size_t(h >> 12) % kForms;
@@ -210,8 +204,7 @@ void frame(gfx::Device&, double dt) {
             else {
                 static std::map<uint64_t, std::vector<render::Material>> own;
                 auto& m = own[key]; m = materials[form];
-                const float k = std::clamp(s.foliage * 1.1f, 0.f, 1.f);
-                m[1].baseColor = {.62f + (.27f - .62f) * k, .36f + (.50f - .36f) * k, .10f, 1};
+                m[1].baseColor = demo::four(nemi_demos_plant(s.foliage, false));
                 d.model = leafy[form].get(); d.materials = &m;
             }
         }
@@ -219,10 +212,9 @@ void frame(gfx::Device&, double dt) {
         const bool isFirst = key == first;
         if (!isFirst && key != second) continue;
         const float4 colour = isFirst ? float4{1.f, .72f, .25f, 1} : float4{.35f, .95f, .95f, 1};
-        const float wide = grass ? .25f + .8f * size : .55f + 1.1f * size, top = grass ? 1.5f * size + .2f : 6.3f * size + .5f;
-        r.drawMesh(ring, render::mat4::translate({s.at.x, .05f, s.at.z}) * render::mat4::scale({wide, 1, wide}), colour, render::kDrawNoCastShadow, 0, .9f);
-        const float bob = .08f * std::sin(float(stage.time) * 2.2f), scale = grass ? .3f : .7f;
-        r.drawMesh(drop, render::mat4::translate({s.at.x, top + bob + 1.f * scale, s.at.z}) * render::mat4::scale({scale, -scale, scale}), colour, render::kDrawNoCastShadow, .2f, .6f);
+        const vec3 sign = nemi_demos_sign(size, float(stage.time), grass); // radius of the ring, height and size of the sign
+        r.drawMesh(ring, render::mat4::translate({s.at.x, .05f, s.at.z}) * render::mat4::scale({sign.x, 1, sign.x}), colour, render::kDrawNoCastShadow, 0, .9f);
+        r.drawMesh(drop, render::mat4::translate({s.at.x, sign.y, s.at.z}) * render::mat4::scale({sign.z, -sign.z, sign.z}), colour, render::kDrawNoCastShadow, .2f, .6f);
     }
 #ifdef __EMSCRIPTEN__
     static uint32_t shown = ~0u; static const World* of_ = nullptr;

@@ -1,0 +1,38 @@
+// Colours of a virtual texture where rays of LumaWeave hit (which pages they need: engine/fledge/page_wishes.fdg).
+use virtual_pages as pages
+
+struct Query {
+	place: vec4 // uv, width of the ray at its start, how fast it widens
+	hit: vec4 // distance, texels of the texture per length (uv), cosine at the surface, size of the texture
+	bias: vec4 // of the level
+	which: uvec4 // 1 it is a hit; layer of the texture
+}
+
+struct Queries {
+	counts: uvec4 // hits, layers, levels
+	settings: vec4 // rim of a page
+}
+
+// The level whose texels are as large as the ray is wide there, -1 for numbers that make no sense. Logarithms, for the product can be too large.
+fn ray_level(width, slope, distance, stretch, facing, extent, bias, last: float) -> float {
+	let good = width>=0.0&&width<=100000000000000000000.0&&slope>=0.0&&slope<=1000000.0&&distance>=0.0&&distance<=100000000000000000000.0 &&
+		stretch>0.0&&stretch<=100000000000000000000.0&&facing>=0.0&&facing<=1.0&&extent>=1.0&&extent<=65536.0&&abs(bias)<=16.0 &&
+		last>=0.0&&last<=32.0
+	if !good { return -1.0 }
+	let wide = max(width+slope*distance, 0.00000000000000000001)
+	return clamp(log2(wide)+log2(stretch)+log2(extent)-log2(max(facing, 0.001))+bias, 0.0, last)
+}
+
+@compute(64)
+fn sample_pages(@builtin(global_invocation_id) id: uvec3, queries: [Query], colours: [vec4], atlas, table: texture2d_array, linear_clamp: sampler, params: Queries) {
+	if id.x>=params.counts.x { return }
+	let q = queries[id.x]
+	let levels = int(params.counts.z)
+	let level = ray_level(q.place.z, q.place.w, q.hit.x, q.hit.y, q.hit.z, q.hit.w, q.bias.x, float(levels-1))
+	var colour = vec4(0.0)
+	if q.which.x==1&&q.which.y<params.counts.y&&level>=0.0 {
+		let still = vec2(0.0)
+		colour = pages.between_levels(atlas, linear_clamp, table, q.place.xy, int(q.which.y), params.settings.x, vec4(0.0), still, still, level, levels, ivec2(0))
+	}
+	colours[id.x] = colour
+}

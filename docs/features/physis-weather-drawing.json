@@ -12,7 +12,7 @@
     "docs/physis.md",
     "engine/render/Prisma.cpp",
     "engine/render/Prisma.h",
-    "engine/render/WeatherVolumeShaders.h",
+    "engine/render/shaders/weather_volumes.fdg",
     "engine/render/WeatherVolumes.cpp",
     "engine/render/WeatherVolumes.h",
     "engine/world/PhysisNatureFxHost.h",

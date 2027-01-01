@@ -215,6 +215,25 @@ if(NEMI_BUILD_TESTS)
         FAIL_REGULAR_EXPRESSION "Studio image codecs FAIL")
 endif()
 
+# Files, journals and links of a project, without a window.
+if(NEMI_BUILD_TESTS AND NOT WIN32)
+    add_executable(nemi_studio_asset_transfer_tests tests/StudioAssetTransferTests.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    target_include_directories(nemi_studio_asset_transfer_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_asset_transfer_tests PRIVATE SQLite::SQLite3 nemi_editor_core)
+    add_test(NAME studio_asset_transfers COMMAND nemi_studio_asset_transfer_tests)
+    set_tests_properties(studio_asset_transfers PROPERTIES LABELS "EDITOR")
+    add_executable(nemi_studio_move_journal_tests tests/StudioMoveJournalTests.cpp)
+    target_include_directories(nemi_studio_move_journal_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_move_journal_tests PRIVATE nemi_editor_core)
+    add_test(NAME studio_move_journal COMMAND nemi_studio_move_journal_tests)
+    set_tests_properties(studio_move_journal PROPERTIES LABELS "EDITOR")
+    add_executable(nemi_studio_asset_catalog_tests tests/StudioAssetCatalogTests.cpp StudioAssetCatalog.cpp)
+    target_include_directories(nemi_studio_asset_catalog_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_asset_catalog_tests PRIVATE SQLite::SQLite3 nemi_editor_core)
+    add_test(NAME studio_asset_catalog COMMAND nemi_studio_asset_catalog_tests)
+    set_tests_properties(studio_asset_catalog PROPERTIES LABELS "EDITOR")
+endif()
+
 # Linked native preview acceptance on the same production Scene and RHI.
 if(NEMI_BUILD_TESTS AND (APPLE OR (NEMI_PLATFORM STREQUAL "linux" AND TARGET nemi_gfx_vulkan)))
     add_executable(nemi_studio_preview_gpu_tests
@@ -241,58 +260,28 @@ if(NEMI_BUILD_TESTS AND (APPLE OR (NEMI_PLATFORM STREQUAL "linux" AND TARGET nem
         FAIL_REGULAR_EXPRESSION "Studio independent native GPU preview FAIL")
 endif()
 
-if(NEMI_BUILD_TESTS AND APPLE)
+# Tests of the code that all desktop systems share; they need no window.
+if(NEMI_BUILD_TESTS AND NOT WIN32)
     add_executable(nemi_studio_building_topology_tests tests/StudioBuildingTopologyTests.cpp)
     target_include_directories(nemi_studio_building_topology_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_building_topology_tests PRIVATE nemi_editor_core NEMI::libraries)
     add_test(NAME studio_building_topology COMMAND nemi_studio_building_topology_tests "${PROJECT_SOURCE_DIR}")
     set_tests_properties(studio_building_topology PROPERTIES LABELS "EDITOR")
-    add_executable(nemi_studio_building_preview_tests tests/StudioBuildingPreviewTests.cpp)
-    target_include_directories(nemi_studio_building_preview_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_building_preview_tests PRIVATE nemi_editor_core nemi_runtime nemi_game_view NEMI::libraries "-framework Cocoa")
-    target_sources(nemi_studio_building_preview_tests PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
-    add_test(NAME studio_building_preview COMMAND nemi_studio_building_preview_tests "${PROJECT_SOURCE_DIR}")
-    set_tests_properties(studio_building_preview PROPERTIES LABELS "EDITOR;GPU;Metal" TIMEOUT 90)
-    add_executable(nemi_studio_metal_lighting_tests tests/StudioMetalLightingTests.mm StudioScene.cpp StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
-    target_include_directories(nemi_studio_metal_lighting_tests PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
-    target_link_libraries(nemi_studio_metal_lighting_tests PRIVATE nemi_ui nemi_audio SQLite::SQLite3 nemi_editor_core nemi_runtime nemi_fx nemi_game_view NEMI::libraries "-framework Cocoa")
-    target_sources(nemi_studio_metal_lighting_tests PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
-    add_test(NAME studio_metal_lighting COMMAND nemi_studio_metal_lighting_tests "${CMAKE_CURRENT_BINARY_DIR}/metal-lighting-captures")
-    add_test(NAME studio_scene_utf8_labels COMMAND nemi_studio_metal_lighting_tests
-        "${CMAKE_CURRENT_BINARY_DIR}/scene-label-captures" "${PROJECT_SOURCE_DIR}/engine/assets")
-    set_tests_properties(studio_metal_lighting PROPERTIES LABELS "EDITOR;LIGHTING" TIMEOUT 180 PASS_REGULAR_EXPRESSION "Studio Metal lighting PASS" FAIL_REGULAR_EXPRESSION "Studio Metal lighting FAIL")
-    # Real GPU SpectraFX preview: the Scene owns all device work and renders
-    # into its normal depth-tested HDR pass; no browser/ImGui fake frames.
-    add_executable(nemi_studio_spectrafx_preview_tests
-        tests/StudioSpectraPreviewTests.mm StudioScene.cpp
-        StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
-    target_include_directories(nemi_studio_spectrafx_preview_tests
-        PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
-    target_link_libraries(nemi_studio_spectrafx_preview_tests PRIVATE nemi_ui nemi_audio
-        SQLite::SQLite3 nemi_editor_core nemi_runtime nemi_fx
-        nemi_game_view NEMI::vivid_human NEMI::libraries "-framework Cocoa")
-    target_sources(nemi_studio_spectrafx_preview_tests
-        PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
-    set_source_files_properties(tests/StudioSpectraPreviewTests.mm
-        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    add_test(NAME studio_spectrafx_preview
-        COMMAND nemi_studio_spectrafx_preview_tests)
-    add_test(NAME studio_spectrafx_fire_smoke
-        COMMAND nemi_studio_spectrafx_preview_tests)
-    set_tests_properties(studio_spectrafx_fire_smoke PROPERTIES
-        ENVIRONMENT "NEMI_SPECTRA_FIRE_GRAPH_PATH=${PROJECT_SOURCE_DIR}/examples/spectrafx/fire_smoke_v2.vfx.json;NEMI_SPECTRA_ENGINE_ASSETS=${PROJECT_SOURCE_DIR}/engine/assets/"
-        LABELS "EDITOR;SpectraFX;GPU;Volumetrics" TIMEOUT 120
-        PASS_REGULAR_EXPRESSION "Studio SpectraFX Metal preview PASS"
-        FAIL_REGULAR_EXPRESSION "Studio SpectraFX Metal preview FAIL")
-    set_tests_properties(studio_spectrafx_preview PROPERTIES
-        LABELS "EDITOR;SpectraFX;GPU" TIMEOUT 90
-        PASS_REGULAR_EXPRESSION "Studio SpectraFX Metal preview PASS"
-        FAIL_REGULAR_EXPRESSION "Studio SpectraFX Metal preview FAIL")
     add_executable(nemi_studio_render_lighting_tests tests/StudioRenderLightingTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(nemi_studio_render_lighting_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_render_lighting_tests PRIVATE nemi_lua nemi_editor_core SQLite::SQLite3)
     add_test(NAME studio_render_lighting COMMAND nemi_studio_render_lighting_tests "${CMAKE_CURRENT_BINARY_DIR}/render-lighting-fixture")
     set_tests_properties(studio_render_lighting PROPERTIES LABELS "EDITOR")
+    add_executable(nemi_studio_inspector_tests tests/StudioInspectorTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    target_include_directories(nemi_studio_inspector_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_inspector_tests PRIVATE nemi_lua nemi_editor_core SQLite::SQLite3)
+    add_test(NAME studio_inspector COMMAND nemi_studio_inspector_tests "${CMAKE_CURRENT_BINARY_DIR}/inspector-fixture")
+    set_tests_properties(studio_inspector PROPERTIES LABELS "EDITOR")
+    add_executable(nemi_studio_map_properties_tests tests/StudioMapPropertiesTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
+    target_include_directories(nemi_studio_map_properties_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_map_properties_tests PRIVATE nemi_lua nemi_editor_core SQLite::SQLite3)
+    add_test(NAME studio_map_properties COMMAND nemi_studio_map_properties_tests "${CMAKE_CURRENT_BINARY_DIR}/map-properties-fixture")
+    set_tests_properties(studio_map_properties PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_human_appearance_session_tests tests/StudioHumanLookSessionTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(nemi_studio_human_appearance_session_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_human_appearance_session_tests PRIVATE nemi_lua nemi_editor_core SQLite::SQLite3)
@@ -305,33 +294,18 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_liqua_session PROPERTIES LABELS "EDITOR;LIQUA" TIMEOUT 90)
     add_executable(nemi_studio_human_creator_tests tests/StudioHumanCreatorTests.cpp)
     target_include_directories(nemi_studio_human_creator_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_human_creator_tests PRIVATE nemi_zstd_dec)
     add_test(NAME studio_human_creator COMMAND nemi_studio_human_creator_tests)
     set_tests_properties(studio_human_creator PROPERTIES LABELS "EDITOR" PASS_REGULAR_EXPRESSION "studio human creator PASS")
     add_executable(nemi_studio_content_tests tests/StudioContentDirectoryTests.cpp)
     target_include_directories(nemi_studio_content_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_content_directory COMMAND nemi_studio_content_tests)
     set_tests_properties(studio_content_directory PROPERTIES LABELS "EDITOR")
-    add_executable(nemi_studio_asset_transfer_tests tests/StudioAssetTransferTests.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
-    target_include_directories(nemi_studio_asset_transfer_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_asset_transfer_tests PRIVATE SQLite::SQLite3 nemi_editor_core)
-    add_test(NAME studio_asset_transfers COMMAND nemi_studio_asset_transfer_tests)
-    set_tests_properties(studio_asset_transfers PROPERTIES LABELS "EDITOR")
-    add_executable(nemi_studio_move_journal_tests tests/StudioMoveJournalTests.cpp)
-    target_include_directories(nemi_studio_move_journal_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_move_journal_tests PRIVATE nemi_editor_core)
-    add_test(NAME studio_move_journal COMMAND nemi_studio_move_journal_tests)
-    set_tests_properties(studio_move_journal PROPERTIES LABELS "EDITOR")
-    add_executable(nemi_studio_asset_catalog_tests tests/StudioAssetCatalogTests.cpp StudioAssetCatalog.cpp)
-    target_include_directories(nemi_studio_asset_catalog_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_asset_catalog_tests PRIVATE SQLite::SQLite3 nemi_editor_core)
-    add_test(NAME studio_asset_catalog COMMAND nemi_studio_asset_catalog_tests)
-    set_tests_properties(studio_asset_catalog PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_session_tests tests/StudioSessionTests.cpp StudioSession.cpp StudioHumanCreator.cpp StudioAssetCatalog.cpp StudioAssetTransfers.cpp)
     target_include_directories(nemi_studio_session_tests PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
     target_link_libraries(nemi_studio_session_tests PRIVATE nemi_lua nemi_editor_core SQLite::SQLite3)
     add_executable(nemi_studio_fps_lighting_contract_tests tests/StudioActorLightingContractTests.cpp)
     target_include_directories(nemi_studio_fps_lighting_contract_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_fps_lighting_contract_tests PRIVATE nemi_editor_core)
     add_test(NAME studio_fps_lighting_contract COMMAND nemi_studio_fps_lighting_contract_tests)
     set_tests_properties(studio_fps_lighting_contract PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_fps_lighting_document_tests tests/StudioActorLightingDocumentTests.cpp)
@@ -341,6 +315,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_fps_lighting_document PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_light_preview_math_tests tests/StudioLightPreviewMathTests.cpp)
     target_include_directories(nemi_studio_light_preview_math_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_light_preview_math_tests PRIVATE nemi_editor_core nemi_game_view)
     add_test(NAME studio_light_preview_math COMMAND nemi_studio_light_preview_math_tests)
     set_tests_properties(studio_light_preview_math PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_authored_lights_tests tests/StudioAuthoredLightsTests.cpp)
@@ -372,22 +347,11 @@ if(NEMI_BUILD_TESTS AND APPLE)
     target_include_directories(nemi_studio_facial_runtime_tests
         PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_facial_runtime_tests
-        PRIVATE nemi_models nemi_zstd_dec NEMI::libraries)
+        PRIVATE nemi_models NEMI::libraries)
     add_test(NAME studio_facial_runtime
         COMMAND nemi_studio_facial_runtime_tests)
     set_tests_properties(studio_facial_runtime PROPERTIES LABELS "EDITOR")
 
-    add_executable(nemi_studio_facial_gpu_tests
-        tests/StudioFacialGpuTests.mm StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
-    target_include_directories(nemi_studio_facial_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_facial_gpu_tests PRIVATE
-        SQLite::SQLite3 nemi_editor_core nemi_runtime NEMI::vivid_human NEMI::libraries
-        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
-    set_source_files_properties(tests/StudioFacialGpuTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    add_test(NAME studio_facial_gpu COMMAND nemi_studio_facial_gpu_tests)
-    set_tests_properties(studio_facial_gpu PROPERTIES LABELS "EDITOR;GPU" TIMEOUT 60)
-
-    # Facial Control Rig authoring is project-local and native validated.
     add_executable(nemi_studio_facial_rig_tests tests/StudioFacialRigDocumentTests.cpp)
     target_include_directories(nemi_studio_facial_rig_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_link_libraries(nemi_studio_facial_rig_tests PRIVATE nemi_editor_core)
@@ -404,6 +368,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_shader_graph_name PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_material_validation_tests tests/StudioMaterialValidationTests.cpp)
     target_include_directories(nemi_studio_material_validation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_material_validation_tests PRIVATE nemi_editor_core)
     add_test(NAME studio_material_validation COMMAND nemi_studio_material_validation_tests)
     add_executable(nemi_studio_macro_material_patch_tests tests/StudioMacroMaterialPatchTests.cpp)
     target_include_directories(nemi_studio_macro_material_patch_tests PRIVATE "${PROJECT_SOURCE_DIR}")
@@ -421,6 +386,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_material_validation PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_lighting_validation_tests tests/StudioLightingValidationTests.cpp)
     target_include_directories(nemi_studio_lighting_validation_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_lighting_validation_tests PRIVATE nemi_editor_core)
     add_test(NAME studio_lighting_validation COMMAND nemi_studio_lighting_validation_tests)
     set_tests_properties(studio_lighting_validation PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_model_picking_tests tests/StudioModelPickingTests.cpp)
@@ -445,7 +411,7 @@ if(NEMI_BUILD_TESTS AND APPLE)
     set_tests_properties(studio_scene_nodes PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_terrain_tests tests/StudioTerrainGeometryTests.cpp)
     target_include_directories(nemi_studio_terrain_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_terrain_tests PRIVATE nemi_editor_core)
+    target_link_libraries(nemi_studio_terrain_tests PRIVATE nemi_editor_core nemi_editor_fledge)
     add_test(NAME studio_terrain_geometry COMMAND nemi_studio_terrain_tests)
     set_tests_properties(studio_terrain_geometry PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_spectra_transfer_tests tests/StudioSpectraTransferLeaseTests.cpp)
@@ -488,40 +454,30 @@ if(NEMI_BUILD_TESTS AND APPLE)
     add_test(NAME studio_preview_web_owners COMMAND nemi_studio_preview_web_owners_tests)
     set_tests_properties(studio_preview_web_owners PROPERTIES LABELS "EDITOR")
     add_executable(nemi_studio_scene_shortcut_input_tests tests/StudioSceneShortcutInputTests.cpp)
+    target_link_libraries(nemi_studio_scene_shortcut_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_studio_scene_shortcut_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_scene_shortcut_input COMMAND nemi_studio_scene_shortcut_input_tests)
     set_tests_properties(studio_scene_shortcut_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_scene_edit_input_tests tests/StudioSceneEditInputTests.cpp)
+    target_link_libraries(nemi_studio_scene_edit_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_studio_scene_edit_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_scene_edit_input COMMAND nemi_studio_scene_edit_input_tests)
     set_tests_properties(studio_scene_edit_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_scene_navigation_input_tests tests/StudioSceneNavigationInputTests.cpp)
+    target_link_libraries(nemi_studio_scene_navigation_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_studio_scene_navigation_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_scene_navigation_input COMMAND nemi_studio_scene_navigation_input_tests)
     set_tests_properties(studio_scene_navigation_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_preview_input_tests tests/StudioPreviewInputTests.cpp)
+    target_link_libraries(nemi_studio_preview_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_studio_preview_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_preview_input_tests PRIVATE nemi_editor_fledge)
     add_test(NAME studio_preview_input COMMAND nemi_studio_preview_input_tests)
     set_tests_properties(studio_preview_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_background_pointer_tests tests/StudioBackgroundPointerTests.cpp)
     target_include_directories(nemi_studio_background_pointer_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_background_pointer COMMAND nemi_studio_background_pointer_tests)
     set_tests_properties(studio_background_pointer PROPERTIES LABELS "EDITOR;INPUT")
-    add_executable(nemi_studio_panel_input_tests tests/StudioPanelInputTests.cpp
-        "${PROJECT_SOURCE_DIR}/engine/data/Json.cpp" "${PROJECT_SOURCE_DIR}/engine/core/Fixed.cpp")
-    target_include_directories(nemi_studio_panel_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    # StudioPanelInputOwners::closeSender/cancelAll call the speech backend.
-    # Link the same implementation as Studio; this fixture does not start
-    # microphone recognition or require a permission prompt.
-    if(APPLE)
-        target_sources(nemi_studio_panel_input_tests PRIVATE ../editor/EditorSpeech_mac.mm)
-        target_link_libraries(nemi_studio_panel_input_tests PRIVATE
-            "-framework Foundation" "-framework AVFoundation" "-framework Speech")
-    else()
-        target_sources(nemi_studio_panel_input_tests PRIVATE ../editor/EditorSpeech.cpp)
-    endif()
-    add_test(NAME studio_panel_input COMMAND nemi_studio_panel_input_tests)
-    set_tests_properties(studio_panel_input PROPERTIES LABELS "EDITOR;INPUT")
     add_executable(nemi_studio_preview_sessions_tests tests/StudioPreviewSessionsTests.cpp)
     target_include_directories(nemi_studio_preview_sessions_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME studio_preview_sessions COMMAND nemi_studio_preview_sessions_tests)
@@ -555,6 +511,76 @@ if(NEMI_BUILD_TESTS AND APPLE)
         ENVIRONMENT_MODIFICATION "NEMI_TEMPLATES_DIR=unset:")
 endif()
 
+if(NEMI_BUILD_TESTS AND APPLE)
+    add_executable(nemi_studio_building_preview_tests tests/StudioBuildingPreviewTests.cpp)
+    target_include_directories(nemi_studio_building_preview_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_building_preview_tests PRIVATE nemi_editor_core nemi_runtime nemi_game_view NEMI::libraries "-framework Cocoa")
+    target_sources(nemi_studio_building_preview_tests PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
+    add_test(NAME studio_building_preview COMMAND nemi_studio_building_preview_tests "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(studio_building_preview PROPERTIES LABELS "EDITOR;GPU;Metal" TIMEOUT 90)
+    add_executable(nemi_studio_metal_lighting_tests tests/StudioMetalLightingTests.mm StudioScene.cpp StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
+    target_include_directories(nemi_studio_metal_lighting_tests PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_link_libraries(nemi_studio_metal_lighting_tests PRIVATE nemi_ui nemi_audio SQLite::SQLite3 nemi_editor_core nemi_runtime nemi_fx nemi_game_view NEMI::libraries "-framework Cocoa")
+    target_sources(nemi_studio_metal_lighting_tests PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
+    add_test(NAME studio_metal_lighting COMMAND nemi_studio_metal_lighting_tests "${CMAKE_CURRENT_BINARY_DIR}/metal-lighting-captures")
+    add_test(NAME studio_scene_utf8_labels COMMAND nemi_studio_metal_lighting_tests
+        "${CMAKE_CURRENT_BINARY_DIR}/scene-label-captures" "${PROJECT_SOURCE_DIR}/engine/assets")
+    set_tests_properties(studio_metal_lighting PROPERTIES LABELS "EDITOR;LIGHTING" TIMEOUT 180 PASS_REGULAR_EXPRESSION "Studio Metal lighting PASS" FAIL_REGULAR_EXPRESSION "Studio Metal lighting FAIL")
+    # Real GPU SpectraFX preview: the Scene owns all device work and renders
+    # into its normal depth-tested HDR pass; no browser/ImGui fake frames.
+    add_executable(nemi_studio_spectrafx_preview_tests
+        tests/StudioSpectraPreviewTests.mm StudioScene.cpp
+        StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
+    target_include_directories(nemi_studio_spectrafx_preview_tests
+        PRIVATE "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_link_libraries(nemi_studio_spectrafx_preview_tests PRIVATE nemi_ui nemi_audio
+        SQLite::SQLite3 nemi_editor_core nemi_runtime nemi_fx
+        nemi_game_view NEMI::vivid_human NEMI::libraries "-framework Cocoa")
+    target_sources(nemi_studio_spectrafx_preview_tests
+        PRIVATE $<TARGET_OBJECTS:nemi_runtime>)
+    set_source_files_properties(tests/StudioSpectraPreviewTests.mm
+        PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    add_test(NAME studio_spectrafx_preview
+        COMMAND nemi_studio_spectrafx_preview_tests)
+    add_test(NAME studio_spectrafx_fire_smoke
+        COMMAND nemi_studio_spectrafx_preview_tests)
+    set_tests_properties(studio_spectrafx_fire_smoke PROPERTIES
+        ENVIRONMENT "NEMI_SPECTRA_FIRE_GRAPH_PATH=${PROJECT_SOURCE_DIR}/examples/spectrafx/fire_smoke_v2.vfx.json;NEMI_SPECTRA_ENGINE_ASSETS=${PROJECT_SOURCE_DIR}/engine/assets/"
+        LABELS "EDITOR;SpectraFX;GPU;Volumetrics" TIMEOUT 120
+        PASS_REGULAR_EXPRESSION "Studio SpectraFX Metal preview PASS"
+        FAIL_REGULAR_EXPRESSION "Studio SpectraFX Metal preview FAIL")
+    set_tests_properties(studio_spectrafx_preview PROPERTIES
+        LABELS "EDITOR;SpectraFX;GPU" TIMEOUT 90
+        PASS_REGULAR_EXPRESSION "Studio SpectraFX Metal preview PASS"
+        FAIL_REGULAR_EXPRESSION "Studio SpectraFX Metal preview FAIL")
+    add_executable(nemi_studio_facial_gpu_tests
+        tests/StudioFacialGpuTests.mm StudioFacialGpuPreview.cpp StudioAssetCatalog.cpp)
+    target_include_directories(nemi_studio_facial_gpu_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_studio_facial_gpu_tests PRIVATE
+        SQLite::SQLite3 nemi_editor_core nemi_runtime NEMI::vivid_human NEMI::libraries
+        "-framework Cocoa" "-framework QuartzCore" "-framework Metal")
+    set_source_files_properties(tests/StudioFacialGpuTests.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    add_test(NAME studio_facial_gpu COMMAND nemi_studio_facial_gpu_tests)
+    set_tests_properties(studio_facial_gpu PROPERTIES LABELS "EDITOR;GPU" TIMEOUT 60)
+
+    # Facial Control Rig authoring is project-local and native validated.
+    add_executable(nemi_studio_panel_input_tests tests/StudioPanelInputTests.cpp)
+    target_link_libraries(nemi_studio_panel_input_tests PRIVATE nemi_engine nemi_editor_fledge)
+    target_include_directories(nemi_studio_panel_input_tests PRIVATE "${PROJECT_SOURCE_DIR}")
+    # StudioPanelInputOwners::closeSender/cancelAll call the speech backend.
+    # Link the same implementation as Studio; this fixture does not start
+    # microphone recognition or require a permission prompt.
+    if(APPLE)
+        target_sources(nemi_studio_panel_input_tests PRIVATE ../editor/EditorSpeech_mac.mm)
+        target_link_libraries(nemi_studio_panel_input_tests PRIVATE
+            "-framework Foundation" "-framework AVFoundation" "-framework Speech")
+    else()
+        target_sources(nemi_studio_panel_input_tests PRIVATE ../editor/EditorSpeech.cpp)
+    endif()
+    add_test(NAME studio_panel_input COMMAND nemi_studio_panel_input_tests)
+    set_tests_properties(studio_panel_input PROPERTIES LABELS "EDITOR;INPUT")
+endif()
+
 # Keep dependency-light input/history contracts in the ordinary CTest inventory.
 if(NEMI_BUILD_TESTS)
     find_program(NEMI_STUDIO_SCENE_NODE node)
@@ -575,7 +601,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME studio_wizard_dictation COMMAND nemi_studio_wizard_dictation_tests)
     add_executable(nemi_studio_owner_history_tests tests/StudioOwnerHistoryTests.cpp)
     target_include_directories(nemi_studio_owner_history_tests PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_studio_owner_history_tests PRIVATE nemi_engine nemi_pack)
+    target_link_libraries(nemi_studio_owner_history_tests PRIVATE nemi_engine nemi_pack nemi_editor_fledge)
     add_test(NAME studio_owner_history COMMAND nemi_studio_owner_history_tests)
     set_tests_properties(studio_owner_history PROPERTIES LABELS "EDITOR")
     if(Python3_Interpreter_FOUND)
@@ -607,7 +633,7 @@ if(NEMI_BUILD_TESTS)
         target_include_directories(nemi_studio_building_bridge_tests PRIVATE
             "${PROJECT_SOURCE_DIR}" "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
         target_link_libraries(nemi_studio_building_bridge_tests PRIVATE
-            SQLite::SQLite3 nemi_lua nemi_editor_core nemi_models nemi_zstd_dec
+            SQLite::SQLite3 nemi_lua nemi_editor_core nemi_models
             nemi_vivid_human nemi_modeling NEMI::libraries)
         add_test(NAME studio_building_bridge
             COMMAND nemi_studio_building_bridge_tests "${PROJECT_SOURCE_DIR}")
@@ -623,7 +649,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 foreach(target nemi_studio nemi_studio_session_tests nemi_studio_human_appearance_session_tests nemi_studio_human_creator_tests
-        nemi_studio_render_lighting_tests nemi_studio_metal_lighting_tests)
+        nemi_studio_render_lighting_tests nemi_studio_inspector_tests nemi_studio_metal_lighting_tests)
     if(TARGET ${target})
         target_link_libraries(${target} PRIVATE nemi_vivid_human nemi_modeling)
     endif()
@@ -631,7 +657,7 @@ endforeach()
 if(APPLE)
     add_executable(nemi_vivid_assemble ../../tools/vivid-creator/assemble.cpp)
     target_include_directories(nemi_vivid_assemble PRIVATE "${PROJECT_SOURCE_DIR}")
-    target_link_libraries(nemi_vivid_assemble PRIVATE nemi_vivid_human nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_assemble PRIVATE nemi_vivid_human nemi_modeling)
 endif()
 
 if(NEMI_BUILD_TESTS)

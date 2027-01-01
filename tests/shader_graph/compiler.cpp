@@ -117,6 +117,18 @@ int main(){try {
     heightNormal.set("domain",Json::string("postfx"));rejects(heightNormal);
     heightNormal.set("domain",Json::string("particle"));rejects(heightNormal);
     Json fx=Json::parse(R"({"emitters":[{"burst":1}]})");fx.find("emitters")->at(0).set("shaderGraph",makeDefault("particle"));
+    {
+        const auto textured=compile(Json::parse(R"({"version":1,"domain":"particle","nodes":[{"id":"u","op":"uv"},{"id":"t","op":"sampleTexture","texture":"a.png","inputs":["u"]}],"outputs":{"color":"t"}})"),"particle",SourceTarget::Both);
+        for(bool metal:{false,true})for(const char* shader:{"vec4 a() {\n    /*graph*/\n}\nvec4 b() {\n    /*graph*/\n}\n"}){
+            const auto text=fill(shader,textured,metal,{{.25f,.5f,.75f,1.f}});
+            require(text.find("/*graph*/")==std::string::npos,"a place of the graph is empty");
+            require(text.find(metal?"sg_first.sample(sg_first_sampler,":"texture(sg_first,")!=std::string::npos,"the texture of the graph");
+            require(text.find("0.250000,0.500000")!=std::string::npos&&text.find("return sg_n1;")!=text.rfind("return sg_n1;"),"region or second place");
+        }
+        require(fill("",textured,true,{{0,0,1,1}}).empty(),"a build without MSL has no text to fill");
+        const auto refused=[&](const char* shader,const std::vector<std::array<float,4>>& regions){try{fill(shader,textured,false,regions);}catch(const std::exception&){return true;}return false;};
+        require(refused("/*graph*/",{})&&refused("no place",{{0,0,1,1}}),"wrong use of fill accepted");
+    }
     fx::EffectDef def;std::vector<std::string> errors;require(fx::parseEffect(fx,"test",def,errors),"particle graph parser");
     require(def.emitters[0].shaderGraph==makeDefault("particle"),"particle graph lost");
     require(fx::effectToJson(def)["emitters"][0]["shaderGraph"]==makeDefault("particle"),"particle graph serialization");

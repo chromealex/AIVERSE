@@ -1,0 +1,93 @@
+use model_draft
+use model_fbx
+
+struct _State { pictures: [str], warned: [str], last: str, kept: {int: str}, good: {int: bool} }
+
+fn _n(v: f32) -> str { return v!=v ? " nan" : " "+str(f64(v)) }
+
+fn _ns(v: [f32]) -> str { return join(map(v, x => _n(x)), "") }
+
+fn _decode(s: _State, name: str, repeats: bool, data: str) -> int {
+	if data==""||data[0]!='P' { return -1 }
+	push(s.pictures, name+"|"+(repeats ? "1" : "0"))
+	return len(s.pictures)-1
+}
+
+fn _file(path: str) -> str { return contains(path, "none")||!contains(path, ".") ? "" : contains(path, "bad") ? "x" : "P" }
+
+fn _has(s: _State, path: str) -> bool {
+	s.last = _file(path)
+	return s.last!=""
+}
+
+fn _texture(s: _State, t: model_draft.Texture) -> int { return _decode(s, t.name, t.repeats, s.kept[t.source]) }
+
+fn _keep(s: _State, i: int, data: str) { s.kept[i] = data }
+
+fn _warn(s: _State, t: str) { push(s.warned, t) }
+
+fn main() {
+	for path in args {
+		print("FILE "+path)
+		let s = _State { pictures: [], warned: [], last: "", kept: {}, good: {} }
+		let h = model_draft.no_host("g/a.fbx")
+		h.warn = t => _warn(s, t)
+		h.has = p => _has(s, p)
+		h.decode = (name, repeats) => _decode(s, name, repeats, s.last)
+		h.texture = t => _texture(s, t)
+		h.embedded = (i, name, data) => _keep(s, i, data)
+		if let d = model_fbx.read(read_file(path), h) { _dump(d, s) } else e { print("error|g/a.fbx: "+e) }
+		for w in s.warned { print("warn|g/a.fbx: "+w) }
+	}
+}
+
+fn _dump(d: model_draft.Draft, s: _State) {
+	for n in d.nodes {
+		print($"node|{n.name}|{n.parent} {n.mesh} {n.skin}"+_ns([n.at.x, n.at.y, n.at.z, n.size.x, n.size.y, n.size.z]))
+		print("q"+_ns([n.turn.x, n.turn.y, n.turn.z, n.turn.w]))
+		var last = len(n.bent)
+		while last>0&&n.bent[last-1]==0.0 { last-- }
+		print("w"+_ns(n.bent[0..last]))
+	}
+	for p in s.pictures { print("image|"+p) }
+	for t in d.materials {
+		let alpha = t.alpha==model_draft.Alpha.Opaque ? 0 : t.alpha==model_draft.Alpha.Mask ? 1 : 2
+		print($"material|{t.name}|{t.picture} {t.normals} {t.glow_picture} {t.occlusion_picture} {alpha} {t.both_sides ? 1 : 0} {t.unlit ? 1 : 0}"+
+			_ns([t.colour.x, t.colour.y, t.colour.z, t.colour.w, t.metal, t.rough, t.glow.x, t.glow.y, t.glow.z, t.uv_size.x, t.uv_size.y, t.uv_at.x, t.uv_at.y]))
+	}
+	for k in d.skins {
+		print($"skin|{k.name}|")
+		for i in 0..len(k.nodes) {
+			var line = $"joint|{k.nodes[i]}|"
+			for c in 0..4 { line += _ns([k.back[i][c].x, k.back[i][c].y, k.back[i][c].z, k.back[i][c].w]) }
+			print(line)
+		}
+	}
+	for m in d.meshes {
+		print($"mesh|{m.name}|"+_ns(m.bent))
+		for n in m.bend_names { print("bend|"+n) }
+		for i in 0..len(m.parts) {
+			let p = m.parts[i]
+			let bends = i<len(m.bends) ? m.bends[i].count : 0
+			print($"part|{p.first_index} {p.indices} {p.first_vertex} {p.vertices} {p.material} {p.baked ? 1 : 0} {bends}|"+join(map(m.joints[i], j => " "+str(j)), ""))
+			if bends>0 {
+				let v = m.bends[i].moves
+				for k in 0..len(v)/6 { print("d"+_ns(v[(k*6)..(k*6+6)])) }
+			}
+		}
+	}
+	for v in d.vertices {
+		let w = v.weights
+		print($"v|{v.colour} {v.joints}|"+_ns([v.x, v.y, v.z, v.nx, v.ny, v.nz, v.u, v.v, v.tx, v.ty, v.tz, v.tw])+$" {w&255} {(w>>8)&255} {(w>>16)&255} {(w>>24)&255}")
+	}
+	for i in 0..len(d.indices)/3 { print($"t|{d.indices[i*3]} {d.indices[i*3+1]} {d.indices[i*3+2]}") }
+	for c in d.clips {
+		print($"clip|{c.name}|"+_ns([c.length, c.begin, c.rate]))
+		for h in c.channels {
+			let path = h.path==model_draft.Path.Place ? 0 : h.path==model_draft.Path.Turn ? 1 : h.path==model_draft.Path.Size ? 2 : 3
+			print($"channel|{h.node} {path} {len(h.times)} {len(h.values)}")
+			let n = len(h.values)/len(h.times)
+			for i in 0..len(h.times) { print("k"+_n(h.times[i])+_ns(h.values[(i*n)..(i*n+n)])) }
+		}
+	}
+}

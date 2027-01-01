@@ -1,0 +1,21 @@
+// Particles that add display colours to the finished picture. The depth of the scene is only read.
+use particle_look as look
+
+struct View {
+	projection: mat4
+	camera: vec4 // w: density of the fog
+	size: vec4 // of the target
+}
+
+@vertex
+fn vs_main(@location(0) at: vec3, @location(1) uv: vec2, @location(2) tint: vec4, view: View) -> look.Corner {
+	let clear = exp(-length(at-view.camera.xyz)*view.camera.w)
+	return look.Corner { position: view.projection*vec4(at, 1.0), uv: uv, colour: vec4(tint.rgb, tint.a*clear) }
+}
+
+@fragment
+fn fs_main(corner: look.Corner, view: View, picture: texture2d, picture_sampler: sampler, depth: texture2d, depth_sampler: sampler) -> vec4 {
+	let c = sample(picture, picture_sampler, corner.uv)*corner.colour
+	if corner.position.z>sample_level(depth, depth_sampler, corner.position.xy/view.size.xy, 0.0).x+0.000001 { discard() }
+	return c
+}

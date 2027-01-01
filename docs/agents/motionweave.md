@@ -548,7 +548,7 @@ provider** (input: prompt, path, key poses, targets, duration; output: skeleton 
 built-in `director.stub` provider will interpolate poses, follow the path and solve targets with the existing IK.
 
 Owner rules:
-- Lives under MotionWeave: `engine/animation/director/` (header-only core), tests `tests/animation/motion_director_*`,
+- Lives under MotionWeave: `engine/animation/director/` (core; its files are read and written in `engine/fledge/motion_file.fdg` and `motion_clip_file.fdg`), tests `tests/animation/motion_director_*`,
   manifest `docs/features/motion-director.json`, handoffs `docs/agent-handoffs/motion-director-*.md`.
 - Reuse, do not fork: clips/sampling (`engine/render/Animation.h`), `solveTwoBoneIK`, `FullBodyIK`, `AnimationRig`,
   `AnimationContacts`, `PoseInertialization`, `GenericRetarget` / `HumanoidRetarget`, the Studio animation timeline and
@@ -620,7 +620,7 @@ Owner: MotionWeave. Branch `claude/project-thread-3361bp`. Manifest `docs/featur
 `motionweave/video-mocap` (target 4.2.0). Working name MIMIC.
 
 Rules:
-- Code lives in `engine/animation/capture/` (header-only, namespace `nemi::animation::capture`). Presentation data:
+- Code lives in `engine/animation/capture/` (files and tables of points in `engine/fledge/capture_file.fdg`; namespace `nemi::animation::capture`). Presentation data:
   float, no simulation state, no fixed point. GPU twins are compared by stated tolerance.
 - The engine never includes `libraries/`: humanoid roles and retargeting come in through hooks (as
   `director::MotionRequest::suggestRoles`); editor ops and tests plug in `lib::animation` functions.

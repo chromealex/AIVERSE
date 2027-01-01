@@ -1,0 +1,69 @@
+use fs
+use game/pairs
+use process
+use server_options as cli
+
+fn _unused(bytes: [u8]) { assert false }
+fn _read(name: str) -> str! {
+	if name=="fixture" {
+		let path = (process.env("CPATH")??"../..")+"/apps/server/server.json"
+		return fs.read(path,0,fs.info(path)?.size)?
+	}
+	if name=="empty" { return "{\"surrenderCommand\":77,\"defaults\":{\"tickRate\":10},\"queues\":[]}" }
+	if name=="bad" { return "{" }
+	fail("unavailable")
+}
+
+test "server options preserve the five shipped queues and apply flags after the last config" {
+	let a = cli.parse(["--config","missing","--udp-port","99","--ratings","rated","--quiet","--config","fixture","--ws-port","0","--replays","new"],_read,_unused)?
+	let s = a.settings
+	assert s.udp_port==99&&s.web_port==0&&s.ratings=="rated"&&s.replays=="new"&&!s.logs
+	assert s.games["com.aiverse.ironandgold"]=="templates/skirmish"&&s.surrender==22
+	assert len(s.queues)==5&&s.queues[0].id=="1v1"&&s.queues[0].title=="@net.queue.1v1"
+	assert s.queues[0].rules.ticks==20&&s.queues[0].rules.delay==2&&s.queues[0].rules.window==8
+	assert s.queues[1].bots_after==30&&s.queues[2].size==2&&s.queues[3].teams==4
+	assert s.queues[4].rules.delay==4&&s.queues[4].rules.window==0
+}
+
+test "server options create the native default queue only when the list is empty" {
+	let a = cli.parse([],_read,_unused)?
+	assert a.max_matches==64&&!a.loopback&&!a.control_loopback&&!a.settings.hosted_only&&a.settings.logs
+	assert a.settings.surrender==22&&len(a.settings.queues)==1
+	let b = cli.parse(["--config","empty","--config"],_read,_unused)?
+	assert b.settings.surrender==77&&len(b.settings.queues)==1
+	let q = b.settings.queues[0]
+	assert q.id=="1v1"&&q.title=="@net.queue.default"&&q.teams==2&&q.size==1
+	assert q.rules.ticks==20&&q.bots_after==0&&q.range==150&&q.widen==10
+}
+
+test "server options keep extension order, key paths and nested battle control" {
+	let a = cli.parse(["--hosted-only","--extension","first=a=b","--extension","second","--control-loopback",
+		"--server-key-file","server.key","--control-key-file","control.key","--battle-port","8000","--control-port","9000",
+		"--max-matches","21","--max-matches","  +25x"],_read,_unused)?
+	assert a.settings.hosted_only&&a.server_key_file=="server.key"&&a.control_key_file=="control.key"
+	assert len(a.extensions)==2&&a.extensions[0].name=="first"&&a.extensions[0].file=="a=b"
+	assert a.extensions[1].name=="second"&&a.extensions[1].file==""
+	let b = pairs.the(cli.control(a,8001))
+	assert b.address=="127.0.0.1:8001"&&b.port==9000&&b.most==25&&b.late==30000&&b.loopback&&!a.loopback
+	let c = cli.parse(["--battle-port","65537","--control-port","-1","--loopback","--max-matches","-1","--public-address","example:8"],_read,_unused)?
+	assert c.battle_port==1&&c.control_port==65535&&c.max_matches==4294967295
+	let control = pairs.the(cli.control(c,1))
+	assert control.loopback&&control.address=="example:8"
+	assert cli.control(cli.parse(["--control-port","9000"],_read,_unused)?,0)==none
+	assert cli.control(cli.parse(["--battle-port","8000"],_read,_unused)?,8000)==none
+}
+
+fn _bad(args: [str],expected: str) -> ! {
+	if let _ = cli.parse(args,_read,_unused) { assert false }
+	else why { assert why==expected }
+}
+
+test "server options report config errors before syntax errors" {
+	_bad(["--unknown","--config","missing"],"config: unavailable")?
+	if let _ = cli.parse(["--config","bad"],_read,_unused) { assert false } else why { assert starts_with(why,"config: ") }
+	_bad(["--unknown"],cli.USAGE)?
+	_bad(["--quiet","--extension"],"missing value for --extension")?
+	_bad(["--udp-port"," "],"--udp-port: expected an integer")?
+	_bad(["--max-matches","2147483648"],"--max-matches: integer out of range")?
+	_bad(["--ws-port","-2147483649"],"--ws-port: integer out of range")?
+}

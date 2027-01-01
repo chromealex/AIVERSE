@@ -1,0 +1,100 @@
+use game/actor
+use game/actor_run
+use game/match_run as run
+use game/match_setup as setup
+use game/system_registration as systems
+
+struct Policy { allowed:fn()->bool }
+struct Project { editable:bool }
+impl systems.Owner for Project {}
+impl systems.Owner for Policy {}
+
+fn _policy(o:systems.Owner) -> Policy? {
+	match o {
+		Policy(p) => { return p }
+		_ => { return none }
+	}
+}
+
+fn _project(o:systems.Owner) -> Project? {
+	match o {
+		Project(p) => { return p }
+		_ => { return none }
+	}
+}
+
+fn _new() -> run.Run = run.new_run(1,20,2,true,run.Role.Offline)
+fn _ignore() {}
+
+test "module services require an explicit service on the exact module" {
+	let p=Project {editable:false}
+	let h=systems.bind(p)
+	let r=_new()
+	let callbacks=run.module_callbacks(c=>_ignore())
+	callbacks.binding=h
+	let m=run.MatchModule {hash:s=>_ignore(),result:()=>0,keep:w=>_ignore(),restore:row=>_ignore()}
+	run.register_module(r,m,none,callbacks)?
+	assert systems.get_if(run.module_binding(r),_policy)==none
+	assert systems.get_if(run.module_binding(r),run.as_game)==none
+	if let _=systems.require_as(run.module_binding(r),actor_run.as_host) { assert false }
+	h.service=Policy {allowed:()=>p.editable}
+	let gateway=systems.require_as(run.module_binding(r),_policy)?
+	assert !gateway.allowed()
+	let owner=systems.require_as(run.module_binding(r),_project)?
+	owner.editable=true
+	assert gateway.allowed()&&p.editable
+	assert run.nested_binding(r)==none&&run.module_binding(_new())==none
+}
+
+const RULES = @"{""actor"":{""tickRate"":20,""maxPlayers"":2,""worldLimit"":128,""mode"":""deathmatch"",""roundTicks"":7200},
+""types"":{""character"":{""health"":{""max"":100}}}}"
+const MAP = @"{""size"":[16,16],""players"":[{""team"":1},{""team"":2}],
+""spawns"":[[8,0.01,6],[8,0.01,10]],""colliders"":[{""id"":1,""min"":[0,-2,0],""max"":[16,0,16]}]}"
+
+test "module services distinguish nested actors from the top level and survive a rollback" {
+	let r=_new()
+	let a=actor.begin(r.g,RULES,MAP,[1,2],none)?
+	actor_run.standalone(r,a)?
+	assert systems.get_if(run.module_binding(r),actor_run.as_host)==none
+	let core=systems.require_as(run.module_binding(r),run.as_game)?
+	let h=systems.require_as(run.nested_binding(r),actor_run.as_host)?
+	h.state[1]=2
+	assert run.result(r)==2&&!core.core.grid
+	let w=setup._small(MAP)
+	w.rules=RULES
+	let m=setup.begin(w)?
+	let b=actor.begin(m.g,RULES,MAP,[1,2],m.g.shared_match)?
+	actor_run.shared(m.run,b)
+	assert systems.get_if(run.module_binding(m.run),actor_run.as_host)==none
+	assert systems.get_if(run.nested_binding(m.run),run.as_game)==none
+	let g=systems.require_as(run.module_binding(m.run),run.as_game)?
+	let nested=systems.require_as(run.nested_binding(m.run),actor_run.as_host)?
+	let before=run.moment(m.run)
+	nested.state[1]=1
+	assert b.state[1]==1&&a.state[1]==2&&g.tick==m.g.tick
+	run.go_back(m.run,before)
+	assert nested.state[1]==0&&h.state[1]==2
+}
+
+if feature("studio_timing") {
+	fn _add(clock:[long],by:long) { clock[0]+=by }
+	fn _inside(clock:[long]) -> ! {
+		assert run.step_with_input(_new(),()=>_add(clock,1500000))
+		fail("stop")
+	}
+	fn _during(r:run.Run,clock:[long],inner:run.StepTiming) -> ! {
+		assert run.step_with_input(r,()=>_add(clock,1000000))
+		if let _=run.with_frame_timing(inner,()=>_inside(clock)) { assert false }
+		else why { assert why=="stop" }
+		assert run.step_with_input(_new(),()=>_add(clock,2500000))
+	}
+	test "module services capture existing and newly constructed matches during the frame" {
+		let clock:[long]=[0]
+		let outer=run.StepTiming {milliseconds:1.0,now:()=>clock[0]}
+		let inner=run.StepTiming {milliseconds:0.0,now:()=>clock[0]}
+		let r=_new()
+		run.with_frame_timing(outer,()=>_during(r,clock,inner))?
+		assert run.step_with_input(r,()=>_add(clock,5000000))
+		assert outer.milliseconds==4.5&&inner.milliseconds==1.5
+	}
+}

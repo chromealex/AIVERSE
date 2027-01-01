@@ -1,0 +1,1669 @@
+// The code of Studio and of the editor tools that is written in Fledge. Every @export is a C function; the headers next to
+// this file call them (docs/fledge-in-engine.md). A game does not contain this library.
+use asset_names
+use flat_hand
+use flat_marks
+use texture_files
+use agent_runs as agent_journal
+use agent_settings as agents
+use agent_work
+use app_icons
+use area_edit
+use asset_links as links
+use asset_moves as moves
+use asset_records
+use asset_repairs
+use asset_settings as imports
+use atlas
+use atlas_build
+use atlas_pages
+use atlas_rules
+use audio_bank as sounds
+use audio_files
+use build_files as game_parts
+use build_report as reports
+use build_settings as asks
+use building_requests
+use building_upkeep
+use building_rooms
+use cave_ops
+use cell_rows
+use cells as layers
+use file_rules
+use file_types
+use game_data as data
+use game_files
+use game_rows
+use geometry/outline as outlines
+use globe_mesh
+use globs
+use ground
+use ground_mesh
+use handles
+use live_forest
+use heard_keys
+use icon_art
+use icon_set
+use studio_forms
+use studio_inspector
+use studio_layers
+use studio_preview
+use studio_tools
+use launch_look
+use launch_screens as launch
+use light_bake_ops
+use map_check
+use water_bake
+use map_tiles
+use markup_records
+use markup_words
+use map_strew
+use names as naming
+use old_names
+use op_groups
+use ops
+use picking
+use play_commands
+use pictures
+use place_samples
+use plant
+use preview_view
+use project_migrate as migrate
+use project_steps as project
+use relief
+use replays
+use resource_repair as repair
+use surface_proxy as proxy
+use time_series
+use ui_art
+use ui_controls
+use ui_sprites
+use wizard_content
+use wizard_kit
+use wizard_meta
+use wizard_plan
+use wizard_tutorial
+use world_tree
+
+// Links in files of models (ResourceRepair.h).
+@export(nemi_editor_fdg_glb_json) fn glb_json(bytes: str) -> int! {
+	return repair.glb_json(bytes)
+}
+
+@export(nemi_editor_fdg_glb_prefix_fits) fn glb_prefix_fits(prefix: str, tail: long) -> bool {
+	return repair.prefix_fits(prefix, tail)
+}
+
+// Nothing if the file would be too long.
+@export(nemi_editor_fdg_glb_prefix) fn glb_prefix(json: str, tail: long) -> [u8] {
+	return repair.prefix(json, tail)??[]
+}
+
+@export(nemi_editor_fdg_hex) fn hex(bytes: str) -> str! {
+	return repair.hex(bytes)
+}
+
+// The same without a limit, for layers of maps.
+@export(nemi_editor_fdg_layer_hex) fn layer_hex(bytes: str) -> str = encoding.hex(bytes)
+
+@export(nemi_editor_fdg_layer_bytes) fn layer_bytes(text: str) -> str! {
+	if let out = repair.layer(text) { return out }
+	fail("Invalid map history binary data")
+}
+
+@export(nemi_editor_fdg_unhex) fn unhex(text: str) -> str! {
+	return repair.unhex(text)
+}
+
+@export(nemi_editor_fdg_wavefront) fn wavefront(text: str, obj: bool) -> [repair.Slot] {
+	return repair.wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_patched) fn patched(text: str, names: [str], from, to: [int], keys, values: [str]) -> str! {
+	return repair.patched(text, names, from, to, keys, values)
+}
+
+@export(nemi_editor_fdg_utf16_order) fn utf16_order(text: str) -> int {
+	return repair.utf16_order(text)
+}
+
+@export(nemi_editor_fdg_utf16) fn utf16(text: str, order: int) -> str! {
+	return repair.utf16(text, order)
+}
+
+@export(nemi_editor_fdg_xml_escaped) fn xml_escaped(text: str) -> str {
+	return repair.escaped(text)
+}
+
+// Atlases of textures (Atlas.h).
+// The number of pages, width and height of each, then for each item its page, x, y and 1 if it is turned.
+@export(nemi_editor_fdg_atlas_pack) fn pack_atlas(items: [atlas.Sprite], rows: [int], clusters, keys: [str], s: atlas.Settings) -> [int]! {
+	let p = atlas.pack(atlas.Order { sprites: items, rows: rows, names: keys, groups: clusters, settings: s })?
+	let out = [len(p.sizes)/2]
+	for x in p.sizes { push(out, x) }
+	for at in p.places {
+		push(out, at.page)
+		push(out, at.x)
+		push(out, at.y)
+		push(out, at.turned)
+	}
+	return out
+}
+
+// The first row, then the first and the last column of each, the last one not included.
+@export(nemi_editor_fdg_atlas_shape) fn atlas_shape(w, h: int, rows: [int], extrude: int, turned: bool) -> [int] {
+	let m = atlas.written(w, h, rows, extrude, turned)
+	let out = copy(m.rows)
+	insert(out, 0, m.y0)
+	return out
+}
+
+// The rules of atlases (atlas_rules.fdg). Documents come as rows, see _spots; `spots` of "atlas" of a game.
+@export(nemi_editor_fdg_atlas_config) fn atlas_config(texts: [u8], spots: [int], profile: str) -> [int]! {
+	let c = atlas_rules.config(_doc(texts, spots), profile)?
+	return [c.most_page, c.padding, c.extrude, c.most_texture, c.mip_levels, int(c.enabled), int(c.pow2), int(c.trim), int(c.png)]
+}
+
+// `spots`: a list of the "groups" and "files". Gives the group, the kind, the key of its pages when it is solid and when it is not of
+// each path, and puts 12 numbers of each into `numbers`.
+@export(nemi_editor_fdg_atlas_props) fn atlas_props(texts: [u8], spots: [int], paths: [str], grids: [u8], trim: bool, numbers: [int]) -> [str] {
+	let all = atlas_rules.rules(_doc(texts, spots))
+	let out: [str] = []
+	for i in 0..len(paths) {
+		let p = atlas_rules.props_of(all, paths[i], trim, grids[i]!=0)
+		push(out, p.group)
+		push(out, p.kind)
+		push(out, atlas_rules.group_key(p, true))
+		push(out, atlas_rules.group_key(p, false))
+		let yes = [p.no_atlas, p.repeat, p.rotate, p.mips, p.trim, p.split_alpha, p.mesh, p.tight, p.frames]
+		for k in 0..9 { numbers[12*i+k] = int(yes[k]) }
+		numbers[12*i+9] = p.padding
+		numbers[12*i+10] = p.extrude
+		numbers[12*i+11] = p.corners
+	}
+	return out
+}
+
+// Paths of the sheets in a document: width and height of a frame, then the path.
+@export(nemi_editor_fdg_atlas_sheets) fn atlas_sheets(texts: [u8], spots: [int]) -> [str] {
+	return _sheets(_doc(texts, spots))
+}
+
+// The same for the text of a file; nothing when it cannot be read.
+@export(nemi_editor_fdg_atlas_sheets_of) fn atlas_sheets_of(text: [u8]) -> [str] {
+	if let d = game_rows.open(text) { return _sheets(d) }
+	return []
+}
+
+// "8 16 sprites/a.png"
+fn _sheets(d: game_rows.Doc) -> [str] = map(atlas_rules.sheets(d), s => $"{s.wide} {s.tall} {s.path}")
+
+// Draws the atlases (atlas_build.fdg). `rules`: a list of the "groups" and "files" of the game; `sheets`: for each path 1 if the game cuts it
+// up into frames, and width and height of a frame. Tells names, warnings first, and gives numbers, see drawAtlases of Atlas.cpp.
+@export(nemi_editor_fdg_atlas_build) fn atlas_build_all(texts: [u8], spots: [int], paths: [str], sheets: [int], s: atlas.Settings, trim: bool, most_texture, mip_levels: int, size: fn(int) -> long, pixels: fn() -> ptr, page: fn(int, int) -> ptr, tell: fn(str)) -> [long]! {
+	let all = atlas_rules.rules(_doc(texts, spots))
+	let sources: [atlas_build.Source] = []
+	for i in 0..len(paths) {
+		push(sources, atlas_build.Source {
+			path: paths[i], props: atlas_rules.props_of(all, paths[i], trim, sheets[3*i]==1), sheet: sheets[3*i]==1, wide: sheets[3*i+1], tall: sheets[3*i+2]
+		})
+	}
+	let set = atlas_build.Settings { pages: s, trim: trim, most_texture: most_texture, mip_levels: mip_levels }
+	let m = atlas_build.build(sources, set, atlas_build.Files { size: size, pixels: pixels, page: page })?
+	let out: [long] = [m.candidates, m.copies, m.gpu, len(m.warnings), len(m.left_out), len(m.groups), len(m.pages), len(m.textures), len(m.sheets), len(m.used)]
+	for w in m.warnings { tell(w) }
+	for x in m.left_out {
+		tell(x.path)
+		tell(x.why)
+		push(out, x.fits)
+	}
+	for g in m.groups {
+		tell(g.name)
+		for n in [long(g.textures), g.unique, g.pages, g.used, g.area] { push(out, n) }
+	}
+	for p in m.pages {
+		tell(p.group)
+		tell($"{atlas_rules.page_name(p.group)}-{p.number}")
+		for n in [p.w, p.h, int(p.alpha), int(p.mips)] { push(out, n) }
+	}
+	for t in m.textures {
+		tell(t.path)
+		for n in [t.page, t.x, t.y, t.w, t.h, t.left, t.top, t.source_w, t.source_h, int(t.turned), len(t.mesh)] { push(out, n) }
+		for x in t.mesh { push(out, long(math.round(f64(x)*f64(atlas_pages.MESH_UNITS)))) }
+	}
+	for g in m.sheets {
+		tell(g.path)
+		for n in [g.across, g.down, g.w, g.h] { push(out, n) }
+	}
+	for i in m.used { push(out, i) }
+	return out
+}
+
+@export(nemi_editor_fdg_atlas_outline) fn atlas_outline(alpha: [u8], w, h, corners: int, saving: f64, units: int) -> [f32] {
+	return outlines.around(alpha, w, h, corners, saving, units)
+}
+
+@export(nemi_editor_fdg_atlas_area) fn atlas_area(polygon: [f32]) -> f64 {
+	return outlines.area(polygon)
+}
+
+// The ground of a chart of caves under a ray (apps/editor/core/CaveOps.cpp).
+@export(nemi_editor_fdg_cave_ground) fn cave_ground(ray: [long], corners: [f64]) -> [long] = cave_ops.ground_hit(ray, corners)
+
+// Pictures for icons and launch screens (Pictures.h).
+@export(nemi_editor_fdg_picture_resized) fn picture_resized(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.resized(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_picture_edge) fn picture_edge(px: [u8], w, h: int) -> pictures.Color {
+	return pictures.edge(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_picture_flatten) fn picture_flatten(px: [u8], on: pictures.Color) {
+	pictures.flatten(px, on)
+}
+
+@export(nemi_editor_fdg_picture_blit) fn picture_blit(to: [u8], w, h: int, from: [u8], from_w, from_h, x, y: int, opacity: f32) {
+	pictures.blit(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, x, y, opacity)
+}
+
+@export(nemi_editor_fdg_picture_fill) fn picture_fill(px: [u8], w, h, x, y, fill_w, fill_h: int, c: pictures.Color) {
+	pictures.fill(pictures.Picture { w: w, h: h, px: px }, x, y, fill_w, fill_h, c)
+}
+
+@export(nemi_editor_fdg_picture_mask) fn picture_mask(px: [u8], w, h, shape: int, radius: f32) {
+	pictures.mask(pictures.Picture { w: w, h: h, px: px }, shape, radius)
+}
+
+@export(nemi_editor_fdg_icon_mark) fn icon_mark(size: int) -> [u8] {
+	return icon_art.mark(size)
+}
+
+@export(nemi_editor_fdg_icon_page) fn icon_page(size: int) -> [u8] {
+	return icon_art.page(size)
+}
+
+@export(nemi_editor_fdg_icon_halo) fn icon_halo(art: [u8], size, step: int) -> [u8] {
+	return icon_art.halo(art, size, step)
+}
+
+@export(nemi_editor_fdg_picture_quad) fn picture_quad(to: [u8], w, h: int, from: [u8], from_w, from_h: int, q: pictures.Quad) {
+	pictures.quad(pictures.Picture { w: w, h: h, px: to }, pictures.Picture { w: from_w, h: from_h, px: from }, q)
+}
+
+@export(nemi_editor_fdg_picture_letters) fn picture_letters(px: [u8], w, h, x, y: int, text: str, c: pictures.Color, scale: int) {
+	pictures.letters(pictures.Picture { w: w, h: h, px: px }, x, y, text, c, scale)
+}
+
+@export(nemi_editor_fdg_icon_bitmap) fn icon_bitmap(px: [u8], w, h: int) -> [u8] {
+	return pictures.bitmap(pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_icon_runs) fn icon_runs(px: [u8]) -> [u8] {
+	return pictures.runs(px)
+}
+
+@export(nemi_editor_fdg_ico) fn ico(sizes, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.ico(sizes, lengths, bytes)
+}
+
+@export(nemi_editor_fdg_icns) fn icns(names: str, lengths: [int], bytes: [u8]) -> [u8] {
+	return pictures.icns(names, lengths, bytes)
+}
+
+// Pictures of UI kits (UiKit.h).
+// The ground of a map as the editor shows it (Ground.h).
+fn _land(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.Land {
+	return ground.Land { w: w, h: h, corners: corners, fine: fine, levels: levels, level: level }
+}
+
+@export(nemi_editor_fdg_ground_corner) fn ground_corner(w, h: int, corners, fine: [i16], levels: [i8], level: f32, x, z: int) -> f32 {
+	return ground.corner(_land(w, h, corners, fine, levels, level), x, z)
+}
+
+@export(nemi_editor_fdg_ground_corners) fn ground_corners(w, h: int, corners, fine: [i16], levels: [i8], level: f32, step: int) -> [f32] {
+	return ground.corners_of_grid(_land(w, h, corners, fine, levels, level), step)
+}
+
+@export(nemi_editor_fdg_ground_height) fn ground_height(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.height(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_drawn) fn ground_drawn(w, h: int, corners, fine: [i16], levels: [i8], level: f32, scale: int, detail: [i16], x, z: f32) -> f32 {
+	return ground.drawn(_land(w, h, corners, fine, levels, level), ground.Detail { scale: scale, fine: detail }, x, z)
+}
+
+@export(nemi_editor_fdg_ground_span) fn ground_span(w, h: int, corners, fine: [i16], levels: [i8], level: f32) -> ground.GroundSpan {
+	return ground.span(_land(w, h, corners, fine, levels, level))
+}
+
+@export(nemi_editor_fdg_ground_borders) fn ground_borders(w, h: int, corners, fine: [i16], levels: [i8], level: f32, regions: [u8], area: ground.GroundArea, on_ground: bool, chosen: int) -> [ground.Border] {
+	return ground.borders(_land(w, h, corners, fine, levels, level), regions, area, on_ground, chosen)
+}
+
+@export(nemi_editor_fdg_ground_cover) fn ground_cover(w, h: int, at, triangles: [f32]) {
+	ground.cover(ground.Top { w: w, h: h, at: at }, triangles)
+}
+
+@export(nemi_editor_fdg_ground_top) fn ground_top(w, h: int, at: [f32], x, z, other: f32) -> f32 {
+	return ground.top_height(ground.Top { w: w, h: h, at: at }, x, z, other)
+}
+
+// The colour of each letter of a map.
+@export(nemi_editor_fdg_ground_colours) fn ground_colours() -> [int] = map(range(0, 256), i => ground_mesh.colour(i))
+
+// `shafts`: x, z, top, floor and radius of each; `filled`: x, y, z and radius of balls. Returns what is wrong, how many shafts stay closed, how many squares
+// have holes, these squares, how many triangles each has, and the triangles.
+@export(nemi_editor_fdg_ground_holes) fn ground_holes(w, h, scale, step: int, heights: [f32], shafts, filled: [long]) -> [f32] {
+	let found = ground_mesh.holes(ground_mesh.Squares { w, h, scale, step, heights }, ground_mesh.shafts_of(shafts), ground_mesh.balls_of(filled))
+	let out = [f32(found.wrong), f32(found.refused), f32(len(found.squares))]
+	for x in found.squares { push(out, f32(x)) }
+	for x in found.counts { push(out, f32(x)) }
+	for x in found.tris { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_ground_mesh) fn ground_mesh_of(w, h, scale, step: int, heights: [f32], cells: [u8], squares, counts: [int], tris: [f32], base: int, corners: [ground_mesh.MeshCorner], numbers: [int]) {
+	let holes = ground_mesh.Holes { wrong: ground_mesh.GOOD, refused: 0, squares, counts, tris }
+	ground_mesh.mesh(ground_mesh.Squares { w, h, scale, step, heights }, cells, holes, base, corners, numbers)
+}
+
+@export(nemi_editor_fdg_ground_triangles) fn ground_triangles(tris: [f32], corners: [ground_mesh.MeshCorner]) {
+	ground_mesh.triangles(tris, 0, len(tris)/9, ground_mesh.colour(46), corners, 0)
+}
+
+// The mesh of a planet (GlobeMesh.h).
+@export(nemi_editor_fdg_globe_height) fn globe_height(cells, scale: int, heights: [i16], unit: f32, face: int, a, b: f32) -> f32 {
+	return globe_mesh.height(cells, scale, heights, unit, face, a, b)
+}
+
+// Returns how far its farthest corner is, 0: a corner is in the middle.
+@export(nemi_editor_fdg_globe_authored) fn globe_authored(cells, scale: int, heights: [i16], unit: f32, side: int, radius: f32, ways: [f32], colours: [int], bent: bool, turned: [u8], corners: [ground_mesh.MeshCorner], numbers: [int]) -> f32 {
+	let m = globe_mesh.mesh_into(corners, numbers)
+	let good = globe_mesh.authored(m, globe_mesh.GlobeGround { cells, scale, heights, unit }, side, radius, ways, colours, bent, turned)
+	return good ? m.far : 0.0
+}
+
+@export(nemi_editor_fdg_globe_live) fn globe_live(cells, step, side: int, radius: f32, heights: [i16], ways: [f32], patches: [int], fine: [i16], fine_ways: [f32], letters: [u8], only: int, corners: [ground_mesh.MeshCorner], numbers: [int]) -> bool {
+	let g = globe_mesh.LiveGlobe { cells, step, side, radius, heights, ways, patches, fine, fine_ways, letters }
+	return globe_mesh.live(globe_mesh.mesh_into(corners, numbers), g, only)
+}
+
+// A plant made from a photo (Plant.h).
+@export(nemi_editor_fdg_plant_cutout) fn plant_cutout(px: [u8], w: int, mask: [u8], x, y, to_w, to_h: int) -> [u8] {
+	return plant.cutout(plant.Photo { w: w, h: len(px)/4/w, px: px }, mask, x, y, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_plant_hide) fn plant_hide(px, mask: [u8]) {
+	plant.hide(plant.Photo { w: len(mask), h: 1, px: px }, mask)
+}
+
+@export(nemi_editor_fdg_plant_normals) fn plant_normals(px: [u8], w, h: int) -> [u8] {
+	return plant.normals(plant.Photo { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_plant_spread) fn plant_spread(px: [u8], w, h, rows: int) {
+	plant.spread(plant.Photo { w: w, h: h, px: px }, rows)
+}
+
+@export(nemi_editor_fdg_plant_root) fn plant_root(px: [u8], w, h: int) -> f32! {
+	return plant.root(plant.Photo { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_plant_cards) fn plant_cards(s: plant.Clump, outline: [f32], planes: int, fan: bool) -> [f32] {
+	return plant.cards(s, outline, planes, fan)
+}
+
+@export(nemi_editor_fdg_plant_card_triangles) fn plant_card_triangles(n, planes: int, fan: bool) -> [int] {
+	return plant.card_triangles(n, planes, fan)
+}
+
+@export(nemi_editor_fdg_plant_bloom) fn plant_bloom(s: plant.Clump, px: [u8], split, rows, sides: int) -> [f32]! {
+	return plant.bloom(s, plant.Photo { w: s.w, h: s.h, px: px }, split, rows, sides)
+}
+
+@export(nemi_editor_fdg_plant_bloom_triangles) fn plant_bloom_triangles(rows, sides: int) -> [int] {
+	return plant.bloom_triangles(rows, sides)
+}
+
+// The finer ground of a map and things strewn over it (Relief.h).
+@export(nemi_editor_fdg_map_strewn) fn map_strewn(w, h, fine: int, detail, corners: [i16], levels: [i8], level: f32, rules: [f32], seed: int, turned: bool, there: [f32]) -> [f32] {
+	return map_strew.strewn(map_strew.HighGround { w, h, fine, detail, corners, levels, level }, rules, seed, turned, there)
+}
+
+@export(nemi_editor_fdg_map_follow) fn map_follow(corners: [i16], w, h, fine: int, detail: [i16], x0, z0, x1, z1: int) {
+	map_strew.follow(corners, w, h, fine, detail, x0, z0, x1, z1)
+}
+
+@export(nemi_editor_fdg_map_weights) fn map_weights(cells, painted: [u8], w, h, fine: int, kinds: [int]) -> [u8] {
+	return map_strew.weights(cells, painted, w, h, fine, kinds)
+}
+
+// Brushes for heights (Relief.h).
+@export(nemi_editor_fdg_relief_sculpt) fn relief_sculpt(corners: [i16], w, h, brush: int, dab: relief.Dab) -> relief.Touched {
+	return relief.sculpt(relief.Corners { w: w, h: h, at: corners }, relief.brush(brush), dab)
+}
+
+@export(nemi_editor_fdg_relief_rows) fn relief_rows(at: [i16], w, h: int, scale, low: f32) -> [u8] {
+	return relief.rows(at, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_relief_heights) fn relief_heights(px: [u16], from_w, from_h, w, h: int, scale, low: f32) -> [i16] {
+	return relief.heights(px, from_w, from_h, w, h, scale, low)
+}
+
+@export(nemi_editor_fdg_globe_follow) fn globe_follow(cells, scale: int, fine, corners, before: [i16]) {
+	relief.follow(relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }, before)
+}
+
+@export(nemi_editor_fdg_globe_sculpt) fn globe_sculpt(cells, scale: int, fine, corners: [i16], way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
+	let globe = relief.Globe { cells: cells, scale: scale, fine: fine, corners: corners }
+	return relief.globe_sculpt(globe, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+// A model as flat pictures from its sides (SurfaceSides.h).
+fn _sheet(w: int, color, normal, packed: [u8]) -> proxy.Sheet {
+	return proxy.Sheet { w: w, color: color, normal: normal, packed: packed }
+}
+
+@export(nemi_editor_fdg_side_draw) fn side_draw(at: [f32], look: [int], looks: [proxy.ProxyLook], images: [proxy.ProxyPicture], px: [u8], side: proxy.ProxySide, w: int, color, normal, packed: [u8], left, top, size: int, depth: [f32], work: long) -> long! {
+	let source = proxy.Source { at: at, look: look, looks: looks, pictures: images, px: px }
+	return proxy.draw(source, side, _sheet(w, color, normal, packed), left, top, size, depth, work)
+}
+
+@export(nemi_editor_fdg_side_grow) fn side_grow(w: int, color, normal, packed: [u8], left, top, size, steps: int) {
+	proxy.grow(_sheet(w, color, normal, packed), left, top, size, steps)
+}
+
+// Layers of a map (Cells.h).
+fn _layer(w, h: int, at: [u8]) -> layers.Layer {
+	return layers.Layer { w: w, h: h, at: at }
+}
+
+@export(nemi_editor_fdg_cells_disc) fn cells_disc(w, h: int, at: [u8], x, y, radius, item: int) {
+	layers.disc(at, w, h, x, y, radius, item)
+}
+
+@export(nemi_editor_fdg_cells_rect) fn cells_rect(w, h: int, at: [u8], x0, y0, x1, y1, item: int) {
+	layers.rect(at, w, h, x0, y0, x1, y1, item)
+}
+
+@export(nemi_editor_fdg_cells_raise) fn cells_raise(w, h: int, at: [i16], x, y, radius, by: int) {
+	layers.raise(at, w, h, x, y, radius, by)
+}
+
+@export(nemi_editor_fdg_cells_ramps) fn cells_ramps(w, h: int, at: [u8], levels: [i8], out: [u8]) {
+	layers.ramps(at, w, h, levels, out)
+}
+
+@export(nemi_editor_fdg_cells_mirror_8) fn cells_mirror_8(at: [u8], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_mirror_16) fn cells_mirror_16(at: [i16], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_mirror_32) fn cells_mirror_32(at: [int], w, h, first: int, turned: bool) {
+	layers.mirror(at, w, h, first, turned)
+}
+
+@export(nemi_editor_fdg_cells_resized_8) fn cells_resized_8(at: [u8], old_w, old_h: int, out: [u8], w, h: int, edge: bool) {
+	layers.resized(at, old_w, old_h, out, w, h, edge)
+}
+
+@export(nemi_editor_fdg_cells_resized_16) fn cells_resized_16(at: [i16], old_w, old_h: int, out: [i16], w, h: int, edge: bool) {
+	layers.resized(at, old_w, old_h, out, w, h, edge)
+}
+
+@export(nemi_editor_fdg_cells_letters) fn cells_letters(w, h: int, at: [u8], levels, fields: [i8], amounts: [u8], step: int, things: [int], names: [u8]) -> [u8] {
+	return layers.letters(at, w, h, levels, fields, amounts, step, things, names)
+}
+
+@export(nemi_editor_fdg_rows_read) fn rows_read(letters: [u8], ends: [int], w, h: int, at: [u8], kind: int) {
+	cell_rows.read(cell_rows.Rows { letters: letters, ends: ends }, _layer(w, h, at), kind)
+}
+
+@export(nemi_editor_fdg_rows_read_field) fn rows_read_field(letters: [u8], ends: [int], w, h: int, kinds: [i8], amounts: [u8], number: int) {
+	cell_rows.read_field(cell_rows.Rows { letters: letters, ends: ends }, w, h, kinds, amounts, number)
+}
+
+@export(nemi_editor_fdg_rows_round_field) fn rows_round_field(w, h: int, kinds: [i8], amounts: [u8], number, cx, cy, radius: int) {
+	cell_rows.round_field(w, h, kinds, amounts, number, cx, cy, radius)
+}
+
+@export(nemi_editor_fdg_rows_old_rect) fn rows_old_rect(w, h: int, at: [u8], kind: str, x, y, wide, high: int) {
+	cell_rows.old_rect(_layer(w, h, at), kind, x, y, wide, high)
+}
+
+@export(nemi_editor_fdg_rows_matter) fn rows_matter(at: [u8], usual: int) -> bool {
+	return cell_rows.matters(at, usual)
+}
+
+@export(nemi_editor_fdg_rows_digits) fn rows_digits(levels: [i8]) -> [u8] {
+	return cell_rows.digits(levels)
+}
+
+@export(nemi_editor_fdg_rows_field) fn rows_field(kinds: [i8], amounts: [u8], number: int) -> [u8] {
+	return cell_rows.field(kinds, amounts, number)
+}
+
+// Old names in a text, `what`: "key" of a direct member of JSON, "word" or "engine". How many there were, and the text with the new one
+@export(nemi_editor_fdg_names_changed) fn names_changed(what, s, old, now: str) -> [str]! {
+	let edits = what=="key" ? old_names.key(s, old, now)? : what=="word" ? old_names.words(s, old) : old_names.engine(s)
+	return [str(len(edits)/3), str(old_names.edited(s, edits, what=="engine" ? old_names.engine_names() : [now]))]
+}
+
+@export(nemi_editor_fdg_project_format) fn project_format(folder: str, oldest: int) -> int {
+	return migrate.format_of(folder, oldest)
+}
+
+// `what`: TELL, WRITE or SHOW of project_migrate.fdg, where the answer stands too
+@export(nemi_editor_fdg_project_migrate) fn project_migrate(folder, engine: str, format, oldest, what: int) -> [str] {
+	return migrate.answer(migrate.run(folder, engine, format, oldest, what), what)
+}
+
+@export(nemi_editor_fdg_project_report) fn project_report(json: bool, from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
+	return json ? project.report_json(from_format, format, api, state, changes, notes, errors) : project.report(from_format, format, api, state, changes, notes, errors)
+}
+
+@export(nemi_editor_fdg_ray_triangles) fn ray_triangles(ray: picking.Ray, corners: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
+	return picking.triangles(ray, corners, size, order, edge, flat)
+}
+
+@export(nemi_editor_fdg_ray_box) fn ray_box(ray: picking.Ray, box: picking.PickBox) -> f32 {
+	return picking.box(ray, box)
+}
+
+@export(nemi_editor_fdg_ray_boxes) fn ray_boxes(ray: picking.Ray, all: [picking.PickBox]) -> picking.PickHit {
+	return picking.boxes(ray, all)
+}
+
+@export(nemi_editor_fdg_handles_hit) fn handles_hit(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> int {
+	return handles.hit(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_begin) fn handles_begin(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, x, y: f32) -> handles.HandleDrag {
+	return handles.begin(m, eye, of, x, y)
+}
+
+@export(nemi_editor_fdg_handles_drag) fn handles_drag(m: [f32], eye: handles.HandleEye, from: handles.HandleDrag, x, y: f32, steps: handles.HandleSteps, pivots: [f32]) -> handles.HandleDrag {
+	return handles.drag(m, eye, from, x, y, steps, pivots)
+}
+
+@export(nemi_editor_fdg_handles_preview) fn handles_preview(d: handles.HandleDrag) -> [f32] {
+	return handles.preview(d)
+}
+
+@export(nemi_editor_fdg_handles_draw) fn handles_draw(m: [f32], eye: handles.HandleEye, of: handles.HandleSet, d: handles.HandleDrag, turn_step: f32) -> [handles.FlatTriangle] {
+	return handles.draw(m, eye, of, d, turn_step)
+}
+
+@export(nemi_editor_fdg_corner_hit) fn corner_hit(w, h, yaw, pitch, x, y: f32) -> int {
+	return handles.corner_hit(w, h, yaw, pitch, x, y)
+}
+
+@export(nemi_editor_fdg_corner_draw) fn corner_draw(w, h, yaw, pitch: f32, flat: bool) -> [handles.FlatTriangle] {
+	return handles.corner_draw(w, h, yaw, pitch, flat)
+}
+
+@export(nemi_editor_fdg_pull_begin) fn pull_begin(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, x, y: f32) -> handles.PullDrag {
+	return handles.pull_begin(m, eye, all, sizes, x, y)
+}
+
+@export(nemi_editor_fdg_pull_drag) fn pull_drag(m: [f32], eye: handles.HandleEye, drag: handles.PullDrag, x, y: f32, snap: bool) -> handles.PullDrag {
+	return handles.pull_drag(m, eye, drag, x, y, snap)
+}
+
+@export(nemi_editor_fdg_pull_draw) fn pull_draw(m: [f32], eye: handles.HandleEye, all: [handles.Knob], sizes: bool, hot: int) -> [handles.FlatTriangle] {
+	return handles.pull_draw(m, eye, all, sizes, hot)
+}
+
+@export(nemi_editor_fdg_marks_draw) fn marks_draw(m: [f32], eye: handles.HandleEye, all: [flat_marks.FlatMark]) -> [handles.FlatTriangle] {
+	return flat_marks.draw(m, eye, all)
+}
+
+@export(nemi_editor_fdg_box_draw) fn box_draw(m: [f32], eye: handles.HandleEye, corners: [f32]) -> [handles.FlatTriangle] {
+	return flat_marks.box(m, eye, corners)
+}
+
+@export(nemi_editor_fdg_brush_draw) fn brush_draw(m: [f32], eye: handles.HandleEye, of: flat_marks.BrushRing) -> [handles.FlatTriangle] {
+	return flat_marks.brush(m, eye, of)
+}
+
+@export(nemi_editor_fdg_marquee_draw) fn marquee_draw(w, h, ax, ay, bx, by: f32) -> [handles.FlatTriangle] {
+	return flat_marks.marquee(w, h, ax, ay, bx, by)
+}
+
+@export(nemi_editor_fdg_light_lines) fn light_lines(all: [f32]) -> [flat_marks.SceneLine] {
+	return flat_marks.lights(all)
+}
+
+@export(nemi_editor_fdg_nature_lines) fn nature_lines(all: [flat_marks.NatureArrow]) -> [flat_marks.SceneLine] {
+	return flat_marks.nature(all)
+}
+
+@export(nemi_editor_fdg_flash) fn flash(left: f32) -> flat_marks.MapFlash {
+	return flat_marks.flash(left)
+}
+
+@export(nemi_editor_fdg_field_color) fn field_color(kind, amount: int) -> u32 {
+	return flat_marks.field_color(kind, amount)
+}
+
+@export(nemi_editor_fdg_border_color) fn border_color(letter: int, picked: bool) -> u32 {
+	return flat_marks.border_color(letter, picked)
+}
+
+@export(nemi_editor_fdg_shell_inside) fn shell_inside(corners: [f32], size: int, order: [u32]) -> f32 {
+	return picking.shell_inside(corners, size, order)
+}
+
+@export(nemi_editor_fdg_shell_hides) fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
+	return picking.shell_hides(eye, ahead, flat, center, bound, inner)
+}
+
+@export(nemi_editor_fdg_snap_step) fn snap_step(was, asked, least, most: f32) -> f32 {
+	return handles.snap_step(was, asked, least, most)
+}
+
+@export(nemi_editor_fdg_forest_shapes) fn forest_shapes(plants: [live_forest.LivingPlant], flora: f32) -> [live_forest.LivingShape] {
+	return live_forest.shapes(plants, flora)
+}
+
+@export(nemi_editor_fdg_forest_corners) fn forest_corners(plants: [live_forest.LivingPlant], flora: f32) -> [live_forest.LivingCorner] {
+	return live_forest.corners(plants, flora)
+}
+
+@export(nemi_editor_fdg_forest_plan) fn forest_plan(m: [f32], view: live_forest.LivingCamera, plants: [live_forest.LivingPlant], chunks: [live_forest.LivingChunk], flora: f32, plant_bytes, chunk_bytes: int) -> [live_forest.LivingPick] {
+	return live_forest.plan(m, view, plants, chunks, flora, plant_bytes, chunk_bytes)
+}
+
+@export(nemi_editor_fdg_forest_fades) fn forest_fades(all: [live_forest.LivingFade], step: f32, jumps: bool, most: int) -> [f32] {
+	return live_forest.fades(all, step, jumps, most)
+}
+
+@export(nemi_editor_fdg_forest_season) fn forest_season(foliage, season: int, told, evergreen: bool) -> live_forest.LivingSeason {
+	return live_forest.season(foliage, season, told, evergreen)
+}
+
+@export(nemi_editor_fdg_forest_leaves) fn forest_leaves(from: live_forest.LivingTint, of: live_forest.LivingSeason, evergreen: bool) -> live_forest.LivingTint {
+	return live_forest.leaves(from, of, evergreen)
+}
+
+@export(nemi_editor_fdg_forest_sway) fn forest_sway(x, z: f64, tick, key: int) -> live_forest.LivingSway {
+	return live_forest.sway(x, z, tick, key)
+}
+
+@export(nemi_editor_fdg_forest_trunk) fn forest_trunk(t: live_forest.LivingTrunk) -> [f32] {
+	return live_forest.trunk(t)
+}
+
+@export(nemi_editor_fdg_forest_roots) fn forest_roots(depth, exposed: long) -> int {
+	return live_forest.roots(depth, exposed)
+}
+
+@export(nemi_editor_fdg_flat_events) fn flat_events(before: flat_hand.FlatHand, s: flat_hand.FlatSample) -> [flat_hand.FlatEvent] {
+	return flat_hand.events(before, s)
+}
+
+@export(nemi_editor_fdg_flat_next) fn flat_next(before: flat_hand.FlatHand, s: flat_hand.FlatSample) -> flat_hand.FlatHand {
+	return flat_hand.next(before, s)
+}
+
+@export(nemi_editor_fdg_own_sidecar) fn own_sidecar(name: str) -> bool {
+	return asset_records.is_own(name)
+}
+
+@export(nemi_editor_fdg_preview_press) fn preview_press(before: preview_view.PreviewHand, p: preview_view.PreviewPress) -> preview_view.PreviewAct {
+	return preview_view.press(before, p)
+}
+
+@export(nemi_editor_fdg_preview_go) fn preview_go(view: preview_view.PreviewView, way: preview_view.PreviewWay) -> preview_view.PreviewView {
+	return preview_view.go(view, way)
+}
+
+@export(nemi_editor_fdg_view_nearest) fn view_nearest(from, to: handles.OrbitView) -> handles.OrbitView {
+	return handles.nearest_turn(from, to)
+}
+
+@export(nemi_editor_fdg_view_glide) fn view_glide(from, to: handles.OrbitView, seconds: f32) -> handles.OrbitView {
+	return handles.glide(from, to, seconds)
+}
+
+@export(nemi_editor_fdg_peer_lines) fn peer_lines(eye, at: vec3) -> [handles.PeerLine] {
+	return handles.peer_lines(eye, at)
+}
+
+@export(nemi_editor_fdg_box_beside) fn box_beside(m: [f32], center, half: vec3, margin, distance: f32) -> bool {
+	return handles.box_beside(m, center, half, margin, distance)
+}
+
+@export(nemi_editor_fdg_view_orbit) fn view_orbit(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.orbit(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_look) fn view_look(v: handles.OrbitView, eye_x, eye_y, eye_z, dx, dy: f32) -> handles.OrbitView {
+	return handles.look(v, vec3(eye_x, eye_y, eye_z), dx, dy)
+}
+
+@export(nemi_editor_fdg_view_zoom) fn view_zoom(v: handles.OrbitView, wheel, least, most: f32, pushes: bool) -> handles.OrbitView {
+	return handles.zoom(v, wheel, least, most, pushes)
+}
+
+@export(nemi_editor_fdg_view_pan) fn view_pan(v: handles.OrbitView, dx, dy: f32) -> handles.OrbitView {
+	return handles.pan(v, dx, dy)
+}
+
+@export(nemi_editor_fdg_view_walk) fn view_walk(v: handles.OrbitView, right, up, ahead: f32) -> handles.OrbitView {
+	return handles.walk(v, right, up, ahead)
+}
+
+// Sounds and textures of a game that is built (GameFiles.h).
+@export(nemi_editor_fdg_file_adpcm) fn file_adpcm(pcm: [i16], channels, rate: int, loop: bool) -> [u8] {
+	return game_files.adpcm(pcm, channels, rate, loop)
+}
+
+@export(nemi_editor_fdg_file_tga) fn file_tga(px: [u8], w, h: int, alpha: bool) -> [u8] {
+	return game_files.tga(px, w, h, alpha)
+}
+
+@export(nemi_editor_fdg_file_halved) fn file_halved(px: [u8], w, h: int) -> [u8] {
+	return game_files.halved(px, w, h)
+}
+
+// Textures made by other programs (texture_files.fdg). `run` one, whose arguments have a 0 between them.
+@export(nemi_editor_fdg_astc_encoder) fn astc_encoder(said, home, path: str, windows: bool) -> str = texture_files.astc_encoder(said, home, path, windows)
+
+// `yes`: 1 or 0 for srgb, mipmaps, alpha, careful and normal, see texture_files.Wish.
+@export(nemi_editor_fdg_astc_file) fn astc_file(encoder: str, run: fn(str) -> int, rgba: [u8], w, h, block: int, yes: [int], quality, dir: str) -> str! {
+	let wish = texture_files.Wish {
+		block: block, srgb: yes[0]==1, mipmaps: yes[1]==1, alpha: yes[2]==1, careful: yes[3]==1, normal: yes[4]==1, quality: quality
+	}
+	return texture_files.astc_file(texture_files.Tool { path: encoder, run: run }, rgba, w, h, wish, dir)?
+}
+
+@export(nemi_editor_fdg_bc_file) fn bc_file(encoder: str, run: fn(str) -> int, source, extension: str, w, h: int, format: str, mipmaps: bool, dir: str) -> str! {
+	return texture_files.bc_file(texture_files.Tool { path: encoder, run: run }, source, extension, w, h, format, mipmaps, dir)?
+}
+
+// The settings of single files (file_rules.fdg). `about` the encoder: its path, the folder of what it made before, one for its files, the quality;
+// empty: the build makes no ASTC. Tells the path of each change and what it is, and gives their count, sizes before and after, the
+// count and places of what is left out, then places and levels.
+@export(nemi_editor_fdg_build_files) fn build_files(game, target: str, paths, fixed, about: [str], run: fn(str) -> int, size: fn(int) -> long, bytes: fn() -> str, open: fn(str) -> long, pixels: fn() -> ptr, room: fn(int, int) -> ptr, png: fn() -> str, put: fn(int, str) -> str, note, tell: fn(str)) -> [long]! {
+	let pack = file_rules.Pack { size: size, bytes: bytes, open: open, pixels: pixels, room: room, png: png, put: put, note: note }
+	let orders = game_parts.orders(data.parse(game)?, target, paths, fixed)?
+	var encoder: file_rules.Encoder? = none
+	if len(about)==4 {
+		encoder = file_rules.Encoder { tool: texture_files.Tool { path: about[0], run: run }, cache: about[1], dir: about[2], quality: about[3] }
+	}
+	let made = file_rules.apply(pack, paths, orders, encoder)?
+	let out = [long(len(made.items))]
+	for x in made.items {
+		tell(x.path)
+		tell(x.what)
+		push(out, x.before)
+		push(out, x.after)
+	}
+	push(out, len(made.left_out))
+	for i in made.left_out { push(out, i) }
+	for x in made.levels { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_file_astc) fn file_astc(bytes: [u8]) -> [int] {
+	return game_files.astc(bytes)
+}
+
+@export(nemi_editor_fdg_file_astc_ktx2) fn file_astc_ktx2(block: int, srgb: bool, w, h: int, sizes: [long]) -> [u8] {
+	return game_files.astc_ktx2(block, srgb, w, h, sizes)
+}
+
+// Brushes on a planet (Relief.h) and pictures of ground (Pictures.h).
+@export(nemi_editor_fdg_planet_sculpt) fn planet_sculpt(at: [i16], cells: int, way: [f32], first: [int], brush: int, spot: relief.Daub) -> int {
+	return relief.coarse_sculpt(at, cells, relief.Points { way: way, first: first }, relief.brush(brush), spot)
+}
+
+@export(nemi_editor_fdg_planet_way) fn planet_way(face: int, a, b: f32, cells: int) -> vec3 {
+	return relief.face_way(face, a, b, cells)
+}
+
+@export(nemi_editor_fdg_planet_covered) fn planet_covered(cells: int, x, y, z, radius: f32) -> [int] {
+	return relief.covered(cells, x, y, z, radius)
+}
+
+@export(nemi_editor_fdg_picture_averaged) fn picture_averaged(px: [u8], w, h, to_w, to_h: int, mean: bool) -> [u8] {
+	return pictures.averaged(pictures.Picture { w: w, h: h, px: px }, to_w, to_h, mean)
+}
+
+@export(nemi_editor_fdg_picture_shrunk) fn picture_shrunk(px: [u8], w, h, to_w, to_h: int) -> [u8] {
+	return pictures.shrunk(pictures.Picture { w: w, h: h, px: px }, to_w, to_h)
+}
+
+@export(nemi_editor_fdg_picture_green_down) fn picture_green_down(px: [u8], w, h: int) {
+	pictures.green_down(pictures.Picture { w: w, h: h, px: px })
+}
+
+// The rows of JsonRows, four numbers each: the engine has the type itself.
+fn _spots(from: [int]) -> [data.TextSpot] {
+	let out = array(len(from)/4, data.TextSpot { kind: 0, from: 0, to: 0, count: 0 })
+	for i in 0..len(out) { out[i] = data.TextSpot { kind: from[4*i], from: from[4*i+1], to: from[4*i+2], count: from[4*i+3] } }
+	return out
+}
+
+fn _doc(texts: [u8], spots: [int]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: _spots(spots) }
+
+// ---- asset_links.fdg
+
+@export(nemi_editor_fdg_link_path) fn link_path(kind: int, source, name: str) -> str {
+	return links.led_to(kind, source, name)
+}
+
+@export(nemi_editor_fdg_link_to) fn link_to(kind: int, owner, target: str) -> str {
+	return links.link_to(kind, owner, target)
+}
+
+@export(nemi_editor_fdg_links_stay) fn links_stay(kind: [int], document, path, link, from, to: [str], folder: [int]) -> [int] {
+	return links.all_stay(links.Links { kind, document, path, link }, links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_broken) fn links_broken(kind: [int], document, path, link, from, to: [str], folder, free: [int], usual_from, usual_to: [str], usual_folder: [int], alone: bool) -> [int] {
+	let usual = links.Moves { from: usual_from, to: usual_to, folder: usual_folder }
+	return links.broken(links.Links { kind, document, path, link }, links.Moves { from, to, folder }, usual, free, alone)
+}
+
+@export(nemi_editor_fdg_links_gltf) fn links_gltf(source, label: str, text: [u8]) -> [str]! {
+	return links.of_gltf(source, label, text)
+}
+
+@export(nemi_editor_fdg_links_wavefront) fn links_wavefront(text: str, obj: bool) -> [str]! {
+	return links.of_wavefront(text, obj)
+}
+
+@export(nemi_editor_fdg_links_named) fn links_named(texts: [u8], ends: [int], labels, paths: [str], folder: [int]) -> [int]! {
+	return links.named(links.Texts { s: texts, ends, labels }, paths, folder)
+}
+
+@export(nemi_editor_fdg_links_candidates) fn links_candidates(texts: [u8], ends: [int], labels, files: [str], room: int) -> [str]! {
+	return links.candidates(links.Texts { s: texts, ends, labels }, files, room)
+}
+
+@export(nemi_editor_fdg_links_reached) fn links_reached(document, path: [str], start: str, folder, back: bool, most: int) -> [int] {
+	return links.reached(links.graph(document, path), start, folder, back, most)
+}
+
+@export(nemi_editor_fdg_links_repairs) fn links_repairs(kind: [int], document, path, link, held, slot, from, to: [str], folder: [int], retained: [str]) -> [str]! {
+	return asset_repairs.plan(links.Links { kind, document, path, link }, held, slot, links.Moves { from, to, folder }, retained)
+}
+
+// `texts` and `spots` are JsonRows of C++.
+@export(nemi_editor_fdg_links_materials) fn links_materials(texts: [u8], spots: [int]) -> [str] {
+	return asset_repairs.named_files(_doc(texts, spots))
+}
+
+@export(nemi_editor_fdg_links_relinked) fn links_relinked(texts: [u8], spots: [int], from, to: [str], folder: [int]) -> [str] {
+	return asset_repairs.relinked(_doc(texts, spots), links.Moves { from, to, folder })
+}
+
+@export(nemi_editor_fdg_links_page) fn links_page(document, path, link, owner, field, guid: [str], writable: [int], start: str, folder: bool, depth: int, direction: str, from, count: int, seen, coverage: str) -> str! {
+	let wish = asset_repairs.Wish { start, folder, depth, direction, from, count, seen }
+	return asset_repairs.page(links.Links { kind: [], document, path, link }, asset_repairs.Owners { owner, field, guid, writable }, wish, coverage)
+}
+
+// ---- recorded replays of effects, see Replays.h
+
+@export(nemi_editor_fdg_replay_files) fn replay_files(kind: int, owner: str, text: [u8]) -> [str]! {
+	return replays.files_of(kind, owner, text)
+}
+
+@export(nemi_editor_fdg_replay_with_names) fn replay_with_names(document: str, from, to: [str]) -> str! {
+	return replays.with_names(document, from, to)
+}
+
+@export(nemi_editor_fdg_replay_mixed) fn replay_mixed(h: u64, bytes: [u8]) -> u64 {
+	return replays.mixed(h, bytes)
+}
+
+@export(nemi_editor_fdg_replay_glb) fn replay_glb(head: [u8], size, room: long) -> int! {
+	return replays.glb_text(head, size, room)
+}
+
+@export(nemi_editor_fdg_replay_path) fn replay_path(path: str) -> ! {
+	replays.check_path(path)?
+}
+
+@export(nemi_editor_fdg_replay_guid) fn replay_guid(s: str) -> bool {
+	return replays.is_guid(s)
+}
+
+// ---- the engine's server in the settings of AI clients, see AgentSettings.h
+
+@export(nemi_editor_fdg_agent_entry) fn agent_entry(command: str, args: [str], indent: str) -> str {
+	return agents.json_entry(command, args, indent)
+}
+
+// The part that changes goes to `place`: its start and end.
+fn _put(change: agents.Change, place: [int]) -> str {
+	place[0] = change.from
+	place[1] = change.to
+	return change.put
+}
+
+@export(nemi_editor_fdg_agent_json) fn agent_json(text: [u8], name, entry: str, place: [int]) -> str! {
+	return _put(agents.json_change(text, name, entry)?, place)
+}
+
+@export(nemi_editor_fdg_agent_command) fn agent_command(text: [u8], name: str) -> str {
+	return agents.json_command(text, name)
+}
+
+@export(nemi_editor_fdg_agent_section) fn agent_section(text: [u8], name, command: str) -> int {
+	return agents.toml_state(text, name, command)
+}
+
+@export(nemi_editor_fdg_agent_toml) fn agent_toml(text: [u8], name, command: str, args: [str], remove: bool, place: [int]) -> str {
+	return _put(agents.toml_change(text, name, command, args, remove), place)
+}
+
+// ---- what a page of Studio may send, see StudioForms.h
+
+@export(nemi_editor_fdg_form_name) fn form_name(s: str) -> bool = studio_forms.is_name(s)
+
+@export(nemi_editor_fdg_form_number) fn form_number(form: int, key: str, value: f64) -> bool = studio_forms.is_number(form, key, value)
+
+@export(nemi_editor_fdg_form_text) fn form_text(form: int, key, value: str) -> bool = studio_forms.is_text(form, key, value)
+
+@export(nemi_editor_fdg_form_flag) fn form_flag(form: int, key: str) -> bool = studio_forms.is_flag(form, key)
+
+@export(nemi_editor_fdg_form_picture) fn form_picture(key: str) -> bool = studio_forms.is_picture(key)
+
+@export(nemi_editor_fdg_facing_to_yaw) fn facing_to_yaw(facing: f64) -> f64 = studio_inspector.facing_to_yaw(facing)
+
+// ---- names and versions, see Names.h
+
+@export(nemi_editor_fdg_name_fits) fn name_fits(kind: int, s: [u8]) -> bool {
+	return naming.is_name(kind, s)
+}
+
+@export(nemi_editor_fdg_name_version) fn name_version(version, range: str) -> bool! {
+	return naming.version_fits(version, range)
+}
+
+@export(nemi_editor_fdg_name_title) fn name_title(id, out: [u8]) -> int {
+	return naming.title_of(id, out)
+}
+
+@export(nemi_editor_fdg_name_material) fn name_material(name, out: [u8]) -> int {
+	return naming.material_file(name, out)
+}
+
+// ---- what the loader of a game asks for (HeardKeys.h). The document is a list of the rules and a map.
+
+@export(nemi_editor_fdg_heard_lint) fn heard_lint(texts: [u8], spots: [int], names: [str], asked, walked: [int]) -> [str] {
+	return heard_keys.lint(heard_keys.heard(_doc(texts, spots), names, asked, walked))
+}
+
+// Pairs of path and key, and behind them the names that the rules give. `count[0]`: how many texts belong to the pairs.
+@export(nemi_editor_fdg_heard_blocks) fn heard_blocks(texts: [u8], spots: [int], names: [str], asked, walked, count: [int]) -> [str] {
+	let doc = _doc(texts, spots)
+	let out = heard_keys.blocks(heard_keys.heard(doc, names, asked, walked))
+	count[0] = len(out)
+	for id in heard_keys.ids(doc, 1) { push(out, id) }
+	return out
+}
+
+@export(nemi_editor_fdg_heard_page) fn heard_page(pairs, ids: [str], prefix: str, text: [u8], count: [int]) -> [str] {
+	return heard_keys.page(pairs, ids, prefix, text, count)
+}
+
+// The list has the rules only. `raw_texts` and `raw_spots`: as they are written; `out` has room for as many numbers as `raw` has rows.
+@export(nemi_editor_fdg_heard_prune) fn heard_prune(texts: [u8], spots: [int], names: [str], asked, walked, usual: [int], raw_texts: [u8], raw_spots: [int], designs: bool, out: [int]) -> [str] {
+	let found: [int] = []
+	let h = heard_keys.heard(_doc(texts, spots), names, asked, walked)
+	let paths = heard_keys.prune(h, 1, asked, usual, _doc(raw_texts, raw_spots), designs, found)
+	for i in 0..len(found) { out[i] = found[i] }
+	return paths
+}
+
+// ---- objects of a running world (WorldTree.h)
+
+@export(nemi_editor_fdg_world_values) fn world_values(bytes: [u8]) -> [str] {
+	return world_tree.plain_values(bytes)
+}
+
+@export(nemi_editor_fdg_world_needs) fn world_needs(query: [u8]) -> int {
+	return world_tree.needs(query)
+}
+
+@export(nemi_editor_fdg_world_found) fn world_found(query, texts: [u8], ends: [int], components: int) -> bool {
+	return world_tree.is_found(query, texts, ends, components)
+}
+
+// ---- units of a running match, see apps/editor/core/SimTools.cpp
+
+@export(nemi_editor_fdg_play_matching) fn play_matching(filter: str, kind, player: [int], x, z: [f64], names: [str], tags: [long], tag_names: [str], buildings: [int]) -> [int]! {
+	return play_commands.matching(data.parse(filter)?, play_commands.Units { kind, player, x, z }, play_commands.Kinds { names, tags, tag_names, buildings })
+}
+
+// `way`: 0 the nearest, 1 in the order of the map, 2 the same on a planet.
+@export(nemi_editor_fdg_play_places) fn play_places(way: int, kind, player: [int], x, z: [f64], of_kind, of_player: [int], of_x, of_z: [f64]) -> [int] {
+	let o = play_commands.Units { kind, player, x, z }
+	let u = play_commands.Units { kind: of_kind, player: of_player, x: of_x, z: of_z }
+	return way==0 ? play_commands.nearest(o, u) : play_commands.in_order(o, u, way==1)
+}
+
+// ---- the sounds of a game in a build, see AudioBank.h
+
+@export(nemi_editor_fdg_audio_choice) fn audio_choice(bank, profile: str) -> sounds.AudioChoice! {
+	return sounds.choice(bank, profile)
+}
+
+// `files` has room for as many as the bank has texts. Gives their number as a text, their paths and the warnings.
+@export(nemi_editor_fdg_audio_plan) fn audio_plan(bank: str, c: sounds.AudioChoice, files: [sounds.AudioFile]) -> [str]! {
+	let p = sounds.plan(bank, c)?
+	let out = [str(len(p.paths))]
+	for i in 0..len(p.paths) {
+		files[i] = p.files[i]
+		push(out, p.paths[i])
+	}
+	for w in p.warnings { push(out, w) }
+	return out
+}
+
+@export(nemi_editor_fdg_audio_is_lossy) fn audio_is_lossy(path: str, head: [u8]) -> bool {
+	return sounds.is_lossy(path, head)
+}
+
+@export(nemi_editor_fdg_audio_codec) fn audio_codec(name: str) -> int {
+	return sounds.codec_of(name)
+}
+
+@export(nemi_editor_fdg_audio_new_name) fn audio_new_name(path: str, codec: int, codec_too: bool) -> str {
+	return sounds.new_name(path, codec, codec_too)
+}
+
+@export(nemi_editor_fdg_audio_with_names) fn audio_with_names(bank: str, from, to: [str]) -> str! {
+	return sounds.with_names(bank, from, to)
+}
+
+@export(nemi_editor_fdg_audio_label) fn audio_label(codec: int, quality: f32, mono: bool, rate: int) -> str {
+	return sounds.label(codec, quality, mono, rate)
+}
+
+@export(nemi_editor_fdg_audio_report) fn audio_report(from, to, labels: [str], sizes: [long], warnings: [str]) -> str {
+	return sounds.report(from, to, labels, sizes, warnings)
+}
+
+// Encodes the files of a bank, see audio_files.fdg. Gives the number of sounds and that of files with a new name; path, new path and what was done of
+// each sound; the old names; the bank with the new ones; the warnings. `sizes` tells the bytes of each sound before and after.
+@export(nemi_editor_fdg_audio_encode) fn audio_encode(bank: str, c: sounds.AudioChoice, read: fn(str) -> long, head: fn() -> str, decode: fn(int, int) -> str, clip: fn(int) -> int, pcm: fn() -> ptr, vorbis: fn(str, f32) -> long, put: fn(str), wrong: fn() -> str, keep: fn(str), sizes: fn(long, long)) -> [str]! {
+	let f = audio_files.Files { read: read, head: head, decode: decode, clip: clip, pcm: pcm, vorbis: vorbis, put: put, wrong: wrong, keep: keep }
+	let made = audio_files.encode(f, bank, c)?
+	let out = [str(len(made.sounds)), str(len(made.replaced))]
+	for x in made.sounds {
+		push(out, x.from)
+		push(out, x.to)
+		push(out, x.label)
+		sizes(x.before, x.after)
+	}
+	for x in made.replaced { push(out, x) }
+	push(out, made.bank)
+	for x in made.warnings { push(out, x) }
+	return out
+}
+
+// ---- settings of a build, see BuildSettings.h
+
+@export(nemi_editor_fdg_build_small) fn build_small(game, target, config: str) -> bool! {
+	return asks.small(data.parse(game)?, target, config)?
+}
+
+@export(nemi_editor_fdg_build_abis) fn build_abis(game, config: str) -> str! {
+	return asks.abi_filters(data.parse(game)?, config)?
+}
+
+@export(nemi_editor_fdg_build_exceptions) fn build_exceptions(game: str) -> str! {
+	return asks.web_exceptions(data.parse(game)?)?
+}
+
+@export(nemi_editor_fdg_build_warmup) fn build_warmup(game, asked: str) -> str! {
+	return asks.shader_warmup(data.parse(game)?, asked)?
+}
+
+@export(nemi_editor_fdg_build_web_graphics) fn build_web_graphics(game: str) -> str! {
+	return asks.web_graphics(data.parse(game)?)
+}
+
+@export(nemi_editor_fdg_build_with_web_graphics) fn build_with_web_graphics(game, mode: str) -> str! {
+	return data.write(asks.with_web_graphics(data.parse(game)?, mode))
+}
+
+@export(nemi_editor_fdg_build_uses_webgpu) fn build_uses_webgpu(mode: str, pack: bool) -> bool {
+	return asks.uses_webgpu(mode, pack)
+}
+
+@export(nemi_editor_fdg_build_web_graphics_note) fn build_web_graphics_note(mode: str, pack: bool, path: str) -> str {
+	return asks.web_graphics_note(mode, pack, path)
+}
+
+@export(nemi_editor_fdg_build_bridge_network) fn build_bridge_network(release: bool) -> str {
+	return asks.bridge_network(release)
+}
+
+@export(nemi_editor_fdg_build_splits) fn build_splits(game, target: str, asked: int) -> bool! {
+	return asks.splits(data.parse(game)?, target, asked)
+}
+
+// The key, the sizes in bytes, 1 or 0 for filling the base; then the three lists, each after its length.
+@export(nemi_editor_fdg_build_split) fn build_split(game, target, chunk, base, total: str, fill: int, splash, needed: [str]) -> [str]! {
+	let s = asks.split_of(data.parse(game)?, target, asks.SplitWords { chunk: chunk, base: base, total: total, fill: fill }, splash, needed)?
+	let out = [asks.split_key(s), str(s.chunk), str(s.base), str(s.total), s.fill ? "1" : "0"]
+	for list in [s.first, s.order, s.sources] {
+		push(out, str(len(list)))
+		for x in list { push(out, x) }
+	}
+	return out
+}
+
+// ---- files of a build, see BuildFiles.h
+
+@export(nemi_editor_fdg_build_orders) fn build_orders(game, target: str, paths, fixed: [str]) -> [game_parts.Order]! {
+	return game_parts.orders(data.parse(game)?, target, paths, fixed)?
+}
+
+@export(nemi_editor_fdg_build_shrunk) fn build_shrunk(w, h: int, o: game_parts.Order) -> game_parts.Extent {
+	return game_parts.shrunk(w, h, o)
+}
+
+@export(nemi_editor_fdg_build_named) fn build_named(text: [u8], what: int) -> [str] {
+	return game_parts.named(text, what)
+}
+
+@export(nemi_editor_fdg_build_style_sheets) fn build_style_sheets(css, path: str) -> [str] {
+	return game_parts.sheets_of_style(css, path)
+}
+
+@export(nemi_editor_fdg_build_notice) fn build_notice(name: str) -> bool {
+	return game_parts.is_notice(name)
+}
+
+// ---- layers of a map in a shared document, see MapTiles.h
+
+@export(nemi_editor_fdg_tiles_of) fn tiles_of(at: [u8], w, h, size: int, before: [u8], usual: int) -> [str] {
+	return map_tiles.squares(map_tiles.Grid { bytes: at, w: w, h: h, size: size }, before, usual)
+}
+
+@export(nemi_editor_fdg_tiles_fit) fn tiles_fit(w, h, size, usual: long) -> bool {
+	return map_tiles.fits(w, h, size, usual)
+}
+
+@export(nemi_editor_fdg_tiles_put) fn tiles_put(at: [u8], w, h, size: int, names, texts: [str]) -> str {
+	return map_tiles.put(map_tiles.Grid { bytes: at, w: w, h: h, size: size }, names, texts)
+}
+
+// ---- the agent of the wizard, see AgentWork.h
+
+@export(nemi_editor_fdg_agent_task) fn agent_task(title, dir, base, idea, wishes: str, languages: [str]) -> str {
+	return agent_work.task(title, dir, base, idea, wishes, languages)
+}
+
+@export(nemi_editor_fdg_agent_said) fn agent_said(client: str, line: [u8]) -> [str] {
+	return agent_work.said(client, line)
+}
+
+// ---- what a build says about its pack (BuildReport.h); the order of `numbers` is in build_report.fdg
+
+fn _atlas(texts: [str], enabled: bool, numbers: [long], groups: [reports.AtlasGroupRow], largest: [int]) -> reports.AtlasReport {
+	let end = 1+len(groups)
+	return reports.AtlasReport {
+		enabled: enabled, profile: texts[0], numbers: numbers, names: texts[1..end], groups: groups, left_out: texts[end..], largest: largest
+	}
+}
+
+// texts: the profile, the names of the groups, then path and reason of each picture that is left out.
+@export(nemi_editor_fdg_report_atlas) fn report_atlas(texts: [str], enabled: bool, numbers: [long], groups: [reports.AtlasGroupRow], largest: [int], people: bool) -> str {
+	let a = _atlas(texts, enabled, numbers, groups, largest)
+	return people ? reports.atlas_text(a) : data.write(reports.atlas_document(a))
+}
+
+fn _split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [str]) -> reports.SplitReport {
+	return reports.SplitReport { base: numbers[0], total: numbers[1], limit: numbers[2], parts: parts, sizes: sizes, sources: sources }
+}
+
+@export(nemi_editor_fdg_report_split) fn report_split(numbers: [long], parts: [str], sizes: [reports.SplitPart], sources: [str], content: str) -> str {
+	return reports.split_text(_split(numbers, parts, sizes, sources), content)
+}
+
+// `sheets` is what report_atlas wrote; numbers: raw, packed, copies, level, then those of report_split, if there is one.
+@export(nemi_editor_fdg_report_pack) fn report_pack(
+	names: [str], files: [reports.PackedFile], changed: [str], changes: [reports.ChangedFile], target, sheets: str, numbers: [long], parts: [str],
+	sizes: [reports.SplitPart], sources: [str]
+) -> str! {
+	let p = reports.PackReport {
+		names: names, files: files, raw: numbers[0], packed: numbers[1], copies: numbers[2], changed: changed, changes: changes, target: target,
+		level: int(numbers[3])
+	}
+	let split = len(numbers)>4 ? [_split(numbers[4..], parts, sizes, sources)] : []
+	return data.indented(reports.document(p, data.parse(sheets)?, split), 2)
+}
+
+// ---- app_icons.fdg
+
+@export(nemi_editor_fdg_app_icon_drawn) fn app_icon_drawn(px: [u8], w, h, size: int, look: app_icons.IconLook) -> [u8] {
+	return app_icons.drawn(pictures.Picture { w: w, h: h, px: px }, size, look)
+}
+
+// ---- icon_set.fdg, launch_look.fdg. `texts` and `spots`: game.json as rows, see _spots.
+
+// `usual` stands for the picture for all icons if the game names none.
+fn _icon_set(texts: [u8], spots: [int], usual: str) -> icon_set.Studio! {
+	let all = app_icons.settings(data.tree(texts, texts, _spots(spots), 0))?
+	if all.images[app_icons.MASTER]=="" { all.images[app_icons.MASTER] = usual }
+	return icon_set.open(all, [])
+}
+
+@export(nemi_editor_fdg_icon_wanted) fn icon_wanted(texts: [u8], spots: [int], usual: str) -> [str]! {
+	return icon_set.wanted(_icon_set(texts, spots, usual)?)
+}
+
+// The pictures that icon_wanted named: three numbers for each (width, height, where it begins in `px`), and why it could not be read.
+fn _icon_studio(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str]) -> icon_set.Studio! {
+	let s = _icon_set(texts, spots, usual)?
+	let names = icon_set.wanted(s)
+	for i in 0..len(names) {
+		if faults[i]!="" {
+			s.faults[names[i]] = faults[i]
+			continue
+		}
+		let from = sizes[3*i+2]
+		s.sources[names[i]] = pictures.Picture { w: sizes[3*i], h: sizes[3*i+1], px: px[from..from+4*sizes[3*i]*sizes[3*i+1]] }
+	}
+	return s
+}
+
+// The picture for all icons and what is wrong.
+@export(nemi_editor_fdg_icon_check) fn icon_check(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str]) -> [str]! {
+	let s = _icon_studio(texts, spots, usual, sizes, px, faults)?
+	icon_set.check(s)
+	let out = [s.icons.images[app_icons.MASTER]]
+	for x in s.warnings { push(out, x) }
+	return out
+}
+
+// What is wrong, "", and the label, width, height and pixels of each picture; without a platform those of the sheet with all.
+@export(nemi_editor_fdg_icon_preview) fn icon_preview(texts: [u8], spots: [int], usual: str, sizes: [int], px: [u8], faults: [str], platform: str) -> [str]! {
+	let s = _icon_studio(texts, spots, usual, sizes, px, faults)?
+	icon_set.check(s)
+	let p = icon_set.preview(s, platform)
+	let out = map(s.warnings, x => x)
+	push(out, "")
+	var from = 0
+	for i in 0..len(p.labels) {
+		let end = from+4*p.sizes[2*i]*p.sizes[2*i+1]
+		push(out, p.labels[i])
+		push(out, str(p.sizes[2*i]))
+		push(out, str(p.sizes[2*i+1]))
+		push(out, str(p.px[from..end]))
+		from = end
+	}
+	return out
+}
+
+// The picture of the launch screen and its colour; nothing without a screen.
+@export(nemi_editor_fdg_launch_look) fn launch_look_of(texts: [u8], spots: [int]) -> [str] {
+	let l = launch_look.launch_of(data.tree(texts, texts, _spots(spots), 0))
+	return l.is_on ? [l.image, app_icons.hex(l.back)] : []
+}
+
+@export(nemi_editor_fdg_first_pictures) fn first_pictures(texts: [u8], spots: [int]) -> [str] {
+	return launch_look.first_pictures(data.tree(texts, texts, _spots(spots), 0))
+}
+
+// ---- launch_screens.fdg
+
+// `size` gets width and height of the strip and the distance from a frame to the next; the first is at the last two.
+@export(nemi_editor_fdg_launch_strip) fn launch_strip(times: [f32], w, h: int, size: [int]) -> [u8] {
+	size[0] = launch.frame_x(len(times), w)
+	size[1] = launch.strip_height(h)
+	size[2] = launch.frame_x(1, w)-launch.frame_x(0, w)
+	size[3] = launch.frame_x(0, w)
+	return launch.strip(times, w, h)
+}
+
+// ---- asset_moves.fdg, asset_settings.fdg
+
+@export(nemi_editor_fdg_move_name) fn move_name(name: str) -> ! {
+	moves.check_name(name)?
+}
+
+@export(nemi_editor_fdg_move_content) fn move_content(path: str, meta: bool) -> ! {
+	moves.check_content(path, meta)?
+}
+
+@export(nemi_editor_fdg_move_ends) fn move_ends(from, to: str, trash: bool) -> ! {
+	moves.check_move(from, to, trash)?
+}
+
+@export(nemi_editor_fdg_move_replacements) fn move_replacements(from, to, digest: [str]) -> ! {
+	moves.check_replacements(from, to, digest)?
+}
+
+@export(nemi_editor_fdg_move_destination) fn move_destination(path: str, from, to: [str]) -> str! = moves.destination(path, from, to)
+
+@export(nemi_editor_fdg_move_followed) fn move_followed(paths, from, to: [str], folder: [int]) -> [str] = moves.followed(paths, from, to, folder)
+
+// Is one of the paths within another, or with `more` one of these in one of those or the other way round?
+@export(nemi_editor_fdg_move_crossing) fn move_crossing(paths, more: [str], two: bool) -> bool = two ? moves.crossing(paths, more) : moves.nested(paths)
+
+@export(nemi_editor_fdg_move_timeline) fn move_timeline(from, to, digest, parent, before, after: [str], folder, rows, count: [int]) -> [str]! {
+	return moves.timeline(moves.Chain { from, to, digest, parent, before, after, folder }, rows, count)
+}
+
+@export(nemi_editor_fdg_import_kind) fn import_kind(path: str) -> str = imports.importer(path)
+
+@export(nemi_editor_fdg_import_usual) fn import_usual(importer: str) -> str = data.write(imports.usual(importer))
+
+@export(nemi_editor_fdg_import_check) fn import_check(importer, key: str, texts: [u8], spots: [int]) -> ! {
+	imports.check(importer, key, data.tree(texts, texts, _spots(spots), 0))?
+}
+
+// ---- file_types.fdg, engine/fledge/markup_words.fdg
+
+@export(nemi_editor_fdg_type_command) fn type_command(program: str) -> str = file_types.command(program)
+
+// `names`: the type, its icon, the file of the editor in the menu and its icon.
+fn _file_kind(names: [str]) -> file_types.Kind {
+	return file_types.Kind { mime: names[0], icon: names[1], entry: names[2], app_icon: names[3] }
+}
+
+@export(nemi_editor_fdg_type_text) fn type_text(what: str, names: [str], of: str) -> str {
+	let k = _file_kind(names)
+	return match what {
+		"type" => file_types.description(k)
+		"entry" => file_types.entry(k, of)
+		"list" => file_types.with_opener(of, k)
+		"opener" => file_types.opener(of, k)
+		_ => ""
+	}
+}
+
+@export(nemi_editor_fdg_type_state) fn type_state(names: [str], program, entry, described, known, list, place: str, exists: bool) -> str {
+	return file_types.state(_file_kind(names), program, entry, described, known, list, place, exists)
+}
+
+@export(nemi_editor_fdg_markup_words) fn shown_words(text: [u8]) -> [str] = markup_words.shown(text)
+
+// ---- agent_runs.fdg
+
+@export(nemi_editor_fdg_agent_word) fn agent_word(what, of, to: str) -> bool {
+	return match what {
+		"run" => agent_journal.is_run(of)
+		"verdict" => agent_journal.is_verdict(of)
+		"frame" => agent_journal.is_frame(of)
+		"next" => agent_journal.can_become(of, to)
+		_ => false
+	}
+}
+
+@export(nemi_editor_fdg_agent_link) fn agent_link(url: str) -> str = agent_journal.link_kind(url)
+
+// `head`: the run, what it answers, the program, its state and the code it ended with.
+fn _agent_run(head, references, captures, checks: [str]) -> agent_journal.Run {
+	return agent_journal.Run { id: head[0], feedback: head[1], client: head[2], state: head[3], code: head[4], references, captures, checks }
+}
+
+// The same as one list: the head, how many texts are in the first two lists, the lists.
+fn _agent_texts(r: agent_journal.Run) -> [str] {
+	let out = [r.id, r.feedback, r.client, r.state, r.code, $"{len(r.references)}", $"{len(r.captures)}"]
+	for x in r.references { push(out, x) }
+	for x in r.captures { push(out, x) }
+	for x in r.checks { push(out, x) }
+	return out
+}
+
+@export(nemi_editor_fdg_agent_good) fn agent_good(head, references, captures, checks: [str]) -> bool {
+	return agent_journal.is_good(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_encode) fn agent_encode(head, references, captures, checks: [str]) -> str! {
+	return agent_journal.encode(_agent_run(head, references, captures, checks))
+}
+
+@export(nemi_editor_fdg_agent_decode) fn agent_decode(record: str) -> [str]! = _agent_texts(agent_journal.decode(record)?)
+
+fn _agent_part(what: str) -> agent_journal.Part = what=="link" ? agent_journal.Part.Link : what=="picture" ? agent_journal.Part.Picture : agent_journal.Part.Verdict
+
+@export(nemi_editor_fdg_agent_check) fn agent_check(feedback, what, id, value, fresh: str) -> ! {
+	agent_journal.check_addition(feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+}
+
+// Nothing if the run holds it already.
+@export(nemi_editor_fdg_agent_add) fn agent_add(head, references, captures, checks: [str], feedback, what, id, value, fresh: str) -> [str]! {
+	let r = _agent_run(head, references, captures, checks)
+	let added = agent_journal.add(r, feedback, agent_journal.Addition { part: _agent_part(what), id, value, fresh })?
+	if !added { return [] }
+	return _agent_texts(r)
+}
+
+@export(nemi_editor_fdg_agent_without) fn agent_without(head, references, captures, checks: [str], what, id: str) -> [str]! {
+	return _agent_texts(agent_journal.without(_agent_run(head, references, captures, checks), _agent_part(what), id)?)
+}
+
+// ---- place_samples.fdg
+
+@export(nemi_editor_fdg_place_status) fn place_status(network, first, second: str, profiles: [str]) -> str {
+	return place_samples.status(network, first, second, profiles)
+}
+
+// ---- map_check.fdg
+
+@export(nemi_editor_fdg_map_objects) fn map_objects(x, z: [f32], owner, kind: [int], ids, types: [str], cells: [u8], wide, tall: int, planet, roads: bool, players: int) -> [str] {
+	return map_check.objects(map_check.Objects { x, z, owner, kind, ids, types }, map_check.Ground { cells, wide, tall, planet, roads }, players)
+}
+
+@export(nemi_editor_fdg_map_players) fn map_players(names, factions: [str], flags, owner: [int], scripted: bool) -> [str] {
+	return map_check.players(map_check.Players { names, factions, flags, scripted }, owner)
+}
+
+@export(nemi_editor_fdg_map_overlaps) fn map_overlaps(x, z: [f32], kind: [int], types: [str], wide, tall: [int]) -> [str] {
+	return map_check.overlaps(map_check.Objects { x, z, owner: [], kind, ids: [], types }, wide, tall)
+}
+
+// ---- water_bake.fdg
+
+@export(nemi_editor_fdg_water_roads) fn water_roads(roads: [f32], wide, tall, around: int) -> [u8] {
+	return water_bake.road_cells(roads, wide, tall, around)
+}
+
+@export(nemi_editor_fdg_water_restore) fn water_restore(cells, tiles: [u8], changed: [int]) {
+	water_bake.restore(cells, tiles, changed)
+}
+
+@export(nemi_editor_fdg_water_write) fn water_write(cells, tiles, wet, stone: [u8], water, cliff: int) -> [int] {
+	return water_bake.write(cells, tiles, wet, stone, water, cliff)
+}
+
+@export(nemi_editor_fdg_water_land) fn water_land(cells, roads: [u8], wide: int) -> [int] {
+	return water_bake.land(cells, roads, wide)
+}
+
+// ---- area_edit.fdg
+
+@export(nemi_editor_fdg_area_middle) fn area_middle(of: [i64]) -> i64 {
+	return area_edit.middle(of)
+}
+
+@export(nemi_editor_fdg_area_scaled) fn area_scaled(center, half, pivot, n, d: i64, alone: bool) -> area_edit.Span {
+	return area_edit.scaled(area_edit.Span { center, half }, pivot, n, d, alone)
+}
+
+@export(nemi_editor_fdg_area_inside) fn area_inside(center, half: i64) -> bool {
+	return area_edit.is_inside(area_edit.Span { center, half })
+}
+
+@export(nemi_editor_fdg_area_dragged) fn area_dragged(center, half: i64, side: int, to: i64, both: bool) -> area_edit.Span {
+	return area_edit.dragged(area_edit.Span { center, half }, side, to, both)
+}
+
+@export(nemi_editor_fdg_area_group) fn area_group(rows: [i64], pivot_x, nx, dx, pivot_z, nz, dz: i64, alone: bool) -> [i64] {
+	return area_edit.group(rows, pivot_x, nx, dx, pivot_z, nz, dz, alone)
+}
+
+@export(nemi_editor_fdg_area_snap) fn area_snap(own_center, own_half, zero: f64, rows: [f64], names: [str], to, reach: f64) -> [f64] {
+	return area_edit.snap(own_center, own_half, zero, rows, names, to, reach)
+}
+
+@export(nemi_editor_fdg_area_pulled) fn area_pulled(kind: int, size, x, z, owner_x, owner_z: f32) -> f32 {
+	return area_edit.pulled(kind, size, x, z, owner_x, owner_z)
+}
+
+@export(nemi_editor_fdg_points_near) fn points_near(points: [f32], x, y, reach: f64) -> [int] {
+	return area_edit.near(points, x, y, reach)
+}
+
+// ---- ui_sprites.fdg: sheets of pictures for the UI of a game (UiKit.h)
+
+fn _recipe(texts: [u8], spots: [int]) -> ui_sprites.Recipe! = ui_sprites.recipe(data.tree(texts, texts, _spots(spots), 0))
+
+@export(nemi_editor_fdg_ui_pack_plan) fn ui_pack_plan(texts: [u8], spots: [int], chance: long) -> str! {
+	return ui_sprites.written(ui_sprites.plan(_recipe(texts, spots)?, chance)?)
+}
+
+// One place in a call: the memory of the last one serves the next. `px`: an empty picture as large as the plan says.
+@export(nemi_editor_fdg_ui_pack_draw) fn ui_pack_draw(texts: [u8], spots: [int], chance: long, place: int, art: [u8], art_w, art_h: int, px: [u8], w, h: int) -> ! {
+	let p = ui_sprites.plan(_recipe(texts, spots)?, chance)?
+	ui_sprites.draw(p, place, pictures.Picture { w: art_w, h: art_h, px: art }, pictures.Picture { w: w, h: h, px: px })
+}
+
+@export(nemi_editor_fdg_ui_pack_control) fn ui_pack_control(texts: [u8], spots: [int], chance: long, frame: [u8], frame_w, frame_h: int, button: [u8], button_w, button_h: int, px: [u8], w, h: int) -> [u8]! {
+	let p = ui_sprites.plan(_recipe(texts, spots)?, chance)?
+	let made = ui_sprites.control(p, pictures.Picture { w: frame_w, h: frame_h, px: frame }, pictures.Picture { w: button_w, h: button_h, px: button }, pictures.Picture { w: w, h: h, px: px })?
+	return ui_controls.packed(made, p.manifest)
+}
+
+@export(nemi_editor_fdg_ui_gallery_art) fn ui_gallery_art(place: int) -> int = ui_sprites.gallery_art(place)
+
+@export(nemi_editor_fdg_ui_gallery_draw) fn ui_gallery_draw(place: int, art: [u8], art_w, art_h: int, px: [u8]) {
+	ui_sprites.draw_in_gallery(place, pictures.Picture { w: art_w, h: art_h, px: art }, pictures.Picture { w: ui_sprites.GALLERY_WIDTH, h: ui_sprites.GALLERY_HEIGHT, px: px })
+}
+
+// The pictures of a sheet of artwork (ui_sprites.sheet_names)
+@export(nemi_editor_fdg_ui_cut) fn ui_cut(sheet: [u8], w, h, number: int) -> [u8]! {
+	return ui_art.cut(pictures.Picture { w: w, h: h, px: sheet }, 5, ui_sprites.sheet_columns(number))
+}
+
+// Empty if there are too few or too many words
+@export(nemi_editor_fdg_ui_pack_words) fn ui_pack_words(words: [str]) -> str! {
+	let q = ui_sprites.from_words(words)?
+	return q.kind==data.NOTHING ? "" : data.write(q)
+}
+
+@export(nemi_editor_fdg_ui_pack_usage) fn ui_pack_usage() -> str = ui_sprites.USAGE
+
+// ---- time_series.fdg
+
+@export(nemi_editor_fdg_time_series_preview) fn time_series_preview(recording: str) -> str! = time_series.preview(recording)
+
+// ---- ops.fdg: operations of the editor (EditorOps.h)
+
+// Name, description, schema and needs of each operation of a group.
+@export(nemi_editor_fdg_op_table) fn op_table(group: str) -> [str] {
+	let out: [str] = []
+	for op in op_groups.of(group) {
+		push(out, op.name)
+		push(out, op.about)
+		push(out, ops.schema(op.schema))
+		push(out, op.needs)
+	}
+	return out
+}
+
+// The step that a host makes for an operation. Its parameters and, from the row `second`, what it needs of the project come as rows, see
+// _spots. The step is in `rows` after the number of all, as JsonRows::read wants it; what does not fit there is only counted. Its texts are
+// the result.
+@export(nemi_editor_fdg_op_step) fn op_step(group, name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	return _step(op_groups.of(group), name, texts, spots, second, file, rows)
+}
+
+// The same for buildings and bridges of Studio (building_requests.fdg).
+@export(nemi_editor_fdg_building_step) fn building_step(name: str, texts: [u8], spots: [int], second: int, rows: [int]) -> [str]! {
+	let all = building_requests.table()
+	for part in building_upkeep.table() { push(all, part) }
+	return _step(all, name, texts, spots, second, [], rows)
+}
+
+// The same for the rooms of a building (building_rooms.fdg).
+@export(nemi_editor_fdg_rooms_step) fn rooms_step(name: str, texts: [u8], spots: [int], rows: [int]) -> [str]! {
+	return _step(building_rooms.table(), name, texts, spots, 0, [], rows)
+}
+
+// Records of the MARKUP history (markup_records.fdg).
+@export(nemi_editor_fdg_markup_record) fn markup_record(surface: str, text, picture, second: [u8]) -> [u8]! {
+	return markup_records.encode(surface, text, picture, second)
+}
+
+@export(nemi_editor_fdg_markup_parts) fn markup_parts(record: [u8]) -> markup_records.Parts! {
+	return markup_records.decode(record)
+}
+
+@export(nemi_editor_fdg_markup_is_id) fn markup_is_id(id: str) -> bool = markup_records.is_id(id)
+
+@export(nemi_editor_fdg_markup_summary) fn markup_summary(text: str) -> str = markup_records.summary(text)
+
+// The panels of Studio (studio_tools.fdg).
+@export(nemi_editor_fdg_panel_ops) fn panel_ops(panel: str) -> [str] = studio_tools.of_panel(panel)
+
+@export(nemi_editor_fdg_panel_op_allowed) fn panel_op_allowed(op: str) -> bool = studio_tools.is_allowed(op)
+
+@export(nemi_editor_fdg_panel_op_reads) fn panel_op_reads(op: str) -> bool = studio_tools.only_reads(op)
+
+@export(nemi_editor_fdg_rows_that_fit) fn rows_that_fit(sizes, counts: [int], used, most: long) -> [int] = studio_layers.rows_that_fit(sizes, counts, used, most)
+
+@export(nemi_editor_fdg_asset_names) fn names_of_assets(text: [u8]) -> [int] = asset_names.named(text)
+
+@export(nemi_editor_fdg_asset_names_beside) fn names_beside(text: [u8]) -> [int] = asset_names.named_beside(text)
+
+@export(nemi_editor_fdg_asset_mentions) fn mentions_of(text, name: [u8], most: int) -> [int] = asset_names.mentions(text, name, most)
+
+@export(nemi_editor_fdg_preview_key) fn preview_key(code: str) -> int = studio_preview.key_of(code)
+
+@export(nemi_editor_fdg_request_changes) fn request_changes(method: str) -> bool = studio_tools.changes_document(method)
+
+@export(nemi_editor_fdg_panel_op_label) fn panel_op_label(op: str) -> str = studio_tools.label(op)
+
+@export(nemi_editor_fdg_quoted_files) fn quoted_files(text: str) -> [str] = studio_tools.quoted_files(text)
+
+// A small picture of a page of baked light: [width, height] and its pixels.
+@export(nemi_editor_fdg_bake_picture_size) fn bake_picture_size(w, h: int) -> [int] = light_bake_ops.small(w, h)
+
+@export(nemi_editor_fdg_bake_picture) fn bake_picture(rgba: [u8], w, h: int, range: f32, mask: bool) -> [u8] = light_bake_ops.shrunk(rgba, w, h, range, mask)
+
+fn _step(table: [ops.Op], name: str, texts: [u8], spots: [int], second: int, file: [u8], rows: [int]) -> [str]! {
+	for op in table {
+		if op.name==name {
+			let all = _spots(spots)
+			let step = op.run(ops.Ask { params: data.tree(texts, texts, all, 0), file: file, around: data.tree(texts, texts, all, second) })?
+			let said: [str] = []
+			rows[0] = _tell(step, rows, said, 1)
+			return said
+		}
+	}
+	fail("unknown operation '"+name+"'")
+}
+
+fn _tell(x: data.Node, rows: [int], said: [str], from: int) -> int {
+	if from+2<=len(rows) {
+		rows[from] = x.kind
+		rows[from+1] = len(x.items)
+	}
+	if x.kind<data.LIST {
+		if x.kind!=data.NOTHING { push(said, x.text) }
+		return from+2
+	}
+	var at = from+2
+	for i in 0..len(x.items) {
+		if x.kind==data.OBJECT { push(said, x.names[i]) }
+		at = _tell(x.items[i], rows, said, at)
+	}
+	return at
+}

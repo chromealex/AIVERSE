@@ -1,0 +1,54 @@
+// What a view script reads from the match. Nothing here changes it.
+// The host is engine/view/game/GameViewScriptFledge.inl. docs/fledge/clients.md
+extern fn nemi_game_find_units(owner: int, kind: str) -> int
+extern fn nemi_game_found(out: [long], n: int)
+extern fn nemi_game_unit(id: long, out: [f64]) -> bool
+extern fn nemi_game_unit_kind(id: long) -> str
+extern fn nemi_game_resource(player: int, name: str) -> f64
+extern fn nemi_game_tick() -> int
+extern fn nemi_game_idle(id: long) -> bool
+extern fn nemi_game_supply(player: int, out: [f64]) -> bool
+
+// Units that are alive and on the map. owner -1: of all players; kind "": of all types
+fn units(owner: int, kind: str) -> [long] {
+	let found = array(nemi_game_find_units(owner, kind), long(0))
+	nemi_game_found(found, len(found))
+	return found
+}
+
+struct Unit {
+	kind: str
+	owner: int
+	x: f64
+	z: f64
+	hp: f64
+	max_hp: f64
+}
+
+// none when it is not alive
+fn unit(id: long) -> Unit? {
+	let v = array(5, 0.0)
+	if !nemi_game_unit(id, v) { return none }
+	return Unit { kind: nemi_game_unit_kind(id), owner: int(v[0]), x: v[1], z: v[2], hp: v[3], max_hp: v[4] }
+}
+
+// How much of a resource a player has
+fn resource(player: int, name: str) -> f64 = nemi_game_resource(player, name)
+
+// Ticks of the match so far
+fn tick() -> int = nemi_game_tick()
+
+// Without orders, not moving, without a target and making nothing
+fn idle(unit: long) -> bool = nemi_game_idle(unit)
+
+value struct Supply {
+	used: f64
+	cap: f64
+}
+
+// none for a player that is not in the match
+fn supply(player: int) -> Supply? {
+	let v = array(2, 0.0)
+	if !nemi_game_supply(player, v) { return none }
+	return Supply { used: v[0], cap: v[1] }
+}

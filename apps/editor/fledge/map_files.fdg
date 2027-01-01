@@ -1,0 +1,221 @@
+// The open map and its files: the document, the layers of heights beside it, and its history between two runs of the editor.
+//
+// GPU-TWIN: exempt — once for a save or for opening a map.
+use digests
+use fs
+use game_data as data
+use map_doc
+use map_edits
+use map_history
+use safe_files
+
+struct OpenMap {
+	doc: map_edits.MapDoc
+	warning: str // why there is no history of before, or why it was not saved
+	missing: str // a layer that could not be read, the map is open without it
+	files: [str] // that were read or written, and
+	hashes: [str]
+	is_known: bool // all of its files were
+}
+
+fn new_map(w, h: int) -> OpenMap = OpenMap { doc: map_edits.new_map(w, h), warning: "", missing: "", files: [], hashes: [], is_known: false }
+
+// An empty map in place of the open one.
+fn reset(o: OpenMap, w, h: int) {
+	let made = map_edits.new_map(w, h)
+	map_edits.replace(o.doc, made.map, "")
+	o.warning = ""
+	o.files = []
+	o.hashes = []
+	o.is_known = false
+}
+
+// "maps/x.r16" is in the folder of the game; a map in another folder than maps/ has its files next to itself.
+fn side_path(map, name: str) -> str {
+	if starts_with(name, "/") { return name }
+	let folder = fs.dir(map)
+	if fs.base(folder)=="maps"&&starts_with(name, "maps/") { return fs.join(fs.dir(folder), name) }
+	return fs.join(folder, fs.base(name))
+}
+
+fn stem_of(path: str) -> str {
+	if path=="" { return "map" }
+	let name = fs.base(path)
+	return name[0..len(name)-len(fs.ext(name))]
+}
+
+fn _digest(x: [u8]) -> str = str(digests.hex(digests.sha256(x), false))
+
+struct _Read {
+	map: map_doc.Loaded
+	text: [u8]
+	files, hashes: [str]
+	bad: [str] // files that are not there
+}
+
+fn _side(r: _Read, path: str) -> [u8]! {
+	if let text = safe_files.read(path) {
+		let bytes = data.bytes_of(text)
+		let hash = _digest(bytes)
+		let at = find(r.files, path)
+		if at<0 {
+			push(r.files, path)
+			push(r.hashes, hash)
+		} else if r.hashes[at]!=hash { fail("Map sidecar changed while loading") }
+		return bytes
+	} else e {
+		push(r.bad, path)
+		fail(e)
+	}
+}
+
+fn _read(path: str) -> _Read! {
+	let at = data.clean(path)
+	let text = data.bytes_of(safe_files.read(at)?)
+	let out = _Read { map: map_doc.Loaded { map: map_doc.empty(4, 4), missing: "" }, text, files: [at], hashes: [_digest(text)], bad: [] }
+	out.map = map_doc.from_json(data.parse(str(text))?, name => _side(out, data.clean(side_path(at, name))))?
+	return out
+}
+
+fn _is_whole(r: _Read) -> bool = len(r.bad)==0&&r.map.missing==""
+
+// A change of the open map: when the file is damaged, that stays as it is.
+fn open(o: OpenMap, path: str) -> ! {
+	let r = _read(path)?
+	map_edits.replace(o.doc, r.map.map, path)
+	o.missing = r.map.missing
+	o.files = r.files
+	o.hashes = r.hashes
+	o.is_known = _is_whole(r)
+	o.warning = ""
+	if let _ = _restore(o, r) {} else e { o.warning = e }
+}
+
+fn _place(path: str) -> map_history.HistoryPlace = map_history.place(fs.dir(data.clean(path)), fs.base(path))
+
+fn _restore(o: OpenMap, r: _Read) -> ! {
+	let at = _place(o.doc.path)
+	if !fs.exists(at.folder) { return }
+	if safe_files.is_taken(at.mark) { fail("Interrupted map save; previous history fenced") }
+	if !safe_files.is_taken(at.file) { return }
+	if !safe_files.is_plain(at.file) { fail("Unsafe or oversized map history checkpoint") }
+	map_history.take(o.doc, map_history.restored(safe_files.read(at.file)?, version => _mark(o, r, version))?)
+}
+
+fn _mark(o: OpenMap, r: _Read, version: int) -> str! {
+	if version==1 { return map_history.mark_of_map(r.text, o.doc.map)? }
+	if !o.is_known { fail("Incomplete map file baseline") }
+	return mark_of(o)
+}
+
+// "a/b/c" from "a/d" is "../b/c".
+fn relative(path, folder: str) -> str {
+	let a = split(path, "/")
+	let b = split(folder, "/")
+	var same = 0
+	while same<len(a)&&same<len(b)&&a[same]==b[same] { same++ }
+	let out: [str] = []
+	for _ in same..len(b) { push(out, "..") }
+	for i in same..len(a) { push(out, a[i]) }
+	return join(out, "/")
+}
+
+// Of the files as they were read, whatever numbers the document has.
+fn mark_of(o: OpenMap) -> str {
+	let folder = fs.dir(data.clean(o.doc.path))
+	// In the order of folders: a name with more to it comes after what is in the folder of the shorter one.
+	let keys = map(o.files, f => replace(f, "/", "\t"))
+	let order = range(0, len(keys))
+	sort_by(order, i => keys[i])
+	return map_history.mark_of_files(map(order, i => relative(o.files[i], folder)), map(order, i => o.hashes[i]))
+}
+
+// ---- saving
+
+fn _is_same(a, b: str) -> bool = data.clean(a)==data.clean(b)&&fs.exists(b)
+
+// The map into a file, with its layers and its history. A mark is beside the history until all is written, so that a map that was cut off never
+// gets the steps of another state.
+fn save(o: OpenMap, path: str) -> ! {
+	let m = o.doc
+	if len(m.before)>0 { fail("Cannot save an active compound edit") }
+	let at = _place(path)
+	safe_files.make_folder(at.folder)?
+	if safe_files.is_taken(at.mark)&&!safe_files.is_plain(at.mark) { fail("Unsafe map history marker") }
+	safe_files.write(at.mark, "Map save in progress\n")?
+	o.is_known = false
+	let d = m.map
+	for i in 0..len(d.roads)/2 { map_edits.name_road(d, d.roads[2*i], d.roads[2*i+1]) }
+	let is_other = m.path!=""&&!_is_same(m.path, path)
+	if is_other { // its own files
+		d.corners_file = ""
+		d.detail_file = ""
+		for b in d.bodies {
+			b.corners_file = ""
+			b.detail_file = ""
+		}
+	}
+	let made = map_doc.to_json(d, stem_of(path), true)
+	for f in made.files {
+		let to = side_path(path, f.file)
+		if let _ = safe_files.write(to, str(f.bytes)) {} else { fail("cannot write "+to) }
+	}
+	if let _ = safe_files.write(path, data.indented(made.json, 2)+"\n") {} else { fail("cannot write "+path) }
+	_keep_names(d, made.json)
+	m.path = path
+	m.dirty = false
+	if is_other {
+		m.undo = []
+		m.redo = []
+	}
+	o.warning = ""
+	if let _ = _save_history(o, at) {} else e { o.warning = e }
+}
+
+// The names that the files have got.
+fn _keep_names(d: map_doc.MapData, j: data.Node) {
+	let ground = data.member(j, "terrain")
+	if data.has_name(ground, "cornersFile") { d.corners_file = data.text_in(ground, "cornersFile", "") }
+	if data.has_name(ground, "detail") { d.detail_file = data.text_in(data.member(ground, "detail"), "file", "") }
+	let bodies = data.member(data.member(j, "world"), "bodies").items
+	for i in 0..min(len(bodies), len(d.bodies)) {
+		let t = data.member(bodies[i], "terrain")
+		if data.has_name(t, "cornersFile") { d.bodies[i].corners_file = data.text_in(t, "cornersFile", "") }
+		if data.has_name(t, "detail") { d.bodies[i].detail_file = data.text_in(data.member(t, "detail"), "file", "") }
+	}
+}
+
+fn _save_history(o: OpenMap, at: map_history.HistoryPlace) -> ! {
+	if safe_files.is_taken(at.file)&&!safe_files.is_plain(at.file) { fail("Unsafe map history checkpoint") }
+	// What is on the disk now, not the document: a save rounds places.
+	let r = match _read(o.doc.path) {
+		ok(x) => x
+		err(e) => fail("Cannot verify saved map: "+e)
+	}
+	if r.map.missing!="" { fail("Cannot verify saved map: "+r.map.missing) }
+	o.files = r.files
+	o.hashes = r.hashes
+	o.is_known = _is_whole(r)
+	safe_files.replace(at.file, map_history.checkpoint(o.doc, 1, map_history.mark_of_map(r.text, r.map.map)?)?)?
+	fs.remove(at.mark)?
+}
+
+test "a map keeps its history on the disk" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/maps")?
+	let file = dir+"/maps/a.json"
+	let o = new_map(8, 8)
+	map_edits.begin(o.doc)
+	map_edits.paint(o.doc, map_edits.disc(o.doc.map, 3, 3, 1), '~')
+	save(o, file)?
+	assert o.warning==""&&!o.doc.dirty
+	let p = new_map(4, 4)
+	open(p, file)?
+	assert p.warning==""&&len(p.doc.undo)==1&&p.doc.map.w==8
+	map_edits.undo(p.doc)?
+	assert count(p.doc.map.cells, c => c!='.')==0
+	fs.append(file, " ")?
+	open(p, file)?
+	assert p.warning=="Saved map or terrain sidecars changed; history unavailable"&&len(p.doc.undo)==0
+	fs.remove(dir)?
+}

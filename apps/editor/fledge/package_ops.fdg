@@ -1,0 +1,316 @@
+// The package catalog (AIVERSE-PACKAGES), Studio plugins and engine skills for the editor and MCP: tools/pkg/nemi_pkg.py and
+// tools/skills/catalog.py do the work, so agents and the Studio Catalog window install content without a shell.
+use game_data as data
+use game_rows
+use ops
+
+const _PACKAGES = "tools/pkg/nemi_pkg.py"
+const _SKILLS = "tools/skills/catalog.py"
+const _CATALOG = "skills/catalog.json"
+const _ONE = "id! project force:boolean"
+
+fn _project(a: ops.Ask) -> str! {
+	let dir = ops.text_param(a, "project", "")
+	return dir!="" ? dir : ops.project(a, "no project is open (or pass project)")?
+}
+
+fn _id(a: ops.Ask) -> str! {
+	let id = ops.text_param(a, "id", "")
+	if id=="" { fail("id is required (package id, optionally id@range)") }
+	return id
+}
+
+// Adds --KEY VALUE for each of `keys` that the request has.
+fn _choices(a: ops.Ask, args: [str], keys: [str]) {
+	for key in keys {
+		if ops.has_param(a, key) {
+			push(args, "--"+key)
+			push(args, ops.text_param(a, key, ""))
+		}
+	}
+}
+
+fn _packages(args: [str]) -> data.Node = ops.tool(_PACKAGES, ops.words(args))
+
+fn _skills(args: [str]) -> data.Node = ops.tool(_SKILLS, ops.words(args))
+
+// ---- Studio plugins
+
+fn _plugins(action, name: str) -> data.Node = ops.hand_over("plugins", action, data.text_of(name))
+
+fn _plugins_status(a: ops.Ask) -> data.Node! = _plugins("status", "")
+
+fn _plugin_runtime(a: ops.Ask) -> data.Node! = _plugins("runtime", "")
+
+fn _plugin_dev(a: ops.Ask) -> data.Node! {
+	match ops.text_param(a, "action", "") {
+		"install" => return _plugins("install_local", ops.text_param(a, "path", ""))
+		"reload" => return _plugins("reload_local", ops.text_param(a, "id", ""))
+		_ => fail("action must be install or reload")
+	}
+}
+
+// ---- skills of the engine
+
+fn _skill_intent(a: ops.Ask) -> data.Node! = _skills(["intent", ops.text_param(a, "query", "")])
+
+fn _skill_search(a: ops.Ask) -> data.Node! {
+	let args = ["search", ops.text_param(a, "query", "")]
+	_choices(a, args, ["domain"])
+	return _skills(args)
+}
+
+fn _skill_list(a: ops.Ask) -> data.Node! {
+	let args = ["list", "--short"]
+	_choices(a, args, ["domain"])
+	return _skills(args)
+}
+
+fn _text(d: game_rows.Doc, of: game_rows.At, name: str) -> str {
+	let at = game_rows.value_of(d, of, name)
+	return game_rows.kind_of(d, at)==data.TEXT ? game_rows.text_of(d, at.row) : ""
+}
+
+fn _skill_read(a: ops.Ask) -> data.Node! {
+	let id = ops.text_param(a, "id", "")
+	if let catalog = game_rows.open(a.file) {
+		for skill in game_rows.list_of(catalog, game_rows.value_of(catalog, game_rows.At { row: 0 }, "skills")) {
+			if _text(catalog, skill, "id")!=id { continue }
+			let path = _text(catalog, skill, "path")
+			// catalog.py writes skills/<category>/<id>/SKILL.md; nothing else is read
+			if !starts_with(path, "skills/")||contains(path, "..") { fail("bad skill path") }
+			let out = data.new_object()
+			data.put(out, "id", data.text_of(id))
+			data.put(out, "path", data.text_of(path))
+			return ops.file(path, out)
+		}
+	} else {
+		fail(_CATALOG+" is not right JSON")
+	}
+	fail("unknown skill: "+id+" (use skill_list or skill_search)")
+}
+
+// ---- packages
+
+fn _search(a: ops.Ask) -> data.Node! {
+	let args = ["search"]
+	_choices(a, args, ["category", "kind"])
+	for word in split(ops.text_param(a, "query", ""), " ") {
+		if word!="" { push(args, word) }
+	}
+	return _packages(args)
+}
+
+fn _info(a: ops.Ask) -> data.Node! = _packages(["info", _id(a)?])
+
+fn _change(a: ops.Ask, how, note: str) -> data.Node! {
+	let args = [how, _id(a)?, "--project", _project(a)?]
+	if ops.flag_param(a, "force") { push(args, "--force") }
+	return ops.noted(_packages(args), note+ops.text_param(a, "id", "")) // materials and models are read again
+}
+
+fn _add(a: ops.Ask) -> data.Node! = _change(a, "add", "Пакет: ")
+
+fn _remove(a: ops.Ask) -> data.Node! = _change(a, "remove", "Пакет удалён: ")
+
+fn _status(a: ops.Ask) -> data.Node! = _packages(["verify", "--project", _project(a)?])
+
+fn _install(a: ops.Ask) -> data.Node! = ops.noted(_packages(["install", "--project", _project(a)?]), "Пакеты восстановлены")
+
+// ---- asset packs (docs/asset-packs.md): their files are only read, a change begins with a copy
+
+fn _pack_assets(a: ops.Ask) -> data.Node! {
+	let args = ["assets", "--project", _project(a)?]
+	_choices(a, args, ["type", "pack"])
+	return _packages(args)
+}
+
+fn _pack_copy(a: ops.Ask) -> data.Node! {
+	let what = ops.text_param(a, "pack", "")+"/"+ops.text_param(a, "type", "")+"/"+ops.text_param(a, "item", "")
+	let args = ["copy", what, "--project", _project(a)?]
+	_choices(a, args, ["name", "map"])
+	return ops.noted(_packages(args), "Копия из набора: "+what)
+}
+
+fn _scene_add(a: ops.Ask) -> data.Node! {
+	let scene = ops.text_param(a, "scene", "")
+	let args = ["copy", ops.text_param(a, "pack", "")+"/scenes/"+scene, "--project", _project(a)?]
+	_choices(a, args, ["name"])
+	return ops.noted(_packages(args), "Сцена из набора: "+scene)
+}
+
+fn _package_skill(a: ops.Ask) -> data.Node! {
+	let skill = ops.text_param(a, "skill", "")
+	if !ops.flag_param(a, "install") { return _packages(["skill", skill]) }
+	return ops.noted(_packages(["skill", skill, "--project", _project(a)?]), "Пакеты навыка "+skill)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "studio_plugins_status",
+			about: "List every Studio plugin from the package catalog with installed, running and available versions and the windows "+
+				"installed plugins add, without changing anything.",
+			schema: "",
+			needs: "",
+			run: _plugins_status,
+		},
+		ops.Op {
+			name: "studio_plugin_dev",
+			about: "Dev mode loop for a plugin you are writing: action install puts the aiverse-studio-plugin-1 folder at path "+
+				"(absolute; plugin.json digests from tools/studio-plugins/sdk.py digest) into Studio, action reload re-copies a "+
+				"plugin installed that way by id. Works only while the user has Dev mode on in Plugin Manager; agents cannot turn "+
+				"it on. Studio pages pick the change up at once.",
+			schema: "action!:install|reload path id",
+			needs: "",
+			run: _plugin_dev,
+		},
+		ops.Op {
+			name: "studio_plugin_runtime",
+			about: "List the UI plugins Studio runs now (read from disk): ready (the package can load) or the reason it is off, trust, "+
+				"accepted permissions and the JS operations each declares. Through the Studio agent link each plugin also has page "+
+				"{state: running|failed|skipped|off, error}: what its activate(studio) did in Studio. JS operations are MCP tools "+
+				"that answer only through the Studio agent link while their plugin runs in Studio; safeMode true means plugins are "+
+				"off for this session.",
+			schema: "",
+			needs: "",
+			run: _plugin_runtime,
+		},
+		ops.Op {
+			name: "package_search",
+			about: "Search the package catalog (AIVERSE-PACKAGES): words match id, titles, summaries, tags and provides. Optional "+
+				"category (materials, textures, models, characters, scenes, templates, audio, vfx, ui, scripts, plugins, tools) and "+
+				"kind (content, template, source, script, plugin, tool). Returns [{id, kind, category, title, latest, size, "+
+				"cached}]; asset packs (characters, scenes) add counts {looks, characters, scenes, ...} and author {github, name, "+
+				"verified}.",
+			schema: "query category kind",
+			needs: "",
+			run: _search,
+		},
+		ops.Op {
+			name: "skill_intent",
+			about: "Find the engine feature for a request in the user's own words (Russian or English), e.g. \"тени под предметами\", "+
+				"\"darken corners\", \"golden hour\", \"HDR in browser\". Returns [{intent, owner, use, webgl2, fallback, docs, "+
+				"skills:[{id, path}]}] from tools/skills/intents.json; [] when no known wording matches (then try skill_search). "+
+				"Use the feature it names before writing Lua, a shader or a custom pass.",
+			schema: "query!",
+			needs: "",
+			run: _skill_intent,
+		},
+		ops.Op {
+			name: "skill_search",
+			about: "Search the engine skill catalog (skills/catalog.json) over all domains: [{score, id, summary, side, path, target, "+
+				"contentPackages}], best first, at most 12. Known feature wordings rank their owners first. Optional domain (meta, "+
+				"gameplay, workflow). Read a result with skill_read {id}.",
+			schema: "query! domain:all|meta|gameplay|workflow",
+			needs: "",
+			run: _skill_search,
+		},
+		ops.Op {
+			name: "skill_list",
+			about: "Every engine skill as one line \"id: what it is\" (first clause of its catalog summary), ~330 lines, optional "+
+				"domain (meta, gameplay, workflow). The way to find a feature when the user's words match nothing in skill_intent / "+
+				"skill_search: read the list, choose the skills that fit the request (or none), then skill_read {id}.",
+			schema: "domain:all|meta|gameplay|workflow",
+			needs: "",
+			run: _skill_list,
+		},
+		ops.Op {
+			name: "skill_read",
+			about: "Text of one engine skill (its SKILL.md) by catalog id, e.g. nemi-prisma: {id, path, text}. Engine skills are not "+
+				"project files, so game_file_read cannot open them.",
+			schema: "id!",
+			needs: "file:"+_CATALOG,
+			run: _skill_read,
+		},
+		ops.Op {
+			name: "package_info",
+			about: "Full catalog entry of a package: manifest (title, summary, description and their -<lang> translations, licence, "+
+				"minEngine, provides, dependencies, install.mount), versions with sizes and SHA-256, previews, readme, viewer URL.",
+			schema: _ONE,
+			needs: "",
+			run: _info,
+		},
+		ops.Op {
+			name: "package_add",
+			about: "Install a content package into the open project (or project): copies it to install.mount, installs its content "+
+				"dependencies first, merges its material library, records it in game.json packages and aiverse.lock. id may carry a "+
+				"range (terrain-pbr@^1.0). force overwrites differing files and ids.",
+			schema: _ONE,
+			needs: "",
+			run: _add,
+		},
+		ops.Op {
+			name: "package_remove",
+			about: "Remove an installed package from the open project: deletes its files and merged ids, drops it from game.json and "+
+				"aiverse.lock. Dependencies stay installed. An asset pack whose files the project still names (a copied scene, "+
+				"rules types) is refused with the referencing file:line list unless force is true.",
+			schema: _ONE,
+			needs: "",
+			run: _remove,
+		},
+		ops.Op {
+			name: "package_status",
+			about: "Packages of the open project: wanted range (game.json), locked version (aiverse.lock), installed files, missing "+
+				"and changed files. mismatch > 0 means install or verify is needed.",
+			schema: "project",
+			needs: "",
+			run: _status,
+		},
+		ops.Op {
+			name: "package_install",
+			about: "Restore every package of the open project from aiverse.lock (after cloning the project).",
+			schema: "project",
+			needs: "",
+			run: _install,
+		},
+		ops.Op {
+			name: "pack_assets",
+			about: "Items of the asset packs installed in the open project (VIVID characters and scenes from AIVERSE-PACKAGES): "+
+				"{packs:[{id, version, mount, category, texts}], items:[{pack, packVersion, type, id, title, title-<lang>, path, "+
+				"thumbnail?, look?, slot?, present}]}. type filters looks, characters, wardrobe, scenes, prefabs, environments, "+
+				"models or materials; pack filters one pack. Paths are project-relative; pack files are read-only.",
+			schema: "type:looks|characters|wardrobe|scenes|prefabs|environments|models|materials pack project",
+			needs: "",
+			run: _pack_assets,
+		},
+		ops.Op {
+			name: "pack_copy",
+			about: "Make an editable local copy of an asset pack item with a free name (name optional, 1-64 of A-Z a-z 0-9 _ -): looks "+
+				"-> human-looks/<name>.json (+ .png), characters -> content/Characters/<name>/, wardrobe -> "+
+				"content/Wardrobe/<name>/, scenes -> maps/<name>.json added to game.json maps plus the pack prefabs its entities "+
+				"use (into rules types), prefabs -> rules types, environments -> merged into map (project-relative map file). "+
+				"Models and textures stay in the pack; the pack itself never changes.",
+			schema: "pack! type!:looks|characters|wardrobe|scenes|prefabs|environments item! name map project",
+			needs: "",
+			run: _pack_copy,
+		},
+		ops.Op {
+			name: "scene_add_from_pack",
+			about: "Add a ready scene of an installed scenes pack to the open project as a new map (same as pack_copy with type "+
+				"scenes): maps/<name>.json, a game.json maps entry and the pack prefabs it uses. Returns {name, path, title, "+
+				"prefabs}.",
+			schema: "pack! scene! name project",
+			needs: "",
+			run: _scene_add,
+		},
+		ops.Op {
+			name: "package_skill",
+			about: "Packages an engine skill needs (frontmatter packages:). With install=true installs them into the open project.",
+			schema: "skill! install:boolean project",
+			needs: "",
+			run: _package_skill,
+		},
+	]
+}
+
+test "words of a search are arguments of their own" {
+	let ask = data.parse("{\"query\":\"  red  brick \",\"kind\":\"content\"}")
+	if let params = ask {
+		if let step = _search(ops.Ask { params: params, file: [], around: data.new_object() }) {
+			assert data.write(step)==@"{""tool"":""tools/pkg/nemi_pkg.py"",""args"":[""search"",""--kind"",""content"",""red"",""brick""]}"
+		} else {
+			assert false
+		}
+	}
+}

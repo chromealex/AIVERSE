@@ -15,8 +15,8 @@
 // `parkingLanes` per side are left to parked cars), right-hand traffic unless leftHand.
 #include "engine/core/Fixed.h"
 #include "engine/core/FixedMath.h"
+#include "engine/fledge/Traffic.h"
 #include "engine/mechanics/VehicleControllers.h"
-#include "engine/nav/BestFirstSearch.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -79,27 +79,12 @@ struct TrafficNet {
 namespace trafficDetail {
 inline Vec2 normalised(Vec2 v) { const Real l = v.length(); return l > Real{} ? v / l : Vec2{}; }
 inline Real cross(Vec2 a, Vec2 b) { return a.x * b.y - a.y * b.x; }
-// curved pieces: segment index for an along value, point and unit tangent there
-inline size_t curveSeg(const TrafficPiece& p, Real along) {
-    size_t lo = 0, hi = p.at.size() - 1;
-    while (hi - lo > 1) { const size_t m = (lo + hi) / 2; (p.at[m] <= along ? lo : hi) = m; }
-    return lo;
-}
-inline Vec2 curveTangent(const TrafficPiece& p, Real along) {
-    if (p.line.size() < 2) return {Real::fromInt(1), {}};
-    const size_t i = curveSeg(p, along);
-    return normalised(p.line[i + 1] - p.line[i]);
-}
-inline Vec2 curvePoint(const TrafficPiece& p, Real along) {
-    if (p.line.size() < 2) return p.line.empty() ? Vec2{} : p.line[0];
-    along = fxClamp(along, Real{}, p.len);
-    const size_t i = curveSeg(p, along);
-    const Real span = p.at[i + 1] - p.at[i];
-    const Real t = span > Real{} ? (along - p.at[i]) / span : Real{};
-    return p.line[i] + (p.line[i + 1] - p.line[i]) * t;
-}
+// curved pieces: point and unit tangent at an along value
+inline fledge::RoadLine<Real> line(const TrafficPiece& p) { return {p.line, p.at, p.len}; }
+inline Vec2 curveTangent(const TrafficPiece& p, Real along) { return fledge::roadHeading(line(p), along); }
+inline Vec2 curvePoint(const TrafficPiece& p, Real along) { return fledge::roadMiddle(line(p), along); }
 inline Vec2 at(const TrafficPiece& p, Real along, Real across) {
-    if (p.curved()) { const Vec2 t = curveTangent(p, along); return curvePoint(p, along) + Vec2{-t.y, t.x} * across; }
+    if (p.curved()) return fledge::roadPlace(line(p), along, across);
     return p.axis == TrafficAxis::X ? Vec2{along, across} : Vec2{across, along};
 }
 inline Vec2 axisDir(TrafficAxis a, int dir) { const Real s = Real::fromInt(dir); return a == TrafficAxis::X ? Vec2{s, {}} : Vec2{{}, s}; }
@@ -157,53 +142,23 @@ inline Real trafficPieceEnd(const TrafficPiece& p, int dir) {
     if (p.curved()) return dir > 0 ? p.len : Real{};
     return Real::fromInt(dir > 0 ? p.along1 + 1 : p.along0);
 }
-namespace trafficDetail {
-// curved pieces: nearest point of the centre line: along and signed across
-inline void curveProject(const TrafficPiece& p, Vec2 q, Real& along, Real& across) {
-    along = {}; across = {};
-    Real best{};
-    bool have = false;
-    for (size_t i = 0; i + 1 < p.line.size(); ++i) {
-        const Vec2 a = p.line[i], d = p.line[i + 1] - a;
-        const Real L2 = d.lengthSq();
-        const Real t = L2 > Real{} ? fxClamp((q - a).dot(d) / L2, Real{}, Real::fromInt(1)) : Real{};
-        const Vec2 c = a + d * t;
-        const Real dist = (q - c).lengthSq();
-        if (!have || dist < best) {
-            have = true; best = dist;
-            along = p.at[i] + (p.at[i + 1] - p.at[i]) * t;
-            const Vec2 tn = normalised(d);
-            across = (q - c).dot(Vec2{-tn.y, tn.x});
-        }
-    }
-}
-} // namespace trafficDetail
 inline Real trafficAlongOf(const TrafficPiece& p, Vec2 q) {
-    if (p.curved()) { Real a, c; trafficDetail::curveProject(p, q, a, c); return a; }
+    if (p.curved()) return fledge::nearestOnRoad(trafficDetail::line(p), q).x;
     return p.axis == TrafficAxis::X ? q.x : q.y;
 }
 inline Real trafficAcrossOf(const TrafficPiece& p, Vec2 q) {
-    if (p.curved()) { Real a, c; trafficDetail::curveProject(p, q, a, c); return c; }
+    if (p.curved()) return fledge::nearestOnRoad(trafficDetail::line(p), q).y;
     return p.axis == TrafficAxis::X ? q.y : q.x;
-}
-// Points of lane (dir, k) of a curved piece from `from` to its end, about one cell apart (neither end included), for
-// a route to follow the curve; empty for grid pieces (their lanes are straight).
-inline std::vector<Vec2> trafficLaneCurve(const TrafficNet& n, const TrafficPiece& p, int dir, int k, Real from) {
-    std::vector<Vec2> out;
-    if (!p.curved()) return out;
-    const Real end = dir > 0 ? p.len : Real{}, step = Real::fromInt(dir);
-    for (Real a = from + step; dir > 0 ? a < end - Real::fromRatio(1, 2) : a > end + Real::fromRatio(1, 2); a += step)
-        out.push_back(trafficLanePoint(n, p, dir, k, a));
-    return out;
 }
 // Points of lane (dir, k) strictly between along `from` and `to` (travelling dir), about one cell apart and at least
 // half a cell from both ends; empty for grid pieces. For a route that stops part way along a curved piece.
 inline std::vector<Vec2> trafficLaneBetween(const TrafficNet& n, const TrafficPiece& p, int dir, int k, Real from, Real to) {
-    std::vector<Vec2> out;
-    if (!p.curved()) return out;
-    const Real step = Real::fromInt(dir), half = Real::fromRatio(1, 2);
-    for (Real a = from + step; dir > 0 ? a < to - half : a > to + half; a += step) out.push_back(trafficLanePoint(n, p, dir, k, a));
-    return out;
+    if (!p.curved()) return {};
+    return fledge::laneLine(trafficDetail::line(p), trafficLaneAcross(n, p, dir, k), from, to, dir);
+}
+// The same from `from` to the end of the piece, for a route to follow the curve (the lanes of grid pieces are straight).
+inline std::vector<Vec2> trafficLaneCurve(const TrafficNet& n, const TrafficPiece& p, int dir, int k, Real from) {
+    return trafficLaneBetween(n, p, dir, k, from, dir > 0 ? p.len : Real{});
 }
 // Length of the piece in cells (grid: cells along, curved: the centre line).
 inline Real trafficPieceLength(const TrafficPiece& p) { return p.curved() ? p.len : Real::fromInt(p.length()); }
@@ -233,88 +188,20 @@ inline TrafficNet buildTrafficNet(int w, int h, const std::vector<uint8_t>& road
     TrafficNet n;
     n.w = w; n.h = h; n.cfg = cfg;
     if (w <= 0 || h <= 0 || road.size() != size_t(w) * size_t(h)) return n;
-    const size_t N = road.size();
-    std::vector<int> hr(N, 0), vr(N, 0);
-    for (int z = 0; z < h; ++z)
-        for (int x = 0; x < w;) {
-            if (!road[size_t(z * w + x)]) { ++x; continue; }
-            int e = x; while (e < w && road[size_t(z * w + e)]) ++e;
-            for (int i = x; i < e; ++i) hr[size_t(z * w + i)] = e - x;
-            x = e;
-        }
-    for (int x = 0; x < w; ++x)
-        for (int z = 0; z < h;) {
-            if (!road[size_t(z * w + x)]) { ++z; continue; }
-            int e = z; while (e < h && road[size_t(e * w + x)]) ++e;
-            for (int i = z; i < e; ++i) vr[size_t(i * w + x)] = e - z;
-            z = e;
-        }
-    // kind: 0 none, 1 X piece, 2 Z piece, 3 junction
-    std::vector<uint8_t> kind(N, 0);
-    for (size_t i = 0; i < N; ++i) {
-        if (!road[i]) continue;
-        const bool lx = hr[i] > cfg.maxRoadWidth, lz = vr[i] > cfg.maxRoadWidth;
-        kind[i] = lx && !lz ? 1 : (lz && !lx ? 2 : 3);
+    n.pieceAt.resize(road.size());
+    n.junctionAt.resize(road.size());
+    const auto rows = fledge::streets(w, h, road, cfg.laneWidth, cfg.parkingLanes, cfg.maxRoadWidth, n.pieceAt, n.junctionAt);
+    const int32_t* v = rows.data() + 2;
+    for (int32_t i = 0; i < rows[0]; ++i, v += 8) {
+        TrafficPiece p;
+        p.axis = TrafficAxis(v[0]);
+        p.along0 = v[1]; p.along1 = v[2]; p.across0 = v[3]; p.across1 = v[4];
+        p.lanes = v[5];
+        p.junction = {v[6], v[7]};
+        n.pieces.push_back(std::move(p));
     }
-    n.pieceAt.assign(N, -1);
-    n.junctionAt.assign(N, -1);
-    std::vector<int> stack;
-    for (int z = 0; z < h; ++z)
-        for (int x = 0; x < w; ++x) {
-            const size_t i0 = size_t(z * w + x);
-            const uint8_t k = kind[i0];
-            if (!k || (k == 3 ? n.junctionAt[i0] : n.pieceAt[i0]) >= 0) continue;
-            const int id = k == 3 ? int(n.junctions.size()) : int(n.pieces.size());
-            int bx0 = x, bx1 = x, bz0 = z, bz1 = z;
-            stack.assign(1, int(i0));
-            (k == 3 ? n.junctionAt : n.pieceAt)[i0] = id;
-            while (!stack.empty()) {
-                const int c = stack.back(); stack.pop_back();
-                const int cx = c % w, cz = c / w;
-                bx0 = std::min(bx0, cx); bx1 = std::max(bx1, cx); bz0 = std::min(bz0, cz); bz1 = std::max(bz1, cz);
-                const int nx[4] = {cx - 1, cx + 1, cx, cx}, nz[4] = {cz, cz, cz - 1, cz + 1};
-                for (int d = 0; d < 4; ++d) {
-                    if (nx[d] < 0 || nz[d] < 0 || nx[d] >= w || nz[d] >= h) continue;
-                    const size_t ni = size_t(nz[d] * w + nx[d]);
-                    if (kind[ni] != k) continue;
-                    auto& slot = (k == 3 ? n.junctionAt : n.pieceAt)[ni];
-                    if (slot >= 0) continue;
-                    slot = id;
-                    stack.push_back(int(ni));
-                }
-            }
-            if (k == 3) { TrafficJunction j; j.x0 = bx0; j.x1 = bx1; j.z0 = bz0; j.z1 = bz1; n.junctions.push_back(j); continue; }
-            TrafficPiece p;
-            p.axis = k == 1 ? TrafficAxis::X : TrafficAxis::Z;
-            if (p.axis == TrafficAxis::X) { p.along0 = bx0; p.along1 = bx1; p.across0 = bz0; p.across1 = bz1; }
-            else { p.along0 = bz0; p.along1 = bz1; p.across0 = bx0; p.across1 = bx1; }
-            const int64_t perSide = (Real::fromInt(p.width()) / 2 / fxMax(cfg.laneWidth, Real::fromRatio(1, 8))).floorInt();
-            // Keep the lane calculation wide until the final checked conversion.
-            // No parking lane on narrow streets.
-            const int64_t driving = perSide - std::min<int64_t>(cfg.parkingLanes, std::max<int64_t>(0, perSide - 1));
-            p.lanes = static_cast<int>(std::clamp<int64_t>(driving, 0, std::numeric_limits<int>::max()));
-            n.pieces.push_back(p);
-        }
-    // links: the cell just past each end, at the middle of the band
-    for (size_t pi = 0; pi < n.pieces.size(); ++pi) {
-        TrafficPiece& p = n.pieces[pi];
-        const int mid = (p.across0 + p.across1) / 2;
-        for (int end = 0; end < 2; ++end) {
-            const int a = end == 0 ? p.along0 - 1 : p.along1 + 1;
-            const int cx = p.axis == TrafficAxis::X ? a : mid, cz = p.axis == TrafficAxis::X ? mid : a;
-            if (cx < 0 || cz < 0 || cx >= w || cz >= h) continue;
-            const int j = n.junctionAt[size_t(cz * w + cx)];
-            if (j < 0) continue;
-            p.junction[size_t(end)] = j;
-            auto& slot = n.junctions[size_t(j)].piece[size_t(trafficSideOf(p, end))];
-            if (slot < 0 || n.pieces[size_t(slot)].lanes < p.lanes) slot = int(pi);
-        }
-    }
-    for (auto& j : n.junctions) {
-        int driven = 0;
-        for (int p : j.piece) driven += p >= 0 && n.pieces[size_t(p)].lanes > 0;
-        j.signal = driven >= 3;
-    }
+    for (int32_t i = 0; i < rows[1]; ++i, v += 9)
+        n.junctions.push_back({v[0], v[1], v[2], v[3], {v[4], v[5], v[6], v[7]}, v[8] != 0});
     return n;
 }
 
@@ -361,24 +248,10 @@ struct TrafficDriverParams {
 // pursuit point `target` at `targetSpeed` m/s. Below 0.5 m/s it never touches the brake pedal (the wheeled automatic
 // would select reverse): it holds the handbrake or pulls away.
 inline VehicleInput trafficDriverInput(const TrafficDriverParams& prm, Real yaw, Real speed, Vec2 pos, Vec2 target, Real targetSpeed) {
+    fledge::DriverDoes<Real> does;
     VehicleInput in;
-    const Vec2 d = target - pos;
-    if (d.lengthSq() > Real{}) {
-        const Real want = fxAtan2Turns(d.x, d.y);   // yaw 0 faces +z, a quarter turn +x
-        const Real err = vehicleDetail::wrap(want - yaw);
-        in.steer = fxClamp(err * prm.steerGain, -1_fx, 1_fx);
-        // Slow down BEFORE chasing a point beside/behind the vehicle.
-        const Real angle=fxAbs(err);
-        if(angle>Real::fromRatio(1,16))
-            targetSpeed=fxMin(targetSpeed,fxMax(Real::fromRatio(3,2),Real::fromInt(6)*(1_fx-fxMin(angle*4,1_fx))));
-    }
-    const Real dv = targetSpeed - speed;
-    // near a standstill the brake pedal would select reverse: hold the handbrake instead, or pull away
-    if (speed < Real::fromRatio(1, 2) && speed >= Real{} && dv <= prm.deadband) { in.handbrake = true; return in; }
-    if (dv > prm.deadband) in.throttle = fxClamp(dv * prm.throttleGain, Real::fromRatio(1, 5), 1_fx);
-    else if (dv < -prm.deadband) in.brake = fxClamp(-dv * prm.brakeGain, Real::fromRatio(1, 10), 1_fx);
-    else in.throttle = Real::fromRatio(1, 10);
-    if (speed < Real{}) { in.brake = {}; in.throttle = Real::fromRatio(1, 2); }   // rolled back: drive forward again
+    in.handbrake = fledge::driveTo(does, {prm.steerGain, prm.throttleGain, prm.brakeGain, prm.deadband}, yaw, speed, pos, target, targetSpeed);
+    in.steer = does.steer; in.throttle = does.throttle; in.brake = does.brake;
     return in;
 }
 // Highest speed (m/s) from which the car still stops within `metres` at `decel` m/s^2.
@@ -388,34 +261,13 @@ inline Real trafficStopSpeed(Real metres, Real decel) { return metres <= Real{} 
 // then `ahead` cells further along it (the last point if the polyline is shorter). A car beside its lane is pulled
 // back onto it within about `ahead` cells.
 inline Vec2 trafficPursuit(Vec2 pos, const std::vector<Vec2>& pts, Real ahead) {
-    if (pts.empty()) return pos;
-    if (pts.size() == 1) return pts[0];
-    // the closest point over the first segments
-    size_t seg = 0; Real bestT{}, bestD{};
-    for (size_t i = 0; i + 1 < pts.size() && i < 3; ++i) {
-        const Vec2 ab = pts[i + 1] - pts[i];
-        const Real l2 = ab.lengthSq();
-        const Real t = l2 > Real{} ? fxClamp((pos - pts[i]).dot(ab) / l2, Real{}, 1_fx) : Real{};
-        const Real d = (pos - (pts[i] + ab * t)).lengthSq();
-        if (i == 0 || d < bestD) { bestD = d; bestT = t; seg = i; }
-    }
-    Vec2 a = pts[seg] + (pts[seg + 1] - pts[seg]) * bestT;
-    for (size_t i = seg + 1; i < pts.size(); ++i) {
-        const Vec2 b = pts[i], d = b - a;
-        const Real l = d.length();
-        if (l >= ahead && l > Real{}) return a + d * (ahead / l);
-        ahead = ahead - l;
-        a = b;
-    }
-    return a;
+    return fledge::pursue(pos, std::span<const Vec2>(pts), ahead);
 }
 
 // Quadratic Bezier from a through b (control) to c, `steps` points without a (ending at c).
 inline void trafficCurve(Vec2 a, Vec2 b, Vec2 c, int steps, std::vector<Vec2>& out) {
-    for (int i = 1; i <= steps; ++i) {
-        const Real t = Real::fromRatio(i, steps), u = 1_fx - t;
-        out.push_back(a * (u * u) + b * (u * t * 2) + c * (t * t));
-    }
+    const auto points = fledge::roadBend(a, b, c, steps);
+    out.insert(out.end(), points.begin(), points.end());
 }
 
 // ------------------------------------------------------------------ pedestrians
@@ -425,21 +277,7 @@ inline void trafficCurve(Vec2 a, Vec2 b, Vec2 c, int steps, std::vector<Vec2>& o
 inline void trafficWalkField(int w, int h, const std::vector<uint8_t>& walk, int start, std::vector<int32_t>& dist, std::vector<int32_t>& parent, int32_t maxSteps = INT32_MAX) {
     const size_t N = size_t(w) * size_t(h);
     dist.assign(N, -1); parent.assign(N, -1);
-    if (start < 0 || size_t(start) >= N || walk.size() != N || !walk[size_t(start)]) return;
-    std::vector<int32_t> q; q.reserve(256);
-    q.push_back(start); dist[size_t(start)] = 0;
-    for (size_t head = 0; head < q.size(); ++head) {
-        const int c = q[head], cx = c % w, cz = c / w;
-        if (dist[size_t(c)] >= maxSteps) continue;
-        const int nx[4] = {cx - 1, cx + 1, cx, cx}, nz[4] = {cz, cz, cz - 1, cz + 1};
-        for (int d = 0; d < 4; ++d) {
-            if (nx[d] < 0 || nz[d] < 0 || nx[d] >= w || nz[d] >= h) continue;
-            const int ni = nz[d] * w + nx[d];
-            if (!walk[size_t(ni)] || dist[size_t(ni)] >= 0) continue;
-            dist[size_t(ni)] = dist[size_t(c)] + 1; parent[size_t(ni)] = c;
-            q.push_back(ni);
-        }
-    }
+    if (walk.size() == N) fledge::walkField(w, h, walk, start, dist, parent, maxSteps);
 }
 // Cells from the start (excluded) to `goal` (included) through `parent`; empty when unreachable.
 inline std::vector<int32_t> trafficWalkPath(const std::vector<int32_t>& parent, const std::vector<int32_t>& dist, int goal) {
@@ -455,55 +293,17 @@ inline std::vector<int32_t> trafficWalkPath(const std::vector<int32_t>& parent, 
 // the city). `out`: cells from the start (excluded) to the goal (included). False: no way, or more than `maxNodes`
 // cells would have to be looked at. Deterministic: ties go to the lower cell index.
 struct TrafficWalkSearch {
-    std::vector<uint32_t> seen;
-    std::vector<int32_t> g, parent;
-    uint32_t stamp = 0;
-    struct Node { int32_t f, h, cell; };
-    struct After {
-        bool operator()(const Node& a, const Node& b) const { return a.f != b.f ? a.f > b.f : a.h != b.h ? a.h > b.h : a.cell > b.cell; }
-    };
-    ::nemi::nav::SearchFrontier<Node, After> heap;   // SPATIUM search frontier, kept between calls
+    std::vector<int32_t> seen, g, parent;
+    int32_t stamp = 0;
 };
 inline bool trafficWalkRoute(int w, int h, const std::vector<uint8_t>& walk, int start, int goal, TrafficWalkSearch& s, std::vector<int32_t>& out, int maxNodes = 200000) {
     out.clear();
     const size_t N = size_t(w) * size_t(h);
     if (start < 0 || goal < 0 || size_t(start) >= N || size_t(goal) >= N || walk.size() != N || !walk[size_t(start)] || !walk[size_t(goal)]) return false;
     if (start == goal) return true;
-    if (s.seen.size() != N) { s.seen.assign(N, 0); s.g.assign(N, 0); s.parent.assign(N, -1); s.stamp = 0; }
-    if (++s.stamp == 0) { std::fill(s.seen.begin(), s.seen.end(), 0); s.stamp = 1; }
-    const int gx = goal % w, gz = goal / w;
-    auto est = [&](int c) { const int dx = c % w - gx, dz = c / w - gz; return (dx < 0 ? -dx : dx) + (dz < 0 ? -dz : dz); };
-    using Node = TrafficWalkSearch::Node;
-    using ::nemi::nav::SearchStep;
-    s.heap.clear();
-    s.seen[size_t(start)] = s.stamp; s.g[size_t(start)] = 0; s.parent[size_t(start)] = -1;
-    s.heap.push({est(start), est(start), start});
-    int nodes = 0;
-    bool found = false;
-    ::nemi::nav::runBestFirstSearch(s.heap,
-        [&](const Node& n) {
-            if (n.f - n.h > s.g[size_t(n.cell)]) return SearchStep::Skip;   // a better way to it was found since
-            if (n.cell == goal) { found = true; return SearchStep::Stop; }
-            return ++nodes > maxNodes ? SearchStep::Stop : SearchStep::Expand;
-        },
-        [&](const Node& n, auto& open) {
-            const int c = n.cell, cx = c % w, cz = c / w;
-            const int nx[4] = {cx - 1, cx + 1, cx, cx}, nz[4] = {cz, cz, cz - 1, cz + 1};
-            for (int d = 0; d < 4; ++d) {
-                if (nx[d] < 0 || nz[d] < 0 || nx[d] >= w || nz[d] >= h) continue;
-                const int ni = nz[d] * w + nx[d];
-                if (!walk[size_t(ni)]) continue;
-                const int32_t ng = s.g[size_t(c)] + 1;
-                if (s.seen[size_t(ni)] == s.stamp && s.g[size_t(ni)] <= ng) continue;
-                s.seen[size_t(ni)] = s.stamp; s.g[size_t(ni)] = ng; s.parent[size_t(ni)] = c;
-                const int hh = est(ni);
-                open.push({ng + hh, hh, ni});
-            }
-        });
-    if (!found) return false;
-    for (int c = goal; c != start; c = s.parent[size_t(c)]) out.push_back(c);
-    std::reverse(out.begin(), out.end());
-    return true;
+    if (s.seen.size() != N || s.stamp == INT32_MAX) { s.seen.assign(N, 0); s.g.assign(N, 0); s.parent.assign(N, -1); s.stamp = 0; }
+    out = fledge::walkWay(w, h, walk, start, goal, s.seen, ++s.stamp, s.g, s.parent, maxNodes);
+    return !out.empty();
 }
 
 } // namespace nemi::lib::mechanics

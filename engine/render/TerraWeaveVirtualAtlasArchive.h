@@ -270,13 +270,12 @@ inline VirtualTextureMaterialMapping terraWeaveAtlasMapping(
     map.addressU=v.addressU;
     map.addressV=v.addressV;
     map.mipLevels=v.mipLevels;
-    map.explicitMip=0;
     map.texelWidth=float(v.width);
     map.texelHeight=float(v.height);
     return map;
 }
 
-// The normal ModelShaders.h texture transform is rotation(-uvRotation)
+// The normal model_draw.fdg texture transform is rotation(-uvRotation)
 // of (uv * uvScale), plus uvOffset. The native rigid feedback U0 currently
 // supports only scale+offset, so reject nonzero rotation rather than
 // silently requesting the wrong virtual pages. This is particularly

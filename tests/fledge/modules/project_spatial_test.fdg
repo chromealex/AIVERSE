@@ -1,0 +1,99 @@
+use game/headless_cli as cli
+use game/num
+use match_bytes as bytes
+
+// tests/tests_world.cpp territory brush and tests/game/script_data.cpp queries.
+const MAP=@"{""size"":[18,16],""players"":[{""team"":1},{""team"":2}],""screen"":{""size"":[10,8],""bounds"":[3,2,1,4]},""entities"":[{""type"":""house"",""id"":""a"",""pos"":[2,4],""owner"":1,""garrison"":4},{""type"":""house"",""id"":""b"",""pos"":[14,4],""owner"":2,""garrison"":2},{""type"":""pawn"",""pos"":[3,7],""owner"":1},{""type"":""pawn"",""pos"":[11,10],""owner"":2}],""routes"":[{""from"":""a"",""to"":""b"",""points"":[[2,4],[14,4]],""lines"":[[[2,4],[14,4]]]}]}"
+const RULES=@"{""scripts"":[""scripts/custom.lua""],""victory"":{""mode"":""survive"",""seconds"":600},""territory"":{""startRadius"":0,""startFromRegions"":false},""movement"":{""avoidance"":""none""},""lanes"":{""routes"":{""trim"":0,""smooth"":0}},""types"":{""pawn"":{""move"":{""speed"":1,""radius"":1}},""house"":{""health"":{""max"":100},""structure"":{""footprint"":[2,2]},""garrison"":{""max"":30,""interval"":2,""unit"":""man""}},""man"":{""health"":{""max"":4},""move"":{""speed"":2},""entersGarrison"":true}}}"
+const SOURCE=@"function on_start()
+  assert(game.territory_at(-1,2)==nil)
+  local mid=fx(""6.5"")
+  assert(game.paint_territory(1,mid,mid,1)==5)
+  assert(game.territory_count(1)==5)
+  local f=game.frontier(1)
+  assert(#f==12)
+  for i,e in ipairs(f) do game.log(i,e.cell,e.owner,e.x,e.z,e.nx,e.nz) end
+  assert(game.paint_territory(2,mid,mid,0)==1)
+  assert(game.territory_count(1)==4 and game.territory_count(2)==1)
+  assert(game.territory_at(mid,mid)==2)
+  assert(game.paint_territory(1,fx(""12.5""),fx(""12.5""),0,true)==0)
+  game.log(""connected"",game.paint_territory(1,mid,mid,4,true))
+  local a=game.units{type=""pawn""}
+  assert(game.order_target(a[1])==nil)
+  game.order(a[1],""move"",12,10)
+  game.log(""move"",game.order_target(a[1]))
+  assert(game.set_position(a[1],fx(""3.25""),fx(""3.25"")))
+  assert(game.set_position(a[2],fx(""3.25""),fx(""3.25"")))
+  assert(game.order_target(a[1])==nil)
+  assert(not game.set_position(a[1],-1,3) and not game.set_position(-1))
+  state.a=a[1]
+  local house=game.units{type=""house""}
+  game.log(""route"",game.route_length(house[2],house[1]),tostring(game.can_send(house[1],house[2])))
+  assert(game.route_length(a[1],a[2])==nil and not game.can_send(a[1],a[2]))
+  game.log(""screen"",game.screen())
+  assert(not game.on_screen(1,1))
+  game.set_screen(-30,60)
+  game.log(""clamped"",game.screen())
+end
+on(""tick"",function(t)
+  if t==2 then game.log(""pos"",game.pos(state.a)) end
+end)"
+const BAD=@"on(""start"",function() game.territory_count(255) end)
+on(""start"",function() game.frontier(3) end)
+on(""start"",function() game.paint_territory(1,1,1,65) end)
+on(""start"",function() game.set_position(game.units{type=""pawn""}[1],false,1) end)
+on(""start"",function() game.can_send(1,""2"") end)
+on(""start"",function() game.route_length(nil,nil) end)
+on(""start"",function() game.set_screen(1) end)"
+
+fn _run(map_,rules,source:str) -> str! {
+	let files={"p/game.json":bytes.letters("{\"maps\":[{\"file\":\"a.json\"}]}"),
+		"p/rules.json":bytes.letters(rules),"p/a.json":bytes.letters(map_),"p/scripts/custom.lua":bytes.letters(source)}
+	let reply=cli.run(["--seed","7","--max-seconds","1"],"p","fixture",path=>has(files,path) ? files[path] : fail("missing"),(p,b)=>false)
+	if reply.code!=0 { fail(reply.error) }
+	return reply.out
+}
+
+test "territory frontier order, connected brush, authored routes, viewport and formation placement" {
+	let out=_run(MAP,RULES,SOURCE)?
+	let rows=split(out,"[script t=0] ")
+	if len(rows)!=18 { fail(out[..min(len(out),700)]) }
+	let expected=["1 97 0 7 5.5 1 0","2 95 0 6 5.5 -1 0","3 78 0 6.5 5 0 -1","4 131 0 5.5 7 0 1",
+		"5 112 0 5 6.5 -1 0","6 95 0 5.5 6 0 -1","7 116 0 8 6.5 1 0","8 133 0 7.5 7 0 1",
+		"9 97 0 7.5 6 0 -1","10 133 0 7 7.5 1 0","11 150 0 6.5 8 0 1","12 131 0 6 7.5 -1 0",
+		"connected 9","move 12 10","route 12 true","screen 9 8 10 8","clamped 6 12 10 8"]
+	for i in 0..len(expected) {
+		if !starts_with(rows[i+1],expected[i]+"\n") { fail(rows[i+1]) }
+	}
+	assert contains(out,"[script t=2] pos 3.25 3.25")
+	if !contains(out,num.FLOAT ? "b1f7b1380b469527" : "c2302caa6885ba9c") { fail(out[len(out)-min(len(out),400)..]) }
+}
+
+test "territory and route validation disable the failing handler" {
+	let out=_run(MAP,RULES,BAD)?
+	for message in ["1: unknown territory player","2: unknown territory player","3: territory brush radius must be between 0 and 64",
+		"4: x: number expected, got boolean","5: can_send: expected two entities","6: route_length: expected two entities",
+		"7: z: number expected, got no value"] {
+		if !contains(out,"scripts/custom.lua:"+message) { fail(out[..min(len(out),990)]) }
+	}
+	assert contains(out,num.FLOAT ? "98cb4444d53dc424" : "60cd745f3159a843")
+}
+
+const PLAIN=@"{""scripts"":[""scripts/custom.lua""],""types"":{""pawn"":{""move"":{""speed"":1}}},""victory"":{""mode"":""survive"",""seconds"":600}}"
+const EMPTY=@"{""size"":[8,8],""players"":[{},{}],""entities"":[]}"
+const ABSENT=@"function on_start()
+  assert(game.screen()==nil and game.on_screen(1,1))
+  assert(game.route_length(-1,-1)==nil and not game.can_send(-1,-1))
+  assert(game.order_target(-1)==nil and not game.set_position(-1))
+  game.log(""neutral"",game.territory_count(0),game.territory_at(1,1))
+end
+on(""start"",function() game.set_screen(1,1) end)
+on(""start"",function() game.paint_territory(1,2,2,1000) end)"
+
+test "screen defaults and disabled territory validation precede radius checks" {
+	let out=_run(EMPTY,PLAIN,ABSENT)?
+	for message in ["[script t=0] neutral 0 0","7: set_screen: the map has no \"screen\" or map scroller","8: paint_territory requires rules.territory"] {
+		if !contains(out,message) { fail(out[..min(len(out),700)]) }
+	}
+	assert contains(out,num.FLOAT ? "cb7ab338924038ee" : "acfe751884b73a2e")
+}

@@ -1,0 +1,50 @@
+use game/command
+use game/ecs_transmute_host
+use game/game
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+
+// applyBodyCommand has checked the wire shape and both generations.
+fn can_transmute(g: game.Game, command_: command.Command) -> bool {
+	if !owns_both(g, command_) { return false }
+	return ecs_transmute_host.body_field_of(int(command_.args_[0]))==ecs_transmute_host.BodyField.Mass ? sequence_allowed(g, command_) : sequence_allowed2(g, command_)
+}
+
+fn owns_both(g: game.Game, command_: command.Command) -> bool {
+	let player = outside.script_player_info_at(g, command_.player)
+	if player==none||!pairs.the(player).alive {
+		return false
+	}
+	for e in [command_.units[0], command_.target_] {
+		let owner = pools.row(g.owner, e)
+		let unit = pools.row(g.unit, e)
+		if owner<0||g.owner.data[owner].player!=pairs.the(player).slot||unit<0||g.unit.data[unit].hp<=num.zero() {
+			return false
+		}
+	}
+	return true
+}
+
+fn next_sequence(c: command.Command, last: u64) -> bool {
+	let seq = u64(c.args_[2])
+	// Do not let a client consume a stream by jumping to the maximum ID.
+	return ecs_transmute_host.body_action_of(int(c.param))==ecs_transmute_host.BodyAction.Cancel ? seq==last : seq==unchecked(last+1)
+}
+
+fn sequence_allowed2(g: game.Game, command_: command.Command) -> bool {
+	let access = pools.look(g.ratiotrue, command_.units[0])
+	if access==none {
+		return false
+	}
+	return next_sequence(command_, pairs.the(access).last_sent)
+}
+
+fn sequence_allowed(g: game.Game, command_: command.Command) -> bool {
+	let access = pools.look(g.kilogram, command_.units[0])
+	if access==none {
+		return false
+	}
+	return next_sequence(command_, pairs.the(access).last_sent)
+}

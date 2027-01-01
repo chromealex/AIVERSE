@@ -1,0 +1,412 @@
+// Caves in whole centimetres, the same on every machine (engine/world/TerraWeaveCavernsMesh.h). Each cell has a point near its middle;
+// some of them are chambers, and tunnels go from some of them to the next cells.
+use noise as n
+use wide as w
+
+struct Params {
+	info: uvec4 // points, size of a cell, radius of a tunnel, of a chamber
+	chance: uvec4 // of 1000: of a tunnel, of a chamber; seed
+	band: uvec4 // the lowest and the highest y of the caves
+	chunk: uvec4 // cells along a side, size of one; for a grid or a list the first point and the end of this dispatch
+	origin: uvec4 // x, y
+	origin_z: uvec4
+}
+
+fn bits(high, low: u32) -> w.Wide { return w.Wide { low: low, high: high } }
+
+fn axis_hash(a: w.Wide, axis: int) -> w.Wide {
+	if axis==0 { return w.mixed(a+bits(u32(2654435769), u32(2135587861))) }
+	if axis==1 { return w.mixed(a+bits(u32(3518319154), u32(3516067075))) }
+	return w.mixed(a+bits(u32(2496678331), u32(321982955)))
+}
+
+// A number of the cell for each use: `purpose` is the hash of the number of that use.
+fn hash(cell, purpose: w.Wide) -> w.Wide { return w.mixed(w.differing(cell, purpose)) }
+
+fn tunnel_use(axis: int) -> w.Wide {
+	if axis==0 { return bits(u32(2815722967), u32(1192428311)) }
+	if axis==1 { return bits(u32(2537389945), u32(4236371955)) }
+	return bits(u32(1370940944), u32(3952516489))
+}
+
+// From 0 to 999: 2^32 is 296 more than a multiple of 1000.
+fn roll(h: w.Wide) -> u32 { return ((h.high%1000)*296+h.low%1000)%1000 }
+
+fn quotient(a: int, b: u32) -> int {
+	let q = int(u32(abs(a))/b)
+	return select(q, -q, a<0)
+}
+
+fn cell_of(a: w.Wide, size: u32) -> w.Wide {
+	if w.fits_int(a) {
+		let v = int(a.low)
+		if v>=0 { return w.wide(int(u32(v)/size)) }
+		return w.wide(-1-int(u32(-1-v)/size))
+	}
+	if !w.is_negative(a) { return w.quotient(a, size) }
+	return w.quotient(a+w.whole(u32(1)), size)-w.whole(u32(1))
+}
+
+fn shifted(cell, h: w.Wide, size: int) -> w.Wide {
+	return cell*w.wide(size)+w.wide(size/2+quotient((int(h.low&65535)*2-65535)*(size/8), u32(65535)))
+}
+
+// The point of a cell.
+fn middle(cell: n.Vec, cell_hash: w.Wide, size: int) -> n.Vec {
+	let h = hash(cell_hash, bits(u32(878893128), u32(4114266989)))
+	return n.vec(shifted(cell.x, h, size), shifted(cell.y, hash(h, w.whole(u32(17))), size), shifted(cell.z, hash(h, w.whole(u32(31))), size))
+}
+
+// How far inside a tunnel from a to b of radius r the point is, at most 1000 m.
+fn inside(p, a, b: n.Vec, r: int) -> int {
+	let d = b-a
+	let v = p-a
+	let length2 = n.dot(d, d)
+	let along = n.dot(v, d)
+	var t = u32(0) // 65536 at b
+	if w.sign_of(along)>0&&!w.is_zero(length2) {
+		if !(along<length2) {
+			t = 65536
+		} else if length2.high==0&&length2.low<2147483648 {
+			var rest = along.low
+			for k in 0..16 {
+				rest = rest<<1
+				t = t<<1
+				if rest>=length2.low {
+					rest -= length2.low
+					t = t|1
+				}
+			}
+		} else {
+			var rest = along
+			for k in 0..16 {
+				rest = rest+rest
+				t = t<<1
+				if !(rest<length2) {
+					rest = rest-length2
+					t = t|1
+				}
+			}
+		}
+	}
+	let e = v-n.vec_over(d*w.whole(t), u32(16))
+	let rest = w.wide(r*r)-n.dot(e, e)
+	let limit = 100000*(2*r)
+	if !(w.wide(-limit)<rest) { return -100000 }
+	if !(rest<w.wide(limit)) { return 100000 }
+	return quotient(int(rest.low), u32(2*r))
+}
+
+// How far inside a cave a point is, negative in rock.
+fn field(params: Params, p: n.Vec) -> w.Wide {
+	let low = bits(params.band.y, params.band.x)
+	let high = bits(params.band.w, params.band.z)
+	if p.y<low||!(p.y<high) { return w.wide(-100000) }
+	let size = params.info.y
+	let own = n.vec(cell_of(p.x, size), cell_of(p.y, size), cell_of(p.z, size))
+	let seed = bits(params.chance.w, params.chance.z)
+	var best = -100000
+	for k in 0..27 {
+		let cell = own+n.vec(w.wide(k%3-1), w.wide(k/3%3-1), w.wide(k/9-1))
+		let hx = axis_hash(cell.x, 0)
+		let hy = axis_hash(cell.y, 1)
+		let hz = axis_hash(cell.z, 2)
+		let cell_hash = w.differing(w.differing(w.differing(seed, hx), hy), hz)
+		let a = middle(cell, cell_hash, int(size))
+		if roll(hash(cell_hash, bits(u32(3813285584), u32(2554460247))))<params.chance.y { best = max(best, inside(p, a, a, int(params.info.w))) }
+		for axis in 0..3 {
+			if roll(hash(cell_hash, tunnel_use(axis)))>=params.chance.x { continue }
+			let one = w.whole(u32(1))
+			var next = cell
+			var from = hx // the hash of the axis in this cell and in the next one
+			var to = hx
+			if axis==0 {
+				next.x = cell.x+one
+				to = axis_hash(next.x, 0)
+			} else if axis==1 {
+				next.y = cell.y+one
+				from = hy
+				to = axis_hash(next.y, 1)
+			} else {
+				next.z = cell.z+one
+				from = hz
+				to = axis_hash(next.z, 2)
+			}
+			let b = middle(next, w.differing(w.differing(cell_hash, from), to), int(size))
+			best = max(best, inside(p, a, b, int(params.info.z)))
+		}
+	}
+	var r = w.wide(best)
+	let above = p.y-low
+	let below = high-p.y
+	if above<r { r = above }
+	if below<r { r = below }
+	return r
+}
+
+fn words(a: w.Wide) -> uvec2 { return uvec2(a.low, a.high) }
+fn from_words(a: uvec2) -> w.Wide { return bits(a.y, a.x) }
+fn start(params: Params) -> n.Vec { return n.vec(from_words(params.origin.xy), from_words(params.origin.zw), from_words(params.origin_z.xy)) }
+
+@compute(64)
+fn at_points(@builtin(global_invocation_id) id: uvec3, points, out: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	out[i] = words(field(params, n.vec(from_words(points[i*3]), from_words(points[i*3+1]), from_words(points[i*3+2]))))
+}
+
+@compute(64)
+fn on_grid(@builtin(global_invocation_id) id: uvec3, out: [uvec2], params: Params) {
+	let i = id.x+params.chunk.z
+	let side = params.chunk.x+1
+	if i>=params.chunk.w||i>=side*side*side { return }
+	let cell = ivec3(int(i%side), int(i/side%side), int(i/(side*side)))
+	out[i] = words(field(params, start(params)+n.vec_of(cell*int(params.chunk.y))))
+}
+
+// -- A mesh of the values of a grid, by six tetrahedra in each cube --
+
+fn corner(k: u32) -> uvec3 { return uvec3(((k+1)>>1)&1, (k>>1)&1, k>>2) }
+
+// A tetrahedron has corners 0, these two and 6.
+fn tetrahedron(k: int) -> uvec2 {
+	if k==0 { return uvec2(1, 2) }
+	if k==1 { return uvec2(2, 3) }
+	if k==2 { return uvec2(3, 7) }
+	if k==3 { return uvec2(7, 4) }
+	if k==4 { return uvec2(4, 5) }
+	return uvec2(5, 1)
+}
+
+// The edges from a point: along x, y, z, xy, xz, yz, xyz.
+fn edge(k: u32) -> uvec3 {
+	if k<3 { return uvec3(select(u32(0), u32(1), k==0), select(u32(0), u32(1), k==1), select(u32(0), u32(1), k==2)) }
+	return uvec3(select(u32(1), u32(0), k==5), select(u32(1), u32(0), k==4), select(u32(1), u32(0), k==3))
+}
+
+fn edge_number(d: uvec3) -> u32 {
+	let code = d.x+2*d.y+4*d.z
+	if code==4 { return 2 }
+	if code<4 { return select(code-1, code, code==3) }
+	return code-1
+}
+
+fn is_inside(a: uvec2) -> bool { return int(a.y)>=0&&(a.x|a.y)!=0 }
+
+// Bit k: corner k of the cube is in a cave.
+fn corners_inside(samples: [uvec2], cube: uvec3, side: u32) -> u32 {
+	var mask = u32(0)
+	for k in 0..8 {
+		let c = cube+corner(u32(k))
+		if is_inside(samples[(c.z*side+c.y)*side+c.x]) { mask = mask|(u32(1)<<u32(k)) }
+	}
+	return mask
+}
+
+fn cube_of(i, cells: u32) -> uvec3 { return uvec3(i%cells, i/cells%cells, i/(cells*cells)) }
+
+// How many triangles a cube has.
+@compute(64)
+fn count(@builtin(global_invocation_id) id: uvec3, samples: [uvec2], counts: [u32], params: Params) {
+	let i = id.x
+	let cells = params.chunk.x
+	if i>=cells*cells*cells { return }
+	let mask = corners_inside(samples, cube_of(i, cells), cells+1)
+	var sum = u32(0)
+	for t in 0..6 {
+		let c = tetrahedron(t)
+		let inner = (mask&1)+((mask>>c.x)&1)+((mask>>c.y)&1)+((mask>>6)&1)
+		if inner==2 { sum += 2 } else if inner==1||inner==3 { sum += 1 }
+	}
+	counts[i] = sum
+}
+
+// Bit k: the surface crosses edge k of a point.
+@compute(64)
+fn crossed_edges(@builtin(global_invocation_id) id: uvec3, samples: [uvec2], masks: [u32], params: Params) {
+	let i = id.x
+	let side = params.chunk.x+1
+	if i>=side*side*side { return }
+	let at = cube_of(i, side)
+	let own = is_inside(samples[i])
+	var mask = u32(0)
+	for k in 0..7 {
+		let to = at+edge(u32(k))
+		if to.x>=side||to.y>=side||to.z>=side { continue }
+		if is_inside(samples[(to.z*side+to.y)*side+to.x])!=own { mask = mask|(u32(1)<<u32(k)) }
+	}
+	masks[i] = mask
+}
+
+// from+a/b to the nearest, a half away from 0 as seen from the origin of the world.
+fn rounded(origin: w.Wide, from, a, b: int) -> int {
+	let num = select(a, -a, b<0)
+	let den = abs(b)
+	var q = quotient(num, u32(den))
+	var rest = num-q*den
+	if rest<0 {
+		q -= 1
+		rest += den
+	}
+	let at = from+q
+	if 2*rest<den||2*rest==den&&w.is_negative(origin+w.wide(at)) { return at }
+	return at+1
+}
+
+fn is_half(a, b: int) -> bool { return 2*(u32(abs(a))%u32(abs(b)))==u32(abs(b)) }
+
+value struct Crossing {
+	at: ivec3 // from the origin of the chunk
+	half: bool // a coordinate is just between two numbers
+}
+
+// Where the surface crosses an edge with the values a and b at its ends.
+fn crossing(chunk: uvec4, origin: n.Vec, id: u32, a, b: int) -> Crossing {
+	let size = int(chunk.y)
+	let from = ivec3(cube_of(id>>3, chunk.x+1))*size
+	let way = ivec3(edge(id&7))*size
+	let d = a-b
+	var at = from
+	var half = false
+	if way.x!=0 {
+		at.x = rounded(origin.x, from.x, way.x*a, d)
+		half = is_half(way.x*a, d)
+	}
+	if way.y!=0 {
+		at.y = rounded(origin.y, from.y, way.y*a, d)
+		half = half||is_half(way.y*a, d)
+	}
+	if way.z!=0 {
+		at.z = rounded(origin.z, from.z, way.z*a, d)
+		half = half||is_half(way.z*a, d)
+	}
+	return Crossing { at: at, half: half }
+}
+
+fn other_end(id, side: u32) -> u32 {
+	let e = edge(id&7)
+	return (id>>3)+(e.z*side+e.y)*side+e.x
+}
+
+// The place k of 6 to measure the slope: one after and one before along each axis.
+fn beside(p: n.Vec, k, d: int) -> n.Vec {
+	let step = w.wide(select(d, -d, (k&1)!=0))
+	if k<2 { return n.vec(p.x+step, p.y, p.z) }
+	if k<4 { return n.vec(p.x, p.y+step, p.z) }
+	return n.vec(p.x, p.y, p.z+step)
+}
+
+fn store_vertex(out: [int], i: u32, c: Crossing, slope: ivec3, id: u32, half: bool) {
+	out[i*8] = c.at.x
+	out[i*8+1] = c.at.y
+	out[i*8+2] = c.at.z
+	out[i*8+3] = slope.x
+	out[i*8+4] = slope.y
+	out[i*8+5] = slope.z
+	out[i*8+6] = int(id)
+	out[i*8+7] = select(0, 1, half)
+}
+
+// edges: 8*point+edge for each vertex. A vertex is {place, slope, its edge, 1 if a coordinate is a half}: then the CPU finds it.
+@compute(64)
+fn vertices(@builtin(global_invocation_id) id: uvec3, samples: [uvec2], edges: [u32], out: [int], params: Params) {
+	let i = id.x+params.chunk.z
+	if i>=params.chunk.w { return }
+	let edge_id = edges[i]
+	let origin = start(params)
+	let c = crossing(params.chunk, origin, edge_id, int(samples[edge_id>>3].x), int(samples[other_end(edge_id, params.chunk.x+1)].x))
+	let p = origin+n.vec_of(c.at)
+	let d = max(1, int(params.chunk.y)/2)
+	var slope = ivec3(0, 0, 0)
+	var first = 0
+	for k in 0..6 { // one call of `field`: Adreno failed on copies of it
+		let v = int(field(params, beside(p, k, d)).low)
+		if (k&1)==0 { first = v } else if k==1 { slope.x = first-v } else if k==3 { slope.y = first-v } else { slope.z = first-v }
+	}
+	store_vertex(out, i, c, slope, edge_id, c.half)
+}
+
+fn nibble(list, k: u32) -> u32 { return (list>>(4*k))&15 }
+
+fn set_bits(mask: u32) -> u32 {
+	let a = mask-((mask>>1)&85)
+	let b = (a&51)+((a>>2)&51)
+	return (b+(b>>4))&15
+}
+
+// The triangles of a cube from firsts[cube] on, three vertices each: 2*vertex, 1 more if the edge was taken from its far end. table: the
+// first vertex of a point<<7 and its crossed edges. Lists of corners are 4 bits each: Adreno fails on arrays with an index that is not
+// known before.
+@compute(64)
+fn triangles(@builtin(global_invocation_id) id: uvec3, samples: [uvec2], firsts, table: [u32], out: [int], params: Params) {
+	let i = id.x
+	let cells = params.chunk.x
+	if i>=cells*cells*cells { return }
+	let side = cells+1
+	let cube = cube_of(i, cells)
+	let mask = corners_inside(samples, cube, side)
+	if mask==0||mask==255 { return }
+	var slot = firsts[i]
+	for t in 0..6 {
+		let two = tetrahedron(t)
+		let all = (two.x<<4)|(two.y<<8)|24576 // 0, those two, 6
+		var ins = u32(0)
+		var outs = u32(0)
+		var inner = u32(0)
+		var outer = u32(0)
+		for k in 0..4 {
+			let c = nibble(all, u32(k))
+			if ((mask>>c)&1)!=0 {
+				ins = ins|(c<<(4*inner))
+				inner += 1
+			} else {
+				outs = outs|(c<<(4*outer))
+				outer += 1
+			}
+		}
+		if inner==0||inner==4 { continue }
+		let in0 = nibble(ins, u32(0))
+		let in1 = nibble(ins, u32(1))
+		let out0 = nibble(outs, u32(0))
+		let out1 = nibble(outs, u32(1))
+		var order = in0|(outs<<4) // one inside: the tetrahedron from it
+		if inner==3 { order = out0|(ins<<4) }
+		if inner==2 { order = in0|(out0<<4)|(out1<<8)|(in1<<12) }
+		let from = ivec3(corner(nibble(order, u32(0))))
+		let a1 = ivec3(corner(nibble(order, u32(1))))-from
+		let a2 = ivec3(corner(nibble(order, u32(2))))-from
+		let a3 = ivec3(corner(nibble(order, u32(3))))-from
+		let volume = a1.x*(a2.y*a3.z-a2.z*a3.y)-a1.y*(a2.x*a3.z-a2.z*a3.x)+a1.z*(a2.x*a3.y-a2.y*a3.x)
+		let turns = inner==3&&volume>0||inner!=3&&volume<0
+		for k in 0..select(1, 2, inner==2) {
+			// Each vertex is on the edge from a corner of `a` to one of `b`.
+			var a = in0*273
+			var b = outs
+			if inner==3 {
+				a = out0*273
+				b = ins
+			}
+			if inner==2 {
+				a = in0*17|(in1<<8)
+				b = out0*257|(out1<<4)
+				if k==1 {
+					a = in0|in1*272
+					b = out1*17|(out0<<8)
+				}
+			}
+			for m in 0..3 {
+				let ca = corner(nibble(a, u32(m)))
+				let cb = corner(nibble(b, u32(m)))
+				let low = min(ca, cb)
+				let at = cube+low
+				let entry = table[(at.z*side+at.y)*side+at.x]
+				let number = edge_number(max(ca, cb)-low)
+				let vertex = (entry>>7)+set_bits(entry&127&((u32(1)<<number)-1))
+				var place = m
+				if turns&&m!=0 { place = 3-m }
+				out[slot*3+u32(place)] = int(vertex*2+select(u32(0), u32(1), ca.x+ca.y+ca.z>cb.x+cb.y+cb.z))
+			}
+			slot += 1
+		}
+	}
+}

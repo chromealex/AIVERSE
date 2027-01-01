@@ -1,0 +1,136 @@
+// The faces of VIVID on the GPU: shapes added to a mesh, its vertices packed for drawing, and those of the sculpting tool
+// (engine/character/vivid/GpuMorph.h, GpuActorStream.h, SculptGpuVertexSource.h).
+
+struct Point {
+	position: vec4
+	normal: vec4
+	tangent: vec4
+}
+
+struct Change {
+	vertex: uvec4 // x: its vertex
+	position: vec4
+	normal: vec4
+	tangent: vec4
+}
+
+struct MorphParams {
+	count: uvec4 // vertices, shapes, changes, links
+	normalized: uvec4 // x: whether directions get length 1
+}
+
+fn direction(v: vec3, wanted: bool) -> vec3 {
+	let square = dot(v, v)
+	return select(v, v/sqrt(max(square, 1e-30)), wanted&&square>1e-30)
+}
+
+// links: for the changes of vertex v, from offsets[v] to offsets[v+1], the shape and the change.
+@compute(64)
+fn morph(@builtin(global_invocation_id) id: uvec3, base: [Point], changes: [Change], offsets: [u32], links: [uvec2], weights: [float], moved: [Point], params: MorphParams) {
+	let v = id.x
+	if v>=params.count.x { return }
+	var position = base[v].position.xyz
+	var normal = base[v].normal.xyz
+	var tangent = base[v].tangent.xyz
+	let end = min(offsets[v+1], params.count.w)
+	for i in offsets[v]..end {
+		let link = links[i]
+		if link.x>=params.count.y||link.y>=params.count.z { continue }
+		let weight = weights[link.x]
+		if weight==0.0 { continue }
+		position += changes[link.y].position.xyz*weight
+		normal += changes[link.y].normal.xyz*weight
+		tangent += changes[link.y].tangent.xyz*weight
+	}
+	let wanted = params.normalized.x!=0
+	moved[v] = Point { position: vec4(position, 0.0), normal: vec4(direction(normal, wanted), 0.0), tangent: vec4(direction(tangent, wanted), 0.0) }
+}
+
+struct PackParams {
+	count: uvec4 // x: vertices
+}
+
+fn put(packed: [u32], at: u32, v: vec4) {
+	packed[at] = bitcast_u32(v.x)
+	packed[at+1] = bitcast_u32(v.y)
+	packed[at+2] = bitcast_u32(v.z)
+}
+
+// A vertex for drawing (render::ModelVertex) has 15 words: position, normal, two of the texture, tangent, four of the rest.
+@compute(64)
+fn pack_vertices(@builtin(global_invocation_id) id: uvec3, original: [u32], moved: [Point], packed: [u32], params: PackParams) {
+	let v = id.x
+	if v>=params.count.x { return }
+	let at = v*15
+	for i in 0..15 { packed[at+u32(i)] = original[at+u32(i)] }
+	put(packed, at, moved[v].position)
+	put(packed, at+3, moved[v].normal)
+	put(packed, at+8, moved[v].tangent)
+}
+
+struct Skin {
+	joints: uvec4
+	weights: vec4
+}
+
+struct Rows {
+	x: vec4
+	y: vec4
+	z: vec4
+}
+
+struct SculptParams {
+	count: uvec4 // corners of triangles, vertices, whether they have a skin, joints
+	world: mat4
+}
+
+value struct Placed {
+	at: vec3
+	good: bool
+}
+
+fn placed(source: [u32], skins: [Skin], joints: [Rows], vertex: u32, count: uvec4, world: mat4) -> Placed {
+	if vertex>=count.y { return Placed { at: vec3(0.0), good: false } }
+	let at = vertex*15
+	let bind = vec4(bitcast_float(source[at]), bitcast_float(source[at+1]), bitcast_float(source[at+2]), 1.0)
+	if count.z==0 { return Placed { at: (world*bind).xyz, good: true } }
+	let weights = skins[vertex].weights/max(dot(skins[vertex].weights, vec4(1.0)), 0.00001)
+	var x = vec4(0.0)
+	var y = vec4(0.0)
+	var z = vec4(0.0)
+	for k in 0..4 {
+		let weight = weights[k]
+		if weight<=0.0 { continue }
+		let joint = skins[vertex].joints[k]
+		if joint>=count.w { return Placed { at: vec3(0.0), good: false } }
+		x += joints[joint].x*weight
+		y += joints[joint].y*weight
+		z += joints[joint].z*weight
+	}
+	return Placed { at: (world*vec4(dot(x, bind), dot(y, bind), dot(z, bind), 1.0)).xyz, good: true }
+}
+
+// corners: the vertex and the number of its triangle. Out: the place in the world and that number, 4 words.
+@compute(64)
+fn sculpt_corners(@builtin(global_invocation_id) id: uvec3, source: [u32], corners: [uvec2], skins: [Skin], joints: [Rows], out: [u32], params: SculptParams) {
+	if id.x>=params.count.x { return }
+	let corner = corners[id.x]
+	let p = placed(source, skins, joints, corner.x, params.count, params.world)
+	if !p.good { return }
+	put(out, id.x*4, vec4(p.at, 0.0))
+	out[id.x*4+3] = corner.y
+}
+
+// The same for a material with holes: 4 more words, the place in the texture and the alpha of the vertex.
+@compute(64)
+fn sculpt_masked_corners(@builtin(global_invocation_id) id: uvec3, source: [u32], corners: [uvec2], skins: [Skin], joints: [Rows], out: [u32], masks: [vec4], params: SculptParams) {
+	if id.x>=params.count.x { return }
+	let corner = corners[id.x]
+	let p = placed(source, skins, joints, corner.x, params.count, params.world)
+	if !p.good { return }
+	let at = id.x*8
+	put(out, at, vec4(p.at, 0.0))
+	out[at+3] = corner.y
+	put(out, at+4, masks[corner.x])
+	out[at+7] = bitcast_u32(masks[corner.x].w)
+}

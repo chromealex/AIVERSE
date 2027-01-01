@@ -1,4 +1,5 @@
 #include "engine/mechanics/world/AsyncChunkStream.h"
+#include <map>
 #include <atomic>
 #include <deque>
 #include <mutex>

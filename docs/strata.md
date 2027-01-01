@@ -98,7 +98,7 @@ GPU LOD and visibility selection remain available for compatible models.
 
 ## Two-pass GPU occlusion on Metal and Vulkan (2026-12-04)
 
-Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/spatial/HzbOcclusion.h` (CPU reference + GLSL/MSL generators; storage-buffer GPU path in `GpuHzbOcclusion.h`). `GpuTwoPassOcclusion` and `GpuOcclusionVulkan` only bind textures and partition indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
+Ownership (SPATIUM stage 41): the Hi-Z pyramid reduction and the conservative box test live in `engine/fledge/occlusion.fdg` (CPU) and `engine/compute/shaders/hidden_box.fdg` (GPU; on buffers in `depth_pyramid.fdg`). `GpuTwoPassOcclusion` with `scene_occlusion.fdg` only binds textures and partitions indirect commands. Change the occlusion math in SPATIUM, never in the renderer copy.
 
 The shared Renderer3D static opaque indirect path can postpone work using the previous main-camera Hi-Z pyramid. It runs automatically for compatible single-sample offscreen color and stored, sampleable depth targets with depth clear 1. Disable with `NEMI_GPU_TWO_PASS_HIZ=off` or `Renderer3D::setGpuTwoPassOcclusionEnabled(false)`. The first eligible frame establishes history.
 
@@ -463,7 +463,7 @@ draw owner, with the original geometry/material ownership and Legacy fallback.
   This is a read-only, opt-in adapter for CPU `Model` assets, not a renderer hook.
 - Link `nemi_strata_builder` or `nemi_strata_model_adapter` in project
   CMake when `NEMI_BUILD_STRATA=ON` (ON by default). Both reuse the pinned
-  `nemi_meshoptimizer_lod` dependency. Runtime integration uses the separate
+  `nemi_fledge` dependency. Runtime integration uses the separate
   `nemi_strata_view`, `nemi_strata_portable`, `nemi_strata_gpu_scene`,
   `nemi_strata_gpu_culling` and `nemi_strata_render_routing` targets.
 - `build()` accepts **one material partition per invocation**; vertex
@@ -478,9 +478,9 @@ draw owner, with the original geometry/material ownership and Legacy fallback.
   `indexCount` reference the asset's flat index array. Children are
   contiguous and listed after parents (breadth-first reordering).
   `Asset::bounds` aligns one-to-one with `Asset::nodes`.
-- Parent clusters use `meshopt_simplify` (position-only inputs) or
-  `meshopt_simplifyWithAttributes` (optional 1..32 weighted float attributes),
-  with `meshopt_SimplifyLockBorder | meshopt_SimplifyErrorAbsolute`.
+- Parent clusters use `fledge::reduceMesh` (position-only inputs) or
+  optional 1..32 weighted float attributes,
+  with `lockBorder` and `absoluteError`.
   The parent's geometric error is conservatively accumulated from its
   children. A group with under 10% reduction stays unmerged; multiple roots
   are permitted. Max levels, target ratio and relative error are configurable.
@@ -1200,7 +1200,7 @@ fixture and ran it on Mac Studio. The prior GPU cluster compute parity
 ```
 
 This does **not** prove a vertex/index geometry bug. Inspection of
-`GfxMetal.mm` revealed a test scheduling defect: when the current
+`MetalDevice.mm` revealed a test scheduling defect: when the current
 drawable is `framebufferOnly`, `captureNextFrame` sets
 `captureDelay_=1` and the requested image is copied in a *later*
 frame. The fixture requested its captures on frames 8, 19, 30 and
@@ -1340,7 +1340,7 @@ second GPU geometry pool.
   failure. The callback fires on the owning device thread at a later
   `beginFrame`. The caller must schedule it after the writing pass
   and keep the texture alive until the command completes.
-- `engine/gfx/metal/GfxMetal.mm`: bounded, non-stalling Metal
+- `engine/gfx/metal/fledge/MetalDevice.mm`: bounded, non-stalling Metal
   `Depth32Float` private-texture-to-shared-buffer GPU blit. It only
   accepts non-multisampled 2D depth texture; rejects open encoders,
   invalid handles, unsupported format, dimensions over 4096², more
@@ -1820,7 +1820,7 @@ centres at every hierarchy level**. This reduces accidental merging of
 far-away meshlet groups when model import order is nonspatial. Leaf LOD0
 triangles, UV/attribute vertex IDs and original vertex-buffer layout
 remain untouched. Parents still use border-locked, attribute-aware
-meshoptimizer simplification and conservative cumulative error.
+locked simplification and conservative cumulative error.
 
 `PortableSource` is device-affine: a staged index buffer may only be
 destroyed by its original live RHI device; preparations refuse unhealthy
@@ -2375,7 +2375,7 @@ suite. <!-- internal:start -->Full Stage16.4a/b/c file and test handoffs are in
 
 The STRATA offline/import builder now performs **exact geometric
 boundary-preservation checks** rather than relying solely on the
-`meshopt_SimplifyLockBorder` option. A candidate coarser parent is
+`lockBorder` option. A candidate coarser parent is
 accepted only if its oriented perimeter edge segments exactly match
 the perimeter of the UNION of its finer children, using the same
 original vertex IDs and winding. If one segment is removed, split,
@@ -2843,12 +2843,9 @@ free between pages:
 
 Because every page uses the same grid, a border vertex that two pages share
 decodes to the same floats in both. Each field is delta coded against the
-previous record and split into byte planes. Where the writer has the zstd
-encoder, each page is then compressed on its own. Host tool and test builds
-have it; a packaged game enables it with `-DNEMI_ZSTD_ENCODER=ON`
-(`DiskIndexPages::compactCompression()` reports it). Without the encoder the
-planes are stored uncompressed (45 bytes per vertex instead of 60). Every
-build can read both forms.
+previous record and split into byte planes. Each page is then
+compressed on its own with zstd; a page that does not get smaller stays as planes
+(45 bytes per vertex instead of 60).
 
 The checksum covers the decoded records, so a damaged page fails its read
 like any other. The staging budget still counts decoded bytes. On the lunar

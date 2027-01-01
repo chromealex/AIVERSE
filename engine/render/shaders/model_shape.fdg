@@ -1,0 +1,105 @@
+// The vertex of a model as the material and the frame draw it: which instance it belongs to, the targets that change its shape, and its bones.
+
+use model_pose
+
+// One of the models that a draw has.
+struct Instance {
+	model: mat4
+	tint: vec4 // colour, opacity
+	team: vec4 // colour, how much of a hit it shows
+	draw: vec4 // 1: it receives shadows, how far it is dissolved, width of the outline, light of the team colour
+	clip: vec4 // the rows of the clip now, how far between them; for a baked light map its place in it; for wind what its graph says
+	lod: vec4 // share of the pixels, 1: the others, slot of the material, colour of a hit
+}
+
+// shaders.py: only Material.inner = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_tint = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_depth = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_thin = defined(NEMI_SUBSURFACE)
+// shaders.py: only Material.inner_map = defined(NEMI_SUBSURFACE)
+struct Material {
+	base: vec4
+	emissive: vec4 // colour, how soft shadows are on it
+	pbr: vec4 // metallic, roughness, strength of the normals, of the occlusion
+	misc: vec4 // cutoff, how the team colour is used and how strongly, flags
+	uv0: vec4 // offset and scale of the texture
+	uv1: vec4 // its turn, kind of shading, two values for it
+	light: vec4
+	reveal: vec4 // the actor and the radius around it
+	axis: vec4 // from the actor to the camera, how the radius shrinks on the way
+	eye: vec4 // the iris in the texture, depth of the chamber; or snow
+	inner: vec4 // the rows of model_inner.fdg, only for what light goes into
+	inner_tint: vec4
+	inner_depth: vec4
+	inner_thin: vec4
+	inner_map: vec4
+}
+
+struct Shape {
+	at: vec4
+	n: vec3
+	t: vec3
+}
+
+// shaders.py: open has_joints = defined(SKINNED)
+fn has_joints() -> bool { return true }
+
+// shaders.py: open has_clip = defined(BAKED) && !defined(SKINNED)
+fn has_clip() -> bool { return true }
+
+// shaders.py: open has_targets = defined(MORPH)
+fn has_targets() -> bool { return true }
+
+// shaders.py: open from_buffer = defined(GPU_INSTANCE_BUFFER)
+fn from_buffer() -> bool { return true }
+
+// shaders.py: open several = NEMI_INST > 1
+fn several() -> bool { return true }
+
+// Draws that the GPU makes itself put the pair of levels between which a model fades above 256.
+// shaders.py: open is_tagged = defined(LODFADE) && (defined(NEMI_VULKAN) || defined(__METAL_VERSION__))
+fn is_tagged() -> bool { return true }
+
+fn instance_of(index: int) -> int {
+	if from_buffer() { return index }
+	if several() {
+		if is_tagged() {
+			if index>=256 { return (index-256)>>6 }
+		}
+		return index
+	}
+	return 0
+}
+
+// Up to 64 targets at once. rows: 16 with the weights, 16 with their targets, 1: first texel, first vertex, count of vertices, count of targets,
+// 1: width of the picture, how many are used.
+fn mixed(shape: Shape, vertex: int, rows: [vec4], targets: texture2d) -> Shape {
+	var s = shape
+	let info = rows[32]
+	let wide = int(rows[33].x)
+	for k in 0..64 {
+		if k>=int(rows[33].y) { break }
+		let weight = model_pose.part(rows[k/4], k%4)
+		let target = int(model_pose.part(rows[16+k/4], k%4)+0.5)
+		if target<0||target>=int(info.w)||weight==0.0 { continue }
+		let first = int(info.x)+(target*int(info.z)+vertex-int(info.y))*2
+		s.at += vec4(weight*load(targets, model_pose.cell(first, wide)).xyz, 0.0)
+		s.n += weight*load(targets, model_pose.cell(first+1, wide)).xyz
+	}
+	return s
+}
+
+fn turned(v: vec3, bones: model_pose.Bones) -> vec3 { return vec3(dot(bones.x.xyz, v), dot(bones.y.xyz, v), dot(bones.z.xyz, v)) }
+
+fn moved(shape: Shape, bones: model_pose.Bones) -> Shape {
+	return Shape { at: vec4(model_pose.posed(shape.at.xyz, bones), 1.0), n: turned(shape.n, bones), t: turned(shape.t, bones) }
+}
+
+// n in the world, not of length 1. A model that is mirrored has the same outside.
+fn outward(model: mat4, n: vec3) -> vec3 {
+	let x = model[0].xyz
+	let y = model[1].xyz
+	let z = model[2].xyz
+	let c = cross(y, z)
+	return (c*n.x+cross(z, x)*n.y+cross(x, y)*n.z)*select(1.0, -1.0, dot(x, c)<0.0)
+}

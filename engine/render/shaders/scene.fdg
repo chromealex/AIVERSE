@@ -1,0 +1,25 @@
+// What all shaders of a scene share: the values of a frame (Renderer3D::bindLitFrame, slot 1) and its simple fog.
+
+struct Frame {
+	view_projection: mat4
+	sun_projection: mat4
+	from_clip: mat4
+	sun: vec4 // the way to it, strength
+	sun_colour: vec4
+	sky: vec4 // colour, 1: bright colours are mapped for the screen
+	ground: vec4
+	fog: vec4 // colour, how dense
+	eye: vec4 // place, seconds
+	shadow: vec4 // 1: y is turned, depth is z*y+z of these two, size of a texel
+	// Tests for a pixel (their fraction says how), 0: no shadow, 1: one width, 2: softer far from what casts it, largest width in the
+	// map, metres off the surface.
+	quality: vec4
+	field: vec4 // the map of heights: its corner, 1/size
+	field_height: vec4 // lowest, range (0: no map), how far rays go, tangent of the half shade
+	view: vec4 // where the eye looks, 1: there are the colours and depths of the screen
+	screen_rays: vec4 // how far, how thick things are, steps, metres off the surface
+	far_sun_projection: mat4
+	far_sun: vec4 // 1: there is one, depth off the surface, width in the map, metres off the surface
+}
+
+fn fogged(colour: vec3, fog: vec3, density: float, distance: float) -> vec3 { return mix(colour, fog, 1.0-exp(-distance*density)) }

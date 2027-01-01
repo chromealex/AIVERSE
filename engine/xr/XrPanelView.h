@@ -29,19 +29,7 @@ namespace nemi::xr {
 
 // ---- Pure geometry --------------------------------------------------------------------------------------
 // Maps the unit quad (x, y in [-0.5, 0.5], z = 0, facing +Z) onto the panel rectangle.
-inline render::mat4 panelWorldMatrix(const XrPanelFrame& f) {
-    render::mat4 m;
-    const XrVec3 c[4] = {{f.right.x * 2 * f.halfWidth, f.right.y * 2 * f.halfWidth, f.right.z * 2 * f.halfWidth},
-                         {f.up.x * 2 * f.halfHeight, f.up.y * 2 * f.halfHeight, f.up.z * 2 * f.halfHeight},
-                         f.normal, f.centre};
-    for (int col = 0; col < 4; ++col) {
-        m.at(0, col) = c[col].x;
-        m.at(1, col) = c[col].y;
-        m.at(2, col) = c[col].z;
-        m.at(3, col) = col == 3 ? 1.0f : 0.0f;
-    }
-    return m;
-}
+render::mat4 panelWorldMatrix(const XrPanelFrame& f);
 
 struct XrLaser {
     bool beam = false;     // draw start -> end
@@ -54,63 +42,12 @@ struct XrLaser {
 
 // Laser for one hand: a beam to the hit while ray-pointing, only a cursor while poking, and with idleLength > 0 a
 // short beam along the aim when pointing at nothing.
-inline XrLaser xrLaser(const XrWorldUiDriver& driver, lib::gameplay::enhanced::XrHand hand,
-                       const lib::gameplay::enhanced::XrPose& aim, std::span<const XrPanelFrame> panels,
-                       float idleLength = 0.0f, float cursorLift = 0.002f) {
-    XrLaser l;
-    const XrUiMode mode = driver.mode(hand);
-    if (mode == XrUiMode::None) {
-        if (aim.valid && idleLength > 0) {
-            const XrVec3 d = lib::gameplay::enhanced::xrRotate(aim.orientation, {0, 0, -1});
-            l.beam = true;
-            l.start = aim.position;
-            l.end = detail::madd(aim.position, d, idleLength);
-        }
-        return l;
-    }
-    const XrPanelHit& hit = driver.hit(hand);
-    l.panel = hit.panel;
-    l.pressed = driver.pressed(hand);
-    XrVec3 normal{0, 0, 1};
-    for (const auto& f : panels)
-        if (f.entity == hit.panel) normal = f.normal;
-    l.cursor = true;
-    l.cursorPoint = detail::madd(hit.point, normal, cursorLift);
-    if (mode == XrUiMode::Ray && aim.valid) {
-        l.beam = true;
-        l.start = aim.position;
-        l.end = hit.point;
-    }
-    return l;
-}
+XrLaser xrLaser(const XrWorldUiDriver& driver, lib::gameplay::enhanced::XrHand hand,
+                const lib::gameplay::enhanced::XrPose& aim, std::span<const XrPanelFrame> panels,
+                float idleLength = 0.0f, float cursorLift = 0.002f);
 
 // Maps a unit beam box (x, y in [-0.5, 0.5], z in [0, 1]) onto start -> end with the given thickness.
-inline render::mat4 laserWorldMatrix(XrVec3 start, XrVec3 end, float thickness) {
-    XrVec3 d = detail::sub(end, start);
-    const float len = std::sqrt(detail::dot(d, d));
-    render::mat4 m;
-    if (len < 1e-6f) {
-        m = render::mat4::scale({0, 0, 0});
-        m.at(0, 3) = start.x; m.at(1, 3) = start.y; m.at(2, 3) = start.z;
-        return m;
-    }
-    d = {d.x / len, d.y / len, d.z / len};
-    const XrVec3 helper = std::abs(d.y) < 0.9f ? XrVec3{0, 1, 0} : XrVec3{1, 0, 0};
-    XrVec3 u{helper.y * d.z - helper.z * d.y, helper.z * d.x - helper.x * d.z, helper.x * d.y - helper.y * d.x};
-    const float ul = std::sqrt(detail::dot(u, u));
-    u = {u.x / ul, u.y / ul, u.z / ul};
-    const XrVec3 v{d.y * u.z - d.z * u.y, d.z * u.x - d.x * u.z, d.x * u.y - d.y * u.x};
-    const XrVec3 c[4] = {{u.x * thickness, u.y * thickness, u.z * thickness},
-                         {v.x * thickness, v.y * thickness, v.z * thickness},
-                         {d.x * len, d.y * len, d.z * len}, start};
-    for (int col = 0; col < 4; ++col) {
-        m.at(0, col) = c[col].x;
-        m.at(1, col) = c[col].y;
-        m.at(2, col) = c[col].z;
-        m.at(3, col) = col == 3 ? 1.0f : 0.0f;
-    }
-    return m;
-}
+render::mat4 laserWorldMatrix(XrVec3 start, XrVec3 end, float thickness);
 
 // ---- GPU view -------------------------------------------------------------------------------------------
 struct XrPanelViewOptions {

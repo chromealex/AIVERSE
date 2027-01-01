@@ -2,14 +2,15 @@
 #include "engine/core/SaveFormat.h"
 #include "engine/sim/Replay.h"
 #include "engine/pack/Sha256.h"
-#include "engine/data/Json.h"
+#include "engine/fledge/ClientFiles.h"
 #include <algorithm>
-#include <chrono>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <random>
 
 namespace nemi::client {
+// The layout of the files is in Fledge (engine/fledge/match_file.fdg).
 struct MatchFile {
     std::string map, setup, simulation;
     uint64_t seed = 0, contentHash = 0;
@@ -22,8 +23,7 @@ class MatchFiles {
 public:
     static const char* fileSuffix(bool replay) { return suffix(replay); }   // LivePatch Stage 36 relaunch slot
     static bool validName(const std::string& name) {
-        return !name.empty() && name.size() <= 64 && name.find_first_not_of(
-            "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") == std::string::npos;
+        return fledge::files::isMatchName(name);
     }
     static std::vector<std::string> list(const std::filesystem::path& root, bool replay) {
         std::vector<std::string> names;
@@ -31,9 +31,8 @@ public:
         for (std::filesystem::directory_iterator it(root,ec), end; !ec && it != end; it.increment(ec)) {
             const auto& path = it->path();
             const auto name = path.stem().string();
-            if (!it->is_regular_file(ec) || !validName(name)) continue;
-            if (path.extension() == suffix(replay)) names.push_back(name);
-            else if (replay && path.extension() == ".rpl") names.push_back(name+".rpl");
+            const int kind = it->is_regular_file(ec) ? fledge::files::matchKind(name, path.extension().string(), replay) : 0;
+            if (kind) names.push_back(kind == 1 ? name : name+".rpl");
         }
         std::sort(names.begin(),names.end());
         return names;
@@ -41,16 +40,18 @@ public:
     static bool write(const std::filesystem::path& root,const std::string& name,bool replay,
                       const MatchFile& data,std::string& error) {
         if (!validName(name)) { error="Invalid slot name"; return false; }
-        ByteWriter w;
-        w.u32(magic); w.u16(1); w.u8(replay);
-        w.str(data.map); w.str(data.setup); w.u64(data.seed); w.u64(data.contentHash);
-        if (replay) w.str(data.replay.encode());
-        else {
-            if (data.simulation.empty() || data.bots.size()>255) { error="Incomplete match snapshot"; return false; }
-            w.str(data.simulation); w.u8(uint8_t(data.bots.size()));
-            for (const auto& [player,state] : data.bots) { w.u8(player); w.str(state); }
+        if (!replay && (data.simulation.empty() || data.bots.size()>255)) { error="Incomplete match snapshot"; return false; }
+        const std::string record = replay ? data.replay.encode() : std::string();
+        const std::string& body = replay ? record : data.simulation;
+        size_t size = body.size() + data.map.size() + data.setup.size() + 35; // with the numbers of the head
+        ByteWriter players;
+        if (!replay) {
+            players.u8(uint8_t(data.bots.size()));
+            for (const auto& [player,state] : data.bots) { players.u8(player); players.str(state); }
         }
-        if (w.buf.size() > maxBytes) { error="Match file exceeds size limit"; return false; }
+        size += players.buf.size();
+        if (size > maxBytes) { error="Match file exceeds size limit"; return false; }
+        const auto head = fledge::files::matchHead(data.map, data.setup, data.seed, data.contentHash, replay, body.size());
         std::error_code ec;
         std::filesystem::create_directories(root,ec);
         if (ec) { error=ec.message(); return false; }
@@ -58,7 +59,9 @@ public:
         auto temp = target;
         temp += "." + std::to_string(std::random_device{}()) + ".tmp";
         std::ofstream out(temp,std::ios::binary|std::ios::trunc);
-        out.write(reinterpret_cast<const char*>(w.buf.data()), std::streamsize(w.buf.size()));
+        out.write(reinterpret_cast<const char*>(head.data()), std::streamsize(head.size()));
+        out.write(body.data(), std::streamsize(body.size()));
+        out.write(reinterpret_cast<const char*>(players.buf.data()), std::streamsize(players.buf.size()));
         out.close();
         if (out) std::filesystem::rename(temp,target,ec);
         if (!out || ec) {
@@ -116,28 +119,25 @@ private:
             result = std::move(data);
             return true;
         }
-        ByteReader r(reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size());
-        if (r.u32()!=magic || r.u16()!=1 || r.u8()!=uint8_t(replay)) { error="Unsupported match file"; return false; }
+        std::array<fledge::files::PlayerPlace, 255> players;
+        const auto at = fledge::files::matchPlaces({reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size()}, replay, players);
+        using fledge::files::MatchFault;
+        if (at.fault == MatchFault::Unknown) { error="Unsupported match file"; return false; }
+        // The generation is told before the client tries to locate the old map or compare data hashes.
+        if (at.fault == MatchFault::Old) { error=kLegacySaveError; return false; }
         MatchFile data;
-        data.map=r.str(); data.setup=r.str(); data.seed=r.u64(); data.contentHash=r.u64();
-        if (replay) {
-            if (!data.replay.decode(r.str(),&error)) return false;
-        } else {
-            data.simulation=r.str();
-            // Report the generation before the client tries to locate the old map or compare data hashes.
-            ByteReader header(reinterpret_cast<const uint8_t*>(data.simulation.data()),data.simulation.size());
-            if (header.u32() == kLegacySimulationSaveMagic) { error=kLegacySaveError; return false; }
-            const auto count=r.u8();
-            for (unsigned i=0; i<count && r.ok(); ++i) {
-                const auto player=r.u8();
-                data.bots.emplace_back(player,r.str());
-            }
+        if (replay && !data.replay.decode(bytes.substr(size_t(at.body),size_t(at.bodySize)),&error)) return false;
+        if (at.fault != MatchFault::None) { error="Invalid match file"; return false; }
+        data.map=bytes.substr(size_t(at.map),size_t(at.mapSize)); data.setup=bytes.substr(size_t(at.setup),size_t(at.setupSize));
+        data.seed=at.seed; data.contentHash=at.content;
+        if (!replay) {
+            for (int i=0; i<at.players; ++i)
+                data.bots.emplace_back(uint8_t(players[size_t(i)].player),bytes.substr(size_t(players[size_t(i)].at),size_t(players[size_t(i)].size)));
+            data.simulation=bytes.substr(size_t(at.body),size_t(at.bodySize));
         }
-        if (!r.ok() || !r.atEnd() || data.map.empty()) { error="Invalid match file"; return false; }
         result=std::move(data);
         return true;
     }
-    static constexpr uint32_t magic=0x464d5641;
     static constexpr size_t maxBytes=256u<<20;
     static const char* suffix(bool replay) { return replay ? ".avreplay" : ".avsave"; }
 };

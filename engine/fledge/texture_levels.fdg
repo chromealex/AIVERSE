@@ -1,0 +1,232 @@
+// Textures whose levels come one after another, coarse ones first: a texture can be sampled when its coarsest level is whole, and then down to
+// the finest level that is there with all coarser ones.
+use gpu
+use gpu_draw
+use texture_layout
+use texture_residency
+use texture_stream
+
+struct Entry {
+	states: [u8] // of texture_residency, for each level and layer
+	levels: int
+	layers: int
+	finest: int // that can be sampled, `levels` if there is none
+	claimed: int
+	failed: bool
+}
+
+value struct Coming {
+	ticket: long
+	id: long
+	part: int // level*layers+layer
+}
+
+value struct Arrived {
+	id: long
+	part: int
+	ok: bool
+}
+
+struct Levels {
+	s: texture_stream.Stream
+	entries: [Entry] // at the places of the stream
+	tops: [long] // for each place finest+1, levels<<8, claimed<<32, 1<<16 when it failed: C++ looks there
+	coming: [Coming] // in the order of the tickets
+	arrived: [Arrived] // by the last `drain`
+	error: str
+}
+
+fn levels(g: gpu.Gpu, limits: texture_stream.Limits) -> Levels {
+	return Levels { s: texture_stream.stream(g, limits), entries: [], tops: [], coming: [], arrived: [], error: "" }
+}
+
+fn _no(l: Levels, why: str) -> long {
+	l.error = why
+	return 0
+}
+
+fn _top(l: Levels, at: int) {
+	let e = l.entries[at]
+	l.tops[at] = long(e.claimed)<<32|(e.failed ? 0x10000 : 0)|long(e.levels<<8)|(e.finest<e.levels ? long(e.finest+1) : 0)
+}
+
+fn create(l: Levels, d: gpu_draw.TextureDesc) -> long {
+	d.levels = max(1, d.levels)
+	let id = texture_stream.create(l.s, d)
+	if id==0 { return _no(l, l.s.error) }
+	let at = texture_stream.place(l.s, id)
+	if at==len(l.entries) {
+		push(l.entries, Entry { states: [], levels: 0, layers: 0, finest: 0, claimed: 0, failed: false })
+		push(l.tops, 0)
+	}
+	let e = l.entries[at] // the memory of one that was here before
+	let parts = d.levels*d.layers
+	while len(e.states)>parts { pop(e.states) }
+	for i in 0..len(e.states) { e.states[i] = texture_residency.ABSENT }
+	while len(e.states)<parts { push(e.states, texture_residency.ABSENT) }
+	e.levels = d.levels
+	e.layers = d.layers
+	e.finest = d.levels
+	e.claimed = 0
+	e.failed = false
+	_top(l, at)
+	l.error = ""
+	return id
+}
+
+fn failed(l: Levels, id: long) -> bool {
+	let at = texture_stream.place(l.s, id)
+	return at<0||l.entries[at].failed||l.s.held[at].failed
+}
+
+// The next part that is missing and nobody has, or -1. It has to come with `put`, or go back with `give_up`.
+fn claim(l: Levels, id: long) -> int {
+	if failed(l, id) {
+		_no(l, "invalid or failed texture residency resource/producer")
+		return -1
+	}
+	let at = texture_stream.place(l.s, id)
+	let e = l.entries[at]
+	let part = texture_residency.next(e.states, e.levels, e.layers)
+	if part<0 {
+		_no(l, "no missing subresource available to stage")
+		return -1
+	}
+	e.states[part] = texture_residency.CLAIMED
+	e.claimed++
+	_top(l, at)
+	return part
+}
+
+fn _absent(l: Levels, id: long, part: int) {
+	let at = texture_stream.place(l.s, id)
+	if at<0||l.entries[at].states[part]!=texture_residency.CLAIMED { return }
+	l.entries[at].states[part] = texture_residency.ABSENT
+	l.entries[at].claimed--
+	_top(l, at)
+}
+
+fn give_up(l: Levels, id: long, part: int, why: str) {
+	_absent(l, id, part)
+	l.error = why
+}
+
+fn region(l: Levels, id: long, part: int) -> gpu_draw.Region {
+	let at = texture_stream.place(l.s, id)
+	let h = l.s.held[at]
+	let level = part/h.layers
+	return gpu_draw.Region { level, layer: part%h.layers, x: 0, y: 0, z: 0, w: texture_layout.at_level(h.width, level),
+		h: texture_layout.at_level(h.height, level), depth: h.dimension==gpu_draw.D3 ? texture_layout.at_level(h.depth, level) : 1,
+		pitch: 0, slice: 0, quick: false }
+}
+
+// Bytes of a claimed part, 0 if it can never go through the limits; then it is given up.
+fn bytes(l: Levels, id: long, part: int) -> long {
+	let r = region(l, id, part)
+	let row = long(r.w)*texture_layout.pixel_bytes(l.s.held[texture_stream.place(l.s, id)].format)
+	let n = texture_layout.times(row*r.h, r.depth)
+	if row*r.h<=0x7FFFFFFF&&n>0&&n<=l.s.limits.waiting&&n<=l.s.limits.frame { return n }
+	give_up(l, id, part, "mip exceeds available staging/frame budget or pitch limits")
+	return 0
+}
+
+// The pixels of a claimed part, packed tightly. A ticket, or 0: then it is given up and can be claimed again.
+fn put(l: Levels, id: long, part: int, pixels: ptr, size: long) -> long {
+	let n = failed(l, id) ? 0 : texture_stream.wanted(l.s, id, region(l, id, part), size)
+	if n==0 {
+		give_up(l, id, part, failed(l, id) ? "unknown/failed stream resource or null upload buffer" : l.s.error)
+		return 0
+	}
+	texture_stream.make_room(l.s, 1, n)
+	let from = texture_stream.free_at(l.s, n)
+	gpu.copy(gpu.inside(l.s.ring, from), pixels, n)
+	let ticket = texture_stream.put(l.s, id, from, n)
+	push(l.coming, Coming { ticket, id, part })
+	l.error = ""
+	return ticket
+}
+
+// Forgets what was to come up to a ticket, for one ticket, or for a texture.
+fn _forget(l: Levels, upto, ticket, id: long) {
+	var to = 0
+	for i in 0..len(l.coming) {
+		let c = l.coming[i]
+		if c.ticket<=upto||c.ticket==ticket||c.id==id { continue }
+		l.coming[to] = c
+		to++
+	}
+	while len(l.coming)>to { pop(l.coming) }
+}
+
+// Sends what waits. Each part that has `arrived` counts after `settle`, so that a caller can tell of them one after another.
+fn drain(l: Levels) -> int {
+	while len(l.arrived)>0 { pop(l.arrived) }
+	let sent = texture_stream.drain(l.s)
+	if sent==0 { return 0 }
+	// both are in the order of the tickets
+	var at = 0
+	for i in 0..sent {
+		let x = l.s.sent[i]
+		while at<len(l.coming)&&l.coming[at].ticket<x.ticket { at++ }
+		if at<len(l.coming)&&l.coming[at].ticket==x.ticket { push(l.arrived, Arrived { id: x.id, part: l.coming[at].part, ok: x.ok }) }
+	}
+	_forget(l, l.s.sent[sent-1].ticket, 0, 0)
+	// what the stream took out after a failure does not come any more
+	for i in 0..sent {
+		if !l.s.sent[i].ok { _forget(l, 0, 0, l.s.sent[i].id) }
+	}
+	texture_stream.tidy(l.s)
+	return sent
+}
+
+// Part `i` of `arrived` counts from now on. False if its texture is gone by now.
+fn settle(l: Levels, i: int) -> bool {
+	if i>=len(l.arrived) { return false }
+	let x = l.arrived[i]
+	let at = texture_stream.place(l.s, x.id)
+	if at<0 { return false }
+	let e = l.entries[at]
+	e.states[x.part] = x.ok ? texture_residency.RESIDENT : texture_residency.ABSENT
+	e.claimed--
+	if !x.ok { e.failed = true }
+	while e.finest>0&&texture_residency.whole(e.states, e.finest-1, e.layers) { e.finest-- }
+	_top(l, at)
+	return true
+}
+
+fn cancel(l: Levels, ticket: long) -> bool {
+	for c in l.coming {
+		if c.ticket!=ticket { continue }
+		if !texture_stream.cancel(l.s, ticket) { return false }
+		_absent(l, c.id, c.part)
+		_forget(l, 0, ticket, 0)
+		return true
+	}
+	return false
+}
+
+fn destroy(l: Levels, id: long) -> bool {
+	let at = texture_stream.place(l.s, id)
+	if at<0 { return false }
+	_forget(l, 0, 0, id)
+	let states = l.entries[at].states
+	while len(states)>0 { pop(states) }
+	return texture_stream.destroy(l.s, id)
+}
+
+fn shutdown(l: Levels) {
+	while len(l.coming)>0 { pop(l.coming) }
+	texture_stream.shutdown(l.s)
+}
+
+// The finest level that can be sampled, -1 if the texture cannot be used yet.
+fn finest(l: Levels, id: long) -> int {
+	if failed(l, id) { return -1 }
+	let e = l.entries[texture_stream.place(l.s, id)]
+	return e.finest<e.levels ? e.finest : -1
+}
+
+fn claimed(l: Levels, id: long) -> int {
+	let at = texture_stream.place(l.s, id)
+	return at<0 ? 0 : l.entries[at].claimed
+}

@@ -1,4 +1,4 @@
-// Traced lighting ("trace" tier, Shaders.h NEMI_*_TRACE / NEMI_*_SSR). No ray-tracing API: the GLES 3.0
+// Traced lighting ("trace" tier, sun_shadow.fdg, screen_rays.fdg). No ray-tracing API: the GLES 3.0
 // floor has none, so the rays are marched in the fragment shaders against data every backend has.
 //
 //   * Terrain shadows: every lit shader marches the sun ray over a 16-bit height map of the whole
@@ -12,7 +12,7 @@
 // Cost: ~20 height-map samples per lit pixel + one fullscreen blit + up to 20 depth samples per water
 // pixel. High shadows only (desktop, recent phones); the quality governor turns it off with them.
 #include "Renderer3D.h"
-#include "Shaders.h"
+#include "shaders/generated/scene_copy.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -36,7 +36,7 @@ bool Renderer3D::traceActive() const {
 }
 
 bool SceneCapturePass::init(Renderer3D& r) {
-    gfx::ShaderDesc bs; bs.glslVertex = shaders::kBlitVS; bs.glslFragment = shaders::kBlitFS; bs.msl = shaders::kBlitMSL;
+    gfx::ShaderDesc bs; bs.glslVertex = scene_copy::kVertex; bs.glslFragment = scene_copy::kFragment; bs.msl = scene_copy::kMetal;
     bs.uniformSlots = 1; bs.textureSlots = 2; bs.label = "scene blit";
     blitShader_ = r.dev_->createShader(bs);
     if (!blitShader_.valid()) return false;

@@ -1,0 +1,509 @@
+// Icons of a game on every platform: what "icons" of game.json asks for, how one is drawn, which files a build gets and the texts
+// among them, what is wrong with the pictures, and the sheet of previews. docs/game-format.md, "Icons and splash".
+use game_data as data
+use pictures
+
+// How an icon is drawn from a picture: a transparent `margin` around a body, whose corners `corner` rounds; the body has the
+// colour and holds the picture with `padding` around it. All three are parts of the size.
+value struct IconLook {
+	padding, margin, corner: f32
+	colour: pictures.Color
+	has_colour, opaque, circle: bool
+}
+
+// The order of the looks and of their pictures. LAYERS has the colour and the padding of the adaptive icon.
+const IOS = 0
+const MAC = 1
+const WINDOWS = 2
+const WEB = 3
+const MASKABLE = 4
+const TOUCH = 5
+const LINUX = 6
+const LEGACY = 7
+const ROUND = 8
+const LAYERS = 9
+
+// More pictures, after those of the looks.
+const MASTER = 9
+const FRONT = 10
+const BACK = 11
+const SINGLE = 12
+
+struct Icons {
+	looks: [IconLook]
+	images: [str]
+}
+
+fn plain() -> IconLook {
+	let none_yet = pictures.Color { r: 0.0, g: 0.0, b: 0.0, a: 0.0 }
+	return IconLook { padding: 0.0, margin: 0.0, corner: 0.0, colour: none_yet, has_colour: false, opaque: false, circle: false }
+}
+
+fn _number(at: data.Node, name: str, otherwise, most: f32) -> f32 {
+	let x = data.member(at, name)
+	return min(max(x.kind==data.NUMBER ? f32(f64(x.text)) : otherwise, 0.0), most)
+}
+
+fn _digit(c: int) -> int {
+	if c>='0'&&c<='9' { return c-'0' }
+	let low = c|32
+	return low>='a'&&low<='f' ? low-'a'+10 : -1
+}
+
+// "#1b2", "#1b2a", "#1b2a3a", "#1b2a3aff" or a list of three or four numbers.
+fn colour_of(x: data.Node) -> pictures.Color? {
+	let c: [f32] = [0.0, 0.0, 0.0, 1.0]
+	if x.kind==data.LIST {
+		let n = len(x.items)
+		if n!=3&&n!=4 { return none }
+		for i in 0..n { if x.items[i].kind==data.NUMBER { c[i] = f32(f64(x.items[i].text)) } }
+	} else {
+		let s = x.kind==data.TEXT ? x.text : ""
+		if !starts_with(s, "#") { return none }
+		let short = len(s)<6
+		let n = short ? len(s)-1 : (len(s)-1)/2
+		if n<3||n>4||!short&&len(s)%2==0 { return none }
+		for i in 0..n {
+			let high = _digit(s[short ? 1+i : 1+2*i])
+			let low = _digit(s[short ? 1+i : 2+2*i])
+			if high<0||low<0 { return none }
+			c[i] = f32(high*16+low)/255.0
+		}
+	}
+	return pictures.Color { r: c[0], g: c[1], b: c[2], a: c[3] }
+}
+
+fn _asked(at: data.Node, where: str) -> pictures.Color! {
+	if let c = colour_of(data.member(at, "background")) { return c }
+	fail(where+".background: expected a colour like \"#1b2a3a\"")
+}
+
+fn _read(w: Icons, i: int, from: data.Node, where: str) -> ! {
+	if from.kind==data.NOTHING { return }
+	if from.kind==data.TEXT {
+		w.images[i] = from.text
+		return
+	}
+	if from.kind!=data.OBJECT { fail(where+": expected an image path or an object {\"image\", \"background\", \"padding\", ...}") }
+	w.images[i] = data.text_in(from, "image", w.images[i])
+	var l = w.looks[i]
+	if data.has_name(from, "background") {
+		l.colour = _asked(from, where)?
+		l.has_colour = true
+	}
+	l.padding = _number(from, "padding", l.padding, 0.45)
+	l.margin = _number(from, "margin", l.margin, 0.45)
+	l.corner = _number(from, "cornerRadius", l.corner, 0.5)
+	if data.has_name(from, "circle") {
+		let c = data.member(from, "circle")
+		l.circle = c.kind==data.TRUTH&&c.text=="true"
+	}
+	w.looks[i] = l
+}
+
+fn settings(game: data.Node) -> Icons! {
+	let j = data.member(game, "icons")
+	if j.kind!=data.NOTHING&&j.kind!=data.OBJECT&&j.kind!=data.TEXT { fail("icons: expected an object (or an image path)") }
+	let w = Icons { looks: array(10, plain()), images: array(13, "") }
+	w.images[MASTER] = j.kind==data.TEXT ? j.text : data.text_in(j, "default", data.text_in(game, "icon", ""))
+	// Of the icons that have to be opaque squares.
+	var square = plain()
+	square.opaque = true
+	if data.has_name(j, "background") {
+		square.colour = _asked(j, "icons")?
+		square.has_colour = true
+	}
+	square.padding = _number(j, "padding", 0.0, 0.45)
+	square.corner = _number(j, "cornerRadius", 0.0, 0.5)
+
+	w.looks[IOS] = square
+	w.looks[IOS].corner = 0.0 // the system draws the round shape
+	_read(w, IOS, data.member(j, "ios"), "icons.ios")?
+	w.looks[IOS].opaque = true
+	w.looks[MAC].margin = 0.09765625 // the grid of macOS 11: a body of 824 pixels on 1024
+	w.looks[MAC].corner = 0.225
+	_read(w, MAC, data.member(j, "macos"), "icons.macos")?
+	_read(w, WINDOWS, data.member(j, "windows"), "icons.windows")?
+	_read(w, LINUX, data.member(j, "linux"), "icons.linux")?
+	let web = data.member(j, "web")
+	if web.kind==data.OBJECT||web.kind==data.TEXT { _read(w, WEB, web, "icons.web")? }
+	w.looks[TOUCH] = square
+	w.looks[MASKABLE] = square
+	w.looks[MASKABLE].padding = max(square.padding, 0.1) // a circle of 80 % is always seen
+	w.images[TOUCH] = w.images[WEB]
+	w.images[MASKABLE] = w.images[WEB]
+	_read(w, TOUCH, data.member(web, "appleTouch"), "icons.web.appleTouch")?
+	_read(w, MASKABLE, data.member(web, "maskable"), "icons.web.maskable")?
+	w.looks[TOUCH].opaque = true
+	w.looks[MASKABLE].opaque = true
+	_android(w, data.member(j, "android"), square)?
+	return w
+}
+
+fn _android(w: Icons, from: data.Node, square: IconLook) -> ! {
+	if from.kind!=data.NOTHING&&from.kind!=data.OBJECT { fail("icons.android: expected an object {\"legacy\", \"foreground\", \"background\", ...}") }
+	var layers = plain()
+	layers.colour = pictures.Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }
+	if data.has_name(from, "background") {
+		let back = data.member(from, "background")
+		if back.kind==data.TEXT&&back.text!=""&&!starts_with(back.text, "#") { w.images[BACK] = back.text } else {
+			let c = colour_of(back)
+			if c==none { fail("icons.android.background: expected a colour (\"#1b2a3a\") or an image path") }
+			layers.colour = c??layers.colour
+			layers.has_colour = true
+		}
+	} else if square.has_colour {
+		layers.colour = square.colour
+		layers.has_colour = true
+	}
+	w.images[FRONT] = data.text_in(from, "foreground", "")
+	w.images[SINGLE] = data.text_in(from, "monochrome", "")
+	layers.padding = data.has_name(from, "foregroundPadding") ? _number(from, "foregroundPadding", 0.0, 0.45) : -1.0
+	w.looks[LAYERS] = layers
+	var old = square
+	old.opaque = false
+	old.has_colour = layers.has_colour||square.has_colour
+	old.colour = layers.has_colour ? layers.colour : square.colour
+	old.margin = 0.04
+	if old.corner<=0.0 { old.corner = 0.12 }
+	w.looks[LEGACY] = old
+	_read(w, LEGACY, data.member(from, "legacy"), "icons.android.legacy")?
+	w.looks[ROUND] = w.looks[LEGACY]
+	w.looks[ROUND].circle = true
+	w.images[ROUND] = w.images[LEGACY]
+	_read(w, ROUND, data.member(from, "round"), "icons.android.round")?
+}
+
+// ---- drawing
+
+fn _round(v: f32) -> int = pictures.nearest(v)
+
+fn empty(size: int) -> pictures.Picture = pictures.Picture { w: size, h: size, px: array(size*size*4, 0) }
+
+// The picture as large as it fits into wide x high.
+fn inside(p: pictures.Picture, wide, high: int) -> pictures.Picture {
+	let k = min(f64(wide)/f64(p.w), f64(high)/f64(p.h))
+	let w = max(1, int(f64(p.w)*k+0.5))
+	let h = max(1, int(f64(p.h)*k+0.5))
+	return w==p.w&&h==p.h ? p : pictures.Picture { w: w, h: h, px: pictures.resized(p, w, h) }
+}
+
+fn drawn(from: pictures.Picture, size: int, l: IconLook) -> [u8] {
+	let margin = _round(f32(size)*l.margin)
+	let side = max(1, size-2*margin)
+	let body = empty(side)
+	if l.has_colour { pictures.paint(body, l.colour) }
+	let room = max(1, _round(f32(side)*(1.0-2.0*l.padding)))
+	let art = inside(from, room, room)
+	pictures.blit(body, art, (side-art.w)/2, (side-art.h)/2, 1.0)
+	if l.circle { pictures.mask(body, pictures.CIRCLE, 0.0) } else if l.corner>0.0 { pictures.mask(body, pictures.ROUNDED, l.corner*f32(side)) }
+	let out = empty(size)
+	pictures.blit(out, body, margin, margin, 1.0)
+	if l.opaque { pictures.flatten(out.px, l.has_colour ? l.colour : pictures.edge(from)) }
+	return out.px
+}
+
+// ---- files
+
+// A picture to make: its file, what it shows (ICON has a look, the others are layers of Android) and its size.
+const ICON = 0
+const FOREGROUND = 1
+const BACKGROUND = 2
+const MONOCHROME = 3
+const WHOLE = 4 // the layers together
+
+struct Jobs {
+	files: [str]
+	rows: [int] // of each: what, its look, its size
+}
+
+fn _job(to: Jobs, file: str, what, look, size: int) {
+	push(to.files, file)
+	push(to.rows, what)
+	push(to.rows, look)
+	push(to.rows, size)
+}
+
+// Idiom, points and scale of the icons in the catalogue of iOS. Their pixels follow from the last two.
+let _CATALOGUE = [
+	"iphone 20 2", "iphone 20 3", "iphone 29 2", "iphone 29 3", "iphone 40 2", "iphone 40 3", "iphone 60 2", "iphone 60 3", "ipad 20 1",
+	"ipad 20 2", "ipad 29 1", "ipad 29 2", "ipad 40 1", "ipad 40 2", "ipad 76 1", "ipad 76 2", "ipad 83.5 2", "ios-marketing 1024 1"
+]
+let _DENSITIES = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]
+let _QUARTERS = [4, 6, 8, 12, 16] // pixels for four dp
+let _LINUX_SIZES = [16, 22, 24, 32, 48, 64, 128, 256, 512]
+let _ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 256]
+
+fn _pixels(entry: [str]) -> int = int(f64(entry[1])*f64(entry[2]))
+
+fn _square(size: str) -> str = size+"x"+size
+
+// The files with pictures for a platform. `name` is that of the program; of Android `back` and `single`: whether there are pictures
+// for the background and in one colour.
+fn jobs(platform, name: str, back, single: bool) -> Jobs {
+	let out = Jobs { files: [], rows: [] }
+	match platform {
+		"ios" => {
+			let sizes: [int] = []
+			for x in _CATALOGUE { push(sizes, _pixels(split(x, " "))) }
+			for px in unique(sizes) { _job(out, $"icon_{px}.png", ICON, IOS, px) }
+		}
+		"macos" => {
+			for px in [16, 32, 128, 256, 512] {
+				let size = _square(str(px))
+				_job(out, $"icon_{size}.png", ICON, MAC, px)
+				_job(out, $"icon_{size}@2x.png", ICON, MAC, px*2)
+			}
+		}
+		"android" => {
+			for i in 0..len(_DENSITIES) {
+				let at = "mipmap-"+_DENSITIES[i]+"/ic_launcher"
+				let old = _QUARTERS[i]*12
+				let layer = _QUARTERS[i]*27
+				_job(out, at+".png", ICON, LEGACY, old)
+				_job(out, at+"_round.png", ICON, ROUND, old)
+				_job(out, at+"_foreground.png", FOREGROUND, LAYERS, layer)
+				if back { _job(out, at+"_background.png", BACKGROUND, LAYERS, layer) }
+				if single { _job(out, at+"_monochrome.png", MONOCHROME, LAYERS, layer) }
+			}
+		}
+		"web" => {
+			_job(out, "favicon-32.png", ICON, WEB, 32)
+			_job(out, "apple-touch-icon.png", ICON, TOUCH, 180)
+			for px in [192, 512] {
+				_job(out, $"icons/icon-{px}.png", ICON, WEB, px)
+				_job(out, $"icons/maskable-{px}.png", ICON, MASKABLE, px)
+			}
+		}
+		_ => { for px in _LINUX_SIZES { _job(out, _square(str(px))+"/apps/"+name+".png", ICON, LINUX, px) } }
+	}
+	return out
+}
+
+// The pictures within app.ico, favicon.ico and AppIcon.icns; those of the last have a name of four letters.
+fn parts(platform: str) -> Jobs {
+	let out = Jobs { files: [], rows: [] }
+	match platform {
+		"windows" => { for px in _ICO_SIZES { _job(out, "", ICON, WINDOWS, px) } }
+		"web" => { for px in [16, 32, 48] { _job(out, "", ICON, WEB, px) } }
+		_ => {
+			// 16 and 32 pixels are is32 and il32: Finder shows icp4 and icp5 with PNG inside as noise.
+			let names = ["is32", "il32", "ic11", "ic12", "ic07", "ic13", "ic08", "ic14", "ic09", "ic10"]
+			let sizes = [16, 32, 32, 64, 128, 256, 256, 512, 512, 1024]
+			for i in 0..len(names) { _job(out, names[i], ICON, MAC, sizes[i]) }
+		}
+	}
+	return out
+}
+
+const _BY = "\"info\": { \"author\": \"nemibuild\", \"version\": 1 }\n}\n"
+
+fn ios_folder() -> str = "{\n  "+_BY
+
+fn ios_catalogue() -> str {
+	let rows: [str] = []
+	for x in _CATALOGUE {
+		let e = split(x, " ")
+		push(rows, "    { "+$"\"filename\": \"icon_{_pixels(e)}.png\", \"idiom\": \"{e[0]}\", \"scale\": \"{e[2]}x\", \"size\": \"{_square(e[1])}\""+" }")
+	}
+	return "{\n  \"images\": [\n"+join(rows, ",\n")+"\n  ],\n  "+_BY
+}
+
+fn _two(v: f32) -> str {
+	let digits = "0123456789abcdef"
+	let b = pictures.byte(v)
+	return digits[b/16..b/16+1]+digits[b%16..b%16+1]
+}
+
+fn hex(c: pictures.Color) -> str = "#"+_two(c.r)+_two(c.g)+_two(c.b)
+
+const _XML = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+
+fn android_colour(c: pictures.Color) -> str {
+	return _XML+"<resources>\n    <color name=\"ic_launcher_background\">"+hex(c)+"</color>\n</resources>\n"
+}
+
+fn android_layers(back, single: bool) -> str {
+	var out = _XML+"<adaptive-icon xmlns:android=\"http://schemas.android.com/apk/res/android\">\n"
+	out += _layer("background", back ? "@mipmap" : "@color")+_layer("foreground", "@mipmap")
+	if single { out += _layer("monochrome", "@mipmap") }
+	return out+"</adaptive-icon>\n"
+}
+
+fn _layer(name, kind: str) -> str = "    <"+name+" android:drawable=\""+kind+"/ic_launcher_"+name+"\" />\n"
+
+// The first letters of a name, `most` bytes of UTF-8 without a cut letter.
+fn _short(name: str, most: int) -> str {
+	if len(name)<=most { return name }
+	var end = most
+	while end>0&&(name[end]&0xC0)==0x80 { end-- }
+	return name[..end]
+}
+
+const _DARK = "#0f1214"
+
+fn web_manifest(name, id, orientation, back, theme: str) -> str {
+	let out = data.new_object()
+	let under = back=="" ? _DARK : back
+	let names = ["name", "short_name", "id", "start_url", "scope", "display", "orientation", "background_color", "theme_color"]
+	let values = [name, _short(name, 12), id, "./", "./", "fullscreen", orientation, under, theme=="" ? under : theme]
+	for i in 0..len(names) { data.put(out, names[i], data.text_of(values[i])) }
+	let kinds = data.new_list()
+	push(kinds.items, data.text_of("games"))
+	data.put(out, "categories", kinds)
+	let icons = data.new_list()
+	for px in [192, 512] {
+		for kind in ["any", "maskable"] {
+			let x = data.new_object()
+			data.put(x, "src", data.text_of("icons/"+(kind=="any" ? "icon-" : "maskable-")+$"{px}.png"))
+			data.put(x, "sizes", data.text_of(_square(str(px))))
+			data.put(x, "type", data.text_of("image/png"))
+			data.put(x, "purpose", data.text_of(kind))
+			push(icons.items, x)
+		}
+	}
+	data.put(out, "icons", icons)
+	return data.indented(out, 2)+"\n"
+}
+
+fn web_head(back, theme: str) -> str {
+	let c = theme!="" ? theme : back!="" ? back : _DARK
+	return "<link rel=\"icon\" href=\"favicon.ico\" sizes=\"any\">\n<link rel=\"icon\" type=\"image/png\" sizes=\"32x32\" href=\"favicon-32.png\">\n<link rel=\"apple-touch-icon\" href=\"apple-touch-icon.png\">\n<link rel=\"manifest\" href=\"manifest.webmanifest\">\n<meta name=\"theme-color\" content=\""+c+"\">\n"
+}
+
+fn linux_entry(name, program: str) -> str {
+	return $"[Desktop Entry]\nType=Application\nName={name}\nExec={program}\nIcon={program}\nCategories=Game;StrategyGame;\nTerminal=false\n"
+}
+
+// ---- what is wrong
+
+let _KEYS = ["ios", "macos", "windows", "web", "web.maskable", "web.appleTouch", "linux", "android.legacy", "android.round", "default", "android.foreground", "android.background", "android.monochrome"]
+
+// The order in which the first use of a picture gives the key that is named.
+let _USES = [9, 0, 1, 2, 3, 5, 4, 6, 7, 8, 10, 11, 12]
+
+// Every picture once, in the order of the names: its path and the setting that asks for it.
+fn uses(images: [str]) -> [str] {
+	let keys: {str: str} = {}
+	let paths: [str] = []
+	for i in _USES {
+		let path = images[i]
+		if path==""||has(keys, path) { continue }
+		keys[path] = "icons."+_KEYS[i]
+		push(paths, path)
+	}
+	sort(paths)
+	let out: [str] = []
+	for p in paths {
+		push(out, p)
+		push(out, keys[p])
+	}
+	return out
+}
+
+fn issues(path, key: str, w, h: int) -> [str] {
+	let out: [str] = []
+	let is = $"{key}: {path} is {w}x{h}, "
+	if w!=h { push(out, is+"icons must be square (it is fitted with transparent bars)") }
+	let layer = key=="icons.android.foreground"||key=="icons.android.background"||key=="icons.android.monochrome"
+	let need = layer ? 432 : 1024
+	if min(w, h)<need { push(out, is+$"at least {need}x{need} is needed for sharp large icons") }
+	return out
+}
+
+fn see_through(path: str, on: pictures.Color, asked: bool) -> str {
+	let why = asked ? "" : " (its edge colour; set icons.background to choose)"
+	return "icons.ios: "+path+" has transparency; iOS icons must be opaque — flattened on "+hex(on)+why
+}
+
+// ---- previews
+
+// Each has a platform and a label (two texts), and what, look, size, mask (-1: none) and ten thousandths of the size for its corners.
+struct Previews {
+	texts: [str]
+	rows: [int]
+}
+
+fn _shown(to: Previews, platform, label: str, row: [int]) {
+	push(to.texts, platform)
+	push(to.texts, label)
+	for x in row { push(to.rows, x) }
+}
+
+fn _sizes(to: Previews, platform: str, look: int, sizes: [int]) {
+	for px in sizes { _shown(to, platform, str(px), [ICON, look, px, -1, 0]) }
+}
+
+fn previews() -> Previews {
+	let out = Previews { texts: [], rows: [] }
+	_sizes(out, "iOS", IOS, [20, 29, 40, 58, 60, 76, 80, 87, 120, 152, 167, 180])
+	_shown(out, "iOS", "180 HOME", [ICON, IOS, 180, pictures.ROUNDED, 2237]) // as on the home screen
+	_sizes(out, "macOS", MAC, [16, 32, 64, 128, 256])
+	_sizes(out, "Android", LEGACY, map(_QUARTERS, x => x*12))
+	_shown(out, "Android", "ROUND 192", [ICON, ROUND, 192, -1, 0])
+	_shown(out, "Android", "ADAPT CIRCLE", [WHOLE, LAYERS, 192, pictures.CIRCLE, 0])
+	_shown(out, "Android", "ADAPT SQUIRCLE", [WHOLE, LAYERS, 192, pictures.SQUIRCLE, 0])
+	_shown(out, "Android", "ADAPT ROUNDED", [WHOLE, LAYERS, 192, pictures.ROUNDED, 1600])
+	_sizes(out, "Windows", WINDOWS, map(_ICO_SIZES, x => x))
+	_shown(out, "Web", "FAV 16", [ICON, WEB, 16, -1, 0])
+	_shown(out, "Web", "FAV 32", [ICON, WEB, 32, -1, 0])
+	_shown(out, "Web", "APPLE 180", [ICON, TOUCH, 180, -1, 0])
+	_shown(out, "Web", "PWA 192", [ICON, WEB, 192, -1, 0])
+	_shown(out, "Web", "MASKABLE 192", [ICON, MASKABLE, 192, pictures.CIRCLE, 0])
+	_sizes(out, "Linux", LINUX, [16, 22, 24, 32, 48, 64, 128, 256])
+	return out
+}
+
+const _GAP = 10
+const _LABEL = 12
+const _TITLE = 80
+const _WIDEST = 1600
+
+fn _wide(label: str) -> int = len(label)*6
+
+// The sheet: a row for each platform on a chequered ground, with titles and labels. `places` gets its width and height, then x and y of
+// each picture. `texts`: the platform and the label of each.
+fn sheet(texts: [str], sizes, places: [int]) -> [u8] {
+	let titles: [int] = []
+	let rows: [int] = []
+	var x = _TITLE
+	var y = _GAP
+	var high = 0
+	var widest = 0
+	for i in 0..len(sizes) {
+		if i==0||texts[2*i]!=texts[2*i-2] {
+			if i>0 { y += high+_LABEL+2*_GAP }
+			push(titles, i)
+			push(rows, y)
+			x = _TITLE
+			high = 0
+		}
+		let w = max(sizes[i], _wide(texts[2*i+1])+2)
+		if x+w>_WIDEST {
+			y += high+_LABEL+_GAP
+			x = _TITLE
+			high = 0
+		}
+		places[2+2*i] = x+(w-sizes[i])/2
+		places[3+2*i] = y
+		x += w+_GAP
+		high = max(high, sizes[i])
+		widest = max(widest, x)
+	}
+	places[0] = widest+_GAP
+	places[1] = y+high+_LABEL+2*_GAP
+	let out = pictures.Picture { w: places[0], h: places[1], px: array(places[0]*places[1]*4, 255) }
+	for i in 0..len(out.px)/4 {
+		let light = (i%out.w/8+i/out.w/8)%2==1
+		out.px[4*i] = light ? 46 : 41
+		out.px[4*i+1] = light ? 48 : 43
+		out.px[4*i+2] = light ? 53 : 48
+	}
+	for i in 0..len(titles) { pictures.letters(out, _GAP, rows[i]+2, texts[2*titles[i]], pictures.Color { r: 1.0, g: 0.85, b: 0.45, a: 1.0 }, 1) }
+	for i in 0..len(sizes) {
+		let label = texts[2*i+1]
+		let left = places[2+2*i]+(sizes[i]-_wide(label))/2
+		pictures.letters(out, left, places[3+2*i]+sizes[i]+3, label, pictures.Color { r: 0.85, g: 0.88, b: 0.92, a: 1.0 }, 1)
+	}
+	return out.px
+}

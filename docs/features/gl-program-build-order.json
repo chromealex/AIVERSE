@@ -3,8 +3,8 @@
   "id": "gl-program-build-order",
   "owner": "render",
   "changed_paths": [
-    "engine/gfx/gl/ProgramBuildPool.h",
-    "engine/gfx/gl/GfxGL.cpp"
+    "engine/gfx/gl/fledge/opengl/build_queue.fdg",
+    "engine/gfx/gl/fledge/OpenGLDevice.cpp"
   ],
   "traits": {
     "editable": false,
@@ -93,7 +93,7 @@
     },
     "tests": {
       "status": "not_run",
-      "note": "No recorded test report in the repository. gl_program_build_pool has a new block for the order; see the handoff.",
+      "note": "No recorded test report in the repository. gl_program_build_pool (now the tests in build_queue.fdg) has a new block for the order; see the handoff.",
       "evidence": []
     },
     "handoff": {

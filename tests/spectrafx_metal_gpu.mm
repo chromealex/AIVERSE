@@ -11,7 +11,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "engine/fx/SpectraFxComputeShaders.h"
+#include "engine/compute/shaders/generated/particles.h"
 #include "engine/fx/SpectraFxGpuAlphaSort.h"
 #include "engine/fx/SpectraFxGpuCompaction.h"
 
@@ -128,11 +128,11 @@ int main() {
             return 77;
         }
         std::printf("[spectrafx-metal-gpu] device=%s\n",device.name.UTF8String);
-        auto evolution=compile(device,nemi::fx::kSpectraFxComputeMetal,
+        auto evolution=compile(device,nemi::compute::particles::moveToImage().metal.c_str(),
                                "evolution");
-        auto sorting=compile(device,nemi::fx::kSpectraFxAlphaSortMetal,
+        auto sorting=compile(device,nemi::compute::particles::sortByDepth().metal.c_str(),
                              "alpha-sort");
-        auto compaction=compile(device,nemi::fx::kSpectraFxCompactMetal,
+        auto compaction=compile(device,nemi::compute::particles::packSeen().metal.c_str(),
                                 "compaction");
         if(!evolution||!sorting||!compaction) return 1;
 
@@ -175,7 +175,7 @@ int main() {
         if(!command) return 1;
         encode(command,evolution,4,pos,vel,impacts,texture,nil,
                &evo,sizeof(evo));
-        encode(command,sorting,4,sortItems,nil,nil,texture,sorted,
+        encode(command,sorting,4,sortItems,nil,nil,sorted,texture,
                &order,sizeof(order));
         // Mirrors SpectraFxGpuAlphaSort: separate encoders for each pass,
         // with half as many compare lanes as padded particles.
@@ -184,17 +184,17 @@ int main() {
                 order.mode=1;
                 order.stage=stage;
                 order.pass=pass;
-                encode(command,sorting,2,sortItems,nil,nil,texture,sorted,
+                encode(command,sorting,2,sortItems,nil,nil,sorted,texture,
                        &order,sizeof(order));
             }
         order.mode=2;
         order.stage=order.pass=0;
-        encode(command,sorting,4,sortItems,nil,nil,texture,sorted,
+        encode(command,sorting,4,sortItems,nil,nil,sorted,texture,
                &order,sizeof(order));
-        encode(command,compaction,4,liveCount,args,nil,texture,dense,
+        encode(command,compaction,4,liveCount,args,nil,dense,texture,
                &compact,sizeof(compact));
         compact.mode=1;
-        encode(command,compaction,1,liveCount,args,nil,texture,dense,
+        encode(command,compaction,1,liveCount,args,nil,dense,texture,
                &compact,sizeof(compact));
 
         [command commit];

@@ -1,0 +1,384 @@
+// The icons and launch screens of a game as files: reads its pictures, draws every size and writes what each platform wants.
+// app_icons.fdg and launch_screens.fdg say what there is. docs/game-format.md, "Icons and splash".
+use app_icons as icons
+use fs
+use game_data as data
+use icon_set as art
+use launch_look as start
+use launch_screens as launch
+use pictures
+
+// A game and what its files need to know about it.
+struct Game {
+	dir: str
+	doc: data.Node // game.json
+	name, program, id, orientation: str
+	ask: fn(str, str, str) -> str // for "picture" and "png", see _picture and _png
+}
+
+struct Made {
+	files, warnings: [str]
+}
+
+fn _rooted(path: str) -> bool = starts_with(path, "/")||starts_with(path, "\\")||len(path)>1&&path[1]==':'
+
+fn _at(dir, path: str) -> str = dir==""||_rooted(path) ? path : ends_with(dir, "/")||ends_with(dir, "\\") ? dir+path : dir+"/"+path
+
+fn _folder(path: str) -> str {
+	var end = len(path)-1
+	while end>0&&path[end]!='/'&&path[end]!='\\' { end-- }
+	return path[..max(end, 0)]
+}
+
+fn _save(to: Made, path, bytes: str) {
+	let done = _written(path, bytes)
+	match done {
+		err(e) => push(to.warnings, "cannot write "+path)
+		_ => push(to.files, path)
+	}
+}
+
+fn _written(path, bytes: str) -> bool! {
+	fs.make_dir(_folder(path))?
+	fs.write(path, bytes)?
+	return true
+}
+
+// The answer to "picture" for a path: width, height and pixels with a space between them; "!" and what is wrong.
+fn _picture(g: Game, path: str) -> pictures.Picture! {
+	let said = g.ask("picture", path, "")
+	if starts_with(said, "!") { fail(said[1..]) }
+	let first = find(said[..12], " ")
+	let second = first+1+find(said[first+1..first+13], " ")
+	return pictures.Picture { w: int(said[..first]), h: int(said[first+1..second]), px: data.bytes_of(said[second+1..]) }
+}
+
+// The answer to "png" for a width and pixels.
+fn _png(g: Game, p: pictures.Picture) -> str = g.ask("png", str(p.w), str(p.px))
+
+// ---- icons
+
+fn _add(to, more: [u8]) { for b in more { push(to, b) } }
+
+// Pictures of kinds, those of the same kind once.
+struct _Set {
+	at: [int] // the place in `pictures` for each kind asked for
+	pictures: [pictures.Picture]
+	pngs: [str]
+}
+
+struct _Studio {
+	game: Game
+	art: art.Studio
+	icons: icons.Icons
+	made: Made
+}
+
+// The settings; the usual ones for a mistake in them.
+fn _settings(g: Game, to: Made) -> icons.Icons! {
+	let read = icons.settings(g.doc)
+	match read {
+		ok(all) => return all
+		err(e) => push(to.warnings, str(e)+" — иконки по умолчанию")
+	}
+	return icons.settings(data.new_object())
+}
+
+// Reads the settings and their pictures.
+fn _studio(g: Game, to: Made) -> _Studio! {
+	let all = _settings(g, to)?
+	if all.images[icons.MASTER]==""&&fs.exists(_at(g.dir, "icon.png")) { all.images[icons.MASTER] = "icon.png" } // its name before there were settings
+	let s = art.open(all, to.warnings)
+	let names = art.wanted(s)
+	let nothing = icons.empty(0)
+	let read = map(range(0, len(names)), i => nothing)
+	let faults = array(len(names), "")
+	parallel for i in 0..len(names) {
+		let one = _picture(g, _at(g.dir, names[i]))
+		match one {
+			ok(p) => read[i] = p
+			err(e) => faults[i] = str(e)
+		}
+	}
+	for i in 0..len(names) { if faults[i]=="" { s.sources[names[i]] = read[i] } else { s.faults[names[i]] = faults[i] } }
+	art.check(s)
+	return _Studio { game: g, art: s, icons: all, made: to }
+}
+
+fn _set(s: _Studio, kinds: [art.Kind]) -> _Set {
+	art.settle(s.art, kinds)
+	let known: {str: int} = {}
+	let once: [art.Kind] = []
+	let at: [int] = []
+	for k in kinds {
+		let key = $"{k.what} {k.look} {k.size}"
+		if !has(known, key) {
+			known[key] = len(once)
+			push(once, k)
+		}
+		push(at, known[key])
+	}
+	let nothing = icons.empty(0)
+	let all = map(range(0, len(once)), i => nothing)
+	let pngs: [str] = array(len(once), "")
+	parallel for i in 0..len(once) {
+		all[i] = art.drawn(s.art, once[i])
+		pngs[i] = _png(s.game, all[i])
+	}
+	return _Set { at: at, pictures: all, pngs: pngs }
+}
+
+// The .ico file with pictures of `set` from the place `from` on.
+fn _ico(set: _Set, from: int) -> str {
+	let sizes: [int] = []
+	let lengths: [int] = []
+	let bytes: [u8] = []
+	for i in from..len(set.at) {
+		let p = set.pictures[set.at[i]]
+		let part = p.w>=256 ? data.bytes_of(set.pngs[set.at[i]]) : pictures.bitmap(p)
+		push(sizes, p.w)
+		push(sizes, p.h)
+		push(lengths, len(part))
+		_add(bytes, part)
+	}
+	return str(pictures.ico(sizes, lengths, bytes))
+}
+
+fn _icns(set: _Set, from: int, names: [str]) -> str {
+	var all = ""
+	let lengths: [int] = []
+	let bytes: [u8] = []
+	for i in 0..len(names) {
+		let k = set.at[from+i]
+		all += names[i]
+		if names[i]!="is32"&&names[i]!="il32" {
+			push(lengths, len(set.pngs[k]))
+			_add(bytes, data.bytes_of(set.pngs[k]))
+			continue
+		}
+		// The oldest pictures have their alpha in a part of its own.
+		let px = set.pictures[k].px
+		let part = pictures.runs(px)
+		push(lengths, len(part))
+		_add(bytes, part)
+		all += names[i]=="is32" ? "s8mk" : "l8mk"
+		push(lengths, len(px)/4)
+		for x in 0..len(px)/4 { push(bytes, px[4*x+3]) }
+	}
+	return str(pictures.icns(all, lengths, bytes))
+}
+
+// Draws and writes the files with pictures of a platform into `dir`; those within its .ico or .icns stand behind them in the set.
+fn _write_icons(s: _Studio, platform, program, dir: str) -> _Set {
+	let named = s.icons.images
+	let jobs = icons.jobs(platform, program, named[icons.BACK]!="", named[icons.SINGLE]!="")
+	let kinds = art.kinds(jobs.rows)
+	if platform=="macos"||platform=="web" { for k in art.kinds(icons.parts(platform).rows) { push(kinds, k) } }
+	let set = _set(s, kinds)
+	for i in 0..len(jobs.files) { _save(s.made, _at(dir, jobs.files[i]), set.pngs[set.at[i]]) }
+	return set
+}
+
+fn _ios(s: _Studio, dir: str) {
+	let to = _at(dir, "AppIcon.appiconset")
+	let _ = _write_icons(s, "ios", "", to)
+	_save(s.made, to+"/Contents.json", icons.ios_catalogue())
+	_save(s.made, _at(dir, "Contents.json"), icons.ios_folder())
+}
+
+fn _mac(s: _Studio, dir: str) {
+	let set = _write_icons(s, "macos", "", _at(dir, "AppIcon.iconset"))
+	let names = icons.parts("macos").files
+	_save(s.made, _at(dir, "AppIcon.icns"), _icns(set, len(set.at)-len(names), names))
+}
+
+fn _android(s: _Studio, res, shop: str) {
+	let named = s.icons.images
+	let _ = _write_icons(s, "android", "", res)
+	let back = art.back_colour(s.art)
+	_save(s.made, _at(res, "values/ic_launcher_background.xml"), icons.android_colour(back))
+	for name in ["ic_launcher.xml", "ic_launcher_round.xml"] {
+		_save(s.made, _at(res, "mipmap-anydpi-v26/"+name), icons.android_layers(named[icons.BACK]!="", named[icons.SINGLE]!=""))
+	}
+	// Google Play rounds the corners itself.
+	var look = icons.plain()
+	look.opaque = true
+	look.has_colour = true
+	look.colour = back
+	let old = named[icons.LEGACY]
+	let whole = art.Kind { what: icons.WHOLE, look: icons.LAYERS, size: 512 }
+	_save(s.made, shop, _png(s.game, old=="" ? art.drawn(s.art, whole) : pictures.Picture { w: 512, h: 512, px: icons.drawn(art.source(s.art, old), 512, look) }))
+}
+
+// ---- launch screens
+
+fn _about(l: start.Launch, w, h: int, icon: bool) -> launch.Launch {
+	return launch.Launch { back: l.back, bar: l.bar, scale: l.scale, w: w, h: h, icon: icon, moving: l.moving!="" }
+}
+
+fn _logo(g: Game, l: start.Launch, to: Made) -> pictures.Picture? {
+	if l.image=="" { return none }
+	let read = _picture(g, _at(g.dir, l.image))
+	match read {
+		ok(p) => return p
+		err(e) => push(to.warnings, "splash: "+str(e))
+	}
+	return none
+}
+
+fn _ios_launch(g: Game, l: start.Launch, dir, catalogue: str, to: Made) {
+	_save(to, _at(catalogue, "LaunchBackground.colorset/Contents.json"), launch.ios_colour(_about(l, 0, 0, false)))
+	let images = _at(catalogue, "LaunchImage.imageset")
+	var w = 0
+	var h = 0
+	if let logo = _logo(g, l, to) {
+		let sizes = launch.sizes("ios", l.scale)
+		for i in 0..len(sizes) {
+			let p = icons.inside(logo, sizes[i], sizes[i])
+			_save(to, images+$"/launch@{i+1}x.png", _png(g, p))
+			if i==0 {
+				w = p.w
+				h = p.h
+			}
+		}
+		_save(to, images+"/Contents.json", launch.ios_images())
+	}
+	_save(to, _at(dir, "LaunchScreen.storyboard"), launch.ios_screen(_about(l, w, h, false)))
+}
+
+let _DENSITIES = ["mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"]
+
+fn _save_sizes(g: Game, to: Made, res, file: str, all: [pictures.Picture]) {
+	let pngs: [str] = array(len(all), "")
+	parallel for i in 0..len(all) { pngs[i] = _png(g, all[i]) }
+	for i in 0..len(all) { _save(to, _at(res, "drawable-"+_DENSITIES[i]+"/"+file), pngs[i]) }
+}
+
+fn _android_launch(g: Game, l: start.Launch, res: str, to: Made) {
+	_save(to, _at(res, "values/nemi_splash.xml"), launch.android_colour(_about(l, 0, 0, false)))
+	let logo = _logo(g, l, to)
+	var w = 0
+	var h = 0
+	if let p = logo {
+		w = p.w
+		h = p.h
+		_save_sizes(g, to, res, "nemi_splash_logo.png", map(launch.sizes("android", l.scale), size => icons.inside(p, max(1, size), max(1, size))))
+	}
+	_save(to, _at(res, "drawable/nemi_launch.xml"), launch.android_window(_about(l, w, h, false)))
+	// Android 12 shows a square of 288 dp, of which only a circle of 192 dp is seen.
+	var has_icon = false
+	if l.moving!="" {
+		if let i = fs.info(_at(g.dir, l.moving)) {
+			_save(to, _at(res, "drawable/nemi_splash_icon.xml"), fs.read(_at(g.dir, l.moving), 0, i.size)??"")
+			has_icon = true
+		} else { push(to.warnings, "splash.native.androidIcon: cannot read "+l.moving) }
+	}
+	if let p = logo {
+		if !has_icon {
+			_save_sizes(g, to, res, "nemi_splash_icon.png", map(launch.sizes("android icon", l.scale), size => art.padded(p, max(1, size), 0.25)))
+			has_icon = true
+		}
+	}
+	_save(to, _at(res, "values/nemi_themes.xml"), launch.android_theme())
+	_save(to, _at(res, "values-v31/nemi_themes.xml"), launch.android_12_theme(_about(l, w, h, has_icon)))
+}
+
+fn _web_launch(g: Game, l: start.Launch, dir: str, to: Made) -> str {
+	var w = 0
+	var h = 0
+	if let logo = _logo(g, l, to) {
+		w = logo.w
+		h = logo.h
+		_save(to, _at(dir, "splash-logo.png"), _png(g, icons.inside(logo, min(512, w), min(512, h))))
+	}
+	return launch.web_head(_about(l, w, h, false))
+}
+
+// ---- builds
+
+fn _text(path: str) -> str {
+	if let i = fs.info(path) { return fs.read(path, 0, i.size)??"" }
+	return ""
+}
+
+// `text` with `to` for the first `from`; none if it is not there.
+fn _changed(text, from, to: str) -> str? {
+	let at = find(text, from)
+	return at<0 ? none : text[..at]+to+text[at+len(from)..]
+}
+
+const _ICON = "android:icon=\"@mipmap/ic_launcher\""
+const _THEME = "android:theme=\"@android:style/Theme.NoTitleBar.Fullscreen\""
+
+// The round icon for launchers that ask for it, and the theme with the launch screen.
+fn _android_manifest(path: str, is_on: bool, to: Made) -> ! {
+	var text = _text(path)
+	if text=="" { return }
+	if !contains(text, "android:roundIcon") { text = _changed(text, _ICON, _ICON+"\n        android:roundIcon=\"@mipmap/ic_launcher_round\"")??text }
+	if is_on {
+		if let x = _changed(text, _THEME, "android:theme=\"@style/NemiLaunchTheme\"") { text = x } else {
+			push(to.warnings, "AndroidManifest.xml: тема активности не найдена — экран запуска не подключён")
+		}
+	}
+	fs.write(path, text)?
+}
+
+// Everything for one platform. `dir`: the folder with what is generated for iOS (Assets.xcassets, LaunchScreen.storyboard), macOS (AppIcon.iconset
+// and .icns) and Windows (app.ico, app.rc), the project for Gradle, or the finished game for the web and Linux.
+// Gives what was written, for the log.
+fn build(g: Game, platform, dir: str, to: Made) -> str! {
+	let s = _studio(g, to)?
+	let l = start.launch_of(g.doc)
+	match platform {
+		"ios" => {
+			let catalogue = _at(dir, "Assets.xcassets")
+			_ios(s, catalogue)
+			if l.is_on { _ios_launch(g, l, dir, catalogue, to) }
+			return l.is_on ? "иконки iOS + LaunchScreen.storyboard" : "иконки iOS"
+		}
+		"macos" => {
+			_mac(s, dir)
+			return "иконки macOS (.iconset + .icns)"
+		}
+		"android" => {
+			let main = _at(dir, "app/src/main")
+			_android(s, main+"/res", main+"/ic_launcher-playstore.png")
+			if l.is_on { _android_launch(g, l, main+"/res", to) }
+			_android_manifest(main+"/AndroidManifest.xml", l.is_on, to)?
+			return l.is_on ? "иконки Android + экран запуска" : "иконки Android"
+		}
+		"windows" => {
+			_save(to, _at(dir, "app.ico"), _ico(_set(s, art.kinds(icons.parts("windows").rows)), 0))
+			// The first icon is that of the window and of the file.
+			_save(to, _at(dir, "app.rc"), "// Generated by nemibuild: application icon\n1 ICON \"app.ico\"\n")
+			return "иконка Windows (.ico + .rc)"
+		}
+		"web" => {
+			_web(g, s, l, dir)?
+			return l.is_on ? "иконки web + PWA manifest + заставка" : "иконки web + PWA manifest"
+		}
+		_ => {
+			let _ = _write_icons(s, "linux", g.program, _at(dir, "share/icons/hicolor"))
+			_save(to, _at(dir, "share/applications/"+g.program+".desktop"), icons.linux_entry(g.name, g.program))
+			return "иконки Linux (hicolor + .desktop)"
+		}
+	}
+}
+
+fn _web(g: Game, s: _Studio, l: start.Launch, dir: str) -> ! {
+	let set = _write_icons(s, "web", "", dir)
+	_save(s.made, _at(dir, "favicon.ico"), _ico(set, len(set.at)-len(icons.parts("web").files)))
+	let back = icons.hex(l.back)
+	_save(s.made, _at(dir, "manifest.webmanifest"), icons.web_manifest(g.name, g.id, g.orientation, back, ""))
+	var head = icons.web_head(back, "")
+	if l.is_on { head += _web_launch(g, l, dir, s.made) }
+	let page = _at(dir, "index.html")
+	let text = _text(page)
+	if !contains(text, "manifest.webmanifest") { if let x = _changed(text, "</head>", head+"</head>") { fs.write(page, x)? } }
+	_save(s.made, _at(dir, "branding-head.html"), head) // for pages of one's own
+}
+
+test "changed texts" {
+	assert (_changed("a b b", "b", "c")??"")=="a c b"&&(_changed("a", "b", "c")??"?")=="?"
+	assert _at("d", "e/f")=="d/e/f"&&_at("d/", "e")=="d/e"&&_at("d", "/e")=="/e"&&_folder("a/b/c")=="a/b"
+}

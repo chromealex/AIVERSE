@@ -2,13 +2,12 @@
 // No gfx::Device ownership: the renderer uploads this snapshot only after the
 // source registry/cluster revision matches, outside render/compute encoders.
 // Direct-light energy is kept separate from the GI bounce atlas.
+// The code is Fledge: engine/fledge/luma_lights.fdg.
 #pragma once
 #include "LumaWeaveClusters.h"
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace nemi::render {
@@ -59,51 +58,7 @@ struct LumaGpuInputPacket {
     }
 };
 
-inline LumaGpuLight packLumaGpuLight(const LumaLight& light){
-    return {
-            {light.position.x,light.position.y,light.position.z,light.radius},
-            {light.color.x,light.color.y,light.color.z,light.intensity},
-            {light.direction.x,light.direction.y,light.direction.z,
-             light.kind==LumaLightKind::Spot ? light.cosOuter :
-             light.kind==LumaLightKind::Tube ? light.halfLength : -2.0f},
-            {light.cosInner,light.importanceBias,light.castsShadows&&light.shadowMode!=ShadowVisibilityMode::Off?1.0f:0.0f,
-             light.kind>=LumaLightKind::Sphere ? light.sourceRadius : 0.0f},
-            {uint32_t(light.key),uint32_t(light.key>>32),
-             uint32_t(light.kind),light.contributesToGi?1u:0u}
-        };
-}
-inline LumaGpuInputPacket packLumaSources(const LumaWeaveRegistry& registry,
-                                         const LumaWeaveClusters& clusters) {
-    const auto csr=clusters.exportCsr(registry); // validates snapshot revision
-    LumaGpuInputPacket packet;
-    packet.sourceRevision=registry.revision();
-    packet.clusterGeneration=csr.buildGeneration;
-    packet.cells=csr.cells;
-    packet.candidateIndices=csr.indices;
-    packet.lights.reserve(registry.lights().size());
-    packet.shadowSources.reserve(registry.lights().size());
-    for(const auto& light:registry.lights()) {
-        if(!lumaValidLight(light))
-            throw std::invalid_argument("invalid published LumaWeave light");
-        packet.lights.push_back(packLumaGpuLight(light));
-        packet.shadowSources.push_back({light.key,light.virtualShadowLifetime,light.shadowMode});
-    }
-    const auto& c=csr.config;
-    packet.uniforms.origin={c.origin.x,c.origin.y,c.origin.z,0};
-    // cellSize.w = 1: bounded grid (every source inside), see LumaClusterCsrPacket.
-    packet.uniforms.cellSize={c.cellSize.x,c.cellSize.y,c.cellSize.z,csr.bounded?1.0f:0.0f};
-    packet.uniforms.dims={uint32_t(c.nx),uint32_t(c.ny),uint32_t(c.nz),
-                          uint32_t(packet.cells.size())};
-    packet.uniforms.limits={uint32_t(packet.lights.size()),
-                            uint32_t(packet.candidateIndices.size()),0,0};
-    for(const auto& cell:packet.cells) {
-        if(size_t(cell.first)+cell.count>packet.candidateIndices.size())
-            throw std::logic_error("invalid LumaWeave packed cluster range");
-    }
-    for(uint32_t index:packet.candidateIndices)
-        if(index>=packet.lights.size())
-            throw std::logic_error("LumaWeave cluster references missing source");
-    return packet;
-}
+LumaGpuLight packLumaGpuLight(const LumaLight& light);
+LumaGpuInputPacket packLumaSources(const LumaWeaveRegistry& registry,const LumaWeaveClusters& clusters);
 
 } // namespace nemi::render

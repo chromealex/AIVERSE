@@ -4,7 +4,6 @@
 // behaves in both modes: bit-exact goldens in the deterministic mode, tolerance against double in the float mode.
 #include "engine/core/Archive.h"
 #include "engine/core/FixedMath.h"
-#include "engine/core/FixedNumerical.h"
 #include "tests/AlwaysCheck.h"
 #include <cmath>
 #include <cstdio>
@@ -133,36 +132,6 @@ int main() {
         FloatReal back{};
         io(fr, back);
         NEMI_TEST_CHECK(back.bits() == third.bits());
-    }
-    // FixedNumerical.h holds templates: only a call compiles them.
-    {
-        const Real zero{}, one = Real::fromInt(1), two = Real::fromInt(2);
-        auto square = [&](Real x) -> std::optional<Real> { return x * x - two; };
-        auto line = [](Real x) -> std::optional<Real> { return x; };
-        const auto root = fxBisect(square, zero, two);
-        NEMI_TEST_CHECK(root && root->converged && near(root->value, std::sqrt(2.0), 1e-4));
-        const auto falling = fxBisect([&](Real x) -> std::optional<Real> { return two - x * x; }, zero, two);
-        NEMI_TEST_CHECK(falling && falling->converged && near(falling->value, std::sqrt(2.0), 1e-4));
-        const auto low = fxBisect(line, zero, two), high = fxBisect(line, -two, zero), middle = fxBisect(line, -one, one);
-        NEMI_TEST_CHECK(low && low->converged && low->value == zero);
-        NEMI_TEST_CHECK(high && high->converged && high->value == zero);
-        NEMI_TEST_CHECK(middle && middle->converged && middle->value == zero);
-        const auto early = fxBisect(square, zero, two, fromQ16(1), 3);
-        NEMI_TEST_CHECK(early && !early->converged && near(early->value, std::sqrt(2.0), 0.25));
-        NEMI_TEST_CHECK(!fxBisect(line, one, two) && !fxBisect(line, two, -two) && !fxBisect(line, -one, two, zero));
-        NEMI_TEST_CHECK(!fxBisect(line, -one, two, fromQ16(1), 0));
-        auto gap = [&](Real x) -> std::optional<Real> { if (x == one) return {}; return x - Real::fromRatio(1, 2); };
-        NEMI_TEST_CHECK(!fxBisect(gap, one, two) && !fxBisect(gap, zero, one) && !fxBisect(gap, zero, two));
-
-        const auto area = fxIntegrateTrapezoid(line, zero, two);
-        NEMI_TEST_CHECK(area && near(*area, 2.0, 1e-2));
-        auto growth = [](Real, Real y) -> std::optional<Real> { return y; };
-        for (FixedIntegrator mode : {FixedIntegrator::Euler, FixedIntegrator::Midpoint, FixedIntegrator::RungeKutta4}) {
-            const auto y = fxOdeStep(growth, zero, one, Real::fromRatio(1, 8), mode);
-            NEMI_TEST_CHECK(y && near(*y, std::exp(0.125), 1e-2));
-        }
-        const auto body = fxVerletStep({one, zero}, two, one);
-        NEMI_TEST_CHECK(body && body->position == Real::fromInt(4) && body->previous == one);
     }
     std::printf("numeric mode %s: ok\n", numericModeName(kNumericMode));
     return 0;

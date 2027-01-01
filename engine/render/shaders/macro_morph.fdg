@@ -1,0 +1,94 @@
+// The relief of MACRO surfaces: scratches, cells, pores and the like, from 0 to 1, the same after each period
+// (sampleMacroMorph in engine/render/graph/TextureGraphMacroSurface.h is the CPU side).
+// shaders.py: functions
+
+fn morph_mixed(a: u32) -> u32 {
+	var x = a
+	x = (x^(x>>16))*2146121005
+	x = (x^(x>>15))*2221713035
+	return x^(x>>16)
+}
+
+fn morph_wrapped(x, n: int) -> int { return ((x%n)+n)%n }
+
+fn morph_random(x, y, period_u, period_v: int, seed, channel: u32) -> float {
+	let h = morph_mixed(seed^morph_mixed(u32(morph_wrapped(x, period_u)))^morph_mixed(u32(morph_wrapped(y, period_v))^2839729435)^morph_mixed(channel))
+	return float(h>>8)*(1.0/16777215.0)
+}
+
+fn morph_fract(x: float) -> float { return x-floor(x) }
+
+fn morph_field(uv: vec2, kind, period_u, period_v: int, width, jitter, density: float, seed: u32, along_u: bool, fade: float) -> float {
+	let x = morph_fract(uv.x)*float(period_u)
+	let y = morph_fract(uv.y)*float(period_v)
+	if fade<=0.0 { return 0.0 }
+	let ix = int(floor(x))
+	let iy = int(floor(y))
+	let fx = x-float(ix)
+	let fy = y-float(iy)
+	var mask: float = 0.0
+	if kind==1||kind==3||kind==7 {
+		// Lines along one axis: grooves, waves, scratches.
+		let along = select(y, x, along_u)
+		let across = select(x, y, along_u)
+		let row = int(floor(across))
+		for k in -1..2 {
+			let r = row+k
+			let a = select(r, 0, along_u)
+			let b = select(0, r, along_u)
+			if density<1.0&&morph_random(a, b, period_u, period_v, seed, 0)>=density { continue }
+			let center = float(r)+0.5+(morph_random(a, b, period_u, period_v, seed, 1)-0.5)*jitter*0.5
+			let wave = abs(morph_fract(along)-0.5)*2.0
+			var shift: float = 0.0
+			if kind==3 { shift = 0.35*wave }
+			if kind==1 { shift = 0.12*jitter*wave }
+			var ridge = 1.0-smoothstep(0.0, width, abs(across-center-shift))
+			if kind==3 { ridge = max(ridge, (1.0-smoothstep(0.0, width*0.65, abs(across-center+shift)))*0.75) }
+			if kind==7 {
+				let part = int(floor(along))
+				let long = 0.24+0.24*morph_random(select(r, part, along_u), select(part, r, along_u), period_u, period_v, seed, 2)
+				ridge *= 1.0-smoothstep(long*0.65, long, abs(morph_fract(along)-0.5))
+			}
+			mask = max(mask, ridge)
+		}
+	} else {
+		var first: float = 10.0
+		var second: float = 10.0
+		// A small cap stays in its own cell. Cells and cracks need the two nearest centers always.
+		let reach = select(1, 0, kind!=2&&kind!=4&&width+jitter*0.25<0.5)
+		for dy in -reach..reach+1 {
+			for dx in -reach..reach+1 {
+				let a = ix+dx
+				let b = iy+dy
+				let cx = float(dx)+0.5+(morph_random(a, b, period_u, period_v, seed, 1)-0.5)*jitter*0.5-fx
+				let cy = float(dy)+0.5+(morph_random(a, b, period_u, period_v, seed, 2)-0.5)*jitter*0.5-fy
+				let d = sqrt(cx*cx+cy*cy)
+				if d<first {
+					second = first
+					first = d
+				} else {
+					second = min(second, d)
+				}
+				if kind==2||kind==4 { continue }
+				if density<1.0&&morph_random(a, b, period_u, period_v, seed, 0)>=density { continue }
+				let radius = width*(0.6+0.4*morph_random(a, b, period_u, period_v, seed, 3))
+				let q = d/radius
+				var shape = sqrt(max(0.0, 1.0-q*q))
+				if kind==6 { shape = max(0.0, 1.0-(abs(cx)+abs(cy))/radius) }
+				if kind==5 { shape = max(0.0, 1.0-q*q) }
+				mask = max(mask, shape*(0.55+0.45*morph_random(a, b, period_u, period_v, seed, 4)))
+			}
+		}
+		if kind==2||kind==4 {
+			let inside = smoothstep(0.0, width, max(0.0, second-first))
+			mask = select(1.0-inside, inside, kind==2)*density
+		}
+	}
+	return clamp(mask*fade, 0.0, 1.0)
+}
+
+// For a texture of `resolution` pixels: what is thinner than a pixel fades away.
+fn morph(uv: vec2, kind, period_u, period_v: int, width, jitter, density: float, seed: u32, along_u: bool, resolution: int) -> float {
+	let fade = smoothstep(1.0, 3.0, float(resolution)/float(max(period_u, period_v))*width*2.0)
+	return morph_field(uv, kind, period_u, period_v, width, jitter, density, seed, along_u, fade)
+}

@@ -1,0 +1,213 @@
+// What may come of an action (engine/fledge/Minds.h): the game says what could happen after it and how likely that is; and later, how good such a forecast was. The
+// world is up to 64 facts, a bit each, as in Fledge's package `planning`.
+
+const INVALID = 0
+const TOO_MUCH = 1
+const COMPLETE = 2
+const MILLION: long = 1000000
+
+fn _fine(v: long) -> bool = v>=-MILLION&&v<=MILLION
+fn _signed(v: u64) -> long = long(v)
+
+// Actions that could be done, one behind the other as 64 bit numbers: id, cost, the facts it needs and those it must not have, the facts it makes and those it
+// ends, whether it may be done, how many ways it can go; then for each way id, how likely (thousandths), what it is worth besides, how many steps; and for each step the facts it
+// needs and must not have, makes and ends, and what it is worth. `wishes`: threes of facts and of what they are worth. Gives rows of five numbers, the best
+// first: action, what to expect, the worst, both together after `caution`, how likely it is worse than `limit`. `told`: the word, the work.
+fn rate(facts: u64, given, wishes: [u64], many: int, caution: int, limit, budget: long, told: [long]) -> [long] {
+	let hopes = len(wishes)/3
+	told[0] = INVALID
+	told[1] = 0
+	let out: [long] = []
+	if many>32||hopes>64||caution>1000||!_fine(limit)||budget==0||budget>131072 { return out }
+	for u in 0..hopes { if wishes[3*u]&wishes[3*u+1]!=0||!_fine(_signed(wishes[3*u+2])) { return out } }
+	var work: long = hopes
+	var last: u64 = 0
+	var broken = false
+	let rows = array(5*many, long(0))
+	var n = 0
+	var at = 0
+	for _ in 0..many {
+		let ways = given[at+7]
+		let action = given[at]
+		if action<=last||given[at+1]==0||given[at+2]&given[at+3]!=0||given[at+4]&given[at+5]!=0||ways==0||ways>16 { return out }
+		let possible = given[at+6]!=0&&facts&given[at+2]==given[at+2]&&facts&given[at+3]==0
+		let start = (facts|given[at+4])&~given[at+5]
+		let cost = _signed(given[at+1])
+		last = action
+		work += 1
+		at += 8
+		var all: long = 0
+		var way: u64 = 0
+		var expected: long = 0
+		var worst: long = 9223372036854775807
+		var down: long = 0
+		for _ in 0..int(ways) {
+			let steps = given[at+3]
+			let sure = _signed(given[at+1])
+			if given[at]<=way||sure<=0||sure>1000||steps>8||!_fine(_signed(given[at+2])) { return out }
+			var score = _signed(given[at+2])-cost
+			way = given[at]
+			all += sure
+			work += 2+2*long(steps)+hopes
+			at += 4
+			var world = start
+			for _ in 0..int(steps) {
+				let yes = given[at]
+				let no = given[at+1]
+				let set = given[at+2]
+				let end = given[at+3]
+				let more = _signed(given[at+4])
+				if yes&no!=0||set&end!=0||!_fine(more) { return out }
+				if possible&&(world&yes!=yes||world&no!=0) { broken = true }
+				world = (world|set)&~end
+				score += more
+				at += 5
+			}
+			if !possible { continue }
+			for u in 0..hopes { score += world&wishes[3*u]==wishes[3*u]&&world&wishes[3*u+1]==0 ? _signed(wishes[3*u+2]) : 0 }
+			expected += score*sure
+			worst = min(worst, score)
+			down += score<limit ? sure : 0
+		}
+		if all!=1000 { return out }
+		if !possible { continue }
+		let both = (expected*(1000-caution)+worst*1000*caution)/1000
+		var k = n
+		while k>0&&rows[5*k-2]<both {
+			for i in 0..5 { rows[5*k+i] = rows[5*k-5+i] }
+			k -= 1
+		}
+		rows[5*k] = _signed(action)
+		rows[5*k+1] = expected
+		rows[5*k+2] = worst
+		rows[5*k+3] = both
+		rows[5*k+4] = down
+		n += 1
+	}
+	if work>budget {
+		told[0] = TOO_MUCH
+		told[1] = work
+		return out
+	}
+	if broken { return out } // a way that contradicts itself is a mistake, not one way less
+	told[1] = work
+	told[0] = COMPLETE
+	return rows[..5*n]
+}
+
+// ---- Looking back ----
+
+// The memory of C++ in place. Of what is kept: 16 bit number 0 how many; 32 bit ones 1 how long an outcome may take, 6 the last tick; 64 bit ones 1 revision, 2 the last
+// receipt. A decision, 112 bytes: 64 bit numbers 0 receipt, 1 context, 2 model; 32 bit number 6 its tick; from 4 on the forecast of what was chosen, from 9 on that
+// of the best other action or zeros. A forecast, 40 bytes: 32 bit number 0 action, 64 bit ones 1 expected, 2 worst, 3 both, 32 bit number 8 how likely it is bad. An outcome, 128 bytes: the
+// decision, its tick (32 bit number 28) and what came of it (64 bit number 15).
+const MOST: long = 4400000000000
+const LAST: u64 = 18446744073709551615
+const DECISION = 14
+const OUTCOME = 16
+
+fn _sound_rank(v: [long], m: [u32], at: int) -> bool =
+	m[2*at]!=0&&m[2*at+8]<=1000&&v[at+1]>=-MOST&&v[at+1]<=MOST&&v[at+2]>=-MOST/1000&&v[at+2]<=MOST/1000&&v[at+3]>=v[at+2]*1000&&v[at+3]<=v[at+1]
+
+fn _sound_decision(v: [long], m: [u32], at: int) -> bool {
+	if v[at]==0||v[at+1]==0||v[at+2]==0||!_sound_rank(v, m, at+4) { return false }
+	if m[2*at+18]!=0 { return m[2*at+18]!=m[2*at+8]&&_sound_rank(v, m, at+9) }
+	return v[at+10]==0&&v[at+11]==0&&v[at+12]==0&&m[2*at+26]==0
+}
+
+// `open`: whether there is a decision without an outcome yet, `v` and `m`: it. `past` and `p`: the outcomes.
+fn sound(small: [u16], mid: [u32], big: [u64], open: bool, v: [long], m: [u32], past: [long], p: [u32]) -> bool {
+	let many = len(past)/OUTCOME
+	if small[0]==0||small[0]>16||mid[1]==0||many>small[0]||big[1]==0&&(big[2]!=0||mid[6]!=0||open||many>0) { return false }
+	var last: u64 = 0
+	var tick: long = 0
+	for i in 0..many {
+		let d = OUTCOME*i
+		let receipt = u64(past[d])
+		let began: long = p[2*d+6]
+		let ended: long = p[2*d+28]
+		if !_sound_decision(past, p, d)||receipt<=last||receipt>big[2]||began<tick||ended<=began||ended-began>=mid[1]||ended>mid[6]||past[d+15]<-MOST||past[d+15]>MOST { return false }
+		last = receipt
+		tick = ended
+	}
+	return !open||_sound_decision(v, m, 0)&&u64(v[0])==big[2]&&u64(v[0])>last&&m[6]>=tick&&m[6]<=mid[6]
+}
+
+// `ranked` and `r`: the forecasts of all actions, the best first. Fills the decision `v`.
+fn begin(small: [u16], mid: [u32], big: [u64], open: bool, v: [long], m: [u32], past: [long], p: [u32], expected, receipt, context, model: u64, tick, action: long, ranked: [long], r: [u32]) -> bool {
+	let many = len(ranked)/5
+	if open||!sound(small, mid, big, open, v, m, past, p)||expected!=big[1]||big[1]==LAST||receipt<=big[2]||context==0||model==0||tick<mid[6]||action==0||many==0||many>32 { return false }
+	var chosen = -1
+	var other = -1
+	for i in 0..many {
+		if !_sound_rank(ranked, r, 5*i) { return false }
+		for k in 0..i { if r[10*k]==r[10*i] { return false } }
+		if i>0&&(ranked[5*i-2]<ranked[5*i+3]||ranked[5*i-2]==ranked[5*i+3]&&r[10*i-10]>=r[10*i]) { return false }
+		if r[10*i]==action { chosen = i } else if other<0 { other = i }
+	}
+	if chosen<0 { return false }
+	for i in 0..DECISION { v[i] = 0 }
+	v[0] = long(receipt)
+	v[1] = long(context)
+	v[2] = long(model)
+	m[6] = tick
+	for i in 0..5 {
+		v[4+i] = ranked[5*chosen+i]
+		if other>=0 { v[9+i] = ranked[5*other+i] }
+	}
+	big[1] += 1
+	big[2] = receipt
+	mid[6] = tick
+	return true
+}
+
+// The decision had this outcome; the caller puts it behind the others and takes the oldest away if there are too many.
+fn finish(small: [u16], mid: [u32], big: [u64], open: bool, v: [long], m: [u32], past: [long], p: [u32], expected, receipt: u64, tick, worth: long) -> bool {
+	if !open||!sound(small, mid, big, open, v, m, past, p)||expected!=big[1]||big[1]==LAST||u64(v[0])!=receipt||tick<mid[6]||tick<=m[6]||tick-m[6]>=mid[1]||worth<-MOST||worth>MOST { return false }
+	mid[6] = tick
+	big[1] += 1
+	return true
+}
+
+fn expire(small: [u16], mid: [u32], big: [u64], open: bool, v: [long], m: [u32], past: [long], p: [u32], expected: u64, tick: long) -> bool {
+	if !open||!sound(small, mid, big, open, v, m, past, p)||expected!=big[1]||big[1]==LAST||tick<mid[6]||tick-m[6]<mid[1] { return false }
+	mid[6] = tick
+	big[1] += 1
+	return true
+}
+
+// What came of each action in one context: rows of action, how often, how often there was another one, and the means of the outcome, of how far the forecast was
+// off, of that without its sign and of how much better the other one looked. One number if something is not sound.
+fn summary(small: [u16], mid: [u32], big: [u64], open: bool, v: [long], m: [u32], past: [long], p: [u32], context, model: u64, budget: long) -> [long] {
+	if !sound(small, mid, big, open, v, m, past, p)||context==0||model==0||budget<512||budget>131072 { return [0] }
+	let many = len(past)/OUTCOME
+	let out = array(7*many, long(0))
+	var n = 0
+	for i in 0..many {
+		let d = OUTCOME*i
+		if u64(past[d+1])!=context||u64(past[d+2])!=model { continue }
+		let action: long = p[2*d+8]
+		var k = 0
+		while k<n&&out[7*k]<action { k += 1 }
+		if k==n||out[7*k]!=action {
+			for x in 0..7*(n-k) { out[7*n+6-x] = out[7*n-1-x] }
+			for x in 0..7 { out[7*k+x] = 0 }
+			out[7*k] = action
+			n += 1
+		}
+		let off = past[d+15]-past[d+5]
+		out[7*k+1] += 1
+		out[7*k+3] += past[d+15]
+		out[7*k+4] += off
+		out[7*k+5] += abs(off)
+		if p[2*d+18]!=0 {
+			out[7*k+2] += 1
+			out[7*k+6] += max(past[d+12]-past[d+7], 0)
+		}
+	}
+	for k in 0..n {
+		for x in 3..6 { out[7*k+x] /= out[7*k+1] }
+		if out[7*k+2]>0 { out[7*k+6] /= out[7*k+2] }
+	}
+	return out[..7*n]
+}

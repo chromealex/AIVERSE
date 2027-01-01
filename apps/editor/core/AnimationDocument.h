@@ -1,15 +1,9 @@
+// Animation graphs for the C++ of the editor; the work is in apps/editor/fledge/graph_drafts.fdg.
 #pragma once
-#include "engine/data/Json.h"
+#include "apps/editor/fledge/EditorOps.h"
+
 namespace nemi::editor::animation {
-Json makeGraph();
-Json rigItemPresets();
-Json makeNode(const std::string& kind,const std::string& id,const std::string& input="bind");
-Json makeContacts(const std::string& root,const std::string& foot);
-Json makeUnit(const std::string& op);
-void renameState(Json& graph,const std::string& id,const std::string& name);
-void removeState(Json& graph,const std::string& id);
-void sort(Json& graph); // Stable topological ordering; throws without changing input on failure.
-void connect(Json& graph,const std::string& source,const std::string& target,const std::string& port);
-void rename(Json& graph,const std::string& from,const std::string& to);
-void remove(Json& graph,const std::string& id); // Refuses connected/output nodes.
-}
+inline Json makeGraph() { return fledge::editorStep("graph_drafts", "new_graph", Json::object()); }
+// Each node after those that it takes a pose from; throws without a change for a graph that has no such order.
+inline void sort(Json& graph) { graph = fledge::editorStep("graph_drafts", "sort", graph); }
+} // namespace nemi::editor::animation

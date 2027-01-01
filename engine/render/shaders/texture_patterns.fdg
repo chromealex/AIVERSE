@@ -1,0 +1,211 @@
+// Noise and patterns of texture graphs (engine/render/graph/TextureGraphGpu.h). Same results as TextureGen on the CPU.
+// shaders.py: functions
+
+fn pattern_hash(x, y: int, seed: u32) -> u32 {
+	var h = u32(x)*374761393+u32(y)*668265263+seed*2246822519
+	h = (h^(h>>13))*1274126177
+	return h^(h>>16)
+}
+
+fn pattern_wrapped(i, p: int) -> int { return ((i%p)+p)%p }
+
+fn pattern_random(x, y: int, seed: u32) -> float { return float(pattern_hash(x, y, seed)&16777215)/16777215.0 }
+
+fn pattern_noise(uv: vec2, p: int, seed: u32) -> float {
+	let at = uv*float(p)
+	let cell = ivec2(floor(at))
+	let f = at-vec2(cell)
+	let t = f*f*(3.0-2.0*f)
+	let x = pattern_wrapped(cell.x, p)
+	let y = pattern_wrapped(cell.y, p)
+	let x1 = pattern_wrapped(cell.x+1, p)
+	let y1 = pattern_wrapped(cell.y+1, p)
+	let a = pattern_random(x, y, seed)
+	let b = pattern_random(x1, y, seed)
+	let c = pattern_random(x, y1, seed)
+	let d = pattern_random(x1, y1, seed)
+	return a+(b-a)*t.x+(c-a)*t.y+(a-b-c+d)*t.x*t.y
+}
+
+fn pattern_fractal(uv: vec2, p, octaves: int, seed: u32) -> float {
+	var sum = 0.0
+	var amount = 0.5
+	var norm = 0.0
+	for o in 0..octaves {
+		sum += pattern_noise(uv, p<<o, seed+u32(o)*101)*amount
+		norm += amount
+		amount *= 0.5
+	}
+	return sum/norm
+}
+
+// The distance to the nearest of the points, one in each cell.
+fn pattern_cells(uv: vec2, p: int, seed: u32) -> float {
+	let at = uv*float(p)
+	let c = ivec2(floor(at))
+	var best = 2.0
+	for dy in -1..2 {
+		for dx in -1..2 {
+			let x = c.x+dx
+			let y = c.y+dy
+			let wx = pattern_wrapped(x, p)
+			let wy = pattern_wrapped(y, p)
+			let d = vec2(float(x)+pattern_random(wx, wy, seed), float(y)+pattern_random(wx, wy, seed+971))-at
+			best = min(best, dot(d, d))
+		}
+	}
+	return clamp(sqrt(best), 0.0, 1.0)
+}
+
+fn pattern_fract(x: float) -> float { return x-floor(x) }
+
+fn pattern_ramp(a, b, x: float) -> float {
+	let t = clamp((x-a)/(b-a), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+// x: from the first colour to the second, y: how light. The kinds are in the order of texturePatterns().
+fn pattern_sample(uv: vec2, kind, scale: int, seed: u32, size: int) -> vec2 {
+	var n = scale
+	let u = uv.x
+	let v = uv.y
+	var x = u*float(n)
+	var y = v*float(n)
+	let ix = int(floor(x))
+	let iy = int(floor(y))
+	var fx = pattern_fract(x)
+	var fy = pattern_fract(y)
+	var t = 0.0
+	var shade = 1.0
+	if kind==1 {
+		t = pattern_ramp(0.25, 0.75, pattern_fractal(uv, n, 4, seed))
+	} else if kind==2 {
+		let edge = float(n)/float(size)
+		t = 1.0-pattern_ramp(0.5-edge, 0.5+edge, fx)*(1.0-pattern_ramp(1.0-edge, 1.0, fx))
+	} else if kind==3 {
+		t = float((ix+iy)&1)
+		shade = 1.0+(pattern_random(ix, iy, seed)-0.5)*0.15
+	} else if kind==4||kind==5 {
+		// Bricks and tiles.
+		let columns = select(n, max(1, n/2), kind==4)
+		let bx = u*float(columns)+select(0.0, 0.5, kind==4&&(iy&1)!=0)
+		let f = pattern_fract(bx)
+		t = 1.0-pattern_ramp(0.045, 0.075, min(min(f, 1.0-f)*float(n)/float(columns), min(fy, 1.0-fy)))
+		let grain = (pattern_fractal(uv, n*4, 3, seed+7)-0.5)*0.12
+		shade = 1.0+(pattern_random(pattern_wrapped(int(floor(bx)), columns), iy, seed)-0.5)*0.3+grain
+	} else if kind==6 {
+		// Metal plates with rivets.
+		let wide = pattern_random(ix/2, iy, seed+3)>0.5
+		let tall = !wide&&pattern_random(ix, iy/2, seed+5)>0.6
+		if wide { fx = (fx+float(ix&1))*0.5 }
+		if tall { fy = (fy+float(iy&1))*0.5 }
+		let sx = select(1.0, 0.5, wide)
+		let sy = select(1.0, 0.5, tall)
+		t = 1.0-pattern_ramp(0.015, 0.03, min(min(fx, 1.0-fx)/sx, min(fy, 1.0-fy)/sy))
+		var rivet = 0.0
+		for a in 0..2 {
+			for b in 0..2 {
+				let cx = select(1.0-0.08*sx, 0.08*sx, a==0)
+				let cy = select(1.0-0.08*sy, 0.08*sy, b==0)
+				rivet = max(rivet, 1.0-pattern_ramp(0.02, 0.035, length(vec2((fx-cx)/sx, (fy-cy)/sy))))
+			}
+		}
+		let scratches = (pattern_fractal(uv, n*8, 2, seed+11)-0.5)*0.08
+		shade = 1.0+(pattern_random(select(ix, ix/2, wide), select(iy, iy/2, tall), seed)-0.5)*0.3+rivet*0.25+scratches
+	} else if kind==7 {
+		let streak = pattern_fractal(vec2(u*0.0625, v), n*16, 3, seed)*0.7+pattern_fractal(uv, n*2, 2, seed+9)*0.3
+		shade = 1.0+(streak-0.5)*0.3
+	} else if kind==8 {
+		let planks = max(1, n/2)
+		let py = v*float(planks)
+		let plank = int(floor(py))
+		let f = pattern_fract(py)
+		let warp = pattern_fractal(uv, 4, 3, seed+u32(plank))*3.0
+		let rings = pattern_fract((f+warp)*6.0+pattern_random(plank, 0, seed)*4.0)
+		let grain = pattern_fractal(vec2(u*0.125, v), 64, 2, seed+21)
+		t = clamp(pattern_ramp(0.6, 1.0, rings)*0.7+(grain-0.5)*0.6, 0.0, 1.0)
+		let gap = pattern_ramp(0.0, 0.04, min(f, 1.0-f))
+		shade = (0.75+0.25*gap)*(1.0+(pattern_random(plank, 1, seed)-0.5)*0.3)
+	} else if kind==9 {
+		t = float(clamp(int((pattern_fractal(uv, max(1, n/2), 3, seed)-0.3)/(0.7-0.3)*3.0), 0, 2))
+	} else if kind==10 {
+		t = v
+	} else if kind==11 {
+		t = 1.0-pattern_ramp(0.22, 0.25, length(vec2(fx-0.5, fy-0.5)))
+	} else if kind==12 {
+		// Hexagons.
+		n = max(2, n)
+		let rows = max(2, int(floor(float(n)*1.1547/2.0+0.5))*2)
+		x = u*float(n)
+		y = v*float(rows)
+		let ys = 0.866*float(rows)/(float(n)*1.1547)
+		var first = 1e9
+		var second = 1e9
+		var bi = 0
+		var bj = 0
+		for dj in -1..2 {
+			for di in -1..2 {
+				let j = int(floor(y))+dj
+				let i = int(floor(x))+di
+				let cx = float(i)+select(0.5, 1.0, (j&1)!=0)
+				let d = length(vec2(x-cx, (y-(float(j)+0.5))*ys))
+				if d<first {
+					second = first
+					first = d
+					bi = i
+					bj = j
+				} else if d<second {
+					second = d
+				}
+			}
+		}
+		t = 1.0-pattern_ramp(0.03, 0.06, (second-first)*0.5)
+		shade = 1.0+(pattern_random(pattern_wrapped(bi, n), pattern_wrapped(bj, rows), seed)-0.5)*0.15
+	} else if kind==13 {
+		// Shingles: the lowest row that covers the place.
+		let rows = n*2
+		y = v*float(rows)
+		var bi = 0
+		var bj = -1000000
+		var near = 1.0
+		for dj in -2..2 {
+			for di in -1..2 {
+				let j = int(floor(y))+dj
+				let i = int(floor(x))+di
+				let cx = float(i)+select(0.5, 1.0, (j&1)!=0)
+				let d = length(vec2(x-cx, (y-float(j))*0.5))
+				if d<0.62&&(j>bj||(j==bj&&d<near)) {
+					bj = j
+					bi = i
+					near = d
+				}
+			}
+		}
+		if bj==-1000000 {
+			t = 1.0
+		} else {
+			t = pattern_ramp(0.62*0.82, 0.62, near)
+			shade = 1.0+(pattern_random(pattern_wrapped(bi, n), pattern_wrapped(bj, rows), seed)-0.5)*0.3
+		}
+	}
+	return vec2(t, shade)
+}
+
+// The colour of a pattern, or its mask. TextureGen writes bytes before a graph reads them, so this has the same steps.
+fn pattern_value(uv: vec2, kind, scale: int, seed: u32, size: int, mask: bool, a, b, c: vec3) -> vec3 {
+	let s = pattern_sample(uv, kind, scale, seed, size)
+	var v = vec3(s.x)
+	if mask {
+		if kind==9 { v = vec3(select(0.0, 1.0, s.x==1.0)) }
+	} else {
+		if kind==9 {
+			v = c
+			if s.x==0.0 { v = a }
+			if s.x==1.0 { v = b }
+		} else {
+			v = a+(b-a)*clamp(s.x, 0.0, 1.0)
+		}
+		v = v*max(0.0, s.y)
+	}
+	return floor(clamp(v, 0.0, 1.0)*255.0+0.5)/255.0
+}

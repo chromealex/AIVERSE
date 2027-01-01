@@ -1,0 +1,46 @@
+// A box behind a matrix to clip space: is it out of the picture, and how large is an
+// error of its shape there.
+
+fn number(x: float) -> bool { return (bitcast_u32(x)&2147483647)<=2139095039 }
+fn numbers(q: vec4) -> bool { return number(q.x)&&number(q.y)&&number(q.z)&&number(q.w) }
+
+fn corner(low, high: vec3, k: int) -> vec4 {
+	return vec4(select(low.x, high.x, k%2!=0), select(low.y, high.y, k/2%2!=0), select(low.z, high.z, k/4!=0), 1.0)
+}
+
+// All corners are on the outer side of the same plane. What is not certain is not outside.
+// from_zero: depth in clip space goes from 0 and not from -w.
+fn outside(clip: mat4, low, high: vec3, from_zero: bool) -> bool {
+	var mask = u32(63)
+	for k in 0..8 {
+		let q = clip*corner(low, high, k)
+		if !numbers(q) { return false }
+		var out = select(u32(0), u32(1), q.x<-q.w)|select(u32(0), u32(2), q.x>q.w)
+		out |= select(u32(0), u32(4), q.y<-q.w)|select(u32(0), u32(8), q.y>q.w)
+		out |= select(u32(0), u32(16), q.z<select(-q.w, 0.0, from_zero))|select(u32(0), u32(32), q.z>q.w)
+		mask &= out
+	}
+	return mask!=0
+}
+
+// The most pixels that a move of a point of the box by `error` can be, or `unsure` where the box is not all before the camera.
+fn error_pixels(clip: mat4, low, high: vec3, error: float, view: uvec2, from_zero: bool, unsure: float) -> float {
+	var near = float(1e30)
+	var most = vec2(0.0)
+	for k in 0..8 {
+		let q = clip*corner(low, high, k)
+		if !numbers(q)||q.w<=0.0||q.z<select(-q.w, 0.0, from_zero) { return unsure }
+		near = min(near, q.w)
+		most = max(most, abs(q.xy))
+	}
+	let nx = length(vec3(clip[0].x, clip[1].x, clip[2].x))
+	let ny = length(vec3(clip[0].y, clip[1].y, clip[2].y))
+	let nw = length(vec3(clip[0].w, clip[1].w, clip[2].w))
+	let delta = nw*error
+	if !(near>delta) { return unsure }
+	let wide = float(view.x)*error*(nx*near+most.x*nw)
+	let tall = float(view.y)*error*(ny*near+most.y*nw)
+	let pixels = 0.5*max(wide, tall)/(near*(near-delta))
+	if !number(pixels) { return unsure }
+	return pixels
+}

@@ -1,0 +1,179 @@
+// Brushes on a height map and on the weights of its four materials (engine/world/TerrainBrush.h). Heights are whole numbers, 16 for one
+// step. One invocation takes one sample of the rectangle.
+use smooth_noise
+
+struct Params {
+	info: uvec4 // what to do or which material, samples along x and z, the seed of the noise
+	rect: ivec4 // first and last sample
+	brush: vec4 // centre and radius in samples, strength
+	shape: vec4 // hardness, how fine the noise is, cosine and sine of the stamp
+	stamp: uvec4 // width, height, 1 if there is one
+	cell: vec4 // size of a cell
+}
+
+// 1 in the middle of the brush, 0 at its edge.
+fn fall(d, radius, hardness: float) -> float {
+	let t = clamp((1.0-d/radius)/max(1.0-hardness, 0.01), 0.0, 1.0)
+	return t*t*(3.0-2.0*t)
+}
+
+fn quantized(h: float) -> int {
+	let v = clamp(h*16.0, -32768.0, 32767.0)
+	var q = int(floor(v+0.5))
+	if v<0.0 { q = -int(floor(-v+0.5)) }
+	return clamp(q, -32768, 32767)
+}
+
+value struct Place {
+	x: int
+	z: int
+	at: u32
+	on: bool
+}
+
+fn place(params: Params, i: u32) -> Place {
+	let width = params.rect.z-params.rect.x+1
+	let height = params.rect.w-params.rect.y+1
+	if width<=0||height<=0||int(i)>=width*height { return Place { x: 0, z: 0, at: u32(0), on: false } }
+	let x = params.rect.x+int(i)%width
+	let z = params.rect.y+int(i)/width
+	return Place { x: x, z: z, at: u32(z*int(params.info.y)+x), on: true }
+}
+
+fn distance_to(params: Params, x, z: int) -> float {
+	let dx = float(x)-params.brush.x
+	let dz = float(z)-params.brush.y
+	return sqrt(dx*dx+dz*dz)
+}
+
+fn height(grid: [int], params: Params, x, z: int) -> float {
+	let width = int(params.info.y)
+	return float(grid[clamp(z, 0, int(params.info.z)-1)*width+clamp(x, 0, width-1)])/16.0
+}
+
+// The mean height under the brush, for `flatten`.
+@compute(64)
+fn measure(@builtin(global_invocation_id) id: uvec3, grid: [int], out: [float], params: Params) {
+	if id.x!=0 { return }
+	var sum = 0.0
+	var weights = 0.0
+	for z in params.rect.y..params.rect.w+1 {
+		for x in params.rect.x..params.rect.z+1 {
+			let d = distance_to(params, x, z)
+			if d>params.brush.z { continue }
+			let w = fall(d, params.brush.z, params.shape.x)
+			sum = sum+float(grid[z*int(params.info.y)+x])/16.0*w
+			weights = weights+w
+		}
+	}
+	var mean = 0.0
+	if weights>0.0 { mean = sum/weights }
+	out[0] = mean
+}
+
+// What it does: 0 up, 1 down, 2 smooth, 3 flatten, 4 noise, 5 to a height, 6 wear off steep sides, 7 stamp.
+@compute(64)
+fn sculpt(@builtin(global_invocation_id) id: uvec3, grid, out: [int], stamp, mean: [float], params: Params) {
+	let p = place(params, id.x)
+	if !p.on { return }
+	let old = grid[p.at]
+	let radius = params.brush.z
+	let strength = params.brush.w
+	let d = distance_to(params, p.x, p.z)
+	if d>radius {
+		out[p.at] = old
+		return
+	}
+	let f = fall(d, radius, params.shape.x)
+	let part = clamp(strength, 0.0, 1.0)
+	var h = float(old)/16.0
+	let x = float(p.x)*params.cell.x
+	let z = float(p.z)*params.cell.x
+	let what = params.info.x
+	let seed = params.info.w
+	let low = params.rect.xy
+	let high = params.rect.zw
+	if what==0 {
+		h = h+strength*f
+	} else if what==1 {
+		h = h-strength*f
+	} else if what==5 {
+		h = h+(strength-h)*f
+	} else if what==3 {
+		h = h+(mean[0]-h)*f*part
+	} else if what==4 {
+		let fine = params.shape.y
+		let n = smooth_noise.noise(vec2(x*fine, z*fine), seed)*0.6+smooth_noise.noise(vec2(x*fine*3.1, z*fine*3.1), seed+5)*0.3+(1.0-abs(smooth_noise.noise(vec2(x*fine*7.3, z*fine*7.3), seed+9)))*0.1
+		h = h+strength*f*n
+	} else if what==2 {
+		var sum = 0.0
+		for b in -1..2 {
+			for a in -1..2 {
+				sum = sum+height(grid, params, clamp(p.x+a, low.x-1, high.x+1), clamp(p.z+b, low.y-1, high.y+1))
+			}
+		}
+		h = h+(sum/9.0-h)*f*part
+	} else if what==6 {
+		let steep = 0.6*params.cell.x
+		var flow = 0.0
+		for k in 0..4 {
+			let a = select(0, 1-2*k, k<2)
+			let b = select(0, 5-2*k, k>=2)
+			let there = height(grid, params, clamp(p.x+a, low.x-2, high.x+2), clamp(p.z+b, low.y-2, high.y+2))
+			let down = h-there
+			if down>steep { flow = flow-(down-steep)*0.25 }
+			let up = there-h
+			if up>steep { flow = flow+(up-steep)*0.2 }
+		}
+		flow = flow*(1.0+0.5*smooth_noise.noise(vec2(x*4.0, z*4.0), seed+17))
+		h = h+flow*f*part
+	} else if what==7&&params.stamp.z!=0 {
+		let width = int(params.stamp.x)
+		let rows = int(params.stamp.y)
+		let c = params.shape.z
+		let s = params.shape.w
+		let u = (float(p.x)-params.brush.x)/radius
+		let v = (float(p.z)-params.brush.y)/radius
+		let su = (c*u-s*v)*0.5+0.5
+		let sv = (s*u+c*v)*0.5+0.5
+		if !(su<0.0||sv<0.0||su>1.0||sv>1.0) {
+			let px = su*float(width-1)
+			let py = sv*float(rows-1)
+			let a0 = int(px)
+			let b0 = int(py)
+			let a1 = min(a0+1, width-1)
+			let b1 = min(b0+1, rows-1)
+			let fx = px-float(a0)
+			let fy = py-float(b0)
+			let upper = stamp[b0*width+a0]*(1.0-fx)+stamp[b0*width+a1]*fx
+			let lower = stamp[b1*width+a0]*(1.0-fx)+stamp[b1*width+a1]*fx
+			h = h+strength*(upper*(1.0-fy)+lower*fy)*min(1.0, f*4.0)
+		}
+	}
+	out[p.at] = quantized(h)
+}
+
+@compute(64)
+fn keep(@builtin(global_invocation_id) id: uvec3, from, grid: [int], params: Params) {
+	let p = place(params, id.x)
+	if p.on { grid[p.at] = from[p.at] }
+}
+
+// More of one material and less of the other three; 8 bits for each.
+@compute(64)
+fn paint(@builtin(global_invocation_id) id: uvec3, weights: [u32], params: Params) {
+	let p = place(params, id.x)
+	if !p.on { return }
+	let d = distance_to(params, p.x, p.z)
+	if d>params.brush.z { return }
+	let t = fall(d, params.brush.z, params.shape.x)*clamp(params.brush.w, 0.0, 1.0)
+	let old = weights[p.at]
+	var word = u32(0)
+	for k in 0..4 {
+		let shift = u32(8*k)
+		let v = float((old>>shift)&255)/255.0
+		let target = select(0.0, 1.0, u32(k)==params.info.x)
+		word = word|(u32(clamp((v+(target-v)*t)*255.0+0.5, 0.0, 255.0))<<shift)
+	}
+	weights[p.at] = word
+}

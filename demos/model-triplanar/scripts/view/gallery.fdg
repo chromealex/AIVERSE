@@ -1,0 +1,27 @@
+use ui
+use view
+
+struct State { framed: bool }
+
+fn angle(yaw: f64, zoom: f64) {
+	view.set_camera(10.0, 10.0, zoom, 49.0, yaw)
+}
+
+fn start() -> State {
+	for event in ["frame", "ui.front", "ui.side", "ui.wide"] { view.listen(event) }
+	ui.open("gallery")
+	return State { framed: false }
+}
+
+fn on_event(s: State, event: str) -> bool {
+	match event {
+		"ui.front" => angle(25.0, 15.0)
+		"ui.side" => angle(115.0, 15.0)
+		"ui.wide" => angle(25.0, 22.0)
+		_ => {
+			if !s.framed { angle(25.0, 15.0) }
+			s.framed = true
+		}
+	}
+	return false
+}

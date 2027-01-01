@@ -1,0 +1,263 @@
+// What C++ asks of a match besides its systems: the arguments are numbers in the order of the parameters. The order of `_all` is that of
+// MatchCall in engine/game/fledge/MatchSession.h.
+use game/combat
+use game/command
+use game/commerce
+use game/components
+use game/crossing
+use game/direct_control
+use game/effects
+use game/game
+use game/game_core
+use game/game_data
+use game/game_state
+use game/gameplay_actions
+use game/grid_fields
+use encoding
+use game/headless_roster as roster
+use game/headless_bench
+use headless_options
+use game/num
+use game/pairs
+use game/pools
+use game/progression
+use game/raid
+use game/skills
+use game/std_rules
+use game/traffic
+use game/triggers
+use game/units
+use game/vec
+
+fn _entity(r: crossing.Row) -> pools.Entity = crossing.take_entity(r)
+fn _num(r: crossing.Row) -> num.Num = num.of_bits(unchecked(u64(crossing.next(r))))
+fn _bits(a: num.Num) -> long = unchecked(long(num.bits(a)))
+fn _int(r: crossing.Row) -> int = int(crossing.next(r))
+fn _yes(r: crossing.Row) -> bool = crossing.next(r)!=0
+fn _long(yes: bool) -> long = yes ? 1 : 0
+
+fn _point(r: crossing.Row) -> vec.V3 {
+	let x = _num(r)
+	let y = _num(r)
+	return vec.V3 { x: x, y: y, z: _num(r) }
+}
+
+fn _give(out: [long], p: vec.V3) {
+	push(out, _bits(p.x))
+	push(out, _bits(p.y))
+	push(out, _bits(p.z))
+}
+
+// The result, and in `out` what there is besides.
+fn call(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
+	if what==0 {
+		let e = _entity(r)
+		let amount = _num(r)
+		let type_ = _int(r)
+		let source = _entity(r)
+		let owner = _int(r)
+		let of_type = _int(r) // of the weapon: -1 without one, -2 for one that is not in the rules
+		let at = _int(r)
+		var weapon: game_data.WeaponDef? = none
+		if of_type>=0 { weapon = pairs.the(g.core.rules).types[of_type].weapons[at] }
+		if of_type==-2 { weapon = game_data.new_weapon_def() }
+		combat.deal_damage(g, e, amount, type_, source, owner, weapon)
+	}
+	if what==1 {
+		let e = _entity(r)
+		let index = _int(r)
+		let aim = _entity(r)
+		combat.cast_ability(g, e, index, aim, _point(r))
+	}
+	if what==2 {
+		let e = _entity(r)
+		let xp = _num(r)
+		combat.add_hero_xp(g, e, xp, _int(r))
+	}
+	if what==3 {
+		let e = _entity(r)
+		let amount = _num(r)
+		combat.environment_damage(g, e, amount, _entity(r))
+	}
+	if what==4 {
+		let side = _int(r)
+		let op = commerce.commerce_op_of(_int(r))
+		let premise = _int(r)
+		return _long(commerce.commerce_act(g, side, op, premise, crossing.next(r)))
+	}
+	if what==5 {
+		let c = game_state.new_effect_ctx()
+		let payload = _int(r)
+		c.caster = _entity(r)
+		c.owner = _int(r)
+		c.source_type = _int(r)
+		c.target_ = _entity(r)
+		c.point = _point(r)
+		c.origin = _point(r)
+		c.scale = _num(r)
+		c.depth = _int(r)
+		c.group = crossing.next(r)
+		c.budget_ent = _entity(r)
+		c.budget_def = _int(r)
+		c.area_radius = _num(r)
+		effects.apply_payload(g, payload, c)
+	}
+	if what==6 { return game_core.members_alive(g, _entity(r)) }
+	if what==7||what==8 {
+		let side = _int(r)
+		let index = _int(r)
+		let at = _point(r)
+		let aim = _entity(r)
+		return _long(what==7 ? skills.cast_player_ability(g, side, index, at, aim) : game_core.cast_player_ability_free(g, side, index, at, aim))
+	}
+	if what==9 {
+		let type_ = _int(r)
+		let at = _point(r)
+		let aim = _entity(r)
+		let us: [pools.Entity] = []
+		while r.at<len(r.w) { push(us, _entity(r)) }
+		gameplay_actions.order_units(g, us, type_, at, aim)
+	}
+	if what==10 {
+		let side = _int(r)
+		let amount = crossing.next(r)
+		return _long(progression.progression_grant_xp(g, side, amount, _yes(r)))
+	}
+	if what==11 {
+		let side = _int(r)
+		let perk = crossing.next(r)
+		return _long(progression.progression_grant_perk(g, side, perk, _int(r)))
+	}
+	if what==12 {
+		let side = _int(r)
+		let revision = crossing.next(r)
+		return _long(progression.progression_choose(g, side, revision, _int(r)))
+	}
+	if what==13 {
+		let side = _int(r)
+		return _long(progression.progression_reroll(g, side, crossing.next(r)))
+	}
+	if what==14 { return _long(progression.progression_open(g, _int(r))) }
+	if what==15 {
+		let side = _int(r)
+		return _long(raid.raid_extract(g, side, _int(r)))
+	}
+	if what==16 { std_rules.sys_victory_rules(g) }
+	if what==17 { std_rules.sys_wave_rules(g) }
+	if what==18 {
+		let side = _int(r)
+		std_rules.auto_build(g, side, crossing.next(r))
+	}
+	if what==19 {
+		let side = _int(r)
+		std_rules.sell_structure(g, side, _entity(r))
+	}
+	if what==20 {
+		let type_ = _int(r)
+		let side = _int(r)
+		let at = _point(r)
+		return unchecked(long(pools.packed(std_rules.spawn_on_cell(g, type_, side, at, _int(r)))))
+	}
+	if what==21 {
+		let e = _entity(r)
+		let goal = _point(r)
+		units.move_to(g, e, goal, _num(r))
+	}
+	if what>=22&&what<=28 { return _hand(g, what, r, out) }
+	if what==29 {
+		let a = headless_options.usual("")
+		a.seed = unchecked(u64(crossing.next(r)))
+		a.bench_paths = _int(r)
+		a.bench_nav = _int(r)
+		a.bench_body = _int(r)
+		a.bench_clear = _int(r)
+		a.bench_ratio = _num(r)
+		let reply = headless_bench.measure_grid(game_core.state(g).grid, a)
+		crossing.give_str(out, reply.out)
+		return reply.code
+	}
+	if what==32 { triggers.run_at(g,crossing.next(r)); return 1 }
+	if what==31 {
+		let lines: [str] = []
+		if _yes(r) { roster.status(lines, g) }
+		if _yes(r) {
+			let result = _int(r)
+			let total = _int(r)
+			let ms = encoding.f64_from_bits(unchecked(u64(crossing.next(r))))
+			let counts: {int: int} = {}
+			let events: {int: int} = {}
+			let slots = _int(r)
+			for i in 0..slots { counts[i] = _int(r) }
+			let n = _int(r)
+			for i in 0..n {
+				let kind = _int(r)
+				events[kind] = _int(r)
+			}
+			roster.report(lines, g, result, total, counts, events, ms)
+			if _yes(r) { roster.dump(lines, g) }
+		}
+		crossing.give_str(out, join(lines, "\n"))
+		return 0
+	}
+	if what==30 {
+		let c = command.new_command()
+		if let kind = headless_bench.start_group(g,_int(r),c) {
+			_emit_command(c,out)
+			return kind
+		} else why {
+			crossing.give_str(out,why)
+			return -1
+		}
+	}
+	return 1
+}
+
+fn _emit_command(c: command.Command, out: [long]) {
+	for v in [long(c.player), c.flags, c.type_, unchecked(long(pools.packed(c.target_))), _bits(c.point.x), _bits(c.point.y), _bits(c.point.z), c.param, len(c.units)] { push(out, v) }
+	for u in c.units { push(out, unchecked(long(pools.packed(u)))) }
+	push(out, len(c.args_))
+	for a in c.args_ { push(out, a) }
+}
+
+// What a client and a bot ask about steering a hero by hand.
+fn _hand(g: game.Game, what: int, r: crossing.Row, out: [long]) -> long {
+	if what==22 {
+		let side = _int(r)
+		let goal = _point(r)
+		let stand = _num(r)
+		let kite = _num(r)
+		let c = command.new_command()
+		if !direct_control.direct_control_steer_command(g, side, goal, stand, c, kite) { return 0 }
+		_emit_command(c,out)
+	}
+	if what==23 { return _bits(direct_control.direct_control_bot_orb_range(g, _int(r))) }
+	if what==24 {
+		let goal = [vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() }]
+		let stand = [num.zero()]
+		let found = direct_control.direct_control_bot_pickup_goal(g, _int(r), goal, stand)
+		_give(out, goal[0])
+		push(out, _bits(stand[0]))
+		return _long(found)
+	}
+	if what==25 {
+		let e = _entity(r)
+		return _long(direct_control.direct_control_reachable(g, e, _point(r)))
+	}
+	if what==26 { return _bits(direct_control.direct_control_escape_budget(g, _int(r))) }
+	if what==27 {
+		let side = _int(r)
+		let why = [""]
+		let may = direct_control.direct_control_escape_allowed(g, side, _point(r), why)
+		crossing.give_str(out, why[0])
+		return _long(may)
+	}
+	if what==28 {
+		let side = _int(r)
+		for a in direct_control.direct_control_aim_candidates(g, side, _num(r)) {
+			push(out, unchecked(long(pools.packed(a.e))))
+			_give(out, a.pos)
+			push(out, _bits(a.dist))
+		}
+	}
+	return 1
+}

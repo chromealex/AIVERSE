@@ -1,0 +1,69 @@
+// Two reactors with a link that shares the damage, and the weapon
+use palette
+use solids
+
+const _Y: f32 = 2.5
+
+fn _reactor(s: solids.Solids, hp, loss, flash: int, t, x: f32, accent: int, phase: f32) {
+	let shock: f32 = flash!=0&&loss!=0 ? f32(flash)/58.0 : 0.0
+	let shake: f32 = shock*0.07*solids.sin(t*70.0)
+	solids.rod(s, vec3(x, 0.0, 0.0), vec3(x, 0.35, 0.0), 1.25, solids.plain(palette.SLATE))
+	solids.rod(s, vec3(x, 0.35, 0.0), vec3(x, 0.6, 0.0), 0.95, solids.plain(palette.INK))
+	solids.ring(s, vec3(x, 0.36, 0.0), vec3(0.0, 1.0, 0.0), 1.12, 0.05, solids.lit(accent, 0.6))
+	let lift: f32 = _Y+0.09*solids.sin(t*2.0+phase)
+	solids.crystal(s, vec3(x+shake, lift-1.15, 0.0), vec3(x+shake, lift+1.25, 0.0), 0.68, solids.paint(shock>0.5 ? palette.CORAL : accent, 0.35+0.4*shock, 1.0, 0.9))
+	// Ten cells of health stand around the crystal.
+	for i in 0..10 {
+		let a: f32 = (f32(i)+0.5)*solids.PI/5.0+solids.PI/2.0
+		let full = i<(hp+9)/10
+		let at = vec3(x+1.5*solids.cos(a), lift, 1.5*solids.sin(a))
+		solids.block(s, at, vec3(0.16, 0.62, 0.34), solids.lit(full ? accent : palette.INK, full ? 0.55 : 0.0), -a, 0.05)
+	}
+	// fragments fly off: one for five points of damage
+	if shock>0.0 {
+		for i in 0..loss/5 {
+			let a: f32 = f32(i)*2.1+0.6
+			let r: f32 = 1.0+(1.0-shock)*2.2
+			solids.crystal(s, vec3(x+solids.cos(a)*r, lift+0.6+(1.0-shock)*1.2, solids.sin(a)*r), vec3(x+solids.cos(a)*r, lift+1.0+(1.0-shock)*1.2, solids.sin(a)*r), 0.11, solids.lit(palette.CORAL, 0.9))
+		}
+	}
+	if shock>0.0 {
+		solids.ring(s, vec3(x, lift, 0.0), vec3(0.0, 1.0, 0.0), 1.7+(1.0-shock)*1.4, 0.03, solids.glass(palette.CORAL, 0.9, 0.3+0.6*shock))
+	}
+}
+
+// Of the target and of its partner: health and the last loss. `flash`: ticks left of the last hit
+fn picture(s: solids.Solids, t: f32, linked: bool, health, loss, other_health, other_loss, flash: int) {
+	let y = _Y
+	let apart: f32 = 3.6
+	// The link: a glass pipe with moving charges, or two torn ends.
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		let end: f32 = linked ? 0.0 : side
+		solids.rod(s, vec3(side*2.6, y, 0.0), vec3(end, y, 0.0), 0.16, solids.paint(linked ? palette.MINT : palette.STEEL, linked ? 0.25 : 0.0, 0.35, 0.8))
+		solids.ring(s, vec3(side*2.55, y, 0.0), vec3(1.0, 0.0, 0.0), 0.3, 0.08, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+		if !linked {
+			solids.ring(s, vec3(side*1.0, y, 0.0), vec3(1.0, 0.0, 0.0), 0.19, 0.05, solids.lit(palette.CORAL, 0.7))
+			for i in 0..4 {
+				let a: f32 = f32(i)*1.57+side
+				let r: f32 = 0.12+0.1*abs(solids.sin(t*9.0+f32(i)*2.0))
+				solids.rod(s, vec3(side*0.98, y, 0.0), vec3(side*0.72, y+solids.sin(a)*r, solids.cos(a)*r), 0.018, solids.lit(palette.CORAL, 0.9))
+			}
+		}
+	}
+	if linked {
+		for i in 0..6 {
+			solids.ball(s, vec3(-2.5+solids.rest(t*1.6+f32(i)*0.833, 5.0), y, 0.0), 0.1, solids.lit(palette.WHITE, 1.0))
+		}
+	}
+	_reactor(s, health, loss, flash, t, -apart, palette.BLUE, 0.0)
+	_reactor(s, other_health, other_loss, flash, t, apart, palette.VIOLET, 1.0)
+	// The weapon that strikes the target.
+	let recoil: f32 = flash>48 ? 0.25 : 0.0
+	solids.rod(s, vec3(-apart, 0.0, 4.6), vec3(-apart, 1.0, 4.6), 0.35, solids.plain(palette.SLATE))
+	solids.block(s, vec3(-apart, 1.4, 4.7+recoil), vec3(0.7, 0.6, 1.2), solids.paint(palette.STEEL, 0.0, 1.0, 0.6), 0.0, 0.12)
+	solids.rod(s, vec3(-apart, 1.45, 4.2+recoil), vec3(-apart, 1.6, 3.3+recoil), 0.13, solids.paint(palette.INK, 0.0, 1.0, 0.6))
+	if flash>46 {
+		solids.rod(s, vec3(-apart, 1.6, 3.3), vec3(-apart, y, 0.4), 0.07, solids.lit(palette.CORAL, 1.0))
+	}
+}

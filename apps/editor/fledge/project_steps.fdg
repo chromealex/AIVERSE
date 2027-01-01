@@ -1,0 +1,433 @@
+// The steps that bring the files of a project to the names of this engine (docs/api-versioning.md#project-migration). They change what they
+// own in the text of a file, so comments and the layout stay. Files are read and written by the caller.
+use game_data as data
+use input_file
+use json
+use old_names as names
+
+// What a file is by its name. Those from FIRST_PROJECT on are project files, the newest ending first.
+const OTHER = 0
+const CODE = 1
+const LUA = 2
+const DOCUMENT = 3
+const CMAKE = 4
+const FIRST_PROJECT = 5
+
+let _code = ["cpp", "h", "hpp", "cc", "inc", "mm", "java", "kt"]
+let _projects = ["nemi", "aiverse", "rtsproj"]
+let _hooks = [
+	"kHookSpeed", "kHookSend", "kHookDamage", "kHookDeath", "kHookAssault", "kHookDefeat", "kNativeHookGarrison", "kNativeHookUpgrade",
+]
+let _lua_hooks = ["unit_speed", "allow_send", "damage", "unit_died", "assault", "allow_defeat", "garrison_growth", "upgrade_order"]
+
+// Names of CMake targets, and what they are now.
+fn _old_links() -> [str] = ["nemi_fps", "NEMI::fps", "nemi_fps_bots", "NEMI::fps_bots", "NEMI::lib_battle_royale", "battle-royale"]
+fn _links() -> [str] = [
+	"nemi_actor", "NEMI::actor", "nemi_combatant_bots", "NEMI::combatant_bots", "NEMI::lib_last_standing", "last-standing",
+]
+
+fn kind_of(name: str) -> int {
+	var dot = len(name)-1
+	while dot>0&&name[dot]!='.' { dot-- }
+	if dot<=0 { return OTHER }
+	let ending = lower(name[dot+1..len(name)])
+	if ending=="json" { return DOCUMENT }
+	if ending=="lua" { return LUA }
+	if ending=="cmake"||name=="CMakeLists.txt" { return CMAKE }
+	for x in _code { if x==ending { return CODE } }
+	for i in 0..len(_projects) { if _projects[i]==ending { return FIRST_PROJECT+i } }
+	return OTHER
+}
+
+// Results of builds, tools and version control.
+fn is_skipped(folder: str) -> bool = len(folder)==0||folder[0]=='.'||folder=="Builds"||folder=="build"||folder=="node_modules"||folder=="__pycache__"
+
+// What a step found, three texts each: "change", the step and what it did; "error" and the message; "text" and the new text of the
+// file; "hook": the file has hooks that are gone; "ask": is the file a part of the rules? Then it is to be looked at once more.
+struct _File { path: str, text: str, found: [str] }
+
+fn _note(f: _File, kind, a, b: str) {
+	push(f.found, kind)
+	push(f.found, a)
+	push(f.found, b)
+}
+
+fn _error(f: _File, message: str) { _note(f, "error", f.path+": "+message, "") }
+
+fn _changed(s: str, edits: [int], now: [str]) -> str = str(names.edited(s, edits, now))
+
+// Another name for a direct member of `s`, a part of the file. `place`: before the message of an error.
+fn _rename(f: _File, s, old, now, place, step, what: str) -> str {
+	match names.key(s, old, now) {
+		ok(edits) => {
+			if len(edits)==0 { return s }
+			_note(f, "change", step, what)
+			return _changed(s, edits, [now])
+		}
+		err(e) => _error(f, place+e)
+	}
+	return s
+}
+
+fn _rename_engine(f: _File) {
+	let edits = names.engine(f.text)
+	if len(edits)==0 { return }
+	_note(f, "change", "engine-name", "AIVERSE -> Nemi in code ("+str(len(edits)/3)+"x)")
+	f.text = _changed(f.text, edits, names.engine_names())
+}
+
+fn _rename_links(f: _File) {
+	let old = _old_links()
+	let now = _links()
+	let edits = names.targets(f.text, old)
+	if len(edits)==0 { return }
+	let count = array(len(old), 0)
+	for i in 0..len(edits)/3 { count[edits[3*i+2]]++ }
+	for i in 0..len(old) {
+		if count[i]>0 { _note(f, "change", "native-target", "CMake: "+old[i]+" -> "+now[i]+" ("+str(count[i])+"x)") }
+	}
+	f.text = _changed(f.text, edits, now)
+}
+
+fn _is_hooked(kind: int, s: str) -> bool {
+	if kind==LUA {
+		if contains(s, "function ") { for x in _lua_hooks { if names.defines(s, x) { return true } } }
+	} else if contains(s, "Hook") {
+		for x in _hooks { if len(names.words(s, x))>0 { return true } }
+	}
+	return false
+}
+
+fn _put(s: str, from, end: int, part: str) -> str = s[0..from]+part+s[end..len(s)]
+
+// The settings of an actor: its mode and those of the mode with that name.
+fn _actor(f: _File) {
+	let s = f.text
+	let at = names.member(s, "actor")
+	if at<0||at>=len(s)||s[at]!='{' { return }
+	let end = names.object_end(s, at)
+	if end<0 {
+		_error(f, "unterminated actor block")
+		return
+	}
+	var actor = s[at..end]
+	if (names.member(actor, "royale")>=0||names.member(actor, "lastStanding")>=0)&&names.member(s, "lastStanding")>=0 {
+		_error(f, "keep lastStanding at the top level or inside actor, not both")
+		return
+	}
+	actor = _rename(f, actor, "royale", "lastStanding", "actor: ", "actor-royale", "actor.royale -> actor.lastStanding")
+	let mode = names.member(actor, "mode")
+	let old = "\"battleRoyale\""
+	if mode>=0&&mode+len(old)<=len(actor)&&actor[mode..mode+len(old)]==old {
+		actor = _put(actor, mode, mode+len(old), "\"lastStanding\"")
+		_note(f, "change", "actor-mode", "actor.mode: battleRoyale -> lastStanding")
+	}
+	f.text = _put(s, at, end, actor)
+}
+
+// The settings for direct control: direct members of the rules, and in a map of its own changes to the rules. Others with that name stay.
+fn _control(f: _File, is_map: bool) {
+	let step = "direct-control"
+	let s = f.text
+	if !is_map {
+		f.text = _rename(f, s, "topDown", "directControl", "", step, "topDown -> directControl")
+		return
+	}
+	let at = names.member(s, "rules")
+	if at<0||at>=len(s)||s[at]!='{' { return }
+	let end = names.object_end(s, at)
+	if end<0 {
+		_error(f, "unterminated rules block")
+		return
+	}
+	f.text = _put(s, at, end, _rename(f, s[at..end], "topDown", "directControl", "rules.", step, "rules.topDown -> rules.directControl"))
+}
+
+fn _count(at: data.Node, name: str) -> int {
+	var count = 0
+	for x in at.names { if x==name { count++ } }
+	return count
+}
+
+// What is wrong with a file about input, whose names of contexts are old.
+fn _input_fault(doc: data.Node, is_asset: bool) -> str {
+	if let v = json.parse(data.write(doc)) {
+		return is_asset ? input_file.read(v).fault : input_file.read_profile(v).fault
+	}
+	return "no JSON"
+}
+
+// Names of contexts in the files about input.
+fn _input(f: _File) {
+	let s = f.text
+	let doc = match data.parse(s) {
+		ok(x) => x
+		err(_) => {
+			_error(f, "cannot parse input data")
+			return
+		}
+	}
+	let is_asset = data.has_name(doc, "contexts")&&data.has_name(doc, "actions")
+	let version = data.member(doc, "version")
+	if version.kind!=data.NUMBER||_whole_part(version.text)!=1||!is_asset&&!data.has_name(doc, "rebindings") { return }
+	let list = is_asset ? "contexts" : "rebindings"
+	let key = is_asset ? "name" : "context"
+	let entries = data.member(doc, list).items
+	var count = 0
+	for x in entries {
+		let name = data.text_in(x, key, "")
+		if input_file.context_name(name)!=name { count++ }
+	}
+	if count==0 { return }
+	let fault = _input_fault(doc, is_asset)
+	if fault!="" {
+		_error(f, fault)
+		return
+	}
+	let edits: [int] = []
+	let now: [str] = []
+	if !_input_edits(s, doc, list, key, edits, now) {
+		_error(f, "ambiguous input field in "+list)
+		return
+	}
+	f.text = _changed(s, edits, now)
+	_note(f, "change", "input-context", "InputFlow "+list+": update "+str(count)+" legacy context name(s)")
+}
+
+// The texts to change; false: a member is there twice, or the text is not what the parser read.
+fn _input_edits(s: str, doc: data.Node, list, key: str, edits: [int], now: [str]) -> bool {
+	let entries = data.member(doc, list).items
+	var at = names.member(s, list)
+	if _count(doc, list)!=1||at<0||at>=len(s)||s[at]!='[' { return false }
+	for i in 0..len(entries) {
+		if at>=len(s)||s[at]!=(i>0 ? ',' : '[') { return false }
+		at = names.next(s, at+1)
+		let end = names.object_end(s, at)
+		if end<0||_count(entries[i], key)!=1 { return false }
+		let old = data.text_in(entries[i], key, "")
+		let name = input_file.context_name(old)
+		if name!=old {
+			let offset = names.member(s[at..end], key)
+			if offset<0||offset>=end-at||s[at+offset]!='"' { return false }
+			push(edits, at+offset)
+			push(edits, names.text_end(s, at+offset)-at-offset)
+			push(edits, len(now))
+			push(now, data.quoted(name))
+		}
+		at = names.next(s, end)
+	}
+	return true
+}
+
+fn _is_at(s: [u8], at: int, name: str) -> bool {
+	if at+len(name)>len(s) { return false }
+	for i in 0..len(name) { if s[at+i]!=name[i] { return false } }
+	return true
+}
+
+// Does an old word begin at `at`?
+fn _old_word(s: [u8], at: int) -> bool = _is_at(s, at, "\"topDown\"")||_is_at(s, at, "\"royale\"")||_is_at(s, at, "\"battleRoyale\"")
+
+// Most documents are maps and models of megabytes with nothing to change: they are looked through once, many letters at a time, and not copied.
+fn _has_old_words(s: [u8]) -> bool {
+	let last = len(s)-1
+	for block in 0..(last+255)/256 {
+		let from = 256*block
+		let end = min(from+256, last)
+		var maybe = 0
+		for i in from..end {
+			let c = s[i+1]
+			maybe |= s[i]=='"'&&(c=='t'||c=='r'||c=='b') ? 1 : 0
+		}
+		if maybe==0 { continue }
+		for i in from..end { if s[i]=='"'&&_old_word(s, i) { return true } }
+	}
+	return false
+}
+
+// `of_rules`: is it the manifest or a file of the rules (1), not (0), or not known yet (-1)?
+fn step(path: str, bytes: [u8], is_map: bool, of_rules: int) -> [str] {
+	var from = len(path)
+	while from>0&&path[from-1]!='/' { from-- }
+	let kind = kind_of(path[from..len(path)])
+	if kind==DOCUMENT&&!starts_with(path, "input/")&&!_has_old_words(bytes) { return [] }
+	let text = str(bytes)
+	let f = _File { path: path, text: text, found: [] }
+	if kind==CODE||kind==LUA {
+		if _is_hooked(kind, text) { _note(f, "hook", "", "") }
+		if kind==CODE { _rename_engine(f) }
+	} else if kind==CMAKE {
+		_rename_engine(f)
+		_rename_links(f)
+	} else if kind==DOCUMENT {
+		if starts_with(path, "input/") {
+			if contains(text, "\"contexts\"")||contains(text, "\"rebindings\"") { _input(f) }
+		} else {
+			let is_map = is_map||starts_with(path, "maps/")
+			let controls = contains(text, "\"topDown\"")
+			if controls&&of_rules<0 { return ["ask", "", ""] }
+			let control = controls&&(of_rules>0||is_map)
+			if !control&&!contains(text, "\"royale\"")&&!contains(text, "\"battleRoyale\"") { return [] }
+			f.text = _rename(f, text, "royale", "lastStanding", "", "map-royale", "key \"royale\" -> \"lastStanding\" (actor last-standing mode)")
+			_actor(f)
+			if control { _control(f, is_map) }
+		}
+	}
+	if f.text!=text { _note(f, "text", f.text, "") }
+	return f.found
+}
+
+// ---- the project file
+
+// Rules, title and maps of game.json.
+fn manifest(text: str) -> [str]! {
+	let doc = data.parse(text)?
+	if doc.kind!=data.OBJECT { fail("expected an object") }
+	let out = [data.text_in(doc, "rules", "rules.json"), data.text_in(doc, "name", "Game")]
+	for x in data.member(doc, "maps").items { push(out, x.kind==data.TEXT ? x.text : data.text_in(x, "file", "")) }
+	return out
+}
+
+// Is the number written as a program writes a whole one?
+fn _is_whole(s: str) -> bool {
+	let from = starts_with(s, "-") ? 1 : 0
+	if len(s)==from||len(s)>9+from||s[from]=='0'&&(from>0||len(s)>1) { return false }
+	for i in from..len(s) { if s[i]<'0'||s[i]>'9' { return false } }
+	return true
+}
+
+fn _whole_part(s: str) -> int {
+	if len(s)==0||s[0]=='-' { return 0 }
+	var n = 0
+	for c in s {
+		if c=='.' { return n }
+		if c<'0'||c>'9' { return 0 } // an exponent
+		n = min(n, 100000000)*10+int(c)-'0'
+	}
+	return n
+}
+
+// The format of a project with this project file. The files of 4.x had 1 or no number; `oldest` stands for all of them.
+fn format_of(text: str, oldest: int) -> int {
+	match data.parse(text) {
+		ok(doc) => {
+			let x = data.member(doc, "format")
+			return max(x.kind==data.NUMBER ? _whole_part(x.text) : 0, oldest)
+		}
+		err(_) => return oldest
+	}
+}
+
+fn _set(s, key, value: str) -> str {
+	let at = names.member(s, key)
+	if at<0 {
+		let from = names.next(s, 0)+1
+		let next = names.next(s, from)
+		return _put(s, from, from, data.quoted(key)+": "+value+(next<len(s)&&s[next]=='}' ? "" : ", "))
+	}
+	if s[at]=='"' { return _put(s, at, names.text_end(s, at), value) }
+	var end = at
+	while end<len(s)&&(s[end]=='-'||s[end]>='0'&&s[end]<='9') { end++ }
+	return _put(s, at, end, value)
+}
+
+// The text of a project file with this format and engine. `path` is for messages.
+fn project(path, text: str, format: int, engine: str) -> str! {
+	let doc = match data.parse(text) {
+		ok(x) => x
+		err(_) => fail("Cannot parse "+path)
+	}
+	let number = data.member(doc, "format")
+	let maker = data.member(doc, "engine")
+	if doc.kind!=data.OBJECT||data.has_name(doc, "format")&&(number.kind!=data.NUMBER||!_is_whole(number.text))||
+		data.has_name(doc, "engine")&&maker.kind!=data.TEXT { fail("Invalid project metadata in "+path) }
+	let out = _set(_set(text, "format", str(format)), "engine", data.quoted(engine))
+	if let now = data.parse(out) {
+		if data.member(now, "format").text==str(format)&&data.text_in(now, "engine", "")==engine { return out }
+	}
+	fail("Cannot update project metadata in "+path)
+}
+
+// Name and text of the project file that a project gets.
+fn new_project(title: str, format: int, engine: str) -> [str] {
+	let safe: [u8] = []
+	for c in title {
+		let bad = c=='/'||c=='\\'||c==':'||c=='*'||c=='?'||c=='"'||c=='<'||c=='>'||c=='|'
+		push(safe, bad ? '_' : int(c))
+	}
+	let doc = data.new_object()
+	data.put(doc, "name", data.text_of(title))
+	data.put(doc, "manifest", data.text_of("game.json"))
+	data.put(doc, "format", data.number_of(format))
+	data.put(doc, "engine", data.text_of(engine))
+	return [str(safe)+".nemi", data.indented(doc, 2)+"\n"]
+}
+
+// ---- what the user reads
+
+// What the steps cannot do. `hooked`: files with hooks that are gone.
+fn notices(from_format: int, hooked: [str]) -> [str] {
+	let out: [str] = []
+	if from_format<5 {
+		push(out, "saves and replays made by 4.x do not load in 5.0 (no converter): finish or drop them before switching; new saves are made by 5.0")
+	}
+	if len(hooked)>0 {
+		push(out, "retired gameplay hooks (native kHook* / Lua twin hook functions) in "+join(hooked, ", ")+": write the components SpeedModifier, SendGate, DamageTaken, DefeatGuard, GarrisonGrowthMod, UpgradeModifier and read kEvDied / kEvRemoved / kEvAssault instead (docs/native-modules.md, \"Gameplay data\"); this is a hand port")
+	}
+	return out
+}
+
+// `changes`: step, file and what, one after another. `state`: 0 is a dry run, 1 is written, 2 is not.
+fn report(from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
+	let out = ["Project format "+str(from_format)+" -> "+str(format)+" (API "+api+")"]
+	push(out, state==0 ? ", dry run: nothing written\n" : state==1 ? ", applied\n" : ", not applied\n")
+	if len(changes)==0 { push(out, "  no automatic changes\n") }
+	for i in 0..len(changes)/3 { push(out, "  ["+changes[3*i]+"] "+changes[3*i+1]+": "+changes[3*i+2]+"\n") }
+	for x in notes { push(out, "  note: "+x+"\n") }
+	for x in errors { push(out, "  ERROR: "+x+"\n") }
+	return join(out, "")
+}
+
+// The same for programs, as JSON
+fn report_json(from_format, format: int, api: str, state: int, changes, notes, errors: [str]) -> str {
+	let doc = data.new_object()
+	data.put(doc, "fromFormat", data.number_of(from_format))
+	data.put(doc, "toFormat", data.number_of(format))
+	data.put(doc, "apiVersion", data.text_of(api))
+	data.put(doc, "dryRun", _truth(state==0))
+	data.put(doc, "applied", _truth(state==1))
+	let list = data.new_list()
+	for i in 0..len(changes)/3 {
+		let one = data.new_object()
+		data.put(one, "step", data.text_of(changes[3*i]))
+		data.put(one, "file", data.text_of(changes[3*i+1]))
+		data.put(one, "what", data.text_of(changes[3*i+2]))
+		push(list.items, one)
+	}
+	data.put(doc, "changes", list)
+	data.put(doc, "notices", _texts(notes))
+	data.put(doc, "errors", _texts(errors))
+	return data.write(doc)
+}
+
+fn _truth(x: bool) -> data.Node { return data.Node { kind: data.TRUTH, text: str(x), names: [], items: [] } }
+
+fn _texts(all: [str]) -> data.Node {
+	let list = data.new_list()
+	for x in all { push(list.items, data.text_of(x)) }
+	return list
+}
+
+test "a project file keeps its comments" {
+	assert project("a.nemi", "// mine\n{\"format\": 1, \"x\": 0.50}", 5, "5.0.0")?=="// mine\n{\"engine\": \"5.0.0\", \"format\": 5, \"x\": 0.50}"
+	assert project("a.nemi", "{}", 5, "5.0.0")?=="{\"engine\": \"5.0.0\", \"format\": 5}"
+	assert format_of("{\"format\": 5.7}", 4)==5
+	assert format_of("{\"format\": 1e3}", 4)==4
+}
+
+test "only the rules get another name for direct control" {
+	let s = data.bytes_of("{\"topDown\": 1}")
+	assert step("settings.json", s, false, -1)[0]=="ask"
+	assert len(step("settings.json", s, false, 0))==0
+	assert step("game.json", s, false, 1)[4]=="{\"directControl\": 1}"
+}

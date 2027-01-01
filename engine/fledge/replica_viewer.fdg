@@ -1,0 +1,702 @@
+// One client of replication with all that it keeps (engine/net/replica/Replica.h): the objects it knows, their numbers and moments,
+// what came by the reliable way, its own input, the clock. The host has the connection: it calls the function that open gives with
+// each message, sends the packets that are made here, and tells the game what happened. Reading, applying and showing snapshots is in
+// replica_client.fdg.
+// GPU-TWIN: exempt — some hundred objects, one packet after the other.
+// SIMD: exempt — the same.
+use c
+use encoding
+use replica_client as view
+use replica_layout as wire
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+
+extern fn _at(a: [u8], from: long) -> ptr = "fdg_c_offset"
+
+const MAGIC = 0x43504C52
+const PROTOCOL = 2
+const MOST_MESSAGE = 4194304
+const HELLO = 1
+const INPUT = 2
+const MESSAGE = 3
+const WELCOME = 64
+const REJECT = 65
+const SNAPSHOT = 66
+const FIELD = 67
+const FORGET = 68
+const REMOTE = 69
+const FIELD_DELTA = 70
+const FIELD_HEAD = 9       // kind, object, class, age, field
+const KEPT = 64            // frames of input
+const MOST_FRAMES = 32     // of input in a packet
+const MOST_FRAME = 65535
+const ROOM = 8             // moments that are kept of an object: as a rule, and at most
+const MOST_ROOM = 34
+const ALIVE_MS = 50        // a sign of life after this time without a packet
+const SIGNS: long = 0x80000000
+const TURN: long = 0x100000000
+
+// The operations: two numbers and a pointer.
+enum ViewOp {
+	HELLO // gives the size of the first packet
+	GOT // bytes, now, a message; gives how many news it made
+	GOES // 0, now: moves the clock; gives the size of the packet that is due, or 0
+	INPUT // bytes, 0, a frame; gives its number
+	SEND // bytes, channel, a message of the game; gives the size of the packet
+	SHOW // an object: finds what is shown of it now
+	VALUE // row, field, room for a value and its text: what came by the reliable way; gives bytes of the text
+}
+
+value struct ReplicaView {
+	delay: f64    // see ReplicaPace
+	least: f64
+	most: f64
+	bend: f64
+	jump: f64
+	further: f64  // an object goes on as it moved for so long
+	hash: u64     // of the schema
+	class_bits: int
+	repeats: int  // frames of input in each packet
+	adapts: bool
+}
+
+// What the host may look at. The first seven are ClientStats of the host.
+value struct ReplicaNow {
+	snapshots: u64
+	bytes_in: u64
+	bytes_out: u64
+	dropped: u64
+	underruns: u64
+	underrun_ms: u64
+	clock_snaps: u64
+	at: u64      // ms, of the last call
+	turn: u64    // goes up when what is shown may change
+	told: u64    // goes up when something came by the reliable way, or an object appeared
+	known: int   // objects
+	newest: u32  // number of the newest snapshot
+	tick: u32    // of the server, in it
+	applied: u32 // the last input that the server had by then
+	way_ms: u32  // there and back, from input to answer
+	ticks: int   // of the server in a second
+	rate: int    // snapshots in a second
+	slot: int
+	welcomed: bool
+	refused: bool
+	has_snapshot: bool
+}
+
+// What happened, for the game: `field` is that of the reliable way that changed, or one of these.
+const APPEARED = -1
+const GONE = -2
+const CALLED = -3 // a message of the game; `thing` is its channel
+
+value struct ReplicaNews {
+	thing: int
+	field: int
+}
+
+// What came by the reliable way of one object. It may come before the object and stay after it.
+struct Told {
+	kind: int
+	age: int
+	values: [wire.ReplicaValue]
+	texts: [[u8]]
+	is: bool       // false: nothing came
+	by_thing: bool // who still needs it
+	by_row: bool
+}
+
+value struct Kept {
+	times: int
+	past: int
+}
+
+struct Viewer {
+	// Where the host finds the lists of a client; it may read them until the next operation: how things are, the clock, the objects,
+	// their rows, numbers, values, the turn that is shown, when they were born, what happened, the packet that goes out.
+	tell: fn([ReplicaNow], [view.ReplicaClock], [view.ReplicaKnown], [view.ReplicaHeld], [u64], [wire.ReplicaValue], [u64], [u64], [ReplicaNews], [u8])
+	asked: ReplicaView
+	classes: [wire.ReplicaClass]
+	fields: [wire.ReplicaField]
+	snaps: [wire.ReplicaField]
+	patched: [bool]                // by field
+	now: [ReplicaNow]
+	clock: [view.ReplicaClock]
+	bits: long                     // which snapshots before the newest came
+	owes: bool                     // a snapshot came that has no answer yet
+	last_packet: u64
+	frames: [[u8]]                 // the last KEPT ones, by number
+	sizes: [int]
+	sent_at: [u64]
+	next: long                     // number of the next frame
+	first: long                    // of the first one kept
+	waits: long                    // of the first one whose answer is measured
+	unsent: int
+	known: [view.ReplicaKnown]     // by number
+	held: [view.ReplicaHeld]
+	born: [u64]                    // by row
+	shown_at: [u64]                // by row: the turn whose values are there
+	rows: [Told]                   // by row
+	told: {int: Told}              // by object
+	nothing: Told
+	births: u64
+	numbers: [u64]                 // of all objects
+	times: [f64]                   // of the moments of all objects
+	past: [wire.ReplicaValue]      // their values, and behind them those that are shown; the first is what VALUE gives
+	free_rows: [int]
+	free_numbers: [[int]]          // by class
+	free_kept: [[Kept]]            // by class, with the usual room and with the most
+	next_known: int                // see _show
+	ahead: int
+	removed: [int]
+	entries: [view.ReplicaEntry]
+	came: [u64]
+	fresh: [view.ReplicaKnown]
+	news: [ReplicaNews]
+	message: [u8] // the one that is read
+	packet: [u8]  // the one that goes out
+}
+
+let NO_VALUE = wire.ReplicaValue { whole: 0, x: 0.0, y: 0.0, z: 0.0, w: 0.0, field: 0, thing: 0 }
+
+fn _room[T](a: [T], n: int, zero: T) {
+	if len(a)>=n { return }
+	let most = max(n, 2*len(a))
+	for _ in len(a)..most { push(a, zero) }
+}
+
+fn _same[T](a: [T]) -> [T] {
+	let r: [T] = []
+	for x in a { push(r, x) }
+	return r
+}
+
+// Numbers of 32 bits start again from 0.
+fn _behind(a, b: long) -> bool {
+	return ((a-b)&(TURN-1))>=SIGNS
+}
+
+fn open(asked: ReplicaView, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], tell: fn([ReplicaNow], [view.ReplicaClock], [view.ReplicaKnown], [view.ReplicaHeld], [u64], [wire.ReplicaValue], [u64], [u64], [ReplicaNews], [u8])) -> fn(ViewOp, long, long, ptr) -> long {
+	let s = new_viewer(asked,classes,fields,snaps,patched,tell)
+	return (op, x, y, p) => _call(s, op, x, y, p)
+}
+
+fn new_viewer(asked: ReplicaView, classes: [wire.ReplicaClass], fields, snaps: [wire.ReplicaField], patched: [bool], tell: fn([ReplicaNow], [view.ReplicaClock], [view.ReplicaKnown], [view.ReplicaHeld], [u64], [wire.ReplicaValue], [u64], [u64], [ReplicaNews], [u8])) -> Viewer {
+	let s = Viewer {
+		tell, asked, classes: _same(classes), fields: _same(fields), snaps: _same(snaps), patched: _same(patched),
+		now: [ReplicaNow {
+			snapshots: 0, bytes_in: 0, bytes_out: 0, dropped: 0, underruns: 0, underrun_ms: 0, clock_snaps: 0, at: 0, turn: 1, told: 1, known: 0, newest: 0, tick: 0,
+			applied: 0, way_ms: 0, ticks: 60, rate: 20, slot: 0, welcomed: false, refused: false, has_snapshot: false
+		}],
+		clock: [view.ReplicaClock {
+			way: 0.0, way_at: 0.0, last_way: 0.0, jitter: 0.0, shown: 0.0, late: asked.delay, sum: 0.0, seen: 0.0, lost: 0.0, newest: 0.0, at: 0, runs: false,
+			ran_out: false
+		}],
+		bits: 0, owes: false, last_packet: 0, frames: [], sizes: array(KEPT, 0), sent_at: array(KEPT, 0), next: 1, first: 1, waits: 1, unsent: 0,
+		known: [], held: [], born: [], shown_at: [], rows: [], told: {}, nothing: Told { kind: 0, age: 0, values: [], texts: [], is: false, by_thing: true, by_row: true }, births: 0, numbers: [], times: [], past: [NO_VALUE], free_rows: [], free_numbers: [],
+		free_kept: [], next_known: 0, ahead: 1, removed: array(64, 0), entries: [], came: array(512, 0), fresh: [], news: [], message: array(64, 0), packet: array(64, 0)
+	}
+	for _ in 0..KEPT { push(s.frames, []) }
+	for _ in classes {
+		push(s.free_numbers, [])
+		push(s.free_kept, [])
+		push(s.free_kept, [])
+	}
+	_more_entries(s, 64)
+	_facts(s)
+	return s
+}
+
+// No operation leaves something behind that nobody keeps: that would stay until the end of the client.
+fn _call(s: Viewer, op: ViewOp, x, y: long, p: ptr) -> long {
+	var r: long = 0
+	match op {
+		ViewOp.HELLO => { r = _hello(s) }
+		ViewOp.GOT => { r = _got(s, int(x), u64(y), p) }
+		ViewOp.GOES => { r = _goes(s, u64(y)) }
+		ViewOp.INPUT => { r = _input(s, int(min(x, MOST_FRAME)), p) }
+		ViewOp.SEND => { r = _send(s, int(x), y, p) }
+		ViewOp.SHOW => {
+			_show(s, int(x))
+			return 0
+		}
+		ViewOp.VALUE => { return _value(s, int(x), int(y), p) }
+	}
+	_facts(s)
+	return r
+}
+
+fn _facts(s: Viewer) {
+	s.tell(s.now, s.clock, s.known, s.held, s.numbers, s.past, s.shown_at, s.born, s.news, s.packet)
+}
+
+fn _more_entries(s: Viewer, n: int) {
+	_room(s.entries, n, view.ReplicaEntry { fields: 0, thing: 0, kind: 0, age: 0, at: 0, row: 0, whole: false })
+}
+
+// ---- what goes out
+
+fn _hello(s: Viewer) -> int {
+	s.packet[0] = HELLO
+	encoding.put_le(s.packet, 1, u64(MAGIC), 4)
+	encoding.put_le(s.packet, 5, u64(PROTOCOL), 4)
+	encoding.put_le(s.packet, 9, s.asked.hash, 8)
+	s.now[0].bytes_out += 17
+	return 17
+}
+
+fn _send(s: Viewer, size: int, channel: long, p: ptr) -> int {
+	_room(s.packet, 7+size, 0)
+	s.packet[0] = MESSAGE
+	encoding.put_le(s.packet, 1, u64(channel), 2)
+	encoding.put_le(s.packet, 3, u64(size), 4)
+	if size>0 { _copy(_at(s.packet, 7), p, size) }
+	s.now[0].bytes_out += u64(7+size)
+	return 7+size
+}
+
+fn _input(s: Viewer, size: int, p: ptr) -> long {
+	let n = s.next
+	let k = int(n%KEPT)
+	_room(s.frames[k], size, 0)
+	if size>0 { _copy(_at(s.frames[k], 0), p, size) }
+	s.sizes[k] = size
+	s.sent_at[k] = s.now[0].at
+	s.next = n+1
+	s.first = max(s.first, n+1-KEPT)
+	s.waits = max(s.waits, n+1-KEPT)
+	s.unsent = min(s.unsent+1, int(n+1-s.first))
+	return n
+}
+
+// The last frames of input that the server did not have by the newest snapshot, and which snapshots came.
+fn _packet(s: Viewer) -> int {
+	let applied = long(s.now[0].applied)
+	while s.first<s.next&&(s.first==applied||_behind(s.first, applied)) { s.first++ }
+	let n = int(min(s.next-s.first, long(min(MOST_FRAMES, max(s.asked.repeats, s.unsent)))))
+	var size = 14
+	for i in 0..n { size += 2+s.sizes[int((s.next-n+i)%KEPT)] }
+	_room(s.packet, size, 0)
+	let out = s.packet
+	out[0] = INPUT
+	encoding.put_le(out, 1, u64(s.now[0].newest), 4)
+	encoding.put_le(out, 5, u64(s.bits), 4)
+	out[9] = n
+	encoding.put_le(out, 10, u64(n>0 ? s.next-n : 0), 4)
+	var at = 14
+	for i in 0..n {
+		let k = int((s.next-n+i)%KEPT)
+		let bytes = s.sizes[k]
+		encoding.put_le(out, at, u64(bytes), 2)
+		if bytes>0 { _copy(_at(out, at+2), _at(s.frames[k], 0), bytes) }
+		at += 2+bytes
+	}
+	s.now[0].bytes_out += u64(size)
+	s.unsent = 0
+	s.owes = false
+	s.last_packet = s.now[0].at
+	return size
+}
+
+fn _pace(s: Viewer) -> view.ReplicaPace {
+	let a = s.asked
+	return view.ReplicaPace {
+		delay: a.delay, least: a.least, most: a.most, interval: 1000.0/f64(max(s.now[0].rate, 1)), bend: a.bend, jump: a.jump, adapts: a.adapts
+	}
+}
+
+fn _goes(s: Viewer, now: u64) -> int {
+	s.now[0].at = now
+	s.now[0].turn++
+	let passed = now-min(now, s.clock[0].at)
+	let said = view.clock_goes(s.clock, _pace(s), now, s.now[0].has_snapshot)
+	if said&1!=0 { s.now[0].clock_snaps++ }
+	if said&2!=0 { s.now[0].underrun_ms += passed }
+	if said&4!=0 { s.now[0].underruns++ }
+	if !s.now[0].welcomed||s.now[0].refused { return 0 }
+	return s.unsent>0||s.owes||long(now-min(now, s.last_packet))>=ALIVE_MS ? _packet(s) : 0
+}
+
+// ---- what comes in
+
+fn _tells(s: Viewer, thing, field: int) {
+	push(s.news, ReplicaNews { thing, field })
+}
+
+fn _got(s: Viewer, size: int, now: u64, p: ptr) -> int {
+	s.now[0].at = now
+	s.now[0].bytes_in += u64(size)
+	for _ in 0..len(s.news) { let _old = pop(s.news) }
+	var good = size>0
+	if good {
+		_room(s.message, 16, 0)
+		_copy(_at(s.message, 0), p, min(size, 16))
+		let kind = int(s.message[0])
+		if kind==SNAPSHOT||kind==FIELD||kind==FIELD_DELTA {
+			_room(s.message, size, 0)
+			_copy(_at(s.message, 0), p, size)
+		}
+		good = match kind {
+			WELCOME => _welcome(s, size)
+			REJECT => _refused(s)
+			SNAPSHOT => _snapshot(s, size)
+			FIELD => _field(s, size, false)
+			FIELD_DELTA => _field(s, size, true)
+			FORGET => _forget(s, size)
+			REMOTE => _remote(s, size)
+			_ => false
+		}
+	}
+	if !good { s.now[0].dropped++ }
+	return len(s.news)
+}
+
+fn _number(s: Viewer, at, bytes: int) -> long {
+	return long(encoding.get_le(s.message, at, bytes))
+}
+
+fn _refused(s: Viewer) -> bool {
+	s.now[0].refused = true
+	return true
+}
+
+fn _welcome(s: Viewer, size: int) -> bool {
+	if size<10||s.now[0].welcomed||_number(s, 1, 4)!=PROTOCOL { return false }
+	let slot = int(s.message[5])
+	let ticks = int(_number(s, 6, 2))
+	let rate = int(_number(s, 8, 2))
+	if slot==0||ticks==0||rate==0 { return false }
+	s.now[0].welcomed = true
+	s.now[0].slot = slot
+	s.now[0].ticks = ticks
+	s.now[0].rate = rate
+	return true
+}
+
+fn _remote(s: Viewer, size: int) -> bool {
+	if size<7||_number(s, 3, 4)>MOST_MESSAGE||_number(s, 3, 4)!=size-7 { return false }
+	_tells(s, int(_number(s, 1, 2)), CALLED)
+	return true
+}
+
+fn _forget(s: Viewer, size: int) -> bool {
+	if size!=6 { return false }
+	let thing = int(_number(s, 1, 4)&0x7FFFFFFF)
+	if has(s.told, thing) {
+		let t = s.told[thing]
+		if t.age==int(s.message[5]) { _untold(s, thing, t) } // a newer one keeps its values
+	}
+	return true
+}
+
+fn _untold(s: Viewer, thing: int, t: Told) {
+	remove(s.told, thing)
+	t.by_thing = false
+	_unused(t)
+}
+
+fn _unused(t: Told) {
+	if t.by_thing||t.by_row { return }
+	for text in t.texts { delete text }
+	delete t.texts
+	delete t.values
+	delete t
+}
+
+// The row of an object, or -1.
+fn _row(s: Viewer, thing: int) -> int {
+	let k = view.place(s.known, 0, thing)
+	return k<len(s.known)&&s.known[k].thing==thing ? s.known[k].row : -1
+}
+
+// What came by the reliable way of an object of this class and age; a new one if there is none.
+fn _told(s: Viewer, thing, kind, age: int) -> Told {
+	if has(s.told, thing) {
+		let t = s.told[thing]
+		if t.kind==kind&&t.age==age { return t }
+		_untold(s, thing, t)
+	}
+	let row = _row(s, thing)
+	if row>=0&&s.held[row].kind==kind&&s.held[row].age==age {
+		let t = s.rows[row]
+		if t.is {
+			t.by_thing = true
+			s.told[thing] = t
+			return t
+		}
+	}
+	let n = s.classes[kind].fields
+	let t = Told { kind, age, values: array(n, NO_VALUE), texts: [], is: true, by_thing: true, by_row: false }
+	for _ in 0..n { push(t.texts, []) }
+	s.told[thing] = t
+	if row>=0&&s.held[row].kind==kind&&s.held[row].age==age {
+		t.by_row = true
+		s.rows[row] = t
+	}
+	return t
+}
+
+fn _field(s: Viewer, size: int, change: bool) -> bool {
+	if size<FIELD_HEAD { return false }
+	let thing = _number(s, 1, 4)
+	let kind = int(_number(s, 5, 2))
+	let age = int(s.message[7])
+	let field = int(s.message[8])
+	if thing==0||thing>=view.MOST_IDS||kind>=len(s.classes)||field>=s.classes[kind].fields { return false }
+	let f = s.fields[s.classes[kind].first+field]
+	if f.snap>=0 { return false }
+	let id = int(thing)
+	if change { return _changed(s, size, id, kind, age, field) }
+	if f.kind==wire.OF_STRING||f.kind==wire.OF_BYTES {
+		if size<FIELD_HEAD+4 { return false }
+		let n = _number(s, FIELD_HEAD, 4)
+		if n>wire.MOST_TEXT||n!=size-FIELD_HEAD-4 { return false }
+		_text(s, _told(s, id, kind, age), field, s.message, FIELD_HEAD+4, int(n))
+	} else {
+		let parts = f.kind==wire.OF_VEC3 ? 3 : 1
+		if size!=FIELD_HEAD+8*parts { return false }
+		let v = _reliable(s, f, parts)
+		_told(s, id, kind, age).values[field] = v
+	}
+	_tells(s, id, field)
+	s.now[0].told++
+	return true
+}
+
+fn _reliable(s: Viewer, f: wire.ReplicaField, parts: int) -> wire.ReplicaValue {
+	_room(s.came, 4, 0)
+	for i in 0..parts { s.came[i] = encoding.get_le(s.message, FIELD_HEAD+8*i, 8) }
+	if f.kind==wire.OF_BOOL||f.kind==wire.OF_INT { // the value itself, which has to be a possible one
+		wire.press(f, wire.ReplicaValue { whole: long(s.came[0]), x: 0.0, y: 0.0, z: 0.0, w: 0.0, field: 0, thing: 0 }, s.came, 0)
+	} else if f.kind==wire.OF_QUAT&&f.bits<64 {
+		s.came[0] = s.came[0]&((u64(1)<<f.bits)-1)
+	}
+	return wire.open(f, s.came, 0)
+}
+
+fn _text(s: Viewer, t: Told, field: int, from: [u8], at, n: int) {
+	let old = t.texts[field]
+	t.texts[field] = array(n, 0)
+	delete old
+	if n>0 { _copy(_at(t.texts[field], 0), _at(from, at), n) }
+}
+
+// A text that changed a little.
+fn _changed(s: Viewer, size, thing, kind, age, field: int) -> bool {
+	if !s.patched[s.classes[kind].first+field] { return false }
+	var n = -1
+	if has(s.told, thing) {
+		let t = s.told[thing]
+		if t.kind!=kind||t.age!=age { return false }
+		_room(s.packet, wire.MOST_TEXT, 0)
+		for _ in 0..1 { n = wire.patched(t.texts[field], s.message[FIELD_HEAD..size], s.packet) }
+		if n>=0 { _text(s, t, field, s.packet, 0, n) }
+	}
+	if n<0 { return false }
+	_tells(s, thing, field)
+	s.now[0].told++
+	return true
+}
+
+fn _value(s: Viewer, row, field: int, p: ptr) -> int {
+	let t = s.rows[row]
+	if t.is {
+		s.past[0] = t.values[field]
+		let n = len(t.texts[field])
+		if n>0 { _copy(p, _at(t.texts[field], 0), n) }
+		return n
+	}
+	return -1
+}
+
+// ---- snapshots
+
+// Nothing of a snapshot counts unless all of it is well formed.
+fn _snapshot(s: Viewer, size: int) -> bool {
+	if !s.now[0].welcomed { return false }
+	var h = _read(s, size)
+	while h.fate==3 {
+		_room(s.removed, 2*len(s.removed), 0)
+		_more_entries(s, 2*len(s.entries))
+		_room(s.came, 2*len(s.came), 0)
+		h = _read(s, size)
+	}
+	if h.fate==2 { return true } // older than what we have
+	if h.fate!=0 { return false }
+	let newest = long(s.now[0].newest)
+	let gap = newest!=0 ? h.seq-newest : 0
+	s.bits = gap>0&&gap<=32 ? ((s.bits<<gap)|(long(1)<<(gap-1)))&(TURN-1) : 0
+	s.owes = true
+	s.now[0].newest = h.seq
+	s.now[0].applied = h.input
+	s.now[0].tick = h.tick
+	s.now[0].snapshots++
+	let time = f64(h.tick)*1000.0/f64(s.now[0].ticks)
+	view.clock_snapshot(s.clock, _pace(s), s.now[0].at, time, gap)
+	_answered(s, h.input)
+	for i in 0..h.removed {
+		let k = view.place(s.known, 0, s.removed[i])
+		if k<len(s.known)&&s.known[k].thing==s.removed[i] {
+			_drop(s, s.known[k].row)
+			s.known[k].row = -1
+			_tells(s, s.removed[i], GONE)
+		}
+	}
+	for i in 0..h.entries {
+		if s.entries[i].row<0 { s.entries[i].row = _appears(s, s.entries[i]) }
+		_more_moments(s, s.entries[i].row)
+	}
+	view.apply(s.classes, s.snaps, s.entries, h.entries, s.came, s.held, s.numbers, s.times, s.past, time, _pace(s).interval, s.clock[0].shown)
+	s.now[0].turn++
+	s.now[0].has_snapshot = true
+	if len(s.news)>0 { _list(s) }
+	return true
+}
+
+fn _read(s: Viewer, size: int) -> view.ReplicaHead {
+	return view.read(s.message, size, long(s.now[0].newest), s.known, s.held, s.numbers, s.classes, s.snaps, s.asked.class_bits, s.removed, s.entries, s.came)
+}
+
+// The server has had this input: how long ago did it go out?
+fn _answered(s: Viewer, applied: long) {
+	while s.waits<s.next&&_behind(s.waits, applied) { s.waits++ }
+	if s.waits==applied&&s.waits<s.next {
+		let sent = s.sent_at[int(applied%KEPT)]
+		s.now[0].way_ms = long(min(s.now[0].at-min(s.now[0].at, sent), 60000))
+		s.waits++
+	}
+}
+
+// The row of a whole object, a new one if it is not there with this class and age.
+fn _appears(s: Viewer, e: view.ReplicaEntry) -> int {
+	let k = view.place(s.known, 0, e.thing)
+	let there = k<len(s.known)&&s.known[k].thing==e.thing
+	if there&&s.known[k].row>=0 {
+		let row = s.known[k].row
+		if s.held[row].kind==e.kind&&s.held[row].age==e.age { return row }
+		_drop(s, row)
+		_tells(s, e.thing, GONE)
+	}
+	let row = _new_row(s, e)
+	if there { s.known[k].row = row } else { push(s.fresh, view.ReplicaKnown { thing: e.thing, row }) }
+	_tells(s, e.thing, APPEARED)
+	return row
+}
+
+fn _new_row(s: Viewer, e: view.ReplicaEntry) -> int {
+	let class = s.classes[e.kind]
+	var at = len(s.numbers)
+	if len(s.free_numbers[e.kind])>0 {
+		at = pop(s.free_numbers[e.kind])
+		for i in 0..class.slots { s.numbers[at+i] = 0 }
+	} else {
+		for _ in 0..class.slots { push(s.numbers, 0) }
+	}
+	let kept = _keep(s, e.kind, ROOM)
+	let h = view.ReplicaHeld { kind: e.kind, age: e.age, at, moments: 0, room: ROOM, times: kept.times, past: kept.past }
+	s.births++
+	s.now[0].told++
+	var row = len(s.held)
+	if len(s.free_rows)>0 {
+		row = pop(s.free_rows)
+		s.held[row] = h
+		s.born[row] = s.births
+		s.shown_at[row] = 0
+	} else {
+		push(s.held, h)
+		push(s.born, s.births)
+		push(s.shown_at, 0)
+		push(s.rows, s.nothing)
+	}
+	s.rows[row] = s.nothing
+	if has(s.told, e.thing) {
+		let t = s.told[e.thing]
+		if t.kind==e.kind&&t.age==e.age {
+			t.by_row = true
+			s.rows[row] = t
+		} else {
+			_untold(s, e.thing, t) // values of the object before it, which are never shown
+		}
+	}
+	return row
+}
+
+// Places for the moments of an object, and for one more, what is shown.
+fn _keep(s: Viewer, kind, room: int) -> Kept {
+	let spare = s.free_kept[2*kind+(room==ROOM ? 0 : 1)]
+	if len(spare)>0 { return pop(spare) }
+	let kept = Kept { times: len(s.times), past: len(s.past) }
+	for _ in 0..room { push(s.times, 0.0) }
+	for _ in 0..(room+1)*s.classes[kind].snaps { push(s.past, NO_VALUE) }
+	return kept
+}
+
+// A snapshot adds at most two moments.
+fn _more_moments(s: Viewer, row: int) {
+	let h = s.held[row]
+	if h.moments+2<=h.room { return }
+	let kept = _keep(s, h.kind, MOST_ROOM)
+	for i in 0..h.moments { s.times[kept.times+i] = s.times[h.times+i] }
+	for i in 0..h.moments*s.classes[h.kind].snaps { s.past[kept.past+i] = s.past[h.past+i] }
+	push(s.free_kept[2*h.kind], Kept { times: h.times, past: h.past })
+	s.held[row].room = MOST_ROOM
+	s.held[row].times = kept.times
+	s.held[row].past = kept.past
+}
+
+fn _drop(s: Viewer, row: int) {
+	let h = s.held[row]
+	push(s.free_numbers[h.kind], h.at)
+	push(s.free_kept[2*h.kind+(h.room==ROOM ? 0 : 1)], Kept { times: h.times, past: h.past })
+	push(s.free_rows, row)
+	let t = s.rows[row]
+	if t.is {
+		s.rows[row] = s.nothing
+		t.by_row = false
+		_unused(t)
+	}
+}
+
+// Takes out what went and puts in what came, both in order.
+fn _list(s: Viewer) {
+	let known = s.known
+	var n = 0
+	for i in 0..len(known) {
+		if known[i].row<0 { continue }
+		known[n] = known[i]
+		n++
+	}
+	for _ in n..len(known) { let _gone = pop(known) }
+	let more = len(s.fresh)
+	for i in 0..more { push(known, s.fresh[i]) }
+	var a = n-1
+	var b = more-1
+	var to = n+more-1
+	while b>=0 {
+		if a>=0&&known[a].thing>s.fresh[b].thing {
+			known[to] = known[a]
+			a--
+		} else {
+			known[to] = s.fresh[b]
+			b--
+		}
+		to--
+	}
+	for _ in 0..more { let _done = pop(s.fresh) }
+	s.now[0].known = len(known)
+}
+
+// Finds what is shown of an object now. Who looks at one field mostly looks at more, and who goes from object to object in their
+// order goes on so: then twice as many as before are done at once.
+fn _show(s: Viewer, thing: int) {
+	let all = len(s.known)
+	if s.next_known>=all||s.known[s.next_known].thing!=thing {
+		s.next_known = view.place(s.known, 0, thing)
+		s.ahead = 1
+	}
+	let n = min(s.ahead, all-s.next_known)
+	view.values_at(s.classes, s.snaps, s.known, s.next_known, n, s.held, s.times, s.past, s.clock[0].shown, s.clock[0].newest, s.asked.further)
+	for i in s.next_known..s.next_known+n { s.shown_at[s.known[i].row] = s.now[0].turn }
+	s.next_known += n
+	s.ahead = min(s.ahead*2, 64)
+}

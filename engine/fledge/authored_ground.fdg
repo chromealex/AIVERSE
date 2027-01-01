@@ -1,0 +1,94 @@
+// Heights of a ground that somebody made, from its tiles (engine/world/TerraWeaveWorldHeightSource.h). A cell of a tile is two triangles, those that
+// things stand on, with the corners before both and behind both in each of them. Whole centimetres, or 65536ths of them.
+
+const _PARTS: long = 65536
+const _FARTHEST: long = 1000000000
+const NO_HEIGHT: long = -9223372036854775807
+
+// The height at a place in a tile with `n` corners along its side of `side`; both in the same unit. `whole` is what the way across a cell is counted in.
+fn height(heights: [int], n: int, x, z, side, whole: long) -> int {
+	let gx = x*(n-1)
+	let gz = z*(n-1)
+	let i = int(gz/side)*n+int(gx/side)
+	let u = whole==side ? gx%side : (gx%side)*whole/side
+	let v = whole==side ? gz%side : (gz%side)*whole/side
+	let a = long(heights[i])
+	let c = long(heights[i+n+1])
+	let sum = u>=v ? a*(whole-u)+long(heights[i+1])*(u-v)+c*v : a*(whole-v)+long(heights[i+n])*(v-u)+c*u
+	return int(sum>=0 ? (sum+whole/2)/whole : -((whole/2-sum)/whole))
+}
+
+// How steep it is at a place, in thousandths, from the heights `reach` centimetres to each side. Nothing if one of them is not known, or if the ground
+// has a step of more than `least` where two tiles meet between them. `ask` gives a height in centimetres, or NO_HEIGHT.
+fn slope(x, z, side: long, reach: long, least: int, ask: fn(long, long) -> long, out: [int]) -> bool {
+	let edge = _FARTHEST*_PARTS
+	if reach<1||reach>4096||least<0||least>100||x<-edge||x>edge||z<-edge||z>edge { return false }
+	if ask(x, z)==NO_HEIGHT { return false }
+	let west = max(-edge, x-reach*_PARTS)
+	let east = min(edge, x+reach*_PARTS)
+	let north = max(-edge, z-reach*_PARTS)
+	let south = min(edge, z+reach*_PARTS)
+	let a = ask(west, z)
+	let b = ask(east, z)
+	let c = ask(x, north)
+	let d = ask(x, south)
+	if a==NO_HEIGHT||b==NO_HEIGHT||c==NO_HEIGHT||d==NO_HEIGHT { return false }
+	if !_smooth(west, east, side*_PARTS, edge, least, v => ask(v, z))||!_smooth(north, south, side*_PARTS, edge, least, v => ask(x, v)) { return false }
+	out[0] = _steep(a, b, east-west)
+	out[1] = _steep(c, d, south-north)
+	return true
+}
+
+fn _steep(a, b, way: long) -> int = int(min(max((a-b)*1000*_PARTS/way, -1000000), 1000000))
+
+fn _smooth(from, to, side, edge: long, least: int, ask: fn(long) -> long) -> bool {
+	var at = (from/side-(from%side<0 ? 1 : 0)+1)*side
+	while at<=to {
+		if at<=-edge||at>=edge { return false }
+		let a = ask(at-1)
+		let b = ask(at)
+		if a==NO_HEIGHT||b==NO_HEIGHT||abs(a-b)>least { return false }
+		at += side
+	}
+	return true
+}
+
+// The parts of a rectangle (low x, low z, high x, high z) that the tiles cover, from north to south and west to east. `tiles` has x and z of each.
+// Nothing if there are more than `most` of them.
+fn covered(tiles: [int], side: long, x0, z0, x1, z1: long, most: long, out: [long]) -> bool {
+	var n: long = 0
+	let at: [_Part] = []
+	for i in 0..len(tiles)/2 {
+		let x = tiles[2*i]*side
+		let z = tiles[2*i+1]*side
+		let p = _Part { x0: max(x0, x), z0: max(z0, z), x1: min(x1, x+side), z1: min(z1, z+side) }
+		if p.x0>=p.x1||p.z0>=p.z1 { continue }
+		if n>=most { return false }
+		n++
+		push(at, p)
+	}
+	sort_by(at, (a, b) => a.z0!=b.z0 ? a.z0<b.z0 : a.x0<b.x0)
+	for p in at {
+		push(out, p.x0)
+		push(out, p.z0)
+		push(out, p.x1)
+		push(out, p.z1)
+	}
+	return true
+}
+
+value struct _Part {
+	x0, z0, x1, z1: long
+}
+
+test "a step between two tiles" {
+	let h = [0, 100, 200, 300]
+	assert height(h, 2, 50, 0, 100, 100)==50&&height(h, 2, 0, 50, 100, 100)==100
+	assert height(h, 2, 50*65536, 0, 100*65536, 65536)==50
+	let out = [0, 0]
+	let step: long = 65536*100
+	assert slope(50*65536, 0, 100, 10, 1, (x, z) => 10, out)&&out[0]==0
+	assert !slope(step, 0, 100, 10, 1, (x, z) => long(x<step ? 10 : 500), out)
+	let parts: [long] = []
+	assert covered([0, 0, 1, 0], 100, 50, 0, 150, 10, 8, parts)&&len(parts)==8&&parts[2]==100
+}

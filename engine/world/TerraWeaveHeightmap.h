@@ -32,22 +32,19 @@ inline std::vector<int16_t> generateLegacyCorners(
         options.worldOriginXcm + spanX > kWorldLimitCm ||
         options.worldOriginZcm + spanZ > kWorldLimitCm)
         throw std::out_of_range("TerraWeave legacy map world extent");
-    const size_t side = static_cast<size_t>(widthCells) + 1;
-    std::vector<int16_t> corners(side * (static_cast<size_t>(heightCells) + 1));
-    for (int z = 0; z <= heightCells; ++z)
-        for (int x = 0; x <= widthCells; ++x) {
-            const int64_t worldX = options.worldOriginXcm + int64_t(x) * options.cellSizeCm;
-            const int64_t worldZ = options.worldOriginZcm + int64_t(z) * options.cellSizeCm;
-            const int64_t heightCm = heightAtCm(terrain, worldX, worldZ);
-            // Legacy MapData::corners use signed 1/16 of a map unit (metre).
-            // Round-to-nearest in integer arithmetic; never silently clamp.
-            const int64_t scaled = heightCm * 16;
-            const int64_t corner = (scaled >= 0 ? scaled + 50 : scaled - 50) / 100;
-            if (corner < std::numeric_limits<int16_t>::min() ||
-                corner > std::numeric_limits<int16_t>::max())
-                throw std::out_of_range("TerraWeave height outside legacy int16 range");
-            corners[size_t(z) * side + x] = static_cast<int16_t>(corner);
-        }
+    detail::checkTerrain(terrain);
+    const auto heights = fledge::landHeights(terrain, options.worldOriginXcm, options.worldOriginZcm, widthCells + 1, heightCells + 1, options.cellSizeCm);
+    std::vector<int16_t> corners(heights.size());
+    for (size_t i = 0; i < heights.size(); ++i) {
+        // Legacy MapData::corners use signed 1/16 of a map unit (metre).
+        // Round-to-nearest in integer arithmetic; never silently clamp.
+        const int64_t scaled = int64_t(heights[i]) * 16;
+        const int64_t corner = (scaled >= 0 ? scaled + 50 : scaled - 50) / 100;
+        if (corner < std::numeric_limits<int16_t>::min() ||
+            corner > std::numeric_limits<int16_t>::max())
+            throw std::out_of_range("TerraWeave height outside legacy int16 range");
+        corners[i] = static_cast<int16_t>(corner);
+    }
     return corners;
 }
 

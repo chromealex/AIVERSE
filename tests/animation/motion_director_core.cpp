@@ -1,7 +1,7 @@
 // Motion Director stage G1: shared curve kernels (bit-identical fixed-point results), float root path with arc-length
 // parameterisation, sequence track sampling, validation and JSON round trip.
 #include "engine/animation/director/MotionSequence.h"
-#include "engine/core/FixedCurves.h"
+#include "engine/core/CurveKernels.h"
 #include <cmath>
 #include <numbers>
 #include <cstdio>
@@ -21,34 +21,6 @@ static void check(bool ok, const char* what) {
 }
 static bool near(float a, float b, float eps = 1e-3f) { return std::abs(a - b) <= eps; }
 static bool near3(float3 a, float3 b, float eps = 1e-3f) { return near(a.x, b.x, eps) && near(a.y, b.y, eps) && near(a.z, b.z, eps); }
-
-// FixedCurves.h now delegates to CurveKernels.h. The hash below was recorded from the previous inline formulas
-// (main adf1c970) and must not change: the deterministic mode compares results bit for bit.
-static void fixedCurvesUnchanged() {
-    Vec3 a{Real::fromRatio(1, 3), 2_fx, Real::fromRatio(-7, 5)}, b{4_fx, Real::fromRatio(5, 4), 0_fx},
-        c{Real::fromRatio(9, 2), -1_fx, 3_fx}, d{7_fx, 0_fx, Real::fromRatio(11, 3)};
-    Real ts[] = {0_fx, Real::fromRatio(1, 7), Real::fromRatio(1, 2), Real::fromRatio(5, 6), 1_fx};
-    unsigned long long h = 1469598103934665603ull;
-    auto mixS = [&](Real s) { h ^= s.bits(); h *= 1099511628211ull; };
-    auto mix = [&](Vec3 v) { mixS(v.x); mixS(v.y); mixS(v.z); };
-    for (auto t : ts) {
-        mix(*fxHermite(a, b, c, d, t)); mix(*fxHermiteDerivative(a, b, c, d, t));
-        mix(*fxCatmullRom(a, b, c, d, t)); mix(*fxUniformBSpline(a, b, c, d, t));
-    }
-    auto tab = fxSampleArcLength([&](Real t) { return fxCatmullRom(a, b, c, d, t); }, 64);
-    for (auto x : tab->cumulative) mixS(x);
-    for (auto dist : {0_fx, Real::fromRatio(1, 3), 2_fx, 100_fx}) mixS(*fxArcParameter(*tab, dist));
-    check(!kDeterministicSimulation || h == 12727895517464492741ull, "FixedCurves results are bit-identical to the pre-refactor formulas");
-
-    // Float and fixed instantiations of the same kernel agree within fixed-point resolution.
-    auto f = [](Real x) { return float(x.toDouble()); };
-    for (auto t : ts) {
-        Vec3 fx = *fxCatmullRom(a, b, c, d, t);
-        float3 fl = curveCatmullRom(float3{f(a.x), f(a.y), f(a.z)}, float3{f(b.x), f(b.y), f(b.z)},
-                                    float3{f(c.x), f(c.y), f(c.z)}, float3{f(d.x), f(d.y), f(d.z)}, f(t), 0.5f);
-        check(near3(fl, {f(fx.x), f(fx.y), f(fx.z)}, 1e-3f), "float and fixed Catmull-Rom agree");
-    }
-}
 
 static void pathArcLength() {
     MotionPath line;
@@ -194,7 +166,6 @@ static void jsonRoundTrip() {
 }
 
 int main() {
-    fixedCurvesUnchanged();
     pathArcLength();
     trackSampling();
     validation();

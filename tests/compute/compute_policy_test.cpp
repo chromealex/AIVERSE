@@ -16,7 +16,7 @@ static void run(ComputePolicy& policy, ComputeProfiler& prof, const ComputeLoad&
 int main() {
     const int orca = computeTwinIndex("nav.orca");            // bit-exact
     const int mesh = computeTwinIndex("spatial.mesh_sdf");    // tolerance (caverns.mesh is bit-exact since 4d2c34d1)
-    const int watershed = computeTwinIndex("grid.watershed"); // exempt
+    const int exempt = computeTwinIndex("mods.resolve"); // exempt
     ComputeProfiler prof;
     prof.setMonitoring(true);
 
@@ -30,8 +30,8 @@ int main() {
         CHECK(p.choose(orca) == ComputePath::Gpu);
         p.setMode(orca, ComputeMode::Cpu);
         CHECK(p.choose(orca) == ComputePath::Cpu);
-        p.setGpuAvailable(watershed, true);
-        CHECK(!p.gpuAvailable(watershed));
+        p.setGpuAvailable(exempt, true);
+        CHECK(!p.gpuAvailable(exempt));
         auto log = p.switches();
         CHECK(log.size() == 2 && log[0].reason == SwitchReason::Mode && log[0].to == ComputePath::Gpu);
     }

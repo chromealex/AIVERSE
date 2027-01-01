@@ -1,0 +1,65 @@
+// A map from numbers to 0, 1, 2 .. in the order in which they came, that keeps its memory when it is emptied: for work that is done again
+// every frame inside of an object that lives long.
+struct Places {
+	n: int
+	keys: [long]
+	at: [int] // the slot of each
+	slots: [int] // 1 + the place of the key there, 0 for none; a power of two, twice the keys at least
+}
+
+fn places() -> Places { return Places { n: 0, keys: array(64, long(0)), at: array(64, 0), slots: array(128, 0) } }
+
+fn clear(p: Places) {
+	for i in 0..p.n { p.slots[p.at[i]] = 0 }
+	p.n = 0
+}
+
+fn _slot(slots: [int], keys: [long], key: long) -> int {
+	let mask = len(slots)-1
+	var s = int(unchecked(key*7046029254386353131)>>40&long(mask))
+	while slots[s]!=0&&keys[slots[s]-1]!=key { s = s+1&mask }
+	return s
+}
+
+// Of a key, or -1.
+fn find(p: Places, key: long) -> int { return p.slots[_slot(p.slots, p.keys, key)]-1 }
+
+// Of a key that is not there yet.
+fn add(p: Places, key: long) -> int {
+	let slot = _slot(p.slots, p.keys, key)
+	let i = p.n
+	p.n = i+1
+	p.slots[slot] = p.n
+	p.keys[i] = key
+	p.at[i] = slot
+	if p.n==len(p.keys) { _grow(p) }
+	return i
+}
+
+fn _grow(p: Places) {
+	for _ in 0..len(p.keys) {
+		push(p.keys, 0)
+		push(p.at, 0)
+	}
+	p.slots = array(2*len(p.keys), 0)
+	for i in 0..p.n {
+		let slot = _slot(p.slots, p.keys, p.keys[i])
+		p.slots[slot] = i+1
+		p.at[i] = slot
+	}
+}
+
+test "places come in order and are used again" {
+	let p = places()
+	for round in 0..3 {
+		clear(p)
+		for i in 0..1000*round {
+			let key = long(i)*(round==1 ? 1 : 4294967296)-500
+			assert find(p, key)== -1
+			assert add(p, key)==i
+		}
+		for i in 0..1000*round { assert find(p, long(i)*(round==1 ? 1 : 4294967296)-500)==i }
+		assert find(p, 77777777)== -1
+	}
+	assert len(p.keys)==2048
+}

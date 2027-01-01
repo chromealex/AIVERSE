@@ -24,7 +24,7 @@ Archive source/binary hashes alongside reports: the tool itself does not validat
 Source FBX is loaded with the production loader. Both variants use the SAME decomposition
 into source nodes, transforms, frustum culling, material settings, medium shadows and
 1280x720 framebuffer. The default `surface` profile does not enable automatic HLOD, cluster
-simplification or meshoptimizer LODs. It isolates baked-surface substitution.
+simplification or simplified LODs. It isolates baked-surface substitution.
 The scene remains resident: no world streaming, simulation, GI, TAA or crowds are measured.
 
 Per Bistro's README, `_Specular` maps are connected as ORM and DirectX normal-map green

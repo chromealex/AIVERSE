@@ -1,0 +1,344 @@
+// How many animals and plants live where (nemilib/mechanics/Ecology.h) and what grows again (EcologyResources.h). Whole numbers only; parts of an
+// individual are kept in thousandths.
+use chances
+
+const MOST = 1000000000
+
+// A species: id, growth, deaths, food that one needs, deaths of the hungry, share of those too many that leaves, its food (first and end in `diets`), 1 if it calls
+// itself otherwise.
+const KIND = 9
+// Food: species, attack, how many of it halve the hunt, how much of it becomes young ones.
+const FOOD = 4
+// A region: id, first and end in `rooms` (species, for how many there is room), first and end in `near` (regions), 1 if it calls
+// itself otherwise.
+const PLACE = 6
+
+struct Laws {
+	period, noise: long
+	kinds, diets, places, rooms, near: [long] // each rising by id
+}
+
+// Where an id is in rows of `step` numbers from row `from` to `to`, that rise by the number at `key`; -1 if it is not there.
+fn _find(rows: [long], step, key, from, to: int, id: long) -> int {
+	var low = from
+	var high = to
+	while low<high {
+		let middle = (low+high)/2
+		if rows[step*middle+key]<id { low = middle+1 } else { high = middle }
+	}
+	return low<to&&rows[step*low+key]==id ? low : -1
+}
+
+fn _kind(l: Laws, id: long) -> int = id>0&&id<=len(l.kinds)/KIND&&l.kinds[KIND*int(id-1)]==id ? int(id-1) : _find(l.kinds, KIND, 0, 0, len(l.kinds)/KIND, id)
+fn _place(l: Laws, id: long) -> int = id>0&&id<=len(l.places)/PLACE&&l.places[PLACE*int(id-1)]==id ? int(id-1) : _find(l.places, PLACE, 0, 0, len(l.places)/PLACE, id)
+
+fn _milli(v: long) -> bool = v>=0&&v<=100000
+
+fn _kind_fault(l: Laws, i: int) -> str {
+	let k = l.kinds
+	let a = KIND*i
+	if k[a]<=0||k[a+8]!=0||!_milli(k[a+1])||!_milli(k[a+2])||!_milli(k[a+3])||!_milli(k[a+4])||k[a+5]<0||k[a+5]>1000 { return ": invalid rates" }
+	var before: long = 0
+	for j in int(k[a+6])..int(k[a+7]) {
+		let d = FOOD*j
+		if l.diets[d]<=before||l.diets[d]==k[a]||_kind(l, l.diets[d])<0 { return ".diet: prey must be known, sorted, unique and not itself" }
+		if !_milli(l.diets[d+1])||l.diets[d+2]<1||l.diets[d+2]>MOST||!_milli(l.diets[d+3]) { return ".diet: invalid predation" }
+		before = l.diets[d]
+	}
+	return k[a+6]==k[a+7]&&k[a+3]!=0 ? ": foodNeedMilli needs a diet" : ""
+}
+
+fn _place_fault(l: Laws, i: int) -> str {
+	let p = l.places
+	let a = PLACE*i
+	if p[a]<=0||p[a+5]!=0 { return ": id mismatch" }
+	for j in int(p[a+1])..int(p[a+2]) { if l.rooms[2*j+1]<0||l.rooms[2*j+1]>MOST||_kind(l, l.rooms[2*j])<0 { return ".capacity: unknown species or out of range" } }
+	var before: long = 0
+	for j in int(p[a+3])..int(p[a+4]) {
+		if l.near[j]<=before||l.near[j]==p[a]||_place(l, l.near[j])<0 { return ".neighbors: known, sorted, unique, not itself" }
+		before = l.near[j]
+	}
+	return ""
+}
+
+fn fault(l: Laws) -> str {
+	if l.period<1||l.period>100000000 { return "ecology.periodTicks: 1..100000000" }
+	if l.noise<0||l.noise>1000 { return "ecology.noiseMilli: 0..1000" }
+	for i in 0..len(l.kinds)/KIND {
+		let f = _kind_fault(l, i)
+		if len(f)>0 { return $"ecology.species {l.kinds[KIND*i]}{f}" }
+	}
+	for i in 0..len(l.places)/PLACE {
+		let f = _place_fault(l, i)
+		if len(f)>0 { return $"ecology.region {l.places[PLACE*i]}{f}" }
+	}
+	return ""
+}
+
+// Who lives where: region, species, how many, thousandths of one; rising by region and species.
+const GROUP = 4
+
+fn sound(groups: [long]) -> bool {
+	for i in 0..len(groups)/GROUP {
+		let a = GROUP*i
+		if groups[a]<=0||groups[a+1]<=0||groups[a+2]<0||groups[a+2]>MOST||groups[a+3]<=-1000||groups[a+3]>=1000 { return false }
+	}
+	return true
+}
+
+fn _first(groups: [long], region: long) -> int {
+	var low = 0
+	var high = len(groups)/GROUP
+	while low<high {
+		let middle = (low+high)/2
+		if groups[GROUP*middle]<region { low = middle+1 } else { high = middle }
+	}
+	return low
+}
+
+// The row of a group; -1-place if there is none.
+fn _group(groups: [long], region, species: long) -> int {
+	var low = 0
+	var high = len(groups)/GROUP
+	while low<high {
+		let middle = (low+high)/2
+		let r = groups[GROUP*middle]
+		if r<region||r==region&&groups[GROUP*middle+1]<species { low = middle+1 } else { high = middle }
+	}
+	return low<len(groups)/GROUP&&groups[GROUP*low]==region&&groups[GROUP*low+1]==species ? low : -1-low
+}
+
+fn _open(rows: [long], at, step: int) {
+	for _ in 0..step { push(rows, 0) }
+	var i = len(rows)-1
+	while i>=at+step {
+		rows[i] = rows[i-step]
+		i -= 1
+	}
+	for j in 0..step { rows[at+j] = 0 }
+}
+
+// a/d in thousandths, from -1000 to 1000.
+fn _ratio(a, d: long) -> long = max(-1000, min(1000, a*1000/d))
+
+fn _floor_part(a, b: long) -> long = a>=0 ? a/b : -((b-1-a)/b)
+
+const HARVESTED = 0
+const EXTINCT = 1
+const ARRIVED = 2
+
+// What happened: kind, region, species, how many. What changed: region, species, before, after, born, died, eaten, moved (the last four in thousandths).
+const CHANGE = 8
+
+fn _tell(events: [long], kind, region, species, value: long) {
+	push(events, kind)
+	push(events, region)
+	push(events, species)
+	push(events, value)
+}
+
+fn _known(l: Laws, groups, harvests, factors: [long], growth: long) -> bool {
+	if growth<0||growth>10000||len(fault(l))>0||!sound(groups) { return false }
+	for i in 0..len(groups)/GROUP { if _place(l, groups[GROUP*i])<0||_kind(l, groups[GROUP*i+1])<0 { return false } }
+	for i in 0..len(harvests)/3 { if harvests[3*i+2]<0||harvests[3*i+2]>MOST||_place(l, harvests[3*i])<0||_kind(l, harvests[3*i+1])<0 { return false } }
+	for i in 0..len(factors)/2 { if factors[2*i+1]<0||factors[2*i+1]>10000||_place(l, factors[2*i])<0 { return false } }
+	return true
+}
+
+// One region, whose groups are from row `from` to `to`: what is born and dies, what is eaten, who leaves.
+fn _live(l: Laws, place, from, to: int, factor, growth: long, dice: [long], groups, changes, left, delta, leaves: [long]) {
+	let p = PLACE*place
+	for i in from..to { left[i] = groups[GROUP*i+2]*1000 }
+	for i in from..to {
+		let species = groups[GROUP*i+1]
+		let k = KIND*_kind(l, species)
+		let n = groups[GROUP*i+2]
+		let first = int(l.kinds[k+6])
+		let end = int(l.kinds[k+7])
+		let room = _find(l.rooms, 2, 0, int(l.places[p+1]), int(l.places[p+2]), species)
+		let most = room<0 ? 0 : l.rooms[2*room+1]*factor/1000
+		var born: long = 0
+		var died = n*l.kinds[k+2]
+		if most>0 {
+			let g = n*l.kinds[k+1]*_ratio(most-n, most)/1000
+			if g<=0 { died -= g } else { born = first==end ? g*growth/1000 : g }
+		} else { died += n*l.kinds[k+1] }
+		var eaten: long = 0
+		if n>0 {
+			for j in first..end {
+				let prey = _group_in(groups, from, to, l.diets[FOOD*j])
+				if prey<0||groups[GROUP*prey+2]==0 { continue }
+				let many = groups[GROUP*prey+2]
+				let got = min(n*l.diets[FOOD*j+1]*_ratio(many, many+l.diets[FOOD*j+2])/1000, left[prey])
+				left[prey] = left[prey]-got
+				delta[prey] = delta[prey]-got
+				changes[CHANGE*prey+6] = changes[CHANGE*prey+6]+got
+				eaten += got
+				born += got*l.diets[FOOD*j+3]/1000
+			}
+			let need = n*l.kinds[k+3]
+			if need>0&&eaten<need { died += n*l.kinds[k+4]*_ratio(need-eaten, need)/1000 }
+		}
+		if born>0&&l.noise>0 { born = born*(1000+chances.below(dice, 2*l.noise+1)-l.noise)/1000 }
+		changes[CHANGE*i+4] = born
+		changes[CHANGE*i+5] = died
+		delta[i] = delta[i]+born-died
+		if l.kinds[k+5]!=0&&l.places[p+3]<l.places[p+4]&&n>most {
+			push(leaves, groups[GROUP*i])
+			push(leaves, species)
+			push(leaves, (n-most)*l.kinds[k+5]/1000)
+			push(leaves, long(place))
+		}
+	}
+}
+
+fn _group_in(groups: [long], from, to: int, species: long) -> int = _find(groups, GROUP, 1, from, to, species)
+
+fn _period(l: Laws, groups, factors: [long], growth: long, dice, events: [long]) -> [long] {
+	let many = len(groups)/GROUP
+	let changes = array(CHANGE*many, long(0))
+	let delta = array(many, long(0))
+	let left = array(many, long(0))
+	let leaves: [long] = []
+	for i in 0..many {
+		changes[CHANGE*i+2] = groups[GROUP*i+2]
+		changes[CHANGE*i+1] = groups[GROUP*i+1]
+		changes[CHANGE*i] = groups[GROUP*i]
+	}
+	var from = 0
+	while from<many {
+		let region = groups[GROUP*from]
+		var to = from+1
+		while to<many&&groups[GROUP*to]==region { to += 1 }
+		let f = _find(factors, 2, 0, 0, len(factors)/2, region)
+		_live(l, _place(l, region), from, to, f<0 ? 1000 : factors[2*f+1], growth, dice, groups, changes, left, delta, leaves)
+		from = to
+	}
+	for i in 0..many {
+		let a = GROUP*i
+		let before = groups[a+2]
+		let total = groups[a+3]+delta[i]
+		let whole = _floor_part(total, 1000)
+		let now = max(0, min(before+whole, MOST))
+		groups[a+3] = total-whole*1000
+		groups[a+2] = now
+		if before>0&&now==0 { _tell(events, EXTINCT, groups[a], groups[a+1], 0) }
+	}
+	for i in 0..len(leaves)/4 {
+		let region = leaves[4*i]
+		let species = leaves[4*i+1]
+		let p = PLACE*int(leaves[4*i+3])
+		let from = _group(groups, region, species)
+		let m = min(leaves[4*i+2], groups[GROUP*from+2])
+		if m<=0 { continue }
+		groups[GROUP*from+2] = groups[GROUP*from+2]-m
+		changes[CHANGE*from+7] = changes[CHANGE*from+7]-m*1000
+		let ways = l.places[p+4]-l.places[p+3]
+		for j in 0..ways {
+			let moved = m/ways+(j<m%ways ? 1 : 0)
+			if moved==0 { break }
+			let to = l.near[int(l.places[p+3]+j)]
+			var at = _group(groups, to, species)
+			if at<0 {
+				at = -1-at
+				_open(groups, GROUP*at, GROUP)
+				_open(changes, CHANGE*at, CHANGE)
+				groups[GROUP*at] = to
+				groups[GROUP*at+1] = species
+				changes[CHANGE*at] = to
+				changes[CHANGE*at+1] = species
+			}
+			if groups[GROUP*at+2]==0 { _tell(events, ARRIVED, to, species, moved) }
+			groups[GROUP*at+2] = min(MOST, groups[GROUP*at+2]+moved)
+			changes[CHANGE*at+7] = changes[CHANGE*at+7]+moved*1000
+		}
+	}
+	for i in 0..len(groups)/GROUP { changes[CHANGE*i+3] = groups[GROUP*i+2] }
+	return changes
+}
+
+// One tick. `groups` changes and may get new rows, `events` gets what happened; gives what changed at the end of a period. `harvests` are region, species, how many; `factors` are region and thousandths of its room.
+fn step(l: Laws, groups: [long], tick: long, harvests, factors: [long], growth: long, dice: [long], events: [long]) -> [long]? {
+	if !_known(l, groups, harvests, factors, growth) { return none }
+	for i in 0..len(harvests)/3 {
+		let want = harvests[3*i+2]
+		let at = GROUP*_group(groups, harvests[3*i], harvests[3*i+1])
+		if at<0||want==0 { continue }
+		let taken = min(want, groups[at+2])
+		groups[at+2] = groups[at+2]-taken
+		_tell(events, HARVESTED, groups[at], groups[at+1], taken)
+		if taken>0&&groups[at+2]==0 { _tell(events, EXTINCT, groups[at], groups[at+1], 0) }
+	}
+	return tick%l.period==0 ? _period(l, groups, factors, growth, dice, events) : []
+}
+
+// What grows again: id, what it is, region, how much there is, how much there can be, growth in a period, ticks of a period, ticks before an empty
+// one grows, thousandths, tick when it was emptied or -1.
+const BUSH = 10
+const PLENTY = 1000000000000
+
+fn _sound_bush(b: [long], a: int) -> bool {
+	if b[a]<=0||b[a+1]<=0||b[a+2]<0||b[a+4]>PLENTY||b[a+3]<0||b[a+3]>b[a+4]||b[a+5]<0||b[a+5]>PLENTY { return false }
+	return b[a+6]>=1&&b[a+6]<=100000000&&b[a+7]>=0&&b[a+7]<=100000000&&b[a+8]>=0&&b[a+8]<1000&&b[a+9]>=-1
+}
+
+fn sound_bushes(bushes: [long]) -> bool {
+	for i in 0..len(bushes)/BUSH { if !_sound_bush(bushes, BUSH*i) { return false } }
+	return true
+}
+
+const EMPTIED = 1
+const REGROWING = 2
+const GROWN = 3
+
+// Ids mostly count from 1.
+fn _known_bush(b: [long], id: long) -> int = id>0&&id<=len(b)/BUSH&&b[BUSH*int(id-1)]==id ? int(id-1) : _find(b, BUSH, 0, 0, len(b)/BUSH, id)
+
+// One tick, in place. `harvests` are bush, who, how much. Gives the events: kind, bush, who, how much.
+fn grow(bushes: [long], tick: long, harvests, factors: [long], growth: long) -> [long]? {
+	if growth<0||growth>10000||!sound_bushes(bushes) { return none }
+	let many = len(harvests)/3
+	let order = array(many, 0)
+	let at = array(many, 0)
+	for i in 0..many {
+		at[i] = _known_bush(bushes, harvests[3*i])
+		if at[i]<0||harvests[3*i+2]<0||harvests[3*i+2]>PLENTY||harvests[3*i+1]<0 { return none }
+		order[i] = i
+	}
+	for i in 0..len(factors)/2 { if factors[2*i]<0||factors[2*i+1]<0||factors[2*i+1]>10000 { return none } }
+	sort_by(order, (i, j) => at[i]!=at[j] ? at[i]<at[j] : harvests[3*i+1]!=harvests[3*j+1] ? harvests[3*i+1]<harvests[3*j+1] : i<j)
+	let events: [long] = []
+	for from in order {
+		let a = BUSH*at[from]
+		let who = harvests[3*from+1]
+		let take = min(harvests[3*from+2], bushes[a+3])
+		if take==0 { continue }
+		bushes[a+3] = bushes[a+3]-take
+		_tell(events, HARVESTED, bushes[a], who, take)
+		if bushes[a+3]==0 {
+			bushes[a+9] = tick
+			bushes[a+8] = 0
+			_tell(events, EMPTIED, bushes[a], who, 0)
+		}
+	}
+	for i in 0..len(bushes)/BUSH {
+		let a = BUSH*i
+		if bushes[a+3]>=bushes[a+4]||bushes[a+5]==0||tick%bushes[a+6]!=0 { continue }
+		if bushes[a+9]>=0&&tick<bushes[a+9]+bushes[a+7] { continue }
+		let f = len(factors)==0 ? -1 : _find(factors, 2, 0, 0, len(factors)/2, bushes[a+2])
+		let gain = bushes[a+5]*(f<0 ? growth : growth*factors[2*f+1]/1000)+bushes[a+8]
+		let whole = gain/1000
+		bushes[a+8] = gain%1000
+		if whole==0 { continue }
+		if bushes[a+9]>=0 {
+			bushes[a+9] = -1
+			_tell(events, REGROWING, bushes[a], 0, whole)
+		}
+		bushes[a+3] = min(bushes[a+4], bushes[a+3]+whole)
+		if bushes[a+3]==bushes[a+4] {
+			bushes[a+8] = 0
+			_tell(events, GROWN, bushes[a], 0, bushes[a+3])
+		}
+	}
+	return events
+}

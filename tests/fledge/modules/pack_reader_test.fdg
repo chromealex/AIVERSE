@@ -1,0 +1,88 @@
+use fs
+use game/actor_content as content
+use pack_reader as packs
+use pack_writer as pw
+
+// tests/fledge/compare/old_sums/pack_reader.cpp prints the state codes,
+// strings and errors below from the original Pack and PackSet.
+test "pack reader reproduces native mount priority, failed reattachment and read verification" {
+	let base = pw.writer()
+	pw.add_data(base,"map/a","old")?
+	pw.add_data(base,"b","base")?
+	let opt = pw.options()
+	opt.threads = 1
+	let set = packs.mounts()
+	let first = packs.open(packs.memory(str(pw.build(base,opt,none)?.base)))?
+	assert has(first.entries,"map/a")&&!has(first.entries,"./map/a")
+	packs.mount(set,first)
+	let name = "./map\\a"
+	assert packs.state(set,"absent")==0&&packs.state(set,name)==1&&packs.read_set(set,name)?=="old"
+	let patch = pw.writer()
+	let text = join(array(500,"z"),"")
+	pw.add_data(patch,"map/a","new")?
+	pw.add_data(patch,"zip",text)?
+	opt.external = true
+	let split_ = pw.build(patch,opt,pw.split_options())?
+	assert len(split_.chunks)==1
+	let part = split_.chunks[0].data
+	let p = packs.open(packs.memory(str(split_.base)))?
+	assert p.external&&p.mount.content==split_.content&&len(p.names)==2
+	packs.mount(set,p)
+	assert packs.state(set,name)==2
+	if let _ = packs.read_set(set,name) { assert false } else why { assert why=="map/a: not downloaded yet (pack chunk)" }
+	packs.attach(p,1,packs.memory(str(part)))?
+	part[16] = int(part[16])^1
+	if let _ = packs.attach(p,1,packs.memory(str(part))) { assert false }
+	else why { assert why=="content.001.rpkc: belongs to another build (content hash differs)" }
+	assert packs.state(set,name)==1&&packs.read_set(set,name)?=="new"
+	assert packs.read_set(set,"b")?=="base"&&packs.read(p,"zip",true)?==text
+	part[16] = int(part[16])^1
+	part[int(p.entries["map/a"].offset)] = 'N'
+	packs.attach(p,1,packs.memory(str(part)))?
+	assert packs.read(p,name,false)?=="New"
+	p.verify_all = true
+	if let _ = packs.read_set(set,name) { assert false } else why { assert why=="map/a: corrupt data (hash mismatch)" }
+	split_.base[40] = int(split_.base[40])^1
+	if let _ = packs.open(packs.memory(str(split_.base))) { assert false } else why { assert why=="corrupt TOC (hash mismatch)" }
+	packs.clear(set)
+	assert len(set.packs)==0&&packs.state(set,name)==packs.MISSING
+}
+
+test "pack reader opens files and the actor checks a replaced chunk without loose fallback" {
+	let dir = fs.temp_dir()?
+	let path = fs.join(dir,"content.rpak")
+	let w = pw.writer()
+	pw.add_data(w,"map","packed")?
+	let b = pw.write_split_files(w,path,dir,pw.options(),pw.split_options())?
+	let p = packs.open_file(path)?
+	assert p.name==path&&!packs.attached(p,1)
+	let chunk = fs.join(dir,b.chunks[0].name)
+	if let source = packs.file(chunk) { packs.attach(p,1,source)? } else { assert false }
+	assert packs.read(p,"./map",true)?=="packed"
+	fs.write(fs.join(dir,"map"),"loose")?
+	let read = content.reader(content.disk(),dir)
+	assert read("map")?=="packed"
+	let data = b.chunks[0].data
+	data[int(p.entries["map"].offset)] = 'P'
+	fs.write(chunk,str(data))?
+	if let _ = read("map") { assert false } else why { assert contains(why,"hash mismatch") }
+	fs.remove(dir)?
+}
+
+test "pack reader rejects short sources and enforces directory bounds before reading data" {
+	let w = pw.writer()
+	pw.add_data(w,"item","bytes")?
+	let b = pw.build(w,pw.options(),none)?
+	let requests:[long] = []
+	let s = packs.Source {size:len(b.base),read:(at,n)=>_range(requests,b.base,at,n)}
+	if let _ = packs.directory(s,1,1000) { assert false } else why { assert why=="corrupt TOC size" }
+	assert len(requests)==1&&requests[0]==64
+	let short = packs.Source {size:len(b.base),read:(at,n)=>at==0 ? str(b.base[..64]) : ""}
+	if let _ = packs.open(short) { assert false } else why { assert why=="cannot read TOC" }
+	if let _ = packs.open(packs.memory("RPAK")) { assert false } else why { assert why=="file too small for a pack header" }
+}
+
+fn _range(requests:[long],data:[u8],at,n:long) -> str! {
+	push(requests,n)
+	return str(data[int(at)..int(at+n)])
+}

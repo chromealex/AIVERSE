@@ -1,0 +1,430 @@
+// Native plugins in a build of a game: what plugin.json and game.json ask of CMake, Gradle, CocoaPods, Info.plist and the web page.
+// plugin_files.fdg finds and copies the files. A plugin with an entry for the platform is a `Plugin`; the texts of its entries may
+// have ${key}, a value of its settings.
+use game_data as data
+use globs
+
+struct Plugin {
+	name: str
+	manifest: data.Node // plugin.json
+	settings: data.Node // of game.json, for this platform
+}
+
+struct Build {
+	platform: str // android, ios, macos, web, windows, linux
+	plugins: [Plugin]
+	env: {str: str} // the variables that have a value
+	warnings: [str]
+}
+
+fn _member(at: data.Node, name: str) -> data.Node = data.member(at, name)
+
+// ---- game.json
+
+struct Wishes {
+	voice, camera: bool
+	voice_reason, camera_reason: str // for the question of the system
+	mocks: bool // the plugins that only pretend, for the desktop
+	names: [str]
+}
+
+fn _truth(at: data.Node, name: str, otherwise: bool) -> bool {
+	let x = _member(at, name)
+	if x.kind==data.TRUTH||x.kind==data.TEXT { return x.text=="true"||x.text=="1" }
+	return x.kind==data.NUMBER ? is_f64(x.text)&&f64(x.text)!=0.0 : otherwise
+}
+
+// As a text; of a list, an object or nothing it is empty.
+fn _said(x: data.Node) -> str {
+	return x.kind==data.TEXT||x.kind==data.NUMBER||x.kind==data.TRUTH ? x.text : ""
+}
+
+// `only`: names with commas between them instead of those of the game.
+fn wishes(game: data.Node, only: str) -> Wishes {
+	let out = Wishes { voice: false, camera: false, voice_reason: "", camera_reason: "", mocks: false, names: [] }
+	let voice = _member(game, "voice")
+	if voice.kind==data.TRUTH { out.voice = voice.text=="true" }
+	if voice.kind==data.OBJECT {
+		out.voice = _truth(voice, "enabled", true)
+		out.voice_reason = _said(_member(voice, "microphoneReason"))
+	}
+	if out.voice&&out.voice_reason=="" { out.voice_reason = "Talk to other players with voice chat." }
+	let camera = _member(game, "camera")
+	if camera.kind==data.TRUTH { out.camera = camera.text=="true" }
+	if camera.kind==data.OBJECT { // the same block frames the view (pitch, distance, chase): that alone asks for no permission
+		out.camera_reason = _said(_member(camera, "cameraReason"))
+		out.camera = _truth(camera, "enabled", out.camera_reason!="")
+	}
+	if out.camera&&out.camera_reason=="" { out.camera_reason = "Use the camera in the game." }
+	let names = only!="" ? split(only, ",") : _member(game, "plugins").names
+	for name in names {
+		if starts_with(name, "mock-") {
+			out.mocks = true
+		} else if name!=""||only=="" {
+			push(out.names, name)
+		}
+	}
+	return out
+}
+
+fn has_part(manifest: data.Node, platform: str) -> bool {
+	return _member(manifest, platform).kind!=data.NOTHING||_member(manifest, "cpp").kind!=data.NOTHING
+}
+
+// ---- ${key}
+
+fn escaped(s: str) -> str {
+	let out: [str] = []
+	var from = 0
+	for i in 0..len(s) {
+		let c = s[i]
+		let code = c=='&' ? "&amp;" : c=='<' ? "&lt;" : c=='>' ? "&gt;" : c=='"' ? "&quot;" : c=='\'' ? "&apos;" : ""
+		if code=="" { continue }
+		push(out, s[from..i])
+		push(out, code)
+		from = i+1
+	}
+	push(out, s[from..])
+	return join(out, "")
+}
+
+// The value of "a.b" below `root`; NOTHING if it is not there or no single value.
+fn _value(root: data.Node, key: str) -> data.Node {
+	let parts = split(key, ".")
+	if parts[len(parts)-1]=="" { pop(parts) }
+	var at = root
+	for part in parts { at = _member(at, part) }
+	return at.kind>=data.LIST ? data.member(data.new_object(), "") : at
+}
+
+fn _next(s, what: str, from: int) -> int {
+	for i in from..len(s)-len(what)+1 {
+		if s[i]==what[0]&&s[i..i+len(what)]==what { return i }
+	}
+	return -1
+}
+
+// The keys of a text and what is between them: text, key, text, key, text.
+fn _pieces(s: str) -> [str] {
+	let out: [str] = []
+	var from = 0
+	while true {
+		let a = _next(s, "$"+"{", from)
+		let b = a<0 ? -1 : _next(s, "}", a)
+		if b<0 { break }
+		push(out, s[from..a])
+		push(out, s[a+2..b])
+		from = b+1
+	}
+	push(out, s[from..])
+	return out
+}
+
+fn _filled(b: Build, p: Plugin, s: str, depth: int, xml: bool) -> str {
+	let pieces = _pieces(s)
+	if len(pieces)==1 { return s }
+	for i in 0..len(pieces)/2 {
+		let key = pieces[2*i+1]
+		var value = ""
+		if starts_with(key, "env.") {
+			let name = key[4..]
+			if has(b.env, name) { value = b.env[name] } else { push(b.warnings, p.name+": environment variable "+name+" is not set") }
+		} else {
+			var x = _value(p.settings, key)
+			if x.kind==data.NOTHING&&depth<4 { x = _value(_member(p.manifest, "defaults"), key) }
+			if x.kind==data.NOTHING { // the key stays, so that the mistake can be seen
+				let name = "$"+"{"+key+"}"
+				push(b.warnings, p.name+": "+name+" is not set in game.json \"plugins\" → \""+p.name+"\"")
+				pieces[2*i+1] = name
+				continue
+			}
+			value = depth<4 ? _filled(b, p, x.text, depth+1, false) : x.text
+		}
+		pieces[2*i+1] = xml ? escaped(value) : value
+	}
+	return join(pieces, "")
+}
+
+fn _env_of(at: data.Node, out: {str: bool}) {
+	if at.kind==data.TEXT {
+		let pieces = _pieces(at.text)
+		for i in 0..len(pieces)/2 { if starts_with(pieces[2*i+1], "env.") { out[pieces[2*i+1][4..]] = true } }
+	}
+	for x in at.items { _env_of(x, out) }
+}
+
+// The variables that a plugin may ask for.
+fn wanted_env(manifest, settings: data.Node) -> [str] {
+	let out: {str: bool} = {}
+	_env_of(manifest, out)
+	_env_of(settings, out)
+	return keys(out)
+}
+
+fn _texts(x: data.Node) -> [str] {
+	if x.kind==data.LIST { return map(x.items, y => _said(y)) }
+	return x.kind==data.NOTHING ? [] : [_said(x)]
+}
+
+let _platforms = ["android", "ios", "web", "macos", "windows", "linux", "desktop", "default"]
+
+fn _is_platform(name: str) -> bool {
+	for x in _platforms { if x==name { return true } }
+	return false
+}
+
+// {"android": a, "ios": b, "default": c} means the value for the platform, at any depth; "desktop" is for windows, macos and linux.
+fn for_platform(x: data.Node, platform: str) -> data.Node {
+	var at = x
+	while at.kind==data.OBJECT&&len(at.names)>0&&all(at.names, n => _is_platform(n)) {
+		let desktop = platform=="windows"||platform=="macos"||platform=="linux"
+		let name = data.has_name(at, platform) ? platform : desktop&&data.has_name(at, "desktop") ? "desktop" : "default"
+		at = _member(at, name)
+	}
+	return at.kind<data.LIST ? at : data.Node { kind: at.kind, text: "", names: at.names, items: map(at.items, y => for_platform(y, platform)) }
+}
+
+// ---- entries
+
+fn _part(b: Build, p: Plugin) -> data.Node = _member(p.manifest, b.platform)
+
+fn _put(out, more: [str]) {
+	for x in more { push(out, x) }
+}
+
+// The files that a plugin of the build names. `what`: "sources" (patterns), "includeDirs", "libraries", "runtime", "js" (patterns) or "java".
+fn files_of(b: Build, p: Plugin, what: str) -> [str] {
+	let part = _part(b, p)
+	let native = b.platform!="android"&&b.platform!="web"
+	if what=="sources" {
+		let out = _texts(_member(_member(p.manifest, "cpp"), what))
+		if native { _put(out, _texts(_member(part, what))) }
+		return out
+	}
+	if what=="js" { return _texts(_member(_member(p.manifest, "web"), what)) }
+	if what=="java" { return [_said(_member(_member(p.manifest, "android"), what))] }
+	return native ? map(_texts(_member(part, what)), s => _filled(b, p, s, 0, false)) : []
+}
+
+struct Notices {
+	own: [str] // files in the folder of the plugin
+	game: [str] // files in that of the game
+}
+
+fn notices(b: Build, p: Plugin) -> Notices! {
+	let part = _part(b, p)
+	let own = _texts(_member(p.manifest, "notices"))
+	_put(own, _texts(_member(part, "notices")))
+	let out = Notices {
+		own: map(own, s => _filled(b, p, s, 0, false))
+		game: map(_texts(_member(p.settings, "notices")), s => _filled(b, p, s, 0, false))
+	}
+	if len(out.own)+len(out.game)==0&&any(["dependencies", "platformDependencies", "pods", "libraries", "runtime", "scripts"], k => len(_texts(_member(part, k)))>0) {
+		fail("Plugin "+p.name+" ("+b.platform+"): external SDK notices are missing. Set plugins."+p.name+".notices in game.json to project-relative text files covering the resolved SDK and its dependencies.")
+	}
+	return out
+}
+
+// ---- CMake and Info.plist
+
+// `marks`: the letters that get a backslash.
+fn _quote(s, marks: str) -> str {
+	let out: [u8] = []
+	push(out, '"')
+	for c in s {
+		for m in marks { if c==m { push(out, '\\') } }
+		push(out, c)
+	}
+	push(out, '"')
+	return str(out)
+}
+
+fn _cmake(s: str) -> str = _quote(s, "\"\\$;")
+
+// The key that an entry of Info.plist begins with, or "".
+fn _first_key(s: str) -> str {
+	var i = 0
+	while i<len(s)&&(s[i]==' '||s[i]>=9&&s[i]<=13) { i++ }
+	if !starts_with(s[i..], "<key>") { return "" }
+	let from = i+5
+	let to = _next(s, "<", from)
+	return to>from&&starts_with(s[to..], "</key>") ? s[from..to] : ""
+}
+
+fn _network(b: Build, p: Plugin, given: str, out: [str]) {
+	let small: [u8] = []
+	for c in given { push(small, c>='A'&&c<='Z' ? c+32 : int(c)) }
+	var id = str(small)
+	if len(id)>12&&ends_with(id, ".skadnetwork") { id = id[..len(id)-12] }
+	var bad = id==""
+	for c in id { bad = bad||c=='<'||c=='>'||c=='&'||c=='"'||c=='\''||c==' ' }
+	if bad {
+		push(b.warnings, p.name+": bad SKAdNetwork id \""+id+"\" skipped")
+	} else if !any(out, x => x==id) {
+		push(out, id)
+	}
+}
+
+fn plist(b: Build, w: Wishes) -> str {
+	if b.platform!="ios"&&b.platform!="macos" { return "" }
+	// Those of the engine come first, so a plugin cannot replace their texts.
+	let entries: [str] = []
+	if w.camera { push(entries, "<key>NSCameraUsageDescription</key><string>"+escaped(w.camera_reason)+"</string>") }
+	// An iPhone is on the list of cameras of a Mac only with this key.
+	if w.camera&&b.platform=="macos" { push(entries, "<key>NSCameraUseContinuityCameraDeviceType</key><true/>") }
+	if w.voice { push(entries, "<key>NSMicrophoneUsageDescription</key><string>"+escaped(w.voice_reason)+"</string>") }
+	let networks: [str] = []
+	let classes: [str] = []
+	for p in b.plugins {
+		let part = _part(b, p)
+		for s in _texts(_member(part, "plist")) { push(entries, _filled(b, p, s, 0, true)) }
+		for x in _texts(_member(part, "skAdNetworks")) { _network(b, p, x, networks) }
+		for x in _texts(_member(p.settings, "skAdNetworks")) { _network(b, p, x, networks) }
+		let own = _member(part, "classes")
+		for i in 0..len(own.names) { push(classes, "<key>"+own.names[i]+"</key><string>"+_said(own.items[i])+"</string>") }
+	}
+	let out: [str] = []
+	let seen: {str: bool} = {}
+	for x in entries {
+		let key = _first_key(x)
+		if key!=""&&has(seen, key) {
+			push(b.warnings, "Info.plist key "+key+" is set by two plugins; keeping the first")
+			continue
+		}
+		if key!="" { seen[key] = true }
+		push(out, x)
+	}
+	if len(networks)>0 {
+		push(out, "<key>SKAdNetworkItems</key><array>")
+		for id in networks { push(out, "<dict><key>SKAdNetworkIdentifier</key><string>"+id+".skadnetwork</string></dict>") }
+		push(out, "</array>")
+	}
+	if len(classes)>0 { push(out, "<key>NemiPlugins</key><dict>"+join(classes, "")+"</dict>") }
+	return join(out, "")
+}
+
+fn _set(name: str, values: [str]) -> str {
+	return "set("+name+join(map(values, x => " "+_cmake(x)), "")+")\n"
+}
+
+// plugins.cmake. The paths are found already; `sources` go from the folder of the file.
+fn cmake(b: Build, w: Wishes, sources, includes, libraries, runtime: [str]) -> str {
+	let frameworks: [str] = []
+	if b.platform=="ios"||b.platform=="macos" {
+		for p in b.plugins { _put(frameworks, _texts(_member(_part(b, p), "frameworks"))) }
+	}
+	return join([
+		"# Generated by nemibuild from plugins/*/plugin.json — do not edit.\n",
+		_set("NEMI_PLUGIN_NAMES", map(b.plugins, p => p.name)),
+		"set(NEMI_PLUGIN_SOURCES"+join(map(sources, x => "\n    \"$"+"{CMAKE_CURRENT_LIST_DIR}/"+x+"\""), "")+")\n",
+		_set("NEMI_PLUGIN_FRAMEWORKS", frameworks),
+		_set("NEMI_PLUGIN_INCLUDE_DIRS", includes),
+		_set("NEMI_PLUGIN_LIBRARIES", libraries),
+		_set("NEMI_PLUGIN_RUNTIME_FILES", runtime),
+		// A ; stays as it is here: the text goes into Info.plist, where "\;" would break &amp;
+		"set(NEMI_PLUGIN_PLIST_XML "+_quote(plist(b, w), "\"\\$")+")\n",
+		"set(NEMI_MOCK_PLUGINS "+(w.mocks ? "ON" : "OFF")+")\n",
+		"set(NEMI_PLUGIN_NOTICES \"$"+"{CMAKE_CURRENT_LIST_DIR}/plugin-notices.txt\")\n"
+		], "")
+}
+
+// ---- Gradle, CocoaPods, web
+
+// Dependencies, repositories, then what goes into the manifest: its root, the application, the activity.
+fn android(b: Build, w: Wishes) -> [str] {
+	let out: [[str]] = [[], [], [], [], []]
+	if w.voice {
+		push(out[2], "    <uses-permission android:name=\"android.permission.RECORD_AUDIO\" />\n")
+		push(out[2], "    <uses-permission android:name=\"android.permission.MODIFY_AUDIO_SETTINGS\" />\n")
+	}
+	if w.camera {
+		push(out[2], "    <uses-permission android:name=\"android.permission.CAMERA\" />\n")
+		push(out[2], "    <uses-feature android:name=\"android.hardware.camera.any\" android:required=\"false\" />\n")
+	}
+	let seen: {str: bool} = {}
+	for p in b.plugins {
+		let part = _member(p.manifest, "android")
+		for x in _texts(_member(part, "platformDependencies")) { push(out[0], "    implementation platform('"+_filled(b, p, x, 0, false)+"')\n") }
+		for x in _texts(_member(part, "dependencies")) { push(out[0], "    implementation '"+_filled(b, p, x, 0, false)+"'\n") }
+		for x in _texts(_member(part, "repositories")) {
+			if !has(seen, x) { push(out[1], "        maven { url '"+_filled(b, p, x, 0, false)+"' }\n") }
+			seen[x] = true
+		}
+		let manifest = _member(part, "manifest")
+		for x in _texts(_member(manifest, "root")) { push(out[2], "    "+_filled(b, p, x, 0, true)+"\n") }
+		for x in _texts(_member(manifest, "application")) { push(out[3], "        "+_filled(b, p, x, 0, true)+"\n") }
+		for x in _texts(_member(manifest, "activity")) { push(out[4], "            "+_filled(b, p, x, 0, true)+"\n") }
+		let classes = _member(part, "classes")
+		for i in 0..len(classes.names) {
+			push(out[3], "        <meta-data android:name=\"aiverse.plugin."+classes.names[i]+"\" android:value=\""+_said(classes.items[i])+"\" />\n")
+		}
+	}
+	return map(out, x => join(x, ""))
+}
+
+// "" if no plugin needs CocoaPods.
+fn podfile(b: Build, version: str) -> str {
+	let pods: [str] = []
+	for p in b.plugins {
+		for x in _texts(_member(_member(p.manifest, "ios"), "pods")) { push(pods, "  "+_filled(b, p, x, 0, false)+"\n") }
+	}
+	if len(pods)==0 { return "" }
+	return "# Generated by nemibuild for the plugins in game.json.\nplatform :ios, '"+version+"'\nproject 'NEMI.xcodeproj'\n\ntarget 'nemi_client' do\n  use_frameworks! :linkage => :static\n"+join(pods, "")+"end\n\n"+_AFTER_PODS_1+version+_AFTER_PODS_2+version+_AFTER_PODS_3
+}
+
+// Xcode refuses a target below the oldest system it supports, and a pod may ask for less than the app does.
+const _AFTER_PODS_1 = "post_install do |installer|\n  installer.pods_project.targets.each do |target|\n    target.build_configurations.each do |config|\n      asked = config.build_settings['IPHONEOS_DEPLOYMENT_TARGET']\n      config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '"
+const _AFTER_PODS_2 = "' if asked && Gem::Version.new(asked) < Gem::Version.new('"
+const _AFTER_PODS_3 = "')\n    end\n  end\nend\n"
+
+// The <script> tags for the page. `files`: the copied files of all plugins, `counts`: how many of them each one has.
+fn web_tags(b: Build, files: [str], counts: [int]) -> str {
+	let out: [str] = []
+	let seen: {str: bool} = {}
+	var at = 0
+	for i in 0..len(b.plugins) {
+		let p = b.plugins[i]
+		for x in _texts(_member(_member(p.manifest, "web"), "scripts")) {
+			if !has(seen, x) { push(out, "<script src=\""+_filled(b, p, x, 0, false)+"\"></script>") }
+			seen[x] = true
+		}
+		for k in at..at+counts[i] { push(out, "<script src=\""+files[k]+"\"></script>") }
+		at += counts[i]
+		// A script can read the settings before the game starts, to load an SDK early.
+		push(out, "<script>NemiPlugins.config=NemiPlugins.config||{};NemiPlugins.config["+data.quoted(p.name)+"]="+data.write(p.settings)+";</script>")
+	}
+	return join(out, "")
+}
+
+// The page with the tags after its <meta ... aiverse-plugin-scripts ...>; nothing if it has none.
+fn with_tags(page, tags: str) -> str? {
+	var at = _next(page, "<meta", 0)
+	while at>=0 {
+		let end = _next(page, ">", at)
+		if end<0 { return none }
+		if _next(page[at..end], "aiverse-plugin-scripts", 0)>=0 { return page[..end+1]+tags+page[end+1..] }
+		at = _next(page, "<meta", at+1)
+	}
+	return none
+}
+
+test "keys in texts" {
+	let settings = data.parse("{\"id\":\"a&b\",\"deep\":{\"x\":7},\"again\":\"<$"+"{id}>\"}")?
+	let p = Plugin { name: "ads", manifest: data.parse("{\"defaults\":{\"sdk\":\"$"+"{env.SDK}/lib\"}}")?, settings: settings }
+	let b = Build { platform: "ios", plugins: [p], env: {"SDK": "/sdk"}, warnings: [] }
+	assert _filled(b, p, "$"+"{id} $"+"{deep.x} $"+"{again} $"+"{sdk}", 0, true)=="a&amp;b 7 &lt;a&amp;b&gt; /sdk/lib"
+	assert len(b.warnings)==0&&_filled(b, p, "$"+"{no} $"+"{env.NO}|", 0, false)=="$"+"{no} |"&&len(b.warnings)==2
+	assert join(wanted_env(p.manifest, settings), " ")=="SDK"
+}
+
+test "values for a platform" {
+	let x = data.parse("{\"id\":{\"android\":\"A\",\"desktop\":{\"web\":1,\"linux\":[{\"default\":2}]}},\"n\":{\"web\":1},\"e\":{}}")?
+	assert data.write(for_platform(x, "linux"))=="{\"id\":[2],\"n\":null,\"e\":{}}"&&data.write(for_platform(x, "android"))=="{\"id\":\"A\",\"n\":null,\"e\":{}}"
+}
+
+test "names, keys and pages" {
+	assert globs.matches("*.m*", "Ads.mm")&&!globs.matches("*.m*", "Ads.h")&&globs.matches("a*.cpp", "a.b.cpp")&&!globs.matches("", "a")&&globs.matches("*", "")
+	assert _first_key(" <key>A</key><true/>")=="A"&&_first_key("<true/>")==""&&_first_key("<key></key>")==""
+	assert (with_tags("<meta a><meta name=\"aiverse-plugin-scripts\"><b>", "X")??"")=="<meta a><meta name=\"aiverse-plugin-scripts\">X<b>"
+	if let _ = with_tags("<meta a>", "X") { assert false }
+}

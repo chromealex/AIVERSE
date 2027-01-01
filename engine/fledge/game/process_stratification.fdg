@@ -1,0 +1,85 @@
+// AetherPhysisStratification.h. Only sample active duct endpoints. AETHER
+// retains all transport and mass commits, PHYSIS owns fields and air.
+use aether
+use ecs
+use ecs_world as world
+use game/game
+use game/match_run as run
+use game/num
+use game/pools
+use game/process_aether as gas
+use game/process_frame as space
+use game/process_gravity as gravity
+use game/process_map as doc
+use game/surface
+use processes
+use real
+
+// Smoke, toxin, oxygen (permille), thermal per degree and reference Celsius.
+fn usual() -> [long] = [350,-350,0,5,20]
+
+fn valid(rules: [long]) -> bool {
+	if len(rules)!=5 { return false }
+	for i in 0..3 {
+		if rules[i]<-1000||rules[i]>1000 { return false }
+	}
+	return rules[3]>=0&&rules[3]<=20&&rules[4]>=-100&&rules[4]<=200
+}
+
+fn _leans(g: game.Game,s: surface.Surface?,owners: [ecs.Entity],ways: processes.Ways,rules: [long]) -> [long]? {
+	let count = len(owners)
+	let body = array(count,-1)
+	let stands = array(count*aether.STAND,num.zero())
+	let warm: [u8] = array(count,0)
+	let seen = array(count,false)
+	let bound = num.of(1000000)
+	for w in 0..len(ways.from) {
+		if ways.cap[w]==0 { continue }
+		for i in [ways.from[w],ways.to[w]] {
+			if seen[i] { continue }
+			let e = pools.of_world(owners[i])
+			if !pools.has(g.transform,e) { return none }
+			let pos = pools.get(g.transform,e).pos
+			for v in [pos.x,pos.y,pos.z] {
+				if v<-bound||v>bound { return none }
+			}
+			if let f = space.frame(s,pos) {
+				body[i] = f.body
+			} else { return none }
+			let pull = gravity.at(g,pos)
+			let base = i*aether.STAND
+			stands[base] = pos.x
+			stands[base+1] = pos.y
+			stands[base+2] = pos.z
+			stands[base+3] = pull.x
+			stands[base+4] = pull.y
+			stands[base+5] = pull.z
+			// A weather grid lookup could read another body's atmosphere.
+			if let n = g.nature {
+				let row = world.row(n.air,owners[i])
+				if row>=0 {
+					warm[i] = 1
+					stands[base+6] = num.within(real.held(num.zero(),n.air.data[row].warm),num.of(-100),num.of(200))
+				}
+			}
+			seen[i] = true
+		}
+	}
+	let out = array(3*len(ways.from),long(0))
+	if !aether.leans(ways,owners,body,stands,warm,rules,out) { return none }
+	return out
+}
+
+fn advance(g: game.Game,s: surface.Surface?,p: gas.Runtime,tick: long,rules: [long]) -> bool {
+	if !valid(rules) { return false }
+	return gas.advance_with_lean(p,tick,(owners,ways)=>_leans(g,s,owners,ways,rules))
+}
+
+fn _tick(g: game.Game,p: gas.Runtime) {
+	if let state = g.state { advance(g,state.grid.surf,p,g.tick,usual()) }
+}
+
+fn install(r: run.Run,items: [doc.Item]) -> ! {
+	let p = gas.bind(r,items)?
+	run.add(r,"aether.transport",false,g=>_tick(g,p))
+}

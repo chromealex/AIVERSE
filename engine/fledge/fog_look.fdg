@@ -1,0 +1,349 @@
+// How the fog of war looks: engine/view/VisibilityField.h has the meaning of every field, in the same order; C++ reads a `FogLook` in place.
+// Numbers out of range are moved into it, and what has the wrong type counts as not said.
+use game_data as data
+use game_rows as doc
+use view_fields as look
+
+value struct FogColour { r, g, b: f32 }
+
+const SMOOTH = 0
+const CELLS = 1
+const GRID = 2
+const PATTERN = 3
+
+const FLAT = 0
+const CLOUDS = 1
+const PAPER = 2
+const TACTICAL = 3
+const PIXEL = 4
+
+const SHROUD = 1
+
+value struct FogVolume {
+	enabled, style: int
+	edge, height, density, explored: f32
+	colour: FogColour
+	scale, coverage, softness, wind_x, wind_z, self_shadow, ambient: f32
+}
+
+value struct FogLook {
+	show: int
+	colour: FogColour
+	unexplored, explored: f32
+	style, softness: int
+	fade, noise, height: f32
+	grid: FogColour
+	grid_alpha: f32
+	grid_everywhere, pattern: int
+	pattern_scale: f32
+	second: FogColour
+	contrast: f32
+	explored_colour: FogColour
+	explored_colour_set: int
+	edge_colour: FogColour
+	edge, edge_width, desaturate, darken: f32
+	tint: FogColour
+	scanlines: f32
+	memory_tint: FogColour
+	memory_opacity, memory_desaturate: f32
+	volume: FogVolume
+}
+
+fn _rgb(r, g, b: f32) -> FogColour = FogColour { r: r, g: g, b: b }
+
+fn _bytes(r, g, b: int) -> FogColour = _rgb(f32(r)/255.0, f32(g)/255.0, f32(b)/255.0)
+
+fn usual() -> FogLook = FogLook {
+	show: 1, colour: _bytes(8, 10, 14), unexplored: 0.92, explored: 0.47, style: SMOOTH, softness: 2, fade: 0.3, noise: 0.0, height: 1.3,
+	grid: _rgb(1.0, 1.0, 1.0), grid_alpha: 0.0, grid_everywhere: 0, pattern: FLAT, pattern_scale: 1.0, second: _rgb(0.55, 0.58, 0.66), contrast: 1.0,
+	explored_colour: _bytes(8, 10, 14), explored_colour_set: 0, edge_colour: _rgb(1.0, 1.0, 1.0), edge: 0.0, edge_width: 0.08, desaturate: 0.0, darken: 0.0,
+	tint: _rgb(1.0, 1.0, 1.0), scanlines: 0.0, memory_tint: _rgb(0.78, 0.82, 0.92), memory_opacity: 0.85, memory_desaturate: 0.6,
+	volume: FogVolume {
+		enabled: 0, style: 0, edge: 0.0, height: 6.0, density: 2.5, explored: 0.12, colour: _rgb(0.8, 0.82, 0.86), scale: 5.0, coverage: 0.7, softness: 0.3,
+		wind_x: 0.35, wind_z: 0.15, self_shadow: 1.0, ambient: 0.3
+	}
+}
+
+// Sets `to[0]` to a named look. False, and the classic one, if there is none of that name.
+fn preset(to: [FogLook], name: str) -> bool {
+	var l = usual()
+	match name {
+		"classic"|"" => {}
+		"memory" => { // greyed, cold memory; live colour only in sight
+			l.colour = _bytes(6, 7, 10)
+			l.unexplored = 0.95
+			l.explored = 0.12
+			l.explored_colour = _bytes(30, 36, 48)
+			l.explored_colour_set = 1
+			l.desaturate = 0.85
+			l.darken = 0.2
+			l.tint = _rgb(0.78, 0.86, 1.0)
+			l.memory_desaturate = 0.9
+			l.memory_opacity = 0.8
+		}
+		"clouds" => { // clouds over the unknown, haze over the remembered
+			l.colour = _bytes(214, 218, 228)
+			l.unexplored = 1.0
+			l.explored = 0.32
+			l.explored_colour = _bytes(190, 198, 215)
+			l.explored_colour_set = 1
+			l.pattern = CLOUDS
+			l.second = _bytes(130, 138, 156)
+			l.noise = 0.8
+			l.softness = 3
+			l.fade = 0.6
+			l.desaturate = 0.25
+			l.tint = _rgb(0.92, 0.95, 1.0)
+			l.memory_tint = _rgb(0.9, 0.92, 1.0)
+			l.memory_desaturate = 0.4
+		}
+		"paper" => { // parchment map with an ink edge, memory in sepia
+			l.colour = _bytes(220, 200, 155)
+			l.unexplored = 1.0
+			l.explored = 0.22
+			l.explored_colour = _bytes(205, 185, 140)
+			l.explored_colour_set = 1
+			l.pattern = PAPER
+			l.second = _bytes(120, 95, 60)
+			l.noise = 0.45
+			l.softness = 2
+			l.edge = 0.85
+			l.edge_colour = _bytes(72, 46, 20)
+			l.edge_width = 0.06
+			l.desaturate = 1.0
+			l.darken = 0.05
+			l.tint = _rgb(1.0, 0.86, 0.62)
+			l.memory_tint = _rgb(1.0, 0.9, 0.7)
+			l.memory_desaturate = 1.0
+		}
+		"tactical" => { // dark grid over the unknown, hologram memory, glowing rim of sight
+			l.colour = _bytes(8, 16, 36)
+			l.unexplored = 0.96
+			l.explored = 0.2
+			l.explored_colour = _bytes(6, 20, 40)
+			l.explored_colour_set = 1
+			l.pattern = TACTICAL
+			l.pattern_scale = 4.0
+			l.second = _bytes(40, 120, 180)
+			l.contrast = 0.8
+			l.edge = 0.7
+			l.edge_colour = _bytes(40, 170, 240)
+			l.edge_width = 0.05
+			l.desaturate = 1.0
+			l.darken = 0.1
+			l.tint = _rgb(0.45, 0.9, 1.0)
+			l.scanlines = 0.25
+			l.memory_tint = _rgb(0.5, 0.9, 1.0)
+			l.memory_desaturate = 1.0
+			l.memory_opacity = 0.75
+		}
+		"pixel" => { // hard cells, dithered edges
+			l.style = CELLS
+			l.pattern = PIXEL
+			l.colour = _bytes(10, 8, 16)
+			l.unexplored = 0.95
+			l.explored = 0.55
+			l.softness = 1
+			l.grid_alpha = 0.1
+			l.grid = _rgb(0.0, 0.0, 0.0)
+			l.desaturate = 0.3
+		}
+		_ => {
+			to[0] = l
+			return false
+		}
+	}
+	to[0] = l
+	return true
+}
+
+fn _number_of(d: doc.Doc, v: doc.At) -> f64 = doc.number(d, v)
+
+fn _size(d: doc.Doc, v: doc.At) -> int = doc.kind_of(d, v)==data.LIST||doc.kind_of(d, v)==data.OBJECT ? d.rows[v.row].count : 0
+
+fn _share(d: doc.Doc, at: doc.At) -> f32 {
+	let x = doc.number(d, at)
+	return f32(x>1.0 ? x/255.0 : x)
+}
+
+// [8, 10, 14] or [0.03, 0.04, 0.05].
+fn _colour(t: look.Block, name: str, now: FogColour) -> FogColour {
+	let d = t.doc
+	let c = look.part(t, name)
+	if _size(d, c)<3 { return now }
+	if doc.kind_of(d, c)==data.OBJECT { return _rgb(0.0, 0.0, 0.0) }
+	let items = doc.list_of(d, c)
+	return _rgb(_share(d, items[0]), _share(d, items[1]), _share(d, items[2]))
+}
+
+fn _within(x: f64, low, high: f32) -> f32 {
+	let v = f32(x)
+	return v<low ? low : high<v ? high : v
+}
+
+fn _number(t: look.Block, name: str, now, low, high: f32) -> f32 = look.has(t, name) ? _within(_number_of(t.doc, look.part(t, name)), low, high) : now
+
+// The same, but what is no number changes nothing.
+fn _if_number(t: look.Block, name: str, now, low, high: f32) -> f32 = doc.kind_of(t.doc, look.part(t, name))==data.NUMBER ? _number(t, name, now, low, high) : now
+
+fn _choice(name: str, words: [str]) -> int = max(find(words, name), 0)
+
+fn _volume(t: look.Block, now: FogVolume) -> FogVolume {
+	let d = t.doc
+	var v = now
+	if doc.kind_of(d, t.at)==data.TRUTH { v.enabled = look.is_true(d, t.at) ? 1 : 0 }
+	if doc.kind_of(d, t.at)!=data.OBJECT { return v }
+	v.enabled = look.flag(t, "enabled", true) ? 1 : 0
+	if look.has(t, "style") {
+		if look.word(t, "style", "")=="shroud" { // its own usual values, which the names below may change
+			v = FogVolume {
+				enabled: v.enabled, style: SHROUD, edge: 0.5, height: 1.8, density: 2.6, explored: 0.45, colour: _rgb(0.02, 0.025, 0.045), scale: 2.5, coverage: 0.75,
+				softness: 0.4, wind_x: 0.25, wind_z: 0.1, self_shadow: 0.0, ambient: 0.1
+			}
+		} else { v.style = 0 }
+	}
+	v.edge = _if_number(t, "edge", v.edge, 0.0, 10.0)
+	v.height = _if_number(t, "height", v.height, 0.2, 1000.0)
+	v.density = _if_number(t, "density", v.density, 0.0, 100.0)
+	v.explored = _if_number(t, "explored", v.explored, 0.0, 1.0)
+	v.scale = _if_number(t, "scale", v.scale, 0.1, 1000.0)
+	v.coverage = _if_number(t, "coverage", v.coverage, 0.0, 1.0)
+	v.softness = _if_number(t, "softness", v.softness, 0.01, 1.0)
+	v.self_shadow = _if_number(t, "selfShadow", v.self_shadow, 0.0, 1.0)
+	v.ambient = _if_number(t, "ambient", v.ambient, 0.0, 10.0)
+	v.colour = _colour(t, "color", v.colour)
+	let wind = look.part(t, "wind")
+	if doc.kind_of(d, wind)==data.LIST&&_size(d, wind)>=2 {
+		v.wind_x = _within(doc.number(d, doc.list_of(d, wind)[0]), -1000.0, 1000.0)
+		v.wind_z = _within(doc.number(d, doc.list_of(d, wind)[1]), -1000.0, 1000.0)
+	}
+	return v
+}
+
+// What a block "fogOfWar" says changes `to[0]`.
+fn read(to: [FogLook], t: look.Block) {
+	let d = t.doc
+	if doc.kind_of(d, t.at)!=data.OBJECT { return }
+	var l = to[0]
+	if look.has(t, "show") { l.show = look.flag(t, "show", true) ? 1 : 0 }
+	let mode = look.word(t, "mode", "")
+	if mode=="none"||mode=="off" { l.show = 0 }
+	l.colour = _colour(t, "color", l.colour)
+	l.unexplored = _number(t, "unexplored", l.unexplored, 0.0, 1.0)
+	l.explored = _number(t, "explored", l.explored, 0.0, 1.0)
+	if look.has(t, "style") { l.style = _choice(look.word(t, "style", ""), ["smooth", "cells", "grid", "pattern"]) }
+	if look.has(t, "softness") { l.softness = int(max(min(_number_of(d, look.part(t, "softness")), 6.0), 0.0)) }
+	l.fade = _number(t, "fade", l.fade, 0.0, 5.0)
+	l.noise = _number(t, "noise", l.noise, 0.0, 1.0)
+	if look.has(t, "height") { l.height = f32(_number_of(d, look.part(t, "height"))) }
+	if look.has(t, "pattern") { l.pattern = _choice(look.word(t, "pattern", ""), ["flat", "clouds", "paper", "tactical", "pixel"]) }
+	l.pattern_scale = _number(t, "patternScale", l.pattern_scale, 0.05, 64.0)
+	l.second = _colour(t, "color2", l.second)
+	l.contrast = _number(t, "patternContrast", l.contrast, 0.0, 1.0)
+	if _size(d, look.part(t, "exploredColor"))>=3 {
+		l.explored_colour = _colour(t, "exploredColor", l.explored_colour)
+		l.explored_colour_set = 1
+	}
+	let edge = look.below(t, "edge")
+	if doc.kind_of(d, edge.at)==data.OBJECT {
+		l.edge_colour = _colour(edge, "color", l.edge_colour)
+		l.edge = _number(edge, "strength", l.edge, 0.0, 1.0)
+		l.edge_width = _number(edge, "width", l.edge_width, 0.01, 1.0)
+	} else { l.edge = _if_number(t, "edge", l.edge, 0.0, 1.0) }
+	let grade = look.below(t, "memoryGrade") // of remembered ground
+	if doc.kind_of(d, grade.at)==data.OBJECT {
+		l.desaturate = _number(grade, "desaturate", l.desaturate, 0.0, 1.0)
+		l.darken = _number(grade, "darken", l.darken, 0.0, 1.0)
+		l.scanlines = _number(grade, "scanlines", l.scanlines, 0.0, 1.0)
+		l.tint = _colour(grade, "tint", l.tint)
+	}
+	l.volume = _volume(look.below(t, "volume"), l.volume)
+	let ghosts = look.below(t, "memoryLook") // of remembered objects
+	if doc.kind_of(d, ghosts.at)==data.OBJECT {
+		l.memory_tint = _colour(ghosts, "tint", l.memory_tint)
+		l.memory_opacity = _number(ghosts, "opacity", l.memory_opacity, 0.0, 1.0)
+		l.memory_desaturate = _number(ghosts, "desaturate", l.memory_desaturate, 0.0, 1.0)
+	}
+	let grid = look.below(t, "grid")
+	if doc.kind_of(d, grid.at)==data.OBJECT {
+		let show = look.word(grid, "show", "fog")
+		l.grid_everywhere = show=="all"||show=="always" ? 1 : 0
+		let alpha = look.part(grid, "alpha")
+		l.grid_alpha = show=="none" ? 0.0 : _within(doc.kind_of(d, alpha)==data.NUMBER ? _number_of(d, alpha) : 0.12, 0.0, 1.0)
+		l.grid = _colour(grid, "color", l.grid)
+	} else if doc.kind_of(d, grid.at)!=data.NOTHING { l.grid_alpha = doc.kind_of(d, grid.at)==data.TRUTH&&look.is_true(d, grid.at) ? 0.12 : 0.0 } // "grid": true
+	to[0] = l
+}
+
+// The look of the rules of a game, then what the view says about it. Gives the name of the look they start from.
+fn of(to: [FogLook], rules, view: look.Block) -> str {
+	let name = look.word(view, "preset", look.word(rules, "preset", "classic"))
+	let known = preset(to, name)
+	read(to, rules)
+	read(to, view)
+	return known&&name!="" ? name : "classic"
+}
+
+// The same for a list of the two.
+fn of_both(to: [FogLook], d: doc.Doc) -> str {
+	let both = doc.list_of(d, doc.At { row: 0 })
+	return of(to, look.open(d, both[0]), look.open(d, both[1]))
+}
+
+fn _four(to: [f32], at: int, c: FogColour, a: f32) {
+	to[at] = c.r
+	to[at+1] = c.g
+	to[at+2] = c.b
+	to[at+3] = a
+}
+
+fn _is_hard(style: int) -> bool = style==CELLS||style==GRID
+
+const STYLE = 28 // numbers of a packed look: FogStyleGpu
+
+// For the shaders (engine/render/shaders/fog_of_war.fdg), from `at` on. `low`: no noise and nothing that moves.
+fn pack(l: [FogLook], time: f64, low: bool, to: [f32], at: int) {
+	_four(to, at, l[0].colour, l[0].unexplored)
+	_four(to, at+4, l[0].explored_colour_set!=0 ? l[0].explored_colour : l[0].colour, l[0].explored)
+	_four(to, at+8, l[0].edge_colour, l[0].edge)
+	// The older style "pattern" is the dither of pixels over a flat cover.
+	to[at+12] = f32(l[0].pattern==FLAT&&l[0].style==PATTERN ? PIXEL : l[0].pattern)
+	to[at+13] = l[0].pattern_scale
+	to[at+14] = low ? 0.0 : l[0].noise
+	to[at+15] = low ? 0.0 : _clock(time)
+	to[at+16] = l[0].desaturate
+	to[at+17] = l[0].darken
+	to[at+18] = l[0].scanlines
+	to[at+19] = _is_hard(l[0].style) ? 1.0 : 0.0
+	_four(to, at+20, l[0].tint, l[0].edge_width)
+	_four(to, at+24, l[0].second, l[0].contrast)
+}
+
+fn _clock(time: f64) -> f32 = f32(time-f64(long(time/10000.0))*10000.0)
+
+// The numbers of fog_sheet.fdg behind its matrix.
+fn sheet(l: [FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]) {
+	_four(to, 0, l[0].colour, l[0].unexplored)
+	// Hard cells only where the look has them: on weak GPUs a smooth one keeps its shape and loses the cubic lookup.
+	_four(to, 4, _rgb(l[0].explored, f32(wide), f32(high)), f32(l[0].style))
+	_four(to, 8, l[0].grid, l[0].grid_alpha)
+	_four(to, 12, _rgb(low ? 0.0 : l[0].noise, _clock(time), l[0].grid_everywhere!=0 ? 1.0 : 0.0), low ? 0.0 : 1.0)
+	pack(l, time, low, to, 16)
+	_four(to, 16+STYLE, _rgb(outside ? 1.0 : 0.0, 0.0, 0.0), 0.0)
+}
+
+fn _looked(to: [FogLook], text: str) -> str {
+	if let d = doc.open(data.bytes_of(text)) { return of_both(to, d) }
+	return "no document"
+}
+
+test "looks of a game and of a view" {
+	let l = [usual()]
+	assert _looked(l, "[{\"preset\":\"paper\",\"softness\":9,\"grid\":true},{\"color\":[255,0,0.5],\"volume\":{\"style\":\"shroud\",\"height\":3}}]")=="paper"
+	assert l[0].softness==6&&l[0].colour.r==1.0&&l[0].colour.b==0.5&&l[0].pattern==PAPER&&l[0].grid_alpha==0.12
+	assert l[0].volume.enabled==1&&l[0].volume.style==SHROUD&&l[0].volume.height==3.0&&l[0].volume.density==2.6
+	assert _looked(l, "[null,{\"preset\":\"nobody\"}]")=="classic"&&l[0].softness==2
+	let to: [f32] = array(48, 0.0)
+	sheet(l, 10001.5, false, true, 64, 32, to)
+	assert to[5]==64.0&&to[13]==1.5&&to[31]==1.5&&to[44]==1.0
+}

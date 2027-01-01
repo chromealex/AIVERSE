@@ -1,0 +1,177 @@
+// What MARKUP takes out of a text and a picture before they leave the device: absolute paths of the machine, e-mail addresses,
+// words that the person lists, rectangles of pixels. engine/markup/MarkupRedact.h says more.
+
+const MOST_TERMS = 16
+const SHORTEST = 2 // bytes of a term
+const LONGEST = 128
+
+fn _blank(c: int) -> bool {
+	return c==' '||c>=9&&c<=13
+}
+
+fn _low(c: int) -> int {
+	return c>='A'&&c<='Z' ? c+32 : c
+}
+
+fn _letter(c: int) -> bool {
+	return _low(c)>='a'&&_low(c)<='z'
+}
+
+fn _ends(c: int) -> bool {
+	return _blank(c)||c=='"'||c==39||c=='`'||c=='<'||c=='>'||c=='|'||c==','||c==';'||c==')'||c==']'
+}
+
+// Does a word start at i?
+fn _starts(s: str, i: int) -> bool {
+	if i==0 { return true }
+	let c = int(s[i-1])
+	return _ends(c)||c=='='||c=='('||c=='['||c==':'
+}
+
+// Letters of ASCII are the same, small or not.
+fn _is(s: str, i: int, word: str) -> bool {
+	if i<0||i+len(word)>len(s) { return false }
+	for k in 0..len(word) {
+		if _low(int(s[i+k]))!=_low(int(word[k])) { return false }
+	}
+	return true
+}
+
+// The address of a local file has the same private path as the path alone: file:///Users/x, file:///C:/Users/x.
+fn _after_scheme(s: str, i: int) -> bool {
+	return _is(s, i-7, "file://")&&_starts(s, i-7)||_is(s, i-8, "file:///")&&_starts(s, i-8)
+}
+
+fn _root(s: str, i: int) -> bool {
+	if s[i]=='/' {
+		return match _low(i+1<len(s) ? int(s[i+1]) : 0) {
+			'u' => _is(s, i, "/users/")
+			'h' => _is(s, i, "/home/")
+			'v' => _is(s, i, "/volumes/")||_is(s, i, "/var/")
+			'p' => _is(s, i, "/private/")
+			't' => _is(s, i, "/tmp/")
+			'm' => _is(s, i, "/mnt/")||_is(s, i, "/media/")
+			's' => _is(s, i, "/storage/")||_is(s, i, "/sdcard/")||_is(s, i, "/srv/")
+			'd' => _is(s, i, "/data/")
+			'r' => _is(s, i, "/root/")||_is(s, i, "/run/")
+			'o' => _is(s, i, "/opt/")
+			_ => false
+		}
+	}
+	return _is(s, i, "~/")||_is(s, i, "\\\\") // a share of Windows
+}
+
+// Names such as "material:1:2" are no paths.
+fn _path_at(s: str, i: int) -> bool {
+	let file = _after_scheme(s, i)
+	if !file&&!_starts(s, i) { return false }
+	if _root(s, i) { return true }
+	// A word starts here, so no letter is before the drive.
+	return i+2<len(s)&&_letter(int(s[i]))&&s[i+1]==':'&&(s[i+2]=='\\'||s[i+2]=='/')
+}
+
+fn _word_end(s: str, i: int) -> int {
+	var j = i
+	while j<len(s)&&!_ends(int(s[j])) { j++ }
+	return j
+}
+
+fn _address(s: str, first, end: int) -> bool {
+	var at = first
+	while at<end&&s[at]!='@' { at++ }
+	if at==first||at==end { return false }
+	var dot = at
+	while dot<end&&s[dot]!='.' { dot++ }
+	if dot+1>=end { return false }
+	for i in first..end-2 {
+		if s[i]==':'&&s[i+1]=='/'&&s[i+2]=='/' { return false }
+	}
+	return true
+}
+
+fn text(s: str, terms: [str]) -> str {
+	let words = filter(terms, t => len(t)>0)
+	let parts: [str] = []
+	var kept = 0
+	var i = 0
+	while i<len(s) {
+		var end = i
+		var mark = ""
+		if _path_at(s, i) {
+			end = _word_end(s, i)
+			mark = "[path]"
+		} else if _starts(s, i)&&!(i>0&&s[i-1]==':'&&_is(s, i, "//")) {
+			// What follows "scheme:" ("//user@host/...") is part of an address of the web, which stays.
+			let last = _word_end(s, i)
+			if _address(s, i, last) {
+				end = last
+				mark = "[email]"
+			}
+		}
+		if mark=="" {
+			for w in words {
+				if _is(s, i, w) {
+					end = i+len(w)
+					mark = "[redacted]"
+					break
+				}
+			}
+		}
+		if mark=="" {
+			i++
+			continue
+		}
+		push(parts, s[kept..i])
+		push(parts, mark)
+		i = end
+		kept = end
+	}
+	push(parts, s[kept..len(s)])
+	return join(parts, "")
+}
+
+// Words between commas without the blanks around them. None if one is too short or too long, or there are too many.
+fn terms(list: str) -> [str]? {
+	let out: [str] = []
+	for part in split(list, ",") {
+		var first = 0
+		var end = len(part)
+		while first<end&&_blank(int(part[first])) { first++ }
+		while end>first&&_blank(int(part[end-1])) { end-- }
+		if first==end { continue }
+		if end-first<SHORTEST||end-first>LONGEST||len(out)>=MOST_TERMS { return none }
+		push(out, part[first..end])
+	}
+	return out
+}
+
+fn _pixel(at: f32, size: int, up: bool) -> int {
+	let x = at*f32(size)
+	return min(max(int(up ? -floor(-x) : floor(x)), 0), size)
+}
+
+// Makes every pixel black that a rectangle touches. rects: two opposite corners of each, from 0 to 1.
+fn cover(rgba: [u8], width, height: int, rects: [f32]) {
+	for r in 0..len(rects)/4 {
+		let x0 = _pixel(min(rects[r*4], rects[r*4+2]), width, false)
+		let x1 = _pixel(max(rects[r*4], rects[r*4+2]), width, true)
+		let y0 = _pixel(min(rects[r*4+1], rects[r*4+3]), height, false)
+		let y1 = _pixel(max(rects[r*4+1], rects[r*4+3]), height, true)
+		for y in y0..y1 {
+			for x in x0..x1 {
+				let i = (long(y)*width+x)*4
+				rgba[i] = 0
+				rgba[i+1] = 0
+				rgba[i+2] = 0
+				rgba[i+3] = 255
+			}
+		}
+	}
+}
+
+test "paths, addresses and words" {
+	assert text("see file:///Users/a/x.json now", [])=="see file://[path] now"
+	assert text("mail a@b.org; Nova", ["nova"])=="mail [email]; [redacted]"
+	assert text("material:1:2 https://b@c.de/home/x", [])=="material:1:2 https://b@c.de/home/x"
+	assert len(terms(" Ada ,Project Nova,, ")??[])==2&&terms("a")==none
+}

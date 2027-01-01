@@ -31,7 +31,7 @@ void powers() {
         for (double p : {-.62, .25, .63, .687, 2.2}) {
             const double want = std::pow(x, p);
             if (want < .02 || want > 1e6) continue;
-            CHECK(near(weather_detail::power(realFromDouble(x), realFromDouble(p)), want, .004));
+            CHECK(near(fledge::powerOf(realFromDouble(x), realFromDouble(p)), want, .004));
         }
 }
 
@@ -213,7 +213,7 @@ void lightning() {
     CHECK(x.trunk.front() == s.from && x.trunk.back() == s.to && x.trunk == y.trunk);
     CHECK(x.branchCount >= 2 && x.branchCount <= 4 && x.branches[0].points == y.branches[0].points);
     Real longest{};
-    for (std::size_t i = 1; i < x.trunk.size(); ++i) longest = fxMax(longest, weather_detail::length(x.trunk[i] - x.trunk[i - 1]));
+    for (std::size_t i = 1; i < x.trunk.size(); ++i) longest = fxMax(longest, fxSqrt((x.trunk[i] - x.trunk[i - 1]).lengthSq()));
     CHECK(longest < 200_fx && x.trunk[16] != Vec3({0_fx, 450_fx, 0_fx}));
 }
 

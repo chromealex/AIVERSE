@@ -1,0 +1,66 @@
+// Shadows that carry a foot (engine/mechanics/UmbraSupport.h, GpuUmbra.h): the shadow of a triangle on a plane, or how far a
+// foot moves with the shadow under it.
+use number
+
+struct Params {
+	count: uvec4 // x: how many; y: 0 for triangles with 12 numbers each, otherwise feet with 15
+}
+
+fn cross2(a, b: number.Three) -> number.Number { return a.x*b.y-a.y*b.x }
+
+fn edge(a, b, foot: number.Three, radius: number.Number, turned: bool) -> bool {
+	let d = b-a
+	var side = cross2(d, foot-a)
+	if turned { side = -side }
+	return !(side<(number.size(d.x)+number.size(d.y))*radius)
+}
+
+fn fits(a, b, c, foot: number.Three, radius: number.Number, turned: bool) -> bool {
+	return edge(a, b, foot, radius, turned)&&edge(b, c, foot, radius, turned)&&edge(c, a, foot, radius, turned)
+}
+
+fn point(words: [u32], k: u32) -> number.Three { return number.three(number.load(words, k), number.load(words, k+1), number.whole(0)) }
+
+// The way of the foot, and 1 if it stands on the shadow before and after.
+fn moved(words: [u32], n: u32) -> number.Three {
+	let zero = number.whole(0)
+	let a = point(words, n)
+	let b = point(words, n+2)
+	let c = point(words, n+4)
+	let x = point(words, n+6)
+	let y = point(words, n+8)
+	let z = point(words, n+10)
+	let foot = point(words, n+12)
+	let radius = number.load(words, n+14)
+	let e = b-a
+	let f = c-a
+	let area = cross2(e, f)
+	let turned = area<zero
+	let none = number.three(zero, zero, zero)
+	if (cross2(y-x, z-x)<zero)!=turned||!fits(a, b, c, foot, radius, turned) { return none }
+	let u = cross2(foot-a, f)/area
+	let v = cross2(e, foot-a)/area
+	let d = x-a
+	let way = d+(y-b-d)*u+(z-c-d)*v
+	if !fits(x, y, z, foot+way, radius, turned) { return none }
+	return number.three(way.x, way.y, number.whole(1))
+}
+
+@compute(64)
+fn shadows(@builtin(global_invocation_id) id: uvec3, triangles, out: [u32], params: Params) {
+	if id.x>=params.count.x { return }
+	if params.count.y!=0 {
+		number.store3(out, id.x, moved(triangles, id.x*15))
+		return
+	}
+	let k = id.x*12
+	let light_x = number.load(triangles, k)
+	let light_z = number.load(triangles, k+1)
+	let height = number.load(triangles, k+2)
+	for j in 0..3 {
+		let at = k+3+u32(j)*3
+		let scale = height/number.load(triangles, at+2)
+		number.store(out, id.x*6+u32(j)*2, light_x+number.load(triangles, at)*scale)
+		number.store(out, id.x*6+u32(j)*2+1, light_z+number.load(triangles, at+1)*scale)
+	}
+}

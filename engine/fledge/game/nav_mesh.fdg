@@ -1,0 +1,666 @@
+// The mesh of what can be walked on (docs/nav.md, engine/nav/NavMesh.h): columns with surfaces become rectangles and the ways between them, tile by
+// tile, so that a change builds only its tiles again. The same source always gives the same mesh, however it got there. Rectangles and ways are of
+// nav_rooms.fdg, the search of nav_path.fdg.
+// GPU-TWIN: engine/compute/shaders/nav_rects.fdg and nav_funnel.fdg. SIMD: exempt, lists of different lengths.
+use game/hash_primitives
+use game/composite_planner
+use nav_path as engine_path
+use game/nav_path
+use nav_rooms as engine_rooms
+use game/num
+use game/pairs
+use real
+use time
+use game/vec
+
+const NONE: long = 4294967295
+
+// What the mesh is made of: the surfaces of a column, the lowest first, and whether an agent gets from one of them (column x and z, which one) to
+// one of a column beside it, in both directions alike.
+struct Source {
+	spans: fn(int, int, [Span])
+	link: fn(int, int, long, int, int, long) -> bool
+}
+
+struct TileInfo {
+	x0, z0, w, d: int
+	spans, merged: long
+	coarse: bool
+}
+
+// The walk or the link that a route goes on with: the points of a walk, or where a link starts and ends.
+struct RouteLeg {
+	points: [vec.V3]
+	link: u32 // which one, NONE for a walk
+	reverse: bool // from its end to its start
+}
+
+const VIA_LINK: long = 0x80000000 // in Route.via: a link and not a door
+const VIA_REVERSE: long = 0x40000000
+
+struct Route {
+	legs: [RouteLeg]
+	corridor: [u32] // rectangles
+	via: [u32] // into each: which way of the one before it, or a link; NONE for the first
+	cost: num.Num
+}
+
+struct Span {
+	y: num.Num
+	area: int
+}
+
+struct Query {
+	margin: num.Num
+	y_tolerance: num.Num
+	max_visits: int
+	area_cost: [num.Num]?
+	best_corridor: bool
+	area_mask: u64
+}
+
+// Derived from one mesh revision. Like NavPath.cpp, the serial query
+// owner reuses its labels. Costs, margins, area masks and links stay per call.
+struct SearchData {
+	crossings: composite_planner.Crossings?
+	rooms: [engine_path.Room]
+	doors: [engine_path.Door[num.Num]]
+	frontier: engine_path.Frontier[num.Num]
+	book: engine_path.Book[num.Num]
+	row, ways: [int]
+}
+
+struct Mesh {
+	prepared: SearchData?
+	cfg: Config
+	tw: int
+	td: int
+	built: bool
+	any_dirty: bool
+	revision: u64
+	telemetry_enabled: bool
+	last_refresh: RefreshTelemetry?
+	tiles: [Tile]
+	base: [u32]
+	rooms: [nav_path.NavRoom]
+	doors: [nav_path.NavDoor]
+	links: [MeshLink]
+	search: nav_path.NavSearch
+	last_visits: int
+}
+
+struct Config {
+	width: int
+	depth: int
+	origin_x: num.Num
+	origin_z: num.Num
+	cell: num.Num
+	tile: int
+	flat: bool
+	max_spans: long
+	max_rect_ratio: num.Num
+}
+
+struct RefreshTelemetry {
+	revision: u64
+	elapsed_ns: u64
+	rebuilt_tiles: int
+	portal_tiles: int
+	rectangles: int
+	tile_ids: [u32]
+}
+
+struct Tile {
+	x0: int
+	z0: int
+	w: int
+	d: int
+	dirty: bool
+	coarse: bool
+	merged: long
+	col_first: [u32]
+	y: [num.Num]
+	span_rect: [u32]
+	rects: [Rect]
+	portals: [[Portal]]
+}
+
+struct MeshLink {
+	from: vec.V3
+	to: vec.V3
+	cost: num.Num
+	bidirectional: bool
+	enabled: bool
+	area: int
+	user: long
+}
+
+struct Rect {
+	x0: int
+	z0: int
+	x1: int
+	z1: int
+	y: num.Num
+	area: int
+}
+
+struct Portal {
+	tile: long
+	rect: long
+	side: int
+	solid: int
+	push_lo: int
+	push_hi: int
+	fixed: num.Num
+	lo: num.Num
+	hi: num.Num
+	y: num.Num
+}
+
+fn new_config() -> Config {
+	return Config {
+		width: 0,
+		depth: 0,
+		origin_x: num.zero(),
+		origin_z: num.zero(),
+		cell: num.of(1),
+		tile: 32,
+		flat: true,
+		max_spans: 1<<24,
+		max_rect_ratio: num.zero()
+	}
+}
+
+fn new_span() -> Span {
+	return Span {
+		y: num.zero(),
+		area: 0
+	}
+}
+
+fn new_query() -> Query {
+	return Query {
+		margin: num.ratio(1, 2),
+		y_tolerance: num.of(1),
+		max_visits: 8192,
+		area_cost: none,
+		best_corridor: false,
+		area_mask: ~0
+	}
+}
+
+fn new_mesh() -> Mesh {
+	return Mesh {
+		prepared: none,
+		cfg: new_config(),
+		tw: 0,
+		td: 0,
+		built: false,
+		any_dirty: false,
+		revision: 0,
+		telemetry_enabled: false,
+		last_refresh: none,
+		tiles: [],
+		base: [],
+		rooms: [],
+		doors: [],
+		links: [],
+		search: nav_path.new_nav_search(),
+		last_visits: 0
+	}
+}
+
+fn span_with(y: num.Num) -> Span {
+	let it = new_span()
+	it.y = y
+	return it
+}
+
+fn new_mesh_link() -> MeshLink {
+	return MeshLink { from: vec.new_v3(), to: vec.new_v3(), cost: num.zero(), bidirectional: false, enabled: true, area: 0, user: 0 }
+}
+
+fn new_route() -> Route = Route { legs: [], corridor: [], via: [], cost: num.zero() }
+
+fn is_link(l: RouteLeg) -> bool = l.link!=NONE
+
+// ---- making it
+
+fn build(me: Mesh, src: Source, cfg: Config, err: [str]) -> bool {
+	if cfg.width<=0||cfg.depth<=0||cfg.tile<=0||cfg.tile>1024||cfg.cell<=num.zero() { return _failed(err, "navmesh: invalid size, tile or cell") }
+	me.last_refresh = none
+	me.cfg = cfg
+	me.tw = (cfg.width-1)/cfg.tile+1
+	me.td = (cfg.depth-1)/cfg.tile+1
+	me.tiles = []
+	for i in 0..me.tw*me.td {
+		let x0 = i%me.tw*cfg.tile
+		let z0 = i/me.tw*cfg.tile
+		push(me.tiles, Tile { x0: x0, z0: z0, w: min(cfg.tile, cfg.width-x0), d: min(cfg.tile, cfg.depth-z0), dirty: true, coarse: false, merged: 0, col_first: [], y: [], span_rect: [], rects: [], portals: [] })
+	}
+	me.built = true
+	mark_all_dirty(me)
+	return refresh(me, src, err)
+}
+
+fn _failed(err: [str], text: str) -> bool {
+	if len(err)>0 { err[0] = text }
+	return false
+}
+
+fn mark_all_dirty(me: Mesh) {
+	for t in me.tiles { t.dirty = true }
+	me.any_dirty = len(me.tiles)>0
+}
+
+// Columns whose surfaces or links may be others now; the next refresh looks at them.
+fn mark_dirty(me: Mesh, ax, az, bx, bz: int) {
+	if !me.built { return }
+	let x0 = max(0, ax)
+	let z0 = max(0, az)
+	let x1 = min(me.cfg.width-1, bx)
+	let z1 = min(me.cfg.depth-1, bz)
+	if x0>x1||z0>z1 { return }
+	for z in z0/me.cfg.tile..z1/me.cfg.tile+1 {
+		for x in x0/me.cfg.tile..x1/me.cfg.tile+1 { me.tiles[z*me.tw+x].dirty = true }
+	}
+	me.any_dirty = true
+}
+
+fn watch_refresh(me: Mesh, on: bool) {
+	me.telemetry_enabled = on
+	if !on { me.last_refresh = none }
+}
+
+// Makes the changed tiles again, and the ways of all tiles that see them.
+fn refresh(me: Mesh, src: Source, err: [str]) -> bool {
+	if !me.any_dirty { return true }
+	let started = me.telemetry_enabled ? time.monotonic() : 0
+	let edges = array(len(me.tiles), false)
+	let ids: [u32] = []
+	var rebuilt = 0
+	for i in 0..len(me.tiles) {
+		if !me.tiles[i].dirty { continue }
+		_rebuild_tile(me, src, me.tiles[i])
+		rebuilt++
+		if len(ids)<128 { push(ids, i) }
+		// the ways of a tile look one column into the tiles around it
+		for dz in -1..2 {
+			for dx in -1..2 {
+				let x = i%me.tw+dx
+				let z = i/me.tw+dz
+				if x>=0&&z>=0&&x<me.tw&&z<me.td { edges[z*me.tw+x] = true }
+			}
+		}
+	}
+	var spans: long = 0
+	for t in me.tiles { spans += len(t.y) }
+	if spans>me.cfg.max_spans {
+		mark_all_dirty(me)
+		return _failed(err, "navmesh: span budget exceeded; use a smaller region or larger cells")
+	}
+	me.base = array(len(me.tiles)+1, 0)
+	for i in 0..len(me.tiles) { me.base[i+1] = me.base[i]+(len(me.tiles[i].rects)) }
+	var seen = 0
+	for i in 0..len(me.tiles) {
+		me.tiles[i].dirty = false
+		if edges[i] {
+			_rebuild_portals(me, src, i)
+			seen++
+		}
+	}
+	// what the searches read: rectangles and ways one after the other
+	me.prepared = none
+	me.rooms = []
+	me.doors = []
+	for t in me.tiles {
+		for i in 0..len(t.rects) {
+			let r = t.rects[i]
+			let id = len(me.rooms)
+			push(me.rooms, nav_path.NavRoom { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: len(me.doors) })
+			for p in t.portals[i] {
+				push(me.doors, nav_path.NavDoor { line: p.fixed, low: p.lo, high: p.hi, y: p.y, owner: id, to: int(id_of(me, p.tile, p.rect)), marks: p.side|p.solid<<2, push_low: p.push_lo, push_high: p.push_hi })
+			}
+		}
+	}
+	push(me.rooms, nav_path.NavRoom { x0: 0, z0: 0, x1: 0, z1: 0, area: 0, first: len(me.doors) })
+	me.any_dirty = false
+	me.revision = me.revision+1
+	if me.telemetry_enabled {
+		me.last_refresh = RefreshTelemetry { revision: me.revision, elapsed_ns: u64(max(0, time.monotonic()-started)), rebuilt_tiles: rebuilt, portal_tiles: seen, rectangles: rect_count(me), tile_ids: ids }
+	}
+	return true
+}
+
+// Only right after the same source was built again where all agree on the tick: a saved place on a path names the revision that it was found in.
+fn restore_revision(me: Mesh, revision: u64) -> bool {
+	if !me.built||me.any_dirty||revision==0 { return false }
+	me.revision = revision
+	me.last_refresh = none
+	return true
+}
+
+// The links of the source for columns that begin at x and z.
+fn _links(src: Source, x, z: int) -> fn(int, int, int, int, int, int) -> bool = (ax, az, i, bx, bz, j) => src.link(x+ax, z+az, i, x+bx, z+bz, j)
+
+fn _rebuild_tile(me: Mesh, src: Source, t: Tile) {
+	let first: [int] = []
+	let areas: [int] = []
+	let column: [Span] = []
+	t.y = []
+	for z in 0..t.d {
+		for x in 0..t.w {
+			push(first, len(t.y))
+			pairs.clear(column)
+			src.spans(t.x0+x, t.z0+z, column)
+			for s in column {
+				push(t.y, s.y)
+				push(areas, s.area)
+			}
+		}
+	}
+	push(first, len(t.y))
+	t.col_first = map(first, f => u32(f))
+	let owner = array(len(t.y), -1)
+	let found = engine_rooms.rooms(engine_rooms.Columns { w: t.w, d: t.d, first: first, y: t.y, owner: owner, link: _links(src, t.x0, t.z0) }, areas, me.cfg.flat)
+	t.merged = len(found)
+	t.rects = []
+	t.portals = []
+	t.coarse = me.cfg.max_rect_ratio>num.zero()&&len(t.y)>0&&long(len(found))*65536>num.steps(me.cfg.max_rect_ratio)*len(t.y)
+	t.span_rect = array(len(t.y), NONE)
+	if t.coarse { return }
+	for i in 0..len(owner) { if owner[i]>=0 { t.span_rect[i] = owner[i] } }
+	for r in found {
+		push(t.rects, Rect { x0: t.x0+r.x0, z0: t.z0+r.z0, x1: t.x0+r.x1, z1: t.z0+r.z1, y: t.y[r.span], area: areas[r.span] })
+		push(t.portals, [])
+	}
+}
+
+fn _rebuild_portals(me: Mesh, src: Source, at: int) {
+	let t = me.tiles[at]
+	for i in 0..len(t.portals) { t.portals[i] = [] }
+	if len(t.rects)==0 { return }
+	// the columns of the tile and one more around it
+	let c = me.cfg
+	let x0 = max(0, t.x0-1)
+	let z0 = max(0, t.z0-1)
+	let x1 = min(c.width, t.x0+t.w+1)
+	let z1 = min(c.depth, t.z0+t.d+1)
+	let first: [int] = []
+	let owner: [int] = []
+	let y: [num.Num] = []
+	for z in z0..z1 {
+		for x in x0..x1 {
+			push(first, len(y))
+			let n = _tile_at(me, x, z)
+			let of = me.tiles[n]
+			let col = (z-of.z0)*of.w+x-of.x0
+			for s in int(of.col_first[col])..int(of.col_first[col+1]) {
+				push(owner, of.span_rect[s]==NONE ? -1 : int(me.base[n])+int(of.span_rect[s]))
+				push(y, of.y[s])
+			}
+		}
+	}
+	push(first, len(y))
+	let rects = map(t.rects, r => engine_rooms.Rect { x0: r.x0-x0, z0: r.z0-z0, x1: r.x1-x0, z1: r.z1-z0, span: 0 })
+	for way in engine_rooms.ways(engine_rooms.Columns { w: x1-x0, d: z1-z0, first: first, y: y, owner: owner, link: _links(src, x0, z0) }, rects, int(me.base[at])) {
+		let r = t.rects[way.room]
+		let side = way.marks&3
+		let tile = _tile_of(me, way.owner)
+		let across = side<2
+		let line = side==0 ? r.x0 : side==1 ? r.x1+1 : side==2 ? r.z0 : r.z1+1
+		let from = (across ? z0 : x0)+way.low
+		let past = (across ? z0 : x0)+way.high+1
+		push(t.portals[way.room], Portal { tile: tile, rect: way.owner-int(me.base[tile]), side: side, solid: way.marks>>2, push_lo: way.push_low, push_hi: way.push_high,
+			fixed: across ? world_x(me, line) : world_z(me, line), lo: across ? world_z(me, from) : world_x(me, from), hi: across ? world_z(me, past) : world_x(me, past), y: way.y })
+	}
+}
+
+// ---- asking it
+
+fn world_x(me: Mesh, column: int) -> num.Num = me.cfg.origin_x+num.times(me.cfg.cell, column)
+fn world_z(me: Mesh, row: int) -> num.Num = me.cfg.origin_z+num.times(me.cfg.cell, row)
+
+fn _tile_at(me: Mesh, x, z: int) -> int = z/me.cfg.tile*me.tw+x/me.cfg.tile
+
+// A tile that is too much of a maze has no rectangles; so has everything beyond the mesh.
+fn coarse_at(me: Mesh, x, z: int) -> bool = x<0||z<0||x>=me.cfg.width||z>=me.cfg.depth||me.tiles[_tile_at(me, x, z)].coarse
+
+fn tile_info(me: Mesh, i: int) -> TileInfo {
+	let t = me.tiles[i]
+	return TileInfo { x0: t.x0, z0: t.z0, w: t.w, d: t.d, spans: len(t.y), merged: t.merged, coarse: t.coarse }
+}
+
+// Rectangles have numbers in the order of the tiles, the same ones until a refresh.
+fn rect_count(me: Mesh) -> int = len(me.base)==0 ? 0 : int(me.base[len(me.base)-1])
+
+fn id_of(me: Mesh, tile, place: long) -> u32 = me.base[int(tile)]+place
+
+// The last tile whose rectangles begin at `room` or before.
+fn _tile_of(me: Mesh, room: int) -> int {
+	var low = 0
+	var high = len(me.base)
+	while low<high {
+		let mid = (low+high)/2
+		if int(me.base[mid])<=room { low = mid+1 } else { high = mid }
+	}
+	return low-1
+}
+
+fn rect(me: Mesh, id: int) -> Rect {
+	let t = _tile_of(me, id)
+	return me.tiles[t].rects[id-int(me.base[t])]
+}
+
+fn portals(me: Mesh, id: int) -> [Portal] {
+	let t = _tile_of(me, id)
+	return me.tiles[t].portals[id-int(me.base[t])]
+}
+
+fn neighbors(me: Mesh, id: int) -> [u32] {
+	let all = map(portals(me, id), p => id_of(me, p.tile, p.rect))
+	sort(all)
+	let out: [u32] = []
+	for n in all { if len(out)==0||out[len(out)-1]!=n { push(out, n) } }
+	return out
+}
+
+fn _column(at, origin, size: num.Num, n: int) -> int {
+	let span = num.steps(size)
+	let p = num.steps(at)
+	let from = num.steps(origin)
+	if span<=0||p<from { return -1 }
+	// the way from one end of the numbers to the other is longer than the largest of them
+	let far = unchecked(u64(p)-u64(from))/u64(span)
+	return far>=u64(n) ? -1 : int(far)
+}
+
+// The rectangle below or above a point: that of the surface of its column which is the nearest, if it is near enough; -1 if there is none.
+fn locate(me: Mesh, p: vec.V3, tolerance: num.Num) -> int {
+	if !me.built||me.any_dirty||len(me.base)==0 { return -1 }
+	let x = _column(p.x, me.cfg.origin_x, me.cfg.cell, me.cfg.width)
+	let z = _column(p.z, me.cfg.origin_z, me.cfg.cell, me.cfg.depth)
+	if x<0||z<0 { return -1 }
+	let n = _tile_at(me, x, z)
+	let t = me.tiles[n]
+	let col = (z-t.z0)*t.w+x-t.x0
+	var best = -1
+	var near = tolerance
+	for s in int(t.col_first[col])..int(t.col_first[col+1]) {
+		let d = num.size(t.y[s]-p.y)
+		if d<near||best<0&&d<=near {
+			best = s
+			near = d
+		}
+	}
+	return best<0||t.span_rect[best]==NONE ? -1 : int(me.base[n])+int(t.span_rect[best])
+}
+
+fn _prepare(me: Mesh) -> SearchData {
+	if let data = me.prepared { return data }
+	let rooms = map(me.rooms, r => engine_path.Room { x0: r.x0, z0: r.z0, x1: r.x1, z1: r.z1, area: r.area, first: r.first })
+	let doors = map(me.doors, d => engine_path.Door { line: d.line, low: d.low, high: d.high, y: d.y, owner: d.owner, to: d.to, marks: d.marks, push_low: d.push_low, push_high: d.push_high })
+	let marks: [engine_path.Mark[num.Num]] = []
+	let data = SearchData {rooms, doors, crossings:none, frontier:engine_path.Frontier {slots:[],count:0}, book:engine_path.Book {marks, state:[], turn:0}, row:[], ways:[]}
+	me.prepared = data
+	return data
+}
+
+fn _search(me: Mesh, from, to: vec.V3, start, end: int, q: Query, hops: [engine_path.Hop[num.Num]], best: bool, corridor, via: [u32]?, answer: [engine_path.Answer[num.Num]]) -> [engine_path.Stop[num.Num]] {
+	let data = _prepare(me)
+	let rooms = data.rooms
+	let doors = data.doors
+	let prices: [num.Num] = q.area_cost??[]
+	let net = engine_path.Net { rooms: rooms, doors: doors, x: me.cfg.origin_x, z: me.cfg.origin_z, cell: me.cfg.cell, margin: q.margin, prices: prices, areas: q.area_mask }
+	let places = best ? len(doors)*3+1 : len(rooms)
+	let book = data.book
+	if len(book.state)<places||book.turn>=(1<<30)-1 {
+		book.state = array(max(places,len(book.state)),0)
+		book.turn = 0
+	}
+	if len(book.marks)<places {
+		book.marks = array(places, engine_path.Mark { cost: num.zero(), at: real.Flat { x: num.zero(), y: num.zero() }, from: -1, by: -1 })
+	}
+	book.turn++
+	let size = (best ? len(doors) : len(rooms))+1
+	if len(data.row)<size {
+		data.row = array(size,0)
+		data.ways = array(size,0)
+	}
+	let row = data.row
+	let ways = data.ways
+	let stops = engine_path.find_in(net, _stop(from), _stop(to), start, end, hops, q.max_visits, best, book, row, ways, answer,data.frontier)
+	for i in 0..answer[0].rooms {
+		if let c = corridor { push(c, row[i]) }
+		if let v = via { push(v, long(ways[i])&0xFFFFFFFF) }
+	}
+	return stops
+}
+
+fn _stop(p: vec.V3) -> engine_path.Stop[num.Num] = engine_path.Stop { x: p.x, y: p.y, z: p.z, part: 0 }
+
+fn _no_answer() -> [engine_path.Answer[num.Num]] = [engine_path.Answer { cost: num.zero(), rooms: 0, visits: 0 }]
+
+// The points of the way, with `from` and `to`; false if one of them is not on the mesh, if there is no way, or after too many rectangles.
+// `corridor` gets the rectangles, `via` for each of them which way of the one before it.
+fn find_path(me: Mesh, from, to: vec.V3, q: Query, out: [vec.V3], corridor, via: [u32]?) -> bool {
+	pairs.clear(out)
+	if let c = corridor { pairs.clear(c) }
+	if let v = via { pairs.clear(v) }
+	let start = locate(me, from, q.y_tolerance)
+	let end = locate(me, to, q.y_tolerance)
+	if start<0||end<0 { return false }
+	if start==end {
+		push(out, from)
+		push(out, to)
+		if let c = corridor { push(c, start) }
+		if let v = via { push(v, NONE) }
+		return true
+	}
+	let answer = _no_answer()
+	let stops = _search(me, from, to, start, end, q, [], q.best_corridor, corridor, via, answer)
+	if !q.best_corridor { me.last_visits = answer[0].visits }
+	if answer[0].rooms==0 { return false }
+	for s in stops { push(out, vec.V3 { x: s.x, y: s.y, z: s.z }) }
+	return true
+}
+
+fn set_links(me: Mesh, links: [MeshLink]) {
+	me.links = links
+}
+
+fn set_link_enabled(me: Mesh, i: int, on: bool) {
+	if i>=0&&i<len(me.links) { me.links[i].enabled = on }
+}
+
+// Without a cost of its own a link costs as much as the straight way.
+fn link_cost(l: MeshLink) -> num.Num = l.cost>num.zero() ? l.cost : vec.length(l.to-l.from)
+
+fn _hop(from, to: vec.V3, cost: num.Num, room, land: int) -> engine_path.Hop[num.Num] {
+	return engine_path.Hop { x: from.x, y: from.y, z: from.z, to_x: to.x, to_y: to.y, to_z: to.z, cost: cost, room: room, land: land }
+}
+
+fn _open(q: Query, area: int) -> bool = area>=64||q.area_mask>>u64(area)&1!=0
+
+// The way over rectangles and links. A rectangle with the start of a link leads to the one with its end too. Where no link can be used it is the
+// way of find_path.
+fn find_route(me: Mesh, from, to: vec.V3, q: Query, out: Route) -> bool {
+	out.legs = []
+	out.corridor = []
+	out.via = []
+	out.cost = num.zero()
+	let start = locate(me, from, q.y_tolerance)
+	let end = locate(me, to, q.y_tolerance)
+	if start<0||end<0 { return false }
+	let hops: [engine_path.Hop[num.Num]] = []
+	let names: [u32] = [] // which link a hop is, and whether backwards
+	for i in 0..len(me.links) {
+		let l = me.links[i]
+		if !l.enabled||!_open(q, l.area) { continue }
+		let a = locate(me, l.from, q.y_tolerance)
+		let b = locate(me, l.to, q.y_tolerance)
+		if a<0||b<0 { continue }
+		push(hops, _hop(l.from, l.to, link_cost(l), a, b))
+		push(names, i)
+		if l.bidirectional {
+			push(hops, _hop(l.to, l.from, link_cost(l), b, a))
+			push(names, i|VIA_REVERSE)
+		}
+	}
+	if len(hops)==0 {
+		let points: [vec.V3] = []
+		if !find_path(me, from, to, q, points, out.corridor, out.via) { return false }
+		for i in 1..len(points) { out.cost = out.cost+vec.length2(vec.ground(points[i]-points[i-1])) }
+		push(out.legs, RouteLeg { points: points, link: NONE, reverse: false })
+		return true
+	}
+	let answer = _no_answer()
+	let stops = _search(me, from, to, start, end, q, hops, false, out.corridor, out.via, answer)
+	me.last_visits = answer[0].visits
+	if answer[0].rooms==0 { return false }
+	out.cost = answer[0].cost
+	let crossed: [u32] = []
+	for i in 1..len(out.via) {
+		if out.via[i]&VIA_LINK==0 { continue }
+		let name = names[int(out.via[i]&0x7FFFFFFF)]
+		push(crossed, name)
+		out.via[i] = name|VIA_LINK
+	}
+	for s in stops {
+		if s.part==len(out.legs) {
+			let leg = RouteLeg { points: [], link: NONE, reverse: false }
+			if s.part&1!=0 {
+				let name = crossed[s.part/2]
+				leg.link = name&0x3FFFFFFF
+				leg.reverse = name&VIA_REVERSE!=0
+			}
+			push(out.legs, leg)
+		}
+		push(out.legs[len(out.legs)-1].points, vec.V3 { x: s.x, y: s.y, z: s.z })
+	}
+	return true
+}
+
+// A number for all that is in it.
+fn digest(me: Mesh) -> u64 {
+	let h: [u64] = [14695981039346656037]
+	for t in me.tiles {
+		_feed(h, len(t.rects), 4)
+		_feed(h, t.coarse ? 1 : 0, 4)
+		for i in 0..len(t.rects) {
+			let r = t.rects[i]
+			for v in [r.x0, r.z0, r.x1, r.z1] { _feed(h, v, 4) }
+			_feed(h, unchecked(long(num.bits(r.y))), 8)
+			_feed(h, r.area, 4)
+			for p in t.portals[i] {
+				for v in [int(p.tile), int(p.rect), p.side, p.solid, p.push_lo, p.push_hi] { _feed(h, v, 4) }
+				for v in [p.fixed, p.lo, p.hi, p.y] { _feed(h, unchecked(long(num.bits(v))), 8) }
+			}
+		}
+	}
+	return h[0]
+}
+
+fn _feed(h: [u64], v: long, bytes: int) {
+	for i in 0..bytes { h[0] = unchecked((h[0]^u64(v>>(8*i)&0xFF))*1099511628211) }
+}

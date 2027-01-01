@@ -1,0 +1,308 @@
+// The way of voice through the network: packets of 20 ms, the buffer that evens out their times of arrival, and who hears whom.
+// engine/voice/VoiceFormat.h, JitterBuffer.h and VoiceRelay.h say more. The host keeps the state between calls.
+use math
+
+const HEAD = 12         // bytes before the sound of a packet
+const MOST = 400        // bytes of sound in a packet
+const SLOTS = 64        // packets that a buffer holds
+const FRAME_MS = 20
+const GIVE_UP = 5       // frames without a packet after which a talker counts as quiet
+const CALM = 500        // frames without a late packet after which the delay shrinks by one
+const LAST: int = 1     // flag: the talker stops after this packet
+
+value struct PacketHead {
+	speaker: u32
+	seq: u16
+	size: u16
+	channel: u8
+	flags: u8
+}
+
+// `size` bytes of sound come from the start of `sound`.
+fn write(h: PacketHead, sound, out: [u8]) {
+	out[0] = 'V'
+	out[1] = 1
+	for i in 0..4 { out[2+i] = int((h.speaker>>(8*i))&255) }
+	out[6] = h.channel
+	out[7] = h.seq&255
+	out[8] = h.seq>>8
+	out[9] = h.flags
+	out[10] = h.size&255
+	out[11] = h.size>>8
+	for i in 0..h.size { out[HEAD+i] = sound[i] }
+}
+
+// What a packet says of itself; none if it is not one.
+fn read(d: [u8]) -> PacketHead? { return read_first(d, len(d)) }
+
+// The same for the first `n` bytes.
+fn read_first(d: [u8], n: int) -> PacketHead? {
+	if n<HEAD||d[0]!='V'||d[1]!=1 { return none }
+	let size = d[10]|d[11]<<8
+	if size>MOST||n!=HEAD+size { return none }
+	var who: long = 0
+	for i in 0..4 { who = who|long(d[2+i])<<(8*i) }
+	return PacketHead { speaker: who, seq: d[7]|d[8]<<8, size: size, channel: d[6], flags: d[9] }
+}
+
+// How far b is after a, where numbers of 16 bits start again from 0.
+fn after(a, b: int) -> int {
+	return ((b-a+32768)&65535)-32768
+}
+
+enum FrameKind { Silence, Decoded, Fec, Concealed }
+
+value struct JitterCounts {
+	received: u32
+	decoded: u32
+	fec: u32
+	concealed: u32
+	late: u32
+	twice: u32
+	dropped: u32
+	spurts: u32
+	held: u32
+	jitter: f32
+	target: int
+	queued: int
+}
+
+value struct JitterBuffer {
+	last_ms: long
+	jitter: f32
+	least: int
+	most: int
+	missing: int
+	boost: int
+	calm: int
+	next: int
+	first: int
+	last: int
+	playing: bool
+	has_first: bool
+	has_last: bool
+}
+
+value struct JitterSlot {
+	seq: u16
+	size: u16
+	flags: u8
+	full: bool
+}
+
+// What to do for the next 20 ms: `slot` holds the packet to decode, or -1.
+value struct JitterStep {
+	kind: FrameKind
+	slot: int
+}
+
+fn _is(s: JitterSlot, seq: int) -> bool {
+	return s.full&&s.seq==seq
+}
+
+fn _queued(b: JitterBuffer, slots: [JitterSlot]) -> int {
+	let from = b.playing ? b.next : b.first
+	return count(slots, s => s.full&&after(from, s.seq)>=0)
+}
+
+// Frames up to the newest packet, with the gaps.
+fn _reach(b: JitterBuffer, slots: [JitterSlot]) -> int {
+	let from = b.playing ? b.next : b.first
+	var n = 0
+	for s in slots {
+		if s.full { n = max(n, after(from, s.seq)+1) }
+	}
+	return n
+}
+
+// The talker is quiet. Packets after the gap begin the next time.
+fn _stopped(before: JitterBuffer, slots: [JitterSlot]) -> JitterBuffer {
+	var b = before
+	b.playing = false
+	b.has_first = false
+	b.missing = 0
+	for i in 0..SLOTS {
+		if !slots[i].full { continue }
+		if after(b.next, slots[i].seq)<0 {
+			slots[i].full = false
+		} else if !b.has_first||after(b.first, slots[i].seq)<0 {
+			b.first = slots[i].seq
+			b.has_first = true
+		}
+	}
+	return b
+}
+
+fn _target(b: JitterBuffer) -> int {
+	return math.clamp(int(math.ceil((2.0*b.jitter+f32(FRAME_MS))/f32(FRAME_MS)))+b.boost, b.least, b.most)
+}
+
+fn start(buffer: [JitterBuffer], slots: [JitterSlot], counts: [JitterCounts]) {
+	let b = buffer[0]
+	buffer[0] = JitterBuffer { last_ms: 0, jitter: 0.0, least: b.least, most: b.most, missing: 0, boost: 0, calm: 0, next: 0, first: 0, last: 0, playing: false, has_first: false, has_last: false }
+	counts[0] = JitterCounts { received: 0, decoded: 0, fec: 0, concealed: 0, late: 0, twice: 0, dropped: 0, spurts: 0, held: 0, jitter: 0.0, target: b.least, queued: 0 }
+	for i in 0..SLOTS { slots[i] = JitterSlot { seq: 0, size: 0, flags: 0, full: false } }
+}
+
+// A packet came. Gives the slot for its sound, or -1 if nobody needs it.
+fn arrive(buffer: [JitterBuffer], slots: [JitterSlot], counts: [JitterCounts], seq, flags, size: int, now: long) -> int {
+	var b = buffer[0]
+	var c = counts[0]
+	c.received += 1
+	// RFC 3550: how much the time between two arrivals differs from that between their sending.
+	let steps = after(b.last, seq)
+	if b.has_last&&steps>0 {
+		let d = f32(now-b.last_ms)-f32(steps*FRAME_MS)
+		b.jitter += (abs(d)-b.jitter)/16.0
+	}
+	if !b.has_last||steps>0 {
+		b.has_last = true
+		b.last_ms = now
+		b.last = seq
+	}
+	c.jitter = b.jitter
+	let slot = _place(buffer, slots, b, seq)
+	b = buffer[0]
+	if slot==-1 { c.late += 1 }
+	if slot==-2 { c.twice += 1 }
+	c.target = _target(b)
+	counts[0] = c
+	if slot>=0 { slots[slot] = JitterSlot { seq: seq, size: size, flags: flags, full: true } }
+	return max(slot, -1)
+}
+
+// The slot of a packet. -1: too late, -2: here already, -3: far older than the others.
+fn _place(buffer: [JitterBuffer], slots: [JitterSlot], before: JitterBuffer, seq: int) -> int {
+	var b = before
+	if b.playing {
+		let d = after(b.next, seq)
+		if d<0 {
+			// Played around it already: this way needs a longer delay.
+			if b.boost<b.most { b.boost++ }
+			b.calm = 0
+			buffer[0] = b
+			return -1
+		}
+		if d>=SLOTS { b = _stopped(b, slots) }
+	}
+	if !b.playing {
+		if !b.has_first||after(b.first, seq)<0 {
+			if b.has_first&&after(seq, b.first)>=SLOTS {
+				buffer[0] = b
+				return -3
+			}
+			b.first = seq
+			b.has_first = true
+		} else if after(b.first, seq)>=SLOTS {
+			for i in 0..SLOTS { slots[i].full = false }
+			b.first = seq
+		}
+	}
+	buffer[0] = b
+	return _is(slots[seq%SLOTS], seq) ? -2 : seq%SLOTS
+}
+
+// The next 20 ms.
+fn pull(buffer: [JitterBuffer], slots: [JitterSlot], counts: [JitterCounts]) -> JitterStep {
+	var b = buffer[0]
+	var c = counts[0]
+	if !b.playing {
+		if !b.has_first||_queued(b, slots)<c.target {
+			counts[0].queued = _queued(b, slots)
+			return JitterStep { kind: Silence, slot: -1 }
+		}
+		b.playing = true
+		b.next = b.first
+		b.missing = 0
+		c.spurts += 1
+	}
+	// Too much waits, as the network caught up: leave out the oldest.
+	if _reach(b, slots)>c.target+3 {
+		if _is(slots[b.next%SLOTS], b.next) { slots[b.next%SLOTS].full = false }
+		b.next = (b.next+1)&65535
+		c.dropped += 1
+	}
+	if b.boost>0 {
+		b.calm++
+		if b.calm>=CALM {
+			b.boost--
+			b.calm = 0
+			c.target = _target(b)
+		}
+	}
+	let at = b.next%SLOTS
+	let due = _is(slots[at], b.next)
+	let reach = _reach(b, slots)
+	var step = JitterStep { kind: Concealed, slot: -1 }
+	if !due&&reach<c.target {
+		// The delay grows: wait for the packet.
+		c.held += 1
+		if reach==0 {
+			b.missing++
+			if b.missing>=GIVE_UP { b = _stopped(b, slots) }
+		}
+	} else {
+		var ends = false
+		if due {
+			slots[at].full = false
+			b.missing = 0
+			ends = slots[at].flags&LAST!=0||slots[at].size==0
+			step = JitterStep { kind: slots[at].size==0 ? Silence : Decoded, slot: slots[at].size==0 ? -1 : at }
+		} else {
+			let following = (b.next+1)&65535
+			let s = slots[following%SLOTS]
+			if _is(s, following)&&s.size>0 {
+				step = JitterStep { kind: Fec, slot: following%SLOTS }
+				b.missing = 0
+			} else {
+				b.missing++
+			}
+		}
+		b.next = (b.next+1)&65535
+		if ends||b.missing>=GIVE_UP { b = _stopped(b, slots) }
+	}
+	match step.kind {
+		Silence => {}
+		Decoded => c.decoded += 1
+		Fec => c.fec += 1
+		Concealed => c.concealed += 1
+	}
+	c.queued = _queued(b, slots)
+	buffer[0] = b
+	counts[0] = c
+	return step
+}
+
+// The packet of a Decoded step could not be decoded, so it was concealed.
+fn broken(counts: [JitterCounts]) {
+	counts[0].decoded -= 1
+	counts[0].concealed += 1
+}
+
+fn _buffer() -> JitterBuffer {
+	return JitterBuffer { last_ms: 0, jitter: 0.0, least: 2, most: 10, missing: 0, boost: 0, calm: 0, next: 0, first: 0, last: 0, playing: false, has_first: false, has_last: false }
+}
+
+test "packets" {
+	let sound: [u8] = [1, 2, 3]
+	let out: [u8] = array(15, 0)
+	write(PacketHead { speaker: 0xF1020304, seq: 65535, size: 3, channel: 7, flags: 1 }, sound, out)
+	let h = read(out)??PacketHead { speaker: 0, seq: 0, size: 0, channel: 0, flags: 0 }
+	assert h.speaker==0xF1020304&&h.seq==65535&&h.size==3&&h.channel==7
+	out[0] = 0
+	assert read(out)==none
+	assert after(65535, 1)==2&&after(1, 65535)==-2
+}
+
+test "a lost packet" {
+	let b = [_buffer()]
+	let slots = array(SLOTS, JitterSlot { seq: 0, size: 0, flags: 0, full: false })
+	let c = [JitterCounts { received: 0, decoded: 0, fec: 0, concealed: 0, late: 0, twice: 0, dropped: 0, spurts: 0, held: 0, jitter: 0.0, target: 0, queued: 0 }]
+	start(b, slots, c)
+	assert pull(b, slots, c).kind==Silence
+	for i in 0..4 {
+		if i!=1 { assert arrive(b, slots, c, (65534+i)&65535, 0, 50, i*20)>=0 }
+	}
+	assert pull(b, slots, c).kind==Decoded&&pull(b, slots, c).kind==Fec&&pull(b, slots, c).kind==Decoded
+	assert arrive(b, slots, c, 65534, 0, 50, 90)==-1&&c[0].late==1
+}

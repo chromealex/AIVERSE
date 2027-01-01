@@ -16,6 +16,7 @@ extern "C" {
 #include <lua.h>
 #include <lualib.h>
 }
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <deque>
@@ -401,7 +402,7 @@ void testStandaloneRelay() {
     const uint32_t daveId = cl[2]->localId();
     CHECK(relay.kick(daveId));
     tick(5);
-    CHECK(!relay.relay().hasMember(daveId));
+    CHECK(std::ranges::none_of(relay.members(), [&](const VoiceRelayMember& m) { return m.id == daveId; }));
 }
 // Lua table `voice` (VoiceChatLua.h) on a headless session: mode, channel, speakers, mute, settings, permission, and
 // a nil session.

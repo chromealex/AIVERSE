@@ -1,0 +1,412 @@
+// What falls out of the air, how fast, and how far one sees through it, for the air of any planet (engine/physis/PhysisWeather.h): banks
+// of fog, dust and thunder, and the wall of a dust storm. Numbers of the simulation (real.fdg), metres and seconds.
+use climate
+use math
+use real
+use space
+use winds
+
+// Places in the numbers of an air.
+const GRAVITY = 0
+const DENSITY = 1 // kg/m3
+const VISCOSITY = 2 // uPa s
+const SOUND = 3
+const DROP = 4 // mm, a large drop
+const HEAVY = 5 // density of a drop
+const SKIN = 6 // surface tension, mN/m
+const DOWNPOUR = 7 // mm an hour of the heaviest rain
+const FLOOR = 8 // height below which the rain has dried up
+const LIFTS = 9 // wind that lifts dust
+const FALLS = 10 // speed of a drop
+const FLOATS = 11 // of a flake
+const NUMBERS = 12
+
+const NONE = 0
+const WATER = 1
+const METHANE = 2
+const ACID = 3
+const DUST = 4
+
+const BANK = 12 // middle, drift in a tick, radius, height, strength, base of the cloud, strokes a minute, chance of fire
+const WORDS = 5 // kind, first tick, ticks it lasts (0: for ever), ticks it gathers, 1 if it is on
+
+const FOG = 0
+const DUSTY = 1
+const THUNDER = 2
+const FRONT = 3
+
+fn unit[T: real.Real](v: T) -> T = real.within(v, real.whole(v, 0), real.whole(v, 1))
+
+// 0 up to `a`, 1 from `b`, smooth between.
+fn ramp[T: real.Real](a, b, v: T) -> T {
+	let x = unit((v-a)/(b-a))
+	return x*x*(real.whole(v, 3)-real.times(x, 2))
+}
+
+// x^p by multiplication and square roots alone, so that both numbers of the simulation take the same way. Good to one part in 2000 for x
+// from 1/64 to 4096 and p from -4 to 4.
+fn power[T: real.Real](base, p: T) -> T {
+	let zero = real.whole(p, 0)
+	let one = real.whole(p, 1)
+	let two = real.whole(p, 2)
+	if !(zero<base) { return zero }
+	var x = base
+	var log = zero
+	while !(x<two) {
+		x = x/two
+		log = log+one
+	}
+	while x<one {
+		x = x*two
+		log = log-one
+	}
+	var bit = one/two
+	for i in 0..14 {
+		x = x*x
+		if !(x<two) {
+			x = x/two
+			log = log+bit
+		}
+		bit = bit/two
+	}
+	var e = log*p
+	let whole = real.floored(e)
+	e = e-real.whole(zero, whole)
+	if whole>40 { return real.whole(zero, long(1)<<40) }
+	if whole<-16 { return zero }
+	var out = one
+	var root = two
+	bit = one
+	for i in 0..14 {
+		bit = bit/two
+		root = real.root(root)
+		if !(e<bit) {
+			e = e-bit
+			out = out*root
+		}
+	}
+	return whole>=0 ? real.times(out, long(1)<<int(whole)) : real.part(out, long(1)<<int(-whole))
+}
+
+// The speed at which a drop falls steadily: its weight against the drag of Schiller and Naumann. A large drop flattens and is held back by
+// the share its weight bends its skin.
+fn drop_speed[T: real.Real](a: [T]) -> T {
+	let zero = real.whole(a[0], 0)
+	let one = real.whole(zero, 1)
+	let d = a[DROP]
+	let heavier = a[HEAVY]-a[DENSITY]
+	if !(zero<d)||!(zero<heavier)||!(zero<a[DENSITY])||!(zero<a[VISCOSITY]) { return zero }
+	let bend = real.part(heavier, 1000)*a[GRAVITY]*d*d/real.most(a[SKIN], one)
+	let flat = one+bend*real.ratio(zero, 16, 100)
+	let push = real.part(a[GRAVITY]*d*heavier/a[DENSITY], 750)
+	let least = real.ratio(zero, 1, 64)
+	let bent = real.ratio(zero, 687, 1000)
+	var v = one
+	for i in 0..40 {
+		let reynolds = real.most(real.times(a[DENSITY]*v*d, 1000)/a[VISCOSITY], least)
+		let slow = real.whole(zero, 24)/reynolds*(one+power(reynolds, bent)*real.ratio(zero, 15, 100))
+		let drag = real.most(slow, real.ratio(zero, 44, 100))*flat
+		v = real.part(v+real.root(push/drag), 2)
+	}
+	return v
+}
+
+fn _in[T: real.Real](v, low, high: T) -> bool = real.in_range(v, low, high)
+
+fn sound_air[T: real.Real](a: [T], kind: int) -> bool {
+	let zero = real.whole(a[0], 0)
+	let one = real.whole(zero, 1)
+	let thousand = real.whole(zero, 1000)
+	if kind<NONE||kind>DUST||!(zero<a[GRAVITY])||real.whole(zero, 300)<a[GRAVITY]||!(zero<a[DENSITY])||thousand<a[DENSITY] { return false }
+	if !(zero<a[HEAVY])||real.whole(zero, 20000)<a[HEAVY]||!_in(a[VISCOSITY], one, thousand) { return false }
+	if !_in(a[SOUND], real.whole(zero, 10), real.whole(zero, 10000))||!_in(a[DROP], real.ratio(zero, 1, 100), real.whole(zero, 20)) { return false }
+	return _in(a[SKIN], one, thousand)&&_in(a[DOWNPOUR], zero, thousand)&&_in(a[LIFTS], one, real.whole(zero, 200))
+}
+
+// Fills in the speeds. A flake is all drag: 1.1 m/s in the air of the Earth. False if there can be no such air.
+fn prepare[T: real.Real](a: [T], kind: int) -> bool {
+	if !sound_air(a, kind) { return false }
+	let zero = real.whole(a[0], 0)
+	a[FALLS] = drop_speed(a)
+	let light = a[GRAVITY]/real.ratio(zero, 981, 100)*real.ratio(zero, 12, 10)/a[DENSITY]
+	a[FLOATS] = real.ratio(zero, 11, 10)*real.root(light)
+	return true
+}
+
+// Known bodies, rounded from the fact sheets of NASA; Titan from Lorenz 1993.
+fn preset[T: real.Real](kind: int, zero: T) -> [T] {
+	let r: fn(long, long) -> T = (n, d) => real.ratio(zero, n, d)
+	let n: fn(long) -> T = v => real.whole(zero, v)
+	let a = [r(981, 100), r(12, 10), n(18), n(340), n(2), n(1000), n(73), n(40), n(-1000000), n(14), zero, zero]
+	if kind==METHANE { // Titan
+		a[GRAVITY] = r(135, 100)
+		a[DENSITY] = r(53, 10)
+		a[VISCOSITY] = r(62, 10)
+		a[SOUND] = n(194)
+		a[DROP] = r(45, 10)
+		a[HEAVY] = n(450)
+		a[SKIN] = n(17)
+	} else if kind==ACID { // Venus: drizzle that ends 30 km over the ground
+		a[GRAVITY] = r(887, 100)
+		a[DENSITY] = n(65)
+		a[VISCOSITY] = n(33)
+		a[SOUND] = n(410)
+		a[DROP] = r(2, 10)
+		a[HEAVY] = n(1800)
+		a[FLOOR] = n(30000)
+	} else if kind==DUST { // Mars
+		a[GRAVITY] = r(371, 100)
+		a[DENSITY] = r(2, 100)
+		a[VISCOSITY] = n(11)
+		a[SOUND] = n(240)
+		a[LIFTS] = n(18)
+	}
+	prepare(a, kind)
+	return a
+}
+
+// Millimetres an hour of a rain from 0 to 1: drizzle under a half, a steady rain two to four, a downpour forty.
+fn hourly[T: real.Real](a: [T], falls: T) -> T {
+	let v = unit(falls)
+	return v<real.ratio(v, 1, 64) ? real.whole(v, 0) : a[DOWNPOUR]*power(v, real.ratio(v, 22, 10))
+}
+
+// The light lost on a kilometre: rain by Marshall and Palmer (1948), snow of the same water ten times as much. Full fog is seen through for
+// 150 m, full dust for 400 m.
+fn rain_hides[T: real.Real](hour: T) -> T = real.ratio(hour, 365, 1000)*power(hour, real.ratio(hour, 63, 100))
+fn snow_hides[T: real.Real](hour: T) -> T = real.ratio(hour, 36, 10)*power(hour, real.ratio(hour, 7, 10))
+fn fog_hides[T: real.Real](fog: T) -> T = real.ratio(fog, 3912, 150)*fog
+fn dust_hides[T: real.Real](dust: T) -> T = real.ratio(dust, 3912, 400)*dust
+
+struct Bank[T] {
+	at, drift: space.Three[T]
+	radius, height, strength, base, strokes, fire: T
+	kind: int
+	start: u64
+	lasts, gathers: long
+	on: bool
+}
+
+fn bank[T: real.Real](banks: [T], words: [long], i: int) -> Bank[T] {
+	let b = BANK*i
+	let w = WORDS*i
+	return Bank {
+		at: winds.point(banks, b), drift: winds.point(banks, b+3), radius: banks[b+6], height: banks[b+7], strength: banks[b+8], base: banks[b+9],
+		strokes: banks[b+10], fire: banks[b+11], kind: int(words[w]), start: u64(words[w+1]), lasts: words[w+2], gathers: words[w+3], on: words[w+4]!=0
+	}
+}
+
+fn sound_bank[T: real.Real](b: Bank[T]) -> bool {
+	let zero = real.whole(b.radius, 0)
+	let one = real.whole(zero, 1)
+	// a front has a way to go and is wider than the wall that leans back over it
+	if b.kind==FRONT&&(b.drift.x==zero&&b.drift.z==zero||b.radius<real.times(b.height, 4)) { return false }
+	if b.kind<FOG||b.kind>FRONT||!_in(b.radius, one, real.whole(zero, 1000000))||!_in(b.height, one, real.whole(zero, 30000)) { return false }
+	if !_in(b.strength, zero, one)||!_in(b.base, one, real.whole(zero, 20000))||b.kind==THUNDER&&!(b.base<b.height) { return false }
+	return _in(b.strokes, zero, real.whole(zero, 600))&&_in(b.fire, zero, one)
+}
+
+fn runs(on: bool, start: u64, lasts: long, tick: u64) -> bool = on&&!(tick<start)&&(lasts==0||tick-start<u64(lasts))
+
+// How strong it is now: it gathers at the start and thins out before the end.
+fn life[T: real.Real](b: Bank[T], tick: u64) -> T {
+	if !runs(b.on, b.start, b.lasts, tick) { return real.whole(b.strength, 0) }
+	if b.gathers==0 { return b.strength }
+	let age = tick-b.start
+	var k = real.whole(b.strength, 1)
+	if age<u64(b.gathers) { k = real.ratio(k, long(age), b.gathers) }
+	if b.lasts!=0 {
+		let left = u64(b.lasts)-age
+		if left<u64(b.gathers) { k = real.least(k, real.ratio(k, long(left), b.gathers)) }
+	}
+	return b.strength*k
+}
+
+// Seen from above: full over the middle two thirds, soft towards the rim.
+fn cover[T: real.Real](b: Bank[T], at: space.Three[T], tick: u64) -> T {
+	let zero = real.whole(b.radius, 0)
+	if !(real.size(at.x-b.at.x)<b.radius)||!(real.size(at.z-b.at.z)<b.radius) { return zero }
+	let now = life(b, tick)
+	if !(zero<now) { return zero }
+	let x = (at.x-b.at.x)/b.radius
+	let z = (at.z-b.at.z)/b.radius
+	let one = real.whole(zero, 1)
+	return now*(one-ramp(real.ratio(zero, 2, 3), one, real.root(x*x+z*z)))
+}
+
+// Fog and dust lie on the ground and thin out over the upper half.
+fn thick[T: real.Real](b: Bank[T], at: space.Three[T], tick: u64) -> T {
+	let up = (at.y-b.at.y)/b.height
+	let one = real.whole(up, 1)
+	if !(up<one) { return real.whole(up, 0) }
+	return cover(b, at, tick)*(one-ramp(real.ratio(up, 1, 2), one, up))
+}
+
+// The wall of a dust front. engine/render/shaders/weather_volumes.fdg and render::dustFrontInside() draw the same outline: change all three.
+
+// The way it goes along the ground, one long.
+fn way[T: real.Real](b: Bank[T]) -> space.Three[T] {
+	let zero = real.whole(b.radius, 0)
+	let far = real.most(real.size(b.drift.x), real.size(b.drift.z)) // larger first: the square of a slow drift would vanish
+	if !(zero<far) { return space.Three { x: zero, y: zero, z: real.whole(zero, 1) } }
+	let x = b.drift.x/far
+	let z = b.drift.z/far
+	let n = real.root(x*x+z*z)
+	return space.Three { x: x/n, y: zero, z: z/n }
+}
+
+fn _wave[T: real.Real](s: T, length, phase: long) -> T = real.sine(real.part(s, length)+real.ratio(s, phase, 1000))
+
+// Metres behind the edge at the foot of the wall, below zero before it. The edge bulges between narrow clefts, as cold air does that runs
+// under warm (Simpson 1972).
+fn inside[T: real.Real](b: Bank[T], at: space.Three[T]) -> T {
+	let zero = real.whole(b.radius, 0)
+	let one = real.whole(zero, 1)
+	let two = real.whole(zero, 2)
+	let wide = b.radius
+	let deep = real.part(wide, 2)
+	let go = way(b)
+	let x = (at.x-b.at.x)/wide
+	let z = (at.z-b.at.z)/wide
+	let u = x*go.z-z*go.x
+	let v = real.times(x*go.x+z*go.z, 2)
+	if two<real.size(u)||two<real.size(v) { return real.minus(wide) }
+	let k = real.root(u*u+v*v)
+	let slope = real.root(real.part(u*u, 4)+v*v)
+	let body = real.ratio(zero, 1, 1000)<slope ? deep*k*(one-k)/slope : deep
+	// along the rim, in metres of a front 120 km wide; smaller ones have smaller lobes
+	let size = real.least(real.part(b.height, 2500), real.part(wide, 120000))
+	let rim = real.bearing(u, v)*(wide/size)*real.ratio(zero, 471239, 100000)
+	var lobes = real.times(_wave(rim, 420973, 64), 9000)+real.times(_wave(rim, 144513, 414), 5000)+real.times(_wave(rim, 238761, 175), 2600)
+	lobes = lobes+real.times(real.size(real.sine(real.part(rim, 69115)+_wave(rim, 169646, 0)*real.ratio(zero, 955, 10000))), 2300)
+	lobes = lobes+real.times(real.size(real.sine(real.part(rim, 16965)+_wave(rim, 44611, 0)*real.ratio(zero, 1432, 10000))), 800)
+	return body+lobes*size*ramp(real.part(real.minus(one), 2), real.ratio(zero, 3, 10), v)
+}
+
+// How far the wall leans back at a share of its height: steep below, round at the top.
+fn lean[T: real.Real](b: Bank[T], share: T) -> T {
+	let s = real.most(share, real.whole(share, 0))
+	let q = s*s
+	return b.height*(s*real.ratio(s, 16, 100)+q*q*real.ratio(s, 95, 100))
+}
+
+// The height of the wall now.
+fn tall[T: real.Real](b: Bank[T], tick: u64) -> T {
+	let zero = real.whole(b.radius, 0)
+	return zero<b.strength ? b.height*(life(b, tick)/b.strength) : zero
+}
+
+// Share of full dust at a point.
+fn wall[T: real.Real](b: Bank[T], at: space.Three[T], tick: u64) -> T {
+	let zero = real.whole(b.radius, 0)
+	let one = real.whole(zero, 1)
+	let high = tall(b, tick)
+	if high<one { return zero }
+	let up = real.most((at.y-b.at.y)/high, zero)
+	if !(up<real.whole(zero, 2)) { return zero }
+	let in_ = inside(b, at)-lean(b, up)
+	if !(zero<in_) { return zero }
+	return b.strength*ramp(zero, b.height*real.ratio(zero, 4, 10), in_)*(one-ramp(real.ratio(zero, 3, 4), real.ratio(zero, 105, 100), up))
+}
+
+// What there is of a bank: its strength, seen from above, at a point, and the height of a front.
+fn now[T: real.Real](b: Bank[T], tick: u64, at: space.Three[T]) -> [T] = [life(b, tick), cover(b, at, tick), thick(b, at, tick), tall(b, tick)]
+
+// Adds the rain of the banks of thunder to what acts on the air of cells (climate.PUSH). Four times, as the storms in winds.fdg.
+fn rain[T: real.Real](push: [T], banks: [T], words: [long], places: [T], tick: u64, zero: T) {
+	for i in 0..len(places)/3 {
+		let at = winds.point(places, 3*i)
+		var sum = zero
+		for k in 0..len(banks)/BANK {
+			let b = bank(banks, words, k)
+			if b.kind==THUNDER&&zero<life(b, tick) { sum = sum+real.times(cover(b, at, tick), 4) }
+		}
+		push[climate.PUSH*i+5] = push[climate.PUSH*i+5]+sum
+	}
+}
+
+// Moves the banks that are active by one tick.
+fn drift[T: real.Real](banks: [T], words: [long], tick: u64, zero: T) {
+	for i in 0..len(banks)/BANK {
+		let b = bank(banks, words, i)
+		if runs(b.on, b.start, b.lasts, tick) { winds.put(banks, BANK*i, space.plus(b.at, b.drift)) }
+	}
+}
+
+const SAMPLE = 10 // rain, mm an hour, share of flakes, speed and mm of what falls, fog, dust, thunder, light lost on a km, metres of sight
+
+// The weather at a point. `cell` has the air and the ground of its cell, `misty` is true if moist calm air makes fog there.
+fn sample[T: real.Real](out, a: [T], kind: int, misty: bool, cell: [T], wind: space.Three[T], banks: [T], words: [long], tick: u64, at: space.Three[T]) {
+	let zero = real.whole(at.x, 0)
+	let one = real.whole(zero, 1)
+	let r: fn(long, long) -> T = (n, d) => real.ratio(zero, n, d)
+	let n: fn(long) -> T = v => real.whole(zero, v)
+	let warm = cell[0]
+	let moist = cell[1]
+	let blow = real.root(wind.x*wind.x+wind.z*wind.z)
+	for i in 0..SAMPLE { out[i] = zero }
+	let rain = kind!=DUST&&!(at.y<a[FLOOR]) ? unit(cell[5]+cell[6]) : zero
+	var flakes = zero
+	var hour = zero
+	if zero<rain {
+		hour = hourly(a, rain)
+		// snow still reaches the ground at a degree or two; only water freezes here
+		if kind==WATER { flakes = one-ramp(r(3, 10), r(28, 10), warm) }
+		out[3] = a[FALLS]+(a[FLOATS]-a[FALLS])*flakes
+		out[4] = a[DROP]+(n(4)-a[DROP])*flakes
+	}
+	// moist calm air just short of rain, or dry ground under a strong wind
+	var fog = zero
+	var dust = zero
+	if kind==WATER&&misty {
+		let calm = ramp(r(68, 100), r(74, 100), moist)*(one-ramp(n(2), n(5), blow))
+		fog = calm*(one-unit(real.times(rain, 8)))*(one-ramp(n(20), n(26), warm))
+	}
+	if kind==WATER||kind==DUST {
+		let dry = one-ramp(r(15, 100), r(35, 100), moist)
+		let bare = kind==DUST ? one : dry*(one-unit(real.times(cell[7], 4)))*(one-unit(real.times(cell[8], 100)))
+		dust = bare*ramp(a[LIFTS], real.times(a[LIFTS], 2), blow)
+	}
+	var thunder = zero
+	for i in 0..len(banks)/BANK {
+		let b = bank(banks, words, i)
+		if b.kind==THUNDER {
+			thunder = real.most(thunder, cover(b, at, tick))
+			continue
+		}
+		let much = b.kind==FRONT ? wall(b, at, tick) : thick(b, at, tick)
+		// wind tears fog apart, rain washes the dust out
+		if b.kind==FOG { fog = real.most(fog, much*(one-ramp(n(5), n(12), blow))) } else {
+			dust = real.most(dust, much*(one-unit(real.times(rain, 2))))
+		}
+	}
+	let wet = hour*(one-flakes)
+	let white = hour*flakes
+	var hides = r(4, 100)+fog_hides(fog)+dust_hides(dust)
+	if zero<wet { hides = hides+rain_hides(wet) }
+	if zero<white { hides = hides+snow_hides(white) }
+	out[0] = rain
+	out[1] = hour
+	out[2] = flakes
+	out[5] = fog
+	out[6] = dust
+	out[7] = thunder
+	out[8] = hides
+	out[9] = n(3912)/hides
+}
+
+test "powers" {
+	let f: fn(f64) -> real.Float = v => real.Float { v }
+	for x in [0.02, 0.5, 1.0, 3.0, 700.0] {
+		for p in [-2.0, 0.63, 2.2] {
+			let want = math.pow(x, p)
+			assert(abs(power(f(x), f(p)).v-want)<0.004*want+0.0001)
+		}
+	}
+}
+
+test "a drop of 5 mm falls at 9 m/s, a flake at 1" {
+	let a = preset(WATER, real.Float { v: 0.0 })
+	a[DROP] = real.Float { v: 5.0 }
+	assert(prepare(a, WATER)&&abs(a[FALLS].v-9.09)<0.2&&abs(a[FLOATS].v-1.1)<0.01)
+}

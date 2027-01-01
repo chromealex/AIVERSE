@@ -1,0 +1,22 @@
+use encoding
+use game/library_puzzles
+use game/native_fields as saved
+
+fn _hex(row:[long]) -> str {
+	let bytes:[u8] = []
+	for b in row { push(bytes,int(b)) }
+	return encoding.hex(str(bytes))
+}
+
+test "library puzzle bot and sessions match native v8 startup" {
+	let x = saved.empty()
+	x.fields["before"] = 17
+	assert library_puzzles.fill(x)
+	assert x.fields["before"]==17&&len(x.fields)==2&&len(x.arrays)==3
+	assert x.fields["mechanics.puzzles_hash"]==7372090850780112835
+	assert _hex(x.arrays["mechanics.puzzles.match3"])=="010100000070002400000002000300030002000300010003000100030001000100030004000200020001000400020004000400020003000200010002000100010002000300030004000300030004000400010005000000000000000b00000002000000020000000500000004010000000000000200000002000000000000000200000001"
+	assert _hex(x.arrays["mechanics.puzzles.sokoban"])=="0101000000770009000000010000000a00000002000000070000000100000008000000080000000100000009000000000000000200000002000000000000000200000001"
+	assert _hex(x.arrays["mechanics.puzzles.sudoku"])=="01010000007600100000000102ffff03ffff02ffff04ff04ffff01010000000100000000"
+	let original = saved.clone(x)
+	assert library_puzzles.fill(x)&&saved.same(original,x)
+}

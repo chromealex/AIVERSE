@@ -1,0 +1,221 @@
+// Two buildings to shoot at, cut into the parts that can break apart: a shell of wall panels with floor slabs, and a frame of columns that
+// carries its slabs, with panels between the columns that carry nothing.
+use math
+
+// What a part is
+const ANY = 0
+const GROUND = 1
+const COLUMN = 2
+const INFILL = 3
+const SLAB = 4
+// Numbers of a part: low and high corner, 1 if it stands on the ground, how much it stands, load units a cubic metre, what it is, its floor
+const PART = 11
+// Numbers of a column: low x and z, high x and z, 1 if it stands in the outer wall
+const POST = 5
+
+const _ROWS = 2 // panels one over the other on a floor
+const _WIDE = 8 // panels along the front
+const _DEEP = 6
+const _SLABS = 3 // on each side of a floor
+const _AROUND: f64 = 0.4 // room for what stands out of the walls
+const _SOLID: f64 = 100000000.0
+
+// Metres. `ground_top`: top of the ground floor, below 0 for a floor like the others
+value struct WreckTower { width, depth, high, wall, plinth, x, z, ground_top: f64, floors: int }
+
+struct Parts {
+	rows: [f64]
+	names: [str]
+}
+
+// Bottom of floor `f`; of floor `floors` the top of the walls
+fn floor_base(t: WreckTower, f: int) -> f64 {
+	if f==0 { return t.plinth }
+	let ground: f64 = t.ground_top>0.0 ? t.ground_top : t.plinth+t.high
+	return ground+f64(f-1)*t.high
+}
+
+fn _add(p: Parts, name: str, x0, y0, z0, x1, y1, z1, health, density: f64, kind, storey: int) {
+	push(p.names, name)
+	for number in [x0, y0, z0, x1, y1, z1, kind==GROUND ? 1.0 : 0.0, health, density, f64(kind), f64(storey)] { push(p.rows, number) }
+}
+
+// The slabs that the shell has inside: low and high corners
+fn floors(t: WreckTower) -> [f64] {
+	let out: [f64] = []
+	for f in 1..t.floors {
+		let y = floor_base(t, f)
+		for number in [-t.width/2.0+t.wall, y-0.13, -t.depth/2.0+t.wall, t.width/2.0-t.wall, y+0.13, t.depth/2.0-t.wall] { push(out, number) }
+	}
+	return out
+}
+
+fn _panels(p: Parts, t: WreckTower, f: int) {
+	let hw = t.width/2.0
+	let hd = t.depth/2.0
+	let storey = f/_ROWS
+	let row = f%_ROWS
+	let base = floor_base(t, storey)
+	let high = floor_base(t, storey+1)-base
+	let y0 = base+high*f64(row)/f64(_ROWS)
+	let last = f+1==t.floors*_ROWS
+	let y1: f64 = last ? floor_base(t, t.floors)+0.8 : base+high*f64(row+1)/f64(_ROWS)
+	let name = $"f{storey}r{row}"
+	// front and back over the whole width, with the corners
+	for s in 0..2 {
+		let z0: f64 = s==1 ? -hd-_AROUND : hd-t.wall
+		let z1: f64 = s==1 ? -hd+t.wall : hd+_AROUND
+		let side = s==1 ? "back" : "front"
+		for c in 0.._WIDE {
+			let x0: f64 = c>0 ? -hw+t.width*f64(c)/f64(_WIDE) : -hw-_AROUND
+			let x1: f64 = c+1<_WIDE ? -hw+t.width*f64(c+1)/f64(_WIDE) : hw+_AROUND
+			_add(p, $"{name}.{side}{c}", x0, y0, z0, x1, y1, z1, 160.0, 100.0, ANY, -1)
+		}
+	}
+	// right and left between them
+	for s in 0..2 {
+		let x0: f64 = s==1 ? -hw-_AROUND : hw-t.wall
+		let x1: f64 = s==1 ? -hw+t.wall : hw+_AROUND
+		let side = s==1 ? "left" : "right"
+		for c in 0.._DEEP {
+			let z0 = -hd+t.wall+(t.depth-2.0*t.wall)*f64(c)/f64(_DEEP)
+			let z1 = -hd+t.wall+(t.depth-2.0*t.wall)*f64(c+1)/f64(_DEEP)
+			_add(p, $"{name}.{side}{c}", x0, y0, z0, x1, y1, z1, 160.0, 100.0, ANY, -1)
+		}
+	}
+}
+
+fn shell(t: WreckTower) -> Parts {
+	let p = Parts { rows: [], names: [] }
+	let hw = t.width/2.0
+	let hd = t.depth/2.0
+	_add(p, "plinth", -hw-_AROUND, 0.0, -hd-_AROUND, hw+_AROUND, t.plinth, hd+1.2, _SOLID, 100.0, GROUND, -1)
+	for f in 0..t.floors*_ROWS { _panels(p, t, f) }
+	let sx = (t.width-2.0*t.wall)/f64(_SLABS)
+	let sz = (t.depth-2.0*t.wall)/f64(_SLABS)
+	for f in 1..t.floors+1 {
+		let y = floor_base(t, f)
+		let top: f64 = f==t.floors ? y+0.3 : y+0.2 // the last one is the roof
+		for q in 0.._SLABS*_SLABS {
+			let x0 = -hw+t.wall+sx*f64(q%_SLABS)
+			let z0 = -hd+t.wall+sz*f64(q/_SLABS)
+			_add(p, $"slab{f}.{q}", x0, y-0.2, z0, x0+sx, top, z0+sz, 300.0, 60.0, ANY, -1)
+		}
+	}
+	for i in 0..len(p.names) {
+		for a in [0, 3] {
+			p.rows[i*PART+a] += t.x
+			p.rows[i*PART+a+2] += t.z
+		}
+		p.rows[i*PART+9] = 0.0 // only a frame tells its parts apart
+	}
+	return p
+}
+
+// A wall ring between columns: it runs from `from` to `to` along x or z, and is `near` to `far` across
+struct _Band {
+	along_x: bool
+	from, to, near, far: f64
+	name: str
+}
+
+// The parts of a band that columns take, in order
+fn _taken(b: _Band, posts: [f64]) -> [f64] {
+	let run = b.along_x ? 0 : 1
+	let out: [f64] = []
+	for i in 0..len(posts)/POST {
+		let low = posts[i*POST+run]
+		let high = posts[i*POST+2+run]
+		if posts[i*POST+4]==0.0||posts[i*POST+3-run]<=b.near+0.000001||posts[i*POST+1-run]>=b.far-0.000001 { continue }
+		if high<=b.from+0.000001||low>=b.to-0.000001 { continue }
+		let a = max(b.from, low)
+		let e = min(b.to, high)
+		push(out, a)
+		push(out, e)
+		var k = len(out)/2-1
+		while k>0&&(out[2*k-2]>a||(out[2*k-2]==a&&out[2*k-1]>e)) {
+			out[2*k] = out[2*k-2]
+			out[2*k+1] = out[2*k-1]
+			k--
+			out[2*k] = a
+			out[2*k+1] = e
+		}
+	}
+	push(out, b.to)
+	push(out, b.to)
+	return out
+}
+
+fn _fill(p: Parts, b: _Band, posts: [f64], f: int, bottom, top: f64) {
+	let taken = _taken(b, posts)
+	var at = b.from
+	var k = 0
+	for i in 0..len(taken)/2 {
+		let a = taken[2*i]
+		if a-at>0.05 {
+			let pieces = max(1, int(math.floor((a-at)/2.2+0.5)))
+			for piece in 0..pieces {
+				for row in 0.._ROWS {
+					let y0 = bottom+(top-bottom)*f64(row)/f64(_ROWS)
+					let y1 = bottom+(top-bottom)*f64(row+1)/f64(_ROWS)
+					let u0 = at+(a-at)*f64(piece)/f64(pieces)
+					let u1 = at+(a-at)*f64(piece+1)/f64(pieces)
+					let name = $"f{f}r{row}.{b.name}{k}"
+					k++
+					if b.along_x {
+						_add(p, name, u0, y0, b.near, u1, y1, b.far, 90.0, 55.0, INFILL, f)
+					} else {
+						_add(p, name, b.near, y0, u0, b.far, y1, u1, 90.0, 55.0, INFILL, f)
+					}
+				}
+			}
+		}
+		at = max(at, taken[2*i+1])
+	}
+}
+
+// `posts`: rows of POST numbers. `cuts_x`, `cuts_z`: lines between the slabs. `open_ground`: only columns at the front of the ground floor
+fn frame(t: WreckTower, posts, cuts_x, cuts_z: [f64], open_ground: bool) -> Parts {
+	let p = Parts { rows: [], names: [] }
+	let x0 = t.x-t.width/2.0
+	let x1 = t.x+t.width/2.0
+	let z0 = t.z-t.depth/2.0
+	let z1 = t.z+t.depth/2.0
+	let m = _AROUND
+	_add(p, "plinth", x0-m, 0.0, z0-m, x1+m, t.plinth, z1+1.2, _SOLID, 100.0, GROUND, -1)
+	let bands = [
+		_Band { along_x: true, from: x0-m, to: x1+m, near: z1-t.wall, far: z1+m, name: "front" },
+		_Band { along_x: true, from: x0-m, to: x1+m, near: z0-m, far: z0+t.wall, name: "back" },
+		_Band { along_x: false, from: z0+t.wall, to: z1-t.wall, near: x1-t.wall, far: x1+m, name: "right" },
+		_Band { along_x: false, from: z0+t.wall, to: z1-t.wall, near: x0-m, far: x0+t.wall, name: "left" },
+	]
+	for f in 0..t.floors {
+		let bottom: f64 = f==0 ? t.plinth : floor_base(t, f)+0.2
+		let top = floor_base(t, f+1)-0.2
+		for i in 0..len(posts)/POST {
+			let c = i*POST
+			_add(p, $"col{i}.f{f}", posts[c], bottom, posts[c+1], posts[c+2], top, posts[c+3], 420.0, 240.0, COLUMN, f)
+		}
+		for i in 0..len(bands) {
+			if i==0&&f==0&&open_ground { continue }
+			_fill(p, bands[i], posts, f, bottom, top)
+		}
+	}
+	let sx = _lines(x0-m, cuts_x, x1+m)
+	let sz = _lines(z0-m, cuts_z, z1+m)
+	for f in 1..t.floors+1 {
+		let y = floor_base(t, f)
+		let top: f64 = f==t.floors ? y+0.3 : y+0.2
+		for i in 0..len(sx)-1 {
+			for j in 0..len(sz)-1 { _add(p, $"slab{f}.{i}.{j}", sx[i], y-0.2, sz[j], sx[i+1], top, sz[j+1], 300.0, 140.0, SLAB, f) }
+		}
+	}
+	return p
+}
+
+fn _lines(first: f64, between: [f64], last: f64) -> [f64] {
+	let out = [first]
+	for v in between { push(out, v) }
+	push(out, last)
+	return out
+}

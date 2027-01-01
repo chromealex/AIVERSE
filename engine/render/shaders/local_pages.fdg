@@ -1,0 +1,96 @@
+// The shadows of lamps from pages, as sun_pages.fdg has them for the sun: a side of a lamp is a map of 128x128 pages with 128x128 texels,
+// a table says where a page is in a large picture of depths (engine/render/VirtualShadowLocalSampling.h has this in C++).
+//
+// `rows` is a uniform block and `first` the row where a lamp begins in it:
+//   0 place, 1: a spot, 2: shines everywhere     1 columns and rows of the picture, pages in it, 1: its first row is the lower one
+//   2-25 its six sides, 4 rows for each: right; up; forward; near, far, tangent of half the angle, layer of the table (below 0: not there)
+
+struct Seen {
+	uv: vec2
+	depth: float // below 0: not in this side
+}
+
+fn is_finite(v: vec3) -> bool { return max(max(abs(v.x), abs(v.y)), abs(v.z))<=340000000000000000000000000000000000000.0 }
+
+fn side_of(d: vec3) -> int {
+	let a = abs(d)
+	if !is_finite(d)||max(max(a.x, a.y), a.z)<=0.0 { return -1 }
+	if a.x>=a.y&&a.x>=a.z { return select(1, 0, d.x>=0.0) }
+	if a.y>=a.z { return select(3, 2, d.y>=0.0) }
+	return select(5, 4, d.z>=0.0)
+}
+
+// How a way from the lamp looks from the side that begins at the row `side`.
+fn seen_from(rows: [vec4], side: int, d: vec3) -> Seen {
+	let lens = rows[side+3]
+	let z = dot(rows[side+2].xyz, d)
+	let none = Seen { uv: vec2(0.0), depth: -1.0 }
+	if lens.w<0.0||!(z>=lens.x&&z<=lens.y&&lens.x>0.0&&lens.y>lens.x&&lens.z>0.0) { return none }
+	let uv = vec2(dot(rows[side].xyz, d), dot(rows[side+1].xyz, d))/(z*lens.z)*0.5+0.5
+	let depth = lens.y/(lens.y-lens.x)*(1.0-lens.x/z)
+	if !is_finite(vec3(uv, depth)) { return none }
+	return Seen { uv: uv, depth: max(depth, 0.0) }
+}
+
+// The depth at a texel of a side, -1 if its page is not there.
+fn stored(layout: vec4, layer: int, texel: ivec2, atlas: texture2d, table: texture2d_array) -> float {
+	if layer<0||layer>=16||texel.x<0||texel.y<0||texel.x>=16384||texel.y>=16384 { return -1.0 }
+	let page = texel/128
+	let inside = texel-page*128
+	let entry = ivec4(floor(load(table, page, layer)*255.0+0.5))
+	let place = entry.x+entry.y*256
+	let columns = int(layout.x)
+	let all = int(layout.y)
+	if columns<1||all<1||entry.w<128||entry.z!=0||place>=int(layout.z)||place>=columns*all { return -1.0 }
+	let top = place/columns
+	let z = load(atlas, ivec2(place%columns*128+inside.x, select((all-1-top)*128+inside.y, top*128+127-inside.y, layout.w>0.5))).x
+	if z>=0.0&&z<=1.0 { return z }
+	return -1.0
+}
+
+// How much of the light arrives, below 0: the pages do not know.
+fn visible(rows: [vec4], first: int, place: vec3, bias: float, atlas: texture2d, table: texture2d_array) -> float {
+	let lamp = rows[first]
+	let layout = rows[first+1]
+	if lamp.w!=1.0&&lamp.w!=2.0||!is_finite(place)||!(bias>=0.0&&bias<=0.05) { return -1.0 }
+	let delta = place-lamp.xyz
+	let everywhere = lamp.w==2.0
+	var side = 0
+	if everywhere { side = side_of(delta) }
+	if side<0 { return -1.0 }
+	let from = first+2+side*4
+	let seen = seen_from(rows, from, delta)
+	if seen.depth<0.0||seen.uv.x<0.0||seen.uv.y<0.0||seen.uv.x>1.0||seen.uv.y>1.0 { return -1.0 }
+	let radius = length(delta)
+	let middle = seen.uv*16384.0-0.5
+	let base = ivec2(floor(middle))
+	var result = float(0.0)
+	var weight = float(0.0)
+	for y in -1..3 {
+		for x in -1..3 {
+			var tap = base+ivec2(x, y)
+			let w = max(vec2(0.0), 2.0-abs(vec2(tap)-middle))
+			let a = w.x*w.y
+			if a<=0.0 { continue }
+			var target = from
+			var compare = seen.depth
+			if everywhere {
+				let q = 2.0*(vec2(tap)+0.5)/16384.0-1.0
+				let ray = rows[from+2].xyz+rows[from].xyz*q.x+rows[from+1].xyz*q.y
+				let next = side_of(ray)
+				if next<0 { return -1.0 }
+				target = first+2+next*4
+				let there = seen_from(rows, target, normalize(ray)*radius)
+				if there.depth<0.0 { return -1.0 }
+				compare = there.depth
+				if target!=from { tap = ivec2(clamp(there.uv*16384.0, vec2(0.0), vec2(16383.0))) }
+			}
+			let depth = stored(layout, int(rows[target+3].w), tap, atlas, table)
+			if depth<0.0||!(compare>=0.0&&compare<=1.0) { return -1.0 }
+			result += step(compare-bias, depth)*a
+			weight += a
+		}
+	}
+	if weight>0.0 { return result/weight }
+	return -1.0
+}

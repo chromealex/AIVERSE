@@ -1,0 +1,114 @@
+// The light of an environment for each roughness in one picture (engine/render/EnvironmentIblGpu.h), as two half floats in a word:
+// four bands of 130x66 pixels with the light a surface of roughness 0, 1/3, 2/3 and 1 mirrors, a band with what falls on a matte
+// one, and 130x130 pixels with the two factors of a surface by its angle to the eye and its roughness. Each has a border of a pixel.
+
+struct Sky {
+	side: int // of the picture: longitude goes over its width, two rows are one of latitude
+	pitch: u32 // words in a row of `out`
+	empty: uvec2
+}
+
+const TURN = 3.14159265358979323846
+
+// The bits of the half float nearest to x, which is not below 0.
+fn half_bits(x: float) -> u32 {
+	let bits = bitcast_u32(min(x, 65504.0))
+	if bits<u32(947912704) { return u32(round(x*16777216.0)) } // below 2^-14 a half counts steps of 2^-24
+	let scaled = bits-u32(939524096)
+	let low = scaled&u32(8191)
+	let kept = scaled>>13
+	return kept+select(u32(0), u32(1), low>u32(4096)||(low==u32(4096)&&(kept&1)==u32(1)))
+}
+
+fn way_at(u, v: float) -> vec3 {
+	let around = (u-0.5)*2.0*TURN
+	let down = v*TURN
+	return vec3(cos(around)*sin(down), cos(down), sin(around)*sin(down))
+}
+
+fn light_at(sky: texture2d, side, at_x, at_y: int) -> vec3 {
+	let x = (at_x%side+side)%side
+	let y = clamp(at_y, 0, side/2-1)
+	return 0.5*(clamp(load(sky, ivec2(x, 2*y)).rgb, vec3(0.0), vec3(65504.0))+clamp(load(sky, ivec2(x, 2*y+1)).rgb, vec3(0.0), vec3(65504.0)))
+}
+
+fn light_from(sky: texture2d, side: int, way: vec3) -> vec3 {
+	let u = atan2(way.z, way.x)/(2.0*TURN)+0.5
+	let v = acos(clamp(way.y, -1.0, 1.0))/TURN
+	let fx = u*float(side)-0.5
+	let fy = v*float(side/2)-0.5
+	let x = int(floor(fx))
+	let y = int(floor(fy))
+	let a = fx-float(x)
+	return mix(mix(light_at(sky, side, x, y), light_at(sky, side, x+1, y), a), mix(light_at(sky, side, x, y+1), light_at(sky, side, x+1, y+1), a), fy-float(y))
+}
+
+// A small face of a rough surface: GGX.
+fn face(rough, u, v: float) -> vec3 {
+	let a2 = rough*rough*rough*rough
+	let z = sqrt((1.0-u)/(1.0+(a2-1.0)*u))
+	let s = sqrt(max(0.0, 1.0-z*z))
+	return vec3(s*cos(2.0*TURN*v), s*sin(2.0*TURN*v), z)
+}
+
+fn van_der_corput(i: u32) -> float { return float(reverse_bits(i))*0.00000000023283064365386963 }
+
+fn smith(facing, a2: float) -> float {
+	if facing<=0.0 { return 0.0 }
+	return 2.0*facing/(facing+sqrt(a2+(1.0-a2)*facing*facing))
+}
+
+fn factors(facing, rough: float) -> vec2 {
+	let eye = vec3(sqrt(max(0.0, 1.0-facing*facing)), 0.0, facing)
+	let a2 = rough*rough*rough*rough
+	let seen = smith(facing, a2)
+	var sum = vec2(0.0)
+	for i in 0..512 {
+		let h = face(rough, (float(i)+0.5)/512.0, van_der_corput(u32(i)))
+		let along = dot(eye, h)
+		let lit = 2.0*along*h.z-facing
+		if along<=0.0||lit<=0.0||h.z<=0.0 { continue }
+		let light = seen*smith(lit, a2)*along/(h.z*facing)
+		let edge = 1.0-clamp(along, 0.0, 1.0)
+		let fresnel = edge*edge*edge*edge*edge
+		sum += vec2((1.0-fresnel)*light, fresnel*light)
+	}
+	return clamp(sum/512.0, vec2(0.0), vec2(1.0))
+}
+
+fn blurred(sky: texture2d, side, band, x, y: int) -> vec3 {
+	let n = way_at((float(x)+0.5)/128.0, (float(y)+0.5)/64.0)
+	if band==0 { return light_from(sky, side, n) }
+	let t = normalize(cross(select(vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0), abs(n.y)<0.99), n))
+	let b = cross(n, t)
+	var sum = vec3(0.0)
+	var weights = float(0.0)
+	let count = select(256, 128, band==4)
+	for i in 0..count {
+		let u = (float(i)+0.5)/float(count)
+		let v = van_der_corput(u32(i))
+		var l = vec3(sqrt(u)*cos(2.0*TURN*v), sqrt(u)*sin(2.0*TURN*v), sqrt(1.0-u))
+		var weight = float(1.0)
+		if band<4 {
+			let h = face(float(band)/3.0, u, v)
+			l = 2.0*h.z*h-vec3(0.0, 0.0, 1.0)
+			weight = max(0.0, l.z)
+		}
+		if weight<=0.0 { continue }
+		sum += light_from(sky, side, normalize(t*l.x+b*l.y+n*l.z))*weight
+		weights += weight
+	}
+	return clamp(sum/max(weights, 0.000001), vec3(0.0), vec3(65504.0))
+}
+
+@compute(64)
+fn all_bands(@builtin(global_invocation_id) id: uvec3, out: [u32], sky: texture2d, params: Sky) {
+	if id.x>=u32(130*460) { return }
+	let x = int(id.x%130)
+	let y = int(id.x/130)
+	var light = vec3(0.0)
+	if y>=330 { light = vec3(factors((float(clamp(x-1, 0, 127))+0.5)/128.0, (float(clamp(y-331, 0, 127))+0.5)/128.0), 0.0) } else { light = blurred(sky, params.side, y/66, (x+127)%128, clamp(y%66-1, 0, 63)) }
+	let at = u32(y)*params.pitch+u32(x*2)
+	out[at] = half_bits(light.x)|(half_bits(light.y)<<16)
+	out[at+1] = half_bits(light.z)|(u32(15360)<<16)
+}

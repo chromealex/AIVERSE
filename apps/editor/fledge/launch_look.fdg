@@ -1,0 +1,127 @@
+// What the block "splash" of a game says about the screen that the system shows before the engine draws, and which pictures the game needs at
+// its start. docs/game-format.md, "Icons and splash".
+use app_icons as icons
+use game_data as data
+use game_rows as doc
+use pictures
+use splash_file as splash
+
+// What "splash" of a game says about the screen that the system shows.
+struct Launch {
+	is_on: bool // there is a block
+	back, bar: pictures.Color
+	image: str // may be ""
+	scale: f32
+	moving: str // the drawable of Android 12 that moves
+}
+
+struct _Screen {
+	spec: splash.SplashScreen
+	layers: [splash.SplashLayer]
+	texts: [str] // the pictures, layer after layer
+}
+
+fn _usual_screen() -> splash.SplashScreen {
+	return splash.SplashScreen {
+		back_r: 0.06, back_g: 0.07, back_b: 0.08, back_a: 1.0, r: 0.88, g: 0.69, b: 0.25, a: 1.0, track_r: 1.0, track_g: 1.0, track_b: 1.0,
+		track_a: 0.18, least: -1.0, most: 0.0, fade: 0.4, wide: 0.4, high: 6.0, edge: 0.08, loops: 0, may_skip: 1, waits: 0, has_bar: 1
+	}
+}
+
+// The screen that the engine shows; none without one or with a mistake.
+fn _screen(own: data.Node) -> _Screen? {
+	let is_block = own.kind==data.OBJECT
+	let switch_ = is_block ? data.member(own, "enabled") : own
+	let is_on = switch_.kind==data.TRUTH ? switch_.text=="true" : is_block
+	let word = is_block ? data.text_in(own, "base", "") : own.kind==data.TEXT ? own.text : ""
+	var text = splash.USUAL
+	match splash.choice(own.kind, data.bytes_of(word), is_on) {
+		splash.USUAL_ONE => {}
+		splash.OWN => { text = data.write(own) }
+		splash.CHANGED => { if let x = splash.changed(data.write(own)) { text = x } else { return none } }
+		_ => return none
+	}
+	if let d = doc.open(data.bytes_of(text)) {
+		let spec = [_usual_screen()]
+		let none_yet = splash.SplashLayer {
+			images: 0, keys: 0, frame_wide: 0, frame_high: 0, count: 0, fit: 0, is_sheet: 0, loops: 0, is_engine: 0, fps: 0.0, scale: 0.0, anchor_x: 0.0,
+			anchor_y: 0.0, start: 0.0, duration: 0.0, fade_in: 0.0, fade_out: 0.0, pulse: 0.0, period: 0.0, spin: 0.0, from_x: 0.0, from_y: 0.0,
+			slide: 0.0, zoom: 0.0, zoom_time: 0.0
+		}
+		let layers = array(len(d.rows), none_yet)
+		let keys = array(len(d.rows), splash.SplashKey { t: 0.0, opacity: 0.0, scale: 0.0, x: 0.0, y: 0.0, turn: 0.0, has: 0, ease: 0 })
+		let counts = [0, 0, 0]
+		let said = splash.read(d, spec, layers, keys, counts)
+		if said[0]!="" { return none }
+		return _Screen { spec: spec[0], layers: layers[0..counts[0]], texts: said[2+counts[2]..] }
+	}
+	return none
+}
+
+fn launch_of(game: data.Node) -> Launch {
+	let own = data.member(game, "splash")
+	let out = Launch {
+		is_on: false, back: pictures.Color { r: 0.06, g: 0.07, b: 0.08, a: 1.0 }, bar: pictures.Color { r: 0.88, g: 0.69, b: 0.25, a: 1.0 },
+		image: "", scale: 0.4, moving: ""
+	}
+	if own.kind!=data.OBJECT { return out }
+	if let s = _screen(own) {
+		out.is_on = true
+		out.back = pictures.Color { r: s.spec.back_r, g: s.spec.back_g, b: s.spec.back_b, a: s.spec.back_a }
+		out.bar = pictures.Color { r: s.spec.r, g: s.spec.g, b: s.spec.b, a: s.spec.a }
+		// The logo that the engine begins with, so that nothing jumps; not a picture behind all others.
+		var at = 0
+		for i in 0..len(s.layers) {
+			let l = s.layers[i]
+			if out.image==""&&!(i==0&&len(s.layers)>1&&l.fit==splash.COVER)&&l.images+l.is_sheet>0 {
+				out.image = s.texts[at]
+				if starts_with(out.image, "engine/") { out.image = "" } // not in the folder of the game
+			}
+			at += l.images+l.is_sheet
+		}
+		let asked = data.member(own, "native")
+		if asked.kind==data.OBJECT {
+			if data.has_name(asked, "image") { out.image = data.text_in(asked, "image", "") }
+			if let c = icons.colour_of(data.member(asked, "background")) { out.back = c }
+			let scale = data.member(asked, "scale")
+			if scale.kind==data.NUMBER { out.scale = min(max(f32(f64(scale.text)), 0.05), 1.0) }
+			out.moving = data.text_in(asked, "androidIcon", "")
+		}
+	}
+	return out
+}
+
+// Pictures that a game needs at its start.
+fn first_pictures(game: data.Node) -> [str] {
+	let out: [str] = []
+	if let s = _screen(data.member(game, "splash")) { for x in s.texts { push(out, x) } }
+	sort(out)
+	let all = unique(out)
+	let own = launch_of(game).image
+	if own!=""&&!contains(all, own) { push(all, own) }
+	return all
+}
+
+fn _byte(v: f32) -> str {
+	let digits = "0123456789abcdef"
+	let b = int(v*255.0+0.5)
+	return digits[b/16..b/16+1]+digits[b%16..b%16+1]
+}
+
+// The colour of the window before the first frame as 0xRRGGBB; "" without a block.
+fn window_colour(game: data.Node) -> str {
+	if data.member(game, "splash").kind!=data.OBJECT { return "" }
+	let c = launch_of(game).back
+	return "0x"+_byte(c.r)+_byte(c.g)+_byte(c.b)
+}
+
+fn _json(text: str) -> data.Node = data.parse(text)??data.new_object()
+
+test "launch screens" {
+	let l = launch_of(_json("{\"splash\":{\"background\":\"#ff0000\",\"image\":\"back.png\",\"logos\":[{\"image\":\"a.png\"},\"b.png\"],\"native\":{\"scale\":2}}}"))
+	assert l.is_on&&l.image=="a.png"&&l.scale==1.0&&l.back.r==1.0&&l.back.g==0.0
+	assert !launch_of(_json("{}")).is_on&&!launch_of(_json("{\"splash\":{\"enabled\":false}}")).is_on&&launch_of(_json("{\"splash\":{\"base\":\"engine\"}}")).image==""
+	assert window_colour(_json("{\"splash\":{\"background\":\"#0a0B0c\"}}"))=="0x0a0b0c"&&window_colour(_json("{\"splash\":true}"))==""
+	assert join(first_pictures(_json("{\"splash\":{\"logos\":[\"b.png\",\"a.png\",\"b.png\"],\"native\":{\"image\":\"n.png\"}}}")), " ")=="a.png b.png n.png"
+	assert join(first_pictures(_json("{}")), " ")==splash.ENGINE
+}

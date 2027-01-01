@@ -1,0 +1,1322 @@
+// A pose of a 2D skeleton (spine_rig.fdg): bones in the world, constraints, points of what slots show, and the triangles to draw.
+//
+// Only for pictures, never for the simulation. GPU-TWIN: exempt: a few dozen bones, each of which needs its parent and the constraints before
+// it. SIMD: exempt: for the same reason.
+use math
+use spine_rig as rig
+
+
+fn rest(x, y: f32) -> f32 {
+	let long = abs(x)
+	if long<y { return x }
+	let times = math.floor(f64(long)/f64(y))
+	if times>=268435456.0 { return 0.0 }
+	var r = f64(long)-times*f64(y)
+	if r<0.0 { r += f64(y) }
+	if r>=f64(y) { r -= f64(y) }
+	return x<0.0 ? f32(-r) : f32(r)
+}
+
+// A bone now. The first seven numbers are its own, the next seven what the constraints made of them; then its axes and place in the world.
+value struct SpineBone {
+	x, y, rotation, scale_x, scale_y, shear_x, shear_y: f32
+	now_x, now_y, now_rotation, now_scale_x, now_scale_y, now_shear_x, now_shear_y: f32
+	a, b, c, d, world_x, world_y: f32
+	active: int
+	kept: int // whether the next four belong to the numbers with the constraints
+	own_a, own_b, own_c, own_d: f32 // axes before those of the parent
+}
+
+value struct SpineSlot {
+	r, g, b, a: f32
+	part, moved: int // -1: shows nothing; how many of its points are among the moved ones, 0: none
+}
+
+struct Pose {
+	rig: rig.Rows
+	bones: [SpineBone]
+	slots: [SpineSlot]
+	moved: [f32] // points, from RigSlot.moved on for each slot
+	order: [int] // of the slots, the first is behind all others
+	limbs: [f32] // what tracks change of the constraints: IK, then transform, then path
+	x, y, across, upward: f32 // where the skeleton stands and its size
+	colour: [f32]
+	skin: int
+}
+
+// Numbers in `limbs`. Of IK: mix, softness, bend, compress, stretch; of a transform its six mixes; of a path: position, spacing, three mixes.
+const IK = 5
+const FOLLOW = 6
+const PATH = 5
+
+fn ik_at(p: Pose, i: int) -> int = IK*i
+
+fn follow_at(p: Pose, i: int) -> int = IK*len(p.rig.iks)+FOLLOW*i
+
+fn path_at(p: Pose, i: int) -> int = IK*len(p.rig.iks)+FOLLOW*len(p.rig.follows)+PATH*i
+
+const _PI: f32 = 3.14159265358979
+const _RADIAN: f32 = _PI/180.0
+const _DEGREE: f32 = 180.0/_PI
+
+fn _angle(y, x: f32) -> f32 = math.atan2(y, x)*_DEGREE
+
+fn turned(degrees: f32) -> f32 {
+	let r = rest(degrees, 360.0)
+	return r>180.0 ? r-360.0 : r<-180.0 ? r+360.0 : r
+}
+
+fn _half_turn(r: f32) -> f32 = r>_PI ? r-2.0*_PI : r<-_PI ? r+2.0*_PI : r
+
+fn _long(x, y: f32) -> f32 = math.sqrt(x*x+y*y)
+
+// ---- as at first
+
+// What a slot shows under a name: from the skin, else from the first one; -1: nothing.
+fn part_named(p: Pose, slot, name: int) -> int {
+	if name<0 { return -1 }
+	if p.skin!=0 {
+		let found = _in_skin(p, p.skin, slot, name)
+		if found>=0 { return found }
+	}
+	return _in_skin(p, 0, slot, name)
+}
+
+fn _in_skin(p: Pose, skin, slot, name: int) -> int {
+	let lists = p.rig.lists
+	let at = p.rig.skins[skin].slots+slot
+	for i in 0..(lists[at+1]-lists[at])/2 {
+		if lists[lists[at]+2*i]==name { return lists[lists[at]+2*i+1] }
+	}
+	return -1
+}
+
+fn _listed(p: Pose, first, count, what: int) -> bool {
+	for i in first..first+count {
+		if p.rig.lists[i]==what { return true }
+	}
+	return false
+}
+
+// Which bones there are with the skin of the pose.
+fn choose_bones(p: Pose) {
+	let skin = p.rig.skins[p.skin]
+	for i in 0..len(p.bones) {
+		let parent = p.rig.bones[i].parent
+		let here = p.rig.bones[i].needs_skin==0||_listed(p, skin.bones, skin.bone_count, i)
+		p.bones[i].active = int(here&&(parent<0||p.bones[parent].active!=0))
+	}
+}
+
+fn first_bones(p: Pose) {
+	for i in 0..len(p.bones) {
+		let b = p.rig.bones[i]
+		let o = p.bones[i]
+		p.bones[i] = SpineBone {
+			x: b.x, y: b.y, rotation: b.rotation, scale_x: b.scale_x, scale_y: b.scale_y, shear_x: b.shear_x, shear_y: b.shear_y
+			now_x: o.now_x, now_y: o.now_y, now_rotation: o.now_rotation, now_scale_x: o.now_scale_x, now_scale_y: o.now_scale_y
+			now_shear_x: o.now_shear_x, now_shear_y: o.now_shear_y, a: o.a, b: o.b, c: o.c, d: o.d, world_x: o.world_x, world_y: o.world_y, active: o.active
+			kept: o.kept, own_a: o.own_a, own_b: o.own_b, own_c: o.own_c, own_d: o.own_d
+		}
+	}
+	let m = p.limbs
+	for i in 0..len(p.rig.iks) {
+		let c = p.rig.iks[i]
+		let at = ik_at(p, i)
+		m[at] = c.mix
+		m[at+1] = c.softness
+		m[at+2] = f32(c.bend)
+		m[at+3] = f32(c.compress)
+		m[at+4] = f32(c.stretch)
+	}
+	for i in 0..len(p.rig.follows) {
+		let c = p.rig.follows[i]
+		let at = follow_at(p, i)
+		m[at] = c.mix_rotation
+		m[at+1] = c.mix_x
+		m[at+2] = c.mix_y
+		m[at+3] = c.mix_scale_x
+		m[at+4] = c.mix_scale_y
+		m[at+5] = c.mix_shear_y
+	}
+	for i in 0..len(p.rig.paths) {
+		let c = p.rig.paths[i]
+		let at = path_at(p, i)
+		m[at] = c.position
+		m[at+1] = c.spacing
+		m[at+2] = c.mix_rotation
+		m[at+3] = c.mix_x
+		m[at+4] = c.mix_y
+	}
+}
+
+fn first_slots(p: Pose) {
+	for i in 0..len(p.slots) {
+		let s = p.rig.slots[i]
+		p.order[i] = i
+		p.slots[i] = SpineSlot { r: s.r, g: s.g, b: s.b, a: s.a, part: part_named(p, i, s.shown), moved: 0 }
+	}
+}
+
+// What the slots show at first comes from the new skin.
+fn put_skin(p: Pose) {
+	choose_bones(p)
+	for i in 0..len(p.slots) {
+		if p.rig.slots[i].shown>=0 { p.slots[i].part = part_named(p, i, p.rig.slots[i].shown) }
+	}
+}
+
+// ---- bones in the world
+
+// A bone in the world from its numbers with the constraints. One write of the whole bone: each write of a field would check the place again.
+fn _put(p: Pose, i: int, x, y, rotation, scale_x, scale_y, shear_x, shear_y: f32) {
+	let across = p.across
+	let upward = p.upward
+	let row = p.rig.bones[i]
+	let mode = row.mode
+	var a: f32 = 0.0
+	var b: f32 = 0.0
+	var c: f32 = 0.0
+	var d: f32 = 0.0
+	var world_x = x*across+p.x
+	var world_y = y*upward+p.y
+	let o = p.bones[i]
+	let plain = row.parent<0||mode<=rig.ONLY_PLACE
+	// Most bones only move with their parents: sines and cosines are kept until the bone itself turns.
+	let kept = o.kept!=0&&rotation==o.now_rotation&&scale_x==o.now_scale_x&&scale_y==o.now_scale_y&&shear_x==o.now_shear_x&&shear_y==o.now_shear_y
+	if kept {
+		a = o.own_a
+		b = o.own_b
+		c = o.own_c
+		d = o.own_d
+	} else if plain {
+		let rx = (rotation+shear_x)*_RADIAN
+		let ry = (rotation+90.0+shear_y)*_RADIAN
+		a = math.cos(rx)*scale_x
+		b = math.cos(ry)*scale_y
+		c = math.sin(rx)*scale_x
+		d = math.sin(ry)*scale_y
+	}
+	let own_a = a
+	let own_b = b
+	let own_c = c
+	let own_d = d
+	if row.parent>=0 {
+		let q = p.bones[row.parent]
+		world_x = q.a*x+q.b*y+q.world_x
+		world_y = q.c*x+q.d*y+q.world_y
+		if mode==rig.WHOLE {
+			a = q.a*own_a+q.b*own_c
+			b = q.a*own_b+q.b*own_d
+			c = q.c*own_a+q.d*own_c
+			d = q.c*own_b+q.d*own_d
+		} else if mode==rig.NO_ROTATION {
+			var pa = q.a
+			var pb = q.b
+			var pc = q.c
+			var pd = q.d
+			var turn: f32 = 0.0
+			let square = pa*pa+pc*pc
+			if square>0.0001 {
+				let s = abs(pa*pd-pb*pc)/square
+				pa /= across
+				pc /= upward
+				pb = pc*s
+				pd = pa*s
+				turn = _angle(pc, pa)
+			} else {
+				pa = 0.0
+				pc = 0.0
+				turn = 90.0-_angle(pd, pb)
+			}
+			let rx = (rotation+shear_x-turn)*_RADIAN
+			let ry = (rotation+shear_y-turn+90.0)*_RADIAN
+			let la = math.cos(rx)*scale_x
+			let lb = math.cos(ry)*scale_y
+			let lc = math.sin(rx)*scale_x
+			let ld = math.sin(ry)*scale_y
+			a = pa*la-pb*lc
+			b = pa*lb-pb*ld
+			c = pc*la+pd*lc
+			d = pc*lb+pd*ld
+		} else if mode>rig.NO_ROTATION {
+			let own = rotation*_RADIAN
+			let cs = math.cos(own)
+			let sn = math.sin(own)
+			var za = (q.a*cs+q.b*sn)/across
+			var zc = (q.c*cs+q.d*sn)/upward
+			var s = _long(za, zc)
+			if s>0.00001 { s = 1.0/s }
+			za *= s
+			zc *= s
+			s = _long(za, zc)
+			if mode==rig.NO_SCALE&&(q.a*q.d-q.b*q.c<0.0)!=((across<0.0)!=(upward<0.0)) { s = -s }
+			let r = _PI/2.0+math.atan2(zc, za)
+			let zb = math.cos(r)*s
+			let zd = math.sin(r)*s
+			let rx = shear_x*_RADIAN
+			let ry = (90.0+shear_y)*_RADIAN
+			let la = math.cos(rx)*scale_x
+			let lb = math.cos(ry)*scale_y
+			let lc = math.sin(rx)*scale_x
+			let ld = math.sin(ry)*scale_y
+			a = za*la+zb*lc
+			b = za*lb+zb*ld
+			c = zc*la+zd*lc
+			d = zc*lb+zd*ld
+		}
+	}
+	if row.parent<0||mode!=rig.WHOLE {
+		a *= across
+		b *= across
+		c *= upward
+		d *= upward
+	}
+	if kept {
+		let bones = p.bones
+		bones[i].now_x = x
+		bones[i].now_y = y
+		_axes(bones, i, a, b, c, d)
+		bones[i].world_x = world_x
+		bones[i].world_y = world_y
+		return
+	}
+	p.bones[i] = SpineBone {
+		x: o.x, y: o.y, rotation: o.rotation, scale_x: o.scale_x, scale_y: o.scale_y, shear_x: o.shear_x, shear_y: o.shear_y
+		now_x: x, now_y: y, now_rotation: rotation, now_scale_x: scale_x, now_scale_y: scale_y, now_shear_x: shear_x, now_shear_y: shear_y
+		a, b, c, d, world_x, world_y, active: o.active, kept: int(plain), own_a, own_b, own_c, own_d
+	}
+}
+
+fn _axes(bones: [SpineBone], i: int, a, b, c, d: f32) {
+	bones[i].a = a
+	bones[i].b = b
+	bones[i].c = c
+	bones[i].d = d
+}
+
+// The numbers of a bone from its axes and place in the world, after a constraint moved them.
+fn _back(p: Pose, i: int) {
+	let bones = p.bones
+	bones[i].kept = 0
+	let o = bones[i]
+	let parent = p.rig.bones[i].parent
+	if parent<0 {
+		bones[i].now_x = o.world_x-p.x
+		bones[i].now_y = o.world_y-p.y
+		bones[i].now_rotation = _angle(o.c, o.a)
+		bones[i].now_scale_x = _long(o.a, o.c)
+		bones[i].now_scale_y = _long(o.b, o.d)
+		bones[i].now_shear_x = 0.0
+		bones[i].now_shear_y = _angle(o.a*o.b+o.c*o.d, o.a*o.d-o.b*o.c)
+		return
+	}
+	let q = bones[parent]
+	let k = 1.0/(q.a*q.d-q.b*q.c)
+	let dx = o.world_x-q.world_x
+	let dy = o.world_y-q.world_y
+	bones[i].now_x = dx*q.d*k-dy*q.b*k
+	bones[i].now_y = dy*q.a*k-dx*q.c*k
+	let ia = k*q.d
+	let id = k*q.a
+	let ib = k*q.b
+	let ic = k*q.c
+	let ra = ia*o.a-ib*o.c
+	let rb = ia*o.b-ib*o.d
+	let rc = id*o.c-ic*o.a
+	let rd = id*o.d-ic*o.b
+	let scale = _long(ra, rc)
+	bones[i].now_shear_x = 0.0
+	if scale>0.0001 {
+		let det = ra*rd-rb*rc
+		bones[i].now_scale_x = scale
+		bones[i].now_scale_y = det/scale
+		bones[i].now_shear_y = -_angle(ra*rb+rc*rd, det)
+		bones[i].now_rotation = _angle(rc, ra)
+	} else {
+		bones[i].now_scale_x = 0.0
+		bones[i].now_scale_y = _long(rb, rd)
+		bones[i].now_shear_y = 0.0
+		bones[i].now_rotation = 90.0-_angle(rd, rb)
+	}
+}
+
+fn _children(p: Pose, i: int) {
+	let first = p.rig.bones[i].children
+	for k in first..first+p.rig.bones[i].child_count {
+		let c = p.rig.lists[k]
+		let o = p.bones[c]
+		_put(p, c, o.now_x, o.now_y, o.now_rotation, o.now_scale_x, o.now_scale_y, o.now_shear_x, o.now_shear_y)
+		if p.rig.bones[c].child_count>0 { _children(p, c) }
+	}
+}
+
+fn to_world(p: Pose) {
+	for i in 0..len(p.bones) {
+		let o = p.bones[i]
+		_put(p, i, o.x, o.y, o.rotation, o.scale_x, o.scale_y, o.shear_x, o.shear_y)
+	}
+	let skin = p.rig.skins[p.skin]
+	for step in p.rig.steps {
+		let i = step/3
+		match step%3 {
+			0 => { if p.rig.iks[i].needs_skin==0||_listed(p, skin.iks, skin.ik_count, i) { _reach(p, i) } }
+			1 => { if p.rig.follows[i].needs_skin==0||_listed(p, skin.follows, skin.follow_count, i) { _follow(p, i) } }
+			_ => { if p.rig.paths[i].needs_skin==0||_listed(p, skin.paths, skin.path_count, i) { _along(p, i) } }
+		}
+	}
+}
+
+// ---- IK
+
+fn _reach(p: Pose, i: int) {
+	let c = p.rig.iks[i]
+	let at = ik_at(p, i)
+	let mix = p.limbs[at]
+	if mix==0.0 { return }
+	let x = p.bones[c.target].world_x
+	let y = p.bones[c.target].world_y
+	let stretch = p.limbs[at+4]!=0.0
+	if c.child<0 { _one(p, c.bone, x, y, p.limbs[at+3]!=0.0, stretch, c.uniform!=0, mix) } else { _two(p, c.bone, c.child, x, y, p.limbs[at+2], stretch, c.uniform!=0, p.limbs[at+1], mix) }
+	_children(p, c.bone)
+}
+
+// One bone turns to a place in the world.
+fn _one(p: Pose, i: int, to_x, to_y: f32, compress, stretch, uniform: bool, mix: f32) {
+	let parent = p.rig.bones[i].parent
+	if parent<0 { return }
+	let o = p.bones[i]
+	let q = p.bones[parent]
+	let mode = p.rig.bones[i].mode
+	var pb = q.b
+	var pd = q.d
+	var turn = -o.now_shear_x-o.now_rotation
+	var tx: f32 = 0.0
+	var ty: f32 = 0.0
+	if mode==rig.ONLY_PLACE {
+		tx = to_x-o.world_x
+		ty = to_y-o.world_y
+	} else {
+		if mode==rig.NO_ROTATION {
+			let s = abs(q.a*q.d-q.b*q.c)/max(q.a*q.a+q.c*q.c, 0.000000001)
+			let sa = q.a/p.across
+			let sc = q.c/p.upward
+			pb = -sc*s*p.across
+			pd = sa*s*p.upward
+			turn += _angle(sc, sa)
+		}
+		let x = to_x-q.world_x
+		let y = to_y-q.world_y
+		let det = q.a*pd-pb*q.c
+		if abs(det)<0.000000001 { return }
+		tx = (x*pd-y*pb)/det-o.now_x
+		ty = (y*q.a-x*q.c)/det-o.now_y
+	}
+	turn += _angle(ty, tx)
+	if o.now_scale_x<0.0 { turn += 180.0 }
+	turn = turned(turn)
+	var scale_x = o.now_scale_x
+	var scale_y = o.now_scale_y
+	if compress||stretch {
+		if mode==rig.NO_SCALE||mode==rig.NO_SCALE_OR_FLIP {
+			tx = to_x-o.world_x
+			ty = to_y-o.world_y
+		}
+		let reach = p.rig.bones[i].length*scale_x
+		let far = _long(tx, ty)
+		if (compress&&far<reach||stretch&&far>reach)&&reach>0.0001 {
+			let s = (far/reach-1.0)*mix+1.0
+			scale_x *= s
+			if uniform { scale_y *= s }
+		}
+	}
+	_put(p, i, o.now_x, o.now_y, o.now_rotation+turn*mix, scale_x, scale_y, o.now_shear_x, o.now_shear_y)
+}
+
+// Two bones reach for a place in the world, like an arm.
+fn _two(p: Pose, first, second: int, to_x, to_y, bend: f32, stretch, uniform: bool, soft, mix: f32) {
+	let above = p.rig.bones[first].parent
+	if above<0 { return }
+	let o = p.bones[first]
+	let child = p.bones[second]
+	var softness = soft
+	var psx = o.now_scale_x
+	var psy = o.now_scale_y
+	var scale_x = psx
+	var scale_y = psy
+	var csx = child.now_scale_x
+	var os1: f32 = 0.0
+	var os2: f32 = 0.0
+	var s2: f32 = 1.0
+	if psx<0.0 {
+		psx = -psx
+		os1 = 180.0
+		s2 = -1.0
+	}
+	if psy<0.0 {
+		psy = -psy
+		s2 = -s2
+	}
+	if csx<0.0 {
+		csx = -csx
+		os2 = 180.0
+	}
+	let even = abs(psx-psy)<=0.0001
+	let cx = child.now_x
+	let cy: f32 = !even||stretch ? 0.0 : child.now_y
+	let wx = !even||stretch ? o.a*cx+o.world_x : o.a*cx+o.b*cy+o.world_x
+	let wy = !even||stretch ? o.c*cx+o.world_y : o.c*cx+o.d*cy+o.world_y
+	let q = p.bones[above]
+	let det = q.a*q.d-q.b*q.c
+	if abs(det)<0.000000001 { return }
+	let id = 1.0/det
+	var x = wx-q.world_x
+	var y = wy-q.world_y
+	let dx = (x*q.d-y*q.b)*id-o.now_x
+	let dy = (y*q.a-x*q.c)*id-o.now_y
+	let l1 = _long(dx, dy)
+	var l2 = p.rig.bones[second].length*csx
+	if l1<0.0001 {
+		_one(p, first, to_x, to_y, false, stretch, false, mix)
+		_put(p, second, cx, cy, 0.0, child.now_scale_x, child.now_scale_y, child.now_shear_x, child.now_shear_y)
+		return
+	}
+	x = to_x-q.world_x
+	y = to_y-q.world_y
+	var tx = (x*q.d-y*q.b)*id-o.now_x
+	var ty = (y*q.a-x*q.c)*id-o.now_y
+	var square = tx*tx+ty*ty
+	if softness!=0.0 {
+		softness *= psx*(csx+1.0)*0.5
+		let far = math.sqrt(square)
+		let over = far-l1-l2*psx+softness
+		if over>0.0 {
+			let k = min(f32(1.0), over/(softness*2.0))-1.0
+			let back = (over-softness*(1.0-k*k))/far
+			tx -= back*tx
+			ty -= back*ty
+			square = tx*tx+ty*ty
+		}
+	}
+	var a1: f32 = 0.0
+	var a2: f32 = 0.0
+	if even {
+		l2 *= psx
+		var cs = (square-l1*l1-l2*l2)/(2.0*l1*l2)
+		if cs<-1.0 {
+			cs = -1.0
+			a2 = _PI*bend
+		} else if cs>1.0 {
+			cs = 1.0
+			if stretch {
+				let k = (math.sqrt(square)/(l1+l2)-1.0)*mix+1.0
+				scale_x *= k
+				if uniform { scale_y *= k }
+			}
+		} else { a2 = math.acos(cs)*bend }
+		let a = l1+l2*cs
+		let b = l2*math.sin(a2)
+		a1 = math.atan2(ty*a-tx*b, tx*a+ty*b)
+	} else {
+		let a = psx*l2
+		let b = psy*l2
+		let aa = a*a
+		let bb = b*b
+		let ta = math.atan2(ty, tx)
+		let c = bb*l1*l1+aa*square-aa*bb
+		let c1 = -2.0*bb*l1
+		let c2 = bb-aa
+		let d = c1*c1-4.0*c2*c
+		var done = false
+		if d>=0.0&&abs(c2)>0.000000000001 {
+			var k = math.sqrt(d)
+			if c1<0.0 { k = -k }
+			k = -(c1+k)*0.5
+			let r0 = k/c2
+			let r1 = c/k
+			let r = abs(r0)<abs(r1) ? r0 : r1
+			if r*r<=square {
+				let h = math.sqrt(square-r*r)*bend
+				a1 = ta-math.atan2(h, r)
+				a2 = math.atan2(h/psy, (r-l1)/psx)
+				done = true
+			}
+		}
+		if !done {
+			var near_angle = _PI
+			var near_x = l1-a
+			var near = near_x*near_x
+			var near_y: f32 = 0.0
+			var far_angle: f32 = 0.0
+			var far_x = l1+a
+			var far = far_x*far_x
+			var far_y: f32 = 0.0
+			let k = -a*l1/(aa-bb)
+			if k>=-1.0&&k<=1.0 {
+				let angle = math.acos(k)
+				let ex = a*math.cos(angle)+l1
+				let ey = b*math.sin(angle)
+				let e = ex*ex+ey*ey
+				if e<near {
+					near_angle = angle
+					near = e
+					near_x = ex
+					near_y = ey
+				}
+				if e>far {
+					far_angle = angle
+					far = e
+					far_x = ex
+					far_y = ey
+				}
+			}
+			if square<=(near+far)*0.5 {
+				a1 = ta-math.atan2(near_y*bend, near_x)
+				a2 = near_angle*bend
+			} else {
+				a1 = ta-math.atan2(far_y*bend, far_x)
+				a2 = far_angle*bend
+			}
+		}
+	}
+	let os = math.atan2(cy, cx)*s2
+	a1 = turned((a1-os)*_DEGREE+os1-o.now_rotation)
+	_put(p, first, o.now_x, o.now_y, o.now_rotation+a1*mix, scale_x, scale_y, 0.0, 0.0)
+	a2 = turned(((a2+os)*_DEGREE-child.now_shear_x)*s2+os2-child.now_rotation)
+	_put(p, second, cx, cy, child.now_rotation+a2*mix, child.now_scale_x, child.now_scale_y, child.now_shear_x, child.now_shear_y)
+}
+
+// ---- transform constraints: bones follow another one
+
+fn _spin(bones: [SpineBone], i: int, r: f32) {
+	let o = bones[i]
+	let cs = math.cos(r)
+	let sn = math.sin(r)
+	_axes(bones, i, cs*o.a-sn*o.c, cs*o.b-sn*o.d, sn*o.a+cs*o.c, sn*o.b+cs*o.d)
+}
+
+// Times for an axis that is `s` long to come closer to one that is `to` long.
+fn _closer(s, to, added, mix: f32, relative: bool) -> f32 {
+	if s==0.0 { return 0.0 }
+	return relative ? (to-1.0+added)*mix+1.0 : (s+(to-s+added)*mix)/s
+}
+
+fn _follow(p: Pose, which: int) {
+	let c = p.rig.follows[which]
+	let at = follow_at(p, which)
+	let mix_rotation = p.limbs[at]
+	let mix_x = p.limbs[at+1]
+	let mix_y = p.limbs[at+2]
+	let mix_scale_x = p.limbs[at+3]
+	let mix_scale_y = p.limbs[at+4]
+	let mix_shear = p.limbs[at+5]
+	if mix_rotation==0.0&&mix_x==0.0&&mix_y==0.0&&mix_scale_x==0.0&&mix_scale_y==0.0&&mix_shear==0.0 { return }
+	let bones = p.bones
+	let start = bones[c.target] // its axes stay the ones before
+	let radian = start.a*start.d-start.b*start.c>0.0 ? _RADIAN : -_RADIAN
+	let more_rotation = c.rotation*radian
+	let more_shear = c.shear_y*radian
+	let relative = c.relative!=0
+	for k in c.bones..c.bones+c.count {
+		let i = p.rig.lists[k]
+		if mix_rotation!=0.0 {
+			let own = bones[i]
+			let r = relative ? math.atan2(start.c, start.a)+more_rotation : math.atan2(start.c, start.a)-math.atan2(own.c, own.a)+more_rotation
+			_spin(bones, i, _half_turn(r)*mix_rotation)
+		}
+		if mix_x!=0.0||mix_y!=0.0 {
+			let x = start.a*c.x+start.b*c.y+bones[c.target].world_x
+			let y = start.c*c.x+start.d*c.y+bones[c.target].world_y
+			bones[i].world_x += (relative ? x : x-bones[i].world_x)*mix_x
+			bones[i].world_y += (relative ? y : y-bones[i].world_y)*mix_y
+		}
+		if mix_scale_x!=0.0 {
+			let s = _closer(_long(bones[i].a, bones[i].c), _long(start.a, start.c), c.scale_x, mix_scale_x, relative)
+			bones[i].a *= s
+			bones[i].c *= s
+		}
+		if mix_scale_y!=0.0 {
+			let s = _closer(_long(bones[i].b, bones[i].d), _long(start.b, start.d), c.scale_y, mix_scale_y, relative)
+			bones[i].b *= s
+			bones[i].d *= s
+		}
+		if mix_shear>0.0 {
+			let o = bones[i]
+			let by = math.atan2(o.d, o.b)
+			var r = math.atan2(start.d, start.b)-math.atan2(start.c, start.a)
+			if !relative { r -= by-math.atan2(o.c, o.a) }
+			r = by+(_half_turn(r)+more_shear)*mix_shear
+			let s = _long(o.b, o.d)
+			bones[i].b = math.cos(r)*s
+			bones[i].d = math.sin(r)*s
+		}
+		_back(p, i)
+		_children(p, i)
+	}
+}
+
+// ---- path constraints: bones stand along a line of cubic curves
+
+// A place on the path and the way there, as `x, y, angle` from `o` on.
+fn _straight(out: [f32], o: int, far, x, y, dx, dy: f32) {
+	let r = math.atan2(dy, dx)
+	out[o] = x+far*math.cos(r)
+	out[o+1] = y+far*math.sin(r)
+	out[o+2] = r
+}
+
+// The place at the share `p` of the curve whose four points start at `w`.
+fn _curved(out: [f32], o: int, p: f32, w: [f32], at: int, turns: bool) {
+	let x1 = w[at]
+	let y1 = w[at+1]
+	let cx1 = w[at+2]
+	let cy1 = w[at+3]
+	let cx2 = w[at+4]
+	let cy2 = w[at+5]
+	if p==0.0||p!=p {
+		out[o] = x1
+		out[o+1] = y1
+		out[o+2] = math.atan2(cy1-y1, cx1-x1)
+		return
+	}
+	let tt = p*p
+	let ttt = tt*p
+	let u = 1.0-p
+	let uu = u*u
+	let uuu = uu*u
+	let ut = u*p
+	let ut3 = ut*3.0
+	let uut3 = u*ut3
+	let utt3 = ut3*p
+	let x = x1*uuu+cx1*uut3+cx2*utt3+w[at+6]*ttt
+	let y = y1*uuu+cy1*uut3+cy2*utt3+w[at+7]*ttt
+	out[o] = x
+	out[o+1] = y
+	if turns { out[o+2] = p<0.001 ? math.atan2(cy1-y1, cx1-x1) : math.atan2(y-(y1*uu+cy1*ut*2.0+cy2*tt), x-(x1*uu+cx1*ut*2.0+cx2*tt)) }
+}
+
+// Which of the ends of parts a length comes before, and its share of that part (`part` is the number of parts before it).
+fn _part_of(ends: [f32], first, start: int, p: f32) -> int {
+	var i = start
+	while i+1<len(ends)-first&&p>ends[first+i] { i += 1 }
+	return i
+}
+
+fn _share_of(ends: [f32], first, i: int, p: f32) -> f32 {
+	return i==0 ? p/ends[first] : (p-ends[first+i-1])/(ends[first+i]-ends[first+i-1])
+}
+
+fn _times(spaces, count: int, all: f32) -> f32 = spaces==rig.PERCENT ? all : spaces==rig.PROPORTIONAL ? all/f32(count) : 1.0
+
+// Places along a path for a row of distances.
+fn _places(p: Pose, which: int, path: rig.RigPart, part, count: int, turns: bool, gaps: [f32]) -> [f32] {
+	let c = p.rig.paths[which]
+	var position = p.limbs[path_at(p, which)]
+	let out = array(count*3+2, f32(0.0))
+	let all = array(2*path.corners, f32(0.0))
+	_points(p, c.slot, part, all)
+	let closed = path.closed!=0
+	if path.even==0 {
+		let lengths = p.rig.numbers
+		let last = path.corners/3-(closed ? 1 : 2)
+		if last<0||last>=path.length_count { return out }
+		let whole = lengths[path.lengths+last]
+		if c.fixed==0 { position *= whole }
+		let times = _times(c.spaces, count, whole)
+		// The curves with four points each, a closed path from the first to the last point once more.
+		if closed { for i in 0..4 { push(all, all[i]) } }
+		let n = 2*path.corners
+		var curve = 0
+		for i in 0..count {
+			let gap = gaps[i]*times
+			position += gap
+			var at = position
+			if closed {
+				at = rest(at, whole)
+				if at<0.0 { at += whole }
+				curve = 0
+			} else if at<0.0 {
+				_straight(out, 3*i, at, all[2], all[3], all[4]-all[2], all[5]-all[3])
+				continue
+			} else if at>whole {
+				_straight(out, 3*i, at-whole, all[n-4], all[n-3], all[n-4]-all[n-6], all[n-3]-all[n-5])
+				continue
+			}
+			while curve<last&&at>lengths[path.lengths+curve] { curve += 1 }
+			_curved(out, 3*i, _share_of(lengths, path.lengths, curve, at), all, curve*6+2, turns||i>0&&gap==0.0)
+		}
+		return out
+	}
+	// With constant speed the length of the curves counts, not their own share.
+	let w: [f32] = []
+	for i in 2..len(all)-(closed ? 0 : 2) { push(w, all[i]) }
+	if closed {
+		for i in 0..4 { push(w, all[i]) }
+	}
+	let curves = path.corners/3-(closed ? 0 : 1)
+	if curves<=0||len(w)<8 { return out }
+	let ends = array(curves, f32(0.0))
+	var whole: f32 = 0.0
+	for i in 0..curves {
+		whole = _measure(w, 6*i, 4, whole, ends, i)
+	}
+	if c.fixed==0 { position *= whole }
+	let times = _times(c.spaces, count, whole)
+	let parts = array(10, f32(0.0))
+	var curve = 0
+	var measured = -1
+	var segment = 0
+	let n = len(w)
+	for i in 0..count {
+		let gap = gaps[i]*times
+		position += gap
+		var at = position
+		if closed {
+			at = rest(at, whole)
+			if at<0.0 { at += whole }
+			curve = 0
+		} else if at<0.0 {
+			_straight(out, 3*i, at, w[0], w[1], w[2]-w[0], w[3]-w[1])
+			continue
+		} else if at>whole {
+			_straight(out, 3*i, at-whole, w[n-2], w[n-1], w[n-2]-w[n-4], w[n-1]-w[n-3])
+			continue
+		}
+		curve = _part_of(ends, 0, curve, at)
+		var share = _share_of(ends, 0, curve, at)
+		if curve!=measured {
+			measured = curve
+			_measure(w, 6*curve, 10, 0.0, parts, -1)
+			segment = 0
+		}
+		share *= parts[9]
+		segment = _part_of(parts, 0, segment, share)
+		share = segment==0 ? share/parts[0] : f32(segment)+_share_of(parts, 0, segment, share)
+		_curved(out, 3*i, share*0.1, w, 6*curve, turns||i>0&&gap==0.0)
+	}
+	return out
+}
+
+// Adds the length of a curve in 4 or 10 straight pieces to `start`. With `to` below 0 each piece has its end in `ends`, else only the last at `to`.
+fn _measure(w: [f32], at, pieces: int, start: f32, ends: [f32], to: int) -> f32 {
+	let x1 = w[at]
+	let y1 = w[at+1]
+	let cx1 = w[at+2]
+	let cy1 = w[at+3]
+	let cx2 = w[at+4]
+	let cy2 = w[at+5]
+	let four = pieces==4
+	let k: f32 = four ? 0.1875 : 0.03
+	let l: f32 = four ? 0.09375 : 0.006
+	let m: f32 = four ? 0.75 : 0.3
+	let tx = (x1-cx1*2.0+cx2)*k
+	let ty = (y1-cy1*2.0+cy2)*k
+	let third_x = ((cx1-cx2)*3.0-x1+w[at+6])*l
+	let third_y = ((cy1-cy2)*3.0-y1+w[at+7])*l
+	var second_x = tx*2.0+third_x
+	var second_y = ty*2.0+third_y
+	var step_x = (cx1-x1)*m+tx+third_x*0.16666667
+	var step_y = (cy1-y1)*m+ty+third_y*0.16666667
+	var sum = start
+	for i in 0..pieces {
+		if i>0 {
+			if i==pieces-1 {
+				step_x += second_x+third_x
+				step_y += second_y+third_y
+			} else {
+				step_x += second_x
+				step_y += second_y
+				if i<pieces-2 {
+					second_x += third_x
+					second_y += third_y
+				}
+			}
+		}
+		sum += _long(step_x, step_y)
+		if to<0 { ends[i] = sum }
+	}
+	if to>=0 { ends[to] = sum }
+	return sum
+}
+
+fn _along(p: Pose, which: int) {
+	let c = p.rig.paths[which]
+	let part = p.slots[c.slot].part
+	if part<0||p.rig.parts[part].kind!=rig.PATH { return }
+	let limb = path_at(p, which)
+	let spacing = p.limbs[limb+1]
+	let mix_rotation = p.limbs[limb+2]
+	let mix_x = p.limbs[limb+3]
+	let mix_y = p.limbs[limb+4]
+	if mix_rotation==0.0&&mix_x==0.0&&mix_y==0.0 { return }
+	let turns = c.turns==rig.TANGENT
+	let scale = c.turns==rig.CHAIN_SCALE
+	let count = turns ? c.count : c.count+1
+	let gaps = array(count, f32(0.0))
+	let lengths = array(c.count, f32(0.0))
+	let bones = p.bones
+	var sum: f32 = 0.0
+	for i in 0..count-1 {
+		let b = p.rig.lists[c.bones+i]
+		let own = p.rig.bones[b].length
+		let far: f32 = own<0.00001 ? 0.0 : _long(own*bones[b].a, own*bones[b].c)
+		lengths[i] = far
+		gaps[i+1] = own<0.00001 ? spacing : c.spaces==rig.PERCENT ? spacing : c.spaces==rig.PROPORTIONAL ? far : (c.spaces==rig.LENGTH ? own+spacing : spacing)*far/own
+		if own>=0.00001 { sum += far }
+	}
+	if c.spaces==rig.PROPORTIONAL&&sum>0.0 {
+		let k = f32(count)/sum*spacing
+		for i in 1..count { gaps[i] *= k }
+	}
+	let at = _places(p, which, p.rig.parts[part], part, count, turns, gaps)
+	var x = at[0]
+	var y = at[1]
+	let holder = bones[p.rig.slots[c.slot].bone]
+	let more = c.rotation*(holder.a*holder.d-holder.b*holder.c>0.0 ? _RADIAN : -_RADIAN)
+	let tip = c.rotation==0.0&&c.turns==rig.CHAIN
+	for i in 0..c.count {
+		let b = p.rig.lists[c.bones+i]
+		bones[b].world_x += (x-bones[b].world_x)*mix_x
+		bones[b].world_y += (y-bones[b].world_y)*mix_y
+		let next_x = at[3*i+3]
+		let next_y = at[3*i+4]
+		let dx = next_x-x
+		let dy = next_y-y
+		if scale&&lengths[i]!=0.0 {
+			let s = (_long(dx, dy)/lengths[i]-1.0)*mix_rotation+1.0
+			bones[b].a *= s
+			bones[b].c *= s
+		}
+		x = next_x
+		y = next_y
+		if mix_rotation>0.0 {
+			let o = bones[b]
+			var r = turns ? at[3*i+2] : gaps[i+1]==0.0 ? at[3*i+5] : math.atan2(dy, dx)
+			r -= math.atan2(o.c, o.a)
+			if tip {
+				let cs = math.cos(r)
+				let sn = math.sin(r)
+				let far = p.rig.bones[b].length
+				x += (far*(cs*o.a-sn*o.c)-dx)*mix_rotation
+				y += (far*(sn*o.a+cs*o.c)-dy)*mix_rotation
+			} else if c.rotation!=0.0 { r += more }
+			_spin(bones, b, _half_turn(r)*mix_rotation)
+		}
+		_back(p, b)
+	}
+	for i in 0..c.count { _children(p, p.rig.lists[c.bones+i]) }
+}
+
+// ---- points of what slots show
+
+// The corners of a part in the world, x and y for each.
+fn _points(p: Pose, slot, part: int, out: [f32]) {
+	let bones = p.bones
+	let n = p.rig.numbers
+	let points = p.rig.parts[part].points
+	let corners = p.rig.parts[part].corners
+	let moved = p.slots[slot].part==part ? p.slots[slot].moved : 0
+	let from = p.rig.slots[slot].moved
+	if p.rig.parts[part].weighted==0 {
+		let b = bones[p.rig.slots[slot].bone]
+		let list = moved>0&&moved==p.rig.parts[part].numbers ? p.moved : n
+		let at = moved>0&&moved==p.rig.parts[part].numbers ? from : points
+		for i in 0..corners {
+			let x = list[at+2*i]
+			let y = list[at+2*i+1]
+			out[2*i] = x*b.a+y*b.b+b.world_x
+			out[2*i+1] = x*b.c+y*b.d+b.world_y
+		}
+		return
+	}
+	let more = p.moved
+	var at = points
+	var f = 0
+	for i in 0..corners {
+		let count = int(n[at])
+		at += 1
+		var wx: f32 = 0.0
+		var wy: f32 = 0.0
+		for k in 0..count {
+			let b = bones[int(n[at])]
+			var x = n[at+1]
+			var y = n[at+2]
+			let weight = n[at+3]
+			if f+1<moved {
+				x += more[from+f]
+				y += more[from+f+1]
+			}
+			wx += (x*b.a+y*b.b+b.world_x)*weight
+			wy += (x*b.c+y*b.d+b.world_y)*weight
+			at += 4
+			f += 2
+		}
+		out[2*i] = wx
+		out[2*i+1] = wy
+	}
+}
+
+// The part of a slot that is drawn, -1 for none.
+fn drawn(p: Pose, slot: int) -> int {
+	let part = p.slots[slot].part
+	if part<0||p.rig.parts[part].page<0||p.bones[p.rig.slots[slot].bone].active==0 { return -1 }
+	return p.rig.parts[part].kind<=rig.MESH ? part : -1
+}
+
+// The corners of what a slot draws.
+fn corners(p: Pose, slot: int) -> [f32] {
+	let part = drawn(p, slot)
+	if part<0 { return [] }
+	let out = array(2*p.rig.parts[part].corners, f32(0.0))
+	_points(p, slot, part, out)
+	return out
+}
+
+// Left, bottom, right and top of all that is drawn. Without anything `frame`, if it has a size.
+fn bounds(p: Pose, frame: [f32]) -> [f32] {
+	let box = [f32(1e30), 1e30, -1e30, -1e30]
+	for slot in p.order {
+		let at = corners(p, slot)
+		for i in 0..len(at)/2 {
+			box[0] = min(box[0], at[2*i])
+			box[1] = min(box[1], at[2*i+1])
+			box[2] = max(box[2], at[2*i])
+			box[3] = max(box[3], at[2*i+1])
+		}
+	}
+	if box[2]<=box[0]&&frame[2]>frame[0] { return frame }
+	return box[0]>box[2] ? [f32(0.0), 0.0, 0.0, 0.0] : box
+}
+
+// ---- clipping
+
+fn _area(p: [f32]) -> f32 {
+	var a: f32 = 0.0
+	let n = len(p)/2
+	for i in 0..n {
+		let j = (i+1)%n
+		a += p[2*i]*p[2*j+1]-p[2*j]*p[2*i+1]
+	}
+	return a
+}
+
+fn _side(x1, y1, x2, y2, x, y: f32) -> f32 = (x2-x1)*(y-y1)-(y2-y1)*(x-x1)
+
+fn _push_three(out, p: [f32], a, b, c: int) {
+	for i in [a, b, c] {
+		push(out, p[2*i])
+		push(out, p[2*i+1])
+	}
+}
+
+// A simple polygon as triangles counter-clockwise, six numbers each, by cutting off its ears.
+fn _ears(p: [f32]) -> [f32] {
+	let n = len(p)/2
+	let out: [f32] = []
+	if n<3 { return out }
+	let left: [int] = []
+	let turned = _area(p)<0.0
+	for i in 0..n { push(left, turned ? n-1-i : i) }
+	while len(left)>3 {
+		var ear = -1
+		for k in 0..len(left) {
+			let a = left[(k+len(left)-1)%len(left)]
+			let b = left[k]
+			let c = left[(k+1)%len(left)]
+			if (p[2*b]-p[2*a])*(p[2*c+1]-p[2*a+1])-(p[2*b+1]-p[2*a+1])*(p[2*c]-p[2*a])<=0.0 { continue }
+			var inside = false
+			for o in left {
+				if o==a||o==b||o==c { continue }
+				let x = p[2*o]
+				let y = p[2*o+1]
+				if _side(p[2*a], p[2*a+1], p[2*b], p[2*b+1], x, y)>=0.0&&_side(p[2*b], p[2*b+1], p[2*c], p[2*c+1], x, y)>=0.0&&_side(p[2*c], p[2*c+1], p[2*a], p[2*a+1], x, y)>=0.0 {
+					inside = true
+					break
+				}
+			}
+			if inside { continue }
+			_push_three(out, p, a, b, c)
+			ear = k
+			break
+		}
+		if ear<0 { break } // no polygon: what is cut stays
+		remove(left, ear)
+	}
+	if len(left)==3 {
+		let a = left[0]
+		let b = left[1]
+		let c = left[2]
+		_push_three(out, p, a, b, c)
+	}
+	return out
+}
+
+const _ROOM = 48 // numbers that a triangle cut three times can take: each cut at most doubles its corners
+
+// The `n` corners of `p` from `at` that are left of the line from 1 to 2, as `out` from `to`. How many.
+fn _cut(p: [f32], at, n: int, x1, y1, x2, y2: f32, out: [f32], to: int) -> int {
+	var w = to
+	var x = p[at]
+	var y = p[at+1]
+	var s1 = _side(x1, y1, x2, y2, x, y)
+	let first_x = x
+	let first_y = y
+	let first = s1
+	for i in 0..n {
+		let last = i==n-1
+		let next_x = last ? first_x : p[at+2*i+2]
+		let next_y = last ? first_y : p[at+2*i+3]
+		let s2 = last ? first : _side(x1, y1, x2, y2, next_x, next_y)
+		if s1>=0.0 {
+			out[w] = x
+			out[w+1] = y
+			w += 2
+		}
+		if (s1>=0.0)!=(s2>=0.0) {
+			let t = s1/(s1-s2)
+			out[w] = x+(next_x-x)*t
+			out[w+1] = y+(next_y-y)*t
+			w += 2
+		}
+		x = next_x
+		y = next_y
+		s1 = s2
+	}
+	return (w-to)/2
+}
+
+// The triangle in the first six numbers of `work` cut by the one that is counter-clockwise from `q` in `by`: its corners in `out` from `to`.
+fn _cut_three(work, by: [f32], q: int, out: [f32], to: int) -> int {
+	let a = _cut(work, 0, 3, by[q], by[q+1], by[q+2], by[q+3], work, 6)
+	if a<3 { return 0 }
+	let b = _cut(work, 6, a, by[q+2], by[q+3], by[q+4], by[q+5], work, 6+_ROOM)
+	if b<3 { return 0 }
+	let c = _cut(work, 6+_ROOM, b, by[q+4], by[q+5], by[q], by[q+1], out, to)
+	return c<3 ? 0 : c
+}
+
+// ---- triangles to draw
+
+value struct SpineCorner {
+	x, y, u, v: f32
+	colour: int // red in the lowest byte, not multiplied with its alpha
+}
+
+// Triangles that are drawn at once: corners from `base` on, `first` and `count` of their numbers.
+value struct SpineRun { page, blend, first, count, base: int }
+
+struct _Drawing {
+	pieces: [f32] // triangles of the polygon that cuts, six numbers each; empty: nothing cuts
+	made: [f32] // what is left of the triangles of a slot
+	from: [int] // the triangle and the corners of each
+	end: int // the last slot that it cuts
+	corners: [SpineCorner]
+	triangles: [u16]
+	runs: [SpineRun]
+	last: SpineRun // the one that is open
+	run_count, corner_count, triangle_count: int // also what there was no room for
+}
+
+fn _byte(x: f32) -> int = int(min(max(x, 0.0), 1.0)*255.0+0.5)
+
+const _MOST = 65535 // corners of a run
+
+// The run for `corners` more; the number of the first of them in it.
+fn _open(d: _Drawing, page, blend, corners: int) -> int {
+	let last = d.last
+	if d.run_count>0&&last.page==page&&last.blend==blend&&d.corner_count-last.base+corners<_MOST { return d.corner_count-last.base }
+	d.last = SpineRun { page, blend, first: d.triangle_count, count: 0, base: d.corner_count }
+	d.run_count += 1
+	return 0
+}
+
+// `count` numbers more in the run that is open.
+fn _close(d: _Drawing, count: int) {
+	d.last.count += count
+	if d.run_count<=len(d.runs) { d.runs[d.run_count-1] = d.last }
+}
+
+fn _put_corner(d: _Drawing, x, y, u, v: f32, colour: int) {
+	if d.corner_count<len(d.corners) { d.corners[d.corner_count] = SpineCorner { x, y, u, v, colour } }
+	d.corner_count += 1
+}
+
+fn _put_number(d: _Drawing, i: int) {
+	if d.triangle_count<len(d.triangles) { d.triangles[d.triangle_count] = i }
+	d.triangle_count += 1
+}
+
+const CORNERS = 0
+const TRIANGLES = 1
+const RUNS = 2
+
+fn _cut_by(p: Pose, d: _Drawing, slot, part: int) {
+	let polygon = array(2*p.rig.parts[part].corners, f32(0.0))
+	_points(p, slot, part, polygon)
+	d.pieces = _ears(polygon)
+	d.end = p.rig.parts[part].last_slot
+}
+
+// Everything that is seen, back to front, in runs of the same page and blending. `sizes` gets how many corners, numbers and runs there are; if
+// that is more than there is room for, the caller asks again with more.
+fn draw(p: Pose, to: [SpineCorner], triangles: [u16], runs: [SpineRun], sizes: [int]) {
+	let d = _Drawing { pieces: [], made: [], from: [], end: -1, corners: to, triangles, runs, last: SpineRun { page: 0, blend: 0, first: 0, count: 0, base: 0 }, run_count: 0, corner_count: 0, triangle_count: 0 }
+	let n = p.rig.numbers
+	let lists = p.rig.lists
+	let tint = p.colour
+	var most = 4
+	for s in p.slots {
+		if s.part>=0 { most = max(most, p.rig.parts[s.part].corners) }
+	}
+	let at = array(2*most, f32(0.0))
+	for slot in p.order {
+		let part = p.slots[slot].part
+		if part>=0&&p.rig.parts[part].kind==rig.CLIPPING&&p.bones[p.rig.slots[slot].bone].active!=0 {
+			if len(d.pieces)==0 { _cut_by(p, d, slot, part) } // one inside another does nothing
+			continue
+		}
+		if drawn(p, slot)>=0 {
+			let a = p.rig.parts[part]
+			let s = p.slots[slot]
+			let alpha = tint[3]*s.a*a.a
+			if alpha>0.0 {
+				_points(p, slot, part, at)
+				let colour = unchecked(_byte(tint[0]*s.r*a.r)|_byte(tint[1]*s.g*a.g)<<8|_byte(tint[2]*s.b*a.b)<<16|_byte(alpha)<<24)
+				let blend = p.rig.slots[slot].blend
+				if len(d.pieces)>0 { _clipped(p, d, a, blend, at, colour) } else if a.corners>0&&a.triangle_count>0 {
+					let first = _open(d, a.page, blend, a.corners)
+					let c = d.corner_count
+					let t = d.triangle_count
+					d.corner_count = c+a.corners
+					d.triangle_count = t+a.triangle_count
+					if c+a.corners<=len(to) {
+						for i in 0..a.corners { to[c+i] = SpineCorner { x: at[2*i], y: at[2*i+1], u: n[a.uv+2*i], v: n[a.uv+2*i+1], colour } }
+					}
+					if t+a.triangle_count<=len(triangles) {
+						for i in 0..a.triangle_count { triangles[t+i] = first+lists[a.triangles+i] }
+					}
+					_close(d, a.triangle_count)
+				}
+			}
+		}
+		if slot==d.end&&len(d.pieces)>0 { d.pieces = [] }
+	}
+	sizes[CORNERS] = d.corner_count
+	sizes[TRIANGLES] = d.triangle_count
+	sizes[RUNS] = d.run_count
+}
+
+// Each triangle cut by each piece, with places on the page from its place in the triangle.
+fn _clipped(p: Pose, d: _Drawing, a: rig.RigPart, blend: int, at: [f32], colour: int) {
+	let uv = p.rig.numbers
+	let lists = p.rig.lists
+	let pieces = d.pieces
+	let work = array(6+2*_ROOM, f32(0.0))
+	var made = d.made
+	var from = d.from
+	var count = 0
+	var corners = 0
+	for t in 0..a.triangle_count/3 {
+		let i = lists[a.triangles+3*t]
+		let j = lists[a.triangles+3*t+1]
+		let k = lists[a.triangles+3*t+2]
+		if abs((at[2*j+1]-at[2*k+1])*(at[2*i]-at[2*k])+(at[2*k]-at[2*j])*(at[2*i+1]-at[2*k+1]))<0.000000000001 { continue }
+		_three(work, at, i, j, k)
+		if _area_of_three(work)<0.0 { _three(work, at, i, k, j) }
+		for q in 0..len(pieces)/6 {
+			if 2*corners+_ROOM>len(made) { made = _longer(made, _ROOM) }
+			if 2*count+2>len(from) { from = _more(from) }
+			let n = _cut_three(work, pieces, 6*q, made, 2*corners)
+			if n==0||corners+n>=_MOST { continue }
+			corners += n
+			from[2*count] = t
+			from[2*count+1] = n
+			count += 1
+		}
+	}
+	d.made = made
+	d.from = from
+	if count==0 { return }
+	var first = _open(d, a.page, blend, corners)
+	var m = 0
+	for g in 0..count {
+		let t = from[2*g]
+		let n = from[2*g+1]
+		let i = lists[a.triangles+3*t]
+		let j = lists[a.triangles+3*t+1]
+		let k = lists[a.triangles+3*t+2]
+		let x2 = at[2*k]
+		let y2 = at[2*k+1]
+		let ax = at[2*j+1]-y2
+		let ay = x2-at[2*j]
+		let bx = y2-at[2*i+1]
+		let by = at[2*i]-x2
+		let det = ax*(at[2*i]-x2)+ay*(at[2*i+1]-y2)
+		let ui = uv[a.uv+2*i]
+		let uj = uv[a.uv+2*j]
+		let uk = uv[a.uv+2*k]
+		let vi = uv[a.uv+2*i+1]
+		let vj = uv[a.uv+2*j+1]
+		let vk = uv[a.uv+2*k+1]
+		for c in 0..n {
+			let x = made[m]
+			let y = made[m+1]
+			m += 2
+			let s0 = (ax*(x-x2)+ay*(y-y2))/det
+			let s1 = (bx*(x-x2)+by*(y-y2))/det
+			let s2 = 1.0-s0-s1
+			_put_corner(d, x, y, ui*s0+uj*s1+uk*s2, vi*s0+vj*s1+vk*s2, colour)
+		}
+		for c in 1..n-1 {
+			_put_number(d, first)
+			_put_number(d, first+c)
+			_put_number(d, first+c+1)
+		}
+		_close(d, 3*(n-2))
+		first += n
+	}
+}
+
+fn _three(out, at: [f32], i, j, k: int) {
+	out[0] = at[2*i]
+	out[1] = at[2*i+1]
+	out[2] = at[2*j]
+	out[3] = at[2*j+1]
+	out[4] = at[2*k]
+	out[5] = at[2*k+1]
+}
+
+// Twice the area of the first three corners, as _area adds it.
+fn _area_of_three(p: [f32]) -> f32 = (p[0]*p[3]-p[2]*p[1])+(p[2]*p[5]-p[4]*p[3])+(p[4]*p[1]-p[0]*p[5])
+
+fn _longer(a: [f32], more: int) -> [f32] {
+	let out = array(max(2*len(a), len(a)+16*more), f32(0.0))
+	for i in 0..len(a) { out[i] = a[i] }
+	return out
+}
+
+fn _more(a: [int]) -> [int] {
+	let out = array(2*len(a)+32, 0)
+	for i in 0..len(a) { out[i] = a[i] }
+	return out
+}
+
+// A matrix, column after column, that puts `box` with `pad` pixels around it in the middle of a picture. flip: upside down.
+fn fit(box: [f32], width, height: int, pad: f32, flip: bool, out: [f32]) {
+	let left = min(box[0], box[2])
+	let right = max(box[0], box[2])
+	let bottom = min(box[1], box[3])
+	let top = max(box[1], box[3])
+	let wide = max(f32(1.0), f32(width)-2.0*pad)
+	let high = max(f32(1.0), f32(height)-2.0*pad)
+	let scale = min(wide/max(right-left, f32(0.001)), high/max(top-bottom, f32(0.001)))
+	let x = 2.0*scale/f32(max(1, width))
+	let y = 2.0*scale/f32(max(1, height))*(flip ? -1.0 : 1.0)
+	for i in 0..16 { out[i] = 0.0 }
+	out[0] = x
+	out[5] = y
+	out[10] = 1.0
+	out[12] = -(left+right)*0.5*x
+	out[13] = -(bottom+top)*0.5*y
+	out[15] = 1.0
+}

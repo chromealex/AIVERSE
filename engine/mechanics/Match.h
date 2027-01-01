@@ -1,16 +1,34 @@
 #pragma once
 #include "engine/mechanics/Namespace.h"
+#include "engine/fledge/Objectives.h"
+#include <array>
 #include <cstdint>
 #include <map>
 #include <optional>
-#include <limits>
 #include <span>
+#include <utility>
+#include <vector>
 namespace nemi::lib::mechanics {
 enum class MatchPhase:uint8_t {Warmup,Live,Overtime,Intermission,Finished};
 struct MatchConfig {uint32_t warmupTicks=60,roundTicks=3600,overtimeTicks=600,intermissionTicks=120,roundsToWin=1,maxRounds=5;int64_t scoreToWin=10;};
 struct TeamScore {int64_t score=0;uint32_t wins=0;uint64_t lastEvent=0;};
 struct MatchState {std::map<int64_t,TeamScore> teams;MatchPhase phase=MatchPhase::Warmup;uint32_t phaseStart=0,lastTick=0,round=1;int64_t winner=0;bool initialized=false;};
-inline bool valid(const MatchConfig& c){return c.warmupTicks<=10000000&&c.roundTicks>0&&c.roundTicks<=10000000&&c.overtimeTicks<=10000000&&c.intermissionTicks<=10000000&&c.roundsToWin>0&&c.roundsToWin<=100&&c.maxRounds>=c.roundsToWin&&c.maxRounds<=1000&&c.scoreToWin>0;}
+
+// Rules and states as match_rounds.fdg takes them.
+namespace matchDetail {
+using Rules=std::array<int64_t,7>;
+inline Rules rules(const MatchConfig& c){return {c.warmupTicks,c.roundTicks,c.overtimeTicks,c.intermissionTicks,c.roundsToWin,c.maxRounds,c.scoreToWin};}
+inline std::vector<int64_t> teams(const MatchState& s){
+    std::vector<int64_t> out;out.reserve(4*s.teams.size());
+    for(const auto& [team,v]:s.teams)out.insert(out.end(),{team,v.score,int64_t(v.wins),int64_t(v.lastEvent)});
+    return out;
+}
+inline void back(std::span<const int64_t> words,MatchState& s){
+    auto at=words.begin();for(auto& [team,v]:s.teams){v={at[1],uint32_t(at[2]),uint64_t(at[3])};at+=4;}
+}
+}
+
+inline bool valid(const MatchConfig& c){return fledge::soundMatchRules(matchDetail::rules(c));}
 inline std::optional<MatchState> makeMatch(std::span<const int64_t> teams){
     if(teams.size()<2||teams.size()>200)return {};
     MatchState s;
@@ -18,36 +36,25 @@ inline std::optional<MatchState> makeMatch(std::span<const int64_t> teams){
     return s;
 }
 inline bool awardScore(MatchState& s,int64_t team,uint64_t event,int64_t points){
-    auto it=s.teams.find(team);if((s.phase!=MatchPhase::Live&&s.phase!=MatchPhase::Overtime)||it==s.teams.end()||event==0||event<=it->second.lastEvent||points<0||it->second.score>std::numeric_limits<int64_t>::max()-points)return false;
-    it->second.lastEvent=event;it->second.score+=points;return true;
+    auto it=s.teams.find(team);if(it==s.teams.end())return false;
+    std::array<int64_t,4> row{team,it->second.score,int64_t(it->second.wins),int64_t(it->second.lastEvent)};
+    if(!fledge::awardPoints(int64_t(s.phase),row,team,event,points))return false;
+    it->second.score=row[1];it->second.lastEvent=uint64_t(row[3]);return true;
 }
 inline std::pair<int64_t,int64_t> leadingTeam(const MatchState& s,bool wins=false){
-    int64_t leader=-1,best=-1;for(const auto& [team,value]:s.teams){auto score=wins?int64_t(value.wins):value.score;if(score>best){best=score;leader=team;}else if(score==best)leader=-1;}return {leader,best};
+    const auto lead=fledge::matchLead(matchDetail::teams(s),wins);return {lead.team,lead.most};
 }
 inline bool stepMatch(const MatchConfig& c,MatchState& s,uint32_t tick){
-    if(s.phaseStart>tick||!valid(c)||s.teams.size()<2||uint8_t(s.phase)>uint8_t(MatchPhase::Finished)||(s.initialized&&tick<=s.lastTick))return false;
-    if(!s.initialized){s.initialized=true;s.phaseStart=tick;}s.lastTick=tick;auto age=tick-s.phaseStart;
-    if(s.phase==MatchPhase::Finished)return true;
-    if(s.phase==MatchPhase::Warmup){if(age>=c.warmupTicks){s.phase=MatchPhase::Live;s.phaseStart=tick;}return true;}
-    if(s.phase==MatchPhase::Intermission){if(age>=c.intermissionTicks){++s.round;for(auto& [team,score]:s.teams){(void)team;score.score=0;}s.phase=MatchPhase::Live;s.phaseStart=tick;}return true;}
-    auto [leader,score]=leadingTeam(s);bool finish=leader>0&&score>=c.scoreToWin;
-    if(s.phase==MatchPhase::Live&&age>=c.roundTicks){
-        if(leader<0&&c.overtimeTicks){s.phase=MatchPhase::Overtime;s.phaseStart=tick;return true;}finish=true;
-    }
-    if(s.phase==MatchPhase::Overtime&&(leader>0||age>=c.overtimeTicks))finish=true;
-    if(!finish)return true;
-    if(leader>0)++s.teams.at(leader).wins;
-    if((leader>0&&s.teams.at(leader).wins>=c.roundsToWin)||s.round>=c.maxRounds){s.phase=MatchPhase::Finished;s.winner=leadingTeam(s,true).first;}
-    else {s.phase=MatchPhase::Intermission;s.phaseStart=tick;}return true;
+    std::array<int64_t,6> state{int64_t(s.phase),s.phaseStart,s.lastTick,s.round,s.winner,s.initialized};auto teams=matchDetail::teams(s);
+    if(!fledge::stepRounds(matchDetail::rules(c),state,teams,tick))return false;
+    s.phase=MatchPhase(state[0]);s.phaseStart=uint32_t(state[1]);s.lastTick=uint32_t(state[2]);s.round=uint32_t(state[3]);s.winner=state[4];s.initialized=state[5]!=0;
+    matchDetail::back(teams,s);return true;
 }
 struct CaptureState {int64_t owner=0,candidate=0;uint32_t progress=0,lastTick=0;bool initialized=false;};
 inline std::optional<bool> stepCapture(CaptureState& s,const std::map<int64_t,uint32_t>& occupants,uint32_t requiredTicks,uint32_t tick){
-    if(s.owner<0||s.candidate<0||s.progress>10000000||!requiredTicks||requiredTicks>10000000||(s.initialized&&tick<=s.lastTick))return {};
-    int64_t candidate=0;for(auto [team,count]:occupants){if(team<=0)return {};if(!count)continue;if(candidate){candidate=-1;break;}candidate=team;}
-    s.initialized=true;s.lastTick=tick;if(candidate<0)return false;
-    if(candidate==0){if(s.progress)--s.progress;return false;}
-    if(candidate==s.owner){s.progress=0;s.candidate=0;return false;}
-    if(candidate!=s.candidate){s.candidate=candidate;s.progress=0;}
-    if(++s.progress>=requiredTicks){s.owner=candidate;s.candidate=0;s.progress=0;return true;}return false;
+    std::vector<int64_t> there;there.reserve(2*occupants.size());for(auto [team,count]:occupants){there.push_back(team);there.push_back(count);}
+    std::array<int64_t,5> state{s.owner,s.candidate,s.progress,s.lastTick,s.initialized};
+    const auto taken=fledge::stepCaptureZone(state,there,requiredTicks,tick);if(taken<0)return {};
+    s={state[0],state[1],uint32_t(state[2]),uint32_t(state[3]),state[4]!=0};return taken>0;
 }
 }

@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('../../', import.meta.url);
-const source = fs.readFileSync(new URL('engine/gfx/webgpu/GfxWebGPU.cpp', root), 'utf8');
+const source = fs.readFileSync(new URL('engine/gfx/webgpu/fledge/WebGPUDevice.cpp', root), 'utf8');
 const callbacks = [...source.matchAll(/EM_ASM\(\{\s*(Module\.nemiWgslMisses = [\s\S]*?)\n\s*\},/g)].map(m => m[1]);
 assert.equal(callbacks.length, 2);
 // Check the C macro boundary too. Braces alone do not protect commas in EM_ASM.

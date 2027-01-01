@@ -1,0 +1,330 @@
+// Buildings and bridges that Studio makes: what a request may say, how materials of the project replace those of a style, and the recipe
+// that is saved beside a building. The host, apps/studio-native/StudioBuildingGeneration.h, reads the files, runs the generators of
+// engine/toolkit and lets them read what belongs to them alone: the features of a building and the shape of a bridge.
+use amounts
+use game_data as data
+use ops
+
+const _MOST_SEED = 2147483647.0
+
+fn _is_id(id: str) -> bool = id!=""&&len(id)<=48&&_is_plain(id, false)
+
+fn _is_plain(id: str, capitals: bool) -> bool {
+	for c in id {
+		if !(c>='a'&&c<='z'||c>='0'&&c<='9'||c=='-'||c=='_'||capitals&&c>='A'&&c<='Z') { return false }
+	}
+	return true
+}
+
+// Names of materials may have capital letters: "hazardY".
+fn _is_material(id: str) -> bool = id!=""&&len(id)<=64&&_is_plain(id, true)
+
+// The family of a style in the window. The older scifi-* and modern-* styles share one; every other one is its own.
+fn _setting(style: str) -> str {
+	if style=="scifi-space" { return style }
+	for family in ["scifi", "modern"] {
+		if starts_with(style, family+"-") { return family }
+	}
+	return style
+}
+
+// ---- requests
+
+fn _number(q: data.Node, key: str) -> f64 {
+	let x = data.member(q, key)
+	return x.kind==data.NUMBER&&is_f64(x.text) ? f64(x.text) : -1.0
+}
+
+// A number from 0 to `most`, or an error.
+fn _amount(q: data.Node, key: str, most: f64, whole: bool, wrong: str) -> f64! {
+	let x = _number(q, key)
+	if !(x>=0.0&&x<=most)||whole&&floor(x)!=x { fail(wrong) }
+	return x
+}
+
+fn _truth(q: data.Node, key: str) -> bool! {
+	if data.member(q, key).kind!=data.TRUTH { fail(key+" must be boolean") }
+	return data.member(q, key).text=="true"
+}
+
+const _DETAIL = "detailMode must be 'standard' or 'strata'"
+const _TEXTURE = "Texture resolution must be 128, 256 or 512"
+
+// What buildings and bridges share, put into `out` where the request says it.
+fn _shared(q, out: data.Node) -> ! {
+	if data.has_name(q, "textureResolution") {
+		let size = _number(q, "textureResolution")
+		if size!=128.0&&size!=256.0&&size!=512.0 { fail(_TEXTURE) }
+		data.put(out, "textureResolution", ops.whole_node(long(size)))
+	}
+	if data.has_name(q, "detailMode") {
+		let mode = data.member(q, "detailMode")
+		if mode.kind!=data.TEXT||mode.text!="standard"&&mode.text!="strata" { fail(_DETAIL) }
+		data.put(out, "detailMode", mode)
+	}
+	if data.has_name(q, "generateVisualLods") { data.put(out, "generateVisualLods", ops.truth(_truth(q, "generateVisualLods")?)) }
+}
+
+fn _is_on(at: data.Node, key: str) -> bool = data.text_in(at, key, "")=="true"||data.member(at, key).text=="true"
+
+// A building: the request with known keys only, all of them right; and "saved", the start of its recipe.
+fn _building(q: data.Node) -> data.Node! {
+	if q.kind!=data.OBJECT { fail("Building request must be an object") }
+	let out = data.new_object()
+	let style = data.text_in(q, "style", "")
+	let kind = data.text_in(q, "function", "")
+	let features = data.text_in(q, "mode", "")=="features"
+	if !_is_id(style)||!features&&!_is_id(kind) { fail("Choose a valid style and building function") }
+	data.put(out, "style", data.text_of(style))
+	data.put(out, "function", data.text_of(kind))
+	data.put(out, "features", ops.truth(features))
+	if data.member(q, "seed").kind!=data.NUMBER { fail("Building seed must be a nonnegative integer") }
+	let seed = _amount(q, "seed", _MOST_SEED, true, "Building seed must be an integer from 0 to 2147483647")?
+	data.put(out, "seed", ops.whole_node(long(seed)))
+	_shared(q, out)?
+	for key in ["uniqueAtlas", "roofParapet"] {
+		if data.has_name(q, key) { data.put(out, key, ops.truth(_truth(q, key)?)) }
+	}
+	if data.has_name(q, "targetTriangles") {
+		let count = _amount(q, "targetTriangles", 2000000.0, true, "targetTriangles must be an integer from 0 to 2000000")?
+		data.put(out, "targetTriangles", ops.whole_node(long(count)))
+	}
+	if data.has_name(q, "footingDepth") {
+		_amount(q, "footingDepth", 8.0, false, "footingDepth must be between 0 and 8 metres")?
+		data.put(out, "footingDepth", data.member(q, "footingDepth"))
+	}
+	if data.has_name(q, "windowLighting") {
+		let light = data.member(q, "windowLighting")
+		if light.kind!=data.TEXT||light.text!="day"&&light.text!="evening"&&light.text!="all" { fail("windowLighting must be 'day', 'evening' or 'all'") }
+		data.put(out, "windowLighting", light)
+	}
+	if data.has_name(q, "facadeSign") {
+		let sign = data.member(q, "facadeSign")
+		if sign.kind!=data.TEXT { fail("facadeSign must be a string") }
+		if len(sign.text)>64 { fail("facadeSign must be at most 64 bytes") }
+		for c in sign.text { if int(c)<32 { fail("facadeSign contains invalid control characters") } }
+		data.put(out, "facadeSign", sign)
+	}
+	if _is_on(out, "generateVisualLods")&&_is_on(out, "uniqueAtlas") { fail("Semantic LOD requires tiled textures (disable uniqueAtlas)") }
+	if _is_on(out, "generateVisualLods")&&data.text_in(out, "detailMode", "")=="strata" {
+		fail("STRATA mode requires a single high-poly LOD0 mesh (disable generateVisualLods)")
+	}
+	for key in ["width", "height", "depth"] {
+		if data.member(q, key).kind!=data.NUMBER { fail("Building "+key+" must be a number in metres") }
+		let size = _number(q, key)
+		if !(size>0.0&&size<=160.0) { fail("Building "+key+" is outside supported limits") }
+		data.put(out, key, data.member(q, key))
+	}
+	if data.has_name(q, "materialBindings") { data.put(out, "materialBindings", _bindings(data.member(q, "materialBindings"))?) }
+	if data.has_name(q, "setting")&&data.text_in(q, "setting", "")!=_setting(style) { fail("Style does not belong to the selected setting") }
+	data.put(out, "saved", _saved(out))
+	return out
+}
+
+// The materials of the project by those of the style that they replace, in the order of the names.
+fn _bindings(given: data.Node) -> data.Node! {
+	if given.kind!=data.OBJECT||len(given.names)>64 { fail("Material overrides must be an object of at most 64 slots") }
+	for i in 0..len(given.names) {
+		if !_is_material(given.names[i])||given.items[i].kind!=data.TEXT||!_is_material(given.items[i].text) {
+			fail("Invalid style material slot or project material identifier")
+		}
+	}
+	let names = copy(given.names)
+	sort(names)
+	let out = data.new_object()
+	for name in names { data.put(out, name, data.member(given, name)) }
+	return out
+}
+
+fn _metres(q: data.Node, key: str) -> data.Node {
+	return data.Node { kind: data.NUMBER, text: amounts.short(f64(f32(_number(q, key))), 3), names: [], items: [] }
+}
+
+// Only what is not usual; the features of a building and its materials are added by the host.
+fn _saved(b: data.Node) -> data.Node {
+	let features = _is_on(b, "features")
+	let out = data.new_object()
+	data.put(out, "schema", data.number_of(1))
+	data.put(out, "style", data.member(b, "style"))
+	data.put(out, "mode", data.text_of(features ? "features" : "preset"))
+	data.put(out, "function", features ? data.text_of("") : data.member(b, "function"))
+	data.put(out, "seed", data.member(b, "seed"))
+	if data.text_in(b, "detailMode", "")=="strata" { data.put(out, "detailMode", data.member(b, "detailMode")) }
+	if data.has_name(b, "targetTriangles")&&_number(b, "targetTriangles")>0.0 { data.put(out, "targetTriangles", data.member(b, "targetTriangles")) }
+	if data.has_name(b, "footingDepth")&&f32(_number(b, "footingDepth"))>0.0 { data.put(out, "footingDepth", _metres(b, "footingDepth")) }
+	let light = data.text_in(b, "windowLighting", "day")
+	if light!="day" { data.put(out, "windowLighting", data.text_of(light)) }
+	if data.text_in(b, "facadeSign", "")!="" { data.put(out, "facadeSign", data.member(b, "facadeSign")) }
+	if data.has_name(b, "textureResolution") { data.put(out, "textureResolution", data.member(b, "textureResolution")) }
+	for key in ["uniqueAtlas", "generateVisualLods"] {
+		if _is_on(b, key) { data.put(out, key, ops.truth(true)) }
+	}
+	if len(data.member(b, "materialBindings").names)>0 { data.put(out, "materialBindings", data.member(b, "materialBindings")) }
+	for key in ["width", "height", "depth"] { data.put(out, key, _metres(b, key)) }
+	return out
+}
+
+// A bridge: only what the reader of its shape does not know.
+fn _bridge(q: data.Node) -> data.Node! {
+	if q.kind!=data.OBJECT { fail("Bridge request must be an object") }
+	let style = data.text_in(q, "style", data.has_name(q, "style") ? "" : "modern")
+	if !_is_id(style) { fail("Invalid architectural style for bridge") }
+	let out = data.new_object()
+	data.put(out, "style", data.text_of(style))
+	if data.has_name(q, "seed") {
+		let seed = _amount(q, "seed", _MOST_SEED, true, "Bridge seed must be an integer from 0 to 2147483647")?
+		data.put(out, "seed", ops.whole_node(long(seed)))
+	}
+	_shared(q, out)?
+	return out
+}
+
+// {"style"}: the keys that a recipe on the disk may bring into a new request, and the family of the style.
+fn _recipe(q: data.Node) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "keys", ops.words([
+		"style", "mode", "function", "seed", "width", "height", "depth", "floors", "roomsX", "roomsZ", "footprint", "floorFootprints",
+		"walkableSetbacks", "cornerChamfers", "damageZones", "interiorProfile", "furnitureDensity", "interiorLighting", "interiorDecor",
+		"roomUses", "features", "materialBindings", "textureResolution", "uniqueAtlas", "generateVisualLods", "detailMode", "targetTriangles",
+		"footingDepth", "pgsExterior", "facadeSign", "roofParapet", "windowLighting", "roofProfile", "roofRise",
+	]))
+	data.put(out, "setting", data.text_of(_setting(data.text_in(q, "style", ""))))
+	return out
+}
+
+// ---- materials
+
+let _SHARES = ["metallic", "roughness", "emissiveStrength", "normalScale", "occlusionStrength"]
+let _MOST = [1.0, 1.0, 100.0, 16.0, 1.0]
+let _MAPS = ["texture", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"]
+
+// What a material of the project says about one of a style: "set" with checked values and "maps" with [key, GUID or path in content, ""
+// for none]. What is wrong comes back, or an empty text.
+fn _painted(m: data.Node, name: str, set, maps: data.Node) -> str {
+	for i in 0..len(_SHARES) {
+		if !data.has_name(m, _SHARES[i]) { continue }
+		let x = _number(m, _SHARES[i])
+		if !(x>=0.0&&x<=_MOST[i]) { return "Invalid PBR "+_SHARES[i]+" on "+name }
+		data.put(set, _SHARES[i], data.member(m, _SHARES[i]))
+	}
+	for key in ["uvScale", "uvOffset"] {
+		if !data.has_name(m, key) { continue }
+		let pair = data.member(m, key)
+		if pair.kind!=data.LIST||len(pair.items)!=2 { return key+" must be [u,v]" }
+		for x in pair.items {
+			if x.kind!=data.NUMBER||!is_f64(x.text)||abs(f64(x.text))>1024.0 { return "Invalid material UV transform" }
+		}
+		data.put(set, key, pair)
+	}
+	for key in ["color", "emissive"] {
+		if !data.has_name(m, key) { continue }
+		let color = data.member(m, key)
+		if color.kind!=data.LIST||len(color.items)<3 { return "Invalid PBR colour array in "+name }
+		for x in color.items[0..3] {
+			if x.kind!=data.NUMBER||!is_f64(x.text)||f64(x.text)<0.0||f64(x.text)>1.0 { return "Invalid PBR colour channel in "+name }
+		}
+		data.put(set, key, color)
+	}
+	for key in _MAPS {
+		if !data.has_name(m, key) { continue }
+		let map = data.member(m, key)
+		if map.kind!=data.TEXT { return "Texture must be an Assets GUID, not a path" }
+		// Materials are saved with paths; the catalog of the host gives their GUIDs.
+		let path = starts_with(map.text, "content/") ? map.text[8..] : ""
+		if map.text!=""&&!is_guid(map.text) {
+			if !starts_with(map.text, "content/") { return "Material texture must be an Assets GUID or content path" }
+			if path==""||contains(path, "..")||path[0]=='/'||contains(path, "\\") { return "Unsafe material texture reference" }
+		}
+		push(maps.items, ops.words([key, map.text]))
+	}
+	return ""
+}
+
+fn is_guid(s: str) -> bool {
+	for c in s { if !(c>='0'&&c<='9'||c>='a'&&c<='f') { return false } }
+	return len(s)==32
+}
+
+// {"slots": the materials of the style, "bindings", "library"}: for each one that is replaced {"slot": its number, "set", "maps"}, with the
+// "error" at which to stop once its maps are found.
+fn _paint(q: data.Node) -> data.Node! {
+	let slots = data.member(q, "slots").items
+	let bindings = data.member(q, "bindings")
+	let out = data.new_list()
+	let used: {str: bool} = {}
+	for i in 0..len(slots) {
+		if !data.has_name(bindings, slots[i].text) { continue }
+		used[slots[i].text] = true
+		let name = data.text_in(bindings, slots[i].text, "")
+		let m = data.member(data.member(q, "library"), name)
+		let row = data.new_object()
+		push(out.items, row)
+		let set = data.new_object()
+		let maps = data.new_list()
+		let wrong = m.kind==data.OBJECT ? _painted(m, name, set, maps) : "Unknown project material: "+name
+		data.put(row, "slot", data.number_of(i))
+		data.put(row, "set", set)
+		data.put(row, "maps", maps)
+		if wrong!="" {
+			data.put(row, "error", data.text_of(wrong))
+			return out
+		}
+	}
+	if len(used)!=len(bindings.names) { data.put(_last(out), "error", data.text_of("Material binding references a missing architecture style slot")) }
+	return out
+}
+
+fn _last(list: data.Node) -> data.Node {
+	if len(list.items)==0 { push(list.items, data.new_object()) }
+	return list.items[len(list.items)-1]
+}
+
+// ---- names
+
+fn _labels(rows: [str]) -> data.Node {
+	let out = data.new_list()
+	for row in rows {
+		let at = find(row, " ")
+		let one = data.new_object()
+		data.put(one, "id", data.text_of(row[0..at]))
+		data.put(one, "name", data.text_of(row[at+1..]))
+		push(out.items, one)
+	}
+	return out
+}
+
+// {"styles": their ids}: the family of each, and the schemes and materials of bridges.
+fn _names(q: data.Node) -> data.Node! {
+	let out = data.new_object()
+	data.put(out, "settings", ops.words(map(data.member(q, "styles").items, x => _setting(x.text))))
+	data.put(out, "bridgeSchemes", _labels([
+		"beam Beam (simply supported)", "continuous-beam Continuous beam (haunched)", "cantilever Cantilever (Gerber)",
+		"frame Rigid frame (slanted legs)", "frame-suspended Frame-suspended", "arch-under Arch under-deck (viaduct)",
+		"arch-through Arch through / tied-arch", "truss-deck Deck truss (under-deck)", "truss-through Through truss (over-deck)",
+		"cable-stayed Cable-stayed (pylons + fan)", "suspension Suspension (catenary cables)", "combined Combined (arch + truss + hangers)",
+		"movable-bascule Movable bascule (double-leaf)", "movable-lift Movable vertical-lift", "movable-swing Movable swing (central pivot)",
+		"pontoon Pontoon (floating NEREID)",
+	]))
+	data.put(out, "bridgeMaterials", _labels([
+		"steel Structural steel", "rc-prestressed Prestressed concrete box", "rc-precast Precast RC beams", "stone Stone masonry",
+		"timber Timber trestle",
+	]))
+	return out
+}
+
+fn part_of(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op {
+	return ops.Op { name: name, about: "", schema: "{}", needs: "", run: a => run(a.params) }
+}
+
+// The functions by their names. They have an entry of their own, so that the page of examples/world/building-caverns-web holds nothing else.
+fn table() -> [ops.Op] {
+	return [
+		part_of("building", _building),
+		part_of("bridge", _bridge),
+		part_of("recipe", _recipe),
+		part_of("paint", _paint),
+		part_of("names", _names),
+		part_of("is_style", q => ops.truth(_is_id(data.text_in(q, "id", "")))),
+		part_of("is_material", q => ops.truth(_is_material(data.text_in(q, "id", "")))),
+	]
+}

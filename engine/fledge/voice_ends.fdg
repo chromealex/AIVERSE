@@ -1,0 +1,266 @@
+// The two ends of a voice on its way: from a microphone to packets, and from the packets of one speaker to sound
+// (engine/voice/VoiceTransmitter.h, JitterBuffer.h). Both live in a memory of their own, so nothing here may leave data behind.
+// The codec is a C library that only games with voice chat link, so the host calls it.
+use math
+use voice_net as net
+use voice_sound as sound
+
+extern fn _copy(to, from: ptr, n: long) = "memcpy"
+extern fn _take(to: [f32], from: ptr, n: long) = "memcpy"
+extern fn _give(to: ptr, from: [f32], n: long) = "memcpy"
+extern fn _bytes(a: [u8], from: long) -> ptr = "fdg_c_offset"
+// The address inside an array; `from` counts bytes.
+extern fn _floats(a: [f32], from: long) -> ptr = "fdg_c_offset"
+extern fn _ints(a: [int], from: long) -> ptr = "fdg_c_offset"
+
+const FRAME = 960 // samples of 20 ms
+
+// What the codec is asked: (what, its number, from, how much, to, how much or a flag). Where nothing is read or written the pointers mean
+// nothing. The number is 0 where there is no codec.
+enum VoiceCodecAsk {
+	NEW_WRITER
+	NEW_READER
+	FREE_WRITER
+	FREE_READER
+	SET    // from: bits a second, effort 0 to 10, repair of lost frames 0 or 1, % of loss, quiet frames are left out 0 or 1
+	WRITE  // samples to bytes: how many, or less than 0
+	READ   // bytes to samples: how many; the flag asks for the frame before these bytes, 0 bytes: a guess
+	FORGET // what the reader heard so far
+}
+
+// What the player set for the microphone.
+value struct TalkSetup {
+	quieter: f32 // dB that noise loses
+	above: f32   // dB above the background that count as speech
+	mode: int    // 0 open microphone, 1 push to talk, 2 muted
+	channel: int
+	bits: int    // a second
+	effort: int  // 0 to 10
+	loss: int    // % that the others lose
+	high_pass: bool
+	denoise: bool
+	loudness: bool
+	repair: bool
+	pauses: bool // may silence be left out?
+}
+
+const SETUP = 12 // numbers of the host for it, in this order; 0 is no
+const _FRAME_BYTES = 4*FRAME
+
+fn setup_of(n: [f32]) -> TalkSetup {
+	return TalkSetup {
+		quieter: n[0], above: n[1], mode: int(n[2]), channel: int(n[3]), bits: int(n[4]), effort: int(n[5]), loss: int(n[6]), high_pass: n[7]!=0.0,
+		denoise: n[8]!=0.0, loudness: n[9]!=0.0, repair: n[10]!=0.0, pauses: n[11]!=0.0
+	}
+}
+
+struct Talk {
+	codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long
+	writer: long
+	speaker: long
+	setup: TalkSetup
+	chain: [sound.Chain]
+	quiet: [sound.Quiet]
+	bins: [sound.Bin]
+	memory: [f32]
+	bytes: [u8]
+	packet: [u8]
+	numbers: [int]
+	seq: int
+	held: bool
+	talking: bool // the last frame was sent
+	speech: bool
+}
+
+fn new_talk(codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long, speaker: long, setup: TalkSetup) -> Talk {
+	let bins = array(sound.BINS, sound.Bin { noise: 1.0, smooth: 1.0, gain: 1.0, ratio: 1.0 })
+	let memory = array(sound.SOUND, f32(0.0))
+	sound.quiet_start(bins, memory)
+	let numbers = array(5, 0)
+	let t = Talk {
+		codec, writer: codec(NEW_WRITER, 0, _ints(numbers, 0), 0, _ints(numbers, 0), 0), speaker, setup,
+		chain: [
+			sound.Chain {
+				rumble_x: 0.0, rumble_y: 0.0, threshold: 9.0, attack: 2, hangover: 12, background: -70.0, level: -120.0, run: 0, hang: 0, target: -20.0,
+				most: 24.0, least: -12.0, slew: 0.5, limit: -1.0, gain: 0.0, open: false, known: false, cut_rumble: true, cut_noise: true, even: true
+			}
+		],
+		quiet: [sound.Quiet { strength: 24.0, keep: 0.96, smooth: 0.7, rise: 1.004, bias: 2.0, floor: 0.0, fill: 0 }],
+		bins, memory, bytes: array(net.MOST, 0), packet: array(net.HEAD+net.MOST, 0), numbers, seq: 0, held: false, talking: false, speech: false
+	}
+	set_talk(t, setup)
+	return t
+}
+
+fn set_talk(t: Talk, setup: TalkSetup) {
+	t.setup = setup
+	t.quiet[0].strength = setup.quieter
+	t.chain[0].threshold = setup.above
+	t.chain[0].cut_rumble = setup.high_pass
+	t.chain[0].cut_noise = setup.denoise
+	t.chain[0].even = setup.loudness
+	if t.writer==0 { return }
+	t.numbers[0] = math.clamp(setup.bits, 6000, 64000)
+	t.numbers[1] = math.clamp(setup.effort, 0, 10)
+	t.numbers[2] = setup.repair ? 1 : 0
+	t.numbers[3] = math.clamp(setup.loss, 0, 50)
+	t.numbers[4] = setup.pauses ? 1 : 0
+	t.codec(SET, t.writer, _ints(t.numbers, 0), 5, _ints(t.numbers, 0), 0)
+}
+
+fn end_talk(t: Talk) {
+	if t.writer!=0 { t.codec(FREE_WRITER, t.writer, _ints(t.numbers, 0), 0, _ints(t.numbers, 0), 0) }
+	t.writer = 0
+}
+
+// Takes 20 ms of the microphone, which change in place, and puts the packet that goes out into t.packet. Gives its size, or 0. The
+// sound is looked at even when nothing is sent, so that the background and the meter stay right.
+fn say(t: Talk, samples: [f32]) -> int {
+	t.speech = sound.frame(samples, t.chain, t.quiet, t.bins, t.memory)
+	let send = t.setup.mode==0 ? t.speech : t.setup.mode==1&&t.held
+	let was = t.talking
+	t.talking = send
+	if !send&&!was { return 0 }
+	var n = 0
+	if send {
+		n = t.writer==0 ? -1 : int(t.codec(WRITE, t.writer, _floats(samples, 0), FRAME, _bytes(t.bytes, 0), net.MOST))
+	}
+	let seq = t.seq
+	t.seq = (seq+1)&65535
+	if send&&n<=2 { return 0 } // silence, or nothing: the others fill it
+	net.write(net.PacketHead { speaker: t.speaker, seq, size: n, channel: t.setup.channel, flags: !send ? net.LAST : t.setup.repair ? 2 : 0 }, t.bytes, t.packet)
+	return net.HEAD+n
+}
+
+struct Ear {
+	codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long
+	reader: long
+	buffer: [net.JitterBuffer]
+	slots: [net.JitterSlot]
+	counts: [net.JitterCounts]
+	sound: [u8] // net.MOST bytes for each slot
+}
+
+fn new_ear(codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long, least, most: int, counts: [net.JitterCounts]) -> Ear {
+	let heard: [u8] = array(net.SLOTS*net.MOST, 0)
+	let e = Ear {
+		codec, reader: codec(NEW_READER, 0, _bytes(heard, 0), 0, _bytes(heard, 0), 0),
+		buffer: [net.JitterBuffer { last_ms: 0, jitter: 0.0, least, most, missing: 0, boost: 0, calm: 0, next: 0, first: 0, last: 0, playing: false, has_first: false, has_last: false }],
+		slots: array(net.SLOTS, net.JitterSlot { seq: 0, size: 0, flags: 0, full: false }),
+		counts,
+		sound: heard
+	}
+	net.start(e.buffer, e.slots, e.counts)
+	return e
+}
+
+fn end_ear(e: Ear) {
+	if e.reader!=0 { e.codec(FREE_READER, e.reader, _bytes(e.sound, 0), 0, _bytes(e.sound, 0), 0) }
+	e.reader = 0
+}
+
+fn forget(e: Ear) {
+	net.start(e.buffer, e.slots, e.counts)
+	if e.reader!=0 { e.codec(FORGET, e.reader, _bytes(e.sound, 0), 0, _bytes(e.sound, 0), 0) }
+}
+
+// A packet with `size` bytes of sound at p.
+fn arrive(e: Ear, seq, flags, size: int, now: long, p: ptr) {
+	if size>net.MOST { return }
+	let at = net.arrive(e.buffer, e.slots, e.counts, seq, flags, size, now)
+	if at>=0&&size>0 { _copy(_bytes(e.sound, at*net.MOST), p, size) }
+}
+
+fn _quiet(out: [f32]) {
+	for i in 0..FRAME { out[i] = 0.0 }
+}
+
+fn _guess(e: Ear, out: [f32]) {
+	if e.codec(READ, e.reader, _bytes(e.sound, 0), 0, _floats(out, 0), 0)!=FRAME { _quiet(out) }
+}
+
+// The next 20 ms.
+fn hear(e: Ear, out: [f32]) -> net.FrameKind {
+	let step = net.pull(e.buffer, e.slots, e.counts)
+	if step.kind==Silence||e.reader==0 {
+		_quiet(out)
+		if step.kind!=Decoded { return step.kind }
+	} else if step.kind==Concealed {
+		_guess(e, out)
+		return Concealed
+	} else {
+		let n = e.codec(READ, e.reader, _bytes(e.sound, step.slot*net.MOST), e.slots[step.slot].size, _floats(out, 0), step.kind==Fec ? 1 : 0)
+		if n==FRAME { return step.kind }
+		_guess(e, out)
+		if step.kind==Fec { return Fec }
+	}
+	net.broken(e.counts)
+	return Concealed
+}
+
+// The operations take addresses: a view of an array of the host would stay in the memory of the object, 16 bytes for each call.
+enum TalkOp {
+	SAY    // the samples at p, in place; gives the size of the packet
+	PACKET // so many bytes of it to p
+	HOLD
+	SET_UP // SETUP numbers at p
+	CLOSE_TALK
+}
+
+fn open_talk(codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long, speaker: long, setup: [f32]) -> fn(TalkOp, long, ptr) -> long {
+	let t = new_talk(codec, speaker, setup_of(setup))
+	let samples = array(FRAME, f32(0.0))
+	return (op, x, p) => _talk(t, samples, op, x, p)
+}
+
+fn _talk(t: Talk, samples: [f32], op: TalkOp, x: long, p: ptr) -> long {
+	match op {
+		TalkOp.SAY => {
+			_take(samples, p, _FRAME_BYTES)
+			let n = say(t, samples)
+			_give(p, samples, _FRAME_BYTES)
+			return long(n)
+		}
+		TalkOp.PACKET => _copy(p, _bytes(t.packet, 0), x)
+		TalkOp.HOLD => { t.held = x!=0 }
+		TalkOp.SET_UP => {
+			_take(samples, p, 4*SETUP)
+			set_talk(t, setup_of(samples))
+		}
+		TalkOp.CLOSE_TALK => end_talk(t)
+	}
+	return 0
+}
+
+enum EarOp {
+	ARRIVE // x: number|flags<<16|bytes<<24, y: when, p: the bytes
+	HEAR   // 20 ms to p; gives the kind
+	EMPTY
+	CLOSE_EAR
+}
+
+// `counts`: one item in the memory of the host, which can look at it at any time. An answer has 16 in it while somebody speaks.
+fn open_ear(codec: fn(VoiceCodecAsk, long, ptr, int, ptr, int) -> long, least, most: int, counts: [net.JitterCounts]) -> fn(EarOp, long, long, ptr) -> long {
+	let e = new_ear(codec, least, most, counts)
+	let samples = array(FRAME, f32(0.0))
+	return (op, x, y, p) => _ear(e, samples, op, x, y, p)
+}
+
+fn _ear(e: Ear, samples: [f32], op: EarOp, x, y: long, p: ptr) -> long {
+	var r: long = 0
+	match op {
+		EarOp.ARRIVE => arrive(e, int(x&65535), int((x>>16)&255), int(x>>24), y, p)
+		EarOp.HEAR => {
+			r = match hear(e, samples) {
+				Silence => 0
+				Decoded => 1
+				Fec => 2
+				Concealed => 3
+			}
+			_give(p, samples, _FRAME_BYTES)
+		}
+		EarOp.EMPTY => forget(e)
+		EarOp.CLOSE_EAR => end_ear(e)
+	}
+	return r+(e.buffer[0].playing ? 16 : 0)
+}

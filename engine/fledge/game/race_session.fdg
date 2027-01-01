@@ -1,0 +1,439 @@
+use game/clones
+use game/num
+use game/pairs
+use game/race_bot
+use game/race_course
+use game/vec
+use game/vehicle_controllers
+
+const RACE_SESSION_MAX_TICKS: long = 100000000
+
+struct RaceView {
+	enabled: bool
+	phase: int
+	racer: long
+	place: int
+	racers: int
+	lap: int
+	laps: int
+	checkpoint: int
+	checkpoints: int
+	countdown_ticks: long
+	wrong_way: bool
+	finished: bool
+	winner: long
+	order: [long]
+}
+
+struct RaceSessionState {
+	phase: RacePhase
+	go_tick: long
+	first_finish_tick: long
+	end_tick: long
+	last_input_tick: long
+	last_tick: long
+	race: race_course.RaceState
+	bots: {long: race_bot.RaceBotState}
+	standings: [race_course.RaceStanding]
+	first_finished: bool
+	inputs_initialized: bool
+	initialized: bool
+}
+
+enum RacePhase { Countdown, Running, Finished }
+
+fn ordinal_race_phase(x: RacePhase) -> int {
+	return match x {
+		Countdown => 0
+		Running => 1
+		Finished => 2
+	}
+}
+
+fn race_phase_of(n: int) -> RacePhase {
+	if n==1 { return RacePhase.Running }
+	if n==2 { return RacePhase.Finished }
+	return RacePhase.Countdown
+}
+
+struct RaceSessionConfig {
+	countdown_ticks: long
+	finish_grace_ticks: long
+	timeout_ticks: long
+	race: race_course.RaceConfig
+	bot: race_bot.RaceBotConfig
+}
+
+struct RaceSessionReport {
+	race: race_course.RaceReport
+	session: [RaceSessionEventKind]
+}
+
+enum RaceSessionEventKind { None, Started, Ended }
+
+fn ordinal_race_session_event_kind(x: RaceSessionEventKind) -> int {
+	return match x {
+		None => 0
+		Started => 1
+		Ended => 2
+	}
+}
+
+fn race_session_event_kind_of(n: int) -> RaceSessionEventKind {
+	if n==1 { return RaceSessionEventKind.Started }
+	if n==2 { return RaceSessionEventKind.Ended }
+	return RaceSessionEventKind.None
+}
+
+struct RaceDriver {
+	racer: long
+	position: vec.V3
+	velocity: vec.V3
+	yaw: num.Num
+	input: vehicle_controllers.VehicleInput
+}
+
+struct RaceSessionInput {
+	racer: long
+	input: vehicle_controllers.VehicleInput
+	bot: bool
+}
+
+struct RaceSessionRacer {
+	id: long
+	bot: bool
+}
+
+fn new_race_session_report() -> RaceSessionReport {
+	return RaceSessionReport {
+		race: race_course.new_race_report(),
+		session: []
+	}
+}
+
+fn new_race_session_input() -> RaceSessionInput {
+	return RaceSessionInput {
+		racer: 0,
+		input: vehicle_controllers.new_vehicle_input(),
+		bot: false
+	}
+}
+
+fn new_race_view() -> RaceView {
+	return RaceView {
+		enabled: false,
+		phase: 0,
+		racer: 0,
+		place: 0,
+		racers: 0,
+		lap: 0,
+		laps: 0,
+		checkpoint: 0,
+		checkpoints: 0,
+		countdown_ticks: 0,
+		wrong_way: false,
+		finished: false,
+		winner: 0,
+		order: []
+	}
+}
+
+fn new_race_session_state() -> RaceSessionState {
+	return RaceSessionState {
+		phase: RacePhase.Countdown,
+		go_tick: 0,
+		first_finish_tick: 0,
+		end_tick: 0,
+		last_input_tick: 0,
+		last_tick: 0,
+		race: race_course.new_race_state(),
+		bots: {},
+		standings: [],
+		first_finished: false,
+		inputs_initialized: false,
+		initialized: false
+	}
+}
+
+fn clone_race_session_input(x: RaceSessionInput) -> RaceSessionInput = RaceSessionInput { racer: x.racer, input: vehicle_controllers.clone_vehicle_input(x.input), bot: x.bot }
+
+fn become_race_session_input(x, from: RaceSessionInput) {
+	x.racer = from.racer
+	x.input = vehicle_controllers.clone_vehicle_input(from.input)
+	x.bot = from.bot
+}
+
+fn clone_race_session_state(x: RaceSessionState) -> RaceSessionState = RaceSessionState { phase: x.phase, go_tick: x.go_tick, first_finish_tick: x.first_finish_tick, end_tick: x.end_tick, last_input_tick: x.last_input_tick, last_tick: x.last_tick, race: race_course.clone_race_state(x.race), bots: clones.clone_map_long_race_bot_state(x.bots), standings: clones.clone_list_race_standing(x.standings), first_finished: x.first_finished, inputs_initialized: x.inputs_initialized, initialized: x.initialized }
+
+fn become_race_session_state(x, from: RaceSessionState) {
+	x.phase = from.phase
+	x.go_tick = from.go_tick
+	x.first_finish_tick = from.first_finish_tick
+	x.end_tick = from.end_tick
+	x.last_input_tick = from.last_input_tick
+	x.last_tick = from.last_tick
+	x.race = race_course.clone_race_state(from.race)
+	x.bots = clones.clone_map_long_race_bot_state(from.bots)
+	x.standings = clones.clone_list_race_standing(from.standings)
+	x.first_finished = from.first_finished
+	x.inputs_initialized = from.inputs_initialized
+	x.initialized = from.initialized
+}
+
+fn race_view_with(order: [long]) -> RaceView {
+	let it = new_race_view()
+	it.order = order
+	return it
+}
+
+fn race_view(c: race_course.RaceCourse, s: RaceSessionState, racer: long, tick: long) -> RaceView {
+	let v = new_race_view()
+	v.enabled = true
+	v.phase = ordinal_race_phase(s.phase)
+	v.racer = racer
+	v.racers = len(s.race.racers)
+	v.laps = int(c.laps)
+	v.checkpoints = len(c.checkpoints)
+	v.countdown_ticks = race_session_countdown(s, tick)
+	v.winner = race_session_winner(s)
+	for st in s.standings {
+		push(v.order, st.racer)
+		if st.racer==racer {
+			v.place = int(st.place)
+			v.lap = int(min(st.lap+(st.finished ? 0 : 1), c.laps))
+			v.checkpoint = int(st.next_checkpoint)
+			v.wrong_way = st.wrong_way
+			v.finished = st.finished
+		}
+	}
+	return v
+}
+
+fn race_session_winner(s: RaceSessionState) -> long {
+	return race_course.race_winner(s.race)
+}
+
+// Ticks until the start signal (0 once the race runs); for HUD countdowns.
+fn race_session_countdown(s: RaceSessionState, tick: long) -> long {
+	return tick>=s.go_tick ? long(0) : (s.go_tick-tick&4294967295)
+}
+
+// Phase 2 (after the vehicles step). samples: every racer's position / velocity (see stepRace); respawnRequests:
+// racers the host wants reset (off the track, destroyed). Returns nullopt (state untouched) on invalid input.
+fn step_race_session(course: race_course.RaceCourse, cfg: RaceSessionConfig, s: RaceSessionState, tick: long, samples: [race_course.RaceSample], respawn_requests: [long]) -> RaceSessionReport? {
+	if !valid(cfg)||!_valid_session(s)||!vehicle_controllers.tick_ok(s.initialized, s.last_tick, tick) {
+		return none
+	}
+	let report = new_race_session_report()
+	if s.phase==RacePhase.Finished {
+		// All other phases validate the course state in step_with_start.
+		if !race_course.valid(s.race) { return none }
+		s.last_tick = tick
+		s.initialized = true
+		return report
+	}
+	let running = tick>=s.go_tick
+	let starting = s.phase==RacePhase.Countdown&&running
+	// Respawn requests before the start are meaningless: the grid holds everybody.
+	let requests: [long] = running ? respawn_requests : []
+	let race_cfg = running ? cfg.race : race_course.clone_race_config(cfg.race)
+	if !running {
+		race_cfg.stuck_ticks = 0
+		race_cfg.respawn_wrong_way_ticks = 0
+	}
+	let stepped = race_course.step_with_start(course, race_cfg, s.race, tick, samples, requests, starting)
+	if stepped==none {
+		return none
+	}
+	if starting {
+		s.phase = RacePhase.Running
+		push(report.session, RaceSessionEventKind.Started)
+	}
+	report.race = pairs.the(stepped)
+	s.standings = map(report.race.standings, race_course.clone_race_standing)
+	if !s.first_finished {
+		for e in report.race.events {
+			if e.kind==race_course.RaceEventKind.Finished {
+				s.first_finished = true
+				s.first_finish_tick = tick
+				break
+			}
+		}
+	}
+	let over = race_course.race_finished(s.race)||s.first_finished&&cfg.finish_grace_ticks!=0&&tick>=s.first_finish_tick+cfg.finish_grace_ticks||cfg.timeout_ticks!=0&&tick>=s.go_tick+cfg.timeout_ticks
+	if over {
+		s.phase = RacePhase.Finished
+		s.end_tick = tick
+		push(report.session, RaceSessionEventKind.Ended)
+	}
+	s.last_tick = tick
+	s.initialized = true
+	return report
+}
+
+fn valid2(s: RaceSessionState) -> bool = _valid_session(s)&&race_course.valid(s.race)
+
+fn _valid_session(s: RaceSessionState) -> bool {
+	if ordinal_race_phase(s.phase)>ordinal_race_phase(RacePhase.Finished)||len(s.standings)>len(s.race.racers) {
+		return false
+	}
+	if s.first_finished&&s.first_finish_tick>s.last_tick {
+		return false
+	}
+	if s.phase==RacePhase.Finished&&s.end_tick>s.last_tick {
+		return false
+	}
+	for key in keys(s.bots) {
+		if !has(s.race.racers, key)||!race_bot.valid(s.bots[key]) {
+			return false
+		}
+	}
+	for st in s.standings {
+		if !has(s.race.racers, st.racer) {
+			return false
+		}
+	}
+	return true
+}
+
+fn valid(c: RaceSessionConfig) -> bool {
+	return c.countdown_ticks<=RACE_SESSION_MAX_TICKS&&c.finish_grace_ticks<=RACE_SESSION_MAX_TICKS&&c.timeout_ticks<=RACE_SESSION_MAX_TICKS&&race_course.valid2(c.race)&&race_bot.valid2(c.bot)
+}
+
+// Phase 1 (before the vehicles step). drivers: one entry per racer that has a vehicle this tick (any order);
+// racers without an entry are skipped. Returns the pedals per racer in ascending racer order, nullopt (state
+// untouched) on invalid input or a repeated tick.
+fn race_session_inputs(cfg: RaceSessionConfig, line: race_bot.RaceLine?, s: RaceSessionState, tick: long, drivers: [RaceDriver]) -> [RaceSessionInput]? {
+	if !valid(cfg)||!valid2(s)||len(drivers)>race_course.RACE_MAX_RACERS||s.inputs_initialized&&tick<=s.last_input_tick {
+		return none
+	}
+	// Both vehicle hosts supply ascending IDs. Sort a private copy only
+	// when needed, retaining duplicate rejection for arbitrary callers.
+	var ordered = true
+	var previous: long = 0
+	for d in drivers {
+		if !has(s.race.racers, d.racer)||!vehicle_controllers.vehicle_bounded(d.position, vehicle_controllers.vehicle_coord_limit())||!vehicle_controllers.vehicle_bounded(d.velocity, vehicle_controllers.vehicle_max_speed()) {
+			return none
+		}
+		if d.racer<=previous { ordered = false }
+		previous = d.racer
+	}
+	var order = drivers
+	if !ordered {
+		order = map(drivers, d => d)
+		sort_by(order, d => d.racer)
+		for i in 1..len(order) {
+			if order[i].racer==order[i-1].racer { return none }
+		}
+	}
+	if len(s.bots)>0&&(line==none||!race_bot.valid3(pairs.the(line))) {
+		return none
+	}
+	// Decisions may fail after earlier bots moved. Commit only the bot
+	// memories once every driver succeeded, as in RaceSession.h.
+	let bots = clones.clone_map_long_race_bot_state(s.bots)
+	var prepared: race_bot.Prepared? = none
+	var traffic: race_bot.Traffic? = none
+	var omitted = -1
+	let out: [RaceSessionInput] = []
+	let running = race_session_running(s, tick)
+	let racers = len(s.race.racers)
+	for i in 0..len(order) {
+		let d = order[i]
+		let bot = d.racer
+		let automatic = has(bots, bot)
+		if !running||s.race.route.racers[bot].finished {
+			let hold = vehicle_controllers.new_vehicle_input()
+			hold.brake = num.of(1)
+			hold.handbrake = true
+			push(out, RaceSessionInput { racer: bot, bot: automatic, input: hold })
+			continue
+		}
+		if !automatic {
+			push(out, RaceSessionInput { racer: bot, bot: false, input: vehicle_controllers.clone_vehicle_input(d.input) })
+			continue
+		}
+		// First pack all other cars in racer order. When the omitted car
+		// advances, only the rows between the two omissions change. This
+		// includes human and finished drivers that still count as opponents.
+		if omitted<0 {
+			prepared = race_bot.prepare(cfg.bot, pairs.the(line))
+			let rows = race_bot.traffic(len(order)-1)
+			for j in 0..len(order) {
+				if j==i { continue }
+				let o = order[j]
+				race_bot.opponent(rows, j<i ? j : j-1, o.racer, o.position, o.velocity)
+			}
+			traffic = rows
+		} else {
+			let rows = pairs.the(traffic)
+			for j in omitted..i {
+				let o = order[j]
+				race_bot.opponent(rows, j, o.racer, o.position, o.velocity)
+			}
+		}
+		omitted = i
+		var place: long = 1
+		let st = race_session_standing(s, d.racer)
+		if st!=none {
+			place = min(max(pairs.the(st).place, 1), racers)
+		}
+		let decision = race_bot.pedals(pairs.the(prepared), bots[bot], tick, d.position, d.velocity, d.yaw, place, racers, pairs.the(traffic))
+		if decision==none {
+			return none
+		}
+		push(out, RaceSessionInput { racer: bot, bot: true, input: pairs.the(decision) })
+	}
+	s.last_input_tick = tick
+	s.inputs_initialized = true
+	s.bots = bots
+	return out
+}
+
+fn race_session_standing(s: RaceSessionState, racer: long) -> race_course.RaceStanding? {
+	for st in s.standings {
+		if st.racer==racer {
+			return st
+		}
+	}
+	return none
+}
+
+fn race_session_running(s: RaceSessionState, tick: long) -> bool {
+	return s.phase!=RacePhase.Finished&&tick>=s.go_tick
+}
+
+// racers: ascending unique positive ids (also the team: free-for-all). A course with computer racers needs a
+// racing line (line == nullptr or invalid -> nullopt). startTick: the first tick the host will step.
+fn make_race_session(course: race_course.RaceCourse, cfg: RaceSessionConfig, racers: [RaceSessionRacer], line: race_bot.RaceLine?, start_tick: long) -> RaceSessionState? {
+	if !valid(cfg)||len(racers)==0||len(racers)>race_course.RACE_MAX_RACERS||start_tick>RACE_SESSION_MAX_TICKS {
+		return none
+	}
+	let ids: [pairs.Pair[long, long]] = []
+	var any_bot = false
+	for i in 0..len(racers) {
+		if racers[i].id<=0||i!=0&&racers[i].id<=racers[i-1].id {
+			return none
+		}
+		push(ids, pairs.Pair { a: racers[i].id, b: racers[i].id })
+		any_bot = any_bot||racers[i].bot
+	}
+	if any_bot&&(line==none||!race_bot.valid3(pairs.the(line))) {
+		return none
+	}
+	let race = race_course.make_race(course, ids)
+	if race==none {
+		return none
+	}
+	let s = new_race_session_state()
+	s.race = pairs.the(race)
+	s.go_tick = start_tick+cfg.countdown_ticks
+	s.phase = cfg.countdown_ticks!=0 ? RacePhase.Countdown : RacePhase.Running
+	for r in racers {
+		if r.bot {
+			s.bots[r.id] = race_bot.new_race_bot_state()
+		}
+	}
+	s.standings = race_course.race_standings(course, s.race)
+	return s
+}

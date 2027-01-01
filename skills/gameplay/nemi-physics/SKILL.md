@@ -131,26 +131,19 @@ For skill-only changes run `tools/skills/catalog.py generate`, `check`,
 
 ## Checked quantities at a deterministic boundary
 
-Use the shared header below for explicit unit conversion, including in projects without Box3D.
-Keep the authoritative value in the finest appropriate unit. Q47.16 rounds to the nearest
-raw step with ties away from zero, so a small volume can round to zero in cubic metres.
-A failed conversion indicates an invalid unit, dimension mismatch or overflow. Never
-substitute zero on failure. FixedMath consumes turns. Box3D still expects radians.
+Use `engine/fledge/units.fdg` for explicit unit conversion. Keep the authoritative value in the finest appropriate unit, in steps of 1/65536.
+A conversion rounds to the nearest step with ties away from zero, so a small volume can become zero in cubic metres. None means two
+dimensions or an overflow: never take zero for it. FixedMath consumes turns. Box3D still expects radians.
 
-```cpp
-#include "engine/core/PhysicalUnits.h"
+```fledge
+use units
 
-constexpr auto length = nemi::units::convert(
-    {nemi::Fixed::fromInt(1250), nemi::units::Unit::Millimeter},
-    nemi::units::Unit::Meter);
-static_assert(length && length->value == nemi::Fixed::fromRatio(5, 4));
+fn metres(millimetres: long) -> long? = units.convert(millimetres, units.unit("mm")?, units.unit("m")?)
 ```
 
-Store the signed 64-bit raw value losslessly with the case-sensitive ASCII symbol from
-`symbol(unit)`. Decode with `parseUnit` and `Fixed::fromRaw`. Reject unknown symbols.
-Never persist the enum ordinal. Celsius and Kelvin represent absolute readings, so use
-the same scale without an offset for differences. This converter does no domain validation.
-Build `nemi_physical_units_test` and run CTest `^physical_units$`.
+Store the steps with the symbol of the unit. Celsius and Kelvin are absolute readings, so use the same scale without an offset for
+differences. This converter does no domain validation.
+
 ### Stage 20I5A — native contact loads, snow materials and grass burial
 
 Opt-in single-authority `engine/world/PhysisSnowBox3D.h` reads real touching Box3D manifolds after the existing Scene step and before collider replacement. It uses `totalNormalImpulse` across substeps, projects the ground-to-body normal onto local up, quantizes impulse once and combines points into canonical snow bins. Explicit live ground-owner filter, scene and climate/contact tick guards, awake dynamic sources, sensor and unsupported normal rejection. Native handles stay outside ECS. The host supplies per-source effective contact area; integer allocation distributes it once across occupied bins by load with capacity bounds and reports actual versus requested area. No measured pressure footprint, no cached sleeping impulse, no inferred gait or automatic native installation. Planar and expected-body planetary site resolvers use existing PHYSIS columns; motor proxies can submit an explicitly supplied normal load only from their actual grounded state. Record quantized samples for replay; do not treat float physics as deterministic lockstep. Publish through existing persistent SnowLoadContact slots before compaction.

@@ -1,0 +1,141 @@
+// A player for all kinds of puzzles (engine/fledge/Puzzles.h): it gives a move as a hint does, and now and then a random legal one. It
+// keeps nothing; random numbers come from the stream of the caller, and none is drawn when it never errs.
+use chances
+use puzzle_blocks
+use puzzle_boxes
+use puzzle_flood
+use puzzle_match3
+use puzzle_packing
+use puzzle_pipes
+use puzzle_rules
+use puzzle_tiles
+use puzzles
+
+value struct PuzzleSkill {
+	nodes: long // for each move
+	errs: int // in 1000 moves
+	simple: int // 1: match-3 takes the first swap instead of the best
+}
+
+fn valid(s: PuzzleSkill) -> bool = puzzles.good_nodes(s.nodes, 0)&&s.errs>=0&&s.errs<=1000&&(s.simple==0||s.simple==1)
+
+fn _errs(s: PuzzleSkill, g: [long]) -> bool {
+	if s.errs<=0||s.errs>=1000 { return s.errs>0 }
+	return int(chances.below(g, 1000))<s.errs
+}
+
+fn _any(g: [long], many: int) -> int = int(chances.below(g, many))
+
+fn match3(r: puzzle_match3.Rules, b: puzzle_match3.Board, s: PuzzleSkill, g: [long]) -> puzzle_match3.PuzzleSwap {
+	if !valid(s)||b.count.status!=puzzle_match3.PLAYING||!puzzle_match3.fits(r, b) { return puzzle_match3.PuzzleSwap { from: -1, to: -1 } }
+	if _errs(s, g) {
+		let all = puzzle_match3.moves(r, b.tiles, 2*len(b.tiles))
+		if len(all)>0 { return all[_any(g, len(all))] }
+	}
+	return puzzle_match3.hint(r, b, s.simple==1)
+}
+
+// A color, or -1 for none.
+fn flood(l: puzzle_flood.Level, cells: [u8], count: puzzle_flood.FloodCount, s: PuzzleSkill, g: [long]) -> int {
+	if !valid(s)||count.status!=puzzle_flood.PLAYING||!puzzle_flood.fits(l, cells, count) { return -1 }
+	if _errs(s, g) {
+		let own = int(cells[l.n.origin])
+		let color = 1+_any(g, l.n.colors-1)
+		return color>=own ? color+1 : color
+	}
+	return puzzle_flood.hint(l, cells, count, s.nodes, 0)
+}
+
+fn pipes(l: puzzle_pipes.Level, turned: [u8], count: puzzle_pipes.PipeCount, s: PuzzleSkill, g: [long]) -> puzzle_pipes.PipeTurn {
+	if !valid(s)||count.solved||!puzzle_pipes.fits(l, turned, count) { return puzzle_pipes.PipeTurn { cell: -1, turns: 0 } }
+	if _errs(s, g) {
+		let cells: [int] = []
+		for c in 0..len(l.flags) { if l.flags[c]&puzzle_pipes.TURNS!=0 { push(cells, c) } }
+		if len(cells)>0 { return puzzle_pipes.PipeTurn { cell: cells[_any(g, len(cells))], turns: 1 } }
+	}
+	return puzzle_pipes.hint(l, turned, count, s.nodes, 0)
+}
+
+// The cell of the tile to slide, or -1.
+fn tiles(width, height: int, list: [u16], count: puzzle_tiles.TilesCount, s: PuzzleSkill, g: [long]) -> int {
+	if !valid(s)||count.solved||count.last<count.moves||!puzzle_tiles.valid(width, height, list) { return -1 }
+	if _errs(s, g) {
+		let cells: [int] = []
+		let gap = puzzle_tiles.gap(list)
+		for d in 0..4 {
+			let c = puzzles.step(width, height, gap, d)
+			if c>=0 { push(cells, c) }
+		}
+		return cells[_any(g, len(cells))]
+	}
+	return puzzle_tiles.hint(width, height, list, count, s.nodes, 0)
+}
+
+// The block times 4 and the direction, or -1.
+fn blocks(l: puzzle_blocks.Level, start, at: [int], count: puzzle_blocks.BlocksCount, s: PuzzleSkill, g: [long]) -> int {
+	if !valid(s)||count.solved||len(at)!=len(l.blocks)||!puzzle_blocks.valid(l, start) { return -1 }
+	if _errs(s, g) {
+		let all: [int] = []
+		for b in 0..len(at) {
+			for d in 0..4 {
+				let before = at[b]
+				if puzzle_blocks.shift(l, at, b, d) {
+					push(all, b*4+d)
+					at[b] = before
+				}
+			}
+		}
+		if len(all)>0 { return all[_any(g, len(all))] }
+	}
+	let found: [int] = []
+	let end = puzzle_blocks.solve(l, start, at, s.nodes, 0, found)
+	return end.outcome==puzzles.SOLVED&&len(found)>0 ? found[0]*4+found[1] : -1
+}
+
+fn packing(l: puzzle_packing.Level, placed: [puzzle_packing.PiecePlace], count: puzzle_packing.PackCount, s: PuzzleSkill, g: [long]) -> puzzle_packing.PackAdvice {
+	if !valid(s)||count.solved||!puzzle_packing.valid(l)||!puzzle_packing.valid_board(placed, count) {
+		return puzzle_packing.PackAdvice { place: puzzle_packing.PiecePlace { piece: -1, form: 0, x: 0, y: 0 }, action: -1 }
+	}
+	if _errs(s, g) {
+		let all = puzzle_packing.places(l, placed)
+		if len(all)>0 { return puzzle_packing.PackAdvice { place: all[_any(g, len(all))], action: puzzle_packing.PLACE } }
+	}
+	return puzzle_packing.hint(l, placed, count, s.nodes, 0)
+}
+
+// The cell is right also when it errs, and a hint mends the value later.
+fn rules(l: puzzle_rules.Level, values: [i8], count: puzzle_rules.RulesCount, s: PuzzleSkill, g: [long]) -> puzzle_rules.PuzzleEntry {
+	if !valid(s)||count.solved { return puzzle_rules.PuzzleEntry { cell: -1, value: -1 } }
+	let right = puzzle_rules.hint(l, values, count, s.nodes, 0)
+	if right.cell<0||!_errs(s, g)||values[right.cell]>=0 { return right }
+	let all: [int] = []
+	for v in 0..puzzle_rules.MAX_VALUE+1 { if long(l.allowed[right.cell])>>v&1!=0 { push(all, v) } }
+	return puzzle_rules.PuzzleEntry { cell: right.cell, value: all[_any(g, len(all))] }
+}
+
+// Goes back when it knows no solution from here.
+fn boxes(l: puzzle_boxes.Level, player: int, list: [int], past: bool, s: PuzzleSkill, g: [long]) -> puzzle_boxes.BoxAdvice {
+	if !valid(s)||!puzzle_boxes.valid(l, player, list)||puzzle_boxes.solved(l, list) { return puzzle_boxes.BoxAdvice { action: -1, direction: 0 } }
+	if !puzzle_boxes.stuck(l, player, list, puzzle_boxes.dead_cells(l))&&_errs(s, g) {
+		let ways: [int] = []
+		for d in 0..4 { if puzzle_boxes.step(l, player, copy(list), d).player>=0 { push(ways, d) } }
+		if len(ways)>0 { return puzzle_boxes.BoxAdvice { action: puzzle_boxes.GO, direction: ways[_any(g, len(ways))] } }
+	}
+	let advice = puzzle_boxes.hint(l, player, list, past, s.nodes)
+	return advice.action<0&&past ? puzzle_boxes.BoxAdvice { action: puzzle_boxes.UNDO, direction: 0 } : advice
+}
+
+test "moves" {
+	let g: [long] = [1, 3]
+	let sure = PuzzleSkill { nodes: 20000, errs: 0, simple: 0 }
+	let wild = PuzzleSkill { nodes: 20000, errs: 1000, simple: 0 }
+	let none = puzzle_tiles.TilesCount { moves: 0, last: 0, solved: false }
+	let list: [u16] = [1, 2, 3, 4, 5, 6, 7, 0, 8]
+	assert tiles(3, 3, list, none, sure, g)==8
+	assert g[0]==1
+	let c = tiles(3, 3, list, none, wild, g)
+	assert c==4||c==6||c==8
+	let l = puzzle_boxes.Level { width: 5, height: 3, walls: [1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 1, 1, 1, 1, 1], goals: [8] }
+	assert boxes(l, 6, [7], false, sure, g).direction==1
+	assert boxes(l, 6, [7], false, wild, g).direction==1
+}

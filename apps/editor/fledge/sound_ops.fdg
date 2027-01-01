@@ -1,0 +1,761 @@
+// Sounds and music of a game that are made from words or computed from a contact of two bodies, and how sound travels through the open map
+// (docs/game-format.md, docs/contact-sound.md, docs/sound-propagation.md). They land in audio.json. The host makes the sound itself, see
+// apps/editor/core/SoundGenOps.cpp and SoundSpaceOps.cpp; it answers with exact numbers, which are rounded here.
+//
+// A game may bring programs that make sounds, such as a learned model, in audio/providers.json:
+//   {"providers": [{"id": "my.model", "name": "...", "command": ["python3", "tools/my_model.py"],
+//                   "kinds": ["effect", "ambient", "music"], "timeoutSeconds": 120}]}
+// The command runs in the folder of the project and gets the path of a JSON file {kind, text, seed, duration, variations, bpm, bars,
+// beatsPerBar, key, scale, sampleRate, outDir}. It writes WAV, OGG, FLAC or MP3 files into outDir and prints one line of JSON:
+// {"stems": [{"name", "file", "intensity"}], "bpm", "beatsPerBar", "loopSeconds", "summary"}. Only the editor runs it: what comes out is
+// baked into files. Examples: tools/audio/providers/.
+use amounts
+use encoding
+use game_data as data
+use json_part as part
+use math
+use ops
+
+const _CLOSED = "no game is open: call open_game first"
+const _MOST_AUDIO = 12582912 // bytes of sound in one answer
+const _MOST_HEADER = 4096 // bytes of a patch for a running game
+const _EFFECTS = "sfx.procedural" // the maker of sounds that every game has
+const _MUSIC = "music.procedural"
+
+const _WORDS = @"""text"":{""type"":""string"",""description"":""what it should sound like, any of the supported languages - "+
+	@"English, Russian""},""seed"":{""type"":""integer"",""minimum"":0},""duration"":{""type"":""number"","+
+	@"""minimum"":0,""maximum"":150},""provider"":{""type"":""string"",""description"":""provider id from "+
+	@"audio_generate_providers; default: built-in procedural""},"
+
+const _CONTACT = @"""material"":{""description"":""name from audio_contact_materials or {base, density, young, poisson, loss, "+
+	@"grain, rough, friction}""},""shape"":{""type"":""object"",""description"":""{box:[x,y,z]} | {sphere:radius} | "+
+	@"{capsule:[radius,height]} | {cylinder:[radius,height]}, metres; wall: thickness of a hollow body""},"+
+	@"""against"":{""description"":""material of the other body, default concrete""},"+
+	@"""againstShape"":{""type"":""object""},""speed"":{""description"":""m/s, or [slow, fast]: one variation per "+
+	@"speed""},""variations"":{""type"":""integer"",""minimum"":1,""maximum"":8},""motion"":{""enum"":[""impact"","+
+	@"""scrape"",""roll""]},""force"":{""type"":""number"",""description"":""N, scrape and roll; default: the "+
+	@"weight""},""at"":{""type"":""array"",""description"":""point of the blow, -1..1 of the half size; default: the "+
+	@"lower side""},""held"":{""type"":""number"",""minimum"":0,""maximum"":1},""seconds"":{""type"":""number""},"+
+	@"""seed"":{""type"":""integer"",""minimum"":0}"
+
+// ---- numbers and names
+
+// A number of 32 bits with few digits.
+fn short(x: data.Node, places: int) -> data.Node = digits(part.short(f32(number(x)), places))
+
+fn digits(text: str) -> data.Node = data.Node { kind: data.NUMBER, text: text, names: [], items: [] }
+
+fn number(x: data.Node) -> f64 = x.kind==data.NUMBER ? f64(x.text) : 0.0
+
+fn _of(at: data.Node, key: str) -> f64 = number(data.member(at, key))
+
+fn _plain(at: data.Node, key: str) -> data.Node {
+	let x = data.member(at, key)
+	return x.kind==data.NUMBER ? x : data.number_of(0)
+}
+
+fn _is_on(at: data.Node, key: str) -> bool {
+	let x = data.member(at, key)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _picked(from: data.Node, keys: [str]) -> data.Node {
+	let out = data.new_object()
+	for key in keys {
+		if data.has_name(from, key) { data.put(out, key, data.member(from, key)) }
+	}
+	return out
+}
+
+fn _asked(a: ops.Ask) -> data.Node {
+	return _picked(a.params, ["text", "seed", "variations", "duration", "bpm", "bars", "beatsPerBar", "key", "scale", "sampleRate"])
+}
+
+fn _contact(a: ops.Ask) -> data.Node {
+	return _picked(a.params, [
+		"material", "shape", "against", "againstShape", "speed", "variations", "motion", "force", "at", "held", "seconds", "seed",
+	])
+}
+
+fn _without(at: data.Node, keys: [str]) -> data.Node {
+	var out = at
+	for key in keys { out = data.without(out, key) }
+	return out
+}
+
+// A name that is a part of a file name too.
+fn is_name(name: str) -> bool {
+	if name==""||len(name)>64||contains(name, "..")||name[0]=='.' { return false }
+	for c in data.bytes_of(name) {
+		if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-'||c=='.') { return false }
+	}
+	return true
+}
+
+fn _named(a: ops.Ask) -> str! {
+	let name = ops.text_param(a, "name", "")
+	if !is_name(name) { fail("name: letters, digits, _ - . (<= 64)") }
+	return name
+}
+
+fn _need(what: str, with: data.Node) -> data.Node = ops.hand_over("ask", what, with)
+
+// ---- audio.json
+
+fn stored(a: ops.Ask) -> data.Node! {
+	let text = data.member(a.around, "text:audio.json")
+	if text.kind!=data.TEXT { return data.new_object() }
+	if let bank = data.parse(text.text) {
+		if bank.kind==data.OBJECT { return bank }
+		fail("audio.json is not valid JSON, fix it first: audio.json must be an object")
+	} else why {
+		fail("audio.json is not valid JSON, fix it first: "+why)
+	}
+}
+
+fn section(bank: data.Node, name: str) -> data.Node {
+	let old = data.member(bank, name)
+	if old.kind==data.OBJECT { return old }
+	let out = data.new_object()
+	data.put(bank, name, out)
+	return out
+}
+
+// The entry as it was, without where its sound came from.
+fn _entry(section: data.Node, name: str, sources: [str]) -> data.Node {
+	let old = data.member(section, name)
+	return old.kind==data.OBJECT ? _without(old, sources) : data.new_object()
+}
+
+// The engine has to take the bank before it is written.
+fn _keep(bank: data.Node, note: str) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "bank", bank)
+	data.put(with, "note", data.text_of(note))
+	return _need("sound.save", with)
+}
+
+// ---- makers of sounds
+
+fn _providers(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let list = data.new_list()
+		for one in data.member(all, "list").items {
+			let kinds: [str] = []
+			for kind in ["effect", "ambient", "music"] {
+				if _is_on(one, kind) { push(kinds, kind) }
+			}
+			let row = _picked(one, ["id", "name"])
+			data.put(row, "kinds", ops.words(kinds))
+			push(list.items, ops.with_all(row, _picked(one, ["deterministic", "runtime", "remote"])))
+		}
+		let out = data.new_object()
+		data.put(out, "providers", list)
+		ops.with_all(out, _picked(all, ["archetypes", "moods", "styles"]))
+		data.put(out, "summary", data.text_of($"{len(list.items)} provider(s)"))
+		return ops.result(out)
+	}
+	return _need("sound.providers", data.nothing())
+}
+
+// {"text"} of audio/providers.json: [{"id", "name", "command", "kinds", "seconds"}].
+fn _programs(a: ops.Ask) -> data.Node! {
+	let out = data.new_list()
+	if let doc = data.parse(ops.text_param(a, "text", "")) {
+		for one in data.member(doc, "providers").items {
+			let id = data.text_in(one, "id", "")
+			let command = data.member(one, "command")
+			if id==""||len(command.items)==0||id==_EFFECTS||id==_MUSIC {
+				fail("audio/providers.json: every provider needs a unique id and a command")
+			}
+			let row = data.new_object()
+			data.put(row, "id", data.text_of(id))
+			data.put(row, "name", data.text_of(data.text_in(one, "name", id)))
+			data.put(row, "command", command)
+			data.put(row, "kinds", data.member(one, "kinds"))
+			let seconds = ops.whole_of(data.member(one, "timeoutSeconds"), 120)
+			data.put(row, "seconds", ops.whole_node(min(max(seconds, 5), 1800)))
+			push(out.items, row)
+		}
+	} else why {
+		fail("audio/providers.json: "+why)
+	}
+	return out
+}
+
+// {"said": what a program printed, "provider", "title"}: what it made. The JSON is the last line that begins with a brace.
+fn _reply(a: ops.Ask) -> data.Node! {
+	let said = ops.text_param(a, "said", "")
+	let id = ops.text_param(a, "provider", "")
+	var from = 0
+	while true {
+		let next = find(said[from..], "\n{")
+		if next<0 { break }
+		from += next+1
+	}
+	if let doc = data.parse(said[from..]) {
+		let stems = data.new_list()
+		for one in data.member(doc, "stems").items {
+			let row = data.new_object()
+			let name = data.text_in(one, "name", "")
+			data.put(row, "name", data.text_of(is_name(name) ? name : $"take{len(stems.items)+1}")) // it gets into a file name
+			data.put(row, "file", data.text_of(data.text_in(one, "file", "")))
+			data.put(row, "intensity", _plain(one, "intensity"))
+			push(stems.items, row)
+		}
+		if len(stems.items)==0 { fail(id+": no stems in the reply") }
+		let out = data.new_object()
+		data.put(out, "stems", stems)
+		for key in ["bpm", "loopSeconds"] { data.put(out, key, _plain(doc, key)) }
+		let beats = data.member(doc, "beatsPerBar")
+		data.put(out, "beatsPerBar", ops.whole_node(ops.whole_of(beats, 4)))
+		data.put(out, "summary", data.text_of(data.text_in(doc, "summary", ops.text_param(a, "title", ""))))
+		return out
+	} else why {
+		fail(id+": the provider must print one JSON line: "+why)
+	}
+}
+
+// What the C++ class of the host asks when it runs such a program.
+fn rules() -> [ops.Op] {
+	return [
+		ops.Op { name: "programs", about: "", schema: "text", needs: "", run: _programs },
+		ops.Op { name: "reply", about: "", schema: "said provider title", needs: "", run: _reply },
+	]
+}
+
+// ---- from words
+
+fn _kind_of(a: ops.Ask, otherwise: str) -> str! {
+	if !ops.has_param(a, "kind") { return otherwise }
+	let kind = ops.text_param(a, "kind", "")
+	if kind!="effect"&&kind!="ambient"&&kind!="music" { fail("kind must be effect, ambient or music") }
+	return kind
+}
+
+fn _request(a: ops.Ask, kind: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "kind", data.text_of(kind))
+	data.put(out, "request", _asked(a))
+	return out
+}
+
+// To make sounds: with `audio` bytes of them at most in the answer, and written to files that begin with `bake` if it is not "".
+fn _make(a: ops.Ask, kind: str, audio: int, bake: str) -> data.Node {
+	let with = _request(a, kind)
+	data.put(with, "provider", data.text_of(ops.text_param(a, "provider", "")))
+	data.put(with, "audio", data.number_of(audio))
+	if bake!="" { data.put(with, "bake", data.text_of(bake)) }
+	return _need("sound.make", with)
+}
+
+// One sound of an answer; its WAV stays with the host, which puts it in at the end.
+fn _stem(one: data.Node, name: str) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "intensity", short(data.member(one, "intensity"), 3))
+	data.put(out, "seconds", short(data.member(one, "seconds"), 3))
+	data.put(out, "channels", data.member(one, "channels"))
+	data.put(out, "sampleRate", data.member(one, "sampleRate"))
+	data.put(out, "peak", digits(amounts.short(_of(one, "peak")/32768.0, 4)))
+	data.put(out, "rms", short(data.member(one, "rms"), 4))
+	return out
+}
+
+fn _with_sound(step: data.Node) -> data.Node {
+	data.put(step, "kept", ops.words(["stems", "wav_base64"]))
+	return step
+}
+
+fn _preview(a: ops.Ask) -> data.Node! {
+	let kind = _kind_of(a, "effect")?
+	let audio = ops.has_param(a, "includeAudio") ? ops.flag_param(a, "includeAudio") : kind!="music"
+	if let made = ops.answer(a) {
+		let stems = data.new_list()
+		for one in data.member(made, "stems").items { push(stems.items, _stem(one, data.text_in(one, "name", ""))) }
+		let out = _picked(made, ["provider", "summary", "matched", "ignored"])
+		data.put(out, "stems", stems)
+		if _of(made, "bpm")>0.0 {
+			data.put(out, "bpm", short(data.member(made, "bpm"), 2))
+			data.put(out, "beatsPerBar", data.member(made, "beatsPerBar"))
+		}
+		if _of(made, "loopSeconds")>0.0 { data.put(out, "loopSeconds", short(data.member(made, "loopSeconds"), 3)) }
+		if data.text_in(made, "provider", "")==_EFFECTS { data.put(out, "synth", data.member(made, "synth")) }
+		let generate = data.member(made, "request")
+		let provider = ops.text_param(a, "provider", "")
+		if provider!="" { data.put(generate, "provider", data.text_of(provider)) }
+		data.put(out, "generate", generate)
+		if audio&&_of(made, "bytes")>f64(_MOST_AUDIO) {
+			data.put(out, "note", data.text_of("audio omitted for stems past 12 MB; bake to listen"))
+		}
+		return _with_sound(ops.result(out))
+	}
+	return _make(a, kind, audio ? _MOST_AUDIO : 0, "")
+}
+
+// "describe", "bake" or "synth"; what a program made never runs in a game.
+fn _mode(a: ops.Ask, usual: str) -> str! {
+	let provider = ops.text_param(a, "provider", "")
+	let own = provider==""||provider==usual
+	let mode = ops.text_param(a, "mode", own ? "describe" : "bake")
+	if !own&&mode!="bake" { fail("model providers are baked into files: use mode 'bake'") }
+	return mode
+}
+
+// The answer of a sound or a piece of music that is in audio.json now.
+fn _made(made: data.Node, what, name, mode: str, entry, files: data.Node, replaced: bool) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "mode", data.text_of(mode))
+	data.put(out, "entry", entry)
+	if what=="sound" { data.put(out, "files", files) }
+	ops.with_all(out, _picked(made, ["provider", "matched", "ignored"]))
+	let how = replaced ? "replaced" : "added"
+	data.put(out, "summary", data.text_of($"audio.json: {what} '{name}' {how} ({mode}): "+data.text_in(made, "summary", "")))
+	return out
+}
+
+fn _make_sound(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let name = _named(a)?
+	let around = ops.text_param(a, "bus", "")=="ambient"||ops.flag_param(a, "loop")
+	let kind = _kind_of(a, around ? "ambient" : "effect")?
+	let mode = _mode(a, _EFFECTS)?
+	let bank = stored(a)?
+	let said = ops.answers(a)
+	if len(said)==0 { return _make(a, kind, 0, mode=="bake" ? "sounds/gen/"+name+"_" : "") }
+	let made = said[0]
+	let sounds = section(bank, "sounds")
+	let replaced = data.has_name(sounds, name)
+	let entry = _entry(sounds, name, ["file", "files", "synth", "generate", "contact"])
+	let files = data.new_list()
+	if mode=="describe" {
+		data.put(entry, "generate", data.member(made, "request"))
+	} else if mode=="synth" {
+		data.put(entry, "synth", data.member(made, "synth"))
+	} else {
+		for one in data.member(made, "stems").items { push(files.items, data.member(one, "file")) }
+		data.put(entry, "files", files)
+	}
+	if ops.has_param(a, "bus") { data.put(entry, "bus", data.text_of(ops.text_param(a, "bus", ""))) }
+	if ops.has_param(a, "volume") { data.put(entry, "volume", data.member(a.params, "volume")) }
+	if ops.has_param(a, "loop") { data.put(entry, "loop", ops.truth(ops.flag_param(a, "loop"))) }
+	if ops.has_param(a, "spatial") { data.put(entry, "spatial", ops.truth(ops.flag_param(a, "spatial"))) }
+	data.put(sounds, name, entry)
+	if len(said)==1 { return _keep(bank, (replaced ? "Звук заменён: " : "Звук создан: ")+name) }
+	return ops.result(_made(made, "sound", name, mode, entry, files, replaced))
+}
+
+fn _make_music(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let name = _named(a)?
+	let mode = _mode(a, _MUSIC)?
+	let bank = stored(a)?
+	let said = ops.answers(a)
+	if len(said)==0 { return _make(a, "music", 0, mode=="describe" ? "" : "music/gen/"+name+"_") }
+	let made = said[0]
+	let music = section(bank, "music")
+	let replaced = data.has_name(music, name)
+	let entry = _entry(music, name, ["files", "layers", "generate", "loopStart", "loopEnd", "bpm", "beatsPerBar"])
+	if mode=="describe" {
+		data.put(entry, "generate", data.member(made, "request"))
+	} else {
+		let stems = data.member(made, "stems").items
+		if len(stems)==1 {
+			data.put(entry, "files", ops.words([data.text_in(stems[0], "file", "")]))
+		} else {
+			let layers = data.new_list()
+			for one in stems {
+				let layer = _picked(one, ["file"])
+				data.put(layer, "intensity", short(data.member(one, "intensity"), 3))
+				push(layers.items, layer)
+			}
+			data.put(entry, "layers", layers)
+		}
+		if _of(made, "bpm")>0.0 {
+			data.put(entry, "bpm", short(data.member(made, "bpm"), 2))
+			data.put(entry, "beatsPerBar", data.member(made, "beatsPerBar"))
+		}
+		if _of(made, "loopSeconds")>0.0 {
+			data.put(entry, "loopStart", data.number_of(0))
+			data.put(entry, "loopEnd", short(data.member(made, "loopSeconds"), 4))
+		}
+	}
+	if ops.has_param(a, "volume") { data.put(entry, "volume", data.member(a.params, "volume")) }
+	data.put(music, name, entry)
+	if len(said)==1 { return _keep(bank, (replaced ? "Музыка заменена: " : "Музыка создана: ")+name) }
+	return ops.result(_made(made, "music", name, mode, entry, data.nothing(), replaced))
+}
+
+// A patch for a game that runs: "LPSGEN1", the size of the JSON in four bytes, the JSON.
+fn _livepatch(a: ops.Ask) -> data.Node! {
+	let music = ops.text_param(a, "target", "")=="music"
+	let name = _named(a)?
+	let own = ops.has_param(a, "synth")
+	if own&&music { fail("synth layers are for sounds") }
+	if let checked = ops.answer(a) {
+		let carried = own ? data.member(a.params, "synth") : checked
+		let header = data.new_object()
+		data.put(header, own ? "synth" : "generate", carried)
+		if !music&&ops.flag_param(a, "preview") { data.put(header, "preview", ops.truth(true)) }
+		let text = data.write(header)
+		if len(text)>_MOST_HEADER { fail("payload header larger than 4096 bytes") }
+		let raw = "LPSGEN1\n"+encoding.u32_le(u32(len(text)))+text
+		let target = (music ? "music-gen:" : "sound-gen:")+name
+		let out = data.new_object()
+		data.put(out, "kind", data.text_of("Sound"))
+		data.put(out, "target", data.text_of(target))
+		data.put(out, "payload_base64", data.text_of(encoding.base64(raw)))
+		data.put(out, "carry_over", carried)
+		data.put(out, "summary", data.text_of($"LivePatch {target} ({len(raw)} bytes)"))
+		return ops.result(out)
+	}
+	return own ? _need("sound.synth", data.member(a.params, "synth")) : _need("sound.request", _request(a, music ? "music" : "effect"))
+}
+
+// ---- from a contact
+
+fn _materials(a: ops.Ask) -> data.Node! {
+	if let all = ops.answer(a) {
+		let keys = ["density", "young", "poisson", "loss", "grain", "rough", "friction"]
+		let places = [1, 0, 3, 5, 6, 3, 3]
+		let list = data.new_list()
+		for one in all.items {
+			let row = _picked(one, ["name"])
+			for i in 0..len(keys) { data.put(row, keys[i], short(data.member(one, keys[i]), places[i])) }
+			push(list.items, row)
+		}
+		let out = data.new_object()
+		data.put(out, "summary", data.text_of($"{len(list.items)} materials"))
+		data.put(out, "materials", list)
+		return ops.result(out)
+	}
+	return _need("sound.materials", data.nothing())
+}
+
+fn _touch(a: ops.Ask, audio: bool) -> data.Node {
+	let with = data.new_object()
+	data.put(with, "contact", _contact(a))
+	data.put(with, "audio", ops.truth(audio))
+	return _need("sound.contact", with)
+}
+
+// Three digits that count.
+fn _mass(kg: f64) -> str {
+	if !(kg>0.0)||kg>=1e6 { return amounts.decimal(kg, 0) }
+	var places = 2
+	var size = kg
+	while size>=9.995&&places>0 {
+		size /= 10.0
+		places--
+	}
+	while size<0.9995&&places<9 {
+		size *= 10.0
+		places++
+	}
+	return part.short(f32(kg), places)
+}
+
+// Loudness, and what vibrates: the strongest tones a person can name.
+fn _touched(a: ops.Ask, made: data.Node) -> data.Node {
+	let stems = data.new_list()
+	var loudest = 0.0
+	var longest = 0.0
+	for one in data.member(made, "stems").items {
+		let row = _stem(one, $"variation {len(stems.items)+1}")
+		data.put(row, "decibels", short(data.member(one, "decibels"), 1))
+		data.put(row, "volume", short(data.member(one, "volume"), 3))
+		push(stems.items, row)
+		loudest = max(loudest, _of(one, "decibels"))
+		longest = max(longest, _of(one, "length"))
+	}
+	let modes = data.new_list()
+	for one in data.member(made, "tones").items {
+		let row = data.new_object()
+		data.put(row, "hz", short(one.items[0], 1))
+		data.put(row, "seconds", short(one.items[1], 3))
+		push(modes.items, row)
+	}
+	let tones = data.member(made, "tones").items
+	let lowest = len(tones)>0 ? ($" from {amounts.nearest(number(tones[0].items[0]))} Hz") : ""
+	let count = int(_of(made, "count"))
+	let out = data.new_object()
+	data.put(out, "summary", data.text_of(data.text_in(made, "name", "")+$", {_mass(_of(made, "mass"))} kg: {count} audible vibrations{lowest}, "+
+		$"{amounts.decimal(loudest, 0)} dB at 1 m, {amounts.decimal(longest, 2)} s"))
+	data.put(out, "mass", short(data.member(made, "mass"), 4))
+	data.put(out, "modes", modes)
+	data.put(out, "stems", stems)
+	data.put(out, "contact", _contact(a))
+	return out
+}
+
+fn _contact_preview(a: ops.Ask) -> data.Node! {
+	if let made = ops.answer(a) { return _with_sound(ops.result(_touched(a, made))) }
+	return _touch(a, !ops.has_param(a, "includeAudio")||ops.flag_param(a, "includeAudio"))
+}
+
+fn _contact_sound(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let name = _named(a)?
+	let bank = stored(a)?
+	let said = ops.answers(a)
+	if len(said)==0 { return _touch(a, false) }
+	let sounds = section(bank, "sounds")
+	let replaced = data.has_name(sounds, name)
+	let entry = _entry(sounds, name, ["file", "files", "synth", "generate", "contact"])
+	data.put(entry, "contact", _contact(a))
+	if ops.has_param(a, "bus") { data.put(entry, "bus", data.member(a.params, "bus")) }
+	if ops.has_param(a, "volume") { data.put(entry, "volume", data.member(a.params, "volume")) }
+	if ops.has_param(a, "motion") { data.put(entry, "loop", ops.truth(ops.text_param(a, "motion", "")!="impact")) }
+	data.put(sounds, name, entry)
+	if len(said)==1 { return _keep(bank, (replaced ? "Звук заменён: " : "Звук создан: ")+name) }
+	let out = _touched(a, said[0])
+	data.put(out, "ok", ops.truth(true))
+	data.put(out, "name", data.text_of(name))
+	data.put(out, "entry", entry)
+	let how = replaced ? "replaced: " : "added: "
+	data.put(out, "summary", data.text_of($"audio.json: sound '{name}' {how}"+data.text_in(out, "summary", "")))
+	return ops.result(out)
+}
+
+// ---- through the map
+
+fn _point(x: data.Node, place: str) -> ! {
+	if x.kind!=data.LIST||len(x.items)!=3 { fail(place+": expected [x, y, z] in metres, y up") }
+	for v in x.items {
+		if v.kind!=data.NUMBER||!(abs(f64(v.text))<1.7976931348623157e308) { fail(place+": expected three numbers") }
+	}
+}
+
+fn _short_point(x: data.Node) -> data.Node {
+	let out = data.new_list()
+	for v in x.items { push(out.items, short(v, 2)) }
+	return out
+}
+
+fn _through(bank: data.Node, what: str, a: ops.Ask) -> data.Node {
+	let with = _picked(a.params, ["listener", "sources"])
+	data.put(with, "bank", bank)
+	return _need(what, with)
+}
+
+fn _paths(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	_point(data.member(a.params, "listener"), "listener")?
+	let sources = data.member(a.params, "sources")
+	if sources.kind!=data.LIST||len(sources.items)==0||len(sources.items)>64 { fail("sources: 1 to 64 points") }
+	let count = len(sources.items)
+	for i in 0..count { _point(sources.items[i], $"sources[{i}]")? }
+	let bank = stored(a)?
+	if ops.has_param(a, "propagation") { data.put(bank, "propagation", data.member(a.params, "propagation")) }
+	if let field = ops.answer(a) {
+		if !data.has_name(field, "paths") {
+			fail("audio.json has no \"propagation\": sounds travel in straight lines. Add it with audio_sound_walls or pass 'propagation' here")
+		}
+		let paths = data.new_list()
+		var hidden = 0
+		for one in data.member(field, "paths").items {
+			let row = data.new_object()
+			data.put(row, "source", _short_point(sources.items[len(paths.items)]))
+			data.put(row, "metres", short(data.member(one, "distance"), 2))
+			data.put(row, "decibels", digits(amounts.short(20.0*math.log10(max(1e-6, _of(one, "gain"))), 1)))
+			data.put(row, "cutoff", short(data.member(one, "cutoff"), 0))
+			data.put(row, "hidden", short(data.member(one, "hidden"), 2))
+			data.put(row, "from", _short_point(data.member(one, "from")))
+			let way = data.new_list()
+			for corner in data.member(one, "way").items { push(way.items, _short_point(corner)) }
+			data.put(row, "way", way)
+			if _of(one, "hidden")>0.0 { hidden++ }
+			push(paths.items, row)
+		}
+		let room = data.new_object()
+		data.put(room, "seconds", short(data.member(field, "seconds"), 2))
+		data.put(room, "enclosed", short(data.member(field, "enclosed"), 2))
+		data.put(room, "size", short(data.member(field, "size"), 1))
+		let closed = amounts.decimal(_of(field, "enclosed")*100.0, 0)
+		let rings = amounts.decimal(_of(field, "seconds"), 1)
+		let out = data.new_object()
+		data.put(out, "summary", data.text_of($"{hidden} of {count} sources hidden by walls; "+
+			$"the place of the listener is {closed} % closed and rings for {rings} s"))
+		data.put(out, "paths", paths)
+		data.put(out, "room", room)
+		data.put(out, "cell", short(data.member(field, "cell"), 3))
+		data.put(out, "cells", data.member(field, "cells"))
+		return ops.result(out)
+	}
+	return _through(bank, "sound.paths", a)
+}
+
+fn _walls(a: ops.Ask) -> data.Node! {
+	ops.project(a, _CLOSED)?
+	let bank = stored(a)?
+	let had = data.has_name(bank, "propagation")
+	let said = ops.answers(a)
+	let out = data.new_object()
+	let note = "Стены для звука"
+	if !ops.has_param(a, "propagation") {
+		if len(said)==0 { return _keep(data.without(bank, "propagation"), note) }
+		data.put(out, "summary", data.text_of(had ? "audio.json: sounds travel in straight lines again" : "audio.json had no 'propagation'"))
+	} else {
+		data.put(bank, "propagation", data.member(a.params, "propagation"))
+		if len(said)==0 { return _through(bank, "sound.space", a) }
+		if len(said)==1 { return _keep(bank, note) }
+		let solid = int(_of(said[0], "solid"))
+		data.put(out, "solidCells", data.number_of(solid))
+		data.put(out, "cell", short(data.member(said[0], "cell"), 3))
+		data.put(out, "summary", data.text_of(solid>0 ? ($"audio.json: sounds travel around {solid} solid cells of this map") :
+			"audio.json: saved, but this map has no walls for sound yet; name 'structures' or 'types'"))
+	}
+	data.put(out, "ok", ops.truth(true))
+	return ops.result(out)
+}
+
+// ---- all
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "audio_generate_providers",
+			about: "Sound generation providers: the built-in deterministic ones (sfx.procedural: effects and ambience from words; "+
+				"music.procedural: adaptive music from words) and the open game's process providers (audio/providers.json, e.g. "+
+				"a learned text-to-audio model). Lists ids, capabilities, whether a provider may run inside a game build "+
+				"(runtime) or is baked into files by the editor, the effect archetypes, music moods and styles the built-ins "+
+				"understand.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _providers,
+		},
+		ops.Op {
+			name: "audio_generate_preview",
+			about: "Render a sound or a piece of music from a description without saving anything. Returns the provider's summary, "+
+				"the words it understood and ignored, per stem (effect: one per variation; music: pad, bass, melody, drums with "+
+				"the adaptive intensity at which each fades in) length / peak / loudness and, with includeAudio, a WAV as base64 "+
+				"for listening (effects include it by default). For built-in effects also returns the editable synth layers "+
+				"(audio.json 'synth').",
+			schema: @"{""properties"":{"+_WORDS+
+				@"""kind"":{""enum"":[""effect"",""ambient"",""music""]},""variations"":{""type"":""integer"",""minimum"":1,"+
+				@"""maximum"":8},""bpm"":{""type"":""number""},""bars"":{""type"":""integer"",""minimum"":1,""maximum"":64},"+
+				@"""beatsPerBar"":{""type"":""integer""},""key"":{""type"":""string""},""scale"":{""type"":""string""},"+
+				@"""includeAudio"":{""type"":""boolean""}},""required"":[""text""],""additionalProperties"":false}",
+			needs: "",
+			run: _preview,
+		},
+		ops.Op {
+			name: "audio_contact_materials",
+			about: "Materials of contact sounds (docs/contact-sound.md): density, stiffness, losses and roughness of steel, glass, "+
+				"wood, stone and others. A sound or a physics body names one of them, or changes single values with {\"base\": "+
+				"name, ...}.",
+			schema: @"{""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _materials,
+		},
+		ops.Op {
+			name: "audio_contact_preview",
+			about: "Compute the sound of an object that hits, scrapes over or rolls on another one from its material, size and "+
+				"speed; saves nothing. Returns the mass, the tones and how long they ring, per variation length / loudness in dB "+
+				"at 1 m and a WAV as base64 (includeAudio, default true).",
+			schema: @"{""properties"":{"+_CONTACT+
+				@",""includeAudio"":{""type"":""boolean""}},""required"":[""material"",""shape""],""additionalProperties"":false}",
+			needs: "",
+			run: _contact_preview,
+		},
+		ops.Op {
+			name: "audio_contact_sound",
+			about: "Add or replace a sound of the open game's audio.json that is computed from a contact: stores {\"contact\": "+
+				"{...}}, no files; the bank computes it when it loads. Scrape and roll become loops. Other keys of an existing "+
+				"entry are kept. The engine checks the bank before it is saved.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},"+_CONTACT+
+				@",""bus"":{""enum"":[""sfx"",""ui"",""ambient""]},""volume"":{""type"":""number""}},""required"":[""name"","+
+				@"""material"",""shape""],""additionalProperties"":false}",
+			needs: "text:audio.json",
+			run: _contact_sound,
+		},
+		ops.Op {
+			name: "audio_generate_sound",
+			about: "Add or replace a sound of the open game's audio.json from a description. mode 'describe' (default for the "+
+				"built-in provider) stores {\"generate\": ...}: tiny, deterministic, rendered when the bank loads and editable "+
+				"on pause in MARKUP (sound-gen:NAME). mode 'bake' writes WAV files to sounds/gen/NAME_N.wav and stores \"files\" "+
+				"(always used for model providers, whose output never runs in a game build). mode 'synth' stores the built-in "+
+				"recipe as editable synth layers. Other keys of an existing entry (volume, pitch, groups, distances) are kept; "+
+				"bus / volume / loop / spatial may be set. The engine checks the bank before it is saved.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},"+_WORDS+
+				@"""kind"":{""enum"":[""effect"",""ambient""]},""variations"":{""type"":""integer"",""minimum"":1,""maximum"":8},"+
+				@"""mode"":{""enum"":[""describe"",""bake"",""synth""]},""bus"":{""enum"":[""sfx"",""ui"",""voice"",""ambient""]},"+
+				@"""volume"":{""type"":""number""},""loop"":{""type"":""boolean""},""spatial"":{""type"":""boolean""}},"+
+				@"""required"":[""name"",""text""],""additionalProperties"":false}",
+			needs: "text:audio.json",
+			run: _make_sound,
+		},
+		ops.Op {
+			name: "audio_generate_music",
+			about: "Add or replace music of the open game's audio.json from a description (mood, style, tempo, bars, key, mode). "+
+				"mode 'describe' (default for the built-in provider) stores {\"generate\": ...}: adaptive stems (pad, bass, "+
+				"melody, drums) rendered at load with their bpm grid, seamless loop and intensity layers (setMusicIntensity), "+
+				"editable on pause in MARKUP (music-gen:NAME). mode 'bake' writes the stems to music/gen/NAME_STEM.wav and "+
+				"stores them as \"layers\" with bpm and loop points (always for model providers). Volume / transition of an "+
+				"existing entry are kept.",
+			schema: @"{""properties"":{""name"":{""type"":""string""},"+_WORDS+
+				@"""bpm"":{""type"":""number"",""minimum"":40,""maximum"":240},""bars"":{""type"":""integer"",""minimum"":1,"+
+				@"""maximum"":64},""beatsPerBar"":{""type"":""integer"",""minimum"":2,""maximum"":7},"+
+				@"""key"":{""type"":""string""},""scale"":{""type"":""string""},""mode"":{""enum"":[""describe"",""bake""]},"+
+				@"""volume"":{""type"":""number""}},""required"":[""name"",""text""],""additionalProperties"":false}",
+			needs: "text:audio.json",
+			run: _make_music,
+		},
+		ops.Op {
+			name: "audio_generate_livepatch",
+			about: "The LivePatch payload that changes a sound or music of the running game on pause (MARKUP), rendered on the "+
+				"device by the built-in providers: target sound-gen:NAME (a description or synth layers; preview plays it once) "+
+				"or music-gen:NAME. Returns {kind: \"Sound\", target, payload_base64} for livepatch_propose and the audio.json "+
+				"value to carry over after Accept (audio_generate_sound / audio_generate_music with mode 'describe', or "+
+				"game_file_write).",
+			schema: @"{""properties"":{""target"":{""enum"":[""sound"",""music""]},""name"":{""type"":""string""},"+
+				@"""text"":{""type"":""string""},""synth"":{},""seed"":{""type"":""integer"",""minimum"":0},"+
+				@"""variations"":{""type"":""integer"",""minimum"":1,""maximum"":8},""duration"":{""type"":""number""},"+
+				@"""bpm"":{""type"":""number""},""bars"":{""type"":""integer""},""key"":{""type"":""string""},"+
+				@"""scale"":{""type"":""string""},""preview"":{""type"":""boolean""}},""required"":[""target"",""name""],"+
+				@"""additionalProperties"":false}",
+			needs: "",
+			run: _livepatch,
+		},
+		ops.Op {
+			name: "audio_sound_paths",
+			about: "How sounds of the open map reach a listener: for every source the length of the way around walls and through "+
+				"openings, how much quieter (dB, on top of the fall with distance) and duller (low-pass Hz, 0 = open) it gets, "+
+				"where it seems to come from and the corners of the way; plus the reverberation of the place where the listener "+
+				"stands. Uses 'propagation' of audio.json, or the block given here to try one without saving.",
+			schema: @"{""type"":""object"",""properties"":{""listener"":{""type"":""array"",""description"":""[x, y, z] in metres, y "+
+				@"up""},""sources"":{""type"":""array"",""description"":""up to 64 points [x, y, z]""},"+
+				@"""propagation"":{""type"":""object"",""description"":""a block to try, see audio_sound_walls""}},"+
+				@"""required"":[""listener"",""sources""],""additionalProperties"":false}",
+			needs: "text:audio.json",
+			run: _paths,
+		},
+		ops.Op {
+			name: "audio_sound_walls",
+			about: "Set or remove 'propagation' of the open game's audio.json: which objects are walls for sound and what they are "+
+				"made of. With it sounds bend around corners, come through openings, get duller behind walls and ring in rooms; "+
+				"a wall that is destroyed opens the way at once. The block is checked against the rules and the open map before "+
+				"it is saved. Omit 'propagation' to remove it.",
+			schema: @"{""type"":""object"",""properties"":{""propagation"":{""type"":""object"",""description"":""{cell: metres (1), "+
+				@"height: metres of air above the ground (6), reach: longest way in metres (60), ground: surface (earth), "+
+				@"structures: surface of every structure, types: {type id: surface | false | {surface, height}}, maps: {map file "+
+				@"name without extension: {boxes: [{at, size, yaw, surface}], openings: [{at, size, yaw}]}}}. Surfaces: "+
+				@"docs/sound-propagation.md""}},""additionalProperties"":false}",
+			needs: "text:audio.json",
+			run: _walls,
+		},
+	]
+}
+
+test "names, masses and what a program printed" {
+	assert is_name("door_1.b-c")&&!is_name("../x")&&!is_name(".x")&&!is_name("")&&!is_name("a b")
+	assert _mass(1.23456)=="1.23"&&_mass(12.345)=="12.3"&&_mass(123.4)=="123"&&_mass(0.012345)=="0.0123"&&_mass(9.999)=="10"&&_mass(2.0)=="2"
+	let params = data.new_object()
+	data.put(params, "said", data.text_of("warming up...\n{\"stems\":[{\"file\":\"a.wav\"},{\"name\":\"pad\",\"file\":\"b.wav\",\"intensity\":0.5}],\"bpm\":120}"))
+	data.put(params, "title", data.text_of("Model"))
+	let a = ops.Ask { params: params, file: [], around: data.new_object() }
+	assert data.write(_reply(a)?)==@"{""stems"":[{""name"":""take1"",""file"":""a.wav"",""intensity"":0},{""name"":""pad"",""file"":""b.wav"",""intensity"":0.5}],"+
+		@"""bpm"":120,""loopSeconds"":0,""beatsPerBar"":4,""summary"":""Model""}"
+}

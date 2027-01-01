@@ -30,12 +30,9 @@ namespace nemi::render::splat {
 inline constexpr uint32_t kAsplVersion = 1;
 
 struct SplatAsplWriteOptions {
-    bool compress = true;   // zstd; ignored (stored uncompressed) in builds without the zstd encoder
-    int zstdLevel = 9;
+    bool compress = true;   // zstd
+    int zstdLevel = 6;      // 1 to 9
 };
-
-// True when this build can write compressed .aspl (host tools and tests).
-bool splatAsplCanCompress();
 
 // Writes `cloud` (engine space) as .aspl in chunk draw order. False with `error` on invalid input.
 bool writeSplatAspl(const SplatCloud& cloud, std::vector<uint8_t>& out, std::string* error = nullptr,

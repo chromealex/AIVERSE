@@ -1,0 +1,13 @@
+// Colours that the small demos share
+const MINT = 0x65efc3
+const AMBER = 0xffc468
+const STEEL = 0x96aec9
+const INK = 0x1a2638
+const BLUE = 0x74b7ff
+const VIOLET = 0xb19aff
+const CORAL = 0xff816f
+const WHITE = 0xf2f6ff
+const STONE = 0x8d9099
+const SLATE = 0x4c5f78
+const WOOD = 0xa8703c
+const GOLD = 0xf0b040

@@ -1,0 +1,99 @@
+// Which things meet a box, through grids with larger and larger cells (space_rows.levels in engine/fledge)?
+use rows
+
+const FEW = 256 // cells of a query that are looked up one by one
+
+struct Level {
+	low: ivec4 // its first and last cell
+	high: ivec4
+	info: uvec4 // the size of a cell, the first of its cells in `cells`, how many
+}
+
+struct Cell {
+	key: ivec4 // where it is; cells are in the order of z, y, x
+	info: uvec4 // first thing, how many
+}
+
+struct Thing {
+	low: ivec4
+	high: ivec4
+	info: uvec4 // x: its number
+}
+
+struct Box {
+	low: ivec4
+	high: ivec4
+}
+
+struct Params {
+	info: uvec4 // boxes, results at most, levels, things in no level
+}
+
+fn cell_at(v, size: int) -> int { return select((v+1)/size-1, v/size, v>=0) }
+fn cells_at(v: ivec4, size: int) -> ivec4 { return ivec4(cell_at(v.x, size), cell_at(v.y, size), cell_at(v.z, size), 0) }
+
+fn meet(a_low, a_high, b_low, b_high: ivec4) -> bool {
+	return a_low.x<=b_high.x&&b_low.x<=a_high.x&&a_low.y<=b_high.y&&b_low.y<=a_high.y&&a_low.z<=b_high.z&&b_low.z<=a_high.z
+}
+
+fn before(a, b: ivec4) -> bool {
+	if a.z!=b.z { return a.z<b.z }
+	if a.y!=b.y { return a.y<b.y }
+	return a.x<b.x
+}
+
+fn same(a, b: ivec4) -> bool { return a.x==b.x&&a.y==b.y&&a.z==b.z }
+
+@compute(64)
+fn query(@builtin(global_invocation_id) id: uvec3, levels: [Level], cells: [Cell], in_cells: [u32], things: [Thing], others: [u32], queries: [Box], results: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let q_low = queries[i].low
+	let q_high = queries[i].high
+	let most = params.info.y
+	let row = i*(most+1)
+	var count = u32(0)
+	for l in 0..int(params.info.z) {
+		let level = levels[l].info
+		let size = int(level.x)
+		let low = max(cells_at(q_low, size), levels[l].low)
+		let high = min(cells_at(q_high, size), levels[l].high)
+		if low.x>high.x||low.y>high.y||low.z>high.z { continue }
+		let nx = u32(high.x-low.x)+1
+		let ny = u32(high.y-low.y)+1
+		let nz = u32(high.z-low.z)+1
+		let all = nx>FEW||ny>FEW||nz>FEW||nx*ny*nz>FEW
+		for n in 0..int(select(nx*ny*nz, level.z, all)) {
+			let t = u32(n)
+			var cell = level.y+t
+			if all {
+				let k = cells[cell].key
+				if k.x<low.x||k.x>high.x||k.y<low.y||k.y>high.y||k.z<low.z||k.z>high.z { continue }
+			} else {
+				let key = ivec4(low.x+int(t%nx), low.y+int(t/nx%ny), low.z+int(t/(nx*ny)), 0)
+				var end = level.y+level.z
+				cell = level.y
+				while cell<end {
+					let middle = (cell+end)/2
+					if before(cells[middle].key, key) { cell = middle+1 } else { end = middle }
+				}
+				if cell>=level.y+level.z { continue }
+				if !same(cells[cell].key, key) { continue }
+			}
+			let key = cells[cell].key
+			let list = cells[cell].info
+			for j in int(list.x)..int(list.x+list.y) {
+				let thing = in_cells[j]
+				if !meet(things[thing].low, things[thing].high, q_low, q_high) { continue }
+				// A thing in several cells counts in the first that the box has too.
+				if !same(cells_at(max(q_low, things[thing].low), size), key) { continue }
+				count = rows.keep(results, row, most, count, things[thing].info.x)
+			}
+		}
+	}
+	for j in 0..int(params.info.w) {
+		let thing = others[j]
+		if meet(things[thing].low, things[thing].high, q_low, q_high) { count = rows.keep(results, row, most, count, things[thing].info.x) }
+	}
+	results[row] = count
+}

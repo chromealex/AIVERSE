@@ -1,0 +1,510 @@
+// The agent that works beside a person in Studio: what its operations may change, which steps of the histories are its own, whether all of
+// them can be undone or redone together, what its calls ask of Studio, the task that it is given. The host is
+// apps/studio-native/StudioSession.cpp: it owns the histories, the connection and the program of the agent.
+//
+// An "owner" is one of the three histories, "map", "project" or "assets": {"ids": of all steps, "position": how many are done, "version"}.
+// GPU-TWIN: exempt — rules for single requests.
+// SIMD: exempt — as above.
+use digests
+use game_data as data
+use ops
+
+// ---- what an operation changes
+
+const _VIEW_OF_SCENE = " view_gizmos view_ground view_pick view_focus studio_planet_forest_live studio_planet_scene_get studio_planet_scene_body_set studio_planet_scene_camera_set "
+
+const _READS = " mechanic_list mechanic_get transmute_get world_entity world_entities world_regions_status geometry_stats editor_windows "+
+	"editor_ui_state play_status studio_runtime_entities studio_runtime_inspect studio_runtime_regions studio_runtime_ai_dataset "+
+	"studio_play_review_preview studio_device_telemetry animation_editor overlay_preview overlay_plan_preview overlay_placement_preview "+
+	"lightbake_status lightbake_get mcp_registry simulation_budget_plan game_info rules_get rules_list region_list map_list map_info "+
+	"map_ascii map_get map_validate entity_list planet_forest_get view_ground view_pick studio_planet_forest_live studio_planet_scene_get "+
+	"project_history_status build_status studio_asset_history studio_asset_catalog studio_history_capabilities studio_asset_move_preview "+
+	"studio_asset_dependencies studio_asset_recovery_storage studio_asset_trash_list studio_asset_trash_restore_review "+
+	"studio_asset_trash_cleanup_review studio_agent_history_list studio_agent_batch_preview studio_owner_history "+
+	"studio_asset_history_reset_review ai_graph_list ai_graph_get ai_graph_catalog ai_graph_validate ai_graph_history_status "+
+	"ai_policy_train ai_model_list ai_model_get ai_model_validate strategic_campaign_state strategic_state play_units "+
+	"region_ownership_diagnostics device_list shader_graph_preview_status graph_live_owner_snapshot graph_live_owner_watch "+
+	"graph_live_owner_profile graph_gpu_owner_profile "
+
+const _MAP = " mechanic_set transmute_set map_set map_area map_heightfield map_resize map_mirror terrain_paint terrain_level field_paint resource_paint "+
+	"region_name region_paint entity_place entity_update entity_delete road_toggle player_set player_remove planet_forest_set "+
+	"planet_forest_plant planet_forest_move planet_forest_remove studio_play_review_apply "
+
+const _PROJECT = " rules_set rules_merge rules_delete set_manifest web_graphics gpu_preference "
+
+const _ASSETS = " studio_asset_meta_patch studio_asset_folder_create studio_asset_move_commit studio_asset_delete ai_graph_set ai_model_set "
+
+const _VIEW = " studio_preview_session device_set view_lighting fx_preview material_preview shader_graph_preview animation_assets_open "+
+	"editor_select editor_theme editor_window editor_ui view_wind view_postfx "
+
+// play_command is like the hand of a player: no document changes.
+const _RUNTIME = " play_command play_start play_stop studio_runtime_edit studio_runtime_profile studio_compute_profile physis_nature_preview "
+
+fn _among(list, op: str) -> bool = op!=""&&!contains(op, " ")&&contains(list, " "+op+" ")
+
+// The operation looks at the scene window and touches no document.
+fn looks_at_scene(op: str) -> bool = _among(_VIEW_OF_SCENE, op)
+
+// "read", "view", "runtime", or the history that the operation writes to. What is not known may run, but is never called reversible.
+fn policy(op: str) -> str {
+	if _among(_VIEW, op) { return "view" }
+	if _among(_RUNTIME, op) { return "runtime" }
+	if _among(_READS, op) { return "read" }
+	if looks_at_scene(op) { return "view" }
+	if _among(_MAP, op) { return "map" }
+	if _among(_PROJECT, op) { return "project" }
+	if _among(_ASSETS, op) { return "assets" }
+	return "unverified"
+}
+
+// ---- steps of the histories
+
+struct _Owner {
+	name, version: str
+	place: {str: int} // number of a step by its ID
+	ids: [str]
+	position: int
+	blocked: bool // no step can be made now
+}
+
+fn _owner(q: data.Node, name: str) -> _Owner {
+	let from = data.member(data.member(q, "owners"), name)
+	let o = _Owner { name: name, version: _text(from, "version"), place: {}, ids: map(data.member(from, "ids").items, n => n.text), position: int(_whole(from, "position", 0)), blocked: _flag(from, "blocked") }
+	for i in 0..len(o.ids) { o.place[o.ids[i]] = i }
+	return o
+}
+
+fn _owners(q: data.Node) -> [_Owner] = [_owner(q, "map"), _owner(q, "project"), _owner(q, "assets")]
+
+fn _text(at: data.Node, name: str) -> str = data.text_in(at, name, "")
+
+fn _flag(at: data.Node, name: str) -> bool {
+	let x = data.member(at, name)
+	return x.kind==data.TRUTH&&x.text=="true"
+}
+
+fn _whole(at: data.Node, name: str, otherwise: long) -> long = ops.whole_of(data.member(at, name), otherwise)
+
+fn _object(names: str, values: [data.Node]) -> data.Node {
+	let out = data.new_object()
+	let all = split(names, " ")
+	for i in 0..len(values) { data.put(out, all[i], values[i]) }
+	return out
+}
+
+fn _list(items: [data.Node]) -> data.Node = data.Node { kind: data.LIST, text: "", names: [], items: items }
+
+struct _Link {
+	kept, applied, next: bool // `next` is the step that undo or redo would make
+	position: int
+	version: str
+}
+
+// Where a change of the agent stands: {"ok", "scope", "historyId", "sourceProject", "sourceMap"}.
+fn _link(q, change: data.Node, owners: [_Owner]) -> _Link {
+	let none = _Link { kept: false, applied: false, next: false, position: -1, version: "" }
+	let id = _text(change, "historyId")
+	let scope = _text(change, "scope")
+	if !_flag(change, "ok")||id==""||_text(change, "sourceProject")!=_text(q, "project") { return none }
+	if scope=="map"&&_text(change, "sourceMap")!=_text(q, "map") { return none }
+	for o in owners {
+		if o.name!=scope { continue }
+		if !has(o.place, id) { return _Link { kept: false, applied: false, next: false, position: -1, version: o.version } }
+		let at = o.place[id]
+		let applied = at<o.position
+		return _Link { kept: true, applied: applied, next: !o.blocked&&at==(applied ? o.position-1 : o.position), position: at+1, version: o.version }
+	}
+	return none
+}
+
+fn _linked(l: _Link, safe: bool) -> data.Node {
+	let undo = ops.truth(safe&&l.next&&l.applied)
+	let redo = ops.truth(safe&&l.next&&!l.applied)
+	return _object("undoable applied canUndo canRedo position historyVersion", [ops.truth(l.kept), ops.truth(l.applied), undo, redo, data.number_of(l.position), data.text_of(l.version)])
+}
+
+fn _links(q: data.Node) -> data.Node {
+	let owners = _owners(q)
+	return _list(map(data.member(q, "changes").items, c => _linked(_link(q, c, owners), _flag(q, "safe"))))
+}
+
+const _MOST_STEPS = 64
+
+struct _Step { scope, id: str }
+
+// The changes of the agent are undone together only if they are the last steps of every history, with nothing of others between them.
+fn _together(steps: [_Step], owners: [_Owner], redo: bool) -> [_Step]! {
+	if len(steps)==0||len(steps)>_MOST_STEPS { fail("Select 1–64 tracked agent history steps") }
+	let out: [_Step] = []
+	let seen: {str: int} = {}
+	for i in 0..len(steps) {
+		let s = steps[redo ? i : len(steps)-1-i]
+		var o = -1
+		for n in 0..len(owners) { if owners[n].name==s.scope { o = n } }
+		if o<0||s.id==""||has(seen, s.scope+" "+s.id) { fail("Untracked or duplicate history step") }
+		seen[s.scope+" "+s.id] = 1
+		let owner = owners[o]
+		if owner.position>len(owner.ids)||owner.position==(redo ? len(owner.ids) : 0) { fail("History boundary unavailable") }
+		if owner.ids[redo ? owner.position : owner.position-1]!=s.id { fail("History contains intervening or evicted edits in "+s.scope) }
+		owners[o].position += redo ? 1 : -1
+		push(out, s)
+	}
+	return out
+}
+
+fn _batch_steps(q: data.Node, redo: bool) -> [_Step]! {
+	if !_flag(q, "tracked") { fail("Stop the agent and use a fully tracked conversation") }
+	let owners = _owners(q)
+	let kinds = data.member(q, "assetSteps") // of "assets": "other" and "creation" have to be undone alone
+	let steps: [_Step] = []
+	for change in data.member(q, "changes").items {
+		if !_flag(change, "ok") {
+			if policy(_text(change, "op"))!="read" { fail("Conversation includes a failed potentially mutating call") }
+			continue
+		}
+		let l = _link(q, change, owners)
+		if !l.kept { fail("Conversation includes untracked, evicted or foreign edits") }
+		if l.applied==redo { fail("All tracked edits must be "+(redo ? "undone" : "applied")+" before batch navigation") }
+		let s = _Step { scope: _text(change, "scope"), id: _text(change, "historyId") }
+		if s.scope=="project"&&_flag(q, "unsaved") { fail("Save project documents before batch navigation") }
+		if s.scope=="assets" {
+			let kind = _text(kinds, s.id)
+			if kind=="other" { fail("Unsupported asset history entry") }
+			if kind=="creation" { fail("AI creation requires individual Asset History navigation") }
+		}
+		push(steps, s)
+	}
+	return _together(steps, owners, redo)
+}
+
+// The steps and a token of exactly this state; "reason" if it cannot be done.
+fn _batch(q: data.Node, redo: bool) -> data.Node {
+	let out = data.new_object()
+	data.put(out, "direction", data.text_of(redo ? "redo" : "undo"))
+	data.put(out, "available", ops.truth(false))
+	if let steps = _batch_steps(q, redo) {
+		data.put(out, "steps", _list(map(steps, s => _object("scope historyId", [data.text_of(s.scope), data.text_of(s.id)]))))
+		let owners = data.member(q, "owners")
+		for name in ["map", "project", "asset"] { data.put(out, name+"Version", data.text_of(_text(data.member(owners, name=="asset" ? "assets" : name), "version"))) }
+		data.put(out, "available", ops.truth(true))
+		data.put(out, "token", data.text_of(str(digests.hex(digests.sha256(data.bytes_of(data.write(out))), false))))
+	} else e {
+		data.put(out, "reason", data.text_of(e))
+	}
+	return out
+}
+
+// ---- after a call
+
+// What a call has done, of the facts that the host saw before and after it: is there something new to show, may the map still be undone as
+// a whole ("unsafe"), may everything ("fenced"), and the rows for the list of changes, each [history, ID of the step].
+fn _after(q: data.Node) -> data.Node {
+	let op = _text(q, "op")
+	let failed = _flag(q, "failed")
+	let owner_changed = _flag(q, "ownerChanged") // one of the histories
+	let same_map = _flag(q, "sameMap")
+	let links = data.member(q, "links").items
+	let of = policy(op)
+	let reads = of=="read"||of=="view"||of=="runtime"||op=="terraweave_caverns_paint"&&_flag(q, "asks")
+	let same = _flag(q, "unchanged") // the answer says "changed": false
+	let empty_move = op=="studio_asset_move_commit"&&_flag(q, "nothingMoved")
+	let no_asset = !failed&&!_flag(q, "assetsChanged")&&((op=="ai_graph_set"||op=="ai_model_set")&&same||op=="studio_asset_meta_patch"||empty_move)
+	let no_forest = !failed&&same&&(op=="planet_forest_set"||op=="planet_forest_move")
+	let edit = !failed&&(owner_changed||_flag(q, "dirtyChanged")||!reads&&!no_asset&&!no_forest)
+	var foreign = false // a step in another history than the operation names
+	var beside_map = false
+	for l in links {
+		if l.items[0].text!=of { foreign = true }
+		if l.items[0].text!="map" { beside_map = true }
+	}
+	let broken = failed&&(!reads||owner_changed)
+	let unsafe = edit&&(of!="map"||len(links)==0||beside_map)||broken||!same_map||!_flag(q, "ownConversation")
+	let fenced = !same_map||broken||edit&&(len(links)==0||of=="unverified"||foreign)
+	let rows: [data.Node] = []
+	if edit||failed {
+		for l in links { push(rows, l) }
+		if len(links)==0||of=="unverified"||foreign { push(rows, _list([data.text_of("untracked"), data.text_of("")])) }
+	}
+	return _object("changed unsafe fenced rows", [ops.truth(edit||owner_changed), ops.truth(unsafe), ops.truth(fenced), _list(rows)])
+}
+
+// ---- pictures
+
+fn _only(args: data.Node, names: str) -> bool {
+	for name in args.names { if !contains(" "+names+" ", " "+name+" ") { return false } }
+	return true
+}
+
+fn _clean_is_wrong(args: data.Node) -> bool {
+	let clean = data.member(args, "clean")
+	return data.has_name(args, "clean")&&(clean.kind!=data.TRUTH||clean.text=="true")
+}
+
+// Which window view_screenshot wants; the camera of "scene" and "physis" is read by the host.
+fn _shot(args: data.Node) -> data.Node! {
+	let device = data.member(args, "device")
+	let window = data.text_in(args, "window", data.has_name(args, "device") ? "game" : "all")
+	if data.has_name(args, "window")&&data.member(args, "window").kind!=data.TEXT||!contains(" all scene game physis ", " "+window+" ")||contains(window, " ") { fail("Unknown Studio screenshot window") }
+	if window=="all"&&(!_only(args, "window clean")||_clean_is_wrong(args)) {
+		let extra: [str] = []
+		for name in args.names { if name!="window"&&name!="clean" { push(extra, name) } }
+		fail("Whole-window capture (window: all, the default) takes no options and uses the current Studio window size and layout"+(len(extra)==0 ? "; clean must be false" : "; remove: "+join(extra, ", "))+". For width, height or a camera use window: \"scene\".")
+	}
+	if window=="game"&&(data.has_name(args, "device")&&(device.kind!=data.TEXT||device.text=="")||_clean_is_wrong(args)||!_only(args, "window device clean")) {
+		fail("Game capture accepts the device preset and current Game viewport only")
+	}
+	if window=="physis"&&!_only(args, "window x y z distance pitch yaw") { fail("PHYSIS capture accepts camera coordinates and uses the current viewport size") }
+	if window!="game"&&data.has_name(args, "device") { fail("device preset requires Game capture") }
+	return data.text_of(window)
+}
+
+// ---- calls
+
+fn _int(args: data.Node, name: str, otherwise, least, most: long, wrong: str) -> long! {
+	if !data.has_name(args, name) { return otherwise }
+	let x = data.member(args, name)
+	let n = ops.whole_of(x, -1)
+	if x.kind!=data.NUMBER||x.text!=str(n)||n<least||n>most { fail(wrong) }
+	return n
+}
+
+fn _page(args: data.Node) -> data.Node! {
+	let wrong = "Invalid history page"
+	return _object("offset limit", [ops.whole_node(_int(args, "offset", 0, 0, 2000, wrong)?), ops.whole_node(_int(args, "limit", 50, 1, 100, wrong)?)])
+}
+
+fn _direction(args: data.Node) -> str! {
+	let way = _text(args, "direction")
+	if way!="undo"&&way!="redo" { fail("Invalid history direction") }
+	return way
+}
+
+// Which request of Studio makes a step of a history or saves: {"name", "args", "map", "ownerVersion", "mapVersion", "stroke", "running"}.
+fn _owner_step(q: data.Node) -> data.Node! {
+	let args = data.member(q, "args")
+	if !_flag(args, "confirmed")||_flag(q, "stroke") { fail("Confirm the operation outside an active Scene stroke") }
+	if _text(q, "name")=="studio_save_documents" {
+		if _text(q, "map")==""||_text(args, "expectedMap")!=_text(q, "map")||_text(args, "expectedOwnerVersion")!=_text(q, "ownerVersion") {
+			fail("Linked map or owner version changed; refresh owner history")
+		}
+		return data.text_of("studio.save")
+	}
+	if _flag(q, "running") { fail("Stop the hosted agent before history navigation") }
+	let way = _direction(args)?
+	let scope = _text(args, "scope")
+	if data.has_name(args, "modelFolder")&&scope!="assets" { fail("Model and folder navigation requires asset history") }
+	if scope=="map" {
+		if _text(args, "expectedVersion")!=_text(q, "mapVersion") { fail("Map history changed") }
+		return data.text_of("studio."+way)
+	}
+	if scope!="project"&&scope!="assets" { fail("Invalid history owner") }
+	return data.text_of(scope=="project" ? "studio.projectHistoryStep" : "studio.assetHistoryStep")
+}
+
+fn _put_int(params, args: data.Node, key: str, otherwise, least, most: long) -> ! {
+	data.put(params, key, ops.whole_node(_int(args, key, otherwise, least, most, "Invalid integer argument: "+key)?))
+}
+
+// The request of Studio behind an operation with files: {"name", "args", "project", "version"} gives {"method", "params", "guid": true if
+// the host must find the asset first}. No method: the host answers by itself.
+fn _files(q: data.Node) -> data.Node! {
+	let name = _text(q, "name")
+	let args = data.member(q, "args")
+	let params = data.new_object()
+	data.put(params, "expectedProject", data.member(q, "project"))
+	var method = ""
+	var asset = false
+	match name {
+		"studio_asset_dependencies" => {
+			method = "studio.assetDependencyPage"
+			asset = true
+			_put_int(params, args, "offset", 0, 0, 65536)?
+			_put_int(params, args, "limit", 50, 1, 100)?
+			_put_int(params, args, "depth", 0, 1, 16)?
+			for key in ["direction", "expectedToken"] { if data.has_name(args, key) { data.put(params, key, data.member(args, key)) } }
+		}
+		"studio_asset_recovery_storage" => {}
+		"studio_asset_trash_list" => {
+			method = "studio.assetTrashList"
+			_put_int(params, args, "offset", 0, 0, 10000)?
+			_put_int(params, args, "limit", 50, 1, 100)?
+		}
+		"studio_asset_trash_cleanup_review" => {
+			method = "studio.assetTrashBatchReview"
+			data.put(params, "ids", data.member(args, "ids"))
+		}
+		"studio_asset_recovery_quota_set" => {
+			method = "studio.assetRecoveryQuota"
+			if !data.has_name(args, "expectedMiB")||!data.has_name(args, "quotaMiB") { fail("Both quota values are required") }
+			for key in ["expectedMiB", "quotaMiB"] { _put_int(params, args, key, 0, 0, 1048576)? }
+		}
+		"studio_asset_trash_restore_review" => {
+			method = "studio.assetTrashReview"
+			data.put(params, "id", data.member(args, "id"))
+			data.put(params, "action", data.text_of("restore"))
+		}
+		_ => {
+			if !_flag(args, "confirmed")||_text(args, "expectedVersion")!=_text(q, "version") { fail("Explicit confirmation and current asset history version required") }
+			asset = name=="studio_asset_delete"
+			method = asset ? "studio.assetDelete" : "studio.assetTrashApply"
+			data.put(params, "confirmed", ops.truth(true))
+			data.put(params, "expectedVersion", data.member(args, "expectedVersion"))
+			if !asset {
+				for key in ["id", "token"] { data.put(params, key, data.member(args, key)) }
+				data.put(params, "action", data.text_of("restore"))
+			}
+		}
+	}
+	return _object("method params guid", [data.text_of(method), params, ops.truth(asset)])
+}
+
+// One decision for every item of a reviewed move, none of them destroys anything.
+fn _decided(q: data.Node) -> data.Node! {
+	let list = data.member(q, "decisions")
+	let count = int(_whole(q, "count", 0))
+	if list.kind!=data.LIST||len(list.items)!=count||count>64 { fail("Explicit decisions required for every preview item") }
+	let done = array(count, false)
+	for d in list.items {
+		let id = _whole(d, "id", -1)
+		if id<0||id>=long(count)||done[int(id)] { fail("Invalid or repeated move decision") }
+		done[int(id)] = true
+		let action = _text(d, "action")
+		if action!="import"&&action!="keep-both"&&action!="skip" { fail("Only non-destructive moves are supported") }
+	}
+	return data.nothing()
+}
+
+// ---- the start
+
+const _HOW = "Change the game only through the nemi MCP tools (mcp__nemi__*): they act on this Studio session, every map edit is one undo step in the History panel and shows in the Scene at once. "+
+	"The project is already open: do not call open_game, map_open or map_new unless asked. Do not save the map; the user decides. "+
+	"Keep edits small and say at the end, in two or three sentences, what you changed.\n\n"
+const _MOST_SELECTED = 20
+
+// What the user looks at is said with every request: the selection and the last errors of the Console.
+fn _task(q: data.Node) -> str {
+	let parts: [str] = []
+	if _flag(q, "wizard") {
+		push(parts, "Use the nemi MCP tools connected to this Studio project. Follow its generated game brief and report instructions.\n")
+	} else if !_flag(q, "goesOn") {
+		let map = _text(q, "map")
+		push(parts, "You are the agent inside Nemi Studio. The user is looking at the open project and map.\nProject: "+_text(q, "project")+"\nMap: "+(map=="" ? "(unsaved)" : map)+"\n"+_HOW)
+	}
+	let selected = data.member(q, "selected").items // texts, at most one more than are named
+	if len(selected)>0 {
+		let named = map(selected[0..min(len(selected), _MOST_SELECTED)], s => " "+s.text)
+		push(parts, "Selected in the Scene:"+join(named, ";")+(len(selected)>_MOST_SELECTED ? ";" : "")+"\n")
+	}
+	let errors = data.member(q, "errors").items
+	if len(errors)>0 {
+		push(parts, "Recent errors in the Studio Console (newest first):\n")
+		for e in errors { push(parts, "- "+e.text+"\n") }
+	}
+	return join(parts, "")+"Request:\n"+_text(q, "prompt")+"\n"
+}
+
+fn _quoted(s: str) -> str = "'"+replace(s, "'", "'\\''")+"'"
+
+// The files and words that connect the program of the agent to this Studio: {"client", "tool", "engine", "port", "configFile", "resume"}.
+// Strict: servers of the user's own configuration are not loaded for this run.
+fn _start(q: data.Node) -> data.Node {
+	let tool = _text(q, "tool")
+	let words = _list(map(["--no-editor", "--engine", _text(q, "engine"), "--port", _text(q, "port")], w => data.text_of(w)))
+	let config = _object("mcpServers", [_object("nemi", [_object("command args", [data.text_of(tool), words])])])
+	let resume = _text(q, "resume")
+	var extra = "--mcp-config "+_quoted(_text(q, "configFile"))+" --strict-mcp-config"+(resume=="" ? "" : " --resume "+_quoted(resume))
+	if _text(q, "client")=="codex" {
+		extra = "--ignore-user-config -c "+_quoted("mcp_servers.nemi.command="+data.quoted(tool))+" -c "+_quoted("mcp_servers.nemi.args="+data.indented(words, 2))
+	}
+	return _object("task config extra", [data.text_of(_task(q)), data.text_of(data.indented(config, 2)), data.text_of(extra)])
+}
+
+const _MOST_LETTERS = 20000
+
+// The checks before a run that need nothing of the disk.
+fn _may_start(q: data.Node) -> data.Node! {
+	let client = data.text_in(q, "client", "claude-code")
+	if client!="claude-code"&&client!="codex" { fail("Unknown agent client") }
+	if data.has_name(q, "expectedProject")&&_text(q, "expectedProject")!=_text(q, "project") { fail("The active project changed") }
+	return data.text_of(client)
+}
+
+fn _may_ask(q: data.Node) -> data.Node! {
+	let size = len(_text(q, "prompt"))
+	if size==0||!_flag(q, "wizard")&&size>_MOST_LETTERS { fail("Write a request for the agent (up to 20000 characters)") }
+	if _flag(q, "running") { fail("The agent is still working") }
+	return data.nothing()
+}
+
+// ----
+
+fn _part(name: str, run: fn(data.Node) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: a => ops.result(run(a.params)?) }
+
+fn table() -> [ops.Op] = [
+	_part("policy", q => data.text_of(policy(_text(q, "op")))),
+	_part("policies", q => _list(map(data.member(q, "ops").items, o => data.text_of(policy(o.text))))),
+	_part("looks_at_scene", q => ops.truth(looks_at_scene(_text(q, "op")))),
+	_part("links", q => _links(q)),
+	_part("batch", q => _list([_batch(q, false), _batch(q, true)])),
+	_part("after", q => _after(q)),
+	_part("shot", q => _shot(q)),
+	_part("page", q => _page(q)),
+	_part("direction", q => data.text_of(_direction(q)?)),
+	_part("owner_step", q => _owner_step(q)),
+	_part("files", q => _files(q)),
+	_part("decided", q => _decided(q)),
+	_part("may_start", q => _may_start(q)),
+	_part("may_ask", q => _may_ask(q)),
+	_part("start", q => _start(q))
+]
+
+fn _said(name, text: str) -> str {
+	let params = data.parse(replace(text, "'", "\""))??data.nothing()
+	for op in table() {
+		if op.name!=name { continue }
+		if let out = op.run(ops.Ask { params: params, around: data.nothing(), file: [] }) { return replace(data.write(data.member(out, "result")), "\"", "'") } else e { return e }
+	}
+	return "no such part"
+}
+
+test "what operations change" {
+	assert policy("fake_get")=="unverified"&&policy("world_entity")=="read"&&policy("play_command")=="runtime"&&policy("")=="unverified"
+	assert policy("studio_asset_move_commit")=="assets"&&policy("view_ground")=="read"&&policy("view_focus")=="view"&&policy("rules_set")=="project"
+	assert policy("map_set map_area")=="unverified"&&policy("studio_play_review_apply")=="map"
+}
+
+const _HISTORY = "'project':'p','map':'m','safe':true,'tracked':true,'owners':{'map':{'ids':['1','2','3'],'position':2,'version':'v'},'project':{'ids':['a'],'position':1,'version':'w'},'assets':{'ids':[],'position':0,'version':'x'}}"
+
+fn _change(scope, id: str) -> str = "{'op':'map_set','ok':true,'scope':'"+scope+"','historyId':'"+id+"','sourceProject':'p','sourceMap':'m'}"
+
+test "steps of the agent" {
+	let rows = _said("links", "{"+_HISTORY+",'changes':["+_change("map", "2")+","+_change("map", "3")+","+_change("map", "9")+"]}")
+	assert contains(rows, "[{'undoable':true,'applied':true,'canUndo':true,'canRedo':false,'position':2,'historyVersion':'v'}")
+	assert contains(rows, "'canRedo':true,'position':3")&&contains(rows, "{'undoable':false,'applied':false,'canUndo':false,'canRedo':false,'position':-1,'historyVersion':'v'}]")
+	let both = _said("batch", "{"+_HISTORY+",'changes':["+_change("project", "a")+","+_change("map", "2")+"]}")
+	assert contains(both, "'available':true,'steps':[{'scope':'map','historyId':'2'},{'scope':'project','historyId':'a'}],'mapVersion':'v','projectVersion':'w','assetVersion':'x','token':'")
+	assert contains(both, "'direction':'redo','available':false,'reason':'All tracked edits must be undone before batch navigation'")
+	assert contains(_said("batch", "{"+_HISTORY+",'changes':["+_change("map", "1")+"]}"), "intervening or evicted edits in map")
+	assert contains(_said("batch", "{"+_HISTORY+",'changes':[]}"), "Select 1–64")
+}
+
+test "after a call" {
+	let usual = "'sameMap':true,'ownConversation':true,"
+	assert _said("after", "{"+usual+"'op':'map_set','ownerChanged':true,'links':[['map','4']]}")=="{'changed':true,'unsafe':false,'fenced':false,'rows':[['map','4']]}"
+	assert _said("after", "{"+usual+"'op':'rules_set','ownerChanged':true,'links':[['project','4']]}")=="{'changed':true,'unsafe':true,'fenced':false,'rows':[['project','4']]}"
+	assert _said("after", "{"+usual+"'op':'something','links':[]}")=="{'changed':true,'unsafe':true,'fenced':true,'rows':[['untracked','']]}"
+	assert _said("after", "{"+usual+"'op':'map_get','links':[]}")=="{'changed':false,'unsafe':false,'fenced':false,'rows':[]}"
+	assert _said("after", "{"+usual+"'op':'planet_forest_set','unchanged':true,'links':[]}")=="{'changed':false,'unsafe':false,'fenced':false,'rows':[]}"
+}
+
+test "calls" {
+	assert _said("shot", "{}")=="'all'"&&_said("shot", "{'device':'phone'}")=="'game'"&&_said("shot", "{'window':'scene','width':3}")=="'scene'"
+	assert contains(_said("shot", "{'width':3,'x':1}"), "; remove: width, x.")&&contains(_said("shot", "{'clean':true}"), "; clean must be false.")
+	assert _said("page", "{'offset':3}")=="{'offset':3,'limit':50}"&&_said("page", "{'offset':3.0}")=="Invalid history page"
+	assert _said("files", "{'name':'studio_asset_trash_list','project':'p','args':{'limit':7}}")=="{'method':'studio.assetTrashList','params':{'expectedProject':'p','offset':0,'limit':7},'guid':false}"
+	assert _said("files", "{'name':'studio_asset_delete','args':{'confirmed':true},'version':'v'}")=="Explicit confirmation and current asset history version required"
+	assert _said("decided", "{'count':1,'decisions':[{'id':0,'action':'skip'}]}")=="null"&&_said("decided", "{'count':1,'decisions':[{'id':0,'action':'overwrite'}]}")=="Only non-destructive moves are supported"
+	let start = _said("start", "{'client':'codex','tool':'a b','engine':'e','port':'7','project':'p','selected':['#1 tank'],'errors':['x: y'],'prompt':'Go'}")
+	assert contains(start, "Map: (unsaved)\\n")&&contains(start, "Selected in the Scene: #1 tank\\nRecent errors in the Studio Console (newest first):\\n- x: y\\nRequest:\\nGo\\n")
+	assert contains(start, "--ignore-user-config -c 'mcp_servers.nemi.command=")
+}

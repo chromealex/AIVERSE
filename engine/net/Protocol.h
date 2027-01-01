@@ -1,5 +1,6 @@
 // Client <-> server messages. Every message is [u8 type][fields], little-endian, built on the same
-// ByteWriter/ByteReader as replays. Bump kProtocolVersion on any incompatible change.
+// ByteWriter/ByteReader as replays. Bump kProtocolVersion on any incompatible change. The bytes are made and read by Fledge
+// (engine/fledge/net_message.fdg); a message that is refused leaves the struct as it was.
 #pragma once
 #include <cstdint>
 #include <string>
@@ -167,10 +168,6 @@ void write(ByteWriter& w, const MapInfo& m);
 bool read(ByteReader& r, MapInfo& m);
 void write(ByteWriter& w, const RoomSettings& s);
 bool read(ByteReader& r, RoomSettings& s);
-void write(ByteWriter& w, const NetText& t);
-bool read(ByteReader& r, NetText& t);
-void writeCommands(ByteWriter& w, const std::vector<Command>& cmds);
-bool readCommands(ByteReader& r, std::vector<Command>& cmds);
 
 Bytes encode(const HelloMsg&);        bool decode(ByteReader&, HelloMsg&);
 Bytes encode(const WelcomeMsg&);      bool decode(ByteReader&, WelcomeMsg&);

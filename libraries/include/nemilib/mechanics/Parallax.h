@@ -1,6 +1,7 @@
 #pragma once
 #include <engine/nav/OffMeshLinks.h>
 #include "Carry.h"
+#include "engine/mechanics/fledge/Portals.h"
 #include "engine/core/ECS.h"
 #include <utility>
 
@@ -22,17 +23,24 @@ struct ParallaxPlacement {
     Real scale{};
 };
 
-inline bool valid(const ParallaxView& view) {
-    constexpr auto quarter = Real::fromRatio(1, 4);
-    return physBounded(view.eye) && view.yaw >= -1_fx && view.yaw <= 1_fx &&
-        view.pitch >= -quarter && view.pitch <= quarter &&
-        view.verticalFov >= Real::fromRatio(1, 36) && view.verticalFov <= Real::fromRatio(4, 9);
+// The rules are in engine/fledge/parallax.fdg.
+namespace parallax {
+inline std::array<Real, 6> row(const ParallaxView& v) { return {v.eye.x, v.eye.y, v.eye.z, v.yaw, v.pitch, v.verticalFov}; }
+inline std::array<Real, 4> row(const ParallaxLimits& l) { return {l.minDepth, l.maxDepth, l.minScale, l.maxScale}; }
+inline std::array<Real, 20> question(const CarryObjectPose& current, const ParallaxView& from,
+        const ParallaxView& to, Real depth, const ParallaxLimits& limits) {
+    return {current.position.x, current.position.y, current.position.z,
+            from.eye.x, from.eye.y, from.eye.z, from.yaw, from.pitch, from.verticalFov,
+            to.eye.x, to.eye.y, to.eye.z, to.yaw, to.pitch, to.verticalFov,
+            depth, limits.minDepth, limits.maxDepth, limits.minScale, limits.maxScale};
 }
-inline bool valid(const ParallaxLimits& l) {
-    return l.minDepth >= Real::fromRatio(1, 100) && l.minDepth <= l.maxDepth &&
-           l.maxDepth <= kPhysCoordLimit && l.minScale > Real{} &&
-           l.minScale <= l.maxScale && l.maxScale <= 1000_fx;
+inline ParallaxPlacement placement(int64_t object, const std::array<Real, 7>& n) {
+    return {object, {n[0], n[1], n[2]}, {n[3], n[4], n[5]}, n[6]};
 }
+} // namespace parallax
+
+inline bool valid(const ParallaxView& view) { return fledge::soundParallaxView(parallax::row(view)); }
+inline bool valid(const ParallaxLimits& l) { return fledge::soundParallaxLimits(parallax::row(l)); }
 
 // GPU-TWIN: exempt — one admitted placement proposal per command.
 // SIMD: exempt — scalar validation of one carried object.
@@ -43,27 +51,10 @@ inline bool valid(const ParallaxLimits& l) {
         const CarryableDef& prop, const CarryObjectPose& current,
         const ParallaxView& from, const ParallaxView& to, Real depth,
         const ParallaxLimits& limits = {}) {
-    if (!valid(prop) || current.id != prop.id || !physBounded(current.position) ||
-        !valid(from) || !valid(to) || !valid(limits)) return std::nullopt;
-    const auto sourceRay = physForward(from.yaw, from.pitch);
-    const auto targetRay = physForward(to.yaw, to.pitch);
-    const auto sourceDepth = (current.position - from.eye).dot(sourceRay);
-    auto inRange = [&](Real d) { return d >= limits.minDepth && d <= limits.maxDepth; };
-    if (!inRange(sourceDepth) || !inRange(depth)) return std::nullopt;
-    auto radius = [](Vec3 ray, Vec3 half) {
-        return fxAbs(ray.x)*half.x + fxAbs(ray.y)*half.y + fxAbs(ray.z)*half.z;
-    };
-    if (sourceDepth <= radius(sourceRay, prop.half)) return std::nullopt;
-    const auto oldSpan = sourceDepth * fxTanTurns(from.verticalFov / 2_fx);
-    const auto newSpan = depth * fxTanTurns(to.verticalFov / 2_fx);
-    if (!(oldSpan > Real{} && newSpan > Real{})) return std::nullopt;
-    const auto scale = newSpan / oldSpan;
-    if (!(scale >= limits.minScale && scale <= limits.maxScale)) return std::nullopt;
-    const auto center = to.eye + targetRay * depth;
-    const auto half = prop.half * scale;
-    if (!physHalf(half) || depth <= radius(targetRay, half) ||
-        !physBounded(center - half) || !physBounded(center + half)) return std::nullopt;
-    return ParallaxPlacement{prop.id, center, half, scale};
+    std::array<Real, 7> out{};
+    if (!fledge::previewPlacement(detail_carry::words(prop.id, prop), detail_carry::numbers(prop), current.id,
+            parallax::question(current, from, to, depth, limits), out)) return std::nullopt;
+    return parallax::placement(prop.id, out);
 }
 
 enum class ParallaxRefusal { None, InvalidProposal, StaleProp, Occupied, Obscured, Unsupported, OwnershipDenied, StaleSupport, PublishFailed };
@@ -82,26 +73,37 @@ struct ParallaxReview {
         const world::SpatialWorld& space, uint64_t generation, const CarryableDef& prop,
         const CarryObjectPose& current, const ParallaxView& from, const ParallaxView& to,
         Real depth, const ParallaxLimits& limits = {}, Real supportGap = Real::fromRatio(1, 100)) {
-    using R = ParallaxRefusal;
-    const auto plan = previewParallax(prop, current, from, to, depth, limits);
-    if (!plan || !(supportGap > Real{} && supportGap <= Real::fromRatio(1, 4))) return {};
-    if (!generation || !space.isBoxCollider(prop.collider) ||
-        space.colliderGeneration(prop.collider) != generation) return {R::StaleProp};
-    const auto expected = physBox(current.position, prop.half);
-    const auto actual = space.colliders().at(prop.collider).bounds;
-    const auto same = [](Vec3 a, Vec3 b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
-    if (!same(expected.min, actual.min) || !same(expected.max, actual.max)) return {R::StaleProp};
-
-    const WorldCollision collision(space);
-    const uint32_t ignore[]{prop.collider};
-    const auto box = physBox(plan->center, plan->half);
-    if (!collision.overlapping(box, ignore).empty()) return {R::Occupied};
-    if (collision.sweep(from.eye, current.position - from.eye, {}, ignore).hit ||
-        collision.sweep(to.eye, plan->center - to.eye, {}, ignore).hit) return {R::Obscured};
-    const Vec3 delta{{}, -plan->half.y - supportGap, {}};
-    const auto floor = collision.sweep(plan->center, delta, {}, ignore);
-    if (!floor.hit || floor.normal.y < Real::fromRatio(7, 10)) return {R::Unsupported};
-    return {R::None, plan, floor.id, space.colliderGeneration(floor.id)};
+    struct Look : fledge::ParallaxWorld<Real> {
+        const world::SpatialWorld& space;
+        uint32_t prop;
+        uint64_t generation;
+        Look(const world::SpatialWorld& s, uint32_t p, uint64_t g) : space(s), prop(p), generation(g) {
+            this->world = this;
+            this->look = [](void* self, int32_t what) { return static_cast<Look*>(self)->answer(what); };
+        }
+        int64_t answer(int32_t what) {
+            auto& a = this->ask;
+            if (what == 0) {
+                if (!generation || !space.isBoxCollider(prop) || space.colliderGeneration(prop) != generation) return -1;
+                const auto box = space.colliders().at(prop).bounds;
+                a[0] = box.min.x, a[1] = box.min.y, a[2] = box.min.z, a[3] = box.max.x, a[4] = box.max.y, a[5] = box.max.z;
+                return 0;
+            }
+            const WorldCollision collision(space);
+            const uint32_t ignore[]{prop};
+            const Vec3 first{a[0], a[1], a[2]}, second{a[3], a[4], a[5]};
+            if (what == 1) return collision.overlapping({first, second}, ignore).empty() ? -1 : 0;
+            const auto hit = collision.sweep(first, second, {}, ignore);
+            a[10] = hit.normal.x, a[11] = hit.normal.y, a[12] = hit.normal.z;
+            return hit.hit ? int64_t(hit.id) : -1;
+        }
+    } look(space, prop.collider, generation);
+    std::array<Real, 7> out{};
+    const auto verdict = fledge::reviewPlacement(detail_carry::words(prop.id, prop), detail_carry::numbers(prop), current.id,
+        parallax::question(current, from, to, depth, limits), out, supportGap, look);
+    if (verdict.reason) return {ParallaxRefusal(verdict.reason)};
+    const auto support = uint32_t(verdict.support);
+    return {ParallaxRefusal::None, parallax::placement(prop.id, out), support, space.colliderGeneration(support)};
 }
 
 
@@ -140,10 +142,9 @@ template<class Authorize>
     auto staged = *prop;
     staged.half = plan.half;
     if (policy == ParallaxMass::KeepDensity) {
-        for (int axis = 0; axis < 3; ++axis) {
-            staged.mass = staged.mass * plan.scale;
-            if (!valid(staged)) return {};
-        }
+        auto numbers = detail_carry::numbers(staged);
+        if (!fledge::makeDenser(detail_carry::words(staged.id, staged), numbers, plan.scale)) return {};
+        staged.mass = numbers[0];
     } else if (policy != ParallaxMass::KeepMass) return {};
     auto route = link;
     route.from = plan.center + Vec3{-plan.half.x, plan.half.y, {}};

@@ -5,7 +5,7 @@ function(strata_android_orbit)
     endif()
     add_executable(nemi_strata_android_orbit tests/render/strata_android_orbit.cpp)
     target_link_libraries(nemi_strata_android_orbit PRIVATE
-        nemi_strata_portable nemi_gfx_vulkan nemi_zstd_dec android log)
+        nemi_strata_portable nemi_gfx_vulkan android log)
     target_link_options(nemi_strata_android_orbit PRIVATE -s)
 endfunction()
 cmake_language(DEFER CALL strata_android_orbit)

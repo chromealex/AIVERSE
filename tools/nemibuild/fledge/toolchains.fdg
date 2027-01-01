@@ -1,0 +1,735 @@
+// What a game needs of this computer to be built for a target (CMake, Emscripten, a JDK, the Android SDK, Xcode, ...), and where it is. PATH
+// is not enough: Studio is often started from a desktop with a short one, so the usual folders are looked through as well.
+use fs
+use game_data as data
+use process
+
+// The computer as the search sees it. Tests make one up: `inherit` allows the variables of this process, `probe` to run programs.
+struct Machine {
+	host: str // macos, linux or windows
+	home: str
+	names, values: [str] // variables, before those of the process
+	inherit, probe: bool
+	system: [str] // folders of the system with programs
+	mark: str // between the parts of a path
+	java: str // what `java` of `program` is behind its links, or empty
+}
+
+struct Need {
+	id, name: str
+	required, found, automatic: bool
+	path, version: str
+	detail: str // what is wrong
+	install, size: str // what the installation does and how much it loads
+	manual: str // what to do by hand
+}
+
+struct Status {
+	target, host: str
+	supported: bool
+	note: str
+	needs: [Need]
+	bins: [str] // go before PATH
+	names, values: [str] // variables for the build
+}
+
+// ---- paths
+
+fn variable(m: Machine, name: str) -> str {
+	for i in 0..len(m.names) {
+		if m.names[i]==name { return m.values[i] }
+	}
+	return m.inherit ? process.env(name)??"" : ""
+}
+
+fn _is_mark(m: Machine, c: int) -> bool = c=='/'||c==m.mark[0]
+
+// `parts` below `dir`, with / between them.
+fn inside(m: Machine, dir, parts: str) -> str {
+	if dir=="" { return replace(parts, "/", m.mark) }
+	return dir+(_is_mark(m, dir[len(dir)-1]) ? "" : m.mark)+replace(parts, "/", m.mark)
+}
+
+// A path for a command line.
+fn quoted(m: Machine, path: str) -> str = m.mark=="\\" ? "\""+path+"\"" : "'"+replace(path, "'", "'\\''")+"'"
+
+fn _cut(m: Machine, path: str) -> int {
+	var i = len(path)-1
+	while i>=0&&!_is_mark(m, path[i]) { i -= 1 }
+	return i
+}
+
+fn last_part(m: Machine, path: str) -> str = slice(path, _cut(m, path)+1, len(path))
+
+fn folder(m: Machine, path: str) -> str {
+	let end = _cut(m, path)
+	if end<0 { return "" }
+	var i = end
+	while i>0&&_is_mark(m, path[i-1]) { i -= 1 }
+	return slice(path, 0, i==0 ? end+1 : i)
+}
+
+fn _there(path: str) -> bool = path!=""&&fs.exists(path)
+
+fn _is_file(path: str) -> bool = _there(path)&&!fs.is_dir(path)
+
+// The first 64 KB.
+fn _read(path: str) -> str = fs.read(path, 0, 65536)??""
+
+fn _digit(c: int) -> bool = c>='0'&&c<='9'
+
+// The numbers in a name: 27, 0 and 12077973 of "ndk-27.0.12077973".
+fn _numbers(s: str) -> [long] {
+	let out: [long] = []
+	var i = 0
+	while i<len(s) {
+		if !_digit(s[i]) {
+			i++
+			continue
+		}
+		var x: long = 0
+		while i<len(s)&&_digit(s[i]) {
+			if x<100000000000000000 { x = x*10+(s[i]-'0') }
+			i++
+		}
+		push(out, x)
+	}
+	return out
+}
+
+fn _less(a, b: [long]) -> bool {
+	for i in 0..min(len(a), len(b)) {
+		if a[i]!=b[i] { return a[i]<b[i] }
+	}
+	return len(a)<len(b)
+}
+
+fn _before(a, b: str) -> bool {
+	let x = _numbers(a)
+	let y = _numbers(b)
+	return _less(x, y)||!_less(y, x)&&a<b
+}
+
+// The folders in a folder, the newest version last.
+fn _folders(m: Machine, dir: str) -> [str] {
+	let out: [str] = []
+	if dir=="" { return out }
+	for name in fs.list(dir)??[] {
+		if !fs.is_dir(inside(m, dir, name)) { continue }
+		push(out, name)
+		var i = len(out)-1
+		while i>0&&_before(name, out[i-1]) {
+			out[i] = out[i-1]
+			i -= 1
+		}
+		out[i] = name
+	}
+	return map(out, x => inside(m, dir, x))
+}
+
+// ---- programs
+
+// What a program says, wherever it says it.
+fn output(command: str, args: [str]) -> str {
+	let r = process.run(command, args)??process.Output { code: -1, out: "", err: "" }
+	return r.out!="" ? r.out : r.err
+}
+
+// The first line of it.
+fn says(command: str, args: [str]) -> str {
+	let all = output(command, args)
+	var end = 0
+	while end<len(all)&&all[end]!=10&&all[end]!=13 { end++ }
+	return slice(all, 0, end)
+}
+
+fn _windows(m: Machine) -> bool = m.host=="windows"
+
+// Where Studio puts what it installs.
+fn own_folder(m: Machine) -> str {
+	let asked = variable(m, "NEMI_TOOLCHAINS_DIR")
+	if asked!="" { return asked }
+	return of_user(m, m.home, "toolchains")
+}
+
+// A folder of Nemi in the home of a user; the one from before 6.0 serves until there is a new one (engine/core/UserData.h).
+fn of_user(m: Machine, home, name: str) -> str {
+	let now = inside(m, home, ".nemi/"+name)
+	let earlier = inside(m, home, ".aiverse/"+name)
+	return !_there(now)&&_there(earlier) ? earlier : now
+}
+
+fn _more_folders(m: Machine) -> [str] {
+	let own = own_folder(m)
+	let out = [inside(m, own, _windows(m) ? "py/Scripts" : "py/bin"), inside(m, own, "cmake/bin"), inside(m, own, "cmake/CMake.app/Contents/bin"), inside(m, own, "ninja")]
+	for x in _folders(m, own) {
+		if starts_with(last_part(m, x), "gradle-") { push(out, inside(m, x, "bin")) }
+	}
+	for x in m.system { push(out, x) }
+	if m.home!="" {
+		push(out, inside(m, m.home, ".local/bin"))
+		for x in _folders(m, inside(m, m.home, "Library/Python")) { push(out, inside(m, x, "bin")) } // pip --user on a Mac
+	}
+	if !_windows(m) { return out }
+	for name in ["ProgramFiles", "ProgramFiles(x86)"] {
+		let dir = variable(m, name)
+		if dir!="" {
+			push(out, inside(m, dir, "CMake/bin"))
+			push(out, inside(m, dir, "Git/cmd"))
+		}
+	}
+	let local = variable(m, "LOCALAPPDATA")
+	if local!="" {
+		for x in _folders(m, inside(m, local, "Programs/Python")) {
+			push(out, x)
+			push(out, inside(m, x, "Scripts"))
+		}
+	}
+	let roaming = variable(m, "APPDATA")
+	if roaming!="" {
+		for x in _folders(m, inside(m, roaming, "Python")) { push(out, inside(m, x, "Scripts")) }
+	}
+	return out
+}
+
+// The file of a program in a folder, or an empty text.
+fn program_in(m: Machine, dir, name: str) -> str {
+	if dir=="" { return "" }
+	for ending in _windows(m) ? [".exe", ".bat", ".cmd", ""] : [""] {
+		let path = inside(m, dir, name+ending)
+		if _is_file(path) { return path }
+	}
+	return ""
+}
+
+// Only where the shell finds it too.
+fn on_path(m: Machine, name: str) -> str {
+	for dir in split(variable(m, "PATH"), _windows(m) ? ";" : ":") {
+		// python.exe of the Windows Store opens the Store
+		if _windows(m)&&find(dir, "WindowsApps")>=0 { continue }
+		let path = program_in(m, dir, name)
+		if path!="" { return path }
+	}
+	return ""
+}
+
+fn program(m: Machine, name: str) -> str {
+	let here = on_path(m, name)
+	if here!="" { return here }
+	for dir in _more_folders(m) {
+		let path = program_in(m, dir, name)
+		if path!="" { return path }
+	}
+	return ""
+}
+
+// The last word with a digit first: "cmake version 3.28.3", "g++ (Ubuntu 13.2.0-23) 13.2.0", "emcc (...) 3.1.6 ()".
+fn version_in(line: str) -> str {
+	var best = ""
+	for word in split(replace(line, "\t", " "), " ") {
+		if word!=""&&_digit(word[0]) { best = word }
+	}
+	return best=="" ? line : best
+}
+
+fn _version(m: Machine, path: str) -> str = m.probe&&path!="" ? version_in(says(path, ["--version"])) : ""
+
+// 17 of JAVA_VERSION="17.0.12", 8 of "1.8.0".
+fn java_version(release: str) -> int {
+	let key = "JAVA_VERSION=\""
+	let at = find(release, key)
+	if at<0 { return 0 }
+	let from = at+len(key)
+	let first = _number_at(release, from)
+	return first==1 ? _number_at(release, from+2) : first
+}
+
+fn _number_at(s: str, from: int) -> int {
+	var x = 0
+	var i = from
+	while i<len(s)&&_digit(s[i])&&x<100000000 {
+		x = x*10+s[i]-'0'
+		i++
+	}
+	return x
+}
+
+// ---- needs
+
+fn _need(id, name: str) -> Need {
+	return Need {
+		id: id, name: name, required: true, found: false, automatic: false, path: "", version: "", detail: "", install: "", size: "", manual: ""
+	}
+}
+
+fn _found(n: Need, path, version: str) {
+	n.found = true
+	n.path = path
+	n.version = version
+}
+
+fn _set(st: Status, name, value: str) {
+	for i in 0..len(st.names) {
+		if st.names[i]==name {
+			st.values[i] = value
+			return
+		}
+	}
+	push(st.names, name)
+	push(st.values, value)
+}
+
+// A program that is found by its name; its folder goes before PATH.
+fn _by_name(st: Status, m: Machine, n: Need, path, missing: str) -> Need {
+	if path=="" {
+		n.detail = missing
+	} else {
+		_found(n, path, _version(m, path))
+		push(st.bins, folder(m, path))
+	}
+	return n
+}
+
+fn _cmake(st: Status, m: Machine) -> Need {
+	let n = _need("cmake", "CMake")
+	n.automatic = true
+	n.install = "pip (cmake + ninja) в "+inside(m, own_folder(m), "py")+", без pip — архив с GitHub"
+	n.size = "≈ 50 МБ"
+	return _by_name(st, m, n, program(m, "cmake"), "не установлен")
+}
+
+fn _ninja(st: Status, m: Machine) -> Need {
+	let n = _need("ninja", "Ninja")
+	n.required = false
+	n.automatic = true
+	n.install = "вместе с CMake (pip)"
+	n.size = "≈ 1 МБ"
+	return _by_name(st, m, n, program(m, "ninja"), "не найден (сборка пойдёт без него, медленнее)")
+}
+
+const _APPLE_TOOLS = "/Library/Developer/CommandLineTools"
+
+fn _apple_tools(m: Machine) -> bool {
+	if _there(_APPLE_TOOLS+"/usr/bin/clang") { return true }
+	if !m.probe { return false }
+	let dir = says("/usr/bin/xcode-select", ["-p"])
+	return starts_with(dir, "/")&&_there(dir)
+}
+
+fn _python(st: Status, m: Machine) -> Need {
+	let n = _need("python3", "Python 3")
+	n.manual = match m.host {
+		"macos" => "xcode-select --install (Command Line Tools содержат python3) или https://www.python.org/downloads/"
+		"windows" => "https://www.python.org/downloads/ (отметьте «Add python.exe to PATH») или winget install Python.Python.3.12"
+		_ => "sudo apt install python3 python3-venv (или пакетный менеджер вашего дистрибутива)"
+	}
+	var path = program(m, _windows(m) ? "python" : "python3")
+	if path==""&&_windows(m) { path = program(m, "py") }
+	// without the Command Line Tools this one only opens their installation
+	if m.host=="macos"&&path=="/usr/bin/python3"&&!_apple_tools(m) {
+		n.detail = "/usr/bin/python3 есть, но Command Line Tools не установлены"
+		n.automatic = true
+		n.install = "xcode-select --install (откроется установщик Apple)"
+		n.size = "≈ 700 МБ"
+		return n
+	}
+	return _by_name(st, m, n, path, "не найден (нужен emsdk)")
+}
+
+// Older ones, such as 3.1.6 of Ubuntu, cannot compile the engine.
+const _EMSCRIPTEN = "3.1.40"
+
+fn _too_old(version: str) -> bool {
+	var end = 0
+	while end<len(version)&&(_digit(version[end])||version[end]=='.'&&end>0&&version[end-1]!='.') { end++ }
+	let have = _numbers(slice(version, 0, end))
+	return len(have)>0&&_less(have, _numbers(_EMSCRIPTEN)) // an unknown one may be good
+}
+
+fn _emsdk_in(st: Status, m: Machine, n: Need, dir: str) -> bool {
+	let programs = inside(m, dir, "upstream/emscripten")
+	if program_in(m, programs, "emcc")==""||!_is_file(inside(m, dir, ".emscripten")) {
+		if n.detail==""&&_is_file(inside(m, dir, "emsdk.py")) { n.detail = "emsdk есть в "+dir+", но не установлен (emsdk install/activate latest)" }
+		return false
+	}
+	let version = replace(replace(replace(_read(inside(m, programs, "emscripten-version.txt")), "\"", ""), "\n", ""), "\r", "")
+	if _too_old(version) {
+		n.detail = "в "+dir+" Emscripten "+version+" — слишком старый (нужен "+_EMSCRIPTEN+"+)"
+		return false
+	}
+	_found(n, dir, version)
+	push(st.bins, dir)
+	push(st.bins, programs)
+	let nodes = _folders(m, inside(m, dir, "node"))
+	if len(nodes)>0 { push(st.bins, inside(m, nodes[len(nodes)-1], "bin")) }
+	_set(st, "EMSDK", dir)
+	_set(st, "EM_CONFIG", inside(m, dir, ".emscripten"))
+	// on macOS and Windows it brings its own Python
+	for x in _folders(m, inside(m, dir, "python")) {
+		let path = inside(m, x, _windows(m) ? "python.exe" : "bin/python3")
+		if _is_file(path) { _set(st, "EMSDK_PYTHON", path) }
+	}
+	return true
+}
+
+fn _emsdk(st: Status, m: Machine) -> Need {
+	let n = _need("emsdk", "Emscripten (emsdk)")
+	let own = inside(m, own_folder(m), "emsdk")
+	n.automatic = true
+	n.install = "git clone emsdk в "+own+", emsdk install latest, emsdk activate latest"
+	n.size = "≈ 400 МБ загрузки, ≈ 1.5 ГБ на диске"
+	let asked = variable(m, "EMSDK")
+	if asked!=""&&_emsdk_in(st, m, n, asked) { return n }
+	if _emsdk_in(st, m, n, own) { return n }
+	if m.home!=""&&_emsdk_in(st, m, n, inside(m, m.home, "emsdk")) { return n }
+	// that of Homebrew or of a distribution looks after its settings itself
+	let path = program(m, "emcmake")
+	if path=="" {
+		if n.detail=="" { n.detail = "не установлен" }
+		return n
+	}
+	let dir = folder(m, path)
+	let version = _version(m, program(m, "emcc"))
+	if _too_old(version) {
+		n.detail = "найден "+dir+"/emcc "+version+" — слишком старый (нужен "+_EMSCRIPTEN+"+), будет установлен emsdk"
+	} else {
+		_found(n, dir, version)
+		push(st.bins, dir)
+	}
+	return n
+}
+
+fn _jdk_places(m: Machine) -> [str] {
+	let out: [str] = []
+	let asked = variable(m, "JAVA_HOME")
+	if asked!="" { push(out, asked) }
+	push(out, inside(m, own_folder(m), "jdk-17"))
+	if m.host=="macos" {
+		let dir = m.probe ? says("/usr/libexec/java_home", ["-v", "17+"]) : ""
+		if starts_with(dir, "/") { push(out, dir) }
+		push(out, "/Applications/Android Studio.app/Contents/jbr")
+		for x in _folders(m, "/Library/Java/JavaVirtualMachines") { push(out, x) }
+	} else if _windows(m) {
+		for name in ["ProgramFiles", "LOCALAPPDATA"] {
+			let dir = variable(m, name)
+			if dir!="" { push(out, inside(m, dir, "Android/Android Studio/jbr")) }
+		}
+		let programs = variable(m, "ProgramFiles")
+		if programs!="" {
+			for vendor in ["Eclipse Adoptium", "Java", "Microsoft", "Zulu"] {
+				for x in _folders(m, inside(m, programs, vendor)) { push(out, x) }
+			}
+		}
+	} else {
+		if m.home!="" { push(out, inside(m, m.home, "android-studio/jbr")) }
+		if len(m.system)>0 {
+			for x in _folders(m, "/usr/lib/jvm") { push(out, x) }
+		}
+	}
+	if m.java!="" { push(out, folder(m, folder(m, m.java))) }
+	return out
+}
+
+fn _jdk(st: Status, m: Machine) -> Need {
+	let n = _need("jdk", "JDK 17+ (Java)")
+	n.automatic = true
+	n.install = "Temurin JDK 17 (Adoptium) в "+inside(m, own_folder(m), "jdk-17")
+	n.size = "≈ 190 МБ"
+	var too_new = 0
+	for place in _jdk_places(m) {
+		let plain = _is_file(inside(m, place, "release"))&&(_is_file(inside(m, place, "bin/java"))||_is_file(inside(m, place, "bin/java.exe")))
+		let home = plain ? place : inside(m, place, "Contents/Home")
+		if !plain&&!_is_file(inside(m, home, "release")) { continue }
+		let version = java_version(_read(inside(m, home, "release")))
+		if version>=17&&version<=23 { // those that Gradle 8.10 and AGP 8.7 run on
+			_found(n, home, str(version))
+			push(st.bins, inside(m, home, "bin"))
+			_set(st, "JAVA_HOME", home)
+			return n
+		}
+		if version>23 { too_new = version }
+	}
+	n.detail = too_new>0 ? "найден только JDK "+str(too_new)+" (Gradle 8.10 работает с 17–23)" : "не найден"
+	return n
+}
+
+// Those of platform/android/template and of AGP 8.7.
+const PLATFORM = "platforms;android-35"
+const BUILD_TOOLS = "build-tools;35.0.0"
+const NDK = "ndk;27.0.12077973"
+const SDK_CMAKE = "cmake;3.22.1"
+
+fn android_sdk(m: Machine) -> str {
+	let places = [variable(m, "ANDROID_HOME"), variable(m, "ANDROID_SDK_ROOT"), inside(m, own_folder(m), "android-sdk")]
+	if m.home!="" {
+		for x in ["Library/Android/sdk", "Android/Sdk", "Android/sdk"] { push(places, inside(m, m.home, x)) }
+	}
+	let local = variable(m, "LOCALAPPDATA")
+	if local!="" { push(places, inside(m, local, "Android/Sdk")) }
+	for x in places {
+		if x!=""&&any(["platforms", "cmdline-tools", "platform-tools", "ndk"], part => _there(inside(m, x, part))) { return x }
+	}
+	return ""
+}
+
+// The name of the newest version in a part of the SDK, or an empty text.
+fn newest_in(m: Machine, sdk, part: str) -> str {
+	let all = _folders(m, inside(m, sdk, part))
+	return len(all)==0 ? "" : last_part(m, all[len(all)-1])
+}
+
+fn _newest(m: Machine, n: Need, sdk, part: str) {
+	let all = _folders(m, inside(m, sdk, part))
+	if len(all)==0 {
+		n.detail = "нет в "+sdk
+	} else {
+		let last = all[len(all)-1]
+		_found(n, last, last_part(m, last))
+	}
+}
+
+fn _android(st: Status, m: Machine) {
+	let found = android_sdk(m)
+	let sdk = _need("android-sdk", "Android SDK (platform 35, build-tools, platform-tools)")
+	sdk.automatic = true
+	sdk.install = "Android command line tools + sdkmanager: platform-tools, "+PLATFORM+", "+BUILD_TOOLS+" в "+(found=="" ? inside(m, own_folder(m), "android-sdk") : found)+" (лицензии принимаются автоматически)"
+	sdk.size = "≈ 300 МБ"
+	let ndk = _need("android-ndk", "Android NDK")
+	ndk.automatic = true
+	ndk.install = "sdkmanager \""+NDK+"\""
+	ndk.size = "≈ 700 МБ загрузки, ≈ 2 ГБ на диске"
+	let cmake = _need("android-cmake", "CMake для Android (SDK)")
+	cmake.automatic = true
+	cmake.install = "sdkmanager \""+SDK_CMAKE+"\""
+	cmake.size = "≈ 30 МБ"
+	if found=="" {
+		for n in [sdk, ndk, cmake] { n.detail = "Android SDK не найден (ANDROID_HOME)" }
+	} else {
+		var gone = ""
+		if !_there(inside(m, found, "platforms/android-35")) { gone += " "+PLATFORM }
+		if len(_folders(m, inside(m, found, "build-tools")))==0 { gone += " "+BUILD_TOOLS }
+		if !_there(inside(m, found, "platform-tools")) { gone += " platform-tools" }
+		if gone=="" { _found(sdk, found, "") } else { sdk.detail = "в "+found+" нет:"+gone }
+		_newest(m, ndk, found, "ndk")
+		_newest(m, cmake, found, "cmake")
+		_set(st, "ANDROID_HOME", found)
+		push(st.bins, inside(m, found, "platform-tools"))
+	}
+	for n in [sdk, ndk, cmake] { push(st.needs, n) }
+	let gradle = _need("gradle", "Gradle")
+	gradle.automatic = true
+	gradle.install = "Gradle 8.10.2 (services.gradle.org) в "+inside(m, own_folder(m), "gradle-8.10.2")
+	gradle.size = "≈ 130 МБ"
+	let path = program(m, "gradle")
+	if path=="" {
+		gradle.detail = "не найден"
+	} else {
+		let home = last_part(m, folder(m, folder(m, path)))
+		_found(gradle, path, starts_with(home, "gradle-") ? slice(home, 7, len(home)) : "")
+		push(st.bins, folder(m, path))
+	}
+	push(st.needs, gradle)
+}
+
+fn _command_line_tools(m: Machine) -> Need {
+	let n = _need("xcode-clt", "Xcode Command Line Tools (clang)")
+	n.automatic = true
+	n.install = "xcode-select --install (откроется установщик Apple, нужно подтвердить)"
+	n.size = "≈ 700 МБ"
+	if _apple_tools(m) { _found(n, m.probe ? says("/usr/bin/xcode-select", ["-p"]) : _APPLE_TOOLS, "") } else { n.detail = "не установлены" }
+	return n
+}
+
+fn _xcode(m: Machine) -> Need {
+	let n = _need("xcode", "Xcode (iOS SDK)")
+	n.manual = "установите Xcode из App Store, затем: sudo xcode-select -s /Applications/Xcode.app"
+	let chosen = m.probe ? says("/usr/bin/xcode-select", ["-p"]) : ""
+	if find(chosen, ".app/")>=0&&_there(chosen) {
+		_found(n, chosen, says("/usr/bin/xcodebuild", ["-version"]))
+	} else {
+		n.detail = _there("/Applications/Xcode.app") ? "Xcode есть, но не выбран: sudo xcode-select -s /Applications/Xcode.app" : "не установлен"
+	}
+	return n
+}
+
+fn _visual_studio(st: Status, m: Machine) -> Need {
+	let n = _need("msvc", "Visual Studio 2022 / Build Tools (C++)")
+	n.manual = "winget install Microsoft.VisualStudio.2022.BuildTools --override \"--add Microsoft.VisualStudio.Workload.VCTools --includeRecommended --passive\" или https://visualstudio.microsoft.com/visual-cpp-build-tools/ (нагрузка «Разработка классических приложений на C++»)"
+	n.detail = "не найден (vswhere)"
+	let programs = variable(m, "ProgramFiles(x86)")
+	let search = inside(m, programs=="" ? "C:\\Program Files (x86)" : programs, "Microsoft Visual Studio/Installer/vswhere.exe")
+	if !m.probe||!_is_file(search) { return n }
+	let path = says(search, ["-latest", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
+	if !_there(path) { return n }
+	n.detail = ""
+	_found(n, path, says(search, ["-latest", "-products", "*", "-property", "catalog_productDisplayVersion"]))
+	// its CMake and Ninja are good where there are no others
+	let own = inside(m, path, "Common7/IDE/CommonExtensions/Microsoft/CMake")
+	push(st.bins, inside(m, own, "CMake/bin"))
+	push(st.bins, inside(m, own, "Ninja"))
+	return n
+}
+
+fn _compiler(st: Status, m: Machine) -> Need {
+	let n = _need("cxx", "Компилятор C++ (g++ / clang++)")
+	n.manual = "sudo apt install build-essential libx11-dev libgl-dev libasound2-dev (или аналог в вашем дистрибутиве)"
+	return _by_name(st, m, n, _first_program(m, ["c++", "g++", "clang++"]), "не найден")
+}
+
+fn _first_program(m: Machine, names: [str]) -> str {
+	for name in names {
+		let path = program(m, name)
+		if path!="" { return path }
+	}
+	return ""
+}
+
+fn _mingw(st: Status, m: Machine) -> Need {
+	let n = _need("mingw", "MinGW-w64 (кросс-компилятор для Windows)")
+	n.required = false
+	n.manual = m.host=="macos" ? "brew install mingw-w64" : "sudo apt install mingw-w64"
+	let path = _first_program(m, ["x86_64-w64-mingw32-g++", "x86_64-w64-mingw32-clang++"])
+	if path=="" {
+		n.detail = "не найден — будут только исходники + build.bat"
+	} else {
+		_found(n, path, "")
+		push(st.bins, folder(m, path))
+	}
+	return n
+}
+
+fn _not_here(st: Status, why: str) -> Status {
+	st.supported = false
+	st.note = why
+	return st
+}
+
+fn check(target: str, m: Machine) -> Status {
+	let st = Status { target: target, host: m.host, supported: true, note: "", needs: [], bins: [], names: [], values: [] }
+	let mac = m.host=="macos"
+	match target {
+		"web" => {
+			push(st.needs, _cmake(st, m))
+			let python = _python(st, m)
+			let emsdk = _emsdk(st, m)
+			if emsdk.found&&value(st, "EMSDK_PYTHON")!="" { python.required = false }
+			for n in [python, emsdk, _ninja(st, m)] { push(st.needs, n) }
+		}
+		"android" => {
+			push(st.needs, _jdk(st, m))
+			_android(st, m)
+		}
+		"macos"|"ios" => {
+			if !mac { return _not_here(st, target=="ios" ? "проект iOS собирается только на Mac" : "macOS собирается только на Mac") }
+			for n in [target=="ios" ? _xcode(m) : _command_line_tools(m), _cmake(st, m), _ninja(st, m)] { push(st.needs, n) }
+		}
+		"windows" => {
+			let compiler = _windows(m) ? _visual_studio(st, m) : _mingw(st, m)
+			push(st.needs, compiler)
+			if _windows(m)||compiler.found { push(st.needs, _cmake(st, m)) }
+		}
+		"linux" => {
+			if m.host!="linux" { return _not_here(st, "Linux собирается только на Linux") }
+			for n in [_compiler(st, m), _cmake(st, m), _ninja(st, m)] { push(st.needs, n) }
+		}
+		_ => { return _not_here(st, "неизвестная платформа: "+target) }
+	}
+	let once: [str] = []
+	for x in st.bins {
+		if !contains(once, x) { push(once, x) }
+	}
+	st.bins = once
+	return st
+}
+
+// A variable for the build, or an empty text.
+fn value(st: Status, name: str) -> str {
+	for i in 0..len(st.names) {
+		if st.names[i]==name { return st.values[i] }
+	}
+	return ""
+}
+
+// ---- what is said of them
+
+fn missing(st: Status) -> [str] = map(filter(st.needs, n => n.required&&!n.found), n => n.id)
+
+fn table(st: Status) -> str {
+	let gone = missing(st)
+	var out = "Инструменты для "+st.target+" (хост "+st.host+"): "
+	if !st.supported {
+		out += st.note+"\n"
+	} else {
+		out += len(gone)==0 ? "всё готово\n" : "не хватает: "+join(gone, " ")+"\n"
+	}
+	for n in st.needs {
+		out += (n.found ? "  [есть] " : n.required ? "  [НЕТ]  " : "  [—]    ")+n.name+(n.required ? "" : " (необязательно)")
+		if n.found {
+			out += (n.version=="" ? "" : "  "+n.version)+"  "+n.path
+		} else {
+			if n.detail!="" { out += " — "+n.detail }
+			if n.automatic {
+				out += "\n           установка: "+n.install+(n.size=="" ? "" : " ("+n.size+")")
+			} else if n.manual!="" {
+				out += "\n           вручную: "+n.manual
+			}
+		}
+		out += "\n"
+	}
+	return out
+}
+
+fn _truth(x: bool) -> data.Node = data.Node { kind: data.TRUTH, text: x ? "true" : "false", names: [], items: [] }
+
+fn document(st: Status) -> data.Node {
+	let gone = missing(st)
+	let out = data.new_object()
+	data.put(out, "target", data.text_of(st.target))
+	data.put(out, "host", data.text_of(st.host))
+	data.put(out, "hostSupported", _truth(st.supported))
+	if st.note!="" { data.put(out, "hostNote", data.text_of(st.note)) }
+	data.put(out, "ok", _truth(len(gone)==0))
+	let ids = data.new_list()
+	for id in gone { push(ids.items, data.text_of(id)) }
+	data.put(out, "missing", ids)
+	let all = data.new_list()
+	for n in st.needs {
+		let x = data.new_object()
+		data.put(x, "id", data.text_of(n.id))
+		data.put(x, "name", data.text_of(n.name))
+		data.put(x, "required", _truth(n.required))
+		data.put(x, "found", _truth(n.found))
+		data.put(x, "autoInstall", _truth(n.automatic))
+		let names = ["path", "version", "detail", "install", "size", "manual"]
+		let values = [n.path, n.version, n.detail, n.install, n.size, n.manual]
+		for i in 0..len(names) {
+			if values[i]!="" { data.put(x, names[i], data.text_of(values[i])) }
+		}
+		push(all.items, x)
+	}
+	data.put(out, "requirements", all)
+	return out
+}
+
+// For checkTools of BuildTools.h: the document and the table, "1" or "" if the target can be built here, the note, how many needs and how
+// many folders there are; nine texts of each need, the folders, the variables with their values.
+fn listed(st: Status) -> [str] {
+	let out = [data.write(document(st)), table(st), st.supported ? "1" : "", st.note, str(len(st.needs)), str(len(st.bins))]
+	for n in st.needs {
+		let flags = (n.required ? "r" : "")+(n.found ? "f" : "")+(n.automatic ? "a" : "")
+		for x in [n.id, n.name, flags, n.path, n.version, n.detail, n.install, n.size, n.manual] { push(out, x) }
+	}
+	for x in st.bins { push(out, x) }
+	for i in 0..len(st.names) {
+		push(out, st.names[i])
+		push(out, st.values[i])
+	}
+	return out
+}
+
+test "versions" {
+	assert(version_in("g++ (Ubuntu 13.2.0-23) 13.2.0")=="13.2.0"&&version_in("none")=="none")
+	assert(java_version("JAVA_VERSION=\"17.0.12\"")==17&&java_version("JAVA_VERSION=\"1.8.0_392\"")==8&&java_version("")==0)
+	assert(_too_old("3.1.6")&&!_too_old("3.1.40")&&!_too_old("4.0")&&!_too_old("git")&&_too_old("3.1"))
+	assert(_before("25.2.9519653", "27.0.1")&&!_before("27.0.1", "27.0")&&_before("a", "b"))
+}

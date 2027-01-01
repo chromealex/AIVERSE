@@ -3,6 +3,13 @@
 Base: e171e29dcbd07ed2e21d6877d579ba1faf78cbf7. Own feature branch, no main integration.
 Delivery record: docs/features/spectrafx-functional-volumes.json.
 
+Since 2026-12-29 the calculations are Fledge, one code for the shaders and the processor: `engine/compute/shaders/flames.fdg` (shapes, wind,
+optics), `flame_rays.fdg` (where a ray gets its steps), and in `engine/fledge/`: `flame_rows.fdg` (packing), `flame_field.fdg` (samples, light, rays),
+`flame_batch.fdg` (cells, several effects, tiles), `ray_plans.fdg`, `flame_quality.fdg` (size on the screen, GPU time), `flame_scene.fdg` (which effects are
+drawn). C++ keeps `SpectraFunctionalVolume.h`, `SpectraFunctionalQuality.h`, `SpectraFunctionalBatch.h` and `SpectraFunctionalAssetTypes.h`. The stages below
+name the headers of their time. `sampleContinuous`, `sampleFiltered` and `marchPlanned` are `Field::sample` and `Field::march` now, `planRayBins` is
+`planRay` with `exact` false, `BatchField` is `sampleBatch` and `marchBatch` over a packet.
+
 Goal: compact, genre-neutral time-addressable visual fields, with a shared transform and timed local field functions; no compulsory atlas or dense grid. Fire is the first example, not a special engine path. Existing gas solver remains independent and reusable for hybrid presentation; PHYSIS remains gameplay authority; PRISMA owns postprocessing.
 
 Stages:
@@ -169,12 +176,13 @@ kinetics solver. CPU and shared Metal/GLSL sampler formulas updated.
 The authored fire has varied heights/root positions, hot thin fronts and
 carved smoke. Existing gas solver remains unchanged.
 
-Reproducible CPU preview source: examples/spectrafx/functional_fire_preview.cpp.
-From repo root, for a standalone header-only probe:
-`c++ -std=c++17 -O3 -I. examples/spectrafx/functional_fire_preview.cpp -o functional_fire_preview`
-(add -fopenmp where available).
-`./functional_fire_preview 2.1 0.3 front.ppm 256`
-and `./functional_fire_preview 2.1 1.65 side.ppm 256`.
+Reproducible CPU preview source: examples/spectrafx/flame_pictures.fdg, on all
+cores. FLEDGE is the compiler; from repo root build the program `flames`:
+`python3 tools/fledge/run.py --release flames examples/spectrafx/flame_pictures.fdg`
+`./flames picture 2.1 0.3 front.ppm 256`
+and `./flames picture 2.1 1.65 side.ppm 256`.
+Its other commands: batch, tiles, cells, scene (pictures), export, document
+(documents of a field), steps, convergence, noise, grid, timing (numbers).
 Arguments: seconds, yaw radians, PPM path, image width. Uses Field::march,
 192 steps, optical extinction 3.8, ambient and one point light, and simple
 display mapping. Not the native HDR GPU pipeline and not a hybrid gas capture.
@@ -302,7 +310,7 @@ approximation, not a physical multiple-scattering solution or solved vortices.
 No new physical solver, texture, history or separate renderer.
 
 Preview argument 5 selects optional side-lit lighting (1), default 0 keeps
-previous settings: ./functional_fire_preview 2.1 .3 front.ppm 160 1.
+previous settings: ./flames picture 2.1 .3 front.ppm 160 1.
 Camera/exposure unchanged. Opposite signed smoke rolls and density adjustment
 in the 20-part preset. Local exact changed blob hashes verified; preview
 compiled g++ -std=c++17 -O3 -fopenmp -Wall -Wextra -Werror with minimal
@@ -454,7 +462,7 @@ examples::fireIso replaces twelve sheet/branch functions with five IsoFront
 functions; 13 active authored parts instead of 20, including unchanged
 roots, hot plumes and smoke. Legacy fire() remains as regression reference.
 The preview defaults to fireIso; optional seventh argument 0 selects old
-preset: ./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 0.
+preset: ./flames picture 2.1 .3 frame.ppm 128 1 .72 0.
 The new preset is not an isolated shape-only A/B; heights, gains and
 positions were authored for the alternative.
 
@@ -483,7 +491,7 @@ The alternative fireNetwork() preset modifies only isoNetwork (.65)
 on the five IsoFront parts; 13 parts total. fireIso() remains the A/B
 reference. Preview argument 7 selects 0=sheet, 1=iso, 2=network (default),
 argument 8 selects 1..256 midpoint steps.
-Example: ./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 192.
+Example: ./flames picture 2.1 .3 frame.ppm 96 1 .72 2 192.
 
 Local exact hashes for optics, Field, fire preset and preview matched
 GitHub. Standalone C++ build with the previous minimal math/volume-helper
@@ -494,7 +502,7 @@ ground mask and atomic invalid edit PASS. Native fixture source updated,
 not executed. Two 96x120 A/B stills, six 80x100 animation frames generated
 with actual Field::march and identical camera/exposure/lighting.
 
-New examples/spectrafx/functional_fire_convergence.cpp (compiled -O3)
+New `flames convergence` (examples/spectrafx/flame_pictures.fdg)
 reports emission/absorption-only CPU midpoint convergence for 3840 rays
 on a 32x40 grid at 3 times (1.8,2.1,2.4), axis-aligned view, tier 3,
 extinction 3.8, reference 256 steps. Relative L1 errors in integrated RGB
@@ -526,7 +534,7 @@ time, tier and ray; arbitrary mutable or mismatched plans are not certified.
 The planner does not bound quadrature error; masks remain in Field. No
 camera-adaptive LOD, GPU dispatch changes or extra GPU storage in this stage.
 
-Standalone CPU comparison (functional_fire_adaptive.cpp) used 3840 rays,
+Standalone CPU comparison (`flames steps`) used 3840 rays,
 three times, axis-aligned view, tier 3, extinction 3.8, no lighting, and
 1024 midpoint samples in four 256-step intervals as reference (not exact
 ground truth). 245 rays had no candidate box; conservative occupied length
@@ -543,7 +551,7 @@ standalone compiled with minimal math/volume-helper subset, g++ -std=c++17
 -O3 -Wall -Wextra -Werror (preview -fopenmp). Four 128x160 stills and
 six 96x120 frames via CPU marcher with side lighting. Preview arg 9:
 0=uniform, 1..16=weighted, e.g.
-./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 2 64 4.
+./flames picture 2.1 .3 frame.ppm 128 1 .72 2 64 4.
 Full CMake/CTest, shaders, native GPU, GLES/A05s and performance NOT RUN.
 Next: tighter hot support intervals, inexpensive GPU-friendly bounded
 planner rather than per-pixel full CPU sort, shader/device verification
@@ -578,7 +586,7 @@ Occupied fraction .689437, 245 empty rays. CPU quadrature comparison excludes
 lighting, planner cost, GPU jitter and shadow samples; no FPS inference.
 Three 96x120 stills, six 80x100 frames actual CPU Field::march with
 fixed-bin plan. Preview final argument 1 selects bins:
-./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 64 4 1.
+./flames picture 2.1 .3 frame.ppm 96 1 .72 2 64 4 1.
 Full engine/CTest, MSL/GLSL compile, native GPU, GLES/A05s NOT RUN.
 Next: native shader acceptance, fixed-bin GPU parity and timing, then
 screen-space detail selection; 64-step parity with 256 not achieved.
@@ -611,7 +619,7 @@ perspective/ortho/relative projection and uncertain small viewport.
 zoom 1/3/8 -> projected 242.425/80.8083/30.3031 pixels,
 tier 3/1/0, primary 64/29/18, shadow 2/1/1. Eight zoom positions plus
 reverse GIF. Stateless preview demonstrates selection, not hysteresis.
-Example: ./functional_fire_preview 2.1 .3 frame.ppm 128 1 .72 2 128 4 1 2 3.
+Example: ./flames picture 2.1 .3 frame.ppm 128 1 .72 2 128 4 1 2 3.
 Source HEAD 44608ef8 had no push/pull_request workflow runs when queried.
 Native fixture registered, not executed. Full CMake/CTest, MSL/GLSL,
 GPU/Studio/GLES/A05s NOT RUN. No FPS, smooth visual transition or measured
@@ -655,7 +663,7 @@ at forced levels 0/.5/1, t=2.1, yaw .3, side-lit, mobile policy 57 primary/
 2 shadow steps; seven 80x100 frames at fixed level ramp 0..1, 64 primary/
 5 shadow steps, reverse loop. Actual CPU Field::marchContinuous. Same
 camera and time within each comparison. Preview:
-./functional_fire_preview 2.1 .3 frame.ppm 96 1 .72 2 64 4 1 3 1 .5
+./flames picture 2.1 .3 frame.ppm 96 1 .72 2 64 4 1 3 1 .5
 Argument 11=3 enables continuous mobile, optional arg 13 forces level.
 Control capture after final logging-only change was byte-identical.
 Source HEAD 1c576ad0 had no push or PR workflow runs when checked.
@@ -667,7 +675,7 @@ cost, graph/scene and mobile integration. No visual acceptance.
 ## Stage 3R — routed completed GPU scope quality feedback (partial)
 
 Optional RenderSettings::timingQuality and timingQualityKey enable a
-bounded render-owner ScopeQualityClient. A stable nonzero key identifies
+bounded owner of times (engine/fledge/volume_times.fdg). A stable nonzero key identifies
 one effect/view; a renderer tracks at most eight contexts and at most
 one outstanding query per context. The existing Device
 GpuScopeTimingRouter owns the raw scope result stream. Start the scope

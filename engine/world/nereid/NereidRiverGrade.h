@@ -1,6 +1,7 @@
 // Optional deterministic water plane grade and friction-limited current.
 #pragma once
 #include "NereidGeometry.h"
+#include <array>
 namespace nemi::lib::nereid {
 struct WaterRiverGradeComponent {
     Vec2 origin{};
@@ -11,30 +12,23 @@ struct WaterRiverGradeComponent {
     bool enabled=true;
 };
 inline bool sameWaterRiverGrade(const WaterRiverGradeComponent& a,const WaterRiverGradeComponent& b){return a.origin==b.origin&&a.risePerMetre==b.risePerMetre&&a.responseSeconds==b.responseSeconds&&a.maxSpeed==b.maxSpeed&&a.automaticCurrent==b.automaticCurrent&&a.enabled==b.enabled;}
-inline bool validWaterRiverGrade(const WaterRiverGradeComponent& g){
-    return g.enabled && fxAbs(g.origin.x)<=100000_fx && fxAbs(g.origin.y)<=100000_fx &&
-        fxAbs(g.risePerMetre.x)<=1_fx && fxAbs(g.risePerMetre.y)<=1_fx &&
-        g.responseSeconds>0_fx && g.responseSeconds<=60_fx && g.maxSpeed>0_fx && g.maxSpeed<=100_fx;
+inline std::array<Real,6> gradeNumbers(const WaterRiverGradeComponent& g){
+    return {g.origin.x,g.origin.y,g.risePerMetre.x,g.risePerMetre.y,g.responseSeconds,g.maxSpeed};
 }
+inline bool validWaterRiverGrade(const WaterRiverGradeComponent& g){return g.enabled&&WaterMath::goodSlope(gradeNumbers(g));}
 inline Real waterGradeOffset(const WaterRiverGradeComponent& g,Vec3 position){
-    return (position.x-g.origin.x)*g.risePerMetre.x+(position.z-g.origin.y)*g.risePerMetre.y;
+    Real level[]={Real{},Real{}};Vec3 still{};
+    WaterMath::slope(gradeNumbers(g),{},false,false,position.x,position.z,level,still);
+    return level[0];
 }
 inline WaterBodyComponent gradedWaterBody(const WaterBodyComponent& body,
         const WaterRiverGradeComponent* grade,Vec3 position,const WaterGeometryComponent* geometry=nullptr){
-    if(!grade||!validWaterRiverGrade(*grade))return body;
-    auto result=body;const auto offset=waterGradeOffset(*grade,position);
-    result.surfaceY+=offset;result.bottomY+=offset;
-    if(grade->automaticCurrent){
-        Vec2 velocity=grade->risePerMetre*(-Real::fromRatio(981,100)*grade->responseSeconds);
-        if(geometry&&geometry->kind==WaterGeometryKind::RiverSpline&&validWaterGeometry(*geometry)){
-            Real best=Real::fromInt(1000000000);Vec2 tangent{};
-            for(size_t i=1;i<geometry->points.size();++i){const auto& a=geometry->points[i-1];const auto& b=geometry->points[i];const Vec2 delta{b.x-a.x,b.z-a.z},from{position.x-a.x,position.z-a.z};const auto length=delta.lengthSq();if(length<=Real{})continue;const auto t=fxClamp(from.dot(delta)/length,0_fx,1_fx);const auto distance=(from-delta*t).lengthSq();if(distance<best){best=distance;tangent=delta/delta.length();}}
-            velocity=tangent*velocity.dot(tangent);
-        }
-        const auto speed=velocity.length();
-        if(speed>grade->maxSpeed)velocity=velocity*(grade->maxSpeed/speed);
-        result.flow={velocity.x,{},velocity.y};
-    }
+    if(!grade||!grade->enabled)return body;
+    auto result=body;
+    Real level[]={body.surfaceY,body.bottomY};
+    const bool river=geometry&&geometry->kind==WaterGeometryKind::RiverSpline;
+    WaterMath::slope(gradeNumbers(*grade),river?waterShape(*geometry):std::span<const Real>(),river,grade->automaticCurrent,position.x,position.z,level,result.flow);
+    result.surfaceY=level[0];result.bottomY=level[1];
     return result;
 }
 inline void io(Archive& a,WaterRiverGradeComponent& g){

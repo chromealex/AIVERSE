@@ -1,0 +1,585 @@
+// What the OpenGL backend keeps: GLES 3, WebGL 2 through Emscripten and desktop OpenGL 3.3. The C++ class (OpenGLDevice.cpp) calls
+// it through one function value, see calls.fdg. Objects in the lists are used again and changed in place, never replaced: memory
+// of long-lived data that is replaced stays until the device ends.
+use gl
+use opengl/build_threads
+
+const UNIFORM_SLOTS = 8
+const UNIFORM_RING = 1048576
+const POOLS = 3
+// Units a slot may name, not samplers that one shader may use (that limit can be 16): every GLES 3, WebGL 2 and GL 3.3 context has
+// at least 32. The terrain shader reads slots 16..21.
+const UNITS = 32
+const COLORS = 4 // kMaxRenderTargetColors
+const ATTRIBUTES = 8
+const SWEEP: long = 600 // frames between two questions for errors in the browser
+const ASKED: long = 4194304 // allocations from this size always ask for errors
+const ALL_BARRIERS = -1
+const CONTEXT_LOST = 0x0507
+const LOD_BIAS = 0x8501 // GL_TEXTURE_LOD_BIAS of desktop OpenGL
+
+// PixelFormat of Gfx.h
+const RGBA8 = 0
+const R8 = 1
+const DEPTH = 2
+const RGBA32F = 3
+const ETC2_RGB8 = 4
+const ETC2_RGBA8 = 5
+const BC1 = 6
+const BC3 = 7
+const BC7 = 8
+const ASTC_FOUR = 9
+const ASTC_SIX = 10
+const RGBA8_SRGB = 11
+const RGBA16F = 12
+const BC4 = 13
+const BC5 = 14
+const EAC_R11 = 15
+const RG8 = 16
+const R16F = 17
+const RG16F = 18
+const R32F = 19
+const RG32F = 20
+const BC6H_UFLOAT = 21
+const BC6H_SFLOAT = 22
+const BC1_SRGB = 23
+const BC3_SRGB = 24
+const BC7_SRGB = 25
+const ETC2_RGB8_SRGB = 26
+const ETC2_RGBA8_SRGB = 27
+const ASTC_FOUR_SRGB = 28
+const ASTC_SIX_SRGB = 29
+
+// TextureDimension
+const D2 = 1
+const D3 = 2
+const D2_ARRAY = 3
+const CUBE = 4
+
+// Where the context comes from
+const GLES = 0 // EGL: Android, Linux
+const WEB = 1 // Emscripten
+const APPLE = 2 // OpenGL 3.3 of macOS
+const WINDOWS = 3 // OpenGL 3.3 through WGL
+
+// Places in the row of numbers that C++ reads without a call.
+const SEEN_HEALTHY = 0
+const SEEN_FRAME = 1 // a frame is open
+const SEEN_IN_PASS = 2
+const SEEN_SERIAL = 3
+const SEEN_TOKEN = 4 // of the frame that is open
+const SEEN_COMPLETED = 5
+const SEEN_BASE_VERTEX = 6 // draws take the base vertex themselves
+const SEEN_COMPUTE = 7 // a compute program is bound
+const SEEN = 8
+
+struct Host {
+	say: fn(str) // a line for stderr
+	log: fn(str) // a line for stdout
+	fault: fn(str) // the text of Device::lastError
+	text: fn(str) // the text that an operation gives
+	// Room in C++ for bytes that came from the GPU: ticket of the callback, width, height, bytes. 0 bytes: it failed, also after
+	// the same ticket has had room. C++ calls the
+	// callbacks after the call of the device, so they may use the device.
+	room: fn(long, long, long, long) -> ptr
+	alive: fn() -> bool // the context is not lost
+	usable: fn(int) -> bool // the browser really made this shader object
+	now: fn() -> f64 // seconds
+	enable: fn(str) -> bool // turns on an extension of WebGL; true elsewhere
+}
+
+// The programs that are kept between runs, and what has been built.
+struct Store {
+	on: bool
+	threads: bool
+	each: bool // a line for each program
+	driver: str
+	compiled: int
+	compiled_time: f64
+	loaded: int
+	loaded_time: f64
+	stored: int
+	missing: int
+	rejected: int
+	told: int
+}
+
+struct Buffer {
+	live: bool
+	id: int
+	target: int
+	size: long
+	dynamic: bool
+	planes: ptr // VertexPlanes, or null
+}
+
+struct Texture {
+	live: bool
+	id: int
+	format: int
+	dimension: int
+	target: int
+	w: int
+	h: int
+	depth: int
+	layers: int
+	levels: int
+	samples: int
+	mips: bool
+	compressed: bool
+	attachable: bool
+	compare: bool
+	storage: bool
+	renderbuffer: bool // GLES 3: samples of a multisampled texture cannot be read, so it is no texture
+}
+
+struct Framebuffer {
+	color: int
+	depth: int
+	id: int
+	complete: bool
+}
+
+// SOURCE: the GLSL is kept, nothing is compiled yet. LINKING: compiling and linking has been asked for, the driver may still work.
+enum Stage { SOURCE, LINKING, READY, FAILED }
+
+struct Shader {
+	live: bool
+	program: int
+	vertex_object: int
+	fragment_object: int
+	vertex: str
+	fragment: str
+	prelude: str
+	label: str
+	textures: int
+	uniforms: int
+	linear: bool
+	strict: bool // ShaderDesc::requireLinkedProgram: a bind never skips it
+	stage: Stage
+	started: f64 // seconds
+	skipped: int // binds refused while the build was going on
+	key: long // in the store of programs
+	stored: bool // came from the store
+	job: long // of a build thread, 0: none
+	built: bool // came from a build thread
+}
+
+struct Attribute {
+	place: int
+	format: int
+	offset: long
+}
+
+struct Pipeline {
+	live: bool
+	shader: int
+	stride: long
+	lines: bool
+	index: int // IndexType
+	cull: int
+	blend: int
+	depth_test: bool
+	depth_write: bool
+	color_write: bool
+	depth_only: bool
+	bias: f32
+	slope: f32
+	samples: int
+	colors: int
+	formats: [int]
+	always: bool
+	count: int
+	attributes: [Attribute]
+	look: int // number of what _raster of draw.fdg sets, equal for equal pipelines
+	layout: int // the same for the attributes and their stride
+	linear: int // the pipeline for RGBA16F targets, 0: none yet
+	linear_shader: int
+	linear_failed: bool
+}
+
+// Program, raster state, texture units, index buffer and vertex layout are set only when they change. This device is the only owner
+// of the state: what changes it outside the draws forgets the part, and a frame and a pass begin with nothing known.
+struct Known {
+	raster: bool // program and the fields up to `bias`
+	program: int
+	look: int
+	cull: int
+	depth_test: int
+	depth_write: int
+	color_write: int
+	offset: int
+	blend: int
+	slope: f32
+	bias: f32
+	unit: int
+	units: [bool]
+	targets: [int]
+	textures: [int]
+	element: bool
+	element_buffer: int
+	layout: bool
+	enabled: long
+	kind: int // Pipeline.layout
+	buffer: int
+	base: long
+}
+
+struct Pool {
+	buffers: [int]
+	sizes: [long]
+	next: int
+	fence: ptr
+}
+
+struct Resolve {
+	to: int
+	mip: int
+}
+
+struct Pass {
+	open: bool
+	hdr: bool
+	strict: bool
+	w: int
+	h: int
+	samples: int
+	colors: int // -1: a plain pass
+	formats: [int]
+	framebuffer: int // of a pass whose framebuffer is not kept
+	resolves: [Resolve]
+}
+
+// Bytes on their way from the GPU.
+struct Read {
+	buffer: int
+	fence: ptr
+	w: int
+	h: int
+	bytes: long
+	ticket: long
+	flip: bool
+}
+
+struct Retired {
+	token: long
+	fence: ptr
+}
+
+struct Has {
+	etc: bool
+	s3tc: bool
+	s3tc_srgb: bool
+	bptc: bool
+	astc: bool
+	rgtc: bool
+	hdr: bool
+	anisotropy: bool
+	max_anisotropy: f32
+	parallel: bool // KHR_parallel_shader_compile, or build threads
+	khr: bool
+	base_vertex: bool
+	extensions: str
+}
+
+struct Device {
+	host: Host
+	seen: ptr
+	system: int
+	desktop: bool // OpenGL 3.3, else GLES 3 or WebGL 2
+	android: bool
+	ask: bool // every call asks for errors; the browser would wait for the GPU process each time
+	has: Has
+	out: [int] // for one number from OpenGL
+	out_long: [long]
+	in_frame: bool
+	healthy: bool
+	stale: bool // a leftover error has been told
+	w: int
+	h: int
+	serial: long
+	token: long
+	completed: long
+	fence_tokens: [long]
+	fences: [ptr]
+	retired: [Retired]
+	next_retired: long
+	vertex_array: int
+	align: long
+	ring: int
+	ring_at: long
+	ring_mapped: bool
+	slots: [int] // buffers of the slots, on WebGL and macOS
+	pools: [Pool]
+	pooled: bool
+	pool: int
+	uniforms: [ptr] // what each slot holds
+	uniform_sizes: [long]
+	uniform_rooms: [long]
+	max_colors: int
+	looks: {str: int}
+	layouts: {str: int}
+	kinds: {long: bool} // attachments that have proved complete, in the browser
+	buffers: [Buffer]
+	free_buffers: [int]
+	textures: [Texture]
+	free_textures: [int]
+	views: [int] // the texture of each, 0: none
+	free_views: [int]
+	samplers: [int]
+	free_samplers: [int]
+	shaders: [Shader]
+	free_shaders: [int]
+	pipelines: [Pipeline]
+	free_pipelines: [int]
+	framebuffers: [Framebuffer]
+	reads: [Read]
+	pixels: [Read]
+	storage_reads: [Read]
+	known: Known
+	pass: Pass
+	srgb: bool // GL_FRAMEBUFFER_SRGB is on
+	pipeline: int
+	asked: int // the pipeline that `pipeline` stands for, and its program
+	asked_program: int
+	vertices: int
+	vertex_at: long
+	indices: int
+	index_at: long
+	dirty: bool // the vertex layout has to be compared again
+	prelude: str // of all shaders
+	color_prelude: str // for the targets that hold colours for the screen
+	linear_prelude: str
+	deferred: bool
+	blocking: bool
+	budgeted: bool // while loading, only `budget` programs may make the thread wait
+	budget: int
+	store: Store
+	threads: build_threads.Threads
+	no_programs: [int] // to delete when nothing links any more
+}
+
+fn no_resolves(p: Pass) {
+	while len(p.resolves)>0 { pop(p.resolves) }
+}
+
+fn healthy(d: Device) -> bool { return d.healthy }
+
+fn show(d: Device, place: int, v: long) { gl.set_u64_at(d.seen, place, v) }
+
+fn fail_device(d: Device) {
+	d.healthy = false
+	show(d, SEEN_HEALTHY, 0)
+}
+
+// ---- rows of 8-byte values from C++
+
+fn at(row: ptr, i: int) -> long { return gl.u64_at(row, i) }
+
+fn int_at(row: ptr, i: int) -> int { return int(gl.u64_at(row, i)) }
+
+fn flag_at(row: ptr, i: int) -> bool { return gl.u64_at(row, i)!=0 }
+
+fn float_at(row: ptr, i: int) -> f32 { return gl.f32_at(row, 2*long(i)) }
+
+fn put(row: ptr, i: int, v: long) { gl.set_u64_at(row, i, v) }
+
+// ---- OpenGL
+
+fn query(d: Device, name: int) -> int {
+	gl.get_integerv(name, d.out)
+	return d.out[0]
+}
+
+fn _wrong(d: Device, e: int) {
+	if e==CONTEXT_LOST { fail_device(d) }
+}
+
+// An error stays until somebody asks. One left by other code (the interface, a plugin, an earlier frame) would be taken for a
+// failure of what asks next, so it is thrown away before each part that asks. A lost context may report itself forever.
+fn drain(d: Device) {
+	for _ in 0..32 {
+		let e = gl.get_error()
+		if e==gl.NO_ERROR { return }
+		_wrong(d, e)
+		if !d.stale {
+			d.stale = true
+			d.host.say($"GL: discarded stale error {hex(e)} raised outside the RHI")
+		}
+	}
+}
+
+fn hex(e: int) -> str {
+	let digits = "0123456789ABCDEF"
+	var out = "0x"
+	for i in 0..4 { out += slice(digits, e>>(12-4*i)&15, (e>>(12-4*i)&15)+1) }
+	return out
+}
+
+// What runs every frame does not ask in the browser: there each question waits until the GPU process has caught up with all that was
+// sent. `ask`: this one is worth it.
+fn error(d: Device, ask: bool) -> int { return d.ask||ask ? gl.get_error() : gl.NO_ERROR }
+
+fn drain_frame(d: Device, ask: bool) {
+	if d.ask||ask { drain(d) }
+}
+
+fn sweep(d: Device) {
+	if d.ask { return }
+	let e = gl.get_error()
+	if e==gl.NO_ERROR { return }
+	_wrong(d, e)
+	let text = $"GL: error {hex(e)} in one of the last {SWEEP} frames"
+	d.host.fault(text)
+	d.host.say(text+" (build with NEMI_GL_CHECKS to find the call)")
+	drain(d)
+}
+
+// Says why and gives 0, for functions that make something.
+fn no(d: Device, why: str) -> int {
+	d.host.fault(why)
+	return 0
+}
+
+fn refuse(d: Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+// ---- the lists
+
+fn buffer(d: Device, id: int) -> bool { return id>0&&id<=len(d.buffers)&&d.buffers[id-1].live }
+
+fn texture(d: Device, id: int) -> bool { return id>0&&id<=len(d.textures)&&d.textures[id-1].live }
+
+fn shader(d: Device, id: int) -> bool { return id>0&&id<=len(d.shaders)&&d.shaders[id-1].live }
+
+fn pipeline(d: Device, id: int) -> bool { return id>0&&id<=len(d.pipelines)&&d.pipelines[id-1].live }
+
+fn view(d: Device, id: int) -> int { return id>0&&id<=len(d.views) ? d.views[id-1] : 0 }
+
+fn sampler(d: Device, id: int) -> int { return id>0&&id<=len(d.samplers) ? d.samplers[id-1] : 0 }
+
+// ---- what is known of the state
+
+fn forget_units(d: Device) {
+	d.known.unit = -1
+	for i in 0..UNITS { d.known.units[i] = false }
+}
+
+fn forget(d: Device) {
+	let k = d.known
+	k.raster = false
+	k.program = 0
+	forget_units(d)
+	k.element = false
+	k.element_buffer = 0
+	k.layout = false
+	k.enabled = 0
+	d.dirty = true
+}
+
+fn unit(d: Device, slot: int) {
+	if d.known.unit!=slot {
+		gl.active_texture(gl.TEXTURE0+slot)
+		d.known.unit = slot
+	}
+}
+
+fn bind_element(d: Device, id: int) {
+	gl.bind_buffer(gl.ELEMENT_ARRAY_BUFFER, id)
+	d.known.element = true
+	d.known.element_buffer = id
+}
+
+// ---- formats
+
+fn internal_format(f: int) -> int {
+	return match f {
+		DEPTH => gl.DEPTH_COMPONENT24
+		R8 => gl.R8
+		RG8 => gl.RG8
+		R16F => gl.R16F
+		RG16F => gl.RG16F
+		R32F => gl.R32F
+		RG32F => gl.RG32F
+		RGBA16F => gl.RGBA16F
+		RGBA32F => gl.RGBA32F
+		RGBA8_SRGB => gl.SRGB8_ALPHA8
+		RGBA8 => gl.RGBA8
+		_ => 0
+	}
+}
+
+fn external_format(f: int) -> int {
+	return match f {
+		DEPTH => gl.DEPTH_COMPONENT
+		R8|R16F|R32F => gl.RED
+		RG8|RG16F|RG32F => gl.RG
+		_ => gl.RGBA
+	}
+}
+
+fn external_type(f: int) -> int {
+	return match f {
+		DEPTH => gl.UNSIGNED_INT
+		R16F|RG16F|RGBA16F => gl.HALF_FLOAT
+		R32F|RG32F|RGBA32F => gl.FLOAT
+		_ => gl.UNSIGNED_BYTE
+	}
+}
+
+fn pixel_bytes(f: int) -> int {
+	return match f {
+		R8 => 1
+		RG8|R16F => 2
+		RG16F|R32F|RGBA8|RGBA8_SRGB => 4
+		RG32F|RGBA16F => 8
+		RGBA32F => 16
+		_ => 0
+	}
+}
+
+// GLES 3 may not filter floats of 32 bits.
+fn only_nearest(f: int) -> bool { return f==R32F||f==RG32F||f==RGBA32F }
+
+// One and two channels: read as data, never drawn into.
+fn data_format(f: int) -> bool { return f>=RG8&&f<=RG32F }
+
+fn compressed_format(f: int) -> int {
+	return match f {
+		ETC2_RGB8 => gl.COMPRESSED_RGB8_ETC2
+		ETC2_RGBA8 => gl.COMPRESSED_RGBA8_ETC2_EAC
+		BC1 => gl.COMPRESSED_RGBA_S3TC_DXT1_EXT
+		BC3 => gl.COMPRESSED_RGBA_S3TC_DXT5_EXT
+		BC4 => gl.COMPRESSED_RED_RGTC1_EXT
+		BC5 => gl.COMPRESSED_RED_GREEN_RGTC2_EXT
+		EAC_R11 => gl.COMPRESSED_R11_EAC
+		BC7 => gl.COMPRESSED_RGBA_BPTC_UNORM_EXT
+		BC6H_UFLOAT => gl.COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT_EXT
+		BC6H_SFLOAT => gl.COMPRESSED_RGB_BPTC_SIGNED_FLOAT_EXT
+		BC1_SRGB => gl.COMPRESSED_SRGB_ALPHA_S3TC_DXT1_EXT
+		BC3_SRGB => gl.COMPRESSED_SRGB_ALPHA_S3TC_DXT5_EXT
+		BC7_SRGB => gl.COMPRESSED_SRGB_ALPHA_BPTC_UNORM_EXT
+		ETC2_RGB8_SRGB => gl.COMPRESSED_SRGB8_ETC2
+		ETC2_RGBA8_SRGB => gl.COMPRESSED_SRGB8_ALPHA8_ETC2_EAC
+		ASTC_FOUR_SRGB => gl.COMPRESSED_SRGB8_ALPHA8_ASTC_4x4
+		ASTC_SIX_SRGB => gl.COMPRESSED_SRGB8_ALPHA8_ASTC_6x6
+		ASTC_FOUR => gl.COMPRESSED_RGBA_ASTC_4x4
+		ASTC_SIX => gl.COMPRESSED_RGBA_ASTC_6x6
+		_ => 0
+	}
+}
+
+fn supports(d: Device, f: int) -> bool {
+	return match f {
+		ETC2_RGB8|ETC2_RGBA8|EAC_R11|ETC2_RGB8_SRGB|ETC2_RGBA8_SRGB => d.has.etc
+		BC1|BC3 => d.has.s3tc
+		BC1_SRGB|BC3_SRGB => d.has.s3tc&&d.has.s3tc_srgb
+		BC4|BC5 => d.has.rgtc
+		BC7|BC6H_UFLOAT|BC6H_SFLOAT|BC7_SRGB => d.has.bptc
+		ASTC_FOUR|ASTC_SIX|ASTC_FOUR_SRGB|ASTC_SIX_SRGB => d.has.astc
+		RGBA16F => d.has.hdr
+		_ => true
+	}
+}

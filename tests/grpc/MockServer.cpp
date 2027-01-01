@@ -1,4 +1,5 @@
 #include "MockServer.h"
+#include "TestCertificate.h"
 #include "engine/grpc/ByteStream.h"
 #include "engine/grpc/Http1.h"
 #include "engine/grpc/Http2.h"
@@ -13,26 +14,6 @@ namespace nemi::grpc::test {
 using namespace nemi::grpc::detail;
 
 namespace {
-// Test-only self-signed certificate for localhost / 127.0.0.1 (valid until 2126). Not a secret.
-const char *kCert = R"(-----BEGIN CERTIFICATE-----
-MIIBmjCCAUGgAwIBAgIUUojJBwHiJQR1ZAniXGzEdUPY2jkwCgYIKoZIzj0EAwIw
-FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTExMjEyMzAzMFoYDzIxMjYxMDE5
-MTIzMDMwWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
-PQMBBwNCAAQJD25kpMtZ6QvuzCOMNSCvYstI3qdAG+C3iVCuYH7W3lO3t/ZEWssw
-EfFqRwODL5N8kPzWMxmeow9pHAxTt8+Io28wbTAdBgNVHQ4EFgQUJMZZOcGhn+tf
-peidHrvNLpmmsHEwHwYDVR0jBBgwFoAUJMZZOcGhn+tfpeidHrvNLpmmsHEwDwYD
-VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
-zj0EAwIDRwAwRAIgXEeAq3vto1VW+P6OutHRBBQDz0L8fet+VOFRUO8+HCECIHNN
-2gAeOZ/o8/x0Iwt4Z30XZ59N/6c6j+fZdVlvVqZj
------END CERTIFICATE-----
-)";
-const char *kKey = R"(-----BEGIN PRIVATE KEY-----
-MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQglHK8mr4qJVp8L7pv
-OMHJoScgLgmzrYvkPdf7ckIqQryhRANCAAQJD25kpMtZ6QvuzCOMNSCvYstI3qdA
-G+C3iVCuYH7W3lO3t/ZEWsswEfFqRwODL5N8kPzWMxmeow9pHAxTt8+I
------END PRIVATE KEY-----
-)";
-
 uint64_t nowMs() {
     using namespace std::chrono;
     return uint64_t(duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count());

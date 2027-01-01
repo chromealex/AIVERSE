@@ -1,0 +1,14 @@
+// Prints a report of made-up tries on the levels of a saved test project: difficulty_report game.json SECONDS_SINCE_1970.
+use json
+use meta_data as base
+use meta_difficulty as difficulty
+
+fn main() {
+	let w = difficulty.window(json.parse(read_file(args()[0]))??json.Null)
+	for i in 0..400 {
+		for level in 1..5 {
+			if !difficulty.record(w, $"synthetic-{i}", false, level, 1, i%10<level)||difficulty.record(w, $"synthetic-{i}", false, level, 2, false) { exit(2) }
+		}
+	}
+	print(json.write(difficulty.report(w, long(args()[1]))))
+}

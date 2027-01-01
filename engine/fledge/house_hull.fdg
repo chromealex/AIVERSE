@@ -1,0 +1,1524 @@
+// A structure of a game, one armoured, timber or stone hull instead of floors: its body, modules, tower, legs, thrusters, landing pad, props and
+// what the style lays over it. It is made to fit the size that was asked for; coarser levels follow from the same numbers.
+
+use house_facade
+use house_kit
+use house_mesh
+use math
+use random
+
+fn foundation_kind_of(x: int) -> house_kit.FoundationKind {
+	return match x {
+		1 => house_kit.FoundationKind.Plinth
+		2 => house_kit.FoundationKind.Slab
+		3 => house_kit.FoundationKind.Piles
+		4 => house_kit.FoundationKind.None
+		_ => house_kit.FoundationKind.Pad
+	}
+}
+
+fn portal_kind_of(x: int) -> house_kit.PortalKind {
+	return match x {
+		1 => house_kit.PortalKind.TimberArch
+		2 => house_kit.PortalKind.Storefront
+		3 => house_kit.PortalKind.Industrial
+		4 => house_kit.PortalKind.Scrap
+		_ => house_kit.PortalKind.Shutter
+	}
+}
+
+fn structural_system_of(x: int) -> house_kit.StructuralSystem {
+	return match x {
+		1 => house_kit.StructuralSystem.Masonry
+		2 => house_kit.StructuralSystem.Timber
+		3 => house_kit.StructuralSystem.RcFrame
+		4 => house_kit.StructuralSystem.SteelFrame
+		5 => house_kit.StructuralSystem.ScrapFrame
+		_ => house_kit.StructuralSystem.None
+	}
+}
+
+// The requested Width/Height/Depth are bounds on the complete finished mesh.
+// Solve the *construction* dimensions, never scale the output geometry.
+// Door leaves, hazard strips, support thicknesses and roof props therefore
+// retain their world-space dimensions. Unachievable requests fail explicitly.
+fn dress_structure(st: house_kit.BuildingStyle, kind_id: str, seed: long, origin: house_kit.Spot, yaw: int, size: house_kit.StructureSize, opts: house_kit.BuildingGenerationOptions, m: house_mesh.Mesher) -> house_kit.StyledStructure {
+	let empty = house_kit.new_styled_structure()
+	let kind_at = house_mesh.structure_at(st, kind_id)
+	if kind_at<0||yaw>3 {
+		empty.fit_error = "Unknown function or invalid orientation"
+		return empty
+	}
+	let kind = st.structures[kind_at]
+	let eff_footing: f32 = min(max(opts.footing_depth>0.0 ? opts.footing_depth : st.foundation.footing_depth, 0.0), 8.0)
+	if size.width==0.0&&size.height==0.0&&size.depth==0.0 {
+		return dress_structure_geometry(st, kind_id, seed, origin, yaw, house_kit.new_structure_size(), opts, m)
+	}
+	if opts.detail!=house_kit.BuildingDetailMode.Standard||eff_footing>0.01 {
+		// Solve exact above-ground constructive envelope once in Standard mode (<3 ms, footing=0),
+		// then generate STRATA / LOD1-3 / sub-grade footing skirt at identical constructionSize
+		// and ground-grade translation so all LODs, STRATA and TerraWeave slopes align cleanly!
+		let ref_opts = house_kit.BuildingGenerationOptions { detail: house_kit.BuildingDetailMode.Standard, target_triangles: 0, footing_depth: 0.0, window_lighting: opts.window_lighting, exact: opts.exact, facade_sign: opts.facade_sign }
+		let ref_style = house_kit.copy_building_style(st)
+		ref_style.foundation.footing_depth = 0.0
+		let ref = dress_structure(ref_style, kind_id, seed, origin, yaw, size, ref_opts, m)
+		if ref.mesh.dots==0 {
+			return ref
+		}
+		let raw_ref = dress_structure_geometry(ref_style, kind_id, seed, house_kit.new_spot(), yaw, ref.construction_size, ref_opts, m)
+		let out = dress_structure_geometry(st, kind_id, seed, house_kit.new_spot(), yaw, ref.construction_size, opts, m)
+		if out.mesh.dots==0 {
+			return out
+		}
+		let shift = vec3(ref.mesh.bounds_min.x-raw_ref.mesh.bounds_min.x, ref.mesh.bounds_min.y-raw_ref.mesh.bounds_min.y, ref.mesh.bounds_min.z-raw_ref.mesh.bounds_min.z)
+		house_mesh.moved(m, vec3(shift.x, shift.y, shift.z))
+		for a in 0..3 {
+			out.mesh.bounds_min[a] += shift[a]
+			out.mesh.bounds_max[a] += shift[a]
+		}
+		if eff_footing>0.01 {
+			let f_shift = house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(f64(shift.x)*1000.0))), y: house_kit.thousandths(opts.exact, long(math.round(f64(shift.y)*1000.0))), z: house_kit.thousandths(opts.exact, long(math.round(f64(shift.z)*1000.0))) }
+			for at_b in 0..len(out.boxes) {
+				out.boxes[at_b].min_ = out.boxes[at_b].min_+f_shift
+				out.boxes[at_b].max_ = out.boxes[at_b].max_+f_shift
+			}
+		} else {
+			out.boxes = ref.boxes
+		}
+		out.gates = ref.gates
+		out.fit_iterations = ref.fit_iterations
+		return out
+	}
+	if !(abs(size.width)<=3.4028235e38)||!(abs(size.height)<=3.4028235e38)||!(abs(size.depth)<=3.4028235e38)||size.width<max(f32(kind.doors)*4.0+4.0, 8.0)||size.width>160.0||size.depth<8.0||size.depth>160.0||size.height<5.0||size.height>80.0 {
+		empty.fit_error = "Requested envelope outside allowed size range"
+		return empty
+	}
+	// The hull occupies less than the final bounds: legs, side modules,
+	// chimneys, pylons, towers and foundations project out of the body.
+	var body = house_kit.StructureSize { width: max(size.width*0.78, 5.0), height: max(size.height*0.62, 2.6), depth: max(size.depth*0.78, 5.0) }
+	let targets: vec3 = vec3(f32((yaw%2)!=0 ? size.depth : size.width), size.height, f32((yaw%2)!=0 ? size.width : size.depth))
+	let tolerance: f32 = 0.0015
+	let fit_opts = house_kit.BuildingGenerationOptions { detail: house_kit.BuildingDetailMode.Standard, target_triangles: 0, footing_depth: 0.0, window_lighting: opts.window_lighting, exact: opts.exact, facade_sign: opts.facade_sign }
+	for attempt in 0..32 {
+		let result = dress_structure_geometry(st, kind_id, seed, house_kit.new_spot(), yaw, body, fit_opts, m)
+		if result.mesh.dots==0 {
+			empty.fit_error = "No valid raw architecture for the current body dimensions"
+			empty.construction_size = body
+			empty.fit_iterations = (attempt+1)
+			return empty
+		}
+		var delta = vec3(0.0, 0.0, 0.0)
+		var aligned = true
+		for i in 0..3 {
+			let extent = result.mesh.bounds_max[i]-result.mesh.bounds_min[i]
+			if extent<=0.0||!(abs(extent)<=3.4028235e38) {
+				empty.fit_error = "Degenerate generated geometry"
+				return empty
+			}
+			delta[i] = targets[i]-extent
+			aligned = (abs(delta[i])<=tolerance)&&aligned
+		}
+		empty.fit_residual = house_kit.StructureSize { width: (yaw%2)!=0 ? delta.z : delta.x, height: delta.y, depth: (yaw%2)!=0 ? delta.x : delta.z }
+		empty.construction_size = body
+		empty.fit_iterations = (attempt+1)
+		if aligned {
+			// A minimum practical gate aperture. Use *unscaled* dimensions;
+			// a 12-metre envelope cannot magically compress a five-metre
+			// industrial door without a physically different door design.
+			if kind.doors!=0 {
+				let cut = min(kind.chamfer, min(body.width, body.depth)*0.22)
+				let dw = min(kind.door_width*kind.width, (body.width-2.0*cut)/f32(kind.doors)-0.6)
+				let dh = min(kind.door_height*(kind.height.lo+kind.height.hi)*0.5, body.height-0.8)
+				if dw<1.6||dh<2.1 {
+					empty.fit_error = "Requested size reduces gate clearance below 1.6 by 2.1 metres"
+					return empty
+				}
+			}
+			let translation = vec3(f32(origin.x)-result.mesh.bounds_min.x, f32(origin.y)-result.mesh.bounds_min.y, f32(origin.z)-result.mesh.bounds_min.z)
+			// Rigid translation only; no alteration of vertex normals or UVs.
+			house_mesh.moved(m, vec3(translation.x, translation.y, translation.z))
+			let shift2 = house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(f64(translation.x)*1000.0))), y: house_kit.thousandths(opts.exact, long(math.round(f64(translation.y)*1000.0))), z: house_kit.thousandths(opts.exact, long(math.round(f64(translation.z)*1000.0))) }
+			for at_box in 0..len(result.boxes) {
+				result.boxes[at_box].min_ = result.boxes[at_box].min_+shift2
+				result.boxes[at_box].max_ = result.boxes[at_box].max_+shift2
+			}
+			for at_gate in 0..len(result.gates) {
+				result.gates[at_gate] = result.gates[at_gate]+shift2
+			}
+			for i in 0..3 {
+				result.mesh.bounds_min[i] += translation[i]
+				result.mesh.bounds_max[i] += translation[i]
+			}
+			result.fit_iterations = (attempt+1)
+			return result
+		}
+		// Damped constructive fit: the XZ volume depends mainly on its base
+		// footprint, with weak cross-axis and protruding module effects.
+		// Damping preserves stability around seeded small-prop placement.
+		let xdelta: f32 = (yaw%2)!=0 ? delta.z : delta.x
+		let zdelta: f32 = (yaw%2)!=0 ? delta.x : delta.z
+		body.width = min(max(body.width+xdelta*0.72, 4.0), 180.0)
+		body.depth = min(max(body.depth+zdelta*0.72, 4.0), 180.0)
+		body.height = min(max(body.height+delta.y*0.58, 2.4), 90.0)
+	}
+	empty.fit_error = "Unable to fit full envelope without deforming geometry"
+	return empty
+	// impossible envelope, discontinuous seeded layout or no convergence
+}
+
+// Semantic LOD1..LOD3 chain for dressStructure() presets: packed into base.visualLods
+// so BuildingGlbWriter::addSemanticLods() emits ONE unified .glb with shared textures
+// and extras.aiverseLods (never used for STRATA single-LOD0 assets).
+fn generate_structure_visual_lods(st: house_kit.BuildingStyle, kind_id: str, seed: long, origin: house_kit.Spot, yaw: int, size: house_kit.StructureSize, base: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, m: house_mesh.Mesher) {
+	if base.mesh.dots==0 {
+		return
+	}
+	base.visual_lods = []
+	var previous = house_mesh.triangles(base.mesh)
+	let levels = [house_kit.PairBuildingdetailmodeF32 { a: house_kit.BuildingDetailMode.Lod1, b: 220.0 }, house_kit.PairBuildingdetailmodeF32 { a: house_kit.BuildingDetailMode.Lod2, b: 100.0 }, house_kit.PairBuildingdetailmodeF32 { a: house_kit.BuildingDetailMode.Lod3, b: 45.0 }]
+	var emitted_level = 1
+	for row in levels {
+		let mode = row.a
+		let max_px = row.b
+		let lod_opts = house_kit.BuildingGenerationOptions { detail: mode, target_triangles: 0, footing_depth: opts.footing_depth, window_lighting: opts.window_lighting, exact: opts.exact, facade_sign: opts.facade_sign }
+		let cand = dress_structure(st, kind_id, seed, origin, yaw, size, lod_opts, m)
+		if cand.mesh.dots==0||!(house_mesh.triangles(cand.mesh)!=0)||house_mesh.triangles(cand.mesh)>=previous||!(house_kit.same_list(cand.mesh.materials, base.mesh.materials, (x, y) => house_kit.same_style_material(x, y))) {
+			continue
+		}
+		previous = house_mesh.triangles(cand.mesh)
+		house_mesh.give(m)
+		push(base.visual_lods, house_kit.StyledBuildingLod { detail_level: emitted_level, max_pixels: max_px, mesh: cand.mesh })
+		emitted_level++
+	}
+}
+
+fn _plate_mat(sm: house_kit.StructureMaterials, custom: bool, details, g: random.Pcg, k: house_kit.StructureKind) -> int {
+	return sm.team>=0&&house_facade.detail_u(custom, details, g)<k.team_chance ? sm.team : (sm.plate>=0 ? sm.plate : sm.hull)
+}
+
+fn _pt(e, f: int, mid: vec3, r: [vec3], t, off: f32) -> vec3 {
+	var p2 = vec3(r[e].x+(r[f].x-r[e].x)*t, r[e].y, r[e].z+(r[f].z-r[e].z)*t)
+	var dx = r[f].z-r[e].z
+	var dz = -(r[f].x-r[e].x)
+	let l = math.hypotf(dx, dz)
+	dx /= l
+	dz /= l
+	if (p2.x-mid.x)*dx+(p2.z-mid.z)*dz<0.0 {
+		dx = -dx
+		dz = -dz
+	}
+	p2.x += dx*off
+	p2.z += dz*off
+	return p2
+}
+
+fn _block(m: house_mesh.Mesher, sm: house_kit.StructureMaterials, custom: bool, details, g: random.Pcg, k: house_kit.StructureKind, out: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, x0, z0, x1, z1, y0, h, c, lean: f32, belts: int, rise: f32) -> house_kit.Top {
+	let y1 = y0+h
+	house_mesh.prism(m, sm.dark, house_facade.cut_rect(x0, z0, x1, z1, c, y0), house_facade.cut_rect(x0+lean, z0+lean, x1-lean, z1-lean, c, y1), true, false)
+	// Belts of armour plates: one plate per wall face and belt (long faces split in two or three), proud of
+	// the wall by a random depth, with dark seams between them.
+	for b in 0..belts {
+		let t0 = f32(b)/f32(belts)
+		let t1 = (f32(b+1))/f32(belts)
+		let gap: f32 = 0.09
+		let ya: f32 = y0+h*t0+(b!=0 ? gap/2.0 : 0.0)
+		let yb: f32 = y0+h*t1-(b+1<belts ? gap/2.0 : 0.0)
+		let la = lean*(ya-y0)/h
+		let lb = lean*(yb-y0)/h
+		let ra = house_facade.cut_rect(x0+la, z0+la, x1-la, z1-la, c, ya)
+		let rb = house_facade.cut_rect(x0+lb, z0+lb, x1-lb, z1-lb, c, yb)
+		if len(ra)>len(rb) {
+			continue
+		}
+		// a block thinner than its slope: one ring lost its corners
+		let mid = vec3((x0+x1)/2.0, 0.0, (z0+z1)/2.0)
+		for e in 0..len(ra) {
+			let f = (e+1)%len(ra)
+			let len__ = math.hypotf(ra[f].x-ra[e].x, ra[f].z-ra[e].z)
+			let pieces: int = len__>9.0 ? 3 : len__>4.5 ? 2 : 1
+			for q in 0..pieces {
+				var s0 = f32(q)/f32(pieces)
+				var s1 = (f32(q+1))/f32(pieces)
+				let sh = gap/2.0/max(len__, 0.1)
+				s0 += q!=0 ? sh : sh*0.5
+				s1 -= q+1<pieces ? sh : sh*0.5
+				let proud = 0.05+0.1*house_facade.detail_u(custom, details, g)
+				// Outward = away from the plan centre (horizontal), plates sit `proud` outside the wall.
+				let mat2: int = b+1==belts ? sm.hull : _plate_mat(sm, custom, details, g, k)
+				house_mesh.prism(m, mat2, [_pt(e, f, mid, ra, s0, proud), _pt(e, f, mid, ra, s1, proud), _pt(e, f, mid, ra, s1, -0.05), _pt(e, f, mid, ra, s0, -0.05)], [_pt(e, f, mid, rb, s0, proud), _pt(e, f, mid, rb, s1, proud), _pt(e, f, mid, rb, s1, -0.05), _pt(e, f, mid, rb, s0, -0.05)], true, false)
+			}
+		}
+	}
+	// A glowing strip under the roof rim on some blocks.
+	if sm.glow>=0&&house_facade.detail_u(custom, details, g)<0.5 {
+		let yl = y1-0.22
+		let l2 = lean*(yl-y0)/h-0.2
+		house_mesh.prism(m, sm.glow, house_facade.cut_rect(x0+l2, z0+l2, x1-l2, z1-l2, c, yl), house_facade.cut_rect(x0+l2, z0+l2, x1-l2, z1-l2, c, yl+0.07), false, false)
+	}
+	// Roof: a dark rim, then a raised armoured deck.
+	let r0 = lean+0.25
+	house_mesh.prism(m, sm.hull, house_facade.cut_rect(x0+lean-0.05, z0+lean-0.05, x1-lean+0.05, z1-lean+0.05, c, y1), house_facade.cut_rect(x0+r0, z0+r0, x1-r0, z1-r0, c, y1+rise*0.4), true, false)
+	let r1 = r0+min(x1-x0, z1-z0)*0.12
+	house_mesh.prism(m, sm.plate>=0 ? sm.plate : sm.hull, house_facade.cut_rect(x0+r0, z0+r0, x1-r0, z1-r0, c, y1+rise*0.4), house_facade.cut_rect(x0+r1, z0+r1, x1-r1, z1-r1, c*0.7, y1+rise), true, false)
+	house_facade.add_box(out, opts, x0, y0, z0, x1, y1+rise, z1)
+	return house_kit.Top { x0: x0+r1, z0: z0+r1, x1: x1-r1, z1: z1-r1, y: y1+rise }
+}
+
+fn _sq(x, y, z, r: f32) -> [vec3] {
+	return [vec3(x-r, y, z-r), vec3(x+r, y, z-r), vec3(x+r, y, z+r), vec3(x-r, y, z+r)]
+}
+
+fn _bearing(m: house_mesh.Mesher, bearing_faces: [int], fw12, fd: f32, material2: int, out: house_kit.StyledStructure, opts: house_kit.BuildingGenerationOptions, px, pz, contact_y: f32) {
+	// Sample the visible roof/facade triangles rather than the broad
+	// physics proxy. Extend both ends slightly to ensure overlap.
+	let support_y = bearing_surface(m, bearing_faces, px, pz, contact_y)
+	if contact_y-support_y<0.035 {
+		return
+	}
+	let radius2 = min(max(min(fw12, fd)*0.075, 0.15), 0.48)
+	let bottom = max(support_y-0.04, 0.0)
+	let top_y = contact_y+0.055
+	house_mesh.mesher_box(m, material2, px-radius2, bottom, pz-radius2, px+radius2, top_y, pz+radius2, 0)
+	house_facade.add_box(out, opts, px-radius2, bottom, pz-radius2, px+radius2, top_y, pz+radius2)
+}
+
+fn _free_at_dress_structure_geometry(taken: [vec4], x0, z0, x1, z1: f32) -> bool {
+	for r in taken {
+		if x0<r.z&&r.x<x1&&z0<r.w&&r.y<z1 {
+			return false
+		}
+	}
+	return true
+}
+
+fn _place_dress_structure_geometry(custom: bool, g: random.Pcg, taken: [vec4], t: house_kit.Top, sx, sz: f32, at_: [vec4]) -> bool {
+	let fits = sx<=t.x1-t.x0&&sz<=t.z1-t.z0
+	if !custom&&!fits {
+		return false
+	}
+	var accepted = false
+	for tries in 0..14 {
+		// For explicitly sized models, consume the complete deterministic
+		// candidate stream regardless of which try first fits. Otherwise
+		// a one-centimetre body adjustment changes *all later* props and
+		// destabilizes exact W/H/D fitting. Preserve the old fast path
+		// for unsized legacy models.
+		let x10 = t.x0+(t.x1-t.x0-sx)*house_facade.u_of(g)
+		let z6 = t.z0+(t.z1-t.z0-sz)*house_facade.u_of(g)
+		if fits&&!accepted&&_free_at_dress_structure_geometry(taken, x10-0.2, z6-0.2, x10+sx+0.2, z6+sz+0.2) {
+			at_[0] = vec4(x10, z6, x10+sx, z6+sz)
+			accepted = true
+			if !custom {
+				push(taken, at_[0])
+				return true
+			}
+		}
+	}
+	if accepted {
+		push(taken, at_[0])
+	}
+	return accepted
+}
+
+// Raw constructive geometry: preserve absolute thickness/steps/props. The public
+// exact-envelope entry point below solves for body proportions by regeneration.
+fn dress_structure_geometry(st: house_kit.BuildingStyle, kind_id: str, seed: long, origin: house_kit.Spot, yaw: int, body: house_kit.StructureSize, opts: house_kit.BuildingGenerationOptions, m: house_mesh.Mesher) -> house_kit.StyledStructure {
+	let detail = opts.detail
+	let out = house_kit.new_styled_structure()
+	let kind_at = house_mesh.structure_at(st, kind_id)
+	let sm = st.structure
+	if kind_at<0||sm.hull<0||yaw>3 {
+		return out
+	}
+	let k = st.structures[kind_at]
+	let custom = body.width!=0.0||body.height!=0.0||body.depth!=0.0
+	if custom&&(!(abs(body.width)<=3.4028235e38)||!(abs(body.height)<=3.4028235e38)||!(abs(body.depth)<=3.4028235e38)||body.width<=0.0||body.depth<=0.0||body.height<=0.0||body.width>180.0||body.depth>180.0||body.height>90.0) {
+		return out
+	}
+	let g = house_kit.stream(seed, 0x57c7)
+	out.mesh.materials = map(st.materials, x => house_kit.copy_style_material(x))
+	if !(len(st.palettes)==0) {
+		let p = st.palettes[house_kit.below(g, len(st.palettes))]
+		for m in keys(p) {
+			let c = p[m]
+			if m<0||m>=len(out.mesh.materials) {
+				continue
+			}
+			let mat = out.mesh.materials[m]
+			if mat.emissive.x+mat.emissive.y+mat.emissive.z>0.0 {
+				mat.emissive = c
+			} else {
+				mat.color = c
+			}
+		}
+	}
+	house_mesh.emptied(m, len(out.mesh.materials))
+	let w: f32 = custom ? body.width : k.width
+	let d: f32 = custom ? body.depth : k.depth
+	let hh: f32 = custom ? body.height : house_mesh.pick(k.height, g)
+	let pad = k.pad
+	out.construction_size = house_kit.StructureSize { width: w, height: hh, depth: d }
+	let cut: f32 = custom ? min(k.chamfer, min(w, d)*0.22) : k.chamfer
+	let eff_foundation: house_kit.FoundationKind = k.foundation_kind>=0 ? foundation_kind_of(k.foundation_kind) : st.foundation.kind
+	let eff_portal: house_kit.PortalKind = k.portal_kind>=0 ? portal_kind_of(k.portal_kind) : st.portal.kind
+	let eff_system: house_kit.StructuralSystem = k.structural_system>=0 ? structural_system_of(k.structural_system) : st.engineering.system
+	let eff_cantilever: f32 = k.cantilever_step>=0.0 ? k.cantilever_step : st.engineering.cantilever_step
+	let is_strata = detail==house_kit.BuildingDetailMode.Strata
+	let is_lod1 = detail==house_kit.BuildingDetailMode.Lod1
+	let is_lod2 = detail==house_kit.BuildingDetailMode.Lod2
+	let is_lod3 = detail==house_kit.BuildingDetailMode.Lod3
+	let strata_scale: f32 = is_strata ? (opts.target_triangles>0 ? min(max(sqrt(f32(min(max(opts.target_triangles, 10000), 2000000))/90000.0), 0.48), 3.2) : 1.0) : 1.0
+	let eff_footing: f32 = min(max(opts.footing_depth>0.0 ? opts.footing_depth : st.foundation.footing_depth, 0.0), 8.0)
+	let eff_sign_text: str = !(len(opts.facade_sign)==0) ? opts.facade_sign : k.facade_sign
+	let eff_diagrid: bool = (k.diagrid_facade>=0) ? (k.diagrid_facade!=0) : st.engineering.diagrid_facade
+	let eff_billboard: bool = (k.rooftop_billboard>=0) ? (k.rooftop_billboard!=0) : st.engineering.rooftop_billboard
+	let sign_board_mat: int = !(len(eff_sign_text)==0) ? house_mesh.append_material(out.mesh.materials, m, eff_sign_text, house_kit.low32(seed^0x5194)) : -1
+	let pad_h: f32 = eff_foundation==house_kit.FoundationKind.None ? 0.0 : (eff_foundation==house_kit.FoundationKind.Pad ? 0.35 : st.foundation.height)
+	let profiled = k.body!=house_kit.StructureBody.Armour
+	let arch_rows = min(max((int(hh/k.facade_storey)), 1), 18)
+	let eff_jetty: f32 = k.jetty>=0.0 ? k.jetty : st.facade.jetty
+	let ground_inset: f32 = (profiled&&arch_rows>=2&&eff_jetty>0.02&&eff_system!=house_kit.StructuralSystem.RcFrame&&eff_system!=house_kit.StructuralSystem.SteelFrame&&eff_system!=house_kit.StructuralSystem.ScrapFrame) ? min(eff_jetty, min(w, d)*0.075) : 0.0
+	// When solving an explicit envelope, the number of armour plates changes
+	// with body dimensions. Keep that decorative RNG on an independent stream,
+	// otherwise every size iteration randomly moves major modules/props.
+	// Legacy unsized generation retains its original single-stream sequence.
+	let details = house_kit.stream(seed, 0x57c7d37a)
+	// An armoured block: cut-corner plan, walls leaning in by `lean` metres over their height, armour belts
+	// (slightly proud, with seams) and a shallow raised roof. Returns the roof rectangle and height.
+	// Belts of armour plates: one plate per wall face and belt (long faces split in two or three), proud of
+	// the wall by a random depth, with dark seams between them.
+	// a block thinner than its slope: one ring lost its corners
+	// Outward = away from the plan centre (horizontal), plates sit `proud` outside the wall.
+	// A glowing strip under the roof rim on some blocks.
+	// Roof: a dark rim, then a raised armoured deck.
+	// 1. Foundation: legacy pad, masonry plinth, monolithic RC slab, bored piles + grade beams, or none.
+	// When footingDepth > 0, sub-grade foundation skirts/piles extend cleanly below y=0 so buildings never float on TerraWeave slopes.
+	if eff_foundation==house_kit.FoundationKind.Pad {
+		if sm.pad>=0 {
+			if eff_footing>0.01 {
+				house_mesh.prism(m, sm.pad, house_facade.cut_rect(-pad, -pad, w+pad, d+pad, cut+pad*0.6, -eff_footing), house_facade.cut_rect(-pad, -pad, w+pad, d+pad, cut+pad*0.6, 0.02), true, false)
+				house_facade.add_box(out, opts, -pad, -eff_footing, -pad, w+pad, 0.0, d+pad)
+			}
+			house_mesh.prism(m, sm.pad, house_facade.cut_rect(-pad, -pad, w+pad, d+pad, cut+pad*0.6, 0.0), house_facade.cut_rect(-pad+0.25, -pad+0.25, w+pad-0.25, d+pad-0.25, cut+pad*0.6, pad_h), true, false)
+			let chamfer = min(max(cut+pad*0.6, 0.0), min(w+2.0*pad-0.5, d+2.0*pad-0.5)*0.45)
+			let inset = 0.25+chamfer*0.5+0.23
+			if !is_lod2&&!is_lod3&&st.foundation.beacons&&sm.beacon>=0 {
+				for row in [vec2(-pad+inset, -pad+inset), vec2(w+pad-inset, -pad+inset), vec2(w+pad-inset, d+pad-inset), vec2(-pad+inset, d+pad-inset)] {
+					let x = row.x
+					let z = row.y
+					house_mesh.mesher_box(m, sm.dark, x-0.18, pad_h-0.02, z-0.18, x+0.18, pad_h+0.12, z+0.18, 0)
+					house_mesh.mesher_box(m, sm.beacon, x-0.1, pad_h+0.1, z-0.1, x+0.1, pad_h+0.24, z+0.1, 0)
+				}
+			}
+		}
+	} else if eff_foundation==house_kit.FoundationKind.Plinth&&pad_h>0.01 {
+		let f_mat: int = st.foundation.material>=0 ? st.foundation.material : (sm.pad>=0 ? sm.pad : (st.base.material>=0 ? st.base.material : sm.hull))
+		let cap_mat: int = st.foundation.cap_material>=0 ? st.foundation.cap_material : f_mat
+		let fo = st.foundation.out
+		let gx0 = ground_inset
+		let gx1 = w-ground_inset
+		let gz0 = ground_inset
+		let gz1 = d-ground_inset
+		if eff_footing>0.01 {
+			house_mesh.mesher_box(m, f_mat, gx0-fo-0.06, -eff_footing, gz0-fo-0.06, gx1+fo+0.06, 0.02, gz1+fo+0.06, 0)
+			house_facade.add_box(out, opts, gx0-fo-0.06, -eff_footing, gz0-fo-0.06, gx1+fo+0.06, 0.0, gz1+fo+0.06)
+		}
+		if is_lod3 {
+			house_mesh.mesher_box(m, f_mat, gx0-fo, 0.0, gz0-fo, gx1+fo, pad_h, gz1+fo, 0)
+		} else {
+			let foot_h = min(pad_h*0.32, 0.22)
+			let cap_h = min(pad_h*0.24, 0.11)
+			let body_top = max(foot_h+0.01, pad_h-cap_h)
+			house_mesh.mesher_box(m, f_mat, gx0-fo-0.06, 0.0, gz0-fo-0.06, gx1+fo+0.06, foot_h, gz1+fo+0.06, 0)
+			house_mesh.mesher_box(m, f_mat, gx0-fo, foot_h, gz0-fo, gx1+fo, body_top, gz1+fo, 0)
+			house_mesh.prism(m, cap_mat, house_facade.cut_rect(gx0-fo-0.025, gz0-fo-0.025, gx1+fo+0.025, gz1+fo+0.025, 0.0, body_top), house_facade.cut_rect(gx0-0.01, gz0-0.01, gx1+0.01, gz1+0.01, 0.0, pad_h), true, false)
+		}
+		house_facade.add_box(out, opts, gx0-fo, 0.0, gz0-fo, gx1+fo, pad_h, gz1+fo)
+	} else if eff_foundation==house_kit.FoundationKind.Slab&&pad_h>0.01 {
+		// Monolithic reinforced-concrete raft slab + perimeter apron blinding.
+		let f_mat2: int = st.foundation.material>=0 ? st.foundation.material : (sm.pad>=0 ? sm.pad : sm.hull)
+		let cap_mat2: int = st.foundation.cap_material>=0 ? st.foundation.cap_material : f_mat2
+		let fo2 = max(st.foundation.out, 0.2)
+		let apron_h = min(pad_h*0.25, 0.1)
+		if eff_footing>0.01 {
+			house_mesh.mesher_box(m, f_mat2, -fo2, -eff_footing, -fo2, w+fo2, 0.02, d+fo2, 0)
+			house_facade.add_box(out, opts, -fo2, -eff_footing, -fo2, w+fo2, 0.0, d+fo2)
+		}
+		house_mesh.mesher_box(m, cap_mat2, -fo2-0.28, 0.0, -fo2-0.28, w+fo2+0.28, apron_h, d+fo2+0.28, 0)
+		house_mesh.mesher_box(m, f_mat2, -fo2, apron_h, -fo2, w+fo2, max(apron_h+0.02, pad_h-0.06), d+fo2, 0)
+		house_mesh.prism(m, cap_mat2, house_facade.cut_rect(-fo2, -fo2, w+fo2, d+fo2, 0.0, max(apron_h+0.02, pad_h-0.06)), house_facade.cut_rect(-fo2+0.05, -fo2+0.05, w+fo2-0.05, d+fo2-0.05, 0.0, pad_h), true, false)
+		house_facade.add_box(out, opts, -fo2, 0.0, -fo2, w+fo2, pad_h, d+fo2)
+	} else if eff_foundation==house_kit.FoundationKind.Piles&&pad_h>0.05 {
+		// Bored concrete/steel piles on real ARCHON column grid + pile caps + perimeter grade beams (ростверк).
+		let p_mat: int = st.foundation.material>=0 ? st.foundation.material : (sm.pad>=0 ? sm.pad : sm.hull)
+		let bm_mat: int = st.foundation.beam_material>=0 ? st.foundation.beam_material : (st.foundation.cap_material>=0 ? st.foundation.cap_material : p_mat)
+		let r = min(max(st.foundation.pile_radius, 0.12), 0.65)
+		let beam_h = min(max(pad_h*0.34, 0.22), 0.55)
+		let beam_bot = max(pad_h-beam_h, 0.05)
+		let nx = house_mesh.pgs_column_grid(w, st.engineering.column_grid_min, st.engineering.column_grid_max).a
+		let nz = house_mesh.pgs_column_grid(d, st.engineering.column_grid_min, st.engineering.column_grid_max).a
+		let p_sides: int = is_strata ? min(max(int(math.round(14.0*strata_scale)), 10), 28) : (is_lod2||is_lod3 ? 6 : 10)
+		let ins = r*0.65
+		for ix in 0..nx+1 {
+			for iz in 0..nz+1 {
+				let perim = (ix==0||ix==nx||iz==0||iz==nz)
+				if !perim&&(is_lod2||is_lod3) {
+					continue
+				}
+				let px = ins+(w-2.0*ins)*f32(ix)/f32(nx)
+				let pz = ins+(d-2.0*ins)*f32(iz)/f32(nz)
+				house_mesh.cylinder(m, p_mat, vec3(px, -eff_footing, pz), 1, r, beam_bot+eff_footing+0.04, p_sides, true)
+				if !is_lod3 {
+					let cap_r = r*1.32
+					house_mesh.mesher_box(m, bm_mat, px-cap_r, max(beam_bot-0.14, 0.0), pz-cap_r, px+cap_r, beam_bot+0.02, pz+cap_r, 0)
+					if eff_footing<=0.01 {
+						house_mesh.mesher_box(m, bm_mat, px-cap_r*1.12, 0.0, pz-cap_r*1.12, px+cap_r*1.12, 0.1, pz+cap_r*1.12, 0)
+					}
+				}
+			}
+		}
+		// Perimeter grade beams (ростверк) + floor deck slab.
+		let bw = max(r*1.8, 0.32)
+		house_mesh.mesher_box(m, bm_mat, -0.08, beam_bot, -0.08, w+0.08, pad_h, bw, 0)
+		house_mesh.mesher_box(m, bm_mat, -0.08, beam_bot, d-bw, w+0.08, pad_h, d+0.08, 0)
+		house_mesh.mesher_box(m, bm_mat, -0.08, beam_bot, bw, bw, pad_h, d-bw, 0)
+		house_mesh.mesher_box(m, bm_mat, w-bw, beam_bot, bw, w+0.08, pad_h, d-bw, 0)
+		house_mesh.mesher_box(m, bm_mat, 0.0, pad_h-0.18, 0.0, w, pad_h, d, 0)
+		house_facade.add_box(out, opts, 0.0, 0.0, 0.0, w, pad_h, d)
+	}
+	// Precompute front portal horizontal spans so ground-floor windows and
+	// corbels stay cleanly clear of entrances while allowing flanking windows.
+	let door_spans: [vec2] = []
+	for i in 0..k.doors {
+		let nominal_width = k.door_width*k.width
+		let nominal_height = k.door_height*(k.height.lo+k.height.hi)*0.5
+		let dw: f32 = min(custom ? nominal_width : k.door_width*w, (w-2.0*cut)/f32(k.doors)-0.6)
+		let dh: f32 = min(custom ? nominal_height : k.door_height*hh, hh-0.8)
+		if dw<1.2||dh<1.5 {
+			break
+		}
+		let cx = cut+(w-2.0*cut)*(f32(i)+0.5)/f32(k.doors)
+		push(door_spans, vec2(cx-dw*0.5, cx+dw*0.5))
+	}
+	// 2. Main hull.
+	let lean: f32 = profiled ? 0.0 : custom ? min(hh*k.taper, min(w, d)*0.2) : hh*k.taper
+	// Non-armoured profiles replace the dominant body, not just its colour
+	// or a small roof ornament. Gate frames attach to the common solid stem.
+	// Primary wall volume: split ground vs upper storeys when groundMaterial
+	// differs or upper storeys overhang (jettying), OR recessed glass lobby
+	// behind exposed freestanding structural columns on modern RC frames!
+	// Coherent room/storey window lighting: Day = reflective glass everywhere (no random yellow stickers!),
+	// EveningZones = whole room/storey zones lit together deterministically, AllLit = warm interior glow.
+	// EveningZones: group adjacent windows (2-3 bays) on the same storey into coherent rooms!
+	// Build solid thick structural outer walls + interior finish + intermediate floor slabs & ceiling slab
+	// so looking or walking inside ANY preset building never shows see-through back-face-culled walls!
+	// Four thick exterior walls (both outward & inward faces emitted cleanly).
+	// Interior wall finish skin + solid floor slabs & ceiling slab.
+	// Recessed transparent glass lobby core inside freestanding perimeter RC columns!
+	// Recessed bright concrete soffit ceiling under the perimeter colonnade gallery.
+	// Crisp vertical bronze curtain-wall mullions around the recessed lobby glass atrium.
+	// Upper glazed/architectural tower stem resting on the deep transfer girder.
+	// Jetty bressummer beam + angled timber corbel brackets underneath overhang.
+	// Wedge bracket prism: vertical against ground wall, horizontal under jetty, sloped hypotenuse.
+	// Dressed corner quoins (alternating long/short ashlar blocks).
+	// Four vertical building corners.
+	// Half-timber framing (posts, horizontal plates, sill girts, and diagonal 3D knee-braces).
+	// Horizontal sill plate, wall plate and window sill rail.
+	// Corner and inter-bay vertical posts.
+	// Diagonal 3D knee-braces (in spandrels below sill and clear corner piers).
+	// Spandrel V/X braces below windowsill rail (never crosses glass!).
+	// Upper corner diagonal knee-braces flanking the window opening.
+	// Continuous vertical structural pilasters (e.g. modern commercial & classical facades).
+	// Stepped stone wall buttresses (e.g. stone halls, churches, fortifications).
+	// Weathered sloped mid-cap.
+	// Track window & front-door holes per wall so STRATA 3D stone courses,
+	// corrugated steel ribs and overlapping scrap sheets never cover openings.
+	// Actual façade rhythm: glazing / deep trim on the four faces (skipped on Lod3 silhouette).
+	// Legacy shutter portals skip the whole front ground floor;
+	// architectural portals allow flanking ground-floor windows.
+	// Recessed RC-frame ground colonnade already exposes a full-height glass lobby behind freestanding columns!
+	// Renaissance curved diagrid facade replaces flat upper front curtain-wall windows cleanly!
+	// Steel-frame industrial halls place clerestory ribbon glazing high up (not low rows on sides).
+	// Spider-glazing 4-arm brackets at curtain-wall pane intersections.
+	// Boarded / barred salvage window grates for scrap-frame shacks.
+	// --- ARCHON Structural Systems: RcFrame, SteelFrame, ScrapFrame ---
+	// Monolithic reinforced-concrete frame: real ARCHON 5.0-6.5m column grid,
+	// exposed freestanding ground-floor pilotis colonnade, deep L/10 transfer girder,
+	// crisp vertical structural exo-columns, cantilevered glass-railed sky-terraces.
+	// Bronze architectural base collar + flared rectangular RC capital under transfer girder.
+	// Place the 4 corner pilotis columns once cleanly so adjacent faces never double-stack them.
+	// Strictly vertically aligned RC columns from foundation to roof.
+	// Intermediate freestanding cylindrical concrete pilotis columns along the perimeter.
+	// Crisp vertical structural RC exo-columns on upper storeys aligned over the pilotis!
+	// Deep RC transfer girder at 1st floor (h = L/10!) and thin airy floor-slab brows above.
+	// Slim anodized bronze drip fascia along each floor slab brow.
+	// STRATA subtle architectural bronze vertical mullion fins + transom shadow-rails scaled by targetTriangles!
+	// Fine horizontal curtain-wall glass clamping transoms & rosette bolts per floor.
+	// Sculptural cantilevered RC sky-terrace deck with transparent glass balustrade & bronze handrail.
+	// Vertical balustrade stanchion posts along cantilevered edge.
+	// Industrial steel frame: real 3D I-beam columns on 5.5-6.5m ARCHON grid,
+	// steel girts (L/12), vertical X-bracing in end bays, corrugated sheet cladding.
+	// 3D I-beam columns + bolted baseplates.
+	// Eave steel girder & mid-height wall girt.
+	// Vertical steel X-bracing (связи жёсткости) in end structural bays of side walls.
+	// Corrugated steel sheet cladding (3D П-profile in STRATA, accent ribs in Standard).
+	// Improvised wasteland shack: exposed salvage timber/pipe framing + overlapping tilted corrugated sheets!
+	// STRATA high-poly 3D stone masonry courses on stone walls (medieval houses, halls, watchtowers).
+	// Whole-body stringcourses between storeys (skipped when timber framing,
+	// jetty bressummer beams or ARCHON structural girders already articulate floors).
+	// Eave cornice molding around wallTop (when configured and not replaced by battlements).
+	// Full continuous masonry chimney flue running from ground floor (base) all the way above roof!
+	// Ground-floor fireplace / hearth breast inside floor 0 so interior inspection sees real masonry!
+	// Stepped brick/stone corbelled crown.
+	// Twin terracotta/stone chimney pots.
+	// Solid triangular gable attic wall infill in wall/gable material.
+	// Half-timbering, industrial steel roof truss & attic window on both triangular gables.
+	// Horizontal tie-beam, vertical king-post, collar beam and diagonal struts.
+	// Small centered attic window below collar beam.
+	// Thick pitched left & right roof slabs meeting cleanly at ridge miter.
+	// STRATA high-poly physical 3D roof tiles or 3D corrugated roof sheets!
+	// Bargeboards along front/back rakes and timber eave fascia boards.
+	// Ridge beam + pointed front/back timber gable finials.
+	// Exposed sloped timber rafter tails spaced underneath left & right eaves.
+	// Gabled dormer windows projecting from left & right roof slopes (strictly below main ridge).
+	// Dormer triangular front gable + overhanging mini-gable roof.
+	// Dormer front window (recessed with 2x2 mullions).
+	// Brick/stone hearth chimney rising cleanly above the ridge.
+	// Side infill wall wedge.
+	// Thick overhanging sloped shed roof slab.
+	// Salvaged iron stovepipe chimney (труба-буржуйка) connected all the way down to a floor-0 potbelly stove!
+	// Continuous vertical iron flue from stove top straight through roof to rain cap!
+	// Cast-iron potbelly stove (буржуйка) on a steel fireproof hearth plate with solidly seated legs & firebox!
+	// fireproof sheet-metal hearth
+	// firebox door
+	// ash lip
+	// Fortified stone machicolation corbels + overhanging walkway + crenellated battlements.
+	// Continuous breastwork + alternating crenellated merlons with coping caps.
+	// Steep spire/pyramidal roof rising cleanly from inside the battlements + finial.
+	// Overhanging pyramidal/hip roof with solid soffit eaves and apex finial.
+	// Arched end tympanum walls + proud structural ribs.
+	// Large pressure shell / organic bulb, directly seated on the stem.
+	// Next tier is narrower and its base overlaps the roof cap.
+	// Crisp metallic/stone coping cap around the parapet top.
+	// Setback glazed architectural sky-pavilion / penthouse with floating cantilevered roof canopy!
+	// Omitted when a rooftop steel-truss billboard owns the roofline so the space-frame truss stands unobstructed.
+	// Slender exterior canopy support columns at the floating overhang corners.
+	// Architectural rooftop pergola louvers along the floating canopy soffit.
+	let top: house_kit.Top = profiled ? house_facade.architectural_body(pad_h, hh, k, st, sm, arch_rows, opts, seed, is_lod2, is_lod3, m, eff_system, w, d, out, ground_inset, door_spans, eff_portal, eff_diagrid, custom, details, g, detail, is_lod1, is_strata, strata_scale, eff_cantilever, eff_billboard) : _block(m, sm, custom, details, g, k, out, opts, 0.0, 0.0, w, d, pad_h, hh, cut, lean, k.bands, k.roof_rise)
+	// Data-chosen silhouettes: a function changes the large shapes, not just the roof props.
+	let rw2 = top.x1-top.x0
+	let rd = top.z1-top.z0
+	let bay_width = rw2*0.37
+	let bay_inset_z = rd*0.08
+	// A compact, explicitly sized roof can still carry both bays. Dropping
+	// them mid-fit frees their footprint for much taller optional stacks.
+	let compact_bays = !profiled&&custom&&k.massing==house_kit.StructureMassing.TwinBay&&min(bay_width, rd-2.0*bay_inset_z)>=1.0
+	let roof_massing_fits = (rw2>2.5&&rd>2.5)||compact_bays
+	if !profiled&&roof_massing_fits {
+		if k.massing==house_kit.StructureMassing.Bastion {
+		} else if k.massing==house_kit.StructureMassing.Spire {
+			let w5 = rw2*0.38
+			let d4 = rd*0.4
+			let x4 = top.x0+(rw2-w5)*0.5
+			let z3 = top.z0+(rd-d4)*0.5
+			let cap = _block(m, sm, custom, details, g, k, out, opts, x4, z3, x4+w5, z3+d4, top.y, hh*0.66, min(cut, 0.8), min(w5, d4)*0.07, 3, k.roof_rise*0.3)
+			if sm.beacon>=0 {
+				house_mesh.mesher_box(m, sm.beacon, (cap.x0+cap.x1)*0.5-0.15, cap.y, (cap.z0+cap.z1)*0.5-0.15, (cap.x0+cap.x1)*0.5+0.15, cap.y+0.24, (cap.z0+cap.z1)*0.5+0.15, 0)
+			}
+		} else if k.massing==house_kit.StructureMassing.TwinBay {
+			let w6 = bay_width
+			let z4 = top.z0+bay_inset_z
+			let z14 = top.z1-bay_inset_z
+			for side in 0..2 {
+				let x5: f32 = top.x0+rw2*(side!=0 ? f32(0.56) : 0.07)
+				_block(m, sm, custom, details, g, k, out, opts, x5, z4, x5+w6, z14, top.y, hh*0.22, min(cut*0.3, 0.5), min(w6, z14-z4)*0.025, 2, k.roof_rise*0.25)
+			}
+		} else if k.massing==house_kit.StructureMassing.Terraced {
+			let w7 = rw2*0.72
+			let d5 = rd*0.66
+			let x6 = top.x0+rw2*0.17
+			let z5 = top.z0+rd*0.26
+			let tier = _block(m, sm, custom, details, g, k, out, opts, x6, z5, x6+w7, z5+d5, top.y, hh*0.23, min(cut, 0.6), min(w7, d5)*0.045, 2, k.roof_rise*0.2)
+			let tw3 = (tier.x1-tier.x0)*0.57
+			let td3 = (tier.z1-tier.z0)*0.58
+			let tx = tier.x0+(tier.x1-tier.x0-tw3)*0.5
+			let tz = tier.z0+(tier.z1-tier.z0-td3)*0.5
+			_block(m, sm, custom, details, g, k, out, opts, tx, tz, tx+tw3, tz+td3, tier.y, hh*0.15, 0.3, min(tw3, td3)*0.03, 1, k.roof_rise*0.15)
+		}
+	}
+	// 3. Side modules (left / right / back), lower, overlapping the hull.
+	let modules: int = k.modules_min+(k.modules_max>k.modules_min ? house_kit.below(g, k.modules_max-k.modules_min+1) : 0)
+	let module_tops: [house_kit.Top] = []
+	for i in 0..modules {
+		let side = house_kit.below(g, 3)
+		// 0 = -X, 1 = +X, 2 = +Z (the front stays clear for the gates)
+		let mw = house_mesh.pick(k.module_width, g)*w
+		let md = house_mesh.pick(k.module_depth, g)*d
+		let mh = house_mesh.pick(k.module_height, g)*hh
+		var x02: f32 = 0.0
+		var z04: f32 = 0.0
+		var x12: f32 = 0.0
+		var z15: f32 = 0.0
+		if side==2 {
+			let c3 = w*(0.2+0.6*house_facade.u_of(g))
+			x02 = c3-md/2.0
+			x12 = c3+md/2.0
+			z04 = d-lean-0.6
+			z15 = d+mw
+		} else {
+			let c4 = d*(0.25+0.5*house_facade.u_of(g))
+			z04 = c4-md/2.0
+			z15 = c4+md/2.0
+			if side==0 {
+				x02 = -mw
+				x12 = lean+0.6
+			} else {
+				x02 = w-lean-0.6
+				x12 = w+mw
+			}
+		}
+		push(module_tops, _block(m, sm, custom, details, g, k, out, opts, x02, z04, x12, z15, pad_h, mh, min(cut*0.6, 0.9), mh*k.taper, max(k.bands-1, 1), k.roof_rise*0.5))
+		// A hatch light on the module's outer face.
+		if sm.glow>=0 {
+			let hy = pad_h+mh*0.55
+			if side==2 {
+				house_mesh.mesher_box(m, sm.glow, (x02+x12)/2.0-0.5, hy, z15-0.02-mh*k.taper*0.55, (x02+x12)/2.0+0.5, hy+0.1, z15+0.04-mh*k.taper*0.55, 0)
+			} else {
+				let xo: f32 = side==0 ? x02+mh*k.taper*0.55 : x12-mh*k.taper*0.55
+				house_mesh.mesher_box(m, sm.glow, xo-0.04, hy, (z04+z15)/2.0-0.5, xo+0.04, hy+0.1, (z04+z15)/2.0+0.5, 0)
+			}
+		}
+	}
+	// 4. Front portals / gates: shutter, timber-arch, storefront, industrial, or scrap.
+	for i in 0..k.doors {
+		let nominal_width2 = k.door_width*k.width
+		let nominal_height2 = k.door_height*(k.height.lo+k.height.hi)*0.5
+		let dw2: f32 = min(custom ? nominal_width2 : k.door_width*w, (w-2.0*cut)/f32(k.doors)-0.6)
+		let dh2: f32 = min(custom ? nominal_height2 : k.door_height*hh, hh-0.8)
+		if dw2<1.2||dh2<1.5 {
+			break
+		}
+		let cx3 = cut+(w-2.0*cut)*(f32(i)+0.5)/f32(k.doors)
+		let x03 = cx3-dw2/2.0
+		let x13 = cx3+dw2/2.0
+		let y04 = pad_h
+		let y16 = pad_h+dh2
+		if is_lod3 {
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round(f32(-2.5)*1000.0))) })
+			continue
+		}
+		if eff_portal==house_kit.PortalKind.Shutter {
+			let fr: f32 = 0.35
+			let front: f32 = -0.45
+			let back = lean*(dh2/hh)+0.3
+			house_mesh.mesher_box(m, sm.hull, x03-fr, y04, front, x03, y16+fr, back, 0)
+			house_mesh.mesher_box(m, sm.hull, x13, y04, front, x13+fr, y16+fr, back, 0)
+			house_mesh.mesher_box(m, sm.hull, x03-fr, y16, front, x13+fr, y16+fr*1.6, back, 0)
+			house_mesh.mesher_box(m, sm.dark, x03, y04, front+0.25, x13, y16, back, 0)
+			// recessed door leaf
+			var y5 = y04+0.35
+			while y5<y16-0.2 {
+				house_mesh.mesher_box(m, _plate_mat(sm, custom, details, g, k)==sm.team ? sm.team : sm.hull, x03+0.12, y5, front+0.18, x13-0.12, y5+0.2, front+0.26, 0)
+				y5 += 0.45
+			}
+			// slats
+			if sm.glow>=0 {
+				house_mesh.mesher_box(m, sm.glow, x03, y16+0.08, front-0.03, x13, y16+0.2, front, 0)
+			}
+			if st.hazard.material>=0 {
+				house_mesh.mesher_box(m, st.hazard.back, x03-fr, y16+fr*0.25, front-0.02, x13+fr, y16+fr*1.45, front, 0)
+				let sw3 = st.hazard.stripe
+				let hh2 = fr*1.1
+				var x7 = x03-fr+0.05
+				while x7+sw3+hh2<=x13+fr-0.05 {
+					house_mesh.quad(m, st.hazard.material, [vec3(x7, y16+fr*0.3, front-0.025), vec3(x7+sw3, y16+fr*0.3, front-0.025), vec3(x7+sw3+hh2, y16+fr*1.4, front-0.025), vec3(x7+hh2, y16+fr*1.4, front-0.025)], vec3(0.0, 0.0, f32(-1)), false)
+					x7 += sw3*2.0
+				}
+			}
+			// Ramp down from the pad to the ground.
+			house_mesh.prism(m, sm.hull, [vec3(x03, 0.0, front), vec3(x03, pad_h, front), vec3(x03, 0.0, front-2.2)], [vec3(x13, 0.0, front), vec3(x13, pad_h, front), vec3(x13, 0.0, front-2.2)], true, false)
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round((front-3.0)*1000.0))) })
+		} else if eff_portal==house_kit.PortalKind.TimberArch {
+			let frame_mat: int = st.portal.frame>=0 ? st.portal.frame : (st.facade.ground_material>=0 ? st.facade.ground_material : (st.door.frame>=0 ? st.door.frame : sm.hull))
+			let leaf_mat: int = st.portal.leaf>=0 ? st.portal.leaf : (sm.plate>=0 ? sm.plate : sm.dark)
+			let canopy_mat: int = st.portal.canopy>=0 ? st.portal.canopy : (k.roof_material>=0 ? k.roof_material : (st.roof>=0 ? st.roof : leaf_mat))
+			let step_mat: int = st.portal.steps>=0 ? st.portal.steps : (st.foundation.material>=0 ? st.foundation.material : frame_mat)
+			let iron_mat: int = st.portal.accent>=0 ? st.portal.accent : sm.dark
+			let trim_mat: int = st.facade.timber_material>=0 ? st.facade.timber_material : leaf_mat
+			let fw8 = house_kit.ArchWall { side: 0, w: w, d: d, inset: ground_inset }
+			let fr2: f32 = 0.26
+			let f_d: f32 = 0.24
+			let spring_y = y04+dh2*0.66
+			let arch_rise = dh2*0.34
+			// Stone/timber jamb pilasters + 8-segment pointed stone arch surround + keystone.
+			house_mesh.arch_wall_box(fw8, m, frame_mat, x03-fr2, y04, -0.04, x03, spring_y+0.02, f_d)
+			house_mesh.arch_wall_box(fw8, m, frame_mat, x13, y04, -0.04, x13+fr2, spring_y+0.02, f_d)
+			house_facade.add_wall_arch(m, fw8, frame_mat, leaf_mat, x03, x13, spring_y, arch_rise, fr2, f_d, true, 8)
+			// Deeply recessed planked oak double door leaves + vertical plank battens + iron strap hinges.
+			house_mesh.arch_wall_box(fw8, m, leaf_mat, x03, y04, 0.015, x13, spring_y+0.02, 0.08)
+			house_mesh.arch_wall_box(fw8, m, iron_mat, cx3-0.03, y04, 0.075, cx3+0.03, y16-0.05, 0.105)
+			// center meeting stile
+			let planks = min(max(int(math.round(dw2/0.3)), 4), 10)
+			for pi in 1..planks {
+				let px3 = x03+dw2*f32(pi)/f32(planks)
+				house_mesh.arch_wall_box(fw8, m, iron_mat, px3-0.014, y04+0.04, 0.075, px3+0.014, spring_y, 0.092)
+			}
+			for hy in [y04+dh2*0.18, y04+dh2*0.52] {
+				house_mesh.arch_wall_box(fw8, m, iron_mat, x03+0.03, hy, 0.08, x03+dw2*0.36, hy+0.08, 0.115)
+				house_mesh.arch_wall_box(fw8, m, iron_mat, x13-dw2*0.36, hy, 0.08, x13-0.03, hy+0.08, 0.115)
+			}
+			// Iron door handles/rings.
+			house_mesh.arch_wall_box(fw8, m, iron_mat, cx3-0.16, y04+dh2*0.38, 0.09, cx3-0.09, y04+dh2*0.38+0.13, 0.15)
+			house_mesh.arch_wall_box(fw8, m, iron_mat, cx3+0.09, y04+dh2*0.38, 0.09, cx3+0.16, y04+dh2*0.38+0.13, 0.15)
+			// Stone threshold steps descending cleanly from padH to y=0 (Blondel risers <= 165mm, footings grounded to -effFooting).
+			var front_extent: f32 = 0.0
+			if st.portal.has_steps&&pad_h>0.08 {
+				let n_steps = min(max(int(math.ceilf(pad_h/0.165)), 2), 10)
+				let riser = pad_h/f32(n_steps)
+				let tread = min(max(0.62-2.0*riser, 0.26), 0.34)
+				let total_run = f32(n_steps)*tread
+				let base_z = min(ground_inset-st.foundation.out, 0.0)
+				for si in 0..n_steps {
+					let sh0: f32 = (si+1==n_steps) ? (-eff_footing) : (pad_h*(f32(n_steps-1-si))/f32(n_steps))
+					let sh1 = pad_h*(f32(n_steps-si))/f32(n_steps)
+					let sz_front = base_z-total_run*(f32(si+1))/f32(n_steps)
+					house_mesh.mesher_box(m, step_mat, x03-0.24, sh0, sz_front, x13+0.24, sh1, ground_inset+0.02, 0)
+				}
+				// Flanking low stone cheek-blocks beside the steps anchored down to -effFooting.
+				house_mesh.mesher_box(m, step_mat, x03-0.44, -eff_footing, base_z-total_run, x03-0.24, pad_h+0.14, ground_inset+0.02, 0)
+				house_mesh.mesher_box(m, step_mat, x13+0.24, -eff_footing, base_z-total_run, x13+0.44, pad_h+0.14, ground_inset+0.02, 0)
+				front_extent = max(front_extent, -(base_z-total_run))
+			}
+			// Gabled timber porch hood projecting to z = -porchDepth (smooth wrt rows!).
+			if st.portal.has_porch&&st.portal.porch_depth>0.25 {
+				let p_front_z = -st.portal.porch_depth
+				let p_back_z = ground_inset+0.06
+				let max_side = min(((w-2.0*cut)/f32(k.doors)-dw2)*0.32, 0.45)
+				let px03 = x03-fr2-max_side
+				let px12 = x13+fr2+max_side
+				let pe_y = y16+0.1
+				let p_rise = min((px12-px03)*0.24, 0.75)
+				let p_slab: f32 = 0.12
+				// Miniature porch gable roof slabs + bargeboard front trim.
+				house_mesh.prism(m, canopy_mat, [vec3(px03, pe_y, p_front_z), vec3(px03, pe_y+p_slab, p_front_z), vec3(cx3, pe_y+p_rise+p_slab, p_front_z), vec3(cx3, pe_y+p_rise, p_front_z)], [vec3(px03, pe_y, p_back_z), vec3(px03, pe_y+p_slab, p_back_z), vec3(cx3, pe_y+p_rise+p_slab, p_back_z), vec3(cx3, pe_y+p_rise, p_back_z)], true, false)
+				house_mesh.prism(m, canopy_mat, [vec3(cx3, pe_y+p_rise, p_front_z), vec3(cx3, pe_y+p_rise+p_slab, p_front_z), vec3(px12, pe_y+p_slab, p_front_z), vec3(px12, pe_y, p_front_z)], [vec3(cx3, pe_y+p_rise, p_back_z), vec3(cx3, pe_y+p_rise+p_slab, p_back_z), vec3(px12, pe_y+p_slab, p_back_z), vec3(px12, pe_y, p_back_z)], true, false)
+				house_mesh.prism(m, trim_mat, [vec3(px03+0.12, pe_y, p_front_z+0.06), vec3(px12-0.12, pe_y, p_front_z+0.06), vec3(cx3, pe_y+p_rise, p_front_z+0.06)], [vec3(px03+0.12, pe_y, p_back_z), vec3(px12-0.12, pe_y, p_back_z), vec3(cx3, pe_y+p_rise, p_back_z)], true, false)
+				// Timber corner porch posts grounded down to -effFooting.
+				let post_w: f32 = 0.16
+				let post_z = p_front_z+0.16
+				let post_base_y = -eff_footing
+				house_mesh.mesher_box(m, trim_mat, px03+0.1, post_base_y, post_z, px03+0.1+post_w, pe_y+0.04, post_z+post_w, 0)
+				house_mesh.mesher_box(m, trim_mat, px12-0.1-post_w, post_base_y, post_z, px12-0.1, pe_y+0.04, post_z+post_w, 0)
+				// Timber tie-beam + small knee-braces between posts and canopy.
+				house_mesh.mesher_box(m, trim_mat, px03+0.1, pe_y-0.12, post_z, px12-0.1, pe_y+0.04, post_z+post_w, 0)
+				front_extent = max(front_extent, st.portal.porch_depth)
+			}
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round((-front_extent-1.2)*1000.0))) })
+		} else if eff_portal==house_kit.PortalKind.Storefront {
+			// PortalKind::Storefront (modern glazed entrance + cantilevered awning + steps)
+			let frame_mat2: int = st.portal.frame>=0 ? st.portal.frame : (st.door.frame>=0 ? st.door.frame : sm.dark)
+			let glass_mat: int = st.window.glass>=0 ? st.window.glass : (sm.window>=0 ? sm.window : sm.dark)
+			let canopy_mat2: int = st.portal.canopy>=0 ? st.portal.canopy : (st.door.canopy>=0 ? st.door.canopy : frame_mat2)
+			let step_mat2: int = st.portal.steps>=0 ? st.portal.steps : (st.foundation.material>=0 ? st.foundation.material : sm.hull)
+			let bar_mat: int = st.portal.accent>=0 ? st.portal.accent : (sm.plate>=0 ? sm.plate : frame_mat2)
+			let fw9 = house_kit.ArchWall { side: 0, w: w, d: d, inset: ground_inset }
+			let fr3: f32 = 0.16
+			let f_d2: f32 = 0.22
+			// Sleek metallic surround + recessed glass doors + transom + horizontal push bars.
+			house_mesh.arch_wall_box(fw9, m, frame_mat2, x03-fr3, y04, -0.02, x03, y16+fr3, f_d2)
+			house_mesh.arch_wall_box(fw9, m, frame_mat2, x13, y04, -0.02, x13+fr3, y16+fr3, f_d2)
+			house_mesh.arch_wall_box(fw9, m, frame_mat2, x03-fr3, y16, -0.02, x13+fr3, y16+fr3, f_d2)
+			house_mesh.arch_wall_box(fw9, m, glass_mat, x03, y04, 0.015, x13, y16, 0.045)
+			// When the RC ground-floor lobby is recessed behind freestanding pilotis columns,
+			// enclose the projecting entrance as a crisp glazed glass vestibule connecting cleanly to the lobby!
+			let rc_vestibule = (eff_system==house_kit.StructuralSystem.RcFrame&&arch_rows>=2&&min(w, d)>=10.0)
+			if rc_vestibule {
+				let vest_z = min(min(w, d)*0.12, 1.85)+0.06
+				let v_glass: int = (opts.window_lighting!=house_kit.WindowLightingMode.Day&&st.window.lit>=0) ? st.window.lit : glass_mat
+				house_mesh.mesher_box(m, v_glass, x03-0.02, y04, 0.02, x03+0.04, y16, vest_z, 0)
+				house_mesh.mesher_box(m, v_glass, x13-0.04, y04, 0.02, x13+0.02, y16, vest_z, 0)
+				house_mesh.mesher_box(m, frame_mat2, x03-fr3, y16, -0.02, x13+fr3, y16+fr3, vest_z, 0)
+				house_mesh.mesher_box(m, frame_mat2, x03-fr3, y04, vest_z-0.12, x03, y16+fr3, vest_z, 0)
+				house_mesh.mesher_box(m, frame_mat2, x13, y04, vest_z-0.12, x13+fr3, y16+fr3, vest_z, 0)
+			}
+			let transom_y = y04+dh2*0.76
+			house_mesh.arch_wall_box(fw9, m, frame_mat2, x03, transom_y-0.045, 0.04, x13, transom_y+0.045, 0.12)
+			house_mesh.arch_wall_box(fw9, m, frame_mat2, cx3-0.045, y04, 0.04, cx3+0.045, y16, 0.12)
+			house_mesh.arch_wall_box(fw9, m, bar_mat, x03+0.16, y04+1.02, 0.05, cx3-0.12, y04+1.09, 0.13)
+			house_mesh.arch_wall_box(fw9, m, bar_mat, cx3+0.12, y04+1.02, 0.05, x13-0.16, y04+1.09, 0.13)
+			var front_extent2 = f_d2
+			if st.portal.has_steps&&pad_h>0.06 {
+				let n_steps2 = min(max(int(math.ceilf(pad_h/0.165)), 2), 10)
+				let riser2 = pad_h/f32(n_steps2)
+				let tread2 = min(max(0.62-2.0*riser2, 0.26), 0.34)
+				let total_run2 = f32(n_steps2)*tread2
+				let base_z2 = min(ground_inset-st.foundation.out, 0.0)
+				for si in 0..n_steps2 {
+					let sh02: f32 = (si+1==n_steps2) ? (-eff_footing) : (pad_h*(f32(n_steps2-1-si))/f32(n_steps2))
+					let sh12 = pad_h*(f32(n_steps2-si))/f32(n_steps2)
+					house_mesh.mesher_box(m, step_mat2, x03-0.35, sh02, base_z2-total_run2*(f32(si+1))/f32(n_steps2), x13+0.35, sh12, ground_inset+0.02, 0)
+				}
+				front_extent2 = max(front_extent2, -(base_z2-total_run2))
+			}
+			if st.portal.has_porch&&st.portal.porch_depth>0.25&&!eff_diagrid&&eff_cantilever<=0.05 {
+				let p_front_z2 = -st.portal.porch_depth
+				let cy0 = y16+fr3
+				let cy1 = cy0+0.16
+				house_mesh.mesher_box(m, canopy_mat2, x03-0.45, cy0, p_front_z2, x13+0.45, cy1, ground_inset+0.04, 0)
+				// Tension rods tying canopy back into wall above.
+				house_mesh.add_beam3_d(m, bar_mat, vec3(x03-0.25, cy1-0.02, p_front_z2+0.15), vec3(x03-0.25, cy1+0.68, ground_inset), vec3(0.0, 0.0, f32(-1)), 0.05, 0.05, 0.01)
+				house_mesh.add_beam3_d(m, bar_mat, vec3(x13+0.25, cy1-0.02, p_front_z2+0.15), vec3(x13+0.25, cy1+0.68, ground_inset), vec3(0.0, 0.0, f32(-1)), 0.05, 0.05, 0.01)
+				front_extent2 = max(front_extent2, st.portal.porch_depth)
+			}
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round((-front_extent2-1.2)*1000.0))) })
+		} else if eff_portal==house_kit.PortalKind.Industrial {
+			// Heavy industrial loading-bay rolling shutter with steel I-beam frame, bumper bollards & hood.
+			let frame_mat3: int = st.portal.frame>=0 ? st.portal.frame : (st.engineering.frame_material>=0 ? st.engineering.frame_material : sm.dark)
+			let leaf_mat2: int = st.portal.leaf>=0 ? st.portal.leaf : (sm.plate>=0 ? sm.plate : sm.hull)
+			let canopy_mat3: int = st.portal.canopy>=0 ? st.portal.canopy : frame_mat3
+			let acc_mat: int = st.portal.accent>=0 ? st.portal.accent : (st.hazard.material>=0 ? st.hazard.material : frame_mat3)
+			let fw10 = house_kit.ArchWall { side: 0, w: w, d: d, inset: 0.0 }
+			let fr4: f32 = 0.24
+			let f_d3: f32 = 0.28
+			house_mesh.add_i_beam_column(m, fw10, frame_mat3, acc_mat, x03-fr4*0.5, y04, y16+fr4*1.4, fr4, f_d3, is_strata)
+			house_mesh.add_i_beam_column(m, fw10, frame_mat3, acc_mat, x13+fr4*0.5, y04, y16+fr4*1.4, fr4, f_d3, is_strata)
+			house_mesh.arch_wall_box(fw10, m, frame_mat3, x03-fr4, y16, -0.02, x13+fr4, y16+fr4*1.6, f_d3)
+			house_mesh.arch_wall_box(fw10, m, leaf_mat2, x03, y04, 0.02, x13, y16, 0.08)
+			// Horizontal rolling-shutter stiffening ribs.
+			let slat_step: f32 = is_strata ? f32(0.18) : 0.36
+			var sy = y04+0.22
+			while sy<y16-0.12 {
+				house_mesh.arch_wall_box(fw10, m, sm.dark, x03+0.04, sy, 0.075, x13-0.04, sy+0.055, 0.11)
+				sy += slat_step
+			}
+			var front_extent3 = f_d3
+			// Protective steel bumper bollards flanking the bay opening.
+			if !is_lod2 {
+				house_mesh.cylinder(m, acc_mat, vec3(x03-fr4-0.25, 0.0, -0.55), 1, 0.11, pad_h+1.05, is_strata ? 12 : 8, true)
+				house_mesh.cylinder(m, acc_mat, vec3(x13+fr4+0.25, 0.0, -0.55), 1, 0.11, pad_h+1.05, is_strata ? 12 : 8, true)
+				front_extent3 = max(front_extent3, 0.7)
+			}
+			if st.portal.has_steps&&pad_h>0.06 {
+				let r_run = min(pad_h*2.2, 1.35)
+				house_mesh.prism(m, st.portal.steps>=0 ? st.portal.steps : sm.hull, [vec3(x03-0.15, 0.0, 0.0), vec3(x03-0.15, pad_h, 0.0), vec3(x03-0.15, 0.0, -r_run)], [vec3(x13+0.15, 0.0, 0.0), vec3(x13+0.15, pad_h, 0.0), vec3(x13+0.15, 0.0, -r_run)], true, false)
+				front_extent3 = max(front_extent3, r_run)
+			}
+			if st.portal.has_porch&&st.portal.porch_depth>0.25 {
+				let p_z = -st.portal.porch_depth
+				house_mesh.prism(m, canopy_mat3, [vec3(x03-fr4-0.35, y16+fr4*1.5, 0.04), vec3(x03-fr4-0.35, y16+fr4*2.2, 0.04), vec3(x03-fr4-0.35, y16+fr4*1.55, p_z), vec3(x03-fr4-0.35, y16+fr4*1.35, p_z)], [vec3(x13+fr4+0.35, y16+fr4*1.5, 0.04), vec3(x13+fr4+0.35, y16+fr4*2.2, 0.04), vec3(x13+fr4+0.35, y16+fr4*1.55, p_z), vec3(x13+fr4+0.35, y16+fr4*1.35, p_z)], true, false)
+				front_extent3 = max(front_extent3, st.portal.porch_depth)
+			}
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round((-front_extent3-1.2)*1000.0))) })
+		} else {
+			// PortalKind::Scrap (wasteland salvage timber/corrugated shack entrance + propped lean-to awning)
+			let frame_mat4: int = st.portal.frame>=0 ? st.portal.frame : (st.engineering.frame_material>=0 ? st.engineering.frame_material : sm.dark)
+			let leaf_mat3: int = st.portal.leaf>=0 ? st.portal.leaf : (sm.plate>=0 ? sm.plate : sm.hull)
+			let canopy_mat4: int = st.portal.canopy>=0 ? st.portal.canopy : (st.roof>=0 ? st.roof : leaf_mat3)
+			let step_mat3: int = st.portal.steps>=0 ? st.portal.steps : frame_mat4
+			let acc_mat2: int = st.portal.accent>=0 ? st.portal.accent : sm.dark
+			let fw11 = house_kit.ArchWall { side: 0, w: w, d: d, inset: 0.0 }
+			let fr5: f32 = 0.18
+			let f_d4: f32 = 0.2
+			house_mesh.arch_wall_box(fw11, m, frame_mat4, x03-fr5, y04, -0.02, x03, y16+fr5, f_d4)
+			house_mesh.arch_wall_box(fw11, m, frame_mat4, x13, y04, -0.02, x13+fr5, y16+fr5, f_d4)
+			house_mesh.arch_wall_box(fw11, m, frame_mat4, x03-fr5-0.12, y16, -0.02, x13+fr5+0.12, y16+fr5*1.25, f_d4+0.04)
+			// Patched corrugated + plank scrap door with diagonal wooden brace.
+			house_mesh.arch_wall_box(fw11, m, leaf_mat3, x03, y04, 0.02, x13, y16, 0.08)
+			house_facade.arch_wall_beam(fw11, m, frame_mat4, x03+0.08, y04+0.12, x13-0.08, y16-0.12, 0.12, 0.11)
+			house_mesh.arch_wall_box(fw11, m, acc_mat2, x03+0.04, y04+dh2*0.24, 0.08, x03+dw2*0.42, y04+dh2*0.24+0.08, 0.12)
+			house_mesh.arch_wall_box(fw11, m, acc_mat2, x03+0.04, y04+dh2*0.72, 0.08, x03+dw2*0.42, y04+dh2*0.72+0.08, 0.12)
+			var front_extent4 = f_d4
+			let has_landing = st.portal.has_steps&&pad_h>0.06
+			let deck_d: f32 = has_landing ? f32(0.85) : 0.0
+			let px04 = x03-0.42
+			let px13 = x13+0.42
+			if has_landing {
+				// Raised weathered timber entrance landing platform anchored on grounded corner posts!
+				house_mesh.mesher_box(m, step_mat3, px04, pad_h-0.14, -deck_d, px13, pad_h, 0.04, 0)
+				house_mesh.mesher_box(m, frame_mat4, px04-0.04, pad_h-0.22, -deck_d, px04+0.08, pad_h-0.12, 0.04, 0)
+				house_mesh.mesher_box(m, frame_mat4, px13-0.08, pad_h-0.22, -deck_d, px13+0.04, pad_h-0.12, 0.04, 0)
+				house_mesh.mesher_box(m, frame_mat4, px04+0.04, -eff_footing, -deck_d+0.04, px04+0.18, pad_h-0.12, -deck_d+0.18, 0)
+				house_mesh.mesher_box(m, frame_mat4, px13-0.18, -eff_footing, -deck_d+0.04, px13-0.04, pad_h-0.12, -deck_d+0.18, 0)
+				// Side guardrails along the elevated timber porch deck.
+				house_mesh.mesher_box(m, frame_mat4, px04+0.04, pad_h+0.88, -deck_d+0.04, px04+0.12, pad_h+0.96, 0.02, 0)
+				house_mesh.mesher_box(m, frame_mat4, px13-0.12, pad_h+0.88, -deck_d+0.04, px13-0.04, pad_h+0.96, 0.02, 0)
+				// Blondel entry stair steps descending cleanly from the front of the timber landing to grade y=0!
+				let n_steps3 = min(max(int(math.ceilf(pad_h/0.165)), 2), 10)
+				let riser3 = pad_h/f32(n_steps3)
+				let tread3 = min(max(0.62-2.0*riser3, 0.26), 0.34)
+				let total_run3 = f32(n_steps3)*tread3
+				let stair_start = -deck_d
+				for si in 0..n_steps3 {
+					let sy2 = pad_h-riser3*f32(si)
+					let sz0 = stair_start-total_run3*(f32(si+1))/f32(n_steps3)
+					let sz1 = stair_start-total_run3*f32(si)/f32(n_steps3)
+					house_mesh.mesher_box(m, step_mat3, x03-0.18, sy2-0.08, sz0, x13+0.18, sy2, sz1+0.04, 0)
+				}
+				// Solid sloped timber side stringers + rustic stair handrails down to grade!
+				house_mesh.add_beam3_d(m, frame_mat4, vec3(x03-0.16, -0.02, stair_start-total_run3), vec3(x03-0.16, pad_h-0.06, stair_start+0.04), vec3(1.0, 0.0, 0.0), 0.16, 0.09, 0.02)
+				house_mesh.add_beam3_d(m, frame_mat4, vec3(x13+0.16, -0.02, stair_start-total_run3), vec3(x13+0.16, pad_h-0.06, stair_start+0.04), vec3(1.0, 0.0, 0.0), 0.16, 0.09, 0.02)
+				// Foot newel posts + sloped rustic timber handrails.
+				house_mesh.mesher_box(m, frame_mat4, x03-0.2, -eff_footing, stair_start-total_run3-0.04, x03-0.12, 0.94, stair_start-total_run3+0.04, 0)
+				house_mesh.mesher_box(m, frame_mat4, x13+0.12, -eff_footing, stair_start-total_run3-0.04, x13+0.2, 0.94, stair_start-total_run3+0.04, 0)
+				house_mesh.add_beam3_d(m, frame_mat4, vec3(x03-0.16, 0.92, stair_start-total_run3), vec3(x03-0.16, pad_h+0.92, stair_start+0.02), vec3(0.0, 1.0, 0.0), 0.06, 0.06, 0.01)
+				house_mesh.add_beam3_d(m, frame_mat4, vec3(x13+0.16, 0.92, stair_start-total_run3), vec3(x13+0.16, pad_h+0.92, stair_start+0.02), vec3(0.0, 1.0, 0.0), 0.06, 0.06, 0.01)
+				if eff_footing>0.01 {
+					house_mesh.mesher_box(m, frame_mat4, x03-0.24, -eff_footing, stair_start-total_run3-0.08, x13+0.24, 0.04, stair_start-total_run3+0.16, 0)
+				}
+				front_extent4 = max(front_extent4, deck_d+total_run3)
+			}
+			if st.portal.has_porch&&st.portal.porch_depth>0.25 {
+				let p_depth: f32 = has_landing ? max(st.portal.porch_depth, deck_d+0.22) : st.portal.porch_depth
+				let p_z2 = -p_depth
+				let post_z2: f32 = has_landing ? (-deck_d+0.12) : (p_z2+0.18)
+				let post_bot: f32 = has_landing ? (pad_h-0.1) : (-eff_footing)
+				// Tilted corrugated scrap lean-to awning propped on two steel pipe posts anchored squarely onto porch corners!
+				house_mesh.prism(m, canopy_mat4, [vec3(px04-0.06, y16+0.5, 0.06), vec3(px04-0.06, y16+0.58, 0.06), vec3(px04-0.06, y16+0.18, p_z2), vec3(px04-0.06, y16+0.1, p_z2)], [vec3(px13+0.06, y16+0.42, 0.06), vec3(px13+0.06, y16+0.5, 0.06), vec3(px13+0.06, y16+0.1, p_z2), vec3(px13+0.06, y16+0.02, p_z2)], true, false)
+				house_mesh.cylinder(m, acc_mat2, vec3(px04+0.12, post_bot, post_z2), 1, 0.065, y16+0.22-post_bot, 8, true)
+				house_mesh.cylinder(m, acc_mat2, vec3(px13-0.12, post_bot, post_z2), 1, 0.065, y16+0.14-post_bot, 8, true)
+				front_extent4 = max(front_extent4, p_depth)
+			}
+			push(out.gates, house_kit.Spot { x: house_kit.thousandths(opts.exact, long(math.round(cx3*1000.0))), y: 0.0, z: house_kit.thousandths(opts.exact, long(math.round((-front_extent4-1.2)*1000.0))) })
+		}
+	}
+	// 4b. Readable Cyrillic/Latin facade signage & cantilevered steel-truss rooftop billboards!
+	if sign_board_mat>=0&&!is_lod3 {
+		let s_frame_mat: int = st.engineering.secondary_material>=0 ? st.engineering.secondary_material : sm.dark
+		mount_on_structure(m, sign_board_mat, s_frame_mat, w, pad_h, hh, eff_billboard, eff_diagrid, k.body, is_lod2)
+	}
+	// 5. Landing legs on the four cut corners: an angled strut, a piston and a foot.
+	if k.legs {
+		for row in [vec4(0.0, 0.0, f32(-1), f32(-1)), vec4(w, 0.0, 1.0, f32(-1)), vec4(w, d, 1.0, 1.0), vec4(0.0, d, f32(-1), 1.0)] {
+			let cx4 = row.x
+			let cz2 = row.y
+			let sx = row.z
+			let sz = row.w
+			let c5 = min(cut, min(w, d)*0.45)
+			let hy2 = pad_h+hh*0.62
+			let reach: f32 = 2.4
+			let s: f32 = 0.38
+			// Corner face midpoint at hy (the hull leans in by lean * 0.5 there).
+			let l3 = lean*0.5
+			let ax = cx4-sx*(c5/2.0+l3*0.7)
+			let az = cz2-sz*(c5/2.0+l3*0.7)
+			let bx = ax+sx*reach
+			let bz = az+sz*reach
+			house_mesh.prism(m, sm.hull, _sq(ax, hy2, az, s), _sq(bx, pad_h*0.5+0.3, bz, s*0.9), true, false)
+			house_mesh.cylinder(m, sm.dark, vec3(bx, 0.0, bz), 1, s*0.55, pad_h*0.5+0.4+hh*0.12, 8, true)
+			house_mesh.prism(m, sm.dark, house_facade.cut_rect(bx-0.7, bz-0.7, bx+0.7, bz+0.7, 0.25, 0.0), house_facade.cut_rect(bx-0.55, bz-0.55, bx+0.55, bz+0.55, 0.2, 0.3), true, false)
+			if sm.beacon>=0 {
+				house_mesh.mesher_box(m, sm.beacon, ax-0.09, hy2+s, az-0.09, ax+0.09, hy2+s+0.14, az+0.09, 0)
+			}
+		}
+	}
+	// 5b. Vent grilles on the side walls: a dark recess with slats, at mid height.
+	var side2 = 0
+	while !profiled&&side2<2 {
+		let n = 1+house_kit.below(g, 2)
+		for i in 0..n {
+			let zc = d*(0.3+0.4*(f32(i)+0.5)/f32(n))
+			let vy = pad_h+hh*(0.35+0.15*house_facade.u_of(g))
+			let vh: f32 = 0.9
+			let vw: f32 = 1.6
+			let l4 = lean*(vy+vh/2.0-pad_h)/hh
+			let x8: f32 = side2!=0 ? w-l4 : l4
+			let sx2: f32 = side2!=0 ? f32(1.0) : -1.0
+			let inner = x8-sx2*(lean*vh/(2.0*hh)+0.06)
+			house_mesh.mesher_box(m, sm.dark, min(inner, x8+sx2*0.2), vy, zc-vw/2.0, max(inner, x8+sx2*0.2), vy+vh, zc+vw/2.0, 0)
+			var y6 = vy+0.12
+			while y6<vy+vh-0.1 {
+				house_mesh.mesher_box(m, sm.hull, min(x8+sx2*0.18, x8+sx2*0.26), y6, zc-vw/2.0+0.08, max(x8+sx2*0.18, x8+sx2*0.26), y6+0.07, zc+vw/2.0-0.08, 0)
+				y6 += 0.2
+			}
+		}
+		side2++
+	}
+	// 6. Thrusters on the back: nozzles leaning out of the rear wall with glowing throats.
+	for i in 0..k.thrusters {
+		let r3 = min(w*0.07, 0.9)
+		let cx5 = w*(f32(i)+0.5)/f32(k.thrusters)
+		let cy2 = pad_h+hh*0.42
+		let zb = d-lean*0.42
+		house_mesh.cylinder(m, sm.dark, vec3(cx5, cy2, zb-0.3), 2, r3*1.15, 0.5, 12, true)
+		house_mesh.cylinder(m, sm.hull, vec3(cx5, cy2, zb+0.2), 2, r3, 0.9, 12, false)
+		house_mesh.cylinder(m, sm.hull, vec3(cx5, cy2, zb+1.1), 2, r3*1.12, 0.25, 12, true)
+		if sm.exhaust>=0 {
+			house_mesh.cylinder(m, sm.exhaust, vec3(cx5, cy2, zb+1.3), 2, r3*0.8, 0.08, 12, true)
+		}
+	}
+	// 7. Superstructure: a smaller armoured tower on the roof with a glowing window slit.
+	let taken: [vec4] = []
+	// Architecture occupies roof area before placing optional props. Otherwise
+	// industrial tanks/dishes could spawn through the generated silhouette.
+	if roof_massing_fits {
+		if k.massing==house_kit.StructureMassing.Spire {
+			push(taken, vec4(top.x0+rw2*0.31, top.z0+rd*0.3, top.x0+rw2*0.69, top.z0+rd*0.7))
+		} else if k.massing==house_kit.StructureMassing.TwinBay {
+			for side in 0..2 {
+				let x9: f32 = top.x0+rw2*(side!=0 ? f32(0.56) : 0.07)
+				push(taken, vec4(x9, top.z0+bay_inset_z, x9+bay_width, top.z1-bay_inset_z))
+			}
+		} else if k.massing==house_kit.StructureMassing.Terraced {
+			push(taken, vec4(top.x0+rw2*0.17, top.z0+rd*0.26, top.x0+rw2*0.89, top.z0+rd*0.92))
+		}
+	}
+	if profiled&&eff_system==house_kit.StructuralSystem.RcFrame&&k.body==house_kit.StructureBody.Flat&&w>=10.0&&d>=10.0 {
+		let p_w2 = w*0.6
+		let p_d2 = d*0.52
+		let px05 = (w-p_w2)*0.5
+		let pz03 = (d-p_d2)*0.55
+		push(taken, vec4(px05-0.95, pz03-0.95, px05+p_w2+0.95, pz03+p_d2+0.95))
+	}
+	if !profiled&&k.massing!=house_kit.StructureMassing.Spire&&k.tower_chance>0.0&&house_facade.u_of(g)<k.tower_chance {
+		var tw4 = house_mesh.pick(k.tower_width, g)*w
+		var td4 = house_mesh.pick(k.tower_depth, g)*d
+		let th = house_mesh.pick(k.tower_height, g)
+		tw4 = min(tw4, top.x1-top.x0)
+		td4 = min(td4, top.z1-top.z0)
+		let tx2: f32 = top.x0+(top.x1-top.x0-tw4)*(house_facade.u_of(g)<0.5 ? f32(0.1) : 0.9)
+		let tz2 = top.z0+(top.z1-top.z0-td4)*0.15
+		let t4 = _block(m, sm, custom, details, g, k, out, opts, tx2, tz2, tx2+tw4, tz2+td4, top.y, th, 0.5, th*0.12, 2, 0.3)
+		if sm.window>=0 {
+			let wy = top.y+th*0.6
+			let l5 = th*0.12*0.6
+			house_mesh.mesher_box(m, sm.window, tx2+0.4+l5, wy, tz2+l5-0.03, tx2+tw4-0.4-l5, wy+0.28, tz2+l5+0.05, 0)
+		}
+		push(taken, vec4(tx2-0.3, tz2-0.3, tx2+tw4+0.3, tz2+td4+0.3))
+		if sm.beacon>=0 {
+			house_mesh.mesher_box(m, sm.beacon, (t4.x0+t4.x1)/2.0-0.12, t4.y, (t4.z0+t4.z1)/2.0-0.12, (t4.x0+t4.x1)/2.0+0.12, t4.y+0.2, (t4.z0+t4.z1)/2.0+0.12, 0)
+		}
+	}
+	// 7b. Bounded, data-authored large-scale geometry. Layout coordinates are
+	// relative to the footprint and height; the material belongs to the style.
+	// This grammar is independent of the setting and gameplay role.
+	for form in k.forms {
+		for i in 0..form.repeat {
+			if house_facade.u_of(g)>form.chance {
+				continue
+			}
+			let cx6 = (form.x+form.step_x*f32(i))*w
+			let cz3 = (form.z+form.step_z*f32(i))*d
+			let fw12 = form.width*w
+			let fd = form.depth*d
+			let fh = form.height*hh
+			let x04 = cx6-fw12*0.5
+			let x14 = cx6+fw12*0.5
+			let z05 = cz3-fd*0.5
+			let z16 = cz3+fd*0.5
+			let y05 = pad_h+form.level*hh
+			let y17 = y05+fh
+			if fw12<0.35||fd<0.35||fh<0.3 {
+				continue
+			}
+			// Validate the shape *before* adding any supports. An omitted primitive
+			// must not leave a phantom leg or collision box in the scene.
+			let valid_shape = (form.kind==house_kit.StructureFormKind.Pod&&fw12>=1.5&&fd>=1.5)||(form.kind==house_kit.StructureFormKind.Silo)||(form.kind==house_kit.StructureFormKind.Pylon)||(form.kind==house_kit.StructureFormKind.Arch&&fw12>=3.5&&fh>=2.8)||(form.kind==house_kit.StructureFormKind.Dome&&fw12>=1.5&&fd>=1.5&&fh>=0.8)||(form.kind==house_kit.StructureFormKind.SweptHull&&fw12>=1.5&&fd>=2.5&&fh>=1.2)||(form.kind==house_kit.StructureFormKind.Gantry&&fw12>2.8*max(min(fw12*0.16, 0.75), 0.15)&&fh>2.0*max(min(fh*0.2, 0.85), 0.18))
+			if !valid_shape {
+				continue
+			}
+			let material2 = form.material
+			// Freeze the previously existing architectural solids. The form's own
+			// AABB cannot act as evidence that its *underside* is supported.
+			let bearing_faces = house_mesh.bearing_snapshot(m)
+			if form.kind==house_kit.StructureFormKind.Pod {
+				// Cut-corner wing, possibly protruding past the main hull.
+				if fw12<1.5||fd<1.5 {
+					break
+				}
+				let chamfer2 = min(min(cut*0.45, fw12*0.15), fd*0.15)
+				let inset2 = min(fw12, fd)*form.taper
+				house_mesh.prism(m, material2, house_facade.cut_rect(x04, z05, x14, z16, chamfer2, y05), house_facade.cut_rect(x04+inset2, z05+inset2, x14-inset2, z16-inset2, chamfer2*0.8, y17), true, false)
+				house_facade.add_box(out, opts, x04, y05, z05, x14, y17, z16)
+			} else if form.kind==house_kit.StructureFormKind.Silo {
+				// Round reactor, storage silo or coolant vessel.
+				let radius = min(fw12, fd)*0.46
+				house_mesh.cylinder(m, material2, vec3(cx6, y05, cz3), 1, radius, fh, 16, true)
+				if sm.dark>=0 {
+					house_mesh.cylinder(m, sm.dark, vec3(cx6, y05+fh*0.78, cz3), 1, radius*1.06, max(fh*0.055, 0.08), 16, true)
+				}
+				house_facade.add_box(out, opts, cx6-radius, y05, cz3-radius, cx6+radius, y17, cz3+radius)
+			} else if form.kind==house_kit.StructureFormKind.Pylon {
+				// Four-sided tapered support with a light at its apex.
+				let inset3 = min(fw12, fd)*form.taper
+				let bevel = min(min(fw12*0.2, fd*0.2), 0.8)
+				house_mesh.prism(m, material2, house_facade.cut_rect(x04, z05, x14, z16, bevel, y05), house_facade.cut_rect(x04+inset3, z05+inset3, x14-inset3, z16-inset3, bevel*0.45, y17), true, false)
+				house_facade.add_box(out, opts, x04, y05, z05, x14, y17, z16)
+				if sm.beacon>=0 {
+					house_mesh.mesher_box(m, sm.beacon, cx6-fw12*0.12, y17, cz3-fd*0.12, cx6+fw12*0.12, y17+0.15, cz3+fd*0.12, 0)
+				}
+			} else if form.kind==house_kit.StructureFormKind.Arch {
+				// Free-standing curved portal. AABB collision is deliberately split
+				// along each 12-piece arc, leaving the middle of the passage free.
+				if fw12<3.5||fh<2.8 {
+					break
+				}
+				add_arch(m, material2, cx6, y05, z05, fw12, fh, fd)
+				let leg = min(max(fw12*0.12, 0.24), 0.85)
+				let spring = y05+fh*0.42
+				let rx = fw12*0.5
+				let rise2 = fh*0.58
+				house_facade.add_box(out, opts, x04, y05, z05, x04+leg, spring, z16)
+				house_facade.add_box(out, opts, x14-leg, y05, z05, x14, spring, z16)
+				let seg = 12
+				let pi2: f32 = 3.1415927
+				for q in 0..seg {
+					let a7 = pi2*f32(q)/f32(seg)
+					let b5 = pi2*(f32(q+1))/f32(seg)
+					let corners_x = vec4(cx6+rx*math.cosf(a7), cx6+rx*math.cosf(b5), cx6+(rx-leg)*math.cosf(a7), cx6+(rx-leg)*math.cosf(b5))
+					let corners_y = vec4(spring+rise2*math.sinf(a7), spring+rise2*math.sinf(b5), spring+(rise2-leg)*math.sinf(a7), spring+(rise2-leg)*math.sinf(b5))
+					let min_x = min(min(corners_x.x, corners_x.y), min(corners_x.z, corners_x.w))
+					let max_x = max(max(corners_x.x, corners_x.y), max(corners_x.z, corners_x.w))
+					let min_y = min(min(corners_y.x, corners_y.y), min(corners_y.z, corners_y.w))
+					let max_y = max(max(corners_y.x, corners_y.y), max(corners_y.z, corners_y.w))
+					house_facade.add_box(out, opts, min_x, min_y, z05, max_x, max_y, z16)
+				}
+			} else if form.kind==house_kit.StructureFormKind.Dome {
+				if fw12<1.5||fd<1.5||fh<0.8 {
+					break
+				}
+				house_facade.add_dome(m, material2, cx6, y05, cz3, fw12, fh, fd)
+				house_facade.add_box(out, opts, x04, y05, z05, x14, y17, z16)
+				// conservative for non-walkable roof
+			} else if form.kind==house_kit.StructureFormKind.SweptHull {
+				if fw12<1.5||fd<2.5||fh<1.2 {
+					break
+				}
+				add_swept_hull(m, material2, cx6, y05, z05, fw12, fh, fd)
+				house_facade.add_box(out, opts, x04, y05, z05, x14, y17, z16)
+				// conservative closed body
+			} else if form.kind==house_kit.StructureFormKind.Gantry {
+				// A portal built from two uprights and a crossbeam; unlike a
+				// solid block, its centre is empty also in coarse collision.
+				let leg2 = max(min(fw12*0.16, 0.75), 0.15)
+				let beam = max(min(fh*0.2, 0.85), 0.18)
+				if fw12<=leg2*2.8||fh<=beam*2.0 {
+					break
+				}
+				house_mesh.mesher_box(m, material2, x04, y05, z05, x04+leg2, y17, z16, 0)
+				house_mesh.mesher_box(m, material2, x14-leg2, y05, z05, x14, y17, z16, 0)
+				house_mesh.mesher_box(m, material2, x04+leg2, y17-beam, z05, x14-leg2, y17, z16, 0)
+				house_facade.add_box(out, opts, x04, y05, z05, x04+leg2, y17, z16)
+				house_facade.add_box(out, opts, x14-leg2, y05, z05, x14, y17, z16)
+				house_facade.add_box(out, opts, x04+leg2, y17-beam, z05, x14-leg2, y17, z16)
+				if sm.glow>=0 {
+					house_mesh.mesher_box(m, sm.glow, x04+leg2, y17-beam-0.1, z05-0.08, x14-leg2, y17-beam, z05+0.02, 0)
+				}
+			}
+			// Structural bearing for exterior/elevated modules. Relative 'level'
+			// can place a silo, pod, portal or curved hull outside the roof/footprint
+			// with no connection to the ground. For each load point, stop at the
+			// highest pre-existing solid below it, otherwise build a grounded leg.
+			// This also adds a coarse collider so physics agrees with the mesh.
+			// Sample the visible roof/facade triangles rather than the broad
+			// physics proxy. Extend both ends slightly to ensure overlap.
+			// Never block a portal's centre: support only the two uprights.
+			// Side attachments receive corner/edge support without filling
+			// the open space beneath them with an oversized rectangular slab.
+			let half_x = fw12*0.3
+			let half_z = fd*0.3
+			if form.kind==house_kit.StructureFormKind.Arch {
+				let leg3 = min(max(fw12*0.12, 0.24), 0.85)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, x04+leg3*0.5, cz3, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, x14-leg3*0.5, cz3, y05)
+			} else if form.kind==house_kit.StructureFormKind.Gantry {
+				let leg4 = max(min(fw12*0.16, 0.75), 0.15)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, x04+leg4*0.5, cz3, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, x14-leg4*0.5, cz3, y05)
+			} else if form.kind==house_kit.StructureFormKind.Silo {
+				let r4 = min(fw12, fd)*0.27
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6-r4, cz3, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6+r4, cz3, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6, cz3-r4, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6, cz3+r4, y05)
+			} else if form.kind==house_kit.StructureFormKind.Pylon {
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6, cz3, y05)
+			} else if form.kind==house_kit.StructureFormKind.Pod||form.kind==house_kit.StructureFormKind.Dome {
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6-half_x, cz3-half_z, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6+half_x, cz3-half_z, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6-half_x, cz3+half_z, y05)
+				_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6+half_x, cz3+half_z, y05)
+			} else if form.kind==house_kit.StructureFormKind.SweptHull {
+				// The swept hull's bottom is curved and varies by station.
+				// At its central axis the lowest ring vertex is exactly known.
+				for station in [2, 4, 6] {
+					let pi3: f32 = 3.1415927
+					let t5 = f32(station)/8.0
+					let profile = 0.72+0.28*math.sinf(pi3*t5)
+					let contact = y05+fh*(0.5+0.06*math.sinf(2.0*pi3*t5)-0.48*profile)
+					_bearing(m, bearing_faces, fw12, fd, material2, out, opts, cx6, z05+fd*t5, contact)
+				}
+			}
+			// Large authored modules keep random roof props clear of their
+			// footprint whenever they intersect the rooftop elevation.
+			if y17>=top.y-0.15 {
+				push(taken, vec4(x04-0.15, z05-0.15, x14+0.15, z16+0.15))
+			}
+		}
+	}
+	// 8. Roof props on the main deck (and module roofs for small ones).
+	// For explicitly sized models, consume the complete deterministic
+	// candidate stream regardless of which try first fits. Otherwise
+	// a one-centimetre body adjustment changes *all later* props and
+	// destabilizes exact W/H/D fitting. Preserve the old fast path
+	// for unsized legacy models.
+	for p in k.props {
+		let n2: int = p.min_+(p.max_>p.min_ ? house_kit.below(g, p.max_-p.min_+1) : 0)
+		for i in 0..n2 {
+			let sx3 = house_mesh.pick(p.x, g)
+			let sy3 = house_mesh.pick(p.y, g)
+			let sz2 = house_mesh.pick(p.z, g)
+			let round = house_kit.ordinal_building_style_prop_kind(p.kind)!=house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Box)&&house_kit.ordinal_building_style_prop_kind(p.kind)!=house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Mast)
+			var t6 = top
+			if !(len(module_tops)==0)&&house_facade.u_of(g)<0.35 {
+				t6 = module_tops[house_kit.below(g, len(module_tops))]
+			}
+			let at_: [vec4] = [vec4(0.0, 0.0, 0.0, 0.0)]
+			if !(_place_dress_structure_geometry(custom, g, taken, t6, round ? sx3 : max(sx3, 0.3), round ? sx3 : max(sz2, 0.3), at_)) {
+				continue
+			}
+			let cx7 = (at_[0].x+at_[0].z)/2.0
+			let cz4 = (at_[0].y+at_[0].w)/2.0
+			let y7 = t6.y
+			let r5 = sx3/2.0
+			let tip = p.tip.material>=0&&house_facade.u_of(g)<p.tip.chance
+			let kind_ = house_kit.ordinal_building_style_prop_kind(p.kind)
+			if kind_==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Tank) {
+				house_mesh.mesher_box(m, p.material, cx7-r5*0.8, y7, cz4-r5*0.8, cx7+r5*0.8, y7+0.25, cz4+r5*0.8, 0)
+				house_mesh.cylinder(m, p.material, vec3(cx7, y7+0.25, cz4), 1, r5, sy3, 12, true)
+				house_mesh.cylinder(m, p.material, vec3(cx7, y7+0.25+sy3*0.3, cz4), 1, r5*1.06, 0.12, 12, true)
+				house_mesh.cylinder(m, p.material, vec3(cx7, y7+0.25+sy3, cz4), 1, r5*0.55, 0.2, 10, true)
+				if tip {
+					house_mesh.cylinder(m, p.tip.material, vec3(cx7, y7+0.25+sy3*0.6, cz4), 1, r5*1.03, p.tip.height, 12, false)
+				}
+			} else if kind_==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Stack) {
+				house_mesh.mesher_box(m, p.material, cx7-r5*1.4, y7, cz4-r5*1.4, cx7+r5*1.4, y7+0.5, cz4+r5*1.4, 0)
+				house_mesh.cylinder(m, p.material, vec3(cx7, y7+0.5, cz4), 1, r5, sy3, 10, true)
+				house_mesh.cylinder(m, p.material, vec3(cx7, y7+0.5+sy3-0.3, cz4), 1, r5*1.15, 0.3, 10, true)
+				if tip {
+					house_mesh.cylinder(m, p.tip.material, vec3(cx7, y7+0.5+sy3, cz4), 1, r5*0.85, p.tip.height, 10, true)
+				}
+			} else if kind_==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Dish) {
+				let ym = y7+sy3
+				house_mesh.mesher_box(m, p.material, cx7-0.12, y7, cz4-0.12, cx7+0.12, ym, cz4+0.12, 0)
+				house_mesh.mesher_box(m, p.material, cx7-0.5, y7, cz4-0.5, cx7+0.5, y7+0.3, cz4+0.5, 0)
+				let lo: [vec3] = []
+				let hi: [vec3] = []
+				for q in 0..14 {
+					let a8 = 6.2831855*f32(q)/14.0
+					push(lo, vec3(cx7+math.cosf(a8)*r5*0.25, ym, cz4+math.sinf(a8)*r5*0.25))
+					push(hi, vec3(cx7+math.cosf(a8)*r5, ym+r5*0.35, cz4+math.sinf(a8)*r5))
+				}
+				house_mesh.prism(m, p.material, lo, hi, true, false)
+				house_mesh.mesher_box(m, p.material, cx7-0.05, ym, cz4-0.05, cx7+0.05, ym+r5*0.9, cz4+0.05, 0)
+				if tip {
+					house_mesh.mesher_box(m, p.tip.material, cx7-0.09, ym+r5*0.9, cz4-0.09, cx7+0.09, ym+r5*0.9+p.tip.height, cz4+0.09, 0)
+				}
+			} else if kind_==house_kit.ordinal_building_style_prop_kind(house_kit.BuildingStylePropKind.Mast) {
+				house_mesh.mesher_box(m, p.material, cx7-sx3/2.0, y7, cz4-sz2/2.0, cx7+sx3/2.0, y7+sy3, cz4+sz2/2.0, 0)
+				if tip {
+					let q = max(sx3, sz2)*1.6
+					house_mesh.mesher_box(m, p.tip.material, cx7-q/2.0, y7+sy3, cz4-q/2.0, cx7+q/2.0, y7+sy3+p.tip.height, cz4+q/2.0, 0)
+				}
+			} else {
+				house_mesh.prism(m, p.material, house_facade.cut_rect(at_[0].x, at_[0].y, at_[0].z, at_[0].w, min(sx3, sz2)*0.15, y7), house_facade.cut_rect(at_[0].x+0.08, at_[0].y+0.08, at_[0].z-0.08, at_[0].w-0.08, min(sx3, sz2)*0.12, y7+sy3), true, false)
+				if tip {
+					house_mesh.mesher_box(m, p.tip.material, at_[0].x+sx3*0.2, y7+sy3, at_[0].y+sz2*0.2, at_[0].z-sx3*0.2, y7+sy3+p.tip.height, at_[0].w-sz2*0.2, 0)
+				}
+			}
+		}
+	}
+	// Into world space (quarter-turn yaw about the footprint, then the origin), like dressBuilding.
+	house_mesh.into_world(m, yaw, w, d, f32(origin.x), f32(origin.y), f32(origin.z), out.mesh)
+	let wf = house_kit.thousandths(opts.exact, long(math.round(w*1000.0)))
+	let df = house_kit.thousandths(opts.exact, long(math.round(d*1000.0)))
+	for at_b in 0..len(out.boxes) {
+		let p3 = house_kit.turned(out.boxes[at_b].min_, yaw, wf, df)+origin
+		let q2 = house_kit.turned(out.boxes[at_b].max_, yaw, wf, df)+origin
+		out.boxes[at_b] = house_kit.SpotBox { min_: house_kit.Spot { x: min(p3.x, q2.x), y: min(p3.y, q2.y), z: min(p3.z, q2.z) }, max_: house_kit.Spot { x: max(p3.x, q2.x), y: max(p3.y, q2.y), z: max(p3.z, q2.z) } }
+	}
+	for at_gp in 0..len(out.gates) {
+		out.gates[at_gp] = house_kit.turned(out.gates[at_gp], yaw, wf, df)+origin
+	}
+	house_mesh.counted(m, out.mesh)
+	return out
+}
+
+fn mount_on_structure(m: house_mesh.Mesher, sign_mat, frame_mat: int, w, pad_h, hh: f32, eff_billboard, eff_diagrid: bool, body: house_kit.StructureBody, is_lod2: bool) {
+	building_signage_builder_mount_on_structure(m, sign_mat, frame_mat, w, pad_h, hh, eff_billboard, eff_diagrid, body, is_lod2)
+}
+
+fn _arc_point(rx, leg, rise, cx, spring, theta: f32, inner: bool, z: f32) -> vec3 {
+	let radial: f32 = inner ? rx-leg : rx
+	let ry: f32 = inner ? max(rise-leg, 0.08) : rise
+	return vec3(cx+radial*math.cosf(theta), spring+ry*math.sinf(theta), z)
+}
+
+fn add_arch(m: house_mesh.Mesher, material: int, cx, y0, z0, width, height, depth: f32) {
+	let x0 = cx-width*0.5
+	let x1 = cx+width*0.5
+	let z1 = z0+depth
+	let leg = min(max(width*0.12, 0.24), 0.85)
+	let spring = y0+height*0.42
+	let rise = height*0.58
+	let rx = width*0.5
+	house_mesh.mesher_box(m, material, x0, y0, z0, x0+leg, spring, z1, 0)
+	house_mesh.mesher_box(m, material, x1-leg, y0, z0, x1, spring, z1, 0)
+	let segments = 12
+	let pi: f32 = 3.1415927
+	for i in 0..segments {
+		let a = pi*f32(i)/f32(segments)
+		let b = pi*(f32(i+1))/f32(segments)
+		let near = [_arc_point(rx, leg, rise, cx, spring, a, false, z0), _arc_point(rx, leg, rise, cx, spring, b, false, z0), _arc_point(rx, leg, rise, cx, spring, b, true, z0), _arc_point(rx, leg, rise, cx, spring, a, true, z0)]
+		let far = [_arc_point(rx, leg, rise, cx, spring, a, false, z1), _arc_point(rx, leg, rise, cx, spring, b, false, z1), _arc_point(rx, leg, rise, cx, spring, b, true, z1), _arc_point(rx, leg, rise, cx, spring, a, true, z1)]
+		house_mesh.prism(m, material, near, far, true, false)
+	}
+}
+
+fn _point_add_swept_hull(segments: int, pi: f32, sides: int, y0, height, cx, width, cz, depth: f32, side, station: int) -> vec3 {
+	let t = f32(station)/f32(segments)
+	let a = 2.0*pi*f32(side)/f32(sides)
+	let profile = 0.72+0.28*math.sinf(pi*t)
+	let y_centre = y0+height*(0.5+0.06*math.sinf(2.0*pi*t))
+	return vec3(cx+width*0.5*profile*math.cosf(a), y_centre+height*0.48*profile*math.sinf(a), cz+depth*t)
+}
+
+fn add_swept_hull(m: house_mesh.Mesher, material: int, cx, y0, cz, width, height, depth: f32) {
+	let sides = 12
+	let segments = 8
+	let pi: f32 = 3.1415927
+	for station in 0..segments {
+		for side in 0..sides {
+			let a2 = _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, side, station)
+			let b = _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, (side+1)%sides, station)
+			let c = _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, (side+1)%sides, station+1)
+			let d = _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, side, station+1)
+			let phi = 2.0*pi*(f32(side)+0.5)/f32(sides)
+			house_mesh.quad(m, material, [a2, b, c, d], vec3(math.cosf(phi), math.sinf(phi), 0.0), false)
+		}
+	}
+	let near: [vec3] = []
+	let far: [vec3] = []
+	for i in 0..sides {
+		push(near, _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, i, 0))
+		push(far, _point_add_swept_hull(segments, pi, sides, y0, height, cx, width, cz, depth, i, segments))
+	}
+	house_mesh.poly(m, material, near, vec3(0.0, 0.0, f32(-1)))
+	house_mesh.poly(m, material, far, vec3(0.0, 0.0, 1.0))
+}
+
+fn bearing_surface(mesh: house_mesh.Mesher, counts: [int], x, z, ceiling: f32) -> f32 {
+	var highest: f32 = 0.0
+	for p in 0..len(counts) {
+		let indices = mesh.patches[p].i
+		var i = 0
+		while i+2<counts[p] {
+			let a = mesh.v[mesh.first+indices[i]]
+			let b = mesh.v[mesh.first+indices[i+1]]
+			let c = mesh.v[mesh.first+indices[i+2]]
+			if a.nrm.y<=0.02&&b.nrm.y<=0.02&&c.nrm.y<=0.02 {
+				i += 3
+				continue
+			}
+			let ax = a.pos.x
+			let az = a.pos.z
+			let bx = b.pos.x
+			let bz = b.pos.z
+			let cx = c.pos.x
+			let cz = c.pos.z
+			let det = (bz-cz)*(ax-cx)+(cx-bx)*(az-cz)
+			if abs(det)<1e-07 {
+				i += 3
+				continue
+			}
+			let u = ((bz-cz)*(x-cx)+(cx-bx)*(z-cz))/det
+			let v = ((cz-az)*(x-cx)+(ax-cx)*(z-cz))/det
+			let w = 1.0-u-v
+			if u<-0.0001||v<-0.0001||w<-0.0001 {
+				i += 3
+				continue
+			}
+			let y = u*a.pos.y+v*b.pos.y+w*c.pos.y
+			if y<=ceiling+0.025 {
+				highest = max(highest, y)
+			}
+			i += 3
+		}
+	}
+	return highest
+}
+
+fn building_signage_builder_mount_on_structure(mesh: house_mesh.Mesher, sign_mat, frame_mat: int, width_, pad_h, hull_h: f32, eff_billboard, eff_diagrid: bool, body: house_kit.StructureBody, is_lod2: bool) {
+	if sign_mat<0 {
+		return
+	}
+	let sign_w = min(max(width_*0.42, 3.4), 11.0)
+	let sign_h = min(max(sign_w*0.24, 0.95), 2.45)
+	if eff_billboard&&body==house_kit.StructureBody.Flat {
+		building_signage_builder_add_rooftop_truss_billboard(mesh, sign_mat, frame_mat, width_*0.5, pad_h+hull_h+0.25, 0.35, sign_w, sign_h, is_lod2)
+	} else if eff_diagrid {
+		let amp_ = min(width_*0.055, 1.45)
+		let s_w = min(max(width_*0.36, 4.6), 9.2)
+		let k_sign_h: f32 = 1.2
+		let cx = width_*0.48
+		let y_base = pad_h+hull_h+0.78
+		let z_face = -(0.72+amp_*0.56+0.26)
+		house_mesh.building_signage_builder_add_facade_panel(mesh, sign_mat, frame_mat, cx, y_base, z_face, s_w, k_sign_h)
+		for px in [cx-s_w*0.42, cx, cx+s_w*0.42] {
+			house_mesh.mesher_box(mesh, frame_mat, px-0.055, pad_h+hull_h+0.42, z_face-0.06, px+0.055, y_base+0.02, z_face+0.05, 0)
+			house_mesh.add_beam3_d(mesh, frame_mat, vec3(px, pad_h+hull_h+0.68, 0.12), vec3(px, y_base+k_sign_h*0.72, z_face+0.02), vec3(1.0, 0.0, 0.0), 0.06, 0.06, 0.01)
+		}
+	} else {
+		let sign_y = max(pad_h+2.65, pad_h+hull_h-sign_h-0.35)
+		house_mesh.building_signage_builder_add_facade_panel(mesh, sign_mat, frame_mat, width_*0.5, sign_y, 0.0, sign_w, sign_h)
+	}
+}
+
+// 3D cantilevered steel-truss rooftop billboard with triangulated rear space-frame & catwalk.
+fn building_signage_builder_add_rooftop_truss_billboard(mesh: house_mesh.Mesher, sign_mat, steel_mat: int, center_x, roof_y, z_front, width_, height: f32, simplified: bool) {
+	if sign_mat<0||width_<2.0||height<0.8 {
+		return
+	}
+	let x0 = center_x-width_*0.5
+	let x1 = center_x+width_*0.5
+	let k_leg_h: f32 = 1.15
+	let y0 = roof_y+k_leg_h
+	let y1 = y0+height
+	let truss_d = min(max(height*0.72, 1.1), 2.4)
+	let n_bays = min(max(int(math.round(width_/2.2)), 2), 7)
+	for i in 0..n_bays+1 {
+		let px = x0+width_*f32(i)/f32(n_bays)
+		house_mesh.mesher_box(mesh, steel_mat, px-0.06, roof_y, z_front+0.04, px+0.06, y1+0.06, z_front+0.16, 0)
+		house_mesh.mesher_box(mesh, steel_mat, px-0.05, roof_y, z_front+truss_d-0.05, px+0.05, roof_y+0.12, z_front+truss_d+0.05, 0)
+		house_mesh.add_beam3_d(mesh, steel_mat, vec3(px, roof_y, z_front+truss_d), vec3(px, y1-0.08, z_front+0.12), vec3(1.0, 0.0, 0.0), 0.08, 0.08, 0.02)
+		if !simplified {
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(px, roof_y+0.08, z_front+0.1), vec3(px, y0+height*0.48, z_front+truss_d*0.52), vec3(1.0, 0.0, 0.0), 0.06, 0.06, 0.01)
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(px, roof_y, z_front+truss_d), vec3(px, y0+0.1, z_front+0.12), vec3(1.0, 0.0, 0.0), 0.06, 0.06, 0.01)
+		}
+	}
+	house_mesh.mesher_box(mesh, steel_mat, x0-0.12, y0-0.08, z_front, x1+0.12, y0+0.04, z_front+0.2, 0)
+	house_mesh.mesher_box(mesh, steel_mat, x0-0.12, y1-0.04, z_front, x1+0.12, y1+0.08, z_front+0.2, 0)
+	if !simplified {
+		house_mesh.mesher_box(mesh, steel_mat, x0, roof_y+0.12, z_front+0.16, x1, roof_y+0.18, z_front+0.78, 0)
+		for i in 0..n_bays {
+			let xa = x0+width_*f32(i)/f32(n_bays)
+			let xb = x0+width_*(f32(i+1))/f32(n_bays)
+			house_mesh.add_beam3_d(mesh, steel_mat, vec3(xa, y0, z_front+0.14), vec3(xb, y1, z_front+0.14), vec3(0.0, 0.0, 1.0), 0.055, 0.055, 0.01)
+		}
+	}
+	house_mesh.mesher_box(mesh, steel_mat, x0-0.06, y0, z_front-0.06, x1+0.06, y1, z_front+0.08, 0)
+	house_mesh.sign_quad(mesh, sign_mat, vec3(x1, y0, z_front-0.075), vec3(x0, y0, z_front-0.075), vec3(x0, y1, z_front-0.075), vec3(x1, y1, z_front-0.075), vec3(0.0, 0.0, f32(-1)))
+}
+
+fn _quiet(at: ptr, what, count: int) {}
+
+// What stands on a sloped roof looks for the roof itself, not for the top of the box around it.
+test "what bears" {
+	let m = house_mesh.new_mesher([], _quiet)
+	house_mesh.emptied(m, 1)
+	house_mesh.prism(m, 0, house_facade.cut_rect(0.0, 0.0, 10.0, 10.0, 0.0, 0.0), house_facade.cut_rect(3.0, 3.0, 7.0, 7.0, 0.0, 8.0), true, false)
+	let faces = house_mesh.bearing_snapshot(m)
+	assert abs(bearing_surface(m, faces, 5.0, 5.0, 9.0)-8.0)<0.001
+	assert bearing_surface(m, faces, 1.0, 5.0, 9.0)<4.0
+	house_mesh.mesher_box(m, 0, 0.0, 9.0, 0.0, 2.0, 10.0, 2.0, 0)
+	assert bearing_surface(m, faces, 1.0, 1.0, 12.0)<4.0
+}

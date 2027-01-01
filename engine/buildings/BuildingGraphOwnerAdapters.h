@@ -6,11 +6,10 @@
 #include "engine/nav/MapGrid.h"
 #include "engine/data/Json.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <queue>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -50,23 +49,16 @@ struct BuildingGridGraphAdapter {
         // Do not project cube-sphere IDs as flat world coordinates.
         if(!grid.sphere()&&grid.w>0&&grid.h>0){
             Json bounds=Json::array();
-            auto add=[&](const char* kind,int id,int x,int z,int w,int h){
-                if(bounds.size()>=96)return;
+            const std::vector<int32_t> cells(t.recentCellIds.begin(),t.recentCellIds.end()),blocks(t.lastHpaClusterIds.begin(),t.lastHpaClusterIds.end());
+            const auto shown=rules::shownGridCells(cells,blocks,grid.w,grid.h,fledge::kMapTile);
+            for(size_t i=0;i<shown.size();i+=6){
+                const int32_t* r=&shown[i];
                 Json row=Json::object(),lo=Json::array(),hi=Json::array();
-                row.set("kind",Json::string(kind));
-                row.set("id",Json::string(std::to_string(id)));
-                for(int v:{x,0,z})lo.push(Json::number(int64_t(v)));
-                for(int v:{x+w,0,z+h})hi.push(Json::number(int64_t(v)));
+                row.set("kind",Json::string(r[0]?"hpa-clusters":"grid-cells"));
+                row.set("id",Json::string(std::to_string(r[1])));
+                for(int v:{r[2],0,r[3]})lo.push(Json::number(int64_t(v)));
+                for(int v:{r[2]+r[4],0,r[3]+r[5]})hi.push(Json::number(int64_t(v)));
                 row.set("min",std::move(lo));row.set("max",std::move(hi));bounds.push(std::move(row));
-            };
-            std::set<int> seen;size_t cellSamples=0;
-            for(int id:t.recentCellIds)if(id>=0&&int64_t(id)<int64_t(grid.w)*grid.h&&seen.insert(id).second&&cellSamples<48){
-                add("grid-cells",id,id%grid.w,id/grid.w,1,1);++cellSamples;
-            }
-            const int k=game::HpaGraph::kC,cw=(grid.w-1)/k+1,ch=(grid.h-1)/k+1;
-            for(int id:t.lastHpaClusterIds)if(id>=0&&int64_t(id)<int64_t(cw)*ch){
-                const int x=(id%cw)*k,z=(id/cw)*k;
-                add("hpa-clusters",id,x,z,std::min(k,grid.w-x),std::min(k,grid.h-z));
             }
             out.set("overlayScope",Json::string("grid-wide flat XZ projection at Y=0, not terrain height"));
             out.set("overlayBounds",std::move(bounds));
@@ -89,26 +81,19 @@ struct BuildingGridGraphAdapter {
             // alternative existing-owner adapter instead.
             const auto& b=change.bounds;
             if(b.max.x<b.min.x||b.max.z<b.min.z)return false;
-            const int64_t minX=b.min.x.floorInt()-1;
-            const int64_t minZ=b.min.z.floorInt()-1;
-            const int64_t maxX=b.max.x.floorInt()+1;
-            const int64_t maxZ=b.max.z.floorInt()+1;
-            if(maxX<0||maxZ<0||minX>=grid.w||minZ>=grid.h)
+            std::array<int32_t,4> c{};
+            const auto touched=rules::touchedGridCells(b,grid.w,grid.h,maxTouchedCells,c);
+            if(touched==rules::Touched::Nowhere)
                 return true; // no affected flat-map columns
-            const int x0=int(std::clamp<int64_t>(minX,0,grid.w-1));
-            const int z0=int(std::clamp<int64_t>(minZ,0,grid.h-1));
-            const int x1=int(std::clamp<int64_t>(maxX,0,grid.w-1));
-            const int z1=int(std::clamp<int64_t>(maxZ,0,grid.h-1));
-            const int64_t count=int64_t(x1-x0+1)*int64_t(z1-z0+1);
-            if(count>maxTouchedCells){
+            if(touched==rules::Touched::Whole){
                 // Broad source replacement: invalidates HPA*/nav pathing
                 // AND throws away flow caches. No claim of local refresh.
                 grid.invalidatePathing();
                 grid.flowDropAll();
                 return true;
             }
-            for(int z=z0;z<=z1;++z)
-                for(int x=x0;x<=x1;++x)
+            for(int z=c[1];z<=c[3];++z)
+                for(int x=c[0];x<=c[2];++x)
                     grid.cellChanged(x,z);
             return true;
         };
@@ -136,30 +121,19 @@ public:
                 if(error)*error="Duplicate/empty building room ID";
                 return false;
             }
-        std::vector<Edge> edges;
-        edges.reserve(graph.connections.size());
+        std::vector<int32_t> ends;
         for(const auto& link:graph.connections){
             auto a=roomIndex.find(link.from),b=roomIndex.find(link.to);
             if(a==roomIndex.end()||b==roomIndex.end()||a->second==b->second){
                 if(error)*error="Room connection references invalid room";
                 return false;
             }
-            edges.push_back({a->second,b->second,link});
+            ends.insert(ends.end(),{int32_t(a->second),int32_t(b->second)});
         }
-        std::vector<std::vector<size_t>> adjacent(graph.rooms.size());
-        for(const auto& edge:edges)if(allowed(edge.source)){
-            adjacent[edge.from].push_back(edge.to);
-            adjacent[edge.to].push_back(edge.from);
-        }
-        for(auto& v:adjacent){
-            std::sort(v.begin(),v.end());
-            v.erase(std::unique(v.begin(),v.end()),v.end());
-        }
-        rooms_=std::move(roomIndex);edges_=std::move(edges);
-        adjacent_=std::move(adjacent);allowed_=std::move(allowed);
-        revision_=1;changedRooms_=0;activeEdges_=0;changedRoomIds_.clear();
-        for(const auto& row:adjacent_)activeEdges_+=row.size();
-        activeEdges_/=2;
+        const auto links=graph.connections;
+        near_=joined(roomIndex.size(),links,ends,allowed);
+        rooms_=std::move(roomIndex);links_=links;ends_=std::move(ends);allowed_=std::move(allowed);
+        revision_=1;changedRooms_=0;changedRoomIds_.clear();
         if(error)error->clear();
         return true;
     }
@@ -167,20 +141,12 @@ public:
         if(!allowed_||change.revision==0||change.sceneId==0)return false;
         // A complete candidate is built before publication. The
         // authoritative predicate reads the already committed scene.
-        std::vector<std::vector<size_t>> next(adjacent_.size());
-        for(const auto& edge:edges_)if(allowed_(edge.source)){
-            next[edge.from].push_back(edge.to);
-            next[edge.to].push_back(edge.from);
-        }
-        for(auto& v:next){
-            std::sort(v.begin(),v.end());
-            v.erase(std::unique(v.begin(),v.end()),v.end());
-        }
-        changedRooms_=0;activeEdges_=0;changedRoomIds_.clear();
-        for(const auto& [id,index]:rooms_)if(next[index]!=adjacent_[index]&&changedRoomIds_.size()<128)changedRoomIds_.push_back(id);
-        for(size_t i=0;i<next.size();++i){if(next[i]!=adjacent_[i])++changedRooms_;activeEdges_+=next[i].size();}
-        activeEdges_/=2;
-        adjacent_=std::move(next);
+        auto next=joined(rooms_.size(),links_,ends_,allowed_);
+        const auto changed=rules::changedRooms(near_,next,rooms_.size());
+        changedRooms_=changed.size();changedRoomIds_.clear();
+        for(const auto& [id,index]:rooms_)
+            if(changedRoomIds_.size()<128&&std::binary_search(changed.begin(),changed.end(),int32_t(index)))changedRoomIds_.push_back(id);
+        near_=std::move(next);
         revision_=change.revision;
         return true;
     }
@@ -192,17 +158,7 @@ public:
     bool reachable(const std::string& from,const std::string& to)const{
         const auto a=rooms_.find(from),b=rooms_.find(to);
         if(a==rooms_.end()||b==rooms_.end())return false;
-        std::vector<uint8_t> visited(adjacent_.size(),0);
-        std::queue<size_t> pending;
-        visited[a->second]=1;pending.push(a->second);
-        while(!pending.empty()){
-            const auto i=pending.front();pending.pop();
-            if(i==b->second)return true;
-            for(size_t next:adjacent_[i])if(!visited[next]){
-                visited[next]=1;pending.push(next);
-            }
-        }
-        return false;
+        return rules::roomReaches(near_,rooms_.size(),a->second,b->second);
     }
     uint64_t revision()const noexcept{return revision_;}
     size_t roomCount()const noexcept{return rooms_.size();}
@@ -210,24 +166,25 @@ public:
         Json out=Json::object();
         out.set("revision",Json::string(std::to_string(revision_)));
         out.set("roomCount",Json::number(int64_t(rooms_.size())));
-        out.set("authoredConnections",Json::number(int64_t(edges_.size())));
-        out.set("activeUniqueRoomPairs",Json::number(int64_t(activeEdges_)));
+        out.set("authoredConnections",Json::number(int64_t(links_.size())));
+        out.set("activeUniqueRoomPairs",Json::number(int64_t(near_.empty()?0:(near_.size()-rooms_.size()-1)/2)));
         out.set("changedRoomAdjacency",Json::number(int64_t(changedRooms_)));
         Json ids=Json::array();for(const auto& id:changedRoomIds_)ids.push(Json::string(id));
         out.set("changedRoomIds",std::move(ids));
         return out;
     }
 private:
-    struct Edge{
-        size_t from=0,to=0;
-        BuildingGraphConnection source;
-    };
+    static std::vector<int32_t> joined(size_t rooms,const std::vector<BuildingGraphConnection>& links,const std::vector<int32_t>& ends,const CanTraverse& allowed){
+        std::vector<uint8_t> open;open.reserve(links.size());
+        for(const auto& link:links)open.push_back(allowed(link));
+        return rules::joinRooms(rooms,ends,open);
+    }
     std::map<std::string,size_t> rooms_;
-    std::vector<Edge> edges_;
-    std::vector<std::vector<size_t>> adjacent_;
+    std::vector<BuildingGraphConnection> links_;
+    std::vector<int32_t> ends_,near_; // two rooms for each link; rows of neighbours
     CanTraverse allowed_;
     uint64_t revision_=0;
-    size_t changedRooms_=0,activeEdges_=0;
+    size_t changedRooms_=0;
     std::vector<std::string> changedRoomIds_;
 };
 

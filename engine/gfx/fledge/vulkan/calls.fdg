@@ -1,0 +1,361 @@
+// The one door of the backend. `open` gives a function that C++ calls for every operation of gfx::Device: what to do, two numbers
+// and a pointer, mostly to a row of 8-byte values. The rows are described where they are read. A result is a number: 1 for yes, an
+// id, or 0.
+use c
+use vk
+use vulkan/buffers
+use vulkan/compute
+use vulkan/draw
+use vulkan/frame
+use vulkan/memory
+use vulkan/open as device
+use vulkan/rays
+use vulkan/reads
+use vulkan/state as s
+use vulkan/textures
+use vulkan/timing
+
+enum GfxOp {
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	DRAW_CHECKED // count | instances<<32, first | base vertex<<32; a pointer if the GPU adds the base vertex
+	SET_PIPELINE
+	BIND_VIEW // slot, view | sampler<<32
+	BEGIN_PASS // commands before it; row: begin_pass of draw.fdg, their list
+	BEGIN_TARGETS // the same
+	UPDATE_BUFFER // buffer, start, row {data, bytes}
+	UPDATE_SHARED // the same for a storage buffer
+	DRAW_INDIRECT // buffer, start; row: draws, stride
+	DRAW_GPU_INDIRECT
+	BEGIN_COMPUTE
+	END_COMPUTE
+	COMPUTE_BUFFER // slot, buffer
+	COMPUTE_GEOMETRY
+	COMPUTE_GEOMETRY_NOW // the same for a buffer that changes
+	COMPUTE_TEXTURE
+	COMPUTE_IMAGE
+	COMPUTE_UNIFORMS // bytes, 0, data
+	COMPUTE_TABLE
+	COMPUTE_ACCEL
+	DISPATCH // x, y in threads
+	DISPATCH_INDIRECT // buffer, start
+	DELIVER // give what has been read to C++, before a frame
+	BEGIN_FRAME // width, height
+	BEGIN_OFFSCREEN
+	END_FRAME // ticket of the picture of the frame, commands before it, their list
+	CREATE_BUFFER
+	DESTROY_BUFFER
+	UPDATE_STORAGE
+	COPY_STORAGE
+	BUFFER_STATS
+	BUFFER_INFO
+	CREATE_TEXTURE
+	DESTROY_TEXTURE
+	UPDATE_TEXTURE // texture, early
+	COPY_TO_TEXTURE // buffer, texture
+	TEXTURE_INFO
+	TEXTURE_COUNT // ids up to this one may be in use
+	CREATE_VIEW
+	DESTROY_VIEW
+	CREATE_SAMPLER
+	DESTROY_SAMPLER
+	COPY_COLOR
+	CREATE_SHADER
+	DESTROY_SHADER
+	CREATE_PIPELINE // row, and its label after it at 46
+	DESTROY_PIPELINE
+	WARM_PIPELINE
+	CREATE_COMPUTE
+	DESTROY_COMPUTE
+	CREATE_TABLE
+	DESTROY_TABLE
+	WRITE_TABLE // table, first | count<<32, uint32 ids
+	READ_TEXTURE // texture, level | layer<<32, ticket at p
+	READ_DEPTH // texture, ticket
+	READ_PIXEL // texture, x | y<<32, ticket at p
+	READ_CAPTURE // texture, ticket
+	READ_BUFFER // buffer, ticket; row: start, bytes
+	READ_NOW // buffer, bytes, where
+	CREATE_BOTTOM
+	CREATE_TOP // instances, flags; row: limit of bytes
+	BUILD_TOP // top level, instances | refit<<32
+	REFIT_BOTTOM
+	COMPACT_BOTTOM
+	DESTROY_ACCEL
+	ACCEL_INFO
+	RAY_STATS
+	BUFFER_ADDRESS
+	WAIT_IDLE
+	WAIT_RESOURCES
+	WAIT_SUBMITTED
+	BEGIN_RETIREMENT
+	RETIREMENT
+	END_RETIREMENT // token, the device is idle
+	TIME_FRAME
+	BEGIN_SCOPE
+	END_SCOPE
+	TAKE_TIMES // of scopes, or of frames
+	SUPPORTS // format
+	SUPPORTS_STORAGE // format, dimension
+	SUPPORTS_HDR_MIPS
+	SUPPORTS_SLOTS // layout, slots
+	SUPPORTS_GEOMETRY
+	GEOMETRY_READABLE
+	NO_TABLES // 1 and the reason as text, or 0
+	INFO
+	NATIVE // what libraries of vendors need, while a frame records
+	NATIVE_IMAGE
+	NATIVE_BARRIER // texture, from | to<<32
+	SET_WINDOW // row: kind, display, window
+	SET_TURN // SPIR-V of the pass that turns the picture, its bytes
+	CLOSE // the last call
+}
+
+fn _low(v: long) -> int {
+	return int(v<<32>>32)
+}
+
+fn _high(v: long) -> int {
+	return int(v>>32)
+}
+
+fn _yes(v: bool) -> long {
+	return v ? 1 : 0
+}
+
+// Row: type of the GPU, version of Vulkan, compute, texture slots, arrays of cubes, several indirect draws, first instance in them,
+// entries in a table, ray queries, instances, triangles and geometries of ray tracing, alignment of its scratch. The text: the name.
+fn _info(d: s.Device, to: ptr) {
+	s.put(to, 0, long(vk.get_PhysicalDeviceProperties_deviceType(d.props)))
+	s.put(to, 1, vk.get_PhysicalDeviceProperties_apiVersion(d.props))
+	s.put(to, 2, _yes(s.supports_compute(d)))
+	s.put(to, 3, long(d.texture_slots))
+	s.put(to, 4, _yes(d.cube_array))
+	s.put(to, 5, _yes(d.multi_draw))
+	s.put(to, 6, _yes(d.draw_first_instance))
+	s.put(to, 7, d.max_table)
+	s.put(to, 8, _yes(d.rays))
+	s.put(to, 9, vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxInstanceCount(d.ray_props))
+	s.put(to, 10, vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxPrimitiveCount(d.ray_props))
+	s.put(to, 11, vk.get_PhysicalDeviceAccelerationStructurePropertiesKHR_maxGeometryCount(d.ray_props))
+	s.put(to, 12, d.ray_align)
+	d.host.text(vk.text(vk.PhysicalDeviceProperties_deviceName(d.props)))
+}
+
+// Row: instance, GPU, device, command buffer, vkGetInstanceProcAddr, queue family.
+fn _native(d: s.Device, to: ptr) -> long {
+	if !d.recording||d.in_pass||!d.healthy { return 0 }
+	vk.set_ptr_at(to, 0, d.instance)
+	vk.set_ptr_at(to, 1, d.gpu)
+	vk.set_ptr_at(to, 2, d.dev)
+	vk.set_ptr_at(to, 3, memory.transfer(d))
+	vk.set_ptr_at(to, 4, vk.GetInstanceProcAddr(d.instance, vk.cstr(s.scratch(d), "vkGetInstanceProcAddr")))
+	s.put(to, 5, d.family)
+	return 1
+}
+
+// Row: image, view, VkFormat, width, height, depth, storage.
+fn _native_image(d: s.Device, id: int, to: ptr) -> long {
+	let t = s.texture(d, id)
+	if !t.live { return 0 }
+	vk.set_ptr_at(to, 0, t.image)
+	vk.set_ptr_at(to, 1, t.view)
+	s.put(to, 2, long(t.native))
+	s.put(to, 3, long(t.width))
+	s.put(to, 4, long(t.height))
+	s.put(to, 5, _yes(t.depth))
+	s.put(to, 6, _yes(t.storage))
+	return 1
+}
+
+fn _native_barrier(d: s.Device, id, from, to: int) -> long {
+	let t = s.texture(d, id)
+	if !t.live||!d.recording||d.in_pass { return 0 }
+	memory.layout(d, memory.transfer(d), t.image, t.depth, from, to)
+	return 1
+}
+
+fn _no_tables(d: s.Device) -> long {
+	let why = compute.no_tables(d)
+	d.host.text(why)
+	return _yes(why!="")
+}
+
+fn _update_shared(d: s.Device, id: int, at: long, row: ptr) -> long {
+	if !s.has_buffer(d, id)||d.buffers[id-1].type_!=s.STORAGE { return 0 }
+	return _yes(buffers.update(d, id, vk.ptr_at(row, 0), s.at(row, 1), at))
+}
+
+fn _draw_checked(d: s.Device, a, b: long, p: ptr) -> long {
+	return _yes(draw.draw_indexed(d, a&0xFFFFFFFF, b&0xFFFFFFFF, _high(b), a>>32&0xFFFFFFFF, !vk.is_null(p), true))
+}
+
+fn _end_frame(d: s.Device, capture: long, before: int, list: ptr) {
+	draw.play(d, list, before)
+	frame.end(d, capture)
+}
+
+// Operations without a result.
+fn _run(d: s.Device, op: GfxOp, a, b: long, p: ptr) {
+	match op {
+		GfxOp.PLAY => draw.play(d, p, int(a))
+		GfxOp.BEGIN_PASS => draw.begin_pass(d, p, int(a))
+		GfxOp.END_COMPUTE => compute.end(d)
+		GfxOp.DELIVER => reads.deliver(d, true)
+		GfxOp.END_FRAME => _end_frame(d, a, int(b), p)
+		GfxOp.DESTROY_BUFFER => buffers.destroy(d, int(a))
+		GfxOp.DESTROY_TEXTURE => textures.destroy(d, int(a))
+		GfxOp.DESTROY_VIEW => textures.destroy_view(d, int(a))
+		GfxOp.DESTROY_SAMPLER => textures.destroy_sampler(d, int(a))
+		GfxOp.DESTROY_SHADER => draw.destroy_shader(d, int(a))
+		GfxOp.DESTROY_PIPELINE => draw.destroy_pipeline(d, int(a))
+		GfxOp.DESTROY_COMPUTE => compute.destroy(d, int(a))
+		GfxOp.DESTROY_TABLE => compute.destroy_table(d, int(a))
+		GfxOp.DESTROY_ACCEL => rays.destroy(d, int(a))
+		GfxOp.RAY_STATS => rays.stats(d, p)
+		GfxOp.END_RETIREMENT => frame.end_retirement(d, a, b!=0)
+		GfxOp.END_SCOPE => timing.end_scope(d)
+		GfxOp.INFO => _info(d, p)
+		_ => {}
+	}
+}
+
+fn _turn(d: s.Device, code: ptr, bytes: long) -> long {
+	d.rotate_code = code
+	d.rotate_bytes = bytes
+	return 1
+}
+
+fn _make(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> long {
+	return match op {
+		GfxOp.CREATE_BUFFER => buffers.create(d, p)
+		GfxOp.CREATE_TEXTURE => textures.create(d, p)
+		GfxOp.CREATE_VIEW => textures.create_view(d, int(a), p)
+		GfxOp.CREATE_SAMPLER => textures.create_sampler(d, p)
+		GfxOp.CREATE_SHADER => draw.create_shader(d, p)
+		GfxOp.CREATE_PIPELINE => draw.create_pipeline(d, p, vk.text(vk.ptr_at(p, 46)))
+		GfxOp.CREATE_COMPUTE => compute.create(d, p)
+		GfxOp.CREATE_TABLE => compute.create_table(d, a)
+		GfxOp.CREATE_BOTTOM => rays.create_bottom(d, p)
+		GfxOp.CREATE_TOP => rays.create_top(d, a, b, s.at(p, 0))
+		GfxOp.BUFFER_ADDRESS => rays.buffer_address(d, int(a))
+		GfxOp.BEGIN_RETIREMENT => frame.begin_retirement(d)
+		GfxOp.RETIREMENT => frame.retirement(d, a)
+		GfxOp.TAKE_TIMES => timing.take(d, a!=0, p)
+		GfxOp.WARM_PIPELINE => draw.warm(d, int(a))
+		GfxOp.TEXTURE_COUNT => long(len(d.textures))
+		GfxOp.NO_TABLES => _no_tables(d)
+		GfxOp.GEOMETRY_READABLE => compute.geometry_readable(d, int(a))
+		GfxOp.NATIVE => _native(d, p)
+		GfxOp.NATIVE_IMAGE => _native_image(d, int(a), p)
+		GfxOp.NATIVE_BARRIER => _native_barrier(d, int(a), _low(b), _high(b))
+		GfxOp.SET_TURN => _turn(d, p, a)
+		_ => 0
+	}
+}
+
+fn _ask(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
+	return match op {
+		GfxOp.SET_PIPELINE => draw.set_pipeline(d, int(a))
+		GfxOp.BIND_VIEW => draw.bind_view(d, int(a), _low(b), _high(b))
+		GfxOp.BEGIN_TARGETS => draw.begin_targets(d, p, int(a))
+		GfxOp.DRAW_INDIRECT => draw.draw_indirect(d, int(a), b, s.at(p, 0), s.at(p, 1))
+		GfxOp.DRAW_GPU_INDIRECT => draw.draw_gpu_indirect(d, int(a), b)
+		GfxOp.UPDATE_BUFFER => buffers.update(d, int(a), vk.ptr_at(p, 0), s.at(p, 1), b)
+		GfxOp.UPDATE_STORAGE => buffers.update_storage(d, int(a), vk.ptr_at(p, 0), s.at(p, 1), b)
+		GfxOp.COPY_STORAGE => buffers.copy_storage(d, p)
+		GfxOp.BUFFER_STATS => buffers.stats(d, int(a), p)
+		GfxOp.BUFFER_INFO => buffers.info(d, int(a), p)
+		GfxOp.UPDATE_TEXTURE => textures.update(d, int(a), p, b!=0)
+		GfxOp.COPY_TO_TEXTURE => textures.copy_from(d, int(a), int(b), p)
+		GfxOp.TEXTURE_INFO => textures.info(d, int(a), p)
+		GfxOp.COPY_COLOR => draw.copy_color(d, int(a), int(b))
+		GfxOp.BEGIN_FRAME => frame.begin(d, int(a), int(b), false)
+		GfxOp.BEGIN_OFFSCREEN => frame.begin(d, 0, 0, true)
+		GfxOp.READ_TEXTURE => reads.texture(d, int(a), _low(b), _high(b), s.at(p, 0))
+		GfxOp.READ_DEPTH => reads.depth(d, int(a), b)
+		GfxOp.READ_PIXEL => reads.pixel(d, int(a), _low(b), _high(b), s.at(p, 0))
+		GfxOp.READ_CAPTURE => reads.capture(d, int(a), b)
+		GfxOp.READ_BUFFER => reads.buffer(d, int(a), s.at(p, 0), s.at(p, 1), b)
+		GfxOp.READ_NOW => reads.now(d, int(a), p, b)
+		GfxOp.WAIT_IDLE => frame.wait_idle(d)
+		GfxOp.WAIT_RESOURCES => frame.wait_resources(d)
+		GfxOp.WAIT_SUBMITTED => frame.wait_submitted(d)
+		GfxOp.TIME_FRAME => timing.time_frame(d, a)
+		GfxOp.BEGIN_SCOPE => timing.begin_scope(d, a)
+		GfxOp.SUPPORTS => s.supports(d, int(a))
+		GfxOp.SUPPORTS_STORAGE => s.supports_storage(d, int(a), int(b))
+		GfxOp.SUPPORTS_HDR_MIPS => s.supports_hdr_mips(d, int(a))
+		GfxOp.SET_WINDOW => device.set_window(d, s.int_at(p, 0), vk.ptr_at(p, 1), vk.ptr_at(p, 2))
+		_ => _ask_compute(d, op, a, b, p)
+	}
+}
+
+fn _ask_compute(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> bool {
+	return match op {
+		GfxOp.BEGIN_COMPUTE => compute.begin(d, int(a))
+		GfxOp.COMPUTE_BUFFER => compute.set_buffer(d, int(a), int(b), compute.WRITES)
+		GfxOp.COMPUTE_GEOMETRY => compute.set_buffer(d, int(a), int(b), compute.READS)
+		GfxOp.COMPUTE_GEOMETRY_NOW => compute.set_buffer(d, int(a), int(b), compute.READS_NOW)
+		GfxOp.COMPUTE_TEXTURE => compute.set_texture(d, int(a), int(b))
+		GfxOp.COMPUTE_IMAGE => compute.set_image(d, int(a), int(b))
+		GfxOp.COMPUTE_UNIFORMS => compute.set_uniforms(d, p, a)
+		GfxOp.COMPUTE_TABLE => compute.bind_table(d, int(a))
+		GfxOp.COMPUTE_ACCEL => rays.bind(d, int(a), int(b))
+		GfxOp.DISPATCH => compute.dispatch(d, a, b, 0, 0)
+		GfxOp.DISPATCH_INDIRECT => compute.dispatch(d, 0, 0, int(a), b)
+		GfxOp.WRITE_TABLE => compute.write_table(d, int(a), b&0xFFFFFFFF, b>>32, p)
+		GfxOp.BUILD_TOP => rays.build_top(d, int(a), p, b&0xFFFFFFFF, b>>32!=0)
+		GfxOp.REFIT_BOTTOM => rays.refit_bottom(d, int(a), p)
+		GfxOp.COMPACT_BOTTOM => rays.compact(d, int(a))
+		GfxOp.ACCEL_INFO => rays.info(d, int(a), p)
+		GfxOp.SUPPORTS_SLOTS => compute.supports_slots(d, int(a), b)
+		GfxOp.SUPPORTS_GEOMETRY => compute.supports_geometry(d)
+		_ => false
+	}
+}
+
+// 0: _run, 1: _make, 2: _ask
+fn _sort(op: GfxOp) -> int {
+	return match op {
+		GfxOp.PLAY|GfxOp.BEGIN_PASS|GfxOp.END_COMPUTE => 0
+		GfxOp.DELIVER|GfxOp.END_FRAME|GfxOp.DESTROY_BUFFER|GfxOp.DESTROY_TEXTURE|GfxOp.DESTROY_VIEW|GfxOp.DESTROY_SAMPLER => 0
+		GfxOp.DESTROY_SHADER|GfxOp.DESTROY_PIPELINE|GfxOp.DESTROY_COMPUTE|GfxOp.DESTROY_TABLE|GfxOp.DESTROY_ACCEL => 0
+		GfxOp.RAY_STATS|GfxOp.END_RETIREMENT|GfxOp.END_SCOPE|GfxOp.INFO => 0
+		GfxOp.CREATE_BUFFER|GfxOp.CREATE_TEXTURE|GfxOp.CREATE_VIEW|GfxOp.CREATE_SAMPLER|GfxOp.CREATE_SHADER|GfxOp.CREATE_PIPELINE => 1
+		GfxOp.CREATE_COMPUTE|GfxOp.CREATE_TABLE|GfxOp.CREATE_BOTTOM|GfxOp.CREATE_TOP|GfxOp.BUFFER_ADDRESS|GfxOp.BEGIN_RETIREMENT => 1
+		GfxOp.RETIREMENT|GfxOp.TAKE_TIMES|GfxOp.WARM_PIPELINE|GfxOp.TEXTURE_COUNT|GfxOp.NO_TABLES|GfxOp.NATIVE => 1
+		GfxOp.NATIVE_IMAGE|GfxOp.NATIVE_BARRIER|GfxOp.SET_TURN|GfxOp.GEOMETRY_READABLE => 1
+		_ => 2
+	}
+}
+
+fn _call(d: s.Device, op: GfxOp, a, b: long, p: ptr) -> long {
+	if op==GfxOp.DRAW_CHECKED {
+		let drawn = _draw_checked(d, a, b, p)
+		s.clean(d)
+		return drawn
+	}
+	if op==GfxOp.UPDATE_SHARED { return _update_shared(d, int(a), b, p) }
+	if op==GfxOp.CLOSE {
+		device.close(d)
+		return 0
+	}
+	let sort = _sort(op)
+	var result: long = 0
+	if sort==0 {
+		_run(d, op, a, b, p)
+	} else if sort==1 {
+		result = _make(d, op, a, b, p)
+	} else {
+		result = _yes(_ask(d, op, a, b, p))
+	}
+	s.clean(d)
+	return result
+}
+
+// The row is that of open.open.
+fn open(host: s.Host, row: ptr, folder, asked, asked_device: str) -> fn(GfxOp, long, long, ptr) -> long {
+	let d = device.open(host, row, folder, asked, asked_device)
+	s.clean(d)
+	return (op, a, b, p) => _call(d, op, a, b, p)
+}

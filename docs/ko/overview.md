@@ -119,7 +119,7 @@ nemibuild --project ... --target web --install-missing   # install and build rig
 
 ```bash
 nemibuild ... --no-pack          # ship folders as is (debugging)
-nemibuild ... --pack-level 9     # zstd level (default 19 for Release, 3 for Debug)
+nemibuild ... --pack-level 9     # zstd level (default 9 for Release, 3 for Debug)
 
 assetpipe pack -o content.rpak ~/.nemi/packages/templates/skirmish engine/assets=engine   # build a pack by hand
 assetpipe list content.rpak       # files, sizes, compression
@@ -278,7 +278,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
 ## 게임 UI(RmlUi, HTML/CSS)
 
 클라이언트의 메뉴, HUD, 명령 카드, 미니맵, 일시 정지는 코드가 아니라 RmlUi 문서(마크업 `.rml`, 스타일 `.rcss`)입니다. 엔진은 자체 RHI(GL/Metal)로
-이를 그리고, 글꼴은 stb_truetype(라틴 문자 + 키릴 문자)로 그립니다.
+이를 그리고, 글꼴은 engine/fledge/Font.h(라틴 문자 + 키릴 문자)로 그립니다.
 
 - 기본 문서: `engine/assets/ui/`(`menu.rml`, `hud.rml`, `theme.rcss`).
 - 게임은 자기 폴더에 `ui/<같은 이름>`을 두어 어떤 파일이든 덮어쓸 수 있습니다. 예를 들어 `ui/theme.rcss`만 두면 기본 마크업에 자체 색
@@ -291,7 +291,7 @@ Unreal의 `.uproject`나 `project.godot`처럼 더블 클릭으로 열 수 있�
   있으며 PC에서는 `--size 540x960`으로 확인할 수 있습니다.
 - 문서 안의 텍스트는 키 `@menu.play`로 씁니다. 번역은 문서를 불러올 때 `engine/assets/lang`(과 게임의 `lang/`)에서 가져오며, 메뉴에서
   언어를 바꾸면 문서가 다시 로드됩니다.
-- 화면 키보드(`engine/ui/UiKeyboard.*`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `NEMI_OSK=1`).
+- 화면 키보드(`engine/fledge/ui_keyboard.fdg`): RmlUi로 만들어졌으며 터치 기기에서 입력 칸에 포커스하면 열립니다(PC에서는 `NEMI_OSK=1`).
   배열(en, ru, 기호, Shift, 두 번 탭하면 Caps, 언어 전환)은 `keyboard.json`, 외관은 `keyboard.rml` / `keyboard.rcss`에 있으며, 게임은
   자기 `ui/`에서 어느 것이든 바꿀 수 있습니다. 커서가 화면 아래쪽에 있으면 키보드는 위에 열립니다.
 - 멀티플레이(`lobby.rml`, `apps/client/Lobby.cpp`): 서버 주소와 이름, 서버 대기열을 통한 빠른 대전, 방 목록(참가 / 관전), 내 방(슬롯, 봇,
@@ -408,7 +408,7 @@ audio.json 절에 있습니다. 개요:
 - **소켓**: 손에 든 무기, 등에 진 짐(운반 중인 자원에 따라), 투사체 발사 지점, 이펙트 위치(연기, 불, 배기). 클립 이벤트와
   `GameView::events()/effects()`를 소리와 파티클에 사용합니다.
 - **단계**: 비계와 건설 단계, 체력에 따른 손상 버전, 등장과 사망 시 디졸브, 선택 시 외곽선, 건물을 놓을 때의 반투명 고스트, 초상화.
-- **형식**: 추가로 **FBX**(ufbx)와 압축 텍스처 **KTX2**(ETC2/BC/ASTC, GPU에서도 압축된 상태). **Collada**, **3DS**, **PLY**, **STL**.
+- **형식**: 추가로 **FBX**와 압축 텍스처 **KTX2**(ETC2/BC/ASTC, GPU에서도 압축된 상태). **Collada**, **3DS**, **PLY**, **STL**.
   복셀 **MagicaVoxel .vox**와 **.vxl/.hva**(Tiberian Sun, Red Alert 2). 사용자가 가진 게임 사본의 고전 RTS 모델: **Warcraft III .mdx/.mdl**
   (+ BLP), **Total Annihilation .3do**, **C&C Generals .w3d**(+ DDS). assimp가 읽을 수 있는 그 밖의 형식(.blend, .lwo, .x, .ms3d,
   .md2/.md3, .smd, .b3d…)은 유틸리티 **modelconv**가 glTF로 변환합니다. 에디터는 열 때와 저장할 때 자동으로 하고, 패키저는 변환 결과만

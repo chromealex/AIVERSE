@@ -1,0 +1,75 @@
+// NativeLua::load hides world access until the file returns and checks
+// the final global functions. Oracle: native Income --lua-twin-parity.
+use game/twin_tick as twin
+use game/match_setup as setup
+use game/match_run as run
+use game_data as data
+
+test "twin loading hides world APIs and random until callback entry" {
+	for source in ["local x=game","local x=math.random","local x=game and game.tick()",
+		"local n=math.random tick=n","local x=game or field or encounters or progression or raid or math.random tick=x",
+		"local x=math.random and 1//0","local x=math['random']","local x=false and field.foo()"] {
+		let h=twin.prepare_module(source,"income",{})?
+		assert len(h.bodies)==0
+	}
+	if let _=twin.prepare_module("local x=game or 1\n  local y=encounters.test()","income",{}) { assert false }
+	else why { assert why=="top level: income.twin.lua:2: attempt to index a nil value (global 'encounters')" }
+	let prefix="top level: income.twin.lua:1: "
+	let index="attempt to index a nil value (global '"
+	for row in [
+		["local x=field.lookup",index+"field')"],
+		["local x=encounters.void()",index+"encounters')"],
+		["local x=raid.foo()",index+"raid')"],
+		["local x=progression.roll()",index+"progression')"],
+		["game.foo()",index+"game')"],
+		["local x = game['foo']",index+"game')"],
+		["local x=math.random(3)","attempt to call a nil value (field 'random')"],
+		["math.random()","attempt to call a nil value (field 'random')"],
+		["local x=math['random'](5)","attempt to call a nil value (field 'random')"],
+		["local x=math.random(1)//0","attempt to call a nil value (field 'random')"],
+		["field()","attempt to call a nil value (global 'field')"],
+		["local x=game(1//0)","attempt to divide by zero"],
+		["local x=game.foo(1//0)",index+"game')"],
+		["local x=raid[2//0]","attempt to divide by zero"],
+		["local x=math.random(2//0)","attempt to divide by zero"],
+		["tick=false allow_send=function() end local x=raid.bad()",index+"raid')"],
+		["error('stop')","stop"],["local x = error('stop')","stop"]
+	] {
+		if let _=twin.prepare_module(row[0],"income",{}) { fail("unexpected acceptance "+row[0]) }
+		else why { if why!=prefix+row[1] { fail(row[0]+" got "+why) } }
+	}
+}
+
+test "twin loading distinguishes local declarations and retired callback assignments" {
+	for source in ["local function tick(s) s.v.x=2 end","local command=1 local script_command=nil local filter_command=false",
+		"local tick=function(s) s.v.x=1 end","allow_defeat=function() end allow_defeat=nil",
+		"local tick=1 function tick(s) end","local function damage() end","damage=true",
+		"local function f() end damage=f damage=nil","local function damage() end damage=1",
+		"local function tick(s) end tick=nil","local tick=1 tick=function(s) end",
+		"local function command() end command=function() end"] {
+		let h=twin.prepare_module(source,"income",{})?
+		if len(h.bodies)!=0 { fail(source) }
+	}
+	let h=twin.prepare_module("local function tick(s) end command=tick","income",{})?
+	assert has(h.bodies,"command")&&!has(h.bodies,"tick")
+	let retired=": this hook is gone since 5.0: write "
+	for source in ["local function f() end damage=f","tick,damage=false,function() end","damage=(function() end)"] {
+		if let _=twin.prepare_module(source,"income",{}) { fail(source) }
+		else why { assert why=="damage"+retired+"DamageTaken" }
+	}
+	if let _=twin.prepare_module("unit_speed=function() end damage=function() end","income",{}) { fail("retired") }
+	else why { assert why=="unit_speed"+retired+"SpeedModifier" }
+}
+
+test "twin loading refuses unsupported filter before replacing the active callback" {
+	let w=setup._small(@"{""size"":[12,12],""players"":[{""team"":1},{""team"":2}],""entities"":[{""type"":""pawn"",""pos"":[2,2],""owner"":1},{""type"":""pawn"",""pos"":[6,2],""owner"":2}]}")
+	w.rules=@"{""types"":{""pawn"":{""health"":{""max"":40}}},""resources"":{""gold"":{""kind"":""stock"",""start"":0}},""nativeModules"":[{""id"":""income""}],""victory"":{""mode"":""survive"",""seconds"":600}}"
+	let r=setup.begin(w)?.run
+	let source="local at=game and game.tick() function tick(s) if at==nil then s.v.hit=game.tick()+1 end end"
+	assert run.apply_data(r,"lua:income",data.bytes_of(source))==run.EditResult.Ok
+	let bad="local function command() end filter_command=command"
+	assert run.check_data(r,"lua:income",bad)=="lua:income: filter_command: the C++ module does not declare this hook in hooks(), the engine never calls it"
+	assert run.apply_data(r,"lua:income",data.bytes_of(bad))==run.EditResult.Refused
+	assert run.data_state(r,"lua:income")==source
+	assert run.step(r)&&r.g.core.native.entries[0].fields["hit"]==1
+}

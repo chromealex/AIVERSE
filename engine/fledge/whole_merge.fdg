@@ -1,0 +1,351 @@
+// Parts of a model that are drawn together (engine/render/ModelMerge.h): those that differ only in colour, the shadows of all solid ones, and all parts of
+// one material over the nodes of a model that nothing moves.
+// GPU-TWIN: exempt, once for each model before it goes to the card. SIMD: exempt, copies of vertices one by one
+use drawn_model
+use model_draft
+use model_rows
+use scene_groups
+use whole_model
+
+value struct _Used { first, count: int }
+
+fn _put_box(to, from: drawn_model.Part) {
+	to.low = scene_groups._smaller(to.low, from.low)
+	to.high = scene_groups._larger(to.high, from.high)
+}
+
+fn _changes(p: drawn_model.Part) -> bool = len(p.joints)>0||p.shapes>0||len(p.looks)>0
+fn _on_card(m: drawn_model.Model) -> bool = m.vertices!=0||m.indices!=0
+
+// Draws of parts whose materials differ only in colour, metal and roughness as one: their vertices get the number of the material, and one that two
+// materials need is there twice. The parts stay as they are. How many are in such draws.
+fn add_batches(w: whole_model.Whole) -> int! {
+	let m = w.drawn
+	let looks = m.looks
+	if m.sight!=none||len(w.vertices)==0||len(w.indices)==0||_on_card(m)||m.in_clusters||len(m.rules)>0||len(w.variants)>0||len(m.skins)>0||
+		len(looks)>drawn_model.MOST_BATCH_LOOKS { return 0 }
+	for mesh in m.meshes { if mesh.bends||len(mesh.batches)>0||any(mesh.parts, p => _changes(p)) { return 0 } }
+	var covered = 0
+	let owner = array(len(w.vertices), -1)
+	let again: {long: int} = {}
+	for mesh in m.meshes {
+		let groups: [drawn_model.Batch] = []
+		for i in 0..len(mesh.parts) {
+			let p = mesh.parts[i]
+			if p.count==0||p.material<0||p.material>=len(looks)||!drawn_model.like(looks[p.material], looks[p.material]) { continue }
+			var at = 0
+			while at<len(groups)&&(p.has_page!=groups[at].part.has_page||!drawn_model.like(looks[p.material], looks[groups[at].part.material])) { at += 1 }
+			if at<len(groups) { push(groups[at].parts, i) } else { push(groups, drawn_model.Batch { part: whole_model.copied(p), parts: [i] }) }
+		}
+		for g in groups {
+			if len(g.parts)<2 { continue }
+			let first = len(w.indices)
+			for i in g.parts {
+				let p = mesh.parts[i]
+				_put_box(g.part, p)
+				if long(p.first)+long(p.count)>long(first) { fail("material batches: indices of a part") }
+				for k in int(p.first)..int(p.first)+int(p.count) { push(w.indices, _owned(w, owner, again, w.indices[k], p.material)) }
+			}
+			g.part.first = u32(first)
+			g.part.count = u32(len(w.indices)-first)
+			g.part.first_vertex = 0
+			g.part.vertices = 0
+			g.part.in_shadow_batch = false
+			covered += len(g.parts)
+			push(mesh.batches, g)
+		}
+	}
+	return covered
+}
+
+// The vertex `v` for a material: itself, or a copy if another one has it.
+fn _owned(w: whole_model.Whole, owner: [int], again: {long: int}, v, material: int) -> int {
+	if owner[v]<0 {
+		owner[v] = material
+		w.vertices[v].weights = w.vertices[v].weights&-256|material
+	}
+	if owner[v]==material { return v }
+	let key = long(v)<<32|long(material)
+	let known = get(again, key, -1)
+	if known>=0 { return known }
+	var twin = w.vertices[v]
+	twin.weights = twin.weights&-256|material
+	push(w.vertices, twin)
+	again[key] = len(w.vertices)-1
+	return len(w.vertices)-1
+}
+
+fn _is_solid(l: drawn_model.Look) -> bool = l.alpha==model_draft.Alpha.Opaque&&l.casts&&l.graph==none
+
+// One draw for the shadows of the solid parts of each mesh. Of parts with one side and with two the larger group. How many are in such draws.
+fn add_shadows(w: whole_model.Whole) -> int {
+	let m = w.drawn
+	if len(w.vertices)==0||len(w.indices)==0||_on_card(m)||m.in_clusters||len(w.variants)>0||len(m.skins)>0 { return 0 }
+	var covered = 0
+	for mesh in m.meshes {
+		if mesh.shadow.count>0||mesh.bends||any(mesh.parts, p => _changes(p)) { continue }
+		let one: [int] = []
+		let two: [int] = []
+		for i in 0..len(mesh.parts) {
+			let p = mesh.parts[i]
+			if p.count==0||p.material<0||p.material>=len(m.looks) { continue }
+			let l = m.looks[p.material]
+			if _is_solid(l)&&!l.clear { push(l.both_sides ? two : one, i) }
+		}
+		let group = len(two)>len(one) ? two : one
+		if len(group)<2 { continue }
+		sort_by(group, (a, b) => mesh.parts[a].first<mesh.parts[b].first)
+		let all = whole_model.part(int(mesh.parts[group[0]].first), 0, 0, 0, mesh.parts[group[0]].material)
+		all.low = vec3(1e30)
+		all.high = vec3(-1e30)
+		var close = true
+		for i in group {
+			let p = mesh.parts[i]
+			close = close&&p.first==all.first+all.count
+			all.count += p.count
+			_put_box(all, p)
+		}
+		if !close {
+			all.first = u32(len(w.indices))
+			for i in group { for k in 0..int(mesh.parts[i].count) { push(w.indices, w.indices[int(mesh.parts[i].first)+k]) } }
+		}
+		mesh.shadow = all
+		for i in group { mesh.parts[i].in_shadow_batch = true }
+		covered += len(group)
+	}
+	return covered
+}
+
+struct Merged {
+	before, after: int // draws of parts
+	in_shadow: int // parts whose shadows are one draw
+	why: str // nothing was done; empty: it was
+}
+
+fn _unit_or(v, other: vec3) -> vec3 {
+	let far = sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+	return far>1e-12 ? v*(1.0/far) : other
+}
+
+// The vertices that a part uses, from the lowest to the highest one.
+fn _used(w: whole_model.Whole, p: drawn_model.Part) -> _Used! {
+	if long(p.first)+long(p.count)>long(len(w.indices)) { fail("model merge: indices of a part") }
+	var low = 0x7fffffff
+	var high = -1
+	for k in int(p.first)..int(p.first)+int(p.count) {
+		low = min(low, w.indices[k])
+		high = max(high, w.indices[k])
+	}
+	if p.count==0 { return _Used { first: 0, count: 0 } }
+	if low<0||high>=len(w.vertices) { fail("model merge: vertex of a part") }
+	return _Used { first: low, count: high-low+1 }
+}
+
+struct _Lists {
+	vertices: [model_draft.DraftVertex]
+	indices: [int]
+}
+
+// A part at the place of its node.
+fn _put(w: whole_model.Whole, p: drawn_model.Part, at: mat4, to: _Lists) -> ! {
+	let from = _used(w, p)?
+	let back = model_draft.inverse(at)
+	let turned = _volume(at)<0.0
+	let shift = len(to.vertices)-from.first
+	for i in from.first..from.first+from.count {
+		var v = w.vertices[i]
+		let place = at*vec4(v.x, v.y, v.z, 1.0)
+		let n = vec3(v.nx, v.ny, v.nz)
+		let normal = _unit_or(vec3(back[0].x*n.x+back[0].y*n.y+back[0].z*n.z, back[1].x*n.x+back[1].y*n.y+back[1].z*n.z, back[2].x*n.x+back[2].y*n.y+back[2].z*n.z), n)
+		let way = _unit_or((at*vec4(v.tx, v.ty, v.tz, 0.0)).xyz, vec3(1.0, 0.0, 0.0))
+		v.x = place.x
+		v.y = place.y
+		v.z = place.z
+		v.nx = normal.x
+		v.ny = normal.y
+		v.nz = normal.z
+		v.tx = way.x
+		v.ty = way.y
+		v.tz = way.z
+		if turned { v.tw = 0.0-v.tw }
+		push(to.vertices, v)
+	}
+	let first = int(p.first)
+	for t in 0..int(p.count)/3 {
+		push(to.indices, w.indices[first+t*3]+shift)
+		push(to.indices, w.indices[first+t*3+(turned ? 2 : 1)]+shift) // the front stays in front
+		push(to.indices, w.indices[first+t*3+(turned ? 1 : 2)]+shift)
+	}
+}
+
+fn _volume(m: mat4) -> f32 {
+	return m[0].x*(m[1].y*m[2].z-m[2].y*m[1].z)-m[1].x*(m[0].y*m[2].z-m[2].y*m[0].z)+m[2].x*(m[0].y*m[1].z-m[1].y*m[0].z)
+}
+
+fn _refused(w: whole_model.Whole, most: f32) -> str {
+	let m = w.drawn
+	if len(w.vertices)==0||len(w.indices)==0 { return "no CPU geometry (merge before uploadModel)" }
+	if len(m.skins)>0||len(w.clips)>0 { return "skinned or animated" }
+	if m.sight!=none { return "BSP visibility refers to original primitives" }
+	if whole_model.has_fine_look(w) { return "MACRO surface identity" }
+	if len(m.rules)>0 { return "material techniques" }
+	if len(w.variants)>0 { return "material variants" }
+	if m.in_clusters { return "built geometry data (clusters, occluders)" }
+	let size = m.high-m.low
+	if !(max(size.x, max(size.y, size.z))<=most) { return "larger than maxExtent" }
+	for mesh in m.meshes {
+		if len(mesh.simpler)>0 { return "mesh LODs" }
+		if len(mesh.batches)>0 { return "prepared material batches" }
+		if any(mesh.parts, p => _changes(p)) { return "skinned, morphing or variant primitives" }
+	}
+	return ""
+}
+
+struct _Piece { node, part: int }
+
+// All parts of one material as one, in the space of the model. Nodes named in `keep` stay with all below them, and so do those that the game moves and
+// parts that light goes through, which are drawn in their own order. Not for a model larger than `most`, whose parts are better hidden one by one.
+fn merge(w: whole_model.Whole, most: f32, keep: [str]) -> Merged! {
+	let r = Merged { before: 0, after: 0, in_shadow: 0, why: _refused(w, most) }
+	if r.why!="" { return r }
+	let m = w.drawn
+	let count = len(m.nodes)
+	let kept: [u8] = array(count, 0)
+	for n in 0..count { if m.nodes[n].loose||contains(keep, w.joints[n].name) { kept[n] = 1 } }
+	model_rows.kept(map(w.joints, j => j.parent), kept)
+	for mesh in m.meshes { for p in mesh.parts { if p.material<0||p.material>=len(m.looks) { fail("model merge: material of a part") } } }
+	let alone = map(m.looks, l => drawn_model.is_blended(l)||l.clear)
+	let stays = array(count, false)
+	let groups: [[_Piece]] = map(m.looks, l => [])
+	for n in 0..count {
+		let mesh = m.nodes[n].mesh
+		if mesh<0 { continue }
+		let parts = m.meshes[mesh].parts
+		r.before += len(parts)
+		stays[n] = kept[n]!=0||any(parts, p => alone[p.material])
+		if stays[n] { r.after += len(parts) } else { for i in 0..len(parts) { push(groups[parts[i].material], _Piece { node: n, part: i }) } }
+	}
+	for g in groups { if len(g)>0 { r.after += 1 } }
+	if r.after>=r.before {
+		r.after = 0
+		r.why = "merging does not reduce the draw count"
+		return r
+	}
+	// Meshes that nodes keep, with the vertices that they use.
+	let to = _Lists { vertices: [], indices: [] }
+	let meshes: [drawn_model.Mesh] = []
+	let shapes: [whole_model.Shapes] = []
+	let where = array(len(m.meshes), -1)
+	for n in 0..count {
+		if !stays[n]||where[m.nodes[n].mesh]>=0 { continue }
+		let from = m.nodes[n].mesh
+		let parts = map(m.meshes[from].parts, p => whole_model.copied(p)) // other nodes with this mesh may still be merged from it
+		for p in parts {
+			let used = _used(w, p)?
+			let base = len(to.vertices)
+			let first = len(to.indices)
+			for i in used.first..used.first+used.count { push(to.vertices, w.vertices[i]) }
+			for k in int(p.first)..int(p.first)+int(p.count) { push(to.indices, w.indices[k]+base-used.first) }
+			p.first = u32(first)
+			p.first_vertex = u32(base)
+			p.vertices = u32(len(to.vertices)-base)
+			p.in_shadow_batch = false
+		}
+		where[from] = len(meshes)
+		push(meshes, drawn_model.Mesh {
+			parts, shadow: whole_model.part(0, 0, 0, 0, 0), batches: [], simpler: [], low: m.meshes[from].low, high: m.meshes[from].high, bends: false
+		})
+		push(shapes, w.shapes[from])
+	}
+	// Solid ones with the same sides come first, so that their shadows are one draw.
+	let solid: [int] = []
+	let rest: [int] = []
+	for l in 0..len(groups) {
+		if len(groups[l])==0 { continue }
+		let same = len(solid)==0||m.looks[l].both_sides==m.looks[solid[0]].both_sides
+		push(_is_solid(m.looks[l])&&same ? solid : rest, l)
+	}
+	let parts: [drawn_model.Part] = []
+	let sorted = copy(solid)
+	for l in rest { push(sorted, l) }
+	for l in sorted {
+		let first = len(to.indices)
+		let base = len(to.vertices)
+		for g in groups[l] { _put(w, m.meshes[m.nodes[g.node].mesh].parts[g.part], m.rest[g.node], to)? }
+		push(parts, whole_model.part(first, len(to.indices)-first, base, len(to.vertices)-base, l))
+	}
+	let shadow = whole_model.part(0, 0, 0, 0, 0)
+	if len(solid)>=2 {
+		shadow.material = parts[0].material
+		shadow.first = parts[0].first
+		for p in parts[0..len(solid)] {
+			shadow.count += p.count
+			p.in_shadow_batch = true
+		}
+		r.in_shadow = len(solid)
+	}
+	for n in 0..count { if m.nodes[n].mesh>=0 { m.nodes[n].mesh = stays[n] ? where[m.nodes[n].mesh] : -1 } }
+	m.meshes = meshes
+	w.shapes = shapes
+	w.vertices = to.vertices
+	w.indices = to.indices
+	let all = whole_model.add_mesh(w, "merged", parts)
+	m.meshes[all].shadow = shadow
+	let _ = whole_model.add_node(w, "merged", -1, all)
+	whole_model.finish(w)?
+	return r
+}
+
+// Two nodes with a sheet of two parts each.
+fn _sample() -> whole_model.Whole {
+	let w = whole_model.whole(1, "sample")
+	for p in [vec3(0.0), vec3(1.0, 0.0, 0.0), vec3(0.0, 1.0, 0.0)] { push(w.vertices, model_draft.vertex(p, vec3(0.0, 0.0, 1.0))) }
+	w.indices = [0, 1, 2, 2, 1, 0]
+	let mesh = whole_model.add_mesh(w, "sheet", [whole_model.part(0, 3, 0, 3, 0), whole_model.part(3, 3, 0, 3, 1)])
+	for x in 0..2 {
+		let n = whole_model.add_node(w, $"n{x}", -1, mesh)
+		w.joints[n].at = vec3(f32(x)*3.0, 0.0, 0.0)
+	}
+	for i in 0..2 {
+		let l = drawn_model.plain_look()
+		l.metal = f32(i)
+		let _ = whole_model.add_look(w, $"l{i}", l)
+	}
+	return w
+}
+
+test "a vertex of two materials is there twice in a batch" {
+	let w = _sample()
+	whole_model.finish(w)?
+	assert (add_batches(w)??-1)==2
+	assert len(w.vertices)==6&&len(w.indices)==12
+	assert w.vertices[0].weights==0&&w.vertices[3].weights==1
+	assert drawn_model.fits_batch(w.drawn.meshes[0], w.drawn.meshes[0].batches[0], w.drawn.looks)
+	assert (add_batches(w)??-1)==0
+}
+
+test "shadows of solid parts are one draw" {
+	let w = _sample()
+	whole_model.finish(w)?
+	assert add_shadows(w)==2
+	assert w.drawn.meshes[0].shadow.count==6&&len(w.indices)==6
+	assert drawn_model.fits_shadow(w.drawn.meshes[0], w.drawn.looks)
+}
+
+test "parts of one material go together over the nodes" {
+	let w = _sample()
+	whole_model.finish(w)?
+	let r = merge(w, 20.0, [])?
+	assert r.why==""&&r.before==4&&r.after==2&&r.in_shadow==2
+	assert w.drawn.nodes[0].mesh==-1&&w.drawn.nodes[2].mesh==0
+	assert w.drawn.high.x==4.0&&len(w.vertices)==12
+}
+
+test "a node that stays keeps its mesh while others with it are merged" {
+	let w = _sample()
+	let _ = whole_model.add_node(w, "n2", -1, 0)
+	whole_model.finish(w)?
+	let r = merge(w, 20.0, ["n0"])?
+	assert r.after==4&&w.drawn.nodes[0].mesh==0&&w.drawn.nodes[1].mesh==-1
+	assert len(w.vertices)==6+12
+}

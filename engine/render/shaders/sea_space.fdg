@@ -1,0 +1,8 @@
+// From metres to the space of the matrix `Lens.clip`, for a host of the NEREID sea whose depth is not that of a plain lens: such a host compiles
+// its shaders with a file of its own in the place of this one.
+
+// p: metres from the eye over the unit of the host.
+fn place(p: vec3) -> vec3 { return p }
+
+// And back along a ray.
+fn way(d: float) -> float { return d }

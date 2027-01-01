@@ -1,0 +1,355 @@
+// Doors that lead into one another (nemilib/mechanics/PortalsRewind.h) and seams through which a place goes on somewhere else
+// (portals-rewind/Fold.h). A door is a rectangle that is open to the front; who goes in at the front of one comes out at the front of the
+// other. A seam is a pair of doors of the same size without a change of speed.
+use handling as hands
+use real
+use space
+
+const MANY = 4096 // bodies
+const FAR = 100000 // metres from the middle of the world
+const FASTEST = 1000 // m/s
+
+// A door as words: id, id of the other one, 1 for open, 1 if it calls itself otherwise than its owner does.
+const DOOR = 4
+// And as numbers: middle, direction of the front, up, half width, half height, how much faster one comes out.
+const DOOR_NUMBERS = 12
+const WIDE = 9
+const HIGH = 10
+const FASTER = 11
+
+// A body as numbers: place, speed, where it looks.
+const BODY = 9
+
+struct Doors[T] {
+	words: [long]
+	numbers: [T]
+}
+
+// The world of the owner. `loaded` tells whether the place in `ask` is there now.
+struct Around[T] {
+	ask: [T]
+	loaded: fn(int) -> bool
+}
+
+fn _zero[T: real.Real](like: T) -> T = real.whole(like, 0)
+fn _not_above[T: real.Real](a, b: T) -> bool = a<b||a==b
+
+fn _inside[T: real.Real](v: space.Three[T], most: T) -> bool {
+	let least = real.minus(most)
+	return _not_above(least, v.x)&&_not_above(v.x, most)&&_not_above(least, v.y)&&_not_above(v.y, most)&&_not_above(least, v.z)&&_not_above(v.z, most)
+}
+
+fn _in_world[T: real.Real](v: space.Three[T]) -> bool = _inside(v, real.whole(v.x, FAR))
+fn _same[T: real.Real](a, b: space.Three[T]) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _middle[T](n: [T], d: int) -> space.Three[T] = hands.at(n, DOOR_NUMBERS*d)
+fn _front[T](n: [T], d: int) -> space.Three[T] = hands.at(n, DOOR_NUMBERS*d+3)
+fn _up[T](n: [T], d: int) -> space.Three[T] = hands.at(n, DOOR_NUMBERS*d+6)
+
+// Seen from the door: to the right, up, before it.
+fn into[T: real.Real](n: [T], d: int, v: space.Three[T]) -> space.Three[T] {
+	let front = _front(n, d)
+	let up = _up(n, d)
+	return space.Three { x: space.dot(v, space.cross(up, front)), y: space.dot(v, up), z: space.dot(v, front) }
+}
+
+fn out_of[T: real.Real](n: [T], d: int, v: space.Three[T]) -> space.Three[T] {
+	let front = _front(n, d)
+	let up = _up(n, d)
+	return space.plus(space.plus(space.scaled(space.cross(up, front), v.x), space.scaled(up, v.y)), space.scaled(front, v.z))
+}
+
+// What goes into door `a` comes out of door `b`: right and depth change their sides.
+fn turned[T: real.Real](n: [T], a, b: int, v: space.Three[T]) -> space.Three[T] {
+	let l = into(n, a, v)
+	return out_of(n, b, space.Three { x: real.minus(l.x), y: l.y, z: real.minus(l.z) })
+}
+
+fn moved[T: real.Real](n: [T], a, b: int, p: space.Three[T]) -> space.Three[T] = space.plus(_middle(n, b), turned(n, a, b, space.gap(p, _middle(n, a))))
+
+// Where a way goes through a sound door from the front, seen from the door.
+fn hit[T: real.Real](n: [T], d: int, from, to: space.Three[T]) -> space.Three[T]? {
+	let zero = _zero(from.x)
+	let a = into(n, d, space.gap(from, _middle(n, d)))
+	let z = into(n, d, space.gap(to, _middle(n, d)))
+	if !(zero<a.z&&_not_above(z.z, zero)) { return none }
+	let place = space.plus(a, space.scaled(space.gap(z, a), a.z/(a.z-z.z)))
+	if n[DOOR_NUMBERS*d+WIDE]<real.size(place.x)||n[DOOR_NUMBERS*d+HIGH]<real.size(place.y) { return none }
+	return space.Three { x: place.x, y: place.y, z: zero }
+}
+
+fn _about_one[T: real.Real](v: space.Three[T]) -> bool {
+	let l = space.dot(v, v)
+	return real.ratio(l, 99, 100)<l&&l<real.ratio(l, 101, 100)
+}
+
+fn sound_door[T: real.Real](s: Doors[T], d: int) -> bool {
+	let w = DOOR*d
+	let i = DOOR_NUMBERS*d
+	let n = s.numbers
+	let zero = _zero(n[i])
+	if s.words[w]<=0||s.words[w+1]<=0||s.words[w]==s.words[w+1]||!_in_world(_middle(n, d)) { return false }
+	if _not_above(n[i+WIDE], zero)||_not_above(n[i+HIGH], zero)||_not_above(n[i+FASTER], zero)||real.whole(zero, 10)<n[i+FASTER] { return false }
+	return _about_one(_front(n, d))&&_about_one(_up(n, d))&&real.size(space.dot(_front(n, d), _up(n, d)))<real.ratio(zero, 1, 100)
+}
+
+fn sound[T: real.Real](s: Doors[T]) -> bool {
+	for d in 0..len(s.words)/DOOR {
+		if s.words[DOOR*d+3]!=0||!sound_door(s, d) { return false }
+		let other = hands.find(s.words, DOOR, s.words[DOOR*d+1])
+		if other<0||s.words[DOOR*other+1]!=s.words[DOOR*d] { return false }
+	}
+	return true
+}
+
+// The bodies that went through a door in this tick; `last` is the tick before, -1 for none. `before` holds the places at its start. `waits` holds
+// the bodies that may not go in again yet, with the tick from which on they may; it has room for all bodies behind them, and `told` gets how many
+// there are now. Gives in `through` which body goes from which door to which, in `after` its numbers, and how many went; -1 if something is not sound.
+fn cross[T: real.Real](s: Doors[T], last, tick, pause: long, ids: [long], before, now: [T], waits: [long], waiting: int, through: [int], after: [T], told: [int]) -> int {
+	if tick<=last||len(ids)>MANY||!sound(s) { return -1 }
+	for i in 0..len(ids) {
+		if ids[i]<=0||i>0&&ids[i-1]>=ids[i]||!_in_world(hands.at(now, BODY*i))||!_in_world(hands.at(before, 3*i))||!_inside(hands.at(now, BODY*i+3), real.whole(now[0], FASTEST)) { return -1 }
+	}
+	let doors = len(s.words)/DOOR
+	let n = s.numbers
+	var many = 0
+	var next: [long] = []
+	var w = 0
+	for i in 0..len(ids) {
+		while w<waiting&&waits[2*w]<ids[i] { // those that are not here this time
+			if waits[2*w+1]>tick {
+				push(next, waits[2*w])
+				push(next, waits[2*w+1])
+			}
+			w++
+		}
+		var until: long = 0
+		if w<waiting&&waits[2*w]==ids[i] {
+			until = waits[2*w+1]
+			w++
+		}
+		if tick>=until {
+			for d in 0..doors {
+				if s.words[DOOR*d+2]==0 { continue }
+				let to = hands.find(s.words, DOOR, s.words[DOOR*d+1])
+				if s.words[DOOR*to+2]==0 { continue }
+				if hit(n, d, hands.at(before, 3*i), hands.at(now, BODY*i))==none { continue }
+				let place = moved(n, d, to, hands.at(now, BODY*i))
+				let depth = into(n, to, space.gap(place, _middle(n, to))).z
+				let least = real.ratio(depth, 1, 100)
+				hands.put(after, BODY*many, depth<least ? space.plus(place, space.scaled(_front(n, to), least-depth)) : place)
+				hands.put(after, BODY*many+3, space.scaled(turned(n, d, to, hands.at(now, BODY*i+3)), n[DOOR_NUMBERS*d+FASTER]))
+				hands.put(after, BODY*many+6, turned(n, d, to, hands.at(now, BODY*i+6)))
+				through[3*many] = i
+				through[3*many+1] = d
+				through[3*many+2] = to
+				many++
+				until = tick+pause&0xFFFFFFFF
+				break
+			}
+		}
+		if until>tick {
+			push(next, ids[i])
+			push(next, until)
+		}
+	}
+	while w<waiting {
+		if waits[2*w+1]>tick {
+			push(next, waits[2*w])
+			push(next, waits[2*w+1])
+		}
+		w++
+	}
+	for i in 0..len(next) { waits[i] = next[i] }
+	told[0] = len(next)/2
+	return many
+}
+
+// ---- Seams. The two doors of one are doors 0 and 1 of `Doors`; the word 3 of a door is not looked at.
+
+const TURNS = 8 // how often a body may go through seams in one tick
+
+fn _near_one[T: real.Real](v: space.Three[T], error: T) -> bool = _not_above(real.size(space.dot(v, v)-real.whole(v.x, 1)), error)
+
+fn _seam[T: real.Real](s: Doors[T], d: int) -> bool {
+	let n = s.numbers
+	let i = DOOR_NUMBERS*d
+	let one = real.whole(n[0], 1)
+	let least = real.ratio(one, 1, 100)
+	let most = real.whole(one, 1000)
+	if s.words[DOOR*d+2]==0||!(n[i+FASTER]==one)||!_not_above(least, n[i+WIDE])||!_not_above(n[i+WIDE], most)||!_not_above(least, n[i+HIGH])||!_not_above(n[i+HIGH], most) { return false }
+	let error = real.ratio(one, 1, 4096)
+	let front = _front(n, d)
+	let up = _up(n, d)
+	return _inside(up, one)&&_inside(front, one)&&sound_door(s, d)&&_near_one(front, error)&&_near_one(up, error)&&_not_above(real.size(space.dot(front, up)), error)
+}
+
+fn _tolerance[T: real.Real](like: T) -> T = real.ratio(like, 1, 1000)
+
+// Do the doors agree on a place, a millimetre more or less?
+fn _agree[T: real.Real](n: [T], a, b: space.Three[T]) -> bool =
+	_inside(space.gap(moved(n, 0, 1, a), b), _tolerance(a.x))&&_inside(space.gap(moved(n, 1, 0, b), a), _tolerance(a.x))
+
+fn _on[T: real.Real](n: [T], d: int, x, y: T) -> space.Three[T] = space.plus(_middle(n, d), out_of(n, d, space.Three { x, y, z: _zero(x) }))
+
+struct Place[T] {
+	seen, world: space.Three[T] // from the door, and in the world
+}
+
+fn _nowhere[T: real.Real](like: T) -> Place[T] = Place { seen: hands.nothing(like), world: hands.nothing(like) }
+
+// The place on the other side of a seam for one on this side, which is seen from its door. Doors that are not an exact pair give none.
+fn beyond[T: real.Real](s: Doors[T], p: space.Three[T]) -> Place[T]? {
+	let n = s.numbers
+	let zero = _zero(p.x)
+	let wide = n[WIDE]
+	let high = n[HIGH]
+	if !_seam(s, 0)||!(p.z==zero)||!(_not_above(real.minus(wide), p.x)&&_not_above(p.x, wide)&&_not_above(real.minus(high), p.y)&&_not_above(p.y, high)) { return none }
+	if s.words[DOOR]!=s.words[1]||s.words[DOOR+1]!=s.words[0]||!_seam(s, 1)||!(wide==n[DOOR_NUMBERS+WIDE])||!(high==n[DOOR_NUMBERS+HIGH]) { return none }
+	if _inside(space.gap(_middle(n, 0), _middle(n, 1)), _tolerance(zero)) { return none }
+	for i in 0..4 {
+		let x = i<2 ? real.minus(wide) : wide
+		let y = i&1==0 ? real.minus(high) : high
+		let left = _on(n, 0, x, y)
+		let right = _on(n, 1, real.minus(x), y)
+		if !_in_world(left)||!_in_world(right)||!_agree(n, left, right) { return none }
+	}
+	let seen = space.Three { x: real.minus(p.x), y: p.y, z: zero }
+	let here = _on(n, 0, p.x, p.y)
+	let there = _on(n, 1, seen.x, seen.y)
+	if !_in_world(here)||!_in_world(there)||!_agree(n, here, there) { return none }
+	return Place { seen, world: there }
+}
+
+// What goes through a seam as numbers: from, to, speed, where it looks, up, half its width.
+const RAY = 0
+const FLIES = 1
+const WALKS = 2 // looks somewhere and has an up
+
+const FROM = 0
+const TO = 3
+const SPEED = 6
+const LOOKS = 9
+const UP = 12
+const RADIUS = 15
+
+fn _upright[T: real.Real](look, up: space.Three[T]) -> bool {
+	let one = real.whole(up.x, 1)
+	let error = _tolerance(one)
+	return _inside(up, one)&&_inside(look, one)&&_near_one(up, error)&&_near_one(look, error)&&_not_above(real.size(space.dot(look, up)), error)
+}
+
+// Moves it through the seam, in place: then `from` and `to` are the rest of its way. `spent`: the tick and how often it went through a seam in it.
+// With `ask_world` both ends of the rest must be there. Gives false and changes nothing if it can not go.
+fn pass[T: real.Real](s: Doors[T], b: [T], kind: int, tick: long, spent: [long], ask_world: bool, w: Around[T]) -> bool {
+	let n = s.numbers
+	let zero = _zero(b[0])
+	let speed = hands.at(b, SPEED)
+	let look = hands.at(b, LOOKS)
+	let up = hands.at(b, UP)
+	if kind==WALKS&&!_upright(look, up) { return false }
+	if tick<spent[0]||spent[1]>TURNS||tick==spent[0]&&spent[1]==TURNS { return false }
+	let one = real.whole(zero, 1)
+	let fastest = real.whole(zero, FASTEST)
+	if !_in_world(hands.at(b, FROM))||!_in_world(hands.at(b, TO))||!_inside(speed, fastest)||!_inside(look, one)||!_inside(up, one)||!_not_above(zero, b[RADIUS]) { return false }
+	if !_seam(s, 0) { return false }
+	let through = hit(n, 0, hands.at(b, FROM), hands.at(b, TO))
+	if through==none { return false }
+	let place = through??hands.nothing(zero)
+	if n[WIDE]-real.size(place.x)<b[RADIUS]||n[HIGH]-real.size(place.y)<b[RADIUS] { return false }
+	let other = beyond(s, place)
+	if other==none { return false }
+	let exit = other??_nowhere(zero)
+	let end = moved(n, 0, 1, hands.at(b, TO))
+	var fast = turned(n, 0, 1, speed)
+	var looks = turned(n, 0, 1, look)
+	var ups = turned(n, 0, 1, up)
+	if !_in_world(end)||!_inside(fast, fastest) { return false }
+	if zero<space.dot(look, look) {
+		looks = hands.heading(looks)
+		ups = hands.heading(space.gap(ups, space.scaled(looks, space.dot(looks, ups))))
+		if !_inside(looks, one)||!_inside(ups, one)||_tolerance(one)<real.size(space.dot(ups, ups)-one)||_tolerance(one)<real.size(space.dot(looks, looks)-one) { return false }
+	}
+	let was = hands.length(speed) // the numbers of a door that stands askew are rounded: keep the speed
+	let is = hands.length(fast)
+	if zero<was&&!(is==was) {
+		if _not_above(is, zero) { return false }
+		fast = space.scaled(fast, was/is)
+		if !_inside(fast, fastest) { return false }
+	}
+	if ask_world&&(!_there(w, exit.world)||!_there(w, end)) { return false }
+	hands.put(b, FROM, exit.world)
+	hands.put(b, TO, end)
+	hands.put(b, SPEED, fast)
+	hands.put(b, LOOKS, looks)
+	hands.put(b, UP, ups)
+	spent[1] = tick==spent[0] ? spent[1]+1 : 1
+	spent[0] = tick
+	return true
+}
+
+fn _there[T](w: Around[T], p: space.Three[T]) -> bool {
+	hands.put(w.ask, 0, p)
+	return w.loaded(0)
+}
+
+// The way across a seam for those who plan ways, as words: id, longest ticks; as numbers: cost and height of the jump. Gives in `ends` the middles of the
+// two doors if it is open: the seam is sound and both sides are there.
+fn way[T: real.Real](s: Doors[T], link: [long], numbers, ends: [T], w: Around[T]) -> bool {
+	let zero = _zero(numbers[0])
+	let found = beyond(s, hands.nothing(zero))
+	if found==none { return false }
+	let other = found??_nowhere(zero)
+	let from = _middle(s.numbers, 0)
+	if link[0]<=0||!_in_world(from)||!_in_world(other.world)||_same(from, other.world)||link[1]>36000 { return false }
+	if !_not_above(zero, numbers[0])||!_not_above(numbers[0], real.whole(zero, 100000))||!_not_above(zero, numbers[1])||!_not_above(numbers[1], real.whole(zero, 100)) { return false }
+	if !_there(w, from)||!_there(w, other.world) { return false }
+	hands.put(ends, 0, from)
+	hands.put(ends, 3, other.world)
+	return true
+}
+
+// What one sees at a place of the seam: that place on the other side, if the way with these ends is still that of the seam and all is there.
+fn seen[T: real.Real](s: Doors[T], p: space.Three[T], ends: [T], w: Around[T]) -> Place[T]? {
+	let place = beyond(s, p)?
+	let from = hands.at(ends, 0)
+	let to = hands.at(ends, 3)
+	if !_same(from, _middle(s.numbers, 0))||!_same(to, _middle(s.numbers, 1))||!_there(w, from)||!_there(w, to) { return none }
+	return _there(w, _on(s.numbers, 0, p.x, p.y))&&_there(w, place.world) ? place : none
+}
+
+fn _fix(n: long) -> real.Fix = real.Fix { raw: n*65536 }
+
+fn _pair() -> Doors[real.Fix] {
+	var n: [real.Fix] = []
+	for v in [0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 2, 1, 10, 0, 0, 1, 0, 0, 0, 1, 0, 1, 2, 1] { push(n, _fix(v)) }
+	return Doors { words: [3, 8, 1, 0, 8, 3, 1, 0], numbers: n }
+}
+
+test "what goes in at the front comes out at the front" {
+	let s = _pair()
+	assert sound(s)
+	let b = array(16, _fix(0))
+	b[2] = _fix(1)
+	b[5] = _fix(-2)
+	b[8] = _fix(-6)
+	b[11] = _fix(-1)
+	b[13] = _fix(1)
+	let spent: [long] = [0, 0]
+	let w = Around { ask: array(3, _fix(0)), loaded: i => true }
+	assert pass(s, b, WALKS, 10, spent, true, w)
+	assert b[0].raw==_fix(10).raw&&b[3].raw==_fix(12).raw&&b[6].raw==_fix(6).raw&&b[9].raw==_fix(1).raw
+	assert spent[0]==10&&spent[1]==1
+}
+
+test "a body waits before it goes in again" {
+	let s = _pair()
+	let now = array(9, _fix(0))
+	now[2] = _fix(-1)
+	let waits: [long] = [5, 90, 0, 0]
+	let told = [0]
+	assert cross(s, -1, 10, 2, [7], [_fix(0), _fix(0), _fix(1)], now, waits, 1, [0, 0, 0], array(9, _fix(0)), told)==1
+	assert told[0]==2&&waits[1]==90&&waits[2]==7&&waits[3]==12
+	assert cross(s, 10, 11, 2, [7], [_fix(0), _fix(0), _fix(1)], now, waits, 2, [0, 0, 0], array(9, _fix(0)), told)==0
+	assert cross(s, 11, 11, 2, [7], [_fix(0), _fix(0), _fix(1)], now, waits, 2, [0, 0, 0], array(9, _fix(0)), told)==-1
+}

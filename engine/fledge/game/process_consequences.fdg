@@ -1,0 +1,285 @@
+// PlanetConsequenceOwner.h and EvolvePlanetNaturalFalls.h.
+// GPU-TWIN and SIMD exempt for serial ECS archives and single receipt commits.
+use forest
+use game/archive as ar
+use game/match_run as run
+use game/num
+use game/outside
+use game/pairs
+use game/persistent_ecs as kept
+use game/pools
+use game/process_deadwood as deadwood
+use game/process_forest_config as policy
+use game/process_frame as frames
+use game/process_roots as roots
+use game/surface
+use game/vec
+use nature_falls as terra
+use planet_sites
+use plant_soil as soil
+use processes
+
+const ID = "worldprocess.planet_consequences"
+const LIMIT = 4096
+const STRUCTURE = 0
+const PLANT = 1
+const BOX = 0
+const SPHERE = 1
+const CAPSULE = 2
+
+value struct Key { kind:int,source,event,revision:u64,species,tick:long }
+value struct Rotation { x,y,z,w:num.Num }
+value struct Motion { position,linear,angular:vec.V3,rotation:Rotation,awake:bool }
+struct Body {
+	key: Key
+	body: str
+	shape: int
+	dimensions: vec.V3
+	density,friction: num.Num
+	motion: Motion
+	last: long
+}
+struct Resource { bodies:[Body] }
+struct Runtime { value:Resource? }
+
+fn fresh() -> Resource = Resource {bodies:[]}
+
+fn _copy(b: Body) -> Body = Body {
+	key:b.key,body:b.body,shape:b.shape,dimensions:b.dimensions,density:b.density,friction:b.friction,motion:b.motion,last:b.last
+}
+
+fn clone(x: Resource) -> Resource = Resource {bodies:map(x.bodies,_copy)}
+
+fn key(f: roots.Fall) -> Key = Key {
+	kind:PLANT,source:f.id.key,event:0,revision:f.revision,species:f.id.species,tick:long(f.tick)
+}
+
+fn same(a,b: Key) -> bool =
+	a.kind==b.kind&&a.source==b.source&&a.event==b.event&&a.revision==b.revision&&a.species==b.species&&a.tick==b.tick
+
+fn before(a,b: Key) -> bool {
+	if a.kind!=b.kind { return a.kind<b.kind }
+	if a.source!=b.source { return a.source<b.source }
+	if a.event!=b.event { return a.event<b.event }
+	if a.revision!=b.revision { return a.revision<b.revision }
+	return a.species==b.species ? a.tick<b.tick : a.species<b.species
+}
+
+fn _at(x: Resource,k: Key) -> int = pairs.lower_by(x.bodies,k,(a,b)=>before(a.key,b))
+
+fn has_body(x: Resource,k: Key) -> bool {
+	let i = _at(x,k)
+	return i<len(x.bodies)&&same(x.bodies[i].key,k)
+}
+
+fn _bounded(v: vec.V3,n: num.Num) -> bool =
+	v.x>= -n&&v.x<=n&&v.y>= -n&&v.y<=n&&v.z>= -n&&v.z<=n
+
+fn _bounded_q(q: Rotation) -> bool {
+	for v in [q.x,q.y,q.z,q.w] {
+		if num.steps(v)< -131072||num.steps(v)>131072 { return false }
+	}
+	return true
+}
+
+fn _norm(q: Rotation) -> num.Num = q.x*q.x+q.y*q.y+q.z*q.z+q.w*q.w
+
+fn _material(d,f: num.Num) -> bool = d>=num.one()&&d<=num.of(1000000)&&f>=num.zero()&&f<=num.of(10)
+fn _dimension(a: num.Num) -> bool = a>=num.ratio(1,50)&&a<=num.of(1000)
+
+fn valid(b: Body) -> bool {
+	let k = b.key
+	if k.tick<0||k.tick>=processes.NEVER||b.body==""||len(b.body)>128||b.last<k.tick||b.last>processes.NEVER { return false }
+	if k.kind==STRUCTURE {
+		if pools.unpacked(k.source).index==processes.NEVER||k.event==0||k.species!=0||k.revision!=0 { return false }
+	} else if k.kind!=PLANT||k.source==0||k.event!=0||k.species<=0||k.species>processes.NEVER||k.revision==0 { return false }
+	let m = b.motion
+	return b.shape>=BOX&&b.shape<=CAPSULE&&_material(b.density,b.friction)&&
+		_dimension(b.dimensions.x)&&_dimension(b.dimensions.y)&&_dimension(b.dimensions.z)&&
+		_bounded(m.position,num.of(1000000))&&_bounded(m.linear,num.of(1000))&&_bounded(m.angular,num.of(1000))&&
+		_bounded_q(m.rotation)&&num.size(_norm(m.rotation)-num.one())<=num.ratio(1,100)
+}
+
+fn blank() -> Body {
+	let zero = num.zero()
+	let one = num.one()
+	let rotation = Rotation {x:zero,y:zero,z:zero,w:one}
+	return Body {
+		key:Key {kind:STRUCTURE,source:0,event:0,revision:0,species:0,tick:0},body:"",shape:BOX,
+		dimensions:vec.V3 {x:one,y:one,z:one},density:num.of(1000),friction:num.ratio(1,2),last:processes.NEVER,
+		motion:Motion {position:vec.new_v3(),linear:vec.new_v3(),angular:vec.new_v3(),rotation,awake:true}
+	}
+}
+
+fn _body(a: ar.Archive,b: Body) -> Body {
+	let k = b.key
+	let kind = ar.small(a,k.kind,1)
+	let source = ar.unsigned(a,k.source)
+	let event = ar.unsigned(a,k.event)
+	let revision = ar.unsigned(a,k.revision)
+	let species = ar.half(a,k.species)
+	let tick = ar.half(a,k.tick)
+	let body = ar.text(a,b.body)
+	let shape = ar.small(a,b.shape,1)
+	let dimensions = ar.point(a,b.dimensions)
+	let density = ar.number(a,b.density)
+	let friction = ar.number(a,b.friction)
+	let m = b.motion
+	let position = ar.point(a,m.position)
+	let linear = ar.point(a,m.linear)
+	let angular = ar.point(a,m.angular)
+	let x = ar.number(a,m.rotation.x)
+	let y = ar.number(a,m.rotation.y)
+	let z = ar.number(a,m.rotation.z)
+	let w = ar.number(a,m.rotation.w)
+	let awake = ar.flag(a,m.awake)
+	let last = ar.half(a,b.last)
+	let out = Body {
+		key:Key {kind,source,event,revision,species,tick},body,shape,dimensions,density,friction,last,
+		motion:Motion {position,linear,angular,rotation:Rotation {x,y,z,w},awake}
+	}
+	if !valid(out) { ar.fail(a) }
+	return out
+}
+
+fn io(a: ar.Archive,x: Resource) -> Resource {
+	let out = fresh()
+	let n = ar.count(a,len(x.bodies),80)
+	if !a.ok||n>LIMIT {
+		ar.fail(a)
+		return out
+	}
+	for i in 0..n {
+		let b = _body(a,a.writing ? x.bodies[i] : blank())
+		if !a.ok { break }
+		if i>0&&!before(out.bodies[i-1].key,b.key) {
+			ar.fail(a)
+			break
+		}
+		push(out.bodies,b)
+	}
+	return out
+}
+
+fn _set(r: Runtime,v: Resource?) { r.value = v }
+fn install(r: run.Run) -> Runtime! {
+	if kept._find(r.parts,ID)>=0 { fail("planet consequences already installed") }
+	let p = Runtime {value:fresh()}
+	kept.resource(r.parts,ID,1,()=>p.value,x=>_set(p,x),fresh,io)
+	return p
+}
+
+fn stage(x: Resource,s: surface.Surface,b: Body) -> bool {
+	if len(x.bodies)>=LIMIT||!valid(b) { return false }
+	if let f = frames.frame(s,b.motion.position) {
+		if s.bodies[f.body].id!=b.body { return false }
+		let i = _at(x,b.key)
+		if i<len(x.bodies)&&same(x.bodies[i].key,b.key) { return false }
+		let rows = copy(x.bodies)
+		insert(rows,i,_copy(b))
+		x.bodies = rows
+		return true
+	}
+	return false
+}
+
+// FixedQuaternion.h, fxQuaternionFromBasis. The columns are right, up,
+// forward. Retain the component signs because they enter save checksums.
+fn rotation(x,y,z: vec.V3) -> Rotation? {
+	let one = num.one()
+	let zero = num.zero()
+	let eps = num.ratio(1,100)
+	for v in [x,y,z] {
+		for c in [v.x,v.y,v.z] {
+			if num.steps(c)< -131072||num.steps(c)>131072 { return none }
+		}
+		if num.size(vec.square(v)-one)>eps { return none }
+	}
+	if num.size(vec.dot(x,y))>eps||num.size(vec.dot(x,z))>eps||num.size(vec.dot(y,z))>eps||
+		num.size(vec.dot(outside.fixed_math_fx_cross(x,y),z)-one)>eps { return none }
+	let trace = x.x+y.y+z.z
+	let first = x.x>=y.y&&x.x>=z.z
+	let sq = trace>zero ? one+trace : first ? one+x.x-y.y-z.z : y.y>=z.z ? one+y.y-x.x-z.z : one+z.z-x.x-y.y
+	let s = num.times(num.root(num.most(zero,sq)),2)
+	if num.steps(s)<=128 { return none }
+	let t = num.part(s,4)
+	var q = Rotation {x:zero,y:zero,z:zero,w:one}
+	if trace>zero {
+		q = Rotation {x:(y.z-z.y)/s,y:(z.x-x.z)/s,z:(x.y-y.x)/s,w:t}
+	} else if first {
+		q = Rotation {x:t,y:(y.x+x.y)/s,z:(z.x+x.z)/s,w:(y.z-z.y)/s}
+	} else if y.y>=z.z {
+		q = Rotation {x:(y.x+x.y)/s,y:t,z:(z.y+y.z)/s,w:(z.x-x.z)/s}
+	} else {
+		q = Rotation {x:(z.x+x.z)/s,y:(z.y+y.z)/s,z:t,w:(x.y-y.x)/s}
+	}
+	if !_bounded_q(q) { return none }
+	let n = num.root(_norm(q))
+	if num.steps(n)<256 { return none }
+	return Rotation {x:q.x/n,y:q.y/n,z:q.z/n,w:q.w/n}
+}
+
+fn _capsule(c: policy.Capsule) -> bool =
+	_dimension(c.radius)&&_dimension(c.half_height)&&_material(c.density,c.friction)
+
+fn _axis(a: [num.Num],i: int) -> vec.V3 = vec.V3 {x:a[i],y:a[i+1],z:a[i+2]}
+
+fn _intent(s: surface.Surface,f: roots.Fall,c: policy.Capsule) -> Body? {
+	let frame = frames.frame(s,f.planted)?
+	if s.bodies[frame.body].id!=f.body_id { return none }
+	let u = frame.up
+	let h = f.tangent
+	let axes = array(9,num.zero())
+	if !planet_sites.trunk([u.x,u.y,u.z],[h.x,h.y,h.z],axes) { return none }
+	let up = _axis(axes,3)
+	let q = rotation(_axis(axes,0),up,_axis(axes,6))?
+	let position = surface.project(s,f.planted,num.zero())+up*(c.half_height+c.radius)
+	return Body {
+		key:key(f),body:f.body_id,shape:CAPSULE,dimensions:vec.V3 {x:c.radius,y:c.half_height,z:c.radius},
+		density:c.density,friction:c.friction,last:processes.NEVER,
+		motion:Motion {position,rotation:q,linear:vec.new_v3(),angular:vec.new_v3(),awake:true}
+	}
+}
+
+fn _stage(x: Resource,s: surface.Surface,f: roots.Fall,c: policy.Capsule) -> bool {
+	if let body = _intent(s,f,c) { return stage(x,s,body) }
+	return false
+}
+
+fn deliver(x: Resource,s: surface.Surface,d: roots.Delivery,f: roots.Fall,tick: long,c: policy.Capsule) -> bool {
+	if !_capsule(c) { return false }
+	let next = Resource {bodies:x.bodies}
+	if !roots.commit(d,f,tick,event=>_stage(next,s,event,c)) { return false }
+	x.bodies = next.bodies
+	return true
+}
+
+// PlanetArborCollision.h. Loss of wood reduces the cross-section, leaving
+// the total stem height intact until the minimum collision size is reached.
+fn derive(trunk: policy.Trunk,p: terra.Rooted,scale,fraction: num.Num,material: policy.Capsule) -> policy.Capsule? {
+	if trunk.species!=p.id.species||trunk.height<=0||trunk.radius<=0||scale<num.ratio(1,1000)||scale>num.of(10)||
+		fraction<=num.zero()||fraction>num.one()||p.roots.kind==soil.GRASS { return none }
+	var size = scale*num.ratio(soil.look(p.care).size,1000)
+	if p.roots.kind==soil.SHRUB { size = size*num.ratio(1,4) }
+	let half = num.ratio(trunk.height,200)*size
+	let least = num.ratio(1,50)
+	let radius = num.most(least,num.ratio(trunk.radius,100)*size*num.root(fraction))
+	let result = policy.Capsule {radius,half_height:num.most(least,half-radius),density:material.density,friction:material.friction}
+	if !_capsule(result) { return none }
+	return result
+}
+
+fn resolve(land: terra.Land,wood: deadwood.Resource,f: roots.Fall,trunk: policy.Trunk,scale: num.Num,material: policy.Capsule) -> policy.Capsule? {
+	let i = pairs.lower_by(wood.logs,f.id,(a,b)=>forest.plant_before(a.id,b))
+	if i>=len(wood.logs) { return none }
+	let log = wood.logs[i]
+	if !roots._same(log.id,f.id)||log.left==0||log.left>log.first||log.first>1000000000 { return none }
+	for p in land.plants {
+		if roots._same(p.id,f.id) {
+			if !p.fallen { return none }
+			let fraction = num.most(num.from_steps(1),num.ratio(long(log.left),long(log.first)))
+			return derive(trunk,p,scale,fraction,material)
+		}
+	}
+	return none
+}

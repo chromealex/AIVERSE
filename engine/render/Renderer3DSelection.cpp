@@ -1,7 +1,7 @@
 // The renderer owns the targets and schedules this pass after scene geometry.
 #include "Renderer3D.h"
 #include "Renderer3DDrawUniforms.h"
-#include "SelectionOutlineShaders.h"
+#include "shaders/generated/selection_outline.h"
 #include <cstring>
 
 namespace nemi::render {

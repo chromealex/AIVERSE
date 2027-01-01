@@ -1,0 +1,257 @@
+// Documents that go to C++ without a text of JSON that is written here and read there (engine/fledge/JsonOut.h).
+// A value is its kind, as in game_data.fdg, and how many items or members follow; behind a number, a text or a truth come its letters. A member is
+// the letters of its name and then its value. Letters are their number and then four of them in each number, the first one lowest.
+
+use game_data as data
+use json_part
+
+struct Out {
+	rows: [int]
+	buffer: [u8] // for digits
+}
+
+fn new_out() -> Out = Out { rows: [], buffer: array(40, 0) }
+
+fn _letters(o: Out, s: str) {
+	let size = len(s)
+	push(o.rows, size)
+	var at = 0
+	while at+4<=size {
+		push(o.rows, int(s[at])|int(s[at+1])<<8|int(s[at+2])<<16|int(s[at+3])<<24)
+		at += 4
+	}
+	if at==size { return }
+	var last = 0
+	for i in at..size { last = last|int(s[i])<<8*(i-at) }
+	push(o.rows, last)
+}
+
+fn _piece(o: Out, s: [u8], from, to: int) {
+	push(o.rows, to-from)
+	var at = from
+	while at+4<=to {
+		push(o.rows, int(s[at])|int(s[at+1])<<8|int(s[at+2])<<16|int(s[at+3])<<24)
+		at += 4
+	}
+	if at==to { return }
+	var last = 0
+	for i in at..to { last = last|int(s[i])<<8*(i-at) }
+	push(o.rows, last)
+}
+
+fn _head(o: Out, kind, count: int) {
+	push(o.rows, kind)
+	push(o.rows, count)
+}
+
+// An object or a list; that many members or items follow.
+fn object(o: Out, count: int) { _head(o, data.OBJECT, count) }
+
+fn list(o: Out, count: int) { _head(o, data.LIST, count) }
+
+// The same with a number that is not known yet: gives a place for `more`.
+fn open_object(o: Out) -> int {
+	object(o, 0)
+	return len(o.rows)-1
+}
+
+fn more(o: Out, place: int) { o.rows[place] = o.rows[place]+1 }
+
+// The name of a member, whose value follows.
+fn name(o: Out, s: str) { _letters(o, s) }
+
+fn word(o: Out, s: str) {
+	_head(o, data.TEXT, 0)
+	_letters(o, s)
+}
+
+// The same for a piece of a text.
+fn piece(o: Out, s: [u8], from, to: int) {
+	_head(o, data.TEXT, 0)
+	_piece(o, s, from, to)
+}
+
+fn name_piece(o: Out, s: [u8], from, to: int) { _piece(o, s, from, to) }
+
+// A number by its digits.
+fn digits(o: Out, s: str) {
+	_head(o, data.NUMBER, 0)
+	_letters(o, s)
+}
+
+fn truth(o: Out, v: bool) {
+	_head(o, data.TRUTH, 0)
+	_letters(o, v ? "true" : "false")
+}
+
+fn whole(o: Out, n: long) {
+	if n<0||n>=10000 {
+		digits(o, str(n))
+		return
+	}
+	_head(o, data.NUMBER, 0)
+	var rest = int(n)
+	var size = 1
+	var letters = '0'+rest%10
+	while rest>=10 {
+		rest = rest/10
+		letters = letters<<8|'0'+rest%10
+		size += 1
+	}
+	push(o.rows, size)
+	push(o.rows, letters)
+}
+
+// A number with at most `places` digits after the point; ties go to the even side.
+fn short(o: Out, v: f32, places: int) {
+	var one: u64 = 1
+	for _ in 0..places { one *= 10 }
+	let x = abs(f64(v))*f64(one)
+	if !(x<9e18) {
+		digits(o, json_part.short(v, places))
+		return
+	}
+	var n = u64(x)
+	let rest = x-f64(n)
+	if rest>0.5||rest==0.5&&n%2==1 { n += 1 }
+	_scaled(o, n, places, v<0.0)
+}
+
+// The same for f64 and up to 6 places, as printf rounds it.
+fn decimal(o: Out, v: f64, places: int) {
+	if v-v!=0.0||abs(v)>9e12 {
+		digits(o, v-v!=0.0 ? "0" : str(long(v)))
+		return
+	}
+	var one: long = 1
+	for _ in 0..places { one *= 10 }
+	let size = abs(v)
+	let whole = long(size)
+	// Two parts of the rest whose products have no rounding of their own.
+	let rest = size-f64(whole)
+	let high = floor(rest*67108864.0)/67108864.0
+	let low = (rest-high)*f64(one)
+	var n = long(high*f64(one))
+	let over = high*f64(one)-f64(n)-0.5
+	n += whole*one
+	if over>-low||over==-low&&n%2==1 { n += 1 }
+	_scaled(o, u64(n), places, v<0.0)
+}
+
+// n/10^places without zeros at its end.
+fn _scaled(o: Out, number: u64, places: int, below: bool) {
+	var n = number
+	var behind = n==0 ? 0 : places
+	while behind>0&&n%10==0 {
+		n = n/10
+		behind -= 1
+	}
+	// from the last digit to the first one
+	let last = len(o.buffer)
+	var at = last
+	while behind>0 {
+		at -= 1
+		o.buffer[at] = int('0'+n%10)
+		n = n/10
+		behind -= 1
+		if behind==0 {
+			at -= 1
+			o.buffer[at] = '.'
+		}
+	}
+	while n>0||at==last||o.buffer[at]=='.' {
+		at -= 1
+		o.buffer[at] = int('0'+n%10)
+		n = n/10
+	}
+	if below&&(last-at>1||o.buffer[at]!='0') {
+		at -= 1
+		o.buffer[at] = '-'
+	}
+	_head(o, data.NUMBER, 0)
+	_piece(o, o.buffer, at, last)
+}
+
+fn whole_at(o: Out, key: str, n: long) {
+	name(o, key)
+	whole(o, n)
+}
+
+fn word_at(o: Out, key, s: str) {
+	name(o, key)
+	word(o, s)
+}
+
+fn truth_at(o: Out, key: str, v: bool) {
+	name(o, key)
+	truth(o, v)
+}
+
+test "decimals" {
+	let o = new_out()
+	for v in [0.0, -0.000001, 1.5, -2.000005, 12.3456789, 100.0, 0.99999999, 0.5] { decimal(o, v, 5) }
+	let p = new_out()
+	for s in ["0", "0", "1.5", "-2", "12.34568", "100", "1", "0.5"] { digits(p, s) }
+	p.rows[1] = 0
+	assert len(o.rows)==len(p.rows)
+	for i in 0..len(o.rows) { assert o.rows[i]==p.rows[i] }
+}
+
+test "short numbers" {
+	for v in [0.0, 0.5, -0.25, 12.0, 1234.5678, 0.000001, -0.0000001, 100.0, 0.3] {
+		for places in [0, 3, 9] {
+			let o = new_out()
+			short(o, f32(v), places)
+			let p = new_out()
+			digits(p, json_part.short(f32(v), places))
+			assert len(o.rows)==len(p.rows)
+			for i in 0..len(o.rows) { assert o.rows[i]==p.rows[i] }
+		}
+	}
+}
+
+test "numbers and names" {
+	let o = new_out()
+	let at = open_object(o)
+	whole_at(o, "a", 1050)
+	more(o, at)
+	word_at(o, "maker", "x")
+	more(o, at)
+	let right = [data.OBJECT, 2, 1, 'a', data.NUMBER, 0, 4, '1'|'0'<<8|'5'<<16|'0'<<24, 5, 'm'|'a'<<8|'k'<<16|'e'<<24, 'r', data.TEXT, 0, 1, 'x']
+	assert len(o.rows)==len(right)
+	for i in 0..len(right) { assert o.rows[i]==right[i] }
+}
+
+// ---- without C++: the document as game_data.fdg has it
+
+struct _Way {
+	rows: [int]
+	at: int
+}
+
+fn _read_letters(w: _Way) -> str {
+	let size = w.rows[w.at]
+	let bytes: [u8] = array(size, 0)
+	for i in 0..size { bytes[i] = w.rows[w.at+1+i/4]>>8*(i%4)&255 }
+	w.at += 1+(size+3)/4
+	return str(bytes)
+}
+
+fn _read(w: _Way) -> data.Node {
+	let kind = w.rows[w.at]
+	let count = w.rows[w.at+1]
+	w.at += 2
+	let one = data.nothing()
+	one.kind = kind
+	if kind<data.LIST {
+		if kind!=data.NOTHING { one.text = _read_letters(w) }
+		return one
+	}
+	for _ in 0..count {
+		if kind==data.OBJECT { push(one.names, _read_letters(w)) }
+		push(one.items, _read(w))
+	}
+	return one
+}
+
+fn tree(rows: [int]) -> data.Node = _read(_Way { rows, at: 0 })

@@ -1,0 +1,387 @@
+// Walls of caves as solid bodies, and blocks of caves that get the collar of a hole (engine/world/TerraWeaveCavernsVolumeCollision.h, OwnedRimChunk.h and
+// OwnedRimGroup.h). Triangles are lists of nine numbers; places are in 1/65536 of a metre where nothing else is said.
+use cave_field
+use cave_hole
+use cave_rim
+use edge_set
+use math
+use real
+use solid_triangle
+
+const GOOD = 0
+const TOO_MANY = 1 // corners or triangles
+const NOT_VALID = 2 // a triangle is a line, or its corner is not a place in its block
+const ELSEWHERE = 3 // the cut would touch more than the shaft
+const NOT_CLOSED = 4 // the block does not fit its neighbours any more, or the collar does not fit the ground or the walls
+const NOT_EXACT = 5 // a place has more digits than a graphics card keeps
+
+fn _steps_of_cm(n: long) -> long = n>=0 ? (n*65536+50)/100 : -((50-n*65536)/100)
+
+// Triangles of a block that share corners in the same centimetre. `looks` has six numbers for each corner, the first three are its place in the block in
+// metres; `corner` is the corner of the block in centimetres and `size` its size, up to 640000. The answer: what went wrong, how many corners there are, three numbers in centimetres for
+// each of them, and then the corners of triangles.
+fn solid(looks: [f32], faces: [int], corner: [long], size: long, most: int) -> [long] {
+	let count = len(looks)/6
+	let known = array(count, -1)
+	var room = 64
+	while room<count*2 { room *= 2 }
+	let slots = array(room, -1)
+	let keys: [long] = []
+	let out: [long] = [GOOD, 0]
+	let sides: [long] = []
+	let end = f64(size)/100.0
+	for t in 0..len(faces)/3 {
+		let at = t*3
+		for k in at..at+3 {
+			let v = faces[k]
+			if v<0||v>=count { return [NOT_VALID] }
+			if known[v]<0 {
+				let x = f64(looks[v*6])
+				let y = f64(looks[v*6+1])
+				let z = f64(looks[v*6+2])
+				if !(x>=0.0&&y>=0.0&&z>=0.0&&x<=end&&y<=end&&z<=end) { return [NOT_VALID] }
+				let i = long(x*100.0+0.5)
+				let j = long(y*100.0+0.5)
+				let m = long(z*100.0+0.5)
+				let key = (i<<40)|(j<<20)|m
+				var s = int(unchecked(u64(key)*0x9e3779b97f4a7c15)>>40)&(room-1)
+				while slots[s]>=0&&keys[slots[s]]!=key { s = s+1&(room-1) }
+				if slots[s]<0 {
+					if len(keys)>=most { return [TOO_MANY] }
+					slots[s] = len(keys)
+					push(keys, key)
+					push(out, i)
+					push(out, j)
+					push(out, m)
+				}
+				known[v] = slots[s]
+			}
+			push(sides, known[v])
+		}
+		let a = int(sides[at])
+		let b = int(sides[at+1])
+		let c = int(sides[at+2])
+		if a==b||b==c||c==a||!_is_valid(out, a, b, c, corner) { return [NOT_VALID] }
+	}
+	out[1] = len(keys)
+	for x in sides { push(out, x) }
+	return out
+}
+fn _is_valid(out: [long], a, b, c: int, o: [long]) -> bool {
+	let i = a*3+2
+	let j = b*3+2
+	let k = c*3+2
+	return solid_triangle.is_valid(
+		_steps_of_cm(o[0]+out[i]), _steps_of_cm(o[1]+out[i+1]), _steps_of_cm(o[2]+out[i+2]), _steps_of_cm(o[0]+out[j]), _steps_of_cm(o[1]+out[j+1]),
+		_steps_of_cm(o[2]+out[j+2]), _steps_of_cm(o[0]+out[k]), _steps_of_cm(o[1]+out[k+1]), _steps_of_cm(o[2]+out[k+2])
+	)
+}
+
+// Blocks that a shaft goes through between a plane and the ground, `spacing` centimetres more to each side: the first block and the last one.
+fn blocks(s: cave_field.CaveShaft, plane, size: long, spacing: int) -> [long] {
+	let far = (long(s.radius)*3+1)/2+spacing
+	let low = cave_field.floor_of(plane*100, 65536)-spacing
+	return map(
+		[s.x-far, low, s.z-far, s.x+far, s.top+s.radius+spacing, s.z+far], x => cave_field.floor_of(x, size)
+	)
+}
+
+// Whether places are strictly between two corners and near the shaft.
+struct _Around {
+	low, high: [long]
+	x, z, far, top: f64
+}
+fn _around(box: [long], s: cave_field.CaveShaft) -> _Around {
+	let r = f64(s.radius)/100.0
+	return _Around { low: box[0..3], high: box[3..6], x: f64(s.x)/100.0, z: f64(s.z)/100.0, far: r*1.5, top: (f64(s.top)+f64(s.radius))/100.0 }
+}
+fn _is_in(a: _Around, x, y, z: long, fx, fy, fz: f64) -> bool {
+	if x<=a.low[0]||x>=a.high[0]||y<=a.low[1]||y>=a.high[1]||z<=a.low[2]||z>=a.high[2]||fy>a.top { return false }
+	return math.hypot(fx-a.x, fz-a.z)<=a.far
+}
+
+// Whether a ring is near the shaft and in the box (its smallest and largest corner).
+fn holds(ring, box: [long], s: cave_field.CaveShaft) -> bool {
+	let a = _around(box, s)
+	for i in 0..len(ring)/3 {
+		let k = i*3
+		if !_is_in(a, ring[k], ring[k+1], ring[k+2], f64(ring[k])/65536.0, f64(ring[k+1])/65536.0, f64(ring[k+2])/65536.0) { return false }
+	}
+	return true
+}
+
+// What is not above a plane, for several blocks: `first` has the first triangle of each block and the number of all, and gets the same for the answer. Only the
+// shaft may be above the plane. `state` gets what went wrong.
+fn trim[T: real.Real](tris: [T], first: [int], plane: T, box: [long], s: cave_field.CaveShaft, state: [int]) -> [T] {
+	let a = _around(box, s)
+	let out: [T] = []
+	for b in 0..len(first)-1 {
+		let from = first[b]
+		first[b] = len(out)/9
+		for t in from..first[b+1] {
+			let i = t*9
+			if plane<tris[i+1]||plane<tris[i+4]||plane<tris[i+7] {
+				for k in 0..3 {
+					let c = i+k*3
+					if !_is_in(
+						a, real.steps(tris[c]), real.steps(tris[c+1]), real.steps(tris[c+2]), real.float(tris[c]), real.float(tris[c+1]), real.float(tris[c+2])
+					) {
+						state[0] = ELSEWHERE
+						return []
+					}
+				}
+			}
+			if !cave_rim.trim_one(out, tris, i, plane) {
+				state[0] = NOT_VALID
+				return []
+			}
+		}
+	}
+	first[len(first)-1] = len(out)/9
+	return out
+}
+
+fn _is_same(p: [long], a, b: int) -> bool = p[a]==p[b]&&p[a+1]==p[b+1]&&p[a+2]==p[b+2]
+fn _corner(poly: [long], x, y, z: long) {
+	let n = len(poly)
+	if n>0&&poly[n-3]==x&&poly[n-2]==y&&poly[n-1]==z { return }
+	push(poly, x)
+	push(poly, y)
+	push(poly, z)
+}
+
+// The part of a flat piece above or below a plane across an axis. Two pieces that share an edge get the same corner on it.
+fn _clip(poly: [long], axis: int, plane: long, above: bool) -> [long] {
+	let out: [long] = []
+	let n = len(poly)/3
+	for i in 0..n {
+		let p = i*3
+		let q = (i+1)%n*3
+		let da = poly[p+axis]-plane
+		let db = poly[q+axis]-plane
+		if above ? da>=0 : da<=0 { _corner(out, poly[p], poly[p+1], poly[p+2]) }
+		if (da<0&&db>0)||(da>0&&db<0) {
+			let turned = edge_set.before(poly[q], poly[q+1], poly[q+2], poly[p], poly[p+1], poly[p+2])
+			let a = turned ? q : p
+			let b = turned ? p : q
+			let t = f64(plane-poly[a+axis])/f64(poly[b+axis]-poly[a+axis])
+			let c = map(range(0, 3), k => k==axis ? plane : poly[a+k]+long(math.round(f64(poly[b+k]-poly[a+k])*t)))
+			_corner(out, c[0], c[1], c[2])
+		}
+	}
+	if len(out)>3&&_is_same(out, 0, len(out)-3) { for _ in 0..3 { pop(out) } }
+	return out
+}
+
+// The part of a triangle in a block; what lies on a side between two blocks is in the one after it.
+fn _part(t: [long], i: int, low: [long], at: int, size: long) -> [long] {
+	var whole = true
+	for d in 0..3 {
+		let a = t[i+d]
+		let b = t[i+3+d]
+		let c = t[i+6+d]
+		let small = min(a, min(b, c))
+		let large = max(a, max(b, c))
+		let from = low[at+d]
+		if small>=from+size||large<from||(large==from&&small<from) { return [] }
+		if small<from||large>from+size { whole = false }
+	}
+	var poly = t[i..i+9]
+	if whole { return poly }
+	for d in 0..3 {
+		let from = low[at+d]
+		poly = _clip(poly, d, from, true)
+		poly = _clip(poly, d, from+size, false)
+		if len(poly)==0||all(range(0, len(poly)/3), k => poly[k*3+d]==from+size) { return [] }
+	}
+	return poly
+}
+
+// The triangles of a collar for each block: `low` has the smallest corner of each. The answer: what went wrong, how many triangles each block gets, and then the triangles.
+fn share(collar, low: [long], size: long) -> [long] {
+	let blocks = len(low)/3
+	let out: [long] = [GOOD]
+	for _ in 0..blocks { push(out, 0) }
+	var many = 0
+	for b in 0..blocks {
+		for t in 0..len(collar)/9 {
+			let p = _part(collar, t*9, low, b*3, size)
+			for k in 1..len(p)/3-1 {
+				let n = len(out)
+				for c in [0, k, k+1] { for d in 0..3 { push(out, p[c*3+d]) } }
+				if !solid_triangle.is_valid_at(out, n) { return [NOT_VALID] }
+				out[b+1] += 1
+				many += 1
+				if many>65534 { return [TOO_MANY] }
+			}
+		}
+	}
+	return out
+}
+
+// Whether blocks still fit each other and what is around them: sides between two of them have the same edges, and the others have those from before.
+// Blocks are given by their smallest corners; triangles come with the first one of each block and the number of all.
+fn fits[T: real.Real](before: [T], first_before: [int], after: [T], first: [int], low: [long], size: long) -> bool {
+	let n = len(low)/3
+	let sides: [edge_set.Edges] = []
+	for b in 0..n { for s in 0..6 { push(sides, _side(after, first[b], first[b+1], low, b, s, size)) } }
+	for b in 0..n {
+		for s in 0..6 {
+			let other = _beside(low, b, s, size)
+			if other>=0 {
+				if s%2==1&&!edge_set.same(sides[b*6+s], sides[other*6+s-1]) { return false }
+			} else if !edge_set.same(sides[b*6+s], _side(before, first_before[b], first_before[b+1], low, b, s, size)) { return false }
+		}
+	}
+	return true
+}
+fn _side[T: real.Real](t: [T], from, to: int, low: [long], b, s: int, size: long) -> edge_set.Edges {
+	return cave_hole.edges_of(t, from, to, s/2, low[b*3+s/2]+(s%2==1 ? size : 0))
+}
+// The block next to one, or -1.
+fn _beside(low: [long], b, s: int, size: long) -> int {
+	for o in 0..len(low)/3 {
+		var is_it = true
+		for d in 0..3 { if low[o*3+d]!=low[b*3+d]+(d==s/2 ? (s%2==1 ? size : -size) : 0) { is_it = false } }
+		if is_it { return o }
+	}
+	return -1
+}
+
+// Whether one triangle has each edge of the ground and two have each edge of the walls. Edges are six numbers each.
+fn closes[T: real.Real](tris: [T], ground, walls: [long]) -> bool {
+	let e = edge_set.edges()
+	for list in [ground, walls] {
+		for k in 0..len(list)/6 {
+			let i = k*6
+			if edge_set.use_edge(e, list[i], list[i+1], list[i+2], list[i+3], list[i+4], list[i+5])!=len(e.uses)-1 { return false }
+		}
+	}
+	let many = array(len(e.uses), 0)
+	var low: long = 9223372036854775807
+	for k in 0..len(e.uses) { low = min(low, min(e.ends[k*6+1], e.ends[k*6+4])) }
+	for t in 0..len(tris)/9 {
+		let i = t*9
+		let ay = real.steps(tris[i+1])
+		let by = real.steps(tris[i+4])
+		let cy = real.steps(tris[i+7])
+		if ay>=low&&by>=low { _count(many, e, tris, i, i+3) }
+		if by>=low&&cy>=low { _count(many, e, tris, i+3, i+6) }
+		if cy>=low&&ay>=low { _count(many, e, tris, i+6, i) }
+	}
+	for k in 0..len(many) { if many[k]!=(k<len(ground)/6 ? 1 : 2) { return false } }
+	return true
+}
+fn _count[T: real.Real](many: [int], e: edge_set.Edges, t: [T], a, b: int) {
+	let k = edge_set.find(e, real.steps(t[a]), real.steps(t[a+1]), real.steps(t[a+2]), real.steps(t[b]), real.steps(t[b+1]), real.steps(t[b+2]))
+	if k>=0 { many[k] += 1 }
+}
+
+// Triangles from a corner of the world as a graphics card has them: place and direction of each corner, six numbers. `corners` gets which triangles share
+// corners, and `state` what went wrong.
+fn exact[T: real.Real](tris: [T], corner: [T], corners, state: [int]) -> [f32] {
+	let count = len(tris)/3
+	var room = 64
+	while room<count*2 { room *= 2 }
+	let slots = array(room, -1)
+	let keys: [long] = []
+	let out: [f32] = []
+	for t in 0..count/3 {
+		let at = len(out)
+		for k in t*3..t*3+3 {
+			var h: u64 = 0
+			let first = len(keys)
+			for d in 0..3 {
+				let v = tris[k*3+d]-corner[d]
+				let s = real.steps(v)
+				let p = f32(real.float(v))
+				if abs(f64(p)*65536.0-f64(s))>=0.5 {
+					state[0] = NOT_EXACT
+					return []
+				}
+				push(out, p)
+				push(keys, s)
+				h = unchecked((h^u64(s))*0x9e3779b97f4a7c15)
+				h = h^h>>29
+			}
+			for _ in 0..3 { push(out, 0.0) }
+			var i = int(h&u64(room-1))
+			while slots[i]>=0&&!_is_same(keys, slots[i]*3, first) { i = i+1&(room-1) }
+			if slots[i]<0 {
+				slots[i] = first/3
+				if slots[i]>=65535 {
+					state[0] = TOO_MANY
+					return []
+				}
+			} else { for _ in 0..3 { pop(keys) } }
+			corners[k] = slots[i]
+		}
+		if !_direct(out, at) {
+			state[0] = NOT_VALID
+			return []
+		}
+	}
+	return out
+}
+fn _direct(p: [f32], at: int) -> bool {
+	let ux: f32 = p[at+6]-p[at]
+	let uy: f32 = p[at+7]-p[at+1]
+	let uz: f32 = p[at+8]-p[at+2]
+	let vx: f32 = p[at+12]-p[at]
+	let vy: f32 = p[at+13]-p[at+1]
+	let vz: f32 = p[at+14]-p[at+2]
+	let x: f32 = uy*vz-uz*vy
+	let y: f32 = uz*vx-ux*vz
+	let z: f32 = ux*vy-uy*vx
+	let all: f32 = x*x+y*y+z*z
+	if all<=0.0 { return false }
+	let far: f32 = f32(math.sqrt(f64(all)))
+	let tiny: f32 = 0.00000001
+	let one: f32 = 1.0
+	let by: f32 = far>tiny ? one/far : 0.0
+	for k in 0..3 {
+		let q = at+k*6+3
+		p[q] = x*by
+		p[q+1] = far>tiny ? y*by : one
+		p[q+2] = z*by
+	}
+	return true
+}
+
+test "corners in the same centimetre are one" {
+	let looks: [f32] = []
+	for p in [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0, 0.001, 0.0], [0.0, 1.0, 0.0], [0.0, 1.0, 1.0]] {
+		for x in p { push(looks, f32(x)) }
+		for _ in 0..3 { push(looks, 0.0) }
+	}
+	let r = solid(looks, [0, 1, 2, 3, 4, 5], [-200, 0, 0], 100, 99)
+	assert r[0]==GOOD&&r[1]==4&&len(r)==2+4*3+6
+	for i in 0..6 { assert r[14+i]==[0, 1, 2, 1, 2, 3][i] }
+	assert solid(looks, [0, 1, 3], [0, 0, 0], 100, 99)[0]==NOT_VALID&&solid(looks, [0, 1, 2], [0, 0, 0], 99, 99)[0]==NOT_VALID
+	assert solid(looks, [0, 1, 2], [0, 0, 0], 100, 2)[0]==TOO_MANY&&solid(looks, [0, 1, 9], [0, 0, 0], 100, 99)[0]==NOT_VALID
+}
+
+test "a triangle is shared by the blocks it is in" {
+	let one: long = 65536
+	let t = [one/2, one/2, one/2, one*3/2, one/2, one/2, one/2, one/2+100, one*3/2]
+	let r = share(t, [0, 0, 0, one, 0, 0, 0, 0, one, one, 0, one], one)
+	assert r[0]==GOOD&&r[1]==2&&r[2]==1&&r[3]==1&&r[4]==0&&len(r)==5+4*9
+	// One that lies between two blocks is in the second one.
+	let flat = [one, 0, 0, one, one, 0, one, 0, one]
+	assert share(flat, [0, 0, 0, one, 0, 0], one)[1]==0&&share(flat, [0, 0, 0, one, 0, 0], one)[2]==1
+	let s = map(t, x => real.Fix { raw: x })
+	let parts = map(r[5..len(r)], x => real.Fix { raw: x })
+	assert fits(parts, [0, 2, 3, 4, 4], parts, [0, 2, 3, 4, 4], [0, 0, 0, one, 0, 0, 0, 0, one, one, 0, one], one)
+	assert !fits(parts, [0, 2, 3, 4, 4], parts, [0, 1, 3, 4, 4], [0, 0, 0, one, 0, 0, 0, 0, one, one, 0, one], one)
+	assert closes(s, [t[0], t[1], t[2], t[3], t[4], t[5]], [])&&!closes(s, [], [t[0], t[1], t[2], t[3], t[4], t[5]])
+}
+
+test "places are exact near the corner of a block" {
+	let p = map([65536, 0, 0, 131072, 0, 0, 65536, 0, -65536], x => real.Fix { raw: x })
+	let corners = array(3, 0)
+	let state = [0]
+	let r = exact(p, map([65536, 0, 0], x => real.Fix { raw: x }), corners, state)
+	assert state[0]==GOOD&&r[0]==0.0&&r[6]==1.0&&r[4]==1.0&&corners[2]==2
+	exact(p, map([long(65536)*3000+1, 0, 0], x => real.Fix { raw: x }), corners, state)
+	assert state[0]==NOT_EXACT
+}

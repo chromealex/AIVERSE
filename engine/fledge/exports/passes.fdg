@@ -1,0 +1,297 @@
+// What engine/render needs of the passes of a frame, beside exports/render.fdg.
+use frame_graph
+use frame_plan
+use gpu
+use gpu_draw
+use json_tree
+use lens_focus
+use post_compositor
+use post_chain
+use post_draw
+use post_eye
+use post_finish
+use post_lens
+use post_frame
+use post_passes
+use post_picture
+use post_programs
+use post_report
+use post_scene
+use post_store
+use post_together
+use post_traced
+use ray_mirror
+use relief_history
+use relief_pieces
+use relief_pixels
+
+fn _store(door: ptr, rows: [long]) -> post_store.Store = post_store.Store { g: gpu.Gpu { door }, rows }
+
+// ---- the pictures of PRISMA
+
+@export(nemi_fdg_store_wait) fn store_wait(door: ptr, rows: [long], texture: int) { post_store.wait_for(_store(door, rows), texture, 0) }
+
+@export(nemi_fdg_store_collect) fn store_collect(door: ptr, rows: [long], done: long) { post_store.collect(_store(door, rows), done) }
+
+@export(nemi_fdg_store_release) fn store_release(door: ptr, rows: [long], all: bool) { post_store.release(_store(door, rows), all) }
+
+@export(nemi_fdg_store_size) fn store_size(door: ptr, rows: [long], width, height: int, make: bool) -> long {
+	let s = _store(door, rows)
+	return make ? post_store.size_of(s, width, height) : post_store.known_size(s, width, height)
+}
+
+@export(nemi_fdg_store_retire_others) fn store_retire_others(door: ptr, rows: [long], sizes: [int]) -> int = post_store.retire_others(_store(door, rows), sizes)
+
+@export(nemi_fdg_store_target) fn store_target(door: ptr, rows: [long], owner: long, role, width, height, format: int, smooth: bool, label: str) -> int {
+	return post_store.target(_store(door, rows), owner, role, width, height, format, smooth, label)
+}
+
+@export(nemi_fdg_store_depth) fn store_depth(door: ptr, rows: [long], owner: long, width, height: int, scratch: bool) -> int {
+	return post_store.depth(_store(door, rows), owner, width, height, scratch)
+}
+
+@export(nemi_fdg_store_storage) fn store_storage(door: ptr, rows: [long], owner: long) -> bool {
+	let s = _store(door, rows)
+	return post_store.give_storage(s, post_store.find_key(s, owner, post_store.SCENE))
+}
+
+@export(nemi_fdg_store_other_scene) fn store_other_scene(door: ptr, rows: [long], width, height, format, other: int) -> bool {
+	return post_store.prepare_other_scene(_store(door, rows), width, height, format, other)
+}
+
+@export(nemi_fdg_store_drop_others) fn store_drop_others(door: ptr, rows: [long]) { post_store.drop_other_scenes(_store(door, rows)) }
+
+@export(nemi_fdg_store_waiting) fn store_waiting(door: ptr, rows, out: [long]) { post_store.count_waiting(_store(door, rows), out) }
+
+@export(nemi_fdg_store_memory) fn store_memory(door: ptr, rows, views, owned, view_out, out: [long]) {
+	post_store.count_memory(_store(door, rows), views, owned, view_out, out)
+}
+
+// ---- its passes
+
+struct DrawnWith {
+	owner: long
+	triangle: int
+	passes: int // that were drawn before
+	hdr: bool
+}
+
+fn _drawing(door: ptr, rows: [long], pipelines: [int], w: DrawnWith) -> post_draw.Drawing {
+	return post_draw.Drawing { s: _store(door, rows), owner: w.owner, pipelines, triangle: w.triangle, hdr: w.hdr, passes: w.passes, error: "" }
+}
+
+@export(nemi_fdg_post_pass) fn post_pass(door: ptr, rows: [long], w: DrawnWith, to: post_draw.Picture, pipeline: int, numbers: [f32], textures: [int]) -> int {
+	let d = _drawing(door, rows, [], w)
+	post_draw.pass_over(d, to, pipeline, numbers, textures)
+	return d.passes
+}
+
+// `way`: 0 as they stand, 1 through a graph, 2 with the way down of the glow in the pool of the graph. `drawn`: the passes that were drawn, with
+// those before, and the picture. Gives an error.
+@export(nemi_fdg_post_run_steps) fn post_run_steps(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, steps: [int], numbers: [f32], result, way: int, drawn: [int]) -> str {
+	let d = _drawing(door, rows, pipelines, w)
+	let count = len(steps)/6
+	drawn[1] = way==0 ? post_draw.run_steps(d, source, steps, numbers, 0, count, result) : post_draw.run_step_graph(d, source, steps, numbers, 0, count, result, way==2)
+	drawn[0] = d.passes
+	return d.error
+}
+
+// The numbers of a compositor: how many pictures, passes, the output, then three for each picture, four for each pass and the order.
+@export(nemi_fdg_compositor_read) fn compositor_read(doc: str, amounts: [f32], shader: fn(int) -> bool) -> [int]! {
+	let c = post_compositor.read(json_tree.read(doc)?, shader)?
+	for i in 0..len(c.amounts) { amounts[i] = c.amounts[i] }
+	let out: [int] = [len(c.names), len(c.order), c.output]
+	for list in [c.pictures, c.passes, c.order] { for v in list { push(out, v) } }
+	return out
+}
+
+@export(nemi_fdg_compositor_run) fn compositor_run(door: ptr, rows: [long], w: DrawnWith, scene: post_draw.Picture, form: [int], amounts: [f32], cameras: [int], flip, seconds: f32, drawn: [int], program: fn(int) -> int, image: fn(int, int) -> int) -> post_compositor.CompositorEnd {
+	let d = _drawing(door, rows, [], w)
+	let pictures = 3+form[0]*post_compositor.PICTURE
+	let passes = pictures+form[1]*post_compositor.PASS
+	let c = post_compositor.Compositor { names: [], pictures: form[3..pictures], passes: form[pictures..passes], order: form[passes..passes+form[1]], amounts, output: form[2] }
+	let out = post_compositor.compose(d, scene, c, cameras, flip, seconds, program, image)
+	drawn[0] = d.passes
+	return out
+}
+
+@export(nemi_fdg_compositor_program) fn compositor_program(does: int) -> int = post_compositor.program_of(does)
+
+// ---- passes with the depth of the scene; `drawn` as above
+
+fn _said(d: post_draw.Drawing, drawn: [int], picture: post_draw.Picture) {
+	drawn[0] = d.passes
+	drawn[1] = picture.texture
+}
+
+@export(nemi_fdg_scene_corners) fn scene_corners(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, view: [f32], s: post_passes.PassView, scene, depth: int, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.corners(d, v, view, s, scene, depth))
+}
+
+@export(nemi_fdg_scene_mirror) fn scene_mirror(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, view: [f32], s: post_passes.PassView, scene, depth, surfaces, turn: int, plain, models: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.mirror(d, v, view, s, scene, depth, surfaces, turn, plain, models))
+}
+
+@export(nemi_fdg_scene_movement) fn scene_movement(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, view, before: [f32], s: post_passes.PassView, scene, depth, things: int, known: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.movement(d, view, before, s, scene, depth, things, known))
+}
+
+@export(nemi_fdg_scene_shutter) fn scene_shutter(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: [f32], s: post_passes.PassView, picture, moved, depth, covered: int, cover: bool, drawn: [int]) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_scene.shutter(d, v, s, picture, moved, depth, covered, cover))
+}
+
+@export(nemi_fdg_scene_focus) fn scene_focus(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: [f32], s: post_passes.PassView, l: post_passes.ViewLens, picture, depth: int, drawn: [int]) -> post_passes.Focused {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_scene.focus(d, v, s, l, picture, depth)
+	_said(d, drawn, out.picture)
+	return out.metres
+}
+
+@export(nemi_fdg_eye_look) fn eye_look(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, before: post_eye.Eye, v: [f32], a: post_eye.EyeAsk, r: post_chain.MeterRegion, scene: post_draw.Picture, flipped: bool, drawn: [int], program: fn(int) -> bool) -> post_eye.EyeSeen {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_eye.look(d, before, v, a, r, scene, flipped, program)
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- the lens of close views: textures of the picture and of black are in the frame
+
+@export(nemi_fdg_lens_blur) fn lens_blur(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: lens_focus.LensView, l: lens_focus.LensSettings, s: post_passes.PassView, a: post_lens.LensFrame, before: post_lens.LensEye, old: lens_focus.LensGovernor, drawn: [int], program: fn(int) -> bool) -> post_lens.LensDrawn {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_lens.blur(d, v, l, s, a, before, old, program)
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- what became of an effect; `out`: asked, ready, drawn, worse
+
+@export(nemi_fdg_effect_told) fn effect_told(r: post_report.PostRan, pipelines: [int], kind: int, v: [f32], on: bool, least: int, has_text: bool, traced, foreign: str, out: [bool]) -> str {
+	let t = post_report.told(r, pipelines, kind, v, on, least, has_text, traced, foreign)
+	out[0] = t.asked
+	out[1] = t.ready
+	out[2] = t.drawn
+	out[3] = t.worse
+	return t.why
+}
+
+// ---- reflections with rays, see post_traced.TracedFrom
+
+@export(nemi_fdg_traced_govern) fn traced_govern(before: post_traced.TracedGovernor, v: [f32], t: post_traced.TracedTimes) -> post_traced.TracedGovernor { return post_traced.govern(before, v, t) }
+
+@export(nemi_fdg_traced_paths) fn traced_paths(points: [u8], count: long) -> post_traced.TracedPaths { return post_traced.paths(points, count) }
+
+@export(nemi_fdg_traced) fn traced(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v, mirror_numbers: [f32], s: post_passes.PassView, a: post_traced.TracedAsk, eye: post_traced.TracedEye,
+	view, before, before_inverse: [f32], scene: ray_mirror.MirrorScene, raster, glow, probes: [f32], grid: ray_mirror.MirrorGrid, lights, cells, order, buffers: [u32],
+	mirror: [long], kernels, smooth: [int], drawn: [int], why: str, program, open: fn(int) -> bool, say: fn(int, str),
+) -> post_traced.TracedDrawn {
+	let d = _drawing(door, rows, pipelines, w)
+	let from = post_traced.TracedFrom {
+		view, before, before_inverse, scene, light: ray_mirror.MirrorLight { raster, glow, probes }, grid, lights, cells, order, buffers, mirror, kernels, smooth,
+		program, open, say
+	}
+	let out = post_traced.trace(d, v, mirror_numbers, s, a, eye, from, why)
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- frames brought together, see post_together.TogetherFrom
+
+@export(nemi_fdg_together) fn together(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, v: [f32], s: post_passes.PassView, a: post_together.TogetherAsk, eye: post_together.TogetherEye, view, before: [f32],
+	list: [relief_history.ReliefReceiver], flat: [relief_pieces.ReliefPiece], patches: [relief_pieces.ReliefPatch], triangles: [relief_pieces.ReliefFace],
+	scales: [relief_pixels.ReliefScale], page: [f32], drawn: [int], program: fn(int) -> bool, planned: fn(int, int, int) -> int, first: fn(int, int) -> bool, paged: fn(int) -> int,
+) -> post_together.TogetherDrawn {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_together.bring(d, v, s, a, eye, post_together.TogetherFrom { view, before, list, pieces: flat, patches, triangles, scales, page, program, planned, first, paged })
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- the last passes
+
+value struct OutPass {
+	r, g, b, a, far: f32
+	color, depth: int
+	clear, clear_depth, linked: bool
+}
+
+fn _out(to: OutPass) -> gpu_draw.PassDesc = gpu_draw.PassDesc { color: to.color, depth: to.depth, clear: to.clear, clear_depth: to.clear_depth, r: to.r, g: to.g, b: to.b, a: to.a, far: to.far, linked: to.linked }
+
+@export(nemi_fdg_post_finish) fn post_finish_all(door: ptr, rows: [long], pipelines: [int], w: DrawnWith, to: OutPass, e: post_finish.PostEnding, pipeline: int, numbers: [f32], textures: [int], smaa, fxaa, fsr: [f32], drawn: [int]) -> post_finish.PostEnded {
+	let d = _drawing(door, rows, pipelines, w)
+	let done = post_finish.finish(d, _out(to), e, pipeline, numbers, textures, smaa, fxaa, fsr)
+	drawn[0] = d.passes
+	return done
+}
+
+// ---- the end of a frame, see post_picture.fdg; `say` hears what went wrong
+
+fn _tell(d: post_draw.Drawing, drawn: [int], say: fn(str)) {
+	drawn[0] = d.passes
+	if d.error!="" { say(d.error) }
+}
+
+@export(nemi_fdg_picture_glow) fn picture_glow(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, kinds: [int], values, view: [f32], l: post_picture.PictureLight, drawn: [int],
+	program: fn(int) -> bool, named: fn(int), say: fn(str),
+) -> post_picture.PictureGlow {
+	let d = _drawing(door, rows, pipelines, w)
+	let out = post_picture.glow(d, source, kinds, values, view, l, program, named)
+	_tell(d, drawn, say)
+	return out
+}
+
+@export(nemi_fdg_picture_smooth) fn picture_smooth(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, source: post_draw.Picture, v: [f32], level: int, flipped, graph: bool, drawn: [int], say: fn(str),
+) {
+	let d = _drawing(door, rows, pipelines, w)
+	_said(d, drawn, post_picture.smooth(d, source, v, level, flipped, graph))
+	_tell(d, drawn, say)
+}
+
+@export(nemi_fdg_picture_show) fn picture_show(
+	door: ptr, rows: [long], pipelines: [int], w: DrawnWith, to: OutPass, e: post_picture.PictureEnd, g: post_picture.PictureGlow, kinds: [int], values, view, waves: [f32],
+	water: post_frame.Underwater, wet: post_frame.LensWet, f: post_frame.PostView, drawn: [int], program: fn(int) -> bool, last: fn(int, bool) -> int, graph, picture: fn(int) -> int,
+	named: fn(int),
+) -> post_picture.PictureShown {
+	let d = _drawing(door, rows, pipelines, w)
+	let made = post_picture.PictureMakers { program, last, graph, picture }
+	let out = post_picture.show(d, _out(to), e, g, kinds, values, view, waves, water, wet, f, made, () => named(0))
+	drawn[0] = d.passes
+	return out
+}
+
+// ---- what is made once, see post_programs.fdg. `out`: shader and pipeline, or textures; 0 for what failed. Gives an error.
+
+@export(nemi_fdg_post_program) fn post_program(door: ptr, which: int, vertex, fragment, metal: str, out: [int]) -> str {
+	let made = post_programs.program(gpu.Gpu { door }, which, vertex, fragment, metal)
+	out[0] = made.shader
+	out[1] = made.pipeline
+	return made.error
+}
+
+@export(nemi_fdg_post_last_program) fn post_last_program(door: ptr, does: int, vertex, fragment, metal, graph_glsl, graph_metal, graph_color: str, graph_pictures: int, out: [int]) -> str {
+	let graph = post_programs.PostGraph { glsl: graph_glsl, metal: graph_metal, color: graph_color, pictures: graph_pictures }
+	let made = post_programs.last(gpu.Gpu { door }, does, vertex, fragment, metal, graph)
+	out[0] = made.shader
+	out[1] = made.pipeline
+	return made.error
+}
+
+@export(nemi_fdg_post_image) fn post_image(door: ptr, use_for: int, path: str, bytes: [u8], width, height: int, out: [int]) -> str {
+	let made = post_programs.image(gpu.Gpu { door }, use_for, path, bytes, width, height)
+	out[0] = made.texture
+	return made.error
+}
+
+@export(nemi_fdg_post_tables) fn post_tables(door: ptr, area, search: [u8], area_width, search_width: int, out: [int]) -> str {
+	let made = post_programs.tables(gpu.Gpu { door }, area, search, area_width, search_width)
+	out[0] = made.area
+	out[1] = made.search
+	return made.error
+}

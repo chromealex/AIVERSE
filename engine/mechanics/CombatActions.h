@@ -7,7 +7,9 @@
 #include "engine/core/Archive.h"
 #include "engine/core/FixedMath.h"
 #include "engine/core/Hash.h"
+#include "engine/fledge/InPlace.h"
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <optional>
@@ -29,56 +31,19 @@ inline Real wrapTurns(Real t){int64_t r=q16(t)%kQ16One;if(r>kQ16One/2)r-=kQ16One
 inline Real yawOf(Vec3 d){return fxAtan2Turns(d.x,d.z);}
 inline Vec3 rotateYaw(Vec3 v,Real yaw){auto c=fxCosTurns(yaw),s=fxSinTurns(yaw);return {v.x*c+v.z*s,v.y,v.z*c-v.x*s};}
 inline bool combatBounded(Vec3 p,Real m){return p.x>= -m&&p.x<=m&&p.y>= -m&&p.y<=m&&p.z>= -m&&p.z<=m;}
-inline bool valid(const CombatShape& s){
-    if(uint8_t(s.kind)>uint8_t(ShapeKind::Box)||!combatBounded(s.a,kCombatCoordLimit)||!combatBounded(s.b,kCombatCoordLimit)||s.radius<Real{}||s.radius>kCombatSizeLimit||s.yaw< -1_fx||s.yaw>1_fx)return false;
-    if(s.kind==ShapeKind::Box)return s.radius==Real{}&&s.half.x>=Real{}&&s.half.y>=Real{}&&s.half.z>=Real{}&&combatBounded(s.half,kCombatSizeLimit);
-    return true;
+namespace detail {
+static_assert(sizeof(CombatShape)==12*sizeof(Real)&&offsetof(CombatShape,a)==sizeof(Real)&&offsetof(CombatShape,yaw)==11*sizeof(Real)&&sizeof(CombatPose)==4*sizeof(Real));
+inline std::span<const Real,12> numbers(const CombatShape& s){return fledge::inPlace<const Real,12>(s);} // the first one holds the kind
+inline std::span<const Real,4> numbers(const CombatPose& p){return fledge::inPlace<const Real,4>(p.position);}
 }
+inline bool valid(const CombatShape& s){return fledge::soundShape<Real>(detail::numbers(s),int32_t(s.kind));}
 inline bool valid(const CombatPose& p){return combatBounded(p.position,kCombatCoordLimit)&&p.yaw>= -1_fx&&p.yaw<=1_fx;}
 inline CombatShape toWorld(const CombatShape& s,const CombatPose& p){
-    auto w=s;w.a=p.position+rotateYaw(s.a,p.yaw);w.b=p.position+rotateYaw(s.b,p.yaw);w.yaw=wrapTurns(s.yaw+p.yaw);return w;
-}
-namespace detail {
-inline Real pointSegmentSq(Vec3 p,Vec3 a,Vec3 b){
-    auto d=b-a;auto len=d.lengthSq();if(len <= Real{})return (p-a).lengthSq();
-    auto t=fxClamp((p-a).dot(d)/len,Real{},1_fx);return (p-(a+d*t)).lengthSq();
-}
-inline Real pointBoxSq(Vec3 p,const CombatShape& box){
-    auto l=rotateYaw(p-box.a,-box.yaw);Vec3 c{fxClamp(l.x,-box.half.x,box.half.x),fxClamp(l.y,-box.half.y,box.half.y),fxClamp(l.z,-box.half.z,box.half.z)};return (l-c).lengthSq();
-}
-// Squared distance from a point to the shape core (centre, segment or box); convex in the point.
-inline Real pointCoreSq(Vec3 p,const CombatShape& s){
-    if(s.kind==ShapeKind::Sphere)return (p-s.a).lengthSq();
-    if(s.kind==ShapeKind::Capsule)return pointSegmentSq(p,s.a,s.b);
-    return pointBoxSq(p,s);
-}
-// Deterministic integer ternary search over the segment parameter; the distance to a convex core is convex.
-inline Real segmentCoreSq(Vec3 a,Vec3 b,const CombatShape& other){
-    auto at=[&](int64_t raw){return pointCoreSq(a+(b-a)*fromQ16(raw),other);};
-    int64_t lo=0,hi=kQ16One;
-    while(hi-lo>2){int64_t m1=lo+(hi-lo)/3,m2=hi-(hi-lo)/3;if(at(m1)<=at(m2))hi=m2;else lo=m1;}
-    auto best=fxMin(at(0),at(kQ16One));for(auto t=lo;t<=hi;++t)best=fxMin(best,at(t));return best;
-}
-inline bool boxesOverlap(const CombatShape& a,const CombatShape& b){
-    auto d=b.a-a.a;if(fxAbs(d.y)>a.half.y+b.half.y)return false;
-    auto ca=fxCosTurns(a.yaw),sa=fxSinTurns(a.yaw),cb=fxCosTurns(b.yaw),sb=fxSinTurns(b.yaw);
-    // Local x/z axes projected onto the ground plane as (x,z).
-    const Vec2 axes[4]={{ca,-sa},{sa,ca},{cb,-sb},{sb,cb}};
-    for(auto n:axes){
-        auto ra=a.half.x*fxAbs(axes[0].dot(n))+a.half.z*fxAbs(axes[1].dot(n));
-        auto rb=b.half.x*fxAbs(axes[2].dot(n))+b.half.z*fxAbs(axes[3].dot(n));
-        if(fxAbs(Vec2{d.x,d.z}.dot(n))>ra+rb)return false;
-    }return true;
-}
+    auto w=s;fledge::placeShape<Real>(detail::numbers(s),detail::numbers(p),fledge::inPlace<Real,12>(w));return w;
 }
 // World-space overlap test; touching counts as overlapping. Invalid shapes never overlap.
 inline bool overlaps(const CombatShape& x,const CombatShape& y){
-    if(!valid(x)||!valid(y))return false;
-    if(x.kind==ShapeKind::Box&&y.kind==ShapeKind::Box)return detail::boxesOverlap(x,y);
-    const auto& p=x.kind==ShapeKind::Box?y:x;const auto& q=x.kind==ShapeKind::Box?x:y;
-    auto reach=p.radius+q.radius;auto limit=reach*reach;
-    if(p.kind==ShapeKind::Sphere)return detail::pointCoreSq(p.a,q)<=limit;
-    return detail::segmentCoreSq(p.a,p.b,q)<=limit;
+    return fledge::shapesOverlap<Real>(detail::numbers(x),int32_t(x.kind),detail::numbers(y),int32_t(y.kind));
 }
 
 // ---- Hitboxes keyed to attack frames (age since attack start), hurtboxes per body.
@@ -87,17 +52,22 @@ using HitboxSet=std::map<int64_t,std::vector<HitboxDef>>;              // attack
 struct Hurtbox {int64_t id=0;CombatShape shape;};
 struct CombatBody {int64_t id=0,team=0;CombatPose pose;std::vector<Hurtbox> hurtboxes;}; // team 0 = unaffiliated
 struct HitContact {int64_t target=0,hitbox=0,hurtbox=0;};
-inline bool valid(const AttackSet& defs,const HitboxSet& boxes){
-    if(!valid(defs)||boxes.size()>defs.size())return false;
-    for(const auto& [attack,list]:boxes){
-        auto it=defs.find(attack);if(it==defs.end()||list.empty()||list.size()>kCombatMaxShapes)return false;const auto& d=it->second;int64_t previous=0;
-        for(const auto& h:list){if(h.id<=previous||h.from>=h.to||h.from<d.windup||h.to>d.windup+d.active||!valid(h.shape))return false;previous=h.id;}
-    }return true;
+namespace detail {
+static_assert(sizeof(Real)==8&&sizeof(Hurtbox)==8*fledge::kStruckShapeWords&&offsetof(Hurtbox,shape)==8);
+static_assert(sizeof(HitboxDef)==8*fledge::kStrikingShapeWords&&offsetof(HitboxDef,from)==8&&offsetof(HitboxDef,to)==12&&offsetof(HitboxDef,shape)==16);
+static_assert(offsetof(CombatBody,team)==8&&offsetof(CombatBody,pose)==16&&sizeof(CombatBody)%8==0);
+// The shapes go one after another as they lie, so that Fledge reads them without taking them apart.
+template<class Shape> void addShapes(std::vector<int64_t>& to,const std::vector<Shape>& from){
+    const auto* first=reinterpret_cast<const int64_t*>(from.data());to.insert(to.end(),first,first+from.size()*sizeof(Shape)/8);
 }
-inline bool valid(const CombatBody& b,bool requireHurtboxes=true){
-    if(b.id<=0||b.team<0||!valid(b.pose)||b.hurtboxes.size()>kCombatMaxShapes||(requireHurtboxes&&b.hurtboxes.empty()))return false;
-    int64_t previous=0;for(const auto& h:b.hurtboxes){if(h.id<=previous||!valid(h.shape))return false;previous=h.id;}return true;
+inline const fledge::StrikerRows& strikerRows(const AttackSet& defs,const HitboxSet& boxes){
+    static thread_local fledge::StrikerRows r;
+    blowRows(defs,r.blows);r.groups.clear();r.starts.assign(1,0);r.shapes.clear();
+    for(const auto& [attack,all]:boxes){r.groups.push_back(attack);addShapes(r.shapes,all);r.starts.push_back(int32_t(r.shapes.size()/fledge::kStrikingShapeWords));}
+    return r;
 }
+}
+inline bool valid(const AttackSet& defs,const HitboxSet& boxes){return fledge::soundStrikes<Real>(detail::strikerRows(defs,boxes));}
 // World shapes of the hitboxes live on this tick; empty outside the active phase.
 inline std::vector<std::pair<int64_t,CombatShape>> activeHitboxes(const AttackSet& defs,const HitboxSet& boxes,const MeleeState& s,uint32_t tick,const CombatPose& pose){
     std::vector<std::pair<int64_t,CombatShape>> out;auto it=boxes.find(s.attack);
@@ -111,23 +81,22 @@ inline std::vector<std::pair<int64_t,CombatShape>> activeHitboxes(const AttackSe
 // state unchanged. Feed each contact to resolveCombatContact and the existing damage owner.
 inline std::optional<std::vector<HitContact>> collectMeleeHits(const AttackSet& defs,const HitboxSet& boxes,MeleeState& state,uint32_t tick,
     const CombatBody& attacker,std::span<const CombatBody> targets,bool friendlyFire=false){
-    if(!valid(defs,boxes)||!valid(attacker,false)||targets.size()>kCombatMaxBodies)return std::nullopt;
-    std::vector<std::size_t> order(targets.size());for(std::size_t i=0;i<order.size();++i){order[i]=i;if(!valid(targets[i]))return std::nullopt;}
-    std::sort(order.begin(),order.end(),[&](auto x,auto y){return targets[x].id<targets[y].id;});
-    for(std::size_t i=1;i<order.size();++i)if(targets[order[i]].id==targets[order[i-1]].id)return std::nullopt;
-    std::vector<HitContact> out;auto live=activeHitboxes(defs,boxes,state,tick,attacker.pose);if(live.empty())return out;
-    auto s=state;
-    for(auto index:order){
-        const auto& t=targets[index];
-        if(t.id==attacker.id||(!friendlyFire&&attacker.team!=0&&attacker.team==t.team)||std::binary_search(s.hitTargets.begin(),s.hitTargets.end(),t.id))continue;
-        std::optional<HitContact> found;
-        for(const auto& [hitbox,shape]:live){
-            for(const auto& hurt:t.hurtboxes)if(overlaps(shape,toWorld(hurt.shape,t.pose))){found=HitContact{t.id,hitbox,hurt.id};break;}
-            if(found)break;
-        }
-        if(found&&recordMeleeHit(defs,s,tick,t.id))out.push_back(*found);
+    if(targets.size()>kCombatMaxBodies)return std::nullopt;
+    struct Hurt {std::vector<int32_t> starts;std::vector<int64_t> shapes;std::vector<int32_t> found;};
+    static thread_local Hurt hurt;auto& [starts,shapes,found]=hurt;
+    starts.assign(1,0);shapes.clear();
+    for(const auto& t:targets){detail::addShapes(shapes,t.hurtboxes);starts.push_back(int32_t(shapes.size()/fledge::kStruckShapeWords));}
+    const auto& striker=detail::strikerRows(defs,boxes);
+    fledge::strikeBodies<Real>(striker,{state.attack,int64_t(tick)-int64_t(state.started),&attacker,attacker.hurtboxes.data(),attacker.hurtboxes.size(),
+        targets.data(),sizeof(CombatBody)/8,targets.size(),starts,shapes,state.hitTargets,friendlyFire},found);
+    if(found.size()==1)return std::nullopt;
+    std::vector<HitContact> out;out.reserve(found.size()/3);
+    for(std::size_t i=0;i+2<found.size();i+=3){
+        const auto id=targets[std::size_t(found[i])].id;
+        out.push_back({id,striker.shapes[std::size_t(found[i+1])*fledge::kStrikingShapeWords],shapes[std::size_t(found[i+2])*fledge::kStruckShapeWords]});
+        state.hitTargets.insert(state.hitTargets.begin()+fledge::risingSlot(state.hitTargets,id),id);
     }
-    state=std::move(s);return out;
+    return out;
 }
 
 // ---- Dodge: invulnerability window [invulnFrom,invulnTo) relative to start; cooldown counts from the dodge end.
@@ -143,13 +112,13 @@ inline bool dodgeInvulnerable(const DodgeConfig& c,const DodgeState& s,uint32_t 
 // (stamina, stagger, attack phase) runs only when a start is possible; spend atomically inside it.
 template<class Authorize>
 std::optional<bool> stepDodge(const DodgeConfig& c,DodgeState& s,uint32_t tick,bool requested,Authorize authorize){
-    if(!valid(c)||(s.initialized&&tick<=s.lastTick))return std::nullopt;
-    auto next=s;next.initialized=true;next.lastTick=tick;bool started=false;
-    uint64_t ready=uint64_t(tick)+c.duration+c.cooldown;
-    if(requested&&(!s.dodged||tick>=s.readyAt)&&!dodging(c,s,tick)&&ready<=std::numeric_limits<uint32_t>::max()&&authorize()){
-        next.dodged=true;next.started=tick;next.readyAt=uint32_t(ready);started=true;
-    }
-    s=next;return started;
+    auto run=[&](int32_t asked){
+        return fledge::dodge(fledge::inPlace<const uint32_t,4>(c.duration),fledge::inPlace<uint32_t,3>(s.started),fledge::inPlace<uint8_t,2>(s.dodged),tick,requested,asked);
+    };
+    auto done=run(0);
+    if(done==fledge::kCombatAsks){const bool allowed=authorize();done=run(allowed?1:2);}
+    if(done<0)return std::nullopt;
+    return done==1;
 }
 
 // ---- Guard: directional block arc (half angle in turns) and a perfect-parry window opened by raising the guard.
@@ -158,15 +127,10 @@ struct GuardConfig {Real halfArc=Real::fromRatio(1,8);uint32_t parryTicks=6,rear
 struct GuardState {uint32_t raisedAt=0,lastTick=0;bool raised=false,parryArmed=false,everRaised=false,initialized=false;};
 inline bool valid(const GuardConfig& c){return c.halfArc>=Real{}&&c.halfArc<=Real::fromRatio(1,2)&&c.parryTicks<=3600&&c.rearmTicks<=36000;}
 inline bool stepGuard(const GuardConfig& c,GuardState& s,uint32_t tick,bool held){
-    if(!valid(c)||(s.initialized&&tick<=s.lastTick))return false;
-    auto next=s;next.initialized=true;next.lastTick=tick;
-    if(held&&!s.raised){next.raised=true;next.parryArmed=!s.everRaised||tick-s.raisedAt>=c.rearmTicks;next.everRaised=true;next.raisedAt=tick;}
-    else if(!held)next.raised=false;
-    s=next;return true;
+    return fledge::stepGuard(c.halfArc,fledge::inPlace<const uint32_t,2>(c.parryTicks),fledge::inPlace<uint32_t,2>(s.raisedAt),fledge::inPlace<uint8_t,4>(s.raised),tick,held);
 }
 inline bool insideGuardArc(const GuardConfig& c,const CombatPose& defender,Vec3 attacker){
-    auto d=attacker-defender.position;if(d.x == Real{}&&d.z == Real{})return true;
-    return fxAbs(wrapTurns(yawOf(d)-defender.yaw))<=c.halfArc;
+    const auto d=attacker-defender.position;return fledge::guardCovers(c.halfArc,d.x,d.z,defender.yaw);
 }
 inline bool parryActive(const GuardConfig& c,const GuardState& s,uint32_t tick){return s.raised&&s.parryArmed&&tick>=s.raisedAt&&tick-s.raisedAt<c.parryTicks;}
 // Step dodge/guard for this tick first. Priority (from Melee.h): invulnerable > parry > block > hit.
@@ -185,36 +149,20 @@ inline bool valid(const PoiseConfig& c){
         &&c.recoveryDelay<=36000&&c.hitStunTicks<=3600&&c.blockStunTicks<=3600&&c.breakStunTicks<=3600&&c.parryStunTicks<=3600;
 }
 inline bool staggered(const PoiseState& s,uint32_t tick){return tick<s.stunUntil;}
-inline uint32_t stunEnd(uint32_t tick,uint32_t ticks){return uint32_t(std::min<uint64_t>(uint64_t(tick)+ticks,std::numeric_limits<uint32_t>::max()));}
-// Once per tick before contacts; recovery is exact regardless of how many ticks were skipped.
-inline bool stepPoise(const PoiseConfig& c,PoiseState& s,uint32_t tick){
-    if(!valid(c)||(s.initialized&&tick<=s.lastTick)||s.poise>c.maximum)return false;
-    auto next=s;next.lastTick=tick;
-    if(!s.initialized){next.initialized=true;next.poise=c.maximum;}
-    else if(s.broken){if(tick>=s.stunUntil){next.broken=false;next.poise=c.maximum;next.damaged=false;}}
-    else{
-        uint64_t from=std::max<uint64_t>(s.lastTick,s.damaged?uint64_t(s.lastDamage)+c.recoveryDelay:0);
-        if(tick>from){auto gain=uint64_t(c.recoveryPerTick)*(tick-from);next.poise=int64_t(std::min<uint64_t>(uint64_t(c.maximum),uint64_t(s.poise)+gain));}
-    }
-    s=next;return true;
+namespace detail {
+inline fledge::PoiseRows poiseRows(const PoiseConfig& c,PoiseState& s){
+    return {fledge::inPlace<const int64_t,3>(c.maximum),fledge::inPlace<const uint32_t,5>(c.recoveryDelay),fledge::inPlace<int64_t,1>(s.poise),fledge::inPlace<uint32_t,3>(s.lastDamage),fledge::inPlace<uint8_t,3>(s.broken)};
 }
+}
+// Once per tick before contacts; recovery is exact regardless of how many ticks were skipped.
+inline bool stepPoise(const PoiseConfig& c,PoiseState& s,uint32_t tick){return fledge::steadyPoise(detail::poiseRows(c,s),tick);}
 // Apply one resolved contact to the defender on the tick stepPoise ran. Parried/Evaded deal no poise damage;
 // apply the parry stagger to the attacker with applyParryStagger. damage is the owner's poise damage (milli).
 inline std::optional<PoiseResult> applyPoiseHit(const PoiseConfig& c,PoiseState& s,uint32_t tick,int64_t damage,MeleeContact contact){
-    if(!valid(c)||!s.initialized||s.lastTick!=tick||damage<0||damage>1000000000||uint8_t(contact)>uint8_t(MeleeContact::Evaded))return std::nullopt;
-    PoiseResult r;uint32_t stun=0;
-    if(contact==MeleeContact::Hit){r.poiseDamage=damage;stun=c.hitStunTicks;}
-    else if(contact==MeleeContact::Blocked){r.poiseDamage=damage*c.blockScaleMilli/1000;stun=c.blockStunTicks;}
-    if(s.broken){r.poiseDamage=0;r.stunUntil=s.stunUntil;return r;}
-    if(r.poiseDamage>0){s.poise-=r.poiseDamage;s.damaged=true;s.lastDamage=tick;}
-    if(s.poise<=0){s.poise=0;s.broken=true;r.broke=true;stun=std::max(stun,c.breakStunTicks);}
-    if(stun)s.stunUntil=std::max(s.stunUntil,stunEnd(tick,stun));
-    r.stunUntil=s.stunUntil;return r;
+    const auto done=fledge::shakePoise(detail::poiseRows(c,s),tick,damage,int32_t(contact));if(done<0)return std::nullopt;
+    return PoiseResult{done/2,(done&1)!=0,s.stunUntil};
 }
-inline bool applyParryStagger(const PoiseConfig& c,PoiseState& attacker,uint32_t tick){
-    if(!valid(c)||!attacker.initialized||attacker.lastTick!=tick)return false;
-    attacker.stunUntil=std::max(attacker.stunUntil,stunEnd(tick,c.parryStunTicks));return true;
-}
+inline bool applyParryStagger(const PoiseConfig& c,PoiseState& attacker,uint32_t tick){return fledge::parryStun(detail::poiseRows(c,attacker),tick);}
 // Stagger interrupts the current swing and its buffered follow-up; hit bookkeeping restarts with the next attack.
 inline void interruptMelee(MeleeState& s){s.attack=0;s.queued=0;s.hitTargets.clear();}
 
@@ -228,48 +176,25 @@ inline bool valid(const LockOnConfig& c){
     return c.range>Real{}&&c.range<=c.breakRange&&c.breakRange<=kCombatCoordLimit&&c.halfAngle>Real{}&&c.halfAngle<=Real::fromRatio(1,2)
         &&c.distanceWeight>=0&&c.distanceWeight<=1000000&&c.angleWeight>=0&&c.angleWeight<=1000000;
 }
-inline bool validCandidates(std::span<const LockCandidate> c){
-    if(c.size()>kCombatMaxBodies)return false;
-    std::vector<int64_t> ids;ids.reserve(c.size());
-    for(const auto& x:c){if(x.id<=0||!combatBounded(x.position,kCombatCoordLimit))return false;ids.push_back(x.id);}
-    std::sort(ids.begin(),ids.end());return std::adjacent_find(ids.begin(),ids.end())==ids.end();
+namespace detail {
+static_assert(sizeof(LockCandidate)==40&&offsetof(LockCandidate,position)==8&&offsetof(LockCandidate,targetable)==32);
+inline fledge::LockRows<Real> lockRows(const LockOnConfig& c,const CombatPose& viewer,std::span<const LockCandidate> candidates){
+    return {fledge::inPlace<const Real,3>(c.range),fledge::inPlace<const int64_t,2>(c.distanceWeight),numbers(viewer),candidates.data(),candidates.size()};
+}
 }
 inline std::optional<Real> lockScore(const LockOnConfig& c,const CombatPose& viewer,const LockCandidate& x){
-    if(!x.targetable)return std::nullopt;
-    auto d=x.position-viewer.position;auto distance=d.length();
-    if(distance>c.range)return std::nullopt;
-    auto angle=(d.x == Real{}&&d.z == Real{})?Real{}:fxAbs(wrapTurns(yawOf(d)-viewer.yaw));if(angle>c.halfAngle)return std::nullopt;
-    return (distance/c.range)*c.distanceWeight+(angle/c.halfAngle)*c.angleWeight;
+    const auto s=fledge::lockScore(detail::lockRows(c,viewer,{&x,1}));if(s<Real{})return std::nullopt;return s;
 }
-inline int64_t selectLockTarget(const LockOnConfig& c,const CombatPose& viewer,std::span<const LockCandidate> candidates){
-    int64_t best=0;Real bestScore{};
-    for(const auto& x:candidates)if(auto s=lockScore(c,viewer,x);s&&(!best||*s<bestScore||(*s==bestScore&&x.id<best))){best=x.id;bestScore=*s;}
-    return best;
-}
+inline int64_t selectLockTarget(const LockOnConfig& c,const CombatPose& viewer,std::span<const LockCandidate> candidates){return fledge::bestTarget(detail::lockRows(c,viewer,candidates));}
 // Once per tick. Break: target missing, untargetable or beyond breakRange. Toggle releases a held target or
 // acquires the best one. Switch picks the nearest angular neighbour on that side among scorable candidates
 // (no wrap-around), tie-broken by distance then ID; with no neighbour the lock is kept.
 inline std::optional<LockOnResult> stepLockOn(const LockOnConfig& c,LockOnState& s,uint32_t tick,const CombatPose& viewer,
     std::span<const LockCandidate> candidates,LockCommand cmd){
-    if(!valid(c)||!valid(viewer)||!validCandidates(candidates)||(s.initialized&&tick<=s.lastTick)||s.target<0||cmd.switchDirection< -1||cmd.switchDirection>1)return std::nullopt;
-    LockOnResult r;auto previous=s.target;int64_t target=s.target;const LockCandidate* current=nullptr;
-    if(target){
-        for(const auto& x:candidates)if(x.id==target)current=&x;
-        if(!current||!current->targetable||(current->position-viewer.position).lengthSq()>c.breakRange*c.breakRange){target=0;current=nullptr;r.broken=true;}
-    }
-    if(cmd.toggle){if(current){target=0;current=nullptr;}else target=selectLockTarget(c,viewer,candidates);}
-    else if(cmd.switchDirection&&current){
-        auto base=yawOf(current->position-viewer.position);const LockCandidate* pick=nullptr;Real pickDelta{},pickDistance{};
-        for(const auto& x:candidates){
-            if(x.id==target||!lockScore(c,viewer,x))continue;
-            auto d=x.position-viewer.position;auto delta=wrapTurns(yawOf(d)-base);
-            if((cmd.switchDirection>0&&delta<=Real{})||(cmd.switchDirection<0&&delta>=Real{}))continue;
-            auto magnitude=fxAbs(delta);auto distance=d.lengthSq();
-            if(!pick||magnitude<pickDelta||(magnitude==pickDelta&&(distance<pickDistance||(distance==pickDistance&&x.id<pick->id)))){pick=&x;pickDelta=magnitude;pickDistance=distance;}
-        }
-        if(pick)target=pick->id;
-    }
-    s.target=target;s.lastTick=tick;s.initialized=true;r.target=target;r.changed=target!=previous;return r;
+    if(candidates.size()>kCombatMaxBodies)return std::nullopt;
+    const auto done=fledge::holdTarget(detail::lockRows(c,viewer,candidates),fledge::inPlace<int64_t,1>(s.target),fledge::inPlace<uint32_t,1>(s.lastTick),fledge::inPlace<uint8_t,1>(s.initialized),tick,cmd.toggle,cmd.switchDirection);
+    if(done<0)return std::nullopt;
+    return LockOnResult{s.target,(done&1)!=0,(done&2)!=0};
 }
 
 // ---- Persistence (records for mechanics::save/load in Persistence.h; kinds 32..36 are reserved for combat-actions).

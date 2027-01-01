@@ -1,0 +1,460 @@
+// What the pages of Studio may send for a project: names, light, materials with their MACRO part, rigs of faces. A page helps its person, but
+// the check here is the one that counts. The hosts are apps/studio-native/Studio{FacialRig,ActorLighting}Document.h,
+// StudioLightingValidation.h, StudioMaterialValidation.h, StudioMacroMaterialPatch.h.
+// GPU-TWIN: exempt — checks of single values.
+// SIMD: exempt — as above.
+use game_data as data
+use json_tree
+use ops
+
+// ---- names
+
+// Of a file that Studio makes: letters, digits, '_' and '-'.
+fn is_name(s: str) -> bool {
+	if s==""||len(s)>64 { return false }
+	for c in s { if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||c=='_'||c=='-') { return false } }
+	return true
+}
+
+fn _label(at: data.Node) -> bool {
+	if at.kind!=data.TEXT||at.text==""||len(at.text)>128 { return false }
+	for c in at.text { if c<32||c==127 { return false } }
+	return true
+}
+
+// ---- numbers with their bounds
+
+const LIGHTING = 0 // of the whole map
+const LIGHT = 1
+const MATERIAL = 2
+const NEW_MATERIAL = 3
+
+struct _Bound { keys: str, low, high: f64 } // both belong to it
+
+fn _bounds(form: int) -> [_Bound] {
+	if form==LIGHTING {
+		return [_Bound { keys: " time clouds storm nightLevel ", low: 0.0, high: 1.0 },
+			_Bound { keys: " dayLength ", low: 0.0, high: 100000000.0 },
+			_Bound { keys: " sunVsmPageJobs ", low: 0.0, high: 32.0 }]
+	}
+	if form==LIGHT {
+		return [_Bound { keys: " x z ", low: -1000000.0, high: 1000000.0 },
+			_Bound { keys: " height ", low: -1000.0, high: 10000.0 },
+			_Bound { keys: " radius ", low: 0.0, high: 100000.0 },
+			_Bound { keys: " halo ", low: 0.0, high: 5.0 },
+			_Bound { keys: " flicker ", low: 0.0, high: 1.0 },
+			_Bound { keys: " rate ", low: 0.01, high: 30.0 },
+			_Bound { keys: " angle ", low: 2.0, high: 170.0 },
+			_Bound { keys: " pitch ", low: -10.0, high: 90.0 },
+			_Bound { keys: " yaw ", low: -360.0, high: 360.0 },
+			_Bound { keys: " sweep ", low: 0.0, high: 180.0 },
+			_Bound { keys: " sweepSpeed ", low: 1.0, high: 180.0 },
+			_Bound { keys: " intensity ", low: 0.0, high: 10000.0 }]
+	}
+	if form!=MATERIAL { return [] }
+	return [_Bound { keys: " metallic roughness shadowDiffusion thinTransmission sssStrength sssScale sssThickness cutoff teamStrength occlusionStrength ", low: 0.0, high: 1.0 },
+		_Bound { keys: " emissiveStrength ", low: 0.0, high: 100.0 },
+		_Bound { keys: " normalScale ", low: 0.0, high: 16.0 }]
+}
+
+fn _in(keys, key: str) -> bool = key!=""&&!contains(key, " ")&&contains(keys, " "+key+" ")
+
+fn is_number(form: int, key: str, value: f64) -> bool {
+	for b in _bounds(form) {
+		if !_in(b.keys, key) { continue }
+		if key=="sunVsmPageJobs"&&floor(value)!=value||key=="radius"&&value<=0.0 { return false }
+		return value>=b.low&&value<=b.high
+	}
+	return false
+}
+
+fn is_text(form: int, key, value: str) -> bool {
+	if form==MATERIAL {
+		if key=="sssColor" { return len(numbers(value, 3, 0.0, 1.0))==3 }
+		if key=="description" { return len(value)<=256 }
+		return key=="team"&&_in(" none tint mask alpha vertex ", value)
+	}
+	if form==NEW_MATERIAL { return key=="preset"&&_in(" matte metal glass triplanar ", value) }
+	if form!=LIGHT { return false }
+	if key=="name" { return len(value)<=128 }
+	return key=="pattern"&&_in(" steady pulse strobe beacon ", value)||key=="type"&&_in(" point spot ", value)||key=="bake"&&_in(" realtime mixed baked ", value)||key=="shadowMode"&&_in(" auto vsm rayTraced hybrid off ", value)
+}
+
+// A place of a material for a picture.
+fn is_picture(key: str) -> bool = _in(_TEXTURES, key)
+
+fn is_flag(form: int, key: str) -> bool {
+	if form==MATERIAL { return _in(" doubleSided unlit castShadow receiveShadow vertexColors ", key) }
+	return form==LIGHT&&_in(" nightOnly electric ", key)
+}
+
+// "0.5, 1, 0": this many numbers within the bounds, or nothing.
+fn numbers(text: str, count: int, low, high: f64) -> [f64] {
+	let parts = split(text, ",")
+	if len(parts)!=count { return [] }
+	let out: [f64] = []
+	for p in parts {
+		let s = trim(p)
+		if !is_f64(s)||!_digits(s) { return [] }
+		let x = f64(s)
+		if !(x>=low&&x<=high) { return [] }
+		push(out, x)
+	}
+	return out
+}
+
+fn _digits(s: str) -> bool { // no "inf" and "nan"
+	for c in s { if !(c>='0'&&c<='9'||c=='.'||c=='-'||c=='+'||c=='e'||c=='E') { return false } }
+	return true
+}
+
+fn _decimal(x: f64, places: int) -> data.Node = data.Node { kind: data.NUMBER, text: json_tree.places(x, places), names: [], items: [] }
+
+fn _list_of(values: [f64], places: int) -> data.Node {
+	let out = data.new_list()
+	for x in values { push(out.items, _decimal(x, places)) }
+	return out
+}
+
+// ---- light
+
+// Of a NUMBER; one that is too large for f64 is infinite, so no bounds let it through.
+fn _value(at: data.Node) -> f64 = is_f64(at.text) ? f64(at.text) : 1.0e308*10.0
+
+fn _is_number(at: data.Node, form: int, key: str) -> bool = at.kind==data.NUMBER&&is_number(form, key, _value(at))
+
+// One change of the light of a map; `mode`: the shadows of the sun know the text in `value`. Gives what changes.
+fn map_light(key: str, value: data.Node, mode: bool) -> data.Node! {
+	let out = data.new_object()
+	if key=="weather" {
+		if value.kind!=data.OBJECT||len(value.names)!=3 { fail("Invalid weather settings") }
+		for name in ["time", "clouds", "storm"] {
+			if !_is_number(data.member(value, name), LIGHTING, name) { fail("Invalid weather setting") }
+			data.put(out, name, data.member(value, name))
+		}
+		data.put(out, "dayLength", data.number_of(0))
+		return out
+	}
+	let preset = key=="preset"&&value.kind==data.TEXT&&(value.text==""||_in(" desert snow volcanic overcast cave ", value.text))
+	let shadows = key=="sunVsmMode"&&value.kind==data.TEXT&&mode
+	let remove = key=="remove"&&value.kind==data.TRUTH&&value.text=="true"
+	if !preset&&!shadows&&!remove&&!_is_number(value, LIGHTING, key) { fail("Invalid lighting parameter") }
+	data.put(out, key, value)
+	return out
+}
+
+// {"key", "value", "mode"}
+fn _map_light(a: ops.Ask) -> data.Node! = ops.result(map_light(data.text_in(a.params, "key", ""), data.member(a.params, "value"), ops.flag_param(a, "mode"))?)
+
+// May a light have this value?
+fn is_light(key: str, value: data.Node) -> bool {
+	if key=="color" {
+		if value.kind!=data.LIST||len(value.items)!=3 { return false }
+		for c in value.items { if c.kind!=data.NUMBER||!(_value(c)>=0.0&&_value(c)<=1.0) { return false } }
+		return true
+	}
+	return _is_number(value, LIGHT, key)||value.kind==data.TEXT&&is_text(LIGHT, key, value.text)||value.kind==data.TRUTH&&is_flag(LIGHT, key)
+}
+
+// {"key", "value"}
+fn _light(a: ops.Ask) -> data.Node! = ops.result(ops.truth(is_light(data.text_in(a.params, "key", ""), data.member(a.params, "value"))))
+
+// ---- rigs of faces: {"version": 1, "morphs": [...], "rig": [...]}
+
+const _VERY_LARGE = 1000000.0
+
+fn _within(at: data.Node, low, high: f64) -> bool = at.kind==data.NUMBER&&_value(at)>=low&&_value(at)<=high
+
+fn _said(s: str) -> data.Node! = ops.result(data.text_of(s))
+
+fn _morph(m: data.Node) -> str {
+	for name in ["parameter", "node", "target"] {
+		if data.member(m, name).kind!=data.TEXT { return "Morph mapping needs parameter, node and target" }
+	}
+	for name in ["parameter", "node", "target"] {
+		if !_label(data.member(m, name)) { return "Invalid facial parameter, bone or morph name" }
+	}
+	return ""
+}
+
+fn _morph_values(m: data.Node) -> str {
+	if data.has_name(m, "blend") {
+		let blend = data.member(m, "blend")
+		if blend.kind!=data.TEXT { return "Morph blend must be text" }
+		if blend.text!="override"&&blend.text!="additive" { return "Unknown facial morph blend" }
+	}
+	let wrong = data.has_name(m, "gain")&&!_within(data.member(m, "gain"), 0.0, 4.0)||data.has_name(m, "bias")&&!_within(data.member(m, "bias"), -1.0, 1.0)||data.has_name(m, "halfLife")&&!_within(data.member(m, "halfLife"), 0.0, 10.0)
+	return wrong ? "Invalid facial morph numeric control" : ""
+}
+
+fn _unit(u: data.Node) -> str {
+	let op = data.text_in(u, "op", "")
+	if !_label(data.member(u, "bone"))||!_in(" aim angularLimit limit transform copy twoBoneIK fullBodyIK surfaceLocomotion ", op) { return "Invalid facial IK bone or operation" }
+	if (op=="aim"||op=="twoBoneIK")&&!_label(data.member(u, "target")) { return "Facial IK target parameter is required" }
+	if op=="twoBoneIK"&&!(_label(data.member(u, "knee"))&&_label(data.member(u, "end"))&&_label(data.member(u, "pole"))) { return "Two-bone IK requires knee/end/pole" }
+	if op=="copy"&&!_label(data.member(u, "source")) { return "Copy IK requires a source bone" }
+	if data.has_name(u, "weight")&&!_within(data.member(u, "weight"), 0.0, 1.0) { return "Invalid IK blend weight" }
+	if data.has_name(u, "weightParameter")&&!_label(data.member(u, "weightParameter")) { return "Invalid IK weight parameter" }
+	for name in ["axis", "min", "max", "translation", "rotation", "scale"] {
+		if !data.has_name(u, name) { continue }
+		let v = data.member(u, name)
+		if v.kind!=data.LIST||len(v.items)!=3 { return "IK vector must contain 3 numbers" }
+		for x in v.items { if !_within(x, -_VERY_LARGE, _VERY_LARGE) { return "Nonfinite/out-of-range IK vector" } }
+	}
+	return ""
+}
+
+// What is wrong with a rig, "" if nothing is.
+fn rig_problem(doc: data.Node) -> str {
+	let version = data.member(doc, "version")
+	if doc.kind!=data.OBJECT||version.kind!=data.NUMBER||version.text!="1" { return "Facial rig requires version 1" }
+	let morphs = data.member(doc, "morphs")
+	let rig = data.member(doc, "rig")
+	let sized = morphs.kind==data.LIST&&len(morphs.items)<=256&&(rig.kind==data.NOTHING||rig.kind==data.LIST&&len(rig.items)<=64)
+	if !sized { return "Invalid facial morph/IK array or size limit" }
+	if len(morphs.items)==0&&len(rig.items)==0 { return "Facial rig must contain morph mappings or IK" }
+	let taken: {str: bool} = {}
+	for m in morphs.items {
+		let wrong = _morph(m)
+		if wrong!="" { return wrong }
+		let to = data.member(m, "node").text+"\n"+data.member(m, "target").text
+		if has(taken, to) { return "Duplicate facial morph destination" }
+		taken[to] = true
+		let value = _morph_values(m)
+		if value!="" { return value }
+	}
+	for u in rig.items {
+		let wrong = _unit(u)
+		if wrong!="" { return wrong }
+	}
+	return len(data.write(doc))>131072 ? "Facial rig exceeds 128 KiB" : ""
+}
+
+fn _rig(a: ops.Ask) -> data.Node! = _said(rig_problem(a.params))
+
+// ---- a material
+
+const _TEXTURES = " texture normalMap emissiveMap teamMask metallicRoughnessMap occlusionMap "
+
+// "r,g,b" of the block for light under the skin; other values go to the reader of the engine as they are.
+fn _under_skin(field: str, value: data.Node) -> data.Node! {
+	if value.kind!=data.TEXT||!_in(" color transmissionTint mfp ", field) { return value }
+	let rgb = numbers(value.text, 3, 0.0, field=="mfp" ? 10.0 : 4.0)
+	if len(rgb)!=3 { fail("Subsurface "+field+" requires three values r,g,b") }
+	return _list_of(rgb, 6)
+}
+
+fn _field(key: str, value: data.Node) -> data.Node! {
+	if key=="sssColor" {
+		if value.kind!=data.TEXT { fail("SSS color must be linear RGB") }
+		let rgb = numbers(value.text, 3, 0.0, 1.0)
+		if len(rgb)!=3 { fail("SSS color requires three values from 0 to 1") }
+		return _list_of(rgb, 3)
+	}
+	if key=="uvScale"||key=="uvOffset" {
+		if value.kind!=data.TEXT { fail("UV transform requires 'u,v' values") }
+		let uv = numbers(value.text, 2, -1024.0, 1024.0)
+		if len(uv)!=2 { fail("UV transform requires two bounded finite numbers") }
+		return _list_of(uv, 6)
+	}
+	if value.kind==data.NUMBER {
+		if !_is_number(value, MATERIAL, key) { fail("Unsupported material number: "+key) }
+	} else if value.kind==data.TEXT {
+		if key!="alpha"&&!is_text(MATERIAL, key, value.text) { fail("Unsupported material text: "+key) }
+	} else if value.kind==data.TRUTH {
+		if !is_flag(MATERIAL, key) { fail("Unsupported material boolean: "+key) }
+	} else {
+		fail("Unsupported material value type: "+key)
+	}
+	return value
+}
+
+// {"patch": what the page sent, "skin": the block "subsurface" of the material}. Gives "fields" to put into the material, in which "textures"
+// names those that still hold a GUID; "macro" for the operation of that name; "tried": what the engine's reader of the block has to accept. The
+// host looks at "alpha", since the engine knows the ways to blend.
+fn _material(a: ops.Ask) -> data.Node! {
+	let patch = data.member(a.params, "patch")
+	if patch.kind!=data.OBJECT||len(patch.names)==0||len(patch.names)>64 { fail("Material patch requires 1..64 safe fields") }
+	let fields = data.new_object()
+	let macro = data.new_object()
+	let tried = data.new_object()
+	let textures = data.new_list()
+	let old = data.member(a.params, "skin")
+	var skin = data.new_object()
+	for i in 0..len(old.names) { data.put(skin, old.names[i], old.items[i]) }
+	if old.kind==data.TEXT&&old.text!="none" { data.put(skin, "preset", old) }
+	var skinned = false
+	for i in 0..len(patch.names) {
+		let key = patch.names[i]
+		let value = patch.items[i]
+		if starts_with(key, "aiverseMacro.") {
+			if !is_macro_field(key[13..]) { fail("Unsupported MACRO field: "+key) }
+			data.put(macro, key[13..], value)
+		} else if starts_with(key, "subsurface.") {
+			if key=="subsurface.thicknessMap" { fail("Unsupported subsurface field: "+key) }
+			let field = key[11..]
+			skinned = true
+			if field=="preset"&&value.kind==data.TEXT&&value.text=="" {
+				skin = data.without(skin, field)
+				continue
+			}
+			let made = _under_skin(field, value)?
+			data.put(tried, field, made)
+			if made.kind==data.NOTHING {
+				skin = data.without(skin, field)
+			} else {
+				data.put(skin, field, made)
+			}
+		} else if _in(_TEXTURES, key) {
+			push(textures.items, data.text_of(key))
+			data.put(fields, key, value)
+		} else {
+			data.put(fields, key, _field(key, value)?)
+		}
+	}
+	if skinned { data.put(fields, "subsurface", skin) }
+	let out = data.new_object()
+	data.put(out, "fields", fields)
+	data.put(out, "macro", macro)
+	data.put(out, "tried", tried)
+	data.put(out, "textures", textures)
+	return ops.result(out)
+}
+
+// ---- the MACRO part of a material
+
+const _MACRO = " mode tileMetres maxDetail maxDisplacementMetres density heightTexture grain.seed grain.cellMetres grain.minDiameter grain.maxDiameter grain.maxHeight grain.minAspect grain.layoutVersion grain.microShadowStrength appearance.strength appearance.chroma appearance.firstScaleMetres appearance.minScaleMetres appearance.persistence appearance.maxOctaves appearance.grainMix appearance.grainTint appearance.pattern appearance.roughnessVariation appearance.anisotropy appearance.dielectricIor appearance.diffuseCoupling transmission.strength transmission.ior transmission.thicknessMetres transmission.absorptionR transmission.absorptionG transmission.absorptionB coating.kind coating.coverage coating.thicknessMetres coating.scaleMetres "
+
+fn is_macro_field(key: str) -> bool = _in(_MACRO, key)
+
+fn _tile(value: data.Node) -> data.Node! {
+	if value.kind!=data.TEXT { fail("MACRO tileMetres requires 'u,v' in metres") }
+	if len(numbers(value.text, 2, -1.0e300, 1.0e300))!=2 { fail("MACRO tileMetres requires two numbers") }
+	let sides = numbers(value.text, 2, 0.00001, 10000.0)
+	if len(sides)!=2 { fail("MACRO tileMetres components must be 0.00001..10000 metres") }
+	return _list_of(sides, 9)
+}
+
+fn _ones() -> data.Node {
+	let out = data.new_list()
+	push(out.items, data.number_of(1))
+	push(out.items, data.number_of(1))
+	return out
+}
+
+fn _macro_start(now: data.Node) -> data.Node! {
+	if now.kind==data.NOTHING {
+		let out = data.new_object()
+		data.put(out, "version", data.number_of(1))
+		data.put(out, "mode", data.text_of("off"))
+		data.put(out, "tileMetres", _ones())
+		return out
+	}
+	if now.kind!=data.OBJECT { fail("Invalid existing MACRO block") }
+	if !_within(data.member(now, "version"), 1.0, 1.0) { fail("Unsupported existing MACRO version") }
+	let out = data.new_object()
+	for i in 0..len(now.names) { data.put(out, now.names[i], now.items[i]) }
+	return out
+}
+
+// {"now", "patch", "height"}: puts all of the patch into the block; "height" is the path of the texture that the patch names by its GUID, "" if
+// there is none. The host checks the whole block afterwards: values that belong together change together.
+fn _macro(a: ops.Ask) -> data.Node! {
+	let now = data.member(a.params, "now")
+	let patch = data.member(a.params, "patch")
+	if patch.kind!=data.OBJECT||len(patch.names)==0||len(patch.names)>37 { fail("Invalid MACRO patch") }
+	var next = _macro_start(now)?
+	var named = false // a texture of heights
+	for i in 0..len(patch.names) {
+		let key = patch.names[i]
+		let value = patch.items[i]
+		if !is_macro_field(key) { fail("Unsupported MACRO field: "+key) }
+		if key=="tileMetres" {
+			data.put(next, key, _tile(value)?)
+		} else if key=="heightTexture" {
+			named = true
+			if value.kind!=data.TEXT { fail("MACRO height texture requires an asset GUID") }
+			if value.text=="" {
+				next = data.without(next, key)
+				continue
+			}
+			let path = data.text_in(a.params, "height", "")
+			if path=="" { fail("MACRO height texture not available") }
+			data.put(next, key, data.text_of(path))
+		} else {
+			if _in(" mode grain.seed appearance.pattern coating.kind ", key) {
+				if value.kind!=data.TEXT||len(value.text)>32 { fail("Invalid MACRO text: "+key) }
+			} else if value.kind!=data.NUMBER||!is_f64(value.text) {
+				fail("Invalid MACRO number: "+key)
+			}
+			_set_in(next, key, value)?
+		}
+	}
+	return ops.result(_macro_end(next, now, patch, named)?)
+}
+
+// "grain.seed" goes into the group "grain".
+fn _set_in(to: data.Node, key: str, value: data.Node) -> ! {
+	let dot = find(key, ".")
+	if dot<0 {
+		data.put(to, key, value)
+		return
+	}
+	let group = key[..dot]
+	let old = data.member(to, group)
+	if old.kind!=data.NOTHING&&old.kind!=data.OBJECT { fail("Invalid existing MACRO "+group) }
+	let nested = data.new_object()
+	for i in 0..len(old.names) { data.put(nested, old.names[i], old.items[i]) }
+	data.put(nested, key[dot+1..], value)
+	data.put(to, group, nested)
+}
+
+fn _macro_end(next, now, patch: data.Node, named: bool) -> data.Node! {
+	var out = next
+	if data.text_in(out, "mode", "normal")=="normal"&&data.has_name(out, "heightTexture") {
+		// Another mode lets go of the old texture; one that was just named is never dropped in silence.
+		if named||!data.has_name(patch, "mode") { fail("MACRO heightTexture requires normalHeight or granular mode") }
+		out = data.without(out, "heightTexture")
+	}
+	if !data.has_name(out, "tileMetres")&&data.text_in(now, "mode", "")=="off"&&data.has_name(patch, "mode") { data.put(out, "tileMetres", _ones()) }
+	return out
+}
+
+// Materials for a page: the numbers of a page cannot hold every seed, so seeds go as texts.
+fn _macro_shown(a: ops.Ask) -> data.Node! {
+	for m in a.params.items {
+		let seed = data.member(data.member(data.member(m, "aiverseMacro"), "grain"), "seed")
+		if seed.kind==data.NUMBER { data.put(data.member(data.member(m, "aiverseMacro"), "grain"), "seed", data.text_of(seed.text)) }
+	}
+	return ops.result(a.params)
+}
+
+fn _part_of(name: str, run: fn(ops.Ask) -> data.Node!) -> ops.Op = ops.Op { name: name, about: "", schema: "", needs: "", run: run }
+
+fn table() -> [ops.Op] = [_part_of("map_light", _map_light), _part_of("light", _light), _part_of("rig", _rig), _part_of("material", _material), _part_of("macro", _macro), _part_of("macro_shown", _macro_shown)]
+
+test "values of forms" {
+	assert is_number(LIGHTING, "sunVsmPageJobs", 32.0)&&!is_number(LIGHTING, "sunVsmPageJobs", 2.5)&&!is_number(LIGHTING, "x", 0.0)
+	assert is_number(LIGHT, "radius", 0.1)&&!is_number(LIGHT, "radius", 0.0)&&!is_number(LIGHT, "", 0.0)&&!is_number(LIGHT, "x z", 0.0)
+	assert is_text(LIGHT, "type", "spot")&&!is_text(LIGHT, "type", "spot ")&&!is_text(MATERIAL, "team", "")&&is_text(MATERIAL, "sssColor", "0, .5,1")
+	assert len(numbers("1,2", 3, 0.0, 9.0))==0&&len(numbers("1,2,inf", 3, 0.0, 1.0e300))==0&&len(numbers("1,2,", 3, 0.0, 9.0))==0
+}
+
+test "a patch of a material" {
+	let sent = "{\"patch\":{\"metallic\":0.5,\"texture\":\"guid\",\"sssColor\":\"1,0.4567,0\",\"subsurface.preset\":\"\",\"subsurface.mfp\":\"1,2,9.5\",\"aiverseMacro.mode\":\"off\"},\"skin\":{\"preset\":\"skin\",\"x\":1}}"
+	let step = _material(ops.Ask { params: data.parse(sent)??data.nothing(), around: data.nothing(), file: [] })??data.nothing()
+	assert data.write(data.member(data.member(step, "result"), "fields"))=="{\"metallic\":0.5,\"texture\":\"guid\",\"sssColor\":[1,0.457,0],\"subsurface\":{\"x\":1,\"mfp\":[1,2,9.5]}}"
+	for wrong in ["{\"subsurface.thicknessMap\":\"a\"}", "{\"base\":\"a\"}", "{\"sssColor\":\"1,2,0\"}", "{}", "{\"uvScale\":\"1\"}", "{\"preset\":\"matte\"}"] {
+		let ask = data.new_object()
+		data.put(ask, "patch", data.parse(wrong)??data.nothing())
+		assert (_material(ops.Ask { params: ask, around: data.nothing(), file: [] })??data.nothing()).kind==data.NOTHING
+	}
+}
+
+test "a rig" {
+	let good = "{\"version\":1,\"morphs\":[{\"parameter\":\"smile\",\"node\":\"face\",\"target\":\"smile_l\",\"gain\":2}],\"rig\":[{\"bone\":\"jaw\",\"op\":\"copy\",\"source\":\"chin\",\"axis\":[0,1,0]}]}"
+	assert rig_problem(data.parse(good)??data.nothing())==""
+	assert rig_problem(data.parse(replace(good, "\"gain\":2", "\"gain\":5"))??data.nothing())=="Invalid facial morph numeric control"
+	assert rig_problem(data.parse(replace(good, "[0,1,0]", "[0,1]"))??data.nothing())=="IK vector must contain 3 numbers"
+	assert rig_problem(data.nothing())=="Facial rig requires version 1"
+}

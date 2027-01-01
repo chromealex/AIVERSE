@@ -3,8 +3,8 @@
   "id": "difficulty-telemetry",
   "owner": "gameplay",
   "changed_paths": [
-    "apps/editor/core/BalanceCurveOps.h",
-    "apps/editor/core/BalanceProfileOps.h",
+    "apps/editor/fledge/curve_ops.fdg",
+    "apps/editor/core/FledgeOps.cpp",
     "apps/studio-native/StudioTools.h",
     "apps/studio-web/src/panels/DifficultyPanel.css",
     "apps/studio-web/src/panels/DifficultyPanel.tsx",
@@ -36,12 +36,10 @@
     "docs/handoff/studio-html5/difficulty-report.md",
     "docs/handoff/studio-html5/difficulty-study.md",
     "docs/release-5.0-plan.md",
-    "engine/meta/DifficultyExperiment.h",
     "examples/libraries/app/difficulty-study.json",
     "skills/verification/nemi-balance-lab/SKILL.md",
     "tests/difficulty_curve_mcp.py",
     "tests/meta/CMakeLists.txt",
-    "tests/meta/difficulty_report.cpp",
     "tests/meta/tests.cpp",
     "tools/balance/studio_curve.py",
     "tools/balance/study.py",
@@ -59,10 +57,9 @@
       "status": "pass",
       "note": "The Meta reporting window aggregates first outcomes. Studio can load snapshots or manual rows and review reversible A/B plans.",
       "evidence": [
-        "apps/editor/core/BalanceCurveOps.h",
+        "apps/editor/fledge/curve_ops.fdg",
         "apps/studio-web/src/panels/DifficultyStudy.tsx",
         "tools/balance/study.py",
-        "engine/meta/DifficultyExperiment.h",
         "tools/balance/studio_curve.py"
       ]
     },
@@ -70,18 +67,15 @@
       "status": "pass",
       "note": "Offline study of shared fit results. The server owns first attempts, routing and deployment.",
       "evidence": [
-        "docs/application-packages.md",
-        "engine/meta/DifficultyExperiment.h"
+        "docs/application-packages.md"
       ]
     },
     "native_api": {
       "status": "pass",
       "note": "DifficultyWindow fixture and Meta tests exercise routing, ranked exclusion and snapshot generation.",
       "evidence": [
-        "apps/editor/core/BalanceCurveOps.h",
-        "engine/meta/DifficultyExperiment.h",
+        "apps/editor/fledge/curve_ops.fdg",
         "tests/meta/tests.cpp",
-        "tests/meta/difficulty_report.cpp",
         "tests/meta/CMakeLists.txt"
       ]
     },

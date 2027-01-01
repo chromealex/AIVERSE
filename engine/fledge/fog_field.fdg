@@ -1,0 +1,226 @@
+// The fog of war as a picture with one byte for each cell: 0 never seen, 128 seen before, 255 in sight, and between them while it clears.
+// And the sheet that lies over a map and shows it. The view draws it; the rules of a game never read it.
+
+// 0, 128, or 255 for 2 and more.
+fn _aim(seen: int) -> int { // with no branch, so that loops over cells handle many at once
+	let s = min(seen, 2)
+	return (s<<7)-(s>>1)
+}
+
+// Whether the cells want what they wanted before.
+fn is_same(seen, wanted: [u8]) -> bool {
+	let n = len(seen)
+	if len(wanted)!=n { return false }
+	var other = 0
+	for i in 0..n { other = other|(_aim(seen[i])^wanted[i]) }
+	return other==0
+}
+
+const _CHANGED = 1
+const _FADING = 2
+
+// Takes what is seen into `wanted`, and moves `now` there by the time `dt` in seconds; `fade`: seconds for the whole way. `state`: 1 if all has to be made anew, plus 2 if
+// cells were on their way. Gives 1 if the picture is another one, plus 2 if cells are still on their way.
+fn step(seen, wanted, now: [u8], dt, fade: f32, state: int) -> int {
+	var other = 0
+	for i in 0..len(seen) {
+		let aim = _aim(seen[i])
+		other = other|(aim^wanted[i])
+		wanted[i] = aim&255
+	}
+	if other==0&&state==0 { return 0 }
+	let most = fade<=0.0 ? 255 : max(1, int(min(dt*255.0/fade, 255.0)))
+	var moved = 0
+	var left = 0
+	for i in 0..len(now) {
+		let c = int(now[i])
+		let aim = int(wanted[i])
+		let next = c+max(min(aim-c, most), -most)
+		moved = moved|(next^c)
+		left = left|(next^aim)
+		now[i] = next&255
+	}
+	return (other!=0||(state&1)!=0||moved!=0 ? _CHANGED : 0)|(left!=0 ? _FADING : 0)
+}
+
+// The mean of the (2r+1)^2 cells around each; those of the edge go on past it. Whole numbers, so it is the same everywhere.
+fn blur(cells: [u8], w, h, r: int) {
+	if r<=0||w<=0||h<=0 { return }
+	let n = 2*r+1
+	let rows: [u16] = array(w*h, 0)
+	for y in 0..h {
+		let at = y*w
+		var sum = 0
+		for x in -r..r+1 { sum += cells[at+max(min(x, w-1), 0)] }
+		for x in 0..w {
+			rows[at+x] = sum&0xffff
+			sum += int(cells[at+min(x+r+1, w-1)])-int(cells[at+max(x-r, 0)])
+		}
+	}
+	// All columns side by side, one row after the other.
+	let sums = array(w, 0)
+	for y in -r..r+1 {
+		let at = max(min(y, h-1), 0)*w
+		for x in 0..w { sums[x] += rows[at+x] }
+	}
+	let half = n*n/2
+	// The quotient by one product: exact for all sums there can be, and no more than 31 bits.
+	let area = n*n
+	let part = (1<<23)/area+1
+	for y in 0..h {
+		let at = y*w
+		let after = min(y+r+1, h-1)*w
+		let before = max(y-r, 0)*w
+		for x in 0..w {
+			cells[at+x] = (sums[x]+half)*part>>23&255
+			sums[x] += int(rows[after+x])-int(rows[before+x])
+		}
+	}
+}
+
+const MARGIN: f32 = 4096.0 // how far the sheet goes past every edge of the map
+
+fn _step(w, h: int) -> int = max(1, max(w, h)/256)
+
+// Corners along a side: those of the map and one far outside at each end.
+fn _corners(size, step: int) -> int = (size+step-1)/step+3
+
+fn _corner(i, n, size, step: int) -> f32 = i==0 ? -MARGIN : i==n-1 ? f32(size)+MARGIN : f32(min((i-1)*step, size))
+
+// The middle of the ground before (`side` -1) or behind (0) a corner.
+fn _middle(i, n, size, step, side: int) -> f32 {
+	let x = max(min(_corner(i, n, size, step), f32(size)), 0.0)
+	return max(min(x+f32(side*step)+f32(step)*0.5, f32(size)-0.5), 0.5)
+}
+
+// The places along one side where the ground has to be measured: two for each corner, each place once, and behind them which of them each corner has.
+struct Line {
+	places: [f32]
+	of: [int]
+}
+
+fn _line(size, step: int) -> Line {
+	let out = Line { places: [], of: [] }
+	let n = _corners(size, step)
+	for i in 0..n {
+		for side in -1..1 {
+			let x = _middle(i, n, size, step, side)
+			let last = len(out.places)
+			if last>0&&out.places[last-1]==x {
+				push(out.of, last-1)
+			} else if last>1&&out.places[last-2]==x {
+				push(out.of, last-2)
+			} else {
+				push(out.places, x)
+				push(out.of, last)
+			}
+		}
+	}
+	return out
+}
+
+// Where the ground has to be measured for the sheet of a map: at each of these x (`along` 0) with each of these z (1).
+fn sheet_places(w, h, along: int) -> [f32] = _line(along==0 ? w : h, _step(w, h)).places
+
+fn sheet_size(w, h: int) -> int = _corners(w, _step(w, h))*_corners(h, _step(w, h))
+
+// The points of the sheet, three numbers each, sheet_size of them: on the highest ground around each corner, so that no plateau comes through, and `lift` above
+// it. A large map has fewer corners than cells; the picture has all of them. `ground`: one row for each z of sheet_places.
+fn sheet_points(w, h: int, ground: [f32], lift: f32, out: [f32]) {
+	let step = _step(w, h)
+	let nx = _corners(w, step)
+	let nz = _corners(h, step)
+	let xs = _line(w, step)
+	let zs = _line(h, step)
+	let wide = len(xs.places)
+	for j in 0..nz {
+		let a = zs.of[2*j]*wide
+		let b = zs.of[2*j+1]*wide
+		let z = _corner(j, nz, h, step)
+		for i in 0..nx {
+			let c = xs.of[2*i]
+			let d = xs.of[2*i+1]
+			let at = (j*nx+i)*3
+			out[at] = _corner(i, nx, w, step)
+			out[at+1] = max(max(max(ground[a+c], ground[a+d]), max(ground[b+c], ground[b+d])), -1e9)+lift
+			out[at+2] = z
+		}
+	}
+}
+
+// Two triangles between four points; `out` has six numbers for each point of the sheet, those that are not needed stay as they are.
+fn sheet_corners(w, h: int, out: [int]) -> int {
+	let step = _step(w, h)
+	let nx = _corners(w, step)
+	let nz = _corners(h, step)
+	var at = 0
+	for j in 0..nz-1 {
+		for i in 0..nx-1 {
+			let a = j*nx+i
+			let c = a+nx
+			out[at] = a
+			out[at+1] = c
+			out[at+2] = c+1
+			out[at+3] = a
+			out[at+4] = c+1
+			out[at+5] = a+1
+			at += 6
+		}
+	}
+	return at
+}
+
+// Heights of the ground as bytes from the lowest to the highest. `range` gets the lowest one and how far the highest is above it.
+fn heights(ground: [f32], to: [u8], range: [f32]) {
+	var low = ground[0]
+	var high = ground[0]
+	for x in ground {
+		low = x<low ? x : low
+		high = x>high ? x : high
+	}
+	range[0] = low
+	range[1] = high-low
+	let whole = max(high-low, 1e-4)
+	for i in 0..len(ground) { to[i] = int(f64(max(min((ground[i]-low)/whole, 1.0), 0.0)*255.0)+0.5) }
+}
+
+// A number for the bits of the heights: another one if they are others.
+fn sign(bits: [int]) -> u64 {
+	var x: u64 = 1469598103934665603
+	unchecked { for b in bits { x = (x^u64(long(b)&0xffffffff))*1099511628211 } }
+	return x
+}
+
+test "fog clears and comes back" {
+	let seen: [u8] = array(4, 0)
+	seen[0] = 2
+	seen[1] = 1
+	let wanted: [u8] = array(4, 0)
+	let now: [u8] = array(4, 0)
+	assert !is_same(seen, wanted)&&step(seen, wanted, now, 0.1, 0.5, 0)==3&&now[0]==51&&now[1]==51
+	assert is_same(seen, wanted)&&step(seen, wanted, now, 1.0, 0.5, 2)==1&&now[0]==255&&now[1]==128
+	assert step(seen, wanted, now, 1.0, 0.5, 0)==0&&step(seen, wanted, now, 1.0, 0.5, 1)==1
+	seen[0] = 0
+	assert step(seen, wanted, now, 1.0, 0.0, 0)==1&&now[0]==0
+}
+
+test "blur keeps what is the same everywhere, and every quotient is right" {
+	for v in 0..256 {
+		for r in 1..7 {
+			let cells: [u8] = array(9, v)
+			blur(cells, 3, 3, r)
+			assert cells[4]==v
+			let area = (2*r+1)*(2*r+1)
+			for sum in v*area..v*area+area { if sum<=255*area { assert (sum+area/2)*((1<<23)/area+1)>>23==(sum+area/2)/area } }
+		}
+	}
+}
+
+test "a sheet" {
+	assert len(sheet_places(4, 2, 0))==4&&len(sheet_places(4, 2, 1))==2
+	assert sheet_size(4, 2)==7*5
+	let p: [f32] = array(7*5*3, 0.0)
+	sheet_points(4, 2, [0.0, 1.0, 2.0, 3.0, 5.0, 0.0, 0.0, 0.0], 0.5, p)
+	assert p[0]==-4096.0&&p[1]==0.5&&p[(2*7+1)*3+1]==5.5&&p[(4*7+6)*3]==4100.0
+	assert sheet_corners(4, 2, array(7*5*6, 0))==6*4*6
+}

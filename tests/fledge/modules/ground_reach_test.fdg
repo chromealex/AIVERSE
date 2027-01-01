@@ -1,0 +1,27 @@
+use game/map_grid as grid
+use game/computer_player_tactics as tactics
+
+test "ground reach refreshes the wall between decisions and leaves a blocked home" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,9,7)
+	grid.block(g,0,0,1,1,1)
+	grid.block(g,4,0,1,7,1)
+	let sealed:[u8]=[]
+	tactics.ground_reach(g,0,sealed)
+	for i in 0..63 { assert (sealed[i]!=0)==(i%9<4) }
+	grid.block(g,4,3,1,1,-1)
+	let open:[u8]=[]
+	tactics.ground_reach(g,0,open)
+	for i in 0..63 { assert (open[i]!=0)==(i%9!=4||i==31) }
+}
+
+test "ground reach does not cross cliffs or diagonal gaps" {
+	let g=grid.new_map_grid()
+	grid.map_grid_init(g,5,5)
+	for i in 0..5 { g.level[5*i+2]=2 }
+	grid.block(g,0,1,1,1,1)
+	grid.block(g,1,0,1,1,1)
+	let seen:[u8]=[]
+	tactics.ground_reach(g,6,seen)
+	for i in 0..25 { assert (seen[i]!=0)==(i%5<2&&i>=6) }
+}

@@ -1,0 +1,832 @@
+// The history of a jittered picture (prisma_motion.fdg, `temporal`) where MACRO has told of each pixel whose relief it shows
+// (engine/render/MacroTemporalReceivers.h): a pixel takes only colors of the same owner, and each owner moves by itself.
+// With NEMI_MACRO_PAIR it also sends two rays through the graph of the relief, now and from the frame before, and
+// takes the old color only where both meet the same place and give the depths that the pictures have.
+// shaders.py: size U0 = NEMI_MACRO_ROWS
+// shaders.py: program store = screen_vertex store
+// shaders.py: program resolve = screen_vertex resolve
+// shaders.py: hole relief: relief_morph
+// shaders.py: hole relief_limits
+// shaders.py: hole relief_size
+// shaders.py: precise ratio ratio3
+// shaders.py: apart trace meet near_plane chart_question
+
+use macro_trace
+use post
+
+// What a variant has: a pair of rays, for two owners; the surface is up to 2 triangles; up to 16; up to 128 in a picture.
+// shaders.py: open rays_agree = defined(NEMI_MACRO_PAIR)
+fn rays_agree() -> bool { return true }
+// shaders.py: open is_dual = defined(NEMI_MACRO_DUAL)
+fn is_dual() -> bool { return true }
+// shaders.py: open has_faces = defined(NEMI_MACRO_FACES)
+fn has_faces() -> bool { return true }
+// shaders.py: open is_large = defined(NEMI_MACRO_LARGE)
+fn is_large() -> bool { return true }
+// shaders.py: open is_paged = defined(NEMI_MACRO_PAGED)
+fn is_paged() -> bool { return true }
+
+// The uniforms are rows of vec4: those of Temporal in prisma_motion.fdg, 5 for each owner (see `resolve`), and for each pair of rays
+// macro::SurfaceRayPlanarResolveUniforms; then the triangles.
+struct Rows { at: [vec4; 241] }
+
+@vertex
+fn screen_vertex(@location(0) at: vec2) -> post.Corner { return post.corner(at) }
+
+fn whole(x: float) -> bool { return floor(x)==x }
+fn sound(depth: float) -> bool { return depth>=0.0&&depth<1.0 }
+
+// 0.0 has two forms.
+fn depth_bits(d: float) -> u32 { return bitcast_u32(select(d, 0.0, d==0.0)) }
+
+// Depths at most two steps of a float apart.
+fn same_depth(a, b: float) -> bool {
+	if !sound(a)||!sound(b) { return false }
+	let x = depth_bits(a)
+	let y = depth_bits(b)
+	return max(x, y)-min(x, y)<=2
+}
+
+// An owner: depth, two numbers, route. 1 and 2 surfaces, 3 a graph on the grid of the picture, 4 a graph that the pixel itself hit.
+fn has_owner(r: vec4, depth: float) -> bool {
+	return same_depth(r.x, depth)&&(r.w==1.0||r.w==2.0||r.w==3.0||r.w==4.0)&&r.y>=0.0&&r.y<=65535.0&&r.z>=0.0&&r.z<=65535.0&&
+		whole(r.y)&&whole(r.z)&&r.y+r.z>0.0
+}
+
+fn same_owner(a, b: vec4) -> bool { return a.y==b.y&&a.z==b.z&&a.w==b.w }
+
+// The history has half floats, so the 32 bits of the depth go into three whole numbers, and owner and route into the fourth.
+fn packed(r: vec4) -> vec4 {
+	if !sound(r.x)||!(r.y>=1.0&&r.y<=32.0&&r.z==0.0&&whole(r.y)&&(r.w==1.0||r.w==2.0||r.w==3.0||r.w==4.0)) { return vec4(0.0) }
+	let bits = depth_bits(r.x)
+	var tag = r.y*2.0+r.w-1.0
+	if r.w==4.0 { tag = 192.0+r.y } else if r.w==3.0 { tag = 128.0+r.y }
+	return vec4(float(bits&2047), float((bits>>11)&2047), float(bits>>22), tag)
+}
+
+fn no_owner() -> vec4 { return vec4(1.0, 0.0, 0.0, 0.0) }
+
+fn unpacked(p: vec4) -> vec4 {
+	let known = p.x>=0.0&&p.x<=2047.0&&p.y>=0.0&&p.y<=2047.0&&p.z>=0.0&&p.z<=1023.0&&p.w>=2.0&&p.w<=224.0&&(p.w<=65.0||(p.w>=129.0&&p.w<=160.0)||p.w>=193.0)
+	if !known||!whole(p.x)||!whole(p.y)||!whole(p.z)||!whole(p.w) { return no_owner() }
+	let d = bitcast_float(u32(p.x)|(u32(p.y)<<11)|(u32(p.z)<<22))
+	let tag = u32(p.w)
+	if !sound(d) { return no_owner() }
+	if tag>=193 { return vec4(d, float(tag-192), 0.0, 4.0) }
+	if tag>=129 { return vec4(d, float(tag-128), 0.0, 3.0) }
+	return vec4(d, float(tag>>1), 0.0, float(1+(tag&1)))
+}
+
+// Less than half a pixel of movement, but some.
+fn small_jitter(phase, texel: vec2) -> bool {
+	return abs(phase.x)+abs(phase.y)>0.0&&abs(phase.x)<0.499*texel.x&&abs(phase.y)<0.499*texel.y
+}
+
+// The pixel in a drawn picture. From the whole number of rows: a flipped uv would be off by its rounding.
+fn stored_at(pixel, texel: vec2, flip: float) -> ivec2 {
+	return ivec2(int(pixel.x), int(select(pixel.y, floor(1.0/texel.y+0.5)-1.0-pixel.y, flip>0.5)))
+}
+
+struct Now {
+	owner: vec4 // no_owner() where the pixel has none, or its neighbours in the blend have another
+	at: vec2 // of the screen
+	pixel: vec2 // of the picture of the scene
+	depth: float
+	direct: bool // a pixel of a graph: color, depth and owner come from one pixel, not from a blend
+}
+
+fn now_of(s: vec2, px, input_px, jitter: vec4, depths: texture2d, depths_sampler: sampler, owners: texture2d, owners_sampler: sampler) -> Now {
+	var at = clamp(s+jitter.xy, px.xy*0.5, vec2(1.0)-px.xy*0.5)
+	var depth = sample_level(depths, depths_sampler, post.turned(at, px.z), 0.0).r
+	let pixel = floor(at/input_px.xy)
+	let steady = floor(s/px.xy)
+	var direct = false
+	var owner = vec4(0.0)
+	// At the same size and with a small jitter the pixel of the picture is that of the scene, though the ray is another.
+	if px.w>0.5&&input_px.w<0.5&&px.x==input_px.x&&px.y==input_px.y&&pixel.x==steady.x&&pixel.y==steady.y&&small_jitter(jitter.xy, input_px.xy) {
+		let centre = (pixel+vec2(0.5))*input_px.xy
+		let there = load(owners, stored_at(pixel, input_px.xy, px.z))
+		let depth_there = sample_level(depths, depths_sampler, post.turned(centre, px.z), 0.0).r
+		if there.w==4.0&&has_owner(there, depth_there) {
+			direct = true
+			at = centre
+			depth = depth_there
+			owner = there
+		}
+	}
+	if !direct {
+		owner = sample_level(owners, owners_sampler, post.turned(at, px.z), 0.0)
+		if input_px.w>0.5 { owner = unpacked(owner) }
+	}
+	var good = has_owner(owner, depth)&&(owner.w!=4.0||direct)
+	if good&&!direct {
+		let place = at/input_px.xy-vec2(0.5)
+		let base = floor(place)
+		let part = fract(place)
+		for i in 0..4 {
+			let corner = vec2(float(i%2), float(i/2))
+			let weight = mix(vec2(1.0)-part, part, corner)
+			if weight.x*weight.y<=0.00001 { continue }
+			let tap = post.turned(clamp((base+corner+vec2(0.5))*input_px.xy, input_px.xy*0.5, vec2(1.0)-input_px.xy*0.5), px.z)
+			var other = sample_level(owners, owners_sampler, tap, 0.0)
+			if input_px.w>0.5 { other = unpacked(other) }
+			if !has_owner(other, sample_level(depths, depths_sampler, tap, 0.0).r)||!same_owner(other, owner) { good = false }
+		}
+	}
+	if good { owner.x = depth } else { owner = no_owner() }
+	return Now { owner: owner, at: at, pixel: pixel, depth: depth, direct: direct }
+}
+
+// The owners of this frame for the next one.
+@fragment
+fn store(
+	corner: post.Corner,
+	@slot(0) u: Rows,
+	@slot(3) depths: texture2d,
+	@slot(3) depths_sampler: sampler,
+	@slot(5) owners: texture2d,
+	@slot(5) owners_sampler: sampler,
+) -> vec4 {
+	return packed(now_of(corner.at, u.at[0], u.at[12], u.at[11], depths, depths_sampler, owners, owners_sampler).owner)
+}
+
+fn compressed(light: vec3) -> vec3 {
+	let c = max(light, vec3(0.0))
+	return c/(1.0+post.luma(c))
+}
+fn expanded(c: vec3) -> vec3 { return c/max(1.0-post.luma(c), 0.0001) }
+
+fn ratio(a, b: float) -> float { return a/b }
+fn ratio3(a: vec3, b: float) -> vec3 { return a/b }
+
+struct Inverse {
+	a: vec4
+	b: vec4
+	c: vec4
+	d: vec4
+}
+
+// The place in the world of a depth of the picture, and how far off it may be; -1 where there is none.
+fn world_at(uv: vec2, depth, zero_to_one: float, m: Inverse) -> vec4 {
+	let none = vec4(0.0, 0.0, 0.0, -1.0)
+	let clip = vec3(uv*2.0-vec2(1.0), select(depth*2.0-1.0, depth, zero_to_one>0.5))
+	let q = m.a*clip.x+m.b*clip.y+m.c*clip.z+m.d
+	if !(q.w>0.000001&&macro_trace.finite(q.w)&&macro_trace.finite3(q.xyz)) { return none }
+	let position = ratio3(q.xyz, q.w)
+	// Large numbers may cancel to a small one: what they were tells how exact it is.
+	let terms = abs(m.a*clip.x)+abs(m.b*clip.y)+abs(m.c*clip.z)+abs(m.d)
+	let den = q.w-0.000001*terms.w
+	if !(den>0.000001) { return none }
+	let reserve = 0.000002*(max(terms.x, max(terms.y, terms.z))+largest(position)*terms.w)/den
+	if !(reserve>=0.0&&macro_trace.finite(reserve)) { return none }
+	return vec4(position, reserve)
+}
+
+fn largest(v: vec3) -> float { return max(abs(v.x), max(abs(v.y), abs(v.z))) }
+
+// The depths two steps of a float nearer and farther.
+fn depth_near(d: float) -> float {
+	let bits = depth_bits(d)
+	if bits>2 { return bitcast_float(bits-2) }
+	return 0.0
+}
+fn depth_far(d: float) -> float { return bitcast_float(min(depth_bits(d)+2, u32(1065353216))) }
+
+// Are both depths places at most `limit` metres apart, whatever the rounding was?
+fn same_place(uv, uv_before: vec2, depth, depth_before, zero_to_one, limit: float, m, m_before: Inverse) -> bool {
+	if !(limit>0.0)||!sound(depth)||!sound(depth_before) { return false }
+	let depth_max = depth_far(depth)
+	let before_max = depth_far(depth_before)
+	if !(depth_max<1.0&&before_max<1.0) { return false }
+	let now = world_at(uv, depth, zero_to_one, m)
+	let old = world_at(uv_before, depth_before, zero_to_one, m_before)
+	let now0 = world_at(uv, depth_near(depth), zero_to_one, m)
+	let now1 = world_at(uv, depth_max, zero_to_one, m)
+	let old0 = world_at(uv_before, depth_near(depth_before), zero_to_one, m_before)
+	let old1 = world_at(uv_before, before_max, zero_to_one, m_before)
+	if now.w<0.0||old.w<0.0||now0.w<0.0||now1.w<0.0||old0.w<0.0||old1.w<0.0 { return false }
+	let unsure = max(length(now0.xyz-now.xyz), length(now1.xyz-now.xyz))+max(length(old0.xyz-old.xyz), length(old1.xyz-old.xyz))
+	let rounding = max(largest(now.xyz), largest(old.xyz))*0.000001+2.0*(now.w+old.w)+max(now0.w, now1.w)+max(old0.w, old1.w)
+	return length(now.xyz-old.xyz)+unsure+rounding<=limit
+}
+
+struct View {
+	p0: vec4 // columns of the projection
+	p1: vec4
+	p2: vec4
+	p3: vec4
+	back: Inverse
+	ray: vec4 // the eye, or the way to it where w is 1
+}
+
+// A triangle in the picture of the relief.
+struct Face {
+	origin: vec4
+	u: vec4 // w: of the picture at the origin
+	v: vec4
+	n: vec4
+	metric: vec2 // metres in a repeat
+	a: vec2
+	b: vec2
+	c: vec2
+	n0: vec3 // smooth normals of the corners
+	n1: vec3
+	n2: vec3
+}
+
+struct Ray {
+	middle: vec4 // a place on it, and how far off that may be
+	toward: vec3 // the eye
+	good: bool
+}
+
+struct Place {
+	position: vec3
+	uv: vec2 // in the picture of the relief
+	cosine: float
+	reserve: float // how far off it may be
+	far: float // to the eye
+	face: int // -1 none, -2 not sure
+}
+
+struct Question {
+	chart: vec4 // uv, size of a pixel, how far to go
+	toward: vec4 // along the picture and up
+	base: vec3
+	world_toward: vec3
+	reserve: float
+	good: bool
+}
+
+fn no_place(face: int) -> Place { return Place { position: vec3(0.0), uv: vec2(0.0), cosine: 0.0, reserve: 0.0, far: 0.0, face: face } }
+fn no_question() -> Question { return Question { chart: vec4(0.0), toward: vec4(0.0), base: vec3(0.0), world_toward: vec3(0.0), reserve: 0.0, good: false } }
+
+fn projected(v: View, p: vec3, zero_to_one: float) -> vec4 {
+	let none = vec4(0.0, 0.0, 1.0, 0.0)
+	let clip = v.p0*p.x+v.p1*p.y+v.p2*p.z+v.p3
+	if !(clip.w>0.000001&&macro_trace.finite(clip.w)&&macro_trace.finite3(clip.xyz)) { return none }
+	let uv = clip.xy/clip.w*0.5+0.5
+	let z = ratio(clip.z, clip.w)
+	let depth = select(z*0.5+0.5, z, zero_to_one>0.5)
+	if !(macro_trace.finite2(uv)&&sound(depth)) { return none }
+	return vec4(uv, depth, 1.0)
+}
+
+fn seen_at(there: vec4, uv, texel: vec2) -> bool {
+	let error = abs(there.xy-uv)/texel
+	return there.w==1.0&&error.x<=0.002&&error.y<=0.002
+}
+
+fn ray_through(v: View, uv: vec2, zero_to_one: float) -> Ray {
+	let middle = world_at(uv, 0.5, zero_to_one, v.back)
+	if !(middle.w>=0.0) { return Ray { middle: middle, toward: vec3(0.0), good: false } }
+	if v.ray.w>=0.5 { return Ray { middle: middle, toward: v.ray.xyz, good: true } }
+	let d = v.ray.xyz-middle.xyz
+	let far = length(d)
+	if !(far>0.000001&&macro_trace.finite(far)) { return Ray { middle: middle, toward: vec3(0.0), good: false } }
+	return Ray { middle: middle, toward: d*ratio(1.0, far), good: true }
+}
+
+fn eye_length(v: View) -> float { return select(length(v.ray.xyz), 0.0, v.ray.w>0.5) }
+
+fn on_plane(v: View, ray: Ray, f: Face, cosine: float) -> Place {
+	let position = ray.middle.xyz-ray.toward*(dot(ray.middle.xyz-f.origin.xyz, f.n.xyz)/cosine)
+	let offset = position-f.origin.xyz
+	return Place {
+		position: position
+		uv: vec2(f.u.w, f.v.w)+vec2(dot(offset, f.u.xyz), dot(offset, f.v.xyz))/f.metric
+		cosine: cosine
+		reserve: 4.0*ray.middle.w+0.000002*(length(ray.middle.xyz)+length(position)+length(f.origin.xyz)+eye_length(v))
+		far: select(length(v.ray.xyz-position), 1000000.0, v.ray.w>0.5)
+		face: -1
+	}
+}
+
+fn side(a, b, p: vec2) -> float {
+	let d = b-a
+	let q = p-a
+	return d.x*q.y-d.y*q.x
+}
+
+// Inside by more than `margin` metres.
+fn inside(f: Face, a, b, c, uv: vec2, margin: float) -> bool {
+	let o = vec2(f.u.w, f.v.w)
+	let ma = (a-o)*f.metric
+	let mb = (b-o)*f.metric
+	let mc = (c-o)*f.metric
+	let p = (uv-o)*f.metric
+	let area = side(ma, mb, mc)
+	if !(macro_trace.finite(area)&&area!=0.0) { return false }
+	let turn = select(-1.0, 1.0, area>0.0)
+	let la = length(mb-ma)
+	let lb = length(mc-mb)
+	let lc = length(ma-mc)
+	return la>0.0&&lb>0.0&&lc>0.0&&turn*side(ma, mb, p)>margin*la&&turn*side(mb, mc, p)>margin*lb&&turn*side(mc, ma, p)>margin*lc
+}
+
+// The smooth normal is nearly that of the triangle.
+fn is_flat(f: Face, uv: vec2) -> bool {
+	let area = side(f.a, f.b, f.c)
+	if !(macro_trace.finite(area)&&abs(area)>0.00000001) { return false }
+	let wa = side(f.b, f.c, uv)/area
+	let wb = side(f.c, f.a, uv)/area
+	let wc = 1.0-wa-wb
+	if !(wa>=0.0&&wb>=0.0&&wc>=0.0&&wa<=1.0&&wb<=1.0&&wc<=1.0) { return false }
+	let n = f.n0*wa+f.n1*wb+f.n2*wc
+	let len = length(n)
+	return len>0.000001&&macro_trace.finite(len)&&dot(f.n.xyz, n/len)>=0.995
+}
+
+// Does the ray meet this triangle? `found` is what it met before: two, or an edge that is not surely left or right of it, are not sure.
+fn meet(v: View, ray: Ray, f: Face, number: int, found: Place, uv, texel: vec2, zero_to_one, limit, slack: float) -> Place {
+	let cosine = dot(ray.toward, f.n.xyz)
+	if !(abs(cosine)>0.00001) { return no_place(-2) }
+	var p = on_plane(v, ray, f, cosine)
+	let reserve = p.reserve/min(1.0, abs(cosine))
+	if !macro_trace.finite3(p.position)||!macro_trace.finite2(p.uv)||!macro_trace.finite(reserve)||!(reserve>=0.0) { return no_place(-2) }
+	if is_paged() {
+		if !(reserve+slack+0.0000001<0.00005) { return no_place(-2) }
+	}
+	let margin = reserve+0.0000001
+	if !inside(f, f.a, f.b, f.c, p.uv, -margin) { return found }
+	if found.face>=0||!(reserve<limit*0.25&&cosine>=0.8)||!inside(f, f.a, f.b, f.c, p.uv, margin)||!is_flat(f, p.uv) { return no_place(-2) }
+	if !seen_at(projected(v, p.position, zero_to_one), uv, texel)||!(p.far>0.0&&macro_trace.finite(p.far)) { return no_place(-2) }
+	p.face = number
+	return p
+}
+
+// What the ray through the middle of the pixel asks the graph. taps: places around it and how far off they may be, as `wide` says.
+fn asked(f: Face, p: Place, toward: vec3, wide, reserve, extra: float, graph: int) -> Question {
+	var chart = vec4(p.uv, wide, p.far)
+	let way = vec4(dot(toward, f.u.xyz), dot(toward, f.v.xyz), dot(toward, f.n.xyz), 0.0)
+	var good = macro_trace.good_ray(chart, way, graph)&&macro_trace.fine_enough(chart, way, graph)
+	if has_faces() {
+		chart = vec4(p.uv, wide+2.0*extra, p.far)
+		good = good&&macro_trace.good_ray(chart, way, graph)&&macro_trace.fine_enough(chart, way, graph)
+	}
+	return Question { chart: chart, toward: way, base: p.position, world_toward: toward, reserve: reserve, good: good }
+}
+
+fn has_neighbours(pixel, texel: vec2) -> bool {
+	let size = floor(vec2(1.0)/texel+0.5)
+	return pixel.x>=1.0&&pixel.y>=1.0&&pixel.x+1.0<size.x&&pixel.y+1.0<size.y
+}
+
+// One plane with one or two triangles, a b c of the face and those of `second`: the pixel and its eight neighbours lie in the same one.
+fn chart_question(v: View, f: Face, second_a, second_b, second_c: vec2, pixel, texel: vec2, zero_to_one, limit: float, graph: int) -> Question {
+	if !has_neighbours(pixel, texel) { return no_question() }
+	var taps = array(9, vec4(0.0))
+	var centre = no_place(-2)
+	var toward = vec3(0.0)
+	var in_first = f.origin.w>=1.0
+	var in_second = f.origin.w==2.0
+	for i in 0..9 {
+		let uv = (pixel+vec2(float(i%3)-0.5, float(i/3)-0.5))*texel
+		let ray = ray_through(v, uv, zero_to_one)
+		if !ray.good { return no_question() }
+		let cosine = dot(ray.toward, f.n.xyz)
+		if !(cosine>=0.8) { return no_question() }
+		let p = on_plane(v, ray, f, cosine)
+		if !macro_trace.finite3(p.position)||!macro_trace.finite2(p.uv)||!(p.far>0.0&&macro_trace.finite(p.far)&&p.reserve>=0.0&&p.reserve<limit*0.25) { return no_question() }
+		if !seen_at(projected(v, p.position, zero_to_one), uv, texel) { return no_question() }
+		taps[i] = vec4(p.position, p.reserve)
+		if i==4 {
+			centre = p
+			toward = ray.toward
+		}
+		if in_first { in_first = inside(f, f.a, f.b, f.c, p.uv, p.reserve+0.0000001) }
+		if in_second { in_second = inside(f, second_a, second_b, second_c, p.uv, p.reserve+0.0000001) }
+	}
+	if !in_first&&!in_second { return no_question() }
+	var wide = 0.0
+	for i in 0..9 {
+		if i%3<2 { wide = max(wide, length(taps[i].xyz-taps[i+1].xyz)+taps[i].w+taps[i+1].w) }
+		if i<6 { wide = max(wide, length(taps[i].xyz-taps[i+3].xyz)+taps[i].w+taps[i+3].w) }
+	}
+	return asked(f, centre, toward, wide, centre.reserve, 0.0, graph)
+}
+
+// A hit gives back the depth that the picture has.
+fn gives_depth(v: View, q: Question, hit: macro_trace.Hit, f: Face, actual: float, pixel, texel: vec2, zero_to_one: float, graph: int) -> bool {
+	if !macro_trace.sure(hit, graph) { return false }
+	if has_faces() {
+		let uv = q.chart.xy+q.toward.xy*hit.hit.x/macro_trace.relief_size(graph).xy
+		if !macro_trace.finite2(uv)||!inside(f, f.a, f.b, f.c, uv, q.reserve+hit.normal.w+0.0000001) { return false }
+	}
+	let there = projected(v, q.base+q.world_toward*hit.hit.x, zero_to_one)
+	return seen_at(there, (pixel+vec2(0.5))*texel, texel)&&there.z==actual
+}
+
+// How far beside a box a ray has to pass so that no triangle in it can matter; -1 where the numbers are too large for that.
+// The cone holds the normals of all triangles.
+fn near_plane(header, cone: vec4, v: View, ray: Ray) -> float {
+	let len = length(ray.toward)
+	let steep = dot(ray.toward, cone.xyz)-len*cone.w-0.00001
+	let m = length(ray.middle.xyz)
+	let eye = eye_length(v)
+	let o = header.z
+	if !(len>=0.999&&len<=1.001&&steep>=0.5&&m<=1.0&&eye<=1.0&&o>=0.0&&o<=1.001&&header.w>=0.0&&macro_trace.finite(header.w)&&cone.w>=0.0) { return -1.0 }
+	let far = m+2.01*(m+o)+0.000001
+	let reserve = (4.0*ray.middle.w+0.000002*(m+far+o+eye))/steep
+	let slack = 0.000016*(0.001+m+far+o+eye+header.w)
+	if !(reserve>=0.0&&slack>=0.0&&reserve+slack+0.0000001<0.00005) { return -1.0 }
+	return slack
+}
+
+fn passes(low, high: vec3, ray: Ray, slack: float) -> bool {
+	let half_size = (high-low)*0.5
+	let d = abs(ray.toward)
+	let s = abs(cross((low+high)*0.5-ray.middle.xyz, ray.toward))
+	let r = vec3(half_size.y*d.z+half_size.z*d.y, half_size.z*d.x+half_size.x*d.z, half_size.x*d.y+half_size.y*d.x)
+	return s.x>r.x+slack||s.y>r.y+slack||s.z>r.z+slack
+}
+
+fn from_page(page: texture2d, i: int) -> vec4 { return load(page, ivec2(i%64, i/64)) }
+
+fn face_of(origin, u, v, n, metric, c0, c1: vec4, n0, n1, n2: vec3) -> Face {
+	return Face { origin: origin, u: u, v: v, n: n, metric: metric.xy, a: c0.xy, b: c0.zw, c: c1.xy, n0: n0, n1: n1, n2: n2 }
+}
+
+fn face_in_page(page: texture2d, number: int) -> Face {
+	let i = 2+number*10
+	return face_of(from_page(page, i), from_page(page, i+1), from_page(page, i+2), from_page(page, i+3), from_page(page, i+4), from_page(page, i+5), from_page(page, i+6), from_page(page, i+7).xyz, from_page(page, i+8).xyz, from_page(page, i+9).xyz)
+}
+
+// Through the tree of the page (MacroSurfaceRayVirtualPage.h): a node knows where to go on when the ray passes it.
+fn meet_page(v: View, ray: Ray, page: texture2d, header, cone: vec4, uv, texel: vec2, zero_to_one, limit: float) -> Place {
+	let slack = near_plane(header, cone, v, ray)
+	if !(slack>=0.0) { return no_place(-2) }
+	let faces = int(header.x)
+	let nodes = int(header.y)
+	var found = no_place(-1)
+	var node = 0
+	var leaves = 0
+	for visit in 0..64 {
+		if node==nodes { break }
+		let a = from_page(page, 2+10*faces+2*node)
+		let b = from_page(page, 3+10*faces+2*node)
+		if !(a.w>float(node)&&a.w<=float(nodes)&&whole(a.w)&&b.w>=0.0&&b.w<=float(faces)&&whole(b.w)&&a.x<=b.x&&a.y<=b.y&&a.z<=b.z) { return no_place(-2) }
+		if !macro_trace.finite3(a.xyz)||!macro_trace.finite3(b.xyz) { return no_place(-2) }
+		let skip = int(a.w)
+		if passes(a.xyz, b.xyz, ray, slack) {
+			node = skip
+			continue
+		}
+		if b.w==0.0 {
+			if skip<=node+2 { return no_place(-2) }
+			node += 1
+			continue
+		}
+		leaves += 1
+		if skip!=node+1||leaves>16 { return no_place(-2) }
+		let number = int(b.w)-1
+		node = skip
+		found = meet(v, ray, face_in_page(page, number), number, found, uv, texel, zero_to_one, limit, slack)
+		if found.face==-2 { return found }
+	}
+	if node!=nodes { return no_place(-2) }
+	return found
+}
+
+fn page_is_good(info, header: vec4, limit: float) -> bool {
+	return info.x>=3.0&&info.x<=128.0&&whole(info.x)&&info.y==2.0*info.x-1.0&&info.z==64.0&&info.w>=1.0&&info.w<=28.0&&whole(info.w)&&
+		2.0+10.0*info.x+2.0*info.y<=info.z*info.w&&limit>0.0&&macro_trace.finite(limit)&&header.x==info.x&&header.y==info.y
+}
+
+fn same_relief(now, before: Question, pair: macro_trace.Pair, limit: float) -> bool {
+	return pair.same.x==5.0&&pair.same.y+pair.same.z+now.reserve+before.reserve<=min(pair.same.w, limit)
+}
+
+@fragment
+fn resolve(
+	corner: post.Corner,
+	@slot(0) u: Rows,
+	@slot(0) picture: texture2d,
+	@slot(0) picture_sampler: sampler,
+	@slot(1) before: texture2d,
+	@slot(1) before_sampler: sampler,
+	@slot(3) depths: texture2d,
+	@slot(3) depths_sampler: sampler,
+	@slot(4) cover: texture2d,
+	@slot(4) cover_sampler: sampler,
+	@slot(5) owners: texture2d,
+	@slot(5) owners_sampler: sampler,
+	@slot(6) owners_before: texture2d,
+	@slot(6) owners_before_sampler: sampler,
+	@slot(7) page: texture2d,
+) -> vec4 {
+	let px = u.at[0]
+	let p0 = u.at[1]
+	let sun = u.at[2]
+	let inverse = Inverse { a: u.at[3], b: u.at[4], c: u.at[5], d: u.at[6] }
+	let jitter = u.at[11]
+	let input_px = u.at[12]
+	let jittered = abs(jitter.x)+abs(jitter.y)+abs(jitter.z)+abs(jitter.w)>0.0
+	let now = now_of(corner.at, px, input_px, jitter, depths, depths_sampler, owners, owners_sampler)
+	let owner = now.owner
+	let depth = now.depth
+	let uv = post.turned(now.at, px.z)
+	var current = compressed(sample_level(picture, picture_sampler, uv, 0.0).rgb)
+	if now.direct&&owner.w>0.0 { current = compressed(load(picture, stored_at(now.pixel, input_px.xy, px.z)).rgb) }
+	var lo = current
+	var hi = current
+	var sum = vec3(0.0)
+	var mean = 0.0
+	var mean_sq = 0.0
+	var near_depth = depth
+	var far_depth = depth
+	for y in -1..2 {
+		for x in -1..2 {
+			let q = post.turned(clamp(now.at+vec2(float(x), float(y))*input_px.xy, input_px.xy*0.5, vec2(1.0)-input_px.xy*0.5), px.z)
+			let c = compressed(sample_level(picture, picture_sampler, q, 0.0).rgb)
+			lo = min(lo, c)
+			hi = max(hi, c)
+			sum += c
+			let luma = post.luma(c)
+			mean += luma
+			mean_sq += luma*luma
+			let d = sample_level(depths, depths_sampler, q, 0.0).r
+			near_depth = min(near_depth, d)
+			far_depth = max(far_depth, d)
+		}
+	}
+	mean *= 1.0/9.0
+	mean_sq *= 1.0/9.0
+	let sigma = sqrt(max(mean_sq-mean*mean, 0.0))
+	current = clamp(current+(current-sum*(1.0/9.0))*input_px.z, lo, hi)
+	let without = vec4(expanded(current), depth)
+	if !(p0.y>0.5&&owner.w>0.0) { return without }
+
+	// From the middle of the pixel whose depth it is, not from where the color was read.
+	let pixel = floor(now.at/input_px.xy)
+	let centre = (pixel+vec2(0.5))*input_px.xy
+	let clip = vec4(centre*2.0-vec2(1.0), select(depth*2.0-1.0, depth, p0.x>0.5), 1.0)
+	var world = inverse.a*clip.x+inverse.b*clip.y+inverse.c*clip.z+inverse.d
+	world = world/max(abs(world.w), 0.000001)*select(1.0, -1.0, world.w<0.0)
+
+	// The rows of an owner: its two numbers now and before, and the columns of the projection before with its own movement in them.
+	// The third number is negative for a graph: on the grid the first column is the way in pixels, and with a negative fourth number, that is
+	// how far apart the places may be, the row after has the inverse of the projection before.
+	var rows = 32
+	if is_large() { rows = 8 }
+	var prev = vec4(0.0)
+	var owner_before = vec2(0.0)
+	var is_graph = false
+	var is_point = false
+	var limit = 0.0
+	var inverse_before = Inverse { a: vec4(0.0), b: vec4(0.0), c: vec4(0.0), d: vec4(0.0) }
+	for i in 0..rows {
+		let at = 13+i*5
+		let key = u.at[at]
+		if key.x!=owner.y||key.y!=owner.z||!(abs(key.z)+abs(key.w)>0.0) { continue }
+		is_graph = key.z<0.0
+		is_point = is_graph&&key.w<0.0
+		owner_before = vec2(abs(key.z), max(key.w, 0.0))
+		prev = u.at[at+1]
+		if !is_graph||is_point {
+			let from = select(world, clip, is_point)
+			prev = u.at[at+1]*from.x+u.at[at+2]*from.y+u.at[at+3]*from.z+u.at[at+4]*from.w
+		}
+		if is_point&&i+1<rows {
+			limit = -key.w
+			inverse_before = Inverse { a: u.at[at+6], b: u.at[at+7], c: u.at[at+8], d: u.at[at+9] }
+		}
+		break
+	}
+	let is_grid = is_graph&&!is_point
+	// The projection of a point is the change against this one, which is small, so little of it is lost.
+	let change = prev.zw
+	if is_point { prev += clip }
+	if !(owner_before.x+owner_before.y>0.0&&prev.w>0.00001) { return without }
+	if is_graph {
+		if jittered {
+			if !(is_point&&now.direct&&owner.w==4.0&&small_jitter(jitter.zw, px.xy)) { return without }
+		} else if owner.w!=3.0 {
+			return without
+		}
+	} else if owner.w!=1.0&&owner.w!=2.0 {
+		return without
+	}
+	let z_before = select(prev.z/prev.w, clip.z+(change.x-clip.z*change.y)/prev.w, is_point)
+	let expected = select(select(z_before*0.5+0.5, z_before, p0.x>0.5), depth, is_grid)
+	let uv_before = prev.xy/prev.w*0.5+0.5
+	let velocity = select(centre-uv_before, -prev.xy*input_px.xy, is_grid)
+	var previous_uv = now.at-velocity-jitter.zw
+	if is_grid { previous_uv = centre+prev.xy*input_px.xy } else if is_point { previous_uv = uv_before }
+	if !(expected>=0.0&&expected<1.0&&previous_uv.x>px.x*0.5&&previous_uv.y>px.y*0.5&&previous_uv.x<1.0-px.x*0.5&&previous_uv.y<1.0-px.y*0.5) { return without }
+	let place = select(previous_uv/px.xy-vec2(0.5), pixel+prev.xy, is_grid)
+	let base = select(floor(place), floor(place+vec2(0.5)), is_point)
+	let fraction = select(fract(place), vec2(0.0), is_graph)
+	let size = floor(vec2(1.0)/px.xy+0.5)
+	if is_graph&&!(base.x>=0.0&&base.y>=0.0&&base.x<size.x&&base.y<size.y) { return without }
+
+	// 1 where both rays met the same place, 0 where not, -1 where no pair of rays belongs to this owner.
+	var by_rays = -1.0
+	if rays_agree() {
+		var row = 13+rows*5
+		var graph = 0
+		var mine = is_point&&owner.z==0.0&&owner_before.y==0.0
+		if is_dual() {
+			if mine&&!(owner.y==u.at[row].x&&owner_before.x==u.at[row].y) {
+				row += 27
+				graph = 1
+			}
+		}
+		let gate = u.at[row] // the owner now and before, one of how many pixels, width
+		let metric = u.at[row+5] // z: route, w: height
+		mine = mine&&owner.y==gate.x&&owner_before.x==gate.y
+		if mine {
+			by_rays = 0.0
+			let extent = floor(vec2(1.0)/input_px.xy+0.5)
+			var ask = owner.w==metric.z&&(now.direct==(metric.z==4.0))&&extent.x==gate.w&&extent.y==metric.w&&pixel.x>=0.0&&pixel.y>=0.0&&
+				pixel.x<extent.x&&pixel.y<extent.y&&gate.z>=1.0&&px.x==input_px.x&&px.y==input_px.y
+			if ask {
+				// Few pixels ask in a frame, others in the next: each has its turn.
+				let width = u32(gate.w)
+				let stride = u32(gate.z)
+				let x = u32(pixel.x)
+				let y = u32(pixel.y)
+				let phase = u.at[row+4].w
+				if phase>0.0 {
+					ask = phase<=gate.z&&(y*width+(x+y*13)%width)%stride==u32(phase)-1
+				} else {
+					ask = (y*width+x)%stride==0
+				}
+			}
+			let old = unpacked(load(owners_before, stored_at(base, px.xy, px.z)))
+			ask = ask&&old.y==owner_before.x&&old.z==owner_before.y&&old.w==owner.w&&sound(old.x)&&limit>0.0&&macro_trace.finite(limit)
+			let view = View {
+				p0: u.at[row+11], p1: u.at[row+12], p2: u.at[row+13], p3: u.at[row+14]
+				back: Inverse { a: u.at[row+15], b: u.at[row+16], c: u.at[row+17], d: u.at[row+18] }
+				ray: u.at[row+9]
+			}
+			let view_before = View {
+				p0: u.at[row+19], p1: u.at[row+20], p2: u.at[row+21], p3: u.at[row+22]
+				back: Inverse { a: u.at[row+23], b: u.at[row+24], c: u.at[row+25], d: u.at[row+26] }
+				ray: u.at[row+10]
+			}
+			let extra = row+27
+			let first = face_of(u.at[row+1], u.at[row+2], u.at[row+3], u.at[row+4], metric, u.at[row+6], u.at[row+7], vec3(0.0), vec3(0.0), vec3(0.0))
+			var face = first
+			var asks = no_question()
+			var asks_before = no_question()
+			if has_faces() {
+				// The pixel and its eight neighbours meet the same triangle, now and before.
+				var count = int(u.at[extra].w)
+				var header = vec4(0.0)
+				var cone = vec4(0.0)
+				if is_paged() {
+					header = from_page(page, 0)
+					cone = from_page(page, 1)
+					ask = ask&&page_is_good(u.at[extra], header, limit)
+				} else if is_large() {
+					count = int(u.at[extra].x)
+					ask = ask&&count>=3&&count<=16&&float(count)==u.at[extra].x
+				} else {
+					ask = ask&&(u.at[extra].w==1.0||u.at[extra].w==2.0)
+				}
+				var number = -1
+				for which in 0..2 {
+					if !ask { break }
+					var eye = view
+					var at = pixel
+					if which==1 {
+						eye = view_before
+						at = base
+					}
+					if !has_neighbours(at, px.xy) {
+						ask = false
+						break
+					}
+					var taps = array(9, vec4(0.0))
+					var middle = no_place(-2)
+					var toward = vec3(0.0)
+					var reserve = 0.0
+					for tap in 0..9 {
+						let i = (tap+4)%9 // the pixel first
+						let there = (at+vec2(float(i%3)-0.5, float(i/3)-0.5))*px.xy
+						let ray = ray_through(eye, there, p0.x)
+						if !ray.good {
+							ask = false
+							break
+						}
+						var found = no_place(-1)
+						if is_paged() {
+							found = meet_page(eye, ray, page, header, cone, there, px.xy, p0.x, limit)
+						} else {
+							for k in 0..count {
+								if is_large() {
+									let r = extra+1+k*10
+									found = meet(eye, ray, face_of(u.at[r], u.at[r+1], u.at[r+2], u.at[r+3], u.at[r+4], u.at[r+5], u.at[r+6], u.at[r+7].xyz, u.at[r+8].xyz, u.at[r+9].xyz), k, found, there, px.xy, p0.x, limit, 0.0)
+								} else {
+									var one = first
+									one.n0 = u.at[extra].xyz
+									one.n1 = u.at[extra+1].xyz
+									one.n2 = u.at[extra+2].xyz
+									if k==1 {
+										one = face_of(u.at[extra+3], u.at[extra+4], u.at[extra+5], u.at[extra+6], u.at[extra+7], u.at[extra+8], u.at[extra+9], u.at[extra+10].xyz, u.at[extra+11].xyz, u.at[extra+12].xyz)
+									}
+									found = meet(eye, ray, one, k, found, there, px.xy, p0.x, limit, 0.0)
+								}
+								if found.face==-2 { break }
+							}
+						}
+						if tap==0 {
+							if which==0 { number = found.face }
+							middle = found
+							toward = ray.toward
+						}
+						if found.face<0||found.face!=number {
+							ask = false
+							break
+						}
+						taps[i] = vec4(found.position, found.reserve)
+						reserve = max(reserve, found.reserve/min(1.0, abs(found.cosine)))
+					}
+					if !ask { break }
+					var wide = 0.0
+					for i in 0..9 {
+						if i%3<2 { wide = max(wide, length(taps[i].xyz-taps[i+1].xyz)+taps[i].w+taps[i+1].w) }
+						if i<6 { wide = max(wide, length(taps[i].xyz-taps[i+3].xyz)+taps[i].w+taps[i+3].w) }
+					}
+					if which==0 {
+						if is_paged() {
+							face = face_in_page(page, number)
+						} else if is_large() {
+							let r = extra+1+number*10
+							face = face_of(u.at[r], u.at[r+1], u.at[r+2], u.at[r+3], u.at[r+4], u.at[r+5], u.at[r+6], vec3(0.0), vec3(0.0), vec3(0.0))
+						} else if number==1 {
+							face = face_of(u.at[extra+3], u.at[extra+4], u.at[extra+5], u.at[extra+6], u.at[extra+7], u.at[extra+8], u.at[extra+9], vec3(0.0), vec3(0.0), vec3(0.0))
+						}
+					}
+					let question = asked(face, middle, toward, wide, middle.reserve/min(1.0, abs(middle.cosine)), reserve, graph)
+					ask = question.good
+					if which==0 { asks = question } else { asks_before = question }
+				}
+			} else if ask {
+				let c1 = u.at[row+7]
+				let c2 = u.at[row+8]
+				asks = chart_question(view, face, c1.zw, c2.xy, c2.zw, pixel, px.xy, p0.x, limit, graph)
+				ask = asks.good
+				if ask {
+					asks_before = chart_question(view_before, face, c1.zw, c2.xy, c2.zw, base, px.xy, p0.x, limit, graph)
+					ask = asks_before.good
+				}
+			}
+			if ask {
+				let pair = macro_trace.trace_both(asks.chart, asks.toward, asks_before.chart, asks_before.toward, graph)
+				if same_relief(asks, asks_before, pair, limit)&&gives_depth(view, asks, pair.now, face, depth, pixel, px.xy, p0.x, graph)&&
+					gives_depth(view_before, asks_before, pair.before, face, old.x, base, px.xy, p0.x, graph) { by_rays = 1.0 }
+			}
+		}
+	}
+
+	var old_sum = vec3(0.0)
+	var weight_sum = 0.0
+	for i in 0..4 {
+		if is_graph&&i!=0 { break }
+		let step = vec2(float(i%2), float(i/2))
+		let q = (base+step+vec2(0.5))*px.xy
+		if min(q.x, q.y)<0.0||max(q.x, q.y)>1.0 { continue }
+		// A graph takes color and owner from the same pixel.
+		var previous = vec4(0.0)
+		var old = vec4(0.0)
+		if is_graph {
+			previous = load(before, stored_at(base, px.xy, px.z))
+			old = load(owners_before, stored_at(base, px.xy, px.z))
+		} else {
+			previous = sample_level(before, before_sampler, post.turned(q, px.z), 0.0)
+			old = sample_level(owners_before, owners_before_sampler, post.turned(q, px.z), 0.0)
+		}
+		old = unpacked(old)
+		if old.y!=owner_before.x||old.z!=owner_before.y||old.w!=owner.w||!sound(old.x) { continue }
+		var keep = 0.0
+		if by_rays>=0.0 {
+			keep = by_rays
+		} else if is_point {
+			if same_depth(old.x, expected)&&same_place(centre, q, depth, old.x, p0.x, limit, inverse, inverse_before) { keep = 1.0 }
+		} else if is_grid {
+			if same_depth(old.x, depth) { keep = 1.0 }
+		} else {
+			let threshold = min(sun.x, 0.0001)
+			keep = 1.0-smoothstep(threshold*0.5, threshold, abs(old.x-expected))
+		}
+		let part = mix(vec2(1.0)-fraction, fraction, step)
+		let w = keep*part.x*part.y
+		old_sum += compressed(previous.rgb)*w
+		weight_sum += w
+	}
+	if !(weight_sum>0.01) { return without }
+	// From here on as in `temporal`, which says why.
+	let old_color = clamp(old_sum/weight_sum, lo, hi)
+	let off = abs(post.luma(old_color)-post.luma(current))/max(sigma, 0.015)
+	let color_confidence = 1.0-sun.w*select(smoothstep(0.75, 3.0, off), smoothstep(2.0, 5.0, off), jittered)
+	let moved = length((velocity-(jitter.xy-jitter.zw))/max(px.xy, vec2(0.000001)))
+	let edge_confidence = 1.0-sun.w*0.8*smoothstep(sun.x*0.5, sun.x*4.0, far_depth-near_depth)*select(1.0, clamp(moved-0.25, 0.0, 1.0), jittered)
+	let reactive = select(0.0, clamp(sample_level(cover, cover_sampler, uv, 0.0).r, 0.0, 1.0), sun.z>0.5)
+	var weight = p0.z/(1.0+sun.y*moved)
+	weight *= 1.0-reactive*p0.w
+	weight *= clamp(weight_sum, 0.0, 1.0)*color_confidence*edge_confidence
+	// Points only nearly agree: many frames would drift.
+	return vec4(expanded(mix(current, old_color, clamp(weight, 0.0, select(0.98, 0.25, is_point)))), depth)
+}

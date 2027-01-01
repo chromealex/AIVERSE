@@ -1,5 +1,6 @@
 #include "BattleLoad.h"
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -49,48 +50,33 @@ public:
     }
     std::vector<uint8_t> resultBlob(Simulation& sim) override { return HeroDuelModule::resultBlob(sim); }
     void bot(Simulation& sim, uint8_t slot, BotThumbs& b, uint64_t now, std::vector<Command>& out) override {
-        // Bot "thumbs": wander, aim at the nearest enemy, fire when close, dash now and then.
-        if (now >= b.nextTurn) {
-            const float a = float(b.rng.below(3600)) / 3600.0f * 6.2831853f;
-            const bool stop = b.rng.below(5) == 0;
-            b.mx = stop ? 0 : std::cos(a); b.mz = stop ? 0 : std::sin(a);
-            b.nextTurn = now + 300 + b.rng.below(1200);
-            if (b.rng.below(6) == 0) out.push_back(net::heroAbilityCommand(slot, direct_control::Ability{}));
-        }
-        if (now < b.nextInput) return;
-        b.nextInput = now + 50;
-        float ax = 0, az = 0, best = 1e9f;
-        Hero* me = HeroDuelModule::hero(sim, slot);
-        if (me) sim.world().each<Hero>([&](Entity, Hero& h) {
-            if (h.team == me->team || h.respawn) return;
-            const float dx = float((h.pos.x - me->pos.x).toDouble()), dz = float((h.pos.y - me->pos.y).toDouble());
-            const float d = dx * dx + dz * dz;
-            if (d < best) { best = d; ax = dx; az = dz; }
-        });
-        if (auto s = b.quant.update(b.mx, b.mz, ax, az, best < 144.0f)) out.push_back(net::heroInputCommand(slot, *s));
+        if (now < b.duel.nextTurn && now < b.duel.nextInput) return;
+        places_.clear(); facts_.clear();
+        sim.world().each<Hero>([&](Entity, Hero& h) { places_.push_back(h.at); facts_.push_back(h.facts); });
+        duel::Chance chance{b.rng.state(), b.rng.increment()};
+        const duel::Did did = duel::think<Real>(b.duel, chance, slot, now, places_, facts_);
+        b.rng.restore(chance.state, chance.step);
+        if (did.dashed) out.push_back(net::heroAbilityCommand(slot, direct_control::Ability{}));
+        if (did.steered) out.push_back(net::heroInputCommand(slot, direct_control::unpack(b.duel.last)));
     }
     void heroPositions(Simulation& sim, std::map<uint64_t, std::pair<float, float>>& out) override {
-        sim.world().each<Hero>([&](Entity, Hero& h) { if (!h.respawn) out[h.slot] = {float(h.pos.x.toDouble()), float(h.pos.y.toDouble())}; });
+        sim.world().each<Hero>([&](Entity, Hero& h) { if (!h.facts[duel::Away]) out[uint64_t(h.facts[duel::Slot])] = {float(h.at[0].toDouble()), float(h.at[1].toDouble())}; });
     }
-    void corrupt(Simulation& sim, uint8_t slot) override { if (Hero* h = HeroDuelModule::hero(sim, slot)) h->deaths += 1; }
+    void corrupt(Simulation& sim, uint8_t slot) override { if (Hero* h = HeroDuelModule::hero(sim, slot)) h->facts[duel::Deaths] += 1; }
+
+private:
+    std::vector<duel::Places<Real>> places_;
+    std::vector<duel::Facts> facts_;
 };
 } // namespace
 
 std::unique_ptr<BattleGame> heroDuelGame() { return std::make_unique<HeroDuelGame>(); }
 
 std::string BattleLoadResult::summary() const {
-    char b[1400];
-    std::snprintf(b, sizeof(b),
-                  "matches %u, finished %u, results agreed %u, aborted %u, desyncs %u, broken %u | rollbacks %llu (max %u ticks), "
-                  "resimulated %llu, stalls %llu, ahead avg %.1f max %u ticks | server update p50 %.3f ms p99 %.3f ms max %.3f ms, "
-                  "cpu %.2f%% | per player up %.0f B/s down %.0f B/s | handshakes %llu, migrations %llu, reconnects %llu | "
-                  "hero corrections %llu (max %.2f, snapped %llu), frame jump raw %.2f drawn %.2f | %.0f ms wall",
-                  matches, finished, consensus, aborted, desyncs, brokenSessions, (unsigned long long)rollbacks, maxRollback,
-                  (unsigned long long)resimulatedTicks, (unsigned long long)stalls, aheadAvg, aheadMax, serverUpdateP50Ms, serverUpdateP99Ms,
-                  serverUpdateMaxMs, serverCpuShare * 100, upBytesPerSec, downBytesPerSec, (unsigned long long)handshakes,
-                  (unsigned long long)migrations, (unsigned long long)reconnects, (unsigned long long)corrections, maxCorrection,
-                  (unsigned long long)snaps, maxRawJump, maxDrawnJump, wallMs);
-    return b;
+    const std::array<int64_t, 16> counts{matches, finished, consensus, aborted, desyncs, brokenSessions, int64_t(rollbacks), maxRollback, int64_t(resimulatedTicks), int64_t(stalls), aheadMax,
+                                        int64_t(handshakes), int64_t(migrations), int64_t(reconnects), int64_t(corrections), int64_t(snaps)};
+    const std::array<double, 11> numbers{aheadAvg, serverUpdateP50Ms, serverUpdateP99Ms, serverUpdateMaxMs, serverCpuShare, upBytesPerSec, downBytesPerSec, maxCorrection, maxRawJump, maxDrawnJump, wallMs};
+    return duel::line(counts, numbers);
 }
 
 BattleLoadResult runBattleLoad(const BattleLoadConfig& cfg) {
@@ -281,12 +267,9 @@ BattleLoadResult runBattleLoad(const BattleLoadConfig& cfg) {
     const double players = double(std::max<size_t>(1, bots.size()));
     res.upBytesPerSec = double(ss.bytesIn) / simSec / players;
     res.downBytesPerSec = double(ss.bytesOut) / simSec / players;
-    std::sort(updateMs.begin(), updateMs.end());
-    if (!updateMs.empty()) {
-        res.serverUpdateP50Ms = updateMs[updateMs.size() / 2];
-        res.serverUpdateP99Ms = updateMs[std::min(updateMs.size() - 1, updateMs.size() * 99 / 100)];
-        res.serverUpdateMaxMs = updateMs.back();
-    }
+    std::array<double, 3> update{};
+    duel::times(updateMs, update);
+    res.serverUpdateP50Ms = update[0]; res.serverUpdateP99Ms = update[1]; res.serverUpdateMaxMs = update[2];
     res.serverCpuShare = serverCpuMs / (simSec * 1000.0);
     res.aheadAvg = aheadSamples ? double(aheadSum) / double(aheadSamples) : 0;
     res.wallMs = std::chrono::duration<double, std::milli>(Clock::now() - wall0).count();

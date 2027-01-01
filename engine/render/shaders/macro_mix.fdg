@@ -1,0 +1,89 @@
+// Where two materials meet, loose pieces of one lie on the other: which of the two a pixel shows, in clumps or, close by, in whole grains.
+
+// The material whose grains lie on the other one, and how its texture coordinates come from those of this one.
+struct Owner {
+	metric: vec4
+	detail: vec4
+	keys: uvec4
+	grain: vec4
+	shape: vec4
+	view: vec4
+	pigment: vec4
+	scale_offset: vec4
+	rotation: vec4 // cosine and sine; how its normals are read
+}
+
+fn site_hash(c: ivec2, seed: u32) -> u32 {
+	var h = ((u32(c.x)*2654435769)^(u32(c.y)*2246822507))^seed
+	h ^= h>>16
+	h *= 2146121005
+	h ^= h>>15
+	h *= 2221713035
+	return h^(h>>16)
+}
+
+fn site_rank(h: u32, fraction: float, weight_footprint: float) -> float {
+	let rank = (float(h>>12)+0.5)/1048576.0
+	if weight_footprint<=0.000001 { return select(0.0, 1.0, rank<fraction) }
+	return smoothstep(rank-weight_footprint, rank+weight_footprint, fraction)
+}
+
+fn anchor(du: vec2, dv: vec2, metric: vec2, diameter: float) -> float {
+	// At a few pixels per grain the facet contour is below a stable sampling width.
+	let pixels = diameter/max(max(length(du*metric), length(dv*metric)), 0.000000000001)
+	return smoothstep(4.0, 8.0, pixels)
+}
+
+// How much of the first material is here before one looks at clumps, and how fast that changes on the screen.
+value struct Share {
+	fraction: float
+	step: float
+	footprint: float // of a pixel, in clumps
+}
+
+// params: clumps in a repeat, the share or, below 0, how strongly the alpha of the corners gives it, bits of a seed.
+fn share(uv: vec2, params: vec4, vertex_alpha: float) -> Share {
+	let fraction = select(params.z, (-params.z-1.0)*vertex_alpha, params.z<0.0)
+	let p = uv*params.xy
+	return Share { fraction: fraction, step: 0.5*(abs(dpdx(fraction))+abs(dpdy(fraction))), footprint: max(length(dpdx(p)), length(dpdy(p))) }
+}
+
+fn coverage(uv: vec2, params: vec4, here: Share, grain_anchor: float, grain_cell: ivec2, cells_per_grain: vec2) -> float {
+	let fraction = here.fraction
+	let weight_footprint = here.step
+	let footprint = here.footprint
+	var p = uv*params.xy
+	if fraction<=0.0||fraction>=1.0||footprint>=1.25 { return clamp(fraction, 0.0, 1.0) }
+	let seed = bitcast_u32(params.w)
+	// Anchor the clump lookup at the centre of the actual positive-ray winner.
+	// Neighbouring pixels on one sloped facet can have very different base UVs.
+	if grain_anchor>0.0 { p = mix(p, (vec2(grain_cell)+0.5)*cells_per_grain, grain_anchor) }
+	let origin = ivec2(floor(p))
+	let local = fract(p)
+	var d1 = float(9.0)
+	var d2 = float(9.0)
+	var r1 = float(0.0)
+	var r2 = float(0.0)
+	for y in -1..2 {
+		for x in -1..2 {
+			let offset = ivec2(x, y)
+			let h = site_hash(origin+offset, seed)
+			let jitter = vec2(float(h&1023), float((h>>10)&1023))/1023.0
+			let delta = vec2(offset)+0.25+0.5*jitter-local
+			let d = dot(delta, delta)
+			let rank = site_rank(site_hash(origin+offset, seed^2911926141), fraction, weight_footprint)
+			if d<d1 {
+				d2 = d1
+				r2 = r1
+				d1 = d
+				r1 = rank
+			} else if d<d2 {
+				d2 = d
+				r2 = rank
+			}
+		}
+	}
+	let edge = smoothstep(0.0, max(footprint, 0.00001), sqrt(d2)-sqrt(d1))
+	let resolved = mix(0.5*(r1+r2), r1, max(grain_anchor, edge))
+	return mix(resolved, fraction, smoothstep(0.35, 1.25, footprint))
+}

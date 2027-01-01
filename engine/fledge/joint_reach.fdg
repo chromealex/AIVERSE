@@ -1,0 +1,98 @@
+// How far the parts of a joint are from each other as it moves, and whether they go into each other
+// (libraries/include/nemilib/modeling/JointSweep.h).
+// GPU-TWIN: engine/compute/shaders/joint_sweep.fdg, compared in tests/render/compute_gpu_modeling_joints_fixture.h.
+use math
+
+// The way to count crossings: along no axis and no diagonal.
+const _WAY_X: f32 = 0.52867
+const _WAY_Y: f32 = 0.61421
+const _WAY_Z: f32 = 0.58585
+
+// Points that move come first, and so do triangles.
+value struct ReachCounts {
+	moving_points, other_points, moving_triangles, other_triangles: int
+}
+
+// The square of the distance from a point to a triangle, by the part of the triangle that is nearest (Ericson, Real-Time Collision
+// Detection, 5.1.5).
+fn square_to(p, a, b, c: vec3) -> f32 {
+	let e = p-nearest(p, a, b, c)
+	return dot(e, e)
+}
+
+// The point of a triangle nearest to `p`.
+fn nearest(p, a, b, c: vec3) -> vec3 {
+	let ab = b-a
+	let ac = c-a
+	let ap = p-a
+	let d1: f32 = dot(ab, ap)
+	let d2: f32 = dot(ac, ap)
+	if d1<=0.0&&d2<=0.0 { return a }
+	let bp = p-b
+	let d3: f32 = dot(ab, bp)
+	let d4: f32 = dot(ac, bp)
+	if d3>=0.0&&d4<=d3 { return b }
+	let vc: f32 = d1*d4-d3*d2
+	if vc<=0.0&&d1>=0.0&&d3<=0.0 { return a+ab*(d1/(d1-d3)) }
+	let cp = p-c
+	let d5: f32 = dot(ab, cp)
+	let d6: f32 = dot(ac, cp)
+	if d6>=0.0&&d5<=d6 { return c }
+	let vb: f32 = d5*d2-d1*d6
+	if vb<=0.0&&d2>=0.0&&d6<=0.0 { return a+ac*(d2/(d2-d6)) }
+	let va: f32 = d3*d6-d5*d4
+	if va<=0.0&&d4-d3>=0.0&&d5-d6>=0.0 { return b+(c-b)*((d4-d3)/((d4-d3)+(d5-d6))) }
+	let share: f32 = 1.0/(va+vb+vc)
+	return a+ab*(vb*share)+ac*(vc*share)
+}
+
+fn crosses(p, a, b, c: vec3) -> bool {
+	let way = vec3(_WAY_X, _WAY_Y, _WAY_Z)
+	let e1 = b-a
+	let e2 = c-a
+	let q = cross(way, e2)
+	let det: f32 = dot(e1, q)
+	if abs(det)<f32(1e-12) { return false }
+	let k: f32 = 1.0/det
+	let s = p-a
+	let u: f32 = dot(s, q)*k
+	if u<0.0||u>1.0 { return false }
+	let r = cross(s, e1)
+	let v: f32 = dot(way, r)*k
+	if v<0.0||u+v>1.0 { return false }
+	return dot(e2, r)*k>0.0
+}
+
+fn _put(rows: [vec4], at: int, p: vec4) -> vec3 {
+	let a = rows[at]
+	let b = rows[at+1]
+	let c = rows[at+2]
+	return vec3(a.x*p.x+a.y*p.y+a.z*p.z+a.w, b.x*p.x+b.y*p.y+b.z*p.z+b.w, c.x*p.x+c.y*p.y+c.z*p.z+c.w)
+}
+
+fn _xyz(v: vec4) -> vec3 = vec3(v.x, v.y, v.z)
+
+// Points that move against the triangles that do not, the others against those that do. rows: for each position 3 rows of a matrix for
+// the points that move and 3 for the others. For the results from `first` on, as many as `distances` has.
+fn sweep(points, corners, rows: [vec4], n: ReachCounts, first: int, distances: [f32], inside: [u32]) {
+	let count = n.moving_points+n.other_points
+	for at in 0..len(distances) {
+		let i = (first+at)%count
+		let moves = i<n.moving_points
+		let p = _put(rows, (first+at)/count*6+(moves ? 0 : 3), points[i])
+		let from = moves ? n.moving_triangles : 0
+		let end = moves ? from+n.other_triangles : n.moving_triangles
+		var best: f32 = 3.0e38
+		var crossings = 0
+		for t in from..end {
+			let a = _xyz(corners[t*3])
+			let b = _xyz(corners[t*3+1])
+			let c = _xyz(corners[t*3+2])
+			let d: f32 = square_to(p, a, b, c)
+			if d<best { best = d }
+			if crosses(p, a, b, c) { crossings++ }
+		}
+		distances[at] = math.sqrt(best)
+		inside[at] = u32(crossings&1)
+	}
+}

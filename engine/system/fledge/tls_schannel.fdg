@@ -1,0 +1,407 @@
+// TLS of Windows (SChannel), found while the program runs, from bytes in memory to bytes in memory.
+// GPU-TWIN: exempt - calls of the operating system.
+use native
+
+// The functions, in the order of _NAMES: of secur32, crypt32 and kernel32
+const AcquireCredentialsHandle = 0
+const DeleteSecurityContext = 1
+const FreeCredentialsHandle = 2
+const InitializeSecurityContext = 3
+const FreeContextBuffer = 4
+const QueryContextAttributes = 5
+const EncryptMessage = 6
+const DecryptMessage = 7
+const CertOpenStore = 8
+const CertCloseStore = 9
+const CryptStringToBinary = 10
+const CertAddEncodedCertificateToStore = 11
+const CertAddStoreToCollection = 12
+const CertGetCertificateChain = 13
+const CertFindCertificateInStore = 14
+const CertVerifyCertificateChainPolicy = 15
+const CertFreeCertificateContext = 16
+const CertFreeCertificateChain = 17
+const FormatMessage = 18
+const GetLastError = 19
+
+let _NAMES = [
+	"AcquireCredentialsHandleA", "DeleteSecurityContext", "FreeCredentialsHandle", "InitializeSecurityContextA", "FreeContextBuffer",
+	"QueryContextAttributesA", "EncryptMessage", "DecryptMessage", "CertOpenStore", "CertCloseStore", "CryptStringToBinaryA",
+	"CertAddEncodedCertificateToStore", "CertAddStoreToCollection", "CertGetCertificateChain", "CertFindCertificateInStore",
+	"CertVerifyCertificateChainPolicy", "CertFreeCertificateContext", "CertFreeCertificateChain", "FormatMessageA", "GetLastError",
+]
+
+let _functions = _find()
+
+// The numbers that the host keeps for a connection. tests/fledge/tls_layout.cpp holds the layouts and numbers below against <schannel.h>.
+const CREDENTIALS = 0 // two each
+const CONTEXT = 2
+const HAS_CREDENTIALS = 4
+const HAS_CONTEXT = 5
+const ROOTS = 6 // a store of certificates that the program brought
+const HEADER = 7 // bytes around a sealed message, and the most in one
+const TRAILER = 8
+const MESSAGE = 9
+const STATE = 10
+const VERIFY = 11
+
+const HANDSHAKE = 0 // states, as TlsEngine::State
+const OPEN = 1
+const CLOSED = 2
+const FAILED = 3
+
+const OK = 0
+const CONTINUE_NEEDED = 0x00090312
+const CONTEXT_EXPIRED = 0x00090317
+const INCOMPLETE_CREDENTIALS = 0x00090320
+const RENEGOTIATE = 0x00090321
+const INCOMPLETE_MESSAGE = 0x80090318
+
+const DATA = 1 // SECBUFFER_*
+const TOKEN = 2
+const EXTRA = 5
+const STREAM_TRAILER = 6
+const STREAM_HEADER = 7
+const APPLICATION_PROTOCOLS = 18
+
+const STREAM_SIZES = 4 // SECPKG_ATTR_*
+const APPLICATION_PROTOCOL = 35
+const REMOTE_CERTIFICATE = 0x53
+
+const NO_DEFAULT = 0x10 // SCH_CRED_*
+const MANUAL = 0x8
+const AUTOMATIC = 0x20
+const STRONG = 0x400000
+const TLS_1_2_CLIENT = 0x800
+
+const ASKED = 0x4|0x8|0x10|0x100|0x4000|0x8000 // ISC_REQ_*: replay, sequence, secret, their memory, errors, a stream
+const ASKED_MANUAL = 0x80000
+
+const IN_MEMORY = 2 // CERT_STORE_PROV_*
+const COLLECTION = 11
+const X509 = 1
+const ADD_ALWAYS = 4
+const FIND_EXISTING = 0xd0000
+const POLICY_SSL = 4
+const FOR_SERVER = 2
+const IGNORE_UNKNOWN_ROOT = 0x100
+
+fn _find() -> [long] {
+	let secur = native.library(["secur32.dll"])
+	let crypt = native.library(["crypt32.dll"])
+	let kernel = native.library(["kernel32.dll"])
+	var out: [long] = []
+	if secur==0||crypt==0||kernel==0 { return out }
+	for i in 0..len(_NAMES) {
+		let f = native.symbol(i<CertOpenStore ? secur : i<FormatMessage ? crypt : kernel, _NAMES[i])
+		if f==0 { return [] }
+		push(out, f)
+	}
+	return out
+}
+
+fn _call(f: int, arguments: [long]) -> long { return native.call_many(_functions[f], arguments) }
+
+// A SECURITY_STATUS or an error of Windows, without a sign
+fn _status(f: int, arguments: [long]) -> long { return _call(f, arguments)&0xffffffff }
+
+fn _hex(x: long) -> str {
+	var out = ""
+	for i in 0..8 {
+		let d = int(x>>(28-i*4)&15)
+		let digit = "0123456789abcdef"[d..d+1]
+		out = $"{out}{digit}"
+	}
+	return out
+}
+
+fn _why(status: long) -> str {
+	let room: [u8] = array(256, 0)
+	_call(FormatMessage, [0x1000|0x200, 0, status, 0, native.at_bytes(room), len(room), 0]) // of the system, as it is
+	let text = trim(native.from_text(native.at_bytes(room), len(room)))
+	let code = $"0x{_hex(status)}"
+	if text=="" { return code }
+	return $"{text} ({code})"
+}
+
+fn _fail(row: [long], told: fn(str), why: str) -> bool {
+	told(why)
+	row[STATE] = FAILED
+	return false
+}
+
+fn _two(low, high: long) -> long { return low&0xffffffff|high<<32 }
+
+// SecBuffer: size and kind, address
+fn _set(buffers: [long], i, size, kind: int, address: long) {
+	buffers[i*2] = _two(size, kind)
+	buffers[i*2+1] = address
+}
+
+fn _size(buffers: [long], i: int) -> int { return int(buffers[i*2]&0x7fffffff) }
+
+fn _kind(buffers: [long], i: int) -> int { return int(buffers[i*2]>>32&0x7fffffff) }
+
+fn _list(buffers: [long]) -> [long] { return [_two(0, len(buffers)/2), native.at_longs(buffers)] }
+
+fn _manual(row: [long]) -> bool { return row[VERIFY]==0||row[ROOTS]!=0 }
+
+// `roots`: certificates to trust instead of those of the system
+fn client(row: [long], verify: bool, roots: str, told: fn(str)) -> bool {
+	if len(_functions)==0 { return _fail(row, told, "SChannel not found") }
+	row[VERIFY] = verify ? 1 : 0
+	if verify&&roots!=""&&!_load_roots(row, roots) { return _fail(row, told, "TlsConfig::caPem holds no certificate") }
+	let flags = NO_DEFAULT|STRONG|(_manual(row) ? MANUAL : AUTOMATIC) // roots of our own: we look at the certificate, not SChannel
+	let name = native.text("Microsoft Unified Security Protocol Provider")
+	let modern: [long] = array(9, 0) // SCH_CREDENTIALS
+	modern[0] = 5
+	modern[6] = _two(0, flags)
+	let expiry: [long] = [0]
+	var arguments: [long] = [0, native.at_bytes(name), 2, 0, native.at_longs(modern), 0, 0, native.at_longs(row), native.at_longs(expiry)]
+	var status = _status(AcquireCredentialsHandle, arguments)
+	if status!=OK { // before Windows 10 1809
+		let old: [long] = array(10, 0) // SCHANNEL_CRED
+		old[0] = 4
+		old[7] = TLS_1_2_CLIENT
+		old[9] = flags
+		arguments[4] = native.at_longs(old)
+		status = _status(AcquireCredentialsHandle, arguments)
+	}
+	if status!=OK { return _fail(row, told, $"AcquireCredentialsHandle: {_why(status)}") }
+	row[HAS_CREDENTIALS] = 1
+	return true
+}
+
+fn _load_roots(row: [long], pem: str) -> bool {
+	row[ROOTS] = _call(CertOpenStore, [IN_MEMORY])
+	let text = native.text(pem)
+	let base = native.at_bytes(text)
+	var added = 0
+	var at = _after(pem, "-----BEGIN CERTIFICATE-----", 0)
+	while at>=0 {
+		let from = at-27
+		let end = _after(pem, "-----END CERTIFICATE-----", at)
+		if end<0 { break }
+		let size: [int] = [0]
+		_call(CryptStringToBinary, [base+from, end-from, 0, 0, native.at_ints(size), 0, 0])
+		if size[0]>0 {
+			let bytes: [u8] = array(size[0], 0)
+			if native.small(_call(CryptStringToBinary, [base+from, end-from, 0, native.at_bytes(bytes), native.at_ints(size), 0, 0]))!=0&&native.small(_call(CertAddEncodedCertificateToStore, [
+				row[ROOTS],
+				X509,
+				native.at_bytes(bytes),
+				size[0],
+				ADD_ALWAYS,
+				0,
+			]))!=0 { added += 1 }
+		}
+		at = _after(pem, "-----BEGIN CERTIFICATE-----", end)
+	}
+	return added>0
+}
+
+// The place behind `what` in `s` from `at` on, -1 for none
+fn _after(s, what: str, at: int) -> int {
+	for i in at..len(s)-len(what)+1 { if s[i]==what[0]&&s[i..i+len(what)]==what { return i+len(what) } }
+	return -1
+}
+
+fn close(row: [long]) {
+	if row[HAS_CONTEXT]!=0 { _call(DeleteSecurityContext, [native.at_longs(row)+CONTEXT*8]) }
+	if row[HAS_CREDENTIALS]!=0 { _call(FreeCredentialsHandle, [native.at_longs(row)]) }
+	if row[ROOTS]!=0 { _call(CertCloseStore, [row[ROOTS], 0]) }
+	for i in 0..len(row) { row[i] = 0 }
+}
+
+// SEC_APPLICATION_PROTOCOLS: the size of the rest, the kind (ALPN), the size of the names in two bytes, the names behind their lengths
+fn _offer(protocols: [str]) -> [u8] {
+	var out: [u8] = array(10, 0)
+	for p in protocols {
+		push(out, len(p)&255)
+		for i in 0..len(p) { push(out, p[i]) }
+	}
+	let names = len(out)-10
+	out[0] = names+6&255
+	out[1] = names+6>>8
+	out[4] = 2
+	out[8] = names&255
+	out[9] = names>>8
+	return out
+}
+
+// Goes on with the handshake with the `size` bytes at `data`; gives how many of them are done with. `send` takes bytes for the network.
+fn shake(row: [long], host: str, protocols: [str], data: long, size: int, send: fn(ptr, int), told, chosen: fn(str)) -> int {
+	let name = native.text(host)
+	let base = native.at_longs(row)
+	var at = 0
+	while true {
+		let first = row[HAS_CONTEXT]==0
+		if !first&&at==size { return at } // the server has to answer
+		let input: [long] = array(4, 0)
+		_set(input, 0, size-at, TOKEN, data+at)
+		let offer = _offer(first ? protocols : [])
+		let offered: [long] = array(2, 0)
+		_set(offered, 0, len(offer), APPLICATION_PROTOCOLS, native.at_bytes(offer))
+		let output: [long] = [_two(0, TOKEN), 0]
+		let input_list = _list(input)
+		let offered_list = _list(offered)
+		let output_list = _list(output)
+		let granted: [long] = [0, 0]
+		let status = _status(InitializeSecurityContext, [
+			base,
+			first ? 0 : base+CONTEXT*8,
+			native.at_bytes(name),
+			_manual(row) ? ASKED|ASKED_MANUAL : ASKED,
+			0,
+			0,
+			first ? len(protocols)==0 ? 0 : native.at_longs(offered_list) : native.at_longs(input_list),
+			0,
+			base+CONTEXT*8,
+			native.at_longs(output_list),
+			native.at_longs(granted),
+			0,
+		])
+		row[HAS_CONTEXT] = 1
+		if _size(output, 0)>0&&output[1]!=0 {
+			send(native.pointer(output[1]), _size(output, 0))
+			_call(FreeContextBuffer, [output[1]])
+		}
+		if status==INCOMPLETE_MESSAGE { return at }
+		if _kind(input, 1)==EXTRA&&_size(input, 1)>0 { at = size-_size(input, 1) } else if status==OK||status==CONTINUE_NEEDED { at = size }
+		if status==CONTINUE_NEEDED||status==INCOMPLETE_CREDENTIALS { continue }
+		if status!=OK {
+			_fail(row, told, $"handshake: {_why(status)}")
+			return at
+		}
+		if row[ROOTS]!=0&&row[VERIFY]!=0 {
+			let why = _check(row, host)
+			if why!="" {
+				_fail(row, told, $"certificate verification failed: {why}")
+				return at
+			}
+		}
+		_opened(row, told, chosen)
+		return at
+	}
+	return at
+}
+
+fn _opened(row: [long], told, chosen: fn(str)) {
+	let context = native.at_longs(row)+CONTEXT*8
+	let protocol: [u8] = array(264, 0) // SecPkgContext_ApplicationProtocol
+	if _status(QueryContextAttributes, [context, APPLICATION_PROTOCOL, native.at_bytes(protocol)])==OK&&protocol[0]==1 {
+		let from = native.at_bytes(protocol)+9
+		chosen(native.from_text(from, protocol[8]))
+	}
+	let sizes: [int] = array(5, 0) // SecPkgContext_StreamSizes
+	if _status(QueryContextAttributes, [context, STREAM_SIZES, native.at_ints(sizes)])!=OK {
+		_fail(row, told, "cannot query stream sizes")
+		return
+	}
+	row[HEADER] = sizes[0]
+	row[TRAILER] = sizes[1]
+	row[MESSAGE] = sizes[2]
+	row[STATE] = OPEN
+}
+
+// With roots of our own: Windows builds the chain from the certificates of the server and ours. One that ends in a root of ours is
+// trusted, and the rules for servers (name, time, use) hold as always. Gives "" or what is wrong.
+fn _check(row: [long], host: str) -> str {
+	let found: [long] = [0]
+	if _status(QueryContextAttributes, [native.at_longs(row)+CONTEXT*8, REMOTE_CERTIFICATE, native.at_longs(found)])!=OK||found[0]==0 {
+		return "no server certificate"
+	}
+	let certificate = found[0]
+	let all = _call(CertOpenStore, [COLLECTION])
+	let theirs = native.peek(certificate+32, 8) // CERT_CONTEXT.hCertStore
+	if theirs!=0 { _call(CertAddStoreToCollection, [all, theirs]) }
+	_call(CertAddStoreToCollection, [all, row[ROOTS]])
+	let wanted: [long] = [32, 0, 0, 0] // CERT_CHAIN_PARA
+	let made: [long] = [0]
+	let ok = native.small(_call(CertGetCertificateChain, [0, certificate, 0, all, native.at_longs(wanted), 0, 0, native.at_longs(made)]))!=0
+	let chain = made[0]
+	var why = ""
+	let links = chain!=0&&native.peek(chain+12, 4)>0 ? native.peek(native.peek(chain+16, 8), 8) : 0 // rgpChain[0]
+	let count = links!=0 ? native.peek(links+12, 4) : 0
+	if !ok||count==0 { why = $"cannot build the certificate chain: {_why(_status(GetLastError, []))}" } else {
+		let last = native.peek(native.peek(links+16, 8)+(count-1)*8, 8) // rgpElement
+		let ours = _call(CertFindCertificateInStore, [row[ROOTS], X509, 0, FIND_EXISTING, native.peek(last+8, 8), 0])
+		why = _policy(chain, host, ours!=0)
+		if ours!=0 { _call(CertFreeCertificateContext, [ours]) }
+	}
+	if chain!=0 { _call(CertFreeCertificateChain, [chain]) }
+	_call(CertCloseStore, [all, 0])
+	_call(CertFreeCertificateContext, [certificate])
+	return why
+}
+
+fn _policy(chain: long, host: str, trusted: bool) -> str {
+	let name: [u16] = array(len(host)+1, 0)
+	for i in 0..len(host) { name[i] = host[i] }
+	let server: [long] = [_two(24, FOR_SERVER), trusted ? IGNORE_UNKNOWN_ROOT : 0, native.at_shorts(name)] // SSL_EXTRA_CERT_CHAIN_POLICY_PARA
+	let rules: [long] = [16, native.at_longs(server)] // CERT_CHAIN_POLICY_PARA
+	let result: [long] = [24, 0, 0] // CERT_CHAIN_POLICY_STATUS
+	if native.small(_call(CertVerifyCertificateChainPolicy, [POLICY_SSL, chain, native.at_longs(rules), native.at_longs(result)]))==0 {
+		return $"chain policy check failed: {_why(_status(GetLastError, []))}"
+	}
+	let error = result[0]>>32&0xffffffff
+	return error==0 ? "" : _why(error)
+}
+
+// Seals `size` bytes for `send`; gives how many of them.
+fn write(row: [long], data: long, size: int, send: fn(ptr, int), told: fn(str)) -> int {
+	let header = int(row[HEADER])
+	let trailer = int(row[TRAILER])
+	let most = int(row[MESSAGE])
+	let room: [u8] = array(header+(size<most ? size : most)+trailer, 0)
+	let base = native.at_bytes(room)
+	var at = 0
+	while at<size {
+		let n = size-at<most ? size-at : most
+		native.copy(base+header, data+at, n)
+		let parts: [long] = array(8, 0)
+		_set(parts, 0, header, STREAM_HEADER, base)
+		_set(parts, 1, n, DATA, base+header)
+		_set(parts, 2, trailer, STREAM_TRAILER, base+header+n)
+		let parts_list = _list(parts)
+		let status = _status(EncryptMessage, [native.at_longs(row)+CONTEXT*8, 0, native.at_longs(parts_list), 0])
+		if status!=OK {
+			_fail(row, told, $"EncryptMessage: {_why(status)}")
+			return at
+		}
+		send(native.pointer(base), _size(parts, 0)+_size(parts, 1)+_size(parts, 2))
+		at += n
+	}
+	return at
+}
+
+// Opens what came, where it lies, and gives it to `take`; gives how many bytes are done with.
+fn read(row: [long], host: str, data: long, size: int, take, send: fn(ptr, int), told, chosen: fn(str)) -> int {
+	var at = 0
+	while at<size&&row[STATE]==OPEN {
+		let parts: [long] = array(8, 0)
+		_set(parts, 0, size-at, DATA, data+at)
+		let parts_list = _list(parts)
+		let status = _status(DecryptMessage, [native.at_longs(row)+CONTEXT*8, native.at_longs(parts_list), 0, 0])
+		if status==INCOMPLETE_MESSAGE { return at }
+		if status==CONTEXT_EXPIRED {
+			row[STATE] = CLOSED
+			return at
+		}
+		if status!=OK&&status!=RENEGOTIATE {
+			_fail(row, told, $"DecryptMessage: {_why(status)}")
+			return at
+		}
+		at = size
+		for i in 0..4 {
+			let n = _size(parts, i)
+			if n==0 { continue }
+			if _kind(parts, i)==DATA { take(native.pointer(parts[i*2+1]), n) } else if _kind(parts, i)==EXTRA { at = size-n }
+		}
+		if status==RENEGOTIATE { // a message of TLS 1.3 after the handshake, such as new keys
+			row[STATE] = HANDSHAKE
+			at += shake(row, host, [], data+at, size-at, send, told, chosen)
+		}
+	}
+	return at
+}

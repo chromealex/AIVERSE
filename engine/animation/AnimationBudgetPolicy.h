@@ -2,6 +2,7 @@
 // Assignment is frame-local, deterministic under equal scores, game-independent.
 #pragma once
 #include "EcsAnimationSystems.h"
+#include "engine/animation/fledge/PoseChange.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -30,7 +31,6 @@ struct AnimationBudgetStats {
 // No allocation to gameplay simulation, damage, hitboxes or replication.
 inline AnimationBudgetStats assignAnimationBudgets(
         World& presentation, const AnimationBudgetPolicy& policy={}) {
-    struct Candidate { Entity entity; float significance; bool force; };
     AnimationBudgetStats stats;
     if (!(std::isfinite(policy.mediumInterval) &&
           policy.mediumInterval>0.f &&
@@ -47,7 +47,8 @@ inline AnimationBudgetStats assignAnimationBudgets(
         return stats;
     auto* budgets=presentation.prepareExistingWrite<AnimationBudgetComponent>();
     if (!budgets) return stats;
-    std::vector<Candidate> visible;
+    std::vector<fledge::WorkFigure> visible;
+    std::vector<Entity> entities;
     visible.reserve(presentation.countExisting<AnimationSignificanceComponent>());
     presentation.eachExistingConst<AnimationSignificanceComponent>(
         [&](Entity e,const AnimationSignificanceComponent& s) {
@@ -63,31 +64,20 @@ inline AnimationBudgetStats assignAnimationBudgets(
             budget->visible=true;
             const float pixels=std::isfinite(s.pixels)?std::max(0.f,s.pixels):0.f;
             const float importance=std::isfinite(s.importance)?std::max(0.f,s.importance):0.f;
-            visible.push_back({e,pixels*importance,s.alwaysEvaluate});
+            visible.push_back({int64_t(e.packed()),pixels*importance,s.alwaysEvaluate,0,int32_t(entities.size())});
+            entities.push_back(e);
         });
-    std::stable_sort(visible.begin(),visible.end(),
-        [](const Candidate& a,const Candidate& b) {
-            if (a.force!=b.force) return a.force>b.force;
-            if (a.significance!=b.significance) return a.significance>b.significance;
-            return a.entity.packed()<b.entity.packed();
-        });
-    size_t fullAllocated=0,mediumAllocated=0;
+    // Who matters most comes first: engine/fledge/work_shares.fdg.
+    const auto slots=[](size_t n) {return int64_t(std::min<uint64_t>(n,uint64_t(1)<<40));};
+    fledge::workPaces(visible,slots(policy.fullRateSlots),slots(policy.mediumRateSlots));
     for (const auto& c:visible) {
-        auto* budget=budgets->tryGet(c.entity.index);
+        auto* budget=budgets->tryGet(entities[size_t(c.at)].index);
         if (!budget) continue;
-        if (c.force) {
-            budget->interval=0.f;
-            ++stats.full; ++stats.forced;
-        } else if (fullAllocated<policy.fullRateSlots) {
-            budget->interval=0.f;
-            ++stats.full; ++fullAllocated;
-        } else if (mediumAllocated<policy.mediumRateSlots) {
-            budget->interval=policy.mediumInterval;
-            ++stats.medium; ++mediumAllocated;
-        } else {
-            budget->interval=policy.lowInterval;
-            ++stats.low;
-        }
+        budget->interval=c.pace==0?0.f:c.pace==1?policy.mediumInterval:policy.lowInterval;
+        if (c.pace==0) ++stats.full;
+        else if (c.pace==1) ++stats.medium;
+        else ++stats.low;
+        if (c.always) ++stats.forced;
     }
     return stats;
 }

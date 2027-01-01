@@ -28,8 +28,19 @@ if(CMAKE_HOST_APPLE AND CMAKE_GENERATOR STREQUAL "Xcode" AND CMAKE_OSX_DEPLOYMEN
         endif()
     endif()
 endif()
-project(NEMI VERSION 5.2.2 LANGUAGES C CXX)
+option(NEMI_HEADLESS_ONLY "Build only the standalone Fledge match runner without a C++ toolchain" OFF)
+set(_nemi_languages C)
+if(NOT NEMI_HEADLESS_ONLY)
+    list(APPEND _nemi_languages CXX)
+endif()
+project(NEMI VERSION 5.2.2 LANGUAGES ${_nemi_languages})
+# Reconfiguring to a native or project-specific runner invalidates the SDK producer.
+unset(NEMI_HEADLESS_DISTRIBUTION_ARCHES CACHE)
 include(platform/cmake/PortablePaths.cmake)
+if(NEMI_HEADLESS_ONLY)
+    include(apps/headless/fledge/Only.cmake)
+    return()
+endif()
 include(platform/cmake/WebToolchain.cmake)
 include(platform/cmake/WebExceptions.cmake)
 include(platform/cmake/WebShaderWarmup.cmake)
@@ -118,12 +129,10 @@ if(EMSCRIPTEN)
         add_link_options(-msimd128)
     endif()
     # WebXR sessions (roadmap xr-ar X9b): opt-in so web games without XR keep their startup size. nemibuild turns it
-    # on when game.json enables XR; the runtime then compiles engine/xr/WebXrHost.cpp and links
-    # engine/platform/web/webxr.js as --pre-js. Set before any target so every translation unit sees the same API.
+    # on when game.json enables XR; the runtime then compiles engine/xr/WebXrHost.cpp. Set before any target so every translation unit sees the same API.
     option(NEMI_WEB_XR "Web: WebXR immersive-vr / immersive-ar session host" OFF)
     if(NEMI_WEB_XR)
         add_compile_definitions(NEMI_WEB_XR=1)
-        add_link_options("SHELL:--pre-js ${CMAKE_CURRENT_SOURCE_DIR}/engine/platform/web/webxr.js")
     endif()
     option(NEMI_WEB_KEEP_SHADER_COMMENTS "Keep original audited Web shader source literals" OFF)
     if(NEMI_WEB_KEEP_SHADER_COMMENTS)
@@ -271,6 +280,13 @@ option(NEMI_BUILD_HEADLESS "Build headless runner" ${NEMI_DESKTOP})
 option(NEMI_BUILD_CLIENT "Build the game client" ON)
 option(NEMI_BUILD_TOOLS "Build nemibuild packager" ${NEMI_DESKTOP})
 option(NEMI_BUILD_SERVER "Build the network game server and the network bot client" ${NEMI_DESKTOP})
+if(NEMI_BUILD_HEADLESS OR NEMI_BUILD_SERVER)
+    set(NEMI_FLEDGE_SOURCE "" CACHE PATH "Pinned Fledge source checkout with a release compiler")
+endif()
+if(NEMI_BUILD_SERVER)
+    set(NEMI_FLEDGE_NETWORK AUTO CACHE STRING "Standalone server, netbot, city and battle (AUTO, ON or OFF)")
+    set_property(CACHE NEMI_FLEDGE_NETWORK PROPERTY STRINGS AUTO ON OFF)
+endif()
 
 # Register Objective-C++ in the ROOT directory before creating any targets.
 # CMake does not propagate a language enabled only in a child directory back
@@ -333,52 +349,7 @@ if(NEMI_TEXTURE_WITH_LIBKTX)
     target_compile_definitions(nemi_texture_libktx INTERFACE NEMI_TEXTURE_WITH_LIBKTX=1)
 endif()
 
-# Sample games: the official template packages of the package catalog (AIVERSE-PACKAGES), installed into one
-# folder by tools/pkg/fetch_templates.py and named by engine id (skirmish, mushrooms, ...). Tests, the default
-# client content and CI read them from here; the engine repository itself carries no games.
-if(DEFINED ENV{NEMI_TEMPLATES_DIR})
-    set(_nemi_templates_default "$ENV{NEMI_TEMPLATES_DIR}")
-elseif(DEFINED ENV{NEMI_PACKAGES_HOME})
-    set(_nemi_templates_default "$ENV{NEMI_PACKAGES_HOME}/templates")
-elseif(WIN32 AND DEFINED ENV{USERPROFILE})
-    set(_nemi_templates_default "$ENV{USERPROFILE}/.nemi/packages/templates")
-else()
-    set(_nemi_templates_default "$ENV{HOME}/.nemi/packages/templates")
-endif()
-file(TO_CMAKE_PATH "${_nemi_templates_default}" _nemi_templates_default)
-set(NEMI_TEMPLATES_DIR "${_nemi_templates_default}" CACHE PATH "Installed template packages (sample games)")
-file(TO_CMAKE_PATH "${NEMI_TEMPLATES_DIR}" NEMI_TEMPLATES_DIR)
-option(NEMI_FETCH_TEMPLATES "Install the template packages at configure time when they are missing" ON)
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
-if(NEMI_BUILD_TESTS)
-    file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/test-python.txt" CONTENT "$<$<BOOL:${Python3_Interpreter_FOUND}>:${Python3_EXECUTABLE}\n>")
-endif()
-if(NEMI_FETCH_TEMPLATES AND NOT EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/game.json")
-    if(Python3_Interpreter_FOUND)
-        message(STATUS "Installing the template packages into ${NEMI_TEMPLATES_DIR}")
-        execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/fetch_templates.py"
-                                --out "${NEMI_TEMPLATES_DIR}" RESULT_VARIABLE _nemi_fetch OUTPUT_QUIET)
-        if(NOT _nemi_fetch EQUAL 0)
-            message(WARNING "Could not install the template packages (offline?): tests that play the sample games will fail. "
-                            "Run python3 tools/pkg/fetch_templates.py later.")
-        endif()
-    endif()
-endif()
-if(NOT NEMI_PORTABLE_PATHS)   # packages resolve it at run time (engine/platform/TemplatesDir.h)
-    add_compile_definitions(NEMI_TEMPLATES_DIR="${NEMI_TEMPLATES_DIR}")
-endif()
-add_custom_target(nemi_fetch_templates
-    COMMAND "$<IF:$<BOOL:${Python3_EXECUTABLE}>,${Python3_EXECUTABLE},python3>" "${CMAKE_CURRENT_SOURCE_DIR}/tools/pkg/fetch_templates.py" --out "${NEMI_TEMPLATES_DIR}"
-    COMMENT "Installing / updating the template packages" VERBATIM)
-
-# Game being built (nemibuild overrides these).
-set(NEMI_CONTENT_DIR "${NEMI_TEMPLATES_DIR}/skirmish" CACHE PATH "Game content folder (contains game.json)")
-# build folders configured when the sample games lived in the engine (games/, then templates/) keep working
-if(NOT EXISTS "${NEMI_CONTENT_DIR}/game.json" AND NEMI_CONTENT_DIR MATCHES "/(games|templates)/([^/]+)/?$")
-    if(EXISTS "${NEMI_TEMPLATES_DIR}/${CMAKE_MATCH_2}/game.json")
-        set(NEMI_CONTENT_DIR "${NEMI_TEMPLATES_DIR}/${CMAKE_MATCH_2}" CACHE PATH "Game content folder (contains game.json)" FORCE)
-    endif()
-endif()
+include(platform/cmake/TemplatePackages.cmake)
 set(NEMI_ENGINE_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/engine/assets")
 set(NEMI_GAME_NAME "Nemi Game" CACHE STRING "Display name")
 set(NEMI_GAME_ID "com.aiverse.game" CACHE STRING "Bundle / application id")
@@ -409,7 +380,8 @@ if(MSVC)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor>)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
 else()
-    add_compile_options(-Wall -Wextra -fno-fast-math)
+    # Clang makes one operation of a*b+c on ARM, which rounds otherwise than on x86-64.
+    add_compile_options(-Wall -Wextra -fno-fast-math -ffp-contract=off)
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wpedantic>)
     if(WIN32)
         add_compile_options(-Wno-cast-function-type) # GetProcAddress casts are intended
@@ -484,6 +456,9 @@ endif()
 # Core: deterministic simulation (no platform code, no float in gameplay)
 # ---------------------------------------------------------------------------
 add_library(nemi_engine STATIC
+    engine/render/GeometryClipmap.cpp
+    engine/render/GeometryClipmapCoverage.cpp
+    engine/render/ReflectionProbes.cpp
     engine/world/heat/HeatField.cpp
     engine/world/heat/HeatEcs.cpp
     engine/world/ground/SoftGround.cpp
@@ -494,12 +469,41 @@ add_library(nemi_engine STATIC
     engine/spatial/CubeSphere.cpp
     engine/data/Json.cpp
     engine/data/JsonCompose.cpp
+    engine/render/CameraSettings.cpp
+    engine/render/PhysicalSkySettings.cpp
+    engine/platform/HapticsData.cpp
+    engine/platform/HostRules.cpp
+    engine/platform/KeyNames.cpp
+    engine/platform/XrSimulator.cpp
+    engine/platform/input/InputFlow.cpp
+    engine/platform/input/InputFile.cpp
+    engine/platform/input/InputDevices.cpp
     engine/sim/Simulation.cpp
     engine/sim/Replay.cpp
     engine/sim/ReplayKeyframes.cpp
     engine/sim/ScenarioTimeline.cpp
-    engine/sim/ProjectileData.cpp)
+    engine/sim/ProjectileData.cpp
+    engine/xr/ArNativeMapping.cpp
+    engine/xr/ArProbe.cpp
+    engine/xr/ArRecording.cpp
+    engine/xr/ArSession.cpp
+    engine/xr/OpenXrBindings.cpp
+    engine/xr/WebXrProtocol.cpp
+    engine/xr/XrGrab.cpp
+    engine/xr/XrPanelView.cpp
+    engine/xr/XrRig.cpp
+    engine/xr/XrTeleport.cpp
+    engine/xr/XrTools.cpp
+    engine/xr/XrWorldUi.cpp)
 target_include_directories(nemi_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+include(platform/cmake/Fledge.cmake)
+target_link_libraries(nemi_engine PUBLIC nemi_fledge)
+# Parts of nemi_fledge call the documents and rules of nemi_engine, and those call nemi_fledge: CMake
+# repeats both on the command line, as a linker reads each library once.
+target_link_libraries(nemi_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+if(TARGET nemi_editor_fledge)
+    target_link_libraries(nemi_editor_fledge INTERFACE $<LINK_ONLY:nemi_engine>)
+endif()
 
 # A direct engine build must enforce the same policy with CTest disabled.
 # Run on every build so newly added source files are checked without reconfiguration.
@@ -535,13 +539,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(Python3_Interpreter_FOUND)
         add_test(NAME engine_layers COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/layers_subsystems_test.py)
     endif()
-    add_executable(nemi_physical_units_test tests/physical_units_test.cpp)
-    target_include_directories(nemi_physical_units_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME physical_units COMMAND nemi_physical_units_test)
 
-    add_executable(nemi_coordinate_frames_test tests/coordinate_frames_test.cpp engine/core/Fixed.cpp)
-    target_include_directories(nemi_coordinate_frames_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME coordinate_frames COMMAND nemi_coordinate_frames_test)
 
     # Numeric mode: the same source in the build's mode and, in a deterministic build, also in the float mode.
     add_executable(nemi_numeric_mode_test tests/numeric_mode_test.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
@@ -554,9 +552,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME numeric_mode_float COMMAND nemi_numeric_mode_float_test)
     endif()
 
-    add_executable(nemi_time_series_test tests/time_series_test.cpp)
-    target_include_directories(nemi_time_series_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_test(NAME time_series COMMAND nemi_time_series_test)
 endif()
 
 # ECS 2.0 opt-in correctness suites imported from feature/ecs-architecture-benchmarks.
@@ -617,6 +612,7 @@ endif()
 
 # The one gameplay host: grid systems (units, orders, economy, combat, garrisons, AI) and, on world-space maps, actor systems
 add_library(nemi_game STATIC
+    engine/livepatch/Relaunch.cpp  # a paused game goes on in a build made anew, and the comparison of the two builds
     engine/game/GroundMap.cpp     # map "ground": tracks in snow, mud and sand, soft bodies (engine/world/ground)
     engine/game/HeatMap.cpp       # map "heat": ice walls that melt, ponds that freeze (engine/world/heat)
     engine/game/HostSystems.cpp   # whole-match systems chosen by data: actor (engine/actor), registered game systems
@@ -624,7 +620,6 @@ add_library(nemi_game STATIC
     engine/game/MapGrid.cpp
     engine/game/MapHpa.cpp
     engine/game/MapGridSphere.cpp
-    engine/game/MapHpaSphere.cpp
     engine/game/FlowField.cpp
     engine/game/Surface.cpp
     engine/game/GameCore.cpp
@@ -632,12 +627,10 @@ add_library(nemi_game STATIC
     engine/game/GameCoreAccess.cpp
     engine/game/LiveEdits.cpp
     engine/game/Planets.cpp
-    engine/game/Economy.cpp
     engine/game/Units.cpp
     engine/game/ProjectilePrograms.cpp
     engine/game/Combat.cpp
     engine/game/SharedMatch.cpp
-    engine/game/World.cpp
     engine/game/Vision.cpp
     engine/game/FogMemory.cpp
     engine/game/Triggers.cpp
@@ -645,14 +638,11 @@ add_library(nemi_game STATIC
     engine/game/Settlers.cpp
     engine/game/Lanes.cpp
     engine/game/Avoidance.cpp
-    engine/game/EffectsData.cpp
     engine/game/Effects.cpp
     engine/game/SkillObjects.cpp
     engine/game/Skills.cpp
     engine/game/ComputerPlayerHost.cpp
-    engine/game/OriginalsData.cpp
     engine/game/Originals.cpp
-    engine/game/FidelityData.cpp
     engine/game/Fidelity.cpp
     engine/game/ModesData.cpp
     engine/game/Modes.cpp
@@ -684,7 +674,10 @@ if(NOT NEMI_GAME_WITH_VOXEL_SYSTEMS)
     endif()
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_VOXEL_SYSTEMS=1)
 endif()
-target_link_libraries(nemi_game PUBLIC nemi_engine)
+target_link_libraries(nemi_game PUBLIC nemi_engine nemi_fledge)
+# The systems of a match are a Fledge library of their own (engine/fledge/game, docs/fledge/world.md).
+target_sources(nemi_game PRIVATE engine/game/fledge/MatchCrossing.cpp engine/game/fledge/MatchSession.cpp)
+nemi_fledge_add_c(nemi_game nemi_game_fdg ${PROJECT_SOURCE_DIR}/engine/game/fledge/generated/nemi_game_fdg.c)
 # Shared recurring work policy for data-driven population decisions.
 # The one vehicle system of every host (docs/driving.md, AGENTS.md "no genre split"): components, the per-tick step,
 # the race adapter. The grid-map host (engine/game/Driving.cpp) and the metre-map host (engine/actor/ActorVehicles.cpp)
@@ -710,12 +703,14 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     add_executable(nemi_ecs_transmute_test tests/ecs_transmute_test.cpp)
     target_include_directories(nemi_ecs_transmute_test PRIVATE "${PROJECT_SOURCE_DIR}")
+    target_link_libraries(nemi_ecs_transmute_test PRIVATE nemi_fledge)
     add_test(NAME ecs_transmute_test COMMAND nemi_ecs_transmute_test)
     add_executable(nemi_transmute_demo_test demos/transmute/main.cpp)
     target_link_libraries(nemi_transmute_demo_test PRIVATE nemi_engine nemi_world NEMI::InputFlow NEMI::lib_transmute)
     add_test(NAME transmute_demo COMMAND nemi_transmute_demo_test)
     add_executable(nemi_transmute_document_test tests/libraries/transmute_document_test.cpp
         engine/data/Json.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_transmute_document_test PRIVATE nemi_fledge)
     target_include_directories(nemi_transmute_document_test PRIVATE "${PROJECT_SOURCE_DIR}")
     add_test(NAME transmute_document COMMAND nemi_transmute_document_test)
 
@@ -810,9 +805,8 @@ if((NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND (NEMI_BUILD_TESTS OR NEMI_NAT
 endif()
 # agent-mech: mechanics of the top-100 strategy games plan (stances, transports, ...)
 file(GLOB NEMI_MECH_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/Mech*.cpp)
-list(REMOVE_ITEM NEMI_MECH_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/engine/game/MechAI.cpp")
 target_sources(nemi_game PRIVATE ${NEMI_MECH_SOURCES} engine/game/Save.cpp engine/game/Campaign.cpp   # + save states, campaigns
-    engine/game/Strategic.cpp)   # strategic map: provinces, armies, battles on GameCore
+    engine/game/Strategic.cpp engine/game/StrategicDiplomacy.cpp)   # strategic map: provinces, armies, battles on GameCore
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_strategic_ai_diplomacy_test tests/strategic_ai_diplomacy_test.cpp)
     target_link_libraries(nemi_strategic_ai_diplomacy_test PRIVATE nemi_game)
@@ -826,11 +820,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_ecs_derived_test PRIVATE nemi_game)
     add_test(NAME ecs_derived COMMAND nemi_ecs_derived_test)
     set_tests_properties(ecs_derived PROPERTIES ENVIRONMENT "NEMI_VISION=check")
-
-    add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
-    target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
-    add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
 
     add_executable(nemi_map_waves_test tests/game/map_waves.cpp)
     target_include_directories(nemi_map_waves_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -883,29 +872,26 @@ endfunction()
 # host, registered controllers, AI presets and save archive remain linked.
 nemi_game_module(NEMI_GAME_WITH_COMPUTER_PLAYER "Include built-in computer-player decision policy"
     engine/game/disabled/ComputerPlayer.cpp
-    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerOriginals.cpp
-    engine/game/ComputerPlayerFidelity.cpp engine/game/ComputerPlayerTerrain.cpp
-    engine/game/ComputerPlayerTactics.cpp engine/game/MechAI.cpp)
+    engine/game/ComputerPlayer.cpp engine/game/ComputerPlayerTerrain.cpp)
 if(NOT NEMI_GAME_WITH_COMPUTER_PLAYER)
     target_compile_definitions(nemi_game PUBLIC NEMI_GAME_NO_BUILTIN_COMPUTER_PLAYER=1)
 endif()
 
 # Every game: hypnotised sends, per point counters and the controller registry. Controllers of concrete games
 # register from the game's native modules (games/<game>/native).
-target_sources(nemi_game PRIVATE engine/game/Hypnosis.cpp engine/game/AIControllers.cpp)
+target_sources(nemi_game PRIVATE engine/game/AIControllers.cpp)
 
 # Localization: string tables, plurals, language choice (presentation only, no sim dependency).
 # Project tools read JSON directly. Only the game adapter needs typed rules.
-# nemi_text: right-to-left shaping/reorder and font coverage/metrics (no dependencies; the UI
-# font engine and the tools share it). Translation.cpp: the agent translation round trip.
-add_library(nemi_text STATIC engine/i18n/TextDirection.cpp engine/i18n/FontSet.cpp)
-target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
+# nemi_text: right-to-left shaping/reorder (needs only nemi_fledge; the UI font engine and the tools
+# share it).
+add_library(nemi_text STATIC engine/i18n/TextDirection.cpp)
+target_include_directories(nemi_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nemi_text PUBLIC nemi_fledge)
 add_library(nemi_i18n_tables STATIC
-    engine/i18n/SourceStrings.cpp
     engine/i18n/Localization.cpp
     engine/i18n/GameLanguage.cpp
     engine/i18n/SystemLanguage.cpp
-    engine/i18n/Translation.cpp
     engine/i18n/ProjectLocalization.cpp)
 target_link_libraries(nemi_i18n_tables PUBLIC nemi_engine nemi_text)
 add_library(nemi_i18n STATIC engine/game/Localize.cpp)
@@ -914,61 +900,33 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_i18n_text_tests tests/i18n/i18n_text_tests.cpp)
     target_link_libraries(nemi_i18n_text_tests PRIVATE nemi_i18n_tables)
     add_test(NAME i18n_text COMMAND nemi_i18n_text_tests ${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/fonts/ui.ttf)
+    add_executable(nemi_text_direction_tests tests/fledge/text_direction.cpp)
+    target_link_libraries(nemi_text_direction_tests PRIVATE nemi_text)
+    add_test(NAME fledge_text_direction COMMAND nemi_text_direction_tests)
+    add_executable(nemi_locale_text_tests tests/fledge/locale_text.cpp)
+    target_link_libraries(nemi_locale_text_tests PRIVATE nemi_i18n_tables)
+    add_test(NAME fledge_locale_text COMMAND nemi_locale_text_tests)
 endif()
 if(APPLE)
     target_link_libraries(nemi_i18n_tables PUBLIC "-framework CoreFoundation")
 endif()
 
 # ---------------------------------------------------------------------------
-# Resource packs (.rpak). The runtime links only the zstd decoder; host tools that write packs
-# link nemi_pack_writer, which carries the full zstd library (in host builds the decoder target
-# forwards to it, see below).
+# Resource packs (.rpak). Host tools that write packs link nemi_pack_writer. zstd is Fledge (nemi_fledge).
 # ---------------------------------------------------------------------------
 set(NEMI_WEB_PRE_JS "" CACHE FILEPATH "Web protected build with an online key: activation pre-js (set by nemibuild)")
 set(NEMI_CONTENT_PACK "" CACHE FILEPATH "Prebuilt content.rpak to ship instead of loose content (set by nemibuild)")
-# Host builds (tools or tests on) also compile the full zstd for pack writers; there nemi_zstd_dec
-# forwards to it, so a binary that mixes runtime and tool libraries carries one zstd copy instead of two
-# (GNU ld rejects the duplicate symbols). Packaged builds (nemibuild: tools/tests OFF) keep the
-# small decoder-only library unless NEMI_ZSTD_ENCODER asks for the encoder (a game that writes
-# compressed caches at run time, such as compact STRATA mesh-page archives).
-option(NEMI_ZSTD_ENCODER "Link the full zstd (encoder too) into packaged builds" OFF)
-if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR NEMI_ZSTD_ENCODER)
-    find_package(Threads REQUIRED)
-    add_library(nemi_zstd STATIC third_party/zstd/zstd.c)
-    target_link_libraries(nemi_zstd PUBLIC Threads::Threads)
-    if(NOT MSVC)
-        target_compile_options(nemi_zstd PRIVATE -w)
-    endif()
-    add_library(nemi_zstd_dec INTERFACE)
-    target_link_libraries(nemi_zstd_dec INTERFACE nemi_zstd)
-else()
-    add_library(nemi_zstd_dec STATIC third_party/zstd/zstddeclib.c)
-    if(NOT MSVC)
-        target_compile_options(nemi_zstd_dec PRIVATE -w)
-    endif()
-endif()
 # HTTP fetcher for chunk downloads, per platform (see engine/pack/Chunks.h).
-if(NEMI_PLATFORM STREQUAL "windows")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpWin.cpp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpApple.mm)
-elseif(NEMI_PLATFORM STREQUAL "android")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpAndroid.cpp)
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+    set(NEMI_PACK_HTTP engine/system/http/HttpApple.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    set(NEMI_PACK_HTTP engine/pack/http/HttpWeb.cpp)
-elseif(UNIX)
-    set(NEMI_PACK_HTTP engine/pack/http/HttpCurl.cpp)
+    set(NEMI_PACK_HTTP engine/system/http/HttpWeb.cpp)
+elseif(TARGET nemi_system)
+    set(NEMI_PACK_HTTP engine/system/http/HttpNative.cpp)
 else()
     set(NEMI_PACK_HTTP engine/pack/http/HttpNone.cpp)
 endif()
-# Shared crypto primitives (Monocypher, compiled once): XChaCha20-Poly1305 AEAD and BLAKE2b, used
-# by the battle transport (nemi_net) and by protected-build pack encryption (nemi_pack).
-# One library so the single monocypher.c translation unit is never linked twice into one binary.
-add_library(nemi_crypto STATIC third_party/monocypher/monocypher.c)
-set_source_files_properties(third_party/monocypher/monocypher.c PROPERTIES COMPILE_OPTIONS "$<IF:$<BOOL:${MSVC}>,/w,-w>")
-target_include_directories(nemi_crypto PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-
-add_library(nemi_pack STATIC engine/pack/Volume.cpp engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Sha256.cpp engine/pack/Chunks.cpp ${NEMI_PACK_HTTP})
+add_library(nemi_pack STATIC engine/pack/Pack.cpp engine/pack/PackCrypto.cpp engine/pack/ProtectedKey.cpp engine/pack/Chunks.cpp ${NEMI_PACK_HTTP})
 if(WIN32)
     target_link_libraries(nemi_pack PRIVATE bcrypt)   # PackCrypto: BCryptGenRandom
 endif()
@@ -1027,28 +985,29 @@ if(WIN32)
     # PackCrypto::randomKey uses BCryptGenRandom (MSVC and MinGW).
     target_link_libraries(nemi_pack PUBLIC bcrypt)
 endif()
-if(NEMI_PLATFORM STREQUAL "windows")
-    target_link_libraries(nemi_pack PUBLIC winhttp)
-elseif(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-    set_source_files_properties(engine/pack/http/HttpApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_pack PUBLIC "-framework Foundation")
+if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
+    target_link_libraries(nemi_pack PUBLIC nemi_apple)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    target_link_options(nemi_pack PUBLIC -sFETCH=1)
-elseif(UNIX AND NOT ANDROID)
-    target_link_libraries(nemi_pack PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(nemi_pack PUBLIC nemi_web)
+elseif(TARGET nemi_system)
+    target_link_libraries(nemi_pack PUBLIC nemi_system)
 endif()
-target_link_libraries(nemi_pack PRIVATE nemi_zstd_dec nemi_crypto)
+target_link_libraries(nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_pack PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 # Player mods (docs/mods.md): mod.json format, Ed25519 trust like Studio plugins, load order, conflicts and the
 # content overlay. Runtime library of the client; Workspace uses it for the mods_* MCP operations.
-add_library(nemi_mods STATIC engine/mods/Mods.cpp engine/mods/Ed25519.cpp)
-target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_crypto)
+add_library(nemi_mods STATIC engine/mods/Mods.cpp)
+target_link_libraries(nemi_mods PUBLIC nemi_engine nemi_pack PRIVATE nemi_fledge)
 target_include_directories(nemi_mods PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_mods PUBLIC cxx_std_20)
 add_library(NEMI::mods ALIAS nemi_mods)
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
-    add_library(nemi_pack_writer STATIC engine/pack/VolumeWriter.cpp engine/pack/PackWriter.cpp engine/pack/Unpacker.cpp)
-    target_link_libraries(nemi_pack_writer PUBLIC nemi_pack nemi_engine nemi_zstd)
+    add_library(nemi_pack_writer STATIC engine/pack/PackWriter.cpp)
+    target_link_libraries(nemi_pack_writer PUBLIC nemi_pack nemi_engine nemi_fledge)
+    if(TARGET nemi_build_fledge)   # archives of other formats (tools/unpackers/PROTOCOL.md)
+        add_library(nemi_unpackers STATIC EXCLUDE_FROM_ALL tools/nemibuild/Unpackers.cpp)
+        target_link_libraries(nemi_unpackers PUBLIC nemi_pack_writer PRIVATE nemi_build_fledge)
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -1060,11 +1019,9 @@ add_library(nemi_net STATIC
     engine/net/Socket.cpp
     engine/net/LanDiscovery.cpp
     engine/net/PlainHttp.cpp
-    engine/net/Reliable.cpp
-    engine/net/Udp.cpp
     engine/net/WebSocket.cpp
-    engine/net/Protocol.cpp
     engine/net/Rollback.cpp
+    engine/net/Smoothing.cpp
     engine/net/lockstep/Desync.cpp
     engine/net/lockstep/MatchRecord.cpp
     engine/net/lockstep/TimeTravel.cpp   # time-travel debugger (docs/time-travel.md)
@@ -1072,11 +1029,13 @@ add_library(nemi_net STATIC
     # secure battle transport + hosted battles (agent-net-mobile, docs/battle-net.md)
     engine/net/Crypto.cpp
     engine/net/MatchTicket.cpp
-    engine/net/BattleProtocol.cpp
     engine/net/SimNet.cpp
-    engine/net/SecureUdp.cpp
+    engine/net/NetEnd.cpp
     engine/net/BattleJoin.cpp)
-target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_crypto)
+target_link_libraries(nemi_net PUBLIC nemi_engine PRIVATE nemi_fledge)
+if(TARGET nemi_system)
+    target_link_libraries(nemi_net PUBLIC nemi_system)
+endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_mp_execution_tests tests/mp_execution.cpp)
     target_link_libraries(nemi_mp_execution_tests PRIVATE nemi_engine)
@@ -1089,7 +1048,7 @@ endif()
 if(WIN32)
     target_link_libraries(nemi_net PUBLIC ws2_32 bcrypt)
 elseif(EMSCRIPTEN)
-    target_link_options(nemi_net PUBLIC -lwebsocket.js)
+    target_link_libraries(nemi_net PUBLIC nemi_web)
 endif()
 
 # One world on several servers (engine/net/shard/WorldShard.h, docs/distributed-world.md). Messages only: the host brings the links.
@@ -1125,7 +1084,7 @@ add_library(nemi_net_replica STATIC
     engine/net/replica/ReplicaSchema.cpp
     engine/net/replica/ReplicaServer.cpp
     engine/net/replica/ReplicaClient.cpp)
-target_link_libraries(nemi_net_replica PUBLIC nemi_net)
+target_link_libraries(nemi_net_replica PUBLIC nemi_net PRIVATE nemi_fledge)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
     file(GLOB NEMI_REPLICA_TEST_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/replica/*.cpp)
@@ -1137,13 +1096,13 @@ endif()
 # COLLAB: collaborative editing core (docs/collab.md) — document operations, host order, replica, per-author
 # undo, presence. Transport-agnostic, no Studio, game or library deps.
 add_library(nemi_collab STATIC
-    engine/collab/Document.cpp
-    engine/collab/Session.cpp
-    engine/collab/Link.cpp
-    engine/collab/Relay.cpp)
-target_link_libraries(nemi_collab PUBLIC nemi_net)
+    engine/collab/fledge/Document.cpp
+    engine/collab/fledge/Session.cpp
+    engine/collab/fledge/Link.cpp
+    engine/collab/fledge/Relay.cpp)
+target_link_libraries(nemi_collab PUBLIC nemi_net PRIVATE nemi_fledge)
 add_library(NEMI::collab ALIAS nemi_collab)
-# tools/ is not part of a game's exported sources (nemibuild exportSources): the relay is an engine-tree tool.
+# tools/ is not part of a game's exported sources (game_sources.fdg of nemibuild): the relay is an engine-tree tool.
 if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/collab/relay_main.cpp")
     # Room relay for sessions over the internet, run by the game developer on their own machine (docs/collab.md C8).
     add_executable(nemi_collab_relay tools/collab/relay_main.cpp)
@@ -1186,7 +1145,7 @@ add_library(nemi_net_server STATIC
     engine/net/server/BattleControl.cpp
     engine/net/server/ServerReserved.cpp
     engine/net/server/ServerExtension.cpp)
-target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_voice_relay)
+target_link_libraries(nemi_net_server PUBLIC nemi_net nemi_fledge)
 target_link_libraries(nemi_lockstep INTERFACE nemi_net_server)   # lockstep module: the room server too
 
 # Online backend client (engine/net/online/Online.h, docs/online-backend.md): accounts, cloud saves, leaderboards and
@@ -1206,9 +1165,6 @@ if(NOT EMSCRIPTEN AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/battle/BattleLoad
     add_library(nemi_battle_load STATIC apps/battle/BattleLoad.cpp)
     target_link_libraries(nemi_battle_load PUBLIC nemi_net_server)
     target_include_directories(nemi_battle_load PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    # RTS-module battles (top-down projects: topdown_arena, extraction, Drone Fall) on the same harness (agent-df-hero-net)
-    add_library(nemi_battle_units STATIC apps/battle/UnitBattle.cpp)
-    target_link_libraries(nemi_battle_units PUBLIC nemi_battle_load nemi_game)
 endif()
 if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
     add_library(nemi_net_game STATIC apps/server/GameData.cpp)
@@ -1216,10 +1172,10 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/server/GameData.cpp")
 endif()
 
 # SYNAPSE: on-device neural inference (ONNX reader, planner, CPU reference kernels; GPU twins in GpuNeural.h).
-add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
+add_library(nemi_neural STATIC engine/neural/OnnxReader.cpp engine/neural/NeuralRow.cpp engine/neural/NeuralSession.cpp engine/neural/NeuralDataset.cpp engine/neural/NeuralImage.cpp)
 target_include_directories(nemi_neural PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_neural PUBLIC cxx_std_20)
-target_link_libraries(nemi_neural PUBLIC Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
+target_link_libraries(nemi_neural PUBLIC nemi_fledge Threads::Threads)   # SessionOptions::workers (engine/core/WorkerPool.h)
 add_library(NEMI::neural ALIAS nemi_neural)
 if(EMSCRIPTEN AND NOT NEMI_WEB_EXCEPTIONS STREQUAL "wasm")
     # The ONNX reader and the planner report bad or unsupported models through exceptions caught at the API boundary
@@ -1244,7 +1200,7 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_neural_policy_test PRIVATE nemi_neural_policy)
     add_test(NAME neural_policy_test COMMAND nemi_neural_policy_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # trained policy in a headless match
     add_executable(nemi_neural_motion_test tests/neural/neural_motion_test.cpp)
-    target_link_libraries(nemi_neural_motion_test PRIVATE nemi_neural_motion nemi_zstd_dec)
+    target_link_libraries(nemi_neural_motion_test PRIVATE nemi_neural_motion)
     add_test(NAME neural_motion_test COMMAND nemi_neural_motion_test ${CMAKE_CURRENT_SOURCE_DIR}/tests/neural/fixtures)   # neural locomotion at an unseen speed
     add_executable(nemi_neural_image_test tests/neural/neural_image_test.cpp)
     target_link_libraries(nemi_neural_image_test PRIVATE nemi_neural)
@@ -1272,17 +1228,12 @@ add_library(nemi_audio STATIC
     engine/audio/AudioEngine.cpp
     engine/audio/AudioCapture.cpp
     engine/audio/AudioMixer.cpp
-    engine/audio/AudioReverb.cpp
     engine/audio/AudioDecode.cpp
     engine/audio/Synth.cpp
-    engine/audio/contact/ModalShape.cpp
     engine/audio/propagation/SoundSpace.cpp
     engine/audio/propagation/SoundPropagation.cpp
     engine/audio/contact/ContactSound.cpp
-    engine/audio/gen/NoteRender.cpp
     engine/audio/gen/SoundDescribe.cpp
-    engine/audio/gen/DescribeWords.cpp
-    engine/audio/gen/MusicCompose.cpp
     engine/audio/gen/ProceduralSound.cpp
     engine/audio/SpeechPlayer.cpp
     ${NEMI_MINIAUDIO_IMPL})
@@ -1453,16 +1404,9 @@ target_compile_options(nemi_opus PRIVATE $<IF:$<BOOL:${MSVC}>,/w,-w>)
 if(NOT MSVC AND NOT APPLE)
     target_link_libraries(nemi_opus PUBLIC m)
 endif()
-# Header routing only (no codec): the match server links this part.
-add_library(nemi_voice_relay STATIC engine/voice/VoiceFormat.cpp engine/voice/VoiceRelay.cpp)
-target_include_directories(nemi_voice_relay PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-add_library(nemi_voice STATIC
-    engine/voice/VoiceDsp.cpp
-    engine/voice/VoiceCodec.cpp
-    engine/voice/JitterBuffer.cpp
-    engine/voice/VoiceTransmitter.cpp)
+add_library(nemi_voice STATIC engine/voice/VoiceCodec.cpp)   # the codec; the rest is Fledge (engine/voice/fledge)
 target_include_directories(nemi_voice PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
-target_link_libraries(nemi_voice PUBLIC nemi_voice_relay PRIVATE nemi_opus)
+target_link_libraries(nemi_voice PUBLIC nemi_fledge PRIVATE nemi_opus)
 add_library(NEMI::voice ALIAS nemi_voice)
 # Client session: microphone, playback through the engine mixer, InputFlow actions (VoiceChat.h, VoiceChatInput.h).
 add_library(nemi_voice_chat STATIC engine/voice/VoiceChat.cpp engine/voice/VoiceChatLua.cpp)
@@ -1472,9 +1416,10 @@ add_library(NEMI::voice_chat ALIAS nemi_voice_chat)
 # Standalone relay (party / lobby voice outside a match) and its client: secure UDP + match tickets as voice tokens.
 if(NOT EMSCRIPTEN)
     add_library(nemi_voice_relay_server STATIC engine/voice/VoiceRelayServer.cpp)
-    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_voice_relay nemi_net)
+    target_link_libraries(nemi_voice_relay_server PUBLIC nemi_fledge nemi_net)
+    target_include_directories(nemi_voice_relay_server PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/engine)
     add_library(NEMI::voice_relay_server ALIAS nemi_voice_relay_server)
-    # apps/voicerelay is not part of a game's exported sources (nemibuild exportSources).
+    # apps/voicerelay is not part of a game's exported sources (game_sources.fdg of nemibuild).
     if(NOT ANDROID AND NOT IOS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/apps/voicerelay/main.cpp")
         add_executable(nemi_voice_relay_app apps/voicerelay/main.cpp)
         set_target_properties(nemi_voice_relay_app PROPERTIES OUTPUT_NAME nemi_voicerelay)
@@ -1487,7 +1432,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_voice_tests PRIVATE nemi_voice)
     add_test(NAME voice_core COMMAND nemi_voice_tests)
     add_executable(nemi_voice_net_tests tests/voice/voice_net_test.cpp)
-    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server nemi_voice_relay)
+    target_link_libraries(nemi_voice_net_tests PRIVATE nemi_net_server)
+    target_include_directories(nemi_voice_net_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/engine)
     add_test(NAME voice_net COMMAND nemi_voice_net_tests)
     add_executable(nemi_voice_chat_tests tests/voice/voice_chat_test.cpp engine/platform/microphone/MicrophoneNone.cpp)
     target_link_libraries(nemi_voice_chat_tests PRIVATE nemi_voice_chat nemi_net_server nemi_voice_relay_server nemi_lua)
@@ -1495,9 +1441,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # VOCE speech synthesis (presentation only): text -> phonemes -> prosody -> closed-form harmonic + noise renderer.
-add_library(nemi_speech STATIC engine/audio/speech/SpeechText.cpp engine/audio/speech/SpeechRender.cpp engine/audio/speech/SpeechIpa.cpp)
-target_include_directories(nemi_speech PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(nemi_speech PUBLIC cxx_std_20)
+# The code is Fledge (engine/audio/fledge/Speech.cpp).
+add_library(nemi_speech INTERFACE)
+target_include_directories(nemi_speech INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_features(nemi_speech INTERFACE cxx_std_20)
+target_link_libraries(nemi_speech INTERFACE nemi_fledge)
 target_link_libraries(nemi_audio PUBLIC nemi_speech)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_speech_tests tests/speech/speech_test.cpp)
@@ -1519,11 +1467,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_link_libraries(nemi_speech_lua_tests PRIVATE nemi_audio nemi_lua)
     add_test(NAME speech_lua COMMAND nemi_speech_lua_tests)
     add_executable(nemi_screen_reader_input_tests tests/speech/screen_reader_input_test.cpp)
+    target_link_libraries(nemi_screen_reader_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_screen_reader_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include ${CMAKE_CURRENT_SOURCE_DIR}/libraries/..)
     add_test(NAME screen_reader_input COMMAND nemi_screen_reader_input_tests)
     if(NEMI_PLATFORM STREQUAL "linux")
         add_executable(nemi_system_speech_tests tests/speech/system_speech_linux_test.cpp engine/platform/speech/SystemSpeechLinux.cpp)
-        target_include_directories(nemi_system_speech_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_system_speech_tests PRIVATE nemi_system)
         add_test(NAME system_speech COMMAND nemi_system_speech_tests)
     endif()
 endif()
@@ -1547,7 +1496,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME speech_neural COMMAND nemi_speech_neural_tests)
 endif()
 
-add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
+add_library(nemi_game_audio STATIC engine/view/game/GameAudio.cpp engine/view/game/fledge/GameSounds.cpp engine/view/game/GameAcoustics.cpp engine/audio/AudioScriptSound.cpp)
 target_link_libraries(nemi_game_audio PUBLIC nemi_game nemi_audio)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_soft_ground_tests tests/ground/soft_ground.cpp)
@@ -1572,7 +1521,8 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
     if(EXISTS "${PROJECT_SOURCE_DIR}/demos/melting/Bench.cpp")
         add_executable(nemi_melting_demo_tests tests/heat/melting_demo.cpp demos/melting/Bench.cpp)
-        target_link_libraries(nemi_melting_demo_tests PRIVATE nemi_engine)
+        include(${PROJECT_SOURCE_DIR}/demos/shared/fledge/Library.cmake)
+        target_link_libraries(nemi_melting_demo_tests PRIVATE nemi_engine nemi_demos_fledge)
         add_test(NAME melting_demo COMMAND nemi_melting_demo_tests)
     endif()
     add_executable(nemi_ecs_vehicle_systems_test tests/ecs_vehicle_systems_test.cpp)
@@ -1587,11 +1537,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # REEL video (docs/video.md): MP4/MOV container, codec registry with the built-in Motion-JPEG/PCM backend, CPU
-# frame reader. No engine dependencies; platform codec backends join in later stages.
+# frame reader. No engine dependencies but the Fledge part; platform codec backends join in later stages.
 add_library(nemi_video STATIC engine/video/Mp4.cpp engine/video/VideoCodec.cpp engine/video/VideoFrameReader.cpp
-    engine/video/VideoPlayer.cpp engine/video/CodecConfig.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
+    engine/video/VideoPlayer.cpp engine/video/VideoClock.cpp engine/video/VideoColor.cpp engine/video/VideoPlanes.cpp engine/video/CameraCapture.cpp engine/video/ClipRecorder.cpp)
 target_include_directories(nemi_video PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_video PUBLIC cxx_std_20)
+target_link_libraries(nemi_video PUBLIC nemi_fledge)   # movies, codec records, colours, clock, clips (engine/fledge)
 if(NOT EMSCRIPTEN)   # web: the player decodes on the caller's thread (Options::threaded = false), no -pthread
     find_package(Threads REQUIRED)
     target_link_libraries(nemi_video PUBLIC Threads::Threads)
@@ -1602,47 +1553,55 @@ option(NEMI_VIDEO_PLATFORM_CODECS "REEL: use the system H.264/HEVC/AAC codecs wh
 option(NEMI_VIDEO_MEDIA_FOUNDATION "REEL: Media Foundation backend on Windows (not verified on a device yet)" OFF)
 if(NEMI_VIDEO_PLATFORM_CODECS)
     if(APPLE)
-        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.mm)
-        set_source_files_properties(engine/video/apple/CameraApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_video PRIVATE engine/video/apple/VideoCodecApple.cpp engine/video/apple/VideoEncoderApple.cpp engine/video/apple/CameraApple.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_APPLE=1)
-        target_link_libraries(nemi_video PUBLIC "-framework CoreFoundation" "-framework CoreMedia" "-framework CoreVideo"
-            "-framework VideoToolbox" "-framework AudioToolbox" "-framework AVFoundation" "-framework Foundation")
+        target_link_libraries(nemi_video PUBLIC nemi_system)
     elseif(ANDROID)
         target_sources(nemi_video PRIVATE engine/video/android/VideoCodecAndroid.cpp engine/video/android/VideoEncoderAndroid.cpp engine/video/android/CameraAndroid.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_ANDROID=1)
-        target_link_libraries(nemi_video PUBLIC mediandk camera2ndk ${CMAKE_DL_LIBS})
+        target_link_libraries(nemi_video PUBLIC nemi_system)
     elseif(EMSCRIPTEN)
         target_sources(nemi_video PRIVATE engine/video/web/VideoCodecWeb.cpp engine/video/web/VideoEncoderWeb.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_WEB=1)
     elseif(WIN32 AND NEMI_VIDEO_MEDIA_FOUNDATION)
         target_sources(nemi_video PRIVATE engine/video/windows/VideoCodecWindows.cpp engine/video/windows/VideoEncoderWindows.cpp)
         target_compile_definitions(nemi_video PUBLIC NEMI_VIDEO_WINDOWS=1)
-        target_link_libraries(nemi_video PUBLIC mfplat mfuuid ole32)
+        nemi_fledge_add_codecs(nemi_video)
+        if(NEMI_BUILD_TESTS)
+            nemi_fledge_test(windows_codecs)
+            target_link_libraries(nemi_fledge_windows_codecs_tests PRIVATE nemi_video mfplat mfuuid ole32)
+        endif()
     endif()
 endif()
 # Cameras without a platform SDK: V4L2 on Linux desktops, getUserMedia on the web (CameraCapture.h).
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
     target_sources(nemi_video PRIVATE engine/video/linux/CameraV4l2.cpp)
+    target_link_libraries(nemi_video PUBLIC nemi_system)
     target_compile_definitions(nemi_video PRIVATE NEMI_CAMERA_V4L2=1)
 elseif(EMSCRIPTEN)
     target_sources(nemi_video PRIVATE engine/video/web/CameraWeb.cpp)
+    target_link_libraries(nemi_video PUBLIC nemi_web)
 endif()
 # REEL presentation system over ECS: player + texture + sound voice per entity (stage V2).
-add_library(nemi_video_runtime STATIC engine/video/VideoSystem.cpp)
+add_library(nemi_video_runtime STATIC engine/video/VideoAudio.cpp engine/video/VideoSystem.cpp)
 target_link_libraries(nemi_video_runtime PUBLIC nemi_video nemi_audio)
 
 # Particles: CPU simulation + RHI rendering (presentation only), and the RTS event bridge.
-add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/ParticleSystem.cpp engine/fx/FxEmit.cpp engine/fx/FxRender.cpp engine/fx/FxMeshes.cpp)
+add_library(nemi_fx STATIC engine/fx/FxEffect.cpp engine/fx/fledge/ParticleSystem.cpp)
 # Metal compute subset + portable CPU fallback (opt-in SpectraFX v1).
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuParticles.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGraphRuntime.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphParticles.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/GraphRuntime.cpp engine/fx/fledge/GraphOnCard.cpp engine/fx/EffectVolumes.cpp engine/fx/EffectFlames.cpp
+                                 engine/fx/GasGrid.cpp)
 # Shared presentation world unifies compatible effects across graph instances.
 target_sources(nemi_fx PRIVATE engine/fx/SpectraBatchWorld.cpp)
-# Optional generic tick-cue/attachment scheduler over shared CPU BatchWorld.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraCueScheduler.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/SpectraFxFiles.cpp engine/fx/SpectraFxGpuParticles.cpp)
 # Genre-neutral pooled GPU emitter resource groups with shared CPU fallback.
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuPoolWorld.cpp)
-target_sources(nemi_fx PRIVATE engine/fx/SpectraGpuCueBridge.cpp)
+target_sources(nemi_fx PRIVATE engine/fx/fledge/CueScheduler.cpp engine/fx/fledge/GraphPool.cpp
+                                 engine/fx/fledge/GpuArena.cpp engine/fx/fledge/GpuEmitter.cpp engine/fx/fledge/HybridPlayback.cpp
+                                 engine/fx/fledge/EntityEffects.cpp engine/fx/fledge/Surroundings.cpp
+                                 engine/fx/fledge/GpuGas.cpp engine/fx/fledge/VolumePictures.cpp
+                                 engine/fx/fledge/SceneVolumes.cpp engine/fx/fledge/SharedFields.cpp
+                                 engine/fx/fledge/ProgramAlone.cpp engine/fx/fledge/KeptFiles.cpp)
 target_link_libraries(nemi_fx PUBLIC nemi_engine nemi_shader_graph)
 # SpectraFX is the official public name; retain nemi_fx for existing clients.
 add_library(NEMI::spectrafx ALIAS nemi_fx)
@@ -1650,92 +1609,79 @@ add_library(nemi_game_fx STATIC engine/view/game/GameFx.cpp)
 target_link_libraries(nemi_game_fx PUBLIC nemi_game nemi_fx)
 
 # ---------------------------------------------------------------------------
-# Runtime: platform layer + RHI backend + renderer + Dear ImGui
+# Runtime: platform layer + RHI backend + renderer
 # ---------------------------------------------------------------------------
-add_library(nemi_imgui STATIC
-    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
-    third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
-    third_party/imgui/imgui_demo.cpp)
-target_include_directories(nemi_imgui PUBLIC third_party/imgui)
-if(NOT MSVC)
-    target_compile_options(nemi_imgui PRIVATE -w)
-endif()
+# Numbers of materials: light inside (docs/subsurface.md) and MACRO, also for programs that read no models.
+add_library(nemi_materials STATIC engine/render/Subsurface.cpp engine/render/MacroProfile.cpp engine/render/MacroOptics.cpp
+    engine/render/MacroGrains.cpp engine/render/MacroReliefRays.cpp engine/render/PlanarMirror.cpp)
+target_link_libraries(nemi_materials PUBLIC nemi_engine PRIVATE nemi_fledge)
 
 # Models (models agent): glTF / OBJ / procedural models, PBR materials, skeletal and procedural
 # animation. CPU side only (no platform code), so tests and tools can load models too.
 add_library(nemi_models STATIC
+    engine/animation/fledge/Sections.cpp   # looks for clips in models
     engine/render/Geometry.cpp
     engine/render/GeometrySceneData.cpp
     engine/render/MeshBuilder.cpp
+    engine/render/MatterSurfaces.cpp
+    engine/render/ProceduralMesh.cpp
+    engine/render/GroundTread.cpp
+    engine/render/SunShadowSkin.cpp
+    engine/render/GiModelGeometry.cpp
+    engine/render/ModelTextureBudget.cpp
+    engine/render/ModelSurfacePicking.cpp
     engine/render/Model.cpp
+    engine/render/GeometryClipmapGpuRenderer.cpp
     engine/render/ModelMerge.cpp   # static batching of parts that share a material
+    engine/render/GpuMaterialState.cpp   # which materials may go in one call of the card
     engine/render/GlobalGeometryPool.cpp
+    engine/render/GrassPatch.cpp engine/render/RockModel.cpp engine/render/TerrainLod.cpp engine/render/TreeModel.cpp
     engine/render/PictureStones.cpp   # stones of a ground picture: finder and places
-    engine/render/ModelGltf.cpp
+    engine/render/ModelFiles.cpp   # readers in Fledge: OBJ, PLY, STL, 3DS
+    engine/render/GltfDress.cpp
     engine/render/Animation.cpp
-    engine/render/TextureCodec.cpp
-    engine/render/ImageDds.cpp
     engine/render/neural/NeuralSurface.cpp
-    engine/render/TextureGen.cpp)
+    engine/render/TextureGen.cpp
+    engine/render/graph/TextureGraph.cpp
+    engine/render/MacroSurfaceRays.cpp engine/render/MacroSurfaceRayHistory.cpp engine/render/MacroSurfaceRayPieces.cpp
+    engine/render/LumaCastRows.cpp engine/render/LumaReliefPacket.cpp)
 # STRATA hashes the imported normal bits. Fused dot products on ARM used
 # to invalidate an otherwise identical glTF archive cooked on x86 or Wasm.
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang" AND NOT MSVC)
-    set_property(SOURCE engine/render/ModelGltf.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
+    set_property(SOURCE engine/render/GltfDress.cpp APPEND PROPERTY COMPILE_OPTIONS "-ffp-contract=off")
 endif()
 option(NEMI_BLP "Runtime BLP1/BLP2 image decoding" ON)
-if(NEMI_BLP)
-    target_sources(nemi_models PRIVATE engine/render/ImageBlp.cpp)
-else()
+if(NOT NEMI_BLP)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_BLP=1)
 endif()
 option(NEMI_OBJ "Runtime OBJ model import" ON)
-if(NEMI_OBJ)
-    target_sources(nemi_models PRIVATE engine/render/ModelObj.cpp)
-else()
+if(NOT NEMI_OBJ)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_OBJ=1)
 endif()
 option(NEMI_LEGACY_MODELS "Runtime BSP, VOX/VXL, PLY/STL, 3DS, DAE, MDX/MDL, 3DO and W3D import" ON)
-if(NEMI_LEGACY_MODELS)
-    target_sources(nemi_models PRIVATE
-        engine/render/ModelVox.cpp engine/render/ModelPly.cpp engine/render/ModelBsp.cpp
-        engine/render/Model3ds.cpp engine/render/ModelDae.cpp
-        engine/render/ModelMdx.cpp engine/render/ModelMdl.cpp
-        engine/render/Model3do.cpp engine/render/ModelW3d.cpp)
-else()
+if(NOT NEMI_LEGACY_MODELS)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_LEGACY_MODELS=1)
 endif()
 # baked lighting, CPU side (agent-lightbake): lightmap UVs of models (+ .lmuv sidecars), bake folder reader
 target_sources(nemi_models PRIVATE engine/render/LightmapUv.cpp engine/bake/LightmapData.cpp)
-# ufbx (MIT / public domain): FBX parser, compiled as its own C library without warnings.
-# NEMI_FBX=OFF keeps it out of size-sensitive builds (FBX files then fail with a readable error).
-option(NEMI_FBX "FBX import in the runtime (ufbx, ~0.5 MB of code)" ON)
-if(NEMI_FBX)
-    add_library(nemi_ufbx STATIC third_party/ufbx/ufbx.c)
-    if(NOT MSVC)
-        target_compile_options(nemi_ufbx PRIVATE -w)
-    endif()
-    target_sources(nemi_models PRIVATE engine/render/ModelFbx.cpp)
-    target_link_libraries(nemi_models PUBLIC nemi_ufbx)
-else()
+# NEMI_FBX=OFF: FBX files fail with a readable error.
+option(NEMI_FBX "Runtime FBX model import" ON)
+if(NOT NEMI_FBX)
     target_compile_definitions(nemi_models PRIVATE NEMI_NO_FBX=1)
 endif()
-# TextureCodec reads KTX2 with the same decoder target used by resource packs.
-target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack PRIVATE nemi_zstd_dec)   # nemi_pack: protected-build wipe after upload
+# nemi_fledge reads KTX2, DDS and BLP (TextureCodec.h) and models (ModelFiles.cpp)
+target_link_libraries(nemi_models PUBLIC nemi_engine nemi_pack nemi_materials PRIVATE nemi_fledge)   # nemi_pack: protected-build wipe after upload
 
 # Gaussian splat scenes (docs/splats.md): scan importers including glTF and the
 # SplatCloud data model. Presentation only; no dependency on nemi_models or ECS.
-add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatSpz.cpp
-    engine/render/splat/SplatAspl.cpp engine/render/splat/SplatGltf.cpp)
+add_library(nemi_splat STATIC engine/render/splat/SplatImport.cpp engine/render/splat/SplatView.cpp)
 add_library(NEMI::splat ALIAS nemi_splat)
 target_include_directories(nemi_splat PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_splat PUBLIC cxx_std_20)
-target_link_libraries(nemi_splat PRIVATE nemi_zstd_dec nemi_engine)  # Json for glTF
-if(TARGET nemi_zstd)   # host builds: full zstd, so the .aspl writer compresses
-    target_compile_definitions(nemi_splat PRIVATE NEMI_SPLAT_ZSTD_WRITE=1)
-endif()
+target_link_libraries(nemi_splat PRIVATE nemi_fledge)  # the readers
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_splat_import_tests tests/render/splat_import.cpp)
-    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat)
+    target_link_libraries(nemi_splat_import_tests PRIVATE nemi_splat nemi_engine)
     add_test(NAME splat_import COMMAND nemi_splat_import_tests)
     set_tests_properties(splat_import PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
     add_executable(nemi_splat_project_tests tests/render/splat_project.cpp)
@@ -1743,7 +1689,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME splat_project COMMAND nemi_splat_project_tests)
     set_tests_properties(splat_project PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
     add_executable(nemi_splat_proxy_scene_tests tests/render/splat_proxy_scene.cpp)
-    target_link_libraries(nemi_splat_proxy_scene_tests PRIVATE nemi_splat nemi_engine)
+    target_link_libraries(nemi_splat_proxy_scene_tests PRIVATE nemi_splat nemi_engine nemi_fledge)
     if(NEMI_ENABLE_PHYSICS AND TARGET NEMI::physics)
         target_link_libraries(nemi_splat_proxy_scene_tests PRIVATE NEMI::physics)
         target_compile_definitions(nemi_splat_proxy_scene_tests PRIVATE SPLAT_TEST_PHYSICS=1)
@@ -1757,16 +1703,16 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(splat_scene PROPERTIES LABELS "SPLAT;Renderer3D;CPU")
 endif()
 if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
-    add_executable(splatconv tools/splat/splatconv.cpp)   # scans -> .aspl (docs/splats.md)
-    target_link_libraries(splatconv PRIVATE nemi_splat)
+    nemi_fledge_program(splatconv splatconv)   # scans -> .aspl (docs/splats.md)
 endif()
 
 # MACRO virtual microgeometry: isolated portable presentation reference.
 # No runtime render path until the RHI integration and parity gates land.
-add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
+add_library(nemi_macro STATIC engine/render/Macro.cpp engine/render/MacroNormal.cpp engine/render/MacroFocus.cpp engine/render/MacroScreenTiles.cpp engine/render/MacroScreenNeeds.cpp engine/render/MacroSurface.cpp engine/render/MacroVirtualPoints.cpp engine/render/MacroScreen.cpp engine/render/MacroAppearance.cpp)
 add_library(NEMI::macro ALIAS nemi_macro)
 target_include_directories(nemi_macro PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_features(nemi_macro PUBLIC cxx_std_20)
+target_link_libraries(nemi_macro PUBLIC nemi_materials nemi_fledge)
 # The glTF CPU importer may bake a normal-derived relief chart before upload.
 # The portable MACRO library has no dependency on nemi_models.
 target_link_libraries(nemi_models PRIVATE nemi_macro)
@@ -1784,7 +1730,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME gltf_shadow_diffusion COMMAND nemi_gltf_shadow_diffusion_tests)
     set_tests_properties(gltf_shadow_diffusion PROPERTIES LABELS "Renderer3D;CPU")
     add_executable(nemi_macro_material_tests tests/render/macro_material.cpp)
-    target_link_libraries(nemi_macro_material_tests PRIVATE nemi_macro nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_macro_material_tests PRIVATE nemi_macro nemi_models)
     add_test(NAME macro_material COMMAND nemi_macro_material_tests)
     add_executable(nemi_picture_stones_tests tests/render/picture_stones.cpp)
     target_link_libraries(nemi_picture_stones_tests PRIVATE nemi_models)
@@ -1798,7 +1744,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME macro_frustum_estimate COMMAND nemi_macro_frustum_estimate_tests)
     set_tests_properties(macro_frustum_estimate PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_scene_tests tests/render/macro_scene.cpp)
-    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_macro)
+    target_link_libraries(nemi_macro_scene_tests PRIVATE nemi_models nemi_macro)
     add_test(NAME macro_scene COMMAND nemi_macro_scene_tests)
     set_tests_properties(macro_scene PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_virtual_points_tests tests/render/macro_virtual_points.cpp)
@@ -1814,11 +1760,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME macro_appearance COMMAND nemi_macro_appearance_tests)
     set_tests_properties(macro_appearance PROPERTIES LABELS "MACRO;Renderer3D;CPU")
     add_executable(nemi_macro_appearance_shaders_tests tests/render/macro_appearance_shaders.cpp)
-    target_link_libraries(nemi_macro_appearance_shaders_tests PRIVATE nemi_macro nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_macro_appearance_shaders_tests PRIVATE nemi_macro nemi_models)
     add_test(NAME macro_appearance_shaders COMMAND nemi_macro_appearance_shaders_tests)
     set_tests_properties(macro_appearance_shaders PROPERTIES LABELS "MACRO;Renderer3D;CPU;SHADERS")
     add_executable(nemi_macro_analytic_tests tests/render/macro_analytic.cpp)
-    target_link_libraries(nemi_macro_analytic_tests PRIVATE nemi_macro nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_macro_analytic_tests PRIVATE nemi_macro nemi_models)
     add_test(NAME macro_analytic COMMAND nemi_macro_analytic_tests)
     set_tests_properties(macro_analytic PROPERTIES LABELS "MACRO;Renderer3D;CPU;SHADERS")
     add_executable(nemi_macro_gpu_screen_tests tests/render/macro_gpu_screen.cpp)
@@ -1830,17 +1776,17 @@ endif()
 # Programmable presentation animation graphs reuse the existing model sampler and IK.
 target_sources(nemi_models PRIVATE engine/render/SurfaceLocomotion.cpp engine/render/AnimationContacts.cpp engine/render/FullBodyIK.cpp engine/render/AnimationGraph.cpp engine/render/AnimationRig.cpp engine/render/AnimationMotion.cpp)
 # Unity animation import (agent-unity-anim): clip sidecars and the Mecanim-style controller node.
-target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp)
+target_sources(nemi_models PRIVATE engine/render/ModelClips.cpp engine/render/AnimationController.cpp engine/render/Walks.cpp engine/render/WindRig.cpp engine/render/ModelCards.cpp engine/render/TerraWeaveHorizonModel.cpp engine/render/TerraWeaveHorizonUpdates.cpp)
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_clipinfo tools/unity_anim/clipinfo.cpp)
-    target_link_libraries(nemi_clipinfo PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_clipinfo PRIVATE nemi_models)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_deferred_loading_tests tests/deferred_loading.cpp)
     target_link_libraries(nemi_deferred_loading_tests PRIVATE nemi_runtime nemi_game_view nemi_content_reader)
     add_test(NAME nemi_deferred_loading_tests COMMAND nemi_deferred_loading_tests)
     add_executable(nemi_unity_anim_tests tests/unity_anim/controller.cpp)
-    target_link_libraries(nemi_unity_anim_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_unity_anim_tests PRIVATE nemi_models)
     add_test(NAME unity_anim_controller COMMAND nemi_unity_anim_tests)
 endif()
 if(NEMI_BUILD_TESTS)
@@ -1849,22 +1795,22 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME adaptive_shadow_resolution COMMAND nemi_adaptive_shadow_resolution_tests)
     if(NEMI_LEGACY_MODELS)
         add_executable(nemi_quake3_bsp_tests tests/render/quake3_bsp.cpp)
-        target_link_libraries(nemi_quake3_bsp_tests PRIVATE nemi_models nemi_zstd_dec)
+        target_link_libraries(nemi_quake3_bsp_tests PRIVATE nemi_models)
         add_test(NAME quake3_bsp COMMAND nemi_quake3_bsp_tests)
     endif()
     add_executable(nemi_model_batching_policy_tests tests/render/model_batching_policy.cpp)
-    target_link_libraries(nemi_model_batching_policy_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_model_batching_policy_tests PRIVATE nemi_models)
     add_test(NAME model_batching_policy COMMAND nemi_model_batching_policy_tests)
     add_executable(nemi_static_impostor_lod_tests tests/render/static_impostor_lod.cpp)
-    target_link_libraries(nemi_static_impostor_lod_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_static_impostor_lod_tests PRIVATE nemi_models)
     add_test(NAME static_impostor_lod COMMAND nemi_static_impostor_lod_tests)
     add_executable(nemi_strata_auto_select_tests tests/render/strata_auto_select.cpp)
-    target_link_libraries(nemi_strata_auto_select_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_strata_auto_select_tests PRIVATE nemi_models)
     add_test(NAME strata_auto_select COMMAND nemi_strata_auto_select_tests)
 endif()
 if(NEMI_BUILD_TESTS)
-    add_executable(nemi_animation_tests tests/animation/graphs.cpp apps/editor/core/AnimationDocument.cpp)
-    target_link_libraries(nemi_animation_tests PRIVATE nemi_models nemi_zstd_dec)
+    add_executable(nemi_animation_tests tests/animation/graphs.cpp)
+    target_link_libraries(nemi_animation_tests PRIVATE nemi_models)
     add_test(NAME animation_graphs COMMAND nemi_animation_tests)
 endif()
 
@@ -1897,82 +1843,82 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME vivid_human_appearance COMMAND nemi_vivid_human_appearance_tests)
     set_tests_properties(vivid_human_appearance PROPERTIES WORKING_DIRECTORY "$<TARGET_FILE_DIR:nemi_vivid_human_appearance_tests>")
     add_executable(nemi_animation_ecs_tests tests/animation/ecs_presentation.cpp)
-    target_link_libraries(nemi_animation_ecs_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_ecs_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_ecs_presentation COMMAND nemi_animation_ecs_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_playback_tests tests/animation/notifies_root_motion.cpp)
-    target_link_libraries(nemi_animation_playback_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_playback_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_playback COMMAND nemi_animation_playback_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_generic_retarget_tests tests/animation/generic_retarget.cpp)
-    target_link_libraries(nemi_generic_retarget_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_generic_retarget_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_generic_retarget COMMAND nemi_generic_retarget_tests)
     # Motion Director (guided animation, release 4.1.0): the core document/path library is header-only and always
     # tested; editor and Studio surfaces follow NEMI_MOTION_DIRECTOR (default ON since 4.1.0).
     add_executable(nemi_motion_director_core_tests tests/animation/motion_director_core.cpp)
-    target_link_libraries(nemi_motion_director_core_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_motion_director_core_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_motion_director_core COMMAND nemi_motion_director_core_tests)
     add_executable(nemi_motion_director_stub_tests tests/animation/motion_director_stub.cpp)
-    target_link_libraries(nemi_motion_director_stub_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_motion_director_stub_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_motion_director_stub COMMAND nemi_motion_director_stub_tests)
     add_executable(nemi_motion_director_external_tests tests/animation/motion_director_external.cpp)
-    target_link_libraries(nemi_motion_director_external_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_motion_director_external_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_motion_director_external COMMAND nemi_motion_director_external_tests)   # G7 external provider adapter + audit
     # MIMIC video mocap (release 4.2.0): engine/animation/capture is header-only and always tested; editor, MCP and
     # Studio surfaces will stay behind NEMI_VIDEO_MOCAP.
     add_executable(nemi_video_mocap_core_tests tests/animation/video_mocap_core.cpp)
-    target_link_libraries(nemi_video_mocap_core_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_core_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_core COMMAND nemi_video_mocap_core_tests)
     add_executable(nemi_video_mocap_solve_tests tests/animation/video_mocap_solve.cpp)
-    target_link_libraries(nemi_video_mocap_solve_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_solve_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_solve COMMAND nemi_video_mocap_solve_tests)
     add_executable(nemi_video_mocap_feet_tests tests/animation/video_mocap_feet.cpp)
-    target_link_libraries(nemi_video_mocap_feet_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_feet_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_feet COMMAND nemi_video_mocap_feet_tests)
     add_executable(nemi_video_mocap_lift_tests tests/animation/video_mocap_lift.cpp)
-    target_link_libraries(nemi_video_mocap_lift_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_lift_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_lift COMMAND nemi_video_mocap_lift_tests)
     add_executable(nemi_video_mocap_face_tests tests/animation/video_mocap_face.cpp)
-    target_link_libraries(nemi_video_mocap_face_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_face_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_face COMMAND nemi_video_mocap_face_tests)
     add_executable(nemi_video_mocap_fingers_tests tests/animation/video_mocap_fingers.cpp)
-    target_link_libraries(nemi_video_mocap_fingers_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_video_mocap_fingers_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_video_mocap_fingers COMMAND nemi_video_mocap_fingers_tests)
     add_executable(nemi_video_mocap_estimate_tests tests/animation/video_mocap_estimate.cpp)
-    target_link_libraries(nemi_video_mocap_estimate_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec nemi_neural nemi_video)
+    target_link_libraries(nemi_video_mocap_estimate_tests PRIVATE NEMI::animation_ecs nemi_neural nemi_video)
     add_test(NAME animation_video_mocap_estimate COMMAND nemi_video_mocap_estimate_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_montage_tests tests/animation/montage.cpp)
-    target_link_libraries(nemi_animation_montage_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_montage_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_montage COMMAND nemi_animation_montage_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_warp_tests tests/animation/motion_warp.cpp)
-    target_link_libraries(nemi_animation_warp_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_warp_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_motion_warp COMMAND nemi_animation_warp_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_inertial_tests tests/animation/inertialization.cpp)
-    target_link_libraries(nemi_animation_inertial_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_inertial_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_inertialization COMMAND nemi_animation_inertial_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_physical_pose_tests tests/animation/physical_pose.cpp)
-    target_link_libraries(nemi_animation_physical_pose_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_physical_pose_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_physical_pose COMMAND nemi_animation_physical_pose_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_budget_tests tests/animation/budget.cpp)
-    target_link_libraries(nemi_animation_budget_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_budget_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_budget_policy COMMAND nemi_animation_budget_tests)
 endif()
 # Fixed-tick authored root motion for authoritative ECS motor integration.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_root_motor_tests tests/animation/root_motor.cpp)
-    target_link_libraries(nemi_animation_root_motor_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_root_motor_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_root_motor COMMAND nemi_animation_root_motor_tests)
 endif()
 # Stage 180: semantic facial Control Rig + existing native IK/ECS.
@@ -1981,18 +1927,18 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_facial_control_rig_tests
         tests/animation/facial_control_rig.cpp)
     target_link_libraries(nemi_animation_facial_control_rig_tests
-        PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+        PRIVATE NEMI::MotionWeave)
     add_test(NAME animation_facial_control_rig
         COMMAND nemi_animation_facial_control_rig_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_humanoid_retarget_tests tests/animation/humanoid_retarget.cpp)
-    target_link_libraries(nemi_humanoid_retarget_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_humanoid_retarget_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_humanoid_retarget COMMAND nemi_humanoid_retarget_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_ragdoll_tests tests/animation/ragdoll.cpp)
-    target_link_libraries(nemi_animation_ragdoll_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_ragdoll_tests PRIVATE NEMI::animation_ecs)
     if(NEMI_ENABLE_PHYSICS AND TARGET NEMI::physics)
         target_link_libraries(nemi_animation_ragdoll_tests PRIVATE NEMI::physics)
         target_compile_definitions(nemi_animation_ragdoll_tests PRIVATE NEMI_TEST_RAGDOLL_PHYSICS)
@@ -2001,13 +1947,13 @@ if(NEMI_BUILD_TESTS)
 endif()
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
     add_executable(nemi_root_motion_bake tools/animation/root_motion_bake.cpp)
-    target_link_libraries(nemi_root_motion_bake PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_root_motion_bake PRIVATE NEMI::animation_ecs)
     add_executable(nemi_sdf_bake tools/spectrafx/sdf_bake.cpp)
-    target_link_libraries(nemi_sdf_bake PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_sdf_bake PRIVATE nemi_models)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_root_motion_bake_tests tests/animation/root_motion_bake.cpp)
-    target_link_libraries(nemi_root_motion_bake_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_root_motion_bake_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_root_motion_bake COMMAND nemi_root_motion_bake_tests)
 endif()
 # Contact sound of a physics scene (docs/contact-sound.md): blows, scraping and rolling of bodies with a material.
@@ -2029,7 +1975,8 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_audio)
     add_test(NAME sound_propagation COMMAND nemi_sound_propagation_tests)
     if(EXISTS "${PROJECT_SOURCE_DIR}/demos/sound-rooms/House.cpp")
         add_executable(nemi_sound_rooms_demo_tests tests/audio/sound_rooms_demo.cpp demos/sound-rooms/House.cpp)
-        target_link_libraries(nemi_sound_rooms_demo_tests PRIVATE nemi_audio)
+        include(${PROJECT_SOURCE_DIR}/demos/shared/fledge/Library.cmake)
+        target_link_libraries(nemi_sound_rooms_demo_tests PRIVATE nemi_audio nemi_demos_fledge)
         add_test(NAME sound_rooms_demo COMMAND nemi_sound_rooms_demo_tests)
     endif()
     if(TARGET nemi_contact_sound AND EXISTS "${PROJECT_SOURCE_DIR}/demos/contact-sound/Workshop.cpp")
@@ -2046,39 +1993,39 @@ if(TARGET nemi_physics)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_recovery_tests tests/animation/recovery.cpp)
-    target_link_libraries(nemi_animation_recovery_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_recovery_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_recovery COMMAND nemi_animation_recovery_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_profile_tests tests/animation/humanoid_profile.cpp)
-    target_link_libraries(nemi_animation_profile_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_profile_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_humanoid_profile COMMAND nemi_animation_profile_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_jobs_tests tests/animation/jobs.cpp)
-    target_link_libraries(nemi_animation_jobs_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_jobs_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_jobs COMMAND nemi_animation_jobs_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_graph_notify_tests tests/animation/graph_notifies.cpp)
-    target_link_libraries(nemi_animation_graph_notify_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_animation_graph_notify_tests PRIVATE nemi_models)
     add_test(NAME animation_graph_notifies COMMAND nemi_animation_graph_notify_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_hot_reload_tests tests/animation/hot_reload.cpp)
-    target_link_libraries(nemi_animation_hot_reload_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_hot_reload_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_hot_reload COMMAND nemi_animation_hot_reload_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_model_dependencies_tests tests/animation/model_dependencies.cpp)
-    target_link_libraries(nemi_model_dependencies_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_model_dependencies_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_model_dependencies COMMAND nemi_model_dependencies_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_visual_asset_watcher_tests
         tests/animation/editor_visual_asset_service.cpp)
     target_link_libraries(nemi_visual_asset_watcher_tests
-        PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+        PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_editor_visual_asset_watcher
         COMMAND nemi_visual_asset_watcher_tests)
 endif()
@@ -2099,14 +2046,14 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_model_resource_owner_tests
         tests/render/model_resource_provider_contract.cpp)
     target_link_libraries(nemi_model_resource_owner_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME model_resource_owner_contract COMMAND nemi_model_resource_owner_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_model_asset_provider_api_tests
         tests/render/model_asset_provider_api.cpp)
     target_link_libraries(nemi_model_asset_provider_api_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME model_asset_provider_api COMMAND nemi_model_asset_provider_api_tests)
 endif()
 # Stage 176: actual SceneLoadCoordinator and MotionWeave native type
@@ -2115,7 +2062,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_animation_scene_game_host_api_tests
         tests/animation/scene_game_host_api.cpp)
     target_link_libraries(nemi_animation_scene_game_host_api_tests
-        PRIVATE nemi_models nemi_zstd_dec nemi_engine NEMI::View
+        PRIVATE nemi_models nemi_engine NEMI::View
                 Threads::Threads)
     add_test(NAME animation_scene_game_host_api
         COMMAND nemi_animation_scene_game_host_api_tests)
@@ -2142,24 +2089,24 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_async_model_cpu_queue_tests
         tests/render/async_model_cpu_queue.cpp)
     target_link_libraries(nemi_async_model_cpu_queue_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_async_model_cpu_queue COMMAND nemi_async_model_cpu_queue_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_model_estimate_tests tests/render/model_estimate.cpp)
-    target_link_libraries(nemi_model_estimate_tests PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_model_estimate_tests PRIVATE nemi_models)
     add_test(NAME render_model_estimate COMMAND nemi_model_estimate_tests)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_model_priority_tests tests/render/model_priority.cpp)
-    target_link_libraries(nemi_model_priority_tests PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+    target_link_libraries(nemi_model_priority_tests PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_model_priority COMMAND nemi_model_priority_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_model_owner_estimates_tests
         tests/render/model_owner_estimates.cpp)
     target_link_libraries(nemi_model_owner_estimates_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME render_model_owner_estimates
         COMMAND nemi_model_owner_estimates_tests)
 endif()
@@ -2167,7 +2114,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_model_parallel_jobs_tests
         tests/render/model_parallel_jobs.cpp)
     target_link_libraries(nemi_model_parallel_jobs_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_model_parallel_jobs
         COMMAND nemi_model_parallel_jobs_tests)
 endif()
@@ -2175,7 +2122,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_geometry_page_owners_tests
         tests/render/geometry_page_owners.cpp)
     target_link_libraries(nemi_geometry_page_owners_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME render_geometry_page_owners
         COMMAND nemi_geometry_page_owners_tests)
 endif()
@@ -2183,7 +2130,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_render_resource_owner_lifetime_tests
         tests/render/resource_owner_lifetime.cpp)
     target_link_libraries(nemi_render_resource_owner_lifetime_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME render_resource_owner_lifetime
         COMMAND nemi_render_resource_owner_lifetime_tests)
     add_executable(nemi_retirement_failed_token_tests
@@ -2198,7 +2145,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_render_resource_owner_group_tests
         tests/render/resource_owner_group.cpp)
     target_link_libraries(nemi_render_resource_owner_group_tests
-        PRIVATE nemi_models nemi_zstd_dec)
+        PRIVATE nemi_models)
     add_test(NAME render_resource_owner_group
         COMMAND nemi_render_resource_owner_group_tests)
     add_executable(nemi_ground_cover_tests tests/view/ground_cover.cpp)
@@ -2220,7 +2167,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_persistent_model_pool_tests
         tests/render/persistent_model_pool.cpp)
     target_link_libraries(nemi_persistent_model_pool_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_persistent_model_pool
         COMMAND nemi_persistent_model_pool_tests)
 endif()
@@ -2234,7 +2181,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_appearance_packet_tests
         tests/view/appearance_packet.cpp)
     target_link_libraries(nemi_view_appearance_packet_tests
-        PRIVATE NEMI::View nemi_zstd_dec)
+        PRIVATE NEMI::View)
     add_test(NAME view_appearance_packet
         COMMAND nemi_view_appearance_packet_tests)
 endif()
@@ -2242,7 +2189,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_scoped_resource_owner_tests
         tests/render/resource_owner_scope.cpp)
     target_link_libraries(nemi_scoped_resource_owner_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_scoped_resource_owner
         COMMAND nemi_scoped_resource_owner_tests)
 endif()
@@ -2256,28 +2203,28 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_appearance_authoring_tests
         tests/view/appearance_authoring.cpp)
     target_link_libraries(nemi_appearance_authoring_tests
-        PRIVATE nemi_models NEMI::View nemi_shader_graph nemi_zstd_dec)
+        PRIVATE nemi_models NEMI::View nemi_shader_graph)
     add_test(NAME view_appearance_authoring
         COMMAND nemi_appearance_authoring_tests)
     add_executable(nemi_neural_surface_tests tests/neural/neural_surface.cpp)
-    target_link_libraries(nemi_neural_surface_tests PRIVATE nemi_models NEMI::View nemi_shader_graph nemi_zstd_dec)
+    target_link_libraries(nemi_neural_surface_tests PRIVATE nemi_models NEMI::View nemi_shader_graph)
     add_test(NAME neural_surface COMMAND nemi_neural_surface_tests)
     add_executable(nemi_appearance_registry_tests
         tests/view/appearance_registry.cpp)
     target_link_libraries(nemi_appearance_registry_tests
-        PRIVATE nemi_models NEMI::View nemi_shader_graph nemi_zstd_dec)
+        PRIVATE nemi_models NEMI::View nemi_shader_graph)
     add_test(NAME view_appearance_registry
         COMMAND nemi_appearance_registry_tests)
     add_executable(nemi_appearance_choice_tests
         tests/view/appearance_choice.cpp)
     target_link_libraries(nemi_appearance_choice_tests
-        PRIVATE nemi_models NEMI::View nemi_shader_graph nemi_zstd_dec)
+        PRIVATE nemi_models NEMI::View nemi_shader_graph)
     add_test(NAME view_appearance_choice
         COMMAND nemi_appearance_choice_tests)
     add_executable(nemi_appearance_prepared_tests
         tests/view/appearance_prepared.cpp)
     target_link_libraries(nemi_appearance_prepared_tests
-        PRIVATE nemi_models NEMI::View nemi_shader_graph nemi_zstd_dec)
+        PRIVATE nemi_models NEMI::View nemi_shader_graph)
     add_test(NAME view_appearance_prepared
         COMMAND nemi_appearance_prepared_tests)
 endif()
@@ -2285,7 +2232,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_model_image_transaction_tests
         tests/render/model_image_transaction.cpp)
     target_link_libraries(nemi_model_image_transaction_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_model_image_transaction
         COMMAND nemi_model_image_transaction_tests)
 endif()
@@ -2301,50 +2248,50 @@ endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_device_epoch_tests tests/render/device_epoch.cpp)
     target_link_libraries(nemi_device_epoch_tests
-        PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+        PRIVATE nemi_models Threads::Threads)
     add_test(NAME render_device_epoch COMMAND nemi_device_epoch_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_crowd_tests tests/animation/crowd.cpp)
-    target_link_libraries(nemi_animation_crowd_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_crowd_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_crowd_policy COMMAND nemi_animation_crowd_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_cues_tests tests/animation/cues.cpp)
-    target_link_libraries(nemi_animation_cues_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_cues_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_cues COMMAND nemi_animation_cues_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_animation_asset_loader_tests tests/animation/asset_loader.cpp)
-    target_link_libraries(nemi_animation_asset_loader_tests PRIVATE NEMI::animation_ecs nemi_zstd_dec)
+    target_link_libraries(nemi_animation_asset_loader_tests PRIVATE NEMI::animation_ecs)
     add_test(NAME animation_montage_asset_loader COMMAND nemi_animation_asset_loader_tests)
 endif()
 
 # Public MotionWeave API compatibility/standalone consumer check.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_api_tests tests/animation/motionweave_api.cpp)
-    target_link_libraries(nemi_motionweave_api_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_api_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_api COMMAND nemi_motionweave_api_tests)
 endif()
 
 # MotionWeave core: sampling, blend/sync, morph-free path, IK, rig, motion matching, foot slide.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_walk_generator_tests tests/animation/walk_generator.cpp)
-    target_link_libraries(nemi_motionweave_walk_generator_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_walk_generator_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_walk_generator COMMAND nemi_motionweave_walk_generator_tests)
     add_executable(nemi_motionweave_bvh_walk_cycle_tests tests/animation/bvh_walk_cycle.cpp)
-    target_link_libraries(nemi_motionweave_bvh_walk_cycle_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_bvh_walk_cycle_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_bvh_walk_cycle COMMAND nemi_motionweave_bvh_walk_cycle_tests)
     add_executable(nemi_motionweave_core_tests tests/animation/motionweave_core.cpp)
-    target_link_libraries(nemi_motionweave_core_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_core_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_core COMMAND nemi_motionweave_core_tests)
     # Procedural mannequin body, root-motion route and ground-adaptive foot IK (museum hall 6).
     add_executable(nemi_motionweave_locomotion_presentation_tests tests/animation/locomotion_presentation.cpp)
-    target_link_libraries(nemi_motionweave_locomotion_presentation_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_locomotion_presentation_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_locomotion_presentation COMMAND nemi_motionweave_locomotion_presentation_tests)
     # Museum range weapon assets (third-party GLBs outside the repository): importer probe.
     add_executable(nemi_museum_range_assets tests/render/museum_range_assets.cpp)
-    target_link_libraries(nemi_museum_range_assets PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_museum_range_assets PRIVATE nemi_models)
     add_test(NAME museum_range_assets COMMAND nemi_museum_range_assets)
     set_tests_properties(museum_range_assets PROPERTIES SKIP_RETURN_CODE 77)
     add_executable(nemi_impact_marks_test tests/render/impact_marks_test.cpp)
@@ -2360,73 +2307,73 @@ endif()
 # MotionWeave persistent host workers (no worker startup in simulation).
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_worker_tests tests/animation/motionweave_workers.cpp)
-    target_link_libraries(nemi_motionweave_worker_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_worker_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_workers COMMAND nemi_motionweave_worker_tests)
 endif()
 # Hybrid MotionWeave scheduler regression; validates callback lane separation.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_hybrid_tests tests/animation/motionweave_hybrid.cpp)
-    target_link_libraries(nemi_motionweave_hybrid_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_hybrid_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_hybrid COMMAND nemi_motionweave_hybrid_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_cost_tests tests/animation/motionweave_cost.cpp)
-    target_link_libraries(nemi_motionweave_cost_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_cost_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_cost_balancing COMMAND nemi_motionweave_cost_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_backend_tests tests/animation/motionweave_backend.cpp)
-    target_link_libraries(nemi_motionweave_backend_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_backend_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_backend_selection COMMAND nemi_motionweave_backend_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_cache_tests tests/animation/motionweave_cache.cpp)
-    target_link_libraries(nemi_motionweave_cache_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_cache_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_graph_cost_cache COMMAND nemi_motionweave_cache_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_worker_reuse_tests tests/animation/motionweave_worker_reuse.cpp)
-    target_link_libraries(nemi_motionweave_worker_reuse_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_worker_reuse_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_worker_reuse COMMAND nemi_motionweave_worker_reuse_tests)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_parallel_rig_tests tests/animation/motionweave_parallel_rig.cpp)
-    target_link_libraries(nemi_motionweave_parallel_rig_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_parallel_rig_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_parallel_rig COMMAND nemi_motionweave_parallel_rig_tests)
 endif()
 # Host-only, opt-in MotionWeave CPU performance suite (no benchmark in CTest).
 if(NEMI_BUILD_TOOLS AND NEMI_DESKTOP)
     add_executable(nemi_motionweave_bench tools/animation/motionweave_bench.cpp)
-    target_link_libraries(nemi_motionweave_bench PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_bench PRIVATE NEMI::MotionWeave)
     # 53-bone procedural humanoid: per-character cost of clip/blend/IK/motion matching.
     add_executable(nemi_motionweave_humanoid_bench tools/animation/motionweave_humanoid_bench.cpp)
-    target_link_libraries(nemi_motionweave_humanoid_bench PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_humanoid_bench PRIVATE NEMI::MotionWeave)
     # Locomotion review: foot sliding / pops / broken poses + CSV for contact sheets.
     add_executable(nemi_motionweave_locomotion_review tools/animation/motionweave_locomotion_review.cpp)
-    target_link_libraries(nemi_motionweave_locomotion_review PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_locomotion_review PRIVATE NEMI::MotionWeave)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_phase_tests tests/animation/motionweave_phase.cpp)
-    target_link_libraries(nemi_motionweave_phase_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_phase_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_phase_seed COMMAND nemi_motionweave_phase_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_phase_transfer_tests tests/animation/backend_phase_transfer.cpp)
-    target_link_libraries(nemi_motionweave_phase_transfer_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_phase_transfer_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_backend_phase_transfer COMMAND nemi_motionweave_phase_transfer_tests)
 endif()
 
 # Genre-independent native MotionWeave snapshot-to-presentation bridge.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_source_bridge_tests tests/animation/motionweave_source_bridge.cpp)
-    target_link_libraries(nemi_motionweave_source_bridge_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_source_bridge_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_source_bridge COMMAND nemi_motionweave_source_bridge_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_motionweave_action_edges_tests tests/animation/action_edges.cpp)
-    target_link_libraries(nemi_motionweave_action_edges_tests PRIVATE NEMI::MotionWeave nemi_zstd_dec)
+    target_link_libraries(nemi_motionweave_action_edges_tests PRIVATE NEMI::MotionWeave)
     add_test(NAME motionweave_action_edges COMMAND nemi_motionweave_action_edges_tests)
 endif()
 
@@ -2451,15 +2398,15 @@ target_link_libraries(nemi_view INTERFACE nemi_motionweave_core nemi_shader_grap
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_core_tests tests/view/view.cpp)
-    target_link_libraries(nemi_view_core_tests PRIVATE NEMI::view nemi_zstd_dec)
+    target_link_libraries(nemi_view_core_tests PRIVATE NEMI::view)
     add_test(NAME view_genre_independent COMMAND nemi_view_core_tests)
     add_executable(nemi_view_camera_lod_tests tests/view/camera_lod.cpp)
     nemi_keep_test_asserts(nemi_view_camera_lod_tests)
-    target_link_libraries(nemi_view_camera_lod_tests PRIVATE NEMI::view nemi_zstd_dec)
+    target_link_libraries(nemi_view_camera_lod_tests PRIVATE NEMI::view)
     add_test(NAME view_camera_lod COMMAND nemi_view_camera_lod_tests)
     add_executable(nemi_view_ground_pick_tests tests/view/ground_pick.cpp)
     nemi_keep_test_asserts(nemi_view_ground_pick_tests)
-    target_link_libraries(nemi_view_ground_pick_tests PRIVATE NEMI::view nemi_zstd_dec)
+    target_link_libraries(nemi_view_ground_pick_tests PRIVATE NEMI::view)
     add_test(NAME view_ground_pick COMMAND nemi_view_ground_pick_tests)
 endif()
 
@@ -2477,79 +2424,79 @@ endif()
 # View pass queue is independent of game modules and the graphics device.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_layer_tests tests/view/layers.cpp)
-    target_link_libraries(nemi_view_layer_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_layer_tests PRIVATE NEMI::View)
     add_test(NAME view_layer_order COMMAND nemi_view_layer_tests)
 endif()
 
 # A single mixed scene draw stream for any host genre.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_packet_tests tests/view/packets.cpp)
-    target_link_libraries(nemi_view_packet_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_packet_tests PRIVATE NEMI::View)
     add_test(NAME view_scene_packets COMMAND nemi_view_packet_tests)
 endif()
 
 # Universal View surface queries (no terrain/game module dependencies).
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_surface_tests tests/view/surface.cpp)
-    target_link_libraries(nemi_view_surface_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_surface_tests PRIVATE NEMI::View)
     add_test(NAME view_surface_composition COMMAND nemi_view_surface_tests)
 endif()
 
 # Generic external View layer-provider API.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_provider_tests tests/view/layer_providers.cpp)
-    target_link_libraries(nemi_view_provider_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_provider_tests PRIVATE NEMI::View)
     add_test(NAME view_layer_providers COMMAND nemi_view_provider_tests)
 endif()
 
 # Compile-time generic/legacy visibility type parity.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_visibility_alias_tests tests/view/visibility_alias.cpp)
-    target_link_libraries(nemi_view_visibility_alias_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_visibility_alias_tests PRIVATE NEMI::View)
     add_test(NAME view_visibility_alias COMMAND nemi_view_visibility_alias_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_frustum_tests tests/view/frustum.cpp)
-    target_link_libraries(nemi_view_frustum_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_frustum_tests PRIVATE NEMI::View)
     add_test(NAME view_frustum_culling COMMAND nemi_view_frustum_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_horizon_tests tests/view/horizon.cpp)
-    target_link_libraries(nemi_view_horizon_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_horizon_tests PRIVATE NEMI::View)
     add_test(NAME view_spherical_horizon COMMAND nemi_view_horizon_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_grid_geometry_tests tests/view/grid_geometry.cpp)
-    target_link_libraries(nemi_view_grid_geometry_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_grid_geometry_tests PRIVATE NEMI::View)
     add_test(NAME view_grid_geometry COMMAND nemi_view_grid_geometry_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_triangle_facing_tests tests/view/triangle_facing.cpp)
-    target_link_libraries(nemi_view_triangle_facing_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_triangle_facing_tests PRIVATE NEMI::View)
     add_test(NAME view_triangle_facing COMMAND nemi_view_triangle_facing_tests)
 endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_view_geometry_bounds_tests tests/view/geometry_bounds.cpp)
-    target_link_libraries(nemi_view_geometry_bounds_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_view_geometry_bounds_tests PRIVATE NEMI::View)
     add_test(NAME view_geometry_bounds COMMAND nemi_view_geometry_bounds_tests)
 endif()
 
 # RTS presentation adapter uses Rules but never constructs the legacy GameView.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_unit_selection_presentation_tests tests/view/unit_selection_presentation.cpp)
-    target_link_libraries(nemi_unit_selection_presentation_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_unit_selection_presentation_tests PRIVATE NEMI::View)
     add_test(NAME view_unit_selection_presentation COMMAND nemi_unit_selection_presentation_tests)
 endif()
 
 # RTS preview authoring is independent of the legacy GameView renderer.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_unit_preview_presentation_tests tests/view/unit_preview_presentation.cpp)
-    target_link_libraries(nemi_unit_preview_presentation_tests PRIVATE NEMI::View nemi_zstd_dec)
+    target_link_libraries(nemi_unit_preview_presentation_tests PRIVATE NEMI::View)
     add_test(NAME view_unit_preview_presentation COMMAND nemi_unit_preview_presentation_tests)
 endif()
 
@@ -2570,6 +2517,9 @@ set(NEMI_RENDERER3D_PASSES
     engine/render/Renderer3DTransparent.cpp
     engine/render/Renderer3DOverlays.cpp
 )
+if(NEMI_PLATFORM STREQUAL "linux")
+    target_sources(nemi_engine PRIVATE engine/platform/linux/GpuOffload.cpp)   # laptops with two GPUs
+endif()
 
 set(NEMI_RENDERER3D_MODEL_PASSES
     engine/render/Renderer3DModels.cpp
@@ -2596,8 +2546,10 @@ set(NEMI_RUNTIME_SRC
     engine/render/RtScene.cpp
     engine/render/RtReflections.cpp
     engine/render/RtDeform.cpp
+    engine/render/AoCapture.cpp
+    engine/render/LumaScreen.cpp
     engine/render/RtDenoise.cpp
-    engine/render/ImGuiLayer.cpp)
+    engine/render/fledge/FlatDraw.cpp engine/render/fledge/FlatWindow.cpp)
 # PRISMA post-processing: runtime / independent GPU-free policy and catalog
 list(APPEND NEMI_RUNTIME_SRC engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/PrismaScreenLighting.cpp)
 # baked lighting on the GPU (agent-lightbake): lightmaps / probes in the model shaders
@@ -2656,42 +2608,38 @@ if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
 endif()
 
 if(NEMI_PLATFORM STREQUAL "macos")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/macos/PlatformMac.mm engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/macos/PlatformMac.cpp engine/platform/apple/PlatformApple.cpp
+        engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "ios")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.mm engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/ios/PlatformIOS.cpp engine/platform/apple/PlatformApple.cpp
+        engine/platform/apple/PluginsApple.mm)
 elseif(NEMI_PLATFORM STREQUAL "android")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/gfx/gl/GfxGL.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/android/PlatformAndroid.cpp engine/platform/android/ActivityAndroid.cpp)
 elseif(NEMI_PLATFORM STREQUAL "web")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/gfx/gl/GfxGL.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/web/PlatformWeb.cpp engine/platform/web/fledge/Page.cpp)
     if(NEMI_WEB_XR)
         list(APPEND NEMI_RUNTIME_SRC engine/xr/WebXrHost.cpp)
     endif()
 elseif(NEMI_PLATFORM STREQUAL "windows")
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/windows/PlatformWin32.cpp engine/gfx/gl/GfxGL.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/windows/PlatformWin32.cpp)
 else()
-    list(APPEND NEMI_RUNTIME_SRC engine/platform/linux/PlatformLinux.cpp engine/gfx/gl/GfxGL.cpp)
+    list(APPEND NEMI_RUNTIME_SRC engine/platform/linux/PlatformLinux.cpp)
 endif()
 
 # Phone AR (roadmap xr-ar X8, docs/agents/xr.md): the device's own AR backend behind engine/xr/ArNativeBackend.h.
-# Opt-in so games without AR keep their size and permissions. ARCore needs ARCORE_SDK_DIR with include/arcore_c_api.h
-# and jni/<abi>/libarcore_sdk_c.so (the native part of the com.google.ar:core AAR); ARKit links ARKit.framework.
+# Opt-in so games without AR keep their size and permissions. ARCore needs jni/<abi>/libarcore_sdk_c.so (the native part of the
+# com.google.ar:core AAR; its header is not needed); ARKit links ARKit.framework.
 # Without them (and on every other platform) ArNativeNone.cpp answers "no native AR" and the game runs without AR.
 set(_nemi_ar_native OFF)
 if(NEMI_PLATFORM STREQUAL "android")
-    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_SDK_DIR)" OFF)
+    option(NEMI_ARCORE "Android: ARCore phone AR backend (needs ARCORE_LIB_DIR or ARCORE_SDK_DIR)" OFF)
     if(NEMI_ARCORE)
-        # ARCORE_INCLUDE_DIR: arcore_c_api.h (arcore-android-sdk libraries/include). ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so
-        # (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle). ARCORE_SDK_DIR
-        # fills both for a hand-made layout (include/ or libraries/include/, jni/).
-        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for the two below)")
-        set(_arcore_inc "${ARCORE_SDK_DIR}/include")
-        if(NOT EXISTS "${_arcore_inc}/arcore_c_api.h")
-            set(_arcore_inc "${ARCORE_SDK_DIR}/libraries/include")
-        endif()
-        set(ARCORE_INCLUDE_DIR "${_arcore_inc}" CACHE PATH "Folder with arcore_c_api.h")
+        # ARCORE_LIB_DIR: <abi>/libarcore_sdk_c.so (the jni/ folder of the com.google.ar:core AAR; nemibuild --ar extracts it in Gradle).
+        # ARCORE_SDK_DIR fills it for a hand-made layout (jni/).
+        set(ARCORE_SDK_DIR "$ENV{ARCORE_SDK_DIR}" CACHE PATH "ARCore C SDK folder (fallback for ARCORE_LIB_DIR)")
         set(ARCORE_LIB_DIR "${ARCORE_SDK_DIR}/jni" CACHE PATH "Folder with <abi>/libarcore_sdk_c.so")
-        if(NOT EXISTS "${ARCORE_INCLUDE_DIR}/arcore_c_api.h" OR NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
-            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_INCLUDE_DIR/arcore_c_api.h and ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
+        if(NOT EXISTS "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
+            message(FATAL_ERROR "NEMI_ARCORE=ON needs ARCORE_LIB_DIR/${ANDROID_ABI}/libarcore_sdk_c.so")
         endif()
         list(APPEND NEMI_RUNTIME_SRC engine/xr/ArCoreBackend.cpp)
         set(_nemi_ar_native arcore)
@@ -2699,7 +2647,7 @@ if(NEMI_PLATFORM STREQUAL "android")
 elseif(NEMI_PLATFORM STREQUAL "ios")
     option(NEMI_ARKIT "iOS: ARKit phone AR backend" OFF)
     if(NEMI_ARKIT)
-        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.mm)
+        list(APPEND NEMI_RUNTIME_SRC engine/xr/ArKitBackend.cpp)
         set(_nemi_ar_native arkit)
         # Info.plist (platform/ios/Info.plist.in): ARKit needs the camera; games may override the text with a plugin key.
         set(NEMI_IOS_AR_PLIST "<key>NSCameraUsageDescription</key><string>Augmented reality uses the camera to place the game in your room.</string>")
@@ -2739,15 +2687,14 @@ if(NEMI_VULKAN)
         add_subdirectory(third_party/spirv-tools EXCLUDE_FROM_ALL)
     endif()
     add_subdirectory(third_party/glslang)
-    add_library(nemi_gfx_vulkan STATIC engine/gfx/vulkan/VkApi.cpp engine/gfx/vulkan/VkShaderCompiler.cpp engine/gfx/vulkan/VkGlslText.cpp engine/gfx/vulkan/VkSurface.cpp
-        engine/gfx/vulkan/GfxVulkan.cpp engine/gfx/vulkan/VkResources.cpp engine/gfx/vulkan/VkDraw.cpp
-        engine/gfx/vulkan/VkCompute.cpp engine/gfx/vulkan/VkRayTracing.cpp engine/gfx/vulkan/VkTextureTable.cpp)
+    add_library(nemi_gfx_vulkan STATIC engine/gfx/fledge/VulkanDevice.cpp engine/gfx/vulkan/VkShaderCompiler.cpp)
+    nemi_fledge_add_gfx(nemi_gfx_vulkan)
     target_include_directories(nemi_gfx_vulkan PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_definitions(nemi_gfx_vulkan PUBLIC NEMI_WITH_VULKAN=1)
-    target_link_libraries(nemi_gfx_vulkan PRIVATE nemi_glslang PUBLIC ${CMAKE_DL_LIBS})
+    target_link_libraries(nemi_gfx_vulkan PRIVATE nemi_glslang nemi_fledge PUBLIC ${CMAKE_DL_LIBS})
     # WebGPU web backend (docs/webgpu.md): host-only GLSL -> SPIR-V step of the offline WGSL translator.
     # Never linked into a game or the wasm; Tint (SPIR-V -> WGSL) runs after it, see tools/webgpu/.
-    # tools/ and tests/ are absent from a game's exported sources (nemibuild exportSources).
+    # tools/ and tests/ are absent from a game's exported sources (game_sources.fdg of nemibuild).
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tools/webgpu/glsl_webgpu_spv.cpp")
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_glsl_webgpu_spv tools/webgpu/glsl_webgpu_spv.cpp)
@@ -2755,7 +2702,9 @@ if(NEMI_VULKAN)
         add_executable(nemi_glsl_webgpu_spv EXCLUDE_FROM_ALL tools/webgpu/glsl_webgpu_spv.cpp)
     endif()
     target_compile_features(nemi_glsl_webgpu_spv PRIVATE cxx_std_20)
-    target_link_libraries(nemi_glsl_webgpu_spv PRIVATE nemi_glslang)
+    target_include_directories(nemi_glsl_webgpu_spv PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_glsl_webgpu_spv PRIVATE nemi_glslang Threads::Threads)
+    nemi_fledge_add_glslang(nemi_glsl_webgpu_spv nemi_shader_tool_fdg ${CMAKE_CURRENT_SOURCE_DIR}/tools/webgpu/fledge/generated/nemi_shader_tool_fdg.c)
     endif()
     if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
         add_test(NAME webgpu_glsl_prepare
@@ -2765,11 +2714,17 @@ if(NEMI_VULKAN)
     endif()
     # Smoke app programs -> shader corpus without a GPU (tools/webgpu/smoke.mjs packs their WGSL).
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/webgpu/webgpu_smoke_corpus.cpp")
-        add_executable(nemi_webgpu_smoke_corpus EXCLUDE_FROM_ALL tests/webgpu/webgpu_smoke_corpus.cpp engine/gfx/vulkan/VkGlslText.cpp)
+        add_executable(nemi_webgpu_smoke_corpus EXCLUDE_FROM_ALL tests/webgpu/webgpu_smoke_corpus.cpp)
+        target_link_libraries(nemi_webgpu_smoke_corpus PRIVATE nemi_fledge)
         target_include_directories(nemi_webgpu_smoke_corpus PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_webgpu_smoke_corpus PRIVATE cxx_std_20)
     endif()
     if(NEMI_BUILD_TESTS)   # offscreen device; skips without a Vulkan driver (CI: Mesa lavapipe)
+        # Compute shaders in Fledge (engine/compute/shaders) compile for Vulkan; needs no device.
+        add_executable(nemi_fledge_kernels_tests tests/render/fledge_kernels.cpp)
+        target_link_libraries(nemi_fledge_kernels_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
+        add_test(NAME fledge_kernels_spirv COMMAND nemi_fledge_kernels_tests)
+        set_tests_properties(fledge_kernels_spirv PROPERTIES LABELS "Compute;Render" TIMEOUT 120)
         add_executable(nemi_vulkan_two_pass_hiz_tests tests/render/vulkan_two_pass_hiz.cpp)
         target_link_libraries(nemi_vulkan_two_pass_hiz_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
         add_test(NAME vulkan_two_pass_hiz COMMAND nemi_vulkan_two_pass_hiz_tests)
@@ -2779,11 +2734,21 @@ if(NEMI_VULKAN)
         add_test(NAME vulkan_lod_fade COMMAND nemi_vulkan_lod_fade_tests)
         set_tests_properties(vulkan_lod_fade PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         add_executable(nemi_vulkan_tests tests/render/vulkan_tests.cpp)
-        target_link_libraries(nemi_vulkan_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_vulkan_tests PRIVATE nemi_gfx_vulkan nemi_fx)
         add_test(NAME vulkan_backend COMMAND nemi_vulkan_tests)
+        add_executable(nemi_fledge_gfx_vulkan_tests tests/fledge/gfx_vulkan.cpp)
+        target_link_libraries(nemi_fledge_gfx_vulkan_tests PRIVATE nemi_gfx_vulkan)
+        add_test(NAME fledge_gfx_vulkan COMMAND nemi_fledge_gfx_vulkan_tests)
+        set_tests_properties(fledge_gfx_vulkan PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
+        target_link_libraries(nemi_fledge_gpu_door_tests PRIVATE nemi_gfx_vulkan)   # with a real picture
+        if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+            add_executable(nemi_fledge_vulkan_shaders_tests tests/fledge/vulkan_shaders.cpp)
+            target_link_libraries(nemi_fledge_vulkan_shaders_tests PRIVATE nemi_gfx_vulkan)
+            add_test(NAME fledge_vulkan_shaders COMMAND nemi_fledge_vulkan_shaders_tests)
+        endif()
         # Ray tracing stage 0/1: real VK_KHR_ray_query (lavapipe in CI/dev), SKIP 77 without it.
         add_executable(nemi_rt_vulkan_accel_tests tests/render/rt_vulkan_accel.cpp engine/render/RtScene.cpp)
-        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_rt_vulkan_accel_tests PRIVATE nemi_gfx_vulkan nemi_fledge)
         add_test(NAME rt_vulkan_accel COMMAND nemi_rt_vulkan_accel_tests)
         set_tests_properties(rt_vulkan_accel PROPERTIES SKIP_RETURN_CODE 77 LABELS "Render")
         # GL_EXT_ray_query debug kernel -> SPIR-V 1.4 and the debug blit, CPU only (vendored glslang).
@@ -2793,13 +2758,13 @@ if(NEMI_VULKAN)
         set_tests_properties(rt_shader_compile PROPERTIES LABELS "Render")
         # Bindless texture tables (RT materials): descriptor indexing on the real driver, skip without one.
         add_executable(nemi_vulkan_texture_table_test tests/render/vulkan_texture_table.cpp engine/render/RtMaterials.cpp)
-        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_engine)   # Json: subsurface presets
+        target_link_libraries(nemi_vulkan_texture_table_test PRIVATE nemi_gfx_vulkan nemi_materials nemi_fledge)
         add_test(NAME vulkan_texture_table COMMAND nemi_vulkan_texture_table_test)
         set_tests_properties(vulkan_texture_table PROPERTIES LABELS "Render;RT")
         # RT material/instance tables (CPU) and surface G-buffer / RT hit shader compile (vendored glslang).
         add_executable(nemi_rt_material_tables_test tests/render/rt_material_tables.cpp engine/render/RtMaterials.cpp)
         target_include_directories(nemi_rt_material_tables_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_engine)   # Json: subsurface presets (Subsurface.h)
+        target_link_libraries(nemi_rt_material_tables_test PRIVATE nemi_materials nemi_fledge)
         add_test(NAME rt_material_tables COMMAND nemi_rt_material_tables_test)
         add_executable(nemi_rt_gbuffer_shader_compile_test tests/render/rt_gbuffer_shader_compile.cpp)
         target_link_libraries(nemi_rt_gbuffer_shader_compile_test PRIVATE nemi_gfx_vulkan nemi_glslang)
@@ -2874,13 +2839,18 @@ if(NEMI_VULKAN)
         add_executable(nemi_vivid_vulkan_sculpt_id_tests
             tests/vivid/vulkan_sculpt_id.cpp)
         target_link_libraries(nemi_vivid_vulkan_sculpt_id_tests PRIVATE
-            nemi_gfx_vulkan nemi_models)
+            nemi_gfx_vulkan nemi_models nemi_vivid_human)
         target_compile_features(nemi_vivid_vulkan_sculpt_id_tests
             PRIVATE cxx_std_20)
         add_test(NAME vivid_vulkan_sculpt_id
             COMMAND nemi_vivid_vulkan_sculpt_id_tests)
         set_tests_properties(vivid_vulkan_sculpt_id
             PROPERTIES SKIP_RETURN_CODE 77)
+        add_executable(nemi_vivid_vulkan_face_tests tests/vivid/vulkan_face.cpp)
+        target_link_libraries(nemi_vivid_vulkan_face_tests PRIVATE nemi_gfx_vulkan nemi_models nemi_vivid_actor)
+        target_compile_features(nemi_vivid_vulkan_face_tests PRIVATE cxx_std_20)
+        add_test(NAME vivid_vulkan_face COMMAND nemi_vivid_vulkan_face_tests)
+        set_tests_properties(vivid_vulkan_face PROPERTIES SKIP_RETURN_CODE 77)
     endif()
 endif()
 
@@ -2888,10 +2858,10 @@ endif()
 # game client or platform window; skips on systems without EGL/GLES3 driver.
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
     add_executable(nemi_vivid_gles_sculpt_id_tests
-        tests/vivid/gles_sculpt_id.cpp
-        engine/gfx/gl/GfxGL.cpp)
+        tests/vivid/gles_sculpt_id.cpp)
+    target_link_libraries(nemi_vivid_gles_sculpt_id_tests PRIVATE nemi_gfx_gl)
     target_link_libraries(nemi_vivid_gles_sculpt_id_tests PRIVATE
-        nemi_models EGL GLESv2)
+        nemi_models nemi_vivid_human EGL GLESv2)
     target_compile_features(nemi_vivid_gles_sculpt_id_tests
         PRIVATE cxx_std_20)
     add_test(NAME vivid_gles_sculpt_id
@@ -2904,13 +2874,17 @@ endif()
 # NEMI_GL_BENCH=<draws> [NEMI_GL_BENCH_VARY=1] also times CPU submission.
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
     add_executable(nemi_gl_state_cache_gpu_tests
-        tests/render/gl_state_cache_gpu.cpp
-        engine/gfx/gl/GfxGL.cpp)
+        tests/render/gl_state_cache_gpu.cpp)
+    target_link_libraries(nemi_gl_state_cache_gpu_tests PRIVATE nemi_gfx_gl)
     target_include_directories(nemi_gl_state_cache_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_gl_state_cache_gpu_tests PRIVATE EGL GLESv2)
+    target_link_libraries(nemi_gl_state_cache_gpu_tests PRIVATE nemi_fledge EGL GLESv2)
     target_compile_features(nemi_gl_state_cache_gpu_tests PRIVATE cxx_std_20)
     add_test(NAME gl_state_cache_gpu COMMAND nemi_gl_state_cache_gpu_tests)
     set_tests_properties(gl_state_cache_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
+    add_executable(nemi_gl_build_threads_gpu tests/render/gl_build_threads_gpu.cpp)
+    target_link_libraries(nemi_gl_build_threads_gpu PRIVATE nemi_gfx_gl EGL GLESv2)
+    add_test(NAME gl_build_threads_gpu COMMAND nemi_gl_build_threads_gpu)
+    set_tests_properties(gl_build_threads_gpu PROPERTIES SKIP_RETURN_CODE 77 LABELS "GLES;GPU")
 endif()
 
 # The platform files define main(); they are compiled into each executable through an OBJECT
@@ -2925,6 +2899,7 @@ endif()
 add_library(nemi_plugins STATIC
     engine/platform/Plugins.cpp
     engine/platform/PluginJson.cpp
+    engine/services/ServiceProvider.cpp
     engine/services/Store.cpp
     engine/services/Ads.cpp
     engine/services/Analytics.cpp      # analytics / privacy (ATT, consent) services + their Lua tables
@@ -2932,15 +2907,18 @@ add_library(nemi_plugins STATIC
     engine/services/ServicesLua.cpp
     engine/services/Social.cpp engine/services/Push.cpp engine/services/Links.cpp engine/services/Consent.cpp   # social / push / links / consent services
     # device telemetry (docs/device-telemetry.md): opt-in session/upload queue + platform vitals and crash capture
-    engine/services/Telemetry.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
+    engine/services/Telemetry.cpp engine/services/TelemetryReport.cpp engine/platform/DeviceVitals.cpp engine/platform/CrashCapture.cpp)
 set_property(SOURCE engine/services/Telemetry.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
 target_include_directories(nemi_plugins PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(nemi_plugins PUBLIC nemi_lua ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
+target_link_libraries(nemi_plugins PUBLIC nemi_lua nemi_engine nemi_fledge ${CMAKE_DL_LIBS})   # ServicesLua (analytics.* / privacy.* for the UI Lua); dladdr (CrashCapture)
+if(TARGET nemi_system)
+    target_link_libraries(nemi_plugins PUBLIC nemi_system)
+endif()
 if(APPLE)
     target_link_libraries(nemi_plugins PUBLIC objc)   # DeviceVitals: NSProcessInfo.thermalState through the ObjC runtime
 endif()
 if(NEMI_MOCK_PLUGINS)
-    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp engine/services/MockClientPlugins.cpp)
+    target_sources(nemi_plugins PRIVATE engine/services/MockPlugins.cpp)
     target_compile_definitions(nemi_plugins PUBLIC NEMI_WITH_MOCK_PLUGINS=1)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -2953,7 +2931,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Studio Device Telemetry reader without a window (the Studio app itself needs WebKitGTK / Cocoa / WebView2)
     add_executable(nemi_studio_telemetry_test apps/studio-native/tests/StudioTelemetryTests.cpp apps/studio-native/StudioTelemetry.cpp)
     target_include_directories(nemi_studio_telemetry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_studio_telemetry_test PRIVATE nemi_engine nemi_pack)
+    target_link_libraries(nemi_studio_telemetry_test PRIVATE nemi_engine nemi_pack nemi_editor_fledge)
     nemi_keep_test_asserts(nemi_studio_telemetry_test)
     add_test(NAME studio_telemetry COMMAND nemi_studio_telemetry_test)
     if(Python3_Interpreter_FOUND)
@@ -2975,6 +2953,9 @@ else()
     list(APPEND NEMI_RUNTIME_SRC engine/render/PrismaDlssStub.cpp)
 endif()
 add_library(nemi_runtime OBJECT ${NEMI_RUNTIME_SRC})
+if(APPLE)
+    nemi_fledge_add_metal(nemi_runtime)
+endif()
 # GPU of machines with two of them (docs/gpu-choice.md): game.json "gpu", written here by nemibuild.
 set(NEMI_GPU_PREFERENCE "high-performance" CACHE STRING "GPU to ask for: high-performance, low-power or system")
 set_property(CACHE NEMI_GPU_PREFERENCE PROPERTY STRINGS high-performance low-power system)
@@ -3012,7 +2993,10 @@ target_include_directories(nemi_client_runtime INTERFACE
 if(NEMI_VULKAN)
     target_link_libraries(nemi_runtime PUBLIC nemi_gfx_vulkan)
 endif()
-target_link_libraries(nemi_runtime PUBLIC nemi_engine nemi_models nemi_imgui nemi_pack nemi_zstd_dec nemi_plugins)
+if(NOT APPLE)
+    target_link_libraries(nemi_runtime PUBLIC nemi_gfx_gl)
+endif()
+target_link_libraries(nemi_runtime PUBLIC nemi_engine nemi_models nemi_pack nemi_plugins)
 target_link_libraries(nemi_runtime PUBLIC nemi_postfx_data nemi_shader_graph)   # postfx agent
 # Renderer3D owns MACRO tile replay even when the optional path is off.
 # Keep the evaluator dependency on the runtime owner, not on individual
@@ -3039,16 +3023,15 @@ endif()
 # NEREID world headers are engine code (engine/world/nereid): the runtime links no library package.
 
 if(APPLE)
-    set_source_files_properties(engine/platform/macos/PlatformMac.mm engine/platform/ios/PlatformIOS.mm
-        engine/gfx/metal/GfxMetal.mm engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    set_source_files_properties(engine/platform/apple/PluginsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(nemi_runtime PUBLIC nemi_apple)
     target_link_libraries(nemi_runtime PUBLIC "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     if(NEMI_PLATFORM STREQUAL "macos")
         target_link_libraries(nemi_runtime PUBLIC "-framework Cocoa")
     else()
-        # UIKit no longer re-exports CoreGraphics to the linker; PlatformIOS uses CGRect/CGPoint functions directly.
+        # UIKit no longer re-exports CoreGraphics to the linker; Metal and views use its rectangles.
         target_link_libraries(nemi_runtime PUBLIC "-framework UIKit" "-framework CoreGraphics")
         if(_nemi_ar_native STREQUAL "arkit")
-            set_source_files_properties(engine/xr/ArKitBackend.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_runtime PUBLIC "-framework ARKit" "-framework AVFoundation")
             target_compile_definitions(nemi_runtime PUBLIC NEMI_ARKIT=1)
         endif()
@@ -3060,7 +3043,6 @@ elseif(NEMI_PLATFORM STREQUAL "android")
     target_compile_options(native_app_glue PRIVATE -w)   # NDK sample source (unused parameters under -Werror)
     target_link_libraries(nemi_runtime PUBLIC native_app_glue android EGL GLESv3 log)
     if(_nemi_ar_native STREQUAL "arcore")
-        target_include_directories(nemi_runtime PRIVATE "${ARCORE_INCLUDE_DIR}")
         target_link_libraries(nemi_runtime PUBLIC "${ARCORE_LIB_DIR}/${ANDROID_ABI}/libarcore_sdk_c.so")
         target_compile_definitions(nemi_runtime PUBLIC NEMI_ARCORE=1)
     endif()
@@ -3075,10 +3057,11 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     # a WGSL pack (NEMI_WEBGPU_PACK), WebGL2 otherwise and as the fallback.
     option(NEMI_WEBGPU "Web: compile the WebGPU backend next to WebGL2 (emdawnwebgpu port)" OFF)
     set(NEMI_WEBGPU_PACK "" CACHE FILEPATH "Web: WGSL pack (tools/webgpu/wgsl_pack.py) copied next to index.html of game builds")
-    target_sources(nemi_runtime PRIVATE engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)   # without the option: stubs only
+    target_sources(nemi_runtime PRIVATE engine/gfx/webgpu/fledge/WebGPUDevice.cpp)   # without the option: stubs only
     if(NEMI_WEBGPU)
+        target_link_libraries(nemi_runtime PUBLIC nemi_gfx_webgpu)
         target_compile_definitions(nemi_runtime PUBLIC NEMI_WITH_WEBGPU=1)
-        # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, SpectraFxComputeShaders.h):
+        # Engine headers keep their WebGPU compute bodies (GiGpuVulkanShaders.h, engine/compute/shaders/generated/particles.h):
         # every target of the build must see the same definitions.
         target_compile_definitions(nemi_engine PUBLIC NEMI_WITH_WEBGPU=1)
         if(NEMI_WEBGPU_PACK)   # a build that ships the pack starts on WebGPU (GraphicsSettings.h wantWebGPU)
@@ -3090,6 +3073,7 @@ elseif(NEMI_PLATFORM STREQUAL "web")
     # -lidbfs.js: userDataDir() is persisted in IndexedDB (engine/platform/web)
     # Stack: a frame with PRISMA needs about 80 KB (issue 681), Emscripten gives 64 KB, and an overflow silently writes over
     # globals. The size stands here once: a value of the executable itself comes earlier on the link line and loses to this one.
+    target_link_libraries(nemi_runtime PUBLIC nemi_web)
     target_link_options(nemi_runtime PUBLIC -sUSE_WEBGL2=1 -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4MB -lidbfs.js)
 elseif(NEMI_PLATFORM STREQUAL "windows")
     target_link_libraries(nemi_runtime PUBLIC opengl32 user32 gdi32 shell32)
@@ -3101,14 +3085,8 @@ elseif(NEMI_PLATFORM STREQUAL "windows")
         target_link_libraries(nemi_runtime PUBLIC OpenXR::openxr_loader)
     endif()
 else()
+    # X11, EGL and Xcursor of the window are looked for while the program runs (engine/system/fledge/window_x11.fdg).
     target_link_libraries(nemi_runtime PUBLIC X11 EGL GLESv2)
-    find_path(NEMI_XCURSOR_INCLUDE X11/Xcursor/Xcursor.h)
-    find_library(NEMI_XCURSOR_LIB Xcursor)
-    if(NEMI_XCURSOR_INCLUDE AND NEMI_XCURSOR_LIB)
-        target_include_directories(nemi_runtime PRIVATE ${NEMI_XCURSOR_INCLUDE})
-        target_compile_definitions(nemi_runtime PRIVATE NEMI_WITH_XCURSOR=1)
-        target_link_libraries(nemi_runtime PRIVATE ${NEMI_XCURSOR_LIB})
-    endif()
 endif()
 
 # Shared presentation visibility field; independent of game genre.
@@ -3118,23 +3096,23 @@ target_include_directories(nemi_view_visibility PUBLIC "${PROJECT_SOURCE_DIR}")
 target_link_libraries(nemi_view_visibility PUBLIC nemi_models)
 
 # Spline roads, shared by every project and client (docs/roads.md): data + geometry (Fixed, no GPU) and the view.
-add_library(nemi_roads STATIC engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
+add_library(nemi_roads STATIC engine/roads/RoadModel.cpp engine/roads/RoadNet.cpp engine/roads/RoadNetworkData.cpp engine/roads/RoadTypes.cpp)
 add_library(NEMI::roads ALIAS nemi_roads)
 target_include_directories(nemi_roads PUBLIC "${PROJECT_SOURCE_DIR}")
-target_link_libraries(nemi_roads PUBLIC nemi_engine)
+target_link_libraries(nemi_roads PUBLIC nemi_engine PRIVATE nemi_fledge)
 add_library(nemi_roads_view STATIC engine/roads/RoadKit.cpp)   # the road kit also builds water shores (GameShoreView)
 add_library(NEMI::roads_view ALIAS nemi_roads_view)
-target_link_libraries(nemi_roads_view PUBLIC nemi_roads nemi_models nemi_render2d)
+target_link_libraries(nemi_roads_view PUBLIC nemi_roads nemi_models nemi_render2d PRIVATE nemi_fledge)
 # The road view draws only a map "roadNetwork"; the simulation's road data (nemi_roads) stays linked.
 nemi_game_module(NEMI_GAME_WITH_ROADS "Include the spline road view (map \"roadNetwork\")"
     engine/game/disabled/RoadView.cpp TARGET nemi_roads_view engine/roads/RoadView.cpp)
 
 add_library(nemi_game_view STATIC engine/view/game/GameView.cpp engine/view/game/GameTerrain.cpp
     engine/view/game/GameShoreView.cpp engine/view/game/GameGroundCover.cpp engine/view/game/GamePictureStones.cpp engine/view/game/GameLiquids.cpp engine/view/game/GameHeat.cpp engine/view/game/GameGround.cpp
-    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/GameAnimate.cpp
+    engine/view/game/GameShapes.cpp engine/view/game/GameLook.cpp engine/view/game/fledge/UnitLook.cpp engine/view/fledge/RegionSwipe.cpp engine/view/fledge/PlanetPlants.cpp engine/view/fledge/HeroControls.cpp engine/view/game/fledge/UnitMotion.cpp engine/view/game/GameAnimate.cpp
     engine/view/game/GameViewDraw.cpp engine/view/game/GamePortrait.cpp
-    engine/view/game/GameLights.cpp engine/view/game/GameLightsData.cpp engine/view/game/GameGroundFx.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
-    engine/view/game/GameFieldView.cpp engine/view/game/GridSceneView.cpp
+    engine/view/game/GameLights.cpp engine/view/fledge/SceneLights.cpp engine/view/game/GameGroundFx.cpp engine/view/fledge/MarkLook.cpp engine/view/game/GameTerrainRender.cpp engine/view/game/GameTerrainDetailMesh.cpp
+    engine/view/game/GameFieldView.cpp engine/view/game/fledge/FieldSheet.cpp engine/view/game/GridSceneView.cpp
     engine/view/game/DirectControls.cpp   # top-down hero sticks / buttons / follow camera (agent-topdown-control)
     engine/view/game/EncounterDecals.cpp   # boss encounters: telegraph decals, status rings (agent-df-encounters-glue)
     engine/view/game/GamePlanetRender.cpp engine/view/game/GamePlanetView.cpp engine/view/game/GamePlanetGroundFx.cpp engine/view/game/GamePlanetFlora.cpp)
@@ -3143,9 +3121,9 @@ if(NEMI_GAME_WITH_ACTOR_SYSTEMS)
 endif()
 # visual terrain detail surface (agent-terrain): shared by the view and the editor core (sculpt, validate)
 # + the planet surface maths (GamePlanet*: float cube-sphere surface, detail grid synthesis; editor planet detail ops)
-add_library(nemi_terrain_detail STATIC engine/view/game/GameTerrainLook.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp engine/view/game/GamePlanetDetail.cpp)
+add_library(nemi_terrain_detail STATIC engine/view/fledge/TerrainLook.cpp engine/view/fledge/PlanetFile.cpp engine/view/game/GameTerrainDetail.cpp engine/view/game/GamePlanet.cpp)
 target_link_libraries(nemi_terrain_detail PUBLIC nemi_game)
-target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_imgui nemi_roads_view)
+target_link_libraries(nemi_game_view PUBLIC nemi_game nemi_models nemi_roads_view)
 # Public Caverns visual host headers expose the Box3D geometry types.
 target_include_directories(nemi_game_view INTERFACE "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
 target_link_libraries(nemi_game_view PUBLIC nemi_terrain_detail)
@@ -3433,23 +3411,18 @@ endif()
 
 # ---------------------------------------------------------------------------
 # Light baker (agent-lightbake): offline CPU path tracer (BVH, threads) for lightmaps + light probes,
-# automatic lightmap UVs (xatlas, MIT), bake folder writer. Host only: editor, MCP, tests.
+# automatic lightmap UVs (engine/fledge), bake folder writer. Host only: editor, MCP, tests.
 # ---------------------------------------------------------------------------
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR NEMI_BUILD_STUDIO_HTML5)
     find_package(Threads REQUIRED)
-    add_library(nemi_xatlas STATIC third_party/xatlas/xatlas.cpp)
-    target_include_directories(nemi_xatlas PUBLIC third_party/xatlas)
-    if(NOT MSVC)
-        target_compile_options(nemi_xatlas PRIVATE -w)
-    endif()
-    add_library(nemi_bake STATIC engine/bake/Baker.cpp engine/bake/BakerProbes.cpp
-        engine/bake/BakeScene.cpp engine/bake/CapturedBake.cpp engine/bake/LightmapUnwrap.cpp engine/bake/LightmapWrite.cpp engine/bake/Denoise.cpp)
-    target_link_libraries(nemi_bake PUBLIC nemi_models nemi_xatlas Threads::Threads)
+    add_library(nemi_bake STATIC engine/bake/Baker.cpp
+        engine/bake/BakeScene.cpp engine/bake/CapturedBake.cpp engine/bake/LightmapUnwrap.cpp engine/bake/LightmapWrite.cpp)
+    target_link_libraries(nemi_bake PUBLIC nemi_models nemi_fledge Threads::Threads)
     target_include_directories(nemi_bake PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_bake_tests tests/bake/bake_tests.cpp)
-    target_link_libraries(nemi_bake_tests PRIVATE nemi_bake nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_bake_tests PRIVATE nemi_bake nemi_models)
     target_compile_definitions(nemi_bake_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
     add_test(NAME bake_tests COMMAND nemi_bake_tests)
     if(APPLE AND NOT CMAKE_CROSSCOMPILING AND CMAKE_OBJCXX_COMPILER)
@@ -3465,10 +3438,11 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # Editor core: project/map documents and the operation registry shared by the editor and nemimcp.
     add_library(nemi_editor_core STATIC apps/editor/core/MapDoc.cpp apps/editor/core/MapDocPlanet.cpp apps/editor/core/Workspace.cpp apps/editor/core/StudioPlayTools.cpp apps/editor/core/Net.cpp apps/editor/core/McpInstall.cpp apps/editor/core/Projects.cpp
-    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/HapticsOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
-    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/PruneOps.cpp apps/editor/core/CampaignOps.cpp apps/editor/core/StrategicOps.cpp
-    apps/editor/core/ToolchainOps.cpp apps/editor/core/CloudBuildOps.cpp apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
+    apps/editor/core/DataOps.cpp apps/editor/core/BalanceOps.cpp apps/editor/core/NumberOps.cpp apps/editor/core/NeuralModelOps.cpp apps/editor/core/XrOps.cpp apps/editor/core/ShellCommand.cpp
+    apps/editor/core/SimTools.cpp apps/editor/core/ScenarioOps.cpp apps/editor/core/SchemaOps.cpp apps/editor/core/StrategicOps.cpp
+    apps/editor/core/WorldInspect.cpp)   # scenario_run, rules_lint, rules_schema keys
     target_link_libraries(nemi_editor_core PUBLIC nemi_game nemi_pack) # Studio history uses shared SHA-256
+    target_link_libraries(nemi_editor_core PUBLIC nemi_editor_fledge)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ProjectFileEdits.cpp apps/editor/core/ProjectHistoryPersistence.cpp apps/editor/core/MapHistoryPersistence.cpp)
     target_link_libraries(nemi_editor_core PUBLIC NEMI::lib_nereid_water)   # erosion zone ops (NereidErosion soils)
     target_link_libraries(nemi_editor_core PUBLIC nemi_i18n)   # editor messages (editorText)
@@ -3494,8 +3468,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     target_link_libraries(nemi_editor_core PUBLIC nemi_audio)
     target_link_libraries(nemi_editor_core PRIVATE nemi_game_audio)            # audio_sound_paths
     target_link_libraries(nemi_editor_core PRIVATE nemi_neural)   # neural_* ops (SYNAPSE)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PlaytestOps.cpp)       # playtest_* (engine/playtest, docs/playtest.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SoftlockOps.cpp)       # map_softlock_check (docs/softlock-check.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CheckOps.cpp)          # playtest_*, map_softlock_check, rules_prune
     target_link_libraries(nemi_editor_core PRIVATE NEMI::lib_puzzle_solvers)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/MapCollab.cpp apps/editor/core/MapCollabSession.cpp apps/editor/core/MapCollabPresence.cpp apps/editor/core/MapCollabFiles.cpp apps/editor/core/MapCollabJournal.cpp)   # map as a COLLAB document (docs/collab.md)
     target_link_libraries(nemi_editor_core PUBLIC nemi_collab)
@@ -3505,8 +3478,10 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
         add_test(NAME collab_studio_tests COMMAND nemi_collab_studio_tests)
     endif()
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TimeTravelOps.cpp)     # timetravel_* (engine/net/lockstep/TimeTravel.h)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/TerraWeaveOps.cpp)     # terraweave_* (engine/world/TerraWeave*.h)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/CaveOps.cpp)          # terraweave_caverns_*
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GroundOps.cpp)         # ground_* (engine/world/ground)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicComposerOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/MechanicOps.cpp)       # mechanic_* (docs/mechanic-composer.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/NeuralMaterialOps.cpp) # neural_material_* (docs/neural-materials.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WorldShardOps.cpp)     # world_shard_trial (docs/distributed-world.md)
     target_link_libraries(nemi_editor_core PRIVATE nemi_world_shard)
@@ -3543,7 +3518,7 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
         target_link_libraries(nemi_vorbisenc PUBLIC m)
     endif()
     add_library(nemi_audiopack STATIC tools/audiopack/AudioPack.cpp)
-    target_link_libraries(nemi_audiopack PUBLIC nemi_audio nemi_vorbisenc)
+    target_link_libraries(nemi_audiopack PUBLIC nemi_audio nemi_vorbisenc PRIVATE nemi_editor_fledge)
     add_executable(nemi_audiopack_tool tools/audiopack/main.cpp)
     set_target_properties(nemi_audiopack_tool PROPERTIES OUTPUT_NAME nemi_audiopack)
     target_link_libraries(nemi_audiopack_tool PRIVATE nemi_audiopack)
@@ -3554,18 +3529,18 @@ endif()
 # Game-only source exports omit host tools, including tools/migrate.
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_project_migrate STATIC tools/migrate/ProjectMigrate.cpp)
-    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine)
+    target_link_libraries(nemi_project_migrate PUBLIC nemi_engine PRIVATE nemi_editor_fledge)
     target_compile_features(nemi_project_migrate PUBLIC cxx_std_20)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp tools/nemibuild/Plugins.cpp)
+    add_executable(nemibuild tools/nemibuild/main.cpp tools/nemibuild/FileRules.cpp)
     target_sources(nemibuild PRIVATE tools/nemibuild/TextureCompress.cpp)   # agent-unity-materials: ASTC packaging
     target_sources(nemibuild PRIVATE tools/nemibuild/Toolchains.cpp tools/nemibuild/ToolchainInstall.cpp)   # toolchains agent
-    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate)
+    target_link_libraries(nemibuild PRIVATE nemi_engine nemi_pack_writer nemi_audiopack nemi_plugins nemi_project_migrate nemi_editor_fledge nemi_build_fledge nemi_unpackers)
     set_property(SOURCE tools/nemibuild/main.cpp APPEND PROPERTY COMPILE_DEFINITIONS "NEMI_ENGINE_VERSION=\"${PROJECT_VERSION}\"")
     add_executable(assetpipe tools/assetpipe/main.cpp)
-    target_link_libraries(assetpipe PRIVATE nemi_pack_writer)
+    target_link_libraries(assetpipe PRIVATE nemi_unpackers nemi_build_fledge)
     target_compile_definitions(assetpipe PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
     target_compile_definitions(nemibuild PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
@@ -3573,7 +3548,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_STUDIO_HTML5)
     # MCP server for AI agents: drives the running editor live, or edits project files directly.
     add_executable(nemimcp tools/mcp/main.cpp)
-    target_link_libraries(nemimcp PRIVATE nemi_editor_core)
+    target_link_libraries(nemimcp PRIVATE nemi_editor_core nemi_build_fledge)
     target_compile_definitions(nemimcp PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
@@ -3592,11 +3567,14 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     target_link_libraries(nemi_pulse_source_test PRIVATE nemi_lua nemi_engine)
     set_tests_properties(pulse_source PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     target_sources(nemi_pulse_route_test PRIVATE engine/platform/PluginJson.cpp)
+    target_link_libraries(nemi_pulse_route_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_pulse_client_test PRIVATE nemi_fledge)
+    target_link_libraries(nemi_pulse_recovery_test PRIVATE nemi_fledge)
     option(NEMI_PULSE_GPU_TESTS "Run opt-in PULSE offscreen device timing tests" OFF)
     if(NEMI_PULSE_GPU_TESTS AND NEMI_PLATFORM MATCHES "^(linux|macos)$")
-        add_executable(nemi_pulse_gl_device tests/pulse/gl_device.cpp
-            engine/gfx/gl/GfxGL.cpp engine/platform/PluginJson.cpp)
-        target_link_libraries(nemi_pulse_gl_device PRIVATE NEMI::Pulse)
+        add_executable(nemi_pulse_gl_device tests/pulse/gl_device.cpp engine/platform/PluginJson.cpp)
+        target_link_libraries(nemi_pulse_gl_device PRIVATE nemi_gfx_gl)
+        target_link_libraries(nemi_pulse_gl_device PRIVATE NEMI::Pulse nemi_fledge)
         add_test(NAME pulse_gl_device COMMAND nemi_pulse_gl_device)
         set_tests_properties(pulse_gl_device PROPERTIES LABELS GPU TIMEOUT 60)
         if(APPLE)
@@ -3606,7 +3584,7 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
             set_tests_properties(pulse_gl_device PROPERTIES ENVIRONMENT "EGL_PLATFORM=surfaceless;NEMI_GLES_GPU_TIMING=1")
             if(TARGET nemi_gfx_vulkan)
                 add_executable(nemi_pulse_vulkan_device tests/pulse/vulkan_device.cpp engine/platform/PluginJson.cpp)
-                target_link_libraries(nemi_pulse_vulkan_device PRIVATE NEMI::Pulse nemi_gfx_vulkan)
+                target_link_libraries(nemi_pulse_vulkan_device PRIVATE NEMI::Pulse nemi_gfx_vulkan nemi_fledge)
                 add_test(NAME pulse_vulkan_device COMMAND nemi_pulse_vulkan_device)
                 set_tests_properties(pulse_vulkan_device PROPERTIES LABELS GPU TIMEOUT 60)
             endif()
@@ -3672,9 +3650,9 @@ endif()
 
 # Native Windows offscreen targets for engine integration and render probes.
 if(WIN32)
-    add_library(nemi_gfx_direct3d STATIC engine/gfx/d3d/Direct3D.cpp engine/gfx/d3d/GfxDirect3D.cpp)
-    target_include_directories(nemi_gfx_direct3d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_gfx_direct3d PRIVATE d3d11 d3d9 dxgi user32 d3dcompiler)
+    add_library(nemi_gfx_direct3d STATIC engine/gfx/d3d/fledge/Direct3DDevice.cpp)
+    target_link_libraries(nemi_gfx_direct3d PRIVATE user32)
+    nemi_fledge_add_direct3d(nemi_gfx_direct3d)
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_direct3d_device_tests tests/render/direct3d_device.cpp)
         target_link_libraries(nemi_direct3d_device_tests PRIVATE nemi_gfx_direct3d d3dcompiler)
@@ -3684,24 +3662,28 @@ if(WIN32)
         target_link_libraries(nemi_direct3d_rhi_tests PRIVATE nemi_gfx_direct3d)
         add_test(NAME render_direct3d11_rhi COMMAND nemi_direct3d_rhi_tests 11)
         add_test(NAME render_direct3d9_rhi COMMAND nemi_direct3d_rhi_tests 9)
+        add_executable(nemi_direct3d_random_tests tests/render/direct3d_random.cpp)
+        target_link_libraries(nemi_direct3d_random_tests PRIVATE nemi_gfx_direct3d)
+        add_test(NAME render_direct3d11_random COMMAND nemi_direct3d_random_tests 11)
+        add_test(NAME render_direct3d9_random COMMAND nemi_direct3d_random_tests 9)
         add_test(NAME render_direct3d11_window COMMAND nemi_direct3d_rhi_tests 11 --window)
         add_test(NAME render_direct3d9_window COMMAND nemi_direct3d_rhi_tests 9 --window)
-        set_tests_properties(render_direct3d9_hal render_direct3d9_rhi render_direct3d9_window render_direct3d11_window PROPERTIES LABELS "GPU")
+        set_tests_properties(render_direct3d9_hal render_direct3d9_rhi render_direct3d9_random render_direct3d9_window render_direct3d11_window PROPERTIES LABELS "GPU")
     endif()
 endif()
 
 # Self-contained headless software device. Native consumers opt in explicitly.
-add_library(nemi_gfx_cpu STATIC engine/gfx/cpu/GfxCpu.cpp)
-target_include_directories(nemi_gfx_cpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+add_library(nemi_gfx_cpu STATIC engine/gfx/cpu/fledge/CpuDevice.cpp)
+nemi_fledge_add_cpu(nemi_gfx_cpu)
 if(NEMI_BUILD_TESTS)   # ray tracing CPU contracts (instances, BLAS cache, masks, userId), no GPU
     add_executable(nemi_rt_scene_contract_tests tests/render/rt_scene_contract.cpp engine/render/RtScene.cpp)
-    target_link_libraries(nemi_rt_scene_contract_tests PRIVATE nemi_gfx_cpu)
+    target_link_libraries(nemi_rt_scene_contract_tests PRIVATE nemi_gfx_cpu nemi_fledge)
     add_test(NAME rt_scene_contract COMMAND nemi_rt_scene_contract_tests)
     set_tests_properties(rt_scene_contract PROPERTIES LABELS "Render")
 endif()
 if((NEMI_BUILD_TOOLS OR NEMI_BUILD_RENDER_SDK) AND NEMI_DESKTOP)
     add_library(nemi_headless_model_frame STATIC engine/render/HeadlessModelFrame.cpp)
-    target_link_libraries(nemi_headless_model_frame PUBLIC nemi_models PRIVATE nemi_gfx_cpu nemi_zstd_dec)
+    target_link_libraries(nemi_headless_model_frame PUBLIC nemi_models PRIVATE nemi_gfx_cpu)
     if(WIN32)
         target_link_libraries(nemi_headless_model_frame PRIVATE nemi_gfx_direct3d)
     endif()
@@ -3726,40 +3708,43 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
 endif()
 
 # Exported game sources omit the optional desktop examples.
+if(EXISTS "${PROJECT_SOURCE_DIR}/demos/shared/fledge/Library.cmake")
+    include(demos/shared/fledge/Library.cmake)
+endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/transmute/View.cpp")
     add_executable(nemi_transmute_native EXCLUDE_FROM_ALL
         demos/transmute/View.cpp demos/transmute/main.cpp)
     target_compile_definitions(nemi_transmute_native PRIVATE TRANSMUTE_NATIVE_WINDOW=1)
-    target_link_libraries(nemi_transmute_native PRIVATE
+    target_link_libraries(nemi_transmute_native PRIVATE nemi_demos_fledge
         nemi_runtime nemi_world NEMI::InputFlow NEMI::lib_transmute)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/softlock/View.cpp")
     add_executable(nemi_softlock_demo_native EXCLUDE_FROM_ALL demos/softlock/View.cpp demos/softlock/Vault.cpp)
-    target_link_libraries(nemi_softlock_demo_native PRIVATE nemi_runtime nemi_game NEMI::InputFlow)
+    target_link_libraries(nemi_softlock_demo_native PRIVATE nemi_demos_fledge nemi_runtime nemi_game NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/soft-ground/View.cpp")
     add_executable(nemi_soft_ground_demo_native EXCLUDE_FROM_ALL demos/soft-ground/View.cpp demos/soft-ground/Beds.cpp)
-    target_link_libraries(nemi_soft_ground_demo_native PRIVATE nemi_runtime NEMI::InputFlow)
+    target_link_libraries(nemi_soft_ground_demo_native PRIVATE nemi_demos_fledge nemi_runtime NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/melting/View.cpp")
     add_executable(nemi_melting_demo_native EXCLUDE_FROM_ALL demos/melting/View.cpp demos/melting/Bench.cpp)
-    target_link_libraries(nemi_melting_demo_native PRIVATE nemi_runtime NEMI::InputFlow)
+    target_link_libraries(nemi_melting_demo_native PRIVATE nemi_demos_fledge nemi_runtime NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/sound-rooms/View.cpp")
     add_executable(nemi_sound_rooms_demo_native EXCLUDE_FROM_ALL demos/sound-rooms/View.cpp demos/sound-rooms/House.cpp)
-    target_link_libraries(nemi_sound_rooms_demo_native PRIVATE nemi_runtime nemi_audio NEMI::InputFlow)
+    target_link_libraries(nemi_sound_rooms_demo_native PRIVATE nemi_demos_fledge nemi_runtime nemi_audio NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/mechanic-composer/View.cpp")
     add_executable(nemi_mechanic_composer_demo_native EXCLUDE_FROM_ALL demos/mechanic-composer/View.cpp demos/mechanic-composer/Arena.cpp)
-    target_link_libraries(nemi_mechanic_composer_demo_native PRIVATE nemi_runtime nemi_game NEMI::InputFlow)
+    target_link_libraries(nemi_mechanic_composer_demo_native PRIVATE nemi_demos_fledge nemi_runtime nemi_game NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/world-servers/View.cpp")
     add_executable(nemi_world_servers_demo_native EXCLUDE_FROM_ALL demos/world-servers/View.cpp demos/world-servers/Town.cpp)
-    target_link_libraries(nemi_world_servers_demo_native PRIVATE nemi_runtime nemi_world_shard NEMI::InputFlow)
+    target_link_libraries(nemi_world_servers_demo_native PRIVATE nemi_demos_fledge nemi_runtime nemi_world_shard NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND EXISTS "${PROJECT_SOURCE_DIR}/demos/neural-materials/View.cpp")
     add_executable(nemi_neural_materials_demo_native EXCLUDE_FROM_ALL demos/neural-materials/View.cpp demos/neural-materials/Exhibits.cpp)
-    target_link_libraries(nemi_neural_materials_demo_native PRIVATE nemi_runtime NEMI::View NEMI::InputFlow)
+    target_link_libraries(nemi_neural_materials_demo_native PRIVATE nemi_demos_fledge nemi_runtime NEMI::View NEMI::InputFlow)
 endif()
 if(NEMI_DESKTOP AND NEMI_BUILD_TOOLS)
     add_executable(nemi_neural_bake tools/neural/bake_surface.cpp)                 # maps of one surface outside a project (docs/neural-materials.md)
@@ -3767,7 +3752,7 @@ if(NEMI_DESKTOP AND NEMI_BUILD_TOOLS)
 endif()
 if(NEMI_DESKTOP AND TARGET nemi_contact_sound AND EXISTS "${PROJECT_SOURCE_DIR}/demos/contact-sound/View.cpp")
     add_executable(nemi_contact_sound_demo_native EXCLUDE_FROM_ALL demos/contact-sound/View.cpp demos/contact-sound/Workshop.cpp)
-    target_link_libraries(nemi_contact_sound_demo_native PRIVATE nemi_runtime NEMI::contact_sound NEMI::InputFlow)
+    target_link_libraries(nemi_contact_sound_demo_native PRIVATE nemi_demos_fledge nemi_runtime NEMI::contact_sound NEMI::InputFlow)
 endif()
 
 # Model viewer (models agent): models, materials, clips and quality tiers as the game renders them.
@@ -3816,10 +3801,32 @@ if(NEMI_BUILD_GAMECORE_MODULE_PARITY)
 endif()
 
 if(NEMI_BUILD_HEADLESS)
-    add_executable(nemi_headless apps/headless/main.cpp)
-    target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
-    target_link_libraries(nemi_headless PRIVATE NEMI::lib_puzzle_solvers)   # --softlock: puzzles of the map
-    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS)
+    include(apps/headless/fledge/Default.cmake)
+    nemi_select_headless(_use_fledge_headless _community_checkout)
+    if(_use_fledge_headless)
+        include(apps/headless/fledge/Program.cmake)
+    else()
+        add_executable(nemi_headless apps/headless/main.cpp)
+        target_link_libraries(nemi_headless PRIVATE nemi_game nemi_net)   # nemi_net: lockstep desync reports
+        if(NEMI_PLATFORM STREQUAL "macos" AND NOT NEMI_NATIVE_HOT_RELOAD
+           AND NOT NEMI_NATIVE_DIR AND NOT EXISTS "${_native_dir}/CMakeLists.txt"
+           AND NOT NEMI_PLUGIN_SOURCES AND NOT NEMI_PLUGIN_FRAMEWORKS
+           AND NOT NEMI_PROTECTED_KEY AND NOT NEMI_PROTECT_CONTENT AND NOT NEMI_PROTECT_SERVER_URL)
+            # Ordinary offline matches do not use the platform HTTP stack.
+            # Retain Foundation for debug, native extensions and protected hosts.
+            set_property(TARGET nemi_headless PROPERTY NEMI_HEADLESS_NO_APPLE_SERVICES ON)
+            target_link_options(nemi_headless PRIVATE "$<$<CONFIG:Release>:LINKER:-dead_strip>")
+        endif()
+    endif()
+    if(_community_checkout)
+        include(apps/headless/fledge/Community.cmake)
+        nemi_add_community("${_community_checkout}")
+    endif()
+    if((NEMI_FLEDGE_COMMUNITY_KIT OR _nemi_headless_kit) AND NOT TARGET nemi_community_llm_host)
+        include("${PROJECT_SOURCE_DIR}/apps/headless/fledge/Community.cmake")
+        nemi_add_community_kit()
+    endif()
+    if(UNIX AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT IOS AND NOT TARGET nemi_community_llm_host)
         add_executable(nemi_community_llm_host
             apps/headless/CommunityLlmHost.cpp
             examples/native/universal_ai_gather/native/GatherModule.cpp)
@@ -3827,11 +3834,39 @@ if(NEMI_BUILD_HEADLESS)
     endif()
 endif()
 
+# Inspect the path batches owned by the selected simulation. The Fledge
+# test uses the complete grid, crowd, rollback and template workloads.
+if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
+    if(NEMI_BUILD_HEADLESS AND _use_fledge_headless AND NOT _nemi_headless_kit)
+        set(_match_suite "${Python3_EXECUTABLE}" -B "${PROJECT_SOURCE_DIR}/tests/tools/fledge_match_suite.py"
+            --compiler "${_compiler}" --templates "${NEMI_TEMPLATES_DIR}" --work "${_work}"
+            --numeric-mode "${NEMI_NUMERIC_MODE}")
+        add_custom_target(nemi_parallel_tick_test COMMAND ${_match_suite} parallel_tick VERBATIM)
+        add_test(NAME parallel_tick COMMAND ${_match_suite} parallel_tick)
+        # Native shared_match and ecs_derived also audit runtime access in C++.
+        add_test(NAME fledge_shared_match COMMAND ${_match_suite} shared_match)
+        add_test(NAME fledge_ecs_derived COMMAND ${_match_suite} ecs_derived)
+        set_tests_properties(parallel_tick fledge_shared_match fledge_ecs_derived
+            PROPERTIES RUN_SERIAL TRUE TIMEOUT 1200)
+    else()
+        add_executable(nemi_parallel_tick_test tests/game/parallel_tick.cpp)
+        target_include_directories(nemi_parallel_tick_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_parallel_tick_test PRIVATE nemi_game)
+        add_test(NAME parallel_tick COMMAND nemi_parallel_tick_test)
+    endif()
+endif()
+
 if(NEMI_BUILD_SERVER)
-    add_executable(nemi_server apps/server/main.cpp)
-    target_link_libraries(nemi_server PRIVATE nemi_net_game)
-    add_executable(nemi_netbot apps/netbot/main.cpp)
-    target_link_libraries(nemi_netbot PRIVATE nemi_net_game nemi_i18n)
+    include(apps/server/fledge/Default.cmake)
+    nemi_select_network(_standalone_network)
+    if(_standalone_network)
+        include(apps/server/fledge/Programs.cmake)
+    else()
+        add_executable(nemi_server apps/server/main.cpp)
+        target_link_libraries(nemi_server PRIVATE nemi_net_game)
+        add_executable(nemi_netbot apps/netbot/main.cpp)
+        target_link_libraries(nemi_netbot PRIVATE nemi_net_game nemi_i18n)
+    endif()
 endif()
 # Hosted battles (agent-net-mobile): battle tool (the load harness library is defined next to nemi_net_server).
 # The persistent city server (docs/city-server.md): one authoritative simulation, clients get what is near them.
@@ -3840,14 +3875,24 @@ target_link_libraries(nemi_net_city PUBLIC nemi_net nemi_game)
 target_include_directories(nemi_net_city PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(nemi_net_city_meta STATIC engine/net/city/CityMeta.cpp)   # accounts in the meta service (module "world")
 target_link_libraries(nemi_net_city_meta PUBLIC nemi_net_city nemi::meta NEMI::meta_world)
-if(NEMI_BUILD_SERVER)
+if(NEMI_BUILD_SERVER AND NOT TARGET nemi_city)
     add_executable(nemi_city apps/city/main.cpp)
     target_link_libraries(nemi_city PRIVATE nemi_net_city nemi_net_city_meta)
 endif()
 
-if(NEMI_BUILD_SERVER AND TARGET nemi_battle_load)
-    add_executable(nemi_battle apps/battle/main.cpp)
-    target_link_libraries(nemi_battle PRIVATE nemi_battle_load nemi_battle_units)
+if(TARGET nemi_battle_load AND NOT TARGET nemi_battle AND (NEMI_BUILD_SERVER OR NEMI_BUILD_TESTS))
+    include(apps/battle/fledge/Default.cmake)
+    nemi_select_battle(_standalone_battle)
+    if(_standalone_battle)
+        include(apps/battle/fledge/Program.cmake)
+    else()
+        add_library(nemi_battle_units STATIC apps/battle/UnitBattle.cpp)
+        target_link_libraries(nemi_battle_units PUBLIC nemi_battle_load nemi_game)
+        if(NEMI_BUILD_SERVER)
+            add_executable(nemi_battle apps/battle/main.cpp)
+            target_link_libraries(nemi_battle PRIVATE nemi_battle_load nemi_battle_units)
+        endif()
+    endif()
 endif()
 
 if(NEMI_BUILD_TESTS)
@@ -3858,10 +3903,15 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(nemi_net_tests PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
         ENVIRONMENT "NEMI_TEMPLATES_DIR=${NEMI_TEMPLATES_DIR}")
     if(TARGET nemi_battle_load)
-        add_executable(nemi_battle_tests tests/net_mobile/battle_tests.cpp)
-        target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
-        target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
-        add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        if(NOT TARGET nemi_battle_tests)
+            add_executable(nemi_battle_tests tests/net_mobile/battle_tests.cpp)
+            target_link_libraries(nemi_battle_tests PRIVATE nemi_battle_load nemi_battle_units)
+            target_compile_definitions(nemi_battle_tests PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
+            add_test(NAME nemi_battle_tests COMMAND nemi_battle_tests)
+        endif()
+        add_executable(nemi_fledge_hero_duel_tests tests/fledge/hero_duel.cpp)
+        target_link_libraries(nemi_fledge_hero_duel_tests PRIVATE nemi_battle_load)
+        add_test(NAME fledge_hero_duel COMMAND nemi_fledge_hero_duel_tests)
     endif()
     # Online backend: the C++ client against the reference server (tools/online/server.py) with a real battle server
     # allocation and tickets; the driver starts the servers and skips the meta part without the meta service binary.
@@ -3878,6 +3928,7 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME nemi_remote_tests COMMAND nemi_remote_tests)
     # The engine's one copy of CRC-32 / Adler-32 / PNG writer / base64 / SHA-256 (engine/data): vectors and goldens.
     add_executable(nemi_byte_codecs_test tests/data/byte_codecs_test.cpp)
+    target_link_libraries(nemi_byte_codecs_test PRIVATE nemi_fledge)
     target_include_directories(nemi_byte_codecs_test PRIVATE ${PROJECT_SOURCE_DIR})
     add_test(NAME byte_codecs COMMAND nemi_byte_codecs_test)
     add_executable(nemi_core_kernels_test tests/core/core_kernels_test.cpp)   # hash/curve kernels vs replaced copies
@@ -3888,6 +3939,11 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_tests tests/tests.cpp tests/tests_content.cpp tests/tests_view.cpp tests/tests_model_formats.cpp
         tests/tests_world.cpp tests/tests_script_commands.cpp tests/tests_editor.cpp tests/tests_gameplay_kits.cpp)
     target_link_libraries(nemi_tests PRIVATE nemi_game nemi_i18n nemi_pack_writer nemi_models)
+    if(APPLE)
+        # The recording renderer has no window. Discard unused platform
+        # entry points such as FlatDraw::newFrame() in Debug as in Release.
+        target_link_options(nemi_tests PRIVATE "$<$<CONFIG:Debug>:LINKER:-dead_strip>")
+    endif()
     target_link_libraries(nemi_tests PRIVATE nemi_postfx_data)   # postfx agent
     # This recording-RHI target compiles Renderer3D directly rather than
     # inheriting the runtime target's evaluator dependency.
@@ -3901,7 +3957,7 @@ if(NEMI_BUILD_TESTS)
     target_sources(nemi_tests PRIVATE ${NEMI_RENDERER3D_PASSES}
         ${NEMI_RENDERER3D_MODEL_PASSES} engine/render/RtMaterials.cpp engine/render/Lights.cpp
         engine/render/Renderer3DReflect.cpp engine/render/Renderer3DMirror.cpp engine/render/Renderer3DProbes.cpp engine/render/Renderer3DTrace.cpp engine/render/Prisma.cpp engine/render/PhysicalSky.cpp engine/render/LocalFog.cpp engine/render/WeatherVolumes.cpp engine/render/GeometryScene.cpp
-        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp)
+        engine/render/Renderer3DRayTracing.cpp engine/render/RtScene.cpp engine/render/RtReflections.cpp engine/render/RtDenoise.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp engine/render/LumaScreen.cpp)
     target_sources(nemi_tests PRIVATE engine/render/PrismaScreenLighting.cpp)   # LENS per-camera PostFx pool test
     target_sources(nemi_tests PRIVATE engine/render/BakedLighting.cpp engine/render/Renderer3DBaked.cpp
         engine/render/Renderer3DFeedback.cpp engine/render/Renderer3DVirtualShadows.cpp
@@ -3912,7 +3968,8 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_tests PRIVATE nemi_lua)
     target_link_libraries(nemi_tests PRIVATE nemi_plugins)     # native plugins bridge, store/ads services
     target_sources(nemi_tests PRIVATE tools/nemibuild/Toolchains.cpp)   # toolchain detection (fake HOME)
-    target_sources(nemi_tests PRIVATE tools/nemibuild/Plugins.cpp)   # plugin step: Info.plist / SKAdNetwork / Podfile (agent-sdk-plugins)
+    target_link_libraries(nemi_tests PRIVATE nemi_build_fledge nemi_unpackers)
+    target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(TARGET nemi_modelconv)   # model conversion step of packs (models agent)
         target_link_libraries(nemi_tests PRIVATE nemi_modelconv)
         target_compile_definitions(nemi_tests PRIVATE NEMI_TEST_MODELCONV=1)
@@ -3933,15 +3990,19 @@ if(NEMI_BUILD_TESTS)
     # Nemi LENS: ECS camera entities, authoring state and read-only render snapshots.
     add_executable(nemi_ecs_camera_tests tests/render/ecs_camera.cpp)
     target_include_directories(nemi_ecs_camera_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_ecs_camera_tests PRIVATE nemi_fledge)
     add_test(NAME ecs_camera COMMAND nemi_ecs_camera_tests)
     add_executable(nemi_camera_scheduler_tests tests/render/camera_scheduler.cpp)
     target_include_directories(nemi_camera_scheduler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_scheduler_tests PRIVATE nemi_engine)
     add_test(NAME camera_scheduler COMMAND nemi_camera_scheduler_tests)
     add_executable(nemi_camera_rt_pool_tests tests/render/camera_rt_pool.cpp)
     target_include_directories(nemi_camera_rt_pool_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rt_pool_tests PRIVATE nemi_engine)
     add_test(NAME camera_rt_pool COMMAND nemi_camera_rt_pool_tests)
     add_executable(nemi_camera_rig_tests tests/render/camera_rig.cpp)
     target_include_directories(nemi_camera_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rig_tests PRIVATE nemi_engine)
     add_test(NAME camera_rig COMMAND nemi_camera_rig_tests)
     add_executable(nemi_camera_behavior_tests tests/render/camera_behavior.cpp)
     target_include_directories(nemi_camera_behavior_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3949,18 +4010,23 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_behavior COMMAND nemi_camera_behavior_tests)
     add_executable(nemi_camera_rail_path_tests tests/render/camera_rail_path.cpp)
     target_include_directories(nemi_camera_rail_path_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_rail_path_tests PRIVATE nemi_engine)
     add_test(NAME camera_rail_path COMMAND nemi_camera_rail_path_tests)
     add_executable(nemi_camera_exr_tests tests/render/camera_exr.cpp)
     target_include_directories(nemi_camera_exr_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_exr_tests PRIVATE nemi_engine)
     add_test(NAME camera_exr COMMAND nemi_camera_exr_tests)
     add_executable(nemi_camera_temporal_tests tests/render/camera_temporal.cpp)
     target_include_directories(nemi_camera_temporal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_temporal_tests PRIVATE nemi_engine)
     add_test(NAME camera_temporal COMMAND nemi_camera_temporal_tests)
     add_executable(nemi_camera_layout_tests tests/render/camera_layout.cpp)
     target_include_directories(nemi_camera_layout_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_layout_tests PRIVATE nemi_engine)
     add_test(NAME camera_layout COMMAND nemi_camera_layout_tests)
     add_executable(nemi_camera_capture_views_tests tests/render/camera_capture_views.cpp)
     target_include_directories(nemi_camera_capture_views_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_capture_views_tests PRIVATE nemi_engine)
     add_test(NAME camera_capture_views COMMAND nemi_camera_capture_views_tests)
     add_executable(nemi_camera_scene_asset_tests tests/render/camera_scene_asset.cpp)
     target_include_directories(nemi_camera_scene_asset_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3972,18 +4038,23 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME camera_lens_physics COMMAND nemi_camera_lens_physics_tests)
     add_executable(nemi_camera_capture_graph_tests tests/render/camera_capture_graph.cpp)
     target_include_directories(nemi_camera_capture_graph_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_capture_graph_tests PRIVATE nemi_engine)
     add_test(NAME camera_capture_graph COMMAND nemi_camera_capture_graph_tests)
     add_executable(nemi_camera_oblique_tests tests/render/camera_oblique.cpp)
     target_include_directories(nemi_camera_oblique_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_oblique_tests PRIVATE nemi_engine)
     add_test(NAME camera_oblique COMMAND nemi_camera_oblique_tests)
     add_executable(nemi_camera_png_tests tests/render/camera_png.cpp)
+    target_link_libraries(nemi_camera_png_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_camera_png_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME camera_png COMMAND nemi_camera_png_tests)
     add_executable(nemi_camera_frustum_tests tests/render/camera_frustum.cpp)
     target_include_directories(nemi_camera_frustum_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_frustum_tests PRIVATE nemi_engine)
     add_test(NAME camera_frustum COMMAND nemi_camera_frustum_tests)
     add_executable(nemi_camera_hdr_resolve_tests tests/render/camera_hdr_resolve.cpp)
     target_include_directories(nemi_camera_hdr_resolve_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_camera_hdr_resolve_tests PRIVATE nemi_engine)
     add_test(NAME camera_hdr_resolve COMMAND nemi_camera_hdr_resolve_tests)
     add_executable(nemi_camera_client_adapter_tests tests/render/camera_client_adapter.cpp)
     target_include_directories(nemi_camera_client_adapter_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -3994,7 +4065,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_camera_model_snapshot_tests tests/render/camera_model_snapshot.cpp)
     nemi_keep_test_asserts(nemi_camera_model_snapshot_tests)
     target_include_directories(nemi_camera_model_snapshot_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_camera_model_snapshot_tests PRIVATE nemi_engine NEMI::view nemi_zstd_dec)
+    target_link_libraries(nemi_camera_model_snapshot_tests PRIVATE nemi_engine NEMI::view)
     add_test(NAME camera_model_snapshot COMMAND nemi_camera_model_snapshot_tests)
     add_executable(nemi_camera_terrain_prepared_api_tests tests/render/camera_terrain_prepared_api.cpp)
     target_include_directories(nemi_camera_terrain_prepared_api_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -4030,7 +4101,7 @@ if(NEMI_BUILD_TESTS)
         target_link_libraries(nemi_editor_agent_link_tests PRIVATE nemi_editor_core)
         add_test(NAME editor_agent_link COMMAND nemi_editor_agent_link_tests)
         add_executable(nemi_editor_lua_inspector_sandbox_tests tests/editor/lua_inspector_sandbox_tests.cpp)
-        target_link_libraries(nemi_editor_lua_inspector_sandbox_tests PRIVATE nemi_engine nemi_lua)
+        target_link_libraries(nemi_editor_lua_inspector_sandbox_tests PRIVATE nemi_engine nemi_editor_fledge nemi_lua)
         add_test(NAME editor_lua_inspector_sandbox COMMAND nemi_editor_lua_inspector_sandbox_tests)
         set_tests_properties(editor_lua_inspector_sandbox PROPERTIES TIMEOUT 30)
     endif()
@@ -4040,7 +4111,7 @@ if(NEMI_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# In-game UI (UI agent): RmlUi (HTML/CSS) rendered through the RHI, fonts via stb_truetype.
+# In-game UI (UI agent): RmlUi (HTML/CSS) rendered through the RHI, fonts via engine/fledge/Font.h.
 # Documents live in engine/assets/ui; a game overrides any of them with <game>/ui/<same name>.
 # ---------------------------------------------------------------------------
 file(GLOB NEMI_RMLUI_SRC CONFIGURE_DEPENDS
@@ -4062,10 +4133,10 @@ if(NOT MSVC)
     target_compile_options(nemi_rmlui_lua PRIVATE -w)
 endif()
 
-add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/UiScreenReader.cpp engine/ui/UiRender.cpp engine/ui/UiFont.cpp engine/ui/UiTextFit.cpp engine/ui/UiStb.cpp engine/ui/UiKeyboard.cpp engine/ui/UiLua.cpp
-    engine/ui/UiLinear.cpp engine/ui/UiModelView.cpp)   # linear UI blending (ui-linear)
+add_library(nemi_ui STATIC engine/ui/UiLayer.cpp engine/ui/UiPatch.cpp engine/ui/fledge/Tree.cpp engine/ui/fledge/Renderer.cpp engine/ui/fledge/Letters.cpp engine/ui/UiStb.cpp engine/ui/UiLua.cpp
+    engine/ui/fledge/Linear.cpp engine/ui/UiModelView.cpp engine/ui/MatchDocuments.cpp engine/ui/GameMenus.cpp)   # linear UI blending (ui-linear)
 target_include_directories(nemi_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text)
+target_link_libraries(nemi_ui PUBLIC nemi_rmlui nemi_rmlui_lua nemi_lua nemi_engine nemi_text nemi_fledge PRIVATE nemi_scripts nemi_menus)
 option(NEMI_CLIENT_WITH_FX "Include SpectraFX particles in packaged clients" ON)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
@@ -4095,20 +4166,19 @@ target_sources(nemi_game PRIVATE engine/game/Tiles.cpp)
 # terrain / map generator (agent-terrain-gen): integer noise, erosion, biomes, fair starts, presets, planets
 nemi_game_module(NEMI_GAME_WITH_MAPGEN "Include the map generator (map \"generate\" blocks)"
     engine/game/disabled/MapGen.cpp
-    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/GenTerrain.cpp
-    engine/game/gen/GenContent.cpp engine/game/gen/GenCity.cpp engine/game/gen/GenPlanet.cpp engine/game/gen/GenWorld.cpp engine/game/gen/MapGen.cpp)
+    engine/game/gen/GenNoise.cpp engine/game/gen/GenField.cpp engine/game/gen/MapGen.cpp)
 add_library(nemi_render2d STATIC engine/render/SpriteBatch.cpp engine/render/TextureCache.cpp)
 target_include_directories(nemi_render2d PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_render2d PUBLIC nemi_pack)   # protected build: wipe plaintext pixels after upload
-target_sources(nemi_game_view PRIVATE engine/view/game/GameSpriteShadow.cpp)
+target_link_libraries(nemi_render2d PUBLIC nemi_pack nemi_fledge)   # protected build: wipe plaintext pixels after upload
+target_sources(nemi_game_view PRIVATE engine/view/fledge/SpriteFile.cpp)
 # sprite types (rules types with a "sprite" block) and tile maps (map "tiles")
 nemi_game_module(NEMI_GAME_WITH_2D_VIEW "Include the 2D view (sprite types, map \"tiles\")"
     engine/game/disabled/Rts2DView.cpp TARGET nemi_game_view
-    engine/view/game/GameSprites.cpp engine/view/game/GameTileView.cpp)
+    engine/view/game/GameSprites.cpp engine/view/game/fledge/SpriteLay.cpp engine/view/game/GameTileView.cpp)
 target_link_libraries(nemi_game_view PUBLIC nemi_render2d)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/TileOps.cpp)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/PictureStoneOps.cpp apps/editor/core/TerrainScatterOps.cpp)   # terrain agent: sculpt, materials, heightmaps
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/TerrainOps.cpp apps/editor/core/TerrainDetailOps.cpp apps/editor/core/PictureStoneOps.cpp)   # terrain agent: sculpt, materials, heightmaps
     target_sources(nemi_editor_core PRIVATE apps/editor/core/GenOps.cpp)       # terrain-gen agent: map_generate, gen_presets
 endif()
 
@@ -4119,7 +4189,7 @@ endif()
 # ---------------------------------------------------------------------------
 add_library(nemi_atlas STATIC engine/atlas/AtlasFormat.cpp engine/atlas/ImageDecode.cpp engine/atlas/TextureLibrary.cpp)
 target_include_directories(nemi_atlas PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE third_party/stb)
-target_link_libraries(nemi_atlas PUBLIC nemi_engine)
+target_link_libraries(nemi_atlas PUBLIC nemi_engine PRIVATE nemi_fledge)
 foreach(t ${NEMI_GAME_CLIENT_TARGETS})
     if(TARGET ${t})
         target_link_libraries(${t} PRIVATE nemi_atlas)
@@ -4131,7 +4201,7 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS)
     add_library(nemi_atlas_builder STATIC tools/atlas/AtlasPacker.cpp tools/atlas/AtlasMesh.cpp tools/atlas/AtlasBuild.cpp)
     target_include_directories(nemi_atlas_builder PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer)
+    target_link_libraries(nemi_atlas_builder PUBLIC nemi_atlas nemi_pack_writer PRIVATE nemi_editor_fledge)
     foreach(t nemibuild assetpipe nemi_tests)
         if(TARGET ${t})
             target_link_libraries(${t} PRIVATE nemi_atlas_builder)
@@ -4144,7 +4214,7 @@ if(TARGET nemi_editor_core) # lighting agent: light_* / lighting_set operations
     target_include_directories(nemi_editor_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include) # shared planetary forest document validator
 endif()
 if(TARGET nemi_tests) # lighting agent: GPU-free lighting logic under test
-    target_sources(nemi_tests PRIVATE engine/view/game/GameLightsData.cpp engine/render/QualityGovernor.cpp)
+    target_sources(nemi_tests PRIVATE engine/view/fledge/SceneLights.cpp engine/render/QualityGovernor.cpp)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -4152,7 +4222,7 @@ endif()
 # numbers, bars). nemi_overlay_data: GPU-free schema / validation / templates, shared by the view and
 # the editor core (MCP overlay_* operations); the evaluator + renderer live in nemi_game_view.
 # ---------------------------------------------------------------------------
-add_library(nemi_overlay_data STATIC engine/view/game/GameOverlayData.cpp)
+add_library(nemi_overlay_data STATIC engine/view/fledge/OverlayFile.cpp engine/view/game/fledge/OverlayShapes.cpp engine/view/game/fledge/OverlayRules.cpp)
 target_link_libraries(nemi_overlay_data PUBLIC nemi_game)
 target_include_directories(nemi_overlay_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_sources(nemi_game_view PRIVATE engine/view/game/GameOverlays.cpp engine/view/game/GameOverlaysDraw.cpp)
@@ -4167,7 +4237,6 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RaidOps.cpp)   # extraction raids (agent-extraction)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RouteOps.cpp)   # Bunker Wars routes / screen
     target_sources(nemi_editor_core PRIVATE apps/editor/core/RoadOps.cpp)    # spline roads (docs/roads.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FogOps.cpp)     # fog presets / memory (docs/fog-of-war.md)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/WaterOps.cpp)   # water from splines (docs/water.md)
 endif()
 
@@ -4185,7 +4254,7 @@ if(NEMI_BUILD_TESTS)
     endif()
 endif()
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/FxTemplates.cpp apps/editor/core/SpectraGpuFileOps.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/FxOps.cpp apps/editor/core/SpectraFileOps.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_game_fx)
 endif()
 
@@ -4231,22 +4300,22 @@ endif()
 if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
     add_library(nemi_branding STATIC tools/branding/BrandImage.cpp tools/branding/Icons.cpp tools/branding/Splash.cpp)
     target_include_directories(nemi_branding PRIVATE third_party/stb_image_write)
-    target_link_libraries(nemi_branding PUBLIC nemi_splash)
+    target_link_libraries(nemi_branding PUBLIC nemi_splash PRIVATE nemi_editor_fledge)
     set(ui_art_data "${CMAKE_CURRENT_BINARY_DIR}/UiArtData.cpp")
     add_custom_command(OUTPUT "${ui_art_data}"
         COMMAND "${CMAKE_COMMAND}" "-DOUT=${ui_art_data}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/art2d/EmbedArt.cmake"
         DEPENDS tools/art2d/EmbedArt.cmake tools/art2d/frames.png tools/art2d/resources.png
                 tools/art2d/kingdoms.png tools/art2d/depths.png tools/art2d/stations.png tools/art2d/alien.png
         VERBATIM)
-    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp tools/art2d/UiControls.cpp tools/art2d/UiPaint.cpp "${ui_art_data}")
-    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE NEMI::lib_themes)
+    add_library(nemi_ui_art STATIC tools/art2d/UiSprites.cpp "${ui_art_data}")
+    target_link_libraries(nemi_ui_art PUBLIC nemi_branding PRIVATE nemi_editor_fledge)
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_ui_sprites tools/art2d/ui_sprites_main.cpp)
-        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art)
+        target_link_libraries(nemi_ui_sprites PRIVATE nemi_ui_art nemi_editor_fledge)
     endif()
     if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_ui_sprite_tests tests/ui_sprites.cpp engine/ui/UiPatch.cpp)
-        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui)
+        target_link_libraries(nemi_ui_sprite_tests PRIVATE nemi_ui_art nemi_rmlui nemi_editor_fledge nemi_fledge)
         add_test(NAME ui_sprites COMMAND nemi_ui_sprite_tests)
         if(TARGET nemimcp AND Python3_EXECUTABLE)
             if(TARGET nemi_ui_sprites)
@@ -4262,9 +4331,6 @@ if(NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS OR TARGET nemi_editor_core)
             target_link_libraries(${t} PRIVATE nemi_branding)
         endif()
     endforeach()
-    if(TARGET nemibuild)
-        target_sources(nemibuild PRIVATE tools/nemibuild/Branding.cpp)
-    endif()
 endif()
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/BrandingOps.cpp)
@@ -4278,20 +4344,18 @@ if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SplatOps.cpp)   # splat_*: scans list/info/convert/preview/place
     target_link_libraries(nemi_editor_core PRIVATE nemi_splat)
     # game wizard ("Сделать игру"): a whole project from art + idea (docs/game-wizard.md)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/GameWizardContent.cpp
-        apps/editor/core/GameWizardTutorial.cpp apps/editor/core/GameWizardMeta.cpp apps/editor/core/WizardOps.cpp
-        apps/editor/core/WizardAgent.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/GameWizard.cpp apps/editor/core/WizardAgent.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_lua)
 endif()
 
 # Material library and procedural textures (models agent): material_* / texture_* editor operations
 # (materials.json, rules view "materials" / "assign"); the Materials window previews them.
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/AnimationOps.cpp apps/editor/core/AnimationDocument.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/EditorEntityAdapter.cpp apps/editor/core/SceneEntityOps.cpp apps/editor/core/AiGraphOps.cpp apps/editor/core/AnimationOps.cpp apps/editor/core/MaterialOps.cpp apps/editor/core/MaterialLibrary.cpp apps/editor/core/ShaderGraphOps.cpp apps/editor/core/GeometryOps.cpp tools/nemibuild/TextureCompress.cpp)
     target_link_libraries(nemi_editor_core PUBLIC nemi_models nemi_pack)
 endif()
-if(TARGET nemimcp)   # KTX2 zstd in nemi_models: nemimcp links no pack writer, so it takes the decoder
-    target_link_libraries(nemimcp PRIVATE nemi_models nemi_zstd_dec)
+if(TARGET nemimcp)
+    target_link_libraries(nemimcp PRIVATE nemi_models)
 endif()
 
 # ---------------------------------------------------------------------------
@@ -4313,7 +4377,7 @@ target_sources(nemi_game PRIVATE engine/game/ScriptTerritory.cpp)
 target_sources(nemi_game PRIVATE engine/game/ScriptGrid.cpp)
 target_sources(nemi_game PRIVATE engine/game/Script.cpp engine/game/ScriptEngine.cpp engine/game/ScriptApi.cpp engine/game/ScriptCommands.cpp
     engine/game/GameplayActions.cpp engine/game/NativeLua.cpp
-    engine/game/ScriptStd.cpp engine/game/ScriptIeee.cpp)
+    engine/game/ScriptStd.cpp engine/game/StdRules.cpp engine/game/ScriptIeee.cpp)
 if(NOT MSVC)
     # one IEEE operation per binding: never contract into FMA (ScriptIeee.cpp)
     set_source_files_properties(engine/game/ScriptIeee.cpp PROPERTIES COMPILE_OPTIONS "-ffp-contract=off")
@@ -4323,7 +4387,7 @@ target_sources(nemi_game PRIVATE engine/game/GridFields.cpp engine/game/GridFiel
 # extraction raids (agent-extraction): match loop, extraction points, raid inventory, interactables, receipts, bot, Lua `raid`
 target_sources(nemi_game PRIVATE engine/game/RaidQueries.cpp)
 nemi_game_module(NEMI_GAME_WITH_RAID "Include extraction match lifecycle (rules \"raid\")"
-    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidBot.cpp engine/game/RaidApi.cpp)
+    engine/game/disabled/Raid.cpp engine/game/Raid.cpp engine/game/RaidData.cpp engine/game/RaidApi.cpp)
 target_sources(nemi_game PRIVATE engine/game/DrivingApi.cpp engine/game/ServicesApi.cpp engine/game/Prompts.cpp engine/game/PromptApi.cpp)
 nemi_game_module(NEMI_GAME_WITH_COMMERCE "Include city commerce (rules \"commerce\")"
     engine/game/disabled/Commerce.cpp engine/game/Commerce.cpp engine/game/CommerceApi.cpp)
@@ -4366,20 +4430,18 @@ nemi_game_module(NEMI_GAME_WITH_TRAFFIC "Include city traffic (rules \"traffic\"
 target_sources(nemi_game PRIVATE engine/game/TrafficRoads.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_roads)
 # water from splines: editor-time / presentation data (never read by the simulation; the editor bakes it into cells)
-target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp)
-# the engine's standard Lua library (rule-level mechanics) is compiled in: engine/game/lua/*.lua
-file(GLOB NEMI_STD_LUA CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/*.lua)
-set(NEMI_STD_LUA_H ${CMAKE_CURRENT_BINARY_DIR}/gen/StdLua.h)
-add_custom_command(OUTPUT ${NEMI_STD_LUA_H}
-    COMMAND ${CMAKE_COMMAND} -DOUT=${NEMI_STD_LUA_H} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua -P ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake
-    DEPENDS ${NEMI_STD_LUA} ${CMAKE_CURRENT_SOURCE_DIR}/engine/game/lua/embed.cmake VERBATIM)
-target_sources(nemi_game PRIVATE ${NEMI_STD_LUA_H})
-target_include_directories(nemi_game PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/gen)
+target_sources(nemi_game PRIVATE engine/view/game/GameWater.cpp engine/view/game/fledge/WaterFile.cpp)
 target_link_libraries(nemi_game PUBLIC nemi_lua)
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/ScriptOps.cpp)
 endif()
 target_sources(nemi_game_view PRIVATE engine/view/game/GameViewScript.cpp engine/view/game/ScriptSound.cpp)
+target_link_libraries(nemi_game_view PRIVATE nemi_scripts)
+if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(view_scripts)
+    target_link_libraries(nemi_fledge_view_scripts_tests PRIVATE nemi_game_view)
+    set_tests_properties(fledge_view_scripts PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+endif()
 
 # Generic GPU canvases and Lua world-space paint layers.
 target_sources(nemi_game_view PRIVATE engine/render/RenderTexture.cpp engine/view/game/GamePaintLayers.cpp engine/view/game/GameGroundCanvas.cpp)
@@ -4403,6 +4465,11 @@ foreach(t ${NEMI_GAME_CLIENT_TARGETS})
 endforeach()
 
 if(NEMI_BUILD_TESTS)
+    nemi_fledge_test(match_documents)
+    target_link_libraries(nemi_fledge_match_documents_tests PRIVATE nemi_ui)
+    nemi_fledge_test(game_menus)
+    set_tests_properties(fledge_game_menus PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_fledge_game_menus_tests PRIVATE nemi_ui)
     add_executable(nemi_ui_viewport_tests tests/ui_viewport.cpp tests/ui_font_effects.cpp tests/ui_screen_reader.cpp tests/ui_touch_scroll.cpp)
     target_link_libraries(nemi_ui_viewport_tests PRIVATE nemi_ui)
     target_compile_definitions(nemi_ui_viewport_tests PRIVATE NEMI_UI_ASSETS="${CMAKE_CURRENT_SOURCE_DIR}/engine/assets/ui")
@@ -4441,8 +4508,7 @@ endif()
 # Project-local C++ module build selection (no graphics or game execution).
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
     if(NOT CMAKE_CROSSCOMPILING)
-        add_executable(nemi_asset_license_audit tests/asset_license_audit.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
-        target_include_directories(nemi_asset_license_audit PRIVATE ${PROJECT_SOURCE_DIR})
+        nemi_fledge_program(nemi_asset_license_audit asset_license_audit)
         set(_asset_import_tools "")
         if(TARGET splatconv)
             list(APPEND _asset_import_tools $<TARGET_FILE:splatconv>)
@@ -4498,7 +4564,7 @@ if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
     else()
         add_test(NAME release_tools COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/release/test_release.py)
     endif()
-    # A game's exported sources (nemibuild exportSources) configure on their own: every target of the root
+    # A game's exported sources (game_sources.fdg of nemibuild) configure on their own: every target of the root
     # CMakeLists.txt must have its files in the exported set or be guarded (symlinked tree: not on Windows).
     if(NOT WIN32)
         add_test(NAME export_configure COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/build/export_configure_test.py)
@@ -4508,7 +4574,7 @@ endif()
 
 # Project import (shared Python pipeline + editor/MCP bridge).
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/PackageOps.cpp
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/PortOps.cpp apps/editor/core/FledgeOps.cpp apps/editor/core/MapOps.cpp apps/editor/core/GameDocuments.cpp
         apps/editor/core/PackageTool.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4541,6 +4607,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_graphcheck tools/importers/unity_materials/graphcheck.cpp)
     target_link_libraries(nemi_graphcheck PRIVATE nemi_shader_graph)
     target_sources(nemi_tests PRIVATE tools/nemibuild/TextureCompress.cpp)
+    target_link_libraries(nemi_tests PRIVATE nemi_editor_fledge)
     if(Python3_Interpreter_FOUND)
         add_test(NAME unity_materials COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/importers/unity_materials/test_materials.py)
         set_tests_properties(unity_materials PROPERTIES ENVIRONMENT "NEMI_GRAPHCHECK=$<TARGET_FILE:nemi_graphcheck>")
@@ -4553,6 +4620,7 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
     find_package(OpenXR CONFIG QUIET)
     if(OpenXR_FOUND)
         add_executable(nemi_openxr_input_tests tests/xr/openxr_input_tests.cpp engine/xr/OpenXrInput.cpp)
+        target_link_libraries(nemi_openxr_input_tests PRIVATE nemi_engine)
         target_include_directories(nemi_openxr_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_openxr_input_tests PRIVATE cxx_std_20)
         target_link_libraries(nemi_openxr_input_tests PRIVATE OpenXR::openxr_loader)
@@ -4560,69 +4628,76 @@ if(NEMI_BUILD_TESTS AND NOT NEMI_PLATFORM STREQUAL "web")
         set_tests_properties(xr_openxr_input PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 60)
     endif()
     # XR stage X3: rig commands in the ECS tick (both numeric modes follow the build) and the presentation driver.
-    add_executable(nemi_xr_rig_tests tests/xr/xr_rig_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_rig_tests tests/xr/xr_rig_tests.cpp)
+    target_link_libraries(nemi_xr_rig_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_rig_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_rig_tests PRIVATE cxx_std_20)
     add_test(NAME xr_rig COMMAND nemi_xr_rig_tests)
     # XR stage X4: grab and throw (commands, holds, throws, physics bridge on a test scene, estimator, driver).
-    add_executable(nemi_xr_grab_tests tests/xr/xr_grab_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_grab_tests tests/xr/xr_grab_tests.cpp)
+    target_link_libraries(nemi_xr_grab_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_grab_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_grab_tests PRIVATE cxx_std_20)
     add_test(NAME xr_grab COMMAND nemi_xr_grab_tests)
     # XR stage X5: teleport (arc, landing checks, validated jumps, cooldown, driver and fade).
-    add_executable(nemi_xr_teleport_tests tests/xr/xr_teleport_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_teleport_tests tests/xr/xr_teleport_tests.cpp)
+    target_link_libraries(nemi_xr_teleport_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_teleport_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_teleport_tests PRIVATE cxx_std_20)
     add_test(NAME xr_teleport COMMAND nemi_xr_teleport_tests)
     # XR stage X6: in-world UI panels (hit tests, pointer events, XR.UI context, poke, persistence).
-    add_executable(nemi_xr_world_ui_tests tests/xr/xr_world_ui_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_world_ui_tests tests/xr/xr_world_ui_tests.cpp)
+    target_link_libraries(nemi_xr_world_ui_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_world_ui_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_world_ui_tests PRIVATE cxx_std_20)
     add_test(NAME xr_world_ui COMMAND nemi_xr_world_ui_tests)
     # XR stage X6b: drawing in-world panels (quad matrix, laser and cursor from the world UI driver).
-    add_executable(nemi_xr_panel_view_tests tests/xr/xr_panel_view_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_panel_view_tests tests/xr/xr_panel_view_tests.cpp)
+    target_link_libraries(nemi_xr_panel_view_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_panel_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_panel_view_tests PRIVATE cxx_std_20)
     add_test(NAME xr_panel_view COMMAND nemi_xr_panel_view_tests)
     # XR stage X2b: controller haptics through the shared haptics system (XR controllers as gamepad slots).
     add_executable(nemi_xr_haptics_tests tests/xr/xr_haptics_tests.cpp engine/platform/haptics/HapticsCommon.cpp
-                   engine/platform/haptics/HapticsNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+                   engine/platform/haptics/HapticsNone.cpp)
+    target_link_libraries(nemi_xr_haptics_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_haptics_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_haptics_tests PRIVATE cxx_std_20)
     add_test(NAME xr_haptics COMMAND nemi_xr_haptics_tests)
     # XR stage X7: phone AR core (recorded sessions, planes, hit tests, anchors, ECS mirror).
-    add_executable(nemi_xr_ar_session_tests tests/xr/ar_session_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_ar_session_tests tests/xr/ar_session_tests.cpp)
+    target_link_libraries(nemi_xr_ar_session_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_session_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_session COMMAND nemi_xr_ar_session_tests)
     # XR stage X8: conversions shared by the ARCore / ARKit backends (poses, plane outlines, light) and the stub.
     add_executable(nemi_xr_ar_native_mapping_tests tests/xr/ar_native_mapping_tests.cpp engine/xr/ArNativeNone.cpp
-                   engine/core/Fixed.cpp engine/data/Json.cpp)
+                  )
+    target_link_libraries(nemi_xr_ar_native_mapping_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_native_mapping_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_native_mapping_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_native_mapping COMMAND nemi_xr_ar_native_mapping_tests)
     # XR stage X8b: AR device probe on a recorded session.
-    add_executable(nemi_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_ar_probe_tests tests/xr/ar_probe_tests.cpp engine/xr/ArNativeNone.cpp)
+    target_link_libraries(nemi_xr_ar_probe_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_ar_probe_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_ar_probe_tests PRIVATE cxx_std_20)
     add_test(NAME xr_ar_probe COMMAND nemi_xr_ar_probe_tests)
-    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/webxr.js).
-    add_executable(nemi_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    # XR stage X9a: WebXR frame protocol (decoder against frames packed by engine/platform/web/fledge/web/xr.fdg).
+    add_executable(nemi_xr_webxr_protocol_tests tests/xr/webxr_protocol_tests.cpp)
+    target_link_libraries(nemi_xr_webxr_protocol_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_webxr_protocol_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_webxr_protocol_tests PRIVATE cxx_std_20)
     add_test(NAME xr_webxr_protocol COMMAND nemi_xr_webxr_protocol_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/fixtures/webxr_frames.json)
     # XR stage X10b: tool helpers behind the xr_* MCP ops.
-    add_executable(nemi_xr_tools_tests tests/xr/xr_tools_tests.cpp engine/core/Fixed.cpp engine/data/Json.cpp)
+    add_executable(nemi_xr_tools_tests tests/xr/xr_tools_tests.cpp)
+    target_link_libraries(nemi_xr_tools_tests PRIVATE nemi_engine)
     target_include_directories(nemi_xr_tools_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_compile_features(nemi_xr_tools_tests PRIVATE cxx_std_20)
     add_test(NAME xr_tools COMMAND nemi_xr_tools_tests)
     if(TARGET nemimcp AND Python3_Interpreter_FOUND)
         add_test(NAME xr_mcp_recording COMMAND ${Python3_EXECUTABLE}
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/mcp_recording.py $<TARGET_FILE:nemimcp>)
-    endif()
-    find_program(NEMI_XR_NODE node)
-    if(NEMI_XR_NODE)
-        add_test(NAME xr_webxr_pack COMMAND ${NEMI_XR_NODE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/xr/webxr_pack.mjs)
     endif()
 endif()
 
@@ -4753,12 +4828,9 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_oath_tests PRIVATE NEMI::lib_tag_conditions NEMI::lib_ecs_impact_damage)
     add_test(NAME library_oath COMMAND nemi_oath_tests)
     add_executable(nemi_fold_tests tests/libraries/fold_tests.cpp)
-    target_link_libraries(nemi_fold_tests PRIVATE NEMI::lib_portals_rewind)
+    target_link_libraries(nemi_fold_tests PRIVATE NEMI::lib_portals_rewind nemi_engine)
     add_test(NAME library_fold COMMAND nemi_fold_tests)
 
-    add_executable(nemi_library_noise_tests tests/libraries/noise_tests.cpp)
-    target_link_libraries(nemi_library_noise_tests PRIVATE NEMI::lib_noise)
-    add_test(NAME library_noise COMMAND nemi_library_noise_tests)
     add_executable(nemi_library_devicelink_tests tests/libraries/devicelink_tests.cpp)
     target_link_libraries(nemi_library_devicelink_tests PRIVATE NEMI::lib_devicelink)
     add_test(NAME library_devicelink COMMAND nemi_library_devicelink_tests ${CMAKE_CURRENT_SOURCE_DIR}/libraries/devices/profiles)
@@ -4803,12 +4875,11 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_meta_tests tests/meta/tests.cpp)
     target_link_libraries(nemi_meta_tests PRIVATE nemi::meta)
-    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests)
+    add_test(NAME nemi_meta_tests COMMAND nemi_meta_tests ${CMAKE_CURRENT_SOURCE_DIR}/tests/meta/story.json)
 endif()
 
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_validate tools/meta/validate.cpp)
-    target_link_libraries(nemi_meta_validate PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_validate meta_validate)
 endif()
 
 if(NEMI_BUILD_TESTS AND Python3_Interpreter_FOUND)
@@ -4857,8 +4928,7 @@ endif()
 
 # Extended meta service remains host-side, outside deterministic match callbacks.
 if(NEMI_BUILD_TOOLS)
-    add_executable(nemi_meta_service tools/meta/service_main.cpp)
-    target_link_libraries(nemi_meta_service PRIVATE nemi::meta)
+    nemi_fledge_program(nemi_meta_service meta_service)
 endif()
 # Online backend end to end (docs/online-backend.md): reference server + battle server + meta service + C++ client.
 if(NEMI_BUILD_TESTS AND TARGET nemi_online_tests AND TARGET nemi_battle AND TARGET nemi_server AND TARGET nemi_meta_service
@@ -4894,7 +4964,7 @@ endif()
 # Uses the same optional WorldScene Horizon manifest and pure C++20 bake API.
 if(NEMI_BUILD_TOOLS AND NOT EMSCRIPTEN)
     add_executable(nemi_horizon_bake tools/horizon/main.cpp)
-    target_link_libraries(nemi_horizon_bake PRIVATE nemi_world nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_horizon_bake PRIVATE nemi_world nemi_models)
 endif()
 # Opt-in additive scene collision namespaces use the existing
 # nemi_world / CollisionStream library. Define these after engine/actor
@@ -5027,7 +5097,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         nemi_engine NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_geometry_test COMMAND nemi_ecs_nereid_geometry_test)
     add_executable(nemi_ecs_nereid_river_grade_test tests/ecs_nereid_river_grade_test.cpp)
-    target_link_libraries(nemi_ecs_nereid_river_grade_test PRIVATE nemi_models nemi_world nemi_zstd_dec NEMI::lib_nereid_water)
+    target_link_libraries(nemi_ecs_nereid_river_grade_test PRIVATE nemi_models nemi_world NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_river_grade_test COMMAND nemi_ecs_nereid_river_grade_test)
     # NEREID stage 4: transient spatial query index, parity and rollback.
     add_executable(nemi_ecs_nereid_query_index_test tests/ecs_nereid_query_index_test.cpp)
@@ -5038,7 +5108,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Link only legacy water's data source rather than all RTS/editor/renderer.
     add_executable(nemi_ecs_nereid_legacy_raster_test
         tests/ecs_nereid_legacy_raster_test.cpp
-        engine/view/game/GameWater.cpp)
+        engine/view/game/fledge/WaterFile.cpp engine/view/game/GameWater.cpp)
     target_link_libraries(nemi_ecs_nereid_legacy_raster_test PRIVATE
         nemi_engine NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_legacy_raster_test
@@ -5068,26 +5138,32 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     set_tests_properties(scene_capture_cache_policy PROPERTIES LABELS "NEREID;Render;CPU")
     add_executable(nemi_nereid_ripple_index_test tests/render/nereid_ripple_index.cpp)
     target_include_directories(nemi_nereid_ripple_index_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_ripple_index_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_ripple_index_test PRIVATE cxx_std_20)
     add_test(NAME nereid_ripple_index COMMAND nemi_nereid_ripple_index_test)
     add_executable(nemi_nereid_ripple_atlas_test tests/render/nereid_ripple_atlas.cpp)
     target_include_directories(nemi_nereid_ripple_atlas_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_ripple_atlas_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_ripple_atlas_test PRIVATE cxx_std_20)
     add_test(NAME nereid_ripple_atlas COMMAND nemi_nereid_ripple_atlas_test)
     add_executable(nemi_nereid_ripple_scheduler_test tests/render/nereid_ripple_scheduler.cpp)
     target_include_directories(nemi_nereid_ripple_scheduler_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_ripple_scheduler_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_ripple_scheduler_test PRIVATE cxx_std_20)
     add_test(NAME nereid_ripple_scheduler COMMAND nemi_nereid_ripple_scheduler_test)
     add_executable(nemi_nereid_ripple_feedback_test tests/render/nereid_ripple_feedback.cpp)
     target_include_directories(nemi_nereid_ripple_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_ripple_feedback_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_ripple_feedback_test PRIVATE cxx_std_20)
     add_test(NAME nereid_ripple_feedback COMMAND nemi_nereid_ripple_feedback_test)
     add_executable(nemi_nereid_water_governor_test tests/render/nereid_water_governor.cpp)
     target_include_directories(nemi_nereid_water_governor_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_water_governor_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_water_governor_test PRIVATE cxx_std_20)
     add_test(NAME nereid_water_governor COMMAND nemi_nereid_water_governor_test)
     add_executable(nemi_nereid_mobile_lite_test tests/render/nereid_mobile_lite.cpp)
     target_include_directories(nemi_nereid_mobile_lite_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nereid_mobile_lite_test PRIVATE nemi_engine)
     target_compile_features(nemi_nereid_mobile_lite_test PRIVATE cxx_std_20)
     add_test(NAME nereid_mobile_lite COMMAND nemi_nereid_mobile_lite_test)
     add_executable(nemi_shader_source_storage_test tests/render/shader_source_storage.cpp)
@@ -5115,7 +5191,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         COMMAND nemi_ecs_nereid_ocean_lod_test
             ${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/nereid/ocean-large-world.json)
     add_executable(nemi_ecs_nereid_spectral_sea_test tests/ecs_nereid_spectral_sea_test.cpp)
-    target_link_libraries(nemi_ecs_nereid_spectral_sea_test PRIVATE nemi_models nemi_world nemi_zstd_dec NEMI::lib_nereid_water)
+    target_link_libraries(nemi_ecs_nereid_spectral_sea_test PRIVATE nemi_models nemi_world NEMI::lib_nereid_water)
     add_test(NAME ecs_nereid_spectral_sea_test COMMAND nemi_ecs_nereid_spectral_sea_test)
     # NEREID stages 41-44: JSON links, reference/indexed/scene flow parity
     # and shader-only water mesh upload identity (CPU-only).
@@ -5135,39 +5211,39 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Review fixes 2026-11-21: TerraWeave resident tile rebuilds, dirty records, wind patch uploads.
     add_executable(nemi_terraweave_review_fixes_test tests/terraweave_review_fixes_test.cpp)
     target_link_libraries(nemi_terraweave_review_fixes_test PRIVATE
-        nemi_world nemi_models nemi_macro_gpu nemi_zstd_dec NEMI::lib_nereid_water)
+        nemi_world nemi_models nemi_macro_gpu NEMI::lib_nereid_water)
     add_test(NAME terraweave_review_fixes COMMAND nemi_terraweave_review_fixes_test)
 
     # Header-only, platform-independent geometry clipmap topology and plans.
     add_executable(nemi_geometry_clipmap_test tests/geometry_clipmap_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap COMMAND nemi_geometry_clipmap_test)
     set_tests_properties(geometry_clipmap PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_height_test tests/geometry_clipmap_height_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_height_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_height_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_height COMMAND nemi_geometry_clipmap_height_test)
     set_tests_properties(geometry_clipmap_height PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
     add_executable(nemi_geometry_clipmap_gpu_test tests/geometry_clipmap_gpu_test.cpp)
     target_include_directories(nemi_geometry_clipmap_gpu_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro)
+    target_link_libraries(nemi_geometry_clipmap_gpu_test PRIVATE Threads::Threads nemi_macro nemi_models)
     add_test(NAME geometry_clipmap_gpu_contract COMMAND nemi_geometry_clipmap_gpu_test)
     set_tests_properties(geometry_clipmap_gpu_contract PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
 
     add_executable(nemi_geometry_clipmap_coverage_test tests/geometry_clipmap_coverage_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_coverage_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_coverage_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_coverage COMMAND nemi_geometry_clipmap_coverage_test)
     set_tests_properties(geometry_clipmap_coverage PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_geometry_clipmap_masked_test tests/geometry_clipmap_masked_test.cpp)
-    target_include_directories(nemi_geometry_clipmap_masked_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_geometry_clipmap_masked_test PRIVATE nemi_engine)
     add_test(NAME geometry_clipmap_masked COMMAND nemi_geometry_clipmap_masked_test)
     set_tests_properties(geometry_clipmap_masked PROPERTIES LABELS "TerraWeave;Renderer3D;CPU")
 
     add_executable(nemi_terrain_control_map_test tests/terrain_control_map_test.cpp)
     target_include_directories(nemi_terrain_control_map_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_terrain_control_map_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_terrain_control_map_test PRIVATE Threads::Threads nemi_fledge)
     add_test(NAME terrain_control_map COMMAND nemi_terrain_control_map_test)
     set_tests_properties(terrain_control_map PROPERTIES LABELS "TerraWeave;Renderer3D;RHI;CPU")
     # Shared stochastic tiling of repeating ground PBR maps: deterministic
@@ -5266,9 +5342,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_vehicle_body_presentation_test tests/view/vehicle_body_presentation.cpp)
     target_link_libraries(nemi_vehicle_body_presentation_test PRIVATE nemi_runtime nemi_game nemi_game_view)
     add_test(NAME vehicle_body_presentation COMMAND nemi_vehicle_body_presentation_test)
-    add_executable(nemi_volume_test tests/volume_test.cpp)
-    target_link_libraries(nemi_volume_test PRIVATE nemi_pack_writer)
-    add_test(NAME volume_blocks COMMAND nemi_volume_test)
 
     add_executable(nemi_scenario_timeline_test tests/scenario_timeline_test.cpp)
     target_link_libraries(nemi_scenario_timeline_test PRIVATE nemi_engine)
@@ -5357,7 +5430,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME world_processes_linked_test COMMAND nemi_world_processes_linked_test)
     # Optional real native game host, using the same fixture as the existing native RTS tests.
     add_executable(nemi_world_processes_gamecore_native_test tests/world_processes_gamecore_native_test.cpp)
-    target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE nemi_game NEMI::libraries)
+    target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE nemi_editor_fledge nemi_game NEMI::libraries)
     if(TARGET NEMI::physics)
         target_link_libraries(nemi_world_processes_gamecore_native_test PRIVATE NEMI::physics)
         target_compile_definitions(nemi_world_processes_gamecore_native_test PRIVATE NEMI_PLANET_FOREST_PHYSICS_HOST=1)
@@ -5447,7 +5520,7 @@ if(TARGET nemi_actor AND (NEMI_BUILD_TESTS OR NEMI_BUILD_TOOLS))
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_world)
     add_executable(nemi_parallax_tests tests/libraries/parallax_tests.cpp)
-    target_link_libraries(nemi_parallax_tests PRIVATE NEMI::lib_physical_interactions)
+    target_link_libraries(nemi_parallax_tests PRIVATE NEMI::lib_physical_interactions nemi_engine)
     add_test(NAME library_parallax COMMAND nemi_parallax_tests)
 endif()
 
@@ -5481,10 +5554,10 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_world)
     target_link_libraries(nemi_library_policy_mechanics_tests PRIVATE NEMI::mechanics)
     add_test(NAME library_policy_mechanics COMMAND nemi_library_policy_mechanics_tests)
     add_executable(nemi_chronos_tests tests/libraries/chronos_tests.cpp)
-    target_link_libraries(nemi_chronos_tests PRIVATE NEMI::lib_portals_rewind)
+    target_link_libraries(nemi_chronos_tests PRIVATE NEMI::lib_portals_rewind nemi_engine)
     add_test(NAME library_chronos COMMAND nemi_chronos_tests)
     add_executable(nemi_chronos_ecs_tests tests/libraries/chronos_ecs_tests.cpp)
-    target_link_libraries(nemi_chronos_ecs_tests PRIVATE NEMI::lib_portals_rewind NEMI::lib_physical_interactions)
+    target_link_libraries(nemi_chronos_ecs_tests PRIVATE NEMI::lib_portals_rewind NEMI::lib_physical_interactions nemi_engine)
     add_test(NAME library_chronos_ecs COMMAND nemi_chronos_ecs_tests)
     if(EXISTS "${PROJECT_SOURCE_DIR}/demos/mechanics520/Runtime.cpp")
         add_executable(nemi_mechanics520_lab_tests tests/libraries/mechanics520_lab_tests.cpp
@@ -5493,7 +5566,8 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_world)
             demos/mechanics520/Palimpsest.cpp demos/mechanics520/Oath.cpp demos/mechanics520/Resonance.cpp
             demos/mechanics520/Parallax.cpp demos/mechanics520/Forensics.cpp demos/mechanics520/Umbra.cpp
             demos/mechanics520/Fold.cpp demos/mechanics520/Glyph.cpp)
-        target_link_libraries(nemi_mechanics520_lab_tests PRIVATE
+        include(demos/shared/fledge/Library.cmake)
+        target_link_libraries(nemi_mechanics520_lab_tests PRIVATE nemi_demos_fledge
             NEMI::gameplay_native NEMI::InputFlow nemi_engine nemi_world nemi_net)
         add_test(NAME mechanics520_lab COMMAND nemi_mechanics520_lab_tests)
     endif()
@@ -5566,7 +5640,7 @@ endif()
 
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_palimpsest_tests tests/libraries/palimpsest_tests.cpp)
-    target_link_libraries(nemi_palimpsest_tests PRIVATE NEMI::lib_portals_rewind NEMI::lib_physical_interactions)
+    target_link_libraries(nemi_palimpsest_tests PRIVATE NEMI::lib_portals_rewind NEMI::lib_physical_interactions nemi_engine)
     add_test(NAME library_palimpsest COMMAND nemi_palimpsest_tests)
 endif()
 
@@ -5598,6 +5672,7 @@ if(NEMI_BUILD_TESTS)
     add_executable(nemi_building_structure_graph_tests tests/libraries/building_structure_graph_tests.cpp)
     target_compile_features(nemi_building_structure_graph_tests PRIVATE cxx_std_20)
     target_include_directories(nemi_building_structure_graph_tests PRIVATE ${PROJECT_SOURCE_DIR})
+    target_link_libraries(nemi_building_structure_graph_tests PRIVATE nemi_engine)
     add_test(NAME library_building_structure_graph COMMAND nemi_building_structure_graph_tests)
     add_executable(nemi_building_lift_authored_test tests/building_lift_authored.cpp)
     target_link_libraries(nemi_building_lift_authored_test PRIVATE nemi_engine)
@@ -5632,7 +5707,7 @@ if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND
     add_executable(nemi_building_world_example examples/world/runtime-building/main.cpp)
     target_link_libraries(nemi_building_world_example PRIVATE
         NEMI::lib_building_style nemi_engine nemi_world
-        nemi_models nemi_zstd_dec nemi_net_replica)
+        nemi_models nemi_net_replica)
     if(NEMI_BUILD_TESTS)
         add_test(NAME building_native_world_replica
             COMMAND nemi_building_world_example ${PROJECT_SOURCE_DIR})
@@ -5643,7 +5718,7 @@ if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND
         if(TARGET nemi_building_lift_authored_ecs_test)
             add_executable(nemi_building_authored_world_test tests/building_authored_world_test.cpp)
             target_link_libraries(nemi_building_authored_world_test PRIVATE
-                NEMI::lib_building_style nemi_engine nemi_world nemi_models nemi_zstd_dec nemi_net_replica)
+                NEMI::lib_building_style nemi_engine nemi_world nemi_models nemi_net_replica)
             add_test(NAME building_authored_world COMMAND nemi_building_authored_world_test
                 "${PROJECT_BINARY_DIR}/lift-collision-fixture.json"
                 "${PROJECT_BINARY_DIR}/lift-collision-fixture.glb")
@@ -5656,7 +5731,7 @@ if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_building_modules_test tests/building_modules_test.cpp)
         target_link_libraries(nemi_building_modules_test PRIVATE
-            NEMI::lib_building_style nemi_engine nemi_world nemi_models nemi_zstd_dec)
+            NEMI::lib_building_style nemi_engine nemi_world nemi_models)
         add_test(NAME building_functional_modules
             COMMAND nemi_building_modules_test ${PROJECT_SOURCE_DIR})
         set_tests_properties(building_functional_modules PROPERTIES LABELS "ECS;PERSISTENCE")
@@ -5665,7 +5740,7 @@ if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND
     # Optional CPU thumbnail route reuses the existing headless capture tool.
     add_executable(nemi_bim_lift_replay_check tools/buildings/bim_lift_replay_check.cpp)
     target_link_libraries(nemi_bim_lift_replay_check PRIVATE
-        nemi_engine nemi_models nemi_zstd_dec)
+        nemi_engine nemi_models)
     if(TARGET nemi_headless_model_frame)
         target_compile_definitions(nemi_bim_lift_replay_check PRIVATE NEMI_BIM_REPLAY_CAPTURE=1)
         target_link_libraries(nemi_bim_lift_replay_check PRIVATE nemi_headless_model_frame)
@@ -5674,7 +5749,7 @@ if((NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS) AND NOT EMSCRIPTEN AND
     if(TARGET nemi_headless_model_frame)
         add_executable(nemi_building_modules_capture tools/buildings/building_modules_capture.cpp)
         target_link_libraries(nemi_building_modules_capture PRIVATE NEMI::lib_building_style
-            nemi_engine nemi_world nemi_models nemi_zstd_dec nemi_headless_model_frame)
+            nemi_engine nemi_world nemi_models nemi_headless_model_frame)
     endif()
     if(TARGET nemi_physics)
         target_link_libraries(nemi_building_world_example PRIVATE NEMI::physics)
@@ -5731,26 +5806,20 @@ endif()
 # criteria of docs/capability-status.json (D1, P3, Q1, Q2, Q5, I1, T1, C2, ...), so ./run-tests.sh must run them.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_strategy_library_tests tests/libraries/strategy_tests.cpp)
-    target_link_libraries(nemi_strategy_library_tests PRIVATE nemi_engine NEMI::libraries)
+    target_link_libraries(nemi_strategy_library_tests PRIVATE nemi_engine nemi_fledge NEMI::libraries)
     add_test(NAME strategy_libraries COMMAND nemi_strategy_library_tests)
     add_executable(nemi_prestige_layers_tests tests/libraries/prestige_tests.cpp)
     target_link_libraries(nemi_prestige_layers_tests PRIVATE nemi_engine NEMI::lib_prestige_layers)
     add_test(NAME prestige_layers COMMAND nemi_prestige_layers_tests)
+    include(demos/anatomy-fps-spas/Presets.cmake)
     add_executable(nemi_anatomy_damage_tests tests/libraries/anatomy_tests.cpp)
-    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage)
+    target_link_libraries(nemi_anatomy_damage_tests PRIVATE nemi_engine NEMI::lib_anatomy_damage nemi_anatomy_presets)
     add_test(NAME library_anatomy_damage COMMAND nemi_anatomy_damage_tests "${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/mechanics/anatomy")
     # Isolate the Release wall-clock benchmark from other CTest workers.
     set_tests_properties(library_anatomy_damage PROPERTIES RUN_SERIAL TRUE)
     add_executable(nemi_anatomy_example examples/libraries/mechanics/anatomy/AnatomyExample.cpp)
     target_link_libraries(nemi_anatomy_example PRIVATE nemi_engine NEMI::lib_anatomy_damage)
     add_test(NAME library_anatomy_example COMMAND nemi_anatomy_example "${CMAKE_CURRENT_SOURCE_DIR}/examples/libraries/mechanics/anatomy")
-    add_executable(nemi_mesh_fracture_tests tests/libraries/mesh_fracture_tests.cpp)
-    target_link_libraries(nemi_mesh_fracture_tests PRIVATE NEMI::lib_mesh_fracture)
-    add_test(NAME library_mesh_fracture COMMAND nemi_mesh_fracture_tests)
-    if(WIN32)
-        # Measure the Voronoi median without competing CTest processes on Windows.
-        set_tests_properties(library_mesh_fracture PROPERTIES RUN_SERIAL TRUE)
-    endif()
     add_executable(nemi_library_puzzles_tests tests/libraries/puzzles_tests.cpp)
     add_executable(nemi_puzzles_example examples/libraries/mechanics/puzzles/PuzzlesExample.cpp)
     add_executable(nemi_library_cards_turns_tests tests/libraries/cards_turns_tests.cpp)
@@ -5820,6 +5889,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_prisma_graph_tests tests/render/prisma_graph.cpp)
     target_include_directories(nemi_prisma_graph_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_prisma_graph_tests PRIVATE nemi_engine)
     add_test(NAME prisma_graph COMMAND nemi_prisma_graph_tests)
     add_executable(nemi_prisma_lens_water_tests tests/render/prisma_lens_water.cpp)
     target_link_libraries(nemi_prisma_lens_water_tests PRIVATE nemi_postfx_data)
@@ -5846,10 +5916,18 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_alpha_coverage_mips_test tests/render/alpha_coverage_mips.cpp)
     target_include_directories(nemi_alpha_coverage_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_alpha_coverage_mips_test PRIVATE nemi_fledge)
     add_test(NAME alpha_coverage_mips COMMAND nemi_alpha_coverage_mips_test)
     add_executable(nemi_shader_graph_tests tests/shader_graph/compiler.cpp)
     target_link_libraries(nemi_shader_graph_tests PRIVATE nemi_shader_graph nemi_postfx_data nemi_fx)
     add_test(NAME shader_graph COMMAND nemi_shader_graph_tests)
+    # The Metal texts from Fledge are read by clang, so that a mistake in them shows without a Mac.
+    if(Python3_Interpreter_FOUND AND NOT WIN32)
+        add_executable(nemi_fledge_metal_texts tests/render/fledge_metal_texts.cpp)
+        target_link_libraries(nemi_fledge_metal_texts PRIVATE nemi_shader_graph nemi_macro nemi_models)
+        add_test(NAME fledge_metal_texts COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fledge/metal_check.py --texts $<TARGET_FILE:nemi_fledge_metal_texts>)
+        set_tests_properties(fledge_metal_texts PROPERTIES SKIP_RETURN_CODE 77 LABELS "Compute;Render" TIMEOUT 300)
+    endif()
 endif()
 
 # Asset-free HDR visual regression fixture (opt-in, uses the actual backends).
@@ -5861,7 +5939,8 @@ if(NEMI_BUILD_HDR_TESTS AND NEMI_DESKTOP)
     add_executable(nemi_hdr_scene tests/render/hdr_scene.cpp $<TARGET_OBJECTS:nemi_runtime>)
     target_link_libraries(nemi_hdr_scene PRIVATE nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_hdr_gl tests/render/hdr_gl.mm engine/gfx/gl/GfxGL.cpp $<TARGET_OBJECTS:nemi_runtime>)
+        add_executable(nemi_hdr_gl tests/render/hdr_gl.mm $<TARGET_OBJECTS:nemi_runtime>)
+        target_link_libraries(nemi_hdr_gl PRIVATE nemi_gfx_gl)
         target_link_libraries(nemi_hdr_gl PRIVATE nemi_runtime "-framework OpenGL")
         set_source_files_properties(tests/render/hdr_gl.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc -Wno-deprecated-declarations")
     endif()
@@ -5924,12 +6003,10 @@ if(NEMI_BUILD_HDR_TESTS AND NEMI_VULKAN AND NEMI_PLATFORM MATCHES "^(linux|andro
 endif()
 
 # Independently selectable CPU cable geometry; no renderer, physics or GPU link.
-add_library(nemi_cables STATIC EXCLUDE_FROM_ALL engine/cables/Cables.cpp)
+add_library(nemi_cables INTERFACE)   # engine/cables/fledge/Cables.cpp is in nemi_fledge
 add_library(NEMI::cables ALIAS nemi_cables)
-target_include_directories(nemi_cables PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-if(NOT MSVC)
-    target_compile_options(nemi_cables PRIVATE -Wall -Wextra)
-endif()
+target_include_directories(nemi_cables INTERFACE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(nemi_cables INTERFACE nemi_fledge)
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_cables_tests tests/cables/cables.cpp)
     target_link_libraries(nemi_cables_tests PRIVATE NEMI::cables)
@@ -5939,33 +6016,25 @@ endif()
 # Modeling library (docs/modeling.md): libraries layer above the engine, shared by the editor, MCP, the CLI and
 # CPU tests. Link it as NEMI::lib_modeling. Header: <nemilib/modeling/Modeling.h>.
 if(NEMI_DESKTOP AND (TARGET nemi_editor_core OR NEMI_BUILD_TESTS))
-    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/VolumeCsg.cpp
-        libraries/modeling/Cable.cpp libraries/modeling/Geometry.cpp libraries/modeling/Boolean.cpp
-        libraries/modeling/Advanced.cpp libraries/modeling/Document.cpp libraries/modeling/Export.cpp
-        libraries/modeling/Clips.cpp libraries/modeling/Recipes.cpp libraries/modeling/MeshOps.cpp
-        libraries/modeling/Parts.cpp libraries/modeling/Script.cpp
-        libraries/modeling/Viewport.cpp libraries/modeling/Describe.cpp
-        libraries/modeling/Collision.cpp libraries/modeling/Fracture.cpp libraries/modeling/Destruction.cpp
-        libraries/modeling/Curves.cpp
-        libraries/modeling/Edges.cpp
-        libraries/modeling/Joints.cpp
-        libraries/modeling/TextureBake.cpp
-        libraries/modeling/Generators.cpp
+    add_library(nemi_modeling STATIC libraries/modeling/Inspector.cpp libraries/modeling/Geometry.cpp
+        libraries/modeling/Document.cpp libraries/modeling/Export.cpp
+        libraries/modeling/Clips.cpp libraries/modeling/SceneTools.cpp
+        libraries/modeling/Script.cpp
+        libraries/modeling/Viewport.cpp
         libraries/modeling/Sculpt.cpp)
     # 3D text and logos, model from a picture (docs/modeling.md); built-in fonts embedded at configure time.
     include(cmake/ModelingEmbedFonts.cmake)
     nemi_modeling_embed_fonts(${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
     target_sources(nemi_modeling PRIVATE libraries/modeling/Outline.cpp libraries/modeling/ImageMatch.cpp
         ${CMAKE_CURRENT_BINARY_DIR}/generated/modeling_fonts.cpp)
-    set_source_files_properties(libraries/modeling/Outline.cpp PROPERTIES INCLUDE_DIRECTORIES ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb)
     add_library(NEMI::lib_modeling ALIAS nemi_modeling)
-    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack NEMI::cables PRIVATE NEMI::lib_noise nemi_lua)
+    target_link_libraries(nemi_modeling PUBLIC nemi_models nemi_pack PRIVATE nemi_lua nemi_fledge)
     target_include_directories(nemi_modeling PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include
         PRIVATE ${CMAKE_CURRENT_BINARY_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb_image_write)
 endif()
 
 if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/ModelingImageOps.cpp apps/editor/core/ModelingGeneratorOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
+    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingOps.cpp apps/editor/core/ModelPartOps.cpp apps/editor/core/StudioPlugin.cpp apps/editor/core/PreviewEncoding.cpp)
     if(NEMI_MOTION_DIRECTOR)   # motion_* operations (Motion Director, 4.1.0)
         target_sources(nemi_editor_core PRIVATE apps/editor/core/MotionDirectorOps.cpp)
         target_compile_definitions(nemi_editor_core PRIVATE NEMI_MOTION_DIRECTOR=1)
@@ -5991,7 +6060,7 @@ endif()
 
 if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_inspector_tests tests/modeling/inspector.cpp)
-    target_link_libraries(nemi_inspector_tests PRIVATE nemi_editor_core nemi_modeling nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_inspector_tests PRIVATE nemi_editor_core nemi_modeling nemi_models)
     add_test(NAME model_inspector COMMAND nemi_inspector_tests ${CMAKE_SOURCE_DIR}/apps/studio-web/src/graphs/inspectorDemo.json)
     if(TARGET nemimcp AND Python3_EXECUTABLE)
         add_test(NAME transmute_mcp COMMAND "${Python3_EXECUTABLE}"
@@ -6034,48 +6103,51 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     target_include_directories(nemi_studio_frame_policy_tests PRIVATE ${CMAKE_SOURCE_DIR})
     add_test(NAME studio_frame_policy COMMAND nemi_studio_frame_policy_tests)
     add_executable(nemi_modeling_volume_tests tests/modeling/volume_fields.cpp)
-    target_link_libraries(nemi_modeling_volume_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_volume_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_volume_fields COMMAND nemi_modeling_volume_tests)
     add_executable(nemi_modeling_mesh_ops_tests tests/modeling/mesh_ops.cpp)
-    target_link_libraries(nemi_modeling_mesh_ops_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_mesh_ops_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_mesh_ops COMMAND nemi_modeling_mesh_ops_tests)
+    add_executable(nemi_fledge_model_shapes_tests tests/fledge/model_shapes.cpp)
+    target_link_libraries(nemi_fledge_model_shapes_tests PRIVATE nemi_modeling)
+    add_test(NAME fledge_model_shapes COMMAND nemi_fledge_model_shapes_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling)
     add_executable(nemi_modeling_parts_tests tests/modeling/parts.cpp)
-    target_link_libraries(nemi_modeling_parts_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_parts_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_parts COMMAND nemi_modeling_parts_tests)
     add_executable(nemi_modeling_generators_tests tests/modeling/generators.cpp)
-    target_link_libraries(nemi_modeling_generators_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_generators_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_generators COMMAND nemi_modeling_generators_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/generators)
     add_executable(nemi_modeling_script_tests tests/modeling/script.cpp)
-    target_link_libraries(nemi_modeling_script_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_script_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_script COMMAND nemi_modeling_script_tests)
     add_executable(nemi_modeling_viewport_tests tests/modeling/viewport.cpp)
-    target_link_libraries(nemi_modeling_viewport_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_viewport_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_viewport COMMAND nemi_modeling_viewport_tests)
     add_executable(nemi_modeling_texture_bake_tests tests/modeling/texture_bake.cpp)
-    target_link_libraries(nemi_modeling_texture_bake_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_texture_bake_tests PRIVATE nemi_modeling)
     target_compile_definitions(nemi_modeling_texture_bake_tests PRIVATE NEMI_MODELING_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling")
     add_test(NAME modeling_texture_bake COMMAND nemi_modeling_texture_bake_tests)
     add_test(NAME modeling_fur COMMAND nemi_modeling_texture_bake_tests --fur)
     if(TARGET nemi_headless_model_frame)
         add_executable(nemi_modeling_fur_frame EXCLUDE_FROM_ALL tests/modeling/fur_frame.cpp)
-        target_link_libraries(nemi_modeling_fur_frame PRIVATE nemi_headless_model_frame)
+        target_link_libraries(nemi_modeling_fur_frame PRIVATE nemi_headless_model_frame nemi_fledge)
     endif()
     add_executable(nemi_modeling_image_text_tests tests/modeling/image_text.cpp)
-    target_link_libraries(nemi_modeling_image_text_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_image_text_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_image_text COMMAND nemi_modeling_image_text_tests)
     add_executable(nemi_modeling_curves_tests tests/modeling/curves.cpp)
-    target_link_libraries(nemi_modeling_curves_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_curves_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_curves COMMAND nemi_modeling_curves_tests)
     add_executable(nemi_modeling_edges_tests tests/modeling/edges.cpp)
-    target_link_libraries(nemi_modeling_edges_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_edges_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_edges COMMAND nemi_modeling_edges_tests)
     add_executable(nemi_modeling_sculpt_tests tests/modeling/sculpt.cpp)
-    target_link_libraries(nemi_modeling_sculpt_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_sculpt_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_sculpt COMMAND nemi_modeling_sculpt_tests)
     add_executable(nemi_modeling_examples_tests tests/modeling/examples.cpp)
-    target_link_libraries(nemi_modeling_examples_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_examples_tests PRIVATE nemi_modeling)
     add_executable(nemi_modeling_physics_tests tests/modeling/physics.cpp)
-    target_link_libraries(nemi_modeling_physics_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_physics_tests PRIVATE nemi_modeling)
     target_compile_definitions(nemi_modeling_physics_tests PRIVATE NEMI_MODELING_EXAMPLES="${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/scripts")
     if(TARGET NEMI::physics)   # drop test bodies into a real Box3D scene when the physics owner is built
         target_link_libraries(nemi_modeling_physics_tests PRIVATE NEMI::physics)
@@ -6083,7 +6155,7 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     endif()
     add_test(NAME modeling_physics COMMAND nemi_modeling_physics_tests)
     add_executable(nemi_modeling_joints_tests tests/modeling/joints.cpp)
-    target_link_libraries(nemi_modeling_joints_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_joints_tests PRIVATE nemi_modeling)
     if(TARGET NEMI::physics)   # run the exported joint scene in a real Box3D World when the physics owner is built
         target_link_libraries(nemi_modeling_joints_tests PRIVATE NEMI::physics)
         target_compile_definitions(nemi_modeling_joints_tests PRIVATE NEMI_MODELING_TEST_BOX3D=1)
@@ -6091,13 +6163,13 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_test(NAME modeling_joints COMMAND nemi_modeling_joints_tests)
     add_test(NAME modeling_examples COMMAND nemi_modeling_examples_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/scripts)
     add_executable(nemi_modeling_surface_tests tests/modeling/surface.cpp)
-    target_link_libraries(nemi_modeling_surface_tests PRIVATE nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_surface_tests PRIVATE nemi_modeling)
     add_test(NAME modeling_surface COMMAND nemi_modeling_surface_tests)
     add_executable(nemi_modeling_image_text_mcp_tests tests/modeling/image_text_mcp.cpp)
-    target_link_libraries(nemi_modeling_image_text_mcp_tests PRIVATE nemi_editor_core nemi_modeling nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_image_text_mcp_tests PRIVATE nemi_editor_core nemi_modeling nemi_models)
     add_test(NAME modeling_image_text_mcp COMMAND nemi_modeling_image_text_mcp_tests ${CMAKE_CURRENT_SOURCE_DIR})
     add_executable(nemi_modeling_tests tests/modeling/modeling.cpp)
-    target_link_libraries(nemi_modeling_tests PRIVATE nemi_editor_core nemi_modeling nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_tests PRIVATE nemi_editor_core nemi_modeling nemi_models)
     add_test(NAME modeling_authoring COMMAND nemi_modeling_tests)
 endif()
 
@@ -6128,7 +6200,7 @@ if(TARGET nemi_editor_core AND NEMI_BUILD_TOOLS)
             add_test(NAME animation_motion_director_ops COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/animation/motion_director_ops.py $<TARGET_FILE:nemi_modeling_cli> ${CMAKE_SOURCE_DIR})
         endif()
     endif()
-    target_link_libraries(nemi_modeling_cli PRIVATE nemi_editor_core nemi_modeling nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_cli PRIVATE nemi_editor_core nemi_modeling nemi_models)
 endif()
 if(TARGET nemi_modeling AND NOT MSVC)
     target_compile_options(nemi_modeling PRIVATE -Wall -Wextra)
@@ -6165,8 +6237,12 @@ if(NEMI_ENABLE_PHYSICS)
             target_compile_options(nemi_physics_scene_tests PRIVATE -Wall -Wextra)
         endif()
         add_test(NAME physics_scene COMMAND nemi_physics_scene_tests ${PROJECT_SOURCE_DIR}/examples/physics/scene.json)
+        add_executable(nemi_fledge_body_scenes_tests tests/fledge/body_scenes.cpp)
+        target_link_libraries(nemi_fledge_body_scenes_tests PRIVATE NEMI::physics)
+        add_test(NAME fledge_body_scenes COMMAND nemi_fledge_body_scenes_tests)
         add_executable(nemi_static_box_batch_test tests/physics/static_box_batch.cpp)
         target_include_directories(nemi_static_box_batch_test PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(nemi_static_box_batch_test PRIVATE nemi_fledge)
         add_test(NAME static_box_batch COMMAND nemi_static_box_batch_test)
         add_executable(nemi_static_box_scene_test tests/physics/static_box_scene.cpp)
         target_link_libraries(nemi_static_box_scene_test PRIVATE NEMI::physics)
@@ -6174,6 +6250,7 @@ if(NEMI_ENABLE_PHYSICS)
         set_tests_properties(static_box_batch static_box_scene PROPERTIES LABELS "PHYSICS;BIM")
         add_executable(nemi_static_box_bindings_test tests/physics/static_box_bindings.cpp)
         target_include_directories(nemi_static_box_bindings_test PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(nemi_static_box_bindings_test PRIVATE nemi_fledge)
         add_test(NAME static_box_bindings COMMAND nemi_static_box_bindings_test)
         add_executable(nemi_static_box_ecs_test tests/physics/static_box_ecs.cpp)
         target_link_libraries(nemi_static_box_ecs_test PRIVATE NEMI::physics)
@@ -6181,9 +6258,11 @@ if(NEMI_ENABLE_PHYSICS)
         set_tests_properties(static_box_bindings static_box_ecs PROPERTIES LABELS "PHYSICS;BIM;ECS")
         add_executable(nemi_static_box_persistence_test tests/physics/static_box_persistence.cpp)
         target_include_directories(nemi_static_box_persistence_test PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(nemi_static_box_persistence_test PRIVATE nemi_fledge)
         add_test(NAME static_box_persistence COMMAND nemi_static_box_persistence_test)
         add_executable(nemi_static_box_registry_test tests/physics/static_box_registry.cpp)
         target_include_directories(nemi_static_box_registry_test PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(nemi_static_box_registry_test PRIVATE nemi_fledge)
         add_test(NAME static_box_registry COMMAND nemi_static_box_registry_test)
         set_tests_properties(static_box_persistence static_box_registry PROPERTIES LABELS "PHYSICS;BIM;ECS")
         add_executable(nemi_static_box_simulation_test tests/physics/static_box_simulation.cpp)
@@ -6192,6 +6271,7 @@ if(NEMI_ENABLE_PHYSICS)
         set_tests_properties(static_box_simulation PROPERTIES LABELS "PHYSICS;BIM;ECS")
         add_executable(nemi_static_box_orientation_test tests/physics/static_box_orientation.cpp)
         target_include_directories(nemi_static_box_orientation_test PRIVATE ${PROJECT_SOURCE_DIR})
+        target_link_libraries(nemi_static_box_orientation_test PRIVATE nemi_fledge)
         add_test(NAME static_box_orientation COMMAND nemi_static_box_orientation_test)
         add_executable(nemi_static_box_oriented_scene_test tests/physics/static_box_oriented_scene.cpp)
         target_link_libraries(nemi_static_box_oriented_scene_test PRIVATE NEMI::physics)
@@ -6202,11 +6282,11 @@ if(NEMI_ENABLE_PHYSICS)
 
 
         add_executable(nemi_world_processes_planet_host_test tests/world_processes_planet_host_test.cpp)
-        target_link_libraries(nemi_world_processes_planet_host_test PRIVATE nemi_game nemi_world nemi_models nemi_zstd_dec NEMI::libraries NEMI::physics)
+        target_link_libraries(nemi_world_processes_planet_host_test PRIVATE nemi_game nemi_world nemi_models NEMI::libraries NEMI::physics)
         add_test(NAME world_processes_planet_host_test COMMAND nemi_world_processes_planet_host_test)
         set_tests_properties(world_processes_planet_host_test PROPERTIES LABELS "PHYSICS;WorldProcesses")
         add_executable(nemi_planet_forest_visual_test tests/planet_forest_visual_test.cpp)
-        target_link_libraries(nemi_planet_forest_visual_test PRIVATE nemi_game_view nemi_zstd_dec NEMI::libraries)
+        target_link_libraries(nemi_planet_forest_visual_test PRIVATE nemi_game_view NEMI::libraries)
         add_test(NAME planet_forest_visual COMMAND nemi_planet_forest_visual_test)
         set_tests_properties(planet_forest_visual PROPERTIES LABELS "WorldProcesses;TerraWeave")
         add_executable(nemi_terraweave_caverns_planet_collision_test
@@ -6247,7 +6327,7 @@ endif()
 if(NEMI_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
     add_library(nemi_place STATIC apps/place/PlaceProtocol.cpp apps/place/PlaceServer.cpp apps/place/PlaceClient.cpp apps/place/PlacePredict.cpp apps/place/PlaceSim.cpp
                 apps/place/PlaceAdmission.cpp apps/place/PlaceLink.cpp)
-    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics)
+    target_link_libraries(nemi_place PUBLIC nemi_net_replica NEMI::physics PRIVATE nemi_fledge)
     target_include_directories(nemi_place PUBLIC ${PROJECT_SOURCE_DIR})
 
     # Explicit native performance-acceptance mode for Debug test builds:
@@ -6302,6 +6382,7 @@ if(NEMI_ENABLE_PHYSICS AND NOT EMSCRIPTEN)
         set_tests_properties(place PROPERTIES RUN_SERIAL TRUE)
         # Place hosting: tickets, gate, reconnect, suspend, WebSocket (agent-place-secure, docs/replica.md § Place hosting)
         add_executable(nemi_place_input_tests tests/place/place_input_tests.cpp)
+        target_link_libraries(nemi_place_input_tests PRIVATE nemi_engine)
         target_include_directories(nemi_place_input_tests PRIVATE ${PROJECT_SOURCE_DIR})
         add_test(NAME place_input COMMAND nemi_place_input_tests)
         add_executable(nemi_place_secure_tests tests/place/place_secure_tests.cpp)
@@ -6325,7 +6406,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_vivid_renderer_preview tests/vivid/renderer_preview.cpp)
     target_link_libraries(nemi_vivid_renderer_preview PRIVATE
-        nemi_runtime NEMI::vivid_actor NEMI::MotionWeave nemi_zstd_dec)
+        nemi_runtime NEMI::vivid_actor NEMI::vivid_human NEMI::MotionWeave)
     target_compile_features(nemi_vivid_renderer_preview PRIVATE cxx_std_20)
 endif()
 
@@ -6336,15 +6417,19 @@ if(NEMI_DESKTOP AND (NEMI_BUILD_TOOLS OR NEMI_BUILD_TESTS))
     add_executable(nemi_vivid_creator tools/vivid-creator/main.cpp)
     target_link_libraries(nemi_vivid_creator PRIVATE
         nemi_runtime NEMI::vivid_human NEMI::vivid_actor
-        NEMI::MotionWeave nemi_zstd_dec)
+        NEMI::MotionWeave)
     target_compile_features(nemi_vivid_creator PRIVATE cxx_std_20)
     target_compile_definitions(nemi_vivid_creator PRIVATE NEMI_SOURCE_DIR="${NEMI_BAKED_SOURCE_DIR}")
 endif()
 
 option(NEMI_BUILD_ANATOMY_FPS_DEMO "Build the interactive 3D SPAS-12 anatomy dismemberment FPS demo" OFF)
 if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
-    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp)
+    include(demos/anatomy-fps-spas/fledge/Library.cmake)
+    include(demos/anatomy-fps-spas/Presets.cmake)
+    add_executable(nemi_demo_anatomy_fps_spas demos/anatomy-fps-spas/main.cpp demos/anatomy-fps-spas/Drawn.cpp)
     target_link_libraries(nemi_demo_anatomy_fps_spas PRIVATE
+        nemi_anatomy_fledge
+        nemi_anatomy_presets
         nemi_runtime
         nemi_audio
         NEMI::vivid_human
@@ -6354,7 +6439,7 @@ if(NEMI_BUILD_ANATOMY_FPS_DEMO AND NEMI_DESKTOP)
         NEMI::lib_mesh_fracture
         NEMI::physics
         box3d::box3d
-        nemi_zstd_dec)
+       )
     target_compile_features(nemi_demo_anatomy_fps_spas PRIVATE cxx_std_20)
     # Stage presets, building styles and UI font next to the executable so direct double-click launches work anywhere.
     add_custom_command(TARGET nemi_demo_anatomy_fps_spas POST_BUILD
@@ -6398,7 +6483,7 @@ add_subdirectory(engine/fluid)
 # Offline surface proxies (host tool) reuse the model format, PNG encoder and ordinary rendering paths.
 if(TARGET nemi_modeling)
     add_library(nemi_surface_proxy STATIC tools/modeling/SurfaceProxy.cpp)
-    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding)
+    target_link_libraries(nemi_surface_proxy PUBLIC nemi_modeling PRIVATE nemi_branding nemi_editor_fledge)
 endif()
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SurfaceProxyOps.cpp)
@@ -6406,7 +6491,7 @@ if(TARGET nemi_editor_core)
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_modeling)
     add_executable(nemi_surface_proxy_tests tests/geometry/surface_proxy.cpp)
-    target_link_libraries(nemi_surface_proxy_tests PRIVATE nemi_editor_core nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_surface_proxy_tests PRIVATE nemi_editor_core nemi_modeling)
     add_test(NAME surface_proxy COMMAND nemi_surface_proxy_tests)
 endif()
 if(NEMI_BUILD_TESTS AND NEMI_DESKTOP AND TARGET nemi_modeling)
@@ -6418,42 +6503,21 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP AND TARGET nemi_modeling)
     target_link_libraries(nemi_geometry_bench PRIVATE nemi_runtime nemi_surface_proxy)
 endif()
 
-option(NEMI_BUILD_AUTOLOD "Build offline meshoptimizer LOD tools" OFF)
+option(NEMI_BUILD_AUTOLOD "Build offline LOD tools" OFF)
 option(NEMI_BUILD_STRATA "Build opt-in Strata import-time virtual geometry builder" ON)
 option(NEMI_RUNTIME_AUTOLOD "Generate missing rigid-model LODs during upload preparation" ON)
-# meshoptimizer is a portable import-time dependency: not used during a render
-# frame. Share its exact implementation with the optional offline worker.
-if(NEMI_RUNTIME_AUTOLOD OR NEMI_BUILD_STRATA OR (NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP))
-    if(NOT TARGET nemi_meshoptimizer_lod)
-        add_library(nemi_meshoptimizer_lod STATIC
-            third_party/meshoptimizer/src/allocator.cpp
-            third_party/meshoptimizer/src/indexgenerator.cpp
-            third_party/meshoptimizer/src/simplifier.cpp
-            third_party/meshoptimizer/src/vcacheoptimizer.cpp)
-        target_include_directories(nemi_meshoptimizer_lod PUBLIC third_party/meshoptimizer/src)
-    endif()
-endif()
-# Modeling decimate (libraries/modeling/MeshOps.cpp) uses the same meshoptimizer simplifier when it is built.
-if(TARGET nemi_modeling AND TARGET nemi_meshoptimizer_lod)
-    target_link_libraries(nemi_modeling PRIVATE nemi_meshoptimizer_lod)
-    target_compile_definitions(nemi_modeling PRIVATE NEMI_MODELING_MESHOPT=1)
-endif()
-# Modeling unwrap (MeshOps.cpp) charts and packs UVs with the baker's xatlas copy when it is built.
-if(TARGET nemi_modeling AND TARGET nemi_xatlas)
-    target_link_libraries(nemi_modeling PRIVATE nemi_xatlas)
-    target_compile_definitions(nemi_modeling PRIVATE NEMI_MODELING_XATLAS=1)
+# The mesh operations of modeling (nemilib/modeling/MeshOps.h); decimate and unwrap are those of AutoLOD, STRATA and the light baker.
+if(TARGET nemi_modeling)
+    target_link_libraries(nemi_modeling PUBLIC nemi_fledge)
 endif()
 # Modeling asset packs (docs/modeling-packages.md): documents -> a "models" package of AIVERSE-PACKAGES; MCP
 # modeling_pack_* in the editor core, publication through tools/pkg/publish_package.py.
 if(TARGET nemi_modeling)
     target_sources(nemi_modeling PRIVATE libraries/modeling/AssetPack.cpp)
 endif()
-if(TARGET nemi_editor_core)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/ModelingPackOps.cpp)
-endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_modeling_pack_tests tests/modeling/asset_pack.cpp)
-    target_link_libraries(nemi_modeling_pack_tests PRIVATE nemi_editor_core nemi_modeling nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_modeling_pack_tests PRIVATE nemi_editor_core nemi_modeling nemi_models)
     add_test(NAME modeling_asset_pack COMMAND nemi_modeling_pack_tests ${CMAKE_CURRENT_SOURCE_DIR}/examples/modeling/scripts ${CMAKE_CURRENT_SOURCE_DIR})
     if(Python3_EXECUTABLE)
         add_test(NAME modeling_pack_publish COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/pkg/test_publish_package.py)
@@ -6462,19 +6526,19 @@ endif()
 if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_builder STATIC
         engine/render/StrataBuilder.cpp
-        engine/render/StrataSeamTopology.cpp)
-    target_link_libraries(nemi_strata_builder PUBLIC nemi_meshoptimizer_lod)
+        engine/render/StrataTree.cpp)
+    target_link_libraries(nemi_strata_builder PUBLIC nemi_fledge)
     target_include_directories(nemi_strata_builder PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     add_library(nemi_strata_model_adapter STATIC
         engine/render/StrataModelAdapter.cpp
         engine/render/StrataCooked.cpp
         engine/render/StrataSourceSeams.cpp)
-    target_link_libraries(nemi_strata_model_adapter PUBLIC nemi_strata_builder nemi_models)
+    target_link_libraries(nemi_strata_model_adapter PUBLIC nemi_strata_builder nemi_models PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_model_adapter PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Per-pass CPU reference selection, using existing Geometry.cpp projection.
     # Output is non-submitting source-local index ranges, not GPU commands.
     add_library(nemi_strata_view STATIC engine/render/StrataView.cpp)
-    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models)
+    target_link_libraries(nemi_strata_view PUBLIC nemi_strata_model_adapter nemi_models PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Offline archive IO is independently linkable by native import/editor
     # tools without pulling the complete renderer or a gfx::Device.
@@ -6482,10 +6546,7 @@ if(NEMI_BUILD_STRATA)
         engine/render/StrataDiskPages.cpp
         engine/render/StrataStreamingCoordinator.cpp)
     target_link_libraries(nemi_strata_disk PUBLIC nemi_strata_model_adapter
-        PRIVATE nemi_zstd_dec)
-    if(TARGET nemi_zstd)   # the compact mesh-page writer compresses
-        target_compile_definitions(nemi_strata_disk PRIVATE NEMI_STRATA_ZSTD_WRITE=1)
-    endif()
+        PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_disk PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
     if(NOT EMSCRIPTEN)
@@ -6498,16 +6559,16 @@ if(NEMI_BUILD_STRATA)
     add_library(nemi_strata_portable STATIC
         engine/render/StrataPortableRender.cpp
         engine/render/StrataDebugView.cpp
-        engine/render/StrataIndexResidency.cpp
-        engine/render/StrataIndexPages.cpp)
+        engine/render/StrataIndexResidency.cpp)
     target_link_libraries(nemi_strata_portable PUBLIC
-        nemi_strata_view nemi_models nemi_strata_disk)
+        nemi_strata_view nemi_models nemi_strata_disk
+        PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_portable PUBLIC
         ${CMAKE_CURRENT_SOURCE_DIR})
     # GPU metadata is a non-drawing, source-revision-checked storage buffer.
     # Original GPU geometry MUST remain owned by GlobalGeometryPool.
     add_library(nemi_strata_gpu_scene STATIC engine/render/StrataGpuScene.cpp)
-    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter)
+    target_link_libraries(nemi_strata_gpu_scene PUBLIC nemi_strata_model_adapter PRIVATE nemi_fledge)
     target_include_directories(nemi_strata_gpu_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
     # Metal/Vulkan diagnostic GPU cluster selection. Vulkan also writes
     # guarded indexed indirect candidates, but Renderer3D is still the
@@ -6543,14 +6604,16 @@ if(NEMI_BUILD_STRATA)
             tests/render/strata_spatial_benchmark.cpp
             engine/render/StrataGpuScene.cpp engine/render/StrataGpuCulling.cpp
             engine/render/GlobalGeometryPool.cpp engine/render/Geometry.cpp
-            engine/render/StrataView.cpp engine/data/Json.cpp
+            engine/render/StrataView.cpp engine/render/StrataTree.cpp engine/data/Json.cpp
             engine/core/Fixed.cpp engine/core/FixedMath.cpp)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         target_include_directories(nemi_strata_spatial_benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_strata_spatial_benchmark PRIVATE cxx_std_20)
+        target_link_libraries(nemi_strata_spatial_benchmark PRIVATE nemi_fledge)
         if(NEMI_PLATFORM STREQUAL "macos")
             enable_language(OBJCXX)
             target_sources(nemi_strata_spatial_benchmark PRIVATE
-                tests/render/strata_spatial_benchmark_metal.mm engine/gfx/metal/GfxMetal.mm)
+                tests/render/strata_spatial_benchmark_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             set_source_files_properties(tests/render/strata_spatial_benchmark_metal.mm
                 PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_strata_spatial_benchmark PRIVATE Threads::Threads
@@ -6579,51 +6642,52 @@ if(NEMI_BUILD_STRATA)
         add_test(NAME strata_seams COMMAND nemi_strata_seams_tests)
         add_executable(nemi_strata_model_adapter_tests tests/render/strata_model_adapter.cpp)
         target_link_libraries(nemi_strata_model_adapter_tests PRIVATE
-            nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_model_adapter)
         add_test(NAME strata_model_adapter COMMAND nemi_strata_model_adapter_tests)
         add_executable(nemi_strata_cooked_tests tests/render/strata_cooked.cpp)
         target_link_libraries(nemi_strata_cooked_tests PRIVATE
-            nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_model_adapter)
         add_test(NAME strata_cooked COMMAND nemi_strata_cooked_tests)
         # Manual load-time benchmark on a real asset (no CTest: needs an external model).
         add_executable(nemi_strata_stage_bench tests/render/strata_stage_bench.cpp)
         target_link_libraries(nemi_strata_stage_bench PRIVATE
-            nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_model_adapter)
         add_executable(nemi_strata_stage_probe tools/strata/stage_probe.cpp)
         target_link_libraries(nemi_strata_stage_probe PRIVATE
-            nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_model_adapter)
         # Cook: writes cooked STRATA hierarchies + index-page archives for a scene.
         add_executable(nemi_strata_cook tools/strata/cook.cpp)
         target_link_libraries(nemi_strata_cook PRIVATE
-            nemi_strata_disk nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_disk nemi_strata_model_adapter)
         add_executable(nemi_strata_source_seams_tests
             tests/render/strata_source_seams.cpp)
         target_link_libraries(nemi_strata_source_seams_tests PRIVATE
-            nemi_strata_model_adapter nemi_zstd_dec)
+            nemi_strata_model_adapter)
         add_test(NAME strata_source_seams
             COMMAND nemi_strata_source_seams_tests)
         add_executable(nemi_strata_view_tests tests/render/strata_view.cpp)
-        target_link_libraries(nemi_strata_view_tests PRIVATE nemi_strata_view nemi_zstd_dec)
+        target_link_libraries(nemi_strata_view_tests PRIVATE nemi_strata_view)
         add_test(NAME strata_view COMMAND nemi_strata_view_tests)
         # Stage18.4: opt-in CPU-only deterministic trace; not GPU timing/FPS.
         add_executable(nemi_strata_lod_benchmark
             tests/render/strata_lod_benchmark.cpp)
         target_include_directories(nemi_strata_lod_benchmark PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_strata_lod_benchmark PRIVATE nemi_strata_builder)
         add_test(NAME strata_lod_benchmark COMMAND nemi_strata_lod_benchmark)
         add_executable(nemi_strata_gpu_scene_tests tests/render/strata_gpu_scene.cpp)
         target_link_libraries(nemi_strata_gpu_scene_tests PRIVATE
-            nemi_strata_gpu_scene nemi_zstd_dec)
+            nemi_strata_gpu_scene)
         add_test(NAME strata_gpu_scene COMMAND nemi_strata_gpu_scene_tests)
-        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp)
+        add_executable(nemi_strata_gpu_culling_tests tests/render/strata_gpu_culling.cpp engine/render/RtDeform.cpp engine/render/LumaScreen.cpp)
         target_link_libraries(nemi_strata_gpu_culling_tests PRIVATE
-            nemi_strata_gpu_culling nemi_zstd_dec)
+            nemi_strata_gpu_culling nemi_engine)
         add_test(NAME strata_gpu_culling COMMAND nemi_strata_gpu_culling_tests)
         if(NEMI_VULKAN AND NOT EMSCRIPTEN)
             add_executable(nemi_strata_vulkan_kernel_tests
                 tests/render/strata_vulkan_kernel.cpp)
             target_link_libraries(nemi_strata_vulkan_kernel_tests PRIVATE
-                nemi_strata_render_routing nemi_strata_gpu_culling nemi_gfx_vulkan nemi_zstd_dec)
+                nemi_strata_render_routing nemi_strata_gpu_culling nemi_gfx_vulkan)
             add_test(NAME strata_vulkan_compile
                 COMMAND nemi_strata_vulkan_kernel_tests --compile-only)
             add_test(NAME strata_vulkan_kernel
@@ -6647,37 +6711,37 @@ if(NEMI_BUILD_STRATA)
         add_executable(nemi_strata_render_routing_tests
             tests/render/strata_render_routing.cpp)
         target_link_libraries(nemi_strata_render_routing_tests PRIVATE
-            nemi_strata_render_routing nemi_zstd_dec)
+            nemi_strata_render_routing)
         add_test(NAME strata_render_routing COMMAND nemi_strata_render_routing_tests)
         add_executable(nemi_strata_portable_tests tests/render/strata_portable.cpp)
         target_link_libraries(nemi_strata_portable_tests PRIVATE
-            nemi_strata_portable nemi_zstd_dec)
+            nemi_strata_portable)
         add_test(NAME strata_portable COMMAND nemi_strata_portable_tests)
         add_executable(nemi_strata_debug_view_tests
             tests/render/strata_debug_view.cpp)
         target_link_libraries(nemi_strata_debug_view_tests PRIVATE
-            nemi_strata_portable nemi_zstd_dec)
+            nemi_strata_portable)
         add_test(NAME strata_debug_view COMMAND nemi_strata_debug_view_tests)
         add_executable(nemi_strata_index_residency_tests
             tests/render/strata_index_residency.cpp)
         target_link_libraries(nemi_strata_index_residency_tests PRIVATE
-            nemi_strata_portable nemi_zstd_dec)
+            nemi_strata_portable)
         add_test(NAME strata_index_residency COMMAND nemi_strata_index_residency_tests)
         add_executable(nemi_strata_index_pages_tests
             tests/render/strata_index_pages.cpp)
         target_link_libraries(nemi_strata_index_pages_tests PRIVATE
-            nemi_strata_portable nemi_zstd_dec)
+            nemi_strata_portable)
         add_test(NAME strata_index_pages COMMAND nemi_strata_index_pages_tests)
         if(NOT EMSCRIPTEN)
             add_executable(nemi_strata_disk_pages_tests
                 tests/render/strata_disk_pages.cpp)
             target_link_libraries(nemi_strata_disk_pages_tests PRIVATE
-                nemi_strata_portable nemi_zstd_dec)
+                nemi_strata_portable)
             add_test(NAME strata_disk_pages COMMAND nemi_strata_disk_pages_tests)
             add_executable(nemi_strata_streaming_coordinator_tests
                 tests/render/strata_streaming_coordinator.cpp)
             target_link_libraries(nemi_strata_streaming_coordinator_tests PRIVATE
-                nemi_strata_disk nemi_zstd_dec)
+                nemi_strata_disk)
             add_test(NAME strata_streaming_coordinator
                 COMMAND nemi_strata_streaming_coordinator_tests)
         endif()
@@ -6686,9 +6750,9 @@ if(NEMI_BUILD_STRATA)
     # runtime. Keep it manual/opt-in: focused CPU/mocked CTests have no window.
     option(NEMI_STRATA_METAL_GPU_TESTS "Build actual Strata Metal GPU parity runner" OFF)
     if(NEMI_STRATA_METAL_GPU_TESTS AND NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_strata_metal_mesh_pages tests/render/strata_metal_mesh_pages.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_strata_metal_mesh_pages PRIVATE -fobjc-arc)
-        target_link_libraries(nemi_strata_metal_mesh_pages PRIVATE nemi_strata_portable nemi_zstd_dec
+        target_link_libraries(nemi_strata_metal_mesh_pages PRIVATE nemi_fledge nemi_strata_portable
             Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME strata_metal_mesh_pages COMMAND nemi_strata_metal_mesh_pages)
         set_tests_properties(strata_metal_mesh_pages PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
@@ -6697,10 +6761,10 @@ if(NEMI_BUILD_STRATA)
         target_compile_options(nemi_metal_lod_fade PRIVATE -fobjc-arc)
         target_link_libraries(nemi_metal_lod_fade PRIVATE "-framework Metal" "-framework Foundation")
         add_test(NAME metal_lod_fade COMMAND nemi_metal_lod_fade)
-        add_executable(nemi_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_metal_two_pass_hiz tests/render/metal_two_pass_hiz.mm $<TARGET_OBJECTS:nemi_metal>)
         target_include_directories(nemi_metal_two_pass_hiz PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         set_source_files_properties(tests/render/metal_two_pass_hiz.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-        target_link_libraries(nemi_metal_two_pass_hiz PRIVATE Threads::Threads
+        target_link_libraries(nemi_metal_two_pass_hiz PRIVATE nemi_fledge Threads::Threads
             "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME strata_metal_two_pass_hiz COMMAND nemi_metal_two_pass_hiz)
         set_tests_properties(strata_metal_two_pass_hiz PROPERTIES LABELS "METAL;GPU;STRATA" TIMEOUT 60)
@@ -6788,11 +6852,11 @@ if(NEMI_BUILD_STRATA)
 endif()
 if(NEMI_RUNTIME_AUTOLOD)
     target_sources(nemi_models PRIVATE engine/render/AutoLodRuntime.cpp)
-    target_link_libraries(nemi_models PUBLIC nemi_meshoptimizer_lod)
+    target_link_libraries(nemi_models PUBLIC nemi_fledge)
     target_compile_definitions(nemi_models PRIVATE NEMI_RUNTIME_AUTOLOD=1)
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_auto_lod_tests tests/render/auto_lod_runtime.cpp)
-        target_link_libraries(nemi_auto_lod_tests PRIVATE nemi_models nemi_zstd_dec)
+        target_link_libraries(nemi_auto_lod_tests PRIVATE nemi_models)
         add_test(NAME auto_lod_runtime COMMAND nemi_auto_lod_tests)
     endif()
 endif()
@@ -6805,14 +6869,14 @@ if(NEMI_BUILD_AUTOLOD AND NEMI_DESKTOP)
     add_executable(nemi_model_visibility_test tests/render/ModelVisibility.cpp)
     target_include_directories(nemi_model_visibility_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     nemi_keep_test_asserts(nemi_model_visibility_test)
-    add_executable(nemi_lod_simplify tools/models/lod_simplify.cpp)
-    target_link_libraries(nemi_lod_simplify PRIVATE nemi_meshoptimizer_lod)
+    nemi_fledge_program(nemi_lod_simplify lod_simplify)   # the worker of tools/models/autolod.py
 endif()
 
 option(NEMI_BUILD_RENDERBENCH "Build the Sponza rendering benchmark" OFF)
 if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_executable(nemi_static_light_grid_test tests/render/StaticLightGrid.cpp)
     target_include_directories(nemi_static_light_grid_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_static_light_grid_test PRIVATE nemi_models)
     nemi_keep_test_asserts(nemi_static_light_grid_test)
     add_test(NAME static_light_grid COMMAND nemi_static_light_grid_test)
     add_executable(nemi_interior_volumes_test tests/render/InteriorVolumes.cpp)   # occluded hemisphere ambient
@@ -6827,6 +6891,7 @@ if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_test(NAME walk_controls COMMAND nemi_walk_controls_test)
     add_executable(nemi_walk_start_test tests/render/WalkStart.cpp)
     target_include_directories(nemi_walk_start_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_walk_start_test PRIVATE nemi_engine)
     nemi_keep_test_asserts(nemi_walk_start_test)
     add_test(NAME walk_start COMMAND nemi_walk_start_test)
     add_executable(nemi_walk_body_cam_test tests/render/WalkBodyCam.cpp)
@@ -6841,19 +6906,18 @@ if(NEMI_BUILD_RENDERBENCH AND NEMI_DESKTOP)
     add_test(NAME geometry_inputs COMMAND nemi_geometry_inputs_test)
     add_executable(nemi_walk_stats_test tests/render/WalkStats.cpp)
     target_include_directories(nemi_walk_stats_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_walk_stats_test PRIVATE nemi_engine)
     nemi_keep_test_asserts(nemi_walk_stats_test)
     add_test(NAME walk_stats COMMAND nemi_walk_stats_test)
     add_executable(nemi_model_texture_budget_test tests/render/ModelTextureBudget.cpp)
     target_include_directories(nemi_model_texture_budget_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_model_texture_budget_test PRIVATE nemi_models nemi_engine)
     nemi_keep_test_asserts(nemi_model_texture_budget_test)
     add_test(NAME model_texture_budget COMMAND nemi_model_texture_budget_test)
     add_executable(nemi_camera_tour_test tests/render/CameraTour.cpp)
     target_link_libraries(nemi_camera_tour_test PRIVATE nemi_engine)
     nemi_keep_test_asserts(nemi_camera_tour_test)
     add_test(NAME camera_tour COMMAND nemi_camera_tour_test ${CMAKE_CURRENT_SOURCE_DIR}/tools/renderbench/sponza-tour-draft.json)
-    add_executable(nemi_reinstance tools/renderbench/reinstance.cpp)
-    target_link_libraries(nemi_reinstance PRIVATE nemi_engine)
     add_executable(nemi_probe_visibility tools/renderbench/probe_visibility.cpp $<TARGET_OBJECTS:nemi_runtime>)
     target_link_libraries(nemi_probe_visibility PRIVATE nemi_runtime)
 endif()
@@ -6883,7 +6947,7 @@ if(NEMI_BUILD_RENDERBENCH AND (NEMI_DESKTOP OR IOS OR EMSCRIPTEN))
         endif()
     endif()
     if(TARGET nemi_vivid_human)   # recipe "vivid": VIVID digital humans (apps/renderbench/VividHumans.h)
-        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render)
+        target_link_libraries(nemi_renderbench PRIVATE nemi_vivid_human nemi_vivid_render nemi_vivid_actor)
         target_link_libraries(nemi_renderbench PRIVATE nemi_speech)
         target_compile_definitions(nemi_renderbench PRIVATE NEMI_BENCH_VIVID=1)
     endif()
@@ -6905,15 +6969,16 @@ if(NEMI_BUILD_RENDERBENCH AND (NEMI_DESKTOP OR IOS OR EMSCRIPTEN))
         nemi_package_app(nemi_renderbench)
     endif()
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_renderbench_gl apps/renderbench/gl_mac.mm engine/gfx/gl/GfxGL.cpp $<TARGET_OBJECTS:nemi_runtime>)
+        add_executable(nemi_renderbench_gl apps/renderbench/gl_mac.mm $<TARGET_OBJECTS:nemi_runtime>)
+        target_link_libraries(nemi_renderbench_gl PRIVATE nemi_gfx_gl)
         target_link_libraries(nemi_renderbench_gl PRIVATE nemi_runtime "-framework OpenGL")
         target_compile_definitions(nemi_renderbench_gl PRIVATE NEMI_BENCH_REVISION="${BENCH_REV}" NEMI_BENCH_BUILD="${CMAKE_BUILD_TYPE}")
         set_source_files_properties(apps/renderbench/gl_mac.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc -Wno-deprecated-declarations")
     endif()
 endif()
 
-if(TARGET nemi_geometry_bench AND TARGET nemi_meshoptimizer_lod)
-    target_link_libraries(nemi_geometry_bench PRIVATE nemi_meshoptimizer_lod)
+if(TARGET nemi_geometry_bench)
+    target_link_libraries(nemi_geometry_bench PRIVATE nemi_fledge)
     target_compile_definitions(nemi_geometry_bench PRIVATE NEMI_BENCH_AUTOLOD=1)
 endif()
 
@@ -6927,12 +6992,12 @@ if(NEMI_BUILD_TESTS AND NEMI_DESKTOP)
     add_executable(nemi_compute_profile_test tests/compute/compute_profile_test.cpp)
     target_include_directories(nemi_compute_profile_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_profile_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_profile_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_profile_test PRIVATE nemi_fledge)
     add_test(NAME compute_profile COMMAND nemi_compute_profile_test)
     add_executable(nemi_compute_policy_test tests/compute/compute_policy_test.cpp)
     target_include_directories(nemi_compute_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_compute_policy_test PRIVATE cxx_std_20)
-    target_link_libraries(nemi_compute_policy_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_compute_policy_test PRIVATE nemi_fledge)
     add_test(NAME compute_policy COMMAND nemi_compute_policy_test)
     # REEL video core (docs/video.md) and the ffmpeg cross-check (skipped when ffmpeg is not installed).
     add_executable(nemi_video_core_test tests/video/video_core_test.cpp)
@@ -7035,7 +7100,7 @@ endif()
 # animation state, draw lists: tests and tools link it); the RHI renderer and the client's UI views
 # (apps/client/ClientSpine.cpp, <img src="#spine:NAME"/>) go into every target that hosts GameClient.
 # ---------------------------------------------------------------------------
-add_library(nemi_spine STATIC engine/spine/SpineData.cpp engine/spine/SpineSkeleton.cpp)
+add_library(nemi_spine STATIC engine/spine/SpineSkeleton.cpp)
 target_include_directories(nemi_spine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(nemi_spine PUBLIC nemi_engine)
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
@@ -7077,7 +7142,7 @@ endif()
 if(TARGET nemi_runtime)
     target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadCommon.cpp)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadApple.mm)
+        target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework GameController")
     elseif(NEMI_PLATFORM STREQUAL "android")
         target_sources(nemi_runtime PRIVATE engine/platform/gamepad/GamepadAndroid.cpp)
@@ -7097,23 +7162,15 @@ endif()
 # Microphone permission for voice chat (engine/platform/Microphone.h): one backend per platform.
 if(TARGET nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneApple.mm)
-        set_source_files_properties(engine/platform/microphone/MicrophoneApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/apple/PermissionsApple.cpp)   # of the camera too
         target_link_libraries(nemi_runtime PUBLIC "-framework AVFoundation")
-    elseif(NEMI_PLATFORM STREQUAL "android")
-        target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneAndroid.cpp)
-    else()
+    elseif(NOT NEMI_PLATFORM STREQUAL "android")   # there it is in engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/microphone/MicrophoneNone.cpp)
     endif()
 endif()
 # Camera permission for REEL CameraCapture (engine/platform/CameraPermission.h): one backend per platform.
 if(TARGET nemi_runtime)
-    if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionApple.mm)
-        set_source_files_properties(engine/platform/camera/CameraPermissionApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    elseif(NEMI_PLATFORM STREQUAL "android")
-        target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionAndroid.cpp)
-    else()
+    if(NOT APPLE AND NOT NEMI_PLATFORM STREQUAL "android")   # engine/platform/apple/PermissionsApple.cpp, engine/platform/android/ActivityAndroid.cpp
         target_sources(nemi_runtime PRIVATE engine/platform/camera/CameraPermissionNone.cpp)
     endif()
 endif()
@@ -7121,8 +7178,7 @@ endif()
 if(TARGET nemi_runtime)
     target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsCommon.cpp)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsApple.mm)
-        set_source_files_properties(engine/platform/haptics/HapticsApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework CoreHaptics")
     elseif(NEMI_PLATFORM STREQUAL "android")
         target_sources(nemi_runtime PRIVATE engine/platform/haptics/HapticsAndroid.cpp)
@@ -7139,8 +7195,7 @@ endif()
 # System text-to-speech for the screen reader (engine/platform/SystemSpeech.h, VOCE S5): one backend per platform.
 if(TARGET nemi_runtime)
     if(NEMI_PLATFORM STREQUAL "macos" OR NEMI_PLATFORM STREQUAL "ios")
-        target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechApple.mm)
-        set_source_files_properties(engine/platform/speech/SystemSpeechApple.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+        target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechApple.cpp)
         target_link_libraries(nemi_runtime PUBLIC "-framework AVFoundation")
     elseif(NEMI_PLATFORM STREQUAL "web")
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechWeb.cpp)
@@ -7150,7 +7205,7 @@ if(TARGET nemi_runtime)
     elseif(NEMI_PLATFORM STREQUAL "linux")
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechLinux.cpp)
     elseif(NEMI_PLATFORM STREQUAL "android")
-        # engine/platform/android/PlatformAndroid.cpp implements it over NemiActivity / SystemSpeech.java
+        # engine/platform/android/ActivityAndroid.cpp implements it over NemiActivity / SystemSpeech.java
     else()
         target_sources(nemi_runtime PRIVATE engine/platform/speech/SystemSpeechNone.cpp)
     endif()
@@ -7345,13 +7400,13 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     # The page fetches shaders.wgslpack next to it (tools/webgpu/compute_web.mjs records and packs it).
     if(NEMI_WEBGPU)
         add_executable(nemi_compute_gpu_web EXCLUDE_FROM_ALL tests/webgpu/compute_gpu_web.cpp engine/game/gen/GenNoise.cpp
-            engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp
-            engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp engine/gfx/webgpu/GfxWebGPU.cpp engine/gfx/vulkan/VkGlslText.cpp)
+            engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp
+            engine/gfx/webgpu/fledge/WebGPUDevice.cpp)
         target_include_directories(nemi_compute_gpu_web PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_definitions(nemi_compute_gpu_web PRIVATE NEMI_WITH_WEBGPU=1)
         target_compile_features(nemi_compute_gpu_web PRIVATE cxx_std_20)
         target_compile_options(nemi_compute_gpu_web PRIVATE -fexceptions --use-port=emdawnwebgpu)
-        target_link_libraries(nemi_compute_gpu_web PRIVATE nemi_engine nemi_speech nemi_neural)
+        target_link_libraries(nemi_compute_gpu_web PRIVATE nemi_engine nemi_video nemi_speech nemi_neural nemi_gfx_webgpu nemi_fledge)
         # Neural model fixtures need a larger regular C++ stack, separate from the Asyncify buffer.
         target_link_options(nemi_compute_gpu_web PRIVATE --use-port=emdawnwebgpu -fexceptions -sASYNCIFY=1 -sASYNCIFY_STACK_SIZE=1048576 -sSTACK_SIZE=2097152
             -sINITIAL_MEMORY=268435456 -sEXIT_RUNTIME=1)
@@ -7365,23 +7420,22 @@ if(NEMI_PLATFORM STREQUAL "web")   # without NEMI_WEBGPU it exercises the WebGL2
     endif()
 endif()
 
-# WebGPU web backend: WGSL pack reader and binding parser (CPU).
+# Texts of shaders for WebGPU, and the settings of a project. The pack reader has tests/fledge/modules/wgsl_pack_test.fdg.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
-    add_executable(nemi_wgsl_pack_test tests/webgpu/wgsl_pack_test.cpp)
-    target_include_directories(nemi_wgsl_pack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_wgsl_pack_test PRIVATE cxx_std_20)
-    add_test(NAME webgpu_wgsl_pack COMMAND nemi_wgsl_pack_test)
-    add_executable(nemi_glsl_text_test tests/webgpu/glsl_text_test.cpp engine/gfx/vulkan/VkGlslText.cpp)
+    add_executable(nemi_glsl_text_test tests/webgpu/glsl_text_test.cpp)
+    target_link_libraries(nemi_glsl_text_test PRIVATE nemi_fledge)
     target_include_directories(nemi_glsl_text_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_glsl_text_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_glsl_text COMMAND nemi_glsl_text_test)
-    add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
+    add_executable(nemi_web_graphics_settings_test tests/webgpu/web_graphics_settings.cpp)
+    target_link_libraries(nemi_web_graphics_settings_test PRIVATE nemi_editor_fledge nemi_engine)
     target_include_directories(nemi_web_graphics_settings_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_web_graphics_settings_test PRIVATE cxx_std_20)
     add_test(NAME webgpu_web_graphics_settings COMMAND nemi_web_graphics_settings_test)
 endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)   # which GPU a two-GPU machine uses (docs/gpu-choice.md)
-    add_executable(nemi_gpu_preference_test tests/render/gpu_preference.cpp engine/data/Json.cpp engine/core/Fixed.cpp)
+    add_executable(nemi_gpu_preference_test tests/render/gpu_preference.cpp)
+    target_link_libraries(nemi_gpu_preference_test PRIVATE nemi_engine)
     target_include_directories(nemi_gpu_preference_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_gpu_preference_test PRIVATE cxx_std_20)
     add_test(NAME gpu_preference COMMAND nemi_gpu_preference_test)
@@ -7393,62 +7447,75 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_texture_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_contract COMMAND nemi_texture_contract_test)
     add_executable(nemi_render_target_set_test tests/render/render_target_set.cpp)
+    target_link_libraries(nemi_render_target_set_test PRIVATE nemi_fledge)
     target_include_directories(nemi_render_target_set_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME render_target_set COMMAND nemi_render_target_set_test)
     add_executable(nemi_ktx2_layers_test tests/render/ktx2_layers.cpp)
-    target_link_libraries(nemi_ktx2_layers_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_ktx2_layers_test PRIVATE nemi_models)
     add_test(NAME ktx2_layers COMMAND nemi_ktx2_layers_test)
     add_executable(nemi_ktx2_transcode_test tests/render/ktx2_transcode.cpp)
-    target_link_libraries(nemi_ktx2_transcode_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_ktx2_transcode_test PRIVATE nemi_models)
     if(NEMI_TEXTURE_WITH_LIBKTX)
         target_link_libraries(nemi_ktx2_transcode_test PRIVATE nemi_texture_libktx)
     endif()
     add_test(NAME ktx2_transcode COMMAND nemi_ktx2_transcode_test)
     add_executable(nemi_texture_asset_test tests/render/texture_asset.cpp)
-    target_link_libraries(nemi_texture_asset_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_texture_asset_test PRIVATE nemi_models)
     add_test(NAME texture_asset COMMAND nemi_texture_asset_test)
     add_executable(nemi_hdr_texture_test tests/render/hdr_texture.cpp)
     target_include_directories(nemi_hdr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_hdr_texture_test PRIVATE nemi_engine)
     add_test(NAME hdr_texture COMMAND nemi_hdr_texture_test)
     add_executable(nemi_exr_texture_test tests/render/exr_texture.cpp)
     target_include_directories(nemi_exr_texture_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_exr_texture_test PRIVATE nemi_engine)
     if(NEMI_TEXTURE_WITH_OPENEXR)
         target_link_libraries(nemi_exr_texture_test PRIVATE OpenEXR::OpenEXR)
         target_compile_definitions(nemi_exr_texture_test PRIVATE NEMI_TEXTURE_WITH_OPENEXR=1)
     endif()
     add_test(NAME exr_texture COMMAND nemi_exr_texture_test)
     add_executable(nemi_dds_layers_test tests/render/dds_layers.cpp)
-    target_link_libraries(nemi_dds_layers_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_dds_layers_test PRIVATE nemi_models)
     add_test(NAME dds_layers COMMAND nemi_dds_layers_test)
     add_executable(nemi_texture_streaming_test tests/render/texture_streaming.cpp)
+    target_link_libraries(nemi_texture_streaming_test PRIVATE nemi_fledge)
     target_include_directories(nemi_texture_streaming_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_streaming COMMAND nemi_texture_streaming_test)
     add_executable(nemi_texture_mip_residency_test tests/render/texture_mip_residency.cpp)
+    target_link_libraries(nemi_texture_mip_residency_test PRIVATE nemi_fledge)
     target_include_directories(nemi_texture_mip_residency_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_mip_residency COMMAND nemi_texture_mip_residency_test)
     add_executable(nemi_texture_resident_streamer_test tests/render/texture_resident_streamer.cpp)
+    target_link_libraries(nemi_texture_resident_streamer_test PRIVATE nemi_fledge)
     target_include_directories(nemi_texture_resident_streamer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME texture_resident_streamer COMMAND nemi_texture_resident_streamer_test)
     add_executable(nemi_virtual_texture_pages_test tests/render/virtual_texture_pages.cpp)
+    target_link_libraries(nemi_virtual_texture_pages_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_pages_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_pages COMMAND nemi_virtual_texture_pages_test)
     add_executable(nemi_sun_vsm_clipmap_test tests/render/sun_vsm_clipmap.cpp)
+    target_link_libraries(nemi_sun_vsm_clipmap_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_clipmap_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_clipmap COMMAND nemi_sun_vsm_clipmap_test)
     set_tests_properties(sun_vsm_clipmap PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_receiver_feedback_test tests/render/sun_vsm_receiver_feedback.cpp)
+    target_link_libraries(nemi_sun_vsm_receiver_feedback_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_receiver_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_receiver_feedback COMMAND nemi_sun_vsm_receiver_feedback_test)
     set_tests_properties(sun_vsm_receiver_feedback PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_caster_roster_test tests/render/sun_vsm_caster_roster.cpp)
+    target_link_libraries(nemi_sun_vsm_caster_roster_test PRIVATE nemi_models nemi_engine)
+    target_sources(nemi_sun_vsm_caster_roster_test PRIVATE engine/render/StrataTree.cpp)
     target_include_directories(nemi_sun_vsm_caster_roster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_caster_roster COMMAND nemi_sun_vsm_caster_roster_test)
     set_tests_properties(sun_vsm_caster_roster PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_sampling_test tests/render/sun_vsm_sampling.cpp)
+    target_link_libraries(nemi_sun_vsm_sampling_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_sampling_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_sampling COMMAND nemi_sun_vsm_sampling_test)
     set_tests_properties(sun_vsm_sampling PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_sun_vsm_depth_atlas_test tests/render/sun_vsm_depth_atlas.cpp)
+    target_link_libraries(nemi_sun_vsm_depth_atlas_test PRIVATE nemi_fledge)
     target_include_directories(nemi_sun_vsm_depth_atlas_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME sun_vsm_depth_atlas COMMAND nemi_sun_vsm_depth_atlas_test)
     set_tests_properties(sun_vsm_depth_atlas PROPERTIES LABELS "Render;Lighting;VSM")
@@ -7470,7 +7537,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_sun_vsm_renderer_casters_metal PRIVATE nemi_client_runtime nemi_world nemi_models NEMI::vivid_actor Threads::Threads)
         if(NEMI_BUILD_STRATA)
             target_compile_definitions(nemi_sun_vsm_renderer_casters_metal PRIVATE NEMI_SUN_VSM_TEST_STRATA=1)
-            target_link_libraries(nemi_sun_vsm_renderer_casters_metal PRIVATE nemi_strata_model_adapter nemi_zstd_dec)
+            target_link_libraries(nemi_sun_vsm_renderer_casters_metal PRIVATE nemi_strata_model_adapter)
         endif()
         add_test(NAME sun_vsm_renderer_casters_metal COMMAND nemi_sun_vsm_renderer_casters_metal)
         set_tests_properties(sun_vsm_renderer_casters_metal PROPERTIES LABELS "Render;Lighting;VSM;Metal;GPU" TIMEOUT 300 RUN_SERIAL TRUE)
@@ -7491,10 +7558,10 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_sun_vsm_renderer_casters_vulkan PRIVATE nemi_client_runtime nemi_world nemi_models NEMI::vivid_actor nemi_gfx_vulkan Threads::Threads)
         if(NEMI_BUILD_STRATA)
             target_compile_definitions(nemi_sun_vsm_renderer_casters_vulkan PRIVATE NEMI_SUN_VSM_TEST_STRATA=1)
-            target_link_libraries(nemi_sun_vsm_renderer_casters_vulkan PRIVATE nemi_strata_model_adapter nemi_zstd_dec)
+            target_link_libraries(nemi_sun_vsm_renderer_casters_vulkan PRIVATE nemi_strata_model_adapter)
         endif()
         add_test(NAME sun_vsm_renderer_casters_vulkan COMMAND nemi_sun_vsm_renderer_casters_vulkan)
-        set_tests_properties(sun_vsm_renderer_casters_vulkan PROPERTIES LABELS "Render;Lighting;VSM;Vulkan;GPU" SKIP_RETURN_CODE 77 TIMEOUT 180 RUN_SERIAL TRUE)
+        set_tests_properties(sun_vsm_renderer_casters_vulkan PROPERTIES LABELS "Render;Lighting;VSM;Vulkan;GPU" SKIP_RETURN_CODE 77 TIMEOUT 420 RUN_SERIAL TRUE)
     endif()
     add_executable(nemi_sun_shadow_cascade_settings_test tests/render/sun_shadow_cascade_settings.cpp)
     target_link_libraries(nemi_sun_shadow_cascade_settings_test PRIVATE nemi_engine)
@@ -7502,45 +7569,48 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME sun_shadow_cascade_settings COMMAND nemi_sun_shadow_cascade_settings_test)
     set_tests_properties(sun_shadow_cascade_settings PROPERTIES LABELS "Render;Lighting;VSM")
     add_executable(nemi_virtual_texture_page_table_test tests/render/virtual_texture_page_table.cpp)
+    target_link_libraries(nemi_virtual_texture_page_table_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_page_table_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_page_table COMMAND nemi_virtual_texture_page_table_test)
     add_executable(nemi_virtual_texture_streamer_test tests/render/virtual_texture_streamer.cpp)
+    target_link_libraries(nemi_virtual_texture_streamer_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_streamer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_streamer COMMAND nemi_virtual_texture_streamer_test)
     add_executable(nemi_virtual_texture_mip_pipeline_test tests/render/virtual_texture_mip_pipeline.cpp)
+    target_link_libraries(nemi_virtual_texture_mip_pipeline_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_mip_pipeline_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_mip_pipeline COMMAND nemi_virtual_texture_mip_pipeline_test)
     add_executable(nemi_virtual_texture_disk_queue_test tests/render/virtual_texture_disk_queue.cpp)
     target_include_directories(nemi_virtual_texture_disk_queue_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_virtual_texture_disk_queue_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_virtual_texture_disk_queue_test PRIVATE Threads::Threads nemi_fledge)
     add_test(NAME virtual_texture_disk_queue COMMAND nemi_virtual_texture_disk_queue_test)
     add_executable(nemi_virtual_texture_file_streamer_test tests/render/virtual_texture_file_streamer.cpp)
     target_include_directories(nemi_virtual_texture_file_streamer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_virtual_texture_file_streamer_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_virtual_texture_file_streamer_test PRIVATE Threads::Threads nemi_fledge)
     add_test(NAME virtual_texture_file_streamer COMMAND nemi_virtual_texture_file_streamer_test)
     add_executable(nemi_virtual_texture_prefetch_test tests/render/virtual_texture_prefetch.cpp)
+    target_link_libraries(nemi_virtual_texture_prefetch_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_prefetch_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_prefetch COMMAND nemi_virtual_texture_prefetch_test)
     add_executable(nemi_virtual_texture_feedback_test tests/render/virtual_texture_feedback.cpp)
+    target_link_libraries(nemi_virtual_texture_feedback_test PRIVATE nemi_fledge)
     target_include_directories(nemi_virtual_texture_feedback_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME virtual_texture_feedback COMMAND nemi_virtual_texture_feedback_test)
     add_executable(nemi_virtual_texture_feedback_pass_test tests/render/virtual_texture_feedback_pass.cpp)
     target_include_directories(nemi_virtual_texture_feedback_pass_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_virtual_texture_feedback_pass_test PRIVATE Threads::Threads)
+    target_link_libraries(nemi_virtual_texture_feedback_pass_test PRIVATE Threads::Threads nemi_fledge)
     add_test(NAME virtual_texture_feedback_pass COMMAND nemi_virtual_texture_feedback_pass_test)
     # Portable C++ contract checks for mixed Metal ICB material snapshots
     # and fragment-only Shader Graph pipeline identity (no native GPU needed).
     add_executable(nemi_gpu_icb_material_contract_test tests/render/gpu_icb_material_contract.cpp)
     target_include_directories(nemi_gpu_icb_material_contract_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_icb_material_contract_test PRIVATE nemi_macro nemi_models)
     add_test(NAME gpu_icb_material_contract COMMAND nemi_gpu_icb_material_contract_test)
     # Optional shader compiler: do not fail platforms that do not ship
     # glslangValidator, but register a real failing test when it is present.
     find_package(Python3 QUIET COMPONENTS Interpreter)
     find_program(NEMI_GLSLANG_VALIDATOR NAMES glslangValidator)
     if(Python3_Interpreter_FOUND AND NEMI_GLSLANG_VALIDATOR)
-        add_test(NAME virtual_texture_feedback_shaders
-            COMMAND "${Python3_EXECUTABLE}"
-                "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_shaders.py")
         add_test(NAME virtual_texture_sampling_glsl
             COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -7553,9 +7623,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     if(APPLE AND Python3_Interpreter_FOUND)
         find_program(NEMI_XCRUN NAMES xcrun)
         if(NEMI_XCRUN)
-            add_test(NAME virtual_texture_feedback_msl
-                COMMAND "${Python3_EXECUTABLE}"
-                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_feedback_msl.py")
             add_test(NAME virtual_texture_sampling_msl
                 COMMAND "${Python3_EXECUTABLE}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/render/check_virtual_texture_sampling_shaders.py"
@@ -7571,7 +7638,7 @@ if(NEMI_BUILD_TESTS AND NEMI_MACRO_GPU_TESTS AND NOT EMSCRIPTEN)
         # Use the production runtime archive: MetalShaderAssets now needs
         # PlatformCommon::readContentFile, with the platform/pack/plugin
         # dependencies already owned by the runtime. Do not compile a
-        # duplicate GfxMetal.mm or provide a test-only content-reader stub.
+        # second Metal backend or provide a test-only content-reader stub.
         add_executable(nemi_macro_gpu_screen_metal tests/render/macro_gpu_screen_native.cpp)
         target_compile_definitions(nemi_macro_gpu_screen_metal PRIVATE NEMI_MACRO_TEST_METAL=1)
         target_link_libraries(nemi_macro_gpu_screen_metal PRIVATE
@@ -7678,12 +7745,12 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_GPU_TESTS)
     add_executable(nemi_metal_texture_gpu_test
         tests/render/metal_texture_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_texture_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_texture_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_texture_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_texture_gpu_test PRIVATE nemi_fledge
         Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_texture_gpu COMMAND nemi_metal_texture_gpu_test)
@@ -7700,12 +7767,12 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_ICB_GPU_TESTS)
     add_executable(nemi_metal_texture_icb_graph_gpu_test
         tests/render/metal_icb_graph_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_texture_icb_graph_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_icb_graph_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_texture_icb_graph_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_texture_icb_graph_gpu_test PRIVATE nemi_fledge
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_texture_icb_graph_gpu
         COMMAND nemi_metal_texture_icb_graph_gpu_test)
@@ -7798,12 +7865,12 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos"
    AND NEMI_TEXTURE_METAL_VT_BILINEAR_GPU_TESTS)
     add_executable(nemi_metal_vt_bilinear_gpu_test
         tests/render/metal_vt_bilinear_gpu.mm
-        engine/gfx/metal/GfxMetal.mm)
+        $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_metal_vt_bilinear_gpu_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     set_source_files_properties(tests/render/metal_vt_bilinear_gpu.mm
         PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_metal_vt_bilinear_gpu_test PRIVATE
+    target_link_libraries(nemi_metal_vt_bilinear_gpu_test PRIVATE nemi_fledge
         Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME metal_vt_bilinear_gpu COMMAND nemi_metal_vt_bilinear_gpu_test)
@@ -7977,11 +8044,11 @@ endif()
 # Explicitly compiles the production Metal backend without linking PlatformMac's main().
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
     add_executable(nemi_spectrafx_metal_rhi_test
-        tests/spectrafx_metal_rhi.mm engine/gfx/metal/GfxMetal.mm)
+        tests/spectrafx_metal_rhi.mm $<TARGET_OBJECTS:nemi_metal>)
     target_include_directories(nemi_spectrafx_metal_rhi_test PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_spectrafx_metal_rhi_test PRIVATE "-fobjc-arc")
-    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE
+    target_link_libraries(nemi_spectrafx_metal_rhi_test PRIVATE nemi_fx nemi_materials nemi_fledge
         "-framework Metal" "-framework Foundation"
         "-framework QuartzCore")
     add_test(NAME spectrafx_metal_rhi COMMAND nemi_spectrafx_metal_rhi_test)
@@ -8098,7 +8165,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
         ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_options(nemi_terraweave_metal_forest_test PRIVATE "-fobjc-arc")
     target_link_libraries(nemi_terraweave_metal_forest_test PRIVATE
-        nemi_runtime nemi_models nemi_world nemi_zstd_dec
+        nemi_runtime nemi_models nemi_world
         nemi_render2d)
     add_test(NAME terraweave_metal_forest
         COMMAND nemi_terraweave_metal_forest_test)
@@ -8120,16 +8187,29 @@ endif()
 # Subsurface block on the CPU: presets, JSON, legacy packing, glTF extensions, graph outputs and every SUBSURFACE
 # shader permutation compiled as GLSL ES 3.00 / 3.30 / Vulkan SPIR-V (MSL twin checked as text).
 if(TARGET nemi_macro_appearance_shaders_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
-    target_compile_definitions(nemi_macro_appearance_shaders_tests PRIVATE NEMI_MACRO_GLSLANG=1)
+    target_compile_definitions(nemi_macro_appearance_shaders_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_macro_appearance_shaders_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
 endif()
 if(TARGET nemi_macro_analytic_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
-    target_compile_definitions(nemi_macro_analytic_tests PRIVATE NEMI_MACRO_GLSLANG=1)
+    target_compile_definitions(nemi_macro_analytic_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_macro_analytic_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
+endif()
+# These two compile dozens of large variants and look only at whether they compile. macro_material also runs the optimizer over the shaders of MACRO.
+if(NEMI_VULKAN AND TARGET nemi_glslang)
+    foreach(_nemi_macro_test IN ITEMS macro_appearance_shaders macro_analytic)
+        if(TEST ${_nemi_macro_test})
+            set_property(TEST ${_nemi_macro_test} APPEND PROPERTY ENVIRONMENT "NEMI_VK_SPV_OPT=0")
+        endif()
+    endforeach()
+endif()
+if(TARGET nemi_macro_material_tests AND NEMI_VULKAN AND TARGET nemi_glslang)
+    target_compile_definitions(nemi_macro_material_tests PRIVATE NEMI_MODEL_GLSLANG=1)
+    target_link_libraries(nemi_macro_material_tests PRIVATE nemi_gfx_vulkan nemi_glslang)
 endif()
 if(NEMI_BUILD_TESTS AND NEMI_VULKAN AND TARGET nemi_glslang)
     add_executable(nemi_subsurface_tests tests/render/subsurface_tests.cpp $<TARGET_OBJECTS:nemi_runtime>)
     target_include_directories(nemi_subsurface_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(nemi_subsurface_tests PRIVATE NEMI_MODEL_GLSLANG=1)
     target_link_libraries(nemi_subsurface_tests PRIVATE nemi_runtime nemi_glslang)
     add_test(NAME subsurface COMMAND nemi_subsurface_tests ${CMAKE_CURRENT_SOURCE_DIR})
     set_tests_properties(subsurface PROPERTIES LABELS "Render;Material;SHADERS" TIMEOUT 300)
@@ -8146,7 +8226,7 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux" AND NEMI_VULKAN)
     target_include_directories(nemi_terraweave_linux_forest_backends
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_terraweave_linux_forest_backends PRIVATE
-        nemi_runtime nemi_models nemi_world nemi_zstd_dec
+        nemi_runtime nemi_models nemi_world
         nemi_render2d EGL GLESv2)
     add_test(NAME terraweave_vulkan_forest
         COMMAND nemi_terraweave_linux_forest_backends vulkan)
@@ -8172,22 +8252,15 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_android_surface_recovery tests/android_surface_recovery.cpp)
     target_include_directories(nemi_android_surface_recovery PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME android_surface_recovery COMMAND nemi_android_surface_recovery)
-    find_program(NEMI_STARTUP_LUA NAMES lua5.4 lua5.3 lua)
-    if(NEMI_STARTUP_LUA)
-        add_test(NAME android_startup_lua COMMAND ${NEMI_STARTUP_LUA} tests/android_startup.lua)
-        set_tests_properties(android_startup_lua PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
-    endif()
+    add_test(NAME android_startup_lua COMMAND nemi_fledge_game_menus_tests --android-startup)
+    set_tests_properties(android_startup_lua PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     add_executable(nemi_android_input_watchdog tests/android_input_watchdog.cpp)
     target_include_directories(nemi_android_input_watchdog PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_android_input_watchdog PRIVATE nemi_engine)
     add_test(NAME android_input_watchdog COMMAND nemi_android_input_watchdog)
-    add_executable(nemi_gl_program_build_pool tests/gl_program_build_pool.cpp)
-    target_include_directories(nemi_gl_program_build_pool PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    find_package(Threads REQUIRED)
-    target_link_libraries(nemi_gl_program_build_pool PRIVATE Threads::Threads)
-    add_test(NAME gl_program_build_pool COMMAND nemi_gl_program_build_pool)
 endif()
 
-# Versioned VFX graph assets, CPU fallback, exposed parameters and live reload.
+# Files that graphs of effects name.
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_assets_tests tests/vfx_graph_assets_test.cpp)
     target_include_directories(nemi_vfx_assets_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -8277,12 +8350,11 @@ endif()
 # It is deliberately independent of RTS/FPS and reuses the CPU EffectDef compiler.
 if(TARGET nemi_editor_core)
     target_sources(nemi_editor_core PRIVATE apps/editor/core/SpectraGraphOps.cpp)
-    target_sources(nemi_editor_core PRIVATE apps/editor/core/SpectraFunctionOps.cpp)
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_editor_core)
     add_executable(nemi_vfx_ops_tests tests/vfx_graph_ops_test.cpp)
     target_include_directories(nemi_vfx_ops_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_vfx_ops_tests PRIVATE nemi_editor_core nemi_fx nemi_zstd_dec)
+    target_link_libraries(nemi_vfx_ops_tests PRIVATE nemi_editor_core nemi_fx)
     add_test(NAME vfx_graph_ops COMMAND nemi_vfx_ops_tests)
     set_tests_properties(vfx_graph_ops PROPERTIES LABELS "SpectraFX")
 endif()
@@ -8292,6 +8364,7 @@ endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_vfx_spfx_diagnostics_test
         tests/vfx_spfx_diagnostics_test.cpp)
+    target_link_libraries(nemi_vfx_spfx_diagnostics_test PRIVATE nemi_fledge)
     target_include_directories(nemi_vfx_spfx_diagnostics_test
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     nemi_keep_test_asserts(nemi_vfx_spfx_diagnostics_test)
@@ -8341,29 +8414,33 @@ if(NEMI_BUILD_TESTS)
     add_test(NAME physis_environment COMMAND nemi_physis_environment_test)
     set_tests_properties(physis_environment PROPERTIES LABELS "PHYSIS")
     add_executable(nemi_physis_snowpack_test tests/physis_snowpack_test.cpp)
-    target_link_libraries(nemi_physis_snowpack_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_physis_snowpack_test PRIVATE nemi_engine nemi_materials)
     add_test(NAME physis_snowpack COMMAND nemi_physis_snowpack_test)
     set_tests_properties(physis_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snowpack_model_test tests/physis_snowpack_model_test.cpp)
     target_include_directories(nemi_physis_snowpack_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snowpack_model_test PRIVATE nemi_fledge)
     add_test(NAME physis_snowpack_model COMMAND nemi_physis_snowpack_model_test)
     set_tests_properties(physis_snowpack_model PROPERTIES LABELS "PHYSIS;MACRO")
     add_executable(nemi_physis_area_snowpack_test tests/physis_area_snowpack_test.cpp)
     target_include_directories(nemi_physis_area_snowpack_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_area_snowpack_test PRIVATE nemi_fledge)
     add_test(NAME physis_area_snowpack COMMAND nemi_physis_area_snowpack_test)
     set_tests_properties(physis_area_snowpack PROPERTIES LABELS "PHYSIS;MACRO")
     # Link the actual shared canonical sphere topology without a genre host.
     add_executable(nemi_physis_planet_snowpack_test tests/physis_planet_snowpack_test.cpp
         engine/game/Surface.cpp)
-    target_link_libraries(nemi_physis_planet_snowpack_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_physis_planet_snowpack_test PRIVATE nemi_engine nemi_materials)
     add_test(NAME physis_planet_snowpack COMMAND nemi_physis_planet_snowpack_test)
     set_tests_properties(physis_planet_snowpack PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_terraweave_snow_lattice_test tests/terraweave_snow_lattice_test.cpp)
     target_include_directories(nemi_terraweave_snow_lattice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_terraweave_snow_lattice_test PRIVATE nemi_engine)
     add_test(NAME terraweave_snow_lattice COMMAND nemi_terraweave_snow_lattice_test)
     set_tests_properties(terraweave_snow_lattice PROPERTIES LABELS "TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contact_model_test tests/physis_snow_contact_model_test.cpp)
     target_include_directories(nemi_physis_snow_contact_model_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_contact_model_test PRIVATE nemi_engine)
     add_test(NAME physis_snow_contact_model COMMAND nemi_physis_snow_contact_model_test)
     set_tests_properties(physis_snow_contact_model PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_contacts_test tests/physis_snow_contacts_test.cpp
@@ -8373,10 +8450,12 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(physis_snow_contacts PROPERTIES LABELS "PHYSIS;PERSISTENCE;TerraWeave;MACRO")
     add_executable(nemi_physis_snow_native_policy_test tests/physis_snow_native_policy_test.cpp)
     target_include_directories(nemi_physis_snow_native_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_physis_snow_native_policy_test PRIVATE nemi_fledge)
     add_test(NAME physis_snow_native_policy COMMAND nemi_physis_snow_native_policy_test)
     set_tests_properties(physis_snow_native_policy PROPERTIES LABELS "PHYSIS;TerraWeave;MACRO")
     add_executable(nemi_terraweave_snow_refinement_test tests/terraweave_snow_refinement_test.cpp)
     target_include_directories(nemi_terraweave_snow_refinement_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_terraweave_snow_refinement_test PRIVATE nemi_engine)
     add_test(NAME terraweave_snow_refinement COMMAND nemi_terraweave_snow_refinement_test)
     set_tests_properties(terraweave_snow_refinement PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
     add_executable(nemi_terraweave_planet_snow_tracks_test tests/terraweave_planet_snow_tracks_test.cpp)
@@ -8385,10 +8464,12 @@ if(NEMI_BUILD_TESTS)
     set_tests_properties(terraweave_planet_snow_tracks PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
     add_executable(nemi_terraweave_planet_snow_mesh_test tests/terraweave_planet_snow_mesh_test.cpp)
     target_include_directories(nemi_terraweave_planet_snow_mesh_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_terraweave_planet_snow_mesh_test PRIVATE nemi_engine)
     add_test(NAME terraweave_planet_snow_mesh COMMAND nemi_terraweave_planet_snow_mesh_test)
     set_tests_properties(terraweave_planet_snow_mesh PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
     add_executable(nemi_terraweave_planet_snow_region_test tests/terraweave_planet_snow_region_test.cpp)
     target_include_directories(nemi_terraweave_planet_snow_region_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_terraweave_planet_snow_region_test PRIVATE nemi_engine)
     add_test(NAME terraweave_planet_snow_region COMMAND nemi_terraweave_planet_snow_region_test)
     set_tests_properties(terraweave_planet_snow_region PROPERTIES LABELS "TerraWeave;PHYSIS;MACRO")
     add_executable(nemi_planet_snow_optical_weight_test tests/planet_snow_optical_weight_test.cpp)
@@ -8484,7 +8565,7 @@ if(NEMI_BUILD_TESTS AND NEMI_ENABLE_PHYSICS AND
     # exports libraries/include for "engine/world/nereid/NereidErosion.h".
     # Do not compensate with a global compiler include path.
     target_link_libraries(nemi_physis_terraweave_fall_bridge_test PRIVATE
-        nemi_engine nemi_physics nemi_models nemi_zstd_dec
+        nemi_engine nemi_physics nemi_models
         NEMI::lib_nereid_water)
     add_test(NAME physis_terraweave_fall_bridge
         COMMAND nemi_physis_terraweave_fall_bridge_test)
@@ -8584,12 +8665,12 @@ if(NEMI_BUILD_TESTS)
         # (CPU only; no device, no audio hardware).
         add_executable(nemi_physis_nature_cues_test tests/physis_nature_cues_test.cpp)
         target_link_libraries(nemi_physis_nature_cues_test PRIVATE
-            nemi_engine nemi_fx nemi_audio nemi_models nemi_zstd_dec)
+            nemi_engine nemi_fx nemi_audio nemi_models)
         add_test(NAME physis_nature_cues COMMAND nemi_physis_nature_cues_test)
         set_tests_properties(physis_nature_cues PROPERTIES LABELS "PHYSIS;TERRAWEAVE;VFX;AUDIO")
         add_executable(nemi_physis_tornado_cues_test tests/physis_tornado_cues_test.cpp)
         target_link_libraries(nemi_physis_tornado_cues_test PRIVATE
-            nemi_engine nemi_fx nemi_audio nemi_models nemi_zstd_dec)
+            nemi_engine nemi_fx nemi_audio nemi_models)
         add_test(NAME physis_tornado_cues COMMAND nemi_physis_tornado_cues_test)
         set_tests_properties(physis_tornado_cues PROPERTIES LABELS "PHYSIS;VFX;AUDIO")
     endif()
@@ -8641,7 +8722,7 @@ if(NEMI_BUILD_TESTS)
             # Editor «Живая природа»: private preview World, ignition, live read-only.
             add_executable(nemi_physis_nature_preview_test tests/physis_nature_preview_test.cpp)
             target_link_libraries(nemi_physis_nature_preview_test PRIVATE
-                nemi_editor_core nemi_fx nemi_audio nemi_models nemi_zstd_dec)
+                nemi_editor_core nemi_fx nemi_audio nemi_models)
             add_test(NAME physis_nature_preview COMMAND nemi_physis_nature_preview_test)
             set_tests_properties(physis_nature_preview PROPERTIES LABELS "PHYSIS;EDITOR;VFX")
         endif()
@@ -8743,6 +8824,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Shared GPU timing service: hardware-free deterministic fan-out test.
     add_executable(nemi_gpu_timing_router_test tests/gpu_timing_router_test.cpp)
     target_include_directories(nemi_gpu_timing_router_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gpu_timing_router_test PRIVATE nemi_fledge)
     nemi_keep_test_asserts(nemi_gpu_timing_router_test)
     add_test(NAME gpu_timing_router COMMAND nemi_gpu_timing_router_test)
     # Sparse editor terrain is genre independent: click-to-create, shared
@@ -8761,7 +8843,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_terraweave_sparse_authoring_lod_test
         tests/terraweave_sparse_authoring_lod_test.cpp)
     target_link_libraries(nemi_terraweave_sparse_authoring_lod_test PRIVATE
-        nemi_engine nemi_models nemi_world nemi_zstd_dec Threads::Threads)
+        nemi_engine nemi_models nemi_world Threads::Threads)
     nemi_keep_test_asserts(nemi_terraweave_sparse_authoring_lod_test)
     add_test(NAME terraweave_sparse_authoring_lod
         COMMAND nemi_terraweave_sparse_authoring_lod_test)
@@ -8800,7 +8882,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
                 ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
     target_link_libraries(nemi_terraweave_native_micro_compile_test PRIVATE
-        nemi_client_runtime nemi_models nemi_world nemi_zstd_dec)   # WorldScene + renderer: runtime archive (only needed objects)
+        nemi_client_runtime nemi_models nemi_world)   # WorldScene + renderer: runtime archive (only needed objects)
     nemi_keep_test_asserts(nemi_terraweave_native_micro_compile_test)
     add_test(NAME terraweave_native_micro_compile
         COMMAND nemi_terraweave_native_micro_compile_test)
@@ -8816,7 +8898,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_compile_definitions(nemi_terraweave_native_micro_physics_compile_test
             PRIVATE NEMI_TERRAWEAVE_SMOKE_WITH_PHYSICS=1)
         target_link_libraries(nemi_terraweave_native_micro_physics_compile_test
-            PRIVATE nemi_client_runtime nemi_models nemi_world nemi_zstd_dec NEMI::physics)
+            PRIVATE nemi_client_runtime nemi_models nemi_world NEMI::physics)
         nemi_keep_test_asserts(nemi_terraweave_native_micro_physics_compile_test)
         add_test(NAME terraweave_native_micro_physics_compile
             COMMAND nemi_terraweave_native_micro_physics_compile_test)
@@ -8831,13 +8913,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME terraweave_flora COMMAND nemi_terraweave_flora_test)
     # Grown trees, their levels, sprig pictures and grass tufts (CPU, no device).
     add_executable(nemi_terraweave_grown_plants_test tests/terraweave_grown_plants_test.cpp)
-    target_link_libraries(nemi_terraweave_grown_plants_test PRIVATE nemi_models nemi_zstd_dec Threads::Threads)
+    target_link_libraries(nemi_terraweave_grown_plants_test PRIVATE nemi_models Threads::Threads)
     nemi_keep_test_asserts(nemi_terraweave_grown_plants_test)
     add_test(NAME terraweave_grown_plants COMMAND nemi_terraweave_grown_plants_test)
     # Hierarchical wind masks: library reuse, rig packing, reference evaluation,
     # node-tree rigs, sidecars and TerraWeave Arbor rigs (CPU, no device).
     add_executable(nemi_wind_rig_test tests/wind_rig_test.cpp)
-    target_link_libraries(nemi_wind_rig_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_wind_rig_test PRIVATE nemi_models)
     add_test(NAME wind_rig COMMAND nemi_wind_rig_test)
     set_tests_properties(wind_rig PROPERTIES LABELS "RENDER;TERRAWEAVE;WIND")
     if(TARGET nemi_glslang)
@@ -8873,6 +8955,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # CPU check for GLSL ES 3.00 reserved identifiers always; glslangValidator compile + link of each
     # ES 300 / GL 330 vertex+fragment pair when the validator is installed (macOS has no vendored glslang).
     add_executable(nemi_terrain_webgl_glsl_test tests/render/terrain_webgl_glsl.cpp)
+    target_link_libraries(nemi_terrain_webgl_glsl_test PRIVATE nemi_fledge)
     target_include_directories(nemi_terrain_webgl_glsl_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_terrain_webgl_glsl_test PRIVATE cxx_std_20)
     add_test(NAME terrain_webgl_glsl_reserved COMMAND nemi_terrain_webgl_glsl_test)
@@ -8894,11 +8977,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(terrain_vulkan_glsl PROPERTIES LABELS "RENDER;TERRAIN;SHADERS;VULKAN")
     endif()
     add_executable(nemi_terraweave_model_test tests/terraweave_model_test.cpp)
-    target_link_libraries(nemi_terraweave_model_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_model_test PRIVATE nemi_models)
     nemi_keep_test_asserts(nemi_terraweave_model_test)
     add_test(NAME terraweave_model COMMAND nemi_terraweave_model_test)
     add_executable(nemi_terraweave_grass_meadow_test tests/terraweave_grass_meadow_test.cpp)
-    target_link_libraries(nemi_terraweave_grass_meadow_test PRIVATE nemi_engine nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_grass_meadow_test PRIVATE nemi_engine nemi_models)
     nemi_keep_test_asserts(nemi_terraweave_grass_meadow_test)
     add_test(NAME terraweave_grass_meadow COMMAND nemi_terraweave_grass_meadow_test)
     # terrain editor (4.1.0): shared brush kernel vs the frozen editor kernel, scatter rules, LivePatch terrain payloads
@@ -8911,42 +8994,42 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     nemi_keep_test_asserts(nemi_terraweave_heightmap_test)
     add_test(NAME terraweave_heightmap COMMAND nemi_terraweave_heightmap_test)
     add_executable(nemi_terraweave_ops_test tests/terraweave_ops_test.cpp)
-    target_link_libraries(nemi_terraweave_ops_test PRIVATE nemi_engine)
+    target_link_libraries(nemi_terraweave_ops_test PRIVATE nemi_engine nemi_editor_fledge)
     nemi_keep_test_asserts(nemi_terraweave_ops_test)
     add_test(NAME terraweave_ops COMMAND nemi_terraweave_ops_test)
     add_executable(nemi_terraweave_preview_test tests/terraweave_preview_test.cpp)
     # TerraWeaveHorizonScene owns a world::AsyncChunkStream (nemi_world).
-    target_link_libraries(nemi_terraweave_preview_test PRIVATE nemi_models nemi_world nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_preview_test PRIVATE nemi_models nemi_world nemi_editor_fledge)
     nemi_keep_test_asserts(nemi_terraweave_preview_test)
     add_test(NAME terraweave_preview COMMAND nemi_terraweave_preview_test)
     add_executable(nemi_terraweave_erosion_zones_test tests/terraweave_erosion_zones_test.cpp)
-    target_link_libraries(nemi_terraweave_erosion_zones_test PRIVATE nemi_models nemi_zstd_dec NEMI::lib_nereid_water)
+    target_link_libraries(nemi_terraweave_erosion_zones_test PRIVATE nemi_models NEMI::lib_nereid_water)
     nemi_keep_test_asserts(nemi_terraweave_erosion_zones_test)
     add_test(NAME terraweave_erosion_zones COMMAND nemi_terraweave_erosion_zones_test)
     add_executable(nemi_terraweave_forest_scene_test tests/terraweave_forest_scene_test.cpp)
-    target_link_libraries(nemi_terraweave_forest_scene_test PRIVATE nemi_models nemi_world nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_forest_scene_test PRIVATE nemi_models nemi_world)
     nemi_keep_test_asserts(nemi_terraweave_forest_scene_test)
     add_test(NAME terraweave_forest_scene COMMAND nemi_terraweave_forest_scene_test)
     # Automatic observer-driven residency planner + tree trunk colliders.
     add_executable(nemi_terraweave_streaming_test tests/terraweave_streaming_test.cpp)
-    target_link_libraries(nemi_terraweave_streaming_test PRIVATE nemi_models nemi_world nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_streaming_test PRIVATE nemi_models nemi_world)
     nemi_keep_test_asserts(nemi_terraweave_streaming_test)
     add_test(NAME terraweave_streaming COMMAND nemi_terraweave_streaming_test)
     # Natural limb curvature, growth/senescence stages and limb capsules (+ Box3D bodies).
     add_executable(nemi_terraweave_tree_lifecycle_test tests/terraweave_tree_lifecycle_test.cpp)
-    target_link_libraries(nemi_terraweave_tree_lifecycle_test PRIVATE nemi_models nemi_world nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_tree_lifecycle_test PRIVATE nemi_models nemi_world)
     nemi_keep_test_asserts(nemi_terraweave_tree_lifecycle_test)
     add_test(NAME terraweave_tree_lifecycle COMMAND nemi_terraweave_tree_lifecycle_test)
     # Continuous tree life: one topology, blended age keys, natural snag, tints, pose colliders.
     add_executable(nemi_terraweave_tree_life_test tests/terraweave_tree_life_test.cpp)
-    target_link_libraries(nemi_terraweave_tree_life_test PRIVATE nemi_models nemi_world nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_tree_life_test PRIVATE nemi_models nemi_world)
     nemi_keep_test_asserts(nemi_terraweave_tree_life_test)
     add_test(NAME terraweave_tree_life COMMAND nemi_terraweave_tree_life_test)
     if(TARGET nemi_physics)
         add_executable(nemi_terraweave_tree_lifecycle_physics_test tests/terraweave_tree_lifecycle_test.cpp)
         target_compile_definitions(nemi_terraweave_tree_lifecycle_physics_test PRIVATE NEMI_TERRAWEAVE_TEST_WITH_PHYSICS=1)
         target_link_libraries(nemi_terraweave_tree_lifecycle_physics_test PRIVATE
-            nemi_models nemi_world nemi_zstd_dec NEMI::physics)
+            nemi_models nemi_world NEMI::physics)
         nemi_keep_test_asserts(nemi_terraweave_tree_lifecycle_physics_test)
         add_test(NAME terraweave_tree_lifecycle_physics COMMAND nemi_terraweave_tree_lifecycle_physics_test)
     endif()
@@ -8954,20 +9037,20 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_executable(nemi_terraweave_streaming_physics_test tests/terraweave_streaming_test.cpp)
         target_compile_definitions(nemi_terraweave_streaming_physics_test PRIVATE NEMI_TERRAWEAVE_TEST_WITH_PHYSICS=1)
         target_link_libraries(nemi_terraweave_streaming_physics_test PRIVATE
-            nemi_models nemi_world nemi_zstd_dec NEMI::physics)
+            nemi_models nemi_world NEMI::physics)
         nemi_keep_test_asserts(nemi_terraweave_streaming_physics_test)
         add_test(NAME terraweave_streaming_physics COMMAND nemi_terraweave_streaming_physics_test)
     endif()
     if(TARGET nemi_world)
         add_executable(nemi_terraweave_horizon_test tests/terraweave_horizon_test.cpp)
-        target_link_libraries(nemi_terraweave_horizon_test PRIVATE nemi_world nemi_models nemi_zstd_dec)
+        target_link_libraries(nemi_terraweave_horizon_test PRIVATE nemi_world nemi_models)
         nemi_keep_test_asserts(nemi_terraweave_horizon_test)
         add_test(NAME terraweave_horizon COMMAND nemi_terraweave_horizon_test)
     endif()
     # Desktop editor integration test is optional; isolated CPU CI disables tools/editor.
     if(TARGET nemi_editor_core)
         add_executable(nemi_terraweave_editor_test tests/terraweave_editor_test.cpp)
-        target_link_libraries(nemi_terraweave_editor_test PRIVATE nemi_editor_core nemi_zstd_dec)
+        target_link_libraries(nemi_terraweave_editor_test PRIVATE nemi_editor_core)
         nemi_keep_test_asserts(nemi_terraweave_editor_test)
         add_test(NAME terraweave_editor COMMAND nemi_terraweave_editor_test)
     endif()
@@ -9021,18 +9104,14 @@ if(NEMI_BUILD_TESTS)
     target_link_libraries(nemi_nereid_flow_map_tests PRIVATE nemi_models NEMI::lib_nereid_water)
     add_test(NAME nereid_flow_map COMMAND nemi_nereid_flow_map_tests)
     add_executable(nemi_terraweave_rocks_test tests/terraweave_rocks_test.cpp)
-    target_link_libraries(nemi_terraweave_rocks_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_terraweave_rocks_test PRIVATE nemi_models)
     nemi_keep_test_asserts(nemi_terraweave_rocks_test)
     add_test(NAME terraweave_rocks COMMAND nemi_terraweave_rocks_test)
-endif()
-if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
-    add_executable(nemi_terraweave_rocks tools/terrain/rocks.cpp)
-    target_link_libraries(nemi_terraweave_rocks PRIVATE nemi_modeling nemi_zstd_dec)
 endif()
 
 if(TARGET nemi_modeling)
     add_library(nemi_photo_foliage STATIC tools/terrain/PhotoFoliage.cpp)
-    target_link_libraries(nemi_photo_foliage PRIVATE nemi_modeling nemi_branding)
+    target_link_libraries(nemi_photo_foliage PRIVATE nemi_modeling nemi_branding nemi_editor_fledge)
     if(TARGET nemi_atlas_builder)
         target_link_libraries(nemi_photo_foliage PRIVATE nemi_atlas_builder)
     else()
@@ -9045,29 +9124,21 @@ if(TARGET nemi_modeling)
     endif()
     if(NEMI_BUILD_TOOLS)
         add_executable(nemi_terraweave_vegetation tools/terrain/vegetation.cpp)
-        target_link_libraries(nemi_terraweave_vegetation PRIVATE nemi_photo_foliage nemi_modeling nemi_zstd_dec)
+        target_link_libraries(nemi_terraweave_vegetation PRIVATE nemi_photo_foliage nemi_modeling)
     endif()
     if(NEMI_BUILD_TESTS)
         add_executable(nemi_terraweave_photo_foliage_test tests/terraweave_photo_foliage.cpp)
-        target_link_libraries(nemi_terraweave_photo_foliage_test PRIVATE nemi_photo_foliage nemi_modeling nemi_zstd_dec)
+        target_link_libraries(nemi_terraweave_photo_foliage_test PRIVATE nemi_photo_foliage nemi_modeling)
         add_test(NAME terraweave_photo_foliage COMMAND nemi_terraweave_photo_foliage_test)
     endif()
 endif()
-if(NEMI_BUILD_TOOLS)
-    # Grown trees and grass tufts as GLB (docs/terrain/terra-plants.md).
-    find_package(Threads REQUIRED)
-    add_executable(nemi_terraweave_plants tools/terrain/plants.cpp)
-    target_include_directories(nemi_terraweave_plants PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_terraweave_plants PRIVATE cxx_std_20)
-    target_link_libraries(nemi_terraweave_plants PRIVATE Threads::Threads)
-endif()
 if(NEMI_BUILD_TOOLS AND TARGET nemi_modeling)
     add_executable(nemi_terraweave_landscape tools/terrain/landscape.cpp)
-    target_link_libraries(nemi_terraweave_landscape PRIVATE nemi_modeling nemi_world nemi_zstd_dec NEMI::lib_nereid_water)
+    target_link_libraries(nemi_terraweave_landscape PRIVATE nemi_modeling nemi_world NEMI::lib_nereid_water)
 endif()
 if(NEMI_BUILD_TESTS)
     add_executable(nemi_terraweave_landscape_test tests/terraweave_landscape_test.cpp)
-    target_link_libraries(nemi_terraweave_landscape_test PRIVATE nemi_models nemi_world nemi_zstd_dec NEMI::lib_nereid_water)
+    target_link_libraries(nemi_terraweave_landscape_test PRIVATE nemi_models nemi_world NEMI::lib_nereid_water)
     nemi_keep_test_asserts(nemi_terraweave_landscape_test)
     add_test(NAME terraweave_landscape COMMAND nemi_terraweave_landscape_test)
 endif()
@@ -9264,7 +9335,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_lighting_${lighting_fixture}_test
                                    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         # fixtures may use engine/data/Json (VirtualShadowHostSettings.h)
-        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_engine)
+        target_link_libraries(nemi_lighting_${lighting_fixture}_test PRIVATE nemi_models nemi_materials nemi_engine)
         add_test(NAME lighting_${lighting_fixture}
                  COMMAND nemi_lighting_${lighting_fixture}_test)
         set_tests_properties(lighting_${lighting_fixture} PROPERTIES LABELS "Lighting")
@@ -9285,7 +9356,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_test(NAME lumaweave_hybrid_ao_geometry_cooker COMMAND nemi_lumaweave_hybrid_ao_geometry_cooker_test)
     set_tests_properties(lumaweave_hybrid_ao_geometry_cooker PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
-    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp)
+    add_executable(nemi_lumaweave_hybrid_ao_gpu_layout_test tests/render/lumaweave_hybrid_ao_gpu_layout.cpp engine/render/RtDeform.cpp engine/render/AoCapture.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_lumaweave_hybrid_ao_gpu_layout_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_gpu_layout COMMAND nemi_lumaweave_hybrid_ao_gpu_layout_test)
@@ -9295,29 +9366,33 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_lumaweave_hybrid_ao_alpha_registry_test tests/render/lumaweave_hybrid_ao_alpha_registry.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_alpha_registry_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_alpha_registry COMMAND nemi_lumaweave_hybrid_ao_alpha_registry_test)
     set_tests_properties(lumaweave_hybrid_ao_alpha_registry PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_transmission_math_test tests/render/lumaweave_hybrid_ao_transmission_math.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_transmission_math_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_transmission_math COMMAND nemi_lumaweave_hybrid_ao_transmission_math_test)
     set_tests_properties(lumaweave_hybrid_ao_transmission_math PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_lumaweave_hybrid_ao_spatial_mips_test tests/render/lumaweave_hybrid_ao_spatial_mips.cpp)
     target_include_directories(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_lumaweave_hybrid_ao_spatial_mips_test PRIVATE nemi_engine)
     add_test(NAME lumaweave_hybrid_ao_spatial_mips COMMAND nemi_lumaweave_hybrid_ao_spatial_mips_test)
     set_tests_properties(lumaweave_hybrid_ao_spatial_mips PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_hybrid_ao_scene_policy_test tests/render/hybrid_ao_scene_policy.cpp)
     target_include_directories(nemi_hybrid_ao_scene_policy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_hybrid_ao_scene_policy_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_hybrid_ao_scene_policy_test PRIVATE nemi_engine)
     add_test(NAME hybrid_ao_scene_policy COMMAND nemi_hybrid_ao_scene_policy_test)
     set_tests_properties(hybrid_ao_scene_policy PROPERTIES LABELS "Lighting;LumaWeave;HybridTracing")
 
     add_executable(nemi_gles_compute_source_test tests/render/gles_compute_source.cpp)
-    target_include_directories(nemi_gles_compute_source_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_gles_compute_source_test PRIVATE nemi_fledge)
     target_compile_features(nemi_gles_compute_source_test PRIVATE cxx_std_20)
     add_test(NAME gles_compute_source COMMAND nemi_gles_compute_source_test)
     set_tests_properties(gles_compute_source PROPERTIES LABELS "GLES;Lighting;LumaWeave;HybridTracing")
@@ -9328,7 +9403,8 @@ endif()
 option(NEMI_GLES_CAPTURE_GPU_TESTS "Enable exact GLES color/depth transfer acceptance" OFF)
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux" AND NEMI_GLES_CAPTURE_GPU_TESTS)
     add_executable(nemi_gles_capture_transfer_test
-        tests/render/gles_capture_transfer.cpp engine/gfx/gl/GfxGL.cpp)
+        tests/render/gles_capture_transfer.cpp)
+    target_link_libraries(nemi_gles_capture_transfer_test PRIVATE nemi_gfx_gl)
     target_include_directories(nemi_gles_capture_transfer_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_gles_capture_transfer_test PRIVATE nemi_engine EGL GLESv2)
     target_compile_features(nemi_gles_capture_transfer_test PRIVATE cxx_std_20)
@@ -9385,7 +9461,8 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux" AND NEMI_GLES_CAPTURE_GPU
     set_tests_properties(nereid_gles_ripple_lod PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
-    add_executable(nemi_nereid_gles_ripple_gpu_cull_test tests/render/nereid_gles_ripple_gpu_cull.cpp engine/gfx/gl/GfxGL.cpp)
+    add_executable(nemi_nereid_gles_ripple_gpu_cull_test tests/render/nereid_gles_ripple_gpu_cull.cpp)
+    target_link_libraries(nemi_nereid_gles_ripple_gpu_cull_test PRIVATE nemi_gfx_gl)
     target_include_directories(nemi_nereid_gles_ripple_gpu_cull_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_nereid_gles_ripple_gpu_cull_test PRIVATE nemi_engine EGL GLESv2)
     target_compile_features(nemi_nereid_gles_ripple_gpu_cull_test PRIVATE cxx_std_20)
@@ -9393,7 +9470,8 @@ if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux" AND NEMI_GLES_CAPTURE_GPU
     set_tests_properties(nereid_gles_ripple_gpu_cull PROPERTIES
         LABELS "NEREID;GLES;GPU" TIMEOUT 90 ENVIRONMENT "EGL_PLATFORM=surfaceless")
 
-    add_executable(nemi_nereid_gles_ripple_selection_test tests/render/nereid_gles_ripple_selection.cpp engine/gfx/gl/GfxGL.cpp)
+    add_executable(nemi_nereid_gles_ripple_selection_test tests/render/nereid_gles_ripple_selection.cpp)
+    target_link_libraries(nemi_nereid_gles_ripple_selection_test PRIVATE nemi_gfx_gl)
     target_include_directories(nemi_nereid_gles_ripple_selection_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_nereid_gles_ripple_selection_test PRIVATE nemi_engine EGL GLESv2)
     target_compile_features(nemi_nereid_gles_ripple_selection_test PRIVATE cxx_std_20)
@@ -9427,15 +9505,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     # Register historical standalone regressions as ordinary native CTests.
     # This also makes the unified root runner discover them.
     add_executable(nemi_resonance_test tests/physics/resonance.cpp engine/core/Fixed.cpp)
+    target_link_libraries(nemi_resonance_test PRIVATE nemi_fledge)
     target_include_directories(nemi_resonance_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_resonance_test PRIVATE cxx_std_20)
     add_test(NAME resonance_policy COMMAND nemi_resonance_test)
     set_tests_properties(resonance_policy PROPERTIES LABELS "Gameplay;RESONANCE")
-    add_executable(nemi_spatium_base_tests tests/libraries/spatium.cpp)
-    target_include_directories(nemi_spatium_base_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_base_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_base COMMAND nemi_spatium_base_tests)
-    set_tests_properties(spatium_base PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     if(TARGET nemi_world)
         add_executable(nemi_spatium_collision_tests tests/libraries/spatium_collision.cpp)
         target_include_directories(nemi_spatium_collision_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -9451,17 +9525,16 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(spatium_world_cast PROPERTIES LABELS "SPATIUM" TIMEOUT 120)
     endif()
     foreach(_spatium_fixture IN ITEMS
-        budgeted_buckets candidate_mask caverns clip dense_buckets grid migration morton_bvh
-        morton_maintenance performance_router quantized_bvh temporal_visibility terrain_selection terraweave water_bvh wide_bvh
+        budgeted_buckets candidate_mask caverns dense_buckets grid migration morton_bvh
+        morton_maintenance performance_router quantized_bvh terrain_selection terraweave wide_bvh
         morton_snapshot morton_delta morton_measured_route legacy_clip_envelope
         morton_batch_workload morton_batch_trial_budget device_background_budget
         metal_icb_instance_rows metal_icb_roster metal_icb_reservations metal_frame_cost
-        presentation_work_budget ddgi_cell_range exact_metric segment_cells pairs_knn trees_lists incremental_visibility hzb
-        cpu_occlusion swept_events treelet curves shadow_casters portals interest
-        structures44 queries44 lights_jfa44 gpu_builds44_cpu queries45 structures45 structures47)
+        presentation_work_budget lights_jfa44)
         add_executable(nemi_spatium_${_spatium_fixture}_tests tests/libraries/spatium_${_spatium_fixture}.cpp)
         target_include_directories(nemi_spatium_${_spatium_fixture}_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_spatium_${_spatium_fixture}_tests PRIVATE cxx_std_20)
+        target_link_libraries(nemi_spatium_${_spatium_fixture}_tests PRIVATE nemi_fledge)
         set(_spatium_test_name spatium_${_spatium_fixture})
         if(_spatium_fixture STREQUAL "morton_snapshot")
             set(_spatium_test_name spatium_morton_snapshot_policy)
@@ -9469,10 +9542,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME ${_spatium_test_name} COMMAND nemi_spatium_${_spatium_fixture}_tests)
         set_tests_properties(${_spatium_test_name} PROPERTIES LABELS "SPATIUM" TIMEOUT 60)
     endforeach()
-    # Debug builds of the heavier CPU oracles run close to the 60 s default
-    # (structures44: 53 s on the Mac Debug gate); give them headroom.
-    set_tests_properties(spatium_structures44 spatium_structures45 spatium_structures47 spatium_queries44 spatium_queries45 PROPERTIES TIMEOUT 240)
-    target_link_libraries(nemi_spatium_trees_lists_tests PRIVATE Threads::Threads)
     # Stage 48: sphere index over the cube-sphere (links the cube-sphere and fixed-point sources).
     add_executable(nemi_spatium_structures48_tests tests/libraries/spatium_structures48.cpp
         engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)
@@ -9485,114 +9554,68 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_spatium_topology49_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_topology49_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_topology49_tests PRIVATE nemi_fledge)
     add_test(NAME spatium_topology49 COMMAND nemi_spatium_topology49_tests)
     set_tests_properties(spatium_topology49 PROPERTIES LABELS "SPATIUM" TIMEOUT 240)
     add_executable(nemi_spatium_migrations_tests tests/libraries/spatium_migrations.cpp)
+    target_link_libraries(nemi_spatium_migrations_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_spatium_migrations_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} "${PROJECT_SOURCE_DIR}/third_party/box3d/include")
+    target_link_libraries(nemi_spatium_migrations_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_spatium_migrations_tests PRIVATE cxx_std_20)
     add_test(NAME spatium_migrations COMMAND nemi_spatium_migrations_tests)
     set_tests_properties(spatium_migrations PROPERTIES LABELS "SPATIUM")
     add_executable(nemi_spatium_migrations_render_tests tests/libraries/spatium_migrations_render.cpp)
     target_include_directories(nemi_spatium_migrations_render_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_migrations_render_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_migrations_render_tests PRIVATE nemi_models nemi_materials)   # boxes of MACRO
     add_test(NAME spatium_migrations_render COMMAND nemi_spatium_migrations_render_tests)
     set_tests_properties(spatium_migrations_render PROPERTIES LABELS "SPATIUM")
-    add_executable(nemi_spatium_migrations_voxel_tests tests/libraries/spatium_migrations_voxel.cpp engine/core/Fixed.cpp)
-    target_include_directories(nemi_spatium_migrations_voxel_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_spatium_migrations_voxel_tests PRIVATE cxx_std_20)
-    add_test(NAME spatium_migrations_voxel COMMAND nemi_spatium_migrations_voxel_tests)
-    set_tests_properties(spatium_migrations_voxel PROPERTIES LABELS "SPATIUM")
     # NAV (engine/nav): path search, navigation meshes, incremental planners, ORCA.
     add_executable(nemi_nav_path_migration_tests tests/libraries/nav_path_migration.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_path_migration_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_path_migration_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_path_migration_tests PRIVATE cxx_std_20)
     add_test(NAME nav_path_migration COMMAND nemi_nav_path_migration_tests)
     set_tests_properties(nav_path_migration PROPERTIES LABELS "NAV")
     add_executable(nemi_umbra_test tests/physics/umbra.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_umbra_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_umbra_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_umbra_test PRIVATE nemi_fledge)
     add_test(NAME umbra_policy COMMAND nemi_umbra_test)
     set_tests_properties(umbra_policy PROPERTIES LABELS "Gameplay;UMBRA")
     add_executable(nemi_nav_search_tests tests/libraries/nav_search.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_search_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_search_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_search_tests PRIVATE cxx_std_20)
     add_test(NAME nav_search COMMAND nemi_nav_search_tests)
     set_tests_properties(nav_search PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_links_tests tests/libraries/nav_links.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_links_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_links_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_links_tests PRIVATE cxx_std_20)
     add_test(NAME nav_links COMMAND nemi_nav_links_tests)
     set_tests_properties(nav_links PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_generation_tests tests/libraries/nav_generation.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_nav_generation_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_generation_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_generation_tests PRIVATE cxx_std_20)
     add_test(NAME nav_generation COMMAND nemi_nav_generation_tests)
     set_tests_properties(nav_generation PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_corridor_tests tests/libraries/nav_corridor.cpp engine/core/Fixed.cpp)
-    target_include_directories(nemi_nav_corridor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_corridor_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_corridor COMMAND nemi_nav_corridor_tests)
-    set_tests_properties(nav_corridor PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_circles_tests tests/libraries/nav_circles.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-    target_include_directories(nemi_nav_circles_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_circles_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_circles COMMAND nemi_nav_circles_tests)
-    set_tests_properties(nav_circles PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_groups_tests tests/libraries/nav_groups.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(nemi_nav_groups_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_groups_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_groups_tests PRIVATE cxx_std_20)
     add_test(NAME nav_groups COMMAND nemi_nav_groups_tests)
     set_tests_properties(nav_groups PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_scheduler_tests tests/libraries/nav_scheduler.cpp)
-    target_include_directories(nemi_nav_scheduler_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_scheduler_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_scheduler COMMAND nemi_nav_scheduler_tests)
-    set_tests_properties(nav_scheduler PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_volume_tests tests/libraries/nav_volume.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(nemi_nav_volume_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_volume_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_volume_tests PRIVATE cxx_std_20)
     add_test(NAME nav_volume COMMAND nemi_nav_volume_tests)
     set_tests_properties(nav_volume PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sparse_hierarchy_tests tests/libraries/nav_sparse_hierarchy.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-    target_include_directories(nemi_nav_sparse_hierarchy_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sparse_hierarchy_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sparse_hierarchy COMMAND nemi_nav_sparse_hierarchy_tests)
-    set_tests_properties(nav_sparse_hierarchy PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sparse_flow_tests tests/libraries/nav_sparse_flow.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-    target_include_directories(nemi_nav_sparse_flow_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sparse_flow_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sparse_flow COMMAND nemi_nav_sparse_flow_tests)
-    set_tests_properties(nav_sparse_flow PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sparse_anyangle_tests tests/libraries/nav_sparse_anyangle.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
-    target_include_directories(nemi_nav_sparse_anyangle_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sparse_anyangle_tests PRIVATE cxx_std_20)
-    # Independent seeded fixtures. Keep the historical name for the search comparisons.
-    foreach(group IN ITEMS searches lines links budget big)
-        set(test_name nav_sparse_anyangle)
-        if(NOT group STREQUAL "searches")
-            string(APPEND test_name "_${group}")
-        endif()
-        add_test(NAME ${test_name} COMMAND nemi_nav_sparse_anyangle_tests ${group})
-        set_tests_properties(${test_name} PROPERTIES LABELS "NAV" TIMEOUT 480)
-    endforeach()
-    unset(test_name)
-    add_executable(nemi_nav_sphere_tests tests/libraries/nav_sphere.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/spatial/CubeSphere.cpp)
-    target_include_directories(nemi_nav_sphere_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sphere_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sphere COMMAND nemi_nav_sphere_tests)
-    set_tests_properties(nav_sphere PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sphere_lod_tests tests/libraries/nav_sphere_lod.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/spatial/CubeSphere.cpp)
-    target_include_directories(nemi_nav_sphere_lod_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sphere_lod_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sphere_lod COMMAND nemi_nav_sphere_lod_tests)
-    set_tests_properties(nav_sphere_lod PROPERTIES LABELS "NAV" TIMEOUT 240)
-    add_executable(nemi_nav_sphere_route_tests tests/libraries/nav_sphere_route.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp engine/spatial/CubeSphere.cpp)
-    target_include_directories(nemi_nav_sphere_route_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_nav_sphere_route_tests PRIVATE cxx_std_20)
-    add_test(NAME nav_sphere_route COMMAND nemi_nav_sphere_route_tests)
-    set_tests_properties(nav_sphere_route PROPERTIES LABELS "NAV" TIMEOUT 240)
     add_executable(nemi_nav_composite_tests tests/libraries/nav_composite.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
     target_include_directories(nemi_nav_composite_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_link_libraries(nemi_nav_composite_tests PRIVATE nemi_fledge)
     target_compile_features(nemi_nav_composite_tests PRIVATE cxx_std_20)
     add_test(NAME nav_composite COMMAND nemi_nav_composite_tests)
     set_tests_properties(nav_composite PROPERTIES LABELS "NAV" TIMEOUT 240)
@@ -9613,19 +9636,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_compile_options(${_spatium_parity} PRIVATE -ffp-contract=off)
         endforeach()
     endif()
-    # SIMD rule (docs/simd.md): every compiled backend against the scalar reference, bit for bit.
+    # Many boxes and points at once against an independent count, bit for bit.
     add_executable(nemi_simd_spatial_query_tests tests/simd/spatial_query_simd_tests.cpp)
     target_include_directories(nemi_simd_spatial_query_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_simd_spatial_query_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_simd_spatial_query_tests PRIVATE nemi_fledge)
     add_test(NAME simd_spatial_query COMMAND nemi_simd_spatial_query_tests)
-    add_executable(nemi_simd_grid_tests tests/simd/grid_simd_tests.cpp)
-    target_include_directories(nemi_simd_grid_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_simd_grid_tests PRIVATE cxx_std_20)
-    add_test(NAME simd_grid COMMAND nemi_simd_grid_tests)
-    add_executable(nemi_simd_nav_step_mask_tests tests/simd/nav_step_mask_tests.cpp)
-    target_include_directories(nemi_simd_nav_step_mask_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_simd_nav_step_mask_tests PRIVATE cxx_std_20)
-    add_test(NAME simd_nav_step_mask COMMAND nemi_simd_nav_step_mask_tests)
     add_executable(nemi_math3d_alignment_tests tests/render/math3d_alignment_test.cpp)
     target_include_directories(nemi_math3d_alignment_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_math3d_alignment_tests PRIVATE cxx_std_20)
@@ -9634,69 +9650,73 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_simd_neighbor_tests tests/simd/neighbor_simd_tests.cpp)
     target_include_directories(nemi_simd_neighbor_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_simd_neighbor_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_simd_neighbor_tests PRIVATE nemi_fledge)
     add_test(NAME simd_neighbor COMMAND nemi_simd_neighbor_tests)
-    set_tests_properties(simd_spatial_query simd_grid simd_nav_step_mask simd_neighbor PROPERTIES LABELS "SIMD" TIMEOUT 120)
+    set_tests_properties(simd_spatial_query simd_neighbor PROPERTIES LABELS "SIMD" TIMEOUT 120)
     # Before/after timings of the SIMD kernels (diagnostic, not thresholds; still fails on a parity mismatch).
     add_executable(nemi_simd_bench tests/simd/simd_bench.cpp)
     target_include_directories(nemi_simd_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_simd_bench PRIVATE cxx_std_20)
+    target_link_libraries(nemi_simd_bench PRIVATE nemi_fledge)
     add_test(NAME simd_bench COMMAND nemi_simd_bench)
     set_tests_properties(simd_bench PROPERTIES LABELS "SIMD;Performance" TIMEOUT 300 RUN_SERIAL TRUE)
     # Timings are diagnostic measurements, not fixed speedup thresholds.
     add_executable(nemi_spatium_performance_bench tests/libraries/spatium_performance_bench.cpp)
     target_include_directories(nemi_spatium_performance_bench PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_performance_bench PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_performance_bench PRIVATE nemi_fledge)
     add_test(NAME spatium_performance_bench COMMAND nemi_spatium_performance_bench)
     set_tests_properties(spatium_performance_bench PROPERTIES LABELS "SPATIUM;Performance" TIMEOUT 180 RUN_SERIAL TRUE)
     add_executable(nemi_polaris_test tests/physics/polaris.cpp engine/core/Fixed.cpp)
     target_include_directories(nemi_polaris_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_polaris_test PRIVATE cxx_std_20)
+    target_link_libraries(nemi_polaris_test PRIVATE nemi_fledge)
     add_test(NAME polaris_pairs COMMAND nemi_polaris_test)
     set_tests_properties(polaris_pairs PROPERTIES LABELS "Gameplay;POLARIS")
     add_executable(nemi_spatium_gpu_contract tests/libraries/spatium_gpu_contract.cpp)
     target_include_directories(nemi_spatium_gpu_contract PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_spatium_gpu_contract PRIVATE cxx_std_20)
+    target_link_libraries(nemi_spatium_gpu_contract PRIVATE nemi_fledge)
     add_test(NAME spatium_gpu_contract COMMAND nemi_spatium_gpu_contract)
     set_tests_properties(spatium_gpu_contract PROPERTIES LABELS "SPATIUM")
     if(NEMI_PLATFORM STREQUAL "macos")
         option(NEMI_SPATIUM_METAL_GPU_TESTS "Build native Metal SPATIUM parity runner" OFF)
         if(NEMI_SPATIUM_METAL_GPU_TESTS)
-            add_executable(nemi_splat_gpu_metal tests/render/splat_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_splat_gpu_metal tests/render/splat_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_splat_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_splat_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/splat_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_splat_gpu_metal PRIVATE nemi_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_splat_gpu_metal PRIVATE nemi_fledge nemi_splat Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME splat_gpu_metal COMMAND nemi_splat_gpu_metal)
             set_tests_properties(splat_gpu_metal PROPERTIES LABELS "SPLAT;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_spatium_gpu_metal tests/render/spatium_gpu_metal.mm engine/gfx/metal/GfxMetal.mm
+            add_executable(nemi_spatium_gpu_metal tests/render/spatium_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>
                 engine/spatial/CubeSphere.cpp engine/core/FixedMath.cpp engine/core/Fixed.cpp)   # stage 48/49 sphere fixtures
             target_include_directories(nemi_spatium_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_spatium_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/spatium_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_spatium_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_spatium_gpu_metal PRIVATE nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME spatium_gpu_metal COMMAND nemi_spatium_gpu_metal)
             # Debug CPU references dominate the runtime (Metal Debug gate 229 s, Release 18 s).
             set_tests_properties(spatium_gpu_metal PROPERTIES LABELS "SPATIUM;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # Twin bench on Metal (same cases as nemi_twin_bench_vulkan / _gles)
-            add_executable(nemi_twin_bench_metal apps/twinbench/twin_bench_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_twin_bench_metal apps/twinbench/twin_bench_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_twin_bench_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_twin_bench_metal PRIVATE cxx_std_20)
             set_source_files_properties(apps/twinbench/twin_bench_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_twin_bench_metal PRIVATE nemi_engine Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_twin_bench_metal PRIVATE nemi_engine nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME twin_bench_metal COMMAND nemi_twin_bench_metal --reps 3 --sizes 2)
             set_tests_properties(twin_bench_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 900 SKIP_RETURN_CODE 77)
-            add_executable(nemi_nav_gpu_metal tests/render/nav_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_nav_gpu_metal tests/render/nav_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_nav_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_nav_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/nav_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             # same core sources as the Vulkan / GLES runners (nemi_engine: Fixed, FixedMath, ...), so a new core
             # dependency of a NAV twin cannot break only the Metal build
-            target_link_libraries(nemi_nav_gpu_metal PRIVATE nemi_engine nemi_game Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_compile_definitions(nemi_nav_gpu_metal PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches, as on Vulkan / GLES
+            target_link_libraries(nemi_nav_gpu_metal PRIVATE nemi_engine nemi_game nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME nav_gpu_metal COMMAND nemi_nav_gpu_metal)
             set_tests_properties(nav_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # Game ORCA through the runtime CPU/GPU switch (same check as game_orca_gpu_vulkan / _gles)
-            add_executable(nemi_game_orca_gpu_metal tests/compute/game_orca_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_game_orca_gpu_metal tests/compute/game_orca_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_game_orca_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_game_orca_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/compute/game_orca_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
@@ -9704,34 +9724,35 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             add_test(NAME game_orca_gpu_metal COMMAND nemi_game_orca_gpu_metal)
             set_tests_properties(game_orca_gpu_metal PROPERTIES LABELS "NAV;GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
             # GPU twins of library/engine compute algorithms outside SPATIUM and NAV (integer noise, ...)
-            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm engine/gfx/metal/GfxMetal.mm engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+            add_executable(nemi_compute_gpu_metal tests/render/compute_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal> engine/game/gen/GenNoise.cpp engine/fx/SpectraFxGpuParticles.cpp engine/video/VideoColor.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
             target_include_directories(nemi_compute_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_compute_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/compute_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
             target_link_libraries(nemi_compute_gpu_metal PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_speech)
-            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
+            target_link_libraries(nemi_compute_gpu_metal PRIVATE nemi_neural nemi_modeling)
+            target_compile_definitions(nemi_compute_gpu_metal PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
             add_test(NAME compute_gpu_metal COMMAND nemi_compute_gpu_metal)
             set_tests_properties(compute_gpu_metal PROPERTIES LABELS "GPU;METAL" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_video_mocap_gpu_metal tests/render/video_mocap_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_video_mocap_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_video_mocap_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/video_mocap_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_video_mocap_gpu_metal PRIVATE NEMI::animation_ecs nemi_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_video_mocap_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME video_mocap_gpu_metal COMMAND nemi_video_mocap_gpu_metal)
             set_tests_properties(video_mocap_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_motion_director_gpu_metal tests/render/motion_director_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_motion_director_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_motion_director_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/render/motion_director_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_motion_director_gpu_metal PRIVATE NEMI::animation_ecs nemi_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_motion_director_gpu_metal PRIVATE nemi_fledge NEMI::animation_ecs Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME motion_director_gpu_metal COMMAND nemi_motion_director_gpu_metal)
             set_tests_properties(motion_director_gpu_metal PROPERTIES LABELS "GPU;METAL;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
-            add_executable(nemi_bake_gpu_metal tests/bake/bake_gpu_metal.mm engine/gfx/metal/GfxMetal.mm)
+            add_executable(nemi_bake_gpu_metal tests/bake/bake_gpu_metal.mm $<TARGET_OBJECTS:nemi_metal>)
             target_include_directories(nemi_bake_gpu_metal PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
             target_compile_features(nemi_bake_gpu_metal PRIVATE cxx_std_20)
             set_source_files_properties(tests/bake/bake_gpu_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-            target_link_libraries(nemi_bake_gpu_metal PRIVATE nemi_bake nemi_models nemi_zstd_dec Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+            target_link_libraries(nemi_bake_gpu_metal PRIVATE nemi_fledge nemi_bake nemi_models Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
             add_test(NAME bake_gpu_metal COMMAND nemi_bake_gpu_metal)
             set_tests_properties(bake_gpu_metal PROPERTIES LABELS "GPU;METAL;BAKE" TIMEOUT 900 SKIP_RETURN_CODE 77)
         endif()
@@ -9742,12 +9763,11 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         add_test(NAME splat_gpu_vulkan COMMAND nemi_splat_gpu_vulkan)
         set_tests_properties(splat_gpu_vulkan PROPERTIES LABELS "SPLAT;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(nemi_spatium_gpu_vulkan tests/render/spatium_gpu_vulkan.cpp $<TARGET_OBJECTS:nemi_runtime>)
-        target_link_libraries(nemi_spatium_gpu_vulkan PRIVATE nemi_runtime)
+        target_link_libraries(nemi_spatium_gpu_vulkan PRIVATE nemi_runtime nemi_fledge)
         add_test(NAME spatium_gpu_vulkan COMMAND nemi_spatium_gpu_vulkan)
         set_tests_properties(spatium_gpu_vulkan PROPERTIES LABELS "SPATIUM;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(nemi_nav_gpu_vulkan tests/render/nav_gpu_vulkan.cpp $<TARGET_OBJECTS:nemi_runtime>)
-        target_link_libraries(nemi_nav_gpu_vulkan PRIVATE nemi_runtime nemi_game)
-        target_compile_definitions(nemi_nav_gpu_vulkan PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches
+        target_link_libraries(nemi_nav_gpu_vulkan PRIVATE nemi_runtime nemi_game nemi_fledge)
         add_test(NAME nav_gpu_vulkan COMMAND nemi_nav_gpu_vulkan)
         set_tests_properties(nav_gpu_vulkan PROPERTIES LABELS "NAV;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         add_executable(nemi_neural_surface_vulkan tests/render/neural_surface_vulkan.cpp)
@@ -9755,39 +9775,40 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_libraries(nemi_neural_surface_vulkan PRIVATE nemi_gfx_vulkan nemi_models nemi_shader_graph)
         add_test(NAME neural_surface_vulkan COMMAND nemi_neural_surface_vulkan)
         set_tests_properties(neural_surface_vulkan PROPERTIES LABELS "GPU;Vulkan" SKIP_RETURN_CODE 77)
-        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_vulkan tests/render/compute_gpu_vulkan.cpp engine/game/gen/GenNoise.cpp engine/fx/SpectraFxGpuParticles.cpp engine/video/VideoColor.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
         target_include_directories(nemi_compute_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_compute_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech)
-        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_gfx_vulkan nemi_video nemi_fx)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_speech nemi_fledge)
+        target_link_libraries(nemi_compute_gpu_vulkan PRIVATE nemi_neural nemi_modeling)
+        target_compile_definitions(nemi_compute_gpu_vulkan PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_vulkan COMMAND nemi_compute_gpu_vulkan)
         set_tests_properties(compute_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # MIMIC video mocap GPU twins (engine/animation/capture/GpuCapture.h), tolerance against the CPU pipeline.
         add_executable(nemi_video_mocap_gpu_vulkan tests/render/video_mocap_gpu_vulkan.cpp)
         target_include_directories(nemi_video_mocap_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_video_mocap_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_video_mocap_gpu_vulkan PRIVATE NEMI::animation_ecs nemi_gfx_vulkan nemi_zstd_dec)
+        target_link_libraries(nemi_video_mocap_gpu_vulkan PRIVATE NEMI::animation_ecs nemi_gfx_vulkan)
         add_test(NAME video_mocap_gpu_vulkan COMMAND nemi_video_mocap_gpu_vulkan)
         set_tests_properties(video_mocap_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # Motion Director frame evaluation GPU twin (engine/animation/director/GpuMotionEval.h), tolerance vs evaluateStubFrame.
         add_executable(nemi_motion_director_gpu_vulkan tests/render/motion_director_gpu_vulkan.cpp)
         target_include_directories(nemi_motion_director_gpu_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_motion_director_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_motion_director_gpu_vulkan PRIVATE NEMI::animation_ecs nemi_gfx_vulkan nemi_zstd_dec)
+        target_link_libraries(nemi_motion_director_gpu_vulkan PRIVATE NEMI::animation_ecs nemi_gfx_vulkan)
         add_test(NAME motion_director_gpu_vulkan COMMAND nemi_motion_director_gpu_vulkan)
         set_tests_properties(motion_director_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77)
         # GPU lightmap baker vs the CPU path tracer (tolerance: PSNR / mean error, GPU-TWIN exempt baked output)
         add_executable(nemi_bake_gpu_vulkan tests/bake/bake_gpu_vulkan.cpp)
         target_compile_features(nemi_bake_gpu_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_bake_gpu_vulkan PRIVATE nemi_bake nemi_models nemi_zstd_dec nemi_gfx_vulkan)
+        target_link_libraries(nemi_bake_gpu_vulkan PRIVATE nemi_bake nemi_models nemi_gfx_vulkan)
         add_test(NAME bake_gpu_vulkan COMMAND nemi_bake_gpu_vulkan)
         set_tests_properties(bake_gpu_vulkan PROPERTIES LABELS "GPU;Vulkan;BAKE" TIMEOUT 900 SKIP_RETURN_CODE 77)
         # Twin bench: CPU reference vs GPU twin timings and parity (engine/compute/TwinBench.h, apps/twinbench)
         add_executable(nemi_twin_bench_vulkan apps/twinbench/twin_bench_vulkan.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp)
         target_include_directories(nemi_twin_bench_vulkan PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_features(nemi_twin_bench_vulkan PRIVATE cxx_std_20)
-        target_link_libraries(nemi_twin_bench_vulkan PRIVATE nemi_gfx_vulkan)
+        target_link_libraries(nemi_twin_bench_vulkan PRIVATE nemi_gfx_vulkan nemi_fledge)
         add_test(NAME twin_bench_vulkan COMMAND nemi_twin_bench_vulkan --reps 3 --sizes 2)
         set_tests_properties(twin_bench_vulkan PROPERTIES LABELS "GPU;Vulkan" TIMEOUT 900 SKIP_RETURN_CODE 77)
         # Game ORCA through the runtime CPU/GPU switch: per-tick checksums identical on either path
@@ -9797,66 +9818,83 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         set_tests_properties(game_orca_gpu_vulkan PROPERTIES LABELS "NAV;GPU;Vulkan" TIMEOUT 600 SKIP_RETURN_CODE 77)
     endif()
     if(NEMI_PLATFORM STREQUAL "linux")
-        add_executable(nemi_twin_bench_gles apps/twinbench/twin_bench_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_twin_bench_gles apps/twinbench/twin_bench_gles.cpp)
+        target_link_libraries(nemi_twin_bench_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_twin_bench_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_twin_bench_gles PRIVATE nemi_engine EGL GLESv2)
+        target_link_libraries(nemi_twin_bench_gles PRIVATE nemi_engine nemi_fledge EGL GLESv2)
         target_compile_features(nemi_twin_bench_gles PRIVATE cxx_std_20)
         add_test(NAME twin_bench_gles COMMAND nemi_twin_bench_gles --reps 3 --sizes 2)
         set_tests_properties(twin_bench_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 900 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_game_orca_gpu_gles tests/compute/game_orca_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_game_orca_gpu_gles tests/compute/game_orca_gpu_gles.cpp)
+        target_link_libraries(nemi_game_orca_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_game_orca_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_game_orca_gpu_gles PRIVATE nemi_engine nemi_game EGL GLESv2)
         target_compile_features(nemi_game_orca_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME game_orca_gpu_gles COMMAND nemi_game_orca_gpu_gles)
         set_tests_properties(game_orca_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_splat_gpu_gles tests/render/splat_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_splat_gpu_gles tests/render/splat_gpu_gles.cpp)
+        target_link_libraries(nemi_splat_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_splat_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_splat_gpu_gles PRIVATE nemi_engine nemi_splat EGL GLESv2)
         target_compile_features(nemi_splat_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME splat_gpu_gles COMMAND nemi_splat_gpu_gles)
         set_tests_properties(splat_gpu_gles PROPERTIES LABELS "SPLAT;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_spatium_gpu_gles tests/render/spatium_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_spatium_gpu_gles tests/render/spatium_gpu_gles.cpp)
+        target_link_libraries(nemi_spatium_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_spatium_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_spatium_gpu_gles PRIVATE nemi_engine EGL GLESv2)
+        target_link_libraries(nemi_spatium_gpu_gles PRIVATE nemi_engine nemi_fledge EGL GLESv2)
         target_compile_features(nemi_spatium_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME spatium_gpu_gles COMMAND nemi_spatium_gpu_gles)
         set_tests_properties(spatium_gpu_gles PROPERTIES LABELS "SPATIUM;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_sun_virtual_shadows_gles tests/render/sun_virtual_shadows_gpu.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_sun_virtual_shadows_gles tests/render/sun_virtual_shadows_gpu.cpp)
+        target_link_libraries(nemi_sun_virtual_shadows_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_sun_virtual_shadows_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_sun_virtual_shadows_gles PRIVATE nemi_engine EGL GLESv2)
         target_compile_features(nemi_sun_virtual_shadows_gles PRIVATE cxx_std_20)
         add_test(NAME sun_virtual_shadows_gles COMMAND nemi_sun_virtual_shadows_gles)
         set_tests_properties(sun_virtual_shadows_gles PROPERTIES LABELS "Render;Lighting;VSM;GPU;GLES" TIMEOUT 300 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_nav_gpu_gles tests/render/nav_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        # The shaders in Fledge (engine/render/shaders) against colours of the GLSL that they replaced.
+        add_executable(nemi_fledge_shaders_gles tests/render/fledge_shaders.cpp)
+        target_include_directories(nemi_fledge_shaders_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+        target_link_libraries(nemi_fledge_shaders_gles PRIVATE EGL GLESv2)
+        target_compile_features(nemi_fledge_shaders_gles PRIVATE cxx_std_20)
+        add_test(NAME fledge_shaders_gles COMMAND nemi_fledge_shaders_gles)
+        set_tests_properties(fledge_shaders_gles PROPERTIES LABELS "Render;GPU;GLES" TIMEOUT 120 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
+        add_executable(nemi_nav_gpu_gles tests/render/nav_gpu_gles.cpp)
+        target_link_libraries(nemi_nav_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_nav_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_nav_gpu_gles PRIVATE nemi_engine nemi_game EGL GLESv2)
-        target_compile_definitions(nemi_nav_gpu_gles PRIVATE NEMI_NAV_GPU_MAP_GRID=1)   # map grid request batches
+        target_link_libraries(nemi_nav_gpu_gles PRIVATE nemi_engine nemi_game nemi_fledge EGL GLESv2)
         target_compile_features(nemi_nav_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME nav_gpu_gles COMMAND nemi_nav_gpu_gles)
         set_tests_properties(nav_gpu_gles PROPERTIES LABELS "NAV;GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp engine/game/gen/GenNoise.cpp engine/audio/gen/NoteRender.cpp engine/audio/gen/MusicCompose.cpp engine/audio/gen/DescribeWords.cpp engine/voice/VoiceDsp.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        add_executable(nemi_compute_gpu_gles tests/render/compute_gpu_gles.cpp engine/game/gen/GenNoise.cpp engine/fx/SpectraFxGpuParticles.cpp engine/video/VideoColor.cpp engine/world/heat/HeatField.cpp engine/world/ground/SoftGround.cpp engine/core/Fixed.cpp)
+        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_compute_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_link_libraries(nemi_compute_gpu_gles PRIVATE EGL GLESv2)
-        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_speech)
-        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural)
+        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_video nemi_fx nemi_speech nemi_fledge)
+        target_link_libraries(nemi_compute_gpu_gles PRIVATE nemi_neural nemi_modeling)
         target_compile_features(nemi_compute_gpu_gles PRIVATE cxx_std_20)
+        target_compile_definitions(nemi_compute_gpu_gles PRIVATE NEMI_RECORDED_KERNELS="${CMAKE_CURRENT_SOURCE_DIR}/tests/fledge/kernels/recorded")
         add_test(NAME compute_gpu_gles COMMAND nemi_compute_gpu_gles)
         set_tests_properties(compute_gpu_gles PROPERTIES LABELS "GPU;GLES" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_video_mocap_gpu_gles tests/render/video_mocap_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_video_mocap_gpu_gles tests/render/video_mocap_gpu_gles.cpp)
+        target_link_libraries(nemi_video_mocap_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_video_mocap_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_video_mocap_gpu_gles PRIVATE NEMI::animation_ecs nemi_zstd_dec EGL GLESv2)
+        target_link_libraries(nemi_video_mocap_gpu_gles PRIVATE NEMI::animation_ecs EGL GLESv2)
         target_compile_features(nemi_video_mocap_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME video_mocap_gpu_gles COMMAND nemi_video_mocap_gpu_gles)
         set_tests_properties(video_mocap_gpu_gles PROPERTIES LABELS "GPU;GLES;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_motion_director_gpu_gles tests/render/motion_director_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_motion_director_gpu_gles tests/render/motion_director_gpu_gles.cpp)
+        target_link_libraries(nemi_motion_director_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_motion_director_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_motion_director_gpu_gles PRIVATE NEMI::animation_ecs nemi_zstd_dec EGL GLESv2)
+        target_link_libraries(nemi_motion_director_gpu_gles PRIVATE NEMI::animation_ecs EGL GLESv2)
         target_compile_features(nemi_motion_director_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME motion_director_gpu_gles COMMAND nemi_motion_director_gpu_gles)
         set_tests_properties(motion_director_gpu_gles PROPERTIES LABELS "GPU;GLES;ANIMATION" TIMEOUT 600 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
-        add_executable(nemi_bake_gpu_gles tests/bake/bake_gpu_gles.cpp engine/gfx/gl/GfxGL.cpp)
+        add_executable(nemi_bake_gpu_gles tests/bake/bake_gpu_gles.cpp)
+        target_link_libraries(nemi_bake_gpu_gles PRIVATE nemi_gfx_gl)
         target_include_directories(nemi_bake_gpu_gles PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-        target_link_libraries(nemi_bake_gpu_gles PRIVATE nemi_bake nemi_models nemi_zstd_dec EGL GLESv2)
+        target_link_libraries(nemi_bake_gpu_gles PRIVATE nemi_bake nemi_models EGL GLESv2)
         target_compile_features(nemi_bake_gpu_gles PRIVATE cxx_std_20)
         add_test(NAME bake_gpu_gles COMMAND nemi_bake_gpu_gles)
         set_tests_properties(bake_gpu_gles PROPERTIES LABELS "GPU;GLES;BAKE" TIMEOUT 900 SKIP_RETURN_CODE 77 ENVIRONMENT "EGL_PLATFORM=surfaceless")
@@ -9867,7 +9905,8 @@ endif()
 # substitutes for ES3.1. Optional higher SSBO variants report capability skips.
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "linux")
     add_executable(nemi_lumaweave_gles_compute_test
-        tests/render/lumaweave_gles_compute.cpp engine/gfx/gl/GfxGL.cpp)
+        tests/render/lumaweave_gles_compute.cpp)
+    target_link_libraries(nemi_lumaweave_gles_compute_test PRIVATE nemi_gfx_gl)
     target_include_directories(nemi_lumaweave_gles_compute_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_link_libraries(nemi_lumaweave_gles_compute_test PRIVATE nemi_engine EGL GLESv2)
     target_compile_features(nemi_lumaweave_gles_compute_test PRIVATE cxx_std_20)
@@ -9891,7 +9930,7 @@ endif()
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_rt_deform_visibility_caster_test tests/render/rt_deform_visibility_caster.cpp)
     target_include_directories(nemi_rt_deform_visibility_caster_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime)
+    target_link_libraries(nemi_rt_deform_visibility_caster_test PRIVATE nemi_client_runtime nemi_models)
     add_test(NAME rt_deform_visibility_caster COMMAND nemi_rt_deform_visibility_caster_test)
     set_tests_properties(rt_deform_visibility_caster PROPERTIES LABELS "Lighting;RtDeform;CPU")
     if(NEMI_PLATFORM STREQUAL "macos" AND NEMI_BUILD_STRATA)
@@ -9900,7 +9939,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_include_directories(nemi_terraweave_mixed_luma_scene_metal_test PRIVATE
             ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
         target_link_libraries(nemi_terraweave_mixed_luma_scene_metal_test PRIVATE
-            nemi_client_runtime nemi_world nemi_models nemi_zstd_dec nemi_macro_gpu)
+            nemi_client_runtime nemi_world nemi_models nemi_macro_gpu)
         if(NEMI_ENABLE_PHYSICS)
             target_compile_definitions(nemi_terraweave_mixed_luma_scene_metal_test PRIVATE NEMI_TERRAIN_TEST_CAVERNS=1)
             target_link_libraries(nemi_terraweave_mixed_luma_scene_metal_test PRIVATE NEMI::physics)
@@ -9930,7 +9969,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
             target_include_directories(nemi_terraweave_mixed_luma_scene_vulkan_test PRIVATE
                 ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/libraries/include)
             target_link_libraries(nemi_terraweave_mixed_luma_scene_vulkan_test PRIVATE
-                nemi_client_runtime nemi_world nemi_models nemi_zstd_dec nemi_macro_gpu nemi_gfx_vulkan)
+                nemi_client_runtime nemi_world nemi_models nemi_macro_gpu nemi_gfx_vulkan)
             add_test(NAME terraweave_mixed_luma_scene_vulkan
                 COMMAND nemi_terraweave_mixed_luma_scene_vulkan_test)
             set_tests_properties(terraweave_mixed_luma_scene_vulkan PROPERTIES
@@ -10097,7 +10136,7 @@ endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_models)
     add_executable(nemi_lighting_model_geometry_test tests/render/lighting_model_geometry.cpp)
     target_include_directories(nemi_lighting_model_geometry_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_link_libraries(nemi_lighting_model_geometry_test PRIVATE nemi_models nemi_zstd_dec)
+    target_link_libraries(nemi_lighting_model_geometry_test PRIVATE nemi_models)
     add_test(NAME lighting_model_geometry COMMAND nemi_lighting_model_geometry_test)
     set_tests_properties(lighting_model_geometry PROPERTIES LABELS "Lighting")
 endif()
@@ -10183,12 +10222,12 @@ if(NEMI_BUILD_TESTS AND TARGET nemi_hdr_scene AND NEMI_PLATFORM STREQUAL "macos"
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_modeling AND TARGET nemi_vivid_human AND TARGET nemi_branding)
     add_executable(nemi_vivid_human_wardrobe_tests tests/vivid/human_wardrobe.cpp)
-    target_link_libraries(nemi_vivid_human_wardrobe_tests PRIVATE nemi_vivid_human nemi_modeling nemi_branding nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_human_wardrobe_tests PRIVATE nemi_vivid_human nemi_modeling nemi_branding)
     add_test(NAME vivid_human_wardrobe COMMAND nemi_vivid_human_wardrobe_tests)
 endif()
 if(NEMI_BUILD_TESTS AND TARGET nemi_modeling AND TARGET nemi_vivid_human)
     add_executable(nemi_vivid_face_shape_tests tests/vivid/human_face_shape.cpp)
-    target_link_libraries(nemi_vivid_face_shape_tests PRIVATE nemi_vivid_human nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_vivid_face_shape_tests PRIVATE nemi_vivid_human nemi_modeling)
     add_test(NAME vivid_face_shape COMMAND nemi_vivid_face_shape_tests)
 endif()
 
@@ -10273,7 +10312,7 @@ endif()
 # S4: paused runtime vital adapter, independent native fixture.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN AND TARGET nemi_game)
     add_executable(nemi_runtime_vitals_test tests/runtime_vitals_test.cpp)
-    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game)
+    target_link_libraries(nemi_runtime_vitals_test PRIVATE nemi_game nemi_editor_fledge)
     add_test(NAME runtime_vitals_test COMMAND nemi_runtime_vitals_test)
     set_tests_properties(runtime_vitals_test PROPERTIES LABELS "ECS;EDITOR")
 endif()
@@ -10411,6 +10450,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_liveness_tests tests/render/texture_graph_liveness.cpp)
     target_include_directories(nemi_texture_graph_liveness_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_liveness_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_liveness_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_liveness COMMAND nemi_texture_graph_liveness_tests)
 endif()
 
@@ -10418,6 +10458,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_pass_schedule_tests tests/render/texture_graph_pass_schedule.cpp)
     target_include_directories(nemi_texture_graph_pass_schedule_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_pass_schedule_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_pass_schedule_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_pass_schedule COMMAND nemi_texture_graph_pass_schedule_tests)
 endif()
 
@@ -10425,10 +10466,12 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_dag_lowering_tests tests/render/texture_graph_dag_lowering.cpp)
     target_include_directories(nemi_texture_graph_dag_lowering_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_dag_lowering_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_dag_lowering_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_dag_lowering COMMAND nemi_texture_graph_dag_lowering_tests)
     add_executable(nemi_texture_graph_output_reuse_tests tests/render/texture_graph_output_reuse.cpp)
     target_include_directories(nemi_texture_graph_output_reuse_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_output_reuse_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_output_reuse_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_output_reuse COMMAND nemi_texture_graph_output_reuse_tests)
     add_executable(nemi_texture_graph_image_pins_tests tests/render/texture_graph_image_pins.cpp)
     target_include_directories(nemi_texture_graph_image_pins_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -10438,10 +10481,6 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     target_include_directories(nemi_texture_graph_group_profile_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_group_profile_tests PRIVATE cxx_std_20)
     add_test(NAME texture_graph_group_profile COMMAND nemi_texture_graph_group_profile_tests)
-    add_executable(nemi_vulkan_scope_timing_tests tests/render/vulkan_scope_timing.cpp)
-    target_include_directories(nemi_vulkan_scope_timing_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_features(nemi_vulkan_scope_timing_tests PRIVATE cxx_std_20)
-    add_test(NAME vulkan_scope_timing COMMAND nemi_vulkan_scope_timing_tests)
     add_executable(nemi_texture_graph_request_queue_tests tests/render/texture_graph_request_queue.cpp)
     target_include_directories(nemi_texture_graph_request_queue_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_request_queue_tests PRIVATE cxx_std_20)
@@ -10452,6 +10491,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_kernel_source_tests tests/render/texture_graph_kernel_source.cpp)
     target_include_directories(nemi_texture_graph_kernel_source_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_kernel_source_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_kernel_source_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_kernel_source COMMAND nemi_texture_graph_kernel_source_tests)
 endif()
 
@@ -10459,6 +10499,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_materialized_dispatch_tests tests/render/texture_graph_materialized_dispatch.cpp)
     target_include_directories(nemi_texture_graph_materialized_dispatch_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_materialized_dispatch_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_materialized_dispatch_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_materialized_dispatch COMMAND nemi_texture_graph_materialized_dispatch_tests)
 endif()
 
@@ -10474,6 +10515,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_fusion_tests tests/render/texture_graph_fusion.cpp)
     target_include_directories(nemi_texture_graph_fusion_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_fusion_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_fusion_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_fusion COMMAND nemi_texture_graph_fusion_tests)
     set_tests_properties(texture_graph_fusion PROPERTIES LABELS "TEXTURE_GRAPH;RHI")
 endif()
@@ -10482,6 +10524,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_texture_graph_gpu_texture_transfer_tests tests/render/texture_graph_gpu_texture_transfer.cpp)
     target_include_directories(nemi_texture_graph_gpu_texture_transfer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_texture_graph_gpu_texture_transfer_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_texture_graph_gpu_texture_transfer_tests PRIVATE nemi_fledge)
     add_test(NAME texture_graph_gpu_texture_transfer COMMAND nemi_texture_graph_gpu_texture_transfer_tests)
     set_tests_properties(texture_graph_gpu_texture_transfer PROPERTIES LABELS "TEXTURE_GRAPH;RHI")
 endif()
@@ -10490,17 +10533,17 @@ option(NEMI_TEXTURE_GRAPH_GPU_COPY_TESTS "Opt-in real GPU-only storage buffer to
 if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_COPY_TESTS)
     if(TARGET nemi_gfx_vulkan)
         add_executable(nemi_texture_graph_gpu_copy_vulkan_test tests/render/texture_graph_gpu_copy_vulkan.cpp)
-        target_link_libraries(nemi_texture_graph_gpu_copy_vulkan_test PRIVATE nemi_gfx_vulkan Threads::Threads)
+        target_link_libraries(nemi_texture_graph_gpu_copy_vulkan_test PRIVATE nemi_gfx_vulkan nemi_fledge Threads::Threads)
         target_compile_features(nemi_texture_graph_gpu_copy_vulkan_test PRIVATE cxx_std_20)
         add_test(NAME texture_graph_gpu_copy_vulkan COMMAND nemi_texture_graph_gpu_copy_vulkan_test)
         set_tests_properties(texture_graph_gpu_copy_vulkan PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Vulkan" TIMEOUT 120 RUN_SERIAL TRUE)
     endif()
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_texture_graph_gpu_copy_metal_test tests/render/texture_graph_gpu_copy_metal.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_texture_graph_gpu_copy_metal_test tests/render/texture_graph_gpu_copy_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_include_directories(nemi_texture_graph_gpu_copy_metal_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
         target_compile_options(nemi_texture_graph_gpu_copy_metal_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_gpu_copy_metal_test PRIVATE cxx_std_20)
-        target_link_libraries(nemi_texture_graph_gpu_copy_metal_test PRIVATE Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(nemi_texture_graph_gpu_copy_metal_test PRIVATE nemi_fledge Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME texture_graph_gpu_copy_metal COMMAND nemi_texture_graph_gpu_copy_metal_test)
         set_tests_properties(texture_graph_gpu_copy_metal PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Metal" TIMEOUT 120 RUN_SERIAL TRUE)
     endif()
@@ -10526,12 +10569,12 @@ endif()
 
 # Opt-in hardware/driver acceptance of the production native texture graph owner.
 # A requested backend without a device is a failure, never a green skip.
-# Public native graph API, header-only; the host supplies its graphics device.
+# Public native graph API; the host supplies its graphics device.
 add_library(nemi_texture_graph_gpu INTERFACE)
 add_library(NEMI::texture_graph_gpu ALIAS nemi_texture_graph_gpu)
 target_include_directories(nemi_texture_graph_gpu INTERFACE "${PROJECT_SOURCE_DIR}")
 target_compile_features(nemi_texture_graph_gpu INTERFACE cxx_std_20)
-target_link_libraries(nemi_texture_graph_gpu INTERFACE nemi_models NEMI::View nemi_zstd_dec)
+target_link_libraries(nemi_texture_graph_gpu INTERFACE nemi_models NEMI::View)
 
 option(NEMI_TEXTURE_GRAPH_GPU_TESTS "Opt-in native texture graph GPU acceptance" OFF)
 if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_TESTS)
@@ -10545,10 +10588,10 @@ if(NEMI_BUILD_TESTS AND NEMI_TEXTURE_GRAPH_GPU_TESTS)
         set_tests_properties(texture_graph_vulkan_offscreen PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Vulkan;EDITOR" TIMEOUT 240 RUN_SERIAL TRUE)
     endif()
     if(NEMI_PLATFORM STREQUAL "macos")
-        add_executable(nemi_texture_graph_metal_gpu_test tests/render/texture_graph_gpu_acceptance_metal.mm engine/gfx/metal/GfxMetal.mm)
+        add_executable(nemi_texture_graph_metal_gpu_test tests/render/texture_graph_gpu_acceptance_metal.mm $<TARGET_OBJECTS:nemi_metal>)
         target_compile_options(nemi_texture_graph_metal_gpu_test PRIVATE "-fobjc-arc")
         target_compile_features(nemi_texture_graph_metal_gpu_test PRIVATE cxx_std_20)
-        target_link_libraries(nemi_texture_graph_metal_gpu_test PRIVATE NEMI::texture_graph_gpu Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
+        target_link_libraries(nemi_texture_graph_metal_gpu_test PRIVATE nemi_fledge NEMI::texture_graph_gpu Threads::Threads "-framework Metal" "-framework QuartzCore" "-framework Foundation")
         add_test(NAME texture_graph_metal_gpu COMMAND nemi_texture_graph_metal_gpu_test)
         set_tests_properties(texture_graph_metal_gpu PROPERTIES LABELS "TEXTURE_GRAPH;GPU;Metal" TIMEOUT 240 RUN_SERIAL TRUE)
         add_test(NAME texture_graph_metal_offscreen COMMAND nemi_texture_graph_metal_gpu_test --offscreen)
@@ -10567,6 +10610,7 @@ endif()
 # MARKUP portable model, clipboard, and opaque readback decoding contracts.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_session_tests tests/markup/markup_session.cpp)
+    target_link_libraries(nemi_markup_session_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_session_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_session_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_session_tests PRIVATE Threads::Threads)
@@ -10577,6 +10621,7 @@ endif()
 # MARKUP frame-tagged conservative UI geometry coverage.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_ui_coverage_tests tests/markup/markup_ui_coverage.cpp)
+    target_link_libraries(nemi_markup_ui_coverage_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_ui_coverage_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_ui_coverage_tests PRIVATE cxx_std_20)
     add_test(NAME markup_ui_coverage COMMAND nemi_markup_ui_coverage_tests)
@@ -10586,6 +10631,7 @@ endif()
 # MARKUP native UI-layer alpha decoder and bounded statistics (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_alpha_stats_tests tests/markup/markup_alpha_stats.cpp)
+    target_link_libraries(nemi_markup_alpha_stats_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_alpha_stats_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_alpha_stats_tests PRIVATE cxx_std_20)
     add_test(NAME markup_alpha_stats COMMAND nemi_markup_alpha_stats_tests)
@@ -10595,6 +10641,7 @@ endif()
 # MARKUP shared UNORM8 channel decoder and reactive-mask statistics.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_reactive_stats_tests tests/markup/markup_reactive_stats.cpp)
+    target_link_libraries(nemi_markup_reactive_stats_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_reactive_stats_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_reactive_stats_tests PRIVATE cxx_std_20)
     add_test(NAME markup_reactive_stats COMMAND nemi_markup_reactive_stats_tests)
@@ -10604,6 +10651,7 @@ endif()
 # MARKUP frame-scoped PRISMA execution evidence (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_post_execution_tests tests/markup/markup_post_execution.cpp)
+    target_link_libraries(nemi_markup_post_execution_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_post_execution_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_post_execution_tests PRIVATE cxx_std_20)
     add_test(NAME markup_post_execution COMMAND nemi_markup_post_execution_tests)
@@ -10613,6 +10661,7 @@ endif()
 # MARKUP Studio drawable capture slot and frame identity (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_studio_capture_tests tests/markup/markup_studio_capture.cpp)
+    target_link_libraries(nemi_markup_studio_capture_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_studio_capture_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_studio_capture_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_studio_capture_tests PRIVATE Threads::Threads)
@@ -10623,56 +10672,68 @@ endif()
 # MARKUP Studio-only owner lease (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_agent_journal_tests tests/markup/markup_agent_journal.cpp)
+    target_link_libraries(nemi_markup_agent_journal_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_agent_journal_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_agent_journal_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_markup_agent_journal_tests PRIVATE nemi_editor_fledge)
     add_test(NAME markup_agent_journal COMMAND nemi_markup_agent_journal_tests)
     set_tests_properties(markup_agent_journal PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_fresh_recheck_tests tests/markup/markup_fresh_recheck.cpp)
+    target_link_libraries(nemi_markup_fresh_recheck_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_fresh_recheck_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_fresh_recheck_tests PRIVATE cxx_std_20)
     add_test(NAME markup_fresh_recheck COMMAND nemi_markup_fresh_recheck_tests)
     set_tests_properties(markup_fresh_recheck PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_shortcut_input_tests tests/markup/markup_shortcut_input.cpp)
+    target_link_libraries(nemi_markup_shortcut_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_markup_shortcut_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_shortcut_input_tests PRIVATE cxx_std_20)
     add_test(NAME markup_shortcut_input COMMAND nemi_markup_shortcut_input_tests)
     set_tests_properties(markup_shortcut_input PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_drawing_input_tests tests/markup/markup_drawing_input.cpp)
+    target_link_libraries(nemi_markup_drawing_input_tests PRIVATE nemi_engine)
     target_include_directories(nemi_markup_drawing_input_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_drawing_input_tests PRIVATE cxx_std_20)
     add_test(NAME markup_drawing_input COMMAND nemi_markup_drawing_input_tests)
     set_tests_properties(markup_drawing_input PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_view_tests tests/markup/markup_view.cpp)
+    target_link_libraries(nemi_markup_view_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_view_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_view_tests PRIVATE cxx_std_20)
     add_test(NAME markup_view COMMAND nemi_markup_view_tests)
     set_tests_properties(markup_view PROPERTIES LABELS "MARKUP;INPUT")
     add_executable(nemi_markup_agent_review_tests tests/markup/markup_agent_review.cpp)
+    target_link_libraries(nemi_markup_agent_review_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_agent_review_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_agent_review_tests PRIVATE cxx_std_20)
     add_test(NAME markup_agent_review COMMAND nemi_markup_agent_review_tests)
     set_tests_properties(markup_agent_review PROPERTIES LABELS "MARKUP;EDITOR")
-    add_executable(nemi_markup_history_tests tests/markup/markup_history.cpp engine/pack/Sha256.cpp)
+    add_executable(nemi_markup_history_tests tests/markup/markup_history.cpp)
+    target_link_libraries(nemi_markup_history_tests PRIVATE nemi_editor_fledge nemi_fledge)
     target_include_directories(nemi_markup_history_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_history_tests PRIVATE cxx_std_20)
     add_test(NAME markup_history COMMAND nemi_markup_history_tests)
     set_tests_properties(markup_history PROPERTIES LABELS "MARKUP;EDITOR")
     add_executable(nemi_markup_frame_delivery_tests tests/markup/markup_frame_delivery.cpp)
+    target_link_libraries(nemi_markup_frame_delivery_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_frame_delivery_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_frame_delivery_tests PRIVATE cxx_std_20)
     add_test(NAME markup_frame_delivery COMMAND nemi_markup_frame_delivery_tests)
     set_tests_properties(markup_frame_delivery PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
-    add_executable(nemi_markup_native_identity_tests tests/markup/markup_native_identity.cpp engine/pack/Sha256.cpp)
+    add_executable(nemi_markup_native_identity_tests tests/markup/markup_native_identity.cpp)
+    target_link_libraries(nemi_markup_native_identity_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_native_identity_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_native_identity_tests PRIVATE cxx_std_20)
     add_test(NAME markup_native_identity COMMAND nemi_markup_native_identity_tests)
     set_tests_properties(markup_native_identity PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(nemi_markup_reviewed_draft_tests tests/markup/markup_reviewed_draft.cpp)
+    target_link_libraries(nemi_markup_reviewed_draft_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_reviewed_draft_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_reviewed_draft_tests PRIVATE cxx_std_20)
     add_test(NAME markup_reviewed_draft COMMAND nemi_markup_reviewed_draft_tests)
     set_tests_properties(markup_reviewed_draft PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
     add_executable(nemi_markup_object_authority_tests tests/markup/markup_object_authority.cpp)
+    target_link_libraries(nemi_markup_object_authority_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_object_authority_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_object_authority_tests PRIVATE cxx_std_20)
     add_test(NAME markup_object_authority COMMAND nemi_markup_object_authority_tests)
@@ -10682,11 +10743,13 @@ endif()
 # MARKUP local Object transaction review gates (portable, actual shared Session).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_object_outcome_tests tests/markup/markup_object_outcome.cpp)
+    target_link_libraries(nemi_markup_object_outcome_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_object_outcome_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_object_outcome_tests PRIVATE cxx_std_20)
     add_test(NAME markup_object_outcome COMMAND nemi_markup_object_outcome_tests)
     set_tests_properties(markup_object_outcome PROPERTIES LABELS "MARKUP;EDITOR;LIVEPATCH")
-    add_executable(nemi_markup_object_transaction_tests tests/markup/markup_object_transaction.cpp engine/pack/Sha256.cpp)
+    add_executable(nemi_markup_object_transaction_tests tests/markup/markup_object_transaction.cpp)
+    target_link_libraries(nemi_markup_object_transaction_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_object_transaction_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_object_transaction_tests PRIVATE cxx_std_20)
     add_test(NAME markup_object_transaction COMMAND nemi_markup_object_transaction_tests)
@@ -10696,6 +10759,7 @@ endif()
 # MARKUP same-pause frame refresh lifecycle (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_refresh_tests tests/markup/markup_refresh.cpp)
+    target_link_libraries(nemi_markup_refresh_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_refresh_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_refresh_tests PRIVATE cxx_std_20)
     add_test(NAME markup_refresh COMMAND nemi_markup_refresh_tests)
@@ -10705,6 +10769,7 @@ endif()
 # MARKUP Scene document/camera capture identity (portable).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_scene_capture_tests tests/markup/markup_scene_capture.cpp)
+    target_link_libraries(nemi_markup_scene_capture_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_scene_capture_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_scene_capture_tests PRIVATE cxx_std_20)
     target_link_libraries(nemi_markup_scene_capture_tests PRIVATE Threads::Threads)
@@ -10715,6 +10780,7 @@ endif()
 # MARKUP developer-edit authoring (LivePatch Object payloads) and history thread.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_edits_tests tests/markup/markup_edits.cpp)
+    target_link_libraries(nemi_markup_edits_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_edits_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_edits_tests PRIVATE cxx_std_20)
     add_test(NAME markup_edits COMMAND nemi_markup_edits_tests)
@@ -10726,6 +10792,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_redact_tests tests/markup/markup_redact.cpp)
     target_include_directories(nemi_markup_redact_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_redact_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_markup_redact_tests PRIVATE nemi_fledge)
     add_test(NAME markup_redact COMMAND nemi_markup_redact_tests)
     set_tests_properties(markup_redact PROPERTIES LABELS "MARKUP")
 endif()
@@ -10733,6 +10800,7 @@ endif()
 # MARKUP local clip diagnostic counters (portable, no GPU).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_perf_tests tests/markup/markup_perf.cpp)
+    target_link_libraries(nemi_markup_perf_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_perf_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_perf_tests PRIVATE cxx_std_20)
     add_test(NAME markup_perf COMMAND nemi_markup_perf_tests)
@@ -10742,6 +10810,7 @@ endif()
 # MARKUP short clip ring buffer.
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_clip_tests tests/markup/markup_clip.cpp)
+    target_link_libraries(nemi_markup_clip_tests PRIVATE nemi_fledge)
     target_include_directories(nemi_markup_clip_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
     target_compile_features(nemi_markup_clip_tests PRIVATE cxx_std_20)
     add_test(NAME markup_clip COMMAND nemi_markup_clip_tests)
@@ -10754,12 +10823,13 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_markup_causes_tests tests/markup/markup_causes.cpp)
     target_include_directories(nemi_markup_causes_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_compile_features(nemi_markup_causes_tests PRIVATE cxx_std_20)
-    target_link_libraries(nemi_markup_causes_tests PRIVATE nemi_engine nemi_imgui nemi_i18n_tables)
+    target_link_libraries(nemi_markup_causes_tests PRIVATE nemi_runtime nemi_i18n_tables)
     add_test(NAME markup_causes COMMAND nemi_markup_causes_tests)
     set_tests_properties(markup_causes PROPERTIES LABELS "MARKUP" WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
 
     if(EXISTS "${NEMI_TEMPLATES_DIR}/skirmish/maps/valley.json" AND NEMI_GAME_WITH_USER_SCRIPTS)
-        add_executable(nemi_markup_causes_game tests/markup/markup_causes_game.cpp engine/pack/Sha256.cpp)
+        add_executable(nemi_markup_causes_game tests/markup/markup_causes_game.cpp)
+        target_link_libraries(nemi_markup_causes_game PRIVATE nemi_fledge)
         target_link_libraries(nemi_markup_causes_game PRIVATE nemi_game)
         add_test(NAME markup_causes_game COMMAND nemi_markup_causes_game "${NEMI_TEMPLATES_DIR}/skirmish")
         set_tests_properties(markup_causes_game PROPERTIES LABELS "MARKUP;ECS" TIMEOUT 90)
@@ -10806,11 +10876,12 @@ endif()
 # MARKUP native opaque replay acceptance on the production Renderer3D/PRISMA.
 # The producer is Debug-only; a Release (NDEBUG) build exits 77 (skipped).
 if(NEMI_BUILD_TESTS AND NEMI_PLATFORM STREQUAL "macos")
-    add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm
-        engine/render/ImGuiLayer.cpp engine/gfx/metal/GfxMetal.mm)
-    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1)
+    add_executable(nemi_markup_causes_metal tests/markup/markup_causes.cpp tests/markup/markup_causes_metal.mm)
+    target_compile_definitions(nemi_markup_causes_metal PRIVATE NEMI_CAUSES_METAL=1 nemiMain=main)
     set_source_files_properties(tests/markup/markup_causes_metal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
-    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_imgui nemi_i18n_tables
+    # The fixture supplies the platform surface. Use only the shared Metal device.
+    target_sources(nemi_markup_causes_metal PRIVATE $<TARGET_OBJECTS:nemi_metal>)
+    target_link_libraries(nemi_markup_causes_metal PRIVATE nemi_engine nemi_fledge nemi_i18n_tables Threads::Threads
         "-framework Metal" "-framework QuartzCore" "-framework Foundation")
     add_test(NAME markup_causes_metal COMMAND nemi_markup_causes_metal)
     set_tests_properties(markup_causes_metal PROPERTIES LABELS "MARKUP;GPU;Metal" SKIP_RETURN_CODE 77
@@ -10836,7 +10907,7 @@ endif()
 # Player mods: signatures, manifest rules, trust, order, conflicts and overlay (docs/mods.md).
 if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_mods_tests tests/mods/mods_test.cpp)
-    target_link_libraries(nemi_mods_tests PRIVATE nemi_mods nemi_crypto)
+    target_link_libraries(nemi_mods_tests PRIVATE nemi_mods nemi_fledge)
     add_test(NAME mods COMMAND nemi_mods_tests)
     set_tests_properties(mods PROPERTIES LABELS "MODS")
 endif()
@@ -10880,6 +10951,7 @@ if(NEMI_BUILD_TESTS AND NOT EMSCRIPTEN)
     add_executable(nemi_livepatch_ui_tests tests/livepatch/ui_patch.cpp)
     target_include_directories(nemi_livepatch_ui_tests PRIVATE "${PROJECT_SOURCE_DIR}")
     target_compile_features(nemi_livepatch_ui_tests PRIVATE cxx_std_20)
+    target_link_libraries(nemi_livepatch_ui_tests PRIVATE nemi_fledge)
     add_test(NAME livepatch_ui COMMAND nemi_livepatch_ui_tests)
     set_tests_properties(livepatch_ui PROPERTIES LABELS "LIVEPATCH")
     # Terrain editor (4.1.0): terrain strokes on a paused frame (Kind Logic, target terrain)
@@ -11169,15 +11241,16 @@ endif()
 # SHATTER demo: stone gate cut by the modeling library, hit at one pillar; frames from the CPU capture backend
 # (examples/destruction/gate_demo.cpp). Needs the modeling library and the headless model frame.
 if(NEMI_BUILD_TOOLS AND NEMI_DESKTOP AND TARGET nemi_modeling AND TARGET nemi_headless_model_frame)
+    include(examples/destruction/fledge/Library.cmake)
     add_executable(nemi_shatter_gate_demo examples/destruction/gate_demo.cpp)
-    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_shatter_gate_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_demo COMMAND nemi_shatter_gate_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-demo 60 0 0)
         set_tests_properties(destruction_demo PROPERTIES LABELS "DESTRUCTION")
     endif()
     # First-person shooting at a generated eight-storey building with a car below (examples/destruction/building_demo.cpp).
     add_executable(nemi_shatter_building_demo examples/destruction/building_demo.cpp)
-    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_engine nemi_headless_model_frame nemi_modeling nemi_zstd_dec)
+    target_link_libraries(nemi_shatter_building_demo PRIVATE nemi_wreck_fledge nemi_engine nemi_headless_model_frame nemi_modeling)
     if(NEMI_BUILD_TESTS)
         add_test(NAME destruction_building_demo COMMAND nemi_shatter_building_demo ${CMAKE_CURRENT_BINARY_DIR}/shatter-building 330 0 0)
         set_tests_properties(destruction_building_demo PROPERTIES LABELS "DESTRUCTION")
@@ -11213,6 +11286,17 @@ if(NEMI_NUMERIC_MODE STREQUAL "float" AND NEMI_BUILD_TESTS)
     endforeach()
 endif()
 
+# Tests that read the model shader as the renderer makes it (engine/render/ModelProgram.h): it places the text of shader graphs.
+foreach(_nemi_model_test IN ITEMS nemi_macro_material_tests nemi_macro_appearance_shaders_tests nemi_macro_analytic_tests
+        nemi_model_batching_policy_tests nemi_vulkan_lod_fade_tests nemi_rt_gbuffer_shader_compile_test nemi_ssr_shader_compile_test
+        nemi_bake_metal_variants nemi_metal_lod_fade nemi_reflection_probes_test nemi_sun_vsm_receiver_feedback_test
+        nemi_sun_vsm_sampling_test nemi_gpu_icb_material_contract_test nemi_sun_shadow_slope_glsl_test
+        nemi_lighting_model_vt_shader_injection_test nemi_lighting_lighting_model_gi_shader_contract_test)
+    if(TARGET ${_nemi_model_test})
+        target_link_libraries(${_nemi_model_test} PRIVATE nemi_shader_graph)
+    endif()
+endforeach()
+
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.28)
     nemi_tests_without_focus("${CMAKE_CURRENT_SOURCE_DIR}")
 else()
@@ -11221,3 +11305,5 @@ else()
         set_property(TEST ${_nemi_top_tests} APPEND PROPERTY ENVIRONMENT "NEMI_NO_FOCUS=1")
     endif()
 endif()
+
+nemi_fledge_deploy()

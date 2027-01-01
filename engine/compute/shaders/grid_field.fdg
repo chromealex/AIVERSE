@@ -1,0 +1,149 @@
+// The cost of the way from each cell of a grid to the nearest goal, and the tables of a grid cut in clusters
+// (package `navigation`). As in graph_field.fdg the host runs a sweep until nothing gets better.
+//
+// cost: a word for each cell, 0 for a wall. Links between far cells may come after them (GridLinks::gpuSection): how many, then
+// {from, to, cost, edge} in the order of `from`, with the top bit of `edge` for one that is off.
+use grid_steps
+use links
+
+struct Params {
+	info: uvec4 // width, height, cells, goals or sources
+	extra: uvec4 // cells along a cluster, where the links start in `cost`, 1 if there are links
+}
+
+fn none() -> u32 { return u32(4294967295) }
+
+@compute(64)
+fn clear(@builtin(global_invocation_id) id: uvec3, values, counter: [u32], params: Params) {
+	let i = id.x
+	if i<4 { counter[i] = u32(0) }
+	if i<params.info.z { values[i] = none() }
+}
+
+@compute(64)
+fn plant(@builtin(global_invocation_id) id: uvec3, cost, goals, values: [u32], params: Params) {
+	if id.x>=params.info.w { return }
+	let goal = goals[id.x]
+	if goal<params.info.z {
+		if cost[goal]!=0 { values[goal] = u32(0) }
+	}
+}
+
+@compute(64)
+fn sweep(@builtin(global_invocation_id) id: uvec3, cost, values, counter: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	if cost[i]==0 { return }
+	let old = atomic_get(values[i])
+	var best = old
+	for k in 0..8 {
+		let n = grid_steps.after(cost, u32(0), params.info.x, params.info.y, i, k)
+		if n<0 { continue }
+		let there = atomic_get(values[n])
+		if there!=none() { best = min(best, there+grid_steps.length(k)*cost[n]) }
+	}
+	if params.extra.z!=0 {
+		let table = params.extra.y
+		for j in int(links.first(cost, table, u32(0), i))..int(cost[table]) {
+			let link = links.row(cost, table, u32(0), u32(j))
+			if link.x!=i { break }
+			let to = link.y
+			if (link.w&links.flag())!=0||cost[to]==0 { continue }
+			let there = atomic_get(values[to])
+			if there!=none() { best = min(best, there+link.z) }
+		}
+	}
+	if best<old {
+		atomic_min(values[i], best)
+		atomic_add(counter[0], u32(1))
+	}
+}
+
+// Where to go from each cell: 0 to 7 for a step, 8+edge for a link; without links 255 for nowhere, with them none().
+@compute(64)
+fn directions(@builtin(global_invocation_id) id: uvec3, cost, values, out: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let linked = params.extra.z!=0
+	var way = select(u32(255), none(), linked)
+	let here = values[i]
+	if cost[i]!=0&&here!=0&&here!=none() {
+		var best = none()
+		for k in 0..8 {
+			let n = grid_steps.after(cost, u32(0), params.info.x, params.info.y, i, k)
+			if n<0 { continue }
+			let there = values[n]
+			if there==none() { continue }
+			let all = there+grid_steps.length(k)*cost[n]
+			if all<best {
+				best = all
+				way = u32(k)
+			}
+		}
+		if linked {
+			let table = params.extra.y
+			for j in int(links.first(cost, table, u32(0), i))..int(cost[table]) {
+				let link = links.row(cost, table, u32(0), u32(j))
+				if link.x!=i { break }
+				let to = link.y
+				let edge = link.w
+				if (edge&links.flag())!=0||cost[to]==0 { continue }
+				let there = values[to]
+				if there==none() { continue }
+				let all = there+link.z
+				if all<best {
+					best = all
+					way = 8+(edge&2147483647)
+				}
+			}
+		}
+	}
+	out[i] = way
+}
+
+// A source is {cell, x and y of its cluster, width and height of that, 16 bits each}. It has a value for each place of a whole
+// cluster: the cost from the source to there within the cluster.
+@compute(64)
+fn cluster_clear(@builtin(global_invocation_id) id: uvec3, sources: [uvec4], values, counter: [u32], params: Params) {
+	let i = id.x
+	let side = params.extra.x
+	if i<4 { counter[i] = u32(0) }
+	if i>=params.info.w*side*side { return }
+	let source = sources[i/(side*side)]
+	let place = i%(side*side)
+	let cell = (source.z+place/side)*params.info.x+source.y+place%side
+	values[i] = select(none(), u32(0), cell==source.x)
+}
+
+@compute(64)
+fn cluster_sweep(@builtin(global_invocation_id) id: uvec3, cost: [u32], sources: [uvec4], values, counter: [u32], params: Params) {
+	let i = id.x
+	let side = params.extra.x
+	if i>=params.info.w*side*side { return }
+	let source = sources[i/(side*side)]
+	let width = source.w&65535
+	let height = source.w>>16
+	let place = i%(side*side)
+	let x = place%side
+	let y = place/side
+	if x>=width||y>=height { return }
+	let cell = (source.z+y)*params.info.x+source.y+x
+	let price = cost[cell]
+	if price==0 { return }
+	let base = i-place
+	let old = atomic_get(values[i])
+	var best = old
+	for k in 0..8 {
+		let n = grid_steps.after(cost, u32(0), params.info.x, params.info.y, cell, k)
+		if n<0 { continue }
+		let nx = u32(n)%params.info.x
+		let ny = u32(n)/params.info.x
+		if nx<source.y||ny<source.z||nx>=source.y+width||ny>=source.z+height { continue }
+		let there = atomic_get(values[base+(ny-source.z)*side+(nx-source.y)])
+		if there!=none() { best = min(best, there+grid_steps.length(k)*price) }
+	}
+	if best<old {
+		atomic_min(values[i], best)
+		atomic_add(counter[0], u32(1))
+	}
+}

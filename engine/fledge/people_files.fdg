@@ -1,0 +1,401 @@
+// The files that bring a person into a game: what belongs to an imported person (engine/character/vivid/HumanImport.h) and the shapes of a face.
+use data_fields as fields
+use encoding
+use face_mix
+use face_shapes
+use game_data as data
+use game_rows as doc
+use json
+use json_out as put
+
+// What belongs to a person is a text and a row of numbers. A piece of the text is two numbers, from and to.
+const VERSION = 0
+const OWN_HAIR = 1
+const LEVELS = 2 // how many coarse faces, shapes for channels of face_mix and materials there are
+const ROUTES = 3
+const WEAR = 4
+const MODEL = 5 // pieces
+const DNA = 7
+const LOOK = 9
+const SHAPES = 11
+const COLLIDER = 13
+const HEAD = 15
+const LEVEL = 6 // pieces: a coarse face, the face it stands for and the file that says how they lie on each other
+const ROUTE = 4 // the channel, the bits of its gain, the shape
+const COVER = 3 // one of _surfaces(), the material
+
+fn _surfaces() -> [str] = ["skin", "iris", "sclera", "cornea", "hair", "eyelash", "teeth"]
+
+fn _path(s: [u8], from, to: int, needed: bool) -> ! {
+	if from==to {
+		if needed { fail("VIVID import: empty model path") }
+		return
+	}
+	var bad = to-from>256||s[from]=='/'||s[from]=='~'
+	for i in from..to {
+		let c = s[i]
+		if c==92||c==58||c==10||c==13||c=='.'&&i>from&&s[i-1]=='.' { bad = true }
+	}
+	if bad { fail("VIVID import: unsafe/non-relative asset path") }
+}
+
+fn _one_line(s: [u8], from, to: int) -> bool {
+	if to-from>128 { return false }
+	for i in from..to { if s[i]==10||s[i]==13 { return false } }
+	return true
+}
+
+fn _same(s: [u8], n: [int], a, b: int) -> bool {
+	let size = n[a+1]-n[a]
+	if n[b+1]-n[b]!=size { return false }
+	for i in 0..size { if s[n[a]+i]!=s[n[b]+i] { return false } }
+	return true
+}
+
+fn check(s: [u8], n: [int]) -> ! {
+	if n[VERSION]!=1 { fail("VIVID import: manifest version unsupported") }
+	_path(s, n[MODEL], n[MODEL+1], true)?
+	_path(s, n[DNA], n[DNA+1], false)?
+	_path(s, n[LOOK], n[LOOK+1], false)?
+	_path(s, n[SHAPES], n[SHAPES+1], false)?
+	if !_one_line(s, n[COLLIDER], n[COLLIDER+1]) { fail("VIVID import: invalid scalp collider mesh name") }
+	if n[LEVELS]>8 { fail("VIVID import: too many facial LODs") }
+	for i in 0..n[LEVELS] {
+		let l = HEAD+LEVEL*i
+		if n[l]==n[l+1]||n[l+2]==n[l+3]||_same(s, n, l, l+2)||!_one_line(s, n[l], n[l+1])||!_one_line(s, n[l+2], n[l+3]) {
+			fail("VIVID import: invalid LOD mesh name")
+		}
+		_path(s, n[l+4], n[l+5], true)?
+		for k in 0..i { if _same(s, n, l, HEAD+LEVEL*k)||_same(s, n, l+4, HEAD+LEVEL*k+4) { fail("VIVID import: duplicate facial LOD") } }
+	}
+	if n[ROUTES]>4096||n[WEAR]>512 { fail("VIVID import: route/material budget exceeded") }
+	var at = HEAD+LEVEL*n[LEVELS]
+	for _ in 0..n[ROUTES] {
+		let gain = _gain(n[at+1])
+		if n[at]<0||n[at]>=face_mix.CHANNELS||n[at+2]==n[at+3]||n[at+3]-n[at+2]>128||!(gain>=0.0&&gain<=4.0) { fail("VIVID import: invalid shape mapping") }
+		at += ROUTE
+	}
+	for _ in 0..n[WEAR] {
+		if n[at+1]==n[at+2]||n[at+2]-n[at+1]>128||n[at]<0||n[at]>=7 { fail("VIVID import: invalid human material mapping") }
+		at += COVER
+	}
+}
+
+fn _gain(bits: int) -> f32 = f32(encoding.f32_from_bits(u64(long(bits)&4294967295)))
+
+// ---- from JSON ----
+
+fn _only(d: doc.Doc, at: doc.At, known: [str]) -> ! {
+	if doc.kind_of(d, at)!=data.OBJECT { fail("VIVID import: expected object") }
+	var row = at.row+1
+	for _ in 0..d.rows[at.row].count {
+		var there = false
+		for name in known { if doc.says(d, row, name) { there = true } }
+		if !there { fail("VIVID import: unknown field") }
+		row = doc.after(d, row+1)
+	}
+}
+
+fn _put_text(n: [int], d: doc.Doc, at: doc.At, what: str) -> ! {
+	if doc.kind_of(d, at)!=data.TEXT { fail("VIVID import: "+what) }
+	push(n, d.rows[at.row].from)
+	push(n, d.rows[at.row].to)
+}
+
+fn _put_text_at(n: [int], d: doc.Doc, at: doc.At, name, what: str) -> ! {
+	let x = doc.value_of(d, at, name)
+	if x.row<0 {
+		push(n, 0)
+		push(n, 0)
+		return
+	}
+	_put_text(n, d, x, what)?
+}
+
+fn _all(d: doc.Doc, at: doc.At, name: str, most: int, what: str) -> [doc.At]! {
+	let x = doc.value_of(d, at, name)
+	if x.row>=0&&(doc.kind_of(d, x)!=data.LIST||doc.size_of(d, x)>most) { fail("VIVID import: "+what) }
+	return doc.list_of(d, x)
+}
+
+// The numbers for the texts of the document, whose texts have no escapes.
+fn read(d: doc.Doc) -> [int]! {
+	let j = doc.At { row: 0 }
+	_only(d, j, ["version", "model", "dna", "morphs", "routes", "materials", "scalpColliderMesh", "facialLods", "appearance", "authoredHair"])?
+	let version = doc.value_of(d, j, "version")
+	if version.row<0 { fail("VIVID import: missing manifest version") }
+	let v = doc.number(d, version)
+	if doc.kind_of(d, version)!=data.NUMBER||floor(v)!=v { fail("VIVID import: expected integer") }
+	if v<0.0||v>4294967295.0 { fail("VIVID import: index outside u32") }
+	let n = [v==1.0 ? 1 : 0, 0, 0, 0, 0]
+	_put_text(n, d, doc.value_of(d, j, "model"), "model path string required")?
+	let hair = doc.value_of(d, j, "authoredHair")
+	if hair.row>=0&&doc.kind_of(d, hair)!=data.TRUTH { fail("VIVID import: authoredHair must be boolean") }
+	n[OWN_HAIR] = doc.flag(d, hair, false) ? 1 : 0
+	_put_text_at(n, d, j, "dna", "invalid DNA path")?
+	_put_text_at(n, d, j, "appearance", "invalid appearance path")?
+	_put_text_at(n, d, j, "morphs", "invalid morph path")?
+	_put_text_at(n, d, j, "scalpColliderMesh", "scalp collider mesh name must be string")?
+	for l in _all(d, j, "facialLods", 8, "invalid facial LOD list")? {
+		_only(d, l, ["mesh", "sourceMesh", "mapping"])?
+		let wrong = "malformed facial LOD entry"
+		_put_text(n, d, doc.value_of(d, l, "mesh"), wrong)?
+		_put_text(n, d, doc.value_of(d, l, "sourceMesh"), wrong)?
+		_put_text(n, d, doc.value_of(d, l, "mapping"), wrong)?
+		n[LEVELS] = n[LEVELS]+1
+	}
+	for r in _all(d, j, "routes", 4096, "malformed facial routes")? {
+		_only(d, r, ["channel", "target", "gain"])?
+		let channel = doc.value_of(d, r, "channel")
+		let shape = doc.value_of(d, r, "target")
+		if doc.kind_of(d, channel)!=data.TEXT||doc.kind_of(d, shape)!=data.TEXT { fail("VIVID import: facial route requires channel and target") }
+		let x = d.rows[channel.row]
+		let number = face_mix.channel(d.text, x.from, x.to)
+		if number<0 { fail("VIVID import: unknown ARKit channel") }
+		let gain = doc.value_of(d, r, "gain")
+		if gain.row>=0&&doc.kind_of(d, gain)!=data.NUMBER { fail("VIVID import: nonnumeric route gain") }
+		push(n, number)
+		push(n, fields.narrow(long(encoding.f32_bits(gain.row<0 ? 1.0 : doc.number(d, gain)))))
+		_put_text(n, d, shape, "")?
+		n[ROUTES] = n[ROUTES]+1
+	}
+	let wear = doc.value_of(d, j, "materials")
+	if wear.row>=0 {
+		if doc.kind_of(d, wear)!=data.OBJECT||doc.size_of(d, wear)>512 { fail("VIVID import: malformed material mapping") }
+		let all = doc.object_of(d, wear)
+		let known = _surfaces()
+		for i in 0..len(all.names) {
+			let surface = all.values[i]
+			if doc.kind_of(d, surface)!=data.TEXT { fail("VIVID import: material type must be string") }
+			var number = -1
+			for k in 0..len(known) { if doc.says(d, surface.row, known[k]) { number = k } }
+			if number<0 { fail("VIVID import: unknown human surface category") }
+			push(n, number)
+			push(n, d.rows[all.names[i]].from)
+			push(n, d.rows[all.names[i]].to)
+			n[WEAR] = n[WEAR]+1
+		}
+	}
+	check(d.text, n)?
+	return n
+}
+
+// ---- to JSON, as json_out.fdg ----
+
+fn _word_at(o: put.Out, name: str, s: [u8], n: [int], at: int) {
+	put.name(o, name)
+	put.piece(o, s, n[at], n[at+1])
+}
+
+fn write(s: [u8], n: [int]) -> [int]! {
+	check(s, n)?
+	let o = put.new_out()
+	let all = put.open_object(o)
+	put.whole_at(o, "version", 1)
+	_word_at(o, "model", s, n, MODEL)
+	if n[OWN_HAIR]!=0 {
+		put.truth_at(o, "authoredHair", true)
+		put.more(o, all)
+	}
+	let names = ["appearance", "dna", "morphs", "scalpColliderMesh"]
+	let places = [LOOK, DNA, SHAPES, COLLIDER]
+	for i in 0..4 {
+		if n[places[i]]==n[places[i]+1] { continue }
+		_word_at(o, names[i], s, n, places[i])
+		put.more(o, all)
+	}
+	if n[LEVELS]>0 {
+		put.name(o, "facialLods")
+		put.more(o, all)
+		put.list(o, n[LEVELS])
+	}
+	for i in 0..n[LEVELS] {
+		let l = HEAD+LEVEL*i
+		put.object(o, 3)
+		_word_at(o, "mesh", s, n, l)
+		_word_at(o, "sourceMesh", s, n, l+2)
+		_word_at(o, "mapping", s, n, l+4)
+	}
+	put.name(o, "routes")
+	put.list(o, n[ROUTES])
+	var at = HEAD+LEVEL*n[LEVELS]
+	for _ in 0..n[ROUTES] {
+		put.object(o, 3)
+		put.word_at(o, "channel", face_mix.name(n[at]))
+		_word_at(o, "target", s, n, at+2)
+		put.name(o, "gain")
+		put.short(o, _gain(n[at+1]), 6)
+		at += ROUTE
+	}
+	put.name(o, "materials")
+	put.object(o, n[WEAR])
+	let known = _surfaces()
+	for _ in 0..n[WEAR] {
+		put.name_piece(o, s, n[at+1], n[at+2])
+		put.word(o, known[n[at]])
+		at += COVER
+	}
+	for _ in 0..4 { put.more(o, all) } // version, model, routes, materials
+	return o.rows
+}
+
+// ---- shapes of a face ----
+
+fn _ok(r: json.Reader) -> ! {
+	if r.err!="" { fail(r.err) }
+}
+
+fn _count(r: json.Reader) -> long! {
+	let x = json.long_of(r)
+	if r.err!="" { fail("VIVID import: expected integer") }
+	if x<0||x>4294967295 { fail("VIVID import: index outside u32") }
+	return x
+}
+
+fn _open(r: json.Reader, c: int, what: str) -> ! {
+	json.space(r)
+	if r.i<r.n&&r.s[r.i]!=c { fail(what) }
+	json.open(r, c)
+	_ok(r)?
+}
+
+fn _three(r: json.Reader) -> vec3! {
+	let wrong = "VIVID morphs: expected vec3"
+	_open(r, '[', wrong)?
+	var v = vec3(0.0, 0.0, 0.0)
+	var n = 0
+	while json.next_item(r) {
+		let x = json.number(r)
+		if r.err!="" { fail("VIVID morphs: expected numeric component") }
+		if !(abs(x)<=10.0) { fail("VIVID morphs: malformed/nonfinite delta") }
+		if n==0 { v.x = f32(x) } else if n==1 { v.y = f32(x) } else if n==2 { v.z = f32(x) }
+		n += 1
+	}
+	_ok(r)?
+	if n!=3 { fail(wrong) }
+	return v
+}
+
+fn _offset(r: json.Reader) -> face_shapes.ShapeDelta! {
+	_open(r, '{', "VIVID import: expected object")?
+	var vertex: long = -1
+	var place = vec3(0.0, 0.0, 0.0)
+	var normal = place
+	var tangent = place
+	while json.next_key(r) {
+		match r.key {
+			"vertex" => { vertex = _count(r)? }
+			"position" => { place = _three(r)? }
+			"normal" => { normal = _three(r)? }
+			"tangent" => { tangent = _three(r)? }
+			_ => fail("VIVID import: unknown field")
+		}
+	}
+	_ok(r)?
+	if vertex<0 { fail("VIVID morphs: missing vertex") }
+	return face_shapes.ShapeDelta {
+		vertex: int(min(vertex, 2147483647)), px: place.x, py: place.y, pz: place.z, nx: normal.x, ny: normal.y, nz: normal.z, tx: tangent.x, ty: tangent.y, tz: tangent.z
+	}
+}
+
+// The offsets of all shapes in a file for a mesh of so many vertices; `told` gets the name of each shape and how many of them are its own.
+fn shapes(text: str, vertices: long, told: fn(str, int)) -> [face_shapes.ShapeDelta]! {
+	let out: [face_shapes.ShapeDelta] = []
+	let r = json.reader(text)
+	_open(r, '{', "VIVID import: expected object")?
+	var version = false
+	var same = false
+	var list = false
+	while json.next_key(r) {
+		match r.key {
+			"version" => { version = _count(r)?==1 }
+			"vertices" => { same = _count(r)?==vertices }
+			"targets" => {
+				list = true
+				_shapes(r, told, out)?
+			}
+			_ => fail("VIVID import: unknown field")
+		}
+	}
+	json.done(r)
+	_ok(r)?
+	if !version { fail("VIVID morphs: unknown version") }
+	if !same { fail("VIVID morphs: vertex IDs do not match model source") }
+	if !list { fail("VIVID morphs: target count outside budget") }
+	return out
+}
+
+fn _shapes(r: json.Reader, told: fn(str, int), out: [face_shapes.ShapeDelta]) -> ! {
+	let wrong = "VIVID morphs: invalid shape/delta list"
+	var n = 0
+	_open(r, '[', "VIVID morphs: target count outside budget")?
+	while json.next_item(r) {
+		n += 1
+		if n>4096 { fail("VIVID morphs: target count outside budget") }
+		_open(r, '{', "VIVID import: expected object")?
+		let from = len(out)
+		var name = ""
+		var parts = 0
+		while json.next_key(r) {
+			match r.key {
+				"name" => {
+					name = json.string(r)
+					if r.err!="" { fail(wrong) }
+					parts |= 1
+				}
+				"deltas" => {
+					_open(r, '[', wrong)?
+					while json.next_item(r) { push(out, _offset(r)?) }
+					_ok(r)?
+					parts |= 2
+				}
+				_ => fail("VIVID import: unknown field")
+			}
+		}
+		_ok(r)?
+		if parts!=3||len(out)-from>face_shapes.MOST_DELTAS { fail(wrong) }
+		told(name, len(out)-from)
+	}
+	_ok(r)?
+}
+
+// The lowest and the highest vertex that triangles use, one after the other; none when one is not there.
+fn vertex_range(triangles: [int], vertices: int) -> [int]? {
+	var low = vertices
+	var high = 0
+	for v in triangles {
+		if v<0||v>=vertices { return none }
+		low = min(low, v)
+		high = max(high, v)
+	}
+	return [low, high]
+}
+
+fn _said(text: str) -> str {
+	if let d = doc.open(data.bytes_of(text)) {
+		return match read(d) {
+			ok(n) => $"{len(n)} {n[LEVELS]} {n[ROUTES]} {n[WEAR]}"
+			err(e) => e
+		}
+	}
+	return ""
+}
+
+test "what belongs to a person" {
+	let text = "{\"version\":1,\"model\":\"a.glb\",\"facialLods\":[{\"mesh\":\"f1\",\"sourceMesh\":\"f\",\"mapping\":\"m.json\"}],\"routes\":[{\"channel\":\"jawOpen\",\"target\":\"jaw\",\"gain\":0.5}],\"materials\":{\"Skin\":\"skin\"}}"
+	assert _said(text)=="28 1 1 1"
+	assert _said("{\"version\":1,\"model\":\"../a\"}")=="VIVID import: unsafe/non-relative asset path"
+	assert _said("{\"version\":1,\"model\":\"a\",\"x\":1}")=="VIVID import: unknown field"
+}
+
+test "shapes of a face" {
+	let names: [str] = []
+	let text = "{\"version\":1,\"vertices\":3,\"targets\":[{\"name\":\"jaw\",\"deltas\":[{\"vertex\":2,\"position\":[0,1,-0.5]},{\"vertex\":0,\"normal\":[1,0,0]}]},{\"deltas\":[],\"name\":\"b\"}]}"
+	let all = shapes(text, 3, (name, n) => push(names, name+str(n)))?
+	assert join(names, " ")=="jaw2 b0"&&len(all)==2&&all[0].vertex==2&&all[0].pz==f32(-0.5)&&all[1].nx==f32(1.0)
+	let other = match shapes(text, 4, (name, n) => push(names, name)) {
+		ok(l) => ""
+		err(e) => e
+	}
+	assert other=="VIVID morphs: vertex IDs do not match model source"
+}

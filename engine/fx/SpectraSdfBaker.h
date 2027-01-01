@@ -1,16 +1,16 @@
 // Reuse the model loader / mesh extraction already used by SpectraFX.
 #pragma once
-#include "engine/bake/MeshDistanceGrid.h"
+#include "engine/bake/fledge/MeshField.h"
 #include "engine/fx/FxModelMesh.h"
 #include "engine/fx/SpectraStaticSdfVolume.h"
 #include "engine/data/Json.h"
 namespace nemi::fx {
-static_assert(bake::kMeshDistanceMaxDimension==kStaticSdfMaxDimension,
+static_assert(fledge::kMeshFieldMostSize==kStaticSdfMaxDimension,
               "Baker and runtime lattice limits must agree");
 inline bool bakeStaticSdf(const FxMesh& mesh,uint32_t dimension,const render::mat4& transform,
-        StaticSdfVolume& out,std::string& error,bake::MeshDistanceQueryStats* stats=nullptr){
-    bake::MeshDistanceGrid grid;
-    if(!bake::bakeMeshDistanceGrid(mesh.pos,mesh.idx,dimension,transform,grid,error,stats))return false;
+        StaticSdfVolume& out,std::string& error){
+    fledge::MeshField grid;
+    if(!fledge::bakeMeshField(mesh.pos,mesh.idx,dimension,transform,grid,error))return false;
     StaticSdfVolume next;
     next.origin=grid.origin;next.spacing=grid.spacing;next.dimension=grid.dimension;
     next.samples=std::move(grid.samples);
@@ -18,19 +18,11 @@ inline bool bakeStaticSdf(const FxMesh& mesh,uint32_t dimension,const render::ma
     out=std::move(next);error.clear();return true;
 }
 inline bool bakeStaticSdfModel(const std::string& path,const render::FileReader& reader,
-        uint32_t dimension,const render::mat4& transform,StaticSdfVolume& out,std::string& error,
-        bake::MeshDistanceQueryStats* stats=nullptr){
+        uint32_t dimension,const render::mat4& transform,StaticSdfVolume& out,std::string& error){
     FxMesh mesh;
     if(!meshFromModelFile(path,reader,mesh)){error="model mesh unavailable";return false;}
-    return bakeStaticSdf(mesh,dimension,transform,out,error,stats);
+    return bakeStaticSdf(mesh,dimension,transform,out,error);
 }
-inline Json staticSdfToJson(const StaticSdfVolume& sdf){
-    if(!sdf.dimension||sdf.dimension>kStaticSdfInlineMaxDimension||!sdf.valid())return {};
-    auto j=Json::object(),origin=Json::array(),samples=Json::array();
-    for(float x:{sdf.origin.x,sdf.origin.y,sdf.origin.z})origin.push(Json::number(double(x),9));
-    for(float x:sdf.samples)samples.push(Json::number(double(x),9));
-    j.set("origin",origin);j.set("spacing",Json::number(double(sdf.spacing),9));
-    j.set("dimension",Json::number(int64_t(sdf.dimension)));j.set("samples",samples);
-    return j;
-}
+// Null for one that is disabled, not valid or too large for JSON.
+Json staticSdfToJson(const StaticSdfVolume& sdf);
 }

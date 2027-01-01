@@ -1,0 +1,364 @@
+// Animals one by one (nemilib/mechanics/EcologyAnimals.h): each flees, sleeps, hunts, grazes or wanders by what it perceives.
+use chances
+use real
+
+const FULL = 1000
+
+const WANDER = 0
+const GRAZE = 1
+const FLEE = 2
+const HUNT = 3
+const SLEEP = 4
+
+// A species: id, hunger, food by grazing, food by hunting, hungry enough to graze and to hunt, full, tiredness, rest by sleep, tired enough to sleep,
+// hours of sleep from and to or -1, ticks to wander, to give up a hunt, to calm down and between hunts, awareness to flee and to hunt, then the ends
+// of its prey and of what it fears in `ids`, where they stand one after the other, each rising, and 1 if it calls itself otherwise.
+const KIND = 21
+const K_HUNGER = 1
+const K_GRAZE = 2
+const K_KILL = 3
+const K_GRAZE_BELOW = 4
+const K_HUNT_BELOW = 5
+const K_FULL = 6
+const K_TIRES = 7
+const K_RESTS = 8
+const K_SLEEP_BELOW = 9
+const K_FROM = 10
+const K_TO = 11
+const K_WANDER = 12
+const K_GIVE_UP = 13
+const K_CALM = 14
+const K_PAUSE = 15
+const K_FLEE_AT = 16
+const K_HUNT_AT = 17
+const K_PREY = 18
+const K_FEARS = 19
+const K_OTHER = 20
+
+// Its measures: speeds of walking and running, how near it lets what it fears, how far it hunts, how near it catches, how far it wanders.
+const REACH = 6
+
+struct Laws[T: real.Real] {
+	hour: long // ticks
+	bounds: [T] // least x and y, most x and y
+	kinds, ids: [long]
+	reach: [T]
+}
+
+fn _meter(v: long) -> bool = v>=0&&v<=FULL
+
+fn _rising(ids: [long], from, to: int) -> bool {
+	for i in from..to { if ids[i]<0||i>from&&ids[i]<=ids[i-1] { return false } }
+	return true
+}
+
+fn _end(l: [long], i: int) -> int = i<0 ? 0 : int(l[KIND*i+K_FEARS])
+
+fn _kind_fault[T: real.Real](l: Laws[T], i: int) -> str {
+	let k = l.kinds
+	let a = KIND*i
+	if k[a]<=0||k[a+K_OTHER]!=0 { return ": id mismatch" }
+	if !_rising(l.ids, _end(k, i-1), int(k[a+K_PREY]))||!_rising(l.ids, int(k[a+K_PREY]), int(k[a+K_FEARS])) { return ": prey/fears must be sorted unique ids" }
+	for j in REACH*i..REACH*i+REACH { if l.reach[j]<real.whole(l.reach[j], 0)||real.whole(l.reach[j], 1000)<l.reach[j] { return ": distances/speeds 0..1000" } }
+	for j in K_HUNGER..K_FROM { if !_meter(k[a+j]) { return ": meters 0..1000" } }
+	if k[a+K_FROM]<-1||k[a+K_FROM]>23||k[a+K_TO]<-1||k[a+K_TO]>23||(k[a+K_FROM]<0)!=(k[a+K_TO]<0) { return ": sleep hours -1 or 0..23 (both)" }
+	for j in K_WANDER..K_FLEE_AT { if k[a+j]<1||k[a+j]>10000000 { return ": ticks 1..10000000" } }
+	return k[a+K_FLEE_AT]>3||k[a+K_HUNT_AT]>3 ? ": awareness" : ""
+}
+
+fn fault[T: real.Real](l: Laws[T]) -> str {
+	if l.hour<1||l.hour>1000000 { return "animals.ticksPerHour: 1..1000000" }
+	if !(l.bounds[0]<l.bounds[2]&&l.bounds[1]<l.bounds[3]) { return "animals.bounds: min < max" }
+	for i in 0..len(l.kinds)/KIND {
+		let f = _kind_fault(l, i)
+		if len(f)>0 { return $"animals.species {l.kinds[KIND*i]}{f}" }
+	}
+	return ""
+}
+
+// An animal: id, species, region, what it does, hunger, energy, whom it flees or hunts, since when it hunts, ticks when it wanders on, is calm again and may
+// hunt again. Its places: where it is, where it lives, where it goes, each x and y.
+const ONE = 11
+const SPOT = 6
+const A_REGION = 2
+const A_DOES = 3
+const A_HUNGER = 4
+const A_ENERGY = 5
+const A_WHOM = 6
+const A_SINCE = 7
+const A_NEXT = 8
+const A_CALM = 9
+const A_READY = 10
+
+fn sound(all: [long]) -> bool {
+	for i in 0..len(all)/ONE {
+		let a = ONE*i
+		if all[a]<=0||all[a+1]<=0||all[a+A_REGION]<0||all[a+A_DOES]>SLEEP||!_meter(all[a+A_HUNGER])||!_meter(all[a+A_ENERGY]) { return false }
+		if all[a+A_WHOM]<0||all[a+A_SINCE]<0||all[a+A_NEXT]<0||all[a+A_CALM]<0||all[a+A_READY]<0 { return false }
+	}
+	return true
+}
+
+// What is perceived: by whom, whom, awareness, 1 if it is in sight. `at` has x and y of each.
+const SENSED = 4
+
+struct Senses[T] {
+	seen: [long]
+	at: [T]
+	facts: [long] // whom, species; rising
+	fact_at: [T]
+}
+
+fn _find(rows: [long], step: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/step
+	if id>0&&id<=high&&rows[step*int(id-1)]==id { return int(id-1) }
+	while low<high {
+		let middle = (low+high)/2
+		if rows[step*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<len(rows)/step&&rows[step*low]==id ? low : -1
+}
+
+fn _holds(ids: [long], from, to: int, id: long) -> bool {
+	var low = from
+	var high = to
+	while low<high {
+		let middle = (low+high)/2
+		if ids[middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<to&&ids[low]==id
+}
+
+fn _within[T: real.Real](v, low, high: T) -> T = v<low ? low : high<v ? high : v
+
+const BEHAVES = 0
+const KILLED = 1
+const GRAZED = 2
+const STARVED = 3
+
+fn _tell(events: [long], kind, animal, whom, value: long) {
+	push(events, kind)
+	push(events, animal)
+	push(events, whom)
+	push(events, value)
+}
+
+fn _asleep(hour, from, to: long) -> bool = from>=0&&(from<=to ? hour>=from&&hour<to : hour>=from||hour<to)
+
+// A step to one side or the other, up to r.
+fn _aside[T: real.Real](dice: [long], r: T) -> T {
+	if !(real.whole(r, 0)<r) { return real.whole(r, 0) }
+	let most = real.steps(r)
+	return real.from_steps(r, chances.below(dice, min(most*2+1, 4294967295))-most)
+}
+
+fn _square[T: real.Real](x, y: T) -> T = x*x+y*y
+
+// One tick for all, in place. `moved` are those whose place the owner has set. `green` are region, what can be grazed there, and what was. `dead` gets 1 for each that is no more. Gives the events: kind, animal, whom, value. None, and nothing is to be kept, if something is wrong.
+fn step[T: real.Real](l: Laws[T], all: [long], spots: [T], moved: [int], tick: long, senses: Senses[T], green: [long], activity: long, dice: [long], dead: [int]) -> [long]? {
+	if activity<0||activity>1000||len(fault(l))>0||!sound(all) { return none }
+	let many = len(all)/ONE
+	for i in 0..many { if _find(l.kinds, KIND, all[ONE*i+1])<0 { return none } }
+	for i in 0..len(green)/3 { if green[3*i]<0||green[3*i+1]<0 { return none } }
+	let zero = real.whole(l.bounds[0], 0)
+	for i in moved {
+		spots[SPOT*i+1] = _within(spots[SPOT*i+1], l.bounds[1], l.bounds[3])
+		spots[SPOT*i] = _within(spots[SPOT*i], l.bounds[0], l.bounds[2])
+	}
+	// What each perceives, one after the other, in the order in which it was told.
+	let next = array(len(senses.seen)/SENSED, -1)
+	let first = array(many, -1)
+	var j = len(next)-1
+	while j>=0 {
+		let who = _find(all, ONE, senses.seen[SENSED*j])
+		if who>=0&&senses.seen[SENSED*j+1]>0 {
+			next[j] = first[who]
+			first[who] = j
+		}
+		j -= 1
+	}
+	let old = array(2*many, zero) // decisions are about where all were
+	for i in 0..many {
+		old[2*i+1] = spots[SPOT*i+1]
+		old[2*i] = spots[SPOT*i]
+	}
+	let events: [long] = []
+	let hour = tick/l.hour%24
+	let pace = real.ratio(zero, activity, 1000)
+	let low_x = l.bounds[0]
+	let low_y = l.bounds[1]
+	let high_x = l.bounds[2]
+	let high_y = l.bounds[3]
+	for i in 0..many {
+		if dead[i]!=0 { continue }
+		let a = ONE*i
+		let s = SPOT*i
+		let kind = _find(l.kinds, KIND, all[a+1])
+		let k = KIND*kind
+		let r = REACH*kind
+		let prey_from = _end(l.kinds, kind-1)
+		let prey_to = int(l.kinds[k+K_PREY])
+		let fears_to = int(l.kinds[k+K_FEARS])
+		let before = all[a+A_DOES]
+		var does = before
+		var x = spots[s]
+		var y = spots[s+1]
+
+		var threat: long = 0
+		var threat_x = zero
+		var threat_y = zero
+		var threat_far = zero
+		var prey: long = 0
+		var prey_x = zero
+		var prey_y = zero
+		var prey_far = zero
+		var p = first[i]
+		while p>=0 {
+			let whom = senses.seen[SENSED*p+1]
+			let level = senses.seen[SENSED*p+2]
+			var species: long = 0
+			var known = true
+			var at_x = senses.at[2*p]
+			var at_y = senses.at[2*p+1]
+			let fact = _find(senses.facts, 2, whom)
+			if fact>=0 {
+				species = senses.facts[2*fact+1]
+				at_x = senses.fact_at[2*fact]
+				at_y = senses.fact_at[2*fact+1]
+			} else {
+				let other = _find(all, ONE, whom)
+				known = other>=0
+				if known {
+					species = all[ONE*other+1]
+					at_x = old[2*other]
+					at_y = old[2*other+1]
+				}
+			}
+			let far = _square(at_x-x, at_y-y)
+			if level>=l.kinds[k+K_FLEE_AT]&&(threat==0||far<threat_far||far==threat_far&&whom<threat)&&_holds(l.ids, prey_to, fears_to, species) {
+				threat = whom
+				threat_x = at_x
+				threat_y = at_y
+				threat_far = far
+			}
+			if known&&senses.seen[SENSED*p+3]!=0&&level>=l.kinds[k+K_HUNT_AT]&&(prey==0||far<prey_far||far==prey_far&&whom<prey)&&_holds(l.ids, prey_from, prey_to, species) {
+				prey = whom
+				prey_x = at_x
+				prey_y = at_y
+				prey_far = far
+			}
+			p = next[p]
+		}
+		let hunger = all[a+A_HUNGER]
+		let energy = all[a+A_ENERGY]
+		if threat!=0&&!(l.reach[r+2]*l.reach[r+2]<threat_far) {
+			does = FLEE
+			all[a+A_CALM] = tick+l.kinds[k+K_CALM]
+			all[a+A_WHOM] = threat
+			var away_x = x-threat_x
+			var away_y = y-threat_y
+			let far = real.root(_square(away_x, away_y))
+			if zero<far {
+				let more = l.reach[r+2]/far
+				away_x = away_x*more
+				away_y = away_y*more
+			} else {
+				away_x = real.whole(zero, 1)
+				away_y = zero
+			}
+			spots[s+4] = _within(x+away_x, low_x, high_x)
+			spots[s+5] = _within(y+away_y, low_y, high_y)
+		} else if does==FLEE&&tick<all[a+A_CALM] {
+			does = FLEE // on to where it ran
+		} else if _asleep(hour, l.kinds[k+K_FROM], l.kinds[k+K_TO])||energy<l.kinds[k+K_SLEEP_BELOW]||does==SLEEP&&energy<FULL&&energy<l.kinds[k+K_SLEEP_BELOW]*2 {
+			does = SLEEP
+			all[a+A_WHOM] = 0
+		} else if prey!=0&&tick>=all[a+A_READY]&&(hunger<l.kinds[k+K_HUNT_BELOW]||does==HUNT&&all[a+A_WHOM]==prey) {
+			if does!=HUNT||all[a+A_WHOM]!=prey {
+				all[a+A_SINCE] = tick
+				all[a+A_WHOM] = prey
+			}
+			does = HUNT
+			spots[s+4] = prey_x
+			spots[s+5] = prey_y
+			if tick-all[a+A_SINCE]>l.kinds[k+K_GIVE_UP] {
+				does = WANDER
+				all[a+A_WHOM] = 0
+				all[a+A_READY] = tick+l.kinds[k+K_PAUSE]
+				all[a+A_NEXT] = tick
+			}
+		} else if l.kinds[k+K_GRAZE]>0&&(hunger<l.kinds[k+K_GRAZE_BELOW]||does==GRAZE&&hunger<l.kinds[k+K_FULL])&&_green(green, all[a+A_REGION])>0 {
+			does = GRAZE
+			all[a+A_WHOM] = 0
+		} else if does!=WANDER {
+			does = WANDER
+			all[a+A_WHOM] = 0
+			all[a+A_NEXT] = tick
+		}
+		if does==WANDER&&(tick>=all[a+A_NEXT]||x==spots[s+4]&&y==spots[s+5]) {
+			let dx = _aside(dice, l.reach[r+5])
+			let dy = _aside(dice, l.reach[r+5])
+			spots[s+4] = _within(spots[s+2]+dx, low_x, high_x)
+			spots[s+5] = _within(spots[s+3]+dy, low_y, high_y)
+			all[a+A_NEXT] = tick+l.kinds[k+K_WANDER]
+		}
+
+		let runs = does==FLEE||does==HUNT
+		if does!=SLEEP&&does!=GRAZE {
+			let speed = runs ? l.reach[r+1] : l.reach[r]*pace
+			let dx = spots[s+4]-x
+			let dy = spots[s+5]-y
+			let far = real.root(_square(dx, dy))
+			if zero<far&&speed<far {
+				let part = speed/far
+				x = x+dx*part
+				y = y+dy*part
+			} else {
+				x = spots[s+4]
+				y = spots[s+5]
+			}
+			x = _within(x, low_x, high_x)
+			y = _within(y, low_y, high_y)
+			spots[s] = x
+			spots[s+1] = y
+		}
+		var now = max(0, hunger-(does==SLEEP ? l.kinds[k+K_HUNGER]/2 : l.kinds[k+K_HUNGER]))
+		all[a+A_ENERGY] = does==SLEEP ? min(FULL, energy+l.kinds[k+K_RESTS]) : max(0, energy-(runs ? 2*l.kinds[k+K_TIRES] : l.kinds[k+K_TIRES]))
+		if does==GRAZE {
+			let g = 3*_find_green(green, all[a+A_REGION])
+			green[g+1] = green[g+1]-1
+			green[g+2] = green[g+2]+1
+			now = min(FULL, now+l.kinds[k+K_GRAZE])
+			_tell(events, GRAZED, all[a], 0, all[a+A_REGION])
+		}
+		if does==HUNT&&!(l.reach[r+4]*l.reach[r+4]<_square(x-prey_x, y-prey_y)) {
+			_tell(events, KILLED, all[a], prey, all[a+A_REGION])
+			now = min(FULL, now+l.kinds[k+K_KILL])
+			let other = _find(all, ONE, prey)
+			if other>=0 { dead[other] = 1 }
+			does = WANDER
+			all[a+A_WHOM] = 0
+			all[a+A_READY] = tick+l.kinds[k+K_PAUSE]
+			all[a+A_NEXT] = tick+1
+		}
+		all[a+A_HUNGER] = now
+		all[a+A_DOES] = does
+		if does!=before { _tell(events, BEHAVES, all[a], all[a+A_WHOM], does) }
+		if now==0 {
+			_tell(events, STARVED, all[a], 0, all[a+A_REGION])
+			dead[i] = 1
+		}
+	}
+	return events
+}
+
+fn _find_green(green: [long], region: long) -> int {
+	if region<len(green)/3&&green[3*int(region)]==region { return int(region) }
+	return _find(green, 3, region)
+}
+
+fn _green(green: [long], region: long) -> long {
+	let at = _find_green(green, region)
+	return at<0 ? 0 : green[3*at+1]
+}

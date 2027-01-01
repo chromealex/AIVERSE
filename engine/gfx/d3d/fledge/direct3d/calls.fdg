@@ -1,0 +1,210 @@
+// The one door of the backend. `open` gives a function that C++ calls for every operation: what to do, two numbers and a pointer, mostly
+// to a row of 8-byte values. The rows are described where they are read. A result is a number: 1 for yes, an id, or 0.
+use com
+use direct3d/draw
+use direct3d/resources
+use direct3d/state as s
+use direct3d/target
+use direct3d/windows as w
+
+enum D3dOp {
+	PLAY // commands, 0, their list: see `play` of draw.fdg
+	BEGIN_FRAME // width, height
+	END_FRAME // commands, where a copy of the picture goes or 0, their list: what PLAY does comes first; 0: no frame has ended,
+	// 2: the copy is there
+	UPDATE_BUFFER // buffer, start; row: data, bytes
+	CREATE_BUFFER // type, bytes; row: data, dynamic
+	DESTROY_BUFFER
+	CREATE_TEXTURE
+	DESTROY_TEXTURE
+	UPDATE_TEXTURE
+	TEXTURE_INFO
+	CREATE_SHADER
+	DESTROY_SHADER
+	CREATE_PIPELINE
+	DESTROY_PIPELINE
+	START // a depth buffer, for a device
+	SIZE // of the picture: width | height<<32
+	DEVICE // the native objects, for C++ that calls Direct3D itself: written at p
+	CONTEXT
+	TARGET_BEGIN // color: four floats
+	TARGET_LOAD
+	TARGET_END
+	TARGET_RESIZE // width, height
+	TARGET_ATTACH // whether the window exists; the window
+	TARGET_PRESENT
+	TARGET_READ // where to
+	CLOSE
+}
+
+fn _yes(b: bool) -> long { return b ? 1 : 0 }
+
+fn _close(d: s.Device) {
+	resources.close(d)
+	s.drop(d.depth)
+	target.close(d)
+	s.drop(d.context)
+	s.drop(d.device)
+	s.drop(d.api)
+	com.free(d.cell)
+	com.free(d.block)
+	if !com.is_null(d.target.owned) { w.DestroyWindow(d.target.owned) } // after the objects that draw into it
+}
+
+fn _rare(d: s.Device, op: D3dOp, x, y: long, p: ptr) -> long {
+	match op {
+		BEGIN_FRAME => return _yes(draw.begin_frame(d, int(x), int(y)))
+		CREATE_BUFFER => return resources.create_buffer(d, int(x), int(s.at(p, 1)), y, s.ptr_at(p, 0))
+		DESTROY_BUFFER => resources.destroy_buffer(d, int(x))
+		CREATE_TEXTURE => return resources.create_texture(d, p)
+		DESTROY_TEXTURE => resources.destroy_texture(d, int(x))
+		UPDATE_BUFFER => resources.update_buffer(d, int(x), y, s.at(p, 1), s.ptr_at(p, 0))
+		UPDATE_TEXTURE => resources.update_texture(d, int(x), p)
+		TEXTURE_INFO => return _yes(resources.texture_info(d, int(x), p))
+		CREATE_SHADER => return resources.create_shader(d, p)
+		DESTROY_SHADER => resources.destroy_shader(d, int(x))
+		CREATE_PIPELINE => return resources.create_pipeline(d, p)
+		DESTROY_PIPELINE => resources.destroy_pipeline(d, int(x))
+		START => return _yes(draw.start(d))
+		SIZE => return d.target.width|long(d.target.height)<<32
+		DEVICE => com.put_ptr(p, 0, d.device)
+		CONTEXT => com.put_ptr(p, 0, d.context)
+		TARGET_BEGIN => return _yes(target.begin(d, p, com.null()))
+		TARGET_LOAD => return _yes(target.load(d, com.null()))
+		TARGET_END => return _yes(target.end(d))
+		TARGET_RESIZE => return _yes(target.resize(d, int(x), int(y)))
+		TARGET_ATTACH => {
+			let attached = target.attach(d, p, x!=0)
+			d.windowed = attached
+			return _yes(attached)
+		}
+		TARGET_PRESENT => return _yes(target.present(d))
+		TARGET_READ => return _yes(target.read(d, p))
+		CLOSE => _close(d)
+		_ => return 0
+	}
+	return 0
+}
+
+fn _call(d: s.Device, op: D3dOp, x, y: long, p: ptr) -> long {
+	if op==D3dOp.PLAY {
+		draw.play(d, p, int(x))
+		return 0
+	}
+	if op==D3dOp.END_FRAME {
+		draw.play(d, p, int(x))
+		return draw.end_frame(d, y)
+	}
+	let m = com.mark()
+	let r = _rare(d, op, x, y, p)
+	com.reset(m)
+	return r
+}
+
+// preference: GpuPreference. The adapter, or null for the system's default (Windows before 10 1803 has no such question).
+fn _adapter(preference: int) -> ptr {
+	if preference==2 { return com.null() }
+	if let factory = w.CreateDXGIFactory1(w.IDXGIFactory6_kind()) {
+		let wish = preference==1 ? w.DXGI_GPU_PREFERENCE_MINIMUM_POWER : w.DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE
+		let found = w.IDXGIFactory6_EnumAdapterByGpuPreference(factory, 0, wish, w.IDXGIAdapter1_kind())
+		com.release(factory.raw)
+		if let adapter = found { return adapter.raw }
+	}
+	return com.null()
+}
+
+fn _create_11(d: s.Device, adapter: ptr, driver: int) -> int {
+	let level = com.scratch(4)
+	com.put_i32(level, 0, w.D3D_FEATURE_LEVEL_11_0) // so that shaders of model 5 work
+	let nothing = com.null()
+	let place = s.slot()
+	let other = s.slot()
+	let hr = w._D3D11CreateDevice(adapter, driver, nothing, 0, level, 1, w.D3D11_SDK_VERSION, place, nothing, other)
+	if hr<0 { return hr }
+	d.device = com.adopt(com.get_ptr(place, 0))
+	d.context = com.adopt(com.get_ptr(other, 0))
+	return 0
+}
+
+fn _open_11(d: s.Device, warp: bool, preference: int) -> bool {
+	if !warp {
+		let adapter = _adapter(preference)
+		if !com.is_null(adapter) {
+			let hr = _create_11(d, adapter, w.D3D_DRIVER_TYPE_UNKNOWN)
+			com.release(adapter)
+			if hr>=0 { return true } // else too old for 11_0
+		}
+	}
+	return s.ok(d, _create_11(d, com.null(), warp ? w.D3D_DRIVER_TYPE_WARP : w.D3D_DRIVER_TYPE_HARDWARE), "D3D11CreateDevice")
+}
+
+fn _open_9(d: s.Device, window: ptr) -> bool {
+	var focus = window
+	let nothing = com.null()
+	if com.is_null(focus) {
+		focus = w._CreateWindowExW(0, com.wide("STATIC"), com.wide("Nemi D3D9 offscreen"), 0x80000000, 0, 0, 1, 1, nothing, nothing, w._GetModuleHandleW(nothing), nothing)
+		if com.is_null(focus) { return s.no(d, "cannot create the Direct3D 9 focus window") }
+		d.target.owned = focus
+	}
+	let api = w._Direct3DCreate9(w.D3D_SDK_VERSION)
+	if com.is_null(api) { return s.no(d, "Direct3DCreate9 returned null") }
+	d.api = com.adopt(api)
+	let p = w.new_D3DPRESENT_PARAMETERS()
+	p.BackBufferWidth = 1
+	p.BackBufferHeight = 1
+	p.Windowed = 1
+	p.SwapEffect = w.D3DSWAPEFFECT_DISCARD
+	p.hDeviceWindow = focus
+	let how = com.scratch(64)
+	w.write_D3DPRESENT_PARAMETERS(how, p)
+	let place = s.slot()
+	d.device = s.made(d, w._IDirect3D9_CreateDevice(api, 0, w.D3DDEVTYPE_HAL, focus, 0x20, how, place), place, "CreateDevice(D3D9 HAL)") // vertices in software
+	return !com.is_null(d.device)
+}
+
+// 9 or 11; null when there is no such device.
+fn open(fault: fn(str), modern: bool, width, height: int, window: ptr, warp: bool, preference: int) -> fn(D3dOp, long, long, ptr) -> long {
+	let nothing = com.null()
+	let d = s.Device {
+		fault, modern
+		device: nothing
+		context: nothing
+		api: nothing
+		target: target.empty(width, height)
+		depth: nothing
+		windowed: false
+		frame: false
+		pass: false
+		next: 1
+		buffers: {}
+		written: s.Buffer { index: false, dynamic: false, bytes: nothing, size: 0, room: 0, native: nothing, short: false }
+		written_id: 0
+		textures: {}
+		shaders: {}
+		pipelines: {}
+		bound_textures: array(s.TEXTURES, 0)
+		uniforms: array(s.BLOCKS, nothing)
+		pipeline: 0
+		vertex: 0
+		vertex_offset: 0
+		index: 0
+		index_offset: 0
+		states: array(256, long(-1))
+		cell: com.alloc(128)
+		block: com.alloc(s.BLOCK_BYTES)
+	}
+	let m = com.mark()
+	var works = s.fits(width, height)
+	if !works {
+		s.no(d, "invalid Direct3D target size")
+	} else if modern {
+		works = _open_11(d, warp, preference)&&target.resize(d, width, height)
+	} else if warp {
+		works = s.no(d, "WARP is a Direct3D 11 driver")
+	} else {
+		works = _open_9(d, window)&&target.resize(d, width, height)
+	}
+	if !works { _close(d) }
+	com.reset(m)
+	return (op, x, y, p) => works ? _call(d, op, x, y, p) : 0
+}

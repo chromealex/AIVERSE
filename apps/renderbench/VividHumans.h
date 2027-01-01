@@ -290,7 +290,7 @@ struct VividHumans {
                 const auto motion=render::parseBvhMotion(std::string(std::istreambuf_iterator<char>(in),{}));
                 render::BvhWalkCycleOptions options;options.name="mocap:"+file.filename().string();
                 const auto walkClip=vivid::humanMocapWalk(m,motion,options);
-                h.walk=walkClip.clip;h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
+                h.walk=walkClip.clip;render::packClip(h.walk);h.strideMeters=walkClip.strideLength/h.walkUnitsPerMeter;
                 h.stance=walkClip.stance;h.stanceKey=walkClip.keyTime;h.walkLegs=walkClip.legs;h.stanceLock.reset();
                 // "matchMocapSpeed": walk the path at the capture's own pace (cadence as recorded), bounded.
                 if(p.getBool("matchMocapSpeed",false))h.speed=std::clamp(h.strideMeters/h.walk.duration,0.9f,1.45f);
@@ -306,6 +306,7 @@ struct VividHumans {
             }
         }
         h.walk=vivid::humanWalkPreviewClip(m,walk);
+        render::packClip(h.walk);
         h.strideMeters=h.speed*h.walk.duration;
     }
     static std::vector<int> semanticRoots(const render::Model& m) {
@@ -437,7 +438,7 @@ struct VividHumans {
         const float yawOffset=float(e["yawOffsetDegrees"].toDouble(0))*kTau/360;
         h->model=render::mat4::rotateY(yawOffset)*render::mat4::scale({h->scale,h->scale,h->scale})*
                  render::mat4::translate({0,-m.boundsMin.y,0});
-        h->bodyIdle=vivid::humanPreviewClip(m,h->walker?0:3,false);
+        h->bodyIdle=vivid::humanPreviewClip(m,h->walker?0:3,false);render::packClip(h->bodyIdle);
         if(h->walker)setupWalk(*h,m,e);
         return h;
     }
@@ -461,7 +462,7 @@ struct VividHumans {
             const float stature=m.boundsMax.y-m.boundsMin.y;
             h->scale=creator.dna().anatomy.heightMeters/stature;
             h->walkUnitsPerMeter=1/h->scale;
-            h->bodyIdle=vivid::humanPreviewClip(m,0,true);
+            h->bodyIdle=vivid::humanPreviewClip(m,0,true);render::packClip(h->bodyIdle);
             h->roots={m.findNode("root")};
             h->model=render::mat4::scale({h->scale,h->scale,h->scale})*render::mat4::translate({0,-m.boundsMin.y,0});
             if(h->walker)setupWalk(*h,m,e);
@@ -473,7 +474,7 @@ struct VividHumans {
                 const auto& an=creator.dna().anatomy;
                 h->head=v3(e["base"],{0,0,0})+render::float3{0,(1.84f+0.75f*an.heightMeters/1.74f)*an.headScale*h->scale,0};
             }
-            h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);
+            h->bodyIdle=vivid::humanBustIdleClip(m,h->asset.rig.head,h->idle.seed);render::packClip(h->bodyIdle);
             h->model=render::mat4::translate(h->head)*render::mat4::rotateY(h->yaw)*render::mat4::scale({h->scale,h->scale,h->scale});
         }
         // Groom in real units for this head size, draped over the scalp (static cards).

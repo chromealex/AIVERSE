@@ -1,0 +1,78 @@
+// What the engine asks of OpenXR: which part of which controller is which button or axis of InputFlow, and how a motor of a hand
+// shakes (engine/xr/OpenXrBindings.h, engine/xr/XrHaptics.h). The paths are those of the OpenXR 1.0 specification.
+use math
+
+// The actions in the order of OpenXrAction: name, name for people and kind.
+fn actions() -> str = "trigger|Trigger|float|grip|Grip|float|thumbstick|Thumbstick|vector|trackpad|Trackpad|vector|primary|Primary button|bool|secondary|Secondary button|bool|menu|Menu|bool|thumbstick_click|Thumbstick click|bool|trackpad_click|Trackpad click|bool|trigger_touch|Trigger touch|bool|thumbstick_touch|Thumbstick touch|bool|primary_touch|Primary touch|bool|secondary_touch|Secondary touch|bool|thumbrest_touch|Thumbrest touch|bool|trackpad_touch|Trackpad touch|bool|pinch|Pinch|float|grasp|Grasp|float|grip_pose|Grip pose|pose|aim_pose|Aim pose|pose|haptic|Vibration|haptic"
+
+fn extensions() -> str = "XR_EXT_hand_tracking|XR_EXT_hand_interaction|XR_BD_controller_interaction"
+
+const _POSES = " grip_pose=input/grip/pose aim_pose=input/aim/pose"
+
+const _HAPTIC = " haptic=output/haptic"
+
+const _STICK = " thumbstick=input/thumbstick thumbstick_click=input/thumbstick/click"
+
+const _PAD = " trackpad=input/trackpad"
+
+const _LETTERS = " L:primary=input/x/click L:primary_touch=input/x/touch L:secondary=input/y/click L:secondary_touch=input/y/touch R:primary=input/a/click R:primary_touch=input/a/touch R:secondary=input/b/click R:secondary_touch=input/b/touch L:menu=input/menu/click"
+
+const _TRIGGER = "trigger=input/trigger/value"
+
+// One line for each kind of controller: its path, the extension that it needs or "-", and what its parts are. "L:" and "R:" are for
+// one hand only.
+fn profiles() -> str {
+	return join([
+		"khr/simple_controller - trigger=input/select/click menu=input/menu/click"+_POSES+_HAPTIC,
+		"oculus/touch_controller - "+_TRIGGER+" trigger_touch=input/trigger/touch grip=input/squeeze/value"+_STICK+" thumbstick_touch=input/thumbstick/touch thumbrest_touch=input/thumbrest/touch"+_LETTERS+_POSES+_HAPTIC,
+		"valve/index_controller - "+_TRIGGER+" trigger_touch=input/trigger/touch grip=input/squeeze/value"+_STICK+" thumbstick_touch=input/thumbstick/touch"+_PAD+" trackpad_touch=input/trackpad/touch primary=input/a/click primary_touch=input/a/touch secondary=input/b/click secondary_touch=input/b/touch menu=input/system/click"+_POSES+_HAPTIC,
+		"htc/vive_controller - "+_TRIGGER+" grip=input/squeeze/click menu=input/menu/click"+_PAD+" trackpad_click=input/trackpad/click trackpad_touch=input/trackpad/touch"+_POSES+_HAPTIC,
+		"microsoft/motion_controller - "+_TRIGGER+" grip=input/squeeze/click menu=input/menu/click"+_STICK+_PAD+" trackpad_click=input/trackpad/click trackpad_touch=input/trackpad/touch"+_POSES+_HAPTIC,
+		"bytedance/pico4_controller XR_BD_controller_interaction "+_TRIGGER+" trigger_touch=input/trigger/touch grip=input/squeeze/value"+_STICK+" thumbstick_touch=input/thumbstick/touch"+_LETTERS+_POSES+_HAPTIC,
+		"ext/hand_interaction_ext XR_EXT_hand_interaction pinch=input/pinch_ext/value grasp=input/grasp_ext/value trigger=input/aim_activate_ext/value"+_POSES
+		], "\n")
+}
+
+// Which action gives each button (XrButton) and axis (XrAxis): twice its number, one more for y.
+let _BUTTONS = [0, 2, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 30, 32]
+
+let _AXES = [0, 2, 4, 5, 6, 7, 30, 32]
+
+const _PAD_TOUCH = 28
+
+// Turns the values of all actions of a hand, two for each, into its buttons and axes.
+fn pad(values, buttons, axes: [f32]) {
+	for i in 0..14 { buttons[i] = values[_BUTTONS[i]] }
+	buttons[8] = max(buttons[8], values[_PAD_TOUCH]) // the engine has one touch for stick and pad
+	for i in 0..8 { axes[i] = values[_AXES[i]] }
+}
+
+value struct HandBuzz {
+	nanos: long // -1: as short as the thing can
+	strength: f32
+	pitch: f32 // in hertz, 0: as the thing likes
+}
+
+fn buzz(strength, seconds, pitch: f32) -> HandBuzz {
+	let fine = strength-strength==0.0
+	return HandBuzz {
+		nanos: seconds>0.0&&seconds-seconds==0.0 ? long(f64(seconds)*1e9) : long(-1), strength: fine ? min(max(strength, 0.0), 1.0) : 0.0,
+		pitch: pitch>0.0&&pitch-pitch==0.0 ? pitch : 0.0
+	}
+}
+
+// A gamepad has a heavy and a light motor, the hand of a headset only one: the stronger of them, at a pitch between `low` and `high`.
+fn blend(heavy, light, low, high: f32) -> vec2 {
+	let both = heavy+light
+	let strength: f32 = min(max(max(heavy, light), 0.0), 1.0)
+	let pitch: f32 = low+(high-low)*(both>0.0 ? light/both : 0.0)
+	return vec2(strength, pitch)
+}
+
+// The first gamepad number from 0 to `most`-1 that `used` has no bit for, or -1.
+fn free_slot(used, most: int) -> int {
+	for s in 0..most {
+		if (used>>s&1)==0 { return s }
+	}
+	return -1
+}

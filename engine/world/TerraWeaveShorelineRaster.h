@@ -5,6 +5,7 @@
 // must execute at a native structural-write barrier before water sampling.
 #pragma once
 #include "engine/world/TerraWeaveEcsBankBridge.h"
+#include "engine/world/fledge/LandMoves.h"
 #include "engine/world/nereid/NereidQueryIndex.h"
 #include "engine/world/nereid/NereidSedimentTransport.h"
 #include <algorithm>
@@ -77,12 +78,6 @@ inline Vec3 position(int64_t x,int64_t z,int32_t groundCm){
             Real::fromRatio(groundCm,100),
             Real::fromRatio(z,100)};
 }
-struct WetSample {
-    bool wet=false;
-    int32_t heightCm=0;
-    lib::nereid::WaterSample sample{};
-    Vec3 at{};
-};
 } // namespace shore_detail
 
 // Cheap bounded rasterization only when the water/soil coastline topology
@@ -124,85 +119,27 @@ inline std::vector<AutoShorelineBank> discoverNereidShoreline(
         throw std::length_error("TerraWeave shoreline raster candidate budget");
 
     const lib::nereid::WaterQueryIndex water(waterWorld);
-    const auto sample=[&](EarthVertex vertex)->shore_detail::WetSample{
-        const int64_t x=vertex.x*spacing,z=vertex.z*spacing;
-        const int32_t height=earth.heightAt(vertex);
-        const Vec3 at=shore_detail::position(x,z,height);
-        const auto v=water.sample(at);
-        bool wet=false;
-        if(v.found){
-            const int64_t surface=shore_detail::cm(v.surfaceY);
-            const int64_t bottom=shore_detail::cm(v.bottomY);
-            wet=int64_t(height)<=surface &&
-                int64_t(height)>=bottom-cfg.maxWaterDepthCm;
-        }
-        return {wet,height,v,at};
-    };
-    const auto floorWet=[](const shore_detail::WetSample& wet)->bool{
-        return wet.wet;
-    };
-    // Deterministic direction order and first matching wet-neighbour tie:
-    // moving NEREID water geometry cannot change results by ECS pool order.
-    static constexpr int delta[4][2]={{-1,0},{0,-1},{0,1},{1,0}};
+    const auto corners=fledge::shoreCorners({
+        .west=minX,.north=minZ,.wide=int32_t(width),.deep=int32_t(depth),.gridCm=int32_t(spacing),
+        .splashCm=cfg.splashHeightCm,.deepestCm=cfg.maxWaterDepthCm,.shallowestCm=cfg.minWetBedDepthCm,
+        .contact=int32_t(cfg.minContactPermille),.beds=cfg.includeWetBedCells
+    },[&](int64_t x,int64_t z)->fledge::WetCorner{
+        const int32_t ground=earth.heightAt({x,z});
+        const auto v=water.sample(shore_detail::position(x*spacing,z*spacing,ground));
+        if(!v.found)return {.groundCm=ground};
+        return {shore_detail::cm(v.surfaceY),shore_detail::cm(v.bottomY),ground,true};
+    });
     std::vector<AutoShorelineBank> result;
-    result.reserve(std::min<int64_t>(width*depth,256));
-    for(int64_t z=minZ;z<=maxZ;++z)for(int64_t x=minX;x<=maxX;++x){
-        const EarthVertex key{x,z};
-        const auto at=sample(key);
-        std::optional<shore_detail::WetSample> matchedWet;
-        int64_t steepest=0;
-        for(const auto& d:delta){
-            const auto adjacent=sample({x+d[0],z+d[1]});
-            if(floorWet(adjacent)==floorWet(at))continue;
-            const auto& wet=at.wet?at:adjacent;
-            if(!wet.sample.found)continue;
-            // The bank must lie within a real water level splash band,
-            // never simply be below sea level elsewhere in the world.
-            const int64_t waterLevel=shore_detail::cm(wet.sample.surfaceY);
-            if(int64_t(at.heightCm)>waterLevel+cfg.splashHeightCm)
-                continue;
-            const int64_t grade=std::abs(
-                int64_t(at.heightCm)-adjacent.heightCm);
-            if(!matchedWet || grade>steepest){
-                matchedWet=wet;
-                steepest=grade;
-            }
-        }
-        if(!matchedWet && cfg.includeWetBedCells && at.wet) {
-            // Interior wet-bed cells carry NEREID sediment through broad
-            // rivers and estuaries. Without them transport can only follow
-            // the narrow outer shore and cannot form central sandbars.
-            const int64_t depth=shore_detail::cm(
-                at.sample.surfaceY)-at.heightCm;
-            if(depth>=cfg.minWetBedDepthCm &&
-               depth<=cfg.maxWaterDepthCm)
-                matchedWet=at;
-        }
-        if(!matchedWet)continue;
-        const int64_t level=shore_detail::cm(
-            matchedWet->sample.surfaceY);
-        const int64_t above=std::max<int64_t>(
-            0,int64_t(at.heightCm)-level);
-        const uint32_t contact=cfg.splashHeightCm==0 ?
-            (above?0u:1000u) : uint32_t(
-            1000u-std::min<int64_t>(
-                1000,above*1000/cfg.splashHeightCm));
-        if(contact<cfg.minContactPermille)continue;
-        const auto substrate=soilAt?soilAt(key,at.heightCm) :
-            lib::nereid::ShoreSoil::Loam;
-        (void)lib::nereid::shoreCriticalSpeedCmPerSec(substrate);
+    result.reserve(corners.size());
+    for(const auto& c:corners){
+        const EarthVertex key{c.x,c.z};
+        const auto substrate=soilAt?soilAt(key,c.groundCm):lib::nereid::ShoreSoil::Loam;
+        if(substrate>lib::nereid::ShoreSoil::Rock)throw std::invalid_argument("NEREID unknown shore soil");
         const uint32_t rootBinding=rootsAt?rootsAt(key):0;
         if(rootBinding>1000)
             throw std::invalid_argument("TerraWeave invalid bank root binding");
-        if(result.size()>=cfg.maxBankCells)
-            throw std::length_error("TerraWeave detected shoreline bank budget");
-        result.push_back({
-            key,matchedWet->at,substrate,contact,
-            uint32_t(std::min<int64_t>(8000,
-                steepest*1000/spacing)),
-            cfg.waveEnergyPermille,rootBinding,
-            at.heightCm,earth.bedrockCm()
-        });
+        result.push_back({key,shore_detail::position(c.wetX*spacing,c.wetZ*spacing,c.wetGroundCm),substrate,
+            uint32_t(c.contact),uint32_t(c.slope),cfg.waveEnergyPermille,rootBinding,c.groundCm,earth.bedrockCm()});
     }
     return result;
 }
@@ -254,7 +191,7 @@ inline ShorelineRefreshStats refreshAutoShorelineBanks(
 
     std::map<EarthVertex,const AutoShorelineBank*> requested;
     for(const auto& bank:discovered){
-        (void)lib::nereid::shoreCriticalSpeedCmPerSec(bank.substrate);
+        if(bank.substrate>lib::nereid::ShoreSoil::Rock)throw std::invalid_argument("NEREID unknown shore soil");
         if(bank.wetContactPermille>1000u ||
            bank.bankSlopePermille>8000u ||
            bank.waveEnergyPermille>1000u ||

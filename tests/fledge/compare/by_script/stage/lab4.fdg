@@ -1,0 +1,173 @@
+use lab as o1
+use lab3
+use anim_other as ot
+use anim_ways as wy
+use anim_wishes as hopes
+use clip_rules as rules
+use figure_map
+use model_draft as md
+use pose
+use pose_other as po
+use skeleton as sk
+use traversal
+
+struct S { b: lab3.S, me: sk.Skeleton?, route: wy.Route?, at: rules.Walker, trav: traversal.TraversalShow, edges: wy.Edges, map: po.Follows?, plan: ot.Plan?, names: [[str]] }
+fn fresh() -> S = S { b: lab3.fresh(), me: none, route: none, at: rules.Walker { place: vec3(0.0), yaw: 0.0 }, trav: traversal.TraversalShow { wall: 0.0, pull: 0.0, phase: 0.0, lift: 0.0 }, edges: wy.Edges { last: none }, map: none, plan: none, names: [] }
+fn wishes(o: o1.Out, w: hopes.Wishes) { for k in o1.sorted(keys(w.numbers)) { o1.q(o, k)
+	o1.r(o, w.numbers[k]) } }
+fn mat(o: o1.Out, m: mat4) { for c in 0..4 { for r in 0..4 { o1.r(o, m[c][r]) } } }
+fn yes(b: bool) -> int = b ? 1 : 0
+
+fn main() {
+	let o = o1.Out { p: [] }
+	var c = fresh()
+	var number = 0
+	for line in split(read_file("ways.script"), "\n") {
+		if line=="" { continue }
+		let t = o1.T { p: split(line, " "), at: 0 }
+		let w = o1.s(t)
+		if w=="new" { c = fresh()
+			o1.e(o, $"new {number}\n")
+			number++
+			continue }
+		step(c, w, t, o)
+	}
+	write_file("ways.new", join(o.p, ""))
+}
+
+fn step(c: S, w: str, t: o1.T, o: o1.Out) {
+	if w=="H" { c.names = []
+		for _ in 0..2 { let l: [str] = []
+			for _ in 0..o1.i(t) { let x = o1.s(t)
+				push(l, x=="-" ? "" : x) }
+			push(c.names, l) }
+		return }
+	if w=="skel2" { c.b.nodes = []
+		c.b.clips = []
+		return }
+	if w=="made" { let d = md.draft()
+		d.nodes = c.b.nodes
+		d.clips = c.b.clips
+		for l in c.names { let m = md.mesh("")
+			push(m.bends, md.Bends { count: len(l), moves: [] })
+			m.bend_names = l
+			push(d.meshes, m) }
+		push(c.b.skels, sk.of_draft(u64(len(c.b.skels)+1), d))
+		return }
+	if lab3.build(c.b, w, t, o) { return }
+	let s = c.b.skels[0]
+	if w=="route" { let root = o1.i(t)
+		let list: [wy.Step] = []
+		for _ in 0..o1.i(t) { let p = o1.s(t)
+			let clip = o1.i(t)
+			let x = o1.f(t)
+			push(list, wy.Step { parameter: p=="-" ? "" : p, clip: clip, seconds: x, loop: o1.i(t)==1 }) }
+		if let r = wy.route(s, root, list) { c.route = r
+			o1.e(o, "route\n") } else e { o1.e(o, "noroute")
+			o1.q(o, e)
+			o1.nl(o) } }
+	if w=="host" { let p = o1.v3(t)
+		c.at = rules.Walker { place: p, yaw: o1.f(t) } }
+	if w=="go" { let dt = o1.f(t)
+		if let r = c.route { c.at = wy.go_on(r, c.at, dt)
+			let x = hopes.none_yet()
+			wy.tell_step(r, x)
+			o1.e(o, "at")
+			o1.r3(o, c.at.place)
+			o1.r(o, c.at.yaw)
+			o1.n(o, r.now[0].step)
+			o1.r(o, r.now[0].time)
+			o1.n(o, int(r.now[0].done))
+			wishes(o, x)
+			mat(o, wy.host(c.at))
+			o1.nl(o) } }
+	if w=="stand" { let p = sk.at_rest(s)
+		for i in 0..len(p.rows) { p.rows[i].turn = o1.v4(t) }
+		let hip = o1.i(t)
+		let legs: [figure_map.FigureLeg] = []
+		for _ in 0..o1.i(t) { let a = o1.i(t)
+			let b = o1.i(t)
+			push(legs, figure_map.FigureLeg { hip: a, knee: b, foot: o1.i(t) }) }
+		let sl = o1.f(t)
+		let up = o1.f(t)
+		let dn = o1.f(t)
+		let world = sk.places(s, p)
+		let z = wy.stand(s, p, world, hip, legs, c.at, (x, y) => x*sl+y*0.1, figure_map.FigureStand { raise: up, drop: dn })
+		o1.e(o, "stood")
+		o1.r(o, z.hips)
+		for j in 0..2 { o1.r(o, j<len(z.feet) ? z.feet[j] : f32(0.0)) }
+		o1.po(o, p, false)
+		o1.a(o, $"{lab3.hash(world)}")
+		o1.nl(o) }
+	if w=="trav" { let k = o1.i(t)
+		let q = o1.v3(t)
+		c.trav = traversal.next(c.trav, k, q, o1.f(t)) }
+	if w=="fov" { let x = hopes.none_yet()
+		wy.tell_traversal(c.trav, x)
+		o1.e(o, "trav")
+		wishes(o, x)
+		mat(o, wy.traversal_body(c.trav))
+		o1.r(o, wy.traversal_view(c.trav, o1.f(t)))
+		o1.nl(o) }
+	if w=="look" { let r = o1.i(t)
+		let a = wy.actions(r, o1.i(t))
+		for _ in 0..o1.i(t) { let k = o1.s(t)
+			a.counters[k] = o1.i(t) }
+		for _ in 0..o1.i(t) { let k = o1.s(t)
+			a.flags[k] = o1.i(t)==1 }
+		let z = wy.look(c.edges, a)
+		o1.e(o, "look")
+		o1.b(o, z.generation)
+		for l in [z.grown, z.up, z.down] { o1.n(o, len(l))
+			for x in l { o1.q(o, x) } }
+		o1.nl(o) }
+	if len(c.b.skels)<2 { return }
+	let b = c.b.skels[1]
+	if w=="map" { let f = ot.by_names(s, b, o1.f(t))
+		var wrong = 0
+		for i in 0..len(f.nodes) { let k = o1.i(t)
+			if k!=f.nodes[i] { f.nodes[i] = k
+				wrong++ } }
+		if wrong>1 { o1.e(o, "names differ\n") }
+		c.map = f }
+	if let m = c.map { onto(c, s, b, m, w, t, o) }
+}
+
+fn onto(c: S, s, b: sk.Skeleton, m: po.Follows, w: str, t: o1.T, o: o1.Out) {
+	if w=="bends" { o1.e(o, "bends")
+		if let x = ot.shapes_of_files(s, b, m) { c.map = x
+			o1.b(o, true)
+			o1.q(o, "") } else e { o1.b(o, false)
+			o1.q(o, e) }
+		o1.nl(o) }
+	if w=="check" { let d = ot.describe(s, b, m, 3, 4)
+		let all = [po.FollowFault.None, po.FollowFault.NoGeneration, po.FollowFault.Shape, po.FollowFault.Scale, po.FollowFault.NoNodes, po.FollowFault.Source, po.FollowFault.Twice, po.FollowFault.Circle, po.FollowFault.Parent, po.FollowFault.Family, po.FollowFault.Bends, po.FollowFault.NotFinite, po.FollowFault.NoSize, po.FollowFault.Other]
+		o1.e(o, "report")
+		o1.n(o, find(map(all, x => x==d.fault), true))
+		o1.n(o, d.node)
+		o1.n(o, d.mapped)
+		o1.n(o, d.unbound)
+		o1.q(o, ot.fault_text(d.fault))
+		o1.nl(o)
+		o1.e(o, "plan")
+		c.plan = ot.plan(s, b, m, 3, 4)
+		o1.b(o, c.plan!=none)
+		o1.nl(o)
+		if let p = c.plan { o1.e(o, "names")
+			let states = [ot.PlanStatus.Ready, ot.PlanStatus.NoSourceGeneration, ot.PlanStatus.NoSeenGeneration, ot.PlanStatus.OtherSource, ot.PlanStatus.OtherSeen, ot.PlanStatus.OtherSourceGeneration, ot.PlanStatus.OtherSeenGeneration, ot.PlanStatus.Shape]
+			for k in 0..5 { let z = ot.status(p, k==1 ? b : s, k==2 ? s : b, k==3 ? 0 : 3, k==4 ? 9 : 4)
+				o1.n(o, find(map(states, x => x==z), true))
+				o1.q(o, ot.status_text(z)) }
+			o1.n(o, p.mapped)
+			o1.nl(o) } }
+	if w=="follow" { if let p = c.plan { let q = sk.at_rest(s)
+		for i in 0..len(q.rows) { q.rows[i].place = o1.v3(t)
+			q.rows[i].turn = o1.v4(t)
+			for j in 0..5 { q.numbers[(i+1)*pose.ROW-64+j] = o1.f(t) } }
+		o1.e(o, "follow")
+		if let z = ot.follow(p, s, b, 3, 4, q) { o1.b(o, true)
+			o1.e(o, "\npose")
+			o1.po(o, z.pose, false)
+			o1.a(o, $"{lab3.hash(z.places)}") } else { o1.b(o, false) }
+		o1.nl(o) } }
+}

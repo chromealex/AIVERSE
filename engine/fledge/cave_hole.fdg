@@ -1,0 +1,551 @@
+// Holes in the ground where shafts of caves come out (engine/world/TerraWeaveCavernsSurfaceCut.h and SurfaceGroup.h): a hole is a regular polygon inside of
+// the round shaft. Triangles are lists of nine numbers, in centimetres, or in 1/65536 of a metre once they are part of the world.
+use cave_field
+use edge_set
+use math
+use real
+use solid_triangle
+
+const SIDES = 16
+const _STEP: f64 = 655.36 // of 1/65536 of a metre in a centimetre
+
+// What can go wrong.
+const GOOD = 0
+const TOO_MANY = 1 // triangles
+const TOO_LONG = 2 // work
+const NO_TRIANGLES = 3 // a part of the ground cannot be cut into triangles
+const NOT_VALID = 4 // a triangle is a line or too large
+const TOO_FAR = 5
+const NO_RING = 6 // the edge of a hole is not one closed line
+
+struct Hole {
+	x, z: f64
+	radius: f64 // of the circle inside of the polygon
+	side_x, side_z: [f64] // direction of each side
+}
+
+fn hole(s: cave_field.CaveShaft, sides: int) -> Hole {
+	let h = Hole { x: f64(s.x), z: f64(s.z), radius: f64(s.radius)*math.cos(math.PI/f64(sides)), side_x: [], side_z: [] }
+	for i in 0..sides {
+		let turn = 2.0*math.PI*(f64(i)+0.5)/f64(sides)
+		push(h.side_x, math.cos(turn))
+		push(h.side_z, math.sin(turn))
+	}
+	return h
+}
+fn _out_of(h: Hole, side: int, x, z: f64) -> f64 = (x-h.x)*h.side_x[side]+(z-h.z)*h.side_z[side]-h.radius
+
+fn _before(ax, ay, az, bx, by, bz: f64) -> bool = ax<bx||(ax==bx&&(ay<by||(ay==by&&az<bz)))
+
+// The part of a flat piece of ground on one side of a line; `poly` has three numbers for each corner. Two pieces that share an edge get the same corner on it.
+fn _clip(poly: [f64], h: Hole, side: int, outside: bool) -> [f64] {
+	let n = len(poly)
+	// Most lines leave a piece whole.
+	var kept = 0
+	for k in 0..n/3 {
+		let d = _out_of(h, side, poly[k*3], poly[k*3+2])
+		if outside ? d>=0.0 : d<=0.0 { kept += 1 }
+	}
+	if kept*3==n { return poly }
+	let out: [f64] = []
+	if kept==0 { return out }
+	var ax = poly[0]
+	var ay = poly[1]
+	var az = poly[2]
+	var da = _out_of(h, side, ax, az)
+	var i = 0
+	while i<n {
+		let j = i+3==n ? 0 : i+3
+		let bx = poly[j]
+		let by = poly[j+1]
+		let bz = poly[j+2]
+		let db = _out_of(h, side, bx, bz)
+		let a_in = outside ? da>=0.0 : da<=0.0
+		let b_in = outside ? db>=0.0 : db<=0.0
+		if a_in { _corner(out, ax, ay, az) }
+		if a_in!=b_in&&da!=db {
+			if _before(bx, by, bz, ax, ay, az) {
+				let t = db/(db-da)
+				_corner(out, bx+(ax-bx)*t, by+(ay-by)*t, bz+(az-bz)*t)
+			} else {
+				let t = da/(da-db)
+				_corner(out, ax+(bx-ax)*t, ay+(by-ay)*t, az+(bz-az)*t)
+			}
+		}
+		ax = bx
+		ay = by
+		az = bz
+		da = db
+		i += 3
+	}
+	return out
+}
+fn _corner(out: [f64], x, y, z: f64) {
+	push(out, x)
+	push(out, y)
+	push(out, z)
+}
+
+// The part of a triangle in a hole.
+fn inside(tri: [f64], h: Hole) -> [f64] {
+	var poly = tri
+	for side in 0..len(h.side_x) {
+		if len(poly)==0 { break }
+		poly = _clip(poly, h, side, false)
+	}
+	return poly
+}
+
+fn _turn(p: [f64], a, b, c: int) -> f64 = (p[b*3]-p[a*3])*(p[c*3+2]-p[a*3+2])-(p[b*3+2]-p[a*3+2])*(p[c*3]-p[a*3])
+
+struct Cut {
+	out: [f64]
+	most: int // triangles
+	wrong: int
+}
+
+fn _put(c: Cut, p: [f64], i, j, k: int) {
+	if len(c.out)>=c.most*9 {
+		c.wrong = max(c.wrong, TOO_MANY)
+		return
+	}
+	if abs(_turn(p, i, j, k))<0.00000001 { return }
+	for a in [i, j, k] { for d in 0..3 { push(c.out, p[a*3+d]) } }
+}
+fn _fan(c: Cut, p: [f64]) { for i in 1..len(p)/3-1 { _put(c, p, 0, i, i+1) } }
+
+fn _near(p: [f64], i, j: int) -> bool = abs(p[i*3]-p[j*3])<0.0000001&&abs(p[i*3+2]-p[j*3+2])<0.0000001
+
+// A triangle without the hole. The parts of the triangle around it have only corners of the triangle and of the hole, so the next piece of ground fits.
+fn _without(c: Cut, tri: [f64], h: Hole) {
+	let p = inside(tri, h)
+	let all: [f64] = []
+	for i in 0..len(p)/3 {
+		let n = len(all)
+		if n>0&&abs(all[n-3]-p[i*3])<0.0000001&&abs(all[n-1]-p[i*3+2])<0.0000001 { continue }
+		_corner(all, p[i*3], p[i*3+1], p[i*3+2])
+	}
+	if len(all)>3&&_near(all, 0, len(all)/3-1) { for _ in 0..3 { pop(all) } }
+	if len(all)<9 {
+		_fan(c, tri)
+		return
+	}
+	// Corners of the hole on the border of the triangle, and where they are on it: 0 to 3.
+	let on: [int] = []
+	let way: [f64] = []
+	for i in 0..len(all)/3 {
+		for e in 0..3 {
+			let b = (e+1)%3
+			let dx = tri[b*3]-tri[e*3]
+			let dz = tri[b*3+2]-tri[e*3+2]
+			let far = math.hypot(dx, dz)
+			if far==0.0 { continue }
+			let x = all[i*3]-tri[e*3]
+			let z = all[i*3+2]-tri[e*3+2]
+			if abs(dx*z-dz*x)>0.0000001*far { continue }
+			let t = (x*dx+z*dz)/(far*far)
+			if t<(-0.000000001)||t>1.0+0.000000001 { continue }
+			var at = f64(e)+min(max(t, 0.0), 1.0)
+			if at>=3.0 { at = 0.0 }
+			// In order of the way.
+			var k = len(on)
+			push(on, i)
+			push(way, at)
+			while k>0&&way[k-1]>at {
+				on[k] = on[k-1]
+				way[k] = way[k-1]
+				k -= 1
+			}
+			on[k] = i
+			way[k] = at
+			break
+		}
+	}
+	if len(on)<2 {
+		var rest = tri
+		for side in 0..len(h.side_x) {
+			if len(rest)==0 { break }
+			_fan(c, _clip(rest, h, side, true))
+			rest = _clip(rest, h, side, false)
+		}
+		return
+	}
+	let sign: f64 = _turn(tri, 0, 1, 2)>0.0 ? 1.0 : -1.0
+	for i in 0..len(on) {
+		let next = (i+1)%len(on)
+		let end = way[next]+(i+1==len(on) ? 3.0 : 0.0)
+		let cap: [f64] = []
+		_copy(cap, all, on[i])
+		var k = int(math.floor(way[i]))+1
+		while f64(k)<end-0.000000001 {
+			_copy(cap, tri, k%3)
+			k += 1
+		}
+		_copy(cap, all, on[next])
+		var q = on[next]
+		while q!=on[i] {
+			q = (q+len(all)/3-1)%(len(all)/3)
+			if q!=on[i] { _copy(cap, all, q) }
+		}
+		_ears(c, cap, sign)
+	}
+}
+fn _copy(out, from: [f64], i: int) { _corner(out, from[i*3], from[i*3+1], from[i*3+2]) }
+
+// Cuts a piece without holes into triangles.
+fn _ears(c: Cut, p: [f64], sign: f64) {
+	let left = range(0, len(p)/3)
+	while len(left)>2 {
+		let n = len(left)
+		var ear = -1
+		for j in 0..n {
+			let u = left[(j+n-1)%n]
+			let v = left[j]
+			let w = left[(j+1)%n]
+			if sign*_turn(p, u, v, w)<=0.00000001 { continue }
+			var free = true
+			for k in 0..n {
+				if k==j||k==(j+n-1)%n||k==(j+1)%n { continue }
+				let q = left[k]
+				if sign*_turn(p, u, v, q)>=(-0.00000001)&&sign*_turn(p, v, w, q)>=(-0.00000001)&&sign*_turn(p, w, u, q)>=(-0.00000001) {
+					free = false
+					break
+				}
+			}
+			if !free { continue }
+			_put(c, p, u, v, w)
+			ear = j
+			break
+		}
+		if ear>=0 {
+			remove(left, ear)
+			continue
+		}
+		// Corners at the same place may leave a line.
+		var rest = 0.0
+		for k in 1..n-1 { rest += _turn(p, left[0], left[k], left[k+1]) }
+		if abs(rest)>0.0000001 { c.wrong = max(c.wrong, NO_TRIANGLES) }
+		return
+	}
+}
+
+fn touches(t: [f64], i: int, s: cave_field.CaveShaft) -> bool {
+	let r = long(s.radius)
+	let low_x = min(t[i], min(t[i+3], t[i+6]))
+	let high_x = max(t[i], max(t[i+3], t[i+6]))
+	let low_z = min(t[i+2], min(t[i+5], t[i+8]))
+	let high_z = max(t[i+2], max(t[i+5], t[i+8]))
+	return high_x>=f64(s.x-r)&&low_x<f64(s.x+r+1)&&high_z>=f64(s.z-r)&&low_z<f64(s.z+r+1)
+}
+
+// The same for the ground of the world.
+fn _reach[T: real.Real](t: [T], i: int, s: cave_field.CaveShaft) -> bool {
+	let r = long(s.radius)
+	return _is_across(real.steps(t[i]), real.steps(t[i+3]), real.steps(t[i+6]), s.x-r, s.x+r+1)&&_is_across(
+		real.steps(t[i+2]), real.steps(t[i+5]), real.steps(t[i+8]), s.z-r, s.z+r+1
+	)
+}
+fn _is_across(a, b, c, low, high: long) -> bool = max(a, max(b, c))*100>=low*65536&&min(a, min(b, c))*100<high*65536
+fn _cm_at[T: real.Real](t: [T], i: int) -> [f64] = map(range(0, 9), k => real.float(t[i+k])*100.0)
+
+// Triangles without the holes of shafts, one shaft after the other. The first number of the answer is what went wrong.
+fn carve(tris: [f64], shafts: [cave_field.CaveShaft], sides, most: int) -> [f64] {
+	let holes = map(shafts, s => hole(s, sides))
+	let out = [0.0]
+	var wrong = GOOD
+	for t in 0..len(tris)/9 {
+		wrong = max(wrong, _carve_one(out, tris, t*9, shafts, holes, most))
+		if wrong!=GOOD { return [f64(wrong)] }
+	}
+	return out
+}
+fn _carve_one(out, tris: [f64], at: int, shafts: [cave_field.CaveShaft], holes: [Hole], most: int) -> int {
+	var now: [f64] = []
+	for k in 0..len(shafts) {
+		if len(now)==0&&!touches(tris, at, shafts[k]) { continue }
+		if len(now)==0 { now = tris[at..at+9] }
+		let c = Cut { out: [], most, wrong: GOOD }
+		for i in 0..len(now)/9 {
+			if touches(now, i*9, shafts[k]) { _without(c, now[i*9..i*9+9], holes[k]) } else {
+				if len(c.out)>=most*9 { return TOO_MANY }
+				for d in 0..9 { push(c.out, now[i*9+d]) }
+			}
+		}
+		if c.wrong!=GOOD { return c.wrong }
+		if len(c.out)==0 { return GOOD }
+		now = c.out
+	}
+	if len(now)==0 {
+		if (len(out)-1)/9>=most { return TOO_MANY }
+		for d in 0..9 { push(out, tris[at+d]) }
+		return GOOD
+	}
+	if (len(out)-1+len(now))/9>most { return TOO_MANY }
+	for x in now { push(out, x) }
+	return GOOD
+}
+
+// Whether the ground of a triangle in the hole is between the ends of the shaft, so that nobody sees one of them.
+fn _reaches(tri: [f64], h: Hole, s: cave_field.CaveShaft) -> bool {
+	let p = inside(tri, h)
+	for i in 0..len(p)/3 { if p[i*3+1]<=f64(s.floor)-f64(s.radius)||p[i*3+1]>=f64(s.top)+f64(s.radius) { return false } }
+	return true
+}
+fn reaches(tri: [f64], s: cave_field.CaveShaft, sides: int) -> bool = _reaches(tri, hole(s, sides), s)
+
+// Centimetres of all corners.
+fn cm_of[T: real.Real](tris: [T]) -> [f64] {
+	let out: [f64] = array(len(tris), 0.0)
+	for i in 0..len(tris) { out[i] = real.float(tris[i])*100.0 }
+	return out
+}
+
+fn overlap(a, b: cave_field.CaveShaft) -> bool {
+	let far = long(a.radius)+b.radius+1
+	return abs(a.x-b.x)<far&&abs(a.z-b.z)<far
+}
+
+struct _Look {
+	work: int
+	most: int
+	low, high: f64 // of the ground around a shaft
+}
+
+// Whether triangles from `from` to `to` let a shaft out.
+fn _lets_out[T: real.Real](l: _Look, tris: [T], from, to: int, h: Hole, s: cave_field.CaveShaft) -> bool {
+	for i in from..to {
+		l.work += 1
+		if !_reach(tris, i*9, s) { continue }
+		if l.work>l.most { return false }
+		let t = _cm_at(tris, i*9)
+		l.low = min(l.low, min(t[1], min(t[4], t[7])))
+		l.high = max(l.high, max(t[1], max(t[4], t[7])))
+		if !_reaches(t, h, s) { return false }
+	}
+	return true
+}
+// Whether somebody filled the ground there.
+fn _is_filled(l: _Look, balls: [cave_field.CaveBall], s: cave_field.CaveShaft) -> bool {
+	let far = long(s.radius)
+	for b in balls {
+		l.work += 1
+		if l.work>l.most { return false }
+		if !b.fill { continue }
+		let r = long(b.radius)
+		if b.x+r>=s.x-far&&b.x-r<=s.x+far+1&&b.z+r>=s.z-far&&b.z-r<=s.z+far+1&&f64(b.y+r)>=l.low&&f64(b.y-r)<=l.high { return true }
+	}
+	return false
+}
+
+const _NO = 2
+const _YES = 1
+
+// Which shafts come out in some tiles of ground: 0 is not here, 1 is out, 2 is not, because of the ground, of a missing tile, or of another shaft. Tiles are
+// `cells` (x and z, in order of x, then z) of `size` centimetres, with the first triangle of each in `first`. One number more, at the start, is what went wrong.
+// With `whole` a shaft has to be inside of one tile, and others do not matter.
+fn mouths[T: real.Real](
+	tris: [T], cells: [long], first: [int], size: long, shafts: [cave_field.CaveShaft], balls: [cave_field.CaveBall], whole: bool, most: int
+) -> [int] {
+	let out = [GOOD]
+	let l = _Look { work: 0, most, low: 0.0, high: 0.0 }
+	let is_out: [cave_field.CaveShaft] = []
+	for s in shafts {
+		push(out, _mouth(l, tris, cells, first, size, s, balls, whole, is_out))
+		if l.work>l.most { return [TOO_LONG] }
+		if out[len(out)-1]==_YES { push(is_out, s) }
+	}
+	return out
+}
+fn _mouth[T: real.Real](
+	l: _Look, tris: [T], cells: [long], first: [int], size: long, s: cave_field.CaveShaft, balls: [cave_field.CaveBall], whole: bool,
+	is_out: [cave_field.CaveShaft]
+) -> int {
+	let r = long(s.radius)
+	let x0 = cave_field.floor_of(s.x-r, size)
+	let z0 = cave_field.floor_of(s.z-r, size)
+	let x1 = cave_field.floor_of(s.x+r, size)
+	let z1 = cave_field.floor_of(s.z+r, size)
+	let n = len(cells)/2
+	if !any(range(0, n), i => cells[i*2]>=x0&&cells[i*2]<=x1&&cells[i*2+1]>=z0&&cells[i*2+1]<=z1) { return 0 }
+	if x1-x0>=64||z1-z0>=64||(x1-x0+1)*(z1-z0+1)>64 { return _NO }
+	if whole&&(x0!=x1||z0!=z1||s.x-r==x0*size||s.z-r==z0*size||s.x+r+1==(x0+1)*size||s.z+r+1==(z0+1)*size) { return 0 }
+	l.low = 1000000000000000000000000000000.0
+	l.high = -1000000000000000000000000000000.0
+	let h = hole(s, SIDES)
+	for z in z0..z1+1 {
+		for x in x0..x1+1 {
+			var at = -1
+			for i in 0..n { if cells[i*2]==x&&cells[i*2+1]==z { at = i } }
+			if at<0||!_lets_out(l, tris, first[at], at+1==n ? len(tris)/9 : first[at+1], h, s) { return _NO }
+		}
+	}
+	if _is_filled(l, balls, s) { return _NO }
+	if !whole { for o in is_out { if overlap(s, o) { return _NO } } }
+	return l.low<=l.high ? _YES : _NO
+}
+
+// Ground without holes as part of the world, after a number for what went wrong. Two triangles that meet still do: corners go to the nearest step.
+fn open_ground[T: real.Real](tris: [T], shafts: [cave_field.CaveShaft], most: int) -> [long] {
+	let holes = map(shafts, s => hole(s, SIDES))
+	let out: [long] = [0]
+	for t in 0..len(tris)/9 {
+		let from = len(out)
+		if !_reach_any(tris, t*9, shafts) {
+			for k in 0..9 { push(out, real.steps(tris[t*9+k])) }
+		} else {
+			let cut: [f64] = [0.0]
+			let wrong = _carve_one(cut, _cm_at(tris, t*9), 0, shafts, holes, most)
+			if wrong!=GOOD { return [wrong] }
+			for k in 1..len(cut) { push(out, _step_of(cut[k])) }
+		}
+		for i in (from-1)/9..(len(out)-1)/9 {
+			for k in 0..9 { if abs(out[i*9+1+k])>65536000000 { return [TOO_FAR] } }
+			if !solid_triangle.is_valid_at(out, i*9+1) { return [NOT_VALID] }
+		}
+		if (len(out)-1)/9>most { return [TOO_MANY] }
+	}
+	return out
+}
+fn _reach_any[T: real.Real](t: [T], i: int, shafts: [cave_field.CaveShaft]) -> bool {
+	for s in shafts { if _reach(t, i, s) { return true } }
+	return false
+}
+fn _step_of(cm: f64) -> long = abs(cm)<=100000000.0 ? long(math.round(cm*_STEP)) : 9223372036854775807
+
+fn steps_of[T: real.Real](tris: [T]) -> [long] = map(tris, x => real.steps(x))
+
+// Whether the ground of two tiles has the same edges in the plane between them: axis 0 is x, 1 is y, 2 is z.
+fn meets[T: real.Real](a, b: [T], axis: int, plane: long) -> bool = edge_set.same(edges_in(a, axis, plane), edges_in(b, axis, plane))
+
+fn edges_in[T: real.Real](tris: [T], axis: int, plane: long) -> edge_set.Edges = edges_of(tris, 0, len(tris)/9, axis, plane)
+fn edges_of[T: real.Real](tris: [T], from, to, axis: int, plane: long) -> edge_set.Edges {
+	let e = edge_set.edges()
+	for t in from..to {
+		let i = t*9+axis
+		let a = real.steps(tris[i])==plane
+		let b = real.steps(tris[i+3])==plane
+		let c = real.steps(tris[i+6])==plane
+		if a&&b { _use_edge(e, tris, t*9, t*9+3) }
+		if b&&c { _use_edge(e, tris, t*9+3, t*9+6) }
+		if c&&a { _use_edge(e, tris, t*9+6, t*9) }
+	}
+	return e
+}
+
+fn _use_edge[T: real.Real](e: edge_set.Edges, t: [T], i, j: int) {
+	let ax = real.steps(t[i])
+	let ay = real.steps(t[i+1])
+	let az = real.steps(t[i+2])
+	let bx = real.steps(t[j])
+	let by = real.steps(t[j+1])
+	let bz = real.steps(t[j+2])
+	if ax!=bx||ay!=by||az!=bz { edge_set.use_edge(e, ax, ay, az, bx, by, bz) }
+}
+
+// The edge of a hole in the ground as a ring of corners, after a number for what went wrong. It starts at the smallest corner and goes to the smaller of the
+// two next to it.
+fn ring[T: real.Real](tris: [T], s: cave_field.CaveShaft) -> [long] {
+	let h = hole(s, SIDES)
+	let e = edge_set.edges()
+	for t in 0..len(tris)/9 {
+		if !_reach(tris, t*9, s) { continue }
+		for k in 0..3 {
+			let i = t*9+k*3
+			let j = t*9+(k+1)%3*3
+			if _is_side(h, _cm(real.steps(tris[i])), _cm(real.steps(tris[i+2])), _cm(real.steps(tris[j])), _cm(real.steps(tris[j+2]))) { _use_edge(e, tris, i, j) }
+		}
+	}
+	let once = edge_set.edges()
+	for k in 0..len(e.uses) {
+		if e.uses[k]>2 { return [NO_RING] }
+		let q = k*6
+		if e.uses[k]==1 { edge_set.use_edge(once, e.ends[q], e.ends[q+1], e.ends[q+2], e.ends[q+3], e.ends[q+4], e.ends[q+5]) }
+	}
+	return _walk(once)
+}
+fn _cm(steps: long) -> f64 = f64(steps)*100.0/65536.0
+
+// Both ends are in the polygon, and on the same side of it. A hundredth of a centimetre is more than one step.
+fn _is_side(h: Hole, ax, az, bx, bz: f64) -> bool {
+	var on = false
+	for side in 0..len(h.side_x) {
+		let a = _out_of(h, side, ax, az)
+		let b = _out_of(h, side, bx, bz)
+		if a>0.01||b>0.01 { return false }
+		if abs(a)<=0.01&&abs(b)<=0.01 { on = true }
+	}
+	return on
+}
+
+// All edges as one closed line.
+fn _walk(e: edge_set.Edges) -> [long] {
+	let n = len(e.uses)
+	if n<3||n>65534 { return [NO_RING] }
+	// Each corner has two edges: sorted by corner they stand next to each other.
+	let ends = range(0, n*2)
+	sort_by(ends, (a, b) => _end_before(e, a, b))
+	let of = array(n*2, 0) // the number of the corner of each end
+	let near = array(n*2, -1) // for each corner the ends of its two edges
+	for i in 0..n*2 {
+		of[ends[i]] = i/2
+		near[i] = ends[i]
+		if i%2==1&&_end_before(e, ends[i-1], ends[i]) { return [NO_RING] }
+		if i%2==0&&i>0&&!_end_before(e, ends[i-1], ends[i]) { return [NO_RING] }
+	}
+	let out: [long] = [GOOD]
+	var here = 0
+	var from = -1
+	var count = 0
+	while here!=0||count==0 {
+		if count>=n { return [NO_RING] }
+		count += 1
+		for d in 0..3 { push(out, e.ends[near[here*2]*3+d]) }
+		let a = of[near[here*2]^1]
+		let b = of[near[here*2+1]^1]
+		let to = from<0 ? min(a, b) : (a==from ? b : a)
+		from = here
+		here = to
+	}
+	return count==n ? out : [NO_RING]
+}
+fn _end_before(e: edge_set.Edges, a, b: int) -> bool {
+	return edge_set.before(e.ends[a*3], e.ends[a*3+1], e.ends[a*3+2], e.ends[b*3], e.ends[b*3+1], e.ends[b*3+2])
+}
+
+fn _square(n, size, high: long) -> [real.Fix] {
+	let out: [real.Fix] = []
+	for z in 0..int(n) {
+		for x in 0..int(n) {
+			for k in [0, 2, 1, 0, 3, 2] { // corners of a square, around
+				let i = x+(k==1||k==2 ? 1 : 0)
+				let j = z+(k>=2 ? 1 : 0)
+				for at in [i*size, high+(i*7+j*5)%3*3000, j*size] { push(out, real.Fix { raw: at }) }
+			}
+		}
+	}
+	return out
+}
+
+test "a hole has its edge and the ground around it stays" {
+	let s = cave_field.CaveShaft { id: 1, x: 800, z: 790, top: 100, floor: -500, radius: 230 }
+	let ground = _square(8, 131072, 65536)
+	let from = [cave_field.CaveBall { id: 1, x: 800, y: 100, z: 800, radius: 50, fill: true }]
+	assert mouths(ground, [0, 0], [0], 1600, [s], [], true, 1000)[1]==_YES
+	assert mouths(ground, [0, 0], [0], 1600, [s], from, true, 1000)[1]==_NO
+	assert mouths(ground, [0, 0], [0], 1600, [s, s], [], false, 1000)[2]==_NO&&mouths(ground, [0, 0], [0], 1600, [s], [], true, 100)[0]==TOO_LONG
+	assert mouths(ground, [0, 0], [0], 1000, [s], [], true, 1000)[1]==0
+	let cut = open_ground(ground, [s], 9000)
+	assert cut[0]==0&&len(cut)>128*9
+	let left = map(cut[1..len(cut)], x => real.Fix { raw: x })
+	var area: long = 0
+	for t in 0..len(left)/9 {
+		let i = t*9
+		area += (left[i+5].raw-left[i+2].raw)*(left[i+6].raw-left[i].raw)-(left[i+3].raw-left[i].raw)*(left[i+8].raw-left[i+2].raw)
+	}
+	let hole_area = f64(8*131072*2*8*131072-area)/2.0/65536.0/65536.0
+	assert abs(hole_area-8.0*2.3*2.3*math.sin(math.PI/8.0))<0.001
+	let round = ring(left, s)
+	assert round[0]==0&&len(round)>16*3
+	for axis in [0, 2] { for at in [0, 8*131072] { assert edge_set.same(edges_in(left, axis, at), edges_in(ground, axis, at)) } }
+	assert open_ground(ground, [s], 100)[0]==TOO_MANY&&ring(ground, s)[0]==NO_RING
+}

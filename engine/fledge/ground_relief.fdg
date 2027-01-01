@@ -1,0 +1,236 @@
+// The relief of the materials on the ground, stones and ruts of some centimetres, added to the heights of the rings of triangles around the
+// camera (docs/fledge/core.md). It is only looks: nobody walks on it. At the edges of the rings, of the tiles and of the painted words it is zero.
+use ground_words as ground
+use math
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+struct Relief {
+	most: f32 // metres up and down
+	widths, heights: [int] // of the picture and its smaller versions
+	pictures: [str] // a byte for each point
+}
+
+// The relief of 32 materials from flat lists: `first` says where the pictures of each start, with one more at the end.
+fn reliefs(most: [f32], first, sizes: [int], pictures: [str]) -> [Relief] {
+	let out: [Relief] = []
+	for m in 0..32 {
+		let r = Relief { most: most[m], widths: [], heights: [], pictures: [] }
+		for i in first[m]..first[m+1] {
+			push(r.widths, sizes[i*2])
+			push(r.heights, sizes[i*2+1])
+			push(r.pictures, pictures[i])
+		}
+		push(out, r)
+	}
+	return out
+}
+
+const MOST_BYTES: long = 67108864
+
+// `known`: a bit for each material that there is. Each of them needs all of its pictures, down to one point. `needed`: some must have relief.
+fn good(all_reliefs: [Relief], known: long, needed: bool) -> bool {
+	var total: long = 0
+	var some = false
+	for m in 0..32 {
+		let r = all_reliefs[m]
+		if !_finite(r.most)||r.most<0.0||r.most>10.0 { return false }
+		let n = len(r.pictures)
+		if known>>m&1==0 {
+			if r.most!=0.0||n>0 { return false }
+			continue
+		}
+		some = some||r.most>0.0
+		if n==0||n>14 { return false }
+		var w = r.widths[0]
+		var h = r.heights[0]
+		if w<=0||h<=0||w>8192||h>8192 { return false }
+		for i in 0..n {
+			let size = long(w)*h
+			if r.widths[i]!=w||r.heights[i]!=h||len(r.pictures[i])!=size||size>MOST_BYTES-total { return false }
+			total += size
+			if (w==1&&h==1)!=(i+1==n) { return false }
+			w = max(1, w/2)
+			h = max(1, h/2)
+		}
+	}
+	return some||!needed
+}
+
+fn smooth(t: f64) -> f64 {
+	let x = math.clamp(t, 0.0, 1.0)
+	return x*x*(3.0-2.0*x)
+}
+fn _rest(x: f64) -> f64 = x-floor(x)
+
+fn _byte(s: str, i: int) -> f64 = f64(int(s[i]))/255.0
+
+fn _picture(r: Relief, i: int, u, v: f64) -> f32 {
+	let w = r.widths[i]
+	let h = r.heights[i]
+	let x = _rest(u)*f64(w)-0.5
+	let z = _rest(v)*f64(h)-0.5
+	let fx = x-floor(x)
+	let fz = z-floor(z)
+	let left = int(ground.around(long(floor(x)), w))
+	let up = int(ground.around(long(floor(z)), h))*w
+	let right = left+1==w ? 0 : left+1
+	let below = up/w+1==h ? 0 : up+w
+	let s = r.pictures[i]
+	return f32((_byte(s, up+left)*(1.0-fx)+_byte(s, up+right)*fx)*(1.0-fz)+(_byte(s, below+left)*(1.0-fx)+_byte(s, below+right)*fx)*fz)
+}
+
+// 0 to 1, between two of the pictures.
+fn height(r: Relief, u, v, detail: f64) -> f32 {
+	let last = len(r.pictures)-1
+	let level = math.clamp(detail, 0.0, f64(last))
+	let low = int(floor(level))
+	let a = _picture(r, low, u, v)
+	let b = _picture(r, min(low+1, last), u, v)
+	return f32(f64(a)+(f64(b)-f64(a))*(level-f64(low)))
+}
+
+value struct Turned { x, z: f64 }
+fn turned(x, z: f64, quarters: int) -> Turned {
+	if quarters==1 { return Turned { x: -z, z: x } }
+	if quarters==2 { return Turned { x: -x, z: -z } }
+	if quarters==3 { return Turned { x: z, z: -x } }
+	return Turned { x: x, z: z }
+}
+
+value struct ReliefSpot { height, metres: f32 }
+
+// A material at a place of the world in cm. Repeats that lie closer than the points of the rings can show fade out. A texture that must not seem to
+// repeat is laid down in squares of 4 x 4 repeats that lie over each other, each one moved and turned.
+fn spot(r: Relief, repeat, material: int, w: ground.GroundWord, x, z, step: long) -> ReliefSpot {
+	let p = ground.place(repeat, w.turn, w.size, x, z)
+	let foot = f64(step)*0.01*math.hypot(p.xu, p.zu)
+	let detail = math.log2(max(1.0, foot*f64(max(r.widths[0], r.heights[0]))))
+	let shown = 1.0-smooth((foot-0.25)/0.25)
+	var h = 0.0
+	if w.plain { h = f64(height(r, p.u, p.v, detail)) } else {
+		let fx = smooth(p.u/4.0)
+		let fz = smooth(p.v/4.0)
+		for i in 0..4 {
+			let a = i&1
+			let b = i>>1
+			let part = (a==1 ? fx : 1.0-fx)*(b==1 ? fz : 1.0-fz)
+			if part==0.0 { continue }
+			let hash = ground.square_hash(p.patch_u+a, p.patch_v+b, material)
+			let q = turned(p.u-f64(a)*4.0, p.v-f64(b)*4.0, int(hash&3))
+			h += part*f64(height(r, q.x+f64(hash>>8&255)/256.0, q.z+f64(hash>>16&255)/256.0, detail))
+		}
+	}
+	h = math.clamp(h, 0.0, 1.0)
+	return ReliefSpot { height: f32(h), metres: f32((2.0*h-1.0)*f64(r.most)*shown) }
+}
+
+// The rings: `levels` has x and z of the lowest corner, the distance of the points and the kind for each (0: without a hole).
+struct Rings {
+	levels: [long]
+	quarter: int // of the cells of a side
+	x, z, side, spacing: long // the cells of the painted words: the lowest one, how many, and cm of one
+	tile: long // cm: the edges of the tiles stay as they are
+	fade: int // points from an edge to the full relief
+}
+
+// How many points it is from the edges of the ring.
+fn from_edge(kind, quarter, x, z: int) -> int {
+	let n = 4*quarter
+	let out = min(min(x, z), min(n-x, n-z))
+	if kind==0 { return out }
+	let hx = quarter+((kind-1)&1)
+	let hz = quarter+((kind-1)>>1)
+	return min(out, max(max(max(hx-x, x-hx-2*quarter), max(hz-z, z-hz-2*quarter)), 0))
+}
+
+// How much of the relief a point may have.
+fn _allowed(r: Rings, level, i, j: int) -> f64 {
+	let step = r.levels[level*4+2]
+	let x = r.levels[level*4]+i*step
+	let z = r.levels[level*4+1]+j*step
+	let px = ground.around(x, r.tile)
+	let pz = ground.around(z, r.tile)
+	let to_tile = min(min(px, pz), min(r.tile-px, r.tile-pz))
+	let low_x = r.x*r.spacing
+	let low_z = r.z*r.spacing
+	let wide = r.side*r.spacing
+	let to_words = min(min(x-low_x, z-low_z), min(low_x+wide-x, low_z+wide-z))
+	if to_tile<=0||to_words<=0 { return 0.0 }
+	let far = f64(step)*f64(r.fade)
+	return smooth(f64(from_edge(int(r.levels[level*4+3]), r.quarter, i, j))/f64(r.fade))*smooth(f64(to_tile)/far)*smooth(f64(to_words)/far)
+}
+
+fn _place(x, step: long, n: int) -> int = int(ground.around(ground.down(x, step), n))
+
+// Metres to add to each height, in the order of the picture of heights: for each level rows of 4*quarter+1. The first number of `out` is the largest one,
+// 0 if there is nothing to add or it cannot be done.
+fn metres(r: Rings, g: ground.Ground, all_reliefs: [Relief], repeats: [int], contrast, strength: f32, out: [f32]) -> [f32] {
+	let n = 4*r.quarter+1
+	let count = len(r.levels)/4
+	let sums = array(n*n*count, f32(0.0))
+	var most: f32 = 0.0
+	out[0] = 0.0
+	for level in 0..count {
+		let step = r.levels[level*4+2]
+		for j in 0..n {
+			let z = r.levels[level*4+1]+j*step
+			if z<-ground.LIMIT||z>=ground.LIMIT { continue }
+			for i in 0..n {
+				let x = r.levels[level*4]+i*step
+				if x<-ground.LIMIT||x>=ground.LIMIT { continue }
+				let part = _allowed(r, level, i, j)
+				if part<=0.0 { continue }
+				let w = ground.fields(ground.word_at(g, ground.down(x, g.spacing), ground.down(z, g.spacing)))
+				let first = w.blend==255 ? w.over : w.base
+				let a = spot(all_reliefs[first], repeats[first], first, w, x, z, step)
+				var m = a.metres
+				if w.blend!=255&&w.blend!=0&&w.base!=w.over {
+					let b = spot(all_reliefs[w.over], repeats[w.over], w.over, w, x, z, step)
+					m = a.metres+(b.metres-a.metres)*ground.blend(f32(w.blend)/255.0, a.height, b.height, contrast)
+				}
+				m = f32(f64(m)*part*f64(strength))
+				if !_finite(m)||abs(m)>10.0 { return [] }
+				most = max(most, abs(m))
+				sums[(level*n+_place(z, step, n))*n+_place(x, step, n)] = m
+			}
+		}
+	}
+	out[0] = most
+	return sums
+}
+
+// Adds them to the heights, if they are numbers and nothing is added at an edge.
+fn add(r: Rings, metres: [f32], most: f32, heights: [f32]) -> bool {
+	let n = 4*r.quarter+1
+	for i in 0..len(metres) {
+		if !_finite(metres[i])||abs(metres[i])>most||!_finite(heights[i]+metres[i]) { return false }
+	}
+	for level in 0..len(r.levels)/4 {
+		let step = r.levels[level*4+2]
+		for j in 0..n {
+			let row = (level*n+_place(r.levels[level*4+1]+j*step, step, n))*n
+			for i in 0..n {
+				if metres[row+_place(r.levels[level*4]+i*step, step, n)]!=0.0&&_allowed(r, level, i, j)<=0.0 { return false }
+			}
+		}
+	}
+	for i in 0..len(metres) {
+		if metres[i]!=0.0 { heights[i] += metres[i] }
+	}
+	return true
+}
+
+// Whether the heights that the light uses were made from this very picture, so that the shader can take away what the rings already have: it finds the
+// byte again from the code of 16 bits, which must be right to one step.
+fn is_same(picture: str, heights: [f32], most: f32) -> bool {
+	if len(picture)!=len(heights) { return false }
+	for i in 0..len(heights) {
+		let b = int(picture[i])
+		let m = (f32(b)*(2.0/255.0)-1.0)*most
+		if heights[i]!=m { return false }
+		let code = math.round(math.clamp(f64(m)/f64(most), -1.0, 1.0)*32767.0)
+		if abs(code-(2.0*f64(b)/255.0-1.0)*32767.0)>1.0 { return false }
+	}
+	return true
+}

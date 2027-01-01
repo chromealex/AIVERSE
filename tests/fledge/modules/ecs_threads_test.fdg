@@ -1,0 +1,113 @@
+// Reference: tests/fledge/compare/old_sums/ecs_threads.cpp
+use ecs_world as world
+use ecs_registry as reg
+use ecs_threads as host
+use game/pairs
+
+fn _clone(n: int, calls: atomic) -> int {
+	atomic_add(calls, 1)
+	return n
+}
+fn _access(owner: host.Owner, expected: bool) -> bool! {
+	let live = reg.registry(reg.types())
+	let p = reg.component[int](live,"Row",none)?
+	let item = reg.resource[[int]](live,"Count",v => copy(v))?
+	reg.set_resource(item,[4])
+	let a = host.audit(owner)
+	reg.set_audit(live,a)
+	let e = world.create(live.scene.entities)
+	world.put(p,e,15)
+	assert world.read_row(p,e)==0
+	pairs.the(reg.write(item))[0] += 1
+	assert pairs.the(reg.read(item))[0]==5
+	world.destroy(live.scene,e)
+	if world.on_owner(a)!=expected { return false }
+	if expected {
+		return a.structural&&len(a.names)==2&&len(a.components)==1&&len(a.reads)==1&&len(a.resource_reads)==1&&len(a.resources)==1
+	}
+	return !a.structural&&len(a.names)==0&&len(a.components)==0&&len(a.reads)==0&&len(a.resource_reads)==0&&len(a.resources)==0
+}
+fn _worker(owner: host.Owner) -> bool {
+	return owner.id!=host.owner().id&&(_access(owner,false)??false)&&(_access(host.owner(),true)??false)
+}
+fn _take(q: host.Queue, ready: chan[int]) -> long {
+	let answer = host.request(q)
+	send(ready,1)
+	if let reply = receive(answer) { return reply.ticket }
+	return 0
+}
+fn _run() -> bool! {
+	let current = host.owner()
+	let worker = spawn _worker(current)
+	assert wait(worker)&&_access(current,true)?
+	let live = reg.registry(reg.types())
+	let calls = atomic(0)
+	let p = reg.component[int](live, "Row", n => _clone(n,calls))?
+	for i in 0..513 { world.put(p, world.create(live.scene.entities), i) }
+	let item = reg.resource[[int]](live, "Count", v => copy(v))?
+	reg.set_resource(item,[5])
+	reg.enable_cow(live,true)?
+	world.changes(p,0)
+	p.data[0] = 15
+	let a = host.audit(current)
+	reg.set_audit(live,a)
+	let s = host.store(live)
+	atomic_set(calls,0)
+	let ready: chan[int] = channel(4)
+	let jobs: [task[long]] = []
+	for i in 0..4 { push(jobs,spawn _take(s.queue,ready)) }
+	for i in 0..4 { assert receive(ready)!=none }
+	assert host.drain(s)==4&&host.drain(s)==0
+	let tickets: [long] = []
+	for job in jobs { push(tickets,wait(job)) }
+	sort(tickets)
+	assert len(s.saved)==4&&atomic_get(calls)==513&&reg.shared_pages(live)==3
+	assert world.read_row(p,p.owner[0])==0&&p.data[0]==15&&pairs.the(reg.read(item))[0]==5
+	assert len(a.reads)==1&&len(a.resource_reads)==1&&len(a.names)==2
+	world.changes(p,256)
+	p.data[256] = -1
+	for i in 0..4 {
+		assert tickets[i]==long(i+1)
+		host.restore(s,tickets[i])?
+		assert p.data[256]==256
+		world.changes(p,256)
+		p.data[256] = -1
+		host.release(s,tickets[i])
+	}
+	if let _ = host.restore(s,tickets[0]) { return false } else why { assert why=="ECS snapshot already released" }
+	return true
+}
+test "ECS owner audit filters foreign accesses and concurrent requests share a capture" {
+	if let ok = _run() { assert ok } else why { assert why=="" }
+}
+
+fn _once(n: int, refuse: [bool]) -> int! {
+	if refuse[0] {
+		refuse[0] = false
+		fail("copy")
+	}
+	return n
+}
+fn _error() -> bool! {
+	let s = host.store(reg.registry(reg.types()))
+	let key = reg.key[world.Pool[int]]("Row")
+	let refuse = [true]
+	let p = reg.bind_component_conversion[int](s.live,key,none,v => _once(v,refuse))?
+	world.put(p,world.create(s.live.scene.entities),11)
+	let first = host.request(s.queue)
+	let second = host.request(s.queue)
+	assert host.drain(s)==2&&s.last==1&&len(s.saved)==1
+	let bad = pairs.the(receive(first))
+	let ok = pairs.the(receive(second))
+	assert bad.ticket==0&&bad.error=="copy"&&ok.ticket==1&&ok.error==""
+	assert receive(first)==none&&receive(second)==none
+	p.data[0] = 45
+	host.restore(s,ok.ticket)?
+	assert p.data[0]==11
+	host.release(s,ok.ticket)
+	host.release(s,ok.ticket)
+	return len(s.saved)==0
+}
+test "ECS failed capture reports the error and does not lose the next requester" {
+	if let ok = _error() { assert ok } else why { assert why=="" }
+}

@@ -1,10 +1,13 @@
 #include "TimeTravel.h"
+// Moving simulations; the files of checksums and the search for the first tick that differs are Fledge (engine/fledge/desync.fdg).
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include "../../fledge/Call.h"
 #include "../../sim/Simulation.h"
 
 namespace nemi::net::lockstep {
+using namespace nemi::fledge::detail;
 
 ReplaySession::ReplaySession() = default;
 ReplaySession::~ReplaySession() = default;
@@ -82,30 +85,21 @@ Divergence findFirstDivergence(ReplaySession& a, ReplaySession& b, uint32_t from
     Divergence d;
     if (!a.isOpen() || !b.isOpen()) { d.comparable = false; d.problem = "open both replays first"; return d; }
     if (const char* why = sameMatch(a.replay(), b.replay())) { d.comparable = false; d.problem = why; return d; }
-    stride = std::max<uint32_t>(stride, 1);
-    const uint32_t end = std::min({to, a.endTick(), b.endTick()});
-    const uint32_t start = std::min(from, end);
-    auto at = [&](uint32_t t) {
+    const auto compare = [&](uint32_t t) {
         a.seek(t); b.seek(t);
         ++d.comparedTicks;
         d.checksumA = a.checksum(); d.checksumB = b.checksum();
         return d.checksumA == d.checksumB;
     };
-    uint32_t equal = start;
-    bool found = !at(start);
-    if (found) d.tick = start;
-    for (uint32_t t = start; !found && t < end;) {
-        const uint32_t next = uint32_t(std::min<uint64_t>(uint64_t(t) + stride, end));
-        if (at(next)) { equal = next; t = next; continue; }
-        // narrow down between the last equal tick and `next`
-        for (uint32_t k = equal + 1; k <= next; ++k) {
-            if (!at(k)) { d.tick = k; break; }
-            equal = k;
-        }
-        found = true;
+    const SmallMemory memory;
+    DesyncSearch s = nemi_fdg_desync_search(from, std::min({to, a.endTick(), b.endTick()}), stride);
+    while (s.state < 2) {
+        const bool same = compare(uint32_t(s.next));
+        s = nemi_fdg_desync_searched(s, same, d.comparedTicks == 1);
     }
-    d.lastEqualTick = equal;
-    if (!found) { d.tick = end; return d; }
+    d.tick = uint32_t(s.next);
+    d.lastEqualTick = uint32_t(s.equal);
+    if (s.state == 3) return d;
     d.diverged = true;
     const auto ra = a.capture(detail, true), rb = b.capture(detail, true);
     d.diff = diffDesync(ra, rb);
@@ -114,25 +108,35 @@ Divergence findFirstDivergence(ReplaySession& a, ReplaySession& b, uint32_t from
 }
 
 std::string ChecksumTrace::encode() const {
-    ByteWriter w;
-    w.u32(kMagic); w.u32(kVersion);
-    w.u64(dataHash); w.u64(seed); w.str(buildId); w.str(label);
-    w.u32(startTick); w.u32(uint32_t(checksums.size()));
-    for (uint64_t c : checksums) w.u64(c);
-    return std::string(reinterpret_cast<const char*>(w.buf.data()), w.buf.size());
+    const std::string names = buildId + label;
+    DesyncHead head{};
+    head.data_hash = dataHash;
+    head.seed = seed;
+    head.tick = startTick;
+    head.build_size = head.label = int32_t(buildId.size());
+    head.label_size = int32_t(label.size());
+    std::string out(40 + names.size() + checksums.size() * 8, '\0');
+    const ThreadMemory memory;
+    nemi_fdg_desync_trace_write(head, items(std::span(names)), items(std::span(checksums)), items(std::span(out)));
+    return out;
 }
 
 bool ChecksumTrace::decode(const std::string& bytes, std::string* err) {
-    ByteReader r(reinterpret_cast<const uint8_t*>(bytes.data()), bytes.size());
-    if (r.u32() != kMagic) { if (err) *err = "not a checksum trace"; return false; }
-    if (r.u32() != kVersion) { if (err) *err = "unsupported checksum trace version"; return false; }
-    dataHash = r.u64(); seed = r.u64(); buildId = r.str(); label = r.str();
-    startTick = r.u32();
-    const uint32_t n = r.u32();
-    if (!r.ok() || n > 100'000'000u || uint64_t(n) * 8 > bytes.size()) { if (err) *err = "corrupt checksum trace"; return false; }
-    checksums.resize(n);
-    for (auto& c : checksums) c = r.u64();
-    if (!r.ok()) { if (err) *err = "truncated checksum trace"; return false; }
+    const ThreadMemory memory;
+    const DesyncHead head = nemi_fdg_desync_trace_read(items(std::span(bytes)));
+    if (head.fate != 0) {
+        static const char* const problems[] = {"", "not a checksum trace", "unsupported checksum trace version", "corrupt checksum trace",
+                                               "truncated checksum trace"};
+        if (err) *err = problems[head.fate];
+        return false;
+    }
+    dataHash = head.data_hash;
+    seed = head.seed;
+    buildId = bytes.substr(size_t(head.build), size_t(head.build_size));
+    label = bytes.substr(size_t(head.label), size_t(head.label_size));
+    startTick = uint32_t(head.tick);
+    checksums.resize(size_t(head.entries));
+    nemi_fdg_desync_trace_sums(items(std::span(bytes)), head.state, items(std::span(checksums)));
     return true;
 }
 

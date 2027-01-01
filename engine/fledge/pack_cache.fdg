@@ -1,0 +1,68 @@
+// Packages.h, Packages.cpp and FileCopy.h. GPU-TWIN and SIMD exempt:
+// ordered host filesystem operations, no simulation state.
+use fs
+use process
+use chunk_loads
+
+fn home(configured,user:str) -> str {
+	if configured!="" { return configured }
+	if user=="" { return "" }
+	let current = fs.join(user,".nemi/packages")
+	let legacy = fs.join(user,".aiverse/packages")
+	return !fs.exists(current)&&fs.exists(legacy) ? legacy : current
+}
+
+fn packages_home() -> str {
+	return home(process.env("NEMI_PACKAGES_HOME")??"",process.env(target.os=="windows" ? "USERPROFILE" : "HOME")??"")
+}
+
+fn file(path:str) -> bool {
+	if let info = fs.info(path) { return info.is_file }
+	return false
+}
+
+// Only host tools select a cached package. Games load installed content.
+fn cached(base,id:str) -> str {
+	if base=="" { return "" }
+	let dir = fs.join(base,id)
+	let names:[str] = []
+	for name in fs.list(dir)??[] {
+		if file(fs.join(fs.join(dir,name),"aiverse.package.json")) { push(names,name) }
+	}
+	let best = chunk_loads.newest(names)
+	return best<0 ? "" : fs.join(dir,names[best])
+}
+
+fn replace_file(source,dest:str) -> ! {
+	if !file(source) { fail("not found: "+source) }
+	let origin = fs.real(source)?
+	if let previous = fs.real(dest) {
+		if previous==origin { fail("copy: same file") }
+	}
+	// Replace a link rather than opening its target. Never remove a directory.
+	if fs.is_link(dest)||file(dest) { fs.remove(dest)? }
+	else if fs.is_dir(dest) { fail("copy: destination is a directory") }
+	fs.copy(source,dest)?
+}
+
+fn _tree(source,dest:str,parents:{str:bool},target_root:str) -> ! {
+	let path = fs.real(source)?
+	if path==target_root||has(parents,path) { fail("copy: recursive directory") }
+	parents[path] = true
+	fs.make_dir(dest)?
+	for name in fs.list(source)? {
+		let from = fs.join(source,name)
+		let to = fs.join(dest,name)
+		if fs.is_dir(from) {
+			if fs.is_link(to) { fail("copy: linked destination directory") }
+			_tree(from,to,parents,target_root)?
+		} else if file(from) { replace_file(from,to)? }
+	}
+	remove(parents,path)
+}
+
+fn copy_tree(source,dest:str) -> ! {
+	if !fs.is_dir(source)||fs.is_link(dest) { fail("copy: invalid directory") }
+	fs.make_dir(dest)?
+	_tree(source,dest,{},fs.real(dest)?)?
+}

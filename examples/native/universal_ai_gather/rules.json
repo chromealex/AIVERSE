@@ -293,6 +293,6 @@
     }
   },
   "viewScripts": [
-    "scripts/view/community.lua"
+    "scripts/view/community.fdg"
   ]
 }

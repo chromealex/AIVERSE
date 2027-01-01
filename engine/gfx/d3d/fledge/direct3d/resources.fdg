@@ -1,0 +1,492 @@
+// Buffers, textures, shaders and pipelines.
+use com
+use direct3d/state as s
+use direct3d/target
+use direct3d/windows as w
+
+// ---- buffers
+
+// data may be null
+fn create_buffer(d: s.Device, kind, dynamic: int, size: long, data: ptr) -> int {
+	if size<=0||size>0xffffffff||kind<0||kind>1 {
+		s.no(d, "invalid Direct3D vertex/index buffer")
+		return 0
+	}
+	let bytes = com.alloc(size)
+	if !com.is_null(data) { s.copy(bytes, data, size) }
+	let id = s.new_id(d)
+	d.buffers[id] = s.Buffer { index: kind==1, dynamic: dynamic!=0, bytes, size, room: size, native: com.null(), short: false }
+	return id
+}
+
+fn update_buffer(d: s.Device, id: int, start, size: long, data: ptr) {
+	if id!=d.written_id&&has(d.buffers, id) {
+		d.written = d.buffers[id]
+		d.written_id = id
+	}
+	let b = d.written
+	if id!=d.written_id||id==0||!b.dynamic||com.is_null(data)||start<0||size<0||start>0xffffffff||size>0xffffffff-start {
+		s.no(d, "invalid Direct3D buffer update")
+		return
+	}
+	if start+size>b.room {
+		let room = max(start+size, b.room*3/2)
+		let bytes = com.alloc(room)
+		s.copy(bytes, b.bytes, b.size)
+		com.free(b.bytes)
+		b.bytes = bytes
+		b.room = room
+	}
+	b.size = max(b.size, start+size)
+	s.copy(com.offset(b.bytes, start), data, size)
+	if !com.is_null(b.native) {
+		com.release(b.native)
+		b.native = com.null()
+	}
+}
+
+fn destroy_buffer(d: s.Device, id: int) {
+	if !has(d.buffers, id) { return }
+	let b = d.buffers[id]
+	s.drop(b.native)
+	com.free(b.bytes)
+	remove(d.buffers, id)
+	if d.written_id==id { d.written_id = 0 }
+}
+
+// The GPU has the bytes. short: indices of 16 bits.
+fn upload(d: s.Device, b: s.Buffer, short: bool) -> bool {
+	let m = com.mark()
+	let done = _upload(d, b, short)
+	com.reset(m)
+	return done
+}
+
+fn _upload(d: s.Device, b: s.Buffer, short: bool) -> bool {
+	if !com.is_null(b.native) {
+		if d.modern||!b.index||b.short==short { return true }
+		com.release(b.native)
+		b.native = com.null()
+	}
+	let place = s.slot()
+	if d.modern {
+		let desc = com.scratch(32)
+		com.put_u32(desc, 0, b.size)
+		com.put_i32(desc, 4, w.D3D11_USAGE_IMMUTABLE)
+		com.put_u32(desc, 8, b.index ? w.D3D11_BIND_INDEX_BUFFER : w.D3D11_BIND_VERTEX_BUFFER)
+		let first = com.scratch(16)
+		com.put_ptr(first, 0, b.bytes)
+		b.native = s.made(d, w._ID3D11Device_CreateBuffer(d.device, desc, first, place), place, "CreateBuffer(geometry)")
+		return !com.is_null(b.native)
+	}
+	let nothing = com.null()
+	let mapped = com.scratch(8)
+	var native = nothing
+	if b.index {
+		let format = short ? w.D3DFMT_INDEX16 : w.D3DFMT_INDEX32
+		native = s.made(d, w._IDirect3DDevice9_CreateIndexBuffer(d.device, b.size, 0, format, s.MANAGED, place, nothing), place, "CreateIndexBuffer")
+		if com.is_null(native) { return false }
+		if !s.ok(d, w._IDirect3DIndexBuffer9_Lock(native, 0, 0, mapped, 0), "Lock(indices)") {
+			com.release(native)
+			return false
+		}
+		s.copy(com.get_ptr(mapped, 0), b.bytes, b.size)
+		if !s.ok(d, w._IDirect3DIndexBuffer9_Unlock(native), "Unlock(indices)") {
+			com.release(native)
+			return false
+		}
+	} else {
+		native = s.made(d, w._IDirect3DDevice9_CreateVertexBuffer(d.device, b.size, 0, 0, s.MANAGED, place, nothing), place, "CreateVertexBuffer")
+		if com.is_null(native) { return false }
+		if !s.ok(d, w._IDirect3DVertexBuffer9_Lock(native, 0, 0, mapped, 0), "Lock(vertices)") {
+			com.release(native)
+			return false
+		}
+		s.copy(com.get_ptr(mapped, 0), b.bytes, b.size)
+		if !s.ok(d, w._IDirect3DVertexBuffer9_Unlock(native), "Unlock(vertices)") {
+			com.release(native)
+			return false
+		}
+	}
+	b.native = native
+	b.short = short
+	return true
+}
+
+// ---- textures
+
+fn _rect(x, y, width, height: int) -> ptr {
+	let r = com.scratch(16)
+	com.put_i32(r, 0, x)
+	com.put_i32(r, 4, y)
+	com.put_i32(r, 8, x+width)
+	com.put_i32(r, 12, y+height)
+	return r
+}
+
+fn _write_9(d: s.Device, t: s.Texture, x, y, width, height: int, data: ptr, pitch: long) -> bool {
+	let mapped = com.scratch(16)
+	if !s.ok(d, w._IDirect3DTexture9_LockRect(t.image, 0, mapped, _rect(x, y, width, height), 0), "LockRect(texture update)") { return false }
+	let to = com.get_ptr(mapped, 8)
+	let step = com.get_i32(mapped, 0)
+	for row in 0..height { target.swap(com.offset(to, long(row)*step), com.offset(data, row*pitch), width) }
+	return s.ok(d, w._IDirect3DTexture9_UnlockRect(t.image, 0), "UnlockRect(texture update)")
+}
+
+fn _free_texture(t: s.Texture) {
+	s.drop(t.sampler)
+	s.drop(t.view)
+	s.drop(t.image)
+}
+
+fn _make_11(d: s.Device, t: s.Texture, data: ptr) -> bool {
+	t.image = target.texture(d, t.width, t.height, w.DXGI_FORMAT_R8G8B8A8_UNORM, w.D3D11_BIND_SHADER_RESOURCE, data, "CreateTexture2D(sampled)")
+	if com.is_null(t.image) { return false }
+	let place = s.slot()
+	t.view = s.made(d, w._ID3D11Device_CreateShaderResourceView(d.device, t.image, com.null(), place), place, "CreateShaderResourceView")
+	if com.is_null(t.view) { return false }
+	let desc = w.new_D3D11_SAMPLER_DESC()
+	desc.Filter = t.linear ? w.D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT : w.D3D11_FILTER_MIN_MAG_MIP_POINT
+	let edge = t.repeat ? w.D3D11_TEXTURE_ADDRESS_WRAP : w.D3D11_TEXTURE_ADDRESS_CLAMP
+	desc.AddressU = edge
+	desc.AddressV = edge
+	desc.AddressW = edge
+	desc.ComparisonFunc = w.D3D11_COMPARISON_NEVER
+	desc.MaxAnisotropy = 1
+	let memory = com.scratch(64)
+	w.write_D3D11_SAMPLER_DESC(memory, desc)
+	let other = s.slot()
+	t.sampler = s.made(d, w._ID3D11Device_CreateSamplerState(d.device, memory, other), other, "CreateSamplerState")
+	return !com.is_null(t.sampler)
+}
+
+fn _make_9(d: s.Device, t: s.Texture, data: ptr) -> bool {
+	let place = s.slot()
+	t.image = s.made(d, w._IDirect3DDevice9_CreateTexture(d.device, t.width, t.height, s.SINGLE_LEVEL, 0, w.D3DFMT_A8R8G8B8, s.MANAGED, place, com.null()), place, "CreateTexture")
+	return !com.is_null(t.image)&&(com.is_null(data)||_write_9(d, t, 0, 0, t.width, t.height, data, t.width*4))
+}
+
+// Row: width, height, linear, repeat, data; C++ has checked the rest.
+fn create_texture(d: s.Device, row: ptr) -> int {
+	let nothing = com.null()
+	let t = s.Texture { width: int(s.at(row, 0)), height: int(s.at(row, 1)), linear: s.flag_at(row, 2), repeat: s.flag_at(row, 3), image: nothing, view: nothing, sampler: nothing }
+	let data = s.ptr_at(row, 4)
+	if !(d.modern ? _make_11(d, t, data) : _make_9(d, t, data)) {
+		_free_texture(t)
+		return 0
+	}
+	let id = s.new_id(d)
+	d.textures[id] = t
+	return id
+}
+
+// Row: width, height
+fn texture_info(d: s.Device, id: int, row: ptr) -> bool {
+	if !has(d.textures, id) { return false }
+	com.put_i64(row, 0, d.textures[id].width)
+	com.put_i64(row, 8, d.textures[id].height)
+	return true
+}
+
+// Row: x, y, width, height, data, bytes of a row or 0
+fn update_texture(d: s.Device, id: int, row: ptr) {
+	let x = int(s.at(row, 0))
+	let y = int(s.at(row, 1))
+	let width = int(s.at(row, 2))
+	let height = int(s.at(row, 3))
+	let data = s.ptr_at(row, 4)
+	var pitch = s.at(row, 5)
+	if !has(d.textures, id)||com.is_null(data)||x<0||y<0||width<=0||height<=0||pitch!=0&&pitch<long(width)*4 {
+		s.no(d, "invalid Direct3D texture update")
+		return
+	}
+	let t = d.textures[id]
+	if width>t.width||height>t.height||x>t.width-width||y>t.height-height {
+		s.no(d, "invalid Direct3D texture update")
+		return
+	}
+	if pitch==0 { pitch = width*4 }
+	if !d.modern {
+		_write_9(d, t, x, y, width, height, data, pitch)
+		return
+	}
+	let box = com.scratch(24)
+	w.write_D3D11_BOX(box, w.D3D11_BOX { left: x, top: y, front: 0, right: x+width, bottom: y+height, back: 1 })
+	w._ID3D11DeviceContext_UpdateSubresource(d.context, t.image, 0, box, data, pitch, 0)
+}
+
+fn _bind_11(d: s.Device, slot: int, view, sampler: ptr) {
+	com.put_ptr(d.cell, 0, view)
+	com.put_ptr(d.cell, 8, sampler)
+	let second = com.offset(d.cell, 8)
+	w._ID3D11DeviceContext_PSSetShaderResources(d.context, slot, 1, d.cell)
+	w._ID3D11DeviceContext_PSSetSamplers(d.context, slot, 1, second)
+	w._ID3D11DeviceContext_VSSetShaderResources(d.context, slot, 1, d.cell)
+	w._ID3D11DeviceContext_VSSetSamplers(d.context, slot, 1, second)
+}
+
+fn _sampler_9(d: s.Device, slot, what: int, value: long, name: str) -> bool {
+	return s.ok(d, w._IDirect3DDevice9_SetSamplerState(d.device, slot, what, value), name)
+}
+
+fn _bind_9(d: s.Device, slot: int, t: s.Texture) -> bool {
+	let edge = t.repeat ? s.WRAP : s.CLAMP
+	let filter = t.linear ? w.D3DTEXF_LINEAR : w.D3DTEXF_POINT
+	return s.ok(d, w._IDirect3DDevice9_SetTexture(d.device, slot, t.image), "SetTexture")&&
+		_sampler_9(d, slot, w.D3DSAMP_ADDRESSU, edge, "SetSamplerState(U)")&&
+		_sampler_9(d, slot, w.D3DSAMP_ADDRESSV, edge, "SetSamplerState(V)")&&
+		_sampler_9(d, slot, w.D3DSAMP_MAGFILTER, filter, "SetSamplerState(mag)")&&
+		_sampler_9(d, slot, w.D3DSAMP_MINFILTER, filter, "SetSamplerState(min)")
+}
+
+// id 0: nothing. What the slot has already is not set again.
+fn set_texture(d: s.Device, slot, id: int) {
+	if slot<0||slot>=s.TEXTURES {
+		s.no(d, "invalid Direct3D texture slot")
+		return
+	}
+	if d.bound_textures[slot]==id { return }
+	if id==0 {
+		let nothing = com.null()
+		if d.modern {
+			_bind_11(d, slot, nothing, nothing)
+		} else if !s.ok(d, w._IDirect3DDevice9_SetTexture(d.device, slot, nothing), "SetTexture") {
+			return
+		}
+	} else {
+		if !has(d.textures, id) {
+			s.no(d, "invalid Direct3D texture handle")
+			return
+		}
+		let t = d.textures[id]
+		if d.modern {
+			_bind_11(d, slot, t.view, t.sampler)
+		} else if !_bind_9(d, slot, t) {
+			d.bound_textures[slot] = -1 // half set: the next one is set whole
+			return
+		}
+	}
+	d.bound_textures[slot] = id
+}
+
+fn destroy_texture(d: s.Device, id: int) {
+	if !has(d.textures, id) { return }
+	for i in 0..s.TEXTURES {
+		if d.bound_textures[i]==id { set_texture(d, i, 0) }
+	}
+	_free_texture(d.textures[id])
+	remove(d.textures, id)
+}
+
+// ---- shaders
+
+fn _compile(d: s.Device, source: ptr, size: long, label: ptr, entry, profile: str) -> ptr {
+	let place = s.slot()
+	let said = s.slot()
+	let nothing = com.null()
+	let flags = d.modern ? w.D3DCOMPILE_ENABLE_STRICTNESS : 0
+	let hr = w._D3DCompile(source, u64(size), label, nothing, nothing, com.cstr(entry), com.cstr(profile), flags, 0, place, said)
+	let text = com.get_ptr(said, 0)
+	var more = ""
+	if !com.is_null(text) {
+		more = ": "+com.text(w._ID3DBlob_GetBufferPointer(text))
+		w.IUnknown_Release(w.IUnknown { raw: com.adopt(text) })
+	}
+	if hr<0 {
+		s.no(d, s.failed(hr, entry)+more)
+		return nothing
+	}
+	return com.adopt(com.get_ptr(place, 0))
+}
+
+fn _free_shader(a: s.Shader) {
+	s.drop(a.pixel)
+	s.drop(a.vertex)
+	s.drop(a.code)
+}
+
+fn _build(d: s.Device, a: s.Shader, pixels: ptr) -> bool {
+	let first = w._ID3DBlob_GetBufferPointer(a.code)
+	let second = w._ID3DBlob_GetBufferPointer(pixels)
+	let nothing = com.null()
+	let place = s.slot()
+	let other = s.slot()
+	a.vertex = s.made(d, d.modern ? w._ID3D11Device_CreateVertexShader(d.device, first, w._ID3DBlob_GetBufferSize(a.code), nothing, place) : w._IDirect3DDevice9_CreateVertexShader(d.device, first, place), place, "CreateVertexShader")
+	if com.is_null(a.vertex) { return false }
+	a.pixel = s.made(d, d.modern ? w._ID3D11Device_CreatePixelShader(d.device, second, w._ID3DBlob_GetBufferSize(pixels), nothing, other) : w._IDirect3DDevice9_CreatePixelShader(d.device, second, other), other, "CreatePixelShader")
+	return !com.is_null(a.pixel)
+}
+
+// Row: text, its size, name (zero-terminated, or null)
+fn create_shader(d: s.Device, row: ptr) -> int {
+	let source = s.ptr_at(row, 0)
+	let label = s.ptr_at(row, 2)
+	let nothing = com.null()
+	let a = s.Shader { code: _compile(d, source, s.at(row, 1), label, "vs_main", d.modern ? "vs_4_0" : "vs_3_0"), vertex: nothing, pixel: nothing }
+	if com.is_null(a.code) { return 0 }
+	let pixels = _compile(d, source, s.at(row, 1), label, "ps_main", d.modern ? "ps_4_0" : "ps_3_0")
+	let built = !com.is_null(pixels)&&_build(d, a, pixels)
+	s.drop(pixels)
+	if !built {
+		_free_shader(a)
+		return 0
+	}
+	let id = s.new_id(d)
+	d.shaders[id] = a
+	return id
+}
+
+fn destroy_shader(d: s.Device, id: int) {
+	if !has(d.shaders, id) { return }
+	_free_shader(d.shaders[id])
+	remove(d.shaders, id)
+}
+
+// ---- pipelines
+
+struct Format {
+	pixels: int
+	vertex: int // D3DDECLTYPE
+	bytes: int
+}
+
+// VertexFormat
+fn _format(f: long) -> Format {
+	if f==0 { return Format { pixels: w.DXGI_FORMAT_R32G32_FLOAT, vertex: 1, bytes: 8 } }
+	if f==1 { return Format { pixels: w.DXGI_FORMAT_R32G32B32_FLOAT, vertex: 2, bytes: 12 } }
+	if f==2 { return Format { pixels: w.DXGI_FORMAT_R32G32B32A32_FLOAT, vertex: 3, bytes: 16 } }
+	if f==3 { return Format { pixels: w.DXGI_FORMAT_R8G8B8A8_UNORM, vertex: 8, bytes: 4 } }
+	if f==4 { return Format { pixels: w.DXGI_FORMAT_R8G8B8A8_UINT, vertex: 5, bytes: 4 } }
+	return Format { pixels: w.DXGI_FORMAT_UNKNOWN, vertex: 17, bytes: 0 }
+}
+
+fn _free_pipeline(p: s.Pipeline) {
+	s.drop(p.blend)
+	s.drop(p.depth)
+	s.drop(p.raster)
+	s.drop(p.layout)
+	s.drop(p.pixel)
+	s.drop(p.vertex)
+	com.free(p.strides)
+}
+
+fn _states_11(d: s.Device, p: s.Pipeline) -> bool {
+	let r = w.new_D3D11_RASTERIZER_DESC()
+	r.FillMode = w.D3D11_FILL_SOLID
+	r.DepthClipEnable = 1
+	r.ScissorEnable = 1
+	r.FrontCounterClockwise = 1
+	r.CullMode = p.cull==0 ? w.D3D11_CULL_NONE : p.cull==1 ? w.D3D11_CULL_BACK : w.D3D11_CULL_FRONT
+	let raster = com.scratch(64)
+	w.write_D3D11_RASTERIZER_DESC(raster, r)
+	let z = w.new_D3D11_DEPTH_STENCIL_DESC()
+	z.DepthEnable = p.depth_test||p.depth_write ? 1 : 0
+	z.DepthFunc = p.depth_test ? w.D3D11_COMPARISON_LESS_EQUAL : w.D3D11_COMPARISON_ALWAYS
+	z.DepthWriteMask = p.depth_write ? w.D3D11_DEPTH_WRITE_MASK_ALL : w.D3D11_DEPTH_WRITE_MASK_ZERO
+	let depth = com.scratch(64)
+	w.write_D3D11_DEPTH_STENCIL_DESC(depth, z)
+	let b = w.new_D3D11_BLEND_DESC()
+	let t = b.RenderTarget[0]
+	t.RenderTargetWriteMask = p.color ? 15 : 0
+	t.BlendEnable = p.alpha ? 1 : 0
+	t.SrcBlend = w.D3D11_BLEND_SRC_ALPHA
+	t.DestBlend = w.D3D11_BLEND_INV_SRC_ALPHA
+	t.SrcBlendAlpha = w.D3D11_BLEND_ONE
+	t.DestBlendAlpha = w.D3D11_BLEND_INV_SRC_ALPHA
+	t.BlendOp = w.D3D11_BLEND_OP_ADD
+	t.BlendOpAlpha = w.D3D11_BLEND_OP_ADD
+	let blend = com.scratch(8+8*32)
+	w.write_D3D11_BLEND_DESC(blend, b)
+	let one = s.slot()
+	let two = s.slot()
+	let three = s.slot()
+	p.raster = s.made(d, w._ID3D11Device_CreateRasterizerState(d.device, raster, one), one, "CreateRasterizerState")
+	if com.is_null(p.raster) { return false }
+	p.depth = s.made(d, w._ID3D11Device_CreateDepthStencilState(d.device, depth, two), two, "CreateDepthStencilState")
+	if com.is_null(p.depth) { return false }
+	p.blend = s.made(d, w._ID3D11Device_CreateBlendState(d.device, blend, three), three, "CreateBlendState")
+	return !com.is_null(p.blend)
+}
+
+// Row: shader, count, stride, CullMode, triangles, bytes of an index, depth test, depth write, color, alpha; then of each attribute:
+// location, format, offset. C++ has checked what no Direct3D here can do.
+fn create_pipeline(d: s.Device, row: ptr) -> int {
+	let shader = int(s.at(row, 0))
+	let count = int(s.at(row, 1))
+	let stride = s.at(row, 2)
+	if !has(d.shaders, shader)||count<1||count>8||stride<1||stride>2048 {
+		s.no(d, "unsupported Direct3D pipeline layout")
+		return 0
+	}
+	let a = d.shaders[shader]
+	let elements = com.scratch(8*32)
+	let declaration = com.scratch(9*8)
+	let semantic = com.cstr("TEXCOORD")
+	for i in 0..count {
+		let location = s.at(row, 10+i*3)
+		let f = _format(s.at(row, 11+i*3))
+		let start = s.at(row, 12+i*3)
+		if f.bytes==0||f.bytes>stride||start>stride-f.bytes||location>=16 {
+			s.no(d, "invalid Direct3D vertex attribute")
+			return 0
+		}
+		let e = com.offset(elements, i*32)
+		com.put_ptr(e, 0, semantic)
+		com.put_u32(e, 8, location)
+		com.put_i32(e, 12, f.pixels)
+		com.put_u32(e, 20, start) // slot 0, a step for every vertex
+		w.write_D3DVERTEXELEMENT9(com.offset(declaration, i*8), w.D3DVERTEXELEMENT9 { Stream: 0, Offset: int(start), Type: f.vertex, Method: 0, Usage: 5, UsageIndex: int(location) })
+	}
+	w.write_D3DVERTEXELEMENT9(com.offset(declaration, count*8), w.D3DVERTEXELEMENT9 { Stream: 0xff, Offset: 0, Type: 17, Method: 0, Usage: 0, UsageIndex: 0 })
+	let nothing = com.null()
+	let place = s.slot()
+	var layout = nothing
+	if d.modern {
+		layout = s.made(d, w._ID3D11Device_CreateInputLayout(d.device, elements, count, w._ID3DBlob_GetBufferPointer(a.code), w._ID3DBlob_GetBufferSize(a.code), place), place, "CreateInputLayout")
+	} else {
+		layout = s.made(d, w._IDirect3DDevice9_CreateVertexDeclaration(d.device, declaration, place), place, "CreateVertexDeclaration")
+	}
+	if com.is_null(layout) { return 0 }
+	com.add_ref(a.vertex)
+	com.add_ref(a.pixel)
+	let p = s.Pipeline {
+		stride: int(stride)
+		triangles: s.flag_at(row, 4)
+		index_bytes: int(s.at(row, 5))
+		cull: int(s.at(row, 3))
+		depth_test: s.flag_at(row, 6)
+		depth_write: s.flag_at(row, 7)
+		color: s.flag_at(row, 8)
+		alpha: s.flag_at(row, 9)
+		vertex: a.vertex
+		pixel: a.pixel
+		layout
+		raster: nothing
+		depth: nothing
+		blend: nothing
+		strides: com.alloc(4)
+	}
+	com.put_u32(p.strides, 0, stride)
+	if d.modern&&!_states_11(d, p) {
+		_free_pipeline(p)
+		return 0
+	}
+	let id = s.new_id(d)
+	d.pipelines[id] = p
+	return id
+}
+
+fn destroy_pipeline(d: s.Device, id: int) {
+	if !has(d.pipelines, id) { return }
+	_free_pipeline(d.pipelines[id])
+	remove(d.pipelines, id)
+}
+
+// Everything that is left when the device goes.
+fn close(d: s.Device) {
+	for id in keys(d.pipelines) { destroy_pipeline(d, id) }
+	for id in keys(d.shaders) { destroy_shader(d, id) }
+	for id in keys(d.textures) { destroy_texture(d, id) }
+	for id in keys(d.buffers) { destroy_buffer(d, id) }
+	for p in d.uniforms { s.drop(p) }
+}

@@ -1,0 +1,126 @@
+use game/dense_buckets
+use game/dense_cell_lists
+use game/game
+use game/game_core
+use game/game_data
+use game/helpers
+use game/map_grid
+use game/num
+use game/outside
+use game/pairs
+use game/pools
+use game/vec
+
+value struct Body {
+	e: pools.Entity
+	pos: vec.V3
+	r: num.Num
+	layer: int
+	bx: int
+	by: int
+}
+
+// Per game, outside snapshots. Worker i writes only sums[i] and pushed[i].
+struct Workspace {
+	filled: [int]
+	order: [int]
+	cells: dense_cell_lists.DenseCellLists
+	bodies: [Body]
+	weight: [num.Num]
+	anchored: [u8]
+	sums: [vec.V3]
+	pushed: [u8]
+}
+
+fn workspace() -> Workspace = Workspace {
+	filled:[], order:[], cells:dense_cell_lists.new_dense_cell_lists(), bodies:[], weight:[], anchored:[], sums:[], pushed:[]
+}
+
+fn _step_mech_separation(i: int, bodies: [Body], candidate_window: dense_buckets.BucketRect, a: Body, dead_zone: num.Num, weight: [num.Num], we: num.Num, sums: [vec.V3], pushed: [u8], j: int) {
+	if j==i {
+		return
+	}
+	let b = bodies[j]
+	if !dense_buckets.contains_(candidate_window, b.bx, b.by) {
+		return
+	}
+	if (b.layer&a.layer)==0&&(b.layer|a.layer)!=(game_data.LAYER_GROUND|game_data.LAYER_SAND_ONLY) {
+		return
+	}
+	var d = helpers.flat(a.pos-b.pos)
+	var len_ = vec.length(d)
+	let overlap = a.r+b.r-len_-dead_zone
+	if overlap<=num.zero() {
+		return
+	}
+	if len_==num.zero() {
+		d = a.e.index<b.e.index ? vec.V3 { x: num.one(), y: num.zero(), z: num.zero() } : vec.V3 { x: -num.one(), y: num.zero(), z: num.zero() }
+		len_ = num.one()
+	}
+	let wo = b.e.index<len(weight) ? weight[b.e.index] : num.one()
+	let share = wo/num.most(we+wo, num.ratio(1, 100))
+	sums[i] += d*(overlap*share/len_)
+	pushed[i] = 1
+}
+
+fn _step(g: game.Game, bodies: [Body], max_r: num.Num, cells: dense_cell_lists.DenseCellLists, weight: [num.Num], hs: map_grid.SpatialHash, dead_zone: num.Num, anchored: [u8], dt: num.Num, sums: [vec.V3], pushed: [u8], from: int, to: int) {
+	for i in from..to {
+		let a = bodies[i]
+		if pairs.the(g.core.rules).lanes.enabled&&pools.has(g.lane_walker, a.e) {
+			continue
+		}
+		// lane walkers keep strictly to their lane
+		let reach = a.r+max_r
+		let window = dense_cell_lists.clamped_rect(cells, num.floored(a.pos.x-reach), num.floored(a.pos.z-reach), num.floored(a.pos.x+reach), num.floored(a.pos.z+reach))
+		let we = weight[a.e.index]
+		let qr = num.times(a.r, 2)+num.one()
+		// the generic loop's query radius
+		let candidate_window = dense_buckets.planar_window(hs, num.floored(a.pos.x), num.floored(a.pos.z), num.floored(qr))
+		dense_cell_lists.visit2(cells, window, p1 => _step_mech_separation(i, bodies, candidate_window, a, dead_zone, weight, we, sums, pushed, p1))
+		if pushed[i]!=0 {
+			let t = pairs.the(g.core.rules).types[g.unit.data[pools.row(g.unit, a.e)].type_]
+			let len_ = vec.length(sums[i])
+			let max_push = anchored[a.e.index]!=0 ? num.ratio(1, 100) : num.part(t.speed*dt, 2)+num.ratio(1, 50)
+			if len_>max_push {
+				sums[i] = sums[i]*(max_push/len_)
+			}
+		}
+	}
+}
+
+fn collect(work:Workspace,hs:map_grid.SpatialHash,e:pools.Entity,previous,current:vec.V3,r:num.Num,layer:int) {
+	// Candidate admission uses the bucket before movement, separation uses the new position.
+	let bucket = dense_buckets.planar_cell(hs,num.floored(previous.x),num.floored(previous.z))
+	push(work.bodies,Body {e,pos:current,r,layer,bx:bucket.x,by:bucket.y})
+}
+
+fn mech_separation(g: game.Game, work:Workspace, max_r, dead_zone:num.Num, push_:fn(pools.Entity, vec.V3)) {
+	let bodies = work.bodies
+	if len(bodies)==0 { return }
+	let state = game_core.state(g)
+	let g_ = state.grid
+	let hs = state.hash_
+	let dt = g.dt
+	let weight = work.weight
+	let anchored = work.anchored
+	let gw = max(g_.w, 1)
+	let gh = max(g_.h, 1)
+	// SPATIUM one-cell grid: kept between calls and reset only at the cells used (a fresh map-sized array per call
+	// was a memset of the whole map, twice per tick on big maps)
+	let cells = work.cells
+	// the stepping thread's grid, read by every lane below
+	dense_cell_lists.build(cells, gw, gh, len(bodies), i => dense_cell_lists.clamped_cell(num.floored(bodies[i].pos.x), num.floored(bodies[i].pos.z), gw, gh))
+	// Every body only reads the others, so the sums run on the simulation's workers; the pushes keep the body order.
+	let sums = work.sums
+	let pushed = work.pushed
+	pairs.assign(sums, len(bodies), vec.new_v3())
+	pairs.assign(pushed, len(bodies), 0)
+	outside.worker_pool_for_ranges5(g, len(bodies)>=128 ? outside.simulation_workers(g) : none, len(bodies), 32, (p1, p2) => _step(g, bodies, max_r, cells, weight, hs, dead_zone, anchored, dt, sums, pushed, p1, p2))
+	// lane walkers keep strictly to their lane
+	// the generic loop's query radius
+	for i in 0..len(bodies) {
+		if pushed[i]!=0 {
+			push_(bodies[i].e, sums[i])
+		}
+	}
+}

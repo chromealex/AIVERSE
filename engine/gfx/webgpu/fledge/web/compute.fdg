@@ -1,0 +1,377 @@
+// Kernels. Their text is that of the Vulkan backend and keeps its bindings (VulkanComputeLayout):
+//   TEXTURES   storage images 0..3, textures 4..11 and 18..21, buffers 12..15, uniforms 16
+//   PUSH       buffers from 0; the push constants are a storage buffer that is only read, group 3 binding 0
+//   UNIFORMS   buffers from 0, uniforms 8
+// Samplers are apart from their textures in group 1, with the same numbers.
+use c
+use js
+use web/draw
+use web/pack
+use web/plain as work
+use web/programs
+use web/samplers
+use web/state as s
+use web/textures
+use web/timing
+use webgpu as gpu
+
+const TEXTURES = 0
+const UNIFORMS = 2
+const GROUPS = 4
+const BUFFER_SLOTS = 16
+const TEXTURE_SLOTS = 12
+const IMAGE_SLOTS = 4
+
+// One pipeline for each set of textures that cannot be filtered: the layouts depend on it.
+struct KernelVariant {
+	plain: long // binding numbers
+	serial: long
+	pipeline: ptr
+	layouts: [ptr]
+}
+
+struct Kernel {
+	layout: int
+	across: int // threads of a work group
+	down: int
+	module: ptr
+	bindings: [pack.Binding]
+	groups: int
+	blocks: [int] // by group: how many bindings take the uniforms
+	variants: [KernelVariant]
+}
+
+struct Compute {
+	ids: s.Ids
+	kernels: [Kernel]
+	active: int
+	valid: bool
+	done: bool // the last dispatch
+	buffers: [int]
+	textures: [int]
+	images: [int]
+	uniforms: ptr
+	bytes: long
+	offsets: [u32]
+	places: [int] // of the bind groups in d.table
+	spare: {str: int} // places in d.spare, by format: what a kernel writes that nobody bound
+}
+
+fn none() -> Compute {
+	let offsets: [u32] = array(GROUPS, 0)
+	return Compute {
+		ids: s.ids(), kernels: [], active: -1, valid: false, done: false, buffers: array(BUFFER_SLOTS, 0), textures: array(TEXTURE_SLOTS, 0),
+		images: array(IMAGE_SLOTS, 0), uniforms: c.alloc(s.UNIFORM_RANGE), bytes: 0, offsets, places: array(GROUPS, 0), spare: {}
+	}
+}
+
+fn _is_block(b: pack.Binding) -> bool { return b.kind==pack.UNIFORM||pack.is_storage(b)&&b.group==3&&b.binding==0 }
+
+fn _over(d: s.Device, all: [pack.Binding]) -> bool {
+	var reads = 0
+	var stores = 0
+	var images = 0
+	for b in all {
+		reads += pack.is_texture(b) ? 1 : 0
+		stores += pack.is_storage(b) ? 1 : 0
+		images += b.kind==pack.STORAGE_TEXTURE ? 1 : 0
+	}
+	return reads>d.limits.textures||stores>d.limits.storages||images>d.limits.images
+}
+
+// Row: layout, threads of a group across and down, key of the text, the text, name. One that the pack lacks is refused: its callers
+// have a way on the processor.
+fn create(d: s.Device, all: Compute, row: ptr) -> int {
+	let key = s.at(row, 3)
+	let place = pack.kernel(d.pack, key)
+	let given = s.ptr_at(row, 5)
+	let name = c.is_null(given) ? "" : c.text(given)
+	if place<0 {
+		let why = $": WGSL pack has no compute program {work.hex(key)}{name=="" ? "" : " ("+name+")"}"
+		s.no(d, why)
+		d.host.say("[gfx] WebGPU"+why)
+		d.host.miss(work.hex(key), "", s.ptr_at(row, 4), c.null())
+		return 0
+	}
+	let text = pack.module(d.pack, place)
+	let bindings = pack.bindings(text)
+	if _over(d, bindings) {
+		s.no(d, ": compute program over this device's per-stage binding limits")
+		return 0
+	}
+	let blocks = array(GROUPS, 0)
+	var groups = 0
+	for b in bindings {
+		if b.group>=GROUPS {
+			s.no(d, ": compute bind group above 3")
+			return 0
+		}
+		groups = max(groups, b.group+1)
+		if _is_block(b) { blocks[b.group] += 1 }
+	}
+	let k = Kernel {
+		layout: s.int_at(row, 0), across: max(1, s.int_at(row, 1)), down: max(1, s.int_at(row, 2)),
+		module: programs.module(d, text, name=="" ? "nemi compute" : name), bindings, groups, blocks, variants: []
+	}
+	let i = s.take(all.ids)
+	if i==len(all.kernels) {
+		push(all.kernels, k)
+	} else {
+		all.kernels[i] = k
+	}
+	return all.ids.ids[i]
+}
+
+fn destroy(d: s.Device, all: Compute, id: int) {
+	let i = s.find(all.ids, id)
+	if i<0 { return }
+	let k = all.kernels[i]
+	for v in k.variants {
+		js.release(v.pipeline)
+		for l in v.layouts { js.release(l) }
+	}
+	js.release(k.module)
+	if len(k.variants)>0 { s.forget_groups(d) }
+	s.free(all.ids, i)
+	if all.active==i { all.active = -1 }
+}
+
+// ---- what it works with
+
+fn begin(d: s.Device, all: Compute, id: int) -> bool {
+	let i = s.find(all.ids, id)
+	if c.is_null(d.encoder)||d.pass.open||all.active>=0||i<0 { return s.no(d, ": compute must begin within a frame, outside render passes") }
+	all.active = i
+	all.valid = true
+	all.done = false
+	all.bytes = 0
+	for k in 0..BUFFER_SLOTS { all.buffers[k] = 0 }
+	for k in 0..TEXTURE_SLOTS { all.textures[k] = 0 }
+	for k in 0..IMAGE_SLOTS { all.images[k] = 0 }
+	return true
+}
+
+fn end(all: Compute) { all.active = -1 }
+
+fn _set(all: Compute, slots: [int], slot, id: int, good: bool) -> bool {
+	if all.active<0||slot<0||slot>=len(slots)||!good {
+		all.valid = false
+		return false
+	}
+	slots[slot] = id
+	return true
+}
+
+fn set_buffer(d: s.Device, all: Compute, slot, id: int) -> bool {
+	return _set(all, all.buffers, slot, id, s.find(d.buffer_ids, id)>=0)&&all.valid
+}
+
+fn set_texture(d: s.Device, all: Compute, slot, id: int) -> bool { return _set(all, all.textures, slot, id, s.texture(d, id)>=0) }
+
+fn set_image(d: s.Device, all: Compute, slot, id: int) -> bool {
+	let i = s.texture(d, id)
+	return _set(all, all.images, slot, id, i>=0&&d.textures[i].storage)
+}
+
+fn set_uniforms(all: Compute, data: ptr, bytes: long) {
+	if all.active<0||bytes>s.UNIFORM_RANGE||bytes>0&&c.is_null(data) {
+		all.valid = false
+		return
+	}
+	if bytes>0 { c.copy_mem(all.uniforms, data, bytes) }
+	all.bytes = bytes
+}
+
+// ---- pipelines
+
+// The place in d.textures of what a binding of a texture or sampler reads, or -1.
+fn _texture(d: s.Device, all: Compute, k: Kernel, binding: int) -> int {
+	if k.layout!=TEXTURES { return -1 }
+	let slot = binding>=4&&binding<12 ? binding-4 : binding>=18&&binding<22 ? binding-10 : -1
+	return slot<0 ? -1 : s.texture(d, all.textures[slot])
+}
+
+fn _buffer(d: s.Device, all: Compute, k: Kernel, binding: int) -> int {
+	let slot = k.layout==TEXTURES ? binding-12 : k.layout==UNIFORMS&&binding==8 ? -1 : binding
+	return slot<0||slot>=(k.layout==TEXTURES ? 4 : BUFFER_SLOTS) ? -1 : s.find(d.buffer_ids, all.buffers[slot])
+}
+
+fn _plain(d: s.Device, all: Compute, k: Kernel) -> long {
+	var found: long = 0
+	for b in k.bindings {
+		if b.kind!=pack.TEXTURE||b.binding>=64 { continue }
+		let t = _texture(d, all, k, b.binding)
+		if t>=0&&s.unfilterable(d, d.textures[t]) { found |= long(1)<<b.binding }
+	}
+	return found
+}
+
+fn _image_layout(b: pack.Binding) -> str {
+	let access = b.access=="read" ? "read-only" : b.access=="read_write" ? "read-write" : "write-only"
+	return $"'storageTexture':{{'access':'{access}','format':'{b.format}','viewDimension':'{programs.view_dimension(b.dim)}'}}"
+}
+
+fn _buffer_layout(b: pack.Binding) -> str {
+	let kind = b.kind==pack.UNIFORM ? "uniform" : b.kind==pack.STORAGE ? "storage" : "read-only-storage"
+	return $"'buffer':{{'type':'{kind}','hasDynamicOffset':{_is_block(b)}}}"
+}
+
+fn _entry_layout(b: pack.Binding, plain: long) -> str {
+	let off = b.binding<64&&(plain>>b.binding&1)!=0
+	let what = pack.is_texture(b) ? programs.texture_layout(b, off) : pack.is_sampler(b) ? programs.sampler_layout(b, off) : b.kind==pack.STORAGE_TEXTURE ? _image_layout(b) : _buffer_layout(b)
+	return $"{{'binding':{b.binding},'visibility':4,{what}}}"
+}
+
+fn _variant(d: s.Device, all: Compute, k: Kernel) -> KernelVariant {
+	let plain = _plain(d, all, k)
+	for v in k.variants {
+		if v.plain==plain { return v }
+	}
+	let layouts = map(range(0, k.groups), g => programs.layout_of(d, map(filter(k.bindings, b => b.group==g), b => _entry_layout(b, plain))))
+	let both = gpu.pipeline_layout_descriptor(layouts)
+	let how = s.made("{'compute':{'entryPoint':'main'}}")
+	s.give(how, "layout", gpu.device_create_pipeline_layout(d.gpu, both))
+	js.release(both)
+	textures.set_module(how, "compute", k.module)
+	let v = KernelVariant { plain, serial: s.serial(d), pipeline: gpu.device_create_compute_pipeline(d.gpu, how), layouts }
+	js.release(how)
+	push(k.variants, v)
+	return v
+}
+
+// ---- bind groups
+
+fn _spare_image(d: s.Device, all: Compute, format: str) -> int {
+	let have = get(all.spare, format, -1)
+	if have>=0 { return have }
+	let how = s.made($"{{'label':'nemi dummy storage image','size':[1,1,1],'format':'{format}','usage':{s.STORAGE_BINDING}}}")
+	let t = gpu.device_create_texture(d.gpu, how)
+	push(d.spare, s.SamplerObject { gpu: gpu.texture_create_view(t), serial: s.serial(d), compare: false })
+	js.release(t)
+	js.release(how)
+	all.spare[format] = len(d.spare)-1
+	return len(d.spare)-1
+}
+
+fn _sampler(d: s.Device, all: Compute, k: Kernel, b: pack.Binding) -> int {
+	let compare = b.kind==pack.COMPARISON
+	let t = _texture(d, all, k, b.binding)
+	if t<0 { return samplers.common(d, samplers.PLAIN|(compare ? samplers.COMPARE : 0)) }
+	return samplers.common(d, samplers.of_texture(d.textures[t], compare, s.unfilterable(d, d.textures[t])))
+}
+
+const IMAGE: long = 1099511627776 // apart from the serial of the whole texture
+
+// What is bound there: the number of the object, or -1 if there is nothing to bind.
+fn _serial(d: s.Device, all: Compute, k: Kernel, b: pack.Binding, chunk: int) -> long {
+	if _is_block(b) { return chunk<0 ? -1 : d.chunks[chunk].serial }
+	if pack.is_storage(b) {
+		let i = _buffer(d, all, k, b.binding)
+		return i<0 ? -1 : d.buffers[i].serial
+	}
+	if b.kind==pack.STORAGE_TEXTURE {
+		let i = b.binding<IMAGE_SLOTS ? s.texture(d, all.images[b.binding]) : -1
+		return i<0 ? d.spare[_spare_image(d, all, b.format)].serial : d.textures[i].serial+IMAGE
+	}
+	if pack.is_sampler(b) { return d.made[_sampler(d, all, k, b)].serial }
+	return draw.view_serial(d, draw.view_of(d, _texture(d, all, k, b.binding), -1, b))
+}
+
+fn _image(d: s.Device, all: Compute, b: pack.Binding) -> ptr {
+	let i = b.binding<IMAGE_SLOTS ? s.texture(d, all.images[b.binding]) : -1
+	if i<0 { return gpu.bind_group_entry(b.binding, d.spare[_spare_image(d, all, b.format)].gpu) }
+	let how = s.made("{'dimension':'2d','baseMipLevel':0,'mipLevelCount':1}")
+	let v = gpu.texture_create_view_all(d.textures[i].gpu, how)
+	let e = gpu.bind_group_entry(b.binding, v)
+	js.release(v)
+	js.release(how)
+	return e
+}
+
+fn _entry(d: s.Device, all: Compute, k: Kernel, b: pack.Binding, chunk: int) -> ptr {
+	if _is_block(b) { return draw.buffer_entry(b.binding, d.chunks[chunk].gpu, 0, s.UNIFORM_RANGE) }
+	if pack.is_storage(b) {
+		let x = d.buffers[_buffer(d, all, k, b.binding)]
+		x.grouped = true
+		return draw.buffer_entry(b.binding, x.gpu, 0, x.size)
+	}
+	if b.kind==pack.STORAGE_TEXTURE { return _image(d, all, b) }
+	if pack.is_sampler(b) { return gpu.bind_group_entry(b.binding, d.made[_sampler(d, all, k, b)].gpu) }
+	return gpu.bind_group_entry(b.binding, draw.handle(d, draw.view_of(d, _texture(d, all, k, b.binding), -1, b)))
+}
+
+// The place of the bind group `g`, or -1.
+fn _group(d: s.Device, all: Compute, k: Kernel, v: KernelVariant, g, chunk: int) -> int {
+	var x = s.mix(v.serial, g+1, s.FIRST)
+	var y = s.mix(v.serial, g+5, s.SECOND)
+	for b in k.bindings {
+		if b.group!=g { continue }
+		let id = _serial(d, all, k, b, chunk)
+		if id<0 {
+			s.no(d, _is_block(b) ? ": compute uniform bytes missing" : ": compute storage buffer not bound")
+			return -1
+		}
+		x = s.mix(x, id, s.FIRST)
+		y = s.mix(y, id, s.SECOND)
+	}
+	x = x==0 ? 1 : x
+	let i = draw.find_group(d.table, x, y)
+	if d.table.a[i]==0 {
+		let entries = map(filter(k.bindings, b => b.group==g), b => _entry(d, all, k, b, chunk))
+		draw.keep_group(d, i, x, y, textures.bind_group(d, v.layouts[g], s.list(entries)))
+	}
+	return i
+}
+
+fn _groups_for(threads: long, size: int) -> long { return (threads+size-1)/size }
+
+// `x`, `y`: threads.
+fn dispatch(d: s.Device, all: Compute, t: timing.Times, x, y: long) -> bool {
+	all.done = false
+	if all.active<0||!all.valid||c.is_null(d.encoder)||d.pass.open||x<=0||y<=0||d.lost { return false }
+	let k = all.kernels[all.active]
+	let across = _groups_for(x, k.across)
+	let down = _groups_for(y, k.down)
+	if max(across, down)>d.limits.groups { return s.no(d, ": compute dispatch exceeds the workgroup count limit") }
+	var chunk = -1
+	if all.bytes>0 {
+		chunk = draw.chunk_for(d, all.bytes)
+		let start = draw.store(d.chunks[chunk], all.uniforms, all.bytes)
+		for i in 0..GROUPS { all.offsets[i] = start }
+	}
+	let v = _variant(d, all, k)
+	if d.table.count>s.MOST_GROUPS-GROUPS { s.forget_groups(d) }
+	for g in 0..k.groups {
+		all.places[g] = _group(d, all, k, v, g, chunk)
+		if all.places[g]<0 { return false }
+	}
+	_run(d, all, t, v, int(across), int(down))
+	return true
+}
+
+fn _begin_pass(d: s.Device, t: timing.Times) -> ptr {
+	if !t.on { return gpu.command_encoder_begin_compute_pass(d.encoder) }
+	let how = js.new_object()
+	timing.mark(d, t, how)
+	let p = gpu.command_encoder_begin_compute_pass_all(d.encoder, how)
+	js.release(how)
+	return p
+}
+
+fn _run(d: s.Device, all: Compute, t: timing.Times, v: KernelVariant, across, down: int) {
+	let k = all.kernels[all.active]
+	let p = _begin_pass(d, t)
+	gpu.compute_pass_encoder_set_pipeline(p, v.pipeline)
+	for g in 0..k.groups {
+		let group = d.table.groups[all.places[g]]
+		if k.blocks[g]==0 {
+			gpu.compute_pass_encoder_set_bind_group(p, g, group)
+		} else {
+			gpu.compute_pass_encoder_set_bind_group_dynamic_offsets_data(p, g, group, all.offsets, 0, k.blocks[g])
+		}
+	}
+	gpu.compute_pass_encoder_dispatch_workgroups_all(p, across, down, 1)
+	gpu.compute_pass_encoder_end(p)
+	js.release(p)
+	all.done = true
+}

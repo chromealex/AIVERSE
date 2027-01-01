@@ -8,7 +8,7 @@ For complete/selected module generation, start with `skills/meta/meta-compose/SK
 integration uses `skills/meta/meta-client/SKILL.md`.
 
 1. Read `docs/meta-game.md` only for the selected subsystem. Inspect the project's existing meta and UI first.
-2. Reuse `nemi::meta` (`engine/meta/Meta.h`, `Social.h`); never rewrite its algorithms in game C++ or Lua.
+2. Reuse `nemi::meta` (`engine/meta/Service.h`, `Meta.h`; the rules are `engine/fledge/meta_*.fdg`); never rewrite its algorithms in game C++ or Lua.
 3. For a new project run `python3 tools/meta/scaffold.py --preset minimal|mobile|competitive --out <project>`. This writes definitions only, not a backend or UI integration.
 4. Edit the relevant JSON, not engine code. Keep arbitrary presentation data in metadata; localize all displayed labels.
 5. Use `tools/skills/catalog.py plan --skills ... --side client|server|both` to select libraries. Clients link `NEMI::meta_client`; servers use `nemi_add_meta_server(game_meta MODULES ...)` and `nemi_native_use_meta(nemi_native_<id> game_meta)`. Keep time/network/profile mutations outside deterministic simulation callbacks.

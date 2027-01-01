@@ -1,22 +1,22 @@
 #pragma once
 #include "engine/fx/SpectraAuthoring.h"
-#include "engine/fx/SpectraFunctionalPresets.h"
+#include "engine/fx/SpectraVolumeGraph.h"
 #include "engine/fx/SpectraSceneVolumeWorld.h"
 namespace nemi::spectra::functional::tests {
 template<class Check> void mixedPresentationContracts(Check check){
-    SceneFunctionalAsset asset;std::string error;std::vector<std::string> errors;
-    check(presets::make("fire",asset));
-    Json graph;check(writeFunctionalGraph(asset,graph,error));
+    std::string error;std::vector<std::string> errors;
+    const Json fire=Json::parse(R"({"preset":"fire"})");
+    Json graph=Json::object();check(fledge::editGraph(graph,"newFunctional",fire,error));
     volume::PresentationGraph compiled;
     check(volume::compilePresentationGraph(graph,Json::object(),compiled,errors)&&compiled.functionalVolume&&!compiled.volume&&!compiled.particles);
-    check(volume::appendPreset(graph,"smoke",error));
+    check(fledge::editGraph(graph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error));
     check(volume::compilePresentationGraph(graph,Json::object(),compiled,errors)&&compiled.functionalVolume&&compiled.volume&&!compiled.particles);
     auto particleGraph=authoring::newGraphV2();
-    check(appendFunctionalGraph(particleGraph,asset,error));
+    check(fledge::editGraph(particleGraph,"addFunctional",fire,error));
     check(volume::compilePresentationGraph(particleGraph,Json::object(),compiled,errors)&&compiled.functionalVolume&&compiled.particles&&!compiled.volume);
-    check(volume::appendPreset(particleGraph,"smoke",error));
+    check(fledge::editGraph(particleGraph,"addVolume",Json::parse(R"({"preset":"smoke"})"),error));
     check(volume::compilePresentationGraph(particleGraph,Json::object(),compiled,errors)&&compiled.functionalVolume&&compiled.particles&&compiled.volume);
-    check(!hasFunctionalGraph(compiled.particleGraph)&&!volume::hasVolume(compiled.particleGraph));
+    check(!volume::hasBranches(compiled.particleGraph));
     const auto good=particleGraph;auto bad=good;
     Json edge=Json::object();edge.set("from",Json::string("spawn"));edge.set("to",Json::string("functional"));bad.find("links")->push(edge);
     check(!volume::compilePresentationGraph(bad,Json::object(),compiled,errors)&&compiled.functionalVolume&&compiled.volume&&compiled.particles);

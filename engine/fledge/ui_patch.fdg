@@ -1,0 +1,194 @@
+// A picture stretched over a box of the interface without its corners losing their form (engine/ui/UiPatch.h): the cuts of
+// the picture, how often each part repeats, the rectangles of both.
+//
+// GPU-TWIN: exempt: once when a box is made or gets another size, at most a few thousand rectangles, which the usual path of the interface draws.
+// SIMD: exempt for the same reason.
+use math
+
+const STRETCH = 0
+const REPEAT = 1
+const ROUND = 2
+const MIRROR = 3
+const HIDDEN = 4
+
+const _MOST: f32 = 64.0 // copies of one part along a side, also of a picture of one texel
+
+value struct Rect {
+	x, y, w, h: int
+}
+
+// `crest` is an ornament in the middle of each side that keeps its form, `fill` what the middle shows. Empty ones are left out.
+value struct Cuts {
+	outer, inner, crest, fill: Rect
+}
+
+// How a part of `extent` pixels is covered: `count` copies, each `period` long.
+value struct Row {
+	length, count: int
+	period: f32
+	mirror: bool
+}
+
+value struct Span {
+	start, end, from, to: f32 // pixels, then the share of the part
+}
+
+fn mode(name: str) -> int = find(["stretch", "repeat", "round", "mirror", "hidden"], name)
+
+fn row(mode, extent, source: int, scale: f32) -> Row {
+	let mirror = mode==MIRROR
+	if mode==STRETCH||extent<=0 { return Row { length: extent, count: 1, period: f32(extent), mirror } }
+	let natural = max(f32(1.0), f32(source)*scale)
+	let copies = f32(extent)/natural
+	if mode==REPEAT&&copies<=_MOST { return Row { length: extent, count: max(1, int(math.ceil(copies))), period: natural, mirror } }
+	// An odd number of mirrored copies keeps the ends of the part at both ends.
+	let count = mirror ? 2*int(min(f32(31.0), copies*0.5))+1 : math.clamp(int(math.round(min(_MOST, copies))), 1, 64)
+	return Row { length: extent, count, period: f32(extent)/f32(count), mirror }
+}
+
+fn span(r: Row, i: int) -> Span {
+	let start = f32(i)*r.period
+	let end = i+1==r.count ? f32(r.length) : f32(i+1)*r.period
+	let part = math.clamp((end-start)/r.period, 0.0, 1.0)
+	if r.mirror&&i%2==1 { return Span { start, end, from: 1.0, to: 1.0-part } }
+	return Span { start, end, from: 0.0, to: part }
+}
+
+// The texel of a part under each pixel of its side.
+fn samples(mode, extent, source: int, scale: f32) -> [int] {
+	let r = row(mode, extent, source, scale)
+	return map(range(0, max(0, extent)), i => _sample(r, i, source))
+}
+
+fn _sample(r: Row, pixel, source: int) -> int {
+	let t = (f32(pixel)+0.5)/r.period
+	let tile = min(int(t), r.count-1)
+	let f = r.mirror&&tile%2==1 ? 1.0-(t-f32(tile)) : t-f32(tile)
+	return math.clamp(int(f*f32(source)), 0, source-1)
+}
+
+fn _inside(a, b: Rect) -> bool = b.w>0&&b.h>0&&b.x>=a.x&&b.y>=a.y&&b.x+b.w<=a.x+a.w&&b.y+b.h<=a.y+a.h
+
+fn sound(c: Cuts) -> bool {
+	if c.outer.x<0||c.outer.y<0||!_inside(c.outer, c.inner) { return false }
+	return (c.crest.w==0||_inside(c.inner, c.crest))&&(c.fill.w==0||_inside(c.outer, c.fill))
+}
+
+fn _near(x: int, unit: f32) -> int = int(math.round(f32(x)*unit))
+
+// The six cuts along one side: of the picture, then of the box.
+fn _bands(origin, total, start, length, crest, fixed, target: int, unit: f32) -> [int] {
+	let a = math.clamp(_near(start-origin, unit), 0, target)
+	let b = max(a, target-_near(origin+total-start-length, unit))
+	let n = min(b-a, _near(fixed, unit))
+	let c = a+(b-a-n)/2
+	let mid = fixed==0 ? start : crest
+	return [origin, start, mid, mid+fixed, start+length, origin+total, 0, a, c, c+n, b, target]
+}
+
+// One part: its place among the five columns and rows (2 and 2 is the middle), its rectangle in the picture and in the box, and how large a
+// texel of it is.
+value struct Cell {
+	column, row: int
+	from, to: Rect
+	unit: f32
+}
+
+fn cells(c: Cuts, width, height: int, density: f32) -> [Cell] {
+	let unit = min(density, min(f32(width)/f32(c.outer.w), f32(height)/f32(c.outer.h)))
+	let x = _bands(c.outer.x, c.outer.w, c.inner.x, c.inner.w, c.crest.x, c.crest.w, width, unit)
+	let y = _bands(c.outer.y, c.outer.h, c.inner.y, c.inner.h, c.crest.y, c.crest.h, height, unit)
+	let middle = Rect { x: x[7], y: y[7], w: x[10]-x[7], h: y[10]-y[7] }
+	let out = [Cell { column: 2, row: 2, from: c.fill.w>0 ? c.fill : c.inner, to: middle, unit }]
+	let crest = c.crest.w>0
+	let scale = crest ? unit*2.0 : unit
+	let add: fn(int, int, int, int) = (i, j, right, low) => push(out, Cell {
+		column: i,
+		row: j,
+		from: Rect { x: x[i], y: y[j], w: x[right]-x[i], h: y[low]-y[j] },
+		to: Rect { x: x[6+i], y: y[6+j], w: x[6+right]-x[6+i], h: y[6+low]-y[6+j] },
+		unit: scale,
+	})
+	for j in [0, 4] {
+		add(0, j, 1, j+1)
+		if crest {
+			for i in 1..4 { add(i, j, i+1, j+1) }
+		} else {
+			add(1, j, 4, j+1)
+		}
+		add(4, j, 5, j+1)
+	}
+	for i in [0, 4] {
+		if crest {
+			for j in 1..4 { add(i, j, i+1, j+1) }
+		} else {
+			add(i, 1, i+1, 4)
+		}
+	}
+	return out
+}
+
+// Rectangles of eight numbers: left, top, right and bottom in the box, then in the picture, from 0 to 1. `modes` are for the parts
+// that are long across, down, and for the middle.
+fn quads(c: Cuts, modes: [int], picture: [f32], width, height: int, density: f32) -> [f32] {
+	let parts = cells(c, width, height, density)
+	let across = map(parts, p => row(_middle(p) ? modes[2] : p.column%2==1 ? modes[0] : STRETCH, p.to.w, p.from.w, p.unit))
+	let down = map(parts, p => row(_middle(p) ? modes[2] : p.row%2==1 ? modes[1] : STRETCH, p.to.h, p.from.h, p.unit))
+	var total = 0
+	for i in 0..len(parts) {
+		if _drawn(parts[i], modes[2]) { total += across[i].count*down[i].count }
+	}
+	let out: [f32] = array(total*8, 0.0)
+	var at = 0
+	for i in 0..len(parts) {
+		let p = parts[i]
+		if !_drawn(p, modes[2]) { continue }
+		let x = across[i]
+		let y = down[i]
+		for r in 0..y.count {
+			let v = span(y, r)
+			let top = (f32(p.from.y)+v.from*f32(p.from.h))/picture[1]
+			let low = (f32(p.from.y)+v.to*f32(p.from.h))/picture[1]
+			for k in 0..x.count {
+				let u = span(x, k)
+				out[at] = f32(p.to.x)+u.start
+				out[at+1] = f32(p.to.y)+v.start
+				out[at+2] = f32(p.to.x)+u.end
+				out[at+3] = f32(p.to.y)+v.end
+				out[at+4] = (f32(p.from.x)+u.from*f32(p.from.w))/picture[0]
+				out[at+5] = top
+				out[at+6] = (f32(p.from.x)+u.to*f32(p.from.w))/picture[0]
+				out[at+7] = low
+				at += 8
+			}
+		}
+	}
+	return out
+}
+
+fn _middle(p: Cell) -> bool = p.column==2&&p.row==2
+
+fn _drawn(p: Cell, middle: int) -> bool = p.from.w!=0&&p.from.h!=0&&p.to.w!=0&&p.to.h!=0&&!(middle==HIDDEN&&_middle(p))
+
+test "whole copies, a cut tail, mirrored ends" {
+	let fitted = row(ROUND, 23, 8, 1.0)
+	assert fitted.count==3&&span(fitted, 2).end==23.0&&span(fitted, 2).to>0.999
+	assert span(row(REPEAT, 23, 8, 1.0), 2).to==0.875&&samples(REPEAT, 23, 8, 1.0)[22]==6
+	let mirrored = span(row(MIRROR, 23, 8, 1.0), 1)
+	assert mirrored.from==1.0&&mirrored.to<0.001
+	for m in [REPEAT, MIRROR, ROUND] {
+		let long = row(m, 100000, 1, 0.5)
+		assert long.count<=64&&span(long, long.count-1).end==100000.0
+	}
+	assert mode("mirror")==MIRROR&&mode("other")==-1
+}
+
+test "parts cover the box once" {
+	let none_: Rect = Rect { x: 0, y: 0, w: 0, h: 0 }
+	let c = Cuts { outer: Rect { x: 2, y: 2, w: 30, h: 30 }, inner: Rect { x: 10, y: 10, w: 14, h: 14 }, crest: none_, fill: none_ }
+	assert sound(c)
+	let q = quads(c, [REPEAT, MIRROR, ROUND], [64.0, 64.0], 113, 71, 1.0)
+	var area: f32 = 0.0
+	for i in 0..len(q)/8 { area += (q[i*8+2]-q[i*8])*(q[i*8+3]-q[i*8+1]) }
+	assert abs(area-113.0*71.0)<0.5
+}

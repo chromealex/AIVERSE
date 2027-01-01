@@ -1,0 +1,27 @@
+// A line from o along d through a box: where does it go in?
+
+value struct Hit {
+	hit: bool
+	t: float
+}
+
+fn miss() -> Hit { return Hit { hit: false, t: 0.0 } }
+fn at(t: float) -> Hit { return Hit { hit: true, t: t } }
+
+fn enter(o, d, low, high: vec3, from, to: float) -> Hit {
+	var near = from
+	var far = to
+	for a in 0..3 {
+		if !(low[a]<=high[a]) { return miss() }
+		if d[a]==0.0 {
+			if o[a]<low[a]||o[a]>high[a] { return miss() }
+			continue
+		}
+		let t1 = (low[a]-o[a])/d[a]
+		let t2 = (high[a]-o[a])/d[a]
+		near = max(near, min(t1, t2))
+		far = min(far, max(t1, t2))
+	}
+	if !(near<=far) { return miss() }
+	return at(near)
+}

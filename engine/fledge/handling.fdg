@@ -1,0 +1,173 @@
+// What things that hands move have in common (nemilib/mechanics/PhysicalCommon.h, InteractionConfig.h): limits, the settings, a move that stops at
+// what is in the way, and the list of what happened. Metres, kilograms, seconds, newtons, ticks.
+use real
+use space
+
+const FAR = 100000 // metres from the middle of the world
+const FASTEST = 1000 // m/s
+const HEAVIEST = 100000
+const WIDEST = 1000
+const STRONGEST = 10000000
+const MANY = 4096 // things, commands
+const LONGEST = 1000000 // ticks
+const PHASE = 3600 // ticks
+
+// The settings as numbers and as counts, in the order of InteractionConfig.
+const GRAVITY = 0
+const SKIN = 1
+const MOST_MASS = 2
+const REACH = 3
+const HOLD_AHEAD = 4
+const HOLD_HEIGHT = 5
+const FOLLOW = 6
+const LET_GO = 7
+const LEAST_THROW = 8
+const MOST_THROW = 9
+const PUSH_SPEED = 10
+
+const SLOWED = 0
+const LEAST_SPEED = 1
+const CHARGE = 2
+const FLIGHT = 3
+const CELL_TICKS = 4
+const ROUNDS = 5
+const DAMPING = 6
+
+fn _between[T: real.Real](v, low, high: T) -> bool = real.in_range(v, low, high)
+
+fn fault[T: real.Real](n: [T], c: [long]) -> str {
+	let zero = real.whole(n[0], 0)
+	let step = real.from_steps(n[0], 1)
+	let heaviest = real.whole(n[0], HEAVIEST)
+	let strongest = real.whole(n[0], STRONGEST)
+	if !_between(n[GRAVITY], zero, real.whole(n[0], 1000)) { return "gravity: must be 0..1000" }
+	if !_between(n[SKIN], step, real.ratio(n[0], 1, 4)) { return "skin: must be in (0,0.25]" }
+	if !_between(n[MOST_MASS], step, heaviest) { return "maxMass: must be in (0,100000]" }
+	for i in [REACH, HOLD_AHEAD, HOLD_HEIGHT, LET_GO] { if !_between(n[i], zero, real.whole(n[0], 100)) { return "reach: distances must be 0..100" } }
+	if !_between(n[FOLLOW], step, real.whole(n[0], FASTEST)) { return "followSpeed: must be in (0,1000]" }
+	if c[SLOWED]<0||c[SLOWED]>1000 { return "speedPenaltyMilli: must be 0..1000" }
+	if c[LEAST_SPEED]<0||c[LEAST_SPEED]>1000 { return "minSpeedMilli: must be 0..1000" }
+	if !_between(n[LEAST_THROW], zero, strongest)||n[MOST_THROW]<n[LEAST_THROW]||strongest<n[MOST_THROW] { return "throwMinImpulse: must be 0..throwMaxImpulse" }
+	if c[CHARGE]<1||c[CHARGE]>PHASE { return "chargeTicks: must be 1..3600" }
+	if c[FLIGHT]<1||c[FLIGHT]>LONGEST { return "maxFlightTicks: must be 1..1000000" }
+	if !_between(n[PUSH_SPEED], step, real.whole(n[0], 100)) { return "pushMaxSpeed: must be in (0,100]" }
+	if c[CELL_TICKS]<1||c[CELL_TICKS]>PHASE { return "gridMoveTicks: must be 1..3600" }
+	if c[ROUNDS]<1||c[ROUNDS]>64 { return "ropeIterations: must be 1..64" }
+	if c[DAMPING]<0||c[DAMPING]>1000 { return "ropeDampingMilli: must be 0..1000" }
+	return ""
+}
+
+fn sound[T: real.Real](n: [T], c: [long]) -> bool = len(fault(n, c))==0
+fn sound_time[T: real.Real](dt: T) -> bool = real.whole(dt, 0)<dt&&!(real.whole(dt, 1)<dt)
+
+// Three numbers from `a` on.
+fn at[T](n: [T], a: int) -> space.Three[T] = space.Three { x: n[a], y: n[a+1], z: n[a+2] }
+
+fn put[T](n: [T], a: int, v: space.Three[T]) {
+	n[a+2] = v.z
+	n[a+1] = v.y
+	n[a] = v.x
+}
+
+fn nothing[T: real.Real](like: T) -> space.Three[T] = space.Three { x: real.whole(like, 0), y: real.whole(like, 0), z: real.whole(like, 0) }
+fn still[T: real.Real](v: space.Three[T]) -> bool = v.x==real.whole(v.x, 0)&&v.y==real.whole(v.x, 0)&&v.z==real.whole(v.x, 0)
+fn length[T: real.Real](v: space.Three[T]) -> T = real.root(space.dot(v, v))
+
+// The direction of `v`; nothing for nothing.
+fn heading[T: real.Real](v: space.Three[T]) -> space.Three[T] {
+	let l = length(v)
+	return l==real.whole(l, 0) ? nothing(l) : space.over(v, l)
+}
+
+// Three numbers from `a` on that are not beyond `most`.
+fn limited[T: real.Real](n: [T], a: int, most: long) -> bool {
+	let high = real.whole(n[a], most)
+	let low = real.whole(n[a], -most)
+	return !(n[a]<low||high<n[a]||n[a+1]<low||high<n[a+1]||n[a+2]<low||high<n[a+2])
+}
+
+// The half of a box.
+fn sound_half[T: real.Real](n: [T], a: int) -> bool {
+	let zero = real.whole(n[a], 0)
+	let most = real.whole(n[a], WIDEST)
+	return zero<n[a]&&zero<n[a+1]&&zero<n[a+2]&&!(most<n[a]||most<n[a+1]||most<n[a+2])
+}
+
+fn _held[T: real.Real](v: space.Three[T], most: long) -> space.Three[T] {
+	let high = real.whole(v.x, most)
+	let low = real.whole(v.x, -most)
+	return space.Three { x: real.within(v.x, low, high), y: real.within(v.y, low, high), z: real.within(v.z, low, high) }
+}
+
+fn slowed[T: real.Real](v: space.Three[T]) -> space.Three[T] = _held(v, FASTEST)
+fn in_world[T: real.Real](v: space.Three[T]) -> space.Three[T] = _held(v, FAR)
+
+// Where one looks: a turn of 0 is +z, up is positive.
+fn forward[T: real.Real](yaw, pitch: T) -> space.Three[T] {
+	let c = real.cosine(pitch)
+	return space.Three { x: real.sine(yaw)*c, y: real.sine(pitch), z: real.cosine(yaw)*c }
+}
+
+fn thousandths[T: real.Real](v: T) -> long = real.cut(v*real.whole(v, 1000))
+
+// The row of an id in rows of `size` that rise by their first number, or -1.
+fn find(rows: [long], size: int, id: long) -> int {
+	var low = 0
+	var high = len(rows)/size
+	if id>0&&id<=high&&rows[size*int(id-1)]==id { return int(id-1) }
+	let all = high
+	while low<high {
+		let middle = (low+high)/2
+		if rows[size*middle]<id { low = middle+1 } else { high = middle }
+	}
+	return low<all&&rows[size*low]==id ? low : -1
+}
+
+// The same, which looks at row `near` first.
+fn find_near(rows: [long], size: int, id: long, near: int) -> int = near>=0&&near<len(rows)/size&&rows[size*near]==id ? near : find(rows, size, id)
+
+// What happened, in memory of the caller: kind, thing, who, value and what was hit; where, three numbers each.
+struct Told[T] {
+	words: [long]
+	places: [T]
+	many: [int]
+}
+
+fn tell[T](t: Told[T], kind, thing, who, value, hit: long, place: space.Three[T]) {
+	let i = t.many[0]
+	t.many[0] = i+1
+	t.words[5*i+4] = hit
+	t.words[5*i+3] = value
+	t.words[5*i+2] = who
+	t.words[5*i+1] = thing
+	t.words[5*i] = kind
+	put(t.places, 3*i, place)
+}
+
+// The world, which the owner knows. A question stands in `ask`: a box from its middle and half that moves (from, way, half), or one that stands (lowest,
+// highest corner). `look` gets the two bodies not to look at, -1 for none, and gives what is in the way or -1; for a move `ask` then holds from place 9 on
+// how far it came, 0 to 1, and the direction of the face.
+struct World[T] {
+	ask: [T]
+	look: fn(long, long) -> long
+}
+
+struct Move[T] {
+	to, face: space.Three[T]
+	hit: long // -1 for none
+}
+
+// Moves a box so that `skin` stays free before what is in the way. It may slide along what it touches, and starts inside of something not at all.
+fn moved[T: real.Real](w: World[T], from, way: space.Three[T], n: [T], half: int, self, other: long, skin: T) -> Move[T] {
+	let far = length(way)
+	if still(way)||far==real.whole(far, 0) { return Move { to: from, face: nothing(far), hit: -1 } }
+	let least = real.from_steps(skin, 1)
+	let wide = far+skin
+	put(w.ask, 6, space.Three { x: real.most(n[half]-skin, least), y: real.most(n[half+1]-skin, least), z: real.most(n[half+2]-skin, least) })
+	put(w.ask, 3, space.scaled(way, wide/far))
+	put(w.ask, 0, from)
+	let hit = w.look(self, other)
+	if hit<0 { return Move { to: in_world(space.plus(from, way)), face: nothing(far), hit } }
+	let came = real.within(w.ask[9]*wide-skin, real.whole(far, 0), far)
+	return Move { to: in_world(space.plus(from, space.scaled(way, came/far))), face: at(w.ask, 10), hit }
+}

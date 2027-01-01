@@ -1,6 +1,5 @@
 #pragma once
 #include "engine/data/Json.h"
-#include <cmath>
 #include <cstdint>
 
 namespace nemi::physics {
@@ -9,13 +8,11 @@ enum class MeshImpactPolicy : uint8_t { None=0, Hold=1, Stop=2, Continue=3 };
 inline constexpr bool validMeshImpactPolicy(MeshImpactPolicy policy){
     return policy==MeshImpactPolicy::Hold||policy==MeshImpactPolicy::Stop||policy==MeshImpactPolicy::Continue;
 }
+// The rules of both are in engine/fledge/body_scene_file.fdg.
+MeshImpactPolicy meshImpactPolicyNamed(const std::string& name);   // None: no such policy
+int meshImpactLimitOf(double number);                              // 0: not a whole number from 1 to 256
 inline MeshImpactPolicy readMeshImpactPolicy(const Json& source,const char* key){
-    if(!source.has(key))return MeshImpactPolicy::Hold;
-    auto name=source.getStr(key);
-    if(name=="hold")return MeshImpactPolicy::Hold;
-    if(name=="stop")return MeshImpactPolicy::Stop;
-    if(name=="continue")return MeshImpactPolicy::Continue;
-    return MeshImpactPolicy::None;
+    return source.has(key)?meshImpactPolicyNamed(source.getStr(key)):MeshImpactPolicy::Hold;
 }
 
 inline constexpr int kDefaultMeshImpactLimit=16;
@@ -26,8 +23,6 @@ inline constexpr bool validMeshImpactLimit(int value){
 // Zero signals invalid input. Missing fields preserve the original CCD budget.
 inline int readMeshImpactLimit(const Json& source,const char* key){
     if(!source.has(key))return kDefaultMeshImpactLimit;
-    const auto& field=source[key];
-    const double n=field.toDouble(0);
-    return field.isNumber()&&n>=1&&n<=kMaxMeshImpactLimit&&n==std::floor(n)?int(n):0;
+    return source[key].isNumber()?meshImpactLimitOf(source[key].toDouble(0)):0;
 }
 }

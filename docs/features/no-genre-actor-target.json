@@ -71,7 +71,6 @@
     "engine/assets/fps_audio.json",
     "engine/assets/lang/en.json",
     "engine/assets/lang/ru.json",
-    "engine/nav/BidirectionalSearch.h",
     "engine/nav/GpuNavCorridor.h",
     "engine/nav/NavMesh.h",
     "examples/actor/arena/map.json",

@@ -1,0 +1,88 @@
+// Two experiments: bodies that swap their mass, a floor that borrows the spring of a coil
+use palette
+use solids
+use math
+
+const _IRON = 0x5d6674
+
+fn picture(s: solids.Solids, time, swapped, pressed, lent, height, peak, left: f32) {
+	_mass(s, time, swapped, pressed)
+	_bounce(s, lent, height, peak, left)
+}
+
+// Ten kilograms circle the two bodies as beads: nine and one. `swapped` and `pressed` 0..1
+fn _mass(s: solids.Solids, time, swapped, pressed: f32) {
+	let weight = vec3(-6.4, 1.5, 1.2)
+	let coin = vec3(-3.2, 0.52-0.14*pressed, 1.2)
+	solids.block(s, vec3(-6.4, 0.4, 1.2), vec3(1.8, 0.8, 1.6), solids.plain(palette.SLATE), 0.0, 0.08)
+	solids.rod(s, vec3(-6.4, 0.8, 1.2), vec3(-6.4, 1.7, 1.2), 0.6, solids.paint(_IRON, 0.0, 1.0, 0.7))
+	solids.ring(s, vec3(-6.4, 1.98, 1.2), vec3(0.0, 0.0, 1.0), 0.34, 0.1, solids.paint(_IRON, 0.0, 1.0, 0.7))
+	let signal = solids.lit(pressed>0.5 ? palette.MINT : palette.AMBER, 0.5)
+	solids.block(s, vec3(-3.2, 0.12, 1.2), vec3(2.2, 0.24, 2.0), solids.plain(palette.INK), 0.0, 0.06)
+	solids.block(s, vec3(-3.2, 0.30-0.14*pressed, 1.2), vec3(1.8, 0.16, 1.6), signal, 0.0, 0.05)
+	solids.rod(s, coin+vec3(0.0, -0.14, 0.0), coin+vec3(0.0, 0.06, 0.0), 0.6, solids.paint(palette.GOLD, 0.05, 1.0, 0.9))
+	solids.ring(s, coin+vec3(0.0, 0.06, 0.0), vec3(0.0, 1.0, 0.0), 0.53, 0.05, solids.paint(0xffe08a, 0.1, 1.0, 0.9))
+	for i in 0..10 {
+		let single = i==9
+		let k: f32 = single ? 1.0-swapped : swapped
+		let a: f32 = f32(i)*0.698+time*0.7
+		let middle = weight*(1.0-k)+coin*k+vec3(0.0, 0.28+5.0*k*(1.0-k), 0.0)
+		solids.ball(s, middle+vec3(solids.cos(a)*1.0, 0.08*solids.sin(a*2.0), solids.sin(a)*1.0), 0.12, solids.paint(single ? palette.GOLD : palette.WHITE, 0.5, 1.0, 0.8))
+	}
+	// The plate is wired to a gate that lifts at five kilograms.
+	solids.rod(s, vec3(-3.2, 0.06, 0.2), vec3(-3.2, 0.06, -2.4), 0.05, signal)
+	for each_side in solids.SIDES {
+		let side: f32 = each_side
+		solids.block(s, vec3(-4.2+side*1.7, 1.7, -2.8), vec3(0.6, 3.4, 0.8), solids.plain(palette.SLATE), 0.0, 0.07)
+		solids.ball(s, vec3(-4.2+side*1.7, 3.65, -2.8), 0.22, signal)
+	}
+	solids.block(s, vec3(-4.2, 3.2, -2.8), vec3(2.9, 0.5, 0.7), solids.plain(palette.SLATE), 0.0, 0.07)
+	let lift: f32 = 2.35*pressed
+	for i in 0..7 {
+		solids.rod(s, vec3(-5.3+0.37*f32(i), 0.1+lift, -2.8), vec3(-5.3+0.37*f32(i), 2.95+lift, -2.8), 0.055, solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	}
+	for each_y in solids.each([0.5, 1.4, 2.3]) {
+		let y: f32 = each_y
+		solids.rod(s, vec3(-5.5, y+lift, -2.8), vec3(-2.9, y+lift, -2.8), 0.045, solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	}
+}
+fn _glow(k: f32) -> solids.Paint {
+	return solids.lit(k>0.5 ? palette.MINT : palette.AMBER, 0.15+0.55*k)
+}
+
+fn _coil(spring, z, u: f32) -> vec3 {
+	return vec3(spring+0.5*solids.cos(u*31.4), 0.25+1.5*u, z+0.5*solids.sin(u*31.4))
+}
+
+// The glow marks what is elastic now: the spring, or the floor for six seconds. `lent` 0..1, `height` and `peak` of the ball in metres
+fn _bounce(s: solids.Solids, lent, height, peak, left: f32) {
+	let x: f32 = 5.0
+	let z: f32 = 0.4
+	let spring: f32 = 1.6
+	solids.rod(s, vec3(x, 0.0, z), vec3(x, 0.12, z), 1.75, solids.plain(palette.INK))
+	solids.rod(s, vec3(x, 0.02, z), vec3(x, 0.18, z), 1.6, _glow(lent))
+	let ball: f32 = max(0.0, height)
+	let squash: f32 = ball<0.06 ? 0.88 : 1.0
+	solids.ellipsoid(s, vec3(x, 0.18+0.32*squash+ball, z), vec3(0.32, 0.32*squash, 0.32), solids.paint(0xff816f, 0.05, 1.0, 0.8))
+	// A ruler of three metres and the mark of the best rebound.
+	solids.rod(s, vec3(x+1.9, 0.0, z-0.9), vec3(x+1.9, 3.9, z-0.9), 0.05, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+	for i in 0..7 {
+		let end: f32 = i%2!=0 ? 1.6 : 1.35
+		solids.rod(s, vec3(x+1.9, 0.18+0.5*f32(i), z-0.9), vec3(x+end, 0.18+0.5*f32(i), z-0.9), 0.03, solids.plain(i%2!=0 ? palette.STEEL : palette.WHITE))
+	}
+	if peak>0.01 {
+		solids.ring(s, vec3(x, 0.5+peak, z), vec3(0.0, 1.0, 0.0), 0.62, 0.025, solids.lit(palette.MINT, 0.9))
+	}
+	// The coil that owns the elasticity.
+	solids.rod(s, vec3(spring, 0.0, z), vec3(spring, 0.2, z), 0.8, solids.plain(palette.SLATE))
+	for i in 0..80 {
+		solids.rod(s, _coil(spring, z, f32(i)/80.0), _coil(spring, z, f32(i+1)/80.0), 0.065, _glow(1.0-lent))
+	}
+	solids.rod(s, vec3(spring, 1.78, z), vec3(spring, 1.92, z), 0.68, solids.paint(palette.STEEL, 0.0, 1.0, 0.7))
+	// Twelve lamps count down the six seconds.
+	let lamps = int(math.ceil(left*2.0))
+	for i in 0..12 {
+		let a: f32 = solids.PI*(1.5-f32(i)/6.0)
+		solids.ball(s, vec3(x+1.95*solids.cos(a), 0.08, z+1.95*solids.sin(a)), 0.09, solids.lit(i<lamps ? palette.MINT : palette.INK, i<lamps ? 0.9 : 0.0))
+	}
+}

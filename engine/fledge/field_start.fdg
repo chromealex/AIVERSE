@@ -1,0 +1,106 @@
+// What a field of a grid holds when a match starts, out of the description of the field in the document of a map: "values", then "fill".
+use game_data as data
+use data_fields
+use game_rows as doc
+use map_fields
+use real
+use rules_doc as rules
+
+struct Start {
+	id: str
+	fixed: bool // its numbers are parts of 65536
+	resolution: int // map cells along a side of one of its cells
+	usual, least, most: int
+	layers: int
+}
+
+fn _raw[T: real.Real](s: Start, v: T) -> int = int(min(max(s.fixed ? real.steps(v) : real.floored(v), -2147483648), 2147483647))
+
+// GridFieldData.cpp casts strtol's result to int only after consuming
+// the signed decimal prefix. Missing digits select layer zero.
+fn _index(key: str) -> int {
+	let bytes = data.bytes_of(key)
+	var i = 0
+	while i<len(bytes)&&(bytes[i]==' '||bytes[i]>=9&&bytes[i]<=13) { i++ }
+	let negative = i<len(bytes)&&bytes[i]=='-'
+	if negative||i<len(bytes)&&bytes[i]=='+' { i++ }
+	let start = i
+	while i<len(bytes)&&bytes[i]>='0'&&bytes[i]<='9' { i++ }
+	if i==start { return 0 }
+	let small = target.os=="windows"||target.arch=="wasm32"||target.arch=="x86"||target.arch=="arm"
+	if let v = data_fields._whole(bytes,negative ? start-1 : start,i) {
+		return rules.int_of(small ? max(-2147483648,min(v,2147483647)) : v)
+	}
+	if small { return negative ? -2147483648 : 2147483647 }
+	return negative ? 0 : -1
+}
+
+// All numbers, layer after layer. `own`: the description, `wide` and `high`: cells of the map.
+fn values[T: real.Real](b: rules.Book[T], s: Start, own: doc.At, wide, high: int) -> [int]! {
+	let w = (wide+s.resolution-1)/s.resolution
+	let h = (high+s.resolution-1)/s.resolution
+	let cells = w*h
+	let out = array(cells*max(1, s.layers), s.usual)
+	if !rules.is_object(b, own) { return out }
+	let where = "map gridFields '"+s.id+"': "
+	let given = rules.at(b, own, "values")
+	if rules.is_text(b, given) { _layer(s, 0, rules.as_text(b, given, ""), cells, out, where)? }
+	if rules.is_object(b, given) {
+		for m in rules.members(b, given) { _layer(s, _index(m.name), rules.as_text(b, m.value, ""), cells, out, where)? }
+	}
+	let f = map_fields.MapField { w, h, layers: s.layers, across: 0, down: 0, usual: s.usual, least: s.least, most: s.most, stops: 0 }
+	let board = map_fields.board(f, -1, out, [], [], [], [], map_fields.start())
+	for x in rules.items(b, rules.at(b, own, "fill")) {
+		let value = _raw(s, rules.number(b, x, "value", real.whole(b.one, 0))?)
+		let layer = rules.int_of(rules.whole(b, x, "layer", 0)?)
+		if layer<0||layer>=s.layers { fail(where+"fill layer out of range") }
+		let how = match rules.text(b, x, "mode", "set") {
+			"add" => map_fields.ADD
+			"max" => map_fields.MOST
+			_ => map_fields.SET
+		}
+		let box = rules.at(b, x, "rect")
+		let circle = rules.at(b, x, "circle")
+		if rules.is_list(b, box)&&rules.size(b, box)==4 {
+			let at = [0, 0, 0, 0]
+			for i in 0..4 { at[i] = rules.int_of(rules.as_whole(b, rules.item(b, box, i), 0)?) }
+			map_fields.fill_box(board, at[0], at[1], at[0]+at[2]-1, at[1]+at[3]-1, layer, value, how)
+		} else if rules.is_list(b, circle)&&rules.size(b, circle)==3 {
+			let at = array(3, b.one)
+			for i in 0..3 { at[i] = rules.as_real(b, rules.item(b, circle, i), real.whole(b.one, 0))? }
+			map_fields.fill_circle(board, at[0], at[1], at[2], s.resolution, layer, value, how)
+		} else {
+			fail(where+"fill entries need \"rect\": [x, y, w, h] (field cells) or \"circle\": [x, z, r] (world)")
+		}
+	}
+	return out
+}
+
+fn _layer(s: Start, layer: int, text: str, cells: int, out: [int], where: str) -> ! {
+	if layer<0||layer>=s.layers { fail($"{where}layer {layer} out of range") }
+	let all = array(cells, 0)
+	if !map_fields.from_text(text, all) { fail($"{where}values must be RLE text of {cells} cells (\"v*n v ...\")") }
+	for i in 0..cells { out[layer*cells+i] = max(s.least, min(all[i], s.most)) }
+	return
+}
+
+fn _of(text: str, layers: int) -> [int]! {
+	if let rows = doc.open(data.bytes_of(text)) {
+		let b = rules.Book { doc: rows, one: real.Fix { raw: 65536 }, hears: false, tell: (a, k, c, d) => _nothing(), given: len(rows.rows) }
+		return values(b, Start { id: "heat", fixed: true, resolution: 2, usual: 0, least: 0, most: 655360, layers }, doc.At { row: 0 }, 5, 4)
+	}
+	fail("no document")
+}
+
+fn _nothing() {}
+
+test "values, then what is filled" {
+	let all = _of("{\"values\":{\"1\":\"7*5 9\"},\"fill\":[{\"rect\":[0,0,1,2],\"value\":0.5,\"layer\":1,\"mode\":\"add\"},{\"circle\":[5,1,1],\"value\":99}]}", 2)?
+	assert len(all)==12&&all[6]==32775&&all[9]==32775&&all[11]==9&&all[2]==655360&&all[1]==0
+}
+
+test "what does not fit" {
+	for x in ["{\"values\":\"7*5\"}", "{\"values\":{\"2\":\"0*6\"}}", "{\"fill\":[{\"value\":1}]}", "{\"fill\":[{\"rect\":[0,0,1,1],\"layer\":2}]}"] {
+		if let _ = _of(x, 2) { assert false }
+	}
+}

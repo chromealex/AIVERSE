@@ -462,7 +462,7 @@ def check_password(password, stored):
 
 
 def elo_teams(ratings, teams, winner, k=32.0):
-    """Team Elo (the formula of engine/meta/Rating.h elo()): each team plays every other team with its average rating.
+    """Team Elo (the formula of elo in engine/fledge/meta_rating.fdg): each team plays every other team with its average rating.
     winner: winning team number, -1 draw. Returns {account: new rating}."""
     team_ids = sorted(set(teams.values()))
     avg = {t: sum(ratings[a] for a in teams if teams[a] == t) / max(1, sum(1 for a in teams if teams[a] == t)) for t in team_ids}

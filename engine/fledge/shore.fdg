@@ -1,0 +1,190 @@
+// What water does to its banks: it wears soil off, carries it along and lays it down where it is quiet (NereidErosion.h,
+// NereidSedimentTransport.h in engine/world/nereid). Whole numbers only; the soil in the water is counted in centimetres of ground of a cell,
+// and none of it is lost or made.
+//
+// GPU-TWIN: exempt. A few thousand cells of banks a tick.
+
+const SAND = 0
+const SILT = 1
+const LOAM = 2
+const CLAY = 3
+const GRAVEL = 4
+const ROCK = 5 // water does not wear it off
+const MOST_CARRIED = 1000000
+const FASTEST = 50000 // cm/s
+
+// A place at the bank, seven ints: kind of soil, height, height of the rock below, soil in the water, what is not yet a centimetre worn off
+// and laid down (thousandths), how much of 1000 roots hold.
+const SOIL = 0
+const GROUND = 1
+const BED = 2
+const CARRIED = 3
+const WEARS = 4
+const LAYS = 5
+const ROOTS = 6
+
+value struct ShoreForce {
+	waves, wet, slope, shield: int // of 1000; the slope is up to 8000
+	most_cut, most_laid: int // cm in a tick
+	rate: int // 1000: as it is
+	ms: int
+}
+
+// The slowest current that wears a soil off, cm/s.
+fn _holds(soil: int) -> int {
+	return match soil {
+		SAND => 35
+		SILT => 45
+		LOAM => 85
+		CLAY => 130
+		_ => 165
+	}
+}
+
+// A current in steps of 1/65536 m/s as cm/s.
+fn _speed(raw: long) -> long {
+	let v = _size(raw)
+	return v>u64(32768000) ? long(FASTEST) : (long(v)*100+32768)/65536
+}
+fn _size(raw: long) -> u64 = raw<0 ? u64(0)-unchecked(u64(raw)) : u64(raw)
+
+fn speed(x, z: long) -> int {
+	let a = _speed(x)
+	let b = _speed(z)
+	return int(min(long(FASTEST), max(a, b)+min(a, b)/2))
+}
+
+fn good(place: [int], f: ShoreForce) -> bool {
+	let within: fn(int, int) -> bool = (v, most) => v>=0&&v<=most
+	return within(place[SOIL], ROCK)&&place[BED]<=place[GROUND]&&within(place[CARRIED], MOST_CARRIED)&&within(place[WEARS], 999)&&within(place[LAYS], 999)&&
+		within(place[ROOTS], 1000)&&within(f.waves, 1000)&&within(f.wet, 1000)&&within(f.slope, 8000)&&within(f.shield, 1000)&&within(f.most_cut, 100)&&
+		within(f.most_laid, 100)&&within(f.rate, 10000)
+}
+
+// One tick at a place, with the current at it. Above 0: that much was worn off, below 0: laid down.
+fn erode(place: [int], f: ShoreForce, flow_x, flow_z: long) -> int {
+	if f.wet==0||place[SOIL]==ROCK { return 0 }
+	let fast = speed(flow_x, flow_z)
+	let holds = _holds(place[SOIL])
+	let shock = max(0, fast-holds)+f.waves/5+f.slope/80
+	let rate = long(shock)*f.rate*(long(f.wet)*(1000-place[ROOTS]))*(1000-f.shield)/10000000000
+	let wears = rate*f.ms/1000+place[WEARS]
+	let room = min(long(MOST_CARRIED-place[CARRIED]), long(place[GROUND])-place[BED])
+	let cut = int(min(room, min(wears/1000, long(f.most_cut))))
+	place[GROUND] -= cut
+	place[WEARS] = int(wears%1000) // the rest above the limit of a tick is dropped
+	let carried = place[CARRIED]
+	place[CARRIED] += cut
+	if cut>0||carried==0||fast>=holds { return cut }
+	let lays = long(holds-fast)*f.wet*f.rate/100000*f.ms/1000+place[LAYS]
+	let laid = int(min(min(lays/1000, long(f.most_laid)), min(long(carried), 2147483647-long(place[GROUND]))))
+	place[GROUND] += laid
+	place[CARRIED] -= laid
+	place[LAYS] = int(lays%1000)
+	return -laid
+}
+
+// Soil that the water carries from cell to cell. For each cell seven longs: x, z, soil in the water, what is not yet a centimetre in
+// millionths, how wet it is (of 1000), the current in x and z (steps of 1/65536 m/s); and the name of its water in `names`.
+const CARRY = 7
+
+// Puts the cells in the order of x, then z. False: two cells at one place, or numbers out of their range.
+fn order(cells: [long], names: [u64], from: [int]) -> bool {
+	let n = len(names)
+	for i in 0..n { from[i] = i }
+	sort_by(from, (a, b) => cells[CARRY*a]<cells[CARRY*b]||cells[CARRY*a]==cells[CARRY*b]&&cells[CARRY*a+1]<cells[CARRY*b+1])
+	let old = copy(cells)
+	let old_names = copy(names)
+	for i in 0..n {
+		for k in 0..CARRY { cells[CARRY*i+k] = old[CARRY*from[i]+k] }
+		names[i] = old_names[from[i]]
+	}
+	for i in 0..n {
+		let c = CARRY*i
+		let far: long = 100000000
+		if abs(cells[c])>far||abs(cells[c+1])>far||cells[c+2]>MOST_CARRIED||cells[c+3]>999999||cells[c+4]>1000 { return false }
+		if i>0&&cells[c]==cells[c-CARRY]&&cells[c+1]==cells[c-CARRY+1] { return false }
+	}
+	return true
+}
+
+fn _find(cells: [long], x, z: long) -> int {
+	let n = len(cells)/CARRY
+	var low = 0
+	var high = n
+	while low<high {
+		let mid = (low+high)/2
+		if cells[CARRY*mid]<x||cells[CARRY*mid]==x&&cells[CARRY*mid+1]<z {
+			low = mid+1
+		} else {
+			high = mid
+		}
+	}
+	return low<n&&cells[CARRY*low]==x&&cells[CARRY*low+1]==z ? low : n
+}
+
+// How much of `amount` a current takes `side` cm further in `ms`. What is not yet a whole one stays in rest[at], in millionths.
+fn leaves(amount, v: long, side, ms: int, rest: [long], at: int) -> long {
+	let share = long(min(u64(1000000), min(_size(v), u64(32768000))*100*u64(ms)*1000/(u64(65536)*u64(side))))
+	let part = amount%1000000*share+rest[at]
+	rest[at] = part%1000000
+	return amount/1000000*share+part/1000000
+}
+
+// One tick over cells in order. `side` of a cell is in cm. Soil goes over to another water only where `links` has the two names one after
+// the other. Gives from and to cell and the centimetres of each way.
+fn carry(cells: [long], names, links: [u64], side, ms, most: int) -> [int] {
+	let n = len(names)
+	let out: [int] = []
+	let taken = array(n, long(0))
+	let given = array(n, long(0))
+	for i in 0..n {
+		let c = CARRY*i
+		if _nameless(names[i])||cells[c+4]==0||cells[c+2]==0 { continue }
+		let vx = cells[c+5]
+		let vz = cells[c+6]
+		let over_x = _size(vx)>=_size(vz)
+		let v = over_x ? vx : vz
+		if v==0 { continue }
+		let way: long = v>0 ? 1 : -1
+		let j = _find(cells, cells[c]+(over_x ? way : long(0)), cells[c+1]+(over_x ? long(0) : way))
+		if j==n { continue }
+		let to = CARRY*j
+		if _nameless(names[j])||cells[to+4]==0||names[i]!=names[j]&&!_linked(links, names[i], names[j]) { continue }
+		let wanted = min(long(most), leaves(cells[c+2], v, side, ms, cells, c+3))
+		let moved = min(min(wanted, cells[c+2]), MOST_CARRIED-cells[to+2]-given[j])
+		if moved<=0 { continue }
+		taken[i] += moved
+		given[j] += moved
+		push(out, i)
+		push(out, j)
+		push(out, int(moved))
+	}
+	for i in 0..n { cells[CARRY*i+2] += given[i]-taken[i] }
+	return out
+}
+
+fn _nameless(name: u64) -> bool = name&u64(4294967295)==u64(4294967295)
+
+fn _linked(links: [u64], from, to: u64) -> bool {
+	for i in 0..len(links)/2 { if links[2*i]==from&&links[2*i+1]==to { return true } }
+	return false
+}
+
+test "a river wears sand off and lays it down when it is quiet" {
+	let place = [SAND, 100, 0, 0, 0, 0, 0]
+	let f = ShoreForce { waves: 0, wet: 1000, slope: 0, shield: 0, most_cut: 8, most_laid: 8, rate: 1000, ms: 1000 }
+	assert good(place, f)
+	for _ in 0..100 { erode(place, f, 65536*4, 0) }
+	assert place[CARRIED]>0&&place[GROUND]+place[CARRIED]==100
+	for _ in 0..10000 { erode(place, f, 0, 0) }
+	assert place[GROUND]==100
+}
+
+test "soil goes with the water" {
+	let cells: [long] = [1, 0, 0, 0, 1000, 65536, 0, 0, 0, 500, 0, 1000, 65536, 0]
+	let names = [u64(5), u64(5)]
+	assert order(cells, names, [0, 0])
+	for _ in 0..1000 { carry(cells, names, [], 100, 16, 32) }
+	assert cells[2]+cells[9]==500&&cells[9]>400
+}

@@ -1,5 +1,6 @@
 // Virtual shadow maps of the forward renderer (Renderer3DVirtualShadows.h).
 #include "Renderer3D.h"
+#include "VirtualShadowSurfaceLights.h"
 #include "Renderer3DDrawUniforms.h"
 #include "Renderer3DFrameUniforms.h"
 #include "SunShadowReceiverFeedback.h"
@@ -7,11 +8,10 @@
 #include "SunShadowCasterPages.h"
 #include "VirtualShadowLocalCasterPages.h"
 #include "VirtualShadowLightRegistry.h"
-#include "VirtualShadowSurfaceShaders.h"
 #include "LumaWeaveShadowGpuPacket.h"
-#include "SunShadowTerrainShaders.h"
-#include "SunShadowSamplingShaders.h"
-#include "Shaders.h"
+#include "shaders/generated/page_views.h"
+#include "SunShadowSampling.h"
+#include "engine/render/shaders/generated/lit.h"
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -340,9 +340,9 @@ gfx::PipelineHandle VirtualShadowPass::sunVsmLitPipeline(Renderer3D& r, bool com
     const size_t mode=(sunVsmSplitRequested_?1:0)+(waterBlend?4:(combined?2:0));
     if(!sunVsmLitAttempted_[mode]){
         sunVsmLitAttempted_[mode]=true;
-        std::string vs=shaders::kLitVS,fs=shaders::kLitFS,msl=shaders::kLitMSL;
-        if(!(combined?local_vsm_surface_shader::injectCombined(vs,fs,msl,false,sunVsmSplitRequested_):
-             sun_vsm_sampling_shader::injectReceiverVariant(vs,fs,msl,false,sunVsmSplitRequested_)))return {};
+        const std::string how=std::string("#define NEMI_SUN_PAGES 1\n")+(sunVsmSplitRequested_?"#define NEMI_SUN_PAGES_SPLIT 1\n":"")+
+            (combined?"#define NEMI_PAGE_LAMPS 1\n":"");
+        const std::string vs=how+lit::whole::kVertex,fs=how+lit::whole::kFragment,msl=how+lit::whole::kMetal;
         gfx::ShaderDesc s;s.glslVertex=vs.c_str();s.glslFragment=fs.c_str();s.msl=msl.c_str();
         s.uniformSlots=combined?4:3;s.textureSlots=(combined?kCombinedVsmLocalSpotSlot:(sunVsmSplitRequested_?kSunVsmDynamicTableSlot:kSunVsmPageTableSlot))+1;
         s.requireLinkedProgram=true;s.label=combined?"combined sun/local VSM lit receiver":"sun VSM lit receiver";
@@ -362,9 +362,9 @@ gfx::PipelineHandle VirtualShadowPass::sunVsmLitPipeline(Renderer3D& r, bool com
 gfx::PipelineHandle VirtualShadowPass::localVsmSurfaceLitPipeline(Renderer3D& r){
     if(localVsmSurfaceAttempted_)return localVsmSurfacePipe_;
     localVsmSurfaceAttempted_=true;
-    std::string fs=shaders::kLitFS,msl=shaders::kLitMSL;
-    if(!local_vsm_surface_shader::injectMesh(fs,msl))return {};
-    gfx::ShaderDesc s;s.glslVertex=shaders::kLitVS;s.glslFragment=fs.c_str();s.msl=msl.c_str();
+    const std::string how="#define NEMI_PAGE_LAMPS 1\n";
+    const std::string fs=how+lit::whole::kFragment,msl=how+lit::whole::kMetal;
+    gfx::ShaderDesc s;s.glslVertex=lit::whole::kVertex;s.glslFragment=fs.c_str();s.msl=msl.c_str();
     s.uniformSlots=4;s.textureSlots=kLocalVsmSurfaceSpotSlot+1;
     s.requireLinkedProgram=true;s.label="local VSM 3D mesh receiver";
     localVsmSurfaceShader_=r.dev_->createShader(s);
@@ -489,8 +489,8 @@ void VirtualShadowPass::renderSunVsmCasterPages(Renderer3D& r) {
             if(!sunVsmTerrainAttempted_){
                 sunVsmTerrainAttempted_=true;
                 gfx::ShaderDesc sd;
-                sd.glslVertex=sun_vsm_terrain_shader::vs;sd.glslFragment=sun_vsm_terrain_shader::fs;
-                sd.msl=sun_vsm_terrain_shader::msl;sd.uniformSlots=1;sd.label="VSM terrain CDLOD depth";
+                sd.glslVertex=page_views::ground::kVertex;sd.glslFragment=page_views::ground::kFragment;
+                sd.msl=page_views::ground::kMetal;sd.uniformSlots=1;sd.label="VSM terrain CDLOD depth";
                 sunVsmTerrainShader_=r.dev_->createShader(sd);
                 if(sunVsmTerrainShader_.valid()){
                     gfx::PipelineDesc p;

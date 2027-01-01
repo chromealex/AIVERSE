@@ -32,9 +32,9 @@ public:
     // no writable .aiverse-cache folder.
     bool open(const std::string& projectDir, const std::string& mapPath, const Json& document, int64_t nowMs);
     bool isOpen() const { return out_.is_open(); }
-    // Appends one accepted change. Every `compactEvery` changes the file is rewritten from `current` (atomic).
+    // Appends one accepted change. Every `compactEvery` changes the file is rewritten from the document of `host` (atomic).
     void append(uint64_t seq, const collab::Change& change, const std::string& authorName, int64_t nowMs,
-                const Json& current);
+                const collab::Host& host);
     // Clean end: deletes the file when `discard`, otherwise keeps it for recovery.
     void close(bool discard);
 

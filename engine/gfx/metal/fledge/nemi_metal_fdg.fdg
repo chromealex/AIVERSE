@@ -1,0 +1,18 @@
+// The Metal backend, for macOS and iOS. A library of its own, since no other system can link it; MetalDevice.mm makes a gfx::Device
+// from it (docs/fledge-in-engine.md).
+use metal/calls as metal
+use metal/state as metal_state
+
+// The device lives in the function that this gives: call it for every operation (MtlOp) and drop it after MtlOp.CLOSE. The callbacks
+// are those of metal_state.Host.
+@export(nemi_metal_fdg_open) fn open(
+	say, fault, text: fn(str),
+	room: fn(long, long, long, long) -> ptr,
+	packed: fn(str, ptr) -> long,
+	timed: fn(bool),
+	row: ptr,
+	prefix, linear_prefix: str
+) -> fn(metal.MtlOp, long, long, ptr) -> long {
+	let host = metal_state.Host { say, fault, text, room, packed, timed }
+	return metal.open(host, row, prefix, linear_prefix)
+}

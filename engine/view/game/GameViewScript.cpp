@@ -10,7 +10,16 @@
 #include <utility>
 #include "../../game/GameCore.h"
 #include "../../game/ScriptInternal.h"
+#include "../../game/ScriptCommandWire.h"
 #include "../../game/Progression.h"
+#include "engine/fledge/scripts/Host.h"
+#include "nemi_scripts.h"
+#include <cstring>
+#include <deque>
+#include <set>
+#include <string_view>
+#include <thread>
+#include <type_traits>
 
 namespace nemi::game {
 using namespace script;
@@ -18,6 +27,47 @@ using namespace script;
 namespace {
 const char* eventName(uint16_t t) { return t == kViewEventOrder ? "order" : simEventName(t); }   // every GameEvent (Script.cpp table)
 struct Collector { std::vector<SimEvent> events; bool enabled = true; };
+} // namespace
+
+namespace {
+// The fields of an event as view scripts see them: put(key, value) with an int64_t, a double, a bool, an Entity or a string_view.
+template <class Put> void eachEventField(Simulation& sim, const Rules& r, const SimEvent& ev, Put put) {
+    const auto entity = [&](const char* key, Entity e) { if (e.valid()) put(key, e); };
+    const auto text = [&](const char* key, std::string_view t) { put(key, t); };
+    put("player", int64_t(ev.player));
+    put("owner", int64_t(ev.player));
+    entity("unit", ev.a);
+    entity("other", ev.b);
+    if (ev.type == kEvDied) entity("killer", ev.b);
+    put("value", int64_t(ev.value));
+    put("x", ev.pos.x.toDouble());
+    put("z", ev.pos.z.toDouble());
+    if (ev.type == kViewEventOrder) {
+        text("kind", ev.value == kCmdRepair ? "repair" : commandName(uint16_t(ev.value)));
+        put("y", ev.pos.y.toDouble());
+        put("queued", (ev.flags & kCmdQueue) != 0);
+        entity("target", ev.b);
+    }
+    const bool typed = ev.type == kEvDied || ev.type == kEvSpawned || ev.type == kEvBuildDone || ev.type == kEvTrainDone || ev.type == kEvUpgraded;
+    if (typed && ev.value >= 0 && size_t(ev.value) < r.types.size()) text("unit_type", r.types[size_t(ev.value)].id);
+    if (ev.type == kEvHit || ev.type == kEvBounty) put("amount", fromQ16(ev.value).toDouble());
+    if (ev.type == kEvHit) put("critical", (ev.flags & kHitCritical) != 0);
+    if (ev.type == kEvBounty) {
+        if (ev.resource < r.resources.size()) text("resource", r.resources[ev.resource].id);
+        if (ev.subjectType < r.types.size()) text("unit_type", r.types[ev.subjectType].id);
+        if (ev.subjectOwner <= UINT8_MAX) put("victim_owner", int64_t(ev.subjectOwner));
+    }
+    if (ev.type == kEvPlayerLeft) text("controller", controllerName(SeatController(ev.value)));
+    if (ev.type == kEvChat && ev.message) text("text", ev.message->text);
+    if (ev.type == kEvMessage) {
+        auto& msgs = game::triggerState(sim.world()).messages;
+        if (ev.message) {
+            text("text", ev.message->text);
+            put("duration", double(ev.message->duration));
+            text("style", ev.message->style);
+        } else if (ev.value >= 0 && size_t(ev.value) < msgs.size()) text("text", msgs[size_t(ev.value)]);
+    }
+}
 } // namespace
 
 struct AnimationLuaContext { script::Vm* vm=nullptr; size_t registrations=0; bool executing=false; };
@@ -59,7 +109,31 @@ struct ViewScripts::Impl {
     std::shared_ptr<EntityFxStore> fx = std::make_shared<EntityFxStore>();   // view.entity_fx (EntityFx.h)
     ScriptSound* sound = nullptr;   // the `sound` table's host
     std::function<int(lua_State*)> uiCall;   // view.ui_call's host (the client's UI Lua); empty = no UI state
+    std::function<std::string(const std::string&)> translate;             // view.translate and view.menu of scripts in Fledge
+    std::function<Json(const std::string&, const Json&)> menu;
+    const Json* sources = nullptr;           // the files of the scripts while they start
     explicit Impl(ViewScripts& s) : self(s) {}
+
+    // The scripts in Fledge (GameViewScriptFledge.inl)
+    struct Compiled;
+    std::vector<std::unique_ptr<Compiled>> compiled;
+    bool framed = false;                // whether one of them listens to "frame"
+    const SimEvent* event = nullptr;    // what the running script was called for
+    const Json* args = nullptr;
+    float dt = 0;
+    std::vector<Entity> found;          // game.units
+    std::deque<Json> shown;             // native.snapshot of the running script
+    std::vector<const Json*> values;    // the places in them that it holds, by number from 1
+    bool startCompiled(const std::string& file, const std::string& text);
+    bool callCompiled(std::string_view name);   // whether a script took the event
+    bool listens(std::string_view name) const;
+    void endCompiled();
+
+    // Shared by the two languages
+    std::string requestCamera(const ViewCameraRequest& patch);   // NaN: as it is; gives what is wrong
+    void select(std::vector<Entity> units);
+    void setUi(const std::string& key, Json value);
+    void draw(const std::string& image, int layer, const std::vector<ViewDrawVertex>& corners);
 
     void logLine(bool error, const std::string& t) {
         if (self.log_.size() > 300) self.log_.erase(self.log_.begin());
@@ -384,10 +458,7 @@ int vSelect(lua_State* L, Vm& vm) {
         if (!valid) return fail(vm, "view.select: invalid entity handle");
         if (std::find(selected.begin(), selected.end(), e) == selected.end()) selected.push_back(e);
     }
-    auto& im = viewOf(vm);
-    im.selection = selected;
-    im.selectionRequest = std::move(selected);
-    im.selectionRequested = true;
+    viewOf(vm).select(std::move(selected));
     return 0;
 }
 
@@ -452,7 +523,7 @@ int vSetCamera(lua_State* L, Vm& vm) {
     if (!lua_istable(L, 1)) return fail(vm, "view.set_camera{x =, z =, zoom =, pitch =, yaw =}");
     auto& im = viewOf(vm);
     const float keep = std::nanf("");
-    ViewCameraRequest r = im.cameraRequested ? im.cameraRequest : ViewCameraRequest{keep, keep, keep, keep, keep};
+    ViewCameraRequest r{keep, keep, keep, keep, keep};
     struct F { const char* k; float* v; } fields[] = {{"x", &r.x}, {"z", &r.z}, {"zoom", &r.zoom}, {"pitch", &r.pitch}, {"yaw", &r.yaw}};
     for (auto& f : fields) {
         lua_getfield(L, 1, f.k);
@@ -463,22 +534,7 @@ int vSetCamera(lua_State* L, Vm& vm) {
         }
         lua_pop(L, 1);
     }
-    if (std::isfinite(r.zoom) && r.zoom <= 0) return fail(vm, "view.set_camera: zoom must be positive");
-    if (std::isfinite(r.pitch)) r.pitch = std::clamp(r.pitch, 5.0f, 90.0f);
-    im.cameraRequest = r;
-    im.cameraRequested = true;
-    // the copy view.to_screen projects with follows at once (the host applies the same request after the scripts)
-    auto& v = im.camera.view;
-    if (std::isfinite(r.x)) v.target.x = r.x;
-    if (std::isfinite(r.z)) v.target.z = r.z;
-    if (std::isfinite(r.pitch)) v.pitch = r.pitch / 57.29578f;
-    if (std::isfinite(r.yaw)) v.yaw = r.yaw / 57.29578f;
-    if (std::isfinite(r.zoom)) v.distance = v.ortho ? r.zoom * 0.5f / std::tan(v.fovY * 0.5f) : r.zoom;
-    im.camera.zoom = std::isfinite(r.zoom) ? r.zoom : im.camera.zoom;
-    if (std::isfinite(r.x)) im.camera.x = r.x;
-    if (std::isfinite(r.z)) im.camera.z = r.z;
-    if (std::isfinite(r.pitch)) im.camera.pitch = r.pitch;
-    if (std::isfinite(r.yaw)) im.camera.yaw = r.yaw;
+    if (std::string wrong = im.requestCamera(r); !wrong.empty()) return fail(vm, std::move(wrong));
     return 0;
 }
 // view.to_screen(x, z [, y]) -> sx, sy, onScreen: window points (top-left origin), the space of view.draw.
@@ -487,14 +543,18 @@ int vVisualPosition(lua_State* L, Vm& vm) {
     if(!argEntity(L,1,e)||!e.valid()||!read||!read(e.packed(),p)){lua_pushnil(L);return 1;}
     lua_pushnumber(L,p.x);lua_pushnumber(L,p.z);lua_pushnumber(L,p.y);return 3;
 }
+// Whether the place is in the window; `out` in window points
+bool toWindow(const ViewCamera& c, float x, float y, float z, render::float2& out) {
+    const bool front = c.screenW > 0 && c.screenH > 0 && std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
+                       c.view.worldToScreen({x, y, z}, c.screenW, c.screenH, out);
+    return front && out.x >= 0 && out.y >= 0 && out.x <= c.screenW && out.y <= c.screenH;
+}
 int vToScreen(lua_State* L, Vm& vm) {
-    const auto& c = viewOf(vm).camera;
     const float x = float(toDouble(L, 1)), z = float(toDouble(L, 2)), y = lua_isnoneornil(L, 3) ? 0.0f : float(toDouble(L, 3));
     render::float2 sp{0, 0};
-    const bool front = c.screenW > 0 && c.screenH > 0 && std::isfinite(x) && std::isfinite(y) && std::isfinite(z) &&
-                       c.view.worldToScreen({x, y, z}, c.screenW, c.screenH, sp);
+    const bool seen = toWindow(viewOf(vm).camera, x, y, z, sp);
     lua_pushnumber(L, sp.x); lua_pushnumber(L, sp.y);
-    lua_pushboolean(L, front && sp.x >= 0 && sp.y >= 0 && sp.x <= c.screenW && sp.y <= c.screenH);
+    lua_pushboolean(L, seen);
     return 3;
 }
 // view.draw(verts [, {image =, layer =}]): a triangle list in window points. Without image: x, y, rgba per vertex;
@@ -543,13 +603,7 @@ int vDraw(lua_State* L, Vm& vm) {
         if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.u) || !std::isfinite(w.v)) return fail(vm, "view.draw: non-finite vertex");
         out.push_back(w);
     }
-    if (im.draws.empty() || im.draws.back().image != image || im.draws.back().layer != layer) {
-        im.draws.push_back({});
-        im.draws.back().image = image; im.draws.back().layer = layer;
-    }
-    auto& dst = im.draws.back().verts;
-    dst.insert(dst.end(), out.begin(), out.end());
-    im.drawVerts += count;
+    im.draw(image, layer, out);
     return 0;
 }
 // view.draw_ground(verts [, {image =, layer =}]): world triangles, x, y, z, rgba (with image: x, y, z, u, v, rgba)
@@ -839,13 +893,7 @@ int vNativeSnapshot(lua_State* L, Vm& vm) {
 int uSet(lua_State* L, Vm& vm) {
     const char* k = lua_tostring(L, 1);
     if (!k || !*k) return fail(vm, "ui.set(key, value)");
-    auto& im = viewOf(vm);
-    Json v = toUiJson(L, 2);
-    std::string text = v.dump(0);
-    auto it = im.uiLast.find(k);
-    if (it != im.uiLast.end() && it->second == text) return 0;
-    im.uiLast[k] = std::move(text);
-    if (im.ui.size() < 4096) im.ui.push_back({UiRequest::Set, k, std::move(v)});
+    viewOf(vm).setUi(k, toUiJson(L, 2));
     return 0;
 }
 int uOpen(lua_State* L, Vm& vm) {
@@ -923,7 +971,7 @@ int vProgressionReroll(lua_State* L, Vm& vm) { return vProgressionCmd(L, vm, kPr
 } // namespace
 
 ViewScripts::ViewScripts() : impl_(std::make_unique<Impl>(*this)) {}
-ViewScripts::~ViewScripts() { detach(); }
+ViewScripts::~ViewScripts() { detach(); impl_->endCompiled(); }
 std::shared_ptr<render::PaintLayers> ViewScripts::paintLayers() const { return impl_->paint; }
 Json animationRuntimeStatus(const EntityFxStore* store) {
     Json rows=Json::array();
@@ -957,6 +1005,50 @@ Json animationRuntimeStatus(const EntityFxStore* store) {
     return rows;
 }
 
+#include "GameViewScriptFledge.inl"
+
+std::string ViewScripts::Impl::requestCamera(const ViewCameraRequest& patch) {
+    if (std::isfinite(patch.zoom) && patch.zoom <= 0) return "view.set_camera: zoom must be positive";
+    const float keep = std::nanf("");
+    ViewCameraRequest r = cameraRequested ? cameraRequest : ViewCameraRequest{keep, keep, keep, keep, keep};
+    for (float ViewCameraRequest::*field : {&ViewCameraRequest::x, &ViewCameraRequest::z, &ViewCameraRequest::zoom,
+                                            &ViewCameraRequest::pitch, &ViewCameraRequest::yaw})
+        if (std::isfinite(patch.*field)) r.*field = patch.*field;
+    if (std::isfinite(r.pitch)) r.pitch = std::clamp(r.pitch, 5.0f, 90.0f);
+    cameraRequest = r;
+    cameraRequested = true;
+    // the copy view.to_screen projects with follows at once (the host applies the same request after the scripts)
+    auto& v = camera.view;
+    if (std::isfinite(r.x)) v.target.x = camera.x = r.x;
+    if (std::isfinite(r.z)) v.target.z = camera.z = r.z;
+    if (std::isfinite(r.pitch)) { v.pitch = r.pitch / 57.29578f; camera.pitch = r.pitch; }
+    if (std::isfinite(r.yaw)) { v.yaw = r.yaw / 57.29578f; camera.yaw = r.yaw; }
+    if (std::isfinite(r.zoom)) { v.distance = v.ortho ? r.zoom * 0.5f / std::tan(v.fovY * 0.5f) : r.zoom; camera.zoom = r.zoom; }
+    return {};
+}
+void ViewScripts::Impl::select(std::vector<Entity> units) {
+    selection = units;
+    selectionRequest = std::move(units);
+    selectionRequested = true;
+}
+void ViewScripts::Impl::setUi(const std::string& key, Json value) {
+    std::string text = value.dump(0);
+    auto [last, fresh] = uiLast.try_emplace(key);
+    if (!fresh && last->second == text) return;
+    last->second = std::move(text);
+    if (ui.size() < 4096) ui.push_back({UiRequest::Set, key, std::move(value)});
+}
+
+void ViewScripts::Impl::draw(const std::string& image, int layer, const std::vector<ViewDrawVertex>& corners) {
+    if (draws.empty() || draws.back().image != image || draws.back().layer != layer) {
+        draws.push_back({});
+        draws.back().image = image; draws.back().layer = layer;
+    }
+    auto& verts = draws.back().verts;
+    verts.insert(verts.end(), corners.begin(), corners.end());
+    drawVerts += corners.size();
+}
+
 std::shared_ptr<EntityFxStore> ViewScripts::entityFx() const { return impl_->fx; }
 
 void ViewScripts::setSelection(const std::vector<Entity>& selected) { impl_->selection = selected; }
@@ -985,7 +1077,7 @@ std::vector<std::pair<std::string, bool>> ViewScripts::takeControlButtons() { re
 std::vector<ViewDrawBatch> ViewScripts::takeDraws() { impl_->drawVerts = 0; return std::move(impl_->draws); }
 std::vector<ViewGroundBatch> ViewScripts::takeGroundDraws() { impl_->groundVerts = 0; return std::move(impl_->groundDraws); }
 
-bool ViewScripts::active() const { return impl_->vm.L != nullptr; }
+bool ViewScripts::active() const { return impl_->vm.L != nullptr || !impl_->compiled.empty(); }
 
 void ViewScripts::clear() {
     Impl& im = *impl_;
@@ -993,6 +1085,7 @@ void ViewScripts::clear() {
     im.animationContext->vm=nullptr;
     im.animationContext=std::make_shared<AnimationLuaContext>();
     im.vm.close();
+    im.endCompiled();
     im.vm.sim = nullptr;
     im.vm.module = nullptr;
     im.selection.clear();
@@ -1015,6 +1108,16 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
     vm.module = sim.module().getIf<GameCore>();
     vm.sim = &sim; vm.spatialOk = false;
     vm.log = [&im](bool e, const std::string& t) { im.logLine(e, t); };
+    im.player = localPlayer;
+    const Json& sources = rules["$scriptSources"];
+    im.sources = &sources;
+    const auto isFledge = [](const std::string& f) { return f.ends_with(".fdg"); };
+    for (auto& f : files) {
+        if (!isFledge(f)) continue;
+        if (!sources.has(f)) im.logLine(true, f + ": view script not loaded");
+        else im.startCompiled(f, sources[f].str());
+    }
+    if (std::all_of(files.begin(), files.end(), isFledge)) return true;   // no Lua for this game
     // game.data(h) / has_data: the simulation scripts' table as it is now, for any unit (the world copy is written only
     // before checksums / snapshots / saves, so reading it would show stale or missing data, e.g. on neutral props)
     vm.pushData = [&vm](Entity e) {
@@ -1038,7 +1141,6 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
     if (!vm.open(Mode::View, size_t(64) << 20)) return false;
     vm.budget = 5000000;
     im.animationContext->vm=&vm;
-    im.player = localPlayer;
     for (auto& [p, t] : rules["$scriptSources"].members()) vm.sources[p] = t.str();
     openGameApi(vm);
     static const luaL_Reg funcs[] = {{"on", bind<vOn>}, {"on_frame", bind<vOnFrame>}, {"notice", bind<vNotice>}, {"shake_camera", bind<vShakeCamera>}, {"selection", bind<vSelection>}, {"select", bind<vSelect>}, {"select_add", bind<vSelectAdd>},
@@ -1059,6 +1161,7 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
     lua_setglobal(vm.L, "ui");
     openScriptSound(vm.L, &im.sound);
     for (auto& f : files) {
+        if (isFledge(f)) continue;
         auto it = vm.sources.find(f);
         if (it == vm.sources.end()) { im.logLine(true, f + ": view script not loaded"); continue; }
         std::string err;
@@ -1071,6 +1174,10 @@ bool ViewScripts::load(Simulation& sim, const Json& rules, const Json& map, uint
 void ViewScripts::setContentReader(std::function<bool(const std::string&,std::string&)> reader) { impl_->animationRead=std::move(reader); }
 void ViewScripts::setSound(ScriptSound* sound) { impl_->sound = sound; }
 void ViewScripts::setUiCall(std::function<int(lua_State*)> call) { impl_->uiCall = std::move(call); }
+void ViewScripts::setMenus(std::function<std::string(const std::string&)> translate, std::function<Json(const std::string&, const Json&)> act) {
+    impl_->translate = std::move(translate);
+    impl_->menu = std::move(act);
+}
 
 void ViewScripts::attach(Simulation& sim) {
     detach();
@@ -1081,7 +1188,7 @@ void ViewScripts::attach(Simulation& sim) {
 }
 
 void ViewScripts::queueLocalOrder(const SimEvent& event) {
-    if (impl_->collector && event.type == kViewEventOrder && impl_->handlers.count("order"))
+    if (impl_->collector && event.type == kViewEventOrder && (impl_->handlers.count("order") || impl_->listens("order")))
         impl_->collector->events.push_back(event);
 }
 
@@ -1094,7 +1201,7 @@ void ViewScripts::detach() {
 
 void ViewScripts::update(Simulation& sim, float dt) {
     Impl& im = *impl_;
-    if (!im.vm.L) return;
+    if (!active()) return;
     lua_State* L = im.vm.L;
     im.vm.sim = &sim; im.vm.spatialOk = false;
     im.vm.used = 0;
@@ -1128,57 +1235,30 @@ void ViewScripts::update(Simulation& sim, float dt) {
         for (const SimEvent& ev : evs) {
             const char* n = eventName(ev.type);
             if (!n) continue;
+            im.event = &ev;
+            im.callCompiled(n);
+            im.event = nullptr;
             auto it = im.handlers.find(n);
             if (it == im.handlers.end()) continue;
             for (int& ref : it->second) {
                 if (ref == LUA_NOREF) continue;
                 lua_createtable(L, 0, 8);
                 lua_pushstring(L, n); lua_setfield(L, -2, "event");
-                lua_pushinteger(L, ev.player); lua_setfield(L, -2, "player");
-                lua_pushinteger(L, ev.player); lua_setfield(L, -2, "owner");
-                if (ev.a.valid()) { pushEntity(L, ev.a); lua_setfield(L, -2, "unit"); }
-                if (ev.b.valid()) { pushEntity(L, ev.b); lua_setfield(L, -2, "other"); }
-                if (ev.b.valid() && ev.type == kEvDied) { pushEntity(L, ev.b); lua_setfield(L, -2, "killer"); }
-                lua_pushinteger(L, ev.value); lua_setfield(L, -2, "value");
-                lua_pushnumber(L, ev.pos.x.toDouble()); lua_setfield(L, -2, "x");
-                lua_pushnumber(L, ev.pos.z.toDouble()); lua_setfield(L, -2, "z");
-                if (ev.type == kViewEventOrder) {
-                    lua_pushstring(L, ev.value == kCmdRepair ? "repair" : commandName(uint16_t(ev.value))); lua_setfield(L, -2, "kind");
-                    lua_pushnumber(L, ev.pos.y.toDouble()); lua_setfield(L, -2, "y");
-                    lua_pushboolean(L, (ev.flags & kCmdQueue) != 0); lua_setfield(L, -2, "queued");
-                    if (ev.b.valid()) { pushEntity(L, ev.b); lua_setfield(L, -2, "target"); }
-                }
-                const bool typed = ev.type == kEvDied || ev.type == kEvSpawned || ev.type == kEvBuildDone || ev.type == kEvTrainDone || ev.type == kEvUpgraded;
-                if (typed && ev.value >= 0 && size_t(ev.value) < r.types.size()) { lua_pushstring(L, r.types[size_t(ev.value)].id.c_str()); lua_setfield(L, -2, "unit_type"); }
-                if (ev.type == kEvHit || ev.type == kEvBounty) {
-                    lua_pushnumber(L, fromQ16(ev.value).toDouble()); lua_setfield(L, -2, "amount");
-                }
-                if (ev.type == kEvHit) {
-                    lua_pushboolean(L, (ev.flags & kHitCritical) != 0); lua_setfield(L, -2, "critical");
-                }
-                if (ev.type == kEvBounty) {
-                    if (ev.resource < r.resources.size()) { lua_pushstring(L, r.resources[ev.resource].id.c_str()); lua_setfield(L, -2, "resource"); }
-                    if (ev.subjectType < r.types.size()) { lua_pushstring(L, r.types[ev.subjectType].id.c_str()); lua_setfield(L, -2, "unit_type"); }
-                    if (ev.subjectOwner <= UINT8_MAX) { lua_pushinteger(L, ev.subjectOwner); lua_setfield(L, -2, "victim_owner"); }
-                }
-                if (ev.type == kEvPlayerLeft) {
-                    lua_pushstring(L, controllerName(SeatController(ev.value))); lua_setfield(L, -2, "controller");
-                }
-                if (ev.type == kEvChat && ev.message) {
-                    lua_pushlstring(L, ev.message->text.data(), ev.message->text.size()); lua_setfield(L, -2, "text");
-                }
-                if (ev.type == kEvMessage) {
-                    auto& msgs = game::triggerState(sim.world()).messages;
-                    if (ev.message) {
-                        lua_pushlstring(L, ev.message->text.data(), ev.message->text.size()); lua_setfield(L, -2, "text");
-                        lua_pushnumber(L, ev.message->duration); lua_setfield(L, -2, "duration");
-                        lua_pushstring(L, ev.message->style.c_str()); lua_setfield(L, -2, "style");
-                    } else if (ev.value >= 0 && size_t(ev.value) < msgs.size()) { lua_pushstring(L, msgs[size_t(ev.value)].c_str()); lua_setfield(L, -2, "text"); }
-                }
+                eachEventField(sim, r, ev, [L](const char* key, const auto& value) {
+                    using T = std::decay_t<decltype(value)>;
+                    if constexpr (std::is_same_v<T, bool>) lua_pushboolean(L, value);
+                    else if constexpr (std::is_same_v<T, Entity>) pushEntity(L, value);
+                    else if constexpr (std::is_same_v<T, int64_t>) lua_pushinteger(L, value);
+                    else if constexpr (std::is_same_v<T, double>) lua_pushnumber(L, value);
+                    else lua_pushlstring(L, value.data(), value.size());
+                    lua_setfield(L, -2, key);
+                });
                 im.call(ref, 1);
             }
         }
     }
+    im.dt = dt;
+    if (im.framed) im.callCompiled("frame");
     for (int& ref : im.frame) {
         if (ref == LUA_NOREF) continue;
         lua_pushnumber(L, dt);
@@ -1216,12 +1296,21 @@ std::vector<UiRequest> ViewScripts::takeUiRequests() {
 
 bool ViewScripts::uiEvent(Simulation& sim, const std::string& name, const Json& args) {
     Impl& im = *impl_;
-    if (!im.vm.L) return false;
+    bool any = false;
+    const bool listens = im.listens("ui." + name);
+    if (listens) {
+        im.vm.sim = &sim;
+        im.args = &args;
+        any = im.callCompiled("ui." + name);
+        im.args = nullptr;
+    }
     auto it = im.uiHandlers.find(name);
-    if (it == im.uiHandlers.end()) { im.logLine(true, "ui event '" + name + "': no ui.on handler"); return false; }
+    if (it == im.uiHandlers.end()) {
+        if (!listens) im.logLine(true, "ui event '" + name + "': no ui.on handler");
+        return any;
+    }
     im.vm.sim = &sim; im.vm.spatialOk = false;
     im.vm.used = 0; im.vm.exceeded = false;
-    bool any = false;
     for (int& ref : it->second) {
         if (ref == LUA_NOREF) continue;
         pushUiJson(im.vm.L, args);
@@ -1234,7 +1323,7 @@ bool ViewScripts::uiEvent(Simulation& sim, const std::string& name, const Json& 
 
 bool ViewScripts::hasUiHandler(const std::string& name) const {
     const Impl& im = *impl_;
-    if (!im.vm.L) return false;
+    if (im.listens("ui." + name)) return true;
     auto it = im.uiHandlers.find(name);
     if (it == im.uiHandlers.end()) return false;
     for (int ref : it->second) if (ref != LUA_NOREF) return true;
@@ -1243,7 +1332,7 @@ bool ViewScripts::hasUiHandler(const std::string& name) const {
 
 bool ViewScripts::send(Simulation& sim, const std::string& id, const Json& args) {
     Impl& im = *impl_;
-    if (!im.vm.L) return false;
+    if (!active() || (!im.vm.L && !im.vm.open(Mode::View, size_t(4) << 20))) return false;   // encodeScriptArgs reads a Lua table
     ScriptEngine* se = im.vm.module->scripts();
     const int k = se ? se->findCommand(id) : -1;
     if (k < 0) { im.logLine(true, "ui send: unknown command '" + id + "'"); return false; }

@@ -1,0 +1,164 @@
+// What a ray from the pointer meets first: triangles or turned boxes. A result of NOTHING is no hit.
+use math
+
+const NOTHING: f32 = 1.0/0.0
+
+value struct Ray {
+	x, y, z: f32
+	to_x, to_y, to_z: f32
+}
+
+// Half sizes, turned around the vertical axis.
+value struct PickBox {
+	x, y, z: f32
+	half_x, half_y, half_z: f32
+	yaw: f32
+}
+
+value struct PickHit {
+	number: int // -1: none
+	distance: f32
+}
+
+// Corners by `order` (empty: as they come), `size` numbers for each with the place first. `edge`: how far outside of a triangle still
+// counts. `flat`: below that a triangle is seen from its side.
+fn triangles(ray: Ray, at: [f32], size: int, order: [u32], edge, flat: f32) -> f32 {
+	var best = NOTHING
+	let most = 1.000004+2.0*edge // farther out than any rounding below
+	let ordered = len(order)>0
+	let end = len(at)-2
+	for k in 0..(ordered ? len(order) : len(at)/size)/3 {
+		let i = 3*k
+		var a = i
+		var b = i+1
+		var c = i+2
+		if ordered {
+			a = unchecked(int(order[i]))
+			b = unchecked(int(order[i+1]))
+			c = unchecked(int(order[i+2]))
+		}
+		a = unchecked(a*size)
+		b = unchecked(b*size)
+		c = unchecked(c*size)
+		if a<0||b<0||c<0||a>=end||b>=end||c>=end { continue } // not a corner; so the compiler need not check nine times below
+		let ex = at[b]-at[a]
+		let ey = at[b+1]-at[a+1]
+		let ez = at[b+2]-at[a+2]
+		let fx = at[c]-at[a]
+		let fy = at[c+1]-at[a+1]
+		let fz = at[c+2]-at[a+2]
+		let hx = ray.to_y*fz-ray.to_z*fy
+		let hy = ray.to_z*fx-ray.to_x*fz
+		let hz = ray.to_x*fy-ray.to_y*fx
+		let det = ex*hx+ey*hy+ez*hz
+		if abs(det)<flat { continue }
+		let sx = ray.x-at[a]
+		let sy = ray.y-at[a+1]
+		let sz = ray.z-at[a+2]
+		let along = sx*hx+sy*hy+sz*hz
+		if abs(along+along-det)>most*abs(det) { continue } // along/det is outside of 0 to 1: most triangles, without dividing
+		let u = along/det
+		if u<-edge||u>1.0+edge { continue }
+		let qx = sy*ez-sz*ey
+		let qy = sz*ex-sx*ez
+		let qz = sx*ey-sy*ex
+		let w = (ray.to_x*qx+ray.to_y*qy+ray.to_z*qz)/det
+		if w<-edge||u+w>1.0+edge { continue }
+		let t = (fx*qx+fy*qy+fz*qz)/det
+		if t>=0.0&&t<best { best = t }
+	}
+	return best
+}
+
+fn _finite(x: f32) -> bool = x-x==0.0
+
+// Cuts the part of a ray inside of a slab from -half to half out of near..far; false: nothing is left.
+fn _slab(span: [f32], half, from, to: f32) -> bool {
+	if !_finite(half)||!_finite(from)||!_finite(to) { return false }
+	if abs(to)<1e-8 { return from>=-half&&from<=half }
+	let a = (-half-from)/to
+	let b = (half-from)/to
+	span[0] = max(span[0], min(a, b))
+	span[1] = min(span[1], max(a, b))
+	return span[0]<=span[1]
+}
+
+// From inside of a box: where the ray leaves it.
+fn box(ray: Ray, of: PickBox) -> f32 {
+	if !(of.half_x>0.0&&of.half_y>0.0&&of.half_z>0.0) { return NOTHING }
+	let c = math.cosf(of.yaw)
+	let s = math.sinf(of.yaw)
+	let x = ray.x-of.x
+	let y = ray.y-of.y
+	let z = ray.z-of.z
+	let span: [f32] = [-NOTHING, NOTHING]
+	if !_slab(span, of.half_x, c*x-s*z, c*ray.to_x-s*ray.to_z)||!_slab(span, of.half_y, y, ray.to_y)||
+		!_slab(span, of.half_z, s*x+c*z, s*ray.to_x+c*ray.to_z)||span[1]<0.0 { return NOTHING }
+	return span[0]>=0.0 ? span[0] : span[1]
+}
+
+fn boxes(ray: Ray, all: [PickBox]) -> PickHit {
+	var best = PickHit { number: -1, distance: NOTHING }
+	let length = ray.to_x*ray.to_x+ray.to_y*ray.to_y+ray.to_z*ray.to_z
+	if !_finite(length)||length<1e-12||!_finite(ray.x)||!_finite(ray.y)||!_finite(ray.z) { return best }
+	for i in 0..len(all) {
+		let distance = box(ray, all[i])
+		if distance<best.distance { best = PickHit { number: i, distance: distance } }
+	}
+	return best
+}
+
+test "the corner of a turned box is empty" {
+	let turned = PickBox { x: 0.0, y: 0.0, z: 0.0, half_x: 1.0, half_y: 1.0, half_z: 1.0, yaw: 0.7853982 }
+	let down = Ray { x: 0.9, y: 3.0, z: 0.9, to_x: 0.0, to_y: -1.0, to_z: 0.0 }
+	assert box(down, turned)==NOTHING
+	assert box(Ray { x: 0.0, y: 3.0, z: 0.0, to_x: 0.0, to_y: -1.0, to_z: 0.0 }, turned)==2.0
+}
+
+// ---- what a planet hides
+
+// The radius of a ball around the middle that lies inside of a closed surface; 0 without one. Corners as in `triangles`.
+fn shell_inside(at: [f32], size: int, order: [u32]) -> f32 {
+	if len(order)==0||len(order)%3!=0 { return 0.0 }
+	var inner = NOTHING
+	for i in 0..len(order)/3 {
+		if int(order[3*i])*size>=len(at)||int(order[3*i+1])*size>=len(at)||int(order[3*i+2])*size>=len(at) { return 0.0 }
+		let a = _corner(at, int(order[3*i])*size)
+		let b = _corner(at, int(order[3*i+1])*size)
+		let c = _corner(at, int(order[3*i+2])*size)
+		let n = cross(b-a, c-a)
+		let l = sqrt(dot(n, n))
+		if !_finite(l)||l<=1e-8 { return 0.0 }
+		let far = abs(dot(n, a))/l
+		if !_finite(far) { return 0.0 }
+		inner = min(inner, far)
+	}
+	return max(0.0, inner*0.995-0.01)
+}
+
+fn _corner(at: [f32], i: int) -> vec3 = vec3(at[i], at[i+1], at[i+2])
+
+// Does a ball of radius `inner` around the middle hide a ball at `center`? `ahead`: where the eye looks, `flat`: without perspective.
+fn shell_hides(eye, ahead: vec3, flat: bool, center: vec3, bound, inner: f32) -> bool {
+	if !(inner>0.0&&bound>=0.0) { return false }
+	if flat {
+		let back = -ahead
+		let along: f32 = dot(center, back)
+		let beside = center-back*along
+		return along+bound<0.0&&sqrt(dot(beside, beside))+bound<inner
+	}
+	let way = center-eye
+	let e = sqrt(dot(eye, eye))
+	let d = sqrt(dot(way, way))
+	if !(e>inner&&d>bound&&d-bound>sqrt(e*e-inner*inner)) { return false }
+	let angle = math.acosf(math.clamp(dot(way, -eye)/(d*e), -1.0, 1.0))
+	return angle+math.asinf(math.clamp(bound/d, 0.0, 1.0))<math.asinf(math.clamp(inner/e, 0.0, 1.0))
+}
+
+test "a ball behind a planet is hidden, beside it is not" {
+	let eye = vec3(0.0, 0.0, 10.0)
+	let ahead = vec3(0.0, 0.0, -1.0)
+	assert shell_hides(eye, ahead, false, vec3(0.0, 0.0, -10.0), 1.0, 5.0)
+	assert !shell_hides(eye, ahead, false, vec3(0.0, 0.0, 6.0), 1.0, 5.0)
+	assert !shell_hides(eye, ahead, true, vec3(5.0, 0.0, -10.0), 1.0, 5.0)
+}

@@ -1,0 +1,554 @@
+// The online backend of a game: what its client connects to (game.json "online"), and the files that configure the reference server
+// (docs/online-backend.md). They are made from the project, so that its queues and boards agree with the game.
+use game_data as data
+use ops
+
+const _CONFIG = "online/online.json"
+
+fn _object() -> data.Node = data.new_object()
+
+fn _truth(at: data.Node) -> bool = at.kind==data.TRUTH&&at.text=="true"
+
+fn _flag(at: data.Node, key: str) -> bool = _truth(data.member(at, key))
+
+fn _rows(at: data.Node) -> [data.Node] = at.kind==data.LIST ? at.items : []
+
+fn _rows_in(at: data.Node, key: str) -> [data.Node] = _rows(data.member(at, key))
+
+fn _whole(at: data.Node, key: str, otherwise: long) -> long {
+	let x = data.member(at, key)
+	if x.kind!=data.NUMBER { return otherwise }
+	let plain = len(x.text)<=18&&!contains(x.text, ".")&&!contains(x.text, "e")&&!contains(x.text, "E")
+	return plain ? long(x.text) : long(min(max(f64(x.text), -9.0e15), 9.0e15))
+}
+
+fn _put_text(to: data.Node, key, value: str) { data.put(to, key, data.text_of(value)) }
+
+fn _put_truth(to: data.Node, key: str, value: bool) { data.put(to, key, ops.truth(value)) }
+
+fn _put_whole(to: data.Node, key: str, value: long) {
+	data.put(to, key, data.Node { kind: data.NUMBER, text: str(value), names: [], items: [] })
+}
+
+fn _is_letter_or_digit(c: int) -> bool = c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'
+
+fn _is_id(s: str) -> bool {
+	if len(s)<1||len(s)>64 { return false }
+	for c in s { if !_is_letter_or_digit(c)&&c!='_'&&c!='.'&&c!=':'&&c!='-' { return false } }
+	return true
+}
+
+// "host:port" with a name of up to 253 letters, digits, dots and dashes.
+fn _is_endpoint(s: str) -> bool {
+	let colon = find(s, ":")
+	let digits = len(s)-colon-1
+	if colon<1||colon>253||digits<1||digits>5||!_is_letter_or_digit(s[0]) { return false }
+	for i in 0..colon { if !_is_letter_or_digit(s[i])&&s[i]!='.'&&s[i]!='-' { return false } }
+	for i in colon+1..len(s) { if s[i]<'0'||s[i]>'9' { return false } }
+	return s[colon+1]!='0'&&int(s[colon+1..])<=65535
+}
+
+fn _open(a: ops.Ask) -> str! = ops.project(a, "open a project first")
+
+// The document of a file of the project: {"exists", "size", "json", "now"}.
+fn _look(path: str) -> data.Node = ops.hand_over("ask", "json", data.text_of(path))
+
+fn _file(document: data.Node) -> str = data.indented(document, 2)+"\n"
+
+// ---- what the client connects to
+
+// {"error"} or {"configured", "compatibilityKey"} of the block, and "modes" of the project. Without a block it is the one of the project.
+fn _ask_client(block: data.Node) -> data.Node = ops.hand_over("ask", "online", block)
+
+fn _none() -> data.Node = data.Node { kind: data.NOTHING, text: "", names: [], items: [] }
+
+fn _state(block, found: data.Node) -> data.Node {
+	let out = _object()
+	data.put(out, "online", block.kind==data.OBJECT ? block : _object())
+	let bad = data.has_name(found, "error")
+	_put_truth(out, "ok", !bad)
+	for key in ["error", "configured", "compatibilityKey"] {
+		if data.has_name(found, key) { data.put(out, key, data.member(found, key)) }
+	}
+	let modes = data.member(found, "modes")
+	for i in 0..len(modes.names) { data.put(out, modes.names[i], modes.items[i]) }
+	return ops.result(out)
+}
+
+fn _project(a: ops.Ask) -> data.Node! {
+	if let found = ops.answer(a) { return _state(data.member(a.around, "manifest.online"), found) }
+	return _ask_client(_none())
+}
+
+fn _block(a: ops.Ask) -> data.Node {
+	let before = data.member(a.around, "manifest.online")
+	let out = before.kind==data.OBJECT ? before : _object()
+	_put_text(out, "url", ops.text_param(a, "url", ""))
+	if ops.has_param(a, "protocol") { _put_whole(out, "protocol", _whole(a.params, "protocol", 0)) }
+	if ops.has_param(a, "map") { _put_text(out, "map", ops.text_param(a, "map", "")) }
+	if ops.has_param(a, "autoJoin") { _put_truth(out, "autoJoin", ops.flag_param(a, "autoJoin")) }
+	if ops.has_param(a, "partyVoice") {
+		let voice = data.member(a.params, "partyVoice")
+		_put_truth(out, "partyVoice", voice.kind!=data.TRUTH||_truth(voice))
+	}
+	return out
+}
+
+fn _set_project(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	let away = ops.text_param(a, "url", "")==""
+	let block = away ? _object() : _block(a)
+	let first = away ? 0 : 1 // a new block is checked before it is saved
+	if len(got)<first { return _ask_client(block) }
+	if !away&&data.has_name(got[0], "error") {
+		let out = _object()
+		_put_truth(out, "ok", false)
+		data.put(out, "error", data.member(got[0], "error"))
+		return ops.result(out)
+	}
+	if len(got)==first {
+		let with = _object()
+		_put_text(with, "path", "online")
+		data.put(with, "value", block)
+		let run = data.new_list()
+		push(run.items, data.text_of("set_manifest"))
+		push(run.items, with)
+		return ops.hand_over("ask", "operation", run)
+	}
+	let saved = got[first]
+	let ok = data.member(saved, "ok")
+	if data.has_name(saved, "error")||ok.kind==data.TRUTH&&!_truth(ok) { return ops.result(saved) }
+	if len(got)==first+1 { return _ask_client(_none()) }
+	return _state(block, got[first+1])
+}
+
+// ---- rooms and queues
+
+fn _room_size(party: data.Node) -> long! {
+	if party.kind!=data.OBJECT { fail("parties must be an object") }
+	let given = data.member(party, "maxSize")
+	let size = given.kind==data.NUMBER ? f64(given.text) : data.has_name(party, "maxSize") ? -1.0 : 4.0
+	if !(size>=2.0&&size<=64.0&&size==floor(size)) { fail("parties.maxSize must be an integer from 2 to 64") }
+	if data.has_name(party, "publicRooms")&&data.member(party, "publicRooms").kind!=data.TRUTH { fail("parties.publicRooms must be boolean") }
+	return long(size)
+}
+
+fn _is_truth_or_absent(at: data.Node, key: str) -> bool = !data.has_name(at, key)||data.member(at, key).kind==data.TRUTH
+
+fn _fleet(nodes: data.Node) -> data.Node! {
+	if nodes.kind!=data.LIST||len(nodes.items)>16 { fail("Expected up to 16 fleet nodes") }
+	let taken: {str: bool} = {}
+	let out = data.new_list()
+	for x in nodes.items {
+		let id = data.text_in(x, "id", "")
+		let address = data.text_in(x, "address", "")
+		let control = data.text_in(x, "control", "")
+		let region = data.text_in(x, "region", "")
+		if data.has_name(x, "region")&&!_is_id(region) { fail("Invalid region ID") }
+		var ok = _is_id(id)&&_is_endpoint(address)&&_is_endpoint(control)&&_is_truth_or_absent(x, "recovery")&&_is_truth_or_absent(x, "drain")
+		for key in ["id "+id, "address "+address, "control "+control] {
+			ok = ok&&!has(taken, key)
+			taken[key] = true
+		}
+		if !ok { fail("Use unique node IDs and distinct game and control endpoints in host:port format") }
+		let node = _object()
+		_put_text(node, "id", id)
+		_put_text(node, "address", address)
+		if data.has_name(x, "recovery") { _put_truth(node, "recovery", _flag(x, "recovery")) }
+		if data.has_name(x, "region") { _put_text(node, "region", region) }
+		_put_text(node, "control", control)
+		_put_truth(node, "drain", _flag(x, "drain"))
+		push(out.items, node)
+	}
+	return out
+}
+
+// Changes with every change of the configuration.
+fn _revision(config: data.Node) -> str {
+	var h: u64 = 14695981039346656037
+	for c in data.write(config) { h = (h^u64(c))*1099511628211 }
+	return str(h)
+}
+
+fn _rooms(config: data.Node) -> data.Node! {
+	let version = _whole(config, "schema", 0)
+	if config.kind!=data.OBJECT||data.has_name(config, "schema")&&version!=1||
+		data.has_name(config, "queues")&&data.member(config, "queues").kind!=data.LIST { fail("Invalid online server configuration") }
+	let party = data.member(config, "parties")
+	let out = _object()
+	_put_whole(out, "maxSize", party.kind==data.NOTHING ? 0 : _room_size(party)?)
+	_put_truth(out, "publicRooms", _flag(party, "publicRooms"))
+	_put_text(out, "revision", _revision(config))
+	let queues = data.new_list()
+	var registered = 0
+	for q in _rows_in(config, "queues") {
+		registered += len(data.member(q, "fleet").items)
+		if registered>32 { fail("Up to 32 fleet registrations across queues") }
+		let row = _object()
+		_put_text(row, "id", data.text_in(q, "id", ""))
+		_put_text(row, "mode", data.text_in(q, "mode", "lockstep"))
+		_put_whole(row, "teamSize", _whole(q, "teamSize", 1))
+		_put_whole(row, "teams", _whole(q, "teams", 2))
+		_put_truth(row, "managed", _flag(q, "managed"))
+		_put_truth(row, "external", len(_rows_in(q, "servers"))>0)
+		if data.has_name(q, "fleet") { data.put(row, "fleet", _fleet(data.member(q, "fleet"))?) }
+		push(queues.items, row)
+	}
+	data.put(out, "queues", queues)
+	return out
+}
+
+fn _game(a: ops.Ask) -> str {
+	let id = data.member(a.around, "manifest.id")
+	return id.kind==data.TEXT ? id.text : "game"
+}
+
+fn _config(a: ops.Ask, found: data.Node) -> data.Node {
+	if _flag(found, "exists") { return data.member(found, "json") }
+	let out = _object()
+	_put_whole(out, "schema", 1)
+	_put_text(out, "game", _game(a))
+	data.put(out, "queues", data.new_list())
+	return out
+}
+
+fn _get_rooms(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	if let found = ops.answer(a) { return ops.result(_rooms(_config(a, found))?) }
+	return _look(_CONFIG)
+}
+
+// Who runs the matches of the queue `id`: the server itself, or a fleet of other machines.
+fn _host_queue(a: ops.Ask, config: data.Node, id: str) -> bool! {
+	let fleet = ops.has_param(a, "fleet")
+	let managed = data.member(a.params, "managed")
+	if id==""||(fleet ? ops.has_param(a, "managed") : managed.kind!=data.TRUTH)||ops.has_param(a, "maxSize")||ops.has_param(a, "publicRooms") {
+		fail("Specify queueId and managed separately from party settings")
+	}
+	let queues = data.new_list()
+	var known = false
+	for q in _rows_in(config, "queues") {
+		if data.text_in(q, "id", "")!=id {
+			push(queues.items, q)
+			continue
+		}
+		known = true
+		let servers = len(_rows_in(q, "servers"))
+		if fleet {
+			if _flag(q, "managed")||servers>0||data.text_in(q, "mode", "lockstep")!="lockstep" {
+				fail("Fleet requires a lockstep queue without other hosting")
+			}
+			data.put(q, "fleet", _fleet(data.member(a.params, "fleet"))?)
+			push(queues.items, q)
+			continue
+		}
+		let had = data.has_name(q, "fleet")
+		if had&&(_truth(managed)||len(data.member(q, "fleet").items)>0) { fail("Remove all fleet nodes before changing hosting") }
+		if !had&&_truth(managed)&&servers>0 { fail("Remove external servers before enabling managed hosting") }
+		let next = had ? data.without(q, "fleet") : q
+		data.put(next, "managed", managed)
+		push(queues.items, next)
+	}
+	if !known { fail("Unknown queue") }
+	data.put(config, "queues", queues)
+	return true
+}
+
+fn _set_rooms(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _look(_CONFIG) }
+	let config = _config(a, got[0])
+	let before = data.text_in(_rooms(config)?, "revision", "")
+	if ops.text_param(a, "expectedRevision", "")!=before { fail("Online configuration changed. Reload lobby settings.") }
+	if ops.has_param(a, "queueId")||ops.has_param(a, "managed")||ops.has_param(a, "fleet") {
+		_host_queue(a, config, ops.text_param(a, "queueId", ""))?
+	} else {
+		if !ops.has_param(a, "maxSize")||!ops.has_param(a, "publicRooms") { fail("Supply maxSize and publicRooms") }
+		let old = data.member(config, "parties")
+		let party = old.kind==data.OBJECT ? old : _object()
+		_put_whole(party, "maxSize", _room_size(a.params)?)
+		data.put(party, "publicRooms", data.member(a.params, "publicRooms"))
+		data.put(config, "parties", party)
+	}
+	return ops.publish([_CONFIG], [_file(config)], ".rooms-"+before, _rooms(config)?)
+}
+
+// ---- the server
+
+fn _fleet_status(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let got = ops.answers(a)
+	if len(got)==0 { return _look("online/fleet-status.json") }
+	let file = got[0]
+	let rows = data.new_list()
+	let out = _object()
+	_put_truth(out, "fresh", false)
+	data.put(out, "nodes", rows)
+	if !_flag(file, "exists") { return ops.result(out) }
+	if _whole(file, "size", 0)>1048576 { fail("Invalid fleet status") }
+	let status = data.member(file, "json")
+	let at = _whole(status, "at", 0)
+	let now = _whole(file, "now", 0)
+	if _whole(status, "schema", 0)!=1||at<=0||at>now||now-at>10000||data.member(status, "nodes").kind!=data.LIST { return ops.result(out) }
+	for n in _rows_in(status, "nodes") {
+		let row = _object()
+		for key in ["queue", "id", "state"] { _put_text(row, key, data.text_in(n, key, "")) }
+		for key in ["running", "capacity", "clients", "latencyMs"] { _put_whole(row, key, _whole(n, key, 0)) }
+		for key in ["checkpoints", "recovering"] { if _whole(n, key, -1)>=0 { _put_whole(row, key, _whole(n, key, 0)) } }
+		let worker = data.text_in(n, "worker", "")
+		if contains(["idle", "running", "paused", "draining"], worker) {
+			_put_text(row, "worker", worker)
+			for key in ["cpuTenths", "rssKiB"] { _put_whole(row, key, _whole(n, key, -1)) }
+		}
+		push(rows.items, row)
+	}
+	_put_truth(out, "fresh", true)
+	return ops.result(out)
+}
+
+struct _Boards { server, meta: data.Node }
+
+fn _boards(a: ops.Ask) -> _Boards! {
+	let out = _Boards { server: _object(), meta: _object() }
+	for b in _rows_in(a.params, "leaderboards") {
+		let id = data.text_in(b, "id", "")
+		let update = data.text_in(b, "update", "best")
+		if !_is_id(id) { fail("leaderboard id: 1..64 of A-Z a-z 0-9 _ . : -") }
+		if !contains(["best", "latest", "sum"], update) { fail("leaderboard "+id+": update best, latest or sum") }
+		let spec = _object()
+		_put_truth(spec, "clientScores", _flag(b, "clientScores"))
+		data.put(out.server, id, spec)
+		let meta = _object()
+		_put_text(meta, "update", update)
+		if _flag(b, "ascending") { _put_truth(meta, "ascending", true) }
+		data.put(out.meta, id, meta)
+	}
+	return out
+}
+
+fn _servers(q: data.Node, id: str) -> data.Node! {
+	let out = data.new_list()
+	for s in _rows_in(q, "servers") {
+		let address = data.text_in(s, "address", "")
+		if !contains(address, ":") { fail("queue "+id+": server address host:port") }
+		let row = _object()
+		_put_text(row, "address", address)
+		let control = data.text_in(s, "control", "")
+		if control!="" { _put_text(row, "control", control) }
+		push(out.items, row)
+	}
+	return out
+}
+
+fn _queue(a: ops.Ask, q, boards: data.Node, exact: bool) -> data.Node! {
+	let id = data.text_in(q, "id", "")
+	let mode = data.text_in(q, "mode", "lockstep")
+	if !_is_id(id) { fail("queue id: 1..64 of A-Z a-z 0-9 _ . : -") }
+	if mode!="lockstep"&&mode!="authoritative" { fail("queue "+id+": mode lockstep or authoritative") }
+	if mode=="lockstep"&&!exact {
+		fail("queue "+id+" is lockstep, but the project's numeric mode is not explicitly deterministic "+
+			"(set it with lockstep_project_set mode=lockstep setDeterministic=true, or use mode authoritative)")
+	}
+	let teams = _whole(q, "teams", 2)
+	let size = _whole(q, "teamSize", 1)
+	if teams<1||teams>16||size<1||size>64||teams*size>64 { fail("queue "+id+": teams 1..16, teamSize 1..64, at most 64 players") }
+	let board = data.text_in(q, "board", "")
+	if board!=""&&!data.has_name(boards, board) { fail("queue "+id+": board "+board+" is not in leaderboards") }
+	let out = _object()
+	_put_text(out, "id", id)
+	_put_text(out, "mode", mode)
+	_put_whole(out, "teams", teams)
+	_put_whole(out, "teamSize", size)
+	for key in ["ratingRange", "ratingWidenPerSec", "botFillSec", "ticketSeconds", "queueTimeoutSec"] {
+		if data.has_name(q, key) { _put_whole(out, key, _whole(q, key, 0)) }
+	}
+	if board!="" { _put_text(out, "board", board) }
+	let servers = _servers(q, id)?
+	if data.has_name(q, "managed") {
+		let managed = data.member(q, "managed")
+		if managed.kind!=data.TRUTH||_truth(managed)&&len(servers.items)>0 {
+			fail("managed must be boolean and cannot enable hosting with external servers")
+		}
+		data.put(out, "managed", managed)
+	}
+	if data.has_name(q, "fleet") {
+		if mode!="lockstep"||_flag(q, "managed")||len(servers.items)>0 { fail("Incompatible fleet hosting") }
+		data.put(out, "fleet", _fleet(data.member(q, "fleet"))?)
+	}
+	data.put(out, "servers", servers)
+	let match_setup = _object()
+	_put_text(match_setup, "gameId", _game(a))
+	_put_text(match_setup, "mapId", data.text_in(q, "mapId", id))
+	if data.has_name(q, "map") { data.put(match_setup, "map", data.member(q, "map")) }
+	_put_whole(match_setup, "tickRate", _whole(q, "tickRate", 20))
+	_put_whole(match_setup, "joinTimeoutMs", _whole(q, "joinTimeoutMs", 30000))
+	_put_whole(match_setup, "maxDurationSec", _whole(q, "maxDurationSec", 1800))
+	data.put(out, "allocate", match_setup)
+	return out
+}
+
+fn _saves(given: data.Node) -> data.Node! {
+	let slots = _whole(given, "slots", 8)
+	let bytes = _whole(given, "maxBytes", 1048576)
+	if slots<1||slots>256||bytes<1||bytes>3145728 { fail("saves: slots 1..256, maxBytes 1..3 MiB") }
+	let out = _object()
+	_put_whole(out, "slots", slots)
+	_put_whole(out, "maxBytes", bytes)
+	return out
+}
+
+fn _voice(given: data.Node, parties: bool) -> data.Node! {
+	if !parties { fail("voice needs parties (party voice rooms)") }
+	let relays = data.new_list()
+	for r in _rows_in(given, "relays") {
+		if r.kind!=data.TEXT||!contains(r.text, ":") { fail("voice.relays: host:port of nemi_voicerelay") }
+		push(relays.items, r)
+	}
+	if len(relays.items)==0 { fail("voice.relays: one or more host:port of nemi_voicerelay") }
+	let minutes = _whole(given, "ticketMinutes", 240)
+	if minutes<1||minutes>1440 { fail("voice.ticketMinutes: 1..1440") }
+	let out = _object()
+	data.put(out, "relays", relays)
+	_put_whole(out, "ticketMinutes", minutes)
+	return out
+}
+
+fn _set_server(a: ops.Ask) -> data.Node! {
+	let got = ops.answers(a)
+	if len(got)==0 { return _ask_client(_none()) }
+	let exact = _flag(data.member(got[0], "modes"), "lockstepQueuesAllowed")
+	let boards = _boards(a)?
+	let queues = data.new_list()
+	for q in _rows_in(a.params, "queues") { push(queues.items, _queue(a, q, boards.server, exact)?) }
+	let config = _object()
+	_put_whole(config, "schema", 1)
+	_put_text(config, "game", _game(a))
+	let saves = data.member(a.params, "saves")
+	if saves.kind==data.OBJECT { data.put(config, "saves", _saves(saves)?) }
+	data.put(config, "leaderboards", boards.server)
+	data.put(config, "queues", queues)
+	let given = data.member(a.params, "parties")
+	if given.kind==data.OBJECT {
+		let party = _object()
+		_put_whole(party, "maxSize", _room_size(given)?)
+		if data.has_name(given, "publicRooms") { data.put(party, "publicRooms", data.member(given, "publicRooms")) }
+		data.put(config, "parties", party)
+	}
+	let voice = data.member(a.params, "voice")
+	let talks = voice.kind==data.OBJECT
+	if talks { data.put(config, "voice", _voice(voice, given.kind==data.OBJECT)?) }
+	let meta = _object()
+	_put_whole(meta, "version", 1)
+	data.put(meta, "economy", _object())
+	data.put(meta, "boards", boards.meta)
+	_open(a)?
+	_rooms(config)?
+	let dir = ops.text_param(a, "dir", "online")
+	let to = dir+"/online.json"
+	let meta_to = dir+"/meta-service.json"
+	let out = _object()
+	_put_truth(out, "ok", true)
+	_put_text(out, "config", to)
+	_put_text(out, "metaConfig", meta_to)
+	_put_text(out, "serve", "python3 tools/online/server.py --db online.sqlite serve --config "+to+
+		" --meta-binary nemi_meta_service --meta-config "+meta_to+
+		" --battle-tool nemi_battle --server-key-file server.key --control-key-file control.key"+
+		(talks ? " --voice-tool nemi_voicerelay --voice-key-file relay.key" : ""))
+	_put_whole(out, "queues", long(len(queues.items)))
+	_put_whole(out, "leaderboards", long(len(boards.server.items)))
+	return ops.publish([to, meta_to], [_file(config), _file(meta)], "", out)
+}
+
+fn _get_server(a: ops.Ask) -> data.Node! {
+	_open(a)?
+	let dir = ops.text_param(a, "dir", "online")
+	let got = ops.answers(a)
+	if len(got)==0 { return _look(dir+"/online.json") }
+	if !_flag(got[0], "exists") { fail("no file online.json (write it with online_server_config_set)") }
+	if len(got)==1 { return _look(dir+"/meta-service.json") }
+	let out = _object()
+	data.put(out, "config", data.member(got[0], "json"))
+	data.put(out, "metaConfig", data.member(got[1], "json"))
+	return ops.result(out)
+}
+
+// ---- the table
+
+fn table() -> [ops.Op] {
+	return [
+		ops.Op {
+			name: "online_fleet_status",
+			about: "Read local matchmaker fleet telemetry without control keys.",
+			schema: @"{""type"":""object"",""properties"":{},""additionalProperties"":false}",
+			needs: "",
+			run: _fleet_status,
+		},
+		ops.Op {
+			name: "online_rooms_get",
+			about: "Read lobby capacity, public room discovery and team queue summaries for the current project.",
+			schema: @"{""type"":""object"",""properties"":{}}",
+			needs: "manifest.id",
+			run: _get_rooms,
+		},
+		ops.Op {
+			name: "online_rooms_set",
+			about: "Set party capacity and public room discovery in online/online.json. Read online_rooms_get first. Alternatively set "+
+				"queueId and managed for one queue without external servers. Use queueId and fleet "+
+				"[{id,address,control,drain,region?,recovery?}] for remote lockstep placement. A region enables player probes to "+
+				"the game address.",
+			schema: @"{""type"":""object"",""required"":[""expectedRevision""],""properties"":{""queueId"":{""type"":""string""},"+
+				@"""managed"":{""type"":""boolean""},""fleet"":{""type"":""array"",""items"":{""type"":""object""}},"+
+				@"""maxSize"":{""type"":""integer"",""minimum"":2,""maximum"":64},""publicRooms"":{""type"":""boolean""},"+
+				@"""expectedRevision"":{""type"":""string""}}}",
+			needs: "manifest.id",
+			run: _set_rooms,
+		},
+		ops.Op {
+			name: "online_project_get",
+			about: "The project's online backend settings (game.json online: url, protocol, map, autoJoin), whether they are valid, "+
+				"the compatibility key this build sends to matchmaking, and whether lockstep queues are allowed (they need "+
+				"simulation.numericMode deterministic set explicitly; float builds are refused by lockstep queues).",
+			schema: @"{""type"":""object"",""properties"":{}}",
+			needs: "manifest.online",
+			run: _project,
+		},
+		ops.Op {
+			name: "online_project_set",
+			about: "Set game.json online (what the game client's online.* Lua table connects to): url (https://, or http:// on "+
+				"localhost for local tests), protocol (the game's own network protocol number in the compatibility key), map "+
+				"(default map id of the key), autoJoin (join the battle as soon as matchmaking finds a match), partyVoice (join the "+
+				"party's voice room when game.json voice is on; default true). Validated, then saved through set_manifest "+
+				"(undoable). An empty url removes the block.",
+			schema: @"{""type"":""object"",""properties"":{""url"":{""type"":""string""},""protocol"":{""type"":""integer"","+
+				@"""minimum"":0},""map"":{""type"":""string""},""autoJoin"":{""type"":""boolean""},"+
+				@"""partyVoice"":{""type"":""boolean""}},""required"":[""url""]}",
+			needs: "manifest.online",
+			run: _set_project,
+		},
+		ops.Op {
+			name: "online_server_config_set",
+			about: "Write the reference online server's configuration for this project (tools/online/server.py serve --config): queues "+
+				"[{id, mode lockstep|authoritative, teams, teamSize, board, managed (local pool, no external servers), servers "+
+				"[{address, control}], map {file, dataHash, slotTeams} or a map file name, ratingRange, botFillSec}], leaderboards "+
+				"[{id, update best|latest|sum, clientScores}], saves {slots, maxBytes}, parties {maxSize, publicRooms} (players who "+
+				"queue together on one team and share a voice room), voice {relays [host:port of nemi_voicerelay], ticketMinutes} "+
+				"(party voice; needs parties). Also writes the meta service definition with the boards (serve --meta-config). "+
+				"Lockstep queues are refused unless the project's numeric mode is explicitly deterministic. dir: project-relative "+
+				"folder (default 'online'). Returns the files and the serve command.",
+			schema: @"{""type"":""object"",""properties"":{""queues"":{""type"":""array"",""items"":{""type"":""object""}},"+
+				@"""leaderboards"":{""type"":""array"",""items"":{""type"":""object""}},""saves"":{""type"":""object""},"+
+				@"""parties"":{""type"":""object""},""voice"":{""type"":""object""},""dir"":{""type"":""string""}}}",
+			needs: "manifest.id",
+			run: _set_server,
+		},
+		ops.Op {
+			name: "online_server_config_get",
+			about: "Read the reference online server's configuration of this project (written by online_server_config_set): queues, "+
+				"leaderboards and save limits, plus the meta service boards. dir: project-relative folder (default 'online').",
+			schema: @"{""type"":""object"",""properties"":{""dir"":{""type"":""string""}}}",
+			needs: "",
+			run: _get_server,
+		},
+	]
+}

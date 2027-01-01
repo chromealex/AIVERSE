@@ -1,0 +1,203 @@
+// The rules of the game services one by one (engine/fledge/meta_*.fdg); all together: tests/meta/story.json.
+use json
+use meta_boards as boards
+use meta_chats as chats
+use meta_data as base
+use meta_difficulty as difficulty
+use meta_economy as purse
+use meta_host as host
+use meta_rating as rating
+
+fn at(source: str) -> json.Value = base.read(source)??json.Null
+
+fn code(r: base.Code!base.Refusal) -> base.Code {
+	if let c = r { return c } else e {
+		match e { Refused(c, why) => return c }
+	}
+}
+
+fn economy() -> json.Value = at(@"{""assets"":{""gold"":{""cap"":1000},""gems"":{""cap"":100},""sword"":{""cap"":1},""energy"":{""cap"":10}},
+""offers"":{""sword"":{""cost"":{""gold"":100},""reward"":{""sword"":1},""limit"":1},
+""sale"":{""cost"":{""gold"":10},""reward"":{""gems"":1},""limit"":2,""cooldown"":5,""schedule"":{""period"":100,""duration"":50},""condition"":{""minimum"":{""level"":2}}},
+""iap"":{""product"":""gems_pack"",""reward"":{""gems"":10},""limit"":1,""schedule"":{""end"":10}}},
+""tracks"":{""wins"":{""metric"":""wins"",""thresholds"":[1,3],""rewards"":[{""gold"":10},{""gold"":20}]},
+""weekly"":{""metric"":""wins"",""thresholds"":[2],""rewards"":[{""gems"":5}],""schedule"":{""period"":100}},
+""pass"":{""metric"":""xp"",""premiumTag"":""premium"",""thresholds"":[10],""rewards"":[{""gems"":1}]}},
+""daily"":{""login"":{""period"":100,""rewards"":[{""gold"":1},{""gold"":2}]}},
+""energy"":{""stamina"":{""asset"":""energy"",""cap"":10,""amount"":3,""interval"":10}}}")
+
+fn who(now: long) -> purse.Context {
+	let c = purse.context(now, "p")
+	c.values["level"] = 2
+	return c
+}
+
+fn rich() -> json.Value {
+	let p = purse.new_profile("p")
+	assert code(purse.transact(economy(), p, "start", {}, {"gold": 200}))==base.Ok
+	return p
+}
+
+fn has_now(p: json.Value, asset: str) -> long = base.whole(p["balances"], asset)
+
+test "shop, limits, seasons and rewards" {
+	let e = economy()
+	assert host.wrong("economy", json.write(e))==""
+	let p = rich()
+	assert code(purse.buy(e, p, "sword", who(0), "buy"))==base.Ok
+	assert has_now(p, "gold")==100
+	assert code(purse.buy(e, p, "sword", who(0), "buy"))==base.Duplicate
+	assert code(purse.buy(e, p, "sale", who(0), "buy"))==base.Conflict
+	assert code(purse.buy(e, p, "sword", who(0), "buy2"))==base.Unavailable
+	let before = json.write(p)
+	assert code(purse.transact(e, p, "over", {"gold": 1}, {"sword": 1}))==base.Limit
+	assert code(purse.transact(e, p, "bad", {"gold": 101}, {}))==base.Insufficient
+	assert code(purse.transact(e, p, "bad", {}, {"missing": 1}))==base.Invalid
+	assert json.write(p)==before
+	assert code(purse.buy(e, p, "sale", who(0), "sale1"))==base.Ok
+	assert code(purse.buy(e, p, "sale", who(4), "sale2"))==base.Unavailable
+	assert code(purse.buy(e, p, "sale", who(5), "sale2"))==base.Ok
+	assert code(purse.buy(e, p, "sale", who(10), "sale3"))==base.Unavailable
+	assert code(purse.buy(e, p, "sale", who(100), "sale3"))==base.Ok
+	assert code(purse.buy(e, p, "iap", who(0), "fake"))==base.Denied
+	assert code(purse.fulfill(e, p, "iap", who(100), "store:paid"))==base.Ok
+	assert code(purse.fulfill(e, p, "iap", who(100), "store:paid"))==base.Duplicate
+	assert code(purse.record_event(e, p, "wins", 1, who(5), "match1"))==base.Ok
+	assert code(purse.record_event(e, p, "wins", 1, who(10), "match2"))==base.Ok
+	assert code(purse.claim(e, p, "weekly", 0, who(10), "weekly"))==base.Ok
+	assert code(purse.claim(e, p, "weekly", 0, who(100), "weekly2"))==base.Insufficient
+	assert code(purse.claim(e, p, "wins", 0, who(0), "wins"))==base.Ok
+	assert code(purse.claim(e, p, "wins", 0, who(0), "wins2"))==base.Duplicate
+	assert code(purse.record(p, "xp", 10, "xp"))==base.Ok
+	assert code(purse.claim(e, p, "pass", 0, who(0), "pass"))==base.Unavailable
+	let premium = who(0)
+	premium.tags["premium"] = true
+	assert code(purse.claim(e, p, "pass", 0, premium, "pass"))==base.Ok
+	assert host.wrong_profile(json.write(e), json.write(p))==""
+}
+
+test "daily rewards, energy and mail" {
+	let e = economy()
+	let p = rich()
+	assert code(purse.claim_daily(e, p, "login", 0, "d0"))==base.Ok
+	assert code(purse.claim_daily(e, p, "login", 99, "d1"))==base.Unavailable
+	assert code(purse.claim_daily(e, p, "login", 100, "d1"))==base.Ok
+	assert base.whole(p["daily"]["login"], "streak")==2
+	assert code(purse.claim_daily(e, p, "login", 300, "d3"))==base.Ok
+	assert base.whole(p["daily"]["login"], "streak")==1
+	for step in [[0, 0], [9, 0], [10, 3], [35, 9], [40, 10]] {
+		assert code(purse.regenerate(e, p, "stamina", long(step[0])))==base.Ok
+		assert has_now(p, "energy")==long(step[1])
+	}
+	assert code(purse.regenerate(e, p, "stamina", 39))==base.Conflict
+	let m = purse.Mail { id: "gift", reward: {"gold": 5}, expires: 100, metadata: base.nothing() }
+	assert code(purse.deliver(e, p, m))==base.Ok
+	assert code(purse.deliver(e, p, m))==base.Duplicate
+	assert code(purse.claim_mail(e, p, "gift", 100, "mail"))==base.Unavailable
+	assert code(purse.claim_mail(e, p, "gift", 99, "mail"))==base.Ok
+}
+
+test "orders of real money" {
+	let e = economy()
+	let p = rich()
+	assert code(purse.reserve_order(e, p, "iap", who(0), "order1"))==base.Ok
+	assert code(purse.reserve_order(e, p, "iap", who(0), "order1"))==base.Duplicate
+	assert code(purse.reserve_order(e, p, "iap", who(0), "order2"))==base.Unavailable
+	base.take(e["offers"], "iap")
+	assert code(purse.fulfill_order(e, p, "order1", "provider:token"))==base.Ok
+	assert has_now(p, "gems")==10
+	assert code(purse.fulfill_order(e, p, "order1", "provider:token"))==base.Duplicate
+	assert code(purse.cancel_order(p, "order1"))==base.Conflict
+	assert code(purse.fulfill_order(e, p, "order1", "provider:other"))==base.Conflict
+	assert code(purse.fulfill_order(e, p, "other", "provider:token"))==base.Conflict
+	let q = rich()
+	assert code(purse.reserve_order(economy(), q, "iap", who(0), "c"))==base.Ok
+	assert code(purse.cancel_order(q, "c"))==base.Ok
+	assert code(purse.cancel_order(q, "c"))==base.Duplicate
+	assert code(purse.fulfill_order(economy(), q, "c", "provider:c"))==base.Conflict
+	assert code(purse.reserve_order(economy(), q, "iap", who(0), "c"))==base.Conflict
+	assert code(purse.reserve_order(economy(), q, "iap", who(0), "new"))==base.Ok
+}
+
+test "boards" {
+	let how = at(@"{""update"":""sum"",""rank"":""competition"",""season"":{""period"":100}}")
+	let b = boards.new_board()
+	for s in ["b", "a", "c"] { assert code(boards.submit(how, b, s, s=="c" ? 5 : 10, 0, s))==base.Ok }
+	let p = boards.page(how, b, 0, 0, 50, {})
+	assert p.total==3&&p.entries[0].player=="a"&&p.entries[1].rank==1&&p.entries[2].rank==3
+	assert code(boards.submit(how, b, "b", 10, 0, "b"))==base.Duplicate
+	assert code(boards.submit(how, b, "b", 11, 0, "b"))==base.Conflict
+	assert code(boards.submit(how, b, "b", 1, 0, "b2"))==base.Ok
+	assert boards.around(how, b, 0, "b", 0, {}).entries[0].score==11
+	assert boards.page(how, b, 0, 0, 10, {"a": true, "c": true}).entries[1].rank==2
+	assert boards.around(how, b, 0, "c", 0, {"a": true, "c": true}).entries[0].rank==2
+	assert len(boards.page(how, b, 0, 999, 50, {}).entries)==0
+	assert len(boards.page(how, b, 100, 0, 50, {}).entries)==0
+	let low = at(@"{""ascending"":true,""rank"":""dense""}")
+	let t = boards.new_board()
+	assert code(boards.submit(low, t, "p", 9, 0, "1"))==base.Ok
+	assert code(boards.submit(low, t, "p", 10, 0, "2"))==base.Ok
+	assert boards.page(low, t, 0, 0, 50, {}).entries[0].score==9
+}
+
+fn may(player, verb: str) -> bool = player!="outsider"&&(verb!="delete"||player=="admin")
+
+fn clean(kind, words: str) -> bool = words!="spam"
+
+test "chats" {
+	let how = at(@"{""maxHistory"":3,""cooldown"":5,""retention"":100}")
+	let c = chats.new_chat()
+	let say: fn(str, str, long, str) -> base.Code = (player, words, now, id) => code(chats.send(how, c, player, "text", words, now, id, may, clean))
+	assert say("a", "Привет", 0, "1")==base.Ok
+	assert say("a", "Привет", 4, "1")==base.Duplicate
+	assert say("a", "two", 4, "2")==base.Limit
+	assert say("a", "two", 5, "2")==base.Ok
+	assert say("b", "spam", 5, "3")==base.Denied
+	assert say("b", "hi", 5, "3")==base.Ok
+	assert len(chats.history(how, c, "outsider", 5, 0, 50, may))==0
+	assert chats.unread(how, c, "reader", 5, may)==3
+	assert code(chats.mark_read(c, "reader", 1, may))==base.Ok
+	assert chats.unread(how, c, "reader", 5, may)==2
+	assert !base.good(code(chats.mark_read(c, "reader", 4, may)))
+	assert chats.history(how, c, "reader", 5, 3, 1, may)[0].sequence==2
+	chats.block(c, "reader", "a", true)
+	assert len(chats.history(how, c, "reader", 5, 0, 50, may))==1
+	assert chats.unread(how, c, "reader", 5, may)==1
+	assert code(chats.report(c, "reader", 3, may))==base.Ok
+	assert code(chats.report(c, "reader", 3, may))==base.Duplicate
+	assert code(chats.delete_message(c, "a", 3, may))==base.Denied
+	assert code(chats.delete_message(c, "admin", 3, may))==base.Ok
+	assert chats.unread(how, c, "reader", 5, may)==0
+	chats.mute(c, "a", 20)
+	assert say("a", "muted", 10, "muted")==base.Denied
+	assert len(chats.history(how, c, "reader", 105, 0, 50, may))==0
+	assert say("a", "ok", 20, "4")==base.Ok
+	assert len(chats.history(how, c, "admin", 20, 0, 50, may))==3
+}
+
+test "ratings" {
+	let r = rating.glicko2(rating.Rating { value: 1500.0, deviation: 200.0, volatility: 0.06 }, [rating.Game { opponent: 1400.0, deviation: 30.0, score: 1.0 }, rating.Game { opponent: 1550.0, deviation: 100.0, score: 0.0 }, rating.Game { opponent: 1700.0, deviation: 300.0, score: 0.0 }], 0.5)??rating.Rating { value: 0.0, deviation: 0.0, volatility: 0.0 }
+	assert abs(r.value-1464.06)<0.01&&abs(r.deviation-151.52)<0.01&&abs(r.volatility-0.059996)<0.000001
+	assert (rating.elo(1500.0, 1500.0, 1.0, 32.0)??0.0)==1516.0
+}
+
+test "experiments, settings and difficulty" {
+	assert purse.cohort("p", "test", [0, 100])==1&&purse.cohort("p", "test", [0, 0])==2
+	let made = purse.settings(at(@"{""x"":1,""nested"":{""a"":1,""b"":2}}"), who(0), [purse.Variant { condition: base.nothing(), priority: 0, patch: at(@"{""nested"":{""a"":null,""b"":3}}") }])
+	assert json.write(base.canonical(made))==@"{""nested"":{""b"":3},""x"":1}"
+	assert !purse.matches(at(@"{""minimum"":{""missing"":0}}"), who(0))
+	let when = at(@"{""start"":10,""end"":100,""period"":20,""duration"":5}")
+	assert join(map([9, 10, 14, 15, 30, 100], t => purse.active(when, long(t)) ? "1" : "0"), "")=="011010"
+	let curve = at(@"{""presets"":[""entry""],""experiment"":{""id"":""curve1"",""percentB"":40,""variant"":{""presets"":[""other""]}}}")
+	assert difficulty.arm(curve, "", false)==""&&difficulty.arm(curve, "p", true)==""
+	var arms = ""
+	for i in 0..100 { arms = arms+difficulty.arm(curve, $"{i}", false) }
+	assert contains(arms, "A")&&contains(arms, "B")&&len(arms)==100
+	let w = difficulty.window(json.Obj({"id": json.Str("demo"), "difficultyCurve": curve}))
+	assert !difficulty.record(w, "p", true, 1, 1, true)&&!difficulty.record(w, "p", false, 2, 1, true)&&!difficulty.record(w, "p", false, 1, 2, true)
+	assert base.is_null(difficulty.report(w, 1))
+	assert difficulty.record(w, "private-key", false, 1, 1, true)
+	let report = difficulty.report(w, 10)
+	assert base.size(report["rows"])==1&&base.whole(json.items(report["rows"])[0], "firstLosses")==1&&base.whole(report, "capturedAt")==10
+	assert !contains(json.write(report), "private-key")
+}

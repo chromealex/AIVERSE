@@ -45,7 +45,7 @@ int main() {
                   bytes(R"({"version":"1","spectraFx":{"entities":{"unit":{"attach":[{"effect":"a","when":"sometimes"}]}}}})"),
                   &why) && why.find("when") != std::string::npos, "bad attach condition refused");
         check(!parseEntityEffectsCandidate(bytes("not json")), "non-JSON refused");
-        check(!parseEntityEffectsCandidate(bytes(std::string(MaxEntityEffectsPayload + 1, ' '))), "oversized refused");
+        check(!parseEntityEffectsCandidate(bytes(std::string(64 * 1024 + 1, ' '))), "oversized refused");
     }
     // ---- adapter routing next to the per-effect adapter
     {

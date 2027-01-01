@@ -1,0 +1,258 @@
+// Shapes the points of a mesh by hand and all at once: brushes that raise, smooth, flatten or protect what is near them, smoothing
+// that keeps the volume, and noise along the normals (libraries/include/nemilib/modeling/Sculpt.h, MeshOps.h). Two points of the
+// same place are one here (mesh_edit.net), so that no seam opens.
+// GPU-TWIN: engine/compute/shaders/sculpt.fdg and mesh_points.fdg, compared in tests/render/compute_gpu_sculpt_fixture.h and
+// compute_gpu_modeling_fixture.h.
+use math
+use noise as noises
+
+const RAISE = 0
+const SMOOTH = 1
+const FLATTEN = 2
+const PROTECT = 3
+const PROTECT_OTHERS = 4
+const PROTECT_NONE = 5
+
+const _ONE = 65536.0
+
+// Where a hand has been on the surface.
+value struct BrushPoint {
+	at, normal: vec3
+	pressure: f32
+}
+
+// One touch. sides: 2 bits for each axis: 1 only where it is not negative, 2 only where it is.
+value struct BrushTouch {
+	center, normal: vec3
+	radius, strength, way: f32
+	brush, sides: int
+}
+
+value struct BrushStroke {
+	brush: int
+	way, radius, strength, spacing: f32
+	mirrors: int // a bit for each axis
+}
+
+fn unit(v: vec3) -> vec3 {
+	let long: f32 = math.sqrt(dot(v, v))
+	return long>1e-8 ? v*(1.0/long) : vec3(0.0, 1.0, 0.0)
+}
+
+// The touches in the order in which they are made: each with its images in the mirrors after it.
+fn touches(s: BrushStroke, points: [BrushPoint]) -> [BrushTouch] {
+	let out: [BrushTouch] = []
+	if s.brush==PROTECT_OTHERS||s.brush==PROTECT_NONE {
+		push(out, BrushTouch { center: vec3(0.0, 0.0, 0.0), normal: vec3(0.0, 1.0, 0.0), radius: 0.1, strength: 0.5, way: 1.0, brush: s.brush, sides: 0 })
+		return out
+	}
+	if len(points)==0 { return out }
+	let step: f32 = max(f32(1e-6), s.spacing*s.radius)
+	_mirrored(s, points[0], out)
+	var gone: f32 = 0.0 // since the last touch
+	for i in 1..len(points) {
+		let a = points[i-1]
+		let b = points[i]
+		let d = b.at-a.at
+		let long: f32 = math.sqrt(dot(d, d))
+		let first: f32 = step-gone
+		var k = 0
+		// a little more than the way: one that ends at a point stays in spite of rounding
+		while first+f32(k)*step<=long+f32(1e-4)*step {
+			let t: f32 = long>0.0 ? min(f32(1.0), (first+f32(k)*step)/long) : f32(0.0)
+			_mirrored(s, BrushPoint { at: a.at+d*t, normal: unit(a.normal+(b.normal-a.normal)*t), pressure: a.pressure+(b.pressure-a.pressure)*t }, out)
+			k++
+		}
+		gone = k>0 ? max(f32(0.0), long-(first+f32(k-1)*step)) : gone+long
+	}
+	return out
+}
+
+fn _mirrored(s: BrushStroke, p: BrushPoint, out: [BrushTouch]) {
+	let normal = unit(p.normal)
+	for mirror in 0..8 {
+		if mirror&~s.mirrors!=0 { continue }
+		var center = p.at
+		var turned = normal
+		var sides = 0
+		if s.mirrors&1!=0 {
+			sides |= (p.at.x>=0.0)!=(mirror&1!=0) ? 1 : 2
+			if mirror&1!=0 {
+				center.x = -center.x
+				turned.x = -turned.x
+			}
+		}
+		if s.mirrors&2!=0 {
+			sides |= (p.at.y>=0.0)!=(mirror&2!=0) ? 4 : 8
+			if mirror&2!=0 {
+				center.y = -center.y
+				turned.y = -turned.y
+			}
+		}
+		if s.mirrors&4!=0 {
+			sides |= (p.at.z>=0.0)!=(mirror&4!=0) ? 16 : 32
+			if mirror&4!=0 {
+				center.z = -center.z
+				turned.z = -turned.z
+			}
+		}
+		push(out, BrushTouch { center, normal: turned, radius: s.radius, strength: s.strength*min(max(p.pressure, 0.0), 1.0), way: s.way, brush: s.brush, sides })
+	}
+}
+
+fn _on_side(side: int, a: f32) -> bool = side==0||(side==1 ? a>=0.0 : side==2 ? a<0.0 : true)
+
+// What smoothing changes, kept until all points have been looked at.
+struct _Moved {
+	which: [int]
+	to: [vec4]
+}
+
+// `state` is {place, how much it is protected} of each point; those next to point i are neighbours[starts[i]..starts[i+1]].
+fn apply(state: [vec4], starts, neighbours: [int], touches: [BrushTouch]) {
+	let moved = _Moved { which: [], to: [] }
+	for t in touches { _touch(state, starts, neighbours, t, moved) }
+}
+
+fn _touch(state: [vec4], starts, neighbours: [int], t: BrushTouch, moved: _Moved) {
+	if t.brush>=PROTECT_OTHERS {
+		for i in 0..len(state) { state[i].w = t.brush==PROTECT_OTHERS ? 1.0-state[i].w : 0.0 }
+		return
+	}
+	let square: f32 = t.radius*t.radius
+	let n = t.normal
+	var found = 0
+	for i in 0..len(state) {
+		let v = state[i]
+		let dx: f32 = v.x-t.center.x
+		let dy: f32 = v.y-t.center.y
+		let dz: f32 = v.z-t.center.z
+		let d2: f32 = dx*dx+dy*dy+dz*dz
+		if !(d2<square) { continue }
+		if t.sides!=0&&!(_on_side(t.sides&3, v.x)&&_on_side(t.sides>>2&3, v.y)&&_on_side(t.sides>>4&3, v.z)) { continue }
+		let q: f32 = 1.0-d2/square
+		let force: f32 = t.strength*q*q
+		if t.brush==PROTECT {
+			state[i].w = min(max(v.w+t.way*force, 0.0), 1.0)
+			continue
+		}
+		let w: f32 = force*(1.0-v.w)
+		if t.brush==RAISE {
+			let m: f32 = t.way*w*t.radius*0.1
+			state[i] = vec4(v.x+n.x*m, v.y+n.y*m, v.z+n.z*m, v.w)
+		} else if t.brush==FLATTEN {
+			let h: f32 = (dx*n.x+dy*n.y+dz*n.z)*w
+			state[i] = vec4(v.x-n.x*h, v.y-n.y*h, v.z-n.z*h, v.w)
+		} else {
+			let first = starts[i]
+			let end = starts[i+1]
+			if first==end { continue }
+			var x: f32 = 0.0
+			var y: f32 = 0.0
+			var z: f32 = 0.0
+			for k in first..end {
+				let o = state[neighbours[k]]
+				x += o.x
+				y += o.y
+				z += o.z
+			}
+			let share: f32 = 1.0/f32(end-first)
+			let to = vec4(v.x+w*(x*share-v.x), v.y+w*(y*share-v.y), v.z+w*(z*share-v.z), v.w)
+			if found<len(moved.which) {
+				moved.which[found] = i
+				moved.to[found] = to
+			} else {
+				push(moved.which, i)
+				push(moved.to, to)
+			}
+			found++
+		}
+	}
+	for k in 0..found { state[moved.which[k]] = moved.to[k] }
+}
+
+// Every point goes a part of the way to the middle of those next to it; `kept` stay where they are, and so do points without others.
+fn smooth(points: [vec3], starts, neighbours: [int], kept: [u8], factor: f32, out: [vec3]) {
+	for i in 0..len(points) {
+		let p = points[i]
+		let first = starts[i]
+		let end = starts[i+1]
+		if first==end||len(kept)>0&&kept[i]!=0 {
+			out[i] = p
+			continue
+		}
+		var x: f32 = 0.0
+		var y: f32 = 0.0
+		var z: f32 = 0.0
+		for k in first..end {
+			let o = points[neighbours[k]]
+			x += o.x
+			y += o.y
+			z += o.z
+		}
+		let share: f32 = 1.0/f32(end-first)
+		out[i] = vec3(p.x+factor*(x*share-p.x), p.y+factor*(y*share-p.y), p.z+factor*(z*share-p.z))
+	}
+}
+
+// Two steps each time, the second one back outwards, so that the mesh does not shrink (Taubin).
+fn smooth_times(points: [vec3], starts, neighbours: [int], kept: [u8], times: int, there, back: f32) {
+	let room = array(len(points), vec3(0.0, 0.0, 0.0))
+	for _ in 0..times {
+		smooth(points, starts, neighbours, kept, there, room)
+		smooth(room, starts, neighbours, kept, back, points)
+	}
+}
+
+value struct Bumps {
+	rough: int // 0: `height` everywhere
+	height, fine: f32
+	seed, layers: int
+}
+
+// Layers of noise, each twice as fine and half as high. None too far from the middle of the world.
+fn bump(b: Bumps, p: vec3) -> f32? {
+	if b.rough==0 { return b.height }
+	var sum: f32 = 0.0
+	var share: f32 = 1.0
+	var fine: f32 = b.fine
+	for k in 0..b.layers {
+		let q = p*fine
+		if !(abs(q.x)<32768.0&&abs(q.y)<32768.0&&abs(q.z)<32768.0) { return none }
+		let s = noises.value(noises.Vec { x: _cell(q.x), y: _cell(q.y), z: _cell(q.z) }, u64(long(b.seed)+long(k)), noises.space(0, 0, 0))?
+		sum += share*f32(s.value)/f32(_ONE)
+		share *= 0.5
+		fine *= 2.0
+	}
+	return b.height*sum
+}
+
+fn _cell(x: f32) -> long = long(math.round(f64(x)*_ONE))
+
+// Gives false if a point is too far away for the noise.
+fn raise(points, normals: [vec3], b: Bumps, out: [vec3]) -> bool {
+	for i in 0..len(points) {
+		let p = points[i]
+		let n = normals[i]
+		if let high = bump(b, p) {
+			let d: f32 = high
+			out[i] = vec3(p.x+d*n.x, p.y+d*n.y, p.z+d*n.z)
+		} else { return false }
+	}
+	return true
+}
+
+// How much the surface bends at each point, as one over the radius: more than 0 where it stands out. By sums over the points next to
+// it, so that very short edges do not count much.
+fn bends(points, normals: [vec3], starts, neighbours: [int], out: [f32]) {
+	for i in 0..len(points) {
+		var up = 0.0
+		var square = 0.0
+		for k in starts[i]..starts[i+1] {
+			let d = points[i]-points[neighbours[k]]
+			up += 2.0*f64(dot(normals[i], d))
+			square += f64(dot(d, d))
+		}
+		out[i] = square>1e-24 ? f32(up/square) : f32(0.0)
+	}
+}

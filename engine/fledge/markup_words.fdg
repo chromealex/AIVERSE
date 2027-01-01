@@ -1,0 +1,75 @@
+// Words that a document of the interface shows as they are written, outside of tags, comments, the title and {{ }}: those that no
+// translation reaches.
+
+fn _is(s: [u8], at: int, what: str) -> bool {
+	if at+len(what)>len(s) { return false }
+	for i in 0..len(what) { if s[at+i]!=what[i] { return false } }
+	return true
+}
+
+fn _gap(c: int) -> bool = c==' '||c>=9&&c<=13
+
+// Letters of Latin, or the first byte of one of another alphabet, but not of signs and arrows.
+fn _letter(c: int) -> bool = c>='A'&&c<='Z'||c>='a'&&c<='z'||c>=0xC3&&c<=0xD5||c>=0xE3&&c<=0xED
+
+fn _add(out: [str], word: [u8]) {
+	if len(word)==0 { return }
+	var letters = false
+	for c in word { if _letter(int(c)) { letters = true } }
+	let text = str(word)
+	if letters&&!contains(text, "&amp;") { push(out, text) }
+}
+
+fn shown(s: [u8]) -> [str] {
+	let out: [str] = []
+	var word: [u8] = []
+	var title = false
+	var i = 0
+	while i<len(s) {
+		var next = i+1
+		var gap = false
+		if _is(s, i, "<!--") {
+			// The word goes on after a comment.
+			while next<len(s)&&!_is(s, next, "-->") { next++ }
+			next += 3
+		} else if s[i]=='<' {
+			if _is(s, i, "<title>") { title = true }
+			if _is(s, i, "</title>") { title = false }
+			// A value may hold '>': data-if="a >= 0".
+			var quote = 0
+			while next<len(s)&&(quote!=0||s[next]!='>') {
+				let c = int(s[next])
+				if quote!=0 {
+					if c==quote { quote = 0 }
+				} else if c=='"'||c=='\'' { quote = c }
+				next++
+			}
+			next++
+			gap = true
+		} else if title {
+			i = next
+			continue
+		} else if _is(s, i, "{{") {
+			while next<len(s)&&!_is(s, next, "}}") { next++ }
+			next += 2
+		} else if _gap(int(s[i])) {
+			gap = true
+		} else {
+			push(word, s[i])
+		}
+		if gap {
+			_add(out, word)
+			word = []
+		}
+		i = next
+	}
+	_add(out, word)
+	return out
+}
+
+test "tags, comments and expressions show no words" {
+	let words = shown(map(range(0, len(_TEST)), i => int(_TEST[i])))
+	assert(join(words, "|")=="one|two")
+}
+
+const _TEST = "<title>no</title><b a=\"x>y\">one</b><!-- no --> 12 {{ no }} &amp;no two"

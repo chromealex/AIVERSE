@@ -1,0 +1,378 @@
+// An effect of particles as data (engine/fx/FxEffect.h has the description of the format and the meaning of every field). The fields
+// stand in the order in which FxEffect.cpp takes them over from the binary form.
+use distance_lattice as lattices
+use vectors
+
+// Three numbers: a place, a direction or a size.
+value struct Triple { x, y, z: f32 }
+
+value struct Paint { r, g, b, a: f32 }
+
+value struct Key { t, k: f32 }
+
+value struct ColourKey {
+	t: f32
+	colour: Paint
+}
+
+// One value, one between two, a curve over time or one between two curves. With curves, `low` and `high` are their ends.
+struct Range {
+	low, high: f32
+	curve, lower: [Key]
+}
+
+struct Burst {
+	time: f32
+	count: Range
+	cycles: int // 0: for ever
+	interval, chance: f32
+}
+
+struct Noise {
+	strength: Range
+	axes: Triple
+	frequency, scroll: f32
+	octaves: int
+	octave_multiplier, octave_scale: f32
+	damping: bool
+	position, rotation, size: f32
+	remap: [Key]
+}
+
+struct Plane { point, normal: Triple }
+
+struct Distances {
+	origin: Triple
+	spacing: f32
+	dimension: int
+	samples: [f32]
+}
+
+struct Collision {
+	on: bool
+	height, bounce, dampen, life_loss, min_kill_speed, max_kill_speed: f32
+	ground: bool
+	planes: [Plane]
+	radius: f32
+	scene: bool
+	sphere_radius: f32
+	sphere_centre: Triple
+	distances: Distances
+	distances_file: str
+}
+
+struct SubEmitter {
+	on: int
+	effect: str
+	chance: f32
+	colour, size, rotation, lifetime, duration: bool // what the new particles inherit
+}
+
+struct Trail {
+	on: bool
+	time, life_fraction: f32
+	width: [Key]
+	colour, life_colour: [ColourKey]
+	texture: str
+	blend, blend_space: int
+	inherit_colour, size_affects_width, size_affects_lifetime, ribbon: bool
+	ribbons: int
+	ratio, min_distance: f32
+	texture_mode: int
+	die_with_particles: bool
+	min_quality: int
+}
+
+struct Light {
+	on: bool
+	colour: Paint
+	radius, intensity, ratio: f32
+	most: int
+	particle_colour, size_affects_radius, alpha_affects_intensity: bool
+	radius_over_life, intensity_over_life: [Key]
+}
+
+struct BySpeed {
+	on: bool
+	speed: Range
+	keys: [Key]
+}
+
+struct VelocityOverLife {
+	on: bool
+	x, y, z: Range
+	world: bool
+	orbital_x, orbital_y, orbital_z: Range
+	orbital_offset: Triple
+	radial, speed_modifier: Range
+}
+
+struct Force {
+	on: bool
+	x, y, z: Range
+	world, randomize: bool
+}
+
+struct Limits {
+	on: bool
+	x, y, z: Range
+	world: bool
+}
+
+struct Inherit {
+	on, current: bool
+	amount: Range
+}
+
+struct Sphere {
+	centre: Triple
+	radius: f32
+}
+
+struct Trigger {
+	on: bool
+	volumes: [Sphere]
+	inside, outside, enter, exit: int
+	radius: f32
+}
+
+struct Emitter {
+	index: int // in the list of the file
+	inputs: bool // whether its graphInputs are good
+	compiled: bool // whether it has parts that FxEffect.cpp compiles
+	texture: str
+	columns, rows: int
+	fps: f32
+	blend, blend_space, align, burst: int
+	rate, per_meter, delay: Range
+	duration: f32
+	loop: bool
+	life, speed, size, rotation, spin: Range
+	direction: Triple
+	spread: f32
+	shape: int
+	radius: f32
+	gravity: Triple
+	drag: Range
+	stretch: f32
+	size_over_life: [Key]
+	colour: [ColourKey]
+	min_quality: int
+	aspect: Range
+	offset: Triple
+	bursts: [Burst]
+	start_colour: [ColourKey]
+	start_pair: bool
+	start_colour_min: [ColourKey]
+	start_over_time, local: bool
+	max_particles: int
+	velocity: Triple
+	speed_limit, colour_speed, size_speed: Range
+	colour_by_speed: [ColourKey]
+	size_by_speed: [Key]
+	noise: Noise
+	cycles: f32
+	start_frame: Range
+	arc, thickness, radial: f32
+	hidden: bool
+	box: Triple
+	collision: Collision
+	sub_emitters: [SubEmitter]
+	trail: Trail
+	light: Light
+	prewarm: bool
+	donut_radius, length: f32
+	emit_from: int
+	mesh: str
+	shape_rotation: Triple
+	random_direction, spherical_direction, random_position: f32
+	align_to_direction: bool
+	flip_rotation: f32
+	arc_mode: int
+	arc_speed, arc_spread: f32
+	size_3d: bool
+	size_y, size_z: Range
+	rotation_3d: bool
+	rotation_x, rotation_y, gravity_scale: Range
+	colour_min: [ColourKey]
+	size_over_life_min, size_over_life_y, size_over_life_z: [Key]
+	spin_3d: bool
+	spin_x, spin_y: Range
+	spin_by_speed: BySpeed
+	velocity_over_life: VelocityOverLife
+	force: Force
+	limits: Limits
+	limit_dampen: f32
+	drag_by_size, drag_by_speed: bool
+	inherit: Inherit
+	life_by_speed: BySpeed
+	external_forces: f32
+	row: int // -1 the whole sheet, -2 a random row
+	frame_over_time, frames_by_speed: Range
+	flip_x, flip_y: f32
+	sprites: [str]
+	pivot: Triple
+	camera_stretch: f32
+	sort, sort_order: int
+	min_screen_size, max_screen_size: f32
+	meshes: [str]
+	ring_buffer: bool
+	trigger: Trigger
+}
+
+struct ForceField {
+	position: Triple
+	cylinder: bool
+	radius, start_radius, length: f32
+	direction: Triple
+	gravity, gravity_focus, rotation, rotation_attraction, drag: f32
+}
+
+struct MaterialTrack {
+	material: str
+	colour: [ColourKey]
+	uv_x, uv_y: f32
+	textures: [str]
+	blend: str
+}
+
+struct Model {
+	source, clip: str
+	duration: f32
+	loop, shadow: bool
+	materials: [MaterialTrack]
+}
+
+struct Effect {
+	emitters: [Emitter]
+	fields: [ForceField]
+	model: Model
+}
+
+const MOST_EMITTERS = 16
+const MOST_SUB_EMITTERS = 8
+
+// The words of a file for the numbers above, in their order and with a space between them.
+const BLENDS = "alpha additive premultiplied multiply subtract opaque"
+const BLEND_SPACES = "linear display"
+const ALIGNS = "camera velocity ground upright world local"
+const SHAPES = "point sphere disc ring hemisphere cone box line donut mesh"
+const SUB_EVENTS = "birth death collision trigger manual"
+const SPACES = "world local"
+const QUALITIES = "off low medium high"
+const EMIT_PLACES = "volume shell edge vertex triangle"
+const ARCS = "random loop pingpong spread"
+const SORTS = "auto none distance oldest youngest"
+const TRIGGER_ACTIONS = "ignore kill callback"
+const TEXTURE_MODES = "stretch tile distribute"
+const TRAIL_MODES = "particle ribbon"
+const INHERIT_MODES = "initial current"
+const FIELD_SHAPES = "sphere cylinder"
+
+fn word(words: str, i: int) -> str = split(words, " ")[i]
+
+const ADDITIVE = 1
+const SHAPE_BOX = 6
+const SHAPE_DONUT = 8
+const SHAPE_MESH = 9
+
+fn between(low, high: f32) -> Range = Range { low, high, curve: [], lower: [] }
+
+fn only(x: f32) -> Range = between(x, x)
+
+fn point(x, y, z: f32) -> Triple = Triple { x, y, z }
+
+fn _fade() -> [ColourKey] {
+	return [ColourKey { t: 0.0, colour: Paint { r: 1.0, g: 1.0, b: 1.0, a: 1.0 } }, ColourKey { t: 1.0, colour: Paint { r: 1.0, g: 1.0, b: 1.0, a: 0.0 } }]
+}
+
+fn _line(from, to: f32) -> [Key] = [Key { t: 0.0, k: from }, Key { t: 1.0, k: to }]
+
+fn burst() -> Burst = Burst { time: 0.0, count: only(1.0), cycles: 1, interval: 0.0, chance: 1.0 }
+
+fn noise() -> Noise {
+	return Noise { strength: only(0.0), axes: point(1.0, 1.0, 1.0), frequency: 0.5, scroll: 0.0, octaves: 1, octave_multiplier: 0.5, octave_scale: 2.0,
+		damping: false, position: 1.0, rotation: 0.0, size: 0.0, remap: [] }
+}
+
+fn no_distances() -> Distances = Distances { origin: point(0.0, 0.0, 0.0), spacing: 1.0, dimension: 0, samples: [] }
+
+fn collision() -> Collision {
+	return Collision { on: false, height: 0.0, bounce: 0.5, dampen: 0.0, life_loss: 0.0, min_kill_speed: 0.0, max_kill_speed: 0.0, ground: true, planes: [],
+		radius: 0.0, scene: false, sphere_radius: 0.0, sphere_centre: point(0.0, 0.0, 0.0), distances: no_distances(), distances_file: "" }
+}
+
+fn sub_emitter() -> SubEmitter {
+	return SubEmitter { on: 1, effect: "", chance: 1.0, colour: false, size: false, rotation: false, lifetime: false, duration: false }
+}
+
+fn trail() -> Trail {
+	return Trail { on: false, time: 0.3, life_fraction: 0.0, width: _line(1.0, 0.0), colour: _fade(), life_colour: [], texture: "builtin:soft", blend: ADDITIVE,
+		blend_space: 0, inherit_colour: true, size_affects_width: true, size_affects_lifetime: false, ribbon: false, ribbons: 1, ratio: 1.0,
+		min_distance: 0.0, texture_mode: 0, die_with_particles: true, min_quality: 2 }
+}
+
+fn light() -> Light {
+	return Light { on: false, colour: Paint { r: 1.0, g: 0.8, b: 0.6, a: 1.0 }, radius: 3.0, intensity: 1.0, ratio: 1.0, most: 8, particle_colour: true,
+		size_affects_radius: false, alpha_affects_intensity: true, radius_over_life: [], intensity_over_life: [] }
+}
+
+fn by_speed() -> BySpeed = BySpeed { on: false, speed: between(0.0, 1.0), keys: [] }
+
+fn velocity_over_life() -> VelocityOverLife {
+	return VelocityOverLife { on: false, x: only(0.0), y: only(0.0), z: only(0.0), world: false, orbital_x: only(0.0), orbital_y: only(0.0), orbital_z: only(0.0),
+		orbital_offset: point(0.0, 0.0, 0.0), radial: only(0.0), speed_modifier: only(1.0) }
+}
+
+fn sphere() -> Sphere = Sphere { centre: point(0.0, 0.0, 0.0), radius: 1.0 }
+
+fn trigger() -> Trigger = Trigger { on: false, volumes: [], inside: 0, outside: 0, enter: 0, exit: 0, radius: 0.0 }
+
+fn emitter(index: int) -> Emitter {
+	return Emitter { index, inputs: false, compiled: false, texture: "builtin:soft", columns: 1, rows: 1, fps: 0.0, blend: ADDITIVE, blend_space: 0, align: 0, burst: 0, rate: only(0.0),
+		per_meter: only(0.0), delay: only(0.0), duration: 0.0, loop: false, life: between(0.5, 1.0), speed: between(1.0, 2.0),
+		size: between(0.3, 0.5), rotation: only(0.0), spin: only(0.0), direction: point(0.0, 1.0, 0.0), spread: 180.0, shape: 0, radius: 0.0,
+		gravity: point(0.0, 0.0, 0.0), drag: only(0.0), stretch: 0.0, size_over_life: _line(1.0, 1.0), colour: _fade(), min_quality: 1,
+		aspect: only(1.0), offset: point(0.0, 0.0, 0.0), bursts: [], start_colour: [], start_pair: false, start_colour_min: [], start_over_time: false,
+		local: false, max_particles: 0, velocity: point(0.0, 0.0, 0.0), speed_limit: only(0.0), colour_speed: between(0.0, 1.0),
+		size_speed: between(0.0, 1.0), colour_by_speed: [], size_by_speed: [], noise: noise(), cycles: 1.0, start_frame: only(0.0), arc: 360.0,
+		thickness: 1.0, radial: 0.0, hidden: false, box: point(1.0, 1.0, 1.0), collision: collision(), sub_emitters: [], trail: trail(),
+		light: light(), prewarm: false, donut_radius: 0.2, length: 0.0, emit_from: 0, mesh: "", shape_rotation: point(0.0, 0.0, 0.0),
+		random_direction: 0.0, spherical_direction: 0.0, random_position: 0.0, align_to_direction: false, flip_rotation: 0.0, arc_mode: 0,
+		arc_speed: 1.0, arc_spread: 0.0, size_3d: false, size_y: only(1.0), size_z: only(1.0), rotation_3d: false, rotation_x: only(0.0),
+		rotation_y: only(0.0), gravity_scale: only(1.0), colour_min: [], size_over_life_min: [], size_over_life_y: [], size_over_life_z: [],
+		spin_3d: false, spin_x: only(0.0), spin_y: only(0.0), spin_by_speed: by_speed(), velocity_over_life: velocity_over_life(),
+		force: Force { on: false, x: only(0.0), y: only(0.0), z: only(0.0), world: false, randomize: false },
+		limits: Limits { on: false, x: only(0.0), y: only(0.0), z: only(0.0), world: false }, limit_dampen: 1.0, drag_by_size: false,
+		drag_by_speed: false, inherit: Inherit { on: false, current: false, amount: only(1.0) }, life_by_speed: by_speed(), external_forces: 0.0,
+		row: -1, frame_over_time: only(0.0), frames_by_speed: only(0.0), flip_x: 0.0, flip_y: 0.0, sprites: [], pivot: point(0.0, 0.0, 0.0),
+		camera_stretch: 0.0, sort: 0, sort_order: 0, min_screen_size: 0.0, max_screen_size: 0.0, meshes: [], ring_buffer: false,
+		trigger: trigger() }
+}
+
+fn force_field() -> ForceField {
+	return ForceField { position: point(0.0, 0.0, 0.0), cylinder: false, radius: 5.0, start_radius: 0.0, length: 0.0, direction: point(0.0, 0.0, 0.0),
+		gravity: 0.0, gravity_focus: 0.0, rotation: 0.0, rotation_attraction: 0.0, drag: 0.0 }
+}
+
+fn effect() -> Effect {
+	return Effect { emitters: [], fields: [], model: Model { source: "", clip: "", duration: 1.0, loop: false, shadow: true, materials: [] } }
+}
+
+fn curved(r: Range) -> bool = len(r.curve)>0
+
+fn same(r: Range, low, high: f32) -> bool = !curved(r)&&len(r.lower)==0&&r.low==low&&r.high==high
+
+fn continuous(e: Emitter) -> bool = e.rate.high>0.0||curved(e.rate)||e.per_meter.high>0.0||curved(e.per_meter)
+
+fn noisy(n: Noise) -> bool = n.strength.high>0.0||curved(n.strength)
+
+fn _whole(x: f32) -> bool = x-x==0.0
+
+// Whether a volume of distances can be used.
+fn sound(d: Distances) -> bool {
+	if d.dimension==0 { return len(d.samples)==0 }
+	let l = lattices.Lattice { side: d.dimension, spacing: d.spacing, origin: vectors.vec(d.origin.x, d.origin.y, d.origin.z) }
+	if !lattices.is_placed(l, len(d.samples)) { return false }
+	return all(d.samples, v => _whole(v)&&abs(v)<=100000.0)
+}

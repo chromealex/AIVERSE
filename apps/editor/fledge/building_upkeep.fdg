@@ -1,0 +1,164 @@
+// Buildings that Studio has made, later on: whether the textures and materials that went into one are still the same, where a texture comes from,
+// and which file is a recipe. The host reads the files; apps/studio-native/StudioBuildingDependencies.h, StudioBuildingRegeneration.h.
+use building_requests as requests
+use game_data as data
+use ops
+
+const _MOST_TEXTURES = 256
+const _MOST_MATERIALS = 64
+
+// FNV-1a, as the recipes keep it.
+fn mark(s: str) -> str {
+	var h = u64(14695981039346656037)
+	unchecked { for c in s { h = (h^u64(c))*1099511628211 } }
+	return str(h)
+}
+
+// The same text for the same document.
+fn _text(x: data.Node) -> str = data.indented(x, -1)
+
+fn _changed(guid, reason: str) -> data.Node {
+	let o = data.new_object()
+	data.put(o, "guid", data.text_of(guid))
+	data.put(o, "reason", data.text_of(reason))
+	return o
+}
+
+fn _is_text(at: data.Node, name: str) -> bool = data.member(at, name).kind==data.TEXT
+
+fn _too_many(list: data.Node, most: int) -> bool = list.kind!=data.LIST||len(list.items)>most
+
+fn _of_material(d, library: data.Node) -> data.Node? {
+	if d.kind!=data.OBJECT||!_is_text(d, "name")||!_is_text(d, "fingerprint") { return _changed("", "Invalid authored PBR material dependency") }
+	let name = data.text_in(d, "name", "")
+	let now = data.member(library, name)
+	if now.kind!=data.OBJECT { return _changed(name, "Shared PBR material removed") }
+	return mark(_text(now))==data.text_in(d, "fingerprint", "") ? none : _changed(name, "Shared PBR material parameters changed")
+}
+
+// `fact`: what the host found, {"settings", "wrong"} or {"settings", "bytes", "fingerprint"}; null for no texture.
+fn _of_texture(d, fact: data.Node) -> str {
+	if fact.kind!=data.OBJECT { return "Texture asset removed or importer changed" }
+	let settings = data.member(d, "settings")
+	if settings.kind!=data.OBJECT||_text(settings)!=_text(data.member(fact, "settings")) { return "Texture importer settings changed" }
+	if data.has_name(fact, "wrong") { return data.text_in(fact, "wrong", "") }
+	let size = data.member(d, "sourceBytes")
+	let same = size.kind==data.NUMBER&&is_f64(size.text)&&f64(size.text)==f64(data.member(fact, "bytes").text)
+	return same&&data.text_in(d, "contentFingerprint", "")==data.text_in(fact, "fingerprint", "") ? "" : "Texture source bytes changed"
+}
+
+// {"recipe"}: the textures whose files the host is to look at.
+fn watched(q: data.Node) -> data.Node! {
+	let out = data.new_list()
+	let list = data.member(data.member(q, "recipe"), "textureDependencies")
+	if _too_many(list, _MOST_TEXTURES) { return out }
+	for d in list.items {
+		let guid = data.text_in(d, "guid", "")
+		push(out.items, data.text_of(requests.is_guid(guid) ? guid : ""))
+	}
+	return out
+}
+
+// {"recipe", "library": the materials of the project, null for no such file, "facts": one for each texture}: what has changed since.
+fn stale(q: data.Node) -> data.Node! {
+	let out = data.new_list()
+	let recipe = data.member(q, "recipe")
+	if recipe.kind!=data.OBJECT {
+		push(out.items, _changed("", "Invalid generated building recipe"))
+		return out
+	}
+	let textures = data.member(recipe, "textureDependencies")
+	if data.has_name(recipe, "textureDependencies")&&_too_many(textures, _MOST_TEXTURES) {
+		push(out.items, _changed("", "Invalid texture dependency manifest"))
+		return out
+	}
+	if data.has_name(recipe, "materialDependencies") {
+		let materials = data.member(recipe, "materialDependencies")
+		if _too_many(materials, _MOST_MATERIALS) {
+			push(out.items, _changed("", "Invalid PBR material dependency manifest"))
+			return out
+		}
+		if data.has_name(q, "library") {
+			for d in materials.items {
+				if let x = _of_material(d, data.member(q, "library")) { push(out.items, x) }
+			}
+		} else { push(out.items, _changed("", "Project materials.json is unavailable")) }
+	}
+	for i in 0..len(textures.items) {
+		let d = textures.items[i]
+		let guid = data.text_in(d, "guid", "")
+		let wrong = d.kind==data.OBJECT&&requests.is_guid(guid) ? _of_texture(d, data.member(q, "facts").items[i]) : "Invalid dependency GUID"
+		if wrong!="" { push(out.items, _changed(guid, wrong)) }
+	}
+	return out
+}
+
+fn _parts(path: str) -> [str] {
+	let out: [str] = []
+	let all = split(path, "/")
+	for i in 0..len(all) {
+		if all[i]!=""||i==len(all)-1 { push(out, all[i]) }
+	}
+	return out
+}
+
+fn _steps_out(parts: [str]) -> bool {
+	for p in parts { if p==""||p=="."||p==".." { return true } }
+	return false
+}
+
+// {"path": of a texture}: the list of the set it was baked with, "textures/<set>/texture-set.json"; "" for other textures.
+fn set_of(q: data.Node) -> data.Node! {
+	let path = data.text_in(q, "path", "")
+	let parts = _parts(path)
+	if starts_with(path, "/")||len(parts)!=3||parts[0]!="textures"||!ends_with(path, ".png")||len(parts[2])<5||_steps_out(parts) { return data.text_of("") }
+	return data.text_of(parts[0]+"/"+parts[1]+"/texture-set.json")
+}
+
+fn _is_first(x: data.Node) -> bool = x.kind==data.NUMBER&&is_f64(x.text)&&floor(f64(x.text))==1.0
+
+// {"path", "set": the list}: the "output", the "graph" and its "overrides" that made the texture; an empty object if the list does not tell.
+fn origin(q: data.Node) -> data.Node! {
+	let out = data.new_object()
+	let set = data.member(q, "set")
+	let files = data.member(set, "files")
+	let path = data.text_in(q, "path", "")
+	if !_is_first(data.member(set, "version"))||data.member(set, "graph").kind!=data.OBJECT||_too_many(files, 32) { return out }
+	var found = ""
+	var count = 0
+	for f in files.items {
+		if data.text_in(f, "path", "")=="content/"+path {
+			found = data.text_in(f, "output", "")
+			count += 1
+		}
+	}
+	let parts = _parts(path)
+	if count!=1||found==""||len(found)>64||parts[len(parts)-1]!=found+".png" { return out }
+	data.put(out, "output", data.text_of(found))
+	data.put(out, "graph", data.member(set, "graph"))
+	if data.member(set, "overrides").kind==data.OBJECT { data.put(out, "overrides", data.member(set, "overrides")) }
+	return out
+}
+
+const _SUFFIX = ".glb.recipe.json"
+
+// {"path"}: refuses all but "GeneratedBuildings/<name>.glb.recipe.json".
+fn recipe_path(q: data.Node) -> data.Node! {
+	let path = data.text_in(q, "path", "")
+	if len(path)>240||starts_with(path, "/")||contains(path, "\\")||contains(path, ":") { fail("Building recipe path outside project Assets") }
+	let parts = _parts(path)
+	if parts[0]!="GeneratedBuildings" { fail("Building recipe must belong to GeneratedBuildings") }
+	if len(parts)!=2 { fail("Building recipe must be directly in GeneratedBuildings") }
+	if len(parts[1])<=len(_SUFFIX)||!ends_with(parts[1], _SUFFIX) { fail("Expected a generated .glb.recipe.json file") }
+	return ops.truth(true)
+}
+
+fn table() -> [ops.Op] {
+	return [
+		requests.part_of("watched", watched),
+		requests.part_of("stale", stale),
+		requests.part_of("set_of", set_of),
+		requests.part_of("origin", origin),
+		requests.part_of("recipe_path", recipe_path),
+	]
+}

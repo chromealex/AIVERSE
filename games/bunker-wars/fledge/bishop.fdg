@@ -1,0 +1,541 @@
+// Bishop, a computer player of Bunker Wars that looks at the whole map now and then and plans groups that arrive together. Points that
+// can help each other are a cluster.
+use battle
+use real
+
+// What a look at the map says of a point. In two parts, as an array holds structs of up to 64 bytes in place.
+struct BwScan[T] {
+	damage, defense: T // that come
+	near_defense, near_damage: T // that could come, less from far away
+	units: T // without those that leave
+	holds: T // defense inside
+	attacked: T // seconds until the first attack
+	wave: T // seconds of the player's own group
+}
+
+struct BwOutlook[T] {
+	damage, defense: T // that could come, by the time they need
+	enemies, allies: T // seconds until the first ones could
+	point: int
+	mine, own, spare: int // units of the player attack it; it is the player's
+}
+
+// What a profile and the state of the player say
+struct BwPlanner[T] {
+	attack_share, defense_share: T // percent of a garrison, the least group
+	attack_delay, defense_delay: T
+	breeds: T // units of a house, against what it really makes
+	pause: T // seconds until the next attack
+	mistake: T // 0 to 1
+	attack_least, defense_least: int
+	attack_points, defense_points: int // most points of a group, 0: any number
+	extra: int // more units for an attack
+	most_attacks, attacks: int
+	everything: int // attack with all units
+	supports: int
+	morale: int // the rules have it
+	picked: int // only the points of `sources` attack
+	helps: int // defends
+	converts, denied: int // denied: 1 to a house, 2 to a tower
+}
+
+// A group of task `task`: kind ATTACK or DEFEND, from a point after `wait` seconds
+struct BwErrand[T] {
+	wait: T
+	task, kind, from, to, units, spare: int
+}
+
+const ATTACK = 0
+const DEFEND = 1
+
+struct Plan[T] {
+	b: battle.Battle[T]
+	m: BwPlanner[T]
+	scans: [BwScan[T]]
+	outlook: [BwOutlook[T]]
+	reserved: [int] // by scan
+	tasked: [int] // by point: a task goes there
+	errands: [BwErrand[T]]
+	sources, targets, ignore: [int]
+	tally: [int] // tasks so far, attacks so far
+}
+
+struct Move[T] {
+	scan, from, to, units, lost: int
+	open: bool
+	way, time: T
+}
+
+fn full[T: real.Real](s: BwScan[T]) -> T = s.defense+s.holds-s.damage
+fn _fade[T: real.Real](a, mistake: T) -> T = a+(real.whole(a, 0)-a)*mistake
+fn _whole[T: real.Real](a: T) -> int = int(real.cut(a))
+fn _between[T: real.Real](a, low, high: T) -> T = a<low ? low : high<a ? high : a
+
+// Units that a house makes in some time
+fn _bred[T: real.Real](b: battle.Battle[T], breeds: T, i: int, time: T, limited: bool) -> T {
+	let s = b.spots[i]
+	let zero = battle.zero(b)
+	if s.role!=battle.HOUSE||s.room==0||limited&&s.room<=s.units||!(zero<s.production) { return zero }
+	let made = breeds*s.production*time
+	if !limited { return made }
+	let side = b.sides[s.owner]
+	return _between(made, zero, battle.most(zero, battle.number(b, min(s.room-s.units, side.room-side.units))))
+}
+
+fn _longest[T: real.Real](b: battle.Battle[T]) -> T = battle.most(battle.longest(b), battle.number(b, 1))
+
+// A look at every point but those to ignore
+fn scan[T: real.Real](b: battle.Battle[T], breeds, delay: T, ignore: [int], outlook: [BwOutlook[T]]) -> [BwScan[T]] {
+	let n = len(b.spots)
+	let zero = battle.zero(b)
+	let longest = _longest(b)
+	let out: [BwScan[T]] = []
+	for i in 0..n {
+		if contains(ignore, i) { continue }
+		let p = b.spots[i]
+		var nearest = battle.endless(b)
+		for q in 0..n {
+			if battle.can_go(b, i, q) { nearest = battle.least(nearest, battle.distance(b, i, q)) }
+		}
+		var units = battle.number(b, p.units)
+		if p.owner!=0&&!battle.ally(b, b.me, p.owner) { units = units+_bred(b, breeds, i, delay, true) }
+		var damage = zero
+		var defense = zero
+		var attacked = battle.endless(b)
+		var wave = zero
+		var mine = zero
+		for g in b.marches {
+			if g.fake!=0&&battle.ally(b, g.owner, b.me) { continue }
+			let all = g.outside+g.inside
+			if g.inside!=0&&g.from==i { units = units-battle.number(b, all) }
+			if g.to!=i { continue }
+			if battle.ally(b, g.owner, p.owner) {
+				defense = defense+real.times(p.defense, all)
+				continue
+			}
+			let side = b.sides[g.owner]
+			damage = damage+real.times(side.damage, all)
+			attacked = battle.least(attacked, g.nearest/side.speed)
+			if g.owner==b.me {
+				mine = mine+real.times(side.damage, g.outside)
+				wave = battle.most(wave, battle.number(b, all)/b.release)
+			}
+		}
+		units = battle.most(zero, units)
+		var near_defense = zero
+		var near_damage = zero
+		for j in 0..n {
+			if !battle.can_go(b, j, i) { continue }
+			let s = b.spots[j]
+			let friend = battle.ally(b, s.owner, p.owner)
+			if friend ? p.owner==0 : s.owner==0 { continue }
+			var value = battle.number(b, s.units)
+			if !friend { value = value+_bred(b, breeds, j, delay, true) }
+			value = battle.most(zero, value)
+			value = battle.most(zero, value-battle.number(b, battle.dead(b, j, i, _whole(value), s.owner)))
+			let near = (longest-battle.distance(b, j, i)-nearest)/longest
+			if friend { near_defense = near_defense+p.defense*value*near } else { near_damage = near_damage+b.sides[s.owner].damage*value*near }
+		}
+		outlook[len(out)] = BwOutlook { damage: zero, defense: zero, enemies: zero, allies: zero, point: i, mine: zero<mine ? 1 : 0, own: p.owner==b.me ? 1 : 0, spare: 0 }
+		push(out, BwScan { damage: damage, defense: defense, near_defense: near_defense, near_damage: near_damage, units: units, holds: battle.number(b, p.units)*p.defense, attacked: attacked, wave: wave })
+	}
+	return out
+}
+
+struct Timed[T] {
+	time: T
+	scan: int
+}
+
+struct Force[T] {
+	sum, first: T
+}
+
+// What could come to a point from all others: damage of its enemies or defense of its friends, less the later it comes
+fn _force[T: real.Real](b: battle.Battle[T], scans: [BwScan[T]], outlook: [BwOutlook[T]], ways: [Timed[T]], to: int, damage: bool) -> Force[T] {
+	let zero = battle.zero(b)
+	let target = b.spots[to]
+	var sum = zero
+	var first = zero
+	var least = zero
+	for w in ways {
+		if !(zero<least) { least = w.time }
+		let s = b.spots[outlook[w.scan].point]
+		if s.owner==0 { continue }
+		let friend = battle.ally(b, s.owner, target.owner==0 ? b.me : target.owner)
+		if friend!=(target.owner==0 ? damage : !damage) { continue }
+		if !(zero<first) { first = w.time }
+		let k = zero<w.time ? least/w.time : battle.number(b, 1)
+		let coming = scans[w.scan].damage
+		var value = damage ? scans[w.scan].units-coming/s.defense : battle.number(b, s.units)-coming/target.defense
+		value = battle.most(value, zero)
+		if zero<value { value = value-battle.number(b, battle.dead(b, outlook[w.scan].point, to, _whole(value), s.owner)) }
+		value = battle.most(value, zero)
+		sum = sum+k*k*k*k*k*(damage ? value*b.sides[s.owner].damage : value*target.defense)
+	}
+	return Force { sum: damage ? sum : sum*target.defense, first: first }
+}
+
+// The second part of the look, and the clusters: numbers of scans, before each cluster how many
+fn clusters[T: real.Real](b: battle.Battle[T], mistake: T, scans: [BwScan[T]], outlook: [BwOutlook[T]]) -> [int] {
+	let n = len(scans)
+	for i in 0..n {
+		let to = outlook[i].point
+		let ways: [Timed[T]] = []
+		for j in 0..n {
+			let from = outlook[j].point
+			if battle.can_go(b, from, to) { push(ways, Timed { time: battle.distance(b, from, to)/b.sides[b.spots[from].owner].speed, scan: j }) }
+		}
+		sort_by(ways, (x, y) => x.time<y.time)
+		let last: [Timed[T]] = [] // of those with the same time the last one
+		for w in 0..len(ways) {
+			if w+1==len(ways)||ways[w].time<ways[w+1].time { push(last, ways[w]) }
+		}
+		let damage = _force(b, scans, outlook, last, to, true)
+		let defense = _force(b, scans, outlook, last, to, false)
+		outlook[i] = BwOutlook { damage: _fade(damage.sum, mistake), defense: _fade(defense.sum, mistake), enemies: damage.first, allies: defense.first, point: to, mine: outlook[i].mine, own: outlook[i].own, spare: 0 }
+	}
+	let own: [int] = []
+	for i in 0..n {
+		if outlook[i].own!=0 { push(own, i) }
+	}
+	let out: [int] = []
+	for i in own {
+		let from = outlook[i].point
+		let units = b.spots[from].units
+		let far = _to_neutral(b, outlook, n, from)
+		let list = [i]
+		for j in own {
+			let to = outlook[j].point
+			if !battle.can_go(b, from, to)||far<battle.distance(b, from, to) { continue }
+			if battle.dead(b, from, to, units, b.me)<units/2 { push(list, j) }
+		}
+		push(out, len(list))
+		for j in list { push(out, j) }
+		if len(list)==len(own) { break }
+	}
+	return out
+}
+
+// The middle way from an own point to the neutral ones
+fn _to_neutral[T: real.Real](b: battle.Battle[T], outlook: [BwOutlook[T]], n, from: int) -> T {
+	var sum = battle.zero(b)
+	var count = 0
+	for j in 0..n {
+		let to = outlook[j].point
+		if b.spots[to].owner!=0||!battle.can_go(b, from, to) { continue }
+		sum = sum+battle.distance(b, from, to)
+		count += 1
+	}
+	return count>0 ? real.part(sum, count) : battle.endless(b)
+}
+
+fn _move[T: real.Real](p: Plan[T], scan, to, units: int, open: bool) -> Move[T] {
+	let b = p.b
+	let from = p.outlook[scan].point
+	let way = open ? battle.distance(b, from, to) : battle.endless(b)
+	return Move { scan: scan, from: from, to: to, units: units, lost: open ? battle.dead(b, from, to, units, b.me) : 0, open: open, way: way, time: way/b.sides[b.me].speed }
+}
+
+fn _with[T: real.Real](m: Move[T], units: int) -> Move[T] = Move { scan: m.scan, from: m.from, to: m.to, units: units, lost: m.lost, open: m.open, way: m.way, time: m.time }
+
+// The least group from a point
+fn _least_group[T: real.Real](b: battle.Battle[T], from: int, share: T, least: int) -> int {
+	return max(least, _whole(real.part(battle.number(b, b.spots[from].units)*share, 100)))
+}
+
+fn _too_few[T: real.Real](b: battle.Battle[T], m: Move[T], share: T, least: int) -> bool {
+	return m.units<least||battle.number(b, m.units)<real.part(battle.number(b, b.spots[m.from].units)*share, 100)
+}
+
+fn _task[T: real.Real](p: Plan[T], moves: [Move[T]], to, kind: int) -> bool {
+	let b = p.b
+	if len(moves)==0 { return false }
+	var last = battle.zero(b)
+	for m in moves {
+		if b.spots[m.from].units-p.reserved[m.scan]-m.units<0 { return false }
+		last = battle.most(last, m.time)
+	}
+	for m in moves {
+		p.reserved[m.scan] += m.units
+		push(p.errands, BwErrand { wait: kind==DEFEND ? battle.zero(b) : last-m.time, task: p.tally[0], kind: kind, from: m.from, to: to, units: m.units, spare: 0 })
+	}
+	p.tally[0] += 1
+	p.tasked[to] = 1
+	return true
+}
+
+fn _help[T: real.Real](p: Plan[T], cluster: [int]) -> bool {
+	let b = p.b
+	let zero = battle.zero(b)
+	let weak = filter(cluster, k => full(p.scans[k])<zero)
+	sort_by(weak, (x, y) => full(p.scans[y])<full(p.scans[x]))
+	let strong = filter(cluster, k => zero<full(p.scans[k]))
+	if len(weak)==0||len(strong)==0 { return false }
+	var moved = false
+	for k in weak {
+		let s = p.scans[k]
+		let to = p.outlook[k].point
+		let need = real.minus(full(s))/b.spots[to].defense+battle.number(b, 10)
+		var moves: [Move[T]] = []
+		for i in strong {
+			let x = p.scans[i]
+			let units = zero<x.damage ? _whole(x.units-battle.number(b, p.reserved[i])-x.damage/b.spots[p.outlook[i].point].defense) : _whole(x.units)-p.reserved[i]
+			let m = _move(p, i, to, units, battle.can_go(b, p.outlook[i].point, to))
+			if (m.lost>0 ? units-m.lost<=8 : units<=0)||_too_few(b, m, p.m.defense_share, p.m.defense_least) { continue }
+			push(moves, m)
+			if p.m.defense_points>0&&len(moves)>=p.m.defense_points { break }
+		}
+		var sum = 0
+		let going: [Move[T]] = []
+		var enough = false
+		for m in moves {
+			sum += m.units
+			enough = !(battle.number(b, sum)<need)
+			let units = enough ? max(m.units-(sum-_whole(need)), _least_group(b, m.from, p.m.defense_share, p.m.defense_least)) : m.units
+			push(going, _with(m, units))
+			if enough { break }
+		}
+		if !enough { continue }
+		let late = s.attacked+p.m.defense_delay+s.wave
+		moved = _task(p, filter(going, m => !(late<m.time)), to, DEFEND)
+	}
+	return moved
+}
+
+struct Excess[T] {
+	scan: int
+	units, way: T
+}
+
+// Evens out a cluster that nobody attacks
+fn _even[T: real.Real](p: Plan[T], cluster: [int]) -> bool {
+	let b = p.b
+	let zero = battle.zero(b)
+	if len(cluster)<=1 { return false }
+	var all = zero
+	var middle = zero
+	for k in cluster {
+		all = all+p.scans[k].units
+		middle = middle+p.outlook[k].damage
+	}
+	middle = real.part(middle, len(cluster))
+	if !(zero<middle) { return false }
+	let donors: [Excess[T]] = []
+	let weak: [Excess[T]] = []
+	for k in cluster {
+		if zero<p.scans[k].damage { continue }
+		let e = Excess { scan: k, units: (middle-p.outlook[k].damage)*all/middle, way: zero }
+		if zero<e.units { push(donors, e) }
+		if !(battle.number(b, -16)<e.units) { push(weak, e) }
+	}
+	if len(donors)==0||len(weak)==0 { return false }
+	sort_by(weak, (x, y) => x.units<y.units)
+	for w in weak {
+		let to = p.outlook[w.scan].point
+		var need = real.minus(w.units)
+		let near = map(donors, d => _with_way(p, d, to))
+		sort_by(near, (x, y) => x.way<y.way)
+		sort_by(near, (x, y) => _spare(p, y.scan)<_spare(p, x.scan))
+		let moves: [Move[T]] = []
+		for d in near {
+			let units = _whole(battle.least(battle.number(b, b.spots[p.outlook[d.scan].point].units-20), need-battle.number(b, 20)))
+			let m = _move(p, d.scan, to, units, battle.can_go(b, p.outlook[d.scan].point, to))
+			if units-m.lost>=units/2&&units-m.lost>=8 { push(moves, m) }
+		}
+		let going: [Move[T]] = []
+		for m in moves {
+			need = need-battle.number(b, m.units)
+			let over = !(zero<need)
+			push(going, over ? _with(m, m.units+_whole(need)) : m)
+			if over { break }
+		}
+		if _task(p, going, to, DEFEND) { return true }
+	}
+	return false
+}
+
+fn _with_way[T: real.Real](p: Plan[T], e: Excess[T], to: int) -> Excess[T] {
+	let from = p.outlook[e.scan].point
+	return Excess { scan: e.scan, units: e.units, way: battle.can_go(p.b, to, from) ? battle.distance(p.b, to, from) : battle.endless(p.b) }
+}
+
+fn _spare[T: real.Real](p: Plan[T], scan: int) -> int = p.b.spots[p.outlook[scan].point].units-p.reserved[scan]
+
+fn _support[T: real.Real](p: Plan[T], clusters: [[int]]) {
+	if p.m.supports==0 { return }
+	for cluster in clusters {
+		if any(cluster, k => battle.zero(p.b)<p.scans[k].damage) { continue }
+		if _even(p, cluster) { return }
+	}
+}
+
+// The points of a cluster that can attack a target
+fn _attackers[T: real.Real](p: Plan[T], cluster: [int], to: int) -> [Move[T]] {
+	let b = p.b
+	let zero = battle.zero(b)
+	let able: [Move[T]] = []
+	let picked = p.m.picked!=0
+	for k in cluster {
+		let s = p.scans[k]
+		let from = p.outlook[k].point
+		let defense = b.spots[from].defense
+		if picked {
+			if !contains(p.sources, from) { continue }
+		} else {
+			if !(battle.number(b, p.reserved[k])<s.units) { continue }
+			if !(zero<full(s))&&!(full(s)<zero&&!(zero<s.defense)) { continue }
+			if !(p.outlook[k].damage<p.outlook[k].defense+s.holds-real.times(defense, p.reserved[k])) { continue }
+		}
+		var units = _whole(s.units-battle.number(b, p.reserved[k]))
+		if !picked&&zero<s.damage { units = zero<defense ? max(units, _whole(full(s)/defense)/2) : 0 }
+		let m = _move(p, k, to, units, battle.can_go(b, to, from))
+		if !picked&&(!m.open||_too_few(b, m, p.m.attack_share, p.m.attack_least)) { continue }
+		push(able, m)
+	}
+	if picked { return able }
+	sort_by(able, (x, y) => p.outlook[y.scan].enemies<p.outlook[x.scan].enemies)
+	return p.m.attack_points>0&&len(able)>p.m.attack_points ? able[0..p.m.attack_points] : able
+}
+
+// The part of the attackers that is enough, none if all are not
+fn _enough[T: real.Real](p: Plan[T], able: [Move[T]], target: int) -> [Move[T]] {
+	let b = p.b
+	let m = p.m
+	let s = p.scans[target]
+	let look = p.outlook[target]
+	let spot = b.spots[look.point]
+	let mine = b.sides[b.me].damage
+	var lost = 0
+	var last = battle.zero(b)
+	for a in able {
+		lost += a.lost
+		last = battle.most(last, a.time)
+	}
+	let bred = _fade(_bred(b, m.breeds, look.point, last+m.pause, spot.owner==0), m.mistake)
+	var need = full(s)+bred*spot.defense
+	let waves = battle.ceiled(real.part(need/mine, 8))
+	need = need+_bred(b, m.breeds, look.point, real.times(battle.number(b, waves), 8)/b.release, false)*spot.defense
+	if !(look.enemies<look.allies) { need = need+look.defense }
+	if m.morale!=0&&spot.owner!=0&&battle.zero(b)<spot.next_defense {
+		// it reaches the next level of morale while it holds
+		need = need+_fade(battle.most(battle.zero(b), (s.defense+s.holds)*spot.defense/spot.next_defense), m.mistake)
+	}
+	need = need+real.times(spot.defense, m.extra)
+	var value = real.minus(battle.number(b, lost))*mine
+	let going: [Move[T]] = []
+	for a in able {
+		value = value+real.times(mine, a.units)
+		if !(value<need) {
+			push(going, _with(a, max(a.units-_whole((value-need)/mine)+1, _least_group(b, a.from, m.attack_share, m.attack_least))))
+			return going
+		}
+		push(going, a)
+	}
+	return len(p.targets)>0 ? able : []
+}
+
+struct Attack[T] {
+	moves: [Move[T]]
+	price: T
+}
+
+fn _attack[T: real.Real](p: Plan[T], cluster: [int]) -> bool {
+	let b = p.b
+	if len(cluster)==0 { return false }
+	let enemies = filter(_numbers(len(p.scans)), k => !battle.ally(b, b.me, b.spots[p.outlook[k].point].owner))
+	var targets = len(p.targets)>0 ? filter(enemies, k => contains(p.targets, p.outlook[k].point)) : enemies
+	if len(targets)==0 { targets = enemies }
+	targets = filter(targets, k => !contains(p.ignore, p.outlook[k].point))
+	sort_by(targets, (x, y) => p.outlook[y].enemies<p.outlook[x].enemies)
+	let longest = _longest(b)
+	let units = max(1, b.sides[b.me].units)
+	let attacks: [Attack[T]] = []
+	for k in targets {
+		let to = p.outlook[k].point
+		if battle.zero(b)<p.scans[k].damage||p.tasked[to]!=0||contains(cluster, k) { continue }
+		let able = _attackers(p, cluster, to)
+		if len(able)==0 { continue }
+		let going = p.m.everything!=0 ? able : _enough(p, able, k)
+		if len(going)==0 { continue }
+		var way = battle.zero(b)
+		var count = 0
+		for m in going {
+			way = way+m.way
+			count += m.units
+		}
+		push(attacks, Attack { moves: going, price: real.part(way, len(going))/longest*real.part(battle.number(b, max(count, 1)), units) })
+	}
+	sort_by(attacks, (x, y) => x.price<y.price)
+	var moved = false
+	for a in attacks {
+		if !_task(p, a.moves, a.moves[0].to, ATTACK) { continue }
+		p.tally[1] += 1
+		moved = true
+		if p.m.most_attacks>0&&p.tally[1]>=p.m.most_attacks { break }
+	}
+	return moved
+}
+
+fn _numbers(n: int) -> [int] {
+	let list: [int] = []
+	for i in 0..n { push(list, i) }
+	return list
+}
+
+fn _split(flat: [int]) -> [[int]] {
+	let out: [[int]] = []
+	var at = 0
+	while at<len(flat) {
+		push(out, flat[at+1..at+1+flat[at]])
+		at += 1+flat[at]
+	}
+	return out
+}
+
+fn defend[T: real.Real](p: Plan[T], flat: [int]) {
+	let clusters = _split(flat)
+	if p.m.helps!=0 {
+		for cluster in clusters {
+			if _help(p, cluster) { break }
+		}
+	}
+	_support(p, clusters)
+}
+
+fn attack[T: real.Real](p: Plan[T], flat: [int]) {
+	let clusters = _split(flat)
+	for cluster in clusters {
+		if _attack(p, cluster) {
+			_support(p, clusters)
+			return
+		}
+	}
+}
+
+// The point to build at and the type to build, or nothing
+fn build[T: real.Real](p: Plan[T]) -> [int] {
+	let b = p.b
+	let zero = battle.zero(b)
+	for k in 0..len(p.scans) {
+		let s = p.scans[k]
+		let look = p.outlook[k]
+		let spot = b.spots[look.point]
+		let plan = b.plans[look.point]
+		if look.own==0||zero<s.damage||!(zero<full(s)) { continue }
+		if plan.next_level<0||!(battle.number(b, plan.upgrade_cost)<s.units) { continue }
+		let safety = zero<s.near_damage ? (s.near_defense+(s.units-battle.number(b, plan.upgrade_cost))*spot.defense-s.damage)/s.near_damage : battle.number(b, 100)
+		if !(real.ratio(b.time, 6, 5)<safety)||plan.upgrading!=0 { continue }
+		let left = spot.units-p.reserved[k]
+		if spot.role==battle.HOUSE {
+			if !(look.defense<look.damage)&&p.m.denied%2==0&&left>=plan.upgrade_cost { return [look.point, plan.next_level] }
+		} else if spot.role==battle.TOWER {
+			if p.m.converts!=0&&p.m.denied%2==0&&!(safety<battle.number(b, 2)) {
+				if plan.to_house>=0&&left>=plan.house_cost { return [look.point, plan.to_house] }
+			} else if p.m.denied/2==0&&left>=plan.upgrade_cost {
+				return [look.point, plan.next_level]
+			}
+		}
+	}
+	return []
+}

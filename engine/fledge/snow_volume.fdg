@@ -1,0 +1,112 @@
+// Snow in columns of unequal area, as on a planet (engine/physis/PhysisAreaSnowpack.h): the rules of snow.fdg on volumes. Water and bulk are
+// whole numbers of 1/65536 m on a square centimetre, and the water of all columns together never changes by drift.
+use real
+use snow
+
+const VOLUME = 10 // area, water, bulk, what the last tick left over of a step (four, as in snow.fdg), new water, water without room, melted
+
+const MOST_AREA = 100000000000
+
+fn room(area: long) -> long = area*655360 // ten metres of water
+
+// a*b/d without loss, b at most d.
+fn share(a, b, d: u64) -> u64 {
+	if a==0||b==0||d==0 { return 0 }
+	if b>=d { return a }
+	if a>>32==0&&b>>32==0 { return a*b/d }
+	return u64(u128(a)*u128(b)/u128(d))
+}
+
+// The bulk of water at a density in thousandths.
+fn bulk(water, density: long) -> long = water/density*1000+(water%density*1000+density-1)/density
+
+fn sound(v: [long], at: int, rules: [u32]) -> bool {
+	let area = v[at]
+	if area<=0||area>MOST_AREA { return false }
+	let most = room(area)
+	let hour = 3600000*long(rules[snow.RATE])
+	for k in 3..7 {
+		if v[at+k]<0||v[at+k]>=hour { return false }
+	}
+	for k in 7..10 {
+		if v[at+k]<0||v[at+k]>most { return false }
+	}
+	let water = v[at+1]
+	return water>=0&&water<=most&&v[at+2]>=bulk(water, long(rules[snow.DENSE]))&&v[at+2]<=bulk(water, long(rules[snow.LOOSE]))
+}
+
+// Keeps the bulk between packed and loose snow.
+fn fit(v: [long], at: int, rules: [u32]) {
+	v[at+2] = min(max(v[at+2], bulk(v[at+1], long(rules[snow.DENSE]))), bulk(v[at+1], long(rules[snow.LOOSE])))
+}
+
+fn _rate[T: real.Real](v: [long], at, rest: int, speed: long, factor: T, rules: [u32]) -> long {
+	return v[at]*real.steps(snow.rate(speed, factor, v, at+rest, rules))
+}
+
+// One tick of a column as snow.step. The answer is the water that the wind can take.
+fn step[T: real.Real](v: [long], at: int, falls, warm, wind: T, rules: [u32]) -> long {
+	let zero = real.whole(falls, 0)
+	let one = real.whole(zero, 1)
+	let new = _rate(v, at, 3, long(rules[snow.FALLS]), real.within(falls, zero, one), rules)
+	let taken = min(new, room(v[at])-v[at+1])
+	v[at+7] = taken
+	v[at+8] = new-taken
+	v[at+1] += taken
+	v[at+2] += bulk(taken, long(rules[snow.LOOSE]))
+
+	let heat = real.within(warm, zero, real.whole(zero, 80))
+	if v[at+1]!=0&&zero<heat {
+		let melted = min(_rate(v, at, 4, long(rules[snow.MELTS]), heat, rules), v[at+1])
+		v[at+9] = melted
+		v[at+2] -= long(share(u64(v[at+2]), u64(melted), u64(v[at+1])))
+		v[at+1] -= melted
+	} else {
+		v[at+9] = 0
+		v[at+4] = 0
+	}
+
+	let packed = bulk(v[at+1], long(rules[snow.DENSE]))
+	if v[at+1]!=0&&v[at+2]>packed {
+		v[at+2] -= min(_rate(v, at, 5, long(rules[snow.PACKS]), one, rules), v[at+2]-packed)
+	} else {
+		v[at+5] = 0
+	}
+	fit(v, at, rules)
+	if v[at+1]==0||zero<heat {
+		v[at+6] = 0
+		if v[at+1]==0 { v[at+4] = 0 }
+		return 0
+	}
+	let density = real.from_steps(zero, long(share(u64(65536), u64(v[at+1]), u64(v[at+2]))))
+	let strong = snow.lift(density, wind, rules)
+	if strong<zero {
+		v[at+6] = 0
+		return 0
+	}
+	return min(_rate(v, at, 6, long(rules[snow.DRIFTS]), strong, rules), v[at+1])
+}
+
+test "shares lose nothing" {
+	let most = u64(0)-u64(1)
+	assert(share(most, most-1, most)==most-1)
+	assert(share(most, u64(1), u64(2))==most/2)
+	assert(share(most-2, most-4, most-3)==most-4)
+}
+
+test "it snows, melts and is gone" {
+	let zero = real.Fix { raw: 0 }
+	let one = real.Fix { raw: 65536 }
+	let rules: [u32] = [60, 8, 2, 1, 15, 120, 600, 5, 20]
+	let v: [long] = map(range(0, VOLUME), i => long(0))
+	v[0] = 1234567
+	var water: long = 0
+	for t in 0..5000 {
+		step(v, 0, one, zero-one, zero, rules)
+		water += v[7]
+		assert(sound(v, 0, rules))
+	}
+	assert(v[1]==water&&water>0)
+	for t in 0..100000 { step(v, 0, zero, real.Fix { raw: 80*65536 }, zero, rules) }
+	assert(v[1]==0&&v[2]==0)
+}

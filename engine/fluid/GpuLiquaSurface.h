@@ -6,41 +6,11 @@ namespace nemi::fluid {
 // Pad by the maximum support (2 radii) so the outer sample ring is dry.
 // Keep the lattice stationary as the particles move inside the tank.
 inline LiquaMeshGrid liquaSurfaceGrid(render::float3 lo, render::float3 hi, float spacing) {
-    if (!(spacing > 0) || !std::isfinite(spacing)) return {};
-    const float step = spacing * 0.75f;
-    const float pad = 3.5f * spacing;
-    auto samples = [&](float extent) -> uint32_t {
-        const float cells = (extent + 2 * pad) / step;
-        return extent > 0 && cells > 0 && cells <= 63 ? uint32_t(std::ceil(cells)) + 1 : 0;
-    };
-    return {samples(hi.x-lo.x),samples(hi.y-lo.y),samples(hi.z-lo.z),
-            lo-render::float3{pad,pad,pad},step,0.42f};
+    const auto g = fledge::liquidMeshAround({lo.x,lo.y,lo.z},{hi.x,hi.y,hi.z},spacing);
+    return {g.size[0],g.size[1],g.size[2],{g.origin[0],g.origin[1],g.origin[2]},g.step,g.iso};
 }
 
 inline constexpr uint32_t kLiquaSurfaceMaxNodes = 32768;
-
-namespace mesh_detail {
-// GPU layout conversion for the ordinary 28-byte MeshVertex and uint32 index
-// streams. Fixed slots avoid a prefix scan or CPU count readback. The extractor
-// zeros unused indices, so the remaining triangles have zero area.
-inline std::string packSource(bool metal) {
-    return spatial::gpuKernelSource(metal, {{"vec4","edges"},{"uint","cells"},
-        {"uint","vb",false},{"uint","ib",false}}, "uvec4 info;", "", R"S(
-if (i>=p.info.x) return;
-for (uint k=0u;k<3u;++k) {
-    uint v=i*3u+k;
-    vec3 pos=edges[v*2u].xyz;
-    vec3 normal=edges[v*2u+1u].xyz;
-    for (uint j=0u;j<3u;++j) {
-        vb[7u*v+j]=floatBitsToUint(pos[j]);
-        vb[7u*v+3u+j]=floatBitsToUint(normal[j]);
-    }
-    vb[7u*v+6u]=p.info.y;
-}
-for (uint j=0u;j<30u;++j) ib[30u*i+j]=cells[31u*i+1u+j];
-)S");
-}
-} // namespace mesh_detail
 
 // One resident output per view. Call outside passes. The host submits the
 // returned buffers in the same frame and shuts down before the device.
@@ -87,7 +57,7 @@ public:
         if (!device_) {
             device_ = &d;
             if (!mesh_.initialize(d) || !pack_.initialize(d,
-                {{mesh_detail::packSource(true),mesh_detail::packSource(false),4}},"LIQUA surface")) {
+                {compute::liqua_surface::toDraw()},"LIQUA surface")) {
                 shutdown();
                 return false;
             }

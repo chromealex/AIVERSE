@@ -1,0 +1,815 @@
+// C functions of the parts that belong to views, effects and the interface.
+use checkpoint_files as checkpoints
+use cue_graph
+use distance_lattice as lattices
+use effect_branches
+use effect_budget
+use effect_graph
+use effect_routes
+use emitter_files
+use field_presets
+use flame_batch
+use flame_field
+use flame_quality
+use flame_rows
+use flame_scene
+use flames
+use fog_field
+use fog_look
+use fx_effect
+use fx_read
+use fx_write
+use game_data
+use game_rows
+use gas_box
+use gpu_particles
+use graph_edit
+use graph_inputs
+use graph_nodes
+use graph_values
+use json
+use json_tree
+use minimap
+use particle_program
+use ray_plans
+use records
+use reflect
+use spine_play
+use spine_pose
+use spine_rig
+use splash_file
+use splash_play
+use ui_colour
+use ui_patch
+use ui_reader
+use vectors
+use real
+use cube_sphere
+use view_cells
+use view_ground
+use view_ground_fine
+use view_planet
+use view_water
+use volume_files
+use volume_records
+
+// The picture of a flat map (engine/fledge/MapPicture.h). `at` has the borders of the part that is shown, `sizes` the pixels of the picture and
+// the cells of the map.
+fn _area(at: [f32], sizes: [int]) -> minimap.Area {
+	return minimap.Area { left: at[0], top: at[1], right: at[2], bottom: at[3], wide: sizes[0], high: sizes[1], columns: sizes[2], rows: sizes[3] }
+}
+
+@export(nemi_fdg_minimap_ground) fn map_ground(at: [f32], sizes: [int], cells, painted: [u8], painted_sizes, out: [int]) {
+	minimap.ground(_area(at, sizes), cells, painted, painted_sizes, out)
+}
+
+@export(nemi_fdg_minimap_fog) fn map_fog(at: [f32], sizes: [int], seen: [u8], pixels: [int]) {
+	minimap.fog(_area(at, sizes), seen, pixels)
+}
+
+@export(nemi_fdg_minimap_dots) fn map_dots(at: [f32], sizes: [int], places: [f32], colours, pixels: [int]) {
+	minimap.dots(_area(at, sizes), places, colours, pixels)
+}
+
+@export(nemi_fdg_minimap_marks) fn map_marks(at: [f32], sizes: [int], places: [f32], colours: [int], rings: [u8], pixels: [int]) {
+	minimap.marks(_area(at, sizes), places, colours, rings, pixels)
+}
+
+@export(nemi_fdg_minimap_frame) fn map_frame(at: [f32], sizes: [int], places: [f32], square: bool, pixels: [int]) {
+	minimap.frame(_area(at, sizes), places, square, pixels)
+}
+
+// Effects of particles as JSON (engine/fx/fledge/EffectFile.h). The effect goes over in the binary form of `reflect`.
+struct EffectFile {
+	errors: [str]
+	effect: fx_effect.Effect
+}
+
+// Empty for a text that is no JSON.
+@export(nemi_fdg_effect_read) fn effect_read(text, place: str, exact: bool) -> [u8] {
+	let errors: [str] = []
+	if let v = json.parse(text) { return reflect.encode(EffectFile { errors, effect: fx_read.read(v, place, exact, errors) }) }
+	return []
+}
+
+// The text of the effect that a graph describes (engine/fx/VfxGraph.h), or what is wrong with the graph, a line for each reason. Only the
+// effect begins with "{".
+@export(nemi_fdg_effect_graph) fn effect_of_graph(text, overrides: str) -> str {
+	if let t = effect_graph.compiled(text, overrides) { return t } else e { return e }
+}
+
+// The graph after a step of the editor (graph_edit.edited), or what is wrong. Only the graph begins with "{".
+@export(nemi_fdg_effect_graph_edit) fn effect_graph_edit(graph, action, args: str) -> str {
+	if let t = _edited(graph, action, args) { return t } else e { return e }
+}
+
+fn _edited(graph, action, args: str) -> str! = json_tree.write(graph_edit.edited(json_tree.read(graph)?, action, json_tree.read(args)?)?)
+
+// All nodes that the editor offers, as JSON.
+@export(nemi_fdg_effect_graph_nodes) fn effect_graph_nodes() -> str = graph_nodes.catalog()??""
+
+// Records of volumes (volume_records.fdg). `f` and `w` are the same memory of C++.
+// The host asks once for the limits of a kind (Record in engine/fx/EffectVolumes.cpp) and gives them with every question: which 0 gives
+// the lowest values, 1 the highest ones, 2 the lists.
+@export(nemi_fdg_volume_limits) fn volume_limits(kind, which: int) -> [int] {
+	let l = volume_records.limits(kind)
+	return which==0 ? l.low : which==1 ? l.high : l.lists
+}
+
+@export(nemi_fdg_volume_valid) fn volume_valid(kind: int, low, high, lists, words: [int], f: [f32], w: [u32]) -> bool {
+	return volume_records.is_within(kind, records.Limits { low, high, lists }, words, records.Row { f, w })
+}
+
+// Give what is wrong with the document, or "".
+@export(nemi_fdg_volume_read) fn volume_read(field: bool, text: str, f: [f32], w: [u32]) -> str {
+	if let _ok = _volume(field, text, records.Row { f, w }) { return "" } else e { return e }
+}
+
+// A ray that the editor sends through gas, as {eye, direction, distance}: seven numbers.
+@export(nemi_fdg_volume_ray) fn volume_ray(text: str, to: [f32]) -> bool {
+	if let t = json_tree.read(text) {
+		if let _ok = records.read(volume_records.ray_table(), t, records.Row { f: to, w: array(len(to), 0) }, 0, "ray") { return true }
+	}
+	return false
+}
+
+// Gas on the processor (gas_box.fdg): a box and a source are rows of volume_records.fdg, a cell is six numbers.
+@export(nemi_fdg_gas_room) fn gas_room(n: int) -> int = gas_box.room(n)
+@export(nemi_fdg_gas_step) fn gas_step(box: [f32], n, rounds: int, cells, moved: [f32], solid: [u8], room, sources: [f32], tick: long) {
+	gas_box.step(box, n, rounds, cells, moved, solid, room, sources, int(tick))
+}
+@export(nemi_fdg_gas_flicker) fn gas_flicker(source: [f32], tick: long) { gas_box.flicker(source, int(tick)) }
+@export(nemi_fdg_gas_inject) fn gas_inject(box: [f32], n: int, cells: [f32], solid: [u8], source: [f32], seconds: f32) { gas_box.inject(box, n, cells, solid, source, seconds) }
+@export(nemi_fdg_gas_at) fn gas_at(box: [f32], n: int, cells: [f32], x, y, z: f32, out: [f32]) -> bool = gas_box.at(box, n, cells, x, y, z, out)
+
+// `to`: smoke, heat, fuel, largest speed, walls.
+@export(nemi_fdg_gas_sum) fn gas_sum(cells: [f32], solid: [u8], to: [f64]) {
+	let all = gas_box.sum(cells, solid)
+	to[0] = all.smoke
+	to[1] = all.heat
+	to[2] = all.fuel
+	to[3] = all.fastest
+	to[4] = f64(all.walls)
+}
+
+// `ray`: from where, which way, how far. `to`: light and how much is hidden. Gives how many steps it took.
+@export(nemi_fdg_gas_march) fn gas_march(box: [f32], n: int, cells, look, ray: [f32], tick: long, most: int, to: [f32]) -> int {
+	let seen = gas_box.march(box, n, cells, look, vec3(ray[0], ray[1], ray[2]), normalize(vec3(ray[3], ray[4], ray[5])), ray[6], int(tick), most)
+	to[0] = seen.r
+	to[1] = seen.g
+	to[2] = seen.b
+	to[3] = seen.alpha
+	return seen.steps
+}
+
+fn _volume(field: bool, text: str, to: records.Row) -> bool! {
+	let t = json_tree.read(text)?
+	return field ? volume_records.read_field(t, to) : volume_records.read_gas(t, to)
+}
+
+@export(nemi_fdg_field_write) fn field_write(f: [f32], w: [u32]) -> str = json_tree.write(volume_records.write_field(records.Row { f, w }))
+
+@export(nemi_fdg_gas_write) fn gas_write(f: [f32], w: [u32], place, wall: str) -> str = json_tree.write(volume_records.write_gas(records.Row { f, w }, place, wall))
+
+@export(nemi_fdg_field_preset) fn field_preset(name: str, f: [f32], w: [u32]) -> bool {
+	if let t = field_presets.preset(name) {
+		if let _ok = records.read(volume_records.field_table(), t, records.Row { f, w }, 0, name) { return true }
+	}
+	return false
+}
+
+// All branches of a graph: the rows get the volumes, and the answer has the rest as JSON, or what is wrong.
+@export(nemi_fdg_effect_branches) fn effect_of_branches(graph, overrides: str, field: [f32], field_w: [u32], gas: [f32], gas_w: [u32], coupling, cloud: [f32], cloud_w: [u32]) -> str {
+	let none_: [u32] = []
+	let rows = effect_branches.Rows { field: records.Row { f: field, w: field_w }, gas: records.Row { f: gas, w: gas_w }, coupling: records.Row { f: coupling, w: none_ }, cloud: records.Row { f: cloud, w: cloud_w } }
+	if let t = _branches(graph, overrides, rows) { return t } else e { return e }
+}
+
+fn _branches(graph, overrides: str, rows: effect_branches.Rows) -> str! {
+	let b = effect_branches.compiled(json_tree.read(graph)?, json_tree.read(overrides)?, rows)?
+	let items = [json_tree.flag(b.field), json_tree.flag(b.gas), json_tree.flag(b.cloud), json_tree.text(b.gas_place), json_tree.text(b.gas_wall), json_tree.text(b.cloud_texture), b.particles, json_tree.text(b.effect.kind==json_tree.NOTHING ? "" : json_tree.write(b.effect))]
+	return json_tree.write(json_tree.object(["field", "gas", "cloud", "place", "wall", "texture", "particles", "effect"], items))
+}
+
+// Whether a file of the project can be read by this name.
+@export(nemi_fdg_volume_path) fn volume_path(path, ending: str) -> bool = volume_records.is_path(path, ending)
+
+// Whether a graph or, without `dash`, one of its inputs may have this name.
+@export(nemi_fdg_effect_graph_name) fn effect_graph_name(name: str, dash: bool) -> bool = dash ? name!=""&&len(name)<=64&&graph_values.is_id(name) : graph_inputs.is_name(name)
+
+// Inputs and their sources (graph_inputs.fdg): `out` gets 4 numbers for each, in the order of the document. Gives what is wrong, or "".
+@export(nemi_fdg_effect_inputs) fn effect_inputs(text: str, out: [f32]) -> str {
+	if let rows = _inputs(text) {
+		for i in 0..len(rows) { _four(out, i, f32(rows[i].slot), rows[i].initial, rows[i].low, rows[i].high) }
+		return ""
+	} else e { return e }
+}
+
+fn _inputs(text: str) -> [graph_inputs.Input]! = graph_inputs.inputs(json_tree.read(text)?)
+
+// `inputs` has the numbers from above for the inputs with these names.
+@export(nemi_fdg_effect_sources) fn effect_sources(text: str, names: [str], inputs, out: [f32]) -> str {
+	let known = map(range(0, len(names)), i => graph_inputs.Input { slot: int(inputs[4*i]), initial: inputs[4*i+1], low: inputs[4*i+2], high: inputs[4*i+3] })
+	if let rows = _sources(text, names, known) {
+		for i in 0..len(rows) { _four(out, i, rows[i].scale, rows[i].offset, rows[i].other, rows[i].needed ? 1.0 : 0.0) }
+		return ""
+	} else e { return e }
+}
+
+fn _sources(text: str, names: [str], known: [graph_inputs.Input]) -> [graph_inputs.Source]! = graph_inputs.sources(json_tree.read(text)?, names, known)
+
+fn _four(out: [f32], i: int, a, b, c, d: f32) {
+	out[4*i] = a
+	out[4*i+1] = b
+	out[4*i+2] = c
+	out[4*i+3] = d
+}
+
+// Empty for bytes that are no effect.
+@export(nemi_fdg_effect_write) fn effect_write(effect: [u8]) -> str {
+	if let e = reflect.decode(fx_effect.Effect, effect) { return fx_write.write(e) }
+	return ""
+}
+
+// Programs of particles (engine/fx/fledge/Particles.h). The program of an emitter is a text of JSON.
+@export(nemi_fdg_fx_program_fault) fn fx_program_fault(text: str) -> str {
+	let errors: [str] = []
+	let _program = particle_program.from_text(text, errors)
+	return len(errors)>0 ? errors[0] : ""
+}
+
+@export(nemi_fdg_fx_program) fn fx_program(text: str) -> [f32] = particle_program.packed(particle_program.from_text(text, []))
+
+// Why a graphics card cannot run it, or an empty text.
+@export(nemi_fdg_fx_program_card) fn fx_program_card(text: str, birth_random: bool) -> str {
+	let errors: [str] = []
+	let p = particle_program.from_text(text, errors)
+	return len(errors)>0 ? errors[0] : particle_program.card_fault(p, birth_random, true)
+}
+
+@export(nemi_fdg_fx_program_run) fn fx_program_run(program: [f32], stage: int, row, stack: [f32]) -> bool {
+	return particle_program.run(program, 0, stage, row, 0, stack)
+}
+
+// Colours of the interface (engine/ui/UiColor.h).
+@export(nemi_fdg_ui_linear) fn ui_linear(c: f32) -> f32 = ui_colour.linear(c)
+@export(nemi_fdg_ui_encoded) fn ui_encoded(light: f32) -> f32 = ui_colour.encoded(light)
+@export(nemi_fdg_ui_premultiply) fn ui_premultiply(pixels: [u8]) { ui_colour.premultiply(pixels) }
+
+// Stretched pictures (engine/ui/UiPatch.h). `cuts` has x, y, width and height of the outer, the inner, the crest and the fill rectangle.
+fn _rect(r: [int], i: int) -> ui_patch.Rect = ui_patch.Rect { x: r[i], y: r[i+1], w: r[i+2], h: r[i+3] }
+
+fn _cuts(r: [int]) -> ui_patch.Cuts = ui_patch.Cuts { outer: _rect(r, 0), inner: _rect(r, 4), crest: _rect(r, 8), fill: _rect(r, 12) }
+
+@export(nemi_fdg_ui_patch_mode) fn ui_patch_mode(name: str) -> int = ui_patch.mode(name)
+@export(nemi_fdg_ui_patch_sound) fn ui_patch_sound(cuts: [int]) -> bool = ui_patch.sound(_cuts(cuts))
+@export(nemi_fdg_ui_patch_cells) fn ui_patch_cells(cuts: [int], width, height: int, density: f32) -> [ui_patch.Cell] {
+	return ui_patch.cells(_cuts(cuts), width, height, density)
+}
+
+@export(nemi_fdg_ui_patch_samples) fn ui_patch_samples(mode, extent, source: int, scale: f32) -> [int] {
+	return ui_patch.samples(mode, extent, source, scale)
+}
+
+@export(nemi_fdg_ui_patch_quads) fn ui_patch_quads(cuts, modes: [int], picture: [f32], width, height: int, density: f32) -> [f32] {
+	return ui_patch.quads(_cuts(cuts), modes, picture, width, height, density)
+}
+
+// The screen reader (engine/ui/UiScreenReader.h). `flags`: can be checked, is checked, cannot be used, hides its text.
+@export(nemi_fdg_ui_role) fn ui_role(role, language: str) -> str = ui_reader.role_word(role, language)
+@export(nemi_fdg_ui_describe) fn ui_describe(role, name, value, about: str, level: int, flags: [u8], language: str) -> str {
+	return ui_reader.describe(ui_reader.Element { role, name, value, about, level, checkable: flags[0]!=0, checked: flags[1]!=0, disabled: flags[2]!=0, password: flags[3]!=0 }, language)
+}
+
+@export(nemi_fdg_ui_collapse) fn ui_collapse(text: str) -> str = ui_reader.collapse(text)
+
+// 2D skeletons (engine/spine/SpineSkeleton.h). The skeleton goes over in the binary form of `reflect`; its rows come back in place.
+@export(nemi_fdg_spine_read) fn spine_read(text, atlas: str, scale: f32) -> [u8]! = reflect.encode(spine_rig.read(text, atlas, scale)?)
+
+fn _rig(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int]) -> spine_rig.Rows {
+	return spine_rig.Rows { bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists }
+}
+
+fn _pose(rig: spine_rig.Rows, places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int) -> spine_pose.Pose {
+	return spine_pose.Pose { rig, bones: places, slots: shown, moved, order, limbs, x: root[0], y: root[1], across: root[2], upward: root[3], colour: root[4..8], skin }
+}
+
+// `task`: 0 which bones there are with the skin, 1 bones and constraints as at first, 2 slots as at first, 3 the skin was changed.
+@export(nemi_fdg_spine_pose) fn spine_place(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, task: int) {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	match task {
+		0 => spine_pose.choose_bones(p)
+		1 => spine_pose.first_bones(p)
+		2 => spine_pose.first_slots(p)
+		_ => spine_pose.put_skin(p)
+	}
+}
+
+// The corners of what the slot `slot` draws; for -1 the borders of all, or the frame `frame` if nothing is drawn.
+@export(nemi_fdg_spine_corners) fn spine_corners(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, slot: int, frame: [f32]) -> [f32] {
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	return slot<0 ? spine_pose.bounds(p, frame) : spine_pose.corners(p, slot)
+}
+
+// What `asked` names, one after another: 1 the tracks go on by `seconds`, 2 the pose as at first with all tracks over it, 4 bones and constraints in
+// the world, 8 what is drawn. The result is what happened in the tracks.
+@export(nemi_fdg_spine_step) fn spine_step(bones: [spine_rig.RigBone], slots: [spine_rig.RigSlot], iks: [spine_rig.RigIk], follows: [spine_rig.RigFollow], paths: [spine_rig.RigPath], steps: [int], skins: [spine_rig.RigSkin], parts: [spine_rig.RigPart], motions: [spine_rig.RigMotion], lines: [spine_rig.RigLine], keys: [spine_rig.RigKey], numbers: [f32], lists: [int], places: [spine_pose.SpineBone], shown: [spine_pose.SpineSlot], moved: [f32], order: [int], limbs, root: [f32], skin: int, tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix, seconds: f32, asked: int, to: [spine_pose.SpineCorner], triangles: [u16], runs: [spine_pose.SpineRun], sizes: [int]) -> [spine_play.SpineEvent] {
+	let events: [spine_play.SpineEvent] = []
+	if asked&1!=0 { spine_play.update(spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events }, seconds) }
+	let p = _pose(_rig(bones, slots, iks, follows, paths, steps, skins, parts, motions, lines, keys, numbers, lists), places, shown, moved, order, limbs, root, skin)
+	if asked&2!=0 { spine_play.apply(tracks, p) }
+	if asked&4!=0 { spine_pose.to_world(p) }
+	if asked&8!=0 { spine_pose.draw(p, to, triangles, runs, sizes) }
+	return events
+}
+
+// `task`: 0 plays `motion` in `track` now, 1 where nothing plays, 2 ends the track within `seconds`, 3 at once.
+@export(nemi_fdg_spine_play) fn spine_tracks(motions: [spine_rig.RigMotion], keys: [spine_rig.RigKey], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], mixes: [spine_play.SpineMix], mix: f32, task, track, motion: int, loops: bool, seconds: f32) -> [spine_play.SpineEvent] {
+	let p = spine_play.Play { motions, keys, tracks, nexts, mixes, mix, events: [] }
+	match task {
+		0 => spine_play.set(p, track, motion, int(loops))
+		1 => spine_play.add(p, track, motion, int(loops))
+		2 => spine_play.fade_out(p, track, seconds)
+		_ => spine_play.clear(p, track)
+	}
+	return p.events
+}
+
+@export(nemi_fdg_spine_finished) fn spine_finished(motions: [spine_rig.RigMotion], tracks: [spine_play.SpineTrack], nexts: [spine_play.SpineNext], track: int) -> bool {
+	return spine_play.finished(spine_play.Play { motions, keys: [], tracks, nexts, mixes: [], mix: 0.0, events: [] }, track)
+}
+
+@export(nemi_fdg_spine_fit) fn spine_fit(box: [f32], width, height: int, pad: f32, flip: bool, out: [f32]) { spine_pose.fit(box, width, height, pad, flip, out) }
+
+// Fields of fire and smoke (flame_rows.fdg and its readers). `f` and `w` are the same memory: a definition of volume_records.fdg.
+
+// `rows`: 5 for the head and 8 for each part, `masks`: 3 for each. `kept` may be empty, or gets which part of the definition each one is,
+// and `more` its heat and velocity. `about`: low corner, high corner, smallest detail, time, strength; `counts`: parts, masks, bits.
+@export(nemi_fdg_flame_pack) fn flame_pack(f: [f32], w: [u32], seconds, level: f32, single: bool, rows, masks: [vec4], kept: [u32], more: [vec4], about: [f32], counts: [u32]) -> bool {
+	let p = flame_rows.pack_all(records.Row { f, w }, seconds, level, single, rows, masks, 0, 0, kept)
+	for i in 0..3 {
+		about[i] = p.low[i]
+		about[3+i] = p.high[i]
+	}
+	about[6] = p.feature
+	about[7] = p.time
+	about[8] = p.strength
+	counts[0] = u32(p.parts)
+	counts[1] = u32(p.masks)
+	counts[2] = p.bits
+	if len(kept)>0 { flame_field.more_of(f, p.time, kept, p.parts, more) }
+	return p.ok
+}
+
+// `out`: density, heat, density that scatters, light, velocity.
+@export(nemi_fdg_flame_look) fn flame_look(rows, masks, more: [vec4], single: bool, x, y, z, detail: f32, out: [f32]) {
+	let seen = flame_field.look(flame_field.Field { parts: rows, masks, more, single }, vec3(x, y, z), detail)
+	let optical = seen.medium.optical
+	out[0] = optical.x
+	out[1] = seen.heat
+	out[2] = seen.medium.scatter
+	for i in 0..3 {
+		out[3+i] = optical[1+i]
+		out[6+i] = seen.moves[i]
+	}
+}
+
+// What several effects have at a place: density, density that scatters, light.
+@export(nemi_fdg_flame_medium) fn flame_medium(rows, masks: [vec4], wanted: u32, x, y, z: f32, out: [f32]) {
+	let medium = flames.effects(rows, masks, vec3(x, y, z), wanted)
+	out[0] = medium.optical.x
+	out[1] = medium.scatter
+	out[2] = medium.optical.y
+	out[3] = medium.optical.z
+	out[4] = medium.optical.w
+}
+
+// `ray`: from where, which way (length 1), from and to. `to`: light, how much is hidden. Gives how many steps it took.
+@export(nemi_fdg_flame_march) fn flame_march(rows, masks: [vec4], many: bool, wanted: u32, detail: f32, single: bool, light: [f32], shadow_steps: int, ray: [f32], steps: int, extinction: f32, to: [f32]) -> int {
+	let scene = flame_field.Scene { parts: rows, masks, many, wanted, detail, single }
+	let seen = flame_field.march(scene, light, shadow_steps, vec3(ray[0], ray[1], ray[2]), vec3(ray[3], ray[4], ray[5]), ray[6], ray[7], steps, extinction)
+	to[0] = seen.light.x
+	to[1] = seen.light.y
+	to[2] = seen.light.z
+	to[3] = 1.0-seen.left
+	return seen.steps
+}
+
+// The steps of a ray (ray_plans.fdg): `box` is the box of the effect, `to` gets {from, to, importance, steps} for each piece, `length` how
+// long all are together. Gives how many there are, below 0 if the whole ray is one piece because there were too many.
+@export(nemi_fdg_flame_ray_plan) fn flame_ray_plan(rows: [vec4], ray, box: [f32], steps: int, hot_weight: f32, exact: bool, to: [vec4], length: [f32]) -> int {
+	let eye = vec3(ray[0], ray[1], ray[2])
+	let way = vec3(ray[3], ray[4], ray[5])
+	let plan = exact ? ray_plans.exact(rows, eye, way, ray[6], ray[7], steps, hot_weight) : ray_plans.sixteenths(rows, eye, way, vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), ray[6], ray[7], steps, int(hot_weight))
+	for i in 0..plan.count { to[i] = plan.pieces[i] }
+	length[0] = plan.occupied
+	return plan.whole ? -plan.count : plan.count
+}
+
+@export(nemi_fdg_flame_cells) fn flame_cells(rows: [vec4], from, count: int, to: [vec4], at: int) -> int = flame_batch.cells(rows, from, count, to, at)
+
+// Several effects in one box (flame_batch.fdg). `counts`: effects, parts, masks, rows; `box`: low and high corner, smallest detail.
+@export(nemi_fdg_flame_batch_begin) fn flame_batch_begin(rows, masks: [vec4], counts: [u32], box: [f32]) { flame_batch.begin(flame_batch.Batch { rows, masks, counts, box }) }
+@export(nemi_fdg_flame_batch_add) fn flame_batch_add(rows, masks: [vec4], counts: [u32], box, f: [f32], w: [u32], number: int, seconds, level: f32, single: bool) -> bool {
+	return flame_batch.add(flame_batch.Batch { rows, masks, counts, box }, records.Row { f, w }, number, seconds, level, single)
+}
+@export(nemi_fdg_flame_tiles) fn flame_tiles(rows: [vec4], count: int, view: [f32], width, height: int, to: [u8]) { flame_batch.tiles(rows, count, view, width, height, to) }
+@export(nemi_fdg_flame_batch_tiles) fn flame_batch_tiles(rows: [vec4], counts: [u32], tiles: [u8]) -> bool {
+	let none_: [vec4] = []
+	let box: [f32] = []
+	return flame_batch.add_tiles(flame_batch.Batch { rows, masks: none_, counts, box }, tiles)
+}
+
+// How fine a volume is drawn (flame_quality.fdg). `view`: a matrix, one column after the other.
+@export(nemi_fdg_flame_pixels) fn flame_pixels(box, view: [f32], width, height: int) -> f32 = flame_quality.pixels(vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), view, width, height)
+@export(nemi_fdg_flame_coverage) fn flame_coverage(box, view: [f32]) -> f32 = flame_scene.coverage(vec3(box[0], box[1], box[2]), vec3(box[3], box[4], box[5]), view)
+@export(nemi_fdg_flame_policy_fits) fn flame_policy_fits(f: [f32], w: [u32]) -> bool = flame_quality.fits(f, w)
+
+// `to`: tier, steps, steps of a shadow. Gives the detail, or -1 if the policy does not fit.
+@export(nemi_fdg_flame_choose) fn flame_choose(f: [f32], w: [u32], size: f32, tier, steps, shadows, before: int, to: [u32]) -> f32 {
+	if !flame_quality.fits(f, w) { return -1.0 }
+	let c = flame_quality.choose(f, w, size, tier, steps, shadows, before)
+	to[0] = u32(c.tier)
+	to[1] = u32(c.steps)
+	to[2] = u32(c.shadows)
+	return c.detail
+}
+
+@export(nemi_fdg_flame_timing_fits) fn flame_timing_fits(target: f64, oldest, slow, fast: int) -> bool = flame_quality.policy_fits(target, oldest, slow, fast)
+@export(nemi_fdg_flame_timing_forget) fn flame_timing_forget(state: [f64]) { flame_quality.forget(state) }
+@export(nemi_fdg_flame_timing_observe) fn flame_timing_observe(state: [f64], target: f64, oldest, slow, fast: int, sent, done, now: long, ms: f64) -> bool = flame_quality.observe(state, target, oldest, slow, fast, sent, done, now, ms)
+@export(nemi_fdg_flame_timing_limits) fn flame_timing_limits(step, steps, shadows: int, detail: f32, to: [u32]) -> f32 {
+	let c = flame_quality.within_time(step, steps, shadows, detail)
+	to[0] = u32(c.steps)
+	to[1] = u32(c.shadows)
+	return c.detail
+}
+
+// The effects of a scene (flame_scene.fdg). `kinds_f` and `kinds_w` are the same memory: rows of the table `field` of volume_records.fdg.
+// `out` of find: how many are there, groups, not there now, wrong.
+@export(nemi_fdg_flame_scene_find) fn flame_scene_find(kinds_f: [f32], kinds_w: [u32], placed, bounds, groups: [f32], out: [int]) {
+	let found = flame_scene.find(records.Row { f: kinds_f, w: kinds_w }, placed, bounds, groups)
+	out[0] = found.there
+	out[1] = found.groups
+	out[2] = found.inactive
+	out[3] = found.wrong
+}
+
+// `out`: how many are drawn, seen effects, seen groups, parts, masks, left out, not there, wrong, steps, steps of shadows.
+@export(nemi_fdg_flame_scene_plan) fn flame_scene_plan(kinds_f: [f32], kinds_w: [u32], placed, bounds, groups: [f32], group_count: int, view, eye: [f32], sizes: [int], policy_f: [f32], policy_w: [u32], to: [f32], out: [int]) {
+	let screen = flame_scene.Screen { view, eye: vec3(eye[0], eye[1], eye[2]), width: sizes[0], height: sizes[1], steps: sizes[2], shadows: sizes[3] }
+	let p = flame_scene.plan(records.Row { f: kinds_f, w: kinds_w }, placed, bounds, groups, group_count, screen, records.Row { f: policy_f, w: policy_w }, to)
+	out[0] = p.count
+	out[1] = p.seen
+	out[2] = p.seen_groups
+	out[3] = p.parts
+	out[4] = p.masks
+	out[5] = p.left
+	out[6] = p.inactive
+	out[7] = p.wrong
+	out[8] = p.steps
+	out[9] = p.shadows
+}
+
+// Volumes of distances and little clouds (distance_lattice.fdg, volume_files.fdg). `head`: the origin and the spacing; `bits` are the
+// samples as whole numbers, the same memory.
+fn _lattice(side: int, head: [f32]) -> lattices.Lattice = lattices.Lattice { side, spacing: head[3], origin: vectors.vec(head[0], head[1], head[2]) }
+
+@export(nemi_fdg_distances_sound) fn distances_sound(side: int, head: [f32], bits: [int]) -> bool = lattices.is_sound(_lattice(side, head), bits)
+
+@export(nemi_fdg_distances_near) fn distances_near(side: int, head, samples: [f32], x, y, z: f32, to: [f32]) -> bool {
+	let l = _lattice(side, head)
+	let there = lattices.near(samples, 0, side, 1.0/l.spacing, l.origin, vectors.vec(x, y, z))
+	if !there.inside { return false }
+	to[0] = there.far
+	to[1] = there.out.x
+	to[2] = there.out.y
+	to[3] = there.out.z
+	return true
+}
+
+// `cells`: the origin of a box of cells and the size of one.
+@export(nemi_fdg_distances_walls) fn distances_walls(side: int, head, samples, cells: [f32], count: int, to: [u8]) {
+	lattices.walls(_lattice(side, head), samples, vectors.vec(cells[0], cells[1], cells[2]), cells[3], count, to)
+}
+
+@export(nemi_fdg_distances_write) fn distances_write(side: int, head: [f32], head_bits, bits: [int]) -> [u8] = volume_files.write_distances(_lattice(side, head), head_bits, bits)
+
+@export(nemi_fdg_distances_text) fn distances_text(side: int, head, samples: [f32], bits: [int]) -> str = volume_files.distances_text(_lattice(side, head), samples, bits)
+
+@export(nemi_fdg_distances_count) fn distances_count(from: [u8]) -> int = volume_files.distances_in(from)
+
+@export(nemi_fdg_distances_fault) fn distances_fault(code: int) -> str = volume_files.fault(code)
+
+// The side, or a negative number if the values are no volume.
+@export(nemi_fdg_distances_read) fn distances_read(from: [u8], head: [f32], head_bits, bits: [int]) -> int {
+	volume_files.read_distances(from, head_bits, bits)
+	let side = volume_files.side_of(from)
+	return lattices.is_sound(_lattice(side, head), bits) ? side : -volume_files.VALUES
+}
+
+@export(nemi_fdg_cloud_sound) fn cloud_sound(side, frames, count: int) -> bool = volume_files.is_cloud(side, frames, count)
+
+@export(nemi_fdg_cloud_write) fn cloud_write(density: [u8], side, frames: int) -> [u8] = volume_files.write_cloud(density, side, frames)
+
+@export(nemi_fdg_cloud_check) fn cloud_check(from: [u8], size: [int]) -> str = volume_files.check_cloud(from, size)
+
+@export(nemi_fdg_cloud_bricks) fn cloud_bricks(density: [u8], side, frames: int, size: [int]) -> [u8] = volume_files.bricks(density, side, frames, size)
+
+// Files with the state of particles on the GPU (checkpoint_files.fdg). `f` and `bits`, `lives` and `life_bits`, `birth` and
+// `birth_bits` are the same memory.
+@export(nemi_fdg_faults_write) fn faults_write(slots, lives: [int], revision, frame: u64, seed: [int], most: long) -> [u8] = checkpoints.write_faults(slots, lives, revision, frame, seed, most)
+
+@export(nemi_fdg_faults_check) fn faults_check(from: [u8]) -> int = checkpoints.check(from)
+
+@export(nemi_fdg_faults_text) fn faults_text(code: int) -> str = checkpoints.fault(code)
+
+@export(nemi_fdg_faults_inspect) fn faults_inspect(f: [f32], bits, counts: [int], box: [f32]) -> bool = checkpoints.inspect(f, bits, counts, box)
+
+@export(nemi_fdg_faults_report) fn faults_report(code, slots: int, sum: long, frame, revision: u64, counts: [int], has_box: bool, box: [f32], places, frames: bool) -> str {
+	return checkpoints.report(checkpoints.Findings { code, slots, sum, frame, revision, counts, has_box, box }, places, frames)
+}
+
+@export(nemi_fdg_faults_bundle) fn faults_bundle(code, slots: int, counts, frames: [int]) -> [u8] {
+	return checkpoints.bundle(checkpoints.Findings { code, slots, sum: 0, frame: 0, revision: 0, counts, has_box: false, box: [] }, frames)
+}
+
+@export(nemi_fdg_state_owned) fn state_owned(f: [f32], bits: [int], lives: [f32], tokens, free, alive: [int], birth: [f32]) -> bool {
+	return checkpoints.is_owned_sound(f, bits, lives, tokens, free, alive, birth)
+}
+
+@export(nemi_fdg_state_write) fn state_write(identity: str, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> [u8] {
+	return checkpoints.write_back(identity, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_state_check) fn state_check(from: [u8], identity: str, size: [int]) -> bool = checkpoints.check_back(from, identity, size)
+
+@export(nemi_fdg_state_read) fn state_read(from: [u8], named: int, f: [f32], bits: [int], lives: [f32], life_bits, tokens, free, alive: [int], birth: [f32], birth_bits, seed: [int], owned: bool) -> bool {
+	return checkpoints.read_back(from, named, f, bits, lives, life_bits, tokens, free, alive, birth, birth_bits, seed, owned)
+}
+
+@export(nemi_fdg_moment_write) fn moment_write(state: [u8], tick, bursts: int) -> [u8] = checkpoints.write_moment(state, tick, bursts)
+
+@export(nemi_fdg_moment_check) fn moment_check(from: [u8], clock: [int]) -> bool = checkpoints.check_moment(from, clock)
+
+// The fog of war (fog_look.fdg, fog_field.fdg). A look is one row, the memory of a VisibilityLook.
+@export(nemi_fdg_fog_preset) fn fog_preset(to: [fog_look.FogLook], name: str) -> bool = fog_look.preset(to, name)
+
+// `rules`, `view`: JSON. Gives the name of the look they start from.
+@export(nemi_fdg_fog_look) fn fog_look_of(to: [fog_look.FogLook], texts: [u8], spots: [game_data.TextSpot]) -> str = fog_look.of_both(to, _rows_of(texts, spots))
+
+@export(nemi_fdg_fog_pack) fn fog_pack(look: [fog_look.FogLook], time: f64, low: bool, to: [f32]) { fog_look.pack(look, time, low, to, 0) }
+
+@export(nemi_fdg_fog_sheet) fn fog_sheet(look: [fog_look.FogLook], time: f64, low, outside: bool, wide, high: int, to: [f32]) { fog_look.sheet(look, time, low, outside, wide, high, to) }
+
+@export(nemi_fdg_fog_same) fn fog_same(seen, wanted: [u8]) -> bool = fog_field.is_same(seen, wanted)
+
+@export(nemi_fdg_fog_step) fn fog_step(seen, wanted, now: [u8], dt, fade: f32, state: int) -> int = fog_field.step(seen, wanted, now, dt, fade, state)
+
+@export(nemi_fdg_fog_blur) fn fog_blur(cells: [u8], w, h, r: int) { fog_field.blur(cells, w, h, r) }
+
+@export(nemi_fdg_fog_places) fn fog_places(w, h, along: int) -> [f32] = fog_field.sheet_places(w, h, along)
+
+@export(nemi_fdg_fog_points) fn fog_points(w, h: int, ground: [f32], lift: f32, to: [f32]) { fog_field.sheet_points(w, h, ground, lift, to) }
+
+@export(nemi_fdg_fog_corners) fn fog_corners(w, h: int, to: [int]) -> int = fog_field.sheet_corners(w, h, to)
+
+@export(nemi_fdg_fog_size) fn fog_size(w, h: int) -> int = fog_field.sheet_size(w, h)
+
+@export(nemi_fdg_fog_heights) fn fog_heights(ground: [f32], to: [u8], range: [f32]) { fog_field.heights(ground, to, range) }
+
+@export(nemi_fdg_fog_sign) fn fog_sign(bits: [int]) -> u64 = fog_field.sign(bits)
+
+// Files of emitters (emitter_files.fdg); a document comes as rows (JsonRows of engine/data/Json.h) or,
+// in the functions `_text`, as it stands in its file: they give nothing for a text that is no document.
+fn _rows_of(texts: [u8], spots: [game_data.TextSpot]) -> game_rows.Doc = game_rows.Doc { text: texts, plain: texts, rows: spots }
+
+@export(nemi_fdg_emitter_gpu_read) fn emitter_gpu_read(texts: [u8], spots: [game_data.TextSpot], to: [emitter_files.GpuEmitter]) -> [str] = emitter_files.read_gpu(_rows_of(texts, spots), to)
+
+@export(nemi_fdg_emitter_gpu_read_text) fn emitter_gpu_read_text(text: [u8], to: [emitter_files.GpuEmitter]) -> [str] {
+	if let d = game_rows.open(text) { return emitter_files.read_gpu(d, to) }
+	return []
+}
+
+@export(nemi_fdg_emitter_is_distance) fn emitter_is_distance(near, far, share: f32) -> bool = emitter_files.is_distance(near, far, share)
+@export(nemi_fdg_emitter_share_at) fn emitter_share_at(near, far, share: f32, cuts: bool, distance: f32) -> f32 = emitter_files.share_at(near, far, share, cuts, distance)
+
+// Emitters on the GPU and their stand-in on the CPU (engine/fx/SpectraFxGpuParticles.cpp).
+@export(nemi_fdg_gpu_is_births) fn gpu_is_births(set: [gpu_particles.GpuBirths]) -> bool = gpu_particles.is_births(set[0])
+
+@export(nemi_fdg_gpu_births) fn gpu_births(set: [gpu_particles.GpuBirths], run: [gpu_particles.GpuBirthRun], dt, x, y, z, way_x, way_y, way_z, share: f32, out: [gpu_particles.GpuBorn]) -> int {
+	return gpu_particles.births(set, run, dt, vectors.vec(x, y, z), vectors.vec(way_x, way_y, way_z), share, out)
+}
+
+@export(nemi_fdg_gpu_step) fn gpu_step(places, speeds: [f32], dt, keep, x, y, z, ground, bounce, slide: f32, has_ground: bool, hits: [u32]) -> int {
+	let has: f32 = has_ground ? 1.0 : 0.0
+	return gpu_particles.step(places, speeds, dt, keep, vec4(x, y, z, 0.0), vec4(ground, bounce, slide, has), hits)
+}
+
+@export(nemi_fdg_gpu_drawn) fn gpu_drawn(places, speeds: [f32], x, y, z, ahead_x, ahead_y, ahead_z: f32, order: [u32], to: [f32]) -> int {
+	return gpu_particles.drawn(places, speeds, vectors.vec(x, y, z), vectors.vec(ahead_x, ahead_y, ahead_z), order, to)
+}
+
+// How many effects there may be, and which matter most.
+@export(nemi_fdg_effect_is_budget) fn effect_is_budget(frame, least, falls, rises, smooth: f32) -> bool = effect_budget.is_budget(effect_budget.EffectBudget { frame, least, falls, rises, smooth })
+
+@export(nemi_fdg_effect_observe) fn effect_observe(frame, least, falls, rises, smooth: f32, state: [f32], took, dt: f32) -> int {
+	return effect_budget.observe(effect_budget.EffectBudget { frame, least, falls, rises, smooth }, state, took, dt)
+}
+
+@export(nemi_fdg_effect_is_weights) fn effect_is_weights(near, far, pixels, beside, behind: f32) -> bool = effect_budget.is_weights(effect_budget.EffectWeights { near, far, pixels, beside, behind })
+
+@export(nemi_fdg_effect_weight) fn effect_weight(near, far, pixels, beside, behind: f32, view: [f32], zoom, wide, high, x, y, z, size, own: f32) -> f32 {
+	return effect_budget.weight(effect_budget.EffectWeights { near, far, pixels, beside, behind }, view, zoom, wide, high, vectors.vec(x, y, z), size, own)
+}
+
+@export(nemi_fdg_effect_routes_read) fn effect_routes_read(texts: [u8], spots: [game_data.TextSpot], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] = effect_routes.read(_rows_of(texts, spots), limits, out)
+
+@export(nemi_fdg_effect_routes_read_text) fn effect_routes_read_text(text: [u8], limits: [effect_routes.EffectLimits], out: [effect_routes.EffectRoute]) -> [str] {
+	if let d = game_rows.open(text) { return effect_routes.read(d, limits, out) }
+	return []
+}
+
+// The loading screen (engine/splash/SplashData.cpp).
+@export(nemi_fdg_splash_read) fn splash_read(texts: [u8], spots: [game_data.TextSpot], screen: [splash_file.SplashScreen], layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], counts: [int]) -> [str] {
+	return splash_file.read(_rows_of(texts, spots), screen, layers, keys, counts)
+}
+
+@export(nemi_fdg_splash_choice) fn splash_choice(kind: int, word: [u8], is_on: bool) -> int = splash_file.choice(kind, word, is_on)
+@export(nemi_fdg_splash_choice_fault) fn splash_choice_fault(choice: int, word: str) -> str = splash_file.choice_fault(choice, word)
+@export(nemi_fdg_splash_changed) fn splash_changed(own: str) -> str = splash_file.changed(own)??""
+
+@export(nemi_fdg_splash_usual) fn splash_usual() -> str = splash_file.USUAL
+@export(nemi_fdg_splash_colour) fn splash_colour(text: [u8], to: [f32]) -> bool = splash_file.colour(text, to)
+@export(nemi_fdg_splash_colour_of) fn splash_colour_of(texts: [u8], spots: [game_data.TextSpot], to: [f32]) -> bool = splash_file.colour_of(_rows_of(texts, spots), game_rows.At { row: 0 }, to)
+@export(nemi_fdg_splash_packed) fn splash_packed(r, g, b, a: f32) -> int = splash_file.packed(r, g, b, a)
+@export(nemi_fdg_splash_hex) fn splash_hex(r, g, b, a: f32, has_alpha: bool) -> str = splash_file.hex(r, g, b, a, has_alpha)
+
+@export(nemi_fdg_splash_state) fn splash_state(layer: [splash_file.SplashLayer], keys: [splash_file.SplashKey], t: f32, to: [splash_play.SplashState]) {
+	to[0] = splash_play.state(layer[0], keys, 0, t)
+}
+
+@export(nemi_fdg_splash_items) fn splash_items(layers: [splash_file.SplashLayer], keys: [splash_file.SplashKey], sizes: [int], t, wide, high, dots: f32, out: [splash_play.SplashItem]) -> int {
+	return splash_play.items(layers, keys, sizes, t, wide, high, dots, out)
+}
+
+@export(nemi_fdg_splash_least) fn splash_least(spans: [f32], least, most: f32) -> f32 = splash_play.least(spans, least, most)
+@export(nemi_fdg_splash_later) fn splash_later(time, step, end: f32, repeats: bool) -> f32 = splash_play.later(time, step, end, repeats)
+@export(nemi_fdg_splash_bar) fn splash_bar(wide, high, dots, share, size, edge: f32, place: int, to: [f32]) { splash_play.bar(wide, high, dots, share, size, edge, place, to) }
+
+// The ground of a map (view_ground.fdg, view_ground_fine.fdg, view_water.fdg, view_cells.fdg; engine/view/fledge/ViewGround.h).
+fn _ground(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32) -> view_ground.Ground {
+	return view_ground.Ground { w: w, h: h, flags: flags, level: level, height: height, dig: dig, corner: corner, raised: raised }
+}
+
+fn _sheet(points: [view_ground.GroundPoint], corners: [u32]) -> view_ground.Sheet = view_ground.Sheet { points: points, corners: corners, n: 0, m: 0 }
+
+fn _fine(w, h, k: int, heights: [f32]) -> view_ground_fine.Fine = view_ground_fine.Fine { w: w, h: h, k: k, heights: heights }
+
+// What a sheet has got: its points and the corners of its triangles.
+fn _told(s: view_ground.Sheet) -> long = long(s.n)|long(s.m)<<32
+
+@export(nemi_fdg_ground_mark) fn ground_mark(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, area: ivec4) -> u64 {
+	return view_ground.mark(_ground(w, h, flags, level, height, dig, corner, raised), area.x, area.y, area.z, area.w)
+}
+
+@export(nemi_fdg_ground_levels) fn ground_levels(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, area: ivec4, kinds: [f32], points: [view_ground.GroundPoint], corners: [u32], box: [f32]) -> long {
+	let s = _sheet(points, corners)
+	view_ground.levels(s, _ground(w, h, flags, level, height, dig, corner, raised), kinds, area.x, area.y, area.z, area.w, box)
+	return _told(s)
+}
+
+@export(nemi_fdg_ground_corner_colours) fn ground_corner_colours(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, area: ivec4, kinds: [f32], out: [u32]) {
+	view_ground.corner_colours(_ground(w, h, flags, level, height, dig, corner, raised), kinds, area.x, area.y, area.z, area.w, out)
+}
+
+@export(nemi_fdg_ground_heights) fn ground_heights_of(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, area: ivec4, tints: [u32], step: int, last, alone: bool, points: [view_ground.GroundPoint], corners: [u32], box: [f32]) -> long {
+	let s = _sheet(points, corners)
+	view_ground.heights(s, _ground(w, h, flags, level, height, dig, corner, raised), tints, area.x, area.y, area.z, area.w, step, last, alone, box)
+	return _told(s)
+}
+
+@export(nemi_fdg_ground_around) fn ground_around(w, h, far: f32, points: [view_ground.GroundPoint], corners: [u32]) { view_ground.around(_sheet(points, corners), w, h, far) }
+
+@export(nemi_fdg_ground_colours) fn ground_colours(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, kinds: [f32], out: [view_ground.GroundTint]) {
+	view_ground.colours(_ground(w, h, flags, level, height, dig, corner, raised), kinds, 0, 0, w, h, out)
+}
+
+@export(nemi_fdg_ground_fine_levels) fn ground_fine_levels(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, shape: view_ground_fine.FineShape, k: int, heights: [f32], area: ivec4) {
+	view_ground_fine.from_levels(_ground(w, h, flags, level, height, dig, corner, raised), shape, _fine(w, h, k, heights), area.x, area.y, area.z, area.w)
+}
+
+@export(nemi_fdg_ground_fine_corners) fn ground_fine_corners(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, shape: view_ground_fine.FineShape, k: int, heights: [f32], area: ivec4) {
+	view_ground_fine.from_corners(_ground(w, h, flags, level, height, dig, corner, raised), shape, _fine(w, h, k, heights), area.x, area.y, area.z, area.w)
+}
+
+@export(nemi_fdg_ground_fine_reach) fn ground_fine_reach(shape: view_ground_fine.FineShape, k: int) -> int = view_ground_fine.reach(shape, k)
+
+@export(nemi_fdg_ground_fine_resampled) fn ground_fine_resampled(w, h, k: int, heights: [f32], to_k: int, to: [f32]) { view_ground_fine.resampled(_fine(w, h, k, heights), _fine(w, h, to_k, to)) }
+
+@export(nemi_fdg_ground_fine_read) fn ground_fine_read(steps: [i16], heights: [f32]) { view_ground_fine.read(steps, heights) }
+@export(nemi_fdg_ground_fine_write) fn ground_fine_write(heights: [f32], steps: [i16]) { view_ground_fine.write(heights, steps) }
+
+@export(nemi_fdg_ground_fine_differs) fn ground_fine_differs(was, now: [f32], was_mix, mix: [u32], wide: int, area: [int]) -> bool = view_ground_fine.differs(was, now, was_mix, mix, wide, area)
+
+// `bits`: the same heights.
+@export(nemi_fdg_ground_fine_mark) fn ground_fine_mark(w, h, k: int, heights: [f32], bits: [u32], area: ivec4, span: [f32]) -> u64 = view_ground_fine.mark(_fine(w, h, k, heights), bits, area.x, area.y, area.z, area.w, span)
+
+@export(nemi_fdg_ground_fine_mesh) fn ground_fine_mesh(w, h, k: int, heights: [f32], cells: [view_ground.GroundTint], area: ivec4, step: int, last: bool, points: [view_ground.GroundPoint], corners: [u32]) -> long {
+	let s = _sheet(points, corners)
+	view_ground_fine.mesh(s, _fine(w, h, k, heights), cells, area.x, area.y, area.z, area.w, step, last)
+	return _told(s)
+}
+
+@export(nemi_fdg_ground_fine_paint) fn ground_fine_paint(w, h, k: int, heights: [f32], wide, high: int, area: ivec4, normals, mix, own_mix, painted, usual: [u8], materials: int) {
+	view_ground_fine.paint(view_ground_fine.Pictures { wide: wide, high: high, t0: area.x, u0: area.y, t1: area.z, u1: area.w, normals: normals, mix: mix, own_mix: own_mix, painted: painted, usual: usual, materials: materials }, _fine(w, h, k, heights))
+}
+
+@export(nemi_fdg_water_is_sheet) fn water_is_sheet(look: view_water.WaterLook) -> bool = view_water.is_sheet(look)
+@export(nemi_fdg_water_has_deep) fn water_has_deep(flags: [u8]) -> bool = view_water.has_deep(flags)
+
+@export(nemi_fdg_water_lakes) fn water_lakes(w, h: int, flags: [u8], look: view_water.WaterLook, ground: fn(f32, f32) -> f32, corner: fn(int, int) -> f32) -> [int] = view_water.lakes(w, h, flags, look, ground, corner)
+
+@export(nemi_fdg_water_surface) fn water_surface(w, h: int, flags: [u8], cells: [int], level: f32, tints: [u32], points: [view_water.WaterPoint], corners: [u32]) { view_water.surface(w, h, flags, cells, level, tints, points, corners) }
+
+@export(nemi_fdg_cells_paint) fn cells_paint(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, kinds: [f32], layers: [int], count: int, painted: [u8], pixels: [u32], usual: [u8], mix: [u32]) {
+	view_cells.paint(_ground(w, h, flags, level, height, dig, corner, raised), kinds, layers, count, painted, pixels, usual, mix)
+}
+
+@export(nemi_fdg_cells_change) fn cells_change(w, h: int, field: [i16], amount: [real.Fix], creep, cover: [u8], pixels: [u32], first, rows: int, span: [int]) -> bool = view_cells.change(w, h, field, amount, creep, cover, pixels, first, rows, span)
+@export(nemi_fdg_cells_change_float) fn cells_change_float(w, h: int, field: [i16], amount: [real.Float], creep, cover: [u8], pixels: [u32], first, rows: int, span: [int]) -> bool = view_cells.change(w, h, field, amount, creep, cover, pixels, first, rows, span)
+@export(nemi_fdg_cells_sight) fn cells_sight(w, h: int, seen, pixels: [u8], fresh: bool, span: [int]) -> bool = view_cells.sight(w, h, seen, pixels, fresh, span)
+
+@export(nemi_fdg_season_mean) fn season_mean(numbers: [f32]) -> f32 = view_cells.mean(numbers)
+@export(nemi_fdg_season_pattern) fn season_pattern(from: u64, numbers: [f32], usual, range: f32) -> u64 = view_cells.pattern(from, numbers, usual, range)
+@export(nemi_fdg_season_at) fn season_at(grid: view_cells.SeasonGrid, numbers: [f32], x, z: f32) -> f32 = view_cells.season_at(view_cells.Season { grid: grid, numbers: numbers }, x, z)
+
+@export(nemi_fdg_season_cover) fn season_cover(w, h: int, flags: [u8], snow, ice: view_cells.CoverField, snows, ices: [int], grid: view_cells.SeasonGrid, pack, frozen: [f32], out: [u8]) {
+	view_cells.cover(w, h, flags, view_cells.Cover { field: snow, numbers: snows, season: view_cells.Season { grid: grid, numbers: pack } }, view_cells.Cover { field: ice, numbers: ices, season: view_cells.Season { grid: grid, numbers: frozen } }, out)
+}
+
+@export(nemi_fdg_ground_picture) fn ground_picture(w, h: int, flags: [u8], level: [i8], height: [i16], dig: [u8], corner: [i16], raised: f32, k: int, heights: [f32], wide, high: int, pixels: [u8], span: [f32]) {
+	view_cells.heights(_ground(w, h, flags, level, height, dig, corner, raised), _fine(w, h, k, heights), wide, high, pixels, span)
+}
+
+// The ground of a planet (view_planet.fdg, engine/view/fledge/ViewPlanet.h).
+fn _orb(cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int]) -> view_planet.Orb {
+	return view_planet.Orb { cells, k, radius, ways, heights, normals, same }
+}
+fn _orb_of(cells, k: int, radius: f32, heights: [f32]) -> view_planet.Orb = view_planet.Orb { cells, k, radius, ways: [], heights, normals: [], same: [] }
+
+@export(nemi_fdg_orb_ways) fn orb_ways(cells: int, edges: [real.Fix], out: [vec3]) { view_planet.corner_ways(cells, edges, out) }
+@export(nemi_fdg_orb_ways_float) fn orb_ways_float(cells: int, edges: [real.Float], out: [vec3]) { view_planet.corner_ways(cells, edges, out) }
+
+@export(nemi_fdg_orb_corners) fn orb_corners(cells: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], steps: [i16]) {
+	view_planet.corners(_orb(cells, 1, radius, ways, heights, normals, same), steps)
+}
+@export(nemi_fdg_orb_renew_corners) fn orb_renew_corners(cells: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], steps: [i16], areas: [int]) {
+	view_planet.renew_corners(_orb(cells, 1, radius, ways, heights, normals, []), steps, areas)
+}
+// Without `areas` all of it.
+@export(nemi_fdg_orb_fine) fn orb_fine(
+	cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], corner_ways: [vec3], corners: [f32], made: int, steps: [i16], flags: [u8],
+	relief: view_planet.OrbRelief, areas: [int]
+) {
+	let g = _orb(cells, k, radius, ways, heights, normals, same)
+	let coarse = _orb(cells, 1, radius, corner_ways, corners, [], [])
+	let from = view_planet.OrbSource { k: made, steps, flags, relief }
+	if len(areas)==0 { view_planet.fine(g, coarse, from) } else { view_planet.renew_fine(g, coarse, from, areas) }
+}
+@export(nemi_fdg_orb_taken) fn orb_taken(cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], same: [int], steps: [i16], areas: [int]) -> bool {
+	return view_planet.taken(_orb(cells, k, radius, ways, heights, normals, same), steps, areas)
+}
+@export(nemi_fdg_orb_span) fn orb_span(heights, out: [f32]) { view_planet.span(heights, out) }
+
+@export(nemi_fdg_orb_way) fn orb_way(cells, face: int, a, b: f32) -> vec3 = view_planet.way_to(cells, face, a, b)
+@export(nemi_fdg_orb_spot) fn orb_spot(cells: int, d: vec3) -> view_planet.OrbSpot = view_planet.spot(cells, d)
+@export(nemi_fdg_orb_height) fn orb_height(cells, k: int, heights: [f32], d: vec3) -> f32 = view_planet.height(_orb_of(cells, k, 0.0, heights), d)
+@export(nemi_fdg_orb_normal) fn orb_normal(cells, k: int, radius: f32, heights: [f32], d: vec3) -> vec3 = view_planet.normal(_orb_of(cells, k, radius, heights), d)
+@export(nemi_fdg_orb_hit) fn orb_hit(cells, k: int, radius: f32, heights: [f32], o, d: vec3, highest, sea: f32) -> f32 {
+	return view_planet.hit(_orb_of(cells, k, radius, heights), o, d, highest, sea)
+}
+
+@export(nemi_fdg_orb_picture) fn orb_picture(cells, k: int, radius: f32, heights: [f32], normals: [vec3], pixels: [u32], face: int, area: ivec4) {
+	view_planet.relief_picture(_orb(cells, k, radius, [], heights, normals, []), pixels, face, area.x, area.y, area.z, area.w)
+}
+@export(nemi_fdg_orb_piece) fn orb_piece(cells, k: int, radius: f32, ways: [vec3], heights: [f32], face, x0, y0, wide: int) -> view_planet.OrbPiece {
+	return view_planet.piece(_orb(cells, k, radius, ways, heights, [], []), face, x0, y0, wide)
+}
+@export(nemi_fdg_orb_colours) fn orb_colours(cells, k: int, flags: [u8], kinds: [f32], materials: [int], moon: bool, face, i, j: int) -> view_planet.OrbColours {
+	return view_planet.colours(view_planet.OrbLook { flags, kinds, materials, moon }, _orb_of(cells, k, 0.0, []), face, i, j)
+}
+// How many points, how many corners of triangles, and whether some of it is at the sea.
+@export(nemi_fdg_orb_mesh) fn orb_mesh(
+	cells, k: int, radius: f32, ways: [vec3], heights: [f32], normals: [vec3], flags: [u8], kinds: [f32], materials: [int], moon: bool, face, x0, y0, wide, step: int,
+	middle: view_planet.OrbPiece, level: f32, points: [view_planet.OrbPoint], corners: [u32], told: [int]
+) {
+	let s = view_planet.OrbSheet { points, corners, n: 0, m: 0, sea: false }
+	view_planet.mesh(s, view_planet.OrbLook { flags, kinds, materials, moon }, _orb(cells, k, radius, ways, heights, normals, []), face, x0, y0, wide, step, middle, level)
+	told[0] = s.n
+	told[1] = s.m
+	told[2] = s.sea ? 1 : 0
+}
+
+@export(nemi_fdg_orb_around) fn orb_around(w, base, cells, r: int) -> [int] = view_planet.around(w, base, cells, r)
+@export(nemi_fdg_orb_blur) fn orb_blur(was, field: [u8], near: [int], w, base, cells, r: int) { view_planet.blur(was, field, near, w, base, cells, r) }

@@ -1,0 +1,273 @@
+// Stage with tests/tools/fledge_headless_pulse.py --live.
+// The two real Lua sources are applied to both generated Pulse versions.
+use game/command
+use game/headless_project as projects
+use game/live_command
+use game/match_run as run
+use game/match_relaunch as rel
+use game/pairs
+use relaunch as wire
+use json_tree as json
+use game/twin_hook
+use game_data as data
+use headless_options as options
+use map_info
+use project_native as pulse
+
+const _TARGET = "lua:pulse"
+
+fn _match() -> run.Run! {
+	let a = options.usual("pulse")
+	a.seed = 5
+	return projects.open(a,map_info._read)?.run
+}
+
+fn _source(factor: long) -> str! {
+	let file = factor==1 ? "pulse.twin.lua" : "pulse_v2.twin.lua"
+	return map_info._read("twins/"+file)?
+}
+
+fn _apply(r: run.Run, source: str) -> run.EditResult = run.apply_data(r,_TARGET,data.bytes_of(source))
+fn _count(r: run.Run) -> long = r.g.core.native.entries[0].fields["pulse"]
+
+fn _steps(r: run.Run, n: int) {
+	for _ in 0..n { assert run.step(r) }
+}
+
+test "pulse live changes tick logic at the boundary without resetting prior pulses" {
+	let edited = _match()?
+	let plain = _match()?
+	let factor = 3-pulse.FACTOR
+	let source = _source(factor)?
+	_steps(edited,40)
+	_steps(plain,40)
+	let before = _count(edited)
+	assert before==6*98304*pulse.FACTOR&&run.data_state(edited,_TARGET)=="static"
+	assert _apply(edited,source)==run.EditResult.Ok
+	assert run.data_state(edited,_TARGET)==source&&run.is_reloaded(edited,_TARGET)
+	assert run.state_checksum(edited)==run.state_checksum(plain)
+	assert run.checksum(edited)!=run.checksum(plain)
+	_steps(edited,200)
+	_steps(plain,200)
+	// First pulse is at tick zero. The edited interval spans ticks 42..238.
+	assert _count(edited)-before==29*98304*factor
+	assert _count(plain)-before==29*98304*pulse.FACTOR
+	assert _count(edited)!=_count(plain)
+}
+
+test "pulse live rejects invalid input without changing the owner or its record" {
+	let r = _match()?
+	_steps(r,20)
+	let before = run.checksum(r)
+	let commands = len(r.executed)
+	for source in ["function tick(s) s.v.pulse = s.v.pulse * 1.5 end",
+		"function tick(s) s.v.pulse = end",
+		"function damage(s, t, src, dmg) return true, 0 end",
+		"tick = 5","local t = game.tick()","error('boom')",
+		"function filter_command(s,c) return true end"] {
+		assert _apply(r,source)==run.EditResult.Refused
+		assert run.checksum(r)==before&&len(r.executed)==commands
+		assert run.data_state(r,_TARGET)=="static"&&!run.is_reloaded(r,_TARGET)
+	}
+}
+
+test "pulse live rollback reapplication replay save and static restore the active tick" {
+	let a = _match()?
+	let b = _match()?
+	_steps(a,20)
+	_steps(b,20)
+	let before = run.checksum(a)
+	let saved = run.moment(a)
+	let factor = 3-pulse.FACTOR
+	let source = _source(factor)?
+	assert _apply(a,source)==run.EditResult.Ok
+	_steps(a,30)
+	let edited = _count(a)
+	assert edited==(3*pulse.FACTOR+5*factor)*98304
+	run.go_back(a,saved)
+	assert run.checksum(a)==before&&run.data_state(a,_TARGET)=="static"&&len(a.executed)==len(b.executed)
+	assert _apply(a,source)==run.EditResult.Ok
+	_steps(a,30)
+	assert _count(a)==edited
+	var pieces = 0
+	for c in a.executed {
+		if c.type_==live_command.EDIT {
+			assert c.tick==20&&c.player==0
+			run.inject(b,c)
+			pieces++
+		}
+	}
+	assert pieces>0
+	_steps(b,30)
+	assert run.checksum(a)==run.checksum(b)&&run.data_state(b,_TARGET)==source
+	let bytes = run.write(a)
+	let c = _match()?
+	assert len(bytes)>0&&run.read(c,bytes)==""
+	assert run.checksum(c)==run.checksum(a)&&run.data_state(c,_TARGET)==source
+	for _ in 0..15 {
+		assert run.step(a)&&run.step(b)&&run.step(c)
+		assert run.checksum(a)==run.checksum(c)&&run.checksum(a)==run.checksum(b)
+	}
+	assert _count(c)==edited+2*98304*factor
+	let active = run.moment(a)
+	let start = _count(a)
+	assert _apply(a,"static")==run.EditResult.Ok
+	assert !run.is_reloaded(a,_TARGET)&&run.data_state(a,_TARGET)=="static"
+	_steps(a,7)
+	assert _count(a)==start+98304*pulse.FACTOR
+	run.go_back(a,active)
+	assert run.data_state(a,_TARGET)==source&&run.checksum(a)==run.checksum(c)
+	_steps(a,7)
+	_steps(c,7)
+	assert _count(a)==start+98304*factor&&run.checksum(a)==run.checksum(c)
+}
+
+test "pulse live frozen globals count deterministic failures and preserve active source on rejection" {
+	let broken = "function tick(s) if game.tick() % 5 == 0 then counter = 1 end s.v.pulse = s.v.pulse + 1 end"
+	let a = _match()?
+	let b = _match()?
+	for r in [a,b] {
+		assert _apply(r,broken)==run.EditResult.Ok
+		_steps(r,20)
+		assert _count(r)==16
+		if let hook = twin_hook.status(r.g,"pulse") {
+			assert hook.errors==4&&contains(hook.last,"keeps no state")
+		} else { assert false }
+	}
+	assert run.checksum(a)==run.checksum(b)
+	assert _apply(a,"function tick(s) s.v.pulse = 1.0 end")==run.EditResult.Refused
+	assert run.data_state(a,_TARGET)==broken&&run.checksum(a)==run.checksum(b)
+}
+
+fn _with_command() -> run.Run! {
+	let rules = data.parse(map_info._read("pulse/rules.json")?)?
+	data.put(data.member(rules,"nativeModules").items[0],"command",data.number_of(35001))
+	let source = data.write(rules)
+	return projects.open(options.usual("pulse"),path=>path=="pulse/rules.json" ? source : map_info._read(path)?)?.run
+}
+
+fn _order(r: run.Run) {
+	let c = command.new_command()
+	c.type_ = 35001
+	c.player = 1
+	c.seq = 1
+	c.tick = r.g.tick
+	run.inject(r,c)
+}
+
+test "pulse live command edits cannot break the compiled tick and valid config restores it" {
+	for edit in ["s.v['cfg.period']=nil","s.v['cfg.period']=0","s.v['cfg.amount']=nil"] {
+		let r = _with_command()?
+		assert _apply(r,"function command(s,c) "+edit+" end")==run.EditResult.Ok
+		_order(r)
+		assert run.step(r)&&_count(r)==0
+		if let hook = twin_hook.status(r.g,"pulse") {
+			assert hook.errors==1&&contains(hook.last,"tick:")
+		} else { assert false }
+		let sum = run.checksum(r)
+		let edits = len(r.executed)
+		assert _apply(r,"static")==run.EditResult.Refused
+		assert run.checksum(r)==sum&&len(r.executed)==edits&&run.is_reloaded(r,_TARGET)
+		assert run.apply_data(r,"native:pulse",data.bytes_of("{\"period\":1,\"amount\":2}"))==run.EditResult.Ok
+		assert run.step(r)&&_count(r)==131072*pulse.FACTOR
+		assert _apply(r,"static")==run.EditResult.Ok
+		assert run.step(r)&&_count(r)==262144*pulse.FACTOR
+	}
+}
+
+test "pulse live command deletion of counter restarts it on a scheduled pulse" {
+	let r = _with_command()?
+	assert run.step(r)&&_count(r)==98304*pulse.FACTOR
+	assert _apply(r,"function command(s,c) s.v.pulse=nil end")==run.EditResult.Ok
+	_order(r)
+	_steps(r,6)
+	assert !has(r.g.core.native.entries[0].fields,"pulse")
+	assert run.step(r)&&_count(r)==98304*pulse.FACTOR
+}
+
+// tests/livepatch/native_hot.cpp. Identifiers are the SHA-256 digests of
+// the two generated PulseModule.cpp sources, not loadable library names.
+fn _other_hash() -> str = pulse.FACTOR==1 ? "4367eb60c5080cd193b27d620685e0af66f66f453288500b2cab6d414f0e99e6" : "2e8d8334a3ea72e9bf3e20e5253b69a9c8df4f64677fafe0410c41a497ed8638"
+
+fn _swap(r:run.Run,key:str) -> run.EditResult =
+	run.apply_data(r,"code:pulse",data.bytes_of("{\"code\":\""+key+"\"}"))
+
+fn _hot(offer:bool) -> run.Run! {
+	let r = _match()?
+	if offer { pulse.offer_other(r,_other_hash())? }
+	assert run.apply_data(r,"native:pulse",data.bytes_of(@"{""period"":10,""amount"":2}"))==run.EditResult.Ok
+	return r
+}
+
+test "pulse live linked code v1 and v2 retain state across rollback replay and save" {
+	let a = _hot(true)?
+	let b = _hot(true)?
+	let missing = _hot(false)?
+	let key = _other_hash()
+	if let _ = pulse.offer_other(a,key) { assert false } else why { assert contains(why,"already offered") }
+	for r in [a,b,missing] { _steps(r,15) }
+	let two:long = 2*65536
+	let initial = 2*two*pulse.FACTOR
+	let h = run.checksum(a)
+	assert _count(a)==initial&&run.checksum(missing)==h
+	assert _swap(a,join(array(64,"a"),""))==run.EditResult.Refused&&run.checksum(a)==h
+	let m = run.share_moment(a)
+	assert _swap(a,key)==run.EditResult.Ok&&_count(a)==initial&&run.checksum(a)!=h
+	assert run.data_state(a,"code:pulse")==key
+	run.go_back(a,m)
+	assert run.data_state(a,"code:pulse")=="static"&&run.checksum(a)==h
+	assert _swap(a,key)==run.EditResult.Ok
+	for c in run.boundary_edits(a) { run.inject(b,c); run.inject(missing,c) }
+	for r in [a,b,missing] { _steps(r,10) }
+	assert _count(a)==initial+two*(3-pulse.FACTOR)
+	assert b.refusals==0&&run.checksum(a)==run.checksum(b)
+	assert missing.refusals==1&&run.checksum(missing)!=run.checksum(a)
+	let saved = run.write(a)
+	let c = _match()?
+	let before = run.checksum(c)
+	assert run.read(c,saved)!=""&&run.checksum(c)==before
+	pulse.offer_other(c,key)?
+	assert run.read(c,saved)==""&&run.checksum(c)==run.checksum(a)
+	assert run.data_state(c,"code:pulse")==key
+	assert _swap(a,"static")==run.EditResult.Ok
+	let count = _count(a)
+	_steps(a,10)
+	_steps(c,10)
+	assert _count(a)==count+two*pulse.FACTOR&&_count(c)==count+two*(3-pulse.FACTOR)
+}
+
+// tests/livepatch/relaunch.cpp. The linked second implementation gives
+// the same pulse increments as the old build running its data preview.
+test "pulse live relaunch compares both linked versions and refuses a nonportable snapshot" {
+	let a = _hot(true)?
+	_steps(a,25)
+	let original = run.checksum(a)
+	let commands = len(a.executed)
+	let probes = rel.native_probes(a,"pulse")
+	assert len(probes)==4&&len(rel.native_probes(a,"unrelated"))==0
+	let amount = pulse.FACTOR==1 ? "4" : "1"
+	let preview = rel.preview_reload("native:pulse","{\"period\":10,\"amount\":"+amount+"}")
+	let t = rel.record(a,30,probes,preview)?
+	assert run.checksum(a)==original&&a.g.tick==25&&len(a.executed)==commands
+	t.target = "native:pulse"
+	t.digest = join(array(64,"d"),"")
+	let b = wire.Bundle { patch: join(array(32,"c"),""), build: join(array(40,"a"),""), project: join(array(64,"b"),""), tick: 25,
+		checksum: original, state: run.state_checksum(a), preview: t }
+	assert rel.portable(a)==""
+	let saved = rel.decode(rel.encode(b,run.write(a))?)?
+	let other = _match()?
+	pulse.offer_other(other,_other_hash())?
+	assert run.read(other,saved.save)==""&&rel.restored(other,saved.bundle)==""
+	assert _swap(other,_other_hash())==run.EditResult.Ok
+	assert rel.portable(other)=="snapshot holds a hot-swapped code:pulse; swap it back to static first"
+	let before = run.checksum(other)
+	let result = rel.parity(other,saved.bundle,probes)
+	assert result.error==""&&run.checksum(other)==before&&other.g.tick==25
+	let report = json.read(result.json)?
+	let diff = json.part(report,"differences").items
+	assert len(diff)==1&&json.part(diff[0],"probe").text=="native:pulse/cfg.amount"
+	assert json.part(diff[0],"preview").text==str(long(amount)*65536)&&json.part(diff[0],"build").text=="131072"
+	assert any(json.part(report,"equalProbes").items,p => p.text=="native:pulse/pulse")
+	assert json.part(report,"stateEqual").text==""
+	assert _swap(other,"static")==run.EditResult.Ok&&rel.portable(other)==""
+}

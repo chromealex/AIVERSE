@@ -1,0 +1,366 @@
+// The lamps of LumaWeave for one place and for one view (engine/render/LumaWeaveQuality.h, LumaWeaveAdaptiveBudget.h, LumaWeaveDirectReference.h,
+// LumaWeaveMobileFallback.h, LumaWeaveGpuPacket.h): how much work a view may be, what lamps give a place, which ones a small device keeps.
+// GPU-TWIN: `gather` and what it calls are the reference of engine/compute/shaders/luma_direct.fdg. SIMD: exempt, some dozens of lamps for a place
+use lamp_cells
+use lamp_frame
+use math
+
+const OFF = 0
+const MOBILE = 1
+const BALANCED = 2
+const HIGH = 3
+const ULTRA = 4
+const EXACT = 5
+const MOST_PIXELS = 3840*2160
+
+value struct LumaLimits {
+	checks: long // lamps asked, for all pixels together
+	pixels, samples: int
+	history: f32 // how much of the frame before is kept
+	exact: bool // each lamp for each pixel
+}
+
+fn limits(quality: int) -> LumaLimits {
+	return match quality {
+		MOBILE => LumaLimits { checks: 4000000, pixels: 4096, samples: 1, history: 0.75, exact: false }
+		BALANCED => LumaLimits { checks: 24000000, pixels: 16384, samples: 2, history: 0.86, exact: false }
+		HIGH => LumaLimits { checks: 64000000, pixels: 32768, samples: 4, history: 0.9, exact: false }
+		ULTRA => LumaLimits { checks: 128000000, pixels: 65536, samples: 8, history: 0.92, exact: false }
+		EXACT => LumaLimits { checks: 1000000000, pixels: MOST_PIXELS, samples: 1, history: 0.0, exact: true }
+		_ => LumaLimits { checks: 64, pixels: 64, samples: 1, history: 0.86, exact: false }
+	}
+}
+
+value struct LumaChoice {
+	checks, rays, bytes: long // the most there can be
+	wide, high, samples, part: int // part: one pixel for so many of a row; 0: not at all
+}
+
+fn nothing() -> LumaChoice = LumaChoice { checks: 0, rays: 0, bytes: 0, wide: 0, high: 0, samples: 0, part: 0 }
+
+// All lamps stay whatever a view may cost: what shrinks are samples, then pixels. `EXACT` never shrinks, it is refused.
+// `near` and `casters`: the most lamps, and those with shadows, that one place can ask.
+fn choose(quality, wide, high: int, lamps, near, casters: long, most: LumaLimits) -> LumaChoice {
+	if quality<=OFF||quality>EXACT||wide<1||high<1||wide>16384||high>16384||lamps>lamp_cells.MOST_LAMPS { return nothing() }
+	let own = limits(quality)
+	let checks = min(own.checks, most.checks)
+	let pixels = long(min(own.pixels, most.pixels))
+	if quality==EXACT {
+		let n = long(wide)*high
+		let asked = min(near, lamps)
+		if !most.exact||n>pixels||n*asked>checks { return nothing() }
+		return LumaChoice { checks: n*asked, rays: n*min(casters, asked), bytes: n*40, wide: wide, high: high, samples: 0, part: 1 }
+	}
+	var samples = min(own.samples, most.samples)
+	if lamps>=1024 { samples = min(samples, 2) }
+	if lamps>=2048 { samples = 1 }
+	var part = 2
+	while part<=256 {
+		let w = (wide+part-1)/part
+		let h = (high+part-1)/part
+		let n = long(w)*h
+		let all = n*(samples+1)*lamps
+		if n<=pixels&&all<=checks {
+			if n<64 { return nothing() }
+			return LumaChoice { checks: all, rays: n*samples, bytes: n*40, wide: w, high: h, samples: samples, part: part }
+		}
+		part *= 2
+	}
+	return nothing()
+}
+
+// Changes the quality slowly from what whole frames take on the card.
+value struct LumaPace {
+	seen, changes: long
+	target, slower, faster: f32 // ms; times it before a change
+	mean: f32
+	slow_frames, fast_frames, wait_frames: int
+	slow, fast, wait: int // frames in a row; frames until the next change
+	low, high, quality: int
+}
+
+fn _held(p: LumaPace, quality: int) -> int = max(p.low, min(p.high, quality))
+
+fn good_pace(p: LumaPace, first: int) -> bool {
+	if !(p.target>=3.0&&p.target<=100.0)||!(p.slower>1.0&&p.slower-p.slower==0.0)||!(p.faster>0.0&&p.faster<1.0) { return false }
+	return p.slow_frames!=0&&p.fast_frames!=0&&p.wait_frames>=0&&p.wait_frames<=100000&&p.low!=OFF&&p.low<=p.high&&first!=OFF
+}
+
+fn set_pace(old: LumaPace, quality: int) -> LumaPace {
+	var p = old
+	p.quality = _held(p, quality)
+	p.slow = 0
+	p.fast = 0
+	p.wait = p.wait_frames
+	return p
+}
+
+fn _changed(old: LumaPace, by: int) -> LumaPace {
+	var p = set_pace(old, old.quality+by)
+	p.changes += 1
+	return p
+}
+
+fn observe(old: LumaPace, ms: f32) -> LumaPace {
+	if !(ms>0.0&&ms<=10000.0) { return old }
+	var p = old
+	p.mean = p.seen>0 ? p.mean*f32(0.85)+ms*f32(0.15) : ms
+	p.seen += 1
+	if p.wait>0 {
+		p.wait -= 1
+		p.slow = 0
+		p.fast = 0
+		return p
+	}
+	if p.mean>p.target*p.slower {
+		p.slow += 1
+		p.fast = 0
+		if _reached(p.slow, p.slow_frames)&&p.quality>p.low { p = _changed(p, -1) }
+	} else if p.mean<p.target*p.faster {
+		p.fast += 1
+		p.slow = 0
+		if _reached(p.fast, p.fast_frames)&&p.quality<p.high { p = _changed(p, 1) }
+	} else {
+		p.slow = 0
+		p.fast = 0
+	}
+	return p
+}
+
+// A number of frames below 0 is one above 2147483647 in C.
+fn _reached(n, frames: int) -> bool = frames>0&&n>=frames
+
+// ---- what lamps give a place
+
+value struct LumaShare {
+	weight: f64 // how often it is asked
+	light: vec3
+	lamp: int
+}
+
+value struct LumaGiven {
+	light: vec3
+	fault: int // 1: a weight, 2: all together are too much
+	asked, shares: int
+	hidden: int // nobody could say whether something is in between
+}
+
+// The place of a lamp that a place sees: of a tube the nearest of its axis.
+fn lit_from(l: lamp_cells.SceneLamp, at: vec3) -> vec3 {
+	if l.kind!=lamp_cells.TUBE { return l.place }
+	let t = max(-l.half, min(l.half, dot(at-l.place, l.way)))
+	return l.place+l.way*t
+}
+
+fn light(l: lamp_cells.SceneLamp, at, normal: vec3) -> vec3 {
+	let to = lit_from(l, at)-at
+	var d2 = dot(to, to)
+	if d2<=f32(0.0001)||d2>=l.range*l.range||l.strength<=0.0 { return vec3(0.0) }
+	let way = to*(f32(1.0)/sqrt(d2))
+	let facing = max(f32(0.0), dot(normal, way))
+	if facing<=0.0 { return vec3(0.0) }
+	if l.kind>=lamp_cells.BALL { d2 = max(d2, l.radius*l.radius) }
+	var cone = f32(1.0)
+	if l.kind==lamp_cells.CONE {
+		let c = dot(l.way, -way)
+		if c<=l.outer { return vec3(0.0) }
+		if l.inner>l.outer { cone = max(f32(0.0), min(f32(1.0), (c-l.outer)/(l.inner-l.outer))) }
+	}
+	let edge = f32(1.0)-d2/(l.range*l.range)
+	return l.color*(l.strength*facing*cone*(edge*edge/(f32(1.0)+d2)))
+}
+
+value struct LumaRay {
+	from, way: vec3
+	limit: f32 // below 0: nothing can be in between
+}
+
+// The ray that finds out whether a place sees a lamp.
+fn shadow_ray(l: lamp_cells.SceneLamp, at, normal: vec3) -> LumaRay {
+	let from = at+normal*f32(0.02)
+	let to = lit_from(l, from)-from
+	let d2 = dot(to, to)
+	if !l.shadows||d2<=f32(0.0025) { return LumaRay { from: from, way: vec3(0.0), limit: -1.0 } }
+	let d = sqrt(d2)
+	return LumaRay { from: from, way: to*(f32(1.0)/d), limit: d-f32(0.03) }
+}
+
+fn _unit(v: vec3) -> vec3 {
+	let l = sqrt(dot(v, v))
+	return l>f32(1e-8) ? v*(f32(1.0)/l) : vec3(0.0, 1.0, 0.0)
+}
+
+struct _Shares {
+	list: [LumaShare]
+	total: f64
+	fault: int
+}
+
+fn _add(s: _Shares, lamps: [lamp_cells.SceneLamp], i: int, at, normal: vec3) {
+	let l = lamps[i]
+	let v = light(l, at, normal)
+	let bright = 0.2126*f64(v.x)+0.7152*f64(v.y)+0.0722*f64(v.z)
+	if bright<=0.0 { return }
+	let weight = bright*f64(l.weight)
+	if !(weight>0.0&&weight-weight==0.0) {
+		s.fault = 1
+		return
+	}
+	push(s.list, LumaShare { weight: weight, light: v, lamp: i })
+	s.total += weight
+}
+
+fn _next(state: [u64]) -> f64 {
+	state[0] = state[0]+u64(0x9e3779b97f4a7c15)
+	var z = state[0]
+	z = (z^z>>30)*u64(0xbf58476d1ce4e5b9)
+	z = (z^z>>27)*u64(0x94d049bb133111eb)
+	return f64((z^z>>31)>>32)*(1.0/4294967296.0)
+}
+
+// Light at a place, before its material. `few`: the lamps to ask; all if `whole`. `samples` 0: each lamp; else so many tries, each of one lamp,
+// bright ones more often. `seen`: how much of a lamp the place sees, below 0 if nobody knows.
+fn gather(lamps: [lamp_cells.SceneLamp], few: [u32], whole: bool, at, normal: vec3, samples: int, seed: u64, seen: fn(int) -> f32) -> LumaGiven {
+	let n = _unit(normal)
+	let s = _Shares { list: [], total: 0.0, fault: 0 }
+	var g = LumaGiven { light: vec3(0.0), fault: 0, asked: whole ? len(lamps) : len(few), shares: 0, hidden: 0 }
+	for i in 0..g.asked {
+		_add(s, lamps, whole ? i : int(few[i]), at, n)
+		if s.fault>0 { break }
+	}
+	g.fault = s.fault>0 ? s.fault : s.total-s.total==0.0 ? 0 : 2
+	g.shares = len(s.list)
+	if g.fault>0||g.shares==0 { return g }
+	if samples==0 {
+		for c in s.list {
+			let through: f32 = seen(c.lamp)
+			if through>=0.0 { g.light = g.light+c.light*through }
+			else { g.hidden += 1 }
+		}
+		return g
+	}
+	let state = [seed]
+	for i in 0..samples {
+		let mark = _next(state)*s.total
+		var sum = 0.0
+		var k = 0
+		while k<len(s.list) {
+			sum += s.list[k].weight
+			if mark<sum { break }
+			k += 1
+		}
+		let c = s.list[min(k, len(s.list)-1)]
+		let through: f32 = seen(c.lamp)
+		if through>=0.0 { g.light = g.light+c.light*(f32(s.total/c.weight/f64(samples))*through) }
+		else { g.hidden += 1 }
+	}
+	return g
+}
+
+// ---- for the card
+
+value struct LumaRow {
+	place, color, way, more: vec4
+	id: ivec4
+}
+
+fn row(l: lamp_cells.SceneLamp) -> LumaRow {
+	let edge: f32 = l.kind==lamp_cells.CONE ? l.outer : l.kind==lamp_cells.TUBE ? l.half : f32(-2.0)
+	let casts: f32 = l.shadows&&l.shadow_kind!=4 ? f32(1.0) : f32(0.0)
+	let radius: f32 = l.kind>=lamp_cells.BALL ? l.radius : f32(0.0)
+	let kind = int(l.kind)
+	let indirect: int = l.gives_indirect ? 1 : 0
+	return LumaRow {
+		place: vec4(l.place.x, l.place.y, l.place.z, l.range)
+		color: vec4(l.color.x, l.color.y, l.color.z, l.strength)
+		way: vec4(l.way.x, l.way.y, l.way.z, edge)
+		more: vec4(l.inner, l.weight, casts, radius)
+		id: ivec4(low(l.key), low(l.key>>32), kind, indirect)
+	}
+}
+
+// The lower 32 bits as they are.
+fn low(x: u64) -> int {
+	let v = long(x&0xffffffff)
+	return int(v>=0x80000000 ? v-0x100000000 : v)
+}
+
+fn rows(lamps: [lamp_cells.SceneLamp], out: [LumaRow]) {
+	for i in 0..len(lamps) { out[i] = row(lamps[i]) }
+}
+
+// What is wrong with the lists of a grid: 1 a cell, 2 a lamp that is not there, 0 nothing.
+fn check(cells: [lamp_cells.LampCell], list: [u32], lamps: int) -> int {
+	for c in cells {
+		if long(c.first)+long(c.count)>len(list) { return 1 }
+	}
+	var most = 0
+	for i in list { most = max(most, int(i)) }
+	return len(list)>0&&most>=lamps ? 2 : 0
+}
+
+// ---- without LumaWeave
+
+value struct LumaKept {
+	all, kept: f64 // how much the lamps count that reach the view, and those that are kept
+	near, count: int
+}
+
+value struct _Near {
+	weight: f64
+	lamp: int
+}
+
+// The lamps that a view needs most, at most len(out), as those of the light map.
+fn keep(lamps: [lamp_cells.SceneLamp], focus: vec3, reach: f32, out: [lamp_frame.PointLamp]) -> LumaKept {
+	var r = LumaKept { all: 0.0, kept: 0.0, near: 0, count: 0 }
+	let near: [_Near] = []
+	for i in 0..len(lamps) {
+		let l = lamps[i]
+		if l.strength<=0.0 { continue }
+		let d = l.place-focus
+		let d2 = dot(d, d)
+		let far = l.range+reach
+		if d2>far*far { continue }
+		let bright = 0.2126*f64(l.color.x)+0.7152*f64(l.color.y)+0.0722*f64(l.color.z)
+		let weight = f64(l.strength)*bright*f64(l.range)*f64(l.weight)/(1.0+sqrt(f64(d2))*0.1)
+		if !(weight>0.0) { continue }
+		push(near, _Near { weight: weight, lamp: i })
+		r.all += weight
+	}
+	r.near = len(near)
+	r.count = min(len(out), r.near)
+	let best = _best(near, r.count)
+	// Lamps are in the order of their keys, and equal ones keep their order.
+	sort_by(best, n => -n.weight)
+	for i in 0..r.count {
+		out[i] = _plain(lamps[best[i].lamp])
+		r.kept += best[i].weight
+	}
+	return r
+}
+
+// Those that can be among the first `count`, in their order.
+fn _best(near: [_Near], count: int) -> [_Near] {
+	if count==0||len(near)<count*2 { return near }
+	let weights = array(len(near), 0.0)
+	for i in 0..len(near) { weights[i] = near[i].weight }
+	sort(weights)
+	let least = weights[len(near)-count]
+	let best: [_Near] = []
+	for n in near {
+		if n.weight>=least { push(best, n) }
+	}
+	return best
+}
+
+fn _plain(l: lamp_cells.SceneLamp) -> lamp_frame.PointLamp {
+	let cone = l.kind==lamp_cells.CONE
+	return lamp_frame.PointLamp {
+		place: l.place, radius: l.range, color: l.color, power: l.strength
+		priority: max(f32(-0.99), min(f32(63.0), l.weight-f32(1.0)))
+		halo: 0.0, halo_light: 1.0, way: l.way, outer: cone ? l.outer : f32(-2.0), inner: cone ? l.inner : f32(-2.0), ground: -1e9, beam: 0.0
+		key: l.key<=0xffffffff ? long(l.key) : long(0), rank: -1.0, source: 0.0, half: 0.0, life: 0, life_high: 0
+		shadow: 0, p1: 0, p2: 0, p3: 0, p4: 0, p5: 0, p6: 0, p7: 0
+	}
+}

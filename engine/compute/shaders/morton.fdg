@@ -1,0 +1,38 @@
+// The order of points along a Z curve.
+
+// Puts two zero bits between each of the 10 bits of x.
+fn spread(x: u32) -> u32 {
+	var v = x&1023
+	v = (v|v<<16)&0x030000ff
+	v = (v|v<<8)&0x0300f00f
+	v = (v|v<<4)&0x030c30c3
+	return (v|v<<2)&0x09249249
+}
+
+fn code(x, y, z: u32) -> u32 { return spread(x)|spread(y)<<1|spread(z)<<2 }
+
+fn before(a, b: uvec2) -> bool { return a.x<b.x||a.x==b.x&&a.y<b.y }
+
+// Runs of `width` sorted pairs become runs of twice as many: where does pair i go?
+fn merged_place(pairs: [uvec2], i, count, width: u32) -> u32 { return merged_place_from(pairs, 0, i, count, width) }
+
+// The same for pairs that begin at `first`; the place counts from there.
+fn merged_place_from(pairs: [uvec2], first, i, count, width: u32) -> u32 {
+	let base = i/(2*width)*(2*width)
+	let mid = min(base+width, count)
+	let end = min(base+2*width, count)
+	let left = i<mid
+	let other = select(base, mid, left)
+	let key = pairs[first+i]
+	var low = other
+	var high = select(mid, end, left)
+	while low<high {
+		let m = low+(high-low)/2
+		if before(pairs[first+m], key) {
+			low = m+1
+		} else {
+			high = m
+		}
+	}
+	return base+(i-select(mid, base, left))+(low-other)
+}

@@ -24,7 +24,7 @@
     "docs/modeling.md",
     "docs/physics.md",
     "engine/compute/ComputeTwinCatalog.h",
-    "engine/physics/JointJson.h",
+    "engine/physics/SceneFile.h",
     "engine/physics/Scene.cpp",
     "engine/physics/World.cpp",
     "engine/physics/World.h",
@@ -33,7 +33,7 @@
     "libraries/include/nemilib/modeling/JointSweep.h",
     "libraries/include/nemilib/modeling/Joints.h",
     "libraries/modeling/Document.cpp",
-    "libraries/modeling/Joints.cpp",
+    "engine/fledge/model_motion.fdg",
     "skills/visuals/nemi-modeling/SKILL.md",
     "tests/modeling/joints.cpp",
     "tests/modeling/modeling.cpp",
@@ -51,10 +51,10 @@
   "checks": {
     "implementation": {
       "status": "pass",
-      "note": "Node joint key (hinge, slider, ball, fixed; axis, pivot, limits, cone, value, physics) baked into node transforms by build(); joint clip channels expanded into rotation/translation keys; jointList/setJoint/setJointValues/jointClip; jointPhysics (Box3D World bodies and joints); jointSweep range check. engine/physics: shared JointJson.h adds world pivot/axis, value, slider, ball, fixed, motor, spring, World::jointValue.",
+      "note": "Node joint key (hinge, slider, ball, fixed; axis, pivot, limits, cone, value, physics) baked into node transforms by build(); joint clip channels expanded into rotation/translation keys; jointList/setJoint/setJointValues/jointClip; jointPhysics (Box3D World bodies and joints); jointSweep range check. engine/physics: shared SceneFile.h adds world pivot/axis, value, slider, ball, fixed, motor, spring, World::jointValue.",
       "evidence": [
-        "libraries/modeling/Joints.cpp",
-        "engine/physics/JointJson.h",
+        "engine/fledge/model_motion.fdg",
+        "engine/physics/SceneFile.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
@@ -63,7 +63,7 @@
       "note": "Library layer (NEMI::lib_modeling) for authoring; physics joints extend the one Box3D owner (engine/physics), shared by World and Scene instead of a second joint parser. No genre code. Joints are float authoring data; simulation state stays Box3D's (float mode).",
       "evidence": [
         "libraries/include/nemilib/modeling/Joints.h",
-        "engine/physics/JointJson.h",
+        "engine/physics/SceneFile.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },
@@ -138,7 +138,7 @@
       "status": "pass",
       "note": "No new third-party dependencies (Box3D joint API already vendored).",
       "evidence": [
-        "engine/physics/JointJson.h",
+        "engine/physics/SceneFile.h",
         "docs/evidence/modeling-joints-s1-merged-c19fbbc8.json"
       ]
     },

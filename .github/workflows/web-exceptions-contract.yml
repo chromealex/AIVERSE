@@ -7,11 +7,13 @@ on:
       - 'third_party/lua/**'
       - 'engine/data/Json.cpp'
       - 'engine/data/Json.h'
-      - 'tools/nemibuild/WebExceptions.h'
+      - 'apps/editor/fledge/build_settings.fdg'
+      - 'apps/editor/fledge/BuildSettings.*'
       - 'tools/nemibuild/main.cpp'
       - 'CMakeLists.txt'
       - 'apps/client/GameClientMatch.cpp'
       - 'tests/build/web-exceptions/**'
+      - 'tools/fledge/object.sh'
       - '.github/workflows/web-exceptions-contract.yml'
   workflow_dispatch:
 permissions:
@@ -29,9 +31,11 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate real project JSON setting
         run: |
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/settings"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_fdg.o"
+          bash tools/fledge/object.sh "$RUNNER_TEMP/nemi_editor_fdg.o" editor
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/settings.cpp apps/editor/fledge/BuildSettings.cpp "$RUNNER_TEMP/nemi_editor_fdg.o" -o "$RUNNER_TEMP/settings"
           "$RUNNER_TEMP/settings"
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/exception-fixture-tool"
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/exception-fixture-tool"
           python3 tests/build/web-exceptions/fixture_test.py "$RUNNER_TEMP/exception-fixture-tool"
       - uses: mymindstorm/setup-emsdk@v14
         with: { version: 6.0.13 }
@@ -58,7 +62,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build
           python3 tools/pkg/fetch_templates.py --out "$RUNNER_TEMP/templates" --only skirmish
-          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp -o "$RUNNER_TEMP/exception-fixture-tool"
+          c++ -std=c++20 -Wall -Wextra -Werror -I. tests/build/web-exceptions/prepare_fixture.cpp engine/data/Json.cpp engine/core/Fixed.cpp "$RUNNER_TEMP/nemi_fdg.o" -o "$RUNNER_TEMP/exception-fixture-tool"
           "$RUNNER_TEMP/exception-fixture-tool" "$RUNNER_TEMP/templates/skirmish" "$RUNNER_TEMP/exception-fixture" > "$RUNNER_TEMP/broken-index"
           npm install --no-save playwright@1.48.2
           npx playwright install --with-deps chromium

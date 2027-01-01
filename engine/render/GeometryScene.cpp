@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include "engine/core/HashPrimitives.h"
 #include "GeometryScene.h"
+#include "SceneGroups.h"
 #include "SunShadowRigidPose.h"
 #include "StrataAutoSelect.h"
 #include "Renderer3D.h"
@@ -100,7 +101,6 @@ bool sameBoundMaterial(Material a,Material b,const std::vector<Image>& images){
     b.baseTex=b.mrTex=b.normalTex=b.occlusionTex=b.emissiveTex=b.teamTex=-1;
     return sameUntextured(a,b);
 }
-float scaleBound(const mat4& m){float sum=0;for(int r=0;r<3;++r)for(int c=0;c<3;++c)sum+=m.at(r,c)*m.at(r,c);return std::sqrt(sum);}
 }
 bool GeometryScene::strataStagingSupported() const {
 #if defined(NEMI_STRATA_STAGING_ENABLED)
@@ -1196,7 +1196,12 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
                 warnings_.push_back(warning);
         }
 #endif
-        if(hlod_&&!instances_.empty()){std::vector<size_t> ids(instances_.size());std::iota(ids.begin(),ids.end(),0);buildGroup(dev,std::move(ids));}
+        if(hlod_&&!instances_.empty()){
+            std::vector<SceneBounds> boxes;std::vector<float3> places;
+            for(const auto& in:instances_){boxes.push_back(sceneBounds(in.world,in.model->boundsMin,in.model->boundsMax));places.push_back(in.world.transformPoint({}));}
+            const auto plan=planSceneGroups(boxes,places);
+            groups_.resize(plan.size());buildGroup(dev,plan,0);
+        }
 #if defined(NEMI_STRATA_STAGING_ENABLED)
         std::map<const Model*,std::shared_ptr<strata::PortableSource>> sunVsmPreparedSources;
         if(sunVsmStrataLeafSelectionEnabled_&&strataPortableRenderingEnabled_&&strataStaging_&&
@@ -1494,8 +1499,7 @@ void GeometryScene::loadImpl(gfx::Device& dev,const Json& json,const FileReader&
             in.cacheGeometryRevision=in.model->geometryRevision;
             in.cacheMaterialRevision=in.model->materialRevision;
             if(in.surfaceProxy)in.proxyCache.prepare(*in.surfaceProxy,in.world);
-            in.min={1e30f,1e30f,1e30f};in.max={-1e30f,-1e30f,-1e30f};
-            for(int c=0;c<8;++c){auto a=in.model->boundsMin,b=in.model->boundsMax;auto p=in.world.transformPoint({c&1?b.x:a.x,c&2?b.y:a.y,c&4?b.z:a.z});in.min=min3(in.min,p);in.max=max3(in.max,p);}
+            const auto box=sceneBounds(in.world,in.model->boundsMin,in.model->boundsMax);in.min=box.min;in.max=box.max;
         }
         for(auto& g:groups_)if(g.proxy)g.cache.prepare(*g.proxy,mat4{});
         stats_.instances=uint32_t(instances_.size());stats_.groups=uint32_t(groups_.size());
@@ -1531,7 +1535,7 @@ std::unique_ptr<Model> GeometryScene::makeProxy(const std::vector<size_t>& ids,f
     for(auto id:ids){const auto& in=instances_[id];const Model& m=*in.model;
         if(proxyVertices_+out->vertices.size()+m.vertices.size()>2000000)return {};
         if(!images.count(&m)){images[&m]=int(out->images.size());out->images.insert(out->images.end(),m.images.begin(),m.images.end());}
-        for(int n:m.order){const auto& nd=m.nodes[size_t(n)];if(nd.mesh<0)continue;mat4 xf=in.world*m.bindWorld[size_t(n)],normal=xf.normalMatrix();
+        for(int n:m.order){const auto& nd=m.nodes[size_t(n)];if(nd.mesh<0)continue;mat4 xf=in.world*m.bindWorld[size_t(n)];
             size_t pi=0;for(int mi=0;mi<nd.mesh;++mi)pi+=m.meshes[size_t(mi)].primitives.size();
             for(const auto& p:m.meshes[size_t(nd.mesh)].primitives){
                 const auto key=std::make_pair(&m,p.material);
@@ -1540,53 +1544,42 @@ std::unique_ptr<Model> GeometryScene::makeProxy(const std::vector<size_t>& ids,f
                     for(size_t k=0;k<out->materials.size();++k)if(sameBoundMaterial(mat,out->materials[k],out->images)){index=int(k);break;}
                     if(index<0){index=int(out->materials.size());out->materials.push_back(mat);}
                     materials[key]=index;}
-                // Build temporary per-material index lists after all transforms below.
-                const int material=materials[key];
-                std::map<uint32_t,uint32_t> remap;
-                auto emit=[&](uint32_t first,uint32_t count){for(uint32_t k=0;k<count;++k){uint32_t source=m.indices[first+k];
-                    if(!remap.count(source)){auto v=m.vertices[source];v.pos=xf.transformPoint(v.pos);v.nrm=normalize(normal.transformDir(v.nrm));auto t=normalize(xf.transformDir({v.tangent.x,v.tangent.y,v.tangent.z}));v.tangent={t.x,t.y,t.z,v.tangent.w};remap[source]=uint32_t(out->vertices.size());out->vertices.push_back(v);}
-                    out->indices.push_back(remap[source]);
-                }};
-                const auto first=uint32_t(out->indices.size());
+                // Grouped by material at the end.
+                Primitive segment;segment.material=materials[key];segment.firstIndex=uint32_t(out->indices.size());
                 const auto& clusters=m.geometry->primitives[pi++];
-                if(clusters.empty())emit(p.firstIndex,p.indexCount);
-                else for(auto& c:clusters){emit(c.coarseFirst,c.coarseCount);error=std::max(error,c.error*scaleBound(xf));}
-                // Each segment is tagged; regrouped by material at the end.
-                Primitive segment;segment.material=material;segment.firstIndex=first;segment.indexCount=uint32_t(out->indices.size())-first;
+                std::span<const uint32_t> sides(m.indices.data()+p.firstIndex,p.indexCount);
+                std::vector<uint32_t> coarse;
+                if(!clusters.empty()){
+                    const float stretch=sceneStretch(xf);
+                    for(const auto& c:clusters){coarse.insert(coarse.end(),m.indices.begin()+c.coarseFirst,m.indices.begin()+c.coarseFirst+c.coarseCount);error=std::max(error,c.error*stretch);}
+                    sides=coarse;
+                }
+                joinSceneTriangles(xf,m.vertices,sides,out->vertices,out->indices);
+                segment.indexCount=uint32_t(out->indices.size())-segment.firstIndex;
                 out->meshes[0].primitives.push_back(segment);
             }
         }
     }
-    std::vector<uint32_t> indices;std::vector<Primitive> primitives;
-    for(size_t material=0;material<out->materials.size();++material){Primitive p;p.material=int(material);p.firstIndex=uint32_t(indices.size());
-        for(auto& segment:out->meshes[0].primitives)if(segment.material==int(material))indices.insert(indices.end(),out->indices.begin()+segment.firstIndex,out->indices.begin()+segment.firstIndex+segment.indexCount);
-        p.indexCount=uint32_t(indices.size())-p.firstIndex;p.vertexCount=uint32_t(out->vertices.size());if(p.indexCount)primitives.push_back(p);}
-    // Existing instancing already combines identical primitives in batches of 32.
-    std::map<std::pair<const Model*,const Primitive*>,size_t> batches;size_t sourceIndices=0;
+    auto& joined=out->meshes[0].primitives;
+    joinSceneParts(out->indices,joined,out->materials.size());
+    for(auto& p:joined)p.vertexCount=uint32_t(out->vertices.size());
+    std::map<const Primitive*,int> numbers;std::vector<int> drawn;size_t sourceIndices=0;
     for(auto id:ids){const auto* model=instances_[id].model;for(int n:model->order){const auto& node=model->nodes[size_t(n)];if(node.mesh<0)continue;
-        for(const auto& p:model->meshes[size_t(node.mesh)].primitives){++batches[{model,&p}];sourceIndices+=p.indexCount;}}}
-    size_t sourceDraws=0;for(auto [key,count]:batches)sourceDraws+=(count+31)/32;
-    if(primitives.size()>=sourceDraws && indices.size()>=sourceIndices)return {};
-    out->indices=std::move(indices);out->meshes[0].primitives=std::move(primitives);out->finalize();proxyVertices_+=out->vertices.size();return out;
+        for(const auto& p:model->meshes[size_t(node.mesh)].primitives){drawn.push_back(numbers.emplace(&p,int(numbers.size())).first->second);sourceIndices+=p.indexCount;}}}
+    if(joined.size()>=sceneDraws(drawn)&&out->indices.size()>=sourceIndices)return {};
+    out->finalize();proxyVertices_+=out->vertices.size();return out;
 }
-int GeometryScene::buildGroup(gfx::Device& dev,std::vector<size_t> ids){
-    const int index=int(groups_.size());groups_.emplace_back();
-    float3 mn{1e30f,1e30f,1e30f},mx{-1e30f,-1e30f,-1e30f};
-    for(auto id:ids){const auto& in=instances_[id];for(int c=0;c<8;++c){auto a=in.model->boundsMin,b=in.model->boundsMax;auto p=in.world.transformPoint({c&1?b.x:a.x,c&2?b.y:a.y,c&4?b.z:a.z});mn=min3(mn,p);mx=max3(mx,p);}}
-    groups_[size_t(index)].min=mn;groups_[size_t(index)].max=mx;
-    if(ids.size()>8){const auto e=mx-mn;const int axis=e.x>=e.z?0:2;std::stable_sort(ids.begin(),ids.end(),[&](size_t a,size_t b){auto x=instances_[a].world.transformPoint({}),y=instances_[b].world.transformPoint({});return axis==0?x.x<y.x:x.z<y.z;});
-        auto middle=ids.begin()+ids.size()/2;const int l=buildGroup(dev,{ids.begin(),middle}),r=buildGroup(dev,{middle,ids.end()});groups_[size_t(index)].left=l;groups_[size_t(index)].right=r;
-    }else groups_[size_t(index)].instances=ids;
-    auto& group=groups_[size_t(index)];
+void GeometryScene::buildGroup(gfx::Device& dev,const std::vector<SceneGroupPlan>& plan,int index){
+    const auto& own=plan[size_t(index)];auto& group=groups_[size_t(index)];const auto& ids=own.ids;
+    group.min=own.bounds.min;group.max=own.bounds.max;group.left=own.left;group.right=own.right;
+    if(own.left>=0){buildGroup(dev,plan,own.left);buildGroup(dev,plan,own.right);}else group.instances=ids;
     group.occlusion=std::all_of(ids.begin(),ids.end(),[&](size_t id){return instances_[id].policy.occlusion;});
     if(ids.size()>1){group.proxy=makeProxy(ids,group.error);if(group.proxy){if(!uploadModel(dev,*group.proxy)||!group.proxy->vb.valid()||!group.proxy->ib.valid())throw std::runtime_error("geometry scene: proxy GPU upload failed");++stats_.proxies;}}
-    return index;
 }
+static SceneView viewOf(const Renderer3D& r){return {r.viewProj(),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne()};}
 void GeometryScene::drawGroup(Renderer3D& r,int index){auto& g=groups_[size_t(index)];
     // Retain offscreen source draws so their shadows/reflections remain available.
-    const float extent=length(g.max-g.min);
-    const bool far=geometryErrorPixels(r.viewProj(),g.min,g.max,extent,r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=maxPixels_;
-    if(g.proxy&&far&&geometryErrorPixels(r.viewProj(),g.min,g.max,g.error,r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=errorPixels_){ModelDraw d;d.model=g.proxy.get();d.staticCache=cacheEnabled_?&g.cache:nullptr;d.geometry.occlusion=geometryEnabled_&&g.occlusion;r.drawModel(d);++stats_.submitted;return;}
+    if(g.proxy&&sceneFar(viewOf(r),g.min,g.max,maxPixels_,g.error,errorPixels_)){ModelDraw d;d.model=g.proxy.get();d.staticCache=cacheEnabled_?&g.cache:nullptr;d.geometry.occlusion=geometryEnabled_&&g.occlusion;r.drawModel(d);++stats_.submitted;return;}
     if(g.left>=0){drawGroup(r,g.left);drawGroup(r,g.right);return;}
     for(auto id:g.instances)drawInstance(r,instances_[id]);
 }
@@ -2145,13 +2138,7 @@ void GeometryScene::drawInternal(Renderer3D& r,const mat4* parent){
     if(strataBudget_.target && !strataInsetPass_){
         const uint64_t frameTris=stats_.strataPortableTriangles-strataBudget_.lastTotal;
         strataBudget_.lastTotal=stats_.strataPortableTriangles;
-        if(frameTris){
-            const double ratio=double(frameTris)/double(strataBudget_.target);
-            double step=1.0;
-            if(ratio>1.03)step=std::min(1.25,std::sqrt(ratio));
-            else if(ratio<0.85)step=std::max(0.9,std::sqrt(ratio));
-            strataBudget_.scale=float(std::clamp(double(strataBudget_.scale)*step,1.0,32.0));
-        }
+        strataBudget_.scale=sceneErrorScale(strataBudget_.scale,frameTris,strataBudget_.target);
     }
     stats_.strataErrorScale=strataBudget_.scale;
 #if defined(NEMI_STRATA_STAGING_ENABLED)
@@ -2583,8 +2570,7 @@ void GeometryScene::drawInstance(Renderer3D& r,const Instance& i,const mat4* par
         r.drawModelImpl(selected,!captureOriginal);
     };
     if(i.surfaceProxy&&surfacesEnabled_){
-        const auto mn=i.min,mx=i.max;
-        if(geometryErrorPixels(r.viewProj(),mn,mx,length(mx-mn),r.sceneWidth(),r.sceneHeight(),r.clipDepthZeroToOne())<=i.proxyPixels){
+        if(sceneFar(viewOf(r),i.min,i.max,i.proxyPixels)){
             ++stats_.surfaceProxiesSubmitted;d.model=i.surfaceProxy;d.staticCache=cacheEnabled_?&i.proxyCache:nullptr;d.geometry.clusters=false;d.geometry.shadowClusters=false;d.geometry.occluder=false;
         }
     }

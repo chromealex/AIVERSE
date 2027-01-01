@@ -28,10 +28,7 @@ struct SpiderOutcomeSummary {
 
 class SpiderArachnidActor final : public IRangeTarget {
 public:
-    static constexpr float kPi = 3.14159265f;
-    static constexpr float kTwoPi = 6.2831853f;
     static constexpr float kCrawlBaseSpeed = 1.25f;
-    static constexpr float kCollisionRadius = 0.55f;
 
     bool init(gfx::Device& device, const SchismMaterialBank& bank,
               const lib::mechanics::AnatomyProfileDef& profile, const SofArenaLevel* level,
@@ -99,12 +96,11 @@ public:
         RangeTargetHudStatus st;
         st.kind = RangeTargetKind::SpiderArachnid;
         st.displayName = "Arachnid Stalker (8-Leg)";
-        st.stateTag = isObliterated() ? "OBLITERATED"
-            : (dead_ ? (isRagdollActive() ? "DEAD/RAGDOLL" : "DEAD")
-                : (loco_.isCollapsed() ? "SUPPORT LOST" : (loco_.limpFactor() > 0.05f ? "LIMPING" : "STALKING")));
+        st.stateTag = called::text(nemi_anatomy_state(2, int(dead_) | int(isRagdollActive()) << 1 | int(loco_.isCollapsed()) << 2 |
+                                                             int(loco_.limpFactor() > 0.05f) << 4 | int(isObliterated()) << 5));
         st.woundOrShardCount = severedLegs_.size() + stumps_.size();
         st.locomotionMilli = loco_.isCollapsed() ? 0
-            : static_cast<int32_t>(std::round(std::max(0.25f, 1.0f - 0.55f * loco_.limpFactor()) * 1000.0f));
+            : static_cast<int32_t>(std::round(loco_.ease() * 1000.0f));
         st.supportActive = loco_.aliveLegCount();
         st.supportTotal = loco_.totalLegCount();
         st.isRagdoll = isRagdollActive();
@@ -185,11 +181,10 @@ public:
         return res;
     }
 
-    template <typename SlideFn>
     void update(float dt, const render::float3& playerPos, EnemyBehaviorMode behavior,
-                SchismPhysicsWorld* physWorld, SlideFn&& slideOnYard) {
+                SchismPhysicsWorld* physWorld, const SofArenaLevel& level) {
         if (!rigBundle_.model) return;
-        const render::float3 desiredVel = stepCrawlMovement(dt, playerPos, behavior, std::forward<SlideFn>(slideOnYard));
+        const render::float3 desiredVel = stepCrawlMovement(dt, playerPos, behavior, level);
         render::bindPose(*rigBundle_.model, pose_);
         loco_.updateAndSolve(dt, *rigBundle_.model, bodyFrameMatrix(), desiredVel, pose_);
         render::worldMatrices(*rigBundle_.model, pose_, liveNodeWorld_);
@@ -236,46 +231,13 @@ private:
         bool validTransform = false;
     };
 
-    void steerYaw(float dx, float dz, float rate, float dt) noexcept {
-        float diff = std::atan2(dx, dz) - yawRad_;
-        while (diff > kPi) diff -= kTwoPi;
-        while (diff < -kPi) diff += kTwoPi;
-        yawRad_ += diff * std::min(1.0f, dt * rate);
-    }
-
-    template <typename SlideFn>
-    render::float3 stepCrawlMovement(float dt, const render::float3& playerPos,
-                                     EnemyBehaviorMode behavior, SlideFn&& slideOnYard) {
+    render::float3 stepCrawlMovement(float dt, const render::float3& playerPos, EnemyBehaviorMode behavior, const SofArenaLevel& level) {
         if (dead_ || loco_.isCollapsed()) return {};
-        const float scale = std::max(0.25f, 1.0f - 0.55f * loco_.limpFactor());
-        const float speed = kCrawlBaseSpeed * scale;
-        if (behavior == EnemyBehaviorMode::StandTarget) {
-            const render::float3 toP = playerPos - worldPos_;
-            if (std::hypot(toP.x, toP.z) > 0.1f) steerYaw(toP.x, toP.z, 4.0f, dt);
-            return (loco_.limpFactor() > 0.05f) ? render::float3{0.0f, 0.0f, 0.22f} : render::float3{};
-        }
-        if (behavior == EnemyBehaviorMode::PatrolYard) {
-            patrolPhase_ += dt * 0.65f * scale;
-            const render::float3 d{homePos_.x + std::sin(patrolPhase_) * 1.8f - worldPos_.x, 0.0f,
-                                   homePos_.z + std::cos(patrolPhase_ * 0.8f) * 1.5f - worldPos_.z};
-            const float dist = std::hypot(d.x, d.z);
-            if (dist > 0.10f) {
-                steerYaw(d.x, d.z, 4.2f, dt);
-                worldPos_ = slideOnYard({worldPos_.x + (d.x / dist) * speed * dt, 0.0f,
-                                         worldPos_.z + (d.z / dist) * speed * dt}, kCollisionRadius);
-                return {0.0f, 0.0f, speed};
-            }
-        } else if (behavior == EnemyBehaviorMode::AdvanceToPlayer) {
-            const render::float3 toP = playerPos - worldPos_;
-            const float dist = std::hypot(toP.x, toP.z);
-            if (dist > 0.1f) steerYaw(toP.x, toP.z, 5.0f, dt);
-            if (dist > 2.2f) {
-                worldPos_ = slideOnYard({worldPos_.x + (toP.x / dist) * speed * dt, 0.0f,
-                                         worldPos_.z + (toP.z / dist) * speed * dt}, kCollisionRadius);
-                return {0.0f, 0.0f, speed};
-            }
-        }
-        return {};
+        const float ease = loco_.ease();
+        const float speed = kCrawlBaseSpeed * ease;
+        const bool going = level.walk(2, behavior, playerPos, homePos_, speed, ease, dt, worldPos_, yawRad_, patrolPhase_);
+        if (behavior == EnemyBehaviorMode::StandTarget) return {0.0f, 0.0f, loco_.limpFactor() > 0.05f ? 0.22f : 0.0f};
+        return {0.0f, 0.0f, going ? speed : 0.0f};
     }
 
     void recordStumpsAndSeveredLegs(const lib::mechanics::AnatomyStepResult& result,
@@ -388,12 +350,12 @@ private:
         sd.material = SchismPhysicsMaterial::Chitin;
         sd.position = hitWorld + render::float3{0.0f, 0.06f, 0.0f};
         sd.halfExtents = (zoneId == 2) ? render::float3{0.22f, 0.18f, 0.24f} : render::float3{0.18f, 0.05f, 0.05f};
-        sd.linearVelocity = {(static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0025f,
-                             1.4f + static_cast<float>(rng.below(1000)) * 0.0012f,
-                             (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.0025f};
-        sd.angularVelocity = {(static_cast<float>(rng.below(2001)) - 1000.0f) * 0.009f,
-                              (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.009f,
-                              (static_cast<float>(rng.below(2001)) - 1000.0f) * 0.009f};
+        {
+            called::Dice dice(rng);
+            const fl_arr_f32 thrown = nemi_anatomy_thrown(dice, 3, 0.0f, 0.0f, 0.0f);
+            sd.linearVelocity = called::vec(thrown.ptr);
+            sd.angularVelocity = called::vec(thrown.ptr + 3);
+        }
         sd.userTag = static_cast<uint32_t>(zoneId);
 
         const int anchor = rigBundle_.zoneAnchorNode.contains(zoneId) ? rigBundle_.zoneAnchorNode.at(zoneId) : -1;

@@ -397,7 +397,7 @@ void collisionPublishStaysTransactional() {
                           {Real::fromInt(1),Real::fromInt(1),Real::fromInt(1)}}}));
     TerrainPatch patch=bakeEarthworksTerrainPatch(earth,{0,0,0},kTileMetres,3);
     publisher.publish(spatial,patch,100);
-    const auto before=spatial.colliders();
+    const std::vector<std::pair<uint32_t,world::Collider>> before(spatial.colliders().begin(),spatial.colliders().end());
     CHECK(before.size()==1+patch.collision.size());
     TerrainPatch broken=patch;
     broken.sourceRevision=99;
@@ -460,13 +460,13 @@ void canopyBucketOvercrowdingDoesNotThrow() {
     std::vector<AnchoredPlant> plants;
     for(uint64_t i=0;i<2100;++i)
         plants.push_back(tree(i+1,1000+int64_t(i%40),1000+int64_t(i/40)));
-    std::map<uint32_t,ForestEcologySpecies> traits;
     ForestEcologySpecies s;s.speciesId=1;
-    traits.emplace(1,s);
-    const ForestEcologyCanopyIndex index(plants,traits,{});
-    CHECK(index.saturated(1000,1000));
-    CHECK(index.occupied(1600,1600));
-    CHECK(index.lightAt(plants.front(),1000)<1000);
+    const uint32_t sun=1000;
+    const nemi::fledge::CanopyPlace places[]={{1000,1000,0},{1600,1600,120}};
+    const auto look=nemi::fledge::lookAtCanopy(plants,{&s,1},{},{&sun,1},places);
+    CHECK(look.crowded[0]);
+    CHECK(look.taken[1]);
+    CHECK(look.light[0]<1000);
 }
 
 void ecologyInheritance() {

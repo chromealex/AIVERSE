@@ -1,0 +1,75 @@
+// The nearest points through a tree of boxes that halves them (spatial/kd of the Fledge package). All coordinates are whole
+// numbers, so distances are exact.
+use boxes
+
+struct Params {
+	info: uvec4 // queries, how many points for each, nodes
+}
+
+value struct Entry {
+	point: u32
+	far: u32 // the square of the distance
+}
+
+fn square(d: ivec3) -> u32 { return u32(d.x*d.x)+u32(d.y*d.y)+u32(d.z*d.z) }
+fn to_node(n: boxes.Node, q: ivec4) -> u32 { return square(q.xyz-clamp(q.xyz, ivec3(n.low.xyz), ivec3(n.high.xyz))) }
+fn nearer(a, b: Entry) -> bool { return a.far<b.far||a.far==b.far&&a.point<b.point }
+
+// A row for each query: the points and the squares of their distances, in order.
+@compute(64)
+fn nearest(@builtin(global_invocation_id) id: uvec3, nodes: [boxes.Node], order: [u32], points, queries: [ivec4], rows: [uvec2], params: Params) {
+	let i = id.x
+	if i>=params.info.x { return }
+	let most = int(params.info.y)
+	let q = queries[i]
+	let empty = Entry { point: boxes.none(), far: boxes.none() }
+	var best = array(32, empty)
+	var count = 0
+	var stack = array(64, Entry { point: u32(0), far: u32(0) }) // here `point` is a node
+	var top = 0
+	if params.info.z>0 {
+		stack[0] = Entry { point: u32(0), far: to_node(nodes[0], q) }
+		top = 1
+	}
+	while top>0 {
+		top -= 1
+		let at = stack[top]
+		if count==most&&at.far>best[most-1].far { continue }
+		let info = nodes[at.point].info
+		if info.z==boxes.none() {
+			for j in 0..int(info.y) {
+				let point = order[info.x+u32(j)]
+				let e = Entry { point: point, far: square(points[point].xyz-q.xyz) }
+				var to = count
+				if count==most {
+					to = most-1
+					if !nearer(e, best[to]) { continue }
+				} else {
+					count += 1
+				}
+				while to>0 {
+					if !nearer(e, best[to-1]) { break }
+					best[to] = best[to-1]
+					to -= 1
+				}
+				best[to] = e
+			}
+			continue
+		}
+		if top+2>64 { break }
+		let z = Entry { point: info.z, far: to_node(nodes[info.z], q) }
+		let w = Entry { point: info.w, far: to_node(nodes[info.w], q) }
+		if z.far<=w.far {
+			stack[top] = w
+			stack[top+1] = z
+		} else {
+			stack[top] = z
+			stack[top+1] = w
+		}
+		top += 2
+	}
+	for j in 0..most {
+		let e = best[j]
+		rows[i*params.info.y+u32(j)] = uvec2(e.point, e.far)
+	}
+}

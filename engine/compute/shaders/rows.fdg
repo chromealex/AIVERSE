@@ -1,0 +1,17 @@
+// Rows of results: how many there are, then the smallest numbers in order, `most` of them.
+
+// Puts `id` into the row that starts at `row` and has seen `count` numbers. Gives how many it has seen then.
+fn keep(rows: [u32], row, most, count, id: u32) -> u32 {
+	let kept = min(count, most)
+	// Larger numbers move up; the last one falls out when the row is full.
+	var at = row+min(kept+1, most)
+	if kept==most&&rows[at]<=id { return count+1 }
+	var below = rows[at-1]
+	while at>row+1&&below>id {
+		rows[at] = below
+		at -= 1
+		below = rows[at-1]
+	}
+	rows[at] = id
+	return count+1
+}

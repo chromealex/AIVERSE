@@ -50,6 +50,9 @@ bool writePng(const std::string& path, const Image& img, std::string* err = null
 std::string encodeIco(const std::vector<Image>& images);
 // macOS .icns from (OSType, PNG image) pairs, e.g. {"ic10", 1024x1024}.
 std::string encodeIcns(const std::vector<std::pair<std::string, Image>>& entries);
+// What nemibuild's Fledge code asks for (brand_files.fdg): "picture" for a path gives "WIDTH HEIGHT PIXELS" or "!" and what is wrong, "png" the
+// file for a width and pixels.
+std::string pictureAnswer(const std::string& what, const std::string& a, const std::string& b);
 bool writeFile(const std::string& path, const std::string& bytes, std::string* err = nullptr);
 
 } // namespace nemi::branding

@@ -1,37 +1,11 @@
 #pragma once
 #include "Polaris.h"
 #include "engine/compute/GpuReal.h"
+#include "engine/compute/shaders/generated/polaris.h"
 #include "engine/spatial/GpuComputeKernel.h"
 #include <array>
 
 namespace nemi::lib::mechanics::polaris {
-
-namespace detail {
-inline std::string source(bool metal, bool exact) {
-    return spatial::gpuKernelSource(metal, {{"uint", "pairs"}, {"uint", "forces", false}},
-        "uvec4 count;", compute::gpuRealFunctions(exact) + R"S(
-RT polarComponent(RT x, RT scale, RT signedLimit) {
-    RT magnitude = rMul(rAbs(x), scale);
-    if (rLt(x,rZero()) != rLt(signedLimit,rZero())) return rNeg(magnitude);
-    return magnitude;
-}
-)S", R"S(
-if (i >= p.count.x) return;
-uint k = 7u * i;
-RT r = LDR(pairs,k+3u);
-RT limitN = LDR(pairs,k+4u);
-R3 u = mk3(rDiv(LDR(pairs,k),r),rDiv(LDR(pairs,k+1u),r),rDiv(LDR(pairs,k+2u),r));
-RT envelope = rSub(rDiv(rInt(8191),rInt(8192)),r3Dot(u,u));
-R3 result = mk3(rZero(),rZero(),rZero());
-if (rLt(rZero(),envelope)) {
-    RT strength = rMul(rAbs(limitN),rMul(LDR(pairs,k+5u),LDR(pairs,k+6u)));
-    RT gain = rMul(strength,rAdd(envelope,envelope));
-    result = mk3(polarComponent(u.x,gain,limitN),polarComponent(u.y,gain,limitN),polarComponent(u.z,gain,limitN));
-}
-ST3(forces,i,result);
-)S");
-}
-} // namespace detail
 
 // Caller owns storage and CPU fallback. Upload via appendPair only. Each result
 // occupies three gpuReal values. Keep both buffers alive until the consumer fence.
@@ -48,7 +22,7 @@ public:
     bool initialize(gfx::Device& d) {
         constexpr bool exact = compute::kGpuRealDeterministic<S>;
         return spatial::gpuKernelSupported(d, 2) && kernel_.initialize(d,
-            {{detail::source(true, exact), detail::source(false, exact), 2}}, "POLARIS pairs");
+            {compute::polaris::pairForces(exact)}, "POLARIS pairs");
     }
     void shutdown(gfx::Device& d) { kernel_.shutdown(d); }
 

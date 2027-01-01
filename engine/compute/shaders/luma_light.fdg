@@ -1,0 +1,63 @@
+// The lights of LumaWeave: point (0), cone (1), sphere (2) and tube (3), and what comes from one to a point of a surface. The CPU side is
+// engine/render/LumaWeaveDirectReference.h. A light is its vec4s: place and reach, colour and strength, way and cone (half of the length
+// for a tube), settings (inner cone, how often it is picked, casts shadows, size of the source).
+// shaders.py: functions
+
+// The point of the light that counts: of a tube the nearest one of its axis.
+fn luma_point(place, way: vec4, kind: u32, from: vec3) -> vec3 {
+	if kind!=3 { return place.xyz }
+	return place.xyz+way.xyz*clamp(dot(from-place.xyz, way.xyz), -way.w, way.w)
+}
+
+fn luma_size(settings: vec4, kind: u32) -> float { return select(0.0, settings.w, kind>=2) }
+
+// The light that arrives, without shadow. The size of the source keeps it finite inside of it.
+fn luma_arriving(place, colour, way, settings: vec4, kind: u32, at, normal: vec3) -> vec3 {
+	let to = luma_point(place, way, kind, at)-at
+	let square = dot(to, to)
+	let reach = place.w
+	if square<=0.0001||square>=reach*reach||colour.w<=0.0 { return vec3(0.0) }
+	let l = to/sqrt(square)
+	let size = luma_size(settings, kind)
+	let d2 = max(square, size*size)
+	let facing = max(0.0, dot(normal, l))
+	if facing==0.0 { return vec3(0.0) }
+	var angular = float(1.0)
+	if kind==1 {
+		let cone = dot(way.xyz, -l)
+		if cone<=way.w { return vec3(0.0) }
+		if settings.x>way.w { angular = clamp((cone-way.w)/(settings.x-way.w), 0.0, 1.0) }
+	}
+	let left = 1.0-d2/(reach*reach)
+	return colour.xyz*(colour.w*facing*angular*(left*left/(1.0+d2)))
+}
+
+// What a surface sends on to the eye: diffuse and GGX. A source with a size makes the highlight wider and keeps its energy.
+fn luma_reflected(place, colour, way, settings: vec4, kind: u32, at, normal, eye, base: vec3, metallic, rough: float) -> vec3 {
+	let arriving = luma_arriving(place, colour, way, settings, kind, at, normal)
+	if arriving.x<=0.0&&arriving.y<=0.0&&arriving.z<=0.0 { return vec3(0.0) }
+	let to = luma_point(place, way, kind, at)-at
+	let square = dot(to, to)
+	if square<=0.0001 { return vec3(0.0) }
+	let l = to/sqrt(square)
+	let ndl = max(dot(normal, l), 0.0)
+	let ndv = max(dot(normal, eye), 0.0)
+	if ndl<=0.00001||ndv<=0.00001 { return vec3(0.0) }
+	let middle = eye+l
+	let middle_square = dot(middle, middle)
+	if middle_square<=0.00000001 { return vec3(0.0) }
+	let h = middle/sqrt(middle_square)
+	let ndh = max(dot(normal, h), 0.0)
+	let vdh = max(dot(eye, h), 0.0)
+	let narrow = max(0.045, rough)
+	let alpha = clamp(narrow+luma_size(settings, kind)/sqrt(square)*0.5, 0.045, 1.0)
+	let energy = narrow*narrow/(alpha*alpha)
+	let a2 = alpha*alpha*alpha*alpha
+	let d = ndh*ndh*(a2-1.0)+1.0
+	let k = (alpha+1.0)*(alpha+1.0)*0.125
+	let shadowing = ndl/(ndl*(1.0-k)+k)*(ndv/(ndv*(1.0-k)+k))
+	let f0 = mix(vec3(0.04), base, metallic)
+	let f = f0+(vec3(1.0)-f0)*pow(max(1.0-vdh, 0.0), 5.0)
+	let diffuse = base*(1.0-metallic)*(vec3(1.0)-f)*(1.0/3.141592653589793)
+	return arriving*(diffuse+f*(energy*a2/(3.141592653589793*d*d)*shadowing/max(4.0*ndl*ndv, 0.00001)))
+}

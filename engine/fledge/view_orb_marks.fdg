@@ -1,0 +1,367 @@
+// Marks on the ground of a planet (docs/planets.md): the land of an owner, rock that can be dug with its veins and gems, places marked to dig, roads. The
+// same as view_marks.fdg, but a cell stands on a face of a sphere, its neighbours may be on another face, and rock follows the ground. All places are
+// from the middle of the body.
+//
+// GPU-TWIN: exempt, made only for pieces where a cell has changed.
+use math
+use real
+use view_marks as marks
+use view_planet
+
+const _LAND: f32 = 0.06 // above the ground
+const _WAY: f32 = 0.08
+
+// One face of a body on a map. `first` is the number of its first cell, `row` how many the map has in a row; `beside` has eight neighbours for each cell
+// of the map, first those to the east, west, south and north.
+struct OrbFace {
+	orb: view_planet.Orb
+	face, first, row: int
+	beside: [int]
+}
+
+fn _cell(f: OrbFace, x, y: int) -> int = f.first+y*f.row+x
+
+// A place in the cell x, y, 0 to 1 each way.
+fn _on(f: OrbFace, x, y: int, a, b, lift: f32) -> vec3 {
+	let g = f.orb
+	let px = f32(x)+a
+	let py = f32(y)+b
+	let up = view_planet.way_to(g.cells, f.face, px, py)
+	return up*(g.radius+view_planet.height_on(g, f.face, px, py))+up*lift
+}
+
+fn _up(f: OrbFace, x, y: int, a, b: f32) -> vec3 = view_planet.way_to(f.orb.cells, f.face, f32(x)+a, f32(y)+b)
+
+fn _floor(s: marks.MarkMesh, f: OrbFace, x, y: int, a0, b0, a1, b1, lift: f32, up: vec3, rgba: long) {
+	marks.quad(s, _on(f, x, y, a0, b0, lift), _on(f, x, y, a1, b0, lift), _on(f, x, y, a1, b1, lift), _on(f, x, y, a0, b1, lift), up, rgba)
+}
+
+fn territory(fill, border: marks.MarkMesh, f: OrbFace, owners, rock: [u8], look: marks.LandLook, colours: [vec3], area: ivec4) {
+	let wide = marks.limit(look.border, 0.02, 0.5)
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let c = _cell(f, x, y)
+			let owner = int(owners[c])
+			if owner==0||rock[c]!=0 { continue }
+			let up = _up(f, x, y, 0.5, 0.5)
+			let own = colours[owner]
+			if look.fill>0.001 { _floor(fill, f, x, y, 0.0, 0.0, 1.0, 1.0, _LAND, up, marks.paint(own, look.fill)) }
+			for d in 0..4 {
+				let other = f.beside[c*8+d]
+				if other<0||int(owners[other])==owner { continue }
+				let e = _edge(d)
+				let dx = -f32(marks.side(d))*wide
+				let dy = -f32(marks.ahead(d))*wide
+				let bright = marks.paint(own*0.55+vec3(0.45, 0.45, 0.45), 0.95)
+				let dim = marks.paint(own, 0.05)
+				let high = _LAND+0.005
+				marks.quad4(
+					border, _on(f, x, y, e.x, e.y, high), _on(f, x, y, e.z, e.w, high), _on(f, x, y, e.z+dx, e.w+dy, high), _on(f, x, y, e.x+dx, e.y+dy, high), up,
+					bright, bright, dim, dim,
+				)
+			}
+		}
+	}
+}
+
+// Both ends of a side of a cell.
+fn _edge(d: int) -> vec4 = d==0 ? vec4(1.0, 0.0, 1.0, 1.0) : d==1 ? vec4(0.0, 0.0, 0.0, 1.0) : d==2 ? vec4(0.0, 1.0, 1.0, 1.0) : vec4(0.0, 0.0, 1.0, 0.0)
+
+struct OrbRocks {
+	on: OrbFace
+	kinds: [marks.RockLook] // of the numbers from 1 on
+	rock: [u8]
+	high: f32
+	fine: bool
+}
+
+fn dig(rock, veins, gems: marks.MarkMesh, r: OrbRocks, area: ivec4) {
+	let f = r.on
+	let bevel: f32 = r.fine ? 0.09 : 0.0
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let c = _cell(f, x, y)
+			if r.rock[c]==0 { continue }
+			let k = r.kinds[min(int(r.rock[c]), len(r.kinds))-1]
+			let gx = f.face*4099+x // another row of chances for each face
+			let tone = marks.tone(k, gx, y, r.fine)
+			var open = 0
+			for d in 0..4 {
+				let other = f.beside[c*8+d]
+				if other>=0&&r.rock[other]==0 { open |= 1<<d }
+			}
+			let x0: f32 = open&2!=0 ? bevel : 0.0
+			let x1: f32 = 1.0-(open&1!=0 ? bevel : 0.0)
+			let y0: f32 = open&8!=0 ? bevel : 0.0
+			let y1: f32 = 1.0-(open&4!=0 ? bevel : 0.0)
+			let up = _up(f, x, y, 0.5, 0.5)
+			marks.quad4(
+				rock, _on(f, x, y, x0, y0, r.high), _on(f, x, y, x1, y0, r.high), _on(f, x, y, x1, y1, r.high), _on(f, x, y, x0, y1, r.high), up,
+				marks.corner_tone(k, tone, gx, y), marks.corner_tone(k, tone, gx+1, y), marks.corner_tone(k, tone, gx+1, y+1), marks.corner_tone(k, tone, gx, y+1),
+			)
+			let inner = vec4(x0, y0, x1, y1)
+			for d in 0..4 {
+				if open>>d&1!=0 { _wall(rock, veins, r, k, x, y, d, inner, bevel, tone, up) }
+			}
+			if !r.fine||k.style==marks.PLAIN { continue }
+			if k.style==marks.VEINS {
+				for n in 0..4 {
+					let p = marks.place(gx, y, n, 61, inner, 0.12)
+					let size = 0.08+0.08*marks.chance(gx, y, 81+n)
+					_pyramid(veins, f, x, y, p, r.high+0.006, size, 0.045, 6.283*marks.chance(gx, y, 91+n), 0.0, marks.vein(k), marks.vein(k)*1.15)
+				}
+			} else {
+				for n in 0..3 {
+					let p = marks.place(gx, y, n, 101, inner, 0.18)
+					let size = 0.07+0.05*marks.chance(gx, y, 121+n)
+					let high = 0.22+0.25*marks.chance(gx, y, 131+n)
+					let own = marks.vein(k)*(0.85+0.3*marks.chance(gx, y, 151+n))
+					_pyramid(gems, f, x, y, p, r.high-0.01, size, high, 6.283*marks.chance(gx, y, 141+n), 0.08, own*0.7, own*1.2)
+				}
+			}
+		}
+	}
+}
+
+fn _wall(rock, veins: marks.MarkMesh, r: OrbRocks, k: marks.RockLook, x, y, d: int, inner: vec4, bevel: f32, c, up: vec3) {
+	let f = r.on
+	let e = _edge(d)
+	let high = r.high-bevel*0.9
+	let a = _on(f, x, y, e.x, e.y, high)
+	let b = _on(f, x, y, e.z, e.w, high)
+	let out = _on(f, x, y, (e.x+e.z)*0.5, (e.y+e.w)*0.5, 0.0)-_on(f, x, y, 0.5, 0.5, 0.0)
+	let n = marks.unit(out-up*dot(out, up))
+	if bevel>0.0 {
+		let ib = _on(f, x, y, marks.limit(e.z, inner.x, inner.z), marks.limit(e.w, inner.y, inner.w), r.high)
+		let ia = _on(f, x, y, marks.limit(e.x, inner.x, inner.z), marks.limit(e.y, inner.y, inner.w), r.high)
+		marks.quad(rock, a, b, ib, ia, marks.unit(n+up), marks.paint(c*0.92, 1.0))
+	}
+	// Down to the ground beside it, and a little below so that no seam shows.
+	let light = marks.paint(c*0.72, 1.0)
+	let dark = marks.paint(c*0.5, 1.0)
+	marks.quad4(rock, a, b, _on(f, x, y, e.z, e.w, -0.05), _on(f, x, y, e.x, e.y, -0.05), n, light, light, dark, dark)
+	if k.style!=marks.VEINS||!r.fine { return }
+	let gx = f.face*4099+x
+	let ux = (e.z-e.x)*0.09
+	let uy = (e.w-e.y)*0.09
+	for q in 0..2 {
+		let t = 0.2+0.6*marks.chance(gx*4+d, y, 31+q)
+		let size = 0.12+0.15*marks.chance(gx, y*4+d, 41+q)
+		let low = 0.1+(high-0.3)*marks.chance(gx+d, y, 51+q)
+		let px = e.x+(e.z-e.x)*t
+		let py = e.y+(e.w-e.y)*t
+		let off = n*0.012
+		marks.quad(
+			veins, _on(f, x, y, px-ux, py-uy, low)+off, _on(f, x, y, px+ux, py+uy, low+size*0.4)+off, _on(f, x, y, px+ux, py+uy, low+size)+off,
+			_on(f, x, y, px-ux, py-uy, low+size*0.6)+off, n, marks.paint(marks.vein(k), 1.0),
+		)
+	}
+}
+
+// A nugget or a crystal that stands on the rock, with its tip `lean` beside its middle.
+fn _pyramid(s: marks.MarkMesh, f: OrbFace, x, y: int, p: vec2, foot, r, h, turn, lean: f32, c, light: vec3) {
+	let up = _up(f, x, y, p.x, p.y)
+	let mid = _on(f, x, y, p.x, p.y, foot)
+	let t1 = marks.unit(_on(f, x, y, min(p.x+0.2, 1.0), p.y, foot)-_on(f, x, y, max(p.x-0.2, 0.0), p.y, foot))
+	let t2 = cross(up, t1)
+	let c0: f32 = math.cos(turn*1.7)
+	let s0: f32 = math.sin(turn*1.7)
+	let tip = mid+up*h+(t1*c0+t2*s0)*lean
+	let low = marks.paint(c, 1.0)
+	let high = marks.paint(light, 1.0)
+	for q in 0..4 {
+		let a = _foot(mid, t1, t2, turn, r, q)
+		let b = _foot(mid, t1, t2, turn, r, (q+1)&3)
+		let n = marks.unit(cross(b-a, tip-a))
+		let out = (a+b)*0.5-mid
+		marks.triangle(s, a, b, tip, dot(n, out+up*0.2)<0.0 ? n*-1.0 : n, low, low, high)
+	}
+}
+
+fn _foot(mid, t1, t2: vec3, turn, r: f32, q: int) -> vec3 {
+	let c: f32 = math.cos(turn+f32(q)*1.5708)
+	let s: f32 = math.sin(turn+f32(q)*1.5708)
+	return mid+(t1*c+t2*s)*r
+}
+
+// Rock that the player wants to be dug, and how far the digging is: `done` is 0 for not begun, 1 to 16 else.
+fn wanted(s: marks.MarkMesh, r: OrbRocks, wants, done: [u8], c: vec3, area: ivec4) {
+	let f = r.on
+	let frame = marks.paint(c, 0.9)
+	let a: f32 = 0.1
+	let b: f32 = 0.9
+	let t: f32 = 0.07
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let i = _cell(f, x, y)
+			if wants[i]==0||r.rock[i]==0 { continue }
+			let high = r.high+0.012
+			let up = _up(f, x, y, 0.5, 0.5)
+			_floor(s, f, x, y, a, a, b, b, high, up, marks.paint(c, 0.38))
+			_floor(s, f, x, y, a, a, b, a+t, high, up, frame)
+			_floor(s, f, x, y, a, b-t, b, b, high, up, frame)
+			_floor(s, f, x, y, a, a+t, a+t, b-t, high, up, frame)
+			_floor(s, f, x, y, b-t, a+t, b, b-t, high, up, frame)
+			if done[i]==0 { continue }
+			let part = f32(int(done[i]))/16.0
+			_floor(s, f, x, y, 0.1, 0.1, 0.9, 0.9, high+0.006, up, marks.paint(vec3(0.08, 0.055, 0.03), (40.0+110.0*part)/255.0))
+			_floor(s, f, x, y, 0.15, 0.45, 0.85, 0.57, high+0.01, up, marks.paint(vec3(0.0, 0.0, 0.0), 0.67))
+			_floor(s, f, x, y, 0.15, 0.45, 0.15+0.7*part, 0.57, high+0.013, up, marks.paint(c, 1.0))
+		}
+	}
+}
+
+fn roads(s: marks.MarkMesh, f: OrbFace, seen: [u8], look: marks.WayLook, area: ivec4) {
+	let h = marks.limit(look.wide, 0.2, 1.0)*0.5
+	let a = 0.5-h
+	let b = 0.5+h
+	let c = marks.paint(marks.way_colour(look), look.strong)
+	for y in area.y..area.w {
+		for x in area.x..area.z {
+			let i = _cell(f, x, y)
+			if seen[i]==0 { continue }
+			let up = _up(f, x, y, 0.5, 0.5)
+			_floor(s, f, x, y, a, a, b, b, _WAY, up, c)
+			for d in 0..4 {
+				let other = f.beside[i*8+d]
+				if other<0||seen[other]==0 { continue }
+				_floor(s, f, x, y, d==0 ? b : d==1 ? 0.0 : a, d==2 ? b : d==3 ? 0.0 : a, d==0 ? 1.0 : d==1 ? a : b, d==2 ? 1.0 : d==3 ? a : b, _WAY, up, c)
+			}
+		}
+	}
+}
+
+// --- What a player has seen --------------------------------------------------------------------------------------------------------------------
+
+// The pieces of all faces of all bodies. `place` has for each row of the map the number of its body's first piece, how many cells a face has in a row,
+// the face and the row within it; -1 first if the body has no ground.
+struct OrbPieces {
+	row: int
+	place, beside: [int]
+	bits: [u8]
+}
+
+fn _again(p: OrbPieces, c, what: int) {
+	if c<0 { return }
+	let q = c/p.row*4
+	let x = c%p.row
+	if p.place[q]<0||x>=p.place[q+1] { return } // a body may be smaller than a row of the map
+	let wide = marks.pieces(p.place[q+1])
+	let k = p.place[q]+(p.place[q+2]*wide+p.place[q+3]/marks.PIECE)*wide+x/marks.PIECE
+	p.bits[k] = int(p.bits[k])|what
+}
+
+fn _again_around(p: OrbPieces, c, what: int) {
+	_again(p, c, what)
+	for k in 0..8 { _again(p, p.beside[c*8+k], what) }
+}
+
+// How far a cell is dug, 1 to 16.
+fn _part[T: real.Real](left, hard: T) -> int {
+	if left>=hard||hard<=real.whole(hard, 0) { return 0 }
+	return 1+min(max(int((1.0-real.float(left/hard))*15.0), 0), 15)
+}
+
+// Like view_marks.scan; `done` keeps how far each marked cell is dug. Tells whether rock in sight has changed.
+fn scan[T: real.Real](p: OrbPieces, flags, sight: [u8], now, seen: marks.MarkCells, done: [u8], left, hard: [T], bit: int, land, rocks: bool) -> bool {
+	let n = len(flags)
+	let fog = len(sight)==n
+	var changed = false
+	let rock_now = now.rock
+	let marks_now = now.marks
+	let owners_now = now.owners
+	let rock_seen = seen.rock
+	let marks_seen = seen.marks
+	let owners_seen = seen.owners
+	let roads_seen = seen.roads
+	for c in 0..n {
+		let road = int(flags[c])&marks.ROAD!=0 ? 1 : 0
+		if road!=int(roads_seen[c]) {
+			roads_seen[c] = road
+			_again_around(p, c, marks.ROADS)
+		}
+		let rock = rocks ? int(rock_now[c]) : 0
+		if rocks {
+			let mark = rock!=0 ? int(marks_now[c])&bit : 0
+			if mark!=int(marks_seen[c]) {
+				marks_seen[c] = mark
+				_again(p, c, marks.WANTED)
+			}
+		}
+		if fog&&sight[c]!=2 { continue }
+		if land&&owners_now[c]!=owners_seen[c] {
+			owners_seen[c] = owners_now[c]
+			_again_around(p, c, marks.LAND)
+		}
+		if !rocks { continue }
+		if rock!=int(rock_seen[c]) {
+			rock_seen[c] = rock
+			changed = true
+			_again_around(p, c, marks.ROCK|marks.LAND|marks.WANTED)
+		}
+		let part = marks_seen[c]!=0&&rock!=0&&rock<=len(hard) ? _part(left[c], hard[rock-1]) : 0
+		if part!=int(done[c]) {
+			done[c] = part
+			_again(p, c, marks.WANTED)
+		}
+	}
+	return changed
+}
+
+// --- Tests -------------------------------------------------------------------------------------------------------------------------------------
+
+fn _mesh() -> marks.MarkMesh {
+	let none = marks.MarkPoint { x: 0.0, y: 0.0, z: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, rgba: 0 }
+	return marks.mesh(array(600, none), array(1200, 0))
+}
+
+// A face of 3 by 3 cells whose edges lead nowhere.
+fn _face() -> OrbFace {
+	let beside: [int] = array(72, -1)
+	for c in 0..9 {
+		for d in 0..4 {
+			let x = c%3+marks.side(d)
+			let y = c/3+marks.ahead(d)
+			if x>=0&&y>=0&&x<3&&y<3 { beside[c*8+d] = y*3+x }
+		}
+	}
+	let orb = view_planet.Orb { cells: 3, k: 1, radius: 10.0, ways: [], heights: array(96, 0.5), normals: [], same: [] }
+	return OrbFace { orb, face: 2, first: 0, row: 3, beside }
+}
+
+fn _bytes(n: int) -> [u8] = array(n, 0)
+
+fn _outwards(s: marks.MarkMesh) -> bool {
+	for k in 0..s.m/3 {
+		let a = s.points[int(s.corners[3*k])]
+		let b = s.points[int(s.corners[3*k+1])]
+		let c = s.points[int(s.corners[3*k+2])]
+		let n = cross(vec3(b.x-a.x, b.y-a.y, b.z-a.z), vec3(c.x-a.x, c.y-a.y, c.z-a.z))
+		if n.x*a.nx+n.y*a.ny+n.z*a.nz<0.0 { return false }
+	}
+	return true
+}
+
+test "marks stand above the ground of a planet and face outwards" {
+	let f = _face()
+	let owners = _bytes(9)
+	owners[4] = 1
+	let fill = _mesh()
+	let border = _mesh()
+	let red: [vec3] = array(256, vec3(1.0, 0.0, 0.0))
+	territory(fill, border, f, owners, _bytes(9), marks.LandLook { fill: 0.3, border: 0.2, room: 0.0, lift: 0.0, fine: true }, red, ivec4(0, 0, 3, 3))
+	assert fill.n==4&&border.n==16&&_outwards(fill)&&_outwards(border)
+	for k in 0..4 {
+		let p = fill.points[k]
+		assert abs(length(vec3(p.x, p.y, p.z))-10.56)<0.001
+	}
+	let gem = marks.RockLook { rock_r: 0.4, rock_g: 0.3, rock_b: 0.3, vein_r: 0.3, vein_g: 0.8, vein_b: 0.9, style: marks.GEMS }
+	let rocks = OrbRocks { on: f, kinds: [gem], rock: owners, high: 1.0, fine: true }
+	let a = _mesh()
+	let b = _mesh()
+	let c = _mesh()
+	dig(a, b, c, rocks, ivec4(0, 0, 3, 3))
+	assert a.n==4*9&&b.n==0&&c.n==36&&_outwards(a)&&_outwards(c)
+	roads(b, f, owners, marks.WayLook { r: 0.7, g: 0.6, b: 0.5, edge_r: 0.0, edge_g: 0.0, edge_b: 0.0, wide: 0.7, strong: 1.0, fine: true }, ivec4(0, 0, 3, 3))
+	assert b.n==4
+}

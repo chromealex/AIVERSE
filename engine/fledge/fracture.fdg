@@ -1,0 +1,171 @@
+// What stands and what comes loose (engine/world/FractureEcs.h, FRACTURE) on a world of Fledge. Members hang on anchored ones by whole bonds; one that
+// loses its hold is `detached` for good, and if it has a note in `falls`, that waits until the game has dealt with it. The rules are in supports.fdg.
+// Who breaks members (`broken`) is somebody else: shatter_world.fdg, the weather, a game.
+use archive
+use ecs
+use ecs_world
+use shatter
+use support_graph
+use supports
+use world_saves as saves
+
+const MOST_MEMBERS = 16384
+
+struct Structure {
+	w: ecs_world.World
+	members: ecs_world.Pool[shatter.ShatterMember]
+	bonds: ecs_world.Pool[shatter.ShatterBond]
+	falls: ecs_world.Pool[shatter.ShatterNote]
+	memory: supports.Memory // may be thrown away at any time
+	work: [int] // of the last `advance`: members and bonds looked at again, parts there are
+}
+
+struct Event {
+	who: ecs.Entity
+	key: u64
+	tick: long
+}
+
+const NOTHING = 0
+const WAITS = 1
+const TOLD = 2
+
+fn no_member() -> shatter.ShatterMember = shatter.ShatterMember { anchored: false, broken: false, detached: false }
+fn no_bond() -> shatter.ShatterBond = shatter.ShatterBond { first: ecs.nobody(), second: ecs.nobody(), strength: 1, damage: 0, enabled: true }
+fn no_note() -> shatter.ShatterNote = shatter.ShatterNote { key: 0, tick: 0, delivery: 0 }
+
+fn _forgotten(n: int) -> supports.Memory = supports.Memory { ids: array(n, long(-1)), parts: support_graph.Kept { edges: [], labels: array(n, 0), count: [0, 0] } }
+
+fn structure(w: ecs_world.World) -> Structure {
+	return Structure { w, members: ecs_world.member(w), bonds: ecs_world.member(w), falls: ecs_world.member(w), memory: _forgotten(0), work: [0, 0, 0] }
+}
+
+// After what broke in this tick is marked and before the game takes the notes. False, and nothing done, if there are too many.
+fn advance(s: Structure, tick: long) -> bool {
+	let n = len(s.members.owner)
+	if n>MOST_MEMBERS||len(s.bonds.owner)>shatter.MOST_BONDS { return false }
+	if len(s.memory.ids)!=n { s.memory = _forgotten(n) }
+	while len(s.memory.parts.edges)<len(s.bonds.owner) { push(s.memory.parts.edges, 0) }
+	let members = saves.column(s.members)
+	let loose = supports.loose(members, saves.column(s.bonds), s.memory, s.work)
+	for r in loose {
+		ecs_world.changes(s.members, r)
+		let f = ecs.row_at(s.falls.slot, members.owner[r].index)
+		if f>=0 { ecs_world.changes(s.falls, f) }
+	}
+	supports.loosen(members, saves.column(s.falls), loose, tick)
+	return true
+}
+
+fn _detached(s: Structure, e: ecs.Entity) -> bool {
+	let r = ecs_world.row(s.members, e)
+	return r>=0&&s.members.data[r].detached
+}
+
+// What came loose and nobody dealt with yet, by entity.
+fn pending(s: Structure) -> [Event] {
+	let list: [long] = []
+	for r in 0..len(s.falls.owner) {
+		let c = s.falls.data[r]
+		if c.delivery==WAITS&&c.key!=0&&_detached(s, s.falls.owner[r]) { push(list, shatter.packed(s.falls.owner[r])) }
+	}
+	sort(list)
+	return map(list, p => event_of(s.falls, shatter.unpacked(p)))
+}
+
+fn event_of(notes: ecs_world.Pool[shatter.ShatterNote], e: ecs.Entity) -> Event {
+	let c = notes.data[notes.slot[e.index]]
+	return Event { who: e, key: c.key, tick: c.tick }
+}
+
+// The row of the note that this event is about; -1 if it is about another one.
+fn note_of(notes: ecs_world.Pool[shatter.ShatterNote], e: Event, delivery: int) -> int {
+	let r = ecs_world.row(notes, e.who)
+	return r>=0&&notes.data[r].delivery==delivery&&notes.data[r].key==e.key&&long(notes.data[r].tick)==e.tick ? r : -1
+}
+
+// Only after what follows from it is written down for good. False, and nothing changed, for an old or a second answer.
+fn told(s: Structure, e: Event) -> bool {
+	let r = note_of(s.falls, e, WAITS)
+	if r<0||!_detached(s, e.who) { return false }
+	ecs_world.changes(s.falls, r)
+	s.falls.data[r].delivery = TOLD
+	return true
+}
+
+// The game has built it up again: bodies and bonds first. The key of the event stays, so that old answers stay wrong.
+fn mended(s: Structure, e: Event, tick: long) -> bool {
+	let r = note_of(s.falls, e, TOLD)
+	if r<0||!_detached(s, e.who)||tick<=e.tick { return false }
+	let m = ecs_world.row(s.members, e.who)
+	ecs_world.changes(s.members, m)
+	s.members.data[m].detached = false
+	s.members.data[m].broken = false
+	ecs_world.changes(s.falls, r)
+	s.falls.data[r].delivery = NOTHING
+	return true
+}
+
+// ---- saves ----
+
+fn _member(a: archive.Archive, v: shatter.ShatterMember) -> shatter.ShatterMember {
+	var m = v
+	m.anchored = archive.flag(a, m.anchored)
+	m.broken = archive.flag(a, m.broken)
+	m.detached = archive.flag(a, m.detached)
+	return m
+}
+
+fn _bond(a: archive.Archive, v: shatter.ShatterBond) -> shatter.ShatterBond {
+	var b = v
+	b.first = archive.entity(a, b.first)
+	b.second = archive.entity(a, b.second)
+	b.strength = archive.wide(a, b.strength, 8)
+	b.damage = archive.wide(a, b.damage, 8)
+	b.enabled = archive.flag(a, b.enabled)
+	if !a.writing&&(b.strength<=0||b.strength>shatter.MOST_STRENGTH||b.damage<0||b.damage>b.strength) { a.ok = false }
+	return b
+}
+
+// One of a break or of a loss of support.
+fn note(a: archive.Archive, v: shatter.ShatterNote) -> shatter.ShatterNote {
+	var c = v
+	c.key = archive.unsigned(a, c.key)
+	c.tick = archive.wide(a, c.tick, 4)
+	let delivery = int(archive.wide(a, c.delivery, 1))
+	c.delivery = delivery
+	if !a.writing&&(delivery>TOLD||delivery!=NOTHING&&c.key==0) { a.ok = false }
+	return c
+}
+
+fn parts(s: Structure) -> [saves.Part] {
+	return [
+		saves.Part { name: "fracture.member", version: 1, go: a => saves.pool(a, s.w, s.members, no_member(), (e, c) => _member(a, c)) },
+		saves.Part { name: "fracture.bond", version: 1, go: a => saves.pool(a, s.w, s.bonds, no_bond(), (e, c) => _bond(a, c)) },
+		saves.Part { name: "fracture.collapse", version: 1, go: a => saves.pool(a, s.w, s.falls, no_note(), (e, c) => note(a, c)) },
+	]
+}
+
+test "what hangs on nothing comes loose once, and is told once" {
+	let w = ecs_world.world()
+	let s = structure(w)
+	let e = [ecs_world.create(w.entities), ecs_world.create(w.entities), ecs_world.create(w.entities)]
+	for i in 0..3 {
+		ecs_world.put(s.members, e[i], shatter.ShatterMember { anchored: i==0, broken: false, detached: false })
+		ecs_world.put(s.falls, e[i], no_note())
+	}
+	for i in 0..2 { ecs_world.put(s.bonds, ecs_world.create(w.entities), no_bond()) }
+	for i in 0..2 {
+		s.bonds.data[i].first = e[i]
+		s.bonds.data[i].second = e[i+1]
+	}
+	assert advance(s, 5)&&len(pending(s))==0
+	s.members.data[1].broken = true
+	assert advance(s, 6)
+	let l = pending(s)
+	assert len(l)==2&&l[0].who.index==e[1].index&&l[1].who.index==e[2].index&&l[1].tick==6
+	assert !told(s, Event { who: l[0].who, key: l[1].key, tick: 6 })
+	assert told(s, l[0])&&!told(s, l[0])&&len(pending(s))==1
+	assert !mended(s, l[0], 6)&&!mended(s, l[1], 7)&&mended(s, l[0], 7)
+	assert !s.members.data[1].broken&&!told(s, l[0])
+}

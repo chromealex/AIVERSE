@@ -92,7 +92,7 @@ static void hierarchyAuditAndTransactions() {
 }
 
 static void builderWeldedSurface() {
-    // An explicit open tiled surface, non-flat heights force meshoptimizer
+    // An explicit open tiled surface, non-flat heights force the simplifier
     // to simplify interior geometry while every perimeter vertex remains
     // identical. Parent candidates that cannot prove it are skipped.
     constexpr uint32_t n=33;

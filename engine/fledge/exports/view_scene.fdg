@@ -1,0 +1,44 @@
+// C functions of a scene of effects: its inbox (fx_inbox.fdg, engine/fx/SpectraFxCueInbox.h), to be made and called in a memory of its own, and
+// its surroundings (fx_surroundings.fdg, engine/fx/fledge/Surroundings.cpp).
+use shared_spans
+use volume_scene
+use fx_inbox
+use fx_surroundings as around
+use vectors
+
+@export(nemi_fdg_fx_inbox) fn fx_inbox_of(most: int) -> fn(fx_inbox.InboxDo, long, long, ptr, ptr) -> long {
+	let s = fx_inbox.inbox_of_c(most)
+	return (what, a, b, at, more) => fx_inbox.operate_inbox(s, what, a, b, at, more)
+}
+
+@export(nemi_fdg_fx_first_hit) fn fx_first_hit(count: int, w: around.Way, ask: fn(int) -> around.Hit) -> around.Struck = around.first_hit(count, w, ask)
+@export(nemi_fdg_fx_is_reach) fn fx_is_reach(near: f32) -> bool = around.is_reach(near)
+@export(nemi_fdg_fx_hit_distances) fn fx_hit_distances(w: around.Way, near: f32, at: fn(vectors.Vec) -> f32) -> around.Hit = around.hit_distances(w, near, at)
+@export(nemi_fdg_fx_is_step) fn fx_is_step(metres: f32) -> bool = around.is_step(metres)
+@export(nemi_fdg_fx_hit_ground) fn fx_hit_ground(w: around.Way, metres: f32, at: fn(vectors.Vec) -> around.Ground) -> around.Hit = around.hit_ground(w, metres, at)
+@export(nemi_fdg_fx_is_field) fn fx_is_field(id: long, weight: f32) -> bool = around.is_field(id, weight)
+@export(nemi_fdg_fx_push_at) fn fx_push_at(place: vectors.Vec, weights: [f32], ask: fn(int) -> around.Pushed) -> around.Push = around.push_at(place, weights, ask)
+
+// ---- volumes and clouds of particles of a scene (volume_scene.fdg)
+
+@export(nemi_fdg_volumes_synchronize) fn volumes_synchronize(
+	ids, names: [str], marks: [long], places: [f32], wanted_ids, wanted_names: [str], wanted_marks: [long], wanted_places: [f32], follows: bool, most: int,
+	too_new, too_many: str, drop: fn(int), follow: fn(int, int) -> bool, admit: fn(int) -> bool, say: fn(str)
+) {
+	volume_scene.synchronize(
+		volume_scene.Effects { ids, names, marks, places }, volume_scene.Effects { ids: wanted_ids, names: wanted_names, marks: wanted_marks, places: wanted_places },
+		volume_scene.Rules { most, too_new, too_many, follows }, volume_scene.Host { drop, follow, admit, say }
+	)
+}
+@export(nemi_fdg_volumes_advance) fn volumes_advance(phases: [f32], states: [int], dt: f32, tick: fn(int) -> int) { volume_scene.advance(phases, states, dt, tick) }
+@export(nemi_fdg_volumes_far_first) fn volumes_far_first(centers: [f32], x, y, z: f32) -> [int] = volume_scene.far_first(centers, x, y, z)
+// `f` and `w`: the row of a gas, as floats and as words.
+@export(nemi_fdg_gas_put) fn gas_put(f: [f32], w: [u32], x, y, z, scale: f32, with_box: bool) { volume_scene.put(f, w, x, y, z, scale, with_box) }
+@export(nemi_fdg_gas_air) fn gas_air(own: volume_scene.Air, response, blend: f32, ask: fn(int) -> f32) -> volume_scene.Air = volume_scene.air(own, response, blend, ask)
+
+// ---- parts of a shared buffer (shared_spans.fdg)
+
+@export(nemi_fdg_spans_begin) fn spans_begin(s: [long], words: long) { shared_spans.begin(s, words) }
+@export(nemi_fdg_spans_claim) fn spans_claim(s: [long], words, done: long) -> long = shared_spans.claim(s, words, done)
+@export(nemi_fdg_spans_give_back) fn spans_give_back(s: [long], first, words, frame, done: long) { shared_spans.give_back(s, first, words, frame, done) }
+@export(nemi_fdg_spans_page) fn spans_page(bytes, pages, all: long) -> long = shared_spans.page_bytes(bytes, pages, all)

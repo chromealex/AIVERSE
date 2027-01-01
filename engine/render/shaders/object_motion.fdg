@@ -1,0 +1,151 @@
+// How far each pixel of a moving model came since the last frame, for the passes of PRISMA that look back. The depth of the scene says
+// what is hidden, for these programs draw into a picture of their own. out: way over the picture, 1: known, 1.
+
+use model_pose
+use model_cover
+
+// shaders.py: program rigid = rigid_vertex rigid_fragment
+// shaders.py: program group = group_vertex group_fragment
+// shaders.py: program posed = posed_vertex rigid_fragment
+// shaders.py: program clip = clip_vertex rigid_fragment
+// shaders.py: program masked = masked_vertex masked_fragment
+// shaders.py: bytes joints
+
+// params: width and height of the picture, the height below 0 where the first row of the picture is the upper one; 1: bones, 1: targets
+struct Motion {
+	now: mat4
+	before: mat4
+	params: vec4
+}
+
+struct MaskedMotion {
+	now: mat4
+	before: mat4
+	params: vec4
+	uv0: vec4 // offset and scale of the texture
+	uv1: vec4 // its turn, cutoff, alpha of the material, 1: alpha of the vertices
+}
+
+struct Trail {
+	@builtin(position) position: vec4
+	@location(0) before: vec4
+}
+
+struct MaskedTrail {
+	@builtin(position) position: vec4
+	@location(0) before: vec4
+	@location(1) uv: vec2
+	@location(2) alpha: float
+}
+
+fn hidden(at, before, params: vec4, depth: texture2d, depth_sampler: sampler) -> bool {
+	return at.z>sample_level(depth, depth_sampler, at.xy/abs(params.xy), 0.0).x+0.0015||before.w<=0.00001
+}
+
+fn way(at, before, params: vec4) -> vec4 {
+	let s = at.xy/abs(params.xy)
+	let now = vec2(s.x, select(s.y, 1.0-s.y, params.y<0.0))
+	return vec4(now-(before.xy/before.w*0.5+0.5), 1.0, 1.0)
+}
+
+@vertex
+fn rigid_vertex(@location(0) at: vec3, @slot(0) m: Motion) -> Trail {
+	return Trail { position: m.now*vec4(at, 1.0), before: m.before*vec4(at, 1.0) }
+}
+
+@fragment
+fn rigid_fragment(trail: Trail, @slot(0) m: Motion, @slot(0) depth: texture2d, @slot(0) depth_sampler: sampler) -> vec4 {
+	if hidden(trail.position, trail.before, m.params, depth, depth_sampler) { discard() }
+	return way(trail.position, trail.before, m.params)
+}
+
+fn by_rows(rows: [vec4], first: int, at: vec3) -> vec4 {
+	return rows[first]*at.x+rows[first+1]*at.y+rows[first+2]*at.z+rows[first+3]
+}
+
+// Up to 16 at once. rows: a matrix for each now, a matrix for each before, params
+@vertex
+fn group_vertex(@location(0) at: vec3, @builtin(instance_index) i: int, @slot(0) @uniform(129) rows: [vec4]) -> Trail {
+	return Trail { position: by_rows(rows, i*4, at), before: by_rows(rows, 64+i*4, at) }
+}
+
+@fragment
+fn group_fragment(trail: Trail, @slot(0) @uniform(129) rows: [vec4], @slot(0) depth: texture2d, @slot(0) depth_sampler: sampler) -> vec4 {
+	if hidden(trail.position, trail.before, rows[128], depth, depth_sampler) { discard() }
+	return way(trail.position, trail.before, rows[128])
+}
+
+// morphs: the weights now, before, info and the width of the picture of the targets
+@vertex
+fn posed_vertex(
+	@location(0) at: vec3,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(vertex_index) index: int,
+	@slot(0) m: Motion,
+	@slot(3) @uniform(240) joints_now: [vec4],
+	@slot(4) @uniform(240) joints_before: [vec4],
+	@slot(5) @uniform(6) morphs: [vec4],
+	@slot(8) targets: texture2d
+) -> Trail {
+	var now = at
+	var before = at
+	if m.params.w>0.5 {
+		now = model_pose.mixed(at, index, morphs, 0, morphs[4], max(int(morphs[5].x), 1), targets)
+		before = model_pose.mixed(at, index, morphs, 2, morphs[4], max(int(morphs[5].x), 1), targets)
+	}
+	if m.params.z>0.5 {
+		now = model_pose.posed(now, model_pose.bones_of(joints, weights, joints_now))
+		before = model_pose.posed(before, model_pose.bones_of(joints, weights, joints_before))
+	}
+	return Trail { position: m.now*vec4(now, 1.0), before: m.before*vec4(before, 1.0) }
+}
+
+// when: the rows of the clip now and before
+@vertex
+fn clip_vertex(
+	@location(0) at: vec3,
+	@location(5) joints: vec4,
+	@location(6) weights: vec4,
+	@builtin(vertex_index) index: int,
+	@slot(0) m: Motion,
+	@slot(3) @uniform(20) palette: [vec4],
+	@slot(4) @uniform(2) when: [vec4],
+	@slot(5) @uniform(6) morphs: [vec4],
+	@slot(7) clips: texture2d,
+	@slot(8) targets: texture2d
+) -> Trail {
+	var now = at
+	var before = at
+	if m.params.z>0.5 {
+		now = model_pose.mixed(at, index, morphs, 0, morphs[4], max(int(morphs[5].x), 1), targets)
+		before = model_pose.mixed(at, index, morphs, 2, morphs[4], max(int(morphs[5].x), 1), targets)
+	}
+	now = model_pose.posed(now, model_pose.bones_of_clip(joints, weights, palette, clips, when[0]))
+	before = model_pose.posed(before, model_pose.bones_of_clip(joints, weights, palette, clips, when[1]))
+	return Trail { position: m.now*vec4(now, 1.0), before: m.before*vec4(before, 1.0) }
+}
+
+@vertex
+fn masked_vertex(@location(0) at: vec3, @location(2) uv: vec2, @location(4) paint: vec4, @slot(0) m: MaskedMotion) -> MaskedTrail {
+	return MaskedTrail {
+		position: m.now*vec4(at, 1.0),
+		before: m.before*vec4(at, 1.0),
+		uv: model_cover.turned(uv, m.uv0, m.uv1),
+		alpha: select(1.0, paint.a, m.uv1.w>=0.5)
+	}
+}
+
+@fragment
+fn masked_fragment(
+	trail: MaskedTrail,
+	@slot(0) m: MaskedMotion,
+	@slot(0) depth: texture2d,
+	@slot(0) depth_sampler: sampler,
+	@slot(1) base: texture2d,
+	@slot(1) base_sampler: sampler
+) -> vec4 {
+	if sample(base, base_sampler, trail.uv).a*m.uv1.z*trail.alpha<m.uv1.y { discard() }
+	if hidden(trail.position, trail.before, m.params, depth, depth_sampler) { discard() }
+	return way(trail.position, trail.before, m.params)
+}

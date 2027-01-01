@@ -1,0 +1,241 @@
+// What an author can set about the look of a person: the surfaces of an imported model and the shape of the body.
+value struct LookRange {
+	low, high, usual: f32
+}
+
+struct LookField {
+	key, label: str
+	range: LookRange
+}
+
+fn _field(key, label: str, low, high, usual: f32) -> LookField = LookField { key, label, range: LookRange { low, high, usual } }
+
+// All of them; the order is that of every list of values.
+fn all() -> [LookField] {
+	return [
+		_field("portrait.age", "Appearance age", 18.0, 85.0, 34.0),
+		_field("portrait.lockGray", "Keep manual gray", 0.0, 1.0, 0.0),
+		_field("brows.melanin", "Brow pigment", 0.0, 1.0, 0.65),
+		_field("brows.gray", "Gray brows", 0.0, 1.0, 0.0),
+		_field("brows.coverage", "Brow density", 0.0, 1.5, 1.0),
+		_field("beard.melanin", "Beard pigment", 0.0, 1.0, 0.72),
+		_field("beard.gray", "Gray beard", 0.0, 1.0, 0.0),
+		_field("beard.coverage", "Beard density", 0.0, 1.5, 1.0),
+		// a generated layer over the picture; with the amount 0 nothing of it is there
+		_field("skinGen.amount", "Generated skin mix", 0.0, 1.0, 0.0),
+		_field("skinGen.seed", "Skin pattern", 0.0, 65535.0, 1.0),
+		_field("skinGen.tone", "Pigment depth", 0.0, 1.0, 0.52),
+		_field("skinGen.warmth", "Undertone", -1.0, 1.0, 0.0),
+		_field("skinGen.variation", "Pigment variation", 0.0, 1.0, 0.4),
+		_field("skinGen.flush", "Local flush", 0.0, 1.0, 0.25),
+		_field("skinGen.freckles", "Generated freckles", 0.0, 1.0, 0.15),
+		_field("skinGen.pores", "Generated pores", 0.0, 1.0, 0.45),
+		_field("skinGen.sheen", "Surface sheen", 0.0, 1.0, 0.4),
+		_field("skin.complexion", "Complexion variation", 0.0, 1.0, 0.0),
+		_field("skin.vividLips", "VIVID lip tone", 0.0, 1.0, 0.0),
+		_field("skin.wrinkles", "Fine crease contrast", 0.0, 1.0, 0.0),
+		_field("mouth.enamel", "Enamel brightness", 0.35, 1.2, 0.9),
+		_field("mouth.wetness", "Tongue and gum moisture", 0.0, 1.0, 0.5),
+		_field("eyes.lidShadow", "Upper lid shadow", 0.0, 1.0, 0.0),
+		_field("brows.fibreDetail", "Brow strand detail", 0.0, 1.0, 0.0),
+		_field("eyes.scleraDetail", "Sclera texture detail", 0.0, 1.0, 0.35),
+		_field("skin.roughness", "Skin roughness", 0.15, 1.0, 0.62),
+		_field("skin.oiliness", "Oiliness", 0.0, 1.0, 0.06),
+		_field("skin.wetness", "Wetness", 0.0, 1.0, 0.0),
+		_field("skin.normal", "Normal texture strength", 0.0, 2.0, 0.65),
+		_field("skin.cavity", "Cavity strength", 0.0, 1.0, 0.8),
+		_field("skin.texture", "Colour texture strength", 0.0, 1.0, 1.0),
+		_field("skin.exposure", "Skin exposure (stops)", -2.0, 2.0, 0.0),
+		_field("skin.saturation", "Skin saturation", 0.0, 2.0, 1.0),
+		_field("skin.contrast", "Skin contrast", 0.5, 1.5, 1.0),
+		_field("skin.redness", "Skin redness", 0.0, 1.0, 0.0),
+		_field("skin.tintR", "Skin tint red", 0.0, 1.0, 1.0),
+		_field("skin.tintG", "Skin tint green", 0.0, 1.0, 1.0),
+		_field("skin.tintB", "Skin tint blue", 0.0, 1.0, 1.0),
+		_field("skin.freckles", "Freckle strength", 0.0, 1.0, 0.0),
+		_field("skin.freckleDensity", "Freckle density", 0.0, 1.0, 0.35),
+		_field("skin.freckleScale", "Freckle frequency", 40.0, 300.0, 140.0),
+		_field("skin.freckleTone", "Freckle darkness", 0.0, 1.0, 0.5),
+		_field("skin.pores", "Pore colour detail", 0.0, 1.0, 0.1),
+		_field("skin.poreScale", "Pore frequency", 20.0, 300.0, 150.0),
+		_field("hair.roughness", "Hair roughness", 0.15, 1.0, 0.65),
+		_field("hair.melanin", "Melanin", 0.0, 1.0, 0.72),
+		_field("hair.redness", "Hair redness", 0.0, 1.0, 0.12),
+		_field("hair.dyeR", "Dye red", 0.0, 1.0, 1.0),
+		_field("hair.dyeG", "Dye green", 0.0, 1.0, 1.0),
+		_field("hair.dyeB", "Dye blue", 0.0, 1.0, 1.0),
+		_field("hair.gray", "Gray strand fraction", 0.0, 1.0, 0.0),
+		_field("hair.grayLightness", "Gray lightness", 0.0, 1.0, 0.65),
+		_field("hair.diffuseDetail", "Authored strand detail", 0.0, 1.0, 0.0),
+		_field("hair.variation", "Strand colour variation", 0.0, 1.0, 0.25),
+		_field("hair.rootDarkening", "Root darkening", 0.0, 1.0, 0.15),
+		_field("hair.ombre", "Ombre intensity", 0.0, 1.0, 0.0),
+		_field("hair.ombreStart", "Ombre start", 0.0, 1.0, 0.55),
+		_field("hair.ombreSoftness", "Ombre softness", 0.02, 0.5, 0.2),
+		_field("hair.tipR", "Tip red", 0.0, 1.0, 0.5),
+		_field("hair.tipG", "Tip green", 0.0, 1.0, 0.2),
+		_field("hair.tipB", "Tip blue", 0.0, 1.0, 0.08),
+		_field("hair.highlights", "Highlight strand fraction", 0.0, 1.0, 0.0),
+		_field("hair.highlightStrength", "Highlight intensity", 0.0, 1.0, 0.5),
+		_field("hair.coverage", "Strand coverage", 0.25, 1.5, 1.0),
+		_field("hair.cutoff", "Dense core threshold", 0.1, 0.9, 0.5),
+		_field("lashes.coverage", "Eyelash coverage", 0.0, 1.5, 1.0),
+		_field("lashes.roughness", "Eyelash roughness", 0.15, 1.0, 0.75),
+		_field("eyes.corneaIor", "Cornea refraction", 1.0, 1.5, 1.376),
+		_field("eyes.tearFilm", "Cornea wetness", 0.0, 1.0, 0.7),
+		_field("eyes.depth", "Iris optical depth", 0.0, 0.03, 0.012),
+		_field("eyes.roughness", "Eye surface roughness", 0.08, 0.65, 0.6),
+		_field("eyes.irisSize", "Iris radius (UV)", 0.08, 0.19, 0.14),
+		_field("eyes.irisUvScale", "Iris UV scale (radius units per UV unit)", 0.05, 4.0, 1.0),
+		_field("eyes.pupilSize", "Pupil radius (UV)", 0.008, 0.075, 0.048),
+		_field("eyes.irisR", "Iris red", 0.0, 1.0, 0.176),
+		_field("eyes.irisG", "Iris green", 0.0, 1.0, 0.077),
+		_field("eyes.irisB", "Iris blue", 0.0, 1.0, 0.045),
+		_field("eyes.irisTexture", "Iris texture detail", 0.0, 1.0, 0.7),
+		_field("eyes.limbus", "Limbus darkness", 0.0, 1.0, 0.35),
+		_field("eyes.limbusWidth", "Limbus width", 0.002, 0.04, 0.015),
+		_field("eyes.scleraLightness", "Sclera lightness", 0.2, 1.0, 0.40),
+		_field("eyes.redness", "Sclera redness", 0.0, 1.0, 0.08),
+		_field("eyes.leftU", "Left iris centre U", 0.0, 1.0, 0.488389),
+		_field("eyes.rightU", "Right iris centre U", 0.0, 1.0, 0.50877),
+		_field("eyes.centerV", "Iris centre V", 0.0, 1.0, 0.504),
+		_field("cloth.roughness", "Fabric roughness", 0.3, 1.0, 0.88),
+		_field("cloth.normal", "Fabric normal strength", 0.0, 2.0, 0.4),
+		_field("cloth.tintR", "Fabric tint red", 0.0, 1.0, 1.0),
+		_field("cloth.tintG", "Fabric tint green", 0.0, 1.0, 1.0),
+		_field("cloth.tintB", "Fabric tint blue", 0.0, 1.0, 1.0),
+		_field("cloth.saturation", "Fabric saturation", 0.0, 2.0, 1.0),
+		_field("cloth.exposure", "Fabric exposure (stops)", -2.0, 2.0, 0.0),
+		_field("cloth.sheen", "Fabric sheen", 0.0, 1.0, 0.55),
+		_field("cloth.sheenRoughness", "Fabric sheen roughness", 0.1, 1.0, 0.55),
+		_field("hair.shine", "Hair highlight strength", 0.0, 1.0, 0.16),
+		_field("hair.shineWidth", "Hair highlight width", 0.0, 1.0, 0.45),
+		_field("hair.strandCoverage", "Procedural strands on cards without a coverage map", 0.0, 1.0, 0.0),
+		_field("eyes.bakedIris", "Use the package's painted iris/sclera texture", 0.0, 1.0, 0.0),
+		// light under the skin: how far red goes in mm; melanin and blood make the way of green and blue shorter
+		_field("skin.scatter", "Subsurface scattering", 0.0, 1.0, 0.85),
+		_field("skin.scatterMm", "Mean free path, red (mm)", 0.3, 8.0, 1.2),
+		_field("skin.melanin", "Epidermal melanin (shortens green/blue scattering)", 0.0, 1.0, 0.3),
+		_field("skin.hemoglobin", "Dermal haemoglobin (redder scattering)", 0.0, 1.0, 0.5),
+		_field("skin.transmission", "Transmitted thickness (m)", 0.0, 0.05, 0.012),
+		// pictures of cards that hold coverage (red, alpha), depth (green) and a number of the strand (blue)
+		_field("hair.attributeAtlas", "Card colour texture is a coverage/depth/seed attribute atlas", 0.0, 1.0, 0.0),
+		_field("hair.depthShade", "Self-shadowing from the card depth", 0.0, 1.0, 0.3),
+		_field("lashes.procedural", "Procedural lashes on lash cards without coverage", 0.0, 1.0, 0.0),
+		_field("lashes.cutoff", "Eyelash dense-core threshold", 0.1, 0.9, 0.45),
+		_field("body.height", "Height scale", 0.8, 1.2, 1.0),
+		_field("body.width", "Body width", 0.8, 1.2, 1.0),
+		_field("body.depth", "Body depth", 0.8, 1.2, 1.0),
+		_field("body.shoulders", "Shoulder width", 0.8, 1.2, 1.0),
+		_field("body.chest", "Chest width", 0.8, 1.2, 1.0),
+		_field("body.waist", "Waist width", 0.75, 1.25, 1.0),
+		_field("body.hips", "Hip width", 0.8, 1.2, 1.0),
+		_field("body.head", "Head scale", 0.85, 1.15, 1.0),
+		_field("body.chestDepth", "Chest depth", 0.85, 1.15, 1.0),
+		_field("body.waistDepth", "Waist depth", 0.85, 1.15, 1.0),
+		_field("body.hipDepth", "Hip depth", 0.85, 1.15, 1.0),
+		_field("body.kneeLine", "Knee height ratio", 0.85, 1.15, 1.0),
+		_field("body.hipLine", "Hip height ratio", 0.9, 1.1, 1.0),
+		_field("body.neck", "Neck width", 0.85, 1.15, 1.0),
+		_field("body.neckDepth", "Neck depth", 0.85, 1.15, 1.0),
+		_field("body.thighs", "Thigh width", 0.85, 1.15, 1.0),
+		_field("body.thighDepth", "Thigh depth", 0.85, 1.15, 1.0),
+		_field("body.calves", "Calf width", 0.85, 1.15, 1.0),
+		_field("body.calfDepth", "Calf depth", 0.85, 1.15, 1.0),
+		_field("body.legs", "Leg length", 0.85, 1.15, 1.0),
+		_field("body.torso", "Torso length", 0.85, 1.15, 1.0),
+		// makeup: ellipses in the coordinates of the picture of the skin
+		_field("makeup.faceU", "Face centre U", 0.0, 1.0, 0.5),
+		_field("makeup.lips", "Lipstick", 0.0, 1.0, 0.0),
+		_field("makeup.lipR", "Lipstick red", 0.0, 1.0, 0.55),
+		_field("makeup.lipG", "Lipstick green", 0.0, 1.0, 0.12),
+		_field("makeup.lipB", "Lipstick blue", 0.0, 1.0, 0.16),
+		_field("makeup.lipV", "Lips centre V", 0.0, 1.0, 0.3),
+		_field("makeup.lipW", "Lips width (UV)", 0.005, 0.3, 0.06),
+		_field("makeup.lipH", "Lips height (UV)", 0.005, 0.2, 0.025),
+		_field("makeup.blush", "Blush", 0.0, 1.0, 0.0),
+		_field("makeup.blushR", "Blush red", 0.0, 1.0, 0.85),
+		_field("makeup.blushG", "Blush green", 0.0, 1.0, 0.35),
+		_field("makeup.blushB", "Blush blue", 0.0, 1.0, 0.35),
+		_field("makeup.blushOffset", "Blush distance from centre (UV)", 0.0, 0.4, 0.1),
+		_field("makeup.blushV", "Blush centre V", 0.0, 1.0, 0.45),
+		_field("makeup.blushSize", "Blush size (UV)", 0.005, 0.3, 0.06),
+		_field("makeup.shadow", "Eyeshadow", 0.0, 1.0, 0.0),
+		_field("makeup.shadowR", "Eyeshadow red", 0.0, 1.0, 0.35),
+		_field("makeup.shadowG", "Eyeshadow green", 0.0, 1.0, 0.25),
+		_field("makeup.shadowB", "Eyeshadow blue", 0.0, 1.0, 0.3),
+		_field("makeup.shadowOffset", "Eyeshadow distance from centre (UV)", 0.0, 0.4, 0.07),
+		_field("makeup.shadowV", "Eyeshadow centre V", 0.0, 1.0, 0.58),
+		_field("makeup.shadowW", "Eyeshadow width (UV)", 0.005, 0.2, 0.04),
+		_field("makeup.shadowH", "Eyeshadow height (UV)", 0.005, 0.2, 0.02),
+		_field("makeup.stubble", "Stubble", 0.0, 1.0, 0.0),
+		_field("makeup.stubbleDensity", "Stubble density", 0.0, 1.0, 0.5),
+		_field("makeup.stubbleV", "Stubble centre V", 0.0, 1.0, 0.25),
+		_field("makeup.stubbleSize", "Stubble size (UV)", 0.01, 0.4, 0.12)
+	]
+}
+
+let _keys = map(all(), f => f.key)
+let _ranges = map(all(), f => f.range)
+let _places = _found()
+
+fn _found() -> {str: int} {
+	let out: {str: int} = {}
+	for i in 0..len(_keys) { out[_keys[i]] = i }
+	return out
+}
+
+fn key(i: int) -> str = _keys[i]
+
+// -1 for a key that there is not.
+fn place(key: str) -> int = has(_places, key) ? _places[key] : -1
+
+// What a card of hair is, from the name of its material: brows, beard or hair.
+fn strand_role(name: str) -> str {
+	let n = lower(name)
+	if contains(n, "brow") { return "brows" }
+	return any(["beard", "mustache", "moustache", "goatee", "sideburn"], x => contains(n, x)) ? "beard" : "hair"
+}
+
+// ---- the body ----
+
+// Heights above the floor in centimetres.
+value struct BodyHeights {
+	source, height, knee, hip: f32
+}
+
+// `values` are those of all fields, in their order.
+fn heights(values: [f32], source: f32) -> BodyHeights {
+	let h = source*values[place("body.height")]
+	let legs = values[place("body.legs")]
+	return BodyHeights {
+		source, height: h*(f32(1.0)+(legs-f32(1.0))*f32(0.52)+(values[place("body.torso")]-f32(1.0))*f32(0.34))
+		knee: h*legs*f32(0.28)*values[place("body.kneeLine")], hip: h*legs*f32(0.52)*values[place("body.hipLine")]
+	}
+}
+
+// Changes `values` so that the body gets these heights. Gives the key whose range is too small for it, else "".
+fn fit_heights(values: [f32], wish: BodyHeights) -> str {
+	let next = copy(values)
+	let keys = ["body.height", "body.kneeLine", "body.hipLine"]
+	for k in keys { next[place(k)] = 1.0 }
+	let base = heights(next, wish.source)
+	let scale = wish.height/base.height
+	let parts = [scale, wish.knee/(scale*base.knee), wish.hip/(scale*base.hip)]
+	for i in 0..3 {
+		let r = _ranges[place(keys[i])]
+		if !(parts[i]>=r.low-f32(1e-6)&&parts[i]<=r.high+f32(1e-6)) { return keys[i] }
+		next[place(keys[i])] = min(max(parts[i], r.low), r.high)
+	}
+	for i in 0..len(values) { values[i] = next[i] }
+	return ""
+}
+
+test "a body is fitted to heights" {
+	let values = map(all(), f => f.range.usual)
+	assert fit_heights(values, BodyHeights { source: 170.0, height: 180.0, knee: 52.0, hip: 95.0 })==""
+	let h = heights(values, 170.0)
+	assert abs(h.height-f32(180.0))<f32(0.01)&&abs(h.knee-f32(52.0))<f32(0.01)&&abs(h.hip-f32(95.0))<f32(0.01)
+	assert fit_heights(values, BodyHeights { source: 170.0, height: 280.0, knee: 52.0, hip: 95.0 })=="body.height"
+	assert strand_role("LeftEyeBrow")=="brows"&&strand_role("Goatee_2")=="beard"&&strand_role("Bun")=="hair"
+}

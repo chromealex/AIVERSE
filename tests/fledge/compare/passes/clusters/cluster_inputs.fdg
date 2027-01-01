@@ -1,0 +1,65 @@
+use cluster_trial
+use drawn_model
+use look_inputs
+use gpu
+use model_queue
+
+fn _i(o: [f64], v: long) { push(o, f64(v)) }
+fn _b(o: [f64], v: bool) { push(o, v ? 1.0 : 0.0) }
+fn _m(o: [f64], m: mat4) { for k in 0..4 { for x in [m[k].x, m[k].y, m[k].z, m[k].w] { push(o, f64(x)) } } }
+
+fn _seen(s: drawn_model.Seen) -> int = match s { drawn_model.Seen.Main => 0, drawn_model.Seen.Sun => 1, drawn_model.Seen.Lamp => 2, drawn_model.Seen.Mirror => 3 }
+
+fn _look(o: [f64], m: drawn_model.Model, own: drawn_model.Look) {
+	let l = drawn_model.copied(own)
+	let before = len(o)
+	push(o, 0.0)
+	push(o, l.graph!=none ? 1.0 : 0.0)
+	l.graph = none
+	look_inputs.put(o, m, l)
+	for b in [l.clear, l.both_sides, l.graphed, l.casts] { _b(o, b) }
+	o[before] = f64(len(o)-before)
+}
+
+fn _choice(o: [f64], c: drawn_model.Chosen?) {
+	if let x = c {
+		for v in [long(1), long(x.commands), long(x.mesh), long(x.part), long(x.material), long(x.first), long(x.count), long(x.base), long(x.vertices), long(x.indices), long(x.shape_change), long(x.look_change), long(_seen(x.seen)), long(x.width), long(x.height), x.frame, long(x.room), long(x.by), long(x.metadata), long(x.token), long(x.nodes), x.revision] { _i(o, v) }
+		push(o, f64(x.pixels))
+		push(o, f64(x.hysteresis))
+		for b in [x.for_lamps, x.for_mirrors, x.grouped] { _b(o, b) }
+		_m(o, x.world)
+		_m(o, x.clip)
+	} else { _i(o, 0) }
+}
+
+@export(cl_case) fn cl_case(seed: int) -> [f64] {
+	let c = cluster_trial.some_case(seed)
+	let t = c.t
+	let o: [f64] = []
+	for v in [t.phase, t.backend, t.frame, t.things, t.checked, t.view_width, t.view_height, t.view_frame, _seen(t.aside), t.aside_size, c.width, c.height, c.v.sun_size, c.v.lamp_size, len(c.models), len(c.items), seed%2] { _i(o, v) }
+	for b in [t.listed, t.zero, t.luck, t.view_zero, c.main, c.aside, c.calls, c.levels, c.sky, c.rooms, c.around, c.paged, c.rays, c.again, c.v.sun] { _b(o, b) }
+	for b in t.noise { _b(o, b) }
+	for m in [c.clip, c.v.light, t.view_clip, t.view_world] { _m(o, m) }
+	for m in c.models {
+		for v in [long(m.page), long(m.vertices), long(m.indices), long(m.base_vertex), long(m.first_index), long(m.shape_change), long(m.look_change), long(len(m.nodes)), long(len(m.meshes)), long(len(m.meshes[0].parts)), long(len(m.looks))] { _i(o, v) }
+		_b(o, m.in_clusters)
+		for p in m.meshes[0].parts { for v in [long(p.first), long(p.count), long(p.material)] { _i(o, v) } }
+		for l in m.looks { _look(o, m, l) }
+	}
+	for it in c.items {
+		let n = it.n
+		for v in [long(it.model.id), long(n.mesh), long(n.part), long(n.material), long(n.node), long(n.first), long(n.count), long(n.joints), long(n.shapes), long(n.light), long(n.colour_role), long(n.shadow_role), long(n.side), long(n.flags), long(n.card_count), long(len(it.looks))] { _i(o, v) }
+		for b in [n.in_view, n.rigid, n.baked, n.asks_hidden, n.fades_out, n.bends, n.casts, n.look_given, it.stream!=none] { _b(o, b) }
+		for x in [n.fade, n.burnt, n.tint.w, n.outline.w] { push(o, f64(x)) }
+		_m(o, n.world)
+		_choice(o, it.chosen)
+		_choice(o, it.chosen_shadow)
+	}
+	return o
+}
+
+@export(cl_run) fn cl_run(seed: int, door, kernel: ptr) -> [long] {
+	let g = gpu.Gpu { door: door }
+	let c = cluster_trial.some_case(seed)
+	return seed%2==0 ? cluster_trial.run_choices(c, g, _ => kernel) : cluster_trial.run_checks(c, g)
+}

@@ -1,0 +1,224 @@
+// What the files of a game show that it needs of the engine: pictures and materials that only some games use, formats of models, and the
+// parts of the simulation. What cannot be read proves nothing, so the engine stays whole there.
+use build_modules as optional
+use fs
+use game_data as data
+use game_rows as rows
+
+// ---- the files
+
+// What one pass over them looks for.
+const LOOK_TEXTS = 1
+const LOOK_KINDS = 2
+
+const MATERIALS = 1 // a path in engine/materials/
+const PHYSIS = 2 // fire and smoke of PHYSIS
+const MESH = 4 // bodies in the form of a mesh
+const FX = 8
+const FBX = 16
+const LEGACY = 32
+const OBJ = 64
+const BLP = 128
+const _ALL_TEXTS = MATERIALS|PHYSIS|MESH
+
+const _MOST_TEXT = 67108864
+const _LEGACY = ".bsp .vox .vxl .ply .stl .3ds .dae .mdx .mdl .3do .w3d"
+
+extern fn _is_link(path: str) -> int = "fdg_fs_is_link"
+
+struct _Look {
+	want: int
+	found: int
+	legacy: [str]
+	whole: bool // every folder could be read
+}
+
+fn _ending(name: str) -> str {
+	let e = fs.ext(name)
+	return e==name ? "" : e // `.json` alone is a name
+}
+
+// What the C++ of the game says counts for fire and smoke only: maps made by code.
+fn _is_text(ending: str) -> bool = contains([".json", ".lua", ".fdg", ".rml", ".rcss", ".gltf"], ending)
+
+fn _is_code(ending: str) -> bool = contains([".cpp", ".h", ".hpp", ".cc", ".mm"], ending)
+
+fn _text(l: _Look, text, ending: str, native: bool) {
+	if l.found&PHYSIS==0&&(contains(text, "physis")||contains(text, "\"generate\"")) { l.found |= PHYSIS }
+	if native||_is_code(ending) { return }
+	if l.found&MATERIALS==0&&contains(text, "engine/materials/") { l.found |= MATERIALS }
+	if l.found&MESH==0&&contains(text, "\"box3dMesh\"") { l.found |= MESH }
+}
+
+fn _file(l: _Look, path, name: str, size: long, texts, native: bool) {
+	let own = _ending(name)
+	let small = lower(own)
+	if l.want&LOOK_KINDS!=0 {
+		let bit = small==".fbx" ? FBX : small==".obj" ? OBJ : contains(l.legacy, small) ? LEGACY : 0
+		if bit!=0&&l.found&bit==0&&!_has_glb(path) { l.found |= bit }
+		if small==".blp" { l.found |= BLP }
+	}
+	let for_texts = texts&&l.found&_ALL_TEXTS!=_ALL_TEXTS&&size<=_MOST_TEXT&&(_is_text(own)||_is_code(own))
+	let for_fx = l.want&LOOK_KINDS!=0&&small==".json"&&l.found&FX==0&&size<=_MOST_JSON
+	if !for_texts&&!for_fx { return }
+	let text = fs.read(path, 0, int(size))??""
+	if for_texts { _text(l, text, own, native) }
+	// The name can also be written with escapes.
+	if for_fx&&(contains(text, "\"fx\"")||contains(text, "\\u"))&&optional.names_fx(data.bytes_of(text)) { l.found |= FX }
+}
+
+// `texts` is false below folders whose texts do not count, `native` true in the C++ of the game.
+fn _folder(l: _Look, dir: str, texts, native: bool) {
+	let names = match fs.list(dir) {
+		ok(x) => x
+		err(_) => {
+			if texts { l.whole = false }
+			return
+		}
+	}
+	for name in names {
+		let path = fs.join(dir, name)
+		if let i = fs.info(path) {
+			if !i.is_dir {
+				_file(l, path, name, i.size, texts, native)
+				continue
+			}
+			if contains(["Builds", "logs", ".nemi", ".aiverse", "node_modules", ".git"], name)||_is_link(path)!=0 { continue }
+			let read = texts&&!contains(["Logs", "dist", "source"], name)
+			if read||l.want&LOOK_KINDS!=0 { _folder(l, path, read, native||name=="native") }
+		}
+	}
+}
+
+// A file that the packager made of a model of another format.
+fn _has_glb(source: str) -> bool {
+	let path = source+".glb"
+	let i = fs.info(path)
+	if let i = i {
+		if i.size<20||i.size>long(0xffffffff) { return false }
+		let head = fs.read(path, 0, 12)??""
+		if len(head)<12||head[..4]!="glTF" { return false }
+		return _word(head, 4)==2&&_word(head, 8)==i.size
+	}
+	return false
+}
+
+fn _word(s: str, at: int) -> long {
+	var out: long = 0
+	for i in 0..4 { out |= long(s[at+i])<<(8*i) }
+	return out
+}
+
+fn _fx_folder(root: str) -> bool = any(["fx/fx.json", "fx/gpu/routes.json", "fx/graphs"], p => fs.exists(fs.join(root, p)))
+
+fn files_show(root: str, want: int) -> int {
+	let l = _Look { want: want, found: 0, legacy: split(_LEGACY, " "), whole: true }
+	_folder(l, root, want&LOOK_TEXTS!=0, false)
+	if !l.whole { l.found |= _ALL_TEXTS }
+	if want&LOOK_KINDS!=0&&_fx_folder(root) { l.found |= FX }
+	return l.found
+}
+
+// ---- the parts of the simulation
+
+const _MOST_JSON = 2147483000
+
+fn _whole(path: str) -> str? {
+	if let i = fs.info(path) {
+		if !i.is_dir&&i.size<=_MOST_JSON {
+			if let text = fs.read(path, 0, int(i.size)) { return text }
+		}
+	}
+	return none
+}
+
+// The rules of the game with the files that they include.
+fn rules_of(root: str, game: data.Node) -> data.Node! {
+	let first = fs.join(root, data.text_in(game, "rules", "rules.json"))
+	let paths: [str] = []
+	let texts: [str] = []
+	let asked: {str: bool} = {}
+	let queue = data.wanted("", "", first)
+	var i = 0
+	while i<len(queue) {
+		let path = queue[i]
+		i++
+		if has(asked, path) { continue }
+		asked[path] = true
+		if let text = _whole(path) {
+			push(paths, path)
+			push(texts, text)
+			for next in data.wanted(path, text, first) { push(queue, next) }
+		}
+	}
+	return data.resolve(data.compose(first, paths, texts)?.doc)?
+}
+
+// The documents in the folder of maps and below; none if a folder cannot be read.
+fn _maps(dir: str, out: [str]) -> bool {
+	for name in fs.list(dir)??["/"] {
+		if name=="/" { return false }
+		let path = fs.join(dir, name)
+		if let i = fs.info(path) {
+			if i.is_file&&_ending(name)==".json" { push(out, path) }
+			if i.is_dir&&_is_link(path)==0&&!_maps(path, out) { return false }
+		}
+	}
+	return true
+}
+
+// The rules, every map in the folder and those that game.json lists. Data with gaps and code in C++ cannot prove that a part is unused.
+fn parts_needed(root: str, game: data.Node) -> int {
+	var out = match rules_of(root, game) {
+		ok(r) => optional.rules_need(data.bytes_of(data.write(r)))
+		err(_) => optional.UNKNOWN
+	}
+	let maps: {str: bool} = {}
+	for m in data.member(game, "maps").items {
+		let file = data.text_in(m, "file", "")
+		if file!="" { maps[data.clean(fs.join(root, file))] = true }
+	}
+	let folder = fs.join(root, "maps")
+	let found: [str] = []
+	if fs.exists(folder)&&!_maps(folder, found) { out |= optional.UNKNOWN }
+	for path in found { maps[data.clean(path)] = true }
+	if len(maps)==0||fs.exists(fs.join(root, "native/CMakeLists.txt")) { out |= optional.UNKNOWN }
+	let module = data.text_in(game, "module", "")
+	if module=="actor" { out |= optional.ACTOR_SYSTEMS }
+	if module=="voxel" { out |= optional.VOXEL_SYSTEMS }
+	if optional.names_scripts(data.bytes_of(data.write(game)))||fs.exists(fs.join(root, "scripts")) { out |= optional.USER_SCRIPTS }
+	for path in keys(maps) { out |= optional.map_needs(data.bytes_of(_whole(path)??"")) }
+	return out
+}
+
+fn _is_there(at: data.Node, name: str) -> bool = data.member(at, name).kind!=data.NOTHING
+
+// Roads anywhere: a folder of them, their kinds in the rules, or a map with a network.
+fn has_roads(root: str, game: data.Node) -> bool {
+	if fs.is_dir(fs.join(root, "roads")) { return true }
+	match rules_of(root, game) {
+		ok(r) => { if _is_there(r, "roadTypes") { return true } }
+		err(_) => { return true }
+	}
+	let found: [str] = []
+	let _ = _maps(fs.join(root, "maps"), found)
+	for path in found {
+		if let d = rows.open(data.bytes_of(_whole(path)??"")) {
+			let m = rows.object_of(d, rows.At { row: 0 })
+			if rows.any_of(m, "roadNetwork")||rows.any_of(rows.below(m, "rules"), "roadTypes") { return true }
+		} else {
+			return true
+		}
+	}
+	return false
+}
+
+fn _bit(files, b: int) -> int = files&b!=0 ? 1 : 0
+
+// For optional.options.
+fn shown(files, parts: int, root: str) -> optional.Shown {
+	return optional.Shown {
+		parts: parts, fx: _bit(files, FX), fbx: _bit(files, FBX), legacy: _bit(files, LEGACY), obj: _bit(files, OBJ), blp: _bit(files, BLP),
+		fx_files: _fx_folder(root) ? 1 : 0
+	}
+}

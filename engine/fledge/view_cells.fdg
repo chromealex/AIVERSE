@@ -1,0 +1,241 @@
+// What the ground of a map gets from pictures with one pixel for each cell (docs/terrain.md): colours, materials, fields and creep, what is in sight, snow and
+// ice; and the picture of its heights that long shadows are traced in.
+//
+// GPU-TWIN: exempt, only what has changed is made anew.
+use math
+use real
+use view_ground as grounds
+use view_ground_fine as fines
+
+// Colours and materials of all cells. `layers`: the material of each kind, `count` of them; `painted` has that of a cell, above 3 for that of its
+// kind. `usual` gets what the kinds say.
+fn paint(g: grounds.Ground, kinds: [f32], layers: [int], count: int, painted: [u8], pixels: [u32], usual: [u8], mix: [u32]) {
+	for y in 0..g.h {
+		for x in 0..g.w {
+			let i = y*g.w+x
+			pixels[i] = long(grounds.packed(grounds.colour(g, kinds, i, x, y)))|0xff000000
+			let own = layers[grounds.kind(int(g.flags[i]), grounds.is_dug(g, i))]
+			usual[i] = own&255
+			let m = min(max(i<len(painted)&&painted[i]<4 ? int(painted[i]) : own, 0), max(count-1, 0))
+			mix[i] = m>3 ? 0 : long(255)<<(8*m) // a byte for each material
+		}
+	}
+}
+
+// The rows from `first` on, `rows` of them and around the end, of fields (how much is left and which), creep and snow. `span` gets the first and the last row
+// that has changed; false if none has.
+fn change[T: real.Real](w, h: int, field: [i16], amount: [T], creep, cover: [u8], pixels: [u32], first, rows: int, span: [int]) -> bool {
+	span[0] = h
+	span[1] = -1
+	for r in 0..rows {
+		let y = (first+r)%h
+		var other = false
+		for x in 0..w {
+			let i = y*w+x
+			var v = i<len(cover) ? long(cover[i])<<24 : 0
+			if field[i]>=0 {
+				let left = real.float(amount[i])
+				if left>0.0 {
+					let k: f32 = min(f32(1.0), f32(left)/60.0)*(0.55+grounds.chance(x, y)*0.25)
+					v = v|long(int(min(max(k*255.0+0.5, 1.0), 255.0)))|long(int(field[i])%3*127)<<8
+				}
+			}
+			if creep[i]!=0 { v = v|0xff0000 }
+			if long(pixels[i])!=v {
+				pixels[i] = v
+				other = true
+			}
+		}
+		if other {
+			span[0] = min(span[0], y)
+			span[1] = max(span[1], y)
+		}
+	}
+	return span[1]>=0
+}
+
+// 0 for cells that nobody has seen, 128 for those seen before, 255 for those in sight.
+fn sight(w, h: int, seen, pixels: [u8], fresh: bool, span: [int]) -> bool {
+	span[0] = h
+	span[1] = -1
+	for y in 0..h {
+		var other = fresh ? 1 : 0
+		for i in y*w..y*w+w {
+			let s = min(int(seen[i]), 2)
+			let v = (s<<7)-(s>>1)
+			other = other|(v^int(pixels[i]))
+			pixels[i] = v&255
+		}
+		if other!=0 {
+			span[0] = min(span[0], y)
+			span[1] = max(span[1], y)
+		}
+	}
+	return span[1]>=0
+}
+
+// The squares of the climate: the first starts at x, z.
+value struct SeasonGrid {
+	x, z, side: f32
+	w, h: int
+}
+
+// Snow or ice of the climate, a number for each square.
+struct Season {
+	grid: SeasonGrid
+	numbers: [f32]
+}
+
+fn _finite(v: f32) -> f32 = v-v==0.0 ? v : 0.0
+
+fn mean(numbers: [f32]) -> f32 {
+	if len(numbers)==0 { return 0.0 }
+	var sum: f64 = 0.0
+	for v in numbers { sum += f64(_finite(v)) }
+	return f32(sum/f64(len(numbers)))
+}
+
+// Between the middles of four squares.
+fn season_at(s: Season, x, z: f32) -> f32 {
+	let g = s.grid
+	if len(s.numbers)==0||!(g.side>0.0) { return 0.0 }
+	let u = min(max((x-g.x)/g.side-0.5, 0.0), f32(g.w-1))
+	let v = min(max((z-g.z)/g.side-0.5, 0.0), f32(g.h-1))
+	let i = int(u)
+	let j = int(v)
+	let k = min(i+1, g.w-1)
+	let l = min(j+1, g.h-1)
+	let fu = u-f32(i)
+	let fv = v-f32(j)
+	return (_finite(s.numbers[j*g.w+i])*(1.0-fu)+_finite(s.numbers[j*g.w+k])*fu)*(1.0-fv)+(_finite(s.numbers[l*g.w+i])*(1.0-fu)+_finite(s.numbers[l*g.w+k])*fu)*fv
+}
+
+// A field of the game that tells how much snow or ice there is: a number for `step` by `step` cells, `most` is all covered. With `range` above 0 it is instead
+// how much the climate must have, as a part of `range`, before the cell is covered.
+value struct CoverField {
+	most: f64
+	w, h, step: int
+	range, usual: f32 // `usual`: the mean of the season
+}
+
+struct Cover {
+	field: CoverField
+	numbers: [int]
+	season: Season
+}
+
+// The cells of a row, those with water (`wet`) or those without.
+fn _cover(c: Cover, flags: [u8], y, w, wet: int, out: [u8]) {
+	let f = c.field
+	let row = len(c.numbers)>0 ? min(y/f.step, f.h-1)*f.w : -1
+	let mark = wet!=0 ? 128 : 0
+	var column = 0
+	var rest = f.step
+	for i in y*w..y*w+w {
+		if int(flags[i])&grounds.WATER==wet {
+			let a: f32 = row<0 ? 0.0 : min(max(_finite(f32(f64(c.numbers[row+column])/f.most)), 0.0), 1.0)
+			out[i] = mark|(f.range>0.0 ? _needed(c, a, i-y*w, y) : int(a*127.0+0.5))
+		}
+		rest -= 1
+		if rest==0 {
+			rest = f.step
+			column = min(column+1, f.w-1)
+		}
+	}
+}
+
+fn _needed(c: Cover, a: f32, x, y: int) -> int {
+	if a<=0.0 { return 0 }
+	let range = c.field.range
+	let more: f32 = len(c.season.numbers)>0 ? season_at(c.season, f32(x)+0.5, f32(y)+0.5)-c.field.usual : 0.0
+	return 1+int(min(max(a*range-more, 0.0), 2.0*range)/(2.0*range)*126.0+0.5)
+}
+
+// A byte for each cell: snow on land and ice on water, those of water have 128 more.
+fn cover(w, h: int, flags: [u8], snow, ice: Cover, out: [u8]) {
+	for y in 0..h {
+		_cover(snow, flags, y, w, 0, out)
+		_cover(ice, flags, y, w, grounds.WATER, out)
+	}
+}
+
+// Goes on with a number for how the season differs from its mean, in the steps that `cover` tells apart. An even season always gives the same.
+fn pattern(from: u64, numbers: [f32], usual, range: f32) -> u64 {
+	var h = from
+	for v in numbers {
+		let d = f64(_finite(v)-usual)*63.0/f64(range)
+		h = grounds.mixed(h, unchecked(u64(long(math.round(min(max(d, -1e15), 1e15))))))
+	}
+	return h
+}
+
+// The heights of all of the map as a picture: 65536 steps from the lowest to the highest, the upper byte in red and the lower in green. `span` gets the lowest
+// and the highest.
+fn heights(g: grounds.Ground, f: fines.Fine, wide, high: int, pixels: [u8], span: [f32]) {
+	let has_fine = len(f.heights)>0
+	let all: [f32] = array(wide*high, 0.0)
+	var low: f32 = 1e9
+	var top: f32 = -1e9
+	let has_corners = len(g.corner)>0
+	for j in 0..high {
+		let z = (f32(j)+0.5)*f32(g.h)/f32(high)
+		let row = min(int(z), g.h-1)*g.w
+		var cell = -1
+		var v: f32 = 0.0
+		for i in 0..wide {
+			let x = (f32(i)+0.5)*f32(g.w)/f32(wide)
+			if has_fine||has_corners { v = has_fine ? fines.height(f, x, z) : grounds.height(g, x, z) }
+			else {
+				let now = row+min(int(x), g.w-1)
+				if now!=cell||int(g.flags[now])&grounds.RAMP!=0 { v = grounds.on_levels(g, x, z) } // else it is flat here
+				cell = now
+			}
+			all[j*wide+i] = v
+			low = min(low, v)
+			top = max(top, v)
+		}
+	}
+	let range = max(top-low, 1e-3)
+	for i in 0..wide*high {
+		let q = min(max(int((all[i]-low)/range*65535.0+0.5), 0), 65535)
+		pixels[4*i] = q>>8
+		pixels[4*i+1] = q&255
+		pixels[4*i+2] = 0
+		pixels[4*i+3] = 255
+	}
+	span[0] = low
+	span[1] = top
+}
+
+fn _field(numbers: [int], range: f32, season: [f32]) -> Cover {
+	let s = Season { grid: SeasonGrid { x: 0.0, z: 0.0, side: 1.0, w: len(season), h: 1 }, numbers: season }
+	return Cover { field: CoverField { most: 100.0, w: len(numbers), h: 1, step: 1, range: range, usual: mean(season) }, numbers: numbers, season: s }
+}
+
+fn _are(a: [u8], b: [int]) -> bool {
+	for i in 0..len(b) { if int(a[i])!=b[i] { return false } }
+	return len(a)==len(b)
+}
+
+test "snow and ice of the cells" {
+	let out: [u8] = array(4, 0)
+	cover(4, 1, [1, 1, 2, 2], _field([50, 200, 0, 0], 0.0, []), _field([0, 0, 100, 0], 0.0, []), out)
+	assert _are(out, [64, 127, 255, 128])
+	cover(4, 1, [1, 1, 1, 1], _field([50, 0, 50, 50], 1.0, [1.0, 1.0, 1.0, 1.0]), _field([], 0.0, []), out)
+	assert _are(out, [33, 0, 33, 33])
+	// Where the climate has more snow than elsewhere, less is needed.
+	cover(4, 1, [1, 1, 1, 1], _field([50, 50, 50, 50], 1.0, [1.0, 1.0, 1.0, 1.4]), _field([], 0.0, []), out)
+	assert out[3]<out[0]
+	assert pattern(1, [2.0, 2.0], 2.0, 1.0)==pattern(1, [3.0, 3.0], 3.0, 1.0)
+}
+
+test "only rows that changed are told" {
+	let pixels: [u32] = array(6, 0)
+	let span = array(2, 0)
+	let amounts = [real.Fix { raw: 0 }, real.Fix { raw: 65536*60 }, real.Fix { raw: 0 }, real.Fix { raw: 0 }, real.Fix { raw: 0 }, real.Fix { raw: 0 }]
+	assert change(2, 3, [0, 1, -1, -1, -1, -1], amounts, [0, 0, 0, 0, 0, 1], [], pixels, 0, 3, span)
+	assert span[0]==0&&span[1]==2&&pixels[0]==0&&long(pixels[1])>>8==127&&pixels[5]==0xff0000
+	assert !change(2, 3, [0, 1, -1, -1, -1, -1], amounts, [0, 0, 0, 0, 0, 1], [], pixels, 0, 3, span)
+	let seen: [u8] = array(6, 0)
+	assert sight(2, 3, [0, 0, 1, 2, 0, 0], seen, false, span)&&span[0]==1&&span[1]==1&&_are(seen, [0, 0, 128, 255, 0, 0])
+}

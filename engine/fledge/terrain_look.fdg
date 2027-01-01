@@ -1,0 +1,318 @@
+// How the ground of a map looks: the block "terrain" of a game and of its rules (docs/game-format.md, docs/terrain.md). Numbers stand in the
+// memory of the caller, and what a block does not name stays as it was.
+use game_data as data
+use game_rows as doc
+use view_fields as look
+
+value struct TerrainRow {
+	visible, pbr, packed: int
+	pbr_roughness: f32
+	cliff_scale, slope_from, slope_to, splat: f32
+	cliff_tint: look.Rgb
+	water: int
+	water_colour: look.Rgb
+	water_alpha, water_offset, water_rise: f32
+	nereid: int
+	lod: int // -1: as the size of the map asks
+	lod_range: f32
+	smooth, detail: int
+	bevel, wobble, roughness, sharpness, macro, detail_range: f32
+	rock: look.Rgb
+	rock_set: int
+	cover: CoverRow
+}
+
+// Snow and ice of the seasons.
+value struct CoverRow {
+	colour, ice_colour: look.Rgb
+	lift, slope, specular, ice_specular, ice_top: f32
+	ice_top_set: int
+	physis, ice_physis: int
+	range, ice_range: f32
+	from, to, ice_from, ice_to: f32
+	models: f32
+}
+
+// One kind of cell: the layer of its texture and a colour of its own.
+value struct GroundKind {
+	layer, coloured: int
+	colour: look.Rgb
+}
+
+value struct GroundLayer {
+	scale: f32
+	tint: look.Rgb
+	stochastic: int
+}
+
+const KINDS = 8
+const LAYERS = 4
+const _LAYER_TEXTS = 4 // the texts before those of the layers: cliff, its normals, field of snow, field of ice
+
+// The order of CellKind (engine/view/game/GameTerrainRender.h).
+fn kind_name(kind: int) -> str {
+	return match kind {
+		0 => "grass"
+		1 => "sand"
+		2 => "ramp"
+		3 => "rock"
+		4 => "blocked"
+		5 => "lakebed"
+		6 => "shallows"
+		7 => "dug"
+		_ => "?"
+	}
+}
+
+fn _bit(on: bool) -> int = on ? 1 : 0
+
+fn _water(name: str) -> int = name=="sheet" ? 1 : name=="bodies" ? 2 : 0
+
+fn _share(t: look.Block, name: str, now: f32) -> f32 = look.within(look.number(t, name, now), 0.0, 1.0)
+
+fn _layers(d: doc.Doc, items: [doc.At], texts: [str], to: [GroundLayer]) {
+	while len(texts)>_LAYER_TEXTS { pop(texts) }
+	for i in 0..min(len(items), LAYERS) {
+		let l = look.open(d, items[i])
+		push(texts, look.word(l, "id", "layer"+str(i)))
+		push(texts, look.word(l, "texture", ""))
+		push(texts, look.word(l, "normal", ""))
+		to[i] = GroundLayer {
+			scale: max(0.05, look.number(l, "scale", 4.0))
+			tint: look.colour(l, "tint", look.Rgb { r: 1.0, g: 1.0, b: 1.0 })
+			stochastic: _bit(look.flag(l, "stochastic", false))
+		}
+	}
+}
+
+fn _layer_of(texts: [str], id: str) -> int {
+	for i in 0..(len(texts)-_LAYER_TEXTS)/3 { if texts[_LAYER_TEXTS+i*3]==id { return i } }
+	return -1
+}
+
+fn _kind_of_name(d: doc.Doc, row: int) -> int {
+	for kind in 0..KINDS { if doc.says(d, row, kind_name(kind)) { return kind } }
+	return -1
+}
+
+fn _cells(d: doc.Doc, cells: doc.At, texts: [str], to: [GroundKind]) {
+	let all = doc.object_of(d, cells)
+	for i in 0..len(all.names) {
+		let kind = _kind_of_name(d, all.names[i])
+		if kind<0 { continue }
+		let v = all.values[i]
+		var now = to[kind]
+		let cell = look.open(d, v)
+		let layer = look.is_text(d, v) ? v : look.part(cell, "layer")
+		if look.is_text(d, layer) {
+			let place = _layer_of(texts, doc.text_of(d, layer.row))
+			if place>=0 { now.layer = place }
+		} else if look.is_number(d, layer) { now.layer = int(min(max(doc.number(d, layer), 0.0), 3.0)) }
+		let colour = look.part(cell, "color")
+		if doc.kind_of(d, colour)==data.LIST {
+			now.coloured = 1
+			now.colour = look.colour_at(d, colour, look.Rgb { r: 1.0, g: 1.0, b: 1.0 })
+		}
+		to[kind] = now
+	}
+}
+
+fn _water_of(w: look.Block, now: TerrainRow, tell: fn(str)) -> TerrainRow {
+	let d = w.doc
+	var l = now
+	if look.is_text(d, w.at) { l.water = _water(doc.text_of(d, w.at.row)) }
+	if !look.is_object(d, w.at) { return l }
+	// A game may name nothing but floodMax and keep the water of its rules.
+	if look.has(w, "mode") { l.water = _water(look.word(w, "mode", "auto")) }
+	let colour = look.part(w, "color")
+	if let c = look.list(d, colour, 3) {
+		l.water_colour = look.colour_at(d, colour, l.water_colour)
+		l.water_alpha = len(c)>3 ? look.number_at(d, c[3], 0.0) : 0.78
+	}
+	l.water_offset = look.number(w, "offset", l.water_offset)
+	l.water_rise = look.within(look.number(w, "floodMax", l.water_rise), 0.0, 10.0)
+	if look.has(w, "renderer") {
+		let name = look.word(w, "renderer", "legacy")
+		l.nereid = _bit(name=="nereid")
+		if name!="nereid"&&name!="legacy" { tell("[water] unknown terrain.water.renderer \""+name+"\", using legacy") }
+	}
+	return l
+}
+
+// "level": does PHYSIS say how much there is?
+fn _level(t: look.Block, now: int, tell: fn(str)) -> int {
+	let d = t.doc
+	let v = look.part(t, "level")
+	if doc.kind_of(d, v)==data.NOTHING { return now }
+	let name = doc.word(d, v, "")
+	if name=="physis" { return 1 }
+	if name=="amount" { return 0 }
+	tell("[terrain] cover level: expected \"physis\" or \"amount\", ignored")
+	return now
+}
+
+value struct _Band { from, to: f32 }
+
+fn _band(t: look.Block, now: _Band) -> _Band {
+	let d = t.doc
+	if let c = look.list(d, look.part(t, "band"), 2) {
+		let b = _Band { from: look.number_at(d, c[0], 0.0), to: look.number_at(d, c[1], 0.0) }
+		if b.from-b.from==0.0&&b.to-b.to==0.0&&b.to>b.from { return b }
+	}
+	return now
+}
+
+fn _cover(t: look.Block, now: CoverRow, texts: [str], tell: fn(str)) -> CoverRow {
+	let d = t.doc
+	var c = now
+	texts[2] = look.word(t, "field", texts[2])
+	c.colour = look.colour(t, "color", c.colour)
+	c.lift = look.within(look.number(t, "lift", c.lift), 0.0, 2.0)
+	c.slope = _share(t, "slope", c.slope)
+	c.specular = _share(t, "specular", c.specular)
+	c.physis = _level(t, c.physis, tell)
+	c.range = look.within(look.number(t, "range", c.range), 0.01, 100.0)
+	let band = _band(t, _Band { from: c.from, to: c.to })
+	c.from = band.from
+	c.to = band.to
+	let models = look.part(t, "models")
+	if look.is_number(d, models) {
+		let m = look.number_at(d, models, 0.0)
+		c.models = m-m==0.0 ? look.within(m, 0.0, 100.0) : 0.0
+	}
+	let ice = look.below(t, "ice")
+	if !look.is_object(d, ice.at) { return c }
+	c.ice_physis = _level(ice, c.ice_physis, tell)
+	c.ice_range = look.within(look.number(ice, "range", c.ice_range), 0.01, 100.0)
+	let ice_band = _band(ice, _Band { from: c.ice_from, to: c.ice_to })
+	c.ice_from = ice_band.from
+	c.ice_to = ice_band.to
+	texts[3] = look.word(ice, "field", texts[3])
+	c.ice_colour = look.colour(ice, "color", c.ice_colour)
+	c.ice_specular = _share(ice, "specular", c.ice_specular)
+	let top = look.part(ice, "top")
+	if look.is_number(d, top) {
+		c.ice_top = look.number_at(d, top, 0.0)
+		c.ice_top_set = _bit(c.ice_top-c.ice_top==0.0)
+	}
+	return c
+}
+
+// `texts`: the cliff's texture and normals, the fields of snow and ice, then id, texture and normals of each layer. Gives them as they are now.
+fn read(to: [TerrainRow], kinds: [GroundKind], layers: [GroundLayer], known: [str], d: doc.Doc, tell: fn(str)) -> [str] {
+	let texts: [str] = []
+	for s in known { push(texts, s) }
+	let t = look.open(d, doc.At { row: 0 })
+	if !look.is_object(d, t.at) { return texts }
+	var l = to[0]
+	l.visible = _bit(look.flag(t, "render", l.visible!=0))
+	let pbr = look.below(t, "pbr")
+	if look.is_object(d, pbr.at) {
+		l.pbr = _bit(look.flag(pbr, "enabled", l.pbr!=0))
+		l.packed = _bit(look.flag(pbr, "packedMaps", l.packed!=0))
+		l.pbr_roughness = look.within(look.number(pbr, "roughness", l.pbr_roughness), 0.045, 1.0)
+	}
+	if let items = look.list(d, look.part(t, "layers"), 0) { _layers(d, items, texts, layers) }
+	let cells = look.part(t, "cells")
+	if look.is_object(d, cells) { _cells(d, cells, texts, kinds) }
+	let cliff = look.below(t, "cliff")
+	if look.is_object(d, cliff.at) {
+		texts[0] = look.word(cliff, "texture", texts[0])
+		texts[1] = look.word(cliff, "normal", texts[1])
+		l.cliff_scale = max(0.05, look.number(cliff, "scale", l.cliff_scale))
+		l.cliff_tint = look.colour(cliff, "tint", l.cliff_tint)
+		if let slope = look.list(d, look.part(cliff, "slope"), 2) {
+			l.slope_from = look.number_at(d, slope[0], 0.0)
+			l.slope_to = max(l.slope_from+0.01, look.number_at(d, slope[1], 0.0))
+		}
+	}
+	if look.has(t, "splatStrength") { l.splat = _share(t, "splatStrength", 1.0) }
+	l = _water_of(look.below(t, "water"), l, tell)
+	let cover = look.below(t, "cover")
+	if look.is_object(d, cover.at) { l.cover = _cover(cover, l.cover, texts, tell) }
+	let lod = look.part(t, "lod")
+	if doc.kind_of(d, lod)==data.TRUTH {
+		l.lod = _bit(look.is_true(d, lod))
+	} else if look.is_text(d, lod) {
+		let name = doc.text_of(d, lod.row)
+		l.lod = name=="on" ? 1 : name=="off" ? 0 : -1
+	}
+	if look.has(t, "lodRange") { l.lod_range = max(16.0, look.number(t, "lodRange", 128.0)) }
+	let style = look.part(t, "style")
+	if look.is_text(d, style) { l.smooth = _bit(doc.says(d, style.row, "smooth")) }
+	let detail = look.below(t, "detailLook")
+	if look.is_object(d, detail.at) { l = _detail(detail, l) }
+	to[0] = l
+	return texts
+}
+
+fn _detail(t: look.Block, now: TerrainRow) -> TerrainRow {
+	let d = t.doc
+	var l = now
+	let scale = look.part(t, "scale")
+	if look.is_number(d, scale) { l.detail = int(min(max(doc.number(d, scale), 1.0), 8.0)) }
+	l.bevel = look.within(look.number(t, "bevel", l.bevel), 0.0, 3.0)
+	l.wobble = look.within(look.number(t, "wobble", l.wobble), 0.0, 2.0)
+	l.roughness = _share(t, "roughness", l.roughness)
+	l.sharpness = _share(t, "blendSharpness", l.sharpness)
+	l.macro = _share(t, "macro", l.macro)
+	l.detail_range = look.within(look.number(t, "lodRange", l.detail_range), 4.0, 1000.0)
+	let rock = look.part(t, "rockColor")
+	if doc.kind_of(d, rock)==data.LIST {
+		l.rock = look.colour_at(d, rock, l.rock)
+		l.rock_set = 1
+	}
+	return l
+}
+
+// "terrainMaterial" of a map: rows of the layers '0' to '3'. `to` has w*h cells; other letters leave theirs as they are.
+fn materials(d: doc.Doc, w, h: int, to: [u8]) {
+	let rows = doc.list_of(d, doc.At { row: 0 })
+	for y in 0..min(len(rows), h) {
+		if !look.is_text(d, rows[y]) { continue }
+		let x = d.rows[rows[y].row]
+		let line = x.count>0 ? d.plain : d.text
+		let first = y*w
+		let shift = x.from-first
+		for i in first..first+min(x.to-x.from, w) {
+			let c = int(line[i+shift])
+			to[i] = c>='0'&&c<='3' ? c-'0' : int(to[i])
+		}
+	}
+}
+
+fn _row() -> TerrainRow {
+	let none = look.Rgb { r: 0.0, g: 0.0, b: 0.0 }
+	let cover = CoverRow {
+		colour: none, ice_colour: none, lift: 0.15, slope: 0.7, specular: 0.0, ice_specular: 0.0, ice_top: 0.0, ice_top_set: 0, physis: 0, ice_physis: 0, range: 1.0,
+		ice_range: 1.0, from: 0.0, to: 0.25, ice_from: 0.0, ice_to: 0.0, models: 0.0
+	}
+	return TerrainRow {
+		visible: 1, pbr: 0, packed: 0, pbr_roughness: 0.85, cliff_scale: 3.0, slope_from: 0.35, slope_to: 0.6, splat: 1.0, cliff_tint: none, water: 0, water_colour: none,
+		water_alpha: 0.5, water_offset: 0.0, water_rise: 0.0, nereid: 0, lod: -1, lod_range: 128.0, smooth: 0, detail: 4, bevel: 0.35, wobble: 0.3, roughness: 0.04,
+		sharpness: 0.5, macro: 0.25, detail_range: 24.0, rock: none, rock_set: 0, cover
+	}
+}
+
+test "a block of a game" {
+	let row = [_row()]
+	let none = look.Rgb { r: 0.0, g: 0.0, b: 0.0 }
+	let kinds = array(KINDS, GroundKind { layer: 0, coloured: 0, colour: none })
+	let layers = array(LAYERS, GroundLayer { scale: 1.0, tint: none, stochastic: 0 })
+	let said: [str] = []
+	let text = @"{""layers"":[{""id"":""grass""},{""texture"":""t"",""scale"":0,""stochastic"":true}],""cells"":{""rock"":""layer1"",""sand"":{""layer"":9,""color"":[1,0,0]}},
+""water"":{""floodMax"":99,""renderer"":""x""},""cover"":{""field"":""snow"",""band"":[1,0],""ice"":{""top"":2}},""lod"":""off"",""detailLook"":{""scale"":2.5}}"
+	if let d = doc.open(data.bytes_of(text)) {
+		let texts = read(row, kinds, layers, ["a", "", "", "", "old", "", ""], d, s => push(said, s))
+		assert join(texts, ",")=="a,,snow,,grass,,,layer1,t,"
+	} else { assert false }
+	let l = row[0]
+	assert kinds[3].layer==1&&kinds[1].layer==3&&kinds[1].coloured==1&&layers[1].stochastic==1&&layers[1].scale==f32(0.05)
+	assert l.water_rise==10.0&&l.nereid==0&&len(said)==1&&l.lod==0&&l.detail==2&&l.cover.ice_top==2.0&&l.cover.ice_top_set==1&&l.cover.to==0.25
+}
+
+test "layers painted on a map" {
+	let to: [u8] = array(6, 255)
+	if let d = doc.open(data.bytes_of("[\"0.39\",5,\"1\"]")) { materials(d, 3, 2, to) }
+	assert to[0]==0&&to[1]==255&&to[2]==3&&to[3]==255
+}

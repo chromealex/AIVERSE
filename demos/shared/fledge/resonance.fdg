@@ -1,0 +1,74 @@
+// A steel bar with an exciter and two forks
+use palette
+use solids
+
+fn _arch(x, a: f32) -> vec3 {
+	return vec3(x+0.55*solids.cos(a), 2.15+0.55*solids.sin(a), 0.0)
+}
+
+fn _bend(x, d, wave, tall, u: f32) -> vec3 {
+	return vec3(x+d*(0.55+wave*0.22*u*u), 2.15+tall*u, 0.0)
+}
+
+fn _fork(s: solids.Solids, seconds: f64, x: f32, low, active: bool, strength: f32, color: int) {
+	let t = f32(seconds)
+	let wave: f32 = solids.sin(t*(low ? 16.0 : 32.0))*strength
+	let metal = solids.paint(active ? color : palette.STEEL, active ? 0.25 : 0.0, 1.0, 0.9)
+	// a lower note needs a longer fork
+	let tall: f32 = low ? 3.2 : 2.3
+	solids.rod(s, vec3(x, 0.8, 0.0), vec3(x, 1.6, 0.0), 0.13, metal)
+	for i in 0..10 {
+		solids.rod(s, _arch(x, solids.PI+f32(i)*solids.PI/10.0), _arch(x, solids.PI+f32(i+1)*solids.PI/10.0), 0.14, metal)
+	}
+	for each_d in solids.SIDES {
+		let d: f32 = each_d
+		for i in 0..6 {
+			solids.rod(s, _bend(x, d, wave, tall, f32(i)/6.0), _bend(x, d, wave, tall, f32(i+1)/6.0), 0.14, metal)
+			solids.ball(s, _bend(x, d, wave, tall, f32(i+1)/6.0), 0.14, metal)
+		}
+	}
+	// Air around a sounding fork.
+	for i in 0..3 {
+		if strength>0.04 {
+			let grow: f32 = (f32(i)+solids.beat(seconds, 1.4))/3.0
+			solids.ring(s, vec3(x, 2.15+tall*0.8, 0.0), vec3(0.0, 1.0, 0.0), 0.9+grow*1.3, 0.02, solids.glass(color, 0.8, strength*(1.0-grow)))
+		}
+	}
+	for i in 0..10 {
+		solids.box(s, vec3(x-0.99+0.22*f32(i), 0.16, 1.5), vec3(0.17, 0.32, 0.3), solids.lit(strength*10.0>f32(i)+0.5 ? color : palette.INK, strength*10.0>f32(i)+0.5 ? 0.7 : 0.0))
+	}
+}
+
+// `strength` 0..1 of the low and of the high fork, and does it sound. `slow`: the low note is played
+fn picture(s: solids.Solids, seconds: f64, joined, slow: bool, low: f32, low_sounds: bool, high: f32, high_sounds: bool) {
+	let t = f32(seconds)
+	let phase: f32 = t*(slow ? 16.0 : 32.0)
+	// A common steel bar carries the vibration from the exciter to both forks.
+	for each_x in solids.each([-5.0, 0.0, 5.0]) {
+		let x: f32 = each_x
+		solids.block(s, vec3(x, 0.3, 0.0), vec3(0.8, 0.6, 1.4), solids.plain(palette.SLATE), 0.0, 0.08)
+	}
+	solids.box(s, vec3(0.0, 0.72, 0.0), vec3(11.2, 0.24, 0.8), solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	solids.rod(s, vec3(0.0, 0.8, 0.0), vec3(0.0, 1.5, 0.0), 0.17, solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	// the clutch lifts the exciter off the bar
+	let gap: f32 = joined ? 0.0 : 0.5
+	solids.rod(s, vec3(0.0, 1.45, 0.0), vec3(0.0, 1.62, 0.0), 0.34, solids.lit(joined ? palette.AMBER : palette.CORAL, 0.4))
+	solids.rod(s, vec3(0.0, 1.62+gap, 0.0), vec3(0.0, 1.8+gap, 0.0), 0.34, solids.lit(joined ? palette.AMBER : palette.CORAL, 0.4))
+	solids.rod(s, vec3(0.0, 1.8+gap, 0.0), vec3(0.0, 2.3+gap, 0.0), 0.17, solids.paint(palette.STEEL, 0.0, 1.0, 0.8))
+	solids.rod(s, vec3(0.0, 3.1+gap, -0.45), vec3(0.0, 3.1+gap, 0.26), 0.95, solids.paint(palette.INK, 0.0, 1.0, 0.6))
+	solids.ring(s, vec3(0.0, 3.1+gap, 0.32), vec3(0.0, 0.0, 1.0), 0.9, 0.08, solids.paint(palette.AMBER, 0.35, 1.0, 0.7))
+	let push: f32 = 0.09*solids.sin(phase)
+	solids.rod(s, vec3(0.0, 3.1+gap, 0.2), vec3(0.0, 3.1+gap, 0.30+push*0.4), 0.78, solids.paint(0x6a4a2c, 0.0, 1.0, 0.1))
+	solids.ball(s, vec3(0.0, 3.1+gap, 0.34+push), 0.26, solids.lit(palette.AMBER, 0.6))
+	if joined {
+		for i in 0..6 {
+			let d: f32 = (f32(i)+solids.beat(seconds, 1.5))*0.95
+			for each_side in solids.SIDES {
+				let side: f32 = each_side
+				solids.ball(s, vec3(side*d, 0.9, 0.3), 0.09, solids.lit(palette.AMBER, 1.0))
+			}
+		}
+	}
+	_fork(s, seconds, -4.4, true, low_sounds, low, palette.MINT)
+	_fork(s, seconds, 4.4, false, high_sounds, high, palette.VIOLET)
+}

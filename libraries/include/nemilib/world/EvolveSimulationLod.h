@@ -4,8 +4,8 @@
 #include "EvolveArea.h"
 #include "engine/mechanics/world/SimulationLod.h"
 #include <algorithm>
+#include <array>
 #include <cstdint>
-#include <limits>
 #include <span>
 #include <vector>
 
@@ -18,12 +18,6 @@ struct RegionWorkPlan {
     std::vector<RegionWorkDecision> regions;
     world::SimulationLodDiagnostics diagnostics{};
 };
-// Floor division, including negative world coordinates. ECS extents are
-// bounded to +/-kAreaCoordinateCm so the result fits a signed cell index.
-inline int32_t lodCell(I cm,int32_t cellSizeCm) noexcept {
-    const I q=cm/cellSizeCm;
-    return int32_t(q-(cm%cellSizeCm<0?1:0));
-}
 // EVOLVE is planar: choose the nearest point of the rectangle in XZ cell
 // space, not its center. Project away observer height. Half-open max bounds
 // become inclusive integer centimetres before quantization.
@@ -32,25 +26,15 @@ inline world::SimulationLodDecision regionWorkDecision(
         const world::SimulationLodConfig& config,const Extent& extent,
         std::span<const world::Cell> observers,int32_t cellSizeCm,
         uint32_t tick,bool critical=false) noexcept {
-    if(cellSizeCm<=0||observers.empty()||!extent.region.valid()||
-       extent.minXcm>=extent.maxXcm||extent.minZcm>=extent.maxZcm||
-       extent.minXcm< -kAreaCoordinateCm||extent.minZcm< -kAreaCoordinateCm||
-       extent.maxXcm>kAreaCoordinateCm||extent.maxZcm>kAreaCoordinateCm)
-        return {};
-    const auto minX=lodCell(extent.minXcm,cellSizeCm);
-    const auto maxX=lodCell(extent.maxXcm-1,cellSizeCm);
-    const auto minZ=lodCell(extent.minZcm,cellSizeCm);
-    const auto maxZ=lodCell(extent.maxZcm-1,cellSizeCm);
-    uint64_t nearest=std::numeric_limits<uint64_t>::max();
-    world::Cell point{},focus{};
-    for(auto observer:observers){
-        observer.y=0;
-        const world::Cell candidate{std::clamp(observer.x,minX,maxX),0,
-                                    std::clamp(observer.z,minZ,maxZ)};
-        const auto d=world::cellDistance(candidate,observer);
-        if(d<nearest){nearest=d;point=candidate;focus=observer;}
-        if(!nearest)break;
-    }
+    if(!extent.region.valid())return {};
+    std::vector<int32_t> flat;
+    flat.reserve(2*observers.size());
+    for(const auto& observer:observers){flat.push_back(observer.x);flat.push_back(observer.z);}
+    const std::array<int64_t,4> box{extent.minXcm,extent.minZcm,extent.maxXcm,extent.maxZcm};
+    std::array<int32_t,2> at{};
+    const auto nearest=fledge::nearestObserver(box,flat,cellSizeCm,at);
+    if(nearest<0)return {};
+    const world::Cell point{at[0],0,at[1]},focus{observers[size_t(nearest)].x,0,observers[size_t(nearest)].z};
     return world::simulationLodDecision(config,point,
         std::span<const world::Cell>(&focus,1),extent.region.packed()+1,tick,critical);
 }

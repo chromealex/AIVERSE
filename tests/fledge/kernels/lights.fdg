@@ -1,0 +1,141 @@
+// The kernel of engine/compute/shaders/light_clusters.fdg against engine/fledge/light_cells.fdg, all on the CPU.
+use geometry/space
+use light_cells
+use light_clusters
+use math
+use record
+use words
+
+fn _part(d: words.Dice, low, high: f64) -> f64 { return low+(high-low)*f64(words.roll(d, 65537))/65536.0 }
+
+// Rounded away from the box, so that it only grows.
+fn _down(x: f64) -> f32 { return f32(x-abs(x)*0.0000002) }
+fn _up(x: f64) -> f32 { return f32(x+abs(x)*0.0000002) }
+fn _vec(p: space.Vec, w: f64) -> vec4 { return vec4(f32(p.x), f32(p.y), f32(p.z), f32(w)) }
+
+fn _view() -> light_cells.View { return light_cells.View { tiles_x: 8, tiles_y: 5, slices: 12, near: 0.1, far: 500.0, wide: 1.2, tall: 0.675 } }
+
+fn _lights(d: words.Dice, v: light_cells.View, count: int) -> [light_cells.Light] {
+	let out: [light_cells.Light] = []
+	for i in 0..count {
+		let far = i%37==0 ? _part(d, -5.0, 0.3) : math.exp(_part(d, -3.0, 6.5))
+		let x = _part(d, -1.4, 1.4)*v.wide*max(far, 0.1)
+		let y = _part(d, -1.4, 1.4)*v.tall*max(far, 0.1)
+		let at = space.vec(x, y, -far)
+		let range = i%53==0 ? _part(d, 50.0, 200.0) : math.exp(_part(d, -3.9, 3.2))
+		if i%3==0 {
+			push(out, light_cells.ball_light(at, range))
+			continue
+		}
+		let wx = i%5==0 ? 0.0 : _part(d, -1.0, 1.0)
+		let wy = i%5==0 ? 0.0 : _part(d, -1.0, 1.0)
+		let way = space.vec(wx, wy, _part(d, -1.0, 1.0))
+		push(out, light_cells.cone_light(at, way, range, _part(d, 0.03, 1.45)))
+	}
+	return out
+}
+
+fn _lit(l: light_cells.Light, p: space.Vec) -> bool {
+	let v = p-l.at
+	let far = sqrt(space.dot(v, v))
+	return far<=l.range&&(!l.cone||space.dot(v, l.way)>=far*l.cosine)
+}
+
+fn _part_of(b: space.Box, x, y, z: f64) -> space.Vec {
+	return space.vec(b.low.x+(b.high.x-b.low.x)*x, b.low.y+(b.high.y-b.low.y)*y, b.low.z+(b.high.z-b.low.z)*z)
+}
+
+test "cells of the view" {
+	let v = _view()
+	let b = light_cells.boxes(v)
+	assert(len(b)==light_cells.cells(v))
+	let d = words.Dice { x: 7 }
+	for i in 0..len(b) {
+		let k = i/(v.tiles_x*v.tiles_y)
+		for n in 0..12 {
+			let corner = n<8
+			let x = (f64(i%v.tiles_x)+(corner ? f64(n&1) : _part(d, 0.1, 0.9)))/f64(v.tiles_x)*2.0-1.0
+			let y = (f64(i/v.tiles_x%v.tiles_y)+(corner ? f64(n>>1&1) : _part(d, 0.1, 0.9)))/f64(v.tiles_y)*2.0-1.0
+			let near = light_cells.depth(v, k)
+			let far = near+(light_cells.depth(v, k+1)-near)*(corner ? f64(n>>2&1) : _part(d, 0.1, 0.9))
+			let p = space.vec(x*v.wide*far, y*v.tall*far, -far)
+			let q = space.nearest_in_box(b[i], p)
+			assert(space.squared_distance(p, q)<=1e-20*far*far)
+			if !corner { assert(light_cells.cell_at(v, x, y, far)==i) }
+		}
+	}
+	assert(light_cells.lists(light_cells.View { tiles_x: 1024, tiles_y: 1024, slices: 1, near: 0.1, far: 1.0, wide: 1.0, tall: 1.0 }, [], 0.0)==none)
+}
+
+test "lights of the cells" {
+	let v = _view()
+	let d = words.Dice { x: 91 }
+	let lights = _lights(d, v, 200)
+	let b = light_cells.boxes(v)
+	let count = len(b)
+	let boxes = map(b, x => light_clusters.Box { low: vec4(_down(x.low.x), _down(x.low.y), _down(x.low.z), 0.0), high: vec4(_up(x.high.x), _up(x.high.y), _up(x.high.z), 0.0) })
+	let records = map(lights, l => light_clusters.Light { ball: _vec(l.ball.center, l.ball.radius*1.0000002), apex: _vec(l.at, l.range), axis: _vec(l.way, l.cosine), cone: _vec(space.vec(l.sine, l.cone ? 1.0 : 0.0, 0.0), 0.0) })
+	let box_rows: [uvec4] = []
+	for x in boxes {
+		push(box_rows, record.bits(x.low))
+		push(box_rows, record.bits(x.high))
+	}
+	let light_rows: [uvec4] = []
+	for l in records {
+		push(light_rows, record.bits(l.ball))
+		push(light_rows, record.bits(l.apex))
+		push(light_rows, record.bits(l.axis))
+		push(light_rows, record.bits(l.cone))
+	}
+	record.buffer("boxes", box_rows)
+	record.buffer("lights", light_rows)
+	let room = 3000
+	let counts: [u32] = array(count, u32(0))
+	let lists: [u32] = array(4+2*count+room, u32(0))
+	record.numbers("counts", counts)
+	record.numbers("lists", lists)
+	let p = light_clusters.Params { info: uvec4(u32(count), u32(len(lights)), u32(room), 0) }
+	for i in 0..count { light_clusters.assign(uvec3(u32(i), 0, 0), boxes, records, counts, lists, p) }
+	record.run("light_clusters assign", count, [p.info], "boxes lights counts lists")
+	record.check_numbers("counts", counts)
+	// radix_sort.fdg does this on the GPU
+	let first: [u32] = array(count, u32(0))
+	var sum = u32(0)
+	for i in 0..count {
+		first[i] = sum
+		sum += counts[i]
+	}
+	record.numbers("first", first)
+	let q = light_clusters.Params { info: uvec4(u32(count), u32(len(lights)), u32(room), 1) }
+	for i in 0..count { light_clusters.assign(uvec3(u32(i), 0, 0), boxes, records, first, lists, q) }
+	record.run("light_clusters assign", count, [q.info], "boxes lights first lists")
+	record.check_numbers("lists", lists)
+	assert(sum>1000&&lists[0]==sum&&lists[1]==(int(sum)>room ? 1 : 0)&&int(lists[2])==room&&int(lists[3])==count)
+
+	let least = light_cells.lists(v, lights, 0.0)??light_cells.Lists { first: [], lights: [] }
+	let most = light_cells.lists(v, lights, 0.00002)??light_cells.Lists { first: [], lights: [] }
+	assert(len(least.first)==count+1&&len(most.first)==count+1)
+	var lit = 0
+	for c in 0..count {
+		let start = int(lists[4+2*c])
+		let n = int(lists[5+2*c])
+		assert(lists[4+2*c]==first[c])
+		let small = least.lights[least.first[c]..least.first[c+1]]
+		let large = most.lights[most.first[c]..most.first[c+1]]
+		assert(len(small)<=n&&n<=len(large))
+		if start+n>room { continue }
+		let own = map(range(start, start+n), i => int(lists[4+2*count+i]))
+		assert(all(small, i => contains(own, i))&&all(own, i => contains(large, i)))
+		for i in 0..len(lights) {
+			assert(light_cells.reaches(b[c], lights[i], 0.0)==contains(small, i))
+			// what light falls on some place of the box
+			var on = _lit(lights[i], space.nearest_in_box(b[c], lights[i].at))
+			for s in 0..27 { on = on||_lit(lights[i], _part_of(b[c], f64(s%3)*0.5, f64(s/3%3)*0.5, f64(s/9)*0.5)) }
+			if on {
+				lit++
+				assert(contains(own, i))
+			}
+		}
+	}
+	assert(lit>500)
+}

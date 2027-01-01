@@ -1,0 +1,164 @@
+use digests
+use fs
+use game/headless_rules as attached
+use game/headless_twins as twins
+use game/rule_scripts
+use game/tables
+use game_data as data
+use headless_options as cli
+
+fn _register(s: rule_scripts.Scripts) {
+	rule_scripts.action(s, "bonus", (g, call) => tables.set_whole(rule_scripts.state(g), "paid", 1))
+}
+
+fn _hash(text: str) -> str = str(digests.hex(digests.sha256(data.bytes_of(text)), false))
+
+test "headless rules verify the source and reject a changed import" {
+	let sources = {"scripts/one.lua": "require('lib.two')", "scripts/lib/two.lua": "return 2"}
+	let read: fn(str) -> str! = name => has(sources, name) ? sources[name] : fail("missing file")
+	let b = attached.Binding {alternatives:[], names: ["scripts/one.lua"], hashes: {"scripts/one.lua": _hash(sources["scripts/one.lua"]), "scripts/lib/two.lua": _hash("return 2")}, register: _register }
+	let rules = data.parse("{\"scripts\":[\"scripts/one.lua\"]}")?
+	let m = data.new_object()
+	let loaded = attached.load(rules, m, read, b)?
+	if let s = loaded.script {
+		assert rule_scripts.has_function(s, "bonus")
+		tables.set_whole(s.state, "paid", 1)
+		assert tables.whole(attached.fresh(b).state, "paid")==0
+	} else { assert false }
+	sources["scripts/lib/two.lua"] = "return 3"
+	if let _ = attached.load(rules, m, read, b) { assert false } else e { assert e=="headless: changed rule script: scripts/lib/two.lua" }
+	assert attached.load(m, m, read, b)?.script==none
+}
+
+fn _project(path:str) -> str! {
+	if ends_with(path,"game.json") { return @"{""maps"":[{""file"":""a.json""}]}" }
+	if ends_with(path,"rules.json") {
+		return @"{""resources"":{""gold"":{""kind"":""stock""}},""types"":{""pawn"":{""health"":{""max"":40}}},""nativeModules"":[{""id"":""income""},{""id"":""idle_rules""}]}"
+	}
+	if ends_with(path,"a.json") { return @"{""size"":[8,8],""players"":[{}],""entities"":[{""type"":""pawn"",""owner"":1,""pos"":[1,1]}]}" }
+	return fs.read(path,0,fs.info(path)?.size)?
+}
+
+test "headless rules report native twins without claiming unexecuted parity" {
+	let dir = fs.temp_dir()?
+	fs.make_dir(dir+"/native/z")?
+	fs.make_dir(dir+"/native/a")?
+	fs.write(dir+"/native/z/income.twin.lua", "function tick(s) end")?
+	fs.write(dir+"/native/a/income.twin.lua", "first")?
+	assert twins.find(dir)["income"]==dir+"/native/a/income.twin.lua"
+	let a = cli.parse(["--lua-twin-parity", "--seed", "15", "--require-twins"], dir)?
+	let result = twins.run(a,_project)?
+	assert result.code==1&&starts_with(result.out, "LUA TWIN PARITY ")
+	let report = data.parse(result.out[len("LUA TWIN PARITY ")..])?
+	assert data.member(report, "ok").text=="false"&&data.member(report, "ticks").text=="0"
+	assert data.member(report, "missing").items[0].text=="idle_rules"&&len(data.member(report, "refused").items)==1
+	assert data.member(report,"refused").items[0].text=="income: lua:income: income.twin.lua:1: syntax error near <eof>"
+	assert len(data.member(report, "twinned").items)==0&&data.member(report, "seed").text=="15"
+	fs.remove(dir)?
+}
+
+test "standard rule bindings require the exact entry points and order" {
+	let a = "scripts/rules.lua"
+	let b = "scripts/abilities.lua"
+	assert attached.select_binding([b,a],none)==none
+	assert attached.select_binding([a],none)==none
+	assert attached.select_binding(["scripts/raid.lua","extra.lua"],none)==none
+	if let chosen = attached.select_binding([a,b],none) {
+		assert has(chosen.hashes,"scripts/lib/util.lua")
+		assert rule_scripts.has_function(attached.fresh(chosen),"chain_heal")
+	} else { assert false }
+}
+
+test "map binding merges duplicate rules and map entries once in native order" {
+	let a = "scripts/a.lua"
+	let b = "scripts/b.lua"
+	let r = data.parse(@"{""scripts"":[""scripts/a.lua"",4,""scripts/a.lua""]}")?
+	let m = data.parse(@"{""scripts"":[""scripts/b.lua"",""scripts/a.lua""],""viewScripts"":[""ui""]}")?
+	let binding = attached.Binding {alternatives:[],names:[a,b],hashes:{a:_hash(a),b:_hash(b)},register:_register}
+	assert attached.load(r,m,name=>name,binding)?.script!=none
+	assert attached.bind(r,m,binding)?.script!=none
+	assert data.text_in(data.member(r,"$scriptSources"),"ui","")=="ui"
+	assert join(attached.entries(r,m),",")==a+","+b
+}
+
+test "map binding retains available sources after a missing listed file" {
+	let r = data.parse(@"{""viewScripts"":[""gone"",""present"",""missing""]}")?
+	let read:fn(str)->str! = name=>name=="present" ? "require 'optional'" : fail("missing")
+	if let _ = attached.load(r,data.new_object(),read,none) { assert false }
+	else why { assert why=="scripts: script not found: gone" }
+	assert data.text_in(data.member(r,"$scriptSources"),"present","")=="require 'optional'"
+}
+
+fn _other(s:rule_scripts.Scripts) {
+	rule_scripts.action(s,"second",(g,call)=>tables.set_whole(rule_scripts.state(g),"second",1))
+}
+
+test "headless rules dispatch by ordered entries and verify the selected source" {
+	let a="scripts/a.lua"
+	let b="scripts/b.lua"
+	let attached_=attached.Binding {names:[a,b],register:_register,hashes:{a:_hash(a),b:_hash(b)},
+		alternatives:[attached.Registration {names:[b,a],register:_other}]}
+	let first=data.parse(@"{""scripts"":[""scripts/a.lua"",""scripts/b.lua""]}")?
+	let second=data.parse(@"{""scripts"":[""scripts/b.lua"",""scripts/a.lua"",""scripts/b.lua""]}")?
+	let empty=data.new_object()
+	if let s=attached.load(empty,second,x=>x,attached_)?.script {
+		assert rule_scripts.has_function(s,"second")&&!rule_scripts.has_function(s,"bonus")
+	} else { assert false }
+	if let s=attached.load(data.new_object(),first,x=>x,attached_)?.script {
+		assert rule_scripts.has_function(s,"bonus")&&!rule_scripts.has_function(s,"second")
+	} else { assert false }
+	if let _=attached.load(data.new_object(),second,x=>x+"!",attached_) { assert false }
+	else why { assert why=="headless: changed rule script: scripts/b.lua" }
+	let unknown=data.parse(@"{""scripts"":[""scripts/b.lua""]}")?
+	if let _=attached.load(data.new_object(),unknown,x=>x,attached_) { assert false }
+	else why { assert why=="headless: rule script list changed" }
+}
+
+test "headless rules reject a verified simulation float but skip view literals" {
+	let path="scripts/entry.lua"
+	let src="--1.0\nreturn 1e-2"
+	let b=attached.Binding {alternatives:[],names:[path],hashes:{path:_hash(src)},register:_register}
+	let doc=data.parse(@"{""scripts"":[""scripts/entry.lua""]}")?
+	if let _=attached.load(doc,data.new_object(),x=>src,b) { assert false }
+	else why { assert starts_with(why,path+":2: float literal 1e-2") }
+	let view_doc=data.new_object()
+	data.put(view_doc,"viewScripts",data.parse(@"[""scripts/view.lua""]")?)
+	assert attached.load(view_doc,data.new_object(),x=>src,b)?.script==none
+}
+
+test "headless rules embedded imports in comments are not loaded chunks" {
+	let source="-- require('lib.extra')"
+	let other="return 2.5"
+	let a="scripts/main.lua"
+	let lib="scripts/lib/extra.lua"
+	let b=attached.Binding {alternatives:[],names:[a],hashes:{a:_hash(source),lib:_hash(other)},register:_register}
+	let doc=data.parse(@"{""scripts"":[""scripts/main.lua""]}")?
+	assert attached.load(doc,data.new_object(),x=>x==a ? source : other,b)?.script!=none
+}
+
+test "standard rule layers preserve independent callbacks and refuse conflicting globals" {
+	let boss="scripts/boss.lua"
+	let raid="scripts/raid.lua"
+	let perks="scripts/perks.lua"
+	let a="scripts/rules.lua"
+	let b="scripts/abilities.lua"
+	assert attached.select_binding([raid,a,b],none)==none
+	assert attached.select_binding([a,b,boss,raid],none)==none
+	assert attached.select_binding([boss,boss],none)==none
+	assert attached.select_binding([a,perks,b],none)==none
+	assert attached.select_binding([boss,"scripts/bench.lua"],none)==none
+	if let binding=attached.select_binding([raid,boss,perks],none) {
+		let first=attached.fresh(binding)
+		assert rule_scripts.has_function(first,"on_robot_freed")
+		assert rule_scripts.has_function(first,"progression_can_offer")
+		tables.set_whole(first.state,"burning",13)
+		assert tables.whole(attached.fresh(binding).state,"burning")==0
+		assert len(first.handlers)==12
+	} else { assert false }
+	if let binding=attached.select_binding([perks,a,b,boss],none) {
+		let first=attached.fresh(binding)
+		assert rule_scripts.has_function(first,"chain_heal")
+		assert rule_scripts.has_function(first,"on_burning_hits")
+		assert has(binding.hashes,"scripts/lib/util.lua")
+	} else { assert false }
+}

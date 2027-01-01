@@ -1,30 +1,44 @@
 #pragma once
 #include "engine/gfx/Gfx.h"
-#include "engine/render/SpriteShaders.h"
-#include "engine/fx/ParticleShaders.h"
-#include "engine/view/game/GameTerrainShaders.h"
-#include "engine/view/game/GamePlanetShaders.h"
-#include "engine/view/game/GameGroundFxShaders.h"
-#include "engine/view/game/GameOverlayShaders.h"
+#include "engine/render/shaders/generated/sprite_draw.h"
+#include "engine/render/shaders/generated/particle_crystals.h"
+#include "engine/render/shaders/generated/particle_display.h"
+#include "engine/render/shaders/generated/particle_dots.h"
+#include "engine/render/shaders/generated/particle_multiply.h"
+#include "engine/render/shaders/generated/particle_quads.h"
+#include "engine/render/shaders/generated/particle_records.h"
+#include "engine/render/shaders/generated/particle_sources.h"
+#include "engine/render/shaders/generated/particle_volumes.h"
+#include "engine/render/shaders/generated/planet.h"
+#include "engine/render/shaders/generated/planet_sky.h"
+#include "engine/view/game/GameTerrainProgram.h"
+#include "engine/render/shaders/generated/ground_marks.h"
+#include "engine/render/shaders/generated/overlay_draw.h"
 #include <cstdio>
 namespace nemi::test {
 inline bool checkHdrShaders(gfx::Device& device) {
     struct Source {const char* name;const char* vs;const char* fs;const char* msl;const char* defs;};
-    using namespace render::shaders;
-    using namespace game::shaders;
+    using namespace render;
+    const render::Program low=game::terrainProgram({}),high=game::terrainProgram({.tier=2,.detail=true}),atlas=game::terrainProgram({.tier=2,.normalAtlas=true}),planet=render::planet::detail_textured();
     const Source sources[]={
-        {"sprite",kSpriteVS,kSpriteFS,kSpriteMSL,""},
-        {"lit sprite",kSpriteLitVS,kSpriteLitFS,kSpriteLitMSL,""},
-        {"water sprite",kSpriteLitVS,kSpriteWaterFS,kSpriteWaterMSL,""},
-        {"particle",fx::shaders::kParticleVS,fx::shaders::kParticleFS,fx::shaders::kParticleMSL,""},
-        {"multiply particle",fx::shaders::kParticleVS,fx::shaders::kParticleMulFS,fx::shaders::kParticleMulMSL,""},
-        {"terrain low",kTerrainVS,kTerrainFS,kTerrainMSL,"#define TERRAIN_TIER 0\n#define TERRAIN_DETAIL 0\n"},
-        {"terrain high",kTerrainVS,kTerrainFS,kTerrainMSL,"#define TERRAIN_TIER 2\n#define TERRAIN_DETAIL 1\n"},
-        {"planet",kPlanetVS,kPlanetFS,kPlanetMSL,"#define PLANET_TIER 1\n#define PLANET_DETAIL 1\n"},
-        {"sky",kSkyVS,kSkyFS,kSkyMSL,""},
-        {"atmosphere",kAtmoVS,kAtmoFS,kAtmoMSL,""},
-        {"ground effects",kGroundFxVS,kGroundFxFS,kGroundFxMSL,""},
-        {"overlay",kOverlayVS,kOverlayFS,kOverlayMSL,""}
+        {"sprite",sprite_draw::plain::kVertex,sprite_draw::plain::kFragment,sprite_draw::plain::kMetal,""},
+        {"lit sprite",sprite_draw::lit::kVertex,sprite_draw::lit::kFragment,sprite_draw::lit::kMetal,""},
+        {"water sprite",sprite_draw::water::kVertex,sprite_draw::water::kFragment,sprite_draw::water::kMetal,""},
+        {"particle quads",render::particle_quads::kVertex,render::particle_quads::kFragment,render::particle_quads::kMetal,""},
+        {"particle multiply",render::particle_multiply::kVertex,render::particle_multiply::kFragment,render::particle_multiply::kMetal,""},
+        {"particle sources",render::particle_sources::kVertex,render::particle_sources::kFragment,render::particle_sources::kMetal,""},
+        {"particle records",render::particle_records::kVertex,render::particle_records::kFragment,render::particle_records::kMetal,""},
+        {"particle display",render::particle_display::kVertex,render::particle_display::kFragment,render::particle_display::kMetal,""},
+        {"particle dots",render::particle_dots::kVertex,render::particle_dots::kFragment,render::particle_dots::kMetal,""},
+        {"particle crystals",render::particle_crystals::kVertex,render::particle_crystals::kFragment,render::particle_crystals::kMetal,""},
+        {"particle volumes",render::particle_volumes::kVertex,render::particle_volumes::kFragment,render::particle_volumes::kMetal,""},
+        {"terrain low",low.vertex.c_str(),low.fragment.c_str(),low.metal.c_str(),""},
+        {"terrain high",high.vertex.c_str(),high.fragment.c_str(),high.metal.c_str(),""},
+        {"planet",planet.vertex.c_str(),planet.fragment.c_str(),planet.metal.c_str(),""},
+        {"sky",render::planet_sky::sky::kVertex,render::planet_sky::sky::kFragment,render::planet_sky::sky::kMetal,""},
+        {"atmosphere",render::planet_sky::air::kVertex,render::planet_sky::air::kFragment,render::planet_sky::air::kMetal,""},
+        {"ground effects",nemi::render::ground_marks::kVertex,nemi::render::ground_marks::kFragment,nemi::render::ground_marks::kMetal,""},
+        {"overlay",nemi::render::overlay_draw::kVertex,nemi::render::overlay_draw::kFragment,nemi::render::overlay_draw::kMetal,""}
     };
     for(const auto& source:sources) for(bool hdr:{false,true}) {
         std::string vs=std::string(source.defs)+source.vs,fs=std::string(source.defs)+source.fs,msl=std::string(source.defs)+source.msl;
@@ -34,17 +48,13 @@ inline bool checkHdrShaders(gfx::Device& device) {
            device.info().backend==gfx::Backend::GL33) {
             // Production GL33 packs four layer normals into a padded
             // texture atlas at tex9, reducing active fragment texture units.
-            const std::string packedDefs=std::string(source.defs)+
-                "#define TERRAIN_GL_NORMAL_ATLAS 1\n";
-            vs=packedDefs+source.vs;
-            fs=packedDefs+source.fs;
-            msl=packedDefs+source.msl;
+            vs=atlas.vertex;fs=atlas.fragment;msl=atlas.metal;
             sd.glslVertex=vs.c_str();sd.glslFragment=fs.c_str();
             sd.msl=msl.c_str();
             shader=device.createShader(sd);
             if(shader.valid())
                 std::fprintf(stderr,
-                    "terrain high (%s): GL33 normal atlas shader PASS, tier=2 detail=1\n",
+                    "terrain high (%s): GL33 normal atlas shader PASS, tier=2\n",
                     hdr?"HDR":"LDR");
         }
         if(!shader.valid() && std::string(source.name)=="terrain high") {
@@ -53,11 +63,10 @@ inline bool checkHdrShaders(gfx::Device& device) {
             // without detail can still exceed a GL3.3 16-sampler limit.
             const std::string firstError=device.lastError();
             for(int tier=2; tier>=0 && !shader.valid(); --tier) {
-                const std::string defs="#define TERRAIN_TIER "+
-                    std::to_string(tier)+"\n#define TERRAIN_DETAIL 0\n";
-                vs=defs+source.vs;
-                fs=defs+source.fs;
-                msl=defs+source.msl;
+                const render::Program plain=game::terrainProgram({.tier=tier});
+                vs=plain.vertex;
+                fs=plain.fragment;
+                msl=plain.metal;
                 sd.glslVertex=vs.c_str();
                 sd.glslFragment=fs.c_str();
                 sd.msl=msl.c_str();

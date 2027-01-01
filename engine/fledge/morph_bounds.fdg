@@ -1,0 +1,289 @@
+// How far a face can reach that the graphics card moves by shapes and joints: the boxes that shadows need before any vertex is drawn, and the
+// checks and packing of its vertices (engine/character/vivid/Gpu*.h).
+// GPU-TWIN: exempt (it bounds what compute/shaders/vivid.fdg makes; the boxes must be there before the card has run)
+use face_shapes
+use model_draft
+
+extern fn nextafterf(x: f32, y: f32) -> f32
+
+const _MOST = 100000000.0 // the farthest place
+const _MOST_LINKS = 65536
+const _MOST_PARTS = 65536
+const _WORLD = 8192.0 // the farthest place that has shadows of the sun
+
+// Triangles of a node: the box of its vertices where they rest.
+value struct BoundPart {
+	lx, ly, lz, hx, hy, hz: f32
+	first, count: int // vertices
+	slots: int // joints of its own list, 0 for a part without skin
+	skinned: bool
+}
+
+// A vertex in the layout of the graphics card.
+value struct MorphRow {
+	px, py, pz, pw, nx, ny, nz, nw, tx, ty, tz, tw: f32
+}
+
+fn _below(x: f64) -> f32 = nextafterf(f32(x), -f32(1.0)/f32(0.0))
+
+fn _above(x: f64) -> f32 = nextafterf(f32(x), f32(1.0)/f32(0.0))
+
+fn _fits(x: f32) -> bool = abs(x)<=f32(_MOST)
+
+fn sure(p: face_shapes.ShapePoint) -> bool {
+	return _fits(p.px)&&_fits(p.py)&&_fits(p.pz)&&_fits(p.nx)&&_fits(p.ny)&&_fits(p.nz)&&_fits(p.tx)&&_fits(p.ty)&&_fits(p.tz)
+}
+
+fn packed(p: face_shapes.ShapePoint) -> MorphRow = MorphRow {
+	px: p.px, py: p.py, pz: p.pz, pw: 0.0, nx: p.nx, ny: p.ny, nz: p.nz, nw: 0.0, tx: p.tx, ty: p.ty, tz: p.tz, tw: 0.0
+}
+
+// Fills the rows of the card. False when a number is wrong or too far.
+fn pack(points: [face_shapes.ShapePoint], out: [MorphRow]) -> bool {
+	for i in 0..len(points) {
+		if !sure(points[i]) { return false }
+		out[i] = packed(points[i])
+	}
+	return true
+}
+
+fn unpack(rows: [MorphRow], out: [face_shapes.ShapePoint]) {
+	for i in 0..len(rows) {
+		let r = rows[i]
+		out[i] = face_shapes.ShapePoint { px: r.px, py: r.py, pz: r.pz, nx: r.nx, ny: r.ny, nz: r.nz, tx: r.tx, ty: r.ty, tz: r.tz }
+	}
+}
+
+fn _point(v: model_draft.DraftVertex) -> face_shapes.ShapePoint = face_shapes.ShapePoint {
+	px: v.x, py: v.y, pz: v.z, nx: v.nx, ny: v.ny, nz: v.nz, tx: v.tx, ty: v.ty, tz: v.tz
+}
+
+fn pack_model(vertices: [model_draft.DraftVertex], out: [MorphRow]) -> bool {
+	for i in 0..len(vertices) {
+		let p = _point(vertices[i])
+		if !sure(p) { return false }
+		out[i] = packed(p)
+	}
+	return true
+}
+
+fn points_of(vertices: [model_draft.DraftVertex], out: [face_shapes.ShapePoint]) {
+	for i in 0..len(vertices) { out[i] = _point(vertices[i]) }
+}
+
+// Vertices of a model with the places, normals and tangents of `points`.
+fn moved(base: [model_draft.DraftVertex], points: [face_shapes.ShapePoint], out: [model_draft.DraftVertex]) {
+	for i in 0..len(base) {
+		let b = base[i]
+		let p = points[i]
+		out[i] = model_draft.DraftVertex {
+			x: p.px, y: p.py, z: p.pz, nx: p.nx, ny: p.ny, nz: p.nz, u: b.u, v: b.v, tx: p.tx, ty: p.ty, tz: p.tz, tw: b.tw, colour: b.colour,
+			joints: b.joints, weights: b.weights
+		}
+	}
+}
+
+// How many joints the list of a part must have for these vertices.
+fn slots(vertices: [model_draft.DraftVertex]) -> int {
+	var most = 0
+	for v in vertices {
+		for j in 0..4 {
+			if v.weights>>(8*j)&255!=0 { most = max(most, (v.joints>>(8*j)&255)+1) }
+		}
+	}
+	return most
+}
+
+// The box of all places that the vertices reach with weights between 0 and 1: what pushes one way and the other is added up apart, with room
+// for the rounding of the card. `offsets` finds the links of each vertex. Six numbers, low then high; false when there is no such box.
+fn envelope(vertices: [model_draft.DraftVertex], offsets: [int], links: [face_shapes.ShapeLink], rows: [face_shapes.ShapeRow], shapes: int, out: [f32]) -> bool {
+	let n = len(vertices)
+	if n==0||len(offsets)!=n+1||offsets[0]!=0||offsets[n]!=len(links) { return false }
+	var lx = 1e100
+	var ly = 1e100
+	var lz = 1e100
+	var hx = -1e100
+	var hy = -1e100
+	var hz = -1e100
+	for i in 0..n {
+		let begin = offsets[i]
+		let end = offsets[i+1]
+		if end<begin||end>len(links)||end-begin>_MOST_LINKS { return false }
+		let v = vertices[i]
+		var ax = f64(v.x)
+		var ay = f64(v.y)
+		var az = f64(v.z)
+		var bx = ax
+		var by = ay
+		var bz = az
+		var sx = abs(ax)
+		var sy = abs(ay)
+		var sz = abs(az)
+		for k in begin..end {
+			let l = links[k]
+			if l.shape<0||l.shape>=shapes||l.row<0||l.row>=len(rows) { return false }
+			let r = rows[l.row]
+			if r.vertex!=i { return false }
+			let x = f64(r.px)
+			let y = f64(r.py)
+			let z = f64(r.pz)
+			ax += min(x, 0.0)
+			ay += min(y, 0.0)
+			az += min(z, 0.0)
+			bx += max(x, 0.0)
+			by += max(y, 0.0)
+			bz += max(z, 0.0)
+			sx += abs(x)
+			sy += abs(y)
+			sz += abs(z)
+		}
+		let room = 0.000002*f64(end-begin+1)
+		let rx = room*(sx+1.0)
+		let ry = room*(sy+1.0)
+		let rz = room*(sz+1.0)
+		ax -= rx
+		ay -= ry
+		az -= rz
+		bx += rx
+		by += ry
+		bz += rz
+		if !(abs(ax)<=_MOST&&abs(ay)<=_MOST&&abs(az)<=_MOST&&abs(bx)<=_MOST&&abs(by)<=_MOST&&abs(bz)<=_MOST) { return false }
+		lx = min(lx, ax)
+		ly = min(ly, ay)
+		lz = min(lz, az)
+		hx = max(hx, bx)
+		hy = max(hy, by)
+		hz = max(hz, bz)
+	}
+	out[0] = _below(lx)
+	out[1] = _below(ly)
+	out[2] = _below(lz)
+	out[3] = _above(hx)
+	out[4] = _above(hy)
+	out[5] = _above(hz)
+	return true
+}
+
+fn _box(lx, ly, lz, hx, hy, hz: f32) -> bool {
+	let most = f32(_WORLD)
+	return lx<=hx&&ly<=hy&&lz<=hz&&abs(lx)<=most&&abs(ly)<=most&&abs(lz)<=most&&abs(hx)<=most&&abs(hy)<=most&&abs(hz)<=most
+}
+
+// How far the vertices of any part can leave its own box, when all of them stay in `box`. Below 0 when a part cannot be bounded: `vertices`
+// are in the stream, `needed` joints must be in the list of a part with skin.
+fn reach(parts: [BoundPart], box: [f32], vertices, needed, most: int) -> f32 {
+	if !_box(box[0], box[1], box[2], box[3], box[4], box[5])||len(parts)==0||len(parts)>_MOST_PARTS { return -1.0 }
+	var margin = 0.0
+	for p in parts {
+		if p.skinned!=(p.slots>0)||p.skinned&&(p.slots>most||p.slots<needed) { return -1.0 }
+		if p.count<=0||p.first<0||p.first>vertices-p.count||!_box(p.lx, p.ly, p.lz, p.hx, p.hy, p.hz) { return -1.0 }
+		margin = max(margin, f64(p.lx)-f64(box[0]))
+		margin = max(margin, f64(p.ly)-f64(box[1]))
+		margin = max(margin, f64(p.lz)-f64(box[2]))
+		margin = max(margin, f64(box[3])-f64(p.hx))
+		margin = max(margin, f64(box[4])-f64(p.hy))
+		margin = max(margin, f64(box[5])-f64(p.hz))
+	}
+	if margin>=_WORLD { return -1.0 }
+	let out = _above(margin+0.001)
+	return out<=f32(_WORLD) ? out : f32(-1.0)
+}
+
+fn _affine(m: mat4) -> bool {
+	for k in 0..4 {
+		let c = m[k]
+		if !(c.x-c.x==0.0&&c.y-c.y==0.0&&c.z-c.z==0.0)||c.w!=(k==3 ? f32(1.0) : f32(0.0)) { return false }
+	}
+	return true
+}
+
+// The box of a skin in the pose `world`: what is held by several joints lies between the places that each of them gives it, so the box `box`
+// is moved by each joint in `nodes` (from where it rests, `back`). A vertex without weights is at 0. Six numbers.
+fn skinned(world: [mat4], nodes: [int], back: [mat4], box: [f32], out: [f32]) -> bool {
+	if len(nodes)==0||!_box(box[0], box[1], box[2], box[3], box[4], box[5]) { return false }
+	let lower = [0.0, 0.0, 0.0]
+	let upper = [0.0, 0.0, 0.0]
+	let size = [0.0, 0.0, 0.0]
+	for i in 0..len(nodes) {
+		let n = nodes[i]
+		if n<0||n>=len(world)||!_affine(world[n])||!_affine(back[i]) { return false }
+		let m = world[n]*back[i]
+		if !_affine(m) { return false }
+		for r in 0..3 {
+			var low = f64(m[3][r])
+			var high = low
+			var all = abs(low)
+			for c in 0..3 {
+				let x = f64(m[c][r])*f64(box[c])
+				let y = f64(m[c][r])*f64(box[c+3])
+				low += min(x, y)
+				high += max(x, y)
+				all += max(abs(x), abs(y))
+			}
+			lower[r] = min(lower[r], low)
+			upper[r] = max(upper[r], high)
+			size[r] = max(size[r], all)
+		}
+	}
+	for r in 0..3 {
+		let room = 0.0001*(size[r]+1.0)
+		if !(lower[r]-room>=-_WORLD&&upper[r]+room<=_WORLD) { return false }
+		out[r] = _below(lower[r]-room)
+		out[r+3] = _above(upper[r]+room)
+	}
+	return _box(out[0], out[1], out[2], out[3], out[4], out[5])
+}
+
+// Whether lists of `counts` rows with `sizes` bytes fit into `most` bytes together; gives the bytes, or -1.
+fn bytes(counts, sizes: [long], most: long) -> long {
+	var total = long(0)
+	for i in 0..len(counts) {
+		if counts[i]<0||sizes[i]<=0||counts[i]>(most-total)/sizes[i] { return -1 }
+		total += counts[i]*sizes[i]
+	}
+	return total
+}
+
+// Adds the numbers of a list to a mark of 128 bits, which tells two assets apart as long as the program runs.
+fn mark(state: [u64], words: [int]) {
+	var a = state[0]^u64(len(words))
+	var b = state[1]+u64(len(words))
+	unchecked {
+		for w in words {
+			let x = u64(w)&0xffffffff
+			a = (a^x)*0x100000001b3
+			a = a^a>>29
+			b = (b^x)*0x9e3779b185ebca87
+			b = b<<13|b>>51
+		}
+	}
+	state[0] = a
+	state[1] = b
+}
+
+test "a face reaches as far as its shapes push it" {
+	let v = model_draft.DraftVertex {
+		x: 1.0, y: 0.0, z: 0.0, nx: 0.0, ny: 1.0, nz: 0.0, u: 0.0, v: 0.0, tx: 1.0, ty: 0.0, tz: 0.0, tw: 1.0, colour: -1, joints: 3, weights: 255
+	}
+	let row = face_shapes.ShapeRow {
+		vertex: 0, unused1: 0, unused2: 0, unused3: 0, px: 2.0, py: -1.0, pz: 0.0, pw: 0.0, nx: 0.0, ny: 0.0, nz: 0.0, nw: 0.0, tx: 0.0, ty: 0.0
+		tz: 0.0, tw: 0.0
+	}
+	let box: [f32] = array(6, f32(0.0))
+	assert envelope([v], [0, 1], [face_shapes.ShapeLink { shape: 0, row: 0 }], [row], 1, box)
+	assert box[0]<1.0&&box[0]>0.99&&box[3]>3.0&&box[3]<3.01&&box[1]<-1.0&&box[4]>0.0
+	assert !envelope([v], [0, 1], [face_shapes.ShapeLink { shape: 1, row: 0 }], [row], 1, box)
+	assert slots([v])==4
+	let part = BoundPart { lx: 1.0, ly: 0.0, lz: 0.0, hx: 1.0, hy: 0.0, hz: 0.0, first: 0, count: 1, slots: 0, skinned: false }
+	let far = reach([part], box, 1, 4, 64)
+	assert far>2.0&&far<2.01
+	assert reach([part], box, 0, 4, 64)<0.0
+	let out: [f32] = array(6, f32(0.0))
+	assert skinned([mat4(1.0)], [0], [mat4(1.0)], box, out)&&out[0]<0.0&&out[3]>3.0
+	let a: [u64] = [1, 2]
+	let b: [u64] = [1, 2]
+	mark(a, [1, -2, 3])
+	mark(b, [1, -2, 4])
+	assert a[0]!=b[0]&&a[1]!=b[1]
+	assert bytes([2, 3], [4, 8], 32)==32&&bytes([2, 3], [4, 8], 31)<0
+}

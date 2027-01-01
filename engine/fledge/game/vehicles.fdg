@@ -1,0 +1,323 @@
+use game/clones
+use game/game
+use game/num
+use game/pairs
+use game/pools
+use game/vec
+use game/vehicle_controllers
+use game/vehicle_drive
+use game/vehicle_seats
+use game/vehicle_surfaces
+
+const CRASH = 0
+const RUN_OVER = 1
+
+struct VehicleType {
+	type_: long
+	length: num.Num
+	width: num.Num
+	def: vehicle_controllers.VehicleControllerDef
+	seats: vehicle_seats.VehicleSeatsDef
+}
+
+struct VehicleDrive {
+	type_: long
+	controller: vehicle_controllers.VehicleState
+	driver: pools.Entity
+	player: int
+	door_until: long
+	locked: bool
+	deck: int
+	autopilot: bool
+	pilot: vehicle_controllers.VehicleInput
+	seats: vehicle_seats.VehicleSeatState
+	requests: [vehicle_seats.VehicleSeatRequest]
+}
+
+struct DriveRules {
+	enabled: bool
+	meters_per_cell: num.Num
+	enter_range: num.Num
+	exit_speed: num.Num
+	controls: DriveControls
+	crash_min_speed: num.Num
+	crash_damage: num.Num
+	restitution: num.Num
+	run_over_min_speed: num.Num
+	run_over_damage: num.Num
+	wreck_damage: num.Num
+	door_ticks: long
+	door_seconds: num.Num
+	surfaces: vehicle_surfaces.VehicleSurfaceTable
+	vehicles: [VehicleType]
+}
+
+enum DriveControls { Tank, Stick }
+
+fn ordinal_drive_controls(x: DriveControls) -> int {
+	return match x {
+		Tank => 0
+		Stick => 1
+	}
+}
+
+fn drive_controls_of(n: int) -> DriveControls {
+	if n==1 { return DriveControls.Stick }
+	return DriveControls.Tank
+}
+
+struct VehicleFrame {
+	input: vehicle_controllers.VehicleInput
+	contacts: vehicle_controllers.VehicleContacts
+}
+
+struct VehicleSweep {
+	hit: bool
+	impact: num.Num
+	hits: [VehicleHit]
+}
+
+struct VehicleHit {
+	kind: int
+	victim: pools.Entity
+	speed: num.Num
+}
+
+struct VehicleDamage {
+	victim: pools.Entity
+	amount: num.Num
+	by: pools.Entity
+	owner: int
+}
+
+fn new_vehicle_type() -> VehicleType = VehicleType {
+	type_: 0, length: num.one(), width: num.ratio(1,2), def: vehicle_controllers.usual_vehicle(),
+	seats: vehicle_seats.VehicleSeatsDef { seats: [], max_enter_speed: num.of(2), max_exit_speed: num.of(3) }
+}
+
+fn new_vehicle_hit() -> VehicleHit = VehicleHit { kind: CRASH, victim: pools.nobody(), speed: num.zero() }
+
+fn new_vehicle_sweep() -> VehicleSweep {
+	return VehicleSweep {
+		hit: false,
+		impact: num.zero(),
+		hits: []
+	}
+}
+
+fn new_vehicle_drive() -> VehicleDrive {
+	return VehicleDrive {
+		type_: 0,
+		controller: vehicle_controllers.new_vehicle_state(),
+		driver: pools.nobody(),
+		player: 0,
+		door_until: 0,
+		locked: false,
+		deck: -1,
+		autopilot: false,
+		pilot: vehicle_controllers.new_vehicle_input(),
+		seats: vehicle_seats.new_vehicle_seat_state(),
+		requests: []
+	}
+}
+
+fn new_vehicle_frame() -> VehicleFrame {
+	return VehicleFrame {
+		input: vehicle_controllers.new_vehicle_input(),
+		contacts: vehicle_controllers.vehicle_contacts_with([])
+	}
+}
+
+fn new_drive_rules() -> DriveRules {
+	return DriveRules {
+		enabled: false,
+		meters_per_cell: num.of(4),
+		enter_range: num.of(1),
+		exit_speed: num.of(3),
+		controls: DriveControls.Tank,
+		crash_min_speed: num.of(5),
+		crash_damage: num.of(4),
+		restitution: num.ratio(2, 10),
+		run_over_min_speed: num.of(4),
+		run_over_damage: num.of(15),
+		wreck_damage: num.zero(),
+		door_ticks: 0,
+		door_seconds: num.ratio(1, 2),
+		surfaces: vehicle_surfaces.default_vehicle_surfaces(),
+		vehicles: []
+	}
+}
+
+fn clone_drive_rules(x: DriveRules) -> DriveRules = DriveRules { enabled: x.enabled, meters_per_cell: x.meters_per_cell, enter_range: x.enter_range, exit_speed: x.exit_speed, controls: x.controls, crash_min_speed: x.crash_min_speed, crash_damage: x.crash_damage, restitution: x.restitution, run_over_min_speed: x.run_over_min_speed, run_over_damage: x.run_over_damage, wreck_damage: x.wreck_damage, door_ticks: x.door_ticks, door_seconds: x.door_seconds, surfaces: vehicle_surfaces.clone_vehicle_surface_table(x.surfaces), vehicles: clones.clone_list_vehicle_type(x.vehicles) }
+
+fn become_drive_rules(x, from: DriveRules) {
+	x.enabled = from.enabled
+	x.meters_per_cell = from.meters_per_cell
+	x.enter_range = from.enter_range
+	x.exit_speed = from.exit_speed
+	x.controls = from.controls
+	x.crash_min_speed = from.crash_min_speed
+	x.crash_damage = from.crash_damage
+	x.restitution = from.restitution
+	x.run_over_min_speed = from.run_over_min_speed
+	x.run_over_damage = from.run_over_damage
+	x.wreck_damage = from.wreck_damage
+	x.door_ticks = from.door_ticks
+	x.door_seconds = from.door_seconds
+	x.surfaces = vehicle_surfaces.clone_vehicle_surface_table(from.surfaces)
+	x.vehicles = clones.clone_list_vehicle_type(from.vehicles)
+}
+
+fn clone_vehicle_type(x: VehicleType) -> VehicleType = VehicleType { type_: x.type_, length: x.length, width: x.width, def: vehicle_controllers.clone_vehicle_controller_def(x.def), seats: vehicle_seats.clone_vehicle_seats_def(x.seats) }
+
+fn become_vehicle_type(x, from: VehicleType) {
+	x.type_ = from.type_
+	x.length = from.length
+	x.width = from.width
+	x.def = vehicle_controllers.clone_vehicle_controller_def(from.def)
+	x.seats = vehicle_seats.clone_vehicle_seats_def(from.seats)
+}
+
+@c value struct VehicleOccupant {
+	vehicle: pools.Entity
+	type_: long
+	position: vec.V3
+	yaw: num.Num
+	speed: num.Num
+	deck: i16
+}
+
+fn new_vehicle_occupant() -> VehicleOccupant {
+	return VehicleOccupant {
+		vehicle: pools.nobody(),
+		type_: 0,
+		position: vec.V3 { x: num.zero(), y: num.zero(), z: num.zero() },
+		yaw: num.zero(),
+		speed: num.zero(),
+		deck: -1
+	}
+}
+
+fn drive_of(g: game.Game, e: pools.Entity) -> VehicleDrive? {
+	return pools.find(g.vehicle_drive, e)
+}
+
+fn vehicle_of(g: game.Game, driver: pools.Entity) -> pools.Entity {
+	let o = pools.row(g.vehicle_occupant, driver)
+	return o>=0 ? pools.look_at(g.vehicle_occupant, o).vehicle : pools.nobody()
+}
+
+fn stick_pedals(r: DriveRules, s: vehicle_drive.DriveScreenStick, car: vehicle_controllers.VehicleState) -> vehicle_controllers.VehicleInput {
+	return vehicle_drive.vehicle_input_from_stick(r.controls==DriveControls.Tank ? vehicle_drive.DriveStick.Tank : vehicle_drive.DriveStick.Steer, s, car)
+}
+
+fn unseat_driver(g: game.Game, d: VehicleDrive?, driver: pools.Entity, door_until: long) {
+	if d!=none {
+		pairs.the(d).driver = pools.nobody()
+		pairs.the(d).player = 0
+		pairs.the(d).door_until = door_until
+	}
+	if pools.alive(g.living, driver) {
+		pools.drop(g.vehicle_occupant, driver)
+	}
+}
+
+fn is_locked(g: game.Game, e: pools.Entity) -> bool {
+	let d = drive_of2(g, e)
+	return d!=none&&pairs.the(d).locked
+}
+
+fn drive_of2(g: game.Game, e: pools.Entity) -> VehicleDrive? {
+	return pools.look(g.vehicle_drive, e)
+}
+
+fn add_vehicle(g: game.Game, e: pools.Entity, t: VehicleType, position: vec.V3, yaw: num.Num) -> VehicleDrive {
+	let d = new_vehicle_drive()
+	d.type_ = t.type_
+	d.controller = vehicle_controllers.make_vehicle_state(t.def, position, yaw)
+	return pools.place(g.vehicle_drive, e, d)
+}
+
+// The owner column is usually already ordered. A swap removal or
+// restore may break that order. Never reorder the ECS column itself.
+fn _ordered(owner:[pools.Entity]) -> bool {
+	for i in 1..len(owner) { if owner[i].index<owner[i-1].index { return false } }
+	return true
+}
+
+fn _sorted_copy(owner:[pools.Entity]) -> [pools.Entity] {
+	let out = owner[..]
+	pairs.sort_with(out, (a, b) => a.index<b.index)
+	return out
+}
+
+// Only for read-only traversals without a structural change or callback.
+fn borrowed_entities(g:game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner : _sorted_copy(owner)
+}
+
+// A step may remove another vehicle. Keep the original iteration snapshot.
+fn vehicle_entities(g: game.Game) -> [pools.Entity] {
+	let owner = g.vehicle_drive.owner
+	return _ordered(owner) ? owner[..] : _sorted_copy(owner)
+}
+
+fn speed_of(g: game.Game, e: pools.Entity) -> num.Num {
+	let d = drive_of2(g, e)
+	return d!=none ? vehicle_controllers.vehicle_forward_speed(pairs.the(d).controller) : num.zero()
+}
+
+fn set_locked(g: game.Game, e: pools.Entity, locked: bool) -> bool {
+	let d = drive_of(g, e)
+	if d==none {
+		return false
+	}
+	pairs.the(d).locked = locked
+	return true
+}
+
+fn clear_autopilot(g: game.Game, e: pools.Entity) -> bool {
+	let d = drive_of(g, e)
+	if d==none {
+		return false
+	}
+	pairs.the(d).autopilot = false
+	pairs.the(d).pilot = vehicle_controllers.new_vehicle_input()
+	return true
+}
+
+fn set_autopilot(g: game.Game, e: pools.Entity, input: vehicle_controllers.VehicleInput) -> bool {
+	let d = drive_of(g, e)
+	if d==none||!vehicle_controllers.valid(input) {
+		return false
+	}
+	pairs.the(d).autopilot = true
+	pairs.the(d).pilot = vehicle_controllers.clone_vehicle_input(input)
+	return true
+}
+
+fn occupant(car: pools.Entity, d: VehicleDrive) -> VehicleOccupant {
+	return VehicleOccupant {
+		vehicle: car, type_: d.type_, position: d.controller.position, yaw: d.controller.yaw,
+		speed: vehicle_controllers.vehicle_forward_speed(d.controller), deck: d.deck
+	}
+}
+
+fn seat_driver(g: game.Game, vehicle_: pools.Entity, d: VehicleDrive, driver: pools.Entity, player: int, door_until: long) {
+	d.driver = driver
+	d.player = player
+	d.door_until = door_until
+	if pools.alive(g.living, driver) {
+		pools.put(g.vehicle_occupant, driver, occupant(vehicle_, d))
+	}
+}
+
+fn vehicle_drive_with(controller: vehicle_controllers.VehicleState, pilot: vehicle_controllers.VehicleInput, seats: vehicle_seats.VehicleSeatState, requests: [vehicle_seats.VehicleSeatRequest]) -> VehicleDrive {
+	let it = new_vehicle_drive()
+	it.controller = controller
+	it.pilot = pilot
+	it.seats = seats
+	it.requests = requests
+	return it
+}

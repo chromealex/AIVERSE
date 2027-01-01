@@ -34,13 +34,7 @@ inline CaveAuthorityConfig planetCaveConfig(uint64_t id,uint64_t generatorVersio
 }
 // Conservative circumscribed-box sphere test in deterministic body-local
 // fixed coordinates. A small tolerance covers chart frame rounding.
-inline bool cavePlanetFramesMayOverlap(const CavePlanetFrame& a,const CavePlanetFrame& b){
-    if(a.anchor().bodyId!=b.anchor().bodyId)return false;
-    const auto distance=a.originBody()-b.originBody();
-    const auto radius=Real::fromRatio(int64_t(a.anchor().halfExtentCm)+b.anchor().halfExtentCm,100)
-        *Real::fromRatio(1733,1000)+Real::fromRatio(5,100);
-    return distance.lengthSq()<=radius*radius;
-}
+bool cavePlanetFramesMayOverlap(const CavePlanetFrame& a,const CavePlanetFrame& b);
 inline void validatePlanetCaveSet(const CavePlanetAuthoritySet& set){
     if(set.version!=1||set.regions.size()>kMaxPlanetCaveRegions)
         throw std::invalid_argument("Caverns planetary authority set");

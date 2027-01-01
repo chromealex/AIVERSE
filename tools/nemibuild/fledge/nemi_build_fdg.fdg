@@ -1,0 +1,241 @@
+// The code of nemibuild that works with files and programs of this computer and so cannot be in the library of the editor, which
+// Studio on the web has too. Every @export is a C function; the headers next to this file call them (docs/fledge/apps.md).
+use asset_command as assets
+use build_modules as optional
+use command
+use content_pack as contents
+use game_data as data
+use json
+use mcp_server as mcp
+use brand_files as brand
+use platforms
+use plugin_files as native
+use project_use as uses
+use tool_install as setup
+use toolchains as chains
+use unpackers
+
+// ---- programs that a build needs, see BuildTools.h
+
+fn _machine(host, home: str, names, values: [str], flags: int, system: [str], mark, java: str) -> chains.Machine {
+	return chains.Machine {
+		host: host, home: home, names: names, values: values, inherit: flags&1!=0, probe: flags&2!=0, system: system, mark: mark, java: java
+	}
+}
+
+@export(nemi_build_fdg_tools_folder) fn tools_folder(host, home: str, names, values: [str], flags: int, system: [str], mark: str) -> str {
+	return chains.own_folder(_machine(host, home, names, values, flags, system, mark, ""))
+}
+
+@export(nemi_build_fdg_tools_program) fn tools_program(host, home: str, names, values: [str], flags: int, system: [str], mark, name: str) -> str {
+	return chains.program(_machine(host, home, names, values, flags, system, mark, ""), name)
+}
+
+@export(nemi_build_fdg_tools_check) fn tools_check(host, home: str, names, values: [str], flags: int, system: [str], mark, java, target: str) -> [str] {
+	return chains.listed(chains.check(target, _machine(host, home, names, values, flags, system, mark, java)))
+}
+
+@export(nemi_build_fdg_tools_java) fn tools_java(release: str) -> int {
+	return chains.java_version(release)
+}
+
+// Bit 4 of the flags: this computer has an ARM processor.
+@export(nemi_build_fdg_tools_install) fn tools_install(
+	host, home: str, names, values: [str], flags: int, system: [str], mark, java, what: str, say: fn(str), run: fn(str) -> int, start: fn(str), state: fn() -> int
+) -> str {
+	let m = _machine(host, home, names, values, flags, system, mark, java)
+	return setup.install(setup.Work { m: m, arm: flags&4!=0, say: say, run: run, start: start, state: state }, what)
+}
+
+// ---- programs that read archives, see Unpackers.h
+
+// The rows of those found so far and a list of folders to look in, or the file of one manifest.
+@export(nemi_build_fdg_unpackers_find) fn unpackers_find(known, folders: [str], file: str, windows: bool, errors: fn(str)) -> [str] {
+	let s = unpackers.search(windows)
+	if len(known)>0 { s.found = unpackers.all_of(known) }
+	for f in folders { unpackers.look(s, f) }
+	if file!="" { unpackers.load(s, file) }
+	for e in s.errors { errors(e) }
+	let out: [str] = []
+	for u in s.found { unpackers.put(out, u) }
+	return out
+}
+
+@export(nemi_build_fdg_unpackers_usual) fn unpackers_usual(engine, project: str, windows: bool) -> [str] {
+	return unpackers.usual(engine, project, windows)
+}
+
+@export(nemi_build_fdg_unpackers_detect) fn unpackers_detect(known: [str], file: str, say: fn(str)) -> int! {
+	return unpackers.detect(unpackers.all_of(known), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_probe) fn unpacker_probe(row: [str], file: str, say: fn(str)) -> bool! {
+	return unpackers.probe(unpackers.of(row), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_check) fn unpacker_check(row: [str], say: fn(str)) -> bool! {
+	return unpackers.check(unpackers.of(row), say)?
+}
+
+@export(nemi_build_fdg_unpacker_list) fn unpacker_list(row: [str], file: str, say: fn(str)) -> [str]! {
+	return unpackers.list(unpackers.of(row), file, say)?
+}
+
+@export(nemi_build_fdg_unpacker_extract) fn unpacker_extract(row: [str], file, folder: str, say: fn(str)) -> bool! {
+	return unpackers.extract(unpackers.of(row), file, folder, say)?
+}
+
+@export(nemi_build_fdg_unpacker_new) fn unpacker_new(dir, name, engine: str) -> bool! {
+	return unpackers.make(dir, name, engine)?
+}
+
+@export(nemi_build_fdg_folder_files) fn folder_files(root: str, keep, without: [str]) -> [str]! {
+	return unpackers.files(root, keep, without)?
+}
+
+@export(nemi_build_fdg_scratch) fn scratch(base: str) -> str! {
+	return unpackers.scratch(base)?
+}
+
+@export(nemi_build_fdg_quoted) fn quoted(text: str) -> str {
+	return json.quote(text)
+}
+
+// ---- the parts of the engine in a build, see BuildModules.h
+
+@export(nemi_build_fdg_modules_of_rules) fn modules_of_rules(text: [u8]) -> int {
+	return optional.rules_need(text)
+}
+
+@export(nemi_build_fdg_modules_of_map) fn modules_of_map(text: [u8]) -> int {
+	return optional.map_needs(text)
+}
+
+@export(nemi_build_fdg_modules_fx) fn modules_fx(text: [u8]) -> bool {
+	return optional.names_fx(text)
+}
+
+// 0: all of them, 1: those of a list, 2: also those that the data needs.
+@export(nemi_build_fdg_modules_asked) fn modules_asked(game, target: str) -> int! {
+	let c = optional.asked(data.parse(game)?, target)?
+	return c.all ? 0 : c.automatic ? 2 : 1
+}
+
+// The options of CMake, then lines for the log.
+fn _options(o: optional.Options) -> [str] {
+	insert(o.notes, 0, o.flags)
+	return o.notes
+}
+
+@export(nemi_build_fdg_modules_options) fn modules_options(game, target: str, shown: optional.Shown) -> [str]! {
+	return _options(optional.options(data.parse(game)?, target, shown)?)
+}
+
+@export(nemi_build_fdg_modules_of_scene) fn modules_of_scene() -> [str] {
+	return _options(optional.scene_options())
+}
+
+// ---- what the files of a game show, see ProjectUse.h
+
+@export(nemi_build_fdg_project_files) fn project_files(root: str, want: int) -> int {
+	return uses.files_show(root, want)
+}
+
+@export(nemi_build_fdg_project_parts) fn project_parts(root, game: str) -> int! {
+	return uses.parts_needed(root, data.parse(game)?)
+}
+
+@export(nemi_build_fdg_project_roads) fn project_roads(root, game: str) -> bool! {
+	return uses.has_roads(root, data.parse(game)?)
+}
+
+@export(nemi_build_fdg_project_options) fn project_options(root, game, target: str, files, parts: int) -> [str]! {
+	return _options(optional.options(data.parse(game)?, target, uses.shown(files, parts, root))?)
+}
+
+// ---- the build for a platform, see Platforms.h
+
+fn _facts(list: [str]) -> {str: str} {
+	let known: {str: str} = {}
+	for i in 0..len(list)/2 { known[list[2*i]] = list[2*i+1] }
+	return known
+}
+
+// `facts`: name, text, name, text.
+@export(nemi_build_fdg_platform_build) fn platform_build(
+	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts: [str], target: str, say: fn(str), run: fn(str) -> int,
+	ask: fn(str, str, str) -> str
+) -> ! {
+	let m = _machine(host, home, names, values, flags, system, mark, "")
+	platforms.build(platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }, target)?
+}
+
+fn _contents(w: platforms.Work, what: str) -> str! {
+	if what=="content pack" { return contents.make(w)? }
+	if what=="pack folder" { return contents.folder(w)? }
+	return what=="content" ? contents.game(w)? : contents.audio_profile(w)
+}
+
+// The whole command `nemibuild`; gives the code it ends with. `facts` are those that C++ knows.
+@export(nemi_build_fdg_command) fn command_run(
+	host, home: str, names, values: [str], flags: int, system: [str], mark: str, facts, args: [str], say: fn(str), run: fn(str) -> int,
+	ask: fn(str, str, str) -> str
+) -> int! {
+	let m = _machine(host, home, names, values, flags, system, mark, "")
+	let w = platforms.Work { m: m, facts: _facts(facts), say: say, run: run, ask: ask, contents: what => ask(what, "", ""), plugins: native.nobody(m, say) }
+	w.contents = what => _contents(w, what)?
+	return command.run(w, args)?
+}
+
+// Writes plugins.cmake and plugin-notices.txt for a platform into `dir`; for tests, see Plugins.h. Voice and camera ("1" or ""), the
+// texts of Gradle, the Podfile, the number of plugins, their names, notes.
+@export(nemi_build_fdg_plugins_prepare) fn plugins_prepare(mark, engine, project, game, platform, only, dir: str, say: fn(str)) -> [str]! {
+	let s = native.load(_machine("", "", [], [], 0, [], mark, ""), say, engine, project, game, platform, only)?
+	let _ = native.write_cmake(s, dir)?
+	let out = [s.wishes.voice ? "1" : "", s.wishes.camera ? "1" : ""]
+	for x in native.android_texts(s) { push(out, x) }
+	push(out, native.podfile(s, "15.0"))
+	push(out, str(len(s.build.plugins)))
+	for p in s.build.plugins { push(out, p.name) }
+	for x in s.notes { push(out, x) }
+	return out
+}
+
+// Writes the icons and the launch screen of a platform into `dir`, see brand_files.fdg; for tests, see BrandFiles.h. What was written, the
+// number of files, the files, the warnings.
+@export(nemi_build_fdg_brand_files) fn brand_files(project, game, name, program, id, orientation, platform, dir: str, ask: fn(str, str, str) -> str) -> [str]! {
+	let made = brand.Made { files: [], warnings: [] }
+	let doc = data.parse(game)?
+	let g = brand.Game { dir: project, doc: doc, name: name, program: program, id: id, orientation: orientation, ask: ask }
+	let out = [brand.build(g, platform, dir, made)?, str(len(made.files))]
+	for x in made.files { push(out, x) }
+	for x in made.warnings { push(out, x) }
+	return out
+}
+
+// The whole command `assetpipe`; gives the code it ends with. See AssetCommand.h.
+@export(nemi_build_fdg_assets) fn assets_run(engine: str, args: [str], windows: bool, say, note: fn(str), ask: fn(str, str, str) -> str) -> int {
+	return assets.run(assets.Work { say: say, note: note, ask: ask, windows: windows, json: false, engine: engine, project: "", folders: [] }, args)
+}
+
+// The program nemimcp (mcp_server.fdg, tools/mcp/main.cpp): the folder of the engine, the game, the Studio it was told, the port, then "1" or ""
+// for --no-editor and --focus; the tool that builds and the client, which are next to it.
+@export(nemi_build_fdg_mcp_options) fn mcp_options(engine: str, args: [str], port: int, here: str) -> [str] {
+	let o = mcp.options(engine, args, port)
+	return [o.engine, o.game, o.editor, str(o.port), o.no_editor ? "1" : "", o.focus ? "1" : "", mcp.build_tool(here), mcp.game_program(here)]
+}
+
+// The answer to a line or "". `args`: those of the program; `about`: the folder of the engine, that of the game, that of the program, the system, where
+// the token of the editor is, NEMI_NO_FOCUS, the version of the engine and that of its interface. `facts`: two numbers to keep for the next line.
+@export(nemi_build_fdg_mcp_answer) fn mcp_answer(line: str, args: [str], port: int, about: [str], facts: [int], connected: fn() -> bool, connect: fn(int) -> bool, say: fn(str) -> bool, receive: fn(int) -> bool, heard: fn() -> str, close: fn(), token: fn() -> str, start: fn(str) -> bool, wait: fn(int), trouble: fn(str), tools: fn() -> str, call: fn(str, str) -> str) -> str {
+	let host = mcp.Host {
+		connected: connected, connect: connect, say: say, receive: receive, line: heard, close: close, token: token, start: start, wait: wait
+		trouble: trouble, tools: tools, call: call
+	}
+	let o = mcp.options("", args, port)
+	o.engine = about[0] // its full path
+	return mcp.answer(mcp.Server {
+		host: host, options: o, project: about[1], here: about[2], system: about[3], token_path: about[4]
+		no_focus: about[5], version: about[6], api_version: about[7], facts: facts
+		}, line)
+}

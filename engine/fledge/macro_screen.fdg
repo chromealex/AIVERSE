@@ -1,0 +1,242 @@
+// Points of a picture at which MACRO looks at the surface: a few for each pixel, or one for a few pixels, and what the triangle below one of them
+// has there. Nothing is kept for a point: its number gives its place. The renderer finds which triangle is in front.
+const MOST_SIDE = 16384
+
+value struct ScreenRaster {
+	count: long // of points
+	width, height: int // of the picture
+	columns, rows: int // of points
+	step: int // pixels between them, a power of two
+	each: int // 1, 2 or 4 in a pixel, along each side
+	detail: int // 1 to 3, 0 for none
+	limited: bool // a limit made them fewer
+	from_zero: bool // depth starts at 0, not at -1
+	good: bool
+}
+
+// Pixels from the upper left corner, and half of the size of what a point stands for.
+value struct ScreenPlace {
+	x, y, half_x, half_y: f64
+}
+
+fn _good_side(n: int) -> bool { return n>=1&&n<=MOST_SIDE }
+
+fn _good_each(n: int) -> bool { return n==1||n==2||n==4 }
+
+fn _parts(n, by: int) -> int { return (n+by-1)/by }
+
+fn _finite(x: f32) -> bool { return x-x==0.0 }
+
+fn _good(g: ScreenRaster) -> bool {
+	if !_good_side(g.width)||!_good_side(g.height)||g.detail<1||g.detail>3||!_good_each(g.each)||!_good_side(g.step)||g.step&g.step-1!=0||g.step>1&&g.each!=1 {
+		return false
+	}
+	return g.columns==_parts(g.width, g.step)*g.each&&g.rows==_parts(g.height, g.step)*g.each&&g.count==long(g.columns)*long(g.rows)
+}
+
+// The points for a detail: one for 2 x 2 pixels, one for each, 2 x 2 in each; `each` other than 0 says how many. Fewer if they are more than `most`.
+fn raster(width, height, detail, each: int, most: long, from_zero: bool) -> ScreenRaster? {
+	if !_good_side(width)||!_good_side(height)||detail<0||detail>3||each!=0&&!_good_each(each)||most<0||most>4294967296 { return none }
+	var g = ScreenRaster { width: width, height: height, columns: 0, rows: 0, step: 1, each: 1, detail: detail, count: 0, limited: false,
+		from_zero: from_zero, good: true }
+	if detail==0||most==0 {
+		g.limited = detail!=0
+		g.detail = 0
+		return g
+	}
+	if each!=0 { g.each = each } else if detail==1 { g.step = 2 } else if detail==3 { g.each = 2 }
+	while true {
+		g.columns = _parts(width, g.step)*g.each
+		g.rows = _parts(height, g.step)*g.each
+		g.count = long(g.columns)*long(g.rows)
+		if g.count<=most { return g }
+		g.limited = true
+		if g.each>1 { g.each /= 2 } else { g.step *= 2 }
+	}
+	return none
+}
+
+// The place of a point. What the last of a row or column stands for ends with the picture.
+fn place(g: ScreenRaster, number: long) -> ScreenPlace? {
+	if !_good(g)||number<0||number>=g.count { return none }
+	let x = int(number%long(g.columns))
+	let y = int(number/long(g.columns))
+	if g.step==1 {
+		let n = f64(g.each)
+		return ScreenPlace { x: (f64(x)+0.5)/n, y: (f64(y)+0.5)/n, half_x: 0.5/n, half_y: 0.5/n }
+	}
+	let left = x*g.step
+	let top = y*g.step
+	let right = min(left+g.step, g.width)
+	let low = min(top+g.step, g.height)
+	return ScreenPlace { x: f64(left+right)*0.5, y: f64(top+low)*0.5, half_x: f64(right-left)*0.5, half_y: f64(low-top)*0.5 }
+}
+
+fn _good_place(g: ScreenRaster, p: ScreenPlace) -> bool {
+	return p.x>=0.0&&p.x<f64(g.width)&&p.y>=0.0&&p.y<f64(g.height)&&p.half_x>0.0&&p.half_y>0.0&&p.half_x<=f64(g.width)*0.5&&p.half_y<=f64(g.height)*0.5
+}
+
+// Three numbers at `at` as a direction of length 1, false if they are none.
+fn _to_one(a: [f32], at: int) -> bool {
+	let x = f64(a[at])
+	let y = f64(a[at+1])
+	let z = f64(a[at+2])
+	let n = sqrt(x*x+y*y+z*z)
+	if !(n>1e-20)||n-n!=0.0 { return false }
+	a[at] = f32(x/n)
+	a[at+1] = f32(y/n)
+	a[at+2] = f32(z/n)
+	return true
+}
+
+// A corner on the picture in pixels, and 1/w.
+value struct _Corner {
+	x, y, w: f64
+}
+
+fn _corner(c: [f32], at: int, g: ScreenRaster) -> _Corner {
+	let w = 1.0/f64(c[at+15])
+	return _Corner { x: (f64(c[at+12])*w+1.0)*f64(g.width)*0.5, y: (1.0-f64(c[at+13])*w)*f64(g.height)*0.5, w: w }
+}
+
+fn _side(a, b: _Corner, x, y: f64) -> f64 { return (b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x) }
+
+// A point on the border of two triangles belongs to one of them: the one that has it above or to the left.
+fn _owns(a, b: _Corner) -> bool { return b.y<a.y||b.y==a.y&&b.x>a.x }
+
+fn _inside(a, b: _Corner, e, area: f64) -> bool {
+	return area>0.0 ? e>0.0||e==0.0&&_owns(a, b) : e<0.0||e==0.0&&_owns(b, a)
+}
+
+const ROW = 16 // numbers of a corner: position, normal, tangent and the sign of the third direction, place in the pictures, position on the screen
+
+// What a point has of the surface: position, normal, tangent, third direction, place in the pictures, how position changes with a pixel along x and y.
+const FOUND = 20
+
+// How a number at `at` of the corners is mixed: the first one, and parts of what the others differ by.
+fn _mixed(c: [f32], at: int, b, d: f64) -> f64 {
+	let first = f64(c[at])
+	return first+b*(f64(c[at+ROW])-first)+d*(f64(c[at+2*ROW])-first)
+}
+
+fn _change(c: [f32], at: int, b, d: f64) -> f32 {
+	let first = f64(c[at])
+	return f32(b*(f64(c[at+ROW])-first)+d*(f64(c[at+2*ROW])-first))
+}
+
+fn _all_finite(a: [f32]) -> bool {
+	for x in a { if !_finite(x) { return false } }
+	return true
+}
+
+fn _good_corners(c: [f32]) -> bool {
+	if len(c)!=ROW*3||!_all_finite(c) { return false }
+	for i in 0..3 { if c[i*ROW+15]<=0.0||abs(c[i*ROW+9])!=1.0||c[i*ROW+9]!=c[9] { return false } }
+	return true
+}
+
+fn _dot(a: [f32], i, k: int) -> f32 { return a[i]*a[k]+a[i+1]*a[k+1]+a[i+2]*a[k+2] }
+
+// The surface of a triangle at a point, or none if the point is not on it. The depth goes from 0 to 1.
+fn on_triangle(g: ScreenRaster, p: ScreenPlace, c: [f32], out: [f32]) -> f64? {
+	if !_good(g)||!_good_place(g, p)||!_good_corners(c) { return none }
+	let i = _corner(c, 0, g)
+	let j = _corner(c, ROW, g)
+	let k = _corner(c, 2*ROW, g)
+	let area = _side(i, j, k.x, k.y)
+	if area==0.0||area-area!=0.0 { return none }
+	let ei = _side(j, k, p.x, p.y)
+	let ej = _side(k, i, p.x, p.y)
+	let ek = _side(i, j, p.x, p.y)
+	if !_inside(j, k, ei, area)||!_inside(k, i, ej, area)||!_inside(i, j, ek, area) { return none }
+	// The parts of the corners, and how they change with a pixel along x and y.
+	let pi = ei/area
+	let pj = ej/area
+	let pk = ek/area
+	let depth = pi*(f64(c[14])*i.w)+pj*(f64(c[ROW+14])*j.w)+pk*(f64(c[2*ROW+14])*k.w)
+	if !(depth<=1.0)||depth<(g.from_zero ? 0.0 : -1.0) { return none }
+	let xi = -(k.y-j.y)/area*i.w
+	let xj = -(i.y-k.y)/area*j.w
+	let xk = -(j.y-i.y)/area*k.w
+	let yi = (k.x-j.x)/area*i.w
+	let yj = (i.x-k.x)/area*j.w
+	let yk = (j.x-i.x)/area*k.w
+	let q = pi*i.w+pj*j.w+pk*k.w
+	if !(q>0.0)||q-q!=0.0 { return none }
+	let qx = xi+xj+xk
+	let qy = yi+yj+yk
+	let wj = pj*j.w/q
+	let wk = pk*k.w/q
+	let ax = (xj-wj*qx)/q
+	let bx = (xk-wk*qx)/q
+	let ay = (yj-wj*qy)/q
+	let by = (yk-wk*qy)/q
+	for n in 0..3 {
+		out[n] = f32(_mixed(c, n, wj, wk))
+		out[3+n] = f32(_mixed(c, 3+n, wj, wk))
+		out[6+n] = f32(_mixed(c, 6+n, wj, wk))
+		out[14+n] = _change(c, n, ax, bx)
+		out[17+n] = _change(c, n, ay, by)
+	}
+	out[12] = f32(_mixed(c, 10, wj, wk))
+	out[13] = f32(_mixed(c, 11, wj, wk))
+	if !_to_one(out, 3) { return none }
+	let off = _dot(out, 3, 6)
+	for n in 0..3 { out[6+n] = out[6+n]-out[3+n]*off }
+	if !_to_one(out, 6) { return none }
+	let sign = c[9]
+	out[9] = (out[4]*out[8]-out[5]*out[7])*sign
+	out[10] = (out[5]*out[6]-out[3]*out[8])*sign
+	out[11] = (out[3]*out[7]-out[4]*out[6])*sign
+	if !_all_finite(out) { return none }
+	return g.from_zero ? depth : depth*0.5+0.5
+}
+
+fn _near_one(x: f32) -> bool { return abs(x-1.0)<0.001 }
+
+fn good_surface(from: [f32], depth: f64, nx, ny, nz, height: f32) -> bool {
+	if len(from)!=FOUND||!_all_finite(from)||!(depth>=0.0)||!(depth<=1.0)||!(abs(height)<=10.0)||!(nz>=0.0) { return false }
+	if !_near_one(_dot(from, 3, 3))||!_near_one(_dot(from, 6, 6))||!_near_one(_dot(from, 9, 9))||!_near_one(nx*nx+ny*ny+nz*nz) { return false }
+	return abs(_dot(from, 3, 6))<=0.001&&abs(_dot(from, 3, 9))<=0.001&&abs(_dot(from, 6, 9))<=0.001
+}
+
+// Moves a point with the relief and turns its normal with that of the pictures. `out` gets position, normal, half of what it stands for along x and y.
+fn moved(g: ScreenRaster, p: ScreenPlace, from: [f32], depth: f64, nx, ny, nz, height: f32, out: [f32]) -> bool {
+	if !_good(g)||!_good_place(g, p)||!good_surface(from, depth, nx, ny, nz, height) { return false }
+	for k in 0..3 {
+		out[k] = from[k]+from[3+k]*height
+		out[3+k] = from[6+k]*nx+from[9+k]*ny+from[3+k]*nz
+		out[6+k] = from[14+k]*f32(p.half_x)
+		out[9+k] = from[17+k]*f32(p.half_y)
+	}
+	return _to_one(out, 3)&&_all_finite(out)
+}
+
+test "points of a picture and a triangle" {
+	if let g = raster(1921, 1080, 1, 0, 4294967296, true) {
+		assert(g.columns==961&&g.rows==540&&g.step==2)
+		if let p = place(g, 960) { assert(p.x==1920.5&&p.half_x==0.5) } else { assert(false) }
+	} else {
+		assert(false)
+	}
+	if let g = raster(100, 100, 3, 0, 9000, true) {
+		assert(g.limited&&g.step==2&&g.count==2500)
+	} else {
+		assert(false)
+	}
+	assert(raster(0, 100, 3, 0, 9000, true)==none)
+	let corners: [f32] = []
+	for i in 0..3 {
+		let x: f32 = i==1 ? 3.0 : -1.0
+		let y: f32 = i==2 ? 3.0 : -1.0
+		for v in [x, y, 0.5, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1.0, x, y, x, y, 0.5, 1.0] { push(corners, v) }
+	}
+	let found: [f32] = array(20, 0.0)
+	if let g = raster(10, 10, 2, 0, 100, true) {
+		if let p = place(g, 0) {
+			assert((on_triangle(g, p, corners, found)??0.0)==0.5&&abs(found[0]+0.9)<0.00001&&found[10]==1.0)
+			let out: [f32] = array(12, 0.0)
+			assert(moved(g, p, found, 0.5, 0.0, 0.0, 1.0, 0.25, out)&&out[2]==0.75&&out[5]==1.0)
+		}
+	}
+}

@@ -34,12 +34,9 @@ public:
         VideoTexture texture;
         std::shared_ptr<audio::Clip> clip;
         audio::VoiceId voice = audio::kNoVoice;
-        float lastVoiceTime = 0;
-        uint32_t voiceLoops = 0;
-        int64_t stallUs = 0;              // game time the voice clock has stood still
+        VoiceClock heard;
         uint32_t seekSerial = 0;
         bool wasPlaying = false;
-        bool seekPending = false;
         std::string openedPath;
         std::string error;
         VideoSource applied;

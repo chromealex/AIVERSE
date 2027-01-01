@@ -1,0 +1,278 @@
+// Light that moving lamps, the sun and the sky throw back from walls, as light probes see it (engine/render/GiDynamicProbeReference.h,
+// GiDynamicSampling.h). The card does the same in the GI kernel; this is for devices without it and says what is right.
+// GPU-TWIN: engine/render/GiGpuSmallScene.h, compared in tests/render/compute_gpu_gi_fixture.h. SIMD: the rays, in ray_tree.fdg.
+use gi_lattice
+use lit_scene
+use math
+
+value struct GiLamp {
+	key: long
+	place, color, way: vec3 // way: from the lamp
+	radius, power: f32
+	inner, outer: f32 // cosines of the cone; outer up to -1.5: to all sides
+}
+
+value struct GiSky {
+	sun_way, sun_color, sky_color: vec3 // sun_way: to the sun
+	sun, sky: f32
+}
+
+value struct GiSeen {
+	normal, color: vec3
+	distance: f32
+}
+
+// What a ray meets: triangles in one tree, or somebody who is asked (the last is whether normal and colour are wanted).
+struct GiWorld {
+	scene: lit_scene.LitScene
+	asked: bool
+	ask: fn(vec3, vec3, f32, bool) -> GiSeen
+}
+
+value struct GiWork {
+	rays, shadows: long
+}
+
+fn _seen(w: GiWorld, from, way: vec3, limit: f32) -> GiSeen {
+	if w.asked { return w.ask(from, way, limit, true) }
+	let h = lit_scene.seen(w.scene, from, way, limit)
+	return GiSeen { normal: lit_scene.normal(w.scene, h.at), color: lit_scene.color(w.scene, h.at), distance: h.distance }
+}
+
+fn _way(w: GiWorld, from, way: vec3, limit: f32) -> f32 {
+	return w.asked ? w.ask(from, way, limit, false).distance : lit_scene.seen(w.scene, from, way, limit).distance
+}
+
+fn _positive(x: f32) -> f32 = x>0.0 ? x : 0.0
+
+fn _colour(c: vec3) -> bool = gi_lattice.finite3(c)&&c.x>=0.0&&c.y>=0.0&&c.z>=0.0&&c.x<=10000.0&&c.y<=10000.0&&c.z<=10000.0
+
+fn _power(x: f32) -> bool = gi_lattice.finite(x)&&x>=0.0&&x<=10000.0
+
+fn good_sky(s: GiSky) -> bool {
+	return _colour(s.sun_color)&&_colour(s.sky_color)&&_power(s.sun)&&_power(s.sky)&&gi_lattice.finite3(s.sun_way)&&_unit(s.sun_way)
+}
+
+fn _unit(v: vec3) -> bool = abs(dot(v, v)-f32(1.0))<f32(0.002)
+
+fn cone(l: GiLamp) -> bool = l.outer>-1.5
+
+fn good_lamp(l: GiLamp) -> bool {
+	if !gi_lattice.finite3(l.place)||!_colour(l.color)||!gi_lattice.finite(l.radius)||l.radius<=0.0||l.radius>1000.0 { return false }
+	if !_power(l.power)||!gi_lattice.finite(l.outer)||!gi_lattice.finite(l.inner) { return false }
+	return !cone(l)||gi_lattice.finite3(l.way)&&_unit(l.way)&&l.outer>=-1.0&&l.outer<1.0&&l.inner>=l.outer&&l.inner<=1.0
+}
+
+// 0: the lamps can be used and are in the order of their keys now; 1: a number is wrong; 2: a key comes twice.
+fn arrange(lamps: [GiLamp]) -> int {
+	for l in lamps { if !good_lamp(l) { return 1 } }
+	sort_by(lamps, (a, b) => key_before(a.key, b.key))
+	for i in 1..len(lamps) { if lamps[i].key==lamps[i-1].key { return 2 } }
+	return 0
+}
+
+// The keys are numbers without a sign.
+fn key_before(a, b: long) -> bool = (a<0)==(b<0) ? a<b : b<0
+
+fn _same3(a, b: vec3) -> bool = a.x==b.x&&a.y==b.y&&a.z==b.z
+
+fn _same(a, b: GiLamp) -> bool {
+	return _same3(a.place, b.place)&&_same3(a.color, b.color)&&_same3(a.way, b.way)&&a.radius==b.radius&&a.power==b.power&&a.inner==b.inner&&a.outer==b.outer
+}
+
+// Marks the probes that see light of a lamp that came, went or changed, and gives their slots.
+fn lamps_changed(slots: [gi_lattice.GiSlot], l: gi_lattice.GiLattice, before, now: [GiLamp], reach: f32, serial: long) -> [int] {
+	var parts: [GiLamp] = []
+	_differ(before, now, parts)
+	_differ(now, before, parts)
+	if len(parts)==0 { return [] }
+	let out = array(len(slots)*len(parts), 0)
+	var n = 0
+	for lamp in parts {
+		let r = lamp.radius+reach
+		n = gi_lattice.mark(slots, l, lamp.place-vec3(r), lamp.place+vec3(r), 0.0, 1, serial+long(n), out, n)
+	}
+	return out[..n]
+}
+
+fn _differ(all, others: [GiLamp], out: [GiLamp]) {
+	var k = 0
+	for l in all {
+		while k<len(others)&&key_before(others[k].key, l.key) { k += 1 }
+		if k>=len(others)||others[k].key!=l.key||!_same(others[k], l) { push(out, l) }
+	}
+}
+
+// Rays that are evenly spread over a ball.
+fn ways(many: int) -> [vec3] {
+	let out = array(many, vec3(0.0))
+	for i in 0..many {
+		let y: f32 = f32(1.0)-f32(2.0)*(f32(i)+f32(0.5))/f32(many)
+		let turn: f32 = f32(i)*f32(2.3999631)
+		let r: f32 = sqrt(_positive(f32(1.0)-y*y))
+		let x: f32 = r*math.cos(turn)
+		let z: f32 = r*math.sin(turn)
+		out[i] = vec3(x, y, z)
+	}
+	return out
+}
+
+fn _tint(a, b: vec3) -> vec3 = vec3(a.x*b.x, a.y*b.y, a.z*b.z)
+
+// Works out the probes of the tickets into `rows`, three for a probe: the light of a colour as constant, x, y, z.
+fn update(w: GiWorld, tickets: [gi_lattice.GiTicket], lamps: [GiLamp], sky: GiSky, rays: int, reach: f32, rows: [vec4]) -> GiWork {
+	var shadows: long = 0
+	if len(lamps)==0&&sky.sun<=0.0&&sky.sky<=0.0 {
+		for t in tickets { for c in 0..3 { rows[3*t.at+c] = vec4(0.0) } }
+		return GiWork { rays: 0, shadows: 0 }
+	}
+	let around = ways(rays)
+	for t in tickets {
+		var red = vec4(0.0)
+		var green = vec4(0.0)
+		var blue = vec4(0.0)
+		for way in around {
+			let h = _seen(w, t.place, way, reach)
+			if h.distance>=reach||h.distance<=f32(0.05)||dot(h.normal, h.normal)<f32(0.5) { continue }
+			let normal: vec3 = dot(h.normal, -way)<0.0 ? -h.normal : h.normal // the side that the probe sees
+			let at = t.place+way*h.distance+normal*f32(0.03)
+			var light = vec3(0.0)
+			for l in lamps {
+				if l.power==0.0 { continue }
+				let to = l.place-at
+				let d2 = dot(to, to)
+				if d2<f32(0.0025)||d2>=l.radius*l.radius { continue }
+				let d: f32 = sqrt(d2)
+				let toward = to*(f32(1.0)/d)
+				let facing = _positive(dot(normal, toward))
+				if facing==0.0 { continue }
+				var part: f32 = 1.0
+				if cone(l) {
+					let wide = l.inner-l.outer>f32(1e-5) ? l.inner-l.outer : f32(1e-5)
+					part = (dot(l.way, -toward)-l.outer)/wide
+					if part<=0.0 { continue }
+					if part>1.0 { part = 1.0 }
+				}
+				shadows += 1
+				if _way(w, at, toward, d)<d-f32(0.03) { continue }
+				var fall = f32(1.0)-d2/(l.radius*l.radius)
+				fall = fall*fall
+				light += _tint(l.color, h.color)*(l.power*facing*part*fall/(f32(1.0)+d2))
+			}
+			// Sun and sky light the wall, not the probe: only what the wall throws back counts.
+			if sky.sun>0.0 {
+				let facing = _positive(dot(normal, sky.sun_way))
+				if facing>0.0 {
+					shadows += 1
+					if _way(w, at, sky.sun_way, reach)>=reach-f32(0.03) { light += _tint(sky.sun_color, h.color)*(sky.sun*facing) }
+				}
+			}
+			if sky.sky>0.0 {
+				let facing = _positive(normal.y)
+				if facing>0.0 {
+					shadows += 1
+					if _way(w, at, vec3(0.0, 1.0, 0.0), reach)>=reach-f32(0.03) { light += _tint(sky.sky_color, h.color)*(sky.sky*facing) }
+				}
+			}
+			red = _with(red, light.x/f32(rays), way)
+			green = _with(green, light.y/f32(rays), way)
+			blue = _with(blue, light.z/f32(rays), way)
+		}
+		rows[3*t.at] = red
+		rows[3*t.at+1] = green
+		rows[3*t.at+2] = blue
+	}
+	return GiWork { rays: long(rays)*long(len(tickets)), shadows: shadows }
+}
+
+fn _with(sum: vec4, v: f32, way: vec3) -> vec4 {
+	let d = f32(2.0)*v
+	return vec4(sum.x+v, sum.y+d*way.x, sum.z+d*way.y, sum.w+d*way.z)
+}
+
+fn _light(row: vec4, n: vec3) -> f32 = _positive(row.x+row.y*n.x+row.z*n.y+row.w*n.z)
+
+// The light of a probe for a surface that is turned to n.
+fn shown(rows: [vec4], at: int, n: vec3) -> vec3 = vec3(_light(rows[3*at], n), _light(rows[3*at+1], n), _light(rows[3*at+2], n))
+
+fn _clamp(x, low, high: f32) -> f32 = x<low ? low : x>high ? high : x
+
+fn _less(a, b: f32) -> f32 = b<a ? b : a
+
+// The light at a place between four probes, the corners of a tetrahedron, as the shader takes it. It fades out at the edge.
+fn sample(rows: [vec4], l: gi_lattice.GiLattice, place, normal: vec3) -> vec3 {
+	let c = (place-l.origin)*(f32(1.0)/l.spacing)-vec3(0.5)
+	let x = f32(l.x)
+	let y = f32(l.y)
+	let z = f32(l.z)
+	if c.x<-0.5||c.y<-0.5||c.z<-0.5||c.x>x-0.5||c.y>y-0.5||c.z>z-0.5 { return vec3(0.0) }
+	let edge = _less(_less(_less(c.x+0.5, x-0.5-c.x), _less(c.y+0.5, y-0.5-c.y)), _less(c.z+0.5, z-0.5-c.z))
+	let fade = _clamp(edge*2.0, 0.0, 1.0)
+	let px = _clamp(c.x, 0.0, x-1.0)
+	let py = _clamp(c.y, 0.0, y-1.0)
+	let pz = _clamp(c.z, 0.0, z-1.0)
+	let ix = int(px)
+	let iy = int(py)
+	let iz = int(pz)
+	let f = vec3(px-f32(ix), py-f32(iy), pz-f32(iz))
+	// from the first probe a step along the axis with the largest part, then the middle one, then the last
+	let first = f.x>=f.y ? (f.x>=f.z ? 0 : 2) : f.y>=f.z ? 1 : 2
+	var last = f.x<=f.y ? (f.x<=f.z ? 0 : 2) : f.y<=f.z ? 1 : 2
+	if first==last { last = (first+2)%3 }
+	let middle = 3-first-last
+	let step_x = ix+1<l.x ? 1 : 0
+	let step_y = iy+1<l.y ? l.x : 0
+	let step_z = iz+1<l.z ? l.x*l.y : 0
+	let a = _axis(f, first)
+	let b = _axis(f, middle)
+	let d = _axis(f, last)
+	var at = ix+l.x*(iy+l.y*iz)
+	var out = vec3(0.0)
+	if f32(1.0)-a>0.0 { out += shown(rows, at, normal)*(f32(1.0)-a) }
+	at += first==0 ? step_x : first==1 ? step_y : step_z
+	if a-b>0.0 { out += shown(rows, at, normal)*(a-b) }
+	at += middle==0 ? step_x : middle==1 ? step_y : step_z
+	if b-d>0.0 { out += shown(rows, at, normal)*(b-d) }
+	at += last==0 ? step_x : last==1 ? step_y : step_z
+	if d>0.0 { out += shown(rows, at, normal)*d }
+	return out*fade
+}
+
+fn _axis(v: vec3, axis: int) -> f32 = axis==0 ? v.x : axis==1 ? v.y : v.z
+
+value struct GiLayers {
+	base, moving, screen: vec3 // light that is baked or told, from moving lamps, from the picture before
+	open: f32 // 0..1
+}
+
+value struct GiMixed {
+	shown, whole: vec3 // with and without what is hidden
+}
+
+// The layers of light that comes from walls, put together. One of the baked ones only: their sum would count the same light twice.
+fn mix(l: GiLayers) -> GiMixed {
+	let whole = l.base+l.moving+l.screen
+	return GiMixed { shown: whole*l.open, whole: whole }
+}
+
+fn good_light(v: vec3) -> bool = gi_lattice.finite3(v)&&v.x>=0.0&&v.y>=0.0&&v.z>=0.0
+
+test "a red lamp makes a white wall red" {
+	let tris = [lit_scene.LitTri { a: vec3(-4.0, -4.0, 1.0), b: vec3(4.0, -4.0, 1.0), c: vec3(4.0, 4.0, 1.0), surface: 0 }, lit_scene.LitTri { a: vec3(-4.0, -4.0, 1.0), b: vec3(4.0, 4.0, 1.0), c: vec3(-4.0, 4.0, 1.0), surface: 0 }]
+	let world = _world(tris)
+	let lamp = GiLamp { key: 1, place: vec3(0.0), color: vec3(1.0, 0.0, 0.0), way: vec3(0.0, -1.0, 0.0), radius: 4.0, power: 50.0, inner: -2.0, outer: -2.0 }
+	let dark = GiSky { sun_way: vec3(0.0, 1.0, 0.0), sun_color: vec3(1.0), sky_color: vec3(1.0), sun: 0.0, sky: 0.0 }
+	let rows = array(3, vec4(0.0))
+	let work = update(world, [gi_lattice.GiTicket { revision: 0, place: vec3(0.0), at: 0, reasons: 1 }], [lamp], dark, 64, 6.0, rows)
+	assert work.rays==64
+	assert shown(rows, 0, vec3(0.0, 0.0, 1.0)).x>0.1
+	assert shown(rows, 0, vec3(0.0, 0.0, 1.0)).y==0.0
+}
+
+fn _world(tris: [lit_scene.LitTri]) -> GiWorld {
+	let rays = lit_scene.rays_of(tris)
+	let nodes = lit_scene.build(tris, rays)
+	return GiWorld { scene: lit_scene.scene(nodes, rays, tris, [vec3(1.0)]), asked: false, ask: _nothing }
+}
+
+fn _nothing(from, way: vec3, limit: f32, all: bool) -> GiSeen = GiSeen { normal: vec3(0.0), color: vec3(0.0), distance: limit }

@@ -1,0 +1,48 @@
+// Colours of the interface when it is blended in linear light (engine/ui/UiColor.h).
+//
+// GPU-TWIN: exempt: once for each picture of the interface when it is loaded, a table for each byte.
+// SIMD: exempt: the same table.
+use math
+
+// The curves of IEC 61966-2-1, as shaders and graphics cards have them.
+fn linear(c: f32) -> f32 = c<=0.04045 ? c/12.92 : math.pow((c+0.055)/1.055, f32(2.4))
+
+fn encoded(light: f32) -> f32 {
+	let l = math.clamp(light, 0.0, 1.0)
+	return l<=0.0031308 ? l*12.92 : 1.055*math.pow(l, f32(1.0)/2.4)-0.055
+}
+
+const _CELLS = 4096
+
+let _light = map(range(0, 256), i => linear(f32(i)/255.0)) // of each byte
+let _bounds = map(range(0, 255), i => linear((f32(i)+0.5)/255.0)) // the least light of the byte after i
+let _first = map(range(0, _CELLS+1), i => count(_bounds, b => b<=f32(i)/f32(_CELLS))) // the byte at each step of the light
+
+// Colours of RGBA pixels times their alpha in linear light, written as sRGB again, for a texture that the card decodes before it filters.
+fn premultiply(pixels: [u8]) {
+	for i in 0..len(pixels)/4 {
+		let p = i*4
+		let a = pixels[p+3]
+		if a==255 { continue }
+		if a==0 {
+			pixels[p] = 0
+			pixels[p+1] = 0
+			pixels[p+2] = 0
+			continue
+		}
+		let share = f32(a)/255.0
+		for c in p..p+3 {
+			let light = _light[pixels[c]]*share
+			var code = _first[int(light*f32(_CELLS))]
+			while code<255&&_bounds[code]<=light { code += 1 }
+			pixels[c] = code
+		}
+	}
+}
+
+test "every byte comes back, half a white is 188" {
+	for i in 0..256 { assert int(math.round(encoded(linear(f32(i)/255.0))*255.0))==i }
+	let p: [u8] = [255, 255, 255, 128, 9, 9, 9, 0, 7, 8, 9, 255]
+	premultiply(p)
+	assert p[0]==188&&p[3]==128&&p[4]==0&&p[8]==7
+}

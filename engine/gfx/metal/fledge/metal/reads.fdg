@@ -1,0 +1,210 @@
+// What comes back from the GPU. A read copies into a buffer inside a command buffer and waits for nothing; a later frame gives the bytes
+// to C++.
+use metal/api as m
+use metal/buffers
+use metal/state as s
+use metal/textures
+use objc
+
+const SMALL: long = 65536 // most bytes of a buffer
+const PICTURE: long = 67108864
+const TEXTURE: long = 268435456
+
+fn _fault(d: s.Device, why: str) -> bool {
+	d.host.fault(why)
+	return false
+}
+
+fn _waiting(d: s.Device, kind: int) -> int { return count(d.reads, r => r.kind==kind) }
+
+fn _bgra(native: long) -> bool { return native==m.PF_BGRA8_UNORM||native==m.PF_BGRA8_UNORM_SRGB }
+
+fn _rgba(native: long) -> bool { return native==m.PF_RGBA8_UNORM||native==m.PF_RGBA8_UNORM_SRGB }
+
+// A rectangle of a texture; `pixel`: its bytes.
+fn _start(
+	d: s.Device, cb, tex: objc.id, slice, level, x, y, z, w, h, pixel: long, kind: int, ticket: long, swap, opaque: bool
+) -> s.Read! {
+	let bytes = w*pixel
+	let pitch = textures.padded(bytes)
+	let to = s.new_shared(d, pitch*h)
+	if objc.is_nil(to) { fail("Metal: texture readback staging buffer allocation failed") }
+	let blit = m.blit_encoder(cb)
+	if objc.is_nil(blit) { fail("Metal: cannot begin texture readback blit") }
+	m.copy_texture_to_buffer(blit, tex, slice, level, x, y, z, w, h, 1, to, 0, pitch, pitch*h)
+	m.end_encoding(blit)
+	return s.Read { command: cb, buffer: to, kind, ticket, w, h, pitch, bytes, swap, opaque }
+}
+
+fn _keep(d: s.Device, r: s.Read!) -> bool {
+	if let read = r {
+		push(d.reads, read)
+		return true
+	} else e { return _fault(d, e) }
+}
+
+fn texture(d: s.Device, id, level, layer: int, ticket, pixel: long) -> bool {
+	if !s.between(d)||!d.healthy||!textures.has(d, id)||_waiting(d, s.READ_TEXTURES)>=32||pixel<1 { return false }
+	let t = d.textures[id-1]
+	let volume = t.dimension==s.D3
+	if t.samples!=1||t.dimension==s.D1||level<0||level>=t.levels { return false }
+	if layer<0||layer>=(volume ? max(1, t.depth>>level) : t.layers) { return false }
+	let w = max(1, t.w>>level)
+	let h = max(1, t.h>>level)
+	if textures.padded(w*pixel)*h>TEXTURE { return false }
+	let slice = volume ? 0 : layer
+	return _keep(d, _start(d, d.cmd, t.tex, slice, level, 0, 0, volume ? layer : 0, w, h, pixel, s.READ_TEXTURES, ticket, _bgra(t.native), false))
+}
+
+fn _flat(t: s.Texture, format: int) -> bool { return t.format==format&&t.dimension==s.D2&&t.samples==1&&t.w<=4096&&t.h<=4096 }
+
+fn depth(d: s.Device, id: int, ticket: long) -> bool {
+	if !s.between(d)||!textures.has(d, id)||_waiting(d, s.READ_DEPTH)>=8||!_flat(d.textures[id-1], s.DEPTH) { return false }
+	let t = d.textures[id-1]
+	if textures.padded(long(t.w)*4)*t.h>PICTURE { return false }
+	return _keep(d, _start(d, d.cmd, t.tex, 0, 0, 0, 0, 0, t.w, t.h, 4, s.READ_DEPTH, ticket, false, false))
+}
+
+fn color(d: s.Device, id: int, ticket: long) -> bool {
+	if !s.between(d)||!textures.has(d, id)||_waiting(d, s.READ_COLOR)>=8||!_flat(d.textures[id-1], s.RGBA8) { return false }
+	let t = d.textures[id-1]
+	if t.native!=m.PF_BGRA8_UNORM||t.usage&m.USE_TARGET==0||textures.padded(long(t.w)*4)*t.h>PICTURE { return false }
+	return _keep(d, _start(d, d.cmd, t.tex, 0, 0, 0, 0, 0, t.w, t.h, 4, s.READ_COLOR, ticket, true, false))
+}
+
+fn capture(d: s.Device, id: int, ticket: long) -> bool {
+	if !s.between(d)||!textures.has(d, id) { return false }
+	let t = d.textures[id-1]
+	if !_bgra(t.native)&&!_rgba(t.native)||t.w>8192||t.h>8192||t.samples!=1 { return false }
+	return _keep(d, _start(d, d.cmd, t.tex, 0, 0, 0, 0, 0, t.w, t.h, 4, s.READ_CAPTURES, ticket, _bgra(t.native), false))
+}
+
+// One pixel, counted from the top left corner. Without a texture: the depth of the screen.
+fn pixel(d: s.Device, id, x, y: int, ticket: long, deep: bool) -> bool {
+	if !s.between(d)||_waiting(d, s.READ_BUFFERS)>=32||x<0||y<0 { return false }
+	var from = d.depth
+	var w = d.depth_w
+	var h = d.depth_h
+	var swap = false
+	if id!=0 {
+		if !textures.has(d, id) { return false }
+		let t = d.textures[id-1]
+		if t.samples!=1||t.format!=(deep ? s.DEPTH : s.RGBA8)||!deep&&t.usage&m.USE_TARGET==0 { return false }
+		from = t.tex
+		w = t.w
+		h = t.h
+		swap = _bgra(t.native)
+	} else if !deep { return false }
+	if objc.is_nil(from)||x>=w||y>=h||deep&&!d.healthy { return false }
+	return _keep(d, _start(d, d.cmd, from, 0, 0, x, y, 0, 1, 1, 4, s.READ_BUFFERS, ticket, swap, false))
+}
+
+fn buffer(d: s.Device, id: int, at, size, ticket: long) -> bool {
+	if !s.between(d)||!d.healthy||!buffers.has(d, id)||size<1||size>SMALL||_waiting(d, s.READ_BUFFERS)>=32 { return false }
+	let b = d.buffers[id-1]
+	if at<0||at>b.size||size>b.size-at { return false }
+	let to = s.new_shared(d, size)
+	let blit = objc.is_nil(to) ? to : s.blit(d)
+	if objc.is_nil(blit) { return false }
+	m.copy_buffer(blit, buffers.current(d, b), at, to, 0, size)
+	m.end_encoding(blit)
+	push(d.reads, s.Read {
+		command: d.cmd, buffer: to, kind: s.READ_BUFFERS, ticket, w: size, h: 0, pitch: size, bytes: size, swap: false, opaque: false
+	})
+	return true
+}
+
+// ---- to C++
+
+const GREEN_ALPHA = -16711936 // 0xFF00FF00
+const ALPHA = -16777216
+
+fn _swapped(to, from: ptr, count: long, opaque: bool) {
+	for i in 0..count {
+		let v = m.get_int(from, i)
+		let turned = v&GREEN_ALPHA|v>>16&255|(v&255)<<16
+		m.put_int(to, i, opaque ? turned|ALPHA : turned)
+	}
+}
+
+fn _give(d: s.Device, r: s.Read) {
+	let fine = m.status(r.command)==m.STATUS_COMPLETED
+	let to = d.host.room(r.ticket, fine ? r.w : 0, fine ? r.h : 0, fine ? r.bytes*max(r.h, 1) : 0)
+	if !fine||m.is_null(to) { return }
+	let from = m.contents(r.buffer)
+	for y in 0..max(r.h, 1) {
+		let line = m.offset(from, y*r.pitch)
+		if r.swap { _swapped(m.offset(to, y*r.bytes), line, r.w, r.opaque) } else { m.copy(m.offset(to, y*r.bytes), line, r.bytes) }
+	}
+}
+
+// C++ calls what waits for the bytes after this, so new reads cannot get between.
+fn deliver(d: s.Device) {
+	var i = 0
+	while i<len(d.reads) {
+		let r = d.reads[i]
+		if m.status(r.command)<m.STATUS_COMPLETED {
+			i++
+			continue
+		}
+		_give(d, r)
+		remove(d.reads, i)
+	}
+}
+
+// A film needs every picture of the screen, so it waits for the last.
+fn film(d: s.Device) {
+	if !d.set.clip { return }
+	for i in 0..len(d.reads) {
+		let r = d.reads[i]
+		if r.kind!=s.READ_SCREEN { continue }
+		if s.wait(d, r.command, "offline frame readback") { return }
+		if m.status(r.command)<m.STATUS_COMPLETED {
+			d.host.say("[metal] offline frame readback timed out")
+			d.host.room(r.ticket, 0, 0, 0)
+			remove(d.reads, i)
+		}
+		return
+	}
+}
+
+// The drawable, before it is shown.
+fn screen(d: s.Device, tex: objc.id, ticket: long) {
+	let r = _start(d, d.cmd, tex, 0, 0, 0, 0, 0, m.width(tex), m.height(tex), 4, s.READ_SCREEN, ticket, true, true)
+	if !_keep(d, r) { d.host.room(ticket, 0, 0, 0) }
+}
+
+// ---- at once: this waits for the GPU
+
+fn buffer_now(d: s.Device, id: int, size: long, to: ptr) -> bool {
+	if d.recording||!buffers.has(d, id)||size<1||size>d.buffers[id-1].size { return false }
+	let shared = s.new_shared(d, size)
+	let cb = m.command_buffer(d.queue)
+	if objc.is_nil(shared)||objc.is_nil(cb) { return false }
+	let blit = m.blit_encoder(cb)
+	if objc.is_nil(blit) { return false }
+	m.copy_buffer(blit, buffers.current(d, d.buffers[id-1]), 0, shared, 0, size)
+	m.end_encoding(blit)
+	m.commit(cb)
+	if !s.wait(d, cb, "readBuffer") { return false }
+	m.copy(to, m.contents(shared), size)
+	return true
+}
+
+fn color_now(d: s.Device, id: int, ticket: long) -> bool {
+	if d.recording||!textures.has(d, id) { return false }
+	let t = d.textures[id-1]
+	if !_bgra(t.native)&&!_rgba(t.native) { return false }
+	let cb = m.command_buffer(d.queue)
+	if objc.is_nil(cb) { return false }
+	let made = _start(d, cb, t.tex, 0, 0, 0, 0, 0, t.w, t.h, 4, s.READ_COLOR, ticket, _bgra(t.native), false)
+	if let r = made {
+		m.commit(cb)
+		if !s.wait(d, cb, "diagnostic colour readback") {
+			let e = m.error(cb)
+			return _fault(d, objc.is_nil(e) ? "diagnostic color readback incomplete" : objc.text(m.description(e)))
+		}
+		_give(d, r)
+		return true
+	} else e { return _fault(d, e) }
+}

@@ -1,0 +1,403 @@
+// Which clusters of a STRATA model are in the memory of the graphics card and where. The clusters of all parts have numbers one after the other.
+// A cluster comes only with all children of its parent, so that something can always be shown; the memory of one that goes is free when the card has
+// finished the frame. engine/render/StrataIndexResidency.h copies what this decides.
+// GPU-TWIN: exempt (decides what is copied to the graphics card and waits for it)
+use encoding
+use strata_tree
+
+const TREE = 5 // numbers of a cluster: parent (-1: a root), first child, children, indices, vertices of its own (0: those of the model)
+const PLACE = 2 // of where it is: first, count (0: it is not there)
+const _VERTEX = 60 // bytes
+
+// How much of `room` bytes each model of a scene gets, in all: first what its roots need, then of the rest by what it could use. `order` gets the
+// models as they were served, those with small roots first, `bytes` what each of these gets, 0 if its roots have no room. 0 for `room` is no limit.
+fn share(names: [str], roots, most: [u64], room: u64, order: [int], bytes: [u64]) {
+	let sorted = range(0, len(names))
+	sort_by(sorted, (a, b) => roots[a]<roots[b]||roots[a]==roots[b]&&names[a]<names[b])
+	var left = room
+	for i in 0..len(sorted) {
+		let m = sorted[i]
+		order[i] = m
+		bytes[i] = 0
+		if names[m]==""||roots[m]==0||roots[m]>most[m] { continue }
+		if room==0 {
+			bytes[i] = most[m]
+		} else {
+			if roots[m]>left { continue }
+			bytes[i] = roots[m]
+			left -= roots[m]
+		}
+	}
+	if room==0 { return }
+	var wanted: u128 = 0
+	for i in 0..len(sorted) {
+		if bytes[i]>0 { wanted += u128(most[sorted[i]]-bytes[i]) }
+	}
+	if wanted==0 { return }
+	let spare = u128(left)
+	for i in 0..len(sorted) {
+		if bytes[i]==0 { continue }
+		let more = u128(most[sorted[i]]-bytes[i])
+		let part = u64(min(min(spare*more/wanted, more), u128(left)))
+		bytes[i] += part
+		left -= part
+	}
+	for i in 0..len(sorted) { // what the division left over
+		if bytes[i]==0||left==0 { continue }
+		let part = min(most[sorted[i]]-bytes[i], left)
+		bytes[i] += part
+		left -= part
+	}
+}
+
+// Adds a part whose first cluster has the number `begin` to `tree`, and gives the bytes that its roots need. strata_tree.complete() was true for it.
+fn part(nodes: [int], numbers, boxes: [f32], roots: [int], begin: int, tree: [int]) -> long! {
+	let count = len(nodes)/strata_tree.WIDTH
+	for i in 0..count { tree[(begin+i)*TREE] = -1 }
+	for i in 0..count {
+		let from = i*strata_tree.WIDTH
+		let to = (begin+i)*TREE
+		let child = nodes[from]
+		let children = nodes[from+1]
+		tree[to+1] = children>0 ? begin+child : -1
+		tree[to+2] = children
+		tree[to+3] = nodes[from+3]
+		tree[to+4] = 0
+		for k in child..child+children {
+			tree[(begin+k)*TREE] = begin+i
+			if numbers[from+5]<numbers[k*strata_tree.WIDTH+5] { fail("nonconservative streaming parent LOD error") }
+			for a in 0..3 {
+				if boxes[i*6+a]>boxes[k*6+a]||boxes[i*6+3+a]<boxes[k*6+3+a] { fail("streamed parent bounds omit child") }
+			}
+		}
+	}
+	var bytes: long = 0
+	for root in roots { bytes += long(nodes[root*strata_tree.WIDTH+3])*4 }
+	return bytes
+}
+
+fn _bytes(tree: [int], id: int) -> long { return long(tree[id*TREE+3])*4 }
+
+fn _own(tree: [int], id: int) -> long { return long(tree[id*TREE+4])*_VERTEX }
+
+// The clusters from `id` to its root.
+fn _way(tree: [int], id: int, out: [int]) -> int {
+	var count = 0
+	var at = id
+	while at>=0 {
+		if count==len(out) { push(out, at) } else { out[count] = at }
+		count += 1
+		at = tree[at*TREE]
+	}
+	return count
+}
+
+// Which clusters should be there: the roots, and those that are asked for with all clusters on the way to them, the most urgent first, as long as
+// they fit into `room` bytes of indices and `own_room` of vertices. `order` gets the clusters as they were served, `wanted` 1 for each that should be
+// there. How many did not fit, or -1 if the roots do not or -2 if a number is not good.
+fn want(tree, roots, asked: [int], urgent: [f32], room, own_room: long, order: [int], wanted: [u8]) -> int {
+	for i in 0..len(wanted) { wanted[i] = 0 }
+	var bytes: long = 0
+	var own: long = 0
+	for root in roots {
+		wanted[root] = 1
+		bytes += _bytes(tree, root)
+		own += _own(tree, root)
+	}
+	if bytes>room||own>own_room { return -1 }
+	let keys: [long] = array(len(asked), 0) // the bits of a float that is not negative grow with it
+	for i in 0..len(asked) {
+		if urgent[i]-urgent[i]!=0.0||urgent[i]<0.0 { return -2 }
+		keys[i] = (0x7fffffff-long(encoding.f32_bits(f64(urgent[i]+0.0))))<<32|long(asked[i])
+	}
+	sort(keys)
+	let way: [int] = []
+	var left = 0
+	for i in 0..len(keys) {
+		let id = int(keys[i]&0x7fffffff)
+		order[i] = id
+		if wanted[id]!=0 { continue }
+		let depth = _way(tree, id, way)-1
+		for down in 0..depth {
+			let k = depth-down
+			let child = tree[way[k]*TREE+1]
+			let children = tree[way[k]*TREE+2]
+			var more: long = 0
+			var more_own: long = 0
+			for c in child..child+children {
+				if wanted[c]==0 {
+					more += _bytes(tree, c)
+					more_own += _own(tree, c)
+				}
+			}
+			if more>room-bytes||more_own>own_room-own {
+				left += 1
+				break
+			}
+			for c in child..child+children { wanted[c] = 1 }
+			bytes += more
+			own += more_own
+		}
+	}
+	return left
+}
+
+// Puts all wanted clusters one after the other, for a card that gets a new buffer each time. false if the same are there already. `counts` gets how
+// many are there now, how many went, how many came, and the number of indices.
+fn pack(tree: [int], wanted: [u8], places: [int], counts: [long]) -> bool {
+	var there = 0
+	var gone = 0
+	var new = 0
+	var at: long = 0
+	for id in 0..len(wanted) {
+		let old = places[id*PLACE+1]>0
+		if wanted[id]!=0 {
+			there += 1
+			if !old { new += 1 }
+			at += long(tree[id*TREE+3])
+		} else if old {
+			gone += 1
+		}
+	}
+	counts[0] = long(there)
+	counts[1] = long(gone)
+	counts[2] = long(new)
+	counts[3] = at
+	if gone==0&&new==0||at>0x7fffffff { return at>0x7fffffff }
+	var first = 0
+	for id in 0..len(wanted) {
+		let count = wanted[id]!=0 ? tree[id*TREE+3] : 0
+		places[id*PLACE] = count>0 ? first : 0
+		places[id*PLACE+1] = count
+		first += count
+	}
+	return true
+}
+
+// The free places of one buffer of the card.
+struct _Room {
+	free: [long] // first << 32 | count
+	gone: [long] // the same, then the frame that may still read it
+	top: int // nothing was ever used from here on
+	size: int
+	changed: [int] // since keep(): what _take() did to `free`
+	before: [long]
+	kept: int
+}
+
+fn _span(first, count: int) -> long { return long(first)<<32|long(count) }
+
+// Frees what the card has finished with and joins neighbours.
+fn _settle(r: _Room, finished: long) {
+	var kept = 0
+	for i in 0..len(r.gone)/2 {
+		let frame = r.gone[i*2+1]
+		if finished!=0&&frame!=0&&frame<=finished {
+			push(r.free, r.gone[i*2])
+		} else {
+			r.gone[kept*2] = r.gone[i*2]
+			r.gone[kept*2+1] = frame
+			kept += 1
+		}
+	}
+	while len(r.gone)>kept*2 { pop(r.gone) }
+	sort(r.free)
+	var count = 0
+	for i in 0..len(r.free) {
+		let s = r.free[i]
+		let size = s&0x7fffffff
+		if size==0 { continue }
+		if count>0&&(r.free[count-1]>>32)+(r.free[count-1]&0x7fffffff)==s>>32 {
+			r.free[count-1] += size
+		} else {
+			r.free[count] = s
+			count += 1
+		}
+	}
+	while len(r.free)>count { pop(r.free) }
+}
+
+fn _keep(r: _Room) {
+	while len(r.changed)>0 { pop(r.changed) }
+	while len(r.before)>0 { pop(r.before) }
+	r.kept = r.top
+}
+
+fn _undo(r: _Room) {
+	for back in 1..len(r.changed)+1 {
+		let i = len(r.changed)-back
+		r.free[r.changed[i]] = r.before[i]
+	}
+	r.top = r.kept
+}
+
+// The first place for `count`, -1 if there is none.
+fn _take(r: _Room, count: int) -> int {
+	for i in 0..len(r.free) {
+		let s = r.free[i]
+		if s&0x7fffffff<long(count) { continue }
+		push(r.changed, i)
+		push(r.before, s)
+		r.free[i] = s+(long(count)<<32)-long(count)
+		return int(s>>32)
+	}
+	if count>r.size-r.top { return -1 }
+	r.top += count
+	return r.top-count
+}
+
+// Which room there is, from the numbers that plan() gave: the top of both buffers, how many are free and gone in each, and these.
+fn _open(state: [long], which, size: int) -> _Room {
+	let r = _Room { free: [], gone: [], top: int(state[which]), size: size, changed: [], before: [], kept: 0 }
+	var at = 6
+	if which==1 { at += int(state[2]+state[3]) }
+	for i in at..at+int(state[2+which*2]) { push(r.free, state[i]) }
+	at += int(state[2+which*2])
+	for i in at..at+int(state[3+which*2]) { push(r.gone, state[i]) }
+	return r
+}
+
+// The numbers for the first plan(), with `top` indices and `own_top` vertices of the roots.
+fn begin(top, own_top: int) -> [long] { return [long(top), long(own_top), 0, 0, 0, 0] }
+
+value struct StrataRoom {
+	size: int // indices that the buffer has room for
+	own_size: int // and vertices, 0: the clusters use those of the model
+	most: long // bytes to copy at most
+	frame: long // what is drawn now, 0: the card does not tell
+	finished: long // by the card
+}
+
+const DONE = 0
+const WAIT = 1 // the card does not say which frame it draws, so nothing can go
+const BAD = 2 // a page of the file is not that of the model
+
+// Lets go what is not wanted and finds places for what is, all children of a cluster together, in the order of want(). `ready` tells whether the page
+// of a cluster was read: 0 not yet, 1 yes, 2 it is wrong. `jobs` gets the clusters to copy, `places` and `own` where they are. `counts` gets how it
+// ended, how many went, groups that wait for bytes to copy, for room, for the file, the bytes to copy, how many jobs, and of all that are there the
+// bytes of indices, of vertices and how many. The result is the `state` for the next time.
+fn plan(tree, order: [int], wanted: [u8], ask: StrataRoom, state: [long], ready: fn(int) -> int, places, own, jobs: [int], counts: [long]) -> [long] {
+	let whole = ask.own_size>0
+	let room = _open(state, 0, ask.size)
+	let own_room = _open(state, 1, ask.own_size)
+	for i in 0..len(counts) { counts[i] = 0 }
+	_settle(room, ask.finished)
+	if whole { _settle(own_room, ask.finished) }
+	var bytes: long = 0
+	var own_bytes: long = 0
+	var there = 0
+	var went = 0
+	for id in 0..len(wanted) {
+		let count = places[id*PLACE+1]
+		if count==0 { continue }
+		if wanted[id]!=0 {
+			there += 1
+			bytes += long(count)*4
+			if whole { own_bytes += long(own[id*PLACE+1])*_VERTEX }
+			continue
+		}
+		went += 1
+		push(room.gone, _span(places[id*PLACE], count)) // a frame on its way may still read it
+		push(room.gone, ask.frame)
+		places[id*PLACE] = 0
+		places[id*PLACE+1] = 0
+		if whole {
+			push(own_room.gone, _span(own[id*PLACE], own[id*PLACE+1]))
+			push(own_room.gone, ask.frame)
+			own[id*PLACE] = 0
+			own[id*PLACE+1] = 0
+		}
+	}
+	if ask.frame==0&&went>0 {
+		counts[0] = WAIT
+		return state
+	}
+	let way: [int] = []
+	var many = 0
+	var new: long = 0
+	for id in order {
+		if places[id*PLACE+1]>0 { continue }
+		let depth = _way(tree, id, way)-1
+		for down in 0..depth {
+			let k = depth-down
+			let child = tree[way[k]*TREE+1]
+			let end = child+tree[way[k]*TREE+2]
+			if places[way[k]*PLACE+1]==0 { break }
+			var all = true
+			var more: long = 0
+			for c in child..end {
+				if wanted[c]==0 { all = false }
+				if places[c*PLACE+1]==0 { more += _bytes(tree, c)+_own(tree, c) }
+			}
+			if !all { break }
+			if more==0 { continue }
+			var read = true
+			for c in child..end {
+				if places[c*PLACE+1]!=0 { continue }
+				let page = ready(c)
+				if page==2 {
+					counts[0] = BAD
+					return state
+				}
+				if page==0 { read = false }
+			}
+			if !read {
+				counts[4] += 1
+				break
+			}
+			if more>ask.most||new>ask.most-more {
+				counts[2] += 1
+				break
+			}
+			_keep(room)
+			_keep(own_room)
+			let from = many
+			var fits = true
+			for c in child..end {
+				if places[c*PLACE+1]!=0 { continue }
+				let first = _take(room, tree[c*TREE+3])
+				let own_first = first>=0&&whole ? _take(own_room, tree[c*TREE+4]) : 0
+				if first<0||own_first<0 {
+					fits = false
+					break
+				}
+				places[c*PLACE] = first
+				if whole { own[c*PLACE] = own_first }
+				jobs[many] = c
+				many += 1
+			}
+			if !fits {
+				for j in from..many {
+					places[jobs[j]*PLACE] = 0
+					if whole { own[jobs[j]*PLACE] = 0 }
+				}
+				many = from
+				_undo(room)
+				_undo(own_room)
+				counts[3] += 1
+				break
+			}
+			for j in from..many {
+				let c = jobs[j]
+				places[c*PLACE+1] = tree[c*TREE+3]
+				bytes += _bytes(tree, c)
+				if whole {
+					own[c*PLACE+1] = tree[c*TREE+4]
+					own_bytes += _own(tree, c)
+				}
+			}
+			new += more
+		}
+	}
+	counts[1] = long(went)
+	counts[5] = new
+	counts[6] = long(many)
+	counts[7] = bytes
+	counts[8] = own_bytes
+	counts[9] = long(there+many)
+	let result: [long] = [long(room.top), long(own_room.top), long(len(room.free)), long(len(room.gone)), long(len(own_room.free)), long(len(own_room.gone))]
+	for list in [room.free, room.gone, own_room.free, own_room.gone] {
+		for x in list { push(result, x) }
+	}
+	return result
+}

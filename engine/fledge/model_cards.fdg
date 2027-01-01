@@ -1,0 +1,544 @@
+// Pictures that stand for a model far away (engine/render/StaticImpostorLod.h, TerraWeaveImpostorAtlas.h, TerraWeaveArborBillboard.h): the model
+// drawn from its sides, the room around it filled with its colours, and cards that are cut to what the picture shows.
+// GPU-TWIN: exempt, pictures are made once when a model is loaded. SIMD: exempt, triangles of a few pixels; rows without checks inside
+use math
+use model_draft
+use trees
+
+const FINE = 2 // samples of a pixel along each side
+const _FAR: f32 = 1e30
+const _BORDER = 2 // pixels that a card keeps around what it shows
+
+enum CardKind { Front, Side, Tree, Relief }
+
+// How the model is seen. Front and Side fill the picture with the box from `low` to `high`; a tree stands on its foot in the middle, turned.
+value struct CardShot {
+	low, high, light: vec3
+	cosine, sine, across, up, foot: f32 // of a tree: its turn, samples to a metre, the row of its foot
+	wide, tall: int // samples
+	kind: CardKind
+	leaves: bool // sheets that show the side that is towards the eye
+}
+
+// What a part of the model looks like.
+value struct CardLook {
+	colour: vec4
+	scale, offset: vec2
+	cut: f32 // what covers less is not there
+	wide, tall: int // of its picture, 0: none
+	shade_wide, shade_tall: int // of the picture of its shade, 0: none
+	both_sides: bool
+}
+
+// The samples of one view.
+struct CardRoom {
+	depth, colour, normal: [f32]
+	cover: [u8]
+}
+
+fn _limited(v, low, high: f32) -> f32 {
+	return min(max(v, low), high)
+}
+
+fn _nearest(v: f32) -> int {
+	return v<0.0 ? -int(0.5-f64(v)) : int(f64(v)+0.5)
+}
+
+fn clear(r: CardRoom) {
+	for i in 0..len(r.depth) { r.depth[i] = _FAR }
+	for i in 0..len(r.cover) { r.cover[i] = 0 }
+}
+
+// Light of each byte of a colour.
+fn _lights() -> [f32] {
+	let out: [f32] = array(256, 0.0)
+	for i in 0..256 { out[i] = math.powf(f32(i)/255.0, 2.2) }
+	return out
+}
+
+fn _seen(s: CardShot, x, y, z: f32) -> vec3 {
+	return match s.kind {
+		Front => vec3((x-s.low.x)/(s.high.x-s.low.x)*f32(s.wide), (s.high.y-y)/(s.high.y-s.low.y)*f32(s.tall), -z)
+		Side => vec3((s.high.z-z)/(s.high.z-s.low.z)*f32(s.wide), (s.high.y-y)/(s.high.y-s.low.y)*f32(s.tall), -x)
+		_ => vec3(f32(s.wide)*0.5+(x*s.cosine-z*s.sine)*s.across, s.foot-y*s.up, -(x*s.sine+z*s.cosine))
+	}
+}
+
+// The first pixel of a picture that repeats.
+fn _pixel(at: f32, size: int) -> int {
+	return min(max(int((at-floor(at))*f32(size)), 0), size-1)
+}
+
+// Draws the triangles from `first` on. `picture` has the colours of the part, `shades` its shade, both RGBA.
+fn draw(vertices: [model_draft.DraftVertex], indices: [int], first, count: int, look: CardLook, picture, shades: [u8], s: CardShot, r: CardRoom) {
+	let lights = _lights()
+	let relief = s.kind==Relief
+	let tree = relief||s.kind==Tree
+	let wide = s.wide
+	for t in 0..count/3 {
+		let i0 = indices[first+t*3]
+		let i1 = indices[first+t*3+1]
+		let i2 = indices[first+t*3+2]
+		if i0<0||i1<0||i2<0||max(i0, max(i1, i2))>=len(vertices) { continue }
+		let a = _seen(s, vertices[i0].x, vertices[i0].y, vertices[i0].z)
+		let b = _seen(s, vertices[i1].x, vertices[i1].y, vertices[i1].z)
+		let c = _seen(s, vertices[i2].x, vertices[i2].y, vertices[i2].z)
+		let ax = a.x
+		let ay = a.y
+		let bx = b.x
+		let by = b.y
+		let cx = c.x
+		let cy = c.y
+		let area = (bx-ax)*(cy-ay)-(by-ay)*(cx-ax)
+		if !(abs(area)>=0.000001) { continue }
+		if relief&&s.leaves&&!look.both_sides&&area>0.0 { continue } // the other side is the one that is seen
+		let side: f32 = area<0.0 ? -1.0 : 1.0
+		let x0 = int(_limited(floor(min(ax, min(bx, cx))), 0.0, f32(wide)))
+		let x1 = int(_limited(ceil(max(ax, max(bx, cx))), -1.0, f32(wide-1)))
+		let y0 = int(_limited(floor(min(ay, min(by, cy))), 0.0, f32(s.tall)))
+		let y1 = int(_limited(ceil(max(ay, max(by, cy))), -1.0, f32(s.tall-1)))
+		let v0 = vertices[i0]
+		let v1 = vertices[i1]
+		let v2 = vertices[i2]
+		for y in y0..y1+1 {
+			let py = f32(y)+0.5
+			for x in x0..x1+1 {
+				let px = f32(x)+0.5
+				let e0 = (bx-px)*(cy-py)-(by-py)*(cx-px)
+				let e1 = (cx-px)*(ay-py)-(cy-py)*(ax-px)
+				if e0*side<0.0||e1*side<0.0 { continue }
+				let w0 = e0/area
+				let w1 = e1/area
+				let w2 = 1.0-w0-w1
+				if w2<0.0 { continue }
+				let z = w0*a.z+w1*b.z+w2*c.z
+				let at = y*wide+x
+				if z>=r.depth[at] { continue }
+				let u = w0*v0.u+w1*v1.u+w2*v2.u
+				let v = w0*v0.v+w1*v1.v+w2*v2.v
+				var red = look.colour.x
+				var green = look.colour.y
+				var blue = look.colour.z
+				var solid = look.colour.w
+				if look.wide>0 {
+					let p = (_pixel(v*look.scale.y+look.offset.y, look.tall)*look.wide+_pixel(u*look.scale.x+look.offset.x, look.wide))*4
+					solid = solid*(f32(int(picture[p+3]))/255.0)
+					red = red*lights[int(picture[p])]
+					green = green*lights[int(picture[p+1])]
+					blue = blue*lights[int(picture[p+2])]
+				}
+				if solid<look.cut { continue }
+				var nx = w0*v0.nx+w1*v1.nx+w2*v2.nx
+				var ny = w0*v0.ny+w1*v1.ny+w2*v2.ny
+				var nz = w0*v0.nz+w1*v1.nz+w2*v2.nz
+				let size = sqrt(nx*nx+ny*ny+nz*nz)
+				if size>0.000001 {
+					nx = nx/size
+					ny = ny/size
+					nz = nz/size
+				}
+				var shade: f32 = 1.0
+				if !tree {
+					shade = 0.62+0.38*abs(nx*s.light.x+ny*s.light.y+nz*s.light.z)
+				} else {
+					let away = nx*s.sine+nz*s.cosine
+					if away<0.0&&s.leaves {
+						// With relief a normal is that of the crown, not of its sheet: only the part that points away is turned.
+						if relief {
+							nx -= 2.0*away*s.sine
+							nz -= 2.0*away*s.cosine
+						} else {
+							nx = -nx
+							ny = -ny
+							nz = -nz
+						}
+					}
+					if relief {
+						shade = 1.0
+						if look.shade_wide>0 {
+							let p = (_pixel(v, look.shade_tall)*look.shade_wide+_pixel(u, look.shade_wide))*4
+							shade = f32(int(shades[p]))/255.0
+						}
+						shade = 0.35+0.65*shade // only the light that the crown itself takes away
+						r.normal[at*3] = nx*s.cosine-nz*s.sine
+						r.normal[at*3+1] = -ny // rows go down
+						r.normal[at*3+2] = max(0.12, nx*s.sine+nz*s.cosine) // leaves scatter light: a crown is rounder than its sheets
+					} else {
+						shade = 0.42+0.58*_limited((nx*s.light.x+ny*s.light.y+nz*s.light.z)*0.5+0.5, 0.0, 1.0)
+					}
+				}
+				r.depth[at] = z
+				r.cover[at] = 1
+				r.colour[at*3] = red*shade
+				r.colour[at*3+1] = green*shade
+				r.colour[at*3+2] = blue*shade
+			}
+		}
+	}
+}
+
+// What a picture shows: from `x0`, `y0` to before `x1`, `y1`.
+value struct CardBox {
+	x0, y0, x1, y1: int
+}
+
+fn nothing() -> CardBox {
+	return CardBox { x0: 2147483647, y0: 2147483647, x1: 0, y1: 0 }
+}
+
+enum CardFit { Auto, Full, Trim }
+
+// The box of a card: with a border, or all of the picture if that covers at most a fourth more, where it is not said.
+fn fitted(seen: CardBox, wide, tall: int, fit: CardFit) -> CardBox {
+	let full = CardBox { x0: 0, y0: 0, x1: wide, y1: tall }
+	if seen.x1==0||fit==Full { return full }
+	let b = CardBox { x0: max(0, seen.x0-_BORDER), y0: max(0, seen.y0-_BORDER), x1: min(wide, seen.x1+_BORDER), y1: min(tall, seen.y1+_BORDER) }
+	return fit==Auto&&long(5)*long(area(b))>long(4)*long(area(full)) ? full : b
+}
+
+fn area(b: CardBox) -> int {
+	return (b.x1-b.x0)*(b.y1-b.y0)
+}
+
+fn _with(b: CardBox, x, y: int) -> CardBox {
+	return CardBox { x0: min(b.x0, x), y0: min(b.y0, y), x1: max(b.x1, x+1), y1: max(b.y1, y+1) }
+}
+
+// The empty pixels around what is there, round by round.
+struct _Edge {
+	next: [int]
+	mark: [u8] // 0: empty, 1: there, 2: next
+}
+
+fn _add_around(e: _Edge, at, wide, tall: int) {
+	let x = at%wide
+	let y = at/wide
+	for ny in max(y-1, 0)..min(y+2, tall) {
+		for nx in max(x-1, 0)..min(x+2, wide) {
+			let n = ny*wide+nx
+			if e.mark[n]==0 {
+				e.mark[n] = 2
+				push(e.next, n)
+			}
+		}
+	}
+}
+
+// The empty pixels that touch one that is there. Small pictures inside large ones are looked at once.
+fn _first_edge(e: _Edge, wide, tall: int) {
+	for i in 0..wide*tall {
+		if e.mark[i]==1 {
+			let x = i%wide
+			if x>0&&x<wide-1&&i>=wide&&i<wide*(tall-1)&&e.mark[i-1]==1&&e.mark[i+1]==1&&e.mark[i-wide]==1&&e.mark[i+wide]==1&&e.mark[i-wide-1]==1&&e.mark[i-wide+1]==1&&e.mark[i+wide-1]==1&&e.mark[i+wide+1]==1 { continue }
+			_add_around(e, i, wide, tall)
+		}
+	}
+}
+
+fn _go_on(e: _Edge, done: [int], wide, tall: int) {
+	for i in done { e.mark[i] = 1 }
+	for i in done { _add_around(e, i, wide, tall) }
+}
+
+fn _step(at, k, wide, tall: int) -> int {
+	let x = at%wide+k%3-1
+	let y = at/wide+k/3-1
+	return x<0||y<0||x>=wide||y>=tall ? -1 : y*wide+x
+}
+
+fn _tone(v: f32) -> f32 {
+	return math.powf(v, 1.0/2.2)
+}
+
+// Pixels of a view of a plain model at `left` of the picture `out`, RGBA with `row` pixels in a row. What the model leaves empty near it gets its colours, so
+// that smaller levels of the picture have no dark borders.
+fn plain(r: CardRoom, wide, tall: int, out: [u8], row, left: int) -> CardBox {
+	let light: [f32] = array(wide*tall*3, 0.0)
+	let e = _Edge { next: [], mark: array(wide*tall, 0) }
+	var box = nothing()
+	for y in 0..tall {
+		for x in 0..wide {
+			let o = y*wide+x
+			var red: f32 = 0.0
+			var green: f32 = 0.0
+			var blue: f32 = 0.0
+			var n = 0
+			for k in 0..4 {
+				let at = (y*2+k/2)*wide*2+x*2+k%2
+				if r.cover[at]!=0 {
+					red += r.colour[at*3]
+					green += r.colour[at*3+1]
+					blue += r.colour[at*3+2]
+					n++
+				}
+			}
+			if n==0 { continue }
+			light[o*3] = red/f32(n)
+			light[o*3+1] = green/f32(n)
+			light[o*3+2] = blue/f32(n)
+			e.mark[o] = 1
+			out[(y*row+left+x)*4+3] = int(f32(n)/4.0*255.0+0.5)
+			box = _with(box, x, y)
+		}
+	}
+	_first_edge(e, wide, tall)
+	for round in 0..8 {
+		let now = e.next
+		e.next = []
+		for at in now {
+			var red: f32 = 0.0
+			var green: f32 = 0.0
+			var blue: f32 = 0.0
+			var n = 0
+			for k in 0..9 {
+				let q = _step(at, k, wide, tall)
+				if q>=0&&e.mark[q]==1 {
+					red += light[q*3]
+					green += light[q*3+1]
+					blue += light[q*3+2]
+					n++
+				}
+			}
+			light[at*3] = red/f32(n)
+			light[at*3+1] = green/f32(n)
+			light[at*3+2] = blue/f32(n)
+		}
+		_go_on(e, now, wide, tall)
+	}
+	for y in 0..tall {
+		for x in 0..wide {
+			let o = y*wide+x
+			if e.mark[o]==1 {
+				let to = (y*row+left+x)*4
+				for k in 0..3 { out[to+k] = int(_limited(_tone(light[o*3+k]), 0.0, 1.0)*255.0+0.5) }
+			}
+		}
+	}
+	return box
+}
+
+// Pixels of a view of a tree, as `plain` does it. With relief its directions go to `bumps`, a picture of the same size.
+fn crown(r: CardRoom, wide, tall: int, out, bumps: [u8], row, left: int) -> CardBox {
+	let e = _Edge { next: [], mark: array(wide*tall, 0) }
+	var box = nothing()
+	for y in 0..tall {
+		for x in 0..wide {
+			var n = 0
+			var red: f32 = 0.0
+			var green: f32 = 0.0
+			var blue: f32 = 0.0
+			var nx: f32 = 0.0
+			var ny: f32 = 0.0
+			var nz: f32 = 0.0
+			for k in 0..4 {
+				let at = (y*2+k/2)*wide*2+x*2+k%2
+				if r.cover[at]!=0 {
+					red += r.colour[at*3]
+					green += r.colour[at*3+1]
+					blue += r.colour[at*3+2]
+					if len(bumps)>0 {
+						nx += r.normal[at*3]
+						ny += r.normal[at*3+1]
+						nz += r.normal[at*3+2]
+					}
+					n++
+				}
+			}
+			if n==0 { continue }
+			let o = (y*row+left+x)*4
+			if len(bumps)>0 {
+				let size = max(0.000001, sqrt(nx*nx+ny*ny+nz*nz))
+				bumps[o] = int(_limited(nx/size*127.5+128.0, 0.0, 255.0))
+				bumps[o+1] = int(_limited(ny/size*127.5+128.0, 0.0, 255.0))
+				bumps[o+2] = int(_limited(nz/size*127.5+128.0, 0.0, 255.0))
+			}
+			out[o] = int(_limited(_tone(red/f32(n))*255.0+0.5, 0.0, 255.0))
+			out[o+1] = int(_limited(_tone(green/f32(n))*255.0+0.5, 0.0, 255.0))
+			out[o+2] = int(_limited(_tone(blue/f32(n))*255.0+0.5, 0.0, 255.0))
+			out[o+3] = n>=2 ? 255 : 0
+			if n>=2 { box = _with(box, x, y) }
+			if n>=2||out[o]!=0||out[o+1]!=0 { e.mark[y*wide+x] = 1 }
+		}
+	}
+	_first_edge(e, wide, tall)
+	for round in 0..6 {
+		let now = e.next
+		e.next = []
+		for at in now {
+			var red = 0
+			var green = 0
+			var blue = 0
+			var n = 0
+			for k in 0..9 {
+				let q = _step(at, k, wide, tall)
+				if q>=0&&e.mark[q]==1 {
+					let p = (q/wide*row+left+q%wide)*4
+					red += int(out[p])
+					green += int(out[p+1])
+					blue += int(out[p+2])
+					n++
+				}
+			}
+			let o = (at/wide*row+left+at%wide)*4
+			out[o] = red/n
+			out[o+1] = green/n
+			out[o+2] = blue/n
+		}
+		_go_on(e, now, wide, tall)
+	}
+	return box
+}
+
+// Trees out of their skeleton
+
+// How a skeleton is laid on a picture: how much of x and z goes across, pixels to a centimetre, and the edge that stays empty.
+value struct CardTree {
+	x, z, across, up: f32
+	wide, tall, edge: int
+}
+
+// How far a disk of `r` pixels goes to each side, row by row from the middle.
+fn _halves(r: int) -> [int] {
+	return map(range(0, r+1), y => int(sqrt(f64(r*r-y*y))))
+}
+
+fn _disk(out: [u32], row, left: int, t: CardTree, cx, cy: int, halves: [int], colour: long) {
+	let r = len(halves)-1
+	for y in max(0, cy-r)..min(t.tall-1, cy+r)+1 {
+		let half = halves[abs(y-cy)]
+		for x in y*row+left+max(0, cx-half)..y*row+left+min(t.wide-1, cx+half)+1 { out[x] = colour }
+	}
+}
+
+fn _radius(t: CardTree, v: f32) -> int {
+	return min(max(_nearest(v), 1), max(t.wide, t.tall))
+}
+
+fn _across(t: CardTree, x, z: int, plus: bool) -> int {
+	let v = plus ? f32(x)*t.x+f32(z)*t.z : f32(x)*t.x-f32(z)*t.z
+	return t.wide/2+_nearest(v*t.across)
+}
+
+fn _down(t: CardTree, y: int) -> int {
+	return t.tall-1-t.edge-_nearest(f32(y)*t.up)
+}
+
+// Paints the wood of a tree at `wood` and its leaves at `leaves` of the picture, RGBA with `row` pixels in a row. `plus`: what is deeper is shown more to the right.
+fn stand_in(boughs: [trees.Bough], tufts: [trees.Tuft], t: CardTree, plus: bool, out: [u32], row, wood, leaves: int) {
+	let bark = _colour(103, 64, 38)
+	var halves = _halves(1)
+	for b in boughs {
+		let x0 = _across(t, b.x0, b.z0, plus)
+		let y0 = _down(t, b.y0)
+		let dx = _across(t, b.x1, b.z1, plus)-x0
+		let dy = _down(t, b.y1)-y0
+		let steps = max(1, max(abs(dx), abs(dy)))
+		for i in 0..steps+1 {
+			let r = _radius(t, f32(b.from+(b.to-b.from)*i/steps)*t.across)
+			if r!=len(halves)-1 { halves = _halves(r) }
+			_disk(out, row, wood, t, x0+dx*i/steps, y0+dy*i/steps, halves, bark)
+		}
+	}
+	for l in tufts {
+		let v = int((long(l.bits)&long(4294967295))%long(29))
+		let r = _radius(t, f32(l.radius)*min(t.across, t.up))
+		if r!=len(halves)-1 { halves = _halves(r) }
+		_disk(out, row, leaves, t, _across(t, l.x, l.z, plus), _down(t, l.y), halves, _colour(34+v, 88+v, 27+v/2))
+	}
+}
+
+fn _colour(red, green, blue: int) -> long {
+	return long(red|green<<8|blue<<16)|long(255)<<24
+}
+
+// Cards cut to what they show
+
+value struct _Span {
+	left, right, top, bottom: int
+}
+
+// The box of a layer in all views: the pixels of rows `from` to before `to` that are not empty.
+fn _span(picture: [u8], row, wide, from, to, views, first: int) -> _Span {
+	var left = wide
+	var right = -1
+	var top = to
+	var bottom = -1
+	for y in from..to {
+		for v in 0..views {
+			let at = (y*row+(first+v)*wide)*4+3
+			var a = 0
+			while a<left&&picture[at+a*4]==0 { a++ }
+			if a>=left {
+				// Nothing to the left of what is known: the row counts if there is something behind it.
+				var b = wide-1
+				while b>=left&&picture[at+b*4]==0 { b-- }
+				if b<left { continue }
+				right = max(right, b)
+			} else {
+				left = a
+				var b = wide-1
+				while b>right&&picture[at+b*4]==0 { b-- }
+				right = max(right, b)
+			}
+			top = min(top, y)
+			bottom = y
+		}
+	}
+	return _Span { left: left, right: right, top: top, bottom: bottom }
+}
+
+// Cuts the card of a layer, whose corners are given, into up to `bands` rectangles that leave out what is empty in all views. Gives how many there are, with four
+// corners each. `picture` has the views next to each other, `first` is the first one of the layer. `sways`: the colour gets how high a corner is.
+fn cut(picture: [u8], row, tall, views, first, bands: int, corners: [model_draft.DraftVertex], sways: bool, out: [model_draft.DraftVertex]) -> int {
+	let wide = row/(2*views)
+	let spans: [_Span] = []
+	var covered: f32 = 0.0
+	for i in 0..bands {
+		let top = i*(tall-1)/bands
+		let bottom = (i+1)*(tall-1)/bands
+		var s = _span(picture, row, wide, max(0, top-_BORDER), min(tall-1, bottom+_BORDER)+1, views, first)
+		if s.right<0 { continue }
+		if bands==1 {
+			let b = fitted(CardBox { x0: s.left, y0: s.top, x1: s.right+1, y1: s.bottom+1 }, wide, tall, Auto)
+			s = _Span { left: b.x0, right: b.x1-1, top: b.y0, bottom: b.y1-1 }
+			covered = f32(area(b))
+		} else {
+			s = _Span { left: max(0, s.left-_BORDER), right: min(wide-1, s.right+_BORDER), top: top, bottom: bottom }
+			covered += f32(s.right-s.left)*f32(s.bottom-s.top)
+		}
+		push(spans, s)
+	}
+	// Dense cards have little to gain.
+	if covered==0.0||(bands>1&&covered>=0.8*f32(wide-1)*f32(tall-1)) {
+		_rectangle(corners, 0.0, 1.0, 0.0, 1.0, sways, out, 0)
+		return 1
+	}
+	for i in 0..len(spans) {
+		let s = spans[i]
+		_rectangle(corners, f32(s.left)/f32(wide-1), f32(s.right)/f32(wide-1), f32(s.top)/f32(tall-1), f32(s.bottom)/f32(tall-1), sways, out, i*4)
+	}
+	return len(spans)
+}
+
+fn _rectangle(corners: [model_draft.DraftVertex], left, right, top, bottom: f32, sways: bool, out: [model_draft.DraftVertex], at: int) {
+	for i in 0..4 {
+		var c = corners[0]
+		let u: f32 = i==1||i==2 ? right : left
+		let v: f32 = i<2 ? bottom : top
+		c.u = u
+		c.v = v
+		c.x += u*(corners[1].x-corners[0].x)
+		c.y += (1.0-v)*(corners[3].y-corners[0].y)
+		if sways { c.colour = 16777215|_nearest(255.0*(1.0-v))<<24 }
+		out[at+i] = c
+	}
+}
+
+// Which of the views shows the side of a tree, turned by `turn` thousandths of a degree, that is towards an eye so far away.
+fn view_from(turn: int, dx, dz: f64, views: int) -> int {
+	let round = 6.283185307179586
+	var a = math.atan2(dx, dz)-f64(turn)*round/360000.0
+	while a<0.0 { a += round }
+	while a>=round { a -= round }
+	return int(math.floor(a*f64(views)/round+0.5))%views
+}

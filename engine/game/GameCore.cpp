@@ -1,5 +1,7 @@
 // Setup, commands, shared queries and state hashing for the generic unit module.
 #include "DeformationCollision.h"
+#include "engine/game/fledge/MatchSession.h"
+#include "fledge/generated/nemi_game_fdg.h"
 #include "DeformationMotion.h"
 #include "engine/game/ObjectDeformation.h"
 #include "engine/game/MapZone.h"
@@ -58,39 +60,8 @@ using namespace detail;
 // gameplay clock are World resources; the Lua VM and shared host services are reached through hostOf(sim), the
 // module registration, exactly like the sys* systems. No system captures the host.
 namespace {
-void sysScriptWaves(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Waves); }        // lua/waves.lua
-void sysScriptVictory(Simulation& s) { hostOf(s).scripts()->callStd(s, StdFn::Victory); }    // lua/victory.lua
-void sysScriptTriggers(Simulation& s) {   // last: sees every event of the tick (lua/triggers.lua)
-    if (!triggerSet(s.world()).defs.empty()) hostOf(s).scripts()->callStd(s, StdFn::Triggers);
-}
 void sysScripts(Simulation& s) { hostOf(s).scripts()->tick(s); }
 void sysScriptsFlush(Simulation& s) { hostOf(s).scripts()->flush(s); }
-// Fractional weapon cadence (rules weapon "preciseCooldown").
-void sysWeaponCadence(Simulation& s) {
-    GameCore& core = hostOf(s);
-    const Rules& rules = *gameRules(s.world());
-    s.world().each<Combat, Unit>([&](Entity e, Combat& combat, Unit& unit) {
-        const auto& weapons = rules.types[unit.type].weapons;
-        const Real elapsed = s.dt() * fxMax(core.stat(s, e, Stat::AttackSpeed), Real::fromRatio(1, 10));
-        for (size_t i = 0; i < weapons.size() && i < 4; ++i) {
-            if (!weapons[i].preciseCooldown) continue;
-            if (weapons[i].hasAttackTiming() && weapons[i].chargeTime <= Real{}) {
-                auto& phase = combat.attackTiming[i];
-                const Entity previous = phase.target;
-                const auto rest = lib::mechanics::consumeAttackRest(phase, combat.cooldown[i], elapsed);
-                // Negative cooldown carries this tick's unspent time through
-                // movement/free-fire into targeted combat. No target-dependent clock.
-                if (rest.available > Real{}) combat.cooldown[i] = -rest.available;
-                if (rest.recoveryCompleted) {
-                    const auto* owner = s.world().tryGet<Owner>(e);
-                    const auto* transform = s.world().tryGet<Transform>(e);
-                    s.emit({kEvAttackRecoveryEnd, uint8_t(owner ? owner->player : 0), e, previous,
-                        int64_t(i), transform ? transform->pos : Vec3{}});
-                }
-            } else combat.cooldown[i] = lib::mechanics::advanceWeaponCadence(combat.cooldown[i], elapsed, true);
-        }
-    });
-}
 } // namespace
 
 void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
@@ -210,49 +181,51 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         if (characters) sim.addSystem(sharedAccess(*this, "shared.characters"), sysSharedCharacters);
     }
     // System order is part of the rules: changing it changes outcomes (and replays).
-    sim.addSystem(coreSystemAccess("economy"), sysEconomy);
-    sim.addSystem(coreSystemAccess("fields"), sysFields);
-    sim.addSystem(coreSystemAccess("production"), sysProduction);
-    sim.addSystem(coreSystemAccess("construction"), sysConstruction);
-    if (rules_->settlers) sim.addSystem(coreSystemAccess("settlers"), sysSettlers);
-    if (rules_->lanes.enabled) sim.addSystem(coreSystemAccess("lanes"), sysLanes);
-    sim.addSystem(coreSystemAccess("garrison"), sysGarrison);
-    sim.addSystem(coreSystemAccess("waves"), sysScriptWaves);   // lua/waves.lua
-    sim.addSystem(coreSystemAccess("neutrals"), sysNeutrals);
-    if (rules_->dungeon) sim.addSystem(coreSystemAccess("dungeon"), sysDungeon); // only for games that use it
-    sim.addSystem(coreSystemAccess("orders"), sysOrders);
-    sim.addSystem(coreSystemAccess("mech"), sysMech);   // agent-mech
-    sim.addSystem(coreSystemAccess("abilities"), sysAbilities);
-    if (rules_->advancedEffects) sim.addSystem(coreSystemAccess("effects"), sysEffects);
-    if (rules_->originals) sim.addSystem(coreSystemAccess("originals"), sysOriginals); // Originals.cpp
-    if (rules_->fidelity) sim.addSystem(coreSystemAccess("fidelity"), sysFidelity);    // Fidelity.cpp
-    sim.addSystem(coreSystemAccess("targeting"), sysTargeting);
-    if (fieldOpsRules(sim.world())) sim.addSystem(coreSystemAccess("fieldops"), [](Simulation& s) { tickFieldOps(s, hostOf(s)); });   // FieldOps.cpp (games with field operations only)
+    // These systems are Fledge (engine/fledge/game); the match stays there from one to the next.
+    const auto run = [&](const char* name, MatchSystem system) { sim.addFledgeSystem(coreSystemAccess(name), [this, system](Simulation& s) { batchedPaths_ += runMatchSystem(s, system); }); };
+    run("economy", MatchSystem::Economy);
+    run("fields", MatchSystem::Fields);
+    run("production", MatchSystem::Production);
+    run("construction", MatchSystem::Construction);
+    if (rules_->settlers) run("settlers", MatchSystem::Settlers);
+    if (rules_->lanes.enabled) run("lanes", MatchSystem::Lanes);
+    run("garrison", MatchSystem::Garrison);
+    run("waves", MatchSystem::Waves);   // StdRules.cpp
+    run("neutrals", MatchSystem::Neutrals);
+    if (rules_->dungeon) run("dungeon", MatchSystem::Dungeon); // only for games that use it
+    run("orders", MatchSystem::Orders);
+    run("mech", MatchSystem::Mech);   // agent-mech
+    run("abilities", MatchSystem::Abilities);
+    if (rules_->advancedEffects) run("effects", MatchSystem::Effects);
+    if (rules_->originals) run("originals", MatchSystem::Originals); // Originals.cpp
+    if (rules_->fidelity) run("fidelity", MatchSystem::Fidelity);    // Fidelity.cpp
+    run("targeting", MatchSystem::Targeting);
+    if (fieldOpsRules(sim.world())) run("fieldops", MatchSystem::Fieldops);   // FieldOps.cpp (games with field operations only)
     // Fractional cadence advances once before either movement/free-fire or
     // targeted weapons can consume it. Legacy slots retain their old update order.
     bool preciseWeapons = false;
     for (const auto& type : rules_->types)
         for (const auto& weapon : type.weapons) preciseWeapons |= weapon.preciseCooldown;
-    if (preciseWeapons) sim.addSystem(coreSystemAccess("weapon.cadence"), sysWeaponCadence);
-    sim.addSystem(coreSystemAccess("movement"), sysMovement);
-    if (state(sim).grid.surf) sim.addSystem(coreSystemAccess("transit"), sysTransit);
-    sim.addSystem(coreSystemAccess("weapons"), sysWeapons);
-    sim.addSystem(coreSystemAccess("projectiles"), sysProjectiles);
-    if (encounterConfig(sim.world())) sim.addSystem(coreSystemAccess("encounters"), [](Simulation& s) { tickEncounters(s, hostOf(s)); });   // Encounters.cpp: bosses, mobs, telegraph strikes
-    if (commerceRules(sim.world())) sim.addSystem(coreSystemAccess("commerce"), [](Simulation& s) { tickCommerce(s, hostOf(s)); });   // Commerce.cpp: days and weeks
-    if (raidActive(sim.world())) sim.addSystem(coreSystemAccess("raid"), [](Simulation& s) { tickRaid(s, hostOf(s)); });   // Raid.cpp: sees raiders at 0 hp
-    if (progressionConfig(sim.world())) sim.addSystem(coreSystemAccess("progression"), [](Simulation& s) { tickProgression(s, hostOf(s)); });   // Progression.cpp: kills at 0 hp -> xp orbs
-    if (environmentDef(sim.world())) sim.addSystem(coreSystemAccess("environment"), [](Simulation& s) { tickEnvironment(s, hostOf(s)); });   // Environment.cpp (games with an environment only)
+    if (preciseWeapons) run("weapon.cadence", MatchSystem::WeaponCadence);
+    run("movement", MatchSystem::Movement);
+    if (state(sim).grid.surf) run("transit", MatchSystem::Transit);
+    run("weapons", MatchSystem::Weapons);
+    run("projectiles", MatchSystem::Projectiles);
+    if (encounterConfig(sim.world())) run("encounters", MatchSystem::Encounters);   // Encounters.cpp: bosses, mobs, telegraph strikes
+    if (commerceRules(sim.world())) run("commerce", MatchSystem::Commerce);   // Commerce.cpp: days and weeks
+    if (raidActive(sim.world())) run("raid", MatchSystem::Raid);   // Raid.cpp: sees raiders at 0 hp
+    if (progressionConfig(sim.world())) run("progression", MatchSystem::Progression);   // Progression.cpp: kills at 0 hp -> xp orbs
+    if (environmentDef(sim.world())) run("environment", MatchSystem::Environment);   // Environment.cpp (games with an environment only)
     if (systems_ && systems_->hasCharacters()) sim.addSystem(sharedAccess(*this, "shared.damage"), sysSharedDamage);   // SharedMatch.cpp: the last hits of the tick
-    sim.addSystem(coreSystemAccess("death"), sysDeath);
-    sim.addSystem(coreSystemAccess("capture"), sysCapture);
-    sim.addSystem(coreSystemAccess("creep"), sysCreep);
-    if (gridFieldsData(sim.world())) sim.addSystem(coreSystemAccess("gridfields"), [](Simulation& s) { tickGridFields(s, hostOf(s)); });   // GridFields.cpp
-    sim.addSystem(coreSystemAccess("vision"), sysVision);
-    if (const EnvDef* ed = environmentDef(sim.world()); ed && envHasFog(*ed)) sim.addSystem(coreSystemAccess("environment3"), [](Simulation& s) { tickEnvironmentFog(s, hostOf(s)); });   // fog without memory / start reveal (Environment.cpp)
-    if (modes_->any) sim.addSystem(coreSystemAccess("modes"), sysModes);   // Modes.cpp: match modes decide before victory
-    sim.addSystem(coreSystemAccess("victory"), sysScriptVictory);   // lua/victory.lua
-    sim.addSystem(coreSystemAccess("triggers"), sysScriptTriggers);   // last: sees every event of the tick
+    run("death", MatchSystem::Death);
+    run("capture", MatchSystem::Capture);
+    run("creep", MatchSystem::Creep);
+    if (gridFieldsData(sim.world())) run("gridfields", MatchSystem::Gridfields);   // GridFields.cpp
+    run("vision", MatchSystem::Vision);
+    if (const EnvDef* ed = environmentDef(sim.world()); ed && envHasFog(*ed)) run("environment3", MatchSystem::Environment3);   // fog without memory / start reveal (Environment.cpp)
+    if (modes_->any) run("modes", MatchSystem::Modes);   // Modes.cpp: match modes decide before victory
+    run("victory", MatchSystem::Victory);   // StdRules.cpp
+    run("triggers", MatchSystem::Triggers);   // last: sees every event of the tick
     if (script_->hasUserScripts()) {
         sim.addSystem(coreSystemAccess("scripts"), sysScripts); // after triggers: same events
         // ECS-only E4.3: the tick's Lua state and entity tables land in ScriptStore / ScriptData every tick, so the
@@ -263,7 +236,7 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         const bool pointStats = aiKind_ && aiKind_->pointStats;
         sim.addSystem(coreSystemAccess("matchstats"), [pointStats](Simulation& s) { sysMatchStats(s, pointStats); });
     }
-    if (trafficData(sim.world())) sim.addSystem(coreSystemAccess("traffic"), [](Simulation& s) { tickTrafficCollect(s); });   // last: keeps the tick's shots / hits / deaths (scripts' too) for its next tick
+    if (trafficData(sim.world())) run("traffic", MatchSystem::Traffic);   // last: keeps the tick's shots / hits / deaths (scripts' too) for its next tick
     sim.world().setResource<MatchOutcome>();
     SystemAccess outcomeAccess = coreSystemAccess("outcome");
     if (systems_) systems_->declareResult(outcomeAccess);
@@ -276,8 +249,8 @@ void GameCore::setup(Simulation& sim, const Json& rulesIn, const Json& map) {
         return [f = std::move(f)](Simulation& s) { if (hostOf(s).gameplayRun_) f(s); };
     });
     sim.insertSystem(0, coreSystemAccess("gameplayClock"), [](Simulation& s) { hostOf(s).gameplayClock(s); });
-    sysCreep(sim);
-    sysEconomy(sim); // initial supply/tech counts
+    runMatchSystem(sim, MatchSystem::Creep);
+    runMatchSystem(sim, MatchSystem::Economy); // initial supply/tech counts
     // big maps: build the hierarchical pathing graph now (it is derived data, so this only moves the cost
     // from the first long path of the match to the loading screen)
     MapGrid& g = state(sim).grid;
@@ -1102,12 +1075,6 @@ void GameCore::recomputeMods(Simulation& sim, uint8_t player) {
     }
 }
 
-Real GameCore::typeStat(Simulation& sim, uint8_t player, uint16_t type, Stat s, Real base) const {
-    if (player >= sideEconomySlots(sim.world()) || sideEconomy(sim.world(), player).mods.empty()) return base;
-    const TypeMods& m = sideEconomy(sim.world(), player).mods[type];
-    return (base + m.add[size_t(s)]) * m.mul[size_t(s)];
-}
-
 Real GameCore::stat(Simulation& sim, Entity e, Stat s) const {
     World& w = sim.world();
     const Unit& u = w.get<Unit>(e);
@@ -1132,15 +1099,7 @@ Real GameCore::stat(Simulation& sim, Entity e, Stat s) const {
         [&](Real& v) { if (progressionConfig(sim.world())) progressionModStat(sim, *this, e, s, v); });   // perk pipeline
 }
 
-int GameCore::membersAlive(Simulation& sim, Entity e) const {
-    const Unit& u = sim.world().get<Unit>(e);
-    const UnitType& t = rules_->types[u.type];
-    if (t.members <= 1) return u.hp > Real{} ? 1 : 0;
-    Real per = stat(sim, e, Stat::MaxHp) / t.members;
-    if (per <= Real{}) return 0;
-    int n = int(((u.hp + per - fromQ16(1)) / per).toInt());
-    return std::clamp(n, 0, t.members);
-}
+int GameCore::membersAlive(Simulation& sim, Entity e) const { return int(callMatch(sim, MatchCall::MembersAlive, MatchArgs().add(e))); }
 
 int mapLevel(const World& w, Vec3 p) {
     auto* gs = w.resourceConst<GameState>();
@@ -1162,22 +1121,6 @@ Real GameCore::groundHeight(Simulation& sim, Vec3 p) const {
     return mapHeight(sim.world(), p);
 }
 
-Real GameCore::heightAdvantage(Simulation& sim, Vec3 a, Vec3 b) const {
-    const MapGrid& g = sim.world().resource<GameState>()->grid;
-    if (!g.hf || rules_->levelHeight <= Real{}) return Real::fromInt(levelAt(sim, a) - levelAt(sim, b));
-    if (g.surf) return (g.surf->heightAt(a) - g.surf->heightAt(b)) / rules_->levelHeight;
-    return (g.surfaceHeight(a.x, a.z) - g.surfaceHeight(b.x, b.z)) / rules_->levelHeight;
-}
-
-Real GameCore::slopeSpeed(Simulation& sim, Vec3 p, Vec2 dir) const {
-    const MapGrid& g = sim.world().resource<GameState>()->grid;
-    if (!g.hf || g.surf) return kOne;   // planets: slope factor applied in moveSphere
-    Vec3 gr = g.gradient(p.x, p.z);
-    Real climb = gr.x * dir.x + gr.z * dir.y;   // rise per cell along the move
-    Real f = climb > Real{} ? kOne - rules_->terrain.uphillSpeed * climb : kOne - rules_->terrain.downhillSpeed * climb;
-    return fxClamp(f, Real::fromRatio(1, 4), Real::fromInt(2));
-}
-
 int GameCore::regionAt(Simulation& sim, Vec3 p) const {
     return mapRegionAt(*sim.world().resourceConst<GameState>(), p);
 }
@@ -1186,33 +1129,6 @@ int mapRegionAt(const GameState& state, Vec3 p) {
     const auto& grid = state.grid;
     int x, y; grid.cellXY(p, x, y);
     return grid.inside(x, y) ? grid.region[size_t(grid.index(x, y))] : -1;
-}
-
-bool GameCore::canClaim(Simulation& sim, uint8_t player, int region, std::vector<Amount>* costOut) const {
-    auto* gs = sim.world().resource<GameState>();
-    if (!rules_->regions.enabled || region < 0 || size_t(region) >= gs->regions.size()) return false;
-    const auto& target = mapRegion(sim.world(), *gs, size_t(region));
-    if (target.owner != 0) return false;
-    bool adjacent = false;
-    for (uint16_t n : target.adjacent) if (mapRegion(sim.world(), *gs, n).owner == player) adjacent = true;
-    if (!adjacent) return false;
-    if (rules_->regions.requireExplored && player < game::sideCount<game::SideVision>(sim.world()) && !game::sideOf<game::SideVision>(sim.world(), player).cells.empty()) {
-        Vec3 c = target.center;
-        int x = gs->grid.cellX(c.x), y = gs->grid.cellY(c.z);
-        if (gs->grid.inside(x, y) && game::sideOf<game::SideVision>(sim.world(), player).cells[size_t(gs->grid.index(x, y))] == 0) return false;   // never scouted
-    }
-    if (rules_->regions.clearFirst) {
-        bool guarded = false;
-        sim.world().each<Unit, Owner, Transform>([&](Entity, Unit& u, Owner& o, Transform& t) {
-            if (!guarded && o.player == kHostileNeutral && u.hp > Real{} && !rules_->types[u.type].structure && regionAt(sim, t.pos) == region) guarded = true;
-        });
-        if (guarded) return false;
-    }
-    std::vector<Amount> cost = rules_->regions.claimCost;
-    const int owned = regionsOwned(sim.world(), player);
-    for (auto& c : cost) c.value = c.value + c.value * rules_->regions.claimCostGrowth * (owned - 1);
-    if (costOut) *costOut = cost;
-    return canAfford(sim, player, cost);
 }
 
 bool GameCore::isVisible(Simulation& sim, uint8_t player, Vec3 p) const {
@@ -1286,26 +1202,6 @@ bool GameCore::canPlace(Simulation& sim, uint8_t player, uint16_t type, Vec3 cen
     });
     if (!clear) return fail("units in the way");
     return true;
-}
-
-Entity GameCore::findNearestFieldCell(Simulation& sim, Vec3 p, int res, Vec3& out, int maxRadius) const {
-    auto* gs = sim.world().resource<GameState>();
-    const MapGrid& g = gs->grid;
-    int cx, cy; g.cellXY(p, cx, cy);
-    for (int r = 0; r <= maxRadius; ++r)
-        for (int dy = -r; dy <= r; ++dy)
-            for (int dx = -r; dx <= r; ++dx) {
-                if (std::abs(dx) != r && std::abs(dy) != r) continue;
-                int x = cx + dx, y = cy + dy;
-                if (g.surf) { const int c = g.offsetCell(g.cellOf(p), dx, dy); if (c < 0) continue; x = c % g.w; y = c / g.w; }
-                if (!g.inside(x, y)) continue;
-                size_t i = size_t(g.index(x, y));
-                if (g.fieldAmt[i] >= kOne && (res < 0 || g.fieldRes[i] == res) && !g.blocked[i]) { // skip regrowth crumbs
-                    out = g.cellCenter(x, y);
-                    return Entity{uint32_t(i), 0}; // marker: valid() == true
-                }
-            }
-    return kNullEntity;
 }
 
 Real GameCore::contactDistance(Simulation& sim, Entity a, Entity b) {
@@ -1464,449 +1360,7 @@ void GameCore::applyCommand(Simulation& sim, const Command& cmd) {
         return;
     }
     if (systems_ && (!grid_ || systems_->ownsCommand(cmd))) { systems_->applyCommand(sim, cmd); return; }
-    World& w = sim.world();
-    GameState& gs = state(sim);
-    auto* pi = sim.player(cmd.player);
-    if (!pi || !pi->alive) return;
-    if (cmd.type < 32768 && !nativeFiltering_ && (native_.hooks() & kNativeHookCommand)) {
-        // native modules may drop or change a built-in command (NativeModule::filterCommand)
-        Command filtered = cmd;
-        if (!native_.filterCommand(*this, sim, filtered)) return;
-        nativeFiltering_ = true;
-        applyCommand(sim, filtered);
-        nativeFiltering_ = false;
-        return;
-    }
-    if (script_ && (script_->hooks() & ScriptEngine::kHookCommand) && cmd.type != kCmdScript && !script_->allowCommand(sim, cmd)) return;   // before_command (G12)
-    if (directControlCommand(sim, *this, cmd)) return;   // kCmdDirectControl, kCmdDirectControlAbility = 0xF100 / 0xF101 (DirectControl.cpp)
-    if (cmd.type >= 32768) { native_.command(*this, sim, cmd); return; }   // native modules (never the two hero ids)
-    if (cmd.type == kCmdRaid) { if (raidActive(sim.world())) raidCommand(sim, *this, cmd); return; }   // Raid.cpp
-    if (progressionCommand(sim, *this, cmd)) return;   // kCmdProgression (Progression.cpp)
-    if (cmd.type == kCmdPrompt) {
-        if (script_) {
-            if (auto call = consumePrompt(sim, cmd))
-                script_->ScriptEngine::allowNamed(sim, call->function, cmd.player, call->argument);
-        }
-        return;
-    }
-    if (fieldOpsCommand(sim, *this, cmd)) return;   // kCmdRepair / kCmdReclaim / kCmdSelfDestruct (FieldOps.cpp)
-    if (careerCommand(sim, cmd)) return;       // kCmdCareer (Career.cpp)
-    if (commerceCommand(sim, *this, cmd)) return;   // kCmdCommerce (Commerce.cpp)
-    if (drivingCommand(sim, *this, cmd)) return;   // kCmdDirectControlEnter (Driving.cpp)
-    if (arsenalCommand(sim, cmd)) return;   // kCmdDirectControlWeapon (Arsenal.cpp)
-    const bool queue = cmd.flags & kCmdQueue;
-    if (cmd.type >= kCmdStance || mechOn(sim) || (cmd.type == kCmdRally && (cmd.flags & kCmdQueue))) { if (applyMechCommand(sim, cmd)) return; }   // agent-mech
-    if (cmd.type >= kCmdDig && cmd.type <= kCmdPlayerAbility) { applyDungeonCommand(sim, cmd); return; }
-    if (cmd.type == kCmdBuildRoad || cmd.type == kCmdConnectRoad) { applySettlersCommand(sim, cmd); return; }
-
-    if (cmd.type == kCmdTransit) { applyTransit(sim, cmd); return; }
-
-    if (cmd.type == kCmdSurrender) {
-        pi->alive = false; // hashed with the player table; result() then reports the remaining team
-        sim.emit({kEvPlayerDefeated, cmd.player, kNullEntity, kNullEntity, kDefeatSurrendered, {}});
-        return;
-    }
-
-    if (cmd.type == kCmdClaim) {
-        int ri = regionAt(sim, cmd.point);
-        std::vector<Amount> cost;
-        if (!canClaim(sim, cmd.player, ri, &cost)) return;
-        if (!pay(sim, cmd.player, cost, {})) return;
-        auto& claimed = w.get<MapRegion>(gs.regions[size_t(ri)]);
-        claimed.owner = cmd.player;
-        sim.emit({kEvRegionClaimed, cmd.player, kNullEntity, kNullEntity, ri, claimed.center});
-        return;
-    }
-
-    if (cmd.type == kCmdScript) { script_->runCommand(sim, cmd); return; }   // rules "commands" (ScriptCommands.cpp)
-    if (cmd.type == kCmdAutoBuild) { script_->callStd(sim, StdFn::AutoBuild, {cmd.player, cmd.param}); return; }   // lua/commands.lua
-
-    if (cmd.type == kCmdSend && hypnotisedSend(sim, cmd)) return;   // send out of a hypnotised garrison
-    std::vector<Entity> sel;
-    if (cmd.type == kCmdSend && rules_->advancedEffects && hypnoticSend(sim, cmd)) return;   // a hypnotised garrison (SkillObjects.cpp)
-    for (Entity e : cmd.units) {
-        auto* o = w.tryGet<Owner>(e);
-        auto* u = w.tryGet<Unit>(e);
-        if (!o || !u || o->player != cmd.player || u->hp <= Real{}) continue;
-        if (u->flags & (kUnitOffMap | kUnitPossessed | kUnitFollower)) continue; // off the map / directly controlled / squad
-        if (auto* nd = w.tryGet<Needs>(e); nd && nd->leaving) continue;
-        if ((u->flags & kUnitUnderConstruction) && cmd.type != kCmdCancelTrain) continue;
-        if (std::find(sel.begin(), sel.end(), e) != sel.end()) continue;
-        sel.push_back(e);
-    }
-    if (sel.empty()) return;
-    int movers = 0;
-    for (Entity e : sel) if (w.has<Mobile>(e)) ++movers;
-    Vec3 target = cmd.point;
-    if (w.alive(cmd.target)) if (auto* t = w.tryGet<Transform>(cmd.target)) target = t->pos;
-    // Fog memory (FogMemory.cpp): an attack / smart order on an object the player only remembers goes to its record,
-    // never to the live position (which the player does not know).
-    const FogMemoryRecord* remembered = nullptr;
-    if (rules_->fog.memory && cmd.target.valid() && (cmd.type == kCmdAttack || cmd.type == kCmdSmart) &&
-        !targetInSight(sim, cmd.player, cmd.target))
-        if ((remembered = rememberedObject(sim, cmd.player, cmd.target))) target = remembered->pos;
-    // attack-move of a group: spread into an arc facing the goal, flanks ahead (they wrap around the enemy)
-    std::vector<std::pair<Entity, Vec3>> arc;
-    // big groups to one point share a flow field (rules movement.flowField.minGroup); no arc for them
-    // (agent-mech BA "flowFields": an attack-move of more than 24 forms a block of rows instead, each to its own point)
-    const bool armyBlock = rules_->mech.armyBlock && cmd.type == kCmdAttack && !w.alive(cmd.target) && movers > 24;
-    const bool flowGroup = rules_->movement.flow.minGroup > 0 && movers >= rules_->movement.flow.minGroup && !armyBlock &&
-                           (cmd.type == kCmdMove || cmd.type == kCmdAttack || cmd.type == kCmdPatrol || cmd.type == kCmdSmart);
-    // magic box (rules movement.magicBox): a compact group ordered to a point outside itself keeps its
-    // shape - every unit goes to the goal plus its offset from the group centre. A spread group, or a goal inside the
-    // group, converges as before. Ground and air are boxed separately; flow-field groups keep the shared field.
-    std::vector<std::pair<Entity, Vec3>> boxed;
-    if (rules_->movement.magicBox > Real{} && movers >= 2 && !flowGroup && !armyBlock && !w.alive(cmd.target) &&
-        (cmd.type == kCmdMove || cmd.type == kCmdAttack)) {
-        for (int air = 0; air < 2; ++air) {
-            std::vector<Entity> ms;
-            Vec3 c{};
-            for (Entity e : sel)
-                if (w.has<Mobile>(e) && ((rules_->types[w.get<Unit>(e).type].layer & kLayerAir) != 0) == (air != 0)) { ms.push_back(e); c += w.get<Transform>(e).pos; }
-            if (ms.size() < 2) continue;
-            c = flat(c / Real::fromInt(int64_t(ms.size())));
-            Real spread{};
-            for (Entity e : ms) spread = fxMax(spread, dist2D(w.get<Transform>(e).pos, c));
-            if (spread > rules_->movement.magicBox || dist2D(target, c) <= spread) continue;
-            for (Entity e : ms) boxed.push_back({e, flat(target + (w.get<Transform>(e).pos - c))});
-        }
-    }
-    if (cmd.type == kCmdAttack && !w.alive(cmd.target) && movers >= 3 && !flowGroup && boxed.empty()) {
-        Vec3 c{};
-        Real maxR{};
-        std::vector<Entity> ms;
-        for (Entity e : sel) if (w.has<Mobile>(e)) { ms.push_back(e); c += w.get<Transform>(e).pos; maxR = fxMax(maxR, rules_->types[w.get<Unit>(e).type].radius); }
-        c = c / Real::fromInt(int64_t(ms.size()));
-        Vec3 dir = flat(target - c);
-        Real dl = dir.length();
-        if (dl > Real::fromInt(2)) {
-            dir = dir / dl;
-            Vec3 perp{-dir.z, Real{}, dir.x};
-            // order the units by their current lateral position so paths don't cross
-            std::sort(ms.begin(), ms.end(), [&](Entity a, Entity b) {
-                Real la = (w.get<Transform>(a).pos - c).dot(perp), lb = (w.get<Transform>(b).pos - c).dot(perp);
-                return la != lb ? la < lb : a.index < b.index;
-            });
-            const Real spacing = maxR * 2 + Real::fromRatio(2, 5);
-            const int n = int(ms.size());
-            const Real R = fxMax(Real::fromInt(4), spacing * n / 2);
-            if (armyBlock) mechArmyBlock(sim, ms, target, dir, perp, spacing, arc);   // agent-mech BA: big armies form a block
-            else for (int i = 0; i < n; ++i) {
-                Real lat = spacing * (2 * i - (n - 1)) / 2;
-                Vec3 p = target + perp * lat + dir * (lat * lat / (R * 2));
-                arc.push_back({ms[size_t(i)], flat(p)});
-            }
-        }
-    }
-
-    for (Entity e : sel) {
-        if (!w.alive(e)) continue;
-        const UnitType& t = rules_->types[w.get<Unit>(e).type];
-        Order o;
-        o.point = flat(target);
-        o.target = w.alive(cmd.target) ? cmd.target : kNullEntity;
-        // fog memory: a target the player only remembers (out of sight, maybe gone) is aimed at its record
-        if (remembered) { o.target = cmd.target; o.remembered = true; o.point = remembered->pos; }
-        o.flow = flowGroup && !(t.layer & kLayerAir);
-        if (o.flow && rules_->movement.flow.minCells > 0) {   // short trips keep A*
-            const MapGrid& g = state(sim).grid;
-            const Vec3 p = w.get<Transform>(e).pos;
-            o.flow = std::max(std::abs(g.cellX(p.x) - g.cellX(target.x)), std::abs(g.cellY(p.z) - g.cellY(target.z))) >= rules_->movement.flow.minCells;
-        }
-        switch (cmd.type) {
-        case kCmdMove:
-            o.type = OrderType::Move; o.target = kNullEntity; o.param = movers;
-            for (auto& [be, bp] : boxed) if (be == e) { o.point = bp; o.param = 1; }
-            issue(sim, e, o, queue); break;
-        case kCmdAttack:
-            o.type = o.target.valid() ? OrderType::Attack : OrderType::AttackMove; o.param = movers;
-            for (auto& [ae, ap] : arc) if (ae == e) { o.point = ap; o.param = 1; }
-            for (auto& [be, bp] : boxed) if (be == e) { o.point = bp; o.param = 1; }
-            if (t.weapons.empty()) { o.type = OrderType::Move; o.target = kNullEntity; o.remembered = false; }
-            issue(sim, e, o, queue); break;
-        case kCmdPatrol:
-            o.type = OrderType::Patrol; o.point2 = w.get<Transform>(e).pos; o.target = kNullEntity;
-            issue(sim, e, o, queue); break;
-        case kCmdStop:
-        case kCmdHold:
-            if (auto* ord = w.tryGet<Orders>(e)) { ord->queue.clear(); stopMoving(sim, e); }
-            if (auto* c = w.tryGet<Combat>(e)) { cancelWeaponWindups(sim, e, *c); c->target = kNullEntity; }
-            if (cmd.type == kCmdHold) w.get<Unit>(e).flags |= kUnitHold; else w.get<Unit>(e).flags &= kKeepFlags(~kUnitHold);
-            break;
-        case kCmdGather:
-            if (t.gathers.empty()) break;
-            if (cmd.param == kGatherOnceParam) {
-                // Never reinterpret a stale exact-node request as field gather
-                // or an arbitrary Return order.
-                if (!o.target.valid() || !w.has<ResourceStock>(o.target)) break;
-                o.type = OrderType::Gather; o.param = kGatherOnceParam;
-                issue(sim, e, o, queue); break;
-            }
-            if (o.target.valid() && w.has<ResourceStock>(o.target)) { o.type = OrderType::Gather; issue(sim, e, o, queue); }
-            else if (o.target.valid()) { o.type = OrderType::Return; issue(sim, e, o, queue); }
-            else { o.type = OrderType::Gather; o.target = kNullEntity; o.param = -1; issue(sim, e, o, queue); } // field at point
-            break;
-        case kCmdBuild: {
-            if (cmd.param < 0 || size_t(cmd.param) >= rules_->types.size()) break;
-            uint16_t bt = uint16_t(cmd.param);
-            if (std::find(t.builds.begin(), t.builds.end(), bt) == t.builds.end()) break;
-            if (!canTrain(sim, cmd.player, bt)) break;
-            if (script_ && (script_->hooks() & ScriptEngine::kHookBuild) && !script_->allowBuild(sim, cmd.player, bt, flat(cmd.point), e)) break;   // can_build
-            o.type = OrderType::Build; o.param = bt; o.target = kNullEntity; o.point = flat(cmd.point);
-            issue(sim, e, o, queue);
-            break;
-        }
-        case kCmdTrain: {
-            auto* prod = w.tryGet<Production>(e);
-            if (!prod || cmd.param < 0 || size_t(cmd.param) >= rules_->types.size()) break;
-            uint16_t ut = uint16_t(cmd.param);
-            if (std::find(t.produces.begin(), t.produces.end(), ut) == t.produces.end()) break;
-            if (!canTrain(sim, cmd.player, ut) || int(prod->queue.size()) >= rules_->maxQueue) break;
-            if (script_ && (script_->hooks() & ScriptEngine::kHookTrain) && !script_->allowTrain(sim, cmd.player, ut, e)) break;   // can_train
-            if (prod->ready != kNoType && rules_->types[ut].structure) break; // place the finished one first
-            if (t.chargesMax > 0 && prod->charges <= 0) break;
-            const bool warp = (cmd.flags & kCmdAtPoint) && t.warpField >= 0 && !rules_->types[ut].structure && rules_->types[ut].trainFrom == kNoType;
-            if (warp && (rules_->costModel != CostModel::Upfront || !inField(sim, cmd.player, t.warpField, flat(cmd.point), rules_->types[ut]) ||
-                         !state(sim).grid.passableAt(cmd.point, rules_->types[ut].layer) || !isVisible(sim, cmd.player, cmd.point))) break;
-            Entity recruit;
-            if (rules_->types[ut].trainFrom != kNoType) {
-                // made from an idle own unit standing near the producer (recruit + goods)
-                Vec3 at = w.get<Transform>(e).pos;
-                w.each<Unit, Owner, Transform>([&](Entity r, Unit& ru, Owner& ro, Transform& rt) {
-                    if (recruit.valid() || ro.player != cmd.player || ru.type != rules_->types[ut].trainFrom || ru.hp <= Real{} || (ru.flags & (kUnitInHand | kUnitPossessed))) return;
-                    if (auto* ord = w.tryGet<Orders>(r); ord && !ord->queue.empty()) return;
-                    if (dist2D(rt.pos, at) <= Real::fromInt(15)) recruit = r;
-                });
-                if (!recruit.valid()) break;
-            }
-            Real timeMult = kOne;
-            const std::vector<Amount> tcost = rules_->originals ? trainCost(sim, cmd.player, ut, &timeMult) : rules_->types[ut].cost;
-            if (rules_->costModel == CostModel::Upfront && !pay(sim, cmd.player, tcost, rules_->types[ut].supplyUsed)) break;
-            if (recruit.valid()) { Unit& ru = w.get<Unit>(recruit); ru.hp = Real{}; ru.flags |= kUnitSilent; }
-            if (rules_->costModel == CostModel::Progressive && !canAfford(sim, cmd.player, {}, rules_->types[ut].supplyUsed)) {
-                sim.emit({kEvNotEnough, cmd.player, kNullEntity, kNullEntity, 255, {}});
-                break;
-            }
-            if (t.chargesMax > 0) --prod->charges;
-            if (warp) {   // warp-in (type warpIn): the unit appears at the point and finishes there in warpIn.time
-                const UnitType& nt = rules_->types[ut];
-                Entity s = spawn(sim, ut, cmd.player, flat(cmd.point), true);
-                auto& c = w.get<Construction>(s);
-                c.selfBuild = true;
-                c.paid = kOne;
-                c.progress = nt.buildTime > Real{} ? fxMax(Real{}, kOne - t.warpTime / nt.buildTime) : Real{};
-                w.get<Unit>(s).hp = fxMax(kOne, nt.maxHp / 10 + nt.maxHp * c.progress * Real::fromRatio(9, 10));
-                sideEconomy(sim.world(), cmd.player).typeCountAll[ut]++;
-                sim.emit({kEvTrainStarted, cmd.player, e, s, ut, flat(cmd.point)});
-                break;
-            }
-            prod->queue.push_back({int32_t(ut), Real{}, Real{}, false, timeMult});
-            sideEconomy(sim.world(), cmd.player).typeCountAll[ut]++;
-            sim.emit({kEvTrainStarted, cmd.player, e, kNullEntity, ut, w.get<Transform>(e).pos});
-            break;
-        }
-        case kCmdResearch: {
-            auto* prod = w.tryGet<Production>(e);
-            if (!prod || cmd.param < 0 || size_t(cmd.param) >= rules_->techs.size()) break;
-            uint16_t k = uint16_t(cmd.param);
-            if (std::find(t.researches.begin(), t.researches.end(), k) == t.researches.end()) break;
-            auto& eco = sideEconomy(sim.world(), cmd.player);
-            if (int(eco.researched[k]) >= rules_->techs[k].levels || eco.researching[k] || !requirementsMet(sim, cmd.player, rules_->techs[k].requires_)) break;
-            if (rules_->techs[k].requiresAnyCount > 0) {   // ages: N different buildings of the previous age
-                int have = 0;
-                for (uint16_t ty : rules_->techs[k].requiresAny) if (eco.typeCount[ty] > 0) ++have;
-                if (have < rules_->techs[k].requiresAnyCount) break;
-            }
-            if (int(prod->queue.size()) >= rules_->maxQueue) break;
-            if (rules_->costModel == CostModel::Upfront && !pay(sim, cmd.player, techCost(sim, cmd.player, k), {})) break;
-            eco.researching[k] = 1;
-            prod->queue.push_back({~int32_t(k), Real{}, Real{}});
-            break;
-        }
-        case kCmdCancelTrain: {
-            if (auto* c = w.tryGet<Construction>(e)) {
-                refund(sim, cmd.player, upfrontCost(t.cost), fxMin(kOne, c->paid));
-                if (auto* inv = w.tryGet<Inventory>(e)) // delivered materials go back to the storehouses
-                    for (size_t r = 0; r < inv->have.size(); ++r) if (inv->have[r] > Real{}) addResource(sim, cmd.player, uint16_t(r), inv->have[r]);
-                w.get<Unit>(e).hp = Real{};
-                w.get<Unit>(e).flags |= kUnitSilent;
-                break;
-            }
-            auto* prod = w.tryGet<Production>(e);
-            if (!prod || prod->queue.empty()) break;
-            size_t slot = cmd.param < 0 || size_t(cmd.param) >= prod->queue.size() ? prod->queue.size() - 1 : size_t(cmd.param);
-            ProdItem it = prod->queue[slot];
-            const std::vector<Amount> cost = it.item >= 0 ? (rules_->originals && !it.upgrade ? trainCost(sim, cmd.player, uint16_t(it.item)) : rules_->types[size_t(it.item)].cost)
-                                                          : techCost(sim, cmd.player, uint16_t(~it.item));
-            refund(sim, cmd.player, cost, rules_->costModel == CostModel::Upfront ? kOne : it.paid);
-            if (it.item >= 0) sideEconomy(sim.world(), cmd.player).typeCountAll[size_t(it.item)]--;
-            else sideEconomy(sim.world(), cmd.player).researching[size_t(~it.item)] = 0;
-            if (t.chargesMax > 0) prod->charges = std::min(t.chargesMax, prod->charges + 1);
-            prod->queue.erase(prod->queue.begin() + long(slot));
-            break;
-        }
-        case kCmdUpgrade: {
-            if (cmd.param < 0 || size_t(cmd.param) >= rules_->types.size()) break;
-            uint16_t ut = uint16_t(cmd.param);
-            if (std::find(t.upgrades.begin(), t.upgrades.end(), ut) == t.upgrades.end()) break;
-            if (!requirementsMet(sim, cmd.player, rules_->types[ut].requires_)) break;
-            if (!w.has<Production>(e)) w.add<Production>(e);
-            auto& prod = w.get<Production>(e);
-            bool busy = false;
-            for (auto& it : prod.queue) if (it.upgrade) busy = true;
-            if (busy || int(prod.queue.size()) >= rules_->maxQueue) break;
-            Real nativeCost = kOne, nativeTime = kOne;   // UpgradeModifier written by game code (ECS-only E4.2): another type, cost / time factors
-            if (const auto* um = w.tryGetConst<UpgradeModifier>(e)) {
-                if (um->refuse) break;
-                if (um->replaceType >= 0) ut = uint16_t(um->replaceType);
-                nativeCost = um->cost; nativeTime = um->time;
-                if (um->replaceType >= int32_t(rules_->types.size()) || rules_->types[ut].structure != t.structure ||
-                    nativeCost < Real{} || nativeTime < Real{}) break;
-            }
-            std::vector<Amount> ucost = rules_->types[ut].cost;
-            if (rules_->advancedEffects) { Real mult = stat(sim, e, Stat::UpgradeCost); for (auto& c : ucost) c.value = c.value * mult; }
-            for (auto& c : ucost) c.value = c.value * nativeCost;
-            // garrisons: upgrades and conversions are paid with units of the garrison
-            const int ug = nativeCost == kOne ? rules_->types[ut].upgradeGarrison : int((nativeCost * int64_t(rules_->types[ut].upgradeGarrison) + Real::fromRatio(1, 2)).floorInt());
-            auto* ugar = ug > 0 ? w.tryGet<Garrison>(e) : nullptr;
-            if (ug > 0 && (!ugar || ugar->count < ug)) break;
-            if (rules_->costModel == CostModel::Upfront && !pay(sim, cmd.player, ucost, {})) break;
-            if (ugar) ugar->count -= ug;
-            prod.queue.push_back({int32_t(ut), Real{}, Real{}, true, nativeTime});
-            break;
-        }
-        case kCmdRally:
-            if (auto* prod = w.tryGet<Production>(e)) { prod->rally = flat(target); prod->hasRally = true; prod->rallyTarget = o.target; }
-            break;
-        case kCmdPlace: {
-            auto* prod = w.tryGet<Production>(e);
-            if (!prod || prod->ready == kNoType) break;
-            uint16_t st = prod->ready;
-            if (!canPlace(sim, cmd.player, st, cmd.point)) break;
-            if (script_ && (script_->hooks() & ScriptEngine::kHookBuild) && !script_->allowBuild(sim, cmd.player, st, flat(cmd.point), e)) break;   // can_build
-            prod->ready = kNoType;
-            placeStructure(sim, cmd.player, st, cmd.point, kNullEntity, true);
-            return; // one placement per command
-        }
-        case kCmdSell: script_->callStd(sim, StdFn::Sell, {cmd.player, int64_t(e.packed())}); break;   // lua/commands.lua
-        case kCmdDeploy: {
-            if (t.deploysTo == kNoType) break;
-            Vec3 at = w.get<Transform>(e).pos;
-            if (!canPlace(sim, cmd.player, t.deploysTo, at, e)) break;
-            w.get<Unit>(e).hp = Real{};
-            w.get<Unit>(e).lastAttacker = 0;
-            w.get<Unit>(e).flags |= kUnitSilent; // removed silently by sysDeath (no wreck/bounty)
-            placeStructure(sim, cmd.player, t.deploysTo, at, kNullEntity, true);
-            break;
-        }
-        case kCmdAbility: {
-            if (cmd.param < 0 || size_t(cmd.param) >= t.abilities.size() || !canCast(sim, e, int(cmd.param))) break;
-            const AbilityDef& a = t.abilities[size_t(cmd.param)];
-            if (a.aura) break;
-            if (a.target == TargetKind::None || a.target == TargetKind::Self) { castAbility(sim, e, int(cmd.param), e, w.get<Transform>(e).pos); break; }
-            o.type = OrderType::Cast; o.param = int32_t(cmd.param);
-            if (a.target == TargetKind::Point) o.target = kNullEntity;
-            if (a.target == TargetKind::Unit && !o.target.valid()) break;
-            if (w.has<Orders>(e)) issue(sim, e, o, queue);
-            else if (!w.has<Mobile>(e)) castAbility(sim, e, int(cmd.param), o.target, o.point); // static casters
-            break;
-        }
-        case kCmdReinforce: {
-            auto* sq = w.tryGet<Squad>(e);
-            if (!sq || sq->reinforcing || membersAlive(sim, e) >= t.members) break;
-            // must be near an own structure that produces this type
-            bool near = false;
-            Vec3 p = w.get<Transform>(e).pos;
-            w.each<Unit, Owner, Transform>([&](Entity, Unit& su, Owner& so, Transform& st) {
-                if (so.player != cmd.player || !rules_->types[su.type].structure) return;
-                if (dist2D(st.pos, p) < Real::fromInt(14)) near = true;
-            });
-            if (!near || !pay(sim, cmd.player, t.reinforceCost, {})) break;
-            sq->reinforcing = true;
-            sq->reinforceTimer = t.reinforceTime;
-            break;
-        }
-        case kCmdSmart: {
-            if (auto* prod = w.tryGet<Production>(e); prod && !w.has<Mobile>(e)) {
-                prod->rally = flat(target); prod->hasRally = true; prod->rallyTarget = o.target; break;
-            }
-            if (!w.has<Orders>(e)) break;
-            if (remembered) {   // only a memory: attack it if hostile and armed, else walk to where it was seen
-                if (hostile(sim, cmd.player, remembered->owner) && !t.weapons.empty()) o.type = OrderType::Attack;
-                else { o.type = OrderType::Move; o.target = kNullEntity; o.remembered = false; o.param = movers; }
-                issue(sim, e, o, queue); break;
-            }
-            Entity tg = o.target;
-            if (tg.valid()) {
-                uint8_t towner = w.get<Owner>(tg).player;
-                const UnitType& tt = rules_->types[w.get<Unit>(tg).type];
-                auto* cargo = w.tryGet<Cargo>(e);
-                if (t.entersGarrison && w.has<Garrison>(tg)) { o.type = OrderType::Enter; issue(sim, e, o, queue); break; }
-                if (rules_->originals && canCrew(sim, e, tg)) { o.type = OrderType::Enter; issue(sim, e, o, queue); break; }  // man an empty vehicle (Z)
-                if (hostile(sim, cmd.player, towner) && !t.weapons.empty()) { o.type = OrderType::Attack; issue(sim, e, o, queue); break; }
-                if (auto* rs = w.tryGet<ResourceStock>(tg)) {
-                    bool can = false;
-                    for (auto& gd : t.gathers) if (gd.res == rs->res) can = true;
-                    if (can && (!tt.ownerOnly || towner == cmd.player) && !w.has<Construction>(tg)) { o.type = OrderType::Gather; issue(sim, e, o, queue); break; }
-                }
-                if (cargo && cargo->amount > Real{} && towner == cmd.player && (tt.dropoffMask & (1u << cargo->res))) {
-                    o.type = OrderType::Return; issue(sim, e, o, queue); break;
-                }
-                if (towner == cmd.player && !t.builds.empty()) {
-                    if (w.has<Construction>(tg)) { o.type = OrderType::Build; o.param = -1; issue(sim, e, o, queue); break; }
-                    if ((tt.structure || (fieldOpsRules(sim.world()) && fieldOpsRules(sim.world())->repairUnits)) && w.get<Unit>(tg).hp < tt.maxHp) { o.type = OrderType::Repair; issue(sim, e, o, queue); break; }
-                }
-            } else {
-                // right click on a resource field
-                int cx, cy; gs.grid.cellXY(target, cx, cy);
-                if (gs.grid.inside(cx, cy)) {
-                    int16_t fr = gs.grid.fieldRes[size_t(gs.grid.index(cx, cy))];
-                    bool can = false;
-                    for (auto& gd : t.gathers) if (gd.res == fr) can = true;
-                    if (fr >= 0 && can) { o.type = OrderType::Gather; o.target = kNullEntity; o.param = fr; issue(sim, e, o, queue); break; }
-                }
-            }
-            o.type = OrderType::Move; o.target = kNullEntity; o.param = movers;
-            issue(sim, e, o, queue);
-            break;
-        }
-        case kCmdLearn:
-            if (rules_->heroes.skills) applyLearn(sim, e, int(cmd.param));
-            break;
-        case kCmdSend: {
-            auto* g = w.tryGet<Garrison>(e);
-            if (!g || !w.alive(cmd.target) || cmd.target == e || !w.has<Garrison>(cmd.target) || t.spawnUnit == kNoType) break;
-            if (rules_->advancedEffects && (statusFlags(sim, e) & kStLock)) break;   // locked: can't send
-            if (!canSend(sim, e, cmd.target)) break;   // authored routes: no route, no send
-            if (rules_->advancedEffects && skillSend(sim, e, cmd.target, cmd.player)) break;   // teleport (SkillObjects.cpp)
-            const int sendable = std::max(0, g->count - t.garrisonKeep);   // garrisonKeep soldiers stay home
-            // param < 0: exactly -param units (exact unit counts of a controller); else a percent
-            int n = cmd.param < 0 ? int(std::min<int64_t>(sendable, -cmd.param))
-                                  : int(int64_t(sendable) * std::clamp<int64_t>(cmd.param, 1, 100) / 100);
-            if (n <= 0 && sendable > 0) n = 1;
-            if (n <= 0 && t.garrisonKeep > 0) break;
-            if (rules_->routes.groups) {   // row groups: units leave row by row and are paid when they leave (Routes.cpp)
-                if (n <= 0) break;
-                sendAlongRoute(sim, e, cmd.target, cmd.player, n);
-                uint8_t to = w.get<Owner>(cmd.target).player;
-                if (rules_->advancedEffects && to < sideEconomySlots(sim.world()) && to != cmd.player && (sideEconomy(sim.world(), to).statusFlags & kStAlert))
-                    sim.emit({kEvAlert, to, e, cmd.target, n, w.get<Transform>(cmd.target).pos});
-                break;
-            }
-            g->count -= n;
-            g->pendingOut += n;
-            g->pendingTarget = cmd.target;
-            if (rules_->advancedEffects) {
-                g->pendingGroup = gs.nextGroupId++;
-                uint8_t to = w.get<Owner>(cmd.target).player;
-                if (to < sideEconomySlots(sim.world()) && to != cmd.player && (sideEconomy(sim.world(), to).statusFlags & kStAlert))
-                    sim.emit({kEvAlert, to, e, cmd.target, n, w.get<Transform>(cmd.target).pos});
-            }
-            break;
-        }
-        default: break;
-        }
-    }
+    runMatchCommand(sim, cmd);
 }
 
 // ================================================================= lane battler helpers
@@ -1978,14 +1432,7 @@ uint32_t GameCore::ticksUntilWave(Simulation& sim) const {
 
 // ================================================================= hashing / result
 
-bool GameCore::castPlayerAbilityFree(Simulation& sim, uint8_t player, int index, Vec3 point, Entity target) {
-    if (player == 0 || player >= sideEconomySlots(sim.world()) || index < 0 || size_t(index) >= rules_->playerAbilities.size()) return false;
-    const PlayerAbilityDef& a = playerAbilityFor(sim, player, index);
-    EffectCtx ctx;
-    ctx.owner = player; ctx.point = flat(point); ctx.origin = ctx.point; ctx.target = target;
-    applyPayload(sim, a.payload, ctx);
-    return true;
-}
+bool GameCore::castPlayerAbilityFree(Simulation& sim, uint8_t player, int index, Vec3 point, Entity target) { return callMatch(sim, MatchCall::CastPlayerAbilityFree, MatchArgs().add(int64_t(player)).add(int64_t(index)).add(point).add(target)) != 0; }
 
 int GameCore::result(Simulation& sim) {
     if (!grid_) return systems_->result(sim);
@@ -2013,27 +1460,30 @@ void GameCore::freezeOutcome(Simulation& sim) {
     if (!o || o->result) return;
     const int r = currentResult(sim);
     if (!r) return;
-    o->result = r;
-    o->tick = sim.tick();
-    std::vector<uint8_t>& b = o->blob;
-    auto u16 = [&](uint32_t v) { b.push_back(uint8_t(v)); b.push_back(uint8_t(v >> 8)); };
-    auto u32 = [&](uint32_t v) { u16(v & 0xFFFF); u16(v >> 16); };
-    b = {'O', 1, uint8_t(int8_t(r))};
-    u32(o->tick);
-    World& w = sim.world();
-    GameState& gs = state(sim);
-    b.push_back(uint8_t(sim.players().size()));
-    for (auto& p : sim.players()) {
-        uint32_t units = 0, structures = 0;
-        w.each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
-            if (ow.player != p.slot || u.hp <= Real{}) return;
-            (rules_->types[u.type].structure ? structures : units) += 1;
-        });
-        b.push_back(p.slot); b.push_back(p.team); b.push_back(p.alive ? 1 : 0);
-        u16(std::min<uint32_t>(units, 0xFFFF)); u16(std::min<uint32_t>(structures, 0xFFFF));
-        const int64_t score = p.team < gs.score.size() ? q16(gs.score[p.team]) : 0;
-        u32(uint32_t(uint64_t(score))); u32(uint32_t(uint64_t(score) >> 32));
+    // Count surviving entities once, including noncontiguous and repeated player slots.
+    struct Counts { uint32_t units, structures; };
+    Counts counts[256]{};
+    sim.world().each<Unit, Owner>([&](Entity, Unit& u, Owner& ow) {
+        if (u.hp <= Real{}) return;
+        auto& c = counts[ow.player];
+        ++(rules_->types[u.type].structure ? c.structures : c.units);
+    });
+    const auto& gs = state(sim);
+    const auto& players = sim.players();
+    std::vector<OutcomeRow> rows;
+    rows.reserve(players.size());
+    for (const auto& p : players) {
+        const auto& c = counts[p.slot];
+        rows.push_back({p.slot, p.team, p.alive, c.units, c.structures,
+                        p.team < gs.score.size() ? q16(gs.score[p.team]) : 0});
     }
+    const auto tick = sim.tick();
+    o->blob.resize(8 + 15 * rows.size());
+    if (!nemi_game_fdg_outcome_write(r, tick, {rows.data(), int64_t(rows.size())},
+                                     {o->blob.data(), int64_t(o->blob.size())}))
+        throw std::logic_error("failed to encode match outcome");
+    o->result = r;
+    o->tick = tick;
 }
 
 int GameCore::liveResult(Simulation& sim) {

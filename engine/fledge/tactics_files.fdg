@@ -1,0 +1,172 @@
+// Fights of tactics_turns.fdg from JSON files (libraries/include/nemilib/mechanics/TacticsData.h says how they look).
+use json
+use json_fields as fields
+use json_values as js
+use tactics_board as board
+use tactics_turns as turns
+
+struct Start {
+	s: turns.Scene
+	names: [str] // of the kinds, as in the file
+	units: [turns.TacticsFighter]
+}
+
+fn _list(j: json.Value, key, path: str, most: int) -> [json.Value]! {
+	let list = fields.items(j[key])??[]
+	if len(list)<1||len(list)>most { fail($"{path}.{key}: expected an array of 1..{most} entries") }
+	return list
+}
+
+fn _pair(j: json.Value, path, text: str) -> [json.Value]! {
+	let list = fields.items(j)??[]
+	if len(list)!=2 { fail(path+": expected "+text) }
+	return list
+}
+
+fn _legend(j: json.Value, p: str) -> board.TacticsGround! {
+	fields.only(j, p, " cost cover blocksSight ")?
+	let cost = fields.whole_or(j, "cost", p, 0, board.MOST_COST, 1)?
+	let cover = js.has_key(j, "cover") ? (fields.choice(j["cover"], p+".cover", ["none", "half", "full"])?) : board.NONE
+	return board.TacticsGround { cost: cost, cover: cover, blocks: fields.flag(j, "blocksSight", p, false)? }
+}
+
+fn _ground(cost, cover: int, blocks: bool) -> board.TacticsGround = board.TacticsGround { cost: cost, cover: cover, blocks }
+
+fn _board(g: json.Value) -> board.Board! {
+	let p = "tactics.grid"
+	fields.only(g, p, " shape rows legend ")?
+	let shape = js.text(g["shape"], "")
+	if shape!="square"&&shape!="hex" { fail(p+".shape: expected 'square' or 'hex'") }
+	let signs = ".,hH#~"
+	let known: {str: board.TacticsGround} = {}
+	known["."] = _ground(1, board.NONE, false)
+	known[","] = _ground(2, board.NONE, false)
+	known["h"] = _ground(0, board.HALF, false)
+	known["H"] = _ground(0, board.FULL, true)
+	known["#"] = _ground(0, board.FULL, true)
+	known["~"] = _ground(0, board.NONE, false)
+	if js.has_key(g, "legend") {
+		match g["legend"] {
+			Obj(m) => {
+				for k in keys(m) {
+					if len(k)!=1||k[0]<=32||k[0]>126 { fail(p+".legend: keys must be single printable characters") }
+					known[k] = _legend(m[k], p+".legend."+k)?
+				}
+			}
+			_ => fail(p+".legend: expected object")
+		}
+	}
+	let there = array(256, false)
+	let of_sign = array(256, _ground(0, 0, false))
+	for k in keys(known) {
+		there[int(k[0])] = true
+		of_sign[int(k[0])] = known[k]
+	}
+	let rows = _list(g, "rows", p, board.MOST_SIDE)?
+	let b = board.Board { hex: shape=="hex", width: 0, height: len(rows), cells: [] }
+	for y in 0..len(rows) {
+		let row = match rows[y] {
+			Str(t) => t
+			_ => fail($"{p}.rows[{y}]: expected string")
+		}
+		if len(row)<1||len(row)>board.MOST_SIDE { fail($"{p}.rows[{y}]: expected 1..256 cells") }
+		if y==0 { b.width = len(row) }
+		if len(row)!=b.width { fail($"{p}.rows[{y}]: expected {b.width} cells like row 0") }
+		for x in 0..len(row) {
+			let c = int(row[x])
+			if !there[c] { fail($"{p}.rows[{y}][{x}]: unknown cell '{row[x..x+1]}'") }
+			push(b.cells, of_sign[c])
+		}
+	}
+	return b
+}
+
+fn laws(j: json.Value, r: turns.TacticsLaws) -> turns.TacticsLaws! {
+	let p = "tactics.rules"
+	fields.only(j, p, " roundLimit attackEndsTurn halfCoverMilli fullCoverMilli flankBonusMilli rangePenaltyMilli overwatchPenaltyMilli minHitMilli maxHitMilli coverCosMilli ")?
+	let rounds = fields.whole_or(j, "roundLimit", p, 0, 100000, r.rounds)?
+	let attack_ends = fields.flag(j, "attackEndsTurn", p, r.attack_ends)?
+	let names = ["halfCoverMilli", "fullCoverMilli", "flankBonusMilli", "rangePenaltyMilli", "overwatchPenaltyMilli", "minHitMilli", "maxHitMilli", "coverCosMilli"]
+	let v = [r.fire.half, r.fire.full, r.fire.flank, r.fire.range, r.fire.overwatch, r.fire.least, r.fire.most, r.fire.cone]
+	for i in 0..len(names) { v[i] = fields.whole_or(j, names[i], p, 0, 1000, v[i])? }
+	if v[0]>v[1] { fail(p+".halfCoverMilli: must not exceed fullCoverMilli") }
+	if v[5]>v[6] { fail(p+".minHitMilli: must not exceed maxHitMilli") }
+	return turns.TacticsLaws { fire: board.TacticsFire { half: v[0], full: v[1], flank: v[2], range: v[3], overwatch: v[4], least: v[5], most: v[6], cone: v[7] }, rounds, attack_ends }
+}
+
+fn _kind(t: json.Value, p: str) -> turns.TacticsKind! {
+	fields.only(t, p, " id name hp ap mobility aimMilli damage flankDamage range sight initiative ")?
+	let id = fields.whole(t["id"], p+".id", 1, 2147483647)?
+	let name = js.text(t["name"], "")
+	if len(name)<1||len(name)>128 { fail(p+".name: expected a localization key (1..128 chars)") }
+	let health = fields.whole_or(t, "hp", p, 1, turns.MOST_VALUE, 6)?
+	let points = fields.whole_or(t, "ap", p, 1, 10, 2)?
+	let reach = fields.whole_or(t, "mobility", p, 0, 64, 5)?
+	let aim = fields.whole_or(t, "aimMilli", p, 0, 1000, 700)?
+	let damage = fields.whole_or(t, "damage", p, 0, turns.MOST_VALUE, 3)?
+	let flank_damage = fields.whole_or(t, "flankDamage", p, 0, turns.MOST_VALUE, 1)?
+	let sight = fields.whole_or(t, "sight", p, 0, board.MOST_SIDE, 10)?
+	let initiative = fields.whole_or(t, "initiative", p, -1000, 1000, 10)?
+	var best_range = 5
+	var most_range = 8
+	if js.has_key(t, "range") {
+		let r = _pair(t["range"], p+".range", "[optimal, max]")?
+		best_range = fields.whole(r[0], p+".range[0]", 0, board.MOST_SIDE)?
+		most_range = fields.whole(r[1], p+".range[1]", 1, board.MOST_SIDE)?
+		if best_range>most_range { fail(p+".range: optimal must not exceed max") }
+	}
+	return turns.TacticsKind { id, health, points, reach, aim, damage, flank_damage, best_range, most_range, sight, initiative }
+}
+
+// A fight before its first round. Rules that the file does not name are those of `r`.
+fn read(root: json.Value, r: turns.TacticsLaws) -> Start! {
+	fields.only(root, "tactics", " grid rules unitTypes units ")?
+	let b = _board(root["grid"])?
+	let s = turns.Scene { b, laws: js.has_key(root, "rules") ? (laws(root["rules"], r)?) : r, kinds: [] }
+	let start = Start { s, names: [], units: [] }
+	let types = _list(root, "unitTypes", "tactics", turns.MOST_KINDS)?
+	let known: {long: bool} = {}
+	for i in 0..len(types) {
+		let d = _kind(types[i], $"tactics.unitTypes[{i}]")?
+		if has(known, d.id) { fail($"tactics.unitTypes[{i}].id: duplicate id {d.id}") }
+		known[d.id] = true
+		push(s.kinds, d)
+		push(start.names, js.text(types[i]["name"], ""))
+	}
+	let units = _list(root, "units", "tactics", turns.MOST_UNITS)?
+	let used = array(len(b.cells), false)
+	let there: {long: bool} = {}
+	for i in 0..len(units) {
+		let p = $"tactics.units[{i}]"
+		let u = units[i]
+		fields.only(u, p, " id type team at ")?
+		let id = fields.whole(u["id"], p+".id", 1, 2147483647)?
+		let def = fields.whole(u["type"], p+".type", 1, 2147483647)?
+		let team = fields.whole(u["team"], p+".team", 1, 1000)?
+		if !has(known, def) { fail($"{p}.type: unknown unit type {def}") }
+		let at = _pair(u["at"], p+".at", "[x, y]")?
+		let x = fields.whole(at[0], p+".at[0]", 0, b.width-1)?
+		let cell = (fields.whole(at[1], p+".at[1]", 0, b.height-1)?)*b.width+x
+		if b.cells[cell].cost==0 { fail(p+".at: cell is impassable") }
+		if used[cell] { fail(p+".at: cell already occupied") }
+		used[cell] = true
+		if has(there, id) { fail($"{p}.id: duplicate id {id}") }
+		there[id] = true
+		push(start.units, turns.TacticsFighter { id, def, kind: -1, team, cell, health: 0, points: 0, first: 0, speeds: 0, alive: true, delayed: false })
+	}
+	let wrong = turns.faults(s, map(s.kinds, d => d.id))
+	if len(wrong)>0 { fail(wrong[0]) }
+	return start
+}
+
+test "a file" {
+	let text = "{\"grid\":{\"shape\":\"hex\",\"rows\":[\"..h.\",\"r...\"],\"legend\":{\"r\":{\"cost\":3}}},\"unitTypes\":[{\"id\":2,\"name\":\"a\"}],\"units\":[{\"id\":1,\"type\":2,\"team\":1,\"at\":[1,1]}]}"
+	let r = turns.TacticsLaws { fire: board.TacticsFire { half: 200, full: 400, flank: 150, range: 40, overwatch: 150, least: 50, most: 950, cone: 707 }, rounds: 30, attack_ends: true }
+	match read(json.parse(text)?, r) {
+		ok(f) => {
+			assert f.s.b.hex&&f.s.b.width==4&&f.s.b.cells[4].cost==3&&f.units[0].cell==5
+			assert turns.valid(f.s)
+		}
+		err(_) => { assert false }
+	}
+}

@@ -1,0 +1,602 @@
+// Paths over a grid (package `navigation`). One invocation answers one query.
+use grid_links
+use grid_steps
+use heap
+use links
+
+struct Params {
+	info: uvec4 // width, height, queries, cells
+	caps: uvec4 // words of `scratch`, places of `heap` and of `path` for each query, the least cost of a cell for `leap`
+	extra: uvec4 // z: where the links start in `cost`; w: 0 without links
+}
+
+fn none() -> u32 { return u32(4294967295) }
+fn parent(p: u32) -> u32 { return p&2147483647 }
+
+// cost: one word for each cell, 0 for a wall. A query is {start, goal, settle at most, or 0 for all}. A result is {cost or none(),
+// settled, cells of the path, state}: 1 found, 2 `heap` was full, 4 `path` was full, 8 the grid does not fit the way of search. A cell
+// of the path has links.flag() if a link led there. scratch: the costs, the cells before, marks of the finished ones, the weights of
+// the links.
+
+fn closed(cost: [u32], count, start, goal: u32) -> bool {
+	if start>=count||goal>=count { return true }
+	return cost[start]==0||cost[goal]==0
+}
+
+// Writes the way back from the goal in the right order. Returns how many cells it has, more than `room` if they were not written.
+fn trace(scratch, path: [u32], before, start, goal, at, room: u32) -> u32 {
+	var count = u32(1)
+	var c = goal
+	while c!=start {
+		count += 1
+		c = parent(scratch[before+c])
+	}
+	if count>room { return count }
+	var k = at+count
+	c = goal
+	while c!=start {
+		let p = scratch[before+c]
+		k -= 1
+		path[k] = c|(p&links.flag())
+		c = parent(p)
+	}
+	path[k-1] = start
+	return count
+}
+
+// The cheapest path. Of equal guesses the farther cell goes first.
+@compute(64)
+fn a_star(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let width = params.info.x
+	let count = params.info.w
+	let query = queries[i]
+	let start = query.x
+	let goal = query.y
+	if closed(cost, count, start, goal) {
+		results[i] = uvec4(none(), 0, 0, 0)
+		return
+	}
+	let costs = i*params.caps.x
+	let before = costs+count
+	let base = i*params.caps.y
+	let room = params.caps.y
+	let table = params.extra.z
+	var edges = u32(0)
+	if params.extra.w!=0 { edges = cost[table] }
+	let aim = grid_links.Aim { goal: goal, from_goal: false, width: width, unit: u32(1), table: table, count: edges, at: costs+3*count }
+	for c in 0..int(count) {
+		scratch[costs+u32(c)] = none()
+		scratch[before+u32(c)] = none()
+	}
+	grid_links.weigh(cost, scratch, aim)
+	scratch[costs+start] = u32(0)
+	var n = heap.offer(items, base, room, u32(0), uvec4(grid_links.guess(cost, scratch, aim, start), none(), start, 0))
+	var state = u32(0)
+	var settled = u32(0)
+	var found = false
+	while n>0 {
+		if query.z!=0&&settled>=query.z { break }
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let here = scratch[costs+u]
+		if ~top.y!=here { continue }
+		settled += 1
+		if u==goal {
+			found = true
+			break
+		}
+		for k in 0..8 {
+			let v = grid_steps.after(cost, u32(0), width, params.info.y, u, k)
+			if v<0 { continue }
+			let next = here+grid_steps.length(k)*cost[v]
+			if next>=scratch[costs+u32(v)] { continue }
+			scratch[costs+u32(v)] = next
+			scratch[before+u32(v)] = u
+			let m = heap.offer(items, base, room, n, uvec4(next+grid_links.guess(cost, scratch, aim, u32(v)), ~next, u32(v), 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+		if edges==0 { continue }
+		for j in int(links.first(cost, table, u32(0), u))..int(edges) {
+			let link = links.row(cost, table, u32(0), u32(j))
+			if link.x!=u { break }
+			if (link.w&links.flag())!=0||cost[link.y]==0 { continue }
+			let next = links.sum(here, link.z)
+			if next>=scratch[costs+link.y] { continue }
+			scratch[costs+link.y] = next
+			scratch[before+link.y] = u|links.flag()
+			let m = heap.offer(items, base, room, n, uvec4(links.sum(next, grid_links.guess(cost, scratch, aim, link.y)), ~next, link.y, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+	}
+	if !found {
+		results[i] = uvec4(none(), settled, 0, state)
+		return
+	}
+	let cells = trace(scratch, path, before, start, goal, i*params.caps.z, params.caps.z)
+	results[i] = uvec4(scratch[costs+goal], settled, cells, state|1|select(u32(0), u32(4), cells>params.caps.z))
+}
+
+// A path of straight lines that turns at any angle, over cells of equal cost: a cell that the one before last sees comes right
+// after it.
+@compute(64)
+fn any_angle(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let width = params.info.x
+	let height = params.info.y
+	let count = params.info.w
+	let query = queries[i]
+	let start = query.x
+	let goal = query.y
+	if closed(cost, count, start, goal) {
+		results[i] = uvec4(none(), 0, 0, 0)
+		return
+	}
+	let costs = i*params.caps.x
+	let before = costs+count
+	let marks = before+count
+	let base = i*params.caps.y
+	let room = params.caps.y
+	let table = params.extra.z
+	var edges = u32(0)
+	if params.extra.w!=0 { edges = cost[table] }
+	let aim = grid_links.Aim { goal: goal, from_goal: false, width: width, unit: u32(0), table: table, count: edges, at: costs+3*count }
+	for c in 0..int(count) {
+		scratch[costs+u32(c)] = none()
+		scratch[before+u32(c)] = none()
+		scratch[marks+u32(c)] = u32(0)
+	}
+	grid_links.weigh(cost, scratch, aim)
+	scratch[costs+start] = u32(0)
+	scratch[before+start] = start
+	let first = grid_links.guess(cost, scratch, aim, start)
+	var n = heap.offer(items, base, room, u32(0), uvec4(first, first, start, 0))
+	var state = u32(0)
+	var settled = u32(0)
+	var found = false
+	while n>0 {
+		if query.z!=0&&settled>=query.z { break }
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let here = scratch[costs+u]
+		if scratch[marks+u]!=0||top.x!=here+top.y { continue }
+		scratch[marks+u] = u32(1)
+		settled += 1
+		if u==goal {
+			found = true
+			break
+		}
+		let by_link = (scratch[before+u]&links.flag())!=0
+		let from = parent(scratch[before+u])
+		for k in 0..8 {
+			let to = grid_steps.after(cost, u32(0), width, height, u, k)
+			if to<0 { continue }
+			let v = u32(to)
+			if scratch[marks+v]!=0 { continue }
+			var last = u
+			if !by_link {
+				if grid_steps.sees(cost, u32(0), width, height, from, v) { last = from }
+			}
+			let next = scratch[costs+last]+grid_links.distance(width, u32(0), last, v)
+			if next>=scratch[costs+v] { continue }
+			scratch[costs+v] = next
+			scratch[before+v] = last
+			let h = grid_links.guess(cost, scratch, aim, v)
+			let m = heap.offer(items, base, room, n, uvec4(next+h, h, v, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+		if edges==0 { continue }
+		for j in int(links.first(cost, table, u32(0), u))..int(edges) {
+			let link = links.row(cost, table, u32(0), u32(j))
+			if link.x!=u { break }
+			if (link.w&links.flag())!=0||cost[link.y]==0||scratch[marks+link.y]!=0 { continue }
+			let next = links.sum(here, link.z)
+			if next>=scratch[costs+link.y] { continue }
+			scratch[costs+link.y] = next
+			scratch[before+link.y] = u|links.flag()
+			let h = grid_links.guess(cost, scratch, aim, link.y)
+			let m = heap.offer(items, base, room, n, uvec4(links.sum(next, h), h, link.y, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+	}
+	if !found {
+		results[i] = uvec4(none(), settled, 0, state)
+		return
+	}
+	let cells = trace(scratch, path, before, start, goal, i*params.caps.z, params.caps.z)
+	results[i] = uvec4(scratch[costs+goal], settled, cells, state|1|select(u32(0), u32(4), cells>params.caps.z))
+}
+
+fn free(cost: [u32], params: Params, x, y: int) -> bool {
+	return grid_steps.free(cost, u32(0), params.info.x, params.info.y, x, y)
+}
+
+fn steps(cost: [u32], params: Params, x, y, dx, dy: int) -> bool {
+	return grid_steps.may_step(cost, u32(0), params.info.x, params.info.y, x, y, x+dx, y+dy)
+}
+
+fn starts_link(cost: [u32], params: Params, cell: u32) -> bool {
+	if params.extra.w==0 { return false }
+	let table = params.extra.z
+	let j = links.first(cost, table, u32(0), cell)
+	if j>=cost[table] { return false }
+	return links.row(cost, table, u32(0), j).x==cell
+}
+
+// Along an axis up to the goal, a link or a cell beside which a wall ends: there the path may turn. -1 if there is none.
+fn leap_straight(cost: [u32], params: Params, from_x, from_y, dx, dy: int, goal: u32) -> int {
+	var x = from_x
+	var y = from_y
+	while true {
+		if !steps(cost, params, x, y, dx, dy) { return -1 }
+		x += dx
+		y += dy
+		let cell = u32(y)*params.info.x+u32(x)
+		if cell==goal { return int(cell) }
+		if starts_link(cost, params, cell) { return int(cell) }
+		let sx = abs(dy)
+		let sy = abs(dx)
+		if free(cost, params, x-sx, y-sy)&&!free(cost, params, x-sx-dx, y-sy-dy) { return int(cell) }
+		if free(cost, params, x+sx, y+sy)&&!free(cost, params, x+sx-dx, y+sy-dy) { return int(cell) }
+	}
+	return -1
+}
+
+// Across: a cell from which a straight leap leads somewhere counts too.
+fn leap_from(cost: [u32], params: Params, from_x, from_y, dx, dy: int, goal: u32) -> int {
+	if dx==0||dy==0 { return leap_straight(cost, params, from_x, from_y, dx, dy, goal) }
+	var x = from_x
+	var y = from_y
+	while true {
+		if !steps(cost, params, x, y, dx, dy) { return -1 }
+		x += dx
+		y += dy
+		let cell = u32(y)*params.info.x+u32(x)
+		if cell==goal { return int(cell) }
+		if starts_link(cost, params, cell) { return int(cell) }
+		if leap_straight(cost, params, x, y, dx, 0, goal)>=0 { return int(cell) }
+		if leap_straight(cost, params, x, y, 0, dy, goal)>=0 { return int(cell) }
+	}
+	return -1
+}
+
+// Puts the number of the step (dx, dy) before the others of a list: 4 bits for each, 0 at the end.
+fn also(list: u32, dx, dy: int) -> u32 {
+	var k = 0
+	if dy==0 {
+		k = select(1, 0, dx>0)
+	} else if dx==0 {
+		k = select(3, 2, dy>0)
+	} else {
+		k = 4+select(1, 0, dx>0)+select(2, 0, dy>0)
+	}
+	return (list<<4)|u32(k+1)
+}
+
+// Where the path may go on from (x, y) after it came by (dx, dy); (0, 0) at the start.
+fn headings(cost: [u32], params: Params, x, y, dx, dy: int) -> u32 {
+	var list = u32(0)
+	if dx==0&&dy==0 {
+		for j in 0..8 {
+			let d = grid_steps.way(7-j)
+			if steps(cost, params, x, y, d.x, d.y) { list = (list<<4)|u32(8-j) }
+		}
+		return list
+	}
+	if dx!=0&&dy!=0 {
+		let up = free(cost, params, x, y+dy)
+		let along = free(cost, params, x+dx, y)
+		if up&&along {
+			if free(cost, params, x+dx, y+dy) { list = also(list, dx, dy) }
+		}
+		if along { list = also(list, dx, 0) }
+		if up { list = also(list, 0, dy) }
+		return list
+	}
+	let sx = abs(dy)
+	let sy = abs(dx)
+	let ahead = free(cost, params, x+dx, y+dy)
+	let left = free(cost, params, x+sx, y+sy)
+	let right = free(cost, params, x-sx, y-sy)
+	if right { list = also(list, -sx, -sy) }
+	if left { list = also(list, sx, sy) }
+	if ahead {
+		if right {
+			if free(cost, params, x+dx-sx, y+dy-sy) { list = also(list, dx-sx, dy-sy) }
+		}
+		if left {
+			if free(cost, params, x+dx+sx, y+dy+sy) { list = also(list, dx+sx, dy+sy) }
+		}
+		list = also(list, dx, dy)
+	}
+	return list
+}
+
+// The cheapest path over cells of equal cost: it leaps over the cells where it has no reason to turn.
+@compute(64)
+fn leap(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let width = params.info.x
+	let count = params.info.w
+	let unit = params.caps.w
+	let query = queries[i]
+	let start = query.x
+	let goal = query.y
+	if unit==0 {
+		results[i] = uvec4(none(), 0, 0, 8)
+		return
+	}
+	if closed(cost, count, start, goal) {
+		results[i] = uvec4(none(), 0, 0, 0)
+		return
+	}
+	let costs = i*params.caps.x
+	let before = costs+count
+	let marks = before+count
+	let base = i*params.caps.y
+	let room = params.caps.y
+	let table = params.extra.z
+	var edges = u32(0)
+	if params.extra.w!=0 { edges = cost[table] }
+	let aim = grid_links.Aim { goal: goal, from_goal: false, width: width, unit: unit, table: table, count: edges, at: costs+3*count }
+	for c in 0..int(count) {
+		scratch[costs+u32(c)] = none()
+		scratch[before+u32(c)] = none()
+		scratch[marks+u32(c)] = u32(0)
+	}
+	grid_links.weigh(cost, scratch, aim)
+	scratch[costs+start] = u32(0)
+	scratch[before+start] = start
+	let first = grid_links.guess(cost, scratch, aim, start)
+	var n = heap.offer(items, base, room, u32(0), uvec4(first, first, start, 0))
+	var state = u32(0)
+	var settled = u32(0)
+	var found = false
+	while n>0 {
+		if query.z!=0&&settled>=query.z { break }
+		let top = heap.pop(items, base, n)
+		n -= 1
+		let u = top.z
+		let here = scratch[costs+u]
+		if scratch[marks+u]!=0||top.x!=here+top.y { continue }
+		scratch[marks+u] = u32(1)
+		settled += 1
+		if u==goal {
+			found = true
+			break
+		}
+		let x = int(u%width)
+		let y = int(u/width)
+		var dx = 0
+		var dy = 0
+		if (scratch[before+u]&links.flag())==0 {
+			let from = parent(scratch[before+u])
+			dx = clamp(x-int(from%width), -1, 1)
+			dy = clamp(y-int(from/width), -1, 1)
+		}
+		var list = headings(cost, params, x, y, dx, dy)
+		while list!=0 {
+			let d = grid_steps.way(int(list&15)-1)
+			list = list>>4
+			let to = leap_from(cost, params, x, y, d.x, d.y, goal)
+			if to<0 { continue }
+			let v = u32(to)
+			if scratch[marks+v]!=0 { continue }
+			let next = here+grid_links.distance(width, unit, u, v)
+			if next>=scratch[costs+v] { continue }
+			scratch[costs+v] = next
+			scratch[before+v] = u
+			let h = grid_links.guess(cost, scratch, aim, v)
+			let m = heap.offer(items, base, room, n, uvec4(next+h, h, v, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+		if edges==0 { continue }
+		for j in int(links.first(cost, table, u32(0), u))..int(edges) {
+			let link = links.row(cost, table, u32(0), u32(j))
+			if link.x!=u { break }
+			if (link.w&links.flag())!=0||cost[link.y]==0||scratch[marks+link.y]!=0 { continue }
+			let next = links.sum(here, link.z)
+			if next>=scratch[costs+link.y] { continue }
+			scratch[costs+link.y] = next
+			scratch[before+link.y] = u|links.flag()
+			let h = grid_links.guess(cost, scratch, aim, link.y)
+			let m = heap.offer(items, base, room, n, uvec4(links.sum(next, h), h, link.y, 0))
+			if m==n { state = state|2 }
+			n = m
+		}
+	}
+	if !found {
+		results[i] = uvec4(none(), settled, 0, state)
+		return
+	}
+	let cells = trace(scratch, path, before, start, goal, i*params.caps.z, params.caps.z)
+	results[i] = uvec4(scratch[costs+goal], settled, cells, state|1|select(u32(0), u32(4), cells>params.caps.z))
+}
+
+// The cheapest path from both ends at once. scratch and items hold everything twice: for the start, then for the goal.
+@compute(64)
+fn both_ends(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4], scratch: [u32], items, results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let width = params.info.x
+	let count = params.info.w
+	let query = queries[i]
+	let start = query.x
+	let goal = query.y
+	let at = i*params.caps.z
+	if closed(cost, count, start, goal) {
+		results[i] = uvec4(none(), 0, 0, 0)
+		return
+	}
+	if start==goal {
+		path[at] = start
+		results[i] = uvec4(0, 0, 1, 1)
+		return
+	}
+	let all = i*params.caps.x
+	let room = params.caps.y
+	let base = 2*i*room
+	let table = params.extra.z
+	var edges = u32(0)
+	if params.extra.w!=0 { edges = cost[table] }
+	for c in 0..int(3*count) {
+		let fill = select(none(), u32(0), u32(c)>=2*count)
+		scratch[all+u32(c)] = fill
+		scratch[all+3*count+u32(c)] = fill
+	}
+	scratch[all+start] = u32(0)
+	scratch[all+3*count+goal] = u32(0)
+	let weights = all+6*count
+	let there = grid_links.Aim { goal: goal, from_goal: false, width: width, unit: u32(1), table: table, count: edges, at: weights }
+	let back = grid_links.Aim { goal: start, from_goal: true, width: width, unit: u32(1), table: table, count: edges, at: weights+2*edges }
+	grid_links.weigh(cost, scratch, there)
+	grid_links.weigh(cost, scratch, back)
+	let h0 = grid_links.guess(cost, scratch, there, start)
+	let h1 = grid_links.guess(cost, scratch, back, goal)
+	var n0 = heap.offer(items, base, room, u32(0), uvec4(h0, h0, start, 0))
+	var n1 = heap.offer(items, base+room, room, u32(0), uvec4(h1, h1, goal, 0))
+	var state = u32(0)
+	var settled = u32(0)
+	var best = none()
+	var meet = none()
+	var stopped = false
+	while true {
+		// Away with what is old on top of both.
+		for side in 0..2 {
+			let costs = all+u32(side)*3*count
+			let first = base+u32(side)*room
+			var n = select(n0, n1, side==1)
+			while n>0 {
+				let top = items[first]
+				if scratch[costs+2*count+top.z]==0&&top.x==scratch[costs+top.z]+top.y { break }
+				heap.pop(items, first, n)
+				n -= 1
+			}
+			if side==0 { n0 = n } else { n1 = n }
+		}
+		if n0==0||n1==0 { break }
+		if items[base].x>=best||items[base+room].x>=best { break }
+		if query.z!=0&&settled>=query.z {
+			stopped = true
+			break
+		}
+		let side = select(u32(1), u32(0), n0<=n1)
+		let costs = all+side*3*count
+		let before = costs+count
+		let marks = before+count
+		let other = all+(1-side)*3*count
+		let first = base+side*room
+		let aim = grid_links.Aim { goal: select(goal, start, side==1), from_goal: side==1, width: width, unit: u32(1), table: table, count: edges, at: weights+side*2*edges }
+		var n = select(n0, n1, side==1)
+		let u = heap.pop(items, first, n).z
+		n -= 1
+		scratch[marks+u] = u32(1)
+		settled += 1
+		let here = scratch[costs+u]
+		for k in 0..8 {
+			let to = grid_steps.after(cost, u32(0), width, params.info.y, u, k)
+			if to<0 { continue }
+			let v = u32(to)
+			if scratch[marks+v]!=0 { continue }
+			let next = links.sum(here, grid_steps.length(k)*cost[select(v, u, side==1)])
+			if next>=scratch[costs+v] { continue }
+			scratch[costs+v] = next
+			scratch[before+v] = u
+			let h = grid_links.guess(cost, scratch, aim, v)
+			let m = heap.offer(items, first, room, n, uvec4(next+h, h, v, 0))
+			if m==n { state = state|2 }
+			n = m
+			let sum = links.sum(next, scratch[other+v])
+			if sum<best {
+				best = sum
+				meet = v
+			}
+		}
+		if edges!=0 {
+			for j in int(links.first(cost, table, side, u))..int(edges) {
+				let link = links.row(cost, table, side, u32(j))
+				if link.x!=u { break }
+				let v = link.y
+				if (link.w&links.flag())!=0||cost[v]==0||scratch[marks+v]!=0 { continue }
+				let next = links.sum(here, link.z)
+				if next>=scratch[costs+v] { continue }
+				scratch[costs+v] = next
+				scratch[before+v] = u|links.flag()
+				let h = grid_links.guess(cost, scratch, aim, v)
+				let m = heap.offer(items, first, room, n, uvec4(next+h, h, v, 0))
+				if m==n { state = state|2 }
+				n = m
+				let sum = links.sum(next, scratch[other+v])
+				if sum<best {
+					best = sum
+					meet = v
+				}
+			}
+		}
+		if side==0 { n0 = n } else { n1 = n }
+	}
+	if stopped||best==none() {
+		results[i] = uvec4(none(), select(settled, u32(0), stopped), 0, state)
+		return
+	}
+	let after = all+4*count // the cells before of the side of the goal
+	var tail = u32(0)
+	var c = meet
+	while c!=goal {
+		tail += 1
+		c = parent(scratch[after+c])
+	}
+	let cells = trace(scratch, path, all+count, start, meet, at, params.caps.z-min(tail, params.caps.z))+tail
+	if cells<=params.caps.z {
+		var k = at+cells-tail
+		c = meet
+		while c!=goal {
+			let p = scratch[after+c]
+			c = parent(p)
+			path[k] = c|(p&links.flag())
+			k += 1
+		}
+	}
+	results[i] = uvec4(best, settled, cells, state|1|select(u32(0), u32(4), cells>params.caps.z))
+}
+
+// Pulls a path straight: from each cell to the farthest of the next `window` ones that it sees. A query is {first of `cells`, count,
+// window}.
+@compute(64)
+fn pull(@builtin(global_invocation_id) id: uvec3, cost: [u32], queries: [uvec4], cells: [u32], results: [uvec4], path: [u32], params: Params) {
+	let i = id.x
+	if i>=params.info.z { return }
+	let query = queries[i]
+	let base = query.x
+	let count = query.y
+	let at = i*params.caps.z
+	if count==0 {
+		results[i] = uvec4(0, 0, 0, 0)
+		return
+	}
+	path[at] = cells[base]
+	var n = u32(1)
+	var state = u32(1)
+	var a = u32(0)
+	while a+1<count {
+		var j = select(a+query.z, count-1, query.z>=count-1-a)
+		while j>a+1 {
+			if grid_steps.sees(cost, u32(0), params.info.x, params.info.y, cells[base+a], cells[base+j]) { break }
+			j -= 1
+		}
+		if n<params.caps.z { path[at+n] = cells[base+j] } else { state = state|4 }
+		n += 1
+		a = j
+	}
+	results[i] = uvec4(0, 0, n, state)
+}

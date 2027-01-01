@@ -1,0 +1,345 @@
+// Cities from a seed as documents (docs/city-planner.md). Streets and blocks are of city_plan.fdg, houses, trees, cars and people of city_fill.fdg. The
+// block "city" of the map has the roads for the traffic and for tools.
+use amounts
+use city_fill
+use city_plan
+use game_data as data
+use map_request as q
+use map_shape
+use project_keys
+use real
+use rules_doc
+
+// Names of tags and what they make of a type; of zones only for buildings.
+struct _Tag { name: str, bit: int, zone: bool }
+fn _tags() -> [_Tag] = [
+	_Tag { name: "building", bit: city_fill.BUILDING, zone: true }, _Tag { name: "residential", bit: city_fill.HOME, zone: true },
+	_Tag { name: "commercial", bit: city_fill.SHOP, zone: true }, _Tag { name: "industrial", bit: city_fill.WORKS, zone: true },
+	_Tag { name: "tree", bit: city_fill.TREE, zone: false }, _Tag { name: "bush", bit: city_fill.BUSH, zone: false },
+	_Tag { name: "lamp", bit: city_fill.LAMP, zone: false }, _Tag { name: "prop", bit: city_fill.PROP, zone: false },
+	_Tag { name: "pedestrian", bit: city_fill.PERSON, zone: false }, _Tag { name: "ambient_pedestrian", bit: city_fill.PERSON, zone: false },
+	_Tag { name: "vehicle", bit: city_fill.CAR, zone: false }
+]
+
+fn _types[T: real.Real](m: q.Making[T]) -> [city_fill.CityType]! {
+	let r = m.r
+	let b = m.b
+	let vehicles = rules_doc.at(b, rules_doc.at(b, r.rules, "driving"), "vehicles") // these need no tag
+	let tags = _tags()
+	let places = map(tags, t => q.place_in(r.tags, t.name))
+	let out: [city_fill.CityType] = []
+	for i in 0..len(r.things) {
+		let t = r.things[i]
+		let has = map(places, p => p>=0&&(t.tags>>p&1)!=0)
+		let house = t.building&&has[0]
+		var bits = 0
+		for k in 0..len(tags) { if has[k]&&(house||!tags[k].zone) { bits = bits|tags[k].bit } }
+		let v = rules_doc.at(b, vehicles, r.names[i])
+		let long_ = rules_doc.number(b, v, "length", real.whole(b.one, 1))?
+		if !(real.ratio(b.one, 3, 4)<rules_doc.number(b, v, "width", real.ratio(b.one, 1, 2))?) {
+			if !(real.whole(b.one, 2)<long_) { bits = bits|city_fill.FITS_KERB }
+			if !(real.ratio(b.one, 6, 4)<long_) { bits = bits|city_fill.FITS_ROW }
+		}
+		if rules_doc.has(b, vehicles, r.names[i]) { bits = bits|city_fill.CAR }
+		push(out, city_fill.CityType { bits, wide: t.wide, high: t.high })
+	}
+	return out
+}
+
+fn _hero[T: real.Real](m: q.Making[T]) -> int! {
+	let b = m.b
+	let heroes = rules_doc.at(b, project_keys.control(b, m.r.rules)?, "heroes")
+	var name = rules_doc.as_text(b, heroes, "")
+	if rules_doc.is_list(b, heroes)&&rules_doc.size(b, heroes)>0 { name = rules_doc.as_text(b, rules_doc.item(b, heroes, 0), "") } else if !rules_doc.is_text(b, heroes) {
+		name = q.word(m, "hero", "")
+	}
+	return name=="" ? -1 : q.type_of(m.r, name)
+}
+
+// Of 1000; true is all.
+fn _share[T: real.Real](m: q.Making[T], key: str, other: int) -> int! {
+	let v = q.setting(m, key)
+	if rules_doc.kind(m.b, v)==data.TRUTH { return rules_doc.as_flag(m.b, v, false) ? 1000 : 0 }
+	if !rules_doc.is_number(m.b, v) { return other }
+	return int(min(max(q.steps(m.b, v, 0)?*1000>>16, 0), 1000))
+}
+
+// Groups of tiles in the order of city_fill.fdg.
+let _LOOKS: [str] = [
+	"x0", "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15", "ns", "ew", "ns2", "ew2", "street", "walk", "water",
+	"grass", "parking", "lot", "nsOpenE", "nsOpenW", "ns2OpenE", "ns2OpenW", "ewOpenS", "ewOpenN", "ew2OpenS", "ew2OpenN", "ns2EndN", "ns2EndS", "ew2EndW",
+	"ew2EndE"
+]
+
+fn _letter[T: real.Real](m: q.Making[T], key: str, other: int) -> int {
+	let s = rules_doc.text(m.b, q.setting(m, "chars"), key, "")
+	return s=="" ? other : int(s[0])
+}
+
+fn _layer[T](m: q.Making[T], names: str) -> int {
+	let i = q.layer_of(m.layers, split(names, " "), 4)
+	return i<0 ? map_shape.OPEN : '0'+i
+}
+
+// Reads what city_fill.make gives.
+struct _Reader { list: [int], at: int }
+
+fn _next(r: _Reader) -> int {
+	r.at += 1
+	return r.list[r.at-1]
+}
+
+// Parts of `size` numbers each, after how many there are: where they begin.
+fn _parts(r: _Reader, size: int) -> [int] {
+	let n = _next(r)
+	let from = r.at
+	r.at += n*size
+	return map(range(0, n), i => from+i*size)
+}
+
+fn _object(names: [str], list: [int], at: int) -> data.Node {
+	let out = data.new_object()
+	for i in 0..len(names) { data.put(out, names[i], q.whole(list[at+i])) }
+	return out
+}
+
+fn _word(o: data.Node, name, value: str) { data.put(o, name, data.text_of(value)) }
+
+// 1/256 of a cell.
+fn _fine(v: int) -> str = amounts.short(f64(v)/256.0, 5)
+
+fn _written_names() -> [str] = ["generate", "terrain", "entities", "size", "tiles", "city", "generated", "name"]
+let _USES: [str] = ["buildings", "park", "parking"]
+let _ZONES: [str] = ["residential", "commercial", "industrial"]
+let _MEETINGS: [str] = ["roundabout", "cross", "t", "corner"]
+let _WAYS: [str] = ["avenue", "ring", "street"]
+let _WAY_MEETINGS: [str] = ["t", "cross", "join", "end"]
+
+fn make[T: real.Real](m: q.Making[T]) -> data.Node! {
+	let b = m.b
+	let own = rules_doc.at(b, m.map, "size")
+	let by_map = rules_doc.is_null(b, rules_doc.at(b, m.asked, "size"))&&rules_doc.is_list(b, own)
+	let size = q.size_of(b, by_map ? own : q.setting(m, "size"), 96, 72)?
+	let wide = size[0]
+	let high = size[1]
+	if wide<32||high<32||wide>1024||high>1024 { fail("generate (city): size must be 32..1024 cells per side") }
+	let grown = q.word(m, "layout", "grid")=="organic"
+	if grown&&min(wide, high)<128 { fail("generate (city): layout \"organic\" needs at least 128 cells per side") }
+	let types = _types(m)?
+	let hero = _hero(m)?
+
+	// Letters of the kinds of cells, as city_plan.fdg numbers them: what they are, what they are made of, their tiles.
+	let road = _layer(m, "asphalt road")
+	let walk = _layer(m, "pavement concrete sidewalk")
+	let grass = _layer(m, "grass")
+	let lot = _layer(m, "lot gravel dirt earth pavement concrete")
+	let open = map_shape.OPEN
+	let material = road!=open||walk!=open||grass!=open
+	let street = _letter(m, "street", 's')
+	let plot = _letter(m, "lot", 'l')
+	let park = _letter(m, "park", 'g')
+	let letters: [u8] = []
+	for c in [open, open, open, open, map_shape.WATER, open, open, map_shape.WALL, open, open, open] { push(letters, c) }
+	for c in [lot, road, road, walk, open, grass, road, grass, lot, grass, road] { push(letters, c) }
+	for c in [
+		plot, _letter(m, "road", 'a'), street, _letter(m, "pavement", 'p'), _letter(m, "water", 'w'), park, _letter(m, "parking", 'k'),
+		_letter(m, "blocked", park), plot, park, street
+	] { push(letters, c) }
+	let tileset = q.setting(m, "tileset")
+	let tiled = rules_doc.is_text(b, tileset)
+	let bases = q.setting(m, "tileBases")
+	let looks: [int] = []
+	let tile_of: [int] = []
+	for key in _LOOKS { // a tile, or a list of them: one for each piece of a road
+		let v = rules_doc.at(b, bases, key)
+		push(looks, len(tile_of))
+		if rules_doc.is_list(b, v) {
+			for t in rules_doc.items(b, v) { push(tile_of, rules_doc.int_of(rules_doc.as_whole(b, t, -1)?)) }
+		} else if rules_doc.is_number(b, v) { push(tile_of, rules_doc.int_of(rules_doc.as_whole(b, v, -1)?)) }
+		push(looks, len(tile_of)-looks[len(looks)-1])
+	}
+	let relief = q.few(m, "relief", grown ? 8 : 0, 0, 40)?
+	let heights = array(relief>0 ? (wide+1)*(high+1) : 0, 0)
+	let ground: [u8] = array(wide*high, open)
+	let stuff: [u8] = array(material ? wide*high : 0, open)
+	let cells: [u8] = array(tiled ? wide*high : 0, open)
+	let plan = city_plan.CityPlan {
+		seed: m.seed^0x63697479706c616e, noise: unchecked(u64(m.noise))&0xffffffff, wide, high, spacing: q.count(m, "arterialSpacing", 26)?,
+		river: _share(m, "river", 1000)?, river_wide: q.count(m, "riverWidth", grown ? 8 : 6)?, block_wide: q.count(m, "blockWidth", 14)?,
+		block_high: q.count(m, "blockDepth", 12)?, downtown: _share(m, "downtown", 380)?, suburbs: _share(m, "suburbs", 880)?,
+		radials: _share(m, "radials", 800)?, roundabouts: _share(m, "roundabouts", 250)?, parks: _share(m, "parks", 150)?, parking: _share(m, "parking", 80)?,
+		trees: _share(m, "trees", 180)?, props: _share(m, "props", 60)?, people: _share(m, "people", 40)?, cars: _share(m, "cars", 220)?,
+		tree_budget: q.count(m, "treeBudget", 1500)?, relief, hero, crowd: m.players>=2 ? 2 : 0, grown, tiled: tiled&&rules_doc.is_object(b, bases),
+		exact: m.r.facts.exact
+	}
+	let r = _Reader { list: city_fill.make(plan, types, letters, looks, tile_of, heights, ground, stuff, cells), at: 13 }
+
+	let out = data.new_object()
+	q.keep_others(m, out, _written_names())
+	if rules_doc.has(b, m.map, "name") { data.put(out, "name", q.as_is(b, rules_doc.at(b, m.map, "name"))) }
+	data.put(out, "size", q.numbers_node([wide, high]))
+	let players = rules_doc.at(b, m.map, "players")
+	if !rules_doc.is_list(b, players)||rules_doc.size(b, players)==0 {
+		data.put(out, "players", q.raw("[{\"name\":\"Player\",\"team\":1}"+(m.players>1 ? ",{\"name\":\"City\",\"team\":2}]" : "]")))
+	}
+	let terrain = data.new_object()
+	data.put(terrain, "rows", q.letters_node(ground, wide))
+	if relief>0 { data.put(terrain, "corners", q.numbers_node(heights)) }
+	data.put(out, "terrain", terrain)
+	if material { data.put(out, "terrainMaterial", q.letters_node(stuff, wide)) }
+	let g = q.report(m)
+	let city = _city(m, r, grown, out, g)
+	if tiled {
+		let tiles = data.new_object()
+		data.put(tiles, "tileset", q.as_is(b, tileset))
+		data.put(tiles, "rows", q.letters_node(cells, wide))
+		if len(city.fixed)>0 { data.put(tiles, "fixed", q.raw("["+join(city.fixed, ",")+"]")) }
+		data.put(tiles, "seed", q.whole(m.noise&0x7fffffff))
+		data.put(out, "tiles", tiles)
+	}
+	data.put(out, "city", city.node)
+	let warnings: [str] = []
+	if !any(types, t => t.bits&city_fill.BUILDING!=0) { push(warnings, "no structure type has the tag 'building': blocks without buildings became parks") }
+	if hero<0 { push(warnings, "no hero type (rules directControl.heroes or params.hero): no player start") }
+	if !any(types, t => t.bits&city_fill.CAR!=0) { push(warnings, "no vehicle types (rules driving.vehicles or the tag 'vehicle')") }
+	if len(warnings)>0 { data.put(g, "warnings", q.texts_node(warnings)) }
+	data.put(out, "generated", g)
+	return out
+}
+
+struct _City { node: data.Node, fixed: [str] }
+
+// The block "city"; things go into the map, numbers of everything into the report.
+fn _city[T: real.Real](m: q.Making[T], r: _Reader, grown: bool, map: data.Node, g: data.Node) -> _City {
+	let b = m.b
+	let n = r.list
+	let roads = data.new_list()
+	for v in _parts(r, 6) {
+		let j = data.new_object()
+		data.put(j, "id", q.whole(len(roads.items)))
+		_word(j, "class", n[v+5]!=0 ? "street" : "arterial")
+		_word(j, "axis", n[v+4]!=0 ? "ns" : "ew")
+		data.put(j, "pos", q.whole(n[v]))
+		data.put(j, "from", q.whole(n[v+1]))
+		data.put(j, "to", q.whole(n[v+2]))
+		data.put(j, "width", q.whole(n[v+3]))
+		data.put(j, "lanes", q.whole(n[v+3])) // a lane for each cell, half of them each way
+		push(roads.items, j)
+	}
+	let blocks = data.new_list()
+	for v in _parts(r, 6) {
+		let j = _object(["x", "z", "w", "h"], n, v)
+		_word(j, "use", _USES[n[v+4]])
+		_word(j, "zone", _ZONES[n[v+5]])
+		push(blocks.items, j)
+	}
+	let entries = data.new_list()
+	for v in _parts(r, 2) {
+		let j = _object(["x", "z"], n, v)
+		data.put(j, "w", q.whole(2))
+		data.put(j, "h", q.whole(1))
+		push(entries.items, j)
+	}
+	let kerbs = data.new_list()
+	for v in _parts(r, 4) {
+		let j = _object(["x", "z"], n, v)
+		_word(j, "axis", n[v+2]!=0 ? "ns" : "ew")
+		data.put(j, "road", q.whole(n[v+3]))
+		push(kerbs.items, j)
+	}
+	let junctions = data.new_list()
+	for v in _parts(r, 7) {
+		let j = _object(["x", "z", "w", "h"], n, v)
+		data.put(j, "roads", q.numbers_node([n[v+4], n[v+5]]))
+		_word(j, "type", _MEETINGS[n[v+6]])
+		push(junctions.items, j)
+	}
+	let bridges = data.new_list()
+	for v in _parts(r, 3) { push(bridges.items, _object(["road", "from", "to"], n, v)) }
+	let entities = data.new_list()
+	for v in _parts(r, 5) {
+		let j = data.new_object()
+		_word(j, "type", m.r.names[n[v]])
+		data.put(j, "owner", q.whole(n[v+1]))
+		data.put(j, "pos", q.pair(long(n[v+2])<<14, long(n[v+3])<<14))
+		if n[v+4]>=0 { data.put(j, "facing", q.whole(n[v+4])) }
+		push(entities.items, j)
+	}
+	data.put(map, "entities", entities)
+	let fixed = map(_parts(r, 3), v => $"[{n[v]},{n[v+1]},{n[v+2]}]")
+
+	let city = data.new_object()
+	let metres = rules_doc.at(b, rules_doc.at(b, m.r.rules, "driving"), "metersPerCell")
+	data.put(city, "cellMeters", rules_doc.is_number(b, metres) ? q.as_is(b, metres) : q.whole(4))
+	_word(city, "traffic", "right")
+	data.put(city, "roads", roads)
+	data.put(city, "blocks", blocks)
+	data.put(city, "parkingAccess", entries)
+	data.put(city, "curbParking", kerbs)
+	var ways = 0
+	if grown {
+		ways = _curved(r, city, len(roads.items), junctions, bridges)
+		data.put(city, "downtown", _object(["x", "z", "w", "h"], n, 0))
+	}
+	data.put(city, "junctions", junctions)
+	data.put(city, "bridges", bridges)
+	if n[4]!=0 { data.put(city, "river", _object(["from", "to"], n, 5)) }
+	data.put(g, "roads", q.whole(len(roads.items)))
+	data.put(g, "junctions", q.whole(len(junctions.items)))
+	data.put(g, "bridges", q.whole(len(bridges.items)))
+	data.put(g, "roundabouts", q.whole(n[7]))
+	data.put(g, "blocks", q.whole(len(blocks.items)))
+	data.put(g, "parks", q.whole(n[8]))
+	if grown {
+		data.put(g, "paths", q.whole(ways))
+		data.put(g, "houses", q.whole(n[9]))
+	}
+	data.put(g, "buildings", q.whole(n[10]))
+	data.put(g, "cars", q.whole(n[11]))
+	data.put(g, "people", q.whole(n[12]))
+	return _City { node: city, fixed }
+}
+
+// Curved roads: lines of points in the middle of the road, their bridges, and where they meet, a point and a radius. Gives how many there are.
+fn _curved(r: _Reader, city: data.Node, straight: int, junctions, bridges: data.Node) -> int {
+	let n = r.list
+	let points: [int] = []
+	let paths = data.new_list()
+	for i in 0.._next(r) {
+		let wide = _next(r)
+		let sort = _next(r)
+		let count = _next(r)
+		let from = r.at
+		r.at += count*2
+		push(points, from)
+		let j = data.new_object()
+		data.put(j, "id", q.whole(straight+i))
+		_word(j, "class", sort==2 ? "street" : "arterial")
+		_word(j, "kind", _WAYS[sort])
+		data.put(j, "width", q.whole(wide))
+		data.put(j, "lanes", q.whole(wide))
+		data.put(j, "points", q.raw("["+join(map(range(0, count), k => "["+_fine(n[from+k*2])+","+_fine(n[from+k*2+1])+"]"), ",")+"]"))
+		push(paths.items, j)
+	}
+	data.put(city, "paths", paths)
+	for v in _parts(r, 3) {
+		let p = points[n[v]]
+		let a = p+n[v+1]*2
+		let z = p+n[v+2]*2
+		let j = data.new_object()
+		data.put(j, "road", q.whole(straight+n[v]))
+		data.put(j, "from", q.numbers_node([n[a]>>8, n[a+1]>>8]))
+		data.put(j, "to", q.numbers_node([n[z]>>8, n[z+1]>>8]))
+		push(bridges.items, j)
+	}
+	for v in _parts(r, 5) {
+		let j = data.new_object()
+		data.put(j, "x", q.raw(_fine(n[v])))
+		data.put(j, "z", q.raw(_fine(n[v+1])))
+		data.put(j, "radius", q.whole(3))
+		data.put(j, "roads", q.numbers_node(n[v+3]>=0 ? [n[v+2], n[v+3]] : [n[v+2]]))
+		_word(j, "type", _WAY_MEETINGS[n[v+4]])
+		push(junctions.items, j)
+	}
+	return len(points)
+}

@@ -1,0 +1,14 @@
+// Run the native comparison goldens with the engine module suite.
+use rigid_trial
+use rigid_scene as scenes
+use body_rules as rules
+
+test "removed body handles stay invalid after slot reuse" {
+	let s = scenes.scene(scenes.usual_rules())
+	let w = scenes.wish(rules.FREE, rules.BALL)
+	let first = scenes.create(s, w)
+	assert first!=0&&scenes.destroy(s, first)
+	let next = scenes.create(s, w)
+	assert next!=0&&first!=next&&!scenes.destroy(s, first)
+	assert scenes.count(s)==1&&scenes.destroy(s, next)
+}

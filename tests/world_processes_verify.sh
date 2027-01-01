@@ -11,13 +11,16 @@ if [[ "${NEMI_SANITIZE:-0}" == "1" ]]; then
 fi
 LINK=(engine/sim/Simulation.cpp engine/core/Fixed.cpp engine/core/FixedMath.cpp
       engine/data/Json.cpp engine/data/JsonCompose.cpp)
+# The engine's Fledge code.
+bash tools/fledge/object.sh "$WORK/nemi_fdg.o"
+FLEDGE=(engine/fledge/Graphs.cpp "$WORK/nemi_fdg.o" -ldl -lm)
 for entry in world_processes_test ecs_echo_acoustics_test ecs_fracture_structure_test ecs_aether_gas_test world_processes_inspector_test world_processes_authoring_test world_processes_map_hydration_test world_processes_linked_test; do
     if [[ "$entry" == world_processes_test ]]; then
         src=tests/libraries/world_processes_test.cpp
-        "$CXX" "${COMMON[@]}" -Werror "$src" -o "$WORK/$entry"
+        "$CXX" "${COMMON[@]}" -Werror "$src" "${FLEDGE[@]}" -o "$WORK/$entry"
     else
         src="tests/$entry.cpp"
-        "$CXX" "${COMMON[@]}" "$src" "${LINK[@]}" -o "$WORK/$entry"
+        "$CXX" "${COMMON[@]}" "$src" "${LINK[@]}" "${FLEDGE[@]}" -o "$WORK/$entry"
     fi
     echo "RUN $entry"
     "$WORK/$entry"

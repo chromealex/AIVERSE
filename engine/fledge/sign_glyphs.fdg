@@ -1,0 +1,73 @@
+// Signs whose meaning is learned (nemilib/systems/Glyph.h). A book has two numbers for each of the 32 signs: a bit for each meaning that is still possible, and
+// one for each that is ruled out. The words are the meanings of the signs, one bit each, 0 for a sign that is not in use.
+
+const SIGNS = 32
+
+fn _single(n: int) -> bool = n!=0&&unchecked(n&n-1)==0
+
+// `heard`: did the player ever learn something?
+fn sound(book, words: [int], heard: bool) -> bool {
+	var some = false
+	for i in 0..SIGNS {
+		if words[i]!=0&&!_single(words[i]) { return false }
+		let possible = book[2*i]
+		let refuted = book[2*i+1]
+		if possible==0&&refuted==0 { continue }
+		if possible&words[i]==0||possible&refuted!=0 { return false }
+		some = true
+	}
+	return some==heard
+}
+
+// Sign `sign` (from 1) was used where `context` could be meant.
+fn observe(book, words: [int], sign, context: int) -> bool {
+	if sign<1||sign>SIGNS||words[sign-1]&context==0 { return false }
+	let i = 2*(sign-1)
+	let possible = book[i]==0 ? context : book[i]
+	book[i+1] = book[i+1]|possible&~context
+	book[i] = possible&context
+	return true
+}
+
+// What the reader knows this sign to mean, 0 if they are not sure.
+fn meaning(book: [int], sign: int) -> int = sign>=1&&sign<=SIGNS&&_single(book[2*(sign-1)]) ? book[2*(sign-1)] : 0
+
+// Somebody sees what a sign means.
+fn learn(book: [int], sign, what: int) {
+	let i = 2*(sign-1)
+	book[i+1] = book[i+1]|book[i]&~what
+	book[i] = what
+}
+
+fn sound_phrase(verb, object: int) -> bool = _single(verb)&&_single(object)&&verb!=object
+
+// Is it a phrase of these words that says verb and object?
+fn says(words: [int], verb_sign, object_sign, verb, object: int) -> bool =
+	sound_phrase(verb, object)&&_among(words, 1, verb_sign, verb)&&_among(words, 1, object_sign, object)
+
+// Does the reader know that the phrase says verb and object?
+fn reads(book: [int], verb_sign, object_sign, verb, object: int) -> bool =
+	sound_phrase(verb, object)&&_among(book, 2, verb_sign, verb)&&_among(book, 2, object_sign, object)
+
+fn _among(list: [int], step, sign, what: int) -> bool = sign>=1&&sign<=SIGNS&&list[step*(sign-1)]==what
+
+// A book from a save: what is ruled out is not possible, and nothing is ruled out where nothing is possible.
+fn sound_saved(book: [int], heard: bool) -> bool {
+	var some = false
+	for i in 0..SIGNS {
+		let possible = book[2*i]
+		if possible==0&&book[2*i+1]!=0||possible&book[2*i+1]!=0 { return false }
+		some = some||possible!=0
+	}
+	return some==heard
+}
+
+test "a sign is known when one meaning is left" {
+	let words = array(SIGNS, 0)
+	words[2] = 4
+	let book = array(2*SIGNS, 0)
+	assert observe(book, words, 3, 4|8|16)&&meaning(book, 3)==0
+	assert observe(book, words, 3, 4|1)&&meaning(book, 3)==4&&book[5]==24
+	assert !observe(book, words, 3, 8)&&!observe(book, words, 4, 4)
+	assert sound(book, words, true)&&!sound(book, words, false)&&sound_saved(book, true)
+}

@@ -1,0 +1,297 @@
+// What a person wears (engine/character/vivid/HumanWardrobe.h): the check of a recipe, masks that hide skin under a garment, and a body whose
+// build is worked into its vertices, joints and clips.
+use json
+use json_fields
+use json_values as js
+use model_draft
+
+// ---- the recipe ----
+
+fn _only(j: json.Value, known: [str]) -> ! {
+	match j {
+		Obj(m) => {
+			for k in keys(m) { if find(known, k)<0 { fail("Unknown wardrobe field: "+k) } }
+		}
+		_ => fail("Expected wardrobe object")
+	}
+}
+
+fn _is_text(v: json.Value) -> bool {
+	return match v {
+		Str(s) => true
+		_ => false
+	}
+}
+
+fn _is_flag(v: json.Value) -> bool {
+	return match v {
+		Bool(b) => true
+		_ => false
+	}
+}
+
+fn _name(v: json.Value) -> str! {
+	let s = js.text(v, "")
+	if s==""||len(s)>512 { fail("Invalid wardrobe asset/name") }
+	return s
+}
+
+fn _names(v: json.Value) -> ! {
+	if let all = json_fields.items(v) {
+		if len(all)<=256 {
+			for n in all { _name(n)? }
+			return
+		}
+	}
+	fail("Invalid hidden mesh list")
+}
+
+fn _items(v: json.Value, most: int, what: str) -> [json.Value]! {
+	if let all = json_fields.items(v) {
+		if len(all)<=most { return all }
+	}
+	fail(what)
+}
+
+// Three numbers, or `other` for null.
+fn _three(j: json.Value, key: str, other: f64) -> [f64]! {
+	if !js.has_key(j, key)||js.is_null(j[key]) { return [other, other, other] }
+	let out: [f64] = []
+	if let all = json_fields.items(j[key]) {
+		if len(all)==3 {
+			for v in all {
+				let x = js.number(v, 1000.0)
+				if !(abs(x)<=100.0) { fail("Invalid transform") }
+				push(out, x)
+			}
+			return out
+		}
+	}
+	fail("Expected XYZ vector")
+}
+
+fn _at(j: json.Value, key: str) -> json.Value = js.has_key(j, key) ? j[key] : json.Value.Null
+
+fn _stands(j: json.Value, small: str) -> ! {
+	_three(j, "translation", 0.0)?
+	_three(j, "rotation", 0.0)?
+	for s in _three(j, "scale", 1.0)? { if !(f32(s)>f32(0.001)) { fail(small) } }
+}
+
+fn _add(all: [str], name, twice: str) -> ! {
+	if find(all, name)>=0 { fail(twice) }
+	push(all, name)
+}
+
+fn _garment(j: json.Value, ids, slots: [str]) -> ! {
+	_only(j, ["id", "asset", "slot", "enabled", "bone", "translation", "rotation", "scale", "hideMeshes", "masks", "finish", "independentRig", "attachmentRule",
+		"socket", "tint"])?
+	if js.has_key(j, "tint") {
+		var good = false
+		if let all = json_fields.items(j["tint"]) {
+			good = len(all)==3
+			for c in all { good = good&&js.number(c, -1.0)>=0.0&&js.number(c, -1.0)<=4.0 }
+		}
+		if !good { fail("Clothing tint must be [r,g,b] in 0..4") }
+	}
+	if js.has_key(j, "attachmentRule") {
+		let rule = js.text(j["attachmentRule"], "")
+		if rule!="keep_world"&&rule!="snap" { fail("Invalid attachment rule") }
+		if !js.truth(_at(j, "independentRig")) { fail("Attachment rules require a separate skeleton") }
+	}
+	let bone = js.text(_at(j, "bone"), "")
+	if js.has_key(j, "socket") {
+		if !_is_text(j["socket"]) { fail("Invalid socket name") }
+		if js.text(j["socket"], "")!=""&&bone!="" { fail("Choose bone or socket, not both") }
+	}
+	if js.has_key(j, "independentRig")&&!_is_flag(j["independentRig"]) { fail("Invalid independent rig flag") }
+	if js.has_key(j, "finish") {
+		let finish = js.text(j["finish"], "")
+		if finish!="cloth"&&finish!="source" { fail("Unknown clothing finish") }
+	}
+	let id = _name(_at(j, "id"))?
+	_name(_at(j, "asset"))?
+	let slot = _name(_at(j, "slot"))?
+	_add(ids, id, "Duplicate clothing ID")?
+	if !_is_flag(_at(j, "enabled")) { fail("Clothing enabled must be boolean") }
+	if js.truth(j["enabled"]) { _add(slots, slot, "Choose one clothing item per slot")? }
+	if !_is_text(_at(j, "bone"))||len(bone)>256 { fail("Invalid socket bone") }
+	_stands(j, "Accessory scale must be positive")?
+	_names(_at(j, "hideMeshes"))?
+	for m in _items(_at(j, "masks"), 16, "Too many body masks")? {
+		_only(m, ["material", "texture"])?
+		_name(_at(m, "material"))?
+		_name(_at(m, "texture"))?
+	}
+}
+
+fn check(text: str) -> ! {
+	let j = json.parse(text)?
+	_only(j, ["version", "hiddenMeshes", "items", "sockets"])?
+	if js.has_key(j, "sockets") {
+		let names: [str] = []
+		for s in _items(j["sockets"], 128, "Too many sockets")? {
+			_only(s, ["name", "bone", "translation", "rotation", "scale"])?
+			let name = _name(_at(s, "name"))?
+			_name(_at(s, "bone"))?
+			_add(names, name, "Duplicate socket name")?
+			_stands(s, "Socket scale must be positive")?
+		}
+	}
+	if js.number(_at(j, "version"), 0.0)!=1.0 { fail("Wardrobe version must be 1") }
+	_names(_at(j, "hiddenMeshes"))?
+	let ids: [str] = []
+	let slots: [str] = []
+	for g in _items(_at(j, "items"), 32, "Wardrobe allows up to 32 items")? { _garment(g, ids, slots)? }
+}
+
+// ---- masks ----
+
+// Makes a picture as clear as the red of a mask says: black hides.
+fn hide(picture: [u8], wide, high: int, mask: [u8], mask_wide, mask_high: int) {
+	let columns = map(range(0, wide), x => x*mask_wide/wide*4)
+	for y in 0..high {
+		let row = y*mask_high/high*mask_wide*4
+		let to = y*wide*4+3
+		for x in 0..wide { picture[to+4*x] = (int(picture[to+4*x])*int(mask[row+columns[x]])+127)/255 }
+	}
+}
+
+// ---- the build of a body ----
+
+value struct BodyNode {
+	parent: int
+	joint: int // 1: skin hangs on it
+	place: vec3 // from the node above it
+	size: vec3
+	turn: vec4
+}
+
+// Where nodes stand when the joints are moved to `warped`: turns and sizes stay as they are. `moves`: how far each was moved.
+fn stand(order: [int], nodes: [BodyNode], warped, world: [mat4], moves: [vec3]) {
+	for i in order {
+		let n = nodes[i]
+		var above = model_draft.same()
+		if n.parent>=0 { above = world[n.parent] }
+		var place = n.place
+		if n.joint!=0 {
+			place = model_draft.point(model_draft.inverse(above), warped[i][3].xyz)
+			moves[i] = place-n.place
+			nodes[i].place = place
+		}
+		let t = model_draft.placed(place, n.turn)
+		world[i] = above*mat4(t[0]*n.size.x, t[1]*n.size.y, t[2]*n.size.z, t[3])
+	}
+}
+
+fn _far(a, b: mat4) -> bool {
+	for c in 0..4 {
+		let d = abs(a[c]-b[c])
+		if !(d.x<f32(0.003)&&d.y<f32(0.003)&&d.z<f32(0.003)&&d.w<f32(0.003)) { return true }
+	}
+	return false
+}
+
+// From the space of a skin back to that of its mesh.
+fn space(joints: [int], world, back: [mat4]) -> mat4! {
+	let first = world[joints[0]]*back[0]
+	for j in 1..len(joints) {
+		if _far(world[joints[j]]*back[j], first) { fail("Nonuniform skin bind space cannot bake body") }
+	}
+	return model_draft.inverse(first)
+}
+
+// Works the build into the vertices of a part and into the shapes of its face. `warped`, `world`: where the joints of its palette bring a vertex
+// with that build and without it; none for a part that hangs on one node, which `plain` moves.
+fn bake(vertices, from: [model_draft.DraftVertex], indices: [int], first, count: int, warped, world: [mat4], plain: mat4, shapes: int, deltas: [f32]) -> ! {
+	let used = array(count, false)
+	for i in indices {
+		if i<first||i-first>=count { fail("Primitive vertex range invalid") }
+		used[i-first] = true
+	}
+	let skinned = len(warped)>0
+	var form = plain
+	var normal = plain
+	if !skinned { normal = model_draft.for_normals(plain) }
+	var joints = 0
+	var weights = 0
+	for i in 0..count {
+		if !used[i] { continue }
+		let v = from[first+i]
+		if skinned&&(v.weights!=weights||v.joints!=joints||weights==0) {
+			joints = v.joints
+			weights = v.weights
+			let total = f32(weights&255)+f32(weights>>8&255)+f32(weights>>16&255)+f32(weights>>24&255)
+			if !(total>f32(0.0)) { fail("Unweighted skinned vertex") }
+			let none4 = vec4(0.0)
+			var to = mat4(none4, none4, none4, none4)
+			var rest = to
+			for k in 0..4 {
+				let w = weights>>(8*k)&255
+				if w==0 { continue }
+				let j = joints>>(8*k)&255
+				if j>=len(warped) { fail("Joint of a vertex is not in the palette") }
+				let share = f32(w)/total
+				to = to+warped[j]*share
+				rest = rest+world[j]*share
+			}
+			form = model_draft.inverse(rest)*to
+			normal = form
+		}
+		let at = model_draft.point(form, vec3(v.x, v.y, v.z))
+		let up = model_draft.unit(model_draft.direction(normal, vec3(v.nx, v.ny, v.nz)))
+		let along = model_draft.unit(model_draft.direction(form, vec3(v.tx, v.ty, v.tz)))
+		vertices[first+i] = model_draft.DraftVertex {
+			x: at.x, y: at.y, z: at.z, nx: up.x, ny: up.y, nz: up.z, u: v.u, v: v.v, tx: along.x, ty: along.y, tz: along.z, tw: v.tw, colour: v.colour
+			joints: v.joints, weights: v.weights
+		}
+		for s in 0..shapes {
+			let d = (s*count+i)*6
+			if d+6>len(deltas) { fail("Missing CPU morphs") }
+			let p = model_draft.direction(form, vec3(deltas[d], deltas[d+1], deltas[d+2]))
+			let n = model_draft.direction(normal, vec3(deltas[d+3], deltas[d+4], deltas[d+5]))
+			deltas[d] = p.x
+			deltas[d+1] = p.y
+			deltas[d+2] = p.z
+			deltas[d+3] = n.x
+			deltas[d+4] = n.y
+			deltas[d+5] = n.z
+		}
+	}
+}
+
+// Ties a skin to the joints that stand elsewhere now.
+fn tie(joints: [int], now, before, back: [mat4]) {
+	for j in 0..len(joints) { back[j] = model_draft.inverse(now[joints[j]])*before[joints[j]]*back[j] }
+}
+
+// Moves the keys of a place: threes, or for curves the middle three of nine.
+fn shift(keys: [f32], by: vec3, curves: bool) {
+	var k = curves ? 3 : 0
+	while k+2<len(keys) {
+		keys[k] += by.x
+		keys[k+1] += by.y
+		keys[k+2] += by.z
+		k += curves ? 9 : 3
+	}
+}
+
+fn _wrong(recipe: str) -> str {
+	return match check(recipe) {
+		ok => ""
+		err(e) => e
+	}
+}
+
+test "recipes" {
+	assert(_wrong("{\"version\":1,\"hiddenMeshes\":[],\"items\":[]}")=="")
+	assert(_wrong("[]")=="Expected wardrobe object")
+	assert(_wrong("{\"version\":1,\"hiddenMeshes\":[\"\"],\"items\":[]}")=="Invalid wardrobe asset/name")
+	assert(_wrong("{\"version\":1,\"hiddenMeshes\":[],\"items\":[{\"id\":\"a\",\"asset\":\"b\",\"slot\":\"c\",\"enabled\":true,\"bone\":\"\",\"scale\":[1,0,1]}]}")=="Accessory scale must be positive")
+}
+
+test "a mask hides" {
+	let p: [u8] = [1, 2, 3, 255, 4, 5, 6, 255]
+	hide(p, 2, 1, [0, 9, 9, 9, 128, 9, 9, 9], 2, 1)
+	assert(p[3]==0&&p[7]==128&&p[0]==1)
+}

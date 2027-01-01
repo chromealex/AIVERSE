@@ -1,0 +1,186 @@
+// The keyboard on the screen (ui_layer.fdg): the layouts of a file keyboard.json, what a key does and which keys are shown. RmlUi draws them.
+use game_data as data
+use game_rows as rows
+
+struct _Layout {
+	id, name: str
+	lines, shifted: [[str]]
+}
+
+struct Keyboard {
+	layouts: [_Layout] // at least one
+	order: [str] // of the key {lang}
+	symbols: str
+	doc: rows.Doc
+	labels: rows.Object
+}
+
+// What changes when somebody types.
+value struct KeyboardState {
+	since: f64 // when {shift} was pressed last
+	layout, before: int // `before`: where {sym} came from
+	shift, caps: int
+}
+
+struct KeyboardKey {
+	id: int // -1: a new line
+	label, look, gives: str
+}
+
+fn open(d: rows.Doc) -> Keyboard {
+	let all = rows.object_of(d, rows.At { row: 0 })
+	let names = rows.below(all, "names")
+	let found = rows.below(all, "layouts")
+	let layouts: [_Layout] = []
+	for i in 0..len(found.names) {
+		let id = rows.text_of(d, found.names[i])
+		let at = found.values[i]
+		let two = rows.kind_of(d, at)==data.OBJECT
+		push(layouts, _Layout {
+			id, name: rows.word(d, rows.get(names, id), id), lines: _lines(d, two ? rows.value_of(d, at, "keys") : at)
+			shifted: two ? _lines(d, rows.value_of(d, at, "shift")) : []
+		})
+	}
+	if len(layouts)==0 { // without a file one can type at least something
+		let lines = ["1 2 3 4 5 6 7 8 9 0", "q w e r t y u i o p", "a s d f g h j k l", "{shift} z x c v b n m {back}", "{space} {enter} {hide}"]
+		push(layouts, _Layout { id: "en", name: "en", lines: map(lines, s => _words(s)), shifted: [] })
+	}
+	let order = map(rows.list_of(d, rows.get(all, "order")), at => rows.word(d, at, ""))
+	if len(order)==0 { push(order, layouts[0].id) }
+	return Keyboard { layouts, order, symbols: rows.word(d, rows.get(all, "symbols"), "sym"), doc: d, labels: rows.below(all, "labels") }
+}
+
+// A line is a list of keys or a text with spaces between them.
+fn _lines(d: rows.Doc, at: rows.At) -> [[str]] {
+	return map(rows.list_of(d, at), line => rows.kind_of(d, line)==data.LIST ? map(rows.list_of(d, line), key => rows.word(d, key, "")) : _words(rows.word(d, line, "")))
+}
+
+fn _words(line: str) -> [str] = filter(split(line, " "), s => s!="")
+
+fn _number(k: Keyboard, id: str) -> int { // the last one with this name
+	for i in 0..len(k.layouts) { if k.layouts[len(k.layouts)-1-i].id==id { return len(k.layouts)-1-i } }
+	return -1
+}
+
+fn first(k: Keyboard) -> int = max(_number(k, k.order[0]), 0)
+
+// The layout of a language like "pt-BR", -1: none of those that {lang} goes through.
+fn of_language(k: Keyboard, tag: str) -> int {
+	var end = 0
+	while end<len(tag)&&tag[end]!='-'&&tag[end]!='_' { end++ }
+	let base = tag[0..end]
+	for i in 0..len(k.layouts) {
+		let id = k.layouts[i].id
+		if (id==tag||id==base)&&contains(k.order, id) { return i }
+	}
+	return -1
+}
+
+fn _after(k: Keyboard, id: str) -> str {
+	let at = find(k.order, id)
+	return at<0||at+1>=len(k.order) ? k.order[0] : k.order[at+1]
+}
+
+fn _label(k: Keyboard, name: str) -> str {
+	let at = rows.get(k.labels, name)
+	return at.row<0 ? name : rows.word(k.doc, at, "")
+}
+
+// `gives` is what the pressed key gives, `now` in seconds.
+fn press(k: Keyboard, was: KeyboardState, gives: str, now: f64) -> KeyboardState {
+	var s = was
+	let here = k.layouts[s.layout].id
+	if gives=="{shift}" {
+		if s.caps!=0 {
+			s.caps = 0
+			s.shift = 0
+		} else if s.shift!=0&&now-s.since<0.4 { s.caps = 1 } else { s.shift = 1-s.shift }
+		s.since = now
+	} else if gives=="{lang}" {
+		let next = _number(k, _after(k, here))
+		if next>=0 { s.layout = next }
+	} else if gives=="{sym}" {
+		let symbols = _number(k, k.symbols)
+		if here==k.symbols { s.layout = s.before } else if symbols>=0 {
+			s.before = s.layout
+			s.layout = symbols
+		}
+	} else if gives!=""&&gives[0]!='{'&&s.caps==0 { s.shift = 0 }
+	return s
+}
+
+fn keys(k: Keyboard, s: KeyboardState) -> [KeyboardKey] {
+	let l = k.layouts[min(max(s.layout, 0), len(k.layouts)-1)]
+	let up = s.shift!=0||s.caps!=0
+	let own = len(l.shifted)>0
+	let out: [KeyboardKey] = []
+	var id = 0
+	let lines = up&&own ? l.shifted : l.lines
+	for r in 0..len(lines) {
+		if r>0 { push(out, KeyboardKey { id: -1, label: "", look: "br", gives: "" }) }
+		for key in lines[r] {
+			let size = len(key)
+			if size<3||key[0]!='{'||key[size-1]!='}' {
+				let gives = up&&!own ? upper_of(key) : key
+				push(out, KeyboardKey { id, label: gives, look: "key", gives })
+			} else {
+				let name = key[1..size-1]
+				var look = name=="space" ? "key space" : name=="shift"||name=="back"||name=="enter" ? "key fn wide" : "key fn"
+				if name=="shift"&&up { look += " on" }
+				var label = _label(k, name)
+				var shown = true
+				if name=="lang" { // it shows where it leads
+					let to = _number(k, _after(k, l.id))
+					if label=="{next}"&&to>=0 { label = k.layouts[to].name }
+					shown = len(k.order)>1
+				} else if name=="sym" {
+					if l.id==k.symbols { label = _label(k, "abc") }
+					shown = _number(k, k.symbols)>=0
+				}
+				if shown { push(out, KeyboardKey { id, label, look, gives: key }) }
+			}
+			id++
+		}
+	}
+	return out
+}
+
+// Latin and Cyrillic letters; other scripts have lines "shift" in the file.
+fn upper_of(s: str) -> str {
+	var out = ""
+	var i = 0
+	while i<len(s) {
+		let a = int(s[i])
+		let b = i+1<len(s) ? int(s[i+1]) : 0
+		if a==0xc3&&b>=0xa0&&b<=0xbe&&b!=0xb7 { out += chr(a)+chr(b-32) } else if a==0xd0&&b>=0xb0 {
+			out += chr(a)+chr(b-32)
+		} else if a==0xd1&&b>=0x80&&b<0xa0 { out += chr(0xd0)+chr(b<0x90 ? b+32 : b-16) } else {
+			out += chr(a>='a'&&a<='z' ? a-32 : a)
+			i++
+			continue
+		}
+		i += 2
+	}
+	return out
+}
+
+fn _of(text: str) -> Keyboard {
+	let bytes = data.bytes_of(text)
+	return open(rows.open(bytes)??rows.Doc { text: [], plain: [], rows: [] })
+}
+
+test "keys of a file" {
+	let k = _of("{\"order\":[\"en\",\"ru\"],\"names\":{\"ru\":\"RU\"},\"labels\":{\"lang\":\"{next}\",\"abc\":\"abc\"},\"layouts\":{\"en\":[\"a  b\",[\"{lang}\",\"{sym}\"]],\"ru\":{\"keys\":[\"ё\"],\"shift\":[\"Ё {shift}\"]},\"sym\":[\"1 {sym}\"]}}")
+	var s = KeyboardState { since: -1.0, layout: first(k), before: 0, shift: 0, caps: 0 }
+	let all = keys(k, s)
+	assert len(all)==5&&all[1].gives=="b"&&all[2].look=="br"&&all[3].label=="RU"&&all[4].id==3
+	s = press(k, press(k, s, "{lang}", 1.0), "{shift}", 1.0)
+	assert s.layout==1&&keys(k, s)[1].look=="key fn wide on"&&press(k, s, "{shift}", 1.3).caps==1&&press(k, s, "ё", 1.3).shift==0
+	s = press(k, s, "{sym}", 2.0)
+	assert s.layout==2&&keys(k, s)[1].label=="abc"&&press(k, s, "{sym}", 2.0).layout==1
+	assert of_language(k, "ru-RU")==1&&of_language(k, "sym")==-1&&of_language(k, "ru")==1
+}
+
+test "large letters" { assert upper_of("azя1йёþ÷éп")=="AZЯ1ЙЁÞ÷ÉП" }
+
+test "without a file" { assert len(keys(_of("{}"), KeyboardState { since: 0.0, layout: 0, before: 0, shift: 1, caps: 0 }))==45 }

@@ -1,0 +1,26 @@
+// Steps to the 26 neighbours of a cell of a volume: 10, 14 or 17 for one, two or three axes at once.
+
+// In the order of three loops over z, y and x.
+fn way(k: int) -> ivec3 {
+	let m = select(k+1, k, k<13)
+	return ivec3(m%3-1, (m/3)%3-1, m/9-1)
+}
+
+fn axes(d: ivec3) -> int { return abs(d.x)+abs(d.y)+abs(d.z) }
+
+// Plain ifs: Adreno got one select inside another wrong.
+fn length(d: ivec3) -> u32 {
+	let n = axes(d)
+	if n==1 { return u32(10) }
+	if n==2 { return u32(14) }
+	return u32(17)
+}
+
+// The least cost of a way in an empty volume.
+fn distance(a, b: ivec3) -> u32 {
+	let d = abs(a-b)
+	let most = max(d.x, max(d.y, d.z))
+	let least = min(d.x, min(d.y, d.z))
+	let middle = d.x+d.y+d.z-most-least
+	return u32(17*least+14*(middle-least)+10*(most-middle))
+}

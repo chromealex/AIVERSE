@@ -1,0 +1,322 @@
+// The ground of a map as the editor shows it: heights of its corners, borders of its regions, and the top of the models that a map
+// uses as ground.
+use math
+
+// ---- corners
+
+// Heights in 1/16 metre: `corners` for each corner of a cell, else `fine` and the cliff `levels` for each cell.
+struct Land {
+	w, h: int
+	corners, fine: [i16]
+	levels: [i8]
+	level: f32 // metres in a cliff level
+}
+
+fn corner(land: Land, x0, z0: int) -> f32 {
+	if land.w<=0||land.h<=0 { return 0.0 }
+	let x = min(max(x0, 0), land.w)
+	let z = min(max(z0, 0), land.h)
+	if long(len(land.corners))==(long(land.w)+1)*(long(land.h)+1) { return f32(land.corners[z*(land.w+1)+x])/16.0 }
+	let at = min(z, land.h-1)*land.w+min(x, land.w-1)
+	let fine: f32 = at<len(land.fine) ? f32(land.fine[at])/16.0 : 0.0
+	let cliff: f32 = at<len(land.levels) ? f32(land.levels[at])*land.level : 0.0
+	return fine+cliff
+}
+
+// The corners of every `step`-th line of the grid, and of the last one, row by row.
+fn corners_of_grid(land: Land, step: int) -> [f32] {
+	if land.w<=0||land.h<=0||step<1 { return [] }
+	let columns = (land.w+step-1)/step+1
+	let rows = (land.h+step-1)/step+1
+	let out: [f32] = array(columns*rows, 0.0)
+	let given = land.corners
+	let whole = long(len(given))==(long(land.w)+1)*(long(land.h)+1)
+	for j in 0..rows {
+		let z = min(j*step, land.h)
+		for i in 0..columns {
+			let x = min(i*step, land.w)
+			out[j*columns+i] = whole ? f32(given[z*(land.w+1)+x])/16.0 : corner(land, x, z)
+		}
+	}
+	return out
+}
+
+// The side of a square cell cut from corner 00 to corner 11, as the game stands on it (GameTerrainSurface.h).
+fn _between(h00, h10, h01, h11, x, z: f32) -> f32 {
+	if x>=z { return h00+(h10-h00)*x+(h11-h10)*z }
+	return h00+(h11-h01)*x+(h01-h00)*z
+}
+
+// `fine`: heights in 1/16 metre, `scale` steps to a cell; scale 0: none.
+struct Detail {
+	scale: int
+	fine: [i16]
+}
+
+// x, z in steps of the detail, or in cells without it.
+fn _point(land: Land, detail: Detail, x, z: int) -> f32 {
+	return detail.scale>0 ? f32(detail.fine[z*(land.w*detail.scale+1)+x])/16.0 : corner(land, x, z)
+}
+
+fn height(land: Land, detail: Detail, x0, z0: f32) -> f32 {
+	if land.w<=0||land.h<=0 { return 0.0 }
+	let x = min(max(x0, 0.0), f32(land.w))
+	let z = min(max(z0, 0.0), f32(land.h))
+	let k = detail.scale
+	if k>0 {
+		let w = land.w*k
+		let h = land.h*k
+		let sx = x*f32(k)
+		let sz = z*f32(k)
+		let ix = int(sx)
+		let iz = int(sz)
+		let jx = min(ix+1, w)
+		let jz = min(iz+1, h)
+		return _between(_point(land, detail, ix, iz), _point(land, detail, jx, iz), _point(land, detail, ix, jz), _point(land, detail, jx, jz), sx-f32(ix), sz-f32(iz))
+	}
+	let ix = int(floor(x))
+	let iz = int(floor(z))
+	let jx = min(ix+1, land.w)
+	let jz = min(iz+1, land.h)
+	let u = x-f32(ix)
+	let v = z-f32(iz)
+	let near = corner(land, ix, iz)*(1.0-u)+corner(land, jx, iz)*u
+	let far = corner(land, ix, jz)*(1.0-u)+corner(land, jx, jz)*u
+	return near*(1.0-v)+far*v
+}
+
+// The height of the mesh that is drawn: at most 256 squares along a side.
+fn drawn(land: Land, detail: Detail, x0, z0: f32) -> f32 {
+	if land.w<=0||land.h<=0 { return 0.0 }
+	let k = max(1, detail.scale)
+	let w = land.w*k
+	let h = land.h*k
+	let step = max(1, (max(w, h)+255)/256)
+	let sx = min(max(x0, 0.0), f32(land.w))*f32(k)
+	let sz = min(max(z0, 0.0), f32(land.h))*f32(k)
+	let ix = min(int(sx), w-1)/step*step
+	let iz = min(int(sz), h-1)/step*step
+	let ex = min(ix+step, w)
+	let ez = min(iz+step, h)
+	return _between(_point(land, detail, ix, iz), _point(land, detail, ex, iz), _point(land, detail, ix, ez), _point(land, detail, ex, ez), (sx-f32(ix))/f32(ex-ix), (sz-f32(iz))/f32(ez-iz))
+}
+
+value struct GroundSpan {
+	low, high: f32 // 0 is always between them
+}
+
+fn span(land: Land) -> GroundSpan {
+	var s = GroundSpan { low: 0.0, high: 0.0 }
+	for y in corners_of_grid(land, 1) {
+		s.low = min(s.low, y)
+		s.high = max(s.high, y)
+	}
+	return s
+}
+
+// ---- borders of regions
+
+const MOST_SEGMENTS = 32768
+const _NOBODY = 46 // '.'
+const _ABOVE = 0.05
+
+// Cells from x0, z0 up to x1, z1.
+value struct GroundArea {
+	x0, z0, x1, z1: int
+}
+
+// A part of a border: its two ends and the letter.
+value struct Border {
+	x0, y0, z0, x1, y1, z1: f32
+	who: int
+}
+
+// The letter that a border between two cells is drawn for.
+fn _owner(a, b, chosen: int) -> int {
+	if a==b { return _NOBODY }
+	return b!=_NOBODY&&b==chosen||a==_NOBODY ? b : a
+}
+
+// Adds the borders along one direction on every `stride`-th line of the grid; false: too many.
+// `heights`: those of all corners, if the map has them.
+fn _lines(out: [Border], land: Land, heights: [i16], regions: [u8], area: GroundArea, on_ground: bool, chosen, stride: int, vertical: bool) -> bool {
+	let along_end = vertical ? land.h : land.w
+	let line_end = vertical ? land.w : land.h
+	let first = (vertical ? area.z0 : area.x0)/stride*stride
+	let last = min(along_end, ((vertical ? area.z1 : area.x1)+stride-1)/stride*stride)
+	let last_line = min(line_end, ((vertical ? area.x1 : area.z1)+stride-1)/stride*stride)
+	let next_cell = vertical ? land.w : 1
+	let beside = vertical ? 1 : land.w
+	let known = len(heights)>0
+	let next_corner = vertical ? land.w+1 : 1
+	var line = (vertical ? area.x0 : area.z0)/stride*stride
+	while true {
+		let first_corner = vertical ? line : line*(land.w+1)
+		let first_cell = vertical ? first*land.w+line : line*land.w+first
+		var join = false
+		var end: f32 = 0.0 // where the last part ended
+		var slope: f32 = 0.0
+		for i in first..last {
+			let at = first_cell+(i-first)*next_cell
+			let a = line>0 ? int(regions[at-beside]) : _NOBODY
+			let b = line<line_end ? int(regions[at]) : _NOBODY
+			if a==b {
+				join = false
+				continue
+			}
+			let who = _owner(a, b, chosen)
+			if who==_NOBODY {
+				join = false
+				continue
+			}
+			var y0: f32 = _ABOVE
+			var y1: f32 = _ABOVE
+			if on_ground {
+				let c = first_corner+i*next_corner
+				y0 = join ? end : (known ? f32(heights[c])/16.0 : vertical ? corner(land, line, i) : corner(land, i, line))+_ABOVE
+				y1 = (known ? f32(heights[c+next_corner])/16.0 : vertical ? corner(land, line, i+1) : corner(land, i+1, line))+_ABOVE
+			}
+			let n = len(out)
+			let x1 = f32(vertical ? line : i+1)
+			let z1 = f32(vertical ? i+1 : line)
+			if join&&out[n-1].who==who&&y1-y0==slope {
+				// a straight border stays one segment
+				out[n-1].x1 = x1
+				out[n-1].y1 = y1
+				out[n-1].z1 = z1
+			} else {
+				push(out, Border { x0: f32(vertical ? line : i), y0: y0, z0: f32(vertical ? i : line), x1: x1, y1: y1, z1: z1, who: who })
+			}
+			join = true
+			end = y1
+			slope = y1-y0
+			if len(out)>MOST_SEGMENTS { return false }
+		}
+		if line==last_line { return true }
+		line = min(line+stride, last_line)
+	}
+	return true
+}
+
+// At most MOST_SEGMENTS: in a dense view only each second, fourth ... line of the grid is drawn, and what is drawn still compares
+// neighbours. After the borders comes one with that step in `who`.
+fn borders(land: Land, regions: [u8], area: GroundArea, on_ground: bool, chosen: int) -> [Border] {
+	let whole = long(len(land.corners))==(long(land.w)+1)*(long(land.h)+1)
+	let heights: [i16] = whole ? land.corners : []
+	var stride = 1
+	while true {
+		let out: [Border] = []
+		if _lines(out, land, heights, regions, area, on_ground, chosen, stride, false)&&
+			_lines(out, land, heights, regions, area, on_ground, chosen, stride, true) {
+			push(out, Border { x0: 0.0, y0: 0.0, z0: 0.0, x1: 0.0, y1: 0.0, z1: 0.0, who: stride })
+			return out
+		}
+		stride *= 2
+	}
+	return []
+}
+
+// ---- the top of models
+
+const PER_METRE = 2
+
+// Heights on a grid of half metres; -infinity: nothing there.
+struct Top {
+	w, h: int
+	at: [f32]
+}
+
+fn _finite(v: f32) -> bool = v-v==0.0
+fn _from(a, b, c: f32) -> int = max(0, int(floor(min(max(min(min(a, b), c)*f32(PER_METRE), -1.0), 8192.0))))
+fn _to(a, b, c: f32, size: int) -> int = min(size-1, int(math.ceil(min(max(max(max(a, b), c)*f32(PER_METRE), -1.0), 8192.0))))
+
+// Nine numbers for each triangle.
+fn cover(top: Top, triangles: [f32]) {
+	for t in 0..len(triangles)/9 {
+		let ax = triangles[9*t]
+		let ay = triangles[9*t+1]
+		let az = triangles[9*t+2]
+		let bx = triangles[9*t+3]
+		let by = triangles[9*t+4]
+		let bz = triangles[9*t+5]
+		let cx = triangles[9*t+6]
+		let cy = triangles[9*t+7]
+		let cz = triangles[9*t+8]
+		let area = (bx-ax)*(cz-az)-(bz-az)*(cx-ax)
+		if !_finite(area)||abs(area)<1e-8 { continue }
+		let x0 = _from(ax, bx, cx)
+		let x1 = _to(ax, bx, cx, top.w)
+		for gz in _from(az, bz, cz).._to(az, bz, cz, top.h)+1 {
+			for gx in x0..x1+1 {
+				let px = f32(gx)/f32(PER_METRE)
+				let pz = f32(gz)/f32(PER_METRE)
+				let a = ((bx-px)*(cz-pz)-(bz-pz)*(cx-px))/area
+				let b = ((cx-px)*(az-pz)-(cz-pz)*(ax-px))/area
+				let c = 1.0-a-b
+				if a<-1e-4||b<-1e-4||c<-1e-4 { continue }
+				let i = gz*top.w+gx
+				top.at[i] = max(top.at[i], a*ay+b*by+c*cy)
+			}
+		}
+	}
+}
+
+// Between the points around x, z that have a height; `other` where none has.
+fn top_height(top: Top, x, z, other: f32) -> f32 {
+	let fx = x*f32(PER_METRE)
+	let fz = z*f32(PER_METRE)
+	if !(fx>-1.0&&fz>-1.0&&fx<f32(top.w)&&fz<f32(top.h)) { return other }
+	let gx = int(floor(fx))
+	let gz = int(floor(fz))
+	var sum: f32 = 0.0
+	var weight: f32 = 0.0
+	for dz in 0..2 {
+		for dx in 0..2 {
+			let cx = gx+dx
+			let cz = gz+dz
+			if cx<0||cz<0||cx>=top.w||cz>=top.h { continue }
+			let y = top.at[cz*top.w+cx]
+			if !_finite(y) { continue }
+			let u = fx-f32(gx)
+			let v = fz-f32(gz)
+			let w = (dx==1 ? u : 1.0-u)*(dz==1 ? v : 1.0-v)
+			sum += y*w
+			weight += w
+		}
+	}
+	return weight>1e-6 ? sum/weight : other
+}
+
+fn _flat(w, h: int) -> Land = Land { w: w, h: h, corners: [], fine: [], levels: [], level: 1.5 }
+
+test "a border between two regions is drawn once, for the chosen one" {
+	let regions: [u8] = [65, 65, 66, 46]
+	let out = borders(_flat(4, 1), regions, GroundArea { x0: 0, z0: 0, x1: 4, z1: 1 }, false, 66)
+	assert out[len(out)-1].who==1
+	var between = 0
+	for b in out[..len(out)-1] {
+		if b.x0==2.0&&b.x1==2.0 {
+			between++
+			assert b.who==66
+		}
+	}
+	assert between==1
+	assert len(out)==7+1
+}
+
+test "corners come from cells when there are none" {
+	let land = Land { w: 2, h: 1, corners: [], fine: [16, 0], levels: [0, 2], level: 1.5 }
+	assert corner(land, 0, 0)==1.0
+	assert corner(land, 2, 1)==3.0
+	assert corners_of_grid(land, 1)[0]==1.0&&corners_of_grid(land, 2)[1]==3.0
+	assert span(land).high==3.0&&span(land).low==0.0
+}
+
+test "the highest triangle counts, and nothing outside" {
+	let none: f32 = -1.0/0.0
+	let top = Top { w: 9, h: 9, at: array(81, none) }
+	cover(top, [0.0, 1.0, 0.0, 2.0, 1.0, 0.0, 0.0, 1.0, 2.0])
+	cover(top, [0.0, 3.0, 0.0, 2.0, 3.0, 0.0, 0.0, 3.0, 2.0])
+	assert top_height(top, 0.5, 0.5, -2.0)==3.0
+	assert top_height(top, 3.5, 3.5, -2.0)==-2.0
+}

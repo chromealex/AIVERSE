@@ -1,0 +1,327 @@
+// Programs of particles that run without an emitter (`run_alone` of engine/compute/shaders/emitter_code.fdg): which particle belongs to which
+// source and has which values, which places are free, and the pass on the graphics card.
+//
+// SIMD: exempt: a change of a value looks at a few thousand particles at most. GPU-TWIN: exempt: the counts of what the card is told.
+use gpu
+
+const VALUES = 8
+
+// ---- sources and the values of particles
+
+// A source: its values as bits, its generation, its marks.
+const _GENERATION = 8
+const _MARKS = 9
+const SOURCE = 10
+const _HERE = 1
+const _WORN = 2 // no generations are left, an old name must never be good again
+
+// A particle as the kernel reads it: values, source, generation, 1 if there is one, 1 until its birth was told to the card.
+const _FROM = 8
+const _FROM_GENERATION = 9
+const _LIVES = 10
+const _UNBORN = 11
+const PARTICLE = 12
+
+const _LAST = 0xFFFFFFFF
+
+struct Crowd {
+	sources: [u32]
+	particles: [u32]
+	changes: [long] // how many there were
+}
+
+fn _changed(c: Crowd) -> bool {
+	c.changes[0] += 1
+	return true
+}
+
+fn is_value(x: f32) -> bool = abs(x)<=10000000.0
+
+fn _are_values(v: [f32]) -> bool = all(v, x => is_value(x))
+
+fn _put(to: [u32], at: int, v: [f32]) { for i in 0..len(v) { to[at+i] = gpu.bits(v[i]) } }
+
+// The place of a new source, or -1.
+fn create(c: Crowd, v: [f32]) -> int {
+	if !_are_values(v) { return -1 }
+	for i in 0..len(c.sources)/SOURCE {
+		let at = i*SOURCE
+		if c.sources[at+_MARKS]!=0 { continue }
+		if c.sources[at+_GENERATION]==_LAST {
+			c.sources[at+_MARKS] = _WORN
+			continue
+		}
+		c.sources[at+_GENERATION] += 1
+		c.sources[at+_MARKS] = _HERE
+		_put(c.sources, at, v)
+		let _ = _changed(c)
+		return i
+	}
+	return -1
+}
+
+fn is_source(c: Crowd, source, generation: long) -> bool {
+	if generation==0||source>=len(c.sources)/SOURCE { return false }
+	let at = int(source)*SOURCE
+	return c.sources[at+_MARKS]==_HERE&&long(c.sources[at+_GENERATION])==generation
+}
+
+// Its particles live on with their values.
+fn retire(c: Crowd, source, generation: long) -> bool {
+	if !is_source(c, source, generation) { return false }
+	c.sources[int(source)*SOURCE+_MARKS] = 0
+	return _changed(c)
+}
+
+// Values from number `first` on, for those too that are there already if `all_of_them`.
+fn set(c: Crowd, source, generation, first: long, v: [f32], all_of_them: bool) -> bool {
+	if !is_source(c, source, generation)||first+len(v)>VALUES||!_are_values(v) { return false }
+	_put(c.sources, int(source)*SOURCE+int(first), v)
+	if all_of_them {
+		for i in 0..len(c.particles)/PARTICLE {
+			let at = i*PARTICLE
+			if c.particles[at+_LIVES]!=0&&long(c.particles[at+_FROM])==source&&long(c.particles[at+_FROM_GENERATION])==generation { _put(c.particles, at+int(first), v) }
+		}
+	}
+	return _changed(c)
+}
+
+fn is_particle(c: Crowd, i: long) -> bool = i<len(c.particles)/PARTICLE&&c.particles[int(i)*PARTICLE+_LIVES]!=0
+
+fn settle(c: Crowd, i, source, generation: long) -> bool {
+	if !is_source(c, source, generation)||i>=len(c.particles)/PARTICLE||is_particle(c, i) { return false }
+	let at = int(i)*PARTICLE
+	for k in 0..VALUES { c.particles[at+k] = c.sources[int(source)*SOURCE+k] }
+	c.particles[at+_FROM] = source
+	c.particles[at+_FROM_GENERATION] = generation
+	c.particles[at+_LIVES] = 1
+	c.particles[at+_UNBORN] = 1
+	return _changed(c)
+}
+
+// The card was told of its birth.
+fn born(c: Crowd, i: long) -> bool {
+	if !is_particle(c, i)||c.particles[int(i)*PARTICLE+_UNBORN]!=1 { return false }
+	c.particles[int(i)*PARTICLE+_UNBORN] = 0
+	return _changed(c)
+}
+
+fn kill(c: Crowd, i: long) -> bool {
+	if !is_particle(c, i) { return false }
+	for k in 0..PARTICLE { c.particles[int(i)*PARTICLE+k] = 0 }
+	return _changed(c)
+}
+
+fn clear(c: Crowd) {
+	for i in 0..len(c.particles) { c.particles[i] = 0 }
+	let _ = _changed(c)
+}
+
+// ---- places of particles
+
+// A place: its generation and its marks, `_HERE`, `_WORN` and this one.
+const _WAITS = 4 // for its birth
+const PLACE = 2
+
+// How many are free, live, and the end of the last that lives.
+const _FREE = 0
+const _ACTIVE = 1
+const _END = 2
+const COUNTS = 3
+
+struct Places {
+	places: [u32]
+	free: [int] // the next one is the last
+	counts: [int]
+}
+
+fn begin(p: Places) {
+	let n = len(p.free)
+	for i in 0..n { p.free[i] = n-1-i }
+	p.counts[_FREE] = n
+}
+
+// The place of a new particle of a source, or -1.
+fn acquire(p: Places, c: Crowd, source, generation: long) -> int {
+	if !is_source(c, source, generation) { return -1 }
+	while p.counts[_FREE]>0 {
+		let i = p.free[p.counts[_FREE]-1]
+		let at = i*PLACE
+		if p.places[at]==_LAST {
+			p.places[at+1] = _WORN
+			p.counts[_FREE] -= 1
+			continue
+		}
+		if !settle(c, i, source, generation) { return -1 }
+		p.counts[_FREE] -= 1
+		p.places[at] += 1
+		p.places[at+1] = _HERE|_WAITS
+		p.counts[_ACTIVE] += 1
+		p.counts[_END] = max(p.counts[_END], i+1)
+		return i
+	}
+	return -1
+}
+
+fn is_alive(p: Places, i, generation: long) -> bool {
+	if generation==0||i>=len(p.places)/PLACE { return false }
+	return p.places[int(i)*PLACE+1]&_HERE!=0&&long(p.places[int(i)*PLACE])==generation
+}
+
+fn needs_birth(p: Places, i, generation: long) -> bool = is_alive(p, i, generation)&&p.places[int(i)*PLACE+1]&_WAITS!=0
+
+fn birth_told(p: Places, c: Crowd, i, generation: long) -> bool {
+	if !needs_birth(p, i, generation)||!born(c, i) { return false }
+	p.places[int(i)*PLACE+1] = _HERE
+	return true
+}
+
+// Only when the card does nothing with it any more.
+fn release(p: Places, c: Crowd, i, generation: long) -> bool {
+	if !is_alive(p, i, generation)||!kill(c, i) { return false }
+	p.places[int(i)*PLACE+1] = 0
+	p.counts[_ACTIVE] -= 1
+	p.free[p.counts[_FREE]] = int(i)
+	p.counts[_FREE] += 1
+	while p.counts[_END]>0&&p.places[(p.counts[_END]-1)*PLACE+1]&_HERE==0 { p.counts[_END] -= 1 }
+	return true
+}
+
+// ---- the pass
+
+// A program in words, as the kernel reads it: 4 at the front, 64 statements of 8, 512 instructions of 4.
+const _STATEMENTS = 64
+const _INSTRUCTIONS = 512
+const _CODE = 2564
+const _READS = 1
+const _OWN = 16 // the first of eight values that only an emitter has room for
+const _GIVEN = 24
+
+// What a pass keeps.
+const _KERNEL = 0
+const _PROGRAM = 1
+const ERRORS = 2
+const _EACH = 3
+const MOST = 4
+const _KNOWN = 5 // so many particles were told to the card
+const PASS = 6
+
+fn is_ready(s: [int]) -> bool = all(range(0, MOST), i => s[i]!=0)
+
+fn close(g: gpu.Gpu, s: [int]) {
+	if s[_KERNEL]!=0 { gpu.destroy_compute(g, s[_KERNEL]) }
+	for i in _PROGRAM..MOST { if s[i]!=0 { gpu.destroy_buffer(g, s[i]) } }
+	for i in 0..PASS { s[i] = 0 }
+}
+
+fn _is_own(field: long) -> bool = field>=_OWN&&field<_GIVEN
+
+fn _refusal(g: gpu.Gpu, code: [u32], most: long) -> str {
+	if !gpu.can(g, gpu.COMPUTE)||gpu.fact(g, gpu.BACKEND)!=gpu.METAL&&!gpu.can_with(g, gpu.STORAGE_UNIFORMS, 9, 0) { return "SpectraFX VM needs compute with storage buffers" }
+	if most==0||most>65536||code[0]!=1||code[1]>_STATEMENTS||code[2]>_INSTRUCTIONS { return "invalid SpectraFX GPU VM ABI or budgets" }
+	if any(range(0, int(code[1])), i => _is_own(code[4+i*8+2])) { return "standalone VmPass needs an attribute buffer for custom VM writes" }
+	let from = 4+_STATEMENTS*8
+	if any(range(0, int(code[2])), i => code[from+i*4]==_READS&&_is_own(code[from+i*4+1])) { return "standalone VmPass needs an attribute buffer for custom VM reads" }
+	if !gpu.can_update_shared(g) { return "create SpectraFX VM outside render/compute passes" }
+	return ""
+}
+
+// Gives what is wrong, or "".
+fn open(g: gpu.Gpu, s: [int], kernel: ptr, code: [u32], most: long) -> str {
+	let wrong = _refusal(g, code, most)
+	if wrong!="" { return wrong }
+	s[_KERNEL] = gpu.create_kernel(g, kernel, gpu.PLAIN, "SpectraFX experimental GPU particle VM")
+	if s[_KERNEL]==0 { return "GPU VM compute creation: "+gpu.last_error(g) }
+	s[_PROGRAM] = gpu.create_words(g, gpu.STORAGE, code, 0, "SpectraFX VM bytecode")
+	s[ERRORS] = gpu.create_words(g, gpu.STORAGE, [0], 0, "SpectraFX VM error count")
+	s[_EACH] = gpu.create_buffer(g, gpu.STORAGE, most*PARTICLE*4, 0, "SpectraFX per-particle VM parameters")
+	s[MOST] = int(most)
+	if is_ready(s) { return "" }
+	let why = "GPU VM buffer creation: "+gpu.last_error(g)
+	close(g, s)
+	return why
+}
+
+// A zero is a zero, whatever its sign.
+fn _differs(a, b: long) -> bool = a!=b&&(a|b)&0x7FFFFFFF!=0
+
+struct Step {
+	states: int // particles of 64 bytes
+	count: long
+	stage: int // 0 birth, 1 update
+	dt: f32
+	values: [f32] // of all of them, or
+	has_own: bool
+	each: [u32] // particles as above with their own
+}
+
+fn _is_news(each, told: [u32], i, known: int) -> bool {
+	if i>=known { return true }
+	for k in i*PARTICLE..(i+1)*PARTICLE { if _differs(each[k], told[k]) { return true } }
+	return false
+}
+
+fn _tell(g: gpu.Gpu, s: [int], each, told: [u32], count: int) {
+	let known = s[_KNOWN]
+	var i = 0
+	while i<count {
+		if !_is_news(each, told, i, known) {
+			i++
+			continue
+		}
+		var end = i+1
+		while end<count&&_is_news(each, told, end, known) { end++ }
+		gpu.update_words(g, s[_EACH], each[(i*PARTICLE)..(end*PARTICLE)], (end-i)*PARTICLE, long(i)*PARTICLE*4)
+		i = end
+	}
+	for k in 0..count*PARTICLE { told[k] = each[k] }
+	s[_KNOWN] = max(known, count)
+}
+
+// `told`: what the card knows of the particles, room for all of them. Gives what is wrong, or "".
+fn run(g: gpu.Gpu, s: [int], step: Step, told: [u32]) -> str {
+	if step.has_own&&step.count>min(len(step.each)/PARTICLE, s[MOST]) { return "GPU VM source snapshots exceed allocated particle slots" }
+	if !is_ready(s)||step.states==0 { return "GPU VM not initialized or state buffer missing" }
+	if step.stage!=0&&step.stage!=1 { return "GPU VM accepts only Spawn or Update" }
+	if !is_value(step.dt)||step.dt<0.0 { return "GPU VM timestep must be finite/nonnegative" }
+	if !_are_values(step.values) { return "GPU VM parameter is nonfinite or out of range" }
+	if !gpu.healthy(g)||!gpu.can_update_shared(g) { return "GPU VM dispatch requires a healthy frame outside render/compute passes" }
+	if step.count==0 { return "" }
+	if step.has_own { _tell(g, s, step.each, told, int(step.count)) }
+	gpu.update_words(g, s[ERRORS], [0], 1, 0)
+	let numbers: [u32] = [step.count, step.stage, step.has_own ? 1 : 0, 0, gpu.bits(step.dt), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+	_put(numbers, 8, step.values)
+	if !gpu.begin_compute(g, s[_KERNEL]) { return "GPU VM compute encoder unavailable" }
+	gpu.compute_buffer(g, 0, step.states)
+	for i in _PROGRAM..MOST { gpu.compute_buffer(g, i, s[i]) }
+	gpu.compute_words(g, numbers)
+	let _ = gpu.dispatch(g, step.count, 1)
+	gpu.end_compute(g)
+	return ""
+}
+
+// ---- tests
+
+fn _crowd(sources, particles: int) -> Crowd = Crowd { sources: array(sources*SOURCE, 0), particles: array(particles*PARTICLE, 0), changes: [0] }
+
+test "a particle keeps the values of its birth unless all shall change" {
+	let c = _crowd(2, 3)
+	let v: [f32] = array(VALUES, 1.0)
+	assert create(c, v)==0&&settle(c, 1, 0, 1)&&!settle(c, 1, 0, 1)&&!settle(c, 3, 0, 1)&&!settle(c, 0, 1, 1)
+	assert set(c, 0, 1, 2, [f32(5.0)], false)&&gpu.number(c.particles[PARTICLE+2])==1.0
+	assert set(c, 0, 1, 2, [f32(6.0)], true)&&gpu.number(c.particles[PARTICLE+2])==6.0
+	assert !set(c, 0, 1, 8, [f32(6.0)], true)&&!set(c, 0, 1, 0, [f32(20000000.0)], true)&&!set(c, 0, 2, 0, [f32(6.0)], true)
+	assert retire(c, 0, 1)&&!retire(c, 0, 1)&&create(c, v)==0&&!is_source(c, 0, 1)&&is_source(c, 0, 2)
+	assert born(c, 1)&&!born(c, 1)&&kill(c, 1)&&!kill(c, 1)&&c.changes[0]==8
+}
+
+test "places are given again under a new name, until names run out" {
+	let c = _crowd(1, 2)
+	let p = Places { places: array(2*PLACE, 0), free: array(2, 0), counts: array(COUNTS, 0) }
+	begin(p)
+	assert create(c, array(VALUES, 0.0))==0&&acquire(p, c, 0, 1)==0&&acquire(p, c, 0, 1)==1&&acquire(p, c, 0, 1)==-1&&p.counts[_END]==2
+	assert needs_birth(p, 1, 1)&&birth_told(p, c, 1, 1)&&!birth_told(p, c, 1, 1)
+	assert release(p, c, 0, 1)&&p.counts[_END]==2&&release(p, c, 1, 1)&&p.counts[_END]==0&&!release(p, c, 1, 1)
+	p.places[PLACE] = _LAST
+	assert acquire(p, c, 0, 1)==0&&is_alive(p, 0, 2)&&!is_alive(p, 0, 1)&&acquire(p, c, 0, 1)==-1
+}

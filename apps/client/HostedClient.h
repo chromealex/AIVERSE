@@ -2,7 +2,7 @@
 // meta screens of ui/main.lua, view scripts, script UI, mapClick input, audio, pause screen), rendered
 // into the window's offscreen target. While the host calls into the client it sets
 // platform::setHostedView (size / scale / safe area / content root of the device screen) and
-// restores the editor's ImGui context afterwards. Events of the editor window are mapped into the
+// puts the view that was there before back afterwards. Events of the editor window are mapped into the
 // device screen (logical points) and forwarded: pointer events inside it (or captured by a press
 // inside), keys while the Game window has focus. On a touch device profile the left button is a finger.
 #pragma once

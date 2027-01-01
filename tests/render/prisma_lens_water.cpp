@@ -1,6 +1,6 @@
 #include "engine/render/PrismaLensWater.h"
 #include "engine/render/PrismaData.h"
-#include "engine/render/PrismaShaders.h"
+#include "engine/render/shaders/generated/prisma_composite.h"
 #include <string>
 #include <cmath>
 #include <limits>
@@ -36,11 +36,11 @@ int main(){
     check(tunedAgain.get("waterline")<.5f&&tunedAgain.get("waveSpeed")==0.5f,"waterline parameters round trip");
     // Water-covered part of the lens carries no drops/trails: the drop layer
     // is scaled by the dry fraction from the per-pixel waterline test.
-    const std::string composite=prisma::kComposite;
-    check(composite.find("pfLensDry = 1.0 - wet")!=std::string::npos &&
-          composite.find("lensWater0.x*pfLensDry")!=std::string::npos,
+    const std::string composite=prisma_composite::kMetal;
+    check(composite.find("lens_dry = 1.0f - wet")!=std::string::npos &&
+          composite.find("lens_water0.x * lens_dry")!=std::string::npos,
           "lens drops must be masked below the waterline");
-    check(composite.find("sheetTop")!=std::string::npos&&composite.find("(1.0-inSheet)")!=std::string::npos,
+    check(composite.find("sheet_top")!=std::string::npos&&composite.find("(1.0f - in_sheet)")!=std::string::npos,
           "emerging lens shows a draining water film that hides drops until it passes");
     check(defaults.get("sheet")>0&&defaults.get("sheetTime")>0,"draining film is on by default");
     const auto noSheet=parsePrismaEffect(nemi::Json::parse(R"({"type":"lensWater","sheet":0,"sheetTime":2})"),true);

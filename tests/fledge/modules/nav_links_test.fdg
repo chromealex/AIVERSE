@@ -1,0 +1,142 @@
+use game/graph_search as search
+use game/grid_links as links
+use game/grid_line_of_sight as sight
+use game/ground_mesh
+use game/nav_mesh as nav
+use game/num
+use navigation/mesh
+use navigation/ground
+
+// Digests from the three engine/nav headers. Mix calls as well as output
+// so a change of search or callback order does not pass unnoticed.
+fn _mix(h:[long],v:long) { h[0]=((h[0]^v)*16777619)&0xffffffff }
+fn _link(a,b,c:long,both,on:bool,t:long) -> links.GridLink =
+	links.GridLink {from:a,to:b,cost:c,bidirectional:both,enabled:on,ticks:t}
+fn _base(a,b:long) -> long = abs(a-b)*10
+fn _incoming(h:[long],g:links.GridLinks,e:long) {
+	_mix(h,e)
+	_mix(h,links.ticks(g,e))
+}
+
+test "nav links directed bounds, incoming order and packed GPU words" {
+	let input=[_link(6,2,7,true,false,5),_link(2,9,3,false,true,1),_link(1,2,1,false,true,1),
+		_link(2,9,3,false,true,1),_link(9,0,4,true,true,6)]
+	if let g=links.checked_grid_links(10,input) {
+		let h:[long]=[7]
+		let expected:[long]=[472255016,3244106618,2340084466]
+		for k in 0..3 {
+			if k==1 { links.set_enabled(g,0,true) }
+			if k==2 { links.set_enabled(g,1,false) }
+			links.set_enabled(g,5,true)
+			for v in links.gpu_section(g) { _mix(h,v) }
+			for i in 0..10 {
+				_mix(h,links.has_out(g,i) ? 1 : 0)
+				links.for_in(g,i,e=>_incoming(h,g,e))
+				for j in 0..10 { _mix(h,links.edge_between(g,i,j,e=>links.enabled(g,e))) }
+				let q=links.new_link_heuristic()
+				links.source(q,g,i,_base)
+				for v in q.weight { _mix(h,v) }
+				for j in 0..10 { _mix(h,links.op_call(q,j,_base)) }
+				links.target_(q,g,i,_base)
+				for v in q.weight { _mix(h,v) }
+				for j in 0..10 { _mix(h,links.op_call(q,j,_base)) }
+			}
+			assert h[0]==expected[k]
+		}
+		assert !input[0].enabled&&input[1].enabled
+	} else why { print(why); assert false }
+}
+
+fn _error(rows:[links.GridLink]) -> str {
+	if let result=links.checked_grid_links(3,rows) { return "" } else why { return why }
+}
+
+test "nav links reject malformed inputs before search" {
+	let good=_link(0,2,1073741822,false,true,4294967295)
+	assert _error([good])==""
+	assert _error(map(range(0,65537),i=>good))=="NAV: too many off-mesh links"
+	for bad in [_link(0,3,1,false,true,1),_link(1,1,1,false,true,1),_link(1,2,0,false,true,1),
+		_link(1,2,1073741823,false,true,1),_link(1,2,1,false,true,0)] {
+		assert _error([bad])=="NAV: invalid off-mesh link"
+	}
+	assert links.link_sat_add(4294967294,10)==links.LINK_INFINITY
+}
+
+fn _check(h:[long],n:[int],bad,v:int) -> bool {
+	_mix(h,v)
+	n[0]+=1
+	return n[0]!=bad
+}
+
+test "nav links visibility matches callback traces and windowed pulling" {
+	let h:[long]=[7]
+	for y in -4..5 {
+		for x in -4..5 {
+			for bad in 0..8 {
+				let n:[int]=[0]
+				let ok=sight.grid_line_walk(0,0,x,y,(a,b)=>bad!=0,(a,b)=>_check(h,n,bad,99+a*10+b),
+					(a,b,c,d)=>_check(h,n,bad,5000+a*1000+b*100+c*10+d))
+				_mix(h,ok ? 1 : 0)
+			}
+		}
+	}
+	for i in 0..16 {
+		for w in [1,2,7,2147483647] {
+			for v in sight.string_pull_indices(i,w,(a,b)=>(a+2*b)%5==0) { _mix(h,v) }
+		}
+	}
+	assert h[0]==1203689353
+	let adjacent=sight.string_pull_indices(3,0,(a,b)=>true)
+	assert len(adjacent)==2&&adjacent[0]==1&&adjacent[1]==2
+}
+
+test "nav links layered ground uses package steps and engine mesh" {
+	let s=ground.settings(mesh.vec(-3.0,-1.0,-2.0),mesh.vec(9.0,8.0,6.0))
+	s.cell=1.0
+	s.radius=0.0
+	let triangles:[ground.Triangle]=[]
+	for y in [0.0,3.0] {
+		let a=mesh.vec(-3.0,y,-2.0)
+		let b=mesh.vec(9.0,y,-2.0)
+		let c=mesh.vec(9.0,y,6.0)
+		let d=mesh.vec(-3.0,y,6.0)
+		push(triangles,ground.Triangle {a,b,c,area:int(y)})
+		push(triangles,ground.Triangle {a,b:c,c:d,area:int(y)})
+	}
+	let boxes=[ground.Box {low:mesh.vec(0.0,-1.0,0.0),high:mesh.vec(2.0,1.0,2.0),area:5},
+		ground.Box {low:mesh.vec(3.0,2.0,0.0),high:mesh.vec(6.0,5.0,4.0),area:-1}]
+	let m=nav.new_mesh()
+	let err=[""]
+	assert ground_mesh.build(m,s,triangles,boxes,err)&&err[0]==""&&nav.rect_count(m)==9
+	assert nav.digest(m)==(num.FLOAT ? 7403142929444492175 : 1333708483623397559)
+	assert ground_mesh.build(m,s,triangles,[],err)&&nav.rect_count(m)==2
+	let digest:u64=num.FLOAT ? 14333294425939921228 : 5568323485135476831
+	assert nav.digest(m)==digest
+	s.cell=0.0
+	assert !ground_mesh.build(m,s,triangles,[],err)
+	assert err[0]=="navmesh: invalid ground settings"&&nav.digest(m)==digest
+}
+
+test "nav links keep graph edges first and skip blocked endpoints" {
+	let blocked:[long]=[2]
+	let g=links.GraphWithLinks {
+		size:()=>4,usable:n=>n!=blocked[0],
+		adjacent:(n,out)=>push(out,search.GraphEdge {to:3,cost:8}),
+		links:links.make_grid_links(4,[_link(0,2,1,true,true,1),_link(0,1,3,false,true,1)])
+	}
+	assert links.graph_with_links_size(g)==4&&!links.passable(g,2)
+	let row:[search.GraphEdge]=[]
+	links.neighbors(g,0,row)
+	assert len(row)==2&&row[0].to==3&&row[1].to==1
+	let reverse:[search.GraphEdge]=[]
+	links.neighbors(g,2,reverse)
+	assert len(reverse)==1&&reverse[0].to==3
+	blocked[0]=1
+	let next:[search.GraphEdge]=[]
+	links.neighbors(g,0,next)
+	assert len(next)==2&&next[1].to==2
+	links.set_enabled(g.links,0,false)
+	let last:[search.GraphEdge]=[]
+	links.neighbors(g,0,last)
+	assert len(last)==1
+}

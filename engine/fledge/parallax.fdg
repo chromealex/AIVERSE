@@ -1,0 +1,127 @@
+// A thing that is as large as it looks (nemilib/mechanics/Parallax.h): who carries it sees it at one place, looks elsewhere and puts it down there, larger
+// or smaller, so that it covers as much of the picture as before.
+use carrying
+use handling as hands
+use real
+use space
+
+// A view as numbers: eye, turn, pitch, how much it sees from top to bottom (turns).
+const VIEW = 6
+
+// The numbers of a question: where the thing is, view before, view after, how far from the eye it is put, nearest and farthest, smallest and largest scale.
+const FROM = 3
+const TO = 9
+const DEPTH = 15
+const NEAREST = 16
+const FARTHEST = 17
+const SMALLEST = 18
+const LARGEST = 19
+
+fn _within[T: real.Real](v, low, high: T) -> bool = (low<v||low==v)&&(v<high||v==high)
+
+fn _in_world[T: real.Real](v: space.Three[T]) -> bool {
+	let most = real.whole(v.x, hands.FAR)
+	let least = real.minus(most)
+	return _within(v.x, least, most)&&_within(v.y, least, most)&&_within(v.z, least, most)
+}
+
+fn sound_view[T: real.Real](n: [T], v: int) -> bool {
+	let one = real.whole(n[v], 1)
+	let quarter = real.ratio(one, 1, 4)
+	return _in_world(hands.at(n, v))&&_within(n[v+3], real.minus(one), one)&&_within(n[v+4], real.minus(quarter), quarter)&&_within(n[v+5], real.ratio(one, 1, 36), real.ratio(one, 4, 9))
+}
+
+// `a`: the first of the four limits.
+fn sound_limits[T: real.Real](n: [T], a: int) -> bool {
+	let far = real.whole(n[a], hands.FAR)
+	return _within(n[a], real.ratio(far, 1, 100), n[a+1])&&_within(n[a+1], n[a], far)&&real.whole(far, 0)<n[a+2]&&_within(n[a+2], n[a+2], n[a+3])&&_within(n[a+3], n[a+3], real.whole(far, 1000))
+}
+
+// How far a box reaches along a ray.
+fn _reach[T: real.Real](ray, half: space.Three[T]) -> T = real.size(ray.x)*half.x+real.size(ray.y)*half.y+real.size(ray.z)*half.z
+
+// Where the thing would stand: writes its middle, its half and its scale. `t` is the thing, `id` the one whose place is in the question.
+fn preview[T: real.Real](t: carrying.Things[T], id: long, n, out: [T]) -> bool {
+	if !carrying.sound_thing(t, 0)||id!=t.words[0]||!_in_world(hands.at(n, 0))||!sound_view(n, FROM)||!sound_view(n, TO)||!sound_limits(n, NEAREST) { return false }
+	let before = hands.forward(n[FROM+3], n[FROM+4])
+	let after = hands.forward(n[TO+3], n[TO+4])
+	let half = hands.at(t.numbers, 1)
+	let was = space.dot(space.gap(hands.at(n, 0), hands.at(n, FROM)), before)
+	let depth = n[DEPTH]
+	if !_within(was, n[NEAREST], n[FARTHEST])||!_within(depth, n[NEAREST], n[FARTHEST])||!(_reach(before, half)<was) { return false }
+	let zero = real.whole(was, 0)
+	let two = real.whole(was, 2)
+	let old = was*real.tangent(n[FROM+5]/two)
+	let now = depth*real.tangent(n[TO+5]/two)
+	if !(zero<old&&zero<now) { return false }
+	let scale = now/old
+	if !_within(scale, n[SMALLEST], n[LARGEST]) { return false }
+	let middle = space.plus(hands.at(n, TO), space.scaled(after, depth))
+	let size = space.scaled(half, scale)
+	hands.put(out, 0, middle)
+	hands.put(out, 3, size)
+	out[6] = scale
+	return _sound_size(out)&&_reach(after, size)<depth&&_in_world(space.gap(middle, size))&&_in_world(space.plus(middle, size))
+}
+
+fn _sound_size[T: real.Real](n: [T]) -> bool {
+	let zero = real.whole(n[0], 0)
+	let most = real.whole(n[0], hands.WIDEST)
+	for i in 3..6 { if !(zero<n[i]&&_within(n[i], zero, most)) { return false } }
+	return true
+}
+
+const FINE = 0
+const INVALID = 1
+const STALE = 2
+const OCCUPIED = 3
+const OBSCURED = 4
+const UNSUPPORTED = 5
+
+// What the owner is asked, and what `ask` holds then: the box of the thing as the world knows it (written there; no answer if it is another one by now); is
+// something in this box; what is on this way (from, way; the direction of its face is written to place 10 on).
+const WHERE = 0
+const BOX = 1
+const LINE = 2
+
+struct Verdict {
+	reason: int
+	support: long // what it stands on, or -1
+}
+
+fn _line[T: real.Real](ask: [T], look: fn(int) -> long, from, way: space.Three[T]) -> long {
+	hands.put(ask, 0, from)
+	hands.put(ask, 3, way)
+	return look(LINE)
+}
+
+// May it be put there? The room must be free, both places must be seen from their eyes, and it must stand on something flat not farther below than `gap`.
+fn review[T: real.Real](t: carrying.Things[T], id: long, n, out: [T], gap: T, ask: [T], look: fn(int) -> long) -> Verdict {
+	if !preview(t, id, n, out)||!(real.whole(gap, 0)<gap&&_within(gap, gap, real.ratio(gap, 1, 4))) { return Verdict { reason: INVALID, support: -1 } }
+	if look(WHERE)<0 { return Verdict { reason: STALE, support: -1 } }
+	let half = hands.at(t.numbers, 1)
+	let was = hands.at(n, 0)
+	let low = space.gap(was, half)
+	let high = space.plus(was, half)
+	if !(low.x==ask[0]&&low.y==ask[1]&&low.z==ask[2]&&high.x==ask[3]&&high.y==ask[4]&&high.z==ask[5]) { return Verdict { reason: STALE, support: -1 } }
+	let middle = hands.at(out, 0)
+	let size = hands.at(out, 3)
+	hands.put(ask, 0, space.gap(middle, size))
+	hands.put(ask, 3, space.plus(middle, size))
+	if look(BOX)>=0 { return Verdict { reason: OCCUPIED, support: -1 } }
+	let before = hands.at(n, FROM)
+	let after = hands.at(n, TO)
+	if _line(ask, look, before, space.gap(was, before))>=0||_line(ask, look, after, space.gap(middle, after))>=0 { return Verdict { reason: OBSCURED, support: -1 } }
+	let zero = real.whole(gap, 0)
+	let floor = _line(ask, look, middle, space.Three { x: zero, y: real.minus(size.y)-gap, z: zero })
+	return floor<0||ask[11]<real.ratio(gap, 7, 10) ? Verdict { reason: UNSUPPORTED, support: -1 } : Verdict { reason: FINE, support: floor }
+}
+
+// The mass of a thing that keeps its density at another scale, in place; `t` has its new half already. False if it is too heavy.
+fn denser[T: real.Real](t: carrying.Things[T], scale: T) -> bool {
+	for _ in 0..3 {
+		t.numbers[0] = t.numbers[0]*scale
+		if !carrying.sound_thing(t, 0) { return false }
+	}
+	return true
+}

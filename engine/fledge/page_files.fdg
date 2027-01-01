@@ -1,0 +1,169 @@
+// Pages of a virtual texture from their files, m<level>/l<layer>/x<x>_y<y>.rgba in one directory: who asked for what, how much is read ahead,
+// what is ready. The program that has the threads reads the files, one after another; it gets no more of them than there is room for.
+use gpu
+use virtual_pages
+
+// `read` starts to read the file of a ticket. `next` gives the ticket of the next one that has ended, below 0 if the file is missing or not as
+// long as a page, or 0. `take` writes the bytes of a page to an address and forgets them; with a null address it only forgets.
+struct Files {
+	read: fn(long, long) // ticket, key
+	next: fn() -> long
+	take: fn(long, ptr)
+}
+
+value struct Ask {
+	ticket: long
+	key: long
+	bad: bool // its file could not be read
+}
+
+struct Queue {
+	files: Files
+	head: [long] // as virtual_pages.Pages has it: tiles, levels, layers
+	page: long // bytes, 0 while it is not running
+	most: int // tickets that are open
+	room: int // pages that are being read or are ready
+	waiting: [Ask]
+	reading: [Ask]
+	gone: [long] // cancelled while they were read
+	ready: [Ask]
+	last: long
+	delivered: long
+	failed: long
+	cancelled: long
+	error: str
+}
+
+fn queue(files: Files) -> Queue {
+	return Queue { files, head: array(virtual_pages.HEAD, long(0)), page: 0, most: 0, room: 0, waiting: [], reading: [], gone: [], ready: [], last: 0,
+		delivered: 0, failed: 0, cancelled: 0, error: "" }
+}
+
+fn start(q: Queue, tiles_x, tiles_y, levels, layers, side, most: int, room: long) -> bool {
+	let page = long(side)*side*4
+	if tiles_x<1||tiles_y<1||tiles_x>1048576||tiles_y>1048576||levels<1||levels>30||layers<1||layers>65536||side<1||side>4096||most<1||
+		most>65536||page>room {
+		q.error = "invalid disk page dimensions, request or staging budget"
+		return false
+	}
+	q.head[virtual_pages.TILES_X] = tiles_x
+	q.head[virtual_pages.TILES_Y] = tiles_y
+	q.head[virtual_pages.LEVELS] = levels
+	q.head[virtual_pages.LAYERS] = layers
+	q.page = page
+	q.most = most
+	q.room = int(min(room/page, 65536))
+	q.error = ""
+	return true
+}
+
+// After the files are at rest: nothing that was asked for comes any more. Tickets go on from the last one.
+fn stop(q: Queue) {
+	for list in [q.waiting, q.reading, q.ready] {
+		while len(list)>0 { pop(list) }
+	}
+	while len(q.gone)>0 { pop(q.gone) }
+	q.page = 0
+}
+
+fn open(q: Queue) -> int { return len(q.waiting)+len(q.reading)+len(q.ready) }
+
+fn _find(list: [Ask], key: long) -> long {
+	for a in list {
+		if a.key==key { return a.ticket }
+	}
+	return 0
+}
+
+// The ticket of the page, the one it has if somebody asked before; 0 if it cannot be. `key` -1: a page that is not in the texture.
+fn request(q: Queue, key: long) -> long {
+	if q.page==0||!virtual_pages.known(q.head, key) {
+		q.error = "disk page queue not running or virtual coordinate invalid"
+		return 0
+	}
+	let has = max(_find(q.waiting, key), max(_find(q.reading, key), _find(q.ready, key)))
+	if has>0 { return has }
+	if open(q)>=q.most {
+		q.error = "disk page outstanding request budget exhausted"
+		return 0
+	}
+	q.last++
+	push(q.waiting, Ask { ticket: q.last, key, bad: false })
+	advance(q)
+	return q.last
+}
+
+fn _out(list: [Ask], ticket: long) -> bool {
+	for i in 0..len(list) {
+		if list[i].ticket!=ticket { continue }
+		for j in i+1..len(list) { list[j-1] = list[j] }
+		pop(list)
+		return true
+	}
+	return false
+}
+
+fn cancel(q: Queue, ticket: long) -> bool {
+	if _out(q.reading, ticket) {
+		push(q.gone, ticket)
+	} else if _out(q.ready, ticket) {
+		q.files.take(ticket, gpu.nothing())
+	} else if !_out(q.waiting, ticket) { return false }
+	q.cancelled++
+	advance(q)
+	return true
+}
+
+// Takes note of files that have been read, and lets others begin.
+fn advance(q: Queue) {
+	while true {
+		let said = q.files.next()
+		if said==0 { break }
+		let ticket = abs(said)
+		var known = false
+		for a in q.reading {
+			if a.ticket==ticket {
+				push(q.ready, Ask { ticket, key: a.key, bad: said<0 })
+				known = true
+				break
+			}
+		}
+		if known {
+			_out(q.reading, ticket)
+			continue
+		}
+		q.files.take(ticket, gpu.nothing())
+		for i in 0..len(q.gone) {
+			if q.gone[i]==ticket {
+				q.gone[i] = q.gone[len(q.gone)-1]
+				pop(q.gone)
+				break
+			}
+		}
+	}
+	while len(q.waiting)>0&&len(q.reading)+len(q.gone)+len(q.ready)<q.room {
+		let a = q.waiting[0]
+		_out(q.waiting, a.ticket)
+		push(q.reading, a)
+		q.files.read(a.ticket, a.key)
+	}
+}
+
+// Bytes of the pages that are ready.
+fn bytes_ready(q: Queue) -> long {
+	var n: long = 0
+	for a in q.ready {
+		if !a.bad { n += q.page }
+	}
+	return n
+}
+
+// Hands over the oldest page that is ready: writes it to `to`, if its file was good.
+fn take(q: Queue, to: ptr) {
+	let a = q.ready[0]
+	q.files.take(a.ticket, a.bad ? gpu.nothing() : to)
+	_out(q.ready, a.ticket)
+	if a.bad { q.failed++ }
+	q.delivered++
+	advance(q)
+}
